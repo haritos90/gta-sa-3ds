@@ -1,10 +1,8 @@
-Pre-public alpha release `v0.4.0` for the New Nintendo 3DS, New Nintendo 3DS XL, and New Nintendo 2DS XL.
+Pre-public alpha patch release `v0.4.1` for the New Nintendo 3DS, New Nintendo 3DS XL, and New Nintendo 2DS XL.
 
-This release focuses on the offline PC `texcache-convert` tool and setup guides; the New Nintendo 3DS game engine itself has no gameplay or rendering changes since `v0.3.0` (updating the `.cia` from `v0.3.0` is optional and increments the title version to `6.0.0`).
+## Highlights Since `v0.4.0`
 
-## Highlights Since `v0.3.0`
-
-- **Guided interactive `texcache-convert` CLI:** Launches a 3-step interactive terminal wizard when run with no arguments (or double-clicked on Windows) with auto-detected GTA San Andreas paths from Windows Registry (Steam `libraryfolders.vdf`, Rockstar Games Launcher, and retail installs), common folders, and removable 3DS SD cards, PC 1.0 hash verification badges (`main.scm` SHA-256 and `TrakLkup.dat` MD5), drag-and-drop path cleanup, and 1-argument drop support.
-- **Live progress bar, ETA & Windows freeze fixes:** Replaces silent multi-minute conversion with a smooth real-time progress bar (`Scanning`, `Converting`, `Finalizing`, and `Verifying` stages with percentage, throughput, elapsed time, and ETA), disables Windows Command Prompt QuickEdit click-pauses, lowers Windows worker thread priority for desktop responsiveness, cleans incomplete `textures.cache.tmp` files on `Ctrl+C`, and pauses standalone Windows console windows before closing.
-- **Converter reliability fixes:** Fixes a multi-worker Pass 2 cache-reuse race, aborts promptly on write errors or cancellation, retries Windows Defender file-rename locks on `textures.cache.tmp`, rejects invalid or empty game directories without creating empty caches, caps directory recursion against symlink cycles, and validates game folders during `--verify`.
-- **Clearer setup guides & bundled quick-start:** Restructures `docs/02-texcache-convert.md`, `README.md`, and `docs/03-game-data.md` around prebuilt interactive usage with concrete example paths (moving CMake build-from-source steps into collapsible sections), splits GUI and CLI downgrader options clearly, and bundles a `README.txt` quick-start inside all three `texcache-convert` release archives.
+- **Smoother New 3DS C-Stick controls:** Replaces the fixed 30% un-rescaled axial deadzone with a circular radial deadzone rescaled smoothly from zero, eliminating sudden camera jumps when leaving the center deadzone.
+- **C-Stick sensitivity and deadzone tuning:** Adds `C-STICK SENSITIVITY` (`50%–200%`, default `100%`) and `C-STICK DEADZONE` (`5%–40%`, default `15%`) sliders under `Options > Controller Setup > Joypad Settings`, persisted in `sa.ini` with `Restore Defaults` support and bottom-screen descriptions.
+- **Organized axis inversions submenu:** Moves the 6 Circle Pad and C-Stick axis inversion toggles into `Axis Inversions` under `Joypad Settings`.
+- **Standalone `texcache-convert` releases:** Desktop texture cache converter binaries now ship in [haritos90/gta-sa-3ds-texcache-convert](https://github.com/haritos90/gta-sa-3ds-texcache-convert/releases); this release ships the optimized New 3DS `.cia`, FBI Remote Install QR code, and `SHA256SUMS`.
