@@ -1410,6 +1410,9 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
         case SCR_CONTROLLER_CONFIG_PC:
             ControlsManager.ReinitControls();
             SetVibration(true);  // Controller Setup's Vibration row (#5638): its default, on, as PC's constructor sets it
+#ifdef PLATFORM_3DS
+            PortFrontendResetControlsDefaults();
+#endif
             break;
         }
         SaveSettings();
@@ -3404,6 +3407,8 @@ void CMenuManager::UserInput()
             case MENUOPT_SLIDER_BRIGHTNESS:
 #ifdef PLATFORM_3DS
             case MENUOPT_3DS_BOTTOM_BRIGHTNESS:
+            case MENUOPT_SLIDER_CSTICK_SENS:
+            case MENUOPT_SLIDER_CSTICK_DEADZONE:
 #endif
             case MENUOPT_SLIDER_MUSICVOLUME:
             case MENUOPT_SLIDER_LOD:
@@ -3451,6 +3456,8 @@ void CMenuManager::UserInput()
             case MENUOPT_SLIDER_BRIGHTNESS:
 #ifdef PLATFORM_3DS
             case MENUOPT_3DS_BOTTOM_BRIGHTNESS:
+            case MENUOPT_SLIDER_CSTICK_SENS:
+            case MENUOPT_SLIDER_CSTICK_DEADZONE:
 #endif
             case MENUOPT_SLIDER_MUSICVOLUME:
             case MENUOPT_SLIDER_SFXVOLUME:
@@ -3478,6 +3485,8 @@ void CMenuManager::UserInput()
             case MENUOPT_SLIDER_BRIGHTNESS:
 #ifdef PLATFORM_3DS
             case MENUOPT_3DS_BOTTOM_BRIGHTNESS:
+            case MENUOPT_SLIDER_CSTICK_SENS:
+            case MENUOPT_SLIDER_CSTICK_DEADZONE:
 #endif
             case MENUOPT_SLIDER_MUSICVOLUME:
             case MENUOPT_SLIDER_SFXVOLUME:
@@ -3520,7 +3529,8 @@ void CMenuManager::UserInput()
         if (CurrentScreen == SCR_AUDIO || CurrentScreen == SCR_AUDIO_MP3 || CurrentScreen == SCR_DISPLAY ||
             CurrentScreen == SCR_DISPLAY_ADVANCED ||
 #ifdef PLATFORM_3DS
-            CurrentScreen == SCR_3DS_EFFECTS ||
+            CurrentScreen == SCR_3DS_EFFECTS || CurrentScreen == SCR_CONTROLLER_JOYPADSETTINGS ||
+            CurrentScreen == SCR_3DS_AXIS_INVERT ||
 #endif
             CurrentScreen == SCR_CONTROLLER_CONFIG_PC || CurrentScreen == SCR_CONTROLLER_MOUSESETTINGS ||
             CurrentScreen == SCR_PS2_CONTROLS || CurrentScreen == SCR_DISPLAY_SCREEN ||
@@ -3537,6 +3547,8 @@ void CMenuManager::UserInput()
             case MENUOPT_SLIDER_BRIGHTNESS:
 #ifdef PLATFORM_3DS
             case MENUOPT_3DS_BOTTOM_BRIGHTNESS:
+            case MENUOPT_SLIDER_CSTICK_SENS:
+            case MENUOPT_SLIDER_CSTICK_DEADZONE:
 #endif
             case MENUOPT_SLIDER_MUSICVOLUME:
             case MENUOPT_SLIDER_SFXVOLUME:

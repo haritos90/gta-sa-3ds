@@ -184,6 +184,17 @@ static void CheckNonOverlappingPitches()
     CHECK(360.0f + 31.0f < 417.2f);
     CHECK(360.0f + 47.0f < 448.0f);
 
+    // SCR_CONTROLLER_JOYPADSETTINGS (120..158, Axis Inversions 210, Back 360) fits cleanly.
+    CHECK(120.0f - 5.0f > titleBottom);
+    CHECK(158.0f + 38.0f <= 210.0f);
+    CHECK(210.0f + 38.0f < 360.0f);
+    CHECK(360.0f + 47.0f < 448.0f);
+
+    // SCR_3DS_AXIS_INVERT (108..172 and 214..278 step 32, Back 360) fits cleanly.
+    CHECK(108.0f - 5.0f > titleBottom);
+    CHECK(172.0f + 32.0f <= 214.0f);
+    CHECK(278.0f + 32.0f < 360.0f);
+
     // SCR_MAP and SCR_BRIEF Back at 390 keeps arrow (385..437) inside 448 and text clear of hints.
     CHECK(390.0f - 5.0f >= 0.0f);
     CHECK(390.0f + 47.0f < 448.0f);

@@ -9,6 +9,7 @@
 #include "decoded_tex_3ds.h"
 #include "frame_limit_3ds.h"
 #include "frontend_3ds.h"
+#include "input_3ds.h"
 #include "memory_3ds.h"
 #include "paths_public_3ds.h"
 #include "registry_3ds.h"
@@ -61,6 +62,12 @@ int8 gChosenBottomScreenMode = -1;
 int8 gChosenTopHudMode = -1;
 int8 gChosenTop2DMode = -1;
 int32 gChosenBottomBrightness = -1;
+
+int32 gChosenCStickSensitivity = -1;
+int32 gChosenCStickDeadzone = -1;
+
+// Horizontal start of sliders that also print a right-aligned numeric readout.
+const float kLabeledSliderX = 384.0f;
 
 // Label column width and scale for the scrollable controls screen.
 const float kRedefineLabelScaleX = 0.78f;
@@ -199,6 +206,29 @@ static const PortScreenOverride kScreenOverrides[] = {
           {MENUOPT_ONOFF_HQ_TEXTURES, "3DS_HQT", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 254, {MENU_ALIGN_LEFT, 0}},
           {MENUOPT_ONOFF_GPU_SKIN, "3DS_GSK", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 284, {MENU_ALIGN_LEFT, 0}},
           {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY_ADVANCED, 0, 320, 360, {MENU_ALIGN_CENTRE, 0}},
+      }}},
+    {SCR_CONTROLLER_JOYPADSETTINGS,
+     {"FEJ_TIT",
+      SCR_CONTROLLER_CONFIG_PC,
+      1,
+      {
+          {MENUOPT_SLIDER_CSTICK_SENS, "3DS_CSS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 120, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_SLIDER_CSTICK_DEADZONE, "3DS_CSD", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 158, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_JUMP, "3DS_AXI", TI_ENTER, SCR_3DS_AXIS_INVERT, 0, 57, 210, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 0, 320, 360, {MENU_ALIGN_CENTRE, 0}},
+      }}},
+    {SCR_3DS_AXIS_INVERT,
+     {"3DS_AXI",
+      SCR_CONTROLLER_JOYPADSETTINGS,
+      2,
+      {
+          {MENUOPT_ONOFF_JOY_LEFT_X_INVERSION, "FEJ_INX", TI_OPTION, SCR_3DS_AXIS_INVERT, 0, 57, 108, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_JOY_LEFT_Y_INVERSION, "FEJ_INY", TI_OPTION, SCR_3DS_AXIS_INVERT, 0, 57, 140, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_JOY_LEFT_AXIS_INVERSION, "FEJ_INA", TI_OPTION, SCR_3DS_AXIS_INVERT, 0, 57, 172, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_JOY_RIGHT_X_INVERSION, "FEJ_RNX", TI_OPTION, SCR_3DS_AXIS_INVERT, 0, 57, 214, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_JOY_RIGHT_Y_INVERSION, "FEJ_RNY", TI_OPTION, SCR_3DS_AXIS_INVERT, 0, 57, 246, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_JOY_RIGHT_AXIS_INVERSION, "FEJ_RNA", TI_OPTION, SCR_3DS_AXIS_INVERT, 0, 57, 278, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_CONTROLLER_JOYPADSETTINGS, 0, 320, 360, {MENU_ALIGN_CENTRE, 0}},
       }}},
 };
 
@@ -544,6 +574,58 @@ void SetBottomBrightness(int32 level)
     PortBottomBrightnessSet(clamped, false);
 }
 
+int32 GetCStickSensitivity()
+{
+    if (gChosenCStickSensitivity < 0)
+    {
+        int32 value = PORT_3DS_CSTICK_SENS_DEFAULT;
+        if (ReadRegistryNumber("CStickSensitivity", &value))
+            value = Port3dsClampCStickSensitivity(value);
+        else
+            value = PORT_3DS_CSTICK_SENS_DEFAULT;
+        gChosenCStickSensitivity = value;
+    }
+    return gChosenCStickSensitivity;
+}
+
+void SetCStickSensitivity(int32 pct)
+{
+    int32 clamped = Port3dsClampCStickSensitivity(pct);
+    gChosenCStickSensitivity = clamped;
+    char value[16];
+    sprintf(value, "%d", (int)clamped);
+    WriteRegistryString("CStickSensitivity", value);
+}
+
+int32 GetCStickDeadzone()
+{
+    if (gChosenCStickDeadzone < 0)
+    {
+        int32 value = PORT_3DS_CSTICK_DEADZONE_DEFAULT;
+        if (ReadRegistryNumber("CStickDeadzone", &value))
+            value = Port3dsClampCStickDeadzone(value);
+        else
+            value = PORT_3DS_CSTICK_DEADZONE_DEFAULT;
+        gChosenCStickDeadzone = value;
+    }
+    return gChosenCStickDeadzone;
+}
+
+void SetCStickDeadzone(int32 pct)
+{
+    int32 clamped = Port3dsClampCStickDeadzone(pct);
+    gChosenCStickDeadzone = clamped;
+    char value[16];
+    sprintf(value, "%d", (int)clamped);
+    WriteRegistryString("CStickDeadzone", value);
+}
+
+void PortFrontendResetControlsDefaults()
+{
+    SetCStickSensitivity(PORT_3DS_CSTICK_SENS_DEFAULT);
+    SetCStickDeadzone(PORT_3DS_CSTICK_DEADZONE_DEFAULT);
+}
+
 void PortFrontendResetDisplayHudDefaults()
 {
     SetBottomBrightness(PORT_BOTTOM_BRIGHTNESS_DEFAULT);
@@ -616,7 +698,6 @@ void PortFrontendInitScreens()
 
     aScreensPC[SCR_DEFAULT_AUDIO].m_nParentOption = 5;
     aScreensPC[SCR_DEFAULT_CONTROLS].m_nParentOption = 2;
-    aScreensPC[SCR_CONTROLLER_JOYPADSETTINGS].m_nParentOption = 1;
 
     aScreensPC[SCR_LANGUAGE].m_nParentScreen = SCR_OPTIONS;
     aScreensPC[SCR_LANGUAGE].m_nParentOption = 4;
@@ -651,6 +732,8 @@ void PortFrontendOnLoadSettings(CMenuManager *menu)
     GetTopHudMode();
     GetTop2DMode();
     GetBottomBrightness();
+    GetCStickSensitivity();
+    GetCStickDeadzone();
 }
 
 bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
@@ -692,6 +775,16 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         return true;
     case MENUOPT_3DS_TOP_2D:
         SetTop2DMode((GetTop2DMode() + (leftRight < 0 ? 2 : 1)) % 3);
+        return true;
+    case MENUOPT_SLIDER_CSTICK_SENS:
+        if (leftRight == 0)
+            return false;
+        SetCStickSensitivity(GetCStickSensitivity() + leftRight * PORT_3DS_CSTICK_SENS_STEP);
+        return true;
+    case MENUOPT_SLIDER_CSTICK_DEADZONE:
+        if (leftRight == 0)
+            return false;
+        SetCStickDeadzone(GetCStickDeadzone() + leftRight * PORT_3DS_CSTICK_DEADZONE_STEP);
         return true;
     case MENUOPT_UPDATE_OPEN:
         if (menu->m_MainMenu)
@@ -838,6 +931,8 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_BOTTOM_BRIGHTNESS:
             case MENUOPT_SLIDER_LOD:
             case MENUOPT_SLIDER_MS_SPD_HORIZONTAL:
+            case MENUOPT_SLIDER_CSTICK_SENS:
+            case MENUOPT_SLIDER_CSTICK_DEADZONE:
             case MENUOPT_CHANNEL:
                 hint = "LEFT/RIGHT: ADJUST   B: BACK";
                 break;
@@ -1091,6 +1186,7 @@ char *PortFrontendGetScreenTitle(const char *titleKey)
         {"3DS_DSH", "Display and HUD"},
         {"3DS_GFX", "Graphics"},
         {"3DS_VFX", "Advanced Effects"},
+        {"3DS_AXI", "Axis Inversions"},
     };
     for (size_t i = 0; i < sizeof(kScreenTitles) / sizeof(kScreenTitles[0]); i++)
     {
@@ -1164,6 +1260,9 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
         {"3DS_T2D", "TOP 2D MODE"},
         {"FED_BRI", "TOP BRIGHTNESS"},
         {"3DS_BBR", "BOTTOM BRIGHTNESS"},
+        {"3DS_CSS", "C-STICK SENSITIVITY"},
+        {"3DS_CSD", "C-STICK DEADZONE"},
+        {"3DS_AXI", "AXIS INVERSIONS"},
     };
     for (size_t i = 0; i < sizeof(kEntryLabels) / sizeof(kEntryLabels[0]); i++)
     {
@@ -1226,6 +1325,20 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
         AsciiToGxtChar(kTop2dLabels[mode], printBuf);
         return printBuf;
     }
+    case MENUOPT_SLIDER_CSTICK_SENS:
+    {
+        char text[16];
+        sprintf(text, "%d%%", (int)GetCStickSensitivity());
+        AsciiToGxtChar(text, printBuf);
+        return printBuf;
+    }
+    case MENUOPT_SLIDER_CSTICK_DEADZONE:
+    {
+        char text[16];
+        sprintf(text, "%d%%", (int)GetCStickDeadzone());
+        AsciiToGxtChar(text, printBuf);
+        return printBuf;
+    }
     default:
         return NULL;
     }
@@ -1235,10 +1348,13 @@ void PortFrontendDrawEntryStrings(CMenuManager *menu, const sMenuEntry &entry, c
 {
     float mainPrintedWidth = 0.0f;
     const uint8 entryAction = entry.m_nAction;
+    const bool isLabeledSlider =
+        entryAction == MENUOPT_SLIDER_CSTICK_SENS || entryAction == MENUOPT_SLIDER_CSTICK_DEADZONE;
     const bool isSliderEntry =
-        entryAction == MENUOPT_SLIDER_BRIGHTNESS || entryAction == MENUOPT_3DS_BOTTOM_BRIGHTNESS ||
-        entryAction == MENUOPT_SLIDER_MUSICVOLUME || entryAction == MENUOPT_SLIDER_SFXVOLUME ||
-        entryAction == MENUOPT_SLIDER_LOD || entryAction == MENUOPT_SLIDER_MS_SPD_HORIZONTAL;
+        isLabeledSlider || entryAction == MENUOPT_SLIDER_BRIGHTNESS ||
+        entryAction == MENUOPT_3DS_BOTTOM_BRIGHTNESS || entryAction == MENUOPT_SLIDER_MUSICVOLUME ||
+        entryAction == MENUOPT_SLIDER_SFXVOLUME || entryAction == MENUOPT_SLIDER_LOD ||
+        entryAction == MENUOPT_SLIDER_MS_SPD_HORIZONTAL;
     if (mainStr)
     {
         if (extraStr && entry.m_nTextType >= TI_SLOT1 && entry.m_nTextType <= TI_SLOT8)
@@ -1256,14 +1372,15 @@ void PortFrontendDrawEntryStrings(CMenuManager *menu, const sMenuEntry &entry, c
             PortUiFitScaleUniform(availNameWidth, nameWidth, &sx, &sy);
             CFont::SetScale(sx, sy);
         }
-        else if (!extraStr && isSliderEntry)
+        else if (isLabeledSlider || (!extraStr && isSliderEntry))
         {
             float sx = 0.0f;
             float sy = 0.0f;
             PortUiFrontendFontScale(PORT_UI_TIER_MENU_PRIMARY, (float)RsGlobal.screenWidth,
                                     (float)RsGlobal.screenHeight, &sx, &sy);
             CFont::SetScale(sx, sy);
-            float availMainWidth = menu->StretchX(SLIDER_X - (float)entry.m_nX - 16.0f);
+            const float sliderStartX = isLabeledSlider ? kLabeledSliderX : SLIDER_X;
+            float availMainWidth = menu->StretchX(sliderStartX - (float)entry.m_nX - 16.0f);
             if (availMainWidth > 0.0f)
             {
                 float mainWidth = CFont::GetStringWidth(mainStr, true, false);
@@ -1284,13 +1401,25 @@ void PortFrontendDrawEntryStrings(CMenuManager *menu, const sMenuEntry &entry, c
             CFont::SetScale(menu->StretchX(0.62f), menu->StretchY(1.05f));
         else
         {
-            PortUiFrontendTier tier =
-                entry.m_nAction == MENUOPT_CHANNEL ? PORT_UI_TIER_MENU_COMPACT : PORT_UI_TIER_MENU_PRIMARY;
+            PortUiFrontendTier tier = (entry.m_nAction == MENUOPT_CHANNEL || isLabeledSlider)
+                                          ? PORT_UI_TIER_MENU_COMPACT
+                                          : PORT_UI_TIER_MENU_PRIMARY;
             float sx = 0.0f;
             float sy = 0.0f;
             PortUiFrontendFontScale(tier, (float)RsGlobal.screenWidth, (float)RsGlobal.screenHeight, &sx, &sy);
             CFont::SetScale(sx, sy);
-            if (mainStr && entry.m_Unknown10[0] == MENU_ALIGN_LEFT)
+            if (isLabeledSlider)
+            {
+                float availExtraWidth = RsGlobal.screenWidth - menu->StretchX(MENU_VALUE_RIGHT_MARGIN + 12.0f) -
+                                        menu->StretchX(kLabeledSliderX + SLIDER_LENGTH);
+                if (availExtraWidth > 0.0f)
+                {
+                    float extraWidth = CFont::GetStringWidth(extraStr, true, false);
+                    PortUiFitScaleUniform(availExtraWidth, extraWidth, &sx, &sy);
+                    CFont::SetScale(sx, sy);
+                }
+            }
+            else if (mainStr && entry.m_Unknown10[0] == MENU_ALIGN_LEFT)
             {
                 float availExtraWidth = RsGlobal.screenWidth - menu->StretchX(MENU_VALUE_RIGHT_MARGIN + 16.0f) -
                                         (menu->StretchX(entry.m_nX) + mainPrintedWidth);
@@ -1310,6 +1439,7 @@ void PortFrontendDrawEntryStrings(CMenuManager *menu, const sMenuEntry &entry, c
 void PortFrontendDrawSlider(CMenuManager *menu, const sMenuEntry &entry)
 {
     int32 yPos = entry.m_nY - 1;
+    float sliderX = SLIDER_X;
     float value = 0.0f;
     switch (entry.m_nAction)
     {
@@ -1337,10 +1467,20 @@ void PortFrontendDrawSlider(CMenuManager *menu, const sMenuEntry &entry)
         value = (pos + 1.0f) / MOUSE_ACCEL_SLIDER_POSITIONS;
         break;
     }
+    case MENUOPT_SLIDER_CSTICK_SENS:
+        sliderX = kLabeledSliderX;
+        value = (GetCStickSensitivity() - PORT_3DS_CSTICK_SENS_MIN) /
+                (float)(PORT_3DS_CSTICK_SENS_MAX - PORT_3DS_CSTICK_SENS_MIN);
+        break;
+    case MENUOPT_SLIDER_CSTICK_DEADZONE:
+        sliderX = kLabeledSliderX;
+        value = (GetCStickDeadzone() - PORT_3DS_CSTICK_DEADZONE_MIN) /
+                (float)(PORT_3DS_CSTICK_DEADZONE_MAX - PORT_3DS_CSTICK_DEADZONE_MIN);
+        break;
     default:
         return;
     }
-    menu->DisplaySlider(menu->StretchX(SLIDER_X), menu->StretchY(yPos), menu->StretchY(SLIDER_START_HEIGHT),
+    menu->DisplaySlider(menu->StretchX(sliderX), menu->StretchY(yPos), menu->StretchY(SLIDER_START_HEIGHT),
                         menu->StretchY(SLIDER_END_HEIGHT), menu->StretchX(SLIDER_LENGTH), value,
                         menu->StretchX(SLIDER_SEGMENT_WIDTH));
 }

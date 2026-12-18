@@ -1079,7 +1079,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_OPT_CONTROLS:
         outDesc->screenTitle = "OPTIONS";
         outDesc->optionTitle = "CONTROLLER SETUP";
-        outDesc->body = "Inspect fixed New 3DS controls and configure Circle Pad and C-Stick axis inversions.";
+        outDesc->body = "Inspect fixed New 3DS controls and tune C-Stick response and Circle Pad or C-Stick axis inversions.";
         break;
     case PORT_MENU_ITEM_OPT_AUDIO:
         outDesc->screenTitle = "OPTIONS";
@@ -1277,12 +1277,12 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_CTRL_JOYPAD:
         outDesc->screenTitle = "CONTROLLER SETUP";
         outDesc->optionTitle = "JOYPAD SETTINGS";
-        outDesc->body = "Configure Circle Pad and C-Stick horizontal, vertical, and flight axis inversions.";
+        outDesc->body = "Tune C-Stick sensitivity and radial deadzone, and configure Circle Pad or C-Stick axis inversions.";
         break;
     case PORT_MENU_ITEM_CTRL_DEFAULTS:
         outDesc->screenTitle = "CONTROLLER SETUP";
         outDesc->optionTitle = "RESTORE DEFAULTS";
-        outDesc->body = "Resets joypad axis inversion settings back to their defaults.";
+        outDesc->body = "Resets C-Stick sensitivity, deadzone, and joypad axis inversions back to defaults.";
         break;
     case PORT_MENU_ITEM_CTRL_REDEFINE_FOOT:
         outDesc->screenTitle = "VIEW CONTROLS";
@@ -1299,8 +1299,23 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->optionTitle = "FIXED 3DS LAYOUT";
         outDesc->body = "Control bindings follow a fixed PlayStation-style New 3DS layout and are read-only. Scroll with D-Pad or Circle Pad.";
         break;
-    case PORT_MENU_ITEM_CTRL_JOY_INVERT:
+    case PORT_MENU_ITEM_CTRL_CSTICK_SENS:
         outDesc->screenTitle = "JOYPAD SETTINGS";
+        outDesc->optionTitle = "C-STICK SENSITIVITY";
+        outDesc->body = "Scales New 3DS C-Stick camera and aiming speed from 50% to 200%. Default: 100%.";
+        break;
+    case PORT_MENU_ITEM_CTRL_CSTICK_DEADZONE:
+        outDesc->screenTitle = "JOYPAD SETTINGS";
+        outDesc->optionTitle = "C-STICK DEADZONE";
+        outDesc->body = "Sets the circular C-Stick center deadzone (5% to 40%) with smooth rescaling from zero to remove edge jumpiness. Default: 15%.";
+        break;
+    case PORT_MENU_ITEM_CTRL_AXIS_INVERT:
+        outDesc->screenTitle = "JOYPAD SETTINGS";
+        outDesc->optionTitle = "AXIS INVERSIONS";
+        outDesc->body = "Configure Circle Pad and C-Stick horizontal, vertical, and flight pitch axis inversions.";
+        break;
+    case PORT_MENU_ITEM_CTRL_JOY_INVERT:
+        outDesc->screenTitle = "AXIS INVERSIONS";
         outDesc->optionTitle = "AXIS INVERSION";
         outDesc->body = "Inverts the selected Circle Pad or C-Stick horizontal, vertical, or flight pitch axis.";
         break;

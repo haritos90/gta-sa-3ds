@@ -1715,6 +1715,8 @@ const char *ScreenHeaderFallback(int screen)
         return "VIEW CONTROLS";
     case SCR_CONTROLLER_JOYPADSETTINGS:
         return "JOYPAD SETTINGS";
+    case SCR_3DS_AXIS_INVERT:
+        return "AXIS INVERSIONS";
     case SCR_GAME:
         return "GAME";
     case SCR_LOADGAME:
@@ -1845,6 +1847,10 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return PORT_MENU_ITEM_CTRL_REDEFINE_FOOT;
     case MENUOPT_JUMP_CONTROLS_CAR:
         return PORT_MENU_ITEM_CTRL_REDEFINE_CAR;
+    case MENUOPT_SLIDER_CSTICK_SENS:
+        return PORT_MENU_ITEM_CTRL_CSTICK_SENS;
+    case MENUOPT_SLIDER_CSTICK_DEADZONE:
+        return PORT_MENU_ITEM_CTRL_CSTICK_DEADZONE;
     case MENUOPT_ONOFF_JOY_LEFT_X_INVERSION:
     case MENUOPT_ONOFF_JOY_LEFT_Y_INVERSION:
     case MENUOPT_ONOFF_JOY_LEFT_AXIS_INVERSION:
@@ -1902,6 +1908,9 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
                 return PORT_MENU_ITEM_CTRL_JOYPAD;
             if (target == SCR_DEFAULT_CONTROLS)
                 return PORT_MENU_ITEM_CTRL_DEFAULTS;
+        } else if (screen == SCR_CONTROLLER_JOYPADSETTINGS) {
+            if (target == SCR_3DS_AXIS_INVERT)
+                return PORT_MENU_ITEM_CTRL_AXIS_INVERT;
         } else if (screen == SCR_GAME) {
             if (target == SCR_LOADGAME)
                 return PORT_MENU_ITEM_GAME_LOAD;

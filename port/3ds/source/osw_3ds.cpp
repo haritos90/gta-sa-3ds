@@ -21,6 +21,7 @@
 #include "counters_3ds.h"
 #include "diagnostics_3ds.h"
 #include "draw_distance_3ds.h"
+#include "frontend_3ds.h"
 #include "gamma_3ds.h"
 #include "vehicle_lod_3ds.h"
 #include "diagnostics_screen_3ds.h"
@@ -843,7 +844,10 @@ int CapturePad(unsigned int padID)
     Port3dsInputState input = nativeInput;
     bool skipPress = false;
     PortTestHarnessApplyInput(&input, &skipPress);
-    Port3dsMapInput(input, &mapped, &inputChordState);
+    Port3dsCStickConfig cstickCfg;
+    cstickCfg.sensitivityPct = GetCStickSensitivity();
+    cstickCfg.deadzonePct = GetCStickDeadzone();
+    Port3dsMapInput(input, &mapped, &inputChordState, &cstickCfg);
     SendNativeActions(mapped.actions);
     ScreenActions(mapped.actions);
 
@@ -896,7 +900,7 @@ int CapturePad(unsigned int padID)
         else
             pPad->PCTempJoyState.LeftStickX = padY1 * PAD_STICK_RANGE;
     }
-    if (fabs(padX2) > 0.3f) {
+    if (padX2 != 0.0f) {
         if (FrontEndMenuManager.m_PrefsJoyRightXInvert)
             padX2 = -padX2;
         if (!FrontEndMenuManager.m_PrefsJoyRightAxisInvert)
@@ -904,7 +908,7 @@ int CapturePad(unsigned int padID)
         else
             pPad->PCTempJoyState.RightStickY = padX2 * PAD_STICK_RANGE;
     }
-    if (fabs(padY2) > 0.3f) {
+    if (padY2 != 0.0f) {
         if (FrontEndMenuManager.m_PrefsJoyRightYInvert)
             padY2 = -padY2;
         if (!FrontEndMenuManager.m_PrefsJoyRightAxisInvert)

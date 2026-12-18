@@ -1235,6 +1235,21 @@ void CheckMenuDescriptionsAndWrap()
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_AUDIO_MUSIC_VOL, true, false, &desc);
     CHECK(strcmp(desc.screenTitle, "AUDIO") == 0);
 
+    // Joypad Settings and Axis Inversions cards describe C-Stick tuning and axis inversions.
+    const PortBottomMenuItemId joypadItems[] = {
+        PORT_MENU_ITEM_CTRL_CSTICK_SENS,
+        PORT_MENU_ITEM_CTRL_CSTICK_DEADZONE,
+        PORT_MENU_ITEM_CTRL_AXIS_INVERT,
+    };
+    for (int i = 0; i < (int)(sizeof(joypadItems) / sizeof(joypadItems[0])); i++) {
+        PortBottomDescribeMenuOption(joypadItems[i], false, false, &desc);
+        CHECK(desc.hasContent && desc.badges == PORT_MENU_BADGE_NONE);
+        CHECK(strcmp(desc.screenTitle, "JOYPAD SETTINGS") == 0);
+        CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
+    }
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_JOY_INVERT, false, false, &desc);
+    CHECK(desc.hasContent && strcmp(desc.screenTitle, "AXIS INVERSIONS") == 0);
+
     // Word wrapping splits on word boundaries, honors newlines, and breaks long tokens safely.
     char lines[6][64];
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_SCREEN_UPDATE, true, true, &desc);

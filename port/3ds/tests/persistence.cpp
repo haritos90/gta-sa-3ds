@@ -1,4 +1,5 @@
 #include "../source/persistence_3ds.h"
+#include "../source/input_3ds.h"
 #include "UserSettings.h"
 #include "platform/platform.h"
 
@@ -133,6 +134,63 @@ int SettingsChild(const char *mode)
         return 0;
     }
 
+    if (strcmp(mode, "--settings-controls-write") == 0) {
+        PortSettingsSetInt("GTA:San Andreas", "CStickSensitivity", 140);
+        PortSettingsSetInt("GTA:San Andreas", "CStickDeadzone", 25);
+        return 0;
+    }
+
+    if (strcmp(mode, "--settings-controls-read") == 0) {
+        int cstickSens = 0;
+        int cstickDeadzone = 0;
+        bool ok = PortSettingsGetInt("GTA:San Andreas", "CStickSensitivity", &cstickSens);
+        ok = PortSettingsGetInt("GTA:San Andreas", "CStickDeadzone", &cstickDeadzone) && ok;
+        if (!ok || cstickSens != 140 || cstickDeadzone != 25) {
+            fprintf(stderr, "controls reload failed: sens=%d dz=%d\n", cstickSens, cstickDeadzone);
+            return 1;
+        }
+        return 0;
+    }
+
+    if (strcmp(mode, "--settings-controls-clamp-low") == 0) {
+        int cstickSens = 0;
+        int cstickDeadzone = 0;
+        bool ok = PortSettingsGetInt("GTA:San Andreas", "CStickSensitivity", &cstickSens);
+        ok = PortSettingsGetInt("GTA:San Andreas", "CStickDeadzone", &cstickDeadzone) && ok;
+        if (!ok || cstickSens != PORT_3DS_CSTICK_SENS_MIN || cstickDeadzone != PORT_3DS_CSTICK_DEADZONE_MIN) {
+            fprintf(stderr, "controls low clamp failed: sens=%d dz=%d\n", cstickSens, cstickDeadzone);
+            return 1;
+        }
+        return 0;
+    }
+
+    if (strcmp(mode, "--settings-controls-clamp-high") == 0) {
+        int cstickSens = 0;
+        int cstickDeadzone = 0;
+        bool ok = PortSettingsGetInt("GTA:San Andreas", "CStickSensitivity", &cstickSens);
+        ok = PortSettingsGetInt("GTA:San Andreas", "CStickDeadzone", &cstickDeadzone) && ok;
+        if (!ok || cstickSens != PORT_3DS_CSTICK_SENS_MAX || cstickDeadzone != PORT_3DS_CSTICK_DEADZONE_MAX) {
+            fprintf(stderr, "controls high clamp failed: sens=%d dz=%d\n", cstickSens, cstickDeadzone);
+            return 1;
+        }
+        return 0;
+    }
+
+    if (strcmp(mode, "--settings-controls-defaults") == 0) {
+        UserSettingsFillDefaults();
+        UserSettingsSave();
+        int cstickSens = 0;
+        int cstickDeadzone = 0;
+        bool ok = PortSettingsGetInt("GTA:San Andreas", "CStickSensitivity", &cstickSens);
+        ok = PortSettingsGetInt("GTA:San Andreas", "CStickDeadzone", &cstickDeadzone) && ok;
+        if (!ok || cstickSens != PORT_3DS_CSTICK_SENS_DEFAULT ||
+            cstickDeadzone != PORT_3DS_CSTICK_DEADZONE_DEFAULT) {
+            fprintf(stderr, "controls defaults failed: sens=%d dz=%d\n", cstickSens, cstickDeadzone);
+            return 1;
+        }
+        return 0;
+    }
+
     if (strcmp(mode, "--settings-bad-recover") == 0) {
         char fxaa[8] = {0};
         if (PortSettingsGetString("GTA:San Andreas", "FXAA", fxaa, sizeof(fxaa))) {
@@ -227,6 +285,50 @@ void CheckSettings(const char *program)
     CHECK(savedBad.size() == sizeof(badBytes) && memcmp(&savedBad[0], badBytes, sizeof(badBytes)) == 0);
     CHECK(access((target + ".bad.bak").c_str(), F_OK) != 0);
     CHECK(RunChild(program, "--settings-read"));
+}
+
+void CheckCStickControlsSettings(const char *program)
+{
+    // Verify 3DS C-Stick control settings map into the [Controls] section.
+    const char *controlKeys[] = {"CStickSensitivity", "CStickDeadzone"};
+    for (size_t i = 0; i < sizeof(controlKeys) / sizeof(controlKeys[0]); i++) {
+        const char *section = NULL;
+        const char *key = NULL;
+        bool inverted = true;
+        UserSettingsNamedKey(controlKeys[i], &section, &key, &inverted);
+        CHECK(section != NULL && strcmp(section, "Controls") == 0);
+        CHECK(key != NULL && strcmp(key, controlKeys[i]) == 0);
+        CHECK(!inverted);
+    }
+
+    std::string target = Path("sa.ini");
+    unlink(target.c_str());
+
+    // Verify default values are filled under [Controls] on first save.
+    CHECK(RunChild(program, "--settings-controls-defaults"));
+    {
+        std::vector<unsigned char> raw;
+        CHECK(ReadWholeFile(target, &raw));
+        std::string text((const char *)&raw[0], raw.size());
+        CIniDocument doc;
+        doc.Parse(text);
+        std::string val;
+        CHECK(doc.Get("Controls", "CStickSensitivity", &val) && val == "100");
+        CHECK(doc.Get("Controls", "CStickDeadzone", &val) && val == "15");
+    }
+
+    // Verify round-trip write and reload across processes.
+    CHECK(RunChild(program, "--settings-controls-write"));
+    CHECK(RunChild(program, "--settings-controls-read"));
+
+    // Verify low and high out-of-range values clamp cleanly to bounds.
+    const char lowIni[] = "[Controls]\nCStickSensitivity=10\nCStickDeadzone=0\n";
+    CHECK(WriteWholeFile(target, lowIni, sizeof(lowIni) - 1));
+    CHECK(RunChild(program, "--settings-controls-clamp-low"));
+
+    const char highIni[] = "[Controls]\nCStickSensitivity=999\nCStickDeadzone=80\n";
+    CHECK(WriteWholeFile(target, highIni, sizeof(highIni) - 1));
+    CHECK(RunChild(program, "--settings-controls-clamp-high"));
 }
 
 void CheckSaves()
@@ -347,6 +449,7 @@ int main(int argc, char **argv)
     userDirectory = directory;
 
     CheckSettings(argv[0]);
+    CheckCStickControlsSettings(argv[0]);
     CheckSaves();
     CleanUp();
 
