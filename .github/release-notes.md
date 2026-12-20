@@ -1,6 +1,5 @@
-- User Track radio: OGG/WAV/MP3 + auto-scan
-- Pause Cheats menu with touch keyboard
-- Core 2 EAX 4.0 tunnel & interior reverb
-- Crisp baked GTA fonts (400x240 & 800x240)
-- Fixed crash when exiting in a vehicle
-- Gyro Aim is experimental (not working yet)
+- D-Pad controls Lowrider Challenge hydraulics
+- Works alongside C-Stick for all 8 directions
+- Auto-enables only during Lowrider beat track
+- Suppresses D-Pad radio switch while active
+- Gyro Aim remains experimental (WIP)
