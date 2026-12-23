@@ -1076,9 +1076,11 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
         }
         break;
     case PORT3DS_SCRIPT_RHYTHM:
-        if (count < 1 || count > 2 || !ParseNumber(fields[0], 0, 1, &value[0]) ||
-            (count == 2 && (!value[0] || !ParseNumber(fields[1], 0, 100, &value[1]))))
+        if (count < 1 || count > 3 || !ParseNumber(fields[0], 0, 1, &value[0]) ||
+            (count > 1 && (!value[0] || !ParseNumber(fields[1], 0, 100, &value[1]))) ||
+            (count > 2 && strcmp(fields[2], "dpad") != 0))
             return false;
+        value[2] = count > 2;
         break;
     case PORT3DS_SCRIPT_CHASE:
         if (count == 1 && strcmp(fields[0], "-") == 0)
@@ -1850,7 +1852,7 @@ void Port3dsScriptClothesTexture(const Port3dsScriptStep &step, char *name)
     name[PORT3DS_CLOTHES_TEXTURE] = '\0';
 }
 
-bool Port3dsRhythmPress(int cue, Port3dsInputState *input)
+bool Port3dsRhythmPress(int cue, bool dpad, Port3dsInputState *input)
 {
     int x = 0, y = 0;
     switch (cue) {
@@ -1887,7 +1889,10 @@ bool Port3dsRhythmPress(int cue, Port3dsInputState *input)
     default:
         return false;
     }
-    if (cue <= PORT3DS_RHYTHM_DANCE_RIGHT) {
+    if (dpad) {
+        input->buttons |= (x < 0 ? PORT3DS_BUTTON_DPAD_LEFT : x > 0 ? PORT3DS_BUTTON_DPAD_RIGHT : 0) |
+                          (y < 0 ? PORT3DS_BUTTON_DPAD_DOWN : y > 0 ? PORT3DS_BUTTON_DPAD_UP : 0);
+    } else if (cue <= PORT3DS_RHYTHM_DANCE_RIGHT) {
         input->circleX = x * (int)STICK_MAX;
         input->circleY = y * (int)STICK_MAX;
     } else {

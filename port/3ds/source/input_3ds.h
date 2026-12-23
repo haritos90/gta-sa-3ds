@@ -123,8 +123,16 @@ void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output,
 void Port3dsRouteSticks(const Port3dsInputState &input, const Port3dsControlMap &map,
                         const Port3dsStickConfig &circlePad, const Port3dsStickConfig &cstick,
                         Port3dsMappedState *output);
-// Overlay standalone 8-way D-Pad directions onto right stick during Lowrider Challenge.
-bool Port3dsApplyLowriderDpadHydraulics(Port3dsMappedState *output, bool active);
+// Rhythm challenge that takes the D-Pad next to the stick it was made for.
+enum Port3dsRhythmChallenge {
+    PORT3DS_CHALLENGE_NONE,
+    // The club dance moves by the walking stick.
+    PORT3DS_CHALLENGE_DANCE,
+    // The lowrider challenge works the hydraulics by the camera stick.
+    PORT3DS_CHALLENGE_LOWRIDER,
+};
+// Overlay standalone 8-way D-Pad directions onto the stick of the running rhythm challenge.
+bool Port3dsApplyRhythmDpad(Port3dsMappedState *output, Port3dsRhythmChallenge challenge);
 const char *Port3dsJoyButtonName(int joyButton);
 
 #endif

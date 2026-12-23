@@ -2296,7 +2296,12 @@ static void CheckRhythm()
     CHECK(Port3dsParseInputScript("0 rhythm 1 101\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 rhythm 1 -1\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 rhythm 0 5\n", &script) == 1);
+    CHECK(script.steps[0].args[2] == 0);
+    CHECK(Port3dsParseInputScript("0 rhythm 1 0 dpad\n", &script) == 0);
+    CHECK(script.steps[0].args[0] == 1 && script.steps[0].args[1] == 0 && script.steps[0].args[2] == 1);
     CHECK(Port3dsParseInputScript("0 rhythm 1 5 5\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 rhythm 1 dpad\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 rhythm 1 0 dpad 1\n", &script) == 1);
 }
 
 // Verify the stick directions, press timing and missed share of the autoplay.
@@ -2310,15 +2315,22 @@ static void CheckRhythmPlay()
         memset(&input, 0, sizeof(input));
         const int *want = directions[cue];
         bool dance = cue <= PORT3DS_RHYTHM_DANCE_RIGHT;
-        CHECK(Port3dsRhythmPress(cue, &input) == (want[0] || want[1]));
+        CHECK(Port3dsRhythmPress(cue, false, &input) == (want[0] || want[1]));
         CHECK((dance ? input.circleX : input.cStickX) == want[0] * 156);
         CHECK((dance ? input.circleY : input.cStickY) == want[1] * 156);
         CHECK((dance ? input.cStickX : input.circleX) == 0 && (dance ? input.cStickY : input.circleY) == 0);
         CHECK(input.buttons == 0);
+
+        memset(&input, 0, sizeof(input));
+        const unsigned across = want[0] < 0 ? PORT3DS_BUTTON_DPAD_LEFT : want[0] > 0 ? PORT3DS_BUTTON_DPAD_RIGHT : 0;
+        const unsigned along = want[1] < 0 ? PORT3DS_BUTTON_DPAD_DOWN : want[1] > 0 ? PORT3DS_BUTTON_DPAD_UP : 0;
+        CHECK(Port3dsRhythmPress(cue, true, &input) == (want[0] || want[1]));
+        CHECK(input.buttons == (across | along));
+        CHECK(input.circleX == 0 && input.circleY == 0 && input.cStickX == 0 && input.cStickY == 0);
     }
     // The type that ends a track asks for nothing
     Port3dsInputState input;
-    CHECK(!Port3dsRhythmPress(33, &input));
+    CHECK(!Port3dsRhythmPress(33, false, &input));
 
     CHECK(!Port3dsRhythmDue(17, 33) && Port3dsRhythmDue(16, 33) && Port3dsRhythmDue(-17, 33));
     CHECK(Port3dsRhythmDue(-PORT3DS_RHYTHM_LATE_MS, 33) && !Port3dsRhythmDue(-PORT3DS_RHYTHM_LATE_MS - 1, 33));

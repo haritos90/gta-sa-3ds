@@ -154,7 +154,7 @@ static_assert(PORT3DS_CUTSCENE_AREA_MAX == MAX_VISIBLE_AREAS - 1, "a cutscene st
 // Autoplay of the rhythm challenges, with the percentage of cues it leaves out:
 // - beats are numbered from the start of the track, and handled up to the last one
 // - the score at a press tells afterwards whether the challenge accepted it
-bool testRhythmOn, testRhythmPlaying, testRhythmPressed;
+bool testRhythmOn, testRhythmPlaying, testRhythmPressed, testRhythmDpad;
 int testRhythmMiss;
 int testRhythmLast, testRhythmBeat, testRhythmCue, testRhythmAt, testRhythmGap, testRhythmBefore;
 int testRhythmScore;
@@ -1279,7 +1279,7 @@ void TestRhythmApply(Port3dsInputState *input)
         testRhythmLast = beat;
         Port3dsInputState press;
         memset(&press, 0, sizeof(press));
-        if (!Port3dsRhythmPress(cue, &press))
+        if (!Port3dsRhythmPress(cue, testRhythmDpad, &press))
             continue;
         TestRhythmJudge();
         bool withheld = Port3dsRhythmMissed(testRhythmCues++, testRhythmMiss);
@@ -1297,7 +1297,7 @@ void TestRhythmApply(Port3dsInputState *input)
         testRhythmBefore = testRhythmScore;
     }
     if (testRhythmPressed)
-        Port3dsRhythmPress(testRhythmCue, input);
+        Port3dsRhythmPress(testRhythmCue, testRhythmDpad, input);
 }
 
 // Return whether a vehicle can be chased: a train runs without a driver, any other needs a living one.
@@ -5181,7 +5181,9 @@ void TestInputCommandUpdate()
             TestRhythmEnd();
             testRhythmOn = step.args[0] != 0;
             testRhythmMiss = step.args[1];
-            snprintf(detail, sizeof(detail), "%s miss=%d%%", testRhythmOn ? "on" : "off", testRhythmMiss);
+            testRhythmDpad = step.args[2] != 0;
+            snprintf(detail, sizeof(detail), "%s miss=%d%% by=%s", testRhythmOn ? "on" : "off", testRhythmMiss,
+                     testRhythmDpad ? "dpad" : "stick");
             PortDiagEvent("test input: rhythm", detail);
             break;
         case PORT3DS_SCRIPT_CHASE:

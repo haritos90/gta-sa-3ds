@@ -11,6 +11,9 @@
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (8533a0-853440, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
+#ifdef PLATFORM_3DS
+#include "rhythm_hint_3ds.h"
+#endif
 
 // Android's, in its order
 CText TheText;
@@ -807,13 +810,21 @@ char *CText::Get(const char *Ident)
     pReturnText = KeyArray.Search(Ident, &Found);
 
     if (Found)
+#ifdef PLATFORM_3DS
+        return PortRhythmHint(Ident, pReturnText, FrontEndMenuManager.m_PrefsLanguage);
+#else
         return pReturnText;
+#endif
 
     if ((CGame::bMissionPackGame && bMissionTextIsLoaded) || (bUsesMultipleTextChunks && bMissionTextIsLoaded))
     {
         pReturnText = MissionTextKeyArray.Search(Ident, &Found);
         if (Found)
+#ifdef PLATFORM_3DS
+            return PortRhythmHint(Ident, pReturnText, FrontEndMenuManager.m_PrefsLanguage);
+#else
             return pReturnText;
+#endif
     }
 
     sprintf(ErrorString, "");

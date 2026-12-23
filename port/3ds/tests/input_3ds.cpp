@@ -835,22 +835,31 @@ static void CheckCameraSensitivity()
     Port3dsSetCameraSensitivity(PORT_3DS_CSTICK_SENS_DEFAULT, PORT_3DS_CSTICK_SENS_DEFAULT);
 }
 
-static void CheckLowriderDpadHydraulics()
+// Return whether the axes of one stick hold these values.
+static bool AxesAre(const Port3dsMappedState &out, bool left, int x, int y)
 {
-    // Inactive mode leaves D-Pad buttons and C-Stick output untouched.
+    return left ? out.leftX == x && out.leftY == y : out.rightX == x && out.rightY == y;
+}
+
+static void CheckRhythmDpad(Port3dsRhythmChallenge challenge)
+{
+    const bool dance = challenge == PORT3DS_CHALLENGE_DANCE;
+
+    // Without a challenge the D-Pad buttons and both sticks stay untouched.
     {
         Port3dsInputState in = {};
         in.buttons = PORT3DS_BUTTON_DPAD_UP;
         in.cStickX = 100;
+        in.circleX = 100;
         Port3dsMappedState out;
         Port3dsMapInput(in, &out, NULL);
-        const int origRightX = out.rightX;
-        CHECK(!Port3dsApplyLowriderDpadHydraulics(&out, false));
+        const Port3dsMappedState before = out;
+        CHECK(!Port3dsApplyRhythmDpad(&out, PORT3DS_CHALLENGE_NONE));
         CHECK(out.buttons[12] == 0x80);
-        CHECK(out.rightX == origRightX && out.rightY == 0);
+        CHECK(AxesAre(out, true, before.leftX, before.leftY) && AxesAre(out, false, before.rightX, before.rightY));
     }
 
-    // Active mode maps all 4 cardinals and 4 diagonals to exact full-scale axes.
+    // All 4 cardinals and 4 diagonals become exact full-scale axes of the challenge's stick.
     struct Case {
         unsigned buttons;
         int expectX;
@@ -869,45 +878,47 @@ static void CheckLowriderDpadHydraulics()
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         Port3dsInputState in = {};
         in.buttons = cases[i].buttons;
-        in.cStickX = 60;
-        in.cStickY = -40;
+        in.circleX = in.cStickX = 60;
+        in.circleY = in.cStickY = -40;
         Port3dsMappedState out;
         Port3dsMapInput(in, &out, NULL);
-        CHECK(Port3dsApplyLowriderDpadHydraulics(&out, true));
-        CHECK(out.rightX == cases[i].expectX && out.rightY == cases[i].expectY);
+        const Port3dsMappedState before = out;
+        CHECK(Port3dsApplyRhythmDpad(&out, challenge));
+        CHECK(AxesAre(out, dance, cases[i].expectX, cases[i].expectY));
+        CHECK(dance ? AxesAre(out, false, before.rightX, before.rightY) : AxesAre(out, true, before.leftX, before.leftY));
         CHECK(out.buttons[12] == 0 && out.buttons[13] == 0 && out.buttons[14] == 0 && out.buttons[15] == 0);
     }
 
-    // Active mode with idle D-Pad preserves C-Stick hydraulics seamlessly.
+    // An idle D-Pad leaves the sticks to play the challenge.
     {
         Port3dsInputState in = {};
-        in.cStickX = 120;
-        in.cStickY = -90;
+        in.circleX = in.cStickX = 120;
+        in.circleY = in.cStickY = -90;
         Port3dsMappedState out;
         Port3dsMapInput(in, &out, NULL);
-        const int origX = out.rightX;
-        const int origY = out.rightY;
-        CHECK(!Port3dsApplyLowriderDpadHydraulics(&out, true));
-        CHECK(out.rightX == origX && out.rightY == origY);
+        const Port3dsMappedState before = out;
+        CHECK(!Port3dsApplyRhythmDpad(&out, challenge));
+        CHECK(AxesAre(out, true, before.leftX, before.leftY) && AxesAre(out, false, before.rightX, before.rightY));
+        CHECK(before.leftX > 0 && before.rightX > 0);
     }
 
-    // Select+D-Pad chords keep their actions without firing hydraulics or radio keys.
+    // Select+D-Pad chords keep their actions without playing a cue or pressing a button.
     {
         Port3dsChordState chord = {};
         Port3dsInputState in = {};
         in.buttons = PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_DPAD_RIGHT;
         Port3dsMappedState out;
         Port3dsMapInput(in, &out, &chord);
-        CHECK(!Port3dsApplyLowriderDpadHydraulics(&out, true));
+        CHECK(!Port3dsApplyRhythmDpad(&out, challenge));
         CHECK(out.actions == PORT3DS_ACTION_SCREEN_PAGE);
-        CHECK(out.rightX == 0 && out.rightY == 0);
+        CHECK(AxesAre(out, dance, 0, 0));
         CHECK(out.buttons[13] == 0);
 
-        // Releasing Select while D-Pad Right stays held keeps hydraulics suppressed until release.
+        // Releasing Select while D-Pad Right stays held plays nothing until the release.
         in.buttons = PORT3DS_BUTTON_DPAD_RIGHT;
         Port3dsMapInput(in, &out, &chord);
-        CHECK(!Port3dsApplyLowriderDpadHydraulics(&out, true));
-        CHECK(out.rightX == 0 && out.rightY == 0);
+        CHECK(!Port3dsApplyRhythmDpad(&out, challenge));
+        CHECK(AxesAre(out, dance, 0, 0));
     }
 
     // Opposite D-Pad directions cancel cleanly without leaking D-Pad buttons.
@@ -916,8 +927,8 @@ static void CheckLowriderDpadHydraulics()
         in.buttons = PORT3DS_BUTTON_DPAD_LEFT | PORT3DS_BUTTON_DPAD_RIGHT;
         Port3dsMappedState out;
         Port3dsMapInput(in, &out, NULL);
-        CHECK(!Port3dsApplyLowriderDpadHydraulics(&out, true));
-        CHECK(out.rightX == 0 && out.rightY == 0);
+        CHECK(!Port3dsApplyRhythmDpad(&out, challenge));
+        CHECK(AxesAre(out, dance, 0, 0));
         CHECK(out.buttons[13] == 0 && out.buttons[15] == 0);
     }
 }
@@ -937,6 +948,7 @@ int main()
     CheckCStickSensitivity();
     CheckCStickMapInputAndSpecialStick();
     CheckCameraSensitivity();
-    CheckLowriderDpadHydraulics();
+    CheckRhythmDpad(PORT3DS_CHALLENGE_LOWRIDER);
+    CheckRhythmDpad(PORT3DS_CHALLENGE_DANCE);
     return failures ? 1 : 0;
 }

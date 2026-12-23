@@ -56,6 +56,7 @@ public:
     void PauseTrack(Bool8 On);
 #ifdef PLATFORM_3DS
     Bool8 IsLowriderBeatTrackPlaying() const;
+    Bool8 IsDanceBeatTrackPlaying() const;
 #endif
 private:
     void StartTrackPlayback();

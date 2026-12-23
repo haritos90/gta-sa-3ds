@@ -267,10 +267,11 @@ enum Port3dsScriptCommand
     // - a text left out runs its time as if it were seen, and the pause menu keeps its texts
     // - 1 puts the switches back as they stood; the bottom screen is never changed
     PORT3DS_SCRIPT_HUD,
-    // rhythm 0|1 [MISS]: play the lowrider or dance challenge by stick input until switched off:
+    // rhythm 0|1 [MISS] [dpad]: play the lowrider or dance challenge by stick input until switched off:
     // - each cue comes from the beat window that the challenge itself asks the game for
     // - it presses only while the challenge shows its score counter
     // - MISS is the percentage of cues left without a press, 0 by default
+    // - dpad presses the cues on the D-Pad instead of the stick
     // - logs each cue as hit or missed by the score, and a tally at the end
     PORT3DS_SCRIPT_RHYTHM,
     // chase TARGET RIGHT FRONT SPEED / chase -: ride with a moving target by pad input, or stop doing so:
@@ -427,7 +428,7 @@ struct Port3dsScriptStep
     // vehicle: EXTRA or PORT3DS_SCRIPT_ANY_EXTRA last
     // cutscene: AREA
     // hud: shown, 1 for texts hidden or 2 for all
-    // rhythm: on, MISS
+    // rhythm: on, MISS, dpad
     // chase: RIGHT, FRONT, SPEED, started, target as label
     // missionkey: key code
     // mvar and await: local, index or byte offset, VALUE, value given
@@ -698,7 +699,7 @@ const char *Port3dsScriptClothesPart(int part);
 void Port3dsScriptClothesTexture(const Port3dsScriptStep &step, char *name);
 
 // Push the stick a cue asks for all the way, returning false for a beat that is no cue.
-bool Port3dsRhythmPress(int cue, Port3dsInputState *input);
+bool Port3dsRhythmPress(int cue, bool dpad, Port3dsInputState *input);
 // Return true for the frame nearest a cue timeLeft milliseconds away, negative once it has passed.
 bool Port3dsRhythmDue(int timeLeft, int frameMs);
 // Return true while a press stays held, ending well before the next cue is the nearest:

@@ -319,15 +319,15 @@ void Port3dsRouteSticks(const Port3dsInputState &input, const Port3dsControlMap 
     }
 }
 
-bool Port3dsApplyLowriderDpadHydraulics(Port3dsMappedState *output, bool active)
+bool Port3dsApplyRhythmDpad(Port3dsMappedState *output, Port3dsRhythmChallenge challenge)
 {
-    if (!output || !active)
+    if (!output || challenge == PORT3DS_CHALLENGE_NONE)
         return false;
     const bool up = output->buttons[12] != 0;
     const bool right = output->buttons[13] != 0;
     const bool down = output->buttons[14] != 0;
     const bool left = output->buttons[15] != 0;
-    // Suppress standalone D-Pad buttons during Lowrider Challenge to prevent radio switching.
+    // Suppress standalone D-Pad buttons, which switch the radio or answer pedestrians otherwise.
     output->buttons[12] = 0;
     output->buttons[13] = 0;
     output->buttons[14] = 0;
@@ -336,8 +336,9 @@ bool Port3dsApplyLowriderDpadHydraulics(Port3dsMappedState *output, bool active)
     const int dirY = (down ? 1 : 0) - (up ? 1 : 0);
     if (dirX == 0 && dirY == 0)
         return false;
-    output->rightX = dirX * AXIS_MAX;
-    output->rightY = dirY * AXIS_MAX;
+    const bool dance = challenge == PORT3DS_CHALLENGE_DANCE;
+    (dance ? output->leftX : output->rightX) = dirX * AXIS_MAX;
+    (dance ? output->leftY : output->rightY) = dirY * AXIS_MAX;
     return true;
 }
 
