@@ -949,7 +949,7 @@ void TestInputLoad()
     testLockPed = NULL;
     testLockWatch = false;
     testGyroAimWatch = false;
-    char text[8192];
+    static char text[PORT3DS_SCRIPT_MAX_TEXT];
     int length = PortReadTestInputScript(text, sizeof(text));
     if (length < 0)
         return;
@@ -4799,6 +4799,9 @@ void TestInputCommandUpdate()
         case PORT3DS_SCRIPT_REBUILD:
             failedTag = "test input: rebuild failed";
             break;
+        case PORT3DS_SCRIPT_FOOT:
+            failedTag = "test input: foot failed";
+            break;
         case PORT3DS_SCRIPT_VEHICLE:
             failedTag = "test input: vehicle failed";
             break;
@@ -5303,6 +5306,10 @@ void TestInputCommandUpdate()
             break;
         case PORT3DS_SCRIPT_REBUILD:
             TestInputRebuild(ped);
+            break;
+        case PORT3DS_SCRIPT_FOOT:
+            TestInputVehicleRemove(ped);
+            PortDiagEvent("test input: foot", FindPlayerVehicle() ? "still in a vehicle" : "ok");
             break;
         case PORT3DS_SCRIPT_VEHICLE:
         case PORT3DS_SCRIPT_TRAIN:
