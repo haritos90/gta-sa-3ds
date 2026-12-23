@@ -322,6 +322,9 @@ enum Port3dsScriptCommand
     // doors 0|1: lock or unlock the doors of the player's vehicle as missions do:
     // - 1 locks them, so nobody gets in and nobody pulls the player out
     PORT3DS_SCRIPT_DOORS,
+    // drivers 0|1: log up to four cars that touch the player's vehicle or answer him:
+    // - two lines a second give the driver's task and mission, speeds and contact
+    PORT3DS_SCRIPT_DRIVERS,
 };
 
 // Cue types of the beat window that name a stick direction:
@@ -414,6 +417,7 @@ struct Port3dsScriptStep
     // locktest: lock release setting, or -1 to clear
     // gyroaim: on
     // doors: locked
+    // drivers: on
     // loadsave: SLOT
     // camfrom: X, Y, Z
     // camlook: X, Y, Z, player
