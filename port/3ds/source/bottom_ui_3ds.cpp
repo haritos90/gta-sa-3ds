@@ -35,6 +35,7 @@
 #include "Core/Wanted.h"
 #include "Core/World.h"
 #include "Core/player.h"
+#include "Core/user.h"
 #include "Core/zones.h"
 #include "FrontEnd/Frontend.h"
 #include "FrontEnd/Menus.h"
@@ -264,7 +265,11 @@ void GetLiveOrigin(float *outX, float *outY)
 
 const char *GetActiveZoneName()
 {
-    const char *zoneName = CHud::m_ZoneToPrint;
+    // The HUD's own name stands still in aircraft and while a script hides the HUD.
+    const char *zoneName =
+        CGame::currArea == AREA_MAIN_MAP ? (const char *)CUserDisplay::PlaceName.GetCurrentName() : NULL;
+    if (!zoneName || !zoneName[0])
+        zoneName = CHud::m_ZoneToPrint;
     if ((!zoneName || !zoneName[0]) && FindPlayerPed()) {
         CVector playerPos = FindPlayerCoors();
         CZone *zone = CTheZones::FindSmallestZoneForPosition(&playerPos, true);
