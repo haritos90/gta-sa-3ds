@@ -18,6 +18,10 @@ public:
     CPlaceName();
     void Init();
     GxtChar *GetForMap(float x, float y);
+#ifdef PLATFORM_3DS
+    // Name of the district the player is in, or NULL when there is none.
+    GxtChar *GetCurrentName();
+#endif
     void Process();
     void ProcessAfterFrontEndShutDown();
     void Display();

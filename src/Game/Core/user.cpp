@@ -47,6 +47,13 @@ GxtChar *CPlaceName::GetForMap(float x, float y)
     return CurrNavZone->GetTranslatedName();
 }
 
+#ifdef PLATFORM_3DS
+GxtChar *CPlaceName::GetCurrentName()
+{
+    return pNavZone ? pNavZone->GetTranslatedName() : NULL;
+}
+#endif
+
 void CPlaceName::ProcessAfterFrontEndShutDown()
 {
     CHud::m_ZoneState = CHud::ZONE_OFF;
