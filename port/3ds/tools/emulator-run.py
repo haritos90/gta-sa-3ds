@@ -843,6 +843,14 @@ def wall_clock():
     return time_ns() / 1e9
 
 
+def read_log(path):
+    # The emulator renames its last log at launch before it makes a new one
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return ""
+
+
 def read_snapshot(path):
     # file identity, contents and time of last change from one open
     # - the time is read last, so nothing read was written after it
@@ -1021,7 +1029,7 @@ def hold_run(pid, emulator_log, seconds, native=None, captures=None, log_capture
     scanned = after_marker(native.text(), marker) if native is not None and (log_captures or stop) else 0
 
     def ended():
-        if find_fault(emulator_log.read_text(encoding="utf-8", errors="replace")):
+        if find_fault(read_log(emulator_log)):
             return True
         if pid not in azahar_processes():
             raise RunnerError("Azahar exited during the hold")
@@ -1504,7 +1512,7 @@ def run_attempt(options, profile, app, mode):
                     native.poll()
                     if asked:
                         check_top_mode(native.text(), False, asked, bool(presentation))
-                    emulator_text = emulator_log.read_text(encoding="utf-8", errors="replace")
+                    emulator_text = read_log(emulator_log)
                     cpu_jit = CPU_JIT.search(emulator_text)
                     expected_jit = "true" if mode == "jit" else "false"
                     if cpu_jit and cpu_jit.group(1) != expected_jit:
@@ -1526,7 +1534,7 @@ def run_attempt(options, profile, app, mode):
                         captures = (output / "captures", options.capture_every, result["captures"],
                                     (RPC_ADDRESS[0], rpc_port))
                     hold_run(pid, emulator_log, options.hold, native, captures, log_captures, stop, options.marker)
-                    emulator_text = emulator_log.read_text(encoding="utf-8", errors="replace")
+                    emulator_text = read_log(emulator_log)
                 if asked and result["marker_seen"]:
                     check_top_mode(native.text(), True, asked, bool(presentation))
                 if result["marker_seen"] and not find_fault(emulator_text):

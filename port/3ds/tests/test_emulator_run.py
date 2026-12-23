@@ -161,6 +161,16 @@ Stack Dump:
         self.assertIn("Exception Type: Data Abort", fault["report"])
         self.assertIsNone(emulator_run.find_fault("ordinary emulator output"))
 
+    def test_a_log_that_is_missing_reads_as_empty_and_the_run_goes_on(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "azahar_log.txt"
+            self.assertEqual(emulator_run.read_log(log), "")
+            with mock.patch.object(emulator_run, "azahar_processes", return_value={7}) as processes:
+                emulator_run.hold_run(7, log, 0.05)
+            processes.assert_called()
+            log.write_text("ordinary emulator output", encoding="utf-8")
+            self.assertEqual(emulator_run.read_log(log), "ordinary emulator output")
+
     def test_unmapped_accesses_fail_a_run_that_reached_its_marker(self):
         prefix = "[ 112.189310] HW.Memory <Error> core/memory.cpp:UnmappedAccess:579: unmapped "
         log = (prefix + "Read8 @ 0x00000036 at PC 0x001EA990\n"
