@@ -4227,6 +4227,18 @@ void TestInputVehicleStart(CPlayerPed *ped, const Port3dsScriptStep &step)
     testInputQuietSince = 0;
 }
 
+// Lock or unlock the doors of the vehicle the player sits in.
+void TestInputDoors(bool locked)
+{
+    CVehicle *vehicle = FindPlayerVehicle();
+    if (!vehicle) {
+        PortDiagEvent("test input: doors failed", "no vehicle");
+        return;
+    }
+    vehicle->SetCarDoorLocks(locked ? CARLOCK_LOCKED_PLAYER_INSIDE : CARLOCK_UNLOCKED);
+    PortDiagEvent("test input: doors", locked ? "1" : "0");
+}
+
 // Seat the player as driver the way a mission warps him into a vehicle.
 void TestInputVehicleSeat(CPlayerPed *ped, CVehicle *vehicle)
 {
@@ -5053,6 +5065,9 @@ void TestInputCommandUpdate()
             break;
         case PORT3DS_SCRIPT_GYRO_AIM:
             TestInputGyroAim(step.args[0] != 0);
+            break;
+        case PORT3DS_SCRIPT_DOORS:
+            TestInputDoors(step.args[0] != 0);
             break;
         case PORT3DS_SCRIPT_MAP_ROADS: {
             int32 links, dropped;
