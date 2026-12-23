@@ -1,65 +1,78 @@
-# Test input script: a city tour, west and back, for soak runs.
-# Use: emulator-run.py --until-control --hold 240 --input-script FILE
+# Test input script: a city tour by van, west and back, for soak runs.
+# Use: emulator-run.py --until-control --hold 360 --hold-until 'clean exit'
+#      --input-script FILE
+# Expected duration: about five minutes from control to the exit, 3.2 km.
+# A run held for 90 seconds covers the first 900 metres.
+# It gets on the bicycle of the first alley, then changes to a security van:
+# traffic throws a rider off a bicycle, and a driver who has been hit chases
+# a car, pushes it off the road or pulls the player out of it. The van weighs
+# seven tonnes, brakes hard enough to stay on the route with a car pushing
+# it, and its doors are locked. Every step line from the first drive on
+# shows veh=428; -1 means the player lost the van.
+# Drive steps back up and go round what stops them. A plain steering step
+# (@X,Y) would brake for anyone standing ahead and then leave the vehicle.
 # Times are script milliseconds after the player-control marker.
-# @X,Y steps steer toward a map point and end on arrival;
-# their times are deadlines for slow or stuck runs.
-0 name tour
+# A drive that arrives moves the clock on to the next step's time, so the
+# gap between them is a time limit for slow or stuck runs and not a wait.
+0      name tour
 1      -
-500    Y               # get on the bicycle
+500    Y                       # get on the bicycle
 1000   -
-5500   A               # pedal east down the alley
-8170   A @2271,-1149   # turn north, ride to the junction
-34122  A @2236,-1136    # west along the curving road
-44078  A @2203,-1126
-52699  A @2144,-1113
-67801  A @2093,-1097
-81164  A @2030,-1069
-98400  A @1983,-1051
-110982 A @1928,-1039
-125056 A @1895,-1039
-133306 A @1874,-1048
-139018 A @1865,-1070
-144960 A @1865,-1136    # south at x 1867
-161460 A @1864,-1174
-170964 A @1858,-1179
-172917 A @1828,-1179    # west through the city
-180416 A @1787,-1170
-190910 A @1743,-1160
-202191 A @1652,-1159
-224942 A @1548,-1158
-250944 A @1445,-1159
-276695 A @1412,-1152
-285128 A @1395,-1142
-290058 A @1370,-1139
-296353 A @1342,-1143
-303425 A @1216,-1142
-334926 A @1059,-1142
-374176 A @872,-1142     # turn back east
-420925 A @1059,-1148
-467699 A @1216,-1148
-506950 A @1342,-1147
-538452 A @1370,-1143
-545522 A @1393,-1146
-551321 A @1410,-1156
-556251 A @1445,-1163
-565174 A @1548,-1164
-590925 A @1652,-1163
-616927 A @1743,-1164
-639678 A @1785,-1174
-650472 A @1828,-1183
-661456 A @1860,-1183
-669455 A @1868,-1176
-672113 A @1869,-1136
-682116 A @1869,-1072
-698116 A @1878,-1052
-703599 A @1897,-1043
-708854 A @1928,-1043
-716605 A @1981,-1055
-730190 A @2028,-1073
-742773 A @2091,-1101
-760007 A @2142,-1117
-773370 A @2201,-1130
-788474 A @2234,-1140    # back to the start junction
-797094 A @2270,-1151
-813506 X               # brake at the end
-818756 -
+5500   A                       # pedal east down the alley
+8170   vehicle securica 2270,-1235 0
+8300   doors 1
+9000   drive 2271 -1149 12     # north to the junction
+31000  drive 2236 -1136 12     # west along the curving road
+41000  drive 2203 -1126 12
+50000  drive 2144 -1113 12
+66000  drive 2093 -1097 12
+80000  drive 2030 -1069 12
+98000  drive 1983 -1051 12
+111000 drive 1928 -1039 12
+126000 drive 1895 -1039 12
+135000 drive 1874 -1048 12
+143000 drive 1865 -1070 12
+151000 drive 1865 -1136 12     # south at x 1867
+168000 drive 1864 -1174 12
+178000 drive 1858 -1179 12
+186000 drive 1828 -1179 12     # west through the city
+194000 drive 1787 -1170 12
+205000 drive 1743 -1160 12
+217000 drive 1652 -1159 12
+240000 drive 1548 -1158 12
+267000 drive 1445 -1159 12
+293000 drive 1412 -1152 12
+302000 drive 1395 -1142 12
+310000 drive 1370 -1139 12
+318000 drive 1342 -1143 12
+326000 drive 1216 -1142 12
+358000 drive 1059 -1142 12
+398000 drive 872 -1142 12      # turn back east
+445000 drive 1059 -1148 12
+492000 drive 1216 -1148 12
+532000 drive 1342 -1147 12
+564000 drive 1370 -1143 12
+572000 drive 1393 -1146 12
+580000 drive 1410 -1156 12
+588000 drive 1445 -1163 12
+597000 drive 1548 -1164 12
+623000 drive 1652 -1163 12
+650000 drive 1743 -1164 12
+673000 drive 1785 -1174 12
+684000 drive 1828 -1183 12
+695000 drive 1860 -1183 12
+703000 drive 1868 -1176 12
+711000 drive 1869 -1136 12
+722000 drive 1869 -1072 12
+738000 drive 1878 -1052 12
+746000 drive 1897 -1043 12
+754000 drive 1928 -1043 12
+762000 drive 1981 -1055 12
+776000 drive 2028 -1073 12
+789000 drive 2091 -1101 12
+807000 drive 2142 -1117 12
+821000 drive 2201 -1130 12
+837000 drive 2234 -1140 12     # back to the start junction
+846000 drive 2270 -1151 12
+856000 halt                    # brake at the end
+860000 quit

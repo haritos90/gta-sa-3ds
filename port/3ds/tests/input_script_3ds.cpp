@@ -1366,6 +1366,17 @@ static void CheckGyroAim()
         CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
 }
 
+// Verify the door lock command takes zero or one.
+static void CheckDoors()
+{
+    CHECK(Port3dsParseInputScript("0 doors 1\n10 DOORS 0\n", &script) == 0);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_DOORS && script.steps[0].args[0] == 1);
+    CHECK(script.steps[1].command == PORT3DS_SCRIPT_DOORS && script.steps[1].args[0] == 0);
+    static const char *const bad[] = {"0 doors", "0 doors 2", "0 doors -1", "0 doors on", "0 doors 1 1"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
+}
+
 // Verify the touch command takes a bottom-screen point or a release.
 void CheckTouch()
 {
@@ -2375,6 +2386,7 @@ int main()
     CheckGyroLog();
     CheckGyroRateAndLockTest();
     CheckGyroAim();
+    CheckDoors();
     CheckStripCommands();
     CheckAirCommands();
     CheckFlight();

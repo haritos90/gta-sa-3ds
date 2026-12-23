@@ -319,6 +319,9 @@ enum Port3dsScriptCommand
     // - it lasts over later steps, past the point on the same line at height Z
     // - a line each second logs place, height and speed
     PORT3DS_SCRIPT_FLY,
+    // doors 0|1: lock or unlock the doors of the player's vehicle as missions do:
+    // - 1 locks them, so nobody gets in and nobody pulls the player out
+    PORT3DS_SCRIPT_DOORS,
 };
 
 // Cue types of the beat window that name a stick direction:
@@ -410,6 +413,7 @@ struct Port3dsScriptStep
     // gyrorate: X, Y, Z
     // locktest: lock release setting, or -1 to clear
     // gyroaim: on
+    // doors: locked
     // loadsave: SLOT
     // camfrom: X, Y, Z
     // camlook: X, Y, Z, player
