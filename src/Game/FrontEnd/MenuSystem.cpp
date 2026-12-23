@@ -14,6 +14,10 @@
 #include "../Text/messages.h"
 #include "../Text/text.h"
 #include "../skeleton/skeleton.h"
+#ifdef PLATFORM_3DS
+#include "hud.h"
+#include "menu_place_3ds.h"
+#endif
 
 #include <string.h>
 #include <stdio.h>
@@ -165,13 +169,21 @@ void CMenuSystem::Process(int8 menu_num)
             if (count != CurrentMenuInUse)
             {
                 if (MenuInUse[count])
+#ifdef PLATFORM_3DS
+                    DisplayBelowHelpBox(count, false);
+#else
                     Display(count, false);
+#endif
             }
         }
 
         if (MenuInUse[CurrentMenuInUse])
         {
+#ifdef PLATFORM_3DS
+            DisplayBelowHelpBox(CurrentMenuInUse, true);
+#else
             Display(CurrentMenuInUse, true);
+#endif
 
             if (MenuNumber[CurrentMenuInUse]->InputEnabled)
                 Input(CurrentMenuInUse);
@@ -361,6 +373,48 @@ void CMenuSystem::Display(uint8 id, bool8 selected)
         break;
     }
 }
+
+#ifdef PLATFORM_3DS
+// Draw a script's menu below the help box where the two would overlap.
+// - only the drawing moves, so scripts still read the place they gave
+void CMenuSystem::DisplayBelowHelpBox(uint8 id, bool8 selected)
+{
+    CSelectableMenu *pMenu = MenuNumber[id];
+    const float y_pos = pMenu->y_pos;
+
+    CRect HelpBox;
+    if (CHud::GetHelpBox(&HelpBox))
+    {
+        const PortScreenBox help = {HelpBox.left, HelpBox.top, HelpBox.right, HelpBox.bottom};
+        PortScreenBox menu = {pMenu->x_pos, y_pos, pMenu->x_pos, y_pos};
+        if (pMenu->type == MENU_TYPE_GRID)
+        {
+            const float size = pMenu->ColumnSize[0] * pMenu->TotalColumnsInThisMenu;
+            menu.right += size;
+            menu.bottom += size;
+        }
+        else
+        {
+            float first_row = MENU_FIRST_ROW_Y;
+            menu.right += SCALE_HUD_X(MENU_BORDER_EXTRA_WIDTH);
+            for (uint8 Column = 0; Column < pMenu->TotalColumnsInThisMenu; Column++)
+            {
+                menu.right += pMenu->ColumnSize[Column];
+                if (pMenu->border && pMenu->ColumnHeader[Column][0])
+                    first_row = MENU_FIRST_ROW_Y_HEADERS;
+            }
+            if (pMenu->border && pMenu->MainHeader[0])
+                menu.top -= SCALE_HUD_Y(MENU_TITLE_RISE);
+            menu.bottom += SCALE_HUD_Y(first_row + MENU_ROW_HEIGHT * (pMenu->TotalItemsInThisMenu - 1) +
+                                       MENU_LETTER_HEIGHT);
+        }
+        pMenu->y_pos += PortMenuHelpShift(menu, help, (float)RsGlobal.screenHeight);
+    }
+
+    Display(id, selected);
+    pMenu->y_pos = y_pos;
+}
+#endif
 
 // Android's with PC's scales (the text's 0.52 width, a 0.05 shrinking step) and PC's InsertPlayerControlKeysInString
 // call; the HudColour indexes are PC's (no NEWBLUE).

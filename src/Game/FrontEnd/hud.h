@@ -4,6 +4,9 @@
 #include "../Core/dma.h"
 
 class CPed;
+#ifdef PLATFORM_3DS
+class CRect;
+#endif
 class CSprite2d;
 
 // hud.cpp's: the help message box's width and PRINT_HELP_FOREVER_WITH_NUMBER's help message with a number in it (an
@@ -317,6 +320,10 @@ public:
     static void GetRidOfAllHudMessages(bool8 bIgnoreMissionTitle);
     // the label's name, not Android's (PC only)
     static bool8 HelpMessageShown();
+#ifdef PLATFORM_3DS
+    // The help box of this frame with its border, or false without one.
+    static bool GetHelpBox(CRect *pBox);
+#endif
     static float GetYPosBasedOnHealth(uint8 player, float initial_pos, int8 adjuster);
     static void SetZoneName(char *pZoneName, bool8 forced);
     static void SetHelpMessageStatUpdate(bool8 bIncrement, UInt16 nStatID, float fValue, float fMaxValue);
