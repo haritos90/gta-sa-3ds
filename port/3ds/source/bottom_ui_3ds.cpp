@@ -1437,10 +1437,11 @@ void DrawAltimeterCard(const PortBottomRect &r, const AircraftTelemetry &telemet
         DrawSolidRect(r.x0 + 3, needleY, r.x1 - 3, needleY + 1, COL_HORIZON_LINE);
     }
 
+    // Four digits fill the card at the font's own size; a unit behind them would have to be squeezed in.
     char altText[16];
-    sprintf(altText, "%dm", (int)(telemetry.altitudeM + 0.5f));
+    sprintf(altText, "%d", (int)(telemetry.altitudeM + 0.5f));
     PrintAsciiFit(cx, (float)(r.y1 - 12), 0.23f, 0.45f, FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0, COL_TEXT_PRIMARY,
-                  altText, maxTextW);
+                  altText, (float)(r.x1 - r.x0 - 2));
 }
 
 void DrawHorizonAndFlightCard(const PortBottomRect &r, const AircraftTelemetry &telemetry)
