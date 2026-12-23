@@ -80,6 +80,14 @@ const float AIM_STICK_IDLE = 0.03f;
 const float AIM_TARGET_RADIUS = 1.5f;
 const float AIM_TOLERANCE_MIN = 1.5f;
 const float AIM_TOLERANCE_MAX = 8.0f;
+// Rest of the crosshair on a person in metres, before and while fire is held, and its least angle.
+const float AIM_GYRO_RADIUS = 0.25f;
+const float AIM_GYRO_RADIUS_FIRING = 0.5f;
+const float AIM_GYRO_TOLERANCE_MIN = 0.4f;
+// Two slow waves for each direction of the sway: degrees and radians per second.
+const float AIM_GYRO_SWAY[4][2] = {{0.22f, 4.1f}, {0.12f, 9.7f}, {0.16f, 5.3f}, {0.09f, 11.9f}};
+// The top screen's vertical edge on the sensor axes y and z.
+const float AIM_GYRO_UPRIGHT[2] = {0.5f, 0.8660254f};
 // First and last surface numbers of the game's table for ground beside a carriageway:
 // - pavement and concrete, natural ground, generated scenery ground, park grass
 const int groundOffRoad[][2] = {{4, 7}, {9, 41}, {74, 157}, {160, 160}};
@@ -206,6 +214,7 @@ const CommandName commandNames[] = {
     {"fly", PORT3DS_SCRIPT_FLY},
     {"doors", PORT3DS_SCRIPT_DOORS},
     {"drivers", PORT3DS_SCRIPT_DRIVERS},
+    {"aimgyro", PORT3DS_SCRIPT_AIM_GYRO},
 };
 
 struct ButtonName
@@ -1121,6 +1130,18 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
             return false;
         value[4] = 1;
         break;
+    case PORT3DS_SCRIPT_AIM_GYRO: {
+        if (count == 1 && strcmp(fields[0], "-") == 0)
+            break;
+        const bool foes = count > 0 && strcasecmp(fields[0], "foes") == 0;
+        const int last = foes ? 1 : 3;
+        value[3] = PORT3DS_AIM_GYRO_SPEED;
+        if (count < last || count > last + 1 || (!foes && !ParseCameraPoint(fields, value)) ||
+            (count > last && !ParseNumber(fields[last], 1, PORT3DS_AIM_GYRO_SPEED_MAX, &value[3])))
+            return false;
+        value[4] = foes ? PORT3DS_AIM_GYRO_FOES : PORT3DS_AIM_GYRO_POINT;
+        break;
+    }
     }
     step->command = command;
     for (int i = 0; i < 6; i++)
@@ -1668,6 +1689,30 @@ bool Port3dsAimAligned(float yawError, float elevationError, float distance)
     tolerance = tolerance > AIM_TOLERANCE_MAX   ? AIM_TOLERANCE_MAX
                 : tolerance < AIM_TOLERANCE_MIN ? AIM_TOLERANCE_MIN
                                                 : tolerance;
+    return fabsf(Wrap(yawError)) <= tolerance && fabsf(elevationError) <= tolerance;
+}
+
+void Port3dsAimGyroSway(unsigned elapsed, float *yaw, float *elevation)
+{
+    const float seconds = (float)(elapsed % 600000u) / 1000.0f;
+    const float (*wave)[2] = AIM_GYRO_SWAY;
+    *yaw = wave[0][0] * sinf(wave[0][1] * seconds) + wave[1][0] * sinf(wave[1][1] * seconds);
+    *elevation = wave[2][0] * sinf(wave[2][1] * seconds) + wave[3][0] * sinf(wave[3][1] * seconds);
+}
+
+void Port3dsAimGyroRates(float yawRate, float elevationRate, int rates[3])
+{
+    // Sensor axis x points to the player's left, so a turn about it lowers the screen's view.
+    rates[0] = (int)floorf(-elevationRate + 0.5f);
+    rates[1] = (int)floorf(yawRate * AIM_GYRO_UPRIGHT[0] + 0.5f);
+    rates[2] = (int)floorf(yawRate * AIM_GYRO_UPRIGHT[1] + 0.5f);
+}
+
+bool Port3dsAimGyroOn(float yawError, float elevationError, float distance, bool firing)
+{
+    const float radius = firing ? AIM_GYRO_RADIUS_FIRING : AIM_GYRO_RADIUS;
+    float tolerance = distance > radius ? atanf(radius / distance) * DEGREES : 45.0f;
+    tolerance = tolerance < AIM_GYRO_TOLERANCE_MIN ? AIM_GYRO_TOLERANCE_MIN : tolerance;
     return fabsf(Wrap(yawError)) <= tolerance && fabsf(elevationError) <= tolerance;
 }
 

@@ -1442,6 +1442,63 @@ static void CheckStripCommands()
         CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
 }
 
+// Verify the motion aiming command, its sensor rates, sway and fire tolerance.
+static void CheckAimGyro()
+{
+    CHECK(Port3dsParseInputScript("0 aimgyro 2310.37 -17 26.41\n10 aimgyro 1 2 3 45\n20 AIMGYRO Foes\n"
+                                  "30 aimgyro foes 300\n40 aimgyro -\n",
+                                  &script) == 0);
+    CHECK(script.count == 5);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_AIM_GYRO && script.steps[0].args[0] == 231037 &&
+          script.steps[0].args[1] == -1700 && script.steps[0].args[2] == 2641 &&
+          script.steps[0].args[3] == PORT3DS_AIM_GYRO_SPEED && script.steps[0].args[4] == PORT3DS_AIM_GYRO_POINT);
+    CHECK(script.steps[1].args[2] == 300 && script.steps[1].args[3] == 45);
+    CHECK(script.steps[2].args[3] == PORT3DS_AIM_GYRO_SPEED && script.steps[2].args[4] == PORT3DS_AIM_GYRO_FOES);
+    CHECK(script.steps[3].args[3] == 300 && script.steps[3].args[4] == PORT3DS_AIM_GYRO_FOES);
+    CHECK(script.steps[4].command == PORT3DS_SCRIPT_AIM_GYRO && script.steps[4].args[4] == PORT3DS_AIM_GYRO_OFF);
+    static const char *const bad[] = {"0 aimgyro",           "0 aimgyro 1 2",      "0 aimgyro 1 2 3 0",
+                                      "0 aimgyro 1 2 3 301", "0 aimgyro 1 2 3 4 5", "0 aimgyro 1.234 2 3",
+                                      "0 aimgyro foes 0",    "0 aimgyro foes 1 2", "0 aimgyro - 1",
+                                      "0 aimgyro cops"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
+
+    // A turn to the left goes about the screen's vertical edge, a turn upwards about the negative x axis.
+    int rates[3];
+    Port3dsAimGyroRates(90.0f, 0.0f, rates);
+    CHECK(rates[0] == 0 && rates[1] == 45 && rates[2] == 78);
+    Port3dsAimGyroRates(-60.0f, 20.0f, rates);
+    CHECK(rates[0] == -20 && rates[1] == -30 && rates[2] == -52);
+    Port3dsAimGyroRates(0.0f, 0.0f, rates);
+    CHECK(rates[0] == 0 && rates[1] == 0 && rates[2] == 0);
+
+    // The sway moves all the time, but stays well inside a target.
+    float most = 0.0f, lastYaw = 0.0f;
+    bool moves = true;
+    for (unsigned ms = 0; ms < 20000; ms += 100) {
+        float yaw, elevation;
+        Port3dsAimGyroSway(ms, &yaw, &elevation);
+        most = fabsf(yaw) > most ? fabsf(yaw) : most;
+        most = fabsf(elevation) > most ? fabsf(elevation) : most;
+        moves = moves && (ms == 0 || yaw != lastYaw);
+        lastYaw = yaw;
+    }
+    CHECK(moves && most > 0.2f && most < 0.4f);
+
+    CHECK(Port3dsAimGyroOn(1.0f, -1.0f, 10.0f, false) && !Port3dsAimGyroOn(2.0f, 0.0f, 10.0f, false));
+    CHECK(Port3dsAimGyroOn(2.0f, 0.0f, 10.0f, true) && !Port3dsAimGyroOn(0.0f, 3.5f, 10.0f, true));
+    CHECK(Port3dsAimGyroOn(359.5f, 0.0f, 10.0f, false) && Port3dsAimGyroOn(0.3f, 0.3f, 200.0f, false));
+
+    // Followed through its own rates, the aim comes to rest on a target without swinging past it.
+    float rate = 0.0f, angle = 60.0f, least = 60.0f;
+    for (int frame = 0; frame < 90; frame++) {
+        rate = Port3dsAimRate(rate, angle, PORT3DS_AIM_GYRO_SPEED, PORT3DS_AIM_GYRO_EASE, 1.0f / 30.0f);
+        angle -= rate / 30.0f;
+        least = angle < least ? angle : least;
+    }
+    CHECK(fabsf(angle) < 0.5f && least > -1.0f);
+}
+
 // Verify mission variable, wait and plane aiming command syntax, and the flight stick.
 static void CheckAirCommands()
 {
@@ -2416,6 +2473,7 @@ int main()
     CheckGyroAim();
     CheckDoors();
     CheckDrivers();
+    CheckAimGyro();
     CheckStripCommands();
     CheckAirCommands();
     CheckFlight();

@@ -106,6 +106,7 @@
 #include "RwStuff/setup.h"
 #include "SaveLoad/GenericGameStorage.h"
 #include "SaveLoad/pcsave.h"
+#include "Task/TaskAttack.h"
 #include "Task/TaskBasic.h"
 #include "Task/TaskCarAccessories.h"
 #include "Text/messages.h"
@@ -470,6 +471,29 @@ bool testGyroAimWatch;
 int testGyroAimSavedMode;
 uint32 testGyroAimLogged;
 const uint32 GYRO_AIM_LOG_MS = 500;
+// Scripted aim on foot by motion sensor:
+// - target kind, the point, the person followed with his health, and the fastest turn
+// - present turn rates in degrees per second, and the time a new target may be taken
+// - targets that went down while followed, whoever shot them
+int testAimGyro;
+CVector testAimGyroPoint;
+CPed *testAimGyroFoe;
+float testAimGyroHealth, testAimGyroSpeed;
+float testAimGyroYawRate, testAimGyroElevationRate;
+bool testAimGyroFiring;
+uint32 testAimGyroReady, testAimGyroLogged;
+int testAimGyroDowns;
+const float AIM_GYRO_RANGE = 45.0f;
+// Metres each degree off the crosshair counts for, and the bonus that keeps a target.
+const float AIM_GYRO_TURN_WEIGHT = 0.2f;
+const float AIM_GYRO_KEEP_BONUS = 8.0f;
+// Room in metres that a line of fire leaves beside anybody who is no foe.
+const float AIM_GYRO_CLEAR_RADIUS = 0.7f;
+// Simulation time steps of motion that the aim leads by, which its easing falls behind.
+const float AIM_GYRO_LEAD_STEPS = 12.5f;
+// Rest after a kill before the console turns to the next foe.
+const uint32 AIM_GYRO_REST_MS = 250;
+const uint32 AIM_GYRO_LOG_MS = 500;
 // Cars followed by the drivers command, 4 slots of 32 bytes:
 // - contact frames and the hardest push count from one line to the next
 struct TestDriverWatch
@@ -910,6 +934,17 @@ void TestInputLockClear()
     testLockWatch = false;
 }
 
+// Let go of the aim button and of the console.
+void TestInputAimGyroClear()
+{
+    if (testAimGyro)
+        PortGyroInjectRate(0, 0, 0);
+    testAimGyro = PORT3DS_AIM_GYRO_OFF;
+    testAimGyroFoe = NULL;
+    testAimGyroYawRate = testAimGyroElevationRate = 0.0f;
+    testAimGyroFiring = false;
+}
+
 // Give the player's gyro aiming setting back.
 void TestInputGyroAimClear()
 {
@@ -949,6 +984,7 @@ void TestInputLoad()
     testLockPed = NULL;
     testLockWatch = false;
     testGyroAimWatch = false;
+    TestInputAimGyroClear();
     static char text[PORT3DS_SCRIPT_MAX_TEXT];
     int length = PortReadTestInputScript(text, sizeof(text));
     if (length < 0)
@@ -1219,6 +1255,206 @@ void TestInputAimApply(Port3dsInputState *input)
         testAimPressElevationError = testAimElevationError;
         input->buttons |= PORT3DS_BUTTON_B;
     }
+}
+
+// Find the part of a person to aim at, returning false while he is out of sight:
+// - the chest, or the head of somebody who ducks behind cover
+bool TestInputAimGyroBody(CPed *ped, const CVector &source, CVector *point)
+{
+    static const int parts[] = {BONETAG_SPINE1, BONETAG_HEAD};
+    for (unsigned i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+        RwV3d bone;
+        ped->GetBonePosition(bone, parts[i], false);
+        *point = CVector(bone);
+        if (CWorld::GetIsLineOfSightClear(source, *point, true, true, false, true, false, false, false))
+            return true;
+    }
+    return false;
+}
+
+// Return true for a living person who hates the player or runs a task to kill him.
+bool TestInputAimGyroHostile(CPed *ped, CPlayerPed *player)
+{
+    if (ped == player || !ped->IsAlive() || ped->m_nHealth <= 0.0f)
+        return false;
+    if (ped->m_acquaintances.GetAcquaintances(ACQUAINTANCE_TYPE_PED_HATE) & CPedType::GetPedFlag(player->GetPedType()))
+        return true;
+    CTask *task = ped->GetPedIntelligence()->FindTaskByType(CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT);
+    return task && ((CTaskComplexKillPedOnFoot *)task)->GetTargetPed() == player;
+}
+
+// Return the angles in degrees by which a point lies left of and above the line of the crosshair.
+void TestInputAimGyroError(const CVector &point, const CVector &source, const CVector &aim, float *yaw,
+                           float *elevation)
+{
+    const CVector offset = point - source;
+    *yaw = (atan2f(-offset.x, offset.y) - atan2f(-aim.x, aim.y)) * 180.0f / PI;
+    *yaw = *yaw > 180.0f ? *yaw - 360.0f : *yaw < -180.0f ? *yaw + 360.0f : *yaw;
+    *elevation = (atan2f(offset.z, offset.Magnitude2D()) - atan2f(aim.z, aim.Magnitude2D())) * 180.0f / PI;
+}
+
+// Return false when somebody who is no foe stands near the line of fire up to its end.
+bool TestInputAimGyroLineClear(CPlayerPed *player, const CVector &from, const CVector &to)
+{
+    const CVector line = to - from;
+    const float length = line.Magnitude();
+    CPedPool &pool = CPools::GetPedPool();
+    for (int i = 0; i < pool.GetSize(); i++) {
+        CPed *ped = pool.GetSlot(i);
+        if (!ped || ped == player || !ped->IsAlive() || TestInputAimGyroHostile(ped, player))
+            continue;
+        const CVector offset = ped->GetPosition() - from;
+        const float along = length > 0.0f ? DotProduct(offset, line) / length : 0.0f;
+        if (along > 0.0f && along < length && (offset - line * (along / length)).Magnitude() < AIM_GYRO_CLEAR_RADIUS)
+            return false;
+    }
+    return true;
+}
+
+// Keep the followed person or take the nearest one in sight, with some preference for small turns.
+void TestInputAimGyroSelect(CPlayerPed *player, const CVector &source, const CVector &aim)
+{
+    char detail[128];
+    const uint32 now = CTimer::GetTimeInMilliseconds();
+    CPedPool &pool = CPools::GetPedPool();
+    if (testAimGyroFoe) {
+        const bool present = pool.IsValidPtr(testAimGyroFoe);
+        const float health = present ? testAimGyroFoe->m_nHealth : 0.0f;
+        const bool down = !present || !testAimGyroFoe->IsAlive() || health <= 0.0f;
+        if (health < testAimGyroHealth || down) {
+            testAimGyroDowns += down;
+            snprintf(detail, sizeof(detail), "health=%.0f>%.0f %s=%d", testAimGyroHealth, health,
+                     down ? "down" : "hit", testAimGyroDowns);
+            PortDiagEvent("test input: aimgyro foe", detail);
+        }
+        testAimGyroHealth = health;
+        if (down) {
+            testAimGyroFoe = NULL;
+            testAimGyroReady = now + AIM_GYRO_REST_MS;
+        }
+    }
+    if ((int32)(now - testAimGyroReady) < 0)
+        return;
+    CPed *best = NULL;
+    float bestCost = 0.0f, bestDistance = 0.0f;
+    for (int i = 0; i < pool.GetSize(); i++) {
+        CPed *ped = pool.GetSlot(i);
+        if (!ped || !TestInputAimGyroHostile(ped, player))
+            continue;
+        CVector body;
+        if ((ped->GetPosition() - source).Magnitude() > AIM_GYRO_RANGE || !TestInputAimGyroBody(ped, source, &body))
+            continue;
+        const float distance = (body - source).Magnitude();
+        float yaw, elevation;
+        TestInputAimGyroError(body, source, aim, &yaw, &elevation);
+        const float cost = distance + (fabsf(yaw) + fabsf(elevation)) * AIM_GYRO_TURN_WEIGHT -
+                           (ped == testAimGyroFoe ? AIM_GYRO_KEEP_BONUS : 0.0f);
+        if (best && cost >= bestCost)
+            continue;
+        best = ped;
+        bestCost = cost;
+        bestDistance = distance;
+    }
+    if (best == testAimGyroFoe)
+        return;
+    testAimGyroFoe = best;
+    testAimGyroHealth = best ? best->m_nHealth : 0.0f;
+    if (best) {
+        const CVector place = best->GetPosition();
+        snprintf(detail, sizeof(detail), "model=%d at %.1f,%.1f,%.1f dist=%.1f health=%.0f",
+                 (int)best->GetModelIndex(), place.x, place.y, place.z, bestDistance, best->m_nHealth);
+        PortDiagEvent("test input: aimgyro foe", detail);
+    } else {
+        PortDiagEvent("test input: aimgyro foe", "none in sight");
+    }
+}
+
+// Turn the aim to its target through the motion samples and hold fire on it.
+void TestInputAimGyroApply(Port3dsInputState *input)
+{
+    CPlayerPed *player = FindPlayerPed();
+    const CCam &camera = TheCamera.Cams[TheCamera.ActiveCam];
+    // Nothing reads the sensor outside the aiming camera, and a turn would then pass for drift.
+    if (!player || FindPlayerVehicle() || TIMER_PAUSED || camera.Mode != CCam::MODE_AIMWEAPON) {
+        PortGyroInjectRate(0, 0, 0);
+        testAimGyroYawRate = testAimGyroElevationRate = 0.0f;
+        testAimGyroFiring = false;
+        if (player && !FindPlayerVehicle() && !TIMER_PAUSED)
+            input->buttons |= PORT3DS_BUTTON_R;
+        return;
+    }
+    CVector source, far;
+    TheCamera.Find3rdPersonCamTargetVector(AIM_GYRO_RANGE, player->GetPosition(), source, far);
+    const CVector aim = far - source;
+    if (testAimGyro == PORT3DS_AIM_GYRO_FOES)
+        TestInputAimGyroSelect(player, source, aim);
+    const bool locked = player->GetWeaponLockOnTarget() != NULL;
+    const bool target = testAimGyro == PORT3DS_AIM_GYRO_POINT || testAimGyroFoe;
+    CVector point = testAimGyroPoint;
+    if (testAimGyroFoe)
+        TestInputAimGyroBody(testAimGyroFoe, source, &point);
+    float yawError = 0.0f, elevationError = 0.0f, yaw = 0.0f, elevation = 0.0f;
+    if (target) {
+        TestInputAimGyroError(point, source, aim, &yawError, &elevationError);
+        CVector lead = -player->GetMoveSpeed();
+        if (testAimGyroFoe)
+            lead += testAimGyroFoe->GetMoveSpeed();
+        lead.z = 0.0f;
+        TestInputAimGyroError(point + lead * AIM_GYRO_LEAD_STEPS, source, aim, &yaw, &elevation);
+        float swayYaw, swayElevation;
+        Port3dsAimGyroSway(CTimer::GetTimeInMilliseconds(), &swayYaw, &swayElevation);
+        yaw += swayYaw;
+        elevation += swayElevation;
+    }
+    const float seconds = CTimer::GetTimeElapsedInMilliseconds() / 1000.0f;
+    testAimGyroYawRate = Port3dsAimRate(testAimGyroYawRate, yaw, testAimGyroSpeed, PORT3DS_AIM_GYRO_EASE, seconds);
+    testAimGyroElevationRate =
+        Port3dsAimRate(testAimGyroElevationRate, elevation, testAimGyroSpeed, PORT3DS_AIM_GYRO_EASE, seconds);
+    int rates[3];
+    Port3dsAimGyroRates(testAimGyroYawRate, testAimGyroElevationRate, rates);
+    PortGyroInjectRate(rates[0], rates[1], rates[2]);
+
+    const float distance = (point - source).Magnitude();
+    testAimGyroFiring = target && Port3dsAimGyroOn(yawError, elevationError, distance, testAimGyroFiring) &&
+                        TestInputAimGyroLineClear(player, source, point);
+    input->buttons |= PORT3DS_BUTTON_R;
+    if (testAimGyroFiring)
+        input->buttons |= PORT3DS_BUTTON_B;
+    const uint32 now = CTimer::GetTimeInMilliseconds();
+    if (now - testAimGyroLogged < AIM_GYRO_LOG_MS)
+        return;
+    testAimGyroLogged = now;
+    char detail[200];
+    snprintf(detail, sizeof(detail),
+             "target=%d dist=%.1f off=%.1f,%.1f rate=%.0f,%.0f fire=%d locked=%d pos=%.1f,%.1f,%.1f health=%.0f",
+             target ? 1 : 0, target ? distance : 0.0f, yawError, elevationError, testAimGyroYawRate,
+             testAimGyroElevationRate, testAimGyroFiring ? 1 : 0, locked ? 1 : 0, player->GetPosition().x,
+             player->GetPosition().y, player->GetPosition().z, player->m_nHealth);
+    PortDiagEvent("test input: aimgyro", detail);
+}
+
+// Take a new target for the aim by motion sensor, or end it.
+void TestInputAimGyro(const Port3dsScriptStep &step)
+{
+    char detail[96];
+    if (step.args[4] == PORT3DS_AIM_GYRO_OFF) {
+        snprintf(detail, sizeof(detail), "off, targets down=%d", testAimGyroDowns);
+        PortDiagEvent("test input: aimgyro", detail);
+        TestInputAimGyroClear();
+        return;
+    }
+    // A change of target keeps the present turn, so the aim moves on smoothly.
+    testAimGyro = step.args[4];
+    testAimGyroFoe = NULL;
+    testAimGyroFiring = false;
+    testAimGyroPoint = CVector((float)step.args[0], (float)step.args[1], (float)step.args[2]) *
+                       (1.0f / PORT3DS_CAMERA_UNITS);
+    testAimGyroSpeed = (float)step.args[3];
+    testAimGyroReady = CTimer::GetTimeInMilliseconds();
+    snprintf(detail, sizeof(detail), "%s %.2f,%.2f,%.2f speed=%d gyro=%d",
+             testAimGyro == PORT3DS_AIM_GYRO_FOES ? "foes" : "point", testAimGyroPoint.x, testAimGyroPoint.y,
+             testAimGyroPoint.z, step.args[3], PortGyroGetMode());
+    PortDiagEvent("test input: aimgyro", detail);
 }
 
 // Read the score that a rhythm challenge shows, returning false while none is up.
@@ -1738,6 +1974,9 @@ void TestInputApply(Port3dsInputState *input)
     uint32 now = CTimer::GetCurrentTimeInPauseMode();
     // Hold the script clock while a pending warp loads.
     if (testInputHold) {
+        // The sensor would take a turn during the wait for its own drift.
+        if (testAimGyro)
+            PortGyroInjectRate(0, 0, 0);
         testInputLast = now;
         memset(input, 0, sizeof(*input));
         PortResetInputChordState();
@@ -1810,6 +2049,8 @@ void TestInputApply(Port3dsInputState *input)
         TestInputJetApply(input);
     else if (testFlyStep >= 0)
         TestInputFlyApply(input);
+    if (testAimGyro)
+        TestInputAimGyroApply(input);
     if (testLockWatch && CTimer::GetTimeInMilliseconds() - testLockStart >= LOCK_AIM_DELAY_MS)
         input->buttons |= PORT3DS_BUTTON_R;
     bool halting = step >= 0 && testInput.steps[step].command == PORT3DS_SCRIPT_HALT && vehicle;
@@ -5207,6 +5448,9 @@ void TestInputCommandUpdate()
         case PORT3DS_SCRIPT_GYRO_AIM:
             TestInputGyroAim(step.args[0] != 0);
             break;
+        case PORT3DS_SCRIPT_AIM_GYRO:
+            TestInputAimGyro(step);
+            break;
         case PORT3DS_SCRIPT_DOORS:
             TestInputDoors(step.args[0] != 0);
             break;
@@ -5257,6 +5501,7 @@ void TestInputCommandUpdate()
             TestInputCarFiresClear();
             PortFxFillSetFlameShare(-1);
             TestInputLockClear();
+            TestInputAimGyroClear();
             TestInputGyroAimClear();
             TestInputEnexReset();
             testIm2DLines = false;

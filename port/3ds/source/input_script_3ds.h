@@ -330,6 +330,16 @@ enum Port3dsScriptCommand
     // drivers 0|1: log up to four cars that touch the player's vehicle or answer him:
     // - two lines a second give the driver's task and mission, speeds and contact
     PORT3DS_SCRIPT_DRIVERS,
+    // aimgyro X Y Z [SPEED] / aimgyro foes [SPEED] / aimgyro -: aim on foot by turning the console, or stop:
+    // - X Y Z is a point in metres with up to two decimals
+    // - foes is the nearest person in sight who hates the player or is out to kill him
+    // - the aim button stays held until it ends, over snaps and other commands too
+    // - rotation rates are added to the motion samples like those of gyrorate, which it replaces
+    // - SPEED is the fastest turn in degrees per second, 90 by default
+    // - fire is held while the crosshair is on the target and nobody else stands in the way
+    // - it needs gyroaim 1, and a target already locked on by the game is left to the game
+    // - logs each target, each loss of its health, and the aim twice a second
+    PORT3DS_SCRIPT_AIM_GYRO,
 };
 
 // Cue types of the beat window that name a stick direction:
@@ -444,6 +454,7 @@ struct Port3dsScriptStep
     // cue: TEXT packed four characters to an argument, WORD as label
     // airstart: X, Y, Z, H, SPEED
     // fly: X, Y, Z, SPEED, started
+    // aimgyro: X, Y, Z in hundredths, SPEED, target kind
     int args[6];
     char label[PORT3DS_SCRIPT_LABEL];
 };
@@ -641,6 +652,29 @@ float Port3dsAimCapTrim(float trim, float rate, float room);
 void Port3dsAimStick(float yawRate, float elevationRate, const Port3dsStickConfig &config, int *stickX, int *stickY);
 // Return true when both angle errors place the shot on the target body.
 bool Port3dsAimAligned(float yawError, float elevationError, float distance);
+
+// Target kinds of the aimgyro command.
+enum
+{
+    PORT3DS_AIM_GYRO_OFF = 0,
+    PORT3DS_AIM_GYRO_POINT = 1,
+    PORT3DS_AIM_GYRO_FOES = 2,
+};
+// Turn limits of the aimgyro command in degrees per second, and its easing per second squared.
+enum
+{
+    PORT3DS_AIM_GYRO_SPEED = 90,
+    PORT3DS_AIM_GYRO_SPEED_MAX = 300,
+};
+const float PORT3DS_AIM_GYRO_EASE = 300.0f;
+// Sway of a hand-held console in degrees after elapsed milliseconds, yaw positive to the left.
+void Port3dsAimGyroSway(unsigned elapsed, float *yaw, float *elevation);
+// Convert turn rates of the aim to whole rates in degrees per second on the console's sensor axes:
+// - yaw is positive to the left, elevation upwards
+// - the aim turns with the top screen, which stands 150 degrees open
+void Port3dsAimGyroRates(float yawRate, float elevationRate, int rates[3]);
+// Return true while the crosshair is on a body at this distance, with more room once fire is held.
+bool Port3dsAimGyroOn(float yawError, float elevationError, float distance, bool firing);
 
 // Direction to a point as seen by a plane, and the plane's own attitude, all in degrees:
 // - bearing and bank are positive to the right, elevation and the rates' signs follow them
