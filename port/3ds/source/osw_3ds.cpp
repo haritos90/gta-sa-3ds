@@ -304,14 +304,19 @@ void StartupControlUpdate()
         PortStartupReport();
 }
 
-bool IsLowriderChallengeHydraulicsActive()
+Port3dsRhythmChallenge RunningRhythmChallenge()
 {
     if (FrontEndMenuManager.m_field5c || gGameState != GS_PLAYING_GAME)
-        return false;
-    if (!AECutsceneTrackManager.IsLowriderBeatTrackPlaying())
-        return false;
+        return PORT3DS_CHALLENGE_NONE;
     CPlayerPed *ped = FindPlayerPed();
-    return ped && ped->m_nPedFlags.bInVehicle && ped->m_pMyVehicle;
+    if (!ped)
+        return PORT3DS_CHALLENGE_NONE;
+    const bool driving = ped->m_nPedFlags.bInVehicle && ped->m_pMyVehicle;
+    if (driving && AECutsceneTrackManager.IsLowriderBeatTrackPlaying())
+        return PORT3DS_CHALLENGE_LOWRIDER;
+    if (!driving && AECutsceneTrackManager.IsDanceBeatTrackPlaying())
+        return PORT3DS_CHALLENGE_DANCE;
+    return PORT3DS_CHALLENGE_NONE;
 }
 
 }  // namespace
@@ -967,8 +972,8 @@ int CapturePad(unsigned int padID)
     cstickAxisCfg.deadzonePct = cstickCfg.deadzonePct;
     cstickAxisCfg.curveMode = stickCurve;
     Port3dsRouteSticks(input, controlMap, circleCfg, cstickAxisCfg, &mapped);
-    // The physical D-Pad drives hydraulics, so buttons are remapped only afterwards.
-    Port3dsApplyLowriderDpadHydraulics(&mapped, IsLowriderChallengeHydraulicsActive());
+    // The physical D-Pad plays the rhythm challenges, so buttons are remapped only afterwards.
+    Port3dsApplyRhythmDpad(&mapped, RunningRhythmChallenge());
     Port3dsRemapButtons(controlMap, FrontEndMenuManager.m_field5c, &inputRemapState, &mapped);
     SendNativeActions(mapped.actions);
     ScreenActions(mapped.actions);

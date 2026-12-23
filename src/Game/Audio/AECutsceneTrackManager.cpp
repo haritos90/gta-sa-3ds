@@ -229,4 +229,14 @@ Bool8 CAECutsceneTrackManager::IsLowriderBeatTrackPlaying() const
     return m_RequestedSettings.TrackID == AUDIO_TRACK_BEATS_LOWRIDER_EASY ||
            m_RequestedSettings.TrackID == AUDIO_TRACK_BEATS_LOWRIDER_HARD;
 }
+
+Bool8 CAECutsceneTrackManager::IsDanceBeatTrackPlaying() const
+{
+    if (m_nCutsceneStatus != CUTSCENE_PLAYING)
+        return false;
+    return m_RequestedSettings.TrackID == AUDIO_TRACK_BEATS_BEACH_PARTY ||
+           m_RequestedSettings.TrackID == AUDIO_TRACK_BEATS_FPRESIDENT ||
+           m_RequestedSettings.TrackID == AUDIO_TRACK_BEATS_GTHANG ||
+           m_RequestedSettings.TrackID == AUDIO_TRACK_BEATS_HOLLYWOOD;
+}
 #endif

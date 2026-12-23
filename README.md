@@ -140,6 +140,8 @@ One mapping applies on foot and in vehicles. Menus always use the default layout
 | **START** | Unpause / Confirm | Pause menu | Pause menu |
 | **HOME** | Return to HOME Menu / Exit | Return to HOME Menu | Return to HOME Menu |
 
+The D-Pad also plays the club dance and the lowrider challenge, with any button mapping. The Circle Pad plays the dance as well, and the C-Stick the lowrider challenge.
+
 ## Building from source
 
 ### New Nintendo 3DS prerequisites
