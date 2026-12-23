@@ -3545,6 +3545,8 @@ void TestInputEndMission()
         *(Int32 *)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = 0;
     CMessages::ClearMessages(false);
     CHud::GetRidOfAllHudMessages(false);
+    // A mission clears its own clock and counters only when it ends by itself
+    CUserDisplay::OnscnTimer.Init();
     PortDiagEvent("test input: endmission", "ok");
 }
 
