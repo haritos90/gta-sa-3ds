@@ -5,9 +5,9 @@
 
 enum
 {
-    PORT3DS_SCRIPT_MAX_STEPS = 512,
+    PORT3DS_SCRIPT_MAX_STEPS = 1024,
     // Longest script text in bytes, with its terminating NUL byte.
-    PORT3DS_SCRIPT_MAX_TEXT = 16384,
+    PORT3DS_SCRIPT_MAX_TEXT = 32768,
     PORT3DS_SCRIPT_MAX_LINE = 128,
     // Maximum snap label length including terminating NUL byte.
     PORT3DS_SCRIPT_LABEL = 16,

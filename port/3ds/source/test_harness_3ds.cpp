@@ -3539,6 +3539,8 @@ void TestInputEndMission()
     }
     CTheScripts::MissionCleanUp.Process();
     CTheScripts::bAlreadyRunningAMissionScript = FALSE;
+    // The variables of the ended mission mean nothing to the next one
+    testMissionVarCount = 0;
     if (CTheScripts::OnAMissionFlag)
         *(Int32 *)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = 0;
     CMessages::ClearMessages(false);
