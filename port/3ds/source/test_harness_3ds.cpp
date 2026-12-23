@@ -86,6 +86,7 @@
 #include "Core/user.h"
 #include "Effects/fxManager.h"
 #include "Effects/fxSystem.h"
+#include "Event/Events.h"
 #include "FrontEnd/Frontend.h"
 #include "FrontEnd/Radar.h"
 #include "FrontEnd/hud.h"
@@ -469,6 +470,23 @@ bool testGyroAimWatch;
 int testGyroAimSavedMode;
 uint32 testGyroAimLogged;
 const uint32 GYRO_AIM_LOG_MS = 500;
+// Cars followed by the drivers command, 4 slots of 32 bytes:
+// - contact frames and the hardest push count from one line to the next
+struct TestDriverWatch
+{
+    CVehicle *vehicle;
+    int model, task, mission, touches;
+    float push;
+    uint32 logged, lastSeen;
+};
+enum
+{
+    TEST_DRIVERS = 4,
+};
+TestDriverWatch testDrivers[TEST_DRIVERS];
+bool testDriversWatch;
+const uint32 DRIVER_LOG_MS = 500;
+const uint32 DRIVER_FORGET_MS = 5000;
 bool testFireCorridorActive;
 bool testFireCjBurn;
 // Minimum player health held by the scripted health command, 0 when released.
@@ -818,6 +836,14 @@ void TestInputChaseEnd()
     memset(&testChaseTrail, 0, sizeof(testChaseTrail));
 }
 
+// Stop following a car of the drivers command.
+void TestInputDriverForget(TestDriverWatch *watch)
+{
+    if (watch->vehicle && CPools::GetVehiclePool().IsValidPtr(watch->vehicle))
+        watch->vehicle->CleanUpOldReference((CEntity **)&watch->vehicle);
+    memset(watch, 0, sizeof(*watch));
+}
+
 // Clear scripted aiming, driving and roadblock state with their counters.
 void TestInputStripReset()
 {
@@ -862,6 +888,9 @@ void TestInputStripReset()
     memset(testJetMissiles, 0, sizeof(testJetMissiles));
     testJetShots = testJetHits = testJetKills = 0;
     testMissionVarCount = 0;
+    testDriversWatch = false;
+    for (int i = 0; i < TEST_DRIVERS; i++)
+        TestInputDriverForget(&testDrivers[i]);
 }
 
 // Remove the lock-on fixture and give the player's gyro settings back.
@@ -3945,6 +3974,111 @@ void TestInputGyroAimLog()
     PortDiagEvent("test input: gun", detail);
 }
 
+// Log one followed car with its driver's response and the player's vehicle:
+// - event is the type answered, and by names who caused it
+// - task holds the response and the innermost task that runs
+// - mission, mode and act are numbers of the autopilot's own enums
+// - ahead is the distance along the player's heading, negative behind him
+void TestInputDriverLog(TestDriverWatch *watch, CVehicle *own, const char *what)
+{
+    CVehicle *car = watch->vehicle;
+    CPed *driver = car->pDriver;
+    const CAutoPilot &pilot = car->AutoPilot;
+    CPedIntelligence *mind = driver ? driver->GetPedIntelligence() : NULL;
+    CEvent *event = mind ? mind->GetCurrentEvent() : NULL;
+    CEntity *source = event ? event->GetSourceEntity() : NULL;
+    CTask *response = mind ? mind->GetTaskEventResponse() : NULL;
+    CTask *part = mind ? mind->GetTaskActiveSimplest() : NULL;
+    const bool chased = pilot.pTargetEntity && (pilot.pTargetEntity == own || pilot.pTargetEntity == FindPlayerPed());
+    const CVector offset = car->GetPosition() - own->GetPosition();
+    char detail[340];
+    snprintf(detail, sizeof(detail),
+             "%d %s t=%u model=%d maker=%d event=%d by=%s task=%d,%d mission=%d mode=%d act=%d cruise=%d target=%s "
+             "speed=%.1f mine=%.1f dist=%.1f ahead=%.1f touch=%d push=%.0f gas=%.1f brake=%.1f pos=%.0f,%.0f "
+             "health=%.0f",
+             (int)(watch - testDrivers), what, (unsigned)CTimer::GetTimeInMilliseconds(), watch->model,
+             mind ? mind->GetPedDecisionMakerType() : -1, event ? event->GetEventType() : -1,
+             source == FindPlayerPed() ? "player" : source ? "other" : "none", response ? response->GetTaskType() : -1,
+             part ? part->GetTaskType() : -1, (int)pilot.Mission, (int)pilot.DrivingMode, (int)pilot.TempAction,
+             (int)pilot.CruiseSpeed, chased ? "player" : pilot.pTargetEntity ? "other" : "none",
+             car->m_vecMoveSpeed.Magnitude() * 50.0f, own->m_vecMoveSpeed.Magnitude() * 50.0f, offset.Magnitude(),
+             DotProduct(offset, own->GetMatrix().GetForward()), watch->touches, watch->push, car->m_fGasPedal,
+             car->m_fBrakePedal, car->GetPosition().x, car->GetPosition().y, car->m_nHealth);
+    PortDiagEvent("test input: driver", detail);
+    watch->logged = CTimer::GetTimeInMilliseconds();
+    watch->task = response ? response->GetTaskType() : -1;
+    watch->mission = pilot.Mission;
+    watch->touches = 0;
+    watch->push = 0.0f;
+}
+
+// Follow cars that touch the player's vehicle or whose driver answers something he did.
+void TestInputDriverWatch()
+{
+    CVehicle *own = FindPlayerVehicle();
+    const uint32 now = CTimer::GetTimeInMilliseconds();
+    if (!own || TIMER_PAUSED)
+        return;
+    CVehiclePool &pool = CPools::GetVehiclePool();
+    for (int i = 0; i < pool.GetSize(); i++) {
+        CVehicle *car = pool.GetSlot(i);
+        if (!car || car == own || !car->pDriver)
+            continue;
+        const bool touched = car->GetDamageEntity() == own || own->GetDamageEntity() == car;
+        CEvent *event = car->pDriver->GetPedIntelligence()->GetCurrentEvent();
+        const bool answers = event && event->GetSourceEntity() == FindPlayerPed() &&
+                             car->pDriver->GetPedIntelligence()->GetTaskEventResponse();
+        if (!touched && !answers)
+            continue;
+        TestDriverWatch *watch = NULL, *spare = NULL;
+        for (int k = 0; k < TEST_DRIVERS; k++) {
+            if (testDrivers[k].vehicle == car)
+                watch = &testDrivers[k];
+            else if (!testDrivers[k].vehicle && !testDrivers[k].model && !spare)
+                spare = &testDrivers[k];
+        }
+        const bool begins = !watch;
+        if (begins) {
+            if (!spare)
+                continue;
+            watch = spare;
+            watch->vehicle = car;
+            watch->model = car->GetModelIndex();
+            REGREF(car, (CEntity **)&watch->vehicle);
+        }
+        watch->lastSeen = now;
+        if (touched) {
+            watch->touches++;
+            watch->push = MAX(watch->push, MAX(car->GetDamageImpulseMagnitude(), own->GetDamageImpulseMagnitude()));
+        }
+        if (begins)
+            TestInputDriverLog(watch, own, "begin");
+    }
+    for (int k = 0; k < TEST_DRIVERS; k++) {
+        TestDriverWatch *watch = &testDrivers[k];
+        if (!watch->model)
+            continue;
+        if (!watch->vehicle) {
+            char detail[64];
+            snprintf(detail, sizeof(detail), "%d gone t=%u model=%d", k, (unsigned)now, watch->model);
+            PortDiagEvent("test input: driver", detail);
+            TestInputDriverForget(watch);
+            continue;
+        }
+        CPed *driver = watch->vehicle->pDriver;
+        CTask *response = driver ? driver->GetPedIntelligence()->GetTaskEventResponse() : NULL;
+        if (now - watch->lastSeen >= DRIVER_FORGET_MS) {
+            TestInputDriverLog(watch, own, "end");
+            TestInputDriverForget(watch);
+        } else if ((response ? response->GetTaskType() : -1) != watch->task ||
+                   watch->vehicle->AutoPilot.Mission != watch->mission) {
+            TestInputDriverLog(watch, own, "change");
+        } else if (now - watch->logged >= DRIVER_LOG_MS) {
+            TestInputDriverLog(watch, own, "on");
+        }
+    }
+}
+
 // Scripted camera state:
 // - the commanded move's step, pending until the camera is next processed
 // - whether a move holds the camera, and its start on the game clock
@@ -5069,6 +5203,12 @@ void TestInputCommandUpdate()
         case PORT3DS_SCRIPT_DOORS:
             TestInputDoors(step.args[0] != 0);
             break;
+        case PORT3DS_SCRIPT_DRIVERS:
+            testDriversWatch = step.args[0] != 0;
+            for (int i = 0; !testDriversWatch && i < TEST_DRIVERS; i++)
+                TestInputDriverForget(&testDrivers[i]);
+            PortDiagEvent("test input: drivers", testDriversWatch ? "1" : "0");
+            break;
         case PORT3DS_SCRIPT_MAP_ROADS: {
             int32 links, dropped;
             CRadar::PortSetMapRoads(step.args[0] != 0);
@@ -5238,6 +5378,8 @@ void TestInputCommandUpdate()
         TestInputLockLog(ped);
     if (testGyroAimWatch)
         TestInputGyroAimLog();
+    if (testDriversWatch)
+        TestInputDriverWatch();
     if (!testInputHold) {
         testSweepSnapHold = false;
         return;
