@@ -88,11 +88,13 @@ static void CheckErrors()
     CHECK(Port3dsParseInputScript(longLine, &script) == 1);
 
     static char many[PORT3DS_SCRIPT_MAX_STEPS * 16 + 32];
-    int length = 0;
-    for (int i = 0; i <= PORT3DS_SCRIPT_MAX_STEPS; i++)
+    int length = 0, lastLine = 0;
+    for (int i = 0; i <= PORT3DS_SCRIPT_MAX_STEPS; i++) {
+        lastLine = length;
         length += snprintf(many + length, sizeof(many) - length, "%d -\n", i * 10);
+    }
     CHECK(Port3dsParseInputScript(many, &script) == PORT3DS_SCRIPT_MAX_STEPS + 1);
-    many[length - (int)strlen("1280 -\n")] = '\0';
+    many[lastLine] = '\0';
     CHECK(Port3dsParseInputScript(many, &script) == 0 && script.count == PORT3DS_SCRIPT_MAX_STEPS);
 }
 
