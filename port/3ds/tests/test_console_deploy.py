@@ -4010,10 +4010,10 @@ class ScriptTests(DeployCase):
         line = b"1000 " + b"-" * 122
         self.assertEqual(len(line), 127)
         cases = {
-            "size": self.comments(8191),
+            "size": self.comments(console_deploy.SCRIPT_MAX_BYTES + 1),
             "line": b"0 -\n" + line + b"x\n",
             "line with CR": b"0 -\n" + line + b"\r\n",
-            "steps": b"".join(b"%d A\n" % number for number in range(257)),
+            "steps": b"".join(b"%d A\n" % number for number in range(console_deploy.SCRIPT_MAX_STEPS + 1)),
             "one field": b"0 -\n10\n",
             "seven fields": b"0 A 1 2 3 4 5\n",
             "zero byte": b"0 -\n\x00 20 A\n",
@@ -4027,9 +4027,9 @@ class ScriptTests(DeployCase):
             self.assertEqual(code, 2, name)
         self.assertEqual(self.console.requests, [])
         for name, data in {
-            "8190 bytes": self.comments(8190),
+            "largest size": self.comments(console_deploy.SCRIPT_MAX_BYTES),
             "127 byte line": b"0 -\n" + line + b"\n",
-            "256 steps": b"".join(b"%d A\n" % number for number in range(256)),
+            "most steps": b"".join(b"%d A\n" % number for number in range(console_deploy.SCRIPT_MAX_STEPS)),
             "six fields": b"0 A 1 2 3 4\n",
             "burn fields": b"0 burn 2800 -2950 150 90 40\n",
             "damage fields": b"0 damage 2050 1340 180 15 640\n",

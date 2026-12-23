@@ -168,9 +168,9 @@ CAPS_RANGE = (1, 64)
 # Input script limits enforced by the game.
 SCRIPT_SWITCH = "test-input"
 SCRIPT_MARKER = "test-new-game"
-SCRIPT_MAX_BYTES = 8190
+SCRIPT_MAX_BYTES = 16382
 SCRIPT_MAX_LINE = 127
-SCRIPT_MAX_STEPS = 256
+SCRIPT_MAX_STEPS = 512
 # PORT3DS_SCRIPT_LABEL includes its terminator.
 SCRIPT_MAX_LABEL = 15
 SCRIPT_FIELDS = (2, 7)

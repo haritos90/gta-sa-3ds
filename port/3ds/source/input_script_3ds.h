@@ -5,7 +5,9 @@
 
 enum
 {
-    PORT3DS_SCRIPT_MAX_STEPS = 256,
+    PORT3DS_SCRIPT_MAX_STEPS = 512,
+    // Longest script text in bytes, with its terminating NUL byte.
+    PORT3DS_SCRIPT_MAX_TEXT = 16384,
     PORT3DS_SCRIPT_MAX_LINE = 128,
     // Maximum snap label length including terminating NUL byte.
     PORT3DS_SCRIPT_LABEL = 16,
@@ -146,6 +148,8 @@ enum Port3dsScriptCommand
     PORT3DS_SCRIPT_ENEX,
     // endmission: terminate active mission scripts and clear mission state.
     PORT3DS_SCRIPT_END_MISSION,
+    // foot: put the player out of any vehicle at once, and remove a scripted one.
+    PORT3DS_SCRIPT_FOOT,
     // opaque_sort 0|1: toggle front-to-back opaque draw sorting.
     PORT3DS_SCRIPT_OPAQUE_SORT,
     // early_depth 0|1: toggle hardware early depth testing.

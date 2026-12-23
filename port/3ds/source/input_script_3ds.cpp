@@ -169,6 +169,7 @@ const CommandName commandNames[] = {
     {"bottom", PORT3DS_SCRIPT_BOTTOM_SCREEN}, {"tophud", PORT3DS_SCRIPT_TOP_HUD},
     {"vramtex", PORT3DS_SCRIPT_VRAM_TEX}, {"vehbatch", PORT3DS_SCRIPT_VEH_BATCH},
     {"enex", PORT3DS_SCRIPT_ENEX}, {"endmission", PORT3DS_SCRIPT_END_MISSION},
+    {"foot", PORT3DS_SCRIPT_FOOT},
     {"opaque_sort", PORT3DS_SCRIPT_OPAQUE_SORT}, {"early_depth", PORT3DS_SCRIPT_EARLY_DEPTH},
     {"bike", PORT3DS_SCRIPT_BIKE}, {"photo", PORT3DS_SCRIPT_PHOTO},
     {"firetest", PORT3DS_SCRIPT_FIRE_TEST},
@@ -751,6 +752,7 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
     case PORT3DS_SCRIPT_QUIT:
     case PORT3DS_SCRIPT_LOCAL_CLEAR:
     case PORT3DS_SCRIPT_END_MISSION:
+    case PORT3DS_SCRIPT_FOOT:
     case PORT3DS_SCRIPT_PHOTO:
         if (count != 0)
             return false;

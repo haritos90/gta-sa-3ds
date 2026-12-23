@@ -2158,6 +2158,9 @@ static void CheckOutfit()
     CHECK(script.count == 2);
     CHECK(script.steps[0].command == PORT3DS_SCRIPT_REBUILD && script.steps[1].command == PORT3DS_SCRIPT_REBUILD);
     CHECK(Port3dsParseInputScript("0 rebuild 1\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 foot\n10 FOOT\n", &script) == 0);
+    CHECK(script.steps[1].command == PORT3DS_SCRIPT_FOOT);
+    CHECK(Port3dsParseInputScript("0 foot 1\n", &script) == 1);
 }
 
 // Verify vehicle and train creation commands with ground and airborne points.
