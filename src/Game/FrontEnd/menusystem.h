@@ -31,6 +31,11 @@
 #define MENU_TEXT_X_OFFSET 10.0f  // real name unknown
 #define MENU_TEXT_SCALE 0.52f  // real name unknown
 #define MENU_TEXT_SCALE_STEP 0.05f  // real name unknown
+#ifdef PLATFORM_3DS
+// The title's letters begin this far above the border, and a row's letters are this high.
+#define MENU_TITLE_RISE 12.0f
+#define MENU_LETTER_HEIGHT 20.0f
+#endif
 
 // a car colour grid: each colour's swatch is inset GRID_SWATCH_INSET in its cell, and FillGridWithCarColours skips a
 // colour within CAR_COLOUR_MATCH_RANGE (each of red, green and blue) of one already in the grid
@@ -108,6 +113,9 @@ public:
     static void Initialise();
 private:
     static void Display(uint8 id, bool8 selected);
+#ifdef PLATFORM_3DS
+    static void DisplayBelowHelpBox(uint8 id, bool8 selected);
+#endif
     static void DisplayStandardMenu(uint8 id, bool8 selected);
     static void DisplayGridMenu(uint8 id, bool8 selected);
     static void Input(uint8 id);

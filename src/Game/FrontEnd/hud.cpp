@@ -299,6 +299,40 @@ bool8 CHud::HelpMessageShown()
     return m_HelpMessageState != ZONE_OFF;
 }
 
+#ifdef PLATFORM_3DS
+// Measure the box as DrawHelpText prints it, and leave the font settings as they were.
+// - a statistic's bar has one line of text, so its height comes out right too
+bool CHud::GetHelpBox(CRect *pBox)
+{
+    if (!m_HelpMessage[0] || m_HelpMessageState == ZONE_OFF || m_BigMessage[BIG_MESSAGE_5][0] ||
+        CGarages::MessageIDString[0] || CCutsceneMgr::IsCutsceneRunning())
+        return false;
+
+    const CFontDetails Details = CFont::GetDetails();
+    CFont::SetProportional(true);
+    CFont::SetScaleLang(SCALE_HUD_X(HUD_HELP_SCALE_X), SCALE_HUD_Y(HUD_HELP_SCALE_Y));
+    CFont::SetOrientation(FO_LEFT);
+    CFont::SetJustify(false);
+    CFont::SetWrapx(SCALE_HUD_X(HUD_HELP_BOX_X + textBoxWidth - HUD_HELP_BOX_MARGIN));
+    CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+    CFont::SetDropShadowPosition(0);
+
+    const float fDrop = TheCamera.m_WideScreenOn ? (float)HUD_HELP_WIDESCREEN_DROP : 0.0f;
+    CFont::GetTextRect(pBox, SCALE_HUD_X(HUD_HELP_BOX_X),
+                       SCALE_HUD_Y(HUD_HELP_BOX_Y +
+                                   (HUD_HELP_BOX_Y_OFFSET + fDrop - textBoxYOffset) * HUD_HELP_BOX_OFFSET_SCALE),
+                       m_HelpMessageToPrint);
+    CFont::SetDetails(Details);
+
+    // PrintString outlines the box by one pixel.
+    pBox->left -= 1.0f;
+    pBox->top -= 1.0f;
+    pBox->right += 1.0f;
+    pBox->bottom += 1.0f;
+    return true;
+}
+#endif
+
 float CHud::GetYPosBasedOnHealth(uint8 player, float initial_pos, int8 adjuster)
 {
     float y_position = initial_pos;

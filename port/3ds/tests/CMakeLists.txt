@@ -673,6 +673,12 @@ set_property(TARGET coll_select_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(coll_select_3ds_test PRIVATE ../include)
 add_test(NAME coll_select_3ds COMMAND coll_select_3ds_test)
 
+# Verify that a script's menu clears the help box in whole pixels and stays on the screen
+add_executable(menu_place_3ds_test menu_place_3ds.cpp)
+set_property(TARGET menu_place_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(menu_place_3ds_test PRIVATE ../include)
+add_test(NAME menu_place_3ds COMMAND menu_place_3ds_test)
+
 # Verify Ogg Vorbis tracks with large covers and refused allocations under the decoder budget
 set(VORBIS_TEST_DIR ../../../thirdparty/libvorbis-1.3.7)
 set(OGG_TEST_DIR ../../../thirdparty/libogg-1.3.6)
