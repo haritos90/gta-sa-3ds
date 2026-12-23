@@ -1654,7 +1654,12 @@ void CHud::DrawSubtitles()
             CRGBA(110, 225, 100, 255), CRGBA(245, 160, 50, 255),  CRGBA(245, 140, 200, 255),
         };
         CFont::SetColor(SubtitleColours[GetSubtitleSetting(SUBTITLE_SETTING_COLOUR)]);
+#ifdef PLATFORM_3DS
+        // Letters five pixels high lose their shape on a bright sky with a shadow on one side only.
+        CFont::SetDropShadowAllSides(2);
+#else
         CFont::SetDropShadowPosition(2);
+#endif
         CFont::SetDropColor(CRGBA(0, 0, 0, 255));
         // Subtitle Size: CHud::Draw's anchor draws them at it; the text wraps to the room it has at that size
         const float subtitleScale = GetSubtitleSetting(SUBTITLE_SETTING_SIZE) / 100.0f;

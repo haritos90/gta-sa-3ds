@@ -109,6 +109,9 @@ struct CFontDetails
     CRGBA DropColor;  // 0x37
     Int8 EdgeAmount;  // 0x3b
     Int8 EdgeSpace;  // 0x3c
+#ifdef PLATFORM_3DS
+    bool8 DropAllSides;  // the drop shadow is drawn on the four sides of the letters
+#endif
 };
 
 struct CFontRenderState
@@ -233,6 +236,9 @@ public:
     static void SetFontStyle(uint8 NewStyle);
     static void SetAlphaFade(float Alpha);
     static void SetDropShadowPosition(int8 Amount);
+#ifdef PLATFORM_3DS
+    static void SetDropShadowAllSides(int8 Amount);
+#endif
     static void SetDropColor(CRGBA Color);
     static void SetEdge(int8 Amount);
     static void SetBackgroundColor(CRGBA Color);

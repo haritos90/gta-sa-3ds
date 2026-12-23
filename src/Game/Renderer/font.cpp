@@ -806,7 +806,17 @@ void CFont::RenderString(float x, float y, char *pCharacterStart, char *pCharact
             Details.SlopeRefY += dropY;
         }
 
-        RenderString(x + dropX, y + dropY, pCharacterStart, pCharacterEnd, PixelsToAdd);
+#ifdef PLATFORM_3DS
+        if (Details.DropAllSides)
+        {
+            RenderString(x + dropX, y, pCharacterStart, pCharacterEnd, PixelsToAdd);
+            RenderString(x - dropX, y, pCharacterStart, pCharacterEnd, PixelsToAdd);
+            RenderString(x, y + dropY, pCharacterStart, pCharacterEnd, PixelsToAdd);
+            RenderString(x, y - dropY, pCharacterStart, pCharacterEnd, PixelsToAdd);
+        }
+        else
+#endif
+            RenderString(x + dropX, y + dropY, pCharacterStart, pCharacterEnd, PixelsToAdd);
 
         Details.Color = colour;
         Details.DropAmount = dropAmount;
@@ -1629,7 +1639,19 @@ void CFont::SetDropShadowPosition(int8 Amount)
     Details.EdgeAmount = 0;
     Details.EdgeSpace = 0;
     Details.DropAmount = Amount;
+#ifdef PLATFORM_3DS
+    Details.DropAllSides = false;
+#endif
 }
+
+#ifdef PLATFORM_3DS
+// An outline that leaves the spacing of the letters, and so the wrapping of the text, as it is.
+void CFont::SetDropShadowAllSides(int8 Amount)
+{
+    SetDropShadowPosition(Amount);
+    Details.DropAllSides = true;
+}
+#endif
 
 void CFont::SetEdge(int8 Amount)
 {
