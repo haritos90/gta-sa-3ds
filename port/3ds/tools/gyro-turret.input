@@ -1,5 +1,5 @@
 # Test input script: gyro aiming of turret vehicles in the chase and first-person views.
-# Use: emulator-run.py --until-control --hold 120 --hold-until "clean exit"
+# Use: emulator-run.py --until-control --hold 240 --hold-until "clean exit"
 #      --capture-on 'test input: snap: \S+ ' --input-script FILE
 # gyroaim switches the setting for the run; SELECT cycles the vehicle camera.
 # gyrorate turns the console about its own axes: 0 30 52 turns it left about the upright of the top
@@ -9,7 +9,12 @@
 # pitch relative to the vehicle, camera direction and vehicle heading, all in degrees.
 # Mode 18 is the chase camera and mode 16 the first-person view.
 # The gun must turn in both views with setting 1, and stand still with 0 and with 2, on foot only.
+# sens sets the C-Stick and the gyroscope to a percentage. In the first-person view the gun lines must
+# show the same rate for each: 43 deg/s sideways and 14.3 up for the Rhino, 143.2 and 57.3 for the fire
+# truck. The quick turn of 40 degrees must arrive late and whole: 20, 80 and 240 degrees of the gun.
 # The ordinary car's camera must stand still with the setting on.
+# At the end the view of a free chase camera, raised at speed, sinks as the vehicle slows down and must
+# rise to the same pitch once it is fast again, although the sensor never rests.
 0      name gyrotur
 5      endmission
 10     time 12:00
@@ -51,20 +56,95 @@
 33700  gyroaim 2           # first-person view, on foot only
 34300  gyrorate 0 30 52
 34800  gyrorate 0 0 0
-35000  SELECT              # past the cinematic camera to the far chase camera
-35150  -
-35600  SELECT
-35750  -
-36000  gyroaim 1
-36500  vehicle firetruk 2490,-1668 90
-39500  gyrorate 0 30 52
-40000  gyrorate 0 0 0
-42000  snap truck
-44500  vehicle swatvan 2490,-1668 90
-47500  gyrorate 0 30 52
-48000  gyrorate 0 0 0
-50000  vehicle admiral 2490,-1668 90
-53000  gyrorate 0 30 52
-53500  gyrorate 0 0 0
-55500  snap car
-58000  quit
+35000  gyroaim 1           # first-person view, speed of the gun
+35200  sens 25             # every step of these runs at the same speed
+35400  - 0 0 156 0
+36900  - 0 0 -156 0
+38400  - 0 0 0 156
+39400  - 0 0 0 -156
+40400  -
+40700  gyrorate 0 100 173
+40900  gyrorate 0 0 0
+43100  sens 100
+43300  - 0 0 156 0
+44800  - 0 0 -156 0
+46300  - 0 0 0 156
+47300  - 0 0 0 -156
+48300  -
+48600  gyrorate 0 100 173
+48800  gyrorate 0 0 0
+52500  sens 300
+52700  - 0 0 156 0
+54200  - 0 0 -156 0
+55700  - 0 0 0 156
+56700  - 0 0 0 -156
+57700  -
+58000  gyrorate 0 100 173
+58200  gyrorate 0 0 0
+65200  vehicle firetruk 2490,-1668 90
+68400  sens 25
+68600  - 0 0 156 0
+69300  - 0 0 -156 0
+70000  - 0 0 0 156
+70400  - 0 0 0 -156
+70800  -
+71100  gyrorate 0 100 173
+71300  gyrorate 0 0 0
+73000  sens 300
+73200  - 0 0 156 0
+73900  - 0 0 -156 0
+74600  - 0 0 0 156
+75000  - 0 0 0 -156
+75400  -
+75700  gyrorate 0 100 173
+75900  gyrorate 0 0 0
+79400  sens 50
+79600  gyroaim 2
+79800  SELECT              # past the cinematic camera to the far chase camera
+79950  -
+80400  SELECT
+80550  -
+80800  gyroaim 1
+81300  vehicle firetruk 2490,-1668 90
+84300  gyrorate 0 30 52
+84800  gyrorate 0 0 0
+86800  snap truck
+89300  vehicle swatvan 2490,-1668 90
+92300  gyrorate 0 30 52
+92800  gyrorate 0 0 0
+94800  vehicle admiral 2490,-1668 90
+97800  gyrorate 0 30 52
+98300  gyrorate 0 0 0
+100300 snap car
+102800 vehcam 1            # free chase view of a slow vehicle
+102900 vehicle rhino 1500,-2494 270
+105900 A
+109800 sens 100
+109900 A 0 0 0 -156       # past the limit that a slow vehicle sets
+114000 A
+114100 sens 50
+114800 snap back.raised
+115400 X                   # slow down, with the motion of a hand
+115800 gyrorate 2 0 0
+116200 gyrorate -2 0 0
+116600 gyrorate 2 0 0
+117000 gyrorate -2 0 0
+117400 gyrorate 2 0 0
+117800 gyrorate -2 0 0
+118200 gyrorate 2 0 0
+118210 -
+118600 gyrorate -2 0 0
+119000 gyrorate 2 0 0
+119400 gyrorate -2 0 0
+119800 gyrorate 2 0 0
+120200 gyrorate -2 0 0
+120600 gyrorate 2 0 0
+121000 gyrorate -2 0 0
+121400 gyrorate 2 0 0
+121410 snap back.slow
+121800 gyrorate -2 0 0
+122200 gyrorate 0 0 0
+124700 A
+129700 snap back.fast
+133200 -
+133700 quit

@@ -10,12 +10,13 @@ enum {
     PORT_GYRO_FOOT_AND_TURRETS = 1,
     PORT_GYRO_ON_FOOT = 2,
     // Percent; at 50 the aim turns as far as the console.
-    PORT_GYRO_SENS_MIN = 25,
+    PORT_GYRO_SENS_MIN = 10,
     PORT_GYRO_SENS_MAX = 300,
     PORT_GYRO_SENS_DEFAULT = 50,
     PORT_GYRO_SENS_STEP = 5,
-    // Highest level of the older setting, which counted from one in steps of ten percent.
+    // The older setting held a level from one to ten in steps of ten percent, or a percentage from 25.
     PORT_GYRO_SENS_LEVELS = 10,
+    PORT_GYRO_SENS_OLDER_MIN = 25,
     // Turn of the console that releases a weapon lock-on into free aim.
     PORT_GYRO_LOCK_BREAK_OFF = 0,
     PORT_GYRO_LOCK_BREAK_SMALL = 1,
@@ -177,16 +178,24 @@ inline int PortGyroSanitizeMode(int mode)
 // Step through the modes from the narrowest to the widest: off, on foot, on foot and turrets.
 int PortGyroNextMode(int mode, int direction);
 
-// Clamp gyroscope sensitivity into the supported percentages, and convert an older level.
+// Clamp gyroscope sensitivity into the supported percentages.
 inline int PortGyroSanitizeSensitivity(int sensitivity)
 {
-    if (sensitivity > 0 && sensitivity <= PORT_GYRO_SENS_LEVELS)
-        sensitivity *= 10;
     if (sensitivity < PORT_GYRO_SENS_MIN)
         return PORT_GYRO_SENS_MIN;
     if (sensitivity > PORT_GYRO_SENS_MAX)
         return PORT_GYRO_SENS_MAX;
     return sensitivity;
+}
+
+// Percentage of a value stored under the older key, at the speed that it had there.
+inline int PortGyroSensitivityFromOlder(long stored)
+{
+    if (stored > 0 && stored <= PORT_GYRO_SENS_LEVELS)
+        return (int)stored * 10;
+    if (stored < PORT_GYRO_SENS_OLDER_MIN)
+        return PORT_GYRO_SENS_OLDER_MIN;
+    return stored > PORT_GYRO_SENS_MAX ? PORT_GYRO_SENS_MAX : (int)stored;
 }
 
 // Clamp a lock-on release step into the supported range.
@@ -233,6 +242,14 @@ void PortGyroSample();
 bool PortGyroConsumeAimDelta(float fovDeg, bool invertX, bool invertY, float *outBetaRad, float *outAlphaRad);
 // Give the motion to a turret, unless the mode covers aiming on foot alone.
 bool PortGyroConsumeTurretDelta(bool invertX, bool invertY, float *outYawRad, float *outPitchRad);
+// Turn a player's turret by its stick and the gyroscope together, no faster than its own speed.
+// - yaw and pitch bring the turn of the stick and take back the move of this frame, in radians
+// - the turn of the console past that speed is made up in the following frames
+// - that rest is dropped by another vehicle or view, a missed frame, disabled controls and gyro aiming off
+void PortGyroMoveTurret(const void *vehicle, int view, unsigned frame, bool controls, float maxYawRad,
+                        float maxPitchRad, float *yawRad, float *pitchRad);
+// Drop the rest of the tilt once the gun has reached the end of its range.
+void PortGyroTurretPitchStopped();
 // Return true when the console has turned far enough to release the current weapon lock-on.
 // - called once in every frame of the lock-on; a frame without a call starts the turn afresh
 // - the size of the turn is physical, whatever the sensitivity and zoom are

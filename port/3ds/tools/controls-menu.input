@@ -7,6 +7,7 @@
 # used choice, a refusal of three buttons and of a fixed combination,
 # a cancelled wait and the same page in the 800-pixel mode.
 # It puts back the buttons and the inversion that it changes.
+# The fixed combination needs a build with the diagnostics screen; others assign it to Crouch.
 0      name ctl-men
 1      top2d 0           # captures need the 400-pixel mode
 2      -

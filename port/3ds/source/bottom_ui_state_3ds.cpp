@@ -1707,7 +1707,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_CTRL_GYRO_SENS:
         outDesc->screenTitle = "JOYPAD SETTINGS";
         outDesc->optionTitle = "GYRO SENSITIVITY";
-        outDesc->body = "Scales how far the aim turns with the console, from 25% to 300% in 5% steps. At 50% both turn equally far. Sniper and camera zoom scale it down. Default: 50%.";
+        outDesc->body = "Scales how far the aim turns with the console, from 10% to 300% in 5% steps. At 50% both turn equally far. Sniper and camera zoom scale it down. Default: 50%.";
         break;
     case PORT_MENU_ITEM_CTRL_GYRO_LOCK_BREAK:
         outDesc->screenTitle = "JOYPAD SETTINGS";

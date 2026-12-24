@@ -1,0 +1,45 @@
+# Test input script: shooting to a side from a car with nitrous and from a motorcycle, and Walk in a vehicle.
+# Use: emulator-run.py --until-control --hold 60 --hold-until "clean exit" --sd-file sa.ini=SETTINGS
+#      --input-script FILE
+# SETTINGS gives Shoot Left X+ZL and Shoot Right X+ZR in the vehicle set:
+#   [Controls]
+#   ControlMap=3:B-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:B-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH--KOKP:0123:0000
+# Log: "test input: controls" lines give the functions that the buttons run, and "test input: driveby"
+# lines the boosts left, the sides of the gun and the rounds, all with the number of the frame.
+# Shoot Left and Shoot Right must run the look two frames before Fire, spend no boost and never aim ahead.
+# Fire and a look on one frame spend a boost and aim ahead first, as does Fire alone.
+# Walk must run on foot only; the vehicle step releases the buttons.
+0      name driveby
+5      endmission
+10     time 12:00
+20     weather 1
+30     traffic 0
+40     top2d 0
+100    warp 2490 -1668 90
+200    remap 1
+5000   SELECT
+5100   SELECT+DUP          # Walk
+6000   vehicle admiral 2490,-1668 90
+9000   -
+9500   SELECT
+9600   SELECT+DUP          # nothing in the car
+10500  -
+11000  driveby 3
+12000  X+ZL                # Shoot Left
+14500  -
+15500  X+ZR                # Shoot Right
+17000  -
+18000  B+ZL                # Fire and a look by hand on one frame
+19500  -
+20500  driveby 3
+21500  B                   # Fire alone
+23000  -
+24000  vehicle nrg500 2490,-1668 90
+27000  driveby 0
+28000  X+ZL
+30500  -
+31500  X+ZR
+33000  -
+34000  B+ZL
+35500  -
+36500  quit

@@ -7514,22 +7514,15 @@ void CAutomobile::TankControl()
             else
             {
 #ifdef PLATFORM_3DS
-                const float cameraSensX = Port3dsCameraScaleX();
-                const float cameraSensY = Port3dsCameraScaleY();
-                GunOrientation += -TANK_ROTATE_RATE * CTimer::GetTimeStep() * pPad->GetCarGunLeftRight() /
-                                  PAD_STICK_RANGE * cameraSensX;
-                GunElevation +=
-                    TANK_ELEVATE_RATE * CTimer::GetTimeStep() * pPad->GetCarGunUpDown() / PAD_STICK_RANGE * cameraSensY;
-                if (!CPad::GetPad(0)->DisablePlayerControls && !pPad->DisablePlayerControls)
-                {
-                    float gyroYaw = 0.0f;
-                    float gyroPitch = 0.0f;
-                    if (PortGyroConsumeTurretDelta(false, false, &gyroYaw, &gyroPitch))
-                    {
-                        GunOrientation += gyroYaw;
-                        GunElevation += gyroPitch;
-                    }
-                }
+                float fTurnLeft =
+                    -TANK_ROTATE_RATE * CTimer::GetTimeStep() * pPad->GetCarGunLeftRight() / PAD_STICK_RANGE;
+                float fTurnUp = TANK_ELEVATE_RATE * CTimer::GetTimeStep() * pPad->GetCarGunUpDown() / PAD_STICK_RANGE;
+                PortGyroMoveTurret(this, TheCamera.Cams[TheCamera.ActiveCam].Mode, CTimer::m_FrameCounter,
+                                   !CPad::GetPad(0)->DisablePlayerControls && !pPad->DisablePlayerControls,
+                                   TANK_ROTATE_RATE * CTimer::GetTimeStep(), TANK_ELEVATE_RATE * CTimer::GetTimeStep(),
+                                   &fTurnLeft, &fTurnUp);
+                GunOrientation += fTurnLeft;
+                GunElevation += fTurnUp;
 #else
                 GunOrientation +=
                     -TANK_ROTATE_RATE * CTimer::GetTimeStep() * pPad->GetCarGunLeftRight() / PAD_STICK_RANGE;
@@ -7543,6 +7536,9 @@ void CAutomobile::TankControl()
             else if (GunOrientation > PI)
                 GunOrientation -= TWOPI;
 
+#ifdef PLATFORM_3DS
+            const float fWantedElevation = GunElevation;
+#endif
             if (GunElevation > TANK_ELEVATE_MAX)
                 GunElevation = TANK_ELEVATE_MAX;
             else if (GunOrientation > HALFPI || GunOrientation < -HALFPI)
@@ -7554,6 +7550,10 @@ void CAutomobile::TankControl()
             }
             else if (GunElevation < TANK_ELEVATE_MIN)
                 GunElevation = TANK_ELEVATE_MIN;
+#ifdef PLATFORM_3DS
+            if (GunElevation != fWantedElevation)
+                PortGyroTurretPitchStopped();
+#endif
 
             if (pPad->CarGunJustDown())
             {

@@ -332,7 +332,8 @@ int ActionSet(e_ControllerAction action)
 // Tuned percentage of the physical stick that drives a game axis.
 int AxisStickSensitivity(const Port3dsControlMap &map, int axis)
 {
-    return map.axes[axis] >= PORT3DS_SOURCE_CSTICK_X ? GetCStickSensitivity() : GetCirclePadSensitivity();
+    return map.axes[axis] >= PORT3DS_SOURCE_CSTICK_X ? PortTestHarnessCStickSensitivity(GetCStickSensitivity())
+                                                     : GetCirclePadSensitivity();
 }
 
 // Emit the startup timing table once sustained player control is reached.
@@ -1044,9 +1045,8 @@ int CapturePad(unsigned int padID)
     Port3dsRouteSticks(input, controlMap, controlSet, circleCfg, cstickAxisCfg, &mapped);
     // The physical D-Pad plays the rhythm challenges, whatever functions its buttons have.
     const Port3dsRhythmChallenge challenge = RunningRhythmChallenge();
-    const unsigned dpad = Port3dsRemapButtons(controlMap.sets[controlSet], input.buttons,
-                                              FrontEndMenuManager.m_field5c, challenge != PORT3DS_CHALLENGE_NONE,
-                                              &inputRemapState, &mapped);
+    const unsigned dpad = Port3dsRemapButtons(controlMap, controlSet, input.buttons, FrontEndMenuManager.m_field5c,
+                                              challenge != PORT3DS_CHALLENGE_NONE, &inputRemapState, &mapped);
     PortTestHarnessLogControls(controlSet, input.buttons, mapped);
     Port3dsApplyRhythmDpad(&mapped, challenge, dpad);
     SendNativeActions(mapped.actions);

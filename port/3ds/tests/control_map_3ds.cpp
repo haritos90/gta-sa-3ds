@@ -34,6 +34,12 @@ static unsigned Bit(int function)
     return 1u << function;
 }
 
+// What a function runs in a set, nothing where the set does not list it.
+static unsigned Runs(int set, int function)
+{
+    return Port3dsFunctionListed(set, function) ? Port3dsFunctionParts(function) : 0;
+}
+
 static bool Assign(Port3dsControlMap *map, int set, int function, unsigned input)
 {
     Port3dsAssignResult result;
@@ -61,7 +67,7 @@ struct Player
     {
         Port3dsMappedState state = {};
         const Port3dsControlMap &layout = inMenu ? Port3dsDefaultControlMap() : map;
-        dpad = Port3dsRemapButtons(layout.sets[set], buttons, inMenu, dpadTaken, &remap, &state);
+        dpad = Port3dsRemapButtons(layout, set, buttons, inMenu, dpadTaken, &remap, &state);
         actions = state.actions;
         return Port3dsRunningFunctions(state);
     }
@@ -96,7 +102,8 @@ static void CheckDefaults()
             // The functions that run two others begin without an input of their own.
             const bool combined = i >= PORT3DS_FUNCTION_LOOK_BACK;
             CHECK(combined ? input == 0 : Port3dsInputAssignable(input));
-            CHECK(player.Press(input) == (combined ? 0 : Bit(i)));
+            CHECK(player.Press(input) == (combined ? 0 : Runs(set, i)));
+            CHECK(player.actions == 0 || Port3dsFunctionListed(set, i));
             CHECK((Port3dsFunctionParts(i) == Bit(i)) != combined);
             CHECK(Port3dsFunctionListed(set, i) == (Port3dsFunctionLabel(set, i)[0] != '\0'));
             CHECK(Port3dsFunctionListed(set, i) == (Port3dsFunctionText(set, i)[0] != '\0'));
@@ -109,11 +116,20 @@ static void CheckDefaults()
     }
     CHECK(!Port3dsFunctionListed(FOOT, PORT3DS_FUNCTION_SKIP_TRACK));
     CHECK(!Port3dsFunctionListed(VEHICLE, PORT3DS_FUNCTION_WALK));
+
+    // Select+D-Pad Up walks on foot and does nothing in a vehicle, D-Pad Up and Select included.
+    Player player;
+    CHECK(player.Hold(SELECT) == 0 && player.Hold(SELECT | UP) == Bit(PORT3DS_FUNCTION_WALK));
+    CHECK(player.actions == PORT3DS_ACTION_WALK && player.Hold(0) == 0);
+    player.set = VEHICLE;
+    const unsigned frames[] = {SELECT, SELECT | UP, SELECT | UP, UP, 0, SELECT, SELECT | UP, SELECT, 0, 0};
+    for (int i = 0; i < 10; i++)
+        CHECK(player.Hold(frames[i]) == 0 && player.actions == 0);
 }
 
 static void CheckInputs()
 {
-    // All 13 buttons and all their pairs can be assigned but for two fixed pairs.
+    // All 13 buttons and all their pairs can be assigned but for the two of the diagnostic pages.
     int pairs = 0;
     for (int i = 0; i < 13; i++) {
         CHECK(Port3dsInputAssignable(singles[i]));
@@ -129,8 +145,12 @@ static void CheckInputs()
             CHECK(strlen(pair) == strlen(first) + 1 + strlen(second));
         }
     }
-    CHECK(pairs == 78 - 2);
+    CHECK(pairs == (PORT3DS_SCREEN_COMBINATIONS ? 78 - 2 : 78));
+#ifdef GTASA_3DS_DIAGNOSTICS_SCREEN
     CHECK(Port3dsInputReserved(SELECT | LEFT) && Port3dsInputReserved(SELECT | RIGHT));
+#else
+    CHECK(Port3dsInputAssignable(SELECT | LEFT) && Port3dsInputAssignable(SELECT | RIGHT));
+#endif
     CHECK(!Port3dsInputAssignable(0) && !Port3dsInputAssignable(START) && !Port3dsInputAssignable(A | START));
     CHECK(!Port3dsInputAssignable(A | B | X) && !Port3dsInputAssignable(1u << 12));
 
@@ -179,7 +199,8 @@ static void CheckAssign()
     const Port3dsControlMap before = map;
     CHECK(!Port3dsAssignInput(&map, VEHICLE, PORT3DS_FUNCTION_AIM, SELECT | UP, &result));
     CHECK(!Port3dsAssignInput(&map, VEHICLE, PORT3DS_FUNCTION_WALK, A, &result));
-    CHECK(!Port3dsAssignInput(&map, FOOT, PORT3DS_FUNCTION_FIRE, SELECT | LEFT, &result));
+    CHECK(!PORT3DS_SCREEN_COMBINATIONS ||
+          !Port3dsAssignInput(&map, FOOT, PORT3DS_FUNCTION_FIRE, SELECT | LEFT, &result));
     CHECK(!Port3dsAssignInput(&map, FOOT, PORT3DS_FUNCTION_FIRE, START, &result));
     CHECK(!Port3dsAssignInput(&map, FOOT, PORT3DS_FUNCTION_FIRE, A | B | X, &result));
     CHECK(!Port3dsAssignInput(&map, FOOT, PORT3DS_FUNCTIONS, A, &result));
@@ -304,16 +325,21 @@ static void CheckLookBackAndShooting()
         CHECK(Port3dsControlMapValid(player.map));
         for (int i = 0; i < 7; i++) {
             CHECK(player.map.sets[VEHICLE].inputs[order[i]] == inputs[i]);
-            CHECK(player.Press(inputs[i]) == Port3dsFunctionParts(order[i]));
+            // A side shot turns the view first.
+            const bool shot = order[i] >= PORT3DS_FUNCTION_SHOOT_LEFT;
+            CHECK(player.Press(inputs[i]) == (Port3dsFunctionParts(order[i]) & ~(shot ? fire : 0)));
+            player.Hold(inputs[i]);
+            CHECK(player.Hold(inputs[i]) == Port3dsFunctionParts(order[i]));
         }
         // Firing goes on while the view turns, and driving with it.
         CHECK(player.Hold(0) == 0 && player.Hold(L | ZR) == (Bit(PORT3DS_FUNCTION_SPRINT) | fire));
         CHECK(player.Hold(L | ZR | X) == (Bit(PORT3DS_FUNCTION_SPRINT) | left | fire));
         CHECK(player.Hold(0) == 0 && player.Hold(X) == (left | right));
+        CHECK(player.Hold(X | ZL) == right && player.Hold(X | ZL) == right);
         CHECK(player.Hold(X | ZL) == (right | fire) && player.Hold(0) == 0);
 
         // Held through the menu it works again afterwards, both parts of it.
-        CHECK(player.Hold(ZR | X) == (left | fire));
+        CHECK(player.Hold(ZR | X) == left && player.Hold(ZR | X) == left && player.Hold(ZR | X) == (left | fire));
         player.inMenu = true;
         CHECK(player.Hold(ZR | X) == 0);
         player.inMenu = false;
@@ -332,6 +358,89 @@ static void CheckLookBackAndShooting()
     CHECK(Port3dsAssignInput(&map, VEHICLE, PORT3DS_FUNCTION_LOOK_BACK, X | Y, &result) && result.freed == X);
     CHECK(Port3dsAssignInput(&map, VEHICLE, PORT3DS_FUNCTION_SHOOT_LEFT, A | B, &result));
     CHECK(result.exchanged == PORT3DS_FUNCTION_JUMP && map.sets[VEHICLE].inputs[PORT3DS_FUNCTION_JUMP] == X);
+}
+
+static void CheckSideShots()
+{
+    const unsigned fire = Bit(PORT3DS_FUNCTION_FIRE), left = Bit(PORT3DS_FUNCTION_LEFT);
+    const unsigned right = Bit(PORT3DS_FUNCTION_RIGHT);
+    Port3dsControlMap map = Port3dsDefaultControlMap();
+    CHECK(Assign(&map, VEHICLE, PORT3DS_FUNCTION_SHOOT_LEFT, L));
+    CHECK(Assign(&map, VEHICLE, PORT3DS_FUNCTION_SHOOT_RIGHT, R));
+
+    // Buttons of each frame, and what they run: B fires, ZL looks left, and L and R shoot to the sides.
+    struct Frame
+    {
+        unsigned buttons;
+        unsigned runs;
+    };
+    const Frame plays[][8] = {
+        // The view turns for two frames, then fire joins it, and both end together.
+        {{L, left}, {L, left}, {L, left | fire}, {L, left | fire}, {0, 0}, {L, left}, {L, left}, {L, left | fire}},
+        // Another side begins again, directly and over both.
+        {{L, left}, {L, left}, {L, left | fire}, {R, right}, {R, right}, {R, right | fire}, {0, 0}, {0, 0}},
+        {{L, left}, {L, left}, {L, left | fire}, {L | R, left | right}, {L | R, left | right},
+         {L | R, left | right | fire}, {R, right}, {R, right}},
+        // A view that already looks there needs no more time.
+        {{ZL, left}, {ZL, left}, {ZL, left}, {ZL | L, left | fire}, {L, left | fire}, {0, 0}, {0, 0}, {0, 0}},
+        {{ZL, left}, {ZL | L, left}, {ZL | L, left | fire}, {ZL, left}, {0, 0}, {0, 0}, {0, 0}, {0, 0}},
+        // Fire that already runs goes on, as with two buttons held by hand.
+        {{B, fire}, {B, fire}, {B | L, left | fire}, {L, left | fire}, {L, left | fire}, {0, 0}, {0, 0}, {0, 0}},
+        {{B, fire}, {L, left | fire}, {L, left | fire}, {R, right}, {R, right}, {R, right | fire}, {0, 0}, {0, 0}},
+        {{B, fire}, {0, 0}, {L, left}, {L, left}, {L, left | fire}, {0, 0}, {0, 0}, {0, 0}},
+    };
+    for (unsigned play = 0; play < sizeof(plays) / sizeof(plays[0]); play++) {
+        Player player(map);
+        player.set = VEHICLE;
+        for (int i = 0; i < 8; i++)
+            CHECK(player.Hold(plays[play][i].buttons) == plays[play][i].runs);
+    }
+
+    // The menu opened before the shot began: only the look goes on, and the shot follows it.
+    Player player(map);
+    player.set = VEHICLE;
+    CHECK(player.Hold(L) == left);
+    player.inMenu = true;
+    CHECK(player.Hold(L) == 0);
+    player.inMenu = false;
+    CHECK(player.Hold(L) == left && player.remap.resumed == left && player.Hold(L) == (left | fire));
+    // Released and pressed anew in the menu, it is a new shot, also after one or after fire alone.
+    const unsigned earlier[2] = {L, B};
+    for (int i = 0; i < 2; i++) {
+        CHECK(player.Hold(0) == 0);
+        for (int frame = 0; frame < 4; frame++)
+            player.Hold(earlier[i]);
+        player.inMenu = true;
+        player.Hold(earlier[i]);
+        player.Hold(0);
+        player.Hold(L);
+        player.inMenu = false;
+        CHECK(player.Hold(L) == left && player.remap.resumed == 0);
+        CHECK(player.Hold(L) == left && player.Hold(L) == (left | fire));
+    }
+
+    // Without the fire button no shot ever leaves the car before the view has turned for two frames.
+    Player any(map);
+    any.set = VEHICLE;
+    unsigned seed = 5, before = 0, last = 0;
+    int shots = 0;
+    for (int i = 0; i < 20000; i++) {
+        seed = seed * 1103515245u + 12345u;
+        const unsigned pick = (seed >> 16) & 15;
+        const unsigned buttons = (pick & 1 ? L : 0) | (pick & 2 ? R : 0) | (pick & 4 ? ZL : 0) | (pick & 8 ? ZR : 0);
+        // Hold each choice for some frames, or for a single one.
+        for (unsigned frame = 0; frame <= ((seed >> 20) & 3); frame++) {
+            const unsigned now = any.Hold(buttons);
+            const unsigned looks = now & (left | right);
+            if (now & fire) {
+                shots++;
+                CHECK(looks != 0 && (last & (left | right)) == looks && (before & (left | right)) == looks);
+            }
+            before = last;
+            last = now;
+        }
+    }
+    CHECK(shots > 1000);
 }
 
 static void CheckCombinationInPlay()
@@ -410,10 +519,24 @@ static void CheckSelectCombinations()
     CHECK(player.Hold(SELECT | L | R) == (Bit(PORT3DS_FUNCTION_JUMP) | Bit(PORT3DS_FUNCTION_LOOK_BEHIND)));
     CHECK(player.Hold(SELECT | R) == Bit(PORT3DS_FUNCTION_LOOK_BEHIND) && player.Hold(0) == 0);
 
-    // The fixed combinations of the bottom screen run no function in any layout.
-    CHECK(player.Press(SELECT | LEFT) == 0 && player.actions == PORT3DS_ACTION_SCREEN_LOG);
-    CHECK(player.Press(SELECT | RIGHT) == 0 && player.actions == PORT3DS_ACTION_SCREEN_PAGE);
-    CHECK(player.Hold(0) == 0 && player.actions == 0);
+    // The combinations of the diagnostic pages run no function, not even one that a map gives them.
+    // A build without the pages has them free for the player.
+    for (int assigned = 0; assigned < 2; assigned++) {
+        Player pages;
+        const unsigned pairs[2] = {SELECT | LEFT, SELECT | RIGHT};
+        const unsigned alone[2] = {Bit(PORT3DS_FUNCTION_NO), Bit(PORT3DS_FUNCTION_YES)};
+        const unsigned action[2] = {PORT3DS_ACTION_SCREEN_LOG, PORT3DS_ACTION_SCREEN_PAGE};
+        for (int i = 0; i < 2; i++) {
+            if (assigned)
+                pages.map.sets[FOOT].inputs[PORT3DS_FUNCTION_FIRE + i] = (unsigned short)pairs[i];
+            const unsigned free = assigned ? Bit(PORT3DS_FUNCTION_FIRE + i) : alone[i];
+            CHECK(pages.Press(pairs[i]) == (PORT3DS_SCREEN_COMBINATIONS ? 0 : free));
+            CHECK(pages.actions == (PORT3DS_SCREEN_COMBINATIONS ? action[i] : 0));
+        }
+        CHECK(Port3dsControlMapValid(pages.map));
+        pages.Hold(0);
+        CHECK(pages.Hold(0) == 0 && pages.actions == 0);
+    }
 }
 
 static void CheckOverlap()
@@ -461,6 +584,7 @@ static void CheckChallenge()
 static void CheckHeldAcrossChange()
 {
     // Same assignment in both sets: getting in and out changes nothing.
+    // A function that one of them does not list stops there, and waits for a new press.
     for (int i = 0; i < PORT3DS_FUNCTION_LOOK_BACK; i++) {
         const unsigned input = Port3dsDefaultControlMap().sets[FOOT].inputs[i];
         Player player;
@@ -470,11 +594,13 @@ static void CheckHeldAcrossChange()
             CHECK(player.Hold(SELECT) == 0 && player.Hold(0) == Bit(i));
             continue;
         }
-        CHECK(player.Hold(input) == Bit(i));
+        const unsigned both = Runs(FOOT, i) & Runs(VEHICLE, i);
+        CHECK(player.Hold(input) == Runs(FOOT, i));
         player.set = VEHICLE;
-        CHECK(player.Hold(input) == Bit(i) && player.Hold(input) == Bit(i));
+        CHECK(player.Hold(input) == both && player.Hold(input) == both && (both || player.actions == 0));
         player.set = FOOT;
-        CHECK(player.Hold(input) == Bit(i) && player.Hold(0) == 0);
+        CHECK(player.Hold(input) == both && player.Hold(0) == 0);
+        CHECK(player.Hold(input) == Runs(FOOT, i) && player.Hold(0) == 0);
     }
 
     Player player;
@@ -526,24 +652,25 @@ static void CheckMenuSides(const Port3dsControlMap &map)
             continue;
         // Held since before the menu opened: inert there, then working again in play.
         Player player(map);
-        CHECK(player.Hold(0) == 0 && player.Hold(input) == Bit(i));
+        const unsigned runs = Runs(FOOT, i);
+        CHECK(player.Hold(0) == 0 && player.Hold(input) == runs);
         player.inMenu = true;
         CHECK(player.Hold(input) == 0 && player.Hold(input) == 0 && player.remap.resumed == 0);
         player.inMenu = false;
-        CHECK(player.Hold(input) == Bit(i) && player.remap.resumed == Bit(i));
-        CHECK(player.Hold(input) == Bit(i) && player.remap.resumed == 0);
+        CHECK(player.Hold(input) == runs && player.remap.resumed == runs);
+        CHECK(player.Hold(input) == runs && player.remap.resumed == 0);
 
         // Released and pressed again in the menu, a single button is a press of the menu.
         player.inMenu = true;
         CHECK(player.Hold(input) == 0 && player.Hold(0) == 0);
         const unsigned inMenu = player.Hold(input);
-        CHECK(Port3dsInputCombination(input) || inMenu != 0);
+        CHECK(Port3dsInputCombination(input) || inMenu != 0 || !runs);
         CHECK(player.Hold(input) == inMenu);
 
         // In play it waits for its release, unless no menu uses the button.
         const bool passes = input == L || input == R || input == (SELECT | L) || input == (SELECT | R) ||
                             input == (SELECT | UP) || input == (SELECT | DOWN);
-        const unsigned passed = passes ? Bit(i) : 0;
+        const unsigned passed = passes ? runs : 0;
         player.inMenu = false;
         CHECK(player.Hold(input) == passed && player.remap.resumed == 0);
         CHECK(player.Hold(input) == passed);
@@ -551,13 +678,13 @@ static void CheckMenuSides(const Port3dsControlMap &map)
         player.inMenu = true;
         CHECK(player.Hold(input) == 0);
         player.inMenu = false;
-        CHECK(player.Hold(input) == passed && player.Hold(0) == 0 && player.Hold(input) == Bit(i));
+        CHECK(player.Hold(input) == passed && player.Hold(0) == 0 && player.Hold(input) == runs);
 
         // First pressed after the menu closed, it acts at once.
         player.inMenu = true;
         CHECK(player.Hold(0) == 0);
         player.inMenu = false;
-        CHECK(player.Hold(input) == Bit(i) && player.remap.resumed == 0);
+        CHECK(player.Hold(input) == runs && player.remap.resumed == 0);
     }
 
     // Each button keeps its own side while several are down.
@@ -841,6 +968,14 @@ static void CheckText()
         CHECK(Port3dsDecodeControlMap(text, &read) && Same(map, read));
     }
 
+    // A combination of the diagnostic pages that another build assigned is read and written back.
+    const char pages[] = "3:CFA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" PAD_SET "CE----:0123:0000";
+    CHECK(Port3dsDecodeControlMap(pages, &read));
+    CHECK(read.sets[FOOT].inputs[PORT3DS_FUNCTION_FIRE] == (SELECT | LEFT));
+    CHECK(read.sets[VEHICLE].inputs[PORT3DS_FUNCTION_LOOK_BACK] == (SELECT | RIGHT));
+    CHECK(Port3dsEncodeControlMap(read, text, sizeof(text)) && strcmp(text, pages) == 0);
+    CHECK(Assign(&read, FOOT, PORT3DS_FUNCTION_FIRE, B) && read.sets[FOOT].inputs[PORT3DS_FUNCTION_FIRE] == B);
+
     const char *invalid[] = {
         "",
         "2",
@@ -861,9 +996,8 @@ static void CheckText()
         // Two functions on one button, in the old and in the new part.
         "3:A-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
         "3:" DEFAULT_SET ":" PAD_SET "KLKL--:0123:0000",
-        // Start, a fixed combination, an unknown button, and characters out of order.
+        // Start, an unknown button, and characters out of order.
         "3:D-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
-        "3:CFA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
         "3:M-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
         "3:LKA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
         "3:-BA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
@@ -988,7 +1122,10 @@ static void CheckCapture()
     const unsigned retry[] = {0, SELECT | LEFT, 0};
     for (int i = 0; i < 3; i++)
         Port3dsCaptureFeed(&capture, retry[i]);
-    CHECK(Port3dsCaptureTake(&capture, &input) == PORT3DS_CAPTURE_RESERVED && input == (SELECT | LEFT));
+    const Port3dsCaptureResult pages = PORT3DS_SCREEN_COMBINATIONS ? PORT3DS_CAPTURE_RESERVED : PORT3DS_CAPTURE_INPUT;
+    CHECK(Port3dsCaptureTake(&capture, &input) == pages && input == (SELECT | LEFT));
+    if (!PORT3DS_SCREEN_COMBINATIONS)
+        Port3dsCaptureBegin(&capture);
     CHECK(Port3dsCaptureTake(&capture, &input) == PORT3DS_CAPTURE_WAITING && input == 0);
     Port3dsCaptureFeed(&capture, 0);
     Port3dsCaptureFeed(&capture, Y);
@@ -1046,6 +1183,7 @@ int main()
     CheckRestore();
     CheckSelectTap();
     CheckLookBackAndShooting();
+    CheckSideShots();
     CheckCombinationInPlay();
     CheckSelectCombinations();
     CheckOverlap();

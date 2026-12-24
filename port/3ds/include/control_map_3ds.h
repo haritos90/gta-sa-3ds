@@ -83,6 +83,12 @@ const int PORT3DS_CONTROL_MAP_TEXT =
     2 + PORT3DS_SETS * (2 * PORT3DS_FUNCTIONS + 1) + PORT3DS_AXES + 1 + PORT3DS_AXES + 1;
 // Longest input name with its NUL byte, "D-Pad Right+D-Pad Down".
 const int PORT3DS_INPUT_NAME = 23;
+// Select+D-Pad Left and Right turn the diagnostic pages, which only development builds have.
+#ifdef GTASA_3DS_DIAGNOSTICS_SCREEN
+const bool PORT3DS_SCREEN_COMBINATIONS = true;
+#else
+const bool PORT3DS_SCREEN_COMBINATIONS = false;
+#endif
 
 // Input of every function as Port3dsButton bits: one button, or two for a combination.
 // Zero is no input, the default of the functions that run two others.
@@ -117,7 +123,8 @@ unsigned Port3dsFunctionParts(int function);
 
 // One or two buttons without Start that no fixed combination uses.
 bool Port3dsInputAssignable(unsigned input);
-// Select+D-Pad Left and Right always belong to the bottom screen.
+// The combinations of the diagnostic pages, in builds that have those:
+// - a stored map may assign one to a function, which then does nothing in such a build
 bool Port3dsInputReserved(unsigned input);
 bool Port3dsInputCombination(unsigned input);
 const char *Port3dsInputName(unsigned input, char *text, size_t size);
@@ -192,6 +199,18 @@ struct Port3dsHeldButtons
     bool selectUsed;
 };
 
+// Lets the view turn before a side shot fires, as two buttons held by hand do:
+// - the game takes a side look only from its second frame on
+// - fire that ran without a look spends a nitrous boost, and a motorcycle's rider shoots ahead
+struct Port3dsSideShot
+{
+    // Side looks of the last frame, and the frames since they changed.
+    unsigned looks;
+    int frames;
+    // Fire ran through its own input in the last frame, so a side shot continues it.
+    bool ownFire;
+};
+
 // Keeps each press on the side of the menu and in the set it began in.
 // The masks hold one button of each input, its lowest one besides Select.
 struct Port3dsRemapState
@@ -201,6 +220,7 @@ struct Port3dsRemapState
     bool inMenu;
     // Assignment last used in play, because menus always use the default layout.
     Port3dsButtonSet set;
+    int setId;
     unsigned short active[PORT3DS_BUTTON_BITS];
     // Down since before the menu opened: nothing in the menu, working again in play.
     unsigned carried;
@@ -210,12 +230,14 @@ struct Port3dsRemapState
     unsigned suppressed;
     // Functions of carried inputs that work again on this first frame of play, otherwise zero.
     unsigned resumed;
+    Port3dsSideShot sideShot;
 };
 
 // Turn the native buttons into the functions of a set.
+// - an input of a function that the set does not list is held back and runs nothing
 // - with dpadTaken a rhythm challenge reads the D-Pad, which then runs nothing alone
 // - returns the D-Pad buttons that the challenge gets
-unsigned Port3dsRemapButtons(const Port3dsButtonSet &set, unsigned buttons, bool inMenu, bool dpadTaken,
+unsigned Port3dsRemapButtons(const Port3dsControlMap &map, int setId, unsigned buttons, bool inMenu, bool dpadTaken,
                              Port3dsRemapState *remap, Port3dsMappedState *state);
 
 // Bit mask of the functions that a state runs.
