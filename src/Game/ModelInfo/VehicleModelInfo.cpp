@@ -23,6 +23,9 @@
 #include <string.h>
 
 #include "../RwStuff/NodeNamePlugin.h"
+#ifdef PLATFORM_3DS
+#include "heap_rescue_3ds.h"
+#endif
 
 // The numbers left bare in this file (#4452) are Android's literals too: the material name prefixes' lengths for
 // strncmp ("remap", "windscreen", "toprotor", "rearrotor"), name buffers, the four car colours by index (ms_currentCol,
@@ -777,6 +780,9 @@ RwObject *CVehicleModelInfo::CreateInstance()
 
     if (m_pStructure->m_numXtraAtomics)
     {
+#ifdef PLATFORM_3DS
+        PortHeapRequiredScope cloneScope;
+#endif
         RwFrame *pParentFrame = NULL;
 
         if (m_vehicleType == VEHICLE_TYPE_BIKE || m_vehicleType == VEHICLE_TYPE_BMX)
@@ -1245,6 +1251,10 @@ void CVehicleModelInfo::PreprocessHierarchy()
         i++;
     }
 
+#ifdef PLATFORM_3DS
+    // The model being converted is on no list yet, so other files may be evicted here.
+    PortHeapRequiredScope cloneScope(true);
+#endif
     i = 0;
     while (pVehicle->pAssocArray[i].pName != NULL)
     {

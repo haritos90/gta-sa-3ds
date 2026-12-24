@@ -144,8 +144,9 @@ uint32_t linearSpaceFree(void);
 
 // Allocate for a caller of the given PortMemoryNeed; only a failure costs more than malloc.
 void *PortMemoryMalloc(size_t size, uint32_t need);
-// Take the rescue reserve again when it was given back; main thread only.
-void PortMemoryReserveRefill();
+// Take the rescue reserve again when it was given back; main thread only:
+// - while no block of its size is free, evictOne removes up to eight files for it
+void PortMemoryReserveRefill(bool (*evictOne)(void *) = NULL, bool (*releaseDeferred)(void *) = NULL);
 // Give the rescue reserve back to the heap; returns false when it is already gone.
 bool PortMemoryReserveRelease();
 // Return true when the decoder budget, not the heap, refuses this size on this thread.
@@ -157,6 +158,8 @@ uint32_t PortMemoryFailedCount(size_t *lastBytes);
 #ifdef GTASA_3DS_TEST_HARNESS
 // Take all heap except keepBytes; returns the bytes taken by this call.
 size_t PortMemoryTestFill(size_t keepBytes);
+// Give back all that PortMemoryTestFill has taken; returns its bytes.
+size_t PortMemoryTestFree();
 #endif
 
 // Return true when linear RAM can satisfy a 128-byte-aligned contiguous allocation.

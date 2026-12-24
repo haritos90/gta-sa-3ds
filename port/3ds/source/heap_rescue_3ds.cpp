@@ -18,6 +18,8 @@ const uint32_t REPORT_INTERVAL_MS = 10000;
 const int64_t WORKER_SLEEP_NS = 50 * 1000 * 1000;
 // Ten seconds for a main thread that is loading or waits for this worker.
 const int WORKER_SLEEPS = 200;
+// The source data of one texture is the largest block that a sound file needs.
+const size_t LARGEST_LOAD_BYTES = GTASA_3DS_TEXTURE_CONVERSION_BUDGET;
 
 const char MESSAGE[] = "The game has run out of memory\n"
                        "and has to close.\n"
@@ -30,6 +32,9 @@ const char MESSAGE[] = "The game has run out of memory\n"
 // Main thread only.
 PortHeapEvictOne evictor;
 unsigned int requiredDepth;
+unsigned int keepFilesDepth;
+uint32_t scopeFailures;
+bool scopeRefused;
 uint32_t loggedFailures;
 uint32_t lastPollReportMs;
 
@@ -76,10 +81,16 @@ void Report(const Rescue &rescue, const char *result)
     PortDiagEvent("memory short", detail);
 }
 
+// Failed allocations of all threads that their callers had to handle.
+uint32_t CallerFailures(size_t *lastBytes)
+{
+    return PortMemoryFailedCount(lastBytes) - __atomic_load_n(&rescueFailures, __ATOMIC_ACQUIRE);
+}
+
 int EvictFor(size_t size)
 {
     PortHeapEvictOne evictOne = evictor;
-    if (!evictOne || requiredDepth)
+    if (!evictOne || keepFilesDepth)
         return 0;
     // Cleared for the pass: an allocation failing inside it must not start another.
     evictor = NULL;
@@ -114,24 +125,42 @@ void WaitForMessage()
 
 }  // namespace
 
-PortHeapEvictScope::PortHeapEvictScope(PortHeapEvictOne evictOne) : previous(evictor)
+PortHeapEvictScope::PortHeapEvictScope(PortHeapEvictOne evictOne)
+    : previous(evictor), previousFailures(scopeFailures), previousRefused(scopeRefused)
 {
+    size_t lastBytes;
     evictor = evictOne;
+    scopeFailures = CallerFailures(&lastBytes);
+    scopeRefused = false;
 }
 
 PortHeapEvictScope::~PortHeapEvictScope()
 {
     evictor = previous;
+    scopeFailures = previousFailures;
+    scopeRefused = scopeRefused || previousRefused;
 }
 
-PortHeapRequiredScope::PortHeapRequiredScope()
+bool PortHeapLoadShort()
+{
+    size_t lastBytes;
+    // Signed, since a worker's rescue may be between the two counters.
+    int32_t failures = (int32_t)(CallerFailures(&lastBytes) - scopeFailures);
+    return scopeRefused || (failures > 0 && lastBytes <= LARGEST_LOAD_BYTES);
+}
+
+PortHeapRequiredScope::PortHeapRequiredScope(bool mayEvict) : evicts(mayEvict)
 {
     requiredDepth++;
+    if (!evicts)
+        keepFilesDepth++;
 }
 
 PortHeapRequiredScope::~PortHeapRequiredScope()
 {
     requiredDepth--;
+    if (!evicts)
+        keepFilesDepth--;
 }
 
 void *PortHeapShort(size_t size, uint32_t need)
@@ -171,6 +200,8 @@ void *PortHeapShort(size_t size, uint32_t need)
         return memory;
     }
     if (need == PORT_MEMORY_RETRIED) {
+        if (rescue.onMain && size <= LARGEST_LOAD_BYTES)
+            scopeRefused = true;
         if (ReportDue(&lastRescueReportMs))
             Report(rescue, "load given up");
         return NULL;
@@ -189,7 +220,7 @@ void PortHeapPoll()
         ShowMessage();
 
     size_t lastBytes;
-    uint32_t failures = PortMemoryFailedCount(&lastBytes) - __atomic_load_n(&rescueFailures, __ATOMIC_ACQUIRE);
+    uint32_t failures = CallerFailures(&lastBytes);
     // Signed, since a worker's rescue may be between the two counters.
     if ((int32_t)(failures - loggedFailures) <= 0 || !ReportDue(&lastPollReportMs))
         return;

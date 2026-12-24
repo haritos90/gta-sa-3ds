@@ -98,6 +98,7 @@
 #include "../Core/Renderer.h"
 #include "../Renderer/specialfx.h"
 #include "fx_fill_3ds.h"
+#include "heap_rescue_3ds.h"
 #include "special_stick_3ds.h"
 #include "update_stage_3ds.h"
 #include "vehicle_batch_3ds.h"
@@ -5638,6 +5639,9 @@ RwObject *CopyObjectsCB(RwObject *pObject, void *pData)
 {
     if (RwObjectGetType(pObject) == rpATOMIC)
     {
+#ifdef PLATFORM_3DS
+        PortHeapRequiredScope cloneScope;
+#endif
         RpAtomic *pAtomic = RpAtomicClone((RpAtomic *)pObject);
         RwFrame *pFrame = (RwFrame *)pData;
         RpClumpAddAtomic(gpClumpToAddTo, pAtomic);

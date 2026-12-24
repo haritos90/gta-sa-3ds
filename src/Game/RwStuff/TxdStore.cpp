@@ -26,6 +26,24 @@ int32 CTxdStore::ms_lastSlotFound;
 RwTexDictionary *CTxdStore::ms_pStoredTxd;
 CPool<TxdDef, TxdDef> *CTxdStore::ms_pTxdPool;
 static int16 gSpecialSlots[NUM_TXD_SPECIAL_SLOTS];
+#ifdef PLATFORM_3DS
+// One bit per slot whose dictionary holds a reference to its parent.
+static uint8 gHoldsParent[(TXDSTORE_SIZE + 7) / 8];
+
+static void SetHoldsParent(int32 index, bool bHolds)
+{
+    uint8 mask = (uint8)(1 << (index & 7));
+    if (bHolds)
+        gHoldsParent[index >> 3] |= mask;
+    else
+        gHoldsParent[index >> 3] &= (uint8)~mask;
+}
+
+static bool HoldsParent(int32 index)
+{
+    return (gHoldsParent[index >> 3] & (1 << (index & 7))) != 0;
+}
+#endif
 
 void *TxdParentConstructor(void *pTxd, RwInt32 offset, RwInt32 size)
 {
@@ -99,6 +117,7 @@ int32 CTxdStore::AddTxdSlot(const char *pName)
 
 #ifdef PLATFORM_3DS
     int32 index = ms_pTxdPool->GetJustIndex(pTxdDef);
+    SetHoldsParent(index, false);
     PortLookupAdd(PORT_LOOKUP_TXDS, pTxdDef->m_hashKey, index);
     return index;
 #else
@@ -251,6 +270,9 @@ void CTxdStore::SetupTxdParent(int32 index)
 
         SetTxdParent(pTxdDef->pTxd, pParentTxdDef->pTxd);
         AddRef(pTxdDef->parentId);
+#ifdef PLATFORM_3DS
+        SetHoldsParent(index, true);
+#endif
     }
 }
 
@@ -328,7 +350,12 @@ void CTxdStore::CreateStandIn(int32 index)
     pTxdDef->pTxd = RwTexDictionaryCreate();
     SetTxdParent(pTxdDef->pTxd, MissingAssetsParentTxd());
     if (pTxdDef->parentId != -1)
+    {
         AddRef(pTxdDef->parentId);
+#ifdef PLATFORM_3DS
+        SetHoldsParent(index, true);
+#endif
+    }
 }
 void CTxdStore::Create(int32 index)
 {
@@ -358,8 +385,17 @@ void CTxdStore::RemoveTxd(int32 index)
         RwTexDictionaryDestroy(pTxdDef->pTxd);
     }
 
+#ifdef PLATFORM_3DS
+    // A load that failed or was cancelled has taken no reference to the parent.
+    if (HoldsParent(index))
+    {
+        SetHoldsParent(index, false);
+        RemoveRef(pTxdDef->parentId);
+    }
+#else
     if (pTxdDef->parentId != -1)
         RemoveRef(pTxdDef->parentId);
+#endif
 
     pTxdDef->pTxd = NULL;
 }

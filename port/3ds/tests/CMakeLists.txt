@@ -105,6 +105,12 @@ target_include_directories(heap_rescue_3ds_test PRIVATE stubs ../include ../sour
 add_test(NAME heap_rescue_3ds COMMAND heap_rescue_3ds_test)
 add_test(NAME heap_rescue_3ds_worker COMMAND heap_rescue_3ds_test worker)
 
+# Check which failed files wait, count as damaged, or start again with a new game
+add_executable(stream_shortage_3ds_test stream_shortage_3ds.cpp)
+set_property(TARGET stream_shortage_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(stream_shortage_3ds_test PRIVATE ../include)
+add_test(NAME stream_shortage_3ds COMMAND stream_shortage_3ds_test)
+
 add_executable(diagnostics_screen_3ds_test diagnostics_screen_3ds.cpp ../source/diagnostics_screen_3ds.cpp)
 target_compile_features(diagnostics_screen_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(diagnostics_screen_3ds_test PRIVATE GTASA_3DS_DIAGNOSTICS_SCREEN=1)
@@ -211,6 +217,19 @@ target_compile_options(beat_cache_3ds_test PRIVATE -Wno-ignored-attributes -funs
 target_include_directories(beat_cache_3ds_test PRIVATE ../../linux/include ../../../src/Game ../../../src
                            ../../../src/RenderWare/include)
 add_test(NAME beat_cache_3ds COMMAND beat_cache_3ds_test)
+
+# Test that a parent dictionary's reference count is even after failed and cancelled loads
+add_executable(txd_parent_3ds_test
+  txd_parent_3ds.cpp
+  ../../../src/Game/RwStuff/TxdStore.cpp)
+target_compile_features(txd_parent_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(txd_parent_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
+target_compile_options(txd_parent_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+target_include_directories(txd_parent_3ds_test PRIVATE ../../linux/include ../include ../../../src/Game ../../../src
+                           ../../../src/RenderWare/include)
+add_test(NAME txd_parent_3ds COMMAND txd_parent_3ds_test)
 
 # Test relative directory cache behavior across chdir calls
 add_executable(paths_3ds_test paths_3ds.cpp ../source/paths_3ds.cpp)

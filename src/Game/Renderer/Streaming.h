@@ -334,6 +334,9 @@ public:
     // sa_modern's (#5711, #5712): MissingAssets.h's stand-ins for given-up files, with sa.ini's ShowMissingAssets
     static bool HasStandIn(int32 index);
     static void LoadStandIn(int32 index);
+#ifdef PLATFORM_3DS
+    static void DropStandIn(int32 index);
+#endif
     // sa_modern's (#5712): the streaming buffer's size, from the images' largest entry and sa.ini's StreamingBufferKB
     static uint32 LargestEntryInImage(const char *pImageName);
     static void AllocateStreamingBuffer(int32 sectors);

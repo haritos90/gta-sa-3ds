@@ -5828,6 +5828,12 @@ void TestInputCommandUpdate()
                      (unsigned long)PortMemoryTestFill((size_t)step.args[0] * 1024));
             PortDiagEvent("test input: heapfill", detail);
             break;
+        case PORT3DS_SCRIPT_HEAP_FREE:
+            testHeapKeepBytes = -1;
+            snprintf(detail, sizeof(detail), "freed=%lu used=%lu", (unsigned long)PortMemoryTestFree(),
+                     (unsigned long)PortMemoryHeapUsed());
+            PortDiagEvent("test input: heapfree", detail);
+            break;
         case PORT3DS_SCRIPT_LOCAL_LIGHT:
             TestInputLocalLightCreate(step);
             break;
