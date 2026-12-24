@@ -1060,14 +1060,22 @@ static int ButtonRowKind(int order)
     return order < combined ? PORT3DS_FUNCTION_LOOK_BACK + order : PORT3DS_FUNCTION_RIGHT + 1 + order - combined;
 }
 
+// The page leaves out functions that the set lacks, and diagnostic rows where the build has no such pages.
+static bool ButtonRowListed(int set, int kind)
+{
+    if (kind == BUTTON_ROW_DIAG_PAGE || kind == BUTTON_ROW_DIAG_LOG)
+        return PORT3DS_SCREEN_COMBINATIONS;
+    return kind >= PORT3DS_FUNCTIONS || Port3dsFunctionListed(set, kind);
+}
+
 // Row kind at a position of the button page, or BUTTON_ROW_KINDS past the end.
-// A kind below PORT3DS_FUNCTIONS is that function, left out where the set lacks it.
+// A kind below PORT3DS_FUNCTIONS is that function.
 static int ButtonRowAt(int set, int position)
 {
     for (int order = 0; order < BUTTON_ROW_KINDS; order++)
     {
         const int kind = ButtonRowKind(order);
-        if ((kind >= PORT3DS_FUNCTIONS || Port3dsFunctionListed(set, kind)) && position-- == 0)
+        if (ButtonRowListed(set, kind) && position-- == 0)
             return kind;
     }
     return BUTTON_ROW_KINDS;
@@ -1078,10 +1086,7 @@ static int ButtonRowPosition(int set, int kind)
 {
     int position = 0;
     for (int order = 0; ButtonRowKind(order) != kind; order++)
-    {
-        const int before = ButtonRowKind(order);
-        position += before >= PORT3DS_FUNCTIONS || Port3dsFunctionListed(set, before);
-    }
+        position += ButtonRowListed(set, ButtonRowKind(order));
     return position;
 }
 

@@ -326,6 +326,9 @@ enum Port3dsScriptCommand
     PORT3DS_SCRIPT_VEHICLE_CAMERA,
     // footcam 0|1: the same for the camera on foot, 0 is automatic and 1 is free.
     PORT3DS_SCRIPT_FOOT_CAMERA,
+    // driveby BOOSTS: arm the driver with a machine gun, and give a car that many nitrous boosts, up to 9:
+    // - from then on logs the boosts left, the sides of his gun and his rounds at each change
+    PORT3DS_SCRIPT_DRIVE_BY,
     // airstart X Y Z H SPEED: move the player's plane to a point in the air:
     // - level, facing H and moving ahead at SPEED metres per second
     PORT3DS_SCRIPT_AIR_START,

@@ -57,6 +57,7 @@
 #include "Audio/AudioEngine.h"
 #include "Audio/audiozones.h"
 #include "Animation/CutsceneMgr.h"
+#include "Animation/RpAnimBlend.h"
 #include "Clothes/ClothesBuilder.h"
 #include "Clothes/clothes.h"
 #include "Collision/ColPoint.h"
@@ -482,6 +483,11 @@ float testGunYawRate, testGunPitchRate;
 // Percentage of the C-Stick and the gyroscope for the run, zero without one.
 int testSensitivity;
 int testGyroSensitivitySaved;
+// Drive-by fixture: boosts, sides of the gun and rounds of the last line.
+bool testDriveByWatch;
+int testDriveByBoosts;
+unsigned testDriveBySides;
+unsigned testDriveByRounds;
 // Camera settings for the run, and the last line about the view.
 bool testViewWatch;
 int testVehicleCameraSaved;
@@ -4304,6 +4310,58 @@ void TestInputGyroAimLog()
     PortDiagEvent("test input: gun", detail);
 }
 
+// Log the nitrous boosts, the sides that the driver's gun turns to, and his rounds when one of them changes.
+void TestInputDriveByLog(CPlayerPed *ped)
+{
+    static const int kSides[][3] = {
+        {ANIM_STD_CAR_DRIVEBY_LEFT, ANIM_STD_CAR_DRIVEBY_LEFT_LO, ANIM_BIKE_DRIVEBY_LHS},
+        {ANIM_STD_CAR_DRIVEBY_RIGHT, ANIM_STD_CAR_DRIVEBY_RIGHT_LO, ANIM_BIKE_DRIVEBY_RHS},
+        {ANIM_BIKE_DRIVEBY_FORWARD, ANIM_BIKE_DRIVEBY_FORWARD, ANIM_BIKE_DRIVEBY_FORWARD},
+    };
+    const CVehicle *vehicle = FindPlayerVehicle();
+    if (!vehicle || !ped->m_pRwObject)
+        return;
+    unsigned sides = 0;
+    for (int side = 0; side < 3; side++)
+        for (int i = 0; i < 3; i++) {
+            CAnimBlendAssociation *anim =
+                RpAnimBlendClumpGetAssociation((RpClump *)ped->m_pRwObject, (AnimationId)kSides[side][i]);
+            if (anim && anim->GetBlendDelta() >= 0.0f)
+                sides |= 1u << side;
+        }
+    const int boosts = vehicle->m_nNitroBoosts;
+    const unsigned rounds = ped->GetWeapon()->m_nAmmoTotal;
+    if (boosts == testDriveByBoosts && sides == testDriveBySides && rounds == testDriveByRounds)
+        return;
+    testDriveByBoosts = boosts;
+    testDriveBySides = sides;
+    testDriveByRounds = rounds;
+    char detail[96];
+    snprintf(detail, sizeof(detail), "f=%u boosts=%d gun=%s%s%s rounds=%u", (unsigned)CTimer::m_FrameCounter, boosts,
+             sides & 1 ? "left " : "", sides & 2 ? "right " : "", sides & 4 ? "ahead " : "", rounds);
+    PortDiagEvent("test input: driveby", detail);
+}
+
+// Arm the driver and fill the nitrous of his car.
+void TestInputDriveBy(CPlayerPed *ped, int boosts)
+{
+    CVehicle *vehicle = FindPlayerVehicle();
+    const int gun = CWeaponInfo::GetWeaponInfo(WEAPONTYPE_MICRO_UZI, WEAPONSKILL_STD)->GetModelId();
+    CStreaming::RequestModel(gun, STRFLAG_DONTDELETE);
+    CStreaming::LoadAllRequestedModels(false);
+    if (!ped || !vehicle || !CStreaming::HasModelLoaded(gun)) {
+        PortDiagEvent("test input: driveby failed", "no player, vehicle or model");
+        return;
+    }
+    ped->GiveWeapon(WEAPONTYPE_MICRO_UZI, LOCK_TEST_AMMO, true);
+    ped->SetCurrentWeapon(WEAPONTYPE_MICRO_UZI);
+    if (boosts > 0 && vehicle->GetVehicleType() == VEHICLE_TYPE_CAR)
+        ((CAutomobile *)vehicle)->NitrousControl((int8)boosts);
+    testDriveByWatch = true;
+    testDriveByBoosts = -1;
+    TestInputDriveByLog(ped);
+}
+
 // Start logging the view, and remember the player's camera settings at the first switch.
 void TestInputViewStart()
 {
@@ -5597,6 +5655,9 @@ void TestInputCommandUpdate()
         case PORT3DS_SCRIPT_SENSITIVITY:
             TestInputSensitivity(step.args[0]);
             break;
+        case PORT3DS_SCRIPT_DRIVE_BY:
+            TestInputDriveBy(ped, step.args[0]);
+            break;
         case PORT3DS_SCRIPT_VEHICLE_CAMERA:
             TestInputVehicleCamera(step.args[0]);
             break;
@@ -5664,6 +5725,7 @@ void TestInputCommandUpdate()
             TestInputAimGyroClear();
             TestInputGyroAimClear();
             TestInputViewClear();
+            testDriveByWatch = false;
             TestInputEnexReset();
             testIm2DLines = false;
             TestInputPostFxReset();
@@ -5795,6 +5857,8 @@ void TestInputCommandUpdate()
         TestInputLockLog(ped);
     if (testGyroAimWatch)
         TestInputGyroAimLog();
+    if (testDriveByWatch && ped)
+        TestInputDriveByLog(ped);
     if (testViewWatch && ped)
         TestInputViewLog(ped);
     if (testDriversWatch)

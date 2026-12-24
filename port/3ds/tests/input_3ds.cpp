@@ -18,12 +18,13 @@ static int failures;
 // One frame of play with the default layout.
 static Port3dsMappedState MapStep(Port3dsRemapState *remap, unsigned buttons = 0, int circleX = 0, int circleY = 0,
                                   int cStickX = 0, int cStickY = 0,
-                                  Port3dsRhythmChallenge challenge = PORT3DS_CHALLENGE_NONE, bool *cue = NULL)
+                                  Port3dsRhythmChallenge challenge = PORT3DS_CHALLENGE_NONE, bool *cue = NULL,
+                                  int set = PORT3DS_SET_ON_FOOT)
 {
     Port3dsInputState input = {buttons, circleX, circleY, cStickX, cStickY};
     Port3dsMappedState output;
     Port3dsMapInput(input, &output);
-    const unsigned dpad = Port3dsRemapButtons(Port3dsDefaultControlMap().sets[PORT3DS_SET_ON_FOOT], buttons, false,
+    const unsigned dpad = Port3dsRemapButtons(Port3dsDefaultControlMap(), set, buttons, false,
                                               challenge != PORT3DS_CHALLENGE_NONE, remap, &output);
     const bool played = Port3dsApplyRhythmDpad(&output, challenge, dpad);
     if (cue)
@@ -130,6 +131,7 @@ static void CheckSelectTap()
 
 struct SelectChordCase
 {
+    int set;
     unsigned partner;
     int bareButton;
     int chordButton;
@@ -158,70 +160,80 @@ static void CheckOnly(const Port3dsMappedState &output, int first, int second)
     CHECK(output.actions == 0);
 }
 
+static Port3dsMappedState ChordStep(Port3dsRemapState *remap, const SelectChordCase &c, unsigned buttons)
+{
+    return MapStep(remap, buttons, 0, 0, 0, 0, PORT3DS_CHALLENGE_NONE, NULL, c.set);
+}
+
 static void CheckSelectChords()
 {
+    const int foot = PORT3DS_SET_ON_FOOT, vehicle = PORT3DS_SET_IN_VEHICLE;
     const SelectChordCase cases[] = {
-        {PORT3DS_BUTTON_L, 6, 9, 0},
-        {PORT3DS_BUTTON_R, 7, 10, 0},
-        {PORT3DS_BUTTON_DPAD_UP, 12, -1, PORT3DS_ACTION_WALK},
-        {PORT3DS_BUTTON_DPAD_DOWN, 14, -1, PORT3DS_ACTION_RADIO_TRACK_SKIP},
+        {foot, PORT3DS_BUTTON_L, 6, 9, 0},
+        {foot, PORT3DS_BUTTON_R, 7, 10, 0},
+        {foot, PORT3DS_BUTTON_DPAD_UP, 12, -1, PORT3DS_ACTION_WALK},
+        {vehicle, PORT3DS_BUTTON_DPAD_DOWN, 14, -1, PORT3DS_ACTION_RADIO_TRACK_SKIP},
+        // Their functions belong to the other set, so these run nothing
+        {vehicle, PORT3DS_BUTTON_DPAD_UP, 12, -1, 0},
+        {foot, PORT3DS_BUTTON_DPAD_DOWN, 14, -1, 0},
         // Lower-screen Select chords map only to port actions, never buttons
-        {PORT3DS_BUTTON_DPAD_RIGHT, 13, -1, PORT3DS_ACTION_SCREEN_PAGE},
-        {PORT3DS_BUTTON_DPAD_LEFT, 15, -1, PORT3DS_ACTION_SCREEN_LOG},
+        {foot, PORT3DS_BUTTON_DPAD_RIGHT, 13, -1, PORT3DS_ACTION_SCREEN_PAGE},
+        {vehicle, PORT3DS_BUTTON_DPAD_LEFT, 15, -1, PORT3DS_ACTION_SCREEN_LOG},
     };
 
-    for (int i = 0; i < 6; i++) {
+    // Builds without the diagnostic pages leave the last two to the player
+    for (int i = 0; i < (PORT3DS_SCREEN_COMBINATIONS ? 8 : 6); i++) {
         const SelectChordCase &c = cases[i];
 
         // Select first, partner released first
         Port3dsRemapState remap = {};
-        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT), c, false);
-        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c, true);
-        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT), c, false);
-        CheckChordOutput(MapStep(&remap, 0), c, false);
-        CheckChordOutput(MapStep(&remap, 0), c, false);
+        CheckChordOutput(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT), c, false);
+        CheckChordOutput(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT | c.partner), c, true);
+        CheckChordOutput(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT), c, false);
+        CheckChordOutput(ChordStep(&remap, c, 0), c, false);
+        CheckChordOutput(ChordStep(&remap, c, 0), c, false);
 
         // Multiple partner taps under one Select hold
         remap = Port3dsRemapState();
-        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT), c, false);
-        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c, true);
-        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT), c, false);
-        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c, true);
-        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT), c, false);
-        CheckChordOutput(MapStep(&remap, 0), c, false);
+        CheckChordOutput(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT), c, false);
+        CheckChordOutput(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT | c.partner), c, true);
+        CheckChordOutput(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT), c, false);
+        CheckChordOutput(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT | c.partner), c, true);
+        CheckChordOutput(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT), c, false);
+        CheckChordOutput(ChordStep(&remap, c, 0), c, false);
 
         // Select released before partner stays suppressed until release
         remap = Port3dsRemapState();
-        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT), c, false);
-        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c, true);
-        CheckChordOutput(MapStep(&remap, c.partner), c, false);
-        CheckChordOutput(MapStep(&remap, c.partner), c, false);
-        CheckChordOutput(MapStep(&remap, 0), c, false);
-        Port3dsMappedState fresh = MapStep(&remap, c.partner);
+        CheckChordOutput(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT), c, false);
+        CheckChordOutput(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT | c.partner), c, true);
+        CheckChordOutput(ChordStep(&remap, c, c.partner), c, false);
+        CheckChordOutput(ChordStep(&remap, c, c.partner), c, false);
+        CheckChordOutput(ChordStep(&remap, c, 0), c, false);
+        Port3dsMappedState fresh = ChordStep(&remap, c, c.partner);
         CHECK(fresh.buttons[c.bareButton] == 0x80 && fresh.buttons[8] == 0 && fresh.actions == 0);
 
         // A partner down before Select keeps its own function, and Select stays a tap
         remap = Port3dsRemapState();
-        CheckOnly(MapStep(&remap, c.partner), c.bareButton, -1);
-        CheckOnly(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c.bareButton, -1);
-        CheckOnly(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c.bareButton, -1);
-        CheckOnly(MapStep(&remap, c.partner), c.bareButton, 8);
-        CheckOnly(MapStep(&remap, c.partner), c.bareButton, -1);
-        CheckOnly(MapStep(&remap, 0), -1, -1);
+        CheckOnly(ChordStep(&remap, c, c.partner), c.bareButton, -1);
+        CheckOnly(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT | c.partner), c.bareButton, -1);
+        CheckOnly(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT | c.partner), c.bareButton, -1);
+        CheckOnly(ChordStep(&remap, c, c.partner), c.bareButton, 8);
+        CheckOnly(ChordStep(&remap, c, c.partner), c.bareButton, -1);
+        CheckOnly(ChordStep(&remap, c, 0), -1, -1);
 
         // Released during Select and pressed again, it forms the chord
-        MapStep(&remap, c.partner);
-        CheckOnly(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c.bareButton, -1);
-        CheckOnly(MapStep(&remap, PORT3DS_BUTTON_SELECT), -1, -1);
-        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c, true);
-        CheckChordOutput(MapStep(&remap, c.partner), c, false);
+        ChordStep(&remap, c, c.partner);
+        CheckOnly(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT | c.partner), c.bareButton, -1);
+        CheckOnly(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT), -1, -1);
+        CheckChordOutput(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT | c.partner), c, true);
+        CheckChordOutput(ChordStep(&remap, c, c.partner), c, false);
         // Select pressed again finds it down, so it neither chords nor acts alone
-        CheckOnly(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), -1, -1);
-        CheckOnly(MapStep(&remap, 0), -1, 8);
+        CheckOnly(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT | c.partner), -1, -1);
+        CheckOnly(ChordStep(&remap, c, 0), -1, 8);
 
         // Pressed on the same frame as Select, it forms the chord
         remap = Port3dsRemapState();
-        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c, true);
+        CheckChordOutput(ChordStep(&remap, c, PORT3DS_BUTTON_SELECT | c.partner), c, true);
     }
 
     // One shoulder held first keeps working while the other forms a chord

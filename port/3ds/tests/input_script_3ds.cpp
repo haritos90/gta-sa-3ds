@@ -1375,6 +1375,17 @@ static void CheckGyroAim()
         CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
 }
 
+// Verify the drive-by fixture takes a number of boosts that a car can hold.
+static void CheckDriveBy()
+{
+    CHECK(Port3dsParseInputScript("0 driveby 0\n10 driveby 9\n", &script) == 0);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_DRIVE_BY && script.steps[0].args[0] == 0);
+    CHECK(script.steps[1].command == PORT3DS_SCRIPT_DRIVE_BY && script.steps[1].args[0] == 9);
+    static const char *const bad[] = {"0 driveby", "0 driveby 10", "0 driveby -1", "0 driveby 1 1"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
+}
+
 // Verify the camera switches take each value of their settings.
 static void CheckCameras()
 {
@@ -2505,6 +2516,7 @@ int main()
     CheckGyroLog();
     CheckGyroRateAndLockTest();
     CheckGyroAim();
+    CheckDriveBy();
     CheckCameras();
     CheckDoors();
     CheckPlayer();

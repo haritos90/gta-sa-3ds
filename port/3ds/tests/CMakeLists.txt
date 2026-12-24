@@ -12,13 +12,18 @@ add_executable(input_3ds_test input_3ds.cpp ../source/input_3ds.cpp ../source/co
 set_property(TARGET input_3ds_test PROPERTY CXX_STANDARD 98)
 # Include port headers for special-vehicle C-Stick axis filter
 target_include_directories(input_3ds_test PRIVATE ../include)
+target_compile_definitions(input_3ds_test PRIVATE GTASA_3DS_DIAGNOSTICS_SCREEN=1)
 add_test(NAME input_3ds COMMAND input_3ds_test)
 
-add_executable(control_map_3ds_test control_map_3ds.cpp ../source/control_map_3ds.cpp ../source/input_3ds.cpp
-  ../source/touch_sticks_3ds.cpp)
-set_property(TARGET control_map_3ds_test PROPERTY CXX_STANDARD 98)
-target_include_directories(control_map_3ds_test PRIVATE ../include)
-add_test(NAME control_map_3ds COMMAND control_map_3ds_test)
+# Development builds reserve two inputs for the diagnostic pages, which published builds lack
+foreach(build development published)
+  add_executable(control_map_3ds_${build}_test control_map_3ds.cpp ../source/control_map_3ds.cpp
+    ../source/input_3ds.cpp ../source/touch_sticks_3ds.cpp)
+  set_property(TARGET control_map_3ds_${build}_test PROPERTY CXX_STANDARD 98)
+  target_include_directories(control_map_3ds_${build}_test PRIVATE ../include)
+  add_test(NAME control_map_3ds_${build} COMMAND control_map_3ds_${build}_test)
+endforeach()
+target_compile_definitions(control_map_3ds_development_test PRIVATE GTASA_3DS_DIAGNOSTICS_SCREEN=1)
 
 add_executable(input_script_3ds_test input_script_3ds.cpp ../source/input_script_3ds.cpp ../source/fx_fill_3ds.cpp
   ../source/vfx_settings_3ds.cpp ../source/input_3ds.cpp)

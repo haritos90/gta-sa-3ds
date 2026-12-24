@@ -25,6 +25,10 @@ const unsigned DPAD = PORT3DS_BUTTON_DPAD_UP | PORT3DS_BUTTON_DPAD_RIGHT | PORT3
                       PORT3DS_BUTTON_DPAD_LEFT;
 const unsigned SCREEN_PAGE_INPUT = SELECT | PORT3DS_BUTTON_DPAD_RIGHT;
 const unsigned SCREEN_LOG_INPUT = SELECT | PORT3DS_BUTTON_DPAD_LEFT;
+// Functions that look to a side, and the frames of a new look before a side shot fires.
+const unsigned SIDE_LOOKS = 1u << PORT3DS_FUNCTION_LEFT | 1u << PORT3DS_FUNCTION_RIGHT;
+const unsigned FIRE = 1u << PORT3DS_FUNCTION_FIRE;
+const int SIDE_SHOT_DELAY = 2;
 // Buttons that some menu page reads; L, R and Select do nothing there.
 const unsigned MENU_BUTTONS = PORT3DS_BUTTON_A | PORT3DS_BUTTON_B | PORT3DS_BUTTON_X | PORT3DS_BUTTON_Y |
                               PORT3DS_BUTTON_ZL | PORT3DS_BUTTON_ZR | DPAD;
@@ -162,6 +166,23 @@ int FunctionOf(const Port3dsButtonSet &set, unsigned input)
     return -1;
 }
 
+// Function that an input runs in play, or -1.
+int RunningFunction(const Port3dsButtonSet &set, int setId, unsigned input)
+{
+    const int function = Port3dsInputReserved(input) ? -1 : FunctionOf(set, input);
+    return Port3dsFunctionListed(setId, function) ? function : -1;
+}
+
+// One or two buttons, without Start and the unused bits.
+bool InputKnown(unsigned input)
+{
+    unsigned known = 0;
+    for (int i = 0; i < BUTTON_NAMES; i++)
+        known |= buttonNames[i].button;
+    const int count = CountButtons(input);
+    return count >= 1 && count <= 2 && !(input & ~known);
+}
+
 // The button that stands for an input, its lowest one besides Select.
 unsigned KeyButton(unsigned input)
 {
@@ -173,7 +194,7 @@ bool SetValid(const Port3dsButtonSet &buttons)
 {
     for (int i = 0; i < PORT3DS_FUNCTIONS; i++) {
         const unsigned input = buttons.inputs[i];
-        if (input != 0 && (!Port3dsInputAssignable(input) || FunctionOf(buttons, input) != i))
+        if (input != 0 && (!InputKnown(input) || FunctionOf(buttons, input) != i))
             return false;
     }
     return true;
@@ -280,6 +301,30 @@ void ReadHeldButtons(const Port3dsButtonSet &set, unsigned buttons, bool dpadTak
     }
 }
 
+// Hold back the fire of a side shot until the view has turned.
+unsigned DelaySideShot(unsigned running, bool ownFire, Port3dsSideShot *shot)
+{
+    const unsigned looks = running & SIDE_LOOKS;
+    if (looks != shot->looks)
+        shot->frames = shot->ownFire ? SIDE_SHOT_DELAY : 0;
+    else if (shot->frames < SIDE_SHOT_DELAY)
+        shot->frames++;
+    shot->looks = looks;
+    shot->ownFire = ownFire;
+    return ownFire || shot->frames == SIDE_SHOT_DELAY ? running : running & ~FIRE;
+}
+
+// Follow a side shot over the menu, and return the functions that work again without fire held back.
+unsigned ResumeSideShot(unsigned resumed, bool ownFire, Port3dsSideShot *shot)
+{
+    if ((resumed & SIDE_LOOKS) != shot->looks) {
+        shot->looks = resumed & SIDE_LOOKS;
+        shot->frames = 0;
+    }
+    shot->ownFire = false;
+    return ownFire || shot->frames == SIDE_SHOT_DELAY ? resumed : resumed & ~FIRE;
+}
+
 }  // namespace
 
 const Port3dsControlMap &Port3dsDefaultControlMap()
@@ -333,16 +378,12 @@ unsigned Port3dsFunctionParts(int function)
 
 bool Port3dsInputAssignable(unsigned input)
 {
-    unsigned known = 0;
-    for (int i = 0; i < BUTTON_NAMES; i++)
-        known |= buttonNames[i].button;
-    const int count = CountButtons(input);
-    return count >= 1 && count <= 2 && !(input & ~known) && !Port3dsInputReserved(input);
+    return InputKnown(input) && !Port3dsInputReserved(input);
 }
 
 bool Port3dsInputReserved(unsigned input)
 {
-    return input == SCREEN_PAGE_INPUT || input == SCREEN_LOG_INPUT;
+    return PORT3DS_SCREEN_COMBINATIONS && (input == SCREEN_PAGE_INPUT || input == SCREEN_LOG_INPUT);
 }
 
 bool Port3dsInputCombination(unsigned input)
@@ -578,13 +619,15 @@ const char *Port3dsInversionName(const Port3dsControlMap &map, int axis)
     return axis < PORT3DS_AXIS_CAMERA_X && inverted ? "ON" : names[inverted];
 }
 
-unsigned Port3dsRemapButtons(const Port3dsButtonSet &set, unsigned buttons, bool inMenu, bool dpadTaken,
+unsigned Port3dsRemapButtons(const Port3dsControlMap &map, int setId, unsigned buttons, bool inMenu, bool dpadTaken,
                              Port3dsRemapState *remap, Port3dsMappedState *state)
 {
+    const Port3dsButtonSet &set = map.sets[setId];
     unsigned short active[PORT3DS_BUTTON_BITS];
     if (!remap->started && !inMenu) {
         remap->started = true;
         remap->set = set;
+        remap->setId = setId;
     }
     ReadHeldButtons(set, buttons, dpadTaken, &remap->held, active);
 
@@ -593,10 +636,8 @@ unsigned Port3dsRemapButtons(const Port3dsButtonSet &set, unsigned buttons, bool
     unsigned pressed = 0;
     for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++) {
         const unsigned button = 1u << bit;
-        if (active[bit] == SCREEN_PAGE_INPUT)
-            state->actions |= PORT3DS_ACTION_SCREEN_PAGE;
-        else if (active[bit] == SCREEN_LOG_INPUT)
-            state->actions |= PORT3DS_ACTION_SCREEN_LOG;
+        if (Port3dsInputReserved(active[bit]))
+            state->actions |= active[bit] == SCREEN_PAGE_INPUT ? PORT3DS_ACTION_SCREEN_PAGE : PORT3DS_ACTION_SCREEN_LOG;
         if (dpadTaken && active[bit] == button && (button & DPAD)) {
             dpad |= button;
             active[bit] = 0;
@@ -628,31 +669,41 @@ unsigned Port3dsRemapButtons(const Port3dsButtonSet &set, unsigned buttons, bool
         // A Select tap acts on release, so it began earlier than this frame.
         const unsigned used = (remap->inMenu ? remap->carried : held & ~pressed) | (held & SELECT);
         for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++)
-            if ((used & (1u << bit)) && FunctionOf(remap->set, active[bit]) != FunctionOf(set, active[bit]))
+            if ((used & (1u << bit)) &&
+                RunningFunction(remap->set, remap->setId, active[bit]) != RunningFunction(set, setId, active[bit]))
                 remap->suppressed |= 1u << bit;
         // A held Select loses its tap when the tap means something else now.
-        if (FunctionOf(remap->set, SELECT) != FunctionOf(set, SELECT))
+        if (RunningFunction(remap->set, remap->setId, SELECT) != RunningFunction(set, setId, SELECT))
             remap->held.selectUsed = true;
         remap->set = set;
+        remap->setId = setId;
         remap->suppressed |= remap->menuPressed;
         const unsigned resumed = remap->carried & ~remap->suppressed;
+        bool ownFire = false;
         for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++) {
-            const int function = resumed & (1u << bit) ? FunctionOf(set, active[bit]) : -1;
+            const int function = resumed & (1u << bit) ? RunningFunction(set, setId, active[bit]) : -1;
             if (function >= 0)
                 remap->resumed |= Port3dsFunctionParts(function);
+            ownFire = ownFire || function == PORT3DS_FUNCTION_FIRE;
         }
+        if (remap->inMenu)
+            remap->resumed = ResumeSideShot(remap->resumed, ownFire, &remap->sideShot);
         remap->carried = 0;
         remap->menuPressed = 0;
     }
     remap->inMenu = inMenu;
 
     unsigned running = 0;
+    bool ownFire = false;
     const unsigned acting = held & ~remap->suppressed & ~remap->carried;
     for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++) {
-        const int function = acting & (1u << bit) ? FunctionOf(set, active[bit]) : -1;
+        const int function = acting & (1u << bit) ? RunningFunction(set, setId, active[bit]) : -1;
         if (function >= 0)
             running |= Port3dsFunctionParts(function);
+        ownFire = ownFire || function == PORT3DS_FUNCTION_FIRE;
     }
+    if (!inMenu)
+        running = DelaySideShot(running, ownFire, &remap->sideShot);
     Port3dsRunFunctions(running, state);
     return dpad;
 }
