@@ -357,11 +357,11 @@ static int32_t Abs32(int32_t value)
 static void CheckCStickConfigClamp()
 {
     CHECK(PORT_3DS_CSTICK_SENS_MIN == 25);
-    CHECK(PORT_3DS_CSTICK_SENS_MAX == 200);
+    CHECK(PORT_3DS_CSTICK_SENS_MAX == 300);
     CHECK(PORT_3DS_CSTICK_SENS_DEFAULT == 100);
     CHECK(PORT_3DS_CSTICK_SENS_STEP == 5);
     CHECK(PORT_3DS_CPAD_SENS_MIN == 25);
-    CHECK(PORT_3DS_CPAD_SENS_MAX == 200);
+    CHECK(PORT_3DS_CPAD_SENS_MAX == 300);
     CHECK(PORT_3DS_CPAD_SENS_DEFAULT == 100);
     CHECK(PORT_3DS_CPAD_SENS_STEP == 5);
     CHECK(PORT_3DS_CSTICK_DEADZONE_MIN == 5);
@@ -376,10 +376,12 @@ static void CheckCStickConfigClamp()
     CHECK(Port3dsClampCStickSensitivity(100) == 100);
     CHECK(Port3dsClampCStickSensitivity(135) == 135);
     CHECK(Port3dsClampCStickSensitivity(200) == 200);
+    CHECK(Port3dsClampCStickSensitivity(300) == 300);
     CHECK(Port3dsClampCStickSensitivity(500) == PORT_3DS_CSTICK_SENS_MAX);
     CHECK(Port3dsClampCirclePadSensitivity(10) == PORT_3DS_CPAD_SENS_MIN);
     CHECK(Port3dsClampCirclePadSensitivity(65) == 65);
-    CHECK(Port3dsClampCirclePadSensitivity(300) == PORT_3DS_CPAD_SENS_MAX);
+    CHECK(Port3dsClampCirclePadSensitivity(300) == 300);
+    CHECK(Port3dsClampCirclePadSensitivity(500) == PORT_3DS_CPAD_SENS_MAX);
     CHECK(Port3dsClampStickCurve(-1) == PORT_3DS_STICK_CURVE_LINEAR);
     CHECK(Port3dsClampStickCurve(PORT_3DS_STICK_CURVE_SMOOTH) == PORT_3DS_STICK_CURVE_SMOOTH);
     CHECK(Port3dsClampStickCurve(9) == PORT_3DS_STICK_CURVE_FINE);
@@ -396,7 +398,7 @@ static void CheckCStickConfigClamp()
     const Port3dsCStickConfig lowRaw = {10, 0};
     const Port3dsCStickConfig lowClamped = {25, 5};
     const Port3dsCStickConfig highRaw = {500, 99};
-    const Port3dsCStickConfig highClamped = {200, 40};
+    const Port3dsCStickConfig highClamped = {300, 40};
     const int16_t samples[][2] = {{7, 0}, {10, 0}, {62, 0}, {80, 40}, {156, 0}};
     for (int i = 0; i < 5; i++) {
         int32_t xA = 0, yA = 0, xB = 0, yB = 0;
@@ -692,15 +694,18 @@ static void CheckCameraSensitivity()
     CHECK(FloatNear(Port3dsCameraScaleForPercent(100), 1.0f));
     CHECK(FloatNear(Port3dsCameraScaleForPercent(150), 1.5f));
     CHECK(FloatNear(Port3dsCameraScaleForPercent(200), 2.0f));
-    CHECK(FloatNear(Port3dsCameraScaleForPercent(201), 2.0f));
-    CHECK(FloatNear(Port3dsCameraScaleForPercent(500), 2.0f));
+    CHECK(FloatNear(Port3dsCameraScaleForPercent(300), 3.0f));
+    CHECK(FloatNear(Port3dsCameraScaleForPercent(301), 3.0f));
+    CHECK(FloatNear(Port3dsCameraScaleForPercent(500), 3.0f));
+    // The highest speed of the camera grows along, so full tilt turns faster too.
+    CHECK(FloatNear(Port3dsScaleCameraSpeedCap(0.5f, Port3dsCameraScaleForPercent(300)), 1.5f));
 
     Port3dsSetCameraSensitivity(10, 10);
     CHECK(FloatNear(Port3dsCameraScaleY(), Port3dsCameraScaleForPercent(PORT_3DS_CSTICK_SENS_MIN)));
     CHECK(FloatNear(Port3dsCameraScaleX(), 0.25f));
     Port3dsSetCameraSensitivity(500, 500);
     CHECK(FloatNear(Port3dsCameraScaleY(), Port3dsCameraScaleForPercent(PORT_3DS_CSTICK_SENS_MAX)));
-    CHECK(FloatNear(Port3dsCameraScaleX(), 2.0f));
+    CHECK(FloatNear(Port3dsCameraScaleX(), 3.0f));
 
     Port3dsSetCameraSensitivity(50, 150);
     CHECK(FloatNear(Port3dsCameraScaleX(), 0.5f) && FloatNear(Port3dsCameraScaleY(), 1.5f));

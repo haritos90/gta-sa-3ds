@@ -1672,12 +1672,12 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_CTRL_CPAD_SENS:
         outDesc->screenTitle = "JOYPAD SETTINGS";
         outDesc->optionTitle = "CIRCLE PAD SENSITIVITY";
-        outDesc->body = "Scales Circle Pad movement and steering, or camera speed when it drives the camera, from 25% to 200% in 5% steps. Default: 100%.";
+        outDesc->body = "Scales Circle Pad movement and steering, or camera speed when it drives the camera, from 25% to 300% in 5% steps. Default: 100%.";
         break;
     case PORT_MENU_ITEM_CTRL_CSTICK_SENS:
         outDesc->screenTitle = "JOYPAD SETTINGS";
         outDesc->optionTitle = "C-STICK SENSITIVITY";
-        outDesc->body = "Scales C-Stick camera and aiming speed, or movement when it drives movement, from 25% to 200% in 5% steps. Default: 100%.";
+        outDesc->body = "Scales C-Stick camera and aiming speed, or movement when it drives movement, from 25% to 300% in 5% steps. Default: 100%.";
         break;
     case PORT_MENU_ITEM_CTRL_CSTICK_DEADZONE:
         outDesc->screenTitle = "JOYPAD SETTINGS";
@@ -1707,7 +1707,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_CTRL_GYRO_SENS:
         outDesc->screenTitle = "JOYPAD SETTINGS";
         outDesc->optionTitle = "GYRO SENSITIVITY";
-        outDesc->body = "Adjusts gyroscope aiming responsiveness from 1 to 20, automatically scaled with sniper and camera zoom. Default: 5.";
+        outDesc->body = "Scales how far the aim turns with the console, from 25% to 300% in 5% steps. At 50% both turn equally far. Sniper and camera zoom scale it down. Default: 50%.";
         break;
     case PORT_MENU_ITEM_CTRL_GYRO_LOCK_BREAK:
         outDesc->screenTitle = "JOYPAD SETTINGS";

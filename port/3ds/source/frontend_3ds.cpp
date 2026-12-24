@@ -911,9 +911,9 @@ int32 GetGyroSensitivity()
     return gChosenGyroSensitivity;
 }
 
-void SetGyroSensitivity(int32 level)
+void SetGyroSensitivity(int32 pct)
 {
-    int32 clamped = PortGyroSanitizeSensitivity(level);
+    int32 clamped = PortGyroSanitizeSensitivity(pct);
     gChosenGyroSensitivity = clamped;
     char value[16];
     sprintf(value, "%d", (int)clamped);
@@ -1514,7 +1514,7 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
     case MENUOPT_SLIDER_GYRO_SENS:
         if (leftRight == 0)
             return false;
-        SetGyroSensitivity(GetGyroSensitivity() + leftRight);
+        SetGyroSensitivity(GetGyroSensitivity() + leftRight * PORT_GYRO_SENS_STEP);
         return true;
     case MENUOPT_GYRO_LOCK_BREAK:
         SetGyroLockBreak((GetGyroLockBreak() + (leftRight < 0 ? PORT_GYRO_LOCK_BREAK_LARGE : 1)) %
@@ -2201,7 +2201,7 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     case MENUOPT_SLIDER_GYRO_SENS:
     {
         char text[16];
-        sprintf(text, "%d/%d", (int)GetGyroSensitivity(), (int)PORT_GYRO_SENS_MAX);
+        sprintf(text, "%d%%", (int)GetGyroSensitivity());
         AsciiToGxtChar(text, printBuf);
         return printBuf;
     }
@@ -2357,7 +2357,7 @@ void PortFrontendDrawSlider(CMenuManager *menu, const sMenuEntry &entry)
         break;
     case MENUOPT_SLIDER_GYRO_SENS:
         sliderX = kLabeledSliderX;
-        value = GetGyroSensitivity() / (float)PORT_GYRO_SENS_MAX;
+        value = (GetGyroSensitivity() - PORT_GYRO_SENS_MIN) / (float)(PORT_GYRO_SENS_MAX - PORT_GYRO_SENS_MIN);
         break;
     default:
         return;

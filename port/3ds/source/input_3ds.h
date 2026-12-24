@@ -36,12 +36,12 @@ enum Port3dsAction
 
 // Sensitivity, deadzone, and response curve bounds for Circle Pad and C-Stick tuning.
 const int PORT_3DS_CSTICK_SENS_MIN = 25;
-const int PORT_3DS_CSTICK_SENS_MAX = 200;
+const int PORT_3DS_CSTICK_SENS_MAX = 300;
 const int PORT_3DS_CSTICK_SENS_DEFAULT = 100;
 const int PORT_3DS_CSTICK_SENS_STEP = 5;
 
 const int PORT_3DS_CPAD_SENS_MIN = 25;
-const int PORT_3DS_CPAD_SENS_MAX = 200;
+const int PORT_3DS_CPAD_SENS_MAX = 300;
 const int PORT_3DS_CPAD_SENS_DEFAULT = 100;
 const int PORT_3DS_CPAD_SENS_STEP = 5;
 const int PORT_3DS_CPAD_DEADZONE_DEFAULT = 12;

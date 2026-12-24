@@ -192,7 +192,7 @@ void TestOffModeAndInactiveGuards()
     CHECK(PortGyroGetMode() == PORT_GYRO_FOOT_AND_TURRETS);
     PortGyroSetSensitivity(-5);
     CHECK(PortGyroGetSensitivity() == PORT_GYRO_SENS_MIN);
-    PortGyroSetSensitivity(99);
+    PortGyroSetSensitivity(999);
     CHECK(PortGyroGetSensitivity() == PORT_GYRO_SENS_MAX);
 }
 
@@ -219,7 +219,7 @@ void StartAim(Aim *aim, const float up[3])
 void TurnAim(Aim *aim, const float axis[3], float degrees, float rateDps)
 {
     const float length = sqrtf(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
-    const PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 100.0f);
+    const PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, PORT_GYRO_SENS_DEFAULT, 100.0f);
     const int steps = Counts(fabsf(degrees) / (rateDps * kStepSec));
     // A whole number of steps covers the angle, at nearly the rate asked for.
     const float counts = degrees / ((float)steps * kStepSec) * cfg.rawToDpsCoeff / length;
@@ -371,7 +371,7 @@ void TestAnchorStart()
 
     // The frames after power-up emit nothing and leave the centre at the latest pose.
     aim.state.settleFrames = 1;
-    PortGyroStep(&aim.state, MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 100.0f), PortGyroSamples(), 0, 0, 0, NULL, NULL);
+    PortGyroStep(&aim.state, MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, PORT_GYRO_SENS_DEFAULT, 100.0f), PortGyroSamples(), 0, 0, 0, NULL, NULL);
     CHECK(aim.state.anchor.yawRad == 0.0f && aim.state.reader == PORT_GYRO_READER_NONE);
 }
 
@@ -433,7 +433,7 @@ void TestCoeffDivisionAndFallback()
     PortGyroState state;
     PortGyroStateReset(&state);
     state.hardwareEnabled = true;
-    PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 20.0f);
+    PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, PORT_GYRO_SENS_DEFAULT, 20.0f);
     float yaw = 0.0f;
     float pitch = 0.0f;
     CHECK(TurnStep(&state, cfg, 430, 830.0f, 0.02f, &yaw, &pitch));
@@ -445,14 +445,14 @@ void TestCoeffDivisionAndFallback()
     // Out-of-range and NaN coefficients fall back to the default 14.375 divisor.
     PortGyroStateReset(&state);
     state.hardwareEnabled = true;
-    PortGyroConfig fallbackCfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 0.0f);
+    PortGyroConfig fallbackCfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, PORT_GYRO_SENS_DEFAULT, 0.0f);
     float yawZero = 0.0f;
     float pitchZero = 0.0f;
     CHECK(TurnStep(&state, fallbackCfg, -288, 575.0f, 0.02f, &yawZero, &pitchZero));
 
     PortGyroStateReset(&state);
     state.hardwareEnabled = true;
-    PortGyroConfig nanCfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, MakeNaN());
+    PortGyroConfig nanCfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, PORT_GYRO_SENS_DEFAULT, MakeNaN());
     float yawNan = 0.0f;
     float pitchNan = 0.0f;
     CHECK(TurnStep(&state, nanCfg, -288, 575.0f, 0.02f, &yawNan, &pitchNan));
@@ -473,7 +473,7 @@ void TestSettleWindow()
     state.settleFrames = PORT_GYRO_SETTLE_FRAMES;
 
     // Settle frames emit nothing and teach nothing, but keep the centre at the present pose.
-    PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 10.0f);
+    PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, PORT_GYRO_SENS_DEFAULT, 10.0f);
     float yaw = 1.0f;
     float pitch = 1.0f;
     for (int i = 0; i < PORT_GYRO_SETTLE_FRAMES; i++) {
@@ -497,7 +497,7 @@ void TightenedShare(float yawDps, float pitchDps, float *yawShare, float *pitchS
     PortGyroState state;
     PortGyroStateReset(&state);
     state.hardwareEnabled = true;
-    PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 100.0f);
+    PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, PORT_GYRO_SENS_DEFAULT, 100.0f);
     float yaw = 0.0f;
     float pitch = 0.0f;
     CHECK(TurnStep(&state, cfg, Counts(-pitchDps * 100.0f), yawDps * 100.0f, 0.01f, &yaw, &pitch));
@@ -931,7 +931,7 @@ void TestSpikeClamp()
     PortGyroState state;
     PortGyroStateReset(&state);
     state.hardwareEnabled = true;
-    PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 10.0f);
+    PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, PORT_GYRO_SENS_DEFAULT, 10.0f);
 
     // Angular rate spikes clamp symmetrically to plus or minus 300 deg/s.
     float yaw = 0.0f;
@@ -944,8 +944,8 @@ void TestSpikeClamp()
 
 void TestSensitivityScaling()
 {
-    const int levels[7] = {0, 1, 5, 10, 15, 20, 21};
-    const float expectedGain[7] = {0.2f, 0.2f, 1.0f, 2.0f, 3.0f, 4.0f, 4.0f};
+    const int levels[7] = {0, 25, 50, 100, 200, 300, 301};
+    const float expectedGain[7] = {0.5f, 0.5f, 1.0f, 2.0f, 4.0f, 6.0f, 6.0f};
     float outputs[7];
 
     for (int i = 0; i < 7; i++) {
@@ -963,10 +963,16 @@ void TestSensitivityScaling()
     }
 
     CHECK(Near(outputs[0], outputs[1], 3e-5f));
-    CHECK(Near(outputs[1] * 5.0f, outputs[2], 3e-5f));
+    CHECK(Near(outputs[1] * 2.0f, outputs[2], 3e-5f));
     CHECK(Near(outputs[2] * 2.0f, outputs[3], 3e-5f));
-    CHECK(Near(outputs[3] * 2.0f, outputs[5], 3e-5f));
+    CHECK(Near(outputs[3] * 3.0f, outputs[5], 3e-5f));
     CHECK(Near(outputs[5], outputs[6], 3e-5f));
+
+    // The levels of older versions keep their speed, but for the two below the lowest percentage.
+    for (int level = 3; level <= PORT_GYRO_SENS_LEVELS; level++)
+        CHECK(PortGyroSanitizeSensitivity(level) == level * 10);
+    CHECK(PortGyroSanitizeSensitivity(1) == PORT_GYRO_SENS_MIN && PortGyroSanitizeSensitivity(2) == PORT_GYRO_SENS_MIN);
+    CHECK(PortGyroSanitizeSensitivity(PORT_GYRO_SENS_MIN - PORT_GYRO_SENS_STEP) == PORT_GYRO_SENS_MIN);
 }
 
 void TestRuntimeFovInvertOverwriteAndIdempotence()
@@ -981,7 +987,7 @@ void TestRuntimeFovInvertOverwriteAndIdempotence()
     PortGyroHostResetForTest(&backend);
 
     PortGyroSetMode(PORT_GYRO_FOOT_AND_TURRETS);
-    PortGyroSetSensitivity(5);
+    PortGyroSetSensitivity(PORT_GYRO_SENS_DEFAULT);
     PortGyroSyncActive(true);
     CHECK(backend.enableCalls == 1 && backend.disableCalls == 0);
     CHECK(backend.accelEnableCalls == 1 && backend.accelDisableCalls == 0);

@@ -989,7 +989,7 @@ bool PortGyroStep(PortGyroState *state, const PortGyroConfig &cfg, const PortGyr
         }
     }
 
-    const float gain = 0.2f * (float)PortGyroSanitizeSensitivity(cfg.sensitivity);
+    const float gain = (float)PortGyroSanitizeSensitivity(cfg.sensitivity) / PORT_GYRO_SENS_DEFAULT;
     const float scale = samples.periodSec * kDegToRad * gain;
     if (outYawRad)
         *outYawRad = yawSum * scale;
