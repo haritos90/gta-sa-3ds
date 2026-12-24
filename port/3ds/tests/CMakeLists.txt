@@ -84,7 +84,8 @@ add_executable(persistence_test
   ../../../src/Game/Core/UserSettings.cpp)
 target_compile_definitions(persistence_test PRIVATE PLATFORM_3DS)
 # Let the test cut the reads of the settings file short
-set_source_files_properties(../../../src/Game/Core/UserSettings.cpp PROPERTIES COMPILE_DEFINITIONS fread=SettingsTestRead)
+set_source_files_properties(../../../src/Game/Core/UserSettings.cpp PROPERTIES
+  COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/settings_read_3ds.h")
 target_compile_features(persistence_test PRIVATE cxx_std_98)
 target_include_directories(persistence_test PRIVATE ../include ../../linux ../../linux/include ../../../src/Game/Core)
 add_test(NAME persistence COMMAND persistence_test)
