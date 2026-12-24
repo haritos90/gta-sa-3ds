@@ -14,12 +14,7 @@ This repository builds the reusable game code (`src/`), RenderWare 3.6 (`src/Ren
 
 ## Release trailer 1.0.0 Christmas update
 
-<details>
-<summary>Show the trailer</summary>
-
 [Watch the trailer on YouTube](https://youtu.be/8uq8oZnPINg)
-
-</details>
 
 ## Screenshots
 
