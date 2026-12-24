@@ -12,15 +12,19 @@ This repository builds the reusable game code (`src/`), RenderWare 3.6 (`src/Ren
 - **No game assets included:** No game files are distributed in this repository; a downgraded **PC US 1.0** installation of _Grand Theft Auto: San Andreas_ is required.
 - **Repository lineage:** Downstream fork of [Almamu/sa_modern](https://github.com/Almamu/sa_modern). Branch `main` carries the verified New Nintendo 3DS port; branch `upstream` tracks `Almamu/sa_modern` `main`. Desktop builds (Windows, Linux, macOS) remain intact in the tree alongside `port/3ds/`.
 
+## Release trailer 1.0.0 Christmas update
+
 <details>
-<summary>Release trailer 1.0.0 Christmas update</summary>
+<summary>Show the trailer</summary>
 
 [Watch the trailer on YouTube](https://youtu.be/8uq8oZnPINg)
 
 </details>
 
+## Screenshots
+
 <details>
-<summary>Screenshots</summary>
+<summary>Show the screenshots</summary>
 
 ![](docs/screenshots/01-vinewood-sign-dodo.png) ![](docs/screenshots/02-las-venturas-sunset-flight.png)
 
