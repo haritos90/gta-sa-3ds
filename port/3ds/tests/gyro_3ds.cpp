@@ -944,8 +944,8 @@ void TestSpikeClamp()
 
 void TestSensitivityScaling()
 {
-    const int levels[7] = {0, 25, 50, 100, 200, 300, 301};
-    const float expectedGain[7] = {0.5f, 0.5f, 1.0f, 2.0f, 4.0f, 6.0f, 6.0f};
+    const int levels[7] = {0, 10, 50, 100, 200, 300, 301};
+    const float expectedGain[7] = {0.2f, 0.2f, 1.0f, 2.0f, 4.0f, 6.0f, 6.0f};
     float outputs[7];
 
     for (int i = 0; i < 7; i++) {
@@ -963,16 +963,33 @@ void TestSensitivityScaling()
     }
 
     CHECK(Near(outputs[0], outputs[1], 3e-5f));
-    CHECK(Near(outputs[1] * 2.0f, outputs[2], 3e-5f));
+    CHECK(Near(outputs[1] * 5.0f, outputs[2], 3e-5f));
     CHECK(Near(outputs[2] * 2.0f, outputs[3], 3e-5f));
     CHECK(Near(outputs[3] * 3.0f, outputs[5], 3e-5f));
     CHECK(Near(outputs[5], outputs[6], 3e-5f));
 
-    // The levels of older versions keep their speed, but for the two below the lowest percentage.
-    for (int level = 3; level <= PORT_GYRO_SENS_LEVELS; level++)
-        CHECK(PortGyroSanitizeSensitivity(level) == level * 10);
-    CHECK(PortGyroSanitizeSensitivity(1) == PORT_GYRO_SENS_MIN && PortGyroSanitizeSensitivity(2) == PORT_GYRO_SENS_MIN);
+    // Every percentage counts as itself, the lowest ones included.
+    for (int percent = PORT_GYRO_SENS_MIN; percent <= PORT_GYRO_SENS_MAX; percent++)
+        CHECK(PortGyroSanitizeSensitivity(percent) == percent);
     CHECK(PortGyroSanitizeSensitivity(PORT_GYRO_SENS_MIN - PORT_GYRO_SENS_STEP) == PORT_GYRO_SENS_MIN);
+
+    // All ten levels of older versions keep their speed, a fifth of the console's turn for each.
+    for (int level = 1; level <= PORT_GYRO_SENS_LEVELS; level++) {
+        PortGyroState state;
+        PortGyroStateReset(&state);
+        state.hardwareEnabled = true;
+        PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, PortGyroSensitivityFromOlder(level), 10.0f);
+        float yaw = 0.0f;
+        float pitch = 0.0f;
+        CHECK(TurnStep(&state, cfg, -500, 500.0f, 0.02f, &yaw, &pitch));
+        CHECK(Near(yaw, 50.0f * 0.02f * kDegToRad * level / 5.0f, 3e-5f));
+    }
+    // The percentages that the older key held in the last version keep theirs.
+    for (int percent = PORT_GYRO_SENS_OLDER_MIN; percent <= PORT_GYRO_SENS_MAX; percent++)
+        CHECK(PortGyroSensitivityFromOlder(percent) == percent);
+    CHECK(PortGyroSensitivityFromOlder(0) == PORT_GYRO_SENS_OLDER_MIN);
+    CHECK(PortGyroSensitivityFromOlder(-5) == PORT_GYRO_SENS_OLDER_MIN);
+    CHECK(PortGyroSensitivityFromOlder(999) == PORT_GYRO_SENS_MAX);
 }
 
 void TestRuntimeFovInvertOverwriteAndIdempotence()

@@ -15,6 +15,7 @@
 #include <unistd.h>
 #ifdef PLATFORM_3DS
 #include <windows.h>
+#include "gyro_3ds.h"
 #endif
 #endif
 
@@ -351,7 +352,7 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Controls", "VehicleCamera", "0 swings back (the default), 1 stays where it is turned, 2 stays for turrets alone"},
     {"Controls", "FootCamera", "On foot: 0 swings back behind the player (the default), 1 stays where it is turned"},
     {"Controls", "GyroAim", "0 off (the default), 1 on foot and in turret vehicles, 2 on foot only"},
-    {"Controls", "GyroSensitivity", "Gyroscope aiming sensitivity in percent, 25 to 300 (50 the default); 1 to 10 are older levels of 10 percent"},
+    {"Controls", "GyroSensitivityPercent", "Gyroscope aiming sensitivity in percent, 10 to 300 (50 the default)"},
     {"Controls", "GyroLockBreak", "Turn that releases a lock-on: 0 off, 1 small, 2 medium (the default), 3 large"},
     {"Controls", "GyroBias", "Learned gyroscope rate at rest, x,y,z in hundredths of a degree per second"},
     {"Controls", "ControlMap", "Button and stick mapping, written by the Controls menu (none: the default layout)"},
@@ -1191,7 +1192,7 @@ const NamedKey NamedKeys[] = {
     {"VehicleCamera", "Controls", "VehicleCamera", false, NamedKey::NUMBER, 0, 2, "0"},
     {"FootCamera", "Controls", "FootCamera", false, NamedKey::NUMBER, 0, 1, "0"},
     {"GyroAim", "Controls", "GyroAim", false, NamedKey::NUMBER, 0, 2, "0"},
-    {"GyroSensitivity", "Controls", "GyroSensitivity", false, NamedKey::CLAMPED, 1, 300, "50"},
+    {"GyroSensitivityPercent", "Controls", "GyroSensitivityPercent", false, NamedKey::CLAMPED, 10, 300, "50"},
     {"GyroLockBreak", "Controls", "GyroLockBreak", false, NamedKey::CLAMPED, 0, 3, "2"},
     {"GyroBias", "Controls", "GyroBias", false, NamedKey::TEXT, 0, 0, NULL},
     {"ControlMap", "Controls", "ControlMap", false, NamedKey::TEXT, 0, 0, NULL},
@@ -1355,6 +1356,20 @@ bool ReadWholeFile(const std::string &path, std::string *text, bool *missing)
     return true;
 }
 
+#ifdef PLATFORM_3DS
+// Take over the gyroscope sensitivity of older versions, whose key held a level or a percentage.
+void ConvertGyroSensitivity()
+{
+    std::string older;
+    long stored;
+    if (TheDocument().Has("Controls", "GyroSensitivityPercent") ||
+        !TheDocument().Get("Controls", "GyroSensitivity", &older) || !ParseInt(older, &stored))
+        return;
+    TheDocument().Set("Controls", "GyroSensitivityPercent", IntText(PortGyroSensitivityFromOlder(stored)));
+    changed = true;
+}
+#endif
+
 void Load()
 {
     if (loaded)
@@ -1385,6 +1400,7 @@ void Load()
         TheDocument().Parse(text);
 #ifdef PLATFORM_3DS
         SavedText() = TheDocument().Write();
+        ConvertGyroSensitivity();
 #endif
         const std::vector<int> &unread = TheDocument().UnreadLines();
         for (size_t i = 0; i < unread.size(); i++)

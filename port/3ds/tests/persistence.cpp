@@ -160,7 +160,7 @@ int SettingsChild(const char *mode)
         PortSettingsSetInt("GTA:San Andreas", "VehicleCamera", PORT_VEHICLE_CAMERA_FREE_TURRET);
         PortSettingsSetInt("GTA:San Andreas", "FootCamera", PORT_FOOT_CAMERA_FREE);
         PortSettingsSetInt("GTA:San Andreas", "GyroAim", PORT_GYRO_ON_FOOT);
-        PortSettingsSetInt("GTA:San Andreas", "GyroSensitivity", 150);
+        PortSettingsSetInt("GTA:San Andreas", "GyroSensitivityPercent", 150);
         PortSettingsSetInt("GTA:San Andreas", "GyroLockBreak", PORT_GYRO_LOCK_BREAK_LARGE);
         PortSettingsSetString("GTA:San Andreas", "GyroBias", "-167,-118,-237");
         char text[PORT3DS_CONTROL_MAP_TEXT];
@@ -182,7 +182,7 @@ int SettingsChild(const char *mode)
         ok = PortSettingsGetInt("GTA:San Andreas", "CStickDeadzone", &cstickDeadzone) && ok;
         ok = PortSettingsGetInt("GTA:San Andreas", "StickCurve", &stickCurve) && ok;
         ok = PortSettingsGetInt("GTA:San Andreas", "GyroAim", &gyroAim) && ok;
-        ok = PortSettingsGetInt("GTA:San Andreas", "GyroSensitivity", &gyroSens) && ok;
+        ok = PortSettingsGetInt("GTA:San Andreas", "GyroSensitivityPercent", &gyroSens) && ok;
         int lockBreak = -1;
         ok = PortSettingsGetInt("GTA:San Andreas", "GyroLockBreak", &lockBreak) && ok;
         int vehicleCamera = -1;
@@ -226,6 +226,11 @@ int SettingsChild(const char *mode)
         return 0;
     }
 
+    if (strcmp(mode, "--settings-start") == 0) {
+        UserSettingsFillDefaults();
+        return UserSettingsSave() ? 0 : 1;
+    }
+
     if (strcmp(mode, "--settings-control-map-invalid") == 0) {
         char text[PORT3DS_CONTROL_MAP_TEXT] = "";
         Port3dsControlMap map;
@@ -251,7 +256,7 @@ int SettingsChild(const char *mode)
         ok = PortSettingsGetInt("GTA:San Andreas", "CStickDeadzone", &cstickDeadzone) && ok;
         ok = PortSettingsGetInt("GTA:San Andreas", "StickCurve", &stickCurve) && ok;
         bool gyroRead = PortSettingsGetInt("GTA:San Andreas", "GyroAim", &gyroAim);
-        ok = PortSettingsGetInt("GTA:San Andreas", "GyroSensitivity", &gyroSens) && ok;
+        ok = PortSettingsGetInt("GTA:San Andreas", "GyroSensitivityPercent", &gyroSens) && ok;
         ok = PortSettingsGetInt("GTA:San Andreas", "GyroLockBreak", &lockBreak) && ok;
         if (!ok || gyroRead || cpadSens != PORT_3DS_CPAD_SENS_MIN || cstickSens != PORT_3DS_CSTICK_SENS_MIN ||
             cstickDeadzone != PORT_3DS_CSTICK_DEADZONE_MIN || stickCurve != PORT_3DS_STICK_CURVE_LINEAR ||
@@ -275,7 +280,7 @@ int SettingsChild(const char *mode)
         ok = PortSettingsGetInt("GTA:San Andreas", "CStickSensitivity", &cstickSens) && ok;
         ok = PortSettingsGetInt("GTA:San Andreas", "CStickDeadzone", &cstickDeadzone) && ok;
         ok = PortSettingsGetInt("GTA:San Andreas", "StickCurve", &stickCurve) && ok;
-        ok = PortSettingsGetInt("GTA:San Andreas", "GyroSensitivity", &gyroSens) && ok;
+        ok = PortSettingsGetInt("GTA:San Andreas", "GyroSensitivityPercent", &gyroSens) && ok;
         ok = PortSettingsGetInt("GTA:San Andreas", "GyroLockBreak", &lockBreak) && ok;
         if (!ok || cpadSens != PORT_3DS_CPAD_SENS_MAX || cstickSens != PORT_3DS_CSTICK_SENS_MAX ||
             cstickDeadzone != PORT_3DS_CSTICK_DEADZONE_MAX || stickCurve != PORT_3DS_STICK_CURVE_FINE ||
@@ -301,7 +306,7 @@ int SettingsChild(const char *mode)
         ok = PortSettingsGetInt("GTA:San Andreas", "CStickDeadzone", &cstickDeadzone) && ok;
         ok = PortSettingsGetInt("GTA:San Andreas", "StickCurve", &stickCurve) && ok;
         ok = PortSettingsGetInt("GTA:San Andreas", "GyroAim", &gyroAim) && ok;
-        ok = PortSettingsGetInt("GTA:San Andreas", "GyroSensitivity", &gyroSens) && ok;
+        ok = PortSettingsGetInt("GTA:San Andreas", "GyroSensitivityPercent", &gyroSens) && ok;
         if (!ok || cpadSens != PORT_3DS_CPAD_SENS_DEFAULT || cstickSens != PORT_3DS_CSTICK_SENS_DEFAULT ||
             cstickDeadzone != PORT_3DS_CSTICK_DEADZONE_DEFAULT || stickCurve != PORT_3DS_STICK_CURVE_DEFAULT ||
             gyroAim != PORT_GYRO_OFF || gyroSens != PORT_GYRO_SENS_DEFAULT) {
@@ -519,9 +524,8 @@ void CheckGalleryAndControlsSettings(const char *program)
 
     // Verify all 3DS control settings map into the [Controls] section.
     const char *controlKeys[] = {
-        "CirclePadSensitivity", "CStickSensitivity", "CStickDeadzone", "StickCurve", "GyroAim", "GyroSensitivity",
-        "GyroLockBreak", "GyroBias", "VehicleCamera", "FootCamera",
-        "ControlMap",
+        "CirclePadSensitivity", "CStickSensitivity", "CStickDeadzone", "StickCurve", "GyroAim",
+        "GyroSensitivityPercent", "GyroLockBreak", "GyroBias", "VehicleCamera", "FootCamera", "ControlMap",
     };
     for (size_t i = 0; i < sizeof(controlKeys) / sizeof(controlKeys[0]); i++) {
         const char *section = NULL;
@@ -559,7 +563,7 @@ void CheckGalleryAndControlsSettings(const char *program)
         CHECK(doc.Get("Controls", "VehicleCamera", &val) && val == "0");
         CHECK(doc.Get("Controls", "FootCamera", &val) && val == "0");
         CHECK(doc.Get("Controls", "GyroAim", &val) && val == "0");
-        CHECK(doc.Get("Controls", "GyroSensitivity", &val) && val == "50");
+        CHECK(doc.Get("Controls", "GyroSensitivityPercent", &val) && val == "50");
         CHECK(doc.Get("Controls", "GyroLockBreak", &val) && val == "2");
         // No bias is written until one has been learned.
         CHECK(!doc.Has("Controls", "GyroBias"));
@@ -594,17 +598,48 @@ void CheckGalleryAndControlsSettings(const char *program)
         CHECK(RunChild(program, (std::string("--settings-choice=FootCamera=") + footValues[i][1]).c_str()));
     }
 
+    // Verify the older gyroscope sensitivity is taken over once, as a level from 1 to 10 or as a percentage.
+    static const int olderValues[][2] = {{1, 10},   {2, 20},   {3, 30},   {4, 40},    {5, 50},    {6, 60},
+                                         {7, 70},   {8, 80},   {9, 90},   {10, 100},  {25, 25},   {30, 30},
+                                         {55, 55},  {100, 100}, {195, 195}, {300, 300}, {0, 25},   {999, 300}};
+    for (size_t i = 0; i < sizeof(olderValues) / sizeof(olderValues[0]); i++) {
+        char older[64];
+        char expected[64];
+        snprintf(older, sizeof(older), "[Controls]\nGyroAim=1\nGyroSensitivity=%d\n", olderValues[i][0]);
+        snprintf(expected, sizeof(expected), "--settings-choice=GyroSensitivityPercent=%d", olderValues[i][1]);
+        CHECK(WriteWholeFile(target, older, strlen(older)));
+        CHECK(RunChild(program, expected));
+        // The first start fills the missing defaults and saves, and later ones read the new key.
+        CHECK(RunChild(program, "--settings-start"));
+        CHECK(RunChild(program, expected));
+        CHECK(RunChild(program, "--settings-start"));
+        CHECK(RunChild(program, expected));
+    }
+    // Ten percent under the new key stays ten percent, whatever the older key says.
+    static const char *const bothKeys[] = {"[Controls]\nGyroSensitivityPercent=10\n",
+                                           "[Controls]\nGyroSensitivityPercent=10\nGyroSensitivity=5\n"};
+    for (size_t i = 0; i < sizeof(bothKeys) / sizeof(bothKeys[0]); i++) {
+        CHECK(WriteWholeFile(target, bothKeys[i], strlen(bothKeys[i])));
+        CHECK(RunChild(program, "--settings-start"));
+        CHECK(RunChild(program, "--settings-choice=GyroSensitivityPercent=10"));
+    }
+    // An older value that is no number leaves the default.
+    const char olderText[] = "[Controls]\nGyroSensitivity=fast\n";
+    CHECK(WriteWholeFile(target, olderText, sizeof(olderText) - 1));
+    CHECK(RunChild(program, "--settings-start"));
+    CHECK(RunChild(program, "--settings-choice=GyroSensitivityPercent=50"));
+
     // Verify low out-of-range values clamp and invalid GyroAim falls back to default.
     const char lowIni[] =
         "[Controls]\nCirclePadSensitivity=5\nCStickSensitivity=10\nCStickDeadzone=0\n"
-        "StickCurve=-3\nGyroAim=7\nGyroSensitivity=0\nGyroLockBreak=-1\n";
+        "StickCurve=-3\nGyroAim=7\nGyroSensitivityPercent=0\nGyroLockBreak=-1\n";
     CHECK(WriteWholeFile(target, lowIni, sizeof(lowIni) - 1));
     CHECK(RunChild(program, "--settings-controls-clamp-low"));
 
     // Verify high out-of-range values clamp cleanly to their maximum bounds.
     const char highIni[] =
         "[Controls]\nCirclePadSensitivity=999\nCStickSensitivity=999\nCStickDeadzone=80\n"
-        "StickCurve=9\nGyroSensitivity=999\nGyroLockBreak=9\n";
+        "StickCurve=9\nGyroSensitivityPercent=999\nGyroLockBreak=9\n";
     CHECK(WriteWholeFile(target, highIni, sizeof(highIni) - 1));
     CHECK(RunChild(program, "--settings-controls-clamp-high"));
 }

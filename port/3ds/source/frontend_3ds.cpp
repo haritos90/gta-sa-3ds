@@ -915,7 +915,7 @@ int32 GetGyroSensitivity()
     if (gChosenGyroSensitivity < 0)
     {
         int32 value = PORT_GYRO_SENS_DEFAULT;
-        if (ReadRegistryNumber("GyroSensitivity", &value))
+        if (ReadRegistryNumber("GyroSensitivityPercent", &value))
             value = PortGyroSanitizeSensitivity(value);
         else
             value = PORT_GYRO_SENS_DEFAULT;
@@ -931,7 +931,7 @@ void SetGyroSensitivity(int32 pct)
     gChosenGyroSensitivity = clamped;
     char value[16];
     sprintf(value, "%d", (int)clamped);
-    WriteRegistryString("GyroSensitivity", value);
+    WriteRegistryString("GyroSensitivityPercent", value);
     PortGyroSetSensitivity(clamped);
 }
 
