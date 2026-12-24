@@ -1898,6 +1898,13 @@ static void CheckMission()
     CHECK(Port3dsParseInputScript("0 carfires 13\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 carfires -1\n", &script) == 1);
 
+    CHECK(Port3dsParseInputScript("0 firesize 1\n10 firesize 3\n", &script) == 0);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_FIRE_SIZE && script.steps[0].args[0] == 1);
+    CHECK(script.steps[1].args[0] == 3);
+    CHECK(Port3dsParseInputScript("0 firesize\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 firesize 0\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 firesize 4\n", &script) == 1);
+
     CHECK(Port3dsParseInputScript("0 firetest crate\n10 firetest bottle\n", &script) == 0);
     CHECK(script.steps[0].args[0] == PORT3DS_FIRE_TEST_CRATE);
     CHECK(script.steps[1].args[0] == PORT3DS_FIRE_TEST_BOTTLE);

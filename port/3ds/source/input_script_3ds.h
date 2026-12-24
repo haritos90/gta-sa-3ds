@@ -197,6 +197,9 @@ enum Port3dsScriptCommand
     PORT3DS_SCRIPT_FLAME_SHARE,
     // carfires COUNT: hold COUNT parked cars burning ahead of the camera, 0 removes them.
     PORT3DS_SCRIPT_CAR_FIRES,
+    // firesize SIZE: give every mission fire that burns no vehicle or ped one size, 1 (small) to 3 (large):
+    // - a mission may roll the sizes, and a picture of small fires shows few flame pixels
+    PORT3DS_SCRIPT_FIRE_SIZE,
     // gyrorate X Y Z: add a rotation rate in deg/s on the sensor axes to each motion sample (0 0 0 ends).
     PORT3DS_SCRIPT_GYRO_RATE,
     // gyrosensor 0|1: hold back every motion sample, as a sensor that does not answer, or pass them on.
@@ -475,6 +478,7 @@ struct Port3dsScriptStep
     // place: X, Y, H, Z
     // flameshare: PERCENT
     // carfires: COUNT
+    // firesize: SIZE
     // gyrorate: X, Y, Z
     // gyrosensor: on
     // locktest: lock release setting, or -1 to clear
