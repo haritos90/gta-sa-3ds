@@ -8,7 +8,7 @@ if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(i[3-6]86|x86)$")
 endif()
 # Tests model development builds, where run statistics are on
 add_compile_definitions(GTASA_3DS_RUN_REPORTS=1)
-add_executable(input_3ds_test input_3ds.cpp ../source/input_3ds.cpp)
+add_executable(input_3ds_test input_3ds.cpp ../source/input_3ds.cpp ../source/control_map_3ds.cpp)
 set_property(TARGET input_3ds_test PROPERTY CXX_STANDARD 98)
 # Include port headers for special-vehicle C-Stick axis filter
 target_include_directories(input_3ds_test PRIVATE ../include)

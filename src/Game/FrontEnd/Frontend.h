@@ -625,7 +625,8 @@ public:
                                   Int8 LeftRight);
     void SyncPauseMenuCheatsEntry();
     void DrawButtonMapScreen();
-    void ProcessButtonMapInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8 EnterMenuOption, bool8 GoBackOneMenu);
+    void ProcessButtonMapInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8 EnterMenuOption, bool8 GoBackOneMenu,
+                               Int8 LeftRight);
     void DrawGyroScreen();
     void ProcessGyroScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8 EnterMenuOption, bool8 GoBackOneMenu);
     friend bool8 PortFrontendScanMissionPacks(CMenuManager *menu);

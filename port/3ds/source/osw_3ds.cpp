@@ -127,8 +127,6 @@ int nullWindow;
 const char *exitReason;
 bool resumedFromSuspend;
 Port3dsInputState nativeInput;
-// Filter state suppressing standalone Select while a chord is active.
-Port3dsChordState inputChordState = {};
 Port3dsRemapState inputRemapState = {};
 unsigned previousActions;
 // Lower-screen chord action bits held on the previous frame.
@@ -196,11 +194,11 @@ void ScreenActions(unsigned actions)
 
 // The cleared pad would read a button held through the menu as pressed again:
 // - put it into the last frame, which the pad update takes as old
-void ResumeHeldInputs(const Port3dsControlMap &map, unsigned held)
+void ResumeHeldInputs(unsigned functions)
 {
     Port3dsMappedState mapped;
     memset(&mapped, 0, sizeof(mapped));
-    Port3dsMapHeldInputs(map, held, &mapped);
+    Port3dsRunFunctions(functions, &mapped);
     const DIJOYSTATE2 last = ControlsManager.m_NewJoyState;
     memcpy(ControlsManager.m_NewJoyState.rgbButtons, mapped.buttons, sizeof(mapped.buttons));
     int padID = 0;
@@ -280,6 +278,57 @@ const StickControl stickControls[] = {
     {PED_1RST_PERSON_LOOK_DOWN, PORT3DS_AXIS_CAMERA_Y, false},
 };
 
+// Function of an action, which either has a virtual joypad button or a keyboard key.
+int ActionFunction(e_ControllerAction action, Int32 joyButton)
+{
+    if (action == PED_WALK)
+        return PORT3DS_FUNCTION_WALK;
+    if (action == VEHICLE_RADIO_TRACK_SKIP)
+        return PORT3DS_FUNCTION_SKIP_TRACK;
+    return Port3dsJoyButtonFunction(joyButton);
+}
+
+// Button set that an action belongs to, whatever the player does at the moment.
+int ActionSet(e_ControllerAction action)
+{
+    switch (action) {
+    case PED_FIREWEAPON:
+    case PED_FIREWEAPON_ALT:
+    case PED_LOOKBEHIND:
+        // Mission texts name these for vehicles as well.
+    case VEHICLE_ENTER_EXIT:
+    case CAMERA_CHANGE_VIEW_ALL_SITUATIONS:
+    case NETWORK_TALK:
+    case CONVERSATION_YES:
+    case CONVERSATION_NO:
+        return PortControlSet();
+    case TOGGLE_SUBMISSIONS:
+    case VEHICLE_FIREWEAPON:
+    case VEHICLE_FIREWEAPON_ALT:
+    case VEHICLE_ACCELERATE:
+    case VEHICLE_BRAKE:
+    case VEHICLE_RADIO_STATION_UP:
+    case VEHICLE_RADIO_STATION_DOWN:
+    case VEHICLE_RADIO_TRACK_SKIP:
+    case VEHICLE_HORN:
+    case VEHICLE_HANDBRAKE:
+    case VEHICLE_LOOKLEFT:
+    case VEHICLE_LOOKRIGHT:
+    case VEHICLE_LOOKBEHIND:
+    case VEHICLE_STEER_UP:
+    case VEHICLE_STEER_DOWN:
+    case VEHICLE_STEER_LEFT:
+    case VEHICLE_STEER_RIGHT:
+    case VEHICLE_TURRETLEFT:
+    case VEHICLE_TURRETRIGHT:
+    case VEHICLE_TURRETUP:
+    case VEHICLE_TURRETDOWN:
+        return PORT3DS_SET_IN_VEHICLE;
+    default:
+        return PORT3DS_SET_ON_FOOT;
+    }
+}
+
 // Tuned percentage of the physical stick that drives a game axis.
 int AxisStickSensitivity(const Port3dsControlMap &map, int axis)
 {
@@ -330,7 +379,7 @@ void PortRequestExit(const char *reason)
 
 void PortResetInputChordState()
 {
-    memset(&inputChordState, 0, sizeof(inputChordState));
+    memset(&inputRemapState.held, 0, sizeof(inputRemapState.held));
 }
 
 // Report draw distance and vehicle LOD scales; startup triggers the draw distance event once.
@@ -485,26 +534,42 @@ void PortThrownPedsUpdate()
 #endif
 }
 
+// The set follows the game's own test for vehicle controls, with two differences:
+// - a script that locks the controls for a moment leaves the set as it is
+// - a remote-controlled vehicle counts as a vehicle, though its driver stands outside
+int PortControlSet()
+{
+    const CPlayerInfo &player = CWorld::Players[CWorld::PlayerInFocus];
+    if (gGameState != GS_PLAYING_GAME || !player.pPed)
+        return PORT3DS_SET_ON_FOOT;
+    if (player.pRemoteVehicle)
+        return PORT3DS_SET_IN_VEHICLE;
+    return FindPlayerVehicle() && player.pPed->GetPedState() == PED_DRIVING ? PORT3DS_SET_IN_VEHICLE
+                                                                           : PORT3DS_SET_ON_FOOT;
+}
+
 // Return the New 3DS control label for a controller action.
 const char *PortControlName(e_ControllerAction action, Int32 joyButton)
 {
+    // Looking behind holds both side-look inputs at once, so two names have to fit.
+    static char name[2 * PORT3DS_INPUT_NAME];
     const Port3dsControlMap &map = PortControlMap();
-    if (joyButton != NO_JOYBUTTONS)
-        return Port3dsJoyButtonInputName(map, joyButton);
-    if (action == PED_WALK)
-        return Port3dsMapInputName(map.buttons[PORT3DS_MAP_SELECT_UP]);
-    if (action == VEHICLE_RADIO_TRACK_SKIP)
-        return Port3dsMapInputName(map.buttons[PORT3DS_MAP_SELECT_DOWN]);
+    if (joyButton == JOYBUTTON_TWELVE)
+        return "Start";
+    const unsigned short *const inputs = map.sets[ActionSet(action)].inputs;
+    const int function = ActionFunction(action, joyButton);
+    if (function >= 0)
+        return Port3dsInputName(inputs[function], name, sizeof(name));
     if (action == VEHICLE_LOOKBEHIND) {
-        // Looking behind holds both side-look buttons at once.
-        static char pair[40];
-        snprintf(pair, sizeof(pair), "%s+%s", Port3dsMapInputName(map.buttons[PORT3DS_MAP_ZL]),
-                 Port3dsMapInputName(map.buttons[PORT3DS_MAP_ZR]));
-        return pair;
+        Port3dsInputName(inputs[PORT3DS_FUNCTION_LEFT], name, sizeof(name));
+        const size_t used = strlen(name);
+        name[used] = '+';
+        Port3dsInputName(inputs[PORT3DS_FUNCTION_RIGHT], name + used + 1, sizeof(name) - used - 1);
+        return name;
     }
     for (unsigned i = 0; i < sizeof(stickControls) / sizeof(stickControls[0]); i++)
         if (stickControls[i].action == action)
-            return Port3dsAxisDirectionName(map, stickControls[i].axis, stickControls[i].positive);
+            return Port3dsAxisDirectionName(map, ActionSet(action), stickControls[i].axis, stickControls[i].positive);
     return NULL;
 }
 
@@ -966,16 +1031,21 @@ int CapturePad(unsigned int padID)
     circleCfg.sensitivityPct = FrontEndMenuManager.m_field5c ? PORT_3DS_CPAD_SENS_DEFAULT : GetCirclePadSensitivity();
     circleCfg.deadzonePct = PORT_3DS_CPAD_DEADZONE_DEFAULT;
     circleCfg.curveMode = FrontEndMenuManager.m_field5c ? PORT_3DS_STICK_CURVE_LINEAR : stickCurve;
-    Port3dsMapInput(input, &mapped, &inputChordState, &cstickCfg, &circleCfg, stickCurve);
-    PortControlCaptureFeed(Port3dsHeldMapInputs(mapped), (input.buttons & PORT3DS_BUTTON_START) != 0);
+    Port3dsMapInput(input, &mapped, &cstickCfg, &circleCfg, stickCurve);
+    PortControlCaptureFeed(input.buttons);
     Port3dsStickConfig cstickAxisCfg;
     cstickAxisCfg.sensitivityPct = GetCStickSensitivity();
     cstickAxisCfg.deadzonePct = cstickCfg.deadzonePct;
     cstickAxisCfg.curveMode = stickCurve;
-    Port3dsRouteSticks(input, controlMap, circleCfg, cstickAxisCfg, &mapped);
-    // The physical D-Pad plays the rhythm challenges, so buttons are remapped only afterwards.
-    Port3dsApplyRhythmDpad(&mapped, RunningRhythmChallenge());
-    Port3dsRemapButtons(controlMap, FrontEndMenuManager.m_field5c, &inputRemapState, &mapped);
+    const int controlSet = PortControlSet();
+    Port3dsRouteSticks(input, controlMap, controlSet, circleCfg, cstickAxisCfg, &mapped);
+    // The physical D-Pad plays the rhythm challenges, whatever functions its buttons have.
+    const Port3dsRhythmChallenge challenge = RunningRhythmChallenge();
+    const unsigned dpad = Port3dsRemapButtons(controlMap.sets[controlSet], input.buttons,
+                                              FrontEndMenuManager.m_field5c, challenge != PORT3DS_CHALLENGE_NONE,
+                                              &inputRemapState, &mapped);
+    PortTestHarnessLogControls(controlSet, input.buttons, mapped);
+    Port3dsApplyRhythmDpad(&mapped, challenge, dpad);
     SendNativeActions(mapped.actions);
     ScreenActions(mapped.actions);
 
@@ -993,7 +1063,7 @@ int CapturePad(unsigned int padID)
         state.rgbButtons[1] = 0x80;
 
     if (inputRemapState.resumed)
-        ResumeHeldInputs(controlMap, inputRemapState.resumed);
+        ResumeHeldInputs(inputRemapState.resumed);
     if (ControlsManager.m_bJoyJustInitialised) {
         ControlsManager.m_OldJoyState = state;
         ControlsManager.m_NewJoyState = state;
@@ -1159,7 +1229,7 @@ int main(int argc, char **argv)
     PortBottomUiInit();
 
     for (;;) {
-        memset(&inputChordState, 0, sizeof(inputChordState));
+        PortResetInputChordState();
         pos.x = RsGlobal.screenWidth * 0.5f;
         pos.y = RsGlobal.screenHeight * 0.5f;
         RsMouseSetPos(&pos);
@@ -1179,7 +1249,7 @@ int main(int argc, char **argv)
                 PortCountersFrameStart();
             }
             if (!IsForeground()) {
-                memset(&inputChordState, 0, sizeof(inputChordState));
+                PortResetInputChordState();
                 PortBottomUiTouchCancel();
                 Sleep(100);
                 continue;

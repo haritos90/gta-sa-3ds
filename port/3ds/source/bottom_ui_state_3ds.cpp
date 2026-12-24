@@ -1658,11 +1658,6 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->optionTitle = "SCAN USER TRACKS";
         outDesc->body = "Scans /3ds/gtasa/user/User Tracks/ now for OGG, MP3, and WAV tracks (at least 7 seconds long).";
         break;
-    case PORT_MENU_ITEM_CTRL_VIEW:
-        outDesc->screenTitle = "CONTROLLER SETUP";
-        outDesc->optionTitle = "VIEW CONTROLS";
-        outDesc->body = "Browse the active on-foot and in-vehicle bindings, including changes made in Button and Stick Mapping.";
-        break;
     case PORT_MENU_ITEM_CTRL_JOYPAD:
         outDesc->screenTitle = "CONTROLLER SETUP";
         outDesc->optionTitle = "JOYPAD SETTINGS";
@@ -1671,22 +1666,8 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_CTRL_DEFAULTS:
         outDesc->screenTitle = "CONTROLLER SETUP";
         outDesc->optionTitle = "RESTORE DEFAULTS";
-        outDesc->body = "Resets button and stick mapping, sensitivity, stick curve, and Gyro Aim back to defaults.";
-        break;
-    case PORT_MENU_ITEM_CTRL_REDEFINE_FOOT:
-        outDesc->screenTitle = "VIEW CONTROLS";
-        outDesc->optionTitle = "FOOT CONTROLS";
-        outDesc->body = "View the active button layout for movement, combat, aiming, and camera on foot.";
-        break;
-    case PORT_MENU_ITEM_CTRL_REDEFINE_CAR:
-        outDesc->screenTitle = "VIEW CONTROLS";
-        outDesc->optionTitle = "VEHICLE CONTROLS";
-        outDesc->body = "View the active button layout for driving, flying, radio, and vehicle weapons.";
-        break;
-    case PORT_MENU_ITEM_CTRL_REDEFINE_LIST:
-        outDesc->screenTitle = "VIEW CONTROLS";
-        outDesc->optionTitle = "ACTIVE LAYOUT";
-        outDesc->body = "Shows the buttons and sticks that drive each action now. Change them in Button Mapping and Stick Mapping. Scroll with D-Pad or Circle Pad.";
+        outDesc->body = "Sets everything back: the buttons of both sets, sticks, inversion, sensitivity, dead zone, stick curve, both cameras and Gyro Aim.";
+        outDesc->warning = "To set back the buttons alone, use RESTORE DEFAULT BUTTONS at the end of the Buttons page.";
         break;
     case PORT_MENU_ITEM_CTRL_CPAD_SENS:
         outDesc->screenTitle = "JOYPAD SETTINGS";
@@ -1775,8 +1756,8 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         break;
     case PORT_MENU_ITEM_CTRL_BUTTON_MAP:
         outDesc->screenTitle = "CONTROLLER SETUP";
-        outDesc->optionTitle = "BUTTON MAPPING";
-        outDesc->body = "Reassign buttons and Select chords one at a time. A button already in use exchanges places, so no function is left without a button.";
+        outDesc->optionTitle = "BUTTONS";
+        outDesc->body = "Shows and changes the buttons, in one set for on foot and one for vehicles. A function takes any button or any two together.";
         break;
     case PORT_MENU_ITEM_CTRL_STICK_MAP:
         outDesc->screenTitle = "CONTROLLER SETUP";
@@ -1784,9 +1765,9 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->body = "Choose which stick or whole stick axis moves the player and which one turns the camera, with inversion per axis.";
         break;
     case PORT_MENU_ITEM_CTRL_BUTTON_ROW:
-        outDesc->screenTitle = "BUTTON MAPPING";
-        outDesc->optionTitle = "BUTTON MAPPING";
-        outDesc->body = "Select a function and press its new button.";
+        outDesc->screenTitle = "BUTTONS";
+        outDesc->optionTitle = "BUTTONS";
+        outDesc->body = "Select a function and press its new button or two together.";
         break;
     case PORT_MENU_ITEM_CTRL_STICK_PRESET:
         outDesc->screenTitle = "STICK MAPPING";
@@ -1801,7 +1782,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_CTRL_STICK_INVERT:
         outDesc->screenTitle = "STICK MAPPING";
         outDesc->optionTitle = "AXIS INVERSION";
-        outDesc->body = "Reverses both directions of this game axis. Gyro Aim is not affected.";
+        outDesc->body = "Reverses both directions of this game axis. A camera axis can be reversed on foot, in vehicle or both. Gyro Aim is not affected.";
         break;
     case PORT_MENU_ITEM_CTRL_STICK_DEFAULTS:
         outDesc->screenTitle = "STICK MAPPING";

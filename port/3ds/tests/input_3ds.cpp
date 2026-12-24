@@ -1,4 +1,5 @@
 #include "../source/input_3ds.h"
+#include "control_map_3ds.h"
 #include "special_stick_3ds.h"
 
 #include <stdio.h>
@@ -14,19 +15,26 @@ static int failures;
         }                                                                                                              \
     } while (0)
 
-static Port3dsMappedState MapStep(Port3dsChordState *chord, unsigned buttons = 0, int circleX = 0, int circleY = 0,
-                                  int cStickX = 0, int cStickY = 0)
+// One frame of play with the default layout.
+static Port3dsMappedState MapStep(Port3dsRemapState *remap, unsigned buttons = 0, int circleX = 0, int circleY = 0,
+                                  int cStickX = 0, int cStickY = 0,
+                                  Port3dsRhythmChallenge challenge = PORT3DS_CHALLENGE_NONE, bool *cue = NULL)
 {
     Port3dsInputState input = {buttons, circleX, circleY, cStickX, cStickY};
     Port3dsMappedState output;
-    Port3dsMapInput(input, &output, chord);
+    Port3dsMapInput(input, &output);
+    const unsigned dpad = Port3dsRemapButtons(Port3dsDefaultControlMap().sets[PORT3DS_SET_ON_FOOT], buttons, false,
+                                              challenge != PORT3DS_CHALLENGE_NONE, remap, &output);
+    const bool played = Port3dsApplyRhythmDpad(&output, challenge, dpad);
+    if (cue)
+        *cue = played;
     return output;
 }
 
 static Port3dsMappedState Map(unsigned buttons = 0, int circleX = 0, int circleY = 0, int cStickX = 0, int cStickY = 0)
 {
-    Port3dsChordState chord = {};
-    return MapStep(&chord, buttons, circleX, circleY, cStickX, cStickY);
+    Port3dsRemapState remap = {};
+    return MapStep(&remap, buttons, circleX, circleY, cStickX, cStickY);
 }
 
 static void CheckNeutral()
@@ -60,14 +68,14 @@ static void CheckButtons()
     CHECK((Map(PORT3DS_BUTTON_START).actions & PORT3DS_ACTION_ESCAPE) != 0);
 
     // Select fires one pulse on release
-    Port3dsChordState chord = {};
-    Port3dsMappedState held = MapStep(&chord, PORT3DS_BUTTON_SELECT);
+    Port3dsRemapState remap = {};
+    Port3dsMappedState held = MapStep(&remap, PORT3DS_BUTTON_SELECT);
     for (int button = 0; button < 16; button++)
         CHECK(held.buttons[button] == 0);
-    Port3dsMappedState released = MapStep(&chord, 0);
+    Port3dsMappedState released = MapStep(&remap, 0);
     for (int button = 0; button < 16; button++)
         CHECK(released.buttons[button] == (button == 8 ? 0x80 : 0));
-    Port3dsMappedState after = MapStep(&chord, 0);
+    Port3dsMappedState after = MapStep(&remap, 0);
     for (int button = 0; button < 16; button++)
         CHECK(after.buttons[button] == 0);
 }
@@ -95,28 +103,28 @@ static void CheckSticks()
 static void CheckSelectTap()
 {
     // Multi-frame clean hold then release
-    Port3dsChordState chord = {};
-    CHECK(MapStep(&chord, PORT3DS_BUTTON_SELECT).buttons[8] == 0);
-    CHECK(MapStep(&chord, PORT3DS_BUTTON_SELECT).buttons[8] == 0);
-    CHECK(MapStep(&chord, PORT3DS_BUTTON_SELECT).buttons[8] == 0);
-    CHECK(MapStep(&chord, 0).buttons[8] == 0x80);
-    CHECK(MapStep(&chord, 0).buttons[8] == 0);
+    Port3dsRemapState remap = {};
+    CHECK(MapStep(&remap, PORT3DS_BUTTON_SELECT).buttons[8] == 0);
+    CHECK(MapStep(&remap, PORT3DS_BUTTON_SELECT).buttons[8] == 0);
+    CHECK(MapStep(&remap, PORT3DS_BUTTON_SELECT).buttons[8] == 0);
+    CHECK(MapStep(&remap, 0).buttons[8] == 0x80);
+    CHECK(MapStep(&remap, 0).buttons[8] == 0);
 
     // Rapid consecutive taps
-    CHECK(MapStep(&chord, PORT3DS_BUTTON_SELECT).buttons[8] == 0);
-    CHECK(MapStep(&chord, 0).buttons[8] == 0x80);
-    CHECK(MapStep(&chord, PORT3DS_BUTTON_SELECT).buttons[8] == 0);
-    CHECK(MapStep(&chord, 0).buttons[8] == 0x80);
-    CHECK(MapStep(&chord, 0).buttons[8] == 0);
+    CHECK(MapStep(&remap, PORT3DS_BUTTON_SELECT).buttons[8] == 0);
+    CHECK(MapStep(&remap, 0).buttons[8] == 0x80);
+    CHECK(MapStep(&remap, PORT3DS_BUTTON_SELECT).buttons[8] == 0);
+    CHECK(MapStep(&remap, 0).buttons[8] == 0x80);
+    CHECK(MapStep(&remap, 0).buttons[8] == 0);
 
     // Select tap while holding A and Circle Pad
-    Port3dsMappedState out = MapStep(&chord, PORT3DS_BUTTON_A | PORT3DS_BUTTON_SELECT, 156, -78);
+    Port3dsMappedState out = MapStep(&remap, PORT3DS_BUTTON_A | PORT3DS_BUTTON_SELECT, 156, -78);
     CHECK(out.buttons[1] == 0x80 && out.buttons[8] == 0);
     CHECK(out.leftX == 2000 && out.leftY == 1000);
-    out = MapStep(&chord, PORT3DS_BUTTON_A, 156, -78);
+    out = MapStep(&remap, PORT3DS_BUTTON_A, 156, -78);
     CHECK(out.buttons[1] == 0x80 && out.buttons[8] == 0x80);
     CHECK(out.leftX == 2000 && out.leftY == 1000);
-    out = MapStep(&chord, PORT3DS_BUTTON_A, 156, -78);
+    out = MapStep(&remap, PORT3DS_BUTTON_A, 156, -78);
     CHECK(out.buttons[1] == 0x80 && out.buttons[8] == 0);
 }
 
@@ -166,87 +174,81 @@ static void CheckSelectChords()
         const SelectChordCase &c = cases[i];
 
         // Select first, partner released first
-        Port3dsChordState chord = {};
-        CheckChordOutput(MapStep(&chord, PORT3DS_BUTTON_SELECT), c, false);
-        CheckChordOutput(MapStep(&chord, PORT3DS_BUTTON_SELECT | c.partner), c, true);
-        CheckChordOutput(MapStep(&chord, PORT3DS_BUTTON_SELECT), c, false);
-        CheckChordOutput(MapStep(&chord, 0), c, false);
-        CheckChordOutput(MapStep(&chord, 0), c, false);
+        Port3dsRemapState remap = {};
+        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT), c, false);
+        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c, true);
+        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT), c, false);
+        CheckChordOutput(MapStep(&remap, 0), c, false);
+        CheckChordOutput(MapStep(&remap, 0), c, false);
 
         // Multiple partner taps under one Select hold
-        chord = Port3dsChordState();
-        CheckChordOutput(MapStep(&chord, PORT3DS_BUTTON_SELECT), c, false);
-        CheckChordOutput(MapStep(&chord, PORT3DS_BUTTON_SELECT | c.partner), c, true);
-        CheckChordOutput(MapStep(&chord, PORT3DS_BUTTON_SELECT), c, false);
-        CheckChordOutput(MapStep(&chord, PORT3DS_BUTTON_SELECT | c.partner), c, true);
-        CheckChordOutput(MapStep(&chord, PORT3DS_BUTTON_SELECT), c, false);
-        CheckChordOutput(MapStep(&chord, 0), c, false);
+        remap = Port3dsRemapState();
+        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT), c, false);
+        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c, true);
+        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT), c, false);
+        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c, true);
+        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT), c, false);
+        CheckChordOutput(MapStep(&remap, 0), c, false);
 
         // Select released before partner stays suppressed until release
-        chord = Port3dsChordState();
-        CheckChordOutput(MapStep(&chord, PORT3DS_BUTTON_SELECT), c, false);
-        CheckChordOutput(MapStep(&chord, PORT3DS_BUTTON_SELECT | c.partner), c, true);
-        CheckChordOutput(MapStep(&chord, c.partner), c, false);
-        CheckChordOutput(MapStep(&chord, c.partner), c, false);
-        CheckChordOutput(MapStep(&chord, 0), c, false);
-        Port3dsMappedState fresh = MapStep(&chord, c.partner);
+        remap = Port3dsRemapState();
+        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT), c, false);
+        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c, true);
+        CheckChordOutput(MapStep(&remap, c.partner), c, false);
+        CheckChordOutput(MapStep(&remap, c.partner), c, false);
+        CheckChordOutput(MapStep(&remap, 0), c, false);
+        Port3dsMappedState fresh = MapStep(&remap, c.partner);
         CHECK(fresh.buttons[c.bareButton] == 0x80 && fresh.buttons[8] == 0 && fresh.actions == 0);
 
         // A partner down before Select keeps its own function, and Select stays a tap
-        chord = Port3dsChordState();
-        CheckOnly(MapStep(&chord, c.partner), c.bareButton, -1);
-        CheckOnly(MapStep(&chord, PORT3DS_BUTTON_SELECT | c.partner), c.bareButton, -1);
-        CheckOnly(MapStep(&chord, PORT3DS_BUTTON_SELECT | c.partner), c.bareButton, -1);
-        CheckOnly(MapStep(&chord, c.partner), c.bareButton, 8);
-        CheckOnly(MapStep(&chord, c.partner), c.bareButton, -1);
-        CheckOnly(MapStep(&chord, 0), -1, -1);
+        remap = Port3dsRemapState();
+        CheckOnly(MapStep(&remap, c.partner), c.bareButton, -1);
+        CheckOnly(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c.bareButton, -1);
+        CheckOnly(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c.bareButton, -1);
+        CheckOnly(MapStep(&remap, c.partner), c.bareButton, 8);
+        CheckOnly(MapStep(&remap, c.partner), c.bareButton, -1);
+        CheckOnly(MapStep(&remap, 0), -1, -1);
 
         // Released during Select and pressed again, it forms the chord
-        MapStep(&chord, c.partner);
-        CheckOnly(MapStep(&chord, PORT3DS_BUTTON_SELECT | c.partner), c.bareButton, -1);
-        CheckOnly(MapStep(&chord, PORT3DS_BUTTON_SELECT), -1, -1);
-        CheckChordOutput(MapStep(&chord, PORT3DS_BUTTON_SELECT | c.partner), c, true);
-        CheckChordOutput(MapStep(&chord, c.partner), c, false);
+        MapStep(&remap, c.partner);
+        CheckOnly(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c.bareButton, -1);
+        CheckOnly(MapStep(&remap, PORT3DS_BUTTON_SELECT), -1, -1);
+        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c, true);
+        CheckChordOutput(MapStep(&remap, c.partner), c, false);
         // Select pressed again finds it down, so it neither chords nor acts alone
-        CheckOnly(MapStep(&chord, PORT3DS_BUTTON_SELECT | c.partner), -1, -1);
-        CheckOnly(MapStep(&chord, 0), -1, 8);
+        CheckOnly(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), -1, -1);
+        CheckOnly(MapStep(&remap, 0), -1, 8);
 
         // Pressed on the same frame as Select, it forms the chord
-        chord = Port3dsChordState();
-        CheckChordOutput(MapStep(&chord, PORT3DS_BUTTON_SELECT | c.partner), c, true);
+        remap = Port3dsRemapState();
+        CheckChordOutput(MapStep(&remap, PORT3DS_BUTTON_SELECT | c.partner), c, true);
     }
 
     // One shoulder held first keeps working while the other forms a chord
     const unsigned select = PORT3DS_BUTTON_SELECT, left = PORT3DS_BUTTON_L, right = PORT3DS_BUTTON_R;
-    Port3dsChordState chord = {};
-    CheckOnly(MapStep(&chord, right), 7, -1);
-    CheckOnly(MapStep(&chord, select | right), 7, -1);
-    CheckOnly(MapStep(&chord, select | right | left), 7, 9);
-    CheckOnly(MapStep(&chord, right | left), 7, -1);
-    chord = Port3dsChordState();
-    MapStep(&chord, left);
-    CheckOnly(MapStep(&chord, select | left | right), 6, 10);
-    CheckOnly(MapStep(&chord, select | left), 6, -1);
-    CheckOnly(MapStep(&chord, left), 6, -1);
+    Port3dsRemapState remap = {};
+    CheckOnly(MapStep(&remap, right), 7, -1);
+    CheckOnly(MapStep(&remap, select | right), 7, -1);
+    CheckOnly(MapStep(&remap, select | right | left), 7, 9);
+    CheckOnly(MapStep(&remap, right | left), 7, -1);
+    remap = Port3dsRemapState();
+    MapStep(&remap, left);
+    CheckOnly(MapStep(&remap, select | left | right), 6, 10);
+    CheckOnly(MapStep(&remap, select | left), 6, -1);
+    CheckOnly(MapStep(&remap, left), 6, -1);
 
     // Both held first keep both functions
-    chord = Port3dsChordState();
-    MapStep(&chord, left | right);
-    CheckOnly(MapStep(&chord, select | left | right), 6, 7);
-    Port3dsMappedState both = MapStep(&chord, left | right);
+    remap = Port3dsRemapState();
+    MapStep(&remap, left | right);
+    CheckOnly(MapStep(&remap, select | left | right), 6, 7);
+    Port3dsMappedState both = MapStep(&remap, left | right);
     CHECK(both.buttons[6] == 0x80 && both.buttons[7] == 0x80 && both.buttons[8] == 0x80);
 
     // Suppressed L does not block unrelated R
-    chord = Port3dsChordState();
-    MapStep(&chord, PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_L);
-    Port3dsMappedState mixed = MapStep(&chord, PORT3DS_BUTTON_L | PORT3DS_BUTTON_R);
+    remap = Port3dsRemapState();
+    MapStep(&remap, PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_L);
+    Port3dsMappedState mixed = MapStep(&remap, PORT3DS_BUTTON_L | PORT3DS_BUTTON_R);
     CHECK(mixed.buttons[6] == 0 && mixed.buttons[7] == 0x80 && mixed.buttons[8] == 0 && mixed.buttons[9] == 0);
-
-    // Null chord fallback preserves stateless behavior
-    Port3dsMappedState nullSelect = MapStep(NULL, PORT3DS_BUTTON_SELECT);
-    CHECK(nullSelect.buttons[8] == 0x80);
-    Port3dsMappedState nullChord = MapStep(NULL, PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_L);
-    CHECK(nullChord.buttons[8] == 0 && nullChord.buttons[6] == 0 && nullChord.buttons[9] == 0x80);
 
     // D-pad left and right alone stay game buttons
     Port3dsMappedState output = Map(PORT3DS_BUTTON_DPAD_LEFT);
@@ -255,39 +257,27 @@ static void CheckSelectChords()
 
 static void CheckButtonNames()
 {
-    // Each name is the button mapped to it
-    const unsigned native[] = {
-        PORT3DS_BUTTON_A, PORT3DS_BUTTON_B, PORT3DS_BUTTON_X, PORT3DS_BUTTON_Y,
-        PORT3DS_BUTTON_L, PORT3DS_BUTTON_R, PORT3DS_BUTTON_ZL, PORT3DS_BUTTON_ZR,
-        PORT3DS_BUTTON_SELECT, PORT3DS_BUTTON_START, PORT3DS_BUTTON_DPAD_UP,
-        PORT3DS_BUTTON_DPAD_RIGHT, PORT3DS_BUTTON_DPAD_DOWN, PORT3DS_BUTTON_DPAD_LEFT,
-        PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_L, PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_R,
-    };
+    // The function of each joypad button is named after the input that runs it
     const char *names[] = {
-        "A", "B", "X", "Y", "L", "R", "ZL", "ZR", "Select", "Start", "D-Pad Up",
-        "D-Pad Right", "D-Pad Down", "D-Pad Left", "Select+L", "Select+R",
+        "B",      "A",        "X",        "Y",  "ZL",       "ZR",          "L",          "R",
+        "Select", "Select+L", "Select+R", NULL, "D-Pad Up", "D-Pad Right", "D-Pad Down", "D-Pad Left",
     };
-    for (int i = 0; i < 16; i++) {
-        Port3dsMappedState output;
-        if (native[i] == PORT3DS_BUTTON_SELECT) {
-            Port3dsChordState chord = {};
-            MapStep(&chord, PORT3DS_BUTTON_SELECT);
-            output = MapStep(&chord, 0);
-        } else {
-            output = Map(native[i]);
-        }
-        int pressed = 0;
-        for (int button = 0; button < 16; button++) {
-            if (output.buttons[button]) {
-                pressed++;
-                const char *name = Port3dsJoyButtonName(button + 1);
-                CHECK(name && strcmp(name, names[i]) == 0);
-            }
-        }
-        CHECK(pressed == 1);
+    const Port3dsButtonSet &set = Port3dsDefaultControlMap().sets[PORT3DS_SET_ON_FOOT];
+    for (int button = 0; button < 16; button++) {
+        const int function = Port3dsJoyButtonFunction(button + 1);
+        CHECK((function < 0) == (names[button] == NULL));
+        if (function < 0)
+            continue;
+        char name[PORT3DS_INPUT_NAME];
+        CHECK(strcmp(Port3dsInputName(set.inputs[function], name, sizeof(name)), names[button]) == 0);
+        Port3dsRemapState remap = {};
+        Port3dsMappedState output = MapStep(&remap, set.inputs[function]);
+        if (set.inputs[function] == PORT3DS_BUTTON_SELECT)
+            output = MapStep(&remap, 0);
+        CheckOnly(output, button, -1);
     }
-    CHECK(Port3dsJoyButtonName(0) == NULL);
-    CHECK(Port3dsJoyButtonName(17) == NULL);
+    CHECK(Port3dsJoyButtonFunction(0) == -1);
+    CHECK(Port3dsJoyButtonFunction(17) == -1);
 }
 
 // Check special-vehicle C-Stick axis dominance filter cases
@@ -585,35 +575,32 @@ static void CheckCStickSensitivity()
 
 static void CheckCStickMapInputAndSpecialStick()
 {
-    Port3dsChordState chord = {};
-    Port3dsInputState input = {PORT3DS_BUTTON_A, 78, 78, 16, 16};
+    Port3dsInputState input = {PORT3DS_BUTTON_START, 78, 78, 16, 16};
     Port3dsMappedState legacyDefault;
     Port3dsMappedState legacyNull;
     Port3dsMappedState curved;
 
     // Passing NULL preserves legacy linear stick scaling for backward compatibility.
-    Port3dsMapInput(input, &legacyDefault, &chord);
-    chord = Port3dsChordState();
-    Port3dsMapInput(input, &legacyNull, &chord, NULL);
+    Port3dsMapInput(input, &legacyDefault);
+    Port3dsMapInput(input, &legacyNull, NULL);
     CHECK(legacyDefault.rightX == 205 && legacyDefault.rightY == -205);
     CHECK(legacyNull.rightX == legacyDefault.rightX && legacyNull.rightY == legacyDefault.rightY);
 
     // Passing a C-Stick configuration applies radial deadzone without altering left pad or buttons.
     const Port3dsCStickConfig def = {PORT_3DS_CSTICK_SENS_DEFAULT, PORT_3DS_CSTICK_DEADZONE_DEFAULT};
-    chord = Port3dsChordState();
-    Port3dsMapInput(input, &curved, &chord, &def);
+    Port3dsMapInput(input, &curved, &def);
     CHECK(curved.leftX == 1000 && curved.leftY == -1000);
     CHECK(curved.rightX == 0 && curved.rightY == 0);
-    CHECK(curved.buttons[1] == 0x80);
+    CHECK(curved.buttons[11] == 0x80);
 
     // Route sensitivity scaling and over-range integer inputs safely through Port3dsMapInput.
     const Port3dsCStickConfig sens150 = {150, 15};
     Port3dsInputState satInput = {0, 0, 0, 112, 0};
-    Port3dsMapInput(satInput, &curved, NULL, &sens150);
+    Port3dsMapInput(satInput, &curved, &sens150);
     CHECK(curved.rightX == 2000 && curved.rightY == 0);
 
     Port3dsInputState extremeInput = {0, 0, 0, 100000, -100000};
-    Port3dsMapInput(extremeInput, &curved, NULL, &def);
+    Port3dsMapInput(extremeInput, &curved, &def);
     CHECK(curved.rightX == 1414 && curved.rightY == 1414);
 
     // Confirm radial C-Stick output composes cleanly with the special-vehicle axis filter.
@@ -651,19 +638,19 @@ static void CheckCStickMapInputAndSpecialStick()
     const Port3dsStickConfig cpadCfg = {50, 12, PORT_3DS_STICK_CURVE_SMOOTH};
     const Port3dsStickConfig cpadCfg25 = {25, 12, PORT_3DS_STICK_CURVE_FINE};
     Port3dsInputState cpadIn = {0, 18, 0, 87, 0};
-    Port3dsMapInput(cpadIn, &curved, NULL, &def, &cpadCfg, PORT_3DS_STICK_CURVE_FINE);
+    Port3dsMapInput(cpadIn, &curved, &def, &cpadCfg, PORT_3DS_STICK_CURVE_FINE);
     CHECK(curved.leftX == 0 && curved.leftY == 0);
     CHECK(curved.rightX > 0 && curved.rightX < linMid);
 
     cpadIn.circleX = 87;
-    Port3dsMapInput(cpadIn, &curved, NULL, &def, &cpadCfg, PORT_3DS_STICK_CURVE_SMOOTH);
+    Port3dsMapInput(cpadIn, &curved, &def, &cpadCfg, PORT_3DS_STICK_CURVE_SMOOTH);
     CHECK(curved.leftX > 0 && curved.leftX < smoothMid && curved.leftY == 0);
 
     cpadIn.circleX = 156;
-    Port3dsMapInput(cpadIn, &curved, NULL, &def, &cpadCfg, PORT_3DS_STICK_CURVE_SMOOTH);
+    Port3dsMapInput(cpadIn, &curved, &def, &cpadCfg, PORT_3DS_STICK_CURVE_SMOOTH);
     CHECK(curved.leftX == 2000 && curved.leftY == 0);
 
-    Port3dsMapInput(cpadIn, &curved, NULL, &def, &cpadCfg25, PORT_3DS_STICK_CURVE_SMOOTH);
+    Port3dsMapInput(cpadIn, &curved, &def, &cpadCfg25, PORT_3DS_STICK_CURVE_SMOOTH);
     CHECK(curved.leftX == 2000 && curved.leftY == 0);
 
     // Low-sensitivity Circle Pad clamping uses Circle Pad bounds and reaches full authority.
@@ -731,23 +718,23 @@ static void CheckCameraSensitivity()
 
         Port3dsMappedState mapped;
         Port3dsInputState fullRight = {0, 0, 0, 156, 0};
-        Port3dsMapInput(fullRight, &mapped, NULL, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
+        Port3dsMapInput(fullRight, &mapped, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
         CHECK(mapped.rightX == 2000 && mapped.rightY == 0);
         const float padRightX = mapped.rightX * 0.0005f * 128.0f;
         CHECK(FloatNear(padRightX, 128.0f));
 
         Port3dsInputState fullLeft = {0, 0, 0, -156, 0};
-        Port3dsMapInput(fullLeft, &mapped, NULL, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
+        Port3dsMapInput(fullLeft, &mapped, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
         CHECK(mapped.rightX == -2000 && mapped.rightY == 0);
         CHECK(FloatNear(mapped.rightX * 0.0005f * 128.0f, -128.0f));
 
         Port3dsInputState fullUp = {0, 0, 0, 0, 156};
-        Port3dsMapInput(fullUp, &mapped, NULL, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
+        Port3dsMapInput(fullUp, &mapped, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
         CHECK(mapped.rightX == 0 && mapped.rightY == -2000);
         CHECK(FloatNear(mapped.rightY * 0.0005f * 128.0f, -128.0f));
 
         Port3dsInputState fullDown = {0, 0, 0, 0, -156};
-        Port3dsMapInput(fullDown, &mapped, NULL, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
+        Port3dsMapInput(fullDown, &mapped, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
         CHECK(mapped.rightX == 0 && mapped.rightY == 2000);
         CHECK(FloatNear(mapped.rightY * 0.0005f * 128.0f, 128.0f));
 
@@ -760,23 +747,23 @@ static void CheckCameraSensitivity()
     Port3dsSetCameraSensitivity(200, 200);
     Port3dsMappedState dzIn;
     Port3dsInputState driftInput = {0, 0, 0, 23, 0};
-    Port3dsMapInput(driftInput, &dzIn, NULL, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
+    Port3dsMapInput(driftInput, &dzIn, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
     CHECK(dzIn.rightX == 0 && dzIn.rightY == 0);
 
     Port3dsMappedState edgeIn;
     Port3dsInputState edgeInput = {0, 0, 0, 24, 0};
-    Port3dsMapInput(edgeInput, &edgeIn, NULL, &padCStick, NULL, PORT_3DS_STICK_CURVE_LINEAR);
+    Port3dsMapInput(edgeInput, &edgeIn, &padCStick, NULL, PORT_3DS_STICK_CURVE_LINEAR);
     CHECK(edgeIn.rightX > 0 && edgeIn.rightX < 25 && edgeIn.rightY == 0);
 
     Port3dsMappedState linOut, smoothOut, fineOut, smoothLowSens;
     Port3dsInputState midInput = {0, 0, 0, 87, 0};
-    Port3dsMapInput(midInput, &linOut, NULL, &padCStick, NULL, PORT_3DS_STICK_CURVE_LINEAR);
-    Port3dsMapInput(midInput, &smoothOut, NULL, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
-    Port3dsMapInput(midInput, &fineOut, NULL, &padCStick, NULL, PORT_3DS_STICK_CURVE_FINE);
+    Port3dsMapInput(midInput, &linOut, &padCStick, NULL, PORT_3DS_STICK_CURVE_LINEAR);
+    Port3dsMapInput(midInput, &smoothOut, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
+    Port3dsMapInput(midInput, &fineOut, &padCStick, NULL, PORT_3DS_STICK_CURVE_FINE);
     CHECK(fineOut.rightX > 0 && fineOut.rightX < smoothOut.rightX && smoothOut.rightX < linOut.rightX);
 
     Port3dsSetCameraSensitivity(25, 25);
-    Port3dsMapInput(midInput, &smoothLowSens, NULL, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
+    Port3dsMapInput(midInput, &smoothLowSens, &padCStick, NULL, PORT_3DS_STICK_CURVE_SMOOTH);
     CHECK(smoothLowSens.rightX == smoothOut.rightX && smoothLowSens.rightY == smoothOut.rightY);
 
     // Expand ped and vehicle speed caps above unity without shrinking below.
@@ -844,20 +831,14 @@ static bool AxesAre(const Port3dsMappedState &out, bool left, int x, int y)
 static void CheckRhythmDpad(Port3dsRhythmChallenge challenge)
 {
     const bool dance = challenge == PORT3DS_CHALLENGE_DANCE;
+    Port3dsRemapState remap = {};
+    bool cue = true;
 
     // Without a challenge the D-Pad buttons and both sticks stay untouched.
-    {
-        Port3dsInputState in = {};
-        in.buttons = PORT3DS_BUTTON_DPAD_UP;
-        in.cStickX = 100;
-        in.circleX = 100;
-        Port3dsMappedState out;
-        Port3dsMapInput(in, &out, NULL);
-        const Port3dsMappedState before = out;
-        CHECK(!Port3dsApplyRhythmDpad(&out, PORT3DS_CHALLENGE_NONE));
-        CHECK(out.buttons[12] == 0x80);
-        CHECK(AxesAre(out, true, before.leftX, before.leftY) && AxesAre(out, false, before.rightX, before.rightY));
-    }
+    Port3dsMappedState before = MapStep(&remap, 0, 100, 0, 100, 0);
+    Port3dsMappedState out = MapStep(&remap, PORT3DS_BUTTON_DPAD_UP, 100, 0, 100, 0, PORT3DS_CHALLENGE_NONE, &cue);
+    CHECK(!cue && out.buttons[12] == 0x80);
+    CHECK(AxesAre(out, true, before.leftX, before.leftY) && AxesAre(out, false, before.rightX, before.rightY));
 
     // All 4 cardinals and 4 diagonals become exact full-scale axes of the challenge's stick.
     struct Case {
@@ -875,62 +856,38 @@ static void CheckRhythmDpad(Port3dsRhythmChallenge challenge)
         {PORT3DS_BUTTON_DPAD_DOWN | PORT3DS_BUTTON_DPAD_RIGHT, 2000, 2000},
         {PORT3DS_BUTTON_DPAD_DOWN | PORT3DS_BUTTON_DPAD_LEFT, -2000, 2000},
     };
+    before = MapStep(&remap, 0, 60, -40, 60, -40);
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
-        Port3dsInputState in = {};
-        in.buttons = cases[i].buttons;
-        in.circleX = in.cStickX = 60;
-        in.circleY = in.cStickY = -40;
-        Port3dsMappedState out;
-        Port3dsMapInput(in, &out, NULL);
-        const Port3dsMappedState before = out;
-        CHECK(Port3dsApplyRhythmDpad(&out, challenge));
+        out = MapStep(&remap, cases[i].buttons, 60, -40, 60, -40, challenge, &cue);
+        CHECK(cue);
         CHECK(AxesAre(out, dance, cases[i].expectX, cases[i].expectY));
         CHECK(dance ? AxesAre(out, false, before.rightX, before.rightY) : AxesAre(out, true, before.leftX, before.leftY));
         CHECK(out.buttons[12] == 0 && out.buttons[13] == 0 && out.buttons[14] == 0 && out.buttons[15] == 0);
     }
 
     // An idle D-Pad leaves the sticks to play the challenge.
-    {
-        Port3dsInputState in = {};
-        in.circleX = in.cStickX = 120;
-        in.circleY = in.cStickY = -90;
-        Port3dsMappedState out;
-        Port3dsMapInput(in, &out, NULL);
-        const Port3dsMappedState before = out;
-        CHECK(!Port3dsApplyRhythmDpad(&out, challenge));
-        CHECK(AxesAre(out, true, before.leftX, before.leftY) && AxesAre(out, false, before.rightX, before.rightY));
-        CHECK(before.leftX > 0 && before.rightX > 0);
-    }
+    remap = Port3dsRemapState();
+    before = MapStep(&remap, 0, 120, -90, 120, -90);
+    out = MapStep(&remap, 0, 120, -90, 120, -90, challenge, &cue);
+    CHECK(!cue);
+    CHECK(AxesAre(out, true, before.leftX, before.leftY) && AxesAre(out, false, before.rightX, before.rightY));
+    CHECK(before.leftX > 0 && before.rightX > 0);
 
     // Select+D-Pad chords keep their actions without playing a cue or pressing a button.
-    {
-        Port3dsChordState chord = {};
-        Port3dsInputState in = {};
-        in.buttons = PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_DPAD_RIGHT;
-        Port3dsMappedState out;
-        Port3dsMapInput(in, &out, &chord);
-        CHECK(!Port3dsApplyRhythmDpad(&out, challenge));
-        CHECK(out.actions == PORT3DS_ACTION_SCREEN_PAGE);
-        CHECK(AxesAre(out, dance, 0, 0));
-        CHECK(out.buttons[13] == 0);
+    out = MapStep(&remap, PORT3DS_BUTTON_SELECT | PORT3DS_BUTTON_DPAD_RIGHT, 0, 0, 0, 0, challenge, &cue);
+    CHECK(!cue && out.actions == PORT3DS_ACTION_SCREEN_PAGE);
+    CHECK(AxesAre(out, dance, 0, 0));
+    CHECK(out.buttons[13] == 0);
 
-        // Releasing Select while D-Pad Right stays held plays nothing until the release.
-        in.buttons = PORT3DS_BUTTON_DPAD_RIGHT;
-        Port3dsMapInput(in, &out, &chord);
-        CHECK(!Port3dsApplyRhythmDpad(&out, challenge));
-        CHECK(AxesAre(out, dance, 0, 0));
-    }
+    // Releasing Select while D-Pad Right stays held plays nothing until the release.
+    out = MapStep(&remap, PORT3DS_BUTTON_DPAD_RIGHT, 0, 0, 0, 0, challenge, &cue);
+    CHECK(!cue && AxesAre(out, dance, 0, 0));
 
     // Opposite D-Pad directions cancel cleanly without leaking D-Pad buttons.
-    {
-        Port3dsInputState in = {};
-        in.buttons = PORT3DS_BUTTON_DPAD_LEFT | PORT3DS_BUTTON_DPAD_RIGHT;
-        Port3dsMappedState out;
-        Port3dsMapInput(in, &out, NULL);
-        CHECK(!Port3dsApplyRhythmDpad(&out, challenge));
-        CHECK(AxesAre(out, dance, 0, 0));
-        CHECK(out.buttons[13] == 0 && out.buttons[15] == 0);
-    }
+    remap = Port3dsRemapState();
+    out = MapStep(&remap, PORT3DS_BUTTON_DPAD_LEFT | PORT3DS_BUTTON_DPAD_RIGHT, 0, 0, 0, 0, challenge, &cue);
+    CHECK(!cue && AxesAre(out, dance, 0, 0));
+    CHECK(out.buttons[13] == 0 && out.buttons[15] == 0);
 }
 
 int main()

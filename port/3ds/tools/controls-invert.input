@@ -1,0 +1,214 @@
+# Test input script: the camera inversion on foot and in vehicles.
+# Use: emulator-run.py --until-control --hold 300
+#      --hold-until "clean exit" --sd-file sa.ini=FILE
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
+# Times are script milliseconds after the player-control marker.
+# Steps INVERT CAMERA X and Y through their four values from those of
+# the stored map. At each it pushes the C-Stick up, then right, on
+# foot and in a car, and once in a tank and in the air. The camera
+# heading and pitch of the step lines show which way the view turns.
+0      name invert
+1      top2d 0           # captures need the 400-pixel mode
+2      traffic 0
+3      density 0 0
+4      warp 686 -480 90
+6004   remap 1
+6304   -
+7804   - 0 0 0 156       # on foot: C-Stick up
+8404   -
+9904   - 0 0 156 0       # on foot: C-Stick right
+10504  -
+10604  vehicle stallion 686,-492 90
+14104  -
+15604  - 0 0 0 156       # in a car: C-Stick up
+16204  -
+17704  - 0 0 156 0       # in a car: C-Stick right
+18304  -
+18404  foot
+19904  remap 0
+20204  START             # pause menu
+20354  -
+21504  DDOWN
+21654  -
+21854  DDOWN
+22004  -
+22204  DDOWN
+22354  -
+22554  DDOWN
+22704  -
+22904  DDOWN
+23054  -
+23654  A                 # Options
+23804  -
+24554  A                 # Controller Setup
+24704  -
+25604  DDOWN
+25754  -
+25954  A                 # Stick Mapping
+26104  -
+27004  DUP
+27154  -
+27354  DUP
+27504  -
+27704  DUP
+27854  -
+28054  DUP
+28204  -
+28404  DRIGHT            # Invert Camera X
+28554  -
+28754  DDOWN
+28904  -
+29104  DRIGHT            # Invert Camera Y
+29254  -
+30954  snap stage1
+35454  B                 # back to the game
+35604  -
+36304  B
+36454  -
+37154  B
+37304  -
+38004  B
+38154  -
+40354  remap 1
+40654  -
+42154  - 0 0 0 156       # on foot: C-Stick up
+42754  -
+44254  - 0 0 156 0       # on foot: C-Stick right
+44854  -
+44954  vehicle stallion 686,-492 90
+48454  -
+49954  - 0 0 0 156       # in a car: C-Stick up
+50554  -
+52054  - 0 0 156 0       # in a car: C-Stick right
+52654  -
+52754  foot
+54254  remap 0
+54554  START             # pause menu
+54704  -
+55854  DDOWN
+56004  -
+56204  DDOWN
+56354  -
+56554  DDOWN
+56704  -
+56904  DDOWN
+57054  -
+57254  DDOWN
+57404  -
+58004  A                 # Options
+58154  -
+58904  A                 # Controller Setup
+59054  -
+59954  DDOWN
+60104  -
+60304  A                 # Stick Mapping
+60454  -
+61354  DUP
+61504  -
+61704  DUP
+61854  -
+62054  DUP
+62204  -
+62404  DUP
+62554  -
+62754  DRIGHT            # Invert Camera X
+62904  -
+63104  DDOWN
+63254  -
+63454  DRIGHT            # Invert Camera Y
+63604  -
+65304  snap stage2
+69804  B                 # back to the game
+69954  -
+70654  B
+70804  -
+71504  B
+71654  -
+72354  B
+72504  -
+74704  remap 1
+75004  -
+76504  - 0 0 0 156       # on foot: C-Stick up
+77104  -
+78604  - 0 0 156 0       # on foot: C-Stick right
+79204  -
+79304  vehicle stallion 686,-492 90
+82804  -
+84304  - 0 0 0 156       # in a car: C-Stick up
+84904  -
+86404  - 0 0 156 0       # in a car: C-Stick right
+87004  -
+87104  foot
+88604  vehicle rhino 686,-492 90
+92604  -
+94104  - 0 0 0 156       # in a tank: C-Stick up
+94704  -
+96204  - 0 0 156 0       # in a tank: C-Stick right
+96804  -
+96904  foot
+98404  vehicle hydra 686,-492,250 90 60
+100904 -
+102404 - 0 0 0 156       # in the air: C-Stick up
+103004 -
+104504 - 0 0 156 0       # in the air: C-Stick right
+105104 -
+105204 foot
+105304 warp 686 -480 90
+111304 remap 0
+111604 START             # pause menu
+111754 -
+112904 DDOWN
+113054 -
+113254 DDOWN
+113404 -
+113604 DDOWN
+113754 -
+113954 DDOWN
+114104 -
+114304 DDOWN
+114454 -
+115054 A                 # Options
+115204 -
+115954 A                 # Controller Setup
+116104 -
+117004 DDOWN
+117154 -
+117354 A                 # Stick Mapping
+117504 -
+118404 DUP
+118554 -
+118754 DUP
+118904 -
+119104 DUP
+119254 -
+119454 DUP
+119604 -
+119804 DRIGHT            # Invert Camera X
+119954 -
+120154 DDOWN
+120304 -
+120504 DRIGHT            # Invert Camera Y
+120654 -
+122354 snap stage3
+126854 B                 # back to the game
+127004 -
+127704 B
+127854 -
+128554 B
+128704 -
+129404 B
+129554 -
+131754 remap 1
+132054 -
+133554 - 0 0 0 156       # on foot: C-Stick up
+134154 -
+135654 - 0 0 156 0       # on foot: C-Stick right
+136254 -
+136354 vehicle stallion 686,-492 90
+139854 -
+141354 - 0 0 0 156       # in a car: C-Stick up
+141954 -
+143454 - 0 0 156 0       # in a car: C-Stick right
+144054 -
+144154 foot
+145654 quit

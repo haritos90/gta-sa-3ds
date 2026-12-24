@@ -93,33 +93,6 @@ static const int ControllerActionsAvailableOnFoot[NUM_REDEFINE_FOOT_ACTIONS] = {
                                                          CONT_CAM_CENTRE,
                                                          CONT_FIRE_ALT};
 
-#ifdef PLATFORM_3DS
-// Omit mouse look and user track skip from the 3DS vehicle controls list.
-static const int ControllerActionsAvailableInCar[] = {CONT_FIRE,
-                                                      CONT_FIRE_ALT,
-                                                      CONT_FORWARD,
-                                                      CONT_BACKWARD,
-                                                      CONT_LEFT,
-                                                      CONT_RIGHT,
-                                                      CONT_UP,
-                                                      CONT_DOWN,
-                                                      CONT_VEHICLE_ENTER_EXIT,
-                                                      CONT_CONVERSATION_YES,
-                                                      CONT_CHANGE_RADIO_STATION_UP,
-                                                      CONT_CHANGE_RADIO_STATION_DN,
-                                                      CONT_HORN,
-                                                      CONT_SUBMISSIONS,
-                                                      CONT_CAMERA,
-                                                      CONT_HANDBRAKE,
-                                                      CONT_LOOKBEHIND,
-                                                      CONT_LOOKLEFT,
-                                                      CONT_LOOKRIGHT,
-                                                      CONT_TURRETLEFT,
-                                                      CONT_TURRETRIGHT,
-                                                      CONT_TURRETUP,
-                                                      CONT_TURRETDOWN};
-#define PORT_REDEFINE_CAR_ACTIONS ((int)(sizeof(ControllerActionsAvailableInCar) / sizeof(ControllerActionsAvailableInCar[0])))
-#else
 static const int ControllerActionsAvailableInCar[NUM_REDEFINE_CAR_ACTIONS] = {CONT_FIRE,
                                                         CONT_FIRE_ALT,
                                                         CONT_FORWARD,
@@ -145,17 +118,12 @@ static const int ControllerActionsAvailableInCar[NUM_REDEFINE_CAR_ACTIONS] = {CO
                                                         CONT_TURRETRIGHT,
                                                         CONT_TURRETUP,
                                                         CONT_TURRETDOWN};
-#endif
 
 // The PlayStation 2 menu style's Controller page (#5680, Frontend_PS2.cpp) names each pad button's actions as Controller
 // Setup's lists do: the actions of the list on foot or in a vehicle, and each one's text (DrawControllerSetupScreen's)
 const int *GetRedefineActions(bool8 bOnFoot, Int32 *pCount)
 {
-#ifdef PLATFORM_3DS
-    *pCount = bOnFoot ? NUM_REDEFINE_FOOT_ACTIONS : PORT_REDEFINE_CAR_ACTIONS;
-#else
     *pCount = bOnFoot ? NUM_REDEFINE_FOOT_ACTIONS : NUM_REDEFINE_CAR_ACTIONS;
-#endif
     return bOnFoot ? ControllerActionsAvailableOnFoot : ControllerActionsAvailableInCar;
 }
 
@@ -1752,11 +1720,7 @@ void CMenuManager::DrawContollerScreenExtraText(int StartingYPos)
             NumOptions = NUM_REDEFINE_FOOT_ACTIONS;
         break;
     case REDEFINE_CAR:
-#ifdef PLATFORM_3DS
-        NumOptions = PORT_REDEFINE_CAR_ACTIONS;
-#else
         NumOptions = NUM_REDEFINE_CAR_ACTIONS;
-#endif
         break;
     }
 
@@ -2369,9 +2333,6 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos, bool bOppositeScreen
         NewLineSize = REDEFINE_LINE_SIZE_CAR;
         break;
     }
-#ifdef PLATFORM_3DS
-    NewLineSize = PORT_REDEFINE_LINE;
-#endif
 
     int x_pos;
     int OptionToDisplay = 0;
@@ -2391,11 +2352,7 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos, bool bOppositeScreen
             NumOptions = NUM_REDEFINE_FOOT_ACTIONS;
         break;
     case REDEFINE_CAR:
-#ifdef PLATFORM_3DS
-        NumOptions = PORT_REDEFINE_CAR_ACTIONS;
-#else
         NumOptions = NUM_REDEFINE_CAR_ACTIONS;
-#endif
         break;
     }
 
@@ -2403,21 +2360,9 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos, bool bOppositeScreen
 
     StretchY(StartingYPos);
 
-#ifdef PLATFORM_3DS
-    int FirstRow = PortFrontendRedefineFirst(ListSelection, NumOptions);
-#endif
-
     while (OptionProcessing < NumOptions)
     {
         x_pos = StretchX(REDEFINE_BINDINGS_X);
-#ifdef PLATFORM_3DS
-        // Push scrolled-out binding rows offscreen rather than skipping loop logic that updates flags.
-        x_pos = StretchX(PORT_REDEFINE_BINDINGS_X);
-        if (OptionProcessing < FirstRow || OptionProcessing >= FirstRow + PORT_REDEFINE_ROWS)
-            CurrentYPos = -RsGlobal.screenHeight;
-        else
-            CurrentYPos = StretchY(StartingYPos + (OptionProcessing - FirstRow) * NewLineSize);
-#endif
         char *NoOptionSetText;
         UInt32 TimeForFlash = 1500;  // unused: libGTASA's DWARF (1073, const 1500)
         int OptionOrderToDisplay = FIRST;
@@ -2689,28 +2634,14 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos, bool bOppositeScreen
         {
             Int16 TopBox = StartingYPos + ListSelection * NewLineSize + 1;
 
-#ifdef PLATFORM_3DS
-            TopBox = StartingYPos + (ListSelection - FirstRow) * NewLineSize + PORT_REDEFINE_BAR_TOP;
-            CSprite2d::DrawRect(CRect(StretchX(PORT_REDEFINE_BINDINGS_X - 10.0f), StretchY(TopBox),
-                                      StretchX(PORT_REDEFINE_SCROLL_X - 4.0f), StretchY(TopBox + NewLineSize)),
-                                CRGBA(172, 203, 241, 255));
-#else
             CSprite2d::DrawRect(CRect(StretchX(260.0f), StretchY(TopBox), RsGlobal.screenWidth - StretchX(20.0f),
                                       StretchY(TopBox + 10)),
                                 CRGBA(172, 203, 241, 255));
-#endif
             CFont::SetColor(CRGBA(255, 255, 255, 255));
-#ifdef PLATFORM_3DS
-            // Use black text because white bindings are unreadable over the light highlight bar.
-            CFont::SetColor(CRGBA(0, 0, 0, 255));
-#endif
         }
 
         CFont::SetOrientation(FO_LEFT);
         CFont::SetScale(StretchX(0.3f), StretchY(0.6f));
-#ifdef PLATFORM_3DS
-        CFont::SetScale(StretchX(PORT_REDEFINE_BINDING_SCALE_X), StretchY(PORT_REDEFINE_SCALE_Y));
-#endif
         CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
         CFont::SetWrapx(RsGlobal.screenWidth + StretchX(100.0f));
 
@@ -2726,19 +2657,10 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos, bool bOppositeScreen
 
             if (ControllerActionText)
             {
-#ifdef PLATFORM_3DS
-                PortFrontendRedefineFit(ControllerActionText, StretchX(PORT_REDEFINE_BINDING_SCALE_X),
-                                        StretchY(PORT_REDEFINE_SCALE_Y),
-                                        StretchX(PORT_REDEFINE_BINDINGS_X + PORT_REDEFINE_BINDING_WIDTH) - x_pos);
-#endif
                 if (!bOppositeScreen)
                     CFont::PrintString(x_pos, CurrentYPos, ControllerActionText);
 
-#ifdef PLATFORM_3DS
-                x_pos += CFont::GetStringWidth(ControllerActionText, true, false) + StretchX(10.0f);
-#else
                 x_pos += StretchX(REDEFINE_COLUMN_WIDTH);
-#endif
             }
         }
 
@@ -2755,11 +2677,7 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos, bool bOppositeScreen
             }
             else if (NumOfOptionsFoundWithOrder == 0)
             {
-#ifdef PLATFORM_3DS
-                // Leave menu exit unblocked because controls are read-only on 3DS.
-#else
                 MenuIsAbleToQuit = false;
-#endif
 
                 if (ListSelection != OptionProcessing)
                 {
@@ -2802,29 +2720,22 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos, bool bOppositeScreen
                         CFont::PrintString(x_pos, CurrentYPos, NoOptionSetText);
                 }
 
-#ifndef PLATFORM_3DS
                 if (!m_DeleteAllBoundControls)
                     DisplayHelperText((char *)"FET_RIG");
                 else
                     DisplayHelperText((char *)"FET_CIG");
-#endif
 
                 CanBeDefined = true;
             }
             else
             {
-#ifndef PLATFORM_3DS
-                // Omit the clear-binding prompt because 3DS controls cannot be rebound.
                 DisplayHelperText((char *)"FET_CIG");
-#endif
                 CanBeDefined = false;
                 m_DeleteAllBoundControls = false;
             }
         }
-#ifndef PLATFORM_3DS
         else if (OptionProcessing == ListSelection)
             DisplayHelperText((char *)"FET_EIG");
-#endif
 
         OptionProcessing++;
 
@@ -2853,19 +2764,11 @@ void CMenuManager::RedefineScreenUserInput(bool8 *EnterMenuOption, bool8 *GoBack
                 max_list_items = NUM_REDEFINE_FOOT_ACTIONS;
             break;
         case REDEFINE_CAR:
-#ifdef PLATFORM_3DS
-            max_list_items = PORT_REDEFINE_CAR_ACTIONS;
-#else
             max_list_items = NUM_REDEFINE_CAR_ACTIONS;
-#endif
             break;
         }
     }
 
-#ifdef PLATFORM_3DS
-    // Disable control rebinding and clearing because 3DS bindings come from fixed port tables.
-    JustExitedRedefine = false;
-#else
     if ((CPad::GetPad(0)->GetReturnJustDown() && m_field30 < 0) || CPad::GetPad(0)->ButtonCrossJustDown())
     {
         DisplayTheMouse = false;
@@ -2882,7 +2785,6 @@ void CMenuManager::RedefineScreenUserInput(bool8 *EnterMenuOption, bool8 *GoBack
     }
     else
         JustExitedRedefine = false;
-#endif
 
     static UInt32 LastPressed;
 
@@ -2958,15 +2860,6 @@ void CMenuManager::RedefineScreenUserInput(bool8 *EnterMenuOption, bool8 *GoBack
         DisplayTheMouse = false;
         *GoBackOneMenu = true;
     }
-
-#ifdef PLATFORM_3DS
-    // Map the 3DS B button to cancel and step back one menu screen.
-    if (CPad::GetPad(0)->ButtonCircleJustDown())
-    {
-        DisplayTheMouse = false;
-        *GoBackOneMenu = true;
-    }
-#endif
 
     if (CPad::GetPad(0)->GetLeftMouseButtonJustDown())
     {
@@ -3065,15 +2958,10 @@ void CMenuManager::DrawControllerSetupScreen()
     CFont::SetColor(HudColour.GetRGBA(HUD_COLOUR_LIGHTBLUE));
     CFont::SetOrientation(FO_RIGHT);
 
-#ifdef PLATFORM_3DS
-    AsciiToGxtChar("New 3DS", gGxtString);
-    CFont::PrintString(RsGlobal.screenWidth - StretchX(48.0f), StretchY(11.0f), gGxtString);
-#else
     if (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD)
         CFont::PrintString(RsGlobal.screenWidth - StretchX(48.0f), StretchY(11.0f), TheText.Get("FET_SCN"));
     else
         CFont::PrintString(RsGlobal.screenWidth - StretchX(48.0f), StretchY(11.0f), TheText.Get("FET_CCN"));
-#endif
 
     CFont::SetOrientation(FO_LEFT);
 
@@ -3098,17 +2986,6 @@ void CMenuManager::DrawControllerSetupScreen()
     CSprite2d::DrawRect(CRect(StretchX(20.0f), StretchY(50.0f), RsGlobal.screenWidth - StretchX(20.0f),
                               RsGlobal.screenHeight - StretchY(50.0f)),
                         CRGBA(49, 101, 148, 100));
-
-#ifdef PLATFORM_3DS
-    if (PortFrontendDrawControllerSetupBody(
-            this, ControllerList,
-            RedefiningControls == REDEFINE_FOOT ? ControllerActionsAvailableOnFoot : ControllerActionsAvailableInCar,
-            RedefiningControls == REDEFINE_FOOT
-                ? (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD ? NUM_REDEFINE_FOOT_ACTIONS_MOUSE
-                                                                    : NUM_REDEFINE_FOOT_ACTIONS)
-                : PORT_REDEFINE_CAR_ACTIONS))
-        return;
-#endif
 
     uint8 ypos = 0;
 

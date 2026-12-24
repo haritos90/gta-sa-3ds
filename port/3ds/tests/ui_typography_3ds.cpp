@@ -171,9 +171,10 @@ static void CheckNonOverlappingPitches()
     CHECK((96.0f - 1.0f) + 26.0f < 123.0f);
     CHECK(96.0f + 9.0f * 27.0f + 28.0f <= 382.0f);
 
-    // SCR_3DS_STICK_MAP shares the SCR_DISPLAY geometry; the button list is 12 rows of 28 from 74.
-    CHECK(74.0f - 2.0f > titleBottom);
-    CHECK(74.0f + 12.0f * 28.0f < 417.2f);
+    // SCR_3DS_STICK_MAP shares the SCR_DISPLAY geometry; the button page has tabs at 75 and 11 rows of 28 from 102.
+    CHECK(75.0f - 2.0f > titleBottom);
+    CHECK(75.0f - 5.0f + 28.0f <= 102.0f - 2.0f);
+    CHECK(102.0f + 11.0f * 28.0f < 417.2f);
 
     // SCR_DISPLAY_ADVANCED rows (100..280 step 30), Restore Defaults (336), and Back (374) fit cleanly.
     const float gfxLastRowY = 100.0f + 6.0f * 30.0f;

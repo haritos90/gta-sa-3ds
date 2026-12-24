@@ -25,6 +25,8 @@ void PortTestHarnessApplyInput(Port3dsInputState *input, bool *outSkipPress);
 bool PortTestHarnessApplyTouch(int *x, int *y, unsigned touchKey, uint32_t *down, uint32_t *held, uint32_t *up);
 // True while an input script drives the pad without the stored control map.
 bool PortTestHarnessDefaultLayout();
+// Log what the pad does at every change while a script drives the stored control map.
+void PortTestHarnessLogControls(int set, unsigned buttons, const Port3dsMappedState &mapped);
 int PortTestHarnessBottomScreenMode(int persisted);
 int PortTestHarnessTopHudMode(int persisted);
 // True while a script hides the top screen HUD for a shot.
@@ -67,6 +69,7 @@ static inline bool PortTestHarnessDefaultLayout()
 {
     return false;
 }
+static inline void PortTestHarnessLogControls(int, unsigned, const Port3dsMappedState &) {}
 static inline int PortTestHarnessBottomScreenMode(int persisted)
 {
     return persisted;

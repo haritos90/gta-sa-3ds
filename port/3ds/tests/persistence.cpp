@@ -118,9 +118,13 @@ bool RunChild(const char *program, const char *mode)
 Port3dsControlMap RemappedControls()
 {
     Port3dsControlMap map = Port3dsDefaultControlMap();
-    Port3dsAssignButton(&map, PORT3DS_MAP_SELECT_L, PORT3DS_MAP_SELECT);
+    Port3dsAssignResult result;
+    Port3dsAssignInput(&map, PORT3DS_SET_ON_FOOT, PORT3DS_FUNCTION_CROUCH, PORT3DS_BUTTON_SELECT, &result);
+    Port3dsAssignInput(&map, PORT3DS_SET_IN_VEHICLE, PORT3DS_FUNCTION_FIRE, PORT3DS_BUTTON_X | PORT3DS_BUTTON_Y,
+                       &result);
     Port3dsSetStickPreset(&map, PORT3DS_STICKS_SWAPPED);
-    map.inverted[PORT3DS_AXIS_CAMERA_Y] = 1;
+    // Inverted on foot alone.
+    map.inverted[PORT3DS_AXIS_CAMERA_Y] = 1 << PORT3DS_SET_ON_FOOT;
     return map;
 }
 
@@ -196,7 +200,7 @@ int SettingsChild(const char *mode)
                     cpadSens, cstickSens, cstickDeadzone, stickCurve, gyroAim, gyroSens, lockBreak, gyroBias);
             return 1;
         }
-        char text[64] = "";
+        char text[PORT3DS_CONTROL_MAP_TEXT] = "";
         Port3dsControlMap map;
         const Port3dsControlMap expected = RemappedControls();
         if (!PortSettingsGetString("GTA:San Andreas", "ControlMap", text, sizeof(text)) ||
@@ -223,7 +227,7 @@ int SettingsChild(const char *mode)
     }
 
     if (strcmp(mode, "--settings-control-map-invalid") == 0) {
-        char text[64] = "";
+        char text[PORT3DS_CONTROL_MAP_TEXT] = "";
         Port3dsControlMap map;
         if (!PortSettingsGetString("GTA:San Andreas", "ControlMap", text, sizeof(text)) ||
             Port3dsDecodeControlMap(text, &map) ||

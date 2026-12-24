@@ -9,17 +9,6 @@ struct sMenuEntry;
 struct PortCheatKbLayout;
 struct PortCheatKbState;
 
-// Layout constants for the scrollable 400x240 controls list on 3DS.
-#define PORT_REDEFINE_ROWS 14
-#define PORT_REDEFINE_LIST_Y 52
-#define PORT_REDEFINE_LINE 24
-#define PORT_REDEFINE_BAR_TOP 1
-#define PORT_REDEFINE_SCALE_Y 1.35f
-#define PORT_REDEFINE_BINDINGS_X 360.0f
-#define PORT_REDEFINE_BINDING_SCALE_X 0.74f
-#define PORT_REDEFINE_BINDING_WIDTH 240.0f
-#define PORT_REDEFINE_SCROLL_X 610.0f
-
 // Frontend TXD slots that need texture-pool and linear headroom before loading.
 enum PortFrontendTxdKind {
     PORT_FRONTEND_TXD_1,
@@ -86,11 +75,11 @@ void SetGyroSensitivity(int32 level);
 struct PortControlMapCard
 {
     const char *title;
-    char body[192];
-    char warning[128];
+    char body[320];
+    char warning[256];
 };
 
-// Describe one button row, or the active stick axes when selection is negative.
+// Describe one row of the button page, or the active stick axes when selection is negative.
 void PortFrontendDescribeControlMap(int selection, PortControlMapCard *card);
 
 // Shared frontend typography helpers for 3DS menu screens.
@@ -112,10 +101,6 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper);
 // Print the build version in the bottom-left corner of the main menu.
 void PortFrontendDrawVersionLabel(CMenuManager *menu);
 bool8 PortFrontendScanMissionPacks(CMenuManager *menu);
-int PortFrontendRedefineFirst(int selection, int rows);
-void PortFrontendRedefineFit(char *text, float scaleX, float scaleY, float width);
-bool PortFrontendDrawControllerSetupBody(CMenuManager *menu, char *const *controllerList, const int *actions,
-                                         int maxAction);
 void PortFrontendHandleCancelButton(CMenuManager *menu, bool8 *goBackOneMenu);
 
 // Dispatch hooks called from Frontend.cpp.
