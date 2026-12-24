@@ -1870,6 +1870,15 @@ static void CheckMission()
     CHECK(Port3dsParseInputScript("0 carfires 13\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 carfires -1\n", &script) == 1);
 
+    CHECK(Port3dsParseInputScript("0 counters 4\n10 counters 3 0\n20 counters 0\n", &script) == 0);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_COUNTERS && script.steps[0].args[0] == 4 &&
+          script.steps[0].args[1] == 1);
+    CHECK(script.steps[1].args[0] == 3 && script.steps[1].args[1] == 0 && script.steps[2].args[0] == 0);
+    CHECK(Port3dsParseInputScript("0 counters\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 counters 5\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 counters 2 2\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 counters 2 1 1\n", &script) == 1);
+
     CHECK(Port3dsParseInputScript("0 place 2337 -1181 279 1031\n", &script) == 0);
     CHECK(script.steps[0].command == PORT3DS_SCRIPT_PLACE && script.steps[0].args[0] == 2337 &&
           script.steps[0].args[1] == -1181 && script.steps[0].args[2] == 279 && script.steps[0].args[3] == 1031);

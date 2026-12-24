@@ -353,6 +353,10 @@ enum Port3dsScriptCommand
     // - it needs gyroaim 1 or 2, and a target already locked on by the game is left to the game
     // - logs each target, each loss of its health, and the aim twice a second
     PORT3DS_SCRIPT_AIM_GYRO,
+    // counters COUNT [0|1]: show COUNT mission counters (1..4) under a countdown, or end them all with 0:
+    // - every second one is a bar, the others are numbers, and each has a label
+    // - a second 0 leaves the countdown out
+    PORT3DS_SCRIPT_COUNTERS,
 };
 
 // Cue types of the beat window that name a stick direction:
@@ -390,6 +394,12 @@ enum
 enum
 {
     PORT3DS_CAR_FIRES_MAX = 12,
+};
+
+// Mission counters that the game can show at once.
+enum
+{
+    PORT3DS_COUNTERS_MAX = 4,
 };
 
 // Saved game slots that the loadsave command can name.
@@ -470,6 +480,7 @@ struct Port3dsScriptStep
     // airstart: X, Y, Z, H, SPEED
     // fly: X, Y, Z, SPEED, started
     // aimgyro: X, Y, Z in hundredths, SPEED, target kind
+    // counters: COUNT, countdown shown
     int args[6];
     char label[PORT3DS_SCRIPT_LABEL];
 };

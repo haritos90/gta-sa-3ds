@@ -44,6 +44,7 @@ int IsInRange10To15(int n) // real name unknown: named from what it does; nothin
 #include "../Renderer/font.h"
 #ifdef PLATFORM_3DS
 #include "bottom_ui_3ds.h"
+#include "counter_rows_3ds.h"
 #include "crosshair_3ds.h"
 #include "render_hooks_3ds.h"
 #include "render_stage_3ds.h"
@@ -1270,7 +1271,11 @@ void CHud::DrawMissionTimers()
                 {
                     CFont::SetColor(HudColour.GetRGBA(entry.GetColourID()));
 
+#ifdef PLATFORM_3DS
+                    float y = PortCounterRowY(CounterY, SCALE_HUD_Y(HUD_COUNTER_SPACING), i);
+#else
                     float y = CounterY + SCALE_HUD_Y(SCALE_HUD_Y(HUD_COUNTER_SPACING) * i);
+#endif
 
                     if (entry.CounterDisplayMethod != COUNTER_DISPLAY_BAR)
                     {

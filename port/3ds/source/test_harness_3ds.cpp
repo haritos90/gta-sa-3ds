@@ -3831,6 +3831,35 @@ void TestInputEndMission()
     PortDiagEvent("test input: endmission", "ok");
 }
 
+static_assert(PORT3DS_COUNTERS_MAX == NUM_ONSCREEN_COUNTERS, "a counters step fills every counter of the game");
+
+// Show a countdown and a number of mission counters, or end them, as mission scripts do.
+// - their variables lie in the unused end of the main script's space
+void TestInputCounters(int count, bool countdown)
+{
+    static const char *const labels[NUM_ONSCREEN_COUNTERS] = {"GYM1_2", "GYM1_1", "GYM1_4", "GYM1_3"};
+    static const Int32 values[NUM_ONSCREEN_COUNTERS] = {128, 60, 7, 35};
+    const Int32 COUNTDOWN_MS = 5 * 60 * 1000;
+    const UInt32 clock = SIZE_MAIN_SCRIPT - (NUM_ONSCREEN_COUNTERS + 1) * sizeof(Int32);
+    COnscreenTimer &display = CUserDisplay::OnscnTimer;
+    display.ClearClock(clock);
+    if (count && countdown) {
+        *(Int32 *)&CTheScripts::ScriptSpace[clock] = COUNTDOWN_MS;
+        display.AddClock(clock, NULL, true);
+    }
+    for (int i = 0; i < NUM_ONSCREEN_COUNTERS; i++) {
+        const UInt32 variable = clock + (i + 1) * sizeof(Int32);
+        display.ClearCounter(variable);
+        if (i >= count)
+            continue;
+        *(Int32 *)&CTheScripts::ScriptSpace[variable] = values[i];
+        display.AddCounter(variable, i % 2 ? COUNTER_DISPLAY_BAR : COUNTER_DISPLAY_NUMBER, (char *)labels[i], i);
+    }
+    char detail[48];
+    snprintf(detail, sizeof(detail), "count=%d countdown=%d", count, count && countdown ? 1 : 0);
+    PortDiagEvent("test input: counters", detail);
+}
+
 // Enter an interior by entry-exit name and hold script time until arrival.
 void TestInputEnex(CPlayerPed *ped, const Port3dsScriptStep &step)
 {
@@ -5463,6 +5492,9 @@ void TestInputCommandUpdate()
                 TestInputFireTestCjBurn(ped);
             else
                 TestInputFireTestClear(ped);
+            break;
+        case PORT3DS_SCRIPT_COUNTERS:
+            TestInputCounters(step.args[0], step.args[1] != 0);
             break;
         case PORT3DS_SCRIPT_SHOT:
             PortShotTake(testInputName[0] ? testInputName : "run", step.label);

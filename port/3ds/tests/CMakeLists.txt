@@ -691,6 +691,12 @@ set_property(TARGET menu_place_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(menu_place_3ds_test PRIVATE ../include)
 add_test(NAME menu_place_3ds COMMAND menu_place_3ds_test)
 
+# Verify that the rows of the mission counters stand clear of each other and of the texts below
+add_executable(counter_rows_3ds_test counter_rows_3ds.cpp)
+set_property(TARGET counter_rows_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(counter_rows_3ds_test PRIVATE ../include)
+add_test(NAME counter_rows_3ds COMMAND counter_rows_3ds_test)
+
 # Verify that the hints of the rhythm challenges name the D-Pad in every language of the game
 add_executable(rhythm_hint_3ds_test rhythm_hint_3ds.cpp)
 set_property(TARGET rhythm_hint_3ds_test PROPERTY CXX_STANDARD 98)
