@@ -10,7 +10,7 @@ enum {
     PORT_GYRO_FOOT_AND_TURRETS = 1,
     PORT_GYRO_ON_FOOT = 2,
     PORT_GYRO_SENS_MIN = 1,
-    PORT_GYRO_SENS_MAX = 10,
+    PORT_GYRO_SENS_MAX = 20,
     PORT_GYRO_SENS_DEFAULT = 5,
     // Turn of the console that releases a weapon lock-on into free aim.
     PORT_GYRO_LOCK_BREAK_OFF = 0,

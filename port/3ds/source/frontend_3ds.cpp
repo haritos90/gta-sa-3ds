@@ -2201,7 +2201,7 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     case MENUOPT_SLIDER_GYRO_SENS:
     {
         char text[16];
-        sprintf(text, "%d/10", (int)GetGyroSensitivity());
+        sprintf(text, "%d/%d", (int)GetGyroSensitivity(), (int)PORT_GYRO_SENS_MAX);
         AsciiToGxtChar(text, printBuf);
         return printBuf;
     }

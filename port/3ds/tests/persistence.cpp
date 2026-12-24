@@ -160,7 +160,7 @@ int SettingsChild(const char *mode)
         PortSettingsSetInt("GTA:San Andreas", "VehicleCamera", PORT_VEHICLE_CAMERA_FREE_TURRET);
         PortSettingsSetInt("GTA:San Andreas", "FootCamera", PORT_FOOT_CAMERA_FREE);
         PortSettingsSetInt("GTA:San Andreas", "GyroAim", PORT_GYRO_ON_FOOT);
-        PortSettingsSetInt("GTA:San Andreas", "GyroSensitivity", 8);
+        PortSettingsSetInt("GTA:San Andreas", "GyroSensitivity", 15);
         PortSettingsSetInt("GTA:San Andreas", "GyroLockBreak", PORT_GYRO_LOCK_BREAK_LARGE);
         PortSettingsSetString("GTA:San Andreas", "GyroBias", "-167,-118,-237");
         char text[PORT3DS_CONTROL_MAP_TEXT];
@@ -193,7 +193,7 @@ int SettingsChild(const char *mode)
         char gyroBias[48] = {0};
         ok = PortSettingsGetString("GTA:San Andreas", "GyroBias", gyroBias, sizeof(gyroBias)) && ok;
         if (!ok || cpadSens != 75 || cstickSens != 140 || cstickDeadzone != 25 ||
-            stickCurve != PORT_3DS_STICK_CURVE_FINE || gyroAim != PORT_GYRO_ON_FOOT || gyroSens != 8 ||
+            stickCurve != PORT_3DS_STICK_CURVE_FINE || gyroAim != PORT_GYRO_ON_FOOT || gyroSens != 15 ||
             lockBreak != PORT_GYRO_LOCK_BREAK_LARGE || strcmp(gyroBias, "-167,-118,-237") != 0) {
             fprintf(stderr,
                     "controls reload failed: cpad=%d sens=%d dz=%d curve=%d gyro=%d gsens=%d lock=%d gbias=%s\n",

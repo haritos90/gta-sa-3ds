@@ -1707,7 +1707,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_CTRL_GYRO_SENS:
         outDesc->screenTitle = "JOYPAD SETTINGS";
         outDesc->optionTitle = "GYRO SENSITIVITY";
-        outDesc->body = "Adjusts gyroscope aiming responsiveness from 1 to 10, automatically scaled with sniper and camera zoom. Default: 5.";
+        outDesc->body = "Adjusts gyroscope aiming responsiveness from 1 to 20, automatically scaled with sniper and camera zoom. Default: 5.";
         break;
     case PORT_MENU_ITEM_CTRL_GYRO_LOCK_BREAK:
         outDesc->screenTitle = "JOYPAD SETTINGS";

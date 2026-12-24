@@ -944,11 +944,11 @@ void TestSpikeClamp()
 
 void TestSensitivityScaling()
 {
-    const int levels[5] = {0, 1, 5, 10, 20};
-    const float expectedGain[5] = {0.2f, 0.2f, 1.0f, 2.0f, 2.0f};
-    float outputs[5];
+    const int levels[7] = {0, 1, 5, 10, 15, 20, 21};
+    const float expectedGain[7] = {0.2f, 0.2f, 1.0f, 2.0f, 3.0f, 4.0f, 4.0f};
+    float outputs[7];
 
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 7; i++) {
         PortGyroState state;
         PortGyroStateReset(&state);
         state.hardwareEnabled = true;
@@ -965,7 +965,8 @@ void TestSensitivityScaling()
     CHECK(Near(outputs[0], outputs[1], 3e-5f));
     CHECK(Near(outputs[1] * 5.0f, outputs[2], 3e-5f));
     CHECK(Near(outputs[2] * 2.0f, outputs[3], 3e-5f));
-    CHECK(Near(outputs[3], outputs[4], 3e-5f));
+    CHECK(Near(outputs[3] * 2.0f, outputs[5], 3e-5f));
+    CHECK(Near(outputs[5], outputs[6], 3e-5f));
 }
 
 void TestRuntimeFovInvertOverwriteAndIdempotence()
