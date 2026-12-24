@@ -353,6 +353,9 @@ enum Port3dsScriptCommand
     // - it needs gyroaim 1 or 2, and a target already locked on by the game is left to the game
     // - logs each target, each loss of its health, and the aim twice a second
     PORT3DS_SCRIPT_AIM_GYRO,
+    // police 0|1: log what the police has in play every five seconds of game time, or stop:
+    // - counts of cops and law vehicles, pool slots, and frames in which each creation limit held one back
+    PORT3DS_SCRIPT_POLICE,
 };
 
 // Cue types of the beat window that name a stick direction:
@@ -448,6 +451,7 @@ struct Port3dsScriptStep
     // vehcam and footcam: setting
     // doors: locked
     // drivers: on
+    // police: on
     // loadsave: SLOT
     // camfrom: X, Y, Z
     // camlook: X, Y, Z, player
