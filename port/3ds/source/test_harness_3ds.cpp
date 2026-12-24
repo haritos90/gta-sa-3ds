@@ -475,6 +475,7 @@ const uint32 GYRO_AIM_LOG_MS = 500;
 // Camera settings for the run, and the last line about the view.
 bool testViewWatch;
 int testVehicleCameraSaved;
+int testFootCameraSaved;
 uint32 testViewLogged;
 const uint32 VIEW_LOG_MS = 500;
 // Scripted aim on foot by motion sensor:
@@ -962,8 +963,10 @@ void TestInputGyroAimClear()
 // Give the player's camera settings back.
 void TestInputViewClear()
 {
-    if (testViewWatch)
+    if (testViewWatch) {
         PortVehicleCameraSet(testVehicleCameraSaved);
+        PortFootCameraSet(testFootCameraSaved);
+    }
     testViewWatch = false;
 }
 
@@ -4239,8 +4242,10 @@ void TestInputGyroAimLog()
 // Start logging the view, and remember the player's camera settings at the first switch.
 void TestInputViewStart()
 {
-    if (!testViewWatch)
+    if (!testViewWatch) {
         testVehicleCameraSaved = PortVehicleCameraGet();
+        testFootCameraSaved = PortFootCameraGet();
+    }
     testViewWatch = true;
     testViewLogged = CTimer::GetTimeInMilliseconds();
 }
@@ -4253,6 +4258,14 @@ void TestInputVehicleCamera(int value)
     char detail[8];
     snprintf(detail, sizeof(detail), "%d", value);
     PortDiagEvent("test input: vehcam", detail);
+}
+
+// Switch the camera on foot for this run only.
+void TestInputFootCamera(int value)
+{
+    TestInputViewStart();
+    PortFootCameraSet(value);
+    PortDiagEvent("test input: footcam", value ? "1" : "0");
 }
 
 // Log the view, the body below it and a gun in degrees, all as directions in the world.
@@ -4274,8 +4287,8 @@ void TestInputViewLog(CPlayerPed *ped)
     const CVector &at = body->GetPosition();
     char detail[200];
     snprintf(detail, sizeof(detail),
-             "model=%d vehcam=%d mode=%d view=%.2f,%.2f body=%.2f gun=%.2f,%.2f away=%.2f speed=%.1f at %.0f,%.0f,%.0f",
-             (int)body->GetModelIndex(), PortVehicleCameraGet(), (int)camera.Mode,
+             "model=%d vehcam=%d footcam=%d mode=%d view=%.2f,%.2f body=%.2f gun=%.2f,%.2f away=%.2f speed=%.1f at %.0f,%.0f,%.0f",
+             (int)body->GetModelIndex(), PortVehicleCameraGet(), PortFootCameraGet(), (int)camera.Mode,
              atan2f(-camera.Front.x, camera.Front.y) * 180.0f / PI,
              asinf(MAX(-1.0f, MIN(1.0f, camera.Front.z))) * 180.0f / PI, heading * 180.0f / PI,
              atan2f(sinf(gun), cosf(gun)) * 180.0f / PI, elevation * 180.0f / PI,
@@ -5518,6 +5531,9 @@ void TestInputCommandUpdate()
             break;
         case PORT3DS_SCRIPT_VEHICLE_CAMERA:
             TestInputVehicleCamera(step.args[0]);
+            break;
+        case PORT3DS_SCRIPT_FOOT_CAMERA:
+            TestInputFootCamera(step.args[0]);
             break;
         case PORT3DS_SCRIPT_AIM_GYRO:
             TestInputAimGyro(step);

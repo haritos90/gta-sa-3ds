@@ -154,6 +154,7 @@ int SettingsChild(const char *mode)
         PortSettingsSetInt("GTA:San Andreas", "CStickDeadzone", 25);
         PortSettingsSetInt("GTA:San Andreas", "StickCurve", PORT_3DS_STICK_CURVE_FINE);
         PortSettingsSetInt("GTA:San Andreas", "VehicleCamera", PORT_VEHICLE_CAMERA_FREE_TURRET);
+        PortSettingsSetInt("GTA:San Andreas", "FootCamera", PORT_FOOT_CAMERA_FREE);
         PortSettingsSetInt("GTA:San Andreas", "GyroAim", PORT_GYRO_ON_FOOT);
         PortSettingsSetInt("GTA:San Andreas", "GyroSensitivity", 8);
         PortSettingsSetInt("GTA:San Andreas", "GyroLockBreak", PORT_GYRO_LOCK_BREAK_LARGE);
@@ -182,7 +183,9 @@ int SettingsChild(const char *mode)
         ok = PortSettingsGetInt("GTA:San Andreas", "GyroLockBreak", &lockBreak) && ok;
         int vehicleCamera = -1;
         ok = PortSettingsGetInt("GTA:San Andreas", "VehicleCamera", &vehicleCamera) && ok;
-        ok = vehicleCamera == PORT_VEHICLE_CAMERA_FREE_TURRET && ok;
+        int footCamera = -1;
+        ok = PortSettingsGetInt("GTA:San Andreas", "FootCamera", &footCamera) && ok;
+        ok = vehicleCamera == PORT_VEHICLE_CAMERA_FREE_TURRET && footCamera == PORT_FOOT_CAMERA_FREE && ok;
         char gyroBias[48] = {0};
         ok = PortSettingsGetString("GTA:San Andreas", "GyroBias", gyroBias, sizeof(gyroBias)) && ok;
         if (!ok || cpadSens != 75 || cstickSens != 140 || cstickDeadzone != 25 ||
@@ -513,7 +516,7 @@ void CheckGalleryAndControlsSettings(const char *program)
     // Verify all 3DS control settings map into the [Controls] section.
     const char *controlKeys[] = {
         "CirclePadSensitivity", "CStickSensitivity", "CStickDeadzone", "StickCurve", "GyroAim", "GyroSensitivity",
-        "GyroLockBreak", "GyroBias", "VehicleCamera",
+        "GyroLockBreak", "GyroBias", "VehicleCamera", "FootCamera",
         "ControlMap",
     };
     for (size_t i = 0; i < sizeof(controlKeys) / sizeof(controlKeys[0]); i++) {
@@ -550,6 +553,7 @@ void CheckGalleryAndControlsSettings(const char *program)
         CHECK(doc.Get("Controls", "CStickDeadzone", &val) && val == "15");
         CHECK(doc.Get("Controls", "StickCurve", &val) && val == "1");
         CHECK(doc.Get("Controls", "VehicleCamera", &val) && val == "0");
+        CHECK(doc.Get("Controls", "FootCamera", &val) && val == "0");
         CHECK(doc.Get("Controls", "GyroAim", &val) && val == "0");
         CHECK(doc.Get("Controls", "GyroSensitivity", &val) && val == "5");
         CHECK(doc.Get("Controls", "GyroLockBreak", &val) && val == "2");
@@ -578,6 +582,12 @@ void CheckGalleryAndControlsSettings(const char *program)
             CHECK(WriteWholeFile(target, ini.c_str(), ini.size()));
             CHECK(RunChild(program, ("--settings-choice=" + key + choiceValues[j][1]).c_str()));
         }
+    }
+    static const char *const footValues[][2] = {{"0", "0"}, {"1", "1"}, {"2", "none"}, {"-1", "none"}};
+    for (size_t i = 0; i < sizeof(footValues) / sizeof(footValues[0]); i++) {
+        const std::string ini = std::string("[Controls]\nFootCamera=") + footValues[i][0] + "\n";
+        CHECK(WriteWholeFile(target, ini.c_str(), ini.size()));
+        CHECK(RunChild(program, (std::string("--settings-choice=FootCamera=") + footValues[i][1]).c_str()));
     }
 
     // Verify low out-of-range values clamp and invalid GyroAim falls back to default.

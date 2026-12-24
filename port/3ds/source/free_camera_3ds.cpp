@@ -3,6 +3,7 @@
 namespace {
 
 int vehicleCamera = PORT_VEHICLE_CAMERA_AUTO;
+int footCamera = PORT_FOOT_CAMERA_AUTO;
 
 }  // namespace
 
@@ -35,4 +36,24 @@ bool PortVehicleCameraIsFree(unsigned traits)
     if (traits & (PORT_CAMERA_VEHICLE_USES_STICK | PORT_CAMERA_VEHICLE_AEROPLANE))
         return false;
     return vehicleCamera == PORT_VEHICLE_CAMERA_FREE || (traits & PORT_CAMERA_VEHICLE_TURRET) != 0;
+}
+
+int PortFootCameraSanitize(int value)
+{
+    return value == PORT_FOOT_CAMERA_FREE ? PORT_FOOT_CAMERA_FREE : PORT_FOOT_CAMERA_AUTO;
+}
+
+void PortFootCameraSet(int value)
+{
+    footCamera = PortFootCameraSanitize(value);
+}
+
+int PortFootCameraGet()
+{
+    return footCamera;
+}
+
+bool PortFootCameraIsFree(unsigned moves)
+{
+    return footCamera == PORT_FOOT_CAMERA_FREE && moves == 0;
 }

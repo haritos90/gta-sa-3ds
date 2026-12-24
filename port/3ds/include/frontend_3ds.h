@@ -75,6 +75,8 @@ int32 GetStickCurve();
 void SetStickCurve(int32 mode);
 int32 GetVehicleCamera();
 void SetVehicleCamera(int32 value);
+int32 GetFootCamera();
+void SetFootCamera(int32 value);
 int32 GetGyroAimMode();
 void SetGyroAimMode(int32 mode);
 int32 GetGyroSensitivity();

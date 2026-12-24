@@ -1705,6 +1705,11 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->optionTitle = "VEHICLE CAMERA";
         outDesc->body = "Auto: the view swings back behind the vehicle. Free: it stays where the camera stick points it, except in planes and vehicles with parts on that stick. Free: Tank: only in the Rhino, fire truck, and SWAT tank. Default: Auto.";
         break;
+    case PORT_MENU_ITEM_CTRL_FOOT_CAMERA:
+        outDesc->screenTitle = "JOYPAD SETTINGS";
+        outDesc->optionTitle = "ON-FOOT CAMERA";
+        outDesc->body = "Auto: the view turns after CJ as he walks. Free: it stays where the camera stick points it, and Center Camera still brings it behind him. Swimming, climbing, and flying stay automatic. Default: Auto.";
+        break;
     case PORT_MENU_ITEM_CTRL_GYRO_AIM:
         outDesc->screenTitle = "JOYPAD SETTINGS";
         outDesc->optionTitle = "GYRO AIM";

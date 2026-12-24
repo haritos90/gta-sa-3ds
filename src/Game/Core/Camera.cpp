@@ -126,8 +126,10 @@ static inline bool PortIsTurretVehicle(const CVehicle *pVehicle)
     return modelIndex == MODEL_RHINO || modelIndex == MODEL_FIRETRUK || modelIndex == MODEL_SWATVAN;
 }
 
-// Target of the last chase camera frame, from which a free view travels on with the vehicle.
+// Target of the last follow camera frame, from which a free view travels on with it.
 static CVector gFreeViewTarget;
+// Direction the centre button turns a free view on foot to.
+static float gFreeViewCentreBeta;
 
 // Check whether the camera setting leaves the chase view of a vehicle to the camera stick alone.
 static bool PortVehicleViewIsFree(const CVehicle *pVehicle)
@@ -160,6 +162,21 @@ bool PortFreeViewAimsGun(CAutomobile *pCar, CVector *pFront)
                       CMaths::Sin(cam.Alpha));
     pCar->GunOrientation -= DotProduct(pCar->GetTurnSpeed(), pCar->GetMatrix().GetUp()) * CTimer::GetTimeStep();
     return true;
+}
+
+// Check whether the camera setting leaves the view on foot to the camera stick alone.
+static bool PortFootViewIsFree(const CPed *pPed)
+{
+    unsigned moves = 0;
+    if (pPed->GetPedIntelligence()->GetTaskSwim())
+        moves |= PORT_CAMERA_FOOT_SWIMS;
+    if (pPed->GetPedIntelligence()->GetTaskJetPack())
+        moves |= PORT_CAMERA_FOOT_JETPACK;
+    if (pPed->GetPedIntelligence()->GetTaskClimb())
+        moves |= PORT_CAMERA_FOOT_CLIMBS;
+    if (pPed->GetPedIntelligence()->GetUsingParachute())
+        moves |= PORT_CAMERA_FOOT_PARACHUTE;
+    return PortFootCameraIsFree(moves);
 }
 
 // Consume the pending gyroscope delta for a player's turret that follows the chase camera.
@@ -11885,6 +11902,12 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
 
     vecTargetCoords.z += PEDCAM_SET[nType].fTargetOffsetZ;
     float fFollowDist = MAX(fCamDistance, fMinFollowDist);
+#ifdef PLATFORM_3DS
+    const bool bFreeView = PortFootViewIsFree(pPed);
+    // The trail moves along with the player, so it keeps its direction in the world.
+    if (bFreeView)
+        m_aTargetHistoryPos[0] += vecTargetCoords - gFreeViewTarget;
+#endif
 
     if (ResetStatics || TheCamera.m_bCamDirectlyBehind || TheCamera.m_bCamDirectlyInFront || bScriptSetAngles)
     {
@@ -11945,7 +11968,11 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
 
         CPad::GetPad(0)->ClearMouseHistory();
     }
-    else if (pPed->m_pGroundPhysical)
+    else if (
+#ifdef PLATFORM_3DS
+        !bFreeView &&
+#endif
+        pPed->m_pGroundPhysical)
     {
         if ((pPed->m_pGroundPhysical->GetIsTypeVehicle() &&
              ((CVehicle *)pPed->m_pGroundPhysical)->GetVehicleType() == VEHICLE_TYPE_TRAIN) ||
@@ -11965,6 +11992,10 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
     Front = vecTargetCoords - m_aTargetHistoryPos[0];
     Front.Normalise();
     float fTempLength = (vecTargetCoords - m_aTargetHistoryPos[1]).Magnitude();
+#ifdef PLATFORM_3DS
+    if (bFreeView)
+        fTempLength = fCamDistance;
+#endif
     if (fTempLength < fCamDistance && fCamDistance > PEDCAM_SET[nType].fMinDist)
         fCamDistance = MAX(fMinDistance, fTempLength);
 
@@ -11985,10 +12016,28 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
         gForceCamBehindPlayer = true;
     else if (gForceCamBehindPlayer)
     {
-        if (pPed->GetMoveSpeed().MagnitudeSqr() > 0.001f || CMaths::Abs(fHeadingBeta - fTargetBeta) < 0.01f ||
+#ifdef PLATFORM_3DS
+        // A free view completes the turn to where the player faced at the press, even if he runs on.
+        const bool bRunsOn = !bFreeView && pPed->GetMoveSpeed().MagnitudeSqr() > 0.001f;
+        if (bFreeView)
+        {
+            fHeadingBeta = gFreeViewCentreBeta;
+            if (fHeadingBeta - fTargetBeta > PI)
+                fHeadingBeta -= TWOPI;
+            else if (fHeadingBeta - fTargetBeta < -PI)
+                fHeadingBeta += TWOPI;
+        }
+#else
+        const bool bRunsOn = pPed->GetMoveSpeed().MagnitudeSqr() > 0.001f;
+#endif
+        if (bRunsOn || CMaths::Abs(fHeadingBeta - fTargetBeta) < 0.01f ||
             pPad->AimWeaponLeftRight(pPed) || pPad->AimWeaponUpDown(pPed))
             gForceCamBehindPlayer = false;
     }
+#ifdef PLATFORM_3DS
+    if (pPad->GetForceCameraBehindPlayer())
+        gFreeViewCentreBeta = fHeadingBeta;
+#endif
 
     static float HEADING_TOWARD_PLAYER_BETA_LIMIT = DEGTORAD(170.0f);
     if (CMaths::Abs(fHeadingBeta - fTargetBeta) < HEADING_TOWARD_PLAYER_BETA_LIMIT || gForceCamBehindPlayer ||
@@ -12027,6 +12076,11 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
         else if (fTargetDiff < -fDiffCap)
             fTargetDiff = -fDiffCap;
     }
+#ifdef PLATFORM_3DS
+    // Walking never swings a free view, only the centre button does.
+    if (bFreeView && !gForceCamBehindPlayer)
+        fTargetDiff = 0.0f;
+#endif
 
     fTargetBeta += fTargetDiff;
 
@@ -12048,7 +12102,11 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
     float fTargetAlpha = CMaths::ASin(CLAMP(Front.z, -1.0f, 1.0f));
     static float HEADING_TOWARD_PLAYER_FOR_ALPHA = HALFPI;
     static float HEADING_TOWARD_PLAYER_ALPHA_MAX = 0.34906587f;
-    if (CMaths::Abs(fHeadingBeta - fTargetBeta) > HEADING_TOWARD_PLAYER_FOR_ALPHA &&
+    if (
+#ifdef PLATFORM_3DS
+        !bFreeView &&
+#endif
+        CMaths::Abs(fHeadingBeta - fTargetBeta) > HEADING_TOWARD_PLAYER_FOR_ALPHA &&
         pPed->GetMoveSpeed().MagnitudeSqr() > 0.002f)
     {
         float fAlphaLimit = CMaths::Abs(fHeadingBeta - fTargetBeta);
@@ -12359,6 +12417,9 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
 
     VecTrunc(&Source, 4);
 
+#ifdef PLATFORM_3DS
+    gFreeViewTarget = vecTargetCoords;
+#endif
     fTargetAlpha += fCamAlpha;
     m_aTargetHistoryPos[0] = vecTargetCoords - fFollowDist * CVector(-CMaths::Cos(Beta) * CMaths::Cos(fTargetAlpha),
                                                                      -CMaths::Sin(Beta) * CMaths::Cos(fTargetAlpha),
@@ -12412,7 +12473,12 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
     GetVectorsReadyForRW();
 
     bool bProcessedIdleCam = false;  // unused: libGTASA's DWARF (3901, const 0)
-    if (!nType && TheCamera.WhoIsInControlOfTheCamera != SCRIPT_CAM_CONTROL && pPed->GetIsStanding() &&
+    if (
+#ifdef PLATFORM_3DS
+        // The idle scenes would move the view of a player who only stands.
+        !bFreeView &&
+#endif
+        !nType && TheCamera.WhoIsInControlOfTheCamera != SCRIPT_CAM_CONTROL && pPed->GetIsStanding() &&
         !CGameLogic::IsCoopGameGoingOn() && !TheCamera.m_bFOVScript && !TheCamera.m_bVectorMoveScript &&
         !TheCamera.m_bVectorTrackScript && pPed->GetMoveSpeed().MagnitudeSqr() <= 0.0001f)
         gIdleCam.Process();

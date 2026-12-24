@@ -65,12 +65,38 @@ void TestVehicleDecision()
     PortVehicleCameraSet(PORT_VEHICLE_CAMERA_AUTO);
 }
 
+void TestFoot()
+{
+    CHECK(PortFootCameraGet() == PORT_FOOT_CAMERA_AUTO);
+    CHECK(PORT_FOOT_CAMERA_AUTO == 0 && PORT_FOOT_CAMERA_FREE == 1 && PORT_FOOT_CAMERA_COUNT == 2);
+    for (int value = -2; value <= 3; value++) {
+        PortFootCameraSet(PORT_FOOT_CAMERA_FREE);
+        PortFootCameraSet(value);
+        CHECK(PortFootCameraGet() == (value == 1 ? PORT_FOOT_CAMERA_FREE : PORT_FOOT_CAMERA_AUTO));
+    }
+    PortFootCameraSet(PORT_FOOT_CAMERA_AUTO);
+    for (unsigned moves = 0; moves < 16; moves++)
+        CHECK(!PortFootCameraIsFree(moves));
+    // Swimming, flying, climbing and falling under a parachute keep the automatic view.
+    PortFootCameraSet(PORT_FOOT_CAMERA_FREE);
+    CHECK(PortFootCameraIsFree(0));
+    for (unsigned moves = 1; moves < 16; moves++)
+        CHECK(!PortFootCameraIsFree(moves));
+    // The two settings stay apart.
+    CHECK(PortVehicleCameraGet() == PORT_VEHICLE_CAMERA_AUTO && !PortVehicleCameraIsFree(CAR));
+    PortFootCameraSet(PORT_FOOT_CAMERA_AUTO);
+    PortVehicleCameraSet(PORT_VEHICLE_CAMERA_FREE);
+    CHECK(!PortFootCameraIsFree(0));
+    PortVehicleCameraSet(PORT_VEHICLE_CAMERA_AUTO);
+}
+
 }  // namespace
 
 int main()
 {
     TestVehicleValues();
     TestVehicleDecision();
+    TestFoot();
     if (failures == 0)
         printf("free camera: all checks passed\n");
     return failures == 0 ? 0 : 1;

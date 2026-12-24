@@ -213,6 +213,7 @@ const CommandName commandNames[] = {
     {"cue", PORT3DS_SCRIPT_CUE},
     {"gyroaim", PORT3DS_SCRIPT_GYRO_AIM},
     {"vehcam", PORT3DS_SCRIPT_VEHICLE_CAMERA},
+    {"footcam", PORT3DS_SCRIPT_FOOT_CAMERA},
     {"airstart", PORT3DS_SCRIPT_AIR_START},
     {"fly", PORT3DS_SCRIPT_FLY},
     {"doors", PORT3DS_SCRIPT_DOORS},
@@ -988,6 +989,7 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
             return false;
         break;
     case PORT3DS_SCRIPT_CUTSCENES:
+    case PORT3DS_SCRIPT_FOOT_CAMERA:
     case PORT3DS_SCRIPT_GYRO_SENSOR:
     case PORT3DS_SCRIPT_DOORS:
     case PORT3DS_SCRIPT_DRIVERS:

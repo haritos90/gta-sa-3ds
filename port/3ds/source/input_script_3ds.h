@@ -322,6 +322,8 @@ enum Port3dsScriptCommand
     // - 0 is automatic, 1 is free, 2 is free in turret vehicles only
     // - from then on logs the view, the vehicle and its gun twice a second
     PORT3DS_SCRIPT_VEHICLE_CAMERA,
+    // footcam 0|1: the same for the camera on foot, 0 is automatic and 1 is free.
+    PORT3DS_SCRIPT_FOOT_CAMERA,
     // airstart X Y Z H SPEED: move the player's plane to a point in the air:
     // - level, facing H and moving ahead at SPEED metres per second
     PORT3DS_SCRIPT_AIR_START,
@@ -439,7 +441,7 @@ struct Port3dsScriptStep
     // gyrosensor: on
     // locktest: lock release setting, or -1 to clear
     // gyroaim: mode
-    // vehcam: setting
+    // vehcam and footcam: setting
     // doors: locked
     // drivers: on
     // loadsave: SLOT

@@ -27,6 +27,25 @@ enum
     PORT_CAMERA_VEHICLE_AEROPLANE = 8
 };
 
+// Stored values of the camera setting on foot.
+enum
+{
+    // The view swings round toward the player's heading as he walks.
+    PORT_FOOT_CAMERA_AUTO,
+    // Only the camera stick turns the view.
+    PORT_FOOT_CAMERA_FREE,
+    PORT_FOOT_CAMERA_COUNT
+};
+
+// Moves off the ground whose view follows the player with either value.
+enum
+{
+    PORT_CAMERA_FOOT_SWIMS = 1,
+    PORT_CAMERA_FOOT_JETPACK = 2,
+    PORT_CAMERA_FOOT_CLIMBS = 4,
+    PORT_CAMERA_FOOT_PARACHUTE = 8
+};
+
 int PortVehicleCameraSanitize(int value);
 int PortVehicleCameraNext(int value, int leftRight);
 void PortVehicleCameraSet(int value);
@@ -39,5 +58,12 @@ bool PortVehicleCameraIsFree(unsigned traits);
 // - the front is the held view, so a glance behind or sideways leaves the gun alone
 // - the turn of the hull is taken out of the gun's angle, which may outrun the turret's own speed
 bool PortFreeViewAimsGun(CAutomobile *pCar, CVector *pFront);
+
+int PortFootCameraSanitize(int value);
+void PortFootCameraSet(int value);
+int PortFootCameraGet();
+
+// Decide the same for the view behind the player on foot, given his moves of the second kind.
+bool PortFootCameraIsFree(unsigned moves);
 
 #endif
