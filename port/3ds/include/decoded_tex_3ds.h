@@ -76,7 +76,7 @@ inline uint32_t PortDecodedTexPoolDemand(uint32_t imageBytes, bool cacheActive)
     return (uint32_t)scaled;
 }
 
-// Return true when the pre-converted texture cache is open and active.
+// Return true when the pre-converted texture cache is open, active and complete.
 bool PortTexCacheIsActive();
 
 #endif

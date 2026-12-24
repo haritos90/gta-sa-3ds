@@ -97,6 +97,7 @@ In this guide, `sdmc:/` means the root of the Nintendo 3DS SD card (for example 
 - **Windows SmartScreen ("Windows protected your PC"):** Select **More info**, then **Run anyway**. Also ensure the `.zip` archive was extracted via **Extract All...** before launching `texcache-convert.exe`.
 - **macOS Gatekeeper ("cannot be opened" or "unidentified developer"):** Run `xattr -d com.apple.quarantine ./texcache-convert` and `chmod +x ./texcache-convert` in Terminal inside the extracted folder.
 - **Windows Command Prompt appears stuck mid-conversion:** On older Windows console hosts where QuickEdit mode pauses output when clicking inside the window (the title bar begins with `Select`), press `Enter` or `Esc` to resume output.
+- **The console reports an incomplete texture cache at launch:** The copy to the SD card stopped early. Copy `textures.cache` again and compare the size of the copy with the original file. Until then the game stays playable and reads the missing textures from the game files, which loads slower.
 - **Low disk space error:** Free at least `750 MiB` on the local drive holding the output folder before starting conversion, and generate `textures.cache` on the computer's local drive before copying it to the SD card.
 
 </details>

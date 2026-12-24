@@ -1,6 +1,8 @@
 #ifndef GTASA_3DS_TEXCACHE_GENERATE_3DS_H
 #define GTASA_3DS_TEXCACHE_GENERATE_3DS_H
 
+#include <stdint.h>
+
 // Return the active texture cache file path on SD:
 // - user/textures.cache under the texcache-test switch
 const char *PortTexCachePath();
@@ -13,6 +15,10 @@ enum PortTexCachePlanResult {
 
 // Fast read-only plan/open before RW init
 PortTexCachePlanResult PortTexCachePlan();
+
+// Return the usable bytes of a cache whose copy stopped early, else 0:
+// - known once PortTexCachePlan has run
+uint64_t PortTexCacheCopiedBytes();
 
 // Runs conversion or modal notice after rsCAMERASIZE
 // - false: exit requested meanwhile, the game must end

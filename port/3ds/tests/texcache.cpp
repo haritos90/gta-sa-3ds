@@ -1,11 +1,16 @@
 #include "texcache.h"
+#include "texcache_generate.h"
 
 #include "rg_etc1.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
+#ifdef _WIN32
+#include <direct.h>
+#endif
 
 #include <string>
 #include <vector>
@@ -13,6 +18,7 @@
 namespace {
 
 int failures;
+std::string workDir;
 
 #define CHECK(condition)                                                                                               \
     do {                                                                                                               \
@@ -979,10 +985,226 @@ void TestMipPolicy()
     CHECK(TexCache::CachedMipLevels(4, 4, "authored", false, false, true) == 4);
 }
 
+void TestCheckDictionary()
+{
+    Bytes txd = BuildTxd(SampleStructs());
+    TexCache::Buffer native;
+    CHECK(TexCache::ConvertDictionary(&txd[0], txd.size(), &native, NULL, NULL) == TexCache::OK);
+    Bytes whole(native.Data(), native.Data() + native.Size());
+    whole.resize((whole.size() + TexCache::SECTOR_BYTES - 1) / TexCache::SECTOR_BYTES * TexCache::SECTOR_BYTES);
+    CHECK(TexCache::CheckDictionary(&whole[0], whole.size()) == TexCache::OK);
+    CHECK(TexCache::CheckDictionary(&whole[0], 0) != TexCache::OK);
+    // Blank from any place on: also inside the pixels of the last texture
+    // - the last header may end in zeros, so its first bytes count
+    for (size_t length = 0; length < native.Size() - 12; length++) {
+        Bytes blank = whole;
+        memset(&blank[length], 0, blank.size() - length);
+        CHECK(TexCache::CheckDictionary(&blank[0], blank.size()) != TexCache::OK);
+    }
+    // A source dictionary is no cache entry
+    CHECK(TexCache::CheckDictionary(&txd[0], txd.size()) != TexCache::OK);
+}
+
+void MakeDirectory(const std::string &path)
+{
+#ifdef _WIN32
+    _mkdir(path.c_str());
+#else
+    mkdir(path.c_str(), 0755);
+#endif
+}
+
+void WriteFile(const std::string &path, const Bytes &bytes)
+{
+    FILE *file = fopen(path.c_str(), "wb");
+    CHECK(file != NULL);
+    if (!file)
+        return;
+    CHECK(bytes.empty() || fwrite(&bytes[0], 1, bytes.size(), file) == bytes.size());
+    fclose(file);
+}
+
+Bytes ReadFile(const std::string &path)
+{
+    Bytes bytes;
+    FILE *file = fopen(path.c_str(), "rb");
+    CHECK(file != NULL);
+    for (int value; file && (value = fgetc(file)) != EOF;)
+        bytes.push_back((uint8_t)value);
+    if (file)
+        fclose(file);
+    return bytes;
+}
+
+Bytes BuildArchive(unsigned count)
+{
+    Bytes txd = BuildTxd(SampleStructs());
+    const uint32_t sectors = (uint32_t)((txd.size() + TexCache::SECTOR_BYTES - 1) / TexCache::SECTOR_BYTES);
+    Bytes archive;
+    const char magic[] = "VER2";
+    archive.insert(archive.end(), magic, magic + 4);
+    Put32(archive, count);
+    for (unsigned i = 0; i < count; i++) {
+        Put32(archive, 1 + i * sectors);
+        Put16(archive, (uint16_t)sectors);
+        Put16(archive, 0);
+        char name[24];
+        memset(name, 0, sizeof(name));
+        snprintf(name, sizeof(name), "entry%u.txd", i);
+        archive.insert(archive.end(), name, name + sizeof(name));
+    }
+    archive.resize(TexCache::SECTOR_BYTES);
+    for (unsigned i = 0; i < count; i++) {
+        archive.insert(archive.end(), txd.begin(), txd.end());
+        archive.resize((1 + (i + 1) * sectors) * TexCache::SECTOR_BYTES);
+    }
+    return archive;
+}
+
+const unsigned ARCHIVE_ENTRIES = 5;
+
+// A game directory with one archive and two loose dictionaries
+std::string MakeGame(const char *name)
+{
+    MakeDirectory(workDir);
+    std::string game = workDir + "/" + name;
+    MakeDirectory(game);
+    MakeDirectory(game + "/models");
+    MakeDirectory(game + "/models/generic");
+    WriteFile(game + "/models/gta3.img", BuildArchive(ARCHIVE_ENTRIES));
+    WriteFile(game + "/models/hud.txd", BuildTxd(SampleStructs()));
+    WriteFile(game + "/models/generic/wheels.txd", BuildTxd(SampleStructs()));
+    return game;
+}
+
+// Converts a game directory as the maker of the file
+void Generate(const std::string &game, const std::string &cache, uint16_t maker)
+{
+    remove(cache.c_str());
+    remove((cache + ".tmp").c_str());
+    TexCache::CacheGenerator generator(TexCache::ENCODER_MEDIUM, maker);
+    CHECK(generator.Plan(game.c_str()));
+    CHECK(generator.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+    TexCache::GenerateWork work;
+    while (generator.Next(&work.index)) {
+        CHECK(generator.Read(&work) == TexCache::OK);
+        generator.Convert(&work);
+        CHECK(generator.Commit(&work) == TexCache::OK);
+    }
+    CHECK(generator.Finish() == TexCache::OK);
+}
+
+// What the console finds in a copied file:
+// - returns how many of the first entries are used, -1 for others between
+int UsedEntries(const std::string &game, const std::string &path, bool *stopped)
+{
+    TexCache::CacheGenerator plan(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+    CHECK(plan.Plan(game.c_str()));
+    CHECK(plan.Open(path.c_str(), (path + ".tmp").c_str()) == TexCache::OK);
+    CHECK(plan.Target() == (plan.CopyStopped() ? TexCache::TARGET_FOREIGN : TexCache::TARGET_COMPLETE));
+    *stopped = plan.CopyStopped();
+    Bytes file = ReadFile(path);
+    TexCache::PackHeader header;
+    CHECK(TexCache::ReadHeader(&file[0], file.size(), &header) == TexCache::OK);
+    uint64_t usable = plan.CopiedBytes();
+    CHECK(usable <= file.size());
+    if ((uint64_t)header.dataSector * TexCache::SECTOR_BYTES > usable)
+        return 0;
+    std::vector<TexCache::PackSlot> slots(header.slotCount);
+    for (uint32_t i = 0; i < header.slotCount; i++)
+        CHECK(TexCache::ReadSlot(&file[header.slotTableSector * TexCache::SECTOR_BYTES + i * TexCache::SLOT_BYTES],
+                                 &slots[i]) == TexCache::OK);
+    int used = 0;
+    bool ended = false;
+    for (uint32_t i = 0; i < header.slotCount; i++) {
+        const TexCache::PackSlot *slot = &slots[i];
+        if (i < ARCHIVE_ENTRIES)
+            slot = TexCache::MatchSlot(&slots[0], ARCHIVE_ENTRIES, slots[i].name, slots[i].sourceSector,
+                                       slots[i].sourceSectors);
+        CHECK(slot == &slots[i]);
+        if (TexCache::SlotProblem(slot, usable)) {
+            ended = true;
+            continue;
+        }
+        size_t offset = (size_t)slot->nativeSector * TexCache::SECTOR_BYTES;
+        CHECK(TexCache::CheckDictionary(&file[offset], slot->nativeSectors * TexCache::SECTOR_BYTES) == TexCache::OK);
+        used = ended ? -1 : used + 1;
+    }
+    return used;
+}
+
+void TestStoppedCopy()
+{
+    std::string game = MakeGame("stopped");
+    std::string made = workDir + "/made.cache", copied = workDir + "/copied.cache";
+    Generate(game, made, TexCache::GENERATOR_HOST);
+    const Bytes whole = ReadFile(made);
+    const int all = ARCHIVE_ENTRIES + 2;
+    bool stopped = true;
+    CHECK(UsedEntries(game, made, &stopped) == all && !stopped);
+
+    TexCache::PackHeader header;
+    CHECK(TexCache::ReadHeader(&whole[0], whole.size(), &header) == TexCache::OK);
+    CHECK(header.slotCount == (uint32_t)all);
+    const uint32_t data = header.dataSector * TexCache::SECTOR_BYTES;
+    const uint32_t entry = (uint32_t)(whole.size() - data) / all;
+    for (int kept = 0; kept < all; kept++) {
+        // The copy ends between two entries, or inside one
+        for (int half = 0; half < 2; half++) {
+            const size_t end = data + kept * entry + half * 700;
+            Bytes cut(whole.begin(), whole.begin() + end);
+            WriteFile(copied, cut);
+            CHECK(UsedEntries(game, copied, &stopped) == kept && stopped);
+            // The full size was reserved first
+            cut.resize(whole.size());
+            WriteFile(copied, cut);
+            CHECK(UsedEntries(game, copied, &stopped) == kept && stopped);
+        }
+    }
+    // The copy ends inside the tables
+    WriteFile(copied, Bytes(whole.begin(), whole.begin() + TexCache::SECTOR_BYTES + 100));
+    CHECK(UsedEntries(game, copied, &stopped) == 0 && stopped);
+
+    // The copy is left as it is
+    CHECK(ReadFile(copied).size() == TexCache::SECTOR_BYTES + 100);
+}
+
+std::vector<std::string> skippedSources;
+
+void NoteSkipped(const char *path, const char *)
+{
+    skippedSources.push_back(path);
+}
+
+// A file the cache cannot hold stays out, and the others keep their entries
+void TestOddSources()
+{
+    std::string game = MakeGame("odd");
+    std::string cache = workDir + "/odd.cache";
+    WriteFile(game + "/models/" + std::string(70, 'x') + ".txd", BuildTxd(SampleStructs()));
+    std::string folder = game + "/models";
+    for (int i = 0; i < 10; i++) {
+        folder += "/d";
+        MakeDirectory(folder);
+    }
+    WriteFile(folder + "/deep.txd", BuildTxd(SampleStructs()));
+    WriteFile(game + "/models/gta_int.img", Bytes(100, 'x'));
+
+    TexCache::CacheGenerator plan(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+    plan.SetSkipReport(NoteSkipped);
+    CHECK(plan.Plan(game.c_str()));
+    CHECK(plan.SourceCount() == 3 && plan.ItemCount() == ARCHIVE_ENTRIES + 2);
+    CHECK(skippedSources.size() == 3);
+    Generate(game, cache, TexCache::GENERATOR_CONSOLE);
+    bool stopped = true;
+    CHECK(UsedEntries(game, cache, &stopped) == (int)ARCHIVE_ENTRIES + 2 && !stopped);
+}
+
 }  // namespace
 
-int main()
+int main(int argc, char **argv)
 {
+    workDir = argc > 1 ? argv[1] : "texcache-work";
     TexCache::Initialise();
     TestDxt();
     TestUncompressed();
@@ -1000,6 +1222,9 @@ int main()
     TestLookup();
     TestImg();
     TestMipPolicy();
+    TestCheckDictionary();
+    TestStoppedCopy();
+    TestOddSources();
     if (failures) {
         fprintf(stderr, "%d texcache check(s) failed\n", failures);
         return 1;

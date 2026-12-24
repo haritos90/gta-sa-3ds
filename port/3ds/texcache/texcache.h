@@ -296,6 +296,11 @@ int ConvertTexture(const SourceTexture &texture, Buffer *output, ConvertStats *s
 int ConvertDictionary(const uint8_t *data, size_t bytes, Buffer *output, unsigned *textures, ConvertStats *stats,
                       int encoder = ENCODER_MEDIUM);
 
+// Chunks and texture heads of a native dictionary
+// - finds the blank rest that a stopped copy leaves
+// - pixels are not read
+int CheckDictionary(const uint8_t *data, size_t bytes);
+
 // Native texture header
 void WriteNativeHeader(const NativeHeader &header, uint8_t *output);
 int ReadNativeHeader(const uint8_t *data, size_t bytes, NativeHeader *header);
@@ -317,9 +322,15 @@ bool IsTxdName(const char *name);
 // Cheap identity check against a live directory entry
 bool SlotMatches(const PackSlot &slot, const char *name, uint32_t sector, uint32_t sectors);
 bool SlotUsable(const PackSlot &slot);
+// The whole entry lies inside a file of this size
+bool SlotInFile(const PackSlot &slot, uint64_t fileBytes);
 
 // First slot at a source sector, or -1
 int FindSlot(const PackSlot *slots, uint32_t count, uint32_t sector);
+// The slot of a live directory entry, or NULL
+const PackSlot *MatchSlot(const PackSlot *slots, uint32_t count, const char *name, uint32_t sector, uint32_t sectors);
+// Why the source is read instead of a slot's entry, or NULL
+const char *SlotProblem(const PackSlot *slot, uint64_t fileBytes);
 
 void NormalizePath(const char *path, char *output, size_t bytes);
 
