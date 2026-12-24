@@ -28,7 +28,7 @@ Running a full PC open-world engine on New Nintendo 3DS hardware required some s
 - **Multi-core CPU support:** Added multi-core offloading across the extra New 3DS CPU cores for world rendering preparation, character skinning, audio mixing and decoding, asset streaming from the SD card, and background cache generation.
 - **Pre-converted textures and runtime caches:** Converted all game textures into a native 3DS format (on-console conversion **TAKES APPROXIMATELY 8.4–14 HOURS ON HARDWARE**, so precomputing with [`texcache-convert`](docs/02-texcache-convert.md) on PC, macOS, or Linux is **strongly recommended**). Additional caches store pre-processed map geometry, collision bounds, and assembled player outfits to speed up loading and streaming.
 - **Frame limiter and display modes:** Changed the frame limiter to `30` FPS and `20` FPS modes, added hardware Stereoscopic 3D support, added an optional high-detail `800×240` 2D top-screen mode, and added independent top and bottom screen brightness controls.
-- **Dual-screen layout and handheld controls:** Moved the map, HUD layouts, touch shortcuts, aircraft flight instruments (horizon, altimeter, airspeed, landing gear), and menu option descriptions onto the bottom screen, paired with a PlayStation 2-style New 3DS control scheme using the C-Stick, `ZL`, and `ZR`.
+- **Dual-screen layout and handheld controls:** Moved the map, HUD layouts, touch shortcuts, aircraft flight instruments (horizon, altimeter, airspeed, landing gear), and menu option descriptions onto the bottom screen, paired with a PlayStation 2-style New 3DS control scheme using the C-Stick, `ZL`, and `ZR`. The `TOUCH STICKS` layout draws two sticks on the bottom screen; the screen is not multitouch, so only one of them registers at a time, next to the Circle Pad or the C-Stick.
 - **Memory and streaming rework:** Rebuilt asset streaming, texture eviction, and memory pools to keep long multi-city sessions stable.
 - **Audio and storage reliability:** Built a native 3DS audio backend that prioritizes radio and dialogue over background disk activity, plus power-loss-safe saving for unified `sa.ini` settings and PC-compatible save slots.
 - **Console integration:** Added safe HOME Menu suspend/exit handling, sleep-mode support, and an in-game updater for official releases.
@@ -120,7 +120,7 @@ One mapping applies on foot and in vehicles. Menus always use the default layout
 
 | New 3DS Input | Menus / System | On Foot | In Vehicle |
 | --- | --- | --- | --- |
-| **Circle Pad** | Navigate menus | Move | Steer, lean |
+| **Circle Pad** | Navigate menus | Move, also while aiming in 1st person | Steer, lean |
 | **C-Stick** | — | Camera rotation, 1st-person look | Camera rotation, turret, special-vehicle vertical control |
 | **A** | Confirm, Skip cutscene | Sprint, Sniper zoom out | Accelerate |
 | **B** | Back (Map: Set waypoint) | Fire | Fire |

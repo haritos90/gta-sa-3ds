@@ -2460,6 +2460,9 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
     PortBottomMenuDescription desc;
     PortBottomDescribeMenuOption(itemId, FrontEndMenuManager.m_MainMenu != 0, updateStatus.customBranding, &desc);
 
+    if (itemId == PORT_MENU_ITEM_VFX_BOTTOM_SCREEN)
+        desc.warning = PortBottomModeNote(GetBottomScreenMode());
+
     PortControlMapCard mapCard;
     const bool stickCard = itemId == PORT_MENU_ITEM_CTRL_STICK_PRESET || itemId == PORT_MENU_ITEM_CTRL_STICK_AXIS ||
                            itemId == PORT_MENU_ITEM_CTRL_STICK_INVERT || itemId == PORT_MENU_ITEM_CTRL_STICK_DEFAULTS;

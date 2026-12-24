@@ -2664,6 +2664,17 @@ Int8 CRunningScript::ProcessCommands0To99(Int32 CurrCommand)
             NewScriptStartIndex = ScriptParams[0];
         pNewOne = CTheScripts::StartNewScript(&CTheScripts::ScriptSpace[NewScriptStartIndex]);
         ReadParametersForNewlyStartedScript(pNewOne);
+#ifdef PLATFORM_3DS
+        // The beat display lights a hit only while the hit's beat lies ahead.
+        // A new script runs before its starter, so it saw dance hits a frame late.
+        // Run after the dance, it sees them in time, as in the lowrider challenge.
+        if (strcmp(ScriptName, "dance") == 0)
+        {
+            pNewOne->RemoveScriptFromList(&CTheScripts::pActiveScripts);
+            pNewOne->AddScriptToList(&pNext);
+            pNewOne->pPrevious = this;
+        }
+#endif
         return 0;
     }
     case COMMAND_GOSUB:

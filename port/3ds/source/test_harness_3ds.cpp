@@ -2628,6 +2628,7 @@ void TestInputHelis(CPlayerPed *ped, int count)
 void TestInputSnapReport(const Port3dsScriptStep &step);
 void TestInputSnapLine(const Port3dsScriptStep &step);
 void TestInputTrafficReport(const char *label);
+void TestInputPlayerReport(const char *label);
 void TestInputSnapCounters(const Port3dsScriptStep &step);
 
 // Return the wheel-contact ride height above ground for a scripted vehicle.
@@ -3078,6 +3079,22 @@ void TestInputSnapReport(const Port3dsScriptStep &step)
     TestInputSnapCounters(step);
 }
 
+// Log where the player stands and where the view points, in metres and degrees.
+void TestInputPlayerReport(const char *label)
+{
+    CPlayerPed *ped = FindPlayerPed();
+    if (!ped)
+        return;
+    const CVector &position = ped->GetPosition();
+    const CCam &cam = TheCamera.Cams[TheCamera.ActiveCam];
+    char detail[160];
+    snprintf(detail, sizeof(detail), "%s pos=%.2f,%.2f,%.2f heading=%.1f view=%.1f,%.1f mode=%d weapon=%d", label,
+             position.x, position.y, position.z, RADTODEG(ped->GetHeading()),
+             RADTODEG(CMaths::ATan2(-cam.Front.x, cam.Front.y)), RADTODEG(CMaths::ASin(cam.Front.z)), cam.Mode,
+             (int)ped->GetWeapon()->GetWeaponType());
+    PortDiagEvent("test input: player", detail);
+}
+
 // Log the snap diagnostic line that marks a capture point.
 void TestInputSnapLine(const Port3dsScriptStep &step)
 {
@@ -3097,6 +3114,7 @@ void TestInputSnapLine(const Port3dsScriptStep &step)
             snprintf(detail + used, sizeof(detail) - used, " want=%s/%s", clock, weather);
         }
         PortDiagEvent("test input: snap", detail);
+        TestInputPlayerReport(step.label);
         if (testTrafficOff)
             TestInputTrafficReport(step.label);
         if (testPostFxActive && testLastFilterValid) {

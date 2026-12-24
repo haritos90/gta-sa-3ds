@@ -1334,6 +1334,14 @@ const char *PortBottomMenuBadgeLabel(PortBottomMenuBadge badge)
     }
 }
 
+const char *PortBottomModeNote(int mode)
+{
+    if (mode != PORT_BOTTOM_MODE_TOUCH_STICKS)
+        return "";
+    return "The 3DS bottom screen is not multitouch: only one touch stick registers at a time. Use the Circle Pad or "
+           "the C-Stick for the other one.";
+}
+
 void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, bool customBranding,
                                   PortBottomMenuDescription *outDesc)
 {
@@ -1578,7 +1586,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_VFX_BOTTOM_SCREEN:
         outDesc->screenTitle = "DISPLAY & HUD";
         outDesc->optionTitle = "BOTTOM SCREEN";
-        outDesc->body = "Gameplay lower layout: Full Map, Grove Split (map + side HUD), Panorama (map between HUD columns), Off, or Touch Sticks: two on-screen sticks. The screen senses one touch, so hold one stick there and use the real pad or C-Stick for the other.";
+        outDesc->body = "Gameplay lower layout: Full Map, Grove Split (map + side HUD), Panorama (map between HUD columns), Off, or Touch Sticks: two on-screen sticks for moving and looking.";
         break;
     case PORT_MENU_ITEM_VFX_TOP_HUD:
         outDesc->screenTitle = "DISPLAY & HUD";

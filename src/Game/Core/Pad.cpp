@@ -39,7 +39,12 @@ CKeyboardState CPad::TempKeyState;
 bool8 CPad::m_bMapPadOneToPadTwo = false;
 bool8 CPad::m_bDebugCamPCOn = false;
 bool8 CPad::bInvertLook4Pad = false;
+#ifdef PLATFORM_3DS
+// Walk with the movement stick in first-person aim, as keyboard and mouse players do.
+bool8 CPad::bSniperAllowMovement = true;
+#else
 bool8 CPad::bSniperAllowMovement = false;
+#endif
 
 // Android's (Pad.cpp:75), the file's .data (8cd782)
 bool8 CPad::bSniperAimWithRightStick = true;
