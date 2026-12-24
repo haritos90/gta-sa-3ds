@@ -92,6 +92,7 @@
 #include "FrontEnd/Frontend.h"
 #include "FrontEnd/Radar.h"
 #include "FrontEnd/hud.h"
+#include "FrontEnd/menusystem.h"
 #include "ModelInfo/VehicleModelInfo.h"
 #include "Peds/CivilianPed.h"
 #include "Peds/PedIntelligence.h"
@@ -456,6 +457,9 @@ enum
 };
 FxSystem_c *testFireSmoke[TEST_FIRE_SMOKE_COUNT];
 Int32 testFireIds[TEST_FIRE_COUNT] = {-1, -1, -1, -1};
+// Menus of the shopmenu fixture while they are open.
+bool testShopMenus;
+uint8 testShopPrice, testShopList;
 // Weapon lock-on fixture: a pedestrian to lock on, saved gyro settings, and the watched camera.
 CPed *testLockPed;
 bool testLockWatch;
@@ -3860,6 +3864,61 @@ void TestInputCounters(int count, bool countdown)
     PortDiagEvent("test input: counters", detail);
 }
 
+static_assert(PORT3DS_SHOP_ROWS_MAX == MAX_MENU_ITEMS, "a shopmenu step fills every row of a menu");
+
+// Close the menus and the help text of a shopmenu step.
+void TestInputShopMenuClear()
+{
+    if (!testShopMenus)
+        return;
+    testShopMenus = false;
+    CMenuSystem::SwitchOffMenu(testShopPrice);
+    CMenuSystem::SwitchOffMenu(testShopList);
+    CHud::SetHelpMessage(NULL, true, false, false);
+}
+
+// Open a shop's price box and list where the clothes shops' scripts put them, below a help text.
+void TestInputShopMenu(int rows, int lines)
+{
+    static const char *const goods[MAX_MENU_ITEMS] = {"TORSO", "LEGS",   "FEET",  "CHAINS",  "WATCHES", "SHADES",
+                                                      "HATS",  "CSCHP", "CSSPRT", "LACS1", "CLOTHGP", "CSDESGN"};
+    const float X = 29.0f, PRICE_Y = 95.0f, LIST_Y = 145.0f, LIST_WIDTH = 186.0f;
+    const int PRICE = 50;
+    char detail[64];
+    TestInputShopMenuClear();
+    if (!rows) {
+        PortDiagEvent("test input: shopmenu", "closed");
+        return;
+    }
+    if (CMenuSystem::NumMenusInUse()) {
+        PortDiagEvent("test input: shopmenu failed", "a script's menu is open");
+        return;
+    }
+    char title[] = "CLOTCHO", cost[] = "COST", dollar[] = "DOLLAR";
+    char *item[MAX_MENU_ITEMS];
+    for (int i = 0; i < MAX_MENU_ITEMS; i++)
+        item[i] = i < rows ? (char *)goods[i] : NULL;
+    testShopPrice = CMenuSystem::CreateNewMenu(MENU_TYPE_STANDARD, title, HUD_CANVAS_X(X), PRICE_Y * HUD_MULT_Y,
+                                               LIST_WIDTH * 0.5f * HUD_MULT_X, 2, false, true, FO_LEFT);
+    CMenuSystem::InsertMenu(testShopPrice, 0, title, item[0], NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                            NULL, NULL);
+    CMenuSystem::InsertMenu(testShopPrice, 1, cost, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                            NULL, NULL);
+    CMenuSystem::InsertOneMenuItemWithNumber(testShopPrice, 1, 0, dollar, PRICE, -1);
+    testShopList = CMenuSystem::CreateNewMenu(MENU_TYPE_STANDARD, title, HUD_CANVAS_X(X), LIST_Y * HUD_MULT_Y,
+                                              LIST_WIDTH * HUD_MULT_X, 1, true, true, FO_LEFT);
+    CMenuSystem::InsertMenu(testShopList, 0, NULL, item[0], item[1], item[2], item[3], item[4], item[5], item[6],
+                            item[7], item[8], item[9], item[10], item[11]);
+    testShopMenus = true;
+    char help[PORT3DS_SHOP_LINES_MAX * 24] = "";
+    for (int i = 0; i < lines; i++)
+        snprintf(help + strlen(help), sizeof(help) - strlen(help), "%sLine %d of the help", i ? "~N~" : "", i + 1);
+    if (lines)
+        CHud::SetHelpMessage(help, false, true, false);
+    snprintf(detail, sizeof(detail), "rows=%d lines=%d", rows, lines);
+    PortDiagEvent("test input: shopmenu", detail);
+}
+
 // Enter an interior by entry-exit name and hold script time until arrival.
 void TestInputEnex(CPlayerPed *ped, const Port3dsScriptStep &step)
 {
@@ -5496,6 +5555,9 @@ void TestInputCommandUpdate()
         case PORT3DS_SCRIPT_COUNTERS:
             TestInputCounters(step.args[0], step.args[1] != 0);
             break;
+        case PORT3DS_SCRIPT_SHOP_MENU:
+            TestInputShopMenu(step.args[0], step.args[1]);
+            break;
         case PORT3DS_SCRIPT_SHOT:
             PortShotTake(testInputName[0] ? testInputName : "run", step.label);
             break;
@@ -5644,6 +5706,7 @@ void TestInputCommandUpdate()
             if (testHudHidden)
                 TestInputHud(true, 0);
             testHealthHold = 0;
+            TestInputShopMenuClear();
             TestInputCarFiresClear();
             PortFxFillSetFlameShare(-1);
             TestInputLockClear();

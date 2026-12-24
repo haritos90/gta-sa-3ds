@@ -164,13 +164,16 @@ void CMenuSystem::Process(int8 menu_num)
 {
     if (menu_num == MENU_NONE)
     {
+#ifdef PLATFORM_3DS
+        const float help_shift = GetHelpBoxShift();
+#endif
         for (uint8 count = 0; count < MAX_NUM_MENUS; count++)
         {
             if (count != CurrentMenuInUse)
             {
                 if (MenuInUse[count])
 #ifdef PLATFORM_3DS
-                    DisplayBelowHelpBox(count, false);
+                    DisplayLower(count, false, help_shift);
 #else
                     Display(count, false);
 #endif
@@ -180,7 +183,7 @@ void CMenuSystem::Process(int8 menu_num)
         if (MenuInUse[CurrentMenuInUse])
         {
 #ifdef PLATFORM_3DS
-            DisplayBelowHelpBox(CurrentMenuInUse, true);
+            DisplayLower(CurrentMenuInUse, true, help_shift);
 #else
             Display(CurrentMenuInUse, true);
 #endif
@@ -375,44 +378,56 @@ void CMenuSystem::Display(uint8 id, bool8 selected)
 }
 
 #ifdef PLATFORM_3DS
-// Draw a script's menu below the help box where the two would overlap.
-// - only the drawing moves, so scripts still read the place they gave
-void CMenuSystem::DisplayBelowHelpBox(uint8 id, bool8 selected)
+// Return a script's menu on the screen, from the top of its title to the end of its last row.
+static PortScreenBox GetMenuBox(const CSelectableMenu *pMenu)
 {
-    CSelectableMenu *pMenu = MenuNumber[id];
-    const float y_pos = pMenu->y_pos;
-
-    CRect HelpBox;
-    if (CHud::GetHelpBox(&HelpBox))
+    PortScreenBox menu = {pMenu->x_pos, pMenu->y_pos, pMenu->x_pos, pMenu->y_pos};
+    if (pMenu->type == MENU_TYPE_GRID)
     {
-        const PortScreenBox help = {HelpBox.left, HelpBox.top, HelpBox.right, HelpBox.bottom};
-        PortScreenBox menu = {pMenu->x_pos, y_pos, pMenu->x_pos, y_pos};
-        if (pMenu->type == MENU_TYPE_GRID)
-        {
-            const float size = pMenu->ColumnSize[0] * pMenu->TotalColumnsInThisMenu;
-            menu.right += size;
-            menu.bottom += size;
-        }
-        else
-        {
-            float first_row = MENU_FIRST_ROW_Y;
-            menu.right += SCALE_HUD_X(MENU_BORDER_EXTRA_WIDTH);
-            for (uint8 Column = 0; Column < pMenu->TotalColumnsInThisMenu; Column++)
-            {
-                menu.right += pMenu->ColumnSize[Column];
-                if (pMenu->border && pMenu->ColumnHeader[Column][0])
-                    first_row = MENU_FIRST_ROW_Y_HEADERS;
-            }
-            if (pMenu->border && pMenu->MainHeader[0])
-                menu.top -= SCALE_HUD_Y(MENU_TITLE_RISE);
-            menu.bottom += SCALE_HUD_Y(first_row + MENU_ROW_HEIGHT * (pMenu->TotalItemsInThisMenu - 1) +
-                                       MENU_LETTER_HEIGHT);
-        }
-        pMenu->y_pos += PortMenuHelpShift(menu, help, (float)RsGlobal.screenHeight);
+        const float size = pMenu->ColumnSize[0] * pMenu->TotalColumnsInThisMenu;
+        menu.right += size;
+        menu.bottom += size;
+        return menu;
     }
 
+    float first_row = MENU_FIRST_ROW_Y;
+    menu.right += SCALE_HUD_X(MENU_BORDER_EXTRA_WIDTH);
+    for (uint8 Column = 0; Column < pMenu->TotalColumnsInThisMenu; Column++)
+    {
+        menu.right += pMenu->ColumnSize[Column];
+        if (pMenu->border && pMenu->ColumnHeader[Column][0])
+            first_row = MENU_FIRST_ROW_Y_HEADERS;
+    }
+    if (pMenu->border && pMenu->MainHeader[0])
+        menu.top -= SCALE_HUD_Y(MENU_TITLE_RISE);
+    menu.bottom +=
+        SCALE_HUD_Y(first_row + MENU_ROW_HEIGHT * (pMenu->TotalItemsInThisMenu - 1) + MENU_LETTER_HEIGHT);
+    return menu;
+}
+
+// Return how far down the scripts' menus are drawn, all alike, to stay clear of the help box.
+float CMenuSystem::GetHelpBoxShift()
+{
+    CRect HelpBox;
+    if (!CHud::GetHelpBox(&HelpBox))
+        return 0.0f;
+
+    const PortScreenBox help = {HelpBox.left, HelpBox.top, HelpBox.right, HelpBox.bottom};
+    PortScreenBox menus[MAX_NUM_MENUS];
+    int count = 0;
+    for (uint8 id = 0; id < MAX_NUM_MENUS; id++)
+        if (MenuInUse[id])
+            menus[count++] = GetMenuBox(MenuNumber[id]);
+    return PortMenusHelpShift(menus, count, help, (float)RsGlobal.screenHeight);
+}
+
+// Draw a script's menu lower on the screen, while scripts still read the place they gave.
+void CMenuSystem::DisplayLower(uint8 id, bool8 selected, float shift)
+{
+    const float y_pos = MenuNumber[id]->y_pos;
+    MenuNumber[id]->y_pos += shift;
     Display(id, selected);
-    pMenu->y_pos = y_pos;
+    MenuNumber[id]->y_pos = y_pos;
 }
 #endif
 
