@@ -54,6 +54,7 @@ const u32 CORE1_LIMIT = 80;
 const u64 DRAW_MS = 300;
 // A message about a file left as is
 const u64 FOREIGN_MESSAGE_MS = 10000;
+const unsigned MAX_SKIP_REPORTS = 16;
 const u64 LOG_MS = 60000;
 const s64 POLL_NS = 100 * 1000 * 1000LL;
 // Free space: native output against source, and margin
@@ -119,6 +120,9 @@ Progress progress;
 Runner ioThread;
 Runner workers[WORKERS];
 int testMode = -1;
+unsigned skippedSources;
+// Usable bytes of a cache whose copy stopped, else 0
+uint64_t copiedBytes;
 
 void ResetSlots()
 {
@@ -664,11 +668,38 @@ bool ShowForeign(const char *path, const char *reason)
                                         "Press any button to start now", FOREIGN_MESSAGE_MS);
 }
 
+// The start of a cache whose copy stopped; its finished entries are used
+bool ShowIncomplete(const char *path)
+{
+    const char *lines[] = {"The texture cache is incomplete. Copying it to the SD card probably stopped early:",
+                           "",
+                           strncmp(path, "sdmc:", 5) == 0 ? path + 5 : path,
+                           "",
+                           "Copy the file again. You can still play with slower texture loading."};
+    return PortProgressScreenShowNotice("Texture Cache Notice", lines, (int)(sizeof(lines) / sizeof(lines[0])),
+                                        "Press any button to start now", FOREIGN_MESSAGE_MS);
+}
+
+// Log a file that stays uncached, with a limit for folders full of them.
+void ReportSkippedSource(const char *path, const char *reason)
+{
+    char detail[320];
+    if (skippedSources++ < MAX_SKIP_REPORTS) {
+        snprintf(detail, sizeof(detail), "%s: %s; it stays uncached", path, reason);
+        PortDiagEvent("texcache source skipped", detail);
+    }
+}
+
 }  // namespace
 
 const char *PortTexCachePath()
 {
     return TestMode() ? TEST_CACHE_PATH : CACHE_PATH;
+}
+
+uint64_t PortTexCacheCopiedBytes()
+{
+    return copiedBytes;
 }
 
 PortTexCachePlanResult PortTexCachePlan()
@@ -696,6 +727,7 @@ PortTexCachePlanResult PortTexCachePlan()
     if (test)
         ReadTestSources(&plan);
     plan.SetLister(ListWithSizes);
+    plan.SetSkipReport(ReportSkippedSource);
     char detail[360];
     listArchiveOpen = R_SUCCEEDED(FSUSER_OpenArchive(&listArchive, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, "")));
     bool planned = plan.Plan(DATA_DIRECTORY);
@@ -719,15 +751,19 @@ PortTexCachePlanResult PortTexCachePlan()
         generator = NULL;
         return PORT_TEXCACHE_DONE;
     }
+    // This console fills its own file, so only another maker's stays incomplete
+    if (plan.CopyStopped() && plan.Target() == TexCache::TARGET_FOREIGN)
+        copiedBytes = plan.CopiedBytes();
     static const char *const targets[] = {"complete", "fill in place", "new file", "left as is"};
     snprintf(detail, sizeof(detail),
              "%u sources, %u dictionaries, %u pending (%llu source bytes), %s: %s; plan %llu ms, open %llu ms",
              (unsigned)plan.SourceCount(), (unsigned)plan.ItemCount(), (unsigned)plan.PendingCount(),
-             (unsigned long long)plan.PendingSourceBytes(), targets[plan.Target()], plan.TargetReason(),
-             (unsigned long long)planMs, (unsigned long long)openMs);
+             (unsigned long long)plan.PendingSourceBytes(), targets[plan.Target()],
+             copiedBytes ? "the copy stopped early" : plan.TargetReason(), (unsigned long long)planMs,
+             (unsigned long long)openMs);
     // Another maker's file: never written or removed
     if (plan.Target() == TexCache::TARGET_FOREIGN) {
-        if (plan.CacheUsable()) {
+        if (plan.CacheUsable() && !copiedBytes) {
             // The reader uses its current entries
             PortDiagEvent("texcache plan", detail);
             plan.Finish();
@@ -761,10 +797,11 @@ bool PortTexCacheRun()
     TexCache::CacheGenerator &plan = *generator;
     char detail[360];
 
-    // Unusable foreign cache: show modal notice and leave file untouched
+    // Incomplete or unusable foreign cache: show modal notice and leave file untouched
     if (plan.Target() == TexCache::TARGET_FOREIGN) {
         PortProgressScreenBegin(true);
-        bool play = ShowForeign(plan.ForeignPath(), plan.TargetReason());
+        bool play = copiedBytes ? ShowIncomplete(PortTexCachePath())
+                                : ShowForeign(plan.ForeignPath(), plan.TargetReason());
         PortProgressScreenEnd();
         plan.Finish();
         delete generator;

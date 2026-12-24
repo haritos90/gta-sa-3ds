@@ -27,6 +27,8 @@ typedef bool (*ListAdd)(void *context, const char *name, bool directory, uint64_
 typedef bool (*ListDirectory)(const char *path, ListAdd add, void *context);
 // A size the listing did not give
 const uint64_t UNLISTED_BYTES = ~(uint64_t)0;
+// Optional report of a source that Plan leaves out
+typedef void (*ReportSkipped)(const char *path, const char *reason);
 
 enum GenerateAction {
     GENERATE_KEEP = 0,
@@ -88,12 +90,14 @@ public:
     // Supply optional directory lister before Plan to avoid stat calls:
     // - without one: readdir, then a stat per file
     void SetLister(ListDirectory lister) { lister_ = lister; }
+    void SetSkipReport(ReportSkipped skipped) { skipped_ = skipped; }
     // The host converter's sources under a game directory
     // - IMG archives, then models/ dictionaries by path
     // - excluded sources are left out
+    // - so is a file the cache cannot hold, without a failure
     bool Plan(const char *gameDirectory);
     // Plan, in the host converter's source order
-    // - false: unreadable source or path too long
+    // - false: no memory, or an archive that could not be read
     // - file: the archive already open, or NULL
     // - bytes: the listed size, or UNLISTED_BYTES
     bool AddImg(const char *normalizedPath, const char *fullPath, FILE *file = NULL);
@@ -108,6 +112,10 @@ public:
     const char *TargetReason() const { return reason_; }
     // The cache file's tables read and checked
     bool CacheUsable() const { return cacheUsable_; }
+    // The cache file is the start of a copy that stopped
+    // - its bytes: up to the last entry that is there
+    bool CopyStopped() const { return copyStopped_; }
+    uint64_t CopiedBytes() const { return copiedBytes_; }
     // Finish removed this maker's leftover temporary file
     bool RemovedTemporary() const { return removedTemporary_; }
     // TARGET_FOREIGN: the file left as is
@@ -142,6 +150,7 @@ private:
     CacheGenerator(const CacheGenerator &);
     CacheGenerator &operator=(const CacheGenerator &);
     bool Selected(const char *normalizedPath) const;
+    bool Skip(const char *path, const char *reason);
     bool AddSource(const GenerateSource &source);
     bool AddItem(const GenerateItem &item);
     bool LayoutMatches(const PackHeader &header, const uint8_t *tables, bool *rewriteSections);
@@ -165,6 +174,7 @@ private:
     char *only_[MAX_ONLY];
     uint32_t onlyCount_;
     ListDirectory lister_;
+    ReportSkipped skipped_;
 
     int target_;
     const char *reason_;
@@ -181,6 +191,8 @@ private:
     bool cacheUsable_;
     // An own file at the cache path, replaced at the end
     bool replaceCache_;
+    bool copyStopped_;
+    uint64_t copiedBytes_;
     bool removedTemporary_;
     const char *foreignPath_;
     uint32_t pendingCount_;

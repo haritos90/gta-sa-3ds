@@ -384,6 +384,20 @@ bool SlotUsable(const PackSlot &slot)
            slot.nativeSectors == SectorsFor(slot.nativeBytes);
 }
 
+bool SlotInFile(const PackSlot &slot, uint64_t fileBytes)
+{
+    return ((uint64_t)slot.nativeSector + slot.nativeSectors) * SECTOR_BYTES <= fileBytes;
+}
+
+const char *SlotProblem(const PackSlot *slot, uint64_t fileBytes)
+{
+    if (!slot)
+        return "missing or stale entry";
+    if (!SlotUsable(*slot))
+        return "unusable entry";
+    return SlotInFile(*slot, fileBytes) ? NULL : "past the end of the data";
+}
+
 int FindSlot(const PackSlot *slots, uint32_t count, uint32_t sector)
 {
     uint32_t low = 0, high = count;
@@ -395,6 +409,14 @@ int FindSlot(const PackSlot *slots, uint32_t count, uint32_t sector)
             high = middle;
     }
     return low < count && slots[low].sourceSector == sector ? (int)low : -1;
+}
+
+const PackSlot *MatchSlot(const PackSlot *slots, uint32_t count, const char *name, uint32_t sector, uint32_t sectors)
+{
+    for (int i = FindSlot(slots, count, sector); i >= 0 && (uint32_t)i < count && slots[i].sourceSector == sector; i++)
+        if (SlotMatches(slots[i], name, sector, sectors))
+            return &slots[i];
+    return NULL;
 }
 
 void NormalizePath(const char *path, char *output, size_t bytes)

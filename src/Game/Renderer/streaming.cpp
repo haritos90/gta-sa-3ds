@@ -144,6 +144,7 @@ void EmptyStreamingFunction3() // real name unknown: an empty function nothing c
 #include "stream_purge_3ds.h"
 #include "stream_tuning_3ds.h"
 #include "repeatable_3ds.h"
+#include "texcache_3ds.h"
 #include "texrefill_3ds.h"
 
 const char *PortTexCachePath();
@@ -1279,6 +1280,15 @@ static void ReadFailed(uint32 posn, uint32 size)
     psFatalErrorMessage(text);
 }
 
+#ifdef PLATFORM_3DS
+// Stream images are numbered apart from ms_files, so the name decides.
+static bool IsTexCacheRead(uint32 posn)
+{
+    uint32 image = posn >> CDSTREAM_IMAGE_SHIFT;
+    return image < MAX_CDIMAGES && !strcmp(gCdImageNames[image], PortTexCachePath());
+}
+#endif
+
 void CStreaming::RetryLoadFile(int32 ch)
 {
     int32 cdStreamStatus;
@@ -1303,6 +1313,17 @@ void CStreaming::RetryLoadFile(int32 ch)
             }
             else if (cdStreamStatus == CDSTREAM_STATUS_QUEUED)
                 break;
+#ifdef PLATFORM_3DS
+            // The texture cache is no game file: a blank head sends its reader to the archive
+            // - a cache read holds one dictionary
+            if (ms_channel[ch].attempts >= STREAMING_MAX_READ_ATTEMPTS &&
+                IsTexCacheRead(ms_channel[ch].loadStart))
+            {
+                memset(ms_pStreamingBuffer[ch], 0, CDSTREAM_SECTOR_SIZE);
+                ms_channel[ch].status = STATUS_LOADING;
+                break;
+            }
+#endif
             // Fix (#5711): a bounded number of reads, then the error (above)
             if (ms_channel[ch].attempts >= STREAMING_MAX_READ_ATTEMPTS)
                 ReadFailed(ms_channel[ch].loadStart, ms_channel[ch].loadSize);
@@ -1757,6 +1778,20 @@ static void MakeTexturePoolSpaceFor(size_t bytes)
     }
 }
 
+// Point a dictionary back at its archive after its texture cache entry failed:
+// - the entry stays unused, and the archive's textures get their room
+static bool LeaveTexCacheEntry(int32 index, unsigned int *posn)
+{
+    int image;
+    unsigned int size;
+    if (!PortTexCacheLeaveEntry(index - RESOURCE_ID_TXD, &image, posn, &size))
+        return false;
+    CStreaming::ms_aInfoForModel[index].SetCdImage(image);
+    CStreaming::ms_aInfoForModel[index].SetCdPosnAndSize(*posn, size);
+    MakeTexturePoolSpaceFor(PortDecodedTexPoolDemand((uint32_t)(size * CDSTREAM_SECTOR_SIZE), false));
+    return true;
+}
+
 static bool EvictLeastUsedModelForMemory(void *)
 {
     return CStreaming::RemoveLeastUsedModel(STRFLAG_LOADSCENE);
@@ -2135,6 +2170,12 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
 #endif
         int32 txd = index - RESOURCE_ID_TXD;
         int32 parent = CTxdStore::GetParentTxdSlot(txd);
+#ifdef PLATFORM_3DS
+        // A blank texture cache entry is replaced here, as callers rely on a finished load.
+        unsigned int archivePosn = 0;
+        bool fromArchive = !PortTexCacheDictionaryWhole(txd, pBuffer, memInfo.length) &&
+                           LeaveTexCacheEntry(index, &archivePosn);
+#endif
 
         if (parent == -1 || CTxdStore::GetTxd(parent))
         {
@@ -2150,8 +2191,15 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
                 return false;
             }
 #ifdef PLATFORM_3DS
+            if (fromArchive)
+            {
+                RwStream *pArchive = PortTexCacheOpenArchive(ms_files[pHasLoaded->GetCdImage()].m_name, archivePosn);
+                rt = pArchive && CTxdStore::LoadTxd(txd, pArchive);
+                if (pArchive)
+                    RwStreamClose(pArchive, NULL);
+            }
             // Split texture dictionary loading across frames while holding a temporary eviction reference.
-            if (gConvertDeadlineUs && gPartsIndex == -1)
+            else if (gConvertDeadlineUs && gPartsIndex == -1)
             {
                 rt = CTxdStore::StartLoadTxdParts(txd, pStream);
                 if (rt)
@@ -2468,7 +2516,8 @@ bool CStreaming::ProcessLoadingChannel(int32 ch)
                 PortStreamEvictBegin();
                 if (!ChargesStreamingCounter(index))
                     MakeTexturePoolSpaceFor(
-                        PortDecodedTexPoolDemand((uint32_t)(size * CDSTREAM_SECTOR_SIZE), PortTexCacheIsActive()));
+                        PortDecodedTexPoolDemand((uint32_t)(size * CDSTREAM_SECTOR_SIZE),
+                                                 PortTexCacheIsImage(ms_aInfoForModel[index].GetCdImage())));
                 else
 #endif
                 if (index < RESOURCE_ID_IPL || index >= RESOURCE_ID_DAT)

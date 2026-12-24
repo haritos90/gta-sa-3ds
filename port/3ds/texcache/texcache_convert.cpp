@@ -920,4 +920,37 @@ int ConvertDictionary(const uint8_t *data, size_t bytes, Buffer *output, unsigne
     return OK;
 }
 
+int CheckDictionary(const uint8_t *data, size_t bytes)
+{
+    uint32_t type, length;
+    if (!ReadChunk(data, bytes, 0, &type, &length))
+        return ERR_TRUNCATED;
+    if (type != RW_TEXDICTIONARY)
+        return ERR_CHUNK;
+    size_t end = CHUNK_HEADER_BYTES + length;
+    size_t offset = CHUNK_HEADER_BYTES;
+    if (!ReadChunk(data, end, offset, &type, &length) || type != RW_STRUCT || length != 4)
+        return ERR_CHUNK;
+    unsigned count = Read16(data + offset + CHUNK_HEADER_BYTES);
+    offset += CHUNK_HEADER_BYTES + length;
+    for (unsigned i = 0; i < count; i++) {
+        if (!ReadChunk(data, end, offset, &type, &length) || type != RW_TEXTURENATIVE)
+            return ERR_CHUNK;
+        size_t nativeEnd = offset + CHUNK_HEADER_BYTES + length;
+        offset += CHUNK_HEADER_BYTES;
+        if (!ReadChunk(data, nativeEnd, offset, &type, &length) || type != RW_STRUCT)
+            return ERR_CHUNK;
+        NativeHeader header;
+        int status = ReadNativeHeader(data + offset + CHUNK_HEADER_BYTES, length, &header);
+        if (status != OK)
+            return status;
+        offset += CHUNK_HEADER_BYTES + length;
+        // Written after the payload, so it shows that the payload is there
+        if (!ReadChunk(data, nativeEnd, offset, &type, &length) || type != RW_EXTENSION)
+            return ERR_CHUNK;
+        offset = nativeEnd;
+    }
+    return ReadChunk(data, end, offset, &type, &length) && type == RW_EXTENSION ? OK : ERR_CHUNK;
+}
+
 }  // namespace TexCache

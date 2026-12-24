@@ -32,6 +32,8 @@ namespace {
 
 const uint32_t MAX_SECTORS = 1u << 24;
 const uint32_t CHUNK_HEAD_BYTES = 12;
+// Folders below models/ that are searched
+const int MAX_DEPTH = 8;
 
 uint32_t Sectors(uint64_t bytes)
 {
@@ -176,6 +178,58 @@ uint8_t *ReadCache(const char *path, PackHeader *header, uint64_t *fileBytes, co
     }
     fclose(file);
     return tables;
+}
+
+// The last chunk of an entry shows that its data was copied to the end
+bool EntryWritten(FILE *file, const PackSlot &slot)
+{
+    uint8_t tail[CHUNK_HEAD_BYTES];
+    if (slot.nativeBytes < sizeof(tail))
+        return false;
+    uint64_t end = (uint64_t)slot.nativeSector * SECTOR_BYTES + slot.nativeBytes;
+    return ReadAt(file, end - sizeof(tail), tail, sizeof(tail)) && Read32(tail) == RW_EXTENSION && !Read32(tail + 4);
+}
+
+bool SectorOrder(const PackSlot &left, const PackSlot &right)
+{
+    return left.nativeSector < right.nativeSector;
+}
+
+// The copy of a cache stopped before its last entry
+// - a short file misses entries
+// - a file sized beforehand holds blank or old data after the copied part
+// - then fileBytes becomes the end of that part, found in a few reads
+bool FindCopyEnd(const char *path, const PackHeader &header, const uint8_t *tables, uint64_t *fileBytes)
+{
+    const uint8_t *records = tables + (size_t)header.slotTableSector * SECTOR_BYTES;
+    PackSlot *entries = (PackSlot *)malloc((header.slotCount ? header.slotCount : 1) * sizeof(PackSlot));
+    uint32_t high = 0;
+    for (uint32_t i = 0; entries && i < header.slotCount; i++)
+        if (ReadSlot(records + i * SLOT_BYTES, &entries[high]) == OK && SlotUsable(entries[high]))
+            high++;
+    FILE *file = high ? fopen(path, "rb") : NULL;
+    bool stopped = false;
+    if (file) {
+        std::sort(entries, entries + high, SectorOrder);
+        stopped = !SlotInFile(entries[high - 1], *fileBytes) || !EntryWritten(file, entries[high - 1]);
+    }
+    if (stopped) {
+        uint32_t low = 0;
+        while (low < high) {
+            uint32_t middle = low + (high - low) / 2;
+            if (SlotInFile(entries[middle], *fileBytes) && EntryWritten(file, entries[middle]))
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        uint64_t end = low ? (uint64_t)entries[low - 1].nativeSector + entries[low - 1].nativeSectors
+                           : (uint64_t)header.dataSector;
+        *fileBytes = end * SECTOR_BYTES;
+    }
+    if (file)
+        fclose(file);
+    free(entries);
+    return stopped;
 }
 
 // Removes path only if its header names maker
@@ -352,7 +406,9 @@ bool ResolveCase(const char *root, const char *relative, char *output, size_t by
 
 // Dictionaries under a directory, relative paths
 // - preserves pre-listed sizes and sets opened false when unlistable
-bool WalkTxd(const char *root, const char *relative, Names *files, int depth, ListDirectory lister, bool *opened)
+// - deeper folders are reported and left out
+bool WalkTxd(const char *root, const char *relative, Names *files, int depth, ListDirectory lister,
+             ReportSkipped skipped, bool *opened)
 {
     char path[512];
     JoinPath(path, sizeof(path), root, relative);
@@ -420,7 +476,10 @@ bool WalkTxd(const char *root, const char *relative, Names *files, int depth, Li
         char kind = kinds.items[i][0];
         bool below = false;
         if (kind == 'd' || (kind == '?' && IsDirectory(full))) {
-            ok = depth < 8 && WalkTxd(root, child, files, depth + 1, lister, &below);
+            if (depth < MAX_DEPTH)
+                ok = WalkTxd(root, child, files, depth + 1, lister, skipped, &below);
+            else if (skipped)
+                skipped(child, "too many folders deep");
         } else if (txd && (kind == 'f' || (kind == '?' && IsFile(full)))) {
             ok = AddName(files, child, children.bytes[i]);
         }
@@ -465,11 +524,11 @@ struct EntryOrder {
 
 CacheGenerator::CacheGenerator(int encoder, uint16_t generator)
     : encoder_(encoder), generator_(generator), sources_(NULL), sourceCount_(0), sourceCapacity_(0), items_(NULL),
-      itemCount_(0), itemCapacity_(0), onlyCount_(0), lister_(NULL), target_(TARGET_COMPLETE), reason_(""),
-      cachePath_(NULL), temporaryPath_(NULL), file_(NULL), appendSector_(0), clearCanonical_(false),
+      itemCount_(0), itemCapacity_(0), onlyCount_(0), lister_(NULL), skipped_(NULL), target_(TARGET_COMPLETE),
+      reason_(""), cachePath_(NULL), temporaryPath_(NULL), file_(NULL), appendSector_(0), clearCanonical_(false),
       rewriteSections_(false), prepared_(false), removeTemporary_(false), cacheUsable_(false), replaceCache_(false),
-      removedTemporary_(false), foreignPath_(NULL), pendingCount_(0), pendingBytes_(0), cursor_(0), copyFile_(NULL),
-      copySections_(NULL), copySlots_(NULL), copySlotValid_(NULL)
+      copyStopped_(false), copiedBytes_(0), removedTemporary_(false), foreignPath_(NULL), pendingCount_(0),
+      pendingBytes_(0), cursor_(0), copyFile_(NULL), copySections_(NULL), copySlots_(NULL), copySlotValid_(NULL)
 {
     memset(&header_, 0, sizeof(header_));
     memset(&copyHeader_, 0, sizeof(copyHeader_));
@@ -594,9 +653,9 @@ bool CacheGenerator::Plan(const char *gameDirectory)
     // Try exact directory name first, then case-insensitive resolution.
     bool listed = false;
     if (ok)
-        ok = WalkTxd(gameDirectory, "models", &loose, 0, lister_, &listed);
+        ok = WalkTxd(gameDirectory, "models", &loose, 0, lister_, skipped_, &listed);
     if (ok && !listed && ResolveCase(gameDirectory, "models", models, sizeof(models)))
-        ok = WalkTxd(gameDirectory, models, &loose, 0, lister_, &listed);
+        ok = WalkTxd(gameDirectory, models, &loose, 0, lister_, skipped_, &listed);
     // Sort by index so pre-listed sizes stay paired with names.
     size_t *order = (size_t *)malloc((loose.count ? loose.count : 1) * sizeof(size_t));
     ok = ok && order;
@@ -622,13 +681,21 @@ bool CacheGenerator::Plan(const char *gameDirectory)
     return ok;
 }
 
+// One odd file must not cost the others their cache
+bool CacheGenerator::Skip(const char *path, const char *reason)
+{
+    if (skipped_)
+        skipped_(path, reason);
+    return true;
+}
+
 bool CacheGenerator::AddImg(const char *normalizedPath, const char *fullPath, FILE *file)
 {
     bool selected = Selected(normalizedPath);
     if (!selected || strlen(normalizedPath) >= sizeof(((GenerateSource *)0)->path)) {
         if (file)
             fclose(file);
-        return !selected;
+        return !selected || Skip(normalizedPath, "path too long");
     }
     uint32_t firstItem = itemCount_;
     if (!file)
@@ -642,10 +709,13 @@ bool CacheGenerator::AddImg(const char *normalizedPath, const char *fullPath, FI
     source.file = file;
     uint8_t head[8];
     uint32_t count = 0;
-    if (!FileBytes(file, &source.bytes) || !ReadAt(file, 0, head, sizeof(head)) ||
-        ReadImgCount(head, sizeof(head), &count) != OK) {
+    bool sized = FileBytes(file, &source.bytes);
+    if (!sized || !ReadAt(file, 0, head, sizeof(head)) || ReadImgCount(head, sizeof(head), &count) != OK ||
+        ImgDirectoryBytes(count) > source.bytes) {
+        // A failed read tells nothing about the archive, its content does
+        bool readFailed = !sized || ferror(file) != 0;
         fclose(file);
-        return false;
+        return !readFailed && Skip(normalizedPath, "no whole VER2 directory");
     }
     uint32_t directoryBytes = ImgDirectoryBytes(count);
     uint8_t *directory = (uint8_t *)malloc(directoryBytes);
@@ -697,7 +767,7 @@ bool CacheGenerator::AddLoose(const char *normalizedPath, const char *fullPath, 
     if (!Selected(normalizedPath))
         return true;
     if (strlen(normalizedPath) >= sizeof(((GenerateSource *)0)->path))
-        return false;
+        return Skip(normalizedPath, "path too long");
     // Use pre-listed file size when available to avoid stat:
     // - a stat opens and closes the file
     if (bytes == UNLISTED_BYTES) {
@@ -705,22 +775,21 @@ bool CacheGenerator::AddLoose(const char *normalizedPath, const char *fullPath, 
         WIN32_FILE_ATTRIBUTE_DATA info;
         if (!GetFileAttributesExA(fullPath, GetFileExInfoStandard, &info) ||
             (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
-            return false;
+            return Skip(normalizedPath, "unreadable");
         if ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
             FILE *file = fopen(fullPath, "rb");
-            if (!file)
-                return false;
-            bool sized = FileBytes(file, &bytes);
-            fclose(file);
+            bool sized = file && FileBytes(file, &bytes);
+            if (file)
+                fclose(file);
             if (!sized)
-                return false;
+                return Skip(normalizedPath, "unreadable");
         } else {
             bytes = ((uint64_t)info.nFileSizeHigh << 32) | info.nFileSizeLow;
         }
 #else
         struct stat info;
         if (stat(fullPath, &info) != 0)
-            return false;
+            return Skip(normalizedPath, "unreadable");
         bytes = (uint64_t)info.st_size;
 #endif
     }
@@ -789,8 +858,7 @@ bool CacheGenerator::ClassifyAgainst(FILE *file, uint64_t fileBytes, const PackH
         item.done = 0;
         if (ReadSlot(tables + (size_t)header.slotTableSector * SECTOR_BYTES + i * SLOT_BYTES, &slot) != OK)
             continue;
-        uint64_t end = ((uint64_t)slot.nativeSector + slot.nativeSectors) * SECTOR_BYTES;
-        bool usable = SlotUsable(slot) && slot.nativeSector >= header.dataSector && end <= fileBytes;
+        bool usable = SlotUsable(slot) && slot.nativeSector >= header.dataSector && SlotInFile(slot, fileBytes);
         // Referenced data is never overwritten
         if (usable && slot.nativeSector + slot.nativeSectors > appendSector_)
             appendSector_ = slot.nativeSector + slot.nativeSectors;
@@ -833,9 +901,8 @@ bool CacheGenerator::LoadCopySource(const char *path)
     for (uint32_t i = 0; i < copyHeader_.slotCount; i++) {
         PackSlot &slot = copySlots_[i];
         bool valid = ReadSlot(tables + (size_t)copyHeader_.slotTableSector * SECTOR_BYTES + i * SLOT_BYTES, &slot) == OK;
-        uint64_t end = ((uint64_t)slot.nativeSector + slot.nativeSectors) * SECTOR_BYTES;
         valid = valid && (slot.state == SLOT_UNSUPPORTED ||
-                          (SlotUsable(slot) && slot.nativeSector >= copyHeader_.dataSector && end <= bytes));
+                          (SlotUsable(slot) && slot.nativeSector >= copyHeader_.dataSector && SlotInFile(slot, bytes)));
         copySlotValid_[i] = valid ? 1 : 0;
     }
     free(tables);
@@ -936,6 +1003,12 @@ int CacheGenerator::Open(const char *cachePath, const char *temporaryPath, bool 
     // Only modify or replace cache files created by this generator.
     bool cachePresent = cacheUsable || strcmp(reason, "missing") != 0;
     bool cacheOwn = header.generator == generator_;
+    // A cache made elsewhere came here as a copy
+    if (tables && !cacheOwn)
+        copyStopped_ = FindCopyEnd(cachePath, header, tables, &bytes);
+    else if (!cacheOwn)
+        copyStopped_ = bytes < (uint64_t)header.dataSector * SECTOR_BYTES && !strcmp(reason, "truncated tables");
+    copiedBytes_ = bytes;
     bool rewrite = false;
     if (tables && LayoutMatches(header, tables, &rewrite)) {
         ClassifyAgainst(NULL, bytes, header, tables);

@@ -2578,6 +2578,7 @@ void CStreaming::LoadCdDirectory(const char *pDirName, int32 imgIndex)
                 if (!strnicmp(pDot + 1, "TXD", 3) &&
                     PortTexCacheRemap(pDirName, info.name, info.posn, info.size, &cacheImage, &posn, &size))
                 {
+                    PortTexCacheNoteArchive(index - RESOURCE_ID_TXD, imgIndex, info.posn, info.size);
                     ms_aInfoForModel[index].SetCdImage(cacheImage);
                     ms_aInfoForModel[index].SetCdPosnAndSize(posn, size);
                     if (size > ms_streamingBufferSize)

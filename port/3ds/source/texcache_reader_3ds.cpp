@@ -30,6 +30,7 @@
 #include "texrefill_3ds.h"
 #include "IOP/cdstream/CdStream.h"
 #include "Renderer/Streaming.h"
+#include "RwStuff/TxdStore.h"
 
 namespace {
 
@@ -53,6 +54,19 @@ TexCache::PackHeader header;
 TexCache::PackSection *sections;
 TexCache::PackSlot *firstSlots;
 uint32_t sectionCount;
+// Entries beyond the data are read from their sources:
+// - the file's size at opening, or the part a stopped copy left
+uint64_t cacheDataBytes;
+
+// Place of a remapped dictionary in its archive, by dictionary slot:
+// - allocated with the cache image, 8 bytes a slot, 40 KB
+// - zero sectors: not read from the cache
+struct ArchivePlace {
+    uint32_t sector;
+    uint16_t sectors;
+    uint8_t image;
+};
+ArchivePlace *archivePlaces;
 
 FILE *tableFile;
 int currentSection = -1;
@@ -428,6 +442,10 @@ bool LoadTables()
     uint8_t raw[TexCache::HEADER_BYTES];
     int status = ReadAt(file, 0, raw, sizeof(raw)) ? TexCache::ReadHeader(raw, sizeof(raw), &header)
                                                    : TexCache::ERR_TRUNCATED;
+    struct stat info;
+    cacheDataBytes = PortTexCacheCopiedBytes();
+    if (!cacheDataBytes)
+        cacheDataBytes = fstat(fileno(file), &info) == 0 ? (uint64_t)info.st_size : ~(uint64_t)0;
     if (status == TexCache::OK)
         status = LoadSections(file);
     if (status != TexCache::OK) {
@@ -476,8 +494,9 @@ RwStream *OpenCachedTxd(const char *path)
         return NULL;
     }
     const TexCache::PackSlot &slot = firstSlots[index];
-    if (!TexCache::SlotUsable(slot)) {
-        LooseFallback(relative, "unusable entry");
+    const char *problem = TexCache::SlotProblem(&slot, cacheDataBytes);
+    if (problem) {
+        LooseFallback(relative, problem);
         return NULL;
     }
     uint64_t offset = (uint64_t)slot.nativeSector * TexCache::SECTOR_BYTES;
@@ -523,6 +542,7 @@ void PortTexCacheOpen()
         reusableStagingBuf = (uint8_t *)malloc(GTASA_3DS_TEXREFILL_STAGING_BYTES);
         reusableStagingCap = reusableStagingBuf ? GTASA_3DS_TEXREFILL_STAGING_BYTES : 0;
     }
+    archivePlaces = (ArchivePlace *)calloc(TXDSTORE_SIZE, sizeof(ArchivePlace));
     char detail[32];
     snprintf(detail, sizeof(detail), "image=%d", (int)image);
     PortDiagEvent("texcache image", detail);
@@ -546,18 +566,11 @@ bool PortTexCacheRemap(const char *imagePath, const char *stem, unsigned int pos
     }
     char name[32];
     snprintf(name, sizeof(name), "%s.txd", stem);
-    const TexCache::PackSlot *slot = NULL;
-    for (int i = TexCache::FindSlot(slots, slotCount, posn); i >= 0 && (uint32_t)i < slotCount; i++) {
-        if (slots[i].sourceSector != posn)
-            break;
-        if (TexCache::SlotMatches(slots[i], name, posn, size)) {
-            slot = &slots[i];
-            break;
-        }
-    }
-    if (!slot || !TexCache::SlotUsable(*slot)) {
+    const TexCache::PackSlot *slot = TexCache::MatchSlot(slots, slotCount, name, posn, size);
+    const char *problem = TexCache::SlotProblem(slot, cacheDataBytes);
+    if (problem) {
         imgFallbacks++;
-        Report("texcache fallback", path, name, !slot ? "missing or stale entry" : "unusable entry");
+        Report("texcache fallback", path, name, problem);
         return false;
     }
     *image = cacheImage;
@@ -567,6 +580,48 @@ bool PortTexCacheRemap(const char *imagePath, const char *stem, unsigned int pos
         largestNative = slot->nativeSectors;
     imgHits++;
     return true;
+}
+
+void PortTexCacheNoteArchive(int txd, int image, unsigned int posn, unsigned int size)
+{
+    if (!archivePlaces || txd < 0 || txd >= TXDSTORE_SIZE || size > 0xffff)
+        return;
+    archivePlaces[txd].sector = posn;
+    archivePlaces[txd].sectors = (uint16_t)size;
+    archivePlaces[txd].image = (uint8_t)image;
+}
+
+bool PortTexCacheIsImage(int image)
+{
+    return cacheImage >= 0 && image == cacheImage;
+}
+
+bool PortTexCacheDictionaryWhole(int txd, const void *data, unsigned int bytes)
+{
+    return !archivePlaces || txd < 0 || txd >= TXDSTORE_SIZE || !archivePlaces[txd].sectors ||
+           TexCache::CheckDictionary((const uint8_t *)data, bytes) == TexCache::OK;
+}
+
+bool PortTexCacheLeaveEntry(int txd, int *image, unsigned int *posn, unsigned int *size)
+{
+    if (!archivePlaces || txd < 0 || txd >= TXDSTORE_SIZE || !archivePlaces[txd].sectors)
+        return false;
+    ArchivePlace &place = archivePlaces[txd];
+    *image = place.image;
+    *posn = place.sector;
+    *size = place.sectors;
+    place.sectors = 0;
+    imgHits--;
+    imgFallbacks++;
+    char slot[16];
+    snprintf(slot, sizeof(slot), "txd %d", txd);
+    Report("texcache fallback", "read", slot, "blank, damaged or unreadable entry");
+    return true;
+}
+
+RwStream *PortTexCacheOpenArchive(const char *archive, unsigned int posn)
+{
+    return OpenBufferedTxdStream(archive, (uint64_t)posn * TexCache::SECTOR_BYTES);
 }
 
 void PortTexCacheDirectoriesLoaded()
@@ -808,6 +863,8 @@ void PortTexCacheShutdown()
         tableFile = NULL;
     }
     FreeTables();
+    free(archivePlaces);
+    archivePlaces = NULL;
     reportedLooseCount = 0;
     currentSection = -1;
     sectionLoaded = false;
@@ -829,7 +886,7 @@ bool PortTexCacheIsActive()
         return false;
     if (!tablesTried)
         LoadTables();
-    return sections != NULL && (!imageTried || cacheImage > 0);
+    return sections != NULL && (!imageTried || cacheImage > 0) && !PortTexCacheCopiedBytes();
 }
 
 RwStream *PortTexCacheOpenTxd(const char *path)
