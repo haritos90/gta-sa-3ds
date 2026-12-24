@@ -475,6 +475,13 @@ bool testGyroAimWatch;
 int testGyroAimSavedMode;
 uint32 testGyroAimLogged;
 const uint32 GYRO_AIM_LOG_MS = 500;
+// The gun one frame ago, and its fastest turn since the last line in degrees per second.
+const CAutomobile *testGunCar;
+float testGunYaw, testGunPitch;
+float testGunYawRate, testGunPitchRate;
+// Percentage of the C-Stick and the gyroscope for the run, zero without one.
+int testSensitivity;
+int testGyroSensitivitySaved;
 // Camera settings for the run, and the last line about the view.
 bool testViewWatch;
 int testVehicleCameraSaved;
@@ -961,6 +968,9 @@ void TestInputGyroAimClear()
     if (testGyroAimWatch)
         PortGyroSetMode(testGyroAimSavedMode);
     testGyroAimWatch = false;
+    if (testSensitivity)
+        PortGyroSetSensitivity(testGyroSensitivitySaved);
+    testSensitivity = 0;
 }
 
 // Give the player's camera settings back.
@@ -1005,6 +1015,7 @@ void TestInputLoad()
     testLockPed = NULL;
     testLockWatch = false;
     testGyroAimWatch = false;
+    testSensitivity = 0;
     testViewWatch = false;
     TestInputAimGyroClear();
     static char text[PORT3DS_SCRIPT_MAX_TEXT];
@@ -4242,22 +4253,54 @@ void TestInputGyroAim(int mode)
     PortDiagEvent("test input: gyroaim", detail);
 }
 
+// Set the C-Stick and the gyroscope to one percentage for this run only.
+void TestInputSensitivity(int percent)
+{
+    if (!testSensitivity)
+        testGyroSensitivitySaved = PortGyroGetSensitivity();
+    testSensitivity = percent;
+    PortGyroSetSensitivity(percent);
+    char detail[8];
+    snprintf(detail, sizeof(detail), "%d", percent);
+    PortDiagEvent("test input: sens", detail);
+}
+
+// Measure how far the gun turned in the last frame, whose time step is still in force.
+void TestInputGunRate(const CAutomobile *car)
+{
+    if (car == testGunCar && CTimer::GetTimeStep() > 0.0f) {
+        const float perSecond = 180.0f / PI * 50.0f / CTimer::GetTimeStep();
+        const float turn = car->GunOrientation - testGunYaw;
+        testGunYawRate = MAX(testGunYawRate, fabsf(atan2f(sinf(turn), cosf(turn))) * perSecond);
+        testGunPitchRate = MAX(testGunPitchRate, fabsf(car->GunElevation - testGunPitch) * perSecond);
+    }
+    testGunCar = car;
+    testGunYaw = car->GunOrientation;
+    testGunPitch = car->GunElevation;
+}
+
 // Log the player's vehicle, its gun and the camera in degrees:
 // - the gun turns relative to the vehicle, the headings are the world's
+// - rate is the fastest turn of a frame since the line before, per second of game time
 void TestInputGyroAimLog()
 {
     CVehicle *vehicle = FindPlayerVehicle();
+    if (vehicle && vehicle->GetBaseVehicleType() == VEHICLE_TYPE_CAR)
+        TestInputGunRate((const CAutomobile *)vehicle);
     const uint32 now = CTimer::GetTimeInMilliseconds();
     if (!vehicle || vehicle->GetBaseVehicleType() != VEHICLE_TYPE_CAR || now - testGyroAimLogged < GYRO_AIM_LOG_MS)
         return;
     testGyroAimLogged = now;
     const CAutomobile *car = (const CAutomobile *)vehicle;
     const CCam &camera = TheCamera.Cams[TheCamera.ActiveCam];
-    char detail[160];
-    snprintf(detail, sizeof(detail), "model=%d gyro=%d mode=%d gun=%.2f,%.2f camera=%.2f,%.2f heading=%.2f",
+    char detail[200];
+    snprintf(detail, sizeof(detail),
+             "model=%d gyro=%d mode=%d gun=%.2f,%.2f rate=%.1f,%.1f camera=%.2f,%.2f heading=%.2f",
              (int)vehicle->GetModelIndex(), PortGyroGetMode(), (int)camera.Mode, car->GunOrientation * 180.0f / PI,
-             car->GunElevation * 180.0f / PI, atan2f(-camera.Front.x, camera.Front.y) * 180.0f / PI,
+             car->GunElevation * 180.0f / PI, testGunYawRate, testGunPitchRate,
+             atan2f(-camera.Front.x, camera.Front.y) * 180.0f / PI,
              asinf(MAX(-1.0f, MIN(1.0f, camera.Front.z))) * 180.0f / PI, vehicle->GetHeading() * 180.0f / PI);
+    testGunYawRate = testGunPitchRate = 0.0f;
     PortDiagEvent("test input: gun", detail);
 }
 
@@ -5551,6 +5594,9 @@ void TestInputCommandUpdate()
         case PORT3DS_SCRIPT_GYRO_AIM:
             TestInputGyroAim(step.args[0]);
             break;
+        case PORT3DS_SCRIPT_SENSITIVITY:
+            TestInputSensitivity(step.args[0]);
+            break;
         case PORT3DS_SCRIPT_VEHICLE_CAMERA:
             TestInputVehicleCamera(step.args[0]);
             break;
@@ -6115,6 +6161,11 @@ bool PortTestHarnessApplyTouch(int *x, int *y, unsigned touchKey, uint32_t *down
 bool PortTestHarnessDefaultLayout()
 {
     return testInputActive && !testInputPlayer && !testStoredLayout;
+}
+
+int PortTestHarnessCStickSensitivity(int persisted)
+{
+    return testSensitivity ? testSensitivity : persisted;
 }
 
 void PortTestHarnessLogControls(int set, unsigned buttons, const Port3dsMappedState &mapped)

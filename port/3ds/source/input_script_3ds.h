@@ -318,6 +318,8 @@ enum Port3dsScriptCommand
     // - 0 is off, 1 is on foot and in turret vehicles, 2 is on foot only
     // - from then on logs the player's vehicle, its gun and the camera twice a second
     PORT3DS_SCRIPT_GYRO_AIM,
+    // sens PERCENT: set the C-Stick and the gyroscope to a sensitivity for this run, as gyroaim does.
+    PORT3DS_SCRIPT_SENSITIVITY,
     // vehcam 0|1|2: switch the vehicle camera for this run, leaving the stored setting alone:
     // - 0 is automatic, 1 is free, 2 is free in turret vehicles only
     // - from then on logs the view, the vehicle and its gun twice a second
@@ -445,6 +447,7 @@ struct Port3dsScriptStep
     // gyrosensor: on
     // locktest: lock release setting, or -1 to clear
     // gyroaim: mode
+    // sens: PERCENT
     // vehcam and footcam: setting
     // doors: locked
     // drivers: on

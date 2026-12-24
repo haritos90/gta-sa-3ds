@@ -635,6 +635,28 @@ target_compile_definitions(gyro_3ds_test PRIVATE GTASA_3DS_TEST_HARNESS=1)
 target_include_directories(gyro_3ds_test PRIVATE ../include)
 add_test(NAME gyro_3ds COMMAND gyro_3ds_test)
 
+# Verify the turret speed with the game's own lines, taken from where the view does not steer the gun
+function(extract_turret_step source function name)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${source})
+  file(READ ${CMAKE_CURRENT_SOURCE_DIR}/${source} text)
+  string(FIND "${text}" "void CAutomobile::${function}(" start)
+  string(SUBSTRING "${text}" ${start} -1 text)
+  string(FIND "${text}" "if (GunOrientation < -PI)" stop)
+  string(SUBSTRING "${text}" 0 ${stop} text)
+  string(FIND "${text}" "#ifdef PLATFORM_3DS" start REVERSE)
+  string(SUBSTRING "${text}" ${start} -1 text)
+  string(FIND "${text}" "#endif" stop)
+  string(SUBSTRING "${text}" 0 ${stop} text)
+  file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/turret/${name}.inc CONTENT "@text@#endif\n" @ONLY)
+endfunction()
+extract_turret_step(../../../src/Game/Vehicles/Automobile.cpp TankControl tank_step)
+extract_turret_step(../../../src/Game/Renderer/watercannon.cpp FireTruckControl water_cannon_step)
+add_executable(turret_3ds_test turret_3ds.cpp ../source/gyro_3ds.cpp ../source/input_3ds.cpp
+  ../source/control_map_3ds.cpp)
+set_property(TARGET turret_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(turret_3ds_test PRIVATE ../include ${CMAKE_CURRENT_BINARY_DIR}/turret)
+add_test(NAME turret_3ds COMMAND turret_3ds_test)
+
 # Verify which views stay where the player turned them, for each camera setting
 add_executable(free_camera_3ds_test free_camera_3ds.cpp ../source/free_camera_3ds.cpp)
 set_property(TARGET free_camera_3ds_test PROPERTY CXX_STANDARD 98)

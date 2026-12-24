@@ -12819,9 +12819,6 @@ void CCam::Process_FollowCar_SA(const CVector &ThisCamsTarget, float TargetOrien
         fTargetAlpha = fAlphaUpLimit;
     else if (fTargetAlpha < -CARCAM_SET[nType].fDownLimit)
         fTargetAlpha = -CARCAM_SET[nType].fDownLimit;
-#ifdef PLATFORM_3DS
-    const float fAlphaOverLimit = fHeldAlpha - fTargetAlpha;
-#endif
 
     fDiffCap = CTimer::GetTimeStep() * CARCAM_SET[nType].fDiffAlphaCap;
 #ifdef PLATFORM_3DS
@@ -13168,8 +13165,8 @@ void CCam::Process_FollowCar_SA(const CVector &ThisCamsTarget, float TargetOrien
     Source = vecTargetCoords - fCamDistance * Front;
 #ifdef PLATFORM_3DS
     // Keep a pitch that only the limit of a slow vehicle holds down, until the player looks elsewhere.
-    if (bFreeView && StickAlphaOffset == 0.0f && AlphaSpeed == 0.0f && gyroAlpha == 0.0f)
-        fTargetAlpha += fAlphaOverLimit;
+    if (bFreeView && StickAlphaOffset == 0.0f && AlphaSpeed == 0.0f)
+        fTargetAlpha = PortFreeViewPitch(fHeldAlpha, -CARCAM_SET[nType].fDownLimit, fAlphaUpLimit, gyroAlpha);
     gFreeViewTarget = vecTargetCoords;
 #endif
     fTargetAlpha += fCamAlpha;

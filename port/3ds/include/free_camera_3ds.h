@@ -51,6 +51,12 @@ int PortVehicleCameraNext(int value, int leftRight);
 void PortVehicleCameraSet(int value);
 int PortVehicleCameraGet();
 
+// Move the wanted pitch of a free chase view by the gyroscope, in radians, while its stick rests.
+// - a pitch past the limits is one that the limit of a slow vehicle holds back, and it is kept
+// - only a turn back into the range that adds up to a visible one gives it up, so sensor noise does not
+// - called in each such frame, and returns the pitch to want in the next one
+float PortFreeViewPitch(float wanted, float lowLimit, float highLimit, float gyroTurn);
+
 // Decide from the setting whether the chase view of a vehicle holds its direction in the world.
 bool PortVehicleCameraIsFree(unsigned traits);
 

@@ -332,7 +332,8 @@ int ActionSet(e_ControllerAction action)
 // Tuned percentage of the physical stick that drives a game axis.
 int AxisStickSensitivity(const Port3dsControlMap &map, int axis)
 {
-    return map.axes[axis] >= PORT3DS_SOURCE_CSTICK_X ? GetCStickSensitivity() : GetCirclePadSensitivity();
+    return map.axes[axis] >= PORT3DS_SOURCE_CSTICK_X ? PortTestHarnessCStickSensitivity(GetCStickSensitivity())
+                                                     : GetCirclePadSensitivity();
 }
 
 // Emit the startup timing table once sustained player control is reached.

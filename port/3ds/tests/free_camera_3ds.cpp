@@ -1,5 +1,6 @@
 #include "free_camera_3ds.h"
 
+#include <math.h>
 #include <stdio.h>
 
 namespace {
@@ -90,6 +91,53 @@ void TestFoot()
     PortVehicleCameraSet(PORT_VEHICLE_CAMERA_AUTO);
 }
 
+const float DEGREE = 3.14159265f / 180.0f;
+const float DOWN = -40.0f * DEGREE;
+const float FAST = 60.0f * DEGREE;
+const float SLOW = 12.0f * DEGREE;
+
+bool Near(float a, float b)
+{
+    return fabsf(a - b) < 0.01f * DEGREE;
+}
+
+// Turn a view by the given angle over some frames, trembling by as much as a hand and a sensor do.
+float Hold(float wanted, float highLimit, float turn, int frames)
+{
+    static const float tremor[6] = {0.05f, -0.08f, 0.11f, -0.02f, -0.12f, 0.06f};
+    for (int frame = 0; frame < frames; frame++)
+        wanted = PortFreeViewPitch(wanted, DOWN, highLimit, turn / frames + tremor[frame % 6] * DEGREE);
+    return wanted;
+}
+
+// A view that the limit of a slow vehicle lowers comes back, unless the player turned it down himself.
+void TestHeldPitch()
+{
+    const float raised = 30.0f * DEGREE;
+    CHECK(Near(Hold(raised, FAST, 0.0f, 600), raised));
+    // Slow with and without motion of the sensor, then fast again.
+    CHECK(PortFreeViewPitch(raised, DOWN, SLOW, 0.0f) == raised);
+    CHECK(Near(Hold(Hold(raised, SLOW, 0.0f, 600), FAST, 0.0f, 60), raised));
+    // Turning further up neither moves the limited view nor adds to what comes back.
+    CHECK(Near(Hold(raised, SLOW, 20.0f * DEGREE, 60), raised));
+
+    // Turning down moves the view by the whole of that turn from where the limit held it.
+    float wanted = Hold(raised, SLOW, -8.0f * DEGREE, 60);
+    CHECK(fabsf(wanted - (SLOW - 8.0f * DEGREE)) < 0.5f * DEGREE);
+    CHECK(Near(Hold(wanted, FAST, 0.0f, 60), wanted));
+    // A pitch barely past the limit gives way to a turn of its own size.
+    const float barely = SLOW + 0.5f * DEGREE;
+    CHECK(Near(PortFreeViewPitch(barely, DOWN, SLOW, -0.6f * DEGREE), SLOW - 0.6f * DEGREE));
+
+    // Without a limit in the way every turn counts, up to the limits themselves.
+    CHECK(Near(PortFreeViewPitch(0.0f, DOWN, FAST, 5.0f * DEGREE), 5.0f * DEGREE));
+    CHECK(PortFreeViewPitch(0.0f, DOWN, SLOW, 90.0f * DEGREE) == SLOW);
+    CHECK(PortFreeViewPitch(0.0f, DOWN, SLOW, -90.0f * DEGREE) == DOWN);
+    // The lower limit holds a pitch back in the same way.
+    CHECK(Near(Hold(DOWN - 9.0f * DEGREE, FAST, 0.0f, 600), DOWN - 9.0f * DEGREE));
+    CHECK(PortFreeViewPitch(DOWN - 9.0f * DEGREE, DOWN, FAST, 12.0f * DEGREE) > DOWN + 11.0f * DEGREE);
+}
+
 }  // namespace
 
 int main()
@@ -97,6 +145,7 @@ int main()
     TestVehicleValues();
     TestVehicleDecision();
     TestFoot();
+    TestHeldPitch();
     if (failures == 0)
         printf("free camera: all checks passed\n");
     return failures == 0 ? 0 : 1;

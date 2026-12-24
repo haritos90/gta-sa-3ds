@@ -1365,8 +1365,12 @@ static void CheckGyroAim()
     CHECK(script.steps[1].command == PORT3DS_SCRIPT_GYRO_AIM && script.steps[1].args[0] == 0);
     CHECK(script.steps[2].command == PORT3DS_SCRIPT_GYRO_AIM && script.steps[2].args[0] == 2);
     CHECK(script.steps[3].command == PORT3DS_SCRIPT_GYRO_SENSOR && script.steps[3].args[0] == 0);
+    CHECK(Port3dsParseInputScript("0 sens 25\n10 sens 300\n", &script) == 0);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_SENSITIVITY && script.steps[0].args[0] == 25);
+    CHECK(script.steps[1].command == PORT3DS_SCRIPT_SENSITIVITY && script.steps[1].args[0] == 300);
     static const char *const bad[] = {"0 gyroaim",    "0 gyroaim 3",   "0 gyroaim -1",  "0 gyroaim on",
-                                      "0 gyroaim 1 1", "0 gyrosensor", "0 gyrosensor 2"};
+                                      "0 gyroaim 1 1", "0 gyrosensor", "0 gyrosensor 2", "0 sens",
+                                      "0 sens 24",     "0 sens 301",   "0 sens 25 25"};
     for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
         CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
 }

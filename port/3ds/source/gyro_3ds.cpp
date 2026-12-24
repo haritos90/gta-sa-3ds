@@ -103,6 +103,17 @@ bool g_haveStoredBias = false;
 float g_storeWaitSec = 0.0f;
 bool g_storeNow = false;
 PortGyroRingReader g_ring;
+
+// Turn of the console that a turret slower than the hand still has to make.
+struct TurretRest {
+    const void *vehicle;
+    int view;
+    unsigned frame;
+    float yawRad;
+    float pitchRad;
+};
+TurretRest g_turret;
+
 #ifdef __3DS__
 bool g_loggedFirstSample = false;
 #endif
@@ -754,6 +765,12 @@ int ActiveMode()
     return g_config.mode;
 }
 
+bool TurretsFollowConsole()
+{
+    return PortGyroSanitizeMode(g_config.mode) == PORT_GYRO_FOOT_AND_TURRETS && g_state.hardwareEnabled &&
+           !g_state.suspended;
+}
+
 void SyncHardware(bool inGameplay)
 {
     const int transition = PortGyroDesiredHardwareTransition(g_state.hardwareEnabled, ActiveMode(),
@@ -1174,8 +1191,7 @@ bool PortGyroConsumeTurretDelta(bool invertX, bool invertY, float *outYawRad, fl
     const float pitchRad = g_state.pendingPitchRad;
     ClearPending();
 
-    if (PortGyroSanitizeMode(g_config.mode) != PORT_GYRO_FOOT_AND_TURRETS || !g_state.hardwareEnabled ||
-        g_state.suspended)
+    if (!TurretsFollowConsole())
         return false;
     g_state.consumed = true;
     if (yawRad == 0.0f && pitchRad == 0.0f)
@@ -1189,6 +1205,36 @@ bool PortGyroConsumeTurretDelta(bool invertX, bool invertY, float *outYawRad, fl
     if (outPitchRad)
         *outPitchRad = outPitch;
     return true;
+}
+
+void PortGyroMoveTurret(const void *vehicle, int view, unsigned frame, bool controls, float maxYawRad,
+                        float maxPitchRad, float *yawRad, float *pitchRad)
+{
+    const bool active = controls && TurretsFollowConsole();
+    if (!active || g_turret.vehicle != vehicle || g_turret.view != view || frame - g_turret.frame > 1u) {
+        g_turret.yawRad = 0.0f;
+        g_turret.pitchRad = 0.0f;
+    }
+    g_turret.vehicle = vehicle;
+    g_turret.view = view;
+    g_turret.frame = frame;
+
+    float gyroYaw = 0.0f;
+    float gyroPitch = 0.0f;
+    if (active)
+        PortGyroConsumeTurretDelta(false, false, &gyroYaw, &gyroPitch);
+    // A whole circle ahead of the gun is the direction it already points in.
+    const float wantedYaw = fmodf(*yawRad + g_turret.yawRad + gyroYaw, 2.0f * kPi);
+    const float wantedPitch = *pitchRad + g_turret.pitchRad + gyroPitch;
+    *yawRad = ClampFloat(wantedYaw, -maxYawRad, maxYawRad);
+    *pitchRad = ClampFloat(wantedPitch, -maxPitchRad, maxPitchRad);
+    g_turret.yawRad = active ? wantedYaw - *yawRad : 0.0f;
+    g_turret.pitchRad = active ? wantedPitch - *pitchRad : 0.0f;
+}
+
+void PortGyroTurretPitchStopped()
+{
+    g_turret.pitchRad = 0.0f;
 }
 
 bool PortGyroBreaksLock()
@@ -1409,6 +1455,7 @@ void PortGyroHostResetForTest(PortGyroHostBackend *backend)
     g_storeWaitSec = 0.0f;
     g_storeNow = false;
     memset(&g_ring, 0, sizeof(g_ring));
+    memset(&g_turret, 0, sizeof(g_turret));
 #ifdef GTASA_3DS_TEST_HARNESS
     memset(&g_capture, 0, sizeof(g_capture));
     PortGyroInjectRate(0, 0, 0);

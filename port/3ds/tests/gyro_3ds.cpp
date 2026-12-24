@@ -1922,6 +1922,151 @@ void TestReadersAgree()
     }
 }
 
+// A turret of the game: its speeds in radians for a frame of 40 milliseconds.
+const float kTurretYaw = 0.03f;
+const float kTurretPitch = 0.01f;
+
+struct Turret {
+    PortGyroHostBackend backend;
+    unsigned frame;
+    int view;
+    const void *vehicle;
+    bool controls;
+    float yaw;
+    float pitch;
+    float fastestYaw;
+    float fastestPitch;
+};
+
+void StartTurret(Turret *turret, int mode)
+{
+    memset(turret, 0, sizeof(*turret));
+    turret->backend.rawToDpsCoeff = 10.0f;
+    turret->backend.hwAccelZ = kAccelUprightZ;
+    turret->view = 16;
+    turret->vehicle = turret;
+    turret->controls = true;
+    turret->frame = 0xfffffff0u;
+    ResetSensor(&turret->backend);
+    PortGyroHostResetForTest(&turret->backend);
+    PortGyroSetMode(mode);
+    PortGyroSyncActive(true);
+    DrainSettleFrames(&turret->backend);
+}
+
+// Run frames with the stick at a share of its range and the console turning, both left and up.
+void RunTurret(Turret *turret, int frames, float stickLeft, float stickUp, int turnLeft, int turnUp)
+{
+    for (int i = 0; i < frames; i++) {
+        SampleFrame(&turret->backend, -turnUp, turnLeft, 4);
+        // The game computes the turn of the stick itself, from its own rate.
+        float yaw = kTurretYaw * stickLeft;
+        float pitch = kTurretPitch * stickUp;
+        PortGyroMoveTurret(turret->vehicle, turret->view, turret->frame++, turret->controls, kTurretYaw, kTurretPitch,
+                           &yaw, &pitch);
+        turret->yaw += yaw;
+        turret->pitch += pitch;
+        if (fabsf(yaw) > turret->fastestYaw)
+            turret->fastestYaw = fabsf(yaw);
+        if (fabsf(pitch) > turret->fastestPitch)
+            turret->fastestPitch = fabsf(pitch);
+    }
+}
+
+void TestTurretRate()
+{
+    // The stick alone turns the gun by exactly what the game worked out, with every setting.
+    const int percents[3] = {25, 100, 300};
+    const int modes[3] = {PORT_GYRO_OFF, PORT_GYRO_ON_FOOT, PORT_GYRO_FOOT_AND_TURRETS};
+    Turret turret;
+    for (int i = 0; i < 3; i++) {
+        StartTurret(&turret, modes[i]);
+        RunTurret(&turret, 1, 1.0f, -1.0f, 0, 0);
+        CHECK(turret.yaw == kTurretYaw && turret.pitch == -kTurretPitch);
+        RunTurret(&turret, 1, -0.37f, 0.61f, 0, 0);
+        CHECK(turret.yaw == kTurretYaw + kTurretYaw * -0.37f && turret.pitch == -kTurretPitch + kTurretPitch * 0.61f);
+    }
+
+    // A quick turn of the console is followed late but in full, and no faster than the stick turns the gun.
+    const float quick = 125.0f * 24.0f * PORT_GYRO_DEFAULT_PERIOD * kDegToRad;
+    for (int i = 0; i < 6; i++) {
+        const float wanted = quick * percents[i / 2] / 50.0f;
+        const bool sideways = i % 2 == 0;
+        StartTurret(&turret, PORT_GYRO_FOOT_AND_TURRETS);
+        PortGyroSetSensitivity(percents[i / 2]);
+        RunTurret(&turret, 6, 0.0f, 0.0f, sideways ? 1250 : 0, sideways ? 0 : 1250);
+        CHECK(Near(sideways ? turret.yaw : turret.pitch, 6.0f * (sideways ? kTurretYaw : kTurretPitch), 1e-4f));
+        RunTurret(&turret, 400, 0.0f, 0.0f, 0, 0);
+        CHECK(Near(turret.yaw, sideways ? wanted : 0.0f, 0.01f) && Near(turret.pitch, sideways ? 0.0f : wanted, 0.01f));
+        CHECK(turret.fastestYaw <= kTurretYaw && turret.fastestPitch <= kTurretPitch);
+    }
+
+    // A slow turn is followed at once, and stick and console together keep to the speed.
+    StartTurret(&turret, PORT_GYRO_FOOT_AND_TURRETS);
+    RunTurret(&turret, 25, 0.0f, 0.0f, 100, 0);
+    CHECK(Near(turret.yaw, 10.0f * 100.0f * PORT_GYRO_DEFAULT_PERIOD * kDegToRad, 1e-3f));
+    StartTurret(&turret, PORT_GYRO_FOOT_AND_TURRETS);
+    RunTurret(&turret, 20, 1.0f, 1.0f, 300, 0);
+    RunTurret(&turret, 20, 1.0f, 1.0f, 0, 100);
+    CHECK(turret.fastestYaw == kTurretYaw && turret.fastestPitch == kTurretPitch);
+    CHECK(Near(turret.yaw, 40.0f * kTurretYaw, 1e-4f));
+    RunTurret(&turret, 200, 0.0f, 0.0f, 0, 0);
+    CHECK(turret.yaw > 40.0f * kTurretYaw + 0.2f);
+
+    // The rest of a turn past a whole circle leads the shorter way to the same direction.
+    StartTurret(&turret, PORT_GYRO_FOOT_AND_TURRETS);
+    PortGyroSetSensitivity(300);
+    RunTurret(&turret, 18, 0.0f, 0.0f, 1250, 0);
+    RunTurret(&turret, 400, 0.0f, 0.0f, 0, 0);
+    CHECK(Near(turret.yaw, 18.0f * quick - 2.0f * 180.0f * kDegToRad, 0.02f));
+}
+
+// The rest of a turn ends with the vehicle, the view, the controls and the setting it was made under.
+void TestTurretRestDropped()
+{
+    for (int reason = 0; reason < 7; reason++) {
+        Turret turret;
+        StartTurret(&turret, PORT_GYRO_FOOT_AND_TURRETS);
+        PortGyroSetSensitivity(300);
+        RunTurret(&turret, 6, 0.0f, 0.0f, 1250, 0);
+        const float before = turret.yaw;
+        if (reason == 0) {
+            turret.vehicle = &turret.frame;
+        } else if (reason == 1) {
+            turret.view = 22;
+        } else if (reason == 2) {
+            turret.frame++;
+        } else if (reason == 3) {
+            turret.controls = false;
+        } else if (reason == 4) {
+            PortGyroSetMode(PORT_GYRO_ON_FOOT);
+        } else if (reason == 5) {
+            PortGyroSetMode(PORT_GYRO_OFF);
+        } else {
+            PortGyroSuspend();
+        }
+        RunTurret(&turret, 5, 0.0f, 0.0f, 0, 0);
+        CHECK(turret.yaw == before);
+        // Nothing of it is left once the controls, the setting and the sensor are back.
+        turret.controls = true;
+        PortGyroSetMode(PORT_GYRO_FOOT_AND_TURRETS);
+        if (reason == 6)
+            PortGyroOnResumeFrame();
+        PortGyroSyncActive(true);
+        RunTurret(&turret, 20, 0.0f, 0.0f, 0, 0);
+        CHECK(turret.yaw == before);
+    }
+
+    // At the end of its range the gun answers at once when the console tilts back.
+    Turret turret;
+    StartTurret(&turret, PORT_GYRO_FOOT_AND_TURRETS);
+    RunTurret(&turret, 10, 0.0f, 0.0f, 0, 1250);
+    PortGyroTurretPitchStopped();
+    const float top = turret.pitch;
+    RunTurret(&turret, 1, 0.0f, 0.0f, 0, -500);
+    CHECK(turret.pitch < top);
+}
+
 void TestInjectedRate()
 {
     // A scripted rate reaches the filter as if the sensor had measured it, whatever the pose is.
@@ -2076,6 +2221,8 @@ int main()
     TestLockBreak();
     TestLockBreakHandover();
     TestReadersAgree();
+    TestTurretRate();
+    TestTurretRestDropped();
     TestInjectedRate();
     TestCapture();
     if (failures) {

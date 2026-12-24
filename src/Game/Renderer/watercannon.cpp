@@ -28,7 +28,6 @@
 #include "../FrontEnd/Frontend.h"
 #include "free_camera_3ds.h"
 #include "gyro_3ds.h"
-#include "special_stick_3ds.h"
 #include "watercannon_batch_3ds.h"
 #endif
 
@@ -563,22 +562,16 @@ void CAutomobile::FireTruckControl(CFire *pFire)
         {
             // the global, not GetTimeStep(): through the inline, cl reads it before the call
 #ifdef PLATFORM_3DS
-            const float cameraSensX = Port3dsCameraScaleX();
-            const float cameraSensY = Port3dsCameraScaleY();
-            GunOrientation -= CPad::GetPad(0)->GetCarGunLeftRight() * CTimer::ms_fTimeStep *
-                              PLAYER_FIRETRUCK_ROTATE_RATE / PAD_STICK_RANGE * cameraSensX;
-            GunElevation += CPad::GetPad(0)->GetCarGunUpDown() * CTimer::ms_fTimeStep * PLAYER_FIRETRUCK_ELEVATE_RATE /
-                            PAD_STICK_RANGE * cameraSensY;
-            if (!CPad::GetPad(0)->DisablePlayerControls)
-            {
-                float gyroYaw = 0.0f;
-                float gyroPitch = 0.0f;
-                if (PortGyroConsumeTurretDelta(false, false, &gyroYaw, &gyroPitch))
-                {
-                    GunOrientation += gyroYaw;
-                    GunElevation += gyroPitch;
-                }
-            }
+            float fTurnLeft = -(CPad::GetPad(0)->GetCarGunLeftRight() * CTimer::ms_fTimeStep *
+                                PLAYER_FIRETRUCK_ROTATE_RATE / PAD_STICK_RANGE);
+            float fTurnUp = CPad::GetPad(0)->GetCarGunUpDown() * CTimer::ms_fTimeStep * PLAYER_FIRETRUCK_ELEVATE_RATE /
+                            PAD_STICK_RANGE;
+            PortGyroMoveTurret(this, TheCamera.Cams[TheCamera.ActiveCam].Mode, CTimer::m_FrameCounter,
+                               !CPad::GetPad(0)->DisablePlayerControls,
+                               CTimer::ms_fTimeStep * PLAYER_FIRETRUCK_ROTATE_RATE,
+                               CTimer::ms_fTimeStep * PLAYER_FIRETRUCK_ELEVATE_RATE, &fTurnLeft, &fTurnUp);
+            GunOrientation += fTurnLeft;
+            GunElevation += fTurnUp;
 #else
             GunOrientation -= CPad::GetPad(0)->GetCarGunLeftRight() * CTimer::ms_fTimeStep *
                               PLAYER_FIRETRUCK_ROTATE_RATE / PAD_STICK_RANGE;
@@ -600,6 +593,10 @@ void CAutomobile::FireTruckControl(CFire *pFire)
             fMax = PLAYER_SWATVAN_ELEVATION_MAX;
         }
 
+#ifdef PLATFORM_3DS
+        if (GunElevation < fMin || GunElevation > fMax)
+            PortGyroTurretPitchStopped();
+#endif
         if (GunElevation < fMin)
             GunElevation = fMin;
         else if (GunElevation > fMax)

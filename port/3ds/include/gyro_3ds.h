@@ -233,6 +233,14 @@ void PortGyroSample();
 bool PortGyroConsumeAimDelta(float fovDeg, bool invertX, bool invertY, float *outBetaRad, float *outAlphaRad);
 // Give the motion to a turret, unless the mode covers aiming on foot alone.
 bool PortGyroConsumeTurretDelta(bool invertX, bool invertY, float *outYawRad, float *outPitchRad);
+// Turn a player's turret by its stick and the gyroscope together, no faster than its own speed.
+// - yaw and pitch bring the turn of the stick and take back the move of this frame, in radians
+// - the turn of the console past that speed is made up in the following frames
+// - that rest is dropped by another vehicle or view, a missed frame, disabled controls and gyro aiming off
+void PortGyroMoveTurret(const void *vehicle, int view, unsigned frame, bool controls, float maxYawRad,
+                        float maxPitchRad, float *yawRad, float *pitchRad);
+// Drop the rest of the tilt once the gun has reached the end of its range.
+void PortGyroTurretPitchStopped();
 // Return true when the console has turned far enough to release the current weapon lock-on.
 // - called once in every frame of the lock-on; a frame without a call starts the turn afresh
 // - the size of the turn is physical, whatever the sensitivity and zoom are
