@@ -114,7 +114,8 @@ public:
 private:
     static void Display(uint8 id, bool8 selected);
 #ifdef PLATFORM_3DS
-    static void DisplayBelowHelpBox(uint8 id, bool8 selected);
+    static float GetHelpBoxShift();
+    static void DisplayLower(uint8 id, bool8 selected, float shift);
 #endif
     static void DisplayStandardMenu(uint8 id, bool8 selected);
     static void DisplayGridMenu(uint8 id, bool8 selected);

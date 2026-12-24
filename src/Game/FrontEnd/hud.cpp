@@ -44,7 +44,9 @@ int IsInRange10To15(int n) // real name unknown: named from what it does; nothin
 #include "../Renderer/font.h"
 #ifdef PLATFORM_3DS
 #include "bottom_ui_3ds.h"
+#include "counter_rows_3ds.h"
 #include "crosshair_3ds.h"
+#include "menu_place_3ds.h"
 #include "render_hooks_3ds.h"
 #include "render_stage_3ds.h"
 #else
@@ -304,8 +306,9 @@ bool8 CHud::HelpMessageShown()
 // - a statistic's bar has one line of text, so its height comes out right too
 bool CHud::GetHelpBox(CRect *pBox)
 {
-    if (!m_HelpMessage[0] || m_HelpMessageState == ZONE_OFF || m_BigMessage[BIG_MESSAGE_5][0] ||
-        CGarages::MessageIDString[0] || CCutsceneMgr::IsCutsceneRunning())
+    if (!m_HelpMessage[0] || m_HelpMessageState == ZONE_OFF || CCutsceneMgr::IsCutsceneRunning() ||
+        !PortHelpBoxDrawn(statid != 0, TheCamera.m_WideScreenOn != 0, m_HelpMessageState == ZONE_FADEIN,
+                          m_BigMessage[BIG_MESSAGE_5][0] || CGarages::MessageIDString[0]))
         return false;
 
     const CFontDetails Details = CFont::GetDetails();
@@ -1270,7 +1273,11 @@ void CHud::DrawMissionTimers()
                 {
                     CFont::SetColor(HudColour.GetRGBA(entry.GetColourID()));
 
+#ifdef PLATFORM_3DS
+                    float y = PortCounterRowY(CounterY, SCALE_HUD_Y(HUD_COUNTER_SPACING), i);
+#else
                     float y = CounterY + SCALE_HUD_Y(SCALE_HUD_Y(HUD_COUNTER_SPACING) * i);
+#endif
 
                     if (entry.CounterDisplayMethod != COUNTER_DISPLAY_BAR)
                     {

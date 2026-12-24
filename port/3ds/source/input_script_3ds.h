@@ -159,6 +159,7 @@ enum Port3dsScriptCommand
     // photo: trigger a camera photograph capture through the game shutter flag.
     PORT3DS_SCRIPT_PHOTO,
     // firetest <corridor|cjburn|clear>: manage fire visibility smoke and flame fixtures.
+    // firetest <crate|bottle>: break an object ahead, whose effect is explosion_crate or explosion_door.
     PORT3DS_SCRIPT_FIRE_TEST,
     // gyrolog SECONDS: log raw motion sensor samples and aim filter output (1..150).
     PORT3DS_SCRIPT_GYRO_LOG,
@@ -356,6 +357,14 @@ enum Port3dsScriptCommand
     // police 0|1: log what the police has in play every five seconds of game time, or stop:
     // - counts of cops and law vehicles, pool slots, and frames in which each creation limit held one back
     PORT3DS_SCRIPT_POLICE,
+    // counters COUNT [0|1]: show COUNT mission counters (1..4) under a countdown, or end them all with 0:
+    // - every second one is a bar, the others are numbers, and each has a label
+    // - a second 0 leaves the countdown out
+    PORT3DS_SCRIPT_COUNTERS,
+    // shopmenu ROWS LINES: open a shop's price box above a list of ROWS goods (1..12), or close both with 0:
+    // - the shops' scripts use these two places, but the clothes shops open one menu at a time
+    // - a help text of LINES lines (0..8) shows with them, until shopmenu 0
+    PORT3DS_SCRIPT_SHOP_MENU,
 };
 
 // Cue types of the beat window that name a stick direction:
@@ -395,6 +404,19 @@ enum
     PORT3DS_CAR_FIRES_MAX = 12,
 };
 
+// Mission counters that the game can show at once.
+enum
+{
+    PORT3DS_COUNTERS_MAX = 4,
+};
+
+// Rows of the shopmenu command's list, and lines of its help text.
+enum
+{
+    PORT3DS_SHOP_ROWS_MAX = 12,
+    PORT3DS_SHOP_LINES_MAX = 8,
+};
+
 // Saved game slots that the loadsave command can name.
 enum
 {
@@ -414,6 +436,8 @@ enum
     PORT3DS_FIRE_TEST_CLEAR = 0,
     PORT3DS_FIRE_TEST_CORRIDOR = 1,
     PORT3DS_FIRE_TEST_CJBURN = 2,
+    PORT3DS_FIRE_TEST_CRATE = 3,
+    PORT3DS_FIRE_TEST_BOTTLE = 4,
 };
 
 struct Port3dsScriptStep
@@ -474,6 +498,8 @@ struct Port3dsScriptStep
     // airstart: X, Y, Z, H, SPEED
     // fly: X, Y, Z, SPEED, started
     // aimgyro: X, Y, Z in hundredths, SPEED, target kind
+    // counters: COUNT, countdown shown
+    // shopmenu: ROWS, LINES
     int args[6];
     char label[PORT3DS_SCRIPT_LABEL];
 };

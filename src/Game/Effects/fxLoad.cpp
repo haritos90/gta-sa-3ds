@@ -17,7 +17,7 @@
 // Identify fire, explosion, and emissive blueprints whose bright sub-emitters receive reserved fill budget.
 static bool IsPriorityEmissiveBlueprint(uint32 hashName)
 {
-    static const int32 NUM_PRIORITY_BLUEPRINTS = 20;
+    static const int32 NUM_PRIORITY_BLUEPRINTS = 23;
     static bool hashesReady = false;
     static uint32 priorityHashes[NUM_PRIORITY_BLUEPRINTS];
     if (!hashesReady)
@@ -26,8 +26,9 @@ static bool IsPriorityEmissiveBlueprint(uint32 hashName)
             "fire",           "fire_med",       "fire_large",         "fire_car",
             "fire_bike",      "Flame",          "molotov_flame",      "flamethrower",
             "explosion_large", "explosion_medium", "explosion_small", "explosion_tiny",
-            "explosion_molotov", "explosion_fuel_car", "gunflash",    "tank_fire",
-            "nitro",          "jetpack",        "jetthrust",          "camflash",
+            "explosion_molotov", "explosion_fuel_car", "explosion_barrel", "explosion_crate",
+            "explosion_door", "gunflash",       "tank_fire",          "nitro",
+            "jetpack",        "jetthrust",      "camflash",
         };
         for (int32 i = 0; i < NUM_PRIORITY_BLUEPRINTS; i++)
             priorityHashes[i] = CKeyGen::GetUppercaseKey(priorityNames[i]);

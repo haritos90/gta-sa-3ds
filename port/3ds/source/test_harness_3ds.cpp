@@ -92,7 +92,10 @@
 #include "FrontEnd/Frontend.h"
 #include "FrontEnd/Radar.h"
 #include "FrontEnd/hud.h"
+#include "FrontEnd/menusystem.h"
 #include "ModelInfo/VehicleModelInfo.h"
+#include "Objects/CutsceneObject.h"
+#include "Objects/Object.h"
 #include "Peds/CivilianPed.h"
 #include "Peds/PedIntelligence.h"
 #include "Peds/PlayerPed.h"
@@ -458,6 +461,11 @@ enum
 };
 FxSystem_c *testFireSmoke[TEST_FIRE_SMOKE_COUNT];
 Int32 testFireIds[TEST_FIRE_COUNT] = {-1, -1, -1, -1};
+// Object that a firetest step broke, removed by the next one.
+CObject *testFireObject;
+// Menus of the shopmenu fixture while they are open.
+bool testShopMenus;
+uint8 testShopPrice, testShopList;
 // Weapon lock-on fixture: a pedestrian to lock on, saved gyro settings, and the watched camera.
 CPed *testLockPed;
 bool testLockWatch;
@@ -3873,6 +3881,90 @@ void TestInputEndMission()
     PortDiagEvent("test input: endmission", "ok");
 }
 
+static_assert(PORT3DS_COUNTERS_MAX == NUM_ONSCREEN_COUNTERS, "a counters step fills every counter of the game");
+
+// Show a countdown and a number of mission counters, or end them, as mission scripts do.
+// - their variables lie in the unused end of the main script's space
+void TestInputCounters(int count, bool countdown)
+{
+    static const char *const labels[NUM_ONSCREEN_COUNTERS] = {"GYM1_2", "GYM1_1", "GYM1_4", "GYM1_3"};
+    static const Int32 values[NUM_ONSCREEN_COUNTERS] = {128, 60, 7, 35};
+    const Int32 COUNTDOWN_MS = 5 * 60 * 1000;
+    const UInt32 clock = SIZE_MAIN_SCRIPT - (NUM_ONSCREEN_COUNTERS + 1) * sizeof(Int32);
+    COnscreenTimer &display = CUserDisplay::OnscnTimer;
+    display.ClearClock(clock);
+    if (count && countdown) {
+        *(Int32 *)&CTheScripts::ScriptSpace[clock] = COUNTDOWN_MS;
+        display.AddClock(clock, NULL, true);
+    }
+    for (int i = 0; i < NUM_ONSCREEN_COUNTERS; i++) {
+        const UInt32 variable = clock + (i + 1) * sizeof(Int32);
+        display.ClearCounter(variable);
+        if (i >= count)
+            continue;
+        *(Int32 *)&CTheScripts::ScriptSpace[variable] = values[i];
+        display.AddCounter(variable, i % 2 ? COUNTER_DISPLAY_BAR : COUNTER_DISPLAY_NUMBER, (char *)labels[i], i);
+    }
+    char detail[48];
+    snprintf(detail, sizeof(detail), "count=%d countdown=%d", count, count && countdown ? 1 : 0);
+    PortDiagEvent("test input: counters", detail);
+}
+
+static_assert(PORT3DS_SHOP_ROWS_MAX == MAX_MENU_ITEMS, "a shopmenu step fills every row of a menu");
+
+// Close the menus and the help text of a shopmenu step.
+void TestInputShopMenuClear()
+{
+    if (!testShopMenus)
+        return;
+    testShopMenus = false;
+    CMenuSystem::SwitchOffMenu(testShopPrice);
+    CMenuSystem::SwitchOffMenu(testShopList);
+    CHud::SetHelpMessage(NULL, true, false, false);
+}
+
+// Open a shop's price box and list where the clothes shops' scripts put them, below a help text.
+void TestInputShopMenu(int rows, int lines)
+{
+    static const char *const goods[MAX_MENU_ITEMS] = {"TORSO", "LEGS",   "FEET",  "CHAINS",  "WATCHES", "SHADES",
+                                                      "HATS",  "CSCHP", "CSSPRT", "LACS1", "CLOTHGP", "CSDESGN"};
+    const float X = 29.0f, PRICE_Y = 95.0f, LIST_Y = 145.0f, LIST_WIDTH = 186.0f;
+    const int PRICE = 50;
+    char detail[64];
+    TestInputShopMenuClear();
+    if (!rows) {
+        PortDiagEvent("test input: shopmenu", "closed");
+        return;
+    }
+    if (CMenuSystem::NumMenusInUse()) {
+        PortDiagEvent("test input: shopmenu failed", "a script's menu is open");
+        return;
+    }
+    char title[] = "CLOTCHO", cost[] = "COST", dollar[] = "DOLLAR";
+    char *item[MAX_MENU_ITEMS];
+    for (int i = 0; i < MAX_MENU_ITEMS; i++)
+        item[i] = i < rows ? (char *)goods[i] : NULL;
+    testShopPrice = CMenuSystem::CreateNewMenu(MENU_TYPE_STANDARD, title, HUD_CANVAS_X(X), PRICE_Y * HUD_MULT_Y,
+                                               LIST_WIDTH * 0.5f * HUD_MULT_X, 2, false, true, FO_LEFT);
+    CMenuSystem::InsertMenu(testShopPrice, 0, title, item[0], NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                            NULL, NULL);
+    CMenuSystem::InsertMenu(testShopPrice, 1, cost, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                            NULL, NULL);
+    CMenuSystem::InsertOneMenuItemWithNumber(testShopPrice, 1, 0, dollar, PRICE, -1);
+    testShopList = CMenuSystem::CreateNewMenu(MENU_TYPE_STANDARD, title, HUD_CANVAS_X(X), LIST_Y * HUD_MULT_Y,
+                                              LIST_WIDTH * HUD_MULT_X, 1, true, true, FO_LEFT);
+    CMenuSystem::InsertMenu(testShopList, 0, NULL, item[0], item[1], item[2], item[3], item[4], item[5], item[6],
+                            item[7], item[8], item[9], item[10], item[11]);
+    testShopMenus = true;
+    char help[PORT3DS_SHOP_LINES_MAX * 24] = "";
+    for (int i = 0; i < lines; i++)
+        snprintf(help + strlen(help), sizeof(help) - strlen(help), "%sLine %d of the help", i ? "~N~" : "", i + 1);
+    if (lines)
+        CHud::SetHelpMessage(help, false, true, false);
+    snprintf(detail, sizeof(detail), "rows=%d lines=%d", rows, lines);
+    PortDiagEvent("test input: shopmenu", detail);
+}
+
 // Enter an interior by entry-exit name and hold script time until arrival.
 void TestInputEnex(CPlayerPed *ped, const Port3dsScriptStep &step)
 {
@@ -3919,9 +4011,50 @@ void TestInputEnex(CPlayerPed *ped, const Port3dsScriptStep &step)
     PortDiagEvent("test input: enex", detail);
 }
 
+void TestInputFireTestObjectClear()
+{
+    if (CPools::GetObjectPool().IsValidPtr(testFireObject)) {
+        CWorld::Remove(testFireObject);
+        delete testFireObject;
+    }
+    testFireObject = NULL;
+}
+
+// Break an object ahead of the camera, so that the game plays the effect of its kind.
+void TestInputFireTestObject(CPlayerPed *ped, const char *name)
+{
+    const float AHEAD = 5.0f, SIDE = 1.4f, HEIGHT = 0.8f, IMPULSE = 100000.0f;
+    char detail[64];
+    int32 model = -1;
+    TestInputFireTestObjectClear();
+    if (CModelInfo::GetModelInfo(name, &model)) {
+        CStreaming::RequestModel(model, STRFLAG_DONTDELETE);
+        CStreaming::LoadAllRequestedModels(false);
+    }
+    if (model < 0 || !CStreaming::HasModelLoaded(model)) {
+        snprintf(detail, sizeof(detail), "no model %s", name);
+        PortDiagEvent("test input: firetest failed", detail);
+        return;
+    }
+    CVector forward = TheCamera.GetForward();
+    forward.z = 0.0f;
+    forward.Normalise();
+    CVector position = TheCamera.GetPosition() + forward * AHEAD + CVector(forward.y, -forward.x, 0.0f) * SIDE;
+    position.z = ped->GetPosition().z - ped->GetDistanceFromCentreOfMassToBaseOfModel() + HEIGHT;
+    testFireObject = new CObject(model, true);
+    testFireObject->SetPosition(position);
+    CWorld::Add(testFireObject);
+    CVector up(0.0f, 0.0f, 1.0f);
+    testFireObject->ObjectDamage(IMPULSE, &position, &up, ped, WEAPONTYPE_EXPLOSION);
+    snprintf(detail, sizeof(detail), "%s health=%.0f visible=%d", name, (double)testFireObject->m_fHealth,
+             testFireObject->m_nFlags.bIsVisible ? 1 : 0);
+    PortDiagEvent("test input: firetest", detail);
+}
+
 // Destroy spawned test smoke emitters and extinguish test and player fires.
 void TestInputFireTestClear(CPlayerPed *ped)
 {
+    TestInputFireTestObjectClear();
     int smokeCleared = 0;
     for (int i = 0; i < TEST_FIRE_SMOKE_COUNT; i++) {
         if (testFireSmoke[i]) {
@@ -5726,8 +5859,18 @@ void TestInputCommandUpdate()
                 TestInputFireTestCorridor(ped);
             else if (step.args[0] == PORT3DS_FIRE_TEST_CJBURN)
                 TestInputFireTestCjBurn(ped);
+            else if (step.args[0] == PORT3DS_FIRE_TEST_CRATE)
+                TestInputFireTestObject(ped, "woodenbox");
+            else if (step.args[0] == PORT3DS_FIRE_TEST_BOTTLE)
+                TestInputFireTestObject(ped, "kb_beer");
             else
                 TestInputFireTestClear(ped);
+            break;
+        case PORT3DS_SCRIPT_COUNTERS:
+            TestInputCounters(step.args[0], step.args[1] != 0);
+            break;
+        case PORT3DS_SCRIPT_SHOP_MENU:
+            TestInputShopMenu(step.args[0], step.args[1]);
             break;
         case PORT3DS_SCRIPT_SHOT:
             PortShotTake(testInputName[0] ? testInputName : "run", step.label);
@@ -5874,7 +6017,7 @@ void TestInputCommandUpdate()
         case PORT3DS_SCRIPT_QUIT:
             // Request shutdown through RsGlobal.quit just like a Home button exit.
             TestInputLocalLightClear();
-            if (testFireCorridorActive || testFireCjBurn)
+            if (testFireCorridorActive || testFireCjBurn || testFireObject)
                 TestInputFireTestClear(ped);
             PortGyroCaptureStop();
             TestInputPhotoRestore();
@@ -5883,6 +6026,7 @@ void TestInputCommandUpdate()
             if (testHudHidden)
                 TestInputHud(true, 0);
             testHealthHold = 0;
+            TestInputShopMenuClear();
             TestInputCarFiresClear();
             PortFxFillSetFlameShare(-1);
             TestInputLockClear();

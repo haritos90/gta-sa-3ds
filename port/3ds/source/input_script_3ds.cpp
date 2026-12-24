@@ -221,6 +221,8 @@ const CommandName commandNames[] = {
     {"drivers", PORT3DS_SCRIPT_DRIVERS},
     {"police", PORT3DS_SCRIPT_POLICE},
     {"aimgyro", PORT3DS_SCRIPT_AIM_GYRO},
+    {"counters", PORT3DS_SCRIPT_COUNTERS},
+    {"shopmenu", PORT3DS_SCRIPT_SHOP_MENU},
 };
 
 struct ButtonName
@@ -888,6 +890,10 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
             value[0] = PORT3DS_FIRE_TEST_CORRIDOR;
         else if (strcasecmp(fields[0], "cjburn") == 0)
             value[0] = PORT3DS_FIRE_TEST_CJBURN;
+        else if (strcasecmp(fields[0], "crate") == 0)
+            value[0] = PORT3DS_FIRE_TEST_CRATE;
+        else if (strcasecmp(fields[0], "bottle") == 0)
+            value[0] = PORT3DS_FIRE_TEST_BOTTLE;
         else
             return false;
         break;
@@ -952,6 +958,18 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
         break;
     case PORT3DS_SCRIPT_CAR_FIRES:
         if (count != 1 || !ParseNumber(fields[0], 0, PORT3DS_CAR_FIRES_MAX, &value[0]))
+            return false;
+        break;
+    case PORT3DS_SCRIPT_COUNTERS:
+        value[1] = 1;
+        if (count < 1 || count > 2 || !ParseNumber(fields[0], 0, PORT3DS_COUNTERS_MAX, &value[0]) ||
+            (count == 2 && !ParseNumber(fields[1], 0, 1, &value[1])))
+            return false;
+        break;
+    case PORT3DS_SCRIPT_SHOP_MENU:
+        if (count < 1 || !ParseNumber(fields[0], 0, PORT3DS_SHOP_ROWS_MAX, &value[0]) ||
+            count != (value[0] ? 2 : 1) ||
+            (value[0] && !ParseNumber(fields[1], 0, PORT3DS_SHOP_LINES_MAX, &value[1])))
             return false;
         break;
     case PORT3DS_SCRIPT_MOLOTOV:
