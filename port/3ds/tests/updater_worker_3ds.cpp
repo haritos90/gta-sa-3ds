@@ -1,4 +1,4 @@
-// Host tests for stopping the updater worker, with real threads and a simulated clock
+// Host tests for stopping the updater worker and for failed installs, with real threads and a simulated clock
 #include "memory_3ds.h"
 #include "persistence_3ds.h"
 #include "suspend_3ds.h"
@@ -35,6 +35,8 @@ int failures;
     } while (0)
 
 const char PAYLOAD[] = "package";
+const char STAGED_PATH[] = "sdmc:/cias/gtasa-3ds-99.0.0.cia";
+const u32 MEGABYTE = 1024 * 1024;
 const char LOOKUP_URL_ROOT[] = "https://github.com/haritos90/gta-sa-3ds/releases/download/v99.0.0/";
 
 u64 clockMs;
@@ -45,6 +47,12 @@ int writesStarted;
 int homeLocks;
 int homeUnlocks;
 int threadsFreed;
+int packageRequests;
+// The next installs end with this reason and code; no reason means success.
+const char *installReason;
+u32 installResult;
+// Free bytes on the card, or 0 for a query that fails
+u32 freeBytes;
 
 u64 Now()
 {
@@ -172,6 +180,122 @@ void TestSuspendStaysBounded()
     CHECK(ReachState(PORT_UPDATE_IDLE));
 }
 
+PortUpdateStatus RunInstallToItsEnd()
+{
+    const int freed = threadsFreed;
+    PortUpdateStartInstall();
+    CHECK(WaitForFreedThread(freed));
+    CHECK(homeLocks == homeUnlocks);
+    CHECK(access((std::string(STAGED_PATH) + ".tmp").c_str(), F_OK) != 0);
+    PortUpdateStatus status;
+    PortUpdateGetStatus(&status);
+    return status;
+}
+
+bool StagedFileHolds(const char *text)
+{
+    char data[32] = "";
+    FILE *file = fopen(STAGED_PATH, "rb");
+    if (!file)
+        return false;
+    const size_t length = fread(data, 1, sizeof(data) - 1, file);
+    fclose(file);
+    return length == strlen(text) && memcmp(data, text, length) == 0;
+}
+
+void StageFile(const char *text)
+{
+    mkdir("sdmc:/cias", 0755);
+    FILE *file = fopen(STAGED_PATH, "wb");
+    CHECK(file != NULL);
+    if (!file)
+        return;
+    CHECK(fwrite(text, 1, strlen(text), file) == strlen(text));
+    CHECK(fclose(file) == 0);
+}
+
+void TestFailedInstallNamesTheReasonAndTheNextStep()
+{
+    FindRelease();
+    const int requests = packageRequests;
+    installReason = "package not written";
+    installResult = 0xD8A08004u;
+    PortUpdateStatus status = RunInstallToItsEnd();
+    CHECK(status.state == PORT_UPDATE_STAGED_CIA);
+    CHECK(strcmp(status.detail, "Install failed: package not written") == 0);
+    CHECK(status.installResult == 0xD8A08004u);
+    CHECK(strcmp(status.nextStep,
+                 "Close the game, open FBI, go to SD, then cias, and install gtasa-3ds-99.0.0.cia") == 0);
+    CHECK(StagedFileHolds(PAYLOAD));
+    CHECK(packageRequests == requests + 1);
+
+    // The saved package is used by a new attempt, which can fail for another reason.
+    installResult = 0xD8E08027u;
+    status = RunInstallToItsEnd();
+    CHECK(status.state == PORT_UPDATE_STAGED_CIA);
+    CHECK(strcmp(status.detail, "Install failed: higher version installed") == 0);
+    installResult = 0xD8A08004u;
+    freeBytes = MEGABYTE + (u32)strlen(PAYLOAD) - 1;
+    status = RunInstallToItsEnd();
+    CHECK(strcmp(status.detail, "Install failed: the SD card is full") == 0);
+    // A reason that is no answer of the system keeps its own words.
+    installReason = "not enough memory";
+    installResult = 0;
+    status = RunInstallToItsEnd();
+    CHECK(strcmp(status.detail, "Install failed: not enough memory") == 0);
+    CHECK(status.installResult == 0);
+    freeBytes = 0;
+    CHECK(StagedFileHolds(PAYLOAD));
+    CHECK(packageRequests == requests + 1);
+}
+
+void TestSavedPackageIsInstalledAfterARestart()
+{
+    StageFile(PAYLOAD);
+    PortUpdateInit(0, NULL, true);
+    FindRelease();
+    const int requests = packageRequests;
+    const int started = writesStarted;
+    installReason = NULL;
+    CHECK(RunInstallToItsEnd().state == PORT_UPDATE_READY_RESTART);
+    CHECK(packageRequests == requests);
+    CHECK(writesStarted == started + 1);
+    CHECK(access(STAGED_PATH, F_OK) != 0);
+}
+
+void TestDamagedSavedPackageIsDownloadedAgain()
+{
+    const char *const damaged[] = {"packagE", "pack", "package and more", ""};
+    for (size_t i = 0; i < sizeof(damaged) / sizeof(damaged[0]); i++) {
+        StageFile(damaged[i]);
+        FindRelease();
+        const int requests = packageRequests;
+        installReason = "package not written";
+        CHECK(RunInstallToItsEnd().state == PORT_UPDATE_STAGED_CIA);
+        CHECK(packageRequests == requests + 1);
+        CHECK(StagedFileHolds(PAYLOAD));
+    }
+    installReason = NULL;
+    CHECK(unlink(STAGED_PATH) == 0);
+}
+
+void TestDownloadNeedsRoomForTwoCopies()
+{
+    FindRelease();
+    const int requests = packageRequests;
+    freeBytes = MEGABYTE + 2 * (u32)strlen(PAYLOAD) - 1;
+    PortUpdateStatus status = RunInstallToItsEnd();
+    CHECK(status.state == PORT_UPDATE_ERROR);
+    CHECK(strcmp(status.detail, "SD card full: free 1 MB more") == 0);
+    CHECK(packageRequests == requests);
+
+    FindRelease();
+    freeBytes++;
+    CHECK(RunInstallToItsEnd().state == PORT_UPDATE_READY_RESTART);
+    CHECK(packageRequests == requests + 1);
+    freeBytes = 0;
+}
+
 void TestShutdownWithoutAWorker()
 {
     const u64 start = Now();
@@ -217,7 +341,15 @@ Handle threadGetHandle(Thread) { return 1; }
 void aptSetHomeAllowed(bool allowed) { allowed ? homeUnlocks++ : homeLocks++; }
 void aptSetSleepAllowed(bool) {}
 
-Result FSUSER_GetSdmcArchiveResource(FS_ArchiveResource *) { return -1; }
+Result FSUSER_GetSdmcArchiveResource(FS_ArchiveResource *resource)
+{
+    if (freeBytes == 0)
+        return -1;
+    memset(resource, 0, sizeof(*resource));
+    resource->clusterSize = 1;
+    resource->freeClusters = freeBytes;
+    return 0;
+}
 
 int PortUpdateNetWifiReady(void) { return 1; }
 
@@ -235,6 +367,8 @@ int PortUpdateNetHttpsRequest(const char *, uint16_t, const char *path, const ch
         body = PayloadSums();
     else if (strstr(path, "latest"))
         body = ReleaseJson();
+    else
+        packageRequests++;
     char header[96];
     int length = snprintf(header, sizeof(header), "HTTP/1.1 200 OK\r\nContent-Length: %u\r\n\r\n",
                           (unsigned)body.size());
@@ -243,11 +377,18 @@ int PortUpdateNetHttpsRequest(const char *, uint16_t, const char *path, const ch
     return onBody((const uint8_t *)body.data(), body.size(), user) > 0 ? 0 : -1;
 }
 
-int PortUpdateNetInstallCia(const char *, PortUpdateProgressFn, PortUpdateCancelFn, void *, char *, size_t)
+int PortUpdateNetInstallCia(const char *path, PortUpdateProgressFn, PortUpdateCancelFn, void *, uint32_t *resultOut,
+                            char *errorOut, size_t errorSize)
 {
+    CHECK(strcmp(path, STAGED_PATH) == 0 && StagedFileHolds(PAYLOAD));
     __atomic_add_fetch(&writesStarted, 1, __ATOMIC_ACQ_REL);
     WaitUntil(&writeEndMs);
     __atomic_add_fetch(&writesFinished, 1, __ATOMIC_ACQ_REL);
+    if (installReason) {
+        *resultOut = installResult;
+        snprintf(errorOut, errorSize, "%s", installReason);
+        return -1;
+    }
     return 0;
 }
 
@@ -285,6 +426,10 @@ int main()
     TestShutdownLeavesABlockedLookup();
     TestShutdownFinishesAPackageWrite();
     TestSuspendStaysBounded();
+    TestFailedInstallNamesTheReasonAndTheNextStep();
+    TestSavedPackageIsInstalledAfterARestart();
+    TestDamagedSavedPackageIsDownloadedAgain();
+    TestDownloadNeedsRoomForTwoCopies();
     if (chdir("/") == 0) {
         rmdir((std::string(folder) + "/sdmc:/cias").c_str());
         rmdir((std::string(folder) + "/sdmc:").c_str());

@@ -221,7 +221,7 @@ target_compile_definitions(updater_3ds_test PRIVATE PLATFORM_3DS GTASA_3DS_TEST_
 target_include_directories(updater_3ds_test PRIVATE ../include ../source ../../linux)
 add_test(NAME updater_3ds COMMAND updater_3ds_test)
 
-# Test stopping the updater worker while a lookup or a package write is under way
+# Test stopping the updater worker, failed installs and reuse of a saved package
 find_package(Threads REQUIRED)
 add_executable(updater_worker_3ds_test updater_worker_3ds.cpp ../source/updater_3ds.cpp ../source/updater_core_3ds.cpp
   ../source/persistence_3ds.cpp)

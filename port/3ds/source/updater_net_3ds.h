@@ -23,9 +23,10 @@ int PortUpdateNetHttpsRequest(const char *host, uint16_t port, const char *path,
                               PortUpdateHeaderFn onHeader, PortUpdateBodyFn onBody,
                               PortUpdateCancelFn shouldCancel, void *user,
                               char *errorOut, size_t errorSize);
+/* A failure sets the reason in words and the system's code, or 0. */
 int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress,
                             PortUpdateCancelFn shouldCancel, void *user,
-                            char *errorOut, size_t errorSize);
+                            uint32_t *resultOut, char *errorOut, size_t errorSize);
 int PortUpdateNetRelaunchCia(uint64_t titleId);
 
 #ifdef __cplusplus
