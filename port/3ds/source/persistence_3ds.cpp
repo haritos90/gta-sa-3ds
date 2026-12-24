@@ -153,6 +153,11 @@ bool PortPersistRecover(const char *target)
     return Recover(target, temporary.c_str(), true);
 }
 
+bool PortPersistOnlyBackup(const char *target)
+{
+    return access(target, F_OK) != 0 && access((std::string(target) + ".bak").c_str(), F_OK) == 0;
+}
+
 void PortPersistRemoveSidecars(const char *target)
 {
     if (!target || !target[0])

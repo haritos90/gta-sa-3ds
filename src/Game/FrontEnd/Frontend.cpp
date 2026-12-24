@@ -1735,6 +1735,15 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
         if (!PS2IsPage(CurrentScreen) && (!PS2IsSubPage(CurrentScreen) || CurrentHelperMessage != HELPER_NONE))
             DisplayHelperText(NULL);
         break;
+#ifdef PLATFORM_3DS
+    // No hint here, but leaving a settings page for one of these writes sa.ini.
+    case SCR_MAINMENU:
+    case SCR_PAUSEMENU:
+    case SCR_OPTIONS:
+        if (UserSettingsSaveFailed())
+            DisplayHelperText(NULL);
+        break;
+#endif
     }
 }
 

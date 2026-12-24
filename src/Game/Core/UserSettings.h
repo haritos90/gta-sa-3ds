@@ -206,6 +206,8 @@ bool UserSettingsSave();
 #ifdef PLATFORM_3DS
 // osw_3ds.cpp's: true while the menu is open, when a change waits in memory for the next save
 bool UserSettingsHeld();
+// whether the last write of sa.ini failed, until one succeeds
+bool UserSettingsSaveFailed();
 #endif
 // whether every key in UserSettingsKeys of the menu's and the controls' sections is in the file
 bool UserSettingsHasMenuAndControls();

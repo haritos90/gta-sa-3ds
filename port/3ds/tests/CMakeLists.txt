@@ -78,6 +78,8 @@ add_executable(persistence_test
   ../../linux/platform/settings.cpp
   ../../../src/Game/Core/UserSettings.cpp)
 target_compile_definitions(persistence_test PRIVATE PLATFORM_3DS)
+# Let the test cut the reads of the settings file short
+set_source_files_properties(../../../src/Game/Core/UserSettings.cpp PROPERTIES COMPILE_DEFINITIONS fread=SettingsTestRead)
 target_compile_features(persistence_test PRIVATE cxx_std_98)
 target_include_directories(persistence_test PRIVATE ../include ../../linux ../../linux/include ../../../src/Game/Core)
 add_test(NAME persistence COMMAND persistence_test)
@@ -219,7 +221,7 @@ target_compile_definitions(updater_3ds_test PRIVATE PLATFORM_3DS GTASA_3DS_TEST_
 target_include_directories(updater_3ds_test PRIVATE ../include ../source ../../linux)
 add_test(NAME updater_3ds COMMAND updater_3ds_test)
 
-# Test stopping the updater worker while a lookup or a package write is under way
+# Test stopping the updater worker, failed installs and reuse of a saved package
 find_package(Threads REQUIRED)
 add_executable(updater_worker_3ds_test updater_worker_3ds.cpp ../source/updater_3ds.cpp ../source/updater_core_3ds.cpp
   ../source/persistence_3ds.cpp)

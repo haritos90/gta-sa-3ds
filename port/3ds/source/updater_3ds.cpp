@@ -45,6 +45,8 @@ const uint64_t AUTO_RESTART_DELAY_MS = 1000;
 const size_t MAX_JSON_BYTES = 256 * 1024;
 const size_t MAX_CHECKSUM_BYTES = 32 * 1024;
 const int MAX_REDIRECTS = 5;
+// The system's answer to a package whose number is below the installed one
+const uint32_t INSTALL_RESULT_LOWER_VERSION = 0xD8E08027u;
 
 enum WorkerAction {
     ACTION_NONE,
@@ -153,13 +155,40 @@ void CancelWorker(bool finishWrite)
     ReapWorkerIfDone();
 }
 
-bool HasEnoughSdSpace(uint64_t fileBytes)
+// Return how many bytes the SD card lacks for a write of this size, or 0.
+uint64_t MissingSdSpace(uint64_t bytes)
 {
     FS_ArchiveResource resource;
     if (R_FAILED(FSUSER_GetSdmcArchiveResource(&resource)))
-        return true;
-    uint64_t available = (uint64_t)resource.freeClusters * resource.clusterSize;
-    return available >= DOWNLOAD_SPACE_MARGIN && fileBytes <= available - DOWNLOAD_SPACE_MARGIN;
+        return 0;
+    const uint64_t available = (uint64_t)resource.freeClusters * resource.clusterSize;
+    const uint64_t needed = bytes + DOWNLOAD_SPACE_MARGIN;
+    return needed > available ? needed - available : 0;
+}
+
+// The downloaded file stays on the card while the system writes its own copy.
+uint64_t MissingUpdateSpace(uint64_t packageBytes)
+{
+    return MissingSdSpace(packageBytes * 2);
+}
+
+void SetNoSpace(const char *assetName, uint64_t missing)
+{
+    char text[64];
+    const uint64_t megabyte = 1024 * 1024;
+    snprintf(text, sizeof(text), "SD card full: free %u MB more", (unsigned)((missing + megabyte - 1) / megabyte));
+    PortDiagEvent("updater no space", assetName);
+    SetState(PORT_UPDATE_ERROR, text);
+}
+
+// Report a failed install whose package stays on the card; the caller holds the state lock.
+void SetInstallFailed(const char *reason, uint32_t result, const char *version)
+{
+    currentStatus.state = PORT_UPDATE_STAGED_CIA;
+    currentStatus.installResult = result;
+    snprintf(currentStatus.detail, sizeof(currentStatus.detail), "Install failed: %s", reason);
+    snprintf(currentStatus.nextStep, sizeof(currentStatus.nextStep),
+             "Close the game, open FBI, go to SD, then cias, and install gtasa-3ds-%s.cia", version);
 }
 
 int CheckCancelled(void *)
@@ -193,7 +222,7 @@ struct FileSink {
     uint32_t written;
     uint32_t expectedTotal;
     bool ioError;
-    bool noSpace;
+    uint64_t missingSpace;
 };
 
 bool WriteFileChunk(const uint8_t *data, size_t size, void *user)
@@ -238,10 +267,9 @@ int OnHttpHeader(const char *raw, size_t len, void *user)
     if (ctx->header.chunked)
         PortUpdateChunkInit(&ctx->chunkDecoder);
     if (ctx->fileSink && ctx->header.hasContentLength) {
-        if (ctx->header.contentLength > 0 && !HasEnoughSdSpace(ctx->header.contentLength)) {
-            ctx->fileSink->noSpace = true;
+        ctx->fileSink->missingSpace = MissingUpdateSpace(ctx->header.contentLength);
+        if (ctx->fileSink->missingSpace > 0)
             return 0;
-        }
         if (ctx->header.contentLength <= 0xffffffffULL) {
             ctx->fileSink->expectedTotal = (uint32_t)ctx->header.contentLength;
             SetProgress(0, ctx->fileSink->expectedTotal);
@@ -427,6 +455,110 @@ void OnCiaInstallProgress(uint32_t done, uint32_t total, void *)
     SetProgress(done, total);
 }
 
+// Hash a package saved by an earlier attempt and compare it with the published checksum.
+bool StagedPackageMatches(const char *path, const char *expectedHex, uint32_t *bytes)
+{
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        return false;
+    uint8_t *buffer = (uint8_t *)malloc(DOWNLOAD_FILE_BUFFER_BYTES);
+    if (!buffer) {
+        fclose(file);
+        return false;
+    }
+    SetState(PORT_UPDATE_VERIFYING, "Checking the saved package...");
+    PortUpdateSha256 sha;
+    PortUpdateSha256Init(&sha);
+    *bytes = 0;
+    size_t got;
+    while (!CheckCancelled(NULL) && (got = fread(buffer, 1, DOWNLOAD_FILE_BUFFER_BYTES, file)) > 0) {
+        PortUpdateSha256Update(&sha, buffer, got);
+        *bytes += (uint32_t)got;
+    }
+    const bool whole = !ferror(file) && !CheckCancelled(NULL);
+    free(buffer);
+    fclose(file);
+    uint8_t digest[32];
+    char actualHex[65];
+    PortUpdateSha256Final(&sha, digest);
+    PortUpdateSha256Hex(digest, actualHex);
+    return whole && strcasecmp(actualHex, expectedHex) == 0;
+}
+
+// Download the package to its temporary name and verify it; a failure sets the state.
+bool DownloadPackage(const PortUpdateReleaseInfo &rel, const char *expectedHex, const char *tmpPath, uint32_t *bytes)
+{
+    const uint64_t missing = rel.assetSize > 0 ? MissingUpdateSpace(rel.assetSize) : 0;
+    if (missing > 0) {
+        SetNoSpace(rel.assetName, missing);
+        return false;
+    }
+
+    FILE *file = fopen(tmpPath, "wb");
+    if (!file) {
+        SetState(PORT_UPDATE_ERROR, "Cannot create temp file");
+        return false;
+    }
+    char *fileBuf = (char *)malloc(DOWNLOAD_FILE_BUFFER_BYTES);
+    if (fileBuf && setvbuf(file, fileBuf, _IOFBF, DOWNLOAD_FILE_BUFFER_BYTES) != 0) {
+        free(fileBuf);
+        fileBuf = NULL;
+    }
+
+    char dlMsg[128];
+    snprintf(dlMsg, sizeof(dlMsg), "Downloading %s", rel.assetName);
+    SetProgress(0, rel.assetSize);
+    SetState(PORT_UPDATE_DOWNLOADING, dlMsg);
+
+    FileSink fileSink;
+    fileSink.file = file;
+    PortUpdateSha256Init(&fileSink.sha);
+    fileSink.written = 0;
+    fileSink.expectedTotal = rel.assetSize;
+    fileSink.ioError = false;
+    fileSink.missingSpace = 0;
+
+    char error[128];
+    error[0] = '\0';
+    int statusCode = 0;
+    bool dlOk = FetchHttps(rel.assetUrl, "application/octet-stream",
+                           WriteFileChunk, &fileSink, &fileSink, &statusCode, error, sizeof(error));
+    int closeErr = fclose(file);
+    free(fileBuf);
+    if (!dlOk || closeErr != 0 || fileSink.ioError || fileSink.missingSpace > 0) {
+        unlink(tmpPath);
+        if (fileSink.missingSpace > 0) {
+            SetNoSpace(rel.assetName, fileSink.missingSpace);
+        } else if (CheckCancelled(NULL)) {
+            SetState(PORT_UPDATE_AVAILABLE, "Download cancelled");
+        } else {
+            const char *msg = error[0] ? error : "Download write failed";
+            PortDiagEvent("updater download failed", msg);
+            SetState(PORT_UPDATE_ERROR, msg);
+        }
+        return false;
+    }
+
+    SetState(PORT_UPDATE_VERIFYING, "Verifying SHA256...");
+    uint8_t digest[32];
+    char actualHex[65];
+    PortUpdateSha256Final(&fileSink.sha, digest);
+    PortUpdateSha256Hex(digest, actualHex);
+    if (strcasecmp(actualHex, expectedHex) != 0) {
+        unlink(tmpPath);
+        PortDiagEvent("updater sha256 mismatch", actualHex);
+        SetState(PORT_UPDATE_ERROR, "SHA256 verification failed");
+        return false;
+    }
+    if (CheckCancelled(NULL)) {
+        unlink(tmpPath);
+        SetState(PORT_UPDATE_AVAILABLE, "Download cancelled");
+        return false;
+    }
+    *bytes = fileSink.written;
+    return true;
+}
+
 void RunInstall()
 {
     LockState();
@@ -485,81 +617,28 @@ void RunInstall()
     snprintf(finalPath, sizeof(finalPath), "%s/gtasa-3ds-%s.cia", STAGED_CIA_DIR, rel.version);
     snprintf(tmpPath, sizeof(tmpPath), "%s.tmp", finalPath);
 
-    if (rel.assetSize > 0 && !HasEnoughSdSpace((uint64_t)rel.assetSize)) {
-        PortDiagEvent("updater no space", rel.assetName);
-        SetState(PORT_UPDATE_ERROR, "Not enough SD free space");
-        return;
-    }
-
-    FILE *file = fopen(tmpPath, "wb");
-    if (!file) {
-        SetState(PORT_UPDATE_ERROR, "Cannot create temp file");
-        return;
-    }
-    char *fileBuf = (char *)malloc(DOWNLOAD_FILE_BUFFER_BYTES);
-    if (fileBuf && setvbuf(file, fileBuf, _IOFBF, DOWNLOAD_FILE_BUFFER_BYTES) != 0) {
-        free(fileBuf);
-        fileBuf = NULL;
-    }
-
-    char dlMsg[128];
-    snprintf(dlMsg, sizeof(dlMsg), "Downloading %s", rel.assetName);
-    SetProgress(0, rel.assetSize);
-    SetState(PORT_UPDATE_DOWNLOADING, dlMsg);
-
-    FileSink fileSink;
-    fileSink.file = file;
-    PortUpdateSha256Init(&fileSink.sha);
-    fileSink.written = 0;
-    fileSink.expectedTotal = rel.assetSize;
-    fileSink.ioError = false;
-    fileSink.noSpace = false;
-
-    bool dlOk = FetchHttps(rel.assetUrl, "application/octet-stream",
-                           WriteFileChunk, &fileSink, &fileSink, &statusCode, error, sizeof(error));
-    int closeErr = fclose(file);
-    free(fileBuf);
-    if (!dlOk || closeErr != 0 || fileSink.ioError || fileSink.noSpace) {
-        unlink(tmpPath);
-        if (fileSink.noSpace) {
-            PortDiagEvent("updater no space", rel.assetName);
-            SetState(PORT_UPDATE_ERROR, "Not enough SD free space");
-        } else if (CheckCancelled(NULL)) {
-            SetState(PORT_UPDATE_AVAILABLE, "Download cancelled");
-        } else {
-            const char *msg = error[0] ? error : "Download write failed";
-            PortDiagEvent("updater download failed", msg);
-            SetState(PORT_UPDATE_ERROR, msg);
-        }
-        return;
-    }
-
-    SetState(PORT_UPDATE_VERIFYING, "Verifying SHA256...");
-    uint8_t digest[32];
-    char actualHex[65];
-    PortUpdateSha256Final(&fileSink.sha, digest);
-    PortUpdateSha256Hex(digest, actualHex);
-    if (strcasecmp(actualHex, expectedHex) != 0) {
-        unlink(tmpPath);
-        PortDiagEvent("updater sha256 mismatch", actualHex);
-        SetState(PORT_UPDATE_ERROR, "SHA256 verification failed");
-        return;
-    }
+    uint32_t packageBytes = 0;
+    const bool staged = StagedPackageMatches(finalPath, expectedHex, &packageBytes);
     if (CheckCancelled(NULL)) {
-        unlink(tmpPath);
         SetState(PORT_UPDATE_AVAILABLE, "Download cancelled");
         return;
     }
+    if (staged)
+        PortDiagEvent("updater uses saved cia", finalPath);
+    else if (!DownloadPackage(rel, expectedHex, tmpPath, &packageBytes))
+        return;
 
     SetState(PORT_UPDATE_INSTALLING, "Installing CIA...");
-    if (!PortPersistReplace(tmpPath, finalPath, true)) {
+    if (!staged && !PortPersistReplace(tmpPath, finalPath, true)) {
         unlink(tmpPath);
         SetState(PORT_UPDATE_ERROR, "CIA stage save failed");
         return;
     }
-    SetProgress(0, fileSink.written);
+    SetProgress(0, packageBytes);
     error[0] = '\0';
-    if (PortUpdateNetInstallCia(finalPath, OnCiaInstallProgress, CheckCancelled, NULL, error, sizeof(error)) == 0) {
+    uint32_t result = 0;
+    if (PortUpdateNetInstallCia(finalPath, OnCiaInstallProgress, CheckCancelled, NULL, &result, error,
+                                sizeof(error)) == 0) {
         unlink(finalPath);
         const bool cancelledLate = CheckCancelled(NULL) != 0;
         PortDiagEvent("updater installed cia", rel.tag);
@@ -576,9 +655,16 @@ void RunInstall()
         SetState(PORT_UPDATE_AVAILABLE, "Install cancelled");
         return;
     }
-    PortDiagEvent("updater cia install failed", error[0] ? error : "unknown");
+    const char *reason = error[0] ? error : "unknown error";
+    if (result == INSTALL_RESULT_LOWER_VERSION)
+        reason = "higher version installed";
+    else if (result != 0 && MissingSdSpace(packageBytes) > 0)
+        reason = "the SD card is full";
+    PortDiagEvent("updater cia install failed", reason);
     PortDiagEvent("updater cia staged", finalPath);
-    SetState(PORT_UPDATE_STAGED_CIA, "Saved CIA in /cias");
+    LockState();
+    SetInstallFailed(reason, result, rel.version);
+    UnlockState();
 }
 
 void WorkerEntry(void *)
@@ -666,7 +752,8 @@ void LoadTestMock()
     LockState();
     currentStatus.customBranding = (GTASA_3DS_CUSTOM_BRANDING != 0) || mockBranded;
     const char *pkg = "gtasa-3ds-link.cia";
-    if (strcasecmp(mode, "available") == 0) {
+    const bool mockStaged = strcasecmp(mode, "staged") == 0;
+    if (mockStaged || strcasecmp(mode, "available") == 0) {
         const char *v = (count >= 2 && strcasecmp(ver, "open") != 0 && strcasecmp(ver, "branded") != 0) ? ver : "0.2.0";
         currentStatus.state = PORT_UPDATE_AVAILABLE;
         snprintf(currentStatus.latestVersion, sizeof(currentStatus.latestVersion), "%s", v);
@@ -679,6 +766,8 @@ void LoadTestMock()
                  "- Master Shadows toggle in Advanced Effects.\n"
                  "- Skip initial title banner after update restart.\n"
                  "- Granular Circle Pad and C-Stick tuning.");
+        if (mockStaged)
+            SetInstallFailed("installer does not answer", INSTALL_RESULT_LOWER_VERSION, v);
     } else if (strcasecmp(mode, "downloading") == 0) {
         const char *v = (count >= 2 && strcasecmp(ver, "open") != 0 && strcasecmp(ver, "branded") != 0) ? ver : "0.2.0";
         unsigned pct = (count >= 3 && strcasecmp(arg3, "open") != 0 && strcasecmp(arg3, "branded") != 0)

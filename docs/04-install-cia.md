@@ -43,7 +43,17 @@ The port uses `sdmc:/3ds/dspfirm.cdc` whenever it is present. If `dspfirm.cdc` i
 
 After the initial installation, newer official releases published on [GitHub Releases](https://github.com/haritos90/gta-sa-3ds/releases) can be checked and applied directly inside the game via **Main Menu > UPDATE AVAILABLE** or **Options > CHECK FOR UPDATES**.
 
-The updater uses TLS 1.2 (pinned root certificates plus optional `sdmc:/3ds/gtasa/user/cacert.pem`), compares versions using Semantic Versioning, verifies downloaded packages against the release `SHA256SUMS`, and installs the `.cia` directly via `am:u` (staging to `sdmc:/cias/` on fallback).
+The updater uses TLS 1.2 (pinned root certificates plus optional `sdmc:/3ds/gtasa/user/cacert.pem`), compares versions using Semantic Versioning, verifies downloaded packages against the release `SHA256SUMS`, and installs the `.cia` directly via `am:u`. The download and the installed copy need twice the package size as free space on the SD card. If the install step fails, the verified package stays in `sdmc:/cias/`.
+
+### When an in-menu update fails
+
+The **Updates** page names the reason and, in small print, the result code of the system. Saves and settings stay as they were, and the downloaded package is kept as `sdmc:/cias/gtasa-3ds-<version>.cia`.
+
+1. For `the SD card is full`, free some space first. **TRY AGAIN**, or a later **INSTALL UPDATE** of the same version, checks the kept file and installs it without a second download.
+2. If it fails again, close the game, open **FBI**, go to **SD** → **cias**, select `gtasa-3ds-<version>.cia`, and choose **Install and delete CIA**.
+3. For `higher version installed`, the installed package has a higher number than the update, for example after a local build with `GTASA_CIA_VERSION_MICRO`. If FBI refuses the file too, delete the installed title in FBI and install the file again.
+
+A problem report should include the reason and the code from the page.
 
 ### Updating from 0.6.1 or older to 1.0.0
 

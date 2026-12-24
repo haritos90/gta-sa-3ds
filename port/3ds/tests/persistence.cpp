@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -28,6 +29,11 @@ int failures;
 const char *userDirectory;
 bool menuOpen;
 int settingsWrites;
+
+// How a read of the settings file ends after its first block, for the next faultedReads reads.
+enum ReadFault { READ_CUT_SHORT, READ_ERROR };
+ReadFault readFault;
+int faultedReads;
 
 #define CHECK(condition)                                                                                               \
     do {                                                                                                               \
@@ -457,12 +463,126 @@ void CheckHeldSettings()
     CHECK(written.Get("Controls", "CStickDeadzone", &value) && value == "35");
 
     // A failed write keeps the change for the next save.
+    CHECK(!UserSettingsSaveFailed());
     CHECK(mkdir((target + ".tmp").c_str(), 0755) == 0);
     PortSettingsSetInt("GTA:San Andreas", "CStickDeadzone", 40);
     CHECK(settingsWrites == 2);
+    CHECK(UserSettingsSaveFailed());
     CHECK(rmdir((target + ".tmp").c_str()) == 0);
     CHECK(UserSettingsSave());
     CHECK(settingsWrites == 3);
+    CHECK(!UserSettingsSaveFailed());
+
+    // A change taken back after a failed write leaves nothing to report.
+    CHECK(mkdir((target + ".tmp").c_str(), 0755) == 0);
+    PortSettingsSetInt("GTA:San Andreas", "CStickDeadzone", 35);
+    CHECK(UserSettingsSaveFailed());
+    PortSettingsSetInt("GTA:San Andreas", "CStickDeadzone", 40);
+    CHECK(!UserSettingsSaveFailed());
+    CHECK(rmdir((target + ".tmp").c_str()) == 0);
+    unlink(target.c_str());
+}
+
+bool SameBytes(const std::string &path, const std::string &expected)
+{
+    std::vector<unsigned char> data;
+    return ReadWholeFile(path, &data) && data.size() == expected.size() &&
+           memcmp(&data[0], expected.data(), expected.size()) == 0;
+}
+
+// Start with a stored file whose reads fail, and return whether its settings arrived.
+bool StartWithReadFault(const std::string &stored, ReadFault fault, int reads)
+{
+    CHECK(WriteWholeFile(Path("sa.ini"), stored.data(), stored.size()));
+    UserSettingsSetFolder(userDirectory);
+    readFault = fault;
+    faultedReads = reads;
+    std::string value;
+    const bool arrived = UserSettingsGet("Controls", "CirclePadSensitivity", &value) && value == "60";
+    faultedReads = 0;
+    return arrived;
+}
+
+void CheckNewSettingsBesideUnread(const std::string &kept, const std::string &stored)
+{
+    // The unread file is moved only when there is something new to write.
+    CHECK(SameBytes(Path("sa.ini"), stored));
+    PortSettingsSetInt("GTA:San Andreas", "CirclePadSensitivity", 75);
+    CHECK(!UserSettingsSaveFailed());
+    CHECK(SameBytes(kept, stored));
+    std::string value;
+    UserSettingsSetFolder(userDirectory);
+    CHECK(UserSettingsGet("Controls", "CirclePadSensitivity", &value) && value == "75");
+}
+
+void CheckUnreadSettings()
+{
+    const std::string target = Path("sa.ini");
+    const std::string bad = target + ".bad";
+    std::string stored = "[Controls]\nCirclePadSensitivity=60\n";
+    while (stored.size() < 9000)
+        stored += "; a line the player wrote\n";
+    std::string second = stored + "; another one\n";
+    unlink(bad.c_str());
+
+    // Every read fails: the defaults are used, and the old file stays under another name.
+    CHECK(!StartWithReadFault(stored, READ_CUT_SHORT, 1000));
+    CheckNewSettingsBesideUnread(bad, stored);
+    // The next failure does not replace what the first one kept.
+    CHECK(!StartWithReadFault(second, READ_ERROR, 1000));
+    CheckNewSettingsBesideUnread(bad + "2", second);
+    CHECK(SameBytes(bad, stored));
+    CHECK(unlink(bad.c_str()) == 0 && unlink((bad + "2").c_str()) == 0);
+
+    // The file cannot even be opened.
+    CHECK(WriteWholeFile(target, stored.data(), stored.size()));
+    UserSettingsSetFolder(userDirectory);
+    struct rlimit files, none;
+    CHECK(getrlimit(RLIMIT_NOFILE, &files) == 0);
+    none = files;
+    none.rlim_cur = 0;
+    CHECK(setrlimit(RLIMIT_NOFILE, &none) == 0);
+    std::string value;
+    const bool opened = UserSettingsGet("Controls", "CirclePadSensitivity", &value);
+    CHECK(setrlimit(RLIMIT_NOFILE, &files) == 0);
+    CHECK(!opened);
+    CheckNewSettingsBesideUnread(bad, stored);
+    CHECK(unlink(bad.c_str()) == 0);
+
+    // A fault that passes costs a few tries and nothing else.
+    CHECK(StartWithReadFault(stored, READ_CUT_SHORT, 1));
+    CHECK(StartWithReadFault(stored, READ_ERROR, 2));
+    CHECK(UserSettingsSave());
+    CHECK(SameBytes(target, stored));
+    CHECK(access(bad.c_str(), F_OK) != 0);
+
+    // The old file cannot be moved: it stays in place, and the failed write is reported.
+    CHECK(!StartWithReadFault(stored, READ_ERROR, 1000));
+    for (int i = 1; i <= 9; i++) {
+        const std::string taken = i > 1 ? bad + (char)('0' + i) : bad;
+        CHECK(WriteWholeFile(taken, "earlier", 7));
+    }
+    PortSettingsSetInt("GTA:San Andreas", "CirclePadSensitivity", 75);
+    CHECK(UserSettingsSaveFailed());
+    CHECK(SameBytes(target, stored));
+    CHECK(access((target + ".tmp").c_str(), F_OK) != 0);
+    for (int i = 1; i <= 9; i++) {
+        const std::string taken = i > 1 ? bad + (char)('0' + i) : bad;
+        CHECK(SameBytes(taken, "earlier") && unlink(taken.c_str()) == 0);
+    }
+    CHECK(UserSettingsSave());
+    CHECK(!UserSettingsSaveFailed());
+    CHECK(SameBytes(bad, stored));
+    CHECK(unlink(bad.c_str()) == 0);
+
+    // A replacement cut off by a power loss, whose backup could not be put back at the start.
+    CHECK(WriteWholeFile(target + ".bak", stored.data(), stored.size()) && unlink(target.c_str()) == 0);
+    UserSettingsSetFolder(userDirectory);
+    PortSettingsSetInt("GTA:San Andreas", "CirclePadSensitivity", 75);
+    CHECK(UserSettingsSaveFailed());
+    CHECK(access(target.c_str(), F_OK) != 0);
+    PortPersistRecoverUserFiles();
+    CHECK(SameBytes(target, stored));
     unlink(target.c_str());
 }
 
@@ -710,6 +830,23 @@ void PortDiagFailure(const char *operation, const char *path, int error)
     fprintf(stderr, "diagnostic: %s failed errno=%d path=%s\n", operation, error, path);
 }
 
+// Stand in for fread in the settings loader, so that a read can stop after its first block.
+extern "C" size_t SettingsTestRead(void *data, size_t size, size_t count, FILE *file)
+{
+    static bool firstBlockRead;
+    if (faultedReads > 0 && firstBlockRead) {
+        faultedReads--;
+        firstBlockRead = false;
+        // A write to a stream opened for reading leaves its error flag set.
+        if (readFault == READ_ERROR)
+            CHECK(fputc(0, file) == EOF && ferror(file));
+        return 0;
+    }
+    const size_t length = fread(data, size, count, file);
+    firstBlockRead = length > 0;
+    return length;
+}
+
 extern "C" BOOL WINAPI MoveFileExA(LPCSTR from, LPCSTR to, DWORD flags)
 {
     if (!(flags & MOVEFILE_REPLACE_EXISTING) && access(to, F_OK) == 0)
@@ -736,6 +873,7 @@ int main(int argc, char **argv)
 
     CheckSettings(argv[0]);
     CheckHeldSettings();
+    CheckUnreadSettings();
     CheckGalleryAndControlsSettings(argv[0]);
     CheckSaves();
     CleanUp();

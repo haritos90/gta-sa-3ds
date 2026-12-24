@@ -37,6 +37,7 @@
 #include "Core/Pad.h"
 #include "Core/Renderer.h"
 #include "Core/Timer.h"
+#include "Core/UserSettings.h"
 #include "Core/World.h"
 #include "Effects/fx.h"
 #include "FrontEnd/Frontend.h"
@@ -490,6 +491,14 @@ int PortUpdateActions(const PortUpdateStatus &status, UpdateUiAction actions[3],
     case PORT_UPDATE_AVAILABLE:
         actions[0] = UPD_ACT_INSTALL;
         labels[0] = "INSTALL UPDATE";
+        actions[1] = UPD_ACT_CHECK;
+        labels[1] = "CHECK AGAIN";
+        actions[2] = UPD_ACT_BACK;
+        labels[2] = "BACK";
+        return 3;
+    case PORT_UPDATE_STAGED_CIA:
+        actions[0] = UPD_ACT_INSTALL;
+        labels[0] = "TRY AGAIN";
         actions[1] = UPD_ACT_CHECK;
         labels[1] = "CHECK AGAIN";
         actions[2] = UPD_ACT_BACK;
@@ -1785,7 +1794,12 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
         const char *hint = NULL;
         const Int8 currentScreen = menu->CurrentScreen;
         const uint8 action = aScreens[currentScreen].m_aEntries[menu->CurrentOption].m_nAction;
-        if (currentScreen == SCR_3DS_EFFECTS)
+        const bool saveFailed = UserSettingsSaveFailed();
+        if (saveFailed)
+        {
+            hint = "SETTINGS NOT SAVED: CHECK SD CARD";
+        }
+        else if (currentScreen == SCR_3DS_EFFECTS)
         {
             hint = (action == MENUOPT_BACK) ? "A: SELECT   B: BACK" : "A: TOGGLE   B: BACK";
         }
@@ -1866,7 +1880,7 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
         }
         if (hint)
         {
-            CFont::SetColor(CRGBA(172, 203, 241, 255));
+            CFont::SetColor(saveFailed ? CRGBA(225, 110, 110, 255) : CRGBA(172, 203, 241, 255));
             AsciiToGxtChar(hint, gGxtString);
             PrintHelperFooter(gGxtString, hintSx, hintSy, menu->StretchX(HELPER_TEXT_X - 30.0f), footerX, footerY);
         }
@@ -2579,7 +2593,8 @@ void CMenuManager::DrawUpdateScreen()
         snprintf(line, sizeof(line), "Latest: --");
     PrintAsciiLine(StretchX(320.0f), StretchY(142.0f), line);
 
-    if (status.state == PORT_UPDATE_ERROR)
+    const bool installFailed = status.state == PORT_UPDATE_STAGED_CIA;
+    if (status.state == PORT_UPDATE_ERROR || installFailed)
         CFont::SetColor(CRGBA(225, 110, 110, 255));
     else if (status.state == PORT_UPDATE_READY_RESTART)
         CFont::SetColor(CRGBA(115, 205, 120, 255));
@@ -2607,6 +2622,26 @@ void CMenuManager::DrawUpdateScreen()
     float detailBottom = 172.0f + detailLines * lineUnits;
     PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
     CFont::SetCentreSize(StretchX(520.0f));
+
+    // A failed install also says what to do next, with the system's code in small print.
+    if (installFailed)
+    {
+        CFont::SetColor(CRGBA(225, 225, 225, 255));
+        AsciiToGxtChar(status.nextStep, detailGxt);
+        const float stepY = detailBottom + 4.0f;
+        const Int16 stepLines = CFont::GetNumberLines(StretchX(320.0f), StretchY(stepY), detailGxt);
+        CFont::PrintString(StretchX(320.0f), StretchY(stepY), detailGxt);
+        detailBottom = stepY + stepLines * CFont::GetHeight() / (RsGlobal.screenHeight / DEFAULT_HUD_HEIGHT);
+        if (status.installResult != 0)
+        {
+            PortSetMenuTierScale(PORT_UI_TIER_HINT_FOOTER, true);
+            CFont::SetColor(CRGBA(150, 160, 172, 255));
+            snprintf(line, sizeof(line), "Code 0x%08X", (unsigned)status.installResult);
+            PrintAsciiLine(StretchX(320.0f), StretchY(detailBottom + 4.0f), line);
+            detailBottom += 4.0f + CFont::GetHeight() / (RsGlobal.screenHeight / DEFAULT_HUD_HEIGHT);
+            PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
+        }
+    }
 
     // Centered segmented progress slider with separate numeric readout below.
     bool showBar = (status.state == PORT_UPDATE_DOWNLOADING || status.state == PORT_UPDATE_VERIFYING ||
@@ -2641,7 +2676,7 @@ void CMenuManager::DrawUpdateScreen()
 
     // Warn local custom-branded builds before installing stock GitHub release art.
     float contentBottom = showBar ? (barY + 56.0f) : detailBottom;
-    if (status.customBranding && status.state != PORT_UPDATE_READY_RESTART)
+    if (status.customBranding && status.state != PORT_UPDATE_READY_RESTART && !installFailed)
     {
         CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
         CFont::SetOrientation(FO_CENTRE);

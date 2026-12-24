@@ -15,6 +15,7 @@
 #include <unistd.h>
 #ifdef PLATFORM_3DS
 #include <windows.h>
+#include "paths_public_3ds.h"
 #endif
 #endif
 
@@ -1307,6 +1308,12 @@ bool loaded;
 bool changed;
 bool saidUnwritable;
 #ifdef PLATFORM_3DS
+// sa.ini holds text the game could not read, so no write may replace it
+bool unreadThere;
+bool saveFailed;
+const int READ_ATTEMPTS = 4;
+const unsigned READ_RETRY_US = 25000;
+const int MAX_SET_ASIDE = 9;
 // the document as the card has it, empty while that is not known
 std::string &SavedText()
 {
@@ -1349,11 +1356,66 @@ bool ReadWholeFile(const std::string &path, std::string *text, bool *missing)
     char buffer[4096];
     size_t length;
     text->clear();
+#ifdef PLATFORM_3DS
+    // the size tells a read that stopped early from the file's end
+    long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+    bool whole = size >= 0 && fseek(file, 0, SEEK_SET) == 0;
+#endif
     while ((length = fread(buffer, 1, sizeof(buffer), file)) > 0)
         text->append(buffer, length);
+#ifdef PLATFORM_3DS
+    whole = whole && !ferror(file) && text->size() == (size_t)size;
+#endif
     fclose(file);
+#ifdef PLATFORM_3DS
+    if (!whole)
+    {
+        errno = EIO;
+        return false;
+    }
+#endif
     return true;
 }
+
+#ifdef PLATFORM_3DS
+// A card error can pass, so a failed read is tried again a few times.
+bool ReadSettingsFile(const std::string &path, std::string *text, bool *missing)
+{
+    for (int attempt = 1; !ReadWholeFile(path, text, missing); attempt++)
+    {
+        // The settings are still there when start-up could not put their backup back.
+        if (*missing && PortPersistOnlyBackup(path.c_str()))
+        {
+            *missing = false;
+            errno = EIO;
+        }
+        if (*missing || attempt == READ_ATTEMPTS)
+            return false;
+        usleep(READ_RETRY_US);
+    }
+    return true;
+}
+
+// Keep the unread sa.ini beside the new one, under a name not taken yet:
+// - sa.ini.bad first, then sa.ini.bad2 to sa.ini.bad9
+bool SetUnreadAside(const std::string &path)
+{
+    for (int i = 1; i <= MAX_SET_ASIDE; i++)
+    {
+        std::string aside = path + ".bad";
+        if (i > 1)
+            aside += (char)('0' + i);
+        if (access(aside.c_str(), F_OK) == 0)
+            continue;
+        if (!MoveFileExA(path.c_str(), aside.c_str(), 0))
+            return false;
+        fprintf(stderr, "sa.ini: the unread file is kept as %s\n", aside.c_str());
+        unreadThere = false;
+        return true;
+    }
+    return false;
+}
+#endif
 
 void Load()
 {
@@ -1364,15 +1426,20 @@ void Load()
     std::string path = UserSettingsPath();
     std::string text;
     bool missing;
+#ifdef PLATFORM_3DS
+    if (ReadSettingsFile(path, &text, &missing))
+#else
     if (ReadWholeFile(path, &text, &missing))
+#endif
     {
         if (memchr(text.data(), 0, text.size()))
         {
             // not a text file (a disk's damage, another program's file): kept aside as sa.ini.bad, and the defaults
-            std::string aside = path + ".bad";
 #ifdef PLATFORM_3DS
-            bool kept = MoveFileExA(path.c_str(), aside.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+            unreadThere = true;
+            bool kept = SetUnreadAside(path);
 #else
+            std::string aside = path + ".bad";
             remove(aside.c_str());
             bool kept = rename(path.c_str(), aside.c_str()) == 0;
 #endif
@@ -1396,6 +1463,9 @@ void Load()
     {
         // there, but not readable: the defaults, and nothing imported over it
         fprintf(stderr, "sa.ini: the user folder's sa.ini can't be read (%s); the defaults are used\n", strerror(errno));
+#ifdef PLATFORM_3DS
+        unreadThere = true;
+#endif
         TheDocument().AddSkeleton();
         return;
     }
@@ -1436,6 +1506,8 @@ void UserSettingsSetFolder(const char *folder)
     TheDocument() = CIniDocument();
 #ifdef PLATFORM_3DS
     SavedText().clear();
+    unreadThere = false;
+    saveFailed = false;
 #endif
 }
 
@@ -1492,6 +1564,7 @@ bool UserSettingsSave()
     if (text == SavedText())
     {
         changed = false;
+        saveFailed = false;
         return true;
     }
 #endif
@@ -1506,6 +1579,9 @@ bool UserSettingsSave()
 #endif
         written = fclose(file) == 0 && written;
     }
+#ifdef PLATFORM_3DS
+    written = written && (!unreadThere || SetUnreadAside(path));
+#endif
 #if defined(_WIN32) || defined(PLATFORM_3DS)
     written = written && MoveFileExA(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 #else
@@ -1518,14 +1594,22 @@ bool UserSettingsSave()
         if (!saidUnwritable)
             fprintf(stderr, "sa.ini: the user folder's sa.ini can't be written; the settings aren't kept\n");
         saidUnwritable = true;
+#ifdef PLATFORM_3DS
+        saveFailed = true;
+#endif
         return false;
     }
 #ifdef PLATFORM_3DS
     SavedText().swap(text);
+    saveFailed = false;
 #endif
     changed = false;
     return true;
 }
+
+#ifdef PLATFORM_3DS
+bool UserSettingsSaveFailed() { return saveFailed; }
+#endif
 
 bool UserSettingsHasMenuAndControls()
 {

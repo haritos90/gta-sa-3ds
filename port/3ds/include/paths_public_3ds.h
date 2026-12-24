@@ -7,6 +7,8 @@ struct stat;
 bool PortStatPath(const char *path, struct stat *info);
 void PortPersistRemoveSidecars(const char *target);
 void PortPersistRecoverUserFiles();
+// True while a file is missing but the backup of its interrupted replacement is there.
+bool PortPersistOnlyBackup(const char *target);
 
 #ifdef GTASA_3DS_TEST_HARNESS
 // Return true, and log the attempt, in a scripted run that keeps saved games as they are.

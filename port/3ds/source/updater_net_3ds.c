@@ -627,22 +627,26 @@ static void ReportInstallFailure(const char *step, Result res, u64 offset)
 
 int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress,
                             PortUpdateCancelFn shouldCancel, void *user,
-                            char *errorOut, size_t errorSize)
+                            uint32_t *resultOut, char *errorOut, size_t errorSize)
 {
+    *resultOut = 0;
     struct stat info;
     if (!ciaPath || stat(ciaPath, &info) != 0 || info.st_size <= 0) {
-        SetError(errorOut, errorSize, "CIA FILE MISSING");
+        SetError(errorOut, errorSize, "saved file unreadable");
         return -1;
     }
     uint32_t total = (uint32_t)info.st_size;
     FILE *file = fopen(ciaPath, "rb");
     if (!file) {
-        SetError(errorOut, errorSize, "CIA OPEN FAILED");
+        SetError(errorOut, errorSize, "saved file unreadable");
         return -1;
     }
-    if (R_FAILED(amInit())) {
+    Result initRes = amInit();
+    if (R_FAILED(initRes)) {
+        ReportInstallFailure("init", initRes, 0);
         fclose(file);
-        SetError(errorOut, errorSize, "AM SERVICE UNAVAILABLE");
+        *resultOut = (uint32_t)initRes;
+        SetError(errorOut, errorSize, "installer does not answer");
         return -1;
     }
 
@@ -668,7 +672,8 @@ int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress
         ReportInstallFailure("start", startRes, 0);
         amExit();
         fclose(file);
-        SetError(errorOut, errorSize, "CIA INSTALL REFUSED");
+        *resultOut = (uint32_t)startRes;
+        SetError(errorOut, errorSize, "the system refused it");
         return -1;
     }
 
@@ -684,7 +689,7 @@ int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress
             AM_DeletePendingTitle(MEDIATYPE_SD, ownTitleId);
         amExit();
         fclose(file);
-        SetError(errorOut, errorSize, "OUT OF MEMORY");
+        SetError(errorOut, errorSize, "not enough memory");
         return -1;
     }
 
@@ -699,7 +704,7 @@ int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress
         size_t got = fread(buf, 1, chunkBytes, file);
         if (got == 0) {
             if (ferror(file)) {
-                SetError(errorOut, errorSize, "CIA READ FAILED");
+                SetError(errorOut, errorSize, "saved file unreadable");
                 ok = 0;
             }
             break;
@@ -710,7 +715,8 @@ int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress
             Result res = FSFILE_Write(ciaHandle, &written, offset, buf + done, (u32)(got - done), 0);
             if (R_FAILED(res) || written == 0) {
                 ReportInstallFailure("write", res, offset);
-                SetError(errorOut, errorSize, "CIA WRITE FAILED");
+                *resultOut = (uint32_t)res;
+                SetError(errorOut, errorSize, "package not written");
                 ok = 0;
                 break;
             }
@@ -740,7 +746,8 @@ int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress
         if (haveOwnTitleId)
             AM_DeletePendingTitle(MEDIATYPE_SD, ownTitleId);
         amExit();
-        SetError(errorOut, errorSize, "CIA COMMIT FAILED");
+        *resultOut = (uint32_t)finishRes;
+        SetError(errorOut, errorSize, "the system rejected it");
         return -1;
     }
     amExit();
