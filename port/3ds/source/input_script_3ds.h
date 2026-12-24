@@ -336,6 +336,10 @@ enum Port3dsScriptCommand
     // doors 0|1: lock or unlock the doors of the player's vehicle as missions do:
     // - 1 locks them, so nobody gets in and nobody pulls the player out
     PORT3DS_SCRIPT_DOORS,
+    // player 0|1: give buttons, sticks and touch to the person holding the console, or take them back:
+    // - 1 plays with the stored button layout; input fields of later steps then do nothing
+    // - later commands still run, and what earlier ones hold stays held
+    PORT3DS_SCRIPT_PLAYER,
     // drivers 0|1: log up to four cars that touch the player's vehicle or answer him:
     // - two lines a second give the driver's task and mission, speeds and contact
     PORT3DS_SCRIPT_DRIVERS,

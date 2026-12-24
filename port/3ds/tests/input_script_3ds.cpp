@@ -1398,6 +1398,17 @@ static void CheckDoors()
         CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
 }
 
+// Verify the command that gives the controls to the player takes zero or one.
+static void CheckPlayer()
+{
+    CHECK(Port3dsParseInputScript("0 player 1\n10 PLAYER 0\n", &script) == 0);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_PLAYER && script.steps[0].args[0] == 1);
+    CHECK(script.steps[1].command == PORT3DS_SCRIPT_PLAYER && script.steps[1].args[0] == 0);
+    static const char *const bad[] = {"0 player", "0 player 2", "0 player -1", "0 player on", "0 player 1 1"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
+}
+
 // Verify the driver log command takes zero or one.
 static void CheckDrivers()
 {
@@ -2492,6 +2503,7 @@ int main()
     CheckGyroAim();
     CheckCameras();
     CheckDoors();
+    CheckPlayer();
     CheckDrivers();
     CheckAimGyro();
     CheckStripCommands();

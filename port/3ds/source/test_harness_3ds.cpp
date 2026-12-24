@@ -189,6 +189,8 @@ Int32 testScriptEnd;
 Port3dsInputScript testInput;
 bool testInputLoaded;
 bool testInputActive;
+// The console's own input plays while the script's commands go on.
+bool testInputPlayer;
 uint32 testInputLast;
 uint32 testInputClock;
 int testInputStep;
@@ -985,6 +987,7 @@ void TestInputLoad()
     testBottomScreenOverride = -1;
     testTopHudOverride = -1;
     testStoredLayout = false;
+    testInputPlayer = false;
     testDamageModel = MODEL_ADMIRAL;
     testBikeStep = NULL;
     testBike = NULL;
@@ -5560,6 +5563,11 @@ void TestInputCommandUpdate()
         case PORT3DS_SCRIPT_DOORS:
             TestInputDoors(step.args[0] != 0);
             break;
+        case PORT3DS_SCRIPT_PLAYER:
+            testInputPlayer = step.args[0] != 0;
+            snprintf(detail, sizeof(detail), "player %d", testInputPlayer ? 1 : 0);
+            PortDiagEvent("test input", detail);
+            break;
         case PORT3DS_SCRIPT_DRIVERS:
             testDriversWatch = step.args[0] != 0;
             for (int i = 0; !testDriversWatch && i < TEST_DRIVERS; i++)
@@ -6076,15 +6084,18 @@ void PortTestHarnessTickPlaying()
 
 void PortTestHarnessApplyInput(Port3dsInputState *input, bool *outSkipPress)
 {
+    const Port3dsInputState own = *input;
     if (testInputActive)
         TestInputApply(input);
+    if (testInputActive && testInputPlayer && !testInputHold)
+        *input = own;
     if (outSkipPress)
         *outSkipPress = testSkipPress;
 }
 
 bool PortTestHarnessApplyTouch(int *x, int *y, unsigned touchKey, uint32_t *down, uint32_t *held, uint32_t *up)
 {
-    if (!testInputActive)
+    if (!testInputActive || testInputPlayer)
         return false;
     *down &= ~touchKey;
     *held &= ~touchKey;
@@ -6103,7 +6114,7 @@ bool PortTestHarnessApplyTouch(int *x, int *y, unsigned touchKey, uint32_t *down
 
 bool PortTestHarnessDefaultLayout()
 {
-    return testInputActive && !testStoredLayout;
+    return testInputActive && !testInputPlayer && !testStoredLayout;
 }
 
 void PortTestHarnessLogControls(int set, unsigned buttons, const Port3dsMappedState &mapped)
