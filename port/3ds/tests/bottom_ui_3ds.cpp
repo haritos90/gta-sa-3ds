@@ -1490,6 +1490,12 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(strcmp(desc.optionTitle, "CHEATS") == 0);
     CHECK(desc.warning && desc.warning[0] != '\0');
 
+    // Only the layout with two sticks explains that the screen senses one touch.
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_BOTTOM_SCREEN, false, false, &desc);
+    CHECK(strstr(desc.body, "Touch Sticks") != NULL && desc.warning[0] == '\0');
+    CHECK(PortBottomModeNote(0)[0] == '\0');
+    CHECK(strstr(PortBottomModeNote(PORT_BOTTOM_MODE_TOUCH_STICKS), "only one touch stick") != NULL);
+
     // Word wrapping splits on word boundaries, honors newlines, and breaks long tokens safely.
     char lines[6][64];
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_SCREEN_UPDATE, true, true, &desc);

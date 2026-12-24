@@ -434,6 +434,8 @@ void PortBottomAdjustCompassNorth(const PortBottomRect &viewport, float blipHalf
 void PortBottomApplyActiveNorthClearance(const PortBottomRect &viewport, float blipHalfSize, float *ioX, float *ioY,
                                          uint8_t *outAlpha);
 
+// Note of the BOTTOM SCREEN option for the chosen layout, empty when there is none.
+const char *PortBottomModeNote(int mode);
 void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, bool customBranding,
                                   PortBottomMenuDescription *outDesc);
 const char *PortBottomMenuBadgeLabel(PortBottomMenuBadge badge);
