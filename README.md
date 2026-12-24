@@ -120,7 +120,7 @@ One mapping applies on foot and in vehicles. Menus always use the default layout
 
 | New 3DS Input | Menus / System | On Foot | In Vehicle |
 | --- | --- | --- | --- |
-| **Circle Pad** | Navigate menus | Move | Steer, lean |
+| **Circle Pad** | Navigate menus | Move, also while aiming in 1st person | Steer, lean |
 | **C-Stick** | — | Camera rotation, 1st-person look | Camera rotation, turret, special-vehicle vertical control |
 | **A** | Confirm, Skip cutscene | Sprint, Sniper zoom out | Accelerate |
 | **B** | Back (Map: Set waypoint) | Fire | Fire |
