@@ -1,28 +1,16 @@
 ---
-name: Crash report
-about: The game crashed. Attach the crash report it wrote.
-title: "Crash: <what you were doing>"
+name: Crash or problem on the New 3DS
+about: The game crashed, froze or does something wrong.
+title: "<what goes wrong, in a few words>"
 ---
 
-<!--
-Thank you for sending this. When the game crashes, it writes a report you can attach here:
+**Version:** (bottom left of the main menu)
 
-- Linux: crash-<date>-<time>.txt in ~/.local/share/gtasa-pc (or $GTASA_USER_DIR). The last lines the game printed
-  say where it is.
-- macOS: crash-<date>-<time>.txt in ~/Library/Application Support/gtasa-pc.
+**What goes wrong, and where:** (mission or place, what you did just before)
 
-The report has the build, the renderer and its driver, where the game crashed (each thread's backtrace) and the game's
-state (the player's position, the time of day, whether a mission was running). It has nothing personal: your home
-folder is written ~, and no save is read. Read it before you attach it if you like: it's plain text.
+**Does it happen again?** (every time, sometimes, once)
 
-If the game hangs (freezes) rather than crashes, attach the hang-<date>-<time>.txt report from the same folder instead
-(docs/linux-port.md, "If the game hangs").
--->
+**Files from the SD card:** (copy them before you start the game again, then drag them here; use a .zip if GitHub refuses them)
 
-**The crash report:** (drag the crash-*.txt file here)
-
-**What you were doing:** (the mission, where you were, what happened just before)
-
-**Does it happen again?** (every time, sometimes, once; with a save that does it, attach the save too: GTASAsfN.b)
-
-**System:** (Linux distribution or macOS version, the GPU; the report's `diagnostics:` line has the rest)
+- `/3ds/gtasa/user/headless.log` and `headless.prev.log`
+- after a crash screen: the newest file in `/luma/dumps/arm11`
