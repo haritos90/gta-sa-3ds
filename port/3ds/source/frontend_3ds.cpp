@@ -37,6 +37,7 @@
 #include "Core/Pad.h"
 #include "Core/Renderer.h"
 #include "Core/Timer.h"
+#include "Core/UserSettings.h"
 #include "Core/World.h"
 #include "Effects/fx.h"
 #include "FrontEnd/Frontend.h"
@@ -1785,7 +1786,12 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
         const char *hint = NULL;
         const Int8 currentScreen = menu->CurrentScreen;
         const uint8 action = aScreens[currentScreen].m_aEntries[menu->CurrentOption].m_nAction;
-        if (currentScreen == SCR_3DS_EFFECTS)
+        const bool saveFailed = UserSettingsSaveFailed();
+        if (saveFailed)
+        {
+            hint = "SETTINGS NOT SAVED: CHECK SD CARD";
+        }
+        else if (currentScreen == SCR_3DS_EFFECTS)
         {
             hint = (action == MENUOPT_BACK) ? "A: SELECT   B: BACK" : "A: TOGGLE   B: BACK";
         }
@@ -1866,7 +1872,7 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
         }
         if (hint)
         {
-            CFont::SetColor(CRGBA(172, 203, 241, 255));
+            CFont::SetColor(saveFailed ? CRGBA(225, 110, 110, 255) : CRGBA(172, 203, 241, 255));
             AsciiToGxtChar(hint, gGxtString);
             PrintHelperFooter(gGxtString, hintSx, hintSy, menu->StretchX(HELPER_TEXT_X - 30.0f), footerX, footerY);
         }
