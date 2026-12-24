@@ -1694,7 +1694,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_CTRL_GYRO_AIM:
         outDesc->screenTitle = "JOYPAD SETTINGS";
         outDesc->optionTitle = "GYRO AIM";
-        outDesc->body = "Uses the New 3DS gyroscope for fine aiming during free-aim, sniper, rocket, or camera view, and for turret vehicles in the chase camera and turret view. Default: Off.";
+        outDesc->body = "Turn the console to aim. On Foot: free aim, sniper, rocket, and camera view. Foot + Tank: also the guns of the Rhino, fire truck, and SWAT tank, in the chase camera and turret view. Default: Off.";
         break;
     case PORT_MENU_ITEM_CTRL_GYRO_SENS:
         outDesc->screenTitle = "JOYPAD SETTINGS";

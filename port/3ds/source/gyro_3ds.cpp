@@ -689,14 +689,14 @@ bool Calibrating()
     return g_state.calibration.result == PORT_GYRO_CALIBRATION_RUNNING;
 }
 
-// Mode the sensors and filter run in; a calibration or a capture raises it to aiming.
+// Mode the sensors and filter run in; a calibration or a capture needs them with aiming off too.
 int ActiveMode()
 {
     if (Calibrating())
-        return PORT_GYRO_AIMING;
+        return PORT_GYRO_ON_FOOT;
 #ifdef GTASA_3DS_TEST_HARNESS
     if (g_capture.active)
-        return PORT_GYRO_AIMING;
+        return PORT_GYRO_ON_FOOT;
 #endif
     return g_config.mode;
 }
@@ -913,6 +913,18 @@ int PortGyroDesiredHardwareTransition(bool currentlyEnabled, int mode, bool inGa
     return 0;
 }
 
+int PortGyroNextMode(int mode, int direction)
+{
+    static const int kOrder[] = {PORT_GYRO_OFF, PORT_GYRO_ON_FOOT, PORT_GYRO_FOOT_AND_TURRETS};
+    const int count = sizeof(kOrder) / sizeof(kOrder[0]);
+    int place = 0;
+    for (int i = 0; i < count; i++) {
+        if (kOrder[i] == mode)
+            place = i;
+    }
+    return kOrder[(place + (direction < 0 ? count - 1 : 1)) % count];
+}
+
 void PortGyroSetMode(int mode)
 {
     g_config.mode = PortGyroSanitizeMode(mode);
@@ -1068,7 +1080,8 @@ bool PortGyroConsumeTurretDelta(bool invertX, bool invertY, float *outYawRad, fl
     const float pitchRad = g_state.pendingPitchRad;
     ClearPending();
 
-    if (PortGyroSanitizeMode(g_config.mode) == PORT_GYRO_OFF || !g_state.hardwareEnabled || g_state.suspended)
+    if (PortGyroSanitizeMode(g_config.mode) != PORT_GYRO_FOOT_AND_TURRETS || !g_state.hardwareEnabled ||
+        g_state.suspended)
         return false;
     g_state.consumed = true;
     if (yawRad == 0.0f && pitchRad == 0.0f)

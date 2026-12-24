@@ -8,7 +8,7 @@
 # Log: "test input: gun" lines give the vehicle model, gyro setting, camera mode, gun yaw and
 # pitch relative to the vehicle, camera direction and vehicle heading, all in degrees.
 # Mode 18 is the chase camera and mode 16 the first-person view.
-# The gun must turn in both views with the setting on, and stand still with it off.
+# The gun must turn in both views with setting 1, and stand still with 0 and with 2, on foot only.
 # The ordinary car's camera must stand still with the setting on.
 0      name gyrotur
 5      endmission
@@ -20,6 +20,9 @@
 3000   gyroaim 0           # chase camera, setting off
 5000   gyrorate 0 30 52
 5500   gyrorate 0 0 0
+5700   gyroaim 2           # chase camera, on foot only
+6400   gyrorate 0 30 52
+6900   gyrorate 0 0 0
 7500   gyroaim 1           # chase camera, setting on
 9000   snap chase.before
 11500  gyrorate 0 30 52
@@ -45,6 +48,9 @@
 32000  gyroaim 0           # first-person view, setting off
 33000  gyrorate 0 30 52
 33500  gyrorate 0 0 0
+33700  gyroaim 2           # first-person view, on foot only
+34300  gyrorate 0 30 52
+34800  gyrorate 0 0 0
 35000  SELECT              # past the cinematic camera to the far chase camera
 35150  -
 35600  SELECT

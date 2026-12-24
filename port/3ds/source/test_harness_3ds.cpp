@@ -4147,7 +4147,7 @@ void TestInputLockTest(CPlayerPed *ped, int level)
 
     testLockSavedMode = PortGyroGetMode();
     testLockSavedBreak = PortGyroGetLockBreak();
-    PortGyroSetMode(PORT_GYRO_AIMING);
+    PortGyroSetMode(PORT_GYRO_FOOT_AND_TURRETS);
     PortGyroSetLockBreak(level);
     testLockWatch = true;
     testLockHeld = false;
@@ -4190,14 +4190,16 @@ void TestInputLockLog(CPlayerPed *ped)
 }
 
 // Switch gyro aiming for this run only and start logging the gun.
-void TestInputGyroAim(bool on)
+void TestInputGyroAim(int mode)
 {
     if (!testGyroAimWatch)
         testGyroAimSavedMode = PortGyroGetMode();
     testGyroAimWatch = true;
     testGyroAimLogged = CTimer::GetTimeInMilliseconds();
-    PortGyroSetMode(on ? PORT_GYRO_AIMING : PORT_GYRO_OFF);
-    PortDiagEvent("test input: gyroaim", on ? "1" : "0");
+    PortGyroSetMode(mode);
+    char detail[8];
+    snprintf(detail, sizeof(detail), "%d", mode);
+    PortDiagEvent("test input: gyroaim", detail);
 }
 
 // Log the player's vehicle, its gun and the camera in degrees:
@@ -5446,7 +5448,7 @@ void TestInputCommandUpdate()
             TestInputLockTest(ped, step.args[0]);
             break;
         case PORT3DS_SCRIPT_GYRO_AIM:
-            TestInputGyroAim(step.args[0] != 0);
+            TestInputGyroAim(step.args[0]);
             break;
         case PORT3DS_SCRIPT_AIM_GYRO:
             TestInputAimGyro(step);

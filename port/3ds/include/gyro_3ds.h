@@ -5,8 +5,10 @@
 // - the aim follows how far the top screen has turned from its pose when aiming began
 
 enum {
+    // Values of the stored setting. On foot covers free aim, sniper, rocket, and camera view.
     PORT_GYRO_OFF = 0,
-    PORT_GYRO_AIMING = 1,
+    PORT_GYRO_FOOT_AND_TURRETS = 1,
+    PORT_GYRO_ON_FOOT = 2,
     PORT_GYRO_SENS_MIN = 1,
     PORT_GYRO_SENS_MAX = 10,
     PORT_GYRO_SENS_DEFAULT = 5,
@@ -147,8 +149,11 @@ struct PortGyroState {
 // Clamp persisted or external gyroscope mode values to supported options.
 inline int PortGyroSanitizeMode(int mode)
 {
-    return mode == PORT_GYRO_AIMING ? PORT_GYRO_AIMING : PORT_GYRO_OFF;
+    return mode == PORT_GYRO_FOOT_AND_TURRETS || mode == PORT_GYRO_ON_FOOT ? mode : PORT_GYRO_OFF;
 }
+
+// Step through the modes from the narrowest to the widest: off, on foot, on foot and turrets.
+int PortGyroNextMode(int mode, int direction);
 
 // Clamp gyroscope sensitivity into the supported one-to-ten scale.
 inline int PortGyroSanitizeSensitivity(int sensitivity)
@@ -202,6 +207,7 @@ int PortGyroGetLockBreak();
 void PortGyroSyncActive(bool inGameplay);
 void PortGyroSample();
 bool PortGyroConsumeAimDelta(float fovDeg, bool invertX, bool invertY, float *outBetaRad, float *outAlphaRad);
+// Give the motion to a turret, unless the mode covers aiming on foot alone.
 bool PortGyroConsumeTurretDelta(bool invertX, bool invertY, float *outYawRad, float *outPitchRad);
 // Return true when the console has turned far enough to release the current weapon lock-on.
 // - called once in every frame of the lock-on; a frame without a call starts the turn afresh

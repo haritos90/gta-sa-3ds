@@ -312,7 +312,8 @@ enum Port3dsScriptCommand
     // - TEXT is up to 24 letters, digits, spaces and ",.-"
     // - hud 0 leaves a cue on screen
     PORT3DS_SCRIPT_CUE,
-    // gyroaim 0|1: switch gyro aiming off or on for this run, leaving the stored setting alone:
+    // gyroaim 0|1|2: switch gyro aiming for this run, leaving the stored setting alone:
+    // - 0 is off, 1 is on foot and in turret vehicles, 2 is on foot only
     // - from then on logs the player's vehicle, its gun and the camera twice a second
     PORT3DS_SCRIPT_GYRO_AIM,
     // airstart X Y Z H SPEED: move the player's plane to a point in the air:
@@ -337,7 +338,7 @@ enum Port3dsScriptCommand
     // - rotation rates are added to the motion samples like those of gyrorate, which it replaces
     // - SPEED is the fastest turn in degrees per second, 90 by default
     // - fire is held while the crosshair is on the target and nobody else stands in the way
-    // - it needs gyroaim 1, and a target already locked on by the game is left to the game
+    // - it needs gyroaim 1 or 2, and a target already locked on by the game is left to the game
     // - logs each target, each loss of its health, and the aim twice a second
     PORT3DS_SCRIPT_AIM_GYRO,
 };
@@ -430,7 +431,7 @@ struct Port3dsScriptStep
     // carfires: COUNT
     // gyrorate: X, Y, Z
     // locktest: lock release setting, or -1 to clear
-    // gyroaim: on
+    // gyroaim: mode
     // doors: locked
     // drivers: on
     // loadsave: SLOT

@@ -976,8 +976,11 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
         else if (!ParseNumber(fields[0], PORT_GYRO_LOCK_BREAK_OFF, PORT_GYRO_LOCK_BREAK_LARGE, &value[0]))
             return false;
         break;
-    case PORT3DS_SCRIPT_CUTSCENES:
     case PORT3DS_SCRIPT_GYRO_AIM:
+        if (count != 1 || !ParseNumber(fields[0], PORT_GYRO_OFF, PORT_GYRO_ON_FOOT, &value[0]))
+            return false;
+        break;
+    case PORT3DS_SCRIPT_CUTSCENES:
     case PORT3DS_SCRIPT_DOORS:
     case PORT3DS_SCRIPT_DRIVERS:
         if (count != 1 || !ParseNumber(fields[0], 0, 1, &value[0]))

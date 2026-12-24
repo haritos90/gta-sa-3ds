@@ -1185,7 +1185,7 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
                       PORT_3DS_STICK_CURVE_COUNT);
         return true;
     case MENUOPT_GYRO_AIM:
-        SetGyroAimMode(GetGyroAimMode() == PORT_GYRO_AIMING ? PORT_GYRO_OFF : PORT_GYRO_AIMING);
+        SetGyroAimMode(PortGyroNextMode(GetGyroAimMode(), leftRight));
         return true;
     case MENUOPT_SLIDER_GYRO_SENS:
         if (leftRight == 0)
@@ -1438,6 +1438,7 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_GYRO_CALIBRATE:
                 hint = "A: CALIBRATE AT REST   B: BACK";
                 break;
+            case MENUOPT_GYRO_AIM:
             case MENUOPT_3DS_STICK_PRESET:
             case MENUOPT_3DS_AXIS_MOVE_X:
             case MENUOPT_3DS_AXIS_MOVE_Y:
@@ -1942,8 +1943,12 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     case MENUOPT_3DS_INVERT_CAMERA_Y:
         return TheText.Get(PortControlMap().inverted[action - MENUOPT_3DS_INVERT_MOVE_X] ? "FEM_ON" : "FEM_OFF");
     case MENUOPT_GYRO_AIM:
-        AsciiToGxtChar(GetGyroAimMode() == PORT_GYRO_AIMING ? "AIMING" : "OFF", printBuf);
+    {
+        // Indexed by the stored value.
+        static const char *const kGyroAimLabels[3] = {"OFF", "FOOT + TANK", "ON FOOT"};
+        AsciiToGxtChar(kGyroAimLabels[GetGyroAimMode()], printBuf);
         return printBuf;
+    }
     case MENUOPT_SLIDER_GYRO_SENS:
     {
         char text[16];

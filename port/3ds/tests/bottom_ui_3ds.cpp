@@ -1396,9 +1396,10 @@ void CheckMenuDescriptionsAndWrap()
         CHECK(strcmp(desc.screenTitle, "JOYPAD SETTINGS") == 0);
         CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
     }
-    // Turret vehicles follow the gyroscope in both of their views.
+    // The gyroscope row names what each of its values covers.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_GYRO_AIM, false, false, &desc);
-    CHECK(strstr(desc.body, "turret vehicles in the chase camera and turret view") != NULL);
+    CHECK(strstr(desc.body, "On Foot: free aim, sniper, rocket, and camera view.") != NULL);
+    CHECK(strstr(desc.body, "Rhino, fire truck, and SWAT tank, in the chase camera and turret view.") != NULL);
     const PortBottomMenuItemId stickItems[] = {
         PORT_MENU_ITEM_CTRL_STICK_PRESET,
         PORT_MENU_ITEM_CTRL_STICK_AXIS,

@@ -164,7 +164,7 @@ void TestOffModeAndInactiveGuards()
     CHECK(yaw == 0.0f && pitch == 0.0f);
 
     // Disabled hardware or suspended state blocks output even in aiming mode.
-    PortGyroConfig aimCfg = MakeConfig(PORT_GYRO_AIMING, PORT_GYRO_SENS_DEFAULT, PORT_GYRO_DEFAULT_COEFF);
+    PortGyroConfig aimCfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, PORT_GYRO_SENS_DEFAULT, PORT_GYRO_DEFAULT_COEFF);
     state.hardwareEnabled = false;
     yaw = 3.0f;
     pitch = 3.0f;
@@ -188,8 +188,8 @@ void TestOffModeAndInactiveGuards()
     CHECK(PortGyroGetSensitivity() == PORT_GYRO_SENS_DEFAULT);
     PortGyroSetMode(-1);
     CHECK(PortGyroGetMode() == PORT_GYRO_OFF);
-    PortGyroSetMode(PORT_GYRO_AIMING);
-    CHECK(PortGyroGetMode() == PORT_GYRO_AIMING);
+    PortGyroSetMode(PORT_GYRO_FOOT_AND_TURRETS);
+    CHECK(PortGyroGetMode() == PORT_GYRO_FOOT_AND_TURRETS);
     PortGyroSetSensitivity(-5);
     CHECK(PortGyroGetSensitivity() == PORT_GYRO_SENS_MIN);
     PortGyroSetSensitivity(99);
@@ -219,7 +219,7 @@ void StartAim(Aim *aim, const float up[3])
 void TurnAim(Aim *aim, const float axis[3], float degrees, float rateDps)
 {
     const float length = sqrtf(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
-    const PortGyroConfig cfg = MakeConfig(PORT_GYRO_AIMING, 5, 100.0f);
+    const PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 100.0f);
     const int steps = Counts(fabsf(degrees) / (rateDps * kStepSec));
     // A whole number of steps covers the angle, at nearly the rate asked for.
     const float counts = degrees / ((float)steps * kStepSec) * cfg.rawToDpsCoeff / length;
@@ -371,7 +371,7 @@ void TestAnchorStart()
 
     // The frames after power-up emit nothing and leave the centre at the latest pose.
     aim.state.settleFrames = 1;
-    PortGyroStep(&aim.state, MakeConfig(PORT_GYRO_AIMING, 5, 100.0f), PortGyroSamples(), 0, 0, 0, NULL, NULL);
+    PortGyroStep(&aim.state, MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 100.0f), PortGyroSamples(), 0, 0, 0, NULL, NULL);
     CHECK(aim.state.anchor.yawRad == 0.0f && aim.state.reader == PORT_GYRO_READER_NONE);
 }
 
@@ -433,7 +433,7 @@ void TestCoeffDivisionAndFallback()
     PortGyroState state;
     PortGyroStateReset(&state);
     state.hardwareEnabled = true;
-    PortGyroConfig cfg = MakeConfig(PORT_GYRO_AIMING, 5, 20.0f);
+    PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 20.0f);
     float yaw = 0.0f;
     float pitch = 0.0f;
     CHECK(TurnStep(&state, cfg, 430, 830.0f, 0.02f, &yaw, &pitch));
@@ -445,14 +445,14 @@ void TestCoeffDivisionAndFallback()
     // Out-of-range and NaN coefficients fall back to the default 14.375 divisor.
     PortGyroStateReset(&state);
     state.hardwareEnabled = true;
-    PortGyroConfig fallbackCfg = MakeConfig(PORT_GYRO_AIMING, 5, 0.0f);
+    PortGyroConfig fallbackCfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 0.0f);
     float yawZero = 0.0f;
     float pitchZero = 0.0f;
     CHECK(TurnStep(&state, fallbackCfg, -288, 575.0f, 0.02f, &yawZero, &pitchZero));
 
     PortGyroStateReset(&state);
     state.hardwareEnabled = true;
-    PortGyroConfig nanCfg = MakeConfig(PORT_GYRO_AIMING, 5, MakeNaN());
+    PortGyroConfig nanCfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, MakeNaN());
     float yawNan = 0.0f;
     float pitchNan = 0.0f;
     CHECK(TurnStep(&state, nanCfg, -288, 575.0f, 0.02f, &yawNan, &pitchNan));
@@ -473,7 +473,7 @@ void TestSettleWindow()
     state.settleFrames = PORT_GYRO_SETTLE_FRAMES;
 
     // Settle frames emit nothing and teach nothing, but keep the centre at the present pose.
-    PortGyroConfig cfg = MakeConfig(PORT_GYRO_AIMING, 5, 10.0f);
+    PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 10.0f);
     float yaw = 1.0f;
     float pitch = 1.0f;
     for (int i = 0; i < PORT_GYRO_SETTLE_FRAMES; i++) {
@@ -497,7 +497,7 @@ void TightenedShare(float yawDps, float pitchDps, float *yawShare, float *pitchS
     PortGyroState state;
     PortGyroStateReset(&state);
     state.hardwareEnabled = true;
-    PortGyroConfig cfg = MakeConfig(PORT_GYRO_AIMING, 5, 100.0f);
+    PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 100.0f);
     float yaw = 0.0f;
     float pitch = 0.0f;
     CHECK(TurnStep(&state, cfg, Counts(-pitchDps * 100.0f), yawDps * 100.0f, 0.01f, &yaw, &pitch));
@@ -560,7 +560,7 @@ void StartHand(Hand *hand, int offsetX, int offsetY, int offsetZ, float tremorDp
     hand->frameSec = 1.0f / 30.0f;
     ResetSensor(&hand->backend);
     PortGyroHostResetForTest(&hand->backend);
-    PortGyroSetMode(PORT_GYRO_AIMING);
+    PortGyroSetMode(PORT_GYRO_FOOT_AND_TURRETS);
 }
 
 // Hand tremor near 9 Hz with the given spread on one axis, the same in every run.
@@ -782,6 +782,83 @@ void TestModeOff()
     CHECK(!PortGyroTakeBiasToStore(bias));
 }
 
+// Turns the console to the left while the given consumer asks for the motion of every frame.
+float ConsumedYaw(Hand *hand, float seconds, float yawDps, bool turret)
+{
+    const int frames = (int)(seconds / hand->frameSec + 0.5f);
+    float sum = 0.0f;
+    for (int i = 0; i < frames; i++) {
+        HandFrame(hand, SteadyTurn(yawDps, 0.0f), 0.0f);
+        float yaw = 0.0f;
+        float pitch = 0.0f;
+        const bool moved = turret ? PortGyroConsumeTurretDelta(false, false, &yaw, &pitch)
+                                  : PortGyroConsumeAimDelta(70.0f, false, false, &yaw, &pitch);
+        CHECK(moved || (yaw == 0.0f && pitch == 0.0f));
+        sum += yaw / kDegToRad;
+    }
+    return sum;
+}
+
+void TestModes()
+{
+    // The row steps from off over on foot to both, and back the same way.
+    CHECK(PortGyroNextMode(PORT_GYRO_OFF, 1) == PORT_GYRO_ON_FOOT);
+    CHECK(PortGyroNextMode(PORT_GYRO_ON_FOOT, 1) == PORT_GYRO_FOOT_AND_TURRETS);
+    CHECK(PortGyroNextMode(PORT_GYRO_FOOT_AND_TURRETS, 1) == PORT_GYRO_OFF);
+    CHECK(PortGyroNextMode(PORT_GYRO_OFF, 0) == PORT_GYRO_ON_FOOT);
+    CHECK(PortGyroNextMode(7, 1) == PORT_GYRO_ON_FOOT);
+    for (int mode = PORT_GYRO_OFF; mode <= PORT_GYRO_ON_FOOT; mode++)
+        CHECK(PortGyroNextMode(PortGyroNextMode(mode, 1), -1) == mode);
+
+    // A turn of 30 degrees reaches the aim in both modes and the turret in one of them.
+    Hand hand;
+    static const float kAim[3] = {0.0f, 30.0f, 30.0f};
+    static const float kTurret[3] = {0.0f, 30.0f, 0.0f};
+    for (int mode = PORT_GYRO_OFF; mode <= PORT_GYRO_ON_FOOT; mode++) {
+        StartHand(&hand, 0, 0, 0, 0.0f);
+        PortGyroSetMode(mode);
+        CHECK(PortGyroGetMode() == mode);
+        ConsumedYaw(&hand, 1.0f, 0.0f, false);
+        CHECK(Near(ConsumedYaw(&hand, 0.5f, 60.0f, false), kAim[mode], 1.0f));
+        ConsumedYaw(&hand, 0.5f, 0.0f, true);
+        CHECK(Near(ConsumedYaw(&hand, 0.5f, 60.0f, true), kTurret[mode], 1.0f));
+
+        // Nothing turned in the vehicle is left over for the next aim on foot.
+        CHECK(ConsumedYaw(&hand, 0.5f, 0.0f, false) == 0.0f);
+        CHECK(Near(ConsumedYaw(&hand, 0.5f, 60.0f, false), kAim[mode], 1.0f));
+    }
+
+    // The very frame after a refused turret turn holds only its own motion.
+    StartHand(&hand, 0, 0, 0, 0.0f);
+    PortGyroSetMode(PORT_GYRO_ON_FOOT);
+    ConsumedYaw(&hand, 1.0f, 60.0f, true);
+    float yaw = 1.0f;
+    float pitch = 1.0f;
+    CHECK(!PortGyroConsumeAimDelta(70.0f, false, false, &yaw, &pitch));
+    CHECK(yaw == 0.0f && pitch == 0.0f);
+    CHECK(Near(ConsumedYaw(&hand, hand.frameSec, 60.0f, false), 2.0f, 0.7f));
+
+    // A turret that ignores the motion does not stop the sensor's own offset from being learned.
+    float bias[3];
+    StartHand(&hand, 58, -58, 58, 0.1f);
+    PortGyroSetMode(PORT_GYRO_ON_FOOT);
+    ConsumedYaw(&hand, 10.0f, 0.0f, true);
+    CHECK(PortGyroTakeBiasToStore(bias) && BiasNear(hand, bias, 0.1f));
+
+    // Turning the console releases a lock-on in both modes.
+    for (int mode = PORT_GYRO_OFF; mode <= PORT_GYRO_ON_FOOT; mode++) {
+        StartHand(&hand, 0, 0, 0, 0.0f);
+        PortGyroSetMode(mode);
+        PortGyroSetLockBreak(PORT_GYRO_LOCK_BREAK_MEDIUM);
+        bool released = false;
+        for (int i = 0; i < 30; i++) {
+            HandFrame(&hand, SteadyTurn(i < 10 ? 0.0f : 60.0f, 0.0f), 0.0f);
+            released = PortGyroBreaksLock() || released;
+        }
+        CHECK(released == (mode != PORT_GYRO_OFF));
+    }
+}
+
 void TestBiasSeedAndStorage()
 {
     Hand hand;
@@ -854,7 +931,7 @@ void TestSpikeClamp()
     PortGyroState state;
     PortGyroStateReset(&state);
     state.hardwareEnabled = true;
-    PortGyroConfig cfg = MakeConfig(PORT_GYRO_AIMING, 5, 10.0f);
+    PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, 5, 10.0f);
 
     // Angular rate spikes clamp symmetrically to plus or minus 300 deg/s.
     float yaw = 0.0f;
@@ -875,7 +952,7 @@ void TestSensitivityScaling()
         PortGyroState state;
         PortGyroStateReset(&state);
         state.hardwareEnabled = true;
-        PortGyroConfig cfg = MakeConfig(PORT_GYRO_AIMING, levels[i], 10.0f);
+        PortGyroConfig cfg = MakeConfig(PORT_GYRO_FOOT_AND_TURRETS, levels[i], 10.0f);
         float yaw = 0.0f;
         float pitch = 0.0f;
         CHECK(TurnStep(&state, cfg, -500, 500.0f, 0.02f, &yaw, &pitch));
@@ -902,7 +979,7 @@ void TestRuntimeFovInvertOverwriteAndIdempotence()
     ResetSensor(&backend);
     PortGyroHostResetForTest(&backend);
 
-    PortGyroSetMode(PORT_GYRO_AIMING);
+    PortGyroSetMode(PORT_GYRO_FOOT_AND_TURRETS);
     PortGyroSetSensitivity(5);
     PortGyroSyncActive(true);
     CHECK(backend.enableCalls == 1 && backend.disableCalls == 0);
@@ -980,11 +1057,11 @@ void TestHardwareTransitionPairing()
 {
     // Exhaustively check the pure refcount transition table across all boolean inputs.
     for (int cur = 0; cur <= 1; cur++) {
-        for (int mode = 0; mode <= 1; mode++) {
+        for (int mode = PORT_GYRO_OFF; mode <= PORT_GYRO_ON_FOOT; mode++) {
             for (int play = 0; play <= 1; play++) {
                 for (int susp = 0; susp <= 1; susp++) {
                     for (int exitFlag = 0; exitFlag <= 1; exitFlag++) {
-                        bool want = (mode == PORT_GYRO_AIMING) && (play != 0) && (susp == 0) && (exitFlag == 0);
+                        bool want = (mode != PORT_GYRO_OFF) && (play != 0) && (susp == 0) && (exitFlag == 0);
                         int expected = 0;
                         if (want && cur == 0)
                             expected = 1;
@@ -1012,7 +1089,7 @@ void TestHardwareTransitionPairing()
     CHECK(backend.enableCalls == 0 && backend.disableCalls == 0);
     CHECK(backend.accelEnableCalls == 0 && backend.accelDisableCalls == 0);
 
-    PortGyroSetMode(PORT_GYRO_AIMING);
+    PortGyroSetMode(PORT_GYRO_FOOT_AND_TURRETS);
     PortGyroSyncActive(false);
     CHECK(backend.enableCalls == 0 && backend.disableCalls == 0);
 
@@ -1068,7 +1145,7 @@ void TestHardwareTransitionPairing()
     CHECK(backend.enableCalls == 3 && backend.disableCalls == 3);
 
     // Re-enabling and shutting down pairs every enable with an exact disable.
-    PortGyroSetMode(PORT_GYRO_AIMING);
+    PortGyroSetMode(PORT_GYRO_FOOT_AND_TURRETS);
     PortGyroSyncActive(true);
     CHECK(backend.enableCalls == 4 && backend.disableCalls == 3);
     PortGyroShutdown();
@@ -1088,7 +1165,7 @@ void TestHardwareTransitionPairing()
     backend.enableShouldFail = true;
     ResetSensor(&backend);
     PortGyroHostResetForTest(&backend);
-    PortGyroSetMode(PORT_GYRO_AIMING);
+    PortGyroSetMode(PORT_GYRO_FOOT_AND_TURRETS);
     PortGyroSyncActive(true);
     CHECK(backend.enableCalls == 1 && backend.disableCalls == 0);
     CHECK(backend.accelEnableCalls == 0 && backend.accelDisableCalls == 0);
@@ -1103,7 +1180,7 @@ void TestHardwareTransitionPairing()
     backend.hwAccelY = -512;  // Ignored because accel failed to enable.
     ResetSensor(&backend);
     PortGyroHostResetForTest(&backend);
-    PortGyroSetMode(PORT_GYRO_AIMING);
+    PortGyroSetMode(PORT_GYRO_FOOT_AND_TURRETS);
     PortGyroSyncActive(true);
     DrainSettleFrames(&backend);
     SampleFrame(&backend, -300, 500, 2);
@@ -1122,7 +1199,7 @@ void TestHardwareTransitionPairing()
     backend.hwAccelZ = kAccelUprightZ;
     ResetSensor(&backend);
     PortGyroHostResetForTest(&backend);
-    PortGyroSetMode(PORT_GYRO_AIMING);
+    PortGyroSetMode(PORT_GYRO_FOOT_AND_TURRETS);
     PortGyroSyncActive(true);
     DrainSettleFrames(&backend);
     SampleFrame(&backend, 0, 575, 2);
@@ -1156,7 +1233,7 @@ void TestCalibration()
     float bias[3];
 
     // At rest in a menu the sensors run for about three seconds, then the value is stored at once.
-    for (int mode = PORT_GYRO_OFF; mode <= PORT_GYRO_AIMING; mode++) {
+    for (int mode = PORT_GYRO_OFF; mode <= PORT_GYRO_ON_FOOT; mode++) {
         StartHand(&hand, 58, -58, 58, 0.1f);
         PortGyroSetMode(mode);
         MenuFrames(&hand, 1.0f, 0.0f);
@@ -1662,7 +1739,7 @@ void TestCapture()
     CHECK(backend.captureSummaries == 1);
 
     // With gyro aiming on, a capture power-cycles the sensors and aim deltas still reach the camera.
-    PortGyroSetMode(PORT_GYRO_AIMING);
+    PortGyroSetMode(PORT_GYRO_FOOT_AND_TURRETS);
     CaptureFrames(&backend, 10, 33);
     CHECK(backend.enableCalls == 2);
     PortGyroCaptureStart(1);
@@ -1725,6 +1802,7 @@ int main()
     TestBiasRejectsMotion();
     TestRatesAfterLearning();
     TestModeOff();
+    TestModes();
     TestBiasSeedAndStorage();
     TestSpikeClamp();
     TestSensitivityScaling();
