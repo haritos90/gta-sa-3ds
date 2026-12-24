@@ -3218,10 +3218,38 @@ void TestInputSnapLine(const Port3dsScriptStep &step)
     }
 }
 
+// Size of a fire, 1 to 3, which picks its effect: fire, fire_med, or fire_large.
+int TestInputFireSize(const CFire &fire)
+{
+    return fire.m_Strength <= 1.0f ? 1 : fire.m_Strength <= 2.0f ? 2 : 3;
+}
+
+// Give the mission fires that burn no vehicle or ped one size, as a mission that rolled it for each.
+void TestInputFireSizes(int size)
+{
+    int changed = 0, kept = 0;
+    for (int i = 0; i < MAX_NUM_FIRES; i++) {
+        CFire &fire = gFireManager.m_Fires[i];
+        if (!fire.m_bActive || !fire.m_bCreatedByScript || fire.m_pEntityOnFire)
+            continue;
+        if (TestInputFireSize(fire) == size) {
+            kept++;
+            continue;
+        }
+        fire.m_Strength = (float)size;
+        fire.CreateFxSysForStrength(&fire.m_vLocation, NULL);
+        changed++;
+    }
+    char detail[64];
+    snprintf(detail, sizeof(detail), "size=%d changed=%d kept=%d", size, changed, kept);
+    PortDiagEvent(changed + kept ? "test input: firesize" : "test input: firesize failed", detail);
+}
+
 // Log area, player state, mission progress, and fires near the camera at a labeled snap.
 void TestInputSnapFires(const Port3dsScriptStep &step)
 {
     int fires = 0, nearFires = 0;
+    int sizes[3] = {};
     float nearest = 0.0f;
     const CVector &camera = TheCamera.GetPosition();
     for (int i = 0; i < MAX_NUM_FIRES; i++) {
@@ -3232,6 +3260,7 @@ void TestInputSnapFires(const Port3dsScriptStep &step)
         if (!fires || distance < nearest)
             nearest = distance;
         fires++;
+        sizes[TestInputFireSize(fire) - 1]++;
         if (distance < 40.0f)
             nearFires++;
     }
@@ -3240,10 +3269,10 @@ void TestInputSnapFires(const Port3dsScriptStep &step)
     bool mission = CTheScripts::bAlreadyRunningAMissionScript != FALSE;
     char detail[256];
     snprintf(detail, sizeof(detail),
-             "%s area=%d step_ms=%u fires=%d near=%d nearest=%.1f pos=%.1f,%.1f,%.1f health=%.0f burning=%d weapon=%d "
+             "%s area=%d step_ms=%u fires=%d near=%d sizes=%d/%d/%d nearest=%.1f pos=%.1f,%.1f,%.1f health=%.0f burning=%d weapon=%d "
              "mission=%d stage=%d,%d",
              step.label, (int)CGame::currArea, (unsigned)CTimer::GetTimeElapsedInMilliseconds(), fires, nearFires,
-             nearest, position.x, position.y, position.z, ped ? (double)ped->m_nHealth : 0.0,
+             sizes[0], sizes[1], sizes[2], nearest, position.x, position.y, position.z, ped ? (double)ped->m_nHealth : 0.0,
              ped && ped->m_pFire ? 1 : 0, ped ? (int)ped->GetWeapon()->GetWeaponType() : -1, mission ? 1 : 0,
              mission ? (int)CTheScripts::LocalVariablesForCurrentMission[TEST_MISSION_FIRST_LOCAL] : 0,
              mission ? (int)CTheScripts::LocalVariablesForCurrentMission[TEST_MISSION_FIRST_LOCAL + 1] : 0);
@@ -6033,6 +6062,9 @@ void TestInputCommandUpdate()
             break;
         case PORT3DS_SCRIPT_CAR_FIRES:
             TestInputCarFires(ped, step.args[0]);
+            break;
+        case PORT3DS_SCRIPT_FIRE_SIZE:
+            TestInputFireSizes(step.args[0]);
             break;
         case PORT3DS_SCRIPT_FLAME_SHARE:
             PortFxFillSetFlameShare(step.args[0]);
