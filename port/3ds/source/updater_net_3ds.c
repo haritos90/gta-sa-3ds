@@ -618,6 +618,13 @@ cleanup:
     return result;
 }
 
+static void ReportInstallFailure(const char *step, Result res, u64 offset)
+{
+    char diag[96];
+    snprintf(diag, sizeof(diag), "%s res=0x%08lX offset=%llu", step, (unsigned long)res, (unsigned long long)offset);
+    PortUpdateNetDiag("updater am fail", diag);
+}
+
 int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress,
                             PortUpdateCancelFn shouldCancel, void *user,
                             char *errorOut, size_t errorSize)
@@ -656,7 +663,9 @@ int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress
     }
 
     Handle ciaHandle = 0;
-    if (R_FAILED(AM_StartCiaInstall(MEDIATYPE_SD, &ciaHandle))) {
+    Result startRes = AM_StartCiaInstall(MEDIATYPE_SD, &ciaHandle);
+    if (R_FAILED(startRes)) {
+        ReportInstallFailure("start", startRes, 0);
         amExit();
         fclose(file);
         SetError(errorOut, errorSize, "CIA INSTALL REFUSED");
@@ -700,6 +709,7 @@ int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress
             u32 written = 0;
             Result res = FSFILE_Write(ciaHandle, &written, offset, buf + done, (u32)(got - done), 0);
             if (R_FAILED(res) || written == 0) {
+                ReportInstallFailure("write", res, offset);
                 SetError(errorOut, errorSize, "CIA WRITE FAILED");
                 ok = 0;
                 break;
@@ -723,7 +733,9 @@ int PortUpdateNetInstallCia(const char *ciaPath, PortUpdateProgressFn onProgress
         amExit();
         return -1;
     }
-    if (R_FAILED(AM_FinishCiaInstall(ciaHandle))) {
+    Result finishRes = AM_FinishCiaInstall(ciaHandle);
+    if (R_FAILED(finishRes)) {
+        ReportInstallFailure("finish", finishRes, offset);
         AM_CancelCIAInstall(ciaHandle);
         if (haveOwnTitleId)
             AM_DeletePendingTitle(MEDIATYPE_SD, ownTitleId);
