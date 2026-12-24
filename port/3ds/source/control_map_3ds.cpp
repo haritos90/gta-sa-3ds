@@ -200,8 +200,9 @@ unsigned DecodeInput(const char *in)
     return 1u << first | 1u << second;
 }
 
-// Reads ":" with the source digits and ":" with the inversion digits at the end of a text.
-bool DecodeSticks(const char *in, Port3dsControlMap *map)
+// Reads the source digits and the inversion digits, each group after a colon.
+// The old format has one inversion for both sets.
+bool DecodeSticks(const char *in, bool oldFormat, Port3dsControlMap *map)
 {
     if (*in++ != ':')
         return false;
@@ -210,8 +211,13 @@ bool DecodeSticks(const char *in, Port3dsControlMap *map)
         map->axes[i] = (unsigned char)(*in++ - '0');
     if (*in++ != ':')
         return false;
-    for (int i = 0; i < PORT3DS_AXES; i++)
+    for (int i = 0; i < PORT3DS_AXES; i++) {
         map->inverted[i] = (unsigned char)(*in++ - '0');
+        if (oldFormat && map->inverted[i] > 1)
+            return false;
+        if (oldFormat && map->inverted[i])
+            map->inverted[i] = PORT3DS_ALL_SETS;
+    }
     return true;
 }
 
@@ -284,7 +290,8 @@ bool Port3dsControlMapValid(const Port3dsControlMap &map)
     if (!IsPermutation(map.axes, PORT3DS_AXES))
         return false;
     for (int i = 0; i < PORT3DS_AXES; i++)
-        if (map.inverted[i] > 1)
+        if (map.inverted[i] > PORT3DS_ALL_SETS ||
+            (i < PORT3DS_AXIS_CAMERA_X && map.inverted[i] != 0 && map.inverted[i] != PORT3DS_ALL_SETS))
             return false;
     return true;
 }
@@ -428,8 +435,8 @@ void Port3dsImportStickInversions(Port3dsControlMap *map, const bool flags[6])
         const bool swap = flags[4 + stick];
         map->axes[x] = (unsigned char)(swap ? y : x);
         map->axes[y] = (unsigned char)(swap ? x : y);
-        map->inverted[x] = flags[map->axes[x]] ? 1 : 0;
-        map->inverted[y] = flags[map->axes[y]] ? 1 : 0;
+        map->inverted[x] = flags[map->axes[x]] ? PORT3DS_ALL_SETS : 0;
+        map->inverted[y] = flags[map->axes[y]] ? PORT3DS_ALL_SETS : 0;
     }
 }
 
@@ -461,6 +468,7 @@ bool Port3dsDecodeControlMap(const char *text, Port3dsControlMap *map)
         return false;
     Port3dsControlMap read;
     const char *in = text + 2;
+    const bool oldFormat = strncmp(text, OLD_VERSION_PREFIX, 2) == 0;
     if (strncmp(text, VERSION_PREFIX, 2) == 0 && strlen(text) == (size_t)(PORT3DS_CONTROL_MAP_TEXT - 1)) {
         for (int set = 0; set < PORT3DS_SETS; set++) {
             if (set && *in++ != ':')
@@ -468,7 +476,7 @@ bool Port3dsDecodeControlMap(const char *text, Port3dsControlMap *map)
             for (int i = 0; i < PORT3DS_FUNCTIONS; i++, in += 2)
                 read.sets[set].inputs[i] = (unsigned short)DecodeInput(in);
         }
-    } else if (strncmp(text, OLD_VERSION_PREFIX, 2) == 0 && strlen(text) == (size_t)OLD_CONTROL_MAP_TEXT) {
+    } else if (oldFormat && strlen(text) == (size_t)OLD_CONTROL_MAP_TEXT) {
         for (int i = 0; i < PORT3DS_FUNCTIONS; i++) {
             const int input = *in++ - 'A';
             if (input < 0 || input >= PORT3DS_FUNCTIONS)
@@ -479,7 +487,7 @@ bool Port3dsDecodeControlMap(const char *text, Port3dsControlMap *map)
     } else {
         return false;
     }
-    if (!DecodeSticks(in, &read) || !Port3dsControlMapValid(read))
+    if (!DecodeSticks(in, oldFormat, &read) || !Port3dsControlMapValid(read))
         return false;
     *map = read;
     return true;
@@ -499,7 +507,7 @@ const char *Port3dsAxisSourceName(int source)
     return source >= 0 && source < PORT3DS_AXES ? names[source] : "";
 }
 
-const char *Port3dsAxisDirectionName(const Port3dsControlMap &map, int axis, bool positive)
+const char *Port3dsAxisDirectionName(const Port3dsControlMap &map, int set, int axis, bool positive)
 {
     static const char *const names[PORT3DS_AXES][2] = {
         {"Circle Pad Left", "Circle Pad Right"},
@@ -509,8 +517,26 @@ const char *Port3dsAxisDirectionName(const Port3dsControlMap &map, int axis, boo
     };
     if (axis < 0 || axis >= PORT3DS_AXES)
         return "";
-    const bool physical = map.inverted[axis] ? !positive : positive;
+    const bool physical = Port3dsAxisInverted(map, set, axis) ? !positive : positive;
     return names[map.axes[axis]][physical ? 1 : 0];
+}
+
+void Port3dsCycleInversion(Port3dsControlMap *map, int axis, int step)
+{
+    if (axis < 0 || axis >= PORT3DS_AXES)
+        return;
+    const int values = PORT3DS_ALL_SETS + 1;
+    if (axis < PORT3DS_AXIS_CAMERA_X)
+        map->inverted[axis] = map->inverted[axis] ? 0 : PORT3DS_ALL_SETS;
+    else
+        map->inverted[axis] = (unsigned char)((map->inverted[axis] + (step < 0 ? values - 1 : 1)) % values);
+}
+
+const char *Port3dsInversionName(const Port3dsControlMap &map, int axis)
+{
+    static const char *const names[PORT3DS_ALL_SETS + 1] = {"OFF", "ON FOOT", "IN VEHICLE", "BOTH"};
+    const int inverted = map.inverted[axis] & PORT3DS_ALL_SETS;
+    return axis < PORT3DS_AXIS_CAMERA_X && inverted ? "ON" : names[inverted];
 }
 
 unsigned Port3dsRemapButtons(const Port3dsButtonSet &set, unsigned buttons, bool inMenu, bool dpadTaken,

@@ -206,7 +206,7 @@ void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output,
     }
 }
 
-void Port3dsRouteSticks(const Port3dsInputState &input, const Port3dsControlMap &map,
+void Port3dsRouteSticks(const Port3dsInputState &input, const Port3dsControlMap &map, int set,
                         const Port3dsStickConfig &circlePad, const Port3dsStickConfig &cstick,
                         Port3dsMappedState *output)
 {
@@ -222,7 +222,7 @@ void Port3dsRouteSticks(const Port3dsInputState &input, const Port3dsControlMap 
         const int16_t rawY = (int16_t)ClampInt(fromCStick ? input.cStickY : input.circleY, -STICK_MAX, STICK_MAX);
         int32_t value = 0;
         Port3dsMapStick(rawX, rawY, cfg, vertical ? NULL : &value, vertical ? &value : NULL);
-        *targets[axis] = (int)(map.inverted[axis] ? -value : value);
+        *targets[axis] = (int)(Port3dsAxisInverted(map, set, axis) ? -value : value);
     }
 }
 

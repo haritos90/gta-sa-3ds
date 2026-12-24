@@ -65,21 +65,15 @@
 39902  A                 # Yes
 40052  -
 42752  snap after
-47252  DUP
+47252  A                 # Buttons
 47402  -
-47602  DUP
-47752  -
-47952  DUP
-48102  -
-48302  A                 # Buttons
-48452  -
-50852  snap default
-55352  B                 # back to the game
-55502  -
-56202  B
-56352  -
-57052  B
-57202  -
-57902  B
-58052  -
-60252  quit
+49802  snap default
+54302  B                 # back to the game
+54452  -
+55152  B
+55302  -
+56002  B
+56152  -
+56852  B
+57002  -
+59202  quit

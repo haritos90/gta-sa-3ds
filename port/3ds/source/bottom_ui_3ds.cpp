@@ -2210,9 +2210,11 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
 
     if (screen == SCR_NEWGAME || screen == SCR_LOADMISSION || screen == SCR_SURETOLOAD || screen == SCR_SURETODELETE ||
         screen == SCR_SAVEGAMEPROCEED || screen == SCR_DEFAULT_DISPLAY || screen == SCR_DEFAULT_GRAPHICS ||
-        screen == SCR_DEFAULT_AUDIO || screen == SCR_DEFAULT_CONTROLS || screen == SCR_QUIT) {
+        screen == SCR_DEFAULT_AUDIO || screen == SCR_QUIT) {
         return PORT_MENU_ITEM_CONFIRM_DIALOG;
     }
+    if (screen == SCR_DEFAULT_CONTROLS)
+        return PORT_MENU_ITEM_CTRL_DEFAULTS;
 
     int opt = (int)FrontEndMenuManager.CurrentOption;
     if (opt < 0 || opt >= NUM_MENU_ENTRIES)

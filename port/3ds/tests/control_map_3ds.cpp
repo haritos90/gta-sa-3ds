@@ -494,11 +494,12 @@ static Port3dsStickConfig Config(int sensitivity, int deadzone, int curve)
 }
 
 static Port3dsMappedState Route(const Port3dsControlMap &map, int cx, int cy, int sx, int sy,
-                                const Port3dsStickConfig &circle, const Port3dsStickConfig &cstick)
+                                const Port3dsStickConfig &circle, const Port3dsStickConfig &cstick,
+                                int set = PORT3DS_SET_ON_FOOT)
 {
     const Port3dsInputState input = {0, cx, cy, sx, sy};
     Port3dsMappedState state = {};
-    Port3dsRouteSticks(input, map, circle, cstick, &state);
+    Port3dsRouteSticks(input, map, set, circle, cstick, &state);
     return state;
 }
 
@@ -541,7 +542,7 @@ static void CheckAxisInvariants()
         maps++;
         for (int flags = 0; flags < 16; flags++) {
             for (int axis = 0; axis < PORT3DS_AXES; axis++)
-                map.inverted[axis] = (unsigned char)((flags >> axis) & 1);
+                map.inverted[axis] = (flags >> axis) & 1 ? PORT3DS_ALL_SETS : 0;
             // Each source moves exactly one game axis, in opposite directions.
             for (int source = 0; source < PORT3DS_AXES; source++) {
                 int raw[4] = {0, 0, 0, 0};
@@ -566,10 +567,10 @@ static void CheckAxisInvariants()
 static void CheckPresetsAndInversion()
 {
     Port3dsControlMap map = Port3dsDefaultControlMap();
-    map.inverted[PORT3DS_AXIS_CAMERA_Y] = 1;
+    map.inverted[PORT3DS_AXIS_CAMERA_Y] = PORT3DS_ALL_SETS;
     Port3dsSetStickPreset(&map, PORT3DS_STICKS_SWAPPED);
     CHECK(Port3dsControlMapValid(map) && Port3dsGetStickPreset(map) == PORT3DS_STICKS_SWAPPED);
-    CHECK(map.inverted[PORT3DS_AXIS_CAMERA_Y] == 1);
+    CHECK(map.inverted[PORT3DS_AXIS_CAMERA_Y] == PORT3DS_ALL_SETS);
 
     const Port3dsStickConfig cfg = Config(100, 10, 0);
     const Port3dsMappedState plain = Route(Port3dsDefaultControlMap(), 0, 0, 90, 60, cfg, cfg);
@@ -583,11 +584,65 @@ static void CheckPresetsAndInversion()
           Route(map, 90, 0, 0, 0, slow, cfg).rightX == Route(map, 90, 0, 0, 0, cfg, cfg).rightX);
     CHECK(Route(map, 0, 0, 70, 0, cfg, slow).leftX < Route(map, 0, 0, 70, 0, cfg, cfg).leftX);
 
-    CHECK(strcmp(Port3dsAxisDirectionName(map, PORT3DS_AXIS_CAMERA_Y, true), "Circle Pad Up") == 0);
-    CHECK(strcmp(Port3dsAxisDirectionName(map, PORT3DS_AXIS_MOVE_X, true), "C-Stick Right") == 0);
+    CHECK(strcmp(Port3dsAxisDirectionName(map, PORT3DS_SET_ON_FOOT, PORT3DS_AXIS_CAMERA_Y, true), "Circle Pad Up") == 0);
+    CHECK(strcmp(Port3dsAxisDirectionName(map, PORT3DS_SET_ON_FOOT, PORT3DS_AXIS_MOVE_X, true), "C-Stick Right") == 0);
 
     CHECK(Port3dsAssignAxis(&map, PORT3DS_AXIS_MOVE_X, PORT3DS_SOURCE_CIRCLE_X) == PORT3DS_AXIS_CAMERA_X);
     CHECK(Port3dsGetStickPreset(map) == PORT3DS_STICKS_CUSTOM);
+}
+
+static void CheckInversionPerSet()
+{
+    static const char *const kNames[] = {"OFF", "ON FOOT", "IN VEHICLE", "BOTH"};
+    const Port3dsStickConfig cfg = Config(100, 10, 0);
+    const Port3dsMappedState plain = Route(Port3dsDefaultControlMap(), 50, 40, 90, 60, cfg, cfg);
+    for (int axis = 0; axis < PORT3DS_AXES; axis++) {
+        const bool camera = axis >= PORT3DS_AXIS_CAMERA_X;
+        Port3dsControlMap map = Port3dsDefaultControlMap();
+        const int values = camera ? 4 : 2;
+        for (int value = 0; value < values; value++) {
+            const bool onFoot = camera ? (value & 1) != 0 : value != 0;
+            const bool inVehicle = camera ? (value & 2) != 0 : value != 0;
+            CHECK(Port3dsControlMapValid(map));
+            CHECK(strcmp(Port3dsInversionName(map, axis), camera ? kNames[value] : value ? "ON" : "OFF") == 0);
+            CHECK(Port3dsAxisInverted(map, PORT3DS_SET_ON_FOOT, axis) == onFoot);
+            CHECK(Port3dsAxisInverted(map, PORT3DS_SET_IN_VEHICLE, axis) == inVehicle);
+
+            // The same stick position turns only in the sets that invert the axis.
+            for (int set = 0; set < PORT3DS_SETS; set++) {
+                const Port3dsMappedState state = Route(map, 50, 40, 90, 60, cfg, cfg, set);
+                const int now[4] = {state.leftX, state.leftY, state.rightX, state.rightY};
+                const int before[4] = {plain.leftX, plain.leftY, plain.rightX, plain.rightY};
+                const bool inverted = set == PORT3DS_SET_ON_FOOT ? onFoot : inVehicle;
+                for (int i = 0; i < PORT3DS_AXES; i++)
+                    CHECK(before[i] != 0 && now[i] == (i == axis && inverted ? -before[i] : before[i]));
+            }
+            CHECK((strcmp(Port3dsAxisDirectionName(map, PORT3DS_SET_ON_FOOT, axis, true),
+                          Port3dsAxisDirectionName(map, PORT3DS_SET_IN_VEHICLE, axis, true)) == 0) ==
+                  (onFoot == inVehicle));
+
+            // Every value survives storage.
+            char text[PORT3DS_CONTROL_MAP_TEXT];
+            Port3dsControlMap read;
+            CHECK(Port3dsEncodeControlMap(map, text, sizeof(text)) && Port3dsDecodeControlMap(text, &read));
+            CHECK(memcmp(&map, &read, sizeof(map)) == 0);
+
+            Port3dsControlMap back = map;
+            Port3dsCycleInversion(&back, axis, 1);
+            Port3dsCycleInversion(&back, axis, -1);
+            CHECK(memcmp(&map, &back, sizeof(map)) == 0);
+            Port3dsCycleInversion(&map, axis, 1);
+        }
+        CHECK(map.inverted[axis] == 0);
+    }
+
+    // A movement axis has one value for both sets.
+    Port3dsControlMap map = Port3dsDefaultControlMap();
+    map.inverted[PORT3DS_AXIS_MOVE_X] = 1 << PORT3DS_SET_ON_FOOT;
+    CHECK(!Port3dsControlMapValid(map));
+    map.inverted[PORT3DS_AXIS_MOVE_X] = 0;
+    map.inverted[PORT3DS_AXIS_CAMERA_X] = PORT3DS_ALL_SETS + 1;
+    CHECK(!Port3dsControlMapValid(map));
 }
 
 static void CheckAxisCycle()
@@ -627,9 +682,9 @@ static void CheckImport()
     CHECK(Port3dsControlMapValid(map));
     CHECK(map.axes[PORT3DS_AXIS_MOVE_X] == PORT3DS_SOURCE_CIRCLE_Y);
     CHECK(map.axes[PORT3DS_AXIS_MOVE_Y] == PORT3DS_SOURCE_CIRCLE_X);
-    CHECK(map.inverted[PORT3DS_AXIS_MOVE_X] == 0 && map.inverted[PORT3DS_AXIS_MOVE_Y] == 1);
+    CHECK(map.inverted[PORT3DS_AXIS_MOVE_X] == 0 && map.inverted[PORT3DS_AXIS_MOVE_Y] == PORT3DS_ALL_SETS);
     CHECK(map.axes[PORT3DS_AXIS_CAMERA_Y] == PORT3DS_SOURCE_CSTICK_Y);
-    CHECK(map.inverted[PORT3DS_AXIS_CAMERA_X] == 0 && map.inverted[PORT3DS_AXIS_CAMERA_Y] == 1);
+    CHECK(map.inverted[PORT3DS_AXIS_CAMERA_X] == 0 && map.inverted[PORT3DS_AXIS_CAMERA_Y] == PORT3DS_ALL_SETS);
 }
 
 static void CheckText()
@@ -646,9 +701,9 @@ static void CheckText()
     Assign(&map, FOOT, PORT3DS_FUNCTION_FIRE, X | Y);
     Assign(&map, VEHICLE, PORT3DS_FUNCTION_AIM, SELECT | UP);
     Port3dsSetStickPreset(&map, PORT3DS_STICKS_SWAPPED);
-    map.inverted[PORT3DS_AXIS_MOVE_Y] = 1;
+    map.inverted[PORT3DS_AXIS_MOVE_Y] = PORT3DS_ALL_SETS;
     CHECK(Port3dsEncodeControlMap(map, text, sizeof(text)));
-    CHECK(strcmp(text, "2:KLA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH:B-A-K-L-O-P-J-CGC-CJCIG-E-H-F---CH:2301:0100") == 0);
+    CHECK(strcmp(text, "2:KLA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH:B-A-K-L-O-P-J-CGC-CJCIG-E-H-F---CH:2301:0300") == 0);
     CHECK(Port3dsDecodeControlMap(text, &read) && Same(map, read));
 
     // Random maps survive the round trip.
@@ -669,7 +724,10 @@ static void CheckText()
         "2:" DEFAULT_SET ":" DEFAULT_SET ":0123:000",
         "2:" DEFAULT_SET ":" DEFAULT_SET ":0123:00000",
         "2:" DEFAULT_SET ":" DEFAULT_SET ":0122:0000",
-        "2:" DEFAULT_SET ":" DEFAULT_SET ":0123:0002",
+        // An unknown inversion, and a movement axis inverted in one set alone.
+        "2:" DEFAULT_SET ":" DEFAULT_SET ":0123:0004",
+        "2:" DEFAULT_SET ":" DEFAULT_SET ":0123:1000",
+        "2:" DEFAULT_SET ":" DEFAULT_SET ":0123:0200",
         "2:" DEFAULT_SET "-" DEFAULT_SET ":0123:0000",
         "2:" DEFAULT_SET ":" DEFAULT_SET "-0123:0000",
         // Two functions on one button, and a listed function without one.
@@ -718,8 +776,15 @@ static void CheckOldText()
     for (int set = 0; set < PORT3DS_SETS; set++)
         CHECK(Assign(&expected, set, PORT3DS_FUNCTION_CROUCH, SELECT));
     Port3dsSetStickPreset(&expected, PORT3DS_STICKS_SWAPPED);
-    expected.inverted[PORT3DS_AXIS_MOVE_Y] = 1;
+    expected.inverted[PORT3DS_AXIS_MOVE_Y] = PORT3DS_ALL_SETS;
     CHECK(Same(read, expected));
+
+    // One stored camera inversion counts for both sets, and there was no other value.
+    CHECK(Port3dsDecodeControlMap("1:ABCDEFGHIJKLMNOPQ:0123:0001", &read));
+    CHECK(Port3dsAxisInverted(read, FOOT, PORT3DS_AXIS_CAMERA_Y));
+    CHECK(Port3dsAxisInverted(read, VEHICLE, PORT3DS_AXIS_CAMERA_Y));
+    CHECK(!Port3dsAxisInverted(read, FOOT, PORT3DS_AXIS_CAMERA_X));
+    CHECK(!Port3dsDecodeControlMap("1:ABCDEFGHIJKLMNOPQ:0123:0002", &read));
 
     // A button on a function that one set does not list is kept there unlisted.
     CHECK(Port3dsDecodeControlMap("1:PBCDEFGHIJKLMNOAQ:0123:0000", &read));
@@ -828,7 +893,7 @@ static void CheckTouchStickRouting()
 
     // Inversion follows the game axis, whichever stick drives it.
     const int cameraUp = RouteTouch(map, PORT_TOUCH_STICK_LEFT, 0, -PORT_TOUCH_STICK_TRAVEL).rightY;
-    map.inverted[PORT3DS_AXIS_CAMERA_Y] = 1;
+    map.inverted[PORT3DS_AXIS_CAMERA_Y] = PORT3DS_ALL_SETS;
     CHECK(cameraUp != 0);
     CHECK(RouteTouch(map, PORT_TOUCH_STICK_LEFT, 0, -PORT_TOUCH_STICK_TRAVEL).rightY == -cameraUp);
 }
@@ -848,6 +913,7 @@ int main()
     CheckDefaultRouting();
     CheckAxisInvariants();
     CheckPresetsAndInversion();
+    CheckInversionPerSet();
     CheckAxisCycle();
     CheckImport();
     CheckText();

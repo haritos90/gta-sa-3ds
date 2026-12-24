@@ -315,6 +315,14 @@ int ActionSet(e_ControllerAction action)
     case VEHICLE_LOOKLEFT:
     case VEHICLE_LOOKRIGHT:
     case VEHICLE_LOOKBEHIND:
+    case VEHICLE_STEER_UP:
+    case VEHICLE_STEER_DOWN:
+    case VEHICLE_STEER_LEFT:
+    case VEHICLE_STEER_RIGHT:
+    case VEHICLE_TURRETLEFT:
+    case VEHICLE_TURRETRIGHT:
+    case VEHICLE_TURRETUP:
+    case VEHICLE_TURRETDOWN:
         return PORT3DS_SET_IN_VEHICLE;
     default:
         return PORT3DS_SET_ON_FOOT;
@@ -561,7 +569,7 @@ const char *PortControlName(e_ControllerAction action, Int32 joyButton)
     }
     for (unsigned i = 0; i < sizeof(stickControls) / sizeof(stickControls[0]); i++)
         if (stickControls[i].action == action)
-            return Port3dsAxisDirectionName(map, stickControls[i].axis, stickControls[i].positive);
+            return Port3dsAxisDirectionName(map, ActionSet(action), stickControls[i].axis, stickControls[i].positive);
     return NULL;
 }
 
@@ -1028,10 +1036,10 @@ int CapturePad(unsigned int padID)
     cstickAxisCfg.sensitivityPct = GetCStickSensitivity();
     cstickAxisCfg.deadzonePct = cstickCfg.deadzonePct;
     cstickAxisCfg.curveMode = stickCurve;
-    Port3dsRouteSticks(input, controlMap, circleCfg, cstickAxisCfg, &mapped);
+    const int controlSet = PortControlSet();
+    Port3dsRouteSticks(input, controlMap, controlSet, circleCfg, cstickAxisCfg, &mapped);
     // The physical D-Pad plays the rhythm challenges, whatever functions its buttons have.
     const Port3dsRhythmChallenge challenge = RunningRhythmChallenge();
-    const int controlSet = PortControlSet();
     const unsigned dpad = Port3dsRemapButtons(controlMap.sets[controlSet], input.buttons,
                                               FrontEndMenuManager.m_field5c, challenge != PORT3DS_CHALLENGE_NONE,
                                               &inputRemapState, &mapped);

@@ -42,6 +42,8 @@ enum Port3dsButtonSetId
     PORT3DS_SET_ON_FOOT,
     PORT3DS_SET_IN_VEHICLE,
     PORT3DS_SETS,
+    // Bits of both sets, for values that keep one bit for each.
+    PORT3DS_ALL_SETS = (1 << PORT3DS_SETS) - 1,
 };
 
 enum Port3dsGameAxis
@@ -88,8 +90,15 @@ struct Port3dsControlMap
 {
     Port3dsButtonSet sets[PORT3DS_SETS];
     unsigned char axes[PORT3DS_AXES];
+    // Sets in which an axis is inverted, one bit each.
+    // A movement axis has the bits of all sets or none.
     unsigned char inverted[PORT3DS_AXES];
 };
+
+inline bool Port3dsAxisInverted(const Port3dsControlMap &map, int set, int axis)
+{
+    return (map.inverted[axis] & (1 << set)) != 0;
+}
 
 const Port3dsControlMap &Port3dsDefaultControlMap();
 bool Port3dsControlMapValid(const Port3dsControlMap &map);
@@ -149,11 +158,16 @@ bool Port3dsEncodeControlMap(const Port3dsControlMap &map, char *text, size_t si
 // Text of version 1 held one set of buttons, which both sets take over.
 bool Port3dsDecodeControlMap(const char *text, Port3dsControlMap *map);
 
-// Function of a virtual joypad button numbered from 1 to 16, or -1 for Start and unknown ones.
+// Function of a virtual joypad button from 1 to 16, or -1 for Start and unknown ones.
 int Port3dsJoyButtonFunction(int joyButton);
 const char *Port3dsAxisSourceName(int source);
 // Name the physical stick direction that moves a game axis right or down.
-const char *Port3dsAxisDirectionName(const Port3dsControlMap &map, int axis, bool positive);
+const char *Port3dsAxisDirectionName(const Port3dsControlMap &map, int set, int axis, bool positive);
+// Step an axis through its inversions:
+// - a movement axis is inverted always or never
+// - a camera axis is inverted never, on foot, in vehicles or always
+void Port3dsCycleInversion(Port3dsControlMap *map, int axis, int step);
+const char *Port3dsInversionName(const Port3dsControlMap &map, int axis);
 
 // Follows every held button from its press to its release:
 // - a combination acts from the press that completes it, and holds back both its buttons

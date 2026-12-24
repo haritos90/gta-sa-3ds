@@ -1649,7 +1649,8 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_CTRL_DEFAULTS:
         outDesc->screenTitle = "CONTROLLER SETUP";
         outDesc->optionTitle = "RESTORE DEFAULTS";
-        outDesc->body = "Resets button and stick mapping, sensitivity, stick curve, and Gyro Aim back to defaults.";
+        outDesc->body = "Sets everything back: the buttons of both sets, sticks, inversion, sensitivity, dead zone, stick curve and Gyro Aim.";
+        outDesc->warning = "To set back the buttons alone, use RESTORE DEFAULT BUTTONS at the end of the Buttons page.";
         break;
     case PORT_MENU_ITEM_CTRL_CPAD_SENS:
         outDesc->screenTitle = "JOYPAD SETTINGS";
@@ -1719,7 +1720,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_CTRL_STICK_INVERT:
         outDesc->screenTitle = "STICK MAPPING";
         outDesc->optionTitle = "AXIS INVERSION";
-        outDesc->body = "Reverses both directions of this game axis. Gyro Aim is not affected.";
+        outDesc->body = "Reverses both directions of this game axis. A camera axis can be reversed on foot, in vehicle or both. Gyro Aim is not affected.";
         break;
     case PORT_MENU_ITEM_CTRL_STICK_DEFAULTS:
         outDesc->screenTitle = "STICK MAPPING";

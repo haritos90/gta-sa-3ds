@@ -6,7 +6,7 @@
 # Shows both sets to their ends, a wait for buttons, a free and a
 # used choice, a refusal of three buttons and of a fixed combination,
 # a cancelled wait and the same page in the 800-pixel mode.
-# It puts back the buttons it changes.
+# It puts back the buttons and the inversion that it changes.
 0      name ctl-men
 1      top2d 0           # captures need the 400-pixel mode
 2      -
@@ -158,13 +158,43 @@
 113352 DUP
 113502 -
 115202 snap end.wide
-119702 top2d 0
-120202 B                 # back to the game
-120352 -
-121052 B
-121202 -
-121902 B
-122052 -
-122752 B
-122902 -
-125102 quit
+119702 B                 # Controller Setup
+119852 -
+120552 DDOWN
+120702 -
+120902 A                 # Stick Mapping
+121052 -
+121952 DUP
+122102 -
+122302 DUP
+122452 -
+122652 DUP
+122802 -
+123002 DRIGHT            # Invert Camera Y in vehicle
+123152 -
+123352 DRIGHT
+123502 -
+125202 snap sticks.wide
+129702 DLEFT             # back to off
+129852 -
+130052 DLEFT
+130202 -
+130402 B                 # Controller Setup
+130552 -
+131252 DDOWN
+131402 -
+131602 DDOWN
+131752 -
+131952 A                 # Restore Defaults
+132102 -
+134302 snap ask.wide
+138802 top2d 0
+139302 B                 # back to the game
+139452 -
+140152 B
+140302 -
+141002 B
+141152 -
+141852 B
+142002 -
+144202 quit

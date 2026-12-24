@@ -122,7 +122,8 @@ Port3dsControlMap RemappedControls()
     Port3dsAssignInput(&map, PORT3DS_SET_IN_VEHICLE, PORT3DS_FUNCTION_FIRE, PORT3DS_BUTTON_X | PORT3DS_BUTTON_Y,
                        &result);
     Port3dsSetStickPreset(&map, PORT3DS_STICKS_SWAPPED);
-    map.inverted[PORT3DS_AXIS_CAMERA_Y] = 1;
+    // Inverted on foot alone.
+    map.inverted[PORT3DS_AXIS_CAMERA_Y] = 1 << PORT3DS_SET_ON_FOOT;
     return map;
 }
 

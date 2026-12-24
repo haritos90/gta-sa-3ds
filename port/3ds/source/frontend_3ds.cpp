@@ -86,7 +86,7 @@ bool gControlMapLoaded = false;
 bool gControlMapStored = false;
 Port3dsAxisCycle gAxisCycle;
 
-// Rows of the button page after the functions of a set, which only inform but for the last one.
+// Rows of the button page after the functions of a set; only the last one acts.
 enum PortButtonRow
 {
     BUTTON_ROW_MOVE_X = PORT3DS_FUNCTIONS,
@@ -1031,7 +1031,8 @@ static void ButtonRowValue(int set, int kind, char *text, size_t size)
     else if (kind <= BUTTON_ROW_CAMERA_Y)
     {
         const int axis = PORT3DS_AXIS_MOVE_X + kind - BUTTON_ROW_MOVE_X;
-        AppendText(text, size, "%s%s", Port3dsAxisSourceName(map.axes[axis]), map.inverted[axis] ? " INVERTED" : "");
+        AppendText(text, size, "%s%s", Port3dsAxisSourceName(map.axes[axis]),
+                   Port3dsAxisInverted(map, set, axis) ? " INVERTED" : "");
     }
     else if (kind == BUTTON_ROW_LOOK_BEHIND)
     {
@@ -1233,9 +1234,11 @@ void PortFrontendDescribeControlMap(int selection, PortControlMapCard *card)
     }
     const Port3dsControlMap &map = PortControlMap();
     static const char *const kAxes[PORT3DS_AXES] = {"Move X", "Move Y", "Camera X", "Camera Y"};
+    static const char *const kInverted[PORT3DS_ALL_SETS + 1] = {"", " inverted on foot", " inverted in vehicle",
+                                                                " inverted"};
     for (int i = 0; i < PORT3DS_AXES; i++)
         AppendText(card->body, sizeof(card->body), "%s%s: %s%s", i ? ", " : "Active: ", kAxes[i],
-                   Port3dsAxisSourceName(map.axes[i]), map.inverted[i] ? " inverted" : "");
+                   Port3dsAxisSourceName(map.axes[i]), kInverted[map.inverted[i]]);
 }
 
 void PortFrontendResetControlsDefaults()
@@ -1486,8 +1489,7 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
     case MENUOPT_3DS_INVERT_CAMERA_Y:
     {
         Port3dsControlMap map = PortControlMap();
-        unsigned char &inverted = map.inverted[action - MENUOPT_3DS_INVERT_MOVE_X];
-        inverted = inverted ? 0 : 1;
+        Port3dsCycleInversion(&map, action - MENUOPT_3DS_INVERT_MOVE_X, leftRight < 0 ? -1 : 1);
         PortSetControlMap(map);
         return true;
     }
@@ -2101,7 +2103,8 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     case MENUOPT_3DS_INVERT_MOVE_Y:
     case MENUOPT_3DS_INVERT_CAMERA_X:
     case MENUOPT_3DS_INVERT_CAMERA_Y:
-        return TheText.Get(PortControlMap().inverted[action - MENUOPT_3DS_INVERT_MOVE_X] ? "FEM_ON" : "FEM_OFF");
+        AsciiToGxtChar(Port3dsInversionName(PortControlMap(), action - MENUOPT_3DS_INVERT_MOVE_X), printBuf);
+        return printBuf;
     case MENUOPT_GYRO_AIM:
         AsciiToGxtChar(GetGyroAimMode() == PORT_GYRO_AIMING ? "AIMING" : "OFF", printBuf);
         return printBuf;

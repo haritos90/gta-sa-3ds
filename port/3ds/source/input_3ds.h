@@ -110,7 +110,7 @@ void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output,
 // Replace all four axes with the stick axes the control map assigns to them.
 // - deadzone, curve, and sensitivity belong to the physical stick
 // - sensitivity shapes movement, while camera axes stay full-range
-void Port3dsRouteSticks(const Port3dsInputState &input, const Port3dsControlMap &map,
+void Port3dsRouteSticks(const Port3dsInputState &input, const Port3dsControlMap &map, int set,
                         const Port3dsStickConfig &circlePad, const Port3dsStickConfig &cstick,
                         Port3dsMappedState *output);
 // Rhythm challenge that takes the D-Pad next to the stick it was made for.
