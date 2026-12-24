@@ -695,6 +695,8 @@ void CStreaming::ReInit()
         CModelInfo::GetModelInfo(i)->SetModelName("");
     }
 #ifdef PLATFORM_3DS
+    // The next game asks for the map sections of its own scripts.
+    CIplStore::ForgetWaits();
     gHeapGuardFrames = 0u;
     gPreferNonTxdEvict = false;
     gPreferTxdEvict = false;

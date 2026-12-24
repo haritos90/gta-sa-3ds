@@ -159,9 +159,14 @@ static IplPoolRoom gIplRoom;
 // - such a section is read again only once it fits
 static PortIplNeed gIplWaits[MAX_IPLDEFS];
 
-static bool IsIplWaiting(int32 index)
+bool CIplStore::IsWaitingForRoom(int32 index)
 {
     return gIplWaits[index].count[PORT_IPL_BUILDINGS] || gIplWaits[index].count[PORT_IPL_DUMMIES];
+}
+
+void CIplStore::ForgetWaits()
+{
+    memset(gIplWaits, 0, sizeof(gIplWaits));
 }
 
 static bool IsIplShortOfRoom(int32 index)
@@ -455,7 +460,7 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
 
     pIplDef->loaded = true;
 #ifdef PLATFORM_3DS
-    if (IsIplWaiting(index))
+    if (IsWaitingForRoom(index))
     {
         memset(&gIplWaits[index], 0, sizeof(gIplWaits[index]));
         PortDiagEvent("map section loaded after a wait", pIplDef->name);
@@ -1078,7 +1083,7 @@ void CIplStore::LoadIpls(CVector posn, bool bLoadScene)
             }
 #ifdef PLATFORM_3DS
             // A script asks for its section only once, so ask again for it here.
-            else if (IsIplWaiting(i) && !IsIplShortOfRoom(i))
+            else if (IsWaitingForRoom(i) && !IsIplShortOfRoom(i))
                 CStreaming::RequestIpl(i, STRFLAG_FORCE_LOAD);
 #endif
         }
