@@ -408,6 +408,13 @@ RpAtomic *CCustomRoadsignMgr::CreateRoadsignAtomicA(float fRsWidth, float fRsHei
     rwObjectSetFlags(pAtomic, rpATOMICRENDER);
 
     pFrame = RwFrameCreate();
+#ifdef PLATFORM_3DS
+    if (!pFrame)
+    {
+        RpAtomicDestroy(pAtomic);
+        return NULL;
+    }
+#endif
     RwFrameSetIdentity(pFrame);
     RpAtomicSetFrame(pAtomic, pFrame);
 

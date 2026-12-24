@@ -253,6 +253,14 @@ void CEntity::CreateEffects()
                 C2dEffect::Roadsign_GetNumLettersFromFlags(pEffect->attr.rs.rsFlags),
                 C2dEffect::Roadsign_GetPaletteIDFromFlags(pEffect->attr.rs.rsFlags));
 
+#ifdef PLATFORM_3DS
+            // A sign without memory for its text stays blank until its model streams in again.
+            if (!rsAtomic)
+            {
+                pEffect->attr.rs.m_rsAtomic = NULL;
+                break;
+            }
+#endif
             RwFrame *rsFrame = RpAtomicGetFrame(rsAtomic);
 
             RwFrameSetIdentity(rsFrame);
@@ -1083,7 +1091,11 @@ void CEntity::RenderEffects()
             for (int32 i = 0; i < numEffects; i++)
             {
                 C2dEffect *pEffect = pBaseModel->Get2dEffect(i);
+#ifdef PLATFORM_3DS
+                if (pEffect->m_type == ET_ROADSIGN && pEffect->attr.rs.m_rsAtomic)
+#else
                 if (pEffect->m_type == ET_ROADSIGN)
+#endif
                     CCustomRoadsignMgr::RenderRoadsignAtomic(pEffect->attr.rs.m_rsAtomic, TheCamera.GetPosition());
             }
         }
