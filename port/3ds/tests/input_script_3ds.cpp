@@ -1357,13 +1357,32 @@ static void CheckGyroRateAndLockTest()
         CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
 }
 
-// Verify the gyro aiming switch takes zero or one.
+// Verify the gyro aiming switch takes each of the three modes, and the sensor switch zero or one.
 static void CheckGyroAim()
 {
-    CHECK(Port3dsParseInputScript("0 gyroaim 1\n10 GYROAIM 0\n", &script) == 0);
+    CHECK(Port3dsParseInputScript("0 gyroaim 1\n10 GYROAIM 0\n20 gyroaim 2\n30 gyrosensor 0\n", &script) == 0);
     CHECK(script.steps[0].command == PORT3DS_SCRIPT_GYRO_AIM && script.steps[0].args[0] == 1);
     CHECK(script.steps[1].command == PORT3DS_SCRIPT_GYRO_AIM && script.steps[1].args[0] == 0);
-    static const char *const bad[] = {"0 gyroaim", "0 gyroaim 2", "0 gyroaim -1", "0 gyroaim on", "0 gyroaim 1 1"};
+    CHECK(script.steps[2].command == PORT3DS_SCRIPT_GYRO_AIM && script.steps[2].args[0] == 2);
+    CHECK(script.steps[3].command == PORT3DS_SCRIPT_GYRO_SENSOR && script.steps[3].args[0] == 0);
+    static const char *const bad[] = {"0 gyroaim",    "0 gyroaim 3",   "0 gyroaim -1",  "0 gyroaim on",
+                                      "0 gyroaim 1 1", "0 gyrosensor", "0 gyrosensor 2"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
+}
+
+// Verify the camera switches take each value of their settings.
+static void CheckCameras()
+{
+    CHECK(Port3dsParseInputScript("0 vehcam 1\n10 VEHCAM 0\n20 vehcam 2\n", &script) == 0);
+    static const int values[] = {1, 0, 2};
+    for (int i = 0; i < 3; i++)
+        CHECK(script.steps[i].command == PORT3DS_SCRIPT_VEHICLE_CAMERA && script.steps[i].args[0] == values[i]);
+    CHECK(Port3dsParseInputScript("0 footcam 1\n10 FOOTCAM 0\n", &script) == 0);
+    for (int i = 0; i < 2; i++)
+        CHECK(script.steps[i].command == PORT3DS_SCRIPT_FOOT_CAMERA && script.steps[i].args[0] == values[i]);
+    static const char *const bad[] = {"0 vehcam", "0 vehcam 3", "0 vehcam -1", "0 vehcam free", "0 vehcam 1 1",
+                                      "0 footcam", "0 footcam 2", "0 footcam -1", "0 footcam auto", "0 footcam 1 1"};
     for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
         CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
 }
@@ -2471,6 +2490,7 @@ int main()
     CheckGyroLog();
     CheckGyroRateAndLockTest();
     CheckGyroAim();
+    CheckCameras();
     CheckDoors();
     CheckDrivers();
     CheckAimGyro();

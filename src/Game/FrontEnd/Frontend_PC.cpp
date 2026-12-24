@@ -3324,7 +3324,7 @@ void CMenuManager::UserInput()
     {
 #ifdef PLATFORM_3DS
         if (GetNumberOfMenuOptions() > 1 || CurrentScreen == SCR_UPDATE || CurrentScreen == SCR_3DS_CHEATS ||
-            CurrentScreen == SCR_3DS_BUTTON_MAP)
+            CurrentScreen == SCR_3DS_BUTTON_MAP || CurrentScreen == SCR_3DS_GYRO)
 #else
         if (GetNumberOfMenuOptions() > 1)
 #endif
@@ -3565,6 +3565,7 @@ void CMenuManager::UserInput()
             case MENUOPT_SLIDER_CSTICK_SENS:
             case MENUOPT_SLIDER_CSTICK_DEADZONE:
             case MENUOPT_SLIDER_GYRO_SENS:
+            case MENUOPT_GYRO_CALIBRATE:
             case MENUOPT_3DS_BUTTON_MAP:
             case MENUOPT_3DS_STICK_DEFAULTS:
 #endif

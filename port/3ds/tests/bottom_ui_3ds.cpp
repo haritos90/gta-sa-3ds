@@ -1,4 +1,5 @@
 #include "bottom_ui_state_3ds.h"
+#include "gyro_3ds.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -1385,6 +1386,8 @@ void CheckMenuDescriptionsAndWrap()
         PORT_MENU_ITEM_CTRL_CSTICK_SENS,
         PORT_MENU_ITEM_CTRL_CSTICK_DEADZONE,
         PORT_MENU_ITEM_CTRL_STICK_CURVE,
+        PORT_MENU_ITEM_CTRL_VEHICLE_CAMERA,
+        PORT_MENU_ITEM_CTRL_FOOT_CAMERA,
         PORT_MENU_ITEM_CTRL_GYRO_AIM,
         PORT_MENU_ITEM_CTRL_GYRO_SENS,
         PORT_MENU_ITEM_CTRL_GYRO_LOCK_BREAK,
@@ -1396,9 +1399,26 @@ void CheckMenuDescriptionsAndWrap()
         CHECK(strcmp(desc.screenTitle, "JOYPAD SETTINGS") == 0);
         CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
     }
-    // Turret vehicles follow the gyroscope in both of their views.
+    // The vehicle camera row names the vehicles its last value covers.
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_VEHICLE_CAMERA, false, false, &desc);
+    CHECK(strstr(desc.body, "Free: Tank: only in the Rhino, fire truck, and SWAT tank.") != NULL);
+    // The gyroscope row names what each of its values covers.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_GYRO_AIM, false, false, &desc);
-    CHECK(strstr(desc.body, "turret vehicles in the chase camera and turret view") != NULL);
+    CHECK(strstr(desc.body, "On Foot: free aim, sniper, rocket, and camera view.") != NULL);
+    CHECK(strstr(desc.body, "Rhino, fire truck, and SWAT tank, in the chase camera and turret view.") != NULL);
+    // Every calibration step has a card of its own that fits the body area.
+    CHECK(PortBottomGyroStepItem(PORT_GYRO_CALIBRATION_CLOSED) == PORT_MENU_ITEM_NONE);
+    CHECK(PortBottomGyroStepItem(PORT_GYRO_CALIBRATION_NO_SENSOR + 1) == PORT_MENU_ITEM_NONE);
+    for (int step = PORT_GYRO_CALIBRATION_PREPARE; step <= PORT_GYRO_CALIBRATION_NO_SENSOR; step++) {
+        PortBottomDescribeMenuOption(PortBottomGyroStepItem(step), false, false, &desc);
+        CHECK(desc.hasContent && desc.badges == PORT_MENU_BADGE_NONE);
+        CHECK(strcmp(desc.screenTitle, "CALIBRATE GYRO") == 0 && desc.optionTitle[0] != '\0');
+        char stepLines[10][64];
+        const int stepWrapped = PortBottomWrapText(desc.body, 40, 10, &stepLines[0][0], 64);
+        CHECK(stepWrapped >= 2 && stepWrapped <= 6);
+    }
+    CHECK(PortBottomGyroStepItem(PORT_GYRO_CALIBRATION_DONE) == PORT_MENU_ITEM_GYRO_DONE);
+    CHECK(PortBottomGyroStepItem(PORT_GYRO_CALIBRATION_NO_SENSOR) == PORT_MENU_ITEM_GYRO_NO_SENSOR);
     const PortBottomMenuItemId stickItems[] = {
         PORT_MENU_ITEM_CTRL_STICK_PRESET,
         PORT_MENU_ITEM_CTRL_STICK_AXIS,

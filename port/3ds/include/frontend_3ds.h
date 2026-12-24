@@ -73,6 +73,10 @@ int32 GetCStickDeadzone();
 void SetCStickDeadzone(int32 pct);
 int32 GetStickCurve();
 void SetStickCurve(int32 mode);
+int32 GetVehicleCamera();
+void SetVehicleCamera(int32 value);
+int32 GetFootCamera();
+void SetFootCamera(int32 value);
 int32 GetGyroAimMode();
 void SetGyroAimMode(int32 mode);
 int32 GetGyroSensitivity();
@@ -102,6 +106,8 @@ void PortFrontendResetGraphicsDefaults();
 void PortFrontendResetControlsDefaults();
 // Write the learned gyroscope bias to sa.ini when it is due; a write blocks for the SD card.
 void PortFrontendStoreGyroBias();
+// Ends the gyroscope calibration as soon as its screen is no longer the one shown.
+void PortFrontendSyncGyroCalibration(bool inMenu);
 bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper);
 // Print the build version in the bottom-left corner of the main menu.
 void PortFrontendDrawVersionLabel(CMenuManager *menu);

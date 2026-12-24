@@ -11,6 +11,7 @@
 #include "decoded_tex_3ds.h"
 #include "diag_hooks_3ds.h"
 #include "frame_limit_3ds.h"
+#include "free_camera_3ds.h"
 #include "frontend_3ds.h"
 #include "gyro_3ds.h"
 #include "input_3ds.h"
@@ -76,6 +77,8 @@ int32 gChosenCirclePadSensitivity = -1;
 int32 gChosenCStickSensitivity = -1;
 int32 gChosenCStickDeadzone = -1;
 int8 gChosenStickCurve = -1;
+int8 gChosenVehicleCamera = -1;
+int8 gChosenFootCamera = -1;
 int8 gChosenGyroAimMode = -1;
 int32 gChosenGyroSensitivity = -1;
 int8 gChosenGyroLockBreak = -1;
@@ -261,14 +264,16 @@ static const PortScreenOverride kScreenOverrides[] = {
       1,
       {
           {MENUOPT_SLIDER_CPAD_SENS, "3DS_CPS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 96, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_SLIDER_CSTICK_SENS, "3DS_CSS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 126, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_SLIDER_CSTICK_DEADZONE, "3DS_CSD", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 156, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_STICK_CURVE, "3DS_SCV", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 186, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_GYRO_AIM, "3DS_GYR", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 216, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_SLIDER_GYRO_SENS, "3DS_GYS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 246, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_GYRO_LOCK_BREAK, "3DS_GYL", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 276, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_GYRO_CALIBRATE, "3DS_GYC", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 306, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 0, 320, 360, {MENU_ALIGN_CENTRE, 0}},
+          {MENUOPT_SLIDER_CSTICK_SENS, "3DS_CSS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 123, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_SLIDER_CSTICK_DEADZONE, "3DS_CSD", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 150, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_STICK_CURVE, "3DS_SCV", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 177, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_3DS_VEHICLE_CAMERA, "3DS_VCM", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 204, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_3DS_FOOT_CAMERA, "3DS_FCM", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 231, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_GYRO_AIM, "3DS_GYR", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 258, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_SLIDER_GYRO_SENS, "3DS_GYS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 285, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_GYRO_LOCK_BREAK, "3DS_GYL", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 312, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_GYRO_CALIBRATE, "3DS_GYC", TI_ENTER, SCR_3DS_GYRO, 0, 57, 339, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 0, 320, 382, {MENU_ALIGN_CENTRE, 0}},
       }}},
     {SCR_3DS_STICK_MAP,
      {"3DS_STM",
@@ -291,6 +296,13 @@ static const PortScreenOverride kScreenOverrides[] = {
      {"3DS_BTM",
       SCR_CONTROLLER_CONFIG_PC,
       1,
+      {
+          {MENUOPT_NONE, "", TI_ENTER, 0, 0, 0, 0, {0, 0}},
+      }}},
+    {SCR_3DS_GYRO,
+     {"3DS_GYC",
+      SCR_CONTROLLER_JOYPADSETTINGS,
+      9,
       {
           {MENUOPT_NONE, "", TI_ENTER, 0, 0, 0, 0, {0, 0}},
       }}},
@@ -799,6 +811,50 @@ void SetStickCurve(int32 mode)
     WriteRegistryString("StickCurve", value);
 }
 
+int32 GetVehicleCamera()
+{
+    if (gChosenVehicleCamera < 0)
+    {
+        int32 value = PORT_VEHICLE_CAMERA_AUTO;
+        if (!ReadRegistryNumber("VehicleCamera", &value))
+            value = PORT_VEHICLE_CAMERA_AUTO;
+        gChosenVehicleCamera = (int8)PortVehicleCameraSanitize(value);
+        PortVehicleCameraSet(gChosenVehicleCamera);
+    }
+    return gChosenVehicleCamera;
+}
+
+void SetVehicleCamera(int32 value)
+{
+    gChosenVehicleCamera = (int8)PortVehicleCameraSanitize(value);
+    char text[16];
+    sprintf(text, "%d", (int)gChosenVehicleCamera);
+    WriteRegistryString("VehicleCamera", text);
+    PortVehicleCameraSet(gChosenVehicleCamera);
+}
+
+int32 GetFootCamera()
+{
+    if (gChosenFootCamera < 0)
+    {
+        int32 value = PORT_FOOT_CAMERA_AUTO;
+        if (!ReadRegistryNumber("FootCamera", &value))
+            value = PORT_FOOT_CAMERA_AUTO;
+        gChosenFootCamera = (int8)PortFootCameraSanitize(value);
+        PortFootCameraSet(gChosenFootCamera);
+    }
+    return gChosenFootCamera;
+}
+
+void SetFootCamera(int32 value)
+{
+    gChosenFootCamera = (int8)PortFootCameraSanitize(value);
+    char text[16];
+    sprintf(text, "%d", (int)gChosenFootCamera);
+    WriteRegistryString("FootCamera", text);
+    PortFootCameraSet(gChosenFootCamera);
+}
+
 int32 GetGyroAimMode()
 {
     if (gChosenGyroAimMode < 0)
@@ -891,6 +947,12 @@ void PortFrontendStoreGyroBias()
     char text[48];
     PortGyroFormatBias(bias, text, sizeof(text));
     WriteRegistryString("GyroBias", text);
+}
+
+void PortFrontendSyncGyroCalibration(bool inMenu)
+{
+    if (!inMenu || FrontEndMenuManager.PortCurrentScreen() != SCR_3DS_GYRO)
+        PortGyroCalibrationClose();
 }
 
 const Port3dsControlMap &PortControlMap()
@@ -996,6 +1058,8 @@ void PortFrontendResetControlsDefaults()
     SetCStickSensitivity(PORT_3DS_CSTICK_SENS_DEFAULT);
     SetCStickDeadzone(PORT_3DS_CSTICK_DEADZONE_DEFAULT);
     SetStickCurve(PORT_3DS_STICK_CURVE_DEFAULT);
+    SetVehicleCamera(PORT_VEHICLE_CAMERA_AUTO);
+    SetFootCamera(PORT_FOOT_CAMERA_AUTO);
     SetGyroAimMode(PORT_GYRO_OFF);
     SetGyroSensitivity(PORT_GYRO_SENS_DEFAULT);
     SetGyroLockBreak(PORT_GYRO_LOCK_BREAK_DEFAULT);
@@ -1114,6 +1178,8 @@ void PortFrontendOnLoadSettings(CMenuManager *menu)
     GetCStickSensitivity();
     GetCStickDeadzone();
     GetStickCurve();
+    GetVehicleCamera();
+    GetFootCamera();
     PortGyroSetMode(GetGyroAimMode());
     PortGyroSetSensitivity(GetGyroSensitivity());
     PortGyroSetLockBreak(GetGyroLockBreak());
@@ -1184,8 +1250,14 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         SetStickCurve((GetStickCurve() + (leftRight < 0 ? PORT_3DS_STICK_CURVE_COUNT - 1 : 1)) %
                       PORT_3DS_STICK_CURVE_COUNT);
         return true;
+    case MENUOPT_3DS_VEHICLE_CAMERA:
+        SetVehicleCamera(PortVehicleCameraNext(GetVehicleCamera(), leftRight));
+        return true;
+    case MENUOPT_3DS_FOOT_CAMERA:
+        SetFootCamera(GetFootCamera() == PORT_FOOT_CAMERA_AUTO ? PORT_FOOT_CAMERA_FREE : PORT_FOOT_CAMERA_AUTO);
+        return true;
     case MENUOPT_GYRO_AIM:
-        SetGyroAimMode(GetGyroAimMode() == PORT_GYRO_AIMING ? PORT_GYRO_OFF : PORT_GYRO_AIMING);
+        SetGyroAimMode(PortGyroNextMode(GetGyroAimMode(), leftRight));
         return true;
     case MENUOPT_SLIDER_GYRO_SENS:
         if (leftRight == 0)
@@ -1198,8 +1270,10 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         return true;
     case MENUOPT_GYRO_CALIBRATE:
         if (leftRight != 0)
-            return false;
-        PortGyroCalibrateStart();
+            return true;
+        menu->SwitchToNewScreen(SCR_3DS_GYRO);
+        PortGyroCalibrationOpen();
+        PortBottomUiMarkDirty();
         return true;
     case MENUOPT_3DS_BUTTON_MAP:
         if (leftRight != 0)
@@ -1435,9 +1509,9 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_TOP_2D:
                 hint = "A/L/R: CYCLE 2D MODE   B: BACK";
                 break;
-            case MENUOPT_GYRO_CALIBRATE:
-                hint = "A: CALIBRATE AT REST   B: BACK";
-                break;
+            case MENUOPT_3DS_VEHICLE_CAMERA:
+            case MENUOPT_3DS_FOOT_CAMERA:
+            case MENUOPT_GYRO_AIM:
             case MENUOPT_3DS_STICK_PRESET:
             case MENUOPT_3DS_AXIS_MOVE_X:
             case MENUOPT_3DS_AXIS_MOVE_Y:
@@ -1445,6 +1519,7 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_AXIS_CAMERA_Y:
                 hint = "A/LEFT/RIGHT: CHANGE   B: BACK";
                 break;
+            case MENUOPT_GYRO_CALIBRATE:
             case MENUOPT_3DS_BUTTON_MAP:
             case MENUOPT_3DS_STICK_DEFAULTS:
             case MENUOPT_JUMP:
@@ -1811,6 +1886,8 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
         {"3DS_CSS", "C-STICK SENS"},
         {"3DS_CSD", "C-STICK DEADZONE"},
         {"3DS_SCV", "STICK CURVE"},
+        {"3DS_VCM", "VEHICLE CAMERA"},
+        {"3DS_FCM", "ON-FOOT CAMERA"},
         {"3DS_GYR", "GYRO AIM"},
         {"3DS_GYS", "GYRO SENSITIVITY"},
         {"3DS_GYL", "GYRO BREAKS LOCK"},
@@ -1941,9 +2018,22 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     case MENUOPT_3DS_INVERT_CAMERA_X:
     case MENUOPT_3DS_INVERT_CAMERA_Y:
         return TheText.Get(PortControlMap().inverted[action - MENUOPT_3DS_INVERT_MOVE_X] ? "FEM_ON" : "FEM_OFF");
-    case MENUOPT_GYRO_AIM:
-        AsciiToGxtChar(GetGyroAimMode() == PORT_GYRO_AIMING ? "AIMING" : "OFF", printBuf);
+    case MENUOPT_3DS_VEHICLE_CAMERA:
+    {
+        static const char *const kVehicleCameraLabels[PORT_VEHICLE_CAMERA_COUNT] = {"AUTO", "FREE", "FREE: TANK"};
+        AsciiToGxtChar(kVehicleCameraLabels[GetVehicleCamera()], printBuf);
         return printBuf;
+    }
+    case MENUOPT_3DS_FOOT_CAMERA:
+        AsciiToGxtChar(GetFootCamera() == PORT_FOOT_CAMERA_FREE ? "FREE" : "AUTO", printBuf);
+        return printBuf;
+    case MENUOPT_GYRO_AIM:
+    {
+        // Indexed by the stored value.
+        static const char *const kGyroAimLabels[3] = {"OFF", "FOOT + TANK", "ON FOOT"};
+        AsciiToGxtChar(kGyroAimLabels[GetGyroAimMode()], printBuf);
+        return printBuf;
+    }
     case MENUOPT_SLIDER_GYRO_SENS:
     {
         char text[16];
@@ -1955,12 +2045,6 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     {
         static const char *const kLockBreakLabels[4] = {"OFF", "SMALL", "MEDIUM", "LARGE"};
         AsciiToGxtChar(kLockBreakLabels[GetGyroLockBreak()], printBuf);
-        return printBuf;
-    }
-    case MENUOPT_GYRO_CALIBRATE:
-    {
-        static const char *const kCalibrationLabels[5] = {"START", "KEEP STILL", "DONE", "MOVED", "NO SENSOR"};
-        AsciiToGxtChar(kCalibrationLabels[PortGyroCalibrationResult()], printBuf);
         return printBuf;
     }
     default:
@@ -2902,6 +2986,218 @@ void CMenuManager::ProcessButtonMapInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8
         AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_BACK, 0.0f, 1.0f);
         SwitchToNewScreen(aScreens[SCR_3DS_BUTTON_MAP].m_nParentScreen);
         CurrentOption = aScreens[SCR_3DS_BUTTON_MAP].m_nParentOption;
+        PortBottomUiMarkDirty();
+    }
+}
+
+namespace {
+
+// Words of one calibration step; the rows are the choices A can take.
+struct GyroPage
+{
+    const char *heading;
+    const char *body;
+    const char *rows[3];
+    const char *hint;
+};
+
+// Indexed by the calibration step.
+const GyroPage kGyroPages[] = {
+    {"", "", {NULL, NULL, NULL}, ""},
+    {"PUT THE CONSOLE ON A TABLE",
+     "Leave the lid open. Press A, then take your hands off.",
+     {"START", NULL, NULL},
+     "A: START   B: BACK"},
+    {"HANDS OFF", "Measuring starts in", {NULL, NULL, NULL}, "B: BACK"},
+    {"DO NOT TOUCH THE CONSOLE", "Measuring. This takes a few seconds.", {NULL, NULL, NULL}, "B: BACK"},
+    {"THE CONSOLE MOVED",
+     "Do not touch it. The measurement starts again by itself.",
+     {NULL, NULL, NULL},
+     "B: BACK"},
+    {"IT KEEPS MOVING",
+     "This works only on a firm table, not in your hands. Put the console down, press A, and let go of it.",
+     {"TRY AGAIN", NULL, NULL},
+     "A: TRY AGAIN   B: BACK"},
+    {"CALIBRATION DONE",
+     "Pick up the console and turn it: the dot follows. Hold it still and the dot rests.",
+     {"FINISH", "CENTRE DOT", "REPEAT"},
+     "U/D: CHOOSE   A: SELECT   B: FINISH"},
+    {"NO SIGNAL FROM THE GYRO",
+     "The motion sensor of this console does not answer. Restart the console, then try again.",
+     {"BACK", NULL, NULL},
+     "A/B: BACK"},
+};
+
+enum { GYRO_ROW_FINISH, GYRO_ROW_CENTRE, GYRO_ROW_REPEAT };
+
+// Field of the dot in menu units; a turn of 30 degrees moves the dot to its side.
+const float kGyroFieldLeft = 48.0f;
+const float kGyroFieldRight = 304.0f;
+const float kGyroFieldTop = 194.0f;
+const float kGyroFieldBottom = 398.0f;
+const float kGyroFieldTurnRad = 30.0f * 3.14159265f / 180.0f;
+const float kGyroDotX = 6.4f;
+const float kGyroDotY = 7.5f;
+
+int GyroRowCount(const GyroPage &page)
+{
+    int count = 0;
+    while (count < 3 && page.rows[count])
+        count++;
+    return count;
+}
+
+}  // namespace
+
+void CMenuManager::DrawGyroScreen()
+{
+    const int step = PortGyroCalibrationStep();
+    const GyroPage &page = kGyroPages[step];
+    const bool done = step == PORT_GYRO_CALIBRATION_DONE;
+
+    CFont::SetBackground(false, false);
+    CFont::SetProportional(true);
+    CFont::SetWrapx(RsGlobal.screenWidth - StretchX(24.0f));
+    CFont::SetRightJustifyWrap(StretchX(24.0f));
+
+    CFont::SetOrientation(FO_LEFT);
+    CFont::SetFontStyle(FO_FONT_STYLE_BANK);
+    PortSetMenuTierScale(PORT_UI_TIER_TITLE, false);
+    CFont::SetEdge(1);
+    CFont::SetColor(HudColour.GetRGBA(HUD_COLOUR_LIGHTBLUE));
+    CFont::SetDropColor(HudColour.GetRGBA(HUD_COLOUR_BLACK));
+    PrintAsciiLine(StretchX(MENU_TITLE_X), StretchY(MENU_TITLE_Y), "Calibrate Gyro");
+
+    CFont::SetOrientation(FO_CENTRE);
+    CFont::SetDropColor(CRGBA(0, 0, 0, 255));
+    CFont::SetCentreSize(RsGlobal.screenWidth);
+    CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
+    // Gold marks what the player should put right.
+    const bool attention = step == PORT_GYRO_CALIBRATION_MOVED || step == PORT_GYRO_CALIBRATION_GAVE_UP ||
+                           step == PORT_GYRO_CALIBRATION_NO_SENSOR;
+    CFont::SetColor(attention ? CRGBA(226, 192, 99, 255) : CRGBA(172, 203, 241, 255));
+    PortSetMenuTierScale(PORT_UI_TIER_MENU_PRIMARY, false);
+    PrintAsciiLine(StretchX(320.0f), StretchY(done ? 92.0f : 112.0f), page.heading);
+
+    CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+    PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
+    CFont::SetCentreSize(StretchX(500.0f));
+    CFont::SetColor(CRGBA(225, 225, 225, 255));
+    PrintAsciiLine(StretchX(320.0f), StretchY(done ? 126.0f : 154.0f), page.body);
+
+    if (step == PORT_GYRO_CALIBRATION_READY)
+    {
+        char number[8];
+        snprintf(number, sizeof(number), "%d", PortGyroCalibrationCountdown());
+        CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
+        PortSetMenuTierScale(PORT_UI_TIER_TITLE, false);
+        CFont::SetColor(CRGBA(172, 203, 241, 255));
+        PrintAsciiLine(StretchX(320.0f), StretchY(214.0f), number);
+    }
+    else if (step == PORT_GYRO_CALIBRATION_MEASURE || step == PORT_GYRO_CALIBRATION_MOVED)
+    {
+        DisplaySlider(StretchX(160.0f), StretchY(230.0f), StretchY(8.0f), StretchY(28.0f), StretchX(320.0f),
+                      PortGyroCalibrationProgress(), (int)StretchX(12.0f));
+    }
+    else if (done)
+    {
+        const CRGBA edge(74, 90, 107, 255);
+        DrawTopBorderedBox(StretchX(kGyroFieldLeft), StretchY(kGyroFieldTop), StretchX(kGyroFieldRight),
+                           StretchY(kGyroFieldBottom), CRGBA(18, 20, 24, 232), edge, NULL);
+        const float middleX = 0.5f * (kGyroFieldLeft + kGyroFieldRight);
+        const float middleY = 0.5f * (kGyroFieldTop + kGyroFieldBottom);
+        DrawTopSolidRect(StretchX(kGyroFieldLeft), StretchY(middleY - 1.0f), StretchX(kGyroFieldRight),
+                         StretchY(middleY + 1.0f), CRGBA(74, 90, 107, 140));
+        DrawTopSolidRect(StretchX(middleX - 1.0f), StretchY(kGyroFieldTop), StretchX(middleX + 1.0f),
+                         StretchY(kGyroFieldBottom), CRGBA(74, 90, 107, 140));
+
+        // One degree covers as many pixels up as sideways.
+        const float reachX = 0.5f * (kGyroFieldRight - kGyroFieldLeft) - kGyroDotX - 3.0f;
+        const float reachY = 0.5f * (kGyroFieldBottom - kGyroFieldTop) - kGyroDotY - 3.0f;
+        const float unitsX = 0.5f * (kGyroFieldRight - kGyroFieldLeft) / kGyroFieldTurnRad;
+        const float unitsY = unitsX * PORT_UI_DIRECT_WIDTH / PORT_UI_VIRTUAL_WIDTH / PORT_UI_FRONTEND_PHYS_MULT_Y;
+        float left = 0.0f;
+        float up = 0.0f;
+        PortGyroCalibrationDot(&left, &up);
+        const float x = middleX - MAX(-reachX, MIN(reachX, left * unitsX));
+        const float y = middleY - MAX(-reachY, MIN(reachY, up * unitsY));
+        DrawTopSolidRect(StretchX(x - kGyroDotX), StretchY(y - kGyroDotY), StretchX(x + kGyroDotX),
+                         StretchY(y + kGyroDotY), CRGBA(226, 192, 99, 255));
+    }
+
+    CFont::SetCentreSize(RsGlobal.screenWidth);
+    CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
+    PortSetMenuTierScale(PORT_UI_TIER_MENU_PRIMARY, false);
+    CFont::SetEdge(2);
+    const int rows = GyroRowCount(page);
+    const float rowX = done ? 480.0f : 320.0f;
+    const float rowY = done ? 236.0f : 296.0f;
+    for (int i = 0; i < rows; i++)
+    {
+        const float y = rowY + i * 38.0f;
+        const bool selected = i == CurrentOption || rows == 1;
+        char gxt[32];
+        AsciiToGxtChar(page.rows[i], gxt);
+        CFont::SetColor(selected ? CRGBA(172, 203, 241, 255) : CRGBA(74, 90, 107, 255));
+        CFont::PrintString(StretchX(rowX), StretchY(y), gxt);
+        if (!selected)
+            continue;
+        const float arrowX = StretchX(rowX - MENU_ARROW_GAP) - CFont::GetStringWidth(gxt, true, false) / 2.0f;
+        FrontEndSprites[SPRITEI_MENU_ARROW].Draw(
+            CRect(arrowX, StretchY(y - 5.0f), arrowX + StretchX(32.0f), StretchY(y + 47.0f)),
+            CRGBA(255, 255, 255, 255));
+    }
+
+    float hintSx = 0.0f;
+    float hintSy = 0.0f;
+    PortUiFrontendFontScale(PORT_UI_TIER_HINT_FOOTER, (float)RsGlobal.screenWidth, (float)RsGlobal.screenHeight,
+                            &hintSx, &hintSy);
+    CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+    CFont::SetOrientation(FO_RIGHT);
+    CFont::SetEdge(1);
+    CFont::SetColor(CRGBA(172, 203, 241, 255));
+    char hint[64];
+    AsciiToGxtChar(page.hint, hint);
+    PrintHelperFooter(hint, hintSx, hintSy, StretchX(HELPER_TEXT_X - 16.0f), StretchX(HELPER_TEXT_X),
+                      RsGlobal.screenHeight - StretchY(HELPER_TEXT_BOTTOM));
+}
+
+void CMenuManager::ProcessGyroScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8 EnterMenuOption, bool8 GoBackOneMenu)
+{
+    const int step = PortGyroCalibrationStep();
+    const int rows = GyroRowCount(kGyroPages[step]);
+    if (CurrentOption >= rows)
+        CurrentOption = 0;
+    if (rows > 1 && (GoDownMenu || GoUpMenu))
+    {
+        CurrentOption = (CurrentOption + (GoDownMenu ? 1 : rows - 1)) % rows;
+        AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_HIGHLIGHT, 0.0f, 1.0f);
+    }
+
+    bool leave = GoBackOneMenu != 0;
+    if (!leave && EnterMenuOption && rows > 0)
+    {
+        if (step == PORT_GYRO_CALIBRATION_NO_SENSOR ||
+            (step == PORT_GYRO_CALIBRATION_DONE && CurrentOption == GYRO_ROW_FINISH))
+        {
+            leave = true;
+        }
+        else
+        {
+            if (step != PORT_GYRO_CALIBRATION_DONE)
+                PortGyroCalibrationStart();
+            else if (CurrentOption == GYRO_ROW_CENTRE)
+                PortGyroCalibrationCentreDot();
+            else
+                PortGyroCalibrationOpen();
+            AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f, 1.0f);
+        }
+    }
+    if (leave)
+    {
+        AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_BACK, 0.0f, 1.0f);
+        SwitchToNewScreen(aScreens[SCR_3DS_GYRO].m_nParentScreen);
+        CurrentOption = aScreens[SCR_3DS_GYRO].m_nParentOption;
         PortBottomUiMarkDirty();
     }
 }

@@ -5,8 +5,10 @@
 // - the aim follows how far the top screen has turned from its pose when aiming began
 
 enum {
+    // Values of the stored setting. On foot covers free aim, sniper, rocket, and camera view.
     PORT_GYRO_OFF = 0,
-    PORT_GYRO_AIMING = 1,
+    PORT_GYRO_FOOT_AND_TURRETS = 1,
+    PORT_GYRO_ON_FOOT = 2,
     PORT_GYRO_SENS_MIN = 1,
     PORT_GYRO_SENS_MAX = 10,
     PORT_GYRO_SENS_DEFAULT = 5,
@@ -80,23 +82,41 @@ struct PortGyroStillness {
     float spreadDps;
 };
 
-// Outcome of the last calibration the player asked for.
+// Steps of the guided calibration, which has a menu screen of its own.
 enum {
-    PORT_GYRO_CALIBRATION_IDLE = 0,
-    PORT_GYRO_CALIBRATION_RUNNING = 1,
-    PORT_GYRO_CALIBRATION_DONE = 2,
-    PORT_GYRO_CALIBRATION_MOVED = 3,
-    PORT_GYRO_CALIBRATION_FAILED = 4
+    PORT_GYRO_CALIBRATION_CLOSED = 0,
+    // Asks for the console on a table; the sensors are still off.
+    PORT_GYRO_CALIBRATION_PREPARE = 1,
+    // Counts down while the press of the button dies away.
+    PORT_GYRO_CALIBRATION_READY = 2,
+    PORT_GYRO_CALIBRATION_MEASURE = 3,
+    // Says that the console moved, then measures again by itself.
+    PORT_GYRO_CALIBRATION_MOVED = 4,
+    PORT_GYRO_CALIBRATION_GAVE_UP = 5,
+    PORT_GYRO_CALIBRATION_DONE = 6,
+    PORT_GYRO_CALIBRATION_NO_SENSOR = 7
 };
 
 struct PortGyroCalibration {
-    int result;
-    int framesLeft;
+    int step;
+    // Rest of the countdown, or of the pause after a movement.
     float waitSec;
+    // Frames in a row without a sample.
+    int silentFrames;
+    // Measurements ended by a movement since the player started.
+    int moves;
     int blocks;
+    int needed;
     float first[3];
     float firstAccel[3];
     float total[3];
+    // Largest figures of the running measurement, for the log.
+    float spreadDps;
+    float driftDps;
+    float accelChange;
+    // Turn of the aim since the dot was centred.
+    float dotYawRad;
+    float dotPitchRad;
 };
 
 // Who used the motion of a frame; a change of reader begins a new aim.
@@ -147,8 +167,11 @@ struct PortGyroState {
 // Clamp persisted or external gyroscope mode values to supported options.
 inline int PortGyroSanitizeMode(int mode)
 {
-    return mode == PORT_GYRO_AIMING ? PORT_GYRO_AIMING : PORT_GYRO_OFF;
+    return mode == PORT_GYRO_FOOT_AND_TURRETS || mode == PORT_GYRO_ON_FOOT ? mode : PORT_GYRO_OFF;
 }
+
+// Step through the modes from the narrowest to the widest: off, on foot, on foot and turrets.
+int PortGyroNextMode(int mode, int direction);
 
 // Clamp gyroscope sensitivity into the supported one-to-ten scale.
 inline int PortGyroSanitizeSensitivity(int sensitivity)
@@ -202,6 +225,7 @@ int PortGyroGetLockBreak();
 void PortGyroSyncActive(bool inGameplay);
 void PortGyroSample();
 bool PortGyroConsumeAimDelta(float fovDeg, bool invertX, bool invertY, float *outBetaRad, float *outAlphaRad);
+// Give the motion to a turret, unless the mode covers aiming on foot alone.
 bool PortGyroConsumeTurretDelta(bool invertX, bool invertY, float *outYawRad, float *outPitchRad);
 // Return true when the console has turned far enough to release the current weapon lock-on.
 // - called once in every frame of the lock-on; a frame without a call starts the turn afresh
@@ -213,11 +237,22 @@ void PortGyroShutdown();
 
 // Start from the bias of an earlier session, unless this session has already learned one.
 void PortGyroSetStoredBias(const float bias[3]);
-// Measure the bias over about two seconds of rest, after a second for the button press to settle.
-// - powers the sensors for that time, in a menu and with gyro aiming off too
-// - any motion ends it with PORT_GYRO_CALIBRATION_MOVED and keeps the old bias
-void PortGyroCalibrateStart();
-int PortGyroCalibrationResult();
+// Open the guided calibration at its first step, or go back to that step.
+// - powers the sensors from the countdown on, in a menu and with gyro aiming off too
+// - only a complete measurement replaces the bias
+void PortGyroCalibrationOpen();
+// Leave the calibration from any step and return the sensors to the state the setting asks for.
+void PortGyroCalibrationClose();
+// Begin the countdown, unless a measurement is already under way.
+void PortGyroCalibrationStart();
+int PortGyroCalibrationStep();
+// Whole seconds left of the countdown.
+int PortGyroCalibrationCountdown();
+// Finished part of the running measurement, from zero to one.
+float PortGyroCalibrationProgress();
+// Turn of the aim since the dot was centred, in radians left and up.
+void PortGyroCalibrationDot(float *leftRad, float *upRad);
+void PortGyroCalibrationCentreDot();
 // Give the bias once when it differs from the stored one and is due for storing.
 // - at most one per five minutes of sampling, except right after a calibration
 bool PortGyroTakeBiasToStore(float bias[3]);
@@ -239,6 +274,8 @@ void PortGyroCaptureStop();
 bool PortGyroCaptureActive();
 // Add a rotation rate, in deg/s on the sensor axes, to every sample until it is set again.
 void PortGyroInjectRate(int hwRateX, int hwRateY, int hwRateZ);
+// Hold back every sample, as a sensor that does not answer.
+void PortGyroInjectSilence(bool silent);
 #endif
 
 #ifndef __3DS__

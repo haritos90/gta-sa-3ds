@@ -1,0 +1,83 @@
+# Test input script: the view behind the player on foot with both values of the on-foot camera setting.
+# Use: emulator-run.py --until-control --hold 120 --hold-until "clean exit"
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
+# footcam switches the setting for the run: 0 automatic, 1 free.
+# Each part turns the view a little by the C-Stick, then stands, runs ahead and to the right, runs a circle
+# on the Circle Pad, jumps, and presses the centre button once standing and once on the run.
+# Log: "test input: view" lines give the view and the player as headings in the world.
+# The free view must hold everywhere but after the centre button, which turns it to the player's heading.
+0      name footcam
+5      endmission
+10     time 12:00
+20     weather 1
+30     traffic 0
+40     top2d 0
+200    footcam 0                # automatic
+300    warp 1700 -2494 270
+2200   - 0 0 -120 0
+2700   - 0 0 0 -120
+3200   -
+3700   snap auto.stand
+8200   - 0 140
+10200  - 140 0
+12200  snap auto.side
+12700  - 0 140                  # circle, clockwise from ahead
+13200  - 70 121
+13700  - 121 70
+14200  - 140 0
+14700  - 121 -70
+15200  - 70 -121
+15700  - 0 -140
+16200  - -70 -121
+16700  - -121 -70
+17200  - -140 0
+17700  - -121 70
+18200  - -70 121
+18700  -
+19200  snap auto.circle
+20200  X
+20400  -
+22700  L                        # centre while standing
+22900  -
+26200  - 0 0 -120 0
+26800  -
+28200  - 140 0
+29700  L 140 0                  # centre on the run
+29900  - 140 0
+33200  -
+34200  snap auto.end
+37200  footcam 1                # free
+37300  warp 1700 -2494 270
+39200  - 0 0 -120 0
+39700  - 0 0 0 -120
+40200  -
+40700  snap free.stand
+45200  - 0 140
+47200  - 140 0
+49200  snap free.side
+49700  - 0 140                  # circle, clockwise from ahead
+50200  - 70 121
+50700  - 121 70
+51200  - 140 0
+51700  - 121 -70
+52200  - 70 -121
+52700  - 0 -140
+53200  - -70 -121
+53700  - -121 -70
+54200  - -140 0
+54700  - -121 70
+55200  - -70 121
+55700  -
+56200  snap free.circle
+57200  X
+57400  -
+59700  L                        # centre while standing
+59900  -
+63200  - 0 0 -120 0
+63800  -
+65200  - 140 0
+66700  L 140 0                  # centre on the run
+66900  - 140 0
+70200  -
+71200  snap free.end
+74200  quit

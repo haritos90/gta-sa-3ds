@@ -196,6 +196,8 @@ enum Port3dsScriptCommand
     PORT3DS_SCRIPT_CAR_FIRES,
     // gyrorate X Y Z: add a rotation rate in deg/s on the sensor axes to each motion sample (0 0 0 ends).
     PORT3DS_SCRIPT_GYRO_RATE,
+    // gyrosensor 0|1: hold back every motion sample, as a sensor that does not answer, or pass them on.
+    PORT3DS_SCRIPT_GYRO_SENSOR,
     // locktest 0|1|2|3|clear: arm the player before a standing pedestrian and log the weapon lock-on:
     // - the number is the lock release setting used with gyro aiming on
     // - holds the aim button from two seconds later until it is cleared or started again
@@ -312,9 +314,16 @@ enum Port3dsScriptCommand
     // - TEXT is up to 24 letters, digits, spaces and ",.-"
     // - hud 0 leaves a cue on screen
     PORT3DS_SCRIPT_CUE,
-    // gyroaim 0|1: switch gyro aiming off or on for this run, leaving the stored setting alone:
+    // gyroaim 0|1|2: switch gyro aiming for this run, leaving the stored setting alone:
+    // - 0 is off, 1 is on foot and in turret vehicles, 2 is on foot only
     // - from then on logs the player's vehicle, its gun and the camera twice a second
     PORT3DS_SCRIPT_GYRO_AIM,
+    // vehcam 0|1|2: switch the vehicle camera for this run, leaving the stored setting alone:
+    // - 0 is automatic, 1 is free, 2 is free in turret vehicles only
+    // - from then on logs the view, the vehicle and its gun twice a second
+    PORT3DS_SCRIPT_VEHICLE_CAMERA,
+    // footcam 0|1: the same for the camera on foot, 0 is automatic and 1 is free.
+    PORT3DS_SCRIPT_FOOT_CAMERA,
     // airstart X Y Z H SPEED: move the player's plane to a point in the air:
     // - level, facing H and moving ahead at SPEED metres per second
     PORT3DS_SCRIPT_AIR_START,
@@ -337,7 +346,7 @@ enum Port3dsScriptCommand
     // - rotation rates are added to the motion samples like those of gyrorate, which it replaces
     // - SPEED is the fastest turn in degrees per second, 90 by default
     // - fire is held while the crosshair is on the target and nobody else stands in the way
-    // - it needs gyroaim 1, and a target already locked on by the game is left to the game
+    // - it needs gyroaim 1 or 2, and a target already locked on by the game is left to the game
     // - logs each target, each loss of its health, and the aim twice a second
     PORT3DS_SCRIPT_AIM_GYRO,
 };
@@ -429,8 +438,10 @@ struct Port3dsScriptStep
     // flameshare: PERCENT
     // carfires: COUNT
     // gyrorate: X, Y, Z
+    // gyrosensor: on
     // locktest: lock release setting, or -1 to clear
-    // gyroaim: on
+    // gyroaim: mode
+    // vehcam and footcam: setting
     // doors: locked
     // drivers: on
     // loadsave: SLOT

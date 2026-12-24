@@ -1,6 +1,7 @@
 #include "input_script_3ds.h"
 
 #include "draw_passes_3ds.h"
+#include "free_camera_3ds.h"
 #include "fx_fill_3ds.h"
 #include "gyro_3ds.h"
 #include "vertex_path_3ds.h"
@@ -190,6 +191,7 @@ const CommandName commandNames[] = {
     {"molotov", PORT3DS_SCRIPT_MOLOTOV}, {"place", PORT3DS_SCRIPT_PLACE},
     {"flameshare", PORT3DS_SCRIPT_FLAME_SHARE}, {"carfires", PORT3DS_SCRIPT_CAR_FIRES},
     {"gyrorate", PORT3DS_SCRIPT_GYRO_RATE}, {"locktest", PORT3DS_SCRIPT_LOCK_TEST},
+    {"gyrosensor", PORT3DS_SCRIPT_GYRO_SENSOR},
     {"maproads", PORT3DS_SCRIPT_MAP_ROADS}, {"mapupscale", PORT3DS_SCRIPT_MAP_UPSCALE},
     {"cutscenes", PORT3DS_SCRIPT_CUTSCENES},
     {"loadsave", PORT3DS_SCRIPT_LOAD_SAVE},
@@ -210,6 +212,8 @@ const CommandName commandNames[] = {
     {"aimjet", PORT3DS_SCRIPT_AIM_JET},
     {"cue", PORT3DS_SCRIPT_CUE},
     {"gyroaim", PORT3DS_SCRIPT_GYRO_AIM},
+    {"vehcam", PORT3DS_SCRIPT_VEHICLE_CAMERA},
+    {"footcam", PORT3DS_SCRIPT_FOOT_CAMERA},
     {"airstart", PORT3DS_SCRIPT_AIR_START},
     {"fly", PORT3DS_SCRIPT_FLY},
     {"doors", PORT3DS_SCRIPT_DOORS},
@@ -976,8 +980,17 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
         else if (!ParseNumber(fields[0], PORT_GYRO_LOCK_BREAK_OFF, PORT_GYRO_LOCK_BREAK_LARGE, &value[0]))
             return false;
         break;
-    case PORT3DS_SCRIPT_CUTSCENES:
     case PORT3DS_SCRIPT_GYRO_AIM:
+        if (count != 1 || !ParseNumber(fields[0], PORT_GYRO_OFF, PORT_GYRO_ON_FOOT, &value[0]))
+            return false;
+        break;
+    case PORT3DS_SCRIPT_VEHICLE_CAMERA:
+        if (count != 1 || !ParseNumber(fields[0], PORT_VEHICLE_CAMERA_AUTO, PORT_VEHICLE_CAMERA_COUNT - 1, &value[0]))
+            return false;
+        break;
+    case PORT3DS_SCRIPT_CUTSCENES:
+    case PORT3DS_SCRIPT_FOOT_CAMERA:
+    case PORT3DS_SCRIPT_GYRO_SENSOR:
     case PORT3DS_SCRIPT_DOORS:
     case PORT3DS_SCRIPT_DRIVERS:
         if (count != 1 || !ParseNumber(fields[0], 0, 1, &value[0]))

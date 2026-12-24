@@ -107,6 +107,7 @@
 // after mblur.h and PostEffects.h, -17); Camera's room goes from -1..+11 to -7..+5
 #include "MovieTool.h"
 #ifdef PLATFORM_3DS
+#include "free_camera_3ds.h"
 #include "gyro_3ds.h"
 #include "special_stick_3ds.h"
 
@@ -118,13 +119,72 @@ static inline bool PortConsumeCameraGyro(float fovDeg, float *outBeta, float *ou
     return PortGyroConsumeAimDelta(fovDeg, false, false, outBeta, outAlpha);
 }
 
+// Check for a vehicle whose gun follows the chase camera.
+static inline bool PortIsTurretVehicle(const CVehicle *pVehicle)
+{
+    const int modelIndex = pVehicle->GetModelIndex();
+    return modelIndex == MODEL_RHINO || modelIndex == MODEL_FIRETRUK || modelIndex == MODEL_SWATVAN;
+}
+
+// Target of the last follow camera frame, from which a free view travels on with it.
+static CVector gFreeViewTarget;
+// Direction the centre button turns a free view on foot to.
+static float gFreeViewCentreBeta;
+
+// Check whether the camera setting leaves the chase view of a vehicle to the camera stick alone.
+static bool PortVehicleViewIsFree(const CVehicle *pVehicle)
+{
+    unsigned traits = 0;
+    if (pVehicle->GetStatus() == STATUS_PLAYER)
+        traits |= PORT_CAMERA_VEHICLE_DRIVEN;
+    if (PortIsTurretVehicle(pVehicle))
+        traits |= PORT_CAMERA_VEHICLE_TURRET;
+    const int modelIndex = pVehicle->GetModelIndex();
+    // The vehicles whose moving parts, nozzles or suspension Process_FollowCar_SA leaves on the camera stick.
+    if (modelIndex == MODEL_PACKER || modelIndex == MODEL_DOZER || modelIndex == MODEL_DUMPER ||
+        modelIndex == MODEL_CEMENT || modelIndex == MODEL_ANDROM || modelIndex == MODEL_HYDRA ||
+        modelIndex == MODEL_TOWTRUCK || modelIndex == MODEL_FORKLIFT || modelIndex == MODEL_TRACTOR ||
+        modelIndex == MODEL_FIRELA || modelIndex == MODEL_RCTIGER ||
+        (pVehicle->GetBaseVehicleType() == VEHICLE_TYPE_CAR && (pVehicle->hFlagsLocal & HF_HYDRAULICS_INSTALLED)))
+        traits |= PORT_CAMERA_VEHICLE_USES_STICK;
+    // The hovercraft counts as a plane, but it stays on the ground and drives like a car.
+    if (pVehicle->GetVehicleType() == VEHICLE_TYPE_PLANE && modelIndex != MODEL_VORTEX)
+        traits |= PORT_CAMERA_VEHICLE_AEROPLANE;
+    return PortVehicleCameraIsFree(traits);
+}
+
+bool PortFreeViewAimsGun(CAutomobile *pCar, CVector *pFront)
+{
+    if (!PortVehicleViewIsFree(pCar))
+        return false;
+    const CCam &cam = TheCamera.Cams[TheCamera.ActiveCam];
+    *pFront = CVector(-CMaths::Cos(cam.Beta) * CMaths::Cos(cam.Alpha), -CMaths::Sin(cam.Beta) * CMaths::Cos(cam.Alpha),
+                      CMaths::Sin(cam.Alpha));
+    pCar->GunOrientation -= DotProduct(pCar->GetTurnSpeed(), pCar->GetMatrix().GetUp()) * CTimer::GetTimeStep();
+    return true;
+}
+
+// Check whether the camera setting leaves the view on foot to the camera stick alone.
+static bool PortFootViewIsFree(const CPed *pPed)
+{
+    unsigned moves = 0;
+    if (pPed->GetPedIntelligence()->GetTaskSwim())
+        moves |= PORT_CAMERA_FOOT_SWIMS;
+    if (pPed->GetPedIntelligence()->GetTaskJetPack())
+        moves |= PORT_CAMERA_FOOT_JETPACK;
+    if (pPed->GetPedIntelligence()->GetTaskClimb())
+        moves |= PORT_CAMERA_FOOT_CLIMBS;
+    if (pPed->GetPedIntelligence()->GetUsingParachute())
+        moves |= PORT_CAMERA_FOOT_PARACHUTE;
+    return PortFootCameraIsFree(moves);
+}
+
 // Consume the pending gyroscope delta for a player's turret that follows the chase camera.
 // - unscaled by the field of view, as when the turret itself takes the delta
 static inline bool PortConsumeChaseTurretGyro(const CVehicle *pVehicle, const CPad *pPad, float *outBeta,
                                               float *outAlpha)
 {
-    const int modelIndex = pVehicle->GetModelIndex();
-    if (modelIndex != MODEL_RHINO && modelIndex != MODEL_FIRETRUK && modelIndex != MODEL_SWATVAN)
+    if (!PortIsTurretVehicle(pVehicle))
         return false;
     if (pVehicle->GetStatus() != STATUS_PLAYER || CPad::GetPad(0)->DisablePlayerControls ||
         pPad->DisablePlayerControls)
@@ -10396,6 +10456,11 @@ void CCam::Process()
             SpeedVar = (1.0f - 0.895f) * SpeedVarDesired + 0.895f * SpeedVar;
 
             if (DirectionWasLooking != LOOKING_FORWARD &&
+#ifdef PLATFORM_3DS
+                // A free view goes back to where it pointed before the look around.
+                !((Mode == MODE_CAM_ON_A_STRING || Mode == MODE_BEHINDBOAT || Mode == MODE_BEHINDCAR) &&
+                  PortVehicleViewIsFree((CVehicle *)CamTargetEntity)) &&
+#endif
                 !(CPad::GetPad(0)->GetLookBehindForCar() && !CPad::GetPad(0)->GetLookLeft() &&
                   !CPad::GetPad(0)->GetLookRight()))
             {
@@ -11837,6 +11902,12 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
 
     vecTargetCoords.z += PEDCAM_SET[nType].fTargetOffsetZ;
     float fFollowDist = MAX(fCamDistance, fMinFollowDist);
+#ifdef PLATFORM_3DS
+    const bool bFreeView = PortFootViewIsFree(pPed);
+    // The trail moves along with the player, so it keeps its direction in the world.
+    if (bFreeView)
+        m_aTargetHistoryPos[0] += vecTargetCoords - gFreeViewTarget;
+#endif
 
     if (ResetStatics || TheCamera.m_bCamDirectlyBehind || TheCamera.m_bCamDirectlyInFront || bScriptSetAngles)
     {
@@ -11897,7 +11968,11 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
 
         CPad::GetPad(0)->ClearMouseHistory();
     }
-    else if (pPed->m_pGroundPhysical)
+    else if (
+#ifdef PLATFORM_3DS
+        !bFreeView &&
+#endif
+        pPed->m_pGroundPhysical)
     {
         if ((pPed->m_pGroundPhysical->GetIsTypeVehicle() &&
              ((CVehicle *)pPed->m_pGroundPhysical)->GetVehicleType() == VEHICLE_TYPE_TRAIN) ||
@@ -11917,6 +11992,10 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
     Front = vecTargetCoords - m_aTargetHistoryPos[0];
     Front.Normalise();
     float fTempLength = (vecTargetCoords - m_aTargetHistoryPos[1]).Magnitude();
+#ifdef PLATFORM_3DS
+    if (bFreeView)
+        fTempLength = fCamDistance;
+#endif
     if (fTempLength < fCamDistance && fCamDistance > PEDCAM_SET[nType].fMinDist)
         fCamDistance = MAX(fMinDistance, fTempLength);
 
@@ -11937,10 +12016,28 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
         gForceCamBehindPlayer = true;
     else if (gForceCamBehindPlayer)
     {
-        if (pPed->GetMoveSpeed().MagnitudeSqr() > 0.001f || CMaths::Abs(fHeadingBeta - fTargetBeta) < 0.01f ||
+#ifdef PLATFORM_3DS
+        // A free view completes the turn to where the player faced at the press, even if he runs on.
+        const bool bRunsOn = !bFreeView && pPed->GetMoveSpeed().MagnitudeSqr() > 0.001f;
+        if (bFreeView)
+        {
+            fHeadingBeta = gFreeViewCentreBeta;
+            if (fHeadingBeta - fTargetBeta > PI)
+                fHeadingBeta -= TWOPI;
+            else if (fHeadingBeta - fTargetBeta < -PI)
+                fHeadingBeta += TWOPI;
+        }
+#else
+        const bool bRunsOn = pPed->GetMoveSpeed().MagnitudeSqr() > 0.001f;
+#endif
+        if (bRunsOn || CMaths::Abs(fHeadingBeta - fTargetBeta) < 0.01f ||
             pPad->AimWeaponLeftRight(pPed) || pPad->AimWeaponUpDown(pPed))
             gForceCamBehindPlayer = false;
     }
+#ifdef PLATFORM_3DS
+    if (pPad->GetForceCameraBehindPlayer())
+        gFreeViewCentreBeta = fHeadingBeta;
+#endif
 
     static float HEADING_TOWARD_PLAYER_BETA_LIMIT = DEGTORAD(170.0f);
     if (CMaths::Abs(fHeadingBeta - fTargetBeta) < HEADING_TOWARD_PLAYER_BETA_LIMIT || gForceCamBehindPlayer ||
@@ -11979,6 +12076,11 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
         else if (fTargetDiff < -fDiffCap)
             fTargetDiff = -fDiffCap;
     }
+#ifdef PLATFORM_3DS
+    // Walking never swings a free view, only the centre button does.
+    if (bFreeView && !gForceCamBehindPlayer)
+        fTargetDiff = 0.0f;
+#endif
 
     fTargetBeta += fTargetDiff;
 
@@ -12000,7 +12102,11 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
     float fTargetAlpha = CMaths::ASin(CLAMP(Front.z, -1.0f, 1.0f));
     static float HEADING_TOWARD_PLAYER_FOR_ALPHA = HALFPI;
     static float HEADING_TOWARD_PLAYER_ALPHA_MAX = 0.34906587f;
-    if (CMaths::Abs(fHeadingBeta - fTargetBeta) > HEADING_TOWARD_PLAYER_FOR_ALPHA &&
+    if (
+#ifdef PLATFORM_3DS
+        !bFreeView &&
+#endif
+        CMaths::Abs(fHeadingBeta - fTargetBeta) > HEADING_TOWARD_PLAYER_FOR_ALPHA &&
         pPed->GetMoveSpeed().MagnitudeSqr() > 0.002f)
     {
         float fAlphaLimit = CMaths::Abs(fHeadingBeta - fTargetBeta);
@@ -12311,6 +12417,9 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
 
     VecTrunc(&Source, 4);
 
+#ifdef PLATFORM_3DS
+    gFreeViewTarget = vecTargetCoords;
+#endif
     fTargetAlpha += fCamAlpha;
     m_aTargetHistoryPos[0] = vecTargetCoords - fFollowDist * CVector(-CMaths::Cos(Beta) * CMaths::Cos(fTargetAlpha),
                                                                      -CMaths::Sin(Beta) * CMaths::Cos(fTargetAlpha),
@@ -12364,7 +12473,12 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
     GetVectorsReadyForRW();
 
     bool bProcessedIdleCam = false;  // unused: libGTASA's DWARF (3901, const 0)
-    if (!nType && TheCamera.WhoIsInControlOfTheCamera != SCRIPT_CAM_CONTROL && pPed->GetIsStanding() &&
+    if (
+#ifdef PLATFORM_3DS
+        // The idle scenes would move the view of a player who only stands.
+        !bFreeView &&
+#endif
+        !nType && TheCamera.WhoIsInControlOfTheCamera != SCRIPT_CAM_CONTROL && pPed->GetIsStanding() &&
         !CGameLogic::IsCoopGameGoingOn() && !TheCamera.m_bFOVScript && !TheCamera.m_bVectorMoveScript &&
         !TheCamera.m_bVectorTrackScript && pPed->GetMoveSpeed().MagnitudeSqr() <= 0.0001f)
         gIdleCam.Process();
@@ -12513,6 +12627,18 @@ void CCam::Process_FollowCar_SA(const CVector &ThisCamsTarget, float TargetOrien
     CA_MAX_DISTANCE = fCamDistance;
     CA_MIN_DISTANCE = 3.5f;
 
+#ifdef PLATFORM_3DS
+    const bool bFreeView = PortVehicleViewIsFree(pVehicle);
+    if (bFreeView)
+    {
+        // Each ride starts with the view behind the vehicle.
+        if (gLastCamMode == MODE_FOLLOWPED)
+            TheCamera.m_bCamDirectlyBehind = true;
+        // The trail moves along with the vehicle, so it keeps its direction in the world.
+        m_aTargetHistoryPos[0] += vecTargetCoords - gFreeViewTarget;
+    }
+#endif
+
     if (ResetStatics)
     {
         FOV = DEFAULT_FOV;
@@ -12570,6 +12696,10 @@ void CCam::Process_FollowCar_SA(const CVector &ThisCamsTarget, float TargetOrien
     Front.Normalise();
 
     float fTempLength = (vecTargetCoords - m_aTargetHistoryPos[1]).Magnitude();
+#ifdef PLATFORM_3DS
+    if (bFreeView)
+        fTempLength = fCamDistance;
+#endif
     float fTargetDiff = 0.0f;
     float fDiffMult = 0.0f;
     float fDiffCap = 0.0f;
@@ -12607,6 +12737,11 @@ void CCam::Process_FollowCar_SA(const CVector &ThisCamsTarget, float TargetOrien
         fTargetDiff = fDiffCap;
     else if (fTargetDiff < -fDiffCap)
         fTargetDiff = -fDiffCap;
+#ifdef PLATFORM_3DS
+    // The course of the vehicle never swings a free view.
+    if (bFreeView)
+        fTargetDiff = 0.0f;
+#endif
 
     fTargetBeta += fTargetDiff;
 
@@ -12676,11 +12811,17 @@ void CCam::Process_FollowCar_SA(const CVector &ThisCamsTarget, float TargetOrien
     }
 
     fTargetAlpha -= fCamAlpha;
+#ifdef PLATFORM_3DS
+    const float fHeldAlpha = fTargetAlpha;
+#endif
 
     if (fTargetAlpha > fAlphaUpLimit)
         fTargetAlpha = fAlphaUpLimit;
     else if (fTargetAlpha < -CARCAM_SET[nType].fDownLimit)
         fTargetAlpha = -CARCAM_SET[nType].fDownLimit;
+#ifdef PLATFORM_3DS
+    const float fAlphaOverLimit = fHeldAlpha - fTargetAlpha;
+#endif
 
     fDiffCap = CTimer::GetTimeStep() * CARCAM_SET[nType].fDiffAlphaCap;
 #ifdef PLATFORM_3DS
@@ -12753,7 +12894,11 @@ void CCam::Process_FollowCar_SA(const CVector &ThisCamsTarget, float TargetOrien
     bool bHasCStickAlpha = StickAlphaOffset != 0.0f;
 #endif
 
-    if (nType == FOLLOW_CAR_INCAR && CMaths::Abs(pPad->GetSteeringUpDown()) > 120.0f && pVehicle->pDriver &&
+    if (
+#ifdef PLATFORM_3DS
+        !bFreeView &&
+#endif
+        nType == FOLLOW_CAR_INCAR && CMaths::Abs(pPad->GetSteeringUpDown()) > 120.0f && pVehicle->pDriver &&
         pVehicle->pDriver->GetPedIntelligence()->GetTaskActive() &&
         pVehicle->pDriver->GetPedIntelligence()->GetTaskActive()->GetTaskType() != CTaskTypes::TASK_COMPLEX_LEAVE_CAR)
     {
@@ -12912,7 +13057,11 @@ void CCam::Process_FollowCar_SA(const CVector &ThisCamsTarget, float TargetOrien
 
     ClipBeta();
 
-    if (nType <= FOLLOW_CAR_ONBIKE && fTargetAlpha < Alpha &&
+    if (
+#ifdef PLATFORM_3DS
+        !bFreeView &&
+#endif
+        nType <= FOLLOW_CAR_ONBIKE && fTargetAlpha < Alpha &&
         fTempLength >= fCamDistance)
     {
         int nWheelsOnGround = 0;
@@ -13017,6 +13166,12 @@ void CCam::Process_FollowCar_SA(const CVector &ThisCamsTarget, float TargetOrien
     TheCamera.m_bCamDirectlyInFront = false;
 
     Source = vecTargetCoords - fCamDistance * Front;
+#ifdef PLATFORM_3DS
+    // Keep a pitch that only the limit of a slow vehicle holds down, until the player looks elsewhere.
+    if (bFreeView && StickAlphaOffset == 0.0f && AlphaSpeed == 0.0f && gyroAlpha == 0.0f)
+        fTargetAlpha += fAlphaOverLimit;
+    gFreeViewTarget = vecTargetCoords;
+#endif
     fTargetAlpha += fCamAlpha;
     m_cvecTargetCoorsForFudgeInter = vecTargetCoords;
 

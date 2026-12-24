@@ -635,6 +635,12 @@ target_compile_definitions(gyro_3ds_test PRIVATE GTASA_3DS_TEST_HARNESS=1)
 target_include_directories(gyro_3ds_test PRIVATE ../include)
 add_test(NAME gyro_3ds COMMAND gyro_3ds_test)
 
+# Verify which views stay where the player turned them, for each camera setting
+add_executable(free_camera_3ds_test free_camera_3ds.cpp ../source/free_camera_3ds.cpp)
+set_property(TARGET free_camera_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(free_camera_3ds_test PRIVATE ../include)
+add_test(NAME free_camera_3ds COMMAND free_camera_3ds_test)
+
 # Verify User Track Player MP3 (dr_mp3) and WAV decoders (mono/stereo, chunks, seek, duration)
 add_executable(usertracks_3ds_test
   usertracks_3ds.cpp

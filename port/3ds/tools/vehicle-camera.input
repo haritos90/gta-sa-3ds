@@ -1,0 +1,167 @@
+# Test input script: the view from driven vehicles with each value of the vehicle camera setting.
+# Use: emulator-run.py --until-control --hold 330 --hold-until "clean exit"
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
+# vehcam switches the setting for the run: 0 automatic, 1 free, 2 free in turret vehicles only.
+# Every ride turns the view to the left and down, waits five seconds, drives ahead, circles to the right,
+# looks behind and to the left, and coasts.
+# Log: "test input: view" lines give the view, the body and the gun as headings in the world.
+# The view must hold in the free rides, and swing behind in the automatic ones and in the car with 2.
+0      name vehcam
+5      endmission
+10     time 12:00
+20     weather 1
+30     traffic 0
+40     top2d 0
+200    vehcam 0                 # Rhino, automatic
+300    vehicle rhino 1700,-2494 270
+3200   - 0 0 -120 0
+4000   - 0 0 0 -120
+4500   -
+5000   snap tank.auto.set
+10200  A
+13200  A 140 0
+17700  snap tank.auto.turn
+18200  -
+19700  ZL+ZR
+21200  -
+22700  ZL
+23700  -
+26200  vehcam 1                 # Rhino, free
+26300  vehicle rhino 1700,-2494 270
+29200  - 0 0 -120 0
+30000  - 0 0 0 -120
+30500  -
+31000  snap tank.free.set
+36200  A
+39200  A 140 0
+43700  snap tank.free.turn
+44200  -
+45700  ZL+ZR
+47200  -
+48700  ZL
+49700  -
+52200  vehcam 0                 # fire truck, automatic
+52300  vehicle firetruk 1700,-2494 270
+55200  - 0 0 -120 0
+56000  - 0 0 0 -120
+56500  -
+57000  snap truck.auto.set
+62200  A
+65200  A 140 0
+69700  snap truck.auto.turn
+70200  -
+71700  ZL+ZR
+73200  -
+74700  ZL
+75700  -
+78200  vehcam 1                 # fire truck, free
+78300  vehicle firetruk 1700,-2494 270
+81200  - 0 0 -120 0
+82000  - 0 0 0 -120
+82500  -
+83000  snap truck.free.set
+88200  A
+91200  A 140 0
+95700  snap truck.free.turn
+96200  -
+97700  ZL+ZR
+99200  -
+100700 ZL
+101700 -
+104200 vehcam 0                 # car, automatic
+104300 vehicle admiral 1700,-2494 270
+107200 - 0 0 -120 0
+108000 - 0 0 0 -120
+108500 -
+109000 snap car.auto.set
+114200 A
+117200 A 140 0
+121700 snap car.auto.turn
+122200 -
+123700 ZL+ZR
+125200 -
+126700 ZL
+127700 -
+130200 vehcam 1                 # car, free
+130300 vehicle admiral 1700,-2494 270
+133200 - 0 0 -120 0
+134000 - 0 0 0 -120
+134500 -
+135000 snap car.free.set
+140200 A
+143200 A 140 0
+147700 snap car.free.turn
+148200 -
+149700 ZL+ZR
+151200 -
+152700 ZL
+153700 -
+156200 vehcam 2                 # car, free for turrets only
+156300 vehicle admiral 1700,-2494 270
+159200 - 0 0 -120 0
+160000 - 0 0 0 -120
+160500 -
+161000 snap car.tank.set
+166200 A
+169200 A 140 0
+173700 snap car.tank.turn
+174200 -
+175700 ZL+ZR
+177200 -
+178700 ZL
+179700 -
+182200 vehcam 0                 # motorcycle, automatic
+182300 vehicle nrg500 1700,-2494 270
+185200 - 0 0 -120 0
+186000 - 0 0 0 -120
+186500 -
+187000 snap bike.auto.set
+192200 A
+195200 A 140 0
+199700 snap bike.auto.turn
+200200 -
+201700 ZL+ZR
+203200 -
+204700 ZL
+205700 -
+208200 vehcam 1                 # motorcycle, free
+208300 vehicle nrg500 1700,-2494 270
+211200 - 0 0 -120 0
+212000 - 0 0 0 -120
+212500 -
+213000 snap bike.free.set
+218200 A
+221200 A 140 0
+225700 snap bike.free.turn
+226200 -
+227700 ZL+ZR
+229200 -
+230700 ZL
+231700 -
+234200 vehcam 0                 # helicopter, automatic
+234300 vehicle maverick 1700,-2494,60 270 10
+234400 A
+237200 A 0 0 -120 0
+238000 A 0 0 0 -120
+238500 A
+239000 snap heli.auto.set
+244200 A 0 100
+247200 A 120 60
+251700 snap heli.auto.turn
+252200 A
+253700 A+ZL+ZR
+255200 A
+258200 vehcam 1                 # helicopter, free
+258300 vehicle maverick 1700,-2494,60 270 10
+258400 A
+261200 A 0 0 -120 0
+262000 A 0 0 0 -120
+262500 A
+263000 snap heli.free.set
+268200 A 0 100
+271200 A 120 60
+275700 snap heli.free.turn
+276200 A
+277700 A+ZL+ZR
+279200 A
+282200 quit

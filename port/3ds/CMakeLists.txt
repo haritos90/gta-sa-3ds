@@ -372,6 +372,7 @@ add_library(gtasa_platform OBJECT
   source/gpu_release_3ds.cpp
   source/gamma_3ds.cpp
   source/gyro_3ds.cpp
+  source/free_camera_3ds.cpp
   source/suspend_3ds.cpp
   source/stream_failure_3ds.cpp
   source/coll_lines_3ds.cpp

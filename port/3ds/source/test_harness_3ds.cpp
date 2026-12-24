@@ -18,6 +18,7 @@
 #include "draw_distance_3ds.h"
 #include "draw_passes_3ds.h"
 #include "frame_limit_3ds.h"
+#include "free_camera_3ds.h"
 #include "fs_objects_3ds.h"
 #include "frontend_3ds.h"
 #include "fx_fill_3ds.h"
@@ -471,6 +472,12 @@ bool testGyroAimWatch;
 int testGyroAimSavedMode;
 uint32 testGyroAimLogged;
 const uint32 GYRO_AIM_LOG_MS = 500;
+// Camera settings for the run, and the last line about the view.
+bool testViewWatch;
+int testVehicleCameraSaved;
+int testFootCameraSaved;
+uint32 testViewLogged;
+const uint32 VIEW_LOG_MS = 500;
 // Scripted aim on foot by motion sensor:
 // - target kind, the point, the person followed with his health, and the fastest turn
 // - present turn rates in degrees per second, and the time a new target may be taken
@@ -953,6 +960,16 @@ void TestInputGyroAimClear()
     testGyroAimWatch = false;
 }
 
+// Give the player's camera settings back.
+void TestInputViewClear()
+{
+    if (testViewWatch) {
+        PortVehicleCameraSet(testVehicleCameraSaved);
+        PortFootCameraSet(testFootCameraSaved);
+    }
+    testViewWatch = false;
+}
+
 void TestInputLoad()
 {
     TestInputLocalLightClear();
@@ -984,6 +1001,7 @@ void TestInputLoad()
     testLockPed = NULL;
     testLockWatch = false;
     testGyroAimWatch = false;
+    testViewWatch = false;
     TestInputAimGyroClear();
     static char text[PORT3DS_SCRIPT_MAX_TEXT];
     int length = PortReadTestInputScript(text, sizeof(text));
@@ -4165,7 +4183,7 @@ void TestInputLockTest(CPlayerPed *ped, int level)
 
     testLockSavedMode = PortGyroGetMode();
     testLockSavedBreak = PortGyroGetLockBreak();
-    PortGyroSetMode(PORT_GYRO_AIMING);
+    PortGyroSetMode(PORT_GYRO_FOOT_AND_TURRETS);
     PortGyroSetLockBreak(level);
     testLockWatch = true;
     testLockHeld = false;
@@ -4208,14 +4226,16 @@ void TestInputLockLog(CPlayerPed *ped)
 }
 
 // Switch gyro aiming for this run only and start logging the gun.
-void TestInputGyroAim(bool on)
+void TestInputGyroAim(int mode)
 {
     if (!testGyroAimWatch)
         testGyroAimSavedMode = PortGyroGetMode();
     testGyroAimWatch = true;
     testGyroAimLogged = CTimer::GetTimeInMilliseconds();
-    PortGyroSetMode(on ? PORT_GYRO_AIMING : PORT_GYRO_OFF);
-    PortDiagEvent("test input: gyroaim", on ? "1" : "0");
+    PortGyroSetMode(mode);
+    char detail[8];
+    snprintf(detail, sizeof(detail), "%d", mode);
+    PortDiagEvent("test input: gyroaim", detail);
 }
 
 // Log the player's vehicle, its gun and the camera in degrees:
@@ -4235,6 +4255,63 @@ void TestInputGyroAimLog()
              car->GunElevation * 180.0f / PI, atan2f(-camera.Front.x, camera.Front.y) * 180.0f / PI,
              asinf(MAX(-1.0f, MIN(1.0f, camera.Front.z))) * 180.0f / PI, vehicle->GetHeading() * 180.0f / PI);
     PortDiagEvent("test input: gun", detail);
+}
+
+// Start logging the view, and remember the player's camera settings at the first switch.
+void TestInputViewStart()
+{
+    if (!testViewWatch) {
+        testVehicleCameraSaved = PortVehicleCameraGet();
+        testFootCameraSaved = PortFootCameraGet();
+    }
+    testViewWatch = true;
+    testViewLogged = CTimer::GetTimeInMilliseconds();
+}
+
+// Switch the vehicle camera for this run only.
+void TestInputVehicleCamera(int value)
+{
+    TestInputViewStart();
+    PortVehicleCameraSet(value);
+    char detail[8];
+    snprintf(detail, sizeof(detail), "%d", value);
+    PortDiagEvent("test input: vehcam", detail);
+}
+
+// Switch the camera on foot for this run only.
+void TestInputFootCamera(int value)
+{
+    TestInputViewStart();
+    PortFootCameraSet(value);
+    PortDiagEvent("test input: footcam", value ? "1" : "0");
+}
+
+// Log the view, the body below it and a gun in degrees, all as directions in the world.
+void TestInputViewLog(CPlayerPed *ped)
+{
+    const uint32 now = CTimer::GetTimeInMilliseconds();
+    if (now - testViewLogged < VIEW_LOG_MS)
+        return;
+    testViewLogged = now;
+    CVehicle *vehicle = FindPlayerVehicle();
+    CPhysical *body = vehicle ? (CPhysical *)vehicle : (CPhysical *)ped;
+    const CCam &camera = TheCamera.Cams[TheCamera.ActiveCam];
+    const float heading = body->GetHeading();
+    float gun = heading, elevation = 0.0f;
+    if (vehicle && vehicle->GetBaseVehicleType() == VEHICLE_TYPE_CAR) {
+        gun += ((CAutomobile *)vehicle)->GunOrientation;
+        elevation = ((CAutomobile *)vehicle)->GunElevation;
+    }
+    const CVector &at = body->GetPosition();
+    char detail[200];
+    snprintf(detail, sizeof(detail),
+             "model=%d vehcam=%d footcam=%d mode=%d view=%.2f,%.2f body=%.2f gun=%.2f,%.2f away=%.2f speed=%.1f at %.0f,%.0f,%.0f",
+             (int)body->GetModelIndex(), PortVehicleCameraGet(), PortFootCameraGet(), (int)camera.Mode,
+             atan2f(-camera.Front.x, camera.Front.y) * 180.0f / PI,
+             asinf(MAX(-1.0f, MIN(1.0f, camera.Front.z))) * 180.0f / PI, heading * 180.0f / PI,
+             atan2f(sinf(gun), cosf(gun)) * 180.0f / PI, elevation * 180.0f / PI,
+             (camera.Source - at).Magnitude(), body->GetMoveSpeed().Magnitude() * 50.0f, at.x, at.y, at.z);
+    PortDiagEvent("test input: view", detail);
 }
 
 // Log one followed car with its driver's response and the player's vehicle:
@@ -5460,11 +5537,21 @@ void TestInputCommandUpdate()
             snprintf(detail, sizeof(detail), "%d %d %d", step.args[0], step.args[1], step.args[2]);
             PortDiagEvent("test input: gyrorate", detail);
             break;
+        case PORT3DS_SCRIPT_GYRO_SENSOR:
+            PortGyroInjectSilence(step.args[0] == 0);
+            PortDiagEvent("test input: gyrosensor", step.args[0] != 0 ? "1" : "0");
+            break;
         case PORT3DS_SCRIPT_LOCK_TEST:
             TestInputLockTest(ped, step.args[0]);
             break;
         case PORT3DS_SCRIPT_GYRO_AIM:
-            TestInputGyroAim(step.args[0] != 0);
+            TestInputGyroAim(step.args[0]);
+            break;
+        case PORT3DS_SCRIPT_VEHICLE_CAMERA:
+            TestInputVehicleCamera(step.args[0]);
+            break;
+        case PORT3DS_SCRIPT_FOOT_CAMERA:
+            TestInputFootCamera(step.args[0]);
             break;
         case PORT3DS_SCRIPT_AIM_GYRO:
             TestInputAimGyro(step);
@@ -5521,6 +5608,7 @@ void TestInputCommandUpdate()
             TestInputLockClear();
             TestInputAimGyroClear();
             TestInputGyroAimClear();
+            TestInputViewClear();
             TestInputEnexReset();
             testIm2DLines = false;
             TestInputPostFxReset();
@@ -5652,6 +5740,8 @@ void TestInputCommandUpdate()
         TestInputLockLog(ped);
     if (testGyroAimWatch)
         TestInputGyroAimLog();
+    if (testViewWatch && ped)
+        TestInputViewLog(ped);
     if (testDriversWatch)
         TestInputDriverWatch();
     if (!testInputHold) {
