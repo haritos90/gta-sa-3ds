@@ -78,6 +78,7 @@ enum
     SCR_3DS_STICK_MAP,
     SCR_3DS_BUTTON_MAP,
     SCR_3DS_CHEATS,
+    SCR_3DS_GYRO,
 #endif
     NUM_MENU_SCREENS,  // real name unknown: the tables' size
 };

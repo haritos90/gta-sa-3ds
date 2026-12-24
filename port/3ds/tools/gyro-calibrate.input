@@ -1,0 +1,189 @@
+# Test input script: the guided gyro calibration, step by step, in both widths of the top screen.
+# Use: emulator-run.py --until-control --hold 200 --hold-until "clean exit"
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
+# Times are script milliseconds after the player-control marker.
+# gyrorate stands for a movement of the console; the emulator's own sensor is always at rest.
+# Log: "gyro calibration" lines give each measurement's outcome and figures.
+0      name gyrocal
+1      top2d 0
+1000   START                    # pause menu
+1150   -
+2300   DDOWN
+2450   -
+2800   DDOWN
+2950   -
+3300   DDOWN
+3450   -
+3800   DDOWN
+3950   -
+4300   DDOWN
+4450   -
+4800   A                        # Options
+4950   -
+5800   A                        # Controller Setup
+5950   -
+6600   DDOWN
+6750   -
+7100   DDOWN
+7250   -
+7600   DDOWN
+7750   -
+8100   A                        # Joypad Settings
+8250   -
+8900   DDOWN
+9050   -
+9400   DDOWN
+9550   -
+9900   DDOWN
+10050  -
+10400  DDOWN
+10550  -
+10900  DDOWN
+11050  -
+11400  DDOWN
+11550  -
+11900  DDOWN
+12050  -
+12400  snap c.row.400
+14900  A                        # open the calibration
+15050  -
+15900  snap c.prepare.400
+18400  A                        # start: three seconds of countdown
+18550  -
+19100  snap c.ready.400
+22500  snap c.measure.400
+23500  gyrorate 0 15 26         # the console is moved
+23800  gyrorate 0 0 0
+24300  snap c.moved.400       # measures again by itself afterwards
+34000  snap c.done.400        # the dot rests
+36500  gyrorate -8 10 17        # the dot follows a turn to the left and up
+37300  gyrorate 0 0 0
+37800  snap c.dot.400
+40300  DDOWN
+40450  -
+40800  A                        # centre the dot
+40950  -
+41500  snap c.centred.400
+44000  DDOWN
+44150  -
+44500  A                        # repeat
+44650  -
+45500  A                        # start, then move the console in every attempt
+45650  -
+48500  gyrorate 0 15 26
+48900  gyrorate 0 0 0
+49300  gyrorate 0 15 26
+49700  gyrorate 0 0 0
+50100  gyrorate 0 15 26
+50500  gyrorate 0 0 0
+50900  gyrorate 0 15 26
+51300  gyrorate 0 0 0
+51700  gyrorate 0 15 26
+52100  gyrorate 0 0 0
+52500  gyrorate 0 15 26
+52900  gyrorate 0 0 0
+53300  gyrorate 0 15 26
+53700  gyrorate 0 0 0
+54100  gyrorate 0 15 26
+54500  gyrorate 0 0 0
+54900  gyrorate 0 15 26
+55300  gyrorate 0 0 0
+55700  gyrorate 0 15 26
+56100  gyrorate 0 0 0
+56500  gyrorate 0 15 26
+56900  gyrorate 0 0 0
+57300  gyrorate 0 15 26
+57700  gyrorate 0 0 0
+58100  gyrorate 0 15 26
+58500  gyrorate 0 0 0
+58900  gyrorate 0 15 26
+59300  gyrorate 0 0 0
+59700  gyrorate 0 15 26
+60100  gyrorate 0 0 0
+60500  gyrorate 0 15 26
+60900  gyrorate 0 0 0
+61300  snap c.gaveup.400
+63800  gyrosensor 0             # the sensor stops answering
+64000  A                        # try again
+64150  -
+67500  snap c.nosensor.400
+70000  gyrosensor 1
+70200  A                        # back to Joypad Settings
+70350  -
+71200  top2d 2
+71700  snap c.row.800
+74200  A                        # open the calibration
+74350  -
+75200  snap c.prepare.800
+77700  A                        # start: three seconds of countdown
+77850  -
+78400  snap c.ready.800
+81800  snap c.measure.800
+82800  gyrorate 0 15 26         # the console is moved
+83100  gyrorate 0 0 0
+83600  snap c.moved.800       # measures again by itself afterwards
+93300  snap c.done.800        # the dot rests
+95800  gyrorate -8 10 17        # the dot follows a turn to the left and up
+96600  gyrorate 0 0 0
+97100  snap c.dot.800
+99600  DDOWN
+99750  -
+100100 A                        # centre the dot
+100250 -
+100800 snap c.centred.800
+103300 DDOWN
+103450 -
+103800 A                        # repeat
+103950 -
+104800 A
+104950 -
+107800 gyrorate 0 15 26
+108200 gyrorate 0 0 0
+108600 gyrorate 0 15 26
+109000 gyrorate 0 0 0
+109400 gyrorate 0 15 26
+109800 gyrorate 0 0 0
+110200 gyrorate 0 15 26
+110600 gyrorate 0 0 0
+111000 gyrorate 0 15 26
+111400 gyrorate 0 0 0
+111800 gyrorate 0 15 26
+112200 gyrorate 0 0 0
+112600 gyrorate 0 15 26
+113000 gyrorate 0 0 0
+113400 gyrorate 0 15 26
+113800 gyrorate 0 0 0
+114200 gyrorate 0 15 26
+114600 gyrorate 0 0 0
+115000 gyrorate 0 15 26
+115400 gyrorate 0 0 0
+115800 gyrorate 0 15 26
+116200 gyrorate 0 0 0
+116600 gyrorate 0 15 26
+117000 gyrorate 0 0 0
+117400 gyrorate 0 15 26
+117800 gyrorate 0 0 0
+118200 gyrorate 0 15 26
+118600 gyrorate 0 0 0
+119000 gyrorate 0 15 26
+119400 gyrorate 0 0 0
+119800 gyrorate 0 15 26
+120200 gyrorate 0 0 0
+120600 snap c.gaveup.800
+123100 gyrosensor 0
+123300 A
+123450 -
+126800 snap c.nosensor.800
+129300 gyrosensor 1
+129500 B
+129650 -
+130500 A                        # open, start, and leave the menu during the countdown
+130650 -
+131500 A
+131650 -
+132500 START
+132650 -
+135500 START                    # the next visit starts at the first step again
+135650 -
+137000 top2d 0
+137500 quit

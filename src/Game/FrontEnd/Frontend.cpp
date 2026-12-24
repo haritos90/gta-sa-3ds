@@ -507,6 +507,7 @@ void CMenuManager::DrawBackground()
 #ifdef PLATFORM_3DS
     case SCR_3DS_BUTTON_MAP:
     case SCR_3DS_STICK_MAP:
+    case SCR_3DS_GYRO:
 #endif
         backgroundToDraw = 0;
         break;
@@ -620,6 +621,9 @@ void CMenuManager::DrawBackground()
         break;
     case SCR_3DS_BUTTON_MAP:
         DrawButtonMapScreen();
+        break;
+    case SCR_3DS_GYRO:
+        DrawGyroScreen();
         break;
 #endif
     default:
@@ -2505,6 +2509,11 @@ void CMenuManager::ProcessUserInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8 Ente
     if (CurrentScreen == SCR_3DS_BUTTON_MAP)
     {
         ProcessButtonMapInput(GoDownMenu, GoUpMenu, EnterMenuOption, GoBackOneMenu);
+        return;
+    }
+    if (CurrentScreen == SCR_3DS_GYRO)
+    {
+        ProcessGyroScreenInput(GoDownMenu, GoUpMenu, EnterMenuOption, GoBackOneMenu);
         return;
     }
 #endif

@@ -137,6 +137,14 @@ enum PortBottomMenuItemId {
     PORT_MENU_ITEM_CTRL_GYRO_SENS,
     PORT_MENU_ITEM_CTRL_GYRO_LOCK_BREAK,
     PORT_MENU_ITEM_CTRL_GYRO_CALIBRATE,
+    // One card for each step of the calibration, in the order of the steps.
+    PORT_MENU_ITEM_GYRO_PREPARE,
+    PORT_MENU_ITEM_GYRO_READY,
+    PORT_MENU_ITEM_GYRO_MEASURE,
+    PORT_MENU_ITEM_GYRO_MOVED,
+    PORT_MENU_ITEM_GYRO_GAVE_UP,
+    PORT_MENU_ITEM_GYRO_DONE,
+    PORT_MENU_ITEM_GYRO_NO_SENSOR,
     PORT_MENU_ITEM_CTRL_BUTTON_MAP,
     PORT_MENU_ITEM_CTRL_STICK_MAP,
     PORT_MENU_ITEM_CTRL_BUTTON_ROW,
@@ -436,6 +444,8 @@ void PortBottomApplyActiveNorthClearance(const PortBottomRect &viewport, float b
 
 void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, bool customBranding,
                                   PortBottomMenuDescription *outDesc);
+// Card of a gyroscope calibration step, or none while the calibration is closed.
+PortBottomMenuItemId PortBottomGyroStepItem(int step);
 const char *PortBottomMenuBadgeLabel(PortBottomMenuBadge badge);
 int PortBottomWrapText(const char *text, int maxCharsPerLine, int maxLines, char *outLines, int lineStride);
 

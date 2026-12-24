@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "gyro_3ds.h"
+
 namespace {
 
 const float ZOOM_PRESETS[] = {120.0f, 180.0f, 260.0f, 380.0f, 560.0f, 900.0f};
@@ -1318,6 +1320,13 @@ void PortBottomApplyActiveNorthClearance(const PortBottomRect &viewport, float b
                                  outAlpha);
 }
 
+PortBottomMenuItemId PortBottomGyroStepItem(int step)
+{
+    if (step < PORT_GYRO_CALIBRATION_PREPARE || step > PORT_GYRO_CALIBRATION_NO_SENSOR)
+        return PORT_MENU_ITEM_NONE;
+    return (PortBottomMenuItemId)(PORT_MENU_ITEM_GYRO_PREPARE + step - PORT_GYRO_CALIBRATION_PREPARE);
+}
+
 const char *PortBottomMenuBadgeLabel(PortBottomMenuBadge badge)
 {
     switch (badge) {
@@ -1709,7 +1718,42 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_CTRL_GYRO_CALIBRATE:
         outDesc->screenTitle = "JOYPAD SETTINGS";
         outDesc->optionTitle = "CALIBRATE GYRO";
-        outDesc->body = "Stops aim drift. Lay the console on a table, press A, and do not touch it for three seconds. Repeat if it reports movement.";
+        outDesc->body = "Stops the aim from drifting. Opens a guide that measures the console at rest on a table, then shows a dot to test the result.";
+        break;
+    case PORT_MENU_ITEM_GYRO_PREPARE:
+        outDesc->screenTitle = "CALIBRATE GYRO";
+        outDesc->optionTitle = "PUT IT DOWN";
+        outDesc->body = "Stops the aim from drifting. Lay the console on a firm table with the lid open. It then needs a few seconds in which nobody touches it.";
+        break;
+    case PORT_MENU_ITEM_GYRO_READY:
+        outDesc->screenTitle = "CALIBRATE GYRO";
+        outDesc->optionTitle = "HANDS OFF";
+        outDesc->body = "The countdown gives the console time to come to rest after the button press.";
+        break;
+    case PORT_MENU_ITEM_GYRO_MEASURE:
+        outDesc->screenTitle = "CALIBRATE GYRO";
+        outDesc->optionTitle = "MEASURING";
+        outDesc->body = "It takes three seconds, or six when much has changed. A light touch or a knock on the table counts as movement.";
+        break;
+    case PORT_MENU_ITEM_GYRO_MOVED:
+        outDesc->screenTitle = "CALIBRATE GYRO";
+        outDesc->optionTitle = "IT MOVED";
+        outDesc->body = "Nothing is lost. The earlier calibration stays in use until a measurement is complete.";
+        break;
+    case PORT_MENU_ITEM_GYRO_GAVE_UP:
+        outDesc->screenTitle = "CALIBRATE GYRO";
+        outDesc->optionTitle = "IT KEEPS MOVING";
+        outDesc->body = "The earlier calibration is still in use. A lap, a bed, or a sofa is too soft, and steps or typing can shake a table.";
+        break;
+    case PORT_MENU_ITEM_GYRO_DONE:
+        outDesc->screenTitle = "CALIBRATE GYRO";
+        outDesc->optionTitle = "DONE";
+        outDesc->body = "The new calibration is saved and in use.\nFinish: go back.\nCentre Dot: put the dot in the middle.\nRepeat: measure once more.";
+        break;
+    case PORT_MENU_ITEM_GYRO_NO_SENSOR:
+        outDesc->screenTitle = "CALIBRATE GYRO";
+        outDesc->optionTitle = "NO SIGNAL";
+        outDesc->body = "The earlier calibration and all settings are unchanged. Aiming with the sticks works as before.";
         break;
     case PORT_MENU_ITEM_CTRL_BUTTON_MAP:
         outDesc->screenTitle = "CONTROLLER SETUP";

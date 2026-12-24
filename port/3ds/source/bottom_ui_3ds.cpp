@@ -9,6 +9,7 @@
 #include "bottom_ui_3ds.h"
 #include "cheat_keyboard_3ds.h"
 #include "frontend_3ds.h"
+#include "gyro_3ds.h"
 #include "pool_ui_3ds.h"
 #include "render_3ds.h"
 #include "ui_typography_3ds.h"
@@ -2163,6 +2164,8 @@ const char *ScreenHeaderFallback(int screen)
         return "BUTTON MAPPING";
     case SCR_3DS_STICK_MAP:
         return "STICK MAPPING";
+    case SCR_3DS_GYRO:
+        return "CALIBRATE GYRO";
     case SCR_GAME:
         return "GAME";
     case SCR_LOADGAME:
@@ -2212,6 +2215,8 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return PORT_MENU_ITEM_CTRL_REDEFINE_LIST;
     if (screen == SCR_3DS_BUTTON_MAP)
         return PORT_MENU_ITEM_CTRL_BUTTON_ROW;
+    if (screen == SCR_3DS_GYRO)
+        return PortBottomGyroStepItem(PortGyroCalibrationStep());
 
     if (screen == SCR_NEWGAME || screen == SCR_LOADMISSION || screen == SCR_SURETOLOAD || screen == SCR_SURETODELETE ||
         screen == SCR_SAVEGAMEPROCEED || screen == SCR_DEFAULT_DISPLAY || screen == SCR_DEFAULT_GRAPHICS ||

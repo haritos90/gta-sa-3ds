@@ -102,6 +102,8 @@ void PortFrontendResetGraphicsDefaults();
 void PortFrontendResetControlsDefaults();
 // Write the learned gyroscope bias to sa.ini when it is due; a write blocks for the SD card.
 void PortFrontendStoreGyroBias();
+// Ends the gyroscope calibration as soon as its screen is no longer the one shown.
+void PortFrontendSyncGyroCalibration(bool inMenu);
 bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper);
 // Print the build version in the bottom-left corner of the main menu.
 void PortFrontendDrawVersionLabel(CMenuManager *menu);

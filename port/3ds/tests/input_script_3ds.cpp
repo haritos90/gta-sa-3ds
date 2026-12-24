@@ -1357,14 +1357,16 @@ static void CheckGyroRateAndLockTest()
         CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
 }
 
-// Verify the gyro aiming switch takes each of the three modes.
+// Verify the gyro aiming switch takes each of the three modes, and the sensor switch zero or one.
 static void CheckGyroAim()
 {
-    CHECK(Port3dsParseInputScript("0 gyroaim 1\n10 GYROAIM 0\n20 gyroaim 2\n", &script) == 0);
+    CHECK(Port3dsParseInputScript("0 gyroaim 1\n10 GYROAIM 0\n20 gyroaim 2\n30 gyrosensor 0\n", &script) == 0);
     CHECK(script.steps[0].command == PORT3DS_SCRIPT_GYRO_AIM && script.steps[0].args[0] == 1);
     CHECK(script.steps[1].command == PORT3DS_SCRIPT_GYRO_AIM && script.steps[1].args[0] == 0);
     CHECK(script.steps[2].command == PORT3DS_SCRIPT_GYRO_AIM && script.steps[2].args[0] == 2);
-    static const char *const bad[] = {"0 gyroaim", "0 gyroaim 3", "0 gyroaim -1", "0 gyroaim on", "0 gyroaim 1 1"};
+    CHECK(script.steps[3].command == PORT3DS_SCRIPT_GYRO_SENSOR && script.steps[3].args[0] == 0);
+    static const char *const bad[] = {"0 gyroaim",    "0 gyroaim 3",   "0 gyroaim -1",  "0 gyroaim on",
+                                      "0 gyroaim 1 1", "0 gyrosensor", "0 gyrosensor 2"};
     for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
         CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
 }

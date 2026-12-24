@@ -190,6 +190,7 @@ const CommandName commandNames[] = {
     {"molotov", PORT3DS_SCRIPT_MOLOTOV}, {"place", PORT3DS_SCRIPT_PLACE},
     {"flameshare", PORT3DS_SCRIPT_FLAME_SHARE}, {"carfires", PORT3DS_SCRIPT_CAR_FIRES},
     {"gyrorate", PORT3DS_SCRIPT_GYRO_RATE}, {"locktest", PORT3DS_SCRIPT_LOCK_TEST},
+    {"gyrosensor", PORT3DS_SCRIPT_GYRO_SENSOR},
     {"maproads", PORT3DS_SCRIPT_MAP_ROADS}, {"mapupscale", PORT3DS_SCRIPT_MAP_UPSCALE},
     {"cutscenes", PORT3DS_SCRIPT_CUTSCENES},
     {"loadsave", PORT3DS_SCRIPT_LOAD_SAVE},
@@ -981,6 +982,7 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
             return false;
         break;
     case PORT3DS_SCRIPT_CUTSCENES:
+    case PORT3DS_SCRIPT_GYRO_SENSOR:
     case PORT3DS_SCRIPT_DOORS:
     case PORT3DS_SCRIPT_DRIVERS:
         if (count != 1 || !ParseNumber(fields[0], 0, 1, &value[0]))

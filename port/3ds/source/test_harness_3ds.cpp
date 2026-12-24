@@ -5444,6 +5444,10 @@ void TestInputCommandUpdate()
             snprintf(detail, sizeof(detail), "%d %d %d", step.args[0], step.args[1], step.args[2]);
             PortDiagEvent("test input: gyrorate", detail);
             break;
+        case PORT3DS_SCRIPT_GYRO_SENSOR:
+            PortGyroInjectSilence(step.args[0] == 0);
+            PortDiagEvent("test input: gyrosensor", step.args[0] != 0 ? "1" : "0");
+            break;
         case PORT3DS_SCRIPT_LOCK_TEST:
             TestInputLockTest(ped, step.args[0]);
             break;

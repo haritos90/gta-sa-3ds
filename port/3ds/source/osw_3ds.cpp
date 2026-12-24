@@ -868,6 +868,7 @@ void MessageLoop()
 
     // Keep gyroscope hardware powered only during active unpaused gameplay.
     const bool gyroGameplay = inGameplay && !CTimer::m_UserPause && !CTimer::m_CodePause;
+    PortFrontendSyncGyroCalibration(inMenu);
     PortGyroSyncActive(gyroGameplay);
     PortGyroSample();
     // A settings write takes several frames, which only a menu can hide.

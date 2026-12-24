@@ -1227,46 +1227,149 @@ void MenuFrames(Hand *hand, float seconds, float yawDps)
     }
 }
 
-void TestCalibration()
+// Runs the open calibration in a menu until the given step shows or the time is over.
+bool ReachStep(Hand *hand, int step, float seconds, float yawDps)
+{
+    const int frames = (int)(seconds / hand->frameSec + 0.5f);
+    for (int i = 0; i < frames && PortGyroCalibrationStep() != step; i++)
+        MenuFrames(hand, hand->frameSec, yawDps);
+    return PortGyroCalibrationStep() == step;
+}
+
+// Opens the calibration and starts it from its first step.
+void BeginCalibration()
+{
+    PortGyroCalibrationOpen();
+    PortGyroCalibrationStart();
+}
+
+bool SensorsOff(const Hand &hand)
+{
+    return hand.backend.enableCalls == hand.backend.disableCalls &&
+           hand.backend.accelEnableCalls == hand.backend.accelDisableCalls;
+}
+
+// The steps from the first screen to the dot, with the sensors on only while they are needed.
+void TestCalibrationSteps()
 {
     Hand hand;
     float bias[3];
-
-    // At rest in a menu the sensors run for about three seconds, then the value is stored at once.
     for (int mode = PORT_GYRO_OFF; mode <= PORT_GYRO_ON_FOOT; mode++) {
         StartHand(&hand, 58, -58, 58, 0.1f);
         PortGyroSetMode(mode);
         MenuFrames(&hand, 1.0f, 0.0f);
-        CHECK(hand.backend.enableCalls == 0 && PortGyroCalibrationResult() == PORT_GYRO_CALIBRATION_IDLE);
-        PortGyroCalibrateStart();
+        PortGyroCalibrationStart();
+        CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_CLOSED);
+        PortGyroCalibrationOpen();
+        MenuFrames(&hand, 5.0f, 0.0f);
+        CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_PREPARE);
+        CHECK(hand.backend.enableCalls == 0);
+
+        // The countdown shows three, two, one, and forgives the shake of the button press.
+        PortGyroCalibrationStart();
+        CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_READY && PortGyroCalibrationCountdown() == 3);
         CHECK(hand.backend.enableCalls == 1 && hand.backend.accelEnableCalls == 1);
-        MenuFrames(&hand, 2.5f, 0.0f);
-        CHECK(PortGyroCalibrationResult() == PORT_GYRO_CALIBRATION_RUNNING);
-        CHECK(!PortGyroTakeBiasToStore(bias));
+        MenuFrames(&hand, 1.5f, 20.0f);
+        CHECK(PortGyroCalibrationCountdown() == 2);
         MenuFrames(&hand, 1.0f, 0.0f);
-        CHECK(PortGyroCalibrationResult() == PORT_GYRO_CALIBRATION_DONE);
-        CHECK(hand.backend.disableCalls == 1 && hand.backend.accelDisableCalls == 1);
+        CHECK(PortGyroCalibrationCountdown() == 1 && PortGyroCalibrationProgress() == 0.0f);
+        CHECK(ReachStep(&hand, PORT_GYRO_CALIBRATION_MEASURE, 1.0f, 0.0f));
+        CHECK(PortGyroCalibrationCountdown() == 0);
+
+        // The first offset is far from the unset bias, so the bar fills over six seconds.
+        float progress = 0.0f;
+        for (int i = 0; i < 170; i++) {
+            MenuFrames(&hand, hand.frameSec, 0.0f);
+            CHECK(PortGyroCalibrationProgress() >= progress && PortGyroCalibrationProgress() <= 1.0f);
+            progress = PortGyroCalibrationProgress();
+        }
+        CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_MEASURE && progress > 0.8f);
+        CHECK(!PortGyroTakeBiasToStore(bias));
+        CHECK(ReachStep(&hand, PORT_GYRO_CALIBRATION_DONE, 1.0f, 0.0f));
         CHECK(PortGyroTakeBiasToStore(bias) && BiasNear(hand, bias, 0.05f));
         CHECK(!PortGyroTakeBiasToStore(bias));
-        CHECK(PortGyroGetMode() == mode);
+        CHECK(PortGyroGetMode() == mode && PortGyroCalibrationProgress() == 1.0f);
+        CHECK(hand.backend.enableCalls == 1 && hand.backend.disableCalls == 0);
 
-        // The result stays on the menu until play resumes.
-        MenuFrames(&hand, 5.0f, 0.0f);
-        CHECK(PortGyroCalibrationResult() == PORT_GYRO_CALIBRATION_DONE && hand.backend.enableCalls == 1);
-        PortGyroSyncActive(true);
-        CHECK(PortGyroCalibrationResult() == PORT_GYRO_CALIBRATION_IDLE);
+        // Leaving turns the sensors off again, and the next aim holds still at once.
+        PortGyroCalibrationClose();
+        CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_CLOSED && SensorsOff(hand));
+        MenuFrames(&hand, 1.0f, 0.0f);
+        CHECK(SensorsOff(hand) && hand.backend.enableCalls == 1);
     }
-
-    // The new value holds in the very next aim.
     Turn(&hand, 0.2f, 0.0f, 0.0f, true);
     Turn(&hand, 5.0f, 0.0f, 0.0f, true);
     CHECK(fabsf(hand.yawDeg) < 0.05f && fabsf(hand.pitchDeg) < 0.05f);
 
-    // A turn, a knock, an unsteady hand, or a tilt is rejected and leaves the old bias in place.
+    // Close to the known bias three seconds are enough.
+    BeginCalibration();
+    CHECK(ReachStep(&hand, PORT_GYRO_CALIBRATION_MEASURE, 3.5f, 0.0f));
+    MenuFrames(&hand, 2.8f, 0.0f);
+    CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_MEASURE);
+    CHECK(ReachStep(&hand, PORT_GYRO_CALIBRATION_DONE, 0.6f, 0.0f));
+    PortGyroCalibrationClose();
+}
+
+// The dot rests with the console, follows its turns, and never changes the measured bias.
+void TestCalibrationDot()
+{
+    Hand hand;
+    float bias[3];
+    float left = 1.0f;
+    float up = 1.0f;
+    StartHand(&hand, 58, -58, 58, 0.2f);
+    BeginCalibration();
+    CHECK(ReachStep(&hand, PORT_GYRO_CALIBRATION_DONE, 12.0f, 0.0f));
+    CHECK(PortGyroTakeBiasToStore(bias));
+    MenuFrames(&hand, 30.0f, 0.0f);
+    PortGyroCalibrationDot(&left, &up);
+    CHECK(fabsf(left) < 0.2f * kDegToRad && fabsf(up) < 0.2f * kDegToRad);
+    MenuFrames(&hand, 0.5f, 30.0f);
+    PortGyroCalibrationDot(&left, &up);
+    CHECK(Near(left / kDegToRad, 15.0f, 1.0f) && fabsf(up / kDegToRad) < 1.5f);
+    MenuFrames(&hand, 0.5f, -30.0f);
+    PortGyroCalibrationDot(&left, &up);
+    CHECK(fabsf(left / kDegToRad) < 0.5f);
+
+    // A slow steady pan does not become the new rest.
+    MenuFrames(&hand, 20.0f, 1.5f);
+    PortGyroCalibrationDot(&left, &up);
+    CHECK(left > 5.0f * kDegToRad);
+    PortGyroCalibrationCentreDot();
+    PortGyroCalibrationDot(&left, &up);
+    CHECK(left == 0.0f && up == 0.0f);
+    MenuFrames(&hand, 10.0f, 0.0f);
+    PortGyroCalibrationDot(&left, &up);
+    CHECK(fabsf(left) < 0.2f * kDegToRad && fabsf(up) < 0.2f * kDegToRad);
+
+    // Closing the lid keeps the result; the dot starts from the middle again.
+    MenuFrames(&hand, 0.5f, 30.0f);
+    PortGyroSuspend();
+    CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_DONE && SensorsOff(hand));
+    PortGyroOnResumeFrame();
+    MenuFrames(&hand, 1.0f, 0.0f);
+    PortGyroCalibrationDot(&left, &up);
+    CHECK(fabsf(left) < 0.2f * kDegToRad && !SensorsOff(hand));
+
+    // Repeating goes back to the first step with the sensors off.
+    PortGyroCalibrationOpen();
+    CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_PREPARE && SensorsOff(hand));
+    PortGyroCalibrationClose();
+}
+
+// A movement restarts the measurement by itself, and only a row of them gives up.
+void TestCalibrationMovement()
+{
+    Hand hand;
+    float bias[3];
+    // A turn, a knock, an unsteady hand, and a tilt each spoil a measurement.
     for (int motion = 0; motion < 4; motion++) {
+        StartHand(&hand, 58, -58, 58, 0.1f);
         Learn(&hand, bias);
-        PortGyroCalibrateStart();
-        MenuFrames(&hand, 1.8f, 0.0f);
+        BeginCalibration();
+        CHECK(ReachStep(&hand, PORT_GYRO_CALIBRATION_MEASURE, 3.5f, 0.0f));
+        MenuFrames(&hand, 1.2f, 0.0f);
+        CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_MEASURE);
         if (motion == 0)
             MenuFrames(&hand, 0.5f, 3.0f);
         else if (motion == 1)
@@ -1275,46 +1378,192 @@ void TestCalibration()
             hand.tremorDps = 1.0f;
         else
             hand.backend.hwAccelY += 40;
-        MenuFrames(&hand, 3.0f, 0.0f);
-        CHECK(PortGyroCalibrationResult() == PORT_GYRO_CALIBRATION_MOVED);
-        CHECK(hand.backend.enableCalls == hand.backend.disableCalls);
-        CHECK(!PortGyroTakeBiasToStore(bias));
+        CHECK(ReachStep(&hand, PORT_GYRO_CALIBRATION_MOVED, 1.0f, 0.0f));
+        CHECK(PortGyroCalibrationProgress() == 0.0f && !PortGyroTakeBiasToStore(bias));
+
+        // Two seconds later it measures again from the start.
         hand.tremorDps = 0.1f;
-        Turn(&hand, 5.0f, 0.0f, 0.0f, true);
-        CHECK(fabsf(hand.yawDeg) < 0.1f && fabsf(hand.pitchDeg) < 0.1f);
+        MenuFrames(&hand, 1.8f, 0.0f);
+        CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_MOVED);
+        CHECK(ReachStep(&hand, PORT_GYRO_CALIBRATION_MEASURE, 0.4f, 0.0f));
+        CHECK(PortGyroCalibrationProgress() < 0.1f);
+        CHECK(ReachStep(&hand, PORT_GYRO_CALIBRATION_DONE, 3.5f, 0.0f));
+        CHECK(PortGyroTakeBiasToStore(bias) && BiasNear(hand, bias, 0.05f));
+        PortGyroCalibrationClose();
     }
 
-    // The press that starts it shakes the console, which the first second forgives.
+    // In a hand no measurement ends well; the fifth movement gives up and keeps the old bias.
     StartHand(&hand, 58, -58, 58, 0.1f);
-    PortGyroCalibrateStart();
-    MenuFrames(&hand, 0.5f, 20.0f);
-    MenuFrames(&hand, 3.0f, 0.0f);
-    CHECK(PortGyroCalibrationResult() == PORT_GYRO_CALIBRATION_DONE);
+    Learn(&hand, bias);
+    BeginCalibration();
+    hand.tremorDps = 0.77f;
+    int pauses = 0;
+    float seconds = 0.0f;
+    for (int step = PORT_GYRO_CALIBRATION_READY; step != PORT_GYRO_CALIBRATION_GAVE_UP && seconds < 40.0f;) {
+        MenuFrames(&hand, hand.frameSec, 0.0f);
+        seconds += hand.frameSec;
+        if (PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_MOVED && step != PORT_GYRO_CALIBRATION_MOVED)
+            pauses++;
+        step = PortGyroCalibrationStep();
+        CHECK(step != PORT_GYRO_CALIBRATION_DONE);
+    }
+    CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_GAVE_UP && pauses == 4);
+    CHECK(seconds > 10.0f && seconds < 25.0f);
+    MenuFrames(&hand, 5.0f, 0.0f);
+    CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_GAVE_UP && SensorsOff(hand));
+    CHECK(!PortGyroTakeBiasToStore(bias));
 
-    // It fails without a sensor or without samples, and leaving the menu or suspending ends it.
+    // Trying again counts the movements afresh.
+    hand.tremorDps = 0.1f;
+    PortGyroCalibrationStart();
+    CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_READY);
+    MenuFrames(&hand, 3.5f, 0.0f);
+    MenuFrames(&hand, 1.0f, 3.0f);
+    CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_MOVED);
+    CHECK(ReachStep(&hand, PORT_GYRO_CALIBRATION_DONE, 6.0f, 0.0f));
+    PortGyroCalibrationClose();
+}
+
+// A slowly turning console in a hand is never taken for one at rest.
+void TestCalibrationSlowTurn()
+{
+    // The steadiest tremor on record, at turns from very slow to plain.
+    static const float kTurns[] = {0.0f, 0.3f, 0.6f, 1.0f, 2.0f, 5.0f, 15.0f};
+    for (size_t i = 0; i < sizeof(kTurns) / sizeof(kTurns[0]); i++) {
+        for (unsigned seed = 1; seed <= 20; seed++) {
+            Hand hand;
+            StartHand(&hand, 58, -58, 58, 0.77f);
+            hand.seed = seed;
+            BeginCalibration();
+            CHECK(ReachStep(&hand, PORT_GYRO_CALIBRATION_GAVE_UP, 60.0f, kTurns[i]));
+        }
+    }
+
+    // Far below any recorded tremor, tilting by one degree per second still shows in gravity.
+    Hand hand;
+    StartHand(&hand, 58, -58, 58, 0.1f);
+    BeginCalibration();
+    int step = PORT_GYRO_CALIBRATION_READY;
+    for (int frame = 0; frame < 60 * 30 && step != PORT_GYRO_CALIBRATION_GAVE_UP; frame++) {
+        hand.backend.hwAccelY = (int)(512.0f * sinf((float)frame / 30.0f * kDegToRad));
+        MenuFrames(&hand, hand.frameSec, 1.0f);
+        step = PortGyroCalibrationStep();
+        CHECK(step != PORT_GYRO_CALIBRATION_DONE);
+    }
+    CHECK(step == PORT_GYRO_CALIBRATION_GAVE_UP);
+
+    // A table with ordinary noise passes at the first attempt.
+    int moved = 0;
+    for (unsigned seed = 1; seed <= 50; seed++) {
+        StartHand(&hand, 58, -58, 58, 0.25f);
+        hand.seed = seed;
+        BeginCalibration();
+        moved += ReachStep(&hand, PORT_GYRO_CALIBRATION_MOVED, 9.5f, 0.0f) ? 1 : 0;
+        CHECK(ReachStep(&hand, PORT_GYRO_CALIBRATION_DONE, 20.0f, 0.0f));
+    }
+    CHECK(moved == 0);
+}
+
+// Every way out of every step leaves the earlier bias and the sensors as they were.
+void TestCalibrationExits()
+{
+    static const int kSteps[] = {PORT_GYRO_CALIBRATION_PREPARE, PORT_GYRO_CALIBRATION_READY,
+                                 PORT_GYRO_CALIBRATION_MEASURE, PORT_GYRO_CALIBRATION_MOVED,
+                                 PORT_GYRO_CALIBRATION_GAVE_UP};
+    for (size_t i = 0; i < sizeof(kSteps) / sizeof(kSteps[0]); i++) {
+        for (int way = 0; way < 4; way++) {
+            Hand hand;
+            float bias[3];
+            const int target = kSteps[i];
+            StartHand(&hand, 58, -58, 58, 0.1f);
+            Learn(&hand, bias);
+            const int enabledBefore = hand.backend.enableCalls;
+            PortGyroCalibrationOpen();
+            if (target != PORT_GYRO_CALIBRATION_PREPARE)
+                PortGyroCalibrationStart();
+            hand.offset[0] += 200;
+            const bool disturbed =
+                target == PORT_GYRO_CALIBRATION_MOVED || target == PORT_GYRO_CALIBRATION_GAVE_UP;
+            hand.tremorDps = disturbed ? 3.0f : 0.1f;
+            CHECK(ReachStep(&hand, target, 40.0f, 0.0f));
+            MenuFrames(&hand, 0.3f, 0.0f);
+            CHECK(PortGyroCalibrationStep() == target);
+
+            if (way == 0) {
+                // B, and START, which leaves the screen without another call.
+                PortGyroCalibrationClose();
+                CHECK(SensorsOff(hand));
+            } else if (way == 1) {
+                // Play resumes at once.
+                PortGyroSyncActive(true);
+                CHECK(!SensorsOff(hand));
+            } else {
+                // HOME and the lid; one may be followed by leaving the menu.
+                PortGyroSuspend();
+                CHECK(SensorsOff(hand));
+                const int waiting =
+                    target == PORT_GYRO_CALIBRATION_GAVE_UP ? target : (int)PORT_GYRO_CALIBRATION_PREPARE;
+                CHECK(PortGyroCalibrationStep() == waiting);
+                PortGyroOnResumeFrame();
+                MenuFrames(&hand, 1.0f, 0.0f);
+                CHECK(PortGyroCalibrationStep() == waiting && SensorsOff(hand));
+                if (way == 3) {
+                    PortGyroCalibrationClose();
+                    CHECK(SensorsOff(hand));
+                }
+            }
+            CHECK(!PortGyroTakeBiasToStore(bias));
+            hand.offset[0] -= 200;
+            hand.tremorDps = 0.1f;
+            Turn(&hand, 0.2f, 0.0f, 0.0f, true);
+            CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_CLOSED);
+            CHECK(hand.backend.enableCalls > enabledBefore && !SensorsOff(hand));
+            Turn(&hand, 5.0f, 0.0f, 0.0f, true);
+            CHECK(fabsf(hand.yawDeg) < 0.1f && fabsf(hand.pitchDeg) < 0.1f);
+            PortGyroShutdown();
+            CHECK(SensorsOff(hand));
+        }
+    }
+}
+
+void TestCalibrationNoSensor()
+{
+    Hand hand;
+    float bias[3];
+    // The sensor refuses to start, or starts and never gives a sample.
     StartHand(&hand, 0, 0, 0, 0.0f);
     hand.backend.enableShouldFail = true;
-    PortGyroCalibrateStart();
-    CHECK(PortGyroCalibrationResult() == PORT_GYRO_CALIBRATION_FAILED);
+    BeginCalibration();
+    CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_NO_SENSOR);
     hand.backend.enableShouldFail = false;
     hand.backend.enableCalls = 0;
-    PortGyroCalibrateStart();
-    for (int i = 0; i < 600; i++) {
+    PortGyroCalibrationStart();
+    CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_READY);
+    int frames = 0;
+    for (; frames < 300 && PortGyroCalibrationStep() != PORT_GYRO_CALIBRATION_NO_SENSOR; frames++) {
         PortGyroSyncActive(false);
         PortGyroSample();
     }
-    CHECK(PortGyroCalibrationResult() == PORT_GYRO_CALIBRATION_FAILED);
-    PortGyroCalibrateStart();
-    PortGyroSyncActive(true);
-    CHECK(PortGyroCalibrationResult() == PORT_GYRO_CALIBRATION_IDLE);
-    PortGyroSyncActive(false);
-    PortGyroCalibrateStart();
+    CHECK(frames == 60 && SensorsOff(hand) && !PortGyroTakeBiasToStore(bias));
+    PortGyroCalibrationClose();
+    CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_CLOSED && SensorsOff(hand));
+
+    // The samples stop in the middle of a measurement.
+    StartHand(&hand, 0, 0, 0, 0.1f);
+    BeginCalibration();
+    CHECK(ReachStep(&hand, PORT_GYRO_CALIBRATION_MEASURE, 3.5f, 0.0f));
+    for (int i = 0; i < 60; i++) {
+        PortGyroSyncActive(false);
+        PortGyroSample();
+    }
+    CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_NO_SENSOR && SensorsOff(hand));
+
+    // A console going to sleep or shutting down cannot start one.
     PortGyroSuspend();
-    CHECK(PortGyroCalibrationResult() == PORT_GYRO_CALIBRATION_IDLE);
-    PortGyroCalibrateStart();
-    CHECK(PortGyroCalibrationResult() == PORT_GYRO_CALIBRATION_FAILED);
+    PortGyroCalibrationStart();
+    CHECK(PortGyroCalibrationStep() == PORT_GYRO_CALIBRATION_NO_SENSOR);
     PortGyroShutdown();
-    CHECK(hand.backend.enableCalls == hand.backend.disableCalls);
+    CHECK(SensorsOff(hand));
 }
 
 // Yaw reaching the aim, in degrees, from one frame at the current ring position.
@@ -1808,7 +2057,12 @@ int main()
     TestSensitivityScaling();
     TestRuntimeFovInvertOverwriteAndIdempotence();
     TestHardwareTransitionPairing();
-    TestCalibration();
+    TestCalibrationSteps();
+    TestCalibrationDot();
+    TestCalibrationMovement();
+    TestCalibrationSlowTurn();
+    TestCalibrationExits();
+    TestCalibrationNoSensor();
     TestRingIntegration();
     TestRingGuards();
     TestRingPeriod();
