@@ -1666,8 +1666,8 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_CTRL_DEFAULTS:
         outDesc->screenTitle = "CONTROLLER SETUP";
         outDesc->optionTitle = "RESTORE DEFAULTS";
-        outDesc->body = "Sets everything back: the buttons of both sets, sticks, inversion, sensitivity, dead zone, stick curve, both cameras and Gyro Aim.";
-        outDesc->warning = "To set back the buttons alone, use RESTORE DEFAULT BUTTONS at the end of the Buttons page.";
+        outDesc->body = "All controls: the buttons of both sets, sticks, inversion, sensitivity, dead zone, stick curve, both cameras and Gyro Aim. Only buttons: the buttons of both sets, and nothing else changes.";
+        outDesc->warning = "For a single button, press Select on its row of the Buttons page.";
         break;
     case PORT_MENU_ITEM_CTRL_CPAD_SENS:
         outDesc->screenTitle = "JOYPAD SETTINGS";

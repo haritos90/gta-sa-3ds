@@ -559,8 +559,11 @@ const char *PortControlName(e_ControllerAction action, Int32 joyButton)
     const unsigned short *const inputs = map.sets[ActionSet(action)].inputs;
     const int function = ActionFunction(action, joyButton);
     if (function >= 0)
-        return Port3dsInputName(inputs[function], name, sizeof(name));
+        return inputs[function] ? Port3dsInputName(inputs[function], name, sizeof(name)) : "no button";
     if (action == VEHICLE_LOOKBEHIND) {
+        const unsigned lookBack = inputs[PORT3DS_FUNCTION_LOOK_BACK];
+        if (lookBack || !inputs[PORT3DS_FUNCTION_LEFT] || !inputs[PORT3DS_FUNCTION_RIGHT])
+            return lookBack ? Port3dsInputName(lookBack, name, sizeof(name)) : "no button";
         Port3dsInputName(inputs[PORT3DS_FUNCTION_LEFT], name, sizeof(name));
         const size_t used = strlen(name);
         name[used] = '+';

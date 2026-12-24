@@ -1,10 +1,11 @@
 # Test input script: Restore Defaults of the page and of the setup.
-# Use: emulator-run.py --until-control --hold 240
+# Use: emulator-run.py --until-control --hold 260
 #      --hold-until "clean exit"
 #      --capture-on 'test input: snap: \S+ ' --input-script FILE
 # Times are script milliseconds after the player-control marker.
-# Changes a button in each set, restores the buttons on the page,
-# changes one again and answers Restore Defaults with Yes.
+# Changes a button in each set, restores one with Select and then
+# all on the page. Changes one again and answers Restore Defaults
+# with All Controls, then changes one more and answers Only Buttons.
 0      name ctl-def
 1      top2d 0           # captures need the 400-pixel mode
 2      -
@@ -37,43 +38,74 @@
 9552   A+B
 9702   -
 11802  snap changed
-16302  DUP               # Restore Default Buttons
+16302  SELECT            # the default of the row
 16452  -
-16652  A
-16802  -
-18702  snap restored
-23202  DDOWN
-23352  -
-23552  A                 # Fire on A+B
-23702  -
-24052  A+B
-24202  -
-24802  B                 # Controller Setup
-24952  -
-25652  DDOWN
-25802  -
-26002  DDOWN
-26152  -
-26352  DDOWN
-26502  -
-28202  snap setup
-32702  A                 # Restore Defaults
-32852  -
-35052  snap ask
-39552  DDOWN
-39702  -
-39902  A                 # Yes
-40052  -
-42752  snap after
-47252  A                 # Buttons
-47402  -
-49802  snap default
-54302  B                 # back to the game
-54452  -
-55152  B
-55302  -
-56002  B
-56152  -
-56852  B
-57002  -
-59202  quit
+18802  snap select
+23302  A                 # Fire on A+B again
+23452  -
+23802  A+B
+23952  -
+26052  DUP               # Restore Default Buttons
+26202  -
+26402  A
+26552  -
+28452  snap restored
+32952  DDOWN
+33102  -
+33302  A                 # Fire on A+B
+33452  -
+33802  A+B
+33952  -
+34552  B                 # Controller Setup
+34702  -
+35402  DDOWN
+35552  -
+35752  DDOWN
+35902  -
+36102  DDOWN
+36252  -
+37952  snap setup
+42452  A                 # Restore Defaults
+42602  -
+44802  snap ask
+49302  DDOWN
+49452  -
+49652  A                 # All Controls
+49802  -
+52502  snap after
+57002  A                 # Buttons
+57152  -
+59552  snap default
+64052  A                 # Fire on X+Y
+64202  -
+64552  X+Y
+64702  -
+65802  B                 # Controller Setup
+65952  -
+66652  DDOWN
+66802  -
+67002  DDOWN
+67152  -
+67352  DDOWN
+67502  -
+68052  A                 # Restore Defaults
+68202  -
+68902  DDOWN
+69052  -
+69252  DDOWN
+69402  -
+69952  A                 # Only Buttons
+70102  -
+72802  snap only
+77302  A                 # Buttons
+77452  -
+79852  snap buttons
+84352  B                 # back to the game
+84502  -
+85202  B
+85352  -
+86052  B
+86202  -
+86902  B
+87052  -
+89252  quit

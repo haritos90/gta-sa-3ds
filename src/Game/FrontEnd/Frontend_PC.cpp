@@ -3445,6 +3445,7 @@ void CMenuManager::UserInput()
             case MENUOPT_GYRO_CALIBRATE:
             case MENUOPT_3DS_BUTTON_MAP:
             case MENUOPT_3DS_STICK_DEFAULTS:
+            case MENUOPT_3DS_BUTTON_DEFAULTS:
 #endif
             case MENUOPT_SLIDER_MUSICVOLUME:
             case MENUOPT_SLIDER_SFXVOLUME:

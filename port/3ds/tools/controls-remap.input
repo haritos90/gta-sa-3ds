@@ -124,73 +124,79 @@
 54504  -
 54704  DUP
 54854  -
-55054  A                 # Accelerate and Handbrake exchange
+55054  DUP
 55204  -
-55554  R
-55704  -
-57804  snap exchange
-62304  DDOWN
-62454  -
-62654  A                 # Brake and Exit Vehicle exchange
-62804  -
-63154  Y
-63304  -
-65404  snap car
-69904  B                 # back to the game
-70054  -
-70754  B
-70904  -
-71604  B
-71754  -
-72454  B
-72604  -
-74804  remap 1           # drive the stored layout
-75304  X                 # jump
-75454  -
-77454  Y                 # enter vehicle, with none near
-77604  -
-78604  X+Y               # crouch, holding both back
-79404  Y                 # Y stays held back
-79904  -
-82604  snap crouch
-87104  Y+X               # stand up, the other order
-87404  X                 # X stays held back
-87904  -
-89404  X                 # X first jumps briefly
-89464  X+Y
-90064  -
-92564  SELECT+L          # alt fire
-93064  -
-93864  - 0 156           # run
-95864  SELECT+B 0 156    # walk
-97864  SELECT+B 0 156
-98364  -
-99864  A                 # A first sprints briefly
-99924  A+B               # look behind
-101124 A+B
-105624 -
-106324 vehicle stallion 686,-492 90
-109824 A                 # handbrake
-110424 -
-111024 R                 # accelerate
-113524 Y                 # brake
-116024 -
-118024 X                 # leave, holding X beyond it
-124024 -
-124824 X                 # X jumps again
-124974 -
-127474 Y                 # enter, holding Y beyond it
-135474 -
-136474 Y                 # Y reverses again
-138474 -
-140474 SELECT+L          # horn
-141174 -
-141974 SELECT+B          # no vehicle combination: B fires alone
-142674 -
-143474 foot
-144974 remap 0
-145474 SELECT+L          # crouch in the default layout
-145624 -
-147124 SELECT+L
-147274 -
-148774 quit
+55404  DUP
+55554  -
+55754  DUP
+55904  -
+56104  A                 # Accelerate and Handbrake exchange
+56254  -
+56604  R
+56754  -
+58854  snap exchange
+63354  DDOWN
+63504  -
+63704  A                 # Brake and Exit Vehicle exchange
+63854  -
+64204  Y
+64354  -
+66454  snap car
+70954  B                 # back to the game
+71104  -
+71804  B
+71954  -
+72654  B
+72804  -
+73504  B
+73654  -
+75854  remap 1           # drive the stored layout
+76354  X                 # jump
+76504  -
+78504  Y                 # enter vehicle, with none near
+78654  -
+79654  X+Y               # crouch, holding both back
+80454  Y                 # Y stays held back
+80954  -
+83654  snap crouch
+88154  Y+X               # stand up, the other order
+88454  X                 # X stays held back
+88954  -
+90454  X                 # X first jumps briefly
+90514  X+Y
+91114  -
+93614  SELECT+L          # alt fire
+94114  -
+94914  - 0 156           # run
+96914  SELECT+B 0 156    # walk
+98914  SELECT+B 0 156
+99414  -
+100914 A                 # A first sprints briefly
+100974 A+B               # look behind
+102174 A+B
+106674 -
+107374 vehicle stallion 686,-492 90
+110874 A                 # handbrake
+111474 -
+112074 R                 # accelerate
+114574 Y                 # brake
+117074 -
+119074 X                 # leave, holding X beyond it
+125074 -
+125874 X                 # X jumps again
+126024 -
+128524 Y                 # enter, holding Y beyond it
+136524 -
+137524 Y                 # Y reverses again
+139524 -
+141524 SELECT+L          # horn
+142224 -
+143024 SELECT+B          # no vehicle combination: B fires alone
+143724 -
+144524 foot
+146024 remap 0
+146524 SELECT+L          # crouch in the default layout
+146674 -
+148174 SELECT+L
+148324 -
+149824 quit

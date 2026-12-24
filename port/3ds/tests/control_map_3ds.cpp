@@ -93,15 +93,18 @@ static void CheckDefaults()
         int listed = 0;
         for (int i = 0; i < PORT3DS_FUNCTIONS; i++) {
             const unsigned input = map.sets[set].inputs[i];
-            CHECK(Port3dsInputAssignable(input));
-            CHECK(player.Press(input) == Bit(i));
+            // The functions that run two others begin without an input of their own.
+            const bool combined = i >= PORT3DS_FUNCTION_LOOK_BACK;
+            CHECK(combined ? input == 0 : Port3dsInputAssignable(input));
+            CHECK(player.Press(input) == (combined ? 0 : Bit(i)));
+            CHECK((Port3dsFunctionParts(i) == Bit(i)) != combined);
             CHECK(Port3dsFunctionListed(set, i) == (Port3dsFunctionLabel(set, i)[0] != '\0'));
             CHECK(Port3dsFunctionListed(set, i) == (Port3dsFunctionText(set, i)[0] != '\0'));
-            CHECK(Port3dsInputHolder(map, set, input) == (Port3dsFunctionListed(set, i) ? i : -1));
+            CHECK(Port3dsInputHolder(map, set, input) == (Port3dsFunctionListed(set, i) && !combined ? i : -1));
             listed += Port3dsFunctionListed(set, i);
         }
-        // Each set leaves out the one function that does nothing there.
-        CHECK(listed == PORT3DS_FUNCTIONS - 1);
+        // Walking is for the set on foot, and four functions are for vehicles.
+        CHECK(listed == PORT3DS_FUNCTIONS - (set == FOOT ? 4 : 1));
         CHECK(Port3dsUnusedButtons(map, set) == 0);
     }
     CHECK(!Port3dsFunctionListed(FOOT, PORT3DS_FUNCTION_SKIP_TRACK));
@@ -184,7 +187,7 @@ static void CheckAssign()
     CHECK(Port3dsAssignAxis(&map, PORT3DS_AXES, 0) == -1);
     CHECK(Same(before, map));
 
-    // Any assignment sequence keeps every listed function on an input of its own.
+    // Any assignment sequence keeps the inputs apart and moves two functions at most.
     unsigned seed = 1;
     for (int i = 0; i < 5000; i++) {
         seed = seed * 1103515245u + 12345u;
@@ -195,7 +198,11 @@ static void CheckAssign()
         const int holder = Port3dsInputHolder(map, set, input);
         const bool changed = Port3dsAssignInput(&map, set, function, input, &result);
         CHECK(Port3dsControlMapValid(map));
-        CHECK(!changed || (result.exchanged == holder && (holder < 0) == (result.freed != 0)));
+        CHECK(!changed || result.exchanged == holder);
+        CHECK(!changed || result.freed == (holder < 0 ? old.sets[set].inputs[function] : 0));
+        // The holder takes the released input, or a free default where nothing was released.
+        if (changed && holder >= 0 && old.sets[set].inputs[function])
+            CHECK(map.sets[set].inputs[holder] == old.sets[set].inputs[function]);
         int moved = 0;
         for (int f = 0; f < PORT3DS_FUNCTIONS; f++) {
             if (Port3dsFunctionListed(set, f))
@@ -209,6 +216,122 @@ static void CheckAssign()
     Port3dsResetButtons(&map);
     Port3dsResetSticks(&map);
     CHECK(Same(map, Port3dsDefaultControlMap()));
+}
+
+static void CheckRestore()
+{
+    Port3dsControlMap map = Port3dsDefaultControlMap();
+    Port3dsAssignResult result;
+    CHECK(!Port3dsRestoreInput(&map, FOOT, PORT3DS_FUNCTION_FIRE, &result) && result.exchanged == -1);
+
+    // Fire on X+Y returns to the free B, and the other set is not touched.
+    CHECK(Assign(&map, FOOT, PORT3DS_FUNCTION_FIRE, X | Y) && Assign(&map, VEHICLE, PORT3DS_FUNCTION_FIRE, A | B));
+    CHECK(Port3dsRestoreInput(&map, FOOT, PORT3DS_FUNCTION_FIRE, &result));
+    CHECK(result.exchanged == -1 && result.freed == (X | Y) && map.sets[FOOT].inputs[PORT3DS_FUNCTION_FIRE] == B);
+    CHECK(map.sets[VEHICLE].inputs[PORT3DS_FUNCTION_FIRE] == (A | B));
+
+    // A default that another function uses is exchanged, so both keep an input.
+    CHECK(Assign(&map, FOOT, PORT3DS_FUNCTION_FIRE, X) && map.sets[FOOT].inputs[PORT3DS_FUNCTION_JUMP] == B);
+    CHECK(Assign(&map, FOOT, PORT3DS_FUNCTION_JUMP, A) && map.sets[FOOT].inputs[PORT3DS_FUNCTION_SPRINT] == B);
+    CHECK(Port3dsRestoreInput(&map, FOOT, PORT3DS_FUNCTION_JUMP, &result));
+    CHECK(result.exchanged == PORT3DS_FUNCTION_FIRE && map.sets[FOOT].inputs[PORT3DS_FUNCTION_FIRE] == A);
+    CHECK(map.sets[FOOT].inputs[PORT3DS_FUNCTION_JUMP] == X);
+
+    // Looking back loses its own input again, and takes nothing from another function.
+    CHECK(Assign(&map, VEHICLE, PORT3DS_FUNCTION_LOOK_BACK, X | Y));
+    CHECK(Port3dsRestoreInput(&map, VEHICLE, PORT3DS_FUNCTION_LOOK_BACK, &result));
+    CHECK(result.exchanged == -1 && result.freed == (X | Y));
+    CHECK(map.sets[VEHICLE].inputs[PORT3DS_FUNCTION_LOOK_BACK] == 0);
+    CHECK(!Port3dsRestoreInput(&map, VEHICLE, PORT3DS_FUNCTION_LOOK_BACK, &result));
+    CHECK(!Port3dsRestoreInput(&map, FOOT, PORT3DS_FUNCTION_LOOK_BACK, &result));
+    CHECK(!Port3dsRestoreInput(&map, FOOT, PORT3DS_FUNCTIONS, &result));
+
+    // Restoring every row in any order ends at the default layout.
+    unsigned seed = 3;
+    for (int round = 0; round < 200; round++) {
+        for (int i = 0; i < 40; i++) {
+            seed = seed * 1103515245u + 12345u;
+            Assign(&map, (seed >> 24) & 1, (int)((seed >> 12) % PORT3DS_FUNCTIONS),
+                   singles[(seed >> 8) % 13] | singles[(seed >> 16) % 13]);
+        }
+        const int first = (int)((seed >> 12) % PORT3DS_FUNCTIONS);
+        for (int i = 0; i < PORT3DS_FUNCTIONS; i++)
+            for (int set = 0; set < PORT3DS_SETS; set++)
+                Port3dsRestoreInput(&map, set, (first + i) % PORT3DS_FUNCTIONS, &result);
+        for (int i = 0; i < PORT3DS_FUNCTIONS; i++)
+            for (int set = 0; set < PORT3DS_SETS; set++)
+                CHECK(!Port3dsFunctionListed(set, i) ||
+                      map.sets[set].inputs[i] == Port3dsDefaultControlMap().sets[set].inputs[i]);
+        CHECK(Port3dsControlMapValid(map));
+    }
+}
+
+static void CheckSelectTap()
+{
+    Port3dsSelectTap tap = {};
+    CHECK(!Port3dsSelectTapped(&tap, 0) && !Port3dsSelectTapped(&tap, SELECT) && !Port3dsSelectTapped(&tap, SELECT));
+    CHECK(Port3dsSelectTapped(&tap, 0) && !Port3dsSelectTapped(&tap, 0));
+    // Another button before, during or after the press makes it no tap.
+    const unsigned others[3][4] = {{A, A | SELECT, SELECT, 0}, {SELECT, SELECT | L, SELECT, 0}, {SELECT, SELECT | L, L, 0}};
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 4; j++)
+            CHECK(!Port3dsSelectTapped(&tap, others[i][j]));
+    CHECK(!Port3dsSelectTapped(&tap, SELECT) && Port3dsSelectTapped(&tap, 0));
+}
+
+static void CheckLookBackAndShooting()
+{
+    const unsigned fire = Bit(PORT3DS_FUNCTION_FIRE), left = Bit(PORT3DS_FUNCTION_LEFT);
+    const unsigned right = Bit(PORT3DS_FUNCTION_RIGHT);
+    // The default layout does all of it with two held functions, tap by tap.
+    Player standard;
+    standard.set = VEHICLE;
+    CHECK(standard.Hold(ZL) == left && standard.Hold(ZL | B) == (left | fire));
+    CHECK(standard.Hold(ZL) == left && standard.Hold(ZL | B) == (left | fire) && standard.Hold(B) == fire);
+    CHECK(standard.Hold(0) == 0 && standard.Hold(ZL | ZR) == (left | right) && standard.Hold(ZR) == right);
+
+    // L accelerates, R brakes, ZR fires, ZL pulls the handbrake, X looks back.
+    const int order[7] = {PORT3DS_FUNCTION_SPRINT, PORT3DS_FUNCTION_JUMP,       PORT3DS_FUNCTION_FIRE,
+                          PORT3DS_FUNCTION_AIM,    PORT3DS_FUNCTION_LOOK_BACK,  PORT3DS_FUNCTION_SHOOT_LEFT,
+                          PORT3DS_FUNCTION_SHOOT_RIGHT};
+    const unsigned inputs[7] = {L, R, ZR, ZL, X, ZR | X, ZL | X};
+    for (int first = 0; first < 7; first++) {
+        Player player;
+        player.set = VEHICLE;
+        // The rows may be filled in any order; one round more settles what later ones exchanged.
+        for (int i = 0; i < 14; i++)
+            Assign(&player.map, VEHICLE, order[(first + i) % 7], inputs[(first + i) % 7]);
+        CHECK(Port3dsControlMapValid(player.map));
+        for (int i = 0; i < 7; i++) {
+            CHECK(player.map.sets[VEHICLE].inputs[order[i]] == inputs[i]);
+            CHECK(player.Press(inputs[i]) == Port3dsFunctionParts(order[i]));
+        }
+        // Firing goes on while the view turns, and driving with it.
+        CHECK(player.Hold(0) == 0 && player.Hold(L | ZR) == (Bit(PORT3DS_FUNCTION_SPRINT) | fire));
+        CHECK(player.Hold(L | ZR | X) == (Bit(PORT3DS_FUNCTION_SPRINT) | left | fire));
+        CHECK(player.Hold(0) == 0 && player.Hold(X) == (left | right));
+        CHECK(player.Hold(X | ZL) == (right | fire) && player.Hold(0) == 0);
+
+        // Held through the menu it works again afterwards, both parts of it.
+        CHECK(player.Hold(ZR | X) == (left | fire));
+        player.inMenu = true;
+        CHECK(player.Hold(ZR | X) == 0);
+        player.inMenu = false;
+        CHECK(player.Hold(ZR | X) == (left | fire) && player.remap.resumed == (left | fire));
+        CHECK(memcmp(&player.map.sets[FOOT], &Port3dsDefaultControlMap().sets[FOOT], sizeof(player.map.sets[FOOT])) == 0);
+    }
+
+    // A function without an input to give leaves the other one without, unless its default is free.
+    Port3dsControlMap map = Port3dsDefaultControlMap();
+    Port3dsAssignResult result;
+    CHECK(Port3dsAssignInput(&map, VEHICLE, PORT3DS_FUNCTION_LOOK_BACK, X, &result));
+    CHECK(result.exchanged == PORT3DS_FUNCTION_JUMP && result.freed == 0);
+    CHECK(map.sets[VEHICLE].inputs[PORT3DS_FUNCTION_JUMP] == 0 && Port3dsControlMapValid(map));
+    CHECK(Port3dsAssignInput(&map, VEHICLE, PORT3DS_FUNCTION_JUMP, A | B, &result));
+    CHECK(result.exchanged == -1 && result.freed == 0);
+    CHECK(Port3dsAssignInput(&map, VEHICLE, PORT3DS_FUNCTION_LOOK_BACK, X | Y, &result) && result.freed == X);
+    CHECK(Port3dsAssignInput(&map, VEHICLE, PORT3DS_FUNCTION_SHOOT_LEFT, A | B, &result));
+    CHECK(result.exchanged == PORT3DS_FUNCTION_JUMP && map.sets[VEHICLE].inputs[PORT3DS_FUNCTION_JUMP] == X);
 }
 
 static void CheckCombinationInPlay()
@@ -338,7 +461,7 @@ static void CheckChallenge()
 static void CheckHeldAcrossChange()
 {
     // Same assignment in both sets: getting in and out changes nothing.
-    for (int i = 0; i < PORT3DS_FUNCTIONS; i++) {
+    for (int i = 0; i < PORT3DS_FUNCTION_LOOK_BACK; i++) {
         const unsigned input = Port3dsDefaultControlMap().sets[FOOT].inputs[i];
         Player player;
         if (input == SELECT) {
@@ -396,7 +519,7 @@ static void CheckHeldAcrossChange()
 
 static void CheckMenuSides(const Port3dsControlMap &map)
 {
-    for (int i = 0; i < PORT3DS_FUNCTIONS; i++) {
+    for (int i = 0; i < PORT3DS_FUNCTION_LOOK_BACK; i++) {
         // Select acts on release, which the tests above cover.
         const unsigned input = map.sets[FOOT].inputs[i];
         if (input == SELECT)
@@ -691,9 +814,10 @@ static void CheckText()
 {
     char text[PORT3DS_CONTROL_MAP_TEXT];
     Port3dsControlMap read;
-#define DEFAULT_SET "B-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH"
+#define PAD_SET "B-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH"
+#define DEFAULT_SET PAD_SET "------"
     CHECK(Port3dsEncodeControlMap(Port3dsDefaultControlMap(), text, sizeof(text)));
-    CHECK(strcmp(text, "2:" DEFAULT_SET ":" DEFAULT_SET ":0123:0000") == 0);
+    CHECK(strcmp(text, "3:" DEFAULT_SET ":" DEFAULT_SET ":0123:0000") == 0);
     CHECK(strlen(text) + 1 == sizeof(text));
     CHECK(!Port3dsEncodeControlMap(Port3dsDefaultControlMap(), text, sizeof(text) - 1));
 
@@ -703,7 +827,8 @@ static void CheckText()
     Port3dsSetStickPreset(&map, PORT3DS_STICKS_SWAPPED);
     map.inverted[PORT3DS_AXIS_MOVE_Y] = PORT3DS_ALL_SETS;
     CHECK(Port3dsEncodeControlMap(map, text, sizeof(text)));
-    CHECK(strcmp(text, "2:KLA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH:B-A-K-L-O-P-J-CGC-CJCIG-E-H-F---CH:2301:0300") == 0);
+    CHECK(strcmp(text,
+                 "3:KLA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:B-A-K-L-O-P-J-CGC-CJCIG-E-H-F---CH------:2301:0300") == 0);
     CHECK(Port3dsDecodeControlMap(text, &read) && Same(map, read));
 
     // Random maps survive the round trip.
@@ -720,27 +845,30 @@ static void CheckText()
         "",
         "2",
         "2:",
-        "3:" DEFAULT_SET ":" DEFAULT_SET ":0123:0000",
-        "2:" DEFAULT_SET ":" DEFAULT_SET ":0123:000",
-        "2:" DEFAULT_SET ":" DEFAULT_SET ":0123:00000",
-        "2:" DEFAULT_SET ":" DEFAULT_SET ":0122:0000",
+        "4:" DEFAULT_SET ":" DEFAULT_SET ":0123:0000",
+        // Each version has its own number of functions.
+        "2:" DEFAULT_SET ":" DEFAULT_SET ":0123:0000",
+        "3:" PAD_SET ":" PAD_SET ":0123:0000",
+        "3:" DEFAULT_SET ":" DEFAULT_SET ":0123:000",
+        "3:" DEFAULT_SET ":" DEFAULT_SET ":0123:00000",
+        "3:" DEFAULT_SET ":" DEFAULT_SET ":0122:0000",
         // An unknown inversion, and a movement axis inverted in one set alone.
-        "2:" DEFAULT_SET ":" DEFAULT_SET ":0123:0004",
-        "2:" DEFAULT_SET ":" DEFAULT_SET ":0123:1000",
-        "2:" DEFAULT_SET ":" DEFAULT_SET ":0123:0200",
-        "2:" DEFAULT_SET "-" DEFAULT_SET ":0123:0000",
-        "2:" DEFAULT_SET ":" DEFAULT_SET "-0123:0000",
-        // Two functions on one button, and a listed function without one.
-        "2:A-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH:" DEFAULT_SET ":0123:0000",
-        "2:--A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH:" DEFAULT_SET ":0123:0000",
+        "3:" DEFAULT_SET ":" DEFAULT_SET ":0123:0004",
+        "3:" DEFAULT_SET ":" DEFAULT_SET ":0123:1000",
+        "3:" DEFAULT_SET ":" DEFAULT_SET ":0123:0200",
+        "3:" DEFAULT_SET "-" DEFAULT_SET ":0123:0000",
+        "3:" DEFAULT_SET ":" DEFAULT_SET "-0123:0000",
+        // Two functions on one button, in the old and in the new part.
+        "3:A-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
+        "3:" DEFAULT_SET ":" PAD_SET "KLKL--:0123:0000",
         // Start, a fixed combination, an unknown button, and characters out of order.
-        "2:D-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH:" DEFAULT_SET ":0123:0000",
-        "2:CFA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH:" DEFAULT_SET ":0123:0000",
-        "2:M-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH:" DEFAULT_SET ":0123:0000",
-        "2:LKA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH:" DEFAULT_SET ":0123:0000",
-        "2:-BA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH:" DEFAULT_SET ":0123:0000",
-        "2:BBA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH:" DEFAULT_SET ":0123:0000",
-        "2:b-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH:" DEFAULT_SET ":0123:0000",
+        "3:D-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
+        "3:CFA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
+        "3:M-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
+        "3:LKA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
+        "3:-BA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
+        "3:BBA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
+        "3:b-A-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH------:" DEFAULT_SET ":0123:0000",
         "1",
         "1:ABCDEFGHIJKLMNOPQ:0123:000",
         "1:ABCDEFGHIJKLMNOPQ:0123:00000",
@@ -766,6 +894,17 @@ static void CheckText()
 
 static void CheckOldText()
 {
+    // Version 2 named every input but had no look back and no shooting to a side.
+    Port3dsControlMap stored;
+    CHECK(Port3dsDecodeControlMap("2:" PAD_SET ":" PAD_SET ":0123:0000", &stored));
+    CHECK(Same(stored, Port3dsDefaultControlMap()));
+    CHECK(Port3dsDecodeControlMap("2:KLA-K-L-O-P-J-I-C-CJCIG-E-H-F-CGCH:B-A-K-L-O-P-J-CGC-CJCIG-E-H-F---CH:2301:0300",
+                                  &stored));
+    CHECK(stored.sets[FOOT].inputs[PORT3DS_FUNCTION_FIRE] == (X | Y));
+    CHECK(stored.sets[VEHICLE].inputs[PORT3DS_FUNCTION_AIM] == (SELECT | UP));
+    CHECK(stored.sets[VEHICLE].inputs[PORT3DS_FUNCTION_LOOK_BACK] == 0);
+    CHECK(Port3dsAxisInverted(stored, FOOT, PORT3DS_AXIS_MOVE_Y));
+
     // The default of version 1, then crouch and camera exchanged with swapped sticks.
     Port3dsControlMap read;
     CHECK(Port3dsDecodeControlMap("1:ABCDEFGHIJKLMNOPQ:0123:0000", &read));
@@ -904,6 +1043,9 @@ int main()
     CheckDefaults();
     CheckInputs();
     CheckAssign();
+    CheckRestore();
+    CheckSelectTap();
+    CheckLookBackAndShooting();
     CheckCombinationInPlay();
     CheckSelectCombinations();
     CheckOverlap();

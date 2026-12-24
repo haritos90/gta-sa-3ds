@@ -96,7 +96,6 @@ enum PortButtonRow
     BUTTON_ROW_MOVE_Y,
     BUTTON_ROW_CAMERA_X,
     BUTTON_ROW_CAMERA_Y,
-    BUTTON_ROW_LOOK_BEHIND,
     BUTTON_ROW_PAUSE,
     BUTTON_ROW_DIAG_PAGE,
     BUTTON_ROW_DIAG_LOG,
@@ -114,6 +113,8 @@ enum PortButtonNews
     BUTTON_NEWS_TOO_MANY,
     BUTTON_NEWS_RESERVED,
     BUTTON_NEWS_RESTORED,
+    BUTTON_NEWS_DEFAULT,
+    BUTTON_NEWS_DEFAULT_SAME,
 };
 
 const int kButtonMapVisible = 11;
@@ -131,6 +132,9 @@ unsigned gHeldButtons = 0;
 Port3dsCaptureState gButtonCapture;
 // Ignore menu input until the captured button is released.
 bool gButtonCaptureSettling = false;
+Port3dsSelectTap gSelectTap = {0, false};
+// A tap of Select that the button page has not used yet.
+bool gSelectTapped = false;
 
 // Horizontal start of sliders that also print a right-aligned numeric readout.
 const float kLabeledSliderX = 384.0f;
@@ -242,6 +246,16 @@ static const PortScreenOverride kScreenOverrides[] = {
           {MENUOPT_JUMP, "FEJ_TIT", TI_ENTER, SCR_CONTROLLER_JOYPADSETTINGS, 0, 320, 208, {MENU_ALIGN_CENTRE, 0}},
           {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_CONTROLS, 0, 320, 258, {MENU_ALIGN_CENTRE, 0}},
           {MENUOPT_BACK, "FEDS_TB", TI_ENTER, 0, 0, 320, 300, {MENU_ALIGN_CENTRE, 0}},
+      }}},
+    {SCR_DEFAULT_CONTROLS,
+     {"FET_CTL",
+      SCR_CONTROLLER_CONFIG_PC,
+      3,
+      {
+          {MENU_SUBTITLE, "FED_RDP", TI_STRING, 0, 0, 0, 0, {0, 0}},
+          {MENUOPT_JUMP, "FEM_NO", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 0, 320, 225, {MENU_ALIGN_CENTRE, 0}},
+          {MENUOPT_DEFAULT, "3DS_DAL", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 0, 320, 260, {MENU_ALIGN_CENTRE, 0}},
+          {MENUOPT_3DS_BUTTON_DEFAULTS, "3DS_DBT", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 0, 320, 295, {MENU_ALIGN_CENTRE, 0}},
       }}},
     {SCR_DEFAULT_GRAPHICS,
      {"3DS_GFX",
@@ -1002,6 +1016,7 @@ void PortSetControlMap(const Port3dsControlMap &map)
 void PortControlCaptureFeed(unsigned buttons)
 {
     gHeldButtons = buttons;
+    gSelectTapped = Port3dsSelectTapped(&gSelectTap, buttons) || gSelectTapped;
     const unsigned gathered = gButtonCapture.gathered;
     Port3dsCaptureFeed(&gButtonCapture, buttons);
     if (gButtonCapture.gathered == gathered)
@@ -1034,18 +1049,40 @@ static void ImportLegacyInversions(CMenuManager *menu)
     menu->m_PrefsJoyRightAxisInvert = false;
 }
 
+// Row kind in the order of the button page.
+// The functions that run two others follow the side looks that they contain.
+static int ButtonRowKind(int order)
+{
+    const int combined = PORT3DS_FUNCTIONS - PORT3DS_FUNCTION_LOOK_BACK;
+    if (order <= PORT3DS_FUNCTION_RIGHT || order >= PORT3DS_FUNCTIONS)
+        return order;
+    order -= PORT3DS_FUNCTION_RIGHT + 1;
+    return order < combined ? PORT3DS_FUNCTION_LOOK_BACK + order : PORT3DS_FUNCTION_RIGHT + 1 + order - combined;
+}
+
 // Row kind at a position of the button page, or BUTTON_ROW_KINDS past the end.
 // A kind below PORT3DS_FUNCTIONS is that function, left out where the set lacks it.
 static int ButtonRowAt(int set, int position)
 {
-    for (int kind = 0; kind < BUTTON_ROW_KINDS; kind++)
+    for (int order = 0; order < BUTTON_ROW_KINDS; order++)
     {
-        const bool shown = kind < PORT3DS_FUNCTIONS ? Port3dsFunctionListed(set, kind)
-                                                    : kind != BUTTON_ROW_LOOK_BEHIND || set == PORT3DS_SET_IN_VEHICLE;
-        if (shown && position-- == 0)
+        const int kind = ButtonRowKind(order);
+        if ((kind >= PORT3DS_FUNCTIONS || Port3dsFunctionListed(set, kind)) && position-- == 0)
             return kind;
     }
     return BUTTON_ROW_KINDS;
+}
+
+// Position of a row kind, or of the next row where the set lacks it.
+static int ButtonRowPosition(int set, int kind)
+{
+    int position = 0;
+    for (int order = 0; ButtonRowKind(order) != kind; order++)
+    {
+        const int before = ButtonRowKind(order);
+        position += before >= PORT3DS_FUNCTIONS || Port3dsFunctionListed(set, before);
+    }
+    return position;
 }
 
 static int ButtonRowCount(int set)
@@ -1063,7 +1100,6 @@ static const char *ButtonRowLabel(int set, int kind)
         {"MOVE AHEAD / BACK", "LEAN / PITCH"},
         {"LOOK SIDEWAYS", "LOOK SIDEWAYS"},
         {"LOOK UP / DOWN", "LOOK UP / DOWN"},
-        {"", "LOOK BEHIND"},
         {"PAUSE MENU", "PAUSE MENU"},
         {"DIAGNOSTIC PAGE", "DIAGNOSTIC PAGE"},
         {"DIAGNOSTIC LOG", "DIAGNOSTIC LOG"},
@@ -1081,26 +1117,42 @@ static void AppendText(char *text, size_t size, const char *format, ...)
     va_end(args);
 }
 
+// Input of a function, or the inputs that run it together where it has none of its own.
+static void AppendFunctionInput(char *text, size_t size, const Port3dsControlMap &map, int set, int function)
+{
+    const unsigned short *const inputs = map.sets[set].inputs;
+    unsigned input = inputs[function];
+    if (!input && function >= PORT3DS_FUNCTION_LOOK_BACK)
+    {
+        bool complete = true;
+        for (int i = 0; i < PORT3DS_FUNCTION_LOOK_BACK; i++)
+        {
+            if (!(Port3dsFunctionParts(function) & (1u << i)))
+                continue;
+            complete = complete && inputs[i];
+            input |= inputs[i];
+        }
+        if (!complete)
+            input = 0;
+    }
+    // Two inputs of two buttons each are the longest text.
+    char name[2 * PORT3DS_INPUT_NAME];
+    AppendText(text, size, "%s", input ? Port3dsInputName(input, name, sizeof(name)) : "NOT SET");
+}
+
 static void ButtonRowValue(int set, int kind, char *text, size_t size)
 {
     const Port3dsControlMap &map = PortControlMap();
-    const unsigned short *const inputs = map.sets[set].inputs;
     text[0] = '\0';
     if (kind < PORT3DS_FUNCTIONS)
     {
-        Port3dsInputName(inputs[kind], text, size);
+        AppendFunctionInput(text, size, map, set, kind);
     }
     else if (kind <= BUTTON_ROW_CAMERA_Y)
     {
         const int axis = PORT3DS_AXIS_MOVE_X + kind - BUTTON_ROW_MOVE_X;
         AppendText(text, size, "%s%s", Port3dsAxisSourceName(map.axes[axis]),
                    Port3dsAxisInverted(map, set, axis) ? " INVERTED" : "");
-    }
-    else if (kind == BUTTON_ROW_LOOK_BEHIND)
-    {
-        char name[PORT3DS_INPUT_NAME];
-        AppendText(text, size, "%s+", Port3dsInputName(inputs[PORT3DS_FUNCTION_LEFT], name, sizeof(name)));
-        AppendText(text, size, "%s", Port3dsInputName(inputs[PORT3DS_FUNCTION_RIGHT], name, sizeof(name)));
     }
     else if (kind == BUTTON_ROW_PAUSE)
     {
@@ -1186,17 +1238,24 @@ static void AppendCaptureNote(char *text, size_t size, int set, int function)
         return;
     }
     const int holder = Port3dsInputHolder(map, set, gathered);
+    Port3dsControlMap trial = map;
+    Port3dsAssignResult result;
+    Port3dsAssignInput(&trial, set, function, gathered, &result);
     Port3dsInputName(gathered, name, sizeof(name));
     if (holder == function)
     {
         AppendText(text, size, "%s runs %s already.", name, Port3dsFunctionLabel(set, function));
         return;
     }
-    if (holder >= 0)
+    if (holder >= 0 && trial.sets[set].inputs[holder])
         AppendText(text, size, "%s is used: %s would get %s in exchange.", name, Port3dsFunctionLabel(set, holder),
-                   present);
-    else
+                   Port3dsInputName(trial.sets[set].inputs[holder], present, sizeof(present)));
+    else if (holder >= 0)
+        AppendText(text, size, "%s is used: %s would lose its button.", name, Port3dsFunctionLabel(set, holder));
+    else if (present[0])
         AppendText(text, size, "%s is free. Taking it makes %s free.", name, present);
+    else
+        AppendText(text, size, "%s is free.", name);
     AppendCombinationNote(text, size, set, gathered, function);
 }
 
@@ -1211,13 +1270,25 @@ static void AppendButtonNews(char *text, size_t size, int set, int function)
         AppendText(text, size, "Cancelled. Start always pauses and cannot be assigned.");
     else if (gButtonNews == BUTTON_NEWS_SAME)
         AppendText(text, size, "Nothing changed: %s was on %s already.", label, name);
-    else if (gButtonAssigned.exchanged >= 0)
-        AppendText(text, size, "Exchanged: %s is on %s now, and %s moved to %s.", label, name,
-                   Port3dsFunctionLabel(set, gButtonAssigned.exchanged),
-                   Port3dsInputName(inputs[gButtonAssigned.exchanged], other, sizeof(other)));
+    else if (gButtonNews == BUTTON_NEWS_DEFAULT_SAME)
+        AppendText(text, size, "Nothing changed: %s has its default.", label);
+    if (gButtonNews != BUTTON_NEWS_ASSIGNED && gButtonNews != BUTTON_NEWS_DEFAULT)
+        return;
+
+    const int exchanged = gButtonAssigned.exchanged;
+    if (gButtonNews == BUTTON_NEWS_DEFAULT && !inputs[function])
+        AppendText(text, size, "Default: %s has no button of its own.", label);
+    else if (gButtonNews == BUTTON_NEWS_DEFAULT)
+        AppendText(text, size, "Default: %s is on %s again.", label, name);
     else
-        AppendText(text, size, "Taken: %s was free and runs %s now. %s is free.", name, label,
-                   Port3dsInputName(gButtonAssigned.freed, other, sizeof(other)));
+        AppendText(text, size, "%s: %s is on %s now.", exchanged >= 0 ? "Exchanged" : "Taken", label, name);
+    if (exchanged >= 0 && inputs[exchanged])
+        AppendText(text, size, " %s moved to %s.", Port3dsFunctionLabel(set, exchanged),
+                   Port3dsInputName(inputs[exchanged], other, sizeof(other)));
+    else if (exchanged >= 0)
+        AppendText(text, size, " %s has no button any more.", Port3dsFunctionLabel(set, exchanged));
+    else if (gButtonAssigned.freed)
+        AppendText(text, size, " %s is free.", Port3dsInputName(gButtonAssigned.freed, other, sizeof(other)));
 }
 
 static void DescribeButtonRow(int position, PortControlMapCard *card)
@@ -1246,8 +1317,8 @@ static void DescribeButtonRow(int position, PortControlMapCard *card)
         const unsigned input = map.sets[set].inputs[kind];
         const unsigned defaultInput = Port3dsDefaultControlMap().sets[set].inputs[kind];
         AppendText(card->body, size, "%s\nInput: %s (default: %s).", Port3dsFunctionText(set, kind),
-                   Port3dsInputName(input, name, sizeof(name)),
-                   Port3dsInputName(defaultInput, standard, sizeof(standard)));
+                   input ? Port3dsInputName(input, name, sizeof(name)) : "none of its own",
+                   defaultInput ? Port3dsInputName(defaultInput, standard, sizeof(standard)) : "none of its own");
         const unsigned unused = Port3dsUnusedButtons(map, set);
         if (unused)
         {
@@ -1274,8 +1345,6 @@ static void DescribeButtonRow(int position, PortControlMapCard *card)
     if (kind <= BUTTON_ROW_CAMERA_Y)
         AppendText(card->body, size, "%s.\nStick Mapping changes this axis.",
                    kind <= BUTTON_ROW_MOVE_Y ? "Walks, steers and flies" : "Turns the camera, the aim and turrets");
-    else if (kind == BUTTON_ROW_LOOK_BEHIND)
-        AppendText(card->body, size, "Look Left and Look Right held together. It follows the buttons of both.");
     else if (kind == BUTTON_ROW_PAUSE)
         AppendText(card->body, size, "Start always opens the menu. Start and HOME cannot be assigned.");
     else
@@ -1362,7 +1431,7 @@ void PortFrontendInitScreens()
 
     static const int8 kConfirmScreens[] = {
         SCR_NEWGAME,       SCR_LOADMISSION,  SCR_SURETOLOAD,       SCR_SURETODELETE,
-        SCR_SAVEGAMEPROCEED, SCR_DEFAULT_AUDIO, SCR_DEFAULT_CONTROLS, SCR_QUIT,
+        SCR_SAVEGAMEPROCEED, SCR_DEFAULT_AUDIO, SCR_QUIT,
     };
     for (size_t i = 0; i < sizeof(kConfirmScreens) / sizeof(kConfirmScreens[0]); i++)
     {
@@ -1390,7 +1459,6 @@ void PortFrontendInitScreens()
 
     aScreensPC[SCR_DEFAULT_AUDIO].m_nParentOption = 6;
     aScreensPC[SCR_CONTROLLER_JOYPADSETTINGS].m_nParentOption = 2;
-    aScreensPC[SCR_DEFAULT_CONTROLS].m_nParentOption = 3;
 
     aScreensPC[SCR_LANGUAGE].m_nParentScreen = SCR_OPTIONS;
     aScreensPC[SCR_LANGUAGE].m_nParentOption = 4;
@@ -1536,6 +1604,7 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         gButtonMapFirstRow = 0;
         gButtonNews = BUTTON_NEWS_NONE;
         gButtonCaptureSettling = false;
+        gSelectTapped = false;
         Port3dsCaptureCancel(&gButtonCapture);
         PortBottomUiMarkDirty();
         return true;
@@ -1567,6 +1636,16 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         PortSetControlMap(map);
         return true;
     }
+    case MENUOPT_3DS_BUTTON_DEFAULTS:
+        if (leftRight == 0)
+        {
+            Port3dsControlMap map = PortControlMap();
+            Port3dsResetButtons(&map);
+            PortSetControlMap(map);
+            menu->SwitchToNewScreen(SCR_CONTROLLER_CONFIG_PC);
+            menu->SetHelperText(HELPER_DEFAULTS);
+        }
+        return true;
     case MENUOPT_3DS_STICK_DEFAULTS:
         if (leftRight == 0)
         {
@@ -1774,6 +1853,7 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_GYRO_CALIBRATE:
             case MENUOPT_3DS_BUTTON_MAP:
             case MENUOPT_3DS_STICK_DEFAULTS:
+            case MENUOPT_3DS_BUTTON_DEFAULTS:
             case MENUOPT_JUMP:
             case MENUOPT_JUMP_MOUSEJOYPAD:
             case MENUOPT_BACK:
@@ -2066,6 +2146,8 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
         {"3DS_IMY", "INVERT MOVE Y"},
         {"3DS_ICX", "INVERT CAMERA X"},
         {"3DS_ICY", "INVERT CAMERA Y"},
+        {"3DS_DAL", "ALL CONTROLS"},
+        {"3DS_DBT", "ONLY BUTTONS"},
     };
     for (size_t i = 0; i < sizeof(kEntryLabels) / sizeof(kEntryLabels[0]); i++)
     {
@@ -3152,7 +3234,7 @@ void CMenuManager::DrawButtonMapScreen()
     const int kind = ButtonRowAt(set, selection);
     char help[64];
     AsciiToGxtChar(gButtonCapture.active         ? "START: CANCEL"
-                   : kind < PORT3DS_FUNCTIONS    ? "LEFT/RIGHT: SET   A: CHANGE   B: BACK"
+                   : kind < PORT3DS_FUNCTIONS    ? "LEFT/RIGHT: SET  A: CHANGE  SELECT: DEFAULT"
                    : kind == BUTTON_ROW_RESTORE  ? "LEFT/RIGHT: SET   A: RESTORE   B: BACK"
                                                  : "LEFT/RIGHT: SET   B: BACK",
                    help);
@@ -3192,9 +3274,28 @@ static void FinishButtonCapture(int function)
     PortBottomUiMarkDirty();
 }
 
+static void RestoreButtonRow(int kind)
+{
+    bool changed = false;
+    if (kind < PORT3DS_FUNCTIONS)
+    {
+        Port3dsControlMap map = PortControlMap();
+        changed = Port3dsRestoreInput(&map, gButtonMapSet, kind, &gButtonAssigned);
+        gButtonNews = changed ? BUTTON_NEWS_DEFAULT : BUTTON_NEWS_DEFAULT_SAME;
+        if (changed)
+            PortSetControlMap(map);
+    }
+    AudioEngine.ReportFrontendAudioEvent(changed ? AUDIO_EVENT_FRONTEND_SELECT : AUDIO_EVENT_FRONTEND_ERROR, 0.0f,
+                                         1.0f);
+    PortBottomUiMarkDirty();
+}
+
 void CMenuManager::ProcessButtonMapInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8 EnterMenuOption, bool8 GoBackOneMenu,
                                          int8 LeftRight)
 {
+    // A tap that belongs to a capture is dropped here.
+    const bool restoreRow = gSelectTapped;
+    gSelectTapped = false;
     if (gButtonCaptureSettling)
     {
         gButtonCaptureSettling = gHeldButtons != 0;
@@ -3206,6 +3307,11 @@ void CMenuManager::ProcessButtonMapInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8
         FinishButtonCapture(kind);
         return;
     }
+    if (restoreRow)
+    {
+        RestoreButtonRow(kind);
+        return;
+    }
 
     if (GoDownMenu || GoUpMenu || LeftRight)
     {
@@ -3213,11 +3319,7 @@ void CMenuManager::ProcessButtonMapInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8
         {
             // Stay on the same function where the other set has it.
             gButtonMapSet = PORT3DS_SETS - 1 - gButtonMapSet;
-            const int rows = ButtonRowCount(gButtonMapSet);
-            int row = 0;
-            while (row < rows - 1 && ButtonRowAt(gButtonMapSet, row) < kind)
-                row++;
-            ListSelection = row;
+            ListSelection = ButtonRowPosition(gButtonMapSet, kind);
         }
         else
         {

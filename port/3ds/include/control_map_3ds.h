@@ -34,6 +34,11 @@ enum Port3dsFunctionId
     PORT3DS_FUNCTION_NO,
     PORT3DS_FUNCTION_WALK,
     PORT3DS_FUNCTION_SKIP_TRACK,
+    // The rest run two of the functions above at once:
+    // - a combination holds back its buttons, so it could not do both by itself
+    PORT3DS_FUNCTION_LOOK_BACK,
+    PORT3DS_FUNCTION_SHOOT_LEFT,
+    PORT3DS_FUNCTION_SHOOT_RIGHT,
     PORT3DS_FUNCTIONS,
 };
 
@@ -80,7 +85,7 @@ const int PORT3DS_CONTROL_MAP_TEXT =
 const int PORT3DS_INPUT_NAME = 23;
 
 // Input of every function as Port3dsButton bits: one button, or two for a combination.
-// A function that does nothing in its set may have no input, which is zero.
+// Zero is no input, the default of the functions that run two others.
 struct Port3dsButtonSet
 {
     unsigned short inputs[PORT3DS_FUNCTIONS];
@@ -107,6 +112,8 @@ bool Port3dsControlMapValid(const Port3dsControlMap &map);
 bool Port3dsFunctionListed(int set, int function);
 const char *Port3dsFunctionLabel(int set, int function);
 const char *Port3dsFunctionText(int set, int function);
+// Bits of the functions that a function runs, which is itself for most.
+unsigned Port3dsFunctionParts(int function);
 
 // One or two buttons without Start that no fixed combination uses.
 bool Port3dsInputAssignable(unsigned input);
@@ -121,7 +128,8 @@ unsigned Port3dsUnusedButtons(const Port3dsControlMap &map, int set);
 
 struct Port3dsAssignResult
 {
-    // Function that took the released input, or -1.
+    // Function that lost the input and took the released one, or -1:
+    // - without a released input it returns to a free default, or has none
     int exchanged;
     // Input that no function uses any more, or zero.
     unsigned freed;
@@ -130,6 +138,8 @@ struct Port3dsAssignResult
 // Assign an input to a listed function; a free input is taken, a used one exchanged.
 // Returns false when nothing changed.
 bool Port3dsAssignInput(Port3dsControlMap *map, int set, int function, unsigned input, Port3dsAssignResult *result);
+// Assign the default input of a function in the same way, or take its input where the default is none.
+bool Port3dsRestoreInput(Port3dsControlMap *map, int set, int function, Port3dsAssignResult *result);
 // Assign a whole stick axis; the axis that held it takes the released source.
 int Port3dsAssignAxis(Port3dsControlMap *map, int axis, int source);
 
@@ -156,6 +166,7 @@ void Port3dsImportStickInversions(Port3dsControlMap *map, const bool flags[6]);
 bool Port3dsEncodeControlMap(const Port3dsControlMap &map, char *text, size_t size);
 // Leaves the map at defaults and returns false on any malformed text.
 // Text of version 1 held one set of buttons, which both sets take over.
+// Text of version 2 ends before the functions that run two others.
 bool Port3dsDecodeControlMap(const char *text, Port3dsControlMap *map);
 
 // Function of a virtual joypad button from 1 to 16, or -1 for Start and unknown ones.
@@ -236,6 +247,15 @@ void Port3dsCaptureCancel(Port3dsCaptureState *capture);
 void Port3dsCaptureFeed(Port3dsCaptureState *capture, unsigned buttons);
 // Returns each result once; a refused press leaves the capture waiting for another one.
 Port3dsCaptureResult Port3dsCaptureTake(Port3dsCaptureState *capture, unsigned *input);
+
+// Finds a press and release of Select without any other button.
+struct Port3dsSelectTap
+{
+    unsigned buttons;
+    bool armed;
+};
+
+bool Port3dsSelectTapped(Port3dsSelectTap *tap, unsigned buttons);
 
 // The stored gameplay map and its button capture, owned by the frontend.
 const Port3dsControlMap &PortControlMap();
