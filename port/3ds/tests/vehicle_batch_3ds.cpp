@@ -629,7 +629,12 @@ static void TestPacked24BoundsAndQuantization()
     const float maxU[2] = {1.0f, 1.0f};
     PortWorldPackTransform streamed;
     CHECK(PortVehicleBatchFinalizePackBounds(minP, maxP, true, minU, maxU, &streamed));
-    CHECK(memcmp(&pack, &streamed, sizeof(pack)) == 0);
+    // Compare the members, as the bytes that pad the structure hold no value.
+    CHECK(memcmp(pack.posOffset, streamed.posOffset, sizeof(pack.posOffset)) == 0);
+    CHECK(memcmp(pack.posScale, streamed.posScale, sizeof(pack.posScale)) == 0);
+    CHECK(memcmp(pack.uvOffset, streamed.uvOffset, sizeof(pack.uvOffset)) == 0);
+    CHECK(memcmp(pack.uvScale, streamed.uvScale, sizeof(pack.uvScale)) == 0);
+    CHECK(pack.packed == streamed.packed);
 
     // Large craft exceeding 64 m half-extent scales uniformly above the floor without clamping.
     const float bigPos[2 * 3] = {-80.0f, -12.0f, -4.0f, 80.0f, 12.0f, 4.0f};

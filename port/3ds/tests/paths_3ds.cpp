@@ -67,21 +67,23 @@ void CheckBrokenAudioFiles(const std::string &audioDir)
         size_t size;
         const char *reported;
     } TABLES[] = {
+        // Files made after a folder was listed carry the requested name.
+        // A host whose file names keep their case finds them only that way.
         {"BankSlot.dat", 2 + 45 * 4820, "AUDIO\\CONFIG\\BANKSLOT.DAT"},
-        {"BankLkup.dat", 710 * 12, "AUDIO\\CONFIG\\BANKLKUP.DAT"},
-        {"PakFiles.dat", 9 * 52, "AUDIO\\CONFIG\\PAKFILES.DAT"},
-        {"TrakLkup.dat", 1922 * 12, "AUDIO\\CONFIG\\TRAKLKUP.DAT"},
-        {"StrmPaks.dat", 17 * 16, "AUDIO\\CONFIG\\STRMPAKS.DAT"},
-        {"EventVol.dat", 45402, "AUDIO\\CONFIG\\EVENTVOL.DAT"},
+        {"BANKLKUP.DAT", 710 * 12, "AUDIO\\CONFIG\\BANKLKUP.DAT"},
+        {"PAKFILES.DAT", 9 * 52, "AUDIO\\CONFIG\\PAKFILES.DAT"},
+        {"TRAKLKUP.DAT", 1922 * 12, "AUDIO\\CONFIG\\TRAKLKUP.DAT"},
+        {"STRMPAKS.DAT", 17 * 16, "AUDIO\\CONFIG\\STRMPAKS.DAT"},
+        {"EVENTVOL.DAT", 45402, "AUDIO\\CONFIG\\EVENTVOL.DAT"},
     };
     const size_t COUNT = sizeof(TABLES) / sizeof(TABLES[0]);
     const std::string configDir = audioDir + "/CONFIG/";
-    const std::string streamsDir = audioDir + "/streams";
+    const std::string streamsDir = audioDir + "/STREAMS";
     char name[64];
 
     for (size_t i = 0; i < COUNT; i++)
         WriteBytes(configDir + TABLES[i].file, TABLES[i].size);
-    FILE *packs = fopen((configDir + "StrmPaks.dat").c_str(), "r+b");
+    FILE *packs = fopen((configDir + "STRMPAKS.DAT").c_str(), "r+b");
     CHECK(packs != NULL);
     if (packs) {
         fwrite("AA\0", 1, 3, packs);
@@ -191,7 +193,7 @@ int main()
         fwrite("ok", 1, 2, created);
         fclose(created);
     }
-    CheckRead("user\\CREATED.BIN", "rb", "ok");
+    CheckRead("USER\\created.bin", "rb", "ok");
 
     // Gallery photo probing normalizes backslashes without diagnostic error side effects.
     CHECK(gtasa_chdir(userDir.c_str()) == 0);
