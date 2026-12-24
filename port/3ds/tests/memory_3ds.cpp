@@ -1136,6 +1136,45 @@ void TestHeaderlessAllocator()
     PortMemorySetHostUsableSize(NULL);
 }
 
+int reserveFiles;
+int reserveEvicts;
+int reserveFlushes;
+bool EvictForReserve(void *)
+{
+    if (reserveFiles == 0)
+        return false;
+    reserveFiles--;
+    // The third file leaves the block that the reserve needs
+    if (++reserveEvicts == 3)
+        hostMallocForceFail = false;
+    return true;
+}
+bool FlushForReserve(void *)
+{
+    reserveFlushes++;
+    return true;
+}
+
+// The reserve is worth unused files, but only as many as it takes, and never more than eight.
+void TestReserveEviction()
+{
+    reserveFiles = 20;
+    hostMallocForceFail = true;
+    PortMemoryReserveRefill(EvictForReserve, FlushForReserve);
+    CHECK(reserveEvicts == 3 && reserveFlushes == 3 && liveBaseCount == 1);
+    PortMemoryReserveRefill(EvictForReserve, FlushForReserve);
+    CHECK(reserveEvicts == 3 && PortMemoryReserveRelease() && liveBaseCount == 0);
+
+    hostMallocForceFail = true;
+    reserveEvicts = 10;
+    PortMemoryReserveRefill(EvictForReserve, FlushForReserve);
+    CHECK(reserveEvicts == 18 && !PortMemoryReserveRelease());
+    reserveFiles = 1;
+    PortMemoryReserveRefill(EvictForReserve, FlushForReserve);
+    CHECK(reserveEvicts == 19 && !PortMemoryReserveRelease());
+    hostMallocForceFail = false;
+}
+
 // A failure reaches the rescue once with its size and need; a success never does.
 void TestRescueHook()
 {
@@ -1179,6 +1218,7 @@ void TestRescueHook()
 int main()
 {
     TestRescueHook();
+    TestReserveEviction();
     TestReservationBudgets();
     TestTexturePool();
     TestLinearRoom();

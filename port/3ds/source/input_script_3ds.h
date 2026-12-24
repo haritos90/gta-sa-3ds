@@ -130,6 +130,8 @@ enum Port3dsScriptCommand
     // heapfill KIB [0|1]: take all heap except KIB KiB, once or before every frame:
     // - the next failures are real ones, down to the message that ends the game
     PORT3DS_SCRIPT_HEAP_FILL,
+    // heapfree: give back all heap that heapfill has taken, and stop taking it.
+    PORT3DS_SCRIPT_HEAP_FREE,
     // texrefuse SECONDS: refuse ETC texture allocations for SECONDS (0 clears).
     PORT3DS_SCRIPT_TEX_REFUSE,
     // texrefuse_warp SECONDS: arm ETC texture refusal for SECONDS on each warp (0 disables).

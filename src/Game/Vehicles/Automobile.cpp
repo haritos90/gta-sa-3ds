@@ -77,6 +77,7 @@
 #include "coll_select_3ds.h"
 #include "free_camera_3ds.h"
 #include "gyro_3ds.h"
+#include "heap_rescue_3ds.h"
 #include "update_stage_3ds.h"
 #include "special_stick_3ds.h"
 #include "vehicle_batch_3ds.h"
@@ -2664,6 +2665,9 @@ CPhysical *CAutomobile::SpawnFlyingComponent(int32 index, uint32 type)
 
     pComponent->RefModelInfo(m_nModelIndex);
 
+#ifdef PLATFORM_3DS
+    PortHeapRequiredScope cloneScope;
+#endif
     RwFrame *pFrame = RwFrameCreate();
 
     pCurrentAtomic = RpAtomicClone(pCurrentAtomic);

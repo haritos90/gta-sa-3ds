@@ -142,6 +142,7 @@ void EmptyStreamingFunction3() // real name unknown: an empty function nothing c
 #include "population_tally_3ds.h"
 #include "stream_counters_3ds.h"
 #include "stream_purge_3ds.h"
+#include "stream_shortage_3ds.h"
 #include "stream_tuning_3ds.h"
 #include "repeatable_3ds.h"
 #include "texrefill_3ds.h"
@@ -149,6 +150,7 @@ void EmptyStreamingFunction3() // real name unknown: an empty function nothing c
 const char *PortTexCachePath();
 
 static PortStreamPurgeState gPurgeState;
+static PortStreamShortage gShortage;
 static unsigned int gHeapGuardFrames;
 static bool gHeapCapturePaused;
 static bool gPreferNonTxdEvict;
@@ -340,6 +342,9 @@ void CStreaming::LoadStandIn(int32 index)
 {
     if (ms_aInfoForModel[index].GetStatus() != STRINFO_NOTLOADED)
         return;
+#ifdef PLATFORM_3DS
+    PortHeapRequiredScope standInScope;
+#endif
     if (index >= RESOURCE_ID_TXD)
         CTxdStore::CreateStandIn(index - RESOURCE_ID_TXD);
     else
@@ -432,11 +437,37 @@ void CStreaming::ClearLoadFailures(int32 index)
 // For a conversion that failed: true if the file may be requested again (as PC always did), false once it's given up
 bool CStreaming::RequestAgainAfterFailure(int32 index)
 {
+#ifdef PLATFORM_3DS
+    bool bMemoryShort = PortHeapLoadShort();
+    if (PortStreamMayRetry(&gLoadFailures[index], STREAMING_MAX_LOAD_FAILURES, STREAMING_GIVEN_UP, bMemoryShort))
+    {
+        if (bMemoryShort)
+            PortStreamShortageHold(&gShortage, index, CTimer::m_FrameCounter);
+        return true;
+    }
+#else
     if (gLoadFailures[index] != STREAMING_GIVEN_UP && ++gLoadFailures[index] < STREAMING_MAX_LOAD_FAILURES)
         return true;
+#endif
     GiveUpOnModel(index, "its data didn't load (a corrupt or truncated entry?)");
     return false;
 }
+
+#ifdef PLATFORM_3DS
+// Removes a stand-in, or lets it leave like any other file once nothing uses it.
+void CStreaming::DropStandIn(int32 index)
+{
+    CStreamingInfo &info = ms_aInfoForModel[index];
+    if (index >= RESOURCE_ID_COL || info.GetStatus() != STRINFO_LOADED || info.IsFlagSet(STRFLAG_DONTDELETE))
+        return;
+    int32 refs = index < RESOURCE_ID_TXD ? CModelInfo::GetModelInfo(index)->GetNumRefs()
+                                         : CTxdStore::GetNumRefs(index - RESOURCE_ID_TXD);
+    if (refs <= 0)
+        RemoveModel(index);
+    else if (!info.InList())
+        info.AddToList(ms_pStartLoadedList);
+}
+#endif
 
 // the emergency services' models, by level (eLevelName), and the cop lists' bike cop after the levels. Real name
 // unknown: Android has the literal
@@ -634,6 +665,7 @@ void CStreaming::Shutdown()
     PortGeoCacheShutdown();
     PortTexCacheShutdown();
     PortStreamPurgeReset(&gPurgeState);
+    PortStreamShortageReset(&gShortage);
     gHeapGuardFrames = 0u;
     gHeapCapturePaused = false;
     gPreferNonTxdEvict = false;
@@ -697,6 +729,8 @@ void CStreaming::ReInit()
 #ifdef PLATFORM_3DS
     // The next game asks for the map sections of its own scripts.
     CIplStore::ForgetWaits();
+    PortStreamForgetFailures(gLoadFailures, NUM_RESOURCE_IDS, STREAMING_GIVEN_UP, DropStandIn);
+    PortStreamShortageReset(&gShortage);
     gHeapGuardFrames = 0u;
     gPreferNonTxdEvict = false;
     gPreferTxdEvict = false;
@@ -1802,7 +1836,7 @@ static void GuardHeapHeadroom()
 
     bool wasPaused = gHeapCapturePaused;
     PortMemoryRecoverHeapHeadroom(&gHeapCapturePaused, EvictLeastUsedModelForHeap, ReleaseDeferredForMemory, NULL);
-    PortMemoryReserveRefill();
+    PortMemoryReserveRefill(EvictUnusedFileForRescue, ReleaseDeferredForMemory);
     if (gHeapCapturePaused != wasPaused)
     {
         PortGeoCacheSetCapturePaused(gHeapCapturePaused);
@@ -2586,6 +2620,11 @@ int32 CStreaming::GetNextFileOnCd(int32 cdPosn, bool bUsePriority)
                 continue;
             }
         }
+        if (gPerFrameRead && PortStreamShortageHeld(&gShortage, index, CTimer::m_FrameCounter))
+        {
+            pRequest = pNextRequest;
+            continue;
+        }
 #endif
 
         if (bUsePriority && ms_numPriorityRequests != 0 && !pRequest->IsFlagSet(STRFLAG_PRIORITY_LOAD))
@@ -2832,6 +2871,8 @@ void CStreaming::RequestModelStream(int32 ch)
 #ifdef PLATFORM_3DS
         if (PortStreamPurgeShouldSkipRead(&gPurgeState, index, false))
             break;
+        if (gPerFrameRead && PortStreamShortageHeld(&gShortage, index, CTimer::m_FrameCounter))
+            break;
 #endif
 
         ms_aInfoForModel[index].GetCdPosnAndSize(posn, size);
@@ -2949,6 +2990,7 @@ bool CStreaming::ChannelLoading(int32 ch)
 // Resume incremental TXD loading; return false while textures remain, true when finished or failed.
 bool CStreaming::ContinueTxdParts(int32 ch, int32 slot)
 {
+    PortHeapEvictScope evictScope(EvictUnusedFileForRescue);
     int32 index = gPartsIndex;
     int32 txd = index - RESOURCE_ID_TXD;
     if (ms_aInfoForModel[index].GetStatus() != STRINFO_LOADING_LARGEFILE)

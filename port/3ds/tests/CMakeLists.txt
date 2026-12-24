@@ -98,6 +98,12 @@ target_include_directories(heap_rescue_3ds_test PRIVATE stubs ../include ../sour
 add_test(NAME heap_rescue_3ds COMMAND heap_rescue_3ds_test)
 add_test(NAME heap_rescue_3ds_worker COMMAND heap_rescue_3ds_test worker)
 
+# Check which failed files wait, count as damaged, or start again with a new game
+add_executable(stream_shortage_3ds_test stream_shortage_3ds.cpp)
+set_property(TARGET stream_shortage_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(stream_shortage_3ds_test PRIVATE ../include)
+add_test(NAME stream_shortage_3ds COMMAND stream_shortage_3ds_test)
+
 add_executable(diagnostics_screen_3ds_test diagnostics_screen_3ds.cpp ../source/diagnostics_screen_3ds.cpp)
 target_compile_features(diagnostics_screen_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(diagnostics_screen_3ds_test PRIVATE GTASA_3DS_DIAGNOSTICS_SCREEN=1)

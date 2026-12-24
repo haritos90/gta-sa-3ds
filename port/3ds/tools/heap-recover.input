@@ -1,0 +1,29 @@
+# Test input script: models load again after the heap was full for a while.
+# Use: emulator-run.py --until-control --hold 120 --hold-until 'clean exit'
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
+# heapfill takes the heap before every frame, so each new car uses up more of
+# the unused files, until conversions fail for lack of memory:
+# - "stream convert failed" lines with count=8 show more failures than a
+#   damaged file may have; a vehicle step may say "model not loaded" as well
+# - less than 64 KiB makes this more likely, and also the message that ends
+#   the game
+# After heapfree the same cars must appear, and no line may say "gave up on".
+0 name recover
+100    endmission
+200    traffic 0
+300    warp 400 2500 90
+2900   snap before
+3000   heapfill 64 1
+4000   vehicle stallion 400,2500 90
+5500   vehicle windsor 400,2500 90
+7000   vehicle walton 400,2500 90
+8500   vehicle feltzer 400,2500 90
+10000  snap short
+11000  heapfree
+12500  vehicle windsor 400,2500 90
+14500  snap windsor
+15500  vehicle walton 400,2500 90
+17500  snap walton
+18500  vehicle feltzer 400,2500 90
+20500  snap feltzer
+28000  quit

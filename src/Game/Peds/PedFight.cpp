@@ -28,6 +28,9 @@
 
 #include "../RwStuff/VisibilityPlugins.h"
 #include "../RwStuff/handy.h"
+#ifdef PLATFORM_3DS
+#include "heap_rescue_3ds.h"
+#endif
 
 // nothing in the original refers to c09898-c0989b, after pNastyClump in .bss: a placeholder for what's there, defined
 // first so that it comes last
@@ -82,6 +85,9 @@ RwFrame *RecurseFrameChildrenVisibilityCB(RwFrame *pFrame, void *pData)
 
 RwObject *CloneAtomicToFrameCB(RwObject *pObject, void *pData)
 {
+#ifdef PLATFORM_3DS
+    PortHeapRequiredScope cloneScope;
+#endif
     RpAtomic *pCurrentAtomic;
     pCurrentAtomic = RpAtomicClone((RpAtomic *)pObject);
     RpAtomicSetFrame(pCurrentAtomic, (RwFrame *)pData);
@@ -92,6 +98,9 @@ RwObject *CloneAtomicToFrameCB(RwObject *pObject, void *pData)
 
 RwFrame *RecurseFrameChildrenToCloneCB(RwFrame *pFrame, void *pData)
 {
+#ifdef PLATFORM_3DS
+    PortHeapRequiredScope cloneScope;
+#endif
     RwFrame *pParentCloneFrame = (RwFrame *)pData;
     RwFrame *pNewCloneFrame = RwFrameCreate();
     RwFrameAddChild(pParentCloneFrame, pNewCloneFrame);

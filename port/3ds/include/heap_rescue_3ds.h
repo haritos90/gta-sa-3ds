@@ -26,15 +26,25 @@ public:
 
 private:
     PortHeapEvictOne previous;
+    uint32_t previousFailures;
+    bool previousRefused;
 };
 
-// Treats RETRIED callers as REQUIRED and stops eviction; main thread only:
-// - for entity creation, which uses cloned models without a check
+// Returns true when a request made since the innermost evict scope opened got no memory:
+// - a size that no sound file needs is left out, since a damaged file can ask for it
+bool PortHeapLoadShort();
+
+// Treats RETRIED callers as REQUIRED; main thread only:
+// - for code that uses cloned models without a check
+// - eviction stops unless the caller holds no unreferenced model, as in a file conversion
 class PortHeapRequiredScope
 {
 public:
-    PortHeapRequiredScope();
+    explicit PortHeapRequiredScope(bool mayEvict = false);
     ~PortHeapRequiredScope();
+
+private:
+    bool evicts;
 };
 
 #endif

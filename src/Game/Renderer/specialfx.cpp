@@ -38,6 +38,7 @@
 #include <stdio.h>
 #ifdef PLATFORM_3DS
 #include "fx_fill_3ds.h"
+#include "heap_rescue_3ds.h"
 #include "render_hooks_3ds.h"
 #endif
 
@@ -1582,6 +1583,9 @@ bool8 C3dMarker::AddMarker(u_native nIdentifier, uint16 nType, float fSize, uint
     else
         RpClumpForAllAtomics(C3dMarkers::m_pRpClumpArray[nType], MarkerAtomicCB, &pLoadedAtomic);
 
+#ifdef PLATFORM_3DS
+    PortHeapRequiredScope cloneScope;
+#endif
     RpAtomic *pCurrentAtomic = RpAtomicClone(pLoadedAtomic);
     RwFrame *pFrame = RwFrameCreate();
 

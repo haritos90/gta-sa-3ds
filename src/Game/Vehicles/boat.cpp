@@ -40,6 +40,9 @@
 
 // gpWaterRaster, the water's raster (Android gets it from gpWaterTex)
 #include "WaterLevel.h"
+#ifdef PLATFORM_3DS
+#include "heap_rescue_3ds.h"
+#endif
 
 // Beyond this distance from the player an abandoned or wrecked boat stops dead
 static const float SECOND_LOD_DISTANCE = 150.0f;
@@ -945,6 +948,9 @@ void CBoat::BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene)
         pComponent->RefModelInfo(m_nModelIndex);
 
         RwMatrix *pMatrix = RwFrameGetLTM(m_aBoatNodes[BOAT_MOVING]);
+#ifdef PLATFORM_3DS
+        PortHeapRequiredScope cloneScope;
+#endif
         RwFrame *pFrame = RwFrameCreate();
 
         pCurrentAtomic = RpAtomicClone(pCurrentAtomic);

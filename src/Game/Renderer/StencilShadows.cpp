@@ -864,7 +864,20 @@ CStencilShadowObject *CStencilShadowObject::Init(CEntity *pEntity, UInt8 type)
             m_bVolumeValid = false;
             m_vecBoundCentre = CVector(0.0f, 0.0f, 0.0f);
             m_fBoundRadius = 0.0f;
+#ifdef PLATFORM_3DS
+            // A shadow may be left out, so it takes nothing from the memory kept for the game.
+            m_pVertices = (CVector *)CMemoryMgr::Malloc(m_nMaxVertices * sizeof(CVector), MEMORY_MAY_FAIL);
+            if (m_pVertices == NULL)
+            {
+                m_pOwner = NULL;
+                m_nType = 0;
+                m_nMaxVertices = 0;
+                m_nNumShadowTriangles = 0;
+                return NULL;
+            }
+#else
             m_pVertices = (CVector *)CMemoryMgr::Malloc(m_nMaxVertices * sizeof(CVector), 0);
+#endif
             REGREF(m_pOwner, &m_pOwner);
             MoveStencilShadowObject(&pFreeStencilShadowObjects, &pStencilShadowObjects, this);
             return this;

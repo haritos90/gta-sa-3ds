@@ -172,7 +172,7 @@ const CommandName commandNames[] = {
     {"postfx", PORT3DS_SCRIPT_POST_FX}, {"camcopy", PORT3DS_SCRIPT_CAMERA_COPY},
     {"vpath", PORT3DS_SCRIPT_VERTEX_PATH}, {"traffic", PORT3DS_SCRIPT_TRAFFIC},
     {"density", PORT3DS_SCRIPT_DENSITY}, {"fsprobe", PORT3DS_SCRIPT_FS_PROBE},
-    {"heapfill", PORT3DS_SCRIPT_HEAP_FILL},
+    {"heapfill", PORT3DS_SCRIPT_HEAP_FILL}, {"heapfree", PORT3DS_SCRIPT_HEAP_FREE},
     {"vfx", PORT3DS_SCRIPT_VFX}, {"top2d", PORT3DS_SCRIPT_TOP_2D}, {"texrefuse", PORT3DS_SCRIPT_TEX_REFUSE},
     {"texrefuse_warp", PORT3DS_SCRIPT_TEX_REFUSE_WARP}, {"stereo", PORT3DS_SCRIPT_STEREO},
     {"bottom", PORT3DS_SCRIPT_BOTTOM_SCREEN}, {"tophud", PORT3DS_SCRIPT_TOP_HUD},
@@ -768,6 +768,7 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
     case PORT3DS_SCRIPT_END_MISSION:
     case PORT3DS_SCRIPT_FOOT:
     case PORT3DS_SCRIPT_PHOTO:
+    case PORT3DS_SCRIPT_HEAP_FREE:
         if (count != 0)
             return false;
         break;

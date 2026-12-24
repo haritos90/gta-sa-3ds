@@ -32,6 +32,7 @@
 #include "../RwStuff/NodeNamePlugin.h"
 #ifdef PLATFORM_3DS
 #include "geocache_3ds.h"
+#include "heap_rescue_3ds.h"
 #endif
 
 // The numbers left bare in this file (#4452) are Android's literals too: the "_dam" and "_L0" name suffixes' lengths,
@@ -165,6 +166,9 @@ RpAtomic *CFileLoader::SetRelatedModelInfoCB(RpAtomic *pAtomic, void *data)
     }
 
     RpClumpRemoveAtomic(pClump, pAtomic);
+#ifdef PLATFORM_3DS
+    PortHeapRequiredScope frameScope(true);
+#endif
     pNewFrame = RwFrameCreate();
     RpAtomicSetFrame(pAtomic, pNewFrame);
 
@@ -242,6 +246,16 @@ bool CFileLoader::LoadClumpFile(RwStream *pStream, uint32 index)
         RpClump *pRootClump = RpClumpCreate();
         RwFrame *pRootFrame = RwFrameCreate();
 
+#ifdef PLATFORM_3DS
+        if (pRootClump == NULL || pRootFrame == NULL)
+        {
+            if (pRootClump)
+                RpClumpDestroy(pRootClump);
+            if (pRootFrame)
+                RwFrameDestroy(pRootFrame);
+            return false;
+        }
+#endif
         RpClumpSetFrame(pRootClump, pRootFrame);
 
         while (RwStreamFindChunk(pStream, rwID_CLUMP, NULL, NULL))
@@ -249,7 +263,15 @@ bool CFileLoader::LoadClumpFile(RwStream *pStream, uint32 index)
             pClump = RpClumpStreamRead(pStream);
 
             if (pClump == NULL)
+            {
+#ifdef PLATFORM_3DS
+                RpClumpDestroy(pRootClump);
+#endif
                 return false;
+            }
+#ifdef PLATFORM_3DS
+            PortHeapRequiredScope cloneScope(true);
+#endif
 
             RwFrame *pNewFrame = _rwFrameCloneAndLinkClones(RpClumpGetFrame(pClump));
             RwFrameAddChild(pRootFrame, pNewFrame);

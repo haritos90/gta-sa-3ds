@@ -13,6 +13,9 @@
 #include <string.h>
 // the original's file works out Camera.h's constants at startup (8509a0, #383)
 #include "../Core/Camera.h"
+#ifdef PLATFORM_3DS
+#include "heap_rescue_3ds.h"
+#endif
 
 // The numbers left bare in this file (#4452): LoadPlantsDat's `case`s are plants.dat's columns in order
 // (NUM_PLANT_CONFIG_FIELDS of them, each case naming its field), the grass sets' subscripts are the four slots' and
@@ -132,6 +135,9 @@ static bool8 setGeometryPreLitLum(RpGeometry *pGeometry, CRGBA color)
 // here) and drops its normals and lighting, as the mask the original clears (0x30) says.
 static bool8 loadGrassModelSet(RpAtomic **ppAtomics, const char **ppNames)
 {
+#ifdef PLATFORM_3DS
+    PortHeapRequiredScope cloneScope;
+#endif
     char path[128];
     RwRGBA color = {0, 0, 0, 50};
 

@@ -763,13 +763,21 @@ void *operator new[](size_t size, const std::nothrow_t &) throw()
 }
 #endif
 
-void PortMemoryReserveRefill()
+void PortMemoryReserveRefill(bool (*evictOne)(void *), bool (*releaseDeferred)(void *))
 {
+    static const unsigned int MAX_EVICTS = 8u;
     if (__atomic_load_n(&rescueReserve, __ATOMIC_ACQUIRE))
         return;
-    realAllocatorDepth++;
-    void *block = __real_malloc(GTASA_3DS_HEAP_RESCUE_RESERVE);
-    realAllocatorDepth--;
+    void *block;
+    for (unsigned int evicted = 0u;; evicted++) {
+        realAllocatorDepth++;
+        block = __real_malloc(GTASA_3DS_HEAP_RESCUE_RESERVE);
+        realAllocatorDepth--;
+        if (block || !evictOne || evicted == MAX_EVICTS || !evictOne(NULL))
+            break;
+        if (releaseDeferred)
+            releaseDeferred(NULL);
+    }
     __atomic_store_n(&rescueReserve, block, __ATOMIC_RELEASE);
 }
 
@@ -805,6 +813,14 @@ uint32_t PortMemoryFailedCount(size_t *lastBytes)
 }
 
 #ifdef GTASA_3DS_TEST_HARNESS
+namespace {
+
+// Blocks taken by PortMemoryTestFill, each holding the address of the next.
+void *testBlocks;
+size_t testBlockBytes;
+
+}  // namespace
+
 size_t PortMemoryTestFill(size_t keepBytes)
 {
     size_t taken = 0;
@@ -812,13 +828,31 @@ size_t PortMemoryTestFill(size_t keepBytes)
     void *kept = keepBytes ? __real_malloc(keepBytes) : NULL;
     if (kept || !keepBytes) {
         for (size_t block = 1024 * 1024; block >= 16; block /= 2)
-            while (__real_malloc(block))
+            while (void *memory = __real_malloc(block)) {
+                *(void **)memory = testBlocks;
+                testBlocks = memory;
                 taken += block;
+            }
     }
     if (kept)
         __real_free(kept);
     realAllocatorDepth--;
+    testBlockBytes += taken;
     return taken;
+}
+
+size_t PortMemoryTestFree()
+{
+    size_t freed = testBlockBytes;
+    realAllocatorDepth++;
+    while (testBlocks) {
+        void *next = *(void **)testBlocks;
+        __real_free(testBlocks);
+        testBlocks = next;
+    }
+    realAllocatorDepth--;
+    testBlockBytes = 0;
+    return freed;
 }
 #endif
 

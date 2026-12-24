@@ -1,6 +1,7 @@
 #include "heap_rescue_3ds.h"
 #include "diagnostics_3ds.h"
 #include "memory_3ds.h"
+#include "stream_shortage_3ds.h"
 
 #include <3ds.h>
 
@@ -113,7 +114,7 @@ bool PortMemoryReserveRelease()
     return true;
 }
 
-void PortMemoryReserveRefill()
+void PortMemoryReserveRefill(bool (*)(void *), bool (*)(void *))
 {
     if (reserveBytes || freeBytes < 128 * KIB)
         return;
@@ -253,6 +254,101 @@ void TestRequestedAgain()
         CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == block);
     }
     CHECK(evictions == 0 && reserveBytes == 0);
+
+    // Clones made inside a file conversion use the reserve too, but evict first
+    Reset(0);
+    unusedFiles = 10;
+    fileBytes = 100 * KIB;
+    {
+        PortHeapRequiredScope required(true);
+        CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == block);
+        CHECK(evictions == 1);
+        // An entity created meanwhile keeps every file
+        freeBytes = 0;
+        PortHeapRequiredScope entity;
+        CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == block);
+        CHECK(evictions == 1);
+    }
+    freeBytes = 0;
+    CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == block);
+    CHECK(evictions == 2);
+}
+
+// One conversion as streaming runs it: a failed one asks whether the file may be requested again
+bool ConvertAndAskAgain(size_t size, bool damaged, unsigned char *fails)
+{
+    PortHeapEvictScope scope(EvictOne);
+    if (AllocateFor(size, PORT_MEMORY_RETRIED) && !damaged) {
+        *fails = 0;
+        return true;
+    }
+    return PortStreamMayRetry(fails, 5, 0xff, PortHeapLoadShort());
+}
+
+void TestShortageIsNoDamage()
+{
+    // However long memory is short, the file is not given up, and loads once there is room
+    Reset(0);
+    unsigned char fails = 0;
+    for (int i = 0; i < 100; i++)
+        CHECK(ConvertAndAskAgain(4 * KIB, false, &fails) && fails == 0);
+    freeBytes = 64 * KIB;
+    CHECK(ConvertAndAskAgain(4 * KIB, false, &fails) && fails == 0);
+
+    // A damaged file fails with memory at hand, and its fifth failure gives it up
+    for (int i = 1; i < 5; i++)
+        CHECK(ConvertAndAskAgain(4 * KIB, true, &fails) && fails == i);
+    CHECK(!ConvertAndAskAgain(4 * KIB, true, &fails));
+
+    // A shortage in between neither counts nor clears the count
+    fails = 3;
+    freeBytes = 0;
+    CHECK(ConvertAndAskAgain(4 * KIB, true, &fails) && fails == 3);
+
+    // A size no sound file needs is damage, even though the heap cannot serve it
+    Reset(64 * KIB);
+    fails = 4;
+    CHECK(!ConvertAndAskAgain(512 * 1024 * KIB, true, &fails));
+
+    // An eviction that made room leaves a later failure of the same file its own
+    Reset(0);
+    unusedFiles = 10;
+    fileBytes = 100 * KIB;
+    fails = 4;
+    CHECK(!ConvertAndAskAgain(4 * KIB, true, &fails) && evictions == 1);
+
+    // A plain allocation that its caller checks counts as a shortage too
+    Reset(0);
+    {
+        PortHeapEvictScope scope(EvictOne);
+        CHECK(!PortHeapLoadShort());
+        CHECK(AllocateFor(4 * KIB, PORT_MEMORY_OPTIONAL) == NULL);
+        CHECK(PortHeapLoadShort());
+        // A scope inside starts afresh, and leaves its own failure to the outer one
+        {
+            PortHeapEvictScope inner(EvictOne);
+            CHECK(!PortHeapLoadShort());
+        }
+        CHECK(PortHeapLoadShort());
+    }
+    {
+        PortHeapEvictScope scope(EvictOne);
+        CHECK(!PortHeapLoadShort());
+        {
+            PortHeapEvictScope inner(EvictOne);
+            CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == NULL);
+            CHECK(PortHeapLoadShort());
+        }
+        CHECK(PortHeapLoadShort());
+    }
+
+    // The refused request of a worker says nothing about the file on the main thread
+    Reset(0);
+    PortHeapEvictScope scope(EvictOne);
+    onWorker = true;
+    CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == NULL);
+    onWorker = false;
+    CHECK(!PortHeapLoadShort());
 }
 
 void TestNoRecursion()
@@ -337,6 +433,7 @@ int main(int argc, char **)
         TestSuccessAfterFreeing();
         TestAllowedToFail();
         TestRequestedAgain();
+        TestShortageIsNoDamage();
         TestNoRecursion();
         TestWorkerWithoutMainThread();
         TestSecondFailure();
