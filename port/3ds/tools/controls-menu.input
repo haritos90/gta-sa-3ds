@@ -1,140 +1,170 @@
-# Test input script: enter and leave the controls lists.
-# Use: emulator-run.py --until-control --hold 60 --input-script FILE
+# Test input script: the button page of Controller Setup.
+# Use: emulator-run.py --until-control --hold 300
+#      --hold-until "clean exit"
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
 # Times are script milliseconds after the player-control marker.
-# Opens the pause menu, Options, Controller Setup, Redefine
-# Controls, then Foot Controls and Vehicle Controls: moves to
-# the last row of each, presses A and leaves with B. The step
-# lines' screen field shows each menu screen reached.
-0 name ctl-men
-1      -
-1000   START   # open the pause menu
-1150   -
-2500   DDOWN
-2650   -
-3000   DDOWN
-3150   -
-3500   DDOWN
-3650   -
-4000   DDOWN
-4150   -
-4500   DDOWN
-4650   -
-5000   A       # Options
-5150   -
-6000   A       # Controller Setup
-6150   -
-7500   A       # View Controls
-7650   -
-8500   A       # Foot Controls
-8650   -
-10500  DDOWN
-10600  -
-10800  DDOWN
-10900  -
-11100  DDOWN
-11200  -
-11400  DDOWN
-11500  -
-11700  DDOWN
-11800  -
-12000  DDOWN
-12100  -
-12300  DDOWN
-12400  -
-12600  DDOWN
-12700  -
-12900  DDOWN
-13000  -
-13200  DDOWN
-13300  -
-13500  DDOWN
-13600  -
-13800  DDOWN
-13900  -
-14100  DDOWN
-14200  -
-14400  DDOWN
-14500  -
-14700  DDOWN
-14800  -
-15000  DDOWN
-15100  -
-15300  DDOWN
-15400  -
-15600  DDOWN
-15700  -
-15900  DDOWN
-16000  -
-16200  DDOWN
-16300  -
-16500  DDOWN
-16600  -
-16800  DDOWN
-16900  -
-17100  DDOWN
-17200  -
-17400  DDOWN
-17500  -
-17700  DDOWN
-17800  -
-18000  DDOWN
-18100  -
-18300  DDOWN
-18400  -
-18600  A       # no edit mode on a row
-18750  -
-20100  B       # leave Foot Controls
-20250  -
-21100  DDOWN
-21250  -
-21600  A       # Vehicle Controls
-21750  -
-23600  DDOWN
-23700  -
-23900  DDOWN
-24000  -
-24200  DDOWN
-24300  -
-24500  DDOWN
-24600  -
-24800  DDOWN
-24900  -
-25100  DDOWN
-25200  -
-25400  DDOWN
-25500  -
-25700  DDOWN
-25800  -
-26000  DDOWN
-26100  -
-26300  DDOWN
-26400  -
-26600  DDOWN
-26700  -
-26900  DDOWN
-27000  -
-27200  DDOWN
-27300  -
-27500  DDOWN
-27600  -
-27800  DDOWN
-27900  -
-28100  DDOWN
-28200  -
-28400  DDOWN
-28500  -
-28700  DDOWN
-28800  -
-29000  A       # no edit mode on Mouse Look
-29150  -
-30500  B       # leave Vehicle Controls
-30650  -
-31500  B       # leave the choice
-31650  -
-32500  B       # leave Controller Setup
-32650  -
-33500  B       # leave Options
-33650  -
-34500  B       # resume
-34650  -
-36500  -
+# Shows both sets to their ends, a wait for buttons, a free and a
+# used choice, a refusal of three buttons and of a fixed combination,
+# a cancelled wait and the same page in the 800-pixel mode.
+# It puts back the buttons it changes.
+0      name ctl-men
+1      top2d 0           # captures need the 400-pixel mode
+2      -
+1002   START             # pause menu
+1152   -
+2302   DDOWN
+2452   -
+2652   DDOWN
+2802   -
+3002   DDOWN
+3152   -
+3352   DDOWN
+3502   -
+3702   DDOWN
+3852   -
+4452   A                 # Options
+4602   -
+5352   A                 # Controller Setup
+5502   -
+7902   snap setup
+12402  A                 # Buttons
+12552  -
+14952  snap foot
+19452  DDOWN
+19602  -
+19802  DDOWN
+19952  -
+20152  DDOWN
+20302  -
+20502  DDOWN
+20652  -
+20852  DDOWN
+21002  -
+21202  DDOWN
+21352  -
+21552  DDOWN
+21702  -
+21902  DDOWN
+22052  -
+22252  DDOWN
+22402  -
+22602  A                 # wait for the buttons of Crouch
+22752  -
+24452  snap wait
+28952  X+Y               # a free combination
+30152  X+Y
+34652  -
+35352  A                 # back to the default
+35502  -
+35702  SELECT+L
+35852  -
+36452  A                 # three buttons are refused
+36602  -
+36802  X+Y+B
+36952  -
+38752  snap three
+43252  SELECT+DRIGHT     # a fixed combination is refused
+43402  -
+45202  snap fixed
+49702  START             # cancel
+49852  -
+51552  snap cancel
+56052  DUP
+56202  -
+56402  DUP
+56552  -
+56752  DUP
+56902  -
+57102  DUP
+57252  -
+57452  DUP
+57602  -
+57802  DUP
+57952  -
+58152  DUP
+58302  -
+58502  DUP
+58652  -
+58852  DUP
+59002  -
+59202  DUP
+59352  -
+61052  snap foot.end
+65552  DRIGHT            # the vehicle set
+65702  -
+67402  snap car.end
+71902  DDOWN
+72052  -
+73752  snap car
+78252  DDOWN
+78402  -
+78602  A
+78752  -
+78952  R                 # a used button
+80152  R
+84652  -
+85352  A                 # back to the default
+85502  -
+85702  A
+85852  -
+86452  DUP
+86602  -
+86802  top2d 2           # the 800-pixel mode
+89102  snap car.wide
+93602  DLEFT             # the set on foot
+93752  -
+95452  snap foot.wide
+99952  DDOWN
+100102 -
+100302 DDOWN
+100452 -
+100652 DDOWN
+100802 -
+101002 DDOWN
+101152 -
+101352 DDOWN
+101502 -
+101702 DDOWN
+101852 -
+102052 DDOWN
+102202 -
+102402 DDOWN
+102552 -
+102752 DDOWN
+102902 -
+103102 A
+103252 -
+104952 snap wait.wide
+109452 START
+109602 -
+110202 DUP
+110352 -
+110552 DUP
+110702 -
+110902 DUP
+111052 -
+111252 DUP
+111402 -
+111602 DUP
+111752 -
+111952 DUP
+112102 -
+112302 DUP
+112452 -
+112652 DUP
+112802 -
+113002 DUP
+113152 -
+113352 DUP
+113502 -
+115202 snap end.wide
+119702 top2d 0
+120202 B                 # back to the game
+120352 -
+121052 B
+121202 -
+121902 B
+122052 -
+122752 B
+122902 -
+125102 quit

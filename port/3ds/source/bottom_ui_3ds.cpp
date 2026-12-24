@@ -2154,13 +2154,10 @@ const char *ScreenHeaderFallback(int screen)
         return "AUDIO";
     case SCR_CONTROLLER_CONFIG_PC:
         return "CONTROLLER SETUP";
-    case SCR_REDEFINE_CHOICE:
-    case SCR_CONTROLLER_REDEFINE:
-        return "VIEW CONTROLS";
     case SCR_CONTROLLER_JOYPADSETTINGS:
         return "JOYPAD SETTINGS";
     case SCR_3DS_BUTTON_MAP:
-        return "BUTTON MAPPING";
+        return "BUTTONS";
     case SCR_3DS_STICK_MAP:
         return "STICK MAPPING";
     case SCR_GAME:
@@ -2208,8 +2205,6 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return PORT_MENU_ITEM_SCREEN_STATS;
     if (screen == SCR_BRIEF)
         return PORT_MENU_ITEM_SCREEN_BRIEF;
-    if (screen == SCR_CONTROLLER_REDEFINE)
-        return PORT_MENU_ITEM_CTRL_REDEFINE_LIST;
     if (screen == SCR_3DS_BUTTON_MAP)
         return PORT_MENU_ITEM_CTRL_BUTTON_ROW;
 
@@ -2305,10 +2300,6 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return PORT_MENU_ITEM_USER_SCAN;
     case MENUOPT_CHOOSE_NEWGAME:
         return PORT_MENU_ITEM_GAME_NEW;
-    case MENUOPT_JUMP_CONTROLS_FOOT:
-        return PORT_MENU_ITEM_CTRL_REDEFINE_FOOT;
-    case MENUOPT_JUMP_CONTROLS_CAR:
-        return PORT_MENU_ITEM_CTRL_REDEFINE_CAR;
     case MENUOPT_SLIDER_CPAD_SENS:
         return PORT_MENU_ITEM_CTRL_CPAD_SENS;
     case MENUOPT_SLIDER_CSTICK_SENS:
@@ -2387,8 +2378,6 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
             if (target == SCR_DEFAULT_AUDIO)
                 return PORT_MENU_ITEM_AUDIO_DEFAULTS;
         } else if (screen == SCR_CONTROLLER_CONFIG_PC) {
-            if (target == SCR_REDEFINE_CHOICE)
-                return PORT_MENU_ITEM_CTRL_VIEW;
             if (target == SCR_3DS_STICK_MAP)
                 return PORT_MENU_ITEM_CTRL_STICK_MAP;
             if (target == SCR_CONTROLLER_JOYPADSETTINGS)

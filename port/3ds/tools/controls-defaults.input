@@ -1,94 +1,85 @@
-# Test input script: the controls lists at start and after Restore Defaults.
-# Use: emulator-run.py --until-control --repeatable --hold 300
+# Test input script: Restore Defaults of the page and of the setup.
+# Use: emulator-run.py --until-control --hold 240
+#      --hold-until "clean exit"
 #      --capture-on 'test input: snap: \S+ ' --input-script FILE
 # Times are script milliseconds after the player-control marker.
-# Snaps each list's first and last rows, answers Restore Default
-# Controls with Yes, then snaps the lists again; the step lines'
-# screen field shows the page. Restoring saves the settings file.
-0 name ctl-def
-1      -
-1000   START
-1150   -
-2300   DDOWN
-2450   -
-2800   DDOWN
-2950   -
-3300   DDOWN
-3450   -
-3800   DDOWN
-3950   -
-4300   DDOWN
-4450   -
-4800   A
-4950   -
-5300   A
-5450   -
-6300   A
-6450   -
-6800   A
-6950   -
-8600   snap foot
-13600  DUP
-13750  -
-14900  snap foot.end
-19900  B
-20050  -
-20700  DDOWN
-20850  -
-21200  A
-21350  -
-23000  snap car
-28000  DUP
-28150  -
-29300  snap car.end
-34300  B
-34450  -
-35100  B
-35250  -
-35400  DDOWN
-35500  -
-35650  DDOWN
-35750  -
-35900  DDOWN
-36050  -
-36400  DDOWN
-36550  -
-36900  A
-37050  -
-37400  DDOWN
-37550  -
-37900  A
-38050  -
-39200  B
-39350  -
-40000  A
-40150  -
-41000  A
-41150  -
-41500  A
-41650  -
-43300  snap foot.def
-48300  DUP
-48450  -
-49600  snap foot.def.end
-54600  B
-54750  -
-55400  DDOWN
-55550  -
-55900  A
-56050  -
-57700  snap car.def
-62700  DUP
-62850  -
-64000  snap car.def.end
-69000  B
-69150  -
-69800  B
-69950  -
-70600  B
-70750  -
-71400  B
-71550  -
-72200  B
-72350  -
-73000  -
+# Changes a button in each set, restores the buttons on the page,
+# changes one again and answers Restore Defaults with Yes.
+0      name ctl-def
+1      top2d 0           # captures need the 400-pixel mode
+2      -
+1002   START             # pause menu
+1152   -
+2302   DDOWN
+2452   -
+2652   DDOWN
+2802   -
+3002   DDOWN
+3152   -
+3352   DDOWN
+3502   -
+3702   DDOWN
+3852   -
+4452   A                 # Options
+4602   -
+5352   A                 # Controller Setup
+5502   -
+6402   A                 # Buttons
+6552   -
+7452   A                 # Fire on X+Y
+7602   -
+7952   X+Y
+8102   -
+8702   DRIGHT            # the vehicle set
+8852   -
+9052   A                 # Fire on A+B
+9202   -
+9552   A+B
+9702   -
+11802  snap changed
+16302  DUP               # Restore Default Buttons
+16452  -
+16652  A
+16802  -
+18702  snap restored
+23202  DDOWN
+23352  -
+23552  A                 # Fire on A+B
+23702  -
+24052  A+B
+24202  -
+24802  B                 # Controller Setup
+24952  -
+25652  DDOWN
+25802  -
+26002  DDOWN
+26152  -
+26352  DDOWN
+26502  -
+28202  snap setup
+32702  A                 # Restore Defaults
+32852  -
+35052  snap ask
+39552  DDOWN
+39702  -
+39902  A                 # Yes
+40052  -
+42752  snap after
+47252  DUP
+47402  -
+47602  DUP
+47752  -
+47952  DUP
+48102  -
+48302  A                 # Buttons
+48452  -
+50852  snap default
+55352  B                 # back to the game
+55502  -
+56202  B
+56352  -
+57052  B
+57202  -
+57902  B
+58052  -
+60252  quit

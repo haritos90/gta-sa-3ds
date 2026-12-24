@@ -112,11 +112,14 @@ Custom music plays through the in-game **User Track Player** radio station:
 
 The default layout follows the PlayStation 2 version (`Vehicle Mouse Look` is unbound). `Options → Controller Setup` reassigns it:
 
-- **Button Mapping** moves one function at a time to another button or `SELECT` chord. A button already in use exchanges places with the old one, so no function is left without a button.
+- **Buttons** shows and changes the button assignments, in one set for on foot and one for vehicles. `D-Pad Left / Right` switches between the sets, and the page opens on the set in force. A function takes one button or any two pressed together. A free input is taken, and the old input of the function becomes free; an input that another function of the set uses exchanges places with it, so no function is left without one. The bottom screen names what is free, what exchanges, and which buttons are unused. **Restore Default Buttons** at the end of the list resets both sets.
 - **Stick Mapping** offers the default and the swapped stick layout, and assigns a whole stick axis with optional inversion to each movement and camera axis. Two axes exchange sources, so one game axis never uses two sticks. Sensitivity, deadzone, and response curve stay with the physical stick.
-- **View Controls** and in-game button prompts show the active bindings.
 
-One mapping applies on foot and in vehicles. Menus always use the default layout. `START`, `HOME`, and `SELECT + D-Pad Left / Right` cannot be reassigned. A function placed on `SELECT` acts as a short tap on release, because `SELECT` also starts the chords. The mapping is stored in `sa.ini` as `ControlMap`; a missing or invalid entry selects the default layout. The table lists the default layout.
+The set changes when CJ sits down in a vehicle or leaves the seat; driving, riding as a passenger and remote-controlled vehicles use the vehicle set, everything else the set on foot. A button held through the change does nothing in the new set until it is released, unless it has the same function there. In-game button prompts name the active bindings.
+
+A combination acts when its second button is pressed, and holds back the functions of both buttons until they are released. A button pressed first acts on its own until then. When two combinations share a button, the one completed first keeps it. Combinations with `SELECT` begin with `SELECT`, whose own function acts as a short tap on release.
+
+Menus always use the default layout. `START`, `HOME`, and `SELECT + D-Pad Left / Right` cannot be reassigned. The assignments are stored in `sa.ini` as `ControlMap`; the format of earlier versions is read into both sets, and a missing or invalid entry selects the default layout. The table lists the default layout.
 
 | New 3DS Input | Menus / System | On Foot | In Vehicle |
 | --- | --- | --- | --- |

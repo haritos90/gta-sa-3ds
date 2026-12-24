@@ -2504,7 +2504,7 @@ void CMenuManager::ProcessUserInput(bool8 GoDownMenu, bool8 GoUpMenu, bool8 Ente
     }
     if (CurrentScreen == SCR_3DS_BUTTON_MAP)
     {
-        ProcessButtonMapInput(GoDownMenu, GoUpMenu, EnterMenuOption, GoBackOneMenu);
+        ProcessButtonMapInput(GoDownMenu, GoUpMenu, EnterMenuOption, GoBackOneMenu, LeftRight);
         return;
     }
 #endif

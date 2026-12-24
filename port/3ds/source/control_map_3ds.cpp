@@ -1,23 +1,43 @@
 #include "control_map_3ds.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "input_3ds.h"
 
 namespace {
 
-const char VERSION_PREFIX[] = "1:";
+const char VERSION_PREFIX[] = "2:";
+// Version 1 held one letter per function, which named one of these inputs.
+const char OLD_VERSION_PREFIX[] = "1:";
+const int OLD_CONTROL_MAP_TEXT = 2 + PORT3DS_FUNCTIONS + 1 + PORT3DS_AXES + 1 + PORT3DS_AXES;
+const char NO_BUTTON = '-';
 const unsigned char BUTTON_DOWN = 0x80;
 // Virtual joypad button 12 is Start, which always pauses.
 const int START_SLOT = 11;
-const int CHORD_INPUTS = PORT3DS_MAP_SELECT_UP;
-// Inputs that some menu page reads; L, R, Select and its chords do nothing there.
-const unsigned MENU_INPUTS = 1u << PORT3DS_MAP_A | 1u << PORT3DS_MAP_B | 1u << PORT3DS_MAP_X | 1u << PORT3DS_MAP_Y |
-                             1u << PORT3DS_MAP_ZL | 1u << PORT3DS_MAP_ZR | 1u << PORT3DS_MAP_DPAD_UP |
-                             1u << PORT3DS_MAP_DPAD_RIGHT | 1u << PORT3DS_MAP_DPAD_DOWN | 1u << PORT3DS_MAP_DPAD_LEFT;
+
+const unsigned SELECT = PORT3DS_BUTTON_SELECT;
+const unsigned DPAD = PORT3DS_BUTTON_DPAD_UP | PORT3DS_BUTTON_DPAD_RIGHT | PORT3DS_BUTTON_DPAD_DOWN |
+                      PORT3DS_BUTTON_DPAD_LEFT;
+const unsigned SCREEN_PAGE_INPUT = SELECT | PORT3DS_BUTTON_DPAD_RIGHT;
+const unsigned SCREEN_LOG_INPUT = SELECT | PORT3DS_BUTTON_DPAD_LEFT;
+// Buttons that some menu page reads; L, R and Select do nothing there.
+const unsigned MENU_BUTTONS = PORT3DS_BUTTON_A | PORT3DS_BUTTON_B | PORT3DS_BUTTON_X | PORT3DS_BUTTON_Y |
+                              PORT3DS_BUTTON_ZL | PORT3DS_BUTTON_ZR | DPAD;
+
+#define DEFAULT_BUTTONS                                                                                                \
+    {                                                                                                                  \
+        {                                                                                                              \
+            PORT3DS_BUTTON_B, PORT3DS_BUTTON_A, PORT3DS_BUTTON_X, PORT3DS_BUTTON_Y, PORT3DS_BUTTON_ZL,                 \
+                PORT3DS_BUTTON_ZR, PORT3DS_BUTTON_L, PORT3DS_BUTTON_R, SELECT, SELECT | PORT3DS_BUTTON_L,              \
+                SELECT | PORT3DS_BUTTON_R, PORT3DS_BUTTON_DPAD_UP, PORT3DS_BUTTON_DPAD_RIGHT,                          \
+                PORT3DS_BUTTON_DPAD_DOWN, PORT3DS_BUTTON_DPAD_LEFT, SELECT | PORT3DS_BUTTON_DPAD_UP,                   \
+                SELECT | PORT3DS_BUTTON_DPAD_DOWN                                                                      \
+        }                                                                                                              \
+    }
 
 const Port3dsControlMap defaultMap = {
-    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+    {DEFAULT_BUTTONS, DEFAULT_BUTTONS},
     {PORT3DS_SOURCE_CIRCLE_X, PORT3DS_SOURCE_CIRCLE_Y, PORT3DS_SOURCE_CSTICK_X, PORT3DS_SOURCE_CSTICK_Y},
     {0, 0, 0, 0},
 };
@@ -29,24 +49,59 @@ const unsigned char swappedSticks[PORT3DS_AXES] = {
     PORT3DS_SOURCE_CIRCLE_Y,
 };
 
-const Port3dsFunctionInfo functions[PORT3DS_MAP_INPUTS] = {
-    {"FIRE", "Fire", "Fire vehicle weapon"},
-    {"SPRINT / ACCELERATE", "Sprint, sniper zoom out", "Accelerate"},
-    {"JUMP / BRAKE", "Jump, sniper zoom in", "Brake, reverse"},
-    {"ENTER / EXIT", "Enter vehicle", "Exit vehicle"},
-    {"PREV WEAPON / LOOK LEFT", "Previous weapon or target", "Look left"},
-    {"NEXT WEAPON / LOOK RIGHT", "Next weapon or target", "Look right"},
-    {"ALT FIRE / PHONE", "Alternate fire, answer phone, centre camera", "Alternate fire"},
-    {"AIM / HANDBRAKE", "Aim, lock target", "Handbrake"},
-    {"CAMERA VIEW", "Change camera distance", "Change camera view"},
-    {"CROUCH / HORN", "Crouch", "Horn"},
-    {"LOOK BACK / SUB-MISSION", "Look behind", "Sub-mission, landing gear"},
-    {"GROUP FWD / NEXT RADIO", "Group forward", "Next radio station"},
-    {"YES / TRIP SKIP", "Conversation yes", "Conversation yes, trip skip"},
-    {"GROUP BACK / PREV RADIO", "Group back", "Previous radio station"},
-    {"NO", "Conversation no", "Conversation no"},
-    {"WALK", "Walk", "None"},
-    {"SKIP USER TRACK", "None", "Skip user radio track"},
+struct ButtonName
+{
+    unsigned button;
+    const char *name;
+};
+
+// Combinations are named in this order, so Select always comes first.
+const ButtonName buttonNames[] = {
+    {SELECT, "Select"},
+    {PORT3DS_BUTTON_L, "L"},
+    {PORT3DS_BUTTON_R, "R"},
+    {PORT3DS_BUTTON_ZL, "ZL"},
+    {PORT3DS_BUTTON_ZR, "ZR"},
+    {PORT3DS_BUTTON_A, "A"},
+    {PORT3DS_BUTTON_B, "B"},
+    {PORT3DS_BUTTON_X, "X"},
+    {PORT3DS_BUTTON_Y, "Y"},
+    {PORT3DS_BUTTON_DPAD_UP, "D-Pad Up"},
+    {PORT3DS_BUTTON_DPAD_RIGHT, "D-Pad Right"},
+    {PORT3DS_BUTTON_DPAD_DOWN, "D-Pad Down"},
+    {PORT3DS_BUTTON_DPAD_LEFT, "D-Pad Left"},
+};
+const int BUTTON_NAMES = sizeof(buttonNames) / sizeof(buttonNames[0]);
+
+struct FunctionInfo
+{
+    // Both are NULL in a set where the function does nothing.
+    const char *label;
+    const char *text;
+};
+
+const FunctionInfo functions[PORT3DS_FUNCTIONS][PORT3DS_SETS] = {
+    {{"FIRE", "Fires the weapon, or strikes without one."}, {"FIRE", "Fires the weapon of the vehicle."}},
+    {{"SPRINT", "Runs faster. Zooms a scope out."}, {"ACCELERATE", "Drives ahead."}},
+    {{"JUMP", "Jumps and climbs. Zooms a scope in."}, {"BRAKE / REVERSE", "Brakes, then drives back."}},
+    {{"ENTER VEHICLE", "Gets into the nearest vehicle."}, {"EXIT VEHICLE", "Gets out of the vehicle."}},
+    {{"PREVIOUS WEAPON", "Previous weapon. Previous target while aiming."},
+     {"LOOK LEFT", "Looks left. Together with Look Right it looks behind."}},
+    {{"NEXT WEAPON", "Next weapon. Next target while aiming."},
+     {"LOOK RIGHT", "Looks right. Together with Look Left it looks behind."}},
+    {{"ALT FIRE / PHONE", "Second way of firing. Answers the phone and centres the camera."},
+     {"ALT FIRE", "Fires the second weapon of the vehicle."}},
+    {{"AIM", "Aims and locks on to a target."}, {"HANDBRAKE", "Pulls the handbrake."}},
+    {{"CAMERA VIEW", "Changes the camera distance."}, {"CAMERA VIEW", "Changes the camera view."}},
+    {{"CROUCH", "Crouches and stands up."}, {"HORN", "Horn or siren. Hydraulics where fitted."}},
+    {{"LOOK BEHIND", "Turns the view back."}, {"SUB-MISSION", "Starts taxi and other vehicle missions. Landing gear."}},
+    {{"GROUP FORWARD", "Sends the group ahead."}, {"NEXT STATION", "Next radio station."}},
+    {{"ANSWER YES", "Friendly answer to a person."},
+     {"YES / SKIP TRIP", "Friendly answer to a person. Skips a trip where offered."}},
+    {{"GROUP BACK", "Calls the group back."}, {"PREVIOUS STATION", "Previous radio station."}},
+    {{"ANSWER NO", "Unfriendly answer to a person."}, {"ANSWER NO", "Unfriendly answer to a person."}},
+    {{"WALK", "Walks slowly while held."}, {NULL, NULL}},
+    {{NULL, NULL}, {"SKIP USER TRACK", "Next track of the user radio."}},
 };
 
 bool IsPermutation(const unsigned char *values, int count)
@@ -74,14 +129,144 @@ int Exchange(unsigned char *values, int count, int target, int value)
     return holder;
 }
 
-int ButtonSlot(int input)
+int FunctionSlot(int function)
 {
-    return input < START_SLOT ? input : input + 1;
+    return function < START_SLOT ? function : function + 1;
 }
 
-unsigned ChordAction(int input)
+unsigned FunctionAction(int function)
 {
-    return input == PORT3DS_MAP_SELECT_UP ? PORT3DS_ACTION_WALK : PORT3DS_ACTION_RADIO_TRACK_SKIP;
+    return function == PORT3DS_FUNCTION_WALK ? PORT3DS_ACTION_WALK : PORT3DS_ACTION_RADIO_TRACK_SKIP;
+}
+
+int CountButtons(unsigned buttons)
+{
+    int count = 0;
+    for (; buttons; buttons &= buttons - 1)
+        count++;
+    return count;
+}
+
+int FunctionOf(const Port3dsButtonSet &set, unsigned input)
+{
+    for (int i = 0; input && i < PORT3DS_FUNCTIONS; i++)
+        if (set.inputs[i] == input)
+            return i;
+    return -1;
+}
+
+// The button that stands for an input, its lowest one besides Select.
+unsigned KeyButton(unsigned input)
+{
+    const unsigned others = input & ~SELECT;
+    return others ? others & (0u - others) : input;
+}
+
+bool SetValid(const Port3dsButtonSet &buttons, int set)
+{
+    for (int i = 0; i < PORT3DS_FUNCTIONS; i++) {
+        const unsigned input = buttons.inputs[i];
+        if (input == 0 && !Port3dsFunctionListed(set, i))
+            continue;
+        if (!Port3dsInputAssignable(input) || FunctionOf(buttons, input) != i)
+            return false;
+    }
+    return true;
+}
+
+char *EncodeInput(unsigned input, char *out)
+{
+    out[0] = NO_BUTTON;
+    out[1] = NO_BUTTON;
+    for (int bit = 0, count = 0; bit < PORT3DS_BUTTON_BITS && count < 2; bit++)
+        if (input & (1u << bit))
+            out[count++] = (char)('A' + bit);
+    return out + 2;
+}
+
+// Returns zero for no input, and an unassignable value for malformed characters.
+unsigned DecodeInput(const char *in)
+{
+    if (in[0] == NO_BUTTON)
+        return in[1] == NO_BUTTON ? 0 : PORT3DS_BUTTON_START;
+    const int first = in[0] - 'A';
+    const int second = in[1] - 'A';
+    if (first < 0 || first >= PORT3DS_BUTTON_BITS)
+        return PORT3DS_BUTTON_START;
+    if (in[1] == NO_BUTTON)
+        return 1u << first;
+    if (second <= first || second >= PORT3DS_BUTTON_BITS)
+        return PORT3DS_BUTTON_START;
+    return 1u << first | 1u << second;
+}
+
+// Reads ":" with the source digits and ":" with the inversion digits at the end of a text.
+bool DecodeSticks(const char *in, Port3dsControlMap *map)
+{
+    if (*in++ != ':')
+        return false;
+    // Out-of-range characters wrap to large values that validation rejects.
+    for (int i = 0; i < PORT3DS_AXES; i++)
+        map->axes[i] = (unsigned char)(*in++ - '0');
+    if (*in++ != ':')
+        return false;
+    for (int i = 0; i < PORT3DS_AXES; i++)
+        map->inverted[i] = (unsigned char)(*in++ - '0');
+    return true;
+}
+
+// Follow presses and releases of the buttons, and tell which inputs act now.
+// - active holds each acting input at its key button
+void ReadHeldButtons(const Port3dsButtonSet &set, unsigned buttons, bool dpadTaken, Port3dsHeldButtons *held,
+                     unsigned short *active)
+{
+    unsigned fresh = buttons & ~held->buttons;
+    const bool selectReleased = (held->buttons & ~buttons & SELECT) != 0;
+    held->buttons = buttons;
+
+    // A combination ends with either button, and the other one stays held back.
+    for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++)
+        if (!(buttons & (1u << bit)) || (held->pressedFor[bit] & ~buttons))
+            held->pressedFor[bit] = 0;
+
+    if (fresh & SELECT)
+        held->selectUsed = false;
+    fresh &= ~SELECT;
+    for (int bit = 0; (buttons & SELECT) && bit < PORT3DS_BUTTON_BITS; bit++) {
+        const unsigned input = SELECT | 1u << bit;
+        if (!(fresh & (1u << bit)) || (!Port3dsInputReserved(input) && FunctionOf(set, input) < 0))
+            continue;
+        held->pressedFor[bit] = (unsigned short)input;
+        held->selectUsed = true;
+        fresh &= ~input;
+    }
+
+    for (int i = 0; i < PORT3DS_FUNCTIONS; i++) {
+        const unsigned input = set.inputs[i];
+        if (!Port3dsInputCombination(input) || (input & SELECT) || (input & ~buttons) || !(input & fresh) ||
+            (dpadTaken && (input & DPAD)))
+            continue;
+        // The combination completed first keeps its buttons until it ends.
+        bool taken = false;
+        for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++)
+            taken = taken || ((input & (1u << bit)) && Port3dsInputCombination(held->pressedFor[bit]));
+        if (taken)
+            continue;
+        for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++)
+            if (input & (1u << bit))
+                held->pressedFor[bit] = (unsigned short)input;
+        fresh &= ~input;
+    }
+
+    for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++) {
+        const unsigned button = 1u << bit;
+        if (fresh & button)
+            held->pressedFor[bit] = (unsigned short)button;
+        const unsigned input = held->pressedFor[bit];
+        active[bit] = (unsigned short)(input && KeyButton(input) == button ? input : 0);
+        if (button == SELECT && selectReleased && !held->selectUsed)
+            active[bit] = (unsigned short)SELECT;
+    }
 }
 
 }  // namespace
@@ -93,7 +278,10 @@ const Port3dsControlMap &Port3dsDefaultControlMap()
 
 bool Port3dsControlMapValid(const Port3dsControlMap &map)
 {
-    if (!IsPermutation(map.buttons, PORT3DS_MAP_INPUTS) || !IsPermutation(map.axes, PORT3DS_AXES))
+    for (int set = 0; set < PORT3DS_SETS; set++)
+        if (!SetValid(map.sets[set], set))
+            return false;
+    if (!IsPermutation(map.axes, PORT3DS_AXES))
         return false;
     for (int i = 0; i < PORT3DS_AXES; i++)
         if (map.inverted[i] > 1)
@@ -101,9 +289,86 @@ bool Port3dsControlMapValid(const Port3dsControlMap &map)
     return true;
 }
 
-int Port3dsAssignButton(Port3dsControlMap *map, int function, int input)
+bool Port3dsFunctionListed(int set, int function)
 {
-    return Exchange(map->buttons, PORT3DS_MAP_INPUTS, function, input);
+    return set >= 0 && set < PORT3DS_SETS && function >= 0 && function < PORT3DS_FUNCTIONS &&
+           functions[function][set].label != NULL;
+}
+
+const char *Port3dsFunctionLabel(int set, int function)
+{
+    return Port3dsFunctionListed(set, function) ? functions[function][set].label : "";
+}
+
+const char *Port3dsFunctionText(int set, int function)
+{
+    return Port3dsFunctionListed(set, function) ? functions[function][set].text : "";
+}
+
+bool Port3dsInputAssignable(unsigned input)
+{
+    unsigned known = 0;
+    for (int i = 0; i < BUTTON_NAMES; i++)
+        known |= buttonNames[i].button;
+    const int count = CountButtons(input);
+    return count >= 1 && count <= 2 && !(input & ~known) && !Port3dsInputReserved(input);
+}
+
+bool Port3dsInputReserved(unsigned input)
+{
+    return input == SCREEN_PAGE_INPUT || input == SCREEN_LOG_INPUT;
+}
+
+bool Port3dsInputCombination(unsigned input)
+{
+    return (input & (input - 1)) != 0;
+}
+
+const char *Port3dsInputName(unsigned input, char *text, size_t size)
+{
+    size_t used = 0;
+    if (size)
+        text[0] = '\0';
+    for (int i = 0; i < BUTTON_NAMES && used < size; i++)
+        if (input & buttonNames[i].button)
+            used += (size_t)snprintf(text + used, size - used, "%s%s", used ? "+" : "", buttonNames[i].name);
+    return text;
+}
+
+int Port3dsInputHolder(const Port3dsControlMap &map, int set, unsigned input)
+{
+    const int function = FunctionOf(map.sets[set], input);
+    return Port3dsFunctionListed(set, function) ? function : -1;
+}
+
+unsigned Port3dsUnusedButtons(const Port3dsControlMap &map, int set)
+{
+    unsigned unused = 0;
+    for (int i = 0; i < BUTTON_NAMES; i++)
+        if (Port3dsInputHolder(map, set, buttonNames[i].button) < 0)
+            unused |= buttonNames[i].button;
+    return unused;
+}
+
+bool Port3dsAssignInput(Port3dsControlMap *map, int set, int function, unsigned input, Port3dsAssignResult *result)
+{
+    result->exchanged = -1;
+    result->freed = 0;
+    if (!Port3dsFunctionListed(set, function) || !Port3dsInputAssignable(input) ||
+        map->sets[set].inputs[function] == input)
+        return false;
+    unsigned short *const inputs = map->sets[set].inputs;
+    const int holder = FunctionOf(map->sets[set], input);
+    if (Port3dsFunctionListed(set, holder)) {
+        inputs[holder] = inputs[function];
+        result->exchanged = holder;
+    } else {
+        if (holder >= 0)
+            inputs[holder] = 0;
+        result->freed = inputs[function];
+    }
+    inputs[function] = (unsigned short)input;
+    return true;
 }
 
 int Port3dsAssignAxis(Port3dsControlMap *map, int axis, int source)
@@ -128,7 +393,7 @@ void Port3dsCycleAxis(Port3dsAxisCycle *cycle, Port3dsControlMap *map, int axis,
 
 void Port3dsResetButtons(Port3dsControlMap *map)
 {
-    memcpy(map->buttons, defaultMap.buttons, sizeof(map->buttons));
+    memcpy(map->sets, defaultMap.sets, sizeof(map->sets));
 }
 
 void Port3dsResetSticks(Port3dsControlMap *map)
@@ -175,9 +440,11 @@ bool Port3dsEncodeControlMap(const Port3dsControlMap &map, char *text, size_t si
     char *out = text;
     memcpy(out, VERSION_PREFIX, 2);
     out += 2;
-    for (int i = 0; i < PORT3DS_MAP_INPUTS; i++)
-        *out++ = (char)('A' + map.buttons[i]);
-    *out++ = ':';
+    for (int set = 0; set < PORT3DS_SETS; set++) {
+        for (int i = 0; i < PORT3DS_FUNCTIONS; i++)
+            out = EncodeInput(map.sets[set].inputs[i], out);
+        *out++ = ':';
+    }
     for (int i = 0; i < PORT3DS_AXES; i++)
         *out++ = (char)('0' + map.axes[i]);
     *out++ = ':';
@@ -190,47 +457,40 @@ bool Port3dsEncodeControlMap(const Port3dsControlMap &map, char *text, size_t si
 bool Port3dsDecodeControlMap(const char *text, Port3dsControlMap *map)
 {
     *map = defaultMap;
-    if (!text || strlen(text) != (size_t)(PORT3DS_CONTROL_MAP_TEXT - 1) || strncmp(text, VERSION_PREFIX, 2) != 0)
+    if (!text)
         return false;
     Port3dsControlMap read;
     const char *in = text + 2;
-    // Out-of-range characters wrap to large values that validation rejects.
-    for (int i = 0; i < PORT3DS_MAP_INPUTS; i++)
-        read.buttons[i] = (unsigned char)(*in++ - 'A');
-    if (*in++ != ':')
+    if (strncmp(text, VERSION_PREFIX, 2) == 0 && strlen(text) == (size_t)(PORT3DS_CONTROL_MAP_TEXT - 1)) {
+        for (int set = 0; set < PORT3DS_SETS; set++) {
+            if (set && *in++ != ':')
+                return false;
+            for (int i = 0; i < PORT3DS_FUNCTIONS; i++, in += 2)
+                read.sets[set].inputs[i] = (unsigned short)DecodeInput(in);
+        }
+    } else if (strncmp(text, OLD_VERSION_PREFIX, 2) == 0 && strlen(text) == (size_t)OLD_CONTROL_MAP_TEXT) {
+        for (int i = 0; i < PORT3DS_FUNCTIONS; i++) {
+            const int input = *in++ - 'A';
+            if (input < 0 || input >= PORT3DS_FUNCTIONS)
+                return false;
+            for (int set = 0; set < PORT3DS_SETS; set++)
+                read.sets[set].inputs[i] = defaultMap.sets[set].inputs[input];
+        }
+    } else {
         return false;
-    for (int i = 0; i < PORT3DS_AXES; i++)
-        read.axes[i] = (unsigned char)(*in++ - '0');
-    if (*in++ != ':')
-        return false;
-    for (int i = 0; i < PORT3DS_AXES; i++)
-        read.inverted[i] = (unsigned char)(*in++ - '0');
-    if (!Port3dsControlMapValid(read))
+    }
+    if (!DecodeSticks(in, &read) || !Port3dsControlMapValid(read))
         return false;
     *map = read;
     return true;
 }
 
-const char *Port3dsMapInputName(int input)
-{
-    if (input < 0 || input >= PORT3DS_MAP_INPUTS)
-        return "";
-    if (input < CHORD_INPUTS)
-        return Port3dsJoyButtonName(ButtonSlot(input) + 1);
-    return input == PORT3DS_MAP_SELECT_UP ? "Select+D-Pad Up" : "Select+D-Pad Down";
-}
-
-const Port3dsFunctionInfo &Port3dsMapFunctionInfo(int function)
-{
-    return functions[function >= 0 && function < PORT3DS_MAP_INPUTS ? function : 0];
-}
-
-const char *Port3dsJoyButtonInputName(const Port3dsControlMap &map, int joyButton)
+int Port3dsJoyButtonFunction(int joyButton)
 {
     const int slot = joyButton - 1;
-    if (slot < 0 || slot == START_SLOT || slot > ButtonSlot(CHORD_INPUTS - 1))
-        return Port3dsJoyButtonName(joyButton);
-    return Port3dsMapInputName(map.buttons[slot < START_SLOT ? slot : slot - 1]);
+    if (slot < 0 || slot == START_SLOT || slot > FunctionSlot(PORT3DS_FUNCTION_NO))
+        return -1;
+    return slot < START_SLOT ? slot : slot - 1;
 }
 
 const char *Port3dsAxisSourceName(int source)
@@ -253,61 +513,104 @@ const char *Port3dsAxisDirectionName(const Port3dsControlMap &map, int axis, boo
     return names[map.axes[axis]][physical ? 1 : 0];
 }
 
-unsigned Port3dsHeldMapInputs(const Port3dsMappedState &state)
+unsigned Port3dsRemapButtons(const Port3dsButtonSet &set, unsigned buttons, bool inMenu, bool dpadTaken,
+                             Port3dsRemapState *remap, Port3dsMappedState *state)
 {
-    unsigned held = 0;
-    for (int i = 0; i < CHORD_INPUTS; i++)
-        if (state.buttons[ButtonSlot(i)])
-            held |= 1u << i;
-    for (int i = CHORD_INPUTS; i < PORT3DS_MAP_INPUTS; i++)
-        if (state.actions & ChordAction(i))
-            held |= 1u << i;
-    return held;
-}
-
-void Port3dsRemapButtons(const Port3dsControlMap &map, bool inMenu, Port3dsRemapState *remap,
-                         Port3dsMappedState *state)
-{
-    const unsigned held = Port3dsHeldMapInputs(*state);
-    const unsigned pressed = held & ~remap->held;
-    remap->held = held;
-    if (!remap->started) {
+    unsigned short active[PORT3DS_BUTTON_BITS];
+    if (!remap->started && !inMenu) {
         remap->started = true;
-        memcpy(remap->buttons, map.buttons, sizeof(remap->buttons));
+        remap->set = set;
     }
-    if (inMenu && !remap->inMenu)
+    ReadHeldButtons(set, buttons, dpadTaken, &remap->held, active);
+
+    unsigned dpad = 0;
+    unsigned held = 0;
+    unsigned pressed = 0;
+    for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++) {
+        const unsigned button = 1u << bit;
+        if (active[bit] == SCREEN_PAGE_INPUT)
+            state->actions |= PORT3DS_ACTION_SCREEN_PAGE;
+        else if (active[bit] == SCREEN_LOG_INPUT)
+            state->actions |= PORT3DS_ACTION_SCREEN_LOG;
+        if (dpadTaken && active[bit] == button && (button & DPAD)) {
+            dpad |= button;
+            active[bit] = 0;
+        }
+        if (active[bit])
+            held |= button;
+        if (active[bit] == remap->active[bit])
+            continue;
+        // Another input of the same button starts afresh, as a completed combination does.
+        remap->carried &= ~button;
+        remap->menuPressed &= ~button;
+        remap->suppressed &= ~button;
+        if (active[bit])
+            pressed |= button;
+        remap->active[bit] = active[bit];
+    }
+
+    if (inMenu && !remap->inMenu) {
         remap->carried = held;
-    else if (inMenu)
-        remap->menuPressed |= pressed & MENU_INPUTS;
-    remap->carried &= held;
-    remap->menuPressed &= held;
+    } else if (inMenu) {
+        for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++)
+            if ((pressed & MENU_BUTTONS & (1u << bit)) && active[bit] == 1u << bit)
+                remap->menuPressed |= 1u << bit;
+    }
 
     remap->resumed = 0;
     if (!inMenu) {
         // A press made in the menu was never used under the old assignment.
-        const unsigned used = remap->inMenu ? remap->carried : held;
-        for (int i = 0; i < PORT3DS_MAP_INPUTS; i++)
-            if (remap->buttons[i] != map.buttons[i])
-                remap->suppressed |= used & (1u << map.buttons[i]);
-        memcpy(remap->buttons, map.buttons, sizeof(remap->buttons));
+        // A Select tap acts on release, so it began earlier than this frame.
+        const unsigned used = (remap->inMenu ? remap->carried : held & ~pressed) | (held & SELECT);
+        for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++)
+            if ((used & (1u << bit)) && FunctionOf(remap->set, active[bit]) != FunctionOf(set, active[bit]))
+                remap->suppressed |= 1u << bit;
+        // A held Select loses its tap when the tap means something else now.
+        if (FunctionOf(remap->set, SELECT) != FunctionOf(set, SELECT))
+            remap->held.selectUsed = true;
+        remap->set = set;
         remap->suppressed |= remap->menuPressed;
-        remap->resumed = remap->carried & ~remap->suppressed;
+        const unsigned resumed = remap->carried & ~remap->suppressed;
+        for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++) {
+            const int function = resumed & (1u << bit) ? FunctionOf(set, active[bit]) : -1;
+            if (function >= 0)
+                remap->resumed |= 1u << function;
+        }
         remap->carried = 0;
         remap->menuPressed = 0;
     }
     remap->inMenu = inMenu;
-    remap->suppressed &= held;
-    Port3dsMapHeldInputs(map, held & ~remap->suppressed & ~remap->carried, state);
+
+    unsigned running = 0;
+    const unsigned acting = held & ~remap->suppressed & ~remap->carried;
+    for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++) {
+        const int function = acting & (1u << bit) ? FunctionOf(set, active[bit]) : -1;
+        if (function >= 0)
+            running |= 1u << function;
+    }
+    Port3dsRunFunctions(running, state);
+    return dpad;
 }
 
-void Port3dsMapHeldInputs(const Port3dsControlMap &map, unsigned held, Port3dsMappedState *state)
+unsigned Port3dsRunningFunctions(const Port3dsMappedState &state)
 {
-    for (int i = 0; i < CHORD_INPUTS; i++)
-        state->buttons[ButtonSlot(i)] = held & (1u << map.buttons[i]) ? BUTTON_DOWN : 0;
-    for (int i = CHORD_INPUTS; i < PORT3DS_MAP_INPUTS; i++) {
-        state->actions &= ~ChordAction(i);
-        if (held & (1u << map.buttons[i]))
-            state->actions |= ChordAction(i);
+    unsigned running = 0;
+    for (int i = 0; i < PORT3DS_FUNCTIONS; i++)
+        if (i < PORT3DS_FUNCTION_WALK ? state.buttons[FunctionSlot(i)] != 0 : (state.actions & FunctionAction(i)) != 0)
+            running |= 1u << i;
+    return running;
+}
+
+void Port3dsRunFunctions(unsigned functions, Port3dsMappedState *state)
+{
+    for (int i = 0; i < PORT3DS_FUNCTIONS; i++) {
+        const bool runs = (functions & (1u << i)) != 0;
+        if (i < PORT3DS_FUNCTION_WALK)
+            state->buttons[FunctionSlot(i)] = runs ? BUTTON_DOWN : 0;
+        else if (runs)
+            state->actions |= FunctionAction(i);
+        else
+            state->actions &= ~FunctionAction(i);
     }
 }
 
@@ -315,6 +618,7 @@ void Port3dsCaptureBegin(Port3dsCaptureState *capture)
 {
     capture->active = true;
     capture->released = false;
+    capture->gathered = 0;
     capture->result = PORT3DS_CAPTURE_WAITING;
 }
 
@@ -322,35 +626,40 @@ void Port3dsCaptureCancel(Port3dsCaptureState *capture)
 {
     capture->active = false;
     capture->released = false;
+    capture->gathered = 0;
     capture->result = PORT3DS_CAPTURE_IDLE;
 }
 
-void Port3dsCaptureFeed(Port3dsCaptureState *capture, unsigned held, bool startHeld)
+void Port3dsCaptureFeed(Port3dsCaptureState *capture, unsigned buttons)
 {
     if (!capture->active || capture->result != PORT3DS_CAPTURE_WAITING)
         return;
     if (!capture->released) {
-        capture->released = held == 0 && !startHeld;
+        capture->released = buttons == 0;
         return;
     }
-    if (startHeld) {
+    if (buttons & PORT3DS_BUTTON_START) {
         capture->result = PORT3DS_CAPTURE_CANCELLED;
         return;
     }
-    for (int i = 0; i < PORT3DS_MAP_INPUTS; i++) {
-        if (held & (1u << i)) {
-            capture->result = i;
-            return;
-        }
-    }
+    capture->gathered |= buttons;
+    if (buttons || !capture->gathered)
+        return;
+    if (CountButtons(capture->gathered) > 2)
+        capture->result = PORT3DS_CAPTURE_TOO_MANY;
+    else if (Port3dsInputReserved(capture->gathered))
+        capture->result = PORT3DS_CAPTURE_RESERVED;
+    else
+        capture->result = PORT3DS_CAPTURE_INPUT;
 }
 
-int Port3dsCaptureTake(Port3dsCaptureState *capture)
+Port3dsCaptureResult Port3dsCaptureTake(Port3dsCaptureState *capture, unsigned *input)
 {
-    if (!capture->active)
-        return PORT3DS_CAPTURE_IDLE;
-    const int result = capture->result;
-    if (result != PORT3DS_CAPTURE_WAITING)
+    const Port3dsCaptureResult result = capture->active ? capture->result : PORT3DS_CAPTURE_IDLE;
+    *input = capture->gathered;
+    if (result == PORT3DS_CAPTURE_CANCELLED || result == PORT3DS_CAPTURE_INPUT)
         Port3dsCaptureCancel(capture);
+    else if (result == PORT3DS_CAPTURE_TOO_MANY || result == PORT3DS_CAPTURE_RESERVED)
+        Port3dsCaptureBegin(capture);
     return result;
 }

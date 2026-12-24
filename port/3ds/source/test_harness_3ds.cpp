@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 
 #include "bottom_ui_3ds.h"
+#include "control_map_3ds.h"
 #include "counters_3ds.h"
 #include "diagnostics_3ds.h"
 #include "diagnostics_screen_3ds.h"
@@ -5995,6 +5996,44 @@ bool PortTestHarnessApplyTouch(int *x, int *y, unsigned touchKey, uint32_t *down
 bool PortTestHarnessDefaultLayout()
 {
     return testInputActive && !testStoredLayout;
+}
+
+void PortTestHarnessLogControls(int set, unsigned buttons, const Port3dsMappedState &mapped)
+{
+    static int lastSet = -1;
+    static unsigned lastButtons = 0;
+    static unsigned lastRunning = 0;
+    if (!testInputActive || !testStoredLayout)
+        return;
+    const unsigned running = Port3dsRunningFunctions(mapped);
+    if (set == lastSet && buttons == lastButtons && running == lastRunning)
+        return;
+    lastSet = set;
+    lastButtons = buttons;
+    lastRunning = running;
+
+    char detail[240];
+    int length = snprintf(detail, sizeof(detail), "f=%u set=%s held=", (unsigned)CTimer::m_FrameCounter,
+                          set == PORT3DS_SET_ON_FOOT ? "foot" : "vehicle");
+    const char *joint = "";
+    for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++) {
+        char name[PORT3DS_INPUT_NAME];
+        if (!(buttons & (1u << bit)))
+            continue;
+        length += snprintf(detail + length, sizeof(detail) - length, "%s%s", joint,
+                           1u << bit == PORT3DS_BUTTON_START ? "Start"
+                                                             : Port3dsInputName(1u << bit, name, sizeof(name)));
+        joint = "+";
+    }
+    length += snprintf(detail + length, sizeof(detail) - length, " runs=");
+    joint = "";
+    for (int function = 0; function < PORT3DS_FUNCTIONS && length < (int)sizeof(detail); function++)
+        if (running & (1u << function)) {
+            length += snprintf(detail + length, sizeof(detail) - length, "%s%s", joint,
+                               Port3dsFunctionLabel(set, function));
+            joint = ",";
+        }
+    PortDiagEvent("test input: controls", detail);
 }
 
 int PortTestHarnessBottomScreenMode(int persisted)

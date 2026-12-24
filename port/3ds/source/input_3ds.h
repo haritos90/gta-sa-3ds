@@ -87,17 +87,6 @@ struct Port3dsMappedState
     unsigned actions;
 };
 
-// Tracks Select chord state to suppress standalone Select while a chord is active.
-struct Port3dsChordState
-{
-    bool selectHeld;
-    bool selectChordUsed;
-    unsigned suppressedPartners;
-    // Partner buttons down last frame, and those of them down before Select.
-    unsigned partnersHeld;
-    unsigned heldBeforeSelect;
-};
-
 int Port3dsClampCStickSensitivity(int pct);
 int Port3dsClampCirclePadSensitivity(int pct);
 int Port3dsClampCStickDeadzone(int pct);
@@ -114,7 +103,8 @@ float Port3dsScaleCameraSpeedCap(float baseCap, float scale);
 void Port3dsMapStick(int16_t rawX, int16_t rawY, const Port3dsStickConfig &cfg, int32_t *outX, int32_t *outY);
 // Map raw C-Stick axes with radial deadzone and sensitivity scaling into pad range.
 void Port3dsMapCStick(int16_t rawX, int16_t rawY, const Port3dsCStickConfig &cfg, int32_t *outX, int32_t *outY);
-void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output, Port3dsChordState *chord,
+// Map the sticks and Start; the other buttons depend on the control map.
+void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output,
                      const Port3dsCStickConfig *cstick = NULL, const Port3dsStickConfig *circlePad = NULL,
                      int cstickCurveMode = PORT_3DS_STICK_CURVE_LINEAR);
 // Replace all four axes with the stick axes the control map assigns to them.
@@ -131,8 +121,7 @@ enum Port3dsRhythmChallenge {
     // The lowrider challenge works the hydraulics by the camera stick.
     PORT3DS_CHALLENGE_LOWRIDER,
 };
-// Overlay standalone 8-way D-Pad directions onto the stick of the running rhythm challenge.
-bool Port3dsApplyRhythmDpad(Port3dsMappedState *output, Port3dsRhythmChallenge challenge);
-const char *Port3dsJoyButtonName(int joyButton);
+// Overlay 8-way D-Pad directions onto the stick of the running rhythm challenge.
+bool Port3dsApplyRhythmDpad(Port3dsMappedState *output, Port3dsRhythmChallenge challenge, unsigned dpad);
 
 #endif

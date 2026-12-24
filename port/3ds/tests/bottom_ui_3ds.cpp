@@ -1411,7 +1411,7 @@ void CheckMenuDescriptionsAndWrap()
         CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
     }
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_BUTTON_ROW, false, false, &desc);
-    CHECK(desc.hasContent && strcmp(desc.screenTitle, "BUTTON MAPPING") == 0);
+    CHECK(desc.hasContent && strcmp(desc.screenTitle, "BUTTONS") == 0);
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_BUTTON_MAP, false, false, &desc);
     CHECK(desc.hasContent && strcmp(desc.screenTitle, "CONTROLLER SETUP") == 0);
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_STICK_MAP, false, false, &desc);

@@ -10,6 +10,7 @@ namespace {
 const int STICK_MAX = 156;
 const int AXIS_MAX = 2000;
 const unsigned char BUTTON_DOWN = 0x80;
+const int START_SLOT = 11;
 
 int ClampInt(int value, int low, int high)
 {
@@ -44,21 +45,6 @@ int ScaleStick(int value)
     value = ClampInt(value, -STICK_MAX, STICK_MAX);
     return value * AXIS_MAX / STICK_MAX;
 }
-
-void SetButton(Port3dsMappedState *output, int button, bool down)
-{
-    output->buttons[button] = down ? BUTTON_DOWN : 0;
-}
-
-// JOY1 to JOY16, as mapped below
-const char *const joyButtonNames[16] = {
-    "B",      "A",        "X",        "Y",     "ZL",       "ZR",          "L",          "R",
-    "Select", "Select+L", "Select+R", "Start", "D-Pad Up", "D-Pad Right", "D-Pad Down", "D-Pad Left",
-};
-
-const unsigned SELECT_CHORD_PARTNERS = PORT3DS_BUTTON_L | PORT3DS_BUTTON_R | PORT3DS_BUTTON_DPAD_UP |
-                                       PORT3DS_BUTTON_DPAD_DOWN | PORT3DS_BUTTON_DPAD_RIGHT |
-                                       PORT3DS_BUTTON_DPAD_LEFT;
 
 int g_cameraSensPctX = PORT_3DS_CSTICK_SENS_DEFAULT;
 int g_cameraSensPctY = PORT_3DS_CSTICK_SENS_DEFAULT;
@@ -180,8 +166,8 @@ void Port3dsMapCStick(int16_t rawX, int16_t rawY, const Port3dsCStickConfig &cfg
     MapStickAxes(rawX, rawY, fullCfg, false, false, outX, outY);
 }
 
-void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output, Port3dsChordState *chord,
-                     const Port3dsCStickConfig *cstick, const Port3dsStickConfig *circlePad, int cstickCurveMode)
+void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output, const Port3dsCStickConfig *cstick,
+                     const Port3dsStickConfig *circlePad, int cstickCurveMode)
 {
     memset(output, 0, sizeof(*output));
     if (circlePad != NULL) {
@@ -214,88 +200,9 @@ void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output,
         output->rightY = -ScaleStick(input.cStickY);
     }
 
-    SetButton(output, 0, (input.buttons & PORT3DS_BUTTON_B) != 0);
-    SetButton(output, 1, (input.buttons & PORT3DS_BUTTON_A) != 0);
-    SetButton(output, 2, (input.buttons & PORT3DS_BUTTON_X) != 0);
-    SetButton(output, 3, (input.buttons & PORT3DS_BUTTON_Y) != 0);
-    SetButton(output, 4, (input.buttons & PORT3DS_BUTTON_ZL) != 0);
-    SetButton(output, 5, (input.buttons & PORT3DS_BUTTON_ZR) != 0);
-    SetButton(output, 6, (input.buttons & PORT3DS_BUTTON_L) != 0);
-    SetButton(output, 7, (input.buttons & PORT3DS_BUTTON_R) != 0);
-    SetButton(output, 11, (input.buttons & PORT3DS_BUTTON_START) != 0);
-    SetButton(output, 12, (input.buttons & PORT3DS_BUTTON_DPAD_UP) != 0);
-    SetButton(output, 13, (input.buttons & PORT3DS_BUTTON_DPAD_RIGHT) != 0);
-    SetButton(output, 14, (input.buttons & PORT3DS_BUTTON_DPAD_DOWN) != 0);
-    SetButton(output, 15, (input.buttons & PORT3DS_BUTTON_DPAD_LEFT) != 0);
-
-    if (input.buttons & PORT3DS_BUTTON_START)
+    if (input.buttons & PORT3DS_BUTTON_START) {
+        output->buttons[START_SLOT] = BUTTON_DOWN;
         output->actions |= PORT3DS_ACTION_ESCAPE;
-
-    unsigned activePartners = input.buttons & SELECT_CHORD_PARTNERS;
-    if (chord) {
-        chord->suppressedPartners &= input.buttons;
-        if ((input.buttons & PORT3DS_BUTTON_SELECT) && !chord->selectHeld)
-            chord->heldBeforeSelect = chord->partnersHeld;
-        chord->heldBeforeSelect &= input.buttons;
-        chord->partnersHeld = activePartners;
-        // A button that was down before Select stays what it was until released.
-        activePartners &= ~chord->heldBeforeSelect;
-    }
-
-    if (input.buttons & PORT3DS_BUTTON_SELECT) {
-        if (chord) {
-            if (activePartners) {
-                chord->selectChordUsed = true;
-                chord->suppressedPartners |= activePartners;
-            }
-            chord->selectHeld = true;
-        } else if (!activePartners) {
-            SetButton(output, 8, true);
-        }
-        if (activePartners & PORT3DS_BUTTON_L) {
-            output->buttons[6] = 0;
-            SetButton(output, 9, true);
-        }
-        if (activePartners & PORT3DS_BUTTON_R) {
-            output->buttons[7] = 0;
-            SetButton(output, 10, true);
-        }
-        if (activePartners & PORT3DS_BUTTON_DPAD_UP) {
-            output->buttons[12] = 0;
-            output->actions |= PORT3DS_ACTION_WALK;
-        }
-        if (activePartners & PORT3DS_BUTTON_DPAD_DOWN) {
-            output->buttons[14] = 0;
-            output->actions |= PORT3DS_ACTION_RADIO_TRACK_SKIP;
-        }
-        if (activePartners & PORT3DS_BUTTON_DPAD_RIGHT) {
-            output->buttons[13] = 0;
-            output->actions |= PORT3DS_ACTION_SCREEN_PAGE;
-        }
-        if (activePartners & PORT3DS_BUTTON_DPAD_LEFT) {
-            output->buttons[15] = 0;
-            output->actions |= PORT3DS_ACTION_SCREEN_LOG;
-        }
-    } else if (chord) {
-        // Pulse standalone Select on release only if no chord partner was used.
-        if (chord->selectHeld && !chord->selectChordUsed)
-            SetButton(output, 8, true);
-        chord->selectHeld = false;
-        chord->selectChordUsed = false;
-    }
-    if (chord) {
-        if (chord->suppressedPartners & PORT3DS_BUTTON_L)
-            output->buttons[6] = 0;
-        if (chord->suppressedPartners & PORT3DS_BUTTON_R)
-            output->buttons[7] = 0;
-        if (chord->suppressedPartners & PORT3DS_BUTTON_DPAD_UP)
-            output->buttons[12] = 0;
-        if (chord->suppressedPartners & PORT3DS_BUTTON_DPAD_RIGHT)
-            output->buttons[13] = 0;
-        if (chord->suppressedPartners & PORT3DS_BUTTON_DPAD_DOWN)
-            output->buttons[14] = 0;
-        if (chord->suppressedPartners & PORT3DS_BUTTON_DPAD_LEFT)
-            output->buttons[15] = 0;
     }
 }
 
@@ -319,32 +226,16 @@ void Port3dsRouteSticks(const Port3dsInputState &input, const Port3dsControlMap 
     }
 }
 
-bool Port3dsApplyRhythmDpad(Port3dsMappedState *output, Port3dsRhythmChallenge challenge)
+bool Port3dsApplyRhythmDpad(Port3dsMappedState *output, Port3dsRhythmChallenge challenge, unsigned dpad)
 {
     if (!output || challenge == PORT3DS_CHALLENGE_NONE)
         return false;
-    const bool up = output->buttons[12] != 0;
-    const bool right = output->buttons[13] != 0;
-    const bool down = output->buttons[14] != 0;
-    const bool left = output->buttons[15] != 0;
-    // Suppress standalone D-Pad buttons, which switch the radio or answer pedestrians otherwise.
-    output->buttons[12] = 0;
-    output->buttons[13] = 0;
-    output->buttons[14] = 0;
-    output->buttons[15] = 0;
-    const int dirX = (right ? 1 : 0) - (left ? 1 : 0);
-    const int dirY = (down ? 1 : 0) - (up ? 1 : 0);
+    const int dirX = (dpad & PORT3DS_BUTTON_DPAD_RIGHT ? 1 : 0) - (dpad & PORT3DS_BUTTON_DPAD_LEFT ? 1 : 0);
+    const int dirY = (dpad & PORT3DS_BUTTON_DPAD_DOWN ? 1 : 0) - (dpad & PORT3DS_BUTTON_DPAD_UP ? 1 : 0);
     if (dirX == 0 && dirY == 0)
         return false;
     const bool dance = challenge == PORT3DS_CHALLENGE_DANCE;
     (dance ? output->leftX : output->rightX) = dirX * AXIS_MAX;
     (dance ? output->leftY : output->rightY) = dirY * AXIS_MAX;
     return true;
-}
-
-const char *Port3dsJoyButtonName(int joyButton)
-{
-    if (joyButton < 1 || joyButton > 16)
-        return NULL;
-    return joyButtonNames[joyButton - 1];
 }

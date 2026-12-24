@@ -1,160 +1,196 @@
-# Test input script: button and stick mapping, then the default layout.
-# Use: emulator-run.py --until-control --hold 200
+# Test input script: buttons and combinations of both sets in play.
+# Use: emulator-run.py --until-control --hold 420
 #      --hold-until "clean exit"
 #      --capture-on 'test input: snap: \S+ ' --input-script FILE
 # Times are script milliseconds after the player-control marker.
-# Exchanges Select+L with Select, swaps the sticks, views the
-# bindings, plays with them, and restores the default mapping.
+# On foot: Crouch on X+Y, Alt Fire on Select+L, Walk on Select+B and
+# Look Behind on A+B, all free inputs. In a vehicle: Accelerate and
+# Handbrake, Brake and Exit exchange places. Then plays with them,
+# leaves and enters the vehicle with the button held, and leaves the
+# stored map in place. The controls lines log what the pad does.
 0      name remap
-1      top2d 0          # captures need the 400-pixel mode
-2      -
-1000   START            # open the pause menu
-1150   -
-2300   DDOWN
-2450   -
-2650   DDOWN
-2800   -
-3000   DDOWN
-3150   -
-3350   DDOWN
-3500   -
-3700   DDOWN
-3850   -
-4250   A                # Options
-4400   -
-5150   A                # Controller Setup
-5300   -
-6950   snap ctl
-11450  DDOWN
-11600  -
-11800  A                # Button Mapping
-11950  -
-13600  snap btn
-18100  DDOWN            # the Crouch / Horn row
-18250  -
-18450  DDOWN
-18600  -
-18800  DDOWN
-18950  -
-19150  DDOWN
-19300  -
-19500  DDOWN
-19650  -
-19850  DDOWN
-20000  -
-20200  DDOWN
-20350  -
-20550  DDOWN
-20700  -
-20900  DDOWN
-21050  -
-21450  A                # wait for a button
-21600  -
-23050  snap btn.wait
-27550  SELECT           # exchange Select+L with Select
-27700  -
-29350  snap btn.swap
-33850  B
-34000  -
-34750  DDOWN
-34900  -
-35100  A                # Stick Mapping
-35250  -
-36000  DDOWN
-36150  -
-36350  DRIGHT           # one axis takes another source
-36500  -
-37950  snap stk.axis
-42450  DLEFT            # back to its first source
-42600  -
-43050  DUP
-43200  -
-43400  DRIGHT           # swapped sticks
-43550  -
-45000  snap stk.swap
-49500  B
-49650  -
-50400  DUP
-50550  -
-50750  DUP
-50900  -
-51100  A                # View Controls
-51250  -
-52000  A                # Foot Controls
-52150  -
-53800  snap foot
-58300  DUP
-58450  -
-59800  snap foot.end
-64300  B
-64450  -
-65200  B
-65350  -
-66100  B
-66250  -
-67000  B
-67150  -
-67900  B                # resume
-68050  -
-70400  - 0 0 0 156      # the default layout turns the camera
-71900  -
-73500  snap play.def
-78000  remap 1          # drive the stored layout
-78300  - 0 0 0 156      # the C-Stick walks
-79800  -
-81400  snap play.move
-85900  SELECT           # crouch
-86050  -
-88300  snap play.crch
-92800  SELECT           # stand up
-92950  -
-94300  remap 0
-94600  START            # open the pause menu
-94750  -
-95900  DDOWN
-96050  -
-96250  DDOWN
-96400  -
-96600  DDOWN
-96750  -
-96950  DDOWN
-97100  -
-97300  DDOWN
-97450  -
-97850  A                # Options
-98000  -
-98750  A                # Controller Setup
-98900  -
-99650  DDOWN
-99800  -
-100000 A                # Button Mapping
-100150 -
-100900 DUP              # Restore Default Buttons
-101050 -
-101500 A
-101650 -
-103100 snap btn.def
-107600 B
-107750 -
-108500 DDOWN
-108650 -
-108850 A                # Stick Mapping
-109000 -
-109750 DUP              # Restore Defaults
-109900 -
-110100 DUP
-110250 -
-110450 A
-110600 -
-112050 snap stk.def
-116550 B
-116700 -
-117450 B
-117600 -
-118350 B
-118500 -
-119250 B
-119400 -
-120150 B
-120300 -
-122050 quit
+1      top2d 0           # captures need the 400-pixel mode
+2      traffic 0
+3      density 0 0
+4      warp 686 -480 90
+6004   -
+7004   START             # pause menu
+7154   -
+8304   DDOWN
+8454   -
+8654   DDOWN
+8804   -
+9004   DDOWN
+9154   -
+9354   DDOWN
+9504   -
+9704   DDOWN
+9854   -
+10454  A                 # Options
+10604  -
+11354  A                 # Controller Setup
+11504  -
+12404  A                 # Buttons
+12554  -
+13454  DDOWN
+13604  -
+13804  DDOWN
+13954  -
+14154  DDOWN
+14304  -
+14504  DDOWN
+14654  -
+14854  DDOWN
+15004  -
+15204  DDOWN
+15354  -
+15554  DDOWN
+15704  -
+15904  DDOWN
+16054  -
+16254  DDOWN
+16404  -
+16604  A                 # Crouch: a free combination
+16754  -
+17104  X+Y
+17254  -
+19354  snap free
+23854  DUP
+24004  -
+24204  DUP
+24354  -
+24554  DUP
+24704  -
+24904  A                 # Alt Fire: the input Crouch left
+25054  -
+25404  SELECT+L
+25554  -
+27654  snap select.l
+32154  DDOWN
+32304  -
+32504  DDOWN
+32654  -
+32854  DDOWN
+33004  -
+33204  DDOWN
+33354  -
+33554  DDOWN
+33704  -
+33904  DDOWN
+34054  -
+34254  DDOWN
+34404  -
+34604  DDOWN
+34754  -
+34954  DDOWN
+35104  -
+35304  A                 # Walk
+35454  -
+35804  SELECT+B
+35954  -
+38054  snap select.b
+42554  DUP
+42704  -
+42904  DUP
+43054  -
+43254  DUP
+43404  -
+43604  DUP
+43754  -
+43954  DUP
+44104  -
+44304  A                 # Look Behind
+44454  -
+44804  B+A
+44954  -
+47054  snap a.b
+51554  DRIGHT            # the vehicle set
+51704  -
+51904  DUP
+52054  -
+52254  DUP
+52404  -
+52604  DUP
+52754  -
+52954  DUP
+53104  -
+53304  DUP
+53454  -
+53654  DUP
+53804  -
+54004  DUP
+54154  -
+54354  DUP
+54504  -
+54704  DUP
+54854  -
+55054  A                 # Accelerate and Handbrake exchange
+55204  -
+55554  R
+55704  -
+57804  snap exchange
+62304  DDOWN
+62454  -
+62654  A                 # Brake and Exit Vehicle exchange
+62804  -
+63154  Y
+63304  -
+65404  snap car
+69904  B                 # back to the game
+70054  -
+70754  B
+70904  -
+71604  B
+71754  -
+72454  B
+72604  -
+74804  remap 1           # drive the stored layout
+75304  X                 # jump
+75454  -
+77454  Y                 # enter vehicle, with none near
+77604  -
+78604  X+Y               # crouch, holding both back
+79404  Y                 # Y stays held back
+79904  -
+82604  snap crouch
+87104  Y+X               # stand up, the other order
+87404  X                 # X stays held back
+87904  -
+89404  X                 # X first jumps briefly
+89464  X+Y
+90064  -
+92564  SELECT+L          # alt fire
+93064  -
+93864  - 0 156           # run
+95864  SELECT+B 0 156    # walk
+97864  SELECT+B 0 156
+98364  -
+99864  A                 # A first sprints briefly
+99924  A+B               # look behind
+101124 A+B
+105624 -
+106324 vehicle stallion 686,-492 90
+109824 A                 # handbrake
+110424 -
+111024 R                 # accelerate
+113524 Y                 # brake
+116024 -
+118024 X                 # leave, holding X beyond it
+124024 -
+124824 X                 # X jumps again
+124974 -
+127474 Y                 # enter, holding Y beyond it
+135474 -
+136474 Y                 # Y reverses again
+138474 -
+140474 SELECT+L          # horn
+141174 -
+141974 SELECT+B          # no vehicle combination: B fires alone
+142674 -
+143474 foot
+144974 remap 0
+145474 SELECT+L          # crouch in the default layout
+145624 -
+147124 SELECT+L
+147274 -
+148774 quit
