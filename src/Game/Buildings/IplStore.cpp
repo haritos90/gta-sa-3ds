@@ -51,6 +51,10 @@
 
 #include <string.h>
 #ifdef PLATFORM_3DS
+#include <stdio.h>
+#include "../Core/ModelIndices.h"
+#include "diag_hooks_3ds.h"
+#include "ipl_room_3ds.h"
 #include "progress_screen_3ds.h"
 #endif
 
@@ -131,6 +135,81 @@ enum
 static int32 IplPoolShort(const int32 *need);
 static void LogIplSkip(int32 pool, const char *what, const char *ipl, int32 count, int32 model, const CVector &posn);
 static void LogIplSkipSummary();
+#else
+extern CMatrixLinkList gMatrixList;  // Placeable.cpp
+
+struct IplPoolRoom
+{
+    bool Has(int32 pool, int32 count)
+    {
+        switch (pool)
+        {
+        case PORT_IPL_BUILDINGS: return PortIplPoolHasFree(CPools::GetBuildingPool(), count);
+        case PORT_IPL_DUMMIES: return PortIplPoolHasFree(CPools::GetDummyPool(), count);
+        case PORT_IPL_SINGLE_NODES: return PortIplPoolHasFree(CPools::GetPtrNodeSingleLinkPool(), count);
+        case PORT_IPL_DOUBLE_NODES: return PortIplPoolHasFree(CPools::GetPtrNodeDoubleLinkPool(), count);
+        // New matrices are taken from list 1 when none is free, but never from list 2.
+        default: return gMatrixList.GetNumFree() + gMatrixList.GetNumUsed1() >= count;
+        }
+    }
+};
+static IplPoolRoom gIplRoom;
+
+// Needs of the sections left out for want of room, by slot:
+// - such a section is read again only once it fits
+static PortIplNeed gIplWaits[MAX_IPLDEFS];
+
+static bool IsIplWaiting(int32 index)
+{
+    return gIplWaits[index].count[PORT_IPL_BUILDINGS] || gIplWaits[index].count[PORT_IPL_DUMMIES];
+}
+
+static bool IsIplShortOfRoom(int32 index)
+{
+    return PortIplShortPool(gIplWaits[index], gIplRoom) >= 0;
+}
+
+static void CountIplNeed(const CFileObjectInstance *pObjects, int32 num, PortIplNeed *pNeed)
+{
+    memset(pNeed, 0, sizeof(*pNeed));
+    for (int32 i = 0; i < num; i++)
+    {
+        const CFileObjectInstance &object = pObjects[i];
+        CBaseModelInfo *pModel = CModelInfo::GetModelInfo(object.instanceIndex);
+        if (pModel == NULL)
+            continue;
+        // The cases and the turn are those of CFileLoader::LoadObjectInstance.
+        bool bTilted = CMaths::Abs(object.quatx) > 0.05f || CMaths::Abs(object.quaty) > 0.05f ||
+                       ((object.aaf.flags & CFileObjectInstance::FLAG_FULLMATRIX) && object.quatx != 0.0f &&
+                        object.quaty != 0.0f);
+        const CVector &min = pModel->GetBoundingBox().GetBoundBoxMin();
+        const CVector &max = pModel->GetBoundingBox().GetBoundBoxMax();
+        CVector middle = (min + max) * 0.5f;
+        CVector half = (max - min) * 0.5f;
+        CMatrix turn;
+        if (bTilted)
+            turn.SetRotate(CQuaternion(-object.quatx, -object.quaty, -object.quatz, object.quatw));
+        else
+            turn.SetRotateZOnly((object.quatz < 0.0f ? 2.0f : -2.0f) * CMaths::ACos(object.quatw));
+        PortIplNeedAdd(
+            pNeed, pModel->IsDynamic(), bTilted || object.instanceIndex == MI_TRAINCROSSING,
+            object.posx + turn.xx * middle.x + turn.xy * middle.y + turn.xz * middle.z,
+            object.posy + turn.yx * middle.x + turn.yy * middle.y + turn.yz * middle.z,
+            CMaths::Abs(turn.xx) * half.x + CMaths::Abs(turn.xy) * half.y + CMaths::Abs(turn.xz) * half.z,
+            CMaths::Abs(turn.yx) * half.x + CMaths::Abs(turn.yy) * half.y + CMaths::Abs(turn.yz) * half.z);
+    }
+}
+
+static void LogIplWait(const char *pName, int32 pool, const PortIplNeed &need)
+{
+    static const char *const poolNames[PORT_IPL_POOLS] = {"buildings", "dummies", "single nodes", "double nodes",
+                                                          "matrices"};
+    char text[128];
+    snprintf(text, sizeof(text), "%s waits for room in %s: need=%d,%d,%d,%d,%d", pName, poolNames[pool],
+             need.count[PORT_IPL_BUILDINGS], need.count[PORT_IPL_DUMMIES], need.count[PORT_IPL_SINGLE_NODES],
+             need.count[PORT_IPL_DOUBLE_NODES], need.count[PORT_IPL_MATRICES]);
+    PortDiagEvent("map section", text);
+}
 #endif
 
 void CIplStore::Shutdown()
@@ -269,8 +348,18 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
         {
             p_Header->pObjectInstances = (CFileObjectInstance *)(pData + (u_native)p_Header->pObjectInstances);
 
-#ifndef PLATFORM_3DS
-            // Skip desktop pool pre-check on 3DS because its 900-entry matrix cache recycles used slots.
+#ifdef PLATFORM_3DS
+            // Load every object or none, because a full pool returns null and crashes the game.
+            PortIplNeed need;
+            CountIplNeed(p_Header->pObjectInstances, p_Header->iNumObjectInstance, &need);
+            int32 pool = PortIplShortPool(need, gIplRoom);
+            if (pool >= 0)
+            {
+                gIplWaits[index] = need;
+                LogIplWait(pIplDef->name, pool, need);
+                return false;
+            }
+#else
             // #5729: room for every instance, or none is loaded: PC's pools were sized for PC's range, and a full one
             // was a crash (LoadObjectInstance, CEntity::Add). Skipped, the IPL is asked for again (ConvertBufferToObject)
             // and loads once there's room. Each instance takes a building or a dummy, at most one matrix, and PtrNodes
@@ -365,6 +454,13 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
     }
 
     pIplDef->loaded = true;
+#ifdef PLATFORM_3DS
+    if (IsIplWaiting(index))
+    {
+        memset(&gIplWaits[index], 0, sizeof(gIplWaits[index]));
+        PortDiagEvent("map section loaded after a wait", pIplDef->name);
+    }
+#endif
 
     return true;
 }
@@ -965,7 +1061,11 @@ void CIplStore::LoadIpls(CVector posn, bool bLoadScene)
             {
                 if (pIplDef->required)
                 {
+#ifdef PLATFORM_3DS
+                    if (!pIplDef->loaded && !IsIplShortOfRoom(i))
+#else
                     if (!pIplDef->loaded)
+#endif
                         CStreaming::RequestIpl(i, STRFLAG_FORCE_LOAD | STRFLAG_PRIORITY_LOAD);
                     pIplDef->required = false;
                 }
@@ -976,6 +1076,11 @@ void CIplStore::LoadIpls(CVector posn, bool bLoadScene)
                         pIplDef->ignore = true;
                 }
             }
+#ifdef PLATFORM_3DS
+            // A script asks for its section only once, so ask again for it here.
+            else if (IsIplWaiting(i) && !IsIplShortOfRoom(i))
+                CStreaming::RequestIpl(i, STRFLAG_FORCE_LOAD);
+#endif
         }
     }
 
@@ -1011,7 +1116,12 @@ void CIplStore::EnsureIplsAreInMemory(const CVector &posn)
 
         if (pIplDef->required)
         {
+#ifdef PLATFORM_3DS
+            if (pIplDef->bb.DoesIntersect(CVector2D(posn), -190.0f) &&
+                !CStreaming::HasModelLoaded(i + RESOURCE_ID_IPL) && !IsIplShortOfRoom(i))
+#else
             if (pIplDef->bb.DoesIntersect(CVector2D(posn), -190.0f) && !CStreaming::HasModelLoaded(i + RESOURCE_ID_IPL))
+#endif
             {
                 CStreaming::RequestIpl(i, STRFLAG_FORCE_LOAD | STRFLAG_PRIORITY_LOAD);
                 if (TheCamera.GetScreenFadeStatus() == CLEAR_SCREEN)
@@ -1142,6 +1252,9 @@ void CIplStore::RemoveIplAndIgnore(int32 index)
 {
     IplDef *pIplDef = ms_pPool->GetSlot(index);
     CStreaming::RemoveIpl(index);
+#ifdef PLATFORM_3DS
+    memset(&gIplWaits[index], 0, sizeof(gIplWaits[index]));
+#endif
     pIplDef->ignore = true;
     pIplDef->ignoreWhenDeleted = false;
 }

@@ -509,6 +509,12 @@ set_property(TARGET stream_purge_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(stream_purge_3ds_test PRIVATE ../include)
 add_test(NAME stream_purge_3ds COMMAND stream_purge_3ds_test)
 
+# Test when a map section fits the object pools and when it has to wait
+add_executable(ipl_room_3ds_test ipl_room_3ds.cpp)
+set_property(TARGET ipl_room_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(ipl_room_3ds_test PRIVATE ../include)
+add_test(NAME ipl_room_3ds COMMAND ipl_room_3ds_test)
+
 # Test grass batching modes, odd strip joins, and default grouped selection
 add_executable(grass_3ds_test grass_3ds.cpp)
 set_property(TARGET grass_3ds_test PROPERTY CXX_STANDARD 98)
