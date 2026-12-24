@@ -14,11 +14,20 @@ This repository builds the reusable game code (`src/`), RenderWare 3.6 (`src/Ren
 
 ## Screenshots
 
-![](docs/screenshots/01-las-venturas-sunset-flight.png) ![](docs/screenshots/02-vinewood-sign-dodo.png)
+![](docs/screenshots/01-vinewood-sign-dodo.png) ![](docs/screenshots/02-las-venturas-sunset-flight.png)
 
-![](docs/screenshots/03-grove-street.png) ![](docs/screenshots/04-police-chase-action.png)
+![](docs/screenshots/03-grove-street-touch-sticks.png) ![](docs/screenshots/04-strip-five-star-chase.png)
 
-![](docs/screenshots/05-menu-display-hud.png) ![](docs/screenshots/06-menu-graphics.png)
+![](docs/screenshots/09-menu-display-hud.png) ![](docs/screenshots/10-menu-graphics.png)
+
+<details>
+<summary>More screenshots</summary>
+
+![](docs/screenshots/05-burning-house.png) ![](docs/screenshots/06-pool-touch-controls.png)
+
+![](docs/screenshots/07-menu-buttons.png) ![](docs/screenshots/08-menu-joypad-settings.png)
+
+</details>
 
 ## What changed for New 3DS
 

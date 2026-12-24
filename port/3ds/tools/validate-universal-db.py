@@ -15,12 +15,16 @@ DEFAULT_CMAKE_FILE = ROOT / "port" / "3ds" / "CMakeLists.txt"
 EXPECTED_REPO = "haritos90/gta-sa-3ds"
 EXPECTED_UNIQUE_ID = 0xF8A5A
 EXPECTED_SCREENSHOTS = (
-    "01-las-venturas-sunset-flight.png",
-    "02-vinewood-sign-dodo.png",
-    "03-grove-street.png",
-    "04-police-chase-action.png",
-    "05-menu-display-hud.png",
-    "06-menu-graphics.png",
+    "01-vinewood-sign-dodo.png",
+    "02-las-venturas-sunset-flight.png",
+    "03-grove-street-touch-sticks.png",
+    "04-strip-five-star-chase.png",
+    "05-burning-house.png",
+    "06-pool-touch-controls.png",
+    "07-menu-buttons.png",
+    "08-menu-joypad-settings.png",
+    "09-menu-display-hud.png",
+    "10-menu-graphics.png",
 )
 VALID_SYSTEMS = frozenset({"3DS", "DS", "DSi"})
 REQUIRED_STRING_FIELDS = (

@@ -22,28 +22,44 @@
   "preinstall_message": "Requires a New Nintendo 3DS / New 2DS XL (Old 3DS/2DS unsupported) and clean PC 1.0 US game files in sdmc:/3ds/gtasa/ (at least 6 GiB free on SD). Pre-converting textures.cache on Windows, macOS, or Linux with haritos90/gta-sa-3ds-texcache-convert is strongly recommended; on-console conversion TAKES APPROXIMATELY 8.4-14 HOURS ON HARDWARE.",
   "screenshots": [
     {
-      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/01-las-venturas-sunset-flight.png",
-      "description": "Las Venturas sunset flight"
-    },
-    {
-      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/02-vinewood-sign-dodo.png",
+      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/01-vinewood-sign-dodo.png",
       "description": "Vinewood sign aerial view"
     },
     {
-      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/03-grove-street.png",
-      "description": "Grove Street neighborhood"
+      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/02-las-venturas-sunset-flight.png",
+      "description": "Las Venturas sunset flight with flight instruments"
     },
     {
-      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/04-police-chase-action.png",
-      "description": "Police pursuit action"
+      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/03-grove-street-touch-sticks.png",
+      "description": "Grove Street with the touch stick layout"
     },
     {
-      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/05-menu-display-hud.png",
-      "description": "Display setup and HUD menu"
+      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/04-strip-five-star-chase.png",
+      "description": "Five-star pursuit on the Strip"
     },
     {
-      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/06-menu-graphics.png",
-      "description": "Visual effects graphics menu"
+      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/05-burning-house.png",
+      "description": "Burning house mission"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/06-pool-touch-controls.png",
+      "description": "Pool with touch screen controls"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/07-menu-buttons.png",
+      "description": "Button assignment menu"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/08-menu-joypad-settings.png",
+      "description": "Camera and gyro settings menu"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/09-menu-display-hud.png",
+      "description": "Display and HUD menu"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/10-menu-graphics.png",
+      "description": "Graphics menu"
     }
   ]
 }

@@ -113,12 +113,16 @@ class UniversalDbManifestTests(unittest.TestCase):
 
     def test_screenshots_match_curated_docs_paths(self):
         expected = [
-            "01-las-venturas-sunset-flight.png",
-            "02-vinewood-sign-dodo.png",
-            "03-grove-street.png",
-            "04-police-chase-action.png",
-            "05-menu-display-hud.png",
-            "06-menu-graphics.png",
+            "01-vinewood-sign-dodo.png",
+            "02-las-venturas-sunset-flight.png",
+            "03-grove-street-touch-sticks.png",
+            "04-strip-five-star-chase.png",
+            "05-burning-house.png",
+            "06-pool-touch-controls.png",
+            "07-menu-buttons.png",
+            "08-menu-joypad-settings.png",
+            "09-menu-display-hud.png",
+            "10-menu-graphics.png",
         ]
         prefix = "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/docs/screenshots/"
         screenshots = self.manifest["screenshots"]
