@@ -1,7 +1,7 @@
-- One time: install it from /cias with FBI
-- Flames visible again in fires and missions
-- Gyro aiming works, with guided calibration
-- Button remapping: on foot and vehicles
-- Free camera for vehicles, tanks, on foot
-- Pool and two sticks on the touch screen
-- Sharper fonts, many crash and sound fixes
+- From 0.6.1: install from /cias with FBI
+- Tank and fire truck turrets at PC speed
+- Fixes for low memory and SD card errors
+- Settings are kept if the SD card fails
+- Failed updates explain what to do next
+- Gyro sensitivity from 10%, side shots fixed
+- Mission counters no longer overlap

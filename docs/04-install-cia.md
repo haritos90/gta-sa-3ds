@@ -55,12 +55,12 @@ The **Updates** page names the reason and, in small print, the result code of th
 
 A problem report should include the reason and the code from the page.
 
-### Updating from 0.6.1 or older to 1.0.0
+### Updating from 0.6.1 or older
 
-Since 1.0.0 the package carries the release version as its title version. Older packages carried a higher derived number (`8.0.1` for 0.6.1), and the system does not install a lower number over a higher one. The in-menu updater of those versions therefore downloads and verifies 1.0.0 and then saves it as `sdmc:/cias/gtasa-3ds-1.0.0.cia`:
+Since 1.0.0 the package carries the release version as its title version. Older packages carried a higher derived number (`8.0.1` for 0.6.1), and the system does not install a lower number over a higher one. The in-menu updater of those versions therefore downloads and verifies the new package and then saves it as `sdmc:/cias/gtasa-3ds-<version>.cia`:
 
 1. Close the game and open **FBI > SD > cias**.
-2. Install `gtasa-3ds-1.0.0.cia`. If the installer refuses the lower version, delete the installed title first.
+2. Install `gtasa-3ds-<version>.cia`. If the installer refuses the lower version, delete the installed title first.
 
 Saves, settings, and game data in `sdmc:/3ds/gtasa/` are not part of the title and stay in place. Later updates install directly from the menu.
 
