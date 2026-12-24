@@ -1,7 +1,7 @@
+- One time: install it from /cias with FBI
 - Flames visible again in fires and missions
 - Gyro aiming works, with guided calibration
 - Button remapping: on foot and vehicles
 - Free camera for vehicles, tanks, on foot
 - Pool and two sticks on the touch screen
-- D-Pad dancing, sharper fonts and subtitles
-- Fewer pauses, many crash and sound fixes
+- Sharper fonts, many crash and sound fixes

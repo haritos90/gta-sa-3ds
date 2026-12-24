@@ -45,6 +45,15 @@ After the initial installation, newer official releases published on [GitHub Rel
 
 The updater uses TLS 1.2 (pinned root certificates plus optional `sdmc:/3ds/gtasa/user/cacert.pem`), compares versions using Semantic Versioning, verifies downloaded packages against the release `SHA256SUMS`, and installs the `.cia` directly via `am:u` (staging to `sdmc:/cias/` on fallback).
 
+### Updating from 0.6.1 or older to 1.0.0
+
+Since 1.0.0 the package carries the release version as its title version. Older packages carried a higher derived number (`8.0.1` for 0.6.1), and the system does not install a lower number over a higher one. The in-menu updater of those versions therefore downloads and verifies 1.0.0 and then saves it as `sdmc:/cias/gtasa-3ds-1.0.0.cia`:
+
+1. Close the game and open **FBI > SD > cias**.
+2. Install `gtasa-3ds-1.0.0.cia`. If the installer refuses the lower version, delete the installed title first.
+
+Saves, settings, and game data in `sdmc:/3ds/gtasa/` are not part of the title and stay in place. Later updates install directly from the menu.
+
 ## Updating locally built custom-branded `.cia` packages
 
 Builds compiled from source with custom title artwork (`-DGTASA_GAME_DATA_DIR=...`, `-DGTASA_TITLE_ART_DIR=...`, or `-DGTASA_CIA_ICON_FILE=...` / `-DGTASA_CIA_BANNER_FILE=...` / `-DGTASA_CIA_AUDIO_FILE=...`) set `GTASA_3DS_CUSTOM_BRANDING=1`. The in-menu updater warns before applying a GitHub Release update because installing an official `.cia` replaces custom banner, icon, and audio assets with stock release artwork.
