@@ -249,6 +249,8 @@ class ReleasePackageTests(unittest.TestCase):
         self.assertIn("set(GTASA_CIA_MINOR 0)", text)
         self.assertIn('"(${GTASA_CIA_MAJOR} * 1024) + (${GTASA_CIA_MINOR} * 16) + ${GTASA_CIA_MICRO}"', text)
         self.assertEqual(release_package.title_version("v0.6.1"), 8 * 1024 + 1)
+        self.assertEqual(release_package.title_version("v1.0.0"), 12 * 1024)
+        self.assertGreater(release_package.title_version("v1.0.0"), release_package.title_version("v0.6.1"))
 
 
 if __name__ == "__main__":

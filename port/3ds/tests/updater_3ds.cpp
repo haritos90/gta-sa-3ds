@@ -51,6 +51,9 @@ void TestSemVer()
     CHECK(!PortUpdateIsNewer("0.2.0", "0.2.0-rc.1"));
     CHECK(!PortUpdateIsNewer("0.2.0", "v0.2.0+abc"));
     CHECK(!PortUpdateIsNewer("0.2.0", "0.1.9"));
+    CHECK(PortUpdateIsNewer("0.6.1", "v1.0.0"));
+    CHECK(!PortUpdateIsNewer("1.0.0", "v0.6.1"));
+    CHECK(PortUpdateIsNewer("1.0.0", "v1.0.1"));
 }
 
 void TestReleaseJson()

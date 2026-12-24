@@ -1,6 +1,7 @@
-- User Track radio: OGG/WAV/MP3 + auto-scan
-- Pause Cheats menu with touch keyboard
-- Core 2 EAX 4.0 tunnel & interior reverb
-- Crisp baked GTA fonts (400x240 & 800x240)
-- Fixed crash when exiting in a vehicle
-- Gyro Aim is experimental (not working yet)
+- Flames visible again in fires and missions
+- Gyro aiming works, with guided calibration
+- Button remapping: on foot and vehicles
+- Free camera for vehicles, tanks, on foot
+- Pool and two sticks on the touch screen
+- D-Pad dancing, sharper fonts and subtitles
+- Fewer pauses, many crash and sound fixes
