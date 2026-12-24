@@ -11,6 +11,7 @@
 #include "decoded_tex_3ds.h"
 #include "diag_hooks_3ds.h"
 #include "frame_limit_3ds.h"
+#include "free_camera_3ds.h"
 #include "frontend_3ds.h"
 #include "gyro_3ds.h"
 #include "input_3ds.h"
@@ -76,6 +77,7 @@ int32 gChosenCirclePadSensitivity = -1;
 int32 gChosenCStickSensitivity = -1;
 int32 gChosenCStickDeadzone = -1;
 int8 gChosenStickCurve = -1;
+int8 gChosenVehicleCamera = -1;
 int8 gChosenGyroAimMode = -1;
 int32 gChosenGyroSensitivity = -1;
 int8 gChosenGyroLockBreak = -1;
@@ -260,15 +262,16 @@ static const PortScreenOverride kScreenOverrides[] = {
       SCR_CONTROLLER_CONFIG_PC,
       1,
       {
-          {MENUOPT_SLIDER_CPAD_SENS, "3DS_CPS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 96, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_SLIDER_CSTICK_SENS, "3DS_CSS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 126, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_SLIDER_CSTICK_DEADZONE, "3DS_CSD", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 156, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_STICK_CURVE, "3DS_SCV", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 186, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_GYRO_AIM, "3DS_GYR", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 216, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_SLIDER_GYRO_SENS, "3DS_GYS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 246, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_GYRO_LOCK_BREAK, "3DS_GYL", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 276, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_SLIDER_CPAD_SENS, "3DS_CPS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 82, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_SLIDER_CSTICK_SENS, "3DS_CSS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 110, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_SLIDER_CSTICK_DEADZONE, "3DS_CSD", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 138, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_STICK_CURVE, "3DS_SCV", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 166, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_3DS_VEHICLE_CAMERA, "3DS_VCM", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 194, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_GYRO_AIM, "3DS_GYR", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 222, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_SLIDER_GYRO_SENS, "3DS_GYS", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 250, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_GYRO_LOCK_BREAK, "3DS_GYL", TI_OPTION, SCR_CONTROLLER_JOYPADSETTINGS, 0, 57, 278, {MENU_ALIGN_LEFT, 0}},
           {MENUOPT_GYRO_CALIBRATE, "3DS_GYC", TI_ENTER, SCR_3DS_GYRO, 0, 57, 306, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 0, 320, 360, {MENU_ALIGN_CENTRE, 0}},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 0, 320, 382, {MENU_ALIGN_CENTRE, 0}},
       }}},
     {SCR_3DS_STICK_MAP,
      {"3DS_STM",
@@ -297,7 +300,7 @@ static const PortScreenOverride kScreenOverrides[] = {
     {SCR_3DS_GYRO,
      {"3DS_GYC",
       SCR_CONTROLLER_JOYPADSETTINGS,
-      7,
+      8,
       {
           {MENUOPT_NONE, "", TI_ENTER, 0, 0, 0, 0, {0, 0}},
       }}},
@@ -806,6 +809,28 @@ void SetStickCurve(int32 mode)
     WriteRegistryString("StickCurve", value);
 }
 
+int32 GetVehicleCamera()
+{
+    if (gChosenVehicleCamera < 0)
+    {
+        int32 value = PORT_VEHICLE_CAMERA_AUTO;
+        if (!ReadRegistryNumber("VehicleCamera", &value))
+            value = PORT_VEHICLE_CAMERA_AUTO;
+        gChosenVehicleCamera = (int8)PortVehicleCameraSanitize(value);
+        PortVehicleCameraSet(gChosenVehicleCamera);
+    }
+    return gChosenVehicleCamera;
+}
+
+void SetVehicleCamera(int32 value)
+{
+    gChosenVehicleCamera = (int8)PortVehicleCameraSanitize(value);
+    char text[16];
+    sprintf(text, "%d", (int)gChosenVehicleCamera);
+    WriteRegistryString("VehicleCamera", text);
+    PortVehicleCameraSet(gChosenVehicleCamera);
+}
+
 int32 GetGyroAimMode()
 {
     if (gChosenGyroAimMode < 0)
@@ -1009,6 +1034,7 @@ void PortFrontendResetControlsDefaults()
     SetCStickSensitivity(PORT_3DS_CSTICK_SENS_DEFAULT);
     SetCStickDeadzone(PORT_3DS_CSTICK_DEADZONE_DEFAULT);
     SetStickCurve(PORT_3DS_STICK_CURVE_DEFAULT);
+    SetVehicleCamera(PORT_VEHICLE_CAMERA_AUTO);
     SetGyroAimMode(PORT_GYRO_OFF);
     SetGyroSensitivity(PORT_GYRO_SENS_DEFAULT);
     SetGyroLockBreak(PORT_GYRO_LOCK_BREAK_DEFAULT);
@@ -1127,6 +1153,7 @@ void PortFrontendOnLoadSettings(CMenuManager *menu)
     GetCStickSensitivity();
     GetCStickDeadzone();
     GetStickCurve();
+    GetVehicleCamera();
     PortGyroSetMode(GetGyroAimMode());
     PortGyroSetSensitivity(GetGyroSensitivity());
     PortGyroSetLockBreak(GetGyroLockBreak());
@@ -1196,6 +1223,9 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
     case MENUOPT_STICK_CURVE:
         SetStickCurve((GetStickCurve() + (leftRight < 0 ? PORT_3DS_STICK_CURVE_COUNT - 1 : 1)) %
                       PORT_3DS_STICK_CURVE_COUNT);
+        return true;
+    case MENUOPT_3DS_VEHICLE_CAMERA:
+        SetVehicleCamera(PortVehicleCameraNext(GetVehicleCamera(), leftRight));
         return true;
     case MENUOPT_GYRO_AIM:
         SetGyroAimMode(PortGyroNextMode(GetGyroAimMode(), leftRight));
@@ -1450,6 +1480,7 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_TOP_2D:
                 hint = "A/L/R: CYCLE 2D MODE   B: BACK";
                 break;
+            case MENUOPT_3DS_VEHICLE_CAMERA:
             case MENUOPT_GYRO_AIM:
             case MENUOPT_3DS_STICK_PRESET:
             case MENUOPT_3DS_AXIS_MOVE_X:
@@ -1825,6 +1856,7 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
         {"3DS_CSS", "C-STICK SENS"},
         {"3DS_CSD", "C-STICK DEADZONE"},
         {"3DS_SCV", "STICK CURVE"},
+        {"3DS_VCM", "VEHICLE CAMERA"},
         {"3DS_GYR", "GYRO AIM"},
         {"3DS_GYS", "GYRO SENSITIVITY"},
         {"3DS_GYL", "GYRO BREAKS LOCK"},
@@ -1955,6 +1987,12 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     case MENUOPT_3DS_INVERT_CAMERA_X:
     case MENUOPT_3DS_INVERT_CAMERA_Y:
         return TheText.Get(PortControlMap().inverted[action - MENUOPT_3DS_INVERT_MOVE_X] ? "FEM_ON" : "FEM_OFF");
+    case MENUOPT_3DS_VEHICLE_CAMERA:
+    {
+        static const char *const kVehicleCameraLabels[PORT_VEHICLE_CAMERA_COUNT] = {"AUTO", "FREE", "FREE: TANK"};
+        AsciiToGxtChar(kVehicleCameraLabels[GetVehicleCamera()], printBuf);
+        return printBuf;
+    }
     case MENUOPT_GYRO_AIM:
     {
         // Indexed by the stored value.

@@ -30,20 +30,10 @@
 7750   -
 8100   A                        # Joypad Settings
 8250   -
-8900   DDOWN
+8900   DUP                      # up past Back to the last row
 9050   -
-9400   DDOWN
+9400   DUP
 9550   -
-9900   DDOWN
-10050  -
-10400  DDOWN
-10550  -
-10900  DDOWN
-11050  -
-11400  DDOWN
-11550  -
-11900  DDOWN
-12050  -
 12400  snap c.row.400
 14900  A                        # open the calibration
 15050  -

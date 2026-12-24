@@ -73,6 +73,8 @@ int32 GetCStickDeadzone();
 void SetCStickDeadzone(int32 pct);
 int32 GetStickCurve();
 void SetStickCurve(int32 mode);
+int32 GetVehicleCamera();
+void SetVehicleCamera(int32 value);
 int32 GetGyroAimMode();
 void SetGyroAimMode(int32 mode);
 int32 GetGyroSensitivity();

@@ -2322,6 +2322,8 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return PORT_MENU_ITEM_CTRL_CSTICK_DEADZONE;
     case MENUOPT_STICK_CURVE:
         return PORT_MENU_ITEM_CTRL_STICK_CURVE;
+    case MENUOPT_3DS_VEHICLE_CAMERA:
+        return PORT_MENU_ITEM_CTRL_VEHICLE_CAMERA;
     case MENUOPT_GYRO_AIM:
         return PORT_MENU_ITEM_CTRL_GYRO_AIM;
     case MENUOPT_SLIDER_GYRO_SENS:

@@ -26,6 +26,7 @@
 #include "../Core/ModelIds.h"
 #ifdef PLATFORM_3DS
 #include "../FrontEnd/Frontend.h"
+#include "free_camera_3ds.h"
 #include "gyro_3ds.h"
 #include "special_stick_3ds.h"
 #include "watercannon_batch_3ds.h"
@@ -525,6 +526,9 @@ void CAutomobile::FireTruckControl(CFire *pFire)
         if (TheCamera.Cams[TheCamera.ActiveCam].Mode == CCam::MODE_CAM_ON_A_STRING)
         {
             CVector vecForward = TheCamera.Cams[TheCamera.ActiveCam].Front;
+#ifdef PLATFORM_3DS
+            PortFreeViewAimsGun(this, &vecForward);
+#endif
             vecForward = Multiply3x3(vecForward, GetMatrix());
 
             float fDesGunOrientation = CMaths::ATan2(-vecForward.x, vecForward.y);

@@ -1700,6 +1700,11 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->optionTitle = "STICK CURVE";
         outDesc->body = "Shapes low-deflection precision for Circle Pad and C-Stick: Linear (1:1), Smooth (finer near center), or Fine (extra granular). Default: Smooth.";
         break;
+    case PORT_MENU_ITEM_CTRL_VEHICLE_CAMERA:
+        outDesc->screenTitle = "JOYPAD SETTINGS";
+        outDesc->optionTitle = "VEHICLE CAMERA";
+        outDesc->body = "Auto: the view swings back behind the vehicle. Free: it stays where the camera stick points it, except in planes and vehicles with parts on that stick. Free: Tank: only in the Rhino, fire truck, and SWAT tank. Default: Auto.";
+        break;
     case PORT_MENU_ITEM_CTRL_GYRO_AIM:
         outDesc->screenTitle = "JOYPAD SETTINGS";
         outDesc->optionTitle = "GYRO AIM";

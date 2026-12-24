@@ -1371,6 +1371,18 @@ static void CheckGyroAim()
         CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
 }
 
+// Verify the vehicle camera switch takes each value of the setting.
+static void CheckVehicleCamera()
+{
+    CHECK(Port3dsParseInputScript("0 vehcam 1\n10 VEHCAM 0\n20 vehcam 2\n", &script) == 0);
+    static const int values[] = {1, 0, 2};
+    for (int i = 0; i < 3; i++)
+        CHECK(script.steps[i].command == PORT3DS_SCRIPT_VEHICLE_CAMERA && script.steps[i].args[0] == values[i]);
+    static const char *const bad[] = {"0 vehcam", "0 vehcam 3", "0 vehcam -1", "0 vehcam free", "0 vehcam 1 1"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
+}
+
 // Verify the door lock command takes zero or one.
 static void CheckDoors()
 {
@@ -2474,6 +2486,7 @@ int main()
     CheckGyroLog();
     CheckGyroRateAndLockTest();
     CheckGyroAim();
+    CheckVehicleCamera();
     CheckDoors();
     CheckDrivers();
     CheckAimGyro();

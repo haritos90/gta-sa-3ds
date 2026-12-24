@@ -1,6 +1,7 @@
 #include "control_map_3ds.h"
 #include "../source/persistence_3ds.h"
 #include "../source/input_3ds.h"
+#include "free_camera_3ds.h"
 #include "gyro_3ds.h"
 #include "UserSettings.h"
 #include "platform/platform.h"
@@ -152,6 +153,7 @@ int SettingsChild(const char *mode)
         PortSettingsSetInt("GTA:San Andreas", "CStickSensitivity", 140);
         PortSettingsSetInt("GTA:San Andreas", "CStickDeadzone", 25);
         PortSettingsSetInt("GTA:San Andreas", "StickCurve", PORT_3DS_STICK_CURVE_FINE);
+        PortSettingsSetInt("GTA:San Andreas", "VehicleCamera", PORT_VEHICLE_CAMERA_FREE_TURRET);
         PortSettingsSetInt("GTA:San Andreas", "GyroAim", PORT_GYRO_ON_FOOT);
         PortSettingsSetInt("GTA:San Andreas", "GyroSensitivity", 8);
         PortSettingsSetInt("GTA:San Andreas", "GyroLockBreak", PORT_GYRO_LOCK_BREAK_LARGE);
@@ -178,6 +180,9 @@ int SettingsChild(const char *mode)
         ok = PortSettingsGetInt("GTA:San Andreas", "GyroSensitivity", &gyroSens) && ok;
         int lockBreak = -1;
         ok = PortSettingsGetInt("GTA:San Andreas", "GyroLockBreak", &lockBreak) && ok;
+        int vehicleCamera = -1;
+        ok = PortSettingsGetInt("GTA:San Andreas", "VehicleCamera", &vehicleCamera) && ok;
+        ok = vehicleCamera == PORT_VEHICLE_CAMERA_FREE_TURRET && ok;
         char gyroBias[48] = {0};
         ok = PortSettingsGetString("GTA:San Andreas", "GyroBias", gyroBias, sizeof(gyroBias)) && ok;
         if (!ok || cpadSens != 75 || cstickSens != 140 || cstickDeadzone != 25 ||
@@ -199,13 +204,16 @@ int SettingsChild(const char *mode)
         return 0;
     }
 
-    // Each argument is the value expected from the stored text, or none for one that is refused.
-    if (strncmp(mode, "--settings-gyro-aim=", 20) == 0) {
-        const char *expected = mode + 20;
-        int gyroAim = -1;
-        const bool read = PortSettingsGetInt("GTA:San Andreas", "GyroAim", &gyroAim);
-        if (strcmp(expected, "none") == 0 ? read : !read || gyroAim != atoi(expected)) {
-            fprintf(stderr, "stored gyro mode: expected %s, read=%d value=%d\n", expected, read ? 1 : 0, gyroAim);
+    // The argument is KEY=VALUE, with none for a stored text that is refused.
+    if (strncmp(mode, "--settings-choice=", 18) == 0) {
+        const std::string argument = mode + 18;
+        const std::string key = argument.substr(0, argument.find('='));
+        const std::string expected = argument.substr(key.size() + 1);
+        int value = -1;
+        const bool read = PortSettingsGetInt("GTA:San Andreas", key.c_str(), &value);
+        if (expected == "none" ? read : !read || value != atoi(expected.c_str())) {
+            fprintf(stderr, "stored %s: expected %s, read=%d value=%d\n", key.c_str(), expected.c_str(), read ? 1 : 0,
+                    value);
             return 1;
         }
         return 0;
@@ -505,7 +513,7 @@ void CheckGalleryAndControlsSettings(const char *program)
     // Verify all 3DS control settings map into the [Controls] section.
     const char *controlKeys[] = {
         "CirclePadSensitivity", "CStickSensitivity", "CStickDeadzone", "StickCurve", "GyroAim", "GyroSensitivity",
-        "GyroLockBreak", "GyroBias",
+        "GyroLockBreak", "GyroBias", "VehicleCamera",
         "ControlMap",
     };
     for (size_t i = 0; i < sizeof(controlKeys) / sizeof(controlKeys[0]); i++) {
@@ -541,6 +549,7 @@ void CheckGalleryAndControlsSettings(const char *program)
         CHECK(doc.Get("Controls", "CStickSensitivity", &val) && val == "100");
         CHECK(doc.Get("Controls", "CStickDeadzone", &val) && val == "15");
         CHECK(doc.Get("Controls", "StickCurve", &val) && val == "1");
+        CHECK(doc.Get("Controls", "VehicleCamera", &val) && val == "0");
         CHECK(doc.Get("Controls", "GyroAim", &val) && val == "0");
         CHECK(doc.Get("Controls", "GyroSensitivity", &val) && val == "5");
         CHECK(doc.Get("Controls", "GyroLockBreak", &val) && val == "2");
@@ -558,13 +567,17 @@ void CheckGalleryAndControlsSettings(const char *program)
     CHECK(WriteWholeFile(target, badMapIni, sizeof(badMapIni) - 1));
     CHECK(RunChild(program, "--settings-control-map-invalid"));
 
-    // Verify every gyro aiming mode is read back as stored, and anything else is refused.
-    static const char *const gyroValues[][2] = {{"0", "0"},    {"1", "1"},      {"2", "2"},  {"3", "none"},
-                                                {"-1", "none"}, {"on", "none"}, {"", "none"}};
-    for (size_t i = 0; i < sizeof(gyroValues) / sizeof(gyroValues[0]); i++) {
-        const std::string ini = std::string("[Controls]\nGyroAim=") + gyroValues[i][0] + "\n";
-        CHECK(WriteWholeFile(target, ini.c_str(), ini.size()));
-        CHECK(RunChild(program, (std::string("--settings-gyro-aim=") + gyroValues[i][1]).c_str()));
+    // Verify every value of these settings is read back as stored, and anything else is refused.
+    static const char *const choiceKeys[] = {"GyroAim", "VehicleCamera"};
+    static const char *const choiceValues[][2] = {{"0", "0"},    {"1", "1"},      {"2", "2"},  {"3", "none"},
+                                                  {"-1", "none"}, {"on", "none"}, {"", "none"}};
+    for (size_t i = 0; i < sizeof(choiceKeys) / sizeof(choiceKeys[0]); i++) {
+        for (size_t j = 0; j < sizeof(choiceValues) / sizeof(choiceValues[0]); j++) {
+            const std::string key = std::string(choiceKeys[i]) + "=";
+            const std::string ini = "[Controls]\n" + key + choiceValues[j][0] + "\n";
+            CHECK(WriteWholeFile(target, ini.c_str(), ini.size()));
+            CHECK(RunChild(program, ("--settings-choice=" + key + choiceValues[j][1]).c_str()));
+        }
     }
 
     // Verify low out-of-range values clamp and invalid GyroAim falls back to default.

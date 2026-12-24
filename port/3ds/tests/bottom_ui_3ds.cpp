@@ -1386,6 +1386,7 @@ void CheckMenuDescriptionsAndWrap()
         PORT_MENU_ITEM_CTRL_CSTICK_SENS,
         PORT_MENU_ITEM_CTRL_CSTICK_DEADZONE,
         PORT_MENU_ITEM_CTRL_STICK_CURVE,
+        PORT_MENU_ITEM_CTRL_VEHICLE_CAMERA,
         PORT_MENU_ITEM_CTRL_GYRO_AIM,
         PORT_MENU_ITEM_CTRL_GYRO_SENS,
         PORT_MENU_ITEM_CTRL_GYRO_LOCK_BREAK,
@@ -1397,6 +1398,9 @@ void CheckMenuDescriptionsAndWrap()
         CHECK(strcmp(desc.screenTitle, "JOYPAD SETTINGS") == 0);
         CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
     }
+    // The vehicle camera row names the vehicles its last value covers.
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_VEHICLE_CAMERA, false, false, &desc);
+    CHECK(strstr(desc.body, "Free: Tank: only in the Rhino, fire truck, and SWAT tank.") != NULL);
     // The gyroscope row names what each of its values covers.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_GYRO_AIM, false, false, &desc);
     CHECK(strstr(desc.body, "On Foot: free aim, sniper, rocket, and camera view.") != NULL);

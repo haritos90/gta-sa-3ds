@@ -1,6 +1,7 @@
 #include "input_script_3ds.h"
 
 #include "draw_passes_3ds.h"
+#include "free_camera_3ds.h"
 #include "fx_fill_3ds.h"
 #include "gyro_3ds.h"
 #include "vertex_path_3ds.h"
@@ -211,6 +212,7 @@ const CommandName commandNames[] = {
     {"aimjet", PORT3DS_SCRIPT_AIM_JET},
     {"cue", PORT3DS_SCRIPT_CUE},
     {"gyroaim", PORT3DS_SCRIPT_GYRO_AIM},
+    {"vehcam", PORT3DS_SCRIPT_VEHICLE_CAMERA},
     {"airstart", PORT3DS_SCRIPT_AIR_START},
     {"fly", PORT3DS_SCRIPT_FLY},
     {"doors", PORT3DS_SCRIPT_DOORS},
@@ -979,6 +981,10 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
         break;
     case PORT3DS_SCRIPT_GYRO_AIM:
         if (count != 1 || !ParseNumber(fields[0], PORT_GYRO_OFF, PORT_GYRO_ON_FOOT, &value[0]))
+            return false;
+        break;
+    case PORT3DS_SCRIPT_VEHICLE_CAMERA:
+        if (count != 1 || !ParseNumber(fields[0], PORT_VEHICLE_CAMERA_AUTO, PORT_VEHICLE_CAMERA_COUNT - 1, &value[0]))
             return false;
         break;
     case PORT3DS_SCRIPT_CUTSCENES:
