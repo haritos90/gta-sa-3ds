@@ -26,8 +26,6 @@
 6750   -
 7100   DDOWN
 7250   -
-7600   DDOWN
-7750   -
 8100   A                        # Joypad Settings
 8250   -
 8900   DUP                      # up past Back to the last row
