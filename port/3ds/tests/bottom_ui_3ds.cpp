@@ -1399,6 +1399,12 @@ void CheckMenuDescriptionsAndWrap()
         CHECK(strcmp(desc.screenTitle, "JOYPAD SETTINGS") == 0);
         CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
     }
+    // The row and the first step of the guide both tell how little the calibration asks.
+    const PortBottomMenuItemId guideItems[] = {PORT_MENU_ITEM_CTRL_GYRO_CALIBRATE, PORT_MENU_ITEM_GYRO_PREPARE};
+    for (int i = 0; i < 2; i++) {
+        PortBottomDescribeMenuOption(guideItems[i], false, false, &desc);
+        CHECK(strcmp(desc.warning, "Guided calibration. It takes less than 10 seconds.") == 0);
+    }
     // The vehicle camera row names the vehicles its last value covers.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_CTRL_VEHICLE_CAMERA, false, false, &desc);
     CHECK(strstr(desc.body, "Free: Tank: only in the Rhino, fire truck, and SWAT tank.") != NULL);

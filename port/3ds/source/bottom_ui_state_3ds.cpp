@@ -1718,11 +1718,13 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->screenTitle = "JOYPAD SETTINGS";
         outDesc->optionTitle = "CALIBRATE GYRO";
         outDesc->body = "Stops the aim from drifting. Opens a guide that measures the console at rest on a table, then shows a dot to test the result.";
+        outDesc->warning = "Guided calibration. It takes less than 10 seconds.";
         break;
     case PORT_MENU_ITEM_GYRO_PREPARE:
         outDesc->screenTitle = "CALIBRATE GYRO";
         outDesc->optionTitle = "PUT IT DOWN";
         outDesc->body = "Stops the aim from drifting. Lay the console on a firm table with the lid open. It then needs a few seconds in which nobody touches it.";
+        outDesc->warning = "Guided calibration. It takes less than 10 seconds.";
         break;
     case PORT_MENU_ITEM_GYRO_READY:
         outDesc->screenTitle = "CALIBRATE GYRO";
