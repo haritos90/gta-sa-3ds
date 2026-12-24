@@ -4,7 +4,6 @@ import contextlib
 import importlib.util
 import io
 from pathlib import Path
-import re
 import shutil
 import struct
 import subprocess
@@ -597,17 +596,8 @@ class PackagingMetadataTests(unittest.TestCase):
         self.assertNotIn("-micro ${GTASA_CIA_MICRO}", cmake_text)
         self.assertIn("-DGTASA_3DS_CUSTOM_BRANDING=${GTASA_3DS_CUSTOM_BRANDING_VAL}", cmake_text)
 
-        # Verify current VERSION maps cleanly above legacy 2.0.0 (0x0800) with minor=0.
-        version_text = (ROOT / "port" / "3ds" / "VERSION").read_text(encoding="utf-8").strip()
-        match = re.match(r"^(\d+)\.(\d+)\.(\d+)", version_text)
-        self.assertIsNotNone(match)
-        major = 2 + (int(match.group(1)) * 10) + int(match.group(2))
-        minor = 0
-        micro = int(match.group(3))
-        version_u16 = (major * 1024) + (minor * 16) + micro
-        self.assertGreater(version_u16, 0x0800)
-        if version_text == "0.1.0":
-            self.assertEqual(version_u16, 0x0C00)
+        # Verify the finished package receives the version that makerom shortens.
+        self.assertIn("tools/cia-version.py", cmake_text)
 
 
 if __name__ == "__main__":

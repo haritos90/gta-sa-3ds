@@ -20,12 +20,17 @@ COMMIT = "0123456789abcdef0123456789abcdef01234567"
 OTHER_COMMIT = "f" * 40
 
 
-def make_cia(version):
-    # A package head with empty certificates and ticket sections.
-    data = bytearray(0x2400)
+def make_cia(version, ticket_version=None):
+    # A package head with an empty certificate section.
+    data = bytearray(0x2800)
     data[0:4] = (0x2020).to_bytes(4, "little")
-    data[0x2040:0x2044] = (0x10004).to_bytes(4, "big")
-    body = 0x2040 + 0x140
+    data[12:16] = (0x350).to_bytes(4, "little")
+    ticket, metadata = 0x2040, 0x2040 + 0x380
+    for section in (ticket, metadata):
+        data[section:section + 4] = (0x10004).to_bytes(4, "big")
+    ticket_version = version if ticket_version is None else ticket_version
+    data[ticket + 0x140 + 0xA6:ticket + 0x140 + 0xA8] = ticket_version.to_bytes(2, "big")
+    body = metadata + 0x140
     data[body + 0x4C:body + 0x54] = (0x000400000F8A5A00).to_bytes(8, "big")
     data[body + 0x9C:body + 0x9E] = version.to_bytes(2, "big")
     return bytes(data)
@@ -82,7 +87,7 @@ class ReleasePackageTests(unittest.TestCase):
         self.releases.write_text("".join(json.dumps(release) + "\n" for release in releases), encoding="utf-8")
         return ("candidate", "--releases", self.releases, "--version", version, "--commit", COMMIT, *extra)
 
-    def build(self, version="1.2.3", title=12 * 1024 + 2 * 1024 + 3, commit=COMMIT[:9], name="v1.2.3"):
+    def build(self, version="1.2.3", title=1 << 10 | 2 << 4 | 3, commit=COMMIT[:9], name="v1.2.3"):
         self.package.mkdir(exist_ok=True)
         cia, qr, elf, link_map = release_package.package_names(name)
         contents = {cia: make_cia(title), qr: b"png", link_map: b"map",
@@ -151,7 +156,7 @@ class ReleasePackageTests(unittest.TestCase):
 
     def test_a_draft_named_after_another_version_is_refused(self):
         self.assertIn("does not match", self.refused(*self.candidate([make_release("v1.3.0")], version="v1.3.0")))
-        self.assertIn("does not match", self.refused(*self.build(version="1.3.0", title=15 * 1024, name="v1.3.0")))
+        self.assertIn("does not match", self.refused(*self.build(version="1.3.0", title=1 << 10 | 3 << 4, name="v1.3.0")))
 
     def test_a_complete_package_passes(self):
         self.assertEqual(self.run_tool(*self.build()), (0, f"OK: v1.2.3 from {COMMIT}\n", ""))
@@ -163,7 +168,7 @@ class ReleasePackageTests(unittest.TestCase):
 
     def test_a_package_of_another_version_or_commit_is_refused(self):
         for changes, reason in (
-            ({"title": 14 * 1024 + 2}, "title version"),
+            ({"title": 1 << 10 | 3}, "title version"),
             ({"version": "1.2.2"}, "does not embed version"),
             ({"version": "1.2.3-rc.1"}, "does not embed version"),
             ({"commit": OTHER_COMMIT[:9]}, "was not built from commit"),
@@ -243,14 +248,39 @@ class ReleasePackageTests(unittest.TestCase):
         notes = (ROOT / ".github" / "release-notes.md").read_bytes()
         self.assertEqual(release_package.notes_problems(notes), [])
 
-    def test_the_title_version_follows_the_build_description(self):
+    def test_the_title_version_is_the_release_version(self):
         text = (ROOT / "port" / "3ds" / "CMakeLists.txt").read_text(encoding="utf-8")
-        self.assertIn('math(EXPR GTASA_CIA_MAJOR "2 + (${GTASA_SEMVER_MAJOR} * 10) + ${GTASA_SEMVER_MINOR}")', text)
-        self.assertIn("set(GTASA_CIA_MINOR 0)", text)
-        self.assertIn('"(${GTASA_CIA_MAJOR} * 1024) + (${GTASA_CIA_MINOR} * 16) + ${GTASA_CIA_MICRO}"', text)
-        self.assertEqual(release_package.title_version("v0.6.1"), 8 * 1024 + 1)
-        self.assertEqual(release_package.title_version("v1.0.0"), 12 * 1024)
-        self.assertGreater(release_package.title_version("v1.0.0"), release_package.title_version("v0.6.1"))
+        self.assertIn("set(GTASA_CIA_MAJOR ${GTASA_SEMVER_MAJOR})", text)
+        self.assertIn("set(GTASA_CIA_MINOR ${GTASA_SEMVER_MINOR})", text)
+        self.assertIn("gtasa-3ds-link.cia ${GTASA_CIA_MAJOR}.${GTASA_CIA_MINOR}.${GTASA_CIA_MICRO}", text)
+        numbers = [release_package.title_version(name) for name in ("v1.0.0", "v1.0.1", "v1.1.0", "v1.2.3-rc.1", "v2.0.0")]
+        self.assertEqual(numbers, [0x400, 0x401, 0x410, 0x423, 0x800])
+        for name in ("v64.0.0", "v1.64.0", "v1.0.16"):
+            with self.assertRaises(release_package.ReleaseError):
+                release_package.title_version(name)
+
+    def test_a_ticket_with_another_version_is_refused(self):
+        arguments = self.build()
+        path = self.package / "gtasa-3ds-v1.2.3.cia"
+        path.write_bytes(make_cia(0x423, ticket_version=0x403))
+        self.write_sums({name: (self.package / name).read_bytes() for name in release_package.package_names("v1.2.3")})
+        self.assertIn("in its ticket", self.refused(*arguments))
+
+    def test_the_version_tool_changes_both_numbers_and_nothing_else(self):
+        tool = release_package.CIA_VERSION
+        path = Path(self.releases).with_name("package.cia")
+        path.write_bytes(make_cia(0x403))
+        self.assertEqual(tool.main([str(path), "1.2.3"]), 0)
+        self.assertEqual(path.read_bytes(), make_cia(0x423))
+        before = path.read_bytes()
+        for text in ("1.2", "1.2.16", "64.0.0", "01.0.0", "v1.0.0"):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(tool.main([str(path), text]), 1)
+        path.write_bytes(b"not a package")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(tool.main([str(path), "1.2.3"]), 1)
+        self.assertEqual(path.read_bytes(), b"not a package")
+        self.assertEqual(before, make_cia(0x423))
 
 
 if __name__ == "__main__":

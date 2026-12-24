@@ -655,7 +655,7 @@ set(GTASA_CIA_UNIQUE_ID 0xF8A5A)
 set_property(SOURCE source/osw_3ds.cpp APPEND PROPERTY COMPILE_DEFINITIONS
              GTASA_3DS_CIA_UNIQUE_ID=${GTASA_CIA_UNIQUE_ID})
 set(GTASA_CIA_PRODUCT_CODE CTR-P-SA3D)
-# Derive monotonic CIA TMD version above legacy 2.0.0 from port/3ds/VERSION.
+# The CIA title version is MAJOR.MINOR.PATCH of port/3ds/VERSION.
 set(GTASA_VERSION_FILE ${CMAKE_CURRENT_SOURCE_DIR}/VERSION)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${GTASA_VERSION_FILE})
 file(READ ${GTASA_VERSION_FILE} GTASA_VERSION_RAW)
@@ -666,9 +666,8 @@ endif()
 set(GTASA_SEMVER_MAJOR ${CMAKE_MATCH_1})
 set(GTASA_SEMVER_MINOR ${CMAKE_MATCH_2})
 set(GTASA_SEMVER_PATCH ${CMAKE_MATCH_3})
-# Map SemVer major/minor into CIA TMD major (leaving minor=0 because makerom v0.19.0 drops minor).
-math(EXPR GTASA_CIA_MAJOR "2 + (${GTASA_SEMVER_MAJOR} * 10) + ${GTASA_SEMVER_MINOR}")
-set(GTASA_CIA_MINOR 0)
+set(GTASA_CIA_MAJOR ${GTASA_SEMVER_MAJOR})
+set(GTASA_CIA_MINOR ${GTASA_SEMVER_MINOR})
 set(GTASA_CIA_VERSION_MICRO "" CACHE STRING "Optional CIA TMD micro version override (0..15) for local icon-cache refreshes")
 if(NOT "${GTASA_CIA_VERSION_MICRO}" STREQUAL "")
   if(NOT GTASA_CIA_VERSION_MICRO MATCHES "^(0|[1-9][0-9]*)$")
@@ -698,7 +697,10 @@ if(GTASA_MAKEROM_EXECUTABLE AND GTASA_SMDHTOOL_EXECUTABLE)
       -banner ${GTASA_CIA_BANNER}
       -ver ${GTASA_CIA_VERSION_U16}
       -DAPP_TITLE=GTASA3DS -DAPP_PRODUCT_CODE=${GTASA_CIA_PRODUCT_CODE} -DAPP_UNIQUE_ID=${GTASA_CIA_UNIQUE_ID}
-    DEPENDS gtasa-3ds-link ${GTASA_CIA_RSF} ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh ${GTASA_CIA_BANNER}
+    # makerom 0.19.0 drops the minor part, so the finished package receives it here.
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/cia-version.py
+      ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.cia ${GTASA_CIA_MAJOR}.${GTASA_CIA_MINOR}.${GTASA_CIA_MICRO}
+    DEPENDS gtasa-3ds-link ${CMAKE_CURRENT_SOURCE_DIR}/tools/cia-version.py ${GTASA_CIA_RSF} ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh ${GTASA_CIA_BANNER}
     VERBATIM)
   add_custom_target(gtasa-3ds-cia DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.cia)
   if(TARGET gtasa_3ds_banner)

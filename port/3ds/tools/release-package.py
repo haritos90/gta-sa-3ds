@@ -158,22 +158,29 @@ def read_sums(path):
     return sums
 
 
-def title_version(version):
-    """Return the CIA title version that CMakeLists.txt derives from a version."""
-    major, minor, patch = (int(part) for part in SEMVER_RE.fullmatch(version[1:]).groups()[:3])
-    return (2 + major * 10 + minor) * 1024 + patch
-
-
-def read_cia_version(path):
-    tool = Path(__file__).resolve().with_name("console-deploy.py")
-    spec = importlib.util.spec_from_file_location("gtasa_console_deploy", tool)
+def load_cia_version():
+    tool = Path(__file__).resolve().with_name("cia-version.py")
+    spec = importlib.util.spec_from_file_location("gtasa_cia_version", tool)
     module = importlib.util.module_from_spec(spec)
-    # Its dataclasses look their own module up by name while loading.
-    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
+    return module
+
+
+CIA_VERSION = load_cia_version()
+
+
+def title_version(version):
+    """Return the CIA title version of a release: its MAJOR.MINOR.PATCH."""
     try:
-        return module.read_local_cia(path)[1]
-    except module.DeployError as error:
+        return CIA_VERSION.pack_version(".".join(SEMVER_RE.fullmatch(version[1:]).groups()[:3]))
+    except CIA_VERSION.VersionError as error:
+        raise ReleaseError(str(error)) from error
+
+
+def read_cia_versions(path):
+    try:
+        return CIA_VERSION.read_versions(Path(path).read_bytes())
+    except CIA_VERSION.VersionError as error:
         raise ReleaseError(f"{Path(path).name}: {error}") from error
 
 
@@ -192,9 +199,10 @@ def verify_package(directory, version, commit):
             raise ReleaseError(f"{name} is empty")
         if hashlib.sha256(data).hexdigest() != sums[name]:
             raise ReleaseError(f"{name} does not match {SUMS_NAME}")
-    embedded = read_cia_version(directory / names[0])
-    if embedded != title_version(version):
-        raise ReleaseError(f"{names[0]} carries title version {embedded}, {version} needs {title_version(version)}")
+    wanted = title_version(version)
+    for part, embedded in zip(("ticket", "title metadata"), read_cia_versions(directory / names[0])):
+        if embedded != wanted:
+            raise ReleaseError(f"{names[0]} carries title version {embedded} in its {part}, {version} needs {wanted}")
     # The CIA compresses its code, so the version strings are read from the ELF.
     code = (directory / names[2]).read_bytes()
     if version[1:].encode() + b"\0" not in code:
