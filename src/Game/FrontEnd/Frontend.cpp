@@ -3187,14 +3187,22 @@ void CMenuManager::SwitchToNewScreen(int8 newCurrentScreen)
 
 bool8 CMenuManager::CheckFrontEndUpInput()
 {
+#ifdef PLATFORM_3DS
+    return PortFrontendStepInput(true);
+#else
     return CPad::GetPad(CurrentPadInUse)->GetUpArrowJustDown() || CPad::GetPad(CurrentPadInUse)->GetAnaloguePadUp() ||
            CPad::GetPad(CurrentPadInUse)->DPadUpJustDown();
+#endif
 }
 
 bool8 CMenuManager::CheckFrontEndDownInput()
 {
+#ifdef PLATFORM_3DS
+    return PortFrontendStepInput(false);
+#else
     return CPad::GetPad(CurrentPadInUse)->GetDownArrowJustDown() ||
            CPad::GetPad(CurrentPadInUse)->GetAnaloguePadDown() || CPad::GetPad(CurrentPadInUse)->DPadDownJustDown();
+#endif
 }
 
 bool8 CMenuManager::CheckFrontEndLeftInput()

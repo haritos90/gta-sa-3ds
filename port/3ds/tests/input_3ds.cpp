@@ -890,8 +890,37 @@ static void CheckRhythmDpad(Port3dsRhythmChallenge challenge)
     CHECK(out.buttons[13] == 0 && out.buttons[15] == 0);
 }
 
+static void CheckMenuSteps()
+{
+    // One step at once, a pause, then a steady pace until the release, at 30 frames a second.
+    Port3dsMenuRepeat repeat = {};
+    int steps = 0;
+    for (uint32_t ms = 5000; ms < 5400; ms += 33)
+        steps += Port3dsMenuStep(&repeat, ms == 5000, true, ms);
+    CHECK(steps == 1);
+    for (uint32_t ms = 5400; ms < 6400; ms += 33)
+        steps += Port3dsMenuStep(&repeat, false, true, ms);
+    CHECK(steps >= 8 && steps <= 9);
+    CHECK(!Port3dsMenuStep(&repeat, false, false, 6400) && !Port3dsMenuStep(&repeat, false, true, 7000));
+
+    // A short press is one step, and two reads of a frame do not step twice.
+    CHECK(Port3dsMenuStep(&repeat, true, true, 8000) && !Port3dsMenuStep(&repeat, false, true, 8000));
+    CHECK(!Port3dsMenuStep(&repeat, false, false, 8150));
+
+    // Held since before the menu opened, or through a time without a menu, nothing repeats.
+    CHECK(!Port3dsMenuStep(&repeat, false, true, 9000) && !Port3dsMenuStep(&repeat, false, true, 9900));
+    CHECK(Port3dsMenuStep(&repeat, true, true, 10000) && !Port3dsMenuStep(&repeat, false, true, 20000));
+    CHECK(!Port3dsMenuStep(&repeat, false, true, 20500));
+
+    // The clock may wrap around while the direction is held.
+    repeat = Port3dsMenuRepeat();
+    CHECK(Port3dsMenuStep(&repeat, true, true, 0xFFFFFF00u) && !Port3dsMenuStep(&repeat, false, true, 0xFFFFFFF0u));
+    CHECK(Port3dsMenuStep(&repeat, false, true, 200));
+}
+
 int main()
 {
+    CheckMenuSteps();
     CheckNeutral();
     CheckButtons();
     CheckSticks();

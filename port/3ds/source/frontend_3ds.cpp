@@ -2388,6 +2388,18 @@ void PortFrontendPrintRadioStationList(CMenuManager *menu)
     }
 }
 
+bool PortFrontendStepInput(bool up)
+{
+    static Port3dsMenuRepeat repeats[2];
+    CPad *const pad = CPad::GetPad(0);
+    // This read keeps the last stick position, so it may not be left out.
+    const bool pushed = up ? pad->GetAnaloguePadUp() : pad->GetAnaloguePadDown();
+    const bool pressed = pushed || (up ? pad->DPadUpJustDown() : pad->DPadDownJustDown());
+    const int stick = up ? -pad->NewState.LeftStickY : pad->NewState.LeftStickY;
+    const bool held = (up ? pad->NewState.DPadUp : pad->NewState.DPadDown) || stick > PAD_ANALOGUE_PAD_RELEASE;
+    return Port3dsMenuStep(&repeats[up ? 0 : 1], pressed, held, GETTIMEINMILLISECONDS());
+}
+
 void PortFrontendSetDefaultPreferences(CMenuManager *menu, int8 screenToDefault)
 {
     switch (screenToDefault)

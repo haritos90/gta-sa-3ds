@@ -239,3 +239,22 @@ bool Port3dsApplyRhythmDpad(Port3dsMappedState *output, Port3dsRhythmChallenge c
     (dance ? output->leftY : output->rightY) = dirY * AXIS_MAX;
     return true;
 }
+
+bool Port3dsMenuStep(Port3dsMenuRepeat *repeat, bool pressed, bool held, uint32_t nowMs)
+{
+    const uint32_t delayMs = 400;
+    const uint32_t intervalMs = 120;
+    // A longer gap means that the menu was closed meanwhile.
+    const uint32_t gapMs = 1000;
+    if (pressed) {
+        repeat->armed = true;
+        repeat->nextMs = nowMs + delayMs;
+    } else if (!held || nowMs - repeat->lastMs > gapMs) {
+        repeat->armed = false;
+    }
+    repeat->lastMs = nowMs;
+    if (pressed || !repeat->armed || (int32_t)(nowMs - repeat->nextMs) < 0)
+        return pressed;
+    repeat->nextMs = nowMs + intervalMs;
+    return true;
+}

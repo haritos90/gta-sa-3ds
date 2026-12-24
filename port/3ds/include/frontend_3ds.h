@@ -113,6 +113,8 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf);
 void PortFrontendDrawEntryStrings(CMenuManager *menu, const sMenuEntry &entry, char *mainStr, char *extraStr);
 void PortFrontendDrawSlider(CMenuManager *menu, const sMenuEntry &entry);
 void PortFrontendPrintRadioStationList(CMenuManager *menu);
+// Whether to move up or down now, which repeats while the D-Pad or the stick is held.
+bool PortFrontendStepInput(bool up);
 void PortFrontendSetDefaultPreferences(CMenuManager *menu, int8 screenToDefault);
 
 // Shared Cheats keyboard state and touch hooks bridging frontend and bottom UI.

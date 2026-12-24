@@ -124,4 +124,17 @@ enum Port3dsRhythmChallenge {
 // Overlay 8-way D-Pad directions onto the stick of the running rhythm challenge.
 bool Port3dsApplyRhythmDpad(Port3dsMappedState *output, Port3dsRhythmChallenge challenge, unsigned dpad);
 
+// Repeats a step of a menu while its direction stays held.
+struct Port3dsMenuRepeat
+{
+    bool armed;
+    uint32_t lastMs;
+    uint32_t nextMs;
+};
+
+// Returns whether to take a step now:
+// - pressed is the first frame of a press, which steps at once and begins the repetition
+// - a direction that was held before the menu read it never repeats
+bool Port3dsMenuStep(Port3dsMenuRepeat *repeat, bool pressed, bool held, uint32_t nowMs);
+
 #endif
