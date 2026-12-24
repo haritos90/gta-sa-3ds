@@ -98,6 +98,9 @@
 #include "../Core/ModelIds.h"
 #ifdef PLATFORM_3DS
 #include "plane_terrain_3ds.h"
+#include "population_tally_3ds.h"
+#else
+#define PORT_CAR_OUTCOME(outcome, police)
 #endif
 // the original's file defines dplobby.h's 22 GUIDs at 858d08-858e68, after its plain .rdata (MAX_HORIZ_MOUSE_ACCEL to
 // PED_HORN_DISTANCE_SQR) and before its vtables, in its .rdata's run: the DirectX 9.0b SDK's dplobby.h read under
@@ -1027,6 +1030,7 @@ void CCarCtrl::GenerateOneRandomCar()
 
                     if (ThePaths.pNodes[FromNode.GetRegion()][FromNode.GetIndex()].NumberAdjNodes == 1)
                     {
+                        PORT_CAR_OUTCOME(PORT_CAR_NO_LINK, CarRating == CARRATING_COPS);
                         delete pNewVehicle;
                         return;
                     }
@@ -1044,6 +1048,7 @@ void CCarCtrl::GenerateOneRandomCar()
 
                     if (!ThePaths.IsRegionLoaded(RandomLink))
                     {
+                        PORT_CAR_OUTCOME(PORT_CAR_NO_LINK, CarRating == CARRATING_COPS);
                         delete pNewVehicle;
                         return;
                     }
@@ -1238,6 +1243,7 @@ void CCarCtrl::GenerateOneRandomCar()
 
                     if (ClosestZ == CAR_NO_GROUND_Z || ABS(ClosestZ - SetCoors.z) > CAR_GEN_MAX_GROUND_Z_DIFF)
                     {
+                        PORT_CAR_OUTCOME(PORT_CAR_NO_GROUND, CarRating == CARRATING_COPS);
                         delete pNewVehicle;
                         return;
                     }
@@ -1295,6 +1301,7 @@ void CCarCtrl::GenerateOneRandomCar()
                                        TheCamera.GenerationDistMultiplier) ||
                             Dist < TheCamera.GenerationDistMultiplier * CAR_GEN_MIN_ONSCREEN_DIST)
                         {
+                            PORT_CAR_OUTCOME(PORT_CAR_IN_VIEW, CarRating == CARRATING_COPS);
                             delete pNewVehicle;
                             return;
                         }
@@ -1302,6 +1309,7 @@ void CCarCtrl::GenerateOneRandomCar()
                                 TheCamera.GenerationDistMultiplier * CAR_GEN_MIN_CAMERA_DIST ||
                             bTopDown)
                         {
+                            PORT_CAR_OUTCOME(PORT_CAR_IN_VIEW, CarRating == CARRATING_COPS);
                             delete pNewVehicle;
                             return;
                         }
@@ -1318,6 +1326,7 @@ void CCarCtrl::GenerateOneRandomCar()
                                     (1.0f / CAR_REMOVAL_DIST)) * CAR_REMOVAL_DIST_SMALL &&
                             !bTopDown)
                         {
+                            PORT_CAR_OUTCOME(PORT_CAR_FAR, CarRating == CARRATING_COPS);
                             delete pNewVehicle;
                             return;
                         }
@@ -1329,6 +1338,7 @@ void CCarCtrl::GenerateOneRandomCar()
                         NULL, false, true, true, false, false);
                     if (Num != 0 || !(RelSpeed.x * RelCoors.x + RelSpeed.y * RelCoors.y < 0.0f))
                     {
+                        PORT_CAR_OUTCOME(Num != 0 ? PORT_CAR_BLOCKED : PORT_CAR_LEAVING, CarRating == CARRATING_COPS);
                         delete pNewVehicle;
                         return;
                     }
@@ -1336,6 +1346,7 @@ void CCarCtrl::GenerateOneRandomCar()
                     ((CVehicleModelInfo *)CModelInfo::GetModelInfo(pNewVehicle->GetModelIndex()))
                         ->ChooseVehicleColour(pNewVehicle->m_colour1, pNewVehicle->m_colour2, pNewVehicle->m_colour3,
                                               pNewVehicle->m_colour4, 1);
+                    PORT_CAR_OUTCOME(PORT_CAR_MADE, CarRating == CARRATING_COPS);
                     CWorld::Add(pNewVehicle);
 
                     if (pNewVehicle->GetModelIndex() == MODEL_TRACTOR || pNewVehicle->GetModelIndex() == MODEL_COMBINE ||
@@ -1460,7 +1471,19 @@ void CCarCtrl::GenerateOneRandomCar()
                         ->IncreaseNumTimesUsed();
                 }
             }
+            else
+            {
+                PORT_CAR_OUTCOME(PORT_CAR_TAKEN, CarRating == CARRATING_COPS);
+            }
         }
+        else
+        {
+            PORT_CAR_OUTCOME(PORT_CAR_QUIET_ROAD, CarRating == CARRATING_COPS);
+        }
+    }
+    else
+    {
+        PORT_CAR_OUTCOME(PORT_CAR_NO_ROAD, CarRating == CARRATING_COPS);
     }
 }
 

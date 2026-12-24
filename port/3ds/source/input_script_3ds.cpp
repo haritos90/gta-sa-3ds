@@ -219,6 +219,7 @@ const CommandName commandNames[] = {
     {"doors", PORT3DS_SCRIPT_DOORS},
     {"player", PORT3DS_SCRIPT_PLAYER},
     {"drivers", PORT3DS_SCRIPT_DRIVERS},
+    {"police", PORT3DS_SCRIPT_POLICE},
     {"aimgyro", PORT3DS_SCRIPT_AIM_GYRO},
 };
 
@@ -995,6 +996,7 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
     case PORT3DS_SCRIPT_DOORS:
     case PORT3DS_SCRIPT_PLAYER:
     case PORT3DS_SCRIPT_DRIVERS:
+    case PORT3DS_SCRIPT_POLICE:
         if (count != 1 || !ParseNumber(fields[0], 0, 1, &value[0]))
             return false;
         break;

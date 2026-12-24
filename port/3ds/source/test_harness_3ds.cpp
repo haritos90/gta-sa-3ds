@@ -96,6 +96,7 @@
 #include "Peds/CivilianPed.h"
 #include "Peds/PedIntelligence.h"
 #include "Peds/PlayerPed.h"
+#include "Peds/PopCycle.h"
 #include "Peds/copped.h"
 #include "Peds/population.h"
 #include "Renderer/Lines.h"
@@ -104,6 +105,7 @@
 #include "Renderer/font.h"
 #include "Renderer/sprite2d.h"
 #include "Renderer/weather.h"
+#include "Renderer/zonecull.h"
 #include "RwStuff/handy.h"
 #include "RwStuff/setup.h"
 #include "SaveLoad/GenericGameStorage.h"
@@ -521,6 +523,45 @@ TestDriverWatch testDrivers[TEST_DRIVERS];
 bool testDriversWatch;
 const uint32 DRIVER_LOG_MS = 500;
 const uint32 DRIVER_FORGET_MS = 5000;
+// Limits that hold the game back from sending more police, in the order the game tests them.
+enum
+{
+    // Police cars: random cars, all cars, cars of the zone, police cars, cops in pursuit, no model
+    TEST_POLICE_RANDOM,
+    TEST_POLICE_TOTAL,
+    TEST_POLICE_ZONE,
+    TEST_POLICE_CARS,
+    TEST_POLICE_PURSUIT,
+    TEST_POLICE_MODEL,
+    // No limit: the frame's calls failed only for want of a place, or made a car
+    TEST_POLICE_CARS_OPEN,
+    // Cops on foot: player in a vehicle, cops in the area, room for cars instead
+    TEST_POLICE_RIDING,
+    TEST_POLICE_COPS,
+    TEST_POLICE_ROOM,
+    TEST_POLICE_FOOT_OPEN,
+    // Frames with too many files requested to ask for police models
+    TEST_POLICE_BUSY,
+    TEST_POLICE_LIMITS,
+};
+// Police seen by the police command since its last log line, 1.4 KiB:
+// - pool handles tell a new cop or vehicle from the one before it in the slot
+struct TestPoliceWatch
+{
+    unsigned frames, limits[TEST_POLICE_LIMITS];
+    // Attempts to make a car by outcome, for other cars and for police cars
+    unsigned outcomes[2][PORT_CAR_OUTCOMES];
+    int copsMade, copsDown, copsGone, carsMade, carsWrecked, carsGone;
+    unsigned busyRun, busyLongest;
+    uint32 logged;
+    int32 cops[NUM_PEDS], cars[NUM_VEHICLES];
+    bool copsDead[NUM_PEDS], carsDead[NUM_VEHICLES];
+};
+TestPoliceWatch testPolice;
+bool testPoliceWatch;
+const uint32 POLICE_LOG_MS = 5000;
+// Distance in metres within which a cop on foot counts as near the player.
+const float POLICE_NEAR = 40.0f;
 bool testFireCorridorActive;
 bool testFireCjBurn;
 // Minimum player health held by the scripted health command, 0 when released.
@@ -922,6 +963,7 @@ void TestInputStripReset()
     memset(testJetMissiles, 0, sizeof(testJetMissiles));
     testJetShots = testJetHits = testJetKills = 0;
     testMissionVarCount = 0;
+    testPoliceWatch = false;
     testDriversWatch = false;
     for (int i = 0; i < TEST_DRIVERS; i++)
         TestInputDriverForget(&testDrivers[i]);
@@ -4423,6 +4465,229 @@ void TestInputDriverWatch()
     }
 }
 
+// Count the frame under the first limit that keeps the game from making a police car, then a cop on foot.
+void TestInputPoliceLimits(CPlayerPed *ped)
+{
+    TestPoliceWatch &p = testPolice;
+    const CWanted *wanted = ped->GetPlayerWanted();
+    const int total = CCarCtrl::NumRandomCars + CCarCtrl::NumLawEnforcerCars + CCarCtrl::NumMissionCars +
+                      CCarCtrl::NumAmbulancesOnDuty + CCarCtrl::NumFireTrucksOnDuty;
+    const float share = CCarCtrl::CarDensityMultiplier * (CCullZones::FewerCars() ? CAR_GEN_FEWER_CARS_MULT : 1.0f) *
+                        CPopulation::FindCarMultiplierMotorway();
+    int limit = TEST_POLICE_CARS_OPEN;
+    if (CCarCtrl::NumRandomCars >= CAR_GEN_MAX_RANDOM_CARS)
+        limit = TEST_POLICE_RANDOM;
+    else if (total >= CCarCtrl::MaxNumberOfCarsInUse * share)
+        limit = TEST_POLICE_TOTAL;
+    else if (total >= share * (CPopCycle::m_NumDealers_Cars + CPopCycle::m_NumGangs_Cars +
+                               CPopCycle::m_NumCops_Cars + CPopCycle::m_NumOther_Cars))
+        limit = TEST_POLICE_ZONE;
+    else if (CCarCtrl::NumLawEnforcerCars >= wanted->m_nMaxCopCarsInPursuit)
+        limit = TEST_POLICE_CARS;
+    else if (wanted->m_nCopsInPursuit >= wanted->m_nMaxCopsInPursuit)
+        limit = TEST_POLICE_PURSUIT;
+    else if (CStreaming::GetDefaultCopCarModel(true) < 0)
+        limit = TEST_POLICE_MODEL;
+    p.limits[limit]++;
+
+    limit = TEST_POLICE_FOOT_OPEN;
+    if (ped->m_nPedFlags.bInVehicle)
+        limit = TEST_POLICE_RIDING;
+    else if (CPopulation::ms_nNumCop >= wanted->m_nMaxCopsInPursuit)
+        limit = TEST_POLICE_COPS;
+    else if (CCarCtrl::NumLawEnforcerCars < wanted->m_nMaxCopCarsInPursuit &&
+             CCarCtrl::NumRandomCars <
+                 CWorld::Players[CWorld::PlayerInFocus].CarDensityForCurrentZone * CCarCtrl::CarDensityMultiplier &&
+             total + CCarCtrl::NumParkedCars < CCarCtrl::MaxNumberOfCarsInUse)
+        limit = TEST_POLICE_ROOM;
+    p.limits[limit]++;
+
+    const bool busy = CStreaming::IsVeryBusy();
+    p.limits[TEST_POLICE_BUSY] += busy;
+    p.busyRun = busy ? p.busyRun + 1 : 0;
+    p.busyLongest = MAX(p.busyLongest, p.busyRun);
+}
+
+// Log what the police has in play, then what came and went and what held more of it back:
+// - pursuit counts the cops that the game takes to be after the player, and how many of them are dead or far
+// - manned, left and wrecks are law vehicles on the ground with a living driver, without one, and wrecked
+// - late counts the bodies kept past the time after which the game fades them
+// - oldest is the longest dead one: seconds, 1 for lying dead and 0 for still dying, model of what he lies on
+// - texture is the free part of the texture pool in KiB
+// - models has 1 for each loaded one of cop, car, SWAT, enforcer, FBI, rancher, army, barracks, Rhino, two helicopters
+// - x in their place marks a model that the game no longer tries to load
+// - cars and others count the attempts to make a police car and any other car by what became of them
+void TestInputPoliceLog(CPlayerPed *ped)
+{
+    static const int models[] = {MODEL_SWAT,     MODEL_ENFORCER, MODEL_FBI,    MODEL_FBIRANCH, MODEL_ARMY,
+                                 MODEL_BARRACKS, MODEL_RHINO,    MODEL_POLMAV, MODEL_VCNMAV};
+    TestPoliceWatch &p = testPolice;
+    const CWanted *wanted = ped->GetPlayerWanted();
+    const CVector place = ped->GetPosition();
+    CPedPool &peds = CPools::GetPedPool();
+    CVehiclePool &vehicles = CPools::GetVehiclePool();
+    char detail[340];
+    int foot = 0, near = 0, riding = 0, dead = 0, chasing = 0, down = 0, far = 0;
+    int kinds[4] = {0, 0, 0, 0};
+    int late = 0, oldestDead = 0, oldestGround = -1;
+    uint32 oldest = 0;
+    for (int i = 0; i < peds.GetSize(); i++) {
+        CPed *cop = peds.GetSlot(i);
+        if (!cop || cop->GetPedType() != PEDTYPE_COP)
+            continue;
+        if (!cop->IsAlive()) {
+            const uint32 age = CTimer::GetTimeInMilliseconds() - cop->m_nTimeOfDeath;
+            dead++;
+            late += age > POP_DEAD_PED_FADE_TIME + POLICE_LOG_MS;
+            if (age >= oldest) {
+                oldest = age;
+                oldestDead = cop->GetPedState() == PED_DEAD;
+                oldestGround = cop->m_pGroundPhysical ? cop->m_pGroundPhysical->GetModelIndex() : -1;
+            }
+            continue;
+        }
+        const int model = cop->GetModelIndex();
+        kinds[model == MODEL_SWAT ? 1 : model == MODEL_FBI ? 2 : model == MODEL_ARMY ? 3 : 0]++;
+        if (cop->m_nPedFlags.bInVehicle) {
+            riding++;
+        } else {
+            foot++;
+            near += (cop->GetPosition() - place).Magnitude() < POLICE_NEAR;
+        }
+    }
+    for (int i = 0; i < MAX_COPS_IN_PURSUIT; i++) {
+        CCopPed *cop = wanted->m_pCopsInPursuit[i];
+        if (!cop)
+            continue;
+        chasing++;
+        if (!cop->IsAlive())
+            down++;
+        else if ((cop->GetPosition() - place).Magnitude() >= POLICE_NEAR)
+            far++;
+    }
+    Port3dsPursuitCount units;
+    memset(&units, 0, sizeof(units));
+    int manned = 0, left = 0, wrecks = 0, helis = 0, news = 0, allWrecks = 0;
+    for (int i = 0; i < vehicles.GetSize(); i++) {
+        CVehicle *vehicle = vehicles.GetSlot(i);
+        if (!vehicle || vehicle == FindPlayerVehicle())
+            continue;
+        allWrecks += vehicle->GetStatus() == STATUS_WRECKED;
+        if (TestInputHeliAlive(vehicle)) {
+            helis++;
+        } else if (TestInputNewsHeliAlive(vehicle)) {
+            news++;
+        } else if (vehicle->IsLawEnforcementVehicle() && vehicle->GetModelIndex() != MODEL_POLMAV) {
+            if (vehicle->GetStatus() == STATUS_WRECKED) {
+                wrecks++;
+                continue;
+            }
+            if (vehicle->pDriver && vehicle->pDriver->IsAlive())
+                manned++;
+            else
+                left++;
+            Port3dsPursuitAdd(&units, vehicle->GetModelIndex());
+        }
+    }
+    const unsigned seconds = CTimer::GetTimeInMilliseconds() / 1000;
+    int used = snprintf(detail, sizeof(detail),
+                        "t=%u stars=%d cops=%d/%d foot=%d near=%d riding=%d dead=%d kinds=%d,%d,%d,%d pursuit=%d/%d "
+                        "down=%d far=%d law=%d/%d manned=%d left=%d wrecks=%d helis=%d news=%d units=%d",
+                        seconds, (int)ped->GetWantedLevel(), (int)CPopulation::ms_nNumCop, wanted->m_nMaxCopsInPursuit,
+                        foot, near, riding, dead, kinds[0], kinds[1], kinds[2], kinds[3], chasing,
+                        wanted->m_nCopsInPursuit, down, far, (int)CCarCtrl::NumLawEnforcerCars,
+                        wanted->m_nMaxCopCarsInPursuit, manned, left, wrecks, helis, news, units.total);
+    if (used < (int)sizeof(detail))
+        Port3dsPursuitText(units, detail + used, (int)sizeof(detail) - used);
+    PortDiagEvent("test input: police", detail);
+
+    char loaded[sizeof(models) / sizeof(models[0]) + 3];
+    loaded[0] = CStreaming::GetDefaultCopModel() >= 0 ? '1' : '0';
+    loaded[1] = CStreaming::GetDefaultCopCarModel(true) >= 0 ? '1' : '0';
+    for (unsigned i = 0; i < sizeof(models) / sizeof(models[0]); i++)
+        loaded[i + 2] = CStreaming::HasModelLoaded(models[i])   ? '1'
+                        : CStreaming::IsModelGivenUp(models[i]) ? 'x'
+                                                                : '0';
+    loaded[sizeof(loaded) - 1] = 0;
+    snprintf(detail, sizeof(detail),
+             "t=%u cops=+%d-%d gone=%d cars=+%d-%d gone=%d random=%d parked=%d wrecks=%d peds=%d/%d vehicles=%d/%d "
+             "tasks=%d models=%s requested=%d late=%d oldest=%u,%d,%d texture=%u",
+             seconds, p.copsMade, p.copsDown, p.copsGone, p.carsMade, p.carsWrecked, p.carsGone,
+             (int)CCarCtrl::NumRandomCars, (int)CCarCtrl::NumParkedCars, allWrecks, (int)peds.GetNoOfUsedSpaces(),
+             (int)peds.GetSize(), (int)vehicles.GetNoOfUsedSpaces(), (int)vehicles.GetSize(),
+             (int)CPools::GetTaskPool().GetNoOfUsedSpaces(), loaded, (int)CStreaming::GetNumberModelsRequested(),
+             late, (unsigned)(oldest / 1000), oldestDead, oldestGround, (unsigned)(PortMemoryTexturePoolFree() / 1024));
+    PortDiagEvent("test input: police units", detail);
+
+    snprintf(detail, sizeof(detail),
+             "t=%u frames=%u car: random=%u total=%u zone=%u law=%u pursuit=%u model=%u open=%u foot: riding=%u "
+             "cops=%u room=%u open=%u busy=%u run=%u",
+             seconds, p.frames, p.limits[TEST_POLICE_RANDOM], p.limits[TEST_POLICE_TOTAL], p.limits[TEST_POLICE_ZONE],
+             p.limits[TEST_POLICE_CARS], p.limits[TEST_POLICE_PURSUIT], p.limits[TEST_POLICE_MODEL],
+             p.limits[TEST_POLICE_CARS_OPEN], p.limits[TEST_POLICE_RIDING], p.limits[TEST_POLICE_COPS],
+             p.limits[TEST_POLICE_ROOM], p.limits[TEST_POLICE_FOOT_OPEN], p.limits[TEST_POLICE_BUSY], p.busyLongest);
+    PortDiagEvent("test input: police limits", detail);
+
+    for (int i = 0; i < 2; i++) {
+        const unsigned *o = p.outcomes[i];
+        snprintf(detail, sizeof(detail),
+                 "t=%u road=%u quiet=%u taken=%u blocked=%u link=%u ground=%u view=%u far=%u leaving=%u made=%u", seconds,
+                 o[PORT_CAR_NO_ROAD], o[PORT_CAR_QUIET_ROAD], o[PORT_CAR_TAKEN], o[PORT_CAR_BLOCKED],
+                 o[PORT_CAR_NO_LINK], o[PORT_CAR_NO_GROUND], o[PORT_CAR_IN_VIEW], o[PORT_CAR_FAR], o[PORT_CAR_LEAVING],
+                 o[PORT_CAR_MADE]);
+        PortDiagEvent(i ? "test input: police cars" : "test input: police others", detail);
+    }
+
+    memset(p.limits, 0, sizeof(p.limits));
+    memset(p.outcomes, 0, sizeof(p.outcomes));
+    p.frames = p.busyLongest = 0;
+    p.copsMade = p.copsDown = p.copsGone = p.carsMade = p.carsWrecked = p.carsGone = 0;
+    p.logged = CTimer::GetTimeInMilliseconds();
+}
+
+// Follow each cop and law vehicle through its pool slot, and log every few seconds.
+void TestInputPoliceWatch(CPlayerPed *ped)
+{
+    TestPoliceWatch &p = testPolice;
+    if (TIMER_PAUSED || !ped->GetPlayerWanted())
+        return;
+    p.frames++;
+    CPedPool &peds = CPools::GetPedPool();
+    for (int i = 0; i < peds.GetSize() && i < NUM_PEDS; i++) {
+        CPed *cop = peds.GetSlot(i);
+        const int32 handle = cop && cop->GetPedType() == PEDTYPE_COP ? peds.GetIndex(cop) + 1 : 0;
+        if (handle != p.cops[i]) {
+            p.copsGone += p.cops[i] && !p.copsDead[i];
+            p.copsMade += handle != 0;
+            p.copsDead[i] = false;
+        }
+        p.cops[i] = handle;
+        if (handle && !p.copsDead[i] && !cop->IsAlive()) {
+            p.copsDead[i] = true;
+            p.copsDown++;
+        }
+    }
+    CVehiclePool &vehicles = CPools::GetVehiclePool();
+    for (int i = 0; i < vehicles.GetSize() && i < NUM_VEHICLES; i++) {
+        CVehicle *car = vehicles.GetSlot(i);
+        const int32 handle =
+            car && car->IsLawEnforcementVehicle() && car != FindPlayerVehicle() ? vehicles.GetIndex(car) + 1 : 0;
+        if (handle != p.cars[i]) {
+            p.carsGone += p.cars[i] && !p.carsDead[i];
+            p.carsMade += handle != 0;
+            p.carsDead[i] = false;
+        }
+        p.cars[i] = handle;
+        if (handle && !p.carsDead[i] && car->GetStatus() == STATUS_WRECKED) {
+            p.carsDead[i] = true;
+            p.carsWrecked++;
+        }
+    }
+    TestInputPoliceLimits(ped);
+    if (CTimer::GetTimeInMilliseconds() - p.logged >= POLICE_LOG_MS)
+        TestInputPoliceLog(ped);
+}
+
 // Scripted camera state:
 // - the commanded move's step, pending until the camera is next processed
 // - whether a move holds the camera, and its start on the game clock
@@ -5574,6 +5839,12 @@ void TestInputCommandUpdate()
                 TestInputDriverForget(&testDrivers[i]);
             PortDiagEvent("test input: drivers", testDriversWatch ? "1" : "0");
             break;
+        case PORT3DS_SCRIPT_POLICE:
+            testPoliceWatch = step.args[0] != 0;
+            memset(&testPolice, 0, sizeof(testPolice));
+            testPolice.logged = CTimer::GetTimeInMilliseconds();
+            PortDiagEvent("test input: police", testPoliceWatch ? "1" : "0");
+            break;
         case PORT3DS_SCRIPT_MAP_ROADS: {
             int32 links, dropped;
             CRadar::PortSetMapRoads(step.args[0] != 0);
@@ -5753,6 +6024,8 @@ void TestInputCommandUpdate()
         TestInputViewLog(ped);
     if (testDriversWatch)
         TestInputDriverWatch();
+    if (testPoliceWatch && ped)
+        TestInputPoliceWatch(ped);
     if (!testInputHold) {
         testSweepSnapHold = false;
         return;
@@ -6416,6 +6689,13 @@ void PortTestTrafficUpdate()
         CPopulation::PedDensityMultiplier = 0.0f;
         CCarCtrl::CarDensityMultiplier = 0.0f;
     }
+}
+
+// Count what became of one attempt to make a car while the police command runs.
+void PortTestCarOutcome(int outcome, bool police)
+{
+    if (testPoliceWatch)
+        testPolice.outcomes[police][outcome]++;
 }
 
 // Time loading and the two population calls, and count what the calls make.

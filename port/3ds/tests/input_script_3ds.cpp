@@ -1420,6 +1420,16 @@ static void CheckDrivers()
         CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
 }
 
+static void CheckPolice()
+{
+    CHECK(Port3dsParseInputScript("0 police 1\n10 POLICE 0\n", &script) == 0);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_POLICE && script.steps[0].args[0] == 1);
+    CHECK(script.steps[1].command == PORT3DS_SCRIPT_POLICE && script.steps[1].args[0] == 0);
+    static const char *const bad[] = {"0 police", "0 police 2", "0 police -1", "0 police on", "0 police 1 1"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
+}
+
 // Verify the touch command takes a bottom-screen point or a release.
 void CheckTouch()
 {
@@ -2505,6 +2515,7 @@ int main()
     CheckDoors();
     CheckPlayer();
     CheckDrivers();
+    CheckPolice();
     CheckAimGyro();
     CheckStripCommands();
     CheckAirCommands();
