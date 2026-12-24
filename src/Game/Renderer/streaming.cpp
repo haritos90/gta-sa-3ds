@@ -695,6 +695,8 @@ void CStreaming::ReInit()
         CModelInfo::GetModelInfo(i)->SetModelName("");
     }
 #ifdef PLATFORM_3DS
+    // The next game asks for the map sections of its own scripts.
+    CIplStore::ForgetWaits();
     gHeapGuardFrames = 0u;
     gPreferNonTxdEvict = false;
     gPreferTxdEvict = false;
@@ -790,10 +792,11 @@ enum ConvertPath
     CONVERT_PATH_LOAD_START,  // first half of a large file failed
     CONVERT_PATH_LOAD_PARTS,  // dictionary in parts failed
     CONVERT_PATH_LOAD_FINISH, // second half of a large file failed
-    CONVERT_PATH_REMOVED      // large file removed before its end
+    CONVERT_PATH_REMOVED,     // large file removed before its end
+    CONVERT_PATH_ROOM         // map section: a pool has no room for its objects
 };
 static const char *const gConvertPathName[] = {"none",   "txd",  "txdparts",  "anim",      "unused",   "parent",
-                                               "load",   "loadstart", "loadparts", "loadfinish", "removed"};
+                                               "load",   "loadstart", "loadparts", "loadfinish", "removed",  "room"};
 static int32 gConvertPath = CONVERT_PATH_NONE;
 
 // Pack dictionary states at request time (low nibble) and read time (high nibble).
@@ -2221,14 +2224,17 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
         if (!CIplStore::LoadIpl(index - RESOURCE_ID_IPL, (uint8 *)pBuffer, size * CDSTREAM_SECTOR_SIZE))
         {
 #ifdef PLATFORM_3DS
-            gConvertPath = CONVERT_PATH_LOAD;
-#endif
+            // Not a failed file: CIplStore::LoadIpls asks for it again once the pools have room.
+            gConvertPath = CONVERT_PATH_ROOM;
+            RemoveModel(index);
+#else
             RemoveModel(index);
             // Fix (#5711): requested again only until STREAMING_MAX_LOAD_FAILURES failures (above). Accepted as the
             // original's: class U, maintainer 2026-11-20 on #3296 (was FAKEMATCH #2832). ms_aInfoForModel[index] for
             // Android's pHasLoaded, which then takes a stack slot
             if (RequestAgainAfterFailure(index))
                 RequestModel(index, ms_aInfoForModel[index].GetFlags());
+#endif
             RwStreamClose(pStream, &memInfo);
             return false;
         }

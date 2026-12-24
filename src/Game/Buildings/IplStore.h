@@ -82,6 +82,11 @@ public:
     static void LoadAllRemainingIpls();
     static void RequestIplAndIgnore(int32 index);
     static void RemoveIplAndIgnore(int32 index);
+#ifdef PLATFORM_3DS
+    // Sections left out for want of room in a pool, until they are read again.
+    static bool IsWaitingForRoom(int32 index);
+    static void ForgetWaits();
+#endif
     static void RemoveIplWhenFarAway(int32 index);
     static CEntity **GetIplEntityIndexArray(int32 ipl);
     static int32 GetNewIplEntityIndexArray(int32 size);

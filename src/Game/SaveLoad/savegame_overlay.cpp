@@ -2327,7 +2327,12 @@ bool CIplStore::Save()
     for (loop = 1; loop < 256; loop++)
     {
         pIplDef = ms_pPool->GetSlot(loop);
+#ifdef PLATFORM_3DS
+        // A script's section that still waits for room is part of the game too.
+        bSave = pIplDef && (pIplDef->loaded || IsWaitingForRoom(loop)) && pIplDef->ignore;
+#else
         bSave = pIplDef && pIplDef->loaded && pIplDef->ignore;
+#endif
         CGenericGameStorage::SaveDataToWorkBuffer(&bSave, sizeof(bSave));
     }
     return true;
