@@ -94,6 +94,8 @@
 #include "FrontEnd/hud.h"
 #include "FrontEnd/menusystem.h"
 #include "ModelInfo/VehicleModelInfo.h"
+#include "Objects/CutsceneObject.h"
+#include "Objects/Object.h"
 #include "Peds/CivilianPed.h"
 #include "Peds/PedIntelligence.h"
 #include "Peds/PlayerPed.h"
@@ -457,6 +459,8 @@ enum
 };
 FxSystem_c *testFireSmoke[TEST_FIRE_SMOKE_COUNT];
 Int32 testFireIds[TEST_FIRE_COUNT] = {-1, -1, -1, -1};
+// Object that a firetest step broke, removed by the next one.
+CObject *testFireObject;
 // Menus of the shopmenu fixture while they are open.
 bool testShopMenus;
 uint8 testShopPrice, testShopList;
@@ -3965,9 +3969,50 @@ void TestInputEnex(CPlayerPed *ped, const Port3dsScriptStep &step)
     PortDiagEvent("test input: enex", detail);
 }
 
+void TestInputFireTestObjectClear()
+{
+    if (CPools::GetObjectPool().IsValidPtr(testFireObject)) {
+        CWorld::Remove(testFireObject);
+        delete testFireObject;
+    }
+    testFireObject = NULL;
+}
+
+// Break an object ahead of the camera, so that the game plays the effect of its kind.
+void TestInputFireTestObject(CPlayerPed *ped, const char *name)
+{
+    const float AHEAD = 5.0f, SIDE = 1.4f, HEIGHT = 0.8f, IMPULSE = 100000.0f;
+    char detail[64];
+    int32 model = -1;
+    TestInputFireTestObjectClear();
+    if (CModelInfo::GetModelInfo(name, &model)) {
+        CStreaming::RequestModel(model, STRFLAG_DONTDELETE);
+        CStreaming::LoadAllRequestedModels(false);
+    }
+    if (model < 0 || !CStreaming::HasModelLoaded(model)) {
+        snprintf(detail, sizeof(detail), "no model %s", name);
+        PortDiagEvent("test input: firetest failed", detail);
+        return;
+    }
+    CVector forward = TheCamera.GetForward();
+    forward.z = 0.0f;
+    forward.Normalise();
+    CVector position = TheCamera.GetPosition() + forward * AHEAD + CVector(forward.y, -forward.x, 0.0f) * SIDE;
+    position.z = ped->GetPosition().z - ped->GetDistanceFromCentreOfMassToBaseOfModel() + HEIGHT;
+    testFireObject = new CObject(model, true);
+    testFireObject->SetPosition(position);
+    CWorld::Add(testFireObject);
+    CVector up(0.0f, 0.0f, 1.0f);
+    testFireObject->ObjectDamage(IMPULSE, &position, &up, ped, WEAPONTYPE_EXPLOSION);
+    snprintf(detail, sizeof(detail), "%s health=%.0f visible=%d", name, (double)testFireObject->m_fHealth,
+             testFireObject->m_nFlags.bIsVisible ? 1 : 0);
+    PortDiagEvent("test input: firetest", detail);
+}
+
 // Destroy spawned test smoke emitters and extinguish test and player fires.
 void TestInputFireTestClear(CPlayerPed *ped)
 {
+    TestInputFireTestObjectClear();
     int smokeCleared = 0;
     for (int i = 0; i < TEST_FIRE_SMOKE_COUNT; i++) {
         if (testFireSmoke[i]) {
@@ -5549,6 +5594,10 @@ void TestInputCommandUpdate()
                 TestInputFireTestCorridor(ped);
             else if (step.args[0] == PORT3DS_FIRE_TEST_CJBURN)
                 TestInputFireTestCjBurn(ped);
+            else if (step.args[0] == PORT3DS_FIRE_TEST_CRATE)
+                TestInputFireTestObject(ped, "woodenbox");
+            else if (step.args[0] == PORT3DS_FIRE_TEST_BOTTLE)
+                TestInputFireTestObject(ped, "kb_beer");
             else
                 TestInputFireTestClear(ped);
             break;
@@ -5697,7 +5746,7 @@ void TestInputCommandUpdate()
         case PORT3DS_SCRIPT_QUIT:
             // Request shutdown through RsGlobal.quit just like a Home button exit.
             TestInputLocalLightClear();
-            if (testFireCorridorActive || testFireCjBurn)
+            if (testFireCorridorActive || testFireCjBurn || testFireObject)
                 TestInputFireTestClear(ped);
             PortGyroCaptureStop();
             TestInputPhotoRestore();

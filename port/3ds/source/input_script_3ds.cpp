@@ -889,6 +889,10 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
             value[0] = PORT3DS_FIRE_TEST_CORRIDOR;
         else if (strcasecmp(fields[0], "cjburn") == 0)
             value[0] = PORT3DS_FIRE_TEST_CJBURN;
+        else if (strcasecmp(fields[0], "crate") == 0)
+            value[0] = PORT3DS_FIRE_TEST_CRATE;
+        else if (strcasecmp(fields[0], "bottle") == 0)
+            value[0] = PORT3DS_FIRE_TEST_BOTTLE;
         else
             return false;
         break;

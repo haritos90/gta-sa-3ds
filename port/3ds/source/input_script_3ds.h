@@ -159,6 +159,7 @@ enum Port3dsScriptCommand
     // photo: trigger a camera photograph capture through the game shutter flag.
     PORT3DS_SCRIPT_PHOTO,
     // firetest <corridor|cjburn|clear>: manage fire visibility smoke and flame fixtures.
+    // firetest <crate|bottle>: break an object ahead, whose effect is explosion_crate or explosion_door.
     PORT3DS_SCRIPT_FIRE_TEST,
     // gyrolog SECONDS: log raw motion sensor samples and aim filter output (1..150).
     PORT3DS_SCRIPT_GYRO_LOG,
@@ -432,6 +433,8 @@ enum
     PORT3DS_FIRE_TEST_CLEAR = 0,
     PORT3DS_FIRE_TEST_CORRIDOR = 1,
     PORT3DS_FIRE_TEST_CJBURN = 2,
+    PORT3DS_FIRE_TEST_CRATE = 3,
+    PORT3DS_FIRE_TEST_BOTTLE = 4,
 };
 
 struct Port3dsScriptStep
