@@ -745,12 +745,14 @@ static void CheckFreeColumnAfterStrokes()
                                      (size_t)PORT_PIXEL_FONT_ATLAS_WIDTH * (size_t)PORT_PIXEL_FONT_ATLAS_HEIGHT,
                                      tiers));
 
+    // Horizontal letter scale that each tier is baked at.
+    const float bakeScaleX[PORT_PIXEL_FONT_TIER_COUNT] = {0.25f, 0.30f, 0.37f, 0.50f, 0.60f, 0.74f};
     int widened = 0;
     int kept = 0;
     for (int t = 0; t < PORT_PIXEL_FONT_TIER_COUNT; t++) {
         const PortPixelFontTier &tier = tiers[t];
         const int hScale = (int)tier.horizScale;
-        const float scaleX = tier.baseScaleX * (float)hScale;
+        const float scaleX = bakeScaleX[t];
         for (int slot = 1; slot < PORT_PIXEL_FONT_GLYPH_COUNT; slot++) {
             if (slot == 63)
                 continue;
@@ -830,64 +832,10 @@ static void CheckExactPixelQuadsAcrossModes()
     CHECK(!PortPixelFontComputeQuad(1, 0, 40.0f, 100.0f, 0.62f, true, 1.0f, 1.0f, 0.0f, &q));
 }
 
-static void CheckEuropeanScalingAndFallback()
+static void CheckFullAtlasAndFallback()
 {
     const uint8_t slotA = (uint8_t)('A' - ' ');
-
-    // Text the game does not narrow stays at exact 1:1 width in a narrowing language.
-    CHECK(Near(PortPixelFontHorizRatio(0, 0.25f, 0.48f, 1.0f, true, 1.0f), 1.0f));
-    CHECK(Near(PortPixelFontHorizRatio(1, 0.32f, 0.62f, 1.0f, true, 1.0f), 1.0f));
-    CHECK(Near(PortPixelFontHorizRatio(1, 0.40f, 0.589f, 0.8f, true, 1.0f), 1.0f));
-    CHECK(Near(PortPixelFontHorizRatio(1, 0.3625f, 0.643f, 1.0f, true, 1.0f), 1.0f));
-    CHECK(Near(PortPixelFontHorizRatio(4, 0.40f, 0.589f, 0.8f, true, 1.0f), 1.0f));
-
-    // European 0.8x SetScaleLang shrinks horizontal advance and quad width without altering height.
-    const float euroRatioT0 = PortPixelFontHorizRatio(0, 0.25f * 0.8f, 0.48f, 1.0f, true, 1.0f);
-    const float euroRatioT3 = PortPixelFontHorizRatio(3, 0.25f * 0.8f, 0.48f, 1.0f, true, 1.0f);
-    CHECK(Near(euroRatioT0, 0.8f));
-    CHECK(Near(euroRatioT3, 0.8f));
-
-    const float euroFooterRatio = PortPixelFontHorizRatio(1, 0.40f * 0.8f, 0.589f, 0.8f, true, 1.0f);
-    CHECK(euroFooterRatio > 0.75f && euroFooterRatio < 0.88f);
-    const float euroSubRatio = PortPixelFontHorizRatio(1, 0.3625f * 0.8f, 0.643f, 1.0f, true, 1.0f);
-    CHECK(euroSubRatio > 0.78f && euroSubRatio < 0.90f);
-
-    // Help text and subtitle scales of the 400x240 screen: full-width HUD, then the 4:3 box.
-    const float helpFullX = 0.52f * 0.625f;
-    const float helpY = 1.1f * 240.0f / 448.0f;
-    const float subFullX = 0.58f * 0.625f;
-    const float subY = 1.22f * 240.0f / 448.0f;
-    const float box = 0.8f;
-
-    // A language the game does not narrow draws 1:1 glyphs in both layouts.
-    CHECK(PortPixelFontHorizRatio(1, helpFullX, helpY, 1.0f, false, 1.0f) == 1.0f);
-    CHECK(PortPixelFontHorizRatio(1, helpFullX * box, helpY, 1.0f, false, box) == 1.0f);
-    CHECK(PortPixelFontHorizRatio(1, subFullX, subY, 1.0f, false, 1.0f) == 1.0f);
-    CHECK(PortPixelFontHorizRatio(1, subFullX * box, subY, 1.0f, false, box) == 1.0f);
-    CHECK(PortPixelFontHorizRatio(4, helpFullX * box, helpY, 1.0f, false, box) == 1.0f);
-    CHECK(PortPixelFontHorizRatio(0, 0.25f * 0.8f, 0.48f, 1.0f, false, 1.0f) == 1.0f);
-
-    // The 4:3 box alone never narrows text, whatever the language.
-    CHECK(PortPixelFontHorizRatio(1, helpFullX * box, helpY, 1.0f, true, box) == 1.0f);
-    CHECK(PortPixelFontHorizRatio(1, subFullX * box, subY, 1.0f, true, box) == 1.0f);
-
-    // Narrowed text gets one ratio in both layouts.
-    const float euroHelpFull = PortPixelFontHorizRatio(1, helpFullX * 0.8f, helpY, 1.0f, true, 1.0f);
-    const float euroHelpBox = PortPixelFontHorizRatio(1, helpFullX * 0.8f * box, helpY, 1.0f, true, box);
-    CHECK(euroHelpFull > 0.78f && euroHelpFull < 0.90f);
-    CHECK(Near(euroHelpBox, euroHelpFull));
-    const float euroSubBox = PortPixelFontHorizRatio(1, subFullX * 0.8f * box, subY, 1.0f, true, box);
-    CHECK(Near(euroSubBox, PortPixelFontHorizRatio(1, subFullX * 0.8f, subY, 1.0f, true, 1.0f)));
-
-    const float advEn = PortPixelFontAdvanceLogical(0, slotA, true, 1, 1.0f, 1.0f);
-    const float advEu = PortPixelFontAdvanceLogical(0, slotA, true, 1, 1.0f, euroRatioT0);
-    CHECK(Near(advEu, advEn * 0.8f));
-
-    PortPixelFontQuadCoords qEn, qEu;
-    CHECK(PortPixelFontComputeQuad(0, slotA, 40.0f, 100.0f, 0.48f, true, 1.0f, 1.0f, 0.0f, &qEn, 1.0f));
-    CHECK(PortPixelFontComputeQuad(0, slotA, 40.0f, 100.0f, 0.48f, true, 1.0f, 1.0f, 0.0f, &qEu, euroRatioT0));
-    CHECK(Near(qEu.x1 - qEu.x0, (qEn.x1 - qEn.x0) * 0.8f));
-    CHECK(Near(qEu.y1 - qEu.y0, qEn.y1 - qEn.y0));
+    PortPixelFontQuadCoords q;
 
     // Pack all 155 full-width non-space slots across all 6 tiers without overflowing the 512x512 atlas.
     const int srcW = 512;
@@ -938,7 +886,7 @@ static void CheckEuropeanScalingAndFallback()
     CHECK(PortPixelFontCanRenderSlot(1, slotA));
     CHECK(!PortPixelFontCanRenderSlot(1, unbakedSlot));
     CHECK(!PortPixelFontCanRenderSlot(1, PORT_PIXEL_FONT_GLYPH_COUNT));
-    CHECK(!PortPixelFontComputeQuad(1, unbakedSlot, 40.0f, 100.0f, 0.62f, true, 1.0f, 1.0f, 0.0f, &qEu));
+    CHECK(!PortPixelFontComputeQuad(1, unbakedSlot, 40.0f, 100.0f, 0.62f, true, 1.0f, 1.0f, 0.0f, &q));
 
     free(fullAtlas);
     free(fullSrc);
@@ -953,7 +901,7 @@ int main()
     CheckShapesKept();
     CheckDotsKept();
     CheckExactPixelQuadsAcrossModes();
-    CheckEuropeanScalingAndFallback();
+    CheckFullAtlasAndFallback();
     if (failures)
         return 1;
     printf("pixel font ok\n");

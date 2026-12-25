@@ -2359,7 +2359,6 @@ bool PortPixelFontBakeFromFont1(const uint8_t *srcAlpha, int srcWidth, int srcHe
             tier.capHeight = (uint8_t)(zones[baseZone].dst[t] - zones[0].dst[t]);
         }
         tier.horizScale = spec.horizScale;
-        tier.baseScaleX = spec.scaleX / (float)spec.horizScale;
         const int monoPx = (int)floorf((float)(unpropWidth ? unpropWidth : 24u) * spec.scaleX + 0.5f);
         tier.monoAdvance = (uint8_t)ClampInt(monoPx, 4 * hScale, 48);
         for (int slot = 0; slot < PORT_PIXEL_FONT_GLYPH_COUNT; slot++) {
