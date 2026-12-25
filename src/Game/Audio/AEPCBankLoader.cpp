@@ -772,6 +772,19 @@ UInt8 CAEMP3BankLoader::GetSoundLoadingStatus(UInt16 BankID, UInt16 SoundID, Int
     return 0;
 }
 
+#ifdef PLATFORM_3DS
+// Whether a read of the sound is still queued or running, also between two tries
+Bool8 CAEMP3BankLoader::IsSoundRequested(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID) const
+{
+    for (int i = 0; i < BANK_MAX_REQUESTS; i++)
+    {
+        if (field_24[i].Sound == SoundID && field_24[i].Bank == BankID && field_24[i].BankSlot == BankSlotID)
+            return true;
+    }
+    return false;
+}
+#endif
+
 // Matched (asm11, 2026-11-16) with two dead flag blocks, FAKEMATCH #2740: asm8's block at the top (below) for the
 // address sum's wrap, and a dead read of LoopStartOffset after `LoopStartOffset *= 2;` and the call (now a dead store, below), which keeps the
 // doubled value a def of LoopStartOffset, coloured in edi: `add edi, edi; push edi` with no scratch pick, so the two

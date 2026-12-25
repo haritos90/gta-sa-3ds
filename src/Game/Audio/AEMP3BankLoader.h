@@ -20,6 +20,9 @@ public:
     int GetLoopOffset(UInt16 SoundID, Int16 BankSlotID);
     Bool8 IsSoundLoaded(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID);
     UInt8 GetSoundLoadingStatus(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID);
+#ifdef PLATFORM_3DS
+    Bool8 IsSoundRequested(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID) const;
+#endif
     void LoadSoundBank(UInt16 BankID, Int16 BankSlotID);
     void LoadSound(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID);
 };

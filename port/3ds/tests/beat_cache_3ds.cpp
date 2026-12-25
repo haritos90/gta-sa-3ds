@@ -75,6 +75,7 @@ void CAEMP3BankLoader::LoadSoundBank(UInt16, Int16) {}
 void *CAEMP3BankLoader::GetSoundBuffer(UInt16, Int16, UInt32 *, UInt16 *) { return NULL; }
 Bool8 CAEMP3BankLoader::IsSoundBankLoaded(UInt16, Int16) { return false; }
 UInt8 CAEMP3BankLoader::GetSoundLoadingStatus(UInt16, UInt16, Int16) { return 0; }
+Bool8 CAEMP3BankLoader::IsSoundRequested(UInt16, UInt16, Int16) const { return false; }
 bool CAEMP3BankLoader::GetSoundBankLoadingStatus(UInt16, Int16) { return false; }
 void CAEMP3BankLoader::LoadSound(UInt16, UInt16, Int16) {}
 
@@ -261,6 +262,7 @@ int main()
     CHECK(AEAudioHardware.GetSoundHeadroom(0, 0) == 0.0f);
     CHECK(!AEAudioHardware.IsSoundLoaded(0, 0, 0));
     CHECK(AEAudioHardware.GetSoundLoadingStatus(0, 0, 0) == 0);
+    CHECK(!AEAudioHardware.IsSoundRequested(0, 0, 0));
     CHECK(!AEAudioHardware.IsStreamingFromDVD());
     CHECK(AEAudioHardware.GetDVDDriveLetter() == 0);
     CHECK(!AEAudioHardware.CheckDVD());

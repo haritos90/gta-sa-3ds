@@ -664,6 +664,17 @@ target_compile_definitions(bank_loader_3ds_test PRIVATE PLATFORM_3DS __int64=lon
 target_include_directories(bank_loader_3ds_test PRIVATE ../include ../../../src/Game ../../../src/RenderWare/include)
 add_test(NAME bank_loader_3ds COMMAND bank_loader_3ds_test)
 
+# Verify that a spoken line which cannot be loaded frees its speech slot
+add_executable(speech_slot_3ds_test speech_slot_3ds.cpp ../../../src/Game/Audio/AEPedSpeechAudioEntity.cpp)
+target_compile_features(speech_slot_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(speech_slot_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
+target_compile_options(speech_slot_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+target_include_directories(speech_slot_3ds_test PRIVATE ../include ../../linux/include ../../../src/Game
+                           ../../../src ../../../src/RenderWare/include)
+add_test(NAME speech_slot_3ds COMMAND speech_slot_3ds_test)
+
 # Verify stencil shadow culling, caching, and alpha-only high-quality texture selection
 add_executable(stencil_shadow_3ds_test stencil_shadow_3ds.cpp)
 set_property(TARGET stencil_shadow_3ds_test PROPERTY CXX_STANDARD 98)

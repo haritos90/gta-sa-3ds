@@ -638,6 +638,13 @@ UInt8 CAEAudioHardware::GetSoundLoadingStatus(UInt16 BankID, UInt16 SoundID, Int
     return m_pBankLoader ? m_pBankLoader->GetSoundLoadingStatus(BankID, SoundID, BankSlotID) : 0;
 }
 
+#ifdef PLATFORM_3DS
+Bool8 CAEAudioHardware::IsSoundRequested(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID)
+{
+    return m_pBankLoader && m_pBankLoader->IsSoundRequested(BankID, SoundID, BankSlotID);
+}
+#endif
+
 void CAEAudioHardware::PlayTrack(unsigned int TrackID, int NextTrackID, unsigned int StartOffsetMs, char TrackFlags,
                                  bool bUserTrack, bool bUserNextTrack)
 {

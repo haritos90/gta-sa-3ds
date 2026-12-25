@@ -339,6 +339,17 @@ void CAEPedSpeechAudioEntity::Service()
             if (AEAudioHardware.IsSoundLoaded(s_PedSpeechSlots[i].GetBankID(), s_PedSpeechSlots[i].GetSoundID(),
                                               i + SND_BANK_SLOT_SPEECH1))
                 s_PedSpeechSlots[i].SetInUse(SPEECH_SLOT_WAITING);
+#ifdef PLATFORM_3DS
+            // The loader gave the line up, so it ends here as if it had been spoken.
+            else if (!AEAudioHardware.IsSoundRequested(s_PedSpeechSlots[i].GetBankID(),
+                                                       s_PedSpeechSlots[i].GetSoundID(), i + SND_BANK_SLOT_SPEECH1))
+            {
+                if (s_PedSpeechSlots[i].GetAudioEntity())
+                    s_PedSpeechSlots[i].GetAudioEntity()->UpdateParameters(NULL, -1);
+                else
+                    s_PedSpeechSlots[i].SetInUse(SPEECH_SLOT_FREE);
+            }
+#endif
         }
 
         if (s_PedSpeechSlots[i].GetInUse() == SPEECH_SLOT_WAITING)
