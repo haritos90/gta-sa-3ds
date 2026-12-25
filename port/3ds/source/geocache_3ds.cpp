@@ -89,8 +89,12 @@ struct ModelEntry {
 
 typedef char ModelEntrySizeCheck[sizeof(ModelEntry) == 32 ? 1 : -1] __attribute__((unused));
 
-const uint8_t MODEL_STATE_MASK = 0x7fu;
+const uint8_t MODEL_STATE_MASK = 0x07u;
+const uint8_t MODEL_REWRITES_MASK = 0x18u;
+const int MODEL_REWRITES_SHIFT = 3;
 const uint8_t MODEL_FLAG_REMAPPED = 0x80u;
+// An entry still damaged after so many rewrites is given up, and its model loads from the archive.
+const uint8_t MAX_REWRITES = 3;
 
 uint8_t ModelStateOf(const ModelEntry &entry)
 {
@@ -102,15 +106,26 @@ bool ModelRemappedOf(const ModelEntry &entry)
     return (entry.stateFlags & MODEL_FLAG_REMAPPED) != 0u;
 }
 
+uint8_t ModelRewritesOf(const ModelEntry &entry)
+{
+    return (uint8_t)((entry.stateFlags & MODEL_REWRITES_MASK) >> MODEL_REWRITES_SHIFT);
+}
+
 void SetModelState(ModelEntry &entry, uint8_t state)
 {
-    entry.stateFlags = (uint8_t)((entry.stateFlags & MODEL_FLAG_REMAPPED) | (state & MODEL_STATE_MASK));
+    entry.stateFlags = (uint8_t)((entry.stateFlags & ~MODEL_STATE_MASK) | (state & MODEL_STATE_MASK));
+}
+
+void SetModelRewrites(ModelEntry &entry, uint8_t rewrites)
+{
+    uint8_t stored = rewrites < MAX_REWRITES ? rewrites : MAX_REWRITES;
+    entry.stateFlags = (uint8_t)((entry.stateFlags & ~MODEL_REWRITES_MASK) | (stored << MODEL_REWRITES_SHIFT));
 }
 
 void SetModelRemapped(ModelEntry &entry, bool remapped)
 {
     entry.stateFlags =
-        remapped ? (uint8_t)(entry.stateFlags | MODEL_FLAG_REMAPPED) : (uint8_t)(entry.stateFlags & MODEL_STATE_MASK);
+        (uint8_t)((entry.stateFlags & ~MODEL_FLAG_REMAPPED) | (remapped ? MODEL_FLAG_REMAPPED : 0u));
 }
 
 uint32_t NativeSectorsOf(const ModelEntry &entry)
@@ -141,7 +156,7 @@ bool cacheInit;
 bool initialized;
 volatile bool cacheReady;
 bool cacheRebuilt;
-uint32_t startupAppendSector;
+uint32_t startupSectors;
 volatile uint32_t publishedSector;
 int geoCacheImageIndex = -1;
 
@@ -159,6 +174,7 @@ volatile bool writeFailed;
 
 uint32_t writtenCount;
 uint32_t alreadyCachedCount;
+uint32_t clearedSlotCount;
 uint32_t excludedCount;
 uint32_t droppedCount;
 uint32_t failedCount;
@@ -184,6 +200,36 @@ bool hasActiveFrame;
 uint32_t activeFrameSerial;
 uint32_t activeFrameUs;
 uint64_t lastProgressMs;
+
+// Writes one captured entry; its slot already holds the archive entry's name.
+int StoreEntry(const PortGeoCacheWriteEntry &item, const uint8_t *payload)
+{
+    TexCache::PackSlot slot;
+    int status = GeoCache::ReadSlot(cacheFile, geoCache, item.section, item.dirEntryIndex, &slot);
+    if (status != GeoCache::REASON_OK)
+        return status;
+    char name[sizeof(slot.name)];
+    memcpy(name, slot.name, sizeof(name));
+    name[sizeof(name) - 1] = '\0';
+    status = GeoCache::AppendEntry(cacheFile, &geoCache, item.section, item.dirEntryIndex, name, item.sector,
+                                   item.sectors, payload, item.length, item.rewrites);
+    if (status == GeoCache::REASON_OK)
+        __atomic_store_n(&publishedSector, (uint32_t)geoCache.appendSector, __ATOMIC_RELEASE);
+    return status;
+}
+
+// Counts the result of a store; only a full or failing card ends the writing.
+void NoteStored(int status, uint32_t bytes)
+{
+    if (status == GeoCache::REASON_OK) {
+        writtenCount++;
+        writtenBytes += bytes;
+        return;
+    }
+    failedCount++;
+    if (status == GeoCache::REASON_IO || status == GeoCache::REASON_TRUNCATED || status == GeoCache::REASON_RANGE)
+        __atomic_store_n(&writeFailed, true, __ATOMIC_RELEASE);
+}
 
 #ifdef __3DS__
 LightLock queueLock;
@@ -253,39 +299,14 @@ void WorkerMain(void *)
         // Writer owns cacheFile exclusively unless read handle open fell back to sharing.
         if (sharedFileHandle)
             LightLock_Lock(&cacheFileLock);
-        char nameBuf[24];
-        nameBuf[0] = '\0';
-        int status = GeoCache::REASON_OK;
-        if (item.name[0]) {
-            memcpy(nameBuf, item.name, sizeof(nameBuf));
-            nameBuf[sizeof(nameBuf) - 1] = '\0';
-        } else {
-            TexCache::PackSlot existingSlot;
-            status = GeoCache::ReadSlot(cacheFile, geoCache, item.section, item.dirEntryIndex, &existingSlot);
-            if (status == GeoCache::REASON_OK) {
-                memcpy(nameBuf, existingSlot.name, sizeof(nameBuf));
-                nameBuf[sizeof(nameBuf) - 1] = '\0';
-            }
-        }
-        if (status == GeoCache::REASON_OK) {
-            status = GeoCache::AppendEntry(cacheFile, &geoCache, item.section, item.dirEntryIndex, nameBuf,
-                                           item.sector, item.sectors, payload, item.length);
-        }
-        if (status == GeoCache::REASON_OK)
-            __atomic_store_n(&publishedSector, (uint32_t)geoCache.appendSector, __ATOMIC_RELEASE);
+        int status = StoreEntry(item, payload);
         if (sharedFileHandle)
             LightLock_Unlock(&cacheFileLock);
 
         LightLock_Lock(&queueLock);
         writeRing.FinishConsume();
         workerBusy = false;
-        if (status == GeoCache::REASON_OK) {
-            writtenCount++;
-            writtenBytes += item.length;
-        } else {
-            failedCount++;
-            __atomic_store_n(&writeFailed, true, __ATOMIC_RELEASE);
-        }
+        NoteStored(status, item.length);
         CondVar_Broadcast(&idleSignal);
     }
     LightLock_Unlock(&queueLock);
@@ -341,11 +362,12 @@ void ResetQueueAndStats()
     suspendRequested = false;
     __atomic_store_n(&stopRequested, false, __ATOMIC_RELEASE);
     __atomic_store_n(&writeFailed, false, __ATOMIC_RELEASE);
-    startupAppendSector = 0;
+    startupSectors = 0;
     __atomic_store_n(&publishedSector, 0u, __ATOMIC_RELEASE);
     geoCacheImageIndex = -1;
     writtenCount = 0;
     alreadyCachedCount = 0;
+    clearedSlotCount = 0;
     excludedCount = 0;
     droppedCount = 0;
     failedCount = 0;
@@ -373,7 +395,7 @@ void ResetQueueAndStats()
 bool SlotRangeValid(const TexCache::PackSlot &slot)
 {
     return slot.nativeSector >= geoCache.header.dataSector &&
-           (uint64_t)slot.nativeSector + slot.nativeSectors <= startupAppendSector;
+           (uint64_t)slot.nativeSector + slot.nativeSectors <= startupSectors;
 }
 
 bool SlotRemappable(const TexCache::PackSlot &slot)
@@ -385,8 +407,7 @@ bool SlotRemappable(const TexCache::PackSlot &slot)
 
 void RecordScannedSlot(int m, const TexCache::PackSlot &slot)
 {
-    if (!SlotRangeValid(slot))
-        return;
+    SetModelRewrites(models[m], slot.status);
     if (!SlotRemappable(slot)) {
         SetModelState(models[m], MODEL_EXCLUDED);
         excludedCount++;
@@ -397,6 +418,28 @@ void RecordScannedSlot(int m, const TexCache::PackSlot &slot)
     models[m].nativeBytes = slot.nativeBytes;
     models[m].nativeCrc = slot.nativeCrc;
     alreadyCachedCount++;
+}
+
+// Takes over the slot of one model, or empties a slot that a power cut left without use:
+// - a damaged record would stop its model from being stored again
+// - a record of a lost entry would point into the entries stored after it
+void ScanSlot(int m, const TexCache::PackSlot &slot, int status)
+{
+    const ModelEntry &entry = models[m];
+    char name[24];
+    if (!DirectoryEntryName(entry.imgIndex, entry.dirEntryIndex, name))
+        return;
+    if (status == GeoCache::REASON_OK) {
+        status = GeoCache::CheckSlot(slot, name, entry.origSector, entry.origSectors);
+        if (status == GeoCache::REASON_OK && SlotRangeValid(slot)) {
+            RecordScannedSlot(m, slot);
+            return;
+        }
+    }
+    if ((status == GeoCache::REASON_OK || status == GeoCache::REASON_SLOT_CHECKSUM) &&
+        GeoCache::ClearSlot(cacheFile, geoCache, archives[entry.imgIndex].section, entry.dirEntryIndex, name,
+                            entry.origSector, entry.origSectors) == GeoCache::REASON_OK)
+        clearedSlotCount++;
 }
 
 void ScanCachedSlots()
@@ -456,13 +499,8 @@ void ScanCachedSlots()
                     if (globalSlot >= totalSlots)
                         continue;
                     int m = slotToModel[globalSlot];
-                    if (m < 0 || statuses[k] != GeoCache::REASON_OK)
-                        continue;
-                    char nameBuf[24];
-                    if (DirectoryEntryName(models[m].imgIndex, models[m].dirEntryIndex, nameBuf) &&
-                        GeoCache::CheckSlot(packSlots[k], nameBuf, models[m].origSector, models[m].origSectors) ==
-                            GeoCache::REASON_OK)
-                        RecordScannedSlot(m, packSlots[k]);
+                    if (m >= 0)
+                        ScanSlot(m, packSlots[k], statuses[k]);
                 }
             }
         }
@@ -478,12 +516,9 @@ void ScanCachedSlots()
         int sec = archives[models[m].imgIndex].section;
         if (sec < 0)
             continue;
-        char nameBuf[24];
         TexCache::PackSlot slot;
-        if (DirectoryEntryName(models[m].imgIndex, models[m].dirEntryIndex, nameBuf) &&
-            GeoCache::ReadSlot(cacheFile, geoCache, sec, models[m].dirEntryIndex, &slot) == GeoCache::REASON_OK &&
-            GeoCache::CheckSlot(slot, nameBuf, models[m].origSector, models[m].origSectors) == GeoCache::REASON_OK)
-            RecordScannedSlot(m, slot);
+        int status = GeoCache::ReadSlot(cacheFile, geoCache, sec, models[m].dirEntryIndex, &slot);
+        ScanSlot(m, slot, status);
     }
 }
 
@@ -583,8 +618,8 @@ void PortGeoCacheDirectoriesLoaded()
     }
 
     // Publish valid initial payload sectors before starting concurrent appends.
-    startupAppendSector = cacheRebuilt ? geoCache.header.dataSector : (uint32_t)geoCache.appendSector;
-    __atomic_store_n(&publishedSector, startupAppendSector, __ATOMIC_RELEASE);
+    startupSectors = (uint32_t)geoCache.wholeSectors;
+    __atomic_store_n(&publishedSector, startupSectors, __ATOMIC_RELEASE);
     if (!cacheRebuilt)
         ScanCachedSlots();
     FreeRegisteredArchives();
@@ -659,9 +694,9 @@ void PortGeoCacheDirectoriesLoaded()
         return;
     }
     char detail[160];
-    snprintf(detail, sizeof(detail), "opened rebuilt=%u sections=%u slots=%u alreadyCached=%u",
+    snprintf(detail, sizeof(detail), "opened rebuilt=%u sections=%u slots=%u alreadyCached=%u clearedSlots=%u",
              cacheRebuilt ? 1u : 0u, (unsigned)geoCache.sectionCount, (unsigned)geoCache.header.slotCount,
-             alreadyCachedCount);
+             alreadyCachedCount, clearedSlotCount);
     PortDiagEvent("geometry cache", detail);
 #endif
     PortCdStreamRegisterDelegate(CACHE_PATH, PortGeoCacheReadSectors);
@@ -774,22 +809,21 @@ void PortGeoCacheEnqueue(int modelIndex, TexCache::Buffer *buffer)
         return;
     }
 
+    PortGeoCacheWriteEntry meta;
+    meta.offset = 0u;
+    meta.length = (uint32_t)buffer->Size();
+    meta.modelIndex = modelIndex;
+    meta.section = section;
+    meta.dirEntryIndex = entry.dirEntryIndex;
+    meta.sector = entry.origSector;
+    meta.sectors = entry.origSectors;
+    meta.rewrites = ModelRewritesOf(entry);
 #ifdef __3DS__
     LightLock_Lock(&queueLock);
     bool pushed = false;
     if (!__atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE) && !__atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE) &&
-        !suspendRequested) {
-        PortGeoCacheWriteEntry meta;
-        meta.offset = 0u;
-        meta.length = 0u;
-        meta.modelIndex = modelIndex;
-        meta.section = section;
-        meta.dirEntryIndex = entry.dirEntryIndex;
-        memset(meta.name, 0, sizeof(meta.name));
-        meta.sector = entry.origSector;
-        meta.sectors = entry.origSectors;
-        pushed = writeRing.Push(meta, buffer->Data(), (uint32_t)buffer->Size());
-    }
+        !suspendRequested)
+        pushed = writeRing.Push(meta, buffer->Data(), meta.length);
     if (!pushed) {
         LightLock_Unlock(&queueLock);
         SetModelState(models[modelIndex], MODEL_DROPPED);
@@ -802,27 +836,10 @@ void PortGeoCacheEnqueue(int modelIndex, TexCache::Buffer *buffer)
     LightLock_Unlock(&queueLock);
     PortGeoCacheFreeBuffer(buffer);
 #else
-    uint32_t entryBytes = (uint32_t)buffer->Size();
-    TexCache::PackSlot existingSlot;
-    int status = GeoCache::ReadSlot(cacheFile, geoCache, section, entry.dirEntryIndex, &existingSlot);
-    if (status == GeoCache::REASON_OK) {
-        char nameBuf[24];
-        memcpy(nameBuf, existingSlot.name, sizeof(nameBuf));
-        nameBuf[sizeof(nameBuf) - 1] = '\0';
-        status = GeoCache::AppendEntry(cacheFile, &geoCache, section, entry.dirEntryIndex, nameBuf, entry.origSector,
-                                       entry.origSectors, buffer->Data(), entryBytes);
-    }
+    int status = StoreEntry(meta, buffer->Data());
     PortGeoCacheFreeBuffer(buffer);
-    if (status == GeoCache::REASON_OK) {
-        __atomic_store_n(&publishedSector, (uint32_t)geoCache.appendSector, __ATOMIC_RELEASE);
-        SetModelState(models[modelIndex], MODEL_CACHED);
-        writtenCount++;
-        writtenBytes += entryBytes;
-    } else {
-        SetModelState(models[modelIndex], MODEL_DROPPED);
-        failedCount++;
-        __atomic_store_n(&writeFailed, true, __ATOMIC_RELEASE);
-    }
+    SetModelState(models[modelIndex], status == GeoCache::REASON_OK ? MODEL_CACHED : MODEL_DROPPED);
+    NoteStored(status, meta.length);
 #endif
 }
 
@@ -966,14 +983,20 @@ bool PortGeoCacheFallback(int modelIndex, int *outImgIndex, uint32_t *outSector,
         *outSector = entry.origSector;
     if (outSectors)
         *outSectors = entry.origSectors;
-    entry.stateFlags = MODEL_EXCLUDED;
+    // Drawn from its archive file, the model is captured again and its entry replaced.
+    uint8_t rewrites = ModelRewritesOf(entry);
+    bool replaced = rewrites < MAX_REWRITES;
+    SetModelRemapped(entry, false);
+    SetModelState(entry, replaced ? MODEL_ELIGIBLE : MODEL_EXCLUDED);
+    SetModelRewrites(entry, (uint8_t)(rewrites + 1u));
     entry.cachedChargeBytes = 0;
     entry.requestUs = 0;
     fallbackCount++;
-    excludedCount++;
+    if (!replaced)
+        excludedCount++;
 #ifdef __3DS__
     char detail[64];
-    snprintf(detail, sizeof(detail), "fallback model=%d", modelIndex);
+    snprintf(detail, sizeof(detail), "fallback model=%d rewrites=%u", modelIndex, rewrites);
     PortDiagEvent("geometry cache", detail);
 #endif
     return entry.origSectors > 0;

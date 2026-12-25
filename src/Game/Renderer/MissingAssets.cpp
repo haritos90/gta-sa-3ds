@@ -120,6 +120,14 @@ RwTexture *MissingAssetsCheckerTexture()
     return gCheckerTexture;
 }
 
+#ifdef PLATFORM_3DS
+// By name, so that a cache entry written while the stand-ins were shown is known too
+bool MissingAssetsIsStandIn(const char *pTextureName)
+{
+    return !strcmp(pTextureName, "missing_checker") || !strcmp(pTextureName, "missing_label");
+}
+#endif
+
 RpAtomic *MissingAssetsCreateAtomic(int32 index)
 {
     CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(index);

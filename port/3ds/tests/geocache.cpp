@@ -889,7 +889,6 @@ PortGeoCacheWriteEntry MakeRingMeta(int modelIndex, uint32_t dirEntryIndex, uint
     meta.modelIndex = modelIndex;
     meta.section = 0;
     meta.dirEntryIndex = dirEntryIndex;
-    snprintf(meta.name, sizeof(meta.name), "m_%d.dff", modelIndex);
     meta.sector = sector;
     meta.sectors = sectors;
     return meta;

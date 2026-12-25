@@ -22,3 +22,7 @@ RwTexture *MissingAssetsCheckerTexture();
 // the MISSING box for model `index`, sized from its collision bounds (a 2 m cube without them): one atomic with a frame
 // of its own, or NULL
 RpAtomic *MissingAssetsCreateAtomic(int32 index);
+#ifdef PLATFORM_3DS
+// a texture name that only the stand-ins have: a model that shows one isn't the game's and is kept in no cache
+bool MissingAssetsIsStandIn(const char *pTextureName);
+#endif

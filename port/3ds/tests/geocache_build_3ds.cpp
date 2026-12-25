@@ -1,4 +1,6 @@
-// Host test of a model built from its cache entry: a lack of memory is told from a damaged entry
+// Host test of a model built from its cache entry and captured for it:
+// - a lack of memory is told from a damaged entry
+// - a model drawn with stand-ins or without its night colours is not captured
 #include "ModelInfo/AtomicModelInfo.h"
 #include "ModelInfo/ModelInfo.h"
 #include "Renderer/2dEffect.h"
@@ -6,9 +8,14 @@
 #include "RwStuff/TxdStore.h"
 #include "RwStuff/VisibilityPlugins.h"
 
+#define private public
+#include "Pipes/MBR/CustomBuildingDNPipeline.h"
+#undef private
+
 #include "geocache.h"
 #include "geocache_3ds.h"
 #include "memory_3ds.h"
+#include "pipeline_internal_3ds.h"
 #include "rw_resources_3ds.h"
 #include "texcache.h"
 
@@ -18,6 +25,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+int32 CCustomBuildingDNPipeline::ms_extraVertColourPluginOffset;
+
+// The game's own code, cut out of its files
+#include "missing_assets_source.inc"
+#include "night_colours_source.inc"
 
 namespace {
 
@@ -67,7 +80,17 @@ struct GeometryWithEffects {
     RpGeometry geometry;
     void *effects;
     int references;
+    PortDNGeomExtension night;
 };
+
+// The capture of one model
+bool wanted;
+int excluded;
+TexCache::Buffer *captured;
+
+// A stream of colours that ends with its last table
+const uint8_t *streamData;
+size_t streamLeft;
 
 }  // namespace
 
@@ -156,6 +179,21 @@ RwInt32 _rpMaterialListAppendMaterial(RpMaterialList *list, RpMaterial *material
 }
 RpMeshHeader *_rpMeshHeaderCreate(RwUInt32 size) { return (RpMeshHeader *)Take(size); }
 RwInt16 _rpMeshGetNextSerialNumber(void) { return 1; }
+RwUInt32 RwStreamRead(RwStream *, void *buffer, RwUInt32 length)
+{
+    if (length > streamLeft)
+        return 0;
+    memcpy(buffer, streamData, length);
+    streamData += length;
+    streamLeft -= length;
+    return length;
+}
+RwStream *RwStreamSkip(RwStream *stream, RwUInt32 length)
+{
+    streamData += length;
+    streamLeft -= length;
+    return stream;
+}
 RpAtomic *RpAtomicCreate(void) { return (RpAtomic *)Take(sizeof(RpAtomic)); }
 RwBool RpAtomicDestroy(RpAtomic *atomic)
 {
@@ -202,12 +240,12 @@ void PortGpuFlush(const void *, size_t) {}
 bool PortRenderReleaseDeferred() { return false; }
 void PortRenderGeometryAlloc(size_t) {}
 void PortPipeMarkGeoCacheNightColours(RpGeometry *) {}
-void PortGeoCacheEnqueue(int, TexCache::Buffer *) {}
-void PortGeoCacheFreeBuffer(TexCache::Buffer *) {}
-TexCache::Buffer *PortGeoCacheAllocBuffer() { return NULL; }
-void PortGeoCacheExcludeModel(int) {}
+void PortGeoCacheEnqueue(int, TexCache::Buffer *buffer) { captured = buffer; }
+void PortGeoCacheFreeBuffer(TexCache::Buffer *buffer) { delete buffer; }
+TexCache::Buffer *PortGeoCacheAllocBuffer() { return new TexCache::Buffer; }
+void PortGeoCacheExcludeModel(int) { excluded++; }
 void PortGeoCacheRecordMainUs(uint32_t) {}
-bool PortGeoCacheShouldCapture(int) { return false; }
+bool PortGeoCacheShouldCapture(int) { return wanted; }
 bool PortGeoCacheHasAlphaOverride(const void *) { return false; }
 uint32_t PortGeoCacheEffectiveGeometryFlags(const void *, uint32_t flags) { return flags; }
 uint8_t PortGeoCacheEffectiveMaterialAlpha(const void *, int, uint8_t alpha) { return alpha; }
@@ -242,7 +280,7 @@ void CModelInfo::Initialise()
 
 namespace {
 
-bool MakeEntry(TexCache::Buffer *entry)
+bool MakeEntry(TexCache::Buffer *entry, const char *lastTexture = "")
 {
     static GeoCache::Group groups[GROUPS];
     static float vertices[VERTICES * 8];
@@ -258,6 +296,7 @@ bool MakeEntry(TexCache::Buffer *entry)
         groups[i].indexCount = 3;
         groups[i].color[3] = 255;
     }
+    snprintf(groups[GROUPS - 1].texture, sizeof(groups[GROUPS - 1].texture), "%s", lastTexture);
     for (int i = 0; i < VERTICES; i++)
         indices[i] = (uint16_t)i;
 
@@ -297,10 +336,155 @@ void Drop()
     linearFree(storage);
 }
 
+// Entries of earlier versions may hold the textures of a stand-in, whose checksum is right.
+void CheckStoredStandIns()
+{
+    const char *const names[] = {"missing_checker", "missing_label"};
+    for (int i = 0; i < 2; i++) {
+        TexCache::Buffer entry;
+        CHECK(MakeEntry(&entry, names[i]));
+        entryBytes = (uint32_t)entry.Size();
+        entryCrc = TexCache::Crc32(0, entry.Data(), entryBytes);
+        CHECK(Build(entry.Data()) == PORT_GEOCACHE_DAMAGED && !builtAtomic && liveBlocks == 0);
+    }
+}
+
+// A drawn triangle as the pipeline hands it to the capture
+struct Drawn {
+    GeometryWithEffects model;
+    RpMorphTarget morphTarget;
+    RpAtomic atomic;
+    RpMaterial material;
+    RwTexture texture;
+    RpMeshHeader header;
+    RxPipelineNode node;
+    PortPipeInternal::InstanceSource source;
+    RwResEntry *entry;
+    float vertices[3 * 8];
+    RwUInt16 indices[3];
+    char instance[sizeof(RwResEntry) + sizeof(PortPipeInternal::GeometryInstance) +
+                  sizeof(PortPipeInternal::MeshInstance)];
+};
+
+void Draw(Drawn *drawn, const char *texture)
+{
+    memset(&drawn->texture, 0, sizeof(drawn->texture));
+    drawn->morphTarget.boundingSphere.radius = 1.0f;
+    drawn->model.geometry.morphTarget = &drawn->morphTarget;
+    drawn->model.geometry.numVertices = 3;
+    drawn->material.color.alpha = 255;
+    drawn->material.texture = texture ? &drawn->texture : NULL;
+    if (texture)
+        strcpy(drawn->texture.name, texture);
+    drawn->header.numMeshes = 1;
+    drawn->source.numVertices = 3;
+    drawn->source.meshHeader = &drawn->header;
+    drawn->source.night = GetDNGeomExtension(&drawn->model.geometry)->base.m_pNightColTable;
+    drawn->entry = (RwResEntry *)drawn->instance;
+    PortPipeInternal::GeometryInstance *instance = (PortPipeInternal::GeometryInstance *)(drawn->entry + 1);
+    instance->vertices = drawn->vertices;
+    instance->indices = drawn->indices;
+    instance->numVertices = 3;
+    instance->numMeshes = 1;
+    instance->vertexLayout = PORT_WORLD_LAYOUT_FLOAT_5;
+    PortPipeInternal::MeshInstance *mesh = (PortPipeInternal::MeshInstance *)(instance + 1);
+    mesh->material = &drawn->material;
+    mesh->numIndices = 3;
+    mesh->primitive = GPU_TRIANGLES;
+    delete captured;
+    captured = NULL;
+    excluded = 0;
+    wanted = true;
+    PortPipeInternal::CaptureAtomicGeoCache(&drawn->node, &drawn->atomic, &drawn->model.geometry, NULL, 1,
+                                            drawn->source, drawn->entry);
+}
+
+uint32_t CapturedFlags()
+{
+    GeoCache::EntryView view;
+    CHECK(GeoCache::ParseEntry(captured->Data(), (uint32_t)captured->Size(), &view) == GeoCache::REASON_OK);
+    return view.info.flags;
+}
+
+void CheckCapturedTextures()
+{
+    static Drawn drawn;
+    Draw(&drawn, "ws_oldbrick");
+    CHECK(captured && !excluded);
+    Draw(&drawn, NULL);
+    CHECK(captured && !excluded);
+    // The stand-ins are not stored, and the model stays open for a later capture.
+    Draw(&drawn, "missing_checker");
+    CHECK(!captured && !excluded);
+    Draw(&drawn, "missing_label");
+    CHECK(!captured && !excluded);
+    Draw(&drawn, "ws_oldbrick");
+    CHECK(captured && !excluded);
+}
+
+void ReadNight(Drawn *drawn, bool present)
+{
+    static uint8_t data[sizeof(uint32) + 3 * sizeof(RwRGBA)];
+    data[0] = present;
+    memset(data + sizeof(uint32), 0x55, sizeof(data) - sizeof(uint32));
+    streamData = data;
+    streamLeft = present ? sizeof(data) : sizeof(uint32);
+    allocations = 0;
+    CHECK(CCustomBuildingDNPipeline::pluginExtraVertColourStreamReadCB((RwStream *)drawn, 0, &drawn->model, 0, 0));
+    CHECK(streamLeft == 0);
+}
+
+void CheckNightColours()
+{
+    static Drawn drawn, copy;
+    drawn.model.geometry.numVertices = 3;
+    PortDNGeomExtension *night = GetDNGeomExtension((void *)&drawn.model);
+
+    // A model without night colours, and one with them
+    ReadNight(&drawn, false);
+    Draw(&drawn, NULL);
+    CHECK(captured && !(CapturedFlags() & GeoCache::ENTRY_NIGHT_COLOURS));
+    ReadNight(&drawn, true);
+    Draw(&drawn, NULL);
+    CHECK(captured && (CapturedFlags() & GeoCache::ENTRY_NIGHT_COLOURS));
+
+    // A copy that finds no memory for a table loses them as a load does.
+    failOnce = true;
+    for (failFrom = 0; failFrom <= 2; failFrom++) {
+        allocations = 0;
+        CopyExtraVertColourCB(&copy.model, &drawn.model, 0, 0);
+        Draw(&copy, NULL);
+        CHECK((captured != NULL) == (failFrom == 0) && !excluded);
+        CMemoryMgr::Free(copy.model.night.base.m_pNightColTable);
+        CMemoryMgr::Free(copy.model.night.base.m_pDayColTable);
+    }
+    CMemoryMgr::Free(night->base.m_pNightColTable);
+    CMemoryMgr::Free(night->base.m_pDayColTable);
+    for (failFrom = 1; failFrom <= 2; failFrom++) {
+        ReadNight(&drawn, true);
+        Draw(&drawn, NULL);
+        CHECK(!captured && !excluded);
+        CopyExtraVertColourCB(&copy.model, &drawn.model, 0, 0);
+        Draw(&copy, NULL);
+        CHECK(!captured && !excluded);
+    }
+
+    // The next load has room, and the model is captured with its night colours.
+    failFrom = 0;
+    ReadNight(&drawn, true);
+    Draw(&drawn, NULL);
+    CHECK(captured && (CapturedFlags() & GeoCache::ENTRY_NIGHT_COLOURS));
+    CMemoryMgr::Free(night->base.m_pNightColTable);
+    CMemoryMgr::Free(night->base.m_pDayColTable);
+    delete captured;
+    captured = NULL;
+}
+
 }  // namespace
 
 int main()
 {
+    CCustomBuildingDNPipeline::ms_extraVertColourPluginOffset = offsetof(GeometryWithEffects, night);
     CModelInfo::Initialise();
     TexCache::Buffer entry;
     CHECK(MakeEntry(&entry));
@@ -331,6 +515,12 @@ int main()
         CHECK(Build(entry.Data()) == PORT_GEOCACHE_DAMAGED && allocations == 0);
         entryBytes++;
     }
+
+    failFrom = 0;
+    CheckStoredStandIns();
+    CheckCapturedTextures();
+    CheckNightColours();
+    CHECK(liveBlocks == 0);
 
     if (failures) {
         printf("%d checks failed\n", failures);

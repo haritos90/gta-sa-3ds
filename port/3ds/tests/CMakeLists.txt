@@ -438,6 +438,14 @@ target_compile_features(geocache_test PRIVATE cxx_std_98)
 target_link_libraries(geocache_test PRIVATE gtasa_texcache)
 add_test(NAME geocache COMMAND geocache_test)
 
+# Test the geometry cache writer over several sessions with damage, power cuts and a full card
+add_executable(geocache_session_3ds_test geocache_session_3ds.cpp ../source/geocache_3ds.cpp)
+set_property(TARGET geocache_session_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(geocache_session_3ds_test PRIVATE ../include ../source)
+target_link_libraries(geocache_session_3ds_test PRIVATE gtasa_texcache)
+add_test(NAME geocache_session_3ds
+  COMMAND geocache_session_3ds_test ${CMAKE_CURRENT_BINARY_DIR}/geocache-session-work)
+
 # Test fast ETC1 block texture encoder output
 add_executable(etc1_fast_test etc1_fast.cpp)
 target_compile_features(etc1_fast_test PRIVATE cxx_std_98)
@@ -502,7 +510,7 @@ target_include_directories(sphere_triangle_3ds_test PRIVATE ${CMAKE_CURRENT_BINA
                            ../../../src/Game ../../../src ../../../src/RenderWare/include)
 add_test(NAME sphere_triangle_3ds COMMAND sphere_triangle_3ds_test)
 
-# Copy whole functions out of a game source, which needs the whole game to compile:
+# Copy whole functions and structures out of a game source, which needs the whole game to compile:
 # - each argument after the output is the start of a definition, up to where it differs from others
 function(extract_functions source output)
   set(path ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/${source})
@@ -514,8 +522,11 @@ function(extract_functions source output)
       message(FATAL_ERROR "${definition} was not found in ${path}")
     endif()
     string(SUBSTRING "${text}" ${start} -1 function)
-    string(FIND "${function}" "\n}\n" stop)
-    math(EXPR stop "${stop} + 3")
+    string(FIND "${function}" "\n}" stop)
+    math(EXPR stop "${stop} + 2")
+    string(SUBSTRING "${function}" ${stop} -1 rest)
+    string(FIND "${rest}" "\n" ending)
+    math(EXPR stop "${stop} + ${ending} + 1")
     string(SUBSTRING "${function}" 0 ${stop} function)
     string(APPEND functions "${function}")
   endforeach()
@@ -565,11 +576,16 @@ use_game_headers(clothes_memory_3ds_test)
 target_include_directories(clothes_memory_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/clothes_memory)
 add_test(NAME clothes_memory_3ds COMMAND clothes_memory_3ds_test)
 
-# Test building a model from its cache entry while each allocation fails
+# Test building a model from its cache entry while each allocation fails, and what is captured for the cache
+extract_functions(Renderer/MissingAssets.cpp geocache_build/missing_assets_source.inc "bool MissingAssetsIsStandIn(")
+extract_functions(../../port/3ds/source/pipes_3ds.cpp geocache_build/night_colours_source.inc
+  "struct PortDNGeomExtension {" "static inline PortDNGeomExtension *GetDNGeomExtension("
+  "static inline const PortDNGeomExtension *GetDNGeomExtension(" "static void *CopyExtraVertColourCB("
+  "RwStream *CCustomBuildingDNPipeline::pluginExtraVertColourStreamReadCB(" "bool PortPipeNightColoursLost(")
 add_executable(geocache_build_3ds_test geocache_build_3ds.cpp ../source/geocache_build_3ds.cpp)
 use_game_headers(geocache_build_3ds_test)
 target_include_directories(geocache_build_3ds_test PRIVATE stubs ../source ../../linux ../../../src/RenderWare
-                           ../../../src/RenderWare/src)
+                           ../../../src/RenderWare/src ${CMAKE_CURRENT_BINARY_DIR}/geocache_build)
 target_link_libraries(geocache_build_3ds_test PRIVATE gtasa_texcache)
 add_test(NAME geocache_build_3ds COMMAND geocache_build_3ds_test)
 
