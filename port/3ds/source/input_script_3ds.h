@@ -241,6 +241,9 @@ enum Port3dsScriptCommand
     // - frame: that frame after the step
     // - wait: that read inside a frame after the step, which a wait for sounds makes
     PORT3DS_SCRIPT_CLOSE_GAME,
+    // homevisit MS: visit the HOME Menu for MS milliseconds at the next frame, in play or in a cutscene:
+    // - logs the unclipped time step and what goes by it before the visit and one frame after it
+    PORT3DS_SCRIPT_HOME_VISIT,
     // Scripted camera moves; lengths are metres with up to two decimals:
     // - camfrom X Y Z: start of the next campath, else the camera's present place
     // - camlook X Y Z / camlook player: what a campath looks at, the player by default
@@ -532,6 +535,7 @@ struct Port3dsScriptStep
     // loadsave and savegame: SLOT
     // restart: SLOT, or 0 for a new game
     // loadevent: LOAD, READ, close
+    // homevisit: MS
     // camfrom: X, Y, Z
     // camlook: X, Y, Z, player
     // campath: X, Y, Z, MS, ease

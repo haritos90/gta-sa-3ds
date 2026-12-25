@@ -34,6 +34,9 @@ int gammaResumeCalls;
 int gyroSuspendCalls;
 int gyroResumeCalls;
 bool lastRenderHomeSuspend;
+// Stops and starts of the game clock, and the calls logged before the last of each.
+int clockStops, clockStarts;
+int clockStopAt, clockStartAt;
 
 // Answers of the system to the next read of its requests.
 bool homePressed;
@@ -66,6 +69,8 @@ void ResetLog()
     gyroSuspendCalls = 0;
     gyroResumeCalls = 0;
     lastRenderHomeSuspend = false;
+    clockStops = clockStarts = 0;
+    clockStopAt = clockStartAt = -1;
 }
 
 void TriggerHook(APT_HookType type)
@@ -119,6 +124,16 @@ extern "C" void aptUnhook(aptHookCookie *cookie)
     }
 }
 
+void PortClockSuspend()
+{
+    clockStops++;
+    clockStopAt = callCount;
+}
+void PortClockResume()
+{
+    clockStarts++;
+    clockStartAt = callCount;
+}
 void PortSkinSuspend() { Record("skin:suspend"); }
 void PortSkinResume() { Record("skin:resume"); }
 void PortRenderSuspend(bool isHomeSuspend)
@@ -574,6 +589,84 @@ void TestCloseOutsideLoad()
     PortSuspendShutdown();
 }
 
+// One time away stops the clock before the workers rest and starts it after they are back.
+void CheckClockBack()
+{
+    CHECK(clockStops == 1 && clockStarts == 0);
+    CHECK(clockStopAt == 0);
+    const int suspendCalls = callCount;
+    CHECK(PortSuspendOnResumeFrame());
+    CHECK(clockStops == 1 && clockStarts == 1);
+    CHECK(clockStartAt == suspendCalls + 10 && callCount == clockStartAt);
+    CHECK(!PortSuspendOnResumeFrame());
+    CHECK(clockStops == 1 && clockStarts == 1);
+}
+
+void TestClockLeavesOutTimeAway()
+{
+    PortSuspendInit();
+
+    // The HOME button is found by the pump, whose own hook comes second.
+    ResetLog();
+    homePressed = true;
+    CHECK(PortSuspendPumpApt());
+    CheckClockBack();
+
+    // The lid closes and opens again without the HOME Menu.
+    ResetLog();
+    TriggerHook(APTHOOK_ONSLEEP);
+    TriggerHook(APTHOOK_ONWAKEUP);
+    CheckClockBack();
+
+    // The lid opens, and HOME is pressed before a frame is played.
+    ResetLog();
+    TriggerHook(APTHOOK_ONSLEEP);
+    TriggerHook(APTHOOK_ONWAKEUP);
+    homePressed = true;
+    CHECK(PortSuspendPumpApt());
+    CheckClockBack();
+
+    // The lid closes in the HOME Menu.
+    ResetLog();
+    PortSuspendPrepareHome();
+    TriggerHook(APTHOOK_ONSUSPEND);
+    TriggerHook(APTHOOK_ONSLEEP);
+    TriggerHook(APTHOOK_ONWAKEUP);
+    TriggerHook(APTHOOK_ONRESTORE);
+    CheckClockBack();
+
+    // A load resumes by itself, so the frame after it finds nothing left to do.
+    ResetLog();
+    PortSuspendBeginLoad(EndProcess);
+    homePressed = true;
+    PortSuspendPumpLoad();
+    CHECK(clockStops == 1 && clockStarts == 1);
+    PortSuspendPumpLoad();
+    PortSuspendEndLoad();
+    CHECK(PortSuspendPumpApt() && !PortSuspendOnResumeFrame());
+    CHECK(clockStops == 1 && clockStarts == 1);
+
+    // A wait for sounds reads the requests inside a frame, and the next frame reads them again.
+    ResetLog();
+    CHECK(PortSuspendPumpApt() && !PortSuspendOnResumeFrame());
+    CHECK(clockStops == 0 && clockStarts == 0);
+    homePressed = true;
+    CHECK(PortSuspendPumpApt());
+    CheckClockBack();
+    CHECK(PortSuspendPumpApt() && !PortSuspendOnResumeFrame());
+    CHECK(clockStops == 1 && clockStarts == 1);
+
+    // The game is closed from the HOME Menu, and no frame follows.
+    ResetLog();
+    homePressed = closeAsked = true;
+    CHECK(!PortSuspendPumpApt());
+    PortSuspendOnExit();
+    CHECK(!PortSuspendOnResumeFrame());
+    CHECK(clockStops == 1 && clockStarts == 0);
+    closeAsked = false;
+    PortSuspendShutdown();
+}
+
 }  // namespace
 
 int main()
@@ -591,6 +684,7 @@ int main()
     CheckCloseDuringLoad(false, false);
     CheckCloseDuringLoad(false, true);
     TestCloseOutsideLoad();
+    TestClockLeavesOutTimeAway();
     if (failures) {
         printf("%d failure(s)\n", failures);
         return 1;

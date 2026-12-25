@@ -36,6 +36,8 @@ static inline bool PortSuspendExiting() { return false; }
 #endif
 
 // Subsystem suspend and resume hooks called in strict dependency order.
+void PortClockSuspend();
+void PortClockResume();
 void PortAudioSuspend();
 void PortAudioResume();
 void PortStreamThreadSuspend();

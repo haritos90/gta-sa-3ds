@@ -127,6 +127,8 @@ const long MISSION_VALUE_MAX = 1000000;
 // Highest load of a run, and highest read within a load, that a script can name.
 const long LOAD_NUMBER_MAX = 9;
 const long LOAD_READ_MAX = 100000;
+// Longest scripted visit to the HOME Menu in milliseconds.
+const long HOME_VISIT_MS_MAX = 60000;
 // Longest distance in metres at which a scripted plane may fire.
 const long AIM_JET_RANGE_MAX = 500;
 // Bounds of scripted flight, which reaches past the map's edge, and its braking margin.
@@ -209,7 +211,7 @@ const CommandName commandNames[] = {
     {"cutscenes", PORT3DS_SCRIPT_CUTSCENES},
     {"loadsave", PORT3DS_SCRIPT_LOAD_SAVE}, {"savegame", PORT3DS_SCRIPT_SAVE_GAME},
     {"restart", PORT3DS_SCRIPT_RESTART}, {"loadevent", PORT3DS_SCRIPT_LOAD_EVENT},
-    {"closegame", PORT3DS_SCRIPT_CLOSE_GAME},
+    {"closegame", PORT3DS_SCRIPT_CLOSE_GAME}, {"homevisit", PORT3DS_SCRIPT_HOME_VISIT},
     {"camfrom", PORT3DS_SCRIPT_CAM_FROM}, {"camlook", PORT3DS_SCRIPT_CAM_LOOK},
     {"campath", PORT3DS_SCRIPT_CAM_PATH}, {"camtrack", PORT3DS_SCRIPT_CAM_TRACK},
     {"camorbit", PORT3DS_SCRIPT_CAM_ORBIT}, {"camoff", PORT3DS_SCRIPT_CAM_OFF},
@@ -1097,6 +1099,10 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
         while (strcasecmp(fields[0], closePlaceNames[value[0]]) != 0)
             if (++value[0] == PORT3DS_CLOSE_PLACES)
                 return false;
+        break;
+    case PORT3DS_SCRIPT_HOME_VISIT:
+        if (count != 1 || !ParseNumber(fields[0], 1, HOME_VISIT_MS_MAX, &value[0]))
+            return false;
         break;
     case PORT3DS_SCRIPT_CAM_FROM:
         if (count != 3 || !ParseCameraPoint(fields, value))
