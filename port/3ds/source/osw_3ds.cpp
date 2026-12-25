@@ -922,6 +922,7 @@ bool isForegroundWindow()
 
 void MessageLoop()
 {
+    PortTestFrameRead();
     if (!PortSuspendPumpApt()) {
         PortSuspendOnExit();
         PortRequestExit("Home");

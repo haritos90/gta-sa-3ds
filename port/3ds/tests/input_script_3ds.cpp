@@ -2012,6 +2012,18 @@ static void CheckLoads()
     CHECK(Port3dsParseInputScript("0 loadevent 1 1\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 loadevent 1 1 lid\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 loadevent 1 1 close 2\n", &script) == 1);
+
+    CHECK(Port3dsParseInputScript("0 closegame menu 30\n1 closegame play 1\n2 closegame frame 7\n"
+                                  "3 CLOSEGAME Wait 2\n", &script) == 0);
+    CHECK(script.count == PORT3DS_CLOSE_PLACES);
+    for (int i = 0; i < PORT3DS_CLOSE_PLACES; i++)
+        CHECK(script.steps[i].command == PORT3DS_SCRIPT_CLOSE_GAME && script.steps[i].args[0] == i);
+    CHECK(script.steps[0].args[1] == 30 && script.steps[3].args[1] == 2);
+    CHECK(Port3dsParseInputScript("0 closegame\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 closegame frame\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 closegame frame 0\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 closegame load 1\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 closegame frame 1 2\n", &script) == 1);
 }
 
 // Verify the sound file command, whose label "-" ends the running file.

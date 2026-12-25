@@ -148,6 +148,9 @@ const char *const vfxScriptNames[PORT_VFX_COUNT] = {
     "bloom", "shadow", "fraglight", "stencil", "matfx", NULL, "gpuskin", "shadows", "ps2light",
 };
 
+// Names of the places where a run can be closed, ordered as Port3dsClosePlace.
+const char *const closePlaceNames[PORT3DS_CLOSE_PLACES] = {"menu", "play", "frame", "wait"};
+
 struct CommandName
 {
     const char *name;
@@ -202,6 +205,7 @@ const CommandName commandNames[] = {
     {"cutscenes", PORT3DS_SCRIPT_CUTSCENES},
     {"loadsave", PORT3DS_SCRIPT_LOAD_SAVE}, {"savegame", PORT3DS_SCRIPT_SAVE_GAME},
     {"restart", PORT3DS_SCRIPT_RESTART}, {"loadevent", PORT3DS_SCRIPT_LOAD_EVENT},
+    {"closegame", PORT3DS_SCRIPT_CLOSE_GAME},
     {"camfrom", PORT3DS_SCRIPT_CAM_FROM}, {"camlook", PORT3DS_SCRIPT_CAM_LOOK},
     {"campath", PORT3DS_SCRIPT_CAM_PATH}, {"camtrack", PORT3DS_SCRIPT_CAM_TRACK},
     {"camorbit", PORT3DS_SCRIPT_CAM_ORBIT}, {"camoff", PORT3DS_SCRIPT_CAM_OFF},
@@ -1073,6 +1077,13 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
         value[2] = strcasecmp(fields[2], "close") == 0;
         if (!value[2] && strcasecmp(fields[2], "home") != 0)
             return false;
+        break;
+    case PORT3DS_SCRIPT_CLOSE_GAME:
+        if (count != 2 || !ParseNumber(fields[1], 1, LOAD_READ_MAX, &value[1]))
+            return false;
+        while (strcasecmp(fields[0], closePlaceNames[value[0]]) != 0)
+            if (++value[0] == PORT3DS_CLOSE_PLACES)
+                return false;
         break;
     case PORT3DS_SCRIPT_CAM_FROM:
         if (count != 3 || !ParseCameraPoint(fields, value))

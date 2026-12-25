@@ -1,0 +1,13 @@
+# Test input script: the person closes the game from the HOME Menu outside a load.
+# closegame PLACE READ names where the close request is found:
+# - menu 40: that frame of the main menu
+# - play 5: that frame since play began
+# - frame 1: that frame after the step
+# - wait 2: that read inside one frame, which only a wait for sounds makes
+# The game ends there, so one run tests one point: change the line for others.
+# load-close.input does the same inside a load.
+# A run is good when it ends in "clean exit: Home" within a few seconds of the "closegame"
+# line and jit/azahar.log has no "unmapped" access, which the runner reports as a failure.
+# Use: emulator-run.py --input-script FILE --marker 'clean exit'
+0 closegame play 5
+60000 quit
