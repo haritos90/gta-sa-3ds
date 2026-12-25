@@ -911,6 +911,20 @@ void CCutsceneMgr::LoadCutsceneData_overlay(const char *pName)
     CTimer::Resume();
 }
 
+#ifdef PLATFORM_3DS
+void CCutsceneMgr::DeleteCutsceneObjects()
+{
+    while (ms_numCutsceneObjs > 0)
+    {
+        CObject *pObject = ms_pCutsceneObjects[--ms_numCutsceneObjs];
+        ms_pCutsceneObjects[ms_numCutsceneObjs] = NULL;
+        CWorld::Remove(pObject);
+        pObject->DeleteRwObject();
+        delete pObject;
+    }
+}
+#endif
+
 void CCutsceneMgr::DeleteCutsceneData_overlay()
 {
     int32 i;
