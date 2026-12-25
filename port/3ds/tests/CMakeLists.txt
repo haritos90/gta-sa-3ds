@@ -685,9 +685,20 @@ target_include_directories(turret_3ds_test PRIVATE ../include ${CMAKE_CURRENT_BI
 add_test(NAME turret_3ds COMMAND turret_3ds_test)
 
 # Verify which views stay where the player turned them, for each camera setting
+# - the traits of a vehicle come from the game's own lines
+set(camera_source ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/Core/Camera.cpp)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${camera_source})
+file(READ ${camera_source} text)
+string(FIND "${text}" "static inline bool PortIsTurretVehicle(" start)
+string(SUBSTRING "${text}" ${start} -1 text)
+string(FIND "${text}" "bool PortFreeViewAimsGun(" stop)
+string(SUBSTRING "${text}" 0 ${stop} text)
+string(REGEX REPLACE "static CVector [^\n]*\n" "" text "${text}")
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/free_camera/vehicle_view.inc CONTENT "@text@" @ONLY)
 add_executable(free_camera_3ds_test free_camera_3ds.cpp ../source/free_camera_3ds.cpp)
 set_property(TARGET free_camera_3ds_test PROPERTY CXX_STANDARD 98)
-target_include_directories(free_camera_3ds_test PRIVATE ../include)
+target_include_directories(free_camera_3ds_test PRIVATE ../include ../../../src/Game/Core
+                           ${CMAKE_CURRENT_BINARY_DIR}/free_camera)
 add_test(NAME free_camera_3ds COMMAND free_camera_3ds_test)
 
 # Verify User Track Player MP3 (dr_mp3) and WAV decoders (mono/stereo, chunks, seek, duration)
