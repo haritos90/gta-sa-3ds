@@ -1301,6 +1301,11 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(strcmp(desc.optionTitle, "BOTTOM BRIGHTNESS") == 0);
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_DISPLAY_DEFAULTS, true, false, &desc);
     CHECK(strstr(desc.body, "bottom screen") != NULL && strstr(desc.body, "Advanced") == NULL);
+    // Both settings act on the top screen only, so their texts name the other screen's setting.
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_DISPLAY_RADAR_MODE, true, false, &desc);
+    CHECK(strstr(desc.body, "Top-screen") != NULL && strstr(desc.body, "BOTTOM SCREEN") != NULL);
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_DISPLAY_HUD_MODE, true, false, &desc);
+    CHECK(strstr(desc.body, "top screen") != NULL && strstr(desc.body, "BOTTOM SCREEN") != NULL);
 
     // Graphics rows share the GRAPHICS header, including Top 2D Mode and Graphics Restore Defaults.
     const PortBottomMenuItemId graphicsItems[] = {
