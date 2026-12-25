@@ -471,16 +471,6 @@ void CShadows::StoreShadowToBeRendered(UInt8 Type, RwTexture *pTexture, CVector 
 // camera's raster has 32 bits or more. Its name is invented
 #include "StencilShadows.h"
 
-#ifdef PLATFORM_3DS
-// Keep crisp daytime ground shadows even when timecycle strength dips low.
-static Int16 DaytimeShadowStrengthFloor(Int16 strength)
-{
-    if (strength > 0 && cbrGetDayNightBalanceParam() < 0.5f && strength < 110)
-        return 110;
-    return strength;
-}
-#endif
-
 // PC starts with AreStencilShadowsEnabled, has no realtime shadows for cars, fades the shadow its own way and has a model -2 that
 // Android doesn't. The model indices' names aren't in the headers. It only matches with StoreStaticShadow's body
 // earlier in the file
@@ -574,11 +564,7 @@ void CShadows::StoreShadowForVehicle(CVehicle *pVehicle, VEH_SHD_TYPE VehicleSha
             }
 #endif
             const float Dist = CMaths::Sqrt(DistSqr);
-#ifdef PLATFORM_3DS
-            const Int16 BaseStrength = DaytimeShadowStrengthFloor(CTimeCycle::GetShadowStrength());
-#else
             const Int16 BaseStrength = CTimeCycle::GetShadowStrength();
-#endif
             Int16 ShadowStrength;
             if (Dist < fMAX_SHADOW_DISTANCE * 0.75f)
                 ShadowStrength = BaseStrength;
@@ -905,7 +891,7 @@ void CShadows::StoreShadowForPedObject(CEntity *pPed, float ShadowDisplacementX,
         {
             float Dist = CMaths::Sqrt(DistSqr);
 #ifdef PLATFORM_3DS
-            const Int16 BaseStrength = DaytimeShadowStrengthFloor(CTimeCycle::GetShadowStrength());
+            const Int16 BaseStrength = CTimeCycle::GetShadowStrength();
             Int16 ShadowStrength;
             if (Dist < maxPedDist * 0.5f)
                 ShadowStrength = BaseStrength;
