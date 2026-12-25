@@ -76,6 +76,9 @@ int nestedFreeHits;
 size_t hostMemalignLastSize;
 bool hostReallocForceFail;
 bool hostMallocForceFail;
+// Largest block that the simulated heap can serve, however much is free in total
+size_t hostMallocLimit = SIZE_MAX;
+int hostMallocCalls;
 int rescueCalls;
 size_t rescueSize;
 uint32_t rescueNeed;
@@ -296,7 +299,8 @@ void TestAllocator()
 // Simulate newlib free routing through _free_r and validate live base pointers
 extern "C" void *hostMalloc(size_t size)
 {
-    if (hostMallocForceFail)
+    hostMallocCalls++;
+    if (hostMallocForceFail || size > hostMallocLimit)
         return NULL;
     hostMallocLastSize = size;
     void *memory = malloc(size);
@@ -630,6 +634,8 @@ struct HeapRecoverySim {
     size_t pendingTrimGain;
     unsigned int evictBudget;
     unsigned int evicts;
+    // Evictions until a large block is free, or 0 for never
+    unsigned int evictsForBlock;
     unsigned int flushes;
     unsigned int trims;
 };
@@ -666,6 +672,8 @@ bool FakeHeapEvictOne(void *user)
         return false;
     sim->evicts++;
     sim->pendingTrimGain += sim->trimGainPerEvict;
+    if (sim->evicts == sim->evictsForBlock)
+        hostMallocLimit = SIZE_MAX;
     return true;
 }
 
@@ -814,6 +822,61 @@ void TestHeapHeadroomRecovery()
     CHECK(paused && sim.trims == 2u && sim.evicts == 0u && sim.flushes == 0u);
     fakeMallinfoFordblks = 12345;
 
+    // The same amount of free memory without one large block starts batches that end with the block.
+    memset(&sim, 0, sizeof(sim));
+    sim.unclaimed = 256u * 1024u;
+    sim.evictBudget = 32u;
+    sim.evictsForBlock = 6u;
+    hostMallocLimit = GTASA_3DS_HEAP_LARGE_BLOCK - 1u;
+    fakeMallinfoFordblks = 9u * 1024u * 1024u;
+    CHECK(PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(sim.evicts == 8u && sim.flushes == 2u && hostMallocLimit == SIZE_MAX);
+    CHECK(!PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(sim.evicts == 8u);
+
+    // The last file of a short list counts too.
+    memset(&sim, 0, sizeof(sim));
+    sim.unclaimed = 256u * 1024u;
+    sim.evictBudget = sim.evictsForBlock = 3u;
+    hostMallocLimit = GTASA_3DS_HEAP_LARGE_BLOCK - 1u;
+    CHECK(PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(sim.evicts == 3u && sim.flushes == 1u && hostMallocLimit == SIZE_MAX);
+
+    // Evictions that never free a block come less and less often, up to every 160 intervals.
+    memset(&sim, 0, sizeof(sim));
+    sim.unclaimed = 256u * 1024u;
+    sim.evictBudget = 1000u;
+    hostMallocLimit = GTASA_3DS_HEAP_LARGE_BLOCK - 1u;
+    const unsigned int waits[] = {10u, 20u, 40u, 80u, 160u, 160u};
+    for (unsigned int pass = 0u; pass < 6u; pass++) {
+        CHECK(PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+        CHECK(sim.evicts == (pass + 1u) * 16u);
+        for (unsigned int check = 0u; check < waits[pass]; check++)
+            CHECK(!PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+        CHECK(sim.evicts == (pass + 1u) * 16u);
+    }
+
+    // That wait does not hold back the guard once few bytes are free at all.
+    CHECK(PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(sim.evicts == 7u * 16u);
+    fakeMallinfoFordblks = 1024u * 1024u;
+    sim.evicts = 0u;
+    CHECK(PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(sim.evicts == 16u);
+
+    // A block found in between ends the long wait.
+    fakeMallinfoFordblks = 9u * 1024u * 1024u;
+    hostMallocLimit = SIZE_MAX;
+    sim.evicts = 0u;
+    CHECK(!PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    hostMallocLimit = GTASA_3DS_HEAP_LARGE_BLOCK - 1u;
+    CHECK(PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(sim.evicts == 16u);
+    hostMallocLimit = SIZE_MAX;
+    fakeMallinfoFordblks = 12345;
+    sim.unclaimed = GTASA_3DS_HEAP_HEADROOM_RESUME;
+    CHECK(!PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+
     // Pinned top-of-heap backs off for ten guard intervals after trim fails to shrink arena.
     memset(&sim, 0, sizeof(sim));
     sim.unclaimed = 1024u * 1024u;
@@ -850,6 +913,33 @@ void TestHeapHeadroomRecovery()
     PortMemorySetHostHeapUnclaimed(NULL);
     PortMemorySetHostHeapTrim(NULL);
     activeHeapSim = NULL;
+}
+
+// The heap line names the largest block, and measuring it leaves no trace
+void TestLargestBlock()
+{
+    size_t lastBytes;
+    const uint32_t failedBefore = PortMemoryFailedCount(&lastBytes);
+    const size_t liveBefore = liveBaseCount;
+
+    fakeMallinfoFordblks = 7u * 1024u * 1024u;
+    hostMallocLimit = 700u * 1024u + 100u;
+    hostMallocCalls = 0;
+    PortMemoryReport("pieces");
+    CHECK(strstr(heapEvent, "free=7340032") != NULL && strstr(heapEvent, "largest=716800 probeUs=") != NULL);
+    CHECK(hostMallocCalls <= 14);
+
+    hostMallocLimit = 0;
+    PortMemoryReport("full");
+    CHECK(strstr(heapEvent, "largest=0 probeUs=") != NULL);
+
+    // In a heap of one piece it is the whole free memory
+    hostMallocLimit = SIZE_MAX;
+    PortMemoryReport("whole");
+    CHECK(strstr(heapEvent, "largest=65011712 probeUs=") != NULL);
+    fakeMallinfoFordblks = 12345;
+
+    CHECK(PortMemoryFailedCount(&lastBytes) == failedBefore && liveBaseCount == liveBefore && rescueCalls == 0);
 }
 
 // Verify realloc clears magic before moving blocks and memalign avoids double-padding waste.
@@ -1217,6 +1307,7 @@ void TestRescueHook()
 
 int main()
 {
+    TestLargestBlock();
     TestRescueHook();
     TestReserveEviction();
     TestReservationBudgets();

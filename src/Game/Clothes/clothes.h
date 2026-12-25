@@ -115,4 +115,8 @@ public:
     static ePlayerClothesModels GetTextureDependency(int32 tex);
     static ePlayerClothesTextures GetDependentTexture(int32 model);
     static void LoadClothesFile();
+#ifdef PLATFORM_3DS
+    // The archive has no number before Init, and 0 is another archive's.
+    static bool IsClothesImage(int32 imageId) { return ms_clothesImageId != 0 && imageId == ms_clothesImageId; }
+#endif
 };

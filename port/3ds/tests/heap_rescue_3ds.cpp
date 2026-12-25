@@ -32,6 +32,8 @@ bool holdsLog;
 int unusedFiles;
 size_t fileBytes;
 int evictions;
+// In a broken-up heap no freed file leaves a block of any use before this many
+int evictionsBeforeRoom;
 int releases;
 bool allocateInsideEviction;
 
@@ -57,7 +59,7 @@ void Reset(size_t available)
     decoderRefuses = onWorker = holdsLog = allocateInsideEviction = false;
     unusedFiles = 0;
     fileBytes = 0;
-    allocations = evictions = releases = events = messages = flushes = sleeps = 0;
+    allocations = evictions = evictionsBeforeRoom = releases = events = messages = flushes = sleeps = 0;
     pollWhileSleeping = leaveAtMessage = false;
     lastEvent[0] = lastDetail[0] = lastMessage[0] = '\0';
     PortHeapGuardDue();
@@ -87,7 +89,7 @@ bool EvictOne(void *)
 extern "C" void *__wrap_malloc(size_t size)
 {
     allocations++;
-    if (size > freeBytes) {
+    if (size > freeBytes || evictions < evictionsBeforeRoom) {
         failedCount++;
         lastFailedBytes = size;
         return NULL;
@@ -183,7 +185,7 @@ void TestSuccessAfterFreeing()
     CHECK(strstr(lastDetail, "result=retry worked") != NULL);
     CHECK(PortHeapGuardDue() && !PortHeapGuardDue());
 
-    // Inside a conversion, unused files go until the request and its spare are covered
+    // Inside a conversion, unused files go one by one until the request finds room
     Reset(0);
     unusedFiles = 10;
     fileBytes = 100 * KIB;
@@ -191,9 +193,20 @@ void TestSuccessAfterFreeing()
         PortHeapEvictScope scope(EvictOne);
         CHECK(AllocateFor(200 * KIB, PORT_MEMORY_REQUIRED) == block);
     }
-    CHECK(allocations == 2 && evictions == 3 && releases == 1 && messages == 0);
-    // The reserve is taken back from what the eviction freed
-    CHECK(reserveBytes == 128 * KIB && strstr(lastDetail, "evicted=3 reserve=released") != NULL);
+    CHECK(allocations == 3 && evictions == 2 && releases == 1 && messages == 0);
+    // The reserve stays for a request that no file can help
+    CHECK(reserveBytes == 128 * KIB && strstr(lastDetail, "evicted=2 reserve=held") != NULL);
+
+    // With too few files the reserve comes last
+    Reset(0);
+    unusedFiles = 2;
+    fileBytes = 1;
+    {
+        PortHeapEvictScope scope(EvictOne);
+        CHECK(AllocateFor(4 * KIB, PORT_MEMORY_REQUIRED) == block);
+    }
+    CHECK(allocations == 4 && evictions == 2 && messages == 0);
+    CHECK(strstr(lastDetail, "evicted=2 reserve=released") != NULL);
 
     // Outside a conversion nothing is evicted
     Reset(0);
@@ -237,10 +250,10 @@ void TestAllowedToFail()
 
 void TestRequestedAgain()
 {
-    // A load keeps the reserve, tries twice and gives up without a message
+    // A load keeps the reserve and gives up without a message
     Reset(0);
     CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == NULL);
-    CHECK(allocations == 2 && reserveBytes != 0 && messages == 0);
+    CHECK(allocations == 1 && reserveBytes != 0 && messages == 0);
     CHECK(events == 1 && strstr(lastDetail, "evicted=0 reserve=held") != NULL);
     CHECK(strstr(lastDetail, "for=renderware") != NULL && strstr(lastDetail, "load given up") != NULL);
 
@@ -272,6 +285,76 @@ void TestRequestedAgain()
     freeBytes = 0;
     CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == block);
     CHECK(evictions == 2);
+}
+
+void TestBrokenUpHeap()
+{
+    // The first freed file is larger than the request, but only the tenth leaves one block
+    const uint32_t needs[] = {PORT_MEMORY_REQUIRED, PORT_MEMORY_RETRIED, PORT_MEMORY_NEW};
+    for (int i = 0; i < 3; i++) {
+        Reset(0);
+        unusedFiles = 20;
+        fileBytes = 1024 * KIB;
+        evictionsBeforeRoom = 10;
+        PortHeapEvictScope scope(EvictOne);
+        CHECK(AllocateFor(300 * KIB, needs[i]) == block);
+        CHECK(evictions == 10 && releases == 1 && messages == 0 && !PortHeapLoadShort());
+        CHECK(reserveBytes == 128 * KIB && strstr(lastDetail, "evicted=10 reserve=held") != NULL);
+    }
+
+    // A load gives up after 32 files, or when no file is left
+    Reset(0);
+    unusedFiles = 40;
+    fileBytes = 1024 * KIB;
+    evictionsBeforeRoom = 100;
+    PortHeapEvictScope scope(EvictOne);
+    CHECK(AllocateFor(300 * KIB, PORT_MEMORY_RETRIED) == NULL && PortHeapLoadShort());
+    CHECK(evictions == 32 && allocations == 33);
+    CHECK(AllocateFor(300 * KIB, PORT_MEMORY_RETRIED) == NULL);
+    CHECK(evictions == 40 && reserveBytes != 0 && messages == 0);
+}
+
+// The player's clothes: a whole model is built inside one required scope
+void TestModelBuild()
+{
+    Reset(0);
+    unusedFiles = 1;
+    fileBytes = 64 * KIB;
+    PortHeapEvictScope build(EvictOne);
+    PortHeapRequiredScope required(true);
+    CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == block && evictions == 1);
+
+    // An ordinary file converted meanwhile may fail, and only for itself
+    freeBytes = 0;
+    {
+        PortHeapEvictScope conversion(EvictOne);
+        PortHeapRequiredScope notRequired(true, false);
+        CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == NULL && PortHeapLoadShort());
+        CHECK(reserveBytes != 0);
+    }
+    // A file that the build needs may not, and gets the reserve
+    {
+        PortHeapEvictScope conversion(EvictOne);
+        PortHeapRequiredScope clothes(true, true);
+        CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == block);
+        CHECK(reserveBytes == 0);
+    }
+
+    // A copy that the game can do without evicts nothing and leaves the reserve
+    Reset(0);
+    unusedFiles = 10;
+    fileBytes = 64 * KIB;
+    {
+        PortHeapEvictScope copy(NULL);
+        CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == NULL);
+        CHECK(evictions == 0 && reserveBytes != 0 && messages == 0);
+    }
+
+    // The build itself is required again after both
+    CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == block && evictions == 1);
+    freeBytes = 0;
+    unusedFiles = 0;
+    CHECK(AllocateFor(4 * KIB, PORT_MEMORY_RETRIED) == block && reserveBytes == 0);
 }
 
 // One conversion as streaming runs it: a failed one asks whether the file may be requested again
@@ -433,6 +516,8 @@ int main(int argc, char **)
         TestSuccessAfterFreeing();
         TestAllowedToFail();
         TestRequestedAgain();
+        TestBrokenUpHeap();
+        TestModelBuild();
         TestShortageIsNoDamage();
         TestNoRecursion();
         TestWorkerWithoutMainThread();

@@ -1,15 +1,6 @@
 // Host unit tests for grass batching modes and default grouped selection
 #include <3ds.h>
 #include <citro3d.h>
-#ifndef GPU_TRIANGLE_STRIP
-typedef int GPU_Primitive_t;
-#define GPU_TRIANGLE_STRIP 1
-#endif
-#ifdef GTASA_3DS_HOST_STUB_CITRO3D_H
-typedef struct {
-    float c[4];
-} C3D_FVec;
-#endif
 
 #include <stddef.h>
 #include <stdio.h>

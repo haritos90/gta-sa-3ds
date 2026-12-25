@@ -1,0 +1,17 @@
+# Test input script: a new outfit finds no memory for its textures.
+# Use: emulator-run.py --until-control --hold 90 --capture-on 'fatal error failed'
+#      --hold-until 'fatal error failed' --input-script FILE
+# heapfill leaves 64 KiB before every frame, and the textures of the outfit
+# need blocks of 256 KiB, which freed files do not give. The game must end with
+# the memory message, without a single access to unmapped memory.
+0      name end
+5      endmission
+30     traffic 0
+50     warp 2490 -1668 0 13
+5000   heapfill 64 1
+6000   clothes torso tuxedo suit2
+6100   clothes legs suit1trblk2 suit1tr
+6200   clothes feet shoedressblk shoe
+6300   body 400 300
+6400   rebuild
+12000  quit

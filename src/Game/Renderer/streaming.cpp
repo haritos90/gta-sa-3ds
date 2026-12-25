@@ -100,6 +100,9 @@ void EmptyStreamingFunction3() // real name unknown: an empty function nothing c
 #include "../Animation/AnimManager.h"
 #include "../Buildings/Building.h"
 #include "../Buildings/IplStore.h"
+#ifdef PLATFORM_3DS
+#include "../Clothes/clothes.h"
+#endif
 #include "../Collision/ColStore.h"
 #include "../Control/gangwars.h"
 #include "../Control/pathfind.h"
@@ -1840,8 +1843,7 @@ static bool EvictLeastUsedModelForHeap(void *)
     return evicted;
 }
 
-// Remove one unused file while another is converted, leaving entities and their objects alone.
-static bool EvictUnusedFileForRescue(void *)
+bool CStreaming::EvictUnusedFileForRescue(void *)
 {
     gOnlyUnusedEvict = true;
     bool evicted = EvictLeastUsedModelForHeap(NULL);
@@ -1871,7 +1873,7 @@ static void GuardHeapHeadroom()
 
     bool wasPaused = gHeapCapturePaused;
     PortMemoryRecoverHeapHeadroom(&gHeapCapturePaused, EvictLeastUsedModelForHeap, ReleaseDeferredForMemory, NULL);
-    PortMemoryReserveRefill(EvictUnusedFileForRescue, ReleaseDeferredForMemory);
+    PortMemoryReserveRefill(CStreaming::EvictUnusedFileForRescue, ReleaseDeferredForMemory);
     if (gHeapCapturePaused != wasPaused)
     {
         PortGeoCacheSetCapturePaused(gHeapCapturePaused);
@@ -2042,6 +2044,8 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
     bool fail = false, rt;  // fail is unused (libGTASA's DWARF: const 0)
 #ifdef PLATFORM_3DS
     PortHeapEvictScope evictScope(EvictUnusedFileForRescue);
+    // The clothes builder uses its files without a check, so a load must not fail for memory.
+    PortHeapRequiredScope clothesScope(true, CClothes::IsClothesImage(pHasLoaded->GetCdImage()));
     uint32_t cachedCharge = 0;
 #endif
 
@@ -2083,10 +2087,10 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
                     uint64_t loadStartUs = PortStreamUs();
                     uint32_t heapBytes = 0;
                     uint32_t blockBytes = 0;
-                    bool ok = PortGeoCacheBuildAtomic(index, (const uint8_t *)pBuffer,
-                                                      (uint32_t)(size * CDSTREAM_SECTOR_SIZE), &heapBytes,
-                                                      &blockBytes);
-                    if (ok)
+                    PortGeoCacheBuild built = PortGeoCacheBuildAtomic(index, (const uint8_t *)pBuffer,
+                                                                      (uint32_t)(size * CDSTREAM_SECTOR_SIZE),
+                                                                      &heapBytes, &blockBytes);
+                    if (built == PORT_GEOCACHE_BUILT)
                     {
                         uint32_t loadUs = (uint32_t)(PortStreamUs() - loadStartUs);
                         cachedCharge = heapBytes + blockBytes;
@@ -2101,7 +2105,10 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
                         int origImg = 0;
                         uint32_t origSector = 0;
                         uint32_t origSectors = 0;
-                        if (PortGeoCacheFallback(index, &origImg, &origSector, &origSectors))
+                        // A shortage says nothing about the cached entry, which is read again later.
+                        if (built == PORT_GEOCACHE_NO_MEMORY)
+                            PortStreamShortageHold(&gShortage, index, CTimer::m_FrameCounter);
+                        else if (PortGeoCacheFallback(index, &origImg, &origSector, &origSectors))
                         {
                             ms_aInfoForModel[index].SetCdImage(origImg);
                             ms_aInfoForModel[index].SetCdPosnAndSize(origSector, origSectors);
@@ -2405,6 +2412,7 @@ bool CStreaming::FinishLoadingLargeFile(char *pBuffer, int32 index)
 
 #ifdef PLATFORM_3DS
     PortHeapEvictScope evictScope(EvictUnusedFileForRescue);
+    PortHeapRequiredScope clothesScope(true, CClothes::IsClothesImage(ms_aInfoForModel[index].GetCdImage()));
     // Snapshot dictionary states before a failed large-file conversion re-requests the model.
     if (index < RESOURCE_ID_TXD)
         gConvertStates = gDictionaryStateOf[index];
@@ -2669,7 +2677,7 @@ int32 CStreaming::GetNextFileOnCd(int32 cdPosn, bool bUsePriority)
                 continue;
             }
         }
-        if (gPerFrameRead && PortStreamShortageHeld(&gShortage, index, CTimer::m_FrameCounter))
+        if (PortStreamShortageHeld(&gShortage, index, CTimer::m_FrameCounter))
         {
             pRequest = pNextRequest;
             continue;
@@ -2920,7 +2928,7 @@ void CStreaming::RequestModelStream(int32 ch)
 #ifdef PLATFORM_3DS
         if (PortStreamPurgeShouldSkipRead(&gPurgeState, index, false))
             break;
-        if (gPerFrameRead && PortStreamShortageHeld(&gShortage, index, CTimer::m_FrameCounter))
+        if (PortStreamShortageHeld(&gShortage, index, CTimer::m_FrameCounter))
             break;
 #endif
 
@@ -3039,8 +3047,9 @@ bool CStreaming::ChannelLoading(int32 ch)
 // Resume incremental TXD loading; return false while textures remain, true when finished or failed.
 bool CStreaming::ContinueTxdParts(int32 ch, int32 slot)
 {
-    PortHeapEvictScope evictScope(EvictUnusedFileForRescue);
     int32 index = gPartsIndex;
+    PortHeapEvictScope evictScope(EvictUnusedFileForRescue);
+    PortHeapRequiredScope clothesScope(true, CClothes::IsClothesImage(ms_aInfoForModel[index].GetCdImage()));
     int32 txd = index - RESOURCE_ID_TXD;
     if (ms_aInfoForModel[index].GetStatus() != STRINFO_LOADING_LARGEFILE)
     {
@@ -3583,6 +3592,8 @@ void CStreaming::LoadAllRequestedModels(bool bPriorityRequestsOnly)
 #ifdef PLATFORM_3DS
     uint32 syncStart = PortStreamMs();
     int32 syncRequests = ms_numModelsRequested;
+    // Each file gets one try here, and the frame loop takes over those that find no memory.
+    PortStreamShortageReset(&gShortage);
 #endif
 
     FlushChannels();

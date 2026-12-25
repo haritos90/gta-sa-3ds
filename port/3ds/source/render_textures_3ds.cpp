@@ -1588,7 +1588,7 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
         if (level >= skip && (level - skip) < data->levels && size && data->allocated) {
             RwUInt32 dstLevel = level - skip;
             if (!pixels) {
-                pixels = (RwUInt8 *)malloc(size);
+                pixels = (RwUInt8 *)PortMemoryMalloc(size, PORT_MEMORY_RETRIED);
                 if (pixels)
                     PortMemoryRasterAlloc(size);
                 if (!pixels || RwStreamRead(stream, pixels, size) != size) {

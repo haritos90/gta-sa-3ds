@@ -23,12 +23,17 @@ void TestHold()
     }
     CHECK(!PortStreamShortageHeld(&state, 0, 100 + PORT_STREAM_SHORTAGE_FRAMES) && state.held == 0);
 
-    // A new failure starts the wait again without a second entry
+    // Files that fail later wait for what is left, and one failure more changes nothing
     PortStreamShortageHold(&state, 7, 200);
     PortStreamShortageHold(&state, 7, 210);
-    CHECK(state.held == 1 && PortStreamShortageHeld(&state, 7, 200 + PORT_STREAM_SHORTAGE_FRAMES));
+    PortStreamShortageHold(&state, 8, 210);
+    CHECK(state.held == 2 && PortStreamShortageHeld(&state, 7, 214) && PortStreamShortageHeld(&state, 8, 214));
+    CHECK(!PortStreamShortageHeld(&state, 8, 200 + PORT_STREAM_SHORTAGE_FRAMES) && state.held == 0);
+    // The next failure starts a whole wait
+    PortStreamShortageHold(&state, 8, 215);
+    CHECK(PortStreamShortageHeld(&state, 8, 229) && !PortStreamShortageHeld(&state, 7, 229));
     PortStreamShortageReset(&state);
-    CHECK(!PortStreamShortageHeld(&state, 7, 211));
+    CHECK(!PortStreamShortageHeld(&state, 8, 216));
 
     // The counter wraps, and a counter that starts again ends the wait
     PortStreamShortageHold(&state, 3, 0xfffffffeu);
@@ -38,20 +43,21 @@ void TestHold()
     CHECK(!PortStreamShortageHeld(&state, 3, 1) && state.held == 0);
 }
 
-void TestFullTable()
+void TestManyFiles()
 {
+    // However many files fail in one frame, each of them waits
     static PortStreamShortage state;
-    const int files = (int)PORT_STREAM_SHORTAGE_FILES;
-    for (int i = 0; i < files; i++)
-        PortStreamShortageHold(&state, 1000 + i, 50);
-    for (int i = 0; i < files; i++)
-        if (i != 4)
-            PortStreamShortageHold(&state, 1000 + i, 52);
-    PortStreamShortageHold(&state, 5000, 53);
-    // The file that has waited longest may be read again early
-    CHECK(state.held == PORT_STREAM_SHORTAGE_FILES && PortStreamShortageHeld(&state, 5000, 53));
-    for (int i = 0; i < files; i++)
-        CHECK(PortStreamShortageHeld(&state, 1000 + i, 53) == (i != 4));
+    for (int i = 0; i < PORT_STREAM_SHORTAGE_FILES; i += 3)
+        PortStreamShortageHold(&state, i, 50);
+    for (int i = 0; i < PORT_STREAM_SHORTAGE_FILES; i++)
+        CHECK(PortStreamShortageHeld(&state, i, 64) == (i % 3 == 0));
+
+    // An index outside the resources is neither held nor written
+    PortStreamShortageHold(&state, -1, 50);
+    PortStreamShortageHold(&state, PORT_STREAM_SHORTAGE_FILES, 50);
+    CHECK(!PortStreamShortageHeld(&state, -1, 50));
+    CHECK(!PortStreamShortageHeld(&state, PORT_STREAM_SHORTAGE_FILES, 50));
+    CHECK(state.held == (PORT_STREAM_SHORTAGE_FILES + 2) / 3);
 }
 
 void TestRetry()
@@ -95,7 +101,7 @@ void TestNewGame()
 int main()
 {
     TestHold();
-    TestFullTable();
+    TestManyFiles();
     TestRetry();
     TestNewGame();
     if (failures) {

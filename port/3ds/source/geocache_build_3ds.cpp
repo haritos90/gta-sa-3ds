@@ -246,7 +246,7 @@ bool BuildCachedEffects(RpGeometry *pGeom, const GeoCache::EntryView &view, uint
         return false;
 
     uint32_t allocBytes = (uint32_t)(sizeof(uint32) + count * sizeof(C2dEffect));
-    void *pBuffer = CMemoryMgr::Malloc(allocBytes, MEMORY_MAY_FAIL);
+    void *pBuffer = CMemoryMgr::Malloc(allocBytes, PORT_MEMORY_RETRIED);
     if (!pBuffer)
         return false;
     memset(pBuffer, 0, allocBytes);
@@ -369,7 +369,7 @@ bool BuildCachedEffects(RpGeometry *pGeom, const GeoCache::EntryView &view, uint
             fx.attr.rs.rotZ = rec.attr.roadsign.rotZ;
             fx.attr.rs.flags = rec.attr.roadsign.flags;
             if (rec.attr.roadsign.hasText) {
-                char *text = (char *)CMemoryMgr::Malloc(sizeof(rec.attr.roadsign.text), MEMORY_MAY_FAIL);
+                char *text = (char *)CMemoryMgr::Malloc(sizeof(rec.attr.roadsign.text), PORT_MEMORY_RETRIED);
                 if (!text)
                     goto fail;
                 memcpy(text, rec.attr.roadsign.text, sizeof(rec.attr.roadsign.text));
@@ -628,34 +628,34 @@ void CaptureAtomicGeoCache(const RxPipelineNode *self, RpAtomic *atomic, RpGeome
 
 }  // namespace PortPipeInternal
 
-bool PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t bufferBytes, uint32_t *outHeapBytes,
-                             uint32_t *outBlockBytes)
+PortGeoCacheBuild PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t bufferBytes,
+                                          uint32_t *outHeapBytes, uint32_t *outBlockBytes)
 {
     uint32_t nativeBytes = 0;
     uint32_t nativeCrc = 0;
     if (!buffer || bufferBytes < GeoCache::ENTRY_HEADER_BYTES ||
         !PortGeoCacheGetEntryMeta(modelIndex, &nativeBytes, &nativeCrc))
-        return false;
+        return PORT_GEOCACHE_DAMAGED;
     if (nativeBytes < GeoCache::ENTRY_HEADER_BYTES || nativeBytes > bufferBytes)
-        return false;
+        return PORT_GEOCACHE_DAMAGED;
 
     CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(modelIndex);
     if (!pModelInfo || pModelInfo->GetRwModelType() != rpATOMIC)
-        return false;
+        return PORT_GEOCACHE_DAMAGED;
     CAtomicModelInfo *pAtomicModelInfo = pModelInfo->AsAtomicModelInfoPtr();
     if (!pAtomicModelInfo || pAtomicModelInfo->GetIsUpgrade() || pModelInfo->AsDamageAtomicModelInfoPtr() != NULL)
-        return false;
+        return PORT_GEOCACHE_DAMAGED;
 
     if (TexCache::Crc32(0, buffer, nativeBytes) != nativeCrc)
-        return false;
+        return PORT_GEOCACHE_DAMAGED;
 
     GeoCache::EntryView view;
     if (GeoCache::ParseEntry(buffer, nativeBytes, &view) != GeoCache::REASON_OK)
-        return false;
+        return PORT_GEOCACHE_DAMAGED;
     const GeoCache::EntryInfo &info = view.info;
     if (info.vertexCount == 0 || info.vertexCount > GeoCache::MAX_VERTICES || info.indexCount == 0 ||
         view.groupCount == 0 || view.groupCount > GeoCache::MAX_GROUPS)
-        return false;
+        return PORT_GEOCACHE_DAMAGED;
 
     int vertexLayout = 0;
     if (info.flags & GeoCache::ENTRY_PACKED) {
@@ -664,30 +664,31 @@ bool PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t buf
         else if (info.vertexStride == 20)
             vertexLayout = PORT_WORLD_LAYOUT_PACKED_20;
         else
-            return false;
+            return PORT_GEOCACHE_DAMAGED;
     } else {
         if (info.vertexStride == 32)
             vertexLayout = PORT_WORLD_LAYOUT_FLOAT_5;
         else
-            return false;
+            return PORT_GEOCACHE_DAMAGED;
     }
     uint32_t expectedStride = 0;
     PortWorldLayoutBuffer(vertexLayout, NULL, NULL, &expectedStride, NULL);
     if (expectedStride != info.vertexStride)
-        return false;
+        return PORT_GEOCACHE_DAMAGED;
 
     uint64_t expectedVertBytes = (uint64_t)info.vertexCount * info.vertexStride;
     uint64_t expectedBlockBytes = expectedVertBytes + (uint64_t)info.indexCount * sizeof(RwUInt16);
     if (expectedBlockBytes != view.blockBytes)
-        return false;
+        return PORT_GEOCACHE_DAMAGED;
 
     GeoCache::Group stackGroups[32];
     GeoCache::Group *heapGroups = NULL;
     GeoCache::Group *groups = stackGroups;
     if (view.groupCount > 32) {
-        heapGroups = (GeoCache::Group *)malloc((size_t)view.groupCount * sizeof(GeoCache::Group));
+        heapGroups = (GeoCache::Group *)PortMemoryMalloc((size_t)view.groupCount * sizeof(GeoCache::Group),
+                                                         PORT_MEMORY_RETRIED);
         if (!heapGroups)
-            return false;
+            return PORT_GEOCACHE_NO_MEMORY;
         groups = heapGroups;
     }
 
@@ -698,19 +699,19 @@ bool PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t buf
         const GeoCache::Group &grp = groups[g];
         if (grp.indexCount == 0 || (uint64_t)grp.firstIndex + grp.indexCount > info.indexCount) {
             free(heapGroups);
-            return false;
+            return PORT_GEOCACHE_DAMAGED;
         }
         GPU_Primitive_t gpuPrim = GPU_TRIANGLES;
         RwUInt32 meshFlag = 0;
         if (!MapCachedPrimitive(grp.primitive, &gpuPrim, &meshFlag)) {
             free(heapGroups);
-            return false;
+            return PORT_GEOCACHE_DAMAGED;
         }
         if (g == 0)
             headerMeshFlags = meshFlag;
         else if (meshFlag != headerMeshFlags) {
             free(heapGroups);
-            return false;
+            return PORT_GEOCACHE_DAMAGED;
         }
         if (gpuPrim == GPU_TRIANGLES)
             totalTriangles += (RwInt32)(grp.indexCount / 3);
@@ -720,23 +721,24 @@ bool PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t buf
 
     if (view.effectCount > 0 && g2dEffectPluginOffset <= 0) {
         free(heapGroups);
-        return false;
+        return PORT_GEOCACHE_DAMAGED;
     }
     for (uint32_t e = 0; e < view.effectCount; e++) {
         GeoCache::EffectRecord rec;
         if (GeoCache::ReadEffect(view, e, &rec) != GeoCache::REASON_OK || !ValidCachedEffectType(rec.type)) {
             free(heapGroups);
-            return false;
+            return PORT_GEOCACHE_DAMAGED;
         }
     }
 
+    // The entry is checked by now, so only a lack of memory can stop the build.
     RwUInt8 *storage = (RwUInt8 *)linearAlloc(view.blockBytes);
     if (!storage && PortRenderReleaseDeferred())
         storage = (RwUInt8 *)linearAlloc(view.blockBytes);
     if (!storage) {
         PortMemoryLinearShortfall(view.blockBytes);
         free(heapGroups);
-        return false;
+        return PORT_GEOCACHE_NO_MEMORY;
     }
     memcpy(storage, view.block, view.blockBytes);
     PortGpuFlush(storage, view.blockBytes);
@@ -746,7 +748,7 @@ bool PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t buf
     if (!pGeom) {
         linearFree(storage);
         free(heapGroups);
-        return false;
+        return PORT_GEOCACHE_NO_MEMORY;
     }
     pGeom->numVertices = (RwInt32)info.vertexCount;
     pGeom->numTriangles = totalTriangles;
@@ -765,7 +767,7 @@ bool PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t buf
             RpGeometryDestroy(pGeom);
             linearFree(storage);
             free(heapGroups);
-            return false;
+            return PORT_GEOCACHE_NO_MEMORY;
         }
         mat->color.red = grp.color[0];
         mat->color.green = grp.color[1];
@@ -782,7 +784,7 @@ bool PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t buf
             RpGeometryDestroy(pGeom);
             linearFree(storage);
             free(heapGroups);
-            return false;
+            return PORT_GEOCACHE_NO_MEMORY;
         }
     }
 
@@ -792,7 +794,7 @@ bool PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t buf
         RpGeometryDestroy(pGeom);
         linearFree(storage);
         free(heapGroups);
-        return false;
+        return PORT_GEOCACHE_NO_MEMORY;
     }
     RwUInt16 serial = (RwUInt16)_rpMeshGetNextSerialNumber();
     if (serial == 0)
@@ -817,7 +819,7 @@ bool PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t buf
         RpGeometryDestroy(pGeom);
         linearFree(storage);
         free(heapGroups);
-        return false;
+        return PORT_GEOCACHE_NO_MEMORY;
     }
 
     RpAtomic *pAtomic = RpAtomicCreate();
@@ -836,7 +838,7 @@ bool PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t buf
         RpGeometryDestroy(pGeom);
         linearFree(storage);
         free(heapGroups);
-        return false;
+        return PORT_GEOCACHE_NO_MEMORY;
     }
 
     GeometryInstance *inst = (GeometryInstance *)(entry + 1);
@@ -901,5 +903,5 @@ bool PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t buf
         *outHeapBytes = heapBytes;
     if (outBlockBytes)
         *outBlockBytes = view.blockBytes;
-    return true;
+    return PORT_GEOCACHE_BUILT;
 }

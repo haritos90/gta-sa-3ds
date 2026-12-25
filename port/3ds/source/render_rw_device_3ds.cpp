@@ -1121,7 +1121,7 @@ RwBool RasterLock(void *pixelsOut, void *rasterIn, RwInt32 access)
             PortDiagFailure("texture lock cap", NULL, 0);
             return FALSE;
         }
-        data->pixels = (RwUInt8 *)malloc(bytes);
+        data->pixels = (RwUInt8 *)PortMemoryMalloc(bytes, PORT_MEMORY_RETRIED);
         if (!data->pixels)
             return FALSE;
         data->pixelBytes = bytes;

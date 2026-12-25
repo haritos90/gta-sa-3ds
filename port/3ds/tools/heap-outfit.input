@@ -1,0 +1,62 @@
+# Test input script: the player changes clothes while the heap is nearly full.
+# Use: emulator-run.py --until-control --hold 120 --hold-until 'clean exit'
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
+# The green outfit is built and stored first. Then heapfill leaves little
+# memory before every frame:
+# - cut: other models under the same textures, with 64 KiB left, so the files
+#   and the model itself need memory from unused files
+# - grove2: the first outfit from the outfit cache, with 704 KiB left, which
+#   its stored copy takes almost whole
+# - rich: other textures, with 1152 KiB left, since blending holds several
+#   blocks of 256 KiB at once
+# - cut2: the models of cut again, after heapfree
+# A "memory short" line must appear at cut and say "retry worked", and the
+# player cache lines a hit for grove2. The clothes at cut must look as at cut2,
+# and those at grove2 as at grove. A missing or black part, a crash or the
+# memory message is a failure.
+0      name dress
+5      endmission
+10     time 12:00
+20     weather 1
+30     traffic 0
+40     top2d 0
+50     warp 2490 -1668 0 13
+2500   - 0 -156           # turn round to the camera
+2900   -
+4500   clothes torso hoodyagreen hoodya
+4600   clothes legs denimsgang jeans
+4700   clothes feet sneakerbincgang sneaker
+4800   clothes hat bandgang bandana
+4900   rebuild
+7500   snap grove
+8000   heapfill 64 1
+9000   clothes torso hoodyagreen tshirt
+9100   clothes legs denimsgang tracktr
+9200   clothes feet sneakerbincgang shoe
+9300   rebuild
+11500  snap cut
+12000  heapfree
+12100  heapfill 704 1
+13000  clothes torso hoodyagreen hoodya
+13100  clothes legs denimsgang jeans
+13200  clothes feet sneakerbincgang sneaker
+13300  rebuild
+15500  snap grove2
+16000  heapfree
+16100  heapfill 1152 1
+17000  clothes torso tuxedo suit2
+17100  clothes legs suit1trblk2 suit1tr
+17200  clothes feet shoedressblk shoe
+17300  clothes hat - -
+17400  body 400 300
+17500  rebuild
+19500  snap rich
+20000  heapfree
+20500  clothes torso hoodyagreen tshirt
+20600  clothes legs denimsgang tracktr
+20700  clothes feet sneakerbincgang shoe
+20800  clothes hat bandgang bandana
+20900  body 200 50
+21000  rebuild
+23000  snap cut2
+25500  quit

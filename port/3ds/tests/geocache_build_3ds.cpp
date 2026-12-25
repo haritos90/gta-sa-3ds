@@ -1,0 +1,341 @@
+// Host test of a model built from its cache entry: a lack of memory is told from a damaged entry
+#include "ModelInfo/AtomicModelInfo.h"
+#include "ModelInfo/ModelInfo.h"
+#include "Renderer/2dEffect.h"
+#include "RwStuff/MemoryMgr.h"
+#include "RwStuff/TxdStore.h"
+#include "RwStuff/VisibilityPlugins.h"
+
+#include "geocache.h"
+#include "geocache_3ds.h"
+#include "memory_3ds.h"
+#include "rw_resources_3ds.h"
+#include "texcache.h"
+
+#include <3ds.h>
+#include <rpmatfx.h>
+#include <rpworld.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace {
+
+int failures;
+#define CHECK(condition) do { if (!(condition)) { printf("FAIL line %d: %s\n", __LINE__, #condition); failures++; } } while (0)
+
+const int MODEL = 1000;
+// More groups than the build keeps on the stack
+const int GROUPS = 40;
+const int VERTICES = 3 * GROUPS;
+const int EFFECTS = 3;
+
+// Allocations of one build, and the first one that fails; 0 fails none
+int allocations;
+int failFrom;
+bool failOnce;
+int liveBlocks;
+// Requests that the rescue may not answer with freed files
+int optionalRequests;
+
+bool Refused()
+{
+    allocations++;
+    return failFrom && (failOnce ? allocations == failFrom : allocations >= failFrom);
+}
+
+void *Take(size_t bytes)
+{
+    if (Refused())
+        return NULL;
+    liveBlocks++;
+    return calloc(1, bytes);
+}
+
+void Give(void *memory)
+{
+    if (memory)
+        liveBlocks--;
+    free(memory);
+}
+
+uint32_t entryBytes;
+uint32_t entryCrc;
+RpAtomic *builtAtomic;
+
+struct GeometryWithEffects {
+    RpGeometry geometry;
+    void *effects;
+    int references;
+};
+
+}  // namespace
+
+int g2dEffectPluginOffset = sizeof(RpGeometry);
+int g_BreakablePlugin;
+
+void *PortMemoryMalloc(size_t size, uint32_t need)
+{
+    optionalRequests += need == PORT_MEMORY_OPTIONAL;
+    // The build gives this block back with free
+    return Refused() ? NULL : malloc(size);
+}
+void *CMemoryMgr::Malloc(size_t size, uint32 need)
+{
+    optionalRequests += need == PORT_MEMORY_OPTIONAL;
+    return Take(size);
+}
+void CMemoryMgr::Free(void *memory) { Give(memory); }
+
+extern "C" {
+void *linearAlloc(size_t size) { return Take(size); }
+void linearFree(void *memory) { Give(memory); }
+u32 osConvertVirtToPhys(const void *) { return 1; }
+u64 svcGetSystemTick() { return 0; }
+void PortMemoryLinearShortfall(size_t) {}
+
+RpGeometry *RpGeometryCreate(RwInt32, RwInt32, RwUInt32)
+{
+    // The morph target follows the geometry, as RenderWare lays it out
+    char *memory = (char *)Take(sizeof(GeometryWithEffects) + sizeof(RpMorphTarget));
+    if (!memory)
+        return NULL;
+    GeometryWithEffects *created = (GeometryWithEffects *)memory;
+    created->references = 1;
+    created->geometry.morphTarget = (RpMorphTarget *)(memory + sizeof(GeometryWithEffects));
+    return &created->geometry;
+}
+RwBool RpGeometryDestroy(RpGeometry *geometry)
+{
+    GeometryWithEffects *created = (GeometryWithEffects *)geometry;
+    if (--created->references)
+        return TRUE;
+    for (int i = 0; i < geometry->matList.numMaterials; i++)
+        Give(geometry->matList.materials[i]);
+    Give(geometry->matList.materials);
+    Give(geometry->mesh);
+    if (created->effects) {
+        uint32 count = *(uint32 *)created->effects;
+        C2dEffect *effects = (C2dEffect *)((uint32 *)created->effects + 1);
+        for (uint32 i = 0; i < count; i++)
+            effects[i].Shutdown();
+        CMemoryMgr::Free(created->effects);
+    }
+    Give(geometry->repEntry);
+    Give(created);
+    return TRUE;
+}
+RpMaterial *RpMaterialCreate(void)
+{
+    RpMaterial *material = (RpMaterial *)Take(sizeof(RpMaterial));
+    if (material)
+        material->refCount = 1;
+    return material;
+}
+RwBool RpMaterialDestroy(RpMaterial *material)
+{
+    if (!--material->refCount)
+        Give(material);
+    return TRUE;
+}
+RwInt32 _rpMaterialListAppendMaterial(RpMaterialList *list, RpMaterial *material)
+{
+    if (list->numMaterials == list->space) {
+        RpMaterial **materials = (RpMaterial **)Take((list->space + 20) * sizeof(RpMaterial *));
+        if (!materials)
+            return -1;
+        for (int i = 0; i < list->numMaterials; i++)
+            materials[i] = list->materials[i];
+        Give(list->materials);
+        list->materials = materials;
+        list->space += 20;
+    }
+    material->refCount++;
+    list->materials[list->numMaterials] = material;
+    return list->numMaterials++;
+}
+RpMeshHeader *_rpMeshHeaderCreate(RwUInt32 size) { return (RpMeshHeader *)Take(size); }
+RwInt16 _rpMeshGetNextSerialNumber(void) { return 1; }
+RpAtomic *RpAtomicCreate(void) { return (RpAtomic *)Take(sizeof(RpAtomic)); }
+RwBool RpAtomicDestroy(RpAtomic *atomic)
+{
+    if (atomic->geometry)
+        RpGeometryDestroy(atomic->geometry);
+    Give(atomic);
+    return TRUE;
+}
+RpAtomic *RpAtomicSetGeometry(RpAtomic *atomic, RpGeometry *geometry, RwUInt32)
+{
+    ((GeometryWithEffects *)geometry)->references++;
+    atomic->geometry = geometry;
+    return atomic;
+}
+RpAtomic *RpAtomicSetFrame(RpAtomic *atomic, RwFrame *frame)
+{
+    atomic->object.object.parent = frame;
+    return atomic;
+}
+RwFrame *RwFrameCreate(void) { return (RwFrame *)Take(sizeof(RwFrame)); }
+RwBool RwFrameDestroy(RwFrame *frame)
+{
+    Give(frame);
+    return TRUE;
+}
+RwTexture *RwTextureRead(const RwChar *, const RwChar *) { return NULL; }
+RwBool RwTextureDestroy(RwTexture *) { return TRUE; }
+RwResEntry *PortRwResourcesAllocatePinnedResEntry(void *, RwResEntry **ownerRef, RwInt32 size, RwResEntryDestroyNotify)
+{
+    *ownerRef = (RwResEntry *)Take(sizeof(RwResEntry) + size);
+    return *ownerRef;
+}
+RpMatFXMaterialFlags RpMatFXMaterialGetEffects(const RpMaterial *) { return rpMATFXEFFECTNULL; }
+RwBool RpMatFXAtomicQueryEffects(RpAtomic *) { return FALSE; }
+RwBool RpMaterialUVAnimExists(const RpMaterial *) { return FALSE; }
+}
+
+namespace PortPipeInternal {
+void DestroyInstance(RwResEntry *) {}
+}
+RwUInt32 GetPipelineID(RpAtomic *) { return 0; }
+void SetPipelineID(RpAtomic *, RwUInt32) {}
+void PortGpuFlush(const void *, size_t) {}
+bool PortRenderReleaseDeferred() { return false; }
+void PortRenderGeometryAlloc(size_t) {}
+void PortPipeMarkGeoCacheNightColours(RpGeometry *) {}
+void PortGeoCacheEnqueue(int, TexCache::Buffer *) {}
+void PortGeoCacheFreeBuffer(TexCache::Buffer *) {}
+TexCache::Buffer *PortGeoCacheAllocBuffer() { return NULL; }
+void PortGeoCacheExcludeModel(int) {}
+void PortGeoCacheRecordMainUs(uint32_t) {}
+bool PortGeoCacheShouldCapture(int) { return false; }
+bool PortGeoCacheHasAlphaOverride(const void *) { return false; }
+uint32_t PortGeoCacheEffectiveGeometryFlags(const void *, uint32_t flags) { return flags; }
+uint8_t PortGeoCacheEffectiveMaterialAlpha(const void *, int, uint8_t alpha) { return alpha; }
+bool PortGeoCacheGetEntryMeta(int model, uint32_t *bytes, uint32_t *crc)
+{
+    *bytes = entryBytes;
+    *crc = entryCrc;
+    return model == MODEL;
+}
+
+int32 CTxdStore::FindTxdSlot(const char *) { return -1; }
+void CTxdStore::PushCurrentTxd() {}
+void CTxdStore::PopCurrentTxd() {}
+void CTxdStore::SetCurrentTxd(int32) {}
+int32 CVisibilityPlugins::GetModelInfoIndex(RpAtomic *) { return MODEL; }
+void CVisibilityPlugins::SetModelInfoIndex(RpAtomic *, int32) {}
+void CVisibilityPlugins::SetAtomicRenderCallback(RpAtomic *, RpAtomic *(*)(RpAtomic *)) {}
+CBaseModelInfo *CModelInfo::ms_modelInfoPtrs[NUM_MODEL_INFOS];
+CBaseModelInfo::CBaseModelInfo() : m_flags(0) {}
+void CBaseModelInfo::Init() {}
+void CBaseModelInfo::Shutdown() {}
+void CAtomicModelInfo::Init() {}
+RwObject *CAtomicModelInfo::CreateInstance() { return NULL; }
+RwObject *CAtomicModelInfo::CreateInstance(RwMatrix *) { return NULL; }
+void CAtomicModelInfo::DeleteRwObject() {}
+void CAtomicModelInfo::SetAtomic(RpAtomic *atomic) { builtAtomic = atomic; }
+void CModelInfo::Initialise()
+{
+    static CAtomicModelInfo model;
+    ms_modelInfoPtrs[MODEL] = &model;
+}
+
+namespace {
+
+bool MakeEntry(TexCache::Buffer *entry)
+{
+    static GeoCache::Group groups[GROUPS];
+    static float vertices[VERTICES * 8];
+    static uint16_t indices[VERTICES];
+    GeoCache::EntryInfo info;
+    memset(&info, 0, sizeof(info));
+    info.vertexCount = VERTICES;
+    info.vertexStride = 32;
+    info.indexCount = VERTICES;
+    info.sphere[3] = 1.0f;
+    for (int i = 0; i < GROUPS; i++) {
+        groups[i].firstIndex = 3 * i;
+        groups[i].indexCount = 3;
+        groups[i].color[3] = 255;
+    }
+    for (int i = 0; i < VERTICES; i++)
+        indices[i] = (uint16_t)i;
+
+    // Two road signs, whose text is a block of its own, behind a light
+    GeoCache::EffectRecord records[EFFECTS];
+    memset(records, 0, sizeof(records));
+    records[0].type = GeoCache::EFFECT_LIGHT;
+    for (int i = 1; i < EFFECTS; i++) {
+        records[i].type = GeoCache::EFFECT_ROADSIGN;
+        records[i].attr.roadsign.hasText = 1;
+    }
+    uint8_t effects[EFFECTS * GeoCache::EFFECT_RECORD_BYTES];
+    for (int i = 0; i < EFFECTS; i++) {
+        if (!GeoCache::WriteEffect(records[i], effects + i * GeoCache::EFFECT_RECORD_BYTES))
+            return false;
+    }
+    return GeoCache::BuildEntry(info, groups, GROUPS, effects, sizeof(effects), EFFECTS, vertices, indices, entry) ==
+           GeoCache::REASON_OK;
+}
+
+PortGeoCacheBuild Build(const uint8_t *data)
+{
+    allocations = 0;
+    builtAtomic = NULL;
+    uint32_t heapBytes = 0;
+    uint32_t blockBytes = 0;
+    return PortGeoCacheBuildAtomic(MODEL, data, entryBytes, &heapBytes, &blockBytes);
+}
+
+void Drop()
+{
+    void *storage = NULL;
+    // The instance behind the resource entry starts with the address of its linear block
+    memcpy(&storage, builtAtomic->geometry->repEntry + 1, sizeof(storage));
+    RwFrameDestroy((RwFrame *)builtAtomic->object.object.parent);
+    RpAtomicDestroy(builtAtomic);
+    linearFree(storage);
+}
+
+}  // namespace
+
+int main()
+{
+    CModelInfo::Initialise();
+    TexCache::Buffer entry;
+    CHECK(MakeEntry(&entry));
+    entryBytes = (uint32_t)entry.Size();
+    entryCrc = TexCache::Crc32(0, entry.Data(), entryBytes);
+
+    CHECK(Build(entry.Data()) == PORT_GEOCACHE_BUILT && builtAtomic);
+    int needed = allocations;
+    CHECK(needed > GROUPS && optionalRequests == 0);
+    Drop();
+    CHECK(liveBlocks == 0);
+
+    // Whichever allocation fails, alone or with all that follow, the entry is sound and nothing stays behind
+    for (int once = 0; once < 2; once++) {
+        failOnce = once != 0;
+        for (failFrom = 1; failFrom <= needed; failFrom++) {
+            CHECK(Build(entry.Data()) == PORT_GEOCACHE_NO_MEMORY && !builtAtomic);
+            CHECK(liveBlocks == 0);
+        }
+    }
+
+    // A damaged entry is found before anything is allocated, also when memory is short
+    for (failFrom = 0; failFrom < 2; failFrom++) {
+        entry.Data()[entryBytes / 2] ^= 1;
+        CHECK(Build(entry.Data()) == PORT_GEOCACHE_DAMAGED && allocations == 0);
+        entry.Data()[entryBytes / 2] ^= 1;
+        entryBytes--;
+        CHECK(Build(entry.Data()) == PORT_GEOCACHE_DAMAGED && allocations == 0);
+        entryBytes++;
+    }
+
+    if (failures) {
+        printf("%d checks failed\n", failures);
+        return 1;
+    }
+    printf("all cached model build checks passed, %d allocations\n", needed);
+    return 0;
+}
