@@ -136,3 +136,9 @@ public:
 
 // defined in AudioEngine.cpp
 extern "C" CAudioEngine AudioEngine;
+
+#ifdef PLATFORM_3DS
+// Reads the system's requests inside a wait for the stream thread:
+// - true once the game is closing, when that thread has ended and the wait must end too
+bool AudioWaitShouldAbort();
+#endif

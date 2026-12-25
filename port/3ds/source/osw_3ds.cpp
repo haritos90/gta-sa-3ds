@@ -1439,6 +1439,9 @@ int main(int argc, char **argv)
         FrontEndMenuManager.m_WantsToRestartGame = false;
     }
 
+    // A close that was found inside a frame, by a wait for sounds, has not named its reason yet.
+    if (!exitReason && PortSuspendExiting())
+        PortRequestExit("Home");
     PortFrontendStoreGyroBias();
     // Write what the menu still held when the game was left from inside it.
     UserSettingsSave();

@@ -220,12 +220,13 @@ bool CTxdStore::LoadTxd(int32 index, const char *pFilename)
     pStream = NULL;
     for (int attempt = 0; attempt < MAX_OPEN_RETRIES; attempt++)
     {
-        if (PortSuspendExiting())
-            return false;
         // Open pre-converted texture dictionaries from the 3DS cache instead of raw TXDs.
         pStream = PortTexCacheOpenTxd(path);
         if (pStream != NULL)
             break;
+        // The frame that finds the exit still draws, so only the further tries end here.
+        if (PortSuspendExiting())
+            return false;
 #ifdef __3DS__
         if (!PortSuspendPumpApt())
         {

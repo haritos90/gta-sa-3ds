@@ -34,6 +34,7 @@
 #include "../Control/replay.h"
 #ifdef PLATFORM_3DS
 #include "audio_stats_3ds.h"
+#include "suspend_3ds.h"
 #else
 #define PORT_AUDIO_WAIT_BEGIN(name)
 #define PORT_AUDIO_WAIT_END(name, place)
@@ -340,11 +341,19 @@ void CAERadioTrackManager::Service(int TrackPlayTime)
             PORT_AUDIO_WAIT_BEGIN(wait);
             while (IsRadioOn())
             {
+#ifdef PLATFORM_3DS
+                if (AudioWaitShouldAbort())
+                    break;
+#endif
                 Service(AEAudioHardware.GetTrackPlayTime());
                 AEAudioHardware.Service();
                 Sleep(1);
             }
             PORT_AUDIO_WAIT_END(wait, PORT_AUDIO_WAIT_USER_SKIP);
+#ifdef PLATFORM_3DS
+            if (RsGlobal.quit || PortSuspendExiting())
+                return;
+#endif
             StartRadio(m_ActiveSettings.StationID, m_ActiveSettings.BassSetting, m_ActiveSettings.BassFactor, true);
         }
 

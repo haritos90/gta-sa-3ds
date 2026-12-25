@@ -246,12 +246,12 @@ target_include_directories(beat_cache_3ds_test PRIVATE ../include ../../linux/in
                            ../../../src/RenderWare/include)
 add_test(NAME beat_cache_3ds COMMAND beat_cache_3ds_test)
 
-# Test that a parent dictionary's reference count is even after failed and cancelled loads
+# Test that a parent dictionary's reference count is even after failed and cancelled loads, and loads during a close
 add_executable(txd_parent_3ds_test
   txd_parent_3ds.cpp
   ../../../src/Game/RwStuff/TxdStore.cpp)
 target_compile_features(txd_parent_3ds_test PRIVATE cxx_std_14)
-target_compile_definitions(txd_parent_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
+target_compile_definitions(txd_parent_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM GTASA_3DS_SUSPEND_TEST)
 target_compile_options(txd_parent_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")

@@ -10,6 +10,7 @@
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 #ifdef PLATFORM_3DS
+#include "AudioEngine.h"
 #include "audio_stats_3ds.h"
 #else
 #define PORT_AUDIO_WAIT_BEGIN(name)
@@ -222,6 +223,10 @@ void CAECutsceneTrackManager::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitFor
         PORT_AUDIO_WAIT_BEGIN(wait);
         while (m_nCutsceneStatus != CUTSCENE_READY_TO_PLAY)
         {
+#ifdef PLATFORM_3DS
+            if (AudioWaitShouldAbort())
+                break;
+#endif
             Service(AEAudioHardware.GetTrackPlayTime());
             AEAudioHardware.Service();
             // A fix of PC's own bug (#4427): if the stream thread couldn't open this track (its pack missing), it
