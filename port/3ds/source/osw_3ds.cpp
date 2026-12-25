@@ -1445,7 +1445,7 @@ int main(int argc, char **argv)
     PortGyroShutdown();
     PortUpdateShutdown();
     // Finish any pending asynchronous player cache write before releasing memory.
-    PortPlayerCacheFlush();
+    PortPlayerCacheShutdown();
     // Remove test fixture lights from the scene before world teardown.
     PortTestHarnessShutdown();
 #ifdef GTASA_3DS_PED_ROOT_CHECK

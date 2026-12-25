@@ -22,6 +22,7 @@
 #include "ModelInfo/ModelInfo.h"
 #include "Pipes/MBR/CustomPipelinesCommon.h"
 #include "Renderer/2DEffect.h"
+#include "Renderer/MissingAssets.h"
 #include "RwStuff/MemoryMgr.h"
 #include "RwStuff/PipelinePlugin.h"
 #include "RwStuff/TxdStore.h"
@@ -461,6 +462,9 @@ void CaptureAtomicGeoCache(const RxPipelineNode *self, RpAtomic *atomic, RpGeome
         PortGeoCacheExcludeModel(modelIndex);
         return;
     }
+    // Short of memory now, the model is captured on a later load that has its night colours.
+    if (PortPipeNightColoursLost(geometry))
+        return;
     const MeshInstance *meshes = (const MeshInstance *)(instance + 1);
     uint32_t totalIndices = 0;
     for (RwUInt16 g = 0; g < instance->numMeshes; g++) {
@@ -472,6 +476,9 @@ void CaptureAtomicGeoCache(const RxPipelineNode *self, RpAtomic *atomic, RpGeome
             PortGeoCacheExcludeModel(modelIndex);
             return;
         }
+        // A stand-in lasts until its file loads again, so the model stays open for capture.
+        if (mat->texture && MissingAssetsIsStandIn(mat->texture->name))
+            return;
         totalIndices += meshes[g].numIndices;
     }
     uint32_t effectCount = RpGeometryGetNum2dEffects(geometry);
@@ -697,7 +704,8 @@ PortGeoCacheBuild PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer,
     for (uint32_t g = 0; g < view.groupCount; g++) {
         GeoCache::ReadGroup(view, g, &groups[g]);
         const GeoCache::Group &grp = groups[g];
-        if (grp.indexCount == 0 || (uint64_t)grp.firstIndex + grp.indexCount > info.indexCount) {
+        if (grp.indexCount == 0 || (uint64_t)grp.firstIndex + grp.indexCount > info.indexCount ||
+            MissingAssetsIsStandIn(grp.texture)) {
             free(heapGroups);
             return PORT_GEOCACHE_DAMAGED;
         }

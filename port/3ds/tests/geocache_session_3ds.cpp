@@ -1,0 +1,458 @@
+// Host test of the geometry cache over several starts of the game:
+// - damaged slots and entries, power cuts and a full card heal in a later session
+// - each session registers, loads and captures models as the streaming does
+#include "geocache.h"
+#include "geocache_3ds.h"
+#include "texcache.h"
+
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <string>
+#include <vector>
+
+namespace {
+
+int failures;
+#define CHECK(condition) do { if (!(condition)) { printf("FAIL line %d: %s\n", __LINE__, #condition); failures++; } } while (0)
+
+typedef std::vector<uint8_t> Bytes;
+
+const int MODELS = 4;
+const int FIRST_MODEL = 700;
+const uint32_t ENTRY_BYTES = 3000;
+const uint32_t SECTOR = TexCache::SECTOR_BYTES;
+
+Bytes directory;
+// Checks made at each flush of the cache file to the card
+void (*onSync)();
+int syncs;
+
+uint32_t SourceSector(int m) { return 100u + (uint32_t)m * 10u; }
+uint32_t SourceSectors(int m) { return 3u + (uint32_t)m; }
+
+Bytes ReadAll()
+{
+    Bytes bytes;
+    FILE *file = fopen(PortGeoCachePath(), "rb");
+    CHECK(file != NULL);
+    if (!file)
+        return bytes;
+    fseek(file, 0, SEEK_END);
+    bytes.resize((size_t)ftell(file));
+    fseek(file, 0, SEEK_SET);
+    CHECK(fread(&bytes[0], 1, bytes.size(), file) == bytes.size());
+    fclose(file);
+    return bytes;
+}
+
+void WriteAll(const Bytes &bytes, size_t size)
+{
+    FILE *file = fopen(PortGeoCachePath(), "wb");
+    CHECK(file && fwrite(&bytes[0], 1, size, file) == size);
+    if (file)
+        fclose(file);
+}
+
+void MakeDirectory()
+{
+    directory.assign(8 + MODELS * 32, 0);
+    memcpy(&directory[0], "VER2", 4);
+    TexCache::Write32(&directory[4], MODELS);
+    for (int m = 0; m < MODELS; m++) {
+        uint8_t *entry = &directory[8 + m * 32];
+        TexCache::Write32(entry, SourceSector(m));
+        TexCache::Write16(entry + 4, (uint16_t)SourceSectors(m));
+        snprintf((char *)entry + 8, 24, "house_%d.dff", m);
+    }
+}
+
+void Start()
+{
+    PortGeoCacheRegisterArchive("MODELS\\GTA3.IMG", 0, &directory[0], (uint32_t)directory.size());
+    for (int m = 0; m < MODELS; m++)
+        PortGeoCacheRegisterModel(FIRST_MODEL + m, 0, (uint32_t)m, (const char *)&directory[8 + m * 32 + 8],
+                                  SourceSector(m), SourceSectors(m));
+    PortGeoCacheDirectoriesLoaded();
+}
+
+void Quit()
+{
+    PortGeoCacheShutdown();
+}
+
+uint8_t EntryByte(int m, uint32_t i)
+{
+    return (uint8_t)(m * 41 + i * 7 + i / 251);
+}
+
+// Where a model came from in this session
+enum Source {
+    FROM_CACHE,
+    // Its entry was damaged, so the streaming went back to the archive.
+    AFTER_DAMAGE,
+    FROM_ARCHIVE,
+    // The read failed, which the streaming answers with its own retries.
+    READ_FAILED,
+};
+
+Source Load(int m)
+{
+    const int model = FIRST_MODEL + m;
+    uint32_t sector = 0;
+    uint32_t sectors = 0;
+    if (!PortGeoCacheGetRemap(model, &sector, &sectors))
+        return FROM_ARCHIVE;
+    PortGeoCacheMarkRemapped(model);
+    Bytes read(sectors * SECTOR);
+    if (!PortGeoCacheReadSectors(sector, &read[0], sectors * SECTOR))
+        return READ_FAILED;
+    uint32_t bytes = 0;
+    uint32_t crc = 0;
+    CHECK(PortGeoCacheGetEntryMeta(model, &bytes, &crc));
+    if (TexCache::Crc32(0, &read[0], bytes) == crc) {
+        CHECK(bytes == ENTRY_BYTES);
+        for (uint32_t i = 0; i < bytes; i++) {
+            if (read[i] != EntryByte(m, i)) {
+                CHECK(!"the entry of another model");
+                break;
+            }
+        }
+        // A sound entry stays as it is, also when memory for the model is short.
+        CHECK(!PortGeoCacheShouldCapture(model));
+        return FROM_CACHE;
+    }
+    int image = -1;
+    uint32_t sourceSector = 0;
+    uint32_t sourceSectors = 0;
+    CHECK(PortGeoCacheFallback(model, &image, &sourceSector, &sourceSectors));
+    CHECK(image == 0 && sourceSector == SourceSector(m) && sourceSectors == SourceSectors(m));
+    CHECK(!PortGeoCacheGetRemap(model, NULL, NULL));
+    return AFTER_DAMAGE;
+}
+
+// The first draw of a model loaded from its archive; false when the cache doesn't want it.
+bool Capture(int m)
+{
+    if (!PortGeoCacheShouldCapture(FIRST_MODEL + m))
+        return false;
+    TexCache::Buffer *buffer = PortGeoCacheAllocBuffer();
+    uint8_t *data = buffer->Grow(ENTRY_BYTES);
+    for (uint32_t i = 0; i < ENTRY_BYTES; i++)
+        data[i] = EntryByte(m, i);
+    PortGeoCacheEnqueue(FIRST_MODEL + m, buffer);
+    return true;
+}
+
+GeoCache::Cache Open(FILE **file)
+{
+    GeoCache::Cache cache;
+    GeoCache::Init(&cache);
+    *file = fopen(PortGeoCachePath(), "rb");
+    CHECK(GeoCache::Open(*file, &cache) == GeoCache::REASON_OK);
+    return cache;
+}
+
+size_t SlotAt(int m)
+{
+    FILE *file;
+    GeoCache::Cache cache = Open(&file);
+    size_t offset = (size_t)cache.header.slotTableSector * SECTOR + (size_t)m * TexCache::SLOT_BYTES;
+    GeoCache::Release(&cache);
+    fclose(file);
+    return offset;
+}
+
+TexCache::PackSlot SlotOf(int m)
+{
+    FILE *file;
+    GeoCache::Cache cache = Open(&file);
+    TexCache::PackSlot slot;
+    CHECK(GeoCache::ReadSlot(file, cache, 0, (uint32_t)m, &slot) == GeoCache::REASON_OK);
+    GeoCache::Release(&cache);
+    fclose(file);
+    return slot;
+}
+
+void Flip(size_t offset)
+{
+    Bytes bytes = ReadAll();
+    bytes[offset] ^= 0x10;
+    WriteAll(bytes, bytes.size());
+}
+
+void DamageEntry(int m)
+{
+    Bytes bytes = ReadAll();
+    bytes[(size_t)SlotOf(m).nativeSector * SECTOR + ENTRY_BYTES / 2] = (uint8_t)~EntryByte(m, ENTRY_BYTES / 2);
+    WriteAll(bytes, bytes.size());
+}
+
+// A cache with every model, as earlier versions of the game leave it
+void Fresh()
+{
+    remove(PortGeoCachePath());
+    Start();
+    for (int m = 0; m < MODELS; m++) {
+        CHECK(Load(m) == FROM_ARCHIVE);
+        CHECK(Capture(m));
+    }
+    Quit();
+    for (int m = 0; m < MODELS; m++)
+        CHECK(SlotOf(m).status == 0);
+}
+
+void CheckAllCached()
+{
+    Start();
+    for (int m = 0; m < MODELS; m++)
+        CHECK(Load(m) == FROM_CACHE);
+    Quit();
+}
+
+void DamagedSlot()
+{
+    Fresh();
+    Flip(SlotAt(1) + 5);
+    Flip(SlotAt(2) + 45);
+    Start();
+    CHECK(Load(1) == FROM_ARCHIVE && Load(2) == FROM_ARCHIVE);
+    CHECK(Load(0) == FROM_CACHE);
+    // The first capture must not end the writing for the second one.
+    CHECK(Capture(1));
+    CHECK(Capture(2));
+    Quit();
+    CheckAllCached();
+
+    // A slot damaged while the game runs costs that model alone.
+    Fresh();
+    Flip(SlotAt(0) + 5);
+    Flip(SlotAt(3) + 5);
+    Start();
+    size_t slot = SlotAt(0);
+    FILE *file = fopen(PortGeoCachePath(), "r+b");
+    fseek(file, (long)slot, SEEK_SET);
+    fputc(0x7f, file);
+    fclose(file);
+    CHECK(Capture(0));
+    CHECK(Capture(3));
+    Quit();
+    Start();
+    CHECK(Load(0) == FROM_ARCHIVE && Load(3) == FROM_CACHE);
+    CHECK(Capture(0));
+    Quit();
+    CheckAllCached();
+}
+
+void DamagedEntry()
+{
+    Fresh();
+    DamageEntry(2);
+    Start();
+    CHECK(Load(2) == AFTER_DAMAGE);
+    CHECK(Load(0) == FROM_CACHE);
+    CHECK(Capture(2));
+    // One replacement in a session
+    CHECK(!Capture(2));
+    Quit();
+    CHECK(SlotOf(2).status == 1);
+    CheckAllCached();
+}
+
+void EntryThatNeverHolds()
+{
+    Fresh();
+    int captured = 0;
+    size_t size = 0;
+    for (int session = 0; session < 8; session++) {
+        DamageEntry(1);
+        Start();
+        CHECK(Load(1) == AFTER_DAMAGE);
+        if (Capture(1))
+            captured++;
+        else if (!size)
+            size = ReadAll().size();
+        Quit();
+    }
+    CHECK(captured == 3);
+    CHECK(size && ReadAll().size() == size);
+    Start();
+    for (int m = 0; m < MODELS; m++)
+        CHECK(m == 1 || Load(m) == FROM_CACHE);
+    Quit();
+}
+
+// The file ends inside the last entry, in the middle of a sector.
+void FileCutShort()
+{
+    Fresh();
+    Bytes whole = ReadAll();
+    size_t last = (size_t)SlotOf(MODELS - 1).nativeSector * SECTOR;
+    for (size_t size = last; size < last + ENTRY_BYTES; size += 97) {
+        WriteAll(whole, size);
+        Start();
+        CHECK(Load(MODELS - 1) == FROM_ARCHIVE);
+        CHECK(Load(0) == FROM_CACHE);
+        CHECK(Capture(MODELS - 1));
+        Quit();
+        CheckAllCached();
+    }
+
+    // Two entries are lost and one is stored in their place; the other keeps no slot into it.
+    WriteAll(whole, (size_t)SlotOf(MODELS - 2).nativeSector * SECTOR);
+    Start();
+    CHECK(Load(MODELS - 1) == FROM_ARCHIVE && Load(MODELS - 2) == FROM_ARCHIVE);
+    CHECK(Capture(MODELS - 1));
+    Quit();
+    Start();
+    CHECK(Load(MODELS - 1) == FROM_CACHE && Load(MODELS - 2) == FROM_ARCHIVE);
+    CHECK(Capture(MODELS - 2));
+    Quit();
+    CheckAllCached();
+}
+
+size_t oldSlotAt;
+Bytes oldSlot;
+
+// A replaced entry is on the card while the slot still holds the old one.
+void EntryBeforeSlot()
+{
+    Bytes now = ReadAll();
+    CHECK(memcmp(&now[oldSlotAt], &oldSlot[0], oldSlot.size()) == 0);
+    bool entry = now.size() >= ENTRY_BYTES;
+    const uint8_t *data = entry ? &now[now.size() - TexCache::SECTOR_BYTES * 2] : NULL;
+    for (uint32_t i = 0; entry && i < ENTRY_BYTES; i++)
+        entry = data[i] == EntryByte(1, i);
+    CHECK(entry);
+}
+
+void PowerCutInRewrite()
+{
+    Fresh();
+    DamageEntry(1);
+    Bytes before = ReadAll();
+    oldSlotAt = SlotAt(1);
+    oldSlot.assign(before.begin() + oldSlotAt, before.begin() + oldSlotAt + TexCache::SLOT_BYTES);
+    Start();
+    CHECK(Load(1) == AFTER_DAMAGE);
+    onSync = EntryBeforeSlot;
+    syncs = 0;
+    CHECK(Capture(1));
+    CHECK(syncs == 1);
+    onSync = NULL;
+    Quit();
+    Bytes after = ReadAll();
+    CHECK(after.size() == before.size() + 2 * SECTOR);
+
+    // First the entry grows at the end, then the slot changes in place.
+    std::vector<Bytes> cuts;
+    for (size_t size = before.size(); size <= after.size(); size += size + 97 < after.size() ? 97 : 1) {
+        if (size > before.size() + ENTRY_BYTES + 200 && size + 200 < after.size())
+            continue;
+        Bytes cut(before);
+        cut.insert(cut.end(), after.begin() + before.size(), after.begin() + size);
+        cuts.push_back(cut);
+    }
+    for (size_t written = 1; written < TexCache::SLOT_BYTES; written++) {
+        Bytes cut(before);
+        cut.insert(cut.end(), after.begin() + before.size(), after.end());
+        memcpy(&cut[oldSlotAt], &after[oldSlotAt], written);
+        cuts.push_back(cut);
+        // A card that lost the entry but kept the slot
+        Bytes lost(before);
+        memcpy(&lost[oldSlotAt], &after[oldSlotAt], TexCache::SLOT_BYTES);
+        lost.insert(lost.end(), after.begin() + before.size(), after.begin() + before.size() + written * 48);
+        cuts.push_back(lost);
+    }
+    for (size_t i = 0; i < cuts.size(); i++) {
+        WriteAll(cuts[i], cuts[i].size());
+        Start();
+        Source source = Load(1);
+        CHECK(source == AFTER_DAMAGE || source == FROM_ARCHIVE);
+        CHECK(Load(0) == FROM_CACHE && Load(2) == FROM_CACHE && Load(3) == FROM_CACHE);
+        CHECK(Capture(1));
+        Quit();
+        CheckAllCached();
+    }
+    WriteAll(after, after.size());
+    CheckAllCached();
+}
+
+void FullCardInRewrite()
+{
+    signal(SIGXFSZ, SIG_IGN);
+    struct rlimit unlimited;
+    getrlimit(RLIMIT_FSIZE, &unlimited);
+    Fresh();
+    DamageEntry(1);
+    Flip(SlotAt(2) + 5);
+    size_t size = ReadAll().size();
+    for (size_t room = 0; room < 2 * SECTOR; room += 499) {
+        struct rlimit full = unlimited;
+        full.rlim_cur = size + room;
+        CHECK(setrlimit(RLIMIT_FSIZE, &full) == 0);
+        Start();
+        CHECK(Load(1) == AFTER_DAMAGE);
+        CHECK(Load(0) == FROM_CACHE);
+        CHECK(Capture(1));
+        // The writing ends for this session.
+        CHECK(!Capture(2));
+        Quit();
+        CHECK(setrlimit(RLIMIT_FSIZE, &unlimited) == 0);
+        CHECK(SlotOf(1).status == 0);
+        size = ReadAll().size();
+    }
+    // With room again both are replaced.
+    Start();
+    CHECK(Load(1) == AFTER_DAMAGE);
+    CHECK(Capture(1) && Capture(2));
+    Quit();
+    CheckAllCached();
+}
+
+}  // namespace
+
+void PortCdStreamRegisterDelegate(const char *, PortCdStreamDelegateReadFn) {}
+
+// Takes the place of the C library's call for the cache's own flushes
+extern "C" int fsync(int)
+{
+    syncs++;
+    if (onSync)
+        onSync();
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    std::string dir = argc > 1 ? argv[1] : "geocache-session-work";
+    mkdir(dir.c_str(), 0755);
+    if (chdir(dir.c_str()) != 0) {
+        printf("no work directory %s\n", dir.c_str());
+        return 1;
+    }
+    // The console's absolute paths are relative ones here.
+    mkdir("sdmc:", 0755);
+    mkdir("sdmc:/3ds", 0755);
+    MakeDirectory();
+    Fresh();
+    CheckAllCached();
+    DamagedSlot();
+    DamagedEntry();
+    EntryThatNeverHolds();
+    FileCutShort();
+    PowerCutInRewrite();
+    FullCardInRewrite();
+    if (failures) {
+        printf("%d checks failed\n", failures);
+        return 1;
+    }
+    printf("all geometry cache session checks passed\n");
+    return 0;
+}

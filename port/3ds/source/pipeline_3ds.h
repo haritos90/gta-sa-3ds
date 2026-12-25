@@ -24,6 +24,8 @@ const RwRGBA *PortPipeNightColours(const RpGeometry *geometry);
 // Track geometries carrying GPU-baked geometry-cache night colour data.
 bool PortPipeHasGeoCacheNightColours(const RpGeometry *geometry);
 void PortPipeMarkGeoCacheNightColours(RpGeometry *geometry);
+// True when a geometry has night colours that found no memory, so it draws day colours only
+bool PortPipeNightColoursLost(const RpGeometry *geometry);
 // Day and night balance, 0 day to 1 night
 RwReal PortPipeDayNightBalance();
 // Debug builds: clock, weather and time-cycle values

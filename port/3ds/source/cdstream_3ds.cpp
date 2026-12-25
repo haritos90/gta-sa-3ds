@@ -40,7 +40,11 @@ struct DelegateEntry {
 };
 
 const int MAX_STREAM_CHANNELS = 5;
-const int MAX_OPEN_IMAGES = 5;
+// The console refuses a 21st open file, so 13 stay free for the other users:
+// - two logs, two of the geometry cache, two music streams while one follows the other
+// - two of the main thread, for saves and data; one each for an outfit, a photo and an update
+// - two of the scan for own music
+const int MAX_OPEN_IMAGES = 7;
 const int MAX_DELEGATES = 4;
 // Slice large reads so audio refills can interleave on the shared SD channel.
 const size_t READ_CHUNK_BYTES = 64 * 1024;
@@ -110,12 +114,12 @@ PortCdStreamDelegateReadFn AcquireImageDelegateAndName(int image, char *nameOut,
     return fn;
 }
 
-// Evict the oldest unpinned inactive image slot to stay within the pool limit.
+// Evict the image unused for longest, except one being read, to stay within the pool limit.
 bool EvictLruImage(int protectedSlot)
 {
     int victim = -1;
     unsigned long long oldestLru = 0;
-    for (int j = 1; j < MAX_CDIMAGES; j++) {
+    for (int j = 0; j < MAX_CDIMAGES; j++) {
         if (j == protectedSlot || j == activeReaderImage || !imageFiles[j])
             continue;
         if (victim == -1 || imageLru[j] < oldestLru) {

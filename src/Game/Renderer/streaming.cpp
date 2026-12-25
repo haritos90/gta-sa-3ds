@@ -1319,10 +1319,11 @@ static void ReadFailed(uint32 posn, uint32 size)
 
 #ifdef PLATFORM_3DS
 // Stream images are numbered apart from ms_files, so the name decides.
-static bool IsTexCacheRead(uint32 posn)
+static bool IsCacheRead(uint32 posn)
 {
     uint32 image = posn >> CDSTREAM_IMAGE_SHIFT;
-    return image < MAX_CDIMAGES && !strcmp(gCdImageNames[image], PortTexCachePath());
+    return image < MAX_CDIMAGES && (!strcmp(gCdImageNames[image], PortTexCachePath()) ||
+                                    !strcmp(gCdImageNames[image], PortGeoCachePath()));
 }
 #endif
 
@@ -1351,10 +1352,9 @@ void CStreaming::RetryLoadFile(int32 ch)
             else if (cdStreamStatus == CDSTREAM_STATUS_QUEUED)
                 break;
 #ifdef PLATFORM_3DS
-            // The texture cache is no game file: a blank head sends its reader to the archive
-            // - a cache read holds one dictionary
-            if (ms_channel[ch].attempts >= STREAMING_MAX_READ_ATTEMPTS &&
-                IsTexCacheRead(ms_channel[ch].loadStart))
+            // The texture and geometry caches are no game files: a blank head sends their reader to the archive
+            // - a cache read holds one dictionary or model
+            if (ms_channel[ch].attempts >= STREAMING_MAX_READ_ATTEMPTS && IsCacheRead(ms_channel[ch].loadStart))
             {
                 memset(ms_pStreamingBuffer[ch], 0, CDSTREAM_SECTOR_SIZE);
                 ms_channel[ch].status = STATUS_LOADING;

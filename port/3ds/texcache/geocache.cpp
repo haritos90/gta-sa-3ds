@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 namespace GeoCache {
 
@@ -295,6 +296,7 @@ int Create(FILE *file, const Archive *archives, uint32_t count, uint16_t generat
     cache->sections = sections;
     cache->sectionCount = count;
     cache->appendSector = header.dataSector;
+    cache->wholeSectors = header.dataSector;
 
     uint8_t record[TexCache::HEADER_BYTES];
     bool ok = WriteZeros(file, 0, (uint64_t)header.dataSector * TexCache::SECTOR_BYTES);
@@ -383,6 +385,7 @@ int Open(FILE *file, Cache *cache)
     cache->sections = sections;
     cache->sectionCount = count;
     cache->appendSector = SectorsFor(bytes);
+    cache->wholeSectors = bytes / TexCache::SECTOR_BYTES;
     return REASON_OK;
 }
 
@@ -568,7 +571,7 @@ int ReadEntry(FILE *file, const Cache &cache, const TexCache::PackSlot &slot, Te
 }
 
 int AppendEntry(FILE *file, Cache *cache, int section, uint32_t index, const char *name, uint32_t sector,
-                uint32_t sectors, const uint8_t *entry, uint32_t bytes)
+                uint32_t sectors, const uint8_t *entry, uint32_t bytes, uint8_t rewrites)
 {
     if (section < 0 || (uint32_t)section >= cache->sectionCount || index >= cache->sections[section].slotCount)
         return REASON_NO_SLOT;
@@ -581,6 +584,8 @@ int AppendEntry(FILE *file, Cache *cache, int section, uint32_t index, const cha
     uint64_t offset = start * TexCache::SECTOR_BYTES;
     bool ok = WriteAt(file, offset, entry, bytes) &&
               WriteZeros(file, offset + bytes, (uint64_t)used * TexCache::SECTOR_BYTES - bytes) && fflush(file) == 0;
+    if (ok && rewrites)
+        ok = fsync(fileno(file)) == 0;
     if (!ok)
         return REASON_IO;
     TexCache::PackSlot slot;
@@ -594,6 +599,7 @@ int AppendEntry(FILE *file, Cache *cache, int section, uint32_t index, const cha
     slot.nativeCrc = TexCache::Crc32(0, entry, bytes);
     slot.textureCount = (uint16_t)TexCache::Read32(entry + 32);
     slot.state = TexCache::SLOT_CONVERTED;
+    slot.status = rewrites;
     uint8_t record[TexCache::SLOT_BYTES];
     TexCache::WriteSlot(slot, record);
     ok = WriteAt(file, SlotOffset(*cache, section, index), record, sizeof(record)) && fflush(file) == 0;
@@ -601,6 +607,23 @@ int AppendEntry(FILE *file, Cache *cache, int section, uint32_t index, const cha
         return REASON_IO;
     cache->appendSector = start + used;
     return REASON_OK;
+}
+
+int ClearSlot(FILE *file, const Cache &cache, int section, uint32_t index, const char *name, uint32_t sector,
+              uint32_t sectors)
+{
+    if (section < 0 || (uint32_t)section >= cache.sectionCount || index >= cache.sections[section].slotCount)
+        return REASON_NO_SLOT;
+    TexCache::PackSlot slot;
+    memset(&slot, 0, sizeof(slot));
+    CopyName(slot.name, sizeof(slot.name), name);
+    slot.sourceSector = sector;
+    slot.sourceSectors = sectors;
+    slot.state = TexCache::SLOT_EMPTY;
+    uint8_t record[TexCache::SLOT_BYTES];
+    TexCache::WriteSlot(slot, record);
+    bool ok = WriteAt(file, SlotOffset(cache, section, index), record, sizeof(record)) && fflush(file) == 0;
+    return ok ? REASON_OK : REASON_IO;
 }
 
 int Lookup(FILE *file, const Cache &cache, const char *path, uint32_t index, const char *name, uint32_t sector,

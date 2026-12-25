@@ -79,6 +79,8 @@ struct Cache {
     uint32_t sectionCount;
     // Next entry position, a sector boundary
     uint64_t appendSector;
+    // Sectors the file held in full when it was opened: an entry past them lost its end
+    uint64_t wholeSectors;
 };
 
 void Init(Cache *cache);
@@ -110,8 +112,13 @@ int CheckSlot(const TexCache::PackSlot &slot, const char *name, uint32_t sector,
 int ReadEntry(FILE *file, const Cache &cache, const TexCache::PackSlot &slot, TexCache::Buffer *entry);
 // Entry appended, then its slot written
 // - the slot is the commit record
+// - rewrites counts the damaged entries this one follows, kept in the slot's status
+// - a rewrite is on the card before the slot leaves the old entry
 int AppendEntry(FILE *file, Cache *cache, int section, uint32_t index, const char *name, uint32_t sector,
-                uint32_t sectors, const uint8_t *entry, uint32_t bytes);
+                uint32_t sectors, const uint8_t *entry, uint32_t bytes, uint8_t rewrites = 0);
+// Slot written again as empty, in place of a damaged record
+int ClearSlot(FILE *file, const Cache &cache, int section, uint32_t index, const char *name, uint32_t sector,
+              uint32_t sectors);
 
 // Lookup for a model load: entry bytes or the reason
 // - any reason: the model loads from its model file

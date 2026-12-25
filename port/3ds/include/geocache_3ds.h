@@ -15,9 +15,10 @@ struct PortGeoCacheWriteEntry {
     int modelIndex;
     int section;
     uint32_t dirEntryIndex;
-    char name[24];
     uint32_t sector;
     uint32_t sectors;
+    // Damaged entries of this model that were replaced before, in all sessions
+    uint8_t rewrites;
 };
 
 // Fixed-storage circular byte ring holding contiguous queued geometry cache payloads.
