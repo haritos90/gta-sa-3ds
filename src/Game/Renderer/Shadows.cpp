@@ -38,6 +38,7 @@
 #include "../Core/ModelIds.h"
 #ifdef PLATFORM_3DS
 #include "render_hooks_3ds.h"
+#include "sharp_shadow_3ds.h"
 #include "vfx_settings_3ds.h"
 #endif
 
@@ -964,9 +965,9 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacemen
         (pPhysical == FindPlayerPed() || TheCamera.IsSphereVisible(ShadowPos, 2.0f)))
     {
         float Dist = CMaths::Sqrt(DistSqr);
-#ifdef PLATFORM_3DS
-        const Int16 BaseStrength = DaytimeShadowStrengthFloor(CTimeCycle::GetShadowStrength());
+        const Int16 BaseStrength = CTimeCycle::GetShadowStrength();
         Int16 ShadowStrength;
+#ifdef PLATFORM_3DS
         if (Dist < maxPedDist * 0.5f)
         {
             ShadowStrength = BaseStrength;
@@ -976,8 +977,6 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacemen
             ShadowStrength = BaseStrength * (1.0f - (Dist - maxPedDist * 0.5f) / (maxPedDist * 0.5f));
         }
 #else
-        const Int16 BaseStrength = CTimeCycle::GetShadowStrength();
-        Int16 ShadowStrength;
         if (Dist < MAX_DISTANCE_PED_SHADOWS * 0.5f)
         {
             ShadowStrength = BaseStrength;
@@ -2384,6 +2383,12 @@ void CShadows::CastShadowEntityXY(CEntity *pEntity, float XMin, float YMin, floa
                                                                                    Green, Blue, &colR, &colG, &colB);
                                                     for (int32 C = 0; C < PointsOnToList; C++)
                                                     {
+#ifdef PLATFORM_3DS
+                                                        // The sharp shadow is as dark on every surface.
+                                                        if (ShadowType == SHAD_TYPE_MASKCOLOR)
+                                                            colR = colG = colB =
+                                                                PortSharpShadowShade(Red, pToTexture[C].y);
+#endif
                                                         RwIm3DVertexSetRGBA(&pVertices[C], colR, colG, colB,
                                                                             Brightness);
                                                         RwIm3DVertexSetU(&pVertices[C], pToTexture[C].x * TextureScale);

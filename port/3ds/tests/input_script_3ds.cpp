@@ -1239,6 +1239,10 @@ static void CheckEndMission()
 // Verify the bottom map comparison switches and the touch stick layout name
 static void CheckMapRoads()
 {
+    CHECK(Port3dsParseInputScript("0 softshadow 0\n10 SOFTSHADOW 1\n", &script) == 0);
+    CHECK(script.count == 2 && script.steps[0].command == PORT3DS_SCRIPT_SOFT_SHADOW && script.steps[0].args[0] == 0 &&
+          script.steps[1].args[0] == 1);
+    CHECK(Port3dsParseInputScript("0 softshadow 2\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 maproads 0\n10 MAPROADS 1\n", &script) == 0);
     CHECK(script.count == 2);
     CHECK(script.steps[0].command == PORT3DS_SCRIPT_MAP_ROADS && script.steps[0].args[0] == 0);

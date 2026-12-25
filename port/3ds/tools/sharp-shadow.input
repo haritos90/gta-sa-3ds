@@ -1,0 +1,55 @@
+# Test input script: what the player's sharp shadow and its soft edge cost.
+# Console session: one start, no switch file, in 2D: the shadow does not exist in 3D.
+# Use: emulator-run.py --until-control --hold 200 --hold-until 'clean exit' --input-script FILE
+# Three rounds on the Las Venturas Strip at noon: no sharp shadow, hard edge, soft edge.
+# The list goes whole (parts 0), so gpu= in "counters snap:" is the frame's GPU time.
+# rtshadow= in "counters render frame snap:" is the processor's time for the shadow picture.
+0       name shadow
+1       -
+10      parts 0
+11      fxmeter 1
+12      top2d 0
+13      traffic 0
+14      weather 1
+15      time 12:00
+16      warp 2030 1340 0
+8016    vfx shadow 0
+8017    -
+10517   snap -
+14517   snap off.a
+14527   vfx shadow 1
+14528   softshadow 0
+14529   -
+17029   snap -
+21029   snap hard.a
+21039   softshadow 1
+21040   -
+23540   snap -
+27540   snap soft.a
+27550   vfx shadow 0
+27551   -
+30051   snap -
+34051   snap off.b
+34061   vfx shadow 1
+34062   softshadow 0
+34063   -
+36563   snap -
+40563   snap hard.b
+40573   softshadow 1
+40574   -
+43074   snap -
+47074   snap soft.b
+47084   vfx shadow 0
+47085   -
+49585   snap -
+53585   snap off.c
+53595   vfx shadow 1
+53596   softshadow 0
+53597   -
+56097   snap -
+60097   snap hard.c
+60107   softshadow 1
+60108   -
+62608   snap -
+66608   snap soft.c
+66618   quit

@@ -42,6 +42,7 @@
 #include "population_tally_3ds.h"
 #include "render_3ds.h"
 #include "repeatable_3ds.h"
+#include "sharp_shadow_3ds.h"
 #include "shot_writer_3ds.h"
 #include "sound_dump_3ds.h"
 #include "startup_3ds.h"
@@ -6234,6 +6235,10 @@ void TestInputCommandUpdate()
             memset(&testPolice, 0, sizeof(testPolice));
             testPolice.logged = CTimer::GetTimeInMilliseconds();
             PortDiagEvent("test input: police", testPoliceWatch ? "1" : "0");
+            break;
+        case PORT3DS_SCRIPT_SOFT_SHADOW:
+            PortSharpShadowSetSoft(step.args[0] != 0);
+            PortDiagEvent("test input: softshadow", step.args[0] ? "1" : "0");
             break;
         case PORT3DS_SCRIPT_MAP_ROADS: {
             int32 links, dropped;
