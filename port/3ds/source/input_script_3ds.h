@@ -121,6 +121,8 @@ enum Port3dsScriptCommand
     // Scripted post-effect modes and camera-copy switch.
     PORT3DS_SCRIPT_POST_FX,
     PORT3DS_SCRIPT_CAMERA_COPY,
+    // haze COUNT: draw at most this many patches of heat haze (0..180), -1 restores the built-in numbers.
+    PORT3DS_SCRIPT_HEAT_HAZE,
     // fsprobe [COUNT]: probe open handle limits (default 24, max 128).
     PORT3DS_SCRIPT_FS_PROBE,
     // vfx <bloom|shadow|fraglight|stencil|matfx|gpuskin|shadows|ps2light> <0|1>: toggle runtime visual effects.
@@ -211,6 +213,8 @@ enum Port3dsScriptCommand
     // - the number is the lock release setting used with gyro aiming on
     // - holds the aim button from two seconds later until it is cleared or started again
     PORT3DS_SCRIPT_LOCK_TEST,
+    // softshadow 0|1: draw the player's sharp shadow with a hard or a soft edge.
+    PORT3DS_SCRIPT_SOFT_SHADOW,
     // maproads 0|1: toggle the bottom map's vector road overlay.
     PORT3DS_SCRIPT_MAP_ROADS,
     // mapupscale 0|1: toggle 2x upscaled map tiles and reload the resident tiles.

@@ -817,6 +817,17 @@ static void CheckPostFx()
     CHECK(Port3dsParseInputScript("0 camcopy 2\n", &script) == 1);
 }
 
+// Verify the limits of the scripted heat haze patch count
+static void CheckHeatHaze()
+{
+    CHECK(Port3dsParseInputScript("0 haze 60\n10 HAZE 180\n20 haze 0\n30 haze -1\n", &script) == 0);
+    CHECK(script.count == 4 && script.steps[0].command == PORT3DS_SCRIPT_HEAT_HAZE && script.steps[0].args[0] == 60 &&
+          script.steps[1].args[0] == 180 && script.steps[2].args[0] == 0 && script.steps[3].args[0] == -1);
+    CHECK(Port3dsParseInputScript("0 haze\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 haze 181\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 haze 60 90\n", &script) == 1);
+}
+
 // Verify runtime visual effects toggle script command parsing
 static void CheckVfx()
 {
@@ -1228,6 +1239,10 @@ static void CheckEndMission()
 // Verify the bottom map comparison switches and the touch stick layout name
 static void CheckMapRoads()
 {
+    CHECK(Port3dsParseInputScript("0 softshadow 0\n10 SOFTSHADOW 1\n", &script) == 0);
+    CHECK(script.count == 2 && script.steps[0].command == PORT3DS_SCRIPT_SOFT_SHADOW && script.steps[0].args[0] == 0 &&
+          script.steps[1].args[0] == 1);
+    CHECK(Port3dsParseInputScript("0 softshadow 2\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 maproads 0\n10 MAPROADS 1\n", &script) == 0);
     CHECK(script.count == 2);
     CHECK(script.steps[0].command == PORT3DS_SCRIPT_MAP_ROADS && script.steps[0].args[0] == 0);
@@ -2588,6 +2603,7 @@ int main()
     CheckLocalLights();
     CheckIm2DLines();
     CheckPostFx();
+    CheckHeatHaze();
     CheckVfx();
     CheckTop2D();
     CheckTexRefuse();

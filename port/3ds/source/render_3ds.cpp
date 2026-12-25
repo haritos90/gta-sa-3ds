@@ -1027,23 +1027,19 @@ void UpdatePedLightEnv(const RenderContext &c, RwRGBA color, RwReal surfaceAmbie
     float matR = BYTE_TO_FLOAT[color.red];
     float matG = BYTE_TO_FLOAT[color.green];
     float matB = BYTE_TO_FLOAT[color.blue];
-    float specMatR = matR > 0.22f ? matR : 0.22f;
-    float specMatG = matG > 0.22f ? matG : 0.22f;
-    float specMatB = matB > 0.22f ? matB : 0.22f;
 
     C3D_Material mat;
     memset(&mat, 0, sizeof(mat));
-    // Restrain emission slightly so shaded cloth folds retain depth.
     // citro3d C3D_Material arrays store BGR ([0]=B, [1]=G, [2]=R)
-    mat.emission[0] = Clamp01(lights.ambient.blue * surfaceAmbient * matB * 0.85f);
-    mat.emission[1] = Clamp01(lights.ambient.green * surfaceAmbient * matG * 0.85f);
-    mat.emission[2] = Clamp01(lights.ambient.red * surfaceAmbient * matR * 0.85f);
+    mat.emission[0] = Clamp01(lights.ambient.blue * surfaceAmbient * matB);
+    mat.emission[1] = Clamp01(lights.ambient.green * surfaceAmbient * matG);
+    mat.emission[2] = Clamp01(lights.ambient.red * surfaceAmbient * matR);
     mat.diffuse[0] = matB;
     mat.diffuse[1] = matG;
     mat.diffuse[2] = matR;
-    mat.specular0[0] = 0.16f * specMatB;
-    mat.specular0[1] = 0.16f * specMatG;
-    mat.specular0[2] = 0.16f * specMatR;
+    mat.specular0[0] = 0.16f * matB;
+    mat.specular0[1] = 0.16f * matG;
+    mat.specular0[2] = 0.16f * matR;
     C3D_LightEnvMaterial(&pedLightEnv, &mat);
     C3D_LightEnvAmbient(&pedLightEnv, 0.0f, 0.0f, 0.0f);
 
@@ -1105,13 +1101,9 @@ void UpdatePedLightEnv(const RenderContext &c, RwRGBA color, RwReal surfaceAmbie
     float sunR = sunIdx >= 0 ? lights.color[sunIdx].red : 0.0f;
     float sunG = sunIdx >= 0 ? lights.color[sunIdx].green : 0.0f;
     float sunB = sunIdx >= 0 ? lights.color[sunIdx].blue : 0.0f;
-    float skyR = lights.ambient.red * 0.65f + sunR * 0.35f;
-    float skyG = lights.ambient.green * 0.65f + sunG * 0.35f;
-    float skyB = lights.ambient.blue * 0.65f + sunB * 0.35f;
-    // Keep subtle sky-tinted rim legible on dark suits without washing out highlights.
-    float rimR = Clamp01((skyR > 0.18f ? skyR : 0.18f) * specMatR);
-    float rimG = Clamp01((skyG > 0.20f ? skyG : 0.20f) * specMatG);
-    float rimB = Clamp01((skyB > 0.24f ? skyB : 0.24f) * specMatB);
+    float rimR = Clamp01((lights.ambient.red * 0.65f + sunR * 0.35f) * matR);
+    float rimG = Clamp01((lights.ambient.green * 0.65f + sunG * 0.35f) * matG);
+    float rimB = Clamp01((lights.ambient.blue * 0.65f + sunB * 0.35f) * matB);
     u32 rByte = (u32)(rimR * 255.0f + 0.5f);
     u32 gByte = (u32)(rimG * 255.0f + 0.5f);
     u32 bByte = (u32)(rimB * 255.0f + 0.5f);
@@ -2915,8 +2907,7 @@ void InitPedLightEnv()
 {
     C3D_LightEnvInit(&pedLightEnv);
     C3D_LightEnvClampHighlights(&pedLightEnv, true);
-    // Broaden cloth specular lobe so fabric folds catch gentle highlights.
-    LightLut_Phong(&pedLutSpec, 12.0f);
+    LightLut_Phong(&pedLutSpec, 24.0f);
     C3D_LightEnvLut(&pedLightEnv, GPU_LUT_D0, GPU_LUTINPUT_NH, false, &pedLutSpec);
     LightLut_FromFunc(&pedLutFresnel, PedFresnelLut, 0.35f, false);
     C3D_LightEnvLut(&pedLightEnv, GPU_LUT_FR, GPU_LUTINPUT_NV, false, &pedLutFresnel);

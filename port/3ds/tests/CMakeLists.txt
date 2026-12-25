@@ -402,6 +402,12 @@ set_property(TARGET camera_copy_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(camera_copy_3ds_test PRIVATE ../source)
 add_test(NAME camera_copy_3ds COMMAND camera_copy_3ds_test)
 
+# Verify how much of the picture the heat haze covers, what it fills, and how fast it rises
+add_executable(heat_haze_3ds_test heat_haze_3ds.cpp)
+set_property(TARGET heat_haze_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(heat_haze_3ds_test PRIVATE ../include)
+add_test(NAME heat_haze_3ds COMMAND heat_haze_3ds_test)
+
 add_executable(gamma_3ds_test gamma_3ds.cpp)
 target_compile_features(gamma_3ds_test PRIVATE cxx_std_98)
 target_include_directories(gamma_3ds_test PRIVATE ../source)
@@ -841,6 +847,12 @@ add_executable(stencil_shadow_3ds_test stencil_shadow_3ds.cpp)
 set_property(TARGET stencil_shadow_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(stencil_shadow_3ds_test PRIVATE ../include)
 add_test(NAME stencil_shadow_3ds COMMAND stencil_shadow_3ds_test)
+
+# Verify that the player's sharp shadow is as dark and as soft as PC's
+add_executable(sharp_shadow_3ds_test sharp_shadow_3ds.cpp)
+set_property(TARGET sharp_shadow_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(sharp_shadow_3ds_test PRIVATE ../include)
+add_test(NAME sharp_shadow_3ds COMMAND sharp_shadow_3ds_test)
 
 # Verify framebuffer unrotation, wide 2:1 downscaling, and picture files of both screens
 add_executable(screen_grab_3ds_test screen_grab_3ds.cpp)

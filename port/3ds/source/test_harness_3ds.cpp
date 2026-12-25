@@ -31,6 +31,7 @@
 #endif
 #include "grass_3ds.h"
 #include "gyro_3ds.h"
+#include "heat_haze_3ds.h"
 #include "input_3ds.h"
 #include "input_script_3ds.h"
 #include "lines_rate_3ds.h"
@@ -41,6 +42,7 @@
 #include "population_tally_3ds.h"
 #include "render_3ds.h"
 #include "repeatable_3ds.h"
+#include "sharp_shadow_3ds.h"
 #include "shot_writer_3ds.h"
 #include "sound_dump_3ds.h"
 #include "startup_3ds.h"
@@ -6060,6 +6062,11 @@ void TestInputCommandUpdate()
             PortDiagEvent("test input", detail);
             break;
         }
+        case PORT3DS_SCRIPT_HEAT_HAZE:
+            PortHeatHazeSetPatches(step.args[0]);
+            snprintf(detail, sizeof(detail), "haze %d", step.args[0]);
+            PortDiagEvent("test input", detail);
+            break;
         case PORT3DS_SCRIPT_CAMERA_COPY: {
             PortRenderSetCameraCopy(step.args[0] != 0);
             testPostFxActive = true;
@@ -6317,6 +6324,10 @@ void TestInputCommandUpdate()
             memset(&testPolice, 0, sizeof(testPolice));
             testPolice.logged = CTimer::GetTimeInMilliseconds();
             PortDiagEvent("test input: police", testPoliceWatch ? "1" : "0");
+            break;
+        case PORT3DS_SCRIPT_SOFT_SHADOW:
+            PortSharpShadowSetSoft(step.args[0] != 0);
+            PortDiagEvent("test input: softshadow", step.args[0] ? "1" : "0");
             break;
         case PORT3DS_SCRIPT_MAP_ROADS: {
             int32 links, dropped;

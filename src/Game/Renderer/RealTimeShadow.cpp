@@ -25,6 +25,7 @@
 #include "update_stage_3ds.h"
 #include "fx_fill_3ds.h"
 #include "render_hooks_3ds.h"
+#include "sharp_shadow_3ds.h"
 #include "vfx_settings_3ds.h"
 #else
 #define PORT_UPDATE_PART(stage, statement) statement
@@ -625,6 +626,70 @@ const float TEXELOFFSET = 0.0f;
 const float TEXELOFFSET = 0.5f;
 #endif
 
+#ifdef PLATFORM_3DS
+// Halve the silhouette and soften its edge in one pass, as far as PC does in nine:
+// - four copies, each shifted by a texel to one corner, add up at a quarter of the light each
+RwRaster *CShadowCamera::RasterResample(RwRaster *pSourceRaster)
+{
+    if (!m_pShadowCamera)
+        return NULL;
+
+    static const RwImVertexIndex corners[6] = {0, 2, 1, 1, 2, 3};
+    RwRaster *destRaster = GetRwRenderRaster();
+    const float size = (float)RwRasterGetWidth(destRaster);
+    const float texel = 1.0f / RwRasterGetWidth(pSourceRaster);
+    const float recipCamZ = 1.0f / RwCameraGetNearClipPlane(m_pShadowCamera);
+
+    RwIm2DVertex vertices[PORT_SHARP_SHADOW_COPIES * 4];
+    RwImVertexIndex indices[PORT_SHARP_SHADOW_COPIES * 6];
+    for (int32 copy = 0; copy < PORT_SHARP_SHADOW_COPIES; copy++)
+    {
+        float shiftU, shiftV;
+        PortSharpShadowCopyOffset(copy, &shiftU, &shiftV);
+        for (int32 i = 0; i < 4; i++)
+        {
+            RwIm2DVertex *vertex = &vertices[copy * 4 + i];
+            const float right = (float)(i & 1);
+            const float bottom = (float)(i >> 1);
+            RwIm2DVertexSetScreenX(vertex, size * right);
+            RwIm2DVertexSetScreenY(vertex, size * bottom);
+            RwIm2DVertexSetScreenZ(vertex, RwIm2DGetNearScreenZ());
+            RwIm2DVertexSetRecipCameraZ(vertex, recipCamZ);
+            RwIm2DVertexSetU(vertex, right + shiftU * texel, recipCamZ);
+            RwIm2DVertexSetV(vertex, bottom + shiftV * texel, recipCamZ);
+            RwIm2DVertexSetIntRGBA(vertex, PORT_SHARP_SHADOW_COPY_SHADE, PORT_SHARP_SHADOW_COPY_SHADE,
+                                   PORT_SHARP_SHADOW_COPY_SHADE, 255);
+        }
+        for (int32 i = 0; i < 6; i++)
+            indices[copy * 6 + i] = copy * 4 + corners[i];
+    }
+
+    // Offscreen passes leave the outermost texels alone, so these have to be cleared.
+    RwRGBA black = {0, 0, 0, 0};
+    RwCameraClear(m_pShadowCamera, &black, rwCAMERACLEARIMAGE);
+    if (RwCameraBeginUpdate(m_pShadowCamera))
+    {
+        RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
+        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+        RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);
+        RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
+        RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)pSourceRaster);
+
+        RwIm2DRenderIndexedPrimitive(rwPRIMTYPETRILIST, vertices, PORT_SHARP_SHADOW_COPIES * 4, indices,
+                                     PORT_SHARP_SHADOW_COPIES * 6);
+
+        RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+        RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+
+        RwCameraEndUpdate(m_pShadowCamera);
+    }
+
+    return destRaster;
+}
+#else
 RwRaster *CShadowCamera::RasterResample(RwRaster *pSourceRaster)
 {
     if (!m_pShadowCamera)
@@ -655,6 +720,7 @@ RwRaster *CShadowCamera::RasterResample(RwRaster *pSourceRaster)
 
     return destRaster;
 }
+#endif
 
 RwRaster *CShadowCamera::RasterBlur(RwRaster *pSourceRaster, int numPass)
 {
@@ -843,7 +909,11 @@ bool CRealTimeShadow::Create(bool bResampleRaster, int NumBlurPass, bool bGradie
     m_bAAResample = bResampleRaster;
     m_bGradientDistDisappear = bGradientDistDisappear;
 
+#ifdef PLATFORM_3DS
+    if (m_bAAResample && !m_ResampleCamera.Create(PORT_SHARP_SHADOW_SOFT_RES))
+#else
     if (m_bAAResample && !m_ResampleCamera.Create(REALTIME_SHADOW_RESAMPLE_RES))
+#endif
     {
         Destroy();
         return false;
@@ -1176,10 +1246,11 @@ void CRealTimeShadowManager::Init()
         return;
 
 #ifdef PLATFORM_3DS
-    // Allocate only slot 0 with a single 64x64 silhouette offscreen pass.
+    // Allocate only slot 0 with a 64x64 silhouette pass and a 32x32 pass that softens it.
     m_pRealTimeShadows[0] = new CRealTimeShadow;
-    m_pRealTimeShadows[0]->Create(false, 0, false);
+    m_pRealTimeShadows[0]->Create(true, 0, false);
     PortRenderMarkOffscreenTarget(m_pRealTimeShadows[0]->m_ShadowCamera.GetRwRenderRaster(), true);
+    PortRenderMarkOffscreenTarget(m_pRealTimeShadows[0]->m_ResampleCamera.GetRwRenderRaster(), false);
 #else
     for (int32 i = 0; i < MAX_NUM_REALTIME_SHADOWS; i++)
     {
@@ -1210,6 +1281,15 @@ void CRealTimeShadowManager::Exit()
         m_initialised = false;
     }
 }
+
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_TEST_HARNESS)
+static bool s_softShadow = true;
+
+void PortSharpShadowSetSoft(bool soft)
+{
+    s_softShadow = soft;
+}
+#endif
 
 void CRealTimeShadowManager::Update()
 {
@@ -1258,6 +1338,10 @@ void CRealTimeShadowManager::Update()
         return;
     }
     const int32 numShadows = 1;
+#ifdef GTASA_3DS_TEST_HARNESS
+    if (m_pRealTimeShadows[0])
+        m_pRealTimeShadows[0]->m_bAAResample = s_softShadow;
+#endif
 #else
     const int32 numShadows = MAX_NUM_REALTIME_SHADOWS;
 #endif

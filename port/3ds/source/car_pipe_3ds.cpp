@@ -220,11 +220,7 @@ struct CustomCarRenderContext
     bool env2TransValid;
     uint16 env2RenderFrame;
     RwV2d env2TransScale;
-    bool applySpec;
     RwV3d specToLight;
-    RwRGBAReal specCol;
-    float specColorDefault[3];
-    float specColorGlass[3];
     bool passActive;
     bool env1ScaleValid;
     uint8 env1ScaleXByte;
@@ -248,42 +244,21 @@ void RenderCustomCarMesh(RwResEntry *repEntry, CustomCarRenderContext &ctx, RwIn
 
     RwRGBA savedColor = pMaterial->color;
     const bool isMatColMarker = ctx.lighting ? IsVehicleMatColMarker(savedColor) : false;
-    const bool isGlass =
-        ctx.lighting && !ctx.bScorched && !isMatColMarker && savedColor.alpha > 0 && savedColor.alpha < 255;
 
-    if (ctx.applySpec || bEnvMap1 || bEnvMap2)
+    if (bSpecMap || bEnvMap1 || bEnvMap2)
     {
-        float specColor[3];
-        const float *pSpecColor = NULL;
+        float specColor[3] = {0.0f, 0.0f, 0.0f};
         RwReal fPower = 0.0f;
-        if (ctx.applySpec)
+        if (bSpecMap)
         {
-            CustomSpecMapPipeMaterialData *pSpecMatData = bSpecMap ? SPECMAPPIPEDATAPTR(pMaterial) : NULL;
-            if (pSpecMatData)
-            {
-                float fSpecular = ctx.fLightingMult * pSpecMatData->fSpecularity * 2.0f;
-                if (fSpecular > 1.0f)
-                    fSpecular = 1.0f;
-                fPower = pSpecMatData->fSpecularity * 42.0f;
-                if (fPower < 18.0f)
-                    fPower = 18.0f;
-                else if (fPower > 48.0f)
-                    fPower = 48.0f;
-                specColor[0] = ctx.specCol.red * fSpecular;
-                specColor[1] = ctx.specCol.green * fSpecular;
-                specColor[2] = ctx.specCol.blue * fSpecular;
-                pSpecColor = specColor;
-            }
-            else if (isGlass)
-            {
-                pSpecColor = ctx.specColorGlass;
-                fPower = 22.0f;
-            }
-            else
-            {
-                pSpecColor = ctx.specColorDefault;
-                fPower = 28.0f;
-            }
+            const float fSpecularity = SPECMAPPIPEDATAPTR(pMaterial)->fSpecularity;
+            float fSpecular = ctx.fLightingMult * fSpecularity * 2.0f;
+            if (fSpecular > 1.0f)
+                fSpecular = 1.0f;
+            fPower = fSpecularity * 100.0f;
+            specColor[0] = specularLight.Specular.red * fSpecular;
+            specColor[1] = specularLight.Specular.green * fSpecular;
+            specColor[2] = specularLight.Specular.blue * fSpecular;
         }
 
         RwTexture *envTex = NULL;
@@ -392,7 +367,7 @@ void RenderCustomCarMesh(RwResEntry *repEntry, CustomCarRenderContext &ctx, RwIn
         }
 
         PortVehiclePipeSetMeshPass(&ctx.passActive, envTex, envFromUV1, envU, envV, envW, envCoeff, envBlend,
-                                   ctx.applySpec, &ctx.specToLight, pSpecColor, fPower);
+                                   bSpecMap, &ctx.specToLight, specColor, fPower);
     }
     else if (ctx.passActive)
     {
@@ -404,33 +379,7 @@ void RenderCustomCarMesh(RwResEntry *repEntry, CustomCarRenderContext &ctx, RwIn
         RwRGBA color = savedColor;
 
         if (isMatColMarker)
-        {
             color.red = color.green = color.blue = 0;
-        }
-        else if (isGlass)
-        {
-            // Keep vehicle glass tinted cool sky-slate and cleanly translucent above exterior alpha ref 100.
-            if (color.red < 58)
-                color.red = 58;
-            if (color.green < 78)
-                color.green = 78;
-            if (color.blue < 104)
-                color.blue = 104;
-            if (color.alpha < 112)
-                color.alpha = 112;
-            else if (color.alpha > 144)
-                color.alpha = 144;
-        }
-        else if (!ctx.bScorched && color.alpha == 255)
-        {
-            // Lift near-black vehicle paints slightly so body panels hold shading detail.
-            if (color.red < 22)
-                color.red = 22;
-            if (color.green < 22)
-                color.green = 22;
-            if (color.blue < 22)
-                color.blue = 22;
-        }
 
         pMaterial->color = color;
     }
@@ -566,7 +515,8 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *ob
     const bool matfxEnvOn = PortVfxGetMatFxEnv() && !stereoActive;
     ctx.allowEnvMap1 = !bNoExtraPasses && matfxEnvOn;
     ctx.allowEnvMap2 = ctx.allowEnvMap1 && ((geometryFlags & rpGEOMETRYTEXTURED2) != 0);
-    ctx.allowSpecMap = !stereoActive && !ctx.bScorched && (!bNoExtraPasses || g_fx.GetFxQuality() >= FX_QUALITY_HIGH);
+    ctx.allowSpecMap = ctx.lighting && !stereoActive && !ctx.bScorched &&
+                       (!bNoExtraPasses || g_fx.GetFxQuality() >= FX_QUALITY_HIGH);
     int32 env2Shininess = (int32)(ctx.fLightingMult * 24.0f);
     if (env2Shininess > 255)
         env2Shininess = 255;
@@ -579,35 +529,9 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *ob
     ctx.passActive = false;
     ctx.env1ScaleValid = false;
     ctx.env1ShininessValid = false;
-    ctx.applySpec = ctx.lighting && !ctx.bScorched && !stereoActive;
-    if (ctx.applySpec)
-    {
-        RwV3d specDir = specularLight.Direction;
-        if (specDir.x == 0.0f && specDir.y == 0.0f && specDir.z == 0.0f)
-        {
-            specDir.x = 0.5f;
-            specDir.y = 0.5f;
-            specDir.z = -0.70710678f;
-        }
-        ctx.specToLight.x = -specDir.x;
-        ctx.specToLight.y = -specDir.y;
-        ctx.specToLight.z = -specDir.z;
-
-        ctx.specCol = specularLight.Specular;
-        if (ctx.specCol.red <= 0.0f && ctx.specCol.green <= 0.0f && ctx.specCol.blue <= 0.0f)
-        {
-            ctx.specCol.red = 0.65f;
-            ctx.specCol.green = 0.65f;
-            ctx.specCol.blue = 0.65f;
-            ctx.specCol.alpha = 1.0f;
-        }
-        ctx.specColorDefault[0] = ctx.specCol.red * 0.25f;
-        ctx.specColorDefault[1] = ctx.specCol.green * 0.25f;
-        ctx.specColorDefault[2] = ctx.specCol.blue * 0.25f;
-        ctx.specColorGlass[0] = ctx.specCol.red * 0.45f;
-        ctx.specColorGlass[1] = ctx.specCol.green * 0.45f;
-        ctx.specColorGlass[2] = ctx.specCol.blue * 0.45f;
-    }
+    ctx.specToLight.x = -specularLight.Direction.x;
+    ctx.specToLight.y = -specularLight.Direction.y;
+    ctx.specToLight.z = -specularLight.Direction.z;
 
     RwResEntry *batchEntry = PortVehiclePanelBatchGetRenderEntry(ctx.atomic);
     const bool batchAlphaOnly = batchEntry && PortVehiclePanelBatchIsAlphaOnly();

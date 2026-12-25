@@ -38,6 +38,7 @@
 #include "../Core/ModelIds.h"
 #ifdef PLATFORM_3DS
 #include "render_hooks_3ds.h"
+#include "sharp_shadow_3ds.h"
 #include "vfx_settings_3ds.h"
 #endif
 
@@ -470,16 +471,6 @@ void CShadows::StoreShadowToBeRendered(UInt8 Type, RwTexture *pTexture, CVector 
 // camera's raster has 32 bits or more. Its name is invented
 #include "StencilShadows.h"
 
-#ifdef PLATFORM_3DS
-// Keep crisp daytime ground shadows even when timecycle strength dips low.
-static Int16 DaytimeShadowStrengthFloor(Int16 strength)
-{
-    if (strength > 0 && cbrGetDayNightBalanceParam() < 0.5f && strength < 110)
-        return 110;
-    return strength;
-}
-#endif
-
 // PC starts with AreStencilShadowsEnabled, has no realtime shadows for cars, fades the shadow its own way and has a model -2 that
 // Android doesn't. The model indices' names aren't in the headers. It only matches with StoreStaticShadow's body
 // earlier in the file
@@ -509,26 +500,6 @@ void CShadows::StoreShadowForVehicle(CVehicle *pVehicle, VEH_SHD_TYPE VehicleSha
 
         float fMAX_SHADOW_DISTANCE;
         bool bDrawShadow = false;
-#ifdef PLATFORM_3DS
-        switch (VehicleShadowType)
-        {
-        case VEHICLE_SHADOW_PLANE:
-        case VEHICLE_SHADOW_RCBARON:
-        case VEHICLE_SHADOW_HELI:
-            fMAX_SHADOW_DISTANCE = VEHICLE_SHADOW_FLYING_DIST;
-            break;
-        case VEHICLE_SHADOW_HUGEPLANE:
-            fMAX_SHADOW_DISTANCE = VEHICLE_SHADOW_HUGEPLANE_DIST;
-            break;
-        default:
-            fMAX_SHADOW_DISTANCE = VEHICLE_SHADOW_DIST;
-            break;
-        }
-        if (PortRenderStereoActive())
-            fMAX_SHADOW_DISTANCE *= 0.75f;
-        if (DistSqr < fMAX_SHADOW_DISTANCE * fMAX_SHADOW_DISTANCE)
-            bDrawShadow = true;
-#else
         switch (VehicleShadowType)
         {
         case VEHICLE_SHADOW_PLANE:
@@ -553,7 +524,6 @@ void CShadows::StoreShadowForVehicle(CVehicle *pVehicle, VEH_SHD_TYPE VehicleSha
             fMAX_SHADOW_DISTANCE = VEHICLE_SHADOW_DIST;
             break;
         }
-#endif
 
         if (bDrawShadow)
         {
@@ -573,11 +543,7 @@ void CShadows::StoreShadowForVehicle(CVehicle *pVehicle, VEH_SHD_TYPE VehicleSha
             }
 #endif
             const float Dist = CMaths::Sqrt(DistSqr);
-#ifdef PLATFORM_3DS
-            const Int16 BaseStrength = DaytimeShadowStrengthFloor(CTimeCycle::GetShadowStrength());
-#else
             const Int16 BaseStrength = CTimeCycle::GetShadowStrength();
-#endif
             Int16 ShadowStrength;
             if (Dist < fMAX_SHADOW_DISTANCE * 0.75f)
                 ShadowStrength = BaseStrength;
@@ -814,12 +780,10 @@ void CShadows::StoreCarLightShadow(CVehicle *pCar, s_native ID, RwTexture *pText
 #endif
             float Dist = CMaths::Sqrt(DistSqr);
 #ifdef PLATFORM_3DS
-            const float fadeStart = maxCarLightDist * 0.75f;
-            if (!(Dist < fadeStart) && !bRenderAlways)
+            if (!(Dist < maxCarLightDist * 0.75f) && !bRenderAlways)
             {
-                float Strength = 1.0f - (Dist - fadeStart) / (maxCarLightDist - fadeStart);
-                if (Strength < 0.0f)
-                    Strength = 0.0f;
+                // PC begins the fade at three quarters of full strength, 3D begins its earlier one at full strength.
+                float Strength = (1.0f - Dist / maxCarLightDist) * (PortRenderStereoActive() ? 4.0f : 3.0f);
                 Red = Red * Strength;
                 Green = Green * Strength;
                 Blue = Blue * Strength;
@@ -872,11 +836,7 @@ void CShadows::StoreCarLightShadow(CVehicle *pCar, s_native ID, RwTexture *pText
     }
 }
 
-#ifdef PLATFORM_3DS
-float MAX_DISTANCE_PED_SHADOWS = 20.0f;
-#else
 float MAX_DISTANCE_PED_SHADOWS = 15.0f;
-#endif
 float MAX_DISTANCE_PED_SHADOWS_SQR = MAX_DISTANCE_PED_SHADOWS * MAX_DISTANCE_PED_SHADOWS;
 
 void CShadows::StoreShadowForPedObject(CEntity *pPed, float ShadowDisplacementX, float ShadowDisplacementY,
@@ -890,12 +850,7 @@ void CShadows::StoreShadowForPedObject(CEntity *pPed, float ShadowDisplacementX,
     ((CPed *)pPed)->GetBonePosition(ShadowPos, BONETAG_ROOT, false);
     float DistSqr = (ShadowPos.x - TheCamera.GetPosition().x) * (ShadowPos.x - TheCamera.GetPosition().x) +
                     (ShadowPos.y - TheCamera.GetPosition().y) * (ShadowPos.y - TheCamera.GetPosition().y);
-#ifdef PLATFORM_3DS
-    const float maxPedDist = PortRenderStereoActive() ? MAX_DISTANCE_PED_SHADOWS * 0.75f : MAX_DISTANCE_PED_SHADOWS;
-    if (DistSqr < maxPedDist * maxPedDist)
-#else
     if (DistSqr < MAX_DISTANCE_PED_SHADOWS_SQR)
-#endif
     {
         CEntity *pPlayer = FindPlayerPed();
         bool bIsPlayer = pPlayer == pPed;
@@ -903,14 +858,6 @@ void CShadows::StoreShadowForPedObject(CEntity *pPed, float ShadowDisplacementX,
         if (pPed == pPlayer || TheCamera.IsSphereVisible(pPed->GetPosition(), 2.0f))
         {
             float Dist = CMaths::Sqrt(DistSqr);
-#ifdef PLATFORM_3DS
-            const Int16 BaseStrength = DaytimeShadowStrengthFloor(CTimeCycle::GetShadowStrength());
-            Int16 ShadowStrength;
-            if (Dist < maxPedDist * 0.5f)
-                ShadowStrength = BaseStrength;
-            else
-                ShadowStrength = BaseStrength * (1.0f - (Dist - maxPedDist * 0.5f) / (maxPedDist * 0.5f));
-#else
             const Int16 BaseStrength = CTimeCycle::GetShadowStrength();
             Int16 ShadowStrength;
             if (Dist < MAX_DISTANCE_PED_SHADOWS * 0.5f)
@@ -918,7 +865,6 @@ void CShadows::StoreShadowForPedObject(CEntity *pPed, float ShadowDisplacementX,
             else
                 ShadowStrength = BaseStrength *
                                  (1.0f - (Dist - MAX_DISTANCE_PED_SHADOWS * 0.5f) / (MAX_DISTANCE_PED_SHADOWS * 0.5f));
-#endif
 
             ShadowPos.x += ShadowDisplacementX;
             ShadowPos.y += ShadowDisplacementY;
@@ -955,27 +901,10 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacemen
 
     float DistSqr = (ShadowPos.x - TheCamera.GetPosition().x) * (ShadowPos.x - TheCamera.GetPosition().x) +
                     (ShadowPos.y - TheCamera.GetPosition().y) * (ShadowPos.y - TheCamera.GetPosition().y);
-#ifdef PLATFORM_3DS
-    const float maxPedDist = PortRenderStereoActive() ? MAX_DISTANCE_PED_SHADOWS * 0.75f : MAX_DISTANCE_PED_SHADOWS;
-    if (DistSqr < maxPedDist * maxPedDist &&
-#else
     if (DistSqr < MAX_DISTANCE_PED_SHADOWS_SQR &&
-#endif
         (pPhysical == FindPlayerPed() || TheCamera.IsSphereVisible(ShadowPos, 2.0f)))
     {
         float Dist = CMaths::Sqrt(DistSqr);
-#ifdef PLATFORM_3DS
-        const Int16 BaseStrength = DaytimeShadowStrengthFloor(CTimeCycle::GetShadowStrength());
-        Int16 ShadowStrength;
-        if (Dist < maxPedDist * 0.5f)
-        {
-            ShadowStrength = BaseStrength;
-        }
-        else
-        {
-            ShadowStrength = BaseStrength * (1.0f - (Dist - maxPedDist * 0.5f) / (maxPedDist * 0.5f));
-        }
-#else
         const Int16 BaseStrength = CTimeCycle::GetShadowStrength();
         Int16 ShadowStrength;
         if (Dist < MAX_DISTANCE_PED_SHADOWS * 0.5f)
@@ -987,7 +916,6 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacemen
             ShadowStrength = BaseStrength *
                              (1.0f - (Dist - MAX_DISTANCE_PED_SHADOWS * 0.5f) / (MAX_DISTANCE_PED_SHADOWS * 0.5f));
         }
-#endif
         ShadowStrength = ShadowStrength * (pRealTimeShadow->m_fadeVal * 0.01f);
 
         RwTexture *pTexture = pRealTimeShadow->GetShadowRwTexture();
@@ -1600,12 +1528,7 @@ void CShadows::CastShadowSectorList(CPtrList &list, float XMin, float YMin, floa
         {
             pEntity->SetScanCode(CWorld::GetCurrentScanCode());
             if (pEntity->GetUsesCollision() && !pEntity->m_nFlags.bDontCastShadowsOn && pEntity->IsInCurrentArea() &&
-#ifdef PLATFORM_3DS
-                pEntity->GetUp().z > 0.7f
-#else
-                pEntity->GetUp().z > 0.97f
-#endif
-            )
+                pEntity->GetUp().z > 0.97f)
             {
 #ifdef PLATFORM_3DS
                 if (PortShadowSphereRejectXY(pEntity, XMin, YMin, XMax, YMax))
@@ -1648,12 +1571,7 @@ void CShadows::CastPlayerShadowSectorList(CPtrList &list, float XMin, float YMin
         {
             pEntity->SetScanCode(CWorld::GetCurrentScanCode());
             if (pEntity->GetUsesCollision() && pEntity->IsInCurrentArea() &&
-#ifdef PLATFORM_3DS
-                pEntity->GetUp().z > 0.7f
-#else
-                pEntity->GetUp().z > 0.97f
-#endif
-            )
+                pEntity->GetUp().z > 0.97f)
             {
 #ifdef PLATFORM_3DS
                 if (PortShadowSphereRejectXY(pEntity, XMin, YMin, XMax, YMax))
@@ -1699,12 +1617,7 @@ void CShadows::CastRealTimeShadowSectorList(CPtrList &list, float XMin, float YM
         if (pEntity->GetScanCode() != CWorld::GetCurrentScanCode())
         {
             pEntity->SetScanCode(CWorld::GetCurrentScanCode());
-#ifdef PLATFORM_3DS
-            if (pEntity->GetUsesCollision() && !pEntity->m_nFlags.bDontCastShadowsOn && pEntity->IsInCurrentArea() &&
-                pEntity->GetUp().z > 0.7f)
-#else
             if (pEntity->GetUsesCollision() && !pEntity->m_nFlags.bDontCastShadowsOn && pEntity->IsInCurrentArea())
-#endif
             {
 #ifdef PLATFORM_3DS
                 if (PortShadowSphereRejectXY(pEntity, XMin, YMin, XMax, YMax))
@@ -1900,11 +1813,7 @@ void CShadows::CastShadowEntityXY(CEntity *pEntity, float XMin, float YMin, floa
     const CollisionVector *pVerts = pColData->m_pTriCompressedVectorArray;
     const CColTriangle *pTris = pColData->m_pTriangleArray;
     const CColTrianglePlane *pPlanes = pColData->m_pTrianglePlaneArray;
-#ifdef PLATFORM_3DS
-    const int32 minNormalZ = 2048;
-#else
     const int32 minNormalZ = 409;
-#endif
 
     Int32 NumSect = pColData->m_useColModelSections ? pColData->GetNoOfColModelSections() : 1;
 
@@ -2384,6 +2293,12 @@ void CShadows::CastShadowEntityXY(CEntity *pEntity, float XMin, float YMin, floa
                                                                                    Green, Blue, &colR, &colG, &colB);
                                                     for (int32 C = 0; C < PointsOnToList; C++)
                                                     {
+#ifdef PLATFORM_3DS
+                                                        // The sharp shadow is as dark on every surface.
+                                                        if (ShadowType == SHAD_TYPE_MASKCOLOR)
+                                                            colR = colG = colB =
+                                                                PortSharpShadowShade(Red, pToTexture[C].y);
+#endif
                                                         RwIm3DVertexSetRGBA(&pVertices[C], colR, colG, colB,
                                                                             Brightness);
                                                         RwIm3DVertexSetU(&pVertices[C], pToTexture[C].x * TextureScale);
