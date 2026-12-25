@@ -31,6 +31,10 @@ public:
     // PC's has no QuickSave argument (ret 4)
     Int8 SaveSlot(int8 SlotNum);
     void PopulateSlotInfo();
+#ifdef PLATFORM_3DS
+    // Lists the slots again when the last listing could not read one of them.
+    void RetryUnreadSlots();
+#endif
     bool DeleteSlot(int8 SlotNumber);
     static void SetSaveDirectory(const char *pDirName);
     int GetErrorCode() { return ErrorCode; }

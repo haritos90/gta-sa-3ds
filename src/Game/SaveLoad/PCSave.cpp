@@ -15,6 +15,7 @@
 #ifdef PLATFORM_3DS
 #include "paths_public_3ds.h"
 #include "save_slot_cache_3ds.h"
+#include <errno.h>
 #include <sys/stat.h>
 #endif
 
@@ -28,6 +29,21 @@ static PortSaveSlotCache s_slotCache;
 static_assert(NUM_SAVE_SLOTS == PORT_SAVE_SLOT_MAX_SLOTS, "save slot cache slot count mismatch");
 static_assert(SAVE_FILE_NAME_LENGTH == PORT_SAVE_SLOT_MAX_NAME_LEN, "save slot cache name size mismatch");
 static_assert(SAVE_SLOT_DATE_LENGTH == PORT_SAVE_SLOT_MAX_DATE_LEN, "save slot cache date size mismatch");
+// A slot of the last listing may hold a save that could not be read.
+static bool s_slotUnread;
+
+// Returns false only for a slot without a file; a failed answer leaves size and time at zero.
+static bool SlotFileMayExist(const char *pFileName, struct stat *pStat)
+{
+    memset(pStat, 0, sizeof(*pStat));
+    errno = 0;
+    if (PortStatPath(pFileName, pStat))
+        return S_ISREG(pStat->st_mode);
+    if (errno == ENOENT)
+        return false;
+    memset(pStat, 0, sizeof(*pStat));
+    return true;
+}
 #endif
 
 // The numbers left bare in this file (#4452) are Android's literals too: TopLineEmptyFile's size (its text and NUL),
@@ -124,6 +140,7 @@ void C_PcSave::PopulateSlotInfo()
 
 #ifdef PLATFORM_3DS
     bool recoveredUserFiles = false;
+    s_slotUnread = false;
 #endif
     for (SlotIndex = 0; SlotIndex < NUM_SAVE_SLOTS; SlotIndex++)
     {
@@ -131,13 +148,13 @@ void C_PcSave::PopulateSlotInfo()
 
 #ifdef PLATFORM_3DS
         struct stat slotStat;
-        bool slotExists = PortStatPath(FileToOpen, &slotStat) && S_ISREG(slotStat.st_mode);
+        bool slotExists = SlotFileMayExist(FileToOpen, &slotStat);
         if (!slotExists && !recoveredUserFiles)
         {
             // Recover stranded .bak files if an earlier save failed between renames.
             recoveredUserFiles = true;
             PortPersistRecoverUserFiles();
-            slotExists = PortStatPath(FileToOpen, &slotStat) && S_ISREG(slotStat.st_mode);
+            slotExists = SlotFileMayExist(FileToOpen, &slotStat);
         }
         if (!slotExists)
         {
@@ -160,6 +177,7 @@ void C_PcSave::PopulateSlotInfo()
                 continue;
             }
         }
+        bool headerRead = false;
 #endif
 
         FileHandle = CFileMgr::OpenFile(FileToOpen, "rb");
@@ -173,6 +191,10 @@ void C_PcSave::PopulateSlotInfo()
             // listed, and CheckDataNotCorrupt below marks it corrupted
             if (CFileMgr::Read(FileHandle, (char *)&slotData, sizeof(slotData)) != (int32)sizeof(slotData))
                 memset(&slotData, 0, sizeof(slotData));
+#ifdef PLATFORM_3DS
+            else
+                headerRead = true;
+#endif
             if (strncmp((char *)slotData.m_MissionName, TopLineEmptyFile, sizeof(TopLineEmptyFile) - 1) != 0)
             {
                 *CGenericGameStorage::GetSlotPC(SlotIndex) = SLOT_FILLED;
@@ -182,10 +204,20 @@ void C_PcSave::PopulateSlotInfo()
             }
             CFileMgr::CloseFile(FileHandle);
         }
+#ifdef PLATFORM_3DS
+        else
+            // The slot has a file, so a save must not be offered this place as free.
+            *CGenericGameStorage::GetSlotPC(SlotIndex) = SLOT_FILLED;
+#endif
 
         if (CGenericGameStorage::GetSlot(SlotIndex) == SLOT_FILLED)
         {
+#ifdef PLATFORM_3DS
+            // Without its header the slot has no name to show, whatever the check says.
+            if (!headerRead || !CGenericGameStorage::CheckDataNotCorrupt(SlotIndex, FileToOpen))
+#else
             if (!CGenericGameStorage::CheckDataNotCorrupt(SlotIndex, FileToOpen))
+#endif
             {
                 // Android's text nests the Get call as the first argument, but the DWARF has this variable: cl evaluates
                 // arguments right to left, and the original calls Get before any push
@@ -250,7 +282,8 @@ void C_PcSave::PopulateSlotInfo()
         }
 
 #ifdef PLATFORM_3DS
-        if (FileHandle)
+        // Only a result from the whole file is remembered, since a failed read may pass.
+        if (headerRead && PcSaveHelper.ErrorCode == NO_ERR_SUCCESS && CGenericGameStorage::ms_FileSize == slotSize)
         {
             PortSaveSlotCacheStore(&s_slotCache, SlotIndex, true, slotSize, slotMtime,
                                    CGenericGameStorage::GetSlot(SlotIndex),
@@ -260,7 +293,16 @@ void C_PcSave::PopulateSlotInfo()
         else
         {
             PortSaveSlotCacheInvalidate(&s_slotCache, SlotIndex);
+            s_slotUnread = true;
         }
 #endif
     }
 }
+
+#ifdef PLATFORM_3DS
+void C_PcSave::RetryUnreadSlots()
+{
+    if (s_slotUnread)
+        PopulateSlotInfo();
+}
+#endif

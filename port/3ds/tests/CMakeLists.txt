@@ -494,6 +494,21 @@ set_property(TARGET save_slot_cache_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(save_slot_cache_3ds_test PRIVATE ../include)
 add_test(NAME save_slot_cache_3ds COMMAND save_slot_cache_3ds_test)
 
+# Test writing, checking and listing saved games over failed reads, writes and allocations
+add_executable(save_slots_3ds_test
+  save_slots_3ds.cpp
+  ../source/persistence_3ds.cpp
+  ../../../src/Game/SaveLoad/GenericGameStorage_overlap.cpp
+  ../../../src/Game/SaveLoad/PCSave.cpp)
+target_compile_features(save_slots_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(save_slots_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
+target_compile_options(save_slots_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+target_include_directories(save_slots_3ds_test PRIVATE ../../linux/include ../../linux ../include ../../../src/Game
+                           ../../../src ../../../src/RenderWare/include)
+add_test(NAME save_slots_3ds COMMAND save_slots_3ds_test)
+
 # Test fire point light budget deduplication and burnable-object filter helpers
 add_executable(fire_budget_3ds_test fire_budget_3ds.cpp)
 set_property(TARGET fire_budget_3ds_test PROPERTY CXX_STANDARD 98)

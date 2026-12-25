@@ -3162,6 +3162,10 @@ void CMenuManager::SwitchToNewScreen(int8 newCurrentScreen)
 
     if (CurrentScreen == SCR_SAVEGAMELIST)
         CurrentOption = 9;
+#ifdef PLATFORM_3DS
+    if (CurrentScreen == SCR_SAVEGAMELIST || CurrentScreen == SCR_LOADGAME || CurrentScreen == SCR_DELETEGAME)
+        PcSaveHelper.RetryUnreadSlots();
+#endif
 
     if (PreviousScreen == SCR_AUDIO)
     {
