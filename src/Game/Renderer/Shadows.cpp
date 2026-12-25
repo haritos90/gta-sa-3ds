@@ -1815,11 +1815,7 @@ void CShadows::CastShadowEntityXY(CEntity *pEntity, float XMin, float YMin, floa
     const CollisionVector *pVerts = pColData->m_pTriCompressedVectorArray;
     const CColTriangle *pTris = pColData->m_pTriangleArray;
     const CColTrianglePlane *pPlanes = pColData->m_pTrianglePlaneArray;
-#ifdef PLATFORM_3DS
-    const int32 minNormalZ = 2048;
-#else
     const int32 minNormalZ = 409;
-#endif
 
     Int32 NumSect = pColData->m_useColModelSections ? pColData->GetNoOfColModelSections() : 1;
 
