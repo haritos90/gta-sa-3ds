@@ -414,6 +414,8 @@ const char *StatusText(int status)
         return "checksum mismatch";
     case ERR_RANGE:
         return "value out of range";
+    case ERR_CANCELLED:
+        return "cancelled";
     default:
         return "unknown error";
     }
@@ -624,16 +626,21 @@ void FlipRows(uint8_t *rgba, unsigned width, unsigned height)
     }
 }
 
-void EncodeEtc(const uint8_t *rgba, unsigned width, unsigned height, bool alpha, uint8_t *output, int encoder)
+bool EncodeEtc(const uint8_t *rgba, unsigned width, unsigned height, bool alpha, uint8_t *output, int encoder,
+               ConvertProceed proceed)
 {
     unsigned blockBytes = alpha ? 16 : 8;
     for (unsigned ty = 0; ty < height / 8; ty++)
-        for (unsigned tx = 0; tx < width / 8; tx++)
+        for (unsigned tx = 0; tx < width / 8; tx++) {
+            if (proceed && !proceed())
+                return false;
             for (unsigned block = 0; block < 4; block++) {
                 EncodeBlock(rgba, width, tx * 8 + (block & 1) * 4, ty * 8 + (block >> 1) * 4, alpha, output,
                             encoder);
                 output += blockBytes;
             }
+        }
+    return true;
 }
 
 void DecodeEtc(const uint8_t *data, unsigned width, unsigned height, bool alpha, uint8_t *rgba)
@@ -787,14 +794,16 @@ int PrepareTexture(const SourceTexture &texture, PreparedTexture *prepared)
     return OK;
 }
 
-void EncodePrepared(const PreparedTexture &prepared, uint8_t *payload, int encoder)
+bool EncodePrepared(const PreparedTexture &prepared, uint8_t *payload, int encoder, ConvertProceed proceed)
 {
     const NativeHeader &header = prepared.header;
     bool alpha = header.gpuFormat == GPU_FORMAT_ETC1A4;
     uint32_t level0 = Level0Bytes(header.gpuFormat, header.width, header.height);
     for (unsigned level = 0; level < header.levels; level++)
-        EncodeEtc(prepared.chain + prepared.levelOffsets[level], header.width >> level, header.height >> level, alpha,
-                  payload + LevelOffset(level0, level), encoder);
+        if (!EncodeEtc(prepared.chain + prepared.levelOffsets[level], header.width >> level, header.height >> level,
+                       alpha, payload + LevelOffset(level0, level), encoder, proceed))
+            return false;
+    return true;
 }
 
 void FreePrepared(PreparedTexture *prepared)
@@ -803,7 +812,8 @@ void FreePrepared(PreparedTexture *prepared)
     prepared->chain = NULL;
 }
 
-int ConvertTexture(const SourceTexture &texture, Buffer *output, ConvertStats *stats, int encoder)
+int ConvertTexture(const SourceTexture &texture, Buffer *output, ConvertStats *stats, int encoder,
+                   ConvertProceed proceed)
 {
     PreparedTexture prepared;
     int status = PrepareTexture(texture, &prepared);
@@ -816,8 +826,10 @@ int ConvertTexture(const SourceTexture &texture, Buffer *output, ConvertStats *s
         return ERR_MEMORY;
     }
     WriteNativeHeader(header, target);
-    EncodePrepared(prepared, target + NATIVE_HEADER_BYTES, encoder);
+    bool encoded = EncodePrepared(prepared, target + NATIVE_HEADER_BYTES, encoder, proceed);
     FreePrepared(&prepared);
+    if (!encoded)
+        return ERR_CANCELLED;
 
     if (stats) {
         bool alpha = header.gpuFormat == GPU_FORMAT_ETC1A4;
@@ -838,7 +850,7 @@ int ConvertTexture(const SourceTexture &texture, Buffer *output, ConvertStats *s
 }
 
 int ConvertDictionary(const uint8_t *data, size_t bytes, Buffer *output, unsigned *textures, ConvertStats *stats,
-                      int encoder)
+                      int encoder, ConvertProceed proceed)
 {
     uint32_t type, length;
     if (!ReadChunk(data, bytes, 0, &type, &length))
@@ -890,7 +902,7 @@ int ConvertDictionary(const uint8_t *data, size_t bytes, Buffer *output, unsigne
         size_t nativeStart = output->Size();
         if (!AppendChunk(output, RW_TEXTURENATIVE, 0) || !AppendChunk(output, RW_STRUCT, 0))
             return ERR_MEMORY;
-        status = ConvertTexture(texture, output, &local, encoder);
+        status = ConvertTexture(texture, output, &local, encoder, proceed);
         if (status != OK)
             return status;
         uint32_t structBytes = (uint32_t)(output->Size() - nativeStart - 2 * CHUNK_HEADER_BYTES);

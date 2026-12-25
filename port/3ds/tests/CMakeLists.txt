@@ -399,10 +399,19 @@ else()
 endif()
 target_include_directories(gtasa_texcache PUBLIC ../texcache PRIVATE ../../../thirdparty/rg_etc1)
 
+# The same code with reads and allocations that a test can fail
+get_target_property(TEXCACHE_SOURCES gtasa_texcache SOURCES)
+add_library(gtasa_texcache_faults STATIC ${TEXCACHE_SOURCES} texcache_faults.cpp)
+set_property(TARGET gtasa_texcache_faults PROPERTY CXX_STANDARD 98)
+target_compile_options(gtasa_texcache_faults PRIVATE -ffp-contract=off
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/texcache_faults.h")
+target_compile_definitions(gtasa_texcache_faults PRIVATE TEXCACHE_FAULTS_REPLACE)
+target_include_directories(gtasa_texcache_faults PUBLIC ../texcache PRIVATE ../../../thirdparty/rg_etc1)
+
 add_executable(texcache_test texcache.cpp)
 target_compile_features(texcache_test PRIVATE cxx_std_98)
 target_include_directories(texcache_test PRIVATE ../../../thirdparty/rg_etc1)
-target_link_libraries(texcache_test PRIVATE gtasa_texcache)
+target_link_libraries(texcache_test PRIVATE gtasa_texcache_faults)
 add_test(NAME texcache COMMAND texcache_test ${CMAKE_CURRENT_BINARY_DIR}/texcache-work)
 
 # Test geometry cache container packing and lookup operations
