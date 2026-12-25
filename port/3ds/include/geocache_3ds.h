@@ -179,9 +179,17 @@ void PortGeoCacheEnqueue(int modelIndex, TexCache::Buffer *buffer);
 // Record main-thread capture and enqueue duration in microseconds for the current frame.
 void PortGeoCacheRecordMainUs(uint32_t us);
 
+enum PortGeoCacheBuild {
+    PORT_GEOCACHE_BUILT,
+    // The entry cannot be used, so the model needs its original file
+    PORT_GEOCACHE_DAMAGED,
+    // The entry is good, but the heap or linear memory had no room
+    PORT_GEOCACHE_NO_MEMORY
+};
+
 // Construct an RpAtomic directly from a cached entry buffer without DFF parsing.
-bool PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t bufferBytes, uint32_t *outHeapBytes,
-                             uint32_t *outBlockBytes);
+PortGeoCacheBuild PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer, uint32_t bufferBytes,
+                                          uint32_t *outHeapBytes, uint32_t *outBlockBytes);
 
 // Track resident streaming charge (heap plus linear GPU block) per cached model.
 void PortGeoCacheSetLoadedCharge(int modelIndex, uint32_t chargeBytes);

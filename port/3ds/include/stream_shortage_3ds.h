@@ -3,15 +3,17 @@
 
 #include <string.h>
 
-#define PORT_STREAM_SHORTAGE_FILES 16u
+// The game's file ids, rounded up to whole bytes.
+#define PORT_STREAM_SHORTAGE_FILES 26320
 // Half a second at 30 FPS, so a lasting shortage costs few reads.
 #define PORT_STREAM_SHORTAGE_FRAMES 15u
 
-// Files whose conversion found no memory; the per-frame reader skips each for a few frames.
+// Files whose conversion found no memory; reads skip them until one shared frame:
+// - the first file held sets the frame, and the others wait for what is left
 struct PortStreamShortage {
-    int index[PORT_STREAM_SHORTAGE_FILES];
-    unsigned int untilFrame[PORT_STREAM_SHORTAGE_FILES];
+    unsigned char bits[PORT_STREAM_SHORTAGE_FILES / 8];
     unsigned int held;
+    unsigned int untilFrame;
 };
 
 inline void PortStreamShortageReset(PortStreamShortage *state)
@@ -19,40 +21,26 @@ inline void PortStreamShortageReset(PortStreamShortage *state)
     memset(state, 0, sizeof(*state));
 }
 
-// Returns true while the file has to wait, and drops the entries whose wait is over.
+// Returns true while the file has to wait, and lets every file go once the wait is over.
 inline bool PortStreamShortageHeld(PortStreamShortage *state, int index, unsigned int frame)
 {
-    for (unsigned int i = 0; i < state->held;) {
-        // Unsigned, so a frame counter that started again ends the wait too.
-        if (state->untilFrame[i] - frame - 1u >= PORT_STREAM_SHORTAGE_FRAMES) {
-            state->held--;
-            state->index[i] = state->index[state->held];
-            state->untilFrame[i] = state->untilFrame[state->held];
-            continue;
-        }
-        if (state->index[i] == index)
-            return true;
-        i++;
+    if (!state->held || index < 0 || index >= PORT_STREAM_SHORTAGE_FILES)
+        return false;
+    // Unsigned, so a frame counter that started again ends the wait too.
+    if (state->untilFrame - frame - 1u >= PORT_STREAM_SHORTAGE_FRAMES) {
+        PortStreamShortageReset(state);
+        return false;
     }
-    return false;
+    return (state->bits[index >> 3] & (1u << (index & 7))) != 0;
 }
 
-// Starts the file's wait; with a full table, the oldest entry gives way.
 inline void PortStreamShortageHold(PortStreamShortage *state, int index, unsigned int frame)
 {
-    unsigned int slot = 0;
-    if (PortStreamShortageHeld(state, index, frame)) {
-        while (state->index[slot] != index)
-            slot++;
-    } else if (state->held < PORT_STREAM_SHORTAGE_FILES) {
-        slot = state->held++;
-    } else {
-        for (unsigned int i = 1; i < PORT_STREAM_SHORTAGE_FILES; i++)
-            if (state->untilFrame[i] - frame < state->untilFrame[slot] - frame)
-                slot = i;
-    }
-    state->index[slot] = index;
-    state->untilFrame[slot] = frame + PORT_STREAM_SHORTAGE_FRAMES;
+    if (PortStreamShortageHeld(state, index, frame) || index < 0 || index >= PORT_STREAM_SHORTAGE_FILES)
+        return;
+    if (!state->held++)
+        state->untilFrame = frame + PORT_STREAM_SHORTAGE_FRAMES;
+    state->bits[index >> 3] |= (unsigned char)(1u << (index & 7));
 }
 
 // Returns true while a file may be requested again after a failed conversion:

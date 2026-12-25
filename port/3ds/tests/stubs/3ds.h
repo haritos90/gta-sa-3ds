@@ -14,7 +14,7 @@ typedef void (*ThreadFunc)(void *);
 #define R_FAILED(result) ((Result)(result) < 0)
 #define SYSCLOCK_ARM11 268111856
 enum MemRegion { MEMREGION_APPLICATION = 1 };
-enum { GPU_TRIANGLES = 0 };
+enum GPU_Primitive_t { GPU_TRIANGLES = 0, GPU_TRIANGLE_STRIP = 0x100, GPU_TRIANGLE_FAN = 0x200 };
 
 // Console font layout read directly for glyph rendering
 struct ConsoleFont { u8 *gfx; u16 asciiOffset; u16 numChars; };
@@ -165,6 +165,7 @@ extern "C" void ndspChnWaveBufAdd(int id, ndspWaveBuf *buf);
 extern "C" void ndspChnWaveBufClear(int id);
 extern "C" Result DSP_FlushDataCache(const void *address, u32 size);
 extern "C" void *linearAlloc(size_t size);
+extern "C" u32 osConvertVirtToPhys(const void *address);
 extern "C" void linearFree(void *mem);
 extern "C" int LightEvent_WaitTimeout(LightEvent *event, s64 timeout_ns);
 

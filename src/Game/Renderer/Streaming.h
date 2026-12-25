@@ -349,6 +349,8 @@ public:
     static bool ConvertBufferToObject(char *pBuffer, int32 index, int32 ch);
     static bool FinishLoadingLargeFile(char *pBuffer, int32 index);
 #ifdef PLATFORM_3DS
+    // Remove one unused file for a failed allocation, leaving entities and their objects alone.
+    static bool EvictUnusedFileForRescue(void *);
     // Frame-budgeted streaming conversion and distance-prioritized request helpers.
     static void LoadRequestedModelsBounded(int32 &currentChannel);
     static bool ContinueTxdParts(int32 ch, int32 slot);

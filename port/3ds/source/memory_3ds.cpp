@@ -11,6 +11,9 @@
 #include <errno.h>
 #include <malloc.h>
 #include <new>
+#ifdef __3DS__
+#include <reent.h>
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -925,6 +928,62 @@ size_t HeapUnclaimedFromSystem(const struct mallinfo &info)
     return effectiveCeiling > info.arena ? effectiveCeiling - info.arena : 0;
 }
 
+u64 SystemTicks()
+{
+#ifdef __3DS__
+    return svcGetSystemTick();
+#else
+    return 0;
+#endif
+}
+
+const size_t BLOCK_PROBE_STEP = 4096;
+
+// Keeps other threads out of the heap, so none of them misses a block that is only tried.
+struct HeapProbeLock {
+    HeapProbeLock()
+    {
+#ifdef __3DS__
+        __malloc_lock(_REENT);
+#endif
+        realAllocatorDepth++;
+    }
+    ~HeapProbeLock()
+    {
+        realAllocatorDepth--;
+#ifdef __3DS__
+        __malloc_unlock(_REENT);
+#endif
+    }
+};
+
+// Tries a block and gives it back at once.
+bool HeapHasBlock(size_t bytes)
+{
+    HeapProbeLock lock;
+    void *block = __real_malloc(bytes);
+    if (!block)
+        return false;
+    __real_free(block);
+    return true;
+}
+
+// Halves the range between a size that fits and one that does not, in about 13 tries.
+size_t LargestBlock(const struct mallinfo &info)
+{
+    HeapProbeLock lock;
+    size_t fits = 0;
+    size_t fails = (info.fordblks + HeapUnclaimedFromSystem(info)) / BLOCK_PROBE_STEP + 1;
+    while (fails - fits > 1) {
+        size_t middle = fits + (fails - fits) / 2;
+        if (HeapHasBlock(middle * BLOCK_PROBE_STEP))
+            fits = middle;
+        else
+            fails = middle;
+    }
+    return fits * BLOCK_PROBE_STEP;
+}
+
 void Snapshot(const char *stage, bool periodic)
 {
     char detail[320];
@@ -933,13 +992,17 @@ void Snapshot(const char *stage, bool periodic)
     size_t mainStackSize = MainStackSize();
     // Periodic reports reuse cached stack usage because a full scan costs 23 to 30 ms.
     size_t mainStackUsed = periodic ? mainStackLastUsed : MeasureMainStack();
+    u64 probeStart = SystemTicks();
+    size_t largestBlock = LargestBlock(info);
+    unsigned long probeUs = (unsigned long)((SystemTicks() - probeStart) * 1000000ull / SYSCLOCK_ARM11);
 
-    snprintf(detail, sizeof(detail), "%s static=%lu/%u appFree=%lu heapSize=%lu linearSize=%lu heap=%lu heapHW=%lu/%u arena=%lu inUse=%lu free=%lu failed=%lu",
+    snprintf(detail, sizeof(detail), "%s static=%lu/%u appFree=%lu heapSize=%lu linearSize=%lu heap=%lu heapHW=%lu/%u arena=%lu inUse=%lu free=%lu failed=%lu largest=%lu probeUs=%lu",
              stage, (unsigned long)staticBytes, GTASA_3DS_STATIC_IMAGE_BUDGET,
              (unsigned long)osGetMemRegionFree(MEMREGION_APPLICATION), (unsigned long)envGetHeapSize(),
              (unsigned long)envGetLinearHeapSize(), (unsigned long)allocCounters.heapCurrent,
              (unsigned long)allocCounters.heapHighWater, GTASA_3DS_HEAP_BUDGET, (unsigned long)info.arena,
-             (unsigned long)info.uordblks, (unsigned long)info.fordblks, (unsigned long)allocCounters.heapFailed);
+             (unsigned long)info.uordblks, (unsigned long)info.fordblks, (unsigned long)allocCounters.heapFailed,
+             (unsigned long)largestBlock, probeUs);
     Emit("memory heap", detail, periodic);
 
     snprintf(detail, sizeof(detail), "%s resident=%lu residentHW=%lu/%lu buffers=%lu buffersHW=%lu/%u rejected=%lu",
@@ -1144,20 +1207,32 @@ const unsigned int LINEAR_RECOVER_FLUSH_BATCH = 4u;
 const size_t LINEAR_RECOVER_MAX_BYTES = 4u * 1024u * 1024u;
 const unsigned int HEAP_RECOVER_MAX_EVICTS = 16u;
 const unsigned int HEAP_RECOVER_FLUSH_BATCH = 4u;
-// Skip LRU eviction when free arena chunks already exceed five mebibytes.
+// Skip LRU eviction when free arena chunks exceed five mebibytes and one is large.
 const size_t HEAP_RECOVER_INTERNAL_FREE_MIN = 5u * 1024u * 1024u;
 // Back off ten guard intervals (300 frames) when top-of-heap stays pinned.
 const unsigned int HEAP_RECOVER_COOLDOWN_CHECKS = 10u;
+// The wait doubles to 160 intervals while evictions free no large block.
+const unsigned int HEAP_RECOVER_PIECES_COOLDOWN_MAX = 160u;
 
 // Tracked on the main thread only without synchronization.
 size_t linearShortfall;
 size_t linearShortfallLargest;
 unsigned int heapEvictCooldown;
+// Checks left to wait after evictions that freed no large block, and the next wait.
+unsigned int heapPiecesCooldown;
+unsigned int heapPiecesNextCooldown = HEAP_RECOVER_COOLDOWN_CHECKS;
 #ifndef __3DS__
 bool (*hostLinearCanAllocHook)(size_t bytes);
 size_t (*hostHeapUnclaimedHook)();
 bool (*hostHeapTrimHook)();
 #endif
+
+void ResetHeapCooldowns()
+{
+    heapEvictCooldown = 0u;
+    heapPiecesCooldown = 0u;
+    heapPiecesNextCooldown = HEAP_RECOVER_COOLDOWN_CHECKS;
+}
 
 }  // namespace
 
@@ -1314,13 +1389,13 @@ bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(vo
 {
     size_t unclaimed = PortMemoryHeapUnclaimed();
     if (unclaimed >= GTASA_3DS_HEAP_HEADROOM_RESUME) {
-        heapEvictCooldown = 0u;
+        ResetHeapCooldowns();
         if (capturePausedInOut)
             *capturePausedInOut = false;
         return false;
     }
     if (unclaimed >= GTASA_3DS_HEAP_HEADROOM_LOW) {
-        heapEvictCooldown = 0u;
+        ResetHeapCooldowns();
         return false;
     }
 
@@ -1328,16 +1403,22 @@ bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(vo
         *capturePausedInOut = true;
 
     if (PortMemoryHeapTrim() && PortMemoryHeapUnclaimed() >= GTASA_3DS_HEAP_HEADROOM_LOW) {
-        heapEvictCooldown = 0u;
+        ResetHeapCooldowns();
         return true;
     }
 
     struct mallinfo beforeInfo = mallinfo();
-    if (beforeInfo.fordblks >= HEAP_RECOVER_INTERNAL_FREE_MIN)
+    // Enough bytes are free, so only one block of a useful size can be missing.
+    const bool inPieces = beforeInfo.fordblks >= HEAP_RECOVER_INTERNAL_FREE_MIN;
+    if (inPieces && HeapHasBlock(GTASA_3DS_HEAP_LARGE_BLOCK)) {
+        heapPiecesCooldown = 0u;
+        heapPiecesNextCooldown = HEAP_RECOVER_COOLDOWN_CHECKS;
         return false;
+    }
 
-    if (heapEvictCooldown > 0u) {
-        heapEvictCooldown--;
+    unsigned int *cooldown = inPieces ? &heapPiecesCooldown : &heapEvictCooldown;
+    if (*cooldown > 0u) {
+        --*cooldown;
         return false;
     }
 
@@ -1355,8 +1436,9 @@ bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(vo
                 releaseDeferred(user);
             sinceFlush = 0u;
             PortMemoryHeapTrim();
-            if (PortMemoryHeapUnclaimed() >= GTASA_3DS_HEAP_HEADROOM_LOW) {
-                heapEvictCooldown = 0u;
+            if (PortMemoryHeapUnclaimed() >= GTASA_3DS_HEAP_HEADROOM_LOW ||
+                (inPieces && HeapHasBlock(GTASA_3DS_HEAP_LARGE_BLOCK))) {
+                ResetHeapCooldowns();
                 return true;
             }
         }
@@ -1368,12 +1450,17 @@ bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(vo
         PortMemoryHeapTrim();
     }
 
-    if (PortMemoryHeapUnclaimed() >= GTASA_3DS_HEAP_HEADROOM_LOW) {
-        heapEvictCooldown = 0u;
+    if (PortMemoryHeapUnclaimed() >= GTASA_3DS_HEAP_HEADROOM_LOW ||
+        (inPieces && HeapHasBlock(GTASA_3DS_HEAP_LARGE_BLOCK))) {
+        ResetHeapCooldowns();
         return true;
     }
 
-    if (evicted > 0u) {
+    if (inPieces) {
+        heapPiecesCooldown = heapPiecesNextCooldown;
+        if (heapPiecesNextCooldown < HEAP_RECOVER_PIECES_COOLDOWN_MAX)
+            heapPiecesNextCooldown *= 2u;
+    } else if (evicted > 0u) {
         struct mallinfo afterInfo = mallinfo();
         bool arenaReduced = afterInfo.arena < beforeInfo.arena;
 #ifndef __3DS__

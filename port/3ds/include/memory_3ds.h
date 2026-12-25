@@ -52,6 +52,8 @@
 #define GTASA_3DS_RENDER_TARGET_BUDGET (3 * 1024 * 1024)
 // Heap block given back when a caller that cannot go on finds no memory.
 #define GTASA_3DS_HEAP_RESCUE_RESERVE (128 * 1024)
+// Block that the heap guard keeps available, since a free total may lie in pieces.
+#define GTASA_3DS_HEAP_LARGE_BLOCK (512 * 1024)
 
 // What a caller of PortMemoryMalloc does when the heap has no room.
 enum PortMemoryNeed {
@@ -173,7 +175,8 @@ bool PortMemoryRecoverLinearSpace(size_t needBytes, size_t probeBytes, bool (*ev
 size_t PortMemoryHeapUnclaimed();
 // Release free top-of-heap arena space back to sbrk; returns true if arena shrank.
 bool PortMemoryHeapTrim();
-// Trim heap and evict LRU models below low sbrk headroom; returns true if recovery ran.
+// Trim heap and evict LRU models below low sbrk headroom; returns true if recovery ran:
+// - with enough bytes free inside the arena, only a missing large block starts an eviction
 bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(void *),
                                    bool (*releaseDeferred)(void *), void *user);
 // Reclaim pending deferred GPU releases between frames; returns false if none pending.

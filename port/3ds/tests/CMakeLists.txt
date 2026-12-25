@@ -475,6 +475,64 @@ target_include_directories(sphere_triangle_3ds_test PRIVATE ${CMAKE_CURRENT_BINA
                            ../../../src/Game ../../../src ../../../src/RenderWare/include)
 add_test(NAME sphere_triangle_3ds COMMAND sphere_triangle_3ds_test)
 
+# Copy whole functions out of a game source, which needs the whole game to compile:
+# - each argument after the output is the start of a definition, up to where it differs from others
+function(extract_functions source output)
+  set(path ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/${source})
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${path})
+  file(READ ${path} text)
+  foreach(definition ${ARGN})
+    string(FIND "${text}" "\n${definition}" start)
+    if(start EQUAL -1)
+      message(FATAL_ERROR "${definition} was not found in ${path}")
+    endif()
+    string(SUBSTRING "${text}" ${start} -1 function)
+    string(FIND "${function}" "\n}\n" stop)
+    math(EXPR stop "${stop} + 3")
+    string(SUBSTRING "${function}" 0 ${stop} function)
+    string(APPEND functions "${function}")
+  endforeach()
+  file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${output} CONTENT "@functions@" @ONLY)
+endfunction()
+
+# The real memory rescue on a model heap, for tests of game functions that allocate
+add_library(heap_model_3ds OBJECT heap_model_3ds.cpp ../source/heap_rescue_3ds.cpp)
+target_compile_features(heap_model_3ds PRIVATE cxx_std_11)
+target_include_directories(heap_model_3ds PRIVATE stubs ../include ../source)
+
+# Game units with the real RenderWare and game headers
+function(use_game_headers target)
+  target_compile_features(${target} PRIVATE cxx_std_14)
+  target_compile_definitions(${target} PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
+  target_compile_options(${target} PRIVATE -Wno-ignored-attributes -funsigned-char
+    "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+    "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+  target_include_directories(${target} PRIVATE ../../linux/include ../include ../../../src/Game ../../../src
+                             ../../../src/RenderWare/include)
+endfunction()
+
+# Test the streaming's own load functions while memory is short
+extract_functions(Renderer/streaming.cpp stream_memory/stream_memory_source.inc
+  "void CStreamingInfo::Init(" "void CStreamingInfo::SetStatus(" "void CStreamingInfo::AddToList("
+  "void CStreamingInfo::RemoveFromList(" "CStreamingInfo *CStreamingInfo::GetNext("
+  "CStreamingInfo *CStreamingInfo::GetPrev(" "bool CStreamingInfo::InList(" "uint32 CStreamingInfo::GetCdPosn("
+  "uint32 CStreamingInfo::GetCdSize(" "bool CStreamingInfo::GetCdPosnAndSize("
+  "void CStreamingInfo::SetCdPosnAndSize(" "bool CStreaming::RequestAgainAfterFailure("
+  "bool CStreaming::ConvertBufferToObject(" "int32 CStreaming::GetNextFileOnCd("
+  "void CStreaming::RequestModelStream(" "void CStreaming::LoadAllRequestedModels(" "void CStreaming::FlushChannels(")
+add_executable(stream_memory_3ds_test stream_memory_3ds.cpp $<TARGET_OBJECTS:heap_model_3ds>)
+use_game_headers(stream_memory_3ds_test)
+target_include_directories(stream_memory_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/stream_memory)
+add_test(NAME stream_memory_3ds COMMAND stream_memory_3ds_test)
+
+# Test building a model from its cache entry while each allocation fails
+add_executable(geocache_build_3ds_test geocache_build_3ds.cpp ../source/geocache_build_3ds.cpp)
+use_game_headers(geocache_build_3ds_test)
+target_include_directories(geocache_build_3ds_test PRIVATE stubs ../source ../../linux ../../../src/RenderWare
+                           ../../../src/RenderWare/src)
+target_link_libraries(geocache_build_3ds_test PRIVATE gtasa_texcache)
+add_test(NAME geocache_build_3ds COMMAND geocache_build_3ds_test)
+
 # Test HOME Menu suspend quiesce hooks, idempotency, resume ordering, and exit safety
 add_executable(suspend_3ds_test suspend_3ds.cpp ../source/suspend_3ds.cpp)
 set_property(TARGET suspend_3ds_test PROPERTY CXX_STANDARD 98)

@@ -4,4 +4,11 @@
 // Match C3D_DEFAULT_CMDBUF_SIZE constant from libctru c3d/base.h
 #define C3D_DEFAULT_CMDBUF_SIZE 0x40000
 
+typedef union {
+    struct {
+        float w, z, y, x;
+    };
+    float c[4];
+} C3D_FVec;
+
 #endif

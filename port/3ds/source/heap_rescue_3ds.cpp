@@ -12,8 +12,6 @@ void psFatalErrorMessage(const char *message);
 namespace {
 
 const int MAX_EVICTIONS = 32;
-// Freed beyond the request, since freed blocks are rarely adjacent.
-const size_t EVICTION_SPARE_BYTES = 64 * 1024;
 const uint32_t REPORT_INTERVAL_MS = 10000;
 const int64_t WORKER_SLEEP_NS = 50 * 1000 * 1000;
 // Ten seconds for a main thread that is loading or waits for this worker.
@@ -87,21 +85,32 @@ uint32_t CallerFailures(size_t *lastBytes)
     return PortMemoryFailedCount(lastBytes) - __atomic_load_n(&rescueFailures, __ATOMIC_ACQUIRE);
 }
 
-int EvictFor(size_t size)
+// The plain allocator, which returns NULL instead of coming back to the rescue.
+void *TryAgain(size_t size)
+{
+    void *memory = __wrap_malloc(size);
+    if (!memory)
+        __atomic_add_fetch(&rescueFailures, 1u, __ATOMIC_ACQ_REL);
+    return memory;
+}
+
+// Frees unused files one by one until the allocation finds room:
+// - freed bytes say little, since the freed blocks are rarely adjacent
+void *EvictUntilRoom(Rescue *rescue)
 {
     PortHeapEvictOne evictOne = evictor;
     if (!evictOne || keepFilesDepth)
-        return 0;
+        return NULL;
     // Cleared for the pass: an allocation failing inside it must not start another.
     evictor = NULL;
-    const uint64_t before = PortMemoryHeapUsed();
-    int evicted = 0;
-    while (evicted < MAX_EVICTIONS && PortMemoryHeapUsed() + (uint64_t)size + EVICTION_SPARE_BYTES > before &&
-           evictOne(NULL))
-        evicted++;
+    void *memory = NULL;
+    while (!memory && rescue->evicted < MAX_EVICTIONS && evictOne(NULL)) {
+        rescue->evicted++;
+        memory = TryAgain(rescue->size);
+    }
     PortRenderReleaseDeferred();
     evictor = evictOne;
-    return evicted;
+    return memory;
 }
 
 void ShowMessage()
@@ -126,10 +135,12 @@ void WaitForMessage()
 }  // namespace
 
 PortHeapEvictScope::PortHeapEvictScope(PortHeapEvictOne evictOne)
-    : previous(evictor), previousFailures(scopeFailures), previousRefused(scopeRefused)
+    : previous(evictor), previousRequired(requiredDepth), previousFailures(scopeFailures),
+      previousRefused(scopeRefused)
 {
     size_t lastBytes;
     evictor = evictOne;
+    requiredDepth = 0;
     scopeFailures = CallerFailures(&lastBytes);
     scopeRefused = false;
 }
@@ -137,6 +148,7 @@ PortHeapEvictScope::PortHeapEvictScope(PortHeapEvictOne evictOne)
 PortHeapEvictScope::~PortHeapEvictScope()
 {
     evictor = previous;
+    requiredDepth = previousRequired;
     scopeFailures = previousFailures;
     scopeRefused = scopeRefused || previousRefused;
 }
@@ -149,8 +161,10 @@ bool PortHeapLoadShort()
     return scopeRefused || (failures > 0 && lastBytes <= LARGEST_LOAD_BYTES);
 }
 
-PortHeapRequiredScope::PortHeapRequiredScope(bool mayEvict) : evicts(mayEvict)
+PortHeapRequiredScope::PortHeapRequiredScope(bool mayEvict, bool isActive) : evicts(mayEvict), active(isActive)
 {
+    if (!active)
+        return;
     requiredDepth++;
     if (!evicts)
         keepFilesDepth++;
@@ -158,6 +172,8 @@ PortHeapRequiredScope::PortHeapRequiredScope(bool mayEvict) : evicts(mayEvict)
 
 PortHeapRequiredScope::~PortHeapRequiredScope()
 {
+    if (!active)
+        return;
     requiredDepth--;
     if (!evicts)
         keepFilesDepth--;
@@ -182,15 +198,14 @@ void *PortHeapShort(size_t size, uint32_t need)
     if (need == PORT_MEMORY_RETRIED && rescue.onMain && requiredDepth)
         need = PORT_MEMORY_REQUIRED;
 
-    if (rescue.onMain)
-        rescue.evicted = EvictFor(size);
-    if (need != PORT_MEMORY_RETRIED)
-        rescue.reserve = PortMemoryReserveRelease() ? "released" : "gone";
+    // The caller's own attempt, which the rescue now answers for.
+    __atomic_add_fetch(&rescueFailures, 1u, __ATOMIC_ACQ_REL);
     __atomic_store_n(&guardDue, true, __ATOMIC_RELEASE);
-
-    // The plain allocator, which returns NULL instead of coming back here.
-    void *memory = __wrap_malloc(size);
-    __atomic_add_fetch(&rescueFailures, memory ? 1u : 2u, __ATOMIC_ACQ_REL);
+    void *memory = rescue.onMain ? EvictUntilRoom(&rescue) : NULL;
+    if (!memory && need != PORT_MEMORY_RETRIED) {
+        rescue.reserve = PortMemoryReserveRelease() ? "released" : "gone";
+        memory = TryAgain(size);
+    }
     if (memory) {
         // Evicted files may leave room for the next failure of the same load.
         if (rescue.evicted)
