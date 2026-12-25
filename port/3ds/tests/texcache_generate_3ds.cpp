@@ -557,6 +557,26 @@ void TestCutArchive()
     CHECK(Launch(NULL) && threadCount == 0);
 }
 
+// The archive is there without its directory, or not at all, at one launch
+void TestLostArchive()
+{
+    MakeGame();
+    const Bytes whole = BuildArchive();
+    WriteFile(ARCHIVE, whole);
+    CHECK(Launch(NULL));
+    CHECK(CachedEntries() == DICTIONARIES + ARCHIVED);
+    WriteFile(ARCHIVE, Bytes(100, 'x'));
+    CheckNotice("models/gta3.img is incomplete. Copy it again.");
+    CHECK(remove(ARCHIVE.c_str()) == 0);
+    WriteFile(GAME + "/models/extra.txd", BuildTxd(16, 200));
+    CHECK(Launch(NULL));
+    CHECK(HasEvent("texcache source absent", "models/gta3.img"));
+    CHECK(CachedEntries() == DICTIONARIES + ARCHIVED + 1);
+    WriteFile(ARCHIVE, whole);
+    CHECK(Launch(NULL) && threadCount == 0);
+    CHECK(!HasEvent("texcache source absent", ""));
+}
+
 int faultsLeft;
 
 bool FailSome(size_t)
@@ -625,6 +645,7 @@ int main(int argc, char **argv)
     TestHomeAndBack();
     TestUnreadableDictionary();
     TestCutArchive();
+    TestLostArchive();
     TestShortMemory();
     TestFailedWrite();
     if (failures)

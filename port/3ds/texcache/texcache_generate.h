@@ -58,6 +58,14 @@ struct GenerateSource {
     uint64_t directoryHash;
     uint32_t firstItem;
     uint32_t itemCount;
+    // Known only from the cache: the archive is gone by name
+    bool absent;
+};
+
+// A source that is there but cannot be planned
+struct LeftOutSource {
+    char path[sizeof(((GenerateSource *)0)->path)];
+    const char *reason;
 };
 
 enum GenerateState {
@@ -109,11 +117,15 @@ public:
     // - entries of an unfinished file for other sources are kept too
     // - without this only a finished file takes the name
     void SetPublishUnfinished(bool publish) { publish_ = publish; }
+    // Keep the entries of archives that are gone by name:
+    // - this maker's file keeps their sections, and so does a rebuilt one
+    // - without this a rebuilt file holds only the sources of the plan
+    void SetKeepAbsent(bool keep) { keepAbsent_ = keep; }
     // The host converter's sources under a game directory
     // - IMG archives, then models/ dictionaries by path
     // - excluded sources are left out
     // - so is a file the cache cannot hold, without a failure
-    // - an archive that is there only in part is left to Open
+    // - a source that has to be copied again is left to Open
     bool Plan(const char *gameDirectory);
     // Plan, in the host converter's source order
     // - false: no memory, or an archive that could not be read
@@ -127,12 +139,14 @@ public:
     // - readOnly: decides only, opens nothing for writing
     // - files whose header names another maker are never written
     // - not OK: a file could not be read or written, and none lost an entry
-    // - ERR_INCOMPLETE: BadSource is there only in part, and no file was touched
+    // - ERR_INCOMPLETE: BadSource has to be copied again, and no file was touched
     int Open(const char *cachePath, const char *temporaryPath, bool readOnly = false);
     int Target() const { return target_; }
     const char *TargetReason() const { return reason_; }
     // The source that ends the plan, by its path in the game directory, or NULL
     const char *BadSource() const { return badSource_[0] ? badSource_ : NULL; }
+    // "incomplete" or "unreadable"
+    const char *BadSourceReason() const { return badReason_; }
     // The cache file's tables read and checked
     bool CacheUsable() const { return cacheUsable_; }
     // The cache file is the start of a copy that stopped
@@ -181,8 +195,13 @@ private:
     CacheGenerator &operator=(const CacheGenerator &);
     bool Selected(const char *normalizedPath) const;
     bool Skip(const char *path, const char *reason);
+    bool LeaveOut(const char *path, const char *reason, const char *detail);
+    int FindLeftOut(const char *path);
     bool AddSource(const GenerateSource &source);
     bool AddItem(const GenerateItem &item);
+    bool AddAbsent(const PackSection &section, const uint8_t *records, uint32_t place);
+    bool AdoptAbsent(const PackHeader &header, const uint8_t *tables);
+    void Reopen(GenerateItem *item) const;
     bool LayoutMatches(const PackHeader &header, const uint8_t *tables, bool *rewriteSections);
     void ClassifyAgainst(uint64_t fileBytes, const PackHeader &header, const uint8_t *tables);
     int LoadCopySource(const char *path);
@@ -208,6 +227,10 @@ private:
     char *only_[MAX_ONLY];
     uint32_t onlyCount_;
     char badSource_[sizeof(((GenerateSource *)0)->path)];
+    const char *badReason_;
+    LeftOutSource *leftOut_;
+    uint32_t leftOutCount_;
+    uint32_t leftOutCapacity_;
     ListDirectory lister_;
     ReportSkipped skipped_;
     ConvertProceed proceed_;
@@ -224,6 +247,7 @@ private:
     // Slots whose data is gone: cleared before new data takes its place
     bool staleSlots_;
     bool publish_;
+    bool keepAbsent_;
     // Copies that are not in the new file yet
     uint32_t pendingCopies_;
     bool prepared_;
