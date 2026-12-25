@@ -245,6 +245,7 @@ bool PortGyroConsumeTurretDelta(bool invertX, bool invertY, float *outYawRad, fl
 // Turn a player's turret by its stick and the gyroscope together, no faster than its own speed.
 // - yaw and pitch bring the turn of the stick and take back the move of this frame, in radians
 // - the turn of the console past that speed is made up in the following frames
+// - a stick held against that rest drops it, and the gun never turns against the stick
 // - that rest is dropped by another vehicle or view, a missed frame, disabled controls and gyro aiming off
 void PortGyroMoveTurret(const void *vehicle, int view, unsigned frame, bool controls, float maxYawRad,
                         float maxPitchRad, float *yawRad, float *pitchRad);
