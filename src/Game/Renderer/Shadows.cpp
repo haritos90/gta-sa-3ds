@@ -1530,12 +1530,7 @@ void CShadows::CastShadowSectorList(CPtrList &list, float XMin, float YMin, floa
         {
             pEntity->SetScanCode(CWorld::GetCurrentScanCode());
             if (pEntity->GetUsesCollision() && !pEntity->m_nFlags.bDontCastShadowsOn && pEntity->IsInCurrentArea() &&
-#ifdef PLATFORM_3DS
-                pEntity->GetUp().z > 0.7f
-#else
-                pEntity->GetUp().z > 0.97f
-#endif
-            )
+                pEntity->GetUp().z > 0.97f)
             {
 #ifdef PLATFORM_3DS
                 if (PortShadowSphereRejectXY(pEntity, XMin, YMin, XMax, YMax))
@@ -1578,12 +1573,7 @@ void CShadows::CastPlayerShadowSectorList(CPtrList &list, float XMin, float YMin
         {
             pEntity->SetScanCode(CWorld::GetCurrentScanCode());
             if (pEntity->GetUsesCollision() && pEntity->IsInCurrentArea() &&
-#ifdef PLATFORM_3DS
-                pEntity->GetUp().z > 0.7f
-#else
-                pEntity->GetUp().z > 0.97f
-#endif
-            )
+                pEntity->GetUp().z > 0.97f)
             {
 #ifdef PLATFORM_3DS
                 if (PortShadowSphereRejectXY(pEntity, XMin, YMin, XMax, YMax))
@@ -1629,12 +1619,7 @@ void CShadows::CastRealTimeShadowSectorList(CPtrList &list, float XMin, float YM
         if (pEntity->GetScanCode() != CWorld::GetCurrentScanCode())
         {
             pEntity->SetScanCode(CWorld::GetCurrentScanCode());
-#ifdef PLATFORM_3DS
-            if (pEntity->GetUsesCollision() && !pEntity->m_nFlags.bDontCastShadowsOn && pEntity->IsInCurrentArea() &&
-                pEntity->GetUp().z > 0.7f)
-#else
             if (pEntity->GetUsesCollision() && !pEntity->m_nFlags.bDontCastShadowsOn && pEntity->IsInCurrentArea())
-#endif
             {
 #ifdef PLATFORM_3DS
                 if (PortShadowSphereRejectXY(pEntity, XMin, YMin, XMax, YMax))
