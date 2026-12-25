@@ -146,10 +146,24 @@ void CAECutsceneTrackManager::Service(int TrackPlayTime)
     case CUTSCENE_WAITING_TO_PLAY:
         if (m_ActiveSettings.PlayTime == STREAM_STATUS_READY)
             m_nCutsceneStatus = CUTSCENE_READY_TO_PLAY;
+#ifdef PLATFORM_3DS
+        // The scripts wait for each state of a track, so one that can't be opened passes through all of them.
+        else if (m_bBeatTrack && m_ActiveSettings.PlayTime == STREAM_STATUS_NO_TRACK &&
+                 m_ActiveSettings.PlayingTrackID == m_RequestedSettings.TrackID)
+        {
+            m_bMissingBeatTrack = true;
+            m_nCutsceneStatus = CUTSCENE_READY_TO_PLAY;
+        }
+#endif
         break;
     case CUTSCENE_READY_TO_PLAY:
         if (m_bStartCutscenePlayback)
         {
+#ifdef PLATFORM_3DS
+            if (m_bMissingBeatTrack)
+                m_MissingTrackEndTime = CTimer::GetTimeInMilliseconds() + MISSING_TRACK_MS;
+            else
+#endif
             StartTrackPlayback();
             m_nCutsceneStatus = CUTSCENE_PLAYING;
             m_bStartCutscenePlayback = false;
@@ -184,6 +198,10 @@ void CAECutsceneTrackManager::Service(int TrackPlayTime)
         CheckForPause();
         if (m_ActiveSettings.PlayTime == STREAM_STATUS_STOPPED)
             m_nCutsceneStatus = CUTSCENE_STOPPED;
+#ifdef PLATFORM_3DS
+        if (m_bMissingBeatTrack && CTimer::GetTimeInMilliseconds() >= m_MissingTrackEndTime)
+            m_nCutsceneStatus = CUTSCENE_STOPPED;
+#endif
         break;
     }
 }
@@ -193,6 +211,10 @@ void CAECutsceneTrackManager::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitFor
     m_RequestedSettings.PlayTime = 0;
     m_RequestedSettings.TrackID = TrackID;
     m_nCutsceneStatus = CUTSCENE_STARTING;
+#ifdef PLATFORM_3DS
+    m_bBeatTrack = false;
+    m_bMissingBeatTrack = false;
+#endif
 
     // PC doesn't call SetPostLoadingTimer, StopTrack, Service or OS_ThreadSleep here, where Android does
     if (bWaitForPreload)
@@ -219,6 +241,9 @@ void CAECutsceneTrackManager::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitFor
 void CAECutsceneTrackManager::PreloadBeatTrack(Int16 TrackID, Bool8 bWaitForPreload)
 {
     PreloadCutsceneTrack(gBeatTrackLookup[TrackID], bWaitForPreload);
+#ifdef PLATFORM_3DS
+    m_bBeatTrack = true;
+#endif
 }
 
 #ifdef PLATFORM_3DS

@@ -106,7 +106,20 @@ void CAudioEngine::Service()
             AERadioTrackManager.StartRadio(CAEVehicleAudioEntity::StaticGetPlayerVehicleAudioSettingsForRadio());
     }
 
+#ifdef PLATFORM_3DS
+    const bool TuneActive = m_bPlayingMissionCompleteTrack && AECutsceneTrackManager.IsCutsceneTrackActive();
+#endif
     AECutsceneTrackManager.Service(TrackPlayTime);
+#ifdef PLATFORM_3DS
+    // A tune that could not be opened never starves, so its end brings the radio back here.
+    if (TuneActive && TrackPlayTime == STREAM_STATUS_NO_TRACK && !AECutsceneTrackManager.IsCutsceneTrackActive())
+    {
+        m_bPlayingMissionCompleteTrack = false;
+
+        if (IsVehicleRadioActive())
+            AERadioTrackManager.StartRadio(CAEVehicleAudioEntity::StaticGetPlayerVehicleAudioSettingsForRadio());
+    }
+#endif
     AEAmbienceTrackManager.Service(TrackPlayTime);
     AERadioTrackManager.Service(TrackPlayTime);
     PORT_UPDATE_PART_END(tracks);
@@ -710,6 +723,22 @@ void CAudioEngine::StopBeatTrack()
 
 tBeatInfo *CAudioEngine::GetBeatInfo()
 {
+#ifdef PLATFORM_3DS
+    // The dance and lowrider games end only on the end mark, so a missing track holds nothing else.
+    // The mark is late like a missed first cue, as the dance looks for it only after its first verdict.
+    if (AECutsceneTrackManager.IsBeatTrackMissing())
+    {
+        for (int i = 0; i < BEAT_WINDOW_SIZE; i++)
+        {
+            m_BeatInfo.BeatWindow[i].Time = -MISSING_TRACK_MS;
+            m_BeatInfo.BeatWindow[i].Type = BEAT_TYPE_END;
+        }
+        m_BeatInfo.bBeatInfoPresent = true;
+        m_BeatInfo.BeatTypeThisFrame = 0;
+        m_BeatInfo.BeatNumber = 0;
+        return &m_BeatInfo;
+    }
+#endif
     AEAudioHardware.GetBeatInfo(&m_BeatInfo);
     return &m_BeatInfo;
 }

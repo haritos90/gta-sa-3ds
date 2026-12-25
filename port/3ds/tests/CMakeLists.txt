@@ -186,6 +186,33 @@ target_include_directories(audio_stream_3ds_test PRIVATE ../include ../../linux/
                            ../../../src/RenderWare/include)
 add_test(NAME audio_stream_3ds COMMAND audio_stream_3ds_test)
 
+# Verify requests of the stream thread: failed, repeated and interrupted opens
+add_executable(stream_thread_3ds_test
+  stream_thread_3ds.cpp
+  ../../../src/Game/Audio/AEStreamThread.cpp)
+target_compile_features(stream_thread_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(stream_thread_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
+target_compile_options(stream_thread_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+target_include_directories(stream_thread_3ds_test PRIVATE stubs ../include ../source ../../linux/include
+                           ../../../src/Game ../../../src ../../../src/RenderWare/include
+                           ../../../thirdparty/libogg-1.3.6/include ../../../thirdparty/libvorbis-1.3.7/include)
+add_test(NAME stream_thread_3ds COMMAND stream_thread_3ds_test)
+
+# Verify that a beat track or mission tune ends when its stream pack cannot be opened
+add_executable(cutscene_track_3ds_test
+  cutscene_track_3ds.cpp
+  ../../../src/Game/Audio/AECutsceneTrackManager.cpp)
+target_compile_features(cutscene_track_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(cutscene_track_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
+target_compile_options(cutscene_track_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+target_include_directories(cutscene_track_3ds_test PRIVATE ../include ../../linux/include ../../../src/Game
+                           ../../../src ../../../src/RenderWare/include)
+add_test(NAME cutscene_track_3ds COMMAND cutscene_track_3ds_test)
+
 # Test NDSP output starvation, silent fallback, and replacing every channel at once
 find_package(Threads REQUIRED)
 add_executable(audio_stats_3ds_test

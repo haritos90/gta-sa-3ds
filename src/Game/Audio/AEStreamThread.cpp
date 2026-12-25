@@ -431,6 +431,11 @@ void CAEStreamThread::PlayTrack(unsigned int TrackID, int NextTrackID, unsigned 
 #if defined(PLATFORM_3DS) || defined(PLATFORM_LINUX)
     m_requestGen++;
 #endif
+#ifdef PLATFORM_3DS
+    // The failure of an earlier request says nothing about this one, even for the same track.
+    if (LoadStreamActive(&m_bInvalidTrack))
+        StoreStreamInt(&m_playingTrackID, -1);
+#endif
 
     LeaveCriticalSection(&m_mutex);
 #if defined(PLATFORM_3DS) || defined(PLATFORM_LINUX)

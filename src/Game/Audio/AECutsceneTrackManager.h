@@ -3,6 +3,10 @@
 
 #include "../Core/dma.h"
 
+#ifdef PLATFORM_3DS
+#define MISSING_TRACK_MS 1000  // how long a beat track that can't be opened counts as playing
+#endif
+
 enum eSimpleCutsceneTrackStatus
 {
     CUTSCENE_TRACK_STOPPED,
@@ -42,6 +46,11 @@ class CAECutsceneTrackManager
     int m_nCutsceneStatus;
     tCutsceneSettings m_RequestedSettings;
     tCutsceneSettings m_ActiveSettings;
+#ifdef PLATFORM_3DS
+    Bool8 m_bBeatTrack;  // a script or a passed mission plays the track, not a cutscene
+    Bool8 m_bMissingBeatTrack;  // the beat track asked for last could not be opened
+    UInt32 m_MissingTrackEndTime;
+#endif
 public:
     CAECutsceneTrackManager() { m_nHardwareClientHandle = -1; }
     ~CAECutsceneTrackManager() {}
@@ -57,6 +66,7 @@ public:
 #ifdef PLATFORM_3DS
     Bool8 IsLowriderBeatTrackPlaying() const;
     Bool8 IsDanceBeatTrackPlaying() const;
+    Bool8 IsBeatTrackMissing() const { return m_bMissingBeatTrack; }
 #endif
 private:
     void StartTrackPlayback();
