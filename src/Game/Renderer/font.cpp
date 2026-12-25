@@ -57,24 +57,6 @@ static void FontSnapMetrics3ds(float *scaleX, float *edgeScaleX, float *originX)
     if (originX)
         *originX = left;
 }
-
-// Glyph width ratio of a pixel font tier for the current language and HUD layout.
-static float FontPixelHorizRatio3ds(int tier, float scaleX, float scaleY, float visualScaleX)
-{
-    bool narrows = false;
-    switch ((Int32)FrontEndMenuManager.m_PrefsLanguage)
-    {
-    case LANGUAGE_FRENCH:
-    case LANGUAGE_GERMAN:
-    case LANGUAGE_ITALIAN:
-    case LANGUAGE_SPANISH:
-        narrows = true;
-        break;
-    }
-    float stretchX = HUD_STRETCH_X;
-    float layoutScaleX = stretchX > 0.0f ? HUD_MULT_X / stretchX : 1.0f;
-    return PortPixelFontHorizRatio(tier, scaleX, scaleY, visualScaleX, narrows, layoutScaleX);
-}
 #endif
 
 // The numbers left bare in this file (#4452) are Android's literals too (the font buffer's 52 is twice Android's 26),
@@ -263,10 +245,7 @@ float CFont::GetCharacterSizeFromScript(uint8 Character)
                             : -1;
         if (pixelTier >= 0 && PortPixelFontCanRenderSlot(pixelTier, Character) && hudMultX > 0.0f)
         {
-            float horizRatio = FontPixelHorizRatio3ds(pixelTier, renderScaleX, renderScaleY, visualScaleX);
-            return PortPixelFontAdvanceLogical(pixelTier, Character, proportional != 0, edge, visualScaleX,
-                                               horizRatio) /
-                   hudMultX;
+            return PortPixelFontAdvanceLogical(pixelTier, Character, proportional != 0, edge, visualScaleX) / hudMultX;
         }
     }
 #endif
@@ -308,9 +287,8 @@ float CFont::GetCharacterSize(uint8 Character)
                         : -1;
     if (pixelTier >= 0 && PortPixelFontCanRenderSlot(pixelTier, Character))
     {
-        float horizRatio = FontPixelHorizRatio3ds(pixelTier, Details.ScaleX, Details.ScaleY, visualScaleX);
         return PortPixelFontAdvanceLogical(pixelTier, Character, Details.Proportional != 0, Details.EdgeAmount,
-                                           visualScaleX, horizRatio);
+                                           visualScaleX);
     }
 #endif
 
@@ -478,12 +456,9 @@ void CFont::PrintChar(float x, float y, uint8 Character)
                                                     visualScaleX, wide800);
             if (pixelTier >= 0 && PortPixelFontCanRenderSlot(pixelTier, Character))
             {
-                float horizRatio =
-                    FontPixelHorizRatio3ds(pixelTier, RenderState.ScaleX, RenderState.ScaleY, visualScaleX);
                 PortPixelFontQuadCoords quad;
                 if (PortPixelFontComputeQuad(pixelTier, Character, x, y, RenderState.ScaleY,
-                                             RenderState.Proportional != 0, physScaleX, visualScaleX, originX, &quad,
-                                             horizRatio))
+                                             RenderState.Proportional != 0, physScaleX, visualScaleX, originX, &quad))
                 {
                     CRect rect(quad.x0, quad.y0, quad.x1, quad.y1);
                     CSprite2d::AddToBuffer(rect, RenderState.Colour, quad.u0, quad.v0, quad.u1, quad.v0, quad.u0,
@@ -702,10 +677,8 @@ void CFont::RenderFontBuffer()
 #ifdef PLATFORM_3DS
             if (charPixelTier >= 0)
             {
-                float horizRatio =
-                    FontPixelHorizRatio3ds(charPixelTier, RenderState.ScaleX, RenderState.ScaleY, visualScaleX);
                 x += PortPixelFontAdvanceLogical(charPixelTier, ThisChar, RenderState.Proportional != 0,
-                                                 RenderState.EdgeAmount, visualScaleX, horizRatio);
+                                                 RenderState.EdgeAmount, visualScaleX);
                 if (ThisChar == 0)
                     x += RenderState.PixelsToAdd;
             }

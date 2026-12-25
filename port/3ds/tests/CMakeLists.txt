@@ -607,11 +607,27 @@ target_include_directories(crosshair_3ds_test PRIVATE ../include)
 add_test(NAME crosshair_3ds COMMAND crosshair_3ds_test)
 
 # Verify 3-tier pixel-exact bitmap font atlas coverage, selection, and quad alignment
-add_executable(pixel_font_3ds_test pixel_font_3ds.cpp ../source/pixel_font_3ds.cpp)
+add_library(pixel_font_3ds_baker OBJECT ../source/pixel_font_3ds.cpp)
+set_property(TARGET pixel_font_3ds_baker PROPERTY CXX_STANDARD 98)
+target_compile_definitions(pixel_font_3ds_baker PRIVATE GTASA_3DS_HOST_TEST=1)
+target_include_directories(pixel_font_3ds_baker PRIVATE ../include ../source)
+add_executable(pixel_font_3ds_test pixel_font_3ds.cpp $<TARGET_OBJECTS:pixel_font_3ds_baker>)
 set_property(TARGET pixel_font_3ds_test PROPERTY CXX_STANDARD 98)
 target_compile_definitions(pixel_font_3ds_test PRIVATE GTASA_3DS_HOST_TEST=1)
 target_include_directories(pixel_font_3ds_test PRIVATE ../include ../source)
 add_test(NAME pixel_font_3ds COMMAND pixel_font_3ds_test)
+
+# Test that the game's font code draws letters 1:1 and equally wide in all five languages
+add_executable(font_letters_3ds_test font_letters_3ds.cpp ../source/view_aspect_3ds.cpp
+  ../../../src/Game/Renderer/font.cpp $<TARGET_OBJECTS:pixel_font_3ds_baker>)
+target_compile_features(font_letters_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(font_letters_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
+target_compile_options(font_letters_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+target_include_directories(font_letters_3ds_test PRIVATE ../../linux/include ../include ../../../src/Game ../../../src
+                           ../../../src/RenderWare/include)
+add_test(NAME font_letters_3ds COMMAND font_letters_3ds_test)
 
 # Verify bottom screen map and touch HUD layouts, coordinates, and pointer state
 add_executable(bottom_ui_3ds_test bottom_ui_3ds.cpp ../source/bottom_ui_state_3ds.cpp ../source/bottom_pickers_3ds.cpp
