@@ -232,6 +232,20 @@ target_include_directories(txd_parent_3ds_test PRIVATE ../../linux/include ../in
                            ../../../src/RenderWare/include)
 add_test(NAME txd_parent_3ds COMMAND txd_parent_3ds_test)
 
+# Test that a language file cut short anywhere ends with a message that names it
+add_executable(text_files_3ds_test
+  text_files_3ds.cpp
+  ../../../src/Game/Text/text.cpp
+  ../../../src/Game/Core/KeyGen.cpp)
+target_compile_features(text_files_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(text_files_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
+target_compile_options(text_files_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+target_include_directories(text_files_3ds_test PRIVATE ../../linux/include ../include ../../../src/Game ../../../src
+                           ../../../src/RenderWare/include)
+add_test(NAME text_files_3ds COMMAND text_files_3ds_test)
+
 # Test relative directory cache behavior across chdir calls
 add_executable(paths_3ds_test paths_3ds.cpp ../source/paths_3ds.cpp)
 target_compile_features(paths_3ds_test PRIVATE cxx_std_98)
