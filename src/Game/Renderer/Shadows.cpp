@@ -780,12 +780,10 @@ void CShadows::StoreCarLightShadow(CVehicle *pCar, s_native ID, RwTexture *pText
 #endif
             float Dist = CMaths::Sqrt(DistSqr);
 #ifdef PLATFORM_3DS
-            const float fadeStart = maxCarLightDist * 0.75f;
-            if (!(Dist < fadeStart) && !bRenderAlways)
+            if (!(Dist < maxCarLightDist * 0.75f) && !bRenderAlways)
             {
-                float Strength = 1.0f - (Dist - fadeStart) / (maxCarLightDist - fadeStart);
-                if (Strength < 0.0f)
-                    Strength = 0.0f;
+                // PC begins the fade at three quarters of full strength, 3D begins its earlier one at full strength.
+                float Strength = (1.0f - Dist / maxCarLightDist) * (PortRenderStereoActive() ? 4.0f : 3.0f);
                 Red = Red * Strength;
                 Green = Green * Strength;
                 Blue = Blue * Strength;
