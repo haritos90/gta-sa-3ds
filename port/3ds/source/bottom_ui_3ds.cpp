@@ -67,6 +67,7 @@ const CRGBA COL_PRESSED_FILL(40, 36, 28, 255);
 const CRGBA COL_TRACK_DIVIDER(64, 58, 48, 255);
 const CRGBA COL_TEXT_PRIMARY(225, 225, 225, 255);
 const CRGBA COL_TEXT_MUTED(150, 150, 150, 255);
+const CRGBA COL_ARROW_LOCKED(70, 70, 68, 255);
 const CRGBA COL_GOLD(226, 192, 99, 255);
 const CRGBA COL_PAROLE(144, 98, 16, 255);
 const CRGBA COL_CASH_POS(54, 104, 44, 255);
@@ -307,6 +308,18 @@ bool IsPlayerRadioTunable()
            CReplay::Mode != REPLAY_MODE_PLAYBACK;
 }
 
+// Follow every lasting refusal of the game's weapon switch; aiming only delays a change.
+bool IsWeaponChangeLocked(CPlayerPed *ped)
+{
+    if (!ped)
+        return true;
+    const CPad *pad = CPad::GetPad(0);
+    return ped->GetPlayerData()->m_bInVehicleDontAllowWeaponChange || ped->m_pAttachToEntity != NULL ||
+           ped->GetPedIntelligence()->GetTaskJetPack() != NULL || CDarkel::FrenzyOnGoing() ||
+           CWorld::Players[CWorld::PlayerInFocus].pRemoteVehicle != NULL || !ped->IsPedShootable() ||
+           ped->GetPedState() == PED_ANSWER_MOBILE || pad->DisablePlayerControls || pad->bDisablePlayerCycleWeapon;
+}
+
 void SyncLiveInteractionFlags()
 {
     g_uiState.waypointActive = FrontEndMenuManager.m_field2c != 0;
@@ -328,6 +341,7 @@ void SyncLiveInteractionFlags()
     }
     g_uiState.carriedWeaponMask = carriedMask;
     g_uiState.activeWeaponSlot = activeSlot;
+    g_uiState.weaponsLocked = IsWeaponChangeLocked(ped);
 
     const bool tunable = IsPlayerRadioTunable();
     int activeStation = RS_OFF;
@@ -362,6 +376,7 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
     fp.topHudMode = g_uiState.topHudMode;
     fp.mapRangeMeters = (int)(g_uiState.mapRange + 0.5f);
     fp.radioTunable = g_uiState.radioTunable;
+    fp.weaponsLocked = g_uiState.weaponsLocked;
     fp.carriedWeaponMask = g_uiState.carriedWeaponMask;
     fp.activeWeaponSlot = g_uiState.activeWeaponSlot;
     fp.activeRadioStation = g_uiState.activeRadioStation;
@@ -968,8 +983,9 @@ void DrawWeaponBlock(const PortBottomLayout &layout, CPlayerPed *ped)
     if (IsHitPressed(PORT_BOTTOM_HIT_WEAPON_NEXT, nextRect))
         DrawPressedFill(nextRect);
 
-    const CRGBA &prevCol = IsHitPressed(PORT_BOTTOM_HIT_WEAPON_PREV, prevRect) ? COL_TEXT_PRIMARY : COL_TEXT_MUTED;
-    const CRGBA &nextCol = IsHitPressed(PORT_BOTTOM_HIT_WEAPON_NEXT, nextRect) ? COL_TEXT_PRIMARY : COL_TEXT_MUTED;
+    const CRGBA &idleCol = g_uiState.weaponsLocked ? COL_ARROW_LOCKED : COL_TEXT_MUTED;
+    const CRGBA &prevCol = IsHitPressed(PORT_BOTTOM_HIT_WEAPON_PREV, prevRect) ? COL_TEXT_PRIMARY : idleCol;
+    const CRGBA &nextCol = IsHitPressed(PORT_BOTTOM_HIT_WEAPON_NEXT, nextRect) ? COL_TEXT_PRIMARY : idleCol;
     PrintAsciiFit(0.5f * (float)(prevRect.x0 + prevRect.x1), 0.5f * (float)(prevRect.y0 + prevRect.y1) - 10.0f, 0.32f, 0.60f,
                   FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0, prevCol, "<", 24.0f);
     PrintAsciiFit(0.5f * (float)(nextRect.x0 + nextRect.x1), 0.5f * (float)(nextRect.y0 + nextRect.y1) - 10.0f, 0.32f, 0.60f,
@@ -1634,10 +1650,11 @@ void DrawMapQuickPickerPills(const PortBottomLayout &layout)
     PortBottomRect wpnRect;
     if (PortBottomFindButtonRect(layout, PORT_BOTTOM_HIT_QUICK_WEAPONS, &wpnRect)) {
         const bool pressed = IsHitPressed(PORT_BOTTOM_HIT_QUICK_WEAPONS, wpnRect);
+        const CRGBA &idleCol = g_uiState.weaponsLocked ? COL_TEXT_MUTED : COL_TEXT_PRIMARY;
         DrawBorderedRect(wpnRect.x0, wpnRect.y0, wpnRect.x1, wpnRect.y1,
                          pressed ? COL_PRESSED_FILL : COL_MAP_SCRIM_BG, pressed ? COL_GOLD : COL_MAP_SCRIM_BORDER);
         PrintPickerAscii((wpnRect.x0 + wpnRect.x1) / 2, wpnRect.y0 + 8, PORT_PICKER_FONT_PILL_SX,
-                         PORT_PICKER_FONT_PILL_SY, FO_CENTRE, pressed ? COL_GOLD : COL_TEXT_PRIMARY, "WPN",
+                         PORT_PICKER_FONT_PILL_SY, FO_CENTRE, pressed ? COL_GOLD : idleCol, "WPN",
                          wpnRect.x1 - wpnRect.x0 - 4);
     }
 }

@@ -497,6 +497,75 @@ void CheckTouchFlowsAndMapIsolation()
     CHECK(PortBottomTouchUp(state, 252, 24) == PORT_BOTTOM_ACT_MAP_TAP);
 }
 
+void TapButton(PortBottomUiState &state, PortBottomHitId id, bool lockWhileHeld, PortBottomAction expected)
+{
+    PortBottomLayout layout;
+    PortBottomGetLayout(PortBottomResolveView(state), false, false, state.radioTunable, &layout);
+    PortBottomRect rect;
+    CHECK(PortBottomFindButtonRect(layout, id, &rect));
+    const int x = (rect.x0 + rect.x1) / 2;
+    const int y = (rect.y0 + rect.y1) / 2;
+    PortBottomTouchDown(state, x, y, 0.0f, 1.0f);
+    CHECK(state.pointerDown == !state.weaponsLocked);
+    if (lockWhileHeld)
+        state.weaponsLocked = true;
+    CHECK(PortBottomTouchUp(state, x, y) == expected);
+    CHECK(!state.pointerDown);
+}
+
+void CheckLockedWeaponControls()
+{
+    PortBottomUiState state;
+    PortBottomStateInit(state, false);
+    state.gameplayStarted = true;
+    state.inGameplayScene = true;
+    state.radioTunable = true;
+    state.carriedWeaponMask = 0x0017u;
+
+    const int hudModes[3] = {PORT_BOTTOM_MODE_GROVE_SPLIT, PORT_BOTTOM_MODE_PANORAMA, PORT_BOTTOM_MODE_TOUCH_STICKS};
+    const PortBottomHitId controls[3] = {PORT_BOTTOM_HIT_WEAPON_PREV, PORT_BOTTOM_HIT_WEAPON_NEXT,
+                                         PORT_BOTTOM_HIT_WEAPON_ICON};
+    const PortBottomAction actions[3] = {PORT_BOTTOM_ACT_WEAPON_PREV, PORT_BOTTOM_ACT_WEAPON_NEXT,
+                                         PORT_BOTTOM_ACT_OPEN_WEAPON_PICKER};
+    for (int mi = 0; mi < 3; mi++) {
+        PortBottomStateSetScreenMode(state, hudModes[mi]);
+        for (int i = 0; i < 3; i++) {
+            state.weaponsLocked = true;
+            TapButton(state, controls[i], false, PORT_BOTTOM_ACT_NONE);
+            state.weaponsLocked = false;
+            TapButton(state, controls[i], true, PORT_BOTTOM_ACT_NONE);
+            state.weaponsLocked = false;
+            TapButton(state, controls[i], false, actions[i]);
+        }
+    }
+
+    // A tap on the locked button over the map must not place a waypoint.
+    PortBottomStateSetScreenMode(state, PORT_BOTTOM_MODE_FULL_MAP);
+    state.weaponsLocked = true;
+    TapButton(state, PORT_BOTTOM_HIT_QUICK_WEAPONS, false, PORT_BOTTOM_ACT_NONE);
+    CHECK(!PortBottomApplyStateAction(state, PORT_BOTTOM_ACT_OPEN_WEAPON_PICKER));
+    CHECK(state.overlayMode == PORT_BOTTOM_OVERLAY_NONE);
+
+    // An open picker closes with the lock, drops the held tile and stays closed.
+    state.weaponsLocked = false;
+    CHECK(PortBottomApplyStateAction(state, PORT_BOTTOM_ACT_OPEN_WEAPON_PICKER));
+    PortBottomPickerLayout picker;
+    CHECK(PortBottomBuildActivePickerLayout(state, &picker));
+    const PortBottomRect &tile = picker.tiles[1].rect;
+    PortBottomTouchDown(state, tile.x0 + 4, tile.y0 + 4, 0.0f, 1.0f);
+    CHECK(state.pointerDown);
+    state.weaponsLocked = true;
+    CHECK(PortBottomTouchUp(state, tile.x0 + 4, tile.y0 + 4) == PORT_BOTTOM_ACT_NONE);
+    CHECK(state.overlayMode == PORT_BOTTOM_OVERLAY_NONE);
+    state.weaponsLocked = false;
+    CHECK(PortBottomResolveOverlay(state) == PORT_BOTTOM_OVERLAY_NONE);
+
+    // The radio picker does not depend on the weapon lock.
+    state.weaponsLocked = true;
+    CHECK(PortBottomApplyStateAction(state, PORT_BOTTOM_ACT_OPEN_RADIO_PICKER));
+    CHECK(PortBottomResolveOverlay(state) == PORT_BOTTOM_OVERLAY_RADIO);
+}
+
 void CheckMapMiniPillNonOverlapMatrix()
 {
     const PortBottomUiView mapViews[2] = {PORT_BOTTOM_VIEW_FULL_MAP, PORT_BOTTOM_VIEW_EXPANDED_MAP};
@@ -600,6 +669,12 @@ void CheckFingerprintAndThrottleWakeup()
     CHECK(PortBottomShouldRender(throttle, false, fp));
     CHECK(!PortBottomShouldRender(throttle, false, fp));
 
+    // The weapon lock changes the look of the weapon controls.
+    fp.weaponsLocked = true;
+    CHECK(PortBottomShouldRender(throttle, false, fp));
+    CHECK(PortBottomShouldRender(throttle, false, fp));
+    CHECK(!PortBottomShouldRender(throttle, false, fp));
+
     // Opening Weapon Picker wakes immediately and stays static without periodic map idle redraws.
     fp.overlayMode = PORT_BOTTOM_OVERLAY_WEAPONS;
     CHECK(PortBottomShouldRender(throttle, false, fp));
@@ -665,6 +740,7 @@ int main()
     CheckEmptyAndIdleUnobtrusiveness();
     CheckAutoDismissTransitions();
     CheckTouchFlowsAndMapIsolation();
+    CheckLockedWeaponControls();
     CheckMapMiniPillNonOverlapMatrix();
     CheckPixelFontTierCompliance();
     CheckFingerprintAndThrottleWakeup();
