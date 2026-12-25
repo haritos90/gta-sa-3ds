@@ -1,0 +1,13 @@
+# Test input script: the person visits the HOME Menu for five seconds, in play and in a cutscene.
+# A run is good when the time away stays out of the game clock. Each visit logs two lines
+# "test input: homevisit", away before it and back one frame after it:
+# - the step of back is that of one frame, and not five seconds
+# - timera, a script timer, and cutscene, the cutscene's clock, are that step ahead of away
+# load-home.input does the same inside the loads.
+# Use: emulator-run.py --until-control --hold 150 --hold-until 'clean exit' --input-script FILE
+0 name phome
+1000 homevisit 5000
+4000 cutscene SWEET2B
+14000 homevisit 5000
+17000 cutscenes 0
+21000 quit

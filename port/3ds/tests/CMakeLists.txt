@@ -684,6 +684,17 @@ target_compile_definitions(suspend_3ds_test PRIVATE GTASA_3DS_SUSPEND_TEST=1)
 target_include_directories(suspend_3ds_test PRIVATE ../include ../source)
 add_test(NAME suspend_3ds COMMAND suspend_3ds_test)
 
+# Test that the game clock leaves out the time in the HOME Menu, also inside a suspended load
+add_executable(timer_away_3ds_test timer_away_3ds.cpp ../../../src/Game/Core/Timer.cpp)
+target_compile_features(timer_away_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(timer_away_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM GTASA_PORT_NO_EAX)
+target_compile_options(timer_away_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+target_include_directories(timer_away_3ds_test PRIVATE ../../linux/include ../include ../../../src/Game ../../../src
+                           ../../../src/RenderWare/include)
+add_test(NAME timer_away_3ds COMMAND timer_away_3ds_test)
+
 # Test water rendering step and pass budget tuning helpers
 add_executable(water_tuning_3ds_test water_tuning_3ds.cpp)
 set_property(TARGET water_tuning_3ds_test PROPERTY CXX_STANDARD 98)

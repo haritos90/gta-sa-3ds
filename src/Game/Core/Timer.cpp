@@ -331,7 +331,13 @@ void CTimer::EndWindowAway()
     uint64 awaySince = oldTimerValue > windowAwayTimerValue ? oldTimerValue : windowAwayTimerValue;
 
     if (time > awaySince)
+    {
         oldTimerValue += time - awaySince;
+#ifdef PLATFORM_3DS
+        // The HOME Menu can open between Suspend and Resume, which must not leave out its time again.
+        suspendTimerValue += time - awaySince;
+#endif
+    }
 }
 
 uint32 CTimer::GetCyclesPerMillisecond()

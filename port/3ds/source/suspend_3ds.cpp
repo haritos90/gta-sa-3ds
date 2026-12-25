@@ -80,6 +80,7 @@ void HandleSuspend(bool isHomeSuspend)
     __atomic_store_n(&homeSuspended, isHomeSuspend, __ATOMIC_RELEASE);
     __atomic_store_n(&resumePending, true, __ATOMIC_RELEASE);
     workersPaused = true;
+    PortClockSuspend();
     PortRenderSuspend(isHomeSuspend);
     PortSkinSuspend();
     PortStreamThreadSuspend();
@@ -243,6 +244,7 @@ bool PortSuspendOnResumeFrame()
     PortRenderOnResumeFrame();
     PortGammaOnResumeFrame();
     PortGyroOnResumeFrame();
+    PortClockResume();
 #ifdef __3DS__
     PortDiagEvent("suspend", "resumed");
 #endif

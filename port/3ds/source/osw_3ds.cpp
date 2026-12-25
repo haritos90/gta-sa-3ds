@@ -396,6 +396,17 @@ void PortDescribeScales(bool startup)
     PortDiagScreenDrawDistance(text);
 }
 
+// Leaves the time in the HOME Menu or with the lid closed out of the game clock.
+void PortClockSuspend()
+{
+    CTimer::StartWindowAway();
+}
+
+void PortClockResume()
+{
+    CTimer::EndWindowAway();
+}
+
 // Ends the process from inside a load, whose world is neither complete nor safe to tear down:
 // - the workers rest, and the settings are written, before this is called
 static void EndDuringLoad()

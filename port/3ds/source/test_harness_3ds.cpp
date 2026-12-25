@@ -206,6 +206,9 @@ int testCloseReads;
 int testMenuFrames, testPlayFrames;
 bool testFrameRead;
 bool testClosed;
+// Length of the HOME Menu visit that the next frame makes, or 0, and whether its end is still to be logged.
+int testVisitMs;
+bool testVisitBack;
 bool testCutsceneLogged;
 bool testControlLogged;
 int testControlFrames;
@@ -6431,6 +6434,9 @@ void TestInputCommandUpdate()
             testCloseStep = &step;
             testCloseReads = step.args[1];
             break;
+        case PORT3DS_SCRIPT_HOME_VISIT:
+            testVisitMs = step.args[0];
+            break;
         case PORT3DS_SCRIPT_CAM_FROM:
         case PORT3DS_SCRIPT_CAM_LOOK:
         case PORT3DS_SCRIPT_CAM_PATH:
@@ -7163,10 +7169,37 @@ static bool TestCloseReached(const Port3dsScriptStep &step, bool frameRead)
     }
 }
 
+// Log the last frame's unclipped time step, a script timer and the cutscene's clock, which go by it.
+static void TestVisitLog(const char *when)
+{
+    char detail[96];
+    snprintf(detail, sizeof(detail), "%s step=%.1fms timera=%d cutscene=%ums", when,
+             CTimer::GetTimeStepNonClipped() * TIMER_MS_PER_STEP,
+             (int)CTheScripts::LocalVariablesForCurrentMission[SCRIPT_TIMERA],
+             (unsigned)CCutsceneMgr::GetCutsceneTimeInMilleseconds());
+    PortDiagEvent("test input: homevisit", detail);
+}
+
+// Visit the HOME Menu at the read that opens a frame, and log the clocks around the visit.
+static void TestVisitHome()
+{
+    if (testVisitBack)
+        TestVisitLog("back");
+    testVisitBack = testVisitMs != 0;
+    if (!testVisitMs)
+        return;
+    TestVisitLog("away");
+    PortSuspendPrepareHome();
+    svcSleepThread(testVisitMs * 1000000LL);
+    testVisitMs = 0;
+}
+
 bool PortTestPlayPump()
 {
     const bool frameRead = testFrameRead;
     testFrameRead = false;
+    if (frameRead)
+        TestVisitHome();
     for (int i = 0; !testClosed && testInputLoaded && i < testInput.count; i++) {
         const Port3dsScriptStep &step = testInput.steps[i];
         if (step.command != PORT3DS_SCRIPT_CLOSE_GAME || !TestCloseReached(step, frameRead))

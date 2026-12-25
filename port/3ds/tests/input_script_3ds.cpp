@@ -2044,6 +2044,12 @@ static void CheckLoads()
     CHECK(Port3dsParseInputScript("0 closegame frame 0\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 closegame load 1\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 closegame frame 1 2\n", &script) == 1);
+
+    CHECK(Port3dsParseInputScript("0 homevisit 5000\n", &script) == 0);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_HOME_VISIT && script.steps[0].args[0] == 5000);
+    CHECK(Port3dsParseInputScript("0 homevisit\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 homevisit 0\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 homevisit 5000 1\n", &script) == 1);
 }
 
 // Verify the sound file command, whose label "-" ends the running file.
