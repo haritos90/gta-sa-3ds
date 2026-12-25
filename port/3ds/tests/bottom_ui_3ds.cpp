@@ -1393,9 +1393,16 @@ void CheckMenuDescriptionsAndWrap()
     int lightingWrapped = PortBottomWrapText(desc.body, 40, 8, &lightingLines[0][0], 64);
     CHECK(lightingWrapped >= 3 && lightingWrapped <= 6);
 
+    // The glow is drawn in Stereoscopic 3D as well, so its card carries no badge.
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_BLOOM, false, false, &desc);
+    CHECK(desc.hasContent);
+    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.optionTitle, "BLOOM / RADIOSITY") == 0);
+    CHECK(desc.badges == PORT_MENU_BADGE_NONE);
+    CHECK(strstr(desc.body, "Works in 2D and Stereoscopic 3D.") != NULL);
+
     // Remaining 2D-only advanced effects options carry the 2D ONLY badge under ADVANCED EFFECTS.
     const PortBottomMenuItemId twoDAdvEffects[] = {
-        PORT_MENU_ITEM_VFX_BLOOM,
         PORT_MENU_ITEM_VFX_PLAYER_SHADOW,
         PORT_MENU_ITEM_VFX_PED_FRAG_LIGHT,
         PORT_MENU_ITEM_VFX_WORLD_REFLECTIONS,
