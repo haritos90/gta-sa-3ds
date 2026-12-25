@@ -13,8 +13,23 @@ enum PortVfxEffect {
     PORT_VFX_GPU_SKINNING,
     // Master toggle controlling all cast world, player, and stencil shadows.
     PORT_VFX_SHADOWS,
+    // Filter the frame with the PlayStation 2 colour formula instead of the PC one.
+    PORT_VFX_PS2_LIGHTING,
     PORT_VFX_COUNT,
 };
+
+// Values of the stored lighting choice.
+enum PortLighting {
+    PORT_LIGHTING_PC,
+    PORT_LIGHTING_PS2,
+    PORT_LIGHTING_COUNT,
+};
+
+// Any unknown value means the PC lighting.
+static inline int PortLightingSanitize(int value)
+{
+    return value == PORT_LIGHTING_PS2 ? PORT_LIGHTING_PS2 : PORT_LIGHTING_PC;
+}
 
 bool PortVfxGetBloom();
 void PortVfxSetBloom(bool enabled);
@@ -32,6 +47,8 @@ bool PortVfxGetGpuSkinning();
 void PortVfxSetGpuSkinning(bool enabled);
 bool PortVfxGetShadows();
 void PortVfxSetShadows(bool enabled);
+bool PortVfxGetPs2Lighting();
+void PortVfxSetPs2Lighting(bool enabled);
 
 // Top-screen 2D output super-resolution mode (0 = 400x240, 1 = 2x AA, 2 = 800x240 wide).
 int PortVfxGetTop2DMode();

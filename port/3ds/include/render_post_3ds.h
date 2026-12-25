@@ -72,4 +72,41 @@ static inline PortPostColourFilterParams PortPostComputeColourFilter(unsigned ch
     return out;
 }
 
+// Quads of the PlayStation 2 colour filter, which multiplies each channel of the frame by a factor:
+// - the first one doubles the channels whose factor is above 2, and most frames need none
+// - the second one scales every channel by gain / 127.5, which covers factors from 0 to 2
+struct PortPostPs2FilterParams {
+    unsigned char doubleR;
+    unsigned char doubleG;
+    unsigned char doubleB;
+    unsigned char gainR;
+    unsigned char gainG;
+    unsigned char gainB;
+    bool drawDouble;
+};
+
+// Split the factor c1 / 128 + strength / 128 * c2 / 128, where strength is half of the PC file's a2.
+static inline void PortPostSplitPs2Factor(unsigned char c1, unsigned char c2, unsigned char a2,
+                                          unsigned char *doubled, unsigned char *gain)
+{
+    // The factor in units of 1 / 32768
+    unsigned int factor = (unsigned int)c1 * 256u + (unsigned int)a2 * c2;
+    bool above = factor > 65536u;
+    unsigned int unit = above ? 131072u : 65536u;
+    *doubled = above ? 255 : 0;
+    *gain = (unsigned char)((factor * 255u + unit / 2u) / unit);
+}
+
+static inline PortPostPs2FilterParams PortPostComputePs2Filter(unsigned char r1, unsigned char g1, unsigned char b1,
+                                                               unsigned char r2, unsigned char g2, unsigned char b2,
+                                                               unsigned char a2)
+{
+    PortPostPs2FilterParams out;
+    PortPostSplitPs2Factor(r1, r2, a2, &out.doubleR, &out.gainR);
+    PortPostSplitPs2Factor(g1, g2, a2, &out.doubleG, &out.gainG);
+    PortPostSplitPs2Factor(b1, b2, a2, &out.doubleB, &out.gainB);
+    out.drawDouble = out.doubleR || out.doubleG || out.doubleB;
+    return out;
+}
+
 #endif

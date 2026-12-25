@@ -1539,7 +1539,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_ADV_VISUAL_EFFECTS:
         outDesc->screenTitle = "GRAPHICS";
         outDesc->optionTitle = "ADVANCED EFFECTS";
-        outDesc->body = "Toggle individual PICA200 effects: shadows, bloom, ped lighting, world reflections, HQ textures, and GPU skinning.";
+        outDesc->body = "Choose PC or PS2 lighting, and toggle PICA200 effects: shadows, bloom, ped lighting, world reflections, HQ textures, and GPU skinning.";
         break;
     case PORT_MENU_ITEM_GRAPHICS_DEFAULTS:
         outDesc->screenTitle = "GRAPHICS";
@@ -1591,6 +1591,11 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->screenTitle = "ADVANCED EFFECTS";
         outDesc->optionTitle = "GPU SKINNING";
         outDesc->body = "Runs 4-bone character mesh animation on the PICA200 vertex shader instead of Core 2 CPU in both 2D and Stereoscopic 3D. Default: On.";
+        break;
+    case PORT_MENU_ITEM_VFX_LIGHTING:
+        outDesc->screenTitle = "ADVANCED EFFECTS";
+        outDesc->optionTitle = "LIGHTING";
+        outDesc->body = "PC: the colors of the PC version. PS2: warmer and darker colors like the PlayStation 2 version. Works in 2D and Stereoscopic 3D. Default: PC.";
         break;
     case PORT_MENU_ITEM_VFX_BOTTOM_SCREEN:
         outDesc->screenTitle = "DISPLAY & HUD";

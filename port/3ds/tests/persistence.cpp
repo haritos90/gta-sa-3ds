@@ -3,6 +3,7 @@
 #include "../source/input_3ds.h"
 #include "free_camera_3ds.h"
 #include "gyro_3ds.h"
+#include "vfx_settings_3ds.h"
 #include "UserSettings.h"
 #include "platform/platform.h"
 
@@ -229,6 +230,23 @@ int SettingsChild(const char *mode)
                     value);
             return 1;
         }
+        return 0;
+    }
+
+    // The argument is the lighting that a start with the stored settings uses.
+    if (strncmp(mode, "--settings-lighting=", 20) == 0) {
+        int value = PORT_LIGHTING_PC;
+        if (!PortSettingsGetInt("GTA:San Andreas", "Lighting", &value))
+            value = PORT_LIGHTING_PC;
+        if (PortLightingSanitize(value) != atoi(mode + 20)) {
+            fprintf(stderr, "stored lighting: expected %s, value=%d\n", mode + 20, value);
+            return 1;
+        }
+        return 0;
+    }
+
+    if (strncmp(mode, "--settings-lighting-write=", 26) == 0) {
+        PortSettingsSetInt("GTA:San Andreas", "Lighting", atoi(mode + 26));
         return 0;
     }
 
@@ -764,6 +782,34 @@ void CheckGalleryAndControlsSettings(const char *program)
     CHECK(RunChild(program, "--settings-controls-clamp-high"));
 }
 
+void CheckLightingSetting(const char *program)
+{
+    const std::string target = Path("sa.ini");
+    unlink(target.c_str());
+    CHECK(RunChild(program, "--settings-lighting=0"));
+
+    // Both values survive a restart, under the section of the other picture settings.
+    CHECK(RunChild(program, "--settings-lighting-write=1"));
+    CHECK(RunChild(program, "--settings-lighting=1"));
+    std::vector<unsigned char> raw;
+    CHECK(ReadWholeFile(target, &raw));
+    CIniDocument written;
+    written.Parse(std::string((const char *)&raw[0], raw.size()));
+    std::string value;
+    CHECK(written.Get("Port", "Lighting", &value) && value == "1");
+    CHECK(RunChild(program, "--settings-lighting-write=0"));
+    CHECK(RunChild(program, "--settings-lighting=0"));
+
+    // Every value but the known ones means the PC lighting.
+    static const char *const stored[][2] = {{"0", "0"}, {"1", "1"}, {"2", "0"}, {"-1", "0"}, {"PS2", "0"}, {"", "0"}};
+    for (size_t i = 0; i < sizeof(stored) / sizeof(stored[0]); i++) {
+        const std::string ini = std::string("[Port]\nLighting=") + stored[i][0] + "\n";
+        CHECK(WriteWholeFile(target, ini.c_str(), ini.size()));
+        CHECK(RunChild(program, (std::string("--settings-lighting=") + stored[i][1]).c_str()));
+    }
+    unlink(target.c_str());
+}
+
 void CheckSaves()
 {
     std::string target = Path("GTASAsf1.b");
@@ -908,6 +954,7 @@ int main(int argc, char **argv)
 
     CheckSettings(argv[0]);
     CheckHeldSettings();
+    CheckLightingSetting(argv[0]);
     CheckUnreadSettings();
     CheckGalleryAndControlsSettings(argv[0]);
     CheckSaves();

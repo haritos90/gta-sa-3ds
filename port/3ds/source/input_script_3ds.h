@@ -123,7 +123,7 @@ enum Port3dsScriptCommand
     PORT3DS_SCRIPT_CAMERA_COPY,
     // fsprobe [COUNT]: probe open handle limits (default 24, max 128).
     PORT3DS_SCRIPT_FS_PROBE,
-    // vfx <bloom|shadow|fraglight|stencil|matfx|gpuskin> <0|1>: toggle runtime visual effects.
+    // vfx <bloom|shadow|fraglight|stencil|matfx|gpuskin|shadows|ps2light> <0|1>: toggle runtime visual effects.
     PORT3DS_SCRIPT_VFX,
     // vfx wide <0|1|2> / top2d <0|1|2>: set top-screen 2D mode (0 = 400x240, 1 = 2x AA, 2 = 800x240 wide).
     PORT3DS_SCRIPT_TOP_2D,

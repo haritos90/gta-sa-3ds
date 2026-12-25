@@ -1,5 +1,6 @@
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <vector>
 
@@ -267,6 +268,89 @@ void CheckColourFilterSkip()
     CHECK(warm.drawLift && warm.drawTint);
     CHECK(warm.liftR == 60 && warm.liftG == 44 && warm.liftB == 30);
     CHECK(warm.tintR == 80 && warm.tintG == 59 && warm.tintB == 40 && warm.tintA == 4);
+
+    // Daylight colours of the game at full strength, and the brightest input
+    PortPostColourFilterParams noon = PortPostComputeColourFilter(68, 70, 49, 254, 82, 41, 21, 254, false);
+    CHECK(noon.liftR == 111 && noon.liftG == 81 && noon.liftB == 51);
+    CHECK(noon.tintR == 148 && noon.tintG == 109 && noon.tintB == 68 && noon.tintA == 15);
+    PortPostColourFilterParams full = PortPostComputeColourFilter(255, 255, 255, 255, 255, 255, 255, 255, false);
+    CHECK(full.liftR == 255 && full.liftG == 255 && full.liftB == 255);
+    CHECK(full.tintR == 255 && full.tintG == 255 && full.tintB == 255 && full.tintA == 15);
+}
+
+float Ps2Factor(int c1, int c2, int a2)
+{
+    return c1 / 128.0f + (a2 / 2.0f) / 128.0f * (c2 / 128.0f);
+}
+
+int Clamp255(int value)
+{
+    return value > 255 ? 255 : value;
+}
+
+// The frame level after both quads, each blended and rounded to a whole level as the GPU stores it
+int BlendPs2Quads(int level, int doubled, int gain)
+{
+    level = Clamp255(level + (level * doubled + 127) / 255);
+    return Clamp255((2 * level * gain + 127) / 255);
+}
+
+void CheckPs2Filter()
+{
+    // One quad covers the usual colours: factors 1.17, 0.87, and 0.55
+    PortPostPs2FilterParams day = PortPostComputePs2Filter(68, 70, 49, 82, 41, 21, 254);
+    CHECK(!day.drawDouble && day.doubleR == 0 && day.doubleG == 0 && day.doubleB == 0);
+    CHECK(Near(Ps2Factor(68, 82, 254), 1.17f, 0.01f) && Near(day.gainR / 127.5f, 1.17f, 0.01f));
+    CHECK(Near(Ps2Factor(70, 41, 254), 0.87f, 0.01f) && Near(day.gainG / 127.5f, 0.87f, 0.01f));
+    CHECK(Near(Ps2Factor(49, 21, 254), 0.55f, 0.01f) && Near(day.gainB / 127.5f, 0.55f, 0.01f));
+
+    // No colour gives black, and an empty second filter leaves the first one alone
+    PortPostPs2FilterParams black = PortPostComputePs2Filter(0, 0, 0, 0, 0, 0, 254);
+    CHECK(!black.drawDouble && black.gainR == 0 && black.gainG == 0 && black.gainB == 0);
+    PortPostPs2FilterParams noColour = PortPostComputePs2Filter(128, 64, 32, 0, 0, 0, 254);
+    PortPostPs2FilterParams noStrength = PortPostComputePs2Filter(128, 64, 32, 255, 255, 255, 0);
+    CHECK(noColour.gainR == 128 && noColour.gainG == 64 && noColour.gainB == 32 && !noColour.drawDouble);
+    CHECK(memcmp(&noColour, &noStrength, sizeof(noColour)) == 0);
+
+    // The colours that night and infrared vision set keep the frame as it is
+    PortPostPs2FilterParams vision = PortPostComputePs2Filter(64, 64, 64, 64, 64, 64, 254);
+    CHECK(!vision.drawDouble && vision.gainR == 127 && vision.gainG == 127 && vision.gainB == 127);
+
+    // Only a channel above a factor of 2 is doubled first
+    PortPostPs2FilterParams night = PortPostComputePs2Filter(102, 132, 227, 4, 85, 95, 254);
+    CHECK(night.drawDouble && night.doubleR == 0 && night.doubleG == 0 && night.doubleB == 255);
+    PortPostPs2FilterParams most = PortPostComputePs2Filter(255, 255, 255, 255, 255, 255, 255);
+    CHECK(most.drawDouble && most.doubleR == 255 && most.gainR == 254);
+
+    // Every split gives the exact product within one level
+    static const int strengths[] = {0, 1, 100, 127, 200, 254, 255};
+    float factorError = 0.0f;
+    int levelError = 0;
+    for (int s = 0; s < (int)(sizeof(strengths) / sizeof(strengths[0])); s++) {
+        for (int c1 = 0; c1 < 256; c1++) {
+            for (int c2 = 0; c2 < 256; c2++) {
+                unsigned char doubled, gain;
+                PortPostSplitPs2Factor((unsigned char)c1, (unsigned char)c2, (unsigned char)strengths[s], &doubled,
+                                       &gain);
+                const float factor = Ps2Factor(c1, c2, strengths[s]);
+                const float split = (1.0f + doubled / 255.0f) * (gain / 127.5f);
+                // The brightest level that the factor does not already push to white has the largest error
+                const float brightest = factor > 1.0f ? 255.0f / factor : 255.0f;
+                const float error = fabsf(split - factor) * brightest;
+                if (error > factorError)
+                    factorError = error;
+                for (int level = 0; level < 256; level += 5) {
+                    const int exact = Clamp255((int)(level * factor + 0.5f));
+                    const int off = abs(BlendPs2Quads(level, doubled, gain) - exact);
+                    if (off > levelError)
+                        levelError = off;
+                }
+            }
+        }
+    }
+    printf("PS2 filter: largest error %.3f levels before rounding, %d after\n", factorError, levelError);
+    CHECK(factorError <= 1.001f);
+    CHECK(levelError <= 1);
 }
 
 }  // namespace
@@ -280,6 +364,7 @@ int main()
     CheckScaledTargetRoundTrip(800, 240, 256, 1024);
     CheckBloomBlurKernel();
     CheckColourFilterSkip();
+    CheckPs2Filter();
     if (failures)
         fprintf(stderr, "%d failure(s)\n", failures);
     return failures ? 1 : 0;

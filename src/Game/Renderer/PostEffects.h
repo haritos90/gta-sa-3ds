@@ -100,6 +100,9 @@ public:
     // (its PostEffects.h:385-389), which PC has no code of; it has the seam remover's six statics, unread (#2746, mvt)
     static void Render();
     static void ColourFilter(RwRGBA col1, RwRGBA col2);
+#ifdef PLATFORM_3DS
+    static void ColourFilterPS2(RwRGBA col1, RwRGBA col2);
+#endif
     static void NightVision(RwRGBA colour);
     static void InfraredVision(RwRGBA colour, RwRGBA colourMain);
     static void InfraredVisionSetLightsForHeatObjects();
