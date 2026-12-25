@@ -317,15 +317,7 @@ void CClouds::Render()
         }
     }
 
-#ifdef PLATFORM_3DS
-    float Cloudness = 1.0f - MAX(CWeather::ExtraSunnyness, MAX(CWeather::Foggyness, CWeather::CloudCoverage));
-    // Keep wispy low clouds visible on clear sunny weather when not foggy.
-    const float minClearClouds = 0.24f * (1.0f - CWeather::Foggyness);
-    if (Cloudness < minClearClouds)
-        Cloudness = minClearClouds;
-#else
     const float Cloudness = 1.0f - MAX(CWeather::ExtraSunnyness, MAX(CWeather::Foggyness, CWeather::CloudCoverage));
-#endif
     const uint8 CloudRed = CTimeCycle::GetLowCloudsRed() * Cloudness;
     const uint8 CloudGreen = CTimeCycle::GetLowCloudsGreen() * Cloudness;
     const uint8 CloudBlue = CTimeCycle::GetLowCloudsBlue() * Cloudness;
