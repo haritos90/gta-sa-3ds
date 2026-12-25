@@ -4,6 +4,7 @@
 #include "Animation/AnimManager.h"
 #include "Animation/CutsceneMgr.h"
 #include "Buildings/IplStore.h"
+#include "Clothes/clothes.h"
 #include "Collision/ColStore.h"
 #include "Control/pathfind.h"
 #include "Control/record.h"
@@ -33,12 +34,20 @@
 #include <string.h>
 #include <vector>
 
+// A friend of the clothes, which keep the number of their archive to themselves
+class CClothesBuilder
+{
+public:
+    static void SetArchive(int32 image) { CClothes::ms_clothesImageId = image; }
+};
+
 namespace {
 
 int failures;
 #define CHECK(condition) do { if (!(condition)) { printf("FAIL line %d: %s\n", __LINE__, #condition); failures++; } } while (0)
 
 const int MAP_IMAGE = 0;
+const int CLOTHES_IMAGE = 5;
 const int CACHE_IMAGE = 6;
 const size_t KIB = 1024;
 // The dictionary that every model here uses
@@ -192,6 +201,7 @@ void CAnimManager::CreateAnimAssocGroups() {}
 void CAnimManager::LoadAnimFile(RwStream *, bool, const char (*)[32]) {}
 bool CCutsceneMgr::ms_cutsceneProcessing;
 uint32 CTimer::m_FrameCounter;
+int32 CClothes::ms_clothesImageId;
 CPathFind ThePaths;
 void CPathFind::LoadPathFindData(RwStream *, Int32) {}
 CStreamedScripts CTheScripts::StreamedScripts;
@@ -407,17 +417,61 @@ void TestCachedModel()
     CHECK(reads[300] == 2 && Status(300) == STRINFO_LOADED);
 }
 
+void TestClothes()
+{
+    const int CLOTHES_TXD = 400;
+    const int files[] = {MODEL_CLOTHES01, CLOTHES_TXD + RESOURCE_ID_TXD};
+    const int others[] = {500, 401 + RESOURCE_ID_TXD};
+    for (int i = 0; i < 2; i++) {
+        // Unused files make room first
+        Reset(0, 3, 64 * KIB);
+        needs[files[i]] = 100 * KIB;
+        CStreaming::ms_aInfoForModel[files[i]].SetCdImage(CLOTHES_IMAGE);
+        CStreaming::RequestModel(files[i], STRFLAG_DONTDELETE | STRFLAG_PRIORITY_LOAD);
+        CStreaming::LoadAllRequestedModels(true);
+        CHECK(reads[files[i]] == 1 && Status(files[i]) == STRINFO_LOADED);
+        CHECK(heapModel.evictions == 2 && heapModel.reserveBytes != 0);
+
+        // Then the reserve, which a file of the map may not take
+        Reset(0, 0, 0);
+        needs[files[i]] = needs[others[i]] = 100 * KIB;
+        CStreaming::ms_aInfoForModel[files[i]].SetCdImage(CLOTHES_IMAGE);
+        CStreaming::RequestModel(others[i], STRFLAG_DONTDELETE | STRFLAG_PRIORITY_LOAD);
+        CStreaming::LoadAllRequestedModels(true);
+        CHECK(Status(others[i]) == STRINFO_LOADREQUESTED && heapModel.reserveBytes != 0);
+        CStreaming::RequestModel(files[i], STRFLAG_DONTDELETE | STRFLAG_PRIORITY_LOAD);
+        CStreaming::LoadAllRequestedModels(true);
+        CHECK(reads[files[i]] == 1 && Status(files[i]) == STRINFO_LOADED && heapModel.reserveBytes == 0);
+    }
+
+    // With nothing left the game ends with its message, before the clothes builder meets a missing file.
+    // The message is final for the process, so this comes last.
+    Reset(0, 0, 0);
+    needs[files[1]] = 200 * KIB;
+    CStreaming::ms_aInfoForModel[files[1]].SetCdImage(CLOTHES_IMAGE);
+    CStreaming::RequestModel(files[1], STRFLAG_DONTDELETE | STRFLAG_PRIORITY_LOAD);
+    bool ended = false;
+    try {
+        CStreaming::LoadAllRequestedModels(true);
+    } catch (const HeapModelGameEnded &) {
+        ended = true;
+    }
+    CHECK(ended);
+}
+
 }  // namespace
 
 int main()
 {
     CModelInfo::Initialise();
     CTxdStore::Initialise();
+    CClothesBuilder::SetArchive(CLOTHES_IMAGE);
     CHECK(PORT_STREAM_SHORTAGE_FILES >= NUM_RESOURCE_IDS);
 
     TestBlockingLoadTriesOnce();
     TestBlockingLoadGoesOn();
     TestCachedModel();
+    TestClothes();
     if (failures) {
         printf("%d checks failed\n", failures);
         return 1;

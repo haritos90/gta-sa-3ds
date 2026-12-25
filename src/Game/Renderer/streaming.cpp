@@ -100,6 +100,9 @@ void EmptyStreamingFunction3() // real name unknown: an empty function nothing c
 #include "../Animation/AnimManager.h"
 #include "../Buildings/Building.h"
 #include "../Buildings/IplStore.h"
+#ifdef PLATFORM_3DS
+#include "../Clothes/clothes.h"
+#endif
 #include "../Collision/ColStore.h"
 #include "../Control/gangwars.h"
 #include "../Control/pathfind.h"
@@ -2041,6 +2044,8 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
     bool fail = false, rt;  // fail is unused (libGTASA's DWARF: const 0)
 #ifdef PLATFORM_3DS
     PortHeapEvictScope evictScope(EvictUnusedFileForRescue);
+    // The clothes builder uses its files without a check, so a load must not fail for memory.
+    PortHeapRequiredScope clothesScope(true, CClothes::IsClothesImage(pHasLoaded->GetCdImage()));
     uint32_t cachedCharge = 0;
 #endif
 
@@ -2407,6 +2412,7 @@ bool CStreaming::FinishLoadingLargeFile(char *pBuffer, int32 index)
 
 #ifdef PLATFORM_3DS
     PortHeapEvictScope evictScope(EvictUnusedFileForRescue);
+    PortHeapRequiredScope clothesScope(true, CClothes::IsClothesImage(ms_aInfoForModel[index].GetCdImage()));
     // Snapshot dictionary states before a failed large-file conversion re-requests the model.
     if (index < RESOURCE_ID_TXD)
         gConvertStates = gDictionaryStateOf[index];
@@ -3041,8 +3047,9 @@ bool CStreaming::ChannelLoading(int32 ch)
 // Resume incremental TXD loading; return false while textures remain, true when finished or failed.
 bool CStreaming::ContinueTxdParts(int32 ch, int32 slot)
 {
-    PortHeapEvictScope evictScope(EvictUnusedFileForRescue);
     int32 index = gPartsIndex;
+    PortHeapEvictScope evictScope(EvictUnusedFileForRescue);
+    PortHeapRequiredScope clothesScope(true, CClothes::IsClothesImage(ms_aInfoForModel[index].GetCdImage()));
     int32 txd = index - RESOURCE_ID_TXD;
     if (ms_aInfoForModel[index].GetStatus() != STRINFO_LOADING_LARGEFILE)
     {

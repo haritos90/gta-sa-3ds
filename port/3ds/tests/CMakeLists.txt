@@ -525,6 +525,19 @@ use_game_headers(stream_memory_3ds_test)
 target_include_directories(stream_memory_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/stream_memory)
 add_test(NAME stream_memory_3ds COMMAND stream_memory_3ds_test)
 
+# Test the clothes builder's own functions while memory is short
+set(BLEND_TEXTURES "void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc")
+set(BLEND_THREE "${BLEND_TEXTURES}, RwTexture *pSrc2, float r1, float r2, float r3,\n                                    ")
+extract_functions(Clothes/ClothesBuilder.cpp clothes_memory/clothes_memory_source.inc
+  "bool SameSize(" "bool PlayerCacheRestoreTextures(" "RpClump *PlayerCacheCreateClump(" "void PlayerCacheSave("
+  "RpClump *CClothesBuilder::CreateSkinnedClump(" "RwTexture *CClothesBuilder::CopyTexture("
+  "void CClothesBuilder::PlaceTextureOnTopOfTexture("
+  "${BLEND_TEXTURES}, float r1" "${BLEND_THREE}int32 numColours)" "${BLEND_THREE}int32 numColours, RwTexture *pTattoos)")
+add_executable(clothes_memory_3ds_test clothes_memory_3ds.cpp $<TARGET_OBJECTS:heap_model_3ds>)
+use_game_headers(clothes_memory_3ds_test)
+target_include_directories(clothes_memory_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/clothes_memory)
+add_test(NAME clothes_memory_3ds COMMAND clothes_memory_3ds_test)
+
 # Test building a model from its cache entry while each allocation fails
 add_executable(geocache_build_3ds_test geocache_build_3ds.cpp ../source/geocache_build_3ds.cpp)
 use_game_headers(geocache_build_3ds_test)
