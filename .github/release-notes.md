@@ -1,7 +1,7 @@
-- From 0.6.1: install from /cias with FBI
-- Tank and fire truck turrets at PC speed
-- Fixes for low memory and SD card errors
-- Settings are kept if the SD card fails
-- Failed updates explain what to do next
-- Gyro sensitivity from 10%, side shots fixed
-- Mission counters no longer overlap
+- New LIGHTING setting: PC or PS2 colors
+- Sky, shadows and cars look like on PC
+- Flames stay visible in thick smoke
+- Map returns to CJ after death or arrest
+- Letters and help boxes fit every language
+- Dance and lowrider follow the music
+- Safer saves, low memory and closing
