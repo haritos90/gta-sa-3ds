@@ -15,6 +15,7 @@
 # Log lines: "test input: rhythm: cue N beat= type= at= hit +POINTS" or
 # "missed withheld|refused|late" for each cue, "at" in ms before the beat,
 # and "test input: rhythm tally" with the totals once the track is over.
+# The tally's "ahead" is how many ms of mixed sound waited for the speaker.
 # A run passes on one tally line without a miss, the saved game reported as
 # unchanged, and a clean exit.
 0      loadsave 1

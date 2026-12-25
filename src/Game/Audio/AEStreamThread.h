@@ -7,6 +7,11 @@
 class CAETrackLoader;
 class CAEStreamingChannel;
 
+#ifdef PLATFORM_3DS
+// Tell a decoder that opens a file whether another request took the place of its own.
+bool PortStreamOpenCancelled();
+#endif
+
 // Android's members, with Win32's thread and critical section for its OS wrapper's thread, mutexes and semaphore
 class CAEStreamThread
 {
@@ -47,6 +52,9 @@ public:
                    bool bUserNextTrack);
     void StopTrack();
     long int GetTrackPlayTime();
+#ifdef PLATFORM_3DS
+    long int GetTrackHeardTime();
+#endif
     int GetTrackLengthMs();
     int GetActiveTrackID();
     int GetPlayingTrackID();
@@ -55,6 +63,9 @@ private:
     void Service();
 #if defined(PLATFORM_3DS) || defined(PLATFORM_LINUX)
     bool IsRequestCancelled(unsigned int gen);
+#endif
+#ifdef PLATFORM_3DS
+    friend bool PortStreamOpenCancelled();
 #endif
     static DWORD WINAPI MainLoop(void *pData);
 };

@@ -119,6 +119,9 @@ public:
     void GetVirtualChannelSoundLengths(Int16 *pSoundLengths);
     void GetVirtualChannelSoundLoopStartTimes(Int16 *pSoundLoopStartTimes);
     long int GetTrackPlayTime();
+#ifdef PLATFORM_3DS
+    long int GetTrackHeardTime();
+#endif
     long int GetTrackLengthMs();
     int GetActiveTrackID();
     int GetPlayingTrackID();
@@ -128,6 +131,9 @@ public:
     void LoadSound(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID);
     Bool8 IsSoundLoaded(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID);
     UInt8 GetSoundLoadingStatus(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID);
+#ifdef PLATFORM_3DS
+    Bool8 IsSoundRequested(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID);
+#endif
     void PlaySound(Int16 ClientHandle, UInt16 Channel, UInt16 SoundID, UInt16 BankSlotID, Int16 StartOffsetMs,
                    Int16 SoundFlags, float FrequencyFac);
     void StopSound(Int16 ClientHandle, UInt16 Channel);

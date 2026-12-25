@@ -12,6 +12,8 @@ extern "C" {
 // Reuse parked static DirectSound buffers and query their allocated PCM capacity.
 bool PortAudioReuseStaticBuffer(IDirectSoundBuffer *buffer, LPCDSBUFFERDESC desc, int has3D);
 DWORD PortAudioGetBufferCapacity(IDirectSoundBuffer *buffer);
+// Read the mixer's cursor in a buffer and how long its sound takes to be played.
+void PortAudioGetPlayCursor(IDirectSoundBuffer *buffer, LPDWORD cursor, unsigned int *waitingMs);
 
 #ifdef __cplusplus
 }

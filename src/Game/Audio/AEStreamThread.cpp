@@ -63,6 +63,9 @@ static HANDLE s_streamWakeSemaphore = NULL;
 static LightLock s_userTrackAccessLock;
 static volatile int s_userTrackLockReady = 0;
 static volatile int s_streamPhase2Active = 0;
+// The request whose decoders are being opened, used on the stream thread only.
+static CAEStreamThread *s_openThread = NULL;
+static unsigned int s_openGen = 0;
 
 static void EnsureUserTrackAccessLock()
 {
@@ -428,6 +431,11 @@ void CAEStreamThread::PlayTrack(unsigned int TrackID, int NextTrackID, unsigned 
 #if defined(PLATFORM_3DS) || defined(PLATFORM_LINUX)
     m_requestGen++;
 #endif
+#ifdef PLATFORM_3DS
+    // The failure of an earlier request says nothing about this one, even for the same track.
+    if (LoadStreamActive(&m_bInvalidTrack))
+        StoreStreamInt(&m_playingTrackID, -1);
+#endif
 
     LeaveCriticalSection(&m_mutex);
 #if defined(PLATFORM_3DS) || defined(PLATFORM_LINUX)
@@ -443,6 +451,13 @@ bool CAEStreamThread::IsRequestCancelled(unsigned int gen)
     bool cancelled = (gen != m_requestGen) || m_bShouldStop || !LoadStreamActive(&m_bActive);
     LeaveCriticalSection(&m_mutex);
     return cancelled;
+}
+#endif
+
+#ifdef PLATFORM_3DS
+bool PortStreamOpenCancelled()
+{
+    return s_openThread && s_openThread->IsRequestCancelled(s_openGen);
 }
 #endif
 
@@ -496,6 +511,8 @@ void CAEStreamThread::Service()
     // Phase 2: open decoders and pre-decode initial ring buffer off m_mutex.
 #ifdef PLATFORM_3DS
     PortStreamPhase2Scope phase2Scope;
+    s_openThread = this;
+    s_openGen = gen;
 #endif
 #if defined(PLATFORM_3DS) && defined(__3DS__)
     PortAudioStreamReadScope audioReadScope;
@@ -613,6 +630,7 @@ void CAEStreamThread::Service()
     audioReadScope.Release();
 #endif
 #ifdef PLATFORM_3DS
+    s_openThread = NULL;
     phase2Scope.Release();
 #endif
 
@@ -829,6 +847,15 @@ long int CAEStreamThread::GetTrackPlayTime()
         return m_pStreamingChannel->GetPlayTime();
     return STREAM_STATUS_NO_TRACK;
 }
+
+#ifdef PLATFORM_3DS
+long int CAEStreamThread::GetTrackHeardTime()
+{
+    if (!LoadStreamActive(&m_bInvalidTrack) && m_pStreamingChannel)
+        return m_pStreamingChannel->GetHeardTime();
+    return STREAM_STATUS_NO_TRACK;
+}
+#endif
 
 int CAEStreamThread::GetTrackLengthMs()
 {

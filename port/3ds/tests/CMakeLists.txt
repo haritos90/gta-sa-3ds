@@ -186,6 +186,33 @@ target_include_directories(audio_stream_3ds_test PRIVATE ../include ../../linux/
                            ../../../src/RenderWare/include)
 add_test(NAME audio_stream_3ds COMMAND audio_stream_3ds_test)
 
+# Verify requests of the stream thread: failed, repeated and interrupted opens
+add_executable(stream_thread_3ds_test
+  stream_thread_3ds.cpp
+  ../../../src/Game/Audio/AEStreamThread.cpp)
+target_compile_features(stream_thread_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(stream_thread_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
+target_compile_options(stream_thread_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+target_include_directories(stream_thread_3ds_test PRIVATE stubs ../include ../source ../../linux/include
+                           ../../../src/Game ../../../src ../../../src/RenderWare/include
+                           ../../../thirdparty/libogg-1.3.6/include ../../../thirdparty/libvorbis-1.3.7/include)
+add_test(NAME stream_thread_3ds COMMAND stream_thread_3ds_test)
+
+# Verify that a beat track or mission tune ends when its stream pack cannot be opened
+add_executable(cutscene_track_3ds_test
+  cutscene_track_3ds.cpp
+  ../../../src/Game/Audio/AECutsceneTrackManager.cpp)
+target_compile_features(cutscene_track_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(cutscene_track_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
+target_compile_options(cutscene_track_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+target_include_directories(cutscene_track_3ds_test PRIVATE ../include ../../linux/include ../../../src/Game
+                           ../../../src ../../../src/RenderWare/include)
+add_test(NAME cutscene_track_3ds COMMAND cutscene_track_3ds_test)
+
 # Test NDSP output starvation, silent fallback, and replacing every channel at once
 find_package(Threads REQUIRED)
 add_executable(audio_stats_3ds_test
@@ -211,11 +238,11 @@ add_executable(beat_cache_3ds_test
   beat_cache_3ds.cpp
   ../../../src/Game/Audio/AEAudioHardwarePC.cpp)
 target_compile_features(beat_cache_3ds_test PRIVATE cxx_std_14)
-target_compile_definitions(beat_cache_3ds_test PRIVATE PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
+target_compile_definitions(beat_cache_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
 target_compile_options(beat_cache_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
-target_include_directories(beat_cache_3ds_test PRIVATE ../../linux/include ../../../src/Game ../../../src
+target_include_directories(beat_cache_3ds_test PRIVATE ../include ../../linux/include ../../../src/Game ../../../src
                            ../../../src/RenderWare/include)
 add_test(NAME beat_cache_3ds COMMAND beat_cache_3ds_test)
 
@@ -723,6 +750,17 @@ target_compile_definitions(bank_loader_3ds_test PRIVATE PLATFORM_3DS __int64=lon
 target_include_directories(bank_loader_3ds_test PRIVATE ../include ../../../src/Game ../../../src/RenderWare/include)
 add_test(NAME bank_loader_3ds COMMAND bank_loader_3ds_test)
 
+# Verify that a spoken line which cannot be loaded frees its speech slot
+add_executable(speech_slot_3ds_test speech_slot_3ds.cpp ../../../src/Game/Audio/AEPedSpeechAudioEntity.cpp)
+target_compile_features(speech_slot_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(speech_slot_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
+target_compile_options(speech_slot_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+target_include_directories(speech_slot_3ds_test PRIVATE ../include ../../linux/include ../../../src/Game
+                           ../../../src ../../../src/RenderWare/include)
+add_test(NAME speech_slot_3ds COMMAND speech_slot_3ds_test)
+
 # Verify stencil shadow culling, caching, and alpha-only high-quality texture selection
 add_executable(stencil_shadow_3ds_test stencil_shadow_3ds.cpp)
 set_property(TARGET stencil_shadow_3ds_test PROPERTY CXX_STANDARD 98)
@@ -800,6 +838,28 @@ target_compile_options(usertracks_3ds_test PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wn
 target_include_directories(usertracks_3ds_test PRIVATE ../include ../../linux/include ../../../src/Game
                            ../../../src/RenderWare/include ../../../thirdparty/dr_mp3)
 add_test(NAME usertracks_3ds COMMAND usertracks_3ds_test)
+
+# Verify that the scan of the player's music at start asks the card for no single file
+add_executable(usertracks_autoscan_3ds_test
+  usertracks_autoscan_3ds.cpp
+  ../source/win32_3ds.cpp
+  ../source/usertracks_mp3_3ds.cpp
+  ../source/dr_mp3_impl.c
+  ../../../src/Game/Audio/AEStreamingDecoder.cpp
+  ../../../src/Game/Audio/AEUserRadioTrackManager.cpp
+  ../../../src/Game/Audio/AEWaveDecoder.cpp)
+target_compile_features(usertracks_autoscan_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(usertracks_autoscan_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX GTASA_3DS_HOST_TEST=1 NOASM
+  GTASA_PORT_NO_EAX)
+target_compile_options(usertracks_autoscan_3ds_test PRIVATE -funsigned-char
+  $<$<COMPILE_LANGUAGE:CXX>:-Wno-ignored-attributes>
+  "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h>"
+  "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h>")
+target_include_directories(usertracks_autoscan_3ds_test PRIVATE stubs ../include ../source ../../linux
+                           ../../linux/include ../../../src/Game ../../../src ../../../src/RenderWare/include
+                           ../../../thirdparty/dr_mp3 ../../../thirdparty/libogg-1.3.6/include
+                           ../../../thirdparty/libvorbis-1.3.7/include)
+add_test(NAME usertracks_autoscan_3ds COMMAND usertracks_autoscan_3ds_test)
 
 # Verify Cheats bottom-screen keyboard layout, hit-testing, focus navigation, and JamCRC normalization
 add_executable(cheat_keyboard_3ds_test cheat_keyboard_3ds.cpp ../source/cheat_keyboard_3ds.cpp)

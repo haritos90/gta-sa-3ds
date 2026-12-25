@@ -23,7 +23,9 @@ namespace {
 
 int failures;
 int mockActiveTrackId = -1;
-long int mockPlayTimeMs = 0;
+// The mixer runs ahead of the speaker, and the beats follow the speaker
+const long int MIXER_AHEAD_MS = 90;
+long int mockHeardTimeMs = 0;
 int readHeaderCalls = 0;
 unsigned int lastReadTrackId = 0;
 bool returnNullHeader = false;
@@ -73,6 +75,7 @@ void CAEMP3BankLoader::LoadSoundBank(UInt16, Int16) {}
 void *CAEMP3BankLoader::GetSoundBuffer(UInt16, Int16, UInt32 *, UInt16 *) { return NULL; }
 Bool8 CAEMP3BankLoader::IsSoundBankLoaded(UInt16, Int16) { return false; }
 UInt8 CAEMP3BankLoader::GetSoundLoadingStatus(UInt16, UInt16, Int16) { return 0; }
+Bool8 CAEMP3BankLoader::IsSoundRequested(UInt16, UInt16, Int16) const { return false; }
 bool CAEMP3BankLoader::GetSoundBankLoadingStatus(UInt16, Int16) { return false; }
 void CAEMP3BankLoader::LoadSound(UInt16, UInt16, Int16) {}
 
@@ -119,7 +122,8 @@ bool CAEStreamThread::Initialise(CAEStreamingChannel *) { return true; }
 void CAEStreamThread::WaitForExit() {}
 int CAEStreamThread::GetActiveTrackID() { return mockActiveTrackId; }
 int CAEStreamThread::GetTrackLengthMs() { return 60000; }
-long int CAEStreamThread::GetTrackPlayTime() { return mockPlayTimeMs; }
+long int CAEStreamThread::GetTrackPlayTime() { return mockHeardTimeMs + MIXER_AHEAD_MS; }
+long int CAEStreamThread::GetTrackHeardTime() { return mockHeardTimeMs; }
 int CAEStreamThread::GetPlayingTrackID() { return mockActiveTrackId; }
 void CAEStreamThread::Stop() {}
 void CAEStreamThread::Start() {}
@@ -160,6 +164,7 @@ CMenuManager::~CMenuManager() {}
 CUserTracksStuff::CUserTracksStuff() {}
 CUserTracksStuff::~CUserTracksStuff() {}
 bool CUserTracksStuff::InitializeUtrax() { return true; }
+bool CUserTracksStuff::SyncAutoScanIfChanged() { return false; }
 bool CUserTracksStuff::startUtraxThread() { return true; }
 void CAEAudioEnvironment::GetReverbEnvironmentAndDepth(Int8 *env, Int32 *depth)
 {
@@ -185,7 +190,7 @@ int main()
 
     // Repeated calls on the same active track read the header once
     mockActiveTrackId = 10;
-    mockPlayTimeMs = 100;
+    mockHeardTimeMs = 100;
     AEAudioHardware.GetBeatInfo(&info);
     CHECK(readHeaderCalls == 1 && lastReadTrackId == 10);
     CHECK(info.bBeatInfoPresent);
@@ -193,7 +198,7 @@ int main()
     CHECK(info.BeatWindow[BEAT_WINDOW_HALF].Time == 410);
 
     for (int i = 0; i < 4; i++) {
-        mockPlayTimeMs = 200 + i * 50;
+        mockHeardTimeMs = 200 + i * 50;
         AEAudioHardware.GetBeatInfo(&info);
     }
     CHECK(readHeaderCalls == 1);
@@ -202,7 +207,7 @@ int main()
 
     // Track switch invalidates cache and reads the new header once
     mockActiveTrackId = 20;
-    mockPlayTimeMs = 100;
+    mockHeardTimeMs = 100;
     AEAudioHardware.GetBeatInfo(&info);
     CHECK(readHeaderCalls == 2 && lastReadTrackId == 20);
     CHECK(info.bBeatInfoPresent);
@@ -217,7 +222,7 @@ int main()
     CHECK(readHeaderCalls == 2);
 
     mockActiveTrackId = 20;
-    mockPlayTimeMs = 100;
+    mockHeardTimeMs = 100;
     AEAudioHardware.GetBeatInfo(&info);
     CHECK(readHeaderCalls == 3 && lastReadTrackId == 20);
     CHECK(info.bBeatInfoPresent);
@@ -232,7 +237,7 @@ int main()
 
     // Populate cache then Terminate and re-Initialise: same track ID must re-read
     mockActiveTrackId = 10;
-    mockPlayTimeMs = 100;
+    mockHeardTimeMs = 100;
     AEAudioHardware.GetBeatInfo(&info);
     CHECK(readHeaderCalls == 5);
     CHECK(info.bBeatInfoPresent);
@@ -243,7 +248,7 @@ int main()
     CHECK(!AEAudioHardware.Initialise());
     CHECK(trackLoaderInstances == 1);
     mockActiveTrackId = 10;
-    mockPlayTimeMs = 100;
+    mockHeardTimeMs = 100;
     AEAudioHardware.GetBeatInfo(&info);
     CHECK(readHeaderCalls == 6 && lastReadTrackId == 10);
     CHECK(info.bBeatInfoPresent);
@@ -257,6 +262,7 @@ int main()
     CHECK(AEAudioHardware.GetSoundHeadroom(0, 0) == 0.0f);
     CHECK(!AEAudioHardware.IsSoundLoaded(0, 0, 0));
     CHECK(AEAudioHardware.GetSoundLoadingStatus(0, 0, 0) == 0);
+    CHECK(!AEAudioHardware.IsSoundRequested(0, 0, 0));
     CHECK(!AEAudioHardware.IsStreamingFromDVD());
     CHECK(AEAudioHardware.GetDVDDriveLetter() == 0);
     CHECK(!AEAudioHardware.CheckDVD());

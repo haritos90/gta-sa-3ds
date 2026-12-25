@@ -21,6 +21,9 @@ typedef struct
 // BEAT_WINDOW_HALF - 1) and BEAT_WINDOW_HALF from it on. Real names unknown: Android has the literals
 #define BEAT_WINDOW_HALF 10  // real name unknown
 #define BEAT_WINDOW_SIZE (BEAT_WINDOW_HALF * 2)  // real name unknown
+#ifdef PLATFORM_3DS
+#define BEAT_TYPE_END 33  // the mark after a track's last beat, which the scripts look for
+#endif
 
 typedef struct
 {

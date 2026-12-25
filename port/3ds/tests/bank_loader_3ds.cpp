@@ -685,6 +685,21 @@ void TestScriptGoesOnWithoutUnreadableSpeech()
     CHECK(loader.PendingCount() == 0);
     CHECK(!loader.IsSoundLoaded(0, 1, 0));
 
+    // A speaker keeps his slot over all tries, and a new request counts although the line failed before.
+    CHECK(!loader.IsSoundRequested(0, 1, 0));
+    loader.LoadSound(0, 1, 0);
+    CHECK(loader.IsSoundRequested(0, 1, 0));
+    CHECK(!loader.IsSoundRequested(0, 1, 1) && !loader.IsSoundRequested(0, 0, 0));
+    int requestedFrames = 0;
+    while (loader.IsSoundRequested(0, 1, 0) && requestedFrames < 3000)
+    {
+        StepLoader(loader);
+        requestedFrames++;
+    }
+    printf("line that cannot be read: requested for %d frames\n", requestedFrames);
+    CHECK(requestedFrames >= frames && requestedFrames < 3000);
+    CHECK(loader.PendingCount() == 0);
+
     // A script asking again every frame goes on as well.
     frames = FramesUntilScriptGoesOn(loader, 1, 0, 1, true);
     printf("line asked for every frame: script goes on after %d frames\n", frames);

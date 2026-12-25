@@ -203,6 +203,7 @@ class Buffer;
 
 HRESULT CreateListener(void **object);
 unsigned int SnapshotBuffers(Buffer *snapshot[MAX_BUFFERS]);
+unsigned int GetWaitingFrames(uint32_t mixedBlock);
 
 Buffer *firstBuffer;
 unsigned int bufferCount;
@@ -236,6 +237,8 @@ class Buffer : public IDirectSoundBuffer8 {
     float gain;
     bool gainDirty;
     uint64_t position;
+    // Number of the last output block that this buffer was mixed into.
+    uint32_t mixedBlock;
     bool looping;
     bool playing;
     Buffer3D facet;
@@ -279,9 +282,10 @@ public:
     Buffer()
         : refs(1), primary(false), registered(false), caps(0), data(NULL), size(0), capacity(0), sampleRate(0),
           playbackRate(0), blockAlign(1), channels(1), bits(16), volume(DSBVOLUME_MAX), gain(1.0f), gainDirty(false),
-          position(0), looping(false), playing(false), pendingCommitGen(0), positionDeferred(false), panLeft(1.0f),
-          panRight(1.0f), panDirty(false), panListenerGen(0), mixLeft(1.0f), mixRight(1.0f), mixSnapPending(false),
-          mixSnapVolume(DSBVOLUME_MAX), fxCount(0), reverbRoomMb(0), reverbSendGain(0.0f), next(NULL), previous(NULL)
+          position(0), mixedBlock(0), looping(false), playing(false), pendingCommitGen(0), positionDeferred(false),
+          panLeft(1.0f), panRight(1.0f), panDirty(false), panListenerGen(0), mixLeft(1.0f), mixRight(1.0f),
+          mixSnapPending(false), mixSnapVolume(DSBVOLUME_MAX), fxCount(0), reverbRoomMb(0), reverbSendGain(0.0f),
+          next(NULL), previous(NULL)
     {
         sourcePosition[0] = sourcePosition[1] = sourcePosition[2] = 0.0f;
         pendingPosition[0] = pendingPosition[1] = pendingPosition[2] = 0.0f;
@@ -443,6 +447,16 @@ public:
         if (write)
             *write = cursor;
         return DS_OK;
+    }
+
+    // Read the mixer's cursor and the frames in front of it that have not been played.
+    void GetPlayCursor(LPDWORD cursor, unsigned int *waitingFrames)
+    {
+        LightLock_Lock(&lock);
+        *cursor = (DWORD)(position >> 16) * blockAlign;
+        // Holding the lock keeps the mixer from moving the cursor between both readings.
+        *waitingFrames = GetWaitingFrames(mixedBlock);
+        LightLock_Unlock(&lock);
     }
 
     HRESULT STDMETHODCALLTYPE GetVolume(LPLONG out)
@@ -640,13 +654,14 @@ public:
     }
 
     void Mix(float *output, float *reverbSend, unsigned int outputFrames, const ListenerState &mixListener,
-             uint32_t mixListenerGen, uint32_t mixCommitGen)
+             uint32_t mixListenerGen, uint32_t mixCommitGen, uint32_t block)
     {
         LightLock_Lock(&lock);
         if (!playing || !size || !outputFrames) {
             LightLock_Unlock(&lock);
             return;
         }
+        mixedBlock = block;
 
         if (positionDeferred && (int32_t)(mixCommitGen - pendingCommitGen) > 0) {
             if (sourcePosition[0] != pendingPosition[0] || sourcePosition[1] != pendingPosition[1] ||
@@ -1086,6 +1101,9 @@ void RunMixerTick()
 class Device : public IDirectSound8 {
     volatile LONG refs;
     ndspWaveBuf waves[OUTPUT_BUFFERS];
+    // Output blocks are numbered in playing order, starting at one.
+    uint32_t waveBlocks[OUTPUT_BUFFERS];
+    uint32_t queuedBlocks;
     short *output;
     Thread mixerThread;
     LightEvent wake;
@@ -1178,7 +1196,8 @@ class Device : public IDirectSound8 {
         Buffer *snapshot[MAX_BUFFERS];
         unsigned int count = SnapshotBuffers(snapshot);
         for (unsigned int i = 0; i < count; i++) {
-            snapshot[i]->Mix(mixed, sendPtr, OUTPUT_FRAMES, mixListener, mixListenerGen, mixCommitGen);
+            snapshot[i]->Mix(mixed, sendPtr, OUTPUT_FRAMES, mixListener, mixListenerGen, mixCommitGen,
+                             queuedBlocks + 1);
             snapshot[i]->Release();
         }
         if (!destination)
@@ -1190,6 +1209,21 @@ class Device : public IDirectSound8 {
             int value = (int)(sample + (sample >= 0.0f ? 0.5f : -0.5f));
             destination[frame] = value > 32767 ? 32767 : value < -32768 ? -32768 : value;
         }
+    }
+
+    // Find the lowest numbered block still waiting or playing, or the given one without any.
+    bool OldestWaitingBlock(uint32_t none, uint32_t *oldest)
+    {
+        bool playing = false;
+        *oldest = none;
+        for (unsigned int i = 0; i < OUTPUT_BUFFERS; i++) {
+            const unsigned int status = waves[i].status;
+            if (status == NDSP_WBUF_DONE || status == NDSP_WBUF_FREE || (int32_t)(waveBlocks[i] - *oldest) >= 0)
+                continue;
+            *oldest = waveBlocks[i];
+            playing = status == NDSP_WBUF_PLAYING;
+        }
+        return playing;
     }
 
     void ServiceOutput()
@@ -1216,6 +1250,8 @@ class Device : public IDirectSound8 {
             PortSoundDumpBlock(waves[i].data_pcm16);
 #endif
             DSP_FlushDataCache(waves[i].data_vaddr, OUTPUT_FRAMES * 4);
+            waveBlocks[i] = queuedBlocks + 1;
+            __atomic_store_n(&queuedBlocks, queuedBlocks + 1, __ATOMIC_RELEASE);
             ndspChnWaveBufAdd(0, &waves[i]);
         }
         if (mixedBlocks > 0)
@@ -1223,11 +1259,12 @@ class Device : public IDirectSound8 {
     }
 
 public:
-    Device() : refs(1), output(NULL), mixerThread(NULL), quit(false), pauseRequested(false), reverbResetPending(false),
-               pauseEpoch(0), pausedEpoch(0), ndspStarted(false), openDspActive(false), silentOutput(false),
-               mixerStackReserved(false), appliedReverbGen(0u)
+    Device() : refs(1), queuedBlocks(0), output(NULL), mixerThread(NULL), quit(false), pauseRequested(false),
+               reverbResetPending(false), pauseEpoch(0), pausedEpoch(0), ndspStarted(false), openDspActive(false),
+               silentOutput(false), mixerStackReserved(false), appliedReverbGen(0u)
     {
         memset(waves, 0, sizeof(waves));
+        memset(waveBlocks, 0, sizeof(waveBlocks));
         LightEvent_Init(&wake, RESET_ONESHOT);
         LightEvent_Init(&pausedEvent, RESET_ONESHOT);
         LightEvent_Init(&resumeEvent, RESET_ONESHOT);
@@ -1260,6 +1297,31 @@ public:
             linearFree(output);
         PortAudioStatsReport();
         deviceOpen = false;
+    }
+
+    // Count the output frames to play before the sound at a buffer's cursor is heard.
+    // - a buffer continues in the next block, so every queued block counts
+    // - the block being mixed counts once the buffer was mixed into it
+    unsigned int GetWaitingFrames(uint32_t mixedBlock)
+    {
+        if (silentOutput)
+            return 0;
+        uint32_t newest = __atomic_load_n(&queuedBlocks, __ATOMIC_ACQUIRE);
+        const uint32_t next = newest + 1;
+        if ((int32_t)(mixedBlock - newest) > 0)
+            newest = mixedBlock;
+        uint32_t oldest;
+        uint32_t played;
+        // The sample position belongs to the oldest block only if that block did not end meanwhile.
+        for (int attempt = 0; attempt < 4; attempt++) {
+            bool playing = OldestWaitingBlock(next, &oldest);
+            played = playing ? ndspChnGetSamplePos(0) : 0;
+            uint32_t after;
+            if (OldestWaitingBlock(next, &after) == playing && after == oldest)
+                break;
+        }
+        uint32_t frames = (newest + 1 - oldest) * OUTPUT_FRAMES;
+        return frames > played ? frames - played : 0;
     }
 
     void SuspendMixer()
@@ -1457,6 +1519,11 @@ public:
     }
 };
 
+unsigned int GetWaitingFrames(uint32_t mixedBlock)
+{
+    return activeDevice ? activeDevice->GetWaitingFrames(mixedBlock) : 0;
+}
+
 HRESULT CreateDevice(LPDIRECTSOUND8 *out)
 {
     Device *device = new Device;
@@ -1511,6 +1578,13 @@ extern "C" DWORD PortAudioGetBufferCapacity(IDirectSoundBuffer *buffer)
     if (!buffer)
         return 0;
     return static_cast<Buffer *>(buffer)->GetCapacity();
+}
+
+extern "C" void PortAudioGetPlayCursor(IDirectSoundBuffer *buffer, LPDWORD cursor, unsigned int *waitingMs)
+{
+    unsigned int waitingFrames;
+    static_cast<Buffer *>(buffer)->GetPlayCursor(cursor, &waitingFrames);
+    *waitingMs = waitingFrames * 1000u / OUTPUT_RATE;
 }
 
 extern "C" HRESULT WINAPI EAXDirectSoundCreate8(GUID *, LPDIRECTSOUND8 *out, IUnknown *)

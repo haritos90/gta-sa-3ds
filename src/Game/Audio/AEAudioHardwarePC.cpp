@@ -638,6 +638,13 @@ UInt8 CAEAudioHardware::GetSoundLoadingStatus(UInt16 BankID, UInt16 SoundID, Int
     return m_pBankLoader ? m_pBankLoader->GetSoundLoadingStatus(BankID, SoundID, BankSlotID) : 0;
 }
 
+#ifdef PLATFORM_3DS
+Bool8 CAEAudioHardware::IsSoundRequested(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID)
+{
+    return m_pBankLoader && m_pBankLoader->IsSoundRequested(BankID, SoundID, BankSlotID);
+}
+#endif
+
 void CAEAudioHardware::PlayTrack(unsigned int TrackID, int NextTrackID, unsigned int StartOffsetMs, char TrackFlags,
                                  bool bUserTrack, bool bUserNextTrack)
 {
@@ -663,6 +670,13 @@ long int CAEAudioHardware::GetTrackPlayTime()
 {
     return m_streamThread.GetTrackPlayTime();
 }
+
+#ifdef PLATFORM_3DS
+long int CAEAudioHardware::GetTrackHeardTime()
+{
+    return m_streamThread.GetTrackHeardTime();
+}
+#endif
 
 long int CAEAudioHardware::GetTrackLengthMs()
 {
@@ -719,7 +733,11 @@ void CAEAudioHardware::GetBeatInfo(tBeatInfo *pComplexBeatInfo)
 
     tBeatInfoBeat *pTrackBeatInfo = header->BeatInfoList;
 
+#ifdef PLATFORM_3DS
+    int PlayTimeMs = GetTrackHeardTime();
+#else
     int PlayTimeMs = GetTrackPlayTime();
+#endif
 
     int BeatIndex = 0, BeatIndex2;
     int LastBeatIndex;

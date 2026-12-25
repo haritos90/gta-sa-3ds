@@ -163,6 +163,7 @@ extern "C" void ndspChnSetFormat(int id, u16 format);
 extern "C" void ndspChnSetMix(int id, float mix[12]);
 extern "C" void ndspChnWaveBufAdd(int id, ndspWaveBuf *buf);
 extern "C" void ndspChnWaveBufClear(int id);
+extern "C" u32 ndspChnGetSamplePos(int id);
 extern "C" Result DSP_FlushDataCache(const void *address, u32 size);
 extern "C" void *linearAlloc(size_t size);
 extern "C" u32 osConvertVirtToPhys(const void *address);
