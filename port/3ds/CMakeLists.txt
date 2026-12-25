@@ -231,14 +231,22 @@ target_link_libraries(gtasa_mp3 PRIVATE gtasa_3ds_flags)
 target_include_directories(gtasa_mp3 PRIVATE ${ROOT}/thirdparty/dr_mp3)
 
 # Unified shader binary entries:
-# - 0: Im2D, 1: world, 2: kept grass, 3: world_apart, 4: world_short, 5: per-fragment ped lighting
+# - 0: Im2D, 1: world, 2: kept grass, 3: per-fragment ped lighting
+# - 4: world_apart, 5: world_short, which only the test harness draws with
+# The whole binary is uploaded when a draw follows one of the skinning binary.
 set(SHADER_SOURCES
   ${CMAKE_CURRENT_SOURCE_DIR}/shaders/im2d.v.pica
   ${CMAKE_CURRENT_SOURCE_DIR}/shaders/world.v.pica
   ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grass.v.pica
-  ${CMAKE_CURRENT_SOURCE_DIR}/shaders/world_apart.v.pica
-  ${CMAKE_CURRENT_SOURCE_DIR}/shaders/world_short.v.pica
   ${CMAKE_CURRENT_SOURCE_DIR}/shaders/ped.v.pica)
+if(GTASA_3DS_TEST_HARNESS)
+  list(APPEND SHADER_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/world_apart.v.pica
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/world_short.v.pica)
+endif()
+# This file follows the list, so a new order or option rebuilds the binary.
+set(SHADER_LIST ${CMAKE_CURRENT_BINARY_DIR}/shaders.list)
+file(GENERATE OUTPUT ${SHADER_LIST} CONTENT "${SHADER_SOURCES}\n")
 set(SHADER_SHBIN ${CMAKE_CURRENT_BINARY_DIR}/shaders.shbin)
 set(SHADER_ASM ${CMAKE_CURRENT_BINARY_DIR}/shaders_shbin.s)
 set(SHADER_HEADER ${CMAKE_CURRENT_BINARY_DIR}/shaders_shbin.h)
@@ -246,7 +254,7 @@ add_custom_command(
   OUTPUT ${SHADER_SHBIN} ${SHADER_ASM} ${SHADER_HEADER}
   COMMAND $ENV{DEVKITPRO}/tools/bin/picasso -o ${SHADER_SHBIN} ${SHADER_SOURCES}
   COMMAND /bin/sh -c "\"$ENV{DEVKITPRO}/tools/bin/bin2s\" -a 4 -H \"${SHADER_HEADER}\" \"${SHADER_SHBIN}\" > \"${SHADER_ASM}\""
-  DEPENDS ${SHADER_SOURCES}
+  DEPENDS ${SHADER_SOURCES} ${SHADER_LIST}
   VERBATIM)
 add_library(gtasa_3ds_shaders OBJECT ${SHADER_ASM})
 set_target_properties(gtasa_3ds_shaders PROPERTIES LINKER_LANGUAGE C)
