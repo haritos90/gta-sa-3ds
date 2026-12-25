@@ -283,5 +283,46 @@ class ReleasePackageTests(unittest.TestCase):
         self.assertEqual(before, make_cia(0x423))
 
 
+def workflow_job(name, job):
+    # The lines of one job, read by indentation; the workflows use no tabs.
+    lines = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8").split("\n")
+    start = lines.index(f"  {job}:")
+    block = []
+    for line in lines[start + 1:]:
+        if line.startswith("  ") and not line.startswith("   ") and not line.startswith("  #"):
+            break
+        block.append(line)
+    return "\n".join(block)
+
+
+class WorkflowTests(unittest.TestCase):
+    def test_the_tests_run_for_pushed_branches_by_hand_and_for_a_release(self):
+        text = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        head = text[:text.index("\njobs:")]
+        for trigger in ("  push:\n    branches:", "  workflow_dispatch:", "  workflow_call:"):
+            self.assertIn(trigger, head)
+        self.assertNotIn("tags:", head)
+        job = workflow_job("tests.yml", "tests")
+        self.assertIn("ctest --test-dir build/tests", job)
+        self.assertIn("unittest discover -s port/3ds/tests", job)
+
+    def test_a_release_runs_the_shared_tests_beside_the_build(self):
+        tests = workflow_job("release.yml", "tests")
+        self.assertIn("uses: ./.github/workflows/tests.yml", tests)
+        self.assertNotIn("steps:", tests)
+        build = workflow_job("release.yml", "build")
+        self.assertIn("needs: [version, candidate]\n", build)
+
+    def test_a_tested_draft_is_published_without_a_second_test_run(self):
+        skipped = "if: needs.candidate.outputs.found != 'true'"
+        self.assertIn(skipped, workflow_job("release.yml", "tests"))
+        self.assertIn(skipped, workflow_job("release.yml", "build"))
+        release = workflow_job("release.yml", "release")
+        self.assertIn("needs: [version, candidate, tests, build]", release)
+        condition = " ".join(release[release.index("if: >-"):release.index("runs-on:")].split())
+        self.assertEqual(condition, "if: >- !cancelled() && (needs.candidate.outputs.found == 'true' || "
+                         "(needs.tests.result == 'success' && needs.build.result == 'success'))")
+
+
 if __name__ == "__main__":
     unittest.main()

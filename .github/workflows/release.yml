@@ -1,6 +1,7 @@
 # Build and publish optimized New Nintendo 3DS production packages:
 # - a manual run on a branch builds its head commit as a draft release, the candidate
 # - pushing the version tag on that commit publishes the tested draft without a rebuild
+#   and without a second test run: the tests passed on that commit for the draft
 # - a tag without a draft falls back to building and publishing an untested package
 name: release
 
@@ -91,30 +92,16 @@ jobs:
             echo "::warning::No candidate draft of $VERSION exists; this run builds and publishes an untested package"
           fi
 
+  # Beside the build; the release job waits for both.
   tests:
-    name: host and tool tests
+    name: tests
     needs: [candidate]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Run host tests
-        run: |
-          cmake -S port/3ds/tests -B build/tests
-          cmake --build build/tests -j "$(nproc)"
-          ctest --test-dir build/tests --output-on-failure
-
-      - name: Run tool tests
-        run: |
-          python3 -m unittest discover -s port/3ds/tests -p 'test_*.py'
+    if: needs.candidate.outputs.found != 'true'
+    uses: ./.github/workflows/tests.yml
 
   build:
     name: build (New Nintendo 3DS)
-    needs: [version, candidate, tests]
+    needs: [version, candidate]
     if: needs.candidate.outputs.found != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -301,10 +288,11 @@ jobs:
   release:
     name: create or publish release
     needs: [version, candidate, tests, build]
-    # A found candidate skips the build job, which would skip this one too.
+    # A found candidate skips the tests and the build, which would skip this job too.
     if: >-
-      !cancelled() && needs.tests.result == 'success' &&
-      (needs.build.result == 'success' || needs.candidate.outputs.found == 'true')
+      !cancelled() &&
+      (needs.candidate.outputs.found == 'true' ||
+      (needs.tests.result == 'success' && needs.build.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

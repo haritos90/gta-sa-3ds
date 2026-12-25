@@ -1,0 +1,45 @@
+# Run the host tests and the tool tests on Linux:
+# - for every push to a branch, so a failure shows before a release is cut
+# - by hand on any branch
+# - as a job of the release workflow, which calls this file
+name: tests
+
+on:
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# The caller's name keeps a release's tests apart from a push to the same ref.
+concurrency:
+  group: ${{ github.workflow }}-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: host and tool tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Run host tests
+        run: |
+          cmake -S port/3ds/tests -B build/tests
+          cmake --build build/tests -j "$(nproc)"
+          ctest --test-dir build/tests --output-on-failure -j "$(nproc)"
+
+      - name: Run tool tests
+        run: |
+          python3 -m unittest discover -s port/3ds/tests -p 'test_*.py'
