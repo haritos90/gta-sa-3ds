@@ -25,50 +25,40 @@ static inline float PortBloomBlurWeight(int tap)
     return (tap >= 0 && tap < PORT_BLOOM_BLUR_TAPS) ? weights[tap] : 0.0f;
 }
 
-struct PortPostColourFilterParams {
-    unsigned char liftR;
-    unsigned char liftG;
-    unsigned char liftB;
-    unsigned char tintR;
-    unsigned char tintG;
-    unsigned char tintB;
-    unsigned char tintA;
-    bool drawLift;
-    bool drawTint;
+// Quads of the PC colour filter, which multiplies each channel of the frame by 1 + c1 * a1 + c2 * a2:
+// - each quad adds the frame times its colour, so the first one covers factors from 1 to 2
+// - the second one raises the channels whose factor is above 2, which the first one has doubled
+struct PortPostPcFilterParams {
+    unsigned char addR;
+    unsigned char addG;
+    unsigned char addB;
+    unsigned char raiseR;
+    unsigned char raiseG;
+    unsigned char raiseB;
+    bool drawAdd;
+    bool drawRaise;
 };
 
-// Compute untextured ColourFilter quad parameters and skip quads with zero RGB contribution.
-static inline PortPostColourFilterParams PortPostComputeColourFilter(unsigned char r1, unsigned char g1,
-                                                                     unsigned char b1, unsigned char a1,
-                                                                     unsigned char r2, unsigned char g2,
-                                                                     unsigned char b2, unsigned char a2,
-                                                                     bool stereoActive)
+static inline void PortPostSplitPcFactor(unsigned char c1, unsigned char a1, unsigned char c2, unsigned char a2,
+                                         unsigned char *add, unsigned char *raise)
 {
-    (void)stereoActive;
-    PortPostColourFilterParams out;
-    int pr1 = ((int)r1 * (int)a1) / 255;
-    int pg1 = ((int)g1 * (int)a1) / 255;
-    int pb1 = ((int)b1 * (int)a1) / 255;
-    int pr2 = ((int)r2 * (int)a2) / 255;
-    int pg2 = ((int)g2 * (int)a2) / 255;
-    int pb2 = ((int)b2 * (int)a2) / 255;
+    // What the factor adds to 1, in units of 1 / 65025
+    const unsigned int one = 255u * 255u;
+    unsigned int sum = (unsigned int)c1 * a1 + (unsigned int)c2 * a2;
+    *add = sum >= one ? 255 : (unsigned char)((sum + 127u) / 255u);
+    *raise = sum > one ? (unsigned char)((sum - one + 255u) / 510u) : 0;
+}
 
-    int sumR = pr1 + pr2;
-    int sumG = pg1 + pg2;
-    int sumB = pb1 + pb2;
-    int lr = (sumR * 3) / 4;
-    int lg = (sumG * 3) / 4;
-    int lb = (sumB * 3) / 4;
-    out.liftR = (unsigned char)(lr > 255 ? 255 : lr);
-    out.liftG = (unsigned char)(lg > 255 ? 255 : lg);
-    out.liftB = (unsigned char)(lb > 255 ? 255 : lb);
-    out.tintR = (unsigned char)(sumR > 255 ? 255 : sumR);
-    out.tintG = (unsigned char)(sumG > 255 ? 255 : sumG);
-    out.tintB = (unsigned char)(sumB > 255 ? 255 : sumB);
-    out.tintA = (unsigned char)(((int)a1 + (int)a2) / 32);
-
-    out.drawLift = (out.liftR || out.liftG || out.liftB) != 0;
-    out.drawTint = out.tintA != 0 && (out.tintR || out.tintG || out.tintB);
+static inline PortPostPcFilterParams PortPostComputePcFilter(unsigned char r1, unsigned char g1, unsigned char b1,
+                                                             unsigned char a1, unsigned char r2, unsigned char g2,
+                                                             unsigned char b2, unsigned char a2)
+{
+    PortPostPcFilterParams out;
+    PortPostSplitPcFactor(r1, a1, r2, a2, &out.addR, &out.raiseR);
+    PortPostSplitPcFactor(g1, a1, g2, a2, &out.addG, &out.raiseG);
+    PortPostSplitPcFactor(b1, a1, b2, a2, &out.addB, &out.raiseB);
+    out.drawAdd = out.addR || out.addG || out.addB;
+    out.drawRaise = out.raiseR || out.raiseG || out.raiseB;
     return out;
 }
 

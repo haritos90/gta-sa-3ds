@@ -2464,18 +2464,16 @@ void CPostEffects::ColourFilter(RwRGBA col1, RwRGBA col2)
     PortPostEffectsNoteFilter(col1, col2);
 #endif
 
-    // Approximate the PC filter with untextured quads to avoid copying the front buffer.
-    const PortPostColourFilterParams filter = PortPostComputeColourFilter(
-        col1.red, col1.green, col1.blue, col1.alpha, col2.red, col2.green, col2.blue, col2.alpha,
-        PortRenderStereoActive());
-    if (!filter.drawLift && !filter.drawTint)
+    // Adding the frame times a colour is what the copies of the frame do on PC, without a copy.
+    const PortPostPcFilterParams filter = PortPostComputePcFilter(col1.red, col1.green, col1.blue, col1.alpha, col2.red,
+                                                                  col2.green, col2.blue, col2.alpha);
+    if (!filter.drawAdd)
         return;
 
     BeginFilterQuads();
-    if (filter.drawLift)
-        DrawFilterQuad(rwBLENDDESTCOLOR, rwBLENDONE, filter.liftR, filter.liftG, filter.liftB, 255);
-    if (filter.drawTint)
-        DrawFilterQuad(rwBLENDSRCALPHA, rwBLENDINVSRCALPHA, filter.tintR, filter.tintG, filter.tintB, filter.tintA);
+    DrawFilterQuad(rwBLENDDESTCOLOR, rwBLENDONE, filter.addR, filter.addG, filter.addB, 255);
+    if (filter.drawRaise)
+        DrawFilterQuad(rwBLENDDESTCOLOR, rwBLENDONE, filter.raiseR, filter.raiseG, filter.raiseB, 255);
     EndFilterQuads();
 #else
     RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERNEAREST);

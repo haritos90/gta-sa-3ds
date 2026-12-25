@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 #include <vector>
 
 #include "camera_copy_3ds.h"
@@ -241,51 +242,79 @@ void CheckBloomBlurKernel()
     CHECK(Near(w0 + 2.0f * (w1 + w2), 1.0f));
 }
 
-void CheckColourFilterSkip()
+int Clamp255(int value)
 {
-    // Black RGB with non-zero alpha produces zero additive colour contribution.
-    PortPostColourFilterParams black = PortPostComputeColourFilter(0, 0, 0, 128, 0, 0, 0, 128, false);
-    CHECK(!black.drawLift && !black.drawTint);
-    PortPostColourFilterParams blackStereo = PortPostComputeColourFilter(0, 0, 0, 200, 0, 0, 0, 200, true);
-    CHECK(!blackStereo.drawLift && !blackStereo.drawTint);
+    return value > 255 ? 255 : value;
+}
 
-    // Zero alpha skips both quads regardless of RGB channels.
-    PortPostColourFilterParams zeroAlpha = PortPostComputeColourFilter(255, 200, 150, 0, 120, 80, 40, 0, false);
-    CHECK(!zeroAlpha.drawLift && !zeroAlpha.drawTint);
+// The frame level after one layer is added, whose strength is out of 65025, with the clamp of the blend stage.
+// A blend stage stores the nearest level, or cuts off what lies between two levels.
+int AddLayer(int level, int added, bool rounds)
+{
+    return Clamp255((level * 65025 + added + (rounds ? 32512 : 0)) / 65025);
+}
 
-    // Sub-threshold RGB that truncates to zero skips both quads even with non-zero tint alpha.
-    PortPostColourFilterParams truncZero = PortPostComputeColourFilter(1, 1, 1, 128, 1, 1, 1, 128, false);
-    CHECK(!truncZero.drawLift && !truncZero.drawTint);
+// The PC adds two copies of the frame, each one multiplied by its colour and alpha
+int PcFilterLevel(int level, int c1, int a1, int c2, int a2)
+{
+    return AddLayer(AddLayer(level, level * c1 * a1, true), level * c2 * a2, true);
+}
 
-    // Low lift draws smoothly in both mono and stereo while skipping zero-alpha tint.
-    PortPostColourFilterParams lowMono = PortPostComputeColourFilter(200, 100, 50, 16, 0, 0, 0, 0, false);
-    CHECK(lowMono.drawLift && !lowMono.drawTint);
-    PortPostColourFilterParams lowStereo = PortPostComputeColourFilter(200, 100, 50, 16, 0, 0, 0, 0, true);
-    CHECK(lowStereo.drawLift && !lowStereo.drawTint);
+int PcQuadsLevel(int level, int add, int raise, bool rounds)
+{
+    level = AddLayer(level, level * add * 255, rounds);
+    return AddLayer(level, level * raise * 255, rounds);
+}
 
-    // Typical warm daylight grading enables both lift and tint quads with clamped values.
-    PortPostColourFilterParams warm = PortPostComputeColourFilter(200, 150, 100, 64, 120, 90, 60, 64, true);
-    CHECK(warm.drawLift && warm.drawTint);
-    CHECK(warm.liftR == 60 && warm.liftG == 44 && warm.liftB == 30);
-    CHECK(warm.tintR == 80 && warm.tintG == 59 && warm.tintB == 40 && warm.tintA == 4);
+void CheckPcFilter()
+{
+    // Black colours, zero alphas and colours too faint for one level leave the frame alone
+    PortPostPcFilterParams black = PortPostComputePcFilter(0, 0, 0, 128, 0, 0, 0, 128);
+    PortPostPcFilterParams noAlpha = PortPostComputePcFilter(255, 200, 150, 0, 120, 80, 40, 0);
+    PortPostPcFilterParams faint = PortPostComputePcFilter(0, 0, 1, 63, 1, 1, 1, 63);
+    CHECK(!black.drawAdd && !black.drawRaise);
+    CHECK(!noAlpha.drawAdd && !noAlpha.drawRaise);
+    CHECK(!faint.drawAdd && !faint.drawRaise);
 
-    // Daylight colours of the game at full strength, and the brightest input
-    PortPostColourFilterParams noon = PortPostComputeColourFilter(68, 70, 49, 254, 82, 41, 21, 254, false);
-    CHECK(noon.liftR == 111 && noon.liftG == 81 && noon.liftB == 51);
-    CHECK(noon.tintR == 148 && noon.tintG == 109 && noon.tintB == 68 && noon.tintA == 15);
-    PortPostColourFilterParams full = PortPostComputeColourFilter(255, 255, 255, 255, 255, 255, 255, 255, false);
-    CHECK(full.liftR == 255 && full.liftG == 255 && full.liftB == 255);
-    CHECK(full.tintR == 255 && full.tintG == 255 && full.tintB == 255 && full.tintA == 15);
+    // Daylight colours need one quad: factors 1.59, 1.43 and 1.27
+    PortPostPcFilterParams noon = PortPostComputePcFilter(68, 70, 49, 254, 82, 41, 21, 254);
+    CHECK(noon.drawAdd && !noon.drawRaise);
+    CHECK(noon.addR == 149 && noon.addG == 111 && noon.addB == 70);
+
+    // A factor of 2 is the most that one quad gives, and only a channel above it uses the second one
+    PortPostPcFilterParams twice = PortPostComputePcFilter(255, 0, 255, 255, 0, 255, 2, 255);
+    CHECK(twice.addR == 255 && twice.addG == 255 && twice.addB == 255);
+    CHECK(twice.drawRaise && twice.raiseR == 0 && twice.raiseG == 0 && twice.raiseB == 1);
+    PortPostPcFilterParams most = PortPostComputePcFilter(255, 255, 255, 255, 255, 255, 255, 255);
+    CHECK(most.addR == 255 && most.raiseR == 128);
+
+    // The quads give the PC's level within one, over the range of both colours, their alphas and the frame.
+    // The steps share no factor with 255, so that every rounding of the quad colours is met.
+    int errorRounded = 0;
+    int errorCut = 0;
+    for (int c1 = 0; c1 < 256; c1 += 14) {
+        for (int a1 = 0; a1 < 256; a1 += 13) {
+            for (int c2 = 0; c2 < 256; c2 += 11) {
+                for (int a2 = 0; a2 < 256; a2 += 16) {
+                    unsigned char add, raise;
+                    PortPostSplitPcFactor((unsigned char)c1, (unsigned char)a1, (unsigned char)c2, (unsigned char)a2,
+                                          &add, &raise);
+                    for (int level = 0; level < 256; level += 3) {
+                        int original = PcFilterLevel(level, c1, a1, c2, a2);
+                        errorRounded = std::max(errorRounded, abs(PcQuadsLevel(level, add, raise, true) - original));
+                        errorCut = std::max(errorCut, abs(PcQuadsLevel(level, add, raise, false) - original));
+                    }
+                }
+            }
+        }
+    }
+    CHECK(errorRounded <= 1);
+    CHECK(errorCut <= 2);
 }
 
 float Ps2Factor(int c1, int c2, int a2)
 {
     return c1 / 128.0f + (a2 / 2.0f) / 128.0f * (c2 / 128.0f);
-}
-
-int Clamp255(int value)
-{
-    return value > 255 ? 255 : value;
 }
 
 // The frame level after both quads, each blended and rounded to a whole level as the GPU stores it
@@ -363,7 +392,7 @@ int main()
     CheckScaledTargetRoundTrip(400, 480, 512, 512);
     CheckScaledTargetRoundTrip(800, 240, 256, 1024);
     CheckBloomBlurKernel();
-    CheckColourFilterSkip();
+    CheckPcFilter();
     CheckPs2Filter();
     if (failures)
         fprintf(stderr, "%d failure(s)\n", failures);
