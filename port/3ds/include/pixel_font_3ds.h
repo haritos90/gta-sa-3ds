@@ -13,6 +13,10 @@ const int PORT_PIXEL_FONT_ATLAS_HEIGHT = 512;
 const int PORT_PIXEL_FONT_GLYPH_COUNT = 156;
 const int PORT_PIXEL_FONT_BASE_TIER_COUNT = 3;
 const int PORT_PIXEL_FONT_TIER_COUNT = 6;
+// Cell height in pixels at a vertical scale of one.
+const float PORT_PIXEL_FONT_SCALE_HEIGHT = 20.0f;
+// Smallest cell height that selects each base tier.
+const float PORT_PIXEL_FONT_TIER_MIN_HEIGHT[PORT_PIXEL_FONT_BASE_TIER_COUNT] = {7.5f, 10.6f, 14.2f};
 
 struct PortPixelFontGlyph {
     uint16_t atlasX;
@@ -50,18 +54,35 @@ inline int PortPixelFontSelectTier(bool isStandardMain, float slope, float scale
 {
     if (!isStandardMain || slope != 0.0f || scaleX <= 0.0f || scaleY <= 0.0f || visualScaleX <= 0.0f)
         return -1;
-    float physCellH = scaleY * 20.0f;
-    if (physCellH < 7.5f || physCellH > 18.0f)
+    float physCellH = scaleY * PORT_PIXEL_FONT_SCALE_HEIGHT;
+    if (physCellH < PORT_PIXEL_FONT_TIER_MIN_HEIGHT[0] || physCellH > 18.0f)
         return -1;
     float aspect = (scaleX * visualScaleX) / scaleY;
     if (aspect < 0.34f || aspect > 0.85f)
         return -1;
     int baseTier = 2;
-    if (physCellH < 10.6f)
+    if (physCellH < PORT_PIXEL_FONT_TIER_MIN_HEIGHT[1])
         baseTier = 0;
-    else if (physCellH < 14.2f)
+    else if (physCellH < PORT_PIXEL_FONT_TIER_MIN_HEIGHT[2])
         baseTier = 1;
     return wide800 ? (baseTier + PORT_PIXEL_FONT_BASE_TIER_COUNT) : baseTier;
+}
+
+// Lower both scales to select the next smaller tier, or return false in the smallest.
+// Within a tier the letters keep one baked width, so only a smaller tier narrows text.
+inline bool PortPixelFontSmallerScale(float *scaleX, float *scaleY)
+{
+    const float BELOW = 0.1f;
+    const float physCellH = *scaleY * PORT_PIXEL_FONT_SCALE_HEIGHT;
+    for (int tier = PORT_PIXEL_FONT_BASE_TIER_COUNT - 1; tier > 0; tier--) {
+        if (physCellH < PORT_PIXEL_FONT_TIER_MIN_HEIGHT[tier])
+            continue;
+        const float shrink = (PORT_PIXEL_FONT_TIER_MIN_HEIGHT[tier] - BELOW) / physCellH;
+        *scaleX *= shrink;
+        *scaleY *= shrink;
+        return true;
+    }
+    return false;
 }
 
 // Bake standard 400px and wide 800px GPU_A8 tiers from font1 alpha and widths.

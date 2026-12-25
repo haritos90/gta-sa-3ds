@@ -581,6 +581,12 @@ void CMenuSystem::DisplayStandardMenu(uint8 id, bool8 selected)
                                     RsGlobal.screenHeight * (1.0f / DEFAULT_HUD_HEIGHT));
 
                     float width = CFont::GetStringWidth(TempString, true, false);
+#ifdef PLATFORM_3DS
+                    // Smaller letters stay sharp, while the steps below end in squeezed ones
+                    if (width > MenuNumber[id]->ColumnSize[Column] &&
+                        CFont::PortFitPixelLetters(TempString, MenuNumber[id]->ColumnSize[Column]))
+                        width = CFont::GetStringWidth(TempString, true, false);
+#endif
                     while (width > MenuNumber[id]->ColumnSize[Column])
                     {
                         adptsize -= MENU_TEXT_SCALE_STEP;

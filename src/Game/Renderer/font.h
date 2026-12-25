@@ -214,6 +214,7 @@ public:
     static char *GetNextSpace(char *pCharacters);
 #ifdef PLATFORM_3DS
     static float PortGetWidestWord(char *pCharacters);
+    static bool8 PortFitPixelLetters(char *pCharacters, float fWidth);
 #endif
     static void FilterOutTokensFromString(char *String);
     // libGTASA declares GetTokenColour(char *) here (font.h:294) with no body anywhere and PC has no copy: left out (a
