@@ -185,13 +185,13 @@ static void CheckNonOverlappingPitches()
     CHECK(374.0f + 30.0f < 417.2f);
     CHECK(374.0f + 47.0f < 448.0f);
 
-    // SCR_3DS_EFFECTS rows (90..300 step 30) and Back (360) clear title and hint footer.
-    const float vfxLastRowY = 90.0f + 7.0f * 30.0f;
+    // SCR_3DS_EFFECTS rows (90..330 step 30) and Back (372) clear title and hint footer.
+    const float vfxLastRowY = 90.0f + 8.0f * 30.0f;
     CHECK(90.0f - 5.0f > titleBottom);
     CHECK(primaryLine < 30.0f);
-    CHECK(vfxLastRowY + 31.0f < 360.0f);
-    CHECK(360.0f + 31.0f < 417.2f);
-    CHECK(360.0f + 47.0f < 448.0f);
+    CHECK(vfxLastRowY + 31.0f < 372.0f);
+    CHECK(372.0f + 31.0f < 417.2f);
+    CHECK(372.0f + 47.0f < 448.0f);
 
     // SCR_MAP and SCR_BRIEF Back at 390 keeps arrow (385..437) inside 448 and text clear of hints.
     CHECK(390.0f - 5.0f >= 0.0f);

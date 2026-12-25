@@ -1304,6 +1304,7 @@ void CheckMenuDescriptionsAndWrap()
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_ADV_VISUAL_EFFECTS, false, false, &desc);
     CHECK(strcmp(desc.optionTitle, "ADVANCED EFFECTS") == 0);
     CHECK(strstr(desc.body, "bloom") != NULL && strstr(desc.body, "GPU skinning") != NULL);
+    CHECK(strstr(desc.body, "PC or PS2 lighting") != NULL);
 
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_GRAPHICS_DEFAULTS, false, false, &desc);
     CHECK(strcmp(desc.optionTitle, "RESTORE DEFAULTS") == 0);
@@ -1357,6 +1358,18 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(strcmp(desc.optionTitle, "GPU SKINNING") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_NONE);
     CHECK(strstr(desc.body, "both 2D and Stereoscopic 3D") != NULL);
+
+    // The lighting choice works in both 2D and Stereoscopic 3D and names both of its values.
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_LIGHTING, false, false, &desc);
+    CHECK(desc.hasContent);
+    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.optionTitle, "LIGHTING") == 0);
+    CHECK(desc.badges == PORT_MENU_BADGE_NONE);
+    CHECK(strstr(desc.body, "PC: ") != NULL && strstr(desc.body, "PS2: ") != NULL);
+    CHECK(strstr(desc.body, "Default: PC.") != NULL);
+    char lightingLines[8][64];
+    int lightingWrapped = PortBottomWrapText(desc.body, 40, 8, &lightingLines[0][0], 64);
+    CHECK(lightingWrapped >= 3 && lightingWrapped <= 6);
 
     // Remaining 2D-only advanced effects options carry the 2D ONLY badge under ADVANCED EFFECTS.
     const PortBottomMenuItemId twoDAdvEffects[] = {

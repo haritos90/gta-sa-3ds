@@ -8,11 +8,11 @@
 namespace {
 
 bool vfxEnabled[PORT_VFX_COUNT] = {
-    true, true, true, false, true, false, true, true,
+    true, true, true, false, true, false, true, true, false,
 };
 
 const char *const vfxNames[PORT_VFX_COUNT] = {
-    "bloom", "shadow", "fraglight", "stencil", "matfx", "hqtex", "gpuskin", "shadows",
+    "bloom", "shadow", "fraglight", "stencil", "matfx", "hqtex", "gpuskin", "shadows", "ps2light",
 };
 
 int top2dMode = PORT_TOP_2D_NORMAL;
@@ -44,6 +44,9 @@ void PortVfxSetGpuSkinning(bool enabled) { vfxEnabled[PORT_VFX_GPU_SKINNING] = e
 
 bool PortVfxGetShadows() { return vfxEnabled[PORT_VFX_SHADOWS]; }
 void PortVfxSetShadows(bool enabled) { vfxEnabled[PORT_VFX_SHADOWS] = enabled; }
+
+bool PortVfxGetPs2Lighting() { return vfxEnabled[PORT_VFX_PS2_LIGHTING]; }
+void PortVfxSetPs2Lighting(bool enabled) { vfxEnabled[PORT_VFX_PS2_LIGHTING] = enabled; }
 
 int PortVfxGetTop2DMode() { return top2dMode; }
 void PortVfxSetTop2DMode(int mode) { top2dMode = PortTop2DSanitizeMode(mode); }

@@ -817,6 +817,13 @@ void CPostEffects::Render()
     col.green *= gfLaRiotsLightMult;
     col.blue *= gfLaRiotsLightMult;
 
+#ifdef PLATFORM_3DS
+    // The PS2 formula scales the whole frame by these colours, not only what PC adds to it:
+    // - PC's brightening of a dark place would make that frame up to twice as bright
+    const RwRGBA ps2Col = col;
+    const RwRGBA ps2Col2 = col2;
+#endif
+
     if (FindPlayerPed())
     {
         float extraMultiplierChangeRate = SCREEN_EXTRA_MULT_CHANGE_RATE * CTimer::GetTimeStep();
@@ -852,9 +859,14 @@ void CPostEffects::Render()
 
     if (m_bColorEnable)
     {
-        ColourFilter(col, col2);
 #ifdef PLATFORM_3DS
+        if (PortVfxGetPs2Lighting())
+            ColourFilterPS2(ps2Col, ps2Col2);
+        else
+            ColourFilter(col, col2);
         s_frontBufferCopiedThisFrame = false;
+#else
+        ColourFilter(col, col2);
 #endif
     }
 
@@ -2355,6 +2367,53 @@ void CPostEffects::SetFilterMainColour(RwRaster *pRaster, RwRGBA colour)
     RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
 }
 
+#ifdef PLATFORM_3DS
+static void BeginFilterQuads()
+{
+    RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
+    RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);
+    RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
+    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
+}
+
+// Blend one colour over the whole screen without reading a copy of the frame.
+static void DrawFilterQuad(RwBlendFunction source, RwBlendFunction destination, RwUInt8 red, RwUInt8 green,
+                           RwUInt8 blue, RwUInt8 alpha)
+{
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)source);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)destination);
+    for (Int32 i = 0; i < PE_QUAD_NUM_VERTICES; i++)
+        RwIm2DVertexSetIntRGBA(&pe_vertex[i], red, green, blue, alpha);
+    RwIm2DRenderIndexedPrimitive(rwPRIMTYPETRILIST, pe_vertex, PE_QUAD_NUM_VERTICES, pe_index, PE_QUAD_NUM_INDICES);
+}
+
+static void EndFilterQuads()
+{
+    RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+    RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+}
+
+// The PlayStation 2 filter, without the slight blur of its second layer, which needs a copy of the frame.
+void CPostEffects::ColourFilterPS2(RwRGBA col1, RwRGBA col2)
+{
+#ifdef GTASA_3DS_TEST_HARNESS
+    PortPostEffectsNoteFilter(col1, col2);
+#endif
+
+    const PortPostPs2FilterParams filter = PortPostComputePs2Filter(col1.red, col1.green, col1.blue, col2.red,
+                                                                    col2.green, col2.blue, col2.alpha);
+    BeginFilterQuads();
+    if (filter.drawDouble)
+        DrawFilterQuad(rwBLENDDESTCOLOR, rwBLENDONE, filter.doubleR, filter.doubleG, filter.doubleB, 255);
+    // Source times destination counted twice reaches a factor of 2 in one quad.
+    DrawFilterQuad(rwBLENDDESTCOLOR, rwBLENDSRCCOLOR, filter.gainR, filter.gainG, filter.gainB, 255);
+    EndFilterQuads();
+}
+#endif
+
 void CPostEffects::ColourFilter(RwRGBA col1, RwRGBA col2)
 {
 #ifdef PLATFORM_3DS
@@ -2362,45 +2421,19 @@ void CPostEffects::ColourFilter(RwRGBA col1, RwRGBA col2)
     PortPostEffectsNoteFilter(col1, col2);
 #endif
 
-    // Emulate PS2-style ColourFilter with untextured quads to avoid copying the front buffer.
+    // Approximate the PC filter with untextured quads to avoid copying the front buffer.
     const PortPostColourFilterParams filter = PortPostComputeColourFilter(
         col1.red, col1.green, col1.blue, col1.alpha, col2.red, col2.green, col2.blue, col2.alpha,
         PortRenderStereoActive());
     if (!filter.drawLift && !filter.drawTint)
         return;
 
-    RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
-    RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);
-    RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
-    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
-    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
-
+    BeginFilterQuads();
     if (filter.drawLift)
-    {
-        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDDESTCOLOR);
-        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
-        RwIm2DVertexSetIntRGBA(&pe_vertex[0], filter.liftR, filter.liftG, filter.liftB, 255);
-        RwIm2DVertexSetIntRGBA(&pe_vertex[1], filter.liftR, filter.liftG, filter.liftB, 255);
-        RwIm2DVertexSetIntRGBA(&pe_vertex[2], filter.liftR, filter.liftG, filter.liftB, 255);
-        RwIm2DVertexSetIntRGBA(&pe_vertex[3], filter.liftR, filter.liftG, filter.liftB, 255);
-        RwIm2DRenderIndexedPrimitive(rwPRIMTYPETRILIST, pe_vertex, PE_QUAD_NUM_VERTICES, pe_index, PE_QUAD_NUM_INDICES);
-    }
-
+        DrawFilterQuad(rwBLENDDESTCOLOR, rwBLENDONE, filter.liftR, filter.liftG, filter.liftB, 255);
     if (filter.drawTint)
-    {
-        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
-        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
-        RwIm2DVertexSetIntRGBA(&pe_vertex[0], filter.tintR, filter.tintG, filter.tintB, filter.tintA);
-        RwIm2DVertexSetIntRGBA(&pe_vertex[1], filter.tintR, filter.tintG, filter.tintB, filter.tintA);
-        RwIm2DVertexSetIntRGBA(&pe_vertex[2], filter.tintR, filter.tintG, filter.tintB, filter.tintA);
-        RwIm2DVertexSetIntRGBA(&pe_vertex[3], filter.tintR, filter.tintG, filter.tintB, filter.tintA);
-        RwIm2DRenderIndexedPrimitive(rwPRIMTYPETRILIST, pe_vertex, PE_QUAD_NUM_VERTICES, pe_index, PE_QUAD_NUM_INDICES);
-    }
-
-    RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
-    RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
-    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
-    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+        DrawFilterQuad(rwBLENDSRCALPHA, rwBLENDINVSRCALPHA, filter.tintR, filter.tintG, filter.tintB, filter.tintA);
+    EndFilterQuads();
 #else
     RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERNEAREST);
     RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);

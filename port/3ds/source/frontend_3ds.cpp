@@ -69,6 +69,7 @@ int8 gChosenVfxStencilShadows = -1;
 int8 gChosenVfxMatFxEnv = -1;
 int8 gChosenVfxHqTextures = -1;
 int8 gChosenVfxGpuSkinning = -1;
+int8 gChosenLighting = -1;
 
 int8 gChosenBottomScreenMode = -1;
 int8 gChosenTopHudMode = -1;
@@ -279,15 +280,16 @@ static const PortScreenOverride kScreenOverrides[] = {
       SCR_DISPLAY_ADVANCED,
       6,
       {
-          {MENUOPT_ONOFF_SHADOWS, "3DS_SHD", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 90, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_RT_SHADOW, "3DS_RTS", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 120, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_STENCIL_SHADOW, "3DS_STS", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 150, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_BLOOM, "3DS_BLM", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 180, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_FRAG_LIGHT, "3DS_FGL", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 210, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_MATFX_ENV, "3DS_MFX", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 240, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_HQ_TEXTURES, "3DS_HQT", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 270, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_GPU_SKIN, "3DS_GSK", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 300, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY_ADVANCED, 0, 320, 360, {MENU_ALIGN_CENTRE, 0}},
+          {MENUOPT_3DS_LIGHTING, "3DS_LGT", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 90, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_SHADOWS, "3DS_SHD", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 120, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_RT_SHADOW, "3DS_RTS", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 150, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_STENCIL_SHADOW, "3DS_STS", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 180, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_BLOOM, "3DS_BLM", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 210, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_FRAG_LIGHT, "3DS_FGL", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 240, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_MATFX_ENV, "3DS_MFX", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 270, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_HQ_TEXTURES, "3DS_HQT", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 300, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_GPU_SKIN, "3DS_GSK", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 330, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY_ADVANCED, 0, 320, 372, {MENU_ALIGN_CENTRE, 0}},
       }}},
     {SCR_CONTROLLER_JOYPADSETTINGS,
      {"FEJ_TIT",
@@ -651,6 +653,26 @@ bool8 GetVfxGpuSkinning()
 void SetVfxGpuSkinning(bool8 on)
 {
     WriteVfxSetting(&gChosenVfxGpuSkinning, "GpuSkinning", on, PortVfxSetGpuSkinning);
+}
+
+int32 GetLighting()
+{
+    if (gChosenLighting < 0)
+    {
+        int32 value = PORT_LIGHTING_PC;
+        if (!ReadRegistryNumber("Lighting", &value))
+            value = PORT_LIGHTING_PC;
+        gChosenLighting = (int8)PortLightingSanitize(value);
+        PortVfxSetPs2Lighting(gChosenLighting == PORT_LIGHTING_PS2);
+    }
+    return gChosenLighting;
+}
+
+void SetLighting(int32 value)
+{
+    gChosenLighting = (int8)PortLightingSanitize(value);
+    WriteRegistryString("Lighting", gChosenLighting == PORT_LIGHTING_PS2 ? "1" : "0");
+    PortVfxSetPs2Lighting(gChosenLighting == PORT_LIGHTING_PS2);
 }
 
 int32 GetBottomScreenMode()
@@ -1422,6 +1444,7 @@ void PortFrontendResetGraphicsDefaults()
     SetVfxMatFxEnv(true);
     SetVfxHqTextures(false);
     SetVfxGpuSkinning(true);
+    SetLighting(PORT_LIGHTING_PC);
 }
 
 void PortFrontendInitScreens()
@@ -1504,6 +1527,7 @@ void PortFrontendOnLoadSettings(CMenuManager *menu)
     GetVfxMatFxEnv();
     GetVfxHqTextures();
     GetVfxGpuSkinning();
+    GetLighting();
     GetBottomScreenMode();
     GetTopHudMode();
     GetTop2DMode();
@@ -1554,6 +1578,9 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         return true;
     case MENUOPT_ONOFF_GPU_SKIN:
         SetVfxGpuSkinning(!GetVfxGpuSkinning());
+        return true;
+    case MENUOPT_3DS_LIGHTING:
+        SetLighting(GetLighting() == PORT_LIGHTING_PS2 ? PORT_LIGHTING_PC : PORT_LIGHTING_PS2);
         return true;
     case MENUOPT_3DS_BOTTOM_SCREEN:
         SetBottomScreenMode((GetBottomScreenMode() + (leftRight < 0 ? PORT_BOTTOM_MODE_COUNT - 1 : 1)) %
@@ -1806,7 +1833,12 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
         }
         else if (currentScreen == SCR_3DS_EFFECTS)
         {
-            hint = (action == MENUOPT_BACK) ? "A: SELECT   B: BACK" : "A: TOGGLE   B: BACK";
+            if (action == MENUOPT_BACK)
+                hint = "A: SELECT   B: BACK";
+            else if (action == MENUOPT_3DS_LIGHTING)
+                hint = "A/LEFT/RIGHT: CHANGE   B: BACK";
+            else
+                hint = "A: TOGGLE   B: BACK";
         }
         else if (currentScreen == SCR_STATS)
         {
@@ -2131,6 +2163,7 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
         {"3DS_DSH", "DISPLAY & HUD"},
         {"3DS_GFX", "GRAPHICS"},
         {"3DS_VFX", "ADVANCED EFFECTS"},
+        {"3DS_LGT", "LIGHTING"},
         {"3DS_SHD", "SHADOWS"},
         {"3DS_BLM", "BLOOM / RADIOSITY"},
         {"3DS_RTS", "PLAYER SHADOW"},
@@ -2209,6 +2242,9 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
         return TheText.Get(GetVfxHqTextures() ? "FEM_ON" : "FEM_OFF");
     case MENUOPT_ONOFF_GPU_SKIN:
         return TheText.Get(GetVfxGpuSkinning() ? "FEM_ON" : "FEM_OFF");
+    case MENUOPT_3DS_LIGHTING:
+        AsciiToGxtChar(GetLighting() == PORT_LIGHTING_PS2 ? "PS2" : "PC", printBuf);
+        return printBuf;
     case MENUOPT_3DS_BOTTOM_SCREEN:
     {
         static const char *const kModeLabels[PORT_BOTTOM_MODE_COUNT] = {"FULL MAP", "GROVE SPLIT", "PANORAMA", "OFF",

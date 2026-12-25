@@ -111,6 +111,14 @@ void CheckVfxSettingState()
     PortVfxSetTop2DMode(3);
     CHECK(PortVfxGetTop2DMode() == PORT_TOP_2D_NORMAL);
 
+    // The PC lighting is the default, and the switch changes nothing else.
+    CHECK(!PortVfxGetPs2Lighting());
+    CHECK(strcmp(PortVfxName(PORT_VFX_PS2_LIGHTING), "ps2light") == 0);
+    PortVfxSetPs2Lighting(true);
+    CHECK(PortVfxGetPs2Lighting() && PortVfxGetById(PORT_VFX_PS2_LIGHTING));
+    PortVfxSetPs2Lighting(false);
+    CHECK(!PortVfxGetPs2Lighting());
+
     // Master shadows toggle gates real-time and stencil shadows while preserving saved sub-toggles.
     CHECK(PortVfxGetShadows());
     CHECK(strcmp(PortVfxName(PORT_VFX_SHADOWS), "shadows") == 0);

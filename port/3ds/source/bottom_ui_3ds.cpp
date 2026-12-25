@@ -2283,6 +2283,8 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return PORT_MENU_ITEM_VFX_HQ_TEXTURES;
     case MENUOPT_ONOFF_GPU_SKIN:
         return PORT_MENU_ITEM_VFX_GPU_SKINNING;
+    case MENUOPT_3DS_LIGHTING:
+        return PORT_MENU_ITEM_VFX_LIGHTING;
     case MENUOPT_3DS_BOTTOM_SCREEN:
         return PORT_MENU_ITEM_VFX_BOTTOM_SCREEN;
     case MENUOPT_3DS_TOP_HUD:

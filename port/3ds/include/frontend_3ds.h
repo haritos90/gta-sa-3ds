@@ -43,6 +43,8 @@ bool8 GetVfxHqTextures();
 void SetVfxHqTextures(bool8 on);
 bool8 GetVfxGpuSkinning();
 void SetVfxGpuSkinning(bool8 on);
+int32 GetLighting();
+void SetLighting(int32 value);
 
 int32 GetBottomScreenMode();
 void SetBottomScreenMode(int32 mode);
