@@ -627,8 +627,12 @@ Int8 CRunningScript::ProcessCommands2500To2599(Int32 CurrCommand)
         {
             uint16 width = ScriptParams[2];
 
+#ifdef PLATFORM_3DS
+            width = width * HUD_MULT_X;
+#else
             // PC's stretched screen: the HUD draws the menu inside the 4:3 transform (#5554, HUD_STRETCH_X)
             width = width * HUD_STRETCH_X;
+#endif
 
             CMenuSystem::SetColumnWidth(ScriptParams[0], ScriptParams[1], width);
         }

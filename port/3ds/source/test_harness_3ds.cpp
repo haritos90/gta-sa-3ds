@@ -132,6 +132,7 @@
 #include "skeleton/skeleton.h"
 
 // Track nodes and their counts for each track, defined with the trains.
+extern CSelectableMenu *MenuNumber[MAX_NUM_MENUS];
 extern CTrainNode *pTrackNodes[TTYPE_NUMBEROFTHEM];
 extern Int32 NumTrackNodes[TTYPE_NUMBEROFTHEM];
 
@@ -3980,14 +3981,73 @@ void TestInputShopMenuClear()
     CHud::SetHelpMessage(NULL, true, false, false);
 }
 
-// Open a shop's price box and list where the clothes shops' scripts put them, below a help text.
-void TestInputShopMenu(int rows, int lines)
+// Script commands put together byte by byte, as a compiled script holds them, and run by the game's own machine.
+class TestScriptCode
+{
+public:
+    TestScriptCode() : size(0) {}
+    TestScriptCode &Command(Int16 command) { return Append(&command, sizeof(command)); }
+    TestScriptCode &Int(Int32 value) { return Argument(ARGLIST_VALUE, &value, sizeof(value)); }
+    TestScriptCode &Float(float value) { return Argument(ARGLIST_FLOAT, &value, sizeof(value)); }
+    TestScriptCode &Label(const char *text)
+    {
+        char label[SCRIPT_TEXT_LABEL_LENGTH] = "";
+        strncpy(label, text, sizeof(label) - 1);
+        return Argument(ARGLIST_TEXT_LABEL, label, sizeof(label));
+    }
+    // The script's first local variable, which receives a command's result
+    TestScriptCode &Result()
+    {
+        const UInt16 index = 0;
+        return Argument(ARGLIST_LOCAL, &index, sizeof(index));
+    }
+    // Run every command and return the first local variable
+    Int32 Run()
+    {
+        static CRunningScript script;
+        script.Init();
+        script.PCPointer = bytes;
+        while (script.PCPointer < bytes + size)
+            script.ProcessOneCommand();
+        return script.Locals[0];
+    }
+
+private:
+    UInt8 bytes[256];
+    size_t size;
+
+    TestScriptCode &Append(const void *data, size_t length)
+    {
+        if (size + length > sizeof(bytes))
+            abort();
+        memcpy(bytes + size, data, length);
+        size += length;
+        return *this;
+    }
+    TestScriptCode &Argument(UInt8 type, const void *data, size_t length)
+    {
+        Append(&type, sizeof(type));
+        return Append(data, length);
+    }
+};
+
+// Return the width of a menu's columns together, in logical pixels.
+int TestMenuColumns(int id)
+{
+    float width = 0.0f;
+    for (int column = 0; column < MenuNumber[id]->TotalColumnsInThisMenu; column++)
+        width += MenuNumber[id]->ColumnSize[column];
+    return (int)width;
+}
+
+// Open a shop's price box and list with the commands and values of the shops' scripts, below a help text.
+void TestInputShopMenu(int rows, int lines, int price)
 {
     static const char *const goods[MAX_MENU_ITEMS] = {"TORSO", "LEGS",   "FEET",  "CHAINS",  "WATCHES", "SHADES",
                                                       "HATS",  "CSCHP", "CSSPRT", "LACS1", "CLOTHGP", "CSDESGN"};
     const float X = 29.0f, PRICE_Y = 95.0f, LIST_Y = 145.0f, LIST_WIDTH = 186.0f;
-    const int PRICE = 50;
-    char detail[64];
+    const int NAME_WIDTH = 140, COST_WIDTH = 46;
+    char detail[96];
     TestInputShopMenuClear();
     if (!rows) {
         PortDiagEvent("test input: shopmenu", "closed");
@@ -4001,15 +4061,24 @@ void TestInputShopMenu(int rows, int lines)
     char *item[MAX_MENU_ITEMS];
     for (int i = 0; i < MAX_MENU_ITEMS; i++)
         item[i] = i < rows ? (char *)goods[i] : NULL;
-    testShopPrice = CMenuSystem::CreateNewMenu(MENU_TYPE_STANDARD, title, HUD_CANVAS_X(X), PRICE_Y * HUD_MULT_Y,
-                                               LIST_WIDTH * 0.5f * HUD_MULT_X, 2, false, true, FO_LEFT);
+    TestScriptCode priceBox;
+    priceBox.Command(COMMAND_CREATE_MENU).Label(title).Float(X).Float(PRICE_Y).Float(LIST_WIDTH * 0.5f);
+    priceBox.Int(2).Int(false).Int(true).Int(FO_LEFT).Result();
+    testShopPrice = priceBox.Run();
     CMenuSystem::InsertMenu(testShopPrice, 0, title, item[0], NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                             NULL, NULL);
     CMenuSystem::InsertMenu(testShopPrice, 1, cost, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                             NULL, NULL);
-    CMenuSystem::InsertOneMenuItemWithNumber(testShopPrice, 1, 0, dollar, PRICE, -1);
-    testShopList = CMenuSystem::CreateNewMenu(MENU_TYPE_STANDARD, title, HUD_CANVAS_X(X), LIST_Y * HUD_MULT_Y,
-                                              LIST_WIDTH * HUD_MULT_X, 1, true, true, FO_LEFT);
+    CMenuSystem::InsertOneMenuItemWithNumber(testShopPrice, 1, 0, dollar, price, -1);
+    TestScriptCode columns;
+    columns.Command(COMMAND_SET_MENU_COLUMN_ORIENTATION).Int(testShopPrice).Int(1).Int(FO_CENTRE);
+    columns.Command(COMMAND_SET_MENU_COLUMN_WIDTH).Int(testShopPrice).Int(0).Int(NAME_WIDTH);
+    columns.Command(COMMAND_SET_MENU_COLUMN_WIDTH).Int(testShopPrice).Int(1).Int(COST_WIDTH);
+    columns.Run();
+    TestScriptCode list;
+    list.Command(COMMAND_CREATE_MENU).Label(title).Float(X).Float(LIST_Y).Float(LIST_WIDTH);
+    list.Int(1).Int(true).Int(true).Int(FO_LEFT).Result();
+    testShopList = list.Run();
     CMenuSystem::InsertMenu(testShopList, 0, NULL, item[0], item[1], item[2], item[3], item[4], item[5], item[6],
                             item[7], item[8], item[9], item[10], item[11]);
     testShopMenus = true;
@@ -4018,8 +4087,10 @@ void TestInputShopMenu(int rows, int lines)
         snprintf(help + strlen(help), sizeof(help) - strlen(help), "%sLine %d of the help", i ? "~N~" : "", i + 1);
     if (lines)
         CHud::SetHelpMessage(help, false, true, false);
-    snprintf(detail, sizeof(detail), "rows=%d lines=%d", rows, lines);
-    PortDiagEvent("test input: shopmenu", detail);
+    // Both menus are 186 script units wide, so they come out alike but for the pixels cut off two columns
+    const int priceWidth = TestMenuColumns(testShopPrice), listWidth = TestMenuColumns(testShopList);
+    snprintf(detail, sizeof(detail), "rows=%d lines=%d price=%d list=%d", rows, lines, priceWidth, listWidth);
+    PortDiagEvent(abs(listWidth - priceWidth) <= 2 ? "test input: shopmenu" : "test input: shopmenu failed", detail);
 }
 
 // Enter an interior by entry-exit name and hold script time until arrival.
@@ -6091,7 +6162,7 @@ void TestInputCommandUpdate()
             TestInputCounters(step.args[0], step.args[1] != 0);
             break;
         case PORT3DS_SCRIPT_SHOP_MENU:
-            TestInputShopMenu(step.args[0], step.args[1]);
+            TestInputShopMenu(step.args[0], step.args[1], step.args[2]);
             break;
         case PORT3DS_SCRIPT_SHOT:
             PortShotTake(testInputName[0] ? testInputName : "run", step.label);

@@ -386,8 +386,10 @@ enum Port3dsScriptCommand
     // - every second one is a bar, the others are numbers, and each has a label
     // - a second 0 leaves the countdown out
     PORT3DS_SCRIPT_COUNTERS,
-    // shopmenu ROWS LINES: open a shop's price box above a list of ROWS goods (1..12), or close both with 0:
+    // shopmenu ROWS LINES [PRICE]: open a shop's price box above a list of ROWS goods (1..12), or close both with 0:
     // - the shops' scripts use these two places, but the clothes shops open one menu at a time
+    // - the shops' own script commands open them, and a line reports how wide each came out
+    // - PRICE is in dollars, 50 by default
     // - a help text of LINES lines (0..8) shows with them, until shopmenu 0
     PORT3DS_SCRIPT_SHOP_MENU,
 };
@@ -530,7 +532,7 @@ struct Port3dsScriptStep
     // fly: X, Y, Z, SPEED, started
     // aimgyro: X, Y, Z in hundredths, SPEED, target kind
     // counters: COUNT, countdown shown
-    // shopmenu: ROWS, LINES
+    // shopmenu: ROWS, LINES, PRICE
     int args[6];
     char label[PORT3DS_SCRIPT_LABEL];
 };
