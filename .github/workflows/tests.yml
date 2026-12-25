@@ -38,7 +38,7 @@ jobs:
         run: |
           cmake -S port/3ds/tests -B build/tests
           cmake --build build/tests -j "$(nproc)"
-          ctest --test-dir build/tests --output-on-failure -j "$(nproc)"
+          ctest --test-dir build/tests --output-on-failure
 
       - name: Run tool tests
         run: |
