@@ -15,14 +15,14 @@
 6400   touch 180 140
 6600   touch -
 7500   snap dragged-1
-10000  restart died
+10000  respawn died
 60000  snap died
 62000  touch 100 100
 62200  touch 130 110
 62400  touch 180 140
 62600  touch -
 63500  snap dragged-2
-66000  restart arrested
+66000  respawn arrested
 116000 snap arrested
 118000 touch 100 100
 118200 touch 130 110

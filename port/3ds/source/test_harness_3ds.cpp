@@ -6157,9 +6157,9 @@ void TestInputCommandUpdate()
         case PORT3DS_SCRIPT_FIRE_SIZE:
             TestInputFireSizes(step.args[0]);
             break;
-        case PORT3DS_SCRIPT_RESTART:
+        case PORT3DS_SCRIPT_RESPAWN:
             ped->SetPedState(step.args[0] ? PED_ARRESTED : PED_DEAD);
-            PortDiagEvent("test input", step.args[0] ? "restart arrested" : "restart died");
+            PortDiagEvent("test input", step.args[0] ? "respawn arrested" : "respawn died");
             break;
         case PORT3DS_SCRIPT_FLAME_SHARE:
             PortFxFillSetFlameShare(step.args[0]);
