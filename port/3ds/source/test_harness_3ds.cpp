@@ -504,6 +504,13 @@ int testVehicleCameraSaved;
 int testFootCameraSaved;
 uint32 testViewLogged;
 const uint32 VIEW_LOG_MS = 500;
+// The view on foot before the end of an aim, and how far the picture strayed from it since.
+bool testAimEnded;
+int testAimMode;
+uint32 testAimEnd;
+CVector testAimFront;
+float testAimStray;
+const uint32 AIM_END_MS = 1500;
 // Scripted aim on foot by motion sensor:
 // - target kind, the point, the person followed with his health, and the fastest turn
 // - present turn rates in degrees per second, and the time a new target may be taken
@@ -4575,6 +4582,8 @@ void TestInputViewStart()
     }
     testViewWatch = true;
     testViewLogged = CTimer::GetTimeInMilliseconds();
+    testAimEnded = false;
+    testAimMode = CCam::MODE_FOLLOWPED;
 }
 
 // Switch the vehicle camera for this run only.
@@ -4621,6 +4630,60 @@ void TestInputViewLog(CPlayerPed *ped)
              atan2f(sinf(gun), cosf(gun)) * 180.0f / PI, elevation * 180.0f / PI,
              (camera.Source - at).Magnitude(), body->GetMoveSpeed().Magnitude() * 50.0f, at.x, at.y, at.z);
     PortDiagEvent("test input: view", detail);
+}
+
+// Compare the walking view after an aim with the last view of that aim, all in degrees.
+void TestInputAimEndWatch(CPlayerPed *ped)
+{
+    const uint32 now = CTimer::GetTimeInMilliseconds();
+    const CCam &camera = TheCamera.Cams[TheCamera.ActiveCam];
+    if (FindPlayerVehicle() || camera.Mode != CCam::MODE_FOLLOWPED) {
+        testAimEnded = false;
+        testAimMode = FindPlayerVehicle() ? CCam::MODE_FOLLOWPED : camera.Mode;
+        testAimFront = camera.Front;
+        return;
+    }
+    if (testAimMode != CCam::MODE_FOLLOWPED && !testAimEnded) {
+        testAimEnded = true;
+        testAimEnd = now;
+        testAimStray = 0.0f;
+    }
+    if (!testAimEnded)
+        return;
+    const float toDegrees = 180.0f / PI;
+    testAimStray = MAX(testAimStray, acosf(CLAMP(DotProduct(TheCamera.GetForward(), testAimFront), -1.0f, 1.0f)) *
+                                         toDegrees);
+    if (now - testAimEnd < AIM_END_MS)
+        return;
+    const float before = atan2f(-testAimFront.x, testAimFront.y);
+    const float after = atan2f(-camera.Front.x, camera.Front.y);
+    const float tiltBefore = asinf(CLAMP(testAimFront.z, -1.0f, 1.0f));
+    const float tiltAfter = asinf(CLAMP(camera.Front.z, -1.0f, 1.0f));
+    char detail[160];
+    snprintf(detail, sizeof(detail),
+             "footcam=%d weapon=%d mode=%d before=%.2f,%.2f after=%.2f,%.2f turned=%.2f tilted=%.2f strayed=%.2f",
+             PortFootCameraGet(), (int)ped->GetWeapon()->GetWeaponType(), testAimMode, before * toDegrees,
+             tiltBefore * toDegrees, after * toDegrees, tiltAfter * toDegrees,
+             atan2f(sinf(after - before), cosf(after - before)) * toDegrees, (tiltAfter - tiltBefore) * toDegrees,
+             testAimStray);
+    PortDiagEvent("test input: aim end", detail);
+    testAimEnded = false;
+    testAimMode = CCam::MODE_FOLLOWPED;
+}
+
+// Load a weapon and put it in the player's hands.
+void TestInputWeapon(CPlayerPed *ped, int type)
+{
+    CWeaponInfo *info = CWeaponInfo::GetWeaponInfo((eWeaponType)type, WEAPONSKILL_STD);
+    const int models[2] = {info->GetModelId(), info->GetModelId2()};
+    for (int i = 0; i < 2; i++)
+        if (models[i] >= 0)
+            CStreaming::RequestModel(models[i], STRFLAG_DONTDELETE);
+    CStreaming::LoadAllRequestedModels(false);
+    ped->GetPlayerData()->m_nChosenWeapon = ped->GiveWeapon((eWeaponType)type, type ? LOCK_TEST_AMMO : 0, true);
+    char detail[16];
+    snprintf(detail, sizeof(detail), "%d", type);
+    PortDiagEvent("test input: armed", detail);
 }
 
 // Log one followed car with its driver's response and the player's vehicle:
@@ -6114,6 +6177,9 @@ void TestInputCommandUpdate()
         case PORT3DS_SCRIPT_FOOT_CAMERA:
             TestInputFootCamera(step.args[0]);
             break;
+        case PORT3DS_SCRIPT_WEAPON:
+            TestInputWeapon(ped, step.args[0]);
+            break;
         case PORT3DS_SCRIPT_AIM_GYRO:
             TestInputAimGyro(step);
             break;
@@ -6316,8 +6382,10 @@ void TestInputCommandUpdate()
         TestInputGyroAimLog();
     if (testDriveByWatch && ped)
         TestInputDriveByLog(ped);
-    if (testViewWatch && ped)
+    if (testViewWatch && ped) {
         TestInputViewLog(ped);
+        TestInputAimEndWatch(ped);
+    }
     if (testDriversWatch)
         TestInputDriverWatch();
     if (testPoliceWatch && ped)

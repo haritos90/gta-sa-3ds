@@ -103,6 +103,8 @@ const long GRASS_REACH_MAX = 300;
 const long TEX_REFUSE_MAX_MS = 600000;
 // Highest slot of the game's mission offset table.
 const long MISSION_MAX = 199;
+// Last weapon that a hand can hold.
+const long WEAPON_MAX = 46;
 const long HEALTH_MAX = 100;
 // Flames and smoke together stay below 88 percent of the fill budget.
 const long FLAME_SHARE_MAX = 88;
@@ -216,6 +218,7 @@ const CommandName commandNames[] = {
     {"sens", PORT3DS_SCRIPT_SENSITIVITY},
     {"vehcam", PORT3DS_SCRIPT_VEHICLE_CAMERA},
     {"footcam", PORT3DS_SCRIPT_FOOT_CAMERA},
+    {"weapon", PORT3DS_SCRIPT_WEAPON},
     {"driveby", PORT3DS_SCRIPT_DRIVE_BY},
     {"airstart", PORT3DS_SCRIPT_AIR_START},
     {"fly", PORT3DS_SCRIPT_FLY},
@@ -1032,6 +1035,10 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
         break;
     case PORT3DS_SCRIPT_VEHICLE_CAMERA:
         if (count != 1 || !ParseNumber(fields[0], PORT_VEHICLE_CAMERA_AUTO, PORT_VEHICLE_CAMERA_COUNT - 1, &value[0]))
+            return false;
+        break;
+    case PORT3DS_SCRIPT_WEAPON:
+        if (count != 1 || !ParseNumber(fields[0], 0, WEAPON_MAX, &value[0]))
             return false;
         break;
     case PORT3DS_SCRIPT_CUTSCENES:

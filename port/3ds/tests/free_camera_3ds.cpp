@@ -1,7 +1,52 @@
 #include "free_camera_3ds.h"
+#include "ModelIds.h"
 
 #include <math.h>
 #include <stdio.h>
+
+// What the game's lines read of a vehicle and of the cheats.
+enum { STATUS_PLAYER, STATUS_PLAYER_REMOTE };
+enum { VEHICLE_TYPE_CAR, VEHICLE_TYPE_MTRUCK, VEHICLE_TYPE_HELI, VEHICLE_TYPE_PLANE, VEHICLE_TYPE_BOAT,
+       VEHICLE_TYPE_BIKE };
+enum { WINCHTYPE_NONE, WINCHTYPE_MAGNET };
+enum { HF_HYDRAULICS_INSTALLED = 131072 };
+
+struct CCheat {
+    enum { FLYINGCARS_CHEAT, FLYINGFISH_CHEAT, NUM_CHEATS };
+    static bool active[NUM_CHEATS];
+    static bool IsCheatActive(int cheat)
+    {
+        return active[cheat];
+    }
+};
+bool CCheat::active[CCheat::NUM_CHEATS];
+
+struct CVehicle {
+    int model;
+    int type;
+    int baseType;
+    unsigned hFlagsLocal;
+    int WinchType;
+    int status;
+    int GetModelIndex() const
+    {
+        return model;
+    }
+    int GetVehicleType() const
+    {
+        return type;
+    }
+    int GetBaseVehicleType() const
+    {
+        return baseType;
+    }
+    int GetStatus() const
+    {
+        return status;
+    }
+};
+
+#include "vehicle_view.inc"
 
 namespace {
 
@@ -63,6 +108,36 @@ void TestVehicleDecision()
     CHECK(!PortVehicleCameraIsFree(TOW_TRUCK));
     CHECK(!PortVehicleCameraIsFree(AEROPLANE));
     CHECK(!PortVehicleCameraIsFree(PORT_CAMERA_VEHICLE_TURRET));
+    PortVehicleCameraSet(PORT_VEHICLE_CAMERA_AUTO);
+}
+
+bool IsFree(int model, int type, int baseType, int winch, int status)
+{
+    const CVehicle vehicle = {model, type, baseType, 0, winch, status};
+    return PortVehicleViewIsFree(&vehicle);
+}
+
+// Whatever flies like a plane, and a helicopter whose hook hangs on the stick, keep the automatic view.
+void TestVehicles()
+{
+    const int car = VEHICLE_TYPE_CAR, boat = VEHICLE_TYPE_BOAT, none = WINCHTYPE_NONE, player = STATUS_PLAYER;
+    PortVehicleCameraSet(PORT_VEHICLE_CAMERA_FREE);
+    for (int cheats = 0; cheats < 4; cheats++) {
+        CCheat::active[CCheat::FLYINGCARS_CHEAT] = (cheats & 1) != 0;
+        CCheat::active[CCheat::FLYINGFISH_CHEAT] = (cheats & 2) != 0;
+        CHECK(!IsFree(MODEL_SHAMAL, VEHICLE_TYPE_PLANE, car, none, player));
+        CHECK(!IsFree(MODEL_SKIMMER, boat, boat, none, player));
+        CHECK(!IsFree(MODEL_LEVIATHN, VEHICLE_TYPE_HELI, car, WINCHTYPE_MAGNET, player));
+        CHECK(IsFree(MODEL_LEVIATHN, VEHICLE_TYPE_HELI, car, none, player));
+        CHECK(IsFree(MODEL_VORTEX, VEHICLE_TYPE_PLANE, car, none, player));
+        CHECK(IsFree(MODEL_NRG500, VEHICLE_TYPE_BIKE, VEHICLE_TYPE_BIKE, none, player));
+        CHECK(IsFree(MODEL_ADMIRAL, car, car, none, player) == !(cheats & 1));
+        CHECK(IsFree(MODEL_RHINO, car, car, none, player) == !(cheats & 1));
+        CHECK(IsFree(MODEL_MONSTER, VEHICLE_TYPE_MTRUCK, car, none, player) == !(cheats & 1));
+        CHECK(IsFree(MODEL_SPEEDER, boat, boat, none, player) == !(cheats & 2));
+        CHECK(!IsFree(MODEL_ADMIRAL, car, car, none, STATUS_PLAYER_REMOTE));
+    }
+    CCheat::active[CCheat::FLYINGCARS_CHEAT] = CCheat::active[CCheat::FLYINGFISH_CHEAT] = false;
     PortVehicleCameraSet(PORT_VEHICLE_CAMERA_AUTO);
 }
 
@@ -144,6 +219,7 @@ int main()
 {
     TestVehicleValues();
     TestVehicleDecision();
+    TestVehicles();
     TestFoot();
     TestHeldPitch();
     if (failures == 0)

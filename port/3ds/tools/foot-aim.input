@@ -1,0 +1,123 @@
+# Test input script: the view at the end of an aim on foot with both values of the on-foot camera setting.
+# Use: emulator-run.py --repeatable --until-control --hold 160 --hold-until "clean exit"
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
+# footcam switches the setting for the run: 0 automatic, 1 free. weapon arms the player by weapon number.
+# A pistol and a rifle are aimed standing with the view turned and tilted, then while walking to the right,
+# then while walking toward the camera; the two first person weapons are aimed standing.
+# Then the aim is locked on a pedestrian, by pistol and by fists, and at last the centre button is pressed.
+# Log: a "test input: aim end" line follows the end of each aim, with the view before and a second and a half
+# after it as heading and pitch, their differences, and how far the picture strayed meanwhile.
+# With 1 "turned" and "tilted" must stay below a degree, and the picture may stray a few degrees on the way.
+# The centre button must still turn that view to the player's heading.
+# With 0 the view turns to the player's heading and to its usual pitch, as it always did.
+0      name footaim
+5      endmission
+10     time 12:00
+20     weather 1
+30     traffic 0
+40     top2d 0
+200    footcam 0                 # automatic
+300    warp 1700 -2494 270
+2800   weapon 22                 # pistol
+4300   R
+4900   R 0 0 110 0
+5400   R 0 0 0 -110
+5750   R
+6250   -
+8450   R
+9050   R 0 0 0 -110
+9350   R 140 0
+10850  -
+13050  R
+13650  R 0 0 0 110
+13950  R 0 -140
+15450  snap auto.aim
+15750  -
+17450  snap auto.end
+18150  weapon 31                 # M4
+19650  R
+20250  R 0 0 110 0
+20750  R 0 0 0 -110
+21100  R
+21600  -
+23800  R
+24400  R 0 0 0 -110
+24700  R 140 0
+26200  -
+28400  R
+29000  R 0 0 0 110
+29300  R 0 -140
+30800  -
+32500  -
+33000  weapon 34                 # sniper rifle
+34500  R
+35100  R 0 0 110 0
+35600  R 0 0 0 -110
+35950  R
+36450  -
+38650  weapon 35                 # rocket launcher
+40150  R
+40750  R 0 0 110 0
+41250  R 0 0 0 -110
+41600  R
+42100  -
+44300  locktest 0                # locked on by pistol
+48800  locktest clear
+51300  locktest 0                # locked on by fists
+51600  weapon 0
+55800  locktest clear
+58300  L                         # centre
+58500  -
+61000  footcam 1                 # free
+61100  warp 1700 -2494 270
+63600  weapon 22                 # pistol
+65100  R
+65700  R 0 0 110 0
+66200  R 0 0 0 -110
+66550  R
+67050  -
+69250  R
+69850  R 0 0 0 -110
+70150  R 140 0
+71650  -
+73850  R
+74450  R 0 0 0 110
+74750  R 0 -140
+76250  snap free.aim
+76550  -
+78250  snap free.end
+78950  weapon 31                 # M4
+80450  R
+81050  R 0 0 110 0
+81550  R 0 0 0 -110
+81900  R
+82400  -
+84600  R
+85200  R 0 0 0 -110
+85500  R 140 0
+87000  -
+89200  R
+89800  R 0 0 0 110
+90100  R 0 -140
+91600  -
+93300  -
+93800  weapon 34                 # sniper rifle
+95300  R
+95900  R 0 0 110 0
+96400  R 0 0 0 -110
+96750  R
+97250  -
+99450  weapon 35                 # rocket launcher
+100950 R
+101550 R 0 0 110 0
+102050 R 0 0 0 -110
+102400 R
+102900 -
+105100 locktest 0                # locked on by pistol
+109600 locktest clear
+112100 locktest 0                # locked on by fists
+112400 weapon 0
+116600 locktest clear
+119100 L                         # centre
+119300 -
+121800 quit

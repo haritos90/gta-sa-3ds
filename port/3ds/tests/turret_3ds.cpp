@@ -204,12 +204,59 @@ void TestConsole()
     }
 }
 
+// A held stick never sees the gun turn the other way, whatever the console did before or does meanwhile.
+void TestAgainstConsole()
+{
+    const int percents[3] = {25, 100, 300};
+    const int sticks[2] = {7, 128};
+    for (int run = 0; run < 48; run++) {
+        const bool tank = run % 2 != 0;
+        const bool sideways = run / 2 % 2 != 0;
+        const bool meanwhile = run / 4 % 2 != 0;
+        const int stick = sticks[run / 8 % 2];
+        Start(PORT_GYRO_FOOT_AND_TURRETS, percents[run / 16]);
+        Gun port = {0.0f, 0.0f};
+        // The console turns left or up faster than either gun.
+        for (int frame = 0; frame < 6; frame++) {
+            CTimer::m_FrameCounter++;
+            SampleTurn(sideways ? 1250 : 0, sideways ? 0 : 1250);
+            port.StepPort(tank);
+        }
+        CHECK(sideways ? port.GunOrientation > 0.0f : port.GunElevation > 0.0f);
+        pad.stickX = sideways ? stick : 0;
+        pad.stickY = sideways ? 0 : -stick;
+        bool obeys = true;
+        for (int frame = 0; frame < 60; frame++) {
+            CTimer::m_FrameCounter++;
+            SampleTurn(meanwhile && sideways ? 1250 : 0, meanwhile && !sideways ? 1250 : 0);
+            Gun step = {0.0f, 0.0f};
+            Gun original = {0.0f, 0.0f};
+            step.StepPort(tank);
+            original.StepOriginal(tank);
+            if ((sideways ? step.GunOrientation : step.GunElevation) > 0.0f)
+                obeys = false;
+            if (!meanwhile && (step.GunOrientation != original.GunOrientation ||
+                               step.GunElevation != original.GunElevation))
+                obeys = false;
+        }
+        CHECK(obeys);
+        // Nothing of the turn comes back once the stick is let go.
+        pad.stickX = pad.stickY = 0;
+        CTimer::m_FrameCounter++;
+        SampleTurn(0, 0);
+        Gun rest = {0.0f, 0.0f};
+        rest.StepPort(tank);
+        CHECK(rest.GunOrientation == 0.0f && rest.GunElevation == 0.0f);
+    }
+}
+
 }  // namespace
 
 int main()
 {
     TestStick();
     TestConsole();
+    TestAgainstConsole();
     if (failures == 0)
         printf("turret: all checks passed\n");
     return failures == 0 ? 0 : 1;

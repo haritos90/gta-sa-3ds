@@ -846,6 +846,15 @@ bool LearnedBiasDue()
     return !g_haveStoredBias || LargestDifference(learned, g_storedBias) >= kBiasStoreDps;
 }
 
+// Add the turn of the console to the stick's share of a turret's move:
+// - a stick held against that turn drops what is left of it
+// - the console can slow such a gun or hold it, but not turn it back
+float AddTurretTurn(float stick, float rest, float turn)
+{
+    const float wanted = stick * rest < 0.0f ? stick + turn : stick + rest + turn;
+    return stick * wanted < 0.0f ? 0.0f : wanted;
+}
+
 }  // namespace
 
 float PortGyroSanitizeCoeff(float coeff)
@@ -1224,8 +1233,8 @@ void PortGyroMoveTurret(const void *vehicle, int view, unsigned frame, bool cont
     if (active)
         PortGyroConsumeTurretDelta(false, false, &gyroYaw, &gyroPitch);
     // A whole circle ahead of the gun is the direction it already points in.
-    const float wantedYaw = fmodf(*yawRad + g_turret.yawRad + gyroYaw, 2.0f * kPi);
-    const float wantedPitch = *pitchRad + g_turret.pitchRad + gyroPitch;
+    const float wantedYaw = fmodf(AddTurretTurn(*yawRad, g_turret.yawRad, gyroYaw), 2.0f * kPi);
+    const float wantedPitch = AddTurretTurn(*pitchRad, g_turret.pitchRad, gyroPitch);
     *yawRad = ClampFloat(wantedYaw, -maxYawRad, maxYawRad);
     *pitchRad = ClampFloat(wantedPitch, -maxPitchRad, maxPitchRad);
     g_turret.yawRad = active ? wantedYaw - *yawRad : 0.0f;
