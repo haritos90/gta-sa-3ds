@@ -1129,17 +1129,22 @@ void WriteVisibility(const Totals &t, const char *label = NULL)
              fx.flameClamped / frames, fx.flameLost[PORT_FX_FLAME_BUDGET] / frames,
              fx.sprayDrawnParticles / frames, fx.sprayParticles / frames, fx.sprayDrawnScreens / frames);
     PortDiagReport(label ? "counters fx fill snap" : "counters fx fill", fill);
-    // Flame particles per frame: emitted, drawn, and lost by reason.
+    // Flame particles per frame: emitted, drawn, and lost by reason, then the screens each group drew.
     if (fx.flameEmitted || fx.flameParticles || fx.flameLost[PORT_FX_FLAME_NO_POOL]) {
         const unsigned *lost = fx.flameLost;
         snprintf(fill + fillStart, sizeof(fill) - fillStart,
                  "emitted=%.2f no_pool=%.2f evicted=%.2f drawn=%.2f budget=%.2f alpha=%.2f culled=%.2f clipped=%.2f "
-                 "screens=%.2f all_screens=%.2f fit=%.2f fit_far=%.2f",
+                 "screens=%.2f all_screens=%.2f fit=%.2f fit_far=%.2f "
+                 "far=%.2f near=%.2f flash=%.2f thrower=%.2f player=%.2f",
                  fx.flameEmitted / frames, lost[PORT_FX_FLAME_NO_POOL] / frames, lost[PORT_FX_FLAME_EVICTED] / frames,
                  fx.flameDrawnParticles / frames, lost[PORT_FX_FLAME_BUDGET] / frames,
                  lost[PORT_FX_FLAME_ALPHA] / frames, lost[PORT_FX_FLAME_CULLED] / frames,
                  lost[PORT_FX_FLAME_CLIPPED] / frames, fx.flameDrawnScreens / frames, fx.drawnScreens / frames,
-                 PortFxFlameFit(1.0f), PortFxFlameFit(0.0f));
+                 PortFxFlameFit(1.0f), PortFxFlameFit(0.0f), fx.flameGroupScreens[PORT_FX_FLAMES_FAR] / frames,
+                 fx.flameGroupScreens[PORT_FX_FLAMES_NEAR] / frames,
+                 fx.flameGroupScreens[PORT_FX_FLAMES_FLASH] / frames,
+                 fx.flameGroupScreens[PORT_FX_FLAMES_THROWER] / frames,
+                 fx.flameGroupScreens[PORT_FX_FLAMES_PLAYER] / frames);
         PortDiagReport(label ? "counters fx flame snap" : "counters fx flame", fill);
     }
 

@@ -1,0 +1,40 @@
+# Test input script: flames on CJ and of a flame thrower beside other fires.
+# They share the particle fill budget, and each group keeps a least part of it.
+# Each snap logs the drawn fill per frame since the snap before it: the line
+# "counters fx fill snap" for all particles, "counters fx flame snap" by group.
+# The shots are taken within the frame, while the thrower still fires.
+# A fire engine arrives after some 40 seconds, so the script ends before.
+# Use: emulator-run.py --until-control --repeatable --input-script FILE, then
+# flame-check.py --none base
+0 name flames
+10 time 23:00
+20 weather 1
+30 traffic 0
+35 top2d 0
+40 fxmeter 1
+45 health 100
+50 warp 2490 -1668 0 13
+200 L
+350 -
+1500 snap -
+2500 snap base
+# CJ burns between the smoke and the fires of the corridor
+2600 firetest cjburn
+12600 snap -
+13980 shot cjburn
+14000 snap cjburn
+14100 firetest clear
+# The flame thrower fires between three fires, seen from behind and from the side
+21000 firetest fires
+26000 weapon 37
+27000 B
+29000 snap -
+29020 B
+30980 shot thrower
+31000 snap thrower
+31100 camtrack 5 2 0.6 5000
+31150 B
+34000 shot jet
+34020 B
+34100 snap jet
+34200 quit

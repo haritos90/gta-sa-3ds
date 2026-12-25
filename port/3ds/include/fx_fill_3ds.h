@@ -1,6 +1,17 @@
 #ifndef GTASA_3DS_FX_FILL_H
 #define GTASA_3DS_FX_FILL_H
 
+// Groups of flames that each keep a least part of the fill budget.
+// Fires count as near or far by their distance from the player.
+enum PortFxFlameGroup {
+    PORT_FX_FLAMES_FAR,
+    PORT_FX_FLAMES_NEAR,
+    PORT_FX_FLAMES_FLASH,
+    PORT_FX_FLAMES_THROWER,
+    PORT_FX_FLAMES_PLAYER,
+    PORT_FX_FLAME_GROUPS
+};
+
 struct PortFxFillTotals
 {
     unsigned frames;
@@ -14,6 +25,7 @@ struct PortFxFillTotals
     unsigned flameParticles;
     unsigned flameDrawnParticles;
     float flameDrawnScreens;
+    float flameGroupScreens[PORT_FX_FLAME_GROUPS];
     unsigned flameClamped;
     // Flame particles lost per reason, indexed by PortFxFlameLoss.
     unsigned flameLost[6];
@@ -40,7 +52,10 @@ enum PortFxFillPriority {
     PORT_FX_FILL_FLAME = 1,
     PORT_FX_FILL_PLAYER_FLAME = 2,
     PORT_FX_FILL_HEATHAZE = 3,
-    PORT_FX_FILL_SPRAY = 4
+    PORT_FX_FILL_SPRAY = 4,
+    // Explosions and muzzle flashes, which are brief and count at any distance.
+    PORT_FX_FILL_FLASH = 5,
+    PORT_FX_FILL_THROWER = 6
 };
 
 // Categories for blended immediate-mode draw call accounting and toggling.
@@ -113,14 +128,21 @@ float PortFxQuadScreens(float halfWidth, float halfHeight, float depth, float vi
 // Compute viewport-clipped screen fraction of a camera-facing billboard quad.
 float PortFxClippedQuadScreens(float offsetRight, float offsetUp, float halfW, float halfH, float depth, float vwX,
                                float vwY);
+// Return the depth to measure a quad at, zero when the near plane removes it.
+// An upright quad has one depth; others that cross the plane are measured in front of it.
+float PortFxQuadDepth(float depth, float radius, float nearPlane, bool upright);
 // Compute soft size scale keeping close flame quads within cap.
 float PortFxFlameScaleForCap(float unclampedScreens, float depth, bool *clamped);
 // Set the player's place, since flames keep a larger share indoors and near the player.
 void PortFxFlameSetContext(bool indoors, float playerX, float playerY, float playerZ);
 // Weight of a flame by player distance, one when near and zero when far.
 float PortFxFlameNearness(float x, float y, float z);
-// Return the size factor that fits this frame's flames into their reserved share.
-float PortFxFlameFit(float nearness = 1.0f);
+// Return the size factor that fits this frame's flames into the room of their group.
+float PortFxFlameFit(float nearness = 1.0f, int priority = PORT_FX_FILL_FLAME);
+// Count a flame about to be drawn, and return whether this frame leaves it out:
+// - a group too large at its smallest size drops an even part of its particles
+// - the slot picks them, so that the same ones stay out from frame to frame
+bool PortFxFlameSkip(int priority, float nearness, unsigned slot);
 // Return the tier that draws one quad of the player's spray of this size.
 // The normal tier draws it while it has room, else the spray share.
 int PortFxSprayTier(float screens);

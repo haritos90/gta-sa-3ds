@@ -55,12 +55,13 @@ const int DVLE_IM2D = 0;
 const int DVLE_WORLD = 1;
 // Grass shader keeps world outputs and adds vertex wind bend
 const int DVLE_GRASS = 2;
-// Earlier world shader using separate per-draw matrices without wheel sets
-const int DVLE_WORLD_APART = 3;
-// Minimal world shader variant used when isolating GPU vertex cost
-const int DVLE_WORLD_SHORT = 4;
 // Vertex shader entry driving PICA200 per-fragment ped lighting
-const int DVLE_PED = 5;
+const int DVLE_PED = 3;
+// Entries from here on exist only in builds with the test harness.
+// Earlier world shader using separate per-draw matrices without wheel sets
+const int DVLE_WORLD_APART = 4;
+// Minimal world shader variant used when isolating GPU vertex cost
+const int DVLE_WORLD_SHORT = 5;
 // Dedicated skin_shaders.shbin shader entries
 const int DVLE_SKIN_WORLD = 0;
 const int DVLE_SKIN_PED = 1;

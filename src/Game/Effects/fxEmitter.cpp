@@ -373,6 +373,7 @@ FxEmitterBP_c::FxEmitterBP_c()
     m_canCoarseCull = false;
     m_isSelfLit = false;
     m_isFlamePriority = false;
+    m_flameTier = PORT_FX_FILL_FLAME;
     m_isSprayPriority = false;
 #endif
 }
@@ -550,13 +551,9 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
 
 #ifdef PLATFORM_3DS
     // Skip emitter setup and particle traversal once its priority tier is exhausted.
-    const int emitterPriority = m_isFlamePriority   ? PORT_FX_FILL_PLAYER_FLAME
-                                : m_isSprayPriority ? PORT_FX_FILL_SPRAY
-                                                    : PORT_FX_FILL_NORMAL;
-    if (PortFxFillExhausted(emitterPriority))
+    const int emitterPriority = m_isSprayPriority ? PORT_FX_FILL_SPRAY : PORT_FX_FILL_NORMAL;
+    if (!m_isFlamePriority && PortFxFillExhausted(emitterPriority))
     {
-        if (m_isFlamePriority)
-            PortFxFlameLost(PORT_FX_FLAME_BUDGET, m_particleList.GetNumItems());
         return;
     }
     if (!m_coarseBoundsReady)
@@ -590,6 +587,7 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
 #ifdef PLATFORM_3DS
     const RwV3d camPos = camMat->pos;
     const RwV2d *viewWindow = RwCameraGetViewWindow(camPtr);
+    const float nearPlane = RwCameraGetNearClipPlane(camPtr);
 #endif
 
     RwMatrix sysMat;
@@ -598,26 +596,8 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
     while (prtPtr)
     {
 #ifdef PLATFORM_3DS
-        if (PortFxFillExhausted(emitterPriority))
-        {
-            for (; m_isFlamePriority && prtPtr; prtPtr = (FxEmitterPrt_c *)m_particleList.GetNext(prtPtr))
-                PortFxFlameLost(PORT_FX_FLAME_BUDGET);
+        if (!m_isFlamePriority && PortFxFillExhausted(emitterPriority))
             break;
-        }
-        if (m_isFlamePriority)
-        {
-            const int prtEarlyPriority = (prtPtr->m_fxSysPtr && prtPtr->m_fxSysPtr->m_mustCreatePrts)
-                                             ? PORT_FX_FILL_PLAYER_FLAME
-                                             : PORT_FX_FILL_FLAME;
-            if (PortFxFillExhausted(prtEarlyPriority))
-            {
-                PortFxFlameLost(PORT_FX_FLAME_BUDGET);
-                if (!m_isSelfLit && prtPtr->m_brightness <= FX_PRT_FULL_BRIGHTNESS)
-                    brightness = prtPtr->m_brightness * 0.01f;
-                prtPtr = (FxEmitterPrt_c *)m_particleList.GetNext(prtPtr);
-                continue;
-            }
-        }
 #endif
         RwV3d prtPos;
 
@@ -646,6 +626,20 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
         {
             if (m_isFlamePriority)
                 PortFxFlameLost(PORT_FX_FLAME_CULLED);
+            if (!m_isSelfLit && prtPtr->m_brightness <= FX_PRT_FULL_BRIGHTNESS)
+                brightness = prtPtr->m_brightness * 0.01f;
+            prtPtr = (FxEmitterPrt_c *)m_particleList.GetNext(prtPtr);
+            continue;
+        }
+
+        // Only fires on the player and his vehicle have particles that must be created.
+        const int flameTier = m_flameTier == PORT_FX_FILL_FLAME && prtPtr->m_fxSysPtr->m_mustCreatePrts
+                                  ? PORT_FX_FILL_PLAYER_FLAME
+                                  : m_flameTier;
+        const float nearness = m_isFlamePriority ? PortFxFlameNearness(prtPos.x, prtPos.y, prtPos.z) : 0.0f;
+        if (m_isFlamePriority &&
+            PortFxFlameSkip(flameTier, nearness, (uint32)(prtPtr - g_fxMan.m_emitterParticles)))
+        {
             if (!m_isSelfLit && prtPtr->m_brightness <= FX_PRT_FULL_BRIGHTNESS)
                 brightness = prtPtr->m_brightness * 0.01f;
             prtPtr = (FxEmitterPrt_c *)m_particleList.GetNext(prtPtr);
@@ -799,13 +793,14 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
         float halfHeight = fabsf(renderInfo.size.y * (renderInfo.spriteRect.x - renderInfo.spriteRect.y) * 0.5f);
         float midX = renderInfo.size.x * (renderInfo.spriteRect.z + renderInfo.spriteRect.w) * 0.5f;
         float midY = renderInfo.size.y * (renderInfo.spriteRect.x + renderInfo.spriteRect.y) * 0.5f;
-        const bool unrotatedBillboard = renderInfo.trailId <= FX_TRAIL_NONE && !renderInfo.hasDir &&
-                                        !renderInfo.isFlat && prtPtr->m_zRot == FX_PRT_NO_ZROT &&
-                                        prtPtr->m_currRot == 0.0f;
-        // Clamp effective depth for quads straddling the near plane instead of dropping them.
-        const float effDepth = (!(depth > 0.05f) && depth + maxRadius > 0.05f) ? 0.25f : depth;
-        float screens = ComputeParticleClippedScreens(offsetRight, offsetUp, halfWidth, halfHeight, maxX, maxY, midX,
-                                                      midY, effDepth, viewWindow->x, viewWindow->y, unrotatedBillboard);
+        const bool upright = renderInfo.trailId <= FX_TRAIL_NONE && !renderInfo.hasDir && !renderInfo.isFlat;
+        const bool unrotatedBillboard =
+            upright && prtPtr->m_zRot == FX_PRT_NO_ZROT && prtPtr->m_currRot == 0.0f;
+        const float effDepth = PortFxQuadDepth(depth, maxRadius, nearPlane, upright);
+        float screens = 0.0f;
+        if (effDepth > 0.0f)
+            screens = ComputeParticleClippedScreens(offsetRight, offsetUp, halfWidth, halfHeight, maxX, maxY, midX,
+                                                    midY, effDepth, viewWindow->x, viewWindow->y, unrotatedBillboard);
         if (screens <= 0.0f)
         {
             if (m_isFlamePriority)
@@ -829,13 +824,8 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
             }
             bool clamped = false;
             float flameScale = PortFxFlameScaleForCap(unclampedScreens, effDepth, &clamped);
-            const int prtPriority = (prtPtr->m_fxSysPtr && prtPtr->m_fxSysPtr->m_mustCreatePrts)
-                                        ? PORT_FX_FILL_PLAYER_FLAME
-                                        : PORT_FX_FILL_FLAME;
-            // Shrink flames past the share, those far from the player first.
-            const float nearness = PortFxFlameNearness(prtPos.x, prtPos.y, prtPos.z);
-            if (prtPriority == PORT_FX_FILL_FLAME)
-                flameScale *= PortFxFlameFit(nearness);
+            // Shrink flames past the room of their group.
+            flameScale *= PortFxFlameFit(nearness, flameTier);
             if (flameScale <= 0.0f)
             {
                 PortFxFlameLost(PORT_FX_FLAME_CLIPPED);
@@ -866,7 +856,7 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
                     continue;
                 }
             }
-            fillTaken = PortFxFillTake(screens, false, prtPriority, clamped, nearness);
+            fillTaken = PortFxFillTake(screens, false, flameTier, clamped, nearness);
         }
         else
         {
@@ -1200,6 +1190,7 @@ void FxEmitterBP_c::RenderHeatHaze(RwCamera *camPtr, uint32 txdHashKey, float br
 #ifdef PLATFORM_3DS
     const RwV3d camPos = camMat->pos;
     const RwV2d *viewWindow = RwCameraGetViewWindow(camPtr);
+    const float nearPlane = RwCameraGetNearClipPlane(camPtr);
 #endif
 
     RwMatrix sysMat;
@@ -1282,11 +1273,14 @@ void FxEmitterBP_c::RenderHeatHaze(RwCamera *camPtr, uint32 txdHashKey, float br
         float halfHeight = fabsf(renderInfo.size.y * (renderInfo.spriteRect.x - renderInfo.spriteRect.y) * 0.5f);
         float midX = renderInfo.size.x * (renderInfo.spriteRect.z + renderInfo.spriteRect.w) * 0.5f;
         float midY = renderInfo.size.y * (renderInfo.spriteRect.x + renderInfo.spriteRect.y) * 0.5f;
-        const bool unrotatedBillboard = !renderInfo.hasDir && !renderInfo.isFlat &&
-                                        prtPtr->m_zRot == FX_PRT_NO_ZROT && prtPtr->m_currRot == 0.0f;
-        const float effDepth = (!(depth > 0.05f) && depth + maxRadius > 0.05f) ? 0.25f : depth;
-        float screens = ComputeParticleClippedScreens(offsetRight, offsetUp, halfWidth, halfHeight, maxX, maxY, midX,
-                                                      midY, effDepth, viewWindow->x, viewWindow->y, unrotatedBillboard);
+        const bool upright = !renderInfo.hasDir && !renderInfo.isFlat;
+        const bool unrotatedBillboard =
+            upright && prtPtr->m_zRot == FX_PRT_NO_ZROT && prtPtr->m_currRot == 0.0f;
+        const float effDepth = PortFxQuadDepth(depth, maxRadius, nearPlane, upright);
+        float screens = 0.0f;
+        if (effDepth > 0.0f)
+            screens = ComputeParticleClippedScreens(offsetRight, offsetUp, halfWidth, halfHeight, maxX, maxY, midX,
+                                                    midY, effDepth, viewWindow->x, viewWindow->y, unrotatedBillboard);
         if (screens <= 0.0f)
         {
             prtPtr = (FxEmitterPrt_c *)m_particleList.GetNext(prtPtr);
