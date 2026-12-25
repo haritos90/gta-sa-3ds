@@ -424,8 +424,11 @@ std::string ArchiveName(int index)
     return name;
 }
 
-// Keep at most five open handles across sixteen archives while pinning slot zero.
-void LruPoolAndPinning()
+// The files that the image pool may hold of the console's twenty
+const int POOL = 7;
+
+// Keep a bounded number of open handles across sixteen archives, those used last.
+void LruPool()
 {
     const int ARCHIVE_COUNT = 16;
     std::string dir = MakeTempDir("lru");
@@ -441,23 +444,13 @@ void LruPoolAndPinning()
     for (int i = 0; i < ARCHIVE_COUNT; i++) {
         handles[i] = CdStreamOpen(paths[i].c_str(), false);
         CHECK(handles[i] == (i << CDSTREAM_IMAGE_SHIFT));
-        CHECK(PortCdStreamOpenCount() <= 5);
-        CHECK(PortCdStreamIsOpen(0));
+        CHECK(PortCdStreamOpenCount() <= POOL);
     }
 
     CHECK(GetGTA3ImgSize() == (int32)(ARCHIVE_SECTORS * CDSTREAM_SECTOR_SIZE));
-    CHECK(PortCdStreamOpenCount() == 5);
-    int liveCount = 0;
-    for (int i = 0; i < ARCHIVE_COUNT; i++) {
-        if (PortCdStreamIsOpen(i))
-            liveCount++;
-    }
-    CHECK(liveCount == 5);
-    CHECK(PortCdStreamIsOpen(0));
-    for (int i = 1; i <= 11; i++)
-        CHECK(!PortCdStreamIsOpen(i));
-    for (int i = 12; i < ARCHIVE_COUNT; i++)
-        CHECK(PortCdStreamIsOpen(i));
+    CHECK(PortCdStreamOpenCount() == POOL);
+    for (int i = 0; i < ARCHIVE_COUNT; i++)
+        CHECK(PortCdStreamIsOpen(i) == (i >= ARCHIVE_COUNT - POOL));
 
     const int reads[] = {1, 0, 5, 15, 2};
     std::vector<unsigned char> buffer(ARCHIVE_SECTORS * CDSTREAM_SECTOR_SIZE);
@@ -467,8 +460,7 @@ void LruPoolAndPinning()
         CHECK(CdStreamRead(0, &buffer[0], (unsigned int)handles[slot], ARCHIVE_SECTORS) == 1);
         CHECK(CdStreamSync(0) == 0);
         CheckArchiveBytes(buffer, slot, 0);
-        CHECK(PortCdStreamOpenCount() == 5);
-        CHECK(PortCdStreamIsOpen(0));
+        CHECK(PortCdStreamOpenCount() == POOL);
         CHECK(PortCdStreamIsOpen(slot));
     }
 
@@ -481,10 +473,42 @@ void LruPoolAndPinning()
     rmdir(dir.c_str());
 }
 
+// Nine sound packs are opened before the archives, but a scene uses few of them at a time.
+void SoundPacksBesideArchives()
+{
+    const int IMAGE_COUNT = 12;
+    // Four packs and three archives take turns, as in a street fight next to a shop.
+    const int turns[] = {9, 1, 11, 9, 2, 11, 9, 4, 10, 11, 6, 9, 11};
+    const int TURNS = sizeof(turns) / sizeof(turns[0]);
+    std::string dir = MakeTempDir("packs");
+    std::vector<int> handles(IMAGE_COUNT);
+    CdStreamInit(2);
+    for (int i = 0; i < IMAGE_COUNT; i++) {
+        WriteArchive(dir + "/" + ArchiveName(i), i, ARCHIVE_SECTORS);
+        handles[i] = CdStreamOpen((dir + "/" + ArchiveName(i)).c_str(), false);
+    }
+    std::vector<unsigned char> buffer(CDSTREAM_SECTOR_SIZE);
+    int reopened = 0;
+    for (int round = 0; round < 3; round++) {
+        for (int t = 0; t < TURNS; t++) {
+            if (round && !PortCdStreamIsOpen(turns[t]))
+                reopened++;
+            CHECK(CdStreamRead(0, &buffer[0], (unsigned int)handles[turns[t]], 1) == 1);
+            CHECK(CdStreamSync(0) == 0);
+        }
+    }
+    CHECK(reopened == 0);
+    CdStreamShutdown();
+    CheckFreed();
+    for (int i = 0; i < IMAGE_COUNT; i++)
+        remove((dir + "/" + ArchiveName(i)).c_str());
+    rmdir(dir.c_str());
+}
+
 // Reopen evicted relative archives after the current working directory changes elsewhere.
 void ChdirAfterOpen()
 {
-    const int ARCHIVE_COUNT = 8;
+    const int ARCHIVE_COUNT = 12;
     std::string dir = MakeTempDir("chdir");
     std::string otherDir = dir + "/other";
     CHECK(mkdir(otherDir.c_str(), 0700) == 0);
@@ -505,11 +529,9 @@ void ChdirAfterOpen()
         handles[i] = CdStreamOpen(relNames[i].c_str(), false);
         CHECK(handles[i] == (i << CDSTREAM_IMAGE_SHIFT));
     }
-    CHECK(PortCdStreamOpenCount() == 5);
-    CHECK(PortCdStreamIsOpen(0));
-    CHECK(!PortCdStreamIsOpen(1));
-    CHECK(!PortCdStreamIsOpen(2));
-    CHECK(!PortCdStreamIsOpen(3));
+    CHECK(PortCdStreamOpenCount() == POOL);
+    for (int i = 0; i <= 3; i++)
+        CHECK(!PortCdStreamIsOpen(i));
 
     CHECK(chdir(otherDir.c_str()) == 0);
 
@@ -533,8 +555,7 @@ void ChdirAfterOpen()
     CheckArchiveBytes(fourSectors, 0, 0);
 
     CHECK(GetGTA3ImgSize() == (int32)(ARCHIVE_SECTORS * CDSTREAM_SECTOR_SIZE));
-    CHECK(PortCdStreamOpenCount() == 5);
-    CHECK(PortCdStreamIsOpen(0));
+    CHECK(PortCdStreamOpenCount() == POOL);
 
     CHECK(chdir(savedCwd) == 0);
     CdStreamShutdown();
@@ -691,7 +712,7 @@ void DelegatedImageZeroLru()
 // Verify unbuffered sector reads across EOF padding and post-eviction reopen paths.
 void UnbufferedTailAndReopenReads()
 {
-    const int ARCHIVE_COUNT = 6;
+    const int ARCHIVE_COUNT = POOL + 2;
     const unsigned TAIL_ARCHIVE_SECTORS = 5;
     std::string dir = MakeTempDir("unbuf");
     std::vector<std::string> paths(ARCHIVE_COUNT);
@@ -707,7 +728,7 @@ void UnbufferedTailAndReopenReads()
         handles[i] = CdStreamOpen(paths[i].c_str(), false);
         CHECK(handles[i] == (i << CDSTREAM_IMAGE_SHIFT));
     }
-    CHECK(PortCdStreamOpenCount() == 5);
+    CHECK(PortCdStreamOpenCount() == POOL);
     CHECK(!PortCdStreamIsOpen(1));
 
     // Reopen evicted slot 1 and read across its end to verify zero-padded tail bytes.
@@ -868,7 +889,8 @@ int main()
     IdleStop();
     ReadInFlight();
     SeekOffsets();
-    LruPoolAndPinning();
+    LruPool();
+    SoundPacksBesideArchives();
     ChdirAfterOpen();
     SuspendAndResume();
     DelegatedImageZeroLru();
