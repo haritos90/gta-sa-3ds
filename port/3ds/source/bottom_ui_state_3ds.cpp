@@ -1562,8 +1562,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_VFX_BLOOM:
         outDesc->screenTitle = "ADVANCED EFFECTS";
         outDesc->optionTitle = "BLOOM / RADIOSITY";
-        outDesc->body = "Adds soft glow and warm sunny radiosity highlights over bright scenes. Disabled in Stereoscopic 3D to avoid stereo ghosting and save frame time. Default: On.";
-        outDesc->badges = PORT_MENU_BADGE_2D_ONLY;
+        outDesc->body = "Adds a soft glow around bright parts of the picture. The PC version keeps this effect off. Works in 2D and Stereoscopic 3D. Default: On.";
         break;
     case PORT_MENU_ITEM_VFX_SHADOWS:
         outDesc->screenTitle = "ADVANCED EFFECTS";
@@ -1579,7 +1578,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_VFX_PED_FRAG_LIGHT:
         outDesc->screenTitle = "ADVANCED EFFECTS";
         outDesc->optionTitle = "PED FRAG LIGHTING";
-        outDesc->body = "Uses per-pixel directional shading on characters for smoother lighting. Falls back to vertex lighting in Stereoscopic 3D. Default: On.";
+        outDesc->body = "Lights characters at every pixel, with a highlight and a bright edge that the PC version lacks. Uses vertex lighting in Stereoscopic 3D. Default: On.";
         outDesc->badges = PORT_MENU_BADGE_2D_ONLY;
         break;
     case PORT_MENU_ITEM_VFX_STENCIL_SHADOWS:
@@ -1715,7 +1714,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_CTRL_FOOT_CAMERA:
         outDesc->screenTitle = "JOYPAD SETTINGS";
         outDesc->optionTitle = "ON-FOOT CAMERA";
-        outDesc->body = "Auto: the view turns after CJ as he walks. Free: it stays where the camera stick points it, and Center Camera still brings it behind him. Swimming, climbing, and flying stay automatic. Default: Auto.";
+        outDesc->body = "Auto: the view turns after CJ as he walks. Free: it stays where the camera stick points it, also after an aim. An aim starts where CJ faces. Center Camera brings the view behind him. Swimming, climbing, and flying stay automatic. Default: Auto.";
         break;
     case PORT_MENU_ITEM_CTRL_GYRO_AIM:
         outDesc->screenTitle = "JOYPAD SETTINGS";
