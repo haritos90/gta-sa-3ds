@@ -209,6 +209,7 @@ bool PortHudFrontendActive() { return false; }
 unsigned long long PortAudioWaitBegin(void) { return 0; }
 void PortAudioWaitEnd(PortAudioWaitPlace, unsigned long long, uint32_t) {}
 void Sleep(DWORD) {}
+bool AudioWaitShouldAbort() { return false; }
 
 uint8 CClock::daysInMonth[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 UInt8 CClock::ms_nGameClockDays;
