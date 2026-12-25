@@ -377,6 +377,12 @@ set_property(TARGET camera_copy_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(camera_copy_3ds_test PRIVATE ../source)
 add_test(NAME camera_copy_3ds COMMAND camera_copy_3ds_test)
 
+# Verify how much of the picture the heat haze covers, what it fills, and how fast it rises
+add_executable(heat_haze_3ds_test heat_haze_3ds.cpp)
+set_property(TARGET heat_haze_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(heat_haze_3ds_test PRIVATE ../include)
+add_test(NAME heat_haze_3ds COMMAND heat_haze_3ds_test)
+
 add_executable(gamma_3ds_test gamma_3ds.cpp)
 target_compile_features(gamma_3ds_test PRIVATE cxx_std_98)
 target_include_directories(gamma_3ds_test PRIVATE ../source)

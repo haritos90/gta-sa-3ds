@@ -100,6 +100,7 @@ const long WORLD_PROGRAM_MAX = 2;
 const long VERTEX_PATH_MAX = 200;
 // Maximum grass fade distance in metres.
 const long GRASS_REACH_MAX = 300;
+const long HAZE_PATCHES_MAX = 180;
 const long TEX_REFUSE_MAX_MS = 600000;
 // Highest slot of the game's mission offset table.
 const long MISSION_MAX = 199;
@@ -174,7 +175,7 @@ const CommandName commandNames[] = {
     {"aspect", PORT3DS_SCRIPT_VIEW_ASPECT}, {"layout", PORT3DS_SCRIPT_HUD_LAYOUT},
     {"pause", PORT3DS_SCRIPT_PAUSE}, {"localight", PORT3DS_SCRIPT_LOCAL_LIGHT},
     {"localclear", PORT3DS_SCRIPT_LOCAL_CLEAR}, {"im2dlines", PORT3DS_SCRIPT_IM2D_LINES},
-    {"postfx", PORT3DS_SCRIPT_POST_FX}, {"camcopy", PORT3DS_SCRIPT_CAMERA_COPY},
+    {"postfx", PORT3DS_SCRIPT_POST_FX}, {"camcopy", PORT3DS_SCRIPT_CAMERA_COPY}, {"haze", PORT3DS_SCRIPT_HEAT_HAZE},
     {"vpath", PORT3DS_SCRIPT_VERTEX_PATH}, {"traffic", PORT3DS_SCRIPT_TRAFFIC},
     {"density", PORT3DS_SCRIPT_DENSITY}, {"fsprobe", PORT3DS_SCRIPT_FS_PROBE},
     {"heapfill", PORT3DS_SCRIPT_HEAP_FILL}, {"heapfree", PORT3DS_SCRIPT_HEAP_FREE},
@@ -734,6 +735,10 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
     }
     case PORT3DS_SCRIPT_FAR_LIST:
         if (count != 1 || !ParseNumber(fields[0], 0, 2, &value[0]))
+            return false;
+        break;
+    case PORT3DS_SCRIPT_HEAT_HAZE:
+        if (count != 1 || !ParseNumber(fields[0], -1, HAZE_PATCHES_MAX, &value[0]))
             return false;
         break;
     case PORT3DS_SCRIPT_DENSITY:

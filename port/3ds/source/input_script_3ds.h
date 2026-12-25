@@ -121,6 +121,8 @@ enum Port3dsScriptCommand
     // Scripted post-effect modes and camera-copy switch.
     PORT3DS_SCRIPT_POST_FX,
     PORT3DS_SCRIPT_CAMERA_COPY,
+    // haze COUNT: draw at most this many patches of heat haze (0..180), -1 restores the built-in numbers.
+    PORT3DS_SCRIPT_HEAT_HAZE,
     // fsprobe [COUNT]: probe open handle limits (default 24, max 128).
     PORT3DS_SCRIPT_FS_PROBE,
     // vfx <bloom|shadow|fraglight|stencil|matfx|gpuskin|shadows|ps2light> <0|1>: toggle runtime visual effects.

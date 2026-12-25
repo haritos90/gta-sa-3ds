@@ -31,6 +31,7 @@
 #endif
 #include "grass_3ds.h"
 #include "gyro_3ds.h"
+#include "heat_haze_3ds.h"
 #include "input_3ds.h"
 #include "input_script_3ds.h"
 #include "lines_rate_3ds.h"
@@ -5973,6 +5974,11 @@ void TestInputCommandUpdate()
             PortDiagEvent("test input", detail);
             break;
         }
+        case PORT3DS_SCRIPT_HEAT_HAZE:
+            PortHeatHazeSetPatches(step.args[0]);
+            snprintf(detail, sizeof(detail), "haze %d", step.args[0]);
+            PortDiagEvent("test input", detail);
+            break;
         case PORT3DS_SCRIPT_CAMERA_COPY: {
             PortRenderSetCameraCopy(step.args[0] != 0);
             testPostFxActive = true;

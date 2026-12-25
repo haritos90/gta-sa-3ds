@@ -1,0 +1,128 @@
+# Test input script: what the patches of the heat haze cost the graphics processor.
+# Console session: one start, no switch file. Settings: 2D, ADVANCED EFFECTS as shipped.
+# Use: emulator-run.py --until-control --hold 300 --hold-until 'clean exit' --input-script FILE
+# The list goes whole (parts 0), so gpu= in "counters snap:" is the frame's GPU time,
+# and post= in "counters fx class snap:" gives draws/triangles/screens of the haze and the filter.
+# Haze of hot weather at a desert at noon and on the Las Venturas Strip at 15:00: no patch, 28, 60,
+# 90 and 180 patches, and no patch again. It grows by game minutes, so the clock walks up to each time.
+# Haze behind four fires: no patch, 28 patches and the built-in rule, each twice.
+# gpu(N) minus the mean of the snaps without a patch is the time of N patches and of the
+# frame copy they show, which is not taken without a patch; the slope over N is the patches alone.
+0       name haze
+1       -
+10      parts 0
+11      fxmeter 1
+12      top2d 0
+13      traffic 0
+14      weather 17
+15      time 11:30
+16      warp -300 1500 0
+8016    time 11:38
+8116    time 11:39
+8216    time 11:40
+8316    time 11:41
+8416    time 11:42
+8516    time 11:43
+8616    time 11:44
+8716    time 11:45
+8816    time 11:46
+8916    time 11:47
+9016    time 11:48
+9116    time 11:49
+9216    time 11:50
+9316    time 11:51
+9416    time 11:52
+9516    time 11:53
+9616    time 11:54
+9716    time 11:55
+9816    time 11:56
+9916    time 11:57
+10016   time 11:58
+10116   time 11:59
+10216   time 12:00
+10316   haze 0
+11816   snap -
+15816   snap desert.none
+15826   haze 28
+17326   snap -
+21326   snap desert.28
+21336   haze 60
+22836   snap -
+26836   snap desert.60
+26846   haze 90
+28346   snap -
+32346   snap desert.90
+32356   haze 180
+33856   snap -
+37856   snap desert.180
+37866   haze 0
+39366   snap -
+43366   snap desert.none2
+43376   weather 11
+43377   time 14:30
+43378   warp 2030 1340 0
+51378   time 14:38
+51478   time 14:39
+51578   time 14:40
+51678   time 14:41
+51778   time 14:42
+51878   time 14:43
+51978   time 14:44
+52078   time 14:45
+52178   time 14:46
+52278   time 14:47
+52378   time 14:48
+52478   time 14:49
+52578   time 14:50
+52678   time 14:51
+52778   time 14:52
+52878   time 14:53
+52978   time 14:54
+53078   time 14:55
+53178   time 14:56
+53278   time 14:57
+53378   time 14:58
+53478   time 14:59
+53578   time 15:00
+53678   haze 0
+55178   snap -
+59178   snap strip.none
+59188   haze 28
+60688   snap -
+64688   snap strip.28
+64698   haze 60
+66198   snap -
+70198   snap strip.60
+70208   haze 90
+71708   snap -
+75708   snap strip.90
+75718   haze 180
+77218   snap -
+81218   snap strip.180
+81228   haze 0
+82728   snap -
+86728   snap strip.none2
+86738   weather 1
+86739   time 12:00
+86740   warp 2490 -1668 0 13
+94740   firetest corridor
+98740   haze 0
+100240  snap -
+104240  snap fire.none
+104250  haze 28
+105750  snap -
+109750  snap fire.28
+109760  haze -1
+111260  snap -
+115260  snap fire.built
+115270  haze 0
+116770  snap -
+120770  snap fire.none2
+120780  haze 28
+122280  snap -
+126280  snap fire.28b
+126290  haze -1
+127790  snap -
+131790  snap fire.built2
+131800  firetest clear
+132300  quit

@@ -4,6 +4,7 @@
 #include <3ds/gpu/enums.h>
 #include "command_parts_3ds.h"
 #include "fx_fill_3ds.h"
+#include "heat_haze_3ds.h"
 #include "paths_public_3ds.h"
 #include "raster_texels_3ds.h"
 #include "render_hooks_3ds.h"
@@ -1395,6 +1396,42 @@ void CPostEffects::HeatHazeFXInit()
     }
 }
 
+#ifdef PLATFORM_3DS
+#ifdef GTASA_3DS_TEST_HARNESS
+static Int32 s_heatHazePatches = -1;
+
+void PortHeatHazeSetPatches(int patches)
+{
+    s_heatHazePatches = patches;
+}
+#endif
+
+// Add one patch to the temp buffers, textured with the part of the frame copy it shows.
+static void StoreHeatHazePatch(const PortHeatHazePatch &patch, RwRaster *frontBuffer, Int32 intensity)
+{
+    static const RwImVertexIndex corners[6] = {0, 2, 1, 1, 2, 3};
+    const float rasterWidth = (float)RwRasterGetWidth(frontBuffer);
+    const float rasterHeight = (float)RwRasterGetHeight(frontBuffer);
+    for (Int32 i = 0; i < 4; i++)
+    {
+        RwIm2DVertex *vertex = &TempVertexBuffer.m_2d[TempBufferVerticesStored + i];
+        const float right = (float)(i & 1);
+        const float bottom = (float)(i >> 1);
+        RwIm2DVertexSetU(vertex, (patch.scanX + patch.scanWidth * right) / rasterWidth, 1.0f);
+        RwIm2DVertexSetV(vertex, (patch.scanY + patch.scanHeight * bottom) / rasterHeight, 1.0f);
+        RwIm2DVertexSetScreenX(vertex, patch.x + patch.width * right);
+        RwIm2DVertexSetScreenY(vertex, patch.y + patch.height * bottom);
+        RwIm2DVertexSetScreenZ(vertex, RwIm2DGetNearScreenZ());
+        RwIm2DVertexSetRecipCameraZ(vertex, 1.0f / RwCameraGetNearClipPlane(Scene.camera));
+        RwIm2DVertexSetIntRGBA(vertex, 255, 255, 255, intensity);
+    }
+    for (Int32 i = 0; i < 6; i++)
+        TempBufferRenderIndexList[TempBufferIndicesStored + i] = TempBufferVerticesStored + corners[i];
+    TempBufferVerticesStored += 4;
+    TempBufferIndicesStored += 6;
+}
+#endif
+
 // each haze particle is one quad in the temp buffers, 4 vertices and 6 indices, its corners the subscripts
 void CPostEffects::HeatHazeFX(float fIntensity, bool bAlphaMaskMode)
 {
@@ -1551,21 +1588,21 @@ void CPostEffects::HeatHazeFX(float fIntensity, bool bAlphaMaskMode)
         Int32 maxScanX = boundW > scanSizeX ? boundW - scanSizeX : 0;
         Int32 maxScanY = boundH > scanSizeY ? boundH - scanSizeY : 0;
 #ifdef PLATFORM_3DS
-        Int32 clipMinX = 0;
-        Int32 clipMinY = 0;
-        Int32 clipMaxX = boundW;
-        Int32 clipMaxY = boundH;
+        Int32 patches = hasHeatBounds ? NUM_HEAT_HAZE_PARTICLES : PORT_HEAT_HAZE_WEATHER_PATCHES;
+#ifdef GTASA_3DS_TEST_HARNESS
+        if (s_heatHazePatches >= 0)
+            patches = s_heatHazePatches;
+#endif
+        const float screenPixels = (float)(boundW * boundH);
+        PortHeatHazeArea area = {0.0f, 0.0f, (float)boundW, (float)boundH, screenPixels * NUM_HEAT_HAZE_PARTICLES};
         if (hasHeatBounds)
         {
-            const Int32 stereoPadX = PortRenderStereoActive() ? (boundW / 12) : 0;
-            clipMinX = (Int32)(heatMinX * (float)boundW) - stereoPadX;
-            clipMinY = (Int32)(heatMinY * (float)boundH);
-            clipMaxX = (Int32)(heatMaxX * (float)boundW) + 1 + stereoPadX;
-            clipMaxY = (Int32)(heatMaxY * (float)boundH) + 1;
-            if (clipMinX < 0)
-                clipMinX = 0;
-            if (clipMaxX > boundW)
-                clipMaxX = boundW;
+            const float stereoPadX = PortRenderStereoActive() ? boundW / 12.0f : 0.0f;
+            area.minX = MAX(0.0f, floorf(heatMinX * boundW - stereoPadX));
+            area.minY = MAX(0.0f, floorf(heatMinY * boundH));
+            area.maxX = MIN(area.maxX, ceilf(heatMaxX * boundW + stereoPadX));
+            area.maxY = MIN(area.maxY, ceilf(heatMaxY * boundH));
+            area.pixelsLeft = screenPixels * PORT_HEAT_HAZE_MASK_SCREENS;
         }
 #endif
 
@@ -1611,10 +1648,11 @@ void CPostEffects::HeatHazeFX(float fIntensity, bool bAlphaMaskMode)
                 scanY = 0;
             if (scanY > maxScanY)
                 scanY = maxScanY;
-            // Emit only shimmer quads intersecting the visible heat-haze particle bounds.
-            if (!hasHeatBounds || (renderX + renderSizeX > clipMinX && renderX < clipMaxX &&
-                                   renderY + renderSizeY > clipMinY && renderY < clipMaxY))
-#endif
+            PortHeatHazePatch patch = {(float)renderX,     (float)renderY,     (float)renderSizeX, (float)renderSizeY,
+                                       (float)scanX,       (float)scanY,       (float)scanSizeX,   (float)scanSizeY};
+            if (i < patches && PortHeatHazeTake(&patch, &area))
+                StoreHeatHazePatch(patch, pRasterFrontBuffer, intensity);
+#else
             {
                 u = (float)scanX / RwRasterGetWidth(pRasterFrontBuffer);
                 v = (float)scanY / RwRasterGetHeight(pRasterFrontBuffer);
@@ -1669,13 +1707,18 @@ void CPostEffects::HeatHazeFX(float fIntensity, bool bAlphaMaskMode)
                 TempBufferVerticesStored += 4;
                 TempBufferIndicesStored += 6;
             }
+#endif
 
             // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC moves each
             // particle up its hpS pixels a 25 fps frame times the frame's share of one, cut to whole pixels, so the
             // faster the frame rate, the more of the rise was cut off: the shimmer rose 6% slower at 30 fps, 10% at 60,
             // 16% at 140 and 27% at 300, and from some 425 fps on (every speed's share under a pixel) it stood still.
             // Here the fraction is carried to the next frame. At 25 fps (whole pixels) nothing changes
+#ifdef PLATFORM_3DS
+            float rise = PortHeatHazeRise(hpS[i], boundH, CTimer::GetTimeStep()) + hpYFraction[i];
+#else
             float rise = hpS[i] * (CTimer::GetTimeStep() * 0.5f) + hpYFraction[i];
+#endif
             Int32 wholeRise = (Int32)rise;
             hpYFraction[i] = rise - wholeRise;
             hpY[i] -= wholeRise;
