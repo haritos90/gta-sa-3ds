@@ -52,6 +52,7 @@ enum Status {
     ERR_VERSION,
     ERR_CHECKSUM,
     ERR_RANGE,
+    ERR_CANCELLED,
 };
 
 const char *StatusText(int status);
@@ -270,10 +271,15 @@ enum Encoder {
 };
 const char *EncoderName(int encoder);
 
+// Asked between blocks of pixels, since one dictionary can take a minute:
+// - may wait before it returns; false cancels the conversion
+typedef bool (*ConvertProceed)();
+
 // PICA200 tiled ETC1 or ETC1A4, memory row order
+// - false: cancelled, the output is not complete
 uint32_t EncodedBytes(bool alpha, unsigned width, unsigned height);
-void EncodeEtc(const uint8_t *rgba, unsigned width, unsigned height, bool alpha, uint8_t *output,
-               int encoder = ENCODER_MEDIUM);
+bool EncodeEtc(const uint8_t *rgba, unsigned width, unsigned height, bool alpha, uint8_t *output,
+               int encoder = ENCODER_MEDIUM, ConvertProceed proceed = NULL);
 void DecodeEtc(const uint8_t *data, unsigned width, unsigned height, bool alpha, uint8_t *rgba);
 
 // Decoded texture mipmap chain prepared for ETC1 block encoding:
@@ -286,15 +292,16 @@ struct PreparedTexture {
     size_t levelOffsets[MAX_LEVELS];
 };
 int PrepareTexture(const SourceTexture &texture, PreparedTexture *prepared);
-void EncodePrepared(const PreparedTexture &prepared, uint8_t *payload, int encoder);
+bool EncodePrepared(const PreparedTexture &prepared, uint8_t *payload, int encoder, ConvertProceed proceed = NULL);
 void FreePrepared(PreparedTexture *prepared);
 
 // One native texture: header plus payload
-int ConvertTexture(const SourceTexture &texture, Buffer *output, ConvertStats *stats, int encoder = ENCODER_MEDIUM);
+int ConvertTexture(const SourceTexture &texture, Buffer *output, ConvertStats *stats, int encoder = ENCODER_MEDIUM,
+                   ConvertProceed proceed = NULL);
 
 // A whole TXD chunk stream into a native one
 int ConvertDictionary(const uint8_t *data, size_t bytes, Buffer *output, unsigned *textures, ConvertStats *stats,
-                      int encoder = ENCODER_MEDIUM);
+                      int encoder = ENCODER_MEDIUM, ConvertProceed proceed = NULL);
 
 // Chunks and texture heads of a native dictionary
 // - finds the blank rest that a stopped copy leaves

@@ -76,7 +76,7 @@ inline uint32_t PortDecodedTexPoolDemand(uint32_t imageBytes, bool cacheActive)
     return (uint32_t)scaled;
 }
 
-// Return true when the pre-converted texture cache is open, active and complete.
-bool PortTexCacheIsActive();
+// Return true when the texture cache holds this loose dictionary, by its path below the data directory.
+bool PortTexCacheHoldsFile(const char *path);
 
 #endif

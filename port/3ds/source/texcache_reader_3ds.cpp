@@ -86,6 +86,8 @@ unsigned reportedLooseCount;
 // Loose dictionary stream handle and whether it retains mipmaps.
 RwStream *looseStream;
 bool looseMipmaps;
+// Stream of a game file whose dictionary the cache should hold but does not
+RwStream *missedStream;
 
 struct TxdBufferFrame {
     const void *buffer;
@@ -466,8 +468,25 @@ bool LoadTables()
     return true;
 }
 
-RwStream *OpenCachedTxd(const char *path)
+// Entry of a loose dictionary by its file and its path in the cache, or NULL and why not
+const TexCache::PackSlot *FindLooseEntry(const char *full, const char *relative, const char **problem)
 {
+    int index = FindSection(relative, TexCache::SECTION_LOOSE);
+    struct stat info;
+    if (index < 0)
+        *problem = "dictionary not in the cache";
+    else if (!PortStatPath(full, &info) || (uint64_t)info.st_size != sections[index].sourceBytes)
+        *problem = "stale entry";
+    else
+        *problem = TexCache::SlotProblem(&firstSlots[index], cacheDataBytes);
+    return *problem ? NULL : &firstSlots[index];
+}
+
+// Cache stream of a loose dictionary, or NULL
+// - missed: the cache should hold the dictionary, and its game file is read instead
+RwStream *OpenCachedTxd(const char *path, bool *missed)
+{
+    *missed = false;
     if (!LoadTables())
         return NULL;
     char full[384];
@@ -483,32 +502,31 @@ RwStream *OpenCachedTxd(const char *path)
     // Decode fonts.txd directly so font atlases keep lossless GPU_A8 and mipmaps.
     if (TexCache::IsExcludedSource(relative) || strcmp(relative, "models/fonts.txd") == 0)
         return NULL;
-    int index = FindSection(relative, TexCache::SECTION_LOOSE);
-    if (index < 0) {
-        LooseFallback(relative, "dictionary not in the cache");
-        return NULL;
-    }
-    struct stat info;
-    if (!PortStatPath(full, &info) || (uint64_t)info.st_size != sections[index].sourceBytes) {
-        LooseFallback(relative, "stale entry");
-        return NULL;
-    }
-    const TexCache::PackSlot &slot = firstSlots[index];
-    const char *problem = TexCache::SlotProblem(&slot, cacheDataBytes);
-    if (problem) {
+    *missed = true;
+    const char *problem = NULL;
+    const TexCache::PackSlot *slot = FindLooseEntry(full, relative, &problem);
+    if (!slot) {
         LooseFallback(relative, problem);
         return NULL;
     }
-    uint64_t offset = (uint64_t)slot.nativeSector * TexCache::SECTOR_BYTES;
+    uint64_t offset = (uint64_t)slot->nativeSector * TexCache::SECTOR_BYTES;
     RwStream *stream = OpenBufferedTxdStream(PortTexCachePath(), offset);
     if (!stream) {
         LooseFallback(relative, "cache open failed");
         return NULL;
     }
+    *missed = false;
     looseHits++;
     looseStream = stream;
     looseMipmaps = TexCache::LooseUsesMipmaps(relative);
     return stream;
+}
+
+// The cache is open and in use; entries it lacks still decode
+// - false for a copy that stopped early
+bool CacheActive()
+{
+    return LoadTables() && (!imageTried || cacheImage > 0) && !PortTexCacheCopiedBytes();
 }
 
 int FailTexture(const char *name, const char *reason)
@@ -621,7 +639,8 @@ bool PortTexCacheLeaveEntry(int txd, int *image, unsigned int *posn, unsigned in
 
 RwStream *PortTexCacheOpenArchive(const char *archive, unsigned int posn)
 {
-    return OpenBufferedTxdStream(archive, (uint64_t)posn * TexCache::SECTOR_BYTES);
+    missedStream = OpenBufferedTxdStream(archive, (uint64_t)posn * TexCache::SECTOR_BYTES);
+    return missedStream;
 }
 
 void PortTexCacheDirectoriesLoaded()
@@ -880,19 +899,41 @@ void PortTexCacheShutdown()
     haveEvictStall = false;
 }
 
-bool PortTexCacheIsActive()
+bool PortTexCacheMissed(RwStream *stream, const char *texture)
 {
-    if (tablesSuspended)
+    if (!CacheActive())
+        return true;
+    // Radar tiles and excluded sources decode on purpose, at full size
+    if (PORT_RADAR_UPSCALE_DEFAULT && PortIsRadarTileName(texture))
         return false;
-    if (!tablesTried)
-        LoadTables();
-    return sections != NULL && (!imageTried || cacheImage > 0) && !PortTexCacheCopiedBytes();
+    if (stream->type != rwSTREAMMEMORY)
+        return stream == missedStream;
+    if (!activeTxdBuffer || stream->Type.memory.memBlock != (const RwUInt8 *)activeTxdBuffer)
+        return false;
+    uint32_t image = activeTxdCdPosn >> CDSTREAM_IMAGE_SHIFT;
+    char path[64] = "";
+    if (image < MAX_CDIMAGES)
+        NormalizeSource(gCdImageNames[image], path, sizeof(path));
+    return !TexCache::IsExcludedSource(path);
+}
+
+bool PortTexCacheHoldsFile(const char *path)
+{
+    char full[256];
+    snprintf(full, sizeof(full), "%s%s", DATA_PREFIX, path);
+    const char *problem = NULL;
+    return CacheActive() && FindLooseEntry(full, path, &problem) != NULL;
 }
 
 RwStream *PortTexCacheOpenTxd(const char *path)
 {
-    RwStream *stream = OpenCachedTxd(path);
-    return stream ? stream : OpenBufferedTxdStream(path, 0);
+    bool missed = false;
+    RwStream *stream = OpenCachedTxd(path, &missed);
+    if (stream)
+        return stream;
+    stream = OpenBufferedTxdStream(path, 0);
+    missedStream = missed ? stream : NULL;
+    return stream;
 }
 
 int PortTexCacheReadTexture(RwStream *stream, unsigned int length, const void *head, unsigned int headBytes,

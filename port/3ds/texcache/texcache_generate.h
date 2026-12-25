@@ -5,6 +5,7 @@
 // - plans entries, keeps finished ones, fills the rest
 // - each entry is appended, flushed, then its slot written
 // - an interruption leaves a valid, resumable file
+// - a failed read or allocation leaves every existing file alone
 // - sources are opened read only
 // - the caller serialises Read and Commit across threads
 
@@ -59,10 +60,20 @@ struct GenerateSource {
     uint32_t itemCount;
 };
 
+enum GenerateState {
+    ITEM_OPEN = 0,
+    ITEM_DONE = 1,
+    // Given out by Next; left for a later launch without a Commit
+    ITEM_CLAIMED = 2,
+    // Waits for RetryPostponed
+    ITEM_POSTPONED = 3,
+};
+
 struct GenerateItem {
     PackSlot slot;
     uint32_t source;
     uint8_t action;
+    // GenerateState
     uint8_t done;
     // COPY: the old cache's record
     PackSlot copy;
@@ -91,6 +102,13 @@ public:
     // - without one: readdir, then a stat per file
     void SetLister(ListDirectory lister) { lister_ = lister; }
     void SetSkipReport(ReportSkipped skipped) { skipped_ = skipped; }
+    // Asked while Convert runs; false there cancels the entry
+    void SetProceed(ConvertProceed proceed) { proceed_ = proceed; }
+    // Give an unfinished file the cache's name, so that the game uses it:
+    // - copies go in first; then it holds all that the old cache can give
+    // - entries of an unfinished file for other sources are kept too
+    // - without this only a finished file takes the name
+    void SetPublishUnfinished(bool publish) { publish_ = publish; }
     // The host converter's sources under a game directory
     // - IMG archives, then models/ dictionaries by path
     // - excluded sources are left out
@@ -107,6 +125,7 @@ public:
     // - cachePath must not lie in a source directory
     // - readOnly: decides only, opens nothing for writing
     // - files whose header names another maker are never written
+    // - not OK: a file could not be read or written, and none lost an entry
     int Open(const char *cachePath, const char *temporaryPath, bool readOnly = false);
     int Target() const { return target_; }
     const char *TargetReason() const { return reason_; }
@@ -114,6 +133,7 @@ public:
     bool CacheUsable() const { return cacheUsable_; }
     // The cache file is the start of a copy that stopped
     // - its bytes: up to the last entry that is there
+    // - no longer once this maker's file has its lost entries cleared
     bool CopyStopped() const { return copyStopped_; }
     uint64_t CopiedBytes() const { return copiedBytes_; }
     // Finish removed this maker's leftover temporary file
@@ -134,12 +154,18 @@ public:
 
     // Next pending item, or false; one caller at a time
     bool Next(uint32_t *index);
+    // Set aside an item that found no memory beside the others in flight
+    void Postpone(uint32_t index);
+    // Open the items set aside again; false when there are none
+    bool RetryPostponed();
 
     // I/O: source bytes, or the old native bytes
+    // - not OK: only this item failed
     int Read(GenerateWork *work);
     // No I/O: conversion of the input
     void Convert(GenerateWork *work);
     // I/O: append, flush, then the slot
+    // - not OK: the file cannot be written
     int Commit(GenerateWork *work);
 
     // Closes files; renames a finished new file
@@ -154,14 +180,18 @@ private:
     bool AddSource(const GenerateSource &source);
     bool AddItem(const GenerateItem &item);
     bool LayoutMatches(const PackHeader &header, const uint8_t *tables, bool *rewriteSections);
-    bool ClassifyAgainst(FILE *file, uint64_t fileBytes, const PackHeader &header, const uint8_t *tables);
-    bool LoadCopySource(const char *path);
-    void FindCopy(GenerateItem *item);
+    void ClassifyAgainst(uint64_t fileBytes, const PackHeader &header, const uint8_t *tables);
+    int LoadCopySource(const char *path);
+    void FreeCopySource();
+    const PackSlot *FindCopy(const GenerateItem &item) const;
+    int CountCopies(const char *path, uint32_t *count);
     int CreateNew();
     int PrepareWrites();
+    bool WriteSections();
+    bool Replace();
+    int Publish();
     bool WriteAt(uint64_t offset, const void *data, size_t bytes);
     bool Sync();
-    bool LooseHash(uint32_t source, uint64_t *hash);
 
     int encoder_;
     uint16_t generator_;
@@ -175,6 +205,7 @@ private:
     uint32_t onlyCount_;
     ListDirectory lister_;
     ReportSkipped skipped_;
+    ConvertProceed proceed_;
 
     int target_;
     const char *reason_;
@@ -185,6 +216,11 @@ private:
     uint32_t appendSector_;
     bool clearCanonical_;
     bool rewriteSections_;
+    // Slots whose data is gone: cleared before new data takes its place
+    bool staleSlots_;
+    bool publish_;
+    // Copies that are not in the new file yet
+    uint32_t pendingCopies_;
     bool prepared_;
     // Complete at Open: Finish removes our temporary file
     bool removeTemporary_;
@@ -198,6 +234,8 @@ private:
     uint32_t pendingCount_;
     uint64_t pendingBytes_;
     uint32_t cursor_;
+    // The action Next looks for
+    uint8_t pass_;
 
     // The old cache, when entries are copied from it
     FILE *copyFile_;

@@ -1,4 +1,5 @@
 #include "texcache.h"
+#include "texcache_faults.h"
 #include "texcache_generate.h"
 
 #include "rg_etc1.h"
@@ -1200,6 +1201,389 @@ void TestOddSources()
     CHECK(UsedEntries(game, cache, &stopped) == (int)ARCHIVE_ENTRIES + 2 && !stopped);
 }
 
+const uint32_t ALL_ENTRIES = ARCHIVE_ENTRIES + 2;
+
+bool Exists(const std::string &path)
+{
+    struct stat info;
+    return stat(path.c_str(), &info) == 0;
+}
+
+void RemoveCache(const std::string &cache)
+{
+    remove(cache.c_str());
+    remove((cache + ".tmp").c_str());
+}
+
+// Entries of a file that the game would use
+uint32_t FileEntries(const std::string &path)
+{
+    Bytes file = ReadFile(path);
+    TexCache::PackHeader header;
+    if (file.empty() || TexCache::ReadHeader(&file[0], file.size(), &header) != TexCache::OK)
+        return 0;
+    uint32_t used = 0;
+    for (uint32_t i = 0; i < header.slotCount; i++) {
+        TexCache::PackSlot slot;
+        CHECK(TexCache::ReadSlot(&file[header.slotTableSector * TexCache::SECTOR_BYTES + i * TexCache::SLOT_BYTES],
+                                 &slot) == TexCache::OK);
+        if (TexCache::SlotProblem(&slot, file.size()))
+            continue;
+        CHECK(TexCache::CheckDictionary(&file[(size_t)slot.nativeSector * TexCache::SECTOR_BYTES],
+                                        slot.nativeSectors * TexCache::SECTOR_BYTES) == TexCache::OK);
+        used++;
+    }
+    return used;
+}
+
+struct RunResult {
+    int target;
+    uint32_t pending;
+    uint32_t copies;
+    uint32_t conversions;
+    bool stopped;
+};
+
+// One launch that handles at most limit entries
+// - released: as versions 1.0.0 and 1.0.1, whose unfinished file keeps the temporary name
+RunResult Launch(const std::string &game, const std::string &cache, uint32_t limit, bool released = false)
+{
+    RunResult result;
+    memset(&result, 0, sizeof(result));
+    TexCache::CacheGenerator generator(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+    generator.SetPublishUnfinished(!released);
+    CHECK(generator.Plan(game.c_str()));
+    CHECK(generator.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+    result.target = generator.Target();
+    result.pending = generator.PendingCount();
+    result.stopped = generator.CopyStopped();
+    TexCache::GenerateWork work;
+    for (uint32_t i = 0; i < limit && generator.Next(&work.index); i++) {
+        bool copy = generator.Item(work.index).action == TexCache::GENERATE_COPY;
+        // A rebuilt file first gets what the old one had
+        CHECK(!copy || !result.conversions || released);
+        result.copies += copy;
+        result.conversions += !copy;
+        CHECK(generator.Read(&work) == TexCache::OK);
+        generator.Convert(&work);
+        CHECK(work.status == TexCache::OK);
+        CHECK(generator.Commit(&work) == TexCache::OK);
+    }
+    CHECK(generator.Finish() == TexCache::OK);
+    return result;
+}
+
+const uint32_t NO_LIMIT = 0xffffffffu;
+
+// The game uses the finished part, and the next launch goes on from there
+void TestInterrupted()
+{
+    std::string game = MakeGame("interrupted");
+    std::string made = workDir + "/interrupted-made.cache", cache = workDir + "/interrupted.cache";
+    Generate(game, made, TexCache::GENERATOR_CONSOLE);
+    const Bytes whole = ReadFile(made);
+    for (uint32_t done = 1; done < ALL_ENTRIES; done++) {
+        for (int released = 0; released < 2; released++) {
+            RemoveCache(cache);
+            CHECK(Launch(game, cache, done, released != 0).conversions == done);
+            CHECK(Exists(cache) == !released && Exists(cache + ".tmp") == (released != 0));
+            // A launch that ends at once
+            RunResult next = Launch(game, cache, 0);
+            CHECK(next.pending == ALL_ENTRIES - done);
+            CHECK(Exists(cache) && !Exists(cache + ".tmp"));
+            CHECK(FileEntries(cache) == done);
+            next = Launch(game, cache, NO_LIMIT);
+            CHECK(next.target == TexCache::TARGET_IN_PLACE && !next.stopped);
+            CHECK(next.conversions == ALL_ENTRIES - done && !next.copies);
+            CHECK(ReadFile(cache) == whole);
+            CHECK(Launch(game, cache, NO_LIMIT).target == TexCache::TARGET_COMPLETE);
+        }
+    }
+
+    // Nothing finished: no empty file takes the cache's name
+    RemoveCache(cache);
+    Launch(game, cache, 0);
+    CHECK(!Exists(cache));
+    CHECK(Launch(game, cache, NO_LIMIT).conversions == ALL_ENTRIES);
+    CHECK(ReadFile(cache) == whole);
+}
+
+// The power goes: the file as it is on the card after a commit
+void TestPowerLoss()
+{
+    std::string game = MakeGame("power");
+    std::string cache = workDir + "/power.cache", left = workDir + "/power-left.cache";
+    RemoveCache(cache);
+    TexCache::CacheGenerator generator(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+    generator.SetPublishUnfinished(true);
+    CHECK(generator.Plan(game.c_str()));
+    CHECK(generator.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+    TexCache::GenerateWork work;
+    for (uint32_t done = 1; generator.Next(&work.index); done++) {
+        CHECK(generator.Read(&work) == TexCache::OK);
+        generator.Convert(&work);
+        CHECK(generator.Commit(&work) == TexCache::OK);
+        CHECK(Exists(cache) && !Exists(cache + ".tmp"));
+        CHECK(FileEntries(cache) == done);
+        WriteFile(left, ReadFile(cache));
+        CHECK(Launch(game, left, NO_LIMIT).conversions == ALL_ENTRIES - done);
+        CHECK(Launch(game, left, NO_LIMIT).target == TexCache::TARGET_COMPLETE);
+    }
+}
+
+// Added and removed dictionaries keep the finished entries
+void TestChangedSources()
+{
+    std::string game = MakeGame("changed");
+    std::string cache = workDir + "/changed.cache", extra = game + "/models/extra.txd";
+    remove(extra.c_str());
+
+    for (uint32_t done = 1; done <= ALL_ENTRIES; done++)
+        for (int released = 0; released < 2; released++) {
+            RemoveCache(cache);
+            Launch(game, cache, done, released != 0);
+            WriteFile(extra, BuildTxd(SampleStructs()));
+            // Stopped among the copies: the old file stays in use
+            RunResult next = Launch(game, cache, done / 2);
+            CHECK(next.copies == done / 2 && !next.conversions);
+            CHECK(FileEntries(cache) == done);
+            next = Launch(game, cache, NO_LIMIT);
+            CHECK(next.copies == done - done / 2 && next.conversions == ALL_ENTRIES + 1 - done);
+            CHECK(FileEntries(cache) == ALL_ENTRIES + 1 && !Exists(cache + ".tmp"));
+            remove(extra.c_str());
+            next = Launch(game, cache, NO_LIMIT);
+            CHECK(next.copies == ALL_ENTRIES && !next.conversions);
+            CHECK(FileEntries(cache) == ALL_ENTRIES);
+        }
+
+    // All copies done, then stopped: the new file is in use and is filled in place
+    WriteFile(extra, BuildTxd(SampleStructs()));
+    RunResult next = Launch(game, cache, ALL_ENTRIES);
+    CHECK(next.copies == ALL_ENTRIES && FileEntries(cache) == ALL_ENTRIES && !Exists(cache + ".tmp"));
+    next = Launch(game, cache, NO_LIMIT);
+    CHECK(next.target == TexCache::TARGET_IN_PLACE && next.conversions == 1);
+
+    // Another size inside the same sector: only this entry, also when that launch is stopped
+    Bytes longer = BuildTxd(SampleStructs());
+    longer.resize(longer.size() + 4);
+    WriteFile(extra, longer);
+    WriteFile(game + "/models/hud.txd", longer);
+    CHECK(Launch(game, cache, 1).pending == 2);
+    CHECK(Launch(game, cache, NO_LIMIT).conversions == 1);
+    CHECK(Launch(game, cache, NO_LIMIT).target == TexCache::TARGET_COMPLETE);
+    remove(extra.c_str());
+}
+
+unsigned faultCountdown;
+
+bool FailOnce(size_t)
+{
+    return faultCountdown && --faultCountdown == 0;
+}
+
+// Fails the first read of a launch, then the second and so on, and the same for allocations
+// - missing: entries of all that are not finished
+void CheckFaults(const std::string &game, const std::string &cache, uint32_t missing, uint32_t all)
+{
+    const Bytes oldCache = Exists(cache) ? ReadFile(cache) : Bytes();
+    const Bytes oldTemporary = Exists(cache + ".tmp") ? ReadFile(cache + ".tmp") : Bytes();
+    for (int memory = 0; memory < 2; memory++) {
+        unsigned failed = 0;
+        for (unsigned fault = 1;; fault++) {
+            RemoveCache(cache);
+            if (!oldCache.empty())
+                WriteFile(cache, oldCache);
+            if (!oldTemporary.empty())
+                WriteFile(cache + ".tmp", oldTemporary);
+            {
+                TexCache::CacheGenerator generator(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+                generator.SetPublishUnfinished(true);
+                faultCountdown = fault;
+                (memory ? texCacheMemoryFault : texCacheReadFault) = FailOnce;
+                failed += !generator.Plan(game.c_str()) ||
+                          generator.Open(cache.c_str(), (cache + ".tmp").c_str()) != TexCache::OK;
+                texCacheMemoryFault = texCacheReadFault = NULL;
+            }
+            // Every entry that was finished is still there
+            RunResult next = Launch(game, cache, NO_LIMIT);
+            CHECK(next.conversions == missing);
+            CHECK(FileEntries(cache) == all);
+            if (faultCountdown)
+                break;
+        }
+        faultCountdown = 0;
+        CHECK(failed > 2);
+    }
+}
+
+void TestFailedReads()
+{
+    std::string game = MakeGame("faults");
+    std::string cache = workDir + "/faults.cache", extra = game + "/models/extra.txd";
+    remove(extra.c_str());
+
+    // Unfinished, as the released versions and as this one leave it
+    for (int released = 0; released < 2; released++) {
+        RemoveCache(cache);
+        Launch(game, cache, 4, released != 0);
+        CheckFaults(game, cache, ALL_ENTRIES - 4, ALL_ENTRIES);
+        // With other sources since then
+        RemoveCache(cache);
+        Launch(game, cache, 4, released != 0);
+        WriteFile(extra, BuildTxd(SampleStructs()));
+        CheckFaults(game, cache, ALL_ENTRIES + 1 - 4, ALL_ENTRIES + 1);
+        remove(extra.c_str());
+    }
+
+    // A finished cache, then other sources, stopped among the copies
+    RemoveCache(cache);
+    Launch(game, cache, NO_LIMIT);
+    WriteFile(extra, BuildTxd(SampleStructs()));
+    CheckFaults(game, cache, 1, ALL_ENTRIES + 1);
+    RemoveCache(cache);
+    remove(extra.c_str());
+    Launch(game, cache, NO_LIMIT);
+    WriteFile(extra, BuildTxd(SampleStructs()));
+    Launch(game, cache, 3);
+    CHECK(Exists(cache) && Exists(cache + ".tmp"));
+    CheckFaults(game, cache, 1, ALL_ENTRIES + 1);
+    remove(extra.c_str());
+}
+
+// An old entry that cannot be read is converted again
+void TestFailedCopy()
+{
+    std::string game = MakeGame("copy");
+    std::string cache = workDir + "/copy.cache", extra = game + "/models/extra.txd";
+    remove(extra.c_str());
+    RemoveCache(cache);
+    Launch(game, cache, NO_LIMIT);
+    WriteFile(extra, BuildTxd(SampleStructs()));
+    TexCache::CacheGenerator generator(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+    generator.SetPublishUnfinished(true);
+    CHECK(generator.Plan(game.c_str()));
+    CHECK(generator.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+    TexCache::GenerateWork work;
+    unsigned handled = 0;
+    for (; generator.Next(&work.index); handled++) {
+        faultCountdown = handled ? 0 : 1;
+        texCacheReadFault = FailOnce;
+        CHECK(generator.Read(&work) == TexCache::OK);
+        texCacheReadFault = NULL;
+        generator.Convert(&work);
+        CHECK((work.status == TexCache::STATUS_RETRY) == !handled);
+        CHECK(generator.Commit(&work) == TexCache::OK);
+    }
+    CHECK(handled == ALL_ENTRIES + 2);
+    CHECK(generator.Finish() == TexCache::OK);
+    CHECK(FileEntries(cache) == ALL_ENTRIES + 1);
+    remove(extra.c_str());
+}
+
+// Lists models/ with a folder that cannot be opened
+bool ListWithLostFolder(const char *path, TexCache::ListAdd add, void *context)
+{
+    size_t length = strlen(path);
+    if (length < 7 || strcmp(path + length - 7, "/models") != 0)
+        return false;
+    return add(context, "gta3.img", false, 1) && add(context, "hud.txd", false, 1) && add(context, "lost", true, 0);
+}
+
+void TestLostFolder()
+{
+    std::string game = MakeGame("lost");
+    TexCache::CacheGenerator plan(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+    plan.SetLister(ListWithLostFolder);
+    CHECK(!plan.Plan(game.c_str()));
+
+    // A game without loose dictionaries is no error
+    std::string bare = workDir + "/bare";
+    MakeDirectory(bare);
+    TexCache::CacheGenerator none(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+    CHECK(none.Plan(bare.c_str()) && none.SourceCount() == 0);
+}
+
+// This console's own file, copied only in part, is completed
+void TestStoppedOwnCopy()
+{
+    std::string game = MakeGame("own");
+    std::string made = workDir + "/own-made.cache", copied = workDir + "/own.cache";
+    Generate(game, made, TexCache::GENERATOR_CONSOLE);
+    const Bytes whole = ReadFile(made);
+    TexCache::PackHeader header;
+    CHECK(TexCache::ReadHeader(&whole[0], whole.size(), &header) == TexCache::OK);
+    const uint32_t data = header.dataSector * TexCache::SECTOR_BYTES;
+    const uint32_t entry = (uint32_t)(whole.size() - data) / ALL_ENTRIES;
+    for (uint32_t kept = 0; kept < ALL_ENTRIES; kept++)
+        for (int reserved = 0; reserved < 2; reserved++) {
+            RemoveCache(copied);
+            Bytes cut(whole.begin(), whole.begin() + data + kept * entry + 700);
+            if (reserved)
+                cut.resize(whole.size());
+            WriteFile(copied, cut);
+            RunResult next = Launch(game, copied, 0);
+            CHECK(next.target == TexCache::TARGET_IN_PLACE && next.stopped && next.pending == ALL_ENTRIES - kept);
+            // One entry later the lost ones are marked, and none points at other data
+            next = Launch(game, copied, 1);
+            CHECK(next.pending == ALL_ENTRIES - kept);
+            CHECK(FileEntries(copied) == kept + 1);
+            next = Launch(game, copied, NO_LIMIT);
+            CHECK(!next.stopped && next.conversions == ALL_ENTRIES - kept - 1);
+            CHECK(ReadFile(copied) == whole);
+        }
+}
+
+unsigned proceedCalls, proceedLimit;
+
+bool ProceedToLimit()
+{
+    return ++proceedCalls < proceedLimit;
+}
+
+// A cancelled entry is neither stored nor marked, and its slot stays open
+void TestCancel()
+{
+    std::string game = MakeGame("cancel");
+    std::string cache = workDir + "/cancel.cache";
+    RemoveCache(cache);
+    Bytes txd = BuildTxd(SampleStructs());
+    TexCache::Buffer whole, cut;
+    unsigned textures = 0;
+    proceedCalls = 0;
+    proceedLimit = 0xffffffffu;
+    CHECK(TexCache::ConvertDictionary(&txd[0], txd.size(), &whole, &textures, NULL, TexCache::ENCODER_MEDIUM,
+                                      ProceedToLimit) == TexCache::OK);
+    const unsigned calls = proceedCalls;
+    CHECK(calls > 2);
+    for (unsigned limit = 1; limit <= calls; limit++) {
+        proceedCalls = 0;
+        proceedLimit = limit;
+        cut.Clear();
+        CHECK(TexCache::ConvertDictionary(&txd[0], txd.size(), &cut, &textures, NULL, TexCache::ENCODER_MEDIUM,
+                                          ProceedToLimit) == TexCache::ERR_CANCELLED);
+        CHECK(proceedCalls == limit);
+    }
+
+    TexCache::CacheGenerator generator(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+    generator.SetPublishUnfinished(true);
+    generator.SetProceed(ProceedToLimit);
+    CHECK(generator.Plan(game.c_str()));
+    CHECK(generator.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+    TexCache::GenerateWork work;
+    proceedCalls = 0;
+    proceedLimit = 2 * calls + 1;
+    for (int i = 0; i < 3; i++) {
+        CHECK(generator.Next(&work.index));
+        CHECK(generator.Read(&work) == TexCache::OK);
+        generator.Convert(&work);
+        CHECK(work.status == (i < 2 ? TexCache::OK : TexCache::ERR_CANCELLED));
+        CHECK(generator.Commit(&work) == work.status);
+    }
+    CHECK(generator.Finish() == TexCache::OK);
+    CHECK(FileEntries(cache) == 2);
+    CHECK(Launch(game, cache, NO_LIMIT).conversions == ALL_ENTRIES - 2);
+}
+
 }  // namespace
 
 int main(int argc, char **argv)
@@ -1225,6 +1609,14 @@ int main(int argc, char **argv)
     TestCheckDictionary();
     TestStoppedCopy();
     TestOddSources();
+    TestInterrupted();
+    TestPowerLoss();
+    TestChangedSources();
+    TestFailedReads();
+    TestFailedCopy();
+    TestLostFolder();
+    TestStoppedOwnCopy();
+    TestCancel();
     if (failures) {
         fprintf(stderr, "%d texcache check(s) failed\n", failures);
         return 1;

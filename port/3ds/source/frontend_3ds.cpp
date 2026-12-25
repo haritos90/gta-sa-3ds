@@ -452,10 +452,11 @@ bool ReleaseFrontendDeferred(void *)
 }
 
 // Reserve texture-pool and contiguous linear headroom before loading loose frontend TXDs.
-void ReserveFrontendTextureSpace(size_t bytes, size_t maxTextureBytes)
+// - a dictionary that the cache lacks is decoded and takes four times the space
+void ReserveFrontendTextureSpace(const char *path, size_t bytes, size_t maxTextureBytes)
 {
-    bool cacheActive = PortTexCacheIsActive();
-    size_t demand = PortDecodedTexPoolDemand((uint32_t)bytes, cacheActive);
+    bool cached = PortTexCacheHoldsFile(path);
+    size_t demand = PortDecodedTexPoolDemand((uint32_t)bytes, cached);
     size_t needed = demand + GTASA_3DS_TEXTURE_POOL_RESERVE;
     bool evicted = false;
     while (PortMemoryTexturePoolFree() < needed)
@@ -467,7 +468,7 @@ void ReserveFrontendTextureSpace(size_t bytes, size_t maxTextureBytes)
     if (evicted)
         PortRenderReleaseDeferred();
 
-    size_t probeBytes = cacheActive ? maxTextureBytes : maxTextureBytes * 4;
+    size_t probeBytes = cached ? maxTextureBytes : maxTextureBytes * 4;
     PortMemoryRecoverLinearSpace(needed, probeBytes, EvictFrontendModel, ReleaseFrontendDeferred, NULL);
 }
 
@@ -2036,16 +2037,16 @@ void PortFrontendReserveTxdSpace(PortFrontendTxdKind kind)
     switch (kind)
     {
     case PORT_FRONTEND_TXD_1:
-        ReserveFrontendTextureSpace(FRONTEND1_TXD_SIZE, kFrontend1ProbeBytes);
+        ReserveFrontendTextureSpace("models/fronten1.txd", FRONTEND1_TXD_SIZE, kFrontend1ProbeBytes);
         break;
     case PORT_FRONTEND_TXD_PC:
-        ReserveFrontendTextureSpace(FRONTEND_PC_TXD_SIZE, FRONTEND_PC_TXD_SIZE);
+        ReserveFrontendTextureSpace("models/fronten_pc.txd", FRONTEND_PC_TXD_SIZE, FRONTEND_PC_TXD_SIZE);
         break;
     case PORT_FRONTEND_TXD_2:
-        ReserveFrontendTextureSpace(kFrontend2PoolBytes, kFrontend2ProbeBytes);
+        ReserveFrontendTextureSpace("models/fronten2.txd", kFrontend2PoolBytes, kFrontend2ProbeBytes);
         break;
     case PORT_FRONTEND_TXD_3:
-        ReserveFrontendTextureSpace(kFrontend3PoolBytes, kFrontend2ProbeBytes);
+        ReserveFrontendTextureSpace("models/fronten3.txd", kFrontend3PoolBytes, kFrontend2ProbeBytes);
         break;
     }
 }
