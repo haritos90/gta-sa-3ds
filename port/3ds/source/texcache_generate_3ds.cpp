@@ -2,6 +2,8 @@
 // - before the game: plan, keep finished entries, fill the rest
 // - one I/O thread reads and commits; workers only encode
 // - the main thread draws progress and watches for exit
+// - a dictionary that fails is left out until the next launch
+// - an unfinished cache is used by the game and continued at the next launch
 
 #include "texcache_generate.h"
 
@@ -71,6 +73,12 @@ enum WorkState {
     WORK_COMMITTING,
 };
 
+// A dictionary left out of this run, for the log
+struct SkippedWork {
+    uint32_t index;
+    int status;
+};
+
 struct WorkSlot {
     int state;
     uint64_t sourceBytes;
@@ -110,12 +118,17 @@ CondVar changed;
 CondVar idle;
 WorkSlot slots[WORK_SLOTS];
 bool readDone;
+// Entries that found no memory are tried once more, one at a time
+bool readAlone;
 volatile bool stopRequested;
-bool suspendRequested;
+volatile bool suspendRequested;
 bool ioBusy;
 int workersBusy;
 volatile bool generationActive;
-int failure;
+// The cache cannot be written: the run ends
+volatile int failure;
+unsigned skippedCount;
+SkippedWork skippedWork[MAX_SKIP_REPORTS];
 Progress progress;
 Runner ioThread;
 Runner workers[WORKERS];
@@ -123,6 +136,21 @@ int testMode = -1;
 unsigned skippedSources;
 // Usable bytes of a cache whose copy stopped, else 0
 uint64_t copiedBytes;
+#ifdef GTASA_3DS_TEST_HARNESS
+// Entries after which a test run stops as the player would, 0: none
+unsigned testStopAfter;
+#endif
+
+// Keeps the console awake with the lid closed, since sleep would stop the conversion
+struct SleepHold {
+    SleepHold() { aptSetSleepAllowed(false); }
+    ~SleepHold() { aptSetSleepAllowed(true); }
+};
+
+bool Stopping()
+{
+    return __atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE) || __atomic_load_n(&failure, __ATOMIC_ACQUIRE);
+}
 
 void ResetSlots()
 {
@@ -198,17 +226,42 @@ void Account(const WorkSlot &slot)
     progress.cacheBytes += (uint64_t)item.slot.nativeSectors * TexCache::SECTOR_BYTES;
 }
 
+// Under the lock: a slot whose entry could not be read or converted
+// - out of memory: again when nothing else is in flight
+void LeaveOut(WorkSlot *slot, int status)
+{
+    if (status == TexCache::ERR_MEMORY && !readAlone) {
+        generator->Postpone(slot->work.index);
+    } else if (status != TexCache::ERR_CANCELLED) {
+        if (skippedCount < MAX_SKIP_REPORTS) {
+            skippedWork[skippedCount].index = slot->work.index;
+            skippedWork[skippedCount].status = status;
+        }
+        skippedCount++;
+    }
+    slot->work.input.Release();
+    slot->work.native.Release();
+    slot->state = WORK_FREE;
+}
+
 // Reads ahead and commits; the only caller of Next, Read, Commit
+// - a stop still commits what the workers have finished
 void IoMain(void *)
 {
     LightLock_Lock(&lock);
-    while (!__atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE) && !failure) {
-        if (suspendRequested) {
+    while (!failure) {
+        bool stopping = Stopping();
+        if (suspendRequested && !stopping) {
             CondVar_Wait(&changed, &lock);
             continue;
         }
         // Commits first: they free a slot
         int i = FindSlot(WORK_CONVERTED);
+        if (i >= 0 && (slots[i].work.status == TexCache::ERR_MEMORY ||
+                       slots[i].work.status == TexCache::ERR_CANCELLED)) {
+            LeaveOut(&slots[i], slots[i].work.status);
+            continue;
+        }
         if (i >= 0) {
             WorkSlot &slot = slots[i];
             slot.state = WORK_COMMITTING;
@@ -223,7 +276,7 @@ void IoMain(void *)
             ioBusy = false;
             progress.writeTicks += ticks;
             if (status != TexCache::OK)
-                failure = status;
+                __atomic_store_n(&failure, status, __ATOMIC_RELEASE);
             else if (slot.work.status == TexCache::STATUS_RETRY)
                 readDone = false;
             else
@@ -233,7 +286,13 @@ void IoMain(void *)
             CondVar_Broadcast(&idle);
             continue;
         }
-        i = readDone ? -1 : FindSlot(WORK_FREE);
+        if (stopping) {
+            if (FindSlot(WORK_CONVERTING) < 0)
+                break;
+            CondVar_Wait(&changed, &lock);
+            continue;
+        }
+        i = readDone || (readAlone && InFlight()) ? -1 : FindSlot(WORK_FREE);
         if (i >= 0) {
             WorkSlot &slot = slots[i];
             uint32_t index = 0;
@@ -253,15 +312,21 @@ void IoMain(void *)
             ioBusy = false;
             progress.readTicks += ticks;
             slot.sourceBytes = slot.work.input.Size();
-            slot.state = status == TexCache::OK ? WORK_READY : WORK_FREE;
-            if (status != TexCache::OK)
-                failure = status;
+            if (status == TexCache::OK)
+                slot.state = WORK_READY;
+            else
+                LeaveOut(&slot, status);
             CondVar_Broadcast(&changed);
             CondVar_Broadcast(&idle);
             continue;
         }
-        if (readDone && !InFlight())
-            break;
+        if (readDone && !InFlight()) {
+            if (readAlone || !generator->RetryPostponed())
+                break;
+            readAlone = true;
+            readDone = false;
+            continue;
+        }
         u64 start = svcGetSystemTick();
         CondVar_Wait(&changed, &lock);
         progress.ioWaitTicks += svcGetSystemTick() - start;
@@ -273,6 +338,23 @@ void IoMain(void *)
     LightLock_Unlock(&lock);
 }
 
+// Called by a worker inside a dictionary, which can take a minute:
+// - waits there while the console shows the HOME Menu
+// - false: the player stops, or the cache cannot be written
+bool ProceedConverting()
+{
+    if (__atomic_load_n(&suspendRequested, __ATOMIC_ACQUIRE)) {
+        LightLock_Lock(&lock);
+        if (--workersBusy == 0)
+            CondVar_Broadcast(&idle);
+        while (suspendRequested && !Stopping())
+            CondVar_Wait(&changed, &lock);
+        workersBusy++;
+        LightLock_Unlock(&lock);
+    }
+    return !Stopping();
+}
+
 // Converts read entries; no file access
 void WorkerMain(void *argument)
 {
@@ -280,8 +362,7 @@ void WorkerMain(void *argument)
     Runner &self = workers[index];
     LightLock_Lock(&lock);
     // The I/O thread may requeue until it ends
-    while (!__atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE) && !failure &&
-           !__atomic_load_n(&ioThread.finished, __ATOMIC_ACQUIRE)) {
+    while (!Stopping() && !__atomic_load_n(&ioThread.finished, __ATOMIC_ACQUIRE)) {
         if (suspendRequested) {
             CondVar_Wait(&changed, &lock);
             continue;
@@ -602,6 +683,7 @@ bool ListWithSizes(const char *path, TexCache::ListAdd add, void *context)
 }
 
 // Test switch content: one source path a line
+// - stop=N ends the run after N dictionaries, and the game starts
 void ReadTestSources(TexCache::CacheGenerator *plan)
 {
     FILE *file = fopen(TEST_MARKER, "rb");
@@ -612,6 +694,10 @@ void ReadTestSources(TexCache::CacheGenerator *plan)
             line[--length] = '\0';
         if (!length)
             continue;
+#ifdef GTASA_3DS_TEST_HARNESS
+        if (sscanf(line, "stop=%u", &testStopAfter) == 1)
+            continue;
+#endif
         snprintf(detail, sizeof(detail), "texcache test source %s%s", line, plan->Only(line) ? "" : " not kept");
         PortDiagEvent("test switch", detail);
     }
@@ -690,6 +776,36 @@ void ReportSkippedSource(const char *path, const char *reason)
     }
 }
 
+// Closes the files and drops the plan
+// - the reader stays within the copied part of a cache until its lost entries are cleared
+int FinishPlan()
+{
+    int status = generator->Finish();
+    copiedBytes = generator->CopyStopped() ? generator->CopiedBytes() : 0;
+    delete generator;
+    generator = NULL;
+    return status;
+}
+
+// Logs the dictionaries left out since the last call; returns their count
+unsigned ReportSkippedWork(const TexCache::CacheGenerator &plan, unsigned reported)
+{
+    LightLock_Lock(&lock);
+    unsigned count = skippedCount;
+    LightLock_Unlock(&lock);
+    for (; reported < count; reported++) {
+        if (reported >= MAX_SKIP_REPORTS)
+            return count;
+        const SkippedWork &work = skippedWork[reported];
+        const TexCache::GenerateItem &item = plan.Item(work.index);
+        char detail[360];
+        snprintf(detail, sizeof(detail), "%s %.*s: %s; tried again at the next launch", plan.Source(item.source).path,
+                 (int)sizeof(item.slot.name), item.slot.name, TexCache::StatusText(work.status));
+        Report("texcache dictionary skipped", detail);
+    }
+    return count;
+}
+
 }  // namespace
 
 const char *PortTexCachePath()
@@ -728,6 +844,8 @@ PortTexCachePlanResult PortTexCachePlan()
         ReadTestSources(&plan);
     plan.SetLister(ListWithSizes);
     plan.SetSkipReport(ReportSkippedSource);
+    plan.SetProceed(ProceedConverting);
+    plan.SetPublishUnfinished(true);
     char detail[360];
     listArchiveOpen = R_SUCCEEDED(FSUSER_OpenArchive(&listArchive, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, "")));
     bool planned = plan.Plan(DATA_DIRECTORY);
@@ -736,7 +854,7 @@ PortTexCachePlanResult PortTexCachePlan()
     listArchiveOpen = false;
     u64 openStart = osGetTime();
     if (!planned) {
-        Report("texcache generate", "sources unreadable; the game decodes textures");
+        Report("texcache generate", "sources unreadable; the cache stays as it is");
         delete generator;
         generator = NULL;
         return PORT_TEXCACHE_DONE;
@@ -744,14 +862,13 @@ PortTexCachePlanResult PortTexCachePlan()
     int status = plan.Open(test ? TEST_CACHE_PATH : CACHE_PATH, test ? TEST_TEMPORARY_PATH : TEMPORARY_PATH);
     u64 planMs = openStart - planStart, openMs = osGetTime() - openStart;
     if (status != TexCache::OK) {
-        snprintf(detail, sizeof(detail), "cache unwritable: %s; the game decodes textures",
-                 TexCache::StatusText(status));
+        snprintf(detail, sizeof(detail), "cache not opened: %s; it stays as it is", TexCache::StatusText(status));
         Report("texcache generate", detail);
         delete generator;
         generator = NULL;
         return PORT_TEXCACHE_DONE;
     }
-    // This console fills its own file, so only another maker's stays incomplete
+    // This console completes its own file, so only another maker's needs a new copy
     if (plan.CopyStopped() && plan.Target() == TexCache::TARGET_FOREIGN)
         copiedBytes = plan.CopiedBytes();
     static const char *const targets[] = {"complete", "fill in place", "new file", "left as is"};
@@ -766,9 +883,7 @@ PortTexCachePlanResult PortTexCachePlan()
         if (plan.CacheUsable() && !copiedBytes) {
             // The reader uses its current entries
             PortDiagEvent("texcache plan", detail);
-            plan.Finish();
-            delete generator;
-            generator = NULL;
+            FinishPlan();
             return PORT_TEXCACHE_DONE;
         }
         Report("texcache plan", detail);
@@ -803,9 +918,7 @@ bool PortTexCacheRun()
         bool play = copiedBytes ? ShowIncomplete(PortTexCachePath())
                                 : ShowForeign(plan.ForeignPath(), plan.TargetReason());
         PortProgressScreenEnd();
-        plan.Finish();
-        delete generator;
-        generator = NULL;
+        FinishPlan();
         if (!play)
             PortDiagEvent("exit requested", "Home");
         return play;
@@ -828,14 +941,13 @@ bool PortTexCacheRun()
         PortProgressScreenBegin(true);
         bool play = ShowNoSpace(needed, available);
         PortProgressScreenEnd();
-        plan.Finish();
-        delete generator;
-        generator = NULL;
+        FinishPlan();
         if (!play)
             PortDiagEvent("exit requested", "Home");
         return play;
     }
 
+    SleepHold sleepHold;
     PortProgressScreenBegin(true);
 
     LightLock_Init(&lock);
@@ -844,8 +956,10 @@ bool PortTexCacheRun()
     ResetSlots();
     memset(&progress, 0, sizeof(progress));
     readDone = false;
+    readAlone = false;
+    skippedCount = 0;
     __atomic_store_n(&stopRequested, false, __ATOMIC_RELEASE);
-    suspendRequested = false;
+    __atomic_store_n(&suspendRequested, false, __ATOMIC_RELEASE);
     ioBusy = false;
     workersBusy = 0;
     __atomic_store_n(&generationActive, false, __ATOMIC_RELEASE);
@@ -890,11 +1004,11 @@ bool PortTexCacheRun()
     bool core1LimitSet = false;
     if (!exitRequested) {
         LightLock_Lock(&lock);
-        suspendRequested = PortSuspendActive() && !PortSuspendExiting();
+        __atomic_store_n(&suspendRequested, PortSuspendActive() && !PortSuspendExiting(), __ATOMIC_RELEASE);
         started = StartThreads(cores, sizeof(cores), &core1Limit, &core1LimitSet);
         if (!started) {
             __atomic_store_n(&stopRequested, true, __ATOMIC_RELEASE);
-            suspendRequested = false;
+            __atomic_store_n(&suspendRequested, false, __ATOMIC_RELEASE);
             CondVar_Broadcast(&changed);
         } else {
             __atomic_store_n(&generationActive, true, __ATOMIC_RELEASE);
@@ -918,7 +1032,8 @@ bool PortTexCacheRun()
         Report("texcache generate", started ? detail : "threads not started; the game decodes textures");
     }
     u64 loggedMs = startMs;
-    unsigned minute = 0;
+    unsigned minute = 0, skipsReported = 0;
+    bool stoppedEarly = false;
     Progress now = progress;
     if (started && !exitRequested) {
         rates = ComputeRates(now, totals, startMs);
@@ -935,6 +1050,13 @@ bool PortTexCacheRun()
         LightLock_Lock(&lock);
         now = progress;
         LightLock_Unlock(&lock);
+#ifdef GTASA_3DS_TEST_HARNESS
+        if (testStopAfter && now.dictionaries >= testStopAfter) {
+            stoppedEarly = true;
+            break;
+        }
+#endif
+        skipsReported = ReportSkippedWork(plan, skipsReported);
         rates = ComputeRates(now, totals, startMs);
         size_t heap = HeapInUse();
         if (heap > baseHeap && heap - baseHeap > peakHeap)
@@ -955,13 +1077,12 @@ bool PortTexCacheRun()
         svcSleepThread(POLL_NS);
     }
     if (started) {
-        if (exitRequested) {
-            LightLock_Lock(&lock);
-            __atomic_store_n(&stopRequested, true, __ATOMIC_RELEASE);
-            suspendRequested = false;
-            CondVar_Broadcast(&changed);
-            LightLock_Unlock(&lock);
-        }
+        // No effect on threads that have ended by themselves
+        LightLock_Lock(&lock);
+        __atomic_store_n(&stopRequested, true, __ATOMIC_RELEASE);
+        __atomic_store_n(&suspendRequested, false, __ATOMIC_RELEASE);
+        CondVar_Broadcast(&changed);
+        LightLock_Unlock(&lock);
         FreeRunner(&ioThread);
         for (int i = 0; i < WORKERS; i++)
             FreeRunner(&workers[i]);
@@ -975,13 +1096,15 @@ bool PortTexCacheRun()
     now = progress;
     LightLock_Unlock(&lock);
     rates = ComputeRates(now, totals, startMs);
-    if (!exitRequested && started && !failure) {
+    if (!exitRequested && !stoppedEarly && started && !failure) {
         rates.fraction = 1.0;
         Draw(now, totals, rates, false);
     }
-    int status = plan.Finish();
-    const char *state = exitRequested           ? "stopped, exit requested"
-                        : !started || failure   ? "stopped, failure"
+    ReportSkippedWork(plan, skipsReported);
+    int status = FinishPlan();
+    const char *state = exitRequested            ? "stopped, exit requested"
+                        : stoppedEarly           ? "stopped, test limit"
+                        : !started || failure    ? "stopped, failure"
                         : status != TexCache::OK ? "finished, rename failed"
                                                  : "finished";
     // The run's rate starts measure.log
@@ -994,9 +1117,11 @@ bool PortTexCacheRun()
         snprintf(detail, sizeof(detail), "stopped: %s; the rest decodes", TexCache::StatusText(failure));
         Report("texcache generate", detail);
     }
+    if (skippedCount) {
+        snprintf(detail, sizeof(detail), "%u dictionaries left out until the next launch", skippedCount);
+        Report("texcache generate", detail);
+    }
     PortProgressScreenEnd();
-    delete generator;
-    generator = NULL;
     if (exitRequested) {
         PortDiagEvent("exit requested", "Home");
         return false;
@@ -1010,7 +1135,7 @@ void PortTexCacheGenerateSuspend()
     if (!__atomic_load_n(&generationActive, __ATOMIC_ACQUIRE))
         return;
     LightLock_Lock(&lock);
-    suspendRequested = true;
+    __atomic_store_n(&suspendRequested, true, __ATOMIC_RELEASE);
     CondVar_Broadcast(&changed);
     const u64 startedMs = osGetTime();
     while (ioBusy || workersBusy > 0) {
@@ -1032,7 +1157,7 @@ void PortTexCacheGenerateResume()
     LightLock_Lock(&lock);
     if (PortSuspendExiting())
         __atomic_store_n(&stopRequested, true, __ATOMIC_RELEASE);
-    suspendRequested = false;
+    __atomic_store_n(&suspendRequested, false, __ATOMIC_RELEASE);
     CondVar_Broadcast(&changed);
     LightLock_Unlock(&lock);
 }

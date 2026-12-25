@@ -1,0 +1,571 @@
+#include <3ds.h>
+
+#include "diagnostics_3ds.h"
+#include "malloc.h"
+#include "memory_3ds.h"
+#include "paths_3ds.h"
+#include "progress_screen_3ds.h"
+#include "suspend_3ds.h"
+#include "texcache.h"
+#include "texcache_faults.h"
+#include "texcache_generate_3ds.h"
+#include "threads_3ds.h"
+
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <string>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include <vector>
+
+void PortTexCacheGenerateSuspend();
+void PortTexCacheGenerateResume();
+
+// Run the console's conversion on a small libctru model:
+// - one mutex and one condition stand for every lock and condition of the driver
+// - threads can be held where they own no lock, so that a stop finds them in a known state
+struct Thread_tag {
+    pthread_t pthread;
+    ThreadFunc entry;
+    void *argument;
+    // The first thread of a run reads and writes, the others convert
+    bool writes;
+    bool waiting;
+    bool ownsLock;
+};
+
+namespace {
+
+int failures;
+
+#define CHECK(condition)                                                                                               \
+    do {                                                                                                               \
+        if (!(condition)) {                                                                                            \
+            printf("FAIL line %d: %s\n", __LINE__, #condition);                                                        \
+            failures++;                                                                                                \
+        }                                                                                                              \
+    } while (0)
+
+pthread_mutex_t lightLock = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
+__thread Thread self;
+Thread threads[8];
+volatile int threadCount;
+
+// Read by one thread while another sets it
+struct Flag {
+    int value;
+    operator bool() const { return __atomic_load_n(&value, __ATOMIC_ACQUIRE) != 0; }
+    void operator=(bool set) { __atomic_store_n(&value, set ? 1 : 0, __ATOMIC_RELEASE); }
+};
+
+// Gates, opened by the test's main thread
+Flag holdWorkers;
+Flag holdWriter;
+Flag writerHeld;
+
+bool sleepAllowed = true;
+bool drawnWhileSleepAllowed;
+bool suspended, exiting;
+std::vector<std::string> events;
+bool (*pump)();
+bool (*workerMemoryFault)(size_t bytes);
+
+typedef std::vector<uint8_t> Bytes;
+
+void *Begin(void *argument)
+{
+    self = (Thread)argument;
+    self->entry(self->argument);
+    return NULL;
+}
+
+void Nap()
+{
+    usleep(500);
+}
+
+// Threads that wait on a condition; the writer counts only when asked for
+int Waiting(bool writer)
+{
+    int waiting = 0;
+    pthread_mutex_lock(&lightLock);
+    for (int i = 0; i < threadCount; i++)
+        waiting += threads[i] && threads[i]->writes == writer && threads[i]->waiting;
+    pthread_mutex_unlock(&lightLock);
+    return waiting;
+}
+
+bool MemoryFault(size_t bytes)
+{
+    if (self && !self->writes)
+        while (holdWorkers)
+            Nap();
+    return workerMemoryFault && workerMemoryFault(bytes);
+}
+
+bool HasEvent(const char *event, const char *text)
+{
+    for (size_t i = 0; i < events.size(); i++)
+        if (!events[i].compare(0, strlen(event), event) && events[i].find(text) != std::string::npos)
+            return true;
+    return false;
+}
+
+}  // namespace
+
+extern "C" {
+
+void LightLock_Init(LightLock *) {}
+
+void LightLock_Lock(LightLock *)
+{
+    pthread_mutex_lock(&lightLock);
+    if (self)
+        self->ownsLock = true;
+}
+
+void LightLock_Unlock(LightLock *)
+{
+    if (self)
+        self->ownsLock = false;
+    pthread_mutex_unlock(&lightLock);
+}
+
+void CondVar_Init(CondVar *) {}
+void CondVar_Broadcast(CondVar *) { pthread_cond_broadcast(&changed); }
+void CondVar_WakeUp(CondVar *, s32) { pthread_cond_broadcast(&changed); }
+
+void CondVar_Wait(CondVar *, LightLock *)
+{
+    if (self)
+        self->waiting = true;
+    pthread_cond_wait(&changed, &lightLock);
+    if (self)
+        self->waiting = false;
+}
+
+int CondVar_WaitTimeout(CondVar *, LightLock *, s64 timeout)
+{
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += (time_t)(timeout / 1000000000);
+    until.tv_nsec += (long)(timeout % 1000000000);
+    if (until.tv_nsec >= 1000000000) {
+        until.tv_nsec -= 1000000000;
+        until.tv_sec++;
+    }
+    return pthread_cond_timedwait(&changed, &lightLock, &until) != 0;
+}
+
+Thread threadCreate(ThreadFunc entry, void *argument, size_t, int, int, bool)
+{
+    Thread thread = (Thread)calloc(1, sizeof(Thread_tag));
+    thread->entry = entry;
+    thread->argument = argument;
+    thread->writes = threadCount == 0;
+    threads[threadCount++] = thread;
+    pthread_create(&thread->pthread, NULL, Begin, thread);
+    return thread;
+}
+
+Handle threadGetHandle(Thread) { return 1; }
+Result svcGetThreadPriority(s32 *priority, Handle) { return *priority = 0x30, 0; }
+void svcSleepThread(int64_t) { Nap(); }
+
+u64 osGetTime()
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (u64)now.tv_sec * 1000u + (u64)now.tv_nsec / 1000000u;
+}
+
+// The writer takes the time without the lock only next to a read or a write
+u64 svcGetSystemTick()
+{
+    if (self && self->writes && !self->ownsLock)
+        while (holdWriter) {
+            writerHeld = true;
+            Nap();
+        }
+    return osGetTime() * (SYSCLOCK_ARM11 / 1000);
+}
+
+Result APT_CheckNew3DS(bool *out) { return *out = true, 0; }
+Result APT_GetAppCpuTimeLimit(u32 *percent) { return *percent = 30, 0; }
+Result APT_SetAppCpuTimeLimit(u32) { return 0; }
+void aptSetSleepAllowed(bool allowed) { sleepAllowed = allowed; }
+
+FS_Path fsMakePath(FS_PathType type, const void *path)
+{
+    FS_Path made = {type, 0, path};
+    return made;
+}
+
+// Without the archive the plan lists folders with readdir
+Result FSUSER_OpenArchive(FS_Archive *, FS_ArchiveID, FS_Path) { return -1; }
+Result FSUSER_CloseArchive(FS_Archive) { return 0; }
+Result FSUSER_GetSdmcArchiveResource(FS_ArchiveResource *) { return -1; }
+Result FSUSER_OpenDirectory(u32 *, FS_Archive, FS_Path) { return -1; }
+Result FSDIR_Read(u32, u32 *, u32, FS_DirectoryEntry *) { return -1; }
+Result FSDIR_Close(u32) { return 0; }
+ptrdiff_t utf16_to_utf8(u8 *, const u16 *, size_t) { return -1; }
+
+struct mallinfo mallinfo()
+{
+    struct mallinfo info;
+    memset(&info, 0, sizeof(info));
+    return info;
+}
+
+}
+
+// The driver waits for a thread's end only after it asked for the stop
+bool PortThreadFreeEnded(Thread thread, uint32_t)
+{
+    holdWriter = false;
+    holdWorkers = false;
+    pthread_join(thread->pthread, NULL);
+    pthread_mutex_lock(&lightLock);
+    for (int i = 0; i < threadCount; i++)
+        if (threads[i] == thread)
+            threads[i] = NULL;
+    pthread_mutex_unlock(&lightLock);
+    free(thread);
+    return true;
+}
+
+void PortMemoryWorkerStackPrepare(PortWorkerStackWatermark *, size_t) {}
+void PortMemoryWorkerStackCancel(PortWorkerStackWatermark *) {}
+size_t PortMemoryWorkerStackLeave(PortWorkerStackWatermark *) { return 0; }
+void PortDiagMeasureBegin(const char *) {}
+void PortDiagEvent(const char *event, const char *detail) { events.push_back(std::string(event) + ": " + detail); }
+bool PortTestTexCacheRequested() { return false; }
+bool PortTestTexCacheCore1Requested() { return false; }
+bool PortTestTexCacheOffRequested() { return false; }
+bool PortTestCore0Requested() { return false; }
+
+void PortProgressScreenBegin(bool) {}
+void PortProgressScreenEnd() {}
+void PortProgressScreenRender(const PortProgressState &) { drawnWhileSleepAllowed |= sleepAllowed; }
+bool PortProgressScreenShowNotice(const char *title, const char *const *, int, const char *, uint64_t)
+{
+    events.push_back(std::string("notice: ") + title);
+    return true;
+}
+
+bool PortSuspendPumpApt() { return !pump || pump(); }
+bool PortSuspendOnResumeFrame() { return false; }
+bool PortSuspendActive() { return suspended; }
+bool PortSuspendExiting() { return exiting; }
+
+void PortSuspendOnExit()
+{
+    exiting = true;
+    PortTexCacheGenerateResume();
+}
+
+namespace {
+
+const std::string GAME = "sdmc:/3ds/gtasa";
+const std::string CACHE = GAME + "/texcache/textures.cache";
+const uint32_t DICTIONARIES = 9;
+// Two workers and two entries read ahead
+const uint32_t IN_FLIGHT = 5;
+// Side of the last dictionary's texture; the others have 16
+const unsigned LARGE = 64;
+
+void Put(Bytes *bytes, uint32_t value, int count)
+{
+    for (int i = 0; i < count; i++)
+        bytes->push_back((uint8_t)(value >> (8 * i)));
+}
+
+void PutChunk(Bytes *bytes, uint32_t type, const Bytes &payload)
+{
+    Put(bytes, type, 4);
+    Put(bytes, (uint32_t)payload.size(), 4);
+    Put(bytes, 0x1803ffff, 4);
+    bytes->insert(bytes->end(), payload.begin(), payload.end());
+}
+
+// One dictionary with one square DXT1 texture
+Bytes BuildTxd(unsigned size, uint8_t seed)
+{
+    Bytes texture, native, inner, info, txd;
+    Put(&texture, 9, 4);
+    Put(&texture, 0x1102, 4);
+    texture.resize(texture.size() + 64);
+    memcpy(&texture[8], "texture", 7);
+    Put(&texture, 0x0200, 4);
+    Put(&texture, 0x31545844, 4);
+    Put(&texture, size, 2);
+    Put(&texture, size, 2);
+    Put(&texture, 16 | 1 << 8 | 4 << 16 | 8 << 24, 4);
+    Put(&texture, size * size / 2, 4);
+    for (unsigned i = 0; i < size * size / 2; i++)
+        texture.push_back((uint8_t)(i * 7 + seed));
+    PutChunk(&native, TexCache::RW_STRUCT, texture);
+    PutChunk(&native, TexCache::RW_EXTENSION, Bytes());
+    Put(&info, 1, 2);
+    Put(&info, 2, 2);
+    PutChunk(&inner, TexCache::RW_STRUCT, info);
+    PutChunk(&inner, TexCache::RW_TEXTURENATIVE, native);
+    PutChunk(&inner, TexCache::RW_EXTENSION, Bytes());
+    PutChunk(&txd, TexCache::RW_TEXDICTIONARY, inner);
+    return txd;
+}
+
+std::string DictionaryPath(uint32_t index)
+{
+    char name[32];
+    snprintf(name, sizeof(name), "/models/d%u.txd", (unsigned)index);
+    return GAME + name;
+}
+
+void WriteFile(const std::string &path, const Bytes &bytes)
+{
+    FILE *file = fopen(path.c_str(), "wb");
+    CHECK(file && fwrite(&bytes[0], 1, bytes.size(), file) == bytes.size());
+    if (file)
+        fclose(file);
+}
+
+bool Exists(const std::string &path)
+{
+    struct stat info;
+    return stat(path.c_str(), &info) == 0;
+}
+
+// The game directory without a cache
+void MakeGame()
+{
+    CHECK(system("rm -rf sdmc:") == 0);
+    const char *const folders[] = {"", "/3ds", "/3ds/gtasa", "/3ds/gtasa/models", "/3ds/gtasa/user"};
+    for (size_t i = 0; i < sizeof(folders) / sizeof(folders[0]); i++)
+        mkdir((std::string("sdmc:") + folders[i]).c_str(), 0755);
+    for (uint32_t i = 0; i < DICTIONARIES; i++)
+        WriteFile(DictionaryPath(i), BuildTxd(i + 1 < DICTIONARIES ? 16 : LARGE, (uint8_t)i));
+}
+
+// Entries that the game would use
+uint32_t CachedEntries()
+{
+    FILE *file = fopen(CACHE.c_str(), "rb");
+    if (!file)
+        return 0;
+    Bytes bytes;
+    for (int value; (value = fgetc(file)) != EOF;)
+        bytes.push_back((uint8_t)value);
+    fclose(file);
+    TexCache::PackHeader header;
+    CHECK(TexCache::ReadHeader(&bytes[0], bytes.size(), &header) == TexCache::OK);
+    uint32_t used = 0;
+    for (uint32_t i = 0; i < header.slotCount; i++) {
+        TexCache::PackSlot slot;
+        CHECK(TexCache::ReadSlot(&bytes[header.slotTableSector * TexCache::SECTOR_BYTES + i * TexCache::SLOT_BYTES],
+                                 &slot) == TexCache::OK);
+        if (TexCache::SlotProblem(&slot, bytes.size()))
+            continue;
+        CHECK(TexCache::Crc32(0, &bytes[(size_t)slot.nativeSector * TexCache::SECTOR_BYTES], slot.nativeBytes) ==
+              slot.nativeCrc);
+        used++;
+    }
+    return used;
+}
+
+// One launch: true when the game goes on to its menu
+bool Launch(bool (*pumpHook)())
+{
+    events.clear();
+    threadCount = 0;
+    suspended = exiting = false;
+    writerHeld = false;
+    drawnWhileSleepAllowed = false;
+    pump = pumpHook;
+    bool play = PortTexCachePlan() == PORT_TEXCACHE_DONE || PortTexCacheRun();
+    pump = NULL;
+    // Every way out allows sleep again
+    CHECK(sleepAllowed && !drawnWhileSleepAllowed);
+    CHECK(!HasEvent("notice", "") && !PortTexCacheCopiedBytes());
+    return play;
+}
+
+void CheckNextLaunchCompletes()
+{
+    CHECK(Launch(NULL));
+    CHECK(CachedEntries() == DICTIONARIES);
+    CHECK(!Exists(CACHE + ".tmp"));
+    CHECK(Launch(NULL) && threadCount == 0);
+}
+
+// Workers start when the writer has read all it may read ahead
+// - the writer then stops at its first write until the workers have nothing left
+// - the player leaves at that moment
+bool LeaveWithFinishedWork()
+{
+    if (holdWorkers && Waiting(true)) {
+        holdWriter = true;
+        holdWorkers = false;
+    }
+    return !(writerHeld && Waiting(false) == 2);
+}
+
+void TestCloseStoresFinishedWork()
+{
+    MakeGame();
+    holdWorkers = true;
+    CHECK(!Launch(LeaveWithFinishedWork));
+    CHECK(CachedEntries() == IN_FLIGHT);
+    CHECK(!Exists(CACHE + ".tmp"));
+    CheckNextLaunchCompletes();
+}
+
+int homeSteps;
+
+// HOME while both workers are inside a dictionary, then the game is closed from there
+bool CloseFromHome()
+{
+    if (!holdWorkers || !Waiting(true))
+        return true;
+    holdWorkers = false;
+    suspended = true;
+    u64 start = osGetTime();
+    PortTexCacheGenerateSuspend();
+    CHECK(osGetTime() - start < 1500);
+    // Paused where they were, with nothing finished meanwhile
+    CHECK(Waiting(true) == 1 && Waiting(false) == 2);
+    homeSteps++;
+    return false;
+}
+
+void TestCloseFromHome()
+{
+    MakeGame();
+    holdWorkers = true;
+    homeSteps = 0;
+    CHECK(!Launch(CloseFromHome));
+    CHECK(homeSteps == 1);
+    CHECK(CachedEntries() == 0);
+    CheckNextLaunchCompletes();
+}
+
+bool HomeAndBack()
+{
+    if (holdWorkers && Waiting(true)) {
+        holdWorkers = false;
+        suspended = true;
+        PortTexCacheGenerateSuspend();
+        CHECK(Waiting(true) == 1 && Waiting(false) == 2);
+        suspended = false;
+        PortTexCacheGenerateResume();
+        homeSteps++;
+    }
+    return true;
+}
+
+void TestHomeAndBack()
+{
+    MakeGame();
+    holdWorkers = true;
+    homeSteps = 0;
+    CHECK(Launch(HomeAndBack));
+    CHECK(homeSteps == 1);
+    CHECK(CachedEntries() == DICTIONARIES);
+}
+
+// A dictionary that cannot be read stays out until a later launch
+void TestUnreadableDictionary()
+{
+    MakeGame();
+    events.clear();
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_NEEDS_UI);
+    const std::string lost = DictionaryPath(3);
+    CHECK(remove(lost.c_str()) == 0);
+    threadCount = 0;
+    CHECK(PortTexCacheRun());
+    CHECK(sleepAllowed);
+    CHECK(HasEvent("texcache dictionary skipped", "models/d3.txd"));
+    CHECK(CachedEntries() == DICTIONARIES - 1);
+    WriteFile(lost, BuildTxd(16, 3));
+    CheckNextLaunchCompletes();
+}
+
+int faultsLeft;
+
+bool FailSome(size_t)
+{
+    return self && !self->writes && __sync_sub_and_fetch(&faultsLeft, 1) >= 0;
+}
+
+bool FailLarge(size_t bytes)
+{
+    return self && bytes >= LARGE * LARGE * 4;
+}
+
+void TestShortMemory()
+{
+    // Too little beside the others: tried again alone in the same run
+    MakeGame();
+    faultsLeft = 2;
+    workerMemoryFault = FailSome;
+    CHECK(Launch(NULL));
+    CHECK(!HasEvent("texcache dictionary skipped", ""));
+    CHECK(CachedEntries() == DICTIONARIES);
+
+    // Too large in any case: left out, and tried at the next launch
+    MakeGame();
+    workerMemoryFault = FailLarge;
+    for (int launch = 0; launch < 2; launch++) {
+        CHECK(Launch(NULL));
+        CHECK(HasEvent("texcache dictionary skipped", "models/d8.txd"));
+        CHECK(CachedEntries() == DICTIONARIES - 1);
+    }
+    workerMemoryFault = NULL;
+    CheckNextLaunchCompletes();
+}
+
+// The file size limit fails a write, as a full card does
+void TestFailedWrite()
+{
+    MakeGame();
+    CHECK(Launch(NULL));
+    struct stat whole;
+    CHECK(stat(CACHE.c_str(), &whole) == 0);
+    MakeGame();
+    signal(SIGXFSZ, SIG_IGN);
+    struct rlimit before, limit;
+    getrlimit(RLIMIT_FSIZE, &before);
+    limit = before;
+    limit.rlim_cur = (rlim_t)whole.st_size - LARGE * LARGE / 2;
+    CHECK(setrlimit(RLIMIT_FSIZE, &limit) == 0);
+    CHECK(Launch(NULL));
+    CHECK(setrlimit(RLIMIT_FSIZE, &before) == 0);
+    CHECK(HasEvent("texcache generate", "stopped: "));
+    CHECK(CachedEntries() > 0 && CachedEntries() < DICTIONARIES);
+    CheckNextLaunchCompletes();
+}
+
+}  // namespace
+
+int main(int argc, char **argv)
+{
+    const char *workDir = argc > 1 ? argv[1] : "texcache-generate-work";
+    mkdir(workDir, 0755);
+    CHECK(chdir(workDir) == 0);
+    texCacheMemoryFault = MemoryFault;
+    TestCloseStoresFinishedWork();
+    TestCloseFromHome();
+    TestHomeAndBack();
+    TestUnreadableDictionary();
+    TestShortMemory();
+    TestFailedWrite();
+    if (failures)
+        printf("%d failure(s)\n", failures);
+    return failures ? 1 : 0;
+}

@@ -414,6 +414,15 @@ target_include_directories(texcache_test PRIVATE ../../../thirdparty/rg_etc1)
 target_link_libraries(texcache_test PRIVATE gtasa_texcache_faults)
 add_test(NAME texcache COMMAND texcache_test ${CMAKE_CURRENT_BINARY_DIR}/texcache-work)
 
+# Test the console's conversion threads on a libctru model
+add_executable(texcache_generate_3ds_test texcache_generate_3ds.cpp ../source/texcache_generate_3ds.cpp)
+target_compile_features(texcache_generate_3ds_test PRIVATE cxx_std_98)
+target_compile_definitions(texcache_generate_3ds_test PRIVATE __3DS__)
+target_include_directories(texcache_generate_3ds_test PRIVATE stubs ../include ../source ../../linux)
+target_link_libraries(texcache_generate_3ds_test PRIVATE gtasa_texcache_faults Threads::Threads)
+add_test(NAME texcache_generate_3ds
+  COMMAND texcache_generate_3ds_test ${CMAKE_CURRENT_BINARY_DIR}/texcache-generate-work)
+
 # Test geometry cache container packing and lookup operations
 add_executable(geocache_test geocache.cpp)
 target_compile_features(geocache_test PRIVATE cxx_std_98)
