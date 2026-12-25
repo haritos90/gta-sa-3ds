@@ -26,8 +26,9 @@ void PortTexCacheNotePressure();
 void PortTexCacheNoteUnrefillable();
 // Stop any active refill read and clear queued entries at shutdown.
 void PortTexCacheShutdown();
-// Return true when the pre-converted texture cache is open, active and complete.
-bool PortTexCacheIsActive();
+// Whether a texture to decode belongs in the cache, or there is no cache:
+// - such a texture gives up detail to save memory
+bool PortTexCacheMissed(RwStream *stream, const char *texture);
 
 // Renderer side, in render_3ds.cpp
 // - storage is NULL when the raster degraded

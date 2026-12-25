@@ -1546,7 +1546,7 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
         preReadLevel0 = pixels0;
         preReadLevel0Size = size0;
     }
-    bool mipFallback = !PortTexCacheIsActive();
+    bool mipFallback = PortTexCacheMissed(stream, header.name);
     bool isRadar = mipFallback && TexCache::IsRadarTextureName(header.name);
     RwUInt32 skip = 0;
     pendingTextureName = header.name;
