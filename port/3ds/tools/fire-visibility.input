@@ -24,12 +24,12 @@
 15000 stereo 1 100
 16000 snap -
 16800 snap cj3d
-16900 stereo 0 0
-17000 firetest clear
-18000 enex CARLS
-22000 snap in-base
-22100 firetest corridor
-28000 snap in-smoke
-33000 snap in-smoke10
-33100 firetest clear
-33400 quit
+24900 stereo 0 0
+25000 firetest clear
+26000 enex CARLS
+30000 snap in-base
+30100 firetest corridor
+36000 snap in-smoke
+41000 snap in-smoke10
+49100 firetest clear
+49400 quit
