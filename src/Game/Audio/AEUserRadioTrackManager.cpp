@@ -43,6 +43,7 @@
 #include "audio_stats_3ds.h"
 #include "diag_hooks_3ds.h"
 #include "usertracks_scan_3ds.h"
+#include "win32_files_3ds.h"
 
 extern "C" void PortUserTrackStreamLock(void);
 extern "C" void PortUserTrackStreamUnlock(void);
@@ -824,7 +825,7 @@ void CollectUserTracksInMemory(CUserTracksStuff *owner, const char *path, std::s
     std::string search(path);
     search += "\\*.*";
     WIN32_FIND_DATAA findData;
-    HANDLE hFind = FindFirstFileA(search.c_str(), &findData);
+    HANDLE hFind = PortFindFirstFileNames(search.c_str(), &findData);
     if (hFind == INVALID_HANDLE_VALUE)
         return;
 

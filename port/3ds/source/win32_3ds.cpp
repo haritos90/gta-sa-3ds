@@ -8,6 +8,7 @@
 #include "persistence_3ds.h"
 #include "stream_counters_3ds.h"
 #include "threads_3ds.h"
+#include "win32_files_3ds.h"
 #include "win32_threads_3ds.h"
 
 #include <ctype.h>
@@ -166,8 +167,9 @@ struct FindHandle : NativeHandle {
     std::string folder;
     std::vector<FindEntry> entries;
     size_t next;
+    bool sizes;
 
-    FindHandle() : NativeHandle(HANDLE_FIND), next(0) {}
+    FindHandle() : NativeHandle(HANDLE_FIND), next(0), sizes(true) {}
 };
 
 bool NameBefore(const std::string &a, const std::string &b)
@@ -229,6 +231,8 @@ void FillFindData(const FindHandle *find, const FindEntry &entry, LPWIN32_FIND_D
 #ifdef DT_DIR
     if (entry.type == DT_DIR) {
         data->dwFileAttributes = FILE_ATTRIBUTE_DIRECTORY;
+    } else if (entry.type == DT_REG && !find->sizes) {
+        data->dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
     } else
 #endif
     {
@@ -637,7 +641,7 @@ DWORD WINAPI GetFileAttributesA(LPCSTR name)
     return attributes;
 }
 
-HANDLE WINAPI FindFirstFileA(LPCSTR pattern, LPWIN32_FIND_DATAA data)
+static HANDLE FindFirst(LPCSTR pattern, LPWIN32_FIND_DATAA data, bool sizes)
 {
     if (!pattern || !data) {
         lastError = 87;
@@ -665,6 +669,7 @@ HANDLE WINAPI FindFirstFileA(LPCSTR pattern, LPWIN32_FIND_DATAA data)
 
     FindHandle *find = new FindHandle;
     find->folder = resolvedFolder;
+    find->sizes = sizes;
     while (struct dirent *entry = readdir(dir)) {
         if (MatchWildcardNoCase(mask.c_str(), entry->d_name)) {
             FindEntry item;
@@ -687,6 +692,16 @@ HANDLE WINAPI FindFirstFileA(LPCSTR pattern, LPWIN32_FIND_DATAA data)
     SortEntries(find->entries);
     FillFindData(find, find->entries[find->next++], data);
     return find;
+}
+
+HANDLE WINAPI FindFirstFileA(LPCSTR pattern, LPWIN32_FIND_DATAA data)
+{
+    return FindFirst(pattern, data, true);
+}
+
+HANDLE PortFindFirstFileNames(LPCSTR pattern, LPWIN32_FIND_DATAA data)
+{
+    return FindFirst(pattern, data, false);
 }
 
 BOOL WINAPI FindNextFileA(HANDLE object, LPWIN32_FIND_DATAA data)

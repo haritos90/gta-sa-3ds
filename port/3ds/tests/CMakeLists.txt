@@ -704,6 +704,28 @@ target_include_directories(usertracks_3ds_test PRIVATE ../include ../../linux/in
                            ../../../src/RenderWare/include ../../../thirdparty/dr_mp3)
 add_test(NAME usertracks_3ds COMMAND usertracks_3ds_test)
 
+# Verify that the scan of the player's music at start asks the card for no single file
+add_executable(usertracks_autoscan_3ds_test
+  usertracks_autoscan_3ds.cpp
+  ../source/win32_3ds.cpp
+  ../source/usertracks_mp3_3ds.cpp
+  ../source/dr_mp3_impl.c
+  ../../../src/Game/Audio/AEStreamingDecoder.cpp
+  ../../../src/Game/Audio/AEUserRadioTrackManager.cpp
+  ../../../src/Game/Audio/AEWaveDecoder.cpp)
+target_compile_features(usertracks_autoscan_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(usertracks_autoscan_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX GTASA_3DS_HOST_TEST=1 NOASM
+  GTASA_PORT_NO_EAX)
+target_compile_options(usertracks_autoscan_3ds_test PRIVATE -funsigned-char
+  $<$<COMPILE_LANGUAGE:CXX>:-Wno-ignored-attributes>
+  "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h>"
+  "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h>")
+target_include_directories(usertracks_autoscan_3ds_test PRIVATE stubs ../include ../source ../../linux
+                           ../../linux/include ../../../src/Game ../../../src ../../../src/RenderWare/include
+                           ../../../thirdparty/dr_mp3 ../../../thirdparty/libogg-1.3.6/include
+                           ../../../thirdparty/libvorbis-1.3.7/include)
+add_test(NAME usertracks_autoscan_3ds COMMAND usertracks_autoscan_3ds_test)
+
 # Verify Cheats bottom-screen keyboard layout, hit-testing, focus navigation, and JamCRC normalization
 add_executable(cheat_keyboard_3ds_test cheat_keyboard_3ds.cpp ../source/cheat_keyboard_3ds.cpp)
 set_property(TARGET cheat_keyboard_3ds_test PROPERTY CXX_STANDARD 98)
