@@ -7,7 +7,7 @@
 ; - build partial results in temporaries first
 ; Per-component output writes stalled the GPU on a console.
 
-; Uniform layout (94 float4s, c0..c93; constf in c94..c95)
+; Uniform layout (94 float4s, c0..c93; constf in c94)
 .fvec projection[4]
 .fvec stereoParams
 .fvec materialColor
@@ -40,12 +40,6 @@
 .alias sone skinWorldConst.yyyy
 .alias sbyteScale skinWorldConst.zzzz
 .alias sfloor skinWorldConst.wwww
-; x=wrap slope, y=wrap bias, z=rim strength, w=dark suit albedo floor
-.constf skinWorldWrap(0.72, 0.28, 0.22, 0.08)
-.alias swrapScale skinWorldWrap.xxxx
-.alias swrapBias skinWorldWrap.yyyy
-.alias srimStrength skinWorldWrap.zzzz
-.alias sdarkFloor skinWorldWrap.wwww
 
 .out outpos position
 .out outclr color
@@ -107,11 +101,8 @@
 		; Diffuse light accumulation in r5
 		mov r5, szero
 		ifu directionals
-			mov r14.x, swrapScale
 			for lightLoop
-				; Soft half-Lambert wrap so shaded folds stay sculpted.
 				dp3 r8.x, lightDirection[aL], r4
-				mad r8.x, r8.x, r14.x, swrapBias
 				max r8.x, szero, r8.x
 				mov r9, lightColor[aL]
 				mad r5.xyz, r9.xyz, r8.xxx, r5.xyz
@@ -140,23 +131,13 @@
 				mad r5.xyz, r13.xyz, r9.xxx, r5.xyz
 			.end
 		.end
-		; D3D9 lighting with camera-space Fresnel rim and dark albedo floor
-		max r6.x, r4.z, -r4.z
-		mov r6.y, sone
-		min r6.x, r6.y, r6.x
-		add r6.x, r6.y, -r6.x
-		mul r6.x, r6.x, r6.x
+		; D3D9 lighting: clamp(material * (diffuse * sum + ambient * light))
 		mov r11, surface
 		mul r5.xyz, r11.yyy, r5.xyz
 		mov r12, ambient
 		mad r5.xyz, r12.xyz, r11.xxx, r5.xyz
-		mov r7, materialColor
-		max r8.xyz, sdarkFloor, r7.xyz
-		mov r8.w, r7.w
 		mov r5.w, sone
-		mul r3, r8, r5
-		mul r9.xyz, srimStrength, r5.xyz
-		mad r3.xyz, r9.xyz, r6.xxx, r3.xyz
+		mul r3, materialColor, r5
 		max r3, szero, r3
 		min r3, sone, r3
 	.else
