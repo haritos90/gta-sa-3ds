@@ -14,6 +14,8 @@ int PortBottomUiGetTopHudMode();
 bool PortBottomUiIsDiagActive();
 bool PortBottomUiIsPoolViewActive();
 void PortBottomUiResetForMenu();
+// Call after a death or an arrest has moved the player.
+void PortBottomUiFollowPlayer();
 void PortBottomUiMarkDirty(void);
 
 bool PortHudShouldHideTopRadar();

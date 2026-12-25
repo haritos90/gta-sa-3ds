@@ -64,6 +64,9 @@
 #include "../Vehicles/Vehicle.h"
 #include "../Weapons/WeaponInfo.h"
 #include "../Core/Renderer.h"
+#ifdef PLATFORM_3DS
+#include "bottom_ui_3ds.h"
+#endif
 
 // The DirectX headers (the Windows SDK's, D3DX's from its NuGet package). The original's file has d3d9.h's 17 IIDs and ddraw.h's 16
 // GUIDs, as <initguid.h> makes them (selectany), ahead of its MAX_HORIZ_MOUSE_ACCEL (859814): 859604-859814, ddraw.h's
@@ -357,6 +360,9 @@ void CGameLogic::Update()
             CWorld::Players[CWorld::PlayerInFocus].TimeLastEaten = 0;
 
             RestorePlayerStuffDuringResurrection(pPlayerInfo->pPed, Temp, NewHeading);
+#ifdef PLATFORM_3DS
+            PortBottomUiFollowPlayer();
+#endif
 
             SortOutStreamingAndMemory(pPlayerInfo->pPed->GetPosition(), pPlayerInfo->pPed->GetHeading());
             TheCamera.ResetCamShakeForce();
@@ -509,6 +515,9 @@ void CGameLogic::Update()
             PassTime(RESTART_PASS_TIME_MINUTES);
 
             RestorePlayerStuffDuringResurrection(pPlayerInfo->pPed, Temp, NewHeading);
+#ifdef PLATFORM_3DS
+            PortBottomUiFollowPlayer();
+#endif
 
             SortOutStreamingAndMemory(pPlayerInfo->pPed->GetPosition(), pPlayerInfo->pPed->GetHeading());
             TheCamera.ResetCamShakeForce();

@@ -523,6 +523,23 @@ void CheckTouchInteraction()
     CHECK(state.followPlayer);
     CHECK(state.rotateWithCamera);
 
+    // A death or an arrest ends a drag and centres the map again; range and layout stay.
+    PortBottomTouchDown(state, vpMidX, vpMidY, 0.0f, 1.0f);
+    PortBottomTouchMove(state, vpMidX + 30, vpMidY, 0.0f, 1.0f);
+    CHECK(state.draggingMap && !state.followPlayer);
+    PortBottomSetLiveOrigin(state, 1172.0f, -1323.0f);
+    CHECK(state.mapOriginX != 1172.0f);
+    float restartRange = state.mapRange;
+    PortBottomUiView restartView = PortBottomResolveView(state);
+    PortBottomFollowPlayer(state);
+    CHECK(state.followPlayer && state.rotateWithCamera);
+    CHECK(!state.draggingMap && !state.pointerDown);
+    PortBottomTouchMove(state, vpMidX + 60, vpMidY, 0.0f, 1.0f);
+    CHECK(state.followPlayer);
+    PortBottomSetLiveOrigin(state, 1172.0f, -1323.0f);
+    CHECK(state.mapOriginX == 1172.0f && state.mapOriginY == -1323.0f);
+    CHECK(state.mapRange == restartRange && PortBottomResolveView(state) == restartView);
+
     // Releasing off a button cancels its action.
     PortBottomRect wpnRect;
     CHECK(PortBottomFindButtonRect(layout, PORT_BOTTOM_HIT_WEAPON_NEXT, &wpnRect));

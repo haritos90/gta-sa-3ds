@@ -200,6 +200,8 @@ enum Port3dsScriptCommand
     // firesize SIZE: give every mission fire that burns no vehicle or ped one size, 1 (small) to 3 (large):
     // - a mission may roll the sizes, and a picture of small fires shows few flame pixels
     PORT3DS_SCRIPT_FIRE_SIZE,
+    // restart died|arrested: put the player in that state, so that the game restarts him at a hospital or station.
+    PORT3DS_SCRIPT_RESTART,
     // gyrorate X Y Z: add a rotation rate in deg/s on the sensor axes to each motion sample (0 0 0 ends).
     PORT3DS_SCRIPT_GYRO_RATE,
     // gyrosensor 0|1: hold back every motion sample, as a sensor that does not answer, or pass them on.
@@ -479,6 +481,7 @@ struct Port3dsScriptStep
     // flameshare: PERCENT
     // carfires: COUNT
     // firesize: SIZE
+    // restart: 0 died, 1 arrested
     // gyrorate: X, Y, Z
     // gyrosensor: on
     // locktest: lock release setting, or -1 to clear

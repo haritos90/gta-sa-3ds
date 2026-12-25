@@ -1,0 +1,34 @@
+# Test input script: move the bottom map by hand, then let the player die, be arrested, or only change place.
+# Use: emulator-run.py --until-control --hold 160 --hold-until 'clean exit'
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
+# After died and arrested the map shows the player again, after placed it stays where the drag left it.
+# The first death and the first arrest show help in widescreen with a dark lower screen, hence the long waits.
+0 name restart
+100    time 10:00
+150    weather 0
+200    density 0 0
+250    tophud auto
+300    bottom split
+400    warp 2495 -1668 90
+6000   touch 100 100
+6200   touch 130 110
+6400   touch 180 140
+6600   touch -
+7500   snap dragged-1
+10000  restart died
+60000  snap died
+62000  touch 100 100
+62200  touch 130 110
+62400  touch 180 140
+62600  touch -
+63500  snap dragged-2
+66000  restart arrested
+116000 snap arrested
+118000 touch 100 100
+118200 touch 130 110
+118400 touch 180 140
+118600 touch -
+119500 snap dragged-3
+122000 warp 2495 -1668 90
+128000 snap placed
+131000 quit

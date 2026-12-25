@@ -887,6 +887,13 @@ void PortBottomTouchCancel(PortBottomUiState &state)
     state.touchStick = PORT_TOUCH_STICK_NONE;
 }
 
+void PortBottomFollowPlayer(PortBottomUiState &state)
+{
+    PortBottomTouchCancel(state);
+    state.followPlayer = true;
+    state.rotateWithCamera = true;
+}
+
 PortTouchStick PortBottomActiveTouchStick(const PortBottomUiState &state)
 {
     if (!state.pointerDown || state.pressedHit != PORT_BOTTOM_HIT_TOUCH_STICK ||
