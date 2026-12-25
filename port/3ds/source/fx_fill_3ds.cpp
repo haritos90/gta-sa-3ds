@@ -32,22 +32,37 @@ bool fxIndoors = false;
 // Flames are near within 6 metres of the player and far beyond 10.
 const float FX_FLAME_NEAR = 6.0f;
 const float FX_FLAME_FAR = 10.0f;
-// Part of the flame room that far flames keep beside a large near fire.
-const float FX_FLAME_FAR_SHARE = 0.15f;
+// Part of the flame room that each group keeps, together the whole room.
+// Flames on the player also keep the budget above the ceiling of the others.
+const float FX_FLAME_LEAST[PORT_FX_FLAME_GROUPS] = {0.10f, 0.25f, 0.20f, 0.25f, 0.20f};
 float fxPlayerX, fxPlayerY, fxPlayerZ;
 // Flames are fitted to part of the share, since smoke overshoots by a quad.
 const float FX_FLAME_FIT_SHARE = 0.90f;
 // Smallest linear size of flame quads when their demand exceeds the share.
 const float FX_FLAME_MIN_FIT = 0.50f;
+// Thinning aims above the room, since slots of drawn flames are not spread evenly.
+const float FX_FLAME_THIN_MARGIN = 1.20f;
 float fxNormalDrawn;
-// Flame demand in screens, predicted from the frames before: 0 far, 1 near.
-float fxFlameWanted[2];
-float fxFlameFit[2] = {1.0f, 1.0f};
-float fxFlameFrameScreens[2];
-float fxFlameFarRoom;
-float fxFlameFarDrawn;
-unsigned fxFlameFrameSeen;
-unsigned fxFlameFrameSkipped;
+// Part of the budget that smoke may draw however many flames came before it.
+const float FX_SMOKE_LEAST = FX_FLAME_CEILING - FX_FLAME_SHARE_INDOORS;
+// Room that flames leave for smoke, as much as it used in the frame before.
+float fxSmokeReserve;
+bool fxSmokeRefused;
+
+struct FxFlames {
+    float wanted;   // demand in screens, predicted from the frames before
+    float average;  // demand in screens, averaged over the frames before
+    float room;     // screens below the ceiling that no other group can take this frame
+    float fit;      // linear size that fits the demand into the room
+    float keep;     // part of the particles drawn when the smallest size is too large
+    float drawn;    // screens drawn below the ceiling this frame
+    float screens;  // screens asked for this frame, at full size
+    float seen;     // particles examined and left out this frame
+    float skipped;
+};
+FxFlames fxFlames[PORT_FX_FLAME_GROUPS];
+// Screens that flames on the player drew from their own part above the ceiling.
+float fxPlayerDrawn;
 
 // Part of the frame budget kept for the player's spray while it is used.
 const float FX_SPRAY_SHARE = 0.10f;
@@ -93,12 +108,40 @@ float FlameShareScreens()
     return EffectiveBudgetScreens() * (fxFlameFixedShare < 0.0f ? share : fxFlameFixedShare);
 }
 
-// Screens reserved for flames this frame, zero while none are in view.
+float PlayerPartScreens()
+{
+    return EffectiveBudgetScreens() * (1.0f - FX_FLAME_CEILING);
+}
+
+// Demand of a flame group that its own part above the ceiling does not cover.
+float SharedDemand(int group)
+{
+    float wanted = fxFlames[group].wanted;
+    if (group == PORT_FX_FLAMES_PLAYER)
+        wanted -= PlayerPartScreens();
+    return wanted > 0.0f ? wanted : 0.0f;
+}
+
+// Screens that smoke keeps free for flames this frame, zero while none are in view.
+// The share is for the fires, and other groups add up to their least parts.
 float FlameReserve()
 {
-    float share = FlameShareScreens();
-    float wanted = fxFlameWanted[0] + fxFlameWanted[1];
-    return wanted < share ? wanted : share;
+    const float share = FlameShareScreens();
+    float reserve = share, wanted = 0.0f;
+    for (int i = 0; i < PORT_FX_FLAME_GROUPS; i++) {
+        const float shared = SharedDemand(i);
+        const float least = share * FX_FLAME_LEAST[i];
+        wanted += shared;
+        if (i != PORT_FX_FLAMES_FAR && i != PORT_FX_FLAMES_NEAR)
+            reserve += shared < least ? shared : least;
+    }
+    return wanted < reserve ? wanted : reserve;
+}
+
+// True when the whole budget is drawn, which no reserve can pass.
+bool BudgetSpent()
+{
+    return fxFrameDrawn + fxPlayerDrawn >= EffectiveBudgetScreens();
 }
 
 float SprayShareScreens()
@@ -112,13 +155,38 @@ float SprayReserveLeft()
     return fxSprayReserve > fxSprayDrawn ? fxSprayReserve - fxSprayDrawn : 0.0f;
 }
 
-// True when smoke and other normal particles reached the flame reserve.
-bool NormalShareSpent(bool large)
+// Screens that smoke may draw in any case; the spray takes its share from them.
+float SmokeLeast()
+{
+    float least = EffectiveBudgetScreens() * FX_SMOKE_LEAST - fxSprayReserve;
+    return least > 0.0f ? least : 0.0f;
+}
+
+// True when smoke and other normal particles used their room.
+// Large quads stop earlier, so that small particles retain dedicated frame budget.
+bool NormalSpent(bool large)
 {
     float budget = EffectiveBudgetScreens();
+    if (budget <= 0.0f)
+        return false;
+    float share = large ? FX_LARGE_NORMAL_SHARE : 1.0f;
     float limit = budget * FX_FLAME_CEILING - FlameReserve();
-    float drawn = fxNormalDrawn + fxSprayDrawn + SprayReserveLeft();
-    return budget > 0.0f && drawn >= (large ? limit * FX_LARGE_NORMAL_SHARE : limit);
+    bool spent;
+    if (fxNormalDrawn < SmokeLeast() * share)
+        spent = BudgetSpent();
+    else
+        spent = fxNormalDrawn + fxSprayDrawn + SprayReserveLeft() >= limit * share ||
+                fxFrameDrawn + SprayReserveLeft() >= budget * (large ? 0.50f : 0.78f);
+    if (spent)
+        fxSmokeRefused = true;
+    return spent;
+}
+
+// Screens that smoke used one frame before, or its least part when some was refused.
+float SmokeClaim()
+{
+    const float least = SmokeLeast();
+    return fxSmokeRefused && fxNormalDrawn < least ? least : fxNormalDrawn;
 }
 
 // Linear size that fits a flame demand into its room.
@@ -130,86 +198,173 @@ float FlameFitFor(float wanted, float room)
 
 void ForgetDemand()
 {
-    for (int i = 0; i < 2; i++) {
-        fxFlameWanted[i] = 0.0f;
-        fxFlameFit[i] = 1.0f;
-        fxFlameFrameScreens[i] = 0.0f;
-    }
-    fxFlameFarRoom = 0.0f;
-    fxFlameFrameSeen = 0;
-    fxFlameFrameSkipped = 0;
+    memset(fxFlames, 0, sizeof(fxFlames));
+    for (int i = 0; i < PORT_FX_FLAME_GROUPS; i++)
+        fxFlames[i].fit = fxFlames[i].keep = 1.0f;
+    // The smoke of the last frame says nothing about another budget either.
+    fxNormalDrawn = 0.0f;
+    fxSmokeRefused = false;
+    fxSmokeReserve = 0.0f;
     fxSprayReserve = 0.0f;
 }
 
 // Predict the next frame's flame demand from the frame just drawn.
 // - skipped particles count at the average of the examined ones
 // - demand rises at once and falls slowly to keep flame sizes steady
-// - near flames take the room first, far flames share what is left
-void UpdateFlameDemand()
+// - it ends at once with the last flame of its group
+void PredictFlameDemand()
 {
-    float room = FlameShareScreens() * FX_FLAME_FIT_SHARE;
-    float skipped = fxFlameFrameSeen ? 1.0f + (float)fxFlameFrameSkipped / (float)fxFlameFrameSeen : 1.0f;
-    for (int i = 0; i < 2; i++) {
-        float wanted = fxFlameFrameScreens[i] * skipped;
-        if (!fxFlameFrameSeen && fxFlameFrameSkipped)
-            wanted = room * 0.5f;
-        if (wanted < fxFlameWanted[i])
-            wanted = fxFlameWanted[i] + (wanted - fxFlameWanted[i]) * 0.125f;
-        fxFlameWanted[i] = wanted > 0.001f ? wanted : 0.0f;
-        fxFlameFit[i] = 1.0f;
-        fxFlameFrameScreens[i] = 0.0f;
+    for (int i = 0; i < PORT_FX_FLAME_GROUPS; i++) {
+        FxFlames &group = fxFlames[i];
+        float wanted = group.screens;
+        if (group.seen > 0.0f)
+            wanted *= 1.0f + group.skipped / group.seen;
+        if (wanted <= 0.0f && group.skipped > 0.0f)
+            wanted = FlameShareScreens() * 0.5f;
+        // The average starts at the first frame that examined any flame of the group.
+        if (wanted <= 0.0f)
+            group.average = 0.0f;
+        else if (group.seen > 0.0f)
+            group.average += (wanted - group.average) * (group.average > 0.0f ? 0.125f : 1.0f);
+        if (wanted < group.wanted && (wanted > 0.0f || group.seen > 0.0f))
+            wanted = group.wanted + (wanted - group.wanted) * 0.125f;
+        group.wanted = wanted > 0.001f ? wanted : 0.0f;
+        group.drawn = group.screens = group.seen = group.skipped = 0.0f;
     }
-    if (room > 0.0f) {
-        float farKept = room * FX_FLAME_FAR_SHARE;
-        if (farKept > fxFlameWanted[0])
-            farKept = fxFlameWanted[0];
-        fxFlameFit[1] = FlameFitFor(fxFlameWanted[1], room - farKept);
-        fxFlameFarRoom = room - fxFlameWanted[1] * fxFlameFit[1] * fxFlameFit[1];
-        if (fxFlameFarRoom < farKept)
-            fxFlameFarRoom = farKept;
-        fxFlameFit[0] = FlameFitFor(fxFlameWanted[0], fxFlameFarRoom);
-    }
-    fxFlameFrameSeen = 0;
-    fxFlameFrameSkipped = 0;
 }
 
-// Partition total frame fill budget across normal, flame, player-flame, spray, and heat-haze tiers.
-float EffectiveBudgetCeiling(int priority)
+// Screens that flames may draw this frame.
+// The share is for the fires; other flames add to it what smoke left over in the frame before.
+// Smoke that gave way claims its least part, else flames would keep it down.
+float FlameRoom()
 {
-    if (priority == PORT_FX_FILL_HEATHAZE)
-        return EffectiveHeatHazeBudget();
-    float budget = EffectiveBudgetScreens();
-    if (budget <= 0.0f)
-        return 0.0f;
-    if (priority == PORT_FX_FILL_PLAYER_FLAME)
-        return budget;
-    if (priority == PORT_FX_FILL_FLAME || priority == PORT_FX_FILL_SPRAY)
-        return budget * FX_FLAME_CEILING;
-    return budget * 0.78f;
+    const float share = FlameShareScreens() * FX_FLAME_FIT_SHARE;
+    const float idle = EffectiveBudgetScreens() * FX_FLAME_CEILING - share - SmokeClaim() - fxSprayDrawn;
+    float more = SharedDemand(PORT_FX_FLAMES_THROWER) + SharedDemand(PORT_FX_FLAMES_FLASH) +
+                 SharedDemand(PORT_FX_FLAMES_PLAYER);
+    if (more > idle)
+        more = idle;
+    return more > 0.0f ? share + more : share;
 }
 
-// Stop large normal quads earlier so small particles retain dedicated frame budget.
-float EffectiveTakeCeiling(int priority, float screens)
+// Share out the room among the flame groups, and fit each into its part.
+// - each group gets its least part first, or its demand when that is smaller
+// - what is left goes to the groups by their unmet demand, to far flames last
+void ShareFlameRoom()
 {
-    if (priority == PORT_FX_FILL_HEATHAZE)
-        return EffectiveHeatHazeBudget();
-    float budget = EffectiveBudgetScreens();
-    if (budget <= 0.0f)
-        return 0.0f;
+    const float room = FlameRoom();
+    float left = room, unmet = 0.0f;
+    for (int i = 0; i < PORT_FX_FLAME_GROUPS; i++) {
+        FxFlames &group = fxFlames[i];
+        const float shared = SharedDemand(i);
+        group.room = room * FX_FLAME_LEAST[i];
+        if (group.room > shared)
+            group.room = shared;
+        left -= group.room;
+        if (i != PORT_FX_FLAMES_FAR)
+            unmet += shared - group.room;
+        group.fit = group.keep = 1.0f;
+    }
+    if (room <= 0.0f)
+        return;
+    const float part = unmet > left ? left / unmet : 1.0f;
+    for (int i = PORT_FX_FLAME_GROUPS - 1; i >= 0; i--) {
+        FxFlames &group = fxFlames[i];
+        float more = SharedDemand(i) - group.room;
+        if (i != PORT_FX_FLAMES_FAR)
+            more *= part;
+        else if (more > left)
+            more = left > 0.0f ? left : 0.0f;
+        group.room += more;
+        left -= more;
+        const float all = group.room + group.wanted - SharedDemand(i);
+        group.fit = FlameFitFor(group.wanted, all);
+        // Thinning follows the average demand, since a peak would leave out flames for many frames.
+        const float fitted = group.average * group.fit * group.fit;
+        if (fitted > all * FX_FLAME_THIN_MARGIN)
+            group.keep = all * FX_FLAME_THIN_MARGIN / fitted;
+    }
+}
+
+bool IsFlame(int priority)
+{
+    return priority == PORT_FX_FILL_FLAME || priority == PORT_FX_FILL_PLAYER_FLAME ||
+           priority == PORT_FX_FILL_FLASH || priority == PORT_FX_FILL_THROWER;
+}
+
+int FlameGroup(int priority, float nearness)
+{
     if (priority == PORT_FX_FILL_PLAYER_FLAME)
-        return budget;
-    if (priority == PORT_FX_FILL_FLAME || priority == PORT_FX_FILL_SPRAY)
-        return budget * FX_FLAME_CEILING;
-    return screens < FX_NORMAL_SMALL_THRESHOLD ? budget * 0.78f : budget * 0.50f;
+        return PORT_FX_FLAMES_PLAYER;
+    if (priority == PORT_FX_FILL_THROWER)
+        return PORT_FX_FLAMES_THROWER;
+    if (priority == PORT_FX_FILL_FLASH)
+        return PORT_FX_FLAMES_FLASH;
+    return nearness < 0.5f ? PORT_FX_FLAMES_FAR : PORT_FX_FLAMES_NEAR;
+}
+
+// Read a value of a flame's group; fires between near and far mix both groups.
+float FlameValue(float FxFlames::*value, int priority, float nearness)
+{
+    if (priority != PORT_FX_FILL_FLAME)
+        return fxFlames[FlameGroup(priority, nearness)].*value;
+    const float farValue = fxFlames[PORT_FX_FLAMES_FAR].*value;
+    return farValue + (fxFlames[PORT_FX_FLAMES_NEAR].*value - farValue) * nearness;
+}
+
+void AddFlame(float FxFlames::*value, int priority, float nearness, float amount)
+{
+    if (priority != PORT_FX_FILL_FLAME) {
+        fxFlames[FlameGroup(priority, nearness)].*value += amount;
+        return;
+    }
+    fxFlames[PORT_FX_FLAMES_NEAR].*value += amount * nearness;
+    fxFlames[PORT_FX_FLAMES_FAR].*value += amount * (1.0f - nearness);
+}
+
+// True when a flame group used its room and nothing free is left.
+// Free is what other groups, smoke and spray have not reserved.
+bool FlameSpent(int priority, float nearness)
+{
+    if (EffectiveBudgetScreens() <= 0.0f)
+        return false;
+    const int own = FlameGroup(priority, nearness);
+    // Stop at the nearest quad, else the overshoot of all groups falls on the last.
+    const float half = fxFlames[own].seen > 0.0f ? fxFlames[own].drawn / fxFlames[own].seen * 0.5f : 0.0f;
+    float room = fxFlames[own].room;
+    // An explosion outgrows the demand of one frame before, so its least part stays open.
+    const float least = FlameShareScreens() * FX_FLAME_LEAST[own];
+    if (own == PORT_FX_FLAMES_FLASH && room < least)
+        room = least;
+    if (fxFlames[own].drawn + half < room ||
+        (own == PORT_FX_FLAMES_PLAYER && fxPlayerDrawn < PlayerPartScreens()))
+        return BudgetSpent();
+    float reserved = SprayReserveLeft();
+    if (fxSmokeReserve > fxNormalDrawn)
+        reserved += fxSmokeReserve - fxNormalDrawn;
+    for (int i = 0; i < PORT_FX_FLAME_GROUPS; i++)
+        if (i != own && fxFlames[i].room > fxFlames[i].drawn)
+            reserved += fxFlames[i].room - fxFlames[i].drawn;
+    return fxFrameDrawn + reserved + half >= EffectiveBudgetScreens() * FX_FLAME_CEILING;
+}
+
+// True when the tier has no room left for a particle of any size.
+bool TierSpent(int priority, float nearness)
+{
+    if (IsFlame(priority))
+        return FlameSpent(priority, nearness);
+    if (priority == PORT_FX_FILL_NORMAL)
+        return NormalSpent(false);
+    const bool haze = priority == PORT_FX_FILL_HEATHAZE;
+    const float ceiling = haze ? EffectiveHeatHazeBudget() : EffectiveBudgetScreens() * FX_FLAME_CEILING;
+    return ceiling > 0.0f && (haze ? fxHeatHazeDrawn : fxFrameDrawn) >= ceiling;
 }
 
 // True when the normal tier leaves out a quad of this size.
 bool NormalRefuses(float screens)
 {
     float cap = EffectiveCapFraction();
-    float ceiling = EffectiveTakeCeiling(PORT_FX_FILL_NORMAL, screens);
-    return (cap > 0.0f && screens > cap) || (ceiling > 0.0f && fxFrameDrawn + SprayReserveLeft() >= ceiling) ||
-           NormalShareSpent(screens >= FX_NORMAL_SMALL_THRESHOLD);
+    return (cap > 0.0f && screens > cap) || NormalSpent(screens >= FX_NORMAL_SMALL_THRESHOLD);
 }
 
 // Immediate-mode draw class accounting windows, stack, and toggle mask.
@@ -463,6 +618,13 @@ float PortFxQuadScreens(float halfWidth, float halfHeight, float depth, float vi
     return horizontal * vertical;
 }
 
+float PortFxQuadDepth(float depth, float radius, float nearPlane, bool upright)
+{
+    if (upright && depth < nearPlane)
+        return 0.0f;
+    return !(depth > 0.05f) && depth + radius > 0.05f ? 0.25f : depth;
+}
+
 // Project a camera-space billboard and clip its bounds against the viewport.
 float PortFxClippedQuadScreens(float offsetRight, float offsetUp, float halfW, float halfH, float depth, float vwX,
                                float vwY)
@@ -595,12 +757,15 @@ void PortFxFillBeginFrame()
     // Advance frame counters across both effect-class reporting windows.
     for (int i = 0; i < 2; i++)
         fxClassTotals[i].frames++;
-    UpdateFlameDemand();
+    PredictFlameDemand();
+    ShareFlameRoom();
     // The smoke leaves the whole share free while the spray draws from it.
     fxSprayReserve = fxSprayDrawn > 0.0f ? SprayShareScreens() : 0.0f;
+    fxSmokeReserve = SmokeClaim();
     fxFrameDrawn = 0.0f;
+    fxPlayerDrawn = 0.0f;
     fxNormalDrawn = 0.0f;
-    fxFlameFarDrawn = 0.0f;
+    fxSmokeRefused = false;
     fxSprayDrawn = 0.0f;
     fxHeatHazeDrawn = 0.0f;
 }
@@ -628,9 +793,22 @@ float PortFxFlameNearness(float x, float y, float z)
     return (FX_FLAME_FAR - sqrtf(squared)) / (FX_FLAME_FAR - FX_FLAME_NEAR);
 }
 
-float PortFxFlameFit(float nearness)
+float PortFxFlameFit(float nearness, int priority)
 {
-    return fxFlameFit[0] + (fxFlameFit[1] - fxFlameFit[0]) * nearness;
+    return FlameValue(&FxFlames::fit, priority, nearness);
+}
+
+bool PortFxFlameSkip(int priority, float nearness, unsigned slot)
+{
+    // Multiples of the golden ratio spread neighbouring slots evenly over the range.
+    const float place = (float)((slot * 40503u) & 0xffffu) / 65536.0f;
+    // Flashes are too brief and too few to pick by slot.
+    const bool thinned = priority != PORT_FX_FILL_FLASH && place >= FlameValue(&FxFlames::keep, priority, nearness);
+    const bool skip = thinned || FlameSpent(priority, nearness);
+    AddFlame(skip ? &FxFlames::skipped : &FxFlames::seen, priority, nearness, 1.0f);
+    if (skip)
+        PortFxFlameLost(PORT_FX_FLAME_BUDGET);
+    return skip;
 }
 
 int PortFxSprayTier(float screens)
@@ -640,36 +818,21 @@ int PortFxSprayTier(float screens)
 
 bool PortFxFillExhausted(int priority)
 {
-    float ceiling = EffectiveBudgetCeiling(priority);
-    if (priority == PORT_FX_FILL_HEATHAZE)
-        return ceiling > 0.0f && fxHeatHazeDrawn >= ceiling;
-    if (priority == PORT_FX_FILL_NORMAL && NormalShareSpent(false))
-        return true;
-    float reserve = priority == PORT_FX_FILL_NORMAL ? SprayReserveLeft() : 0.0f;
-    return ceiling > 0.0f && fxFrameDrawn + reserve >= ceiling;
+    return TierSpent(priority, 1.0f);
 }
 
 bool PortFxFillTake(float screens, bool applyCap, int priority, bool flameClamped, float flameNearness)
 {
     int sizeClass = screens < 1.0f / 16.0f ? 0 : screens < 1.0f / 4.0f ? 1 : screens < 1.0f / 2.0f ? 2 : 3;
     float capFraction = EffectiveCapFraction();
-    float ceiling = EffectiveTakeCeiling(priority, screens);
-    float currentDrawn = (priority == PORT_FX_FILL_HEATHAZE) ? fxHeatHazeDrawn : fxFrameDrawn;
-    if (priority == PORT_FX_FILL_NORMAL)
-        currentDrawn += SprayReserveLeft();
-    bool exhausted = ceiling > 0.0f && currentDrawn >= ceiling;
-    if (priority == PORT_FX_FILL_NORMAL && NormalShareSpent(screens >= FX_NORMAL_SMALL_THRESHOLD))
-        exhausted = true;
+    bool exhausted = priority == PORT_FX_FILL_NORMAL ? NormalSpent(screens >= FX_NORMAL_SMALL_THRESHOLD)
+                                                     : TierSpent(priority, flameNearness);
     // The spray share draws each quad that fits in what is left of it.
     // The newest quads come first, and they are the small ones.
     if (priority == PORT_FX_FILL_SPRAY && fxSprayDrawn + screens > SprayShareScreens())
         exhausted = true;
-    // Far flames past their room are left out, which keeps the room of near ones.
-    if (priority == PORT_FX_FILL_FLAME && flameNearness < 0.5f && ceiling > 0.0f && fxFlameWanted[0] > 0.0f &&
-        fxFlameFarDrawn >= fxFlameFarRoom)
-        exhausted = true;
     bool drawn = !(applyCap && capFraction > 0.0f && screens > capFraction) && !exhausted;
-    const bool isFlameTier = (priority == PORT_FX_FILL_FLAME || priority == PORT_FX_FILL_PLAYER_FLAME);
+    const bool isFlameTier = IsFlame(priority);
     for (int i = 0; i < 2; i++) {
         PortFxFillTotals &totals = fxTotals[i];
         totals.particles++;
@@ -687,6 +850,7 @@ bool PortFxFillTake(float screens, bool applyCap, int priority, bool flameClampe
             if (drawn) {
                 totals.flameDrawnParticles++;
                 totals.flameDrawnScreens += screens;
+                totals.flameGroupScreens[FlameGroup(priority, flameNearness)] += screens;
                 if (flameClamped)
                     totals.flameClamped++;
             }
@@ -699,7 +863,17 @@ bool PortFxFillTake(float screens, bool applyCap, int priority, bool flameClampe
             }
         }
     }
+    if (isFlameTier) {
+        float fit = PortFxFlameFit(flameNearness, priority);
+        AddFlame(&FxFlames::screens, priority, flameNearness, screens / (fit * fit));
+    }
     if (drawn) {
+        if (priority == PORT_FX_FILL_PLAYER_FLAME) {
+            float own = PlayerPartScreens() - fxPlayerDrawn;
+            own = own < screens ? own : screens;
+            fxPlayerDrawn += own;
+            screens -= own;
+        }
         if (priority == PORT_FX_FILL_HEATHAZE)
             fxHeatHazeDrawn += screens;
         else
@@ -708,15 +882,8 @@ bool PortFxFillTake(float screens, bool applyCap, int priority, bool flameClampe
             fxNormalDrawn += screens;
         if (priority == PORT_FX_FILL_SPRAY)
             fxSprayDrawn += screens;
-    }
-    if (priority == PORT_FX_FILL_FLAME) {
-        float fit = PortFxFlameFit(flameNearness);
-        float wanted = screens / (fit * fit);
-        fxFlameFrameScreens[1] += wanted * flameNearness;
-        fxFlameFrameScreens[0] += wanted * (1.0f - flameNearness);
-        fxFlameFrameSeen++;
-        if (drawn)
-            fxFlameFarDrawn += screens * (1.0f - flameNearness);
+        if (isFlameTier)
+            AddFlame(&FxFlames::drawn, priority, flameNearness, screens);
     }
     if (isFlameTier && !drawn)
         for (int i = 0; i < 2; i++)
@@ -734,10 +901,6 @@ void PortFxFlameLost(PortFxFlameLoss reason, unsigned count)
 {
     for (int i = 0; i < 2; i++)
         fxTotals[i].flameLost[reason] += count;
-    if (reason == PORT_FX_FLAME_BUDGET)
-        fxFlameFrameSkipped += count;
-    else if (reason == PORT_FX_FLAME_CULLED || reason == PORT_FX_FLAME_ALPHA || reason == PORT_FX_FLAME_CLIPPED)
-        fxFlameFrameSeen += count;
 }
 
 void PortFxHeatHazeBegin()

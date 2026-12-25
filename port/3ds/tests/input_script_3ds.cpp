@@ -1924,9 +1924,10 @@ static void CheckMission()
     CHECK(Port3dsParseInputScript("0 respawn\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 respawn 1\n", &script) == 1);
 
-    CHECK(Port3dsParseInputScript("0 firetest crate\n10 firetest bottle\n", &script) == 0);
+    CHECK(Port3dsParseInputScript("0 firetest crate\n10 firetest bottle\n20 firetest fires\n", &script) == 0);
     CHECK(script.steps[0].args[0] == PORT3DS_FIRE_TEST_CRATE);
     CHECK(script.steps[1].args[0] == PORT3DS_FIRE_TEST_BOTTLE);
+    CHECK(script.steps[2].args[0] == PORT3DS_FIRE_TEST_FIRES);
     CHECK(Port3dsParseInputScript("0 firetest barrel\n", &script) == 1);
 
     CHECK(Port3dsParseInputScript("0 counters 4\n10 counters 3 0\n20 counters 0\n", &script) == 0);

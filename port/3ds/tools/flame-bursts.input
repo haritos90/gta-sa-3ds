@@ -1,0 +1,33 @@
+# Test input script: breaking objects beside fires in smoke, and twelve burning cars.
+# A crate throws debris, a bottle makes the flash of an explosion. The cars burn in
+# three rows, the last ones farther than 20 m. None may lose its flames.
+# Counter lines and use as in flame-groups.input, then
+# flame-check.py --none base --show crate --show bottle
+0 name flames
+10 time 23:00
+20 weather 1
+30 traffic 0
+35 top2d 0
+40 fxmeter 1
+45 health 100
+50 warp 2490 -1668 0 13
+200 L
+350 -
+1500 snap -
+2500 snap base
+2600 firetest corridor
+12600 snap -
+12650 firetest crate
+12850 shot crate
+12900 snap crate
+15000 snap -
+15050 firetest bottle
+15150 shot bottle
+15250 snap bottle
+15300 firetest clear
+20000 carfires 12
+27000 snap -
+28980 shot cars12
+29000 snap cars12
+29100 carfires 0
+29200 quit

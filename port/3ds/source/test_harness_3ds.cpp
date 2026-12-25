@@ -4143,7 +4143,7 @@ void TestInputFireTestClear(CPlayerPed *ped)
 }
 
 // Spawn dense smoke emitters and script fires directly ahead of the camera.
-void TestInputFireTestCorridor(CPlayerPed *ped)
+void TestInputFireTestCorridor(CPlayerPed *ped, int smokes = TEST_FIRE_SMOKE_COUNT, int fires = TEST_FIRE_COUNT)
 {
     if (!ped)
         return;
@@ -4167,7 +4167,7 @@ void TestInputFireTestCorridor(CPlayerPed *ped)
     static const float smokeForward[TEST_FIRE_SMOKE_COUNT] = {3.0f, 3.6f, 4.3f, 5.0f};
     static const float smokeSide[TEST_FIRE_SMOKE_COUNT] = {-1.0f, 1.0f, -0.5f, 0.6f};
     int smokeSpawned = 0;
-    for (int i = 0; i < TEST_FIRE_SMOKE_COUNT; i++) {
+    for (int i = 0; i < smokes; i++) {
         CVector pos = camPos + fwd * smokeForward[i] + right * smokeSide[i];
         pos.z = baseZ + 0.35f;
         RwV3d rwPos;
@@ -4187,7 +4187,7 @@ void TestInputFireTestCorridor(CPlayerPed *ped)
     static const float fireSide[TEST_FIRE_COUNT] = {-1.3f, 1.6f, -1.0f, 0.9f};
     static const Int32 fireStrength[TEST_FIRE_COUNT] = {3, 2, 3, 2};
     int firesSpawned = 0;
-    for (int i = 0; i < TEST_FIRE_COUNT; i++) {
+    for (int i = 0; i < fires; i++) {
         CVector pos = camPos + fwd * fireForward[i] + right * fireSide[i];
         // Keep corridor fires outside player ignition range before cjburn starts.
         float dx = pos.x - pedPos.x;
@@ -6084,6 +6084,8 @@ void TestInputCommandUpdate()
                 TestInputFireTestObject(ped, "woodenbox");
             else if (step.args[0] == PORT3DS_FIRE_TEST_BOTTLE)
                 TestInputFireTestObject(ped, "kb_beer");
+            else if (step.args[0] == PORT3DS_FIRE_TEST_FIRES)
+                TestInputFireTestCorridor(ped, 0, 3);
             else
                 TestInputFireTestClear(ped);
             break;

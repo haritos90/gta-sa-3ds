@@ -14,32 +14,56 @@
 #include "fxUtils.h"
 
 #ifdef PLATFORM_3DS
-// Identify fire, explosion, and emissive blueprints whose bright sub-emitters receive reserved fill budget.
-static bool IsPriorityEmissiveBlueprint(uint32 hashName)
+#include "fx_fill_3ds.h"
+
+// Return the fill tier for the flames of bright blueprints, else the normal tier.
+static uint8 FlameTierOfBlueprint(uint32 hashName)
 {
+    struct PriorityName
+    {
+        const char *name;
+        uint8 tier;
+    };
     static const int32 NUM_PRIORITY_BLUEPRINTS = 23;
     static bool hashesReady = false;
     static uint32 priorityHashes[NUM_PRIORITY_BLUEPRINTS];
+    static const PriorityName priorityNames[NUM_PRIORITY_BLUEPRINTS] = {
+        {"fire", PORT_FX_FILL_FLAME},
+        {"fire_med", PORT_FX_FILL_FLAME},
+        {"fire_large", PORT_FX_FILL_FLAME},
+        {"fire_car", PORT_FX_FILL_FLAME},
+        {"fire_bike", PORT_FX_FILL_FLAME},
+        {"Flame", PORT_FX_FILL_FLAME},
+        {"nitro", PORT_FX_FILL_FLAME},
+        {"jetpack", PORT_FX_FILL_FLAME},
+        {"jetthrust", PORT_FX_FILL_FLAME},
+        {"flamethrower", PORT_FX_FILL_THROWER},
+        {"molotov_flame", PORT_FX_FILL_THROWER},
+        {"explosion_molotov", PORT_FX_FILL_FLASH},
+        {"explosion_large", PORT_FX_FILL_FLASH},
+        {"explosion_medium", PORT_FX_FILL_FLASH},
+        {"explosion_small", PORT_FX_FILL_FLASH},
+        {"explosion_tiny", PORT_FX_FILL_FLASH},
+        {"explosion_fuel_car", PORT_FX_FILL_FLASH},
+        {"explosion_barrel", PORT_FX_FILL_FLASH},
+        {"explosion_crate", PORT_FX_FILL_FLASH},
+        {"explosion_door", PORT_FX_FILL_FLASH},
+        {"gunflash", PORT_FX_FILL_FLASH},
+        {"tank_fire", PORT_FX_FILL_FLASH},
+        {"camflash", PORT_FX_FILL_FLASH},
+    };
     if (!hashesReady)
     {
-        static const char *const priorityNames[NUM_PRIORITY_BLUEPRINTS] = {
-            "fire",           "fire_med",       "fire_large",         "fire_car",
-            "fire_bike",      "Flame",          "molotov_flame",      "flamethrower",
-            "explosion_large", "explosion_medium", "explosion_small", "explosion_tiny",
-            "explosion_molotov", "explosion_fuel_car", "explosion_barrel", "explosion_crate",
-            "explosion_door", "gunflash",       "tank_fire",          "nitro",
-            "jetpack",        "jetthrust",      "camflash",
-        };
         for (int32 i = 0; i < NUM_PRIORITY_BLUEPRINTS; i++)
-            priorityHashes[i] = CKeyGen::GetUppercaseKey(priorityNames[i]);
+            priorityHashes[i] = CKeyGen::GetUppercaseKey(priorityNames[i].name);
         hashesReady = true;
     }
     for (int32 i = 0; i < NUM_PRIORITY_BLUEPRINTS; i++)
     {
         if (hashName == priorityHashes[i])
-            return true;
+            return priorityNames[i].tier;
     }
-    return false;
+    return PORT_FX_FILL_NORMAL;
 }
 
 // Identify the player's extinguisher, whose spray keeps a reserved fill share.
@@ -120,7 +144,7 @@ bool8 FxSystemBP_c::Load(char *filename, s_native fileId, int32 version)
 
     FxName32_t textureInfo[FX_MAX_PRIMS][FX_NUM_PRIM_TEXTURES];
 #ifdef PLATFORM_3DS
-    const bool isPriorityEmissive = IsPriorityEmissiveBlueprint(m_hashName);
+    const uint8 flameTier = FlameTierOfBlueprint(m_hashName);
     const bool isPlayerSpray = IsPlayerSprayBlueprint(m_hashName);
 #endif
 
@@ -145,10 +169,12 @@ bool8 FxSystemBP_c::Load(char *filename, s_native fileId, int32 version)
 #ifdef PLATFORM_3DS
             FxEmitterBP_c *emitterBP = (FxEmitterBP_c *)m_fxPrimBPPtrs[i];
             // Tag bright flame and explosion sub-emitters while excluding smoke and heat-haze layers.
-            emitterBP->m_isFlamePriority =
-                isPriorityEmissive && !emitterBP->m_hasHeatHazeFxInfo &&
-                (emitterBP->IsFxInfoPresent(FX_INFO_SELFLIT_DATA) ||
-                 (emitterBP->m_alphaOn && emitterBP->m_srcBlendId == 4 && emitterBP->m_dstBlendId == 1));
+            const bool additive = emitterBP->m_alphaOn && emitterBP->m_srcBlendId == 4 && emitterBP->m_dstBlendId == 1;
+            emitterBP->m_isFlamePriority = flameTier != PORT_FX_FILL_NORMAL && !emitterBP->m_hasHeatHazeFxInfo &&
+                                           (emitterBP->IsFxInfoPresent(FX_INFO_SELFLIT_DATA) || additive);
+            // The self-lit smoke of an explosion is drawn before its flash.
+            // It counts with the fires, so that the flash keeps its room.
+            emitterBP->m_flameTier = flameTier == PORT_FX_FILL_FLASH && !additive ? PORT_FX_FILL_FLAME : flameTier;
             emitterBP->m_isSprayPriority = isPlayerSpray;
 #endif
         }

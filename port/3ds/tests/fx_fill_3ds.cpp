@@ -159,7 +159,8 @@ static void CheckDefaultBudget()
     CHECK(!PortFxFillExhausted(PORT_FX_FILL_PLAYER_FLAME));
     CHECK(PortFxFillTake(1.0f, false, PORT_FX_FILL_PLAYER_FLAME));
     CHECK(PortFxFillTake(1.2f, false, PORT_FX_FILL_PLAYER_FLAME));
-    CHECK(PortFxFillExhausted(PORT_FX_FILL_NORMAL));
+    // Smoke keeps its least part however many flames came before it.
+    CHECK(!PortFxFillExhausted(PORT_FX_FILL_NORMAL));
     CHECK(!PortFxFillExhausted(PORT_FX_FILL_FLAME));
     CHECK(!PortFxFillExhausted(PORT_FX_FILL_PLAYER_FLAME));
     CHECK(PortFxFillTake(0.6f, false, PORT_FX_FILL_PLAYER_FLAME));
@@ -168,6 +169,7 @@ static void CheckDefaultBudget()
     CHECK(!PortFxFillTake(0.1f));
 
     // Large normal quads stop at half budget while small particles continue to 78 percent.
+    PortFxFillSetBudget(28);
     PortFxFillBeginFrame();
     CHECK(PortFxFillTake(0.25f));
     CHECK(PortFxFillTake(1.16f, false));
@@ -554,8 +556,9 @@ static void CheckFlameTotals()
     CHECK(PortFxFillTake(0.10f, false, PORT_FX_FILL_FLAME, false));
     CHECK(PortFxFillTake(0.18f, false, PORT_FX_FILL_FLAME, true));
     CHECK(PortFxFillTake(0.16f, false, PORT_FX_FILL_PLAYER_FLAME, true));
-    CHECK(PortFxFillTake(1.83f, false, PORT_FX_FILL_FLAME, false));
+    CHECK(PortFxFillTake(1.99f, false, PORT_FX_FILL_FLAME, false));
     // Flame tier is now exhausted; rejected flame increments flameParticles only.
+    // The player's flames drew from their own part, so they left its room alone.
     CHECK(!PortFxFillTake(0.10f, false, PORT_FX_FILL_FLAME, true));
     CHECK(PortFxFillTake(0.15f, false, PORT_FX_FILL_PLAYER_FLAME, false));
 
@@ -565,7 +568,7 @@ static void CheckFlameTotals()
     CHECK(totals.particles == 7 && totals.drawnParticles == 6);
     CHECK(totals.flameParticles == 6);
     CHECK(totals.flameDrawnParticles == 5);
-    CHECK(Near(totals.flameDrawnScreens, 2.42f));
+    CHECK(Near(totals.flameDrawnScreens, 2.58f));
     CHECK(totals.flameClamped == 2);
 
     PortFxFillWindow(&totals, false);
@@ -575,7 +578,7 @@ static void CheckFlameTotals()
     PortFxFillTotals snapTotals;
     PortFxFillWindow(&snapTotals, true);
     CHECK(snapTotals.flameParticles == 6 && snapTotals.flameDrawnParticles == 5);
-    CHECK(Near(snapTotals.flameDrawnScreens, 2.42f) && snapTotals.flameClamped == 2);
+    CHECK(Near(snapTotals.flameDrawnScreens, 2.58f) && snapTotals.flameClamped == 2);
     PortFxFillWindow(&snapTotals, true);
     CHECK(snapTotals.flameParticles == 0 && snapTotals.flameDrawnParticles == 0);
 }
@@ -593,10 +596,8 @@ static void DrawSmokeThenFlames(float smokeQuad, int smokeQuads, float flameQuad
             *smoke += smokeQuad;
     for (int i = 0; i < flameQuads; i++) {
         float quad = flameQuad * PortFxFlameFit() * PortFxFlameFit();
-        if (PortFxFillExhausted(PORT_FX_FILL_FLAME)) {
-            PortFxFlameLost(PORT_FX_FLAME_BUDGET);
+        if (PortFxFlameSkip(PORT_FX_FILL_FLAME, 1.0f, i))
             continue;
-        }
         if (!PortFxFillTake(quad, false, PORT_FX_FILL_FLAME))
             continue;
         *flames += quad;
@@ -666,9 +667,8 @@ static void DrawFarThenNear(int farQuads, int nearQuads, float *farScreens, floa
     for (int i = 0; i < farQuads + nearQuads; i++) {
         float nearness = i < farQuads ? 0.0f : 1.0f;
         float quad = 0.05f * PortFxFlameFit(nearness) * PortFxFlameFit(nearness);
-        if (PortFxFillExhausted(PORT_FX_FILL_FLAME))
-            PortFxFlameLost(PORT_FX_FLAME_BUDGET);
-        else if (PortFxFillTake(quad, false, PORT_FX_FILL_FLAME, false, nearness))
+        if (!PortFxFlameSkip(PORT_FX_FILL_FLAME, nearness, i) &&
+            PortFxFillTake(quad, false, PORT_FX_FILL_FLAME, false, nearness))
             *(i < farQuads ? farScreens : nearScreens) += quad;
     }
 }
@@ -712,6 +712,349 @@ static void CheckFlameContext()
     PortFxFlameSetContext(false, 0.0f, 0.0f, 0.0f);
 }
 
+// One kind of effect in a frame, drawn as a run of equal quads.
+struct Kind {
+    int priority;
+    float nearness;
+    float quad;
+    int count;
+    float drawn;
+};
+
+static void DrawKind(Kind *kind, unsigned slot)
+{
+    kind->drawn = 0.0f;
+    const bool smoke = kind->priority == PORT_FX_FILL_NORMAL;
+    for (int i = 0; i < kind->count; i++) {
+        float quad = kind->quad;
+        if (!smoke) {
+            float fit = PortFxFlameFit(kind->nearness, kind->priority);
+            quad *= fit * fit;
+            if (PortFxFlameSkip(kind->priority, kind->nearness, slot + i))
+                continue;
+        }
+        if (PortFxFillTake(quad, smoke, kind->priority, false, kind->nearness))
+            kind->drawn += quad;
+    }
+}
+
+// Draw one frame of several kinds in the order given, and return its whole fill.
+static float DrawKinds(Kind *kinds, const int *order, int count)
+{
+    float total = 0.0f;
+    PortFxFillBeginFrame();
+    for (int i = 0; i < count; i++) {
+        DrawKind(&kinds[order[i]], order[i] * 100);
+        total += kinds[order[i]].drawn;
+    }
+    return total;
+}
+
+static bool NextOrder(int *order, int count)
+{
+    int i = count - 2, j = count - 1;
+    while (i >= 0 && order[i] > order[i + 1])
+        i--;
+    if (i < 0)
+        return false;
+    while (order[j] < order[i])
+        j--;
+    int swap = order[i];
+    order[i] = order[j];
+    order[j] = swap;
+    for (int low = i + 1, high = count - 1; low < high; low++, high--) {
+        swap = order[low];
+        order[low] = order[high];
+        order[high] = swap;
+    }
+    return true;
+}
+
+// Verify that each kind keeps its least part in every order of the effect list.
+// Each asks for several times the whole budget, so any could take it all.
+static void CheckEveryOrder(bool stereo, bool indoors, float smokeQuad)
+{
+    enum { SMOKE, PLAYER, THROWER, NEAR, FAR, FLASH, KINDS };
+    Kind kinds[KINDS] = {
+        {PORT_FX_FILL_NORMAL, 0.0f, smokeQuad, 90, 0.0f},      {PORT_FX_FILL_PLAYER_FLAME, 1.0f, 0.12f, 50, 0.0f},
+        {PORT_FX_FILL_THROWER, 1.0f, 0.12f, 50, 0.0f},         {PORT_FX_FILL_FLAME, 1.0f, 0.12f, 50, 0.0f},
+        {PORT_FX_FILL_FLAME, 0.0f, 0.12f, 50, 0.0f},           {PORT_FX_FILL_FLASH, 0.0f, 0.12f, 50, 0.0f},
+    };
+    const float least[KINDS] = {0.13f, 0.12f, 0.25f, 0.25f, 0.10f, 0.20f};
+    ResetFill();
+    PortFxFillSetCap(25);
+    PortFxFillSetBudget(28);
+    PortFxFillSetStereoActive(stereo);
+    PortFxFlameSetContext(indoors, 0.0f, 0.0f, 0.0f);
+    const float budget = stereo ? 1.68f : 2.80f;
+    const float room = budget * (indoors ? 0.75f : 0.50f) * 0.90f;
+    int order[KINDS] = {0, 1, 2, 3, 4, 5};
+    int starved = 0, over = 0, orders = 0;
+    do {
+        // Each order starts without any demand from the frames before.
+        PortFxFillSetBudget(28);
+        float total = 0.0f;
+        for (int frame = 0; frame < 20; frame++) {
+            total = DrawKinds(kinds, order, KINDS);
+            // The last quad drawn may pass the budget, and the largest covers 0.12 screens.
+            over += total > budget + 0.12f;
+        }
+        for (int i = 0; i < KINDS; i++) {
+            // Smoke and the player keep parts of the budget, others of the flame room.
+            float part = (i == SMOKE || i == PLAYER ? budget : room) * least[i];
+            if (i == SMOKE && smokeQuad >= 0.08f)
+                part *= 0.64f;
+            starved += kinds[i].drawn < part - 0.001f;
+        }
+        orders++;
+    } while (NextOrder(order, KINDS));
+    CHECK(orders == 720);
+    CHECK(starved == 0);
+    CHECK(over == 0);
+
+    // Each kind of flame without the others gets the whole room.
+    for (int i = PLAYER; i < KINDS; i++) {
+        PortFxFillSetBudget(28);
+        int alone[1] = {i};
+        for (int frame = 0; frame < 20; frame++)
+            DrawKinds(kinds, alone, 1);
+        CHECK(kinds[i].drawn >= room * 0.90f);
+    }
+    PortFxFlameSetContext(false, 0.0f, 0.0f, 0.0f);
+    PortFxFillSetStereoActive(false);
+}
+
+static void CheckLeastParts()
+{
+    for (int i = 0; i < 4; i++) {
+        CheckEveryOrder((i & 1) != 0, (i & 2) != 0, 0.05f);
+        CheckEveryOrder((i & 1) != 0, (i & 2) != 0, 0.10f);
+    }
+}
+
+// Verify that kinds of one group share its room evenly in any order.
+static void CheckEvenThinning()
+{
+    Kind kinds[4] = {
+        {PORT_FX_FILL_FLAME, 1.0f, 0.12f, 60, 0.0f},
+        {PORT_FX_FILL_FLAME, 1.0f, 0.12f, 60, 0.0f},
+        {PORT_FX_FILL_FLAME, 0.0f, 0.12f, 60, 0.0f},
+        {PORT_FX_FILL_FLAME, 0.0f, 0.12f, 60, 0.0f},
+    };
+    const int order[4] = {0, 1, 2, 3};
+    ResetFill();
+    PortFxFillSetCap(25);
+    PortFxFillSetBudget(28);
+    for (int frame = 0; frame < 20; frame++)
+        DrawKinds(kinds, order, 4);
+    CHECK(PortFxFlameFit(1.0f) == 0.5f && PortFxFlameFit(0.0f) == 0.5f);
+    CHECK(kinds[0].drawn > 0.40f && kinds[1].drawn > 0.40f);
+    CHECK(kinds[2].drawn > 0.05f && kinds[3].drawn > 0.05f);
+    CHECK(kinds[1].drawn > kinds[0].drawn * 0.7f && kinds[1].drawn < kinds[0].drawn * 1.4f);
+    CHECK(kinds[3].drawn > kinds[2].drawn * 0.5f && kinds[3].drawn < kinds[2].drawn * 2.0f);
+
+    // The same particles are left out from frame to frame, so none of them flickers.
+    int changed = 0;
+    bool before[60];
+    for (int frame = 0; frame < 100; frame++) {
+        PortFxFillBeginFrame();
+        for (int i = 0; i < 60; i++) {
+            bool skipped = PortFxFlameSkip(PORT_FX_FILL_FLAME, 1.0f, i);
+            if (!skipped)
+                PortFxFillTake(0.12f * 0.25f, false, PORT_FX_FILL_FLAME);
+            changed += frame > 80 && skipped != before[i];
+            before[i] = skipped;
+        }
+    }
+    CHECK(changed == 0 && PortFxFlameFit(1.0f) == 0.5f);
+}
+
+// Verify that a distant explosion is drawn at a good size beside a large fire.
+static void CheckFarExplosion()
+{
+    Kind kinds[3] = {
+        {PORT_FX_FILL_FLAME, 1.0f, 0.12f, 60, 0.0f},
+        {PORT_FX_FILL_FLAME, 0.0f, 0.03f, 20, 0.0f},
+        {PORT_FX_FILL_FLASH, 0.0f, 0.03f, 20, 0.0f},
+    };
+    const int order[3] = {0, 1, 2};
+    ResetFill();
+    PortFxFillSetCap(25);
+    PortFxFillSetBudget(28);
+    kinds[2].count = 0;
+    for (int frame = 0; frame < 20; frame++)
+        DrawKinds(kinds, order, 3);
+    kinds[2].count = 20;
+    DrawKinds(kinds, order, 3);
+    DrawKinds(kinds, order, 3);
+    CHECK(kinds[2].drawn > 0.20f && kinds[1].drawn > 0.15f);
+    CHECK(PortFxFlameFit(0.0f, PORT_FX_FILL_FLASH) > 0.6f);
+}
+
+// Verify that a flame thrower takes room from the smoke and not from fires.
+static void CheckThrowerBesideFires()
+{
+    enum { SMOKE, THROWER, NEAR };
+    Kind kinds[3] = {
+        {PORT_FX_FILL_NORMAL, 0.0f, 0.05f, 10, 0.0f},
+        {PORT_FX_FILL_THROWER, 1.0f, 0.05f, 0, 0.0f},
+        {PORT_FX_FILL_FLAME, 1.0f, 0.12f, 20, 0.0f},
+    };
+    const int order[3] = {SMOKE, THROWER, NEAR};
+    ResetFill();
+    PortFxFillSetCap(25);
+    PortFxFillSetBudget(28);
+    for (int frame = 0; frame < 20; frame++)
+        DrawKinds(kinds, order, 3);
+    const float alone = kinds[NEAR].drawn;
+    kinds[THROWER].count = 12;
+    for (int frame = 0; frame < 20; frame++)
+        DrawKinds(kinds, order, 3);
+    CHECK(kinds[NEAR].drawn > alone * 0.9f && kinds[THROWER].drawn > 0.45f);
+
+    // Full smoke gives up the least part of the thrower, and gets it back after.
+    kinds[SMOKE].count = 60;
+    for (int frame = 0; frame < 20; frame++)
+        DrawKinds(kinds, order, 3);
+    CHECK(kinds[SMOKE].drawn > 0.70f && kinds[THROWER].drawn > 0.30f && kinds[NEAR].drawn > alone * 0.9f);
+    kinds[THROWER].count = 0;
+    DrawKinds(kinds, order, 3);
+    DrawKinds(kinds, order, 3);
+    CHECK(kinds[SMOKE].drawn > 1.0f && kinds[NEAR].drawn > alone * 0.95f);
+}
+
+// Verify that flames on the player keep their size in stereo beside fires.
+// The fires lose nothing, in light smoke and in smoke that uses all its room.
+static void CheckPlayerBesideFires(int smokes)
+{
+    enum { SMOKE, NEAR, PLAYER };
+    Kind kinds[3] = {
+        {PORT_FX_FILL_NORMAL, 0.0f, 0.04f, smokes, 0.0f},
+        {PORT_FX_FILL_FLAME, 1.0f, 0.12f, 20, 0.0f},
+        {PORT_FX_FILL_PLAYER_FLAME, 1.0f, 0.04f, 0, 0.0f},
+    };
+    const int order[3] = {SMOKE, NEAR, PLAYER};
+    ResetFill();
+    PortFxFillSetCap(25);
+    PortFxFillSetBudget(28);
+    PortFxFillSetStereoActive(true);
+    for (int frame = 0; frame < 20; frame++)
+        DrawKinds(kinds, order, 3);
+    const float alone = kinds[NEAR].drawn;
+    kinds[PLAYER].count = 9;
+    for (int frame = 0; frame < 20; frame++)
+        DrawKinds(kinds, order, 3);
+    CHECK(kinds[PLAYER].drawn > 0.34f && kinds[NEAR].drawn > alone * 0.97f);
+    CHECK(kinds[SMOKE].drawn > 1.68f * 0.13f);
+    PortFxFillSetStereoActive(false);
+}
+
+// Verify that one frame with many flames does not thin out the frames after it.
+static void CheckDemandPeak()
+{
+    Kind kinds[1] = {{PORT_FX_FILL_FLAME, 1.0f, 0.12f, 22, 0.0f}};
+    const int order[1] = {0};
+    ResetFill();
+    PortFxFillSetCap(25);
+    PortFxFillSetBudget(28);
+    PortFxFillSetStereoActive(true);
+    float drawn = 0.0f;
+    for (int frame = 0; frame < 100; frame++) {
+        const bool peak = frame % 10 == 9;
+        kinds[0].count = peak ? 36 : 22;
+        DrawKinds(kinds, order, 1);
+        if (!peak)
+            drawn += kinds[0].drawn;
+    }
+    // Flames at half size cover 0.03 screens each, and all 22 fit into the room.
+    CHECK(drawn / 90.0f > 22.0f * 0.03f * 0.97f);
+    PortFxFillSetStereoActive(false);
+}
+
+// Verify that thinned flames still fill their room, wherever their pool slots lie.
+static void CheckSlotPatterns()
+{
+    const float room = 1.68f * 0.50f * 0.90f;
+    int thin = 0;
+    for (unsigned step = 1; step <= 40; step++) {
+        ResetFill();
+        PortFxFillSetCap(25);
+        PortFxFillSetBudget(28);
+        PortFxFillSetStereoActive(true);
+        float drawn = 0.0f;
+        for (int frame = 0; frame < 40; frame++) {
+            drawn = 0.0f;
+            PortFxFillBeginFrame();
+            for (unsigned i = 0; i < 52; i++) {
+                if (PortFxFlameSkip(PORT_FX_FILL_FLAME, 1.0f, 100 + i * step))
+                    continue;
+                const float fit = PortFxFlameFit(1.0f);
+                const float quad = 0.066f * fit * fit;
+                if (PortFxFillTake(quad, false, PORT_FX_FILL_FLAME))
+                    drawn += quad;
+            }
+        }
+        thin += drawn < room * 0.95f;
+    }
+    CHECK(thin == 0);
+    PortFxFillSetStereoActive(false);
+}
+
+// Verify that an explosion shows from its first frame, and never loses its first quads.
+static void CheckBriefFlash()
+{
+    enum { SMOKE, NEAR, FLASH };
+    Kind kinds[3] = {
+        {PORT_FX_FILL_NORMAL, 0.0f, 0.05f, 60, 0.0f},
+        {PORT_FX_FILL_FLAME, 1.0f, 0.12f, 50, 0.0f},
+        {PORT_FX_FILL_FLASH, 1.0f, 0.12f, 0, 0.0f},
+    };
+    // The explosion comes before the smoke in one order, and last in the other.
+    const int orders[2][3] = {{FLASH, SMOKE, NEAR}, {SMOKE, NEAR, FLASH}};
+    for (int i = 0; i < 2; i++) {
+        ResetFill();
+        PortFxFillSetCap(25);
+        PortFxFillSetBudget(28);
+        kinds[FLASH].count = 0;
+        for (int frame = 0; frame < 20; frame++)
+            DrawKinds(kinds, orders[i], 3);
+        kinds[FLASH].count = 50;
+        DrawKinds(kinds, orders[i], 3);
+        CHECK(kinds[FLASH].drawn >= 0.24f);
+        int lost = 0;
+        for (unsigned slot = 0; slot < 200; slot++) {
+            DrawKinds(kinds, orders[i], 3);
+            PortFxFillBeginFrame();
+            lost += PortFxFlameSkip(PORT_FX_FILL_FLASH, 1.0f, slot);
+        }
+        CHECK(lost == 0);
+
+        // The quads of an explosion grow with every frame, and all are drawn.
+        kinds[FLASH].count = 0;
+        DrawKinds(kinds, orders[i], 3);
+        kinds[FLASH].count = 4;
+        for (int frame = 1; frame <= 6; frame++) {
+            kinds[FLASH].quad = 0.01f * frame;
+            DrawKinds(kinds, orders[i], 3);
+            CHECK(Near(kinds[FLASH].drawn, 0.04f * frame));
+        }
+        kinds[FLASH].quad = 0.12f;
+    }
+}
+
+// Verify that a quad which the near plane removes is measured as nothing.
+static void CheckNearPlane()
+{
+    // The centre lies behind the camera, or between it and the near plane.
+    CHECK(PortFxQuadDepth(-0.2f, 1.0f, 0.3f, true) == 0.0f);
+    CHECK(PortFxQuadDepth(0.29f, 1.0f, 0.3f, true) == 0.0f);
+    CHECK(PortFxQuadDepth(0.31f, 1.0f, 0.3f, true) == 0.31f);
+    // A quad with a direction or lying flat may still reach through the plane.
+    CHECK(PortFxQuadDepth(-0.2f, 1.0f, 0.3f, false) == 0.25f);
+    CHECK(PortFxQuadDepth(0.2f, 1.0f, 0.3f, false) == 0.2f);
+    CHECK(PortFxQuadDepth(-2.0f, 1.0f, 0.3f, false) == -2.0f);
+}
+
 // Draw one frame in the game's order: smoke, then flames, then the spray.
 // The smoke comes as large quads, then as small ones that fill the tier.
 static void DrawSmokeFlamesSpray(int smokeQuads, int flameQuads, float sprayQuad, int sprayQuads, float *smoke,
@@ -727,9 +1070,7 @@ static void DrawSmokeFlamesSpray(int smokeQuads, int flameQuads, float sprayQuad
             *smoke += 0.05f;
     for (int i = 0; i < flameQuads; i++) {
         float quad = 0.05f * PortFxFlameFit() * PortFxFlameFit();
-        if (PortFxFillExhausted(PORT_FX_FILL_FLAME))
-            PortFxFlameLost(PORT_FX_FLAME_BUDGET);
-        else if (PortFxFillTake(quad, false, PORT_FX_FILL_FLAME))
+        if (!PortFxFlameSkip(PORT_FX_FILL_FLAME, 1.0f, i) && PortFxFillTake(quad, false, PORT_FX_FILL_FLAME))
             *flames += quad;
     }
     for (int i = 0; i < sprayQuads && !PortFxFillExhausted(PORT_FX_FILL_SPRAY); i++) {
@@ -816,10 +1157,17 @@ static void CheckSprayShare()
     CHECK(totals.sprayParticles == 3 && totals.sprayDrawnParticles == 2);
     CHECK(Near(totals.sprayDrawnScreens, 0.25f) && totals.flameParticles == 0);
 
-    // The share ends at the ceiling of the flames, below the whole budget.
+    // Flames leave the share free in the frame after the spray was used.
     PortFxFillBeginFrame();
     for (int i = 0; i < 10; i++)
-        PortFxFillTake(0.25f, false, PORT_FX_FILL_PLAYER_FLAME);
+        PortFxFillTake(0.25f, false, PORT_FX_FILL_FLAME);
+    CHECK(PortFxFillExhausted(PORT_FX_FILL_FLAME) && PortFxFillTake(0.20f, false, PORT_FX_FILL_SPRAY));
+
+    // The share ends at the ceiling of the flames, below the whole budget.
+    PortFxFillBeginFrame();
+    PortFxFillBeginFrame();
+    for (int i = 0; i < 10; i++)
+        PortFxFillTake(0.25f, false, PORT_FX_FILL_FLAME);
     CHECK(PortFxFillExhausted(PORT_FX_FILL_SPRAY) && !PortFxFillExhausted(PORT_FX_FILL_PLAYER_FLAME));
     CHECK(!PortFxFillTake(0.03f, false, PORT_FX_FILL_SPRAY));
 
@@ -869,6 +1217,16 @@ int main()
     CheckFlameTotals();
     CheckFlameShare();
     CheckFlameContext();
+    CheckLeastParts();
+    CheckEvenThinning();
+    CheckFarExplosion();
+    CheckThrowerBesideFires();
+    CheckPlayerBesideFires(14);
+    CheckPlayerBesideFires(60);
+    CheckDemandPeak();
+    CheckSlotPatterns();
+    CheckBriefFlash();
+    CheckNearPlane();
     CheckSprayShare();
     CheckFlameLosses();
     if (failures)
