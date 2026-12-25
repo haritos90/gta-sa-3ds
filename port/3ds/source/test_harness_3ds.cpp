@@ -45,6 +45,7 @@
 #include "sound_dump_3ds.h"
 #include "startup_3ds.h"
 #include "stream_counters_3ds.h"
+#include "suspend_3ds.h"
 #include "sweep_ground_3ds.h"
 #include "test_harness_3ds.h"
 #include "texcache_reader_3ds.h"
@@ -187,6 +188,9 @@ bool testSavesRefused;
 // Size and hash of the saved game's file as it was loaded.
 uint32 testLoadBytes, testLoadHash;
 static_assert(PORT3DS_SAVE_SLOTS == NUM_SAVE_SLOTS, "loadsave names every save slot");
+// Loads of this run, the reads of the system's requests in the last one, and their longest gap.
+int testLoads, testLoadReads, testLoadLongestRead;
+u64 testLoadStartMs, testLoadReadMs, testLoadLongestMs;
 bool testCutsceneLogged;
 bool testControlLogged;
 int testControlFrames;
@@ -5637,6 +5641,24 @@ void TestInputHud(bool shown, int level)
     PortDiagEvent("test input: hud", shown ? "shown" : "hidden");
 }
 
+// Leave the running game for the saved game of a slot, or for a new one with slot 0.
+void TestInputRestart(int slot)
+{
+    char detail[48];
+    if (slot && !CGenericGameStorage::CheckSlotDataValid(slot - 1)) {
+        snprintf(detail, sizeof(detail), "slot %d missing or damaged", slot);
+        PortDiagEvent("test input: restart failed", detail);
+        return;
+    }
+    FrontEndMenuManager.DoSettingsBeforeStartingAGame();
+    // No menu is open that this request would have to close.
+    FrontEndMenuManager.m_field32 = false;
+    CGame::bMissionPackGame = 0;
+    FrontEndMenuManager.WantsToLoad = slot != 0;
+    snprintf(detail, sizeof(detail), "slot %d", slot);
+    PortDiagEvent("test input: restart", slot ? detail : "new game");
+}
+
 // Run pending script commands and release holds once streaming finishes.
 void TestInputCommandUpdate()
 {
@@ -6282,6 +6304,16 @@ void TestInputCommandUpdate()
             PortDiagEvent("test input: loadsave", detail);
             break;
         }
+        case PORT3DS_SCRIPT_SAVE_GAME:
+            snprintf(detail, sizeof(detail), "slot %d error=%d", step.args[0],
+                     (int)PcSaveHelper.SaveSlot((int8)(step.args[0] - 1)));
+            PortDiagEvent("test input: savegame", detail);
+            break;
+        case PORT3DS_SCRIPT_RESTART:
+            TestInputRestart(step.args[0]);
+            break;
+        case PORT3DS_SCRIPT_LOAD_EVENT:
+            break;
         case PORT3DS_SCRIPT_CAM_FROM:
         case PORT3DS_SCRIPT_CAM_LOOK:
         case PORT3DS_SCRIPT_CAM_PATH:
@@ -6561,7 +6593,7 @@ void TestLoadSaveRequest()
 // Log whether the saved game's file still holds the bytes that were loaded.
 void TestLoadSaveVerify()
 {
-    if (testLoadSlot < 0)
+    if (testLoadSlot < 0 || !testLoadAsked)
         return;
     uint32 bytes = 0, hash = 0;
     bool same = TestSaveFileHash(testLoadSlot, &bytes, &hash) && bytes == testLoadBytes && hash == testLoadHash;
@@ -6942,6 +6974,56 @@ void PortTestHarnessShutdown()
 #ifdef GTASA_3DS_COLL_SELECT_CHECK
     PortCollSelectCheckWrite("exit");
 #endif
+}
+
+void PortTestLoadBegin()
+{
+    testLoads++;
+    testLoadReads = 0;
+    testLoadLongestRead = 0;
+    testLoadLongestMs = 0;
+    testLoadStartMs = testLoadReadMs = osGetTime();
+}
+
+// Note the time since the last read, and return the present one.
+static u64 TestLoadGap()
+{
+    const u64 now = osGetTime();
+    if (now - testLoadReadMs > testLoadLongestMs) {
+        testLoadLongestMs = now - testLoadReadMs;
+        testLoadLongestRead = testLoadReads;
+    }
+    return now;
+}
+
+bool PortTestLoadPump()
+{
+    testLoadReadMs = TestLoadGap();
+    testLoadReads++;
+    for (int i = 0; testInputLoaded && i < testInput.count; i++) {
+        const Port3dsScriptStep &step = testInput.steps[i];
+        if (step.command != PORT3DS_SCRIPT_LOAD_EVENT || step.args[0] != testLoads || step.args[1] != testLoadReads)
+            continue;
+        char detail[48];
+        snprintf(detail, sizeof(detail), "load %d read %d %s", testLoads, testLoadReads,
+                 step.args[2] ? "close" : "home");
+        PortDiagEvent("test input: loadevent", detail);
+        PortSuspendPrepareHome();
+        if (step.args[2])
+            return false;
+        svcSleepThread(500000000LL);
+        testLoadReadMs = osGetTime();
+    }
+    return true;
+}
+
+void PortTestLoadEnd()
+{
+    const u64 now = TestLoadGap();
+    char detail[96];
+    snprintf(detail, sizeof(detail), "load %d reads=%d ms=%llu longest=%llu after read %d", testLoads, testLoadReads,
+             now - testLoadStartMs, testLoadLongestMs, testLoadLongestRead);
+    PortDiagEvent("test load", detail);
 }
 
 bool PortTestSaveRefused(const char *action, int slot)

@@ -396,6 +396,21 @@ void PortDescribeScales(bool startup)
     PortDiagScreenDrawDistance(text);
 }
 
+// Ends the process from inside a load, whose world is neither complete nor safe to tear down:
+// - the workers rest, and the settings are written, before this is called
+static void EndDuringLoad()
+{
+    PortRequestExit("Home");
+    PortUpdateShutdown();
+    PortTestHarnessShutdown();
+    ndspExit();
+    PortDiagEvent("clean exit", exitReason);
+    PortDiagFlush();
+    PortDiagScreenShutdown();
+    gfxExit();
+    _exit(0);
+}
+
 CRunningScript *PortScriptedCutsceneScript()
 {
     for (CRunningScript *script = CTheScripts::pActiveScripts; script; script = script->pNext)
@@ -1279,6 +1294,7 @@ int main(int argc, char **argv)
                 break;
             case GS_INIT_ONCE:
                 PortDiagEvent("state", "GS_INIT_ONCE");
+                PortSuspendBeginLoad(EndDuringLoad);
                 if (!PortUpdateSkipInitialBanner()) {
                     PortStartupMark("title splashes");
                     CLoadingScreen::Init(true);
@@ -1287,13 +1303,16 @@ int main(int argc, char **argv)
                 }
                 PortStartupMark("essentials after RW");
                 if (!CGame::InitialiseEssentialsAfterRW()) {
+                    PortSuspendEndLoad();
                     RsGlobal.quit = TRUE;
                     break;
                 }
+                PortSuspendPumpLoad();
                 PortStartupMark("core data after RW");
                 // The sound engine reports no reason when one of its files is bad.
                 StopOnBrokenAudioFile();
                 CGame::InitialiseCoreDataAfterRW();
+                PortSuspendEndLoad();
                 PortMemorySnapshot("init");
                 gGameState = GS_INIT_FRONTEND;
                 break;
@@ -1347,6 +1366,7 @@ int main(int argc, char **argv)
             case GS_INIT_PLAYING_GAME:
                 // Release updater network services before starting gameplay allocations.
                 PortUpdateShutdown();
+                PortSuspendBeginLoad(EndDuringLoad);
                 PortStartupMark("loading tune");
                 AudioEngine.StartLoadingTune();
                 // Clear both bottom buffers so the menu card does not freeze during load.
@@ -1361,15 +1381,12 @@ int main(int argc, char **argv)
                 InitialiseGame();
                 PortLoadProgressEnd();
                 gGameState = GS_PLAYING_GAME;
-                if (RsGlobal.quit || PortSuspendExiting()) {
-                    RsGlobal.quit = TRUE;
-                    break;
-                }
                 PortDiagEvent("state", "GS_PLAYING_GAME");
                 PortMemorySnapshot("playing");
                 FrontEndMenuManager.m_MainMenu = false;
                 PortStartupMark("audio after loading");
                 AudioEngine.InitialisePostLoading();
+                PortSuspendEndLoad();
                 PortStartupMark("intro to control");
                 PortTestHarnessOnPlayingStart();
                 break;
@@ -1404,6 +1421,7 @@ int main(int argc, char **argv)
         CCheat::ResetCheats();
         CPad::StopPadsShaking();
         CTimer::Stop();
+        PortSuspendBeginLoad(EndDuringLoad);
         if (FrontEndMenuManager.WantsToLoad) {
             CGame::ShutDownForRestart();
             CGame::InitialiseWhenRestarting();
@@ -1414,6 +1432,7 @@ int main(int argc, char **argv)
             CGame::ShutDownForRestart();
             CGame::InitialiseWhenRestarting();
         }
+        PortSuspendEndLoad();
         firstRun = false;
         FrontEndMenuManager.m_field5e = false;
         FrontEndMenuManager.m_WantsToRestartGame = false;

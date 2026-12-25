@@ -121,6 +121,9 @@ const long CAMERA_PERIOD_MIN = 500;
 const long MISSION_GLOBAL_MAX = 65532;
 const long MISSION_LOCAL_MAX = 1023;
 const long MISSION_VALUE_MAX = 1000000;
+// Highest load of a run, and highest read within a load, that a script can name.
+const long LOAD_NUMBER_MAX = 9;
+const long LOAD_READ_MAX = 100000;
 // Longest distance in metres at which a scripted plane may fire.
 const long AIM_JET_RANGE_MAX = 500;
 // Bounds of scripted flight, which reaches past the map's edge, and its braking margin.
@@ -197,7 +200,8 @@ const CommandName commandNames[] = {
     {"gyrosensor", PORT3DS_SCRIPT_GYRO_SENSOR},
     {"maproads", PORT3DS_SCRIPT_MAP_ROADS}, {"mapupscale", PORT3DS_SCRIPT_MAP_UPSCALE},
     {"cutscenes", PORT3DS_SCRIPT_CUTSCENES},
-    {"loadsave", PORT3DS_SCRIPT_LOAD_SAVE},
+    {"loadsave", PORT3DS_SCRIPT_LOAD_SAVE}, {"savegame", PORT3DS_SCRIPT_SAVE_GAME},
+    {"restart", PORT3DS_SCRIPT_RESTART}, {"loadevent", PORT3DS_SCRIPT_LOAD_EVENT},
     {"camfrom", PORT3DS_SCRIPT_CAM_FROM}, {"camlook", PORT3DS_SCRIPT_CAM_LOOK},
     {"campath", PORT3DS_SCRIPT_CAM_PATH}, {"camtrack", PORT3DS_SCRIPT_CAM_TRACK},
     {"camorbit", PORT3DS_SCRIPT_CAM_ORBIT}, {"camoff", PORT3DS_SCRIPT_CAM_OFF},
@@ -1052,7 +1056,22 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
             return false;
         break;
     case PORT3DS_SCRIPT_LOAD_SAVE:
+    case PORT3DS_SCRIPT_SAVE_GAME:
         if (count != 1 || !ParseNumber(fields[0], 1, PORT3DS_SAVE_SLOTS, &value[0]))
+            return false;
+        break;
+    case PORT3DS_SCRIPT_RESTART:
+        if (count == 1 && strcasecmp(fields[0], "new") == 0)
+            value[0] = 0;
+        else if (count != 1 || !ParseNumber(fields[0], 1, PORT3DS_SAVE_SLOTS, &value[0]))
+            return false;
+        break;
+    case PORT3DS_SCRIPT_LOAD_EVENT:
+        if (count != 3 || !ParseNumber(fields[0], 1, LOAD_NUMBER_MAX, &value[0]) ||
+            !ParseNumber(fields[1], 1, LOAD_READ_MAX, &value[1]))
+            return false;
+        value[2] = strcasecmp(fields[2], "close") == 0;
+        if (!value[2] && strcasecmp(fields[2], "home") != 0)
             return false;
         break;
     case PORT3DS_SCRIPT_CAM_FROM:

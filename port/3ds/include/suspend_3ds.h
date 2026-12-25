@@ -8,7 +8,14 @@ void PortSuspendInit();
 void PortSuspendShutdown();
 void PortSuspendMoveToFront(void);
 void PortSuspendPrepareHome();
+// Reads the system's requests; false once the game is asked to close.
 bool PortSuspendPumpApt();
+// Marks a load, which can neither be left half done nor be torn down:
+// - on a close request the workers rest, the settings are written and end() leaves the process
+void PortSuspendBeginLoad(void (*end)());
+void PortSuspendEndLoad();
+// Answers HOME, the lid and POWER between two steps of a load; does nothing outside one.
+void PortSuspendPumpLoad();
 bool PortSuspendOnResumeFrame();
 void PortSuspendOnExit();
 bool PortSuspendActive();
@@ -19,6 +26,9 @@ static inline void PortSuspendShutdown() {}
 static inline void PortSuspendMoveToFront(void) {}
 static inline void PortSuspendPrepareHome() {}
 static inline bool PortSuspendPumpApt() { return true; }
+static inline void PortSuspendBeginLoad(void (*)()) {}
+static inline void PortSuspendEndLoad() {}
+static inline void PortSuspendPumpLoad() {}
 static inline bool PortSuspendOnResumeFrame() { return false; }
 static inline void PortSuspendOnExit() {}
 static inline bool PortSuspendActive() { return false; }

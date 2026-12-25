@@ -1,0 +1,16 @@
+# Test input script: the person closes the game from the HOME Menu while it loads.
+# loadevent LOAD READ close names the load and, within it, the read of the system's
+# requests that finds the close request. The process ends there, so one run tests one
+# point: change the numbers for others. The log lists each finished load with its reads
+# ("test load: load N reads=..."). Points of interest:
+# - 1 20 the title's fade, 1 53 the sound start-up
+# - 2 1, 2 6, 2 60, 2 130 and 2 500 the world, 2 1200 the wait for its sounds
+# - 3 1, 3 4 and 3 300 the load of the saved game
+# A run is good when it ends in "clean exit: Home" right after the "loadevent" line, no
+# later state is logged, and jit/azahar.log has no "unmapped" access, which the runner
+# reports as a failure. With a saved game the log also says at the end whether its file
+# still holds the same bytes ("file unchanged").
+# Use: emulator-run.py --input-script FILE --sd-file GTASAsf1.b=HOSTFILE --marker 'clean exit'
+0 loadsave 1
+100 loadevent 2 60 close
+4000 quit

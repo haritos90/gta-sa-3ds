@@ -6,6 +6,9 @@
 #include <stdio.h>
 
 #include "diagnostics_3ds.h"
+#ifdef GTASA_3DS_TEST_HARNESS
+#include "test_harness_3ds.h"
+#endif
 #else
 #include <stddef.h>
 
@@ -29,6 +32,8 @@ typedef struct tag_aptHookCookie {
 
 extern "C" void aptHook(aptHookCookie *cookie, aptHookFn callback, void *param);
 extern "C" void aptUnhook(aptHookCookie *cookie);
+extern "C" bool aptShouldJumpToHome(void);
+extern "C" bool aptMainLoop(void);
 #endif
 
 namespace {
@@ -39,6 +44,8 @@ volatile bool suspended;
 volatile bool homeSuspended;
 volatile bool resumePending;
 volatile bool exiting;
+// Leaves the process from inside a load; NULL outside one.
+void (*loadEnd)();
 aptHookCookie hookCookie;
 
 void ResumeWorkers()
@@ -179,13 +186,43 @@ void PortSuspendPrepareHome()
 
 bool PortSuspendPumpApt()
 {
-#ifdef __3DS__
     if (aptShouldJumpToHome())
         PortSuspendPrepareHome();
-    return aptMainLoop();
-#else
-    return true;
+    bool running = aptMainLoop();
+#if defined(__3DS__) && defined(GTASA_3DS_TEST_HARNESS)
+    if (running && loadEnd)
+        running = PortTestLoadPump();
 #endif
+    if (!running && loadEnd) {
+        HandleSuspend(true);
+        // The workers rest until the process is gone, also when the exit hook runs.
+        workersPaused = false;
+        __atomic_store_n(&exiting, true, __ATOMIC_RELEASE);
+        loadEnd();
+    }
+    return running;
+}
+
+void PortSuspendBeginLoad(void (*end)())
+{
+    loadEnd = end;
+#if defined(__3DS__) && defined(GTASA_3DS_TEST_HARNESS)
+    PortTestLoadBegin();
+#endif
+}
+
+void PortSuspendEndLoad()
+{
+    loadEnd = NULL;
+#if defined(__3DS__) && defined(GTASA_3DS_TEST_HARNESS)
+    PortTestLoadEnd();
+#endif
+}
+
+void PortSuspendPumpLoad()
+{
+    if (loadEnd && PortSuspendPumpApt())
+        PortSuspendOnResumeFrame();
 }
 
 bool PortSuspendOnResumeFrame()

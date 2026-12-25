@@ -583,14 +583,11 @@ void DrawNoticeFrame(const char *title, const char *const *lines, int lineCount,
 
 void RenderGameLoad(const char *stage, int done, int total, float fraction, bool buildingColCache, bool force)
 {
-    if (!loadActive || !screenActive || RsGlobal.quit || PortSuspendExiting())
+    if (!loadActive || !screenActive)
         return;
-    // Pump APT during long world loads so HOME Menu and sleep respond promptly.
-    if (!PortSuspendPumpApt()) {
-        PortSuspendOnExit();
-        RsGlobal.quit = TRUE;
-        return;
-    }
+    // Pump APT during long world loads so HOME Menu and sleep respond promptly:
+    // - a close request ends the process here, since the world is half built
+    PortSuspendPumpApt();
     if (PortSuspendOnResumeFrame())
         force = true;
     if (buildingColCache && !loadColCacheSeen) {

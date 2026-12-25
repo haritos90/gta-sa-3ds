@@ -36,6 +36,7 @@
 #include <stdio.h>
 #include <string.h>
 #ifdef PLATFORM_3DS
+#include "memory_3ds.h"
 #include "paths_public_3ds.h"
 #include <unistd.h>
 #endif
@@ -51,6 +52,16 @@
 static char SaveTempName[MAX_PATH + 4];
 #ifdef PLATFORM_3DS
 static bool s_SaveFileForWriting = false;
+
+// Uses the block held back for emergencies when a full heap has no room for the work buffer:
+// - CloseFile takes the block back once the buffer is gone
+static uint8 *NewWorkBuffer()
+{
+    uint8 *pBuffer = new (std::nothrow) uint8[SAVE_WORK_BUFFER_SIZE + 1];
+    if (pBuffer == NULL && PortMemoryReserveRelease())
+        pBuffer = new (std::nothrow) uint8[SAVE_WORK_BUFFER_SIZE + 1];
+    return pBuffer;
+}
 #endif
 
 // the slot's file replaced by the whole new one, or (whole false: the save failed) the new one thrown away. Our name
@@ -677,7 +688,11 @@ bool CGenericGameStorage::OpenFileForReading(char *FileName, UInt32 SlotNumber)
     ms_WorkBufferPos = ms_WorkBufferSize = SAVE_WORK_BUFFER_SIZE;
 
     if (ms_WorkBuffer == NULL)
+#ifdef PLATFORM_3DS
+        ms_WorkBuffer = NewWorkBuffer();
+#else
         ms_WorkBuffer = new (std::nothrow) uint8[SAVE_WORK_BUFFER_SIZE + 1];
+#endif
     if (ms_WorkBuffer == NULL)
     {
         CloseFile();
@@ -706,7 +721,11 @@ bool CGenericGameStorage::OpenFileForWriting()
     ms_WorkBufferPos = 0;
 
     if (ms_WorkBuffer == NULL)
+#ifdef PLATFORM_3DS
+        ms_WorkBuffer = NewWorkBuffer();
+#else
         ms_WorkBuffer = new (std::nothrow) uint8[SAVE_WORK_BUFFER_SIZE + 1];
+#endif
     if (ms_WorkBuffer == NULL)
     {
         CloseFile();
@@ -728,6 +747,9 @@ bool CGenericGameStorage::CloseFile()
         delete[] ms_WorkBuffer;
         ms_WorkBuffer = NULL;
     }
+#ifdef PLATFORM_3DS
+    PortMemoryReserveRefill();
+#endif
 
     // (fix) PC closed ms_FileHandle again when a failed write or read had closed it already: SaveWorkBuffer and
     // LoadWorkBuffer close the file on an error, then GenericSave and GenericLoad close it on their way out. A save to a
@@ -834,6 +856,10 @@ bool CGenericGameStorage::CheckDataNotCorrupt(int SlotNumber, char *FileName)
     bool bFailed = false;
 
     ms_bFailed = false;
+#ifdef PLATFORM_3DS
+    // An error left by another slot says nothing about this one.
+    PcSaveHelper.SetErrorCode(NO_ERR_SUCCESS);
+#endif
 
     if (!OpenFileForReading(FileName, SlotNumber))
         return false;

@@ -1,0 +1,42 @@
+# Test input script: the person visits the HOME Menu while the game loads, many times.
+# Each loadevent names a load, and the read of the system's requests within it that finds
+# HOME pressed: load 1 is the title, 2 the world, 3 the saved game, 4 the new game. The
+# game rests for half a second there and goes on. Slot 8 is written by the run itself.
+# A run is good when every "loadevent" line is followed by "suspend: resumed", both
+# pictures show the player in the street, and jit/azahar.log has no "unmapped" access.
+# Use: emulator-run.py --until-control --input-script FILE --sd-file GTASAsf8.b=
+#      --capture-on 'test input: snap: \S+ ' --hold 240 --hold-until 'clean exit'
+0 name lhome
+500 loadevent 1 20 home
+501 loadevent 1 51 home
+502 loadevent 1 52 home
+503 loadevent 1 53 home
+504 loadevent 1 54 home
+510 loadevent 2 1 home
+511 loadevent 2 3 home
+512 loadevent 2 10 home
+513 loadevent 2 66 home
+514 loadevent 2 130 home
+515 loadevent 2 400 home
+516 loadevent 2 790 home
+517 loadevent 2 1200 home
+520 loadevent 3 1 home
+521 loadevent 3 2 home
+522 loadevent 3 3 home
+523 loadevent 3 4 home
+524 loadevent 3 5 home
+525 loadevent 3 30 home
+526 loadevent 3 200 home
+527 loadevent 3 590 home
+528 loadevent 3 605 home
+530 loadevent 4 1 home
+531 loadevent 4 2 home
+532 loadevent 4 4 home
+533 loadevent 4 100 home
+534 loadevent 4 450 home
+2000 savegame 8
+4000 restart 8
+9000 snap loaded
+12000 restart new
+22000 snap anew
+24000 quit
