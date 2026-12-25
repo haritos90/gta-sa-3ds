@@ -63,6 +63,9 @@ static HANDLE s_streamWakeSemaphore = NULL;
 static LightLock s_userTrackAccessLock;
 static volatile int s_userTrackLockReady = 0;
 static volatile int s_streamPhase2Active = 0;
+// The request whose decoders are being opened, used on the stream thread only.
+static CAEStreamThread *s_openThread = NULL;
+static unsigned int s_openGen = 0;
 
 static void EnsureUserTrackAccessLock()
 {
@@ -446,6 +449,13 @@ bool CAEStreamThread::IsRequestCancelled(unsigned int gen)
 }
 #endif
 
+#ifdef PLATFORM_3DS
+bool PortStreamOpenCancelled()
+{
+    return s_openThread && s_openThread->IsRequestCancelled(s_openGen);
+}
+#endif
+
 // unlike Android's, it decodes Ogg Vorbis or a user track, only holds the mutex while it services, and doesn't test
 // IsSmallStream
 void CAEStreamThread::Service()
@@ -496,6 +506,8 @@ void CAEStreamThread::Service()
     // Phase 2: open decoders and pre-decode initial ring buffer off m_mutex.
 #ifdef PLATFORM_3DS
     PortStreamPhase2Scope phase2Scope;
+    s_openThread = this;
+    s_openGen = gen;
 #endif
 #if defined(PLATFORM_3DS) && defined(__3DS__)
     PortAudioStreamReadScope audioReadScope;
@@ -613,6 +625,7 @@ void CAEStreamThread::Service()
     audioReadScope.Release();
 #endif
 #ifdef PLATFORM_3DS
+    s_openThread = NULL;
     phase2Scope.Release();
 #endif
 

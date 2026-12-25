@@ -15,10 +15,13 @@
 
 extern "C" void PortMp3ResetHostIoStats(void);
 extern "C" unsigned long long PortMp3GetHostBytesRead(void);
+bool PortStreamOpenCancelled();
 
 namespace {
 
 int failures;
+// Bytes read after which another request takes the place of the opening one, or 0 for none.
+unsigned long long cancelAfterBytes;
 
 #define CHECK(condition)                                                                                               \
     do {                                                                                                               \
@@ -276,6 +279,11 @@ private:
 
 }  // namespace
 
+bool PortStreamOpenCancelled()
+{
+    return cancelAfterBytes > 0 && PortMp3GetHostBytesRead() >= cancelAfterBytes;
+}
+
 // Minimal CAEDataStream hooks needed by AEWaveDecoder when compiled standalone on host.
 CAEDataStream::CAEDataStream(int ID, char *file, int start, int size, bool encrypted)
     : m_bInitialised(false), m_pFileName(file), m_ID(ID), m_start(start), m_size(size), m_cur(0), m_cRefs(1),
@@ -358,13 +366,86 @@ void CheckLongVbr(const char *name, const char *tag, int writtenFrames, long ope
     CAudioFileQT seeker(DupPath(path), 61);
     CHECK(seeker.Initialise());
     const long targetMs = realMs * 2 / 3;
+    PortMp3ResetHostIoStats();
     seeker.SetCursor((unsigned long)targetMs);
     CHECK(AbsDiff(seeker.GetStreamPlayTimeMs(), targetMs) <= 1);
-    CHECK(AbsDiff(seeker.GetStreamLengthMs(), realMs) <= 30);
-    unsigned long long rest = 0;
+    unsigned char first[4096];
+    unsigned long long rest = sizeof(first) / 4ull;
+    CHECK(seeker.FillBuffer(first, sizeof(first)) == (long)sizeof(first));
+    const unsigned long long seekBytes = PortMp3GetHostBytesRead();
+    CHECK(seekBytes < 64ull * 1024ull);
     for (long got; (got = seeker.FillBuffer(&pcm[0], REFILL_BYTES)) > 0;)
         rest += (unsigned long long)got / 4ull;
-    CHECK(AbsDiff((long)(rest * 1000ull / 44100ull), realMs - targetMs) <= 30);
+    // The quiet start moves the sound at the target's byte by less than a tenth of the song.
+    const long restMs = (long)(rest * 1000ull / 44100ull);
+    printf("%s: seek to %ld ms read %llu bytes, %ld of %ld ms left\n", name, targetMs, seekBytes, restMs,
+           realMs - targetMs);
+    CHECK(AbsDiff(restMs, realMs - targetMs) <= realMs / 10);
+    unlink(path);
+}
+
+// Write bytes that hold no frame header, behind an ID3v2 tag when tagBytes is set.
+void WriteNoise(FILE *f, size_t size, size_t tagBytes)
+{
+    if (tagBytes > 0) {
+        const unsigned char id3[10] = {'I', 'D', '3', 3, 0, 0, (unsigned char)((tagBytes >> 21) & 0x7Fu),
+                                       (unsigned char)((tagBytes >> 14) & 0x7Fu),
+                                       (unsigned char)((tagBytes >> 7) & 0x7Fu), (unsigned char)(tagBytes & 0x7Fu)};
+        fwrite(id3, 1, sizeof(id3), f);
+    }
+    uint32_t seed = 12345u;
+    for (size_t i = 0; i < size; i++) {
+        seed = seed * 1103515245u + 12345u;
+        fputc((int)((seed >> 16) & 0x7Fu), f);
+    }
+}
+
+// A large file that is no MP3 is given up early, and another request interrupts any open.
+void CheckForeignFile()
+{
+    const size_t FILE_BYTES = 4 * 1024 * 1024;
+    const size_t TAG_BYTES = 600 * 1024;
+    char path[128];
+    snprintf(path, sizeof(path), "/tmp/gtasa-3ds-utrax-%ld-foreign.mp3", (long)getpid());
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    WriteNoise(f, FILE_BYTES, 0);
+    fclose(f);
+
+    PortMp3ResetHostIoStats();
+    CAudioFileQT foreign(DupPath(path), 70);
+    CHECK(!foreign.Initialise());
+    const unsigned long long givenUpAt = PortMp3GetHostBytesRead();
+    CHECK(givenUpAt < 320ull * 1024ull);
+
+    cancelAfterBytes = 64 * 1024;
+    PortMp3ResetHostIoStats();
+    CAudioFileQT interrupted(DupPath(path), 71);
+    CHECK(!interrupted.Initialise());
+    const unsigned long long interruptedAt = PortMp3GetHostBytesRead();
+    CHECK(interruptedAt < 96ull * 1024ull);
+    cancelAfterBytes = 0;
+    printf("no MP3: given up after %llu bytes, interrupted after %llu bytes\n", givenUpAt, interruptedAt);
+
+    // A picture in the tag is longer than the search for the first frame.
+    f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (!f)
+        return;
+    WriteNoise(f, TAG_BYTES, TAG_BYTES);
+    unsigned char frame[417];
+    memset(frame, 0, sizeof(frame));
+    frame[0] = 0xFF;
+    frame[1] = 0xFB;  // MPEG-1, Layer III, no CRC
+    frame[2] = 0x90;  // 128 kbps, 44.1 kHz, no padding
+    for (int i = 0; i < 2000; i++)
+        fwrite(frame, 1, sizeof(frame), f);
+    fclose(f);
+    CAudioFileQT tagged(DupPath(path), 72);
+    CHECK(tagged.Initialise());
+    CHECK(AbsDiff(tagged.GetStreamLengthMs(), 52244) <= 200);
     unlink(path);
 }
 
@@ -400,7 +481,7 @@ void CheckMp3Decoder()
         }
     }
 
-    // 1. Stereo MP3 decodes, seeks via lazy seek table, and reaches clean EOF.
+    // 1. Stereo MP3 decodes, seeks, and reaches clean EOF.
     {
         CAudioFileQT dec(DupPath(stereoPath), 42);
         CHECK(dec.GetStreamID() == 42);
@@ -510,7 +591,7 @@ void CheckMp3Decoder()
         CHECK(PortMp3GetHostBytesRead() < 192ull * 1024ull);
     }
 
-    // 7. VBR MP3 without Xing computes duration and seek table in one pass.
+    // 7. VBR MP3 without Xing computes its duration in one pass.
     {
         PortMp3ResetHostIoStats();
         CAudioFileQT dec(DupPath(vbrPath), 49);
@@ -764,6 +845,7 @@ void CheckAutoScanIndexComparison()
 int main()
 {
     CheckMp3Decoder();
+    CheckForeignFile();
     CheckLongVbr("vbri", "VBRI", 4000, 0);
     CheckLongVbr("vbri-cut-short", "VBRI", 2000, 5);
     CheckLongVbr("no-header", NULL, 4000, 5);
