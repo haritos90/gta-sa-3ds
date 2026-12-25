@@ -500,26 +500,6 @@ void CShadows::StoreShadowForVehicle(CVehicle *pVehicle, VEH_SHD_TYPE VehicleSha
 
         float fMAX_SHADOW_DISTANCE;
         bool bDrawShadow = false;
-#ifdef PLATFORM_3DS
-        switch (VehicleShadowType)
-        {
-        case VEHICLE_SHADOW_PLANE:
-        case VEHICLE_SHADOW_RCBARON:
-        case VEHICLE_SHADOW_HELI:
-            fMAX_SHADOW_DISTANCE = VEHICLE_SHADOW_FLYING_DIST;
-            break;
-        case VEHICLE_SHADOW_HUGEPLANE:
-            fMAX_SHADOW_DISTANCE = VEHICLE_SHADOW_HUGEPLANE_DIST;
-            break;
-        default:
-            fMAX_SHADOW_DISTANCE = VEHICLE_SHADOW_DIST;
-            break;
-        }
-        if (PortRenderStereoActive())
-            fMAX_SHADOW_DISTANCE *= 0.75f;
-        if (DistSqr < fMAX_SHADOW_DISTANCE * fMAX_SHADOW_DISTANCE)
-            bDrawShadow = true;
-#else
         switch (VehicleShadowType)
         {
         case VEHICLE_SHADOW_PLANE:
@@ -544,7 +524,6 @@ void CShadows::StoreShadowForVehicle(CVehicle *pVehicle, VEH_SHD_TYPE VehicleSha
             fMAX_SHADOW_DISTANCE = VEHICLE_SHADOW_DIST;
             break;
         }
-#endif
 
         if (bDrawShadow)
         {
@@ -859,11 +838,7 @@ void CShadows::StoreCarLightShadow(CVehicle *pCar, s_native ID, RwTexture *pText
     }
 }
 
-#ifdef PLATFORM_3DS
-float MAX_DISTANCE_PED_SHADOWS = 20.0f;
-#else
 float MAX_DISTANCE_PED_SHADOWS = 15.0f;
-#endif
 float MAX_DISTANCE_PED_SHADOWS_SQR = MAX_DISTANCE_PED_SHADOWS * MAX_DISTANCE_PED_SHADOWS;
 
 void CShadows::StoreShadowForPedObject(CEntity *pPed, float ShadowDisplacementX, float ShadowDisplacementY,
@@ -877,12 +852,7 @@ void CShadows::StoreShadowForPedObject(CEntity *pPed, float ShadowDisplacementX,
     ((CPed *)pPed)->GetBonePosition(ShadowPos, BONETAG_ROOT, false);
     float DistSqr = (ShadowPos.x - TheCamera.GetPosition().x) * (ShadowPos.x - TheCamera.GetPosition().x) +
                     (ShadowPos.y - TheCamera.GetPosition().y) * (ShadowPos.y - TheCamera.GetPosition().y);
-#ifdef PLATFORM_3DS
-    const float maxPedDist = PortRenderStereoActive() ? MAX_DISTANCE_PED_SHADOWS * 0.75f : MAX_DISTANCE_PED_SHADOWS;
-    if (DistSqr < maxPedDist * maxPedDist)
-#else
     if (DistSqr < MAX_DISTANCE_PED_SHADOWS_SQR)
-#endif
     {
         CEntity *pPlayer = FindPlayerPed();
         bool bIsPlayer = pPlayer == pPed;
@@ -890,14 +860,6 @@ void CShadows::StoreShadowForPedObject(CEntity *pPed, float ShadowDisplacementX,
         if (pPed == pPlayer || TheCamera.IsSphereVisible(pPed->GetPosition(), 2.0f))
         {
             float Dist = CMaths::Sqrt(DistSqr);
-#ifdef PLATFORM_3DS
-            const Int16 BaseStrength = CTimeCycle::GetShadowStrength();
-            Int16 ShadowStrength;
-            if (Dist < maxPedDist * 0.5f)
-                ShadowStrength = BaseStrength;
-            else
-                ShadowStrength = BaseStrength * (1.0f - (Dist - maxPedDist * 0.5f) / (maxPedDist * 0.5f));
-#else
             const Int16 BaseStrength = CTimeCycle::GetShadowStrength();
             Int16 ShadowStrength;
             if (Dist < MAX_DISTANCE_PED_SHADOWS * 0.5f)
@@ -905,7 +867,6 @@ void CShadows::StoreShadowForPedObject(CEntity *pPed, float ShadowDisplacementX,
             else
                 ShadowStrength = BaseStrength *
                                  (1.0f - (Dist - MAX_DISTANCE_PED_SHADOWS * 0.5f) / (MAX_DISTANCE_PED_SHADOWS * 0.5f));
-#endif
 
             ShadowPos.x += ShadowDisplacementX;
             ShadowPos.y += ShadowDisplacementY;
@@ -942,27 +903,12 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacemen
 
     float DistSqr = (ShadowPos.x - TheCamera.GetPosition().x) * (ShadowPos.x - TheCamera.GetPosition().x) +
                     (ShadowPos.y - TheCamera.GetPosition().y) * (ShadowPos.y - TheCamera.GetPosition().y);
-#ifdef PLATFORM_3DS
-    const float maxPedDist = PortRenderStereoActive() ? MAX_DISTANCE_PED_SHADOWS * 0.75f : MAX_DISTANCE_PED_SHADOWS;
-    if (DistSqr < maxPedDist * maxPedDist &&
-#else
     if (DistSqr < MAX_DISTANCE_PED_SHADOWS_SQR &&
-#endif
         (pPhysical == FindPlayerPed() || TheCamera.IsSphereVisible(ShadowPos, 2.0f)))
     {
         float Dist = CMaths::Sqrt(DistSqr);
         const Int16 BaseStrength = CTimeCycle::GetShadowStrength();
         Int16 ShadowStrength;
-#ifdef PLATFORM_3DS
-        if (Dist < maxPedDist * 0.5f)
-        {
-            ShadowStrength = BaseStrength;
-        }
-        else
-        {
-            ShadowStrength = BaseStrength * (1.0f - (Dist - maxPedDist * 0.5f) / (maxPedDist * 0.5f));
-        }
-#else
         if (Dist < MAX_DISTANCE_PED_SHADOWS * 0.5f)
         {
             ShadowStrength = BaseStrength;
@@ -972,7 +918,6 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacemen
             ShadowStrength = BaseStrength *
                              (1.0f - (Dist - MAX_DISTANCE_PED_SHADOWS * 0.5f) / (MAX_DISTANCE_PED_SHADOWS * 0.5f));
         }
-#endif
         ShadowStrength = ShadowStrength * (pRealTimeShadow->m_fadeVal * 0.01f);
 
         RwTexture *pTexture = pRealTimeShadow->GetShadowRwTexture();
