@@ -300,6 +300,18 @@ void CheckSuspend()
     CHECK(workersRunning == 0);
     CHECK(LoadMatches(30));
     CHECK(!Exists(31));
+
+    // An outfit only worn since the last write moves to the front on the card too.
+    CHECK(Save(32));
+    PortPlayerCacheFlush();
+    std::string order = cacheDir + "/used.order";
+    CHECK(remove(order.c_str()) == 0);
+    PortPlayerCacheSuspend();
+    struct stat info;
+    CHECK(stat(order.c_str(), &info) != 0);
+    CHECK(LoadMatches(30));
+    PortPlayerCacheSuspend();
+    CHECK(stat(order.c_str(), &info) == 0);
 }
 
 }  // namespace

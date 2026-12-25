@@ -48,7 +48,7 @@ sdmc:/
 │       ├── stream.ini                 # Copied from PC 1.0 install (plus optional gta3.ini)
 │       ├── texcache/
 │       │   └── textures.cache         # Precomputed (recommended) or console-generated ETC1 cache (~699 MiB)
-│       ├── cache/                     # Created at runtime: collision.cache, geometry.cache, player/<hash>.cache
+│       ├── cache/                     # Created at runtime: collision.cache, geometry.cache, player/<hash>.cache, player/used.order
 │       └── user/                      # Created at runtime: sa.ini, saves (GTASAsf1.b–GTASAsf8.b), User Tracks/, Gallery/, optional cacert.pem
 └── cias/
     └── gtasa-3ds-<version>.cia        # Optional staging folder for manual FBI installation

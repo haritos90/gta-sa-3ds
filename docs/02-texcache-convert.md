@@ -84,7 +84,7 @@ In this guide, `sdmc:/` means the root of the Nintendo 3DS SD card (for example 
 
 1. Confirm the output folder contains `textures.cache` (not `textures.cache.tmp`) and that its size is approximately `699 MiB` (`698.96 MiB`).
 2. Create `sdmc:/3ds/gtasa/texcache/` on the SD card if it does not already exist.
-3. Copy `textures.cache` into `sdmc:/3ds/gtasa/texcache/textures.cache`. Do not place `textures.cache` inside `sdmc:/3ds/gtasa/cache/` — the `cache/` directory is reserved for runtime caches (`collision.cache`, `geometry.cache`, and `player/<hash>.cache`).
+3. Copy `textures.cache` into `sdmc:/3ds/gtasa/texcache/textures.cache`. Do not place `textures.cache` inside `sdmc:/3ds/gtasa/cache/` — the `cache/` directory is reserved for runtime caches (`collision.cache`, `geometry.cache`, `player/<hash>.cache`, and `player/used.order`).
 4. Launch the installed title on the New Nintendo 3DS and verify that it skips on-console texture conversion and proceeds directly to loading the main menu.
 
 ## Additional reference

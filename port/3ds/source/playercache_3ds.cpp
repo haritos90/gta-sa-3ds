@@ -217,69 +217,6 @@ void RecordDeferredEvict(const char *dir, const char *keep, unsigned limit)
     deferredEvict.pending = true;
 }
 
-// Oldest first beyond the limit, never keep; returns false when deferred for suspend.
-bool Evict(const char *dir, const char *keep, unsigned limit)
-{
-    if (ShouldDeferEvict())
-        return false;
-    DIR *listing = opendir(dir);
-    if (!listing)
-        return true;
-    char names[MAX_LISTED][32];
-    unsigned count = 0;
-    struct dirent *entry;
-    while ((entry = readdir(listing)) != NULL && count < MAX_LISTED) {
-        if (ShouldDeferEvict()) {
-            closedir(listing);
-            return false;
-        }
-        size_t nameLen = strlen(entry->d_name);
-        if (!EndsWith(entry->d_name, ".cache") || nameLen >= sizeof(names[0]))
-            continue;
-        memcpy(names[count], entry->d_name, nameLen + 1);
-        count++;
-    }
-    closedir(listing);
-    if (count <= limit)
-        return true;
-    long times[MAX_LISTED];
-    unsigned valid = 0;
-    for (unsigned i = 0; i < count; i++) {
-        if (ShouldDeferEvict())
-            return false;
-        char path[256];
-        snprintf(path, sizeof(path), "%s/%s", dir, names[i]);
-        struct stat info;
-        if (stat(path, &info) != 0)
-            continue;
-        if (valid != i)
-            memmove(names[valid], names[i], sizeof(names[0]));
-        times[valid] = (long)info.st_mtime;
-        valid++;
-    }
-    count = valid;
-    while (count > limit) {
-        if (ShouldDeferEvict())
-            return false;
-        int oldest = -1;
-        for (unsigned i = 0; i < count; i++) {
-            if (strcmp(names[i], keep) == 0)
-                continue;
-            if (oldest < 0 || times[i] < times[oldest])
-                oldest = (int)i;
-        }
-        if (oldest < 0)
-            return true;
-        char path[256];
-        snprintf(path, sizeof(path), "%s/%s", dir, names[oldest]);
-        remove(path);
-        count--;
-        memmove(names[oldest], names[count], sizeof(names[0]));
-        times[oldest] = times[count];
-    }
-    return true;
-}
-
 // Entries not on the card yet, guarded by saveGate on the console:
 // - activeSave is being written, queuedSave follows it
 // - a newer entry replaces the queued one, so two models at most stay in memory
@@ -321,6 +258,155 @@ struct SaveGuard {
     SaveGuard() {}
 #endif
 };
+
+// Outfits by their last use, newest first, guarded by saveGate on the console:
+// - the card's files carry no times, so a small file beside them keeps the order
+// - an outfit without a place here counts as the oldest
+const unsigned USE_ORDER = 16;
+
+struct UseOrder {
+    char dir[256];
+    uint64_t hashes[USE_ORDER];
+    // The order of earlier sessions was taken in from the card.
+    bool read;
+    // The card holds another order.
+    bool changed;
+};
+
+UseOrder useOrder;
+
+uint32_t UseOrderLayout()
+{
+    uint32_t words[2] = {USE_ORDER, 0x55534544u};
+    return PortColCacheHash(GTASA_3DS_COLCACHE_HASH_SEED, words, sizeof(words));
+}
+
+void UseOrderPath(char *path, size_t size, const char *dir)
+{
+    snprintf(path, size, "%s/used.order", dir);
+}
+
+unsigned UsePlace(const uint64_t *hashes, uint64_t hash)
+{
+    unsigned place = 0;
+    while (place < USE_ORDER && hashes[place] != hash)
+        place++;
+    return place;
+}
+
+void NoteUse(const char *dir, uint64_t hash)
+{
+    SaveGuard guard;
+    if (strcmp(useOrder.dir, dir) != 0) {
+        memset(&useOrder, 0, sizeof(useOrder));
+        snprintf(useOrder.dir, sizeof(useOrder.dir), "%s", dir);
+    }
+    unsigned place = UsePlace(useOrder.hashes, hash);
+    if (place == 0)
+        return;
+    if (place == USE_ORDER)
+        place--;
+    memmove(&useOrder.hashes[1], &useOrder.hashes[0], place * sizeof(useOrder.hashes[0]));
+    useOrder.hashes[0] = hash;
+    useOrder.changed = true;
+}
+
+// Takes in the order of earlier sessions behind the outfits used in this one.
+void ReadUseOrder()
+{
+    char path[sizeof(useOrder.dir) + 16];
+    {
+        SaveGuard guard;
+        if (useOrder.read || !useOrder.dir[0])
+            return;
+        UseOrderPath(path, sizeof(path), useOrder.dir);
+    }
+    uint64_t stored[USE_ORDER];
+    PortColCacheReader reader;
+    if (PortColCacheOpen(&reader, path, UseOrderLayout()) != PORT_COLCACHE_OK ||
+        !PortColCacheRead(&reader, stored, sizeof(stored)) || PortColCacheClose(&reader) != PORT_COLCACHE_OK)
+        memset(stored, 0, sizeof(stored));
+    SaveGuard guard;
+    for (unsigned i = 0; i < USE_ORDER && stored[i]; i++) {
+        unsigned end = UsePlace(useOrder.hashes, 0);
+        if (end < USE_ORDER && UsePlace(useOrder.hashes, stored[i]) == USE_ORDER)
+            useOrder.hashes[end] = stored[i];
+    }
+    useOrder.changed = memcmp(useOrder.hashes, stored, sizeof(stored)) != 0;
+    useOrder.read = true;
+}
+
+void StoreUseOrder()
+{
+    ReadUseOrder();
+    UseOrder order;
+    {
+        SaveGuard guard;
+        if (!useOrder.changed)
+            return;
+        useOrder.changed = false;
+        order = useOrder;
+    }
+    char path[sizeof(order.dir) + 16];
+    UseOrderPath(path, sizeof(path), order.dir);
+    PortColCacheChunk chunk = {order.hashes, sizeof(order.hashes)};
+    PortColCacheWrite(order.dir, path, UseOrderLayout(), &chunk, 1, NULL);
+}
+
+// Longest unused first beyond the limit, never keep; returns false when deferred for suspend.
+bool Evict(const char *dir, const char *keep, unsigned limit)
+{
+    if (ShouldDeferEvict())
+        return false;
+    DIR *listing = opendir(dir);
+    if (!listing)
+        return true;
+    char names[MAX_LISTED][32];
+    unsigned count = 0;
+    struct dirent *entry;
+    while ((entry = readdir(listing)) != NULL && count < MAX_LISTED) {
+        if (ShouldDeferEvict()) {
+            closedir(listing);
+            return false;
+        }
+        size_t nameLen = strlen(entry->d_name);
+        if (!EndsWith(entry->d_name, ".cache") || nameLen >= sizeof(names[0]))
+            continue;
+        memcpy(names[count], entry->d_name, nameLen + 1);
+        count++;
+    }
+    closedir(listing);
+    if (count <= limit)
+        return true;
+    ReadUseOrder();
+    unsigned places[MAX_LISTED];
+    {
+        SaveGuard guard;
+        // A file is named after its key's hash.
+        for (unsigned i = 0; i < count; i++)
+            places[i] = UsePlace(useOrder.hashes, strtoull(names[i], NULL, 16));
+    }
+    while (count > limit) {
+        if (ShouldDeferEvict())
+            return false;
+        int oldest = -1;
+        for (unsigned i = 0; i < count; i++) {
+            if (strcmp(names[i], keep) == 0)
+                continue;
+            if (oldest < 0 || places[i] > places[oldest])
+                oldest = (int)i;
+        }
+        if (oldest < 0)
+            return true;
+        char path[256];
+        snprintf(path, sizeof(path), "%s/%s", dir, names[oldest]);
+        remove(path);
+        count--;
+        memmove(names[oldest], names[count], sizeof(names[0]));
+        places[oldest] = places[count];
+    }
+    return true;
+}
 
 bool SaveHolds(uint64_t hash)
 {
@@ -529,7 +615,8 @@ PortPlayerModel *PortPlayerCacheLoad(const char *dir, const void *key, size_t ke
     EnsureSaveState();
 #endif
     // Another entry's write goes on in the background while this one is read.
-    WaitForSave(PortPlayerCacheKeyHash(key, keyBytes));
+    uint64_t hash = PortPlayerCacheKeyHash(key, keyBytes);
+    WaitForSave(hash);
     // With no write left this only frees the finished worker.
     if (!PortPlayerCacheHasPendingSave())
         PortPlayerCacheFlush();
@@ -588,6 +675,7 @@ PortPlayerModel *PortPlayerCacheLoad(const char *dir, const void *key, size_t ke
         PortPlayerCacheFree(model);
         return NULL;
     }
+    NoteUse(dir, hash);
     return model;
 }
 
@@ -637,6 +725,7 @@ bool PortPlayerCacheSave(const char *parent, const char *dir, const void *key, s
     mkdir(parent, 0755);
     if (PortColCacheWrite(dir, path, Layout(), chunks, count, fileBytes) != PORT_COLCACHE_OK)
         return false;
+    NoteUse(dir, PortPlayerCacheKeyHash(key, keyBytes));
     const char *keep = strrchr(path, '/') + 1;
     if (!Evict(dir, keep, limit)) {
         RecordDeferredEvict(dir, keep, limit);
@@ -645,6 +734,8 @@ bool PortPlayerCacheSave(const char *parent, const char *dir, const void *key, s
             Evict(deferredEvict.dir, deferredEvict.keep, deferredEvict.limit))
             deferredEvict.pending = false;
     }
+    if (!ShouldDeferEvict())
+        StoreUseOrder();
     return true;
 }
 
@@ -755,10 +846,17 @@ void PortPlayerCacheSuspend()
     if (__atomic_load_n(&saveDone, __ATOMIC_ACQUIRE)) {
         __atomic_store_n(&deferEvict, false, __ATOMIC_RELEASE);
         __atomic_store_n(&suppressWorkerReport, false, __ATOMIC_RELEASE);
+        StoreUseOrder();
     }
 #else
-    PortPlayerCacheFlush();
+    PortPlayerCacheShutdown();
 #endif
+}
+
+void PortPlayerCacheShutdown()
+{
+    PortPlayerCacheFlush();
+    StoreUseOrder();
 }
 
 bool PortPlayerCacheHasPendingSave()

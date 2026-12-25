@@ -112,7 +112,7 @@ void PortPlayerCachePath(char *path, size_t size, const char *dir, const void *k
 // - one allocation; free with PortPlayerCacheFree
 PortPlayerModel *PortPlayerCacheLoad(const char *dir, const void *key, size_t keyBytes);
 void PortPlayerCacheFree(PortPlayerModel *model);
-// Writes the entry, then keeps at most limit files
+// Writes the entry, then keeps at most limit files, those used last
 bool PortPlayerCacheSave(const char *parent, const char *dir, const void *key, size_t keyBytes,
                          const PortPlayerModel *model, unsigned limit, uint32_t *fileBytes);
 // Takes ownership of model buffers and writes asynchronously when supported.
@@ -121,6 +121,8 @@ bool PortPlayerCacheSaveAsync(const char *parent, const char *dir, const void *k
                               PortPlayerModel *model, unsigned limit, uint32_t buildMs);
 // Wait for and finish every pending asynchronous player cache write.
 void PortPlayerCacheFlush();
+// Flush at the end of the game, and keep the order in which the outfits were used.
+void PortPlayerCacheShutdown();
 // Return true while an asynchronous player cache write remains incomplete.
 bool PortPlayerCacheHasPendingSave();
 

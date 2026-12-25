@@ -96,6 +96,13 @@ static std::string CachePath(const std::string &dir, const SampleKey &key)
     return path;
 }
 
+// The console's files carry no times.
+static void ClearTime(const std::string &path)
+{
+    struct utimbuf none = {0, 0};
+    utime(path.c_str(), &none);
+}
+
 static SampleKey MakeKey(uint32_t seed)
 {
     SampleKey key;
@@ -295,13 +302,10 @@ static void CheckEviction()
     Clear(dir);
     Sample sample;
     MakeSample(sample);
-    time_t base = time(NULL) - 1000;
     for (uint32_t i = 0; i < 5; i++) {
         SampleKey key = MakeKey(10 + i);
         CHECK(PortPlayerCacheSave(workDir.c_str(), dir.c_str(), &key, sizeof(key), &sample.model, 3, NULL));
-        // distinct times, oldest first
-        struct utimbuf times = {base + (time_t)i, base + (time_t)i};
-        utime(CachePath(dir, key).c_str(), &times);
+        ClearTime(CachePath(dir, key));
         CHECK(CountCaches(dir) == (int)(i < 3 ? i + 1 : 3));
     }
     for (uint32_t i = 0; i < 5; i++) {
@@ -319,20 +323,121 @@ static void CheckEviction()
     PortPlayerCacheFree(loaded);
 }
 
+static bool Wear(const std::string &dir, uint32_t outfit)
+{
+    SampleKey key = MakeKey(outfit);
+    PortPlayerModel *loaded = PortPlayerCacheLoad(dir.c_str(), &key, sizeof(key));
+    PortPlayerCacheFree(loaded);
+    return loaded != NULL;
+}
+
+static bool Has(const std::string &dir, uint32_t outfit)
+{
+    struct stat info;
+    return stat(CachePath(dir, MakeKey(outfit)).c_str(), &info) == 0;
+}
+
+static void Build(const std::string &dir, uint32_t outfit, unsigned limit)
+{
+    Sample sample;
+    MakeSample(sample);
+    SampleKey key = MakeKey(outfit);
+    CHECK(PortPlayerCacheSave(workDir.c_str(), dir.c_str(), &key, sizeof(key), &sample.model, limit, NULL));
+    ClearTime(CachePath(dir, key));
+}
+
+// Ends the session; the next use of the folder starts without anything in memory.
+static void Restart()
+{
+    PortPlayerCacheShutdown();
+    std::string other = Dir("other");
+    Clear(other);
+    Build(other, 1, 1);
+}
+
+static const unsigned OUTFITS = 4;
+
+static std::string BuildOutfits(const char *name)
+{
+    std::string dir = Dir(name);
+    Clear(dir);
+    for (uint32_t i = 0; i < OUTFITS; i++)
+        Build(dir, i, OUTFITS);
+    return dir;
+}
+
+static void CheckUseOrder()
+{
+    // Each outfit in turn is the one left in the wardrobe.
+    for (uint32_t unused = 0; unused < OUTFITS; unused++) {
+        std::string dir = BuildOutfits("use");
+        for (uint32_t i = 0; i < OUTFITS; i++)
+            CHECK(i == unused || Wear(dir, i));
+        Build(dir, 50, OUTFITS);
+        CHECK(CountCaches(dir) == (int)OUTFITS && !Has(dir, unused));
+
+        // The same over a restart, with the outfits worn in the session before
+        dir = BuildOutfits("use");
+        for (uint32_t i = 0; i < OUTFITS; i++)
+            CHECK(i == unused || Wear(dir, i));
+        Restart();
+        Build(dir, 50, OUTFITS);
+        CHECK(CountCaches(dir) == (int)OUTFITS && !Has(dir, unused));
+
+        // Worn in this session only: now the next one in the order goes.
+        dir = BuildOutfits("use");
+        for (uint32_t i = 0; i < OUTFITS; i++)
+            CHECK(i == unused || Wear(dir, i));
+        Restart();
+        CHECK(Wear(dir, unused));
+        Build(dir, 50, OUTFITS);
+        uint32_t next = unused == 0 ? 1 : 0;
+        CHECK(CountCaches(dir) == (int)OUTFITS && Has(dir, unused) && !Has(dir, next));
+    }
+}
+
+static void CheckDamagedUseOrder()
+{
+    std::string dir = BuildOutfits("damaged-order");
+    CHECK(Wear(dir, 0));
+    Restart();
+    std::string path = dir + "/used.order";
+    std::vector<unsigned char> good = ReadAll(path);
+    CHECK(!good.empty());
+    // A power cut leaves a part of the file, and a full card none of it.
+    for (size_t size = 0; size <= good.size(); size++) {
+        std::vector<unsigned char> bad(good.begin(), good.begin() + size);
+        if (size == good.size())
+            bad[size / 2] ^= 1;
+        WriteAll(path, bad);
+        CHECK(Wear(dir, 0));
+        Build(dir, 60 + (uint32_t)(size & 1), OUTFITS);
+        CHECK(CountCaches(dir) == (int)OUTFITS && Has(dir, 0));
+        Restart();
+        CHECK(ReadAll(path).size() == good.size());
+    }
+
+    // Earlier versions left outfits and no order.
+    dir = BuildOutfits("no-order");
+    Restart();
+    CHECK(remove((dir + "/used.order").c_str()) == 0);
+    CHECK(Wear(dir, 0) && Wear(dir, 2) && Wear(dir, 3));
+    Build(dir, 50, OUTFITS);
+    CHECK(CountCaches(dir) == (int)OUTFITS && !Has(dir, 1));
+}
+
 static void CheckNonEvictingSave()
 {
     std::string dir = Dir("nonevict");
     Clear(dir);
     Sample sample;
     MakeSample(sample);
-    time_t base = time(NULL) - 1000;
     const unsigned limit = 4;
 
     for (uint32_t i = 0; i < limit; i++) {
         SampleKey key = MakeKey(100 + i);
         CHECK(PortPlayerCacheSave(workDir.c_str(), dir.c_str(), &key, sizeof(key), &sample.model, limit, NULL));
-        struct utimbuf times = {base + (time_t)i, base + (time_t)i};
-        utime(CachePath(dir, key).c_str(), &times);
+        ClearTime(CachePath(dir, key));
         CHECK(CountCaches(dir) == (int)(i + 1));
     }
     for (uint32_t i = 0; i < limit; i++) {
@@ -345,8 +450,7 @@ static void CheckNonEvictingSave()
     // Re-saving an existing key stays within the limit and preserves all entries
     SampleKey existing = MakeKey(101);
     CHECK(PortPlayerCacheSave(workDir.c_str(), dir.c_str(), &existing, sizeof(existing), &sample.model, limit, NULL));
-    struct utimbuf existingTimes = {base + 1, base + 1};
-    utime(CachePath(dir, existing).c_str(), &existingTimes);
+    ClearTime(CachePath(dir, existing));
     CHECK(CountCaches(dir) == (int)limit);
     for (uint32_t i = 0; i < limit; i++) {
         SampleKey key = MakeKey(100 + i);
@@ -355,7 +459,7 @@ static void CheckNonEvictingSave()
         PortPlayerCacheFree(loaded);
     }
 
-    // Adding an extra entry beyond the limit evicts only the oldest mtime entry
+    // Adding an extra entry beyond the limit evicts only the one unused for longest
     SampleKey overflow = MakeKey(100 + limit);
     CHECK(PortPlayerCacheSave(workDir.c_str(), dir.c_str(), &overflow, sizeof(overflow), &sample.model, limit, NULL));
     CHECK(CountCaches(dir) == (int)limit);
@@ -558,6 +662,8 @@ int main(int argc, char **argv)
     CheckRoundTrip();
     CheckRejected();
     CheckEviction();
+    CheckUseOrder();
+    CheckDamagedUseOrder();
     CheckNonEvictingSave();
     CheckSourceBytes();
     CheckRatioQuantization();
