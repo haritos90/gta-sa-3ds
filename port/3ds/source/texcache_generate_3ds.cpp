@@ -766,6 +766,16 @@ bool ShowIncomplete(const char *path)
                                         "Press any button to start now", FOREIGN_MESSAGE_MS);
 }
 
+// A game file that is there only in part; the cache keeps what it has
+bool ShowBadSource(const char *path)
+{
+    char line[128];
+    snprintf(line, sizeof(line), "%s is incomplete. Copy it again.", path);
+    const char *lines[] = {line};
+    return PortProgressScreenShowNotice("Texture Cache Notice", lines, (int)(sizeof(lines) / sizeof(lines[0])),
+                                        "Press any button to start now", FOREIGN_MESSAGE_MS);
+}
+
 // Log a file that stays uncached, with a limit for folders full of them.
 void ReportSkippedSource(const char *path, const char *reason)
 {
@@ -861,6 +871,11 @@ PortTexCachePlanResult PortTexCachePlan()
     }
     int status = plan.Open(test ? TEST_CACHE_PATH : CACHE_PATH, test ? TEST_TEMPORARY_PATH : TEMPORARY_PATH);
     u64 planMs = openStart - planStart, openMs = osGetTime() - openStart;
+    if (status == TexCache::ERR_INCOMPLETE) {
+        snprintf(detail, sizeof(detail), "%s is incomplete; the cache stays as it is", plan.BadSource());
+        Report("texcache generate", detail);
+        return PORT_TEXCACHE_NEEDS_UI;
+    }
     if (status != TexCache::OK) {
         snprintf(detail, sizeof(detail), "cache not opened: %s; it stays as it is", TexCache::StatusText(status));
         Report("texcache generate", detail);
@@ -912,11 +927,12 @@ bool PortTexCacheRun()
     TexCache::CacheGenerator &plan = *generator;
     char detail[360];
 
-    // Incomplete or unusable foreign cache: show modal notice and leave file untouched
-    if (plan.Target() == TexCache::TARGET_FOREIGN) {
+    // Incomplete game file, incomplete or unusable foreign cache: show modal notice and leave files untouched
+    if (plan.BadSource() || plan.Target() == TexCache::TARGET_FOREIGN) {
         PortProgressScreenBegin(true);
-        bool play = copiedBytes ? ShowIncomplete(PortTexCachePath())
-                                : ShowForeign(plan.ForeignPath(), plan.TargetReason());
+        bool play = plan.BadSource() ? ShowBadSource(plan.BadSource())
+                    : copiedBytes    ? ShowIncomplete(PortTexCachePath())
+                                     : ShowForeign(plan.ForeignPath(), plan.TargetReason());
         PortProgressScreenEnd();
         FinishPlan();
         if (!play)

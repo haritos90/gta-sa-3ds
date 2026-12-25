@@ -113,6 +113,7 @@ public:
     // - IMG archives, then models/ dictionaries by path
     // - excluded sources are left out
     // - so is a file the cache cannot hold, without a failure
+    // - an archive that is there only in part is left to Open
     bool Plan(const char *gameDirectory);
     // Plan, in the host converter's source order
     // - false: no memory, or an archive that could not be read
@@ -126,9 +127,12 @@ public:
     // - readOnly: decides only, opens nothing for writing
     // - files whose header names another maker are never written
     // - not OK: a file could not be read or written, and none lost an entry
+    // - ERR_INCOMPLETE: BadSource is there only in part, and no file was touched
     int Open(const char *cachePath, const char *temporaryPath, bool readOnly = false);
     int Target() const { return target_; }
     const char *TargetReason() const { return reason_; }
+    // The source that ends the plan, by its path in the game directory, or NULL
+    const char *BadSource() const { return badSource_[0] ? badSource_ : NULL; }
     // The cache file's tables read and checked
     bool CacheUsable() const { return cacheUsable_; }
     // The cache file is the start of a copy that stopped
@@ -203,6 +207,7 @@ private:
     uint32_t itemCapacity_;
     char *only_[MAX_ONLY];
     uint32_t onlyCount_;
+    char badSource_[sizeof(((GenerateSource *)0)->path)];
     ListDirectory lister_;
     ReportSkipped skipped_;
     ConvertProceed proceed_;

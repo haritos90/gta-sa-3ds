@@ -416,6 +416,8 @@ const char *StatusText(int status)
         return "value out of range";
     case ERR_CANCELLED:
         return "cancelled";
+    case ERR_INCOMPLETE:
+        return "incomplete source";
     default:
         return "unknown error";
     }

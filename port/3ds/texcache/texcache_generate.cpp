@@ -209,6 +209,14 @@ bool EntryWritten(FILE *file, const PackSlot &slot, bool *readFailed)
     return Read32(tail) == RW_EXTENSION && !Read32(tail + 4);
 }
 
+// An entry that no conversion can give
+// - earlier versions stored the range error for entries past a cut archive's end
+// - no source is refused with that error, so such an entry is open
+bool SlotRefused(const PackSlot &slot)
+{
+    return slot.state == SLOT_UNSUPPORTED && slot.status != ERR_RANGE;
+}
+
 bool SectorOrder(const PackSlot &left, const PackSlot &right)
 {
     return left.nativeSector < right.nativeSector;
@@ -562,6 +570,7 @@ CacheGenerator::CacheGenerator(int encoder, uint16_t generator)
       copiedBytes_(0), removedTemporary_(false), foreignPath_(NULL), pendingCount_(0), pendingBytes_(0), cursor_(0),
       pass_(GENERATE_COPY), copyFile_(NULL), copySections_(NULL), copySlots_(NULL), copySlotValid_(NULL)
 {
+    badSource_[0] = '\0';
     memset(&header_, 0, sizeof(header_));
     memset(&copyHeader_, 0, sizeof(copyHeader_));
 }
@@ -764,9 +773,14 @@ bool CacheGenerator::AddImg(const char *normalizedPath, const char *fullPath, FI
     if (ok) {
         source.entries = count;
         source.directoryHash = Fnv1a64(FNV_OFFSET, directory, directoryBytes);
-        for (uint32_t i = 0; i < count; i++)
+        for (uint32_t i = 0; i < count; i++) {
+            // Whole sectors count: the game reads a last sector that is not full
+            if (entries[i].sectors && (uint64_t)entries[i].sector + entries[i].sectors > Sectors(source.bytes) &&
+                !badSource_[0])
+                strcpy(badSource_, normalizedPath);
             if (IsTxdName(entries[i].name))
                 order[txds++] = i;
+        }
         EntryOrder compare = {entries};
         std::sort(order, order + txds, compare);
         source.firstItem = itemCount_;
@@ -882,7 +896,7 @@ bool CacheGenerator::LayoutMatches(const PackHeader &header, const uint8_t *tabl
 }
 
 // Keeps finished entries of the same identity
-// - unsupported entries stay unsupported
+// - refused entries stay unsupported
 // - loose entries also need the same source size
 void CacheGenerator::ClassifyAgainst(uint64_t fileBytes, const PackHeader &header, const uint8_t *tables)
 {
@@ -910,7 +924,7 @@ void CacheGenerator::ClassifyAgainst(uint64_t fileBytes, const PackHeader &heade
                         &section);
             same = same && section.sourceBytes == source.bytes;
         }
-        if (same && (usable || slot.state == SLOT_UNSUPPORTED)) {
+        if (same && (usable || SlotRefused(slot))) {
             item.slot = slot;
             item.action = GENERATE_KEEP;
             item.done = ITEM_DONE;
@@ -957,7 +971,7 @@ int CacheGenerator::LoadCopySource(const char *path)
     for (uint32_t i = 0; i < copyHeader_.slotCount; i++) {
         PackSlot &slot = copySlots_[i];
         bool valid = ReadSlot(tables + (size_t)copyHeader_.slotTableSector * SECTOR_BYTES + i * SLOT_BYTES, &slot) == OK;
-        valid = valid && (slot.state == SLOT_UNSUPPORTED ||
+        valid = valid && (SlotRefused(slot) ||
                           (SlotUsable(slot) && slot.nativeSector >= copyHeader_.dataSector && SlotInFile(slot, bytes)));
         copySlotValid_[i] = valid ? 1 : 0;
     }
@@ -1077,6 +1091,11 @@ int CacheGenerator::Open(const char *cachePath, const char *temporaryPath, bool 
     else if (!cacheOwn)
         copyStopped_ = bytes < (uint64_t)header.dataSector * SECTOR_BYTES && !strcmp(reason, "truncated tables");
     copiedBytes_ = bytes;
+    // Nothing is converted from an archive that has to be copied again
+    if (badSource_[0]) {
+        free(tables);
+        return ERR_INCOMPLETE;
+    }
     bool rewrite = false;
     if (tables && LayoutMatches(header, tables, &rewrite)) {
         ClassifyAgainst(bytes, header, tables);
@@ -1276,10 +1295,9 @@ int CacheGenerator::Read(GenerateWork *work)
     }
     if (source.kind == SECTION_IMG) {
         uint64_t end = ((uint64_t)item.slot.sourceSector + item.slot.sourceSectors) * SECTOR_BYTES;
-        if (end > source.bytes) {
-            work->status = ERR_RANGE;
-            return OK;
-        }
+        // Says nothing about the entry, only that its archive is cut short
+        if (end > source.bytes)
+            return ERR_TRUNCATED;
         size_t bytes = (size_t)item.slot.sourceSectors * SECTOR_BYTES;
         uint8_t *data = work->input.Grow(bytes);
         if (bytes && !data)
