@@ -41,6 +41,7 @@ bool bottomPass;
 int physicalWidth = 400;
 
 // Every ASCII letter, a few signs, and accented letters by their code in the text files.
+char wordSample[] = "~r~A mmmmmmmmmmmm ~h~stays whole";
 char sample[] = "The Quick Brown Fox Jumps Over 13 Lazy Dogs, Why Not? \x94\x9b\xa2\xae mW";
 
 }  // namespace
@@ -205,6 +206,27 @@ void CheckLetters(const Text &text, int edge)
     }
 }
 
+// The widest word decides how far a help box grows, and tokens beside it have no width.
+void CheckWidestWord()
+{
+    PrintSample(texts[1], LANGUAGE_GERMAN, 0);
+    char word[] = "mmmmmmmmmmmm";
+    const float width = CFont::GetStringWidth(word, true, false);
+    CHECK(width > 0.0f);
+    CHECK(Near(CFont::PortGetWidestWord(wordSample), width));
+    CHECK(Near(CFont::PortGetWidestWord(word), width));
+    char last[] = "a mmmmmmmmmmmm";
+    CHECK(Near(CFont::PortGetWidestWord(last), width));
+    char glued[] = "a~n~mmmmmmmmmmmm~n~b";
+    CHECK(Near(CFont::PortGetWidestWord(glued), width));
+    char none[] = "";
+    CHECK(CFont::PortGetWidestWord(none) == 0.0f);
+
+    // A text wrapped at its widest word keeps that word on a line of its own.
+    CFont::SetWrapx(3.0f + CFont::PortGetWidestWord(wordSample));
+    CHECK(CFont::GetNumberLines(3.0f, 100.0f, wordSample) == 3);
+}
+
 }  // namespace
 
 int main()
@@ -222,6 +244,8 @@ int main()
             for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++)
                 for (int edge = 0; edge < 2; edge++)
                     CheckLetters(texts[i], edge);
+        for (physicalWidth = 400; physicalWidth <= 800; physicalWidth += 400)
+            CheckWidestWord();
     }
 
     if (failures)

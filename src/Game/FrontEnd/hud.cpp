@@ -302,6 +302,27 @@ bool8 CHud::HelpMessageShown()
 }
 
 #ifdef PLATFORM_3DS
+// Right edge of the help text, moved out when a word is wider than its box.
+// The words are measured again only for another text or another letter size.
+static float HelpWrapEnd(char *pText)
+{
+    static char MeasuredText[MAX_MESSAGE_LENGTH];
+    static float MeasuredScale;
+    static float WidestWord;
+
+    const float Scale = SCALE_HUD_X((float)PortRenderPhysical2DWidth());
+    if (Scale != MeasuredScale || !CMessages::GxtStringCompare(pText, MeasuredText, MAX_MESSAGE_LENGTH))
+    {
+        CMessages::GxtStringCopy(MeasuredText, pText, MAX_MESSAGE_LENGTH);
+        MeasuredScale = Scale;
+        WidestWord = CFont::PortGetWidestWord(pText);
+    }
+
+    const float WrapEnd = SCALE_HUD_X(HUD_HELP_BOX_X + textBoxWidth - HUD_HELP_BOX_MARGIN);
+    const float WordEnd = SCALE_HUD_X(HUD_HELP_BOX_X) + WidestWord;
+    return WordEnd > WrapEnd ? WordEnd : WrapEnd;
+}
+
 // Measure the box as DrawHelpText prints it, and leave the font settings as they were.
 // - a statistic's bar has one line of text, so its height comes out right too
 bool CHud::GetHelpBox(CRect *pBox)
@@ -316,9 +337,10 @@ bool CHud::GetHelpBox(CRect *pBox)
     CFont::SetScaleLang(SCALE_HUD_X(HUD_HELP_SCALE_X), SCALE_HUD_Y(HUD_HELP_SCALE_Y));
     CFont::SetOrientation(FO_LEFT);
     CFont::SetJustify(false);
-    CFont::SetWrapx(SCALE_HUD_X(HUD_HELP_BOX_X + textBoxWidth - HUD_HELP_BOX_MARGIN));
     CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
     CFont::SetDropShadowPosition(0);
+    CFont::SetWrapx(statid == 0 ? HelpWrapEnd(m_HelpMessageToPrint)
+                                : SCALE_HUD_X(HUD_HELP_BOX_X + textBoxWidth - HUD_HELP_BOX_MARGIN));
 
     const float fDrop = TheCamera.m_WideScreenOn ? (float)HUD_HELP_WIDESCREEN_DROP : 0.0f;
     CFont::GetTextRect(pBox, SCALE_HUD_X(HUD_HELP_BOX_X),
@@ -1443,13 +1465,18 @@ void CHud::DrawHelpText()
             {
                 CFont::SetOrientation(FO_LEFT);
                 CFont::SetJustify(false);
+#ifndef PLATFORM_3DS
                 if (SCALE_HUD_X(textBoxWidth) != SCALE_HUD_X(HUD_HELP_BOX_WIDTH))
                     CFont::SetWrapx(SCALE_HUD_X(HUD_HELP_BOX_X) + SCALE_HUD_X(textBoxWidth - HUD_HELP_BOX_MARGIN));
                 else
                     CFont::SetWrapx(SCALE_HUD_X(HUD_HELP_BOX_X) + SCALE_HUD_X(HUD_HELP_BOX_WIDTH) - SCALE_HUD_X(HUD_HELP_BOX_MARGIN));
+#endif
                 CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
                 CFont::SetBackground(true, true);
                 CFont::SetDropShadowPosition(0);
+#ifdef PLATFORM_3DS
+                CFont::SetWrapx(HelpWrapEnd(m_HelpMessageToPrint));
+#endif
                 CFont::SetBackgroundColor(CRGBA(0, 0, 0, fAlpha));
                 CFont::SetColor(HudColour.GetRGBA(HUD_COLOUR_WHITE));
 

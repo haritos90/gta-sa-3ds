@@ -1251,6 +1251,31 @@ char *CFont::GetNextSpace(char *pCharacters)
     return pCharacters;
 }
 
+#ifdef PLATFORM_3DS
+// Width of the widest word of a text, measured as ProcessCurrentString breaks its lines.
+float CFont::PortGetWidestWord(char *pCharacters)
+{
+    float Widest = 0.0f;
+    while (*pCharacters != '\0')
+    {
+        const float Width = GetStringWidth(pCharacters, false, false);
+        if (Width > Widest)
+            Widest = Width;
+        if (*pCharacters == '~')
+        {
+            pCharacters = strchr(pCharacters + 1, '~');
+            if (!pCharacters)
+                break;
+            pCharacters++;
+        }
+        pCharacters = GetNextSpace(pCharacters);
+        if (*pCharacters == ' ')
+            pCharacters++;
+    }
+    return Widest;
+}
+#endif
+
 char *CFont::ParseToken(char *pCharacters, CRGBA &color, bool8 shadow, char *latest_token)
 {
     pCharacters++;
