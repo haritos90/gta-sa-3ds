@@ -9,6 +9,7 @@
 #include "repeatable_3ds.h"
 #include "startup_3ds.h"
 #include "stream_tuning_3ds.h"
+#include "suspend_3ds.h"
 #include "threads_3ds.h"
 #include "IOP/cdstream/CdStream.h"
 
@@ -492,6 +493,8 @@ int CdStreamSync(int cid)
 {
     if (!ValidChannel(cid))
         return CDSTREAM_STATUS_READ_ERROR;
+    // A load waits here once for each group of files.
+    PortSuspendPumpLoad();
     LightLock_Lock(&lock);
     Channel &channel = channels[cid];
     // Record main-thread time spent waiting for the background stream reader.

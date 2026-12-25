@@ -1,6 +1,7 @@
 #include "suspend_3ds.h"
 #include "gyro_3ds.h"
 
+#include <setjmp.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -33,6 +34,13 @@ int gammaResumeCalls;
 int gyroSuspendCalls;
 int gyroResumeCalls;
 bool lastRenderHomeSuspend;
+
+// Answers of the system to the next read of its requests.
+bool homePressed;
+bool closeAsked;
+int requestReads;
+jmp_buf processEnd;
+bool exitingAtEnd;
 
 #define CHECK(condition)                                                                                               \
     do {                                                                                                               \
@@ -77,6 +85,24 @@ extern "C" void aptHook(aptHookCookie *cookie, aptHookFn callback, void *param)
     cookie->next = hookHead;
     hookHead = cookie;
     hookCount++;
+}
+
+extern "C" bool aptShouldJumpToHome(void)
+{
+    return homePressed;
+}
+
+extern "C" bool aptMainLoop(void)
+{
+    requestReads++;
+    if (homePressed) {
+        homePressed = false;
+        TriggerHook(APTHOOK_ONSUSPEND);
+        // Close in the HOME Menu comes back without a restore.
+        if (!closeAsked)
+            TriggerHook(APTHOOK_ONRESTORE);
+    }
+    return !closeAsked;
 }
 
 extern "C" void aptUnhook(aptHookCookie *cookie)
@@ -461,6 +487,93 @@ void TestSleepUpgradeToHome()
     CHECK(hookCount == 0);
 }
 
+// Stands for the end of the process, which a load never continues from.
+void EndProcess()
+{
+    Record("process:end");
+    exitingAtEnd = PortSuspendExiting();
+    longjmp(processEnd, 1);
+}
+
+void TestLoadAnswersHome()
+{
+    ResetLog();
+    PortSuspendInit();
+
+    // Outside a load the reads between two steps do nothing.
+    requestReads = 0;
+    homePressed = true;
+    PortSuspendPumpLoad();
+    CHECK(requestReads == 0 && callCount == 0);
+
+    PortSuspendBeginLoad(EndProcess);
+    PortSuspendPumpLoad();
+    CHECK(requestReads == 1);
+    CHECK(callCount == 23);
+    CHECK(strcmp(callLog[0], "render:suspend:home") == 0);
+    CHECK(strcmp(callLog[8], "settings:suspend") == 0);
+    CHECK(strcmp(callLog[22], "gyro:resume") == 0);
+    CHECK(!PortSuspendActive() && !PortSuspendExiting());
+
+    // Without a request the workers stay at work.
+    ResetLog();
+    PortSuspendPumpLoad();
+    CHECK(requestReads == 2 && callCount == 0);
+
+    PortSuspendEndLoad();
+    PortSuspendPumpLoad();
+    CHECK(requestReads == 2);
+    PortSuspendShutdown();
+}
+
+// Closes the game during a load, from the HOME Menu or without it, and by either way of reading.
+void CheckCloseDuringLoad(bool fromHome, bool betweenSteps)
+{
+    ResetLog();
+    PortSuspendInit();
+    PortSuspendBeginLoad(EndProcess);
+    homePressed = fromHome;
+    closeAsked = true;
+    volatile bool loadWentOn = false;
+    if (setjmp(processEnd) == 0) {
+        if (betweenSteps)
+            PortSuspendPumpLoad();
+        else
+            PortSuspendPumpApt();
+        loadWentOn = true;
+    }
+    CHECK(!loadWentOn);
+    // All rest and the settings are written before the end, and nothing works again.
+    CHECK(callCount == 14);
+    CHECK(strcmp(callLog[0], "render:suspend:home") == 0);
+    CHECK(strcmp(callLog[8], "settings:suspend") == 0);
+    CHECK(strcmp(callLog[12], "diag:suspend") == 0);
+    CHECK(strcmp(callLog[13], "process:end") == 0);
+    CHECK(exitingAtEnd);
+
+    // The system's own end of the process calls the hook once more.
+    TriggerHook(APTHOOK_ONEXIT);
+    CHECK(callCount == 14);
+
+    closeAsked = false;
+    PortSuspendEndLoad();
+    PortSuspendShutdown();
+    CHECK(callCount == 14);
+}
+
+void TestCloseOutsideLoad()
+{
+    ResetLog();
+    PortSuspendInit();
+    PortSuspendBeginLoad(EndProcess);
+    PortSuspendEndLoad();
+    closeAsked = true;
+    CHECK(!PortSuspendPumpApt());
+    CHECK(callCount == 0);
+    closeAsked = false;
+    PortSuspendShutdown();
+}
+
 }  // namespace
 
 int main()
@@ -472,6 +585,12 @@ int main()
     TestDirectExitWithoutSuspend();
     TestPrepareHomeBeforeAptHook();
     TestSleepUpgradeToHome();
+    TestLoadAnswersHome();
+    CheckCloseDuringLoad(true, false);
+    CheckCloseDuringLoad(true, true);
+    CheckCloseDuringLoad(false, false);
+    CheckCloseDuringLoad(false, true);
+    TestCloseOutsideLoad();
     if (failures) {
         printf("%d failure(s)\n", failures);
         return 1;

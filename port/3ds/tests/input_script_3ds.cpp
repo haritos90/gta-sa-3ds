@@ -1970,6 +1970,31 @@ static void CheckLoadSave()
     CHECK(Port3dsParseInputScript("0 -\n100 A\n200 loadsave 3\n", &script) == 3);
 }
 
+// Verify the commands that save, restart, and act for the person inside a load.
+static void CheckLoads()
+{
+    CHECK(Port3dsParseInputScript("0 savegame 8\n10 restart 8\n20 RESTART new\n", &script) == 0);
+    CHECK(script.count == 3);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_SAVE_GAME && script.steps[0].args[0] == PORT3DS_SAVE_SLOTS);
+    CHECK(script.steps[1].command == PORT3DS_SCRIPT_RESTART && script.steps[1].args[0] == PORT3DS_SAVE_SLOTS);
+    CHECK(script.steps[2].command == PORT3DS_SCRIPT_RESTART && script.steps[2].args[0] == 0);
+    CHECK(Port3dsParseInputScript("0 savegame 9\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 savegame\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 restart 0\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 restart old\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 restart\n", &script) == 1);
+
+    CHECK(Port3dsParseInputScript("0 loadevent 2 14 close\n10 loadevent 3 1 HOME\n", &script) == 0);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_LOAD_EVENT);
+    CHECK(script.steps[0].args[0] == 2 && script.steps[0].args[1] == 14 && script.steps[0].args[2] == 1);
+    CHECK(script.steps[1].args[0] == 3 && script.steps[1].args[1] == 1 && script.steps[1].args[2] == 0);
+    CHECK(Port3dsParseInputScript("0 loadevent 0 1 close\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 loadevent 1 0 close\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 loadevent 1 1\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 loadevent 1 1 lid\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 loadevent 1 1 close 2\n", &script) == 1);
+}
+
 // Verify the sound file command, whose label "-" ends the running file.
 static void CheckSoundFile()
 {
@@ -2583,6 +2608,7 @@ int main()
     CheckTiming();
     CheckCutscenes();
     CheckLoadSave();
+    CheckLoads();
     CheckCamera();
     CheckAimTurn();
     CheckHaltAndRoad();

@@ -44,6 +44,10 @@ bool PortTestHarnessShouldAutoStartNewGame();
 bool PortTestControlLogged();
 bool PortTestSkipEnabled();
 void PortTestHarnessShutdown();
+// Count a load of the game and its reads of the system's requests; false when a script asks to close.
+void PortTestLoadBegin();
+bool PortTestLoadPump();
+void PortTestLoadEnd();
 int PortTestSnapFrames();
 void PortPostEffectsNoteFilter(RwRGBA col1, RwRGBA col2);
 void PortTestDrawIm2DLines();

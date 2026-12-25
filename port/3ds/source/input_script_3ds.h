@@ -218,6 +218,16 @@ enum Port3dsScriptCommand
     // - accepted only as the first step of a script
     // - the run then refuses to write or delete any saved game
     PORT3DS_SCRIPT_LOAD_SAVE,
+    // savegame SLOT: write the running game to slot SLOT (1..8), as the save page does.
+    PORT3DS_SCRIPT_SAVE_GAME,
+    // restart SLOT|new: leave the running game for a saved or a new one, as the pause menu does.
+    PORT3DS_SCRIPT_RESTART,
+    // loadevent LOAD READ close|home: act for the person when a load reads the system's requests:
+    // - LOAD 1 is the title, 2 the world, 3 and later the restarts of a running game
+    // - READ counts the reads within that load from 1; each load logs their count and longest gap
+    // - close leaves by the HOME Menu's Close, home visits the HOME Menu for half a second
+    // - armed from the start of the run, whatever the step's time
+    PORT3DS_SCRIPT_LOAD_EVENT,
     // Scripted camera moves; lengths are metres with up to two decimals:
     // - camfrom X Y Z: start of the next campath, else the camera's present place
     // - camlook X Y Z / camlook player: what a campath looks at, the player by default
@@ -488,7 +498,9 @@ struct Port3dsScriptStep
     // doors: locked
     // drivers: on
     // police: on
-    // loadsave: SLOT
+    // loadsave and savegame: SLOT
+    // restart: SLOT, or 0 for a new game
+    // loadevent: LOAD, READ, close
     // camfrom: X, Y, Z
     // camlook: X, Y, Z, player
     // campath: X, Y, Z, MS, ease

@@ -47,6 +47,7 @@
 #include "pixel_font_3ds.h"
 #include "raster_texels_3ds.h"
 #include "stencil_shadow_3ds.h"
+#include "suspend_3ds.h"
 #include "vfx_settings_3ds.h"
 #endif
 #include "Pad.h"
@@ -370,6 +371,9 @@ bool CGame::Init1(const char *pDatFile)
         Port3dsPushHqAlphaTextures(false);
 #endif
     CTxdStore::AddRef(txdSlot);
+#ifdef PLATFORM_3DS
+    PortSuspendPumpLoad();
+#endif
 
     CTxdStore::SetCurrentTxd(gameTxdSlot);
 
@@ -410,6 +414,9 @@ bool CGame::Init1(const char *pDatFile)
     CRestart::Initialise();
 
     CWorld::Initialise();
+#ifdef PLATFORM_3DS
+    PortSuspendPumpLoad();
+#endif
 
     CAnimManager::Initialise();
     CCutsceneMgr::Initialise();
@@ -424,6 +431,9 @@ bool CGame::Init1(const char *pDatFile)
     CTheCarGenerators::Init();
     CGarages::Init();
     CAudioZones::Init();
+#ifdef PLATFORM_3DS
+    PortSuspendPumpLoad();
+#endif
 
     CStreaming::InitImageList();
     CStreaming::ReadIniFile();
@@ -444,13 +454,22 @@ bool CGame::InitialiseCoreDataAfterRW()
     CTempColModels::Initialise();
     mod_HandlingManager.Initialise();
     g_surfaceInfos.Init();
+#ifdef PLATFORM_3DS
+    PortSuspendPumpLoad();
+#endif
     CPedStats::Initialise();
     CTimeCycle::Initialise(false);
     CPopCycle::Initialise();
     CVehicleRecording::InitAtStartOfGame();
+#ifdef PLATFORM_3DS
+    PortSuspendPumpLoad();
+#endif
 
     if (!AudioEngine.Initialise())
         return false;
+#ifdef PLATFORM_3DS
+    PortSuspendPumpLoad();
+#endif
     if (!g_breakMan.Init())
         return false;
     if (!g_boneNodeMan.Init())

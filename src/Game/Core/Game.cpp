@@ -31,6 +31,7 @@
 #ifdef PLATFORM_3DS
 #include "cutscene_pause_3ds.h"
 #include "population_tally_3ds.h"
+#include "suspend_3ds.h"
 #include "update_stage_3ds.h"
 #else
 #define PORT_UPDATE(stage, statement) statement
@@ -462,11 +463,17 @@ void CGame::ShutDownForRestart()
 
     CRopes::Shutdown();
     CWorld::ClearForRestart();
+#ifdef PLATFORM_3DS
+    PortSuspendPumpLoad();
+#endif
 
     CGameLogic::ClearSkip(false);
     CTimer::Shutdown();
 
     CStreaming::ReInit();
+#ifdef PLATFORM_3DS
+    PortSuspendPumpLoad();
+#endif
 
     CRadar::RemoveRadarSections();
 
@@ -521,8 +528,14 @@ void CGame::InitialiseWhenRestarting()
             CStreaming::RemoveBigBuildings();
         }
     }
+#ifdef PLATFORM_3DS
+    PortSuspendPumpLoad();
+#endif
 
     ReInitGameObjectVariables();
+#ifdef PLATFORM_3DS
+    PortSuspendPumpLoad();
+#endif
 
     CTimeCycle::InitForRestart();
 
