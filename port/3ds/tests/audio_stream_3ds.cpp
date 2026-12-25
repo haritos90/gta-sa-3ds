@@ -218,6 +218,31 @@ public:
     int GetStreamID() { return id; }
 };
 
+// Decodes for longer than a frame: the game sets the speed of every channel meanwhile
+class SlowDecoder : public MockDecoder {
+    CAEStreamingChannel *channel;
+    MockBuffer *buffer;
+
+public:
+    unsigned int framesPlaying;
+
+    SlowDecoder(int trackId, long rate, unsigned long bytes, unsigned char tag, CAEStreamingChannel *owner,
+                MockBuffer *output)
+        : MockDecoder(trackId, rate, bytes, tag), channel(owner), buffer(output), framesPlaying(0)
+    {
+    }
+
+    long FillBuffer(void *out, unsigned long wanted)
+    {
+        for (int frame = 0; frame < 4; frame++) {
+            channel->SetFrequencyScalingFactor(1.0f);
+            if (buffer->playing)
+                framesPlaying++;
+        }
+        return MockDecoder::FillBuffer(out, wanted);
+    }
+};
+
 void TestBudgetsAndHeadroom()
 {
     CHECK(STREAM_SLOT_SIZE == GTASA_3DS_AUDIO_STREAM_SLOT_SIZE);
@@ -294,7 +319,7 @@ void TestNextTrackRateSwitch()
     CHECK(channel.Initialise());
 
     MockDecoder *first = new MockDecoder(30, 48000, STREAM_SLOT_SIZE * 2 + STREAM_SLOT_SIZE / 2, 0x50);
-    MockDecoder *second = new MockDecoder(31, 22050, STREAM_SLOT_SIZE * 4, 0x60);
+    SlowDecoder *second = new SlowDecoder(31, 22050, STREAM_SLOT_SIZE * 4, 0x60, &channel, device.streamBuffer);
     CHECK(channel.PrepareStream(first, 0, false) == 0);
     CHECK(channel.SetNextStream(second) == 0);
     channel.Play(0, 0, 1.0f);
@@ -311,9 +336,13 @@ void TestNextTrackRateSwitch()
     channel.Service();
     CHECK(channel.GetActiveTrackID() == 30);
 
-    // Slot 1 entered: switches to track 31, applies 22050 Hz, restarts playback
+    // Slot 1 entered: switches to track 31, applies 22050 Hz, restarts playback once it is filled
+    const unsigned int playsBefore = device.streamBuffer->playCalls;
     device.streamBuffer->playPos = STREAM_SLOT_SIZE;
     channel.Service();
+    CHECK(second->framesPlaying == 0);
+    CHECK(device.streamBuffer->playCalls == playsBefore + 1);
+    CHECK(device.streamBuffer->playPos == 0);
     CHECK(channel.GetActiveTrackID() == 31);
     CHECK(device.streamBuffer->frequency == 22050);
     CHECK(device.streamBuffer->playing);

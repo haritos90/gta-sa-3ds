@@ -960,7 +960,12 @@ void CAEStreamingChannel::Service()
         {
             CAEStreamingDecoder *tempStream = m_pNextStream;
             m_pNextStream = NULL;
+#ifdef PLATFORM_3DS
+            // The game restarts a paused stream every frame, which would play the buffer while it is filled.
+            m_trackStatus = STREAM_STATUS_STARTING;
+#else
             m_trackStatus = STREAM_STATUS_PAUSED;
+#endif
             // A fix of PC's own bug (#4696): PC's (4f2550) calls Stop(false) here, which asks the smooth fade thread
             // to fade the buffer out over 35 ms and stop it at the end. The Play below doesn't cancel that fade (it
             // only does for STREAM_STATUS_STOPPING, and the status is PAUSED), so the fade stops the buffer after it
