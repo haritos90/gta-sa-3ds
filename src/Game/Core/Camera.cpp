@@ -199,6 +199,26 @@ static bool PortFootViewIsFree(const CPed *pPed)
     return PortFootCameraIsFree(moves);
 }
 
+// Check whether an aim that ends on foot leaves its view to the camera stick:
+// - it keeps its direction and tilt, whatever the weapon and wherever the player faces
+// - a script that asks for the view behind or before him still gets it
+static bool PortAimLeavesFreeView(Int16 nAimMode, CEntity *pTarget)
+{
+    switch (nAimMode)
+    {
+    case CCam::MODE_AIMWEAPON:
+    case CCam::MODE_SPECIAL_FIXED_FOR_SYPHON:
+    case CCam::MODE_SNIPER:
+    case CCam::MODE_M16_1STPERSON:
+    case CCam::MODE_ROCKETLAUNCHER:
+    case CCam::MODE_ROCKETLAUNCHER_HS:
+    case CCam::MODE_CAMERA:
+        return pTarget->GetIsTypePed() && !TheCamera.m_bCamDirectlyBehind && !TheCamera.m_bCamDirectlyInFront &&
+               PortFootViewIsFree((CPed *)pTarget);
+    }
+    return false;
+}
+
 // Consume the pending gyroscope delta for a player's turret that follows the chase camera.
 // - unscaled by the field of view, as when the turret itself takes the delta
 static inline bool PortConsumeChaseTurretGyro(const CVehicle *pVehicle, const CPad *pPad, float *outBeta,
@@ -11969,8 +11989,15 @@ void CCam::Process_FollowPed_SA(const CVector &ThisCamsTarget, float TargetOrien
             }
         }
 
+#ifdef PLATFORM_3DS
+        // The trail runs above the view by the camera's own tilt, so a view that is kept does not sink.
+        const float fTrailAlpha = bFreeView && TheCamera.m_bJustCameOutOfGarage ? Alpha + fCamAlpha : Alpha;
+        Front = CVector(-CMaths::Cos(Beta) * CMaths::Cos(fTrailAlpha), -CMaths::Sin(Beta) * CMaths::Cos(fTrailAlpha),
+                        CMaths::Sin(fTrailAlpha));
+#else
         Front = CVector(-CMaths::Cos(Beta) * CMaths::Cos(Alpha), -CMaths::Sin(Beta) * CMaths::Cos(Alpha),
                         CMaths::Sin(Alpha));
+#endif
 
         m_aTargetHistoryPos[0] = vecTargetCoords - fFollowDist * Front;
         m_nTargetHistoryTime[0] = CTimer::GetTimeInMilliseconds();
@@ -14978,6 +15005,11 @@ void CCamera::CamControl()
                     }
                 }
             }
+#ifdef PLATFORM_3DS
+            const bool bKeepsAimView = PortAimLeavesFreeView(Cams[ActiveCam].Mode, pTargetEntity);
+            if (bKeepsAimView)
+                JumpCutForSyphons = false;
+#endif
 
             if ((Cams[ActiveCam].Mode==CCam::MODE_1STPERSON)||(Cams[ActiveCam].Mode==CCam::MODE_SNIPER)
             ||(Cams[ActiveCam].Mode==CCam::MODE_M16_1STPERSON)||(Cams[ActiveCam].Mode==CCam::MODE_ROCKETLAUNCHER)||(Cams[ActiveCam].Mode==CCam::MODE_ROCKETLAUNCHER_HS)
@@ -15023,6 +15055,16 @@ void CCamera::CamControl()
                     }
                }
            }
+#ifdef PLATFORM_3DS
+            if (bKeepsAimView)
+            {
+                // The way out of a garage starts the walking view from these angles, not from the player's heading.
+                CCam &cam = Cams[ActiveCam];
+                cam.Beta = CGeneral::GetATanOfXY(cam.Front.x, cam.Front.y) + PI;
+                cam.Alpha = CMaths::ASin(CLAMP(cam.Front.z, -1.0f, 1.0f));
+                m_bJustCameOutOfGarage = true;
+            }
+#endif
 
 
         }

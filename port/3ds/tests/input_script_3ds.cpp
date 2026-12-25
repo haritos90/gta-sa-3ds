@@ -1405,6 +1405,17 @@ static void CheckCameras()
         CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
 }
 
+// Verify the weapon command takes the numbers of the game's own table.
+static void CheckWeapon()
+{
+    CHECK(Port3dsParseInputScript("0 weapon 0\n10 weapon 46\n", &script) == 0);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_WEAPON && script.steps[0].args[0] == 0);
+    CHECK(script.steps[1].command == PORT3DS_SCRIPT_WEAPON && script.steps[1].args[0] == 46);
+    static const char *const bad[] = {"0 weapon", "0 weapon 47", "0 weapon -1", "0 weapon ak47", "0 weapon 1 1"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+        CHECK(Port3dsParseInputScript(bad[i], &script) == 1);
+}
+
 // Verify the door lock command takes zero or one.
 static void CheckDoors()
 {
@@ -2562,6 +2573,7 @@ int main()
     CheckGyroAim();
     CheckDriveBy();
     CheckCameras();
+    CheckWeapon();
     CheckDoors();
     CheckPlayer();
     CheckDrivers();

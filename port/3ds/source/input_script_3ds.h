@@ -330,8 +330,11 @@ enum Port3dsScriptCommand
     // - 0 is automatic, 1 is free, 2 is free in turret vehicles only
     // - from then on logs the view, the vehicle and its gun twice a second
     PORT3DS_SCRIPT_VEHICLE_CAMERA,
-    // footcam 0|1: the same for the camera on foot, 0 is automatic and 1 is free.
+    // footcam 0|1: the same for the camera on foot, 0 is automatic and 1 is free:
+    // - also compares the view before the end of each aim with the view a second and a half later
     PORT3DS_SCRIPT_FOOT_CAMERA,
+    // weapon TYPE: put a loaded weapon in the player's hands, by its number in the game, 0 for his fists.
+    PORT3DS_SCRIPT_WEAPON,
     // driveby BOOSTS: arm the driver with a machine gun, and give a car that many nitrous boosts, up to 9:
     // - from then on logs the boosts left, the sides of his gun and his rounds at each change
     PORT3DS_SCRIPT_DRIVE_BY,
@@ -485,6 +488,7 @@ struct Port3dsScriptStep
     // gyroaim: mode
     // sens: PERCENT
     // vehcam and footcam: setting
+    // weapon: TYPE
     // doors: locked
     // drivers: on
     // police: on
