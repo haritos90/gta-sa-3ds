@@ -3307,6 +3307,20 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
                     break;
             }
         }
+#ifdef PLATFORM_3DS
+        // Later passes read the disk numbers listed above as sphere numbers:
+        // - the shortened path has not placed those spheres that lie outside A's box
+        for (i = 0; bFast && i < nNoOfDiskIndicesB; i++)
+        {
+            const int32 nSphere = aSphereIndicesB[i];
+            if (nSphere >= pColDataB->m_nNoOfSpheres)
+                break;
+            PORT_COLL_TESTS(PORT_COLL_TEST_TRANSFORM, 1);
+            aSpheresB[nSphere].m_fRadius = pColDataB->m_pSphereArray[nSphere].m_fRadius;
+            aSpheresB[nSphere].m_vecCentre = matBA * pColDataB->m_pSphereArray[nSphere].m_vecCentre;
+            aSpheresB[nSphere].m_data = pColDataB->m_pSphereArray[nSphere].m_data;
+        }
+#endif
     }
 
     int32 nNoOfBoxIndicesB = 0;

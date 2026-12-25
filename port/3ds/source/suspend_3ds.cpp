@@ -190,8 +190,8 @@ bool PortSuspendPumpApt()
         PortSuspendPrepareHome();
     bool running = aptMainLoop();
 #if defined(__3DS__) && defined(GTASA_3DS_TEST_HARNESS)
-    if (running && loadEnd)
-        running = PortTestLoadPump();
+    if (running)
+        running = loadEnd ? PortTestLoadPump() : PortTestPlayPump();
 #endif
     if (!running && loadEnd) {
         HandleSuspend(true);

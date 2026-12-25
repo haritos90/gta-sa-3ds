@@ -246,12 +246,12 @@ target_include_directories(beat_cache_3ds_test PRIVATE ../include ../../linux/in
                            ../../../src/RenderWare/include)
 add_test(NAME beat_cache_3ds COMMAND beat_cache_3ds_test)
 
-# Test that a parent dictionary's reference count is even after failed and cancelled loads
+# Test that a parent dictionary's reference count is even after failed and cancelled loads, and loads during a close
 add_executable(txd_parent_3ds_test
   txd_parent_3ds.cpp
   ../../../src/Game/RwStuff/TxdStore.cpp)
 target_compile_features(txd_parent_3ds_test PRIVATE cxx_std_14)
-target_compile_definitions(txd_parent_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
+target_compile_definitions(txd_parent_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM GTASA_3DS_SUSPEND_TEST)
 target_compile_options(txd_parent_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
@@ -597,6 +597,45 @@ function(use_game_headers target)
   target_include_directories(${target} PRIVATE ../../linux/include ../include ../../../src/Game ../../../src
                              ../../../src/RenderWare/include)
 endfunction()
+
+# Compare both paths of the test of two collision models, and the PC text of the same file:
+# - each pair of arguments after the output is the start of a part and the start of what follows it
+function(extract_parts source output)
+  set(path ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/${source})
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${path})
+  file(READ ${path} text)
+  set(marks ${ARGN})
+  while(marks)
+    list(POP_FRONT marks first next)
+    string(FIND "${text}" "\n${first}" start)
+    if(start EQUAL -1)
+      message(FATAL_ERROR "${first} was not found in ${path}")
+    endif()
+    string(SUBSTRING "${text}" ${start} -1 part)
+    string(FIND "${part}" "\n${next}" stop)
+    if(stop EQUAL -1)
+      message(FATAL_ERROR "${next} was not found after ${first} in ${path}")
+    endif()
+    string(SUBSTRING "${part}" 0 ${stop} part)
+    string(APPEND parts "${part}\n")
+  endwhile()
+  file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${output} CONTENT "@parts@" @ONLY)
+endfunction()
+extract_parts(Collision/Collision.cpp coll_models/coll_models_source.inc
+  "#ifdef PLATFORM_3DS\n#include \"coll_select_3ds.h\"" "// libGTASA's DWARF has this class"
+  "static const float DISK_MOVEMENT_HIT" "// The numbers left bare in this file"
+  "bool CCollision::TestSphereSphere(" "void CCollision::GetBoundingBoxFromTwoSpheres(")
+extract_functions(Collision/ColModel.cpp coll_models/coll_models_data_source.inc
+  "CBoundingBox::CBoundingBox(" "CCollisionData::CCollisionData(" "void CCollisionData::CalculateTrianglePlanes("
+  "void CCollisionData::RemoveTrianglePlanes(" "CColModel::CColModel(")
+add_executable(coll_models_3ds_test coll_models_3ds.cpp coll_models_original.cpp
+  ../../../src/Game/Collision/ColLine.cpp ../../../src/Game/Collision/ColPoint.cpp
+  ../../../src/Game/Collision/ColTriangle.cpp ../../../src/Game/Maths/Matrix.cpp ../../../src/Game/Maths/Vector.cpp)
+use_game_headers(coll_models_3ds_test)
+target_compile_definitions(coll_models_3ds_test PRIVATE GTASA_3DS_COLL_AB=1 GTASA_3DS_COLL_SELECT=1)
+target_compile_options(coll_models_3ds_test PRIVATE -ffp-contract=off)
+target_include_directories(coll_models_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/coll_models)
+add_test(NAME coll_models_3ds COMMAND coll_models_3ds_test)
 
 # Test the streaming's own load functions while memory is short
 extract_functions(Renderer/streaming.cpp stream_memory/stream_memory_source.inc

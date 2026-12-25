@@ -146,6 +146,7 @@ public:
 #ifdef PLATFORM_3DS
     // The test switch logs skipped cutscenes
     static const char *GetCutsceneName() { return ms_cutsceneName; }
+    static void DeleteCutsceneObjects();
 #endif
     static CObject *CreateCutsceneObject(int32 id);
     static CObject *AddCutsceneHead(CObject *pPed, int32 headId);

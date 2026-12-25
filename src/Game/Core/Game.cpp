@@ -1043,6 +1043,11 @@ bool CGame::Shutdown()
     }
 
     CRenderer::Shutdown();
+#ifdef PLATFORM_3DS
+    // A cutscene's objects enter the world only when it starts:
+    // - left over from a loaded one, their models hang the library's own clean-up
+    CCutsceneMgr::DeleteCutsceneObjects();
+#endif
     CWorld::ShutDown();
 
     CEntryExitManager::Shutdown();

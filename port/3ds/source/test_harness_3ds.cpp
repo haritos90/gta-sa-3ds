@@ -133,6 +133,8 @@
 #include "Weapons/WeaponEffects.h"
 #include "Weapons/WeaponInfo.h"
 #include "skeleton/skeleton.h"
+#include "win/GameState.h"
+#include "win/osw.h"
 
 // Track nodes and their counts for each track, defined with the trains.
 extern CSelectableMenu *MenuNumber[MAX_NUM_MENUS];
@@ -197,6 +199,13 @@ static_assert(PORT3DS_SAVE_SLOTS == NUM_SAVE_SLOTS, "loadsave names every save s
 // Loads of this run, the reads of the system's requests in the last one, and their longest gap.
 int testLoads, testLoadReads, testLoadLongestRead;
 u64 testLoadStartMs, testLoadReadMs, testLoadLongestMs;
+// The closegame step that runs and its reads still to come, or none:
+// - the next read opens a frame while testFrameRead is set
+const Port3dsScriptStep *testCloseStep;
+int testCloseReads;
+int testMenuFrames, testPlayFrames;
+bool testFrameRead;
+bool testClosed;
 bool testCutsceneLogged;
 bool testControlLogged;
 int testControlFrames;
@@ -6418,6 +6427,10 @@ void TestInputCommandUpdate()
             break;
         case PORT3DS_SCRIPT_LOAD_EVENT:
             break;
+        case PORT3DS_SCRIPT_CLOSE_GAME:
+            testCloseStep = &step;
+            testCloseReads = step.args[1];
+            break;
         case PORT3DS_SCRIPT_CAM_FROM:
         case PORT3DS_SCRIPT_CAM_LOOK:
         case PORT3DS_SCRIPT_CAM_PATH:
@@ -7048,12 +7061,21 @@ bool PortTestHarnessNewGameActive()
     return testNewGame;
 }
 
+// True when the script closes the game in its main menu, which no new game may leave then.
+static bool TestClosesInMenu()
+{
+    for (int i = 0; testInputLoaded && i < testInput.count; i++)
+        if (testInput.steps[i].command == PORT3DS_SCRIPT_CLOSE_GAME && testInput.steps[i].args[0] == PORT3DS_CLOSE_MENU)
+            return true;
+    return false;
+}
+
 bool PortTestHarnessShouldAutoStartNewGame()
 {
     // The main menu asks this first, which is when a saved game is asked for.
     if (testLoadSlot >= 0 && !testLoadAsked)
         TestLoadSaveRequest();
-    return testNewGame;
+    return testNewGame && !TestClosesInMenu();
 }
 
 bool PortTestControlLogged()
@@ -7119,6 +7141,44 @@ bool PortTestLoadPump()
         testLoadReadMs = osGetTime();
     }
     return true;
+}
+
+void PortTestFrameRead()
+{
+    testFrameRead = true;
+    testMenuFrames += gGameState == GS_FRONTEND;
+    testPlayFrames += gGameState == GS_PLAYING_GAME;
+}
+
+// True when the read of the system's requests under way is the one that the step names.
+static bool TestCloseReached(const Port3dsScriptStep &step, bool frameRead)
+{
+    switch (step.args[0]) {
+    case PORT3DS_CLOSE_MENU:
+        return frameRead && gGameState == GS_FRONTEND && testMenuFrames == step.args[1];
+    case PORT3DS_CLOSE_PLAY:
+        return frameRead && gGameState == GS_PLAYING_GAME && testPlayFrames == step.args[1];
+    default:
+        return &step == testCloseStep && frameRead == (step.args[0] == PORT3DS_CLOSE_FRAME) && --testCloseReads == 0;
+    }
+}
+
+bool PortTestPlayPump()
+{
+    const bool frameRead = testFrameRead;
+    testFrameRead = false;
+    for (int i = 0; !testClosed && testInputLoaded && i < testInput.count; i++) {
+        const Port3dsScriptStep &step = testInput.steps[i];
+        if (step.command != PORT3DS_SCRIPT_CLOSE_GAME || !TestCloseReached(step, frameRead))
+            continue;
+        char detail[64];
+        snprintf(detail, sizeof(detail), "%s menu frame %d play frame %d", frameRead ? "frame" : "wait",
+                 testMenuFrames, testPlayFrames);
+        PortDiagEvent("test input: closegame", detail);
+        PortSuspendPrepareHome();
+        testClosed = true;
+    }
+    return !testClosed;
 }
 
 void PortTestLoadEnd()

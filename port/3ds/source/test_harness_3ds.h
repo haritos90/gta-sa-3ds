@@ -48,6 +48,10 @@ void PortTestHarnessShutdown();
 void PortTestLoadBegin();
 bool PortTestLoadPump();
 void PortTestLoadEnd();
+// Note that the next read of the system's requests is the one that opens a frame.
+void PortTestFrameRead();
+// Read the requests outside a load for the script; false once it has closed the game.
+bool PortTestPlayPump();
 int PortTestSnapFrames();
 void PortPostEffectsNoteFilter(RwRGBA col1, RwRGBA col2);
 void PortTestDrawIm2DLines();
@@ -117,6 +121,7 @@ static inline bool PortTestSkipEnabled()
     return false;
 }
 static inline void PortTestHarnessShutdown() {}
+static inline void PortTestFrameRead() {}
 static inline int PortTestSnapFrames()
 {
     return -1;

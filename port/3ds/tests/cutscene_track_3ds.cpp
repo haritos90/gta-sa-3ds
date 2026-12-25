@@ -1,4 +1,6 @@
-// Host test that a beat track or mission tune ends when its stream pack cannot be opened
+// Host test of the cutscene track manager:
+// - a beat track or mission tune ends when its stream pack cannot be opened
+// - the wait for a cutscene's track ends when the game is closed meanwhile
 #include "Audio/AEAudioHardware.h"
 #include "Audio/AECutsceneTrackManager.h"
 #include "Audio/AEStreamingChannel.h"
@@ -8,6 +10,7 @@
 #include "audio_stats_3ds.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 namespace {
 
@@ -19,6 +22,10 @@ int reportedTrack = -1;
 long reportedTime = STREAM_STATUS_STOPPED;
 int framesToOpen;
 int starts;
+// Turns of a wait after which the game is closed, or -1 for never
+int turnsToClose = -1;
+int turnsWaited;
+int sleeps;
 
 #define CHECK(condition)                                                                                               \
     do {                                                                                                               \
@@ -114,6 +121,21 @@ void PlayCutscene()
     CHECK(WaitForStatus(CUTSCENE_TRACK_STOPPED, 20));
 }
 
+// The stream thread ends with the game, so the track that a cutscene waits for never comes
+void CloseWhileWaiting(int turns)
+{
+    turnsToClose = turns;
+    turnsWaited = 0;
+    AECutsceneTrackManager.PreloadCutsceneTrack(AUDIO_TRACK_CUTSCENE_BCESAR_2, true);
+    CHECK(turnsWaited == turns);
+    CHECK(AECutsceneTrackManager.GetCutsceneTrackStatus() == CUTSCENE_TRACK_LOADING);
+    turnsToClose = -1;
+    requestedTrack = -1;
+    reportedTime = STREAM_STATUS_STOPPED;
+    AECutsceneTrackManager.StopCutsceneTrack();
+    CHECK(WaitForStatus(CUTSCENE_TRACK_STOPPED, 20));
+}
+
 }  // namespace
 
 CAEAudioHardware AEAudioHardware;
@@ -144,7 +166,7 @@ void CAEAudioHardware::StopTrack()
 }
 void CAEAudioHardware::Service()
 {
-    if (requestedTrack < 0 || --framesToOpen > 0)
+    if (requestedTrack < 0 || turnsToClose >= 0 || --framesToOpen > 0)
         return;
     reportedTrack = requestedTrack;
     reportedTime = packPresent ? STREAM_STATUS_READY : STREAM_STATUS_NO_TRACK;
@@ -159,8 +181,21 @@ void CAEAudioHardware::SetChannelVolume(Int16, UInt16, float, UInt8) {}
 void CAEAudioHardware::SetChannelFrequencyScalingFactor(Int16, UInt16, float) {}
 void CAEAudioHardware::StopSound(Int16, UInt16) {}
 
+bool AudioWaitShouldAbort()
+{
+    turnsWaited++;
+    return turnsToClose >= 0 && turnsWaited >= turnsToClose;
+}
+
 extern "C" {
-void WINAPI Sleep(DWORD) {}
+void WINAPI Sleep(DWORD)
+{
+    // A wait that goes on for good fails the test instead of holding it.
+    if (turnsWaited > 1000 || ++sleeps > 100000) {
+        printf("FAIL: a wait did not end\n");
+        exit(1);
+    }
+}
 unsigned long long PortAudioWaitBegin(void) { return 0; }
 void PortAudioWaitEnd(PortAudioWaitPlace, unsigned long long, uint32_t) {}
 }
@@ -175,6 +210,9 @@ int main()
     PlayMissionTune(true);
     PlayMissionTune(false);
     StopFromScript();
+    PlayCutscene();
+    CloseWhileWaiting(1);
+    CloseWhileWaiting(7);
     PlayCutscene();
     if (failures) {
         printf("%d failure(s)\n", failures);

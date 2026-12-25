@@ -1,4 +1,6 @@
-// Host test of the texture dictionary store: a parent's reference count over loads that end, fail or are cancelled
+// Host test of the texture dictionary store:
+// - a parent's reference count over loads that end, fail or are cancelled
+// - a dictionary opened by name while the game is closing
 #include "Core/KeyGen.h"
 #include "Renderer/MissingAssets.h"
 #include "Renderer/Streaming.h"
@@ -24,6 +26,11 @@ bool readFails;
 int partsLeft;
 int removedModels;
 int lastRemoved;
+bool exiting;
+// Tries to open a file by name, and how many of them fail first
+int opens;
+int failingOpens;
+int fatalMessages;
 
 RwTexDictionary *NewDictionary()
 {
@@ -84,9 +91,13 @@ void PortLookupFind(int, uint32_t, int, int *, int *) {}
 bool PortLookupReady(int) { return false; }
 bool PortLookupStart(int, int) { return false; }
 bool PortLookupWanted(int) { return false; }
-RwStream *PortTexCacheOpenTxd(const char *) { return NULL; }
-bool PortSuspendExiting() { return false; }
-void psFatalErrorMessage(const char *) { abort(); }
+RwStream *PortTexCacheOpenTxd(const char *)
+{
+    static RwStream stream;
+    return opens++ < failingOpens ? NULL : &stream;
+}
+bool PortSuspendExiting() { return exiting; }
+void psFatalErrorMessage(const char *) { fatalMessages++; }
 RwTexDictionary *MissingAssetsParentTxd() { return NULL; }
 RwTexture *MissingAssetsCheckerTexture() { return NULL; }
 uint32 CKeyGen::GetUppercaseKey(const char *) { return 1; }
@@ -213,6 +224,31 @@ void TestOtherSlots(int32 parent, int32 child)
         CTxdStore::RemoveRefWithoutDelete(parent);
 }
 
+bool LoadByName(int32 txd, int failing)
+{
+    opens = 0;
+    failingOpens = failing;
+    readFails = false;
+    return CTxdStore::LoadTxd(txd, "name.txd");
+}
+
+void TestCloseDuringLoadByName(int32 txd)
+{
+    // The rest of the frame that finds the close draws with this dictionary
+    exiting = true;
+    CHECK(LoadByName(txd, 0) && opens == 1 && CTxdStore::GetTxd(txd) != NULL);
+    CTxdStore::RemoveTxd(txd);
+    // A file that does not open is not tried again, and stops nothing with a message
+    CHECK(!LoadByName(txd, 1) && opens == 1 && CTxdStore::GetTxd(txd) == NULL);
+    CTxdStore::RemoveTxd(txd);
+
+    exiting = false;
+    CHECK(LoadByName(txd, 3) && opens == 4);
+    CTxdStore::RemoveTxd(txd);
+    CHECK(fatalMessages == 0 && !LoadByName(txd, 1000) && opens == 16 && fatalMessages == 1);
+    CTxdStore::RemoveTxd(txd);
+}
+
 }  // namespace
 
 int main()
@@ -230,6 +266,7 @@ int main()
     TestWholeAndLargeFiles(parent, child);
     TestStandIn(parent, child);
     TestOtherSlots(parent, child);
+    TestCloseDuringLoadByName(child);
     CHECK(removedModels == 0 && dictionaries == 1);
 
     // Without that user, the last child to leave lets the parent go

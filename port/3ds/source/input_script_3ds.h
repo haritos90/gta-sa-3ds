@@ -235,6 +235,12 @@ enum Port3dsScriptCommand
     // - close leaves by the HOME Menu's Close, home visits the HOME Menu for half a second
     // - armed from the start of the run, whatever the step's time
     PORT3DS_SCRIPT_LOAD_EVENT,
+    // closegame menu|play|frame|wait READ: the HOME Menu's Close outside a load, found at a READ from 1:
+    // - menu: that frame of the main menu, where the run then stays
+    // - play: that frame since play began; menu and play are armed from the start of the run
+    // - frame: that frame after the step
+    // - wait: that read inside a frame after the step, which a wait for sounds makes
+    PORT3DS_SCRIPT_CLOSE_GAME,
     // Scripted camera moves; lengths are metres with up to two decimals:
     // - camfrom X Y Z: start of the next campath, else the camera's present place
     // - camlook X Y Z / camlook player: what a campath looks at, the player by default
@@ -453,6 +459,16 @@ enum
 enum
 {
     PORT3DS_SAVE_SLOTS = 8,
+};
+
+// Places where the closegame command can close the game.
+enum Port3dsClosePlace
+{
+    PORT3DS_CLOSE_MENU,
+    PORT3DS_CLOSE_PLAY,
+    PORT3DS_CLOSE_FRAME,
+    PORT3DS_CLOSE_WAIT,
+    PORT3DS_CLOSE_PLACES,
 };
 
 // Limits of the cutscene command: its name's storage and the last interior area.

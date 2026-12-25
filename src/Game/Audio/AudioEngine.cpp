@@ -51,7 +51,7 @@ UInt32 AEBankLoaderGetFailedRequestCount();
 bool AEBankLoaderHasPendingRequests();
 
 // Pump APT inside blocking audio waits so HOME Menu and exit stay responsive.
-static bool AudioWaitShouldAbort()
+bool AudioWaitShouldAbort()
 {
     if (RsGlobal.quit || PortSuspendExiting())
         return true;
