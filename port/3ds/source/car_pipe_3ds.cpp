@@ -421,16 +421,6 @@ void RenderCustomCarMesh(RwResEntry *repEntry, CustomCarRenderContext &ctx, RwIn
             else if (color.alpha > 144)
                 color.alpha = 144;
         }
-        else if (!ctx.bScorched && color.alpha == 255)
-        {
-            // Lift near-black vehicle paints slightly so body panels hold shading detail.
-            if (color.red < 22)
-                color.red = 22;
-            if (color.green < 22)
-                color.green = 22;
-            if (color.blue < 22)
-                color.blue = 22;
-        }
 
         pMaterial->color = color;
     }
