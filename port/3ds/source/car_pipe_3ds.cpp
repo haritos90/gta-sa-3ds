@@ -404,23 +404,7 @@ void RenderCustomCarMesh(RwResEntry *repEntry, CustomCarRenderContext &ctx, RwIn
         RwRGBA color = savedColor;
 
         if (isMatColMarker)
-        {
             color.red = color.green = color.blue = 0;
-        }
-        else if (isGlass)
-        {
-            // Keep vehicle glass tinted cool sky-slate and cleanly translucent above exterior alpha ref 100.
-            if (color.red < 58)
-                color.red = 58;
-            if (color.green < 78)
-                color.green = 78;
-            if (color.blue < 104)
-                color.blue = 104;
-            if (color.alpha < 112)
-                color.alpha = 112;
-            else if (color.alpha > 144)
-                color.alpha = 144;
-        }
 
         pMaterial->color = color;
     }
