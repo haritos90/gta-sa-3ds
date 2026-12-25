@@ -1943,6 +1943,10 @@ static void CheckMission()
     CHECK(script.steps[0].command == PORT3DS_SCRIPT_SHOP_MENU && script.steps[0].args[0] == 7 &&
           script.steps[0].args[1] == 5);
     CHECK(script.steps[1].args[0] == 12 && script.steps[1].args[1] == 0 && script.steps[2].args[0] == 0);
+    CHECK(script.steps[0].args[2] == 50);
+    CHECK(Port3dsParseInputScript("0 shopmenu 7 5 4500\n", &script) == 0 && script.steps[0].args[2] == 4500);
+    CHECK(Port3dsParseInputScript("0 shopmenu 7 5 -1\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 shopmenu 7 5 50 1\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 shopmenu\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 shopmenu 7\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 shopmenu 13 2\n", &script) == 1);

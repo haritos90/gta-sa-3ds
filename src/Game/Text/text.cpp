@@ -12,7 +12,23 @@
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 #ifdef PLATFORM_3DS
+#include "../skeleton/platform.h"
 #include "rhythm_hint_3ds.h"
+
+// End the game with a message that names a text file which ended before its last chunk.
+static void RequireTextRead(bool8 bRead, const char *pFilename)
+{
+    if (bRead)
+        return;
+
+    char Text[256];
+    snprintf(Text, sizeof(Text),
+             "The game's text file %s is missing or incomplete.\n\nCheck the game's files (or copy them again).",
+             pFilename);
+    psFatalErrorMessage(Text);
+}
+#else
+#define RequireTextRead(bRead, pFilename) (bRead)
 #endif
 
 // Android's, in its order
@@ -432,7 +448,7 @@ void CText::Load(bool8 bKeepMissionText)
 
     while (!bReadKeyChunk || !bReadTextChunk)
     {
-        ReadChunkHeader(&Head, FileId, &NumOfCharactersRead, false);
+        RequireTextRead(ReadChunkHeader(&Head, FileId, &NumOfCharactersRead, false), Filename);
 
         if (Head.Size != 0)
         {
@@ -443,12 +459,12 @@ void CText::Load(bool8 bKeepMissionText)
             }
             else if (strncmp(Head.Type, "TKEY", sizeof(Head.Type)) == 0)
             {
-                KeyArray.Load(Head.Size, FileId, &NumOfCharactersRead, false);
+                RequireTextRead(KeyArray.Load(Head.Size, FileId, &NumOfCharactersRead, false), Filename);
                 bReadKeyChunk = true;
             }
             else if (strncmp(Head.Type, "TDAT", sizeof(Head.Type)) == 0)
             {
-                Data.Load(Head.Size, FileId, &NumOfCharactersRead, false);
+                RequireTextRead(Data.Load(Head.Size, FileId, &NumOfCharactersRead, false), Filename);
                 bReadTextChunk = true;
             }
             else
@@ -731,18 +747,18 @@ void CText::LoadMissionText(char *pMissionTextStem)
 
         while (!bReadKeyChunk || !bReadTextChunk)
         {
-            ReadChunkHeader(&Head, FileId, &NumOfCharactersRead, false);
+            RequireTextRead(ReadChunkHeader(&Head, FileId, &NumOfCharactersRead, false), Filename);
 
             if (Head.Size != 0)
             {
                 if (strncmp(Head.Type, "TKEY", sizeof(Head.Type)) == 0)
                 {
-                    MissionTextKeyArray.Load(Head.Size, FileId, &NumOfCharactersRead, false);
+                    RequireTextRead(MissionTextKeyArray.Load(Head.Size, FileId, &NumOfCharactersRead, false), Filename);
                     bReadKeyChunk = true;
                 }
                 else if (strncmp(Head.Type, "TDAT", sizeof(Head.Type)) == 0)
                 {
-                    MissionTextData.Load(Head.Size, FileId, &NumOfCharactersRead, false);
+                    RequireTextRead(MissionTextData.Load(Head.Size, FileId, &NumOfCharactersRead, false), Filename);
                     bReadTextChunk = true;
                 }
                 else

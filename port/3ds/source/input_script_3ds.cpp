@@ -105,6 +105,8 @@ const long TEX_REFUSE_MAX_MS = 600000;
 const long MISSION_MAX = 199;
 // Last weapon that a hand can hold.
 const long WEAPON_MAX = 46;
+const long SHOP_PRICE_DEFAULT = 50;
+const long SHOP_PRICE_MAX = 99999;
 const long HEALTH_MAX = 100;
 // Flames and smoke together stay below 88 percent of the fill budget.
 const long FLAME_SHARE_MAX = 88;
@@ -994,9 +996,11 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
             return false;
         break;
     case PORT3DS_SCRIPT_SHOP_MENU:
+        value[2] = SHOP_PRICE_DEFAULT;
         if (count < 1 || !ParseNumber(fields[0], 0, PORT3DS_SHOP_ROWS_MAX, &value[0]) ||
-            count != (value[0] ? 2 : 1) ||
-            (value[0] && !ParseNumber(fields[1], 0, PORT3DS_SHOP_LINES_MAX, &value[1])))
+            (value[0] ? count < 2 || count > 3 : count != 1) ||
+            (value[0] && !ParseNumber(fields[1], 0, PORT3DS_SHOP_LINES_MAX, &value[1])) ||
+            (count == 3 && !ParseNumber(fields[2], 0, SHOP_PRICE_MAX, &value[2])))
             return false;
         break;
     case PORT3DS_SCRIPT_MOLOTOV:

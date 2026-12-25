@@ -17,6 +17,7 @@
 
 #include "Animation/CutsceneMgr.h"
 #include "Audio/AECutsceneTrackManager.h"
+#include "Audio/AERadioTrackManager.h"
 #include "Audio/AEUserRadioTrackManager.h"
 #include "Audio/AEVehicleAudioEntity.h"
 #include "Audio/AudioEngine.h"
@@ -67,6 +68,7 @@ const CRGBA COL_PRESSED_FILL(40, 36, 28, 255);
 const CRGBA COL_TRACK_DIVIDER(64, 58, 48, 255);
 const CRGBA COL_TEXT_PRIMARY(225, 225, 225, 255);
 const CRGBA COL_TEXT_MUTED(150, 150, 150, 255);
+const CRGBA COL_ARROW_LOCKED(70, 70, 68, 255);
 const CRGBA COL_GOLD(226, 192, 99, 255);
 const CRGBA COL_PAROLE(144, 98, 16, 255);
 const CRGBA COL_CASH_POS(54, 104, 44, 255);
@@ -148,8 +150,6 @@ struct HorizonPt {
 
 PortBottomUiState g_uiState;
 bool g_initialized = false;
-int8 g_radioTargetStation = RS_OFF;
-bool g_radioPendingTarget = false;
 PortBottomThrottleState g_bottomThrottle;
 PortBottomUiView g_lastRenderedView = PORT_BOTTOM_VIEW_NONE;
 u64 g_lastRenderTick = 0;
@@ -307,6 +307,24 @@ bool IsPlayerRadioTunable()
            CReplay::Mode != REPLAY_MODE_PLAYBACK;
 }
 
+// A chosen station is still tuning until it becomes the playing one.
+bool IsRadioTuning(int8 station)
+{
+    return AudioEngine.IsRadioRetuneInProgress() || station != AudioEngine.GetCurrentRadioStationID();
+}
+
+// Follow every lasting refusal of the game's weapon switch; aiming only delays a change.
+bool IsWeaponChangeLocked(CPlayerPed *ped)
+{
+    if (!ped)
+        return true;
+    const CPad *pad = CPad::GetPad(0);
+    return ped->GetPlayerData()->m_bInVehicleDontAllowWeaponChange || ped->m_pAttachToEntity != NULL ||
+           ped->GetPedIntelligence()->GetTaskJetPack() != NULL || CDarkel::FrenzyOnGoing() ||
+           CWorld::Players[CWorld::PlayerInFocus].pRemoteVehicle != NULL || !ped->IsPedShootable() ||
+           ped->GetPedState() == PED_ANSWER_MOBILE || pad->DisablePlayerControls || pad->bDisablePlayerCycleWeapon;
+}
+
 void SyncLiveInteractionFlags()
 {
     g_uiState.waypointActive = FrontEndMenuManager.m_field2c != 0;
@@ -328,18 +346,11 @@ void SyncLiveInteractionFlags()
     }
     g_uiState.carriedWeaponMask = carriedMask;
     g_uiState.activeWeaponSlot = activeSlot;
+    g_uiState.weaponsLocked = IsWeaponChangeLocked(ped);
 
     const bool tunable = IsPlayerRadioTunable();
-    int activeStation = RS_OFF;
-    if (tunable) {
-        if (!AudioEngine.IsRadioRetuneInProgress())
-            g_radioPendingTarget = false;
-        activeStation = (int)(g_radioPendingTarget ? g_radioTargetStation : AudioEngine.GetCurrentRadioStationID());
-    } else {
-        g_radioPendingTarget = false;
-    }
     g_uiState.radioTunable = tunable;
-    g_uiState.activeRadioStation = activeStation;
+    g_uiState.activeRadioStation = tunable ? (int)AERadioTrackManager.PortGetTunedRadioStationID() : RS_OFF;
     g_uiState.hasUserTracks = userTracksStuff.HasTracks();
     PortBottomSanitizeOverlay(g_uiState);
 }
@@ -362,6 +373,7 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
     fp.topHudMode = g_uiState.topHudMode;
     fp.mapRangeMeters = (int)(g_uiState.mapRange + 0.5f);
     fp.radioTunable = g_uiState.radioTunable;
+    fp.weaponsLocked = g_uiState.weaponsLocked;
     fp.carriedWeaponMask = g_uiState.carriedWeaponMask;
     fp.activeWeaponSlot = g_uiState.activeWeaponSlot;
     fp.activeRadioStation = g_uiState.activeRadioStation;
@@ -522,11 +534,9 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
         if (veh) {
             tVehicleAudioSettings *settings = CAEVehicleAudioEntity::StaticGetPlayerVehicleAudioSettingsForRadio();
             bool tunable = settings && settings->RadioType == AE_RADIO;
-            bool retuning = tunable && AudioEngine.IsRadioRetuneInProgress();
-            int station = tunable
-                              ? (int)(g_radioPendingTarget && retuning ? g_radioTargetStation
-                                                                       : AudioEngine.GetCurrentRadioStationID())
-                              : (settings ? (int)settings->RadioType : -1);
+            int station = tunable ? (int)AERadioTrackManager.PortGetTunedRadioStationID()
+                                  : (settings ? (int)settings->RadioType : -1);
+            bool retuning = tunable && IsRadioTuning((int8)station);
             fp.radioStatePacked = (1 << 16) | ((tunable ? 1 : 0) << 15) | ((retuning ? 1 : 0) << 14) |
                                   (station & 0x3fff);
         }
@@ -808,20 +818,13 @@ void HandleRadioCycle()
     if (!IsPlayerRadioTunable())
         return;
 
-    if (!AudioEngine.IsRadioRetuneInProgress() && !g_radioPendingTarget)
-        g_radioTargetStation = AudioEngine.GetCurrentRadioStationID();
-    if (g_radioTargetStation < RS_CLASSIC_HIP_HOP || g_radioTargetStation > RS_OFF)
-        g_radioTargetStation = AudioEngine.GetCurrentRadioStationID();
-
-    int next = (int)g_radioTargetStation + 1;
+    int next = (int)AERadioTrackManager.PortGetTunedRadioStationID() + 1;
     if (next == RS_MP3 && !userTracksStuff.HasTracks())
         next = RS_OFF;
     if (next >= NUM_RADIO_STATIONS || next < RS_CLASSIC_HIP_HOP)
         next = RS_CLASSIC_HIP_HOP;
 
-    g_radioTargetStation = (int8)next;
-    g_radioPendingTarget = true;
-    AudioEngine.RetuneRadio(g_radioTargetStation);
+    AudioEngine.RetuneRadio((int8)next);
     AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f, 1.0f);
 }
 
@@ -832,10 +835,8 @@ void HandleRadioSelect(int stationId)
     if (!PortBottomIsValidRadioPickerStation(stationId, userTracksStuff.HasTracks()))
         return;
 
-    g_radioTargetStation = (int8)stationId;
-    g_radioPendingTarget = true;
     g_uiState.activeRadioStation = stationId;
-    AudioEngine.RetuneRadio(g_radioTargetStation);
+    AudioEngine.RetuneRadio((int8)stationId);
     AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f, 1.0f);
 }
 
@@ -968,8 +969,9 @@ void DrawWeaponBlock(const PortBottomLayout &layout, CPlayerPed *ped)
     if (IsHitPressed(PORT_BOTTOM_HIT_WEAPON_NEXT, nextRect))
         DrawPressedFill(nextRect);
 
-    const CRGBA &prevCol = IsHitPressed(PORT_BOTTOM_HIT_WEAPON_PREV, prevRect) ? COL_TEXT_PRIMARY : COL_TEXT_MUTED;
-    const CRGBA &nextCol = IsHitPressed(PORT_BOTTOM_HIT_WEAPON_NEXT, nextRect) ? COL_TEXT_PRIMARY : COL_TEXT_MUTED;
+    const CRGBA &idleCol = g_uiState.weaponsLocked ? COL_ARROW_LOCKED : COL_TEXT_MUTED;
+    const CRGBA &prevCol = IsHitPressed(PORT_BOTTOM_HIT_WEAPON_PREV, prevRect) ? COL_TEXT_PRIMARY : idleCol;
+    const CRGBA &nextCol = IsHitPressed(PORT_BOTTOM_HIT_WEAPON_NEXT, nextRect) ? COL_TEXT_PRIMARY : idleCol;
     PrintAsciiFit(0.5f * (float)(prevRect.x0 + prevRect.x1), 0.5f * (float)(prevRect.y0 + prevRect.y1) - 10.0f, 0.32f, 0.60f,
                   FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0, prevCol, "<", 24.0f);
     PrintAsciiFit(0.5f * (float)(nextRect.x0 + nextRect.x1), 0.5f * (float)(nextRect.y0 + nextRect.y1) - 10.0f, 0.32f, 0.60f,
@@ -1121,23 +1123,19 @@ void DrawRadioStationText(const PortBottomLayout &layout, const char *gxtText, c
 void DrawRadioSlot(const PortBottomLayout &layout)
 {
     CVehicle *veh = FindPlayerPed() ? FindPlayerVehicle() : NULL;
-    if (!veh) {
-        g_radioPendingTarget = false;
+    if (!veh)
         return;
-    }
 
     tVehicleAudioSettings *settings = CAEVehicleAudioEntity::StaticGetPlayerVehicleAudioSettingsForRadio();
     bool hasRadio = settings && settings->RadioType == AE_RADIO;
     if (hasRadio) {
         if (g_uiState.radioTunable && IsHitPressed(PORT_BOTTOM_HIT_RADIO_CARD, layout.radioRect))
             DrawPressedFill(layout.radioRect);
-        if (!AudioEngine.IsRadioRetuneInProgress())
-            g_radioPendingTarget = false;
-        int8 station = g_radioPendingTarget ? g_radioTargetStation : AudioEngine.GetCurrentRadioStationID();
+        int8 station = AERadioTrackManager.PortGetTunedRadioStationID();
         const char *stationName = (const char *)AudioEngine.GetRadioStationName(station);
         if (stationName && stationName[0]) {
-            bool retuning = g_radioPendingTarget || AudioEngine.IsRadioRetuneInProgress();
-            const CRGBA &col = (station == RS_OFF) ? COL_TEXT_MUTED : (retuning ? COL_GOLD : COL_TEXT_PRIMARY);
+            const CRGBA &col =
+                (station == RS_OFF) ? COL_TEXT_MUTED : (IsRadioTuning(station) ? COL_GOLD : COL_TEXT_PRIMARY);
             DrawRadioStationText(layout, stationName, col);
         } else {
             char gxtBuf[24];
@@ -1634,10 +1632,11 @@ void DrawMapQuickPickerPills(const PortBottomLayout &layout)
     PortBottomRect wpnRect;
     if (PortBottomFindButtonRect(layout, PORT_BOTTOM_HIT_QUICK_WEAPONS, &wpnRect)) {
         const bool pressed = IsHitPressed(PORT_BOTTOM_HIT_QUICK_WEAPONS, wpnRect);
+        const CRGBA &idleCol = g_uiState.weaponsLocked ? COL_TEXT_MUTED : COL_TEXT_PRIMARY;
         DrawBorderedRect(wpnRect.x0, wpnRect.y0, wpnRect.x1, wpnRect.y1,
                          pressed ? COL_PRESSED_FILL : COL_MAP_SCRIM_BG, pressed ? COL_GOLD : COL_MAP_SCRIM_BORDER);
         PrintPickerAscii((wpnRect.x0 + wpnRect.x1) / 2, wpnRect.y0 + 8, PORT_PICKER_FONT_PILL_SX,
-                         PORT_PICKER_FONT_PILL_SY, FO_CENTRE, pressed ? COL_GOLD : COL_TEXT_PRIMARY, "WPN",
+                         PORT_PICKER_FONT_PILL_SY, FO_CENTRE, pressed ? COL_GOLD : idleCol, "WPN",
                          wpnRect.x1 - wpnRect.x0 - 4);
     }
 }
@@ -3060,7 +3059,6 @@ void PortBottomUiResetForMenu()
     g_uiState.followPlayer = true;
     g_uiState.rotateWithCamera = true;
     g_uiState.mapRange = PORT_BOTTOM_MAP_DEFAULT_RANGE;
-    g_radioPendingTarget = false;
     g_lastRenderedView = PORT_BOTTOM_VIEW_NONE;
     PortBottomTouchCancel(g_uiState);
     PortBottomThrottleReset(g_bottomThrottle);
@@ -3094,7 +3092,10 @@ bool PortBottomUiGetMapStreamWindow(float *outOriginX, float *outOriginY, float 
                                     float *outAspectRatio)
 {
     EnsureInitialized();
-    PortBottomUiView view = PortBottomResolveView(g_uiState);
+    // A scene or a fade hides the map for a moment, and its tiles stay wanted.
+    PortBottomUiState shown = g_uiState;
+    shown.inGameplayScene = FindPlayerPed() != NULL;
+    PortBottomUiView view = PortBottomResolveView(shown);
     if (!PortBottomViewHasMap(view))
         return false;
     float ox = 0.0f;

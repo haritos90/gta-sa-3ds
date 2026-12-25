@@ -274,6 +274,8 @@ struct PortBottomUiState {
     bool fullMapOverride;
     bool waypointActive;
     bool radioTunable;
+    // The game refuses weapon changes, so the weapon controls take no touch.
+    bool weaponsLocked;
 
     float mapRange;
     float mapOriginX;
@@ -359,6 +361,7 @@ struct PortBottomRenderFingerprint {
     int pressedPickerValue;
     uint32_t weaponInventoryHash;
     bool radioTunable;
+    bool weaponsLocked;
     uint32_t poolHash;
 };
 

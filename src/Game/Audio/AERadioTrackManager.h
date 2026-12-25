@@ -179,6 +179,9 @@ public:
     Int32 *GetRadioStationListenTimes();
     void DisplayRadioStationName();
     Int8 GetCurrentRadioStationID();
+#ifdef PLATFORM_3DS
+    Int8 PortGetTunedRadioStationID();
+#endif
     void PlayRadioAnnouncement(UInt32 AnnouncementID);
     Bool8 IsVehicleRadioActive();
 private:

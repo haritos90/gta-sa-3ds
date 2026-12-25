@@ -25,6 +25,12 @@ PortBottomRect MakeRect(int x0, int y0, int x1, int y1)
     return r;
 }
 
+bool IsLockedWeaponHit(const PortBottomUiState &state, PortBottomHitId id)
+{
+    return state.weaponsLocked && (id == PORT_BOTTOM_HIT_WEAPON_PREV || id == PORT_BOTTOM_HIT_WEAPON_NEXT ||
+                                   id == PORT_BOTTOM_HIT_WEAPON_ICON || id == PORT_BOTTOM_HIT_QUICK_WEAPONS);
+}
+
 void AddButton(PortBottomLayout *layout, PortBottomHitId id, int x0, int y0, int x1, int y1, bool overlayOnMap,
                bool enabled)
 {
@@ -296,7 +302,7 @@ PortBottomOverlayMode PortBottomResolveOverlay(const PortBottomUiState &state)
     if (state.overlayMode == PORT_BOTTOM_OVERLAY_RADIO)
         return state.radioTunable ? PORT_BOTTOM_OVERLAY_RADIO : PORT_BOTTOM_OVERLAY_NONE;
     if (state.overlayMode == PORT_BOTTOM_OVERLAY_WEAPONS)
-        return PORT_BOTTOM_OVERLAY_WEAPONS;
+        return state.weaponsLocked ? PORT_BOTTOM_OVERLAY_NONE : PORT_BOTTOM_OVERLAY_WEAPONS;
     return PORT_BOTTOM_OVERLAY_NONE;
 }
 
@@ -750,7 +756,7 @@ void PortBottomTouchDown(PortBottomUiState &state, int x, int y, float sinHeadin
 
     PortBottomUiView view = PortBottomResolveView(state);
     PortBottomHitId hit = PortBottomHitTest(view, state.diagCompiled, state.waypointActive, state.radioTunable, x, y);
-    if (hit == PORT_BOTTOM_HIT_NONE)
+    if (hit == PORT_BOTTOM_HIT_NONE || IsLockedWeaponHit(state, hit))
         return;
 
     state.pointerDown = true;
@@ -870,7 +876,7 @@ PortBottomAction PortBottomTouchUp(PortBottomUiState &state, int x, int y)
         return PORT_BOTTOM_ACT_NONE;
     }
 
-    if (releasedHit == hit)
+    if (releasedHit == hit && !IsLockedWeaponHit(state, hit))
         return HitToAction(hit);
 
     return PORT_BOTTOM_ACT_NONE;
@@ -945,7 +951,7 @@ bool PortBottomApplyStateAction(PortBottomUiState &state, PortBottomAction actio
         state.touchActionCounter++;
         return true;
     case PORT_BOTTOM_ACT_OPEN_WEAPON_PICKER:
-        if (PortBottomViewHasMap(PortBottomResolveView(state))) {
+        if (PortBottomViewHasMap(PortBottomResolveView(state)) && !state.weaponsLocked) {
             state.overlayMode = PORT_BOTTOM_OVERLAY_WEAPONS;
             state.pendingSelectionValue = -1;
             state.pressedPickerValue = -1;
@@ -1072,7 +1078,7 @@ bool PortBottomFingerprintEqual(const PortBottomRenderFingerprint &a, const Port
            a.activeRadioStation == b.activeRadioStation && a.hasUserTracks == b.hasUserTracks &&
            a.pressedPickerValue == b.pressedPickerValue &&
            a.weaponInventoryHash == b.weaponInventoryHash && a.radioTunable == b.radioTunable &&
-           a.poolHash == b.poolHash;
+           a.weaponsLocked == b.weaponsLocked && a.poolHash == b.poolHash;
 }
 
 bool PortBottomShouldRender(PortBottomThrottleState &throttle, bool stereoActive,
