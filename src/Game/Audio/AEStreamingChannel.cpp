@@ -5,6 +5,7 @@
 #include <string.h>
 #include <stdint.h>
 #ifdef PLATFORM_3DS
+#include "audio_hooks_3ds.h"
 #include "audio_stats_3ds.h"
 #ifdef __3DS__
 #include <3ds.h>
@@ -89,6 +90,8 @@ CAEStreamingChannel::CAEStreamingChannel(IDirectSound *pDirectSound, UInt16 chan
       m_lastWrittenSlot(0)
 {
 #ifdef PLATFORM_3DS
+    m_lWaitingTime = 0;
+    m_lHeardTime = 0;
     m_pSilenceBuffer = NULL;
 #ifdef __3DS__
     LightLock_Init(&m_stateLock);
@@ -152,6 +155,10 @@ long CAEStreamingChannel::UpdatePlayTimeLocked()
     if (m_trackStatus != STREAM_STATUS_PLAYING && m_trackStatus != STREAM_STATUS_STARTING)
     {
         m_lPlayTime = m_trackStatus;
+#ifdef PLATFORM_3DS
+        // Read the cursor as soon as the track plays, not a second after the last reading.
+        m_timeLastUpdate = 0;
+#endif
         return m_lPlayTime;
     }
 
@@ -160,7 +167,13 @@ long CAEStreamingChannel::UpdatePlayTimeLocked()
         return m_lPlayTime + (long)(now - m_timeLastUpdate);
 
     DWORD playPos;
+#ifdef PLATFORM_3DS
+    unsigned int waitingMs;
+    PortAudioGetPlayCursor(m_pDirectSoundBuffer, &playPos, &waitingMs);
+    m_lWaitingTime = (long)waitingMs;
+#else
     m_pDirectSoundBuffer->GetCurrentPosition(&playPos, NULL);
+#endif
 
     float streamTime = (float)m_lStreamTime;
     char lastSlot = m_lastWrittenSlot;
@@ -227,6 +240,31 @@ long CAEStreamingChannel::GetPlayTime()
     UnlockState();
     return status;
 }
+
+#ifdef PLATFORM_3DS
+// The play time of the sound that reaches the speaker, behind the mixer's by the sound that waits in between
+long CAEStreamingChannel::GetHeardTime()
+{
+    LockState();
+    if (m_trackStatus != STREAM_STATUS_STARTING && m_trackStatus != STREAM_STATUS_PLAYING)
+    {
+        long status = m_trackStatus;
+        UnlockState();
+        return status;
+    }
+
+    EnterCriticalSection(&PlayTimeLock);
+    long HeardTime = UpdatePlayTimeLocked();
+    HeardTime = HeardTime > m_lWaitingTime ? HeardTime - m_lWaitingTime : 0;
+    // A new reading of the cursor may correct the clock by some milliseconds, but only a loop goes back.
+    if (HeardTime < m_lHeardTime && m_lHeardTime - HeardTime < 1000)
+        HeardTime = m_lHeardTime;
+    m_lHeardTime = HeardTime;
+    LeaveCriticalSection(&PlayTimeLock);
+    UnlockState();
+    return HeardTime;
+}
+#endif
 
 int CAEStreamingChannel::GetActiveTrackID()
 {
@@ -490,6 +528,11 @@ int CAEStreamingChannel::PrepareStream(CAEStreamingDecoder *stream, Int8 SoundFl
     // time: their first arrows ran past early, were judged missed, and came round again when the time jumped back
     EnterCriticalSection(&PlayTimeLock);
     m_lastWrittenSlot = 0;
+#ifdef PLATFORM_3DS
+    // The clock of the track before says nothing about this one.
+    m_timeLastUpdate = 0;
+    m_lHeardTime = 0;
+#endif
     LeaveCriticalSection(&PlayTimeLock);
 
     if (m_pCurrentStream)
@@ -573,6 +616,11 @@ int CAEStreamingChannel::PublishPreparedStream(CAEStreamingDecoder *stream, CAES
     m_lastSlot = 0;
     EnterCriticalSection(&PlayTimeLock);
     m_lastWrittenSlot = 0;
+#ifdef PLATFORM_3DS
+    // The clock of the track before says nothing about this one.
+    m_timeLastUpdate = 0;
+    m_lHeardTime = 0;
+#endif
     LeaveCriticalSection(&PlayTimeLock);
 
     SetOriginalFrequency(m_pCurrentStream->GetSampleRate());

@@ -119,6 +119,9 @@ public:
     void GetVirtualChannelSoundLengths(Int16 *pSoundLengths);
     void GetVirtualChannelSoundLoopStartTimes(Int16 *pSoundLoopStartTimes);
     long int GetTrackPlayTime();
+#ifdef PLATFORM_3DS
+    long int GetTrackHeardTime();
+#endif
     long int GetTrackLengthMs();
     int GetActiveTrackID();
     int GetPlayingTrackID();

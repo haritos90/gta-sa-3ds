@@ -59,6 +59,10 @@ class CAEStreamingChannel : public CAEAudioChannel
     long m_lLastTimer;  // 0x60080
     long m_lStoppingFrameCount;  // 0x60084
     uint64 m_timeLastUpdate;  // 0x60088
+#ifdef PLATFORM_3DS
+    long m_lWaitingTime;  // mixed but not yet played at the last update of the play time
+    long m_lHeardTime;  // the last one GetHeardTime gave
+#endif
     // 0x60090: InitialiseSilence's looping silent buffer, not in Android (libGTASA's DWARF has a bool m_isSmallStream
     // between m_timeLastUpdate and m_fEQScaleFactor)
     // real name unknown: named from its use in CAEStreamingChannel::InitialiseSilence (was unk_60090)
@@ -76,6 +80,9 @@ public:
     virtual void SetFrequencyScalingFactor(float fScalingFactor);
     virtual long GetLength();
     virtual long GetPlayTime();
+#ifdef PLATFORM_3DS
+    long GetHeardTime();
+#endif
     long UpdatePlayTime();
     virtual Bool8 IsSoundPlaying();
     void Stop(bool bUpdateState);

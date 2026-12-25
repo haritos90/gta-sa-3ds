@@ -47,6 +47,9 @@ public:
                    bool bUserNextTrack);
     void StopTrack();
     long int GetTrackPlayTime();
+#ifdef PLATFORM_3DS
+    long int GetTrackHeardTime();
+#endif
     int GetTrackLengthMs();
     int GetActiveTrackID();
     int GetPlayingTrackID();

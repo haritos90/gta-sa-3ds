@@ -4,6 +4,7 @@
 #include "Audio/AESmoothFadeThread.h"
 #include "Audio/AEStreamingChannel.h"
 #include "Audio/AEStreamingDecoder.h"
+#include "audio_hooks_3ds.h"
 #include "memory_3ds.h"
 
 #include <stdint.h>
@@ -471,6 +472,11 @@ HRESULT STDMETHODCALLTYPE CAEDataStream::Seek(LARGE_INTEGER, DWORD, ULARGE_INTEG
 HRESULT STDMETHODCALLTYPE CAEDataStream::Stat(STATSTG *, DWORD) { return E_NOTIMPL; }
 
 extern "C" {
+void PortAudioGetPlayCursor(IDirectSoundBuffer *buffer, LPDWORD cursor, unsigned int *waitingMs)
+{
+    buffer->GetCurrentPosition(cursor, NULL);
+    *waitingMs = 0;
+}
 unsigned long long PortAudioStatsNow() { return 0; }
 unsigned long long PortAudioStatsElapsedUs(unsigned long long) { return 0; }
 void PortAudioStatsStreamRefill(unsigned long long, unsigned long, unsigned long) {}

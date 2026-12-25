@@ -830,6 +830,15 @@ long int CAEStreamThread::GetTrackPlayTime()
     return STREAM_STATUS_NO_TRACK;
 }
 
+#ifdef PLATFORM_3DS
+long int CAEStreamThread::GetTrackHeardTime()
+{
+    if (!LoadStreamActive(&m_bInvalidTrack) && m_pStreamingChannel)
+        return m_pStreamingChannel->GetHeardTime();
+    return STREAM_STATUS_NO_TRACK;
+}
+#endif
+
 int CAEStreamThread::GetTrackLengthMs()
 {
     return LoadStreamInt(&m_trackLengthMs);

@@ -211,11 +211,11 @@ add_executable(beat_cache_3ds_test
   beat_cache_3ds.cpp
   ../../../src/Game/Audio/AEAudioHardwarePC.cpp)
 target_compile_features(beat_cache_3ds_test PRIVATE cxx_std_14)
-target_compile_definitions(beat_cache_3ds_test PRIVATE PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
+target_compile_definitions(beat_cache_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
 target_compile_options(beat_cache_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
-target_include_directories(beat_cache_3ds_test PRIVATE ../../linux/include ../../../src/Game ../../../src
+target_include_directories(beat_cache_3ds_test PRIVATE ../include ../../linux/include ../../../src/Game ../../../src
                            ../../../src/RenderWare/include)
 add_test(NAME beat_cache_3ds COMMAND beat_cache_3ds_test)
 

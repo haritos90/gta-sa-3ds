@@ -61,6 +61,10 @@ ndspAuxCallback activeCallback;
 void *activeCallbackData;
 ndspWaveBuf *queuedBufs[GTASA_3DS_AUDIO_OUTPUT_BUFFERS];
 unsigned int queuedCount;
+// The buffers in the order they will be played, the first one from its sample position on
+ndspWaveBuf *playQueue[GTASA_3DS_AUDIO_OUTPUT_BUFFERS];
+unsigned int playQueueCount;
+u32 playedSamples;
 u64 flushTickCost;
 pthread_mutex_t ndspMutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t eventMutex = PTHREAD_MUTEX_INITIALIZER;
@@ -100,6 +104,8 @@ void ResetHostStubs(Result ndspResult, Result fallbackResult)
     activeCallbackData = NULL;
     memset(queuedBufs, 0, sizeof(queuedBufs));
     queuedCount = 0;
+    playQueueCount = 0;
+    playedSamples = 0;
     lastMixerPriority = -1;
     ndspAdds = 0;
     silentMixTicks = 0;
@@ -980,6 +986,174 @@ void TestReplaceAllChannelsInOnePass()
     device->Release();
 }
 
+// Speaker that plays the output blocks in order and lets the mixer refill them late.
+class Speaker {
+    static const unsigned int DSP_FRAME = 160;
+    unsigned long long frames;
+    unsigned int stalledMs;
+    unsigned int lateFor;
+    unsigned int blocks;
+
+public:
+    Speaker() : frames(0), stalledMs(0), lateFor(0), blocks(0) {}
+
+    // Let the clock go on while no sound is played.
+    void Stall(unsigned int ms) { stalledMs += ms; }
+
+    // Play one frame of the sound chip, 4.9 ms long.
+    void Step()
+    {
+        frames += DSP_FRAME;
+        fakeTimeMs = 5000 + stalledMs + frames * 1000 / 32728;
+        pthread_mutex_lock(&ndspMutex);
+        playedSamples += DSP_FRAME;
+        if (playQueueCount > 0 && playedSamples >= GTASA_3DS_AUDIO_OUTPUT_FRAMES) {
+            playedSamples -= GTASA_3DS_AUDIO_OUTPUT_FRAMES;
+            playQueue[0]->status = NDSP_WBUF_DONE;
+            for (unsigned int i = 1; i < playQueueCount; i++)
+                playQueue[i - 1] = playQueue[i];
+            playQueueCount--;
+            blocks++;
+            // The mixer wakes at once, or up to three chip frames late.
+            if (lateFor == 0)
+                lateFor = 1 + blocks * 7 % 4;
+        }
+        if (playQueueCount > 0)
+            playQueue[0]->status = NDSP_WBUF_PLAYING;
+        const unsigned int refilled = ndspAdds + GTASA_3DS_AUDIO_OUTPUT_BUFFERS - playQueueCount;
+        const bool wake = lateFor > 0 && --lateFor == 0;
+        ndspAuxCallback cb = activeCallback;
+        void *cbData = activeCallbackData;
+        pthread_mutex_unlock(&ndspMutex);
+        if (wake) {
+            cb(cbData);
+            WaitForNdspAdds(refilled);
+        }
+    }
+
+    // The left sample that leaves the speaker now
+    int Sample()
+    {
+        return playQueueCount > 0 ? playQueue[0]->data_pcm16[playedSamples * 2] : 0;
+    }
+};
+
+// Sound at 32 kHz whose samples tell their own place: two steps for each millisecond
+class ClockDecoder : public CAEStreamingDecoder {
+    unsigned long frame;
+
+public:
+    unsigned int fills;
+
+    ClockDecoder() : CAEStreamingDecoder(NULL), frame(0), fills(0) {}
+    bool Initialise() { return true; }
+    long FillBuffer(void *out, unsigned long wanted)
+    {
+        short *pcm = (short *)out;
+        for (unsigned long i = 0; i < wanted / 4; i++, frame++)
+            pcm[i * 2] = pcm[i * 2 + 1] = (short)(frame / 16);
+        fills++;
+        return (long)wanted;
+    }
+    long GetStreamLengthMs() { return 16000; }
+    long GetStreamPlayTimeMs() { return (long)(frame / 32); }
+    void SetCursor(unsigned long) { frame = 0; }
+    long GetSampleRate() { return 32000; }
+    int GetStreamID() { return 90; }
+};
+
+class OpenStreamingChannel : public CAEStreamingChannel {
+public:
+    explicit OpenStreamingChannel(IDirectSound *device) : CAEStreamingChannel(device, 0) {}
+    unsigned int MixerSlot()
+    {
+        DWORD cursor = 0;
+        m_pDirectSoundBuffer->GetCurrentPosition(&cursor, NULL);
+        return cursor / STREAM_SLOT_SIZE;
+    }
+};
+
+// Beats are judged by the sound that leaves the speaker, while the refill follows the mixer.
+void TestHeardTime()
+{
+    ResetHostStubs(0);
+    LPDIRECTSOUND8 device = NULL;
+    CHECK(DirectSoundCreate8(NULL, &device, NULL) == DS_OK);
+    OpenStreamingChannel channel(device);
+    CHECK(channel.Initialise());
+    channel.SetVolume(0.0f);
+
+    Speaker speaker;
+    for (int i = 0; i < 25; i++)
+        speaker.Step();
+
+    long worstError = 0;
+    long leastAhead = 1000;
+    long mostAhead = 0;
+    int compared = 0;
+    for (int track = 0; track < 2; track++) {
+        ClockDecoder *decoder = new ClockDecoder;
+        CHECK(channel.PrepareStream(decoder, 0, true) == 0);
+        channel.Play(0, 0, 1.0f);
+
+        long last = 0;
+        unsigned int slot = 0;
+        unsigned int slotsEntered = 0;
+        int silentFrames = 0;
+        // Game frames of seven chip frames, about 34 ms
+        for (int frame = 0; frame < 250; frame++) {
+            // A pause of 0.3 s, then of 1.3 s
+            if (frame == 100 || frame == 160)
+                channel.SetFrequencyScalingFactor(0.0f);
+            if (frame == 109 || frame == 198)
+                channel.SetFrequencyScalingFactor(1.0f);
+            // The clock runs 80 ms ahead of the sound until the cursor is read again.
+            if (frame == 40) {
+                speaker.Stall(80);
+                silentFrames = -30;
+            }
+            for (int i = 0; i < 7; i++)
+                speaker.Step();
+
+            channel.UpdatePlayTime();
+            channel.Service();
+            if (channel.MixerSlot() != slot) {
+                slot = channel.MixerSlot();
+                slotsEntered++;
+            }
+            CHECK(decoder->fills == 1 + slotsEntered);
+
+            const long heard = channel.GetHeardTime();
+            const long mixed = channel.GetPlayTime();
+            const bool paused = (frame >= 100 && frame < 109) || (frame >= 160 && frame < 198);
+            if (paused) {
+                CHECK(heard == STREAM_STATUS_PAUSED);
+                silentFrames = 0;
+                continue;
+            }
+            CHECK(heard >= last);
+            last = heard;
+            // The first blocks after a start or a pause are silent or faded.
+            if (++silentFrames <= 4)
+                continue;
+            const long played = speaker.Sample() / 2;
+            const long error = labs(heard - played);
+            worstError = error > worstError ? error : worstError;
+            leastAhead = mixed - heard < leastAhead ? mixed - heard : leastAhead;
+            mostAhead = mixed - heard > mostAhead ? mixed - heard : mostAhead;
+            compared++;
+        }
+    }
+    printf("heard time: %d frames, off by %ld ms at most, the mixer %ld to %ld ms ahead\n", compared, worstError,
+           leastAhead, mostAhead);
+    CHECK(compared > 300);
+    CHECK(worstError <= 6);
+    CHECK(leastAhead >= 55 && mostAhead <= 96);
+
+    channel.Stop();
+    device->Release();
+}
+
 }  // namespace
 
 // Libctru, port, and Win32 stubs
@@ -1073,11 +1247,19 @@ void ndspChnWaveBufAdd(int, ndspWaveBuf *buf)
     }
     if (!found && queuedCount < GTASA_3DS_AUDIO_OUTPUT_BUFFERS)
         queuedBufs[queuedCount++] = buf;
+    unsigned int kept = 0;
+    for (unsigned int i = 0; i < playQueueCount; i++) {
+        if (playQueue[i] != buf)
+            playQueue[kept++] = playQueue[i];
+    }
+    playQueue[kept] = buf;
+    playQueueCount = kept + 1;
     ndspAdds++;
     pthread_cond_broadcast(&wakeCountCond);
     pthread_mutex_unlock(&ndspMutex);
 }
 void ndspChnWaveBufClear(int) {}
+u32 ndspChnGetSamplePos(int) { return playedSamples; }
 Result DSP_FlushDataCache(const void *, u32)
 {
     if (flushTickCost)
@@ -1164,6 +1346,7 @@ int main()
     TestDeferredAndImmediate3D();
     TestConcurrentMixAndRelease();
     TestEaxReverbPropertySetAndWetTail();
+    TestHeardTime();
     TestReplaceAllChannelsInOnePass();
     if (failures) {
         printf("%d checks failed\n", failures);

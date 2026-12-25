@@ -54,6 +54,7 @@
 #include "vertex_path_3ds.h"
 #include "vfx_settings_3ds.h"
 #include "view_aspect_3ds.h"
+#include "Audio/AEAudioHardware.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/audiozones.h"
 #include "Animation/CutsceneMgr.h"
@@ -169,6 +170,8 @@ int testRhythmMiss;
 int testRhythmLast, testRhythmBeat, testRhythmCue, testRhythmAt, testRhythmGap, testRhythmBefore;
 int testRhythmScore;
 int testRhythmCues, testRhythmHits, testRhythmRefused, testRhythmWithheld, testRhythmLate;
+// Milliseconds that the mixer was ahead of the speaker at the last press.
+int testRhythmAhead;
 // Text keys of the score counters that the challenges show while they take presses.
 const char *const testRhythmCounters[] = {"LOWR1", "DNC_001"};
 // Set while a script hides the top screen HUD and help texts.
@@ -1593,9 +1596,9 @@ void TestRhythmEnd()
     TestRhythmJudge();
     testRhythmPlaying = false;
     char detail[128];
-    snprintf(detail, sizeof(detail), "cues=%d hits=%d missed=%d (withheld=%d refused=%d late=%d) score=%d",
+    snprintf(detail, sizeof(detail), "cues=%d hits=%d missed=%d (withheld=%d refused=%d late=%d) score=%d ahead=%d",
              testRhythmCues, testRhythmHits, testRhythmWithheld + testRhythmRefused + testRhythmLate,
-             testRhythmWithheld, testRhythmRefused, testRhythmLate, testRhythmScore);
+             testRhythmWithheld, testRhythmRefused, testRhythmLate, testRhythmScore, testRhythmAhead);
     PortDiagEvent("test input: rhythm tally", detail);
 }
 
@@ -1644,6 +1647,7 @@ void TestRhythmApply(Port3dsInputState *input)
             continue;
         }
         testRhythmPressed = true;
+        testRhythmAhead = (int)(AEAudioHardware.GetTrackPlayTime() - AEAudioHardware.GetTrackHeardTime());
         testRhythmBeat = beat;
         testRhythmCue = cue;
         testRhythmAt = at;

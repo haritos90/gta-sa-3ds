@@ -664,6 +664,13 @@ long int CAEAudioHardware::GetTrackPlayTime()
     return m_streamThread.GetTrackPlayTime();
 }
 
+#ifdef PLATFORM_3DS
+long int CAEAudioHardware::GetTrackHeardTime()
+{
+    return m_streamThread.GetTrackHeardTime();
+}
+#endif
+
 long int CAEAudioHardware::GetTrackLengthMs()
 {
     return m_streamThread.GetTrackLengthMs();
@@ -719,7 +726,11 @@ void CAEAudioHardware::GetBeatInfo(tBeatInfo *pComplexBeatInfo)
 
     tBeatInfoBeat *pTrackBeatInfo = header->BeatInfoList;
 
+#ifdef PLATFORM_3DS
+    int PlayTimeMs = GetTrackHeardTime();
+#else
     int PlayTimeMs = GetTrackPlayTime();
+#endif
 
     int BeatIndex = 0, BeatIndex2;
     int LastBeatIndex;
