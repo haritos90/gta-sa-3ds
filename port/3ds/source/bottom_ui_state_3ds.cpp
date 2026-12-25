@@ -887,6 +887,13 @@ void PortBottomTouchCancel(PortBottomUiState &state)
     state.touchStick = PORT_TOUCH_STICK_NONE;
 }
 
+void PortBottomFollowPlayer(PortBottomUiState &state)
+{
+    PortBottomTouchCancel(state);
+    state.followPlayer = true;
+    state.rotateWithCamera = true;
+}
+
 PortTouchStick PortBottomActiveTouchStick(const PortBottomUiState &state)
 {
     if (!state.pointerDown || state.pressedHit != PORT_BOTTOM_HIT_TOUCH_STICK ||
@@ -1489,12 +1496,12 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
     case PORT_MENU_ITEM_DISPLAY_RADAR_MODE:
         outDesc->screenTitle = "DISPLAY & HUD";
         outDesc->optionTitle = "RADAR MODE";
-        outDesc->body = "Cycles radar display between Map and Blips, Blips Only, or Off.";
+        outDesc->body = "Top-screen radar: Map and Blips, Blips Only, or Off. The bottom map has its own setting, BOTTOM SCREEN.";
         break;
     case PORT_MENU_ITEM_DISPLAY_HUD_MODE:
         outDesc->screenTitle = "DISPLAY & HUD";
         outDesc->optionTitle = "HUD MODE";
-        outDesc->body = "Toggles in-game HUD overlays including health, cash, clock, wanted stars, and weapon info.";
+        outDesc->body = "Shows or hides health, cash, clock, wanted stars, and weapon info on the top screen. The bottom screen has its own setting, BOTTOM SCREEN.";
         break;
     case PORT_MENU_ITEM_DISPLAY_SUBTITLES:
         outDesc->screenTitle = "DISPLAY & HUD";

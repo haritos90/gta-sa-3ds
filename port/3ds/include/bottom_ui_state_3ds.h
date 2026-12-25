@@ -414,6 +414,8 @@ void PortBottomTouchDown(PortBottomUiState &state, int x, int y, float sinHeadin
 void PortBottomTouchMove(PortBottomUiState &state, int x, int y, float sinHeading, float cosHeading);
 PortBottomAction PortBottomTouchUp(PortBottomUiState &state, int x, int y);
 void PortBottomTouchCancel(PortBottomUiState &state);
+// Ends a drag and lets the map follow and turn with the player again; range and layout stay.
+void PortBottomFollowPlayer(PortBottomUiState &state);
 // Return the stick held by touch, or none outside the touch stick view.
 PortTouchStick PortBottomActiveTouchStick(const PortBottomUiState &state);
 bool PortBottomApplyStateAction(PortBottomUiState &state, PortBottomAction action);

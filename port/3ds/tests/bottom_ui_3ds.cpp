@@ -523,6 +523,23 @@ void CheckTouchInteraction()
     CHECK(state.followPlayer);
     CHECK(state.rotateWithCamera);
 
+    // A death or an arrest ends a drag and centres the map again; range and layout stay.
+    PortBottomTouchDown(state, vpMidX, vpMidY, 0.0f, 1.0f);
+    PortBottomTouchMove(state, vpMidX + 30, vpMidY, 0.0f, 1.0f);
+    CHECK(state.draggingMap && !state.followPlayer);
+    PortBottomSetLiveOrigin(state, 1172.0f, -1323.0f);
+    CHECK(state.mapOriginX != 1172.0f);
+    float restartRange = state.mapRange;
+    PortBottomUiView restartView = PortBottomResolveView(state);
+    PortBottomFollowPlayer(state);
+    CHECK(state.followPlayer && state.rotateWithCamera);
+    CHECK(!state.draggingMap && !state.pointerDown);
+    PortBottomTouchMove(state, vpMidX + 60, vpMidY, 0.0f, 1.0f);
+    CHECK(state.followPlayer);
+    PortBottomSetLiveOrigin(state, 1172.0f, -1323.0f);
+    CHECK(state.mapOriginX == 1172.0f && state.mapOriginY == -1323.0f);
+    CHECK(state.mapRange == restartRange && PortBottomResolveView(state) == restartView);
+
     // Releasing off a button cancels its action.
     PortBottomRect wpnRect;
     CHECK(PortBottomFindButtonRect(layout, PORT_BOTTOM_HIT_WEAPON_NEXT, &wpnRect));
@@ -1284,6 +1301,11 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(strcmp(desc.optionTitle, "BOTTOM BRIGHTNESS") == 0);
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_DISPLAY_DEFAULTS, true, false, &desc);
     CHECK(strstr(desc.body, "bottom screen") != NULL && strstr(desc.body, "Advanced") == NULL);
+    // Both settings act on the top screen only, so their texts name the other screen's setting.
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_DISPLAY_RADAR_MODE, true, false, &desc);
+    CHECK(strstr(desc.body, "Top-screen") != NULL && strstr(desc.body, "BOTTOM SCREEN") != NULL);
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_DISPLAY_HUD_MODE, true, false, &desc);
+    CHECK(strstr(desc.body, "top screen") != NULL && strstr(desc.body, "BOTTOM SCREEN") != NULL);
 
     // Graphics rows share the GRAPHICS header, including Top 2D Mode and Graphics Restore Defaults.
     const PortBottomMenuItemId graphicsItems[] = {

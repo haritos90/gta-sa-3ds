@@ -3066,6 +3066,12 @@ void PortBottomUiResetForMenu()
     PortBottomThrottleReset(g_bottomThrottle);
 }
 
+void PortBottomUiFollowPlayer()
+{
+    EnsureInitialized();
+    PortBottomFollowPlayer(g_uiState);
+}
+
 void PortBottomUiMarkDirty(void)
 {
     EnsureInitialized();
