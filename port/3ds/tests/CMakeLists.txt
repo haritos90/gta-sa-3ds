@@ -246,6 +246,17 @@ target_include_directories(text_files_3ds_test PRIVATE ../../linux/include ../in
                            ../../../src/RenderWare/include)
 add_test(NAME text_files_3ds COMMAND text_files_3ds_test)
 
+# Test that the bottom screen reads the station that the top screen names while it is tuned
+add_executable(radio_tuned_3ds_test radio_tuned_3ds.cpp ../../../src/Game/Audio/AERadioTrackManager.cpp)
+target_compile_features(radio_tuned_3ds_test PRIVATE cxx_std_14)
+target_compile_definitions(radio_tuned_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
+target_compile_options(radio_tuned_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+target_include_directories(radio_tuned_3ds_test PRIVATE ../../linux/include ../include ../../../src/Game ../../../src
+                           ../../../src/RenderWare/include)
+add_test(NAME radio_tuned_3ds COMMAND radio_tuned_3ds_test)
+
 # Test relative directory cache behavior across chdir calls
 add_executable(paths_3ds_test paths_3ds.cpp ../source/paths_3ds.cpp)
 target_compile_features(paths_3ds_test PRIVATE cxx_std_98)

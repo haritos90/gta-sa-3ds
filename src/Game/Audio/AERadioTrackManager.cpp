@@ -930,6 +930,26 @@ Int8 CAERadioTrackManager::GetCurrentRadioStationID()
     return m_ActiveSettings.StationID;
 }
 
+#ifdef PLATFORM_3DS
+// Name the station that DisplayRadioStationName shows, before it starts to play.
+Int8 CAERadioTrackManager::PortGetTunedRadioStationID()
+{
+    // A station chosen by touch or script waits here until the next service.
+    if (m_nScriptRetuneStationID >= 0)
+        return m_nScriptRetuneStationID;
+
+    int StationID = m_RequestedSettings.StationID + m_nRetunesPending;
+    if (StationID != RS_POLICE_BAND)
+    {
+        if (StationID <= 0)
+            StationID += RS_OFF;
+        else if (StationID >= NUM_RADIO_STATIONS)
+            StationID -= RS_OFF;
+    }
+    return StationID;
+}
+#endif
+
 void CAERadioTrackManager::PlayRadioAnnouncement(UInt32 AnnouncementID)
 {
 }
