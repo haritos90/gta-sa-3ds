@@ -49,6 +49,7 @@
 #include <string.h>
 #include "../Control/pathfind.h"
 #include "bottom_ui_3ds.h"
+#include "memory_3ds.h"
 #include "radar_roads_3ds.h"
 #include "radar_tiles_3ds.h"
 #include "radar_upscale_3ds.h"
@@ -477,7 +478,25 @@ struct PortRadarStreamCache
 };
 
 static PortRadarStreamCache s_radarStreamCache;
+static bool s_radarTilesReleased = false;
 static bool s_radarTexturesReady = false;
+
+// A cutscene or a widescreen scene hides the map on both screens.
+static bool SceneHidesMap()
+{
+    return TheCamera.m_WideScreenOn || CCutsceneMgr::IsCutsceneProcessing();
+}
+
+// Let the streamer drop the loaded tiles before any other unused texture dictionary.
+static void ReleaseRadarTiles()
+{
+    for (int32 i = 0; i < RADAR_NUM_TILES * RADAR_NUM_TILES; i++)
+    {
+        const int32 index = gRadarTextures[i] + RESOURCE_ID_TXD;
+        if (gRadarTextures[i] != -1 && CStreaming::ms_aInfoForModel[index].GetStatus() == STRINFO_LOADED)
+            CStreaming::SetModelIsDeletable(index);
+    }
+}
 
 static RwTexture *FirstRadarTextureCB(RwTexture *texture, void *data)
 {
@@ -1840,6 +1859,8 @@ void CRadar::StreamRadarSections(int32 x, int32 y)
 {
 #ifdef PLATFORM_3DS
     s_radarStreamCache.valid = false;
+    // A scene that loads another place may still end at the old one.
+    const bool keepOthers = SceneHidesMap();
     bool want[RADAR_NUM_TILES][RADAR_NUM_TILES];
     memset(want, 0, sizeof(want));
     MarkClampedTileRect(want, x - 1, x + 1, y - 1, y + 1);
@@ -1863,7 +1884,7 @@ void CRadar::StreamRadarSections(int32 x, int32 y)
         {
             if (want[j][i])
                 RequestMapSection(i, j);
-            else
+            else if (!keepOthers)
                 RemoveMapSection(i, j);
         }
     }
@@ -3502,15 +3523,29 @@ void CRadar::PortUpdateRadarTileStreaming()
         s_radarStreamCache.valid = false;
         return;
     }
-    if (CGame::currArea != AREA_MAIN_MAP || (FindPlayerPed() && FindPlayerPed()->GetAreaCode() != AREA_MAIN_MAP))
+    if (SceneHidesMap())
+    {
+        // The streamer keeps this reserve free as long as it finds files to drop.
+        if (PortMemoryTexturePoolFree() < GTASA_3DS_TEXTURE_POOL_RESERVE)
+        {
+            ReleaseRadarTiles();
+            s_radarTilesReleased = true;
+        }
+        s_radarStreamCache.valid = false;
+        return;
+    }
+    // Interiors keep the tiles as they are, but a scene may have cost them some.
+    const bool takeTilesBack = s_radarTilesReleased;
+    s_radarTilesReleased = false;
+    if (!takeTilesBack &&
+        (CGame::currArea != AREA_MAIN_MAP || (FindPlayerPed() && FindPlayerPed()->GetAreaCode() != AREA_MAIN_MAP)))
     {
         s_radarStreamCache.valid = false;
         return;
     }
 
     bool topActive = (FrontEndMenuManager.m_field24 == RADAR_MODE_MAP_AND_BLIPS) && !PortHudShouldHideTopRadar() &&
-                     !CHud::bScriptDontDisplayRadar && !TheCamera.m_WideScreenOn &&
-                     !CCutsceneMgr::IsCutsceneProcessing() && FindPlayerPed() != NULL;
+                     !CHud::bScriptDontDisplayRadar && FindPlayerPed() != NULL;
     int32 tMinTx = 1, tMaxTx = 0, tMinTy = 1, tMaxTy = 0;
     if (topActive)
     {
@@ -3565,6 +3600,8 @@ void CRadar::PortUpdateRadarTileStreaming()
                 }
             }
         }
+        if (allLoaded && !s_radarStreamCache.allWantedLoaded)
+            PortBottomUiMarkDirty();
         s_radarStreamCache.allWantedLoaded = allLoaded;
         UpscaleResidentRadarTiles(bottomActive, bRange);
         return;
@@ -3677,6 +3714,30 @@ void CRadar::PortSetMapUpscale(bool enabled)
     }
     PortRadarSetUpscale(enabled);
     PortBottomUiMarkDirty();
+}
+
+void CRadar::PortCountMapTiles(int32 *wanted, int32 *wantedLoaded, int32 *loaded, int32 *loadedSectors)
+{
+    *wanted = s_radarStreamCache.wantCount;
+    *wantedLoaded = 0;
+    *loaded = 0;
+    *loadedSectors = 0;
+    for (int32 k = 0; k < s_radarStreamCache.wantCount; k++)
+    {
+        const int32 txd = gRadarTextures[s_radarStreamCache.wantX[k] + s_radarStreamCache.wantY[k] * RADAR_NUM_TILES];
+        if (txd == -1 || CStreaming::ms_aInfoForModel[txd + RESOURCE_ID_TXD].GetStatus() == STRINFO_LOADED)
+            (*wantedLoaded)++;
+    }
+    for (int32 i = 0; i < RADAR_NUM_TILES * RADAR_NUM_TILES; i++)
+    {
+        if (gRadarTextures[i] == -1)
+            continue;
+        CStreamingInfo &info = CStreaming::ms_aInfoForModel[gRadarTextures[i] + RESOURCE_ID_TXD];
+        if (info.GetStatus() != STRINFO_LOADED)
+            continue;
+        (*loaded)++;
+        *loadedSectors += info.GetCdSize();
+    }
 }
 
 void CRadar::PortGetMapRoadLinks(int32 *count, int32 *dropped)

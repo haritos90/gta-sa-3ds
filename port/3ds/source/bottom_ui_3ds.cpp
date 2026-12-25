@@ -3092,7 +3092,10 @@ bool PortBottomUiGetMapStreamWindow(float *outOriginX, float *outOriginY, float 
                                     float *outAspectRatio)
 {
     EnsureInitialized();
-    PortBottomUiView view = PortBottomResolveView(g_uiState);
+    // A scene or a fade hides the map for a moment, and its tiles stay wanted.
+    PortBottomUiState shown = g_uiState;
+    shown.inGameplayScene = FindPlayerPed() != NULL;
+    PortBottomUiView view = PortBottomResolveView(shown);
     if (!PortBottomViewHasMap(view))
         return false;
     float ox = 0.0f;

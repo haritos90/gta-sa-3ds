@@ -3401,6 +3401,21 @@ void TestInputSnapPopulation(const char *label)
     memset(&testPopulation, 0, sizeof(testPopulation));
 }
 
+// Log the map tiles that both maps want, those of them in memory, and the size of all loaded ones.
+void TestInputSnapMapTiles(const char *label)
+{
+    int32 wanted = 0;
+    int32 ready = 0;
+    int32 loaded = 0;
+    int32 sectors = 0;
+    CRadar::PortCountMapTiles(&wanted, &ready, &loaded, &sectors);
+    char detail[96];
+    // Archive sectors hold 2 KiB.
+    snprintf(detail, sizeof(detail), "%s wanted=%d ready=%d loaded=%d kib=%d", label, (int)wanted, (int)ready,
+             (int)loaded, (int)sectors * 2);
+    PortDiagEvent("test input: map tiles", detail);
+}
+
 // Record frame counters and linear heap memory for a labeled snap.
 void TestInputSnapCounters(const Port3dsScriptStep &step)
 {
@@ -3411,6 +3426,7 @@ void TestInputSnapCounters(const Port3dsScriptStep &step)
         PortRenderLinearSnap(step.label);
         TestInputSnapFires(step);
         TestInputSnapWeapon(step.label);
+        TestInputSnapMapTiles(step.label);
         if (testRoadBlockWatch)
             TestInputSnapPursuit(step.label);
     }

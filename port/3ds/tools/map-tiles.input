@@ -1,0 +1,54 @@
+# Test input script: the map tiles stay in memory through a widescreen scene.
+# Use: emulator-run.py --until-control --hold 160 --hold-until 'clean exit'
+#      --input-script FILE
+# Mission 22 burns a house and shows it in a widescreen shot.
+# Play then goes on where the player stood, with the same map as before.
+# Log: "test input: map tiles" at each snap, with these numbers:
+# - wanted: tiles that the maps on both screens show
+# - ready: wanted tiles that are in memory
+# - loaded, kib: all map tiles in memory, and their size in the archive
+# In the snaps before, scene and after, ready must equal wanted.
+# Only a scene that is short of texture memory may miss tiles.
+# The shots show the first second after the scene, without plain blue squares.
+0 name maptile
+100 traffic 0
+150 top2d 0
+160 time 12:00
+170 weather 1
+250 health 100
+260 bottom full
+300 endmission
+1500 mission 22
+4000 A
+4200 -
+6000 A
+6200 -
+12500 warp 1786 -1222 0 17
+16000 warp 2311 -1150 266 26
+# Zoom the map out until it wants more tiles than a scene load reads
+17000 touch 26 214
+17200 touch -
+17800 touch 26 214
+18000 touch -
+18600 touch 26 214
+18800 touch -
+# One bottle through each window of the house
+20500 molotov 2346 -1189 29
+22000 molotov 2336 -1189 29
+23500 molotov 2326 -1189 29
+25000 molotov 2346 -1171 29
+26500 molotov 2326 -1171 29
+30000 snap before
+33000 snap scene
+# Skip the rest of the scene
+36000 A
+36200 -
+36400 shot s1
+36500 shot s2
+36600 shot s3
+36700 shot s4
+36900 shot s5
+37100 shot s6
+37500 shot s7
+39000 snap after
+40000 quit
