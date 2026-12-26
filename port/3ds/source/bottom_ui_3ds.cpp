@@ -313,7 +313,7 @@ bool IsRadioTuning(int8 station)
     return AudioEngine.IsRadioRetuneInProgress() || station != AudioEngine.GetCurrentRadioStationID();
 }
 
-// Follow every lasting refusal of the game's weapon switch; aiming only delays a change.
+// Follow every lasting refusal of the game's weapon switch. An aim is none: a chosen weapon waits for its end.
 bool IsWeaponChangeLocked(CPlayerPed *ped)
 {
     if (!ped)
@@ -322,7 +322,8 @@ bool IsWeaponChangeLocked(CPlayerPed *ped)
     return ped->GetPlayerData()->m_bInVehicleDontAllowWeaponChange || ped->m_pAttachToEntity != NULL ||
            ped->GetPedIntelligence()->GetTaskJetPack() != NULL || CDarkel::FrenzyOnGoing() ||
            CWorld::Players[CWorld::PlayerInFocus].pRemoteVehicle != NULL || !ped->IsPedShootable() ||
-           ped->GetPedState() == PED_ANSWER_MOBILE || pad->DisablePlayerControls || pad->bDisablePlayerCycleWeapon;
+           ped->GetPedState() == PED_ANSWER_MOBILE || ped->m_nPedFlags.bUsingMobilePhone ||
+           pad->DisablePlayerControls || pad->bDisablePlayerCycleWeapon;
 }
 
 void SyncLiveInteractionFlags()
@@ -347,6 +348,8 @@ void SyncLiveInteractionFlags()
     g_uiState.carriedWeaponMask = carriedMask;
     g_uiState.activeWeaponSlot = activeSlot;
     g_uiState.weaponsLocked = IsWeaponChangeLocked(ped);
+    if (g_uiState.weaponsLocked)
+        CPad::PortDropTouchWeaponSlot();
 
     const bool tunable = IsPlayerRadioTunable();
     g_uiState.radioTunable = tunable;

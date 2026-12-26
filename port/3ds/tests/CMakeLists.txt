@@ -946,6 +946,34 @@ set_property(TARGET turret_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(turret_3ds_test PRIVATE ../include ${CMAKE_CURRENT_BINARY_DIR}/turret)
 add_test(NAME turret_3ds COMMAND turret_3ds_test)
 
+# Copy the lines of a source file from one text up to another into a file that a test includes
+function(extract_lines name source first stop)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${source})
+  file(READ ${CMAKE_CURRENT_SOURCE_DIR}/${source} text)
+  string(FIND "${text}" "${first}" start)
+  string(SUBSTRING "${text}" ${start} -1 text)
+  string(FIND "${text}" "${stop}" stop)
+  string(SUBSTRING "${text}" 0 ${stop} text)
+  file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${name}.inc CONTENT "@text@" @ONLY)
+endfunction()
+
+# Verify that a weapon tapped during an aim is taken after it, with the game's own lines
+extract_lines(weapon_touch/pad_queue ../../../src/Game/Core/Pad.cpp "static int s_touchWeaponPending = 0" "#endif")
+extract_lines(weapon_touch/pad_update ../../../src/Game/Core/Pad.cpp
+              "        s_touchWeaponPulse = s_touchWeaponPending" "    }\n#endif")
+extract_lines(weapon_touch/pad_cycle ../../../src/Game/Core/Pad.cpp
+              "bool CPad::CycleWeaponLeftJustDown()" "Bool8 CPad::GetTarget()")
+extract_lines(weapon_touch/weapon_switch ../../../src/Game/Peds/PlayerPed.cpp
+              "void CPlayerPed::ProcessWeaponSwitch(" "void CPlayerPed::PickWeaponAllowedFor2Player()")
+extract_lines(weapon_touch/weapon_lock ../source/bottom_ui_3ds.cpp
+              "bool IsWeaponChangeLocked(" "void SyncLiveInteractionFlags()")
+extract_lines(weapon_touch/weapon_lock_sync ../source/bottom_ui_3ds.cpp
+              "    g_uiState.weaponsLocked = " "    const bool tunable")
+add_executable(weapon_touch_3ds_test weapon_touch_3ds.cpp)
+set_property(TARGET weapon_touch_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(weapon_touch_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/weapon_touch)
+add_test(NAME weapon_touch_3ds COMMAND weapon_touch_3ds_test)
+
 # Verify which views stay where the player turned them, for each camera setting
 # - the traits of a vehicle come from the game's own lines
 set(camera_source ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/Core/Camera.cpp)

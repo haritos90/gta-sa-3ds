@@ -1233,6 +1233,12 @@ void CPad::PortQueueTouchWeaponSlot(int slot)
     }
 }
 
+void CPad::PortDropTouchWeaponSlot()
+{
+    s_touchWeaponSlotPending = -1;
+    s_touchWeaponSlotPulse = -1;
+}
+
 bool CPad::PortConsumeTouchWeaponSlot(int *outSlot)
 {
     if (DisablePlayerControls || bDisablePlayerCycleWeapon)
@@ -2131,7 +2137,9 @@ void CPad::Update(Int16 PadNum)
     {
         s_touchWeaponPulse = s_touchWeaponPending;
         s_touchWeaponPending = 0;
-        s_touchWeaponSlotPulse = s_touchWeaponSlotPending;
+        // A chosen slot waits here until the player can take it, as after an aim.
+        if (s_touchWeaponSlotPending >= 0)
+            s_touchWeaponSlotPulse = s_touchWeaponSlotPending;
         s_touchWeaponSlotPending = -1;
     }
 #endif

@@ -1929,6 +1929,8 @@ Port3dsInputState Port3dsInputScriptHeld(const Port3dsInputScript &script, int s
 {
     if (step > 0 && script.steps[step].command == PORT3DS_SCRIPT_AWAIT)
         step--;
+    while (step > 0 && script.steps[step].command == PORT3DS_SCRIPT_TOUCH)
+        step--;
     return script.steps[step].input;
 }
 

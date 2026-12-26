@@ -170,7 +170,8 @@ enum Port3dsScriptCommand
     PORT3DS_SCRIPT_GYRO_LOG,
     // shot LABEL: write the presented top and bottom screens as picture files.
     PORT3DS_SCRIPT_SHOT,
-    // touch X Y / touch -: hold or move the bottom-screen touch, or release it.
+    // touch X Y / touch -: hold or move the bottom-screen touch, or release it:
+    // - pad input of the step just before it stays held meanwhile, over several of them too
     PORT3DS_SCRIPT_TOUCH,
     // remap 0|1: drive the game through the default or the stored control map.
     PORT3DS_SCRIPT_REMAP,
@@ -583,7 +584,7 @@ int Port3dsInputScriptStep(const Port3dsInputScript &script, int current, unsign
 void Port3dsScriptCueText(const Port3dsScriptStep &step, char *text);
 // Return the time of the next cue step after a step, or of the last step when none follows.
 unsigned Port3dsInputScriptCueEnd(const Port3dsInputScript &script, int step);
-// Return the pad input a step holds, which for a wait is the input of the step before it.
+// Return the pad input a step holds, which for a wait or a touch is the input of the step before it.
 Port3dsInputState Port3dsInputScriptHeld(const Port3dsInputScript &script, int step);
 // Return true when position is within PORT3DS_SCRIPT_ARRIVED metres of the steering target.
 bool Port3dsInputScriptArrived(const Port3dsScriptStep &step, float x, float y);
