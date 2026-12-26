@@ -461,6 +461,22 @@ RpGeometry *RpGeometryUnlock(RpGeometry *geometry)
             RxPipeline **pipelines = (RxPipeline **)RwMalloc(size, rwMEMHINTDUR_FUNCTION | rwID_GEOMETRYMODULE);
             RwInt32 i;
 
+#ifdef PLATFORM_3DS
+            /* A shortage leaves the geometry without a mesh, as the failures below do. */
+            if (!textures || !rasters || !pipelines)
+            {
+                if (textures)
+                    RwFree(textures);
+                if (rasters)
+                    RwFree(rasters);
+                if (pipelines)
+                    RwFree(pipelines);
+                _rpBuildMeshDestroy(buildMesh);
+
+                return NULL;
+            }
+#endif
+
             for (i = 0; i < geometry->numTriangles; i++)
             {
                 RwRaster *raster = NULL;

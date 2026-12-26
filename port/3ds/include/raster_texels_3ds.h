@@ -45,5 +45,8 @@ static inline RwUInt16 PortRasterGrayTexel(const PortRasterTexels &t, RwUInt8 v)
 // Manage scoped RGBA8 texture allocation and CPU mipmap generation.
 void Port3dsPushRgba8Textures(bool enable);
 void Port3dsGenerateMipmaps(RwRaster *raster);
+// Create a raster that has texture memory, or NULL:
+// - RwRasterCreate gives one without memory instead, which draws white
+RwRaster *Port3dsCreateStoredRaster(RwInt32 width, RwInt32 height, RwInt32 depth, RwInt32 flags);
 
 #endif

@@ -603,7 +603,13 @@ public:
     uint32 GetPlaneOrdnanceRateOfFire(eOrdnanceType iType);
     CVector GetPlaneOrdnancePosition(eOrdnanceType iType);
     bool8 CustomCarPlate_TextureCreate(class CVehicleModelInfo *pModelInfo);
+#ifdef PLATFORM_3DS
+    // The blank plate while the text has no texture memory
+    RwTexture *GetCustomPlateTexture();
+    void RetryPlateText();
+#else
     RwTexture *GetCustomPlateTexture() { return pCustomPlateTexture; }
+#endif
     bool IsPassenger(const CPed *pPed) const;
     bool CanPedLeanOut(CPed *pPed) const;
     bool IsPassenger(int iModelIndex) const;

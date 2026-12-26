@@ -99,7 +99,9 @@
 #include "../Renderer/specialfx.h"
 #include "fx_fill_3ds.h"
 #include "heap_rescue_3ds.h"
+#include "memory_3ds.h"
 #include "special_stick_3ds.h"
+#include "texture_retry_3ds.h"
 #include "update_stage_3ds.h"
 #include "vehicle_batch_3ds.h"
 #include "vehicle_lod_3ds.h"
@@ -718,7 +720,10 @@ void CVehicle::PreRender()
     m_bLightOnRR = false;
     m_bLightOnRL = false;
 
-#ifndef PLATFORM_3DS
+#ifdef PLATFORM_3DS
+    if (pCustomPlateTexture && !RwTextureGetRaster(pCustomPlateTexture))
+        RetryPlateText();
+#else
     float envMapCoeff = GetLightingFromCol(false) * 0.4f;
     CVehicleModelInfo *pModelInfo = (CVehicleModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex);
     pModelInfo->SetEnvMapCoeff(envMapCoeff);
@@ -1172,6 +1177,15 @@ bool8 CVehicle::CustomCarPlate_TextureCreate(CVehicleModelInfo *pModelInfo)
 
     m_nCustomPlateDesign = pModelInfo->GetCustomCarPlateDesign();  // CARPLATE_DESIGN_DEFAULT: the map region's
     pCustomPlateTexture = CCustomCarPlateMgr::CreatePlateTexture(plateText, m_nCustomPlateDesign);
+#ifdef PLATFORM_3DS
+    // Without texture memory, the name of a texture without a raster keeps the text.
+    if (!pCustomPlateTexture)
+    {
+        pCustomPlateTexture = RwTextureCreate(NULL);
+        if (pCustomPlateTexture)
+            RwTextureSetName(pCustomPlateTexture, plateText);
+    }
+#endif
     pModelInfo->SetCustomCarPlateText(NULL);
     pModelInfo->SetCustomCarPlateDesign(CARPLATE_DESIGN_DEFAULT);
     return true;
@@ -1185,6 +1199,32 @@ void CVehicle::CustomCarPlate_TextureDestroy()
         pCustomPlateTexture = NULL;
     }
 }
+
+#ifdef PLATFORM_3DS
+RwTexture *CVehicle::GetCustomPlateTexture()
+{
+    if (pCustomPlateTexture && RwTextureGetRaster(pCustomPlateTexture))
+        return pCustomPlateTexture;
+    return CCustomCarPlateMgr::GetBlankPlateTexture();
+}
+
+void CVehicle::RetryPlateText()
+{
+    // The texels take 32 bits at most.
+    const size_t PLATE_BYTES = CARPLATE_NUM_CHARS * CARPLATE_CHAR_BYTES * CARPLATE_CHAR_HEIGHT;
+    static PortTextureRetry retry;
+    if (!PortTextureRetryDue(retry, CTimer::m_FrameCounter, PLATE_BYTES, PortMemoryTexturePoolFree()))
+        return;
+    RwTexture *pTexture =
+        CCustomCarPlateMgr::CreatePlateTexture(RwTextureGetName(pCustomPlateTexture), m_nCustomPlateDesign);
+    PortTextureRetryDone(retry, CTimer::m_FrameCounter, pTexture != NULL);
+    if (pTexture)
+    {
+        RwTextureDestroy(pCustomPlateTexture);
+        pCustomPlateTexture = pTexture;
+    }
+}
+#endif
 
 Bool8 CVehicle::CanBeDeleted() const
 {

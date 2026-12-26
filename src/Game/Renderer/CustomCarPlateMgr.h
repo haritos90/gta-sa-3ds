@@ -34,6 +34,9 @@ public:
 private:
     static RwTexture *pCharsetTex;
     static RwTexture *pPlatebackTexTab[CARPLATEMGR_PLATEDESIGN_NUM];
+#ifdef PLATFORM_3DS
+    static RwTexture *pBlankPlateTex;
+#endif
     static uint16 *pPalette1555Tab[CARPLATEMGR_PLATEDESIGN_NUM];
 
 public:
@@ -51,6 +54,10 @@ public:
     static RwTexture *CreatePlateTexture(char *PlateText, uint8 plateDesign);
     static RpMaterial *SetupMaterialPlatebackTexture(RpMaterial *pMaterial, uint8 plateDesign);
     static bool8 GeneratePlateText(char *pDestBuf, int32 maxNumChars);
+#ifdef PLATFORM_3DS
+    // A plate without letters, for a vehicle whose text found no texture memory
+    static RwTexture *GetBlankPlateTexture() { return pBlankPlateTex; }
+#endif
     // libGTASA's DWARF declares these two (CustomCarPlateMgr.h:80, public, and :84, private); no libGTASA unit defines
     // them
     static void DebugDrawInternalCamTexture();

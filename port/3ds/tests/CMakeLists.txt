@@ -664,6 +664,40 @@ use_game_headers(clothes_memory_3ds_test)
 target_include_directories(clothes_memory_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/clothes_memory)
 add_test(NAME clothes_memory_3ds COMMAND clothes_memory_3ds_test)
 
+# RenderWare's own objects, for tests of game code that builds them
+set(RW_OBJECT_SOURCES)
+foreach(unit world/baclump world/bageomet world/balight world/bamateri world/bamatlst world/bamesh world/bameshop
+        src/babbox src/babincam src/babinfrm src/babintex src/bacamera src/baframe src/baimage src/baimras
+        src/baraster src/baresamp src/basync src/batextur src/batypehf src/plcore/babinary src/plcore/bacolor
+        src/plcore/baerr src/plcore/balist src/plcore/bamatrix src/plcore/bamemory src/plcore/baresour
+        src/plcore/bastream src/plcore/batkbin src/plcore/batkreg src/plcore/bavector src/plcore/resmem
+        src/plcore/rwstring driver/common/palquant)
+  list(APPEND RW_OBJECT_SOURCES ../../../src/RenderWare/${unit}.c)
+endforeach()
+add_library(rw_objects_3ds OBJECT ${RW_OBJECT_SOURCES})
+target_compile_definitions(rw_objects_3ds PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
+target_compile_options(rw_objects_3ds PRIVATE -w -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h")
+target_include_directories(rw_objects_3ds PRIVATE ../../linux/include ../include ../../../src/RenderWare/include
+                           ../../../src/RenderWare/world)
+
+# Test road signs and number plates while memory for their text is short
+extract_functions(Core/Entity.cpp sign_memory/entity_source.inc
+  "static bool CreateRoadsignText(" "static void RetryRoadsignText(")
+extract_functions(Renderer/2dEffect.cpp sign_memory/effect_source.inc
+  "uint16 C2dEffect::Roadsign_GetNumLinesFromFlags(" "uint16 C2dEffect::Roadsign_GetNumLettersFromFlags("
+  "uint16 C2dEffect::Roadsign_GetPaletteIDFromFlags(")
+extract_functions(Vehicles/Vehicle.cpp sign_memory/vehicle_source.inc
+  "bool8 CVehicle::CustomCarPlate_TextureCreate(" "void CVehicle::CustomCarPlate_TextureDestroy("
+  "RwTexture *CVehicle::GetCustomPlateTexture(" "void CVehicle::RetryPlateText(" "void CVehicle::PreRender(")
+extract_functions(../../port/3ds/source/render_textures_3ds.cpp sign_memory/raster_source.inc
+  "RwRaster *Port3dsCreateStoredRaster(")
+add_executable(sign_memory_3ds_test sign_memory_3ds.cpp ../../../src/Game/Renderer/CustomRoadsignMgr.cpp
+  ../../../src/Game/Renderer/CustomCarPlateMgr.cpp $<TARGET_OBJECTS:rw_objects_3ds>)
+use_game_headers(sign_memory_3ds_test)
+target_include_directories(sign_memory_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/sign_memory)
+add_test(NAME sign_memory_3ds COMMAND sign_memory_3ds_test)
+
 # Test building a model from its cache entry while each allocation fails, and what is captured for the cache
 extract_functions(Renderer/MissingAssets.cpp geocache_build/missing_assets_source.inc "bool MissingAssetsIsStandIn(")
 extract_functions(../../port/3ds/source/pipes_3ds.cpp geocache_build/night_colours_source.inc

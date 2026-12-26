@@ -1921,6 +1921,14 @@ void Port3dsPushHqAlphaTextures(bool enabled)
         hqAlphaTextureDepth--;
 }
 
+RwRaster *Port3dsCreateStoredRaster(RwInt32 width, RwInt32 height, RwInt32 depth, RwInt32 flags)
+{
+    suppressTextureDegrade = true;
+    RwRaster *raster = RwRasterCreate(width, height, depth, flags);
+    suppressTextureDegrade = false;
+    return raster;
+}
+
 void Port3dsGenerateMipmaps(RwRaster *raster)
 {
     RasterData *data = raster ? GetRasterData(raster) : NULL;
