@@ -1929,6 +1929,12 @@ RwRaster *Port3dsCreateStoredRaster(RwInt32 width, RwInt32 height, RwInt32 depth
     return raster;
 }
 
+bool Port3dsRasterStored(RwRaster *raster)
+{
+    const RasterData *data = raster ? GetRasterData(raster) : NULL;
+    return data && data->allocated;
+}
+
 void Port3dsGenerateMipmaps(RwRaster *raster)
 {
     RasterData *data = raster ? GetRasterData(raster) : NULL;

@@ -477,6 +477,17 @@ void CClothes::RebuildPlayerIfNeeded(CPlayerPed *pPlayer)
 #endif
 }
 
+#ifdef PLATFORM_3DS
+void CClothes::LoadWaitingTextures()
+{
+    CPlayerPed *pPlayer = CWorld::Players[0].pPed;
+    if (!pPlayer)
+        return;
+    int32 txd = CModelInfo::GetModelInfo(pPlayer->GetModelIndex())->GetTexDictionary();
+    CClothesBuilder::LoadWaitingTextures(CTxdStore::GetTxd(txd));
+}
+#endif
+
 void SetFatStat(float fat)
 {
     CStats::SetStatValue(STAT_FAT, fat);

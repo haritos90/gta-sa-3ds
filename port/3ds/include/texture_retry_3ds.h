@@ -4,8 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Frames between a failed attempt and the next one
+// Frames between a failed attempt and the next one, and the most that a caller may set
 #define GTASA_3DS_TEXTURE_RETRY_FRAMES 30u
+#define GTASA_3DS_TEXTURE_RETRY_MOST_FRAMES 300u
 
 // Paces new attempts at textures that found no memory:
 // - one attempt a frame while they succeed
@@ -18,12 +19,17 @@ inline bool PortTextureRetryDue(const PortTextureRetry &retry, uint32_t frame, s
 {
     // A frame counter that a new game set back does not hold the retry.
     uint32_t wait = retry.nextFrame - frame;
-    return freeBytes >= bytes && (wait == 0 || wait > GTASA_3DS_TEXTURE_RETRY_FRAMES);
+    return freeBytes >= bytes && (wait == 0 || wait > GTASA_3DS_TEXTURE_RETRY_MOST_FRAMES);
+}
+
+inline void PortTextureRetryHold(PortTextureRetry &retry, uint32_t frame, uint32_t frames)
+{
+    retry.nextFrame = frame + frames;
 }
 
 inline void PortTextureRetryDone(PortTextureRetry &retry, uint32_t frame, bool made)
 {
-    retry.nextFrame = frame + (made ? 1u : GTASA_3DS_TEXTURE_RETRY_FRAMES);
+    PortTextureRetryHold(retry, frame, made ? 1u : GTASA_3DS_TEXTURE_RETRY_FRAMES);
 }
 
 #endif

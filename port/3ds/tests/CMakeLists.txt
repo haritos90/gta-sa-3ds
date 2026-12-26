@@ -655,8 +655,11 @@ add_test(NAME stream_memory_3ds COMMAND stream_memory_3ds_test)
 set(BLEND_TEXTURES "void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc")
 set(BLEND_THREE "${BLEND_TEXTURES}, RwTexture *pSrc2, float r1, float r2, float r3,\n                                    ")
 extract_functions(Clothes/ClothesBuilder.cpp clothes_memory/clothes_memory_source.inc
-  "bool SameSize(" "bool PlayerCacheRestoreTextures(" "RpClump *PlayerCacheCreateClump(" "void PlayerCacheSave("
-  "RpClump *CClothesBuilder::CreateSkinnedClump(" "RwTexture *CClothesBuilder::CopyTexture("
+  "bool SameSize(" "struct PlayerCacheWaiting" "size_t PlayerCachePoolBytes(" "RwRaster *PlayerCacheCreateRaster("
+  "bool PlayerCacheRestoreTextures(" "bool PlayerCacheReplaceTexels(" "RwTexture *PlayerCacheStoredCB("
+  "RpClump *PlayerCacheCreateClump(" "void PlayerCacheSave("
+  "RpClump *CClothesBuilder::CreateSkinnedClump(" "void CClothesBuilder::LoadWaitingTextures("
+  "RwTexture *CClothesBuilder::CopyTexture("
   "void CClothesBuilder::PlaceTextureOnTopOfTexture("
   "${BLEND_TEXTURES}, float r1" "${BLEND_THREE}int32 numColours)" "${BLEND_THREE}int32 numColours, RwTexture *pTattoos)")
 add_executable(clothes_memory_3ds_test clothes_memory_3ds.cpp $<TARGET_OBJECTS:heap_model_3ds>)

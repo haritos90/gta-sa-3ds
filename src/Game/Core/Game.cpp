@@ -29,6 +29,7 @@
 #include "../Text/text.h"
 #include "../Control/replay.h"
 #ifdef PLATFORM_3DS
+#include "../Clothes/clothes.h"
 #include "cutscene_pause_3ds.h"
 #include "population_tally_3ds.h"
 #include "suspend_3ds.h"
@@ -609,6 +610,7 @@ void CGame::Process()
     PORT_UPDATE(PORT_UPDATE_OTHER_RADAR, CRadar::PortUpdateRadarTileStreaming());
     PORT_POPULATION_MARK(PORT_POPULATION_STREAM);
     PORT_UPDATE(PORT_UPDATE_STREAM, CStreaming::Update());
+    CClothes::LoadWaitingTextures();
     PORT_POPULATION_MARK(PORT_POPULATION_LOADED);
     // A PC frame adds no pedestrians or cars after a slow disc read.
     // Model conversion and the slower processor would reach that limit without any slow read.

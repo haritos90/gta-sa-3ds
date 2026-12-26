@@ -42,6 +42,7 @@
 #include "heap_rescue_3ds.h"
 #include "playercache_3ds.h"
 #include "raster_texels_3ds.h"
+#include "texture_retry_3ds.h"
 
 namespace
 {
@@ -904,35 +905,73 @@ RwTexture *PlayerCacheCaptureCB(RwTexture *pTexture, void *pData)
     return pTexture;
 }
 
+// The outfit whose stored textures found no memory when it was put on
+struct PlayerCacheWaiting
+{
+    // Each read of a stored outfit holds the game for up to a third of a second.
+    enum { MOST_READS = 4 };
+    PlayerCacheKey key;
+    RwTexDictionary *pTxd;
+    // the pool room that its textures need, 0 while no outfit waits
+    size_t bytes;
+    PortTextureRetry retry;
+    uint32 readsLeft;
+} gWaitingOutfit;
+
+// Pool room for the textures in 32 bits: their mipmaps, and the largest one twice while it gains them
+size_t PlayerCachePoolBytes(const PortPlayerModel *pModel)
+{
+    size_t bytes = 0;
+    size_t largest = 0;
+    for (uint32 i = 0; i < pModel->textureCount; i++)
+    {
+        size_t texels = (size_t)pModel->textures[i].width * pModel->textures[i].height * 4;
+        bytes += texels + texels / 3;
+        if (texels > largest)
+            largest = texels;
+    }
+    return bytes + largest;
+}
+
+// A stored texture in a raster of its own, NULL without memory for it
+RwRaster *PlayerCacheCreateRaster(const PortPlayerTexture &stored)
+{
+    RwRaster *pRaster;
+    uint8 *pPixels = NULL;
+    {
+        // Without room for the texels the outfit is built instead, which holds less at once.
+        PortHeapEvictScope texelScope(NULL);
+        pRaster = Port3dsCreateStoredRaster(stored.width, stored.height, stored.depth,
+                                            (stored.format << 8) | rwRASTERTYPETEXTURE);
+        if (pRaster && pRaster->cFormat == stored.format)
+            pPixels = RwRasterLock(pRaster, 0, rwRASTERLOCKWRITE | rwRASTERLOCKNOFETCH);
+    }
+    if (!pPixels)
+    {
+        if (pRaster)
+            RwRasterDestroy(pRaster);
+        return NULL;
+    }
+    PortPlayerTexelsUnpack((PortPlayerTexels)stored.texels, stored.packed, (size_t)stored.width * stored.height,
+                           pPixels);
+    RwRasterUnlock(pRaster);
+    Port3dsGenerateMipmaps(pRaster);
+    return pRaster;
+}
+
 // The textures ConstructTextures would build
 bool PlayerCacheRestoreTextures(RwTexDictionary *pTxd, const PortPlayerModel *pModel)
 {
     ScopedRgba8Textures rgba8Scope;
     RwTexDictionaryForAllTextures(pTxd, RemoveTexturesCB, NULL);
+    CStreaming::MakeTexturePoolRoom(PlayerCachePoolBytes(pModel));
     // captured newest first, so added oldest first
     for (int32 i = (int32)pModel->textureCount - 1; i >= 0; i--)
     {
         const PortPlayerTexture &stored = pModel->textures[i];
-        RwRaster *pRaster;
-        uint8 *pPixels = NULL;
-        {
-            // Without room for the texels the outfit is built instead, which holds less at once.
-            PortHeapEvictScope texelScope(NULL);
-            pRaster =
-                RwRasterCreate(stored.width, stored.height, stored.depth, (stored.format << 8) | rwRASTERTYPETEXTURE);
-            if (pRaster && pRaster->cFormat == stored.format)
-                pPixels = RwRasterLock(pRaster, 0, rwRASTERLOCKWRITE | rwRASTERLOCKNOFETCH);
-        }
-        if (!pPixels)
-        {
-            if (pRaster)
-                RwRasterDestroy(pRaster);
+        RwRaster *pRaster = PlayerCacheCreateRaster(stored);
+        if (!pRaster)
             return false;
-        }
-        PortPlayerTexelsUnpack((PortPlayerTexels)stored.texels, stored.packed, (size_t)stored.width * stored.height,
-                               pPixels);
-        RwRasterUnlock(pRaster);
-        Port3dsGenerateMipmaps(pRaster);
         RwTexture *pTexture = RwTextureCreate(pRaster);
         pTexture->filterAddressing = stored.filterAddressing;
         RwTextureSetFilterMode(pTexture, rwFILTERLINEARMIPLINEAR);
@@ -941,6 +980,33 @@ bool PlayerCacheRestoreTextures(RwTexDictionary *pTxd, const PortPlayerModel *pM
         RwTexDictionaryAddTexture(pTxd, pTexture);
     }
     return true;
+}
+
+// The stored texels in the textures that the player's model already draws with
+bool PlayerCacheReplaceTexels(RwTexDictionary *pTxd, const PortPlayerModel *pModel)
+{
+    ScopedRgba8Textures rgba8Scope;
+    for (uint32 i = 0; i < pModel->textureCount; i++)
+    {
+        RwTexture *pTexture = RwTexDictionaryFindNamedTexture(pTxd, pModel->textures[i].name);
+        if (!pTexture)
+            continue;
+        RwRaster *pRaster = PlayerCacheCreateRaster(pModel->textures[i]);
+        if (!pRaster)
+            return false;
+        RwRaster *pOldRaster = RwTextureGetRaster(pTexture);
+        RwTextureSetRaster(pTexture, pRaster);
+        if (pOldRaster)
+            RwRasterDestroy(pOldRaster);
+    }
+    return true;
+}
+
+RwTexture *PlayerCacheStoredCB(RwTexture *pTexture, void *pData)
+{
+    if (!Port3dsRasterStored(RwTextureGetRaster(pTexture)))
+        *(bool *)pData = false;
+    return pTexture;
 }
 
 // CreateSkinnedClump from an entry, NULL on a miss
@@ -952,6 +1018,12 @@ RpClump *PlayerCacheCreateClump(RpClump *pBones, RwTexDictionary *pTxd, const Pl
         return NULL;
     if (bBuildTextures && (!pModel->textureCount || !PlayerCacheRestoreTextures(pTxd, pModel)))
     {
+        gWaitingOutfit.key = key;
+        gWaitingOutfit.pTxd = pTxd;
+        // 0 for an entry without textures, so nothing waits for it
+        gWaitingOutfit.bytes = PlayerCachePoolBytes(pModel);
+        gWaitingOutfit.readsLeft = PlayerCacheWaiting::MOST_READS;
+        PortTextureRetryHold(gWaitingOutfit.retry, CTimer::m_FrameCounter, GTASA_3DS_TEXTURE_RETRY_FRAMES);
         PortPlayerCacheFree(pModel);
         return NULL;
     }
@@ -1148,6 +1220,8 @@ RpClump *CClothesBuilder::CreateSkinnedClump(RpClump *pBones, RwTexDictionary *p
     // No allocation below is checked, so a failed one evicts files, then uses the reserve.
     PortHeapEvictScope evictScope(CStreaming::EvictUnusedFileForRescue);
     PortHeapRequiredScope buildScope(true);
+    if (bBuildTextures)
+        gWaitingOutfit.bytes = 0;
     if (bCacheable)
     {
         RpClump *pCachedClump = PlayerCacheCreateClump(pBones, pTxd, cacheKey, bBuildTextures, cacheStart);
@@ -1230,9 +1304,18 @@ RpClump *CClothesBuilder::CreateSkinnedClump(RpClump *pBones, RwTexDictionary *p
 
 #ifdef PLATFORM_3DS
     // Copied last, so that the copy takes no memory from the model itself.
-    if (bCacheable)
+    // The entry of a waiting outfit is whole and stays.
+    if (bCacheable && !(bBuildTextures && gWaitingOutfit.bytes))
         PlayerCacheSave(cacheKey, pGeometry, pWeights, pIndices, geomArray, materialArray,
                         bBuildTextures ? pTxd : NULL, cacheStart);
+    if (bBuildTextures)
+    {
+        // A build that found room for every texture needs no stored one.
+        bool stored = true;
+        RwTexDictionaryForAllTextures(pTxd, PlayerCacheStoredCB, &stored);
+        if (stored)
+            gWaitingOutfit.bytes = 0;
+    }
     DestroySkinArrays(pWeights, pIndices);
 #endif
 
@@ -1245,6 +1328,30 @@ RpClump *CClothesBuilder::CreateSkinnedClump(RpClump *pBones, RwTexDictionary *p
     }
     return pClump;
 }
+
+#ifdef PLATFORM_3DS
+void CClothesBuilder::LoadWaitingTextures(RwTexDictionary *pTxd)
+{
+    const uint32 frame = CTimer::m_FrameCounter;
+    if (!gWaitingOutfit.bytes || gWaitingOutfit.pTxd != pTxd ||
+        !PortTextureRetryDue(gWaitingOutfit.retry, frame, 0, 0))
+        return;
+    // An attempt removes unused files and reads the card, so the next one waits long.
+    PortTextureRetryHold(gWaitingOutfit.retry, frame, GTASA_3DS_TEXTURE_RETRY_MOST_FRAMES);
+    CStreaming::MakeTexturePoolRoom(gWaitingOutfit.bytes);
+    if (PortMemoryTexturePoolFree() < gWaitingOutfit.bytes)
+        return;
+    CTimer::Suspend();
+    PortPlayerModel *pModel =
+        PortPlayerCacheLoad(GTASA_3DS_PLAYERCACHE_DIR, &gWaitingOutfit.key, sizeof(gWaitingOutfit.key));
+    bool loaded = pModel && PlayerCacheReplaceTexels(pTxd, pModel);
+    PortPlayerCacheFree(pModel);
+    if (loaded || --gWaitingOutfit.readsLeft == 0)
+        gWaitingOutfit.bytes = 0;
+    PortPlayerCacheReport(loaded ? "textures loaded after a wait" : "textures not loaded after a wait");
+    CTimer::Resume();
+}
+#endif
 
 void CClothesBuilder::ReleaseGeometry(int32 num)
 {

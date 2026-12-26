@@ -48,5 +48,7 @@ void Port3dsGenerateMipmaps(RwRaster *raster);
 // Create a raster that has texture memory, or NULL:
 // - RwRasterCreate gives one without memory instead, which draws white
 RwRaster *Port3dsCreateStoredRaster(RwInt32 width, RwInt32 height, RwInt32 depth, RwInt32 flags);
+// false: the raster found no texture memory
+bool Port3dsRasterStored(RwRaster *raster);
 
 #endif
