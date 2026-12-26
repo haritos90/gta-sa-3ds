@@ -651,6 +651,22 @@ use_game_headers(stream_memory_3ds_test)
 target_include_directories(stream_memory_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/stream_memory)
 add_test(NAME stream_memory_3ds COMMAND stream_memory_3ds_test)
 
+# Test evictions that the menu's textures ask for before the streaming is set up
+extract_functions(Renderer/streaming.cpp stream_evict/stream_evict_source.inc
+  "void CStreamingInfo::Init(" "void CStreamingInfo::AddToList(" "void CStreamingInfo::RemoveFromList("
+  "CStreamingInfo *CStreamingInfo::GetNext(" "CStreamingInfo *CStreamingInfo::GetPrev("
+  "struct PortTxdEvictScope" "static void MakeTexturePoolSpaceFor(size_t bytes)\n"
+  "void CStreaming::MakeTexturePoolRoom(" "static bool EvictLeastUsedModelForMemory("
+  "static bool EvictLeastUsedModelForHeap(" "bool CStreaming::EvictUnusedFileForRescue("
+  "static void MakeLinearSpaceFor(size_t bytes, size_t probeBytes)\n" "void CStreaming::MakeSpaceFor("
+  "bool CStreaming::RemoveLeastUsedModel(")
+extract_functions(../../port/3ds/source/frontend_3ds.cpp stream_evict/frontend_evict_source.inc
+  "bool EvictFrontendModel(" "void ReserveFrontendTextureSpace(")
+add_executable(stream_evict_3ds_test stream_evict_3ds.cpp)
+use_game_headers(stream_evict_3ds_test)
+target_include_directories(stream_evict_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/stream_evict)
+add_test(NAME stream_evict_3ds COMMAND stream_evict_3ds_test)
+
 # Test the clothes builder's own functions while memory is short
 set(BLEND_TEXTURES "void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc")
 set(BLEND_THREE "${BLEND_TEXTURES}, RwTexture *pSrc2, float r1, float r2, float r3,\n                                    ")

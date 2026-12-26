@@ -4366,6 +4366,10 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
     int32 fallbackTxd = -1;
     int32 fallbackModel = -1;
     int32 lruSteps = 0;
+
+    // The menu's textures ask for room before the loaded list is set up.
+    if (!ms_pEndLoadedList)
+        return false;
 #endif
 
     pToDelete = ms_pEndLoadedList->GetPrev();
