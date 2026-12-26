@@ -296,6 +296,53 @@ static void CheckRejected()
     CHECK(ReadAll(path) == good);
 }
 
+// The builder's key starts with the format, so an entry's file name changes with it.
+static SampleKey OutfitKey(uint32_t format, uint32_t outfit)
+{
+    SampleKey key = MakeKey(outfit);
+    key.words[0] = format;
+    return key;
+}
+
+// Turns an entry into one of format 2: the 8 byte model and 92 byte texture records are the same.
+static void MarkFormat2(const std::string &path)
+{
+    const uint32_t words[4] = {2, 8, 92, 0x504c4159u};
+    uint32_t layout = PortColCacheHash(GTASA_3DS_COLCACHE_HASH_SEED, words, sizeof(words));
+    std::vector<unsigned char> bytes = ReadAll(path);
+    memcpy(&bytes[offsetof(PortColCacheHeader, layout)], &layout, sizeof(layout));
+    WriteAll(path, bytes);
+}
+
+// Outfits of format 2 may hold blurred textures or lack a layer, so each is composed once more.
+static void CheckFormat2()
+{
+    std::string dir = Dir("format2");
+    Clear(dir);
+    Sample sample;
+    MakeSample(sample);
+    const uint32_t outfits = 3;
+    for (uint32_t i = 0; i < outfits; i++) {
+        SampleKey old = OutfitKey(2, i);
+        CHECK(PortPlayerCacheSave(workDir.c_str(), dir.c_str(), &old, sizeof(old), &sample.model, outfits, NULL));
+        MarkFormat2(CachePath(dir, old));
+        // Not even a file under the name that is looked for is taken over.
+        CHECK(PortPlayerCacheLoad(dir.c_str(), &old, sizeof(old)) == NULL);
+    }
+    for (uint32_t i = 0; i < outfits; i++) {
+        SampleKey key = OutfitKey(GTASA_3DS_PLAYERCACHE_FORMAT, i);
+        CHECK(PortPlayerCacheLoad(dir.c_str(), &key, sizeof(key)) == NULL);
+        CHECK(PortPlayerCacheSave(workDir.c_str(), dir.c_str(), &key, sizeof(key), &sample.model, outfits, NULL));
+        PortPlayerModel *loaded = PortPlayerCacheLoad(dir.c_str(), &key, sizeof(key));
+        CHECK(loaded != NULL);
+        PortPlayerCacheFree(loaded);
+        // The old files leave one by one, as the new ones need their places.
+        CHECK(CountCaches(dir) == (int)outfits);
+    }
+    for (uint32_t i = 0; i < outfits; i++)
+        CHECK(ReadAll(CachePath(dir, OutfitKey(2, i))).empty());
+}
+
 static void CheckEviction()
 {
     std::string dir = Dir("evict");
@@ -656,11 +703,12 @@ int main(int argc, char **argv)
 {
     workDir = argc > 1 ? argv[1] : "playercache-work";
     mkdir(workDir.c_str(), 0755);
-    CHECK(GTASA_3DS_PLAYERCACHE_FORMAT == 2);
+    CHECK(GTASA_3DS_PLAYERCACHE_FORMAT == 3);
     CheckTexels();
     CheckPath();
     CheckRoundTrip();
     CheckRejected();
+    CheckFormat2();
     CheckEviction();
     CheckUseOrder();
     CheckDamagedUseOrder();

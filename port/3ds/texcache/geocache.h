@@ -17,9 +17,10 @@ const uint16_t CONTAINER_MINOR = 0;
 const uint16_t CONTAINER_PATCH = 0;
 // Converter: vertex layout, shader inputs, groups, code
 // - another version discards the whole file
+// - raised too when stored entries may hold a fault that no check can find
 const uint16_t CONVERTER_MAJOR = 5;
 const uint16_t CONVERTER_MINOR = 0;
-const uint16_t CONVERTER_PATCH = 0;
+const uint16_t CONVERTER_PATCH = 1;
 
 const uint32_t ENTRY_HEADER_BYTES = 144;
 const uint32_t GROUP_BYTES = 96;

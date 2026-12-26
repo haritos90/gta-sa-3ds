@@ -216,6 +216,44 @@ void CheckAllCached()
     Quit();
 }
 
+// A sound cache file with the converter version that 1.0.x wrote, 5.0.0
+void WriteAsFirstReleases()
+{
+    Fresh();
+    Bytes bytes = ReadAll();
+    TexCache::Write16(&bytes[16], 5);
+    TexCache::Write16(&bytes[18], 0);
+    TexCache::Write16(&bytes[20], 0);
+    TexCache::Write32(&bytes[124], TexCache::Crc32(0, &bytes[0], 124));
+    WriteAll(bytes, bytes.size());
+}
+
+// Entries of the first releases may lack night colours unnoticed, so none of them is used.
+void CacheOfFirstReleases()
+{
+    WriteAsFirstReleases();
+    size_t old = ReadAll().size();
+    Start();
+    CHECK(PortGeoCacheCachedCount() == 0);
+    // Only the empty tables are left of the old file.
+    size_t empty = ReadAll().size();
+    CHECK(empty < old && empty == (size_t)SlotAt(0) + SECTOR);
+    for (int m = 0; m < MODELS; m++) {
+        CHECK(Load(m) == FROM_ARCHIVE);
+        CHECK(Capture(m));
+    }
+    Quit();
+
+    // The second start changes no byte of the new file.
+    Bytes built = ReadAll();
+    Start();
+    CHECK(PortGeoCacheCachedCount() == (uint32_t)MODELS);
+    for (int m = 0; m < MODELS; m++)
+        CHECK(Load(m) == FROM_CACHE);
+    Quit();
+    CHECK(ReadAll() == built);
+}
+
 void DamagedSlot()
 {
     Fresh();
@@ -443,6 +481,7 @@ int main(int argc, char **argv)
     MakeDirectory();
     Fresh();
     CheckAllCached();
+    CacheOfFirstReleases();
     DamagedSlot();
     DamagedEntry();
     EntryThatNeverHolds();
