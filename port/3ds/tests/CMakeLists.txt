@@ -974,6 +974,18 @@ set_property(TARGET weapon_touch_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(weapon_touch_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/weapon_touch)
 add_test(NAME weapon_touch_3ds COMMAND weapon_touch_3ds_test)
 
+# Verify that the button page tells what a pair of buttons does, with the page's own lines
+extract_lines(button_card/button_state ../source/frontend_3ds.cpp
+              "// Rows of the button page after the functions" "// Horizontal start of sliders")
+extract_lines(button_card/button_card ../source/frontend_3ds.cpp
+              "// Row kind in the order of the button page" "void PortFrontendResetControlsDefaults()")
+extract_lines(button_card/card_struct ../include/frontend_3ds.h
+              "struct PortControlMapCard" "// Describe one row of the button page")
+add_executable(button_card_3ds_test button_card_3ds.cpp ../source/control_map_3ds.cpp ../source/input_3ds.cpp)
+set_property(TARGET button_card_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(button_card_3ds_test PRIVATE ../include ../source ${CMAKE_CURRENT_BINARY_DIR}/button_card)
+add_test(NAME button_card_3ds COMMAND button_card_3ds_test)
+
 # Verify which views stay where the player turned them, for each camera setting
 # - the traits of a vehicle come from the game's own lines
 set(camera_source ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/Core/Camera.cpp)
