@@ -351,6 +351,8 @@ public:
 #ifdef PLATFORM_3DS
     // Remove one unused file for a failed allocation, leaving entities and their objects alone.
     static bool EvictUnusedFileForRescue(void *);
+    // Remove files that nothing uses until the texture pool has these bytes free.
+    static void MakeTexturePoolRoom(size_t bytes);
     // Frame-budgeted streaming conversion and distance-prioritized request helpers.
     static void LoadRequestedModelsBounded(int32 &currentChannel);
     static bool ContinueTxdParts(int32 ch, int32 slot);

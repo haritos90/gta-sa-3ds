@@ -74,8 +74,10 @@ inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce)
 #include "Dummy.h"
 #include "ModelIds.h"
 #ifdef PLATFORM_3DS
+#include "memory_3ds.h"
 #include "visibility_3ds.h"
 #include "repeatable_3ds.h"
+#include "texture_retry_3ds.h"
 #endif
 
 // RenderWare's UV animation and MatFX plugins
@@ -209,6 +211,68 @@ float BannerWindTabel[32] = {0.0f,  0.3f,  0.6f,  0.85f, 0.99f, 0.97f, 0.65f, 0.
 int32 numBBfailed;
 int32 gBuildings;
 
+#ifdef PLATFORM_3DS
+// Creates a sign's text on its place, or none when memory is short.
+static bool CreateRoadsignText(C2dEffect *pEffect)
+{
+    char *textTabPtr = pEffect->attr.rs.textTabPtr;
+
+    char *pText1 = textTabPtr;
+    char *pText2 = textTabPtr + 16;
+    char *pText3 = textTabPtr + 32;
+    char *pText4 = textTabPtr + 48;
+
+    RpAtomic *rsAtomic = CCustomRoadsignMgr::CreateRoadsignAtomic(
+        pEffect->attr.rs.width, pEffect->attr.rs.height,
+        C2dEffect::Roadsign_GetNumLinesFromFlags(pEffect->attr.rs.rsFlags), pText1, pText2, pText3, pText4,
+        C2dEffect::Roadsign_GetNumLettersFromFlags(pEffect->attr.rs.rsFlags),
+        C2dEffect::Roadsign_GetPaletteIDFromFlags(pEffect->attr.rs.rsFlags));
+    pEffect->attr.rs.m_rsAtomic = rsAtomic;
+    if (!rsAtomic)
+        return false;
+
+    RwFrame *rsFrame = RpAtomicGetFrame(rsAtomic);
+
+    RwFrameSetIdentity(rsFrame);
+
+    const RwV3d axisX = {1.0f, 0.0f, 0.0f};
+    const RwV3d axisY = {0.0f, 1.0f, 0.0f};
+    const RwV3d axisZ = {0.0f, 0.0f, 1.0f};
+
+    RwFrameRotate(rsFrame, &axisZ, pEffect->attr.rs.rotZ, rwCOMBINEREPLACE);
+    RwFrameRotate(rsFrame, &axisX, pEffect->attr.rs.rotX, rwCOMBINEPOSTCONCAT);
+    RwFrameRotate(rsFrame, &axisY, pEffect->attr.rs.rotY, rwCOMBINEPOSTCONCAT);
+
+    RwV3d trans;
+    trans.x = pEffect->m_posn.x;
+    trans.y = pEffect->m_posn.y;
+    trans.z = pEffect->m_posn.z;
+    RwFrameTranslate(rsFrame, &trans, rwCOMBINEPOSTCONCAT);
+
+    RwFrameUpdateObjects(rsFrame);
+    return true;
+}
+
+// Gives the signs of a visible model the text that found no memory before.
+static void RetryRoadsignText(CBaseModelInfo *pBaseModel)
+{
+    static PortTextureRetry retry;
+    const int32 numEffects = pBaseModel->GetNum2dEffects();
+    for (int32 C = 0; C < numEffects; C++)
+    {
+        C2dEffect *pEffect = pBaseModel->Get2dEffect(C);
+        if (pEffect->m_type != ET_ROADSIGN || pEffect->attr.rs.m_rsAtomic)
+            continue;
+        // The texels take 32 bits at most.
+        const size_t bytes = C2dEffect::Roadsign_GetNumLinesFromFlags(pEffect->attr.rs.rsFlags) *
+                             C2dEffect::Roadsign_GetNumLettersFromFlags(pEffect->attr.rs.rsFlags) *
+                             ROADSIGN_CHAR_BYTES * ROADSIGN_CHAR_HEIGHT;
+        if (PortTextureRetryDue(retry, CTimer::m_FrameCounter, bytes, PortMemoryTexturePoolFree()))
+            PortTextureRetryDone(retry, CTimer::m_FrameCounter, CreateRoadsignText(pEffect));
+    }
+}
+#endif
+
 // Maths.h's RADTODEG: libGTASA's rows 352:79 and 354:51 put both operations of each heading conversion in
 // CreateEffects in one column, and its outer brackets are what cl 13 needs: without them it adds the rotations right
 // after the fmuls instead of just before each is stored (was `(GetHeading() * 180.0f / PI)`)
@@ -240,6 +304,9 @@ void CEntity::CreateEffects()
         {
             m_nFlags.bHasRoadsignText = true;
 
+#ifdef PLATFORM_3DS
+            CreateRoadsignText(pEffect);
+#else
             char *textTabPtr = pEffect->attr.rs.textTabPtr;
 
             char *pText1 = textTabPtr;
@@ -253,14 +320,6 @@ void CEntity::CreateEffects()
                 C2dEffect::Roadsign_GetNumLettersFromFlags(pEffect->attr.rs.rsFlags),
                 C2dEffect::Roadsign_GetPaletteIDFromFlags(pEffect->attr.rs.rsFlags));
 
-#ifdef PLATFORM_3DS
-            // A sign without memory for its text stays blank until its model streams in again.
-            if (!rsAtomic)
-            {
-                pEffect->attr.rs.m_rsAtomic = NULL;
-                break;
-            }
-#endif
             RwFrame *rsFrame = RpAtomicGetFrame(rsAtomic);
 
             RwFrameSetIdentity(rsFrame);
@@ -284,6 +343,7 @@ void CEntity::CreateEffects()
             RwFrameUpdateObjects(rsFrame);
 
             pEffect->attr.rs.m_rsAtomic = rsAtomic;
+#endif
             break;
         }
         case ET_ENTRYEXIT:
@@ -809,6 +869,10 @@ void CEntity::PreRender()
 
     if (pBaseModel->GetNum2dEffects())
         ProcessLightsForEntity();
+#ifdef PLATFORM_3DS
+    if (m_nFlags.bHasRoadsignText && m_pRwObject)
+        RetryRoadsignText(pBaseModel);
+#endif
 
     if (!pBaseModel->GetHasBeenPreRendered())
     {

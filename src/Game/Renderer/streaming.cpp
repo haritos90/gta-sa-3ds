@@ -1815,6 +1815,15 @@ static void MakeTexturePoolSpaceFor(size_t bytes)
     }
 }
 
+void CStreaming::MakeTexturePoolRoom(size_t bytes)
+{
+    // Models on the map and those kept for traffic stay.
+    gOnlyUnusedEvict = true;
+    while (PortMemoryTexturePoolFree() < bytes && RemoveLeastUsedModel(STRFLAG_LOADSCENE))
+        ;
+    gOnlyUnusedEvict = false;
+}
+
 // Point a dictionary back at its archive after its texture cache entry failed:
 // - the entry stays unused, and the archive's textures get their room
 static bool LeaveTexCacheEntry(int32 index, unsigned int *posn)

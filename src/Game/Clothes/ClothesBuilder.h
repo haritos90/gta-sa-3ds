@@ -69,4 +69,8 @@ public:
                                   float strength);
     static RpClump *CreateSkinnedClump(RpClump *pBones, RwTexDictionary *pTxd, CPedClothesDesc &clothesDesc,
                                        const CPedClothesDesc *pOldClothesDesc, bool bCutsceneVersion);
+#ifdef PLATFORM_3DS
+    // Once a frame: load the textures of a cached outfit that found no memory when it was put on.
+    static void LoadWaitingTextures(RwTexDictionary *pTxd);
+#endif
 };

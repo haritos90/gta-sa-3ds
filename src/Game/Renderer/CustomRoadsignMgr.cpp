@@ -5,6 +5,9 @@
 #include "color.h"
 #include "../Maths/Vector.h"
 #include "../RwStuff/TxdStore.h"
+#ifdef PLATFORM_3DS
+#include "raster_texels_3ds.h"
+#endif
 
 // The numbers left bare in this file (#4452) are Android's literals too: the text's colours (RwRGBA components) and
 // the full alpha, the material's lighting (0.3f, 0.3f, 0.7f), a line's 0.95f of its share of the height, each line's
@@ -216,6 +219,10 @@ RpAtomic *CCustomRoadsignMgr::CreateRoadsignAtomicA(float fRsWidth, float fRsHei
         pTexture = CreateRoadsignTexture(pTextsTab[i], nNumLettersInLine);
         if (!pTexture)
         {
+#ifdef PLATFORM_3DS
+            // The parts do not hold this line's material yet.
+            RpMaterialDestroy(pMaterial);
+#endif
             DESTROY_ROADSIGN_PARTS();
             return NULL;
         }
@@ -368,6 +375,14 @@ RpAtomic *CCustomRoadsignMgr::CreateRoadsignAtomicA(float fRsWidth, float fRsHei
         currCol[3].alpha = 255;
     }
 
+#ifdef PLATFORM_3DS
+    // With the whole list in place, every triangle below gets its material.
+    if (!_rpMaterialListSetSize(&pGeometry->matList, nNumLines))
+    {
+        DESTROY_ROADSIGN_PARTS();
+        return NULL;
+    }
+#endif
     RpTriangle *tlist = RpGeometryGetTriangles(pGeometry);
     for (int32 i = 0; i < nNumLines; i++)
     {
@@ -388,7 +403,15 @@ RpAtomic *CCustomRoadsignMgr::CreateRoadsignAtomicA(float fRsWidth, float fRsHei
     RpMorphTargetCalcBoundingSphere(pMorphTarget, &boundingSphere);
     RpMorphTargetSetBoundingSphere(pMorphTarget, &boundingSphere);
 
+#ifdef PLATFORM_3DS
+    if (!RpGeometryUnlock(pGeometry))
+    {
+        DESTROY_ROADSIGN_PARTS();
+        return NULL;
+    }
+#else
     RpGeometryUnlock(pGeometry);
+#endif
 
     pAtomic = RpAtomicCreate();
     if (!pAtomic)
@@ -896,7 +919,11 @@ RwTexture *CCustomRoadsignMgr::CreateRoadsignTexture(char *PlateText, int32 numL
     const uint32 BPP = 32;
     const uint32 flags = rwRASTERTYPETEXTURE | rwRASTERFORMAT8888;
 
+#ifdef PLATFORM_3DS
+    plateRaster = Port3dsCreateStoredRaster(numLettersInLine * ROADSIGN_CHAR_WIDTH, ROADSIGN_CHAR_HEIGHT, BPP, flags);
+#else
     plateRaster = RwRasterCreate(numLettersInLine * ROADSIGN_CHAR_WIDTH, ROADSIGN_CHAR_HEIGHT, BPP, flags);
+#endif
     if (!plateRaster)
         return NULL;
 

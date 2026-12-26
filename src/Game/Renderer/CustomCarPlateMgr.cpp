@@ -11,6 +11,9 @@
 #include "color.h"
 
 #include "../RwStuff/handy.h"
+#ifdef PLATFORM_3DS
+#include "raster_texels_3ds.h"
+#endif
 
 // The numbers left bare in this file (#4452) are Android's literals too: the plate text's layout (explained at
 // GeneratePlateText), getCharPXPY's charset cells, and platecharset.dat's palette lines (3 components clamped to 255,
@@ -23,6 +26,9 @@ static uint8 *pLockedCharsetRaster;
 uint16 *CCustomCarPlateMgr::pPalette1555Tab[CARPLATEMGR_PLATEDESIGN_NUM];
 RwTexture *CCustomCarPlateMgr::pPlatebackTexTab[CARPLATEMGR_PLATEDESIGN_NUM];
 RwTexture *CCustomCarPlateMgr::pCharsetTex;
+#ifdef PLATFORM_3DS
+RwTexture *CCustomCarPlateMgr::pBlankPlateTex;
+#endif
 
 
 bool8 CCustomCarPlateMgr::Initialise()
@@ -61,6 +67,10 @@ bool8 CCustomCarPlateMgr::Initialise()
 
     pLockedCharsetRaster = RwRasterLock(pCharsetRaster, 0, rwRASTERLOCKREAD);
 
+#ifdef PLATFORM_3DS
+    char blankText[CARPLATE_NUM_CHARS + 1] = "        ";
+    pBlankPlateTex = CreatePlateTexture(blankText, CARPLATE_DESIGN_SF);
+#endif
     return pLockedCharsetRaster != NULL;
 }
 
@@ -88,6 +98,13 @@ bool8 CCustomCarPlateMgr::GeneratePlateText(char *pDestBuf, int32 maxNumChars)
 
 void CCustomCarPlateMgr::Shutdown()
 {
+#ifdef PLATFORM_3DS
+    if (pBlankPlateTex)
+    {
+        RwTextureDestroy(pBlankPlateTex);
+        pBlankPlateTex = NULL;
+    }
+#endif
     if (pCharsetTex)
     {
         RwRaster *pCharsetRaster = RwTextureGetRaster(pCharsetTex);
@@ -461,7 +478,11 @@ RwTexture *CCustomCarPlateMgr::CreatePlateTexture(char *PlateText, uint8 plateDe
     const uint32 BPP = 32;
     const uint32 flags = rwRASTERTYPETEXTURE | rwRASTERFORMAT888;
 
+#ifdef PLATFORM_3DS
+    plateRaster = Port3dsCreateStoredRaster(CARPLATE_NUM_CHARS * CARPLATE_CHAR_WIDTH, CARPLATE_CHAR_HEIGHT, BPP, flags);
+#else
     plateRaster = RwRasterCreate(CARPLATE_NUM_CHARS * CARPLATE_CHAR_WIDTH, CARPLATE_CHAR_HEIGHT, BPP, flags);
+#endif
     if (!plateRaster)
         return NULL;
 
@@ -479,6 +500,10 @@ RwTexture *CCustomCarPlateMgr::CreatePlateTexture(char *PlateText, uint8 plateDe
     }
 
     RwTexture *pTex = RwTextureCreate(plateRaster);
+#ifdef PLATFORM_3DS
+    if (!pTex)
+        RwRasterDestroy(plateRaster);
+#endif
     if (!pTex)
         return NULL;
 

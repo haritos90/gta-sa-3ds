@@ -109,6 +109,8 @@ struct RasterData {
     bool offscreenEligible;
     bool offscreenDepth;
     bool substituted;
+    // Read from its file without the largest level
+    bool levelsDropped;
     // Hot texture use counters and intrusive LRU links for VRAM residence.
     RwUInt32 vramUseHits;
     RwUInt32 vramLastUsedFrame;
