@@ -5,7 +5,7 @@
 #include "Core/Timer.h"
 #include "ModelInfo/ModelInfo.h"
 #include "ModelInfo/VehicleModelInfo.h"
-#include "Renderer/2dEffect.h"
+#include "Renderer/2DEffect.h"
 #include "Renderer/CustomCarPlateMgr.h"
 #include "Renderer/CustomRoadsignMgr.h"
 #include "Vehicles/Vehicle.h"

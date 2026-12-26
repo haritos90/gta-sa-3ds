@@ -3,7 +3,7 @@
 // - a model drawn with stand-ins or without its night colours is not captured
 #include "ModelInfo/AtomicModelInfo.h"
 #include "ModelInfo/ModelInfo.h"
-#include "Renderer/2dEffect.h"
+#include "Renderer/2DEffect.h"
 #include "RwStuff/MemoryMgr.h"
 #include "RwStuff/TxdStore.h"
 #include "RwStuff/VisibilityPlugins.h"

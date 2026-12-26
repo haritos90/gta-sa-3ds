@@ -12,7 +12,7 @@
 #include "ModelInfo/VehicleModelInfo.h"
 #include "Renderer/PadGlyphs.h"
 #include "Renderer/Sprite.h"
-#include "Renderer/Sprite2d.h"
+#include "Renderer/sprite2d.h"
 #include "Renderer/font.h"
 #include "RwStuff/TxdStore.h"
 #include "Text/messages.h"
