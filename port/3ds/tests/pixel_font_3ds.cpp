@@ -618,6 +618,16 @@ static void CheckTierSelection()
     CHECK(PortPixelFontSelectTier(true, 0.0f, 0.40f, 0.589f, 0.8f, true) == 4);
     CHECK(PortPixelFontSelectTier(true, 0.0f, 0.42f, 0.75f, 1.0f, true) == 5);
     CHECK(PortPixelFontSelectTier(false, 0.0f, 0.30f, 0.60f, 1.0f, true) == -1);
+
+    // Lowering a scale takes one tier at a time and ends in the smallest.
+    float scaleX = 0.42f;
+    float scaleY = 0.75f;
+    for (int tier = 1; tier >= 0; tier--) {
+        CHECK(PortPixelFontSmallerScale(&scaleX, &scaleY));
+        CHECK(PortPixelFontSelectTier(true, 0.0f, scaleX, scaleY, 1.0f) == tier);
+    }
+    const float smallest = scaleY;
+    CHECK(!PortPixelFontSmallerScale(&scaleX, &scaleY) && scaleY == smallest);
 }
 
 static void CheckRuntimeBakeAndAtlasPacking()

@@ -1274,6 +1274,29 @@ float CFont::PortGetWidestWord(char *pCharacters)
     }
     return Widest;
 }
+
+// Lower the scale to the largest pixel letters that keep a string within fWidth.
+// Return false and keep the scale when no size of pixel letters fits.
+bool8 CFont::PortFitPixelLetters(char *pCharacters, float fWidth)
+{
+    if (!PortPixelFontReady())
+        return false;
+
+    const float ScaleX = Details.ScaleX;
+    const float ScaleY = Details.ScaleY;
+    float visualScaleX = 1.0f;
+    FontSnapMetrics3ds(NULL, &visualScaleX, NULL);
+    while (PortPixelFontSelectTier(Details.Style == FO_FONT_STYLE_STANDARD && !Details.ExtraFont, Details.Slope,
+                                   Details.ScaleX, Details.ScaleY, visualScaleX) >= 0)
+    {
+        if (GetStringWidth(pCharacters, true, false) <= fWidth)
+            return true;
+        if (!PortPixelFontSmallerScale(&Details.ScaleX, &Details.ScaleY))
+            break;
+    }
+    SetScale(ScaleX, ScaleY);
+    return false;
+}
 #endif
 
 char *CFont::ParseToken(char *pCharacters, CRGBA &color, bool8 shadow, char *latest_token)

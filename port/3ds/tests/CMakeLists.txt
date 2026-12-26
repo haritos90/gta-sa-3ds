@@ -806,8 +806,9 @@ target_include_directories(pixel_font_3ds_test PRIVATE ../include ../source)
 add_test(NAME pixel_font_3ds COMMAND pixel_font_3ds_test)
 
 # Test that the game's font code draws letters 1:1 and equally wide in all five languages
+# The same letters must fit the narrow columns of a script menu
 add_executable(font_letters_3ds_test font_letters_3ds.cpp ../source/view_aspect_3ds.cpp
-  ../../../src/Game/Renderer/font.cpp $<TARGET_OBJECTS:pixel_font_3ds_baker>)
+  ../../../src/Game/FrontEnd/MenuSystem.cpp ../../../src/Game/Renderer/font.cpp $<TARGET_OBJECTS:pixel_font_3ds_baker>)
 target_compile_features(font_letters_3ds_test PRIVATE cxx_std_14)
 target_compile_definitions(font_letters_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
 target_compile_options(font_letters_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char

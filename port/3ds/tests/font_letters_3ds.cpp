@@ -1,16 +1,22 @@
 // Host test: the game's font code draws letters 1:1, and equally wide in all five languages
+// - a script menu row that is too wide for its column takes smaller letters
 #include "Control/script.h"
 #include "Core/FileLoader.h"
 #include "Core/FileMgr.h"
+#include "Core/Pad.h"
+#include "Core/Timer.h"
 #include "FrontEnd/Frontend.h"
 #include "FrontEnd/hud.h"
 #include "FrontEnd/hud_colour.h"
+#include "FrontEnd/menusystem.h"
+#include "ModelInfo/VehicleModelInfo.h"
 #include "Renderer/PadGlyphs.h"
 #include "Renderer/Sprite.h"
 #include "Renderer/Sprite2d.h"
 #include "Renderer/font.h"
 #include "RwStuff/TxdStore.h"
 #include "Text/messages.h"
+#include "Text/text.h"
 #include "pixel_font_3ds.h"
 #include "ui_typography_3ds.h"
 #include "view_aspect_3ds.h"
@@ -33,15 +39,18 @@ struct Quad {
     float x1;
     float u0;
     float u1;
+    float height;
 };
 
 std::vector<Quad> quads;
 bool frontend;
 bool bottomPass;
 int physicalWidth = 400;
+char *menuText;
 
 // Every ASCII letter, a few signs, and accented letters by their code in the text files.
 char wordSample[] = "~r~A mmmmmmmmmmmm ~h~stays whole";
+char rowSample[] = "Green Coat & Hat";
 char sample[] = "The Quick Brown Fox Jumps Over 13 Lazy Dogs, Why Not? \x94\x9b\xa2\xae mW";
 
 }  // namespace
@@ -87,8 +96,38 @@ void CSprite2d::SetRenderState() {}
 void CSprite2d::AddToBuffer(const CRect &rect, const CRGBA &, float u0, float, float u1, float, float, float, float,
                             float)
 {
-    Quad quad = {rect.left, rect.right, u0, u1};
+    Quad quad = {rect.left, rect.right, u0, u1, fabsf(rect.bottom - rect.top)};
     quads.push_back(quad);
+}
+
+// The menu's rows are drawn without input, so its pad, sounds and colours stay unused
+bool CTimer::m_UserPause;
+bool CTimer::m_CodePause;
+CKeyboardState CPad::NewKeyState;
+CKeyboardState CPad::OldKeyState;
+CPad *CPad::GetPad(int32) { return NULL; }
+bool CPad::GetAnaloguePadUp() { return false; }
+bool CPad::GetAnaloguePadDown() { return false; }
+bool CPad::GetAnaloguePadLeft() { return false; }
+bool CPad::GetAnaloguePadRight() { return false; }
+RwRGBA CVehicleModelInfo::ms_vehicleColourTable[NUM_VEHICLE_COLOURS];
+bool CHud::GetHelpBox(CRect *) { return false; }
+struct CAudioEngine {
+    void ReportFrontendAudioEvent(int, float, float);
+};
+void CAudioEngine::ReportFrontendAudioEvent(int, float, float) {}
+extern "C" {
+CAudioEngine AudioEngine;
+}
+CText TheText;
+CText::CText() {}
+CText::~CText() {}
+void CKeyArray::Unload() {}
+void CData::Unload() {}
+char *CText::Get(const char *) { return menuText; }
+void CMessages::InsertNumberInString(char *text, Int32, Int32, Int32, Int32, Int32, Int32, char *out)
+{
+    strcpy(out, text);
 }
 
 bool PortHudFrontendActive() { return frontend; }
@@ -106,6 +145,15 @@ bool Near(float value, float expected)
 {
     return fabsf(value - expected) < 0.002f;
 }
+
+// The font's own letter widths, which text outside the baked sizes keeps.
+struct FontWidths : CFont {
+    static void Set(const uint8_t *widths)
+    {
+        for (int slot = 0; slot < PORT_PIXEL_FONT_GLYPH_COUNT; slot++)
+            Size[FO_FONT_STYLE_STANDARD].x[slot] = widths[slot];
+    }
+};
 
 // Bake letters of different widths from drawn stems, as the game bakes its first font.
 void BakeLetters()
@@ -128,6 +176,15 @@ void BakeLetters()
     CHECK(PortPixelFontBakeFromFont1(alpha, size, size, widths, PORT_PIXEL_FONT_GLYPH_COUNT, 24, atlas, sizeof(atlas),
                                      tiers));
     PortPixelFontSetTestTiers(tiers, true);
+    FontWidths::Set(widths);
+}
+
+// Return true for a letter on whole pixels, with one texel for each pixel.
+bool WholeLetter(const Quad &quad, float left, float scale)
+{
+    const float texels = (quad.u1 - quad.u0) * (float)PORT_PIXEL_FONT_ATLAS_WIDTH;
+    const float x = (quad.x0 - left) * scale;
+    return Near((quad.x1 - quad.x0) * scale, texels) && Near(x, floorf(x + 0.5f));
 }
 
 struct Text {
@@ -191,9 +248,7 @@ void CheckLetters(const Text &text, int edge)
         int moved = 0;
         for (size_t i = 0; i < quads.size() && i < english.size(); i++) {
             const Quad &quad = quads[i];
-            const float texels = (quad.u1 - quad.u0) * (float)PORT_PIXEL_FONT_ATLAS_WIDTH;
-            const float x = (quad.x0 - left) * scale;
-            if (!Near((quad.x1 - quad.x0) * scale, texels) || !Near(x, floorf(x + 0.5f)))
+            if (!WholeLetter(quad, left, scale))
                 squeezed++;
             if (!Near(quad.x0, english[i].x0) || !Near(quad.x1, english[i].x1))
                 moved++;
@@ -227,6 +282,75 @@ void CheckWidestWord()
     CHECK(CFont::GetNumberLines(3.0f, 100.0f, wordSample) == 3);
 }
 
+// Draw a script menu of one row and return where its letters end in the column.
+float DrawMenuRow(float column)
+{
+    const float MENU_X = 40.0f;
+    char label[] = "ROW";
+    frontend = false;
+    menuText = rowSample;
+    CFont::InitPerFrame();
+    CFont::SetProportional(true);
+    CFont::SetJustify(false);
+    CFont::SetWrapx(4000.0f);
+    CFont::SetSlant(0.0f);
+    CFont::SetEdge(0);
+    const uint8 menu =
+        CMenuSystem::CreateNewMenu(MENU_TYPE_STANDARD, NULL, MENU_X, 40.0f, column, 1, false, false, FO_LEFT);
+    CMenuSystem::InsertOneMenuItem(menu, 0, 0, label);
+    quads.clear();
+    CMenuSystem::Process(menu);
+    CFont::RenderFontBuffer();
+    CMenuSystem::SwitchOffMenu(menu);
+    return quads.empty() ? 0.0f : quads.back().x1 - MENU_X - MENU_TEXT_X_OFFSET * HUD_MULT_X;
+}
+
+// Return the width of the row's text at a share of the menu's text size.
+float MenuRowWidth(float share)
+{
+    CFont::SetScale(MENU_TEXT_SCALE * HUD_MULT_X * share, HUD_MULT_Y * share);
+    return CFont::GetStringWidth(rowSample, true, false);
+}
+
+int CountSqueezed()
+{
+    int squeezed = 0;
+    for (size_t i = 0; i < quads.size(); i++)
+        squeezed += !WholeLetter(quads[i], 0.0f, (float)physicalWidth / 400.0f);
+    return squeezed;
+}
+
+// A row takes smaller letters in a narrow column, and squeezed ones only where none fit.
+void CheckMenuRow()
+{
+    const float pixel = 400.0f / (float)physicalWidth;
+    DrawMenuRow(300.0f);
+    const std::vector<Quad> wide = quads;
+    const float normal = MenuRowWidth(1.0f);
+    const float smaller = MenuRowWidth(0.95f);
+    CHECK(!wide.empty() && CountSqueezed() == 0);
+    CHECK(smaller < normal);
+
+    DrawMenuRow(normal);
+    CHECK(quads.size() == wide.size());
+    for (size_t i = 0; i < quads.size() && i < wide.size(); i++)
+        CHECK(quads[i].x0 == wide[i].x0 && quads[i].x1 == wide[i].x1 && quads[i].height == wide[i].height);
+
+    const float columns[] = {normal - pixel, smaller};
+    for (int i = 0; i < 2; i++) {
+        const float right = DrawMenuRow(columns[i]);
+        const int squeezed = CountSqueezed();
+        if (squeezed || quads.size() != wide.size() || quads[0].height >= wide[0].height || right > columns[i]) {
+            printf("FAIL menu row, %d pixels: a column %.1f of %.1f wide, %d of %d letters squeezed, %.1f wide\n",
+                   physicalWidth, columns[i], normal, squeezed, (int)quads.size(), right);
+            failures++;
+        }
+    }
+
+    CHECK(DrawMenuRow(smaller - pixel) <= smaller - pixel);
+    CHECK(CountSqueezed() > 0);
+}
+
 }  // namespace
 
 int main()
@@ -244,8 +368,10 @@ int main()
             for (size_t i = 0; i < sizeof(texts) / sizeof(texts[0]); i++)
                 for (int edge = 0; edge < 2; edge++)
                     CheckLetters(texts[i], edge);
-        for (physicalWidth = 400; physicalWidth <= 800; physicalWidth += 400)
+        for (physicalWidth = 400; physicalWidth <= 800; physicalWidth += 400) {
             CheckWidestWord();
+            CheckMenuRow();
+        }
     }
 
     if (failures)
