@@ -253,9 +253,12 @@ bool PortTestCore0Requested() { return false; }
 void PortProgressScreenBegin(bool) {}
 void PortProgressScreenEnd() {}
 void PortProgressScreenRender(const PortProgressState &) { drawnWhileSleepAllowed |= sleepAllowed; }
-bool PortProgressScreenShowNotice(const char *title, const char *const *, int, const char *, uint64_t)
+bool PortProgressScreenShowNotice(const char *title, const char *const *lines, int lineCount, const char *, uint64_t)
 {
-    events.push_back(std::string("notice: ") + title);
+    std::string text = std::string("notice: ") + title;
+    for (int i = 0; i < lineCount; i++)
+        text += std::string("\n") + lines[i];
+    events.push_back(text);
     return true;
 }
 
@@ -496,6 +499,84 @@ void TestUnreadableDictionary()
     CheckNextLaunchCompletes();
 }
 
+const std::string ARCHIVE = GAME + "/models/gta3.img";
+const uint32_t ARCHIVED = 4;
+
+// An archive with one sector for its directory and one for each dictionary
+Bytes BuildArchive()
+{
+    const char magic[] = "VER2";
+    Bytes archive(magic, magic + 4);
+    Put(&archive, ARCHIVED, 4);
+    for (uint32_t i = 0; i < ARCHIVED; i++) {
+        Put(&archive, 1 + i, 4);
+        Put(&archive, 1, 4);
+        char name[24] = "";
+        snprintf(name, sizeof(name), "a%u.txd", (unsigned)i);
+        archive.insert(archive.end(), name, name + sizeof(name));
+    }
+    for (uint32_t i = 0; i < ARCHIVED; i++) {
+        archive.resize((1 + i) * TexCache::SECTOR_BYTES);
+        const Bytes txd = BuildTxd(16, (uint8_t)(100 + i));
+        archive.insert(archive.end(), txd.begin(), txd.end());
+    }
+    archive.resize((1 + ARCHIVED) * TexCache::SECTOR_BYTES);
+    return archive;
+}
+
+// A launch that converts nothing, names the source on the screen and starts the game
+void CheckNotice(const char *text)
+{
+    events.clear();
+    threadCount = 0;
+    const uint32_t entries = CachedEntries();
+    const bool temporary = Exists(CACHE + ".tmp");
+    CHECK(PortTexCachePlan() == PORT_TEXCACHE_NEEDS_UI);
+    CHECK(PortTexCacheRun());
+    CHECK(sleepAllowed && threadCount == 0);
+    CHECK(HasEvent("notice", (std::string("Texture Cache Notice\n") + text).c_str()));
+    CHECK(HasEvent("texcache generate", "the cache stays as it is"));
+    CHECK(CachedEntries() == entries && Exists(CACHE + ".tmp") == temporary);
+}
+
+// The copy of the archive to the card stopped early
+void TestCutArchive()
+{
+    MakeGame();
+    const Bytes whole = BuildArchive();
+    const Bytes cut(whole.begin(), whole.begin() + 3 * TexCache::SECTOR_BYTES);
+    WriteFile(ARCHIVE, cut);
+    CheckNotice("models/gta3.img is incomplete. Copy it again.");
+    CHECK(!Exists(CACHE));
+    WriteFile(ARCHIVE, whole);
+    CHECK(Launch(NULL));
+    CHECK(CachedEntries() == DICTIONARIES + ARCHIVED);
+    WriteFile(ARCHIVE, cut);
+    CheckNotice("models/gta3.img is incomplete. Copy it again.");
+    WriteFile(ARCHIVE, whole);
+    CHECK(Launch(NULL) && threadCount == 0);
+}
+
+// The archive is there without its directory, or not at all, at one launch
+void TestLostArchive()
+{
+    MakeGame();
+    const Bytes whole = BuildArchive();
+    WriteFile(ARCHIVE, whole);
+    CHECK(Launch(NULL));
+    CHECK(CachedEntries() == DICTIONARIES + ARCHIVED);
+    WriteFile(ARCHIVE, Bytes(100, 'x'));
+    CheckNotice("models/gta3.img is incomplete. Copy it again.");
+    CHECK(remove(ARCHIVE.c_str()) == 0);
+    WriteFile(GAME + "/models/extra.txd", BuildTxd(16, 200));
+    CHECK(Launch(NULL));
+    CHECK(HasEvent("texcache source absent", "models/gta3.img"));
+    CHECK(CachedEntries() == DICTIONARIES + ARCHIVED + 1);
+    WriteFile(ARCHIVE, whole);
+    CHECK(Launch(NULL) && threadCount == 0);
+    CHECK(!HasEvent("texcache source absent", ""));
+}
+
 int faultsLeft;
 
 bool FailSome(size_t)
@@ -563,6 +644,8 @@ int main(int argc, char **argv)
     TestCloseFromHome();
     TestHomeAndBack();
     TestUnreadableDictionary();
+    TestCutArchive();
+    TestLostArchive();
     TestShortMemory();
     TestFailedWrite();
     if (failures)

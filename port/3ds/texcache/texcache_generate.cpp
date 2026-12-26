@@ -209,6 +209,14 @@ bool EntryWritten(FILE *file, const PackSlot &slot, bool *readFailed)
     return Read32(tail) == RW_EXTENSION && !Read32(tail + 4);
 }
 
+// An entry that no conversion can give
+// - earlier versions stored the range error for entries past a cut archive's end
+// - no source is refused with that error, so such an entry is open
+bool SlotRefused(const PackSlot &slot)
+{
+    return slot.state == SLOT_UNSUPPORTED && slot.status != ERR_RANGE;
+}
+
 bool SectorOrder(const PackSlot &left, const PackSlot &right)
 {
     return left.nativeSector < right.nativeSector;
@@ -555,13 +563,15 @@ struct EntryOrder {
 
 CacheGenerator::CacheGenerator(int encoder, uint16_t generator)
     : encoder_(encoder), generator_(generator), sources_(NULL), sourceCount_(0), sourceCapacity_(0), items_(NULL),
-      itemCount_(0), itemCapacity_(0), onlyCount_(0), lister_(NULL), skipped_(NULL), proceed_(NULL),
-      target_(TARGET_COMPLETE), reason_(""), cachePath_(NULL), temporaryPath_(NULL), file_(NULL), appendSector_(0),
-      clearCanonical_(false), rewriteSections_(false), staleSlots_(false), publish_(false), pendingCopies_(0),
+      itemCount_(0), itemCapacity_(0), onlyCount_(0), badReason_(""), leftOut_(NULL), leftOutCount_(0),
+      leftOutCapacity_(0), lister_(NULL), skipped_(NULL), proceed_(NULL), target_(TARGET_COMPLETE), reason_(""),
+      cachePath_(NULL), temporaryPath_(NULL), file_(NULL), appendSector_(0), clearCanonical_(false),
+      rewriteSections_(false), staleSlots_(false), publish_(false), keepAbsent_(false), pendingCopies_(0),
       prepared_(false), removeTemporary_(false), cacheUsable_(false), replaceCache_(false), copyStopped_(false),
       copiedBytes_(0), removedTemporary_(false), foreignPath_(NULL), pendingCount_(0), pendingBytes_(0), cursor_(0),
       pass_(GENERATE_COPY), copyFile_(NULL), copySections_(NULL), copySlots_(NULL), copySlotValid_(NULL)
 {
+    badSource_[0] = '\0';
     memset(&header_, 0, sizeof(header_));
     memset(&copyHeader_, 0, sizeof(copyHeader_));
 }
@@ -573,6 +583,7 @@ CacheGenerator::~CacheGenerator()
         free(sources_[i].fullPath);
     free(sources_);
     free(items_);
+    free(leftOut_);
     free(cachePath_);
     free(temporaryPath_);
     for (uint32_t i = 0; i < onlyCount_; i++)
@@ -628,6 +639,84 @@ bool CacheGenerator::AddItem(const GenerateItem &item)
     }
     items_[itemCount_++] = item;
     return true;
+}
+
+// An archive that only the file knows joins the plan before the source at place
+// - its items carry what identifies them, and no entry yet
+bool CacheGenerator::AddAbsent(const PackSection &section, const uint8_t *records, uint32_t place)
+{
+    GenerateSource source;
+    memset(&source, 0, sizeof(source));
+    strcpy(source.path, section.path);
+    source.kind = section.kind;
+    source.bytes = section.sourceBytes;
+    source.entries = section.sourceEntries;
+    source.directoryHash = section.sourceDirectoryHash;
+    source.itemCount = section.slotCount;
+    source.absent = true;
+    const uint32_t firstItem = place < sourceCount_ ? sources_[place].firstItem : itemCount_;
+    const uint32_t planned = itemCount_;
+    for (uint32_t i = 0; i < section.slotCount; i++) {
+        GenerateItem item;
+        memset(&item, 0, sizeof(item));
+        PackSlot slot;
+        if (ReadSlot(records + i * SLOT_BYTES, &slot) == OK) {
+            memcpy(item.slot.name, slot.name, sizeof(item.slot.name));
+            item.slot.sourceSector = slot.sourceSector;
+            item.slot.sourceSectors = slot.sourceSectors;
+        }
+        if (!AddItem(item))
+            return false;
+    }
+    if (!AddSource(source))
+        return false;
+    std::rotate(sources_ + place, sources_ + sourceCount_ - 1, sources_ + sourceCount_);
+    std::rotate(items_ + firstItem, items_ + planned, items_ + itemCount_);
+    uint32_t next = 0;
+    for (uint32_t i = 0; i < sourceCount_; i++) {
+        sources_[i].firstItem = next;
+        for (uint32_t end = next + sources_[i].itemCount; next < end; next++)
+            items_[next].source = i;
+    }
+    return true;
+}
+
+// Archives that are gone by name join the plan at their place in the file
+// - so the file matches the plan, both now and when the archive is back
+bool CacheGenerator::AdoptAbsent(const PackHeader &header, const uint8_t *tables)
+{
+    uint32_t place = 0;
+    for (uint32_t s = 0; s < header.sectionCount; s++) {
+        PackSection section;
+        if (ReadSection(tables + (size_t)header.sectionTableSector * SECTOR_BYTES + s * SECTION_BYTES, &section) != OK)
+            continue;
+        // Both lists have the same order, so the next source is the usual match
+        uint32_t found = place;
+        if (found >= sourceCount_ || strcmp(sources_[found].path, section.path) != 0)
+            for (found = 0; found < sourceCount_ && strcmp(sources_[found].path, section.path) != 0;)
+                found++;
+        if (found < sourceCount_) {
+            place = found + 1;
+            continue;
+        }
+        if (section.kind != SECTION_IMG || !Selected(section.path) ||
+            (uint64_t)section.firstSlot + section.slotCount > header.slotCount)
+            continue;
+        if (!AddAbsent(section, tables + (size_t)header.slotTableSector * SECTOR_BYTES + section.firstSlot * SLOT_BYTES,
+                       place))
+            return false;
+        place++;
+    }
+    return true;
+}
+
+// An item without an entry is converted
+// - one of an absent archive waits, and the file counts as finished without it
+void CacheGenerator::Reopen(GenerateItem *item) const
+{
+    bool absent = sources_[item->source].absent;
+    item->action = absent ? GENERATE_KEEP : GENERATE_CONVERT;
+    item->done = absent ? ITEM_DONE : ITEM_OPEN;
 }
 
 bool CacheGenerator::Plan(const char *gameDirectory)
@@ -726,6 +815,57 @@ bool CacheGenerator::Skip(const char *path, const char *reason)
     return true;
 }
 
+// Skips a source that is there, and remembers it for Open
+bool CacheGenerator::LeaveOut(const char *path, const char *reason, const char *detail)
+{
+    if (leftOutCount_ == leftOutCapacity_) {
+        uint32_t capacity = leftOutCapacity_ ? leftOutCapacity_ * 2 : 4;
+        LeftOutSource *grown = (LeftOutSource *)realloc(leftOut_, capacity * sizeof(LeftOutSource));
+        if (!grown)
+            return false;
+        leftOut_ = grown;
+        leftOutCapacity_ = capacity;
+    }
+    strcpy(leftOut_[leftOutCount_].path, path);
+    leftOut_[leftOutCount_++].reason = reason;
+    return Skip(path, detail);
+}
+
+// Names a left out source of which this maker's file holds a converted entry
+// - not OK: the file's content is unknown
+int CacheGenerator::FindLeftOut(const char *path)
+{
+    PackHeader header;
+    uint64_t bytes = 0;
+    const char *reason = NULL;
+    uint8_t *tables = NULL;
+    int status = ReadCache(path, &header, &bytes, &tables, &reason);
+    if (header.generator && header.generator != generator_)
+        status = OK;
+    else if (tables)
+        FindCopyEnd(path, header, tables, &bytes);
+    for (uint32_t s = 0; tables && header.generator == generator_ && s < header.sectionCount && !badSource_[0]; s++) {
+        PackSection section;
+        if (ReadSection(tables + (size_t)header.sectionTableSector * SECTOR_BYTES + s * SECTION_BYTES, &section) != OK ||
+            (uint64_t)section.firstSlot + section.slotCount > header.slotCount)
+            continue;
+        uint32_t left = 0;
+        while (left < leftOutCount_ && strcmp(leftOut_[left].path, section.path) != 0)
+            left++;
+        for (uint32_t i = 0; left < leftOutCount_ && i < section.slotCount && !badSource_[0]; i++) {
+            PackSlot slot;
+            if (ReadSlot(tables + (size_t)header.slotTableSector * SECTOR_BYTES + (section.firstSlot + i) * SLOT_BYTES,
+                         &slot) == OK &&
+                SlotUsable(slot) && SlotInFile(slot, bytes)) {
+                strcpy(badSource_, section.path);
+                badReason_ = leftOut_[left].reason;
+            }
+        }
+    }
+    free(tables);
+    return status;
+}
+
 bool CacheGenerator::AddImg(const char *normalizedPath, const char *fullPath, FILE *file)
 {
     bool selected = Selected(normalizedPath);
@@ -752,7 +892,7 @@ bool CacheGenerator::AddImg(const char *normalizedPath, const char *fullPath, FI
         // A failed read tells nothing about the archive, its content does
         bool readFailed = !sized || ferror(file) != 0;
         fclose(file);
-        return !readFailed && Skip(normalizedPath, "no whole VER2 directory");
+        return !readFailed && LeaveOut(normalizedPath, "incomplete", "no whole VER2 directory");
     }
     uint32_t directoryBytes = ImgDirectoryBytes(count);
     uint8_t *directory = (uint8_t *)malloc(directoryBytes);
@@ -764,9 +904,16 @@ bool CacheGenerator::AddImg(const char *normalizedPath, const char *fullPath, FI
     if (ok) {
         source.entries = count;
         source.directoryHash = Fnv1a64(FNV_OFFSET, directory, directoryBytes);
-        for (uint32_t i = 0; i < count; i++)
+        for (uint32_t i = 0; i < count; i++) {
+            // Whole sectors count: the game reads a last sector that is not full
+            if (entries[i].sectors && (uint64_t)entries[i].sector + entries[i].sectors > Sectors(source.bytes) &&
+                !badSource_[0]) {
+                strcpy(badSource_, normalizedPath);
+                badReason_ = "incomplete";
+            }
             if (IsTxdName(entries[i].name))
                 order[txds++] = i;
+        }
         EntryOrder compare = {entries};
         std::sort(order, order + txds, compare);
         source.firstItem = itemCount_;
@@ -812,21 +959,21 @@ bool CacheGenerator::AddLoose(const char *normalizedPath, const char *fullPath, 
         WIN32_FILE_ATTRIBUTE_DATA info;
         if (!GetFileAttributesExA(fullPath, GetFileExInfoStandard, &info) ||
             (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
-            return Skip(normalizedPath, "unreadable");
+            return LeaveOut(normalizedPath, "unreadable", "unreadable");
         if ((info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
             FILE *file = fopen(fullPath, "rb");
             bool sized = file && FileBytes(file, &bytes);
             if (file)
                 fclose(file);
             if (!sized)
-                return Skip(normalizedPath, "unreadable");
+                return LeaveOut(normalizedPath, "unreadable", "unreadable");
         } else {
             bytes = ((uint64_t)info.nFileSizeHigh << 32) | info.nFileSizeLow;
         }
 #else
         struct stat info;
         if (stat(fullPath, &info) != 0)
-            return Skip(normalizedPath, "unreadable");
+            return LeaveOut(normalizedPath, "unreadable", "unreadable");
         bytes = (uint64_t)info.st_size;
 #endif
     }
@@ -882,7 +1029,7 @@ bool CacheGenerator::LayoutMatches(const PackHeader &header, const uint8_t *tabl
 }
 
 // Keeps finished entries of the same identity
-// - unsupported entries stay unsupported
+// - refused entries stay unsupported
 // - loose entries also need the same source size
 void CacheGenerator::ClassifyAgainst(uint64_t fileBytes, const PackHeader &header, const uint8_t *tables)
 {
@@ -891,8 +1038,7 @@ void CacheGenerator::ClassifyAgainst(uint64_t fileBytes, const PackHeader &heade
         GenerateItem &item = items_[i];
         const GenerateSource &source = sources_[item.source];
         PackSlot slot;
-        item.action = GENERATE_CONVERT;
-        item.done = ITEM_OPEN;
+        Reopen(&item);
         if (ReadSlot(tables + (size_t)header.slotTableSector * SECTOR_BYTES + i * SLOT_BYTES, &slot) != OK) {
             staleSlots_ = true;
             continue;
@@ -910,7 +1056,7 @@ void CacheGenerator::ClassifyAgainst(uint64_t fileBytes, const PackHeader &heade
                         &section);
             same = same && section.sourceBytes == source.bytes;
         }
-        if (same && (usable || slot.state == SLOT_UNSUPPORTED)) {
+        if (same && (usable || SlotRefused(slot))) {
             item.slot = slot;
             item.action = GENERATE_KEEP;
             item.done = ITEM_DONE;
@@ -957,7 +1103,7 @@ int CacheGenerator::LoadCopySource(const char *path)
     for (uint32_t i = 0; i < copyHeader_.slotCount; i++) {
         PackSlot &slot = copySlots_[i];
         bool valid = ReadSlot(tables + (size_t)copyHeader_.slotTableSector * SECTOR_BYTES + i * SLOT_BYTES, &slot) == OK;
-        valid = valid && (slot.state == SLOT_UNSUPPORTED ||
+        valid = valid && (SlotRefused(slot) ||
                           (SlotUsable(slot) && slot.nativeSector >= copyHeader_.dataSector && SlotInFile(slot, bytes)));
         copySlotValid_[i] = valid ? 1 : 0;
     }
@@ -1077,6 +1223,21 @@ int CacheGenerator::Open(const char *cachePath, const char *temporaryPath, bool 
     else if (!cacheOwn)
         copyStopped_ = bytes < (uint64_t)header.dataSector * SECTOR_BYTES && !strcmp(reason, "truncated tables");
     copiedBytes_ = bytes;
+    // Another layout would drop the entries of a source that is only left out today
+    if (!badSource_[0] && leftOutCount_ &&
+        ((status = FindLeftOut(cachePath)) != OK || (status = FindLeftOut(temporaryPath)) != OK)) {
+        free(tables);
+        return status;
+    }
+    // Nothing is converted from an archive that has to be copied again
+    if (badSource_[0]) {
+        free(tables);
+        return ERR_INCOMPLETE;
+    }
+    if (keepAbsent_ && cacheOwn && tables && !AdoptAbsent(header, tables)) {
+        free(tables);
+        return ERR_MEMORY;
+    }
     bool rewrite = false;
     if (tables && LayoutMatches(header, tables, &rewrite)) {
         ClassifyAgainst(bytes, header, tables);
@@ -1137,6 +1298,10 @@ int CacheGenerator::Open(const char *cachePath, const char *temporaryPath, bool 
         reason_ = "temporary file unreadable";
         return status;
     }
+    if (keepAbsent_ && tables && !AdoptAbsent(header, tables)) {
+        free(tables);
+        return ERR_MEMORY;
+    }
     bool resumed = tables && LayoutMatches(header, tables, &rewrite);
     // Interrupted before the sources changed
     bool otherSources = publish_ && !readOnly && tables && !resumed;
@@ -1161,10 +1326,8 @@ int CacheGenerator::Open(const char *cachePath, const char *temporaryPath, bool 
     // Before the new file: without the old one its entries would be converted again
     if (cacheUsable_ && (status = LoadCopySource(cachePath)) != OK)
         return status;
-    for (uint32_t i = 0; !resumed && i < itemCount_; i++) {
-        items_[i].action = GENERATE_CONVERT;
-        items_[i].done = ITEM_OPEN;
-    }
+    for (uint32_t i = 0; !resumed && i < itemCount_; i++)
+        Reopen(&items_[i]);
     if (!readOnly && !resumed && (status = CreateNew()) != OK)
         return status;
     if (!readOnly && resumed && !(file_ = fopen(temporaryPath, "r+b")))
@@ -1172,13 +1335,17 @@ int CacheGenerator::Open(const char *cachePath, const char *temporaryPath, bool 
     pendingCount_ = 0;
     for (uint32_t i = 0; i < itemCount_; i++) {
         GenerateItem &item = items_[i];
-        if (item.action == GENERATE_KEEP)
+        const bool absent = sources_[item.source].absent;
+        if (item.action == GENERATE_KEEP && (!absent || item.slot.state != SLOT_EMPTY))
+            continue;
+        const PackSlot *copy = FindCopy(item);
+        if (!copy && absent)
             continue;
         pendingCount_++;
-        const PackSlot *copy = FindCopy(item);
         if (copy) {
             item.copy = *copy;
             item.action = GENERATE_COPY;
+            item.done = ITEM_OPEN;
             pendingCopies_++;
         } else {
             pendingBytes_ += (uint64_t)item.slot.sourceSectors * SECTOR_BYTES;
@@ -1276,10 +1443,9 @@ int CacheGenerator::Read(GenerateWork *work)
     }
     if (source.kind == SECTION_IMG) {
         uint64_t end = ((uint64_t)item.slot.sourceSector + item.slot.sourceSectors) * SECTOR_BYTES;
-        if (end > source.bytes) {
-            work->status = ERR_RANGE;
-            return OK;
-        }
+        // Says nothing about the entry, only that its archive is cut short
+        if (end > source.bytes)
+            return ERR_TRUNCATED;
         size_t bytes = (size_t)item.slot.sourceSectors * SECTOR_BYTES;
         uint8_t *data = work->input.Grow(bytes);
         if (bytes && !data)
@@ -1392,8 +1558,7 @@ int CacheGenerator::Commit(GenerateWork *work)
     if (status != OK)
         return status;
     if (work->status == STATUS_RETRY) {
-        item.action = GENERATE_CONVERT;
-        item.done = ITEM_OPEN;
+        Reopen(&item);
         pendingCopies_--;
         if ((!publish_ || pass_ == GENERATE_CONVERT) && cursor_ > work->index)
             cursor_ = work->index;
@@ -1505,7 +1670,7 @@ int CacheGenerator::Finish()
     bool finished = true, started = false;
     for (uint32_t i = 0; i < itemCount_; i++) {
         finished = finished && items_[i].done == ITEM_DONE;
-        started = started || items_[i].done == ITEM_DONE;
+        started = started || (items_[i].done == ITEM_DONE && items_[i].slot.state != SLOT_EMPTY);
     }
     if (file_) {
         if (rewriteSections_ && (finished || (publish_ && prepared_)) && target_ != TARGET_COMPLETE &&

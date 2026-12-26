@@ -766,6 +766,16 @@ bool ShowIncomplete(const char *path)
                                         "Press any button to start now", FOREIGN_MESSAGE_MS);
 }
 
+// A game file that has to be copied again; the cache keeps its entries
+bool ShowBadSource(const char *path, const char *reason)
+{
+    char line[128];
+    snprintf(line, sizeof(line), "%s is %s. Copy it again.", path, reason);
+    const char *lines[] = {line};
+    return PortProgressScreenShowNotice("Texture Cache Notice", lines, (int)(sizeof(lines) / sizeof(lines[0])),
+                                        "Press any button to start now", FOREIGN_MESSAGE_MS);
+}
+
 // Log a file that stays uncached, with a limit for folders full of them.
 void ReportSkippedSource(const char *path, const char *reason)
 {
@@ -846,6 +856,7 @@ PortTexCachePlanResult PortTexCachePlan()
     plan.SetSkipReport(ReportSkippedSource);
     plan.SetProceed(ProceedConverting);
     plan.SetPublishUnfinished(true);
+    plan.SetKeepAbsent(true);
     char detail[360];
     listArchiveOpen = R_SUCCEEDED(FSUSER_OpenArchive(&listArchive, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, "")));
     bool planned = plan.Plan(DATA_DIRECTORY);
@@ -861,6 +872,12 @@ PortTexCachePlanResult PortTexCachePlan()
     }
     int status = plan.Open(test ? TEST_CACHE_PATH : CACHE_PATH, test ? TEST_TEMPORARY_PATH : TEMPORARY_PATH);
     u64 planMs = openStart - planStart, openMs = osGetTime() - openStart;
+    if (status == TexCache::ERR_INCOMPLETE) {
+        snprintf(detail, sizeof(detail), "%s is %s; the cache stays as it is", plan.BadSource(),
+                 plan.BadSourceReason());
+        Report("texcache generate", detail);
+        return PORT_TEXCACHE_NEEDS_UI;
+    }
     if (status != TexCache::OK) {
         snprintf(detail, sizeof(detail), "cache not opened: %s; it stays as it is", TexCache::StatusText(status));
         Report("texcache generate", detail);
@@ -868,6 +885,11 @@ PortTexCachePlanResult PortTexCachePlan()
         generator = NULL;
         return PORT_TEXCACHE_DONE;
     }
+    for (uint32_t i = 0; i < plan.SourceCount(); i++)
+        if (plan.Source(i).absent) {
+            snprintf(detail, sizeof(detail), "%s is not usable at this launch; its entries stay in the cache", plan.Source(i).path);
+            PortDiagEvent("texcache source absent", detail);
+        }
     // This console completes its own file, so only another maker's needs a new copy
     if (plan.CopyStopped() && plan.Target() == TexCache::TARGET_FOREIGN)
         copiedBytes = plan.CopiedBytes();
@@ -912,11 +934,12 @@ bool PortTexCacheRun()
     TexCache::CacheGenerator &plan = *generator;
     char detail[360];
 
-    // Incomplete or unusable foreign cache: show modal notice and leave file untouched
-    if (plan.Target() == TexCache::TARGET_FOREIGN) {
+    // Incomplete game file, incomplete or unusable foreign cache: show modal notice and leave files untouched
+    if (plan.BadSource() || plan.Target() == TexCache::TARGET_FOREIGN) {
         PortProgressScreenBegin(true);
-        bool play = copiedBytes ? ShowIncomplete(PortTexCachePath())
-                                : ShowForeign(plan.ForeignPath(), plan.TargetReason());
+        bool play = plan.BadSource() ? ShowBadSource(plan.BadSource(), plan.BadSourceReason())
+                    : copiedBytes    ? ShowIncomplete(PortTexCachePath())
+                                     : ShowForeign(plan.ForeignPath(), plan.TargetReason());
         PortProgressScreenEnd();
         FinishPlan();
         if (!play)
