@@ -16,16 +16,17 @@
 #include "rhythm_hint_3ds.h"
 
 // End the game with a message that names a text file which ended before its last chunk.
-static void RequireTextRead(bool8 bRead, const char *pFilename)
+static bool8 RequireTextRead(bool8 bRead, const char *pFilename)
 {
     if (bRead)
-        return;
+        return true;
 
     char Text[256];
     snprintf(Text, sizeof(Text),
              "The game's text file %s is missing or incomplete.\n\nCheck the game's files (or copy them again).",
              pFilename);
     psFatalErrorMessage(Text);
+    return false;
 }
 #else
 #define RequireTextRead(bRead, pFilename) (bRead)
@@ -578,13 +579,13 @@ void CText::LoadMissionPackText()
         return;
     }
 
-    if (CFileMgr::Read(FileId, (char *)&TempUInt16, sizeof(UInt16)) != sizeof(UInt16))
+    if (!RequireTextRead(CFileMgr::Read(FileId, (char *)&TempUInt16, sizeof(UInt16)) == sizeof(UInt16), Filename))
     {
         bMissionTextIsLoaded = false;
         return;
     }
 
-    if (CFileMgr::Read(FileId, (char *)&TempUInt16, sizeof(UInt16)) != sizeof(UInt16))
+    if (!RequireTextRead(CFileMgr::Read(FileId, (char *)&TempUInt16, sizeof(UInt16)) == sizeof(UInt16), Filename))
     {
         bMissionTextIsLoaded = false;
         return;
@@ -594,7 +595,7 @@ void CText::LoadMissionPackText()
 
     while (!bReadKeyChunk || !bReadTextChunk)
     {
-        if (!ReadChunkHeader(&Head, FileId, &NumOfCharactersRead, false))
+        if (!RequireTextRead(ReadChunkHeader(&Head, FileId, &NumOfCharactersRead, false), Filename))
         {
             bMissionTextIsLoaded = false;
             return;
@@ -604,18 +605,18 @@ void CText::LoadMissionPackText()
         {
             if (strncmp(Head.Type, "TKEY", sizeof(Head.Type)) == 0)
             {
-                MissionTextKeyArray.Load(Head.Size, FileId, &NumOfCharactersRead, false);
+                RequireTextRead(MissionTextKeyArray.Load(Head.Size, FileId, &NumOfCharactersRead, false), Filename);
                 bReadKeyChunk = true;
             }
             else if (strncmp(Head.Type, "TDAT", sizeof(Head.Type)) == 0)
             {
-                MissionTextData.Load(Head.Size, FileId, &NumOfCharactersRead, false);
+                RequireTextRead(MissionTextData.Load(Head.Size, FileId, &NumOfCharactersRead, false), Filename);
                 bReadTextChunk = true;
             }
             else
             {
 #ifdef PLATFORM_3DS
-                if (CFileMgr::Seek(FileId, (Int32)Head.Size, SEEK_CUR))
+                if (!RequireTextRead(!CFileMgr::Seek(FileId, (Int32)Head.Size, SEEK_CUR), Filename))
                 {
                     bMissionTextIsLoaded = false;
                     return;
