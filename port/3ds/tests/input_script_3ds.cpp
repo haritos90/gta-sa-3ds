@@ -1488,6 +1488,15 @@ void CheckTouch()
     CHECK(Port3dsParseInputScript("0 touch 320 0\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 touch 0 240\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 touch 1 2 3\n", &script) == 1);
+
+    // Touches keep the pad input of the step before them, and nothing after a command
+    CHECK(Port3dsParseInputScript("0 touch 1 2\n10 R 5 6\n20 touch 1 2\n30 touch -\n40 snap a\n50 touch 1 2\n",
+                                  &script) == 0);
+    CHECK(Port3dsInputScriptHeld(script, 0).buttons == 0);
+    CHECK(Port3dsInputScriptHeld(script, 2).buttons == PORT3DS_BUTTON_R &&
+          Port3dsInputScriptHeld(script, 2).circleX == 5 && Port3dsInputScriptHeld(script, 2).circleY == 6);
+    CHECK(Port3dsInputScriptHeld(script, 3).buttons == PORT3DS_BUTTON_R);
+    CHECK(Port3dsInputScriptHeld(script, 4).buttons == 0 && Port3dsInputScriptHeld(script, 5).buttons == 0);
 }
 
 // Verify cannon aiming, driving, roadblock and tally command syntax.

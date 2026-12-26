@@ -8,6 +8,9 @@
 # alley and the lowrider of mission 19, which the mission's end sets free.
 # Snaps: bike.in and low.in show each vehicle in the Grove Street garage,
 # bike.shut and low.shut the closed door, both.back the two given back.
+# The respray runs with the free vehicle camera, whose tilt the visit must not
+# change: the second number of view in the player lines of spray.go and
+# spray.end, and in the view lines between them with mode=18, stays the same.
 # A build with GTASA_3DS_GARAGE_CHECK=ON logs each garage state change and, at
 # each snap, how many reach answers were compared and how many differ.
 0      name garages
@@ -44,7 +47,9 @@
 81000  X 0 0 0 -120
 85000  -
 # Respray
+85500  vehcam 1
 86000  vehicle admiral 2084,-1831 90
+88400  snap spray.go
 88600  drive 2057 -1831 5
 98000  halt
 100000 snap spray.in
@@ -52,6 +57,7 @@
 109000 X
 112000 -
 113000 snap spray.end
+113500 vehcam 0
 114000 Y
 114300 -
 # Mission 19 gives the lowrider and opens the mod garage: back into it

@@ -1,0 +1,48 @@
+# Test input script: a weapon tapped in the bottom-screen picker while the player aims.
+# Use: emulator-run.py --until-control --hold 60 --hold-until "clean exit"
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
+# The player carries a pistol (22), an M4 (31) and a sniper rifle (34).
+# Log: type in the weapon line of a snap is the weapon in his hands. Each aim has two snaps, the first as it
+# ends and the second later. The step lines of the taps before them show r1=255, the aim button held.
+# free: an aim with the pistol and a tap on the M4, taken as the aim ends, so 31 in both.
+# scope: the view of the sniper rifle and a tap on the pistol, so 34 and then 22.
+# lock: a lock on a pedestrian with the pistol and a tap on the sniper rifle, so 22 and then 34.
+0      name aimwpn
+5      endmission
+10     time 12:00
+20     weather 1
+30     traffic 0
+40     top2d 0
+50     bottom split
+300    warp 1700 -2494 270
+2800   weapon 34
+3500   weapon 31
+4200   weapon 22
+5200   snap start
+# Free aim with the pistol
+6000   R
+7000   touch 256 60              # weapon icon
+7100   touch -
+8000   touch 82 184              # M4
+8100   touch -
+9100   snap free.tapped          # lets go of the aim button
+10600  snap free.end
+# First person view of the sniper rifle
+11000  weapon 34
+12000  R
+13500  touch 256 60
+13600  touch -
+14500  touch 238 80              # pistol
+14600  touch -
+15600  snap scope.tapped
+17600  snap scope.end
+# Locked on by pistol, held until the test is cleared
+18000  locktest 0
+22000  touch 256 60
+22100  touch -
+23000  touch 238 184             # sniper rifle
+23100  touch -
+24100  snap lock.tapped
+24600  locktest clear
+26600  snap lock.end
+27000  quit

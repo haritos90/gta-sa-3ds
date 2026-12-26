@@ -12725,8 +12725,15 @@ void CCam::Process_FollowCar_SA(const CVector &ThisCamsTarget, float TargetOrien
         AlphaSpeed = 0.0f;
         Distance = 1000.0f;
 
+#ifdef PLATFORM_3DS
+        // The trail runs above the view by the camera's own tilt, so a view that is kept does not sink.
+        const float fTrailAlpha = bFreeView && TheCamera.m_bJustCameOutOfGarage ? Alpha + fCamAlpha : Alpha;
+        Front = CVector(-CMaths::Cos(Beta) * CMaths::Cos(fTrailAlpha), -CMaths::Sin(Beta) * CMaths::Cos(fTrailAlpha),
+                        CMaths::Sin(fTrailAlpha));
+#else
         Front = CVector(-CMaths::Cos(Beta) * CMaths::Cos(Alpha), -CMaths::Sin(Beta) * CMaths::Cos(Alpha),
                         CMaths::Sin(Alpha));
+#endif
 
         m_aTargetHistoryPos[0] = vecTargetCoords - fFollowDist * Front;
         m_nTargetHistoryTime[0] = CTimer::GetTimeInMilliseconds();

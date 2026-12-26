@@ -454,6 +454,7 @@ public:
 #ifdef PLATFORM_3DS
     static void PortQueueTouchWeaponCycle(int step);
     static void PortQueueTouchWeaponSlot(int slot);
+    static void PortDropTouchWeaponSlot();
     bool PortConsumeTouchWeaponSlot(int *outSlot);
 #endif
     Bool8 GetTarget();

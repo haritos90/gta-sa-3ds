@@ -1055,31 +1055,29 @@ void CPlayerPed::ProcessWeaponSwitch(CPad *pPad)
             !GetPlayerData()->m_bDontAllowWeaponChange && !GetPlayerData()->m_bInVehicleDontAllowWeaponChange)
         {
 #ifdef PLATFORM_3DS
+            // A slot chosen by touch waits until the first person view of a weapon ends.
+            const bool bFirstPersonAim = TheCamera.PlayerWeaponMode.Mode == CCam::MODE_M16_1STPERSON ||
+                                         TheCamera.PlayerWeaponMode.Mode == CCam::MODE_M16_1STPERSON_RUNABOUT ||
+                                         TheCamera.PlayerWeaponMode.Mode == CCam::MODE_SNIPER ||
+                                         TheCamera.PlayerWeaponMode.Mode == CCam::MODE_SNIPER_RUNABOUT ||
+                                         TheCamera.PlayerWeaponMode.Mode == CCam::MODE_ROCKETLAUNCHER ||
+                                         TheCamera.PlayerWeaponMode.Mode == CCam::MODE_ROCKETLAUNCHER_RUNABOUT ||
+                                         TheCamera.PlayerWeaponMode.Mode == CCam::MODE_ROCKETLAUNCHER_HS ||
+                                         TheCamera.PlayerWeaponMode.Mode == CCam::MODE_ROCKETLAUNCHER_RUNABOUT_HS ||
+                                         TheCamera.PlayerWeaponMode.Mode == CCam::MODE_CAMERA;
             int touchSlot = -1;
-            if (pPad->PortConsumeTouchWeaponSlot(&touchSlot))
+            if (!bFirstPersonAim && pPad->PortConsumeTouchWeaponSlot(&touchSlot))
             {
-                if (TheCamera.PlayerWeaponMode.Mode != CCam::MODE_M16_1STPERSON &&
-                    TheCamera.PlayerWeaponMode.Mode != CCam::MODE_M16_1STPERSON_RUNABOUT &&
-                    TheCamera.PlayerWeaponMode.Mode != CCam::MODE_SNIPER &&
-                    TheCamera.PlayerWeaponMode.Mode != CCam::MODE_SNIPER_RUNABOUT &&
-                    TheCamera.PlayerWeaponMode.Mode != CCam::MODE_ROCKETLAUNCHER &&
-                    TheCamera.PlayerWeaponMode.Mode != CCam::MODE_ROCKETLAUNCHER_RUNABOUT &&
-                    TheCamera.PlayerWeaponMode.Mode != CCam::MODE_ROCKETLAUNCHER_HS &&
-                    TheCamera.PlayerWeaponMode.Mode != CCam::MODE_ROCKETLAUNCHER_RUNABOUT_HS &&
-                    TheCamera.PlayerWeaponMode.Mode != CCam::MODE_CAMERA)
+                if (touchSlot == WEAPONSLOT_TYPE_UNARMED)
                 {
-                    if (touchSlot == WEAPONSLOT_TYPE_UNARMED)
-                    {
-                        GetPlayerData()->m_nChosenWeapon = WEAPONSLOT_TYPE_UNARMED;
-                    }
-                    else if (touchSlot > WEAPONSLOT_TYPE_UNARMED && touchSlot <= WEAPONSLOP_TYPE_DETONATOR &&
-                             m_WeaponSlots[touchSlot].m_eWeaponType != WEAPONTYPE_UNARMED &&
-                             m_WeaponSlots[touchSlot].HasWeaponAmmoToBeUsed() &&
-                             (!CGameLogic::IsCoopGameGoingOn() ||
-                              m_WeaponSlots[touchSlot].CanBeUsedFor2Player()))
-                    {
-                        GetPlayerData()->m_nChosenWeapon = touchSlot;
-                    }
+                    GetPlayerData()->m_nChosenWeapon = WEAPONSLOT_TYPE_UNARMED;
+                }
+                else if (touchSlot > WEAPONSLOT_TYPE_UNARMED && touchSlot <= WEAPONSLOP_TYPE_DETONATOR &&
+                         m_WeaponSlots[touchSlot].m_eWeaponType != WEAPONTYPE_UNARMED &&
+                         m_WeaponSlots[touchSlot].HasWeaponAmmoToBeUsed() &&
+                         (!CGameLogic::IsCoopGameGoingOn() || m_WeaponSlots[touchSlot].CanBeUsedFor2Player()))
+                {
+                    GetPlayerData()->m_nChosenWeapon = touchSlot;
                 }
             }
             else
