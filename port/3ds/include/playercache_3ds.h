@@ -11,8 +11,8 @@
 #define GTASA_3DS_PLAYERCACHE_DIR "sdmc:/3ds/gtasa/cache/player"
 // Files kept; a write past it drops the oldest
 #define GTASA_3DS_PLAYERCACHE_FILES 8
-// Raised whenever the builder's output changes
-#define GTASA_3DS_PLAYERCACHE_FORMAT 2
+// Raised whenever the builder's output changes, or stored outfits may hold a fault
+#define GTASA_3DS_PLAYERCACHE_FORMAT 3
 #define GTASA_3DS_PLAYERCACHE_TEXTURES 16
 // Fat and muscle ratio steps the build keeps
 #define GTASA_3DS_PLAYERCACHE_RATIO_STEPS 64.0f
