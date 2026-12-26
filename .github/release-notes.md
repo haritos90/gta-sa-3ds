@@ -1,7 +1,7 @@
 - New LIGHTING setting: PC or PS2 colors
 - Sky, shadows and cars look like on PC
 - Flames stay visible in thick smoke
-- Dances follow the music; map returns to CJ
+- Dance and lowrider follow the music
 - Letters and help boxes fit every language
 - Safer saves, low memory and closing
 - Model cache is rebuilt once while playing
