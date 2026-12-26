@@ -1,0 +1,629 @@
+#!/usr/bin/env python3
+
+import contextlib
+import io
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+# Worker processes import the converter's modules by name, so its folder stays on the path
+sys.path.insert(0, str(ROOT / "port" / "3ds" / "tools" / "ps2-world"))
+
+import convert
+import disc
+import models
+import textures
+
+VERSION = 0x1803FFFF
+SECTOR = 2048
+
+
+def chunk(kind, *parts):
+    data = b"".join(parts)
+    return struct.pack("<III", kind, len(data), VERSION) + data
+
+
+def struct_chunk(layout, *values):
+    return chunk(models.STRUCT, struct.pack(layout, *values))
+
+
+# A disc image
+
+
+def disc_record(name, sector, size, folder=False):
+    length = 33 + len(name) + (len(name) + 1) % 2
+    record = bytearray(length)
+    record[0] = length
+    struct.pack_into("<I", record, 2, sector)
+    struct.pack_into("<I", record, 10, size)
+    record[25] = 2 if folder else 0
+    record[32] = len(name)
+    record[33 : 33 + len(name)] = name
+    return bytes(record)
+
+
+def disc_image(files):
+    """Return an ISO 9660 image of files by path, with one directory sector for each folder."""
+    folders = {""}
+    for path in files:
+        parts = path.split("/")[:-1]
+        folders |= {"/".join(parts[: depth + 1]) for depth in range(len(parts))}
+    folders = sorted(folders)
+    sectors = {folder: 17 + number for number, folder in enumerate(folders)}
+    next_sector = 17 + len(folders)
+    records = {folder: disc_record(b"\0", 0, 0, True) + disc_record(b"\1", 0, 0, True) for folder in folders}
+    for folder in folders[1:]:
+        parent, _, name = folder.rpartition("/")
+        records[parent] += disc_record(name.encode(), sectors[folder], SECTOR, True)
+    body = b""
+    for path, data in files.items():
+        parent, _, name = path.rpartition("/")
+        records[parent] += disc_record(name.encode() + b";1", next_sector, len(data))
+        body += data.ljust((len(data) + SECTOR - 1) // SECTOR * SECTOR, b"\0")
+        next_sector += (len(data) + SECTOR - 1) // SECTOR
+    volume = bytearray(SECTOR)
+    volume[:6] = b"\1CD001"
+    root = disc_record(b"\0", sectors[""], SECTOR, True)
+    volume[156 : 156 + len(root)] = root
+    tables = b"".join(records[folder].ljust(SECTOR, b"\0") for folder in folders)
+    return bytes(16 * SECTOR) + bytes(volume) + tables + body
+
+
+def archive(entries):
+    with tempfile.TemporaryDirectory() as folder:
+        target = Path(folder) / "archive.img"
+        writer = disc.ArchiveWriter(target, len(entries))
+        for name, data in entries:
+            writer.add(name, data)
+        writer.close()
+        return target.read_bytes()
+
+
+# Pictures in the disc's form
+
+
+def upload(across, down, data):
+    registers = struct.pack("<6Q", 0, 0x51, down << 32 | across, 0x52, 0, 0x53)
+    return struct.pack("<4I", 3, 0x10000000, 0xE, 0) + registers + struct.pack("<4I", len(data) // 16, 0, 0, 0) + data
+
+
+def to_blocks(rows, width, height):
+    """Put a row-ordered picture into the disc's order."""
+    places = textures.block_order(width, height)(range(width * height))
+    out = bytearray(width * height)
+    for value, place in zip(rows, places):
+        out[place] = value
+    return bytes(out)
+
+
+def join_nibbles(values):
+    return bytes(values[i] | values[i + 1] << 4 for i in range(0, len(values), 2))
+
+
+def grey_palette(depth, alpha=lambda index: 128):
+    colours = [bytes((index, 255 - index, 7, alpha(index))) for index in range(1 << depth)]
+    if depth == 8:
+        colours = [colours[index & ~0x18 | (index & 8) << 1 | (index & 16) >> 1] for index in range(256)]
+    return b"".join(colours)
+
+
+def disc_texture(name, width, height, depth, levels, palette=b"", raster=0):
+    """Return a texture chunk; levels are (width, height, rows) as uploaded."""
+    data = b""
+    for across, down, rows in levels:
+        if depth == 32:
+            data += upload(across, down, rows)
+        else:
+            blocks = to_blocks(rows, across, down)
+            data += upload(across // 2, down // 2, join_nibbles(blocks) if depth == 4 else blocks)
+    colours = upload(8 if depth == 4 else 16, 2 if depth == 4 else 16, palette) if palette else b""
+    raster |= textures.RASTER_HAS_HEADERS | (textures.RASTER_MIPMAP if len(levels) > 1 else 0)
+    head = struct.pack("<4I", width, height, depth, raster) + bytes(32) + struct.pack("<4I", len(data), len(colours), 0, 0)
+    return chunk(
+        textures.NATIVE_TEXTURE,
+        chunk(models.STRUCT, textures.PLATFORM_PS2, struct.pack("<I", 0x1106)),
+        chunk(2, name.ljust(4 * (len(name) // 4 + 1), b"\0")),
+        chunk(2, bytes(4)),
+        chunk(models.STRUCT, chunk(models.STRUCT, head), chunk(models.STRUCT, data, colours)),
+        chunk(models.EXTENSION),
+    )
+
+
+def disc_dictionary(*members):
+    head = struct_chunk("<HH", len(members), 6)
+    return chunk(textures.DICTIONARY, head, *members, chunk(models.EXTENSION))
+
+
+class PcTexture:
+    """The fields and levels of one texture of a PC dictionary."""
+
+    def __init__(self, data):
+        fields = struct.unpack_from("<II32s32sIIHHBBBB", data, 0)
+        self.platform, self.filtering, name, _, self.raster, self.format = fields[:6]
+        self.width, self.height, self.depth, count, _, self.flags = fields[6:]
+        self.name = name.split(b"\0")[0]
+        size = 128 if self.raster & textures.RASTER_PALETTE_4 else 1024 if self.raster & textures.RASTER_PALETTE_8 else 0
+        self.palette = data[88 : 88 + size]
+        self.levels = []
+        offset = 88 + size
+        for _ in range(count):
+            length = struct.unpack_from("<I", data, offset)[0]
+            self.levels.append(data[offset + 4 : offset + 4 + length])
+            offset += 4 + length
+        assert offset == len(data)
+
+
+def pc_textures(data):
+    dictionary = models.parse_file(data, {textures.DICTIONARY, textures.NATIVE_TEXTURE})[0]
+    return [PcTexture(native.child(models.STRUCT).data) for native in dictionary.all(textures.NATIVE_TEXTURE)]
+
+
+# Models in the disc's form
+
+
+def unpack_command(slot, kind, count, data):
+    return struct.pack("<I", (0x60 | kind) << 24 | count << 16 | slot) + data.ljust((len(data) + 3) & ~3, b"\0")
+
+
+def batch(positions, skipped=(), texcoords=None, colours=None, normals=None, weights=None):
+    """Return the VIF commands of one batch of strip vertices."""
+    count = len(positions)
+    rows = [struct.pack("<3hH", *place, 0x8000 if i in skipped else 0) for i, place in enumerate(positions)]
+    out = unpack_command(models.SLOT_POSITION, 0xD, count, b"".join(rows))
+    if texcoords:
+        out += unpack_command(models.SLOT_TEXCOORD, 0x5, count, b"".join(struct.pack("<2h", *pair) for pair in texcoords))
+    if colours:
+        out += unpack_command(models.SLOT_COLOUR, 0xD, count, b"".join(struct.pack("<4H", *values) for values in colours))
+    if normals:
+        out += unpack_command(models.SLOT_NORMAL, 0xA, count, b"".join(struct.pack("<3b", *values) for values in normals))
+    if weights:
+        out += unpack_command(models.SLOT_WEIGHT, 0xC, count, b"".join(weights))
+    return out + struct.pack("<I", models.VIF_SET_COUNT << 24 | count)
+
+
+def native_mesh(*batches):
+    data = b"".join(batches)
+    data = data.ljust((len(data) + 15) & ~15, b"\0")
+    return struct.pack("<4I", 7 << 28 | len(data) // 16, 0, 0, 0) + data
+
+
+def disc_geometry(meshes, flags, extra=b""):
+    """Return a native geometry whose mesh i uses material i."""
+    native = chunk(models.STRUCT, struct.pack("<I", 4), *(struct.pack("<II", len(mesh), 0) + mesh for mesh in meshes))
+    mesh_list = struct.pack("<3I", 1, len(meshes), 0) + b"".join(struct.pack("<II", 0, i) for i in range(len(meshes)))
+    material = chunk(
+        models.MATERIAL,
+        struct_chunk("<7I", 0, 0xFFFFFFFF, 0, 1, 0, 0, 0),
+        chunk(
+            models.TEXTURE,
+            struct_chunk("<I", 0x12341106),
+            chunk(2, b"wall"),
+            chunk(2, bytes(4)),
+            chunk(models.EXTENSION, chunk(models.SKY_MIPMAP, bytes(4))),
+        ),
+        chunk(models.EXTENSION),
+    )
+    head = struct_chunk("<4I4f2I", models.FLAG_NATIVE | flags | 1 << 16, 9, 9, 1, 1.0, 2.0, 3.0, 4.0, 0, 0)
+    materials = chunk(models.MATERIAL_LIST, struct_chunk("<I", len(meshes)), material * len(meshes))
+    extension = chunk(models.EXTENSION, chunk(models.MESH_LIST, mesh_list), chunk(models.NATIVE_DATA, native), extra)
+    return chunk(models.GEOMETRY, head, materials, extension)
+
+
+def disc_model(geometry, pipeline=0, clump_extra=b""):
+    atomic_parts = chunk(models.RIGHT_TO_RENDER, struct.pack("<II", models.SKY_PIPELINE, pipeline))
+    return chunk(
+        models.CLUMP,
+        struct_chunk("<3I", 1, 0, 0),
+        chunk(models.GEOMETRY_LIST, struct_chunk("<I", 1), geometry),
+        chunk(models.ATOMIC, struct_chunk("<4I", 0, 0, 5, 0), chunk(models.EXTENSION, atomic_parts)),
+        chunk(models.EXTENSION, clump_extra),
+    )
+
+
+class PcGeometry:
+    """The arrays of the first geometry of a PC model."""
+
+    def __init__(self, data):
+        clump = models.parse_file(data)[0]
+        geometry = clump.child(models.GEOMETRY_LIST).child(models.GEOMETRY)
+        body = geometry.child(models.STRUCT).data
+        self.flags, triangles, count, _ = struct.unpack_from("<4I", body, 0)
+        offset = 16
+        if self.flags & models.FLAG_PRELIT:
+            self.colours = list(struct.iter_unpack("<4B", body[offset : offset + 4 * count]))
+            offset += 4 * count
+        self.texcoords = list(struct.iter_unpack("<2f", body[offset : offset + 8 * count]))
+        offset += 8 * count
+        rows = struct.iter_unpack("<4H", body[offset : offset + 8 * triangles])
+        self.triangles = [((a, b, c), material) for b, a, material, c in rows]
+        offset += 8 * triangles
+        self.sphere = struct.unpack_from("<4f", body, offset)
+        offset += 24
+        self.positions = list(struct.iter_unpack("<3f", body[offset : offset + 12 * count]))
+        offset += 12 * count
+        if self.flags & models.FLAG_NORMALS:
+            self.normals = list(struct.iter_unpack("<3f", body[offset : offset + 12 * count]))
+            offset += 12 * count
+        assert offset == len(body)
+        self.extension = geometry.child(models.EXTENSION)
+        self.materials = geometry.child(models.MATERIAL_LIST)
+        self.atomic = clump.child(models.ATOMIC).child(models.EXTENSION)
+        self.strips = []
+        mesh_list = self.extension.child(models.MESH_LIST).data
+        _, meshes, self.strip_total = struct.unpack_from("<3I", mesh_list, 0)
+        offset = 12
+        for _ in range(meshes):
+            length, material = struct.unpack_from("<II", mesh_list, offset)
+            self.strips.append((list(struct.unpack_from(f"<{length}I", mesh_list, offset + 8)), material))
+            offset += 8 + 4 * length
+
+    def strip_triangles(self):
+        """Return the triangles that the strips draw, turned as a strip turns them."""
+        out = []
+        for indices, material in self.strips:
+            for i in range(len(indices) - 2):
+                a, b, c = indices[i : i + 3]
+                if a != b and b != c and a != c:
+                    out.append(((b, a, c) if i & 1 else (a, b, c), material))
+        return out
+
+
+def turned(triangle):
+    """Return a triangle that starts at its smallest index and keeps its turning."""
+    first = triangle.index(min(triangle))
+    return triangle[first:] + triangle[:first]
+
+
+SQUARE = [(0, 0, 0), (1024, 0, 0), (0, 1024, 0), (1024, 1024, 0)]
+FLAT = [(0, 0), (4096, 0), (0, 4096), (4096, 4096)]
+
+
+class DiscTest(unittest.TestCase):
+    def test_image_lists_files_of_folders(self):
+        files = {"MODELS/A.IMG": b"first", "DATA/MAPS/B.IPL": b"x" * 3000, "TOP.TXT": b"top"}
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "disc.iso"
+            target.write_bytes(disc_image(files))
+            image = disc.DiscImage(target)
+            self.assertEqual({name: image.read(name) for name in image.files}, files)
+            self.assertEqual(image.read("data/maps/b.ipl"), files["DATA/MAPS/B.IPL"])
+            with self.assertRaises(disc.DiscError):
+                image.span("NONE")
+            image.close()
+
+    def test_file_without_volume_descriptor_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "disc.iso"
+            target.write_bytes(bytes(40000))
+            with self.assertRaises(disc.DiscError):
+                disc.DiscImage(target)
+
+    def test_archive_returns_what_was_written(self):
+        entries = [("a.dff", b"1" * 5000), ("b.txd", b"2"), ("empty.col", b"")]
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "archive.img"
+            target.write_bytes(bytes(SECTOR) + archive(entries))
+            source = disc.Archive(target, SECTOR)
+            self.assertEqual([entry[0] for entry in source.entries], [name for name, _ in entries])
+            for entry, (_, data) in zip(source.entries, entries):
+                self.assertEqual(source.read(entry).rstrip(b"\0"), data)
+            source.close()
+
+    def test_archive_checks_its_number_of_entries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            writer = disc.ArchiveWriter(Path(folder) / "archive.img", 2)
+            writer.add("a.dff", b"1")
+            with self.assertRaises(disc.DiscError):
+                writer.close()
+            with self.assertRaises(disc.DiscError):
+                writer.add("a" * 24, b"1")
+            writer.file.close()
+
+
+class TextureTest(unittest.TestCase):
+    def test_block_order_matches_the_graphics_memory(self):
+        # Bytes of a 16 x 4 column of 8-bit pixels, and words of an 8 x 2 column of 32-bit ones
+        first = [0, 4, 16, 20, 32, 36, 48, 52, 2, 6, 18, 22, 34, 38, 50, 54]
+        third = [33, 37, 49, 53, 1, 5, 17, 21, 35, 39, 51, 55, 3, 7, 19, 23]
+        words = [0, 1, 4, 5, 8, 9, 12, 13]
+        sent = bytes((i * 7 + i // 256) & 255 for i in range(256))
+        memory = bytearray(256)
+        for y in range(8):
+            for x in range(8):
+                word = y // 2 * 16 + words[x] + (y & 1) * 2
+                memory[word * 4 : word * 4 + 4] = sent[(y * 8 + x) * 4 : (y * 8 + x) * 4 + 4]
+        expected = bytearray()
+        for y in range(16):
+            column, row = divmod(y, 4)
+            for x in range(16):
+                place = (third if row >= 2 else first)[x ^ (column & 1) * 4] + (row & 1) * 8
+                expected.append(memory[column * 64 + place])
+        self.assertEqual(bytes(textures.block_order(16, 16)(sent)), bytes(expected))
+
+    def test_eight_bit_picture_keeps_indices_and_colours(self):
+        rows = bytes((x * 3 + y * 5) & 255 for y in range(16) for x in range(32))
+        data = disc_dictionary(disc_texture(b"wall", 32, 16, 8, [(32, 16, rows)], grey_palette(8)))
+        report = models.Report()
+        texture = pc_textures(textures.convert_dictionary(data, report))[0]
+        self.assertEqual((texture.name, texture.width, texture.height, texture.depth), (b"wall", 32, 16, 8))
+        self.assertEqual((texture.platform, texture.filtering, texture.flags), (9, 0x1106, 0))
+        self.assertEqual(texture.raster, textures.RASTER_888 | textures.RASTER_PALETTE_8)
+        self.assertEqual(texture.levels, [rows])
+        self.assertEqual(texture.palette, b"".join(bytes((i, 255 - i, 7, 255)) for i in range(256)))
+        self.assertEqual(report.counts["textures of 8 bits"], 1)
+
+    def test_four_bit_picture_is_packed_low_pixel_first(self):
+        rows = bytes((x + y) & 15 for y in range(16) for x in range(16))
+        data = disc_dictionary(disc_texture(b"wall", 16, 16, 4, [(16, 16, rows)], grey_palette(4)))
+        texture = pc_textures(textures.convert_dictionary(data, models.Report()))[0]
+        self.assertEqual(texture.raster, textures.RASTER_888 | textures.RASTER_PALETTE_4)
+        self.assertEqual(texture.levels, [join_nibbles(rows)])
+        self.assertEqual(texture.palette[:8], bytes((0, 255, 7, 255, 1, 254, 7, 255)))
+        self.assertEqual(texture.palette[64:], bytes(64))
+
+    def test_padded_picture_loses_its_padding(self):
+        rows = bytes(x if x < 16 else 9 for y in range(16) for x in range(32))
+        data = disc_dictionary(disc_texture(b"thin", 16, 8, 4, [(32, 16, rows)], grey_palette(4)))
+        texture = pc_textures(textures.convert_dictionary(data, models.Report()))[0]
+        self.assertEqual(texture.levels, [join_nibbles(bytes(range(16)) * 8)])
+
+    def test_alpha_counts_only_when_a_pixel_uses_it(self):
+        palette = grey_palette(4, lambda index: 64 if index == 5 else 128)
+        without = bytes(256)
+        with_alpha = bytes([5]) + bytes(255)
+        data = disc_dictionary(
+            disc_texture(b"a", 16, 16, 4, [(16, 16, without)], palette),
+            disc_texture(b"b", 16, 16, 4, [(16, 16, with_alpha)], palette),
+        )
+        first, second = pc_textures(textures.convert_dictionary(data, models.Report()))
+        self.assertEqual((first.flags, first.format), (0, textures.D3D_X8R8G8B8))
+        self.assertEqual((second.flags, second.format), (1, textures.D3D_A8R8G8B8))
+        self.assertEqual(second.palette[5 * 4 + 3], 128)
+
+    def test_levels_of_the_disc_are_kept(self):
+        levels = [(32, 32, bytes([1]) * 1024), (16, 16, bytes([2]) * 256)]
+        data = disc_dictionary(disc_texture(b"wall", 32, 32, 8, levels, grey_palette(8)))
+        texture = pc_textures(textures.convert_dictionary(data, models.Report()))[0]
+        self.assertTrue(texture.raster & textures.RASTER_MIPMAP)
+        self.assertEqual(texture.levels, [rows for _, _, rows in levels])
+
+    def test_true_colours_swap_red_and_blue(self):
+        rows = bytes((1, 2, 3, 128)) * 64
+        data = disc_dictionary(disc_texture(b"sign", 8, 8, 32, [(8, 8, rows)]))
+        texture = pc_textures(textures.convert_dictionary(data, models.Report()))[0]
+        self.assertEqual((texture.depth, texture.raster), (32, textures.RASTER_888))
+        self.assertEqual(texture.levels, [bytes((3, 2, 1, 255)) * 64])
+
+    def test_plain_dictionary_has_no_palette_and_one_level(self):
+        levels = [(32, 32, bytes([1]) * 1024), (16, 16, bytes([2]) * 256)]
+        data = disc_dictionary(disc_texture(b"wall", 32, 32, 8, levels, grey_palette(8)))
+        texture = pc_textures(textures.convert_dictionary(data, models.Report(), True))[0]
+        self.assertEqual((texture.depth, texture.palette), (32, b""))
+        self.assertEqual(texture.levels, [bytes((7, 254, 1, 255)) * 1024])
+
+    def test_unknown_forms_are_refused(self):
+        with self.assertRaises(textures.TextureError):
+            textures.convert_dictionary(chunk(models.CLUMP), models.Report())
+        short = disc_texture(b"wall", 64, 64, 8, [(16, 16, bytes(256))], grey_palette(8))
+        with self.assertRaises(textures.TextureError):
+            textures.convert_dictionary(disc_dictionary(short), models.Report())
+
+
+class ModelTest(unittest.TestCase):
+    def convert(self, *arguments, **options):
+        self.report = models.Report()
+        return PcGeometry(models.convert_model(disc_model(*arguments, **options), self.report))
+
+    def test_strip_becomes_triangles_of_one_side(self):
+        mesh = native_mesh(batch(SQUARE, (0, 1), FLAT))
+        geometry = self.convert(disc_geometry([mesh], models.FLAG_POSITIONS | models.FLAG_TEXTURED | models.FLAG_STRIP))
+        self.assertEqual(geometry.positions, [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0)])
+        self.assertEqual(geometry.texcoords, [(0, 0), (1, 0), (0, 1), (1, 1)])
+        self.assertEqual([triangle for triangle, _ in geometry.triangles], [(0, 1, 2), (2, 1, 3)])
+        self.assertEqual(geometry.sphere, (1, 2, 3, 4))
+        self.assertFalse(geometry.flags & models.FLAG_NATIVE)
+        self.assertIsNone(geometry.extension.child(models.NATIVE_DATA))
+
+    def test_building_positions_have_coarser_steps(self):
+        mesh = native_mesh(batch(SQUARE, (0, 1), FLAT))
+        geometry = self.convert(disc_geometry([mesh], models.FLAG_TEXTURED), models.SKY_BUILDING_PIPES[0])
+        self.assertEqual(geometry.positions[1], (8, 0, 0))
+
+    def test_strips_draw_the_listed_triangles(self):
+        far = [(x + 4096, y, z) for x, y, z in SQUARE]
+        higher = [(x, y, 512) for x, y, _ in SQUARE] + [(0, 2048, 512)]
+        first = native_mesh(batch(SQUARE, (0, 1), FLAT), batch(far, (0, 1), FLAT))
+        # Leaving out triangle 3 starts a run at an odd place
+        second = native_mesh(batch(higher, (0, 1, 3), FLAT + [(0, 8192)]))
+        geometry = self.convert(disc_geometry([first, second], models.FLAG_TEXTURED))
+        self.assertEqual(len(geometry.triangles), 6)
+        listed = sorted((turned(triangle), material) for triangle, material in geometry.triangles)
+        drawn = sorted((turned(triangle), material) for triangle, material in geometry.strip_triangles())
+        self.assertEqual(drawn, listed)
+        self.assertEqual({material for _, material in listed}, {0, 1})
+        self.assertEqual(geometry.strip_total, sum(len(indices) for indices, _ in geometry.strips))
+
+    def test_run_that_starts_at_an_odd_place_keeps_its_side(self):
+        mesh = native_mesh(batch(SQUARE, (0, 1, 2), FLAT))
+        geometry = self.convert(disc_geometry([mesh], models.FLAG_TEXTURED))
+        self.assertEqual([triangle for triangle, _ in geometry.triangles], [(2, 1, 3)])
+        self.assertEqual([turned(t) for t, _ in geometry.strip_triangles()], [turned((2, 1, 3))])
+
+    def test_equal_vertices_of_batches_are_joined(self):
+        mesh = native_mesh(batch(SQUARE, (0, 1), FLAT), batch(SQUARE[2:] + SQUARE[:2], (0, 1), FLAT[2:] + FLAT[:2]))
+        geometry = self.convert(disc_geometry([mesh], models.FLAG_TEXTURED))
+        self.assertEqual(len(geometry.positions), 4)
+        self.assertEqual(self.report.counts["vertices"], 4)
+
+    def test_day_and_night_colours_are_separated(self):
+        colours = [(day | night << 8,) * 3 + (0x8080,) for day, night in ((1, 11), (2, 12), (3, 13), (4, 14))]
+        mesh = native_mesh(batch(SQUARE, (0, 1), FLAT, colours))
+        night = chunk(models.NIGHT_COLOURS, struct.pack("<I", 1))
+        geometry = self.convert(disc_geometry([mesh], models.FLAG_TEXTURED | models.FLAG_PRELIT, night))
+        self.assertEqual([values[0] for values in geometry.colours], [1, 2, 3, 4])
+        stored = geometry.extension.child(models.NIGHT_COLOURS).data
+        self.assertEqual(list(stored[4::4]), [11, 12, 13, 14])
+
+    def test_normals_are_made_unit_long(self):
+        mesh = native_mesh(batch(SQUARE, (0, 1), FLAT, normals=[(0, 0, 127), (0, 0, -127), (127, 0, 0), (0, 64, 0)]))
+        geometry = self.convert(disc_geometry([mesh], models.FLAG_TEXTURED | models.FLAG_NORMALS))
+        self.assertEqual(geometry.normals, [(0, 0, 1), (0, 0, -1), (1, 0, 0), (0, 1, 0)])
+
+    def test_announced_normals_that_are_absent_are_dropped(self):
+        mesh = native_mesh(batch(SQUARE, (0, 1), FLAT))
+        geometry = self.convert(disc_geometry([mesh], models.FLAG_TEXTURED | models.FLAG_NORMALS))
+        self.assertFalse(geometry.flags & models.FLAG_NORMALS)
+        self.assertEqual(self.report.counts["geometries without the normals they announce"], 1)
+
+    def test_skin_gets_bones_and_weights_per_vertex(self):
+        def weight(value, bone):
+            bits = struct.unpack("<I", struct.pack("<f", value))[0] & ~0x3FF
+            return struct.pack("<I", bits | (bone + 1) * 4)
+
+        rows = [weight(0.75, 1) + weight(0.25, 0) + bytes(8) for _ in SQUARE]
+        matrices = struct.pack("<16f", *range(16)) * 2
+        skin = chunk(models.SKIN, chunk(models.STRUCT, struct.pack("<I4B", 4, 2, 2, 2, 0) + b"\0\1" + matrices))
+        mesh = native_mesh(batch(SQUARE, (0, 1), FLAT, weights=rows))
+        geometry = self.convert(disc_geometry([mesh], models.FLAG_TEXTURED, skin))
+        data = geometry.extension.child(models.SKIN).data
+        self.assertEqual(data[:6], bytes((2, 2, 2, 0, 0, 1)))
+        self.assertEqual(data[6:22], bytes((1, 0, 0, 0)) * 4)
+        first, second, third, fourth = struct.unpack_from("<4f", data, 22)
+        self.assertAlmostEqual(first, 0.75, 3)
+        self.assertAlmostEqual(first + second, 1, 6)
+        self.assertEqual((third, fourth), (0, 0))
+        self.assertEqual(data[22 + 64 : 22 + 64 + len(matrices)], matrices)
+        marks = [struct.unpack("<II", mark.data) for mark in geometry.atomic.all(models.RIGHT_TO_RENDER)]
+        self.assertEqual(marks, [(models.SKIN, 1)])
+
+    def test_reflective_map_model_is_marked_and_a_vehicle_is_not(self):
+        geometry = disc_geometry([native_mesh(batch(SQUARE, (0, 1), FLAT))], models.FLAG_TEXTURED)
+        part = self.convert(geometry, models.SKY_REFLECTIVE_PIPE)
+        self.assertEqual(part.atomic.child(models.PIPELINE_ID).data, struct.pack("<I", models.PC_REFLECTIVE_PIPE))
+        vehicle = self.convert(geometry, models.SKY_REFLECTIVE_PIPE, chunk(models.COLLISION, bytes(4)))
+        self.assertIsNone(vehicle.atomic.child(models.PIPELINE_ID))
+        self.assertIsNone(vehicle.atomic.child(models.RIGHT_TO_RENDER))
+
+    def test_texture_reference_loses_the_disc_values(self):
+        geometry = self.convert(disc_geometry([native_mesh(batch(SQUARE, (0, 1), FLAT))], models.FLAG_TEXTURED))
+        texture = geometry.materials.child(models.MATERIAL).child(models.TEXTURE)
+        self.assertEqual(texture.child(models.STRUCT).data, struct.pack("<I", 0x1106))
+        self.assertEqual(texture.child(models.EXTENSION).children, [])
+
+    def test_leftovers_after_the_model_are_ignored(self):
+        data = disc_model(disc_geometry([native_mesh(batch(SQUARE, (0, 1), FLAT))], models.FLAG_TEXTURED))
+        clean = models.convert_model(data, models.Report())
+        self.assertEqual(models.convert_model(data + b"leftover of another file", models.Report()), clean)
+
+    def test_unknown_models_are_refused(self):
+        for data in (chunk(textures.DICTIONARY), disc_model(disc_geometry([struct.pack("<4I", 5 << 28, 0, 0, 0)], 0))):
+            with self.assertRaises(models.ModelError):
+                models.convert_model(data, models.Report())
+
+
+class ConvertTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.work = Path(self.folder.name)
+        self.game = self.work / "pc"
+        self.model = disc_model(disc_geometry([native_mesh(batch(SQUARE, (0, 1), FLAT))], models.FLAG_TEXTURED))
+        self.dictionary = disc_dictionary(disc_texture(b"wall", 16, 16, 4, [(16, 16, bytes(256))], grey_palette(4)))
+
+    def build(self, world, *options):
+        files = {
+            "MODELS/GTA3.IMG": archive(world),
+            "MODELS/GTA_INT.IMG": archive([]),
+            "MODELS/CUTSCENE.IMG": archive([]),
+            "MODELS/PLAYER.IMG": archive([("shirt.dff", b"plain model"), ("shirt.txd", self.dictionary)]),
+            "MODELS/GENERIC/VEHICLE.TXD": self.dictionary,
+            "DATA/MAPS/TOWN.IDE": b"disc objects",
+            "DATA/MAPS/AUDIOZON.IPL": b"disc zones",
+            "DATA/POPCYCLE.DAT": b"disc people",
+        }
+        (self.work / "disc.iso").write_bytes(disc_image(files))
+        pc = {
+            "models/gta3.img": b"pc",
+            "models/gta_int.img": b"pc",
+            "models/cutscene.img": b"pc",
+            "models/player.img": b"pc",
+            "models/generic/vehicle.txd": b"pc",
+            "data/maps/Town.ide": b"pc objects",
+            "data/maps/Audiozon.ipl": b"pc zones",
+            "data/maps/old.ide": b"pc leftovers",
+            "data/popcycle.dat": b"pc people",
+            "data/main.jpb": b"backup",
+            "text/american.gxt": b"pc text",
+            "stream.ini": b"pc stream",
+        }
+        for name, data in pc.items():
+            target = self.game / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        arguments = ["--disc", self.work / "disc.iso", "--game", self.game, "--output", self.work / "out", "--jobs", "1"]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = convert.main([str(value) for value in (*arguments, *options)])
+        return status, out.getvalue()
+
+    def test_world_comes_from_the_disc_and_the_rest_from_the_pc(self):
+        status, _ = self.build([("wall.dff", self.model), ("wall.txd", self.dictionary), ("town.col", b"boxes")])
+        self.assertEqual(status, 0)
+        out = self.work / "out"
+        self.assertEqual((out / "data/maps/Town.ide").read_bytes(), b"disc objects")
+        self.assertEqual((out / "data/maps/Audiozon.ipl").read_bytes(), b"pc zones")
+        self.assertEqual((out / "data/popcycle.dat").read_bytes(), b"pc people")
+        self.assertEqual((out / "stream.ini").read_bytes(), b"pc stream")
+        self.assertFalse((out / "data/maps/old.ide").exists())
+        self.assertFalse((out / "data/main.jpb").exists())
+        source = disc.Archive(out / "models/gta3.img")
+        entries = {entry[0]: source.read(entry) for entry in source.entries}
+        self.assertEqual(entries["town.col"].rstrip(b"\0"), b"boxes")
+        self.assertEqual(len(PcGeometry(entries["wall.dff"]).triangles), 2)
+        self.assertEqual(pc_textures(entries["wall.txd"])[0].depth, 4)
+        source.close()
+
+    def test_the_players_clothes_get_true_colours_and_keep_their_models(self):
+        self.build([])
+        source = disc.Archive(self.work / "out/models/player.img")
+        shirt, picture = (source.read(entry) for entry in source.entries)
+        self.assertEqual(shirt.rstrip(b"\0"), b"plain model")
+        self.assertEqual(pc_textures(picture)[0].depth, 32)
+        source.close()
+        vehicle = (self.work / "out/models/generic/vehicle.txd").read_bytes()
+        self.assertEqual(pc_textures(vehicle)[0].depth, 32)
+
+    def test_manifest_names_origin_and_size_of_each_file(self):
+        self.build([], "--link")
+        rows = [line.split("\t") for line in (self.work / "out-manifest.tsv").read_text().splitlines()]
+        origins = {name: (origin, int(size)) for origin, size, name in rows}
+        self.assertEqual(origins["data/maps/Town.ide"], ("disc", 12))
+        self.assertEqual(origins["data/popcycle.dat"], ("pc", 9))
+        self.assertEqual(origins["models/gta3.img"][0], "converted")
+        out = self.work / "out"
+        written = {path.relative_to(out).as_posix() for path in out.rglob("*") if path.is_file()}
+        self.assertEqual(set(origins), written)
+        self.assertTrue((out / "data/popcycle.dat").is_symlink())
+
+    def test_entry_that_fails_is_left_out_and_reported(self):
+        status, out = self.build([("bad.dff", b"no model"), ("wall.dff", self.model)])
+        self.assertEqual(status, 1)
+        self.assertIn("left out: models/gta3.img/bad.dff", out)
+        report = json.loads((self.work / "out-report.json").read_text())
+        self.assertEqual(list(report["failures"]["models/gta3.img"]), ["bad.dff"])
+        source = disc.Archive(self.work / "out/models/gta3.img")
+        self.assertEqual([entry[0] for entry in source.entries], ["wall.dff"])
+        source.close()
+
+    def test_present_output_is_not_touched(self):
+        (self.work / "out").mkdir()
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.build([])
+
+
+if __name__ == "__main__":
+    unittest.main()
