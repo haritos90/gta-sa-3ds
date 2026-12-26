@@ -15,7 +15,7 @@
 #define GTASA_3DS_STATIC_IMAGE_BUDGET (12 * 1024 * 1024)
 #define GTASA_3DS_MAIN_STACK_SIZE (256 * 1024)
 #define GTASA_3DS_HEAP_BUDGET (48 * 1024 * 1024)
-// Unclaimed sbrk headroom below which heap protection pauses capture and trims.
+// Unclaimed sbrk headroom below which the guard trims and may pause capture.
 #define GTASA_3DS_HEAP_HEADROOM_LOW (3u * 1024u * 1024u)
 // Unclaimed sbrk headroom required to resume geometry cache capture after pressure.
 #define GTASA_3DS_HEAP_HEADROOM_RESUME (4u * 1024u * 1024u)
@@ -177,6 +177,7 @@ size_t PortMemoryHeapUnclaimed();
 bool PortMemoryHeapTrim();
 // Trim heap and evict LRU models below low sbrk headroom; returns true if recovery ran:
 // - with enough bytes free inside the arena, only a missing large block starts an eviction
+// - capture pauses while neither the headroom nor the arena has room, and resumes with either
 bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(void *),
                                    bool (*releaseDeferred)(void *), void *user);
 // Reclaim pending deferred GPU releases between frames; returns false if none pending.

@@ -809,17 +809,17 @@ void TestHeapHeadroomRecovery()
     CHECK(PortMemoryRecoverHeapHeadroom(NULL, NULL, NULL, NULL));
     CHECK(sim.trims == 1u && sim.evicts == 0u && sim.flushes == 0u);
 
-    // Ample internal free arena chunks suppress LRU evictions even below low sbrk headroom.
+    // Ample internal free arena chunks suppress LRU evictions and the pause below low sbrk headroom.
     memset(&sim, 0, sizeof(sim));
     sim.unclaimed = 1024u * 1024u;
     sim.evictBudget = 32u;
     fakeMallinfoFordblks = 5u * 1024u * 1024u;
     paused = false;
     CHECK(!PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
-    CHECK(paused && sim.trims == 1u && sim.evicts == 0u && sim.flushes == 0u);
+    CHECK(!paused && sim.trims == 1u && sim.evicts == 0u && sim.flushes == 0u);
     fakeMallinfoFordblks = 15u * 1024u * 1024u;
     CHECK(!PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
-    CHECK(paused && sim.trims == 2u && sim.evicts == 0u && sim.flushes == 0u);
+    CHECK(!paused && sim.trims == 2u && sim.evicts == 0u && sim.flushes == 0u);
     fakeMallinfoFordblks = 12345;
 
     // The same amount of free memory without one large block starts batches that end with the block.
@@ -913,6 +913,53 @@ void TestHeapHeadroomRecovery()
     PortMemorySetHostHeapUnclaimed(NULL);
     PortMemorySetHostHeapTrim(NULL);
     activeHeapSim = NULL;
+}
+
+// One guard pass over a heap whose top never moves, in which no file can be freed
+bool PausedAfterPass(bool paused, size_t unclaimed, size_t freeInside, size_t largestBlock)
+{
+    HeapRecoverySim sim;
+    memset(&sim, 0, sizeof(sim));
+    sim.unclaimed = unclaimed;
+    activeHeapSim = &sim;
+    fakeMallinfoFordblks = freeInside;
+    hostMallocLimit = largestBlock;
+    PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim);
+    CHECK(sim.unclaimed == unclaimed);
+    hostMallocLimit = SIZE_MAX;
+    fakeMallinfoFordblks = 12345;
+    activeHeapSim = NULL;
+    return paused;
+}
+
+// A block in use near the heap's top must not keep geometry capture off for the session.
+void TestCapturePauseWithPinnedTop()
+{
+    const size_t MIB = 1024u * 1024u;
+    const size_t block = GTASA_3DS_HEAP_LARGE_BLOCK;
+    PortMemorySetHostHeapUnclaimed(FakeHeapUnclaimed);
+    PortMemorySetHostHeapTrim(FakeHeapTrim);
+
+    // Both below the low headroom and in the range up to the resume headroom
+    const size_t tops[] = {MIB, GTASA_3DS_HEAP_HEADROOM_LOW - 1u, GTASA_3DS_HEAP_HEADROOM_LOW,
+                           GTASA_3DS_HEAP_HEADROOM_RESUME - 1u};
+    for (size_t top : tops) {
+        // Short of bytes, or of one large block, capture stays off
+        CHECK(PausedAfterPass(true, top, 5u * MIB - 1u, SIZE_MAX));
+        CHECK(PausedAfterPass(true, top, 5u * MIB, block - 1u));
+        CHECK(PausedAfterPass(true, top, 20u * MIB, block - 1u));
+        // With both it resumes, and does not pause again
+        CHECK(!PausedAfterPass(true, top, 5u * MIB, block));
+        CHECK(!PausedAfterPass(false, top, 5u * MIB, block));
+    }
+
+    // Without room inside, a running capture pauses below the low headroom and not above it
+    CHECK(PausedAfterPass(false, GTASA_3DS_HEAP_HEADROOM_LOW - 1u, 5u * MIB - 1u, SIZE_MAX));
+    CHECK(PausedAfterPass(false, GTASA_3DS_HEAP_HEADROOM_LOW - 1u, 5u * MIB, block - 1u));
+    CHECK(!PausedAfterPass(false, GTASA_3DS_HEAP_HEADROOM_LOW, 0u, block - 1u));
+
+    PortMemorySetHostHeapUnclaimed(NULL);
+    PortMemorySetHostHeapTrim(NULL);
 }
 
 // The heap line names the largest block, and measuring it leaves no trace
@@ -1315,6 +1362,7 @@ int main()
     TestLinearRoom();
     TestLinearFragmentationRecovery();
     TestHeapHeadroomRecovery();
+    TestCapturePauseWithPinnedTop();
     TestAllocator();
     TestReallocMagicAndMemalignPadding();
     TestNewlibFreeR();

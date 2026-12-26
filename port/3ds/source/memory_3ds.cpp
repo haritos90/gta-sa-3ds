@@ -1234,6 +1234,13 @@ void ResetHeapCooldowns()
     heapPiecesNextCooldown = HEAP_RECOVER_COOLDOWN_CHECKS;
 }
 
+// Free bytes below the heap's top are of use while they hold one large block:
+// - a geometry capture has fixed buffers and borrows one such block for a larger model
+bool HeapHasRoomInside(const struct mallinfo &info)
+{
+    return info.fordblks >= HEAP_RECOVER_INTERNAL_FREE_MIN && HeapHasBlock(GTASA_3DS_HEAP_LARGE_BLOCK);
+}
+
 }  // namespace
 
 void PortMemoryLinearShortfall(size_t bytes)
@@ -1396,21 +1403,25 @@ bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(vo
     }
     if (unclaimed >= GTASA_3DS_HEAP_HEADROOM_LOW) {
         ResetHeapCooldowns();
+        // A block in use near the top can hold it in this range for good.
+        if (capturePausedInOut && *capturePausedInOut && HeapHasRoomInside(mallinfo()))
+            *capturePausedInOut = false;
         return false;
     }
 
+    const bool trimmed = PortMemoryHeapTrim() && PortMemoryHeapUnclaimed() >= GTASA_3DS_HEAP_HEADROOM_LOW;
+    struct mallinfo beforeInfo = mallinfo();
+    const bool roomInside = HeapHasRoomInside(beforeInfo);
     if (capturePausedInOut)
-        *capturePausedInOut = true;
-
-    if (PortMemoryHeapTrim() && PortMemoryHeapUnclaimed() >= GTASA_3DS_HEAP_HEADROOM_LOW) {
+        *capturePausedInOut = !roomInside;
+    if (trimmed) {
         ResetHeapCooldowns();
         return true;
     }
 
-    struct mallinfo beforeInfo = mallinfo();
     // Enough bytes are free, so only one block of a useful size can be missing.
     const bool inPieces = beforeInfo.fordblks >= HEAP_RECOVER_INTERNAL_FREE_MIN;
-    if (inPieces && HeapHasBlock(GTASA_3DS_HEAP_LARGE_BLOCK)) {
+    if (roomInside) {
         heapPiecesCooldown = 0u;
         heapPiecesNextCooldown = HEAP_RECOVER_COOLDOWN_CHECKS;
         return false;
