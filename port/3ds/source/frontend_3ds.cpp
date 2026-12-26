@@ -1230,18 +1230,19 @@ static void AppendCombinationNote(char *text, size_t size, int set, unsigned inp
                    Port3dsInputName(input & ~PORT3DS_BUTTON_SELECT, name, sizeof(name)));
         return;
     }
-    const char *joint = " Pressed first, ";
+    const char *stopped[2];
+    int count = 0;
     for (int bit = 0; bit < PORT3DS_BUTTON_BITS; bit++)
     {
         const int function = input & (1u << bit) ? Port3dsInputHolder(PortControlMap(), set, 1u << bit) : -1;
-        if (function < 0 || function == moving)
-            continue;
-        AppendText(text, size, "%s%s acts briefly as %s", joint, Port3dsInputName(1u << bit, name, sizeof(name)),
-                   Port3dsFunctionLabel(set, function));
-        joint = ", ";
+        if (function >= 0 && function != moving)
+            stopped[count++] = Port3dsFunctionLabel(set, function);
     }
-    if (joint[0] == ',')
-        AppendText(text, size, ".");
+    if (count == 2)
+        AppendText(text, size, " While held, the pair stops %s and %s. Pressed first, each acts briefly.", stopped[0],
+                   stopped[1]);
+    else if (count == 1)
+        AppendText(text, size, " While held, the pair stops %s. Pressed first, it acts briefly.", stopped[0]);
 }
 
 // What the buttons gathered so far would do to a function.
