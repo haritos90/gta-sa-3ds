@@ -1,4 +1,4 @@
-// Host test of the language file loaders with files that end too early
+// Host test of the text file loaders with files that end too early
 #include "Text/text.h"
 
 #include "Core/FileMgr.h"
@@ -22,11 +22,17 @@ int failures;
 
 // A loader that turns forever at the end of a file makes far more reads than this.
 const int READS_MAX = 1000;
+// One that turns forever over a whole file asks for the pack far more often than this.
+const int PACK_CHECKS_MAX = 100;
 
 struct FatalMessage {};
 struct EndlessRead {};
 
 std::string file;
+std::string packFile;
+// Contents of the file opened last
+const std::string *opened = &file;
+int packChecks;
 size_t position;
 int readsPastEnd;
 std::string message;
@@ -121,6 +127,50 @@ void TestCutFiles()
     }
 }
 
+// Start a mission pack: the language file is whole, the pack's own text file is as given.
+Outcome LoadPack(const std::string &content)
+{
+    static CText text;
+    size_t missionAt;
+    file = WholeFile(&missionAt);
+    packFile = content;
+    packChecks = 0;
+    message.clear();
+    CGame::bMissionPackGame = 3;
+    Outcome outcome = OUTCOME_LOADED;
+    try {
+        text.Load(false);
+        CHECK(!strcmp(text.Get("BASE"), "base text"));
+        CHECK(!strcmp(text.Get("PACK"), "pack text"));
+    } catch (const FatalMessage &) {
+        outcome = OUTCOME_MESSAGE;
+    } catch (const EndlessRead &) {
+        outcome = OUTCOME_ENDLESS;
+    }
+    CGame::bMissionPackGame = 0;
+    return outcome;
+}
+
+void TestCutPackFiles()
+{
+    // An unknown chunk before the texts is skipped, wherever the file ends
+    std::string whole("\x04\x00\x08\x00XTRA", 8);
+    AddNumber(&whole, 6);
+    whole += "unused" + Table("PACK", "pack text");
+    CHECK(LoadPack(whole) == OUTCOME_LOADED);
+    CHECK(packChecks == 1 && message.empty());
+
+    for (size_t length = 0; length < whole.size(); length++) {
+        const Outcome outcome = LoadPack(whole.substr(0, length));
+        if (outcome != OUTCOME_MESSAGE) {
+            printf("FAIL: %s for a mission pack's file of %d bytes\n",
+                   outcome == OUTCOME_ENDLESS ? "endless load" : "no message", (int)length);
+            failures++;
+        }
+        CHECK(message.find("MPACK3") != std::string::npos && message.find("TEXT.GXT") != std::string::npos);
+    }
+}
+
 void TestLanguages()
 {
     static const char *const names[] = {"AMERICAN.GXT", "FRENCH.GXT", "GERMAN.GXT", "ITALIAN.GXT", "SPANISH.GXT"};
@@ -138,7 +188,12 @@ CSprite2d::CSprite2d() {}
 CSprite2d::~CSprite2d() {}
 CMenuManager::CMenuManager() { m_PrefsLanguage = LANGUAGE_ENGLISH; }
 CMenuManager::~CMenuManager() {}
-bool8 CMenuManager::CheckMissionPackValidMenu() { return true; }
+bool8 CMenuManager::CheckMissionPackValidMenu()
+{
+    if (++packChecks > PACK_CHECKS_MAX)
+        throw EndlessRead();
+    return true;
+}
 uint8 CGame::bMissionPackGame;
 CQueuedMessage CMessages::BIGMessages[NUM_BIG_MESSAGE_ROWS][MAX_NUM_BIG_MESSAGES];
 void CMessages::ClearAllMessagesDisplayedByGame(bool8) {}
@@ -153,8 +208,9 @@ void psFatalErrorMessage(const char *text)
 
 void CFileMgr::SetDir(const char *) {}
 bool CFileMgr::SetDirMyDocuments() { return true; }
-s_native CFileMgr::OpenFile(const char *, const char *)
+s_native CFileMgr::OpenFile(const char *name, const char *)
 {
+    opened = strstr(name, "MPACK") ? &packFile : &file;
     position = 0;
     readsPastEnd = 0;
     return 1;
@@ -167,11 +223,11 @@ bool CFileMgr::Seek(s_native, int32 offset, int32 origin)
 }
 int32 CFileMgr::Read(s_native, char *data, int32 size)
 {
-    const size_t left = position < file.size() ? file.size() - position : 0;
+    const size_t left = position < opened->size() ? opened->size() - position : 0;
     const size_t count = left < (size_t)size ? left : size;
     if (!count && ++readsPastEnd > READS_MAX)
         throw EndlessRead();
-    memcpy(data, file.data() + position, count);
+    memcpy(data, opened->data() + position, count);
     position += count;
     return (int32)count;
 }
@@ -179,6 +235,7 @@ int32 CFileMgr::Read(s_native, char *data, int32 size)
 int main()
 {
     TestCutFiles();
+    TestCutPackFiles();
     TestLanguages();
     if (!failures)
         printf("text_files_3ds: ok\n");
