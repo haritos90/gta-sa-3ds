@@ -1557,6 +1557,8 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
     }
     RasterData *data = GetRasterData(raster);
     NoteDictionaryTexture(header, data);
+    if (data)
+        data->levelsDropped = skip > 0;
     if (data && !data->allocated)
         PortTexCacheNoteUnrefillable();
     RwUInt32 width = header.width;
@@ -1929,10 +1931,10 @@ RwRaster *Port3dsCreateStoredRaster(RwInt32 width, RwInt32 height, RwInt32 depth
     return raster;
 }
 
-bool Port3dsRasterStored(RwRaster *raster)
+bool Port3dsRasterWhole(RwRaster *raster)
 {
     const RasterData *data = raster ? GetRasterData(raster) : NULL;
-    return data && data->allocated;
+    return data && data->allocated && !data->levelsDropped;
 }
 
 void Port3dsGenerateMipmaps(RwRaster *raster)

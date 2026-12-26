@@ -53,11 +53,12 @@ int roomRequests;
 int liveRasters;
 // Room enough in total, but in pieces too small for a texture
 bool poolInPieces;
-// Sides of the stored outfit's texture and of the built one
+// The stored outfit's texture, and the texels of the body and of the clothes that a build composes
 const int STORED_SIDE = 64;
 const int STORED_BYTES = STORED_SIDE * STORED_SIDE * 4;
 const uint8 STORED_VALUE = 7;
-int builtSide;
+const uint8 BODY_VALUE = 100;
+const uint8 CLOTHES_VALUE = 200;
 bool entryHasTextures;
 int entryReads;
 
@@ -75,6 +76,8 @@ RpClump clump;
 RpMaterial material;
 RwFrame frame;
 RwTexture texture;
+RwTexture body;
+RwTexture clothes;
 RwTexture *dictionary[8];
 int dictionaryCount;
 RwTexDictionary *const playerTxd = (RwTexDictionary *)&dictionary;
@@ -85,7 +88,17 @@ char skinMemory[64];
 RpSkin *const skin = (RpSkin *)skinMemory;
 RwMatrix boneMatrix;
 
+// The renderer's data of a raster, kept in a field that the builder does not read
+struct RasterData {
+    bool allocated;
+    bool levelsDropped;
+    size_t bytes;
+};
+RasterData *GetRasterData(RwRaster *pRaster) { return (RasterData *)pRaster->palette; }
+
 }  // namespace
+
+#include "raster_source.inc"
 
 #define GETATOMICFROMCLUMP(clump) (&atomic)
 #define CLAMP8(x) (((x) > 255 ? 255 : (x)) > 0 ? (255 < (x) ? (uint8)255 : (x)) : (uint8)0)
@@ -120,6 +133,7 @@ static bool PlayerCacheMakeKey(PlayerCacheKey &, RpClump *, CPedClothesDesc &, f
 {
     return true;
 }
+static bool gOutfitFaulty;
 struct ScopedRgba8Textures
 {
     ~ScopedRgba8Textures() {}
@@ -165,7 +179,12 @@ void CClothesBuilder::ConstructTextures(RwTexDictionary *, uint32 *, float, floa
 {
     outfitBuilt = true;
     Part();
-    RwTexture *pBuilt = RwTextureCreate(RwRasterCreate(builtSide, builtSide, 32, 0));
+    // The short memory checks count no locks of a build
+    size_t cachedLockBytes = lockBytes;
+    lockBytes = 0;
+    RwTexture *pBuilt = CopyTexture(&body);
+    PlaceTextureOnTopOfTexture(pBuilt, &clothes);
+    lockBytes = cachedLockBytes;
     RwTextureSetName(pBuilt, "torso");
     RwTexDictionaryAddTexture(NULL, pBuilt);
 }
@@ -197,13 +216,11 @@ size_t PortMemoryTexturePoolFree() { return poolFree; }
 RwRaster *Port3dsCreateStoredRaster(RwInt32 width, RwInt32 height, RwInt32 depth, RwInt32 flags)
 {
     RwRaster *pRaster = RwRasterCreate(width, height, depth, flags);
-    if (Port3dsRasterStored(pRaster))
+    if (Port3dsRasterWhole(pRaster))
         return pRaster;
     RwRasterDestroy(pRaster);
     return NULL;
 }
-// The test's rasters keep their pool bytes in a field that the builder does not read
-bool Port3dsRasterStored(RwRaster *pRaster) { return pRaster->originalStride != 0; }
 
 PortPlayerModel *PortPlayerCacheLoad(const char *, const void *, size_t)
 {
@@ -299,7 +316,8 @@ RwUInt8 *RwRasterLock(RwRaster *pRaster, RwUInt8, RwInt32)
 }
 RwBool RwRasterDestroy(RwRaster *pRaster)
 {
-    poolFree += pRaster->originalStride;
+    poolFree += GetRasterData(pRaster)->bytes;
+    free(pRaster->palette);
     liveRasters--;
     free(pRaster->cpPixels);
     free(pRaster);
@@ -332,8 +350,10 @@ RwRaster *RwRasterCreate(RwInt32 width, RwInt32 height, RwInt32 depth, RwInt32)
     pRaster->height = height;
     pRaster->depth = depth;
     pRaster->stride = width * 4;
-    pRaster->originalStride = stored ? (RwInt32)bytes : 0;
-    poolFree -= stored ? bytes : 0;
+    pRaster->palette = (RwUInt8 *)calloc(1, sizeof(RasterData));
+    GetRasterData(pRaster)->allocated = stored;
+    GetRasterData(pRaster)->bytes = stored ? bytes : 0;
+    poolFree -= GetRasterData(pRaster)->bytes;
     liveRasters++;
     pRaster->cpPixels = (RwUInt8 *)calloc(width * height, 4);
     return pRaster;
@@ -349,8 +369,20 @@ RwTexture *RwTextureCreate(RwRaster *pRaster)
 
 namespace {
 
+// A raster with one value in every byte
+RwRaster *Filled(int width, int height, uint8 value)
+{
+    RwRaster *pRaster = RwRasterCreate(width, height, 32, 0);
+    memset(pRaster->cpPixels, value, width * height * 4);
+    return pRaster;
+}
+
 void Reset(size_t freeBytes, int unusedFiles, size_t fileBytes, bool stored)
 {
+    poolInPieces = false;
+    poolFree = POOL_PLENTY;
+    body.raster = Filled(STORED_SIDE, STORED_SIDE, BODY_VALUE);
+    clothes.raster = Filled(STORED_SIDE, STORED_SIDE, CLOTHES_VALUE);
     HeapModelReset(freeBytes, unusedFiles, fileBytes);
     missingParts = parts = lines = modelDoneAt = copyStartedAt = copyEvictions = 0;
     copyHadMemory = saved = outfitBuilt = false;
@@ -361,8 +393,6 @@ void Reset(size_t freeBytes, int unusedFiles, size_t fileBytes, bool stored)
     poolFree = POOL_PLENTY;
     poolFiles = roomRequests = entryReads = liveRasters = 0;
     poolFileBytes = 0;
-    poolInPieces = false;
-    builtSide = STORED_SIDE;
     entryHasTextures = true;
 }
 
@@ -425,9 +455,14 @@ void TestShortMemory()
 // A texture with one value in every byte
 RwTexture *Layer(int width, int height, uint8 value)
 {
-    RwTexture *pLayer = RwTextureCreate(RwRasterCreate(width, height, 32, 0));
-    memset(pLayer->raster->cpPixels, value, width * height * 4);
-    return pLayer;
+    return RwTextureCreate(Filled(width, height, value));
+}
+
+// A raster read without its largest level, or one that found no storage
+void Reduce(RwRaster *pRaster, bool dropped)
+{
+    GetRasterData(pRaster)->levelsDropped = dropped;
+    GetRasterData(pRaster)->allocated = dropped;
 }
 
 bool AllTexels(RwTexture *pLayer, uint8 value)
@@ -444,6 +479,7 @@ bool AllTexels(RwTexture *pLayer, uint8 value)
 void Apply(int function, RwTexture *pDest, RwTexture **pLayers)
 {
     locks = 0;
+    gOutfitFaulty = false;
     if (function == 0)
         CClothesBuilder::PlaceTextureOnTopOfTexture(pDest, pLayers[0]);
     else if (function == 1)
@@ -465,13 +501,13 @@ void TestTextures()
         RwTexture *same[3] = {Layer(8, 8, 200), Layer(8, 8, 200), Layer(8, 8, 200)};
         RwTexture *pDest = Layer(8, 8, 100);
         Apply(function, pDest, same);
-        CHECK(!AllTexels(pDest, 100) && locks == LAYERS[function] + 1);
+        CHECK(!AllTexels(pDest, 100) && locks == LAYERS[function] + 1 && !gOutfitFaulty);
 
         // Every single lock, and every group of them
         for (refusedLocks = 1; refusedLocks < 1u << (LAYERS[function] + 1); refusedLocks++) {
             pDest = Layer(8, 8, 100);
             Apply(function, pDest, same);
-            CHECK(AllTexels(pDest, 100));
+            CHECK(AllTexels(pDest, 100) && gOutfitFaulty);
         }
         refusedLocks = 0;
 
@@ -482,15 +518,28 @@ void TestTextures()
                 layers[layer] = Layer(SIZES[i][0], SIZES[i][1], 200);
                 pDest = Layer(8, 8, 100);
                 Apply(function, pDest, layers);
-                CHECK(AllTexels(pDest, 100));
+                CHECK(AllTexels(pDest, 100) && gOutfitFaulty);
+            }
+        }
+
+        // Each layer in turn, then the texture itself, lost its largest level or has no storage
+        for (int layer = 0; layer <= LAYERS[function]; layer++) {
+            for (int dropped = 0; dropped < 2; dropped++) {
+                RwTexture *layers[4] = {same[0], same[1], same[2], NULL};
+                layers[layer] = Layer(8, 8, 200);
+                pDest = layer == LAYERS[function] ? layers[layer] : Layer(8, 8, 100);
+                Reduce(layers[layer]->raster, dropped);
+                Apply(function, pDest, layers);
+                CHECK(gOutfitFaulty);
             }
         }
     }
 
     for (refusedLocks = 0; refusedLocks < 4; refusedLocks++) {
         locks = 0;
+        gOutfitFaulty = false;
         RwTexture *pCopy = CClothesBuilder::CopyTexture(Layer(8, 8, 200));
-        CHECK(pCopy && AllTexels(pCopy, refusedLocks ? 0 : 200));
+        CHECK(pCopy && AllTexels(pCopy, refusedLocks ? 0 : 200) && gOutfitFaulty == (refusedLocks != 0));
     }
     refusedLocks = 0;
 }
@@ -498,7 +547,7 @@ void TestTextures()
 // The outfit's texture shows the stored texels
 bool StoredTexelsShown()
 {
-    return dictionaryCount == 1 && Port3dsRasterStored(dictionary[0]->raster) && AllTexels(dictionary[0], STORED_VALUE);
+    return dictionaryCount == 1 && Port3dsRasterWhole(dictionary[0]->raster) && AllTexels(dictionary[0], STORED_VALUE);
 }
 
 void Frames(int count)
@@ -572,8 +621,9 @@ void TestTextureRoom()
     // The build found room for its own textures, so nothing waits, and the entry stays
     Reset(4096 * KIB, 0, 0, true);
     lockBytes = 0;
+    body.raster = Filled(STORED_SIDE / 2, STORED_SIDE / 2, BODY_VALUE);
+    clothes.raster = Filled(STORED_SIDE / 2, STORED_SIDE / 2, CLOTHES_VALUE);
     poolFree = STORED_BYTES - 1;
-    builtSide = STORED_SIDE / 2;
     CHECK(Build() == &clump && outfitBuilt && !saved);
     poolFree = POOL_PLENTY;
     Frames(3000);
@@ -594,6 +644,59 @@ void TestTextureRoom()
     CHECK(Build() == &clump && outfitBuilt && saved);
     Frames(3000);
     CHECK(entryReads == 1);
+}
+
+// Builds an outfit that is not in the cache; true when it was stored
+bool BuiltAndStored()
+{
+    locks = 0;
+    saved = outfitBuilt = false;
+    dictionaryCount = 0;
+    CHECK(Build() == &clump && outfitBuilt && dictionaryCount == 1);
+    return saved;
+}
+
+void ResetOutfit()
+{
+    Reset(4096 * KIB, 0, 0, false);
+    lockBytes = 0;
+}
+
+void TestFaultyOutfit()
+{
+    // An outfit without a fault is stored
+    ResetOutfit();
+    CHECK(BuiltAndStored() && AllTexels(dictionary[0], CLOTHES_VALUE));
+
+    // Clothes of another size are left out, and the outfit is not stored
+    ResetOutfit();
+    clothes.raster = Filled(STORED_SIDE / 2, STORED_SIDE / 2, CLOTHES_VALUE);
+    CHECK(!BuiltAndStored() && AllTexels(dictionary[0], BODY_VALUE));
+    // The next outfit without a fault is stored again
+    clothes.raster = Filled(STORED_SIDE, STORED_SIDE, CLOTHES_VALUE);
+    CHECK(BuiltAndStored());
+
+    // A layer that lost its largest level or has no storage
+    for (int layer = 0; layer < 2; layer++) {
+        for (int dropped = 0; dropped < 2; dropped++) {
+            ResetOutfit();
+            Reduce(layer ? clothes.raster : body.raster, dropped);
+            CHECK(!BuiltAndStored());
+        }
+    }
+
+    // The outfit's own texture has no storage
+    ResetOutfit();
+    poolFree = 0;
+    CHECK(!BuiltAndStored());
+
+    // Any lock of the build fails
+    for (int lock = 0; lock < 4; lock++) {
+        ResetOutfit();
+        refusedLocks = 1u << lock;
+        CHECK(!BuiltAndStored());
+    }
+    refusedLocks = 0;
 }
 
 void TestNothingLeft()
@@ -620,6 +723,7 @@ int main()
     TestShortMemory();
     TestTextures();
     TestTextureRoom();
+    TestFaultyOutfit();
     TestNothingLeft();
     if (failures) {
         printf("%d checks failed\n", failures);

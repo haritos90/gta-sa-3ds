@@ -62,11 +62,19 @@ RwTexture *FinalizePlayerTextureCB(RwTexture *pTexture, void *)
     return pTexture;
 }
 
-// Only a changed player.img has layers of other sizes than the part they cover.
-bool SameSize(const RwRaster *pFirst, const RwRaster *pSecond)
+// The outfit being built misses a layer or some of its texels
+bool gOutfitFaulty;
+
+// Whether a locked layer can go on a texture, which is its own first layer:
+// - a changed player.img can have layers of other sizes, or some that lose their largest level
+// - short memory leaves a layer without texels or without a lock
+bool LayerUsable(const void *pPixels, RwRaster *pLayer, const RwRaster *pTarget)
 {
-    return RwRasterGetWidth(pFirst) == RwRasterGetWidth(pSecond) &&
-           RwRasterGetHeight(pFirst) == RwRasterGetHeight(pSecond);
+    bool usable = pPixels && RwRasterGetWidth(pLayer) == RwRasterGetWidth(pTarget) &&
+                  RwRasterGetHeight(pLayer) == RwRasterGetHeight(pTarget);
+    if (!usable || !Port3dsRasterWhole(pLayer))
+        gOutfitFaulty = true;
+    return usable;
 }
 
 }  // namespace
@@ -1002,13 +1010,6 @@ bool PlayerCacheReplaceTexels(RwTexDictionary *pTxd, const PortPlayerModel *pMod
     return true;
 }
 
-RwTexture *PlayerCacheStoredCB(RwTexture *pTexture, void *pData)
-{
-    if (!Port3dsRasterStored(RwTextureGetRaster(pTexture)))
-        *(bool *)pData = false;
-    return pTexture;
-}
-
 // CreateSkinnedClump from an entry, NULL on a miss
 RpClump *PlayerCacheCreateClump(RpClump *pBones, RwTexDictionary *pTxd, const PlayerCacheKey &key,
                                 bool bBuildTextures, uint32 start)
@@ -1112,7 +1113,8 @@ void PlayerCacheSave(const PlayerCacheKey &key, RpGeometry *pGeometry, RwMatrixW
 {
     // The next change can build the outfit again, so the copy takes only memory that is free.
     PortHeapEvictScope copyScope(NULL);
-    bool ready = true;
+    // A faulty outfit is not stored, and the entry of a waiting one is whole and stays.
+    bool ready = !gOutfitFaulty && !(pBuiltTxd && gWaitingOutfit.bytes);
     // a part without its texture is not stored
     for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++)
         ready = ready && !(geomArray[i] && geomArray[i]->numTriangles && !materialArray[i]);
@@ -1133,8 +1135,8 @@ void PlayerCacheSave(const PlayerCacheKey &key, RpGeometry *pGeometry, RwMatrixW
     for (uint32 i = 0; i < GTASA_3DS_PLAYERCACHE_TEXTURES; i++)
         free(model.textures[i].packed);
     char detail[128];
-    snprintf(detail, sizeof(detail), "miss cut=%u build=%ums queued=%u", (unsigned)key.cutscene, (unsigned)builtMs,
-             queued ? 1u : 0u);
+    snprintf(detail, sizeof(detail), "miss cut=%u build=%ums queued=%u faulty=%u", (unsigned)key.cutscene,
+             (unsigned)builtMs, queued ? 1u : 0u, gOutfitFaulty ? 1u : 0u);
     PortPlayerCacheReport(detail);
 }
 
@@ -1228,6 +1230,7 @@ RpClump *CClothesBuilder::CreateSkinnedClump(RpClump *pBones, RwTexDictionary *p
         if (pCachedClump)
             return pCachedClump;
     }
+    gOutfitFaulty = false;
     LoadCdDirectory();
 #endif
 
@@ -1304,18 +1307,12 @@ RpClump *CClothesBuilder::CreateSkinnedClump(RpClump *pBones, RwTexDictionary *p
 
 #ifdef PLATFORM_3DS
     // Copied last, so that the copy takes no memory from the model itself.
-    // The entry of a waiting outfit is whole and stays.
-    if (bCacheable && !(bBuildTextures && gWaitingOutfit.bytes))
+    if (bCacheable)
         PlayerCacheSave(cacheKey, pGeometry, pWeights, pIndices, geomArray, materialArray,
                         bBuildTextures ? pTxd : NULL, cacheStart);
-    if (bBuildTextures)
-    {
-        // A build that found room for every texture needs no stored one.
-        bool stored = true;
-        RwTexDictionaryForAllTextures(pTxd, PlayerCacheStoredCB, &stored);
-        if (stored)
-            gWaitingOutfit.bytes = 0;
-    }
+    // A build without a fault needs no stored textures.
+    if (bBuildTextures && !gOutfitFaulty)
+        gWaitingOutfit.bytes = 0;
     DestroySkinArrays(pWeights, pIndices);
 #endif
 
@@ -1846,7 +1843,7 @@ RwTexture *CClothesBuilder::CopyTexture(RwTexture *pSrc)
     uint8 *pDestPixels = RwRasterLock(pDestRaster, 0, rwRASTERLOCKWRITE);
 #ifdef PLATFORM_3DS
     // Without both locks the copy stays blank.
-    if (pSrcPixels && pDestPixels)
+    if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) && LayerUsable(pDestPixels, pDestRaster, pDestRaster))
 #endif
     memcpy(pDestPixels, pSrcPixels, RwRasterGetHeight(pSrcRaster) * RwRasterGetStride(pSrcRaster));
     RwRasterUnlock(pSrcRaster);
@@ -1868,7 +1865,7 @@ void CClothesBuilder::PlaceTextureOnTopOfTexture(RwTexture *pDest, RwTexture *pS
 
 #ifdef PLATFORM_3DS
     // Without every lock, or with another size, the texture stays as it is.
-    if (pSrcPixels && pDestPixels && SameSize(pSrcRaster, pDestRaster))
+    if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) && LayerUsable(pDestPixels, pDestRaster, pDestRaster))
 #endif
     for (i = 0; i < RwRasterGetWidth(pSrcRaster) * RwRasterGetHeight(pSrcRaster); i++)
     {
@@ -1936,7 +1933,7 @@ void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc, float r1,
     uint8 *pDestPixels2 = pDestPixels;
 
 #ifdef PLATFORM_3DS
-    if (pSrcPixels && pDestPixels && SameSize(pSrcRaster, pDestRaster))
+    if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) && LayerUsable(pDestPixels, pDestRaster, pDestRaster))
 #endif
     for (i = 0; i < RwRasterGetWidth(pSrcRaster) * RwRasterGetHeight(pSrcRaster); i++)
     {
@@ -1988,8 +1985,8 @@ void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc, RwTexture
     uint8 *pDestPixels2 = pDestPixels;
 
 #ifdef PLATFORM_3DS
-    if (pSrcPixels && pSrc2Pixels && pDestPixels && SameSize(pSrcRaster, pDestRaster) &&
-        SameSize(pSrc2Raster, pDestRaster))
+    if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) && LayerUsable(pSrc2Pixels, pSrc2Raster, pDestRaster) &&
+        LayerUsable(pDestPixels, pDestRaster, pDestRaster))
 #endif
     for (i = 0; i < RwRasterGetWidth(pSrcRaster) * RwRasterGetHeight(pSrcRaster); i++)
     {
@@ -2047,8 +2044,8 @@ void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc, RwTexture
     uint8 *pTattooPixels2 = pTattooPixels;
 
 #ifdef PLATFORM_3DS
-    if (pSrcPixels && pSrc2Pixels && pDestPixels && pTattooPixels && SameSize(pSrcRaster, pDestRaster) &&
-        SameSize(pSrc2Raster, pDestRaster) && SameSize(pTattooRaster, pDestRaster))
+    if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) && LayerUsable(pSrc2Pixels, pSrc2Raster, pDestRaster) &&
+        LayerUsable(pDestPixels, pDestRaster, pDestRaster) && LayerUsable(pTattooPixels, pTattooRaster, pDestRaster))
 #endif
     for (i = 0; i < RwRasterGetWidth(pSrcRaster) * RwRasterGetHeight(pSrcRaster); i++)
     {

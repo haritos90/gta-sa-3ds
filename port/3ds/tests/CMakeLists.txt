@@ -655,13 +655,15 @@ add_test(NAME stream_memory_3ds COMMAND stream_memory_3ds_test)
 set(BLEND_TEXTURES "void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc")
 set(BLEND_THREE "${BLEND_TEXTURES}, RwTexture *pSrc2, float r1, float r2, float r3,\n                                    ")
 extract_functions(Clothes/ClothesBuilder.cpp clothes_memory/clothes_memory_source.inc
-  "bool SameSize(" "struct PlayerCacheWaiting" "size_t PlayerCachePoolBytes(" "RwRaster *PlayerCacheCreateRaster("
-  "bool PlayerCacheRestoreTextures(" "bool PlayerCacheReplaceTexels(" "RwTexture *PlayerCacheStoredCB("
+  "bool LayerUsable(" "struct PlayerCacheWaiting" "size_t PlayerCachePoolBytes(" "RwRaster *PlayerCacheCreateRaster("
+  "bool PlayerCacheRestoreTextures(" "bool PlayerCacheReplaceTexels("
   "RpClump *PlayerCacheCreateClump(" "void PlayerCacheSave("
   "RpClump *CClothesBuilder::CreateSkinnedClump(" "void CClothesBuilder::LoadWaitingTextures("
   "RwTexture *CClothesBuilder::CopyTexture("
   "void CClothesBuilder::PlaceTextureOnTopOfTexture("
   "${BLEND_TEXTURES}, float r1" "${BLEND_THREE}int32 numColours)" "${BLEND_THREE}int32 numColours, RwTexture *pTattoos)")
+extract_functions(../../port/3ds/source/render_textures_3ds.cpp clothes_memory/raster_source.inc
+  "bool Port3dsRasterWhole(")
 add_executable(clothes_memory_3ds_test clothes_memory_3ds.cpp $<TARGET_OBJECTS:heap_model_3ds>)
 use_game_headers(clothes_memory_3ds_test)
 target_include_directories(clothes_memory_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/clothes_memory)
