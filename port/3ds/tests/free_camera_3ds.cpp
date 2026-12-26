@@ -44,9 +44,75 @@ struct CVehicle {
     {
         return status;
     }
+    float GetHeading() const
+    {
+        return 0.7f;
+    }
 };
 
 #include "vehicle_view.inc"
+
+const float PI = 3.14159265f;
+const float HALFPI = 0.5f * PI;
+
+struct CVector {
+    float x, y, z;
+    CVector() : x(0.0f), y(0.0f), z(0.0f)
+    {
+    }
+    CVector(float X, float Y, float Z) : x(X), y(Y), z(Z)
+    {
+    }
+    CVector operator-(const CVector &other) const
+    {
+        return CVector(x - other.x, y - other.y, z - other.z);
+    }
+    void Normalise()
+    {
+        const float length = sqrtf(x * x + y * y + z * z);
+        x /= length;
+        y /= length;
+        z /= length;
+    }
+};
+
+CVector operator*(float scale, const CVector &vector)
+{
+    return CVector(scale * vector.x, scale * vector.y, scale * vector.z);
+}
+
+struct CMaths {
+    static float Cos(float angle)
+    {
+        return cosf(angle);
+    }
+    static float Sin(float angle)
+    {
+        return sinf(angle);
+    }
+};
+
+struct CTimer {
+    static unsigned GetTimeInMilliseconds()
+    {
+        return 0;
+    }
+};
+
+struct {
+    bool m_bJustCameOutOfGarage, m_bCamDirectlyBehind, m_bCamDirectlyInFront, m_bResetOldMatrix;
+} TheCamera;
+
+// The chase view of a vehicle, as far as the game's lines that start it anew need it.
+struct ChaseView {
+    float Alpha, Beta, AlphaSpeed, BetaSpeed, Distance;
+    bool ResetStatics, Rotating, m_bCollisionChecksOn;
+    CVector Front, m_aTargetHistoryPos[4];
+    unsigned m_nTargetHistoryTime[4];
+    int m_nCurrentHistoryPoints;
+    void StartPort(bool bFreeView, float fCamAlpha);
+    void StartOriginal(float fCamAlpha);
+};
 
 namespace {
 
@@ -166,7 +232,7 @@ void TestFoot()
     PortVehicleCameraSet(PORT_VEHICLE_CAMERA_AUTO);
 }
 
-const float DEGREE = 3.14159265f / 180.0f;
+const float DEGREE = PI / 180.0f;
 const float DOWN = -40.0f * DEGREE;
 const float FAST = 60.0f * DEGREE;
 const float SLOW = 12.0f * DEGREE;
@@ -213,7 +279,67 @@ void TestHeldPitch()
     CHECK(PortFreeViewPitch(DOWN - 9.0f * DEGREE, DOWN, FAST, 12.0f * DEGREE) > DOWN + 11.0f * DEGREE);
 }
 
+// The pitch that the first frame of a chase view heads for, after the camera's own tilt is taken off its trail.
+float HeadsFor(const ChaseView &view, float tilt)
+{
+    return asinf(view.Front.z) - tilt;
+}
+
+// A free view leaves a garage with the pitch it had before, and an automatic one starts as the original does.
+void TestGarageExit()
+{
+    const float tilts[3] = {0.055f, 0.07f, 0.085f};
+    const CVehicle car = {MODEL_ADMIRAL, VEHICLE_TYPE_CAR, VEHICLE_TYPE_CAR, 0, WINCHTYPE_NONE, STATUS_PLAYER};
+    CHECK(car.GetHeading() != 0.0f);
+    for (int i = 0; i < 3; i++) {
+        const float tilt = tilts[i];
+        for (float pitch = -30.0f; pitch <= 30.0f; pitch += 7.5f) {
+            ChaseView kept = {};
+            kept.ResetStatics = true;
+            kept.Alpha = pitch * DEGREE;
+            kept.Beta = 2.0f;
+            ChaseView automatic = kept, original = kept;
+            TheCamera.m_bJustCameOutOfGarage = true;
+            kept.StartPort(true, tilt);
+            CHECK(kept.Alpha == pitch * DEGREE && kept.Beta == 2.0f);
+            CHECK(Near(HeadsFor(kept, tilt), pitch * DEGREE));
+            automatic.StartPort(false, tilt);
+            original.StartOriginal(tilt);
+            CHECK(automatic.Alpha == original.Alpha && automatic.Front.z == original.Front.z);
+
+            // Without a garage each view starts level behind the vehicle, less the camera's tilt.
+            TheCamera.m_bJustCameOutOfGarage = false;
+            kept.ResetStatics = original.ResetStatics = true;
+            kept.StartPort(true, tilt);
+            original.StartOriginal(tilt);
+            CHECK(kept.Alpha == -tilt && kept.Alpha == original.Alpha && kept.Beta == original.Beta);
+            CHECK(kept.Front.z == original.Front.z && Near(HeadsFor(kept, tilt), -tilt));
+        }
+    }
+}
+
 }  // namespace
+
+#define PLATFORM_3DS
+void ChaseView::StartPort(bool bFreeView, float fCamAlpha)
+{
+    const CVehicle vehicle = {}, *const pVehicle = &vehicle;
+    const bool bScriptSetAngles = false;
+    const CVector vecTargetCoords;
+    const float fFollowDist = 6.0f, fCamDistance = 5.0f;
+    (void)bFreeView;
+#include "vehicle_start.inc"
+}
+
+#undef PLATFORM_3DS
+void ChaseView::StartOriginal(float fCamAlpha)
+{
+    const CVehicle vehicle = {}, *const pVehicle = &vehicle;
+    const bool bScriptSetAngles = false;
+    const CVector vecTargetCoords;
+    const float fFollowDist = 6.0f, fCamDistance = 5.0f;
+#include "vehicle_start.inc"
+}
 
 int main()
 {
@@ -222,6 +348,7 @@ int main()
     TestVehicles();
     TestFoot();
     TestHeldPitch();
+    TestGarageExit();
     if (failures == 0)
         printf("free camera: all checks passed\n");
     return failures == 0 ? 0 : 1;
