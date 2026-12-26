@@ -98,6 +98,7 @@ In this guide, `sdmc:/` means the root of the Nintendo 3DS SD card (for example 
 - **macOS Gatekeeper ("cannot be opened" or "unidentified developer"):** Run `xattr -d com.apple.quarantine ./texcache-convert` and `chmod +x ./texcache-convert` in Terminal inside the extracted folder.
 - **Windows Command Prompt appears stuck mid-conversion:** On older Windows console hosts where QuickEdit mode pauses output when clicking inside the window (the title bar begins with `Select`), press `Enter` or `Esc` to resume output.
 - **The console reports an incomplete texture cache at launch:** The copy to the SD card stopped early. Copy `textures.cache` again and compare the size of the copy with the original file. Until then the game stays playable and reads the missing textures from the game files, which loads slower.
+- **The console reports an incomplete or unreadable game file at launch:** The `Texture Cache Notice` names the file, for example `models/gta3.img is incomplete. Copy it again.` The copy of that game file to the SD card stopped early, or the file cannot be read. Copy the named file again from the PC installation. The game starts after 10 seconds or a button press, keeps the existing texture cache unchanged, and converts nothing new until the file is whole.
 - **Low disk space error:** Free at least `750 MiB` on the local drive holding the output folder before starting conversion, and generate `textures.cache` on the computer's local drive before copying it to the SD card.
 
 </details>
