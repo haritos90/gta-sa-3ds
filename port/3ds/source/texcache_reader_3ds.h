@@ -29,6 +29,8 @@ void PortTexCacheShutdown();
 // Whether a texture to decode belongs in the cache, or there is no cache:
 // - such a texture gives up detail to save memory
 bool PortTexCacheMissed(RwStream *stream, const char *texture);
+// Largest levels that a texture of this stream leaves out, 0 unless it is a world texture.
+unsigned PortTexCacheWorldSkip(RwStream *stream, unsigned width, unsigned height, unsigned levels);
 
 // Renderer side, in render_3ds.cpp
 // - storage is NULL when the raster degraded

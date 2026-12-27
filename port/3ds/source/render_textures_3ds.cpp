@@ -843,9 +843,10 @@ RwRaster *CreateAlphaFontRaster(RwUInt32 width, RwUInt32 height, const uint8_t *
     return raster;
 }
 
-// Allocate a decoded texture raster, dropping top mip levels before degrading.
+// Allocate a decoded texture raster, dropping top mip levels before degrading:
+// - worldSkip is the least that a world texture leaves out
 RwRaster *CreateDecodedRaster(RwUInt32 srcWidth, RwUInt32 srcHeight, RwUInt32 srcLevels, bool alpha, bool isRadar,
-                              bool allowSkip, RwUInt32 *outSkip)
+                              bool allowSkip, RwUInt32 worldSkip, RwUInt32 *outSkip)
 {
     *outSkip = 0;
     if (!allowSkip || srcWidth == 0 || srcHeight == 0) {
@@ -855,6 +856,8 @@ RwRaster *CreateDecodedRaster(RwUInt32 srcWidth, RwUInt32 srcHeight, RwUInt32 sr
                                   (alpha ? rwRASTERFORMAT8888 : rwRASTERFORMAT888));
     }
     RwUInt32 initialSkip = PortDecodedTexInitialSkip(srcWidth, srcHeight, srcLevels, isRadar);
+    if (initialSkip < worldSkip)
+        initialSkip = worldSkip;
     RwUInt32 skip = initialSkip;
     for (;;) {
         uint32_t allocWidth = 0;
@@ -1546,7 +1549,9 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
     bool isRadar = mipFallback && TexCache::IsRadarTextureName(header.name);
     RwUInt32 skip = 0;
     pendingTextureName = header.name;
-    RwRaster *raster = CreateDecodedRaster(header.width, header.height, levels, alpha, isRadar, mipFallback, &skip);
+    const RwUInt32 worldSkip = PortTexCacheWorldSkip(stream, header.width, header.height, levels);
+    RwRaster *raster =
+        CreateDecodedRaster(header.width, header.height, levels, alpha, isRadar, mipFallback, worldSkip, &skip);
     pendingTextureName = NULL;
     if (!raster) {
         if (preReadLevel0) {

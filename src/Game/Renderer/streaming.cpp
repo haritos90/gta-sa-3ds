@@ -2033,9 +2033,9 @@ bool CStreaming::HasVehicleUpgradeLoaded(int32 modelId)
 // takes Android's pHasLoaded. pHasLoaded at the RequestModel and GetCdSize() sites still spills it to a stack slot
 #ifdef PLATFORM_3DS
 struct PortTxdBufferScope {
-    PortTxdBufferScope(const void *buffer, uint32 cdPosn)
+    PortTxdBufferScope(const void *buffer, int32 index)
     {
-        PortTexCacheBeginTxdBuffer(buffer, cdPosn);
+        PortTexCacheBeginTxdBuffer(buffer, CStreaming::ms_aInfoForModel[index].GetCdPosn(), index - RESOURCE_ID_TXD);
     }
     ~PortTxdBufferScope()
     {
@@ -2216,7 +2216,7 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
     else if (index >= RESOURCE_ID_TXD && index < RESOURCE_ID_COL)
     {
 #ifdef PLATFORM_3DS
-        PortTxdBufferScope txdScope(pBuffer, ms_aInfoForModel[index].GetCdPosn());
+        PortTxdBufferScope txdScope(pBuffer, index);
 #endif
         int32 txd = index - RESOURCE_ID_TXD;
         int32 parent = CTxdStore::GetParentTxdSlot(txd);
@@ -2456,7 +2456,7 @@ bool CStreaming::FinishLoadingLargeFile(char *pBuffer, int32 index)
     else if (index < RESOURCE_ID_COL)
     {
 #ifdef PLATFORM_3DS
-        PortTxdBufferScope txdScope(pBuffer, ms_aInfoForModel[index].GetCdPosn());
+        PortTxdBufferScope txdScope(pBuffer, index);
 #endif
         CTxdStore::AddRef(index - RESOURCE_ID_TXD);
         rt = CTxdStore::FinishLoadTxd(index - RESOURCE_ID_TXD, pStream);
@@ -2566,9 +2566,10 @@ bool CStreaming::ProcessLoadingChannel(int32 ch)
 #ifdef PLATFORM_3DS
                 PortStreamEvictBegin();
                 if (!ChargesStreamingCounter(index))
-                    MakeTexturePoolSpaceFor(
-                        PortDecodedTexPoolDemand((uint32_t)(size * CDSTREAM_SECTOR_SIZE),
-                                                 PortTexCacheIsImage(ms_aInfoForModel[index].GetCdImage())));
+                    MakeTexturePoolSpaceFor(PortTexCachePoolDemand(
+                        index - RESOURCE_ID_TXD, ms_aInfoForModel[index].GetCdImage(),
+                        &ms_pStreamingBuffer[ch][ms_channel[ch].bufferOffset[i] * CDSTREAM_SECTOR_SIZE],
+                        size * CDSTREAM_SECTOR_SIZE));
                 else
 #endif
                 if (index < RESOURCE_ID_IPL || index >= RESOURCE_ID_DAT)
@@ -3075,7 +3076,7 @@ bool CStreaming::ContinueTxdParts(int32 ch, int32 slot)
     memInfo.start = (RwUInt8 *)pBuffer;
     memInfo.length = bytes;
     PortStreamConvertBegin();
-    PortTxdBufferScope txdScope(pBuffer, ms_aInfoForModel[index].GetCdPosn());
+    PortTxdBufferScope txdScope(pBuffer, index);
     RwStream *pStream = _rwStreamInitialize(&gStreamingStream, FALSE, rwSTREAMMEMORY, rwSTREAMREAD, &memInfo);
     int32 done = CTxdStore::ContinueLoadTxdParts(txd, pStream, gConvertDeadlineUs);
     RwStreamClose(pStream, &memInfo);

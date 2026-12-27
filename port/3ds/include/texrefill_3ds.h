@@ -349,7 +349,7 @@ inline bool PortTexRefillLinearReady(const PortTexRefillBatch &batch, bool (*can
 }
 
 // Streaming and texture-cache lifecycle hooks shared between streaming.cpp and texcache_reader_3ds.cpp.
-void PortTexCacheBeginTxdBuffer(const void *buffer, uint32_t cdPosn);
+void PortTexCacheBeginTxdBuffer(const void *buffer, uint32_t cdPosn, int txd);
 void PortTexCacheEndTxdBuffer();
 void PortTexCacheNotePressure();
 void PortTexCacheNoteEvictStall();

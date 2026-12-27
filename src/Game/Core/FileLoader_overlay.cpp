@@ -2380,6 +2380,7 @@ void CStreaming::LoadCdDirectory()
     }
 #ifdef PLATFORM_3DS
     PortTexCacheDirectoriesLoaded();
+    PortTexCacheFindWorldDictionaries();
     PortGeoCacheDirectoriesLoaded();
     if (PortGeoCacheCachedCount() > 0 && strlen(PortGeoCachePath()) < sizeof(ms_files[0].m_name))
     {

@@ -813,6 +813,13 @@ set_property(TARGET decoded_tex_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(decoded_tex_3ds_test PRIVATE ../include)
 add_test(NAME decoded_tex_3ds COMMAND decoded_tex_3ds_test)
 
+# Test the levels that world textures leave out, the room they need, and which dictionaries hold them
+add_executable(world_texture_3ds_test world_texture_3ds.cpp ../source/world_texture_3ds.cpp)
+set_property(TARGET world_texture_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(world_texture_3ds_test PRIVATE ../include)
+target_link_libraries(world_texture_3ds_test PRIVATE gtasa_texcache_faults)
+add_test(NAME world_texture_3ds COMMAND world_texture_3ds_test)
+
 # Test deferred request purge retention, re-request clearing, and speculative read suppression
 add_executable(stream_purge_3ds_test stream_purge_3ds.cpp)
 set_property(TARGET stream_purge_3ds_test PROPERTY CXX_STANDARD 98)

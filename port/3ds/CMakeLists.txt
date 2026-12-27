@@ -325,6 +325,7 @@ set(PLATFORM_GAME_SOURCES
   source/skin_queue_3ds.cpp
   source/grass_3ds.cpp
   source/texcache_reader_3ds.cpp
+  source/world_texture_3ds.cpp
   source/texcache_generate_3ds.cpp
   source/progress_screen_3ds.cpp
   source/bottom_ui_3ds.cpp

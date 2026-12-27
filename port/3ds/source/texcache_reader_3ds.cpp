@@ -18,6 +18,7 @@
 
 #include "platform/platform.h"
 #include "counters_3ds.h"
+#include "decoded_tex_3ds.h"
 #include "diagnostics_3ds.h"
 #include "memory_3ds.h"
 #include "paths_3ds.h"
@@ -28,7 +29,11 @@
 #include "texcache_generate_3ds.h"
 #include "texcache_reader_3ds.h"
 #include "texrefill_3ds.h"
+#include "world_texture_3ds.h"
 #include "IOP/cdstream/CdStream.h"
+#include "Core/ModelIds.h"
+#include "ModelInfo/AtomicModelInfo.h"
+#include "ModelInfo/ModelInfo.h"
 #include "Renderer/Streaming.h"
 #include "RwStuff/TxdStore.h"
 
@@ -41,6 +46,7 @@ const u64 PROGRESS_INTERVAL_MS = 10000;
 const uint32_t MAX_SECTIONS = 4096;
 const int REFILL_CHANNEL = 2;
 const unsigned TXD_STACK_MAX = 4;
+const int TXD_PARENTS_MAX = 8;
 
 // ms_files keeps the image name
 typedef char CachePathFits[sizeof(CACHE_PATH_LONGEST) <= sizeof(((CStreamingFile *)0)->m_name) ? 1 : -1]
@@ -92,11 +98,14 @@ RwStream *missedStream;
 struct TxdBufferFrame {
     const void *buffer;
     uint32_t cdPosn;
+    bool world;
 };
 TxdBufferFrame txdStack[TXD_STACK_MAX];
 unsigned txdStackDepth;
 const void *activeTxdBuffer;
 uint32_t activeTxdCdPosn;
+bool activeTxdWorld;
+PortWorldDictionaries<TXDSTORE_SIZE> worldDictionaries;
 
 PortTexRefillQueue refillQueue;
 PortTexRefillBatch refillBatch;
@@ -529,6 +538,35 @@ bool CacheActive()
     return LoadTables() && (!imageTried || cacheImage > 0) && !PortTexCacheCopiedBytes();
 }
 
+// Whether a model stands in the world, by the kind that its item definition gives it:
+// - people, vehicles and weapons have kinds of their own
+// - the player and objects of cutscenes, and the parts of tuned vehicles, share a kind with map objects
+bool IsWorldModel(int index, CBaseModelInfo *info)
+{
+    if (index == MODEL_CSPLAY || (index >= MODEL_CUTOBJ01 && index <= MODEL_CUTOBJ20))
+        return false;
+    switch (info->GetModelType()) {
+    case MI_TYPE_ATOMIC:
+    case MI_TYPE_TIME:
+    case MI_TYPE_LOD:
+    case MI_TYPE_CLUMP: {
+        const CAtomicModelInfo *atomic = info->AsAtomicModelInfoPtr();
+        return !atomic || !atomic->GetIsUpgrade();
+    }
+    default:
+        return false;
+    }
+}
+
+// Whether a stream reads a dictionary of world textures, from the cache or from its archive
+bool ReadsWorldDictionary(const RwStream *stream)
+{
+    // An archive is opened again in place of a damaged entry of the cache.
+    return activeTxdWorld && (stream->type == rwSTREAMMEMORY
+                                  ? stream->Type.memory.memBlock == (const RwUInt8 *)activeTxdBuffer
+                                  : stream == missedStream);
+}
+
 int FailTexture(const char *name, const char *reason)
 {
     failedTextures++;
@@ -659,6 +697,33 @@ void PortTexCacheDirectoriesLoaded()
     PortDiagEvent("texcache directories", detail);
 }
 
+void PortTexCacheFindWorldDictionaries()
+{
+    for (int i = 0; i < NUM_MODEL_INFOS; i++) {
+        CBaseModelInfo *info = CModelInfo::GetModelInfo(i);
+        if (!info)
+            continue;
+        const bool world = IsWorldModel(i, info);
+        int txd = info->GetTexDictionary();
+        for (int depth = 0; depth < TXD_PARENTS_MAX && txd >= 0 && txd < TXDSTORE_SIZE; depth++) {
+            worldDictionaries.Add(txd, world);
+            txd = CTxdStore::IsValidSlot(txd) ? CTxdStore::GetParentTxdSlot(txd) : -1;
+        }
+    }
+    char detail[80];
+    snprintf(detail, sizeof(detail), "dictionaries=%d side=%u large=%u", worldDictionaries.Count(),
+             PORT_WORLD_TEXTURE_SIDE, PORT_WORLD_TEXTURE_LARGE_SIDE);
+    PortDiagEvent("world textures", detail);
+}
+
+size_t PortTexCachePoolDemand(int txd, int image, const void *data, unsigned int bytes)
+{
+    const bool cached = PortTexCacheIsImage(image);
+    if (cached && worldDictionaries.Holds(txd))
+        return PortWorldDictionaryBytes(data, bytes);
+    return PortDecodedTexPoolDemand(bytes, cached);
+}
+
 // Totals survive the 64-line report cap
 void PortTexCacheReport(const char *stage, bool periodic)
 {
@@ -677,15 +742,17 @@ void PortTexCacheReport(const char *stage, bool periodic)
     }
 }
 
-void PortTexCacheBeginTxdBuffer(const void *buffer, uint32_t cdPosn)
+void PortTexCacheBeginTxdBuffer(const void *buffer, uint32_t cdPosn, int txd)
 {
     if (txdStackDepth < TXD_STACK_MAX) {
         txdStack[txdStackDepth].buffer = activeTxdBuffer;
         txdStack[txdStackDepth].cdPosn = activeTxdCdPosn;
+        txdStack[txdStackDepth].world = activeTxdWorld;
         txdStackDepth++;
     }
     activeTxdBuffer = buffer;
     activeTxdCdPosn = cdPosn;
+    activeTxdWorld = worldDictionaries.Holds(txd);
 }
 
 void PortTexCacheEndTxdBuffer()
@@ -694,9 +761,11 @@ void PortTexCacheEndTxdBuffer()
         txdStackDepth--;
         activeTxdBuffer = txdStack[txdStackDepth].buffer;
         activeTxdCdPosn = txdStack[txdStackDepth].cdPosn;
+        activeTxdWorld = txdStack[txdStackDepth].world;
     } else {
         activeTxdBuffer = NULL;
         activeTxdCdPosn = 0;
+        activeTxdWorld = false;
     }
 }
 
@@ -917,6 +986,11 @@ bool PortTexCacheMissed(RwStream *stream, const char *texture)
     return !TexCache::IsExcludedSource(path);
 }
 
+unsigned PortTexCacheWorldSkip(RwStream *stream, unsigned width, unsigned height, unsigned levels)
+{
+    return ReadsWorldDictionary(stream) ? PortWorldTextureSkip(width, height, levels) : 0u;
+}
+
 bool PortTexCacheHoldsFile(const char *path)
 {
     char full[256];
@@ -962,6 +1036,20 @@ int PortTexCacheReadTexture(RwStream *stream, unsigned int length, const void *h
     const bool storedAlpha = native.gpuFormat == TexCache::GPU_FORMAT_ETC1A4;
     unsigned levels =
         TexCache::CachedMipLevels(native.levels, native.sourceLevels, native.name, fromImg, fromMipLoose, storedAlpha);
+    const unsigned leftOut = PortTexCacheWorldSkip(stream, native.width, native.height, native.levels);
+    if (leftOut) {
+        // The largest levels come first, so the rest of the chain is a smaller texture.
+        const uint32_t leftOutBytes =
+            TexCache::LevelOffset(TexCache::Level0Bytes(native.gpuFormat, native.width, native.height), leftOut);
+        if (!RwStreamSkip(stream, leftOutBytes))
+            return FailTexture(native.name, "payload skip failed");
+        length -= leftOutBytes;
+        payloadOffset += leftOutBytes;
+        native.width = (uint16_t)(native.width >> leftOut);
+        native.height = (uint16_t)(native.height >> leftOut);
+        if (levels > 1)
+            levels -= leftOut;
+    }
     uint32_t used = TexCache::ChainBytes(TexCache::Level0Bytes(native.gpuFormat, native.width, native.height), levels);
     uint32_t rest = length - TexCache::NATIVE_HEADER_BYTES - used;
     void *storage = NULL;
