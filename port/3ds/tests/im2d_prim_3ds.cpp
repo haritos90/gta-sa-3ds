@@ -174,10 +174,61 @@ void CheckIndexedAndPlainExpansion()
     CHECK(PointInQuad(127.5f, 127.5f, quad) && !PointInQuad(126.5f, 127.5f, quad));
 }
 
+// The words of a buffer vertex against the float arithmetic they stand for
+float F24(float value)
+{
+    RwUInt32 bits;
+    memcpy(&bits, &value, 4);
+    const RwUInt32 exponent = (bits >> 23) & 0xff;
+    if (exponent < 64)
+        bits &= 0x80000000u;
+    else if (exponent >= 191)
+        bits = (bits & 0x80000000u) | 0x7f800000u;
+    else
+        bits &= 0xffffff80u;
+    memcpy(&value, &bits, 4);
+    return value;
+}
+
+void CheckBufferVertex()
+{
+    RwUInt32 channels[256];
+    float shades[256];
+    for (int i = 0; i < 256; i++) {
+        shades[i] = F24(i / 255.0f);
+        memcpy(&channels[i], &shades[i], 4);
+    }
+    RwUInt32 seed = 1;
+    for (int i = 0; i < 200000; i++) {
+        RwUInt32 words[7];
+        for (int k = 0; k < 7; k++) {
+            seed = seed * 1664525u + 1013904223u;
+            words[k] = seed ^ (seed >> 13);
+        }
+        // Every exponent in turn, so both edges of the range are met
+        words[i % 7] = (words[i % 7] & 0x807fffffu) | (RwUInt32)(i % 256) << 23;
+        RwIm2DVertex input;
+        memcpy(&input, words, sizeof(words));
+        PortIm2DBufferVertex out;
+        PortIm2DWriteVertex(&out, input, channels);
+        const RwUInt32 rhw = (words[3] >> 23) & 0xff;
+        const float expected[10] = {F24(input.x), F24(input.y), F24(input.z),
+                                    rhw < 64 || rhw >= 191 ? 0.0f : F24(input.rhw),
+                                    shades[(input.emissiveColor >> 16) & 0xff], shades[(input.emissiveColor >> 8) & 0xff],
+                                    shades[input.emissiveColor & 0xff], shades[(input.emissiveColor >> 24) & 0xff],
+                                    F24(input.u), F24(input.v)};
+        if (memcmp(&out, expected, sizeof(out)) != 0) {
+            CHECK(!"buffer vertex");
+            return;
+        }
+    }
+}
+
 }  // namespace
 
 int main()
 {
+    CheckBufferVertex();
     CheckClassificationAndCounts();
     CheckHorizontalAndVerticalLines();
     CheckDiagonalAndDegenerateLines();

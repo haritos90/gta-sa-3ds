@@ -352,7 +352,7 @@ PortWorldLights debugLights;
 
 C3D_AttrInfo directComponentLayouts[PORT_WORLD_LAYOUT_COUNT];
 u32 directFixedNormal[3];
-float im2dChannel[256];
+RwUInt32 im2dChannel[256];
 bool im2dChannelReady;
 unsigned long im2dTypes[rwPRIMTYPEPOINTLIST + 1];
 unsigned long im3dTypes[rwPRIMTYPEPOINTLIST + 1];
@@ -1659,31 +1659,6 @@ GPU_Primitive_t PrimitiveType(RwPrimitiveType type)
     }
 }
 
-struct Im2DBufferVertex {
-    float position[4];
-    float color[4];
-    float texCoord[2];
-};
-
-// Quantize float32 to PICA200 float24 precision so buffered and immediate Im2D draws match:
-// - exponents outside f24 range map to signed zero or infinity like f32tof24
-float F24Value(float value)
-{
-    union {
-        float f;
-        u32 u;
-    } bits;
-    bits.f = value;
-    u32 exponent = (bits.u >> 23) & 0xff;
-    if (exponent < 64)
-        bits.u &= 0x80000000u;
-    else if (exponent >= 191)
-        bits.u = (bits.u & 0x80000000u) | 0x7f800000u;
-    else
-        bits.u &= 0xffffff80u;
-    return bits.f;
-}
-
 RwInt32 ListedVertex(RwPrimitiveType type, RwInt32 i)
 {
     RwInt32 triangle = i / 3;
@@ -1704,23 +1679,16 @@ float Im2DPixelX()
     return span > 0.0f ? span / (float)DISPLAY_WIDTH : 1.0f;
 }
 
-void WriteIm2DBufferVertex(Im2DBufferVertex &vertex, const RwIm2DVertex &input,
-                           const PortCameraCopyLayout *uvRemap = NULL)
+void WriteIm2DBufferVertex(PortIm2DBufferVertex &vertex, const RwIm2DVertex &input,
+                           const PortCameraCopyLayout *uvRemap)
 {
-    vertex.position[0] = F24Value(input.x);
-    vertex.position[1] = F24Value(input.y);
-    vertex.position[2] = F24Value(input.z);
-    vertex.position[3] = SafeIm2DRhw(input.rhw);
-    vertex.color[0] = im2dChannel[(input.emissiveColor >> 16) & 0xff];
-    vertex.color[1] = im2dChannel[(input.emissiveColor >> 8) & 0xff];
-    vertex.color[2] = im2dChannel[input.emissiveColor & 0xff];
-    vertex.color[3] = im2dChannel[(input.emissiveColor >> 24) & 0xff];
-    float u = input.u;
-    float v = input.v;
-    if (uvRemap)
-        PortCameraCopyRemapUV(*uvRemap, u, v, &u, &v);
-    vertex.texCoord[0] = F24Value(u);
-    vertex.texCoord[1] = F24Value(v);
+    if (!uvRemap) {
+        PortIm2DWriteVertex(&vertex, input, im2dChannel);
+        return;
+    }
+    RwIm2DVertex remapped = input;
+    PortCameraCopyRemapUV(*uvRemap, input.u, input.v, &remapped.u, &remapped.v);
+    PortIm2DWriteVertex(&vertex, remapped, im2dChannel);
 }
 
 // Submit Im2D primitives as buffered triangle lists from the per-frame transient ring:
@@ -1733,12 +1701,16 @@ bool DrawIm2DBuffer(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *
     if (triangles <= 0)
         return true;
     RwInt32 listed = triangles * 3;
-    Im2DBufferVertex *out = (Im2DBufferVertex *)PortRenderTransientAlloc((size_t)listed * sizeof(Im2DBufferVertex));
+    PortIm2DBufferVertex *out =
+        (PortIm2DBufferVertex *)PortRenderTransientAlloc((size_t)listed * sizeof(PortIm2DBufferVertex));
     if (!out)
         return false;
     if (!im2dChannelReady) {
-        for (int i = 0; i < 256; i++)
-            im2dChannel[i] = F24Value(i / 255.0f);
+        for (int i = 0; i < 256; i++) {
+            const float shade = i / 255.0f;
+            memcpy(&im2dChannel[i], &shade, sizeof(shade));
+            im2dChannel[i] = PortIm2DF24Bits(im2dChannel[i]);
+        }
         im2dChannelReady = true;
     }
     const PortCameraCopyLayout *uvRemap = CameraCopyLayout(c.state.texture);
@@ -1751,6 +1723,9 @@ bool DrawIm2DBuffer(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *
             for (int k = 0; k < 6; k++)
                 WriteIm2DBufferVertex(out[p * 6 + k], quad[k], uvRemap);
         }
+    } else if (type == rwPRIMTYPETRILIST) {
+        for (RwInt32 i = 0; i < listed; i++)
+            WriteIm2DBufferVertex(out[i], vertices[indices ? indices[i] : i], uvRemap);
     } else {
         for (RwInt32 i = 0; i < listed; i++) {
             RwInt32 source = ListedVertex(type, i);
@@ -1760,7 +1735,7 @@ bool DrawIm2DBuffer(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *
     }
     C3D_BufInfo *buffers = C3D_GetBufInfo();
     BufInfo_Init(buffers);
-    BufInfo_Add(buffers, out, sizeof(Im2DBufferVertex), 3, 0x210);
+    BufInfo_Add(buffers, out, sizeof(PortIm2DBufferVertex), 3, 0x210);
     // The world paths bind theirs again
     c.native.bufferValid = false;
     c.direct.bufferValid = false;

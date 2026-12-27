@@ -220,6 +220,7 @@ add_executable(audio_stats_3ds_test
   ../source/audio_3ds.cpp
   ../source/audio_reverb_3ds.cpp
   ../source/audio_stats_3ds.cpp
+  ../source/mix_loops_3ds.cpp
   ../../../src/Game/Audio/AESmoothFadeThread.cpp
   ../../../src/Game/Audio/AEStaticChannel_PC.cpp
   ../../../src/Game/Audio/AEStreamingChannel.cpp
@@ -348,6 +349,13 @@ target_compile_definitions(threads_3ds_test PRIVATE GTASA_3DS_COUNTERS=1 GTASA_3
 target_include_directories(threads_3ds_test PRIVATE stubs ../include ../source)
 add_test(NAME threads_3ds COMMAND threads_3ds_test)
 add_test(NAME threads_3ds_marker COMMAND threads_3ds_test marker)
+
+# Test the run-based sound mixer against the per-sample loop
+add_executable(mix_loops_3ds_test mix_loops_3ds.cpp ../source/mix_loops_3ds.cpp)
+target_compile_features(mix_loops_3ds_test PRIVATE cxx_std_98)
+target_compile_options(mix_loops_3ds_test PRIVATE -ffp-contract=off)
+target_include_directories(mix_loops_3ds_test PRIVATE ../source)
+add_test(NAME mix_loops_3ds COMMAND mix_loops_3ds_test)
 
 add_executable(skin_queue_3ds_test skin_queue_3ds.cpp ../source/skin_queue_3ds.cpp)
 target_compile_features(skin_queue_3ds_test PRIVATE cxx_std_98)

@@ -5,6 +5,7 @@
 #include "audio_reverb_3ds.h"
 #include "diagnostics_3ds.h"
 #include "memory_3ds.h"
+#include "mix_loops_3ds.h"
 #ifdef GTASA_3DS_TEST_HARNESS
 #include "sound_dump_3ds.h"
 #endif
@@ -162,10 +163,8 @@ void PanGains(const ListenerState &state, const float position[3], float &left, 
     right = gain * sqrtf((1.0f + pan) * 0.5f);
 }
 
-struct EqBand {
+struct EqBand : PortMixBand {
     DSFXParamEq params;
-    float b0, b1, b2, a1, a2;
-    float z1[2], z2[2];
 
     void Reset(DWORD sampleRate)
     {
@@ -732,46 +731,55 @@ public:
         float left = mixLeft;
         float right = mixRight;
 
-        for (unsigned int i = 0; i < outputFrames; i++) {
-            if (position >= end) {
-                if (looping)
-                    position = 0;
-                else {
-                    playing = false;
-                    position = 0;
-                    break;
+        const PortMixSource source = {data, frameCount, channels, bits, looping, step};
+        const PortMixGains gains = {left, right, leftStep, rightStep, sendScale};
+        if (PortMixFits(source, outputFrames)) {
+            PortMixBand *bands[MAX_EQ_BANDS];
+            for (DWORD band = 0; band < fxCount; band++)
+                bands[band] = &fx[band];
+            playing = PortMixExact(source, &position, bands, fxCount, gains, output, reverbSend, outputFrames);
+        } else {
+            for (unsigned int i = 0; i < outputFrames; i++) {
+                if (position >= end) {
+                    if (looping)
+                        position = 0;
+                    else {
+                        playing = false;
+                        position = 0;
+                        break;
+                    }
                 }
-            }
-            DWORD frame = (DWORD)(position >> 16);
-            DWORD next = frame + 1;
-            if (next >= frameCount)
-                next = looping ? 0 : frame;
-            unsigned int fraction = ((unsigned int)position >> 4) & 0xfff;
-            left += leftStep;
-            right += rightStep;
+                DWORD frame = (DWORD)(position >> 16);
+                DWORD next = frame + 1;
+                if (next >= frameCount)
+                    next = looping ? 0 : frame;
+                unsigned int fraction = ((unsigned int)position >> 4) & 0xfff;
+                left += leftStep;
+                right += rightStep;
 
-            if (channels == 1) {
-                float sample = Sample(frame, next, 0, fraction);
-                for (DWORD band = 0; band < fxCount; band++)
-                    sample = fx[band].Run(0, sample);
-                output[i * 2] += sample * left;
-                output[i * 2 + 1] += sample * right;
-                if (sendScale > 0.0f)
-                    reverbSend[i] += sample * (left + right) * sendScale;
-            } else {
-                float sampleLeft = Sample(frame, next, 0, fraction);
-                float sampleRight = Sample(frame, next, 1, fraction);
-                for (DWORD band = 0; band < fxCount; band++) {
-                    sampleLeft = fx[band].Run(0, sampleLeft);
-                    sampleRight = fx[band].Run(1, sampleRight);
+                if (channels == 1) {
+                    float sample = Sample(frame, next, 0, fraction);
+                    for (DWORD band = 0; band < fxCount; band++)
+                        sample = fx[band].Run(0, sample);
+                    output[i * 2] += sample * left;
+                    output[i * 2 + 1] += sample * right;
+                    if (sendScale > 0.0f)
+                        reverbSend[i] += sample * (left + right) * sendScale;
+                } else {
+                    float sampleLeft = Sample(frame, next, 0, fraction);
+                    float sampleRight = Sample(frame, next, 1, fraction);
+                    for (DWORD band = 0; band < fxCount; band++) {
+                        sampleLeft = fx[band].Run(0, sampleLeft);
+                        sampleRight = fx[band].Run(1, sampleRight);
+                    }
+                    output[i * 2] += sampleLeft * left;
+                    output[i * 2 + 1] += sampleRight * right;
                 }
-                output[i * 2] += sampleLeft * left;
-                output[i * 2 + 1] += sampleRight * right;
-            }
 
-            position += step;
-            while (looping && position >= end)
-                position -= end;
+                position += step;
+                while (looping && position >= end)
+                    position -= end;
+            }
         }
         mixLeft = targetLeft;
         mixRight = targetRight;
@@ -1204,11 +1212,7 @@ class Device : public IDirectSound8 {
             return;
         if (PortAudioReverbIsActive(&mixerReverb))
             PortAudioReverbProcessBlock(&mixerReverb, sendPtr, mixed, OUTPUT_FRAMES);
-        for (unsigned int frame = 0; frame < OUTPUT_FRAMES * 2; frame++) {
-            float sample = mixed[frame];
-            int value = (int)(sample + (sample >= 0.0f ? 0.5f : -0.5f));
-            destination[frame] = value > 32767 ? 32767 : value < -32768 ? -32768 : value;
-        }
+        PortMixPack(mixed, destination, OUTPUT_FRAMES * 2);
     }
 
     // Find the lowest numbered block still waiting or playing, or the given one without any.

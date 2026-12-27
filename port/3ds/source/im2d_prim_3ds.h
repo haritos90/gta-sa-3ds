@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "rwplcore.h"
 
@@ -145,6 +146,47 @@ inline bool PortIm2DExpandPrimitive(RwPrimitiveType type, const RwIm2DVertex *ve
         return true;
     }
     return false;
+}
+
+struct PortIm2DBufferVertex {
+    RwUInt32 position[4];
+    RwUInt32 color[4];
+    RwUInt32 texCoord[2];
+};
+
+// Quantize float32 bits to PICA200 float24 precision so buffered and immediate draws match:
+// - exponents outside f24 range map to signed zero or infinity like f32tof24
+inline RwUInt32 PortIm2DF24Bits(RwUInt32 bits)
+{
+    const RwUInt32 exponent = (bits >> 23) & 0xff;
+    if (exponent - 64u < 127u)
+        return bits & 0xffffff80u;
+    return exponent < 64u ? bits & 0x80000000u : (bits & 0x80000000u) | 0x7f800000u;
+}
+
+// Zero for an rhw that is subnormal or infinite in f24
+inline RwUInt32 PortIm2DRhwBits(RwUInt32 bits)
+{
+    return ((bits >> 23) & 0xff) - 64u < 127u ? bits & 0xffffff80u : 0u;
+}
+
+// CHANNELS holds the f24 bits of 0/255 to 255/255.
+// The words stay in integer registers, as moves from the float unit stall this processor.
+inline void PortIm2DWriteVertex(PortIm2DBufferVertex *out, const RwIm2DVertex &input, const RwUInt32 *channels)
+{
+    RwUInt32 in[7];
+    memcpy(in, &input, sizeof(in));
+    const RwUInt32 color = in[4];
+    out->position[0] = PortIm2DF24Bits(in[0]);
+    out->position[1] = PortIm2DF24Bits(in[1]);
+    out->position[2] = PortIm2DF24Bits(in[2]);
+    out->position[3] = PortIm2DRhwBits(in[3]);
+    out->color[0] = channels[(color >> 16) & 0xff];
+    out->color[1] = channels[(color >> 8) & 0xff];
+    out->color[2] = channels[color & 0xff];
+    out->color[3] = channels[color >> 24];
+    out->texCoord[0] = PortIm2DF24Bits(in[5]);
+    out->texCoord[1] = PortIm2DF24Bits(in[6]);
 }
 
 #endif
