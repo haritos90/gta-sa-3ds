@@ -14,6 +14,18 @@
 #include "../RwStuff/NodeNamePlugin.h"
 #ifdef PLATFORM_3DS
 #include "heap_rescue_3ds.h"
+#include "ped_split_3ds.h"
+
+static bool PortClumpGeomHasPedQueue(RpGeometry *pGeom)
+{
+    uint32 count = RpGeometryGetNum2dEffects(pGeom);
+    for (uint32 i = 0; i < count; i++)
+    {
+        if (RpGeometryGet2dEffect(pGeom, i)->m_type == ET_PEDQUEUE)
+            return true;
+    }
+    return false;
+}
 #endif
 
 void CheckBones(RpHAnimHierarchy *pHier)
@@ -41,6 +53,10 @@ void CClumpModelInfo::DeleteRwObject()
         {
             RpGeometry *pGeom = RpAtomicGetGeometry(pAtomic);
 
+#ifdef PLATFORM_3DS
+            if (PortClumpGeomHasPedQueue(pGeom))
+                PortAttractorSectorInvalidateAll();
+#endif
             m_num2dEffects -= RpGeometryGetNum2dEffects(pGeom);
         }
 
@@ -98,6 +114,10 @@ void CClumpModelInfo::SetClump(RpClump *pClump)
         {
             pGeom = RpAtomicGetGeometry(pAtomic);
 
+#ifdef PLATFORM_3DS
+            if (PortClumpGeomHasPedQueue(pGeom))
+                PortAttractorSectorInvalidateAll();
+#endif
             m_num2dEffects -= RpGeometryGetNum2dEffects(pGeom);
         }
     }
@@ -112,6 +132,10 @@ void CClumpModelInfo::SetClump(RpClump *pClump)
             pGeom = RpAtomicGetGeometry(pAtomic);
 
             m_num2dEffects += RpGeometryGetNum2dEffects(pGeom);
+#ifdef PLATFORM_3DS
+            if (PortClumpGeomHasPedQueue(pGeom))
+                PortAttractorSectorInvalidateAll();
+#endif
         }
     }
 

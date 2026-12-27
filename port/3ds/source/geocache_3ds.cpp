@@ -1286,6 +1286,8 @@ struct AlphaOverride {
     uint32_t geometryFlags;
     const uint8_t *materialAlphas;
     int32_t materialCount;
+    uint8_t fadeAlpha;
+    bool hasFadeAlpha;
 };
 
 AlphaOverride alphaOverrides[MAX_ALPHA_OVERRIDE_DEPTH];
@@ -1306,6 +1308,24 @@ void PortGeoCachePushAlphaOverride(const void *geometry, uint32_t geometryFlags,
     slot.geometryFlags = geometryFlags;
     slot.materialAlphas = materialAlphas;
     slot.materialCount = materialCount > 0 ? materialCount : 0;
+    slot.fadeAlpha = 255;
+    slot.hasFadeAlpha = false;
+}
+
+void PortGeoCachePushFadeAlpha(const void *geometry, uint32_t geometryFlags, uint8_t fadeAlpha)
+{
+    if (!geometry || alphaOverrideDepth >= MAX_ALPHA_OVERRIDE_DEPTH) {
+        if (alphaOverrideDepth < MAX_ALPHA_OVERRIDE_DEPTH)
+            memset(&alphaOverrides[alphaOverrideDepth++], 0, sizeof(AlphaOverride));
+        return;
+    }
+    AlphaOverride &slot = alphaOverrides[alphaOverrideDepth++];
+    slot.geometry = geometry;
+    slot.geometryFlags = geometryFlags;
+    slot.materialAlphas = NULL;
+    slot.materialCount = 0;
+    slot.fadeAlpha = fadeAlpha;
+    slot.hasFadeAlpha = true;
 }
 
 void PortGeoCachePopAlphaOverride()
@@ -1319,6 +1339,14 @@ bool PortGeoCacheHasAlphaOverride(const void *geometry)
     if (!geometry || alphaOverrideDepth <= 0)
         return false;
     return alphaOverrides[alphaOverrideDepth - 1].geometry == geometry;
+}
+
+int PortGeoCacheAlphaOverride(const void *geometry)
+{
+    if (!PortGeoCacheHasAlphaOverride(geometry))
+        return -1;
+    const AlphaOverride &slot = alphaOverrides[alphaOverrideDepth - 1];
+    return slot.hasFadeAlpha ? (int)slot.fadeAlpha : -1;
 }
 
 uint32_t PortGeoCacheEffectiveGeometryFlags(const void *geometry, uint32_t currentFlags)

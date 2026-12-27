@@ -494,6 +494,11 @@ CVehicle::CVehicle(UInt8 CreatedBy)
     SetBodyDirtLevel((float)(CGeneral::GetRandomNumber() % 15));
     m_TimeOfCreation = CTimer::GetTimeInMilliseconds();
 
+#ifdef PLATFORM_3DS
+    m_nPortCachedColLighting = 0u;
+    m_fPortCachedColDnBalance = -1.0f;
+    m_bPortColLightingValid = false;
+#endif
     SetCollisionLighting(COL_LIGHTING_DEFAULT);
 }
 
@@ -694,6 +699,32 @@ void CVehicle::UpdateLightingFromStoredPolys()
 
 void CVehicle::CalculateLightingFromCollision()
 {
+#ifdef PLATFORM_3DS
+    const uint32 packed = (uint32)m_storedCollisionLighting[0] |
+                          ((uint32)m_storedCollisionLighting[1] << 8) |
+                          ((uint32)m_storedCollisionLighting[2] << 16) |
+                          ((uint32)m_storedCollisionLighting[3] << 24);
+    const float dnBalance = CCustomBuildingDNPipeline::GetDNBalanceParam();
+    if (m_bPortColLightingValid && packed == m_nPortCachedColLighting &&
+        dnBalance == m_fPortCachedColDnBalance)
+    {
+        return;
+    }
+
+    int32 daySum = 0;
+    int32 nightSum = 0;
+    for (int32 i = 0; i < NUM_STORED_COLLISION_LIGHTINGS; i++)
+    {
+        const uint8 light = m_storedCollisionLighting[i];
+        daySum += light & COL_LIGHTING_DAY_MASK;
+        nightSum += light >> COL_LIGHTING_NIGHT_SHIFT;
+    }
+    const float scale = (0.5f * 0.25f) / COL_LIGHTING_MAX_LEVEL;
+    m_lightingFromCollision = (daySum * (1.0f - dnBalance) + nightSum * dnBalance) * scale;
+    m_nPortCachedColLighting = packed;
+    m_fPortCachedColDnBalance = dnBalance;
+    m_bPortColLightingValid = true;
+#else
     float lighting = 0.0f;
     float wheelLighting;
     for (int32 i = 0; i < NUM_STORED_COLLISION_LIGHTINGS; i++)
@@ -702,6 +733,7 @@ void CVehicle::CalculateLightingFromCollision()
         lighting += wheelLighting;
     }
     m_lightingFromCollision = lighting * 0.25f;
+#endif
 }
 
 void CVehicle::PreRender()
@@ -925,6 +957,17 @@ void CVehicle::ResetAfterRender()
     }
 }
 
+#ifdef PLATFORM_3DS
+struct PortVehicleDirtCacheEntry
+{
+    CVehicleModelInfo *pModelInfo;
+    RpMaterial *pFirstMat;
+    RwTexture *pFirstTex;
+    uint8 dirtLevel;
+};
+static PortVehicleDirtCacheEntry s_aPortVehicleDirtCache[256];
+#endif
+
 // Render masks GetBodyDirtLevelUInt8's value again, as Android's text does (Vehicle.h says why)
 void CVehicle::Render()
 {
@@ -932,10 +975,26 @@ void CVehicle::Render()
 
 #ifdef PLATFORM_3DS
     if (!s_bActiveVehicleVloOnly || pModelInfo->HasVloDirtMaterials())
-#endif
-        CCarFXRenderer::RemapDirt(pModelInfo, GetBodyDirtLevelUInt8() & 0xf);
-#ifdef PLATFORM_3DS
+    {
+        RpMaterial *const pFirstDirt = pModelInfo->GetDirtMaterial(0);
+        if (pFirstDirt != NULL)
+        {
+            const uint8 dirtLevel = GetBodyDirtLevelUInt8() & 0xf;
+            PortVehicleDirtCacheEntry &entry = s_aPortVehicleDirtCache[m_nModelIndex & 255];
+            if (entry.pModelInfo != pModelInfo || entry.pFirstMat != pFirstDirt ||
+                entry.pFirstTex != RpMaterialGetTexture(pFirstDirt) || entry.dirtLevel != dirtLevel)
+            {
+                CCarFXRenderer::RemapDirt(pModelInfo, dirtLevel);
+                entry.pModelInfo = pModelInfo;
+                entry.pFirstMat = pFirstDirt;
+                entry.pFirstTex = RpMaterialGetTexture(pFirstDirt);
+                entry.dirtLevel = dirtLevel;
+            }
+        }
+    }
     PortVehiclePanelBatchActivatePrepared((RpClump *)GetRwObject());
+#else
+    CCarFXRenderer::RemapDirt(pModelInfo, GetBodyDirtLevelUInt8() & 0xf);
 #endif
     CEntity::Render();
 }

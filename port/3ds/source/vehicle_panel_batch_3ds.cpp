@@ -139,26 +139,40 @@ struct ActivePanelBatch {
 ActivePanelBatch activePanelBatch = {true, NULL, 0u, false, NULL, NULL, NULL, 0u, 0u, false, false, {NULL}, 0};
 PortVehicleBatchStats panelBatchStats;
 
-const int CLUMP_BINDING_CACHE_SLOTS = 32;
+// Two-way set-associative O(1) cache keyed by clump pointer and list endpoints.
+const int CLUMP_BINDING_CACHE_SETS = 32;
+const int CLUMP_BINDING_CACHE_WAYS = 2;
+const int CLUMP_BINDING_CACHE_SLOTS = CLUMP_BINDING_CACHE_SETS * CLUMP_BINDING_CACHE_WAYS;
+const int CLUMP_BINDING_MAX_DAMAGED = 16;
 
 struct ClumpBindingCacheEntry {
     RpClump *clump;
     RwFrame *clumpFrame;
     RwLLLink *firstLink;
+    RwLLLink *secondLink;
     RwLLLink *lastLink;
-    RwUInt32 atomicCount;
-    RwUInt32 atomicListHash;
     PanelBatch *batch;
     RpAtomic *chassisAtomic;
     RwUInt16 chassisSerial;
     RwUInt16 numPanels;
     RwUInt32 clumpPanelMask;
     RpAtomic *panelAtomics[PORT_VEH_BATCH_MAX_PANELS_PER_CLUMP];
+    RpAtomic *damagedAtomics[CLUMP_BINDING_MAX_DAMAGED];
+    RwUInt32 damagedBits[CLUMP_BINDING_MAX_DAMAGED];
+    RwUInt8 numDamaged;
+    bool hasExtraDamaged;
     RwUInt32 lastUseTick;
 };
 
 ClumpBindingCacheEntry clumpBindingCache[CLUMP_BINDING_CACHE_SLOTS];
 RwUInt32 clumpBindingCacheTick;
+
+inline int ClumpBindingCacheBase(const RpClump *clump)
+{
+    const uintptr_t v = (uintptr_t)clump;
+    const unsigned set = (unsigned)(((v >> 4) ^ (v >> 11)) & (CLUMP_BINDING_CACHE_SETS - 1));
+    return (int)(set * CLUMP_BINDING_CACHE_WAYS);
+}
 
 void ClearClumpBindingCache()
 {
@@ -178,47 +192,46 @@ void InvalidateClumpBindingCacheForBatch(const PanelBatch *batch)
     }
 }
 
-ClumpBindingCacheEntry *FindClumpBindingCache(RpClump *clump, RwFrame *clumpFrame, RwLLLink *firstLink,
-                                              RwLLLink *lastLink, RwUInt32 atomicCount, RwUInt32 atomicListHash)
+ClumpBindingCacheEntry *FindClumpBindingCacheFast(RpClump *clump, RwFrame *clumpFrame, RwLLLink *firstLink,
+                                                  RwLLLink *secondLink, RwLLLink *lastLink)
 {
-    for (int i = 0; i < CLUMP_BINDING_CACHE_SLOTS; i++) {
-        ClumpBindingCacheEntry &e = clumpBindingCache[i];
+    const int base = ClumpBindingCacheBase(clump);
+    for (int w = 0; w < CLUMP_BINDING_CACHE_WAYS; w++) {
+        ClumpBindingCacheEntry &e = clumpBindingCache[base + w];
         if (e.clump == clump && e.batch != NULL && e.clumpFrame == clumpFrame && e.firstLink == firstLink &&
-            e.lastLink == lastLink && e.atomicCount == atomicCount && e.atomicListHash == atomicListHash) {
+            e.secondLink == secondLink && e.lastLink == lastLink && !e.hasExtraDamaged) {
             return &e;
         }
     }
     return NULL;
 }
 
-void StoreClumpBindingCache(RpClump *clump, RwFrame *clumpFrame, RwLLLink *firstLink, RwLLLink *lastLink,
-                            RwUInt32 atomicCount, RwUInt32 atomicListHash, PanelBatch *batch, RpAtomic *chassisAtomic,
-                            RwUInt16 chassisSerial, RwUInt32 clumpPanelMask, RpAtomic *const *panelAtomics,
-                            RwUInt16 numPanels)
+void StoreClumpBindingCache(RpClump *clump, RwFrame *clumpFrame, RwLLLink *firstLink, RwLLLink *secondLink,
+                            RwLLLink *lastLink, PanelBatch *batch, RpAtomic *chassisAtomic, RwUInt16 chassisSerial,
+                            RwUInt32 clumpPanelMask, RpAtomic *const *panelAtomics, RwUInt16 numPanels,
+                            RpAtomic *const *damagedAtomics, const RwUInt32 *damagedBits, RwUInt8 numDamaged,
+                            bool hasExtraDamaged)
 {
-    int slot = -1;
-    int emptySlot = -1;
-    int lruSlot = 0;
-    for (int i = 0; i < CLUMP_BINDING_CACHE_SLOTS; i++) {
-        if (clumpBindingCache[i].clump == clump) {
-            slot = i;
-            break;
-        }
-        if (clumpBindingCache[i].clump == NULL && emptySlot < 0)
-            emptySlot = i;
-        if (clumpBindingCache[i].lastUseTick < clumpBindingCache[lruSlot].lastUseTick)
-            lruSlot = i;
+    const int base = ClumpBindingCacheBase(clump);
+    int slot = base;
+    if (clumpBindingCache[base].clump == clump) {
+        slot = base;
+    } else if (clumpBindingCache[base + 1].clump == clump) {
+        slot = base + 1;
+    } else if (clumpBindingCache[base].clump == NULL) {
+        slot = base;
+    } else if (clumpBindingCache[base + 1].clump == NULL) {
+        slot = base + 1;
+    } else if (clumpBindingCache[base + 1].lastUseTick < clumpBindingCache[base].lastUseTick) {
+        slot = base + 1;
     }
-    if (slot < 0)
-        slot = (emptySlot >= 0) ? emptySlot : lruSlot;
 
     ClumpBindingCacheEntry &dst = clumpBindingCache[slot];
     dst.clump = clump;
     dst.clumpFrame = clumpFrame;
     dst.firstLink = firstLink;
+    dst.secondLink = secondLink;
     dst.lastLink = lastLink;
-    dst.atomicCount = atomicCount;
-    dst.atomicListHash = atomicListHash;
     dst.batch = batch;
     dst.chassisAtomic = chassisAtomic;
     dst.chassisSerial = chassisSerial;
@@ -228,6 +241,12 @@ void StoreClumpBindingCache(RpClump *clump, RwFrame *clumpFrame, RwLLLink *first
         dst.panelAtomics[p] = panelAtomics[p];
     for (RwUInt16 p = numPanels; p < PORT_VEH_BATCH_MAX_PANELS_PER_CLUMP; p++)
         dst.panelAtomics[p] = NULL;
+    dst.numDamaged = numDamaged;
+    dst.hasExtraDamaged = hasExtraDamaged;
+    for (RwUInt8 d = 0; d < numDamaged; d++) {
+        dst.damagedAtomics[d] = damagedAtomics[d];
+        dst.damagedBits[d] = damagedBits[d];
+    }
     dst.lastUseTick = ++clumpBindingCacheTick;
 }
 
@@ -1516,27 +1535,136 @@ void BeginPanelBatch(RpClump *clump, RwUInt32 intactPanelMask)
     RwLLLink *firstLink = rwLinkListGetFirstLLLink(&clump->atomicList);
     RwLLLink *endLink = rwLinkListGetTerminator(&clump->atomicList);
     RwLLLink *lastLink = rwLinkListGetLastLLLink(&clump->atomicList);
-    RwUInt32 atomicCount = 0;
-    RwUInt32 listHash = 2166136261u;
+    RwLLLink *secondLink = (firstLink != endLink) ? rwLLLinkGetNext(firstLink) : endLink;
+
+    // O(1) cache lookup avoids walking and hashing 25-40 clump atomics every frame.
+    ClumpBindingCacheEntry *cached = FindClumpBindingCacheFast(clump, clumpFrame, firstLink, secondLink, lastLink);
+    if (cached && cached->chassisAtomic && RpAtomicGetClump(cached->chassisAtomic) == clump &&
+        (RpAtomicGetFlags(cached->chassisAtomic) & rpATOMICRENDER)) {
+        const RwInt32 cachedChassisId = CVisibilityPlugins::GetAtomicId(cached->chassisAtomic);
+        if (!(cachedChassisId & VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES)) {
+            bool damagedValid = true;
+            RwUInt32 cachedDamagedMask = 0u;
+            for (RwUInt8 d = 0; d < cached->numDamaged; d++) {
+                RpAtomic *da = cached->damagedAtomics[d];
+                if (RpAtomicGetClump(da) != clump) {
+                    damagedValid = false;
+                    break;
+                }
+                const RwUInt32 bit = cached->damagedBits[d];
+                if ((intactPanelMask & bit) == 0u)
+                    continue;
+                if (RpAtomicGetFlags(da) & rpATOMICRENDER) {
+                    if (bit == PortVehicleBatchNodeBit(CAR_CHASSIS))
+                        return;
+                    cachedDamagedMask |= bit;
+                }
+            }
+            if (damagedValid) {
+                const RwUInt32 cachedEffectiveMask = intactPanelMask & ~cachedDamagedMask;
+                if ((cachedEffectiveMask & PortVehicleBatchNodeBit(CAR_CHASSIS)) == 0u ||
+                    PortVehicleBatchPopcount32(cachedEffectiveMask) < 2u) {
+                    return;
+                }
+                RpGeometry *chassisGeom = RpAtomicGetGeometry(cached->chassisAtomic);
+                RwResEntry *chassisEntry =
+                    (chassisGeom && chassisGeom == cached->batch->chassis.geometry &&
+                     chassisGeom->lockedSinceLastInst == 0 && chassisGeom->mesh &&
+                     chassisGeom->mesh->serialNum == cached->chassisSerial)
+                        ? ValidEntry(chassisGeom->repEntry, chassisGeom->mesh, false)
+                        : NULL;
+                GeometryInstance *chassisInst = chassisEntry ? (GeometryInstance *)(chassisEntry + 1) : NULL;
+                PanelBatch *batch = (chassisInst && chassisInst->panelBatch == cached->batch) ? cached->batch : NULL;
+                if (batch) {
+                    const RwUInt32 candidateMask =
+                        (cachedEffectiveMask & cached->clumpPanelMask) | PortVehicleBatchNodeBit(CAR_CHASSIS);
+                    const bool wantSupersetUpgrade =
+                        ((candidateMask & batch->builtCandidateMask) == batch->builtCandidateMask) &&
+                        ((candidateMask & ~batch->builtCandidateMask) != 0u) &&
+                        chassisInst->panelBatchAttemptedMask != candidateMask;
+                    if (!wantSupersetUpgrade) {
+                        bool cacheOk = true;
+                        RwUInt32 activeMask = batch->chassis.panelBit;
+                        RwUInt32 missingBits = 0u;
+                        RwUInt32 noAlphaBits =
+                            (cachedChassisId & VEHICLE_ATOMIC_DONTRENDERALPHA) ? batch->chassis.panelBit : 0u;
+                        for (RwUInt16 p = 0; p < batch->numPanels; p++) {
+                            const PanelBatchSource &src = batch->panels[p];
+                            activePanelBatch.panelAtomics[p] = NULL;
+                            if ((cachedEffectiveMask & src.panelBit) == 0u)
+                                continue;
+                            RpAtomic *pa = cached->panelAtomics[p];
+                            if (!pa || RpAtomicGetClump(pa) != clump) {
+                                cacheOk = false;
+                                break;
+                            }
+                            RpGeometry *pg = RpAtomicGetGeometry(pa);
+                            if (!pg || pg != src.geometry || pg->lockedSinceLastInst != 0 || !pg->mesh ||
+                                pg->mesh->serialNum != src.serialNumber) {
+                                cached->clump = NULL;
+                                cached->batch = NULL;
+                                cacheOk = false;
+                                break;
+                            }
+                            const RwInt32 paId = CVisibilityPlugins::GetAtomicId(pa);
+                            if ((RpAtomicGetFlags(pa) & rpATOMICRENDER) &&
+                                !(paId & VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES)) {
+                                activePanelBatch.panelAtomics[p] = pa;
+                                activeMask |= src.panelBit;
+                                if (paId & VEHICLE_ATOMIC_DONTRENDERALPHA)
+                                    noAlphaBits |= src.panelBit;
+                            } else {
+                                missingBits |= src.panelBit;
+                            }
+                        }
+                        if (cacheOk) {
+                            if (missingBits & activeMask) {
+                                activeMask &= ~missingBits;
+                                for (RwUInt16 p = 0; p < batch->numPanels; p++) {
+                                    if (missingBits & batch->panels[p].panelBit)
+                                        activePanelBatch.panelAtomics[p] = NULL;
+                                }
+                            }
+                            const RwUInt32 activeAlphaMask =
+                                PortVehicleBatchComputeAlphaMask(activeMask, noAlphaBits);
+                            cached->lastUseTick = ++clumpBindingCacheTick;
+                            if (PortVehicleBatchPopcount32(activeMask) >= 2u)
+                                ActivatePanelBatch(clump, cached->chassisAtomic, batch, activeMask, activeAlphaMask);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     RwUInt32 damagedNodeMask = 0u;
+    RpAtomic *damagedAtomics[CLUMP_BINDING_MAX_DAMAGED];
+    RwUInt32 damagedBits[CLUMP_BINDING_MAX_DAMAGED];
+    RwUInt8 numDamaged = 0;
+    bool hasExtraDamaged = false;
     for (RwLLLink *cur = firstLink; cur != endLink; cur = rwLLLinkGetNext(cur)) {
         RpAtomic *atomic = rwLLLinkGetData(cur, RpAtomic, inClumpLink);
         const RwInt32 atomicId = CVisibilityPlugins::GetAtomicId(atomic);
         if ((atomicId & VEHICLE_ATOMIC_UPGRADE) || CVisibilityPlugins::GetModelInfoIndex(atomic) != -1)
             return;
-        const uintptr_t ap = (uintptr_t)atomic;
-        const uintptr_t gp = (uintptr_t)RpAtomicGetGeometry(atomic);
-        const uintptr_t fp = (uintptr_t)RpAtomicGetFrame(atomic);
-        listHash = (listHash ^ (RwUInt32)(ap >> 2)) * 16777619u;
-        listHash = (listHash ^ (RwUInt32)(gp >> 2)) * 16777619u;
-        listHash = (listHash ^ (RwUInt32)(fp >> 2)) * 16777619u;
-        atomicCount++;
-        if ((atomicId & VEHICLE_ATOMIC_DAMAGED) && (RpAtomicGetFlags(atomic) & rpATOMICRENDER)) {
+        if (atomicId & VEHICLE_ATOMIC_DAMAGED) {
             const int damHierId = FrameFirstHierId(RpAtomicGetFrame(atomic), clumpFrame);
-            if (damHierId == CAR_CHASSIS)
-                return;
-            if (damHierId > 0 && damHierId < 32)
-                damagedNodeMask |= PortVehicleBatchNodeBit(damHierId);
+            if (damHierId > 0 && damHierId < 32) {
+                const RwUInt32 bit = PortVehicleBatchNodeBit(damHierId);
+                if (numDamaged < CLUMP_BINDING_MAX_DAMAGED) {
+                    damagedAtomics[numDamaged] = atomic;
+                    damagedBits[numDamaged] = bit;
+                    numDamaged++;
+                } else {
+                    hasExtraDamaged = true;
+                }
+                if (RpAtomicGetFlags(atomic) & rpATOMICRENDER) {
+                    if (damHierId == CAR_CHASSIS)
+                        return;
+                    damagedNodeMask |= bit;
+                }
+            }
         }
     }
 
@@ -1544,81 +1672,6 @@ void BeginPanelBatch(RpClump *clump, RwUInt32 intactPanelMask)
     if ((effectiveIntactMask & PortVehicleBatchNodeBit(CAR_CHASSIS)) == 0u ||
         PortVehicleBatchPopcount32(effectiveIntactMask) < 2u) {
         return;
-    }
-
-    // Fast path: reuse verified clump panel bindings without rebuilding matrix chains.
-    ClumpBindingCacheEntry *cached =
-        FindClumpBindingCache(clump, clumpFrame, firstLink, lastLink, atomicCount, listHash);
-    if (cached && cached->chassisAtomic && (RpAtomicGetFlags(cached->chassisAtomic) & rpATOMICRENDER)) {
-        const RwInt32 cachedChassisId = CVisibilityPlugins::GetAtomicId(cached->chassisAtomic);
-        if (!(cachedChassisId & VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES)) {
-            RpGeometry *chassisGeom = RpAtomicGetGeometry(cached->chassisAtomic);
-            RwResEntry *chassisEntry =
-                (chassisGeom && chassisGeom == cached->batch->chassis.geometry &&
-                 chassisGeom->lockedSinceLastInst == 0 && chassisGeom->mesh &&
-                 chassisGeom->mesh->serialNum == cached->chassisSerial)
-                    ? ValidEntry(chassisGeom->repEntry, chassisGeom->mesh, false)
-                    : NULL;
-            GeometryInstance *chassisInst = chassisEntry ? (GeometryInstance *)(chassisEntry + 1) : NULL;
-            PanelBatch *batch = (chassisInst && chassisInst->panelBatch == cached->batch) ? cached->batch : NULL;
-            if (batch) {
-                const RwUInt32 candidateMask =
-                    (effectiveIntactMask & cached->clumpPanelMask) | PortVehicleBatchNodeBit(CAR_CHASSIS);
-                const bool wantSupersetUpgrade =
-                    ((candidateMask & batch->builtCandidateMask) == batch->builtCandidateMask) &&
-                    ((candidateMask & ~batch->builtCandidateMask) != 0u) &&
-                    chassisInst->panelBatchAttemptedMask != candidateMask;
-                if (!wantSupersetUpgrade) {
-                    bool cacheOk = true;
-                    RwUInt32 activeMask = batch->chassis.panelBit;
-                    RwUInt32 missingBits = 0u;
-                    RwUInt32 noAlphaBits =
-                        (cachedChassisId & VEHICLE_ATOMIC_DONTRENDERALPHA) ? batch->chassis.panelBit : 0u;
-                    for (RwUInt16 p = 0; p < batch->numPanels; p++) {
-                        const PanelBatchSource &src = batch->panels[p];
-                        activePanelBatch.panelAtomics[p] = NULL;
-                        if ((effectiveIntactMask & src.panelBit) == 0u)
-                            continue;
-                        RpAtomic *pa = cached->panelAtomics[p];
-                        if (!pa) {
-                            cacheOk = false;
-                            break;
-                        }
-                        RpGeometry *pg = RpAtomicGetGeometry(pa);
-                        if (!pg || pg != src.geometry || pg->lockedSinceLastInst != 0 || !pg->mesh ||
-                            pg->mesh->serialNum != src.serialNumber) {
-                            cached->clump = NULL;
-                            cached->batch = NULL;
-                            cacheOk = false;
-                            break;
-                        }
-                        const RwInt32 paId = CVisibilityPlugins::GetAtomicId(pa);
-                        if ((RpAtomicGetFlags(pa) & rpATOMICRENDER) && !(paId & VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES)) {
-                            activePanelBatch.panelAtomics[p] = pa;
-                            activeMask |= src.panelBit;
-                            if (paId & VEHICLE_ATOMIC_DONTRENDERALPHA)
-                                noAlphaBits |= src.panelBit;
-                        } else {
-                            missingBits |= src.panelBit;
-                        }
-                    }
-                    if (cacheOk) {
-                        if (missingBits & activeMask) {
-                            activeMask &= ~missingBits;
-                            for (RwUInt16 p = 0; p < batch->numPanels; p++) {
-                                if (missingBits & batch->panels[p].panelBit)
-                                    activePanelBatch.panelAtomics[p] = NULL;
-                            }
-                        }
-                        const RwUInt32 activeAlphaMask = PortVehicleBatchComputeAlphaMask(activeMask, noAlphaBits);
-                        cached->lastUseTick = ++clumpBindingCacheTick;
-                        if (PortVehicleBatchPopcount32(activeMask) >= 2u)
-                            ActivatePanelBatch(clump, cached->chassisAtomic, batch, activeMask, activeAlphaMask);
-                        return;
-                    }
-                }
-            }
-        }
     }
 
     ClumpBatchScan scan;
@@ -1691,9 +1744,10 @@ void BeginPanelBatch(RpClump *clump, RwUInt32 intactPanelMask)
     // Strip intact panels that BuildPanelBatch rejected so cache hits do not retry upgrading them.
     const RwUInt32 usableClumpPanelMask =
         (scan.clumpPanelMask & ~effectiveIntactMask) | (chassisInst->panelBatch->builtCandidateMask & effectiveIntactMask);
-    StoreClumpBindingCache(clump, clumpFrame, firstLink, lastLink, atomicCount, listHash, chassisInst->panelBatch,
+    StoreClumpBindingCache(clump, clumpFrame, firstLink, secondLink, lastLink, chassisInst->panelBatch,
                            scan.chassisAtomic, chassisGeom->mesh->serialNum, usableClumpPanelMask,
-                           activePanelBatch.panelAtomics, chassisInst->panelBatch->numPanels);
+                           activePanelBatch.panelAtomics, chassisInst->panelBatch->numPanels, damagedAtomics,
+                           damagedBits, numDamaged, hasExtraDamaged);
 
     if (PortVehicleBatchPopcount32(activeMask) < 2u)
         return;

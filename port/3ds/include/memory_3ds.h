@@ -47,6 +47,7 @@
 #define GTASA_3DS_TEXTURE_POOL_RESERVE (1024 * 1024)
 // Minimum free linear memory kept available outside the texture pool.
 #define GTASA_3DS_LINEAR_SPARE (8 * 1024 * 1024)
+#define GTASA_3DS_LINEAR_SPARE_COMPACT (4 * 1024 * 1024)
 #define GTASA_3DS_LOCKED_TEXTURE_BUDGET (8 * 1024 * 1024)
 #define GTASA_3DS_TEXTURE_CONVERSION_BUDGET (4 * 1024 * 1024)
 #define GTASA_3DS_RENDER_TARGET_BUDGET (3 * 1024 * 1024)
@@ -125,6 +126,8 @@ void PortMemoryTextureQueued(size_t bytes);
 void PortMemoryTextureDequeued(size_t bytes);
 // Remaining texture pool budget treating queued deferred frees as available, capped by linear room.
 size_t PortMemoryTexturePoolFree();
+// Minimum free linear memory floor for the active linear heap size.
+size_t PortMemoryLinearSpare();
 // Free linear memory above the spare threshold, including bytes pending deferred GPU release.
 size_t PortMemoryLinearRoom();
 // Accumulate and drain linear allocation shortfalls within a frame before streaming updates.

@@ -15,6 +15,7 @@
 
 #include "renderer/glue/custompipes.h"
 #include "command_parts_3ds.h"
+#include "render_hooks_3ds.h"
 #include "vehicle_batch_3ds.h"
 #include "vehicle_pipe_3ds.h"
 #include "vfx_settings_3ds.h"
@@ -108,9 +109,9 @@ bool CalculateEnvMapTransScale(const RwMatrix *atomicLtm, CustomEnvMapPipeMateri
     float fOffsetU = pAtomicData->fOffsetU;
     uint16 nFrame = (uint16)RWSRCGLOBAL(renderFrame);
 
-    if (pEnvMatData->nCurrentRenderFrame != nFrame)
+    if (pAtomicData->nCurrentRenderFrame != nFrame)
     {
-        pEnvMatData->nCurrentRenderFrame = nFrame;
+        pAtomicData->nCurrentRenderFrame = nFrame;
 
         int32 nSectorY = fInvDepth * MapPos.y;
         int32 nSectorX = fInvWidth * MapPos.x;
@@ -282,7 +283,7 @@ void RenderCustomCarMesh(RwResEntry *repEntry, CustomCarRenderContext &ctx, RwIn
             {
                 const uint16 curFrame = (uint16)RWSRCGLOBAL(renderFrame);
                 if (ctx.env2TransValid && ctx.env2RenderFrame == curFrame &&
-                    pEnvMatData->nCurrentRenderFrame == curFrame)
+                    ctx.env2AtomicData->nCurrentRenderFrame == curFrame)
                 {
                     transScale = ctx.env2TransScale;
                 }
@@ -387,6 +388,25 @@ void RenderCustomCarMesh(RwResEntry *repEntry, CustomCarRenderContext &ctx, RwIn
     PortPipeDrawMesh(repEntry, mesh, flags);
 
     pMaterial->color = savedColor;
+}
+
+inline void RenderCustomCarMeshPlain(RwResEntry *repEntry, RwBool lighting, RwInt32 mesh, RwUInt32 flags)
+{
+    if (lighting)
+    {
+        RpMaterial *pMaterial = PortPipeGetMeshMaterial(repEntry, mesh);
+        const RwRGBA savedColor = pMaterial->color;
+        if (IsVehicleMatColMarker(savedColor))
+        {
+            pMaterial->color.red = 0;
+            pMaterial->color.green = 0;
+            pMaterial->color.blue = 0;
+            PortPipeDrawMesh(repEntry, mesh, flags);
+            pMaterial->color = savedColor;
+            return;
+        }
+    }
+    PortPipeDrawMesh(repEntry, mesh, flags);
 }
 
 RwTexture *GetFXMatEnvTexture(RpMaterial *pMaterial)
@@ -501,22 +521,93 @@ RpAtomic *CCustomCarEnvMapPipeline::CustomPipeAtomicSetup(RpAtomic *pAtomic)
 
 void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *object, RwUInt8 type, RwUInt32 flags)
 {
-    CustomCarRenderContext ctx;
-    ctx.atomic = (RpAtomic *)object;
-    const RwUInt32 geometryFlags = RpGeometryGetFlags(RpAtomicGetGeometry(ctx.atomic));
-    const int32 atomicId = CVisibilityPlugins::GetAtomicId(ctx.atomic);
+    RpAtomic *atomic = (RpAtomic *)object;
+    const RwUInt32 geometryFlags = RpGeometryGetFlags(RpAtomicGetGeometry(atomic));
+    const int32 atomicId = CVisibilityPlugins::GetAtomicId(atomic);
     const bool bNoExtraPasses =
         (atomicId & (VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES_LOD | VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES)) != 0;
     // Skip specular passes on blown-up vehicles whose directional light is disabled.
-    ctx.bScorched = (atomicId & VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES) && !(RpLightGetFlags(pDirect) & rpLIGHTLIGHTATOMICS);
-    ctx.lighting = PortPipeLightingEnabled();
-    ctx.fLightingMult = m_EnvMapLightingMult * 1.85f;
+    const bool bScorched =
+        (atomicId & VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES) && !(RpLightGetFlags(pDirect) & rpLIGHTLIGHTATOMICS);
+    const RwBool lighting = PortPipeLightingEnabled();
+    const bool offscreenPass = PortRenderIsOffscreenPass();
     const bool stereoActive = PortRenderStereoActive();
-    const bool matfxEnvOn = PortVfxGetMatFxEnv() && !stereoActive;
-    ctx.allowEnvMap1 = !bNoExtraPasses && matfxEnvOn;
-    ctx.allowEnvMap2 = ctx.allowEnvMap1 && ((geometryFlags & rpGEOMETRYTEXTURED2) != 0);
-    ctx.allowSpecMap = ctx.lighting && !stereoActive && !ctx.bScorched &&
-                       (!bNoExtraPasses || g_fx.GetFxQuality() >= FX_QUALITY_HIGH);
+    const bool matfxEnv = PortVfxGetMatFxEnv();
+    const bool allowEnvMap1 = !offscreenPass && !bNoExtraPasses && matfxEnv && !stereoActive;
+    const bool allowEnvMap2 = allowEnvMap1 && ((geometryFlags & rpGEOMETRYTEXTURED2) != 0);
+    const bool allowSpecMap =
+        !offscreenPass && PortVehicleAllowSpecMap(lighting != FALSE, matfxEnv, stereoActive, bScorched, bNoExtraPasses);
+
+    RwResEntry *batchEntry = offscreenPass ? NULL : PortVehiclePanelBatchGetRenderEntry(atomic);
+    const bool batchAlphaOnly = batchEntry && PortVehiclePanelBatchIsAlphaOnly();
+    int opaqueBegin = 0;
+    int opaqueEnd = 0;
+    int alphaBegin = 0;
+    int alphaEnd = 0;
+    if (batchEntry)
+        PortVehiclePanelBatchGetMeshRanges(atomic, &opaqueBegin, &opaqueEnd, &alphaBegin, &alphaEnd);
+    const bool drawRepEntry = !batchAlphaOnly && (!batchEntry || PortVehiclePanelBatchHasUnmergedMeshes(atomic));
+    const bool splitRepAlpha = drawRepEntry && alphaEnd > alphaBegin;
+
+    // Fast path when vehicle reflections and specular passes are disabled.
+    if (!allowEnvMap1 && !allowEnvMap2 && !allowSpecMap)
+    {
+        if (batchEntry)
+        {
+            for (RwInt32 mesh = opaqueBegin; mesh < opaqueEnd; mesh++)
+            {
+                if (PortVehiclePanelBatchBucketActive(batchEntry, (int)mesh))
+                    RenderCustomCarMeshPlain(batchEntry, lighting, mesh, flags);
+            }
+        }
+        if (drawRepEntry)
+        {
+            const RwInt32 numMeshes = PortPipeGetNumMeshes(repEntry);
+            for (RwInt32 mesh = 0; mesh < numMeshes; mesh++)
+            {
+                if (PortVehiclePanelBatchShouldSkipMesh(atomic, (int)mesh))
+                    continue;
+                if (splitRepAlpha)
+                {
+                    RpMaterial *repMat = PortPipeGetMeshMaterial(repEntry, mesh);
+                    if (!repMat || repMat->color.alpha != 255)
+                        continue;
+                }
+                RenderCustomCarMeshPlain(repEntry, lighting, mesh, flags);
+            }
+        }
+        if (batchEntry && alphaEnd > alphaBegin)
+        {
+            for (RwInt32 mesh = alphaBegin; mesh < alphaEnd; mesh++)
+            {
+                if (PortVehiclePanelBatchBucketActive(batchEntry, (int)mesh))
+                    RenderCustomCarMeshPlain(batchEntry, lighting, mesh, flags);
+            }
+        }
+        if (splitRepAlpha)
+        {
+            const RwInt32 numMeshes = PortPipeGetNumMeshes(repEntry);
+            for (RwInt32 mesh = 0; mesh < numMeshes; mesh++)
+            {
+                if (PortVehiclePanelBatchShouldSkipMesh(atomic, (int)mesh))
+                    continue;
+                RpMaterial *repMat = PortPipeGetMeshMaterial(repEntry, mesh);
+                if (!repMat || repMat->color.alpha == 255)
+                    continue;
+                RenderCustomCarMeshPlain(repEntry, lighting, mesh, flags);
+            }
+        }
+        return;
+    }
+
+    CustomCarRenderContext ctx;
+    ctx.atomic = atomic;
+    ctx.bScorched = bScorched;
+    ctx.lighting = lighting;
+    ctx.fLightingMult = m_EnvMapLightingMult * 1.85f;
+    ctx.allowEnvMap1 = allowEnvMap1;
+    ctx.allowEnvMap2 = allowEnvMap2;
+    ctx.allowSpecMap = allowSpecMap;
     int32 env2Shininess = (int32)(ctx.fLightingMult * 24.0f);
     if (env2Shininess > 255)
         env2Shininess = 255;
@@ -533,15 +624,8 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *ob
     ctx.specToLight.y = -specularLight.Direction.y;
     ctx.specToLight.z = -specularLight.Direction.z;
 
-    RwResEntry *batchEntry = PortVehiclePanelBatchGetRenderEntry(ctx.atomic);
-    const bool batchAlphaOnly = batchEntry && PortVehiclePanelBatchIsAlphaOnly();
-    int opaqueBegin = 0;
-    int opaqueEnd = 0;
-    int alphaBegin = 0;
-    int alphaEnd = 0;
     if (batchEntry)
     {
-        PortVehiclePanelBatchGetMeshRanges(ctx.atomic, &opaqueBegin, &opaqueEnd, &alphaBegin, &alphaEnd);
         for (RwInt32 mesh = opaqueBegin; mesh < opaqueEnd; mesh++)
         {
             if (PortVehiclePanelBatchBucketActive(batchEntry, (int)mesh))
@@ -549,8 +633,6 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry, void *ob
         }
     }
 
-    const bool drawRepEntry = !batchAlphaOnly && (!batchEntry || PortVehiclePanelBatchHasUnmergedMeshes(ctx.atomic));
-    const bool splitRepAlpha = drawRepEntry && alphaEnd > alphaBegin;
     if (drawRepEntry)
     {
         RwInt32 numMeshes = PortPipeGetNumMeshes(repEntry);
@@ -657,9 +739,21 @@ void CClouds::RenderHorizon()
     specularLight.Ambient.green = 0.0f;
     specularLight.Ambient.blue = 0.0f;
     specularLight.Ambient.alpha = 1.0f;
-    specularLight.Specular.red = 0.65f;
-    specularLight.Specular.green = 0.65f;
-    specularLight.Specular.blue = 0.65f;
+    // Tint car specular highlight by the active directional sun light color.
+    const RwRGBAReal *pDirectColor = pDirect ? RpLightGetColor(pDirect) : NULL;
+    const bool directActive = pDirect && (RpLightGetFlags(pDirect) & rpLIGHTLIGHTATOMICS) != 0;
+    if (pDirectColor && directActive)
+    {
+        specularLight.Specular.red = pDirectColor->red * 0.65f;
+        specularLight.Specular.green = pDirectColor->green * 0.65f;
+        specularLight.Specular.blue = pDirectColor->blue * 0.65f;
+    }
+    else
+    {
+        specularLight.Specular.red = 0.0f;
+        specularLight.Specular.green = 0.0f;
+        specularLight.Specular.blue = 0.0f;
+    }
     specularLight.Specular.alpha = 1.0f;
 }
 
@@ -1029,6 +1123,7 @@ void CCustomCarEnvMapPipeline::SetCustomEnvMapPipeAtomicDataDefaults(CustomEnvMa
     pData->fOffsetU = 0.0f;
     pData->fPrevMapPosY = 0.0f;
     pData->fPrevMapPosX = 0.0f;
+    pData->nCurrentRenderFrame = (uint16)(RWSRCGLOBAL(renderFrame) - 1);
 }
 
 CustomEnvMapPipeAtomicData *CCustomCarEnvMapPipeline::AllocEnvMapPipeAtomicData(RpAtomic *pAtomic)
@@ -1090,8 +1185,8 @@ void *CCustomCarEnvMapPipeline::pluginEnvAtmCopyConstructorCB(void *dstObject, c
         pDstData = pNew;
     }
 
-    // Preserve original game copy length matching the registered pointer slot size.
-    memcpy(pDstData, pSrcData, sizeInObject);
+    *pDstData = *pSrcData;
+    pDstData->nCurrentRenderFrame = (uint16)(RWSRCGLOBAL(renderFrame) - 1);
     return dstObject;
 }
 

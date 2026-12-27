@@ -28,6 +28,7 @@
 UInt32 CGlass::NumGlassEntities;
 CEntity *CGlass::apEntitiesToBeRendered[NUM_GLASS_ENTITIES];
 CFallingGlassPane CGlass::aGlassPanes[NUM_GLASS_PANES];
+static int32 s_numActiveGlassPanes = 0;
 
 // each triangle's three corners, x and y, on the unit pane (so a triangle's are at * 6, its centre's at * 2)
 static float CoorsWithTriangle[NUM_GLASS_PANE_TRIANGLES * 6] = {
@@ -65,6 +66,7 @@ void CGlass::Init()
     {
         aGlassPanes[C].Active = false;
     }
+    s_numActiveGlassPanes = 0;
 
     for (Segment = 0; Segment < NUM_GLASS_PANE_TRIANGLES; Segment++)
     {
@@ -128,7 +130,12 @@ void CFallingGlassPane::Update()
 
         if (Matrix.GetTranslate().z < GroundZ)
         {
-            Active = false;
+            if (Active)
+            {
+                Active = false;
+                if (s_numActiveGlassPanes > 0)
+                    s_numActiveGlassPanes--;
+            }
 
             CVector vecTemp(Matrix.GetTranslate().x, Matrix.GetTranslate().y, GroundZ);
             AudioEngine.ReportGlassCollisionEvent(AUDIO_EVENT_GLASS_HIT_GROUND, vecTemp);
@@ -158,6 +165,9 @@ void CFallingGlassPane::Update()
 
 CFallingGlassPane *CGlass::FindFreePane()
 {
+    if (s_numActiveGlassPanes >= NUM_GLASS_PANES)
+        return NULL;
+
     for (int32 C = 0; C < NUM_GLASS_PANES; C++)
     {
         if (!aGlassPanes[C].Active)
@@ -304,6 +314,9 @@ void CGlass::FindWindowSectorList(CPtrList &list, float *pClosestDist, CEntity *
 
 void CGlass::Update()
 {
+    if (s_numActiveGlassPanes <= 0)
+        return;
+
     Int32 C;
 
     for (C = 0; C < NUM_GLASS_PANES; C++)
@@ -566,6 +579,7 @@ void CGlass::GeneratePanesForWindow(UInt32 TypeOfAccident, CVector BaseCoors, CV
                     pNewPane->ScaleShatteredTexture = UpLength / UpRepetitions;
                     pNewPane->bWindScreen = bArgWindScreen;
                     pNewPane->Active = true;
+                    s_numActiveGlassPanes++;
                 }
             }
         }
@@ -838,6 +852,9 @@ bool CGlass::HasGlassBeenShatteredAtCoors(float CoorsX, float CoorsY, float Coor
 
 void CGlass::Render()
 {
+    if (s_numActiveGlassPanes <= 0)
+        return;
+
     int32 firstPane = -1;
     for (int32 C = 0; C < NUM_GLASS_PANES; C++)
     {

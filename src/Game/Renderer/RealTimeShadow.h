@@ -4,11 +4,15 @@
 #include <rwcore.h>
 #include <rpworld.h>
 #include "../Core/dma.h"
+#ifdef PLATFORM_3DS
+#include "shadow_atlas_3ds.h"
+#endif
 
 class CPed;
 class CPhysical;
 class CRealTimeShadow;
 class CShadowCamera;
+class CVehicle;
 
 class CShadowCamera
 {
@@ -56,6 +60,20 @@ private:
     RpLight *m_pDirectionalLight;
     RwSphere m_ClumpBoundingSphere;
     RwSphere m_ClumpWorldBoundingSphere;
+#ifdef PLATFORM_3DS
+    bool m_bAtlasSlot;
+    bool m_bUseTiltedProj;
+    bool m_bUniformShade;
+    int8 m_atlasSlotIndex;
+    RwV2d m_vecQuadCenter;
+    RwV2d m_vecQuadForward;
+    RwV2d m_vecQuadSide;
+    float m_fUvMinU;
+    float m_fUvMinV;
+    float m_fUvMaxU;
+    float m_fUvMaxV;
+    RwTexture *m_pAtlasTexture;
+#endif
     // CRealTimeShadowManager::Update hands out the cameras (not in the DWARF: friends never are)
     friend class CRealTimeShadowManager;
     // CShadows::RenderStoredShadows reads the world bounding sphere's radius directly
@@ -64,6 +82,11 @@ public:
     CRealTimeShadow();
     ~CRealTimeShadow();
     bool Create(bool bResampleRaster, int NumBlurPass, bool bGradientDistDisappear);
+#ifdef PLATFORM_3DS
+    bool CreateAtlasSlot();
+    RwFrame *SetLightBasis(const float right[3], const float up[3], const float at[3], bool bUpdateCamera);
+    bool PrepareFrame3ds(bool updateOwnCamera, float *outFrustum, RwV3d *outCenter, CVehicle **outMountedBike);
+#endif
     bool SetShadowedObject(CPhysical *pPhysical);
     void Destroy();
     RwTexture *Update();
@@ -95,6 +118,17 @@ public:
     CRealTimeShadow *m_pRealTimeShadows[MAX_NUM_REALTIME_SHADOWS];
     CShadowCamera m_IPCameraMB;
     CShadowCamera m_IPCameraGradient;
+#ifdef PLATFORM_3DS
+    CShadowCamera m_AtlasSilCamera;
+    CShadowCamera m_AtlasSoftCamera;
+    enum
+    {
+        PORT_MAX_ATLAS_CANDIDATES = 32,
+    };
+    CPhysical *m_pAtlasCandEntities[PORT_MAX_ATLAS_CANDIDATES];
+    PortShadowAtlasCandidate m_aAtlasCandidates[PORT_MAX_ATLAS_CANDIDATES];
+    int32 m_nNumAtlasCandidates;
+#endif
 private:
 public:
     CRealTimeShadowManager();
@@ -106,6 +140,13 @@ public:
     void DoShadowThisFrame(CPhysical *pPhysical);
     CRealTimeShadow *GetRealTimeShadow(CPhysical *pPhysical);
     void ReturnRealTimeShadow(CRealTimeShadow *pRealTimeShadow);
+#ifdef PLATFORM_3DS
+    void RegisterAtlasCandidate(CPhysical *pPhysical, float distSqr, float radius, bool isVehicle,
+                                bool isPlayerVehicle);
+    void ClearAtlasCandidates();
+    void ReleaseStandaloneTargets3ds();
+    void ReleaseAtlasTargets3ds();
+#endif
 };
 
 // defined in RealTimeShadow.cpp

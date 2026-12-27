@@ -23,6 +23,7 @@
 #endif
 #include "fx_fill_3ds.h"
 #include "memory_3ds.h"
+#include "ped_split_3ds.h"
 #include "population_tally_3ds.h"
 #include "render_stage_3ds.h"
 #include "startup_3ds.h"
@@ -209,10 +210,13 @@ struct Totals {
     // Sub-stage visits inside visibility decisions and nested timed entries.
     unsigned visVisits[PORT_UPDATE_STAGES];
     unsigned visNested[PORT_UPDATE_STAGES];
+    unsigned visScan[PORT_VIS_SCAN_COUNTERS];
     // The collision passes by pass, part, mover and pair
     PortCollSplitTotals split;
     // The frame matrix syncs by owner
     PortFrameSplitTotals frameSplit;
+    // The pedestrian update split by function and skip-site hit rates
+    PortPedSplitTotals pedSplit;
 #ifdef GTASA_3DS_COLL_PARTS
     // Total calls, timed calls, inclusive ticks, and switches per collision caller.
     unsigned collCalls[COLL_CALLERS];
@@ -696,6 +700,7 @@ void Add(Totals &into, const Totals &from)
 #ifdef GTASA_3DS_UPDATE_STAGES
     PortCollSplitAdd(&into.split, &from.split);
     PortFrameSplitAdd(&into.frameSplit, &from.frameSplit);
+    PortPedSplitAdd(&into.pedSplit, &from.pedSplit);
 #endif
 #ifdef GTASA_3DS_COLL_PARTS
     for (int c = 0; c < COLL_CALLERS; c++) {
@@ -737,6 +742,8 @@ void Add(Totals &into, const Totals &from)
 #endif
     for (int i = 0; i < PORT_UPDATE_COUNTS; i++)
         into.updateCounts[i] += from.updateCounts[i];
+    for (int i = 0; i < PORT_VIS_SCAN_COUNTERS; i++)
+        into.visScan[i] += from.visScan[i];
     // Thrown pedestrian episode counts accumulate without dividing by frame count.
     into.thrown += from.thrown;
     into.updateSwitches += from.updateSwitches;
@@ -1053,8 +1060,10 @@ void WriteDrawClass(const Totals &t, const char *label)
 const char *const RENDER_STAGE_NAMES[PORT_RENDER_STAGES] = {
     "other",   "sky",   "lists",   "detail", "far",     "veh",    "char",    "skin",    "alpha",  "water",
     "shadows", "grass", "coronas", "fx",     "effects", "post",   "hud",     "radar",   "text",   "end",
-    "im2d",    "cross", "info",    "wanted", "vehName", "timers", "script",  "help",    "big",    "msgs",
-    "afterFade", "begin", "vramtex", "rtshadow", "setup", "skinq", "tail", "bottom"};
+    "im2d",    "cross", "info",    "clock",  "bars",    "money",  "weapon",  "wanted",  "vehName","timers",
+    "script",  "help",  "big",     "msgs",   "afterFade","begin", "vramtex", "rtshadow","setup",  "skinq",
+    "tail",    "bottom","bottomBegin","bottomMap","bottomBezel","bottomBlips","bottomChrome","bottomText",
+    "bottomEnd"};
 
 // Reports per-frame entity visibility counts, draw classes, and optional snap labels.
 // - classes formatted as draws/primitives/model triangles (primitives include strip degenerates)
@@ -1558,7 +1567,7 @@ void WriteVisLog(const Totals &t, const char *label = NULL)
     unsigned long long farTicks = VisTicks(t, PORT_UPDATE_VIS_LOD_SECTORS);
     nearTicks = nearTicks > nearShare ? nearTicks - nearShare : 0;
     farTicks = farTicks > untimed - nearShare ? farTicks - (untimed - nearShare) : 0;
-    char detail[440];
+    char detail[580];
     int used = label ? snprintf(detail, sizeof(detail), "label=%s ", label) : 0;
     used += snprintf(detail + used, sizeof(detail) - used,
                         "n=%u rest=%lu prep=%lu occluders=%lu near=%lu far=%lu lod=%lu create=%lu/%lu", t.frames,
@@ -1573,7 +1582,8 @@ void WriteVisLog(const Totals &t, const char *label = NULL)
     if (used > 0 && (size_t)used < sizeof(detail))
         snprintf(detail + used, sizeof(detail) - used,
                  " sectors=%lu/%lu nodes=%lu/%lu decisions=%lu/%lu lodList=%lu timed=%lu every=%u switch=%luns "
-                 "viewSame=%u viewReused=%u",
+                 "viewSame=%u viewReused=%u scanCodeSkip=%lu areaOrTunnelReject=%lu distReject=%lu "
+                 "frustumReject=%lu occludedReject=%lu accepted=%lu",
                  PerFrame(t, t.updateCounts[PORT_UPDATE_COUNT_VIS_SECTORS]),
                  PerFrame(t, t.updateCounts[PORT_UPDATE_COUNT_VIS_LOD_SECTORS]),
                  PerFrame(t, t.updateCounts[PORT_UPDATE_COUNT_VIS_NODES]),
@@ -1586,7 +1596,13 @@ void WriteVisLog(const Totals &t, const char *label = NULL)
                  PerFrame(t, t.updateCalls[PORT_UPDATE_VIS_DECIDE]), 0u,
 #endif
                  (unsigned long)(VisSwitchTicks(t) * 1000000000ULL / SYSCLOCK_ARM11),
-                 t.updateCounts[PORT_UPDATE_COUNT_VIS_VIEW_SAME], t.updateCounts[PORT_UPDATE_COUNT_VIS_VIEW_REUSED]);
+                 t.updateCounts[PORT_UPDATE_COUNT_VIS_VIEW_SAME], t.updateCounts[PORT_UPDATE_COUNT_VIS_VIEW_REUSED],
+                 PerFrame(t, t.visScan[PORT_VIS_SCAN_CODE_SKIP]),
+                 PerFrame(t, t.visScan[PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT]),
+                 PerFrame(t, t.visScan[PORT_VIS_SCAN_DIST_REJECT]),
+                 PerFrame(t, t.visScan[PORT_VIS_SCAN_FRUSTUM_REJECT]),
+                 PerFrame(t, t.visScan[PORT_VIS_SCAN_OCCLUDED_REJECT]),
+                 PerFrame(t, t.visScan[PORT_VIS_SCAN_ACCEPTED]));
     PortDiagReport(label ? "counters vis snap" : "counters vis", detail);
 }
 
@@ -1953,6 +1969,7 @@ void WriteUpdateLog(const Totals &t, const char *label = NULL)
     WriteOtherLog(t, label);
     PortCollSplitWrite(&t.split, StageTicks(t, PORT_UPDATE_COLLISION) + StageTicks(t, PORT_UPDATE_SHIFT), label);
     PortFrameSplitWrite(&t.frameSplit, label);
+    PortPedSplitWrite(&t.pedSplit, label, PortDiagReport);
 #ifdef GTASA_3DS_COLL_PARTS
     WriteCollLog(t, label);
     // Write world collision line query counts grouped by caller.
@@ -2022,9 +2039,13 @@ void WriteRenderLog(const Totals &t, const char *label = NULL)
     }
     used = label ? snprintf(detail, sizeof(detail), "label=%s ", label) : 0;
     used += snprintf(detail + used, sizeof(detail) - used, "n=%u", t.frames);
-    for (int i = PORT_RENDER_AFTER_FADE + 1; i < PORT_RENDER_STAGES && used > 0 && (size_t)used < sizeof(detail); i++)
+    for (int i = PORT_RENDER_AFTER_FADE + 1; i <= PORT_RENDER_BOTTOM && used > 0 && (size_t)used < sizeof(detail); i++)
         used += snprintf(detail + used, sizeof(detail) - used, " %s=%lu", RENDER_STAGE_NAMES[i],
                          PerFrameUs(t, t.renderStage[i]));
+    for (int i = PORT_RENDER_BOTTOM + 1; i < PORT_RENDER_STAGES && used > 0 && (size_t)used < sizeof(detail); i++)
+        if (t.renderStage[i])
+            used += snprintf(detail + used, sizeof(detail) - used, " %s=%lu", RENDER_STAGE_NAMES[i],
+                             PerFrameUs(t, t.renderStage[i]));
     if (used > 0 && (size_t)used < sizeof(detail))
         used += snprintf(detail + used, sizeof(detail) - used,
                          " vram=%lu/%lu/%lu promoted=%u evicted=%u redraws=%u wait=%lu/%u gpuidle=%lu",
@@ -2227,8 +2248,10 @@ void PortCountersFrameStart()
 #ifdef GTASA_3DS_UPDATE_STAGES
     portUpdateInCamera = false;
     portCamQueryActive = false;
+    memset(portVisScanCounts, 0, sizeof(portVisScanCounts));
     PortCollSplitFrameStart();
     PortFrameSplitFrameStart();
+    PortPedSplitFrameStart(true);
 #endif
 #ifdef GTASA_3DS_COLL_AB
     // Select A/B halves using an LFSR bit so periodic work splits evenly.
@@ -2933,6 +2956,7 @@ void PortCountersOrigin()
 // Inline state shared with PORT_COLL_QUERY to gate camera query counting.
 bool portUpdateInCamera;
 bool portCamQueryActive;
+unsigned portVisScanCounts[PORT_VIS_SCAN_COUNTERS];
 
 // Ignore update stage switches outside the frame update window.
 int PortUpdateEnter(int stage)
@@ -3261,8 +3285,10 @@ void PortCountersFrameEnd()
 #ifdef GTASA_3DS_UPDATE_STAGES
     portUpdateInCamera = false;
     portCamQueryActive = false;
+    memcpy(t.visScan, portVisScanCounts, sizeof(t.visScan));
     PortCollSplitFrameEnd(&t.split);
     PortFrameSplitFrameEnd(&t.frameSplit);
+    PortPedSplitFrameEnd(&t.pedSplit);
 #endif
 #ifdef GTASA_3DS_COLL_AB
     int ab = portCollAbOff ? 1 : 0;

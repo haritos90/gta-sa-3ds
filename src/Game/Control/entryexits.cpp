@@ -1330,6 +1330,9 @@ void CEntryExitManager::SetAreaCodeForVisibleObjects()
     }
 
     ms_oldAreaCode = CGame::currArea;
+#ifdef PLATFORM_3DS
+    CRenderer::PortInvalidateVisCaches();
+#endif
 }
 
 // Equivalent: the original's loop padding is a 3-byte lea esp, [esp] where cl has 7 bytes, and it has junk after its ret
@@ -1337,5 +1340,8 @@ void CEntryExitManager::ResetAreaCodeForVisibleObjects()
 {
     while (ms_numVisibleEntities--)
         ms_visibleEntityList[ms_numVisibleEntities]->SetAreaCode(ms_oldAreaCode);
+#ifdef PLATFORM_3DS
+    CRenderer::PortInvalidateVisCaches();
+#endif
 }
 

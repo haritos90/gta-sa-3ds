@@ -47,13 +47,13 @@ const int MAX_STREAM_CHANNELS = 5;
 const int MAX_OPEN_IMAGES = 7;
 const int MAX_DELEGATES = 4;
 // Slice large reads so audio refills can interleave on the shared SD channel.
-const size_t READ_CHUNK_BYTES = 64 * 1024;
+const size_t READ_CHUNK_BYTES = 256 * 1024;
 #ifdef __3DS__
 const int AUDIO_YIELD_MAX_WAITS = 30;
 const s64 AUDIO_YIELD_STEP_NS = 1000000LL;
 #endif
-// Below audio stream decoding and above the 0x30 main thread.
-const int READER_PRIORITY = 0x2f;
+// Below audio mixer and above stream decoding so short reads never stall.
+const int READER_PRIORITY = 0x2e;
 
 FILE *imageFiles[MAX_CDIMAGES];
 char imagePaths[MAX_CDIMAGES][256];

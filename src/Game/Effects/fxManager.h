@@ -17,6 +17,7 @@
 // both matched now, need: Android's `(rand() % 10000) * 0.0002f - 1.0f` leaves them 33 bytes off
 #define FX_RAND_SIGNED() (((rand() % 10000) * 0.0002f) - 1.0f)
 
+class FxEmitterBP_c;
 class FxEmitterPrt_c;
 class Particle_c;
 
@@ -40,6 +41,9 @@ class FxManager_c
     int32 m_currTempMatrix;
     // a stack: FxRwMatrixCreate takes the next, FxRwMatrixDestroy gives back the last
     RwMatrix *m_pFxMatrices[FX_NUM_TEMP_MATRICES];
+    FxEmitterBP_c *m_activeEmitterHead;
+    FxEmitterBP_c *m_activeEmitterTail;
+    FxEmitterBP_c *m_activeIterNext;
 public:
     FxMemoryPool_c m_fxMemPool;
     bool8 m_foundHeatHazeInfo;
@@ -70,6 +74,9 @@ private:
     void ReturnParticle(FxEmitterPrt_c *prtPtr);
     void CalcFrustumInfo(RwCamera *camPtr);
     void FreeUpParticle();
+    void RegisterActiveEmitter(FxEmitterBP_c *emitter);
+    void UnregisterActiveEmitter(FxEmitterBP_c *emitter);
+    void ClearActiveEmitters();
 };
 
 extern FxManager_c g_fxMan;

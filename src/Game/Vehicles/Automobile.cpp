@@ -73,6 +73,10 @@
 #include "../Core/ModelIds.h"
 #include "../Control/replay.h"
 #ifdef PLATFORM_3DS
+#include <math.h>
+#if !defined(__GNU_VISIBLE) || !__GNU_VISIBLE
+extern "C" void sincosf(float, float *, float *);
+#endif
 #include "../FrontEnd/Frontend.h"
 #include "coll_select_3ds.h"
 #include "free_camera_3ds.h"
@@ -81,6 +85,7 @@
 #include "update_stage_3ds.h"
 #include "special_stick_3ds.h"
 #include "vehicle_batch_3ds.h"
+#include "vehicle_lod_3ds.h"
 #else
 #define PORT_COLL_SCOPE(stage)
 #define PORT_UPDATE_PART(stage, statement) statement
@@ -491,6 +496,9 @@ CAutomobile::CAutomobile(int nModelIndex, UInt8 CreatedBy, UInt8 DoSuspensionLin
 
     m_heliDustRatio = 0.0f;
     m_statusWhenEngineBlown = 0;
+#ifdef PLATFORM_3DS
+    m_bPortWheelCacheValid = false;
+#endif
 }
 
 CAutomobile::~CAutomobile()
@@ -523,6 +531,9 @@ void CAutomobile::SetupModelNodes()
     for (int32 i = 0; i < MAX_CAR_NODES; i++)
         m_aCarNodes[i] = NULL;
     CClumpModelInfo::FillFrameArray((RpClump *)m_pRwObject, m_aCarNodes);
+#ifdef PLATFORM_3DS
+    m_bPortWheelCacheValid = false;
+#endif
 }
 
 void CAutomobile::SetupSuspensionLines()
@@ -4694,6 +4705,9 @@ void CAutomobile::ResetSuspension()
         m_aWheelPitchAngles[i] = 0.0f;
         m_aWheelState[i] = WS_ROLLING;
     }
+#ifdef PLATFORM_3DS
+    m_bPortWheelCacheValid = false;
+#endif
 }
 
 /* PC's (written from the asm): no splash colour, nWheelNumber and fRhsWheel set before the wheel's flag, fAckermanSteer
@@ -4864,6 +4878,160 @@ void CAutomobile::UpdateWheelMatrix(int32 nWheelIndex, int32 nOptionFlags)
     if (GetModelIndex() == MODEL_KART)
         fWidth *= KART_WHEEL_WIDTH_MULT;
 
+#ifdef PLATFORM_3DS
+    // Compose scaled, rotated, tilted, and translated wheel basis directly without redundant trig.
+    const float sx = fScale * fWidth;
+    const float sy = fScale;
+    const float sz = fScale;
+
+    float az = fAckermanSteer;
+    float sax = 0.0f;
+    float cax = 1.0f;
+    if (GetVehicleType() != VEHICLE_TYPE_HELI)
+    {
+        const float ax = fRhsWheel * m_aWheelPitchAngles[nWheelNumber];
+        if (ax != 0.0f)
+            sincosf(ax, &sax, &cax);
+        if (Damage.GetWheelStatus(nWheelNumber) == DT_WHEEL_BURST)
+            az += 0.3f * sax;
+    }
+
+    float saz, caz;
+    if (az == 0.0f)
+    {
+        saz = 0.0f;
+        caz = 1.0f;
+    }
+    else if (az == PI)
+    {
+        saz = 0.0f;
+        caz = -1.0f;
+    }
+    else
+    {
+        sincosf(az, &saz, &caz);
+    }
+
+    float xx = sx * caz;
+    const float yx = sx * saz;
+    float zx = 0.0f;
+    float xy = -sy * saz * cax;
+    const float yy = sy * caz * cax;
+    float zy = sy * sax;
+    float xz = sz * saz * sax;
+    const float yz = -sz * caz * sax;
+    float zz = sz * cax;
+
+    bool bHasTilt = false;
+    float syTilt = 0.0f;
+    float cyTilt = 1.0f;
+    if (m_nAutomobileFlags.bIsMonsterTruck ||
+        ((hFlagsLocal & HF_HYDRAULICS_INSTALLED) || ((pHandling->mFlags & MF_AXLE_F_SOLID) && bFrontWheel) ||
+         ((pHandling->mFlags & MF_AXLE_R_SOLID) && bRearWheel)))
+    {
+        int32 nOppositeWheel;
+        if (nWheelNumber > 1) nOppositeWheel = nWheelNumber - 2;
+        else nOppositeWheel = nWheelNumber + 2;
+
+        const float num =
+            (m_aWheelSuspensionHeights[nWheelNumber] - m_aWheelSuspensionHeights[nOppositeWheel]) * fRhsWheel * -1.0f;
+        const float den = 2.0f * CMaths::Abs(posn.y);
+        const float lenSq = num * num + den * den;
+        if (lenSq > 0.0f)
+        {
+            const float invLen = 1.0f / CMaths::Sqrt(lenSq);
+            syTilt = num * invLen;
+            cyTilt = den * invLen;
+            bHasTilt = true;
+        }
+    }
+    else if ((CCheat::IsCheatActive(CCheat::BACKTOTHEFUTURE_CHEAT) || GetModelIndex() == MODEL_VORTEX) &&
+             m_aRatioHistory[nWheelNumber] < BILLS_EXTENSION_LIMIT && !m_nVehicleFlags.bIsDrowning)
+    {
+        if (!(nOptionFlags & WHEELMATRIX_NO_HOVER_TILT))
+        {
+            syTilt = -fRhsWheel;
+            cyTilt = 0.0f;
+            bHasTilt = true;
+        }
+
+        if (!(nOptionFlags & WHEELMATRIX_NO_HOVER_SPRAY))
+        {
+            FxPrtMult_c fxMultsWater(1.0f, 1.0f, 1.0f, 0.2f, 0.5f, 0.0f, 0.05f);
+
+            CVector pos = m_aWheelColPoints[nWheelNumber].GetPosition();
+            CVector vel = 0.5f * m_vecMoveSpeed + fRhsWheel * GetMatrix().GetRight();
+
+            if (g_surfaceInfos.IsWater(m_aWheelColPoints[nWheelNumber].GetSurfaceTypeB()))
+            {
+                if ((CTimer::m_FrameCounter - 1) & 1)
+                {
+                    vel.z += 2.0f;
+                    g_fx.m_fxSysWaterSplash->AddParticle(&pos, &vel, 0.0f, &fxMultsWater, FX_NO_ZROT,
+                                                         FX_LIGHT_MULT_FULL, FX_LIGHT_MULT_LIMIT, false);
+                }
+                else
+                {
+                    g_fx.m_fxSysSmokeHuge->AddParticle(&pos, &vel, 0.0f, &fxMultsWater, FX_NO_ZROT, FX_LIGHT_MULT_FULL,
+                                                       FX_LIGHT_MULT_LIMIT, false);
+                }
+            }
+            else if (g_surfaceInfos.IsSand(m_aWheelColPoints[nWheelNumber].GetSurfaceTypeB()))
+            {
+                FxPrtMult_c fxMultsSand(0.81f, 0.67f, 0.57f, 0.35f, 0.5f, 0.0f, 0.05f);
+
+                g_fx.m_fxSysSand->AddParticle(&pos, &vel, 0.0f, &fxMultsSand, FX_NO_ZROT, FX_LIGHT_MULT_FULL,
+                                              FX_LIGHT_MULT_LIMIT, false);
+            }
+        }
+    }
+    else if (!(nOptionFlags & WHEELMATRIX_NO_TILT) && !(bFrontWheel && (pHandling->mFlags & MF_AXLE_F_NOTILT)) &&
+             !(bRearWheel && (pHandling->mFlags & MF_AXLE_R_NOTILT)))
+    {
+        const float fNewOffset = m_fHeightAboveRoad + posn.z - 0.5f * pModelInfo->GetWheelScale(bFrontWheel);
+        float s = MIN(1.0f, MAX(-1.0f, fNewOffset * PLAYERCAR_WHEELTILT_MULT * fRhsWheel));
+        if ((bFrontWheel && (pHandling->mFlags & MF_AXLE_F_REVERSETILT)) ||
+            (bRearWheel && (pHandling->mFlags & MF_AXLE_R_REVERSETILT)))
+            s = -s;
+        if (s != 0.0f)
+        {
+            syTilt = s;
+            const float cosSq = 1.0f - s * s;
+            cyTilt = cosSq > 0.0f ? CMaths::Sqrt(cosSq) : 0.0f;
+            bHasTilt = true;
+        }
+    }
+
+    if (bHasTilt)
+    {
+        const float newXX = cyTilt * xx;
+        const float newZX = -syTilt * xx;
+        const float newXY = cyTilt * xy + syTilt * zy;
+        const float newZY = -syTilt * xy + cyTilt * zy;
+        const float newXZ = cyTilt * xz + syTilt * zz;
+        const float newZZ = -syTilt * xz + cyTilt * zz;
+        xx = newXX;
+        zx = newZX;
+        xy = newXY;
+        zy = newZY;
+        xz = newXZ;
+        zz = newZZ;
+    }
+
+    matrix.xx = xx;
+    matrix.yx = yx;
+    matrix.zx = zx;
+    matrix.xy = xy;
+    matrix.yy = yy;
+    matrix.zy = zy;
+    matrix.xz = xz;
+    matrix.yz = yz;
+    matrix.zz = zz;
+    matrix.tx = posn.x;
+    matrix.ty = posn.y;
+    matrix.tz = posn.z;
+    matrix.UpdateRW();
+#else
     matrix.SetScale(fScale * fWidth, fScale, fScale);
 
     if (GetVehicleType() == VEHICLE_TYPE_HELI)
@@ -4939,6 +5107,7 @@ void CAutomobile::UpdateWheelMatrix(int32 nWheelIndex, int32 nOptionFlags)
 
     matrix.Translate(posn);
     matrix.UpdateRW();
+#endif
 }
 
 /* PC's, where Android's text differs (read off this binary's bytes): no MobileSettings test on the taxi light, no dummy
@@ -4970,6 +5139,29 @@ void CAutomobile::PreRender()
     UInt8 Red1, Green1, Blue1, Red2, Green2, Blue2;
 
     CVehicle::PreRender();
+
+#ifdef PLATFORM_3DS
+    bool bVloSkipWheels = false;
+    if (!PortVehicleLodFarWheels() && !CCheat::IsCheatActive(CCheat::ONLYRENDERWHEELS_CHEAT) &&
+        !CCheat::IsCheatActive(CCheat::BACKTOTHEFUTURE_CHEAT) && GetModelIndex() != MODEL_VORTEX &&
+        GetModelIndex() != MODEL_RCBANDIT && GetModelIndex() != MODEL_RHINO && !m_nAutomobileFlags.bIsMonsterTruck)
+    {
+        CVehicleModelInfo *const pPreModelInfo = (CVehicleModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex);
+        const int32 vehicleClass = pPreModelInfo->GetVehicleClass();
+        if (vehicleClass != VEHICLE_TYPE_PLANE && vehicleClass != VEHICLE_TYPE_FAKE_PLANE &&
+            vehicleClass != VEHICLE_TYPE_TRAIN && vehicleClass != VEHICLE_TYPE_HELI &&
+            pPreModelInfo->HasValidVloRenderCache())
+        {
+            float distSq = 0.0f;
+            float lod0Dist = 0.0f;
+            if (PortVehicleBatchViewQuery((RpClump *)m_pRwObject, NULL, &distSq, &lod0Dist, NULL, NULL) &&
+                lod0Dist > 0.0f && distSq >= lod0Dist)
+            {
+                bVloSkipWheels = true;
+            }
+        }
+    }
+#endif
 
     if (CCheat::IsCheatActive(CCheat::BACKTOTHEFUTURE_CHEAT))
     {
@@ -5016,7 +5208,12 @@ void CAutomobile::PreRender()
         float fTempSpeed = m_vecMoveSpeed.Magnitude();
 
         // the original compares the model index with -2 (no model has that index; why is unknown)
+#ifdef PLATFORM_3DS
+        if (!bVloSkipWheels && GetModelIndex() != -2 && GetModelIndex() != MODEL_VORTEX &&
+            GetModelIndex() != MODEL_RCBANDIT)
+#else
         if (GetModelIndex() != -2 && GetModelIndex() != MODEL_VORTEX && GetModelIndex() != MODEL_RCBANDIT)
+#endif
         {
             if (GetStatus() == STATUS_SIMPLE)
             {
@@ -5095,7 +5292,11 @@ void CAutomobile::PreRender()
             }
         }
 
+#ifdef PLATFORM_3DS
+        if (!bVloSkipWheels && m_aCarNodes[CAR_WHEEL_RM])
+#else
         if (m_aCarNodes[CAR_WHEEL_RM])
+#endif
         {
             uint32 nWheelParticleFlags = 0;
             if (bWheelBloody[REAR_LEFT_WHEEL])
@@ -5375,6 +5576,162 @@ void CAutomobile::PreRender()
     if (GetModelIndex() == MODEL_RHINO)
         SetComponentRotation(m_aCarNodes[CAR_BONNET], ROT_AXIS_Z, GunOrientation, true);
 
+#ifdef PLATFORM_3DS
+    if (bVloSkipWheels)
+    {
+        m_bPortWheelCacheValid = false;
+    }
+    else
+    {
+        bool bIgnoreRearWheels = false;
+        if (pHandling->mFlags & MF_IS_HELI)
+            bIgnoreRearWheels = true;
+
+        bool bAnyWheelRotating = false;
+        for (uint16 i = 0; i < MAX_WHEELS; i++)
+        {
+            if (m_aWheelCounts[i] > 0.0f && (!bIgnoreRearWheels || i == FRONT_LEFT_WHEEL || i == FRONT_RIGHT_WHEEL))
+            {
+                bAnyWheelRotating = true;
+                break;
+            }
+        }
+
+        if (bAnyWheelRotating)
+        {
+            CVector vecFrontForward;
+            CVector vecRearForward;
+            if (m_fSteerAngle == 0.0f)
+            {
+                vecFrontForward = GetMatrix().GetForward();
+                vecRearForward = vecFrontForward;
+            }
+            else if (hFlagsLocal & HF_STEER_REARWHEELS)
+            {
+                float sSteer, cSteer;
+                sincosf(m_fSteerAngle, &sSteer, &cSteer);
+                vecFrontForward = GetMatrix().GetForward();
+                vecRearForward = Multiply3x3(GetMatrix(), CVector(sSteer, cSteer, 0.0f));
+            }
+            else
+            {
+                float sSteer, cSteer;
+                sincosf(m_fSteerAngle, &sSteer, &cSteer);
+                vecFrontForward = Multiply3x3(GetMatrix(), CVector(-sSteer, cSteer, 0.0f));
+                vecRearForward = GetMatrix().GetForward();
+            }
+
+            if (!(hFlagsLocal & HF_STEER_REARWHEELS) && (hFlagsLocal & HF_HANDBRAKE_REARWHEELSTEER) &&
+                m_f2ndSteerAngle != 0.0f)
+            {
+                float sSteer2, cSteer2;
+                sincosf(m_f2ndSteerAngle, &sSteer2, &cSteer2);
+                vecRearForward = Multiply3x3(GetMatrix(), CVector(-sSteer2, cSteer2, 0.0f));
+            }
+
+            for (uint16 i = 0; i < MAX_WHEELS; i++)
+            {
+                if (m_aWheelCounts[i] > 0.0f &&
+                    (!bIgnoreRearWheels || i == FRONT_LEFT_WHEEL || i == FRONT_RIGHT_WHEEL))
+                {
+                    aWheelOffsets[i] = m_aWheelColPoints[i].GetPosition() - GetPosition();
+                    aWheelSpeeds[i] = GetSpeed(aWheelOffsets[i]);
+                    if (i == FRONT_LEFT_WHEEL || i == FRONT_RIGHT_WHEEL)
+                        m_aWheelAngularVelocity[i] = ProcessWheelRotation(
+                            (tWheelState)m_aWheelState[i], vecFrontForward, aWheelSpeeds[i],
+                            pModelInfo->GetWheelScale(true) * 0.5f);
+                    else
+                        m_aWheelAngularVelocity[i] = ProcessWheelRotation(
+                            (tWheelState)m_aWheelState[i], vecRearForward, aWheelSpeeds[i],
+                            pModelInfo->GetWheelScale(false) * 0.5f);
+
+                    m_aWheelPitchAngles[i] += m_aWheelAngularVelocity[i] * CTimer::GetTimeStep();
+                }
+            }
+        }
+
+        int nFlags = 0;
+        if (GetModelIndex() == MODEL_RHINO)
+            nFlags = WHEELMATRIX_NO_TILT | WHEELMATRIX_NO_STEER | WHEELMATRIX_NO_HOVER_TILT;
+
+        // Skip wheel matrix rebuilds when parked or all wheel inputs are unchanged.
+        const bool bCanCacheWheels =
+            GetModelIndex() != MODEL_RHINO && GetModelIndex() != MODEL_VORTEX &&
+            !CCheat::IsCheatActive(CCheat::BACKTOTHEFUTURE_CHEAT);
+        bool bWheelsUnchanged = false;
+        if (bCanCacheWheels && m_bPortWheelCacheValid && m_nPortCachedWheelFlags == nFlags &&
+            m_nPortCachedHFlags == hFlagsLocal && m_fPortCachedSteer == m_fSteerAngle &&
+            m_fPortCachedSteer2 == m_f2ndSteerAngle && m_fPortCachedHeightAboveRoad == m_fHeightAboveRoad &&
+            m_fPortCachedWheelScale == m_wheelScale)
+        {
+            bWheelsUnchanged = true;
+            for (int32 i = 0; i < MAX_WHEELS; i++)
+            {
+                if (m_aPortCachedPitch[i] != m_aWheelPitchAngles[i] ||
+                    m_aPortCachedSusp[i] != m_aWheelSuspensionHeights[i] ||
+                    m_aPortCachedWheelDmg[i] != Damage.GetWheelStatus(i))
+                {
+                    bWheelsUnchanged = false;
+                    break;
+                }
+            }
+        }
+
+        if (!bWheelsUnchanged)
+        {
+            UpdateWheelMatrix(CAR_WHEEL_RF, nFlags);
+            UpdateWheelMatrix(CAR_WHEEL_LF, nFlags);
+            UpdateWheelMatrix(CAR_WHEEL_RR, nFlags);
+            UpdateWheelMatrix(CAR_WHEEL_LR, nFlags);
+
+            if (m_aCarNodes[CAR_WHEEL_RM])
+                UpdateWheelMatrix(CAR_WHEEL_RM, nFlags);
+
+            if (m_aCarNodes[CAR_WHEEL_LM])
+                UpdateWheelMatrix(CAR_WHEEL_LM, nFlags);
+
+            if (bCanCacheWheels)
+            {
+                m_nPortCachedWheelFlags = nFlags;
+                m_nPortCachedHFlags = hFlagsLocal;
+                m_fPortCachedSteer = m_fSteerAngle;
+                m_fPortCachedSteer2 = m_f2ndSteerAngle;
+                m_fPortCachedHeightAboveRoad = m_fHeightAboveRoad;
+                m_fPortCachedWheelScale = m_wheelScale;
+                for (int32 i = 0; i < MAX_WHEELS; i++)
+                {
+                    m_aPortCachedPitch[i] = m_aWheelPitchAngles[i];
+                    m_aPortCachedSusp[i] = m_aWheelSuspensionHeights[i];
+                    m_aPortCachedWheelDmg[i] = Damage.GetWheelStatus(i);
+                }
+                m_bPortWheelCacheValid = true;
+            }
+            else
+            {
+                m_bPortWheelCacheValid = false;
+            }
+        }
+    }
+
+    if (GetModelIndex() != MODEL_RHINO)
+    {
+        const bool bHighImpact =
+            GetDamageImpulseMagnitude() > 100.0f && (GetStatus() == STATUS_PLAYER || GetStatus() == STATUS_PHYSICS);
+        const uint8 doorSwingingBits =
+            (Damage.GetDoorStatus(FRONT_LEFT_DOOR) | Damage.GetDoorStatus(FRONT_RIGHT_DOOR) |
+             Damage.GetDoorStatus(REAR_LEFT_DOOR) | Damage.GetDoorStatus(REAR_RIGHT_DOOR) |
+             Damage.GetDoorStatus(BONNET) | Damage.GetDoorStatus(BOOT)) &
+            1u;
+        if (bHighImpact || doorSwingingBits != 0u)
+        {
+            ProcessSwingingDoor(CAR_DOOR_LF, FRONT_LEFT_DOOR);
+            ProcessSwingingDoor(CAR_DOOR_RF, FRONT_RIGHT_DOOR);
+            ProcessSwingingDoor(CAR_DOOR_LR, REAR_LEFT_DOOR);
+            ProcessSwingingDoor(CAR_DOOR_RR, REAR_RIGHT_DOOR);
+            ProcessSwingingDoor(CAR_BONNET, BONNET);
+            ProcessSwingingDoor(CAR_BOOT, BOOT);
+        }
+#else
     bool bIgnoreRearWheels = false;
     if (pHandling->mFlags & MF_IS_HELI)
         bIgnoreRearWheels = true;
@@ -5440,6 +5797,7 @@ void CAutomobile::PreRender()
         ProcessSwingingDoor(CAR_DOOR_RR, REAR_RIGHT_DOOR);
         ProcessSwingingDoor(CAR_BONNET, BONNET);
         ProcessSwingingDoor(CAR_BOOT, BOOT);
+#endif
 
         for (int i = 0; i < NUM_BOUNCING_PANELS; i++)
         {

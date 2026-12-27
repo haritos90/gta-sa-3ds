@@ -5,6 +5,7 @@
 
 #include "platform/platform.h"
 #include "bottom_ui_3ds.h"
+#include "cache_flush_3ds.h"
 #include "command_parts_3ds.h"
 #include "ctru_abi_3ds.h"
 #include "diagnostics_3ds.h"
@@ -14,6 +15,7 @@
 #include "gamma_3ds.h"
 #include "gpu_release_3ds.h"
 #include "gyro_3ds.h"
+#include "im2d_prim_3ds.h"
 #include "radar_tiles_3ds.h"
 #include "render_stage_3ds.h"
 #include "skin_3ds.h"
@@ -84,7 +86,7 @@ bool explicitFlush = true;
 
 void FlushLinearHeap()
 {
-    GSPGPU_FlushDataCache((const void *)__ctru_linear_heap, __ctru_linear_heap_size);
+    PortFlushDataCache((const void *)__ctru_linear_heap, __ctru_linear_heap_size, false);
 }
 
 // Selected gameplay frame cap in FPS and active 60 Hz title-fade override.
@@ -125,6 +127,7 @@ RwUInt32 frameClearColor;
 unsigned long long stereoReplayTicks;
 unsigned stereoLastReplayUs;
 unsigned stereoLastSliceCount;
+unsigned stereo2dFlushedSlices;
 
 bool topNeedsBeginClear;
 struct PendingRenderTargetDelete {
@@ -140,6 +143,10 @@ int pendingRtDeleteCount;
 u64 fpsWindowStart;
 unsigned fpsWindowFrames;
 float currentFps;
+#ifdef GTASA_3DS_TEST_HARNESS
+u64 fpsWindowBusyTicks;
+float currentFrameMs;
+#endif
 u32 nextFrameVBlank;
 bool framePaced;
 // Top-screen vertical-blank period in ARM11 ticks and last blank anchor:
@@ -272,16 +279,51 @@ bool AllocateTopTargetsForMode(int targetMode)
     topTargetBytes = PortTop2DTargetBytes(mode);
     PortMemoryRenderTargetAlloc(topTargetBytes);
 
-    if (mode == PORT_TOP_2D_NORMAL) {
-        // Pre-allocate right-eye colour buffer sharing depth and stencil with topTarget
-        topTargetRight = PortRenderTargetCreateSharedDepth(topTarget);
-        while (!topTargetRight && DemoteOneVramForTargetAlloc())
-            topTargetRight = PortRenderTargetCreateSharedDepth(topTarget);
-        if (topTargetRight)
-            PortMemoryRenderTargetAlloc(TOP_TARGET_RIGHT_BYTES);
-    }
+    if (mode == PORT_TOP_2D_NORMAL)
+        topTargetRight = NULL;
     C3D_RenderTargetSetOutput(topTarget, GFX_TOP, GFX_LEFT, PortTop2DTransferFlags(mode));
     return true;
+}
+
+bool EnsureTopTargetRight()
+{
+    if (topTargetRight)
+        return true;
+    if (!topTarget || activeTop2DMode != PORT_TOP_2D_NORMAL)
+        return false;
+    // Lazily allocate right-eye colour buffer sharing depth and stencil with topTarget.
+    topTargetRight = PortRenderTargetCreateSharedDepth(topTarget);
+    while (!topTargetRight && DemoteOneVramForTargetAlloc())
+        topTargetRight = PortRenderTargetCreateSharedDepth(topTarget);
+    if (!topTargetRight) {
+        PortDiagFailure("stereo target", NULL, (int)TOP_TARGET_RIGHT_BYTES);
+        return false;
+    }
+    PortMemoryRenderTargetAlloc(TOP_TARGET_RIGHT_BYTES);
+    mainContext.view.target[1] = topTargetRight;
+    char detail[96];
+    snprintf(detail, sizeof(detail), "right target allocated 375KiB vramFree=%luKiB",
+             (unsigned long)(vramSpaceFree() / 1024u));
+    PortDiagEvent("stereo", detail);
+    return true;
+}
+
+void ReleaseTopTargetRight()
+{
+    if (!topTargetRight)
+        return;
+    C3D_RenderTargetSetOutput(NULL, GFX_TOP, GFX_RIGHT, 0);
+    if (postActiveTarget == topTargetRight)
+        postActiveTarget = topTarget;
+    C3D_RenderTargetDelete(topTargetRight);
+    PortMemoryRenderTargetFree(TOP_TARGET_RIGHT_BYTES);
+    topTargetRight = NULL;
+    mainContext.view.target[1] = topTarget;
+    vramPromoteBackoff.Clear();
+    char detail[96];
+    snprintf(detail, sizeof(detail), "right target freed 375KiB vramFree=%luKiB",
+             (unsigned long)(vramSpaceFree() / 1024u));
+    PortDiagEvent("stereo", detail);
 }
 
 void UpdateStereoDesiredState()
@@ -313,6 +355,9 @@ bool InitializeGraphics()
     vramPendingRing.Clear();
     vramPromoteBackoff.Clear();
     vramCameraCopyBytes.Forget();
+    cameraCopyResident = false;
+    cameraCopyUsedThisFrame = false;
+    cameraCopyIdleFrames = 0;
     vramListHead = NULL;
     vramListTail = NULL;
     vramGameTexBytes = 0;
@@ -363,6 +408,7 @@ bool InitializeGraphics()
         PortDiagFailure("renderer init", "bottom render target", 0);
     bottomOutputActive = false;
     bottomPassActive = false;
+    bottomLeftBound = false;
     bottomWasBoundThisFrame = false;
     bottomScissorActive = false;
 #ifdef GTASA_3DS_DIAGNOSTICS_SCREEN
@@ -374,7 +420,23 @@ bool InitializeGraphics()
 #endif
 
     im2dDvlb = DVLB_ParseFile((u32 *)shaders_shbin, shaders_shbin_size);
+    // Compact linear grants trim the transient vertex ring to 1.5 MiB unless already smaller.
+    const size_t compactTransientBytes = 6 * 256 * 1024;
+    if (__ctru_linear_heap_size > 0 && __ctru_linear_heap_size < 36u * 1024u * 1024u &&
+        transientBytes > compactTransientBytes)
+        transientBytes = compactTransientBytes;
     transientBuffer = (RwUInt8 *)linearAlloc(transientBytes);
+    const size_t im2dIndexBytes = (size_t)(MAX_VERTICES - 2) * 3u * sizeof(RwUInt16);
+    im2dFanIndices = (RwUInt16 *)linearAlloc(im2dIndexBytes);
+    im2dStripIndices = (RwUInt16 *)linearAlloc(im2dIndexBytes);
+    if (im2dFanIndices) {
+        PortIm2DBuildFanIndices(im2dFanIndices, MAX_VERTICES);
+        PortFlushDataCache(im2dFanIndices, (u32)im2dIndexBytes, false);
+    }
+    if (im2dStripIndices) {
+        PortIm2DBuildStripIndices(im2dStripIndices, MAX_VERTICES);
+        PortFlushDataCache(im2dStripIndices, (u32)im2dIndexBytes, false);
+    }
     const char *failed = NULL;
     bool worldApart = worldApartRequested && im2dDvlb && im2dDvlb->numDVLE > DVLE_WORLD_APART;
     int worldEntry = worldApart ? DVLE_WORLD_APART : DVLE_WORLD;
@@ -395,6 +457,12 @@ bool InitializeGraphics()
         if (transientBuffer)
             linearFree(transientBuffer);
         transientBuffer = NULL;
+        if (im2dFanIndices)
+            linearFree(im2dFanIndices);
+        im2dFanIndices = NULL;
+        if (im2dStripIndices)
+            linearFree(im2dStripIndices);
+        im2dStripIndices = NULL;
         if (bottomTarget) {
             C3D_RenderTargetDelete(bottomTarget);
             bottomTarget = NULL;
@@ -678,6 +746,7 @@ void ShutdownGraphics()
     mainContext.view.offscreenTarget = NULL;
     mainContext.view.offscreenWidth = 0;
     mainContext.view.offscreenHeight = 0;
+    mainContext.view.offscreenTileActive = false;
     ReleaseBloomTargets();
     PortTexCacheShutdown();
     while (rasterDataHead) {
@@ -689,6 +758,9 @@ void ShutdownGraphics()
     vramPendingRing.Clear();
     vramPromoteBackoff.Clear();
     vramCameraCopyBytes.Forget();
+    cameraCopyResident = false;
+    cameraCopyUsedThisFrame = false;
+    cameraCopyIdleFrames = 0;
     vramListHead = NULL;
     vramListTail = NULL;
     vramGameTexCount = 0;
@@ -747,8 +819,17 @@ void ShutdownGraphics()
     bottomDiagDesired = false;
     bottomDiagActive = false;
     bottomPassActive = false;
+    bottomLeftBound = false;
     bottomWasBoundThisFrame = false;
     bottomScissorActive = false;
+    if (im2dFanIndices) {
+        linearFree(im2dFanIndices);
+        im2dFanIndices = NULL;
+    }
+    if (im2dStripIndices) {
+        linearFree(im2dStripIndices);
+        im2dStripIndices = NULL;
+    }
     if (bottomTarget) {
         C3D_RenderTargetDelete(bottomTarget);
         PortMemoryRenderTargetFree(BOTTOM_TARGET_BYTES);
@@ -1249,6 +1330,9 @@ void PaceFrame()
     bool frameUnderHeadroomMs = false;
     if (framePaced) {
         u64 elapsedTicks = entered > paceExitTick ? entered - paceExitTick : 0;
+#ifdef GTASA_3DS_TEST_HARNESS
+        fpsWindowBusyTicks += elapsedTicks;
+#endif
         float lastFrameMs = (float)((double)elapsedTicks * 1000.0 / (double)SYSCLOCK_ARM11);
         s32 vblanksElapsed = (s32)(now - paceExitVBlank);
         prevFrameActiveCpuMs = lastFrameMs;
@@ -1295,32 +1379,6 @@ void WaitPresentLatched()
     }
 }
 
-// Immediately free allocated camera-copy raster storage after GX drain on mode switch.
-void ReleaseCameraCopyRastersNow()
-{
-    for (RasterData *data = rasterDataHead; data; data = data->allNext) {
-        if (!data->allocated || data->offscreenTarget)
-            continue;
-        if (!data->cameraCopy &&
-            !(data->ownerRaster && RwRasterGetType(data->ownerRaster) == rwRASTERTYPECAMERATEXTURE))
-            continue;
-        ForgetBoundRaster(mainContext, data->ownerRaster, data);
-        NoteVramCameraCopyChange(data);
-        if (data->vram)
-            FreeVramTextureStorage(data->texture.data, data->gpuBytes);
-        else
-            FreeTextureStorage(data->texture.data, data->gpuBytes);
-        memset(&data->texture, 0, sizeof(data->texture));
-        data->allocated = false;
-        data->vram = false;
-        data->cameraCopy = false;
-        data->cameraCleared = false;
-        data->gpuBytes = 0;
-        data->physAddress = 0;
-        data->baseParam = 0;
-    }
-}
-
 void ApplyTop2DModeBeforeFrame()
 {
     int requested = PortVfxGetTop2DMode();
@@ -1339,10 +1397,11 @@ void ApplyTop2DModeBeforeFrame()
     ReleaseCameraCopyRastersNow();
     DrainPendingRenderTargetDeletes();
     ReleaseTopTargets();
-    size_t topNeeded = PortTop2DTargetBytes(desired) + (desired == PORT_TOP_2D_NORMAL ? TOP_TARGET_RIGHT_BYTES : 0u) +
-                       (cameraCopyEnabled ? ModeCameraCopyBytes(desired) : 0u) +
+    size_t topNeeded = PortTop2DTargetBytes(desired) +
+                       ((desired == PORT_TOP_2D_NORMAL && stereoState.active) ? TOP_TARGET_RIGHT_BYTES : 0u) +
+                       ((cameraCopyEnabled && PortVfxGetBloom()) ? ModeCameraCopyBytes(desired) : 0u) +
                        (PortVfxGetBloom() ? 2u * BLOOM_TARGET_BYTES : 0u);
-    DemoteVramGameTexturesUntilFree(topNeeded + PORT_VRAM_TEX_RESERVE_BYTES, true);
+    DemoteVramGameTexturesUntilFree(topNeeded + ActiveVramTexReserveBytes(), true);
     if (!AllocateTopTargetsForMode(desired)) {
         PortDiagFailure("top2d target", NULL, (int)PortTop2DTargetBytes(desired));
         return;
@@ -1373,7 +1432,12 @@ void ApplyStereoModeBeforeFrame()
 {
     UpdateStereoDesiredState();
     ApplyTop2DModeBeforeFrame();
-    bool wantStereo = stereoState.active && topTargetRight != NULL;
+    bool wantStereo = stereoState.active && activeTop2DMode == PORT_TOP_2D_NORMAL && topTarget != NULL;
+    if (wantStereo && !topTargetRight) {
+        WaitGxQueueIdle();
+        if (!EnsureTopTargetRight())
+            wantStereo = false;
+    }
     if (wantStereo != stereoOutputActive) {
         WaitGxQueueIdle();
         if (wantStereo) {
@@ -1385,6 +1449,11 @@ void ApplyStereoModeBeforeFrame()
         }
         stereoOutputActive = wantStereo;
         SyncStereoSubsystems(stereoOutputActive);
+    }
+    if (!stereoOutputActive && topTargetRight) {
+        WaitGxQueueIdle();
+        WaitPresentLatched();
+        ReleaseTopTargetRight();
     }
 }
 
@@ -1403,7 +1472,7 @@ void ClearBottomCpuBackbuffers()
         if (frame && width > 0 && height > 0) {
             u32 bytes = (u32)width * (u32)height * gspGetBytesPerPixel(gfxGetScreenFormat(GFX_BOTTOM));
             memset(frame, 0, bytes);
-            GSPGPU_FlushDataCache(frame, bytes);
+            PortFlushDataCache(frame, bytes, false);
         }
         gfxScreenSwapBuffers(GFX_BOTTOM, false);
         if (i == 0)
@@ -1553,9 +1622,10 @@ RwBool RasterShow(void *, void *, RwInt32)
             stereoReplayTicks += PortCountersNow() - replayStart;
         }
         stereoLastReplayUs = stereoOutputActive ? (unsigned)(stereoReplayTicks * 1000000ULL / SYSCLOCK_ARM11) : 0u;
-        stereoLastSliceCount = stereoOutputActive ? (stereo3dSlices.count + stereo2dSlices.count) : 0u;
-        PortCountersStereo(stereoOutputActive, stereoReplayTicks, stereo3dSlices.count, stereo2dSlices.count,
-                           stereoFrameOverflows);
+        stereoLastSliceCount =
+            stereoOutputActive ? (stereo3dSlices.count + stereo2dSlices.count + stereo2dFlushedSlices) : 0u;
+        PortCountersStereo(stereoOutputActive, stereoReplayTicks, stereo3dSlices.count,
+                           stereo2dSlices.count + stereo2dFlushedSlices, stereoFrameOverflows);
         size_t commandBytes = (size_t)(C3D_GetCmdBufUsage() * GX_COMMAND_BUFFER_BYTES);
         unsigned long long ending = PortCountersNow();
         unsigned long long latch = PortCountersNow();
@@ -1565,8 +1635,9 @@ RwBool RasterShow(void *, void *, RwInt32)
         PortCountersPartTail(parts.tailSent);
         // Stop an empty GX queue before C3D_FrameEnd so final additions wait for swap order:
         // - running queues append normally; drained queues must stop so adds do not race ahead
-        bool hadSlices = parts.count || bottomWasBoundThisFrame ||
-                         (stereoOutputActive && (stereo3dSlices.count > 0 || stereo2dSlices.count > 0));
+        bool hadSlices =
+            parts.count || bottomWasBoundThisFrame ||
+            (stereoOutputActive && (stereo3dSlices.count > 0 || stereo2dSlices.count > 0 || stereo2dFlushedSlices > 0));
         if (hadSlices && gxCmdQueueWait(&__C3D_Context.gxQueue, 0))
             gxCmdQueueStop(&__C3D_Context.gxQueue);
         // GSP flushes the command list itself
@@ -1606,6 +1677,7 @@ RwBool RasterShow(void *, void *, RwInt32)
         PortCountersFramePresent(ending, PortCountersNow(), commandBytes, latched - latch);
         frameActive = false;
         topBound = false;
+        bottomLeftBound = false;
         topNeedsBeginClear = false;
         bottomWasBoundThisFrame = false;
         bottomPassActive = false;
@@ -1615,6 +1687,7 @@ RwBool RasterShow(void *, void *, RwInt32)
         stereoFarBufferUsedThisFrame = false;
         stereoReplaying = false;
         stereoFrameOverflows = 0;
+        stereo2dFlushedSlices = 0;
         postActiveEye = -1;
         postActiveTarget = topTarget;
         postStereoWas2dRecording = false;
@@ -1624,17 +1697,26 @@ RwBool RasterShow(void *, void *, RwInt32)
         mainContext.view.offscreenTarget = NULL;
         mainContext.view.offscreenWidth = 0;
         mainContext.view.offscreenHeight = 0;
+        mainContext.view.offscreenTileActive = false;
         presentedFrames++;
         // Update rolling FPS estimate over each 250 ms elapsed window
         u64 fpsNow = svcGetSystemTick();
         if (!fpsWindowStart) {
             fpsWindowStart = fpsNow;
             fpsWindowFrames = 0;
+#ifdef GTASA_3DS_TEST_HARNESS
+            fpsWindowBusyTicks = 0;
+#endif
         } else {
             fpsWindowFrames++;
             u64 elapsed = fpsNow - fpsWindowStart;
             if (elapsed >= SYSCLOCK_ARM11 / 4) {
                 currentFps = (float)((double)fpsWindowFrames * (double)SYSCLOCK_ARM11 / (double)elapsed);
+#ifdef GTASA_3DS_TEST_HARNESS
+                currentFrameMs =
+                    (float)((double)fpsWindowBusyTicks * 1000.0 / ((double)SYSCLOCK_ARM11 * (double)fpsWindowFrames));
+                fpsWindowBusyTicks = 0;
+#endif
                 fpsWindowStart = fpsNow;
                 fpsWindowFrames = 0;
             }
@@ -1648,7 +1730,7 @@ RwBool RasterShow(void *, void *, RwInt32)
     return TRUE;
 }
 
-// Lazily allocate a square power-of-two RGBA8 VRAM render target for eligible shadow cameras
+// Lazily allocate a square power-of-two RGB565 VRAM render target for eligible shadow cameras
 bool EnsureOffscreenTarget(RasterData *data, int width, int height)
 {
     if (!data || !data->offscreenEligible)
@@ -1662,7 +1744,7 @@ bool EnsureOffscreenTarget(RasterData *data, int width, int height)
     NoteVramCameraCopyChange(data);
     C3D_RenderTarget *target = NULL;
     for (;;) {
-        if (C3D_TexInitVRAM(&data->texture, (u16)width, (u16)height, GPU_RGBA8)) {
+        if (C3D_TexInitVRAM(&data->texture, (u16)width, (u16)height, GPU_RGB565)) {
             C3D_TexSetFilter(&data->texture, GPU_LINEAR, GPU_LINEAR);
             C3D_TexSetWrap(&data->texture, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
             target = PortRenderTargetCreateFromTex(&data->texture, data->offscreenDepth ? 1 : 0);
@@ -1677,7 +1759,7 @@ bool EnsureOffscreenTarget(RasterData *data, int width, int height)
             return false;
     }
     SyncRasterTexCache(data);
-    RwUInt32 colorBytes = (RwUInt32)width * (RwUInt32)height * 4u;
+    RwUInt32 colorBytes = (RwUInt32)width * (RwUInt32)height * 2u;
     RwUInt32 depthBytes = data->offscreenDepth ? (RwUInt32)width * (RwUInt32)height * 2u : 0u;
     data->offscreenTarget = target;
     data->offscreenBytes = colorBytes + depthBytes;
@@ -1702,9 +1784,23 @@ bool EnsureFrameBegun(bool forTopTarget)
     unsigned long long start = PortCountersNow();
     PaceFrame();
     unsigned long long synced = PortCountersNow();
-    // Free retired offscreen and bloom targets before C3D_FrameBegin
-    if (!PortVfxGetBloom() && !bloomUsedThisFrame && (bloomTargets[0] || bloomTargets[1]))
+    // Free retired offscreen, bloom, and idle camera-copy targets before C3D_FrameBegin.
+    if (!PortVfxGetBloom() && !bloomUsedThisFrame && (bloomTargets[0] || bloomTargets[1])) {
         ReleaseBloomTargets();
+        vramPromoteBackoff.Clear();
+    }
+    if (cameraCopyUsedThisFrame) {
+        cameraCopyIdleFrames = 0;
+    } else if (cameraCopyResident && cameraCopyIdleFrames < 0xffffffffu) {
+        cameraCopyIdleFrames++;
+    }
+    if (PortCameraCopyShouldRelease(cameraCopyResident, cameraCopyEnabled, PortVfxGetBloom(), cameraCopyUsedThisFrame,
+                                    cameraCopyIdleFrames)) {
+        WaitGxQueueIdle();
+        if (ReleaseCameraCopyRastersNow())
+            PortDiagEvent("renderer", "camera copy texture released");
+        vramPromoteBackoff.Clear();
+    }
     DrainPendingRenderTargetDeletes();
     // Switch hardware 3D mode, top 2D output mode, and bottom-screen target ownership between frames
     ApplyStereoModeBeforeFrame();
@@ -1740,6 +1836,8 @@ bool EnsureFrameBegun(bool forTopTarget)
     PORT_RENDER(PORT_RENDER_VRAM_TEXTURES, PromoteVramGameTextures());
     frameActive = true;
     bloomUsedThisFrame = false;
+    cameraCopyUsedThisFrame = false;
+    bottomLeftBound = false;
     bottomWasBoundThisFrame = false;
     PortStereoRecorderReset(stereo3dSlices);
     PortStereoRecorderReset(stereo2dSlices);
@@ -1749,6 +1847,7 @@ bool EnsureFrameBegun(bool forTopTarget)
     stereoReplaying = false;
     stereoReplayTicks = 0;
     stereoFrameOverflows = 0;
+    stereo2dFlushedSlices = 0;
     postActiveEye = -1;
     postActiveTarget = topTarget;
     postStereoWas2dRecording = false;
@@ -1761,6 +1860,7 @@ bool EnsureFrameBegun(bool forTopTarget)
     mainContext.view.offscreenTarget = NULL;
     mainContext.view.offscreenWidth = 0;
     mainContext.view.offscreenHeight = 0;
+    mainContext.view.offscreenTileActive = false;
     mainContext.objectValid = false;
     InvalidateNativeState(mainContext);
     BeginDirectFrame(mainContext);
@@ -1813,9 +1913,11 @@ RwBool CameraBegin(void *, void *cameraIn, RwInt32)
         C3D_FrameDrawOn(data->offscreenTarget);
         RecordHardwareScissorReset(mainContext);
         topBound = false;
+        bottomLeftBound = false;
         mainContext.view.offscreenTarget = data->offscreenTarget;
         mainContext.view.offscreenWidth = camRaster->width;
         mainContext.view.offscreenHeight = camRaster->height;
+        mainContext.view.offscreenTileActive = false;
         mainContext.view.eyes = 1;
         SetupView(mainContext, cam);
         UpdateIm2DProjection(mainContext);
@@ -1836,6 +1938,7 @@ RwBool CameraBegin(void *, void *cameraIn, RwInt32)
     mainContext.view.offscreenTarget = NULL;
     mainContext.view.offscreenWidth = 0;
     mainContext.view.offscreenHeight = 0;
+    mainContext.view.offscreenTileActive = false;
     if (topNeedsBeginClear) {
         EnsureGxQueueRoom(4);
         C3D_RenderTargetClear(topTarget, C3D_CLEAR_ALL, BEGIN_CLEAR_COLOUR, 0);
@@ -1882,6 +1985,7 @@ RwBool CameraBegin(void *, void *cameraIn, RwInt32)
     // Apply diagnostic viewSide viewport scale after C3D_FrameDrawOn resets the full viewport
     ApplyViewSide();
     topBound = true;
+    bottomLeftBound = false;
     UpdateIm2DProjection(mainContext);
     if (cameraIn)
         SetupView(mainContext, (RwCamera *)cameraIn);
@@ -1897,8 +2001,10 @@ RwBool CameraEnd(void *, void *, RwInt32)
     mainContext.view.offscreenTarget = NULL;
     mainContext.view.offscreenWidth = 0;
     mainContext.view.offscreenHeight = 0;
+    mainContext.view.offscreenTileActive = false;
     mainContext.view.valid = false;
     topBound = false;
+    bottomLeftBound = false;
     InvalidateNativeState(mainContext);
     mainContext.projectionProgram = PROGRAM_NONE;
     BindTexture(mainContext, 0, &whiteTexture);
@@ -2217,6 +2323,7 @@ int activeTop2DMode = PORT_TOP_2D_NORMAL;
 int topTargetWidth = DISPLAY_HEIGHT;
 int topTargetHeight = DISPLAY_WIDTH;
 bool bottomPassActive;
+bool bottomLeftBound;
 bool bottomScissorActive;
 u32 bottomScissorLeft;
 u32 bottomScissorTop;
@@ -2267,6 +2374,37 @@ void QueueRenderTargetDelete(C3D_RenderTarget *target, void *colorVram, size_t r
         return;
     }
     PortDiagFailure("rt release queue", NULL, 0);
+}
+
+// Immediately free allocated camera-copy raster storage after GX drain.
+bool ReleaseCameraCopyRastersNow()
+{
+    bool freed = false;
+    for (RasterData *data = rasterDataHead; data; data = data->allNext) {
+        if (!data->allocated || data->offscreenTarget)
+            continue;
+        if (!data->cameraCopy &&
+            !(data->ownerRaster && RwRasterGetType(data->ownerRaster) == rwRASTERTYPECAMERATEXTURE))
+            continue;
+        ForgetBoundRaster(mainContext, data->ownerRaster, data);
+        NoteVramCameraCopyChange(data);
+        if (data->vram)
+            FreeVramTextureStorage(data->texture.data, data->gpuBytes);
+        else
+            FreeTextureStorage(data->texture.data, data->gpuBytes);
+        memset(&data->texture, 0, sizeof(data->texture));
+        data->allocated = false;
+        data->vram = false;
+        data->cameraCopy = false;
+        data->cameraCleared = false;
+        data->gpuBytes = 0;
+        data->physAddress = 0;
+        data->baseParam = 0;
+        freed = true;
+    }
+    cameraCopyResident = false;
+    cameraCopyIdleFrames = 0;
+    return freed;
 }
 
 void WaitGxQueueIdle()
@@ -2339,6 +2477,17 @@ void BindStereoTargetPrefix(C3D_RenderTarget *target, float stereoX, float stere
     }
 }
 
+void ReplayStereo2dSlicesToRightEye()
+{
+    if (!stereoOutputActive || !topTargetRight || stereo2dSlices.count == 0)
+        return;
+    unsigned long long replayStart = PortCountersNow();
+    ReplayRecordedSlices(stereo2dSlices, topTargetRight, 0.0f, 0.0f, false, frameClearColor);
+    stereo2dFlushedSlices += stereo2dSlices.count;
+    stereoReplayTicks += PortCountersNow() - replayStart;
+    PortStereoRecorderReset(stereo2dSlices);
+}
+
 void InvalidateStereoDrawState()
 {
     InvalidateFarState(mainContext);
@@ -2375,7 +2524,7 @@ void PortGpuFlush(const void *data, size_t bytes)
     if (!data || !bytes)
         return;
     unsigned long long start = PortCountersNow();
-    GSPGPU_FlushDataCache(data, bytes);
+    PortFlushDataCache(data, bytes, false);
     PortCountersGpuFlush(start);
 }
 
@@ -2456,6 +2605,13 @@ float PortRenderGetFps()
 {
     return currentFps;
 }
+
+#ifdef GTASA_3DS_TEST_HARNESS
+float PortRenderGetFrameMs()
+{
+    return currentFrameMs;
+}
+#endif
 
 void PortRenderSetStereoEnabled(bool enabled)
 {
@@ -2580,14 +2736,35 @@ bool PortRenderBottomReady()
     return graphicsOpen && frameActive && bottomTarget && bottomOutputActive;
 }
 
+void Render3ds::EnsureTopTargetBound()
+{
+    if (!bottomLeftBound || bottomPassActive || !topTarget || mainContext.view.offscreenTarget)
+        return;
+    bottomLeftBound = false;
+    C3D_FrameDrawOn(ActiveTopTarget());
+    RecordHardwareScissorReset(mainContext);
+    ApplyViewSide();
+    BindTexture(mainContext, 0, &whiteTexture);
+    mainContext.native.texture = &whiteTexture;
+    topBound = true;
+}
+
 bool PortRenderBeginBottom()
 {
     if (!PortRenderBottomReady() || bottomPassActive)
         return false;
     PortCountersBottomDrawn();
 
-    // Flush queued top-screen 2D draws into their active stereo recorder first
-    FlushAndSplitFrame(4);
+    if (stereoOutputActive || bottomWasBoundThisFrame) {
+        // Flush queued top-screen 2D draws into their active stereo recorder first
+        FlushAndSplitFrame(4);
+    } else {
+        FlushColourFilter(mainContext);
+        CollectFarList();
+        ExitDirect(mainContext);
+        UnbindPedLightEnv(mainContext);
+        EnsureGxQueueRoom(4);
+    }
 
     savedBottomScreenWidth = RsGlobal.screenWidth;
     savedBottomScreenHeight = RsGlobal.screenHeight;
@@ -2600,6 +2777,7 @@ bool PortRenderBeginBottom()
     stereo2dSlices.active = false;
 
     bottomPassActive = true;
+    bottomLeftBound = false;
     bottomWasBoundThisFrame = true;
     bottomScissorActive = false;
 
@@ -2611,7 +2789,7 @@ bool PortRenderBeginBottom()
     C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
     topBound = false;
 
-    if (worldUniforms.stereoParams >= 0) {
+    if (stereoOutputActive && worldUniforms.stereoParams >= 0) {
         C3D_FVUnifSet(GPU_VERTEX_SHADER, worldUniforms.stereoParams, 0.0f, 0.0f, 0.0f, 0.0f);
         C3D_UpdateUniforms(GPU_VERTEX_SHADER);
     }
@@ -2656,7 +2834,13 @@ void PortRenderEndBottom()
     if (!bottomPassActive)
         return;
 
-    FlushAndSplitFrame(4);
+    if (stereoOutputActive) {
+        FlushAndSplitFrame(4);
+    } else {
+        FlushColourFilter(mainContext);
+        ExitDirect(mainContext);
+        UnbindPedLightEnv(mainContext);
+    }
 
     RsGlobal.screenWidth = savedBottomScreenWidth;
     RsGlobal.screenHeight = savedBottomScreenHeight;
@@ -2682,16 +2866,23 @@ void PortRenderEndBottom()
             InvalidateStereoDrawState();
             mainContext.native.texture = &whiteTexture;
             topBound = true;
-        } else {
+            bottomLeftBound = false;
+        } else if (stereoOutputActive) {
             C3D_FrameDrawOn(topTarget);
             RecordHardwareScissorReset(mainContext);
             ApplyViewSide();
             BindTexture(mainContext, 0, &whiteTexture);
             mainContext.native.texture = &whiteTexture;
             topBound = false;
+            bottomLeftBound = false;
+        } else {
+            // Defer topTarget rebind until another top-screen draw occurs before RasterShow.
+            topBound = false;
+            bottomLeftBound = true;
         }
     } else {
         topBound = false;
+        bottomLeftBound = false;
     }
 
     stereo3dSlices.active = savedBottomStereo3dActive;
@@ -2725,6 +2916,7 @@ void PortRenderSetBottomScissor(int x0, int y0, int x1, int y1)
     }
     bottomScissorActive = true;
     mainContext.native.scissorValid = false;
+    mainContext.uniformCache.im2dFastValid = false;
     ApplyScissor(mainContext, true);
 }
 
@@ -2734,6 +2926,7 @@ void PortRenderClearBottomScissor()
         return;
     bottomScissorActive = false;
     mainContext.native.scissorValid = false;
+    mainContext.uniformCache.im2dFastValid = false;
     ApplyScissor(mainContext, false);
 }
 
@@ -2801,6 +2994,7 @@ void PortRenderSuspend(bool isHomeSuspend)
         C3D_FrameEnd(GX_CMDLIST_FLUSH);
         frameActive = false;
         topBound = false;
+        bottomLeftBound = false;
         topNeedsBeginClear = false;
         bottomWasBoundThisFrame = false;
         bottomPassActive = false;
@@ -2810,6 +3004,7 @@ void PortRenderSuspend(bool isHomeSuspend)
         stereoFarBufferUsedThisFrame = false;
         stereoReplaying = false;
         stereoFrameOverflows = 0;
+        stereo2dFlushedSlices = 0;
         postActiveEye = -1;
         postActiveTarget = topTarget;
         postStereoWas2dRecording = false;
@@ -2819,6 +3014,7 @@ void PortRenderSuspend(bool isHomeSuspend)
         mainContext.view.offscreenTarget = NULL;
         mainContext.view.offscreenWidth = 0;
         mainContext.view.offscreenHeight = 0;
+        mainContext.view.offscreenTileActive = false;
     } else {
         if (farVerify.listPending) {
             unsigned long long waited = 0;
@@ -2853,7 +3049,7 @@ void PortRenderSuspend(bool isHomeSuspend)
             } else {
                 memset(fb, 0, fbBytes);
             }
-            GSPGPU_FlushDataCache(fb, fbBytes);
+            PortFlushDataCache(fb, fbBytes, false);
         }
         gfxScreenSwapBuffers(GFX_TOP, false);
         WaitPresentLatched();
@@ -2896,6 +3092,9 @@ void PortRenderOnResumeFrame()
     hasCompletedFrameTiming = false;
     fpsWindowStart = 0;
     fpsWindowFrames = 0;
+#ifdef GTASA_3DS_TEST_HARNESS
+    fpsWindowBusyTicks = 0;
+#endif
     Port3dsStereoPacingReset(stereoPacingState, frameVBlanks);
     PortBottomUiMarkDirty();
 }

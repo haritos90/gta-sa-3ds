@@ -120,7 +120,7 @@ add_test(NAME diagnostics_screen_3ds COMMAND diagnostics_screen_3ds_test)
 
 add_executable(counters_stage_3ds_test
   counters_stage_3ds.cpp ../source/counters_3ds.cpp ../source/coll_split_3ds.cpp ../source/frame_split_3ds.cpp
-  ../source/fx_fill_3ds.cpp ../source/audio_stats_3ds.cpp)
+  ../source/ped_split_3ds.cpp ../source/fx_fill_3ds.cpp ../source/audio_stats_3ds.cpp)
 target_compile_features(counters_stage_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(counters_stage_3ds_test PRIVATE GTASA_3DS_COUNTERS=1 GTASA_3DS_UPDATE_STAGES=1
                            GTASA_3DS_RENDER_STAGES=1 GTASA_3DS_DIAGNOSTICS_SCREEN=1)
@@ -151,7 +151,7 @@ add_test(NAME frame_path_3ds COMMAND frame_path_3ds_test)
 # Run counter stage checks with collision parts and world query split
 add_executable(counters_coll_3ds_test
   counters_stage_3ds.cpp ../source/counters_3ds.cpp ../source/coll_split_3ds.cpp ../source/frame_split_3ds.cpp
-  ../source/coll_lines_3ds.cpp ../source/fx_fill_3ds.cpp ../source/audio_stats_3ds.cpp)
+  ../source/ped_split_3ds.cpp ../source/coll_lines_3ds.cpp ../source/fx_fill_3ds.cpp ../source/audio_stats_3ds.cpp)
 target_compile_features(counters_coll_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(counters_coll_3ds_test PRIVATE GTASA_3DS_COUNTERS=1 GTASA_3DS_UPDATE_STAGES=1
                            GTASA_3DS_RENDER_STAGES=1 GTASA_3DS_DIAGNOSTICS_SCREEN=1 GTASA_3DS_COLL_PARTS=1)
@@ -220,6 +220,7 @@ add_executable(audio_stats_3ds_test
   ../source/audio_3ds.cpp
   ../source/audio_reverb_3ds.cpp
   ../source/audio_stats_3ds.cpp
+  ../source/cache_flush_3ds.cpp
   ../source/mix_loops_3ds.cpp
   ../../../src/Game/Audio/AESmoothFadeThread.cpp
   ../../../src/Game/Audio/AEStaticChannel_PC.cpp
@@ -1199,3 +1200,84 @@ if(NOT APPLE)
   target_link_libraries(vorbis_memory_3ds_test PRIVATE m)
 endif()
 add_test(NAME vorbis_memory_3ds COMMAND vorbis_memory_3ds_test)
+
+# Verify direct kernel cache flush routing, mode switches, 3DSX safety, and permanent fallback
+add_executable(cache_flush_3ds_test cache_flush_3ds.cpp ../source/cache_flush_3ds.cpp)
+target_compile_features(cache_flush_3ds_test PRIVATE cxx_std_98)
+target_compile_definitions(cache_flush_3ds_test PRIVATE GTASA_3DS_TEST_HARNESS=1)
+target_include_directories(cache_flush_3ds_test PRIVATE stubs ../include)
+add_test(NAME cache_flush_3ds COMMAND cache_flush_3ds_test)
+
+# Verify lock-free audio cursor snapshot coherence under concurrent writer updates
+add_executable(audio_cursor_3ds_test audio_cursor_3ds.cpp)
+target_compile_features(audio_cursor_3ds_test PRIVATE cxx_std_98)
+target_include_directories(audio_cursor_3ds_test PRIVATE ../include)
+target_link_libraries(audio_cursor_3ds_test PRIVATE Threads::Threads)
+add_test(NAME audio_cursor_3ds COMMAND audio_cursor_3ds_test)
+
+# Verify Vorbis float-to-int rounding and aligned word-XOR audio stream decryption
+add_executable(vorbis_ftoi_3ds_test vorbis_ftoi_3ds.cpp ../../../src/Game/Audio/AEStreamTransformer.cpp)
+target_compile_features(vorbis_ftoi_3ds_test PRIVATE cxx_std_98)
+target_include_directories(vorbis_ftoi_3ds_test PRIVATE ../../../src/Game
+                           ../../../thirdparty/libogg-1.3.6/include ../../../thirdparty/libvorbis-1.3.7/include
+                           ../../../thirdparty/libvorbis-1.3.7/lib)
+if(NOT APPLE)
+  target_link_libraries(vorbis_ftoi_3ds_test PRIVATE m)
+endif()
+add_test(NAME vorbis_ftoi_3ds COMMAND vorbis_ftoi_3ds_test)
+
+# Verify per-sector visibility cache invalidation, bloom tracking, and screening parity
+add_executable(vis_sector_cache_3ds_test vis_sector_cache_3ds.cpp)
+set_property(TARGET vis_sector_cache_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(vis_sector_cache_3ds_test PRIVATE ../include)
+if(NOT APPLE)
+  target_link_libraries(vis_sector_cache_3ds_test PRIVATE m)
+endif()
+add_test(NAME vis_sector_cache_3ds COMMAND vis_sector_cache_3ds_test)
+
+# Verify precomputed static occluder geometry matches stock rotation and plane math
+add_executable(occluder_cache_3ds_test occluder_cache_3ds.cpp)
+set_property(TARGET occluder_cache_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_options(occluder_cache_3ds_test PRIVATE -ffp-contract=off)
+target_include_directories(occluder_cache_3ds_test PRIVATE ../include)
+if(NOT APPLE)
+  target_link_libraries(occluder_cache_3ds_test PRIVATE m)
+endif()
+add_test(NAME occluder_cache_3ds COMMAND occluder_cache_3ds_test)
+
+# Verify per-sector collidable building sphere cache parity and invalidation
+add_executable(coll_sector_cache_3ds_test coll_sector_cache_3ds.cpp)
+set_property(TARGET coll_sector_cache_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(coll_sector_cache_3ds_test PRIVATE ../include)
+add_test(NAME coll_sector_cache_3ds COMMAND coll_sector_cache_3ds_test)
+
+# Test pedestrian skip predicates, comparison checker, and sampled ped_split_3ds profiler
+add_executable(ped_split_3ds_test ped_split_3ds.cpp ../source/ped_split_3ds.cpp)
+target_compile_features(ped_split_3ds_test PRIVATE cxx_std_98)
+target_compile_definitions(ped_split_3ds_test PRIVATE GTASA_3DS_TEST_HARNESS=1 GTASA_3DS_PED_SPLIT=1)
+target_include_directories(ped_split_3ds_test PRIVATE stubs ../include ../source)
+add_test(NAME ped_split_3ds COMMAND ped_split_3ds_test)
+
+# Verify flight IPL lookahead box clamping, sky hysteresis, and foliage fade curves
+add_executable(flight_vis_3ds_test flight_vis_3ds.cpp)
+set_property(TARGET flight_vis_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(flight_vis_3ds_test PRIVATE ../include)
+if(NOT APPLE)
+  target_link_libraries(flight_vis_3ds_test PRIVATE m)
+endif()
+add_test(NAME flight_vis_3ds COMMAND flight_vis_3ds_test)
+
+# Verify shared shadow atlas geometry, slot selection, vehicle offset, and VFX routing
+add_executable(shadow_atlas_3ds_test shadow_atlas_3ds.cpp ../source/vfx_settings_3ds.cpp)
+set_property(TARGET shadow_atlas_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(shadow_atlas_3ds_test PRIVATE ../include)
+if(NOT APPLE)
+  target_link_libraries(shadow_atlas_3ds_test PRIVATE m)
+endif()
+add_test(NAME shadow_atlas_3ds COMMAND shadow_atlas_3ds_test)
+
+# Verify ARM11 clock probe classification and diagnostic HUD string formatting
+add_executable(diag_hud_3ds_test diag_hud_3ds.cpp ../source/cpu_clock_3ds.cpp ../source/diag_hud_3ds.cpp)
+target_compile_features(diag_hud_3ds_test PRIVATE cxx_std_98)
+target_include_directories(diag_hud_3ds_test PRIVATE ../include ../source)
+add_test(NAME diag_hud_3ds COMMAND diag_hud_3ds_test)

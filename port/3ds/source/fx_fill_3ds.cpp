@@ -455,6 +455,10 @@ const PortFxClass fxStageClasses[PORT_RENDER_STAGES] = {
     PORT_FX_UNCLASSED, // im2d
     PORT_FX_HUD,       // cross
     PORT_FX_HUD,       // info
+    PORT_FX_HUD,       // clock
+    PORT_FX_HUD,       // bars
+    PORT_FX_HUD,       // money
+    PORT_FX_HUD,       // weapon
     PORT_FX_HUD,       // wanted
     PORT_FX_HUD,       // vehicle
     PORT_FX_HUD,       // timers
@@ -470,6 +474,13 @@ const PortFxClass fxStageClasses[PORT_RENDER_STAGES] = {
     PORT_FX_UNCLASSED, // skin queue
     PORT_FX_UNCLASSED, // part tail
     PORT_FX_UNCLASSED, // bottom
+    PORT_FX_UNCLASSED, // bottom begin
+    PORT_FX_UNCLASSED, // bottom map
+    PORT_FX_UNCLASSED, // bottom bezel
+    PORT_FX_UNCLASSED, // bottom blips
+    PORT_FX_UNCLASSED, // bottom chrome
+    PORT_FX_UNCLASSED, // bottom text
+    PORT_FX_UNCLASSED, // bottom end
 };
 
 }  // namespace

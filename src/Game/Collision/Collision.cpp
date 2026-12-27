@@ -33,6 +33,8 @@
 #include "coll_select_3ds.h"
 #include "coll_split_3ds.h"
 #include "update_stage_3ds.h"
+uint32 gPortCollModelChangeEpoch = 1;
+PortPedGroundRecord *gPortPedGroundRecord = NULL;
 #else
 #define PORT_COLL_QUERY()
 #define PORT_COLL_SCOPE(stage)
@@ -179,8 +181,13 @@ void CCollision::CalculateTrianglePlanes(CCollisionData *pColData)
     if (pColData->m_pTrianglePlaneArray)
     {
         pLink = pColData->GetLinkPtr();
-        pLink->Remove();
-        ms_colModelCache.GetFirst()->Insert(pLink);
+#ifdef PLATFORM_3DS
+        if (pLink->GetPrevious() != ms_colModelCache.GetFirst())
+#endif
+        {
+            pLink->Remove();
+            ms_colModelCache.GetFirst()->Insert(pLink);
+        }
     }
     else
     {
@@ -213,6 +220,9 @@ void CCollision::RemoveTrianglePlanes(CCollisionData *pColData)
     CLink<CCollisionData *> *pLink = pColData->GetLinkPtr();
     ms_colModelCache.Remove(pLink);
     pColData->RemoveTrianglePlanes();
+#ifdef PLATFORM_3DS
+    gPortCollModelChangeEpoch++;
+#endif
 }
 
 bool CCollision::TestSphereSphere(const CColSphere &sphereA, const CColSphere &sphereB)
@@ -670,15 +680,14 @@ static inline bool SphereGridApart(const SphereGridBounds &grid, const Collision
 static const SphereGridBounds *pPortGrid;
 
 #ifndef GTASA_3DS_COLL_CHECK
-// Inline plane-distance and integer-grid rejection matching TestSphereTriangle before out-of-line calls.
+// Inline plane-distance and integer-grid rejection returning plane data for finish helpers.
 static inline bool PortSphereSkipsTriangle(const CColSphere &sphere, const SphereGridBounds &grid,
                                            const CollisionVector *aVectors, const CColTriangle &triangle,
-                                           const CColTrianglePlane &plane)
+                                           const CColTrianglePlane &plane, CVector &normal, float &fDistanceToPlane)
 {
-    CVector normal;
     plane.GetNormal(normal);
 
-    float fDistanceToPlane = DotProduct(sphere.m_vecCentre, normal) - plane.GetNormalOffset();
+    fDistanceToPlane = DotProduct(sphere.m_vecCentre, normal) - plane.GetNormalOffset();
     if (CMaths::Abs(fDistanceToPlane) > sphere.m_fRadius)
         return true;
 
@@ -691,15 +700,24 @@ static inline bool PortSphereSkipsTriangle(const CColSphere &sphere, const Spher
     return false;
 }
 
-// Inline plane-distance and integer-grid rejection matching ProcessSphereTriangle before out-of-line calls.
-static inline bool PortProcessSphereSkipsTriangle(const CColSphere &sphere, float fDistanceSqr,
-                                                  const SphereGridBounds &grid, const CollisionVector *aVectors,
-                                                  const CColTriangle &triangle, const CColTrianglePlane &plane)
+static inline bool PortSphereSkipsTriangle(const CColSphere &sphere, const SphereGridBounds &grid,
+                                           const CollisionVector *aVectors, const CColTriangle &triangle,
+                                           const CColTrianglePlane &plane)
 {
     CVector normal;
+    float fDistanceToPlane;
+    return PortSphereSkipsTriangle(sphere, grid, aVectors, triangle, plane, normal, fDistanceToPlane);
+}
+
+// Inline plane-distance and integer-grid rejection matching ProcessSphereTriangle before finish calls.
+static inline bool PortProcessSphereSkipsTriangle(const CColSphere &sphere, float fDistanceSqr,
+                                                  const SphereGridBounds &grid, const CollisionVector *aVectors,
+                                                  const CColTriangle &triangle, const CColTrianglePlane &plane,
+                                                  CVector &normal, float &fDistanceToPlane)
+{
     plane.GetNormal(normal);
 
-    float fDistanceToPlane = DotProduct(sphere.m_vecCentre, normal) - plane.GetNormalOffset();
+    fDistanceToPlane = DotProduct(sphere.m_vecCentre, normal) - plane.GetNormalOffset();
     if (CMaths::Abs(fDistanceToPlane) > sphere.m_fRadius || CMaths::Sqr(fDistanceToPlane) > fDistanceSqr)
         return true;
 
@@ -707,6 +725,626 @@ static inline bool PortProcessSphereSkipsTriangle(const CColSphere &sphere, floa
                            aVectors[triangle.m_nIndex3], plane);
 }
 #endif
+
+// Finish sphere-vs-triangle test after plane and grid rejection using zero-sqrt scaled-basis bounds.
+static bool PortFinishTestSphereTriangle(const CColSphere &sphere, const CollisionVector *aVectors,
+                                         const CColTriangle &triangle, const CColTrianglePlane &plane,
+                                         const CVector &normal, float fDistanceToPlane)
+{
+    CVector vec1, vec2, vec3;
+    DecompressTranslationVector(vec1, aVectors[triangle.m_nIndex1]);
+    DecompressTranslationVector(vec2, aVectors[triangle.m_nIndex2]);
+    DecompressTranslationVector(vec3, aVectors[triangle.m_nIndex3]);
+
+    if (plane.m_nPortFits)
+    {
+        const float r = sphere.m_fRadius;
+        if (r <= 0.0f)
+            return false;
+        const CVector e1 = vec2 - vec1;
+        const float u1 = e1.x * e1.x + e1.y * e1.y + e1.z * e1.z;
+        if (u1 > 1.0e-8f && u1 < 1.0e8f)
+        {
+            const CVector vAxis(e1.y * normal.z - e1.z * normal.y, e1.z * normal.x - e1.x * normal.z,
+                                e1.x * normal.y - e1.y * normal.x);
+            const CVector e2 = vec3 - vec1;
+            const float u2 = e1.x * e2.x + e1.y * e2.y + e1.z * e2.z;
+            const float v2 = vAxis.x * e2.x + vAxis.y * e2.y + vAxis.z * e2.z;
+
+            const CVector ap = sphere.m_vecCentre - vec1;
+            const float up = e1.x * ap.x + e1.y * ap.y + e1.z * ap.z;
+            const float vp = vAxis.x * ap.x + vAxis.y * ap.y + vAxis.z * ap.z;
+
+            const float c1 = vp;
+            const float c2 = up * v2 - u2 * vp;
+            const float du = u2 - u1;
+            const float pu = up - u1;
+            const float c3 = du * vp - v2 * pu;
+
+            const float eps1 = 1.0e-4f * (CMaths::Abs(up) + u1);
+            const float eps2 = 1.0e-4f * (CMaths::Abs(up * v2) + CMaths::Abs(u2 * vp));
+            const float eps3 = 1.0e-4f * (CMaths::Abs(du * vp) + CMaths::Abs(v2 * pu));
+
+            if (CMaths::Abs(c1) > eps1 && CMaths::Abs(c2) > eps2 && CMaths::Abs(c3) > eps3)
+            {
+                const bool w1 = (c1 >= 0.0f);
+                const bool w2 = (c2 >= 0.0f);
+                const bool w3 = (c3 >= 0.0f);
+                const int32 nWithin = (int32)w1 + (int32)w2 + (int32)w3;
+                const float rSqr = r * r;
+
+                if (nWithin == 3)
+                    return CMaths::Abs(fDistanceToPlane) < r;
+                if (nWithin == 0)
+                    return false;
+                if (nWithin == 1)
+                {
+                    const CVector &corner = w1 ? vec3 : w2 ? vec2 : vec1;
+                    const float dSqr = (sphere.m_vecCentre - corner).MagnitudeSqr();
+                    if (dSqr > rSqr * 1.0001f + 1.0e-10f)
+                        return false;
+                    if (dSqr < rSqr * 0.9999f)
+                        return true;
+                    return CMaths::Sqrt(dSqr) < r;
+                }
+                if (!w1)
+                {
+                    if (up < -eps1)
+                    {
+                        const float dSqr = ap.MagnitudeSqr();
+                        if (dSqr > rSqr * 1.0001f + 1.0e-10f)
+                            return false;
+                        if (dSqr < rSqr * 0.9999f)
+                            return true;
+                        return CMaths::Sqrt(dSqr) < r;
+                    }
+                    if (up > u1 + eps1)
+                    {
+                        const float dSqr = (sphere.m_vecCentre - vec2).MagnitudeSqr();
+                        if (dSqr > rSqr * 1.0001f + 1.0e-10f)
+                            return false;
+                        if (dSqr < rSqr * 0.9999f)
+                            return true;
+                        return CMaths::Sqrt(dSqr) < r;
+                    }
+                    if (up > eps1 && up < u1 - eps1)
+                    {
+                        const float avp = CMaths::Abs(vp);
+                        const float ec = 1.0e-4f * (CMaths::Abs(up) + avp + u1);
+                        const float dSqr = fDistanceToPlane * fDistanceToPlane;
+                        const float vpLo = avp > ec ? avp - ec : 0.0f;
+                        const float vpHi = avp + ec;
+                        const float rhs = rSqr * u1;
+                        if (dSqr * u1 * 0.9995f + vpLo * vpLo > rhs * 1.0005f)
+                            return false;
+                        if (dSqr * u1 * 1.0005f + vpHi * vpHi < rhs * 0.9995f)
+                            return true;
+                    }
+                }
+                else if (!w2)
+                {
+                    const float lenSqr = u2 * u2 + v2 * v2;
+                    const float dot = u2 * up + v2 * vp;
+                    const float epsDot = 1.0e-4f * (CMaths::Abs(u2 * up) + CMaths::Abs(v2 * vp) + lenSqr);
+                    if (dot < -epsDot)
+                    {
+                        const float dSqr = ap.MagnitudeSqr();
+                        if (dSqr > rSqr * 1.0001f + 1.0e-10f)
+                            return false;
+                        if (dSqr < rSqr * 0.9999f)
+                            return true;
+                        return CMaths::Sqrt(dSqr) < r;
+                    }
+                    if (dot > lenSqr + epsDot)
+                    {
+                        const float dSqr = (sphere.m_vecCentre - vec3).MagnitudeSqr();
+                        if (dSqr > rSqr * 1.0001f + 1.0e-10f)
+                            return false;
+                        if (dSqr < rSqr * 0.9999f)
+                            return true;
+                        return CMaths::Sqrt(dSqr) < r;
+                    }
+                    if (dot > epsDot && dot < lenSqr - epsDot)
+                    {
+                        const float scale = u1 * lenSqr;
+                        if (scale > 1.0e-20f && scale < 1.0e28f)
+                        {
+                            const float ac = CMaths::Abs(c2);
+                            const float cLo = ac > eps2 ? ac - eps2 : 0.0f;
+                            const float cHi = ac + eps2;
+                            const float dSqr = fDistanceToPlane * fDistanceToPlane;
+                            const float rhs = rSqr * scale;
+                            if (dSqr * scale * 0.9995f + cLo * cLo > rhs * 1.0005f)
+                                return false;
+                            if (dSqr * scale * 1.0005f + cHi * cHi < rhs * 0.9995f)
+                                return true;
+                        }
+                    }
+                }
+                else
+                {
+                    const float lenSqr = du * du + v2 * v2;
+                    const float dot = du * pu + v2 * vp;
+                    const float epsDot = 1.0e-4f * (CMaths::Abs(du * pu) + CMaths::Abs(v2 * vp) + lenSqr);
+                    if (dot < -epsDot)
+                    {
+                        const float dSqr = (sphere.m_vecCentre - vec2).MagnitudeSqr();
+                        if (dSqr > rSqr * 1.0001f + 1.0e-10f)
+                            return false;
+                        if (dSqr < rSqr * 0.9999f)
+                            return true;
+                        return CMaths::Sqrt(dSqr) < r;
+                    }
+                    if (dot > lenSqr + epsDot)
+                    {
+                        const float dSqr = (sphere.m_vecCentre - vec3).MagnitudeSqr();
+                        if (dSqr > rSqr * 1.0001f + 1.0e-10f)
+                            return false;
+                        if (dSqr < rSqr * 0.9999f)
+                            return true;
+                        return CMaths::Sqrt(dSqr) < r;
+                    }
+                    if (dot > epsDot && dot < lenSqr - epsDot)
+                    {
+                        const float scale = u1 * lenSqr;
+                        if (scale > 1.0e-20f && scale < 1.0e28f)
+                        {
+                            const float ac = CMaths::Abs(c3);
+                            const float cLo = ac > eps3 ? ac - eps3 : 0.0f;
+                            const float cHi = ac + eps3;
+                            const float dSqr = fDistanceToPlane * fDistanceToPlane;
+                            const float rhs = rSqr * scale;
+                            if (dSqr * scale * 0.9995f + cLo * cLo > rhs * 1.0005f)
+                                return false;
+                            if (dSqr * scale * 1.0005f + cHi * cHi < rhs * 0.9995f)
+                                return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    CVector vecAxisA = vec2 - vec1;
+    float fMagnitude = vecAxisA.Magnitude();
+    vecAxisA /= fMagnitude;
+
+    CVector vecAxisB = CrossProduct(vecAxisA, normal);
+
+    float fCoorVec1A = fMagnitude;
+    float fCoorVec1B = 0.0f;
+
+    CVector vec = vec3 - vec1;
+    float fCoorVec2A = DotProduct(vec, vecAxisA);
+    float fCoorVec2B = DotProduct(vec, vecAxisB);
+
+    vec = sphere.m_vecCentre - vec1;
+    float fCoorPointA = DotProduct(vec, vecAxisA);
+    float fCoorPointB = DotProduct(vec, vecAxisB);
+
+    int32 nNoOfEdgesWithin = 0;
+    bool bWithin1 = false;
+    bool bWithin2 = false;
+
+    if ((fCoorVec1A * fCoorPointB - fCoorPointA * fCoorVec1B) >= 0.0f)
+    {
+        nNoOfEdgesWithin++;
+        bWithin1 = true;
+    }
+    if ((fCoorPointA * fCoorVec2B - fCoorVec2A * fCoorPointB) >= 0.0f)
+    {
+        nNoOfEdgesWithin++;
+        bWithin2 = true;
+    }
+    if (((fCoorVec2A - fCoorVec1A) * (fCoorPointB - fCoorVec1B) -
+         (fCoorVec2B - fCoorVec1B) * (fCoorPointA - fCoorVec1A)) >= 0.0f)
+        nNoOfEdgesWithin++;
+
+    float fFinalDistance;
+
+    switch (nNoOfEdgesWithin)
+    {
+    case 3:
+        fFinalDistance = CMaths::Abs(fDistanceToPlane);
+        break;
+    case 2:
+        if (!bWithin1)
+        {
+            float fLengthSqr = fCoorVec1A * fCoorVec1A + fCoorVec1B * fCoorVec1B;
+            float fOnAxis = (fCoorVec1A * fCoorPointA + fCoorVec1B * fCoorPointB) / fLengthSqr;
+
+            if (fOnAxis <= 0.0f)
+                fFinalDistance = (sphere.m_vecCentre - vec1).Magnitude();
+            else if (fOnAxis >= 1.0f)
+                fFinalDistance = (sphere.m_vecCentre - vec2).Magnitude();
+            else
+            {
+                float fToLineDist = (fCoorVec1A * fCoorPointB - fCoorPointA * fCoorVec1B) / CMaths::Sqrt(fLengthSqr);
+                fFinalDistance = CMaths::Sqrt(fDistanceToPlane * fDistanceToPlane + fToLineDist * fToLineDist);
+            }
+        }
+        else if (!bWithin2)
+        {
+            float fLengthSqr = fCoorVec2A * fCoorVec2A + fCoorVec2B * fCoorVec2B;
+            float fOnAxis = (fCoorVec2A * fCoorPointA + fCoorVec2B * fCoorPointB) / fLengthSqr;
+
+            if (fOnAxis <= 0.0f)
+                fFinalDistance = (sphere.m_vecCentre - vec1).Magnitude();
+            else if (fOnAxis >= 1.0f)
+                fFinalDistance = (sphere.m_vecCentre - vec3).Magnitude();
+            else
+            {
+                float fToLineDist = (fCoorVec2A * fCoorPointB - fCoorPointA * fCoorVec2B) / CMaths::Sqrt(fLengthSqr);
+                fFinalDistance = CMaths::Sqrt(fDistanceToPlane * fDistanceToPlane + fToLineDist * fToLineDist);
+            }
+        }
+        else
+        {
+            float fDeltaA = fCoorVec2A - fCoorVec1A;
+            float fDeltaB = fCoorVec2B - fCoorVec1B;
+            float fLengthSqr = fDeltaA * fDeltaA + fDeltaB * fDeltaB;
+            float fOnAxis = (fDeltaA * (fCoorPointA - fCoorVec1A) + fDeltaB * (fCoorPointB - fCoorVec1B)) / fLengthSqr;
+
+            if (fOnAxis <= 0.0f)
+                fFinalDistance = (sphere.m_vecCentre - vec2).Magnitude();
+            else if (fOnAxis >= 1.0f)
+                fFinalDistance = (sphere.m_vecCentre - vec3).Magnitude();
+            else
+            {
+                float fToLineDist = (fDeltaA * (fCoorPointB - fCoorVec1B) - fDeltaB * (fCoorPointA - fCoorVec1A)) /
+                                    CMaths::Sqrt(fLengthSqr);
+                fFinalDistance = CMaths::Sqrt(fDistanceToPlane * fDistanceToPlane + fToLineDist * fToLineDist);
+            }
+        }
+        break;
+    case 1:
+        if (bWithin1)
+            fFinalDistance = (sphere.m_vecCentre - vec3).Magnitude();
+        else if (bWithin2)
+            fFinalDistance = (sphere.m_vecCentre - vec2).Magnitude();
+        else
+            fFinalDistance = (sphere.m_vecCentre - vec1).Magnitude();
+        break;
+    case 0:
+        return false;
+    }
+
+    return fFinalDistance < sphere.m_fRadius;
+}
+
+// Finish sphere-vs-triangle contact resolution after plane and grid checks with zero-sqrt miss rejection.
+static bool PortFinishProcessSphereTriangle(const CColSphere &sphere, const CollisionVector *aVectors,
+                                            const CColTriangle &triangle, const CColTrianglePlane &plane,
+                                            const CVector &normal, float fDistanceToPlane, CColPoint &colPoint,
+                                            float &fDistanceSqr)
+{
+    CVector vec1, vec2, vec3;
+    DecompressTranslationVector(vec1, aVectors[triangle.m_nIndex1]);
+    DecompressTranslationVector(vec2, aVectors[triangle.m_nIndex2]);
+    DecompressTranslationVector(vec3, aVectors[triangle.m_nIndex3]);
+
+    float fFinalDistance;
+    CVector vecFinalPoint;
+    bool bSolved = false;
+
+    if (plane.m_nPortFits)
+    {
+        const float r = sphere.m_fRadius;
+        if (r <= 0.0f)
+            return false;
+        const float rSqr = r * r;
+        const float limitSqr = (rSqr < fDistanceSqr) ? rSqr : fDistanceSqr;
+        const CVector e1 = vec2 - vec1;
+        const float u1 = e1.x * e1.x + e1.y * e1.y + e1.z * e1.z;
+        if (u1 > 1.0e-8f && u1 < 1.0e8f)
+        {
+            const CVector vAxis(e1.y * normal.z - e1.z * normal.y, e1.z * normal.x - e1.x * normal.z,
+                                e1.x * normal.y - e1.y * normal.x);
+            const CVector e2 = vec3 - vec1;
+            const float u2 = e1.x * e2.x + e1.y * e2.y + e1.z * e2.z;
+            const float v2 = vAxis.x * e2.x + vAxis.y * e2.y + vAxis.z * e2.z;
+
+            const CVector ap = sphere.m_vecCentre - vec1;
+            const float up = e1.x * ap.x + e1.y * ap.y + e1.z * ap.z;
+            const float vp = vAxis.x * ap.x + vAxis.y * ap.y + vAxis.z * ap.z;
+
+            const float c1 = vp;
+            const float c2 = up * v2 - u2 * vp;
+            const float du = u2 - u1;
+            const float pu = up - u1;
+            const float c3 = du * vp - v2 * pu;
+
+            const float eps1 = 1.0e-4f * (CMaths::Abs(up) + u1);
+            const float eps2 = 1.0e-4f * (CMaths::Abs(up * v2) + CMaths::Abs(u2 * vp));
+            const float eps3 = 1.0e-4f * (CMaths::Abs(du * vp) + CMaths::Abs(v2 * pu));
+
+            if (CMaths::Abs(c1) > eps1 && CMaths::Abs(c2) > eps2 && CMaths::Abs(c3) > eps3)
+            {
+                const bool w1 = (c1 >= 0.0f);
+                const bool w2 = (c2 >= 0.0f);
+                const bool w3 = (c3 >= 0.0f);
+                const int32 nWithin = (int32)w1 + (int32)w2 + (int32)w3;
+
+                if (nWithin == 3)
+                {
+                    fFinalDistance = CMaths::Abs(fDistanceToPlane);
+                    vecFinalPoint = sphere.m_vecCentre - normal * fDistanceToPlane;
+                    bSolved = true;
+                }
+                else if (nWithin == 0)
+                    return false;
+                else if (nWithin == 1)
+                {
+                    const CVector &corner = w1 ? vec3 : w2 ? vec2 : vec1;
+                    const float dSqr = (sphere.m_vecCentre - corner).MagnitudeSqr();
+                    if (dSqr > limitSqr * 1.0001f + 1.0e-10f)
+                        return false;
+                    fFinalDistance = CMaths::Sqrt(dSqr);
+                    vecFinalPoint = corner;
+                    bSolved = true;
+                }
+                else if (nWithin == 2)
+                {
+                    if (!w1)
+                    {
+                        if (up < -eps1)
+                        {
+                            const float dSqr = ap.MagnitudeSqr();
+                            if (dSqr > limitSqr * 1.0001f + 1.0e-10f)
+                                return false;
+                            fFinalDistance = CMaths::Sqrt(dSqr);
+                            vecFinalPoint = vec1;
+                            bSolved = true;
+                        }
+                        else if (up > u1 + eps1)
+                        {
+                            const float dSqr = (sphere.m_vecCentre - vec2).MagnitudeSqr();
+                            if (dSqr > limitSqr * 1.0001f + 1.0e-10f)
+                                return false;
+                            fFinalDistance = CMaths::Sqrt(dSqr);
+                            vecFinalPoint = vec2;
+                            bSolved = true;
+                        }
+                        else if (up > eps1 && up < u1 - eps1)
+                        {
+                            const float avp = CMaths::Abs(vp);
+                            const float ec = 1.0e-4f * (CMaths::Abs(up) + avp + u1);
+                            const float vpLo = avp > ec ? avp - ec : 0.0f;
+                            const float dSqr = fDistanceToPlane * fDistanceToPlane;
+                            if (dSqr * u1 * 0.9995f + vpLo * vpLo > limitSqr * u1 * 1.0005f)
+                                return false;
+                        }
+                    }
+                    else if (!w2)
+                    {
+                        const float lenSqr = u2 * u2 + v2 * v2;
+                        const float dot = u2 * up + v2 * vp;
+                        const float epsDot = 1.0e-4f * (CMaths::Abs(u2 * up) + CMaths::Abs(v2 * vp) + lenSqr);
+                        if (dot < -epsDot)
+                        {
+                            const float dSqr = ap.MagnitudeSqr();
+                            if (dSqr > limitSqr * 1.0001f + 1.0e-10f)
+                                return false;
+                            fFinalDistance = CMaths::Sqrt(dSqr);
+                            vecFinalPoint = vec1;
+                            bSolved = true;
+                        }
+                        else if (dot > lenSqr + epsDot)
+                        {
+                            const float dSqr = (sphere.m_vecCentre - vec3).MagnitudeSqr();
+                            if (dSqr > limitSqr * 1.0001f + 1.0e-10f)
+                                return false;
+                            fFinalDistance = CMaths::Sqrt(dSqr);
+                            vecFinalPoint = vec3;
+                            bSolved = true;
+                        }
+                        else if (dot > epsDot && dot < lenSqr - epsDot)
+                        {
+                            const float scale = u1 * lenSqr;
+                            if (scale > 1.0e-20f && scale < 1.0e28f)
+                            {
+                                const float ac = CMaths::Abs(c2);
+                                const float cLo = ac > eps2 ? ac - eps2 : 0.0f;
+                                const float dSqr = fDistanceToPlane * fDistanceToPlane;
+                                if (dSqr * scale * 0.9995f + cLo * cLo > limitSqr * scale * 1.0005f)
+                                    return false;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        const float lenSqr = du * du + v2 * v2;
+                        const float dot = du * pu + v2 * vp;
+                        const float epsDot = 1.0e-4f * (CMaths::Abs(du * pu) + CMaths::Abs(v2 * vp) + lenSqr);
+                        if (dot < -epsDot)
+                        {
+                            const float dSqr = (sphere.m_vecCentre - vec2).MagnitudeSqr();
+                            if (dSqr > limitSqr * 1.0001f + 1.0e-10f)
+                                return false;
+                            fFinalDistance = CMaths::Sqrt(dSqr);
+                            vecFinalPoint = vec2;
+                            bSolved = true;
+                        }
+                        else if (dot > lenSqr + epsDot)
+                        {
+                            const float dSqr = (sphere.m_vecCentre - vec3).MagnitudeSqr();
+                            if (dSqr > limitSqr * 1.0001f + 1.0e-10f)
+                                return false;
+                            fFinalDistance = CMaths::Sqrt(dSqr);
+                            vecFinalPoint = vec3;
+                            bSolved = true;
+                        }
+                        else if (dot > epsDot && dot < lenSqr - epsDot)
+                        {
+                            const float scale = u1 * lenSqr;
+                            if (scale > 1.0e-20f && scale < 1.0e28f)
+                            {
+                                const float ac = CMaths::Abs(c3);
+                                const float cLo = ac > eps3 ? ac - eps3 : 0.0f;
+                                const float dSqr = fDistanceToPlane * fDistanceToPlane;
+                                if (dSqr * scale * 0.9995f + cLo * cLo > limitSqr * scale * 1.0005f)
+                                    return false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (!bSolved)
+    {
+        CVector vecAxisA = vec2 - vec1;
+        float fMagnitude = vecAxisA.Magnitude();
+        vecAxisA /= fMagnitude;
+
+        CVector vecAxisB = CrossProduct(vecAxisA, normal);
+
+        float fCoorVec1A = fMagnitude;
+        float fCoorVec1B = 0.0f;
+
+        CVector vec = vec3 - vec1;
+        float fCoorVec2A = DotProduct(vecAxisA, vec);
+        float fCoorVec2B = DotProduct(vecAxisB, vec);
+
+        vec = sphere.m_vecCentre - vec1;
+        float fCoorPointA = DotProduct(vecAxisA, vec);
+        float fCoorPointB = DotProduct(vecAxisB, vec);
+
+        int32 nNoOfEdgesWithin = 0;
+        bool bWithin1 = false;
+        bool bWithin2 = false;
+
+        if ((fCoorVec1A * fCoorPointB - fCoorVec1B * fCoorPointA) >= 0.0f)
+        {
+            nNoOfEdgesWithin++;
+            bWithin1 = true;
+        }
+        if ((fCoorVec2B * fCoorPointA - fCoorVec2A * fCoorPointB) >= 0.0f)
+        {
+            nNoOfEdgesWithin++;
+            bWithin2 = true;
+        }
+        if (((fCoorVec2A - fCoorVec1A) * (fCoorPointB - fCoorVec1B) -
+             (fCoorVec2B - fCoorVec1B) * (fCoorPointA - fCoorVec1A)) >= 0.0f)
+            nNoOfEdgesWithin++;
+
+        switch (nNoOfEdgesWithin)
+        {
+        case 3:
+            fFinalDistance = CMaths::Abs(fDistanceToPlane);
+            vecFinalPoint = sphere.m_vecCentre - normal * fDistanceToPlane;
+            break;
+        case 2:
+            if (!bWithin1)
+            {
+                float fLengthSqr = fCoorVec1A * fCoorVec1A + fCoorVec1B * fCoorVec1B;
+                float fOnAxis = (fCoorVec1A * fCoorPointA + fCoorVec1B * fCoorPointB) / fLengthSqr;
+
+                if (fOnAxis <= 0.0f)
+                {
+                    fFinalDistance = (sphere.m_vecCentre - vec1).Magnitude();
+                    vecFinalPoint = vec1;
+                }
+                else if (fOnAxis >= 1.0f)
+                {
+                    fFinalDistance = (sphere.m_vecCentre - vec2).Magnitude();
+                    vecFinalPoint = vec2;
+                }
+                else
+                {
+                    float fToLineDist = (fCoorVec1A * fCoorPointB - fCoorPointA * fCoorVec1B) / CMaths::Sqrt(fLengthSqr);
+                    fFinalDistance = CMaths::Sqrt(fToLineDist * fToLineDist + CMaths::Sqr(fDistanceToPlane));
+                    vecFinalPoint = vec1 + (vec2 - vec1) * fOnAxis;
+                }
+            }
+            else if (!bWithin2)
+            {
+                float fLengthSqr = fCoorVec2A * fCoorVec2A + fCoorVec2B * fCoorVec2B;
+                float fOnAxis = (fCoorVec2A * fCoorPointA + fCoorVec2B * fCoorPointB) / fLengthSqr;
+
+                if (fOnAxis <= 0.0f)
+                {
+                    fFinalDistance = (sphere.m_vecCentre - vec1).Magnitude();
+                    vecFinalPoint = vec1;
+                }
+                else if (fOnAxis >= 1.0f)
+                {
+                    fFinalDistance = (sphere.m_vecCentre - vec3).Magnitude();
+                    vecFinalPoint = vec3;
+                }
+                else
+                {
+                    float fToLineDist = (fCoorVec2A * fCoorPointB - fCoorPointA * fCoorVec2B) / CMaths::Sqrt(fLengthSqr);
+                    fFinalDistance = CMaths::Sqrt(fToLineDist * fToLineDist + CMaths::Sqr(fDistanceToPlane));
+                    vecFinalPoint = vec1 + (vec3 - vec1) * fOnAxis;
+                }
+            }
+            else
+            {
+                float fDeltaA = fCoorVec2A - fCoorVec1A;
+                float fDeltaB = fCoorVec2B - fCoorVec1B;
+                float fLengthSqr = fDeltaA * fDeltaA + fDeltaB * fDeltaB;
+                float fOnAxis =
+                    (fDeltaA * (fCoorPointA - fCoorVec1A) + fDeltaB * (fCoorPointB - fCoorVec1B)) / fLengthSqr;
+
+                if (fOnAxis <= 0.0f)
+                {
+                    fFinalDistance = (sphere.m_vecCentre - vec2).Magnitude();
+                    vecFinalPoint = vec2;
+                }
+                else if (fOnAxis >= 1.0f)
+                {
+                    fFinalDistance = (sphere.m_vecCentre - vec3).Magnitude();
+                    vecFinalPoint = vec3;
+                }
+                else
+                {
+                    float fToLineDist = (fDeltaA * (fCoorPointB - fCoorVec1B) - fDeltaB * (fCoorPointA - fCoorVec1A)) /
+                                        CMaths::Sqrt(fLengthSqr);
+                    fFinalDistance = CMaths::Sqrt(fToLineDist * fToLineDist + CMaths::Sqr(fDistanceToPlane));
+                    vecFinalPoint = vec2 + (vec3 - vec2) * fOnAxis;
+                }
+            }
+            break;
+        case 1:
+            if (bWithin1)
+            {
+                fFinalDistance = (sphere.m_vecCentre - vec3).Magnitude();
+                vecFinalPoint = vec3;
+            }
+            else if (bWithin2)
+            {
+                fFinalDistance = (sphere.m_vecCentre - vec2).Magnitude();
+                vecFinalPoint = vec2;
+            }
+            else
+            {
+                fFinalDistance = (sphere.m_vecCentre - vec1).Magnitude();
+                vecFinalPoint = vec1;
+            }
+            break;
+        }
+    }
+
+    float fFinalDistanceSqr = CMaths::Sqr(fFinalDistance);
+
+    if (fFinalDistance < sphere.m_fRadius && fFinalDistanceSqr < fDistanceSqr)
+    {
+        CVector vecNormal = sphere.m_vecCentre - vecFinalPoint;
+        vecNormal.Normalise();
+        colPoint.SetPosition(vecFinalPoint);
+        colPoint.SetNormal(vecNormal);
+        colPoint.SetDataA(sphere.m_data);
+        colPoint.SetSurfaceTypeB(triangle.m_nSurfaceType);
+        colPoint.SetPieceTypeB(COLPOINT_PIECETYPE_DEFAULT);
+        colPoint.SetDepth(sphere.m_fRadius - fFinalDistance);
+        fDistanceSqr = fFinalDistanceSqr;
+        return true;
+    }
+
+    return false;
+}
 #endif
 
 bool CCollision::TestSphereTriangle(const CColSphere &sphere, const CollisionVector *aVectors,
@@ -720,32 +1358,40 @@ bool CCollision::TestSphereTriangle(const CColSphere &sphere, const CollisionVec
     if (CMaths::Abs(fDistanceToPlane) > sphere.m_fRadius)
         return false;
 
+#if defined(PLATFORM_3DS) && !defined(GTASA_3DS_COLL_CHECK)
+    PORT_COLL_TALLY(PORT_COLL_TALLY_NEAR_PLANE);
+    const SphereGridBounds *pGrid = pPortGrid;
+    if (pGrid)
+    {
+        if (SphereGridApart(*pGrid, aVectors[triangle.m_nIndex1], aVectors[triangle.m_nIndex2],
+                            aVectors[triangle.m_nIndex3], plane))
+            return false;
+    }
+    else
+    {
+        CVector v1, v2, v3;
+        DecompressTranslationVector(v1, aVectors[triangle.m_nIndex1]);
+        DecompressTranslationVector(v2, aVectors[triangle.m_nIndex2]);
+        DecompressTranslationVector(v3, aVectors[triangle.m_nIndex3]);
+        if (SphereTriangleApart(sphere, plane, v1, v2, v3))
+            return false;
+    }
+    return PortFinishTestSphereTriangle(sphere, aVectors, triangle, plane, normal, fDistanceToPlane);
+#else
 #ifdef PLATFORM_3DS
     // Cull far triangles in compressed integer coordinates before decompressing triangle vertices.
     PORT_COLL_TALLY(PORT_COLL_TALLY_NEAR_PLANE);
     const SphereGridBounds *pGrid = pPortGrid;
-#ifdef GTASA_3DS_COLL_CHECK
     bool bApart = pGrid && SphereGridApart(*pGrid, aVectors[triangle.m_nIndex1], aVectors[triangle.m_nIndex2],
                                            aVectors[triangle.m_nIndex3], plane);
-#else
-    if (pGrid && SphereGridApart(*pGrid, aVectors[triangle.m_nIndex1], aVectors[triangle.m_nIndex2],
-                                 aVectors[triangle.m_nIndex3], plane))
-        return false;
-#endif
 #endif
     CVector vec1, vec2, vec3;
     DecompressTranslationVector(vec1, aVectors[triangle.m_nIndex1]);
     DecompressTranslationVector(vec2, aVectors[triangle.m_nIndex2]);
     DecompressTranslationVector(vec3, aVectors[triangle.m_nIndex3]);
 #ifdef PLATFORM_3DS
-    // Fall back to float bounding rejection when no integer grid bounds exist.
-#ifdef GTASA_3DS_COLL_CHECK
     if (!pGrid)
         bApart = SphereTriangleApart(sphere, plane, vec1, vec2, vec3);
-#else
-    if (!pGrid && SphereTriangleApart(sphere, plane, vec1, vec2, vec3))
-        return false;
-#endif
 #endif
 
     CVector vecAxisA = vec2 - vec1;
@@ -887,6 +1533,7 @@ bool CCollision::TestSphereTriangle(const CColSphere &sphere, const CollisionVec
     if (fFinalDistance < sphere.m_fRadius)
         return true;
     return false;
+#endif
 }
 // Android's, without its default case (the original's switch goes straight to the test after it when no case is
 // taken). Each edge and corner case works out fFinalDistance BEFORE it copies vecFinalPoint (the original's calls to
@@ -907,29 +1554,38 @@ bool CCollision::ProcessSphereTriangle(const CColSphere &sphere, const Collision
     if (CMaths::Abs(fDistanceToPlane) > sphere.m_fRadius || CMaths::Sqr(fDistanceToPlane) > fDistanceSqr)
         return false;
 
+#if defined(PLATFORM_3DS) && !defined(GTASA_3DS_COLL_CHECK)
+    const SphereGridBounds *pGrid = pPortGrid;
+    if (pGrid)
+    {
+        if (SphereGridApart(*pGrid, aVectors[triangle.m_nIndex1], aVectors[triangle.m_nIndex2],
+                            aVectors[triangle.m_nIndex3], plane))
+            return false;
+    }
+    else
+    {
+        CVector v1, v2, v3;
+        DecompressTranslationVector(v1, aVectors[triangle.m_nIndex1]);
+        DecompressTranslationVector(v2, aVectors[triangle.m_nIndex2]);
+        DecompressTranslationVector(v3, aVectors[triangle.m_nIndex3]);
+        if (SphereTriangleApart(sphere, plane, v1, v2, v3))
+            return false;
+    }
+    return PortFinishProcessSphereTriangle(sphere, aVectors, triangle, plane, normal, fDistanceToPlane, colPoint,
+                                           fDistanceSqr);
+#else
 #ifdef PLATFORM_3DS
     const SphereGridBounds *pGrid = pPortGrid;
-#ifdef GTASA_3DS_COLL_CHECK
     bool bApart = pGrid && SphereGridApart(*pGrid, aVectors[triangle.m_nIndex1], aVectors[triangle.m_nIndex2],
                                            aVectors[triangle.m_nIndex3], plane);
-#else
-    if (pGrid && SphereGridApart(*pGrid, aVectors[triangle.m_nIndex1], aVectors[triangle.m_nIndex2],
-                                 aVectors[triangle.m_nIndex3], plane))
-        return false;
-#endif
 #endif
     CVector vec1, vec2, vec3;
     DecompressTranslationVector(vec1, aVectors[triangle.m_nIndex1]);
     DecompressTranslationVector(vec2, aVectors[triangle.m_nIndex2]);
     DecompressTranslationVector(vec3, aVectors[triangle.m_nIndex3]);
 #ifdef PLATFORM_3DS
-#ifdef GTASA_3DS_COLL_CHECK
     if (!pGrid)
         bApart = SphereTriangleApart(sphere, plane, vec1, vec2, vec3);
-#else
-    if (!pGrid && SphereTriangleApart(sphere, plane, vec1, vec2, vec3))
-        return false;
-#endif
 #endif
 
     CVector vecAxisA = vec2 - vec1;
@@ -1096,6 +1752,7 @@ bool CCollision::ProcessSphereTriangle(const CColSphere &sphere, const Collision
     }
 
     return false;
+#endif
 }
 // c squares the centre and the start with MagnitudeSqr (libGTASA's DWARF inlines it twice on that line, 1968) and the
 // radius with CMaths::Sqr. fMagSqr gives the frame its extra float, and the negated test the original's test ah, 1
@@ -2974,6 +3631,7 @@ static PortCollSelectTable portCollSelect;
 
 void PortCollSelectModelChanged(const void *model)
 {
+    gPortCollModelChangeEpoch++;
     PortCollSelectForget(&portCollSelect, model);
 }
 
@@ -3036,12 +3694,14 @@ static int32 PortSelectListedTriangles(const CColSphere &sphere, const SphereGri
             for (; nListed < nEnd; nListed++)
             {
                 const int32 nTriangle = pEntry->triangle[nListed];
+                CVector normal;
+                float fDistanceToPlane;
                 if (!PortSphereSkipsTriangle(sphere, grid, pColData->m_pTriCompressedVectorArray,
                                              pColData->m_pTriangleArray[nTriangle],
-                                             pColData->m_pTrianglePlaneArray[nTriangle]) &&
-                    CCollision::TestSphereTriangle(sphere, pColData->m_pTriCompressedVectorArray,
-                                                   pColData->m_pTriangleArray[nTriangle],
-                                                   pColData->m_pTrianglePlaneArray[nTriangle]))
+                                             pColData->m_pTrianglePlaneArray[nTriangle], normal, fDistanceToPlane) &&
+                    PortFinishTestSphereTriangle(sphere, pColData->m_pTriCompressedVectorArray,
+                                                 pColData->m_pTriangleArray[nTriangle],
+                                                 pColData->m_pTrianglePlaneArray[nTriangle], normal, fDistanceToPlane))
                     aIndices[nNoOfIndices++] = nTriangle;
             }
         }
@@ -3188,15 +3848,31 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
             const CColSphere &src = pColDataA->m_pSphereArray[i];
             float r = src.m_fRadius;
             float sx = src.m_vecCentre.x, sy = src.m_vecCentre.y, sz = src.m_vecCentre.z;
-            float cx = matAB.xx * sx + matAB.xy * sy + matAB.xz * sz + matAB.tx;
-            if ((cx + r) < boxB.m_vecMin.x || (cx - r) > boxB.m_vecMax.x)
-                continue;
-            float cy = matAB.yx * sx + matAB.yy * sy + matAB.yz * sz + matAB.ty;
-            if ((r + cy) < boxB.m_vecMin.y || (cy - r) > boxB.m_vecMax.y)
-                continue;
-            float cz = matAB.zx * sx + matAB.zy * sy + matAB.zz * sz + matAB.tz;
-            if ((r + cz) < boxB.m_vecMin.z || (cz - r) > boxB.m_vecMax.z)
-                continue;
+            float cx, cy, cz;
+            if (sx == 0.0f && sy == 0.0f)
+            {
+                cx = matAB.xz * sz + matAB.tx;
+                if ((cx + r) < boxB.m_vecMin.x || (cx - r) > boxB.m_vecMax.x)
+                    continue;
+                cy = matAB.yz * sz + matAB.ty;
+                if ((r + cy) < boxB.m_vecMin.y || (cy - r) > boxB.m_vecMax.y)
+                    continue;
+                cz = matAB.zz * sz + matAB.tz;
+                if ((r + cz) < boxB.m_vecMin.z || (cz - r) > boxB.m_vecMax.z)
+                    continue;
+            }
+            else
+            {
+                cx = matAB.xx * sx + matAB.xy * sy + matAB.xz * sz + matAB.tx;
+                if ((cx + r) < boxB.m_vecMin.x || (cx - r) > boxB.m_vecMax.x)
+                    continue;
+                cy = matAB.yx * sx + matAB.yy * sy + matAB.yz * sz + matAB.ty;
+                if ((r + cy) < boxB.m_vecMin.y || (cy - r) > boxB.m_vecMax.y)
+                    continue;
+                cz = matAB.zx * sx + matAB.zy * sy + matAB.zz * sz + matAB.tz;
+                if ((r + cz) < boxB.m_vecMin.z || (cz - r) > boxB.m_vecMax.z)
+                    continue;
+            }
             aSpheresA[i].m_fRadius = r;
             aSpheresA[i].m_vecCentre.x = cx;
             aSpheresA[i].m_vecCentre.y = cy;
@@ -3215,15 +3891,31 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
                 const CColSphere &src = pColDataB->m_pSphereArray[i];
                 float r = src.m_fRadius;
                 float sx = src.m_vecCentre.x, sy = src.m_vecCentre.y, sz = src.m_vecCentre.z;
-                float cx = matBA.xx * sx + matBA.xy * sy + matBA.xz * sz + matBA.tx;
-                if ((cx + r) < boxA.m_vecMin.x || (cx - r) > boxA.m_vecMax.x)
-                    continue;
-                float cy = matBA.yx * sx + matBA.yy * sy + matBA.yz * sz + matBA.ty;
-                if ((r + cy) < boxA.m_vecMin.y || (cy - r) > boxA.m_vecMax.y)
-                    continue;
-                float cz = matBA.zx * sx + matBA.zy * sy + matBA.zz * sz + matBA.tz;
-                if ((r + cz) < boxA.m_vecMin.z || (cz - r) > boxA.m_vecMax.z)
-                    continue;
+                float cx, cy, cz;
+                if (sx == 0.0f && sy == 0.0f)
+                {
+                    cx = matBA.xz * sz + matBA.tx;
+                    if ((cx + r) < boxA.m_vecMin.x || (cx - r) > boxA.m_vecMax.x)
+                        continue;
+                    cy = matBA.yz * sz + matBA.ty;
+                    if ((r + cy) < boxA.m_vecMin.y || (cy - r) > boxA.m_vecMax.y)
+                        continue;
+                    cz = matBA.zz * sz + matBA.tz;
+                    if ((r + cz) < boxA.m_vecMin.z || (cz - r) > boxA.m_vecMax.z)
+                        continue;
+                }
+                else
+                {
+                    cx = matBA.xx * sx + matBA.xy * sy + matBA.xz * sz + matBA.tx;
+                    if ((cx + r) < boxA.m_vecMin.x || (cx - r) > boxA.m_vecMax.x)
+                        continue;
+                    cy = matBA.yx * sx + matBA.yy * sy + matBA.yz * sz + matBA.ty;
+                    if ((r + cy) < boxA.m_vecMin.y || (cy - r) > boxA.m_vecMax.y)
+                        continue;
+                    cz = matBA.zx * sx + matBA.zy * sy + matBA.zz * sz + matBA.tz;
+                    if ((r + cz) < boxA.m_vecMin.z || (cz - r) > boxA.m_vecMax.z)
+                        continue;
+                }
                 aSpheresB[i].m_fRadius = r;
                 aSpheresB[i].m_vecCentre.x = cx;
                 aSpheresB[i].m_vecCentre.y = cy;
@@ -3403,14 +4095,31 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
                         for (j = section.startIndex; j <= section.endIndex; j++)
                         {
 #if defined(PLATFORM_3DS) && !defined(GTASA_3DS_COLL_CHECK)
-                            if (bFast && PortSphereSkipsTriangle(sphereBoundA, gridA,
-                                                                 pColDataB->m_pTriCompressedVectorArray,
-                                                                 pColDataB->m_pTriangleArray[j],
-                                                                 pColDataB->m_pTrianglePlaneArray[j]))
-                                continue;
-#endif
+                            bool bTriHit;
+                            if (bFast)
+                            {
+                                CVector normal;
+                                float fDistanceToPlane;
+                                bTriHit = !PortSphereSkipsTriangle(sphereBoundA, gridA,
+                                                                   pColDataB->m_pTriCompressedVectorArray,
+                                                                   pColDataB->m_pTriangleArray[j],
+                                                                   pColDataB->m_pTrianglePlaneArray[j], normal,
+                                                                   fDistanceToPlane) &&
+                                          PortFinishTestSphereTriangle(sphereBoundA,
+                                                                       pColDataB->m_pTriCompressedVectorArray,
+                                                                       pColDataB->m_pTriangleArray[j],
+                                                                       pColDataB->m_pTrianglePlaneArray[j], normal,
+                                                                       fDistanceToPlane);
+                            }
+                            else
+                                bTriHit = TestSphereTriangle(sphereBoundA, pColDataB->m_pTriCompressedVectorArray,
+                                                             pColDataB->m_pTriangleArray[j],
+                                                             pColDataB->m_pTrianglePlaneArray[j]);
+                            if (bTriHit)
+#else
                             if (TestSphereTriangle(sphereBoundA, pColDataB->m_pTriCompressedVectorArray,
                                                    pColDataB->m_pTriangleArray[j], pColDataB->m_pTrianglePlaneArray[j]))
+#endif
                             {
                                 aTriangleIndicesB[nNoOfTriangleIndicesB] = j;
                                 nNoOfTriangleIndicesB++;
@@ -3432,13 +4141,29 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
                 for (i = 0; i < pColDataB->m_nNoOfTriangles; i++)
                 {
 #if defined(PLATFORM_3DS) && !defined(GTASA_3DS_COLL_CHECK)
-                    if (bFast && PortSphereSkipsTriangle(sphereBoundA, gridA, pColDataB->m_pTriCompressedVectorArray,
-                                                         pColDataB->m_pTriangleArray[i],
-                                                         pColDataB->m_pTrianglePlaneArray[i]))
-                        continue;
-#endif
+                    bool bTriHit;
+                    if (bFast)
+                    {
+                        CVector normal;
+                        float fDistanceToPlane;
+                        bTriHit = !PortSphereSkipsTriangle(sphereBoundA, gridA, pColDataB->m_pTriCompressedVectorArray,
+                                                           pColDataB->m_pTriangleArray[i],
+                                                           pColDataB->m_pTrianglePlaneArray[i], normal,
+                                                           fDistanceToPlane) &&
+                                  PortFinishTestSphereTriangle(sphereBoundA, pColDataB->m_pTriCompressedVectorArray,
+                                                               pColDataB->m_pTriangleArray[i],
+                                                               pColDataB->m_pTrianglePlaneArray[i], normal,
+                                                               fDistanceToPlane);
+                    }
+                    else
+                        bTriHit = TestSphereTriangle(sphereBoundA, pColDataB->m_pTriCompressedVectorArray,
+                                                     pColDataB->m_pTriangleArray[i],
+                                                     pColDataB->m_pTrianglePlaneArray[i]);
+                    if (bTriHit)
+#else
                     if (TestSphereTriangle(sphereBoundA, pColDataB->m_pTriCompressedVectorArray,
                                            pColDataB->m_pTriangleArray[i], pColDataB->m_pTrianglePlaneArray[i]))
+#endif
                     {
                         aTriangleIndicesB[nNoOfTriangleIndicesB] = i;
                         nNoOfTriangleIndicesB++;
@@ -3469,6 +4194,44 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
 
     int32 nNoOfCollisions = 0;
     aColPoints[nNoOfCollisions].SetDepth(-1.0f);
+
+#ifdef PLATFORM_3DS
+    // Pre-cull triangles outside the union grid of model A's body spheres before inner loops.
+    static int32 aBodyTriIndicesB[MAX_COLMODEL_TEST_TRIANGLES];
+    SphereGridBounds aSphereGridsA[16];
+    const int32 *pBodyTriIndicesB = aTriangleIndicesB;
+    int32 nNoOfBodyTriIndicesB = nNoOfTriangleIndicesB;
+    bool bHaveSphereGridsA = false;
+    if (bFast && nNoOfSphereIndicesA > 1 && nNoOfSphereIndicesA <= 16 && nNoOfTriangleIndicesB > 0)
+    {
+        aSphereGridsA[0].Set(aSpheresA[aSphereIndicesA[0]]);
+        SphereGridBounds unionGrid = aSphereGridsA[0];
+        for (j = 1; j < nNoOfSphereIndicesA; j++)
+        {
+            aSphereGridsA[j].Set(aSpheresA[aSphereIndicesA[j]]);
+            for (int32 axis = 0; axis < 3; axis++)
+            {
+                if (aSphereGridsA[j].aLow[axis] < unionGrid.aLow[axis])
+                    unionGrid.aLow[axis] = aSphereGridsA[j].aLow[axis];
+                if (aSphereGridsA[j].aHigh[axis] > unionGrid.aHigh[axis])
+                    unionGrid.aHigh[axis] = aSphereGridsA[j].aHigh[axis];
+            }
+        }
+        bHaveSphereGridsA = true;
+        int32 nFiltered = 0;
+        const CollisionVector *pVertsB = pColDataB->m_pTriCompressedVectorArray;
+        for (i = 0; i < nNoOfTriangleIndicesB; i++)
+        {
+            const int32 triIdx = aTriangleIndicesB[i];
+            const CColTriangle &tri = pColDataB->m_pTriangleArray[triIdx];
+            if (!SphereGridApart(unionGrid, pVertsB[tri.m_nIndex1], pVertsB[tri.m_nIndex2], pVertsB[tri.m_nIndex3],
+                                 pColDataB->m_pTrianglePlaneArray[triIdx]))
+                aBodyTriIndicesB[nFiltered++] = triIdx;
+        }
+        pBodyTriIndicesB = aBodyTriIndicesB;
+        nNoOfBodyTriIndicesB = nFiltered;
+    }
+#endif
 
     for (j = 0; j < nNoOfSphereIndicesA; j++)
     {
@@ -3519,25 +4282,73 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
         }
         PORT_COLL_END(box);
 
+#ifdef PLATFORM_3DS
+        PORT_COLL_BEGIN_IF(triangle, PORT_UPDATE_COLL_TRIANGLE, nNoOfBodyTriIndicesB);
+        PORT_COLL_TESTS(PORT_COLL_TEST_TRIANGLE, nNoOfBodyTriIndicesB);
+        SphereGridBounds gridSphALocal;
+        const SphereGridBounds *pGridSphA = NULL;
+        if (nNoOfBodyTriIndicesB > 0)
+        {
+            if (bHaveSphereGridsA)
+                pGridSphA = &aSphereGridsA[j];
+            else
+            {
+                gridSphALocal.Set(aSpheresA[aSphereIndicesA[j]]);
+                pGridSphA = &gridSphALocal;
+            }
+            pPortGrid = pGridSphA;
+        }
+        for (i = 0; i < nNoOfBodyTriIndicesB; i++)
+        {
+            const int32 triIdx = pBodyTriIndicesB[i];
+#ifndef GTASA_3DS_COLL_CHECK
+            bool bTriHit;
+            if (bFast)
+            {
+                CVector normal;
+                float fDistanceToPlane;
+                bTriHit = !PortProcessSphereSkipsTriangle(aSpheresA[aSphereIndicesA[j]], fDistanceSqr, *pGridSphA,
+                                                          pColDataB->m_pTriCompressedVectorArray,
+                                                          pColDataB->m_pTriangleArray[triIdx],
+                                                          pColDataB->m_pTrianglePlaneArray[triIdx], normal,
+                                                          fDistanceToPlane) &&
+                          PortFinishProcessSphereTriangle(aSpheresA[aSphereIndicesA[j]],
+                                                          pColDataB->m_pTriCompressedVectorArray,
+                                                          pColDataB->m_pTriangleArray[triIdx],
+                                                          pColDataB->m_pTrianglePlaneArray[triIdx], normal,
+                                                          fDistanceToPlane, aColPoints[nNoOfCollisions], fDistanceSqr);
+            }
+            else
+                bTriHit = ProcessSphereTriangle(aSpheresA[aSphereIndicesA[j]], pColDataB->m_pTriCompressedVectorArray,
+                                                pColDataB->m_pTriangleArray[triIdx],
+                                                pColDataB->m_pTrianglePlaneArray[triIdx], aColPoints[nNoOfCollisions],
+                                                fDistanceSqr);
+            if (bTriHit)
+#else
+            if (ProcessSphereTriangle(aSpheresA[aSphereIndicesA[j]], pColDataB->m_pTriCompressedVectorArray,
+                                      pColDataB->m_pTriangleArray[triIdx], pColDataB->m_pTrianglePlaneArray[triIdx],
+                                      aColPoints[nNoOfCollisions], fDistanceSqr))
+#endif
+            {
+                if (bReturnAllCollisions && pSphere->m_data.m_nPieceType <= 2 &&
+                    nNoOfCollisions < MAX_COLLISION_POINTS - 1)
+                {
+                    bCollided = false;
+                    fDistanceSqr = 1.0e24f;
+                    nNoOfCollisions++;
+                    aColPoints[nNoOfCollisions].SetDepth(-1.0f);
+                }
+                else
+                    bCollided = true;
+            }
+        }
+        pPortGrid = NULL;
+        PORT_COLL_END(triangle);
+#else
         PORT_COLL_BEGIN_IF(triangle, PORT_UPDATE_COLL_TRIANGLE, nNoOfTriangleIndicesB);
         PORT_COLL_TESTS(PORT_COLL_TEST_TRIANGLE, nNoOfTriangleIndicesB);
-#ifdef PLATFORM_3DS
-        SphereGridBounds gridSphA;
-        if (nNoOfTriangleIndicesB > 0)
-        {
-            gridSphA.Set(aSpheresA[aSphereIndicesA[j]]);
-            pPortGrid = &gridSphA;
-        }
-#endif
         for (i = 0; i < nNoOfTriangleIndicesB; i++)
         {
-#if defined(PLATFORM_3DS) && !defined(GTASA_3DS_COLL_CHECK)
-            if (bFast && PortProcessSphereSkipsTriangle(aSpheresA[aSphereIndicesA[j]], fDistanceSqr, gridSphA,
-                                                        pColDataB->m_pTriCompressedVectorArray,
-                                                        pColDataB->m_pTriangleArray[aTriangleIndicesB[i]],
-                                                        pColDataB->m_pTrianglePlaneArray[aTriangleIndicesB[i]]))
-                continue;
-#endif
             if (ProcessSphereTriangle(aSpheresA[aSphereIndicesA[j]], pColDataB->m_pTriCompressedVectorArray,
                                       pColDataB->m_pTriangleArray[aTriangleIndicesB[i]],
                                       pColDataB->m_pTrianglePlaneArray[aTriangleIndicesB[i]],
@@ -3555,10 +4366,8 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
                     bCollided = true;
             }
         }
-#ifdef PLATFORM_3DS
-        pPortGrid = NULL;
-#endif
         PORT_COLL_END(triangle);
+#endif
 
         if (bCollided)
         {
@@ -3700,17 +4509,40 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
                 for (j = 0; j < nNoOfTriangleIndicesB; j++)
                 {
 #if defined(PLATFORM_3DS) && !defined(GTASA_3DS_COLL_CHECK)
-                    if (bFast && PortProcessSphereSkipsTriangle(aSpheresA[i], fDistanceSqr, gridDiskA,
-                                                                pColDataB->m_pTriCompressedVectorArray,
-                                                                pColDataB->m_pTriangleArray[aTriangleIndicesB[j]],
-                                                                pColDataB->m_pTrianglePlaneArray[aTriangleIndicesB[j]]))
-                        continue;
-#endif
+                    bool bDiskTriHit;
+                    if (bFast)
+                    {
+                        CVector normal;
+                        float fDistanceToPlane;
+                        if (PortProcessSphereSkipsTriangle(aSpheresA[i], fDistanceSqr, gridDiskA,
+                                                           pColDataB->m_pTriCompressedVectorArray,
+                                                           pColDataB->m_pTriangleArray[aTriangleIndicesB[j]],
+                                                           pColDataB->m_pTrianglePlaneArray[aTriangleIndicesB[j]],
+                                                           normal, fDistanceToPlane))
+                            continue;
+                        tempTriCol.SetDepth(-1.0f);
+                        bDiskTriHit = PortFinishProcessSphereTriangle(
+                            aSpheresA[i], pColDataB->m_pTriCompressedVectorArray,
+                            pColDataB->m_pTriangleArray[aTriangleIndicesB[j]],
+                            pColDataB->m_pTrianglePlaneArray[aTriangleIndicesB[j]], normal, fDistanceToPlane,
+                            tempTriCol, fDistanceSqr);
+                    }
+                    else
+                    {
+                        tempTriCol.SetDepth(-1.0f);
+                        bDiskTriHit = ProcessSphereTriangle(aSpheresA[i], pColDataB->m_pTriCompressedVectorArray,
+                                                            pColDataB->m_pTriangleArray[aTriangleIndicesB[j]],
+                                                            pColDataB->m_pTrianglePlaneArray[aTriangleIndicesB[j]],
+                                                            tempTriCol, fDistanceSqr);
+                    }
+                    if (bDiskTriHit)
+#else
                     tempTriCol.SetDepth(-1.0f);
                     if (ProcessSphereTriangle(aSpheresA[i], pColDataB->m_pTriCompressedVectorArray,
                                               pColDataB->m_pTriangleArray[aTriangleIndicesB[j]],
                                               pColDataB->m_pTrianglePlaneArray[aTriangleIndicesB[j]], tempTriCol,
                                               fDistanceSqr))
+#endif
                     {
                         pPlanesB[aTriangleIndicesB[j]].GetNormal(vecTemp);
                         if (vecTemp.z > 0.3f && matB.GetUp().z > 0.9f)
@@ -3764,19 +4596,40 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
         for (j = 0; j < nNoOfLineIndicesA; j++)
         {
             aCollided[j] = false;
+#ifdef PLATFORM_3DS
+            PortPedGroundRecord *pGroundRec = (aLineIndicesA[j] == 0) ? gPortPedGroundRecord : NULL;
+#endif
 
             for (i = 0; i < nNoOfSphereIndicesB; i++)
             {
                 if (ProcessLineSphere(aLinesA[aLineIndicesA[j]], pColDataB->m_pSphereArray[aSphereIndicesB[i]],
                                       aLineColPoints[aLineIndicesA[j]], aLineRatios[aLineIndicesA[j]]))
+                {
                     aCollided[j] = true;
+#ifdef PLATFORM_3DS
+                    if (pGroundRec)
+                    {
+                        pGroundRec->hitTriIdx = -1;
+                        pGroundRec->hitByNonTri = true;
+                    }
+#endif
+                }
             }
 
             for (i = 0; i < nNoOfBoxIndicesB; i++)
             {
                 if (ProcessLineBox(aLinesA[aLineIndicesA[j]], pColDataB->m_pBoxArray[aBoxIndicesB[i]],
                                    aLineColPoints[aLineIndicesA[j]], aLineRatios[aLineIndicesA[j]]))
+                {
                     aCollided[j] = true;
+#ifdef PLATFORM_3DS
+                    if (pGroundRec)
+                    {
+                        pGroundRec->hitTriIdx = -1;
+                        pGroundRec->hitByNonTri = true;
+                    }
+#endif
+                }
             }
 
             for (i = 0; i < nNoOfTriangleIndicesB; i++)
@@ -3789,7 +4642,14 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
                                                       pColDataB->m_pTrianglePlaneArray[aTriangleIndicesB[i]],
                                                       aLineColPoints[aLineIndicesA[j]], aLineRatios[aLineIndicesA[j]],
                                                       NULL))
+                    {
                         aCollided[j] = true;
+                        if (pGroundRec)
+                        {
+                            pGroundRec->hitTriIdx = aTriangleIndicesB[i];
+                            pGroundRec->hitByNonTri = false;
+                        }
+                    }
                     continue;
                 }
 #endif
@@ -3797,7 +4657,16 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
                                         pColDataB->m_pTriangleArray[aTriangleIndicesB[i]],
                                         pColDataB->m_pTrianglePlaneArray[aTriangleIndicesB[i]],
                                         aLineColPoints[aLineIndicesA[j]], aLineRatios[aLineIndicesA[j]], NULL))
+                {
                     aCollided[j] = true;
+#ifdef PLATFORM_3DS
+                    if (pGroundRec)
+                    {
+                        pGroundRec->hitTriIdx = aTriangleIndicesB[i];
+                        pGroundRec->hitByNonTri = false;
+                    }
+#endif
+                }
             }
 
             if (aCollided[j])
@@ -3843,13 +4712,27 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
             for (i = 0; i < pColDataA->m_nNoOfTriangles; i++)
             {
 #if defined(PLATFORM_3DS) && !defined(GTASA_3DS_COLL_CHECK)
-                if (bFast && PortSphereSkipsTriangle(sphereBoundB, gridB, pColDataA->m_pTriCompressedVectorArray,
-                                                     pColDataA->m_pTriangleArray[i],
-                                                     pColDataA->m_pTrianglePlaneArray[i]))
-                    continue;
-#endif
+                bool bTriHit;
+                if (bFast)
+                {
+                    CVector normal;
+                    float fDistanceToPlane;
+                    bTriHit = !PortSphereSkipsTriangle(sphereBoundB, gridB, pColDataA->m_pTriCompressedVectorArray,
+                                                       pColDataA->m_pTriangleArray[i],
+                                                       pColDataA->m_pTrianglePlaneArray[i], normal, fDistanceToPlane) &&
+                              PortFinishTestSphereTriangle(sphereBoundB, pColDataA->m_pTriCompressedVectorArray,
+                                                           pColDataA->m_pTriangleArray[i],
+                                                           pColDataA->m_pTrianglePlaneArray[i], normal,
+                                                           fDistanceToPlane);
+                }
+                else
+                    bTriHit = TestSphereTriangle(sphereBoundB, pColDataA->m_pTriCompressedVectorArray,
+                                                 pColDataA->m_pTriangleArray[i], pColDataA->m_pTrianglePlaneArray[i]);
+                if (bTriHit)
+#else
                 if (TestSphereTriangle(sphereBoundB, pColDataA->m_pTriCompressedVectorArray,
                                        pColDataA->m_pTriangleArray[i], pColDataA->m_pTrianglePlaneArray[i]))
+#endif
                 {
                     aTriangleIndicesA[nNoOfTriangleIndicesA] = i;
                     nNoOfTriangleIndicesA++;
@@ -3899,16 +4782,35 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA, co
                 for (i = 0; i < nNoOfTriangleIndicesA; i++)
                 {
 #if defined(PLATFORM_3DS) && !defined(GTASA_3DS_COLL_CHECK)
-                    if (bFast && PortProcessSphereSkipsTriangle(aSpheresB[aSphereIndicesB[j]], fDistanceSqr, gridSphB,
-                                                                pColDataA->m_pTriCompressedVectorArray,
-                                                                pColDataA->m_pTriangleArray[aTriangleIndicesA[i]],
-                                                                pColDataA->m_pTrianglePlaneArray[aTriangleIndicesA[i]]))
-                        continue;
-#endif
+                    bool bTriHit;
+                    if (bFast)
+                    {
+                        CVector normal;
+                        float fDistanceToPlane;
+                        bTriHit = !PortProcessSphereSkipsTriangle(aSpheresB[aSphereIndicesB[j]], fDistanceSqr, gridSphB,
+                                                                  pColDataA->m_pTriCompressedVectorArray,
+                                                                  pColDataA->m_pTriangleArray[aTriangleIndicesA[i]],
+                                                                  pColDataA->m_pTrianglePlaneArray[aTriangleIndicesA[i]],
+                                                                  normal, fDistanceToPlane) &&
+                                  PortFinishProcessSphereTriangle(
+                                      aSpheresB[aSphereIndicesB[j]], pColDataA->m_pTriCompressedVectorArray,
+                                      pColDataA->m_pTriangleArray[aTriangleIndicesA[i]],
+                                      pColDataA->m_pTrianglePlaneArray[aTriangleIndicesA[i]], normal, fDistanceToPlane,
+                                      aColPoints[nNoOfCollisions], fDistanceSqr);
+                    }
+                    else
+                        bTriHit = ProcessSphereTriangle(aSpheresB[aSphereIndicesB[j]],
+                                                        pColDataA->m_pTriCompressedVectorArray,
+                                                        pColDataA->m_pTriangleArray[aTriangleIndicesA[i]],
+                                                        pColDataA->m_pTrianglePlaneArray[aTriangleIndicesA[i]],
+                                                        aColPoints[nNoOfCollisions], fDistanceSqr);
+                    if (bTriHit)
+#else
                     if (ProcessSphereTriangle(aSpheresB[aSphereIndicesB[j]], pColDataA->m_pTriCompressedVectorArray,
                                               pColDataA->m_pTriangleArray[aTriangleIndicesA[i]],
                                               pColDataA->m_pTrianglePlaneArray[aTriangleIndicesA[i]],
                                               aColPoints[nNoOfCollisions], fDistanceSqr))
+#endif
                         bCollided = true;
                 }
 #ifdef PLATFORM_3DS
@@ -4018,6 +4920,158 @@ void CCollision::GetBoundingBoxFromTwoSpheres(CColBox *pBox, CColSphere *pA, CCo
         pBox->m_vecMax.z = pPosA->z + rad;
     }
 }
+
+#ifdef PLATFORM_3DS
+// Test one cached ground triangle against the ped leg line in building-local space.
+bool CCollision::PortProcessPedCachedGroundTri(const CMatrix &pedMat, float legEndZ, const CMatrix &bldgMat,
+                                               CColModel &bldgColModel, uint16 triIdx, CColPoint &outColPoint,
+                                               float &outRatio)
+{
+    CCollisionData *pColData = bldgColModel.GetCollisionData();
+    if (pColData == NULL || (int32)triIdx >= pColData->m_nNoOfTriangles)
+        return false;
+    if (pColData->m_pTrianglePlaneArray == NULL)
+        CalculateTrianglePlanes(pColData);
+    if (pColData->m_pTrianglePlaneArray == NULL)
+        return false;
+
+    const CVector worldStart(pedMat.tx, pedMat.ty, pedMat.tz);
+    const CVector worldEnd(pedMat.xz * legEndZ + pedMat.tx, pedMat.yz * legEndZ + pedMat.ty,
+                           pedMat.zz * legEndZ + pedMat.tz);
+    CColLine localLine(PortInvTransformPoint(bldgMat, worldStart), PortInvTransformPoint(bldgMat, worldEnd));
+
+    float fRatio = outRatio;
+    if (!PortProcessLineTriangleInline(localLine, pColData->m_pTriCompressedVectorArray,
+                                       pColData->m_pTriangleArray[triIdx], pColData->m_pTrianglePlaneArray[triIdx],
+                                       outColPoint, fRatio, NULL))
+        return false;
+
+    outColPoint.SetPosition(bldgMat * outColPoint.GetPosition());
+    outColPoint.SetNormal(Multiply3x3(bldgMat, outColPoint.GetNormal()));
+    outRatio = fRatio;
+    return true;
+}
+
+// Verify no obstacle primitive or raised triangle in the ground building enters the ped clearance volume.
+bool CCollision::PortCheckPedGroundClearance(const CMatrix &pedMat, const CMatrix &bldgMat, CColModel &bldgColModel,
+                                             uint16 skipTriIdx, float groundZ, float margin)
+{
+    CCollisionData *pColData = bldgColModel.GetCollisionData();
+    if (pColData == NULL)
+        return false;
+
+    const CVector anchorWorld(pedMat.tx, pedMat.ty, pedMat.tz);
+    const CVector localAnchor = PortInvTransformPoint(bldgMat, anchorWorld);
+    const CVector localUp(bldgMat.zx, bldgMat.zy, bldgMat.zz);
+
+    const float bodyR = 0.35f + margin + 0.05f;
+    CColSphere envSphere;
+    envSphere.m_vecCentre = PortInvTransformPoint(bldgMat, CVector(pedMat.tx, pedMat.ty, pedMat.tz + 0.05f));
+    envSphere.m_fRadius = 1.05f + margin;
+    if (!PortTestSphereBox(envSphere, bldgColModel.GetBoundBox()))
+        return true;
+
+    for (int32 i = 0; i < pColData->m_nNoOfSpheres; i++)
+    {
+        if (TestSphereSphere(envSphere, pColData->m_pSphereArray[i]))
+            return false;
+    }
+    for (int32 i = 0; i < pColData->m_nNoOfBoxes; i++)
+    {
+        if (PortTestSphereBox(envSphere, pColData->m_pBoxArray[i]))
+            return false;
+    }
+    if (pColData->m_nNoOfTriangles == 0)
+        return true;
+
+    if (pColData->m_pTrianglePlaneArray == NULL)
+        CalculateTrianglePlanes(pColData);
+    if (pColData->m_pTrianglePlaneArray == NULL)
+        return false;
+
+    static const float aBodyZ[3] = {-0.20f, 0.20f, 0.60f};
+    CColSphere aBodySph[3];
+    for (int32 k = 0; k < 3; k++)
+    {
+        const float z = aBodyZ[k];
+        const CVector worldC(pedMat.xz * z + pedMat.tx, pedMat.yz * z + pedMat.ty, pedMat.zz * z + pedMat.tz);
+        aBodySph[k].m_vecCentre = PortInvTransformPoint(bldgMat, worldC);
+        aBodySph[k].m_fRadius = bodyR;
+    }
+    CColSphere footSph;
+    footSph.m_vecCentre = PortInvTransformPoint(bldgMat, CVector(pedMat.tx, pedMat.ty, groundZ));
+    footSph.m_fRadius = margin + 0.15f;
+
+    SphereGridBounds gridEnv;
+    gridEnv.Set(envSphere);
+    const float maxFloorDz = -0.78f;
+    const float maxGroundDz = (groundZ - pedMat.tz) + 0.05f;
+    const float floorCapDz = (maxFloorDz < maxGroundDz) ? maxFloorDz : maxGroundDz;
+    const CollisionVector *pVerts = pColData->m_pTriCompressedVectorArray;
+    const bool bSections = pColData->m_useColModelSections;
+    const int32 nSections = bSections ? pColData->GetNoOfColModelSections() : 1;
+
+    for (int32 s = 0; s < nSections; s++)
+    {
+        int32 nFirst = 0;
+        int32 nLast = pColData->m_nNoOfTriangles - 1;
+        if (bSections)
+        {
+            const CColModelSection &section = pColData->GetColModelSection(s);
+            if (!PortTestSphereBox(envSphere, section.bb))
+                continue;
+            nFirst = section.startIndex;
+            nLast = section.endIndex;
+        }
+        for (int32 i = nFirst; i <= nLast; i++)
+        {
+            if (i == (int32)skipTriIdx)
+                continue;
+            const CColTriangle &tri = pColData->m_pTriangleArray[i];
+            const CColTrianglePlane &plane = pColData->m_pTrianglePlaneArray[i];
+            CVector localNormal;
+            float fDist;
+#ifndef GTASA_3DS_COLL_CHECK
+            if (PortSphereSkipsTriangle(envSphere, gridEnv, pVerts, tri, plane, localNormal, fDist))
+                continue;
+#else
+            plane.GetNormal(localNormal);
+            fDist = DotProduct(envSphere.m_vecCentre, localNormal) - plane.GetNormalOffset();
+            if (CMaths::Abs(fDist) > envSphere.m_fRadius)
+                continue;
+            if (SphereGridApart(gridEnv, pVerts[tri.m_nIndex1], pVerts[tri.m_nIndex2], pVerts[tri.m_nIndex3], plane))
+                continue;
+#endif
+            // Ignore coplanar gentle floor triangles below the body clearance cylinder.
+            if (DotProduct(localNormal, localUp) > 0.85f)
+            {
+                CVector v1, v2, v3;
+                DecompressTranslationVector(v1, pVerts[tri.m_nIndex1]);
+                DecompressTranslationVector(v2, pVerts[tri.m_nIndex2]);
+                DecompressTranslationVector(v3, pVerts[tri.m_nIndex3]);
+                if (DotProduct(v1 - localAnchor, localUp) <= floorCapDz &&
+                    DotProduct(v2 - localAnchor, localUp) <= floorCapDz &&
+                    DotProduct(v3 - localAnchor, localUp) <= floorCapDz)
+                    continue;
+            }
+            // Reject if any expanded body sphere or foot curb sphere touches this triangle.
+            const float fOff = plane.GetNormalOffset();
+            for (int32 k = 0; k < 3; k++)
+            {
+                const float dBody = DotProduct(aBodySph[k].m_vecCentre, localNormal) - fOff;
+                if (CMaths::Abs(dBody) <= bodyR &&
+                    PortFinishTestSphereTriangle(aBodySph[k], pVerts, tri, plane, localNormal, dBody))
+                    return false;
+            }
+            const float dFoot = DotProduct(footSph.m_vecCentre, localNormal) - fOff;
+            if (CMaths::Abs(dFoot) <= footSph.m_fRadius &&
+                PortFinishTestSphereTriangle(footSph, pVerts, tri, plane, localNormal, dFoot))
+                return false;
+        }
+    }
+    return true;
+}
+#endif
 
 bool CCollision::CheckCameraCollisionBuildings(int32 X, int32 Y, CColBox *pBox, CColSphere *pSph, CColSphere *pA,
                                                CColSphere *pB)

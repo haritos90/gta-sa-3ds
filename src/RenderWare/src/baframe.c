@@ -317,12 +317,22 @@ RwFrame *RwFrameUpdateObjects(RwFrame *frame)
     return frame;
 }
 
+#ifdef PLATFORM_3DS
+extern void _rwFramePortSyncLeafLTM(RwFrame *frame);
+#endif
+
 RwMatrix *RwFrameGetLTM(RwFrame *frame)
 {
     if (rwObjectTestPrivateFlags(RwFrameGetRootMacro(frame), rwFRAMEPRIVATEHIERARCHYSYNCLTM))
     {
         _rwFrameSyncHierarchyLTM(RwFrameGetRootMacro(frame));
     }
+#ifdef PLATFORM_3DS
+    if (!frame->child && rwObjectTestPrivateFlags(frame, rwFRAMEPRIVATESUBTREESYNCLTM))
+    {
+        _rwFramePortSyncLeafLTM(frame);
+    }
+#endif
 #ifdef GTASA_3DS_PED_ROOT_CHECK
     if (rwObjectTestPrivateFlags(frame, PORT_PED_ROOT_CHECK_STALE))
         portPedRootCheck.staleReads++;

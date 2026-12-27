@@ -34,6 +34,7 @@
 #include "command_parts_3ds.h"
 #include "progress_screen_3ds.h"
 #include "render_hooks_3ds.h"
+#include "vfx_settings_3ds.h"
 #include "../Collision/ColAccel.h"
 #else
 #define PORT_UPDATE(stage, statement) statement
@@ -547,6 +548,9 @@ gColourBottom.alpha = 255;
     PORT_FX_CLASS(PORT_FX_GROUND, CSkidmarks::Render());
 
     PORT_FX_CLASS(PORT_FX_OTHER, CWeaponEffects::Render());
+#ifdef PLATFORM_3DS
+    if (PortVfxRenderPointLightFog())
+#endif
     PORT_FX_CLASS(PORT_FX_LIGHT, CPointLights::RenderFogEffect());
     PORT_FX_CLASS(PORT_FX_OTHER, CMovingThings::Render());
 
@@ -711,6 +715,9 @@ void RenderScene()
 
     if (CMirrors::TypeOfMirror == CMirrors::MIRTYPE_NONE)
     {
+#ifdef PLATFORM_3DS
+        if (!PortVfxSkyCutActive() || TheCamera.GetPosition().z >= 120.0f)
+#endif
         PORT_RENDER(PORT_RENDER_SKY, CClouds::RenderBottomFromHeight());
         PORT_RENDER(PORT_RENDER_EFFECTS, PORT_FX_CLASS(PORT_FX_WEATHER, CWeather::RenderRainStreaks()));
         PORT_RENDER(PORT_RENDER_CORONAS, CCoronas::RenderSunReflection());
@@ -754,10 +761,15 @@ void RenderEffects()
 
     PORT_RENDER(PORT_RENDER_WATER, CWaterLevel::RenderWaterFog());
 
-    PORT_RENDER_BEGIN(clouds, PORT_RENDER_SKY);
-    CClouds::MovingFogRender();
-    CClouds::VolumetricCloudsRender();
-    PORT_RENDER_END(clouds);
+#ifdef PLATFORM_3DS
+    if (!PortVfxSkyCutActive())
+#endif
+    {
+        PORT_RENDER_BEGIN(clouds, PORT_RENDER_SKY);
+        CClouds::MovingFogRender();
+        CClouds::VolumetricCloudsRender();
+        PORT_RENDER_END(clouds);
+    }
 
     PORT_RENDER_BEGIN(lights, PORT_RENDER_EFFECTS);
     if (CHeli::GetNumberOfHeliSearchLights() || CTheScripts::GetNumberOfSearchLights())
@@ -776,6 +788,9 @@ void RenderEffects()
     PORT_FX_CLASS(PORT_FX_OTHER, CSpecialFX::Render());
     PORT_FX_CLASS(PORT_FX_OTHER, CVehicleRecording::Render());
 
+#ifdef PLATFORM_3DS
+    if (PortVfxRenderPointLightFog())
+#endif
     PORT_FX_CLASS(PORT_FX_LIGHT, CPointLights::RenderFogEffect());
     PORT_RENDER_END(lights);
 

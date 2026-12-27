@@ -3,10 +3,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "cache_flush_3ds.h"
 #include "command_parts_3ds.h"
 #include "diagnostics_3ds.h"
 #include "draw_passes_3ds.h"
 #include "paths_3ds.h"
+#include "render_stage_3ds.h"
 #include "skin_jobs_3ds.h"
 
 using namespace Render3ds;
@@ -118,6 +120,38 @@ void *FarReserveWithBudget(FarRecordTag tag, uint32_t bytes, u32 reserve, u32 dr
     farVerify.recordCount++;
     farVerify.drawCount += draws;
     return out + 2 * sizeof(uint32_t);
+}
+
+bool EnsureFarVerifyBuffers()
+{
+    if (!farVerify.records.storage) {
+        farVerify.records.storage = (uint8_t *)malloc(FAR_RECORD_CAPACITY);
+        farVerify.records.capacity = farVerify.records.storage ? FAR_RECORD_CAPACITY : 0;
+    }
+    if (!farVerify.farBuffer) {
+        farVerify.farBuffer = (u32 *)linearAlloc(FAR_BUFFER_WORDS * sizeof(u32));
+        farVerify.farBufferBase = 0;
+        farVerify.farBufferFrameSerial = 0;
+    }
+    if (!farVerify.records.storage || !farVerify.farBuffer) {
+        PortDiagFailure("far verify buffers", NULL, 0);
+        return false;
+    }
+    return true;
+}
+
+void FreeFarVerifyBuffers()
+{
+    free(farVerify.records.storage);
+    farVerify.records.storage = NULL;
+    farVerify.records.capacity = 0;
+    farVerify.records.used = 0;
+    if (farVerify.farBuffer) {
+        linearFree(farVerify.farBuffer);
+        farVerify.farBuffer = NULL;
+    }
+    farVerify.farBufferBase = 0;
+    farVerify.farBufferFrameSerial = 0;
 }
 
 void EnsureFarCore2Checked()
@@ -396,10 +430,11 @@ void QueueFarList()
     else
         farVerify.farBufferBase = FAR_BUFFER_WORDS;
     // Flush farBuffer slice on Core 0 after join to avoid concurrent Core 2 GSP IPC
-    GSPGPU_FlushDataCache(listBuffer, words * sizeof(u32));
+    PortFlushDataCache(listBuffer, words * sizeof(u32), false);
     gxCmdQueue_s *queue = &__C3D_Context.gxQueue;
     EnsureGxQueueRoom(2);
-    GX_ProcessCommandList(listBuffer, words * sizeof(u32), GX_CMDLIST_FLUSH);
+    const u8 listFlags = PortFlushDirectActive() ? 0 : GX_CMDLIST_FLUSH;
+    GX_ProcessCommandList(listBuffer, words * sizeof(u32), listFlags);
     if (stereoOutputActive && stereo3dSlices.active)
         stereoFarBufferUsedThisFrame = true;
     __C3D_Context.flags |= BIT(1);
@@ -616,18 +651,18 @@ void FarAppendLights(const PortWorldLights *lights)
 void StartFarVerify()
 {
     PrepareDirectComponents();
-    farVerify.records.storage = (uint8_t *)malloc(FAR_RECORD_CAPACITY);
-    farVerify.records.capacity = FAR_RECORD_CAPACITY;
-    farVerify.farBuffer = (u32 *)linearAlloc(FAR_BUFFER_WORDS * sizeof(u32));
-    farVerify.farBufferBase = 0;
-    farVerify.farBufferFrameSerial = 0;
-    if (!farVerify.records.storage || !farVerify.farBuffer)
-        PortDiagFailure("far verify buffers", NULL, 0);
     EnsureFarCore2Checked();
     if (!farVerify.listModeExplicit)
         farVerify.listMode = PortFarDefaultListMode(farVerify.core2Available, false, false);
     else
         farVerify.listMode = PortFarEffectiveListMode(farVerify.listMode, farVerify.core2Available);
+    // Defer far replay heap and linear buffers when no worker or verify mode needs them.
+    bool needBuffers = farVerify.listMode != PORT_FAR_LIST_INLINE;
+#ifdef GTASA_3DS_TEST_HARNESS
+    needBuffers = needBuffers || farVerify.enabled;
+#endif
+    if (needBuffers)
+        EnsureFarVerifyBuffers();
 }
 
 void StopFarVerify()
@@ -637,16 +672,7 @@ void StopFarVerify()
     farVerify.recordingPaused = false;
     farVerify.listActive = false;
     farVerify.projectionDirty = false;
-    free(farVerify.records.storage);
-    farVerify.records.storage = NULL;
-    farVerify.records.capacity = 0;
-    farVerify.records.used = 0;
-    if (farVerify.farBuffer) {
-        linearFree(farVerify.farBuffer);
-        farVerify.farBuffer = NULL;
-    }
-    farVerify.farBufferBase = 0;
-    farVerify.farBufferFrameSerial = 0;
+    FreeFarVerifyBuffers();
 }
 
 void CollectFarList()
@@ -692,6 +718,8 @@ void PortRenderSetFarVerify(bool enabled)
     farVerify.projectionDirty = false;
     farVerify.totalFrames = 0;
     memset(&farVerify.stats, 0, sizeof(farVerify.stats));
+    if (enabled)
+        EnsureFarVerifyBuffers();
 }
 
 void PortRenderSetFarList(int mode)
@@ -705,6 +733,8 @@ void PortRenderSetFarList(int mode)
     farVerify.listActive = false;
     farVerify.projectionDirty = false;
     memset(&farVerify.listStats, 0, sizeof(farVerify.listStats));
+    if (farVerify.listMode != PORT_FAR_LIST_INLINE)
+        EnsureFarVerifyBuffers();
 }
 #endif
 
@@ -890,6 +920,11 @@ void PortRenderFarEnd()
 #endif
 }
 
+bool PortRenderFarRecording()
+{
+    return farVerify.recording;
+}
+
 bool PortRenderFarCanSubmitAtomic()
 {
     return farVerify.recording && !farVerify.broken && !RENDER_DEBUG && PortRenderWorldReady() &&
@@ -1019,10 +1054,14 @@ void PortRenderFarPauseRecording(bool paused)
 
 void PortRenderCollectFarList(void)
 {
+    if (!farVerify.recording && !farVerify.recordingPaused && !farVerify.listPending)
+        return;
+    PORT_RENDER_BEGIN(collectFar, PORT_RENDER_PART_TAIL);
     if (farVerify.recording)
         FarBreak(FAR_BREAK_PART);
     else if (farVerify.recordingPaused)
         farVerify.broken = true;
     if (farVerify.listPending)
         CollectFarList();
+    PORT_RENDER_END(collectFar);
 }

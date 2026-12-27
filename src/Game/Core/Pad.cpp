@@ -352,6 +352,9 @@ static void SmoothMouseMovement(float &X, float &Y, bool bAtOnce)
 
 void CPad::UpdateMouse()
 {
+#ifdef PLATFORM_3DS
+    return;
+#endif
     if (!IsForeground())
         return;
 

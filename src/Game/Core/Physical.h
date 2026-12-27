@@ -13,6 +13,9 @@ class CColPoint;
 class CPtrNodeDoubleLink;
 class CRealTimeShadow;
 class CRepeatSector;
+#ifdef PLATFORM_3DS
+class CPed;
+#endif
 
 // gravity: the speed it takes off an entity each 50 fps step (and, times the mass, its force on hanging physics and
 // the soft collisions' push). Real name unknown: Android and libGTASA have the literal
@@ -234,7 +237,11 @@ public:
     bool ProcessCollisionSectorList(Int32 x, Int32 y);
 #ifdef PLATFORM_3DS
     // Walk one collision sector reusing the caller's precomputed bounding sphere.
-    bool PortProcessCollisionSectorList(Int32 x, Int32 y, const CVector &centre, float radius, bool bMultiSector);
+    bool PortProcessCollisionSectorList(Int32 x, Int32 y, const CVector &centre, float radius, bool bMultiSector,
+                                        bool bSkipBuildings = false);
+    static void PortInvalidateBuildingCollSector(int32 x, int32 y);
+    static void PortInvalidateBuildingCollCache();
+    static void PortInvalidatePedGroundCache(CPed *pPed);
 #endif
     bool ProcessShiftSectorList(Int32 x, Int32 y);
     bool ProcessCollisionSectorList_SimpleCar(CRepeatSector *pSectorList);

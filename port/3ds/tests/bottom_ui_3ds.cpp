@@ -1252,6 +1252,46 @@ void CheckRenderThrottle()
     fp.bottomOutputActive = false;
     CHECK(PortBottomShouldRender(throttle, false, fp));
     CHECK(!throttle.initialized);
+
+    // Coarse quantization scales buckets like stereo when enabled in mono mode.
+    CHECK(PortBottomQuantizeMapCoord(3.9f, false, true) == 0);
+    CHECK(PortBottomQuantizeMapCoord(4.1f, false, true) == 1);
+    CHECK(PortBottomQuantizeHeading(0.05f, true, false, true) == 0);
+    CHECK(PortBottomQuantizeHeading(0.06f, true, false, true) == 1);
+
+    // Moving-map rate throttle caps pure map motion to the configured Hz while touch and HUD stay immediate.
+    PortBottomThrottleReset(throttle);
+    memset(&fp, 0, sizeof(fp));
+    fp.bottomOutputActive = true;
+    fp.view = PORT_BOTTOM_VIEW_FULL_MAP;
+    fp.hasPlayerPed = true;
+    fp.mapRangeMeters = 380;
+    fp.health = 100;
+    fp.mapOriginXQ = 10;
+    // Initial view entry draws two frames for double-buffer parity.
+    CHECK(PortBottomShouldRender(throttle, false, fp, 1000, 6));
+    fp.mapOriginXQ = 11;
+    CHECK(PortBottomShouldRender(throttle, false, fp, 1033, 6));
+    // Subsequent motion within the 166 ms (6 Hz) window is skipped.
+    fp.mapOriginXQ = 12;
+    CHECK(!PortBottomShouldRender(throttle, false, fp, 1066, 6));
+    fp.mapOriginXQ = 13;
+    CHECK(!PortBottomShouldRender(throttle, false, fp, 1132, 6));
+    // Once the 166 ms interval elapses, one frame renders and resets the rate window.
+    fp.mapOriginXQ = 14;
+    CHECK(PortBottomShouldRender(throttle, false, fp, 1166, 6));
+    fp.mapOriginXQ = 15;
+    CHECK(!PortBottomShouldRender(throttle, false, fp, 1200, 6));
+    // Urgent HUD or touch state changes bypass the moving-map rate limit immediately.
+    fp.health = 90;
+    CHECK(PortBottomShouldRender(throttle, false, fp, 1210, 6));
+    CHECK(PortBottomShouldRender(throttle, false, fp, 1243, 6));
+    // Active stylus drag renders smoothly without rate-cap delay.
+    fp.pointerDown = true;
+    CHECK(PortBottomShouldRender(throttle, false, fp, 1250, 6));
+    CHECK(PortBottomShouldRender(throttle, false, fp, 1283, 6));
+    fp.mapOriginXQ = 20;
+    CHECK(PortBottomShouldRender(throttle, false, fp, 1316, 6));
 }
 
 void CheckMenuDescriptionsAndWrap()

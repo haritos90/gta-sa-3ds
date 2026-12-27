@@ -146,6 +146,9 @@ void CPathFind::Init()
         }
         else
             NumNodes[C - NUM_PATH_MAP_AREAS] = 0;
+#ifdef PLATFORM_3DS
+        m_bRegionHasWaterNodes[C] = false;
+#endif
     }
 
     for (C = 0; C < NUM_PATH_INTERIOR_AREAS; C++)
@@ -245,10 +248,20 @@ void CPathFind::LoadPathFindData(RwStream *pStream, Int32 Region)
         pAdjacentNodesFlags[Region] = NULL;
     }
 
+#ifdef PLATFORM_3DS
+    bool bHasWater = false;
+#endif
     for (Int32 N = 0; N < NumNodes[Region]; N++)
     {
         pNodes[Region][N].SwitchedOffOriginal = pNodes[Region][N].SwitchedOff;
+#ifdef PLATFORM_3DS
+        if (pNodes[Region][N].WaterNode)
+            bHasWater = true;
+#endif
     }
+#ifdef PLATFORM_3DS
+    m_bRegionHasWaterNodes[Region] = bHasWater;
+#endif
 
     for (NodeSwitch = 0; NodeSwitch < NumNodeSwitches; NodeSwitch++)
     {
@@ -283,6 +296,9 @@ void CPathFind::UnLoadPathFindData(Int32 Region)
     pAdjacentLinks[Region] = NULL;
     pAdjacentNodesDist[Region] = NULL;
     pAdjacentNodesFlags[Region] = NULL;
+#ifdef PLATFORM_3DS
+    m_bRegionHasWaterNodes[Region] = false;
+#endif
 }
 
 void CPathFind::ComputeRoute(const UInt8 GraphType, const CVector &StartCoors, const CVector &TargetCoors,
@@ -1175,6 +1191,27 @@ float CPathFind::CalcDistToAnyConnectingLinks(CPathNode *pNode, CVector SearchCo
     return CMaths::Sqrt(SmallestDist);
 }
 
+#ifdef PLATFORM_3DS
+static inline float RegionMinManhattanDist(CPathFind *pPathFind, Int32 RegionX, Int32 RegionY, float sx, float sy)
+{
+    const float minX = pPathFind->FindXCoorsForRegion(RegionX);
+    const float maxX = pPathFind->FindXCoorsForRegion(RegionX + 1);
+    const float minY = pPathFind->FindYCoorsForRegion(RegionY);
+    const float maxY = pPathFind->FindYCoorsForRegion(RegionY + 1);
+    float dx = 0.0f;
+    if (sx < minX)
+        dx = minX - sx;
+    else if (sx > maxX)
+        dx = sx - maxX;
+    float dy = 0.0f;
+    if (sy < minY)
+        dy = minY - sy;
+    else if (sy > maxY)
+        dy = sy - maxY;
+    return PF_CLOSEST_NODE_DIST_SCALE * (dx + dy);
+}
+#endif
+
 void CPathFind::FindNodeClosestInRegion(CNodeAddress *pNodeFound, UInt16 Region, CVector SearchCoors, UInt8 GraphType,
                                         float *pClosestDist, bool bIgnoreSwitchedOff, bool bIgnoreAlreadyFound,
                                         bool bBoatNodes, bool bIgnoreInteriors)
@@ -1183,6 +1220,10 @@ void CPathFind::FindNodeClosestInRegion(CNodeAddress *pNodeFound, UInt16 Region,
 
     if (pNodes[Region])
     {
+#ifdef PLATFORM_3DS
+        if (bBoatNodes && !m_bRegionHasWaterNodes[Region])
+            return;
+#endif
         switch (GraphType)
         {
         case PFGRAPH_CARS:
@@ -1195,6 +1236,46 @@ void CPathFind::FindNodeClosestInRegion(CNodeAddress *pNodeFound, UInt16 Region,
             break;
         }
 
+#ifdef PLATFORM_3DS
+        float closestDist = *pClosestDist;
+        float maxManhattan = closestDist * (1.0f / PF_CLOSEST_NODE_DIST_SCALE);
+        CPathNode *const pRegionNodes = pNodes[Region];
+        const float invCoorsScale = 1.0f / PF_COORS_SCALE;
+
+        for (Node = StartNode; Node < EndNode; Node++)
+        {
+            CPathNode *pNode = &pRegionNodes[Node];
+
+            if ((!bIgnoreSwitchedOff || !pNode->SwitchedOff) && (!bIgnoreAlreadyFound || !pNode->AlreadyFound) &&
+                bBoatNodes == pNode->WaterNode)
+            {
+                const float dx = CMaths::Abs(pNode->CoorsX * invCoorsScale - SearchCoors.x);
+                if (dx >= maxManhattan)
+                    continue;
+                const float dy = CMaths::Abs(pNode->CoorsY * invCoorsScale - SearchCoors.y);
+                const float dxy = dx + dy;
+                if (dxy >= maxManhattan)
+                    continue;
+                const float DistToNode =
+                    PF_CLOSEST_NODE_DIST_SCALE *
+                    (dxy + PF_NODE_SEARCH_Z_WEIGHT * CMaths::Abs(pNode->CoorsZ * invCoorsScale - SearchCoors.z));
+
+                if (DistToNode < closestDist)
+                {
+                    const float TotalDist =
+                        DistToNode + PF_CLOSEST_NODE_LINK_WEIGHT * CalcDistToAnyConnectingLinks(pNode, SearchCoors);
+
+                    if (TotalDist < closestDist)
+                    {
+                        closestDist = TotalDist;
+                        maxManhattan = closestDist * (1.0f / PF_CLOSEST_NODE_DIST_SCALE);
+                        pNodeFound->Set(Region, Node);
+                    }
+                }
+            }
+        }
+        *pClosestDist = closestDist;
+#else
         for (Node = StartNode; Node < EndNode; Node++)
         {
             CPathNode *pNode = &pNodes[Region][Node];
@@ -1221,6 +1302,7 @@ void CPathFind::FindNodeClosestInRegion(CNodeAddress *pNodeFound, UInt16 Region,
                 }
             }
         }
+#endif
     }
 }
 
@@ -1259,6 +1341,10 @@ CNodeAddress CPathFind::FindNodeClosestToCoors(CVector SearchCoors, UInt8 GraphT
                 {
                     if (RegionY >= 0 && RegionY < NUM_PATH_MAP_AREA_Y)
                     {
+#ifdef PLATFORM_3DS
+                        if (RegionMinManhattanDist(this, RegionX, RegionY, SearchCoors.x, SearchCoors.y) >= ClosestDist)
+                            continue;
+#endif
                         FindNodeClosestInRegion(&ClosestNode, RegionX + RegionY * NUM_PATH_MAP_AREA_X, SearchCoors,
                                                 GraphType, &ClosestDist, bIgnoreSwitchedOff, bIgnoreAlreadyFound,
                                                 bBoatNodes, bIgnoreInteriors);
@@ -1273,6 +1359,10 @@ CNodeAddress CPathFind::FindNodeClosestToCoors(CVector SearchCoors, UInt8 GraphT
                 {
                     if (RegionY >= 0 && RegionY < NUM_PATH_MAP_AREA_Y)
                     {
+#ifdef PLATFORM_3DS
+                        if (RegionMinManhattanDist(this, RegionX, RegionY, SearchCoors.x, SearchCoors.y) >= ClosestDist)
+                            continue;
+#endif
                         FindNodeClosestInRegion(&ClosestNode, RegionX + RegionY * NUM_PATH_MAP_AREA_X, SearchCoors,
                                                 GraphType, &ClosestDist, bIgnoreSwitchedOff, bIgnoreAlreadyFound,
                                                 bBoatNodes, bIgnoreInteriors);
@@ -1287,6 +1377,10 @@ CNodeAddress CPathFind::FindNodeClosestToCoors(CVector SearchCoors, UInt8 GraphT
                 {
                     if (RegionX >= 0 && RegionX < NUM_PATH_MAP_AREA_X)
                     {
+#ifdef PLATFORM_3DS
+                        if (RegionMinManhattanDist(this, RegionX, RegionY, SearchCoors.x, SearchCoors.y) >= ClosestDist)
+                            continue;
+#endif
                         FindNodeClosestInRegion(&ClosestNode, RegionX + RegionY * NUM_PATH_MAP_AREA_X, SearchCoors,
                                                 GraphType, &ClosestDist, bIgnoreSwitchedOff, bIgnoreAlreadyFound,
                                                 bBoatNodes, bIgnoreInteriors);
@@ -1301,6 +1395,10 @@ CNodeAddress CPathFind::FindNodeClosestToCoors(CVector SearchCoors, UInt8 GraphT
                 {
                     if (RegionX >= 0 && RegionX < NUM_PATH_MAP_AREA_X)
                     {
+#ifdef PLATFORM_3DS
+                        if (RegionMinManhattanDist(this, RegionX, RegionY, SearchCoors.x, SearchCoors.y) >= ClosestDist)
+                            continue;
+#endif
                         FindNodeClosestInRegion(&ClosestNode, RegionX + RegionY * NUM_PATH_MAP_AREA_X, SearchCoors,
                                                 GraphType, &ClosestDist, bIgnoreSwitchedOff, bIgnoreAlreadyFound,
                                                 bBoatNodes, bIgnoreInteriors);
@@ -1433,10 +1531,193 @@ bool CPathFind::These2NodesAreAdjacent(CNodeAddress Node1, CNodeAddress Node2)
     return false;
 }
 
+#ifdef PLATFORM_3DS
+static void RecordTopKInRegion(CPathFind *pPathFind, UInt16 Region, const CVector &SearchCoors, UInt8 GraphType,
+                               bool bIgnoreSwitchedOff, bool bWaterNode, Int32 maxCount, float *bestDist,
+                               CNodeAddress *bestAddr, Int32 *pCount, float *pWorstDist)
+{
+    CPathNode *const pRegionNodes = pPathFind->pNodes[Region];
+    if (!pRegionNodes || (bWaterNode && !pPathFind->m_bRegionHasWaterNodes[Region]))
+        return;
+
+    Int32 StartNode = 0;
+    Int32 EndNode = 0;
+    switch (GraphType)
+    {
+    case PFGRAPH_CARS:
+        StartNode = 0;
+        EndNode = pPathFind->NumNodesCarNodes[Region];
+        break;
+    case PFGRAPH_PEDS:
+        StartNode = pPathFind->NumNodesCarNodes[Region];
+        EndNode = pPathFind->NumNodes[Region];
+        break;
+    }
+
+    Int32 count = *pCount;
+    float worstDist = *pWorstDist;
+    float maxManhattan = worstDist * (1.0f / PF_CLOSEST_NODE_DIST_SCALE);
+    const float invCoorsScale = 1.0f / PF_COORS_SCALE;
+
+    for (Int32 Node = StartNode; Node < EndNode; Node++)
+    {
+        CPathNode *pNode = &pRegionNodes[Node];
+        if ((!bIgnoreSwitchedOff || !pNode->SwitchedOff) && bWaterNode == pNode->WaterNode)
+        {
+            const float dx = CMaths::Abs(pNode->CoorsX * invCoorsScale - SearchCoors.x);
+            if (dx >= maxManhattan)
+                continue;
+            const float dy = CMaths::Abs(pNode->CoorsY * invCoorsScale - SearchCoors.y);
+            const float dxy = dx + dy;
+            if (dxy >= maxManhattan)
+                continue;
+            const float DistToNode =
+                PF_CLOSEST_NODE_DIST_SCALE *
+                (dxy + PF_NODE_SEARCH_Z_WEIGHT * CMaths::Abs(pNode->CoorsZ * invCoorsScale - SearchCoors.z));
+            if (DistToNode >= worstDist)
+                continue;
+
+            const float TotalDist =
+                DistToNode + PF_CLOSEST_NODE_LINK_WEIGHT * pPathFind->CalcDistToAnyConnectingLinks(pNode, SearchCoors);
+            if (TotalDist < worstDist)
+            {
+                Int32 pos = count < maxCount ? count : (maxCount - 1);
+                if (count < maxCount)
+                    count++;
+                while (pos > 0 && TotalDist < bestDist[pos - 1])
+                {
+                    bestDist[pos] = bestDist[pos - 1];
+                    bestAddr[pos] = bestAddr[pos - 1];
+                    pos--;
+                }
+                bestDist[pos] = TotalDist;
+                bestAddr[pos].Set(Region, Node);
+                if (count == maxCount)
+                {
+                    worstDist = bestDist[maxCount - 1];
+                    maxManhattan = worstDist * (1.0f / PF_CLOSEST_NODE_DIST_SCALE);
+                }
+            }
+        }
+    }
+
+    *pCount = count;
+    *pWorstDist = worstDist;
+}
+#endif
+
 void CPathFind::RecordNodesClosestToCoors(CVector SearchCoors, UInt8 GraphType, Int32 NoOfNodes,
                                           CNodeAddress *ClosestNodes, float CutoffDist, bool bIgnoreSwitchedOff,
                                           bool bIgnoreBetweenLevels, bool bWaterNode, bool bIgnoreInteriors)
 {
+#ifdef PLATFORM_3DS
+    // Collect top-K nodes in one region-pruned pass without clearing AlreadyFound flags.
+    if (NoOfNodes <= 0)
+        return;
+    if (NoOfNodes <= 64)
+    {
+        PORT_UPDATE_PART_SCOPE(PORT_UPDATE_PATHS);
+        float bestDist[64];
+        CNodeAddress bestAddr[64];
+        Int32 count = 0;
+        float worstDist = CutoffDist;
+
+        const Int32 CenterRegionX = FindXRegionForCoors(SearchCoors.x);
+        const Int32 CenterRegionY = FindYRegionForCoors(SearchCoors.y);
+        const UInt16 CenterRegion = (UInt16)(CenterRegionX + CenterRegionY * NUM_PATH_MAP_AREA_X);
+
+        float DistToBorderOfRegion = SearchCoors.x - FindXCoorsForRegion(CenterRegionX);
+        DistToBorderOfRegion = MIN(DistToBorderOfRegion, FindXCoorsForRegion(CenterRegionX + 1) - SearchCoors.x);
+        DistToBorderOfRegion = MIN(DistToBorderOfRegion, SearchCoors.y - FindYCoorsForRegion(CenterRegionY));
+        DistToBorderOfRegion = MIN(DistToBorderOfRegion, FindYCoorsForRegion(CenterRegionY + 1) - SearchCoors.y);
+
+        RecordTopKInRegion(this, CenterRegion, SearchCoors, GraphType, bIgnoreSwitchedOff, bWaterNode, NoOfNodes,
+                           bestDist, bestAddr, &count, &worstDist);
+
+        if (worstDist > DistToBorderOfRegion)
+        {
+            for (Int32 Area = 1; Area < PF_NUM_SEARCH_RINGS; Area++)
+            {
+                Int32 RegionX = CenterRegionX - Area;
+                if (RegionX >= 0 && RegionX < NUM_PATH_MAP_AREA_X)
+                {
+                    for (Int32 RegionY = CenterRegionY - Area; RegionY <= CenterRegionY + Area; RegionY++)
+                    {
+                        if (RegionY >= 0 && RegionY < NUM_PATH_MAP_AREA_Y &&
+                            RegionMinManhattanDist(this, RegionX, RegionY, SearchCoors.x, SearchCoors.y) < worstDist)
+                        {
+                            RecordTopKInRegion(this, (UInt16)(RegionX + RegionY * NUM_PATH_MAP_AREA_X), SearchCoors,
+                                               GraphType, bIgnoreSwitchedOff, bWaterNode, NoOfNodes, bestDist, bestAddr,
+                                               &count, &worstDist);
+                        }
+                    }
+                }
+
+                RegionX = CenterRegionX + Area;
+                if (RegionX >= 0 && RegionX < NUM_PATH_MAP_AREA_X)
+                {
+                    for (Int32 RegionY = CenterRegionY - Area; RegionY <= CenterRegionY + Area; RegionY++)
+                    {
+                        if (RegionY >= 0 && RegionY < NUM_PATH_MAP_AREA_Y &&
+                            RegionMinManhattanDist(this, RegionX, RegionY, SearchCoors.x, SearchCoors.y) < worstDist)
+                        {
+                            RecordTopKInRegion(this, (UInt16)(RegionX + RegionY * NUM_PATH_MAP_AREA_X), SearchCoors,
+                                               GraphType, bIgnoreSwitchedOff, bWaterNode, NoOfNodes, bestDist, bestAddr,
+                                               &count, &worstDist);
+                        }
+                    }
+                }
+
+                Int32 RegionY = CenterRegionY - Area;
+                if (RegionY >= 0 && RegionY < NUM_PATH_MAP_AREA_Y)
+                {
+                    for (Int32 rx = CenterRegionX - Area + 1; rx < CenterRegionX + Area; rx++)
+                    {
+                        if (rx >= 0 && rx < NUM_PATH_MAP_AREA_X &&
+                            RegionMinManhattanDist(this, rx, RegionY, SearchCoors.x, SearchCoors.y) < worstDist)
+                        {
+                            RecordTopKInRegion(this, (UInt16)(rx + RegionY * NUM_PATH_MAP_AREA_X), SearchCoors,
+                                               GraphType, bIgnoreSwitchedOff, bWaterNode, NoOfNodes, bestDist, bestAddr,
+                                               &count, &worstDist);
+                        }
+                    }
+                }
+
+                RegionY = CenterRegionY + Area;
+                if (RegionY >= 0 && RegionY < NUM_PATH_MAP_AREA_Y)
+                {
+                    for (Int32 rx = CenterRegionX - Area + 1; rx < CenterRegionX + Area; rx++)
+                    {
+                        if (rx >= 0 && rx < NUM_PATH_MAP_AREA_X &&
+                            RegionMinManhattanDist(this, rx, RegionY, SearchCoors.x, SearchCoors.y) < worstDist)
+                        {
+                            RecordTopKInRegion(this, (UInt16)(rx + RegionY * NUM_PATH_MAP_AREA_X), SearchCoors,
+                                               GraphType, bIgnoreSwitchedOff, bWaterNode, NoOfNodes, bestDist, bestAddr,
+                                               &count, &worstDist);
+                        }
+                    }
+                }
+
+                DistToBorderOfRegion += PATH_MAP_AREA_SIZE;
+                if (worstDist < DistToBorderOfRegion)
+                    break;
+            }
+        }
+
+        if (!bIgnoreInteriors)
+        {
+            for (UInt16 Region = NUM_PATH_MAP_AREAS; Region < NUM_PATH_MAP_AREAS + NUM_PATH_INTERIOR_AREAS; Region++)
+            {
+                RecordTopKInRegion(this, Region, SearchCoors, GraphType, bIgnoreSwitchedOff, bWaterNode, NoOfNodes,
+                                   bestDist, bestAddr, &count, &worstDist);
+            }
+        }
+
+        for (Int32 i = 0; i < count; i++)
+            ClosestNodes[i] = bestAddr[i];
+        return;
+    }
+#endif
     Int32 Region, StartNode, EndNode, Node;
     CNodeAddress NodeFound;
 
@@ -2610,6 +2891,22 @@ bool CPathFind::IsWaterNodeNearby(CVector Coors, float Range)
     {
         if (pNodes[Block])
         {
+#ifdef PLATFORM_3DS
+            if (!m_bRegionHasWaterNodes[Block])
+                continue;
+            const float rangeSq = Range * Range;
+            const float invScale = 1.0f / PF_COORS_SCALE;
+            for (Node = 0; Node < NumNodesCarNodes[Block]; Node++)
+            {
+                if (pNodes[Block][Node].WaterNode)
+                {
+                    const float dx = Coors.x - pNodes[Block][Node].CoorsX * invScale;
+                    const float dy = Coors.y - pNodes[Block][Node].CoorsY * invScale;
+                    if (dx * dx + dy * dy < rangeSq)
+                        return true;
+                }
+            }
+#else
             for (Node = 0; Node < NumNodesCarNodes[Block]; Node++)
             {
                 if (pNodes[Block][Node].WaterNode)
@@ -2620,6 +2917,7 @@ bool CPathFind::IsWaterNodeNearby(CVector Coors, float Range)
                     }
                 }
             }
+#endif
         }
     }
     return false;

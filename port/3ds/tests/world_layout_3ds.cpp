@@ -54,7 +54,11 @@ static void TestPackPrecision()
     };
     PortWorldPackTransform pack;
     CHECK(PortWorldPackBounds(positions, 3, uvs, 2, 4, &pack));
-    CHECK(pack.packed);
+    CHECK(pack.packed && pack.hasBox);
+    CHECK(Near(pack.boxCentre[0], 310.0f, 1e-5f) && Near(pack.boxCentre[1], -395.0f, 1e-5f) &&
+          Near(pack.boxCentre[2], 27.5f, 1e-5f));
+    CHECK(Near(pack.boxExtent[0], 10.001f, 1e-5f) && Near(pack.boxExtent[1], 15.001f, 1e-5f) &&
+          Near(pack.boxExtent[2], 15.001f, 1e-5f));
 
     // Check CPU matrix fold + 16-bit dequantization round-trip
     const float model[3][3] = {
@@ -95,11 +99,11 @@ static void TestPackPrecision()
     // Reject corrupted UV outliers (e.g. roads14_lan.dff 27M UV) and huge spans
     const float badUv[2 * 2] = {0.0f, 0.0f, 27062702.0f, 1.0f};
     CHECK(!PortWorldPackBounds(flatPos, 3, badUv, 2, 2, &pack));
-    CHECK(!pack.packed && pack.posScale[0] == 1.0f && pack.uvScale[0] == 1.0f);
+    CHECK(!pack.packed && !pack.hasBox && pack.posScale[0] == 1.0f && pack.uvScale[0] == 1.0f);
 
     const float hugePos[2 * 3] = {0.0f, 0.0f, 0.0f, 2000.0f, 0.0f, 0.0f};
     CHECK(!PortWorldPackBounds(hugePos, 3, NULL, 0, 2, &pack));
-    CHECK(!pack.packed);
+    CHECK(!pack.packed && !pack.hasBox);
 }
 
 int main()

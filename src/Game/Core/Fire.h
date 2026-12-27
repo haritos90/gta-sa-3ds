@@ -155,6 +155,10 @@ public:
     void DestroyAllFxSystems();
     // real name unknown: named from what it does: a new effect for each burning fire that lost its own (was sub_539d50)
     void RecreateFxSystems();
+#ifdef PLATFORM_3DS
+    bool HasActiveFires() const;
+    Int32 CountActiveFires() const;
+#endif
 };
 
 class CCreepingFire

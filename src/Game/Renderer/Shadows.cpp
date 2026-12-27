@@ -38,6 +38,7 @@
 #include "../Core/ModelIds.h"
 #ifdef PLATFORM_3DS
 #include "render_hooks_3ds.h"
+#include "shadow_atlas_3ds.h"
 #include "sharp_shadow_3ds.h"
 #include "vfx_settings_3ds.h"
 #endif
@@ -108,6 +109,10 @@ static inline void AffectColourWithLightingCached(uint8 shadowType, uint8 lighti
 }
 
 #ifdef PLATFORM_3DS
+// Track per-shadow index budget and active atlas tile state across batched real-time shadows.
+static Int32 s_maskColorIndicesEmitted = 0;
+static CRealTimeShadow *s_activeRealTimeShadow = NULL;
+
 // Reject entities whose cached world-space bounding sphere lies strictly outside the shadow XY box.
 static inline bool PortShadowSphereRejectXY(const CEntity *pEntity, float XMin, float YMin, float XMax, float YMax)
 {
@@ -498,6 +503,43 @@ void CShadows::StoreShadowForVehicle(CVehicle *pVehicle, VEH_SHD_TYPE VehicleSha
         if (CCutsceneMgr::IsCutsceneRunning())
             DistSqr /= TheCamera.LODDistMultiplier * TheCamera.LODDistMultiplier * 4.0f;
 
+#ifdef PLATFORM_3DS
+        // Suppress the static bike or quadbike blob while CJ casts a unified real-time shadow.
+        const int32 vehType = pVehicle->GetVehicleType();
+        if (vehType == VEHICLE_TYPE_BMX || vehType == VEHICLE_TYPE_BIKE || vehType == VEHICLE_TYPE_QUADBIKE)
+        {
+            CPed *pPlayerPed = FindPlayerPed();
+            if (pPlayerPed && pPlayerPed->m_pRealTimeShadow && pPlayerPed->m_nPedFlags.bInVehicle &&
+                pPlayerPed->m_pMyVehicle == pVehicle)
+                return;
+        }
+
+        // Register nearby visible ground vehicles as dynamic candidates for the shared shadow atlas.
+        if (PortVfxUseShadowAtlas() &&
+            (VehicleShadowType == VEHICLE_SHADOW_CAR || VehicleShadowType == VEHICLE_SHADOW_BIKE) &&
+            pVehicle->GetModelIndex() != MODEL_VORTEX && pVehicle->GetRwObject() != NULL &&
+            (vehType == VEHICLE_TYPE_CAR || vehType == VEHICLE_TYPE_MONSTERTRUCK ||
+             vehType == VEHICLE_TYPE_QUADBIKE || vehType == VEHICLE_TYPE_BIKE || vehType == VEHICLE_TYPE_BMX ||
+             vehType == VEHICLE_TYPE_TRAILER))
+        {
+            const bool isPlayerVeh =
+                pVehicle->m_nVehicleFlags.bIsRCVehicle || (pVehicle == FindPlayerVehicle());
+            const float maxAtlasDistSqr = PORT_SHADOW_ATLAS_VEH_MAX_DIST * PORT_SHADOW_ATLAS_VEH_MAX_DIST;
+            if (isPlayerVeh || DistSqr <= maxAtlasDistSqr)
+            {
+                float boundRadius = pVehicle->GetColModel().GetBoundRadius();
+                if (boundRadius < 1.0f)
+                    boundRadius = 1.0f;
+                if (isPlayerVeh || TheCamera.IsSphereVisible(ShadowPos, boundRadius + 2.5f))
+                {
+                    g_realTimeShadowMan.RegisterAtlasCandidate(pVehicle, DistSqr, boundRadius, true, isPlayerVeh);
+                    if (pVehicle->m_pRealTimeShadow != NULL)
+                        return;
+                }
+            }
+        }
+#endif
+
         float fMAX_SHADOW_DISTANCE;
         bool bDrawShadow = false;
         switch (VehicleShadowType)
@@ -535,9 +577,9 @@ void CShadows::StoreShadowForVehicle(CVehicle *pVehicle, VEH_SHD_TYPE VehicleSha
                 const CColModel &vehCol = pVehicle->GetColModel();
                 const float halfLen = (vehCol.GetBoundBoxMax().y - vehCol.GetBoundBoxMin().y) * 0.5f;
                 const float halfWid = (vehCol.GetBoundBoxMax().x - vehCol.GetBoundBoxMin().x) * 0.5f;
-                float cullRadius = CMaths::Sqrt(halfLen * halfLen + halfWid * halfWid) + 2.5f;
-                if (cullRadius < 7.5f)
-                    cullRadius = 7.5f;
+                float cullRadius = CMaths::Sqrt(halfLen * halfLen + halfWid * halfWid) + 3.9f;
+                if (cullRadius < 8.5f)
+                    cullRadius = 8.5f;
                 if (!TheCamera.IsSphereVisible(ShadowPos, cullRadius))
                     return;
             }
@@ -603,6 +645,20 @@ void CShadows::StoreShadowForVehicle(CVehicle *pVehicle, VEH_SHD_TYPE VehicleSha
             float Displace = (ShadowLength * 0.5f - pColModel->GetBoundBoxMax().y) * DisplaceScale;
             ShadowPos.x -= pVehicle->GetMatrix().GetForward().x * Displace;
             ShadowPos.y -= pVehicle->GetMatrix().GetForward().y * Displace;
+#ifdef PLATFORM_3DS
+            // Shift ground vehicle blob shadows away from the sun for directional grounding.
+            if (VehicleShadowType == VEHICLE_SHADOW_CAR || VehicleShadowType == VEHICLE_SHADOW_BIKE)
+            {
+                const float vehHeight = pColModel->GetBoundBoxMax().z - pColModel->GetBoundBoxMin().z;
+                const CVector &sunVec = CTimeCycle::m_VectorToSun[CTimeCycle::m_CurrentStoredValue];
+                float sunOffX = 0.0f;
+                float sunOffY = 0.0f;
+                PortVehicleSunShadowOffset(sunVec.x, sunVec.y, sunVec.z, vehHeight,
+                                           VehicleShadowType == VEHICLE_SHADOW_BIKE, &sunOffX, &sunOffY);
+                ShadowPos.x += sunOffX;
+                ShadowPos.y += sunOffY;
+            }
+#endif
 
             switch (VehicleShadowType)
             {
@@ -901,6 +957,55 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacemen
 
     float DistSqr = (ShadowPos.x - TheCamera.GetPosition().x) * (ShadowPos.x - TheCamera.GetPosition().x) +
                     (ShadowPos.y - TheCamera.GetPosition().y) * (ShadowPos.y - TheCamera.GetPosition().y);
+#ifdef PLATFORM_3DS
+    const bool bIsPlayerEntity =
+        (pPhysical == FindPlayerPed()) || (pPhysical == FindPlayerVehicle());
+    const float maxDist = pPhysical->GetIsTypeVehicle()
+                              ? PORT_SHADOW_ATLAS_VEH_MAX_DIST
+                              : (bIsPlayerEntity ? MAX_DISTANCE_PED_SHADOWS : PORT_SHADOW_ATLAS_PED_MAX_DIST);
+    const float maxDistSqr = maxDist * maxDist;
+    const float visRadius = pRealTimeShadow->m_ClumpWorldBoundingSphere.radius + 2.0f;
+    if (DistSqr < maxDistSqr && (bIsPlayerEntity || TheCamera.IsSphereVisible(ShadowPos, visRadius)))
+    {
+        float Dist = CMaths::Sqrt(DistSqr);
+        const Int16 BaseStrength = CTimeCycle::GetShadowStrength();
+        Int16 ShadowStrength;
+        if (Dist < maxDist * 0.5f)
+            ShadowStrength = BaseStrength;
+        else
+            ShadowStrength = (Int16)(BaseStrength * (1.0f - (Dist - maxDist * 0.5f) / (maxDist * 0.5f)));
+        ShadowStrength = (Int16)(ShadowStrength * (pRealTimeShadow->m_fadeVal * 0.01f));
+
+        RwTexture *pTexture = pRealTimeShadow->GetShadowRwTexture();
+        if (!pTexture)
+            return;
+
+        if (pRealTimeShadow->m_bUseTiltedProj)
+        {
+            CVector quadPos(pRealTimeShadow->m_vecQuadCenter.x, pRealTimeShadow->m_vecQuadCenter.y,
+                            pRealTimeShadow->m_ClumpWorldBoundingSphere.center.z + 1.0f);
+            StoreShadowToBeRendered(SHAD_TYPE_MASKCOLOR, pTexture, &quadPos, pRealTimeShadow->m_vecQuadForward.x,
+                                    pRealTimeShadow->m_vecQuadForward.y, pRealTimeShadow->m_vecQuadSide.x,
+                                    pRealTimeShadow->m_vecQuadSide.y, ShadowStrength, ShadowStrength, ShadowStrength,
+                                    ShadowStrength, 6.5f, false, 1.0f, pRealTimeShadow, bIsPlayerEntity);
+            return;
+        }
+
+        // Light orientation is already synchronized to the current sun vector before silhouette drawing.
+        RwFrame *pLightFrame = RpLightGetFrame(pRealTimeShadow->m_pDirectionalLight);
+        CVector dir(RwFrameGetMatrix(pLightFrame)->at);
+        dir.Normalise();
+
+        CalcPedShadowValues(dir, &ShadowFrontX, &ShadowFrontY, &ShadowSideX, &ShadowSideY, &ShadowDisplacementX,
+                            &ShadowDisplacementY);
+        ShadowPos.x -= (ShadowDisplacementX * 2.5f);
+        ShadowPos.y -= ShadowDisplacementY * 2.5f;
+
+        StoreShadowToBeRendered(SHAD_TYPE_MASKCOLOR, pTexture, &ShadowPos, ShadowFrontX * 1.5f, ShadowFrontY * 1.5f,
+                                ShadowSideX * 1.5f, ShadowSideY * 1.5f, ShadowStrength, ShadowStrength, ShadowStrength,
+                                ShadowStrength, 4.0f, false, 1.0f, pRealTimeShadow, bIsPlayerEntity);
+    }
+#else
     if (DistSqr < MAX_DISTANCE_PED_SHADOWS_SQR &&
         (pPhysical == FindPlayerPed() || TheCamera.IsSphereVisible(ShadowPos, 2.0f)))
     {
@@ -920,10 +1025,8 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacemen
 
         RwTexture *pTexture = pRealTimeShadow->GetShadowRwTexture();
 
-#ifndef PLATFORM_3DS
         RwRGBA borderColor = {0, 0, 0, 255};
         pRealTimeShadow->DrawBorderAroundTexture(borderColor);
-#endif
 
         CVector sunVec = -CTimeCycle::m_VectorToSun[CTimeCycle::m_CurrentStoredValue];
         // ME (#3296): libGTASA's modLength is mobile's limit on the sun's elevation here (Android's text), which PC
@@ -949,6 +1052,7 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacemen
                                 ShadowSideX * 1.5f, ShadowSideY * 1.5f, ShadowStrength, ShadowStrength,
                                 ShadowStrength, ShadowStrength, 4.0f, false, 1.0f, pRealTimeShadow, false);
     }
+#endif
 }
 
 void CShadows::StoreShadowForTree(CEntity *pTree)
@@ -1206,6 +1310,10 @@ void CShadows::RenderStoredShadows()
                     const UInt8 shadBlue = pShadow->Blue;
 #endif
 
+#ifdef PLATFORM_3DS
+                    s_maskColorIndicesEmitted = 0;
+                    s_activeRealTimeShadow = pShadow->pRealTimeShadow;
+#endif
                     for (int32 LoopY = nBottom; LoopY <= nTop; LoopY++)
                     {
                         for (int32 LoopX = nLeft; LoopX <= nRight; LoopX++)
@@ -1240,6 +1348,9 @@ void CShadows::RenderStoredShadows()
                             }
                         }
                     }
+#ifdef PLATFORM_3DS
+                    s_activeRealTimeShadow = NULL;
+#endif
                     asShadowsStored[RenderShadowNum].bRendered = true;
                 }
             }
@@ -1608,7 +1719,7 @@ void CShadows::CastRealTimeShadowSectorList(CPtrList &list, float XMin, float YM
     while (pNode)
     {
 #ifdef PLATFORM_3DS
-        if (TempBufferIndicesStored >= 96)
+        if (s_maskColorIndicesEmitted >= PORT_SHADOW_MASKCOLOR_MAX_INDICES)
             break;
 #endif
         CEntity *pEntity = (CEntity *)pNode->GetPtr();
@@ -1845,7 +1956,7 @@ void CShadows::CastShadowEntityXY(CEntity *pEntity, float XMin, float YMin, floa
             for (int32 Tri = StartTri; Tri < EndTri; Tri++)
             {
 #ifdef PLATFORM_3DS
-                if (ShadowType == SHAD_TYPE_MASKCOLOR && TempBufferIndicesStored >= 96)
+                if (ShadowType == SHAD_TYPE_MASKCOLOR && s_maskColorIndicesEmitted >= PORT_SHADOW_MASKCOLOR_MAX_INDICES)
                     return;
 #endif
                 const int32 normalZ = pPlanes[Tri].m_compressedNormal.z;
@@ -2280,8 +2391,10 @@ void CShadows::CastShadowEntityXY(CEntity *pEntity, float XMin, float YMin, floa
                                                 else
                                                 {
 #ifdef PLATFORM_3DS
+                                                    const Int32 triIndices = (PointsOnToList - 2) * 3;
                                                     if (ShadowType == SHAD_TYPE_MASKCOLOR &&
-                                                        TempBufferIndicesStored + (PointsOnToList - 2) * 3 > 96)
+                                                        s_maskColorIndicesEmitted + triIndices >
+                                                            PORT_SHADOW_MASKCOLOR_MAX_INDICES)
                                                         return;
 #endif
                                                     RwIm3DVertex *pVertices;
@@ -2293,22 +2406,42 @@ void CShadows::CastShadowEntityXY(CEntity *pEntity, float XMin, float YMin, floa
                                                                                    Green, Blue, &colR, &colG, &colB);
                                                     for (int32 C = 0; C < PointsOnToList; C++)
                                                     {
+                                                        float outU = pToTexture[C].x * TextureScale;
+                                                        float outV = pToTexture[C].y * TextureScale;
 #ifdef PLATFORM_3DS
-                                                        // The sharp shadow is as dark on every surface.
+                                                        // Shade from local UVs before remapping into a shared atlas tile.
                                                         if (ShadowType == SHAD_TYPE_MASKCOLOR)
-                                                            colR = colG = colB =
-                                                                PortSharpShadowShade(Red, pToTexture[C].y);
+                                                        {
+                                                            const float shadeV = (s_activeRealTimeShadow &&
+                                                                                  s_activeRealTimeShadow->m_bUniformShade)
+                                                                                     ? 0.25f
+                                                                                     : pToTexture[C].y;
+                                                            colR = colG = colB = PortSharpShadowShade(Red, shadeV);
+                                                            if (s_activeRealTimeShadow &&
+                                                                s_activeRealTimeShadow->m_atlasSlotIndex >= 0)
+                                                            {
+                                                                PortShadowAtlasRemapUv(
+                                                                    outU, outV, s_activeRealTimeShadow->m_fUvMinU,
+                                                                    s_activeRealTimeShadow->m_fUvMinV,
+                                                                    s_activeRealTimeShadow->m_fUvMaxU,
+                                                                    s_activeRealTimeShadow->m_fUvMaxV, &outU, &outV);
+                                                            }
+                                                        }
 #endif
                                                         RwIm3DVertexSetRGBA(&pVertices[C], colR, colG, colB,
                                                                             Brightness);
-                                                        RwIm3DVertexSetU(&pVertices[C], pToTexture[C].x * TextureScale);
-                                                        RwIm3DVertexSetV(&pVertices[C], pToTexture[C].y * TextureScale);
+                                                        RwIm3DVertexSetU(&pVertices[C], outU);
+                                                        RwIm3DVertexSetV(&pVertices[C], outV);
                                                         RwIm3DVertexSetPos(&pVertices[C], pToList[C].x, pToList[C].y,
                                                                            pToList[C].z + 0.06f);
                                                     }
                                                     for (int32 C = 0; C < (PointsOnToList - 2) * 3; C++)
                                                         pIndices[C] = ShadowIndexList[C];
                                                     RenderBuffer::StopStoring();
+#ifdef PLATFORM_3DS
+                                                    if (ShadowType == SHAD_TYPE_MASKCOLOR)
+                                                        s_maskColorIndicesEmitted += triIndices;
+#endif
                                                 }
                                             }
                                             }

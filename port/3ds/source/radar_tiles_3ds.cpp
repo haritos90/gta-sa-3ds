@@ -193,7 +193,7 @@ bool PortRadarTilesRequest(RwRaster *raster)
     if (!graphicsOpen || __atomic_load_n(&job.state, __ATOMIC_ACQUIRE) != JOB_FREE)
         return false;
     if (!PortRadarCanUpscaleTile(radarTilesUpscaled, PortMemoryTexturePoolFree(), GTASA_3DS_TEXTURE_POOL_RESERVE,
-                                 linearSpaceFree(), GTASA_3DS_LINEAR_SPARE) ||
+                                 linearSpaceFree(), PortMemoryLinearSpare()) ||
         !StartWorker())
         return false;
     C3D_TexInitParams params = {(u16)PORT_RADAR_UPSCALE_DIM, (u16)PORT_RADAR_UPSCALE_DIM, 1, GPU_RGB565, GPU_TEX_2D,

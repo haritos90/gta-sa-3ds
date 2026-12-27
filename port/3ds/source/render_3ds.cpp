@@ -26,6 +26,7 @@
 #include "vfx_settings_3ds.h"
 #include "view_aspect_3ds.h"
 #include "visibility_3ds.h"
+#include "water_tuning_3ds.h"
 #include "skeleton/skeleton.h"
 
 using namespace Render3ds;
@@ -114,6 +115,8 @@ SkinUniforms skinUniforms;
 WorldUniforms worldUniforms;
 int projectionUniform;
 RwUInt8 *transientBuffer;
+RwUInt16 *im2dFanIndices;
+RwUInt16 *im2dStripIndices;
 // Transient ring capacity in bytes, overridable at startup before allocation
 size_t transientBytes = TRANSIENT_BYTES;
 // Monotonic frame counter exposed via PortRenderFrameSerial for per-frame buffer reuse
@@ -132,7 +135,7 @@ unsigned long im2dRingRefused;
 #ifdef GTASA_3DS_TEST_HARNESS
 CompareState compare;
 #endif
-CommandParts parts = {false, false, 0, 0, 0, 0, false, true, false, 0};
+CommandParts parts = {false, false, false, 0, 0, 0, 0, false, true, false, 0};
 CommandChecksum commandChecksum;
 #ifdef GTASA_3DS_TEST_HARNESS
 GpuCostSwitches gpuCost = {0, 1000, 0, 0, 0, false};
@@ -158,8 +161,6 @@ RenderContext mainContext = {
 
 namespace {
 
-const int MAX_VERTICES = 1536;
-const int MAX_INDICES = 4096;
 // Three immediate attributes, four words each
 const u32 GX_WORDS_PER_VERTEX = 12;
 // World draw: state, uniforms and DrawElements
@@ -189,6 +190,7 @@ const u32 BUFFER_BASE = 0x18000000;
 // World buffer: stride 32, 5 attributes, loaders 0-4
 const u32 WORLD_BUFFER_PERMUTATION = 0x43210;
 const u32 WORLD_BUFFER_CONFIG = (sizeof(PortWorldVertex) << 16) | (5u << 28);
+const unsigned TEX_PARAM_CACHE_MASK = 255u;
 const int DEBUG_DRAWS = 96;
 // Mode 9: unfiltered columns from here
 const int DEBUG_FILTER_EDGE = DISPLAY_WIDTH - 16;
@@ -352,14 +354,32 @@ PortWorldLights debugLights;
 
 C3D_AttrInfo directComponentLayouts[PORT_WORLD_LAYOUT_COUNT];
 u32 directFixedNormal[3];
-RwUInt32 im2dChannel[256];
-bool im2dChannelReady;
+
+struct TexParamCacheEntry {
+    const RasterData *data;
+    u32 baseParam;
+    u32 key;
+    u32 param;
+};
+TexParamCacheEntry texParamCache[TEX_PARAM_CACHE_MASK + 1];
+u32 texParamBilinearMip;
+
 unsigned long im2dTypes[rwPRIMTYPEPOINTLIST + 1];
 unsigned long im3dTypes[rwPRIMTYPEPOINTLIST + 1];
 
 // Forward declarations for TU-local helpers
 void SetWorldAttributes();
 void WriteDirectComponents(RenderContext &c, int layout);
+
+inline const PortCameraCopyLayout *CameraCopyLayoutData(const RasterData *data)
+{
+    return data && data->allocated && data->cameraCopy ? &data->copyLayout : NULL;
+}
+
+inline bool HasOffscreenTargetData(const RasterData *data)
+{
+    return data && data->allocated && data->offscreenTarget != NULL;
+}
 
 // Float uniforms id onward, w z y x order
 // - citro3d's copy holds them either way
@@ -370,10 +390,12 @@ void SetFloatUniforms(RenderContext &c, int id, const C3D_FVec *values, int coun
         return;
     }
     memcpy(c.floatUniforms + id, values, count * sizeof(C3D_FVec));
-    if (!DirectRoom(c, 8 + count * 4))
+    const u32 words = (u32)count * 4u;
+    const u32 packets = (words + PORT_GPU_MAX_WRITE_WORDS - 1u) / PORT_GPU_MAX_WRITE_WORDS;
+    if (!DirectRoom(c, 4u + words + packets * 2u))
         return;
     Emit(c, GPUREG_VSH_FLOATUNIFORM_CONFIG, 0xF, 0x80000000u | (u32)id);
-    EmitWrites(c, GPUREG_VSH_FLOATUNIFORM_DATA, false, (const u32 *)values, (u32)count * 4);
+    EmitWrites(c, GPUREG_VSH_FLOATUNIFORM_DATA, false, (const u32 *)values, words);
 }
 
 void SetFloatUniform(RenderContext &c, int id, float x, float y, float z, float w)
@@ -982,6 +1004,7 @@ void InvalidateWorldUniformCache(RenderContext &c)
     c.uniformCache.passBoolsValid = false;
     c.uniformCache.uvTransformValid = false;
     c.uniformCache.im2dDepthValid = false;
+    c.uniformCache.im2dFastValid = false;
     c.objectModelViewUploaded = false;
     c.objectMvpUploaded = false;
     c.objectNormalsValid = false;
@@ -1281,14 +1304,6 @@ GPU_TEXTURE_WRAP_PARAM WrapMode(RwTextureAddressMode mode)
     }
 }
 
-void StateTexture(const RenderContext &c, DrawTexture &texture)
-{
-    texture.data = GetRasterData(c.state.texture);
-    texture.filter = c.state.filter;
-    texture.addressU = c.state.addressU;
-    texture.addressV = c.state.addressV;
-}
-
 void ApplyTexture(RenderContext &c, const ResolvedTexture &resolved)
 {
     C3D_Tex *texture = resolved.texture;
@@ -1319,12 +1334,14 @@ u32 CombinerColor(RwUInt32 argb)
     return (argb & 0xff00ff00) | ((argb >> 16) & 0xff) | ((argb & 0xff) << 16);
 }
 
-// Restore TEV stages 1-3 from baseStages after a vehicle pass chain
+// Restore TEV stages 0-3 from baseStages after a vehicle or dual-layer pass chain
 void RestoreBaseStages(RenderContext &c)
 {
-    for (int unit = 1; unit < 4; unit++)
+    const int firstUnit = c.passDualTex ? 0 : 1;
+    for (int unit = firstUnit; unit < 4; unit++)
         SetStage(c, unit, c.baseStages[unit]);
     c.passStages = false;
+    c.passDualTex = false;
     c.native.pedCombinerValid = false;
     if (c.main)
         PortCountersChange(PORT_CHANGE_COMBINER);
@@ -1401,9 +1418,10 @@ void ApplyCombiner(RenderContext &c, bool fog, bool world, bool opaqueTex = fals
         C3D_TexEnvInit(&stages[unit]);
     for (int unit = 0; unit < 6; unit++)
         SetStage(c, unit, stages[unit]);
-    // Save stages 1-3 as the base chain for RestoreBaseStages
-    memcpy(c.baseStages + 1, stages + 1, 3 * sizeof(C3D_TexEnv));
+    // Save stages 0-3 as the base chain for RestoreBaseStages
+    memcpy(c.baseStages, stages, 4 * sizeof(C3D_TexEnv));
     c.passStages = false;
+    c.passDualTex = false;
     c.native.fog = fog;
     c.native.fogColor = fogColor;
     c.native.opaqueTex = opaqueTex;
@@ -1474,6 +1492,7 @@ void ApplyPedCombiner(RenderContext &c, bool fog, bool opaqueTex, RwUInt32 rimCo
     for (int unit = 0; unit < 6; unit++)
         SetStage(c, unit, stages[unit]);
     c.passStages = false;
+    c.passDualTex = false;
     c.native.fixedValid = false;
     c.native.pedCombinerValid = true;
     c.native.pedCombinerFog = fog;
@@ -1616,30 +1635,11 @@ void ApplyRenderState(RenderContext &c, const DrawTexture &texture, bool world, 
                              !world || PortDrawPassOn(PORT_PASS_BLEND), applyCombiner);
 }
 
-// Clamp Im2D rhw into finite PICA200 float24 range, zeroing subnormal or overflow exponents
-float SafeIm2DRhw(float value)
-{
-    union {
-        float f;
-        u32 u;
-    } bits;
-    bits.f = value;
-    u32 exponent = (bits.u >> 23) & 0xff;
-    if (exponent < 64)
-        return 0.0f;
-    if (exponent >= 191)
-        return 0.0f;
-    bits.u &= 0xffffff80u;
-    return bits.f;
-}
-
 void SendVertex(const RwIm2DVertex *input, const PortCameraCopyLayout *uvRemap = NULL)
 {
-    C3D_ImmSendAttrib(input->x, input->y, input->z, SafeIm2DRhw(input->rhw));
-    C3D_ImmSendAttrib(BYTE_TO_FLOAT[(input->emissiveColor >> 16) & 0xff],
-                      BYTE_TO_FLOAT[(input->emissiveColor >> 8) & 0xff],
-                      BYTE_TO_FLOAT[input->emissiveColor & 0xff],
-                      BYTE_TO_FLOAT[(input->emissiveColor >> 24) & 0xff]);
+    C3D_ImmSendAttrib(input->x, input->y, input->z, 1.0f);
+    C3D_ImmSendAttrib((float)(input->emissiveColor & 0xff), (float)((input->emissiveColor >> 8) & 0xff),
+                      (float)((input->emissiveColor >> 16) & 0xff), (float)((input->emissiveColor >> 24) & 0xff));
     float u = input->u;
     float v = input->v;
     if (uvRemap)
@@ -1679,81 +1679,120 @@ float Im2DPixelX()
     return span > 0.0f ? span / (float)DISPLAY_WIDTH : 1.0f;
 }
 
-void WriteIm2DBufferVertex(PortIm2DBufferVertex &vertex, const RwIm2DVertex &input,
-                           const PortCameraCopyLayout *uvRemap)
+void CopyIm2DVertices(RwIm2DVertex *out, const RwIm2DVertex *vertices, RwInt32 count,
+                      const PortCameraCopyLayout *uvRemap)
 {
-    if (!uvRemap) {
-        PortIm2DWriteVertex(&vertex, input, im2dChannel);
-        return;
+    memcpy(out, vertices, (size_t)count * sizeof(RwIm2DVertex));
+    if (uvRemap) {
+        for (RwInt32 i = 0; i < count; i++)
+            PortCameraCopyRemapUV(*uvRemap, out[i].u, out[i].v, &out[i].u, &out[i].v);
     }
-    RwIm2DVertex remapped = input;
-    PortCameraCopyRemapUV(*uvRemap, input.u, input.v, &remapped.u, &remapped.v);
-    PortIm2DWriteVertex(&vertex, remapped, im2dChannel);
 }
 
-// Submit Im2D primitives as buffered triangle lists from the per-frame transient ring:
-// - expanding strips and fans to lists avoids fan rendering issues; returns false when full
+void CopyIm2DVertex(RwIm2DVertex &out, const RwIm2DVertex &input, const PortCameraCopyLayout *uvRemap)
+{
+    out = input;
+    if (uvRemap)
+        PortCameraCopyRemapUV(*uvRemap, input.u, input.v, &out.u, &out.v);
+}
+
+// Submit Im2D primitives straight from 28-byte RwIm2DVertex transient buffers and index lists.
 bool DrawIm2DBuffer(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *vertices,
-                    const RwImVertexIndex *indices, RwInt32 count)
+                    const RwImVertexIndex *indices, RwInt32 numVertices, RwInt32 count,
+                    const PortCameraCopyLayout *uvRemap)
 {
     RwInt32 triangles = PortIm2DTriangleCount(type, count);
     // Nothing to draw, as on the GPU
     if (triangles <= 0)
         return true;
     RwInt32 listed = triangles * 3;
-    PortIm2DBufferVertex *out =
-        (PortIm2DBufferVertex *)PortRenderTransientAlloc((size_t)listed * sizeof(PortIm2DBufferVertex));
-    if (!out)
-        return false;
-    if (!im2dChannelReady) {
-        for (int i = 0; i < 256; i++) {
-            const float shade = i / 255.0f;
-            memcpy(&im2dChannel[i], &shade, sizeof(shade));
-            im2dChannel[i] = PortIm2DF24Bits(im2dChannel[i]);
-        }
-        im2dChannelReady = true;
-    }
-    const PortCameraCopyLayout *uvRemap = CameraCopyLayout(c.state.texture);
+    RwIm2DVertex *out = NULL;
+    const RwUInt16 *drawIndices = NULL;
+
     if (PortIm2DIsExpandedPrimitive(type)) {
+        out = (RwIm2DVertex *)PortRenderTransientAlloc((size_t)listed * sizeof(RwIm2DVertex));
+        if (!out)
+            return false;
         float pixelX = Im2DPixelX();
         RwInt32 primitives = PortIm2DPrimitiveCount(type, count);
         for (RwInt32 p = 0; p < primitives; p++) {
-            RwIm2DVertex quad[6];
+            RwIm2DVertex *quad = out + p * 6;
             PortIm2DExpandPrimitive(type, vertices, indices, p, pixelX, 1.0f, quad);
-            for (int k = 0; k < 6; k++)
-                WriteIm2DBufferVertex(out[p * 6 + k], quad[k], uvRemap);
+            if (uvRemap) {
+                for (int k = 0; k < 6; k++)
+                    PortCameraCopyRemapUV(*uvRemap, quad[k].u, quad[k].v, &quad[k].u, &quad[k].v);
+            }
         }
-    } else if (type == rwPRIMTYPETRILIST) {
-        for (RwInt32 i = 0; i < listed; i++)
-            WriteIm2DBufferVertex(out[i], vertices[indices ? indices[i] : i], uvRemap);
+    } else if (!indices && type == rwPRIMTYPETRILIST) {
+        out = (RwIm2DVertex *)PortRenderTransientAlloc((size_t)listed * sizeof(RwIm2DVertex));
+        if (!out)
+            return false;
+        CopyIm2DVertices(out, vertices, listed, uvRemap);
+    } else if (!indices && (type == rwPRIMTYPETRIFAN || type == rwPRIMTYPETRISTRIP) && im2dFanIndices &&
+               im2dStripIndices && count <= MAX_VERTICES) {
+        out = (RwIm2DVertex *)PortRenderTransientAlloc((size_t)count * sizeof(RwIm2DVertex));
+        if (!out)
+            return false;
+        CopyIm2DVertices(out, vertices, count, uvRemap);
+        drawIndices = type == rwPRIMTYPETRIFAN ? im2dFanIndices : im2dStripIndices;
+    } else if (indices && type == rwPRIMTYPETRILIST && numVertices > 0 && numVertices <= listed) {
+        const size_t vertsBytes = (size_t)numVertices * sizeof(RwIm2DVertex);
+        const size_t alignedVerts = (vertsBytes + 15u) & ~(size_t)15u;
+        const size_t indicesBytes = (size_t)listed * sizeof(RwUInt16);
+        RwUInt8 *raw = (RwUInt8 *)PortRenderTransientAlloc(alignedVerts + indicesBytes);
+        if (!raw)
+            return false;
+        out = (RwIm2DVertex *)raw;
+        RwUInt16 *outIndices = (RwUInt16 *)(raw + alignedVerts);
+        CopyIm2DVertices(out, vertices, numVertices, uvRemap);
+        memcpy(outIndices, indices, indicesBytes);
+        drawIndices = outIndices;
+    } else if (indices && (type == rwPRIMTYPETRIFAN || type == rwPRIMTYPETRISTRIP) && im2dFanIndices &&
+               im2dStripIndices && count <= MAX_VERTICES) {
+        out = (RwIm2DVertex *)PortRenderTransientAlloc((size_t)count * sizeof(RwIm2DVertex));
+        if (!out)
+            return false;
+        for (RwInt32 i = 0; i < count; i++)
+            CopyIm2DVertex(out[i], vertices[indices[i]], uvRemap);
+        drawIndices = type == rwPRIMTYPETRIFAN ? im2dFanIndices : im2dStripIndices;
     } else {
-        for (RwInt32 i = 0; i < listed; i++) {
-            RwInt32 source = ListedVertex(type, i);
-            const RwIm2DVertex &input = vertices[indices ? indices[source] : source];
-            WriteIm2DBufferVertex(out[i], input, uvRemap);
+        out = (RwIm2DVertex *)PortRenderTransientAlloc((size_t)listed * sizeof(RwIm2DVertex));
+        if (!out)
+            return false;
+        if (type == rwPRIMTYPETRILIST) {
+            for (RwInt32 i = 0; i < listed; i++)
+                CopyIm2DVertex(out[i], vertices[indices ? indices[i] : i], uvRemap);
+        } else {
+            for (RwInt32 i = 0; i < listed; i++) {
+                RwInt32 source = ListedVertex(type, i);
+                CopyIm2DVertex(out[i], vertices[indices ? indices[source] : source], uvRemap);
+            }
         }
     }
+
     C3D_BufInfo *buffers = C3D_GetBufInfo();
     BufInfo_Init(buffers);
-    BufInfo_Add(buffers, out, sizeof(PortIm2DBufferVertex), 3, 0x210);
+    BufInfo_Add(buffers, out, sizeof(RwIm2DVertex), PORT_IM2D_BUFFER_COMPONENTS, PORT_IM2D_BUFFER_PERMUTATION);
     // The world paths bind theirs again
     c.native.bufferValid = false;
     c.direct.bufferValid = false;
     if (c.main)
         PortCountersChange(PORT_CHANGE_BUFFER);
-    C3D_DrawArrays(GPU_TRIANGLES, 0, listed);
+    if (drawIndices)
+        C3D_DrawElements(GPU_TRIANGLES, listed, C3D_UNSIGNED_SHORT, drawIndices);
+    else
+        C3D_DrawArrays(GPU_TRIANGLES, 0, listed);
     return true;
 }
 
 void DrawIm2D(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *vertices, const RwImVertexIndex *indices,
-              RwInt32 count)
+              RwInt32 numVertices, RwInt32 count, const PortCameraCopyLayout *uvRemap)
 {
-    if (im2dBuffer && DrawIm2DBuffer(c, type, vertices, indices, count))
+    if (im2dBuffer && DrawIm2DBuffer(c, type, vertices, indices, numVertices, count, uvRemap))
         return;
     // Record transient ring exhaustion and fall back to immediate Im2D submission
     if (im2dBuffer)
         im2dRingRefused++;
-    const PortCameraCopyLayout *uvRemap = CameraCopyLayout(c.state.texture);
     if (PortIm2DIsExpandedPrimitive(type)) {
         RwInt32 primitives = PortIm2DPrimitiveCount(type, count);
         if (primitives <= 0)
@@ -1785,9 +1824,9 @@ void CountType(unsigned long *, RwPrimitiveType) {}
 #endif
 
 // Skip and count a camera-texture draw lacking a copy
-bool SkipCameraTexture(RenderContext &c, RwRaster *raster)
+bool SkipCameraTextureWithData(RenderContext &c, RwRaster *raster, const RasterData *data)
 {
-    if (!CameraTexture(raster) || HasCameraCopy(raster) || HasOffscreenTarget(raster))
+    if (!CameraTexture(raster) || CameraCopyLayoutData(data) || HasOffscreenTargetData(data))
         return false;
     c.frameStats.cameraTextureDraws++;
     return true;
@@ -1814,9 +1853,9 @@ bool ColourFilterQuad(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex
 // Accumulate a fallback colour-filter quad when no camera copy or offscreen RT exists:
 // - each quad adds colour * alpha onto the 1:1 opaque copy multiply factor
 bool DeferColourFilter(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *vertices, RwInt32 numVertices,
-                       const RwImVertexIndex *indices, RwInt32 numIndices)
+                       const RwImVertexIndex *indices, RwInt32 numIndices, const RasterData *stateData)
 {
-    if (HasCameraCopy(c.state.texture) || HasOffscreenTarget(c.state.texture))
+    if (CameraCopyLayoutData(stateData) || HasOffscreenTargetData(stateData))
         return false;
     if (!ColourFilterQuad(c, type, vertices, numVertices, numIndices))
         return false;
@@ -2018,14 +2057,35 @@ void UploadMvpMatrix(RenderContext &c)
     const C3D_Mtx &p = c.view.projection[0];
     const C3D_FVec *mv = c.objectModelView;
     C3D_FVec rows[4];
-    for (int i = 0; i < 3; i++) {
-        const float px = p.r[i].x;
-        const float py = p.r[i].y;
-        const float pz = p.r[i].z;
-        rows[i].x = px * mv[0].x + py * mv[1].x + pz * mv[2].x;
-        rows[i].y = px * mv[0].y + py * mv[1].y + pz * mv[2].y;
-        rows[i].z = px * mv[0].z + py * mv[1].z + pz * mv[2].z;
-        rows[i].w = px * mv[0].w + py * mv[1].w + pz * mv[2].w + p.r[i].w;
+    // Sparse 12-mul fast path for standard tilted top-screen perspective projection.
+    if (p.r[0].x == 0.0f && p.r[0].z == 0.0f && p.r[0].w == 0.0f && p.r[1].y == 0.0f && p.r[1].z == 0.0f &&
+        p.r[1].w == 0.0f && p.r[2].x == 0.0f && p.r[2].y == 0.0f) {
+        const float p0y = p.r[0].y;
+        const float p1x = p.r[1].x;
+        const float p2z = p.r[2].z;
+        const float p2w = p.r[2].w;
+        rows[0].x = p0y * mv[1].x;
+        rows[0].y = p0y * mv[1].y;
+        rows[0].z = p0y * mv[1].z;
+        rows[0].w = p0y * mv[1].w;
+        rows[1].x = p1x * mv[0].x;
+        rows[1].y = p1x * mv[0].y;
+        rows[1].z = p1x * mv[0].z;
+        rows[1].w = p1x * mv[0].w;
+        rows[2].x = p2z * mv[2].x;
+        rows[2].y = p2z * mv[2].y;
+        rows[2].z = p2z * mv[2].z;
+        rows[2].w = p2z * mv[2].w + p2w;
+    } else {
+        for (int i = 0; i < 3; i++) {
+            const float px = p.r[i].x;
+            const float py = p.r[i].y;
+            const float pz = p.r[i].z;
+            rows[i].x = px * mv[0].x + py * mv[1].x + pz * mv[2].x;
+            rows[i].y = px * mv[0].y + py * mv[1].y + pz * mv[2].y;
+            rows[i].z = px * mv[0].z + py * mv[1].z + pz * mv[2].z;
+            rows[i].w = px * mv[0].w + py * mv[1].w + pz * mv[2].w + p.r[i].w;
+        }
     }
     // Perspective projection row 3 is (0, 0, 1, 0), so clip w equals view z directly.
     rows[3] = mv[2];
@@ -2307,16 +2367,74 @@ u32 CombinerGrey(float value)
     return 0xff000000 | grey | (grey << 8) | (grey << 16);
 }
 
-// Env stages: map blended, then added
+// Env stages: map blended, added, or dual-layer cross-rippled water
 // - the fog stage follows, then pass-through
 void SetPassStages(RenderContext &c, const PortRenderPass &pass)
 {
+    if (pass.dualTex) {
+        if (c.passStages && c.passDualTex && c.passDualOpaqueTex == c.native.opaqueTex && c.passFog == c.native.fog &&
+            c.passFogColor == c.native.fogColor)
+            return;
+        C3D_TexEnv stages[4];
+        // Stage 0: average TU0 and TU2 equally to match two-pass cross-rippling water.
+        C3D_TexEnv *env = &stages[0];
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE2, GPU_TEXTURE0, GPU_CONSTANT);
+        C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
+        if (c.native.opaqueTex) {
+            C3D_TexEnvSrc(env, C3D_Alpha, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+            C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+        } else {
+            C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE2, GPU_TEXTURE0, GPU_CONSTANT);
+            C3D_TexEnvFunc(env, C3D_Alpha, GPU_INTERPOLATE);
+        }
+        C3D_TexEnvColor(env, Port3dsWaterDualLayerBlendConst());
+
+        // Stage 1: modulate combined water ripple texels by wave-shaded vertex color.
+        env = &stages[1];
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+        C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
+        if (c.native.opaqueTex) {
+            C3D_TexEnvSrc(env, C3D_Alpha, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+            C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+        } else {
+            C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+            C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+        }
+
+        // Stage 2: linear distance fog.
+        env = &stages[2];
+        C3D_TexEnvInit(env);
+        if (c.native.fog) {
+            C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_PREVIOUS, GPU_TEXTURE1);
+            C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_ALPHA);
+            C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
+            C3D_TexEnvColor(env, CombinerColor(c.native.fogColor));
+        }
+        C3D_TexEnvInit(&stages[3]);
+        for (int stage = 0; stage < 4; stage++)
+            SetStage(c, stage, stages[stage]);
+        c.passStages = true;
+        c.passDualTex = true;
+        c.passDualOpaqueTex = c.native.opaqueTex;
+        c.native.pedCombinerValid = false;
+        c.passBlend = 0.0f;
+        c.passCoefficient = 0.0f;
+        c.passDiffuseEnv = false;
+        c.passFog = c.native.fog;
+        c.passFogColor = c.native.fogColor;
+        c.passHasBlend = false;
+        c.passHasCoefficient = false;
+        return;
+    }
+
     // Reuse existing TEV stages and update only constant colours when blend toggles match
     u32 blendGrey = CombinerGrey(pass.blend);
     u32 coefficientGrey = CombinerGrey(pass.coefficient);
     bool hasBlend = pass.blend > 0.0f;
     bool hasCoefficient = pass.coefficient > 0.0f;
-    if (c.passStages && c.passFog == c.native.fog && c.passFogColor == c.native.fogColor &&
+    if (c.passStages && !c.passDualTex && c.passFog == c.native.fog && c.passFogColor == c.native.fogColor &&
         c.passHasBlend == hasBlend && c.passHasCoefficient == hasCoefficient && c.passDiffuseEnv == pass.diffuseEnv) {
         int constant = 1;
         if (hasBlend)
@@ -2332,6 +2450,10 @@ void SetPassStages(RenderContext &c, const PortRenderPass &pass)
         c.passBlendGrey = blendGrey;
         c.passCoefficientGrey = coefficientGrey;
         return;
+    }
+    if (c.passDualTex) {
+        SetStage(c, 0, c.baseStages[0]);
+        c.passDualTex = false;
     }
     int stage = 1;
     C3D_TexEnv stages[4];
@@ -2397,6 +2519,7 @@ void RestoreStages(RenderContext &c, bool fog)
         return;
     }
     c.passStages = false;
+    c.passDualTex = false;
     ApplyCombiner(c, fog, true);
 }
 
@@ -2469,25 +2592,27 @@ void ApplyPass(RenderContext &c, bool lit, bool hasLocals)
     bool envMap = data && data->allocated;
     if (pass.envTexture && !envMap)
         LogPass(c, PASS_LOG_MISSING, pass.envTexture, data);
-    // Zero shininess adds nothing
-    envMap = envMap && (pass.coefficient > 0.0f || pass.blend > 0.0f || pass.diffuseEnv);
+    // Zero shininess adds nothing unless dual-layer sampling is requested
+    envMap = envMap && (pass.coefficient > 0.0f || pass.blend > 0.0f || pass.diffuseEnv || pass.dualTex);
     bool specular = pass.specular && lit;
     if (envMap) {
         if (c.main && frameActive)
             NoteVramTextureUse(data);
-        LogPass(c, pass.envNormal ? PASS_LOG_NORMAL : PASS_LOG_UV, pass.envTexture, data);
+        if (!pass.dualTex)
+            LogPass(c, pass.envNormal ? PASS_LOG_NORMAL : PASS_LOG_UV, pass.envTexture, data);
         C3D_Tex *texture = &data->texture;
-        const RwUInt32 filterAddr = pass.envTexture->filterAddressing;
+        const RwUInt32 filterAddr = pass.envTexture->filterAddressing | (pass.dualTex ? 0x80000000u : 0u);
         if (!c.passTextureValid || texture != c.passTexture || filterAddr != c.passTextureFilterAddr) {
             RwTextureFilterMode filter = RwTextureGetFilterMode(pass.envTexture);
-            bool linear = filter == rwFILTERLINEAR || filter == rwFILTERMIPLINEAR || filter == rwFILTERLINEARMIPLINEAR;
-            bool mipLinear =
-                data->levels > 1 && (filter == rwFILTERLINEARMIPNEAREST || filter == rwFILTERLINEARMIPLINEAR);
+            bool linear = pass.dualTex || filter == rwFILTERLINEAR || filter == rwFILTERMIPLINEAR ||
+                          filter == rwFILTERLINEARMIPLINEAR;
+            bool mipLinear = !PortVfxGetBilinearMip() && data->levels > 1 &&
+                             (filter == rwFILTERLINEARMIPNEAREST || filter == rwFILTERLINEARMIPLINEAR);
             GPU_TEXTURE_FILTER_PARAM filt = linear ? GPU_LINEAR : GPU_NEAREST;
             GPU_TEXTURE_FILTER_PARAM mipFilt = mipLinear ? GPU_LINEAR : GPU_NEAREST;
-            u32 param = ComputeTexParam(data->baseParam, filt, filt, mipFilt,
-                                        WrapMode(RwTextureGetAddressingU(pass.envTexture)),
-                                        WrapMode(RwTextureGetAddressingV(pass.envTexture)));
+            GPU_TEXTURE_WRAP_PARAM wrapU = pass.dualTex ? GPU_REPEAT : WrapMode(RwTextureGetAddressingU(pass.envTexture));
+            GPU_TEXTURE_WRAP_PARAM wrapV = pass.dualTex ? GPU_REPEAT : WrapMode(RwTextureGetAddressingV(pass.envTexture));
+            u32 param = ComputeTexParam(data->baseParam, filt, filt, mipFilt, wrapU, wrapV);
             if (!c.passTextureValid || texture != c.passTexture || param != c.passTextureParam) {
                 if (c.direct.active) {
                     c.boundUnits |= (u8)BIT(2);
@@ -2510,8 +2635,9 @@ void ApplyPass(RenderContext &c, bool lit, bool hasLocals)
         SetPassFloat4(c, worldUniforms.envW, c.uniformCache.envW, c.uniformCache.envWValid, pass.envW);
         // ApplyCombiner rebuilds on a fog change
         if (!c.passStages || !c.lastEnvColorValid || c.lastEnvColor[0] != pass.blend ||
-            c.lastEnvColor[1] != pass.coefficient || c.passDiffuseEnv != pass.diffuseEnv || c.passFog != c.native.fog ||
-            c.passFogColor != c.native.fogColor) {
+            c.lastEnvColor[1] != pass.coefficient || c.passDiffuseEnv != pass.diffuseEnv ||
+            c.passDualTex != pass.dualTex || (pass.dualTex && c.passDualOpaqueTex != c.native.opaqueTex) ||
+            c.passFog != c.native.fog || c.passFogColor != c.native.fogColor) {
             SetPassStages(c, pass);
             c.lastEnvColor[0] = pass.blend;
             c.lastEnvColor[1] = pass.coefficient;
@@ -2575,8 +2701,9 @@ void ApplyPass(RenderContext &c, bool lit, bool hasLocals)
             c.worldUniformsCached = true;
         }
     }
-    bool envNormal = envMap && pass.envNormal;
-    SetPassBools(c, envMap, envNormal, (envNormal || specular) && !hasLocals, specular);
+    bool envNormal = envMap && (pass.envNormal || pass.dualTex);
+    bool cameraNormal = ((envMap && pass.envNormal) || specular) && !hasLocals;
+    SetPassBools(c, envMap, envNormal, cameraNormal, specular);
     c.passUniforms = true;
 }
 
@@ -2836,6 +2963,22 @@ void CloseCopies()
     memset(&copies, 0, sizeof(copies));
 }
 
+bool CommandPartsForFrame()
+{
+    if (parts.overridden)
+        return parts.enabled;
+    if (!parts.enabled)
+        return false;
+    static bool checked = false;
+    static bool oldHardware = false;
+    if (!checked) {
+        bool new3ds = false;
+        oldHardware = R_FAILED(APT_CheckNew3DS(&new3ds)) || !new3ds;
+        checked = true;
+    }
+    return !oldHardware;
+}
+
 // Initialize direct rendering mode and clear GPU shadow caches at frame start:
 // - shadow caches must reset every frame because APT suspend/restore loses GPU state
 void BeginDirectFrame(RenderContext &c)
@@ -2845,6 +2988,7 @@ void BeginDirectFrame(RenderContext &c)
         c.direct.refused = true;
         PortDiagFailure("direct draws", "citro3d context layout", 0);
     }
+    const bool frameParts = CommandPartsForFrame();
 #ifdef GTASA_3DS_TEST_HARNESS
     if (compare.pending)
         LogCompareHash(c);
@@ -2854,11 +2998,11 @@ void BeginDirectFrame(RenderContext &c)
     bool worldCompare = compare.set && !compareIm2D && !compareParts;
     c.direct.frame = (worldCompare ? compare.direct : c.direct.enabled) && !c.direct.refused;
     im2dBuffer = compare.set && compareIm2D ? compare.direct : im2dEnabled;
-    parts.frame = compare.set && compareParts ? compare.direct : parts.enabled;
+    parts.frame = compare.set && compareParts ? compare.direct : frameParts;
 #else
     c.direct.frame = c.direct.enabled && !c.direct.refused;
     im2dBuffer = im2dEnabled;
-    parts.frame = parts.enabled;
+    parts.frame = frameParts;
 #endif
     parts.count = 0;
     parts.tailFrame = parts.tail;
@@ -2876,6 +3020,7 @@ void BeginDirectFrame(RenderContext &c)
     c.direct.stageValid = 0;
     c.direct.bufferValid = false;
     c.direct.lost = false;
+    texParamBilinearMip = PortVfxGetBilinearMip() ? 1u : 0u;
 }
 
 void InitPedLightEnv()
@@ -2908,6 +3053,7 @@ void UnbindPedLightEnv(RenderContext &c)
     c.native.fixedValid = false;
     c.native.pedCombinerValid = false;
     c.passStages = false;
+    c.passDualTex = false;
 }
 
 void InvalidateNativeState(RenderContext &c)
@@ -2958,8 +3104,8 @@ void SetIm2DAttributes()
 {
     C3D_AttrInfo *attributes = C3D_GetAttrInfo();
     AttrInfo_Init(attributes);
-    AttrInfo_AddLoader(attributes, 0, GPU_FLOAT, 4);
-    AttrInfo_AddLoader(attributes, 1, GPU_FLOAT, 4);
+    AttrInfo_AddLoader(attributes, 0, GPU_FLOAT, 3);
+    AttrInfo_AddLoader(attributes, 1, GPU_UNSIGNED_BYTE, 4);
     AttrInfo_AddLoader(attributes, 2, GPU_FLOAT, 2);
 }
 
@@ -3125,8 +3271,10 @@ void UpdateIm2DProjection(RenderContext &c)
 void RecordHardwareScissorReset(RenderContext &c)
 {
     c.native.scissorMode = SCISSOR_OFF;
-    c.native.scissorWidth = 0;
-    c.native.scissorHeight = 0;
+    c.native.scissorLeft = 0;
+    c.native.scissorTop = 0;
+    c.native.scissorRight = 0;
+    c.native.scissorBottom = 0;
     c.native.scissorValid = true;
 }
 
@@ -3145,18 +3293,32 @@ void ApplyScissor(RenderContext &c, bool squeezed)
         else
             C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
         c.native.scissorMode = mode;
-        c.native.scissorWidth = 0;
-        c.native.scissorHeight = 0;
+        c.native.scissorLeft = 0;
+        c.native.scissorTop = 0;
+        c.native.scissorRight = 0;
+        c.native.scissorBottom = 0;
         c.native.scissorValid = true;
         return;
     }
     int mode = SCISSOR_OFF;
-    int width = 0;
-    int height = 0;
-    if (c.view.offscreenTarget && c.view.offscreenWidth > 2 && c.view.offscreenHeight > 2) {
-        mode = SCISSOR_OFFSCREEN_BORDER;
-        width = c.view.offscreenWidth;
-        height = c.view.offscreenHeight;
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    if (c.view.offscreenTarget) {
+        if (c.view.offscreenTileActive) {
+            mode = SCISSOR_OFFSCREEN_BORDER;
+            left = c.view.offscreenScissorLeft;
+            top = c.view.offscreenScissorTop;
+            right = c.view.offscreenScissorRight;
+            bottom = c.view.offscreenScissorBottom;
+        } else if (c.view.offscreenWidth > 2 && c.view.offscreenHeight > 2) {
+            mode = SCISSOR_OFFSCREEN_BORDER;
+            left = 1;
+            top = 1;
+            right = c.view.offscreenWidth - 1;
+            bottom = c.view.offscreenHeight - 1;
+        }
 #ifdef GTASA_3DS_TEST_HARNESS
     } else if (squeezed && gpuCost.viewSide >= 1000) {
 #else
@@ -3165,12 +3327,14 @@ void ApplyScissor(RenderContext &c, bool squeezed)
         mode = SCISSOR_SQUEEZED;
     }
     if (c.native.scissorValid && c.native.scissorMode == mode &&
-        (mode != SCISSOR_OFFSCREEN_BORDER || (c.native.scissorWidth == width && c.native.scissorHeight == height)))
+        (mode != SCISSOR_OFFSCREEN_BORDER ||
+         (c.native.scissorLeft == left && c.native.scissorTop == top && c.native.scissorRight == right &&
+          c.native.scissorBottom == bottom)))
         return;
     if (c.direct.active)
         ExitDirect(c);
     if (mode == SCISSOR_OFFSCREEN_BORDER)
-        C3D_SetScissor(GPU_SCISSOR_NORMAL, 1, 1, (u32)(width - 1), (u32)(height - 1));
+        C3D_SetScissor(GPU_SCISSOR_NORMAL, (u32)left, (u32)top, (u32)right, (u32)bottom);
     else if (mode == SCISSOR_SQUEEZED) {
         u32 sLeft = 0, sTop = 0, sRight = 0, sBottom = 0;
         PortTop2DScissorSqueezedBounds(activeTop2DMode, &sLeft, &sTop, &sRight, &sBottom);
@@ -3178,8 +3342,10 @@ void ApplyScissor(RenderContext &c, bool squeezed)
     } else
         C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
     c.native.scissorMode = mode;
-    c.native.scissorWidth = width;
-    c.native.scissorHeight = height;
+    c.native.scissorLeft = left;
+    c.native.scissorTop = top;
+    c.native.scissorRight = right;
+    c.native.scissorBottom = bottom;
     c.native.scissorValid = true;
 }
 
@@ -3199,8 +3365,8 @@ void UpdateIm2DDepthParams(RenderContext &c)
     C3D_FVec value;
     if (!bottomPassActive && !c.view.offscreenTarget && c.view.valid && c.view.nearPlane > 0.0f &&
         c.view.farPlane > c.view.nearPlane) {
-        float invNear = 1.0f / c.view.nearPlane;
-        float invFar = 1.0f / c.view.farPlane;
+        const float invNear = c.view.invNearPlane;
+        const float invFar = c.view.invFarPlane;
         value.x = invNear;
         value.y = -(invNear - invFar);
         value.z = 0.005f;
@@ -3226,6 +3392,28 @@ void UpdateIm2DDepthParams(RenderContext &c)
 // - attribute layouts differ per program
 void UseProgram(RenderContext &c, ShaderProgram program)
 {
+    if (program == PROGRAM_IM2D && c.activeProgram == PROGRAM_IM2D) {
+        const bool offscreen = c.view.offscreenTarget != NULL;
+        const bool frontend = !bottomPassActive && !offscreen && PortHudFrontendActive();
+        const int hudLayout = (!bottomPassActive && !offscreen) ? PortHudLayoutMode() : 0;
+        const bool infinity = !bottomPassActive && !offscreen && c.infinityDepth;
+        if (c.uniformCache.im2dFastValid && c.projectionProgram == PROGRAM_IM2D && c.native.scissorValid &&
+            c.uniformCache.im2dDepthValid && c.uniformCache.im2dFastBottom == bottomPassActive &&
+            c.uniformCache.im2dFastOffscreen == offscreen && c.uniformCache.im2dFastFrontend == frontend &&
+            c.uniformCache.im2dFastHudLayout == hudLayout && c.uniformCache.im2dFastInfinity == infinity)
+            return;
+        UpdateIm2DProjection(c);
+        ApplyScissor(c, !bottomPassActive && !offscreen &&
+                            (im2dProjectionLeft < 0.0f || im2dProjectionRight > DISPLAY_WIDTH));
+        UpdateIm2DDepthParams(c);
+        c.uniformCache.im2dFastBottom = bottomPassActive;
+        c.uniformCache.im2dFastOffscreen = offscreen;
+        c.uniformCache.im2dFastFrontend = frontend;
+        c.uniformCache.im2dFastHudLayout = hudLayout;
+        c.uniformCache.im2dFastInfinity = infinity;
+        c.uniformCache.im2dFastValid = true;
+        return;
+    }
     if (program == PROGRAM_IM2D) {
         UpdateIm2DProjection(c);
         ApplyScissor(c, !bottomPassActive && !c.view.offscreenTarget &&
@@ -3233,11 +3421,8 @@ void UseProgram(RenderContext &c, ShaderProgram program)
     } else {
         ApplyScissor(c, false);
     }
-    if (program == c.activeProgram) {
-        if (program == PROGRAM_IM2D)
-            UpdateIm2DDepthParams(c);
+    if (program == c.activeProgram)
         return;
-    }
     if (c.main)
         FarBreak(FAR_BREAK_PROGRAM);
     // Return GPU control to citro3d before switching shader programs
@@ -3298,8 +3483,16 @@ void UseProgram(RenderContext &c, ShaderProgram program)
         if (c.main)
             PortCountersUniforms(4);
     }
-    if (program == PROGRAM_IM2D)
+    if (program == PROGRAM_IM2D) {
         UpdateIm2DDepthParams(c);
+        const bool offscreen = c.view.offscreenTarget != NULL;
+        c.uniformCache.im2dFastBottom = bottomPassActive;
+        c.uniformCache.im2dFastOffscreen = offscreen;
+        c.uniformCache.im2dFastFrontend = !bottomPassActive && !offscreen && PortHudFrontendActive();
+        c.uniformCache.im2dFastHudLayout = (!bottomPassActive && !offscreen) ? PortHudLayoutMode() : 0;
+        c.uniformCache.im2dFastInfinity = !bottomPassActive && !offscreen && c.infinityDepth;
+        c.uniformCache.im2dFastValid = true;
+    }
 }
 
 // Bind a texture, never NULL
@@ -3326,28 +3519,44 @@ void ResolveTexture(const DrawTexture &source, ResolvedTexture &resolved)
         resolved.allocated = true;
         resolved.opaqueTex = data->cameraCopy && !data->alpha;
         resolved.alphaOnly = data->alphaOnly;
-        bool linear = source.filter == rwFILTERLINEAR || source.filter == rwFILTERMIPLINEAR ||
-                      source.filter == rwFILTERLINEARMIPLINEAR;
-        bool mipLinear =
-            data->levels > 1 && (source.filter == rwFILTERLINEARMIPNEAREST || source.filter == rwFILTERLINEARMIPLINEAR);
-        GPU_TEXTURE_FILTER_PARAM filt = linear ? GPU_LINEAR : GPU_NEAREST;
-        GPU_TEXTURE_FILTER_PARAM mipFilt = mipLinear ? GPU_LINEAR : GPU_NEAREST;
-        GPU_TEXTURE_WRAP_PARAM wrapS = data->cameraCopy ? WrapMode(source.addressV) : WrapMode(source.addressU);
-        GPU_TEXTURE_WRAP_PARAM wrapT = data->cameraCopy ? WrapMode(source.addressU) : WrapMode(source.addressV);
-        if (data->nearestOnly) {
-            filt = GPU_NEAREST;
-            mipFilt = GPU_NEAREST;
-            wrapS = GPU_CLAMP_TO_EDGE;
-            wrapT = GPU_CLAMP_TO_EDGE;
-        } else if (data->alphaOnly) {
-            if (data->levels > 1 && linear)
-                mipFilt = GPU_LINEAR;
-            wrapS = GPU_CLAMP_TO_EDGE;
-            wrapT = GPU_CLAMP_TO_EDGE;
+        const u32 key = ((u32)source.filter & 0xFu) | (((u32)source.addressU & 0xFu) << 4) |
+                        (((u32)source.addressV & 0xFu) << 8) | ((data->levels > 1 ? 1u : 0u) << 12) |
+                        ((data->cameraCopy ? 1u : 0u) << 13) | ((data->nearestOnly ? 1u : 0u) << 14) |
+                        ((data->alphaOnly ? 1u : 0u) << 15) | ((texParamBilinearMip & 1u) << 16);
+        const unsigned slot = ((u32)((uintptr_t)data >> 6) ^ ((u32)(uintptr_t)data >> 14)) & TEX_PARAM_CACHE_MASK;
+        TexParamCacheEntry &entry = texParamCache[slot];
+        u32 param;
+        if (entry.data == data && entry.baseParam == data->baseParam && entry.key == key) {
+            param = entry.param;
+        } else {
+            bool linear = source.filter == rwFILTERLINEAR || source.filter == rwFILTERMIPLINEAR ||
+                          source.filter == rwFILTERLINEARMIPLINEAR;
+            bool mipLinear = !texParamBilinearMip && data->levels > 1 &&
+                             (source.filter == rwFILTERLINEARMIPNEAREST || source.filter == rwFILTERLINEARMIPLINEAR);
+            GPU_TEXTURE_FILTER_PARAM filt = linear ? GPU_LINEAR : GPU_NEAREST;
+            GPU_TEXTURE_FILTER_PARAM mipFilt = mipLinear ? GPU_LINEAR : GPU_NEAREST;
+            GPU_TEXTURE_WRAP_PARAM wrapS = data->cameraCopy ? WrapMode(source.addressV) : WrapMode(source.addressU);
+            GPU_TEXTURE_WRAP_PARAM wrapT = data->cameraCopy ? WrapMode(source.addressU) : WrapMode(source.addressV);
+            if (data->nearestOnly) {
+                filt = GPU_NEAREST;
+                mipFilt = GPU_NEAREST;
+                wrapS = GPU_CLAMP_TO_EDGE;
+                wrapT = GPU_CLAMP_TO_EDGE;
+            } else if (data->alphaOnly) {
+                if (data->levels > 1 && linear)
+                    mipFilt = GPU_LINEAR;
+                wrapS = GPU_CLAMP_TO_EDGE;
+                wrapT = GPU_CLAMP_TO_EDGE;
+            }
+            param = ComputeTexParam(data->baseParam, filt, filt, mipFilt, wrapS, wrapT);
+            entry.data = data;
+            entry.baseParam = data->baseParam;
+            entry.key = key;
+            entry.param = param;
         }
         resolved.border = tex->border;
         resolved.dim = tex->dim;
-        resolved.param = ComputeTexParam(data->baseParam, filt, filt, mipFilt, wrapS, wrapT);
+        resolved.param = param;
         resolved.lodParam = tex->lodParam;
         resolved.fmt = (u8)(tex->fmt & 0xF);
         resolved.address = data->physAddress ? data->physAddress : osConvertVirtToPhys(tex->data);
@@ -3390,12 +3599,15 @@ void ApplyViewSide()
     C3D_SetViewport((topTargetWidth - width) / 2, (topTargetHeight - height) / 2, width, height);
     // Record that C3D_SetViewport cleared the hardware scissor register
     RecordHardwareScissorReset(mainContext);
+    mainContext.uniformCache.im2dFastValid = false;
 }
 
 // Draw diagnostic full-screen blended quads to measure alpha-blending fill cost
 void DrawFillScreens(RenderContext &c)
 {
     static const float corners[6][2] = {{0, 0}, {400, 0}, {0, 240}, {400, 0}, {400, 240}, {0, 240}};
+    if (gpuCost.fillScreens > 0)
+        EnsureTopTargetBound();
     if (gpuCost.fillScreens <= 0 || !frameActive)
         return;
     ExitDirect(c);
@@ -3515,9 +3727,14 @@ RwBool SubmitIndexed(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex 
         return FALSE;
     if (!PortIm2DSupportedPrimitive(type))
         return FALSE;
-    for (RwInt32 i = 0; i < numIndices; i++)
-        if (indices[i] >= numVertices)
-            return FALSE;
+    RwUInt32 maxIndex = 0;
+    for (RwInt32 i = 0; i < numIndices; i++) {
+        const RwUInt32 idx = indices[i];
+        if (idx > maxIndex)
+            maxIndex = idx;
+    }
+    if (maxIndex >= (RwUInt32)numVertices)
+        return FALSE;
     if (c.view.offscreen) {
         c.frameStats.offscreen++;
         return TRUE;
@@ -3531,24 +3748,30 @@ RwBool SubmitIndexed(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex 
     if (expanded && submitted <= 0)
         return TRUE;
     GPU_Primitive_t gpuType = expanded ? GPU_TRIANGLES : PrimitiveType(type);
+    RasterData *stateData = GetRasterData(c.state.texture);
     // Coalesced filter quads share one composite pass, so subsequent merged quads subtract duplicate fill
     bool filterPending = c.colourFilter.pending;
-    if (DeferColourFilter(c, type, vertices, numVertices, indices, numIndices)) {
+    if (DeferColourFilter(c, type, vertices, numVertices, indices, numIndices, stateData)) {
         if (filterPending)
             PortFxClassFill(FxClass(), -filterScreens);
         return TRUE;
     }
     FlushColourFilter(c);
     ExitDirect(c);
+    if (bottomLeftBound)
+        EnsureTopTargetBound();
     if (!ReserveCommands(c, submitted))
         return FALSE;
-    if (SkipCameraTexture(c, c.state.texture))
+    if (SkipCameraTextureWithData(c, c.state.texture, stateData))
         return TRUE;
     UseProgram(c, PROGRAM_IM2D);
     DrawTexture texture;
-    StateTexture(c, texture);
+    texture.data = stateData;
+    texture.filter = c.state.filter;
+    texture.addressU = c.state.addressU;
+    texture.addressV = c.state.addressV;
     ApplyRenderState(c, texture, false);
-    DrawIm2D(c, type, vertices, indices, numIndices);
+    DrawIm2D(c, type, vertices, indices, numVertices, numIndices, CameraCopyLayoutData(stateData));
     if (c.main)
         PortCountersDraw(gpuType, (unsigned)submitted, (unsigned)submitted, true);
     NoteDraw(c, gpuType, (u32)submitted, c.state.texture);
@@ -3576,21 +3799,55 @@ RwBool SubmitPrimitive(RenderContext &c, RwPrimitiveType type, RwIm2DVertex *ver
     if (expanded && submitted <= 0)
         return TRUE;
     GPU_Primitive_t gpuType = expanded ? GPU_TRIANGLES : PrimitiveType(type);
+    RasterData *stateData = GetRasterData(c.state.texture);
     FlushColourFilter(c);
     ExitDirect(c);
+    if (bottomLeftBound)
+        EnsureTopTargetBound();
     if (!ReserveCommands(c, submitted))
         return FALSE;
-    if (SkipCameraTexture(c, c.state.texture))
+    if (SkipCameraTextureWithData(c, c.state.texture, stateData))
         return TRUE;
     UseProgram(c, PROGRAM_IM2D);
     DrawTexture texture;
-    StateTexture(c, texture);
+    texture.data = stateData;
+    texture.filter = c.state.filter;
+    texture.addressU = c.state.addressU;
+    texture.addressV = c.state.addressV;
     ApplyRenderState(c, texture, false);
-    DrawIm2D(c, type, vertices, NULL, numVertices);
+    DrawIm2D(c, type, vertices, NULL, numVertices, numVertices, CameraCopyLayoutData(stateData));
     if (c.main)
         PortCountersDraw(gpuType, (unsigned)submitted, (unsigned)submitted, true);
     NoteDraw(c, gpuType, (u32)submitted, c.state.texture);
     return TRUE;
+}
+
+void ApplyProjectionZShift(const RwCamera *camera, float nearPlane, float farPlane, float d3dW2, float d3dW3,
+                           float &r2z, float &r2w)
+{
+    float zOutInf = RwIm2DGetNearScreenZ();
+    float zOutSup = RwIm2DGetFarScreenZ();
+    float zInInf = camera->projectionType == rwPARALLEL ? nearPlane : (nearPlane != 0.0f ? 1.0f / nearPlane : 0.0f);
+    float zInSup = camera->projectionType == rwPARALLEL ? farPlane : (farPlane != 0.0f ? 1.0f / farPlane : 0.0f);
+    float zDelta = (zOutSup - zOutInf) * 0.0001f;
+    zOutSup -= zDelta;
+    zOutInf += zDelta;
+    float zInWid = zInSup - zInInf;
+    if (fabsf(zInWid) > 1e-12f) {
+        float zScale = (zOutSup - zOutInf) / zInWid;
+        float baselineZShift = 0.5f * ((zOutSup + zOutInf) - (zScale * (zInSup + zInInf)));
+        float delta = camera->zShift - baselineZShift;
+        if (fabsf(delta) > 1e-4f) {
+            // Reversed depth (near 1, far 0): negative delta pushes farther
+            float bias = delta / 16777216.0f;
+            if (bias < -1e-3f)
+                bias = -1e-3f;
+            else if (bias > 1e-3f)
+                bias = 1e-3f;
+            r2z -= bias * d3dW2;
+            r2w -= bias * d3dW3;
+        }
+    }
 }
 
 // Camera view and projection, as D3D9 builds them
@@ -3666,31 +3923,7 @@ void SetupView(RenderContext &c, RwCamera *camera)
     projection.r[3].z = d3dW[2];
     projection.r[3].w = d3dW[3];
     // Apply camera zShift as a reversed-depth projection bias for overlapping LOD passes
-    {
-        float zOutInf = RwIm2DGetNearScreenZ();
-        float zOutSup = RwIm2DGetFarScreenZ();
-        float zInInf = camera->projectionType == rwPARALLEL ? nearPlane : (nearPlane != 0.0f ? 1.0f / nearPlane : 0.0f);
-        float zInSup = camera->projectionType == rwPARALLEL ? farPlane : (farPlane != 0.0f ? 1.0f / farPlane : 0.0f);
-        float zDelta = (zOutSup - zOutInf) * 0.0001f;
-        zOutSup -= zDelta;
-        zOutInf += zDelta;
-        float zInWid = zInSup - zInInf;
-        if (fabsf(zInWid) > 1e-12f) {
-            float zScale = (zOutSup - zOutInf) / zInWid;
-            float baselineZShift = 0.5f * ((zOutSup + zOutInf) - (zScale * (zInSup + zInInf)));
-            float delta = camera->zShift - baselineZShift;
-            if (fabsf(delta) > 1e-4f) {
-                // Reversed depth (near 1, far 0): negative delta pushes farther
-                float bias = delta / 16777216.0f;
-                if (bias < -1e-3f)
-                    bias = -1e-3f;
-                else if (bias > 1e-3f)
-                    bias = 1e-3f;
-                projection.r[2].z -= bias * d3dW[2];
-                projection.r[2].w -= bias * d3dW[3];
-            }
-        }
-    }
+    ApplyProjectionZShift(camera, nearPlane, farPlane, d3dW[2], d3dW[3], projection.r[2].z, projection.r[2].w);
     // Diagnostic clip override maps every vertex to (2, 2, 2, 1) to skip rasterization
     if (vpath.clip) {
         for (int row = 0; row < 4; row++) {
@@ -3713,6 +3946,8 @@ void SetupView(RenderContext &c, RwCamera *camera)
     c.view.fogOffset = -camera->fogPlane * c.view.fogScale;
     c.view.fogStart = camera->fogPlane;
     c.view.farPlane = farPlane;
+    c.view.invNearPlane = nearPlane > 0.0f ? 1.0f / nearPlane : 0.0f;
+    c.view.invFarPlane = farPlane > 0.0f ? 1.0f / farPlane : 0.0f;
     // Skip unbacked camera-texture views while allowing backed offscreen render targets to draw
     RwRaster *raster = RwCameraGetRaster(camera);
     c.view.offscreen = !c.view.offscreenTarget && raster && RwRasterGetType(raster) == rwRASTERTYPECAMERATEXTURE;
@@ -3755,6 +3990,7 @@ void SetupView(RenderContext &c, RwCamera *camera)
         c.projectionProgram = PROGRAM_NONE;
     }
     c.uniformCache.im2dDepthValid = false;
+    c.uniformCache.im2dFastValid = false;
     if (c.activeProgram == PROGRAM_IM2D)
         UpdateIm2DDepthParams(c);
 }
@@ -3763,24 +3999,46 @@ void SetupView(RenderContext &c, RwCamera *camera)
 void SetObjectMatrix(RenderContext &c, const float model[3][3], const float translation[3], const float posOffset[3],
                      const float posScale[3])
 {
-    if (c.objectValid && !memcmp(model, c.objectModel, sizeof(c.objectModel)) &&
-        !memcmp(translation, c.objectTranslation, sizeof(c.objectTranslation)) &&
+    if (c.objectValid && translation[0] == c.objectTranslation[0] && translation[1] == c.objectTranslation[1] &&
+        translation[2] == c.objectTranslation[2] && !memcmp(model, c.objectModel, sizeof(c.objectModel)) &&
         !memcmp(posOffset, c.objectPosOffset, sizeof(c.objectPosOffset)) &&
         !memcmp(posScale, c.objectPosScale, sizeof(c.objectPosScale)))
         return;
+    const bool unpacked = posScale[0] == 1.0f && posScale[1] == 1.0f && posScale[2] == 1.0f &&
+                          posOffset[0] == 0.0f && posOffset[1] == 0.0f && posOffset[2] == 0.0f;
+    const float (*effectiveModel)[3] = model;
+    const float *effectiveTranslation = translation;
     float scaledModel[3][3];
     float shiftedTranslation[3];
-    PortWorldComposeModel(model, translation, posOffset, posScale, scaledModel, shiftedTranslation);
-    for (int i = 0; i < 3; i++) {
-        c.objectModelView[i].x = c.view.rotation[i][0] * scaledModel[0][0] + c.view.rotation[i][1] * scaledModel[0][1] +
-                                 c.view.rotation[i][2] * scaledModel[0][2];
-        c.objectModelView[i].y = c.view.rotation[i][0] * scaledModel[1][0] + c.view.rotation[i][1] * scaledModel[1][1] +
-                                 c.view.rotation[i][2] * scaledModel[1][2];
-        c.objectModelView[i].z = c.view.rotation[i][0] * scaledModel[2][0] + c.view.rotation[i][1] * scaledModel[2][1] +
-                                 c.view.rotation[i][2] * scaledModel[2][2];
-        c.objectModelView[i].w = c.view.rotation[i][0] * shiftedTranslation[0] +
-                                 c.view.rotation[i][1] * shiftedTranslation[1] +
-                                 c.view.rotation[i][2] * shiftedTranslation[2];
+    if (!unpacked) {
+        PortWorldComposeModel(model, translation, posOffset, posScale, scaledModel, shiftedTranslation);
+        effectiveModel = scaledModel;
+        effectiveTranslation = shiftedTranslation;
+    }
+    if (unpacked && IsIdentity3x3(model)) {
+        for (int i = 0; i < 3; i++) {
+            c.objectModelView[i].x = c.view.rotation[i][0];
+            c.objectModelView[i].y = c.view.rotation[i][1];
+            c.objectModelView[i].z = c.view.rotation[i][2];
+            c.objectModelView[i].w = c.view.rotation[i][0] * effectiveTranslation[0] +
+                                     c.view.rotation[i][1] * effectiveTranslation[1] +
+                                     c.view.rotation[i][2] * effectiveTranslation[2];
+        }
+    } else {
+        for (int i = 0; i < 3; i++) {
+            c.objectModelView[i].x = c.view.rotation[i][0] * effectiveModel[0][0] +
+                                     c.view.rotation[i][1] * effectiveModel[0][1] +
+                                     c.view.rotation[i][2] * effectiveModel[0][2];
+            c.objectModelView[i].y = c.view.rotation[i][0] * effectiveModel[1][0] +
+                                     c.view.rotation[i][1] * effectiveModel[1][1] +
+                                     c.view.rotation[i][2] * effectiveModel[1][2];
+            c.objectModelView[i].z = c.view.rotation[i][0] * effectiveModel[2][0] +
+                                     c.view.rotation[i][1] * effectiveModel[2][1] +
+                                     c.view.rotation[i][2] * effectiveModel[2][2];
+            c.objectModelView[i].w = c.view.rotation[i][0] * effectiveTranslation[0] +
+                                     c.view.rotation[i][1] * effectiveTranslation[1] +
+                                     c.view.rotation[i][2] * effectiveTranslation[2];
+        }
     }
     memcpy(c.objectModel, model, sizeof(c.objectModel));
     memcpy(c.objectTranslation, translation, sizeof(c.objectTranslation));
@@ -3885,6 +4143,7 @@ int PartsQueueReserve()
 // - the first part starts citro3d's GX command queue running immediately
 void SendPart(RenderContext &c, gxCmdQueue_s *queue)
 {
+    PORT_RENDER_BEGIN(sendPart, PORT_RENDER_PART_TAIL);
     // Join any active async far-list job first so GPU order is preserved
     if (c.main)
         CollectFarList();
@@ -3918,6 +4177,7 @@ void SendPart(RenderContext &c, gxCmdQueue_s *queue)
     gxCmdQueueRun(queue);
     parts.count++;
     parts.nextDraws = c.frameStats.draws + PARTS_STEP_DRAWS;
+    PORT_RENDER_END(sendPart);
 }
 
 void SetWorldLights(RenderContext &c, const PortWorldLights *lights)
@@ -4084,6 +4344,16 @@ bool DefaultVertexPath()
 void PortRenderSetDirectDraws(bool enabled)
 {
     mainContext.direct.enabled = enabled;
+}
+
+void PortRenderSetMipFilter(bool bilinear)
+{
+    if (PortVfxGetBilinearMip() == bilinear)
+        return;
+    PortVfxSetBilinearMip(bilinear);
+    texParamBilinearMip = bilinear ? 1u : 0u;
+    mainContext.native.textureValid = false;
+    mainContext.passTextureValid = false;
 }
 
 // Must be called before InitializeGraphics because shader selection occurs once at startup
@@ -4307,7 +4577,21 @@ void PortRenderCompareFrame(int label, bool directPath)
 void PortRenderSetCommandParts(bool enabled)
 {
     parts.enabled = enabled;
+    parts.overridden = false;
 }
+
+#ifdef GTASA_3DS_TEST_HARNESS
+void PortRenderOverrideCommandParts(int mode)
+{
+    if (mode < 0) {
+        parts.overridden = false;
+        parts.enabled = true;
+    } else {
+        parts.overridden = true;
+        parts.enabled = mode != 0;
+    }
+}
+#endif
 
 void PortRenderSetCommandChecksum(bool enabled)
 {
@@ -4376,6 +4660,63 @@ bool PortRenderWorldReady()
     if (frameActive && mainContext.view.offscreen)
         mainContext.frameStats.offscreen++;
     return frameActive && mainContext.view.valid;
+}
+
+void PortRenderUpdateCameraZShift(RwCamera *camera)
+{
+    if (!camera || !frameActive || !mainContext.view.valid || vpath.clip)
+        return;
+    RenderContext &c = mainContext;
+    const float nearPlane = camera->nearPlane;
+    const float farPlane = camera->farPlane;
+    const float range = farPlane - nearPlane;
+    float d3dZ2 = 0.0f;
+    float d3dW2 = 0.0f;
+    float d3dW3 = 0.0f;
+    if (camera->projectionType == rwPARALLEL) {
+        d3dZ2 = 1.0f / range;
+        d3dW3 = 1.0f;
+    } else {
+        d3dZ2 = farPlane / range;
+        d3dW2 = 1.0f;
+    }
+    const float d3dZ3 = -d3dZ2 * nearPlane;
+    float r2z = d3dZ2 - d3dW2;
+    float r2w = d3dZ3 - d3dW3;
+    ApplyProjectionZShift(camera, nearPlane, farPlane, d3dW2, d3dW3, r2z, r2w);
+    C3D_Mtx &projection = c.view.projection[0];
+    if (projection.r[2].z == r2z && projection.r[2].w == r2w)
+        return;
+    projection.r[2].z = r2z;
+    projection.r[2].w = r2w;
+    c.view.projection[1].r[2].z = r2z;
+    c.view.projection[1].r[2].w = r2w;
+    c.objectMvpUploaded = false;
+    if (c.activeProgram == PROGRAM_WORLD || c.activeProgram == PROGRAM_GRASS || c.activeProgram == PROGRAM_PED ||
+        IsSkinProgram(c.activeProgram)) {
+        if (c.main && farVerify.recording) {
+            FarProjectionRecord projRec;
+            projRec.projection = c.view.projection[0];
+            projRec.fogScale = c.view.fogScale;
+            projRec.fogOffset = c.view.fogOffset;
+            FarAppend(FAR_RECORD_PROJECTION, projRec);
+            if (farVerify.listActive && farVerify.recording) {
+                c.projectionProgram = PROGRAM_WORLD;
+                farVerify.projectionDirty = true;
+            } else {
+                SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
+                c.projectionProgram = PROGRAM_WORLD;
+                PortCountersUniforms(4);
+            }
+        } else {
+            SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
+            c.projectionProgram = PROGRAM_WORLD;
+            if (c.main)
+                PortCountersUniforms(4);
+        }
+    } else if (c.projectionProgram == PROGRAM_WORLD) {
+        c.projectionProgram = PROGRAM_NONE;
+    }
 }
 
 void PortRenderSetObjectPacked(const RwMatrix *ltm, const float posOffset[3], const float posScale[3])
@@ -4582,6 +4923,94 @@ void PortRenderEndPasses()
     // Keep pass TEV stages and unit 2 bound until the next draw updates them
 }
 
+void PortRenderSetOffscreenTile(RwCamera *camera, int x, int y, int width, int height)
+{
+    if (!frameActive || !mainContext.view.offscreenTarget || width <= 0 || height <= 0)
+        return;
+    ExitDirect(mainContext);
+    C3D_SetViewport((u32)x, (u32)y, (u32)width, (u32)height);
+    RecordHardwareScissorReset(mainContext);
+    mainContext.view.offscreenTileActive = true;
+    if (width > 2 && height > 2) {
+        mainContext.view.offscreenScissorLeft = x + 1;
+        mainContext.view.offscreenScissorTop = y + 1;
+        mainContext.view.offscreenScissorRight = x + width - 1;
+        mainContext.view.offscreenScissorBottom = y + height - 1;
+    } else {
+        mainContext.view.offscreenScissorLeft = x;
+        mainContext.view.offscreenScissorTop = y;
+        mainContext.view.offscreenScissorRight = x + width;
+        mainContext.view.offscreenScissorBottom = y + height;
+    }
+    mainContext.native.scissorValid = false;
+    mainContext.uniformCache.im2dFastValid = false;
+    ApplyScissor(mainContext, false);
+    if (camera)
+        SetupView(mainContext, camera);
+    InvalidateSkinCache();
+}
+
+void PortRenderSetOffscreenScissor(int left, int top, int right, int bottom)
+{
+    if (!frameActive || !mainContext.view.offscreenTarget)
+        return;
+    ExitDirect(mainContext);
+    mainContext.view.offscreenTileActive = true;
+    mainContext.view.offscreenScissorLeft = left;
+    mainContext.view.offscreenScissorTop = top;
+    mainContext.view.offscreenScissorRight = right;
+    mainContext.view.offscreenScissorBottom = bottom;
+    mainContext.native.scissorValid = false;
+    mainContext.uniformCache.im2dFastValid = false;
+    ApplyScissor(mainContext, false);
+}
+
+void PortRenderClearOffscreenTile()
+{
+    mainContext.view.offscreenTileActive = false;
+    mainContext.native.scissorValid = false;
+    mainContext.uniformCache.im2dFastValid = false;
+    if (frameActive && mainContext.view.offscreenTarget && mainContext.view.offscreenWidth > 0 &&
+        mainContext.view.offscreenHeight > 0) {
+        ExitDirect(mainContext);
+        C3D_SetViewport(0, 0, (u32)mainContext.view.offscreenWidth, (u32)mainContext.view.offscreenHeight);
+        RecordHardwareScissorReset(mainContext);
+        ApplyScissor(mainContext, false);
+    }
+}
+
+bool PortRenderIsOffscreenPass()
+{
+    return mainContext.view.offscreenTarget != NULL;
+}
+
+void PortRenderBeginWaterDualLayer(RwTexture *waterTexture, float secondScale, float shiftSecondU, float shiftSecondV)
+{
+    static PortRenderPass waterPass;
+    if (!waterTexture || !RwTextureGetRaster(waterTexture)) {
+        PortRenderEndPasses();
+        return;
+    }
+    float offU = 0.0f;
+    float offV = 0.0f;
+    Port3dsWaterSecondLayerUvOffset(mainContext.view.origin.x, mainContext.view.origin.y, secondScale, shiftSecondU,
+                                    shiftSecondV, &offU, &offV);
+    memset(&waterPass, 0, sizeof(waterPass));
+    waterPass.envTexture = waterTexture;
+    waterPass.dualTex = true;
+    waterPass.envU[0] = secondScale;
+    waterPass.envU[3] = offU;
+    waterPass.envV[1] = secondScale;
+    waterPass.envV[3] = offV;
+    waterPass.envW[3] = 1.0f;
+    PortRenderSetPass(&waterPass);
+}
+
+void PortRenderEndWaterDualLayer()
+{
+    PortRenderEndPasses();
+}
+
 // The shared eye-aware draw helper
 // - pipelines prepare transform, lights and material
 // - one indexed buffered draw per eye
@@ -4590,6 +5019,10 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
     // Capture parts.count before FlushColourFilter and UseProgram in case a break splits
     unsigned partsBefore = parts.count;
     FlushColourFilter(mainContext);
+    if (bottomLeftBound) {
+        ExitDirect(mainContext);
+        EnsureTopTargetBound();
+    }
     bool timing = mainContext.main && PortCountersTiming();
     unsigned long long stage = timing ? PortCountersNow() : 0;
     u32 commandStart = PortGpuWords(mainContext.writer);
@@ -4603,7 +5036,8 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
     }
     RwRaster *sampled = mesh.stateTexture ? mainContext.state.texture
                                            : mesh.texture ? RwTextureGetRaster(mesh.texture) : NULL;
-    if (SkipCameraTexture(mainContext, sampled))
+    RasterData *sampledData = GetRasterData(sampled);
+    if (SkipCameraTextureWithData(mainContext, sampled, sampledData))
         return false;
     if ((RENDER_DEBUG == 6 && mesh.drawClass != PORT_DRAW_IM3D) ||
         (RENDER_DEBUG == 7 && mesh.drawClass != PORT_DRAW_BUILDING && mesh.drawClass != PORT_DRAW_BUILDING_DN) ||
@@ -4629,11 +5063,12 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
     }
 
     DrawTexture texture;
+    texture.data = sampledData;
     if (mesh.stateTexture) {
-        StateTexture(mainContext, texture);
+        texture.filter = mainContext.state.filter;
+        texture.addressU = mainContext.state.addressU;
+        texture.addressV = mainContext.state.addressV;
     } else {
-        RwRaster *raster = mesh.texture ? RwTextureGetRaster(mesh.texture) : NULL;
-        texture.data = GetRasterData(raster);
         texture.filter = mesh.texture ? RwTextureGetFilterMode(mesh.texture) : rwFILTERLINEAR;
         texture.addressU = mesh.texture ? RwTextureGetAddressingU(mesh.texture) : rwTEXTUREADDRESSWRAP;
         texture.addressV = mesh.texture ? RwTextureGetAddressingV(mesh.texture) : rwTEXTUREADDRESSWRAP;
@@ -4732,7 +5167,8 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
     bool lit = !offscreenShadow && mesh.lit && mainContext.lightsLit;
     bool drawDirectionals = lit && mesh.directionals && mainContext.lightsDirectional;
     bool drawLocals = lit && mesh.directionals && mainContext.lightsLocal;
-    bool passMayUseCameraNormal = !offscreenShadow && !pedFrag && mainContext.renderPassSet;
+    bool passMayUseCameraNormal =
+        !offscreenShadow && !pedFrag && mainContext.renderPassSet && !mainContext.renderPass->dualTex;
     bool useMvp = CanUseWorldMvp(mainContext, grass, pedFrag, drawLocals, passMayUseCameraNormal, mesh.rows);
     SetBoolUniforms(mainContext, lit, drawDirectionals,
                     !offscreenShadow && mainContext.dayNightBalance >= 0.0f,
@@ -4930,6 +5366,10 @@ void PortRenderSetSkinLights(const PortWorldLights *lights)
 bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
 {
     FlushColourFilter(mainContext);
+    if (bottomLeftBound) {
+        ExitDirect(mainContext);
+        EnsureTopTargetBound();
+    }
     bool timing = mainContext.main && PortCountersTiming();
     unsigned long long stage = timing ? PortCountersNow() : 0;
     u32 commandStart = PortGpuWords(mainContext.writer);
@@ -4942,7 +5382,8 @@ bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
         return false;
     }
     RwRaster *sampled = mesh.texture ? RwTextureGetRaster(mesh.texture) : NULL;
-    if (SkipCameraTexture(mainContext, sampled))
+    RasterData *sampledData = GetRasterData(sampled);
+    if (SkipCameraTextureWithData(mainContext, sampled, sampledData))
         return false;
     if ((RENDER_DEBUG == 6 && mesh.drawClass != PORT_DRAW_IM3D) ||
         (RENDER_DEBUG == 7 && mesh.drawClass != PORT_DRAW_BUILDING && mesh.drawClass != PORT_DRAW_BUILDING_DN) ||
@@ -4959,7 +5400,7 @@ bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
     ExitDirect(mainContext);
 
     DrawTexture texture;
-    texture.data = GetRasterData(sampled);
+    texture.data = sampledData;
     texture.filter = mesh.texture ? RwTextureGetFilterMode(mesh.texture) : rwFILTERLINEAR;
     texture.addressU = mesh.texture ? RwTextureGetAddressingU(mesh.texture) : rwTEXTUREADDRESSWRAP;
     texture.addressV = mesh.texture ? RwTextureGetAddressingV(mesh.texture) : rwTEXTUREADDRESSWRAP;

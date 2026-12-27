@@ -92,6 +92,9 @@ CAESound::CAESound(Int16 BankSlotID, Int16 SoundID, CAEAudioEntity *pAudioEntity
     m_fHeadroom = 0.0f;
 
     m_nLength = -1;
+#ifdef PLATFORM_3DS
+    m_CachedRelPosFrame = 0xFFFFFFFFu;
+#endif
 }
 
 CAESound::CAESound(CAESound &CS)
@@ -124,6 +127,10 @@ CAESound::CAESound(CAESound &CS)
     m_bRequestedStopped = CS.m_bRequestedStopped;
     m_fHeadroom = CS.m_fHeadroom;
     m_nLength = CS.m_nLength;
+#ifdef PLATFORM_3DS
+    m_CachedRelPos = CS.m_CachedRelPos;
+    m_CachedRelPosFrame = CS.m_CachedRelPosFrame;
+#endif
 
     m_pPhysicalEntity = NULL;
 
@@ -175,6 +182,10 @@ CAESound &CAESound::operator=(CAESound &CS)
     m_bRequestedStopped = CS.m_bRequestedStopped;
     m_fHeadroom = CS.m_fHeadroom;
     m_nLength = CS.m_nLength;
+#ifdef PLATFORM_3DS
+    m_CachedRelPos = CS.m_CachedRelPos;
+    m_CachedRelPosFrame = CS.m_CachedRelPosFrame;
+#endif
 
     m_pPhysicalEntity = NULL;
 
@@ -209,6 +220,9 @@ void CAESound::Initialise(Int16 BankSlotID, Int16 SoundID, CAEAudioEntity *pAudi
 
     m_PositionLastFrame = CVector(0.0f, 0.0f, 0.0f);
     m_FramePositionLastUpdated = 0;
+#ifdef PLATFORM_3DS
+    m_CachedRelPosFrame = 0xFFFFFFFFu;
+#endif
     SetPosition(Position);
 
     m_Doppler = Doppler;
@@ -237,6 +251,9 @@ void CAESound::NewVPSLentry()
     SetRequestedStopped(FALSE);
     SetAudioHardwareAware(FALSE);
     m_nPlayTimeFraction = 0;
+#ifdef PLATFORM_3DS
+    m_CachedRelPosFrame = 0xFFFFFFFFu;
+#endif
 
     m_fHeadroom = AEAudioHardware.GetSoundHeadroom(m_SoundID, m_BankSlotID);
 
@@ -342,6 +359,9 @@ void CAESound::SetPosition(CVector position)
 
         m_FramePositionLastUpdated = CTimer::m_FrameCounter;
         m_TimeLastPositionUpdated = m_TimePositionUpdated = TimeNow;
+#ifdef PLATFORM_3DS
+        m_CachedRelPosFrame = 0xFFFFFFFFu;
+#endif
     }
     else if (CTimer::m_FrameCounter != m_FramePositionLastUpdated)
     {
@@ -369,9 +389,17 @@ void CAESound::SetPosition(CVector position)
 
         m_FramePositionLastUpdated = CTimer::m_FrameCounter;
         m_TimePositionUpdated = TimeNow;
+#ifdef PLATFORM_3DS
+        m_CachedRelPosFrame = 0xFFFFFFFFu;
+#endif
     }
     else
     {
+#ifdef PLATFORM_3DS
+        if (position == m_Position)
+            return;
+        m_CachedRelPosFrame = 0xFFFFFFFFu;
+#endif
         m_Position = position;
 
         m_fDistanceFromCamera = (position - TheCamera.GetPosition()).Magnitude();
@@ -546,11 +574,21 @@ void CAESound::CalculateVolume()
     }
     else
     {
+#ifdef PLATFORM_3DS
+        CAEAudioEnvironment::GetPositionRelativeToCamera(&RelativePosition, GetpPosition());
+        m_CachedRelPos = RelativePosition;
+        m_CachedRelPosFrame = CTimer::m_FrameCounter;
+        Distance = RelativePosition.Magnitude();
+        NormalisedDistance = Distance / GetRollOffFactor();
+        m_ListenerVolume = GetEmittedVolume() + CAEAudioEnvironment::GetDistanceAttenuation(NormalisedDistance) +
+                           CAEAudioEnvironment::GetDirectionalMikeAttenuation(RelativePosition, Distance);
+#else
         GetRelativePosition(&RelativePosition);
         Distance = RelativePosition.Magnitude();
         NormalisedDistance = Distance / GetRollOffFactor();
         m_ListenerVolume = GetEmittedVolume() + CAEAudioEnvironment::GetDistanceAttenuation(NormalisedDistance) +
                            CAEAudioEnvironment::GetDirectionalMikeAttenuation(RelativePosition);
+#endif
     }
 
     m_ListenerVolume -= GetHeadroom();
@@ -560,7 +598,18 @@ void CAESound::GetRelativePosition(CVector *pRelativePosition)
 {
     if (!GetFrontEnd())
     {
+#ifdef PLATFORM_3DS
+        if (m_CachedRelPosFrame == CTimer::m_FrameCounter)
+        {
+            *pRelativePosition = m_CachedRelPos;
+            return;
+        }
         CAEAudioEnvironment::GetPositionRelativeToCamera(pRelativePosition, GetpPosition());
+        m_CachedRelPos = *pRelativePosition;
+        m_CachedRelPosFrame = CTimer::m_FrameCounter;
+#else
+        CAEAudioEnvironment::GetPositionRelativeToCamera(pRelativePosition, GetpPosition());
+#endif
     }
     else
     {
@@ -875,6 +924,64 @@ void CAESoundManager::Service()
     }
 
     PORT_UPDATE_PART_BEGIN(insert, PORT_UPDATE_SOUND_INSERT);
+#ifdef PLATFORM_3DS
+    {
+        float prioVol[AE_NUM_PHYSICAL_CHANNELS];
+        Bool8 prioPhys[AE_NUM_PHYSICAL_CHANNELS];
+        Int16 lastUsed = FirstFreeSlot - 1;
+        const Int16 maxSlot = (Int16)(m_AllocatedPhysicalChannels - 1);
+
+        for (int w = 0; w < ACTIVE_SOUND_WORDS; w++)
+        {
+            UInt32 bits = sActiveSoundBits[w];
+            while (bits)
+            {
+                int bit = FirstSetSoundBit(bits);
+                bits &= bits - 1;
+                i = (Int16)((w << 5) + bit);
+                CAESound &sound = m_VirtuallyPlayingSoundList[i];
+                if (!sound.GetCurrentlyInUse() || sound.GetFrameDelay() != 0 ||
+                    (sound.GetPhysicallyPlaying() && sound.GetUncancellable()))
+                {
+                    continue;
+                }
+
+                ContenderSoundVolume = sound.GetListenerVolume();
+                ContenderPlayPhysically = (Bool8)sound.GetPlayPhysically();
+
+                // Reject inaudible non-forced contenders and those quieter than a full tail.
+                if (ContenderSoundVolume <= AE_VOLUME_SILENT && !ContenderPlayPhysically)
+                    continue;
+                if (lastUsed == maxSlot && ContenderSoundVolume < prioVol[lastUsed] &&
+                    ContenderPlayPhysically <= prioPhys[lastUsed])
+                {
+                    continue;
+                }
+
+                for (k = lastUsed; k >= FirstFreeSlot; k--)
+                {
+                    if (ContenderSoundVolume < prioVol[k] && ContenderPlayPhysically <= prioPhys[k])
+                        break;
+                }
+
+                if (k != maxSlot)
+                {
+                    const Int16 insertPos = (Int16)(k + 1);
+                    const Int16 shiftEnd = (lastUsed < maxSlot) ? ++lastUsed : maxSlot;
+                    for (l = shiftEnd; l > insertPos; l--)
+                    {
+                        m_PrioritisedSoundList[l] = m_PrioritisedSoundList[l - 1];
+                        prioVol[l] = prioVol[l - 1];
+                        prioPhys[l] = prioPhys[l - 1];
+                    }
+                    m_PrioritisedSoundList[insertPos] = i;
+                    prioVol[insertPos] = ContenderSoundVolume;
+                    prioPhys[insertPos] = ContenderPlayPhysically;
+                }
+            }
+        }
+    }
+#else
     for (int w = 0; w < ACTIVE_SOUND_WORDS; w++)
     {
         UInt32 bits = sActiveSoundBits[w];
@@ -922,6 +1029,7 @@ void CAESoundManager::Service()
             }
         }
     }
+#endif
     PORT_UPDATE_PART_END(insert);
 
     for (i = 0; i < m_AllocatedPhysicalChannels; i++)

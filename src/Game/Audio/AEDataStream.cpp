@@ -1,5 +1,8 @@
 #include "AEDataStream.h"
 #include "AEStreamTransformer.h"
+#if defined(PLATFORM_3DS) && defined(__3DS__)
+#include "audio_stats_3ds.h"
+#endif
 
 CAEStreamTransformer AEStreamTransformer;
 
@@ -43,8 +46,13 @@ size_t CAEDataStream::FillBuffer(void *dest, size_t destSize)
     DWORD toRead = MIN((DWORD)destSize, m_cur - m_size - m_start);
 #endif
 
-    if (!ReadFile(m_File, dest, toRead, &dwBytes, NULL))
-        GetLastError();
+    {
+#if defined(PLATFORM_3DS) && defined(__3DS__)
+        PortAudioStreamReadScope audioReadScope;
+#endif
+        if (!ReadFile(m_File, dest, toRead, &dwBytes, NULL))
+            GetLastError();
+    }
 
     if (m_bEncrypted)
         AEStreamTransformer.TransformBuffer(dest, dwBytes, m_cur);
@@ -72,6 +80,9 @@ int CAEDataStream::Seek(long pos, int whence)
         break;
     }
 
+#if defined(PLATFORM_3DS) && defined(__3DS__)
+    PortAudioStreamReadScope audioReadScope;
+#endif
     m_cur = SetFilePointer(m_File, pos, NULL, whence);
 
     return m_cur - m_start;
@@ -90,6 +101,9 @@ bool CAEDataStream::Initialise()
 
     bool ret = false;
 
+#if defined(PLATFORM_3DS) && defined(__3DS__)
+    PortAudioStreamReadScope audioReadScope;
+#endif
     m_File = CreateFileA(m_pFileName, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
 
     if (m_File != INVALID_HANDLE_VALUE)

@@ -138,4 +138,8 @@ public:
     static void ProcessBeforeRendering();
     static bool OccluderHidesBehind(CActiveOccluder *pTestOcc, CActiveOccluder *pHideOcc);
     static bool IsPositionOccluded(CVector Pos, float Radius);
+#ifdef PLATFORM_3DS
+    static bool PortOcclusionSameViewAndNear();
+    static uint32 PortOcclusionGeneration();
+#endif
 };

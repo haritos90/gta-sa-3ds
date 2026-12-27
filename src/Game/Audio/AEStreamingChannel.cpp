@@ -9,15 +9,6 @@
 #include "audio_stats_3ds.h"
 #ifdef __3DS__
 #include <3ds.h>
-
-namespace {
-class PortAudioStreamReadScope
-{
-public:
-    PortAudioStreamReadScope() { PortAudioStreamReadEnter(); }
-    ~PortAudioStreamReadScope() { PortAudioStreamReadLeave(); }
-};
-}
 #endif
 #endif
 
@@ -69,6 +60,107 @@ static CRITICAL_SECTION PlayTimeLock;
 #define AE_STREAM_RELEASE()
 #define AE_STREAM_ACQUIRE()
 #endif
+
+// Fold copy, zero-tail fill, and non-zero LSB marking into a single pass.
+static void CopyAndMarkStreamSamples(void *dst, const void *src, unsigned long copyBytes, DWORD totalBytes)
+{
+    if (copyBytes > totalBytes)
+        copyBytes = totalBytes;
+    if ((((uintptr_t)dst | (uintptr_t)src) & 3u) == 0u)
+    {
+        unsigned long copyWords = copyBytes >> 2;
+        unsigned long totalWords = totalBytes >> 2;
+        DWORD *out = (DWORD *)dst;
+        const DWORD *in = (const DWORD *)src;
+        unsigned long i = 0;
+        for (; i + 4 <= copyWords; i += 4)
+        {
+            DWORD w0 = in[i] | 0x10001u;
+            DWORD w1 = in[i + 1] | 0x10001u;
+            DWORD w2 = in[i + 2] | 0x10001u;
+            DWORD w3 = in[i + 3] | 0x10001u;
+            out[i] = w0;
+            out[i + 1] = w1;
+            out[i + 2] = w2;
+            out[i + 3] = w3;
+        }
+        for (; i < copyWords; i++)
+            out[i] = in[i] | 0x10001u;
+        unsigned long remBytes = copyBytes & 3u;
+        if (remBytes && i < totalWords)
+        {
+            DWORD word = 0;
+            memcpy(&word, (const unsigned char *)src + (copyWords << 2), remBytes);
+            out[i++] = word | 0x10001u;
+        }
+        for (; i + 4 <= totalWords; i += 4)
+        {
+            out[i] = 0x10001u;
+            out[i + 1] = 0x10001u;
+            out[i + 2] = 0x10001u;
+            out[i + 3] = 0x10001u;
+        }
+        for (; i < totalWords; i++)
+            out[i] = 0x10001u;
+        unsigned long tailOff = totalWords << 2;
+        if (tailOff < totalBytes)
+        {
+            unsigned long tailCopy = copyBytes > tailOff ? copyBytes - tailOff : 0;
+            if (tailCopy)
+                memcpy((unsigned char *)dst + tailOff, (const unsigned char *)src + tailOff, tailCopy);
+            if (tailOff + tailCopy < totalBytes)
+                memset((unsigned char *)dst + tailOff + tailCopy, 0, totalBytes - tailOff - tailCopy);
+        }
+        return;
+    }
+    if (copyBytes > 0)
+        memcpy(dst, src, copyBytes);
+    if (copyBytes < totalBytes)
+        memset((unsigned char *)dst + copyBytes, 0, totalBytes - copyBytes);
+    for (unsigned int i = 0; i < totalBytes / 4; i++)
+        ((DWORD *)dst)[i] |= 0x10001u;
+}
+
+static void MarkStreamSamplesInPlace(void *dst, unsigned long filledBytes, DWORD totalBytes)
+{
+    if (filledBytes > totalBytes)
+        filledBytes = totalBytes;
+    unsigned long filledWords = filledBytes >> 2;
+    unsigned long totalWords = totalBytes >> 2;
+    DWORD *out = (DWORD *)dst;
+    unsigned long i = 0;
+    for (; i + 4 <= filledWords; i += 4)
+    {
+        out[i] |= 0x10001u;
+        out[i + 1] |= 0x10001u;
+        out[i + 2] |= 0x10001u;
+        out[i + 3] |= 0x10001u;
+    }
+    for (; i < filledWords; i++)
+        out[i] |= 0x10001u;
+    unsigned long remBytes = filledBytes & 3u;
+    if (remBytes && i < totalWords)
+    {
+        unsigned char *tail = (unsigned char *)(out + i);
+        memset(tail + remBytes, 0, 4 - remBytes);
+        out[i++] |= 0x10001u;
+    }
+    for (; i + 4 <= totalWords; i += 4)
+    {
+        out[i] = 0x10001u;
+        out[i + 1] = 0x10001u;
+        out[i + 2] = 0x10001u;
+        out[i + 3] = 0x10001u;
+    }
+    for (; i < totalWords; i++)
+        out[i] = 0x10001u;
+    unsigned long tailOff = totalWords << 2;
+    if (filledBytes < totalBytes && tailOff < totalBytes)
+    {
+        unsigned long zeroStart = filledBytes > tailOff ? filledBytes : tailOff;
+        memset((unsigned char *)dst + zeroStart, 0, totalBytes - zeroStart);
+    }
+}
 
 // Android's, with PC's DirectSound and no numBuffered
 CAEStreamingChannel::CAEStreamingChannel(IDirectSound *pDirectSound, UInt16 channelID)
@@ -502,15 +594,11 @@ int CAEStreamingChannel::PrepareStream(CAEStreamingDecoder *stream, Int8 SoundFl
         m_lastWrittenSlot = 0;
         LeaveCriticalSection(&PlayTimeLock);
         if (read != dwBytes)
-        {
-            memset((char *)pAudio + read, 0, dwBytes - read);
             m_bNeedToFinish = true;
-        }
         else
             m_bNeedToFinish = false;
 
-        for (unsigned int i = 0; i < dwBytes / 4; i++)
-            ((DWORD *)pAudio)[i] |= 0x10001;
+        MarkStreamSamplesInPlace(pAudio, read, dwBytes);
 
         m_pDirectSoundBuffer->Unlock(pAudio, dwBytes, NULL, 0);
     }
@@ -591,8 +679,6 @@ int CAEStreamingChannel::PublishPreparedStream(CAEStreamingDecoder *stream, CAES
     if (m_pDirectSoundBuffer->Lock(0, 0, &pAudio, &dwBytes, NULL, NULL, DSBLOCK_ENTIREBUFFER) >= 0)
     {
         unsigned long copyBytes = predecodedBytes < dwBytes ? predecodedBytes : dwBytes;
-        if (copyBytes > 0)
-            memcpy(pAudio, predecodedData, copyBytes);
 
         EnterCriticalSection(&PlayTimeLock);
         m_lStreamTime = streamPlayTimeMs;
@@ -600,15 +686,11 @@ int CAEStreamingChannel::PublishPreparedStream(CAEStreamingDecoder *stream, CAES
         LeaveCriticalSection(&PlayTimeLock);
 
         if (copyBytes != dwBytes)
-        {
-            memset((char *)pAudio + copyBytes, 0, dwBytes - copyBytes);
             m_bNeedToFinish = true;
-        }
         else
             m_bNeedToFinish = false;
 
-        for (unsigned int i = 0; i < dwBytes / 4; i++)
-            ((DWORD *)pAudio)[i] |= 0x10001;
+        CopyAndMarkStreamSamples(pAudio, predecodedData, copyBytes, dwBytes);
 
         m_pDirectSoundBuffer->Unlock(pAudio, dwBytes, NULL, 0);
     }
@@ -690,10 +772,6 @@ unsigned long CAEStreamingChannel::FillBuffer(void *pBuf, unsigned long dwSize)
     UnlockState();
     if (!currentStream)
         return 0;
-
-#if defined(PLATFORM_3DS) && defined(__3DS__)
-    PortAudioStreamReadScope audioReadScope;
-#endif
 
     unsigned long read = currentStream->FillBuffer(pBuf, dwSize);
 
@@ -1012,17 +1090,7 @@ void CAEStreamingChannel::Service()
     if (m_pDirectSoundBuffer->Lock(m_lastSlot * STREAM_SLOT_SIZE, STREAM_SLOT_SIZE, &pAudio, &dwBytes, NULL, NULL,
                                    0) >= 0)
     {
-        if (read > 0)
-            memcpy(pAudio, m_pReadBuffer, read < dwBytes ? read : dwBytes);
-#if defined(PLATFORM_3DS)
-        memset((char *)pAudio + read, 0, STREAM_SLOT_SIZE - read);
-#else
-        memset((char *)pAudio + read, 0, 0x60000 - read);
-#endif
-
-        for (unsigned int i = 0; i < dwBytes / 4; i++)
-            ((DWORD *)pAudio)[i] |= 0x10001;
-
+        CopyAndMarkStreamSamples(pAudio, m_pReadBuffer, read, dwBytes);
         m_pDirectSoundBuffer->Unlock(pAudio, dwBytes, NULL, 0);
     }
 

@@ -5,6 +5,9 @@
 #include <rpworld.h>
 #include <rtanim.h>
 #include <rphanim.h>
+#ifdef PLATFORM_3DS
+#include <rtquat.h>
+#endif
 /* RwFrameGetRootMacro */
 #include "RenderWare/src/baframe.h"
 
@@ -93,6 +96,17 @@ static inline void PortMatrixMultiplyAffine(RwMatrix *dst, const RwMatrix *src1,
 
     rwMatrixSetFlags(dst, f1 & f2);
 }
+
+#define PORT_ID_ANIMBLENDPLUGIN 0x253f2fb
+
+typedef struct PortAnimBlendInterpFrame
+{
+    RtQuat q;
+    RwV3d t;
+} PortAnimBlendInterpFrame;
+
+static RtAnimKeyFrameApplyCallBack s_portAnimBlendApplyCB = NULL;
+static RwBool s_portAnimBlendChecked = FALSE;
 #endif
 
 static void *HAnimOpen(void *instance, RwInt32 offset, RwInt32 size);
@@ -952,6 +966,86 @@ RwBool RpHAnimHierarchyUpdateMatrices(RpHAnimHierarchy *hierarchy)
     nodeInfo = hierarchy->pNodeInfo;
     nodeMatrix = hierarchy->pMatrixArray;
     nodeInterpFrame = rtANIMGETINTERPFRAME(hierarchy->currentAnim, 0);
+
+#ifdef PLATFORM_3DS
+    /* Inline the game's anim-blend keyframe apply to avoid indirect calls per bone. */
+    if (!s_portAnimBlendChecked)
+    {
+        RtAnimInterpolatorInfo *blendInfo = RtAnimGetInterpolatorInfo(PORT_ID_ANIMBLENDPLUGIN);
+        if (blendInfo && blendInfo->interpKeyFrameSize == (RwInt32)sizeof(PortAnimBlendInterpFrame) &&
+            blendInfo->keyFrameApplyCB)
+        {
+            s_portAnimBlendApplyCB = blendInfo->keyFrameApplyCB;
+            s_portAnimBlendChecked = TRUE;
+        }
+    }
+    if (s_portAnimBlendApplyCB && keyFrameApplyCB == s_portAnimBlendApplyCB &&
+        keyFrameSize == (RwInt32)sizeof(PortAnimBlendInterpFrame))
+    {
+        const PortAnimBlendInterpFrame *blendFrame = (const PortAnimBlendInterpFrame *)nodeInterpFrame;
+        for (iNode = 0; iNode < hierarchy->numNodes; iNode++)
+        {
+            RwMatrix nodeModelMatrix;
+            RwFrame *nodeFrame;
+
+            RtQuatUnitConvertToMatrixMacro(&blendFrame->q, &nodeModelMatrix);
+            nodeModelMatrix.pos.x = blendFrame->t.x;
+            nodeModelMatrix.pos.y = blendFrame->t.y;
+            nodeModelMatrix.pos.z = blendFrame->t.z;
+
+            PortMatrixMultiplyAffine(nodeMatrix, &nodeModelMatrix, parentMatrix);
+
+            nodeFrame = nodeInfo->pFrame;
+            if (__builtin_expect(nodeFrame != NULL, 0))
+            {
+                if (flags & rpHANIMHIERARCHYUPDATEMODELLINGMATRICES)
+                {
+                    nodeFrame->modelling = nodeModelMatrix;
+
+                    if (!(flags & rpHANIMHIERARCHYUPDATELTMS))
+                        RwFrameUpdateObjects(nodeFrame);
+                }
+
+                if (flags & rpHANIMHIERARCHYUPDATELTMS)
+                {
+                    if (flags & rpHANIMHIERARCHYLOCALSPACEMATRICES)
+                        PortMatrixMultiplyAffine(&nodeFrame->ltm, nodeMatrix, &hierarchyLTM);
+                    else
+                        nodeFrame->ltm = *nodeMatrix;
+
+                    rwObjectSetPrivateFlags(nodeFrame, (rwObjectGetPrivateFlags(nodeFrame) &
+                                                        ~(rwFRAMEPRIVATESUBTREESYNCLTM | rwFRAMEPRIVATESUBTREESYNCOBJ)) |
+                                                           rwFRAMEPRIVATESUBTREESYNCOBJ);
+                }
+            }
+
+            switch (nodeInfo->flags & (rpHANIMPUSHPARENTMATRIX | rpHANIMPOPPARENTMATRIX))
+            {
+            case 0:
+                parentMatrix = nodeMatrix;
+                break;
+
+            case rpHANIMPOPPARENTMATRIX:
+                stackTop--;
+                parentMatrix = *stackTop;
+                break;
+
+            case rpHANIMPUSHPARENTMATRIX:
+                *stackTop++ = parentMatrix;
+                parentMatrix = nodeMatrix;
+                break;
+
+            default:
+                break;
+            }
+
+            blendFrame++;
+            nodeMatrix++;
+            nodeInfo++;
+        }
+        return TRUE;
+    }
+#endif
 
     for (iNode = 0; iNode < hierarchy->numNodes; iNode++)
     {

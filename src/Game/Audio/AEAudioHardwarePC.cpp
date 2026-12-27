@@ -31,10 +31,38 @@
 #define PORT_UPDATE_PART_END(name)
 #endif
 #ifdef PLATFORM_3DS
-// Cache per-channel pow and log10 volume conversions across unchanged frames.
-static float RescalePowInput[AE_NUM_PHYSICAL_CHANNELS], RescalePowOutput[AE_NUM_PHYSICAL_CHANNELS];
-static float RescaleLogInput[AE_NUM_PHYSICAL_CHANNELS], RescaleLogOutput[AE_NUM_PHYSICAL_CHANNELS];
-static bool RescalePowKnown[AE_NUM_PHYSICAL_CHANNELS], RescaleLogKnown[AE_NUM_PHYSICAL_CHANNELS];
+// Lookup table for 10^(dB/20) over [-64, 0] dB in 0.25 dB steps.
+static float sDbToLinearLut[257];
+static bool sDbToLinearLutReady;
+static Int16 *sLastLengthsDst;
+static Int16 *sLastLoopsDst;
+static bool sLengthsCopyDirty = true;
+static bool sLoopsCopyDirty = true;
+
+extern void AEBankLoaderMarkVirtualChannelDirty(UInt16 VirtualChannel);
+extern void AEBankLoaderMarkAllVirtualChannelsDirty();
+extern bool AEBankLoaderTakeVirtualChannelChanges();
+
+static void EnsureDbToLinearLut()
+{
+    if (sDbToLinearLutReady)
+        return;
+    for (int i = 0; i <= 256; i++)
+        sDbToLinearLut[i] = CMaths::Pow(10.0f, (-0.25f * (float)i) * (1.0f / 20.0f));
+    sDbToLinearLutReady = true;
+}
+
+static inline float LookupDbToLinear(float fDb)
+{
+    if (fDb >= 0.0f)
+        return 1.0f;
+    if (fDb <= -64.0f)
+        return 0.0f;
+    int idx = (int)(-fDb * 4.0f + 0.5f);
+    if (idx > 256)
+        idx = 256;
+    return sDbToLinearLut[idx];
+}
 #endif
 
 // Cache active track header across beat queries; clear on track changes or shutdown.
@@ -207,6 +235,13 @@ void CAEAudioHardware::Terminate()
         delete m_pBankLoader;
         m_pBankLoader = NULL;
     }
+#ifdef PLATFORM_3DS
+    sLastLengthsDst = NULL;
+    sLastLoopsDst = NULL;
+    sLengthsCopyDirty = true;
+    sLoopsCopyDirty = true;
+    AEBankLoaderMarkAllVirtualChannelsDirty();
+#endif
     ClearBeatHeaderCache();
     if (m_pTrackLoader)
     {
@@ -256,6 +291,13 @@ void CAEAudioHardware::Service()
     PORT_UPDATE_PART_BEGIN(bank, PORT_UPDATE_SOUND_HW_BANK);
     m_pBankLoader->UpdateVirtualChannels(&m_VirtualChannelSettings, m_VirtualChannelSoundLengths,
                                          m_VirtualChannelLoopTimes);
+#ifdef PLATFORM_3DS
+    if (AEBankLoaderTakeVirtualChannelChanges())
+    {
+        sLengthsCopyDirty = true;
+        sLoopsCopyDirty = true;
+    }
+#endif
     m_pBankLoader->readAudioStreams();
     PORT_UPDATE_PART_END(bank);
 }
@@ -403,9 +445,22 @@ void CAEAudioHardware::RescaleChannelVolumes()
     float fCompressionContribution;
     long int channelPlayTime[AE_NUM_PHYSICAL_CHANNELS];
 
+#ifdef PLATFORM_3DS
+    EnsureDbToLinearLut();
+#endif
+
     for (Channel = 0; Channel < m_nNumAudioChannels; Channel++)
     {
-        long int playTime = m_pPhysicalAudioChannels[Channel] ? m_pPhysicalAudioChannels[Channel]->GetPlayTime() : -1;
+        CAEAudioChannel *pChan = m_pPhysicalAudioChannels[Channel];
+#ifdef PLATFORM_3DS
+        if (!pChan)
+        {
+            channelPlayTime[Channel] = -1;
+            m_fRequestedChannelVolumeList[Channel] = AE_VOLUME_SILENT;
+            continue;
+        }
+#endif
+        long int playTime = pChan ? pChan->GetPlayTime() : -1;
         channelPlayTime[Channel] = playTime;
         if (playTime != -1)
         {
@@ -459,6 +514,14 @@ void CAEAudioHardware::RescaleChannelVolumes()
 
     for (Channel = 0; Channel < m_nNumAudioChannels; Channel++)
     {
+#ifdef PLATFORM_3DS
+        if (channelPlayTime[Channel] == -1)
+        {
+            m_fRequestedChannelVolumeList[Channel] = AE_VOLUME_SILENT;
+            m_fLinearChannelVolumeList[Channel] = 0.0f;
+            continue;
+        }
+#endif
         if (m_nRequestedChannelSoundFlagsList[Channel] & AE_CHANNEL_UNDUCKABLE)
         {
             m_fRequestedChannelVolumeList[Channel] = MIN(m_fRequestedChannelVolumeList[Channel], 0.0f);
@@ -472,13 +535,7 @@ void CAEAudioHardware::RescaleChannelVolumes()
         }
 
 #ifdef PLATFORM_3DS
-        if (!RescalePowKnown[Channel] || m_fRequestedChannelVolumeList[Channel] != RescalePowInput[Channel])
-        {
-            RescalePowInput[Channel] = m_fRequestedChannelVolumeList[Channel];
-            RescalePowOutput[Channel] = CMaths::Pow(10.0f, m_fRequestedChannelVolumeList[Channel] / 20.0f);
-            RescalePowKnown[Channel] = true;
-        }
-        m_fLinearChannelVolumeList[Channel] = RescalePowOutput[Channel];
+        m_fLinearChannelVolumeList[Channel] = LookupDbToLinear(m_fRequestedChannelVolumeList[Channel]);
 #else
         m_fLinearChannelVolumeList[Channel] = CMaths::Pow(10.0f, m_fRequestedChannelVolumeList[Channel] / 20.0f);
 #endif
@@ -518,6 +575,68 @@ void CAEAudioHardware::RescaleChannelVolumes()
     if (fCompressedHardwareScalingFactor > 16383.0f)
         fCompressedHardwareScalingFactor = 16383.0f;
 
+#ifdef PLATFORM_3DS
+    // Combine frame-wide linear gain multipliers in decibels once instead of per-channel log10.
+    const float compScale = fCompressedHardwareScalingFactor * (1.0f / 16383.0f);
+    const bool compSilent = compScale <= 0.0f;
+    const float compOffsetDb =
+        compSilent ? AE_VOLUME_SILENT : (compScale >= 1.0f ? 0.0f : CAEAudioUtility::AudioLog10(compScale) * 20.0f);
+    const float musicGain = m_fMusicMasterScalingFactor * m_fMusicFaderScalingFactor;
+    const bool musicSilent = musicGain <= 0.0f;
+    const float musicOffsetDb =
+        musicSilent ? AE_VOLUME_SILENT : (musicGain == 1.0f ? 0.0f : CAEAudioUtility::AudioLog10(musicGain) * 20.0f);
+    const float fxGain = m_fEffectsMasterScalingFactor * m_fEffectsFaderScalingFactor;
+    const bool fxSilent = fxGain <= 0.0f;
+    const float fxOffsetDb =
+        fxSilent ? AE_VOLUME_SILENT : (fxGain == 1.0f ? 0.0f : CAEAudioUtility::AudioLog10(fxGain) * 20.0f);
+    const bool streamSilent = m_fStreamFaderScalingFactor <= 0.0f;
+    const float streamOffsetDb = streamSilent
+                                     ? AE_VOLUME_SILENT
+                                     : (m_fStreamFaderScalingFactor == 1.0f
+                                            ? 0.0f
+                                            : CAEAudioUtility::AudioLog10(m_fStreamFaderScalingFactor) * 20.0f);
+    const bool nonStreamSilent = m_fNonStreamFaderScalingFactor <= 0.0f;
+    const float nonStreamOffsetDb = nonStreamSilent
+                                        ? AE_VOLUME_SILENT
+                                        : (m_fNonStreamFaderScalingFactor == 1.0f
+                                               ? 0.0f
+                                               : CAEAudioUtility::AudioLog10(m_fNonStreamFaderScalingFactor) * 20.0f);
+
+    for (Channel = 0; Channel < m_nNumAudioChannels; Channel++)
+    {
+        CAEAudioChannel *pChan = m_pPhysicalAudioChannels[Channel];
+        if (!pChan)
+            continue;
+
+        if (channelPlayTime[Channel] == -1 || m_fRequestedChannelVolumeList[Channel] <= AE_VOLUME_SILENT)
+        {
+            pChan->SetVolume(AE_VOLUME_SILENT);
+        }
+        else
+        {
+            const Int16 flags = m_nRequestedChannelSoundFlagsList[Channel];
+            const bool isUncomp = (flags & AE_CHANNEL_UNCOMPRESSABLE) != 0;
+            const bool isMusic = (flags & AE_CHANNEL_MUSIC_MASTERED) != 0;
+            const bool isStream = (flags & AE_CHANNEL_STREAM) != 0;
+            if ((!isUncomp && compSilent) || (isMusic ? musicSilent : fxSilent) ||
+                (isStream ? streamSilent : nonStreamSilent))
+            {
+                pChan->SetVolume(AE_VOLUME_SILENT);
+            }
+            else
+            {
+                float finalDb = m_fRequestedChannelVolumeList[Channel] + (isUncomp ? 0.0f : compOffsetDb) +
+                                (isMusic ? musicOffsetDb : fxOffsetDb) +
+                                (isStream ? streamOffsetDb : nonStreamOffsetDb);
+                if (finalDb < AE_VOLUME_SILENT)
+                    finalDb = AE_VOLUME_SILENT;
+                pChan->SetVolume(finalDb);
+            }
+        }
+
+        pChan->SetFrequencyScalingFactor(m_fRequestedChannelFrequencyScalingFactors[Channel]);
+    }
+#else
     for (Channel = 0; Channel < m_nNumAudioChannels; Channel++)
     {
         if (m_nRequestedChannelSoundFlagsList[Channel] & AE_CHANNEL_UNCOMPRESSABLE)
@@ -542,29 +661,16 @@ void CAEAudioHardware::RescaleChannelVolumes()
         }
         else
         {
-#ifdef PLATFORM_3DS
-            if (m_pPhysicalAudioChannels[Channel])
-            {
-                if (!RescaleLogKnown[Channel] || m_fLinearChannelVolumeList[Channel] != RescaleLogInput[Channel])
-                {
-                    RescaleLogInput[Channel] = m_fLinearChannelVolumeList[Channel];
-                    RescaleLogOutput[Channel] =
-                        CAEAudioUtility::AudioLog10(m_fLinearChannelVolumeList[Channel] / 16383.0f) * 20.0f;
-                    RescaleLogKnown[Channel] = true;
-                }
-                m_pPhysicalAudioChannels[Channel]->SetVolume(RescaleLogOutput[Channel]);
-            }
-#else
             if (m_pPhysicalAudioChannels[Channel])
                 m_pPhysicalAudioChannels[Channel]->SetVolume(
                     CAEAudioUtility::AudioLog10(m_fLinearChannelVolumeList[Channel] / 16383.0f) * 20.0f);
-#endif
         }
 
         if (m_pPhysicalAudioChannels[Channel])
             m_pPhysicalAudioChannels[Channel]->SetFrequencyScalingFactor(
                 m_fRequestedChannelFrequencyScalingFactors[Channel]);
     }
+#endif
 }
 
 void CAEAudioHardware::UpdateReverbEnvironment()
@@ -607,18 +713,42 @@ void CAEAudioHardware::RequestVirtualChannelSoundInfo(UInt16 VirtualChannel, UIn
 {
     if (VirtualChannel < AE_NUM_VIRTUAL_CHANNELS)
     {
+#ifdef PLATFORM_3DS
+        const short newSlot = (short)BankSlotID;
+        const short newSound = (short)SoundID;
+        if (m_VirtualChannelSettings.BankSlotIDs[VirtualChannel] != newSlot ||
+            m_VirtualChannelSettings.SoundIDs[VirtualChannel] != newSound)
+        {
+            m_VirtualChannelSettings.BankSlotIDs[VirtualChannel] = newSlot;
+            m_VirtualChannelSettings.SoundIDs[VirtualChannel] = newSound;
+            AEBankLoaderMarkVirtualChannelDirty(VirtualChannel);
+        }
+#else
         m_VirtualChannelSettings.BankSlotIDs[VirtualChannel] = (short)BankSlotID;
         m_VirtualChannelSettings.SoundIDs[VirtualChannel] = (short)SoundID;
+#endif
     }
 }
 
 void CAEAudioHardware::GetVirtualChannelSoundLengths(Int16 *pSoundLengths)
 {
+#ifdef PLATFORM_3DS
+    if (!sLengthsCopyDirty && pSoundLengths == sLastLengthsDst)
+        return;
+    sLastLengthsDst = pSoundLengths;
+    sLengthsCopyDirty = false;
+#endif
     memcpy(pSoundLengths, m_VirtualChannelSoundLengths, sizeof(m_VirtualChannelSoundLengths));
 }
 
 void CAEAudioHardware::GetVirtualChannelSoundLoopStartTimes(Int16 *pSoundLoopStartTimes)
 {
+#ifdef PLATFORM_3DS
+    if (!sLoopsCopyDirty && pSoundLoopStartTimes == sLastLoopsDst)
+        return;
+    sLastLoopsDst = pSoundLoopStartTimes;
+    sLoopsCopyDirty = false;
+#endif
     memcpy(pSoundLoopStartTimes, m_VirtualChannelLoopTimes, sizeof(m_VirtualChannelLoopTimes));
 }
 
@@ -935,6 +1065,13 @@ Bool8 CAEAudioHardware::Initialise()
     int ScanResult;
 
     ClearBeatHeaderCache();
+#ifdef PLATFORM_3DS
+    sLastLengthsDst = NULL;
+    sLastLoopsDst = NULL;
+    sLengthsCopyDirty = true;
+    sLoopsCopyDirty = true;
+    AEBankLoaderMarkAllVirtualChannelsDirty();
+#endif
     m_pBankLoader = new CAEMP3BankLoader;
     m_pTrackLoader = new CAETrackLoader;
 

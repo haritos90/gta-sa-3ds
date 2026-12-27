@@ -12,6 +12,7 @@
 #include "gyro_3ds.h"
 #include "pool_ui_3ds.h"
 #include "render_3ds.h"
+#include "render_stage_3ds.h"
 #include "ui_typography_3ds.h"
 #include "updater_3ds.h"
 
@@ -358,7 +359,29 @@ void SyncLiveInteractionFlags()
     PortBottomSanitizeOverlay(g_uiState);
 }
 
-PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlayerPed *ped, bool stereoActive)
+int g_movingMapRateOverride = -1;
+
+bool IsOldModelProcessorActive()
+{
+    static bool checked = false;
+    static bool isOldHardware = false;
+    if (!checked) {
+        bool new3ds = false;
+        isOldHardware = R_FAILED(APT_CheckNew3DS(&new3ds)) || !new3ds;
+        checked = true;
+    }
+    return isOldHardware;
+}
+
+int EffectiveMovingMapRateHz()
+{
+    if (g_movingMapRateOverride >= 0)
+        return g_movingMapRateOverride;
+    return IsOldModelProcessorActive() ? PORT_BOTTOM_OLD3DS_MAP_RATE_HZ : 0;
+}
+
+PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlayerPed *ped, bool stereoActive,
+                                                   bool coarseMap)
 {
     PortBottomRenderFingerprint fp;
     memset(&fp, 0, sizeof(fp));
@@ -462,11 +485,11 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
         float ox = 0.0f;
         float oy = 0.0f;
         GetLiveOrigin(&ox, &oy);
-        fp.mapOriginXQ = PortBottomQuantizeMapCoord(ox, stereoActive);
-        fp.mapOriginYQ = PortBottomQuantizeMapCoord(oy, stereoActive);
+        fp.mapOriginXQ = PortBottomQuantizeMapCoord(ox, stereoActive, coarseMap);
+        fp.mapOriginYQ = PortBottomQuantizeMapCoord(oy, stereoActive, coarseMap);
         float heading = g_uiState.rotateWithCamera ? TheCamera.GetHeading() : 0.0f;
-        fp.headingQ = PortBottomQuantizeHeading(heading, g_uiState.rotateWithCamera, stereoActive);
-        fp.playerHeadingQ = ped ? PortBottomQuantizeHeading(FindPlayerHeading(0), true, stereoActive) : 0;
+        fp.headingQ = PortBottomQuantizeHeading(heading, g_uiState.rotateWithCamera, stereoActive, coarseMap);
+        fp.playerHeadingQ = ped ? PortBottomQuantizeHeading(FindPlayerHeading(0), true, stereoActive, coarseMap) : 0;
 
         if (view == PORT_BOTTOM_VIEW_FULL_MAP || PortBottomViewHasHud(view))
             fp.zoneNameHash = HashGxtText(GetActiveZoneName());
@@ -547,19 +570,69 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
     return fp;
 }
 
+const int BOTTOM_RECT_BATCH_MAX = 128;
+
+struct BottomRectBatch {
+    int quads;
+    bool indicesReady;
+    RwIm2DVertex verts[BOTTOM_RECT_BATCH_MAX * 4];
+    RwImVertexIndex indices[BOTTOM_RECT_BATCH_MAX * 6];
+};
+
+BottomRectBatch g_rectBatch;
+
+void FlushBottomRects()
+{
+    if (g_rectBatch.quads <= 0)
+        return;
+    if (!g_rectBatch.indicesReady) {
+        for (int q = 0; q < BOTTOM_RECT_BATCH_MAX; q++) {
+            const RwImVertexIndex base = (RwImVertexIndex)(q * 4);
+            g_rectBatch.indices[q * 6 + 0] = base;
+            g_rectBatch.indices[q * 6 + 1] = (RwImVertexIndex)(base + 1);
+            g_rectBatch.indices[q * 6 + 2] = (RwImVertexIndex)(base + 2);
+            g_rectBatch.indices[q * 6 + 3] = base;
+            g_rectBatch.indices[q * 6 + 4] = (RwImVertexIndex)(base + 2);
+            g_rectBatch.indices[q * 6 + 5] = (RwImVertexIndex)(base + 3);
+        }
+        g_rectBatch.indicesReady = true;
+    }
+    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+    RwIm2DRenderIndexedPrimitive_BUGFIX(rwPRIMTYPETRILIST, g_rectBatch.verts, g_rectBatch.quads * 4,
+                                        g_rectBatch.indices, g_rectBatch.quads * 6);
+    g_rectBatch.quads = 0;
+}
+
 void DrawSolidRect(int x0, int y0, int x1, int y1, const CRGBA &color)
 {
     if (x1 <= x0 || y1 <= y0)
         return;
-    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
-    if (color.alpha < 255) {
-        RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
-        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
-        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
-    } else {
-        RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
-    }
-    CSprite2d::DrawRect(CRect((float)x0, (float)y0, (float)x1, (float)y1), color);
+    if (g_rectBatch.quads >= BOTTOM_RECT_BATCH_MAX)
+        FlushBottomRects();
+    const float sx0 = CSprite2d::ScreenX((float)x0);
+    const float sx1 = CSprite2d::ScreenX((float)x1);
+    const float sy0 = CSprite2d::ScreenY((float)y0);
+    const float sy1 = CSprite2d::ScreenY((float)y1);
+    const float z = CSprite2d::NearScreenZ;
+    const float rhw = CSprite2d::RecipNearClip;
+    RwIm2DVertex *v = &g_rectBatch.verts[g_rectBatch.quads * 4];
+    RwIm2DVertexSetScreenX(&v[0], sx0);
+    RwIm2DVertexSetScreenY(&v[0], sy0);
+    RwIm2DVertexSetScreenZ(&v[0], z);
+    RwIm2DVertexSetRecipCameraZ(&v[0], rhw);
+    RwIm2DVertexSetU(&v[0], 0.0f, rhw);
+    RwIm2DVertexSetV(&v[0], 0.0f, rhw);
+    RwIm2DVertexSetIntRGBA(&v[0], color.red, color.green, color.blue, color.alpha);
+    v[1] = v[0];
+    RwIm2DVertexSetScreenX(&v[1], sx1);
+    v[2] = v[1];
+    RwIm2DVertexSetScreenY(&v[2], sy1);
+    v[3] = v[0];
+    RwIm2DVertexSetScreenY(&v[3], sy1);
+    g_rectBatch.quads++;
 }
 
 void DrawBorderedRect(int x0, int y0, int x1, int y1, const CRGBA &fill, const CRGBA &border)
@@ -888,6 +961,7 @@ void ExecuteAction(PortBottomAction action)
 
 bool DrawWeaponIconSprite(eWeaponType weaponType, float x0, float y0, float x1, float y1)
 {
+    FlushBottomRects();
     CWeaponInfo *info = CWeaponInfo::GetWeaponInfo(weaponType, WEAPONSKILL_STD);
     bool drewIcon = false;
 
@@ -1187,6 +1261,22 @@ float MeasureAsciiWidth(const char *asciiText, float scaleX, float scaleY, uint8
 PortBottomRect ComputeFullMapScrimRect(const PortBottomLayout &layout)
 {
     const char *zoneName = GetActiveZoneName();
+    const int rangeMeters = (int)(g_uiState.mapRange + 0.5f);
+    const uint32_t zoneHash = HashGxtText(zoneName);
+    static bool s_valid = false;
+    static const char *s_zonePtr = NULL;
+    static uint32_t s_zoneHash = 0;
+    static int s_rangeMeters = -1;
+    static int s_districtX = 0;
+    static int s_districtMaxWidth = 0;
+    static int s_rangeY = 0;
+    static int s_rangeMaxWidth = 0;
+    static PortBottomRect s_cachedRect;
+    if (s_valid && s_zonePtr == zoneName && s_zoneHash == zoneHash && s_rangeMeters == rangeMeters &&
+        s_districtX == layout.districtX && s_districtMaxWidth == layout.districtMaxWidth &&
+        s_rangeY == layout.rangeY && s_rangeMaxWidth == layout.rangeMaxWidth)
+        return s_cachedRect;
+
     float zoneW = (zoneName && zoneName[0])
                       ? MeasureGxtWidth(zoneName, 0.50f, 0.90f, FO_FONT_STYLE_BANK)
                       : MeasureAsciiWidth("SAN ANDREAS", 0.50f, 0.90f, FO_FONT_STYLE_BANK);
@@ -1194,7 +1284,7 @@ PortBottomRect ComputeFullMapScrimRect(const PortBottomLayout &layout)
         zoneW = (float)layout.districtMaxWidth;
 
     char zoomText[16];
-    sprintf(zoomText, "%dm", (int)(g_uiState.mapRange + 0.5f));
+    sprintf(zoomText, "%dm", rangeMeters);
     float rangeW = MeasureAsciiWidth(zoomText, 0.28f, 0.55f, FO_FONT_STYLE_STANDARD);
     if (rangeW > (float)layout.rangeMaxWidth)
         rangeW = (float)layout.rangeMaxWidth;
@@ -1213,13 +1303,34 @@ PortBottomRect ComputeFullMapScrimRect(const PortBottomLayout &layout)
     scrim.y0 = 10;
     scrim.x1 = x1;
     scrim.y1 = layout.rangeY + 14;
+
+    s_valid = true;
+    s_zonePtr = zoneName;
+    s_zoneHash = zoneHash;
+    s_rangeMeters = rangeMeters;
+    s_districtX = layout.districtX;
+    s_districtMaxWidth = layout.districtMaxWidth;
+    s_rangeY = layout.rangeY;
+    s_rangeMaxWidth = layout.rangeMaxWidth;
+    s_cachedRect = scrim;
     return scrim;
 }
 
 PortBottomRect ComputeExpandedRangeScrimRect(const PortBottomLayout &layout)
 {
+    const int rangeMeters = (int)(g_uiState.mapRange + 0.5f);
+    static bool s_valid = false;
+    static int s_rangeMeters = -1;
+    static int s_rangeX = 0;
+    static int s_rangeY = 0;
+    static int s_rangeMaxWidth = 0;
+    static PortBottomRect s_cachedRect;
+    if (s_valid && s_rangeMeters == rangeMeters && s_rangeX == layout.rangeX && s_rangeY == layout.rangeY &&
+        s_rangeMaxWidth == layout.rangeMaxWidth)
+        return s_cachedRect;
+
     char zoomText[16];
-    sprintf(zoomText, "%dm", (int)(g_uiState.mapRange + 0.5f));
+    sprintf(zoomText, "%dm", rangeMeters);
     float rangeW = MeasureAsciiWidth(zoomText, 0.28f, 0.55f, FO_FONT_STYLE_STANDARD);
     if (rangeW > (float)layout.rangeMaxWidth)
         rangeW = (float)layout.rangeMaxWidth;
@@ -1231,6 +1342,13 @@ PortBottomRect ComputeExpandedRangeScrimRect(const PortBottomLayout &layout)
     scrim.y0 = 10;
     scrim.x1 = layout.rangeX + (int)(rangeW + 0.5f) + 6;
     scrim.y1 = layout.rangeY + 14;
+
+    s_valid = true;
+    s_rangeMeters = rangeMeters;
+    s_rangeX = layout.rangeX;
+    s_rangeY = layout.rangeY;
+    s_rangeMaxWidth = layout.rangeMaxWidth;
+    s_cachedRect = scrim;
     return scrim;
 }
 
@@ -1294,6 +1412,7 @@ void DrawConvexPoly2D(const HorizonPt *pts, int count, const CRGBA &color)
 {
     if (!pts || count < 3 || count > kMaxPolyPoints)
         return;
+    FlushBottomRects();
     RwIm2DVertex verts[kMaxPolyPoints];
     const float z = CSprite2d::NearScreenZ;
     const float rhw = CSprite2d::RecipNearClip;
@@ -1606,6 +1725,7 @@ void DrawAircraftTelemetry(const PortBottomLayout &layout, const AircraftTelemet
 
 void DrawMapViewport(const PortBottomLayout &layout, float blipHalfSize)
 {
+    FlushBottomRects();
     float ox = 0.0f;
     float oy = 0.0f;
     GetLiveOrigin(&ox, &oy);
@@ -3079,6 +3199,24 @@ void PortBottomUiMarkDirty(void)
     PortBottomThrottleForceDirty(g_bottomThrottle);
 }
 
+void PortBottomUiSetMovingMapRateHz(int hz)
+{
+    EnsureInitialized();
+    if (hz < 0)
+        g_movingMapRateOverride = -1;
+    else if (hz > PORT_BOTTOM_MAX_MAP_RATE_HZ)
+        g_movingMapRateOverride = PORT_BOTTOM_MAX_MAP_RATE_HZ;
+    else
+        g_movingMapRateOverride = hz;
+    PortBottomThrottleForceDirty(g_bottomThrottle);
+}
+
+int PortBottomUiGetMovingMapRateHz()
+{
+    EnsureInitialized();
+    return EffectiveMovingMapRateHz();
+}
+
 bool PortHudShouldHideTopRadar()
 {
     EnsureInitialized();
@@ -3235,8 +3373,10 @@ void PortBottomUiRender()
 
     CPlayerPed *ped = FindPlayerPed();
     const bool stereoActive = PortRenderStereoActive();
-    PortBottomRenderFingerprint fp = BuildRenderFingerprint(view, ped, stereoActive);
-    if (!PortBottomShouldRender(g_bottomThrottle, stereoActive, fp))
+    const int movingMapRateHz = EffectiveMovingMapRateHz();
+    const bool coarseMap = stereoActive || (movingMapRateHz > 0);
+    PortBottomRenderFingerprint fp = BuildRenderFingerprint(view, ped, stereoActive, coarseMap);
+    if (!PortBottomShouldRender(g_bottomThrottle, stereoActive, fp, osGetTime(), movingMapRateHz))
         return;
 
     // Flush any queued top-screen 2D work before switching projection to 320x240.
@@ -3255,7 +3395,9 @@ void PortBottomUiRender()
     CSprite2d::ms_fScreenYOffset = 0.0f;
     CSprite2d::ms_bCentred43 = false;
 
-    if (!PortRenderBeginBottom()) {
+    bool begun = false;
+    PORT_RENDER(PORT_RENDER_BOTTOM_BEGIN, begun = PortRenderBeginBottom());
+    if (!begun) {
         PortBottomThrottleReset(g_bottomThrottle);
         CSprite2d::ms_fScreenXScale = savedScaleX;
         CSprite2d::ms_fScreenXOffset = savedOffsetX;
@@ -3265,10 +3407,12 @@ void PortBottomUiRender()
         return;
     }
 
+    g_rectBatch.quads = 0;
     const CFontDetails savedFont = CFont::GetDetails();
     PortBottomLayout layout;
     PortBottomGetLayout(view, g_uiState.diagCompiled, g_uiState.waypointActive, g_uiState.radioTunable, &layout);
 
+    PORT_RENDER_BEGIN(chrome, PORT_RENDER_BOTTOM_CHROME);
     const PortBottomOverlayMode activeOverlay = PortBottomResolveOverlay(g_uiState);
     if (activeOverlay == PORT_BOTTOM_OVERLAY_WEAPONS && ped) {
         DrawWeaponPickerOverlay(ped);
@@ -3293,12 +3437,17 @@ void PortBottomUiRender()
         DrawIdleView(layout);
     }
 
+    FlushBottomRects();
     CSprite2d::RenderVertexBuffer();
+    PORT_RENDER_END(chrome);
+
+    PORT_RENDER_BEGIN(text, PORT_RENDER_BOTTOM_TEXT);
     CFont::RenderFontBuffer();
     CSprite::FlushSpriteBuffer();
+    PORT_RENDER_END(text);
     CFont::SetDetails(savedFont);
 
-    PortRenderEndBottom();
+    PORT_RENDER(PORT_RENDER_BOTTOM_END, PortRenderEndBottom());
     CSprite2d::ms_fScreenXScale = savedScaleX;
     CSprite2d::ms_fScreenXOffset = savedOffsetX;
     CSprite2d::ms_fScreenYScale = savedScaleY;

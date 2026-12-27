@@ -174,61 +174,54 @@ void CheckIndexedAndPlainExpansion()
     CHECK(PointInQuad(127.5f, 127.5f, quad) && !PointInQuad(126.5f, 127.5f, quad));
 }
 
-// The words of a buffer vertex against the float arithmetic they stand for
-float F24(float value)
+// Verify zero-conversion 28-byte RwIm2DVertex layout, BGRA->RGBA swizzle, and index tables.
+void CheckNativeVertexLayoutAndIndexTables()
 {
-    RwUInt32 bits;
-    memcpy(&bits, &value, 4);
-    const RwUInt32 exponent = (bits >> 23) & 0xff;
-    if (exponent < 64)
-        bits &= 0x80000000u;
-    else if (exponent >= 191)
-        bits = (bits & 0x80000000u) | 0x7f800000u;
-    else
-        bits &= 0xffffff80u;
-    memcpy(&value, &bits, 4);
-    return value;
-}
+    CHECK(sizeof(RwIm2DVertex) == PORT_IM2D_VERTEX_BYTES);
+    CHECK(PORT_IM2D_BUFFER_COMPONENTS == 4);
+    CHECK(PORT_IM2D_BUFFER_PERMUTATION == 0x21C0ULL);
 
-void CheckBufferVertex()
-{
-    RwUInt32 channels[256];
-    float shades[256];
-    for (int i = 0; i < 256; i++) {
-        shades[i] = F24(i / 255.0f);
-        memcpy(&channels[i], &shades[i], 4);
+    // Little-endian bytes of 0xAARRGGBB arrive in shader as (B, G, R, A); .zyxw * (1/255) yields RGBA.
+    const float inv255 = 1.0f / 255.0f;
+    const RwUInt32 samples[] = {0x00000000u, 0xff123456u, 0x80ff0080u, 0xffffffffu, 0x4488cc22u};
+    for (size_t i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+        RwIm2DVertex vert = MakeVertex(12.5f, 34.25f, 0.75f, samples[i], 0.25f, 0.5f);
+        RwUInt8 bytes[PORT_IM2D_VERTEX_BYTES];
+        memcpy(bytes, &vert, sizeof(bytes));
+        const RwUInt8 inB = bytes[16];
+        const RwUInt8 inG = bytes[17];
+        const RwUInt8 inR = bytes[18];
+        const RwUInt8 inA = bytes[19];
+        CHECK(inR == ((samples[i] >> 16) & 0xffu));
+        CHECK(inG == ((samples[i] >> 8) & 0xffu));
+        CHECK(inB == (samples[i] & 0xffu));
+        CHECK(inA == ((samples[i] >> 24) & 0xffu));
+        CHECK(Near((float)inR * inv255, (float)((samples[i] >> 16) & 0xffu) / 255.0f, 1e-6f));
+        CHECK(Near((float)inG * inv255, (float)((samples[i] >> 8) & 0xffu) / 255.0f, 1e-6f));
+        CHECK(Near((float)inB * inv255, (float)(samples[i] & 0xffu) / 255.0f, 1e-6f));
+        CHECK(Near((float)inA * inv255, (float)((samples[i] >> 24) & 0xffu) / 255.0f, 1e-6f));
     }
-    RwUInt32 seed = 1;
-    for (int i = 0; i < 200000; i++) {
-        RwUInt32 words[7];
-        for (int k = 0; k < 7; k++) {
-            seed = seed * 1664525u + 1013904223u;
-            words[k] = seed ^ (seed >> 13);
-        }
-        // Every exponent in turn, so both edges of the range are met
-        words[i % 7] = (words[i % 7] & 0x807fffffu) | (RwUInt32)(i % 256) << 23;
-        RwIm2DVertex input;
-        memcpy(&input, words, sizeof(words));
-        PortIm2DBufferVertex out;
-        PortIm2DWriteVertex(&out, input, channels);
-        const RwUInt32 rhw = (words[3] >> 23) & 0xff;
-        const float expected[10] = {F24(input.x), F24(input.y), F24(input.z),
-                                    rhw < 64 || rhw >= 191 ? 0.0f : F24(input.rhw),
-                                    shades[(input.emissiveColor >> 16) & 0xff], shades[(input.emissiveColor >> 8) & 0xff],
-                                    shades[input.emissiveColor & 0xff], shades[(input.emissiveColor >> 24) & 0xff],
-                                    F24(input.u), F24(input.v)};
-        if (memcmp(&out, expected, sizeof(out)) != 0) {
-            CHECK(!"buffer vertex");
-            return;
-        }
-    }
+
+    RwUInt16 fan[18];
+    RwUInt16 strip[18];
+    PortIm2DBuildFanIndices(fan, 8);
+    PortIm2DBuildStripIndices(strip, 8);
+    // Fan of 4 vertices (quad): (0, 1, 2), (0, 2, 3)
+    CHECK(fan[0] == 0 && fan[1] == 1 && fan[2] == 2);
+    CHECK(fan[3] == 0 && fan[4] == 2 && fan[5] == 3);
+    CHECK(fan[15] == 0 && fan[16] == 6 && fan[17] == 7);
+    // Strip of 4 vertices: even tri (0, 1, 2), odd tri (2, 1, 3)
+    CHECK(strip[0] == 0 && strip[1] == 1 && strip[2] == 2);
+    CHECK(strip[3] == 2 && strip[4] == 1 && strip[5] == 3);
+    CHECK(strip[6] == 2 && strip[7] == 3 && strip[8] == 4);
+    CHECK(strip[9] == 4 && strip[10] == 3 && strip[11] == 5);
 }
 
 }  // namespace
 
 int main()
 {
-    CheckBufferVertex();
+    CheckNativeVertexLayoutAndIndexTables();
     CheckClassificationAndCounts();
     CheckHorizontalAndVerticalLines();
     CheckDiagonalAndDegenerateLines();

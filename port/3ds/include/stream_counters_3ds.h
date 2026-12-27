@@ -33,6 +33,11 @@ bool PortStreamLegacy();
 // Sets whether earlier completed streaming reads convert before later ones.
 void PortStreamSetReadOrder(bool readOrder);
 bool PortStreamReadOrder();
+// Override per-frame streaming conversion budget cap (-1 auto, 0 uncapped, >0 cap in us).
+void PortStreamSetBudgetCapUs(int capUs);
+int PortStreamBudgetCapOverrideUs();
+// Return whether Old 3DS processor limits apply to streaming pacing and ring scans.
+bool PortStreamOldLimitsActive();
 
 #ifdef GTASA_3DS_COUNTERS
 // Around one resource conversion

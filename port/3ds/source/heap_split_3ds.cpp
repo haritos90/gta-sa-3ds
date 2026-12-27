@@ -3,6 +3,9 @@
 namespace {
 
 const unsigned int PAGE_MASK = 0xFFF;
+const unsigned int COMPACT_TEXTURE_FLOOR = GTASA_3DS_REDUCED_LINEAR_TARGET - GTASA_3DS_COMPACT_LINEAR_RESERVE;
+const unsigned int FULL_STREAMING_FLOOR =
+    GTASA_3DS_FULL_HEAP_MIN - GTASA_3DS_MAIN_STACK_SIZE - GTASA_3DS_HEAP_RESERVE;
 
 // What remains after the reserve, capped
 unsigned int Pool(unsigned int size, unsigned int reserve, unsigned int cap)
@@ -14,6 +17,28 @@ unsigned int Pool(unsigned int size, unsigned int reserve, unsigned int cap)
 
 }  // namespace
 
+unsigned int PortHeapLinearReserve(unsigned int linear)
+{
+    // Ramp smoothly from compact (12 MiB) to full (18 MiB) without shrinking texture room.
+    if (linear <= GTASA_3DS_REDUCED_LINEAR_TARGET)
+        return GTASA_3DS_COMPACT_LINEAR_RESERVE;
+    if (linear >= GTASA_3DS_LINEAR_RESERVE + COMPACT_TEXTURE_FLOOR)
+        return GTASA_3DS_LINEAR_RESERVE;
+    return linear - COMPACT_TEXTURE_FLOOR;
+}
+
+unsigned int PortHeapHeapReserve(unsigned int heap)
+{
+    // Ramp smoothly from compact (25 MiB) to full (28 MiB) without shrinking streaming room.
+    const unsigned int compactRampStart =
+        GTASA_3DS_MAIN_STACK_SIZE + GTASA_3DS_COMPACT_HEAP_RESERVE + FULL_STREAMING_FLOOR;
+    if (heap <= compactRampStart)
+        return GTASA_3DS_COMPACT_HEAP_RESERVE;
+    if (heap >= GTASA_3DS_FULL_HEAP_MIN)
+        return GTASA_3DS_HEAP_RESERVE;
+    return heap - GTASA_3DS_MAIN_STACK_SIZE - FULL_STREAMING_FLOOR;
+}
+
 PortHeapSplit PortHeapSplitForGrant(unsigned int granted)
 {
     PortHeapSplit split;
@@ -24,13 +49,23 @@ PortHeapSplit PortHeapSplitForGrant(unsigned int granted)
     split.linear = 0;
     split.mode = PORT_HEAP_TOO_SMALL;
 
-    if (granted >= GTASA_3DS_HEAP_MIN + GTASA_3DS_LINEAR_HEAP_SIZE) {
+    if (granted >= GTASA_3DS_FULL_HEAP_MIN + GTASA_3DS_LINEAR_HEAP_SIZE) {
         // full: fixed linear, heap takes the rest
         split.mode = PORT_HEAP_FULL;
         split.linear = GTASA_3DS_LINEAR_HEAP_SIZE;
         split.heap = granted - split.linear;
+    } else if (granted >= GTASA_3DS_FULL_HEAP_MIN + GTASA_3DS_REDUCED_LINEAR_TARGET) {
+        // upper reduced: full heap minimum, linear takes the rest
+        split.mode = PORT_HEAP_REDUCED;
+        split.heap = GTASA_3DS_FULL_HEAP_MIN;
+        split.linear = granted - split.heap;
+    } else if (granted >= GTASA_3DS_HEAP_MIN + GTASA_3DS_REDUCED_LINEAR_TARGET) {
+        // mid reduced: hold reduced linear target, heap takes the rest
+        split.mode = PORT_HEAP_REDUCED;
+        split.linear = GTASA_3DS_REDUCED_LINEAR_TARGET;
+        split.heap = granted - split.linear;
     } else if (granted >= split.required) {
-        // reduced: heap minimum, linear takes the rest
+        // compact reduced: minimum heap, linear takes the rest
         split.mode = PORT_HEAP_REDUCED;
         split.heap = GTASA_3DS_HEAP_MIN;
         split.linear = granted - split.heap;
@@ -48,8 +83,8 @@ void PortHeapSplitSetCaps(PortHeapSplit *split, unsigned int textureCap, unsigne
     split->texture = 0;
     split->streaming = 0;
     if (split->mode == PORT_HEAP_FULL || split->mode == PORT_HEAP_REDUCED) {
-        split->texture = Pool(split->linear, GTASA_3DS_LINEAR_RESERVE, textureCap);
-        split->streaming = Pool(split->heap, GTASA_3DS_MAIN_STACK_SIZE + GTASA_3DS_HEAP_RESERVE, streamingCap);
+        split->texture = Pool(split->linear, PortHeapLinearReserve(split->linear), textureCap);
+        split->streaming = Pool(split->heap, GTASA_3DS_MAIN_STACK_SIZE + PortHeapHeapReserve(split->heap), streamingCap);
     }
 }
 

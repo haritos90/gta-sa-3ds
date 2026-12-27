@@ -351,6 +351,36 @@ void CheckMenuRow()
     CHECK(CountSqueezed() > 0);
 }
 
+// Verify 8-way font outline emits nine passes and preserves monospace pixel snapping.
+void CheckOutlineAndMonospace()
+{
+    frontend = false;
+    bottomPass = false;
+    physicalWidth = 400;
+    FrontEndMenuManager.m_PrefsLanguage = LANGUAGE_ENGLISH;
+
+    char digits[] = "12:34";
+    CFont::InitPerFrame();
+    CFont::SetFontStyle(FO_FONT_STYLE_HEADING);
+    CFont::SetProportional(false);
+    CFont::SetJustify(false);
+    CFont::SetOrientation(FO_LEFT);
+    CFont::SetWrapx(400.0f);
+    CFont::SetSlant(0.0f);
+    CFont::SetDropShadowPosition(0);
+    CFont::SetScale(0.5f, 1.0f);
+    CFont::SetColor(CRGBA(255, 255, 255, 255));
+    CFont::SetEdge(2);
+    quads.clear();
+    CFont::PrintString(20.0f, 30.0f, digits);
+    CFont::RenderFontBuffer();
+    CHECK(quads.size() == 5u * 9u);
+
+    // Monospace glyphs snap consistently onto whole pixels.
+    for (size_t i = 0; i < quads.size(); i++)
+        CHECK(Near(quads[i].x0, floorf(quads[i].x0 + 0.5f)));
+}
+
 }  // namespace
 
 int main()
@@ -373,6 +403,7 @@ int main()
             CheckMenuRow();
         }
     }
+    CheckOutlineAndMonospace();
 
     if (failures)
         return 1;

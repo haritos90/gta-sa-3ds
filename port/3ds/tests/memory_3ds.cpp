@@ -380,7 +380,8 @@ extern "C" struct mallinfo mallinfo()
 
 extern "C" u32 osGetMemRegionFree(MemRegion) { return 96 * 1024 * 1024; }
 extern "C" u32 envGetHeapSize() { return 56 * 1024 * 1024; }
-extern "C" u32 envGetLinearHeapSize() { return 60 * 1024 * 1024; }
+u32 fakeLinearHeapSize = 60 * 1024 * 1024;
+extern "C" u32 envGetLinearHeapSize() { return fakeLinearHeapSize; }
 // Configurable fake linear free space for linear room tests
 u32 fakeLinearFree = 60 * 1024 * 1024;
 extern "C" u32 linearSpaceFree() { return fakeLinearFree; }
@@ -465,6 +466,13 @@ void TestLinearRoom()
     PortGpuReleaseFrameBegin();
     fakeLinearFree = GTASA_3DS_LINEAR_SPARE - 1;
     CHECK(PortMemoryLinearRoom() == 0 && PortMemoryTexturePoolFree() == 0);
+    // Compact linear heap sizes lower the linear spare floor to 4 MiB.
+    CHECK(PortMemoryLinearSpare() == GTASA_3DS_LINEAR_SPARE);
+    fakeLinearHeapSize = 29 * 1024 * 1024 + 768 * 1024;
+    CHECK(PortMemoryLinearSpare() == GTASA_3DS_LINEAR_SPARE_COMPACT);
+    fakeLinearFree = GTASA_3DS_LINEAR_SPARE_COMPACT + 512;
+    CHECK(PortMemoryLinearRoom() == 512);
+    fakeLinearHeapSize = 60 * 1024 * 1024;
     fakeLinearFree = 60 * 1024 * 1024;
     CHECK(PortMemoryTexturePoolFree() == 800);
     PortMemoryTextureFree(200, 0);

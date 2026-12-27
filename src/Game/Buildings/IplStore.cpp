@@ -53,7 +53,10 @@
 #ifdef PLATFORM_3DS
 #include <stdio.h>
 #include "../Core/ModelIndices.h"
+#include "../Core/Renderer.h"
+#include "../ModelInfo/VehicleModelInfo.h"
 #include "diag_hooks_3ds.h"
+#include "flight_vis_3ds.h"
 #include "ipl_room_3ds.h"
 #include "progress_screen_3ds.h"
 #endif
@@ -102,12 +105,81 @@ static CEntity **ppEntityIndexArray[40];
 static int32 numEntityIndexArrays;
 static CEntity **ppEntityArrayToUpdate;
 static int32 entityAreaCode;
+#ifdef PLATFORM_3DS
+static const int32 IPL_MASK_WORDS = (MAX_IPLDEFS + 31) / 32;
+static uint32 gIplLoadedMask[IPL_MASK_WORDS];
+static uint32 gIplRequiredMask[IPL_MASK_WORDS];
+static uint32 gIplIgnoreMask[IPL_MASK_WORDS];
+static uint32 gIplWaitMask[IPL_MASK_WORDS];
+static bool gIplHystValid;
+static PortIplLoadBox gIplHystBox;
+static int32 gIplHystCurrArea;
+static int32 gIplHystPlayerArea;
+static bool gIplHystHighZ;
+static bool gIplHystPendingUnloaded;
+static bool gIplDirty = true;
+static uint32 gIplLastLoadFrame;
+static float gIplLastLoadX;
+static float gIplLastLoadY;
+static float gIplLastLoadZ;
+static bool gIplLastLoadCanSkipEnsure;
+
+static inline void IplMaskSet(uint32 *mask, int32 index)
+{
+    mask[(uint32)index >> 5] |= (1u << ((uint32)index & 31u));
+}
+
+static inline void IplMaskClear(uint32 *mask, int32 index)
+{
+    mask[(uint32)index >> 5] &= ~(1u << ((uint32)index & 31u));
+}
+
+static inline void InvalidateIplHysteresis()
+{
+    gIplDirty = true;
+    gIplHystValid = false;
+    gIplLastLoadCanSkipEnsure = false;
+}
+
+static bool HasAnyWaitingIpl()
+{
+    uint32 any = 0u;
+    for (int32 w = 0; w < IPL_MASK_WORDS; w++)
+        any |= gIplWaitMask[w];
+    return any != 0u;
+}
+
+static bool HasActiveMissionCleanupIplEntity()
+{
+    cleanup_entity_struct *pMissionEntities = CTheScripts::MissionCleanUp.GetMissionEntities();
+    for (int32 j = 0; j < 75; j++)
+    {
+        const uint8 type = pMissionEntities[j].Type;
+        if (type == CLEANUP_CAR || type == CLEANUP_CHAR)
+            return true;
+    }
+    return false;
+}
+
+void CIplStore::MarkRequiredSlot(IplDef *pIplDef)
+{
+    pIplDef->required = true;
+    IplMaskSet(gIplRequiredMask, ms_pPool->GetJustIndex(pIplDef));
+}
+#endif
 
 void CIplStore::Initialise()
 {
     CRect worldBB(-WORLD_HALF_SIZE, -WORLD_HALF_SIZE, WORLD_HALF_SIZE, WORLD_HALF_SIZE);
 
     gCheckIplPosn = false;
+#ifdef PLATFORM_3DS
+    memset(gIplLoadedMask, 0, sizeof(gIplLoadedMask));
+    memset(gIplRequiredMask, 0, sizeof(gIplRequiredMask));
+    memset(gIplIgnoreMask, 0, sizeof(gIplIgnoreMask));
+    memset(gIplWaitMask, 0, sizeof(gIplWaitMask));
+    InvalidateIplHysteresis();
+#endif
     if (ms_pPool == NULL)
         ms_pPool = new CPool<IplDef, IplDef>(MAX_IPLDEFS, "IPL Files");
 
@@ -167,6 +239,8 @@ bool CIplStore::IsWaitingForRoom(int32 index)
 void CIplStore::ForgetWaits()
 {
     memset(gIplWaits, 0, sizeof(gIplWaits));
+    memset(gIplWaitMask, 0, sizeof(gIplWaitMask));
+    InvalidateIplHysteresis();
 }
 
 static bool IsIplShortOfRoom(int32 index)
@@ -240,6 +314,13 @@ void CIplStore::Shutdown()
 
     delete ms_pQuadTree;
     ms_pQuadTree = NULL;
+#ifdef PLATFORM_3DS
+    memset(gIplLoadedMask, 0, sizeof(gIplLoadedMask));
+    memset(gIplRequiredMask, 0, sizeof(gIplRequiredMask));
+    memset(gIplIgnoreMask, 0, sizeof(gIplIgnoreMask));
+    memset(gIplWaitMask, 0, sizeof(gIplWaitMask));
+    InvalidateIplHysteresis();
+#endif
 }
 
 // Equivalent: bytes cl doesn't give: the strcpy loop has `lea esp, [esp]` in 3 bytes as padding, [ecx + esi] and `cmp dl, bl`
@@ -263,7 +344,15 @@ int32 CIplStore::AddIplSlot(const char *pName)
     pIplDef->ignoreWhenDeleted = false;
     pIplDef->ignore = true;
 
-    return ms_pPool->GetJustIndex(pIplDef);
+    int32 index = ms_pPool->GetJustIndex(pIplDef);
+#ifdef PLATFORM_3DS
+    IplMaskClear(gIplLoadedMask, index);
+    IplMaskClear(gIplRequiredMask, index);
+    IplMaskSet(gIplIgnoreMask, index);
+    IplMaskClear(gIplWaitMask, index);
+    InvalidateIplHysteresis();
+#endif
+    return index;
 }
 
 // Equivalent: one byte off, base and index swapped in the read of m_aFlags (docs/symptoms/*pool-flag-reads-have-two-register-orders*): all three
@@ -275,6 +364,13 @@ void CIplStore::RemoveIplSlot(int32 index)
     if (pIplDef->loaded)
         RemoveIpl(index);
 
+#ifdef PLATFORM_3DS
+    IplMaskClear(gIplLoadedMask, index);
+    IplMaskClear(gIplRequiredMask, index);
+    IplMaskClear(gIplIgnoreMask, index);
+    IplMaskClear(gIplWaitMask, index);
+    InvalidateIplHysteresis();
+#endif
     ms_pQuadTree->DeleteItem(ms_pPool->GetSlot(index));
     ms_pPool->Delete(ms_pPool->GetSlot(index));
 }
@@ -289,6 +385,9 @@ void CIplStore::SetIsInterior(int32 index, bool bInterior)
 {
     IplDef *pIplDef = ms_pPool->GetSlot(index);
     pIplDef->interior = bInterior;
+#ifdef PLATFORM_3DS
+    InvalidateIplHysteresis();
+#endif
 }
 
 int32 CIplStore::FindIplSlot(const char *pName)
@@ -324,6 +423,10 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
         }
 
         pIplDef->loaded = true;
+#ifdef PLATFORM_3DS
+        IplMaskSet(gIplLoadedMask, index);
+        InvalidateIplHysteresis();
+#endif
 
         return rt;
     }
@@ -361,6 +464,8 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
             if (pool >= 0)
             {
                 gIplWaits[index] = need;
+                IplMaskSet(gIplWaitMask, index);
+                InvalidateIplHysteresis();
                 LogIplWait(pIplDef->name, pool, need);
                 return false;
             }
@@ -460,11 +565,15 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size)
 
     pIplDef->loaded = true;
 #ifdef PLATFORM_3DS
+    IplMaskSet(gIplLoadedMask, index);
+    CRenderer::PortInvalidateVisCaches();
     if (IsWaitingForRoom(index))
     {
         memset(&gIplWaits[index], 0, sizeof(gIplWaits[index]));
+        IplMaskClear(gIplWaitMask, index);
         PortDiagEvent("map section loaded after a wait", pIplDef->name);
     }
+    InvalidateIplHysteresis();
 #endif
 
     return true;
@@ -594,6 +703,9 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size)
         }
     }
 
+#ifdef PLATFORM_3DS
+    CRenderer::PortInvalidateVisCaches();
+#endif
     return true;
 }
 
@@ -607,6 +719,10 @@ void CIplStore::RemoveIpl(int32 index)
     int32 i;
 
     pIplDef->loaded = false;
+#ifdef PLATFORM_3DS
+    IplMaskClear(gIplLoadedMask, index);
+    InvalidateIplHysteresis();
+#endif
 
     for (i = pIplDef->firstBuilding; i <= pIplDef->lastBuilding; i++)
     {
@@ -642,6 +758,9 @@ void CIplStore::RemoveIpl(int32 index)
     }
 
     CTheCarGenerators::RemoveCarGenerators(index);
+#ifdef PLATFORM_3DS
+    CRenderer::PortInvalidateVisCaches();
+#endif
 }
 
 CRect &CIplStore::GetBoundingBox(int32 index)
@@ -678,17 +797,30 @@ void CIplStore::AddIplsNeededAtPosn(const CVector &posn)
 {
     gCheckIplPosn = true;
     gIplPosn = posn;
+#ifdef PLATFORM_3DS
+    InvalidateIplHysteresis();
+#endif
 }
 
 void CIplStore::ClearIplsNeededAtPosn()
 {
     gCheckIplPosn = false;
+#ifdef PLATFORM_3DS
+    InvalidateIplHysteresis();
+#endif
 }
 
 void CIplStore::EnableDynamicStreaming(int32 index, bool bEnable)
 {
     IplDef *pIplDef = ms_pPool->GetSlot(index);
     pIplDef->ignore = !bEnable;
+#ifdef PLATFORM_3DS
+    if (pIplDef->ignore)
+        IplMaskSet(gIplIgnoreMask, index);
+    else
+        IplMaskClear(gIplIgnoreMask, index);
+    InvalidateIplHysteresis();
+#endif
 }
 
 int32 CIplStore::FindRelatedIplSlot(const char *pFilename)
@@ -756,6 +888,12 @@ int32 CIplStore::SetupRelatedIpls(const char *pFilename, int32 index, CEntity **
                     pIplDef->loaded = false;
                     ms_pQuadTree->AddItem(pIplDef, pIplDef->bb);
 #ifdef PLATFORM_3DS
+                    IplMaskClear(gIplLoadedMask, i);
+                    if (pIplDef->ignore)
+                        IplMaskSet(gIplIgnoreMask, i);
+                    else
+                        IplMaskClear(gIplIgnoreMask, i);
+                    InvalidateIplHysteresis();
                     // Restore the force-load flag that RequestIpl sets when loading from cache.
                     CStreaming::ms_aInfoForModel[i + RESOURCE_ID_IPL].SetFlag(STRFLAG_FORCE_LOAD);
 #endif
@@ -821,12 +959,20 @@ void SetIfIplIsRequired(const CVector2D &posn, void *data)
     if (pIplDef->interior)
     {
         if (entityAreaCode != AREA_MAIN_MAP && pIplDef->bb.DoesIntersect(posn, -140.0f))
+#ifdef PLATFORM_3DS
+            CIplStore::MarkRequiredSlot(pIplDef);
+#else
             pIplDef->required = true;
+#endif
     }
     else
     {
         if (pIplDef->bb.IsInside(posn))
+#ifdef PLATFORM_3DS
+            CIplStore::MarkRequiredSlot(pIplDef);
+#else
             pIplDef->required = true;
+#endif
     }
 }
 
@@ -835,8 +981,23 @@ void SetIfInteriorIplIsRequired(const CVector2D &posn, void *data)
     IplDef *pIplDef = (IplDef *)data;
 
     if (pIplDef->interior && pIplDef->bb.DoesIntersect(posn, -140.0f))
+#ifdef PLATFORM_3DS
+        CIplStore::MarkRequiredSlot(pIplDef);
+#else
         pIplDef->required = true;
+#endif
 }
+
+#ifdef PLATFORM_3DS
+// Mark exterior IPL slots whose bounding boxes intersect the clamped flight envelope.
+static void SetIfIplIsRequiredBox(const CRect &box, void *data)
+{
+    IplDef *pIplDef = (IplDef *)data;
+
+    if (!pIplDef->interior && pIplDef->bb.DoesIntersect(box))
+        CIplStore::MarkRequiredSlot(pIplDef);
+}
+#endif
 
 #ifndef PLATFORM_3DS
 extern CMatrixLinkList gMatrixList;  // Placeable.cpp
@@ -956,7 +1117,11 @@ void SetIfIplIsRequiredReducedBB(const CVector2D &posn, void *data)
     if (pIplDef->bb.DoesIntersect(posn, -160.0f) &&
         ((entityAreaCode != AREA_MAIN_MAP && pIplDef->interior) ||
          (entityAreaCode == AREA_MAIN_MAP && !pIplDef->interior)))
+#ifdef PLATFORM_3DS
+        CIplStore::MarkRequiredSlot(pIplDef);
+#else
         pIplDef->required = true;
+#endif
 }
 
 void CIplStore::SetIplsRequired(const CVector &posn, int32 areaCode)
@@ -997,6 +1162,64 @@ void CIplStore::LoadIpls(CVector posn, bool bLoadScene)
     if (CStreaming::IsStreamingDisabled())
         return;
 
+#ifdef PLATFORM_3DS
+    const CVector origPosn = posn;
+    CEntity *pPlayer = FindPlayerPed();
+    const int32 playerArea = pPlayer ? pPlayer->GetAreaCode() : CGame::currArea;
+    PortIplLoadBox loadBox;
+    loadBox.left = origPosn.x;
+    loadBox.right = origPosn.x;
+    loadBox.bottom = origPosn.y;
+    loadBox.top = origPosn.y;
+    bool hadLookahead = false;
+    if (pPlayer && !bLoadScene && CGame::currArea == AREA_MAIN_MAP && playerArea == AREA_MAIN_MAP)
+    {
+        CVehicle *pVehicle = CWorld::Players[CWorld::PlayerInFocus].pRemoteVehicle;
+        if (!pVehicle)
+            pVehicle = FindPlayerVehicle(-1, true);
+        if (pVehicle)
+        {
+            const CVector vel = pVehicle->GetMoveSpeed();
+            const int32 vehType = pVehicle->GetVehicleType();
+            const bool isAircraft = (vehType == VEHICLE_TYPE_PLANE || vehType == VEHICLE_TYPE_HELI);
+            PortComputeIplLoadBox(origPosn.x, origPosn.y, vel.x, vel.y, isAircraft, &loadBox);
+            if (loadBox.left != loadBox.right || loadBox.bottom != loadBox.top)
+                hadLookahead = true;
+        }
+    }
+
+    const bool highZ = posn.z >= 900.0f;
+    if (!bLoadScene && !gCheckIplPosn && gIplHystValid && !gIplDirty && !gIplHystPendingUnloaded &&
+        !HasAnyWaitingIpl() && CGame::currArea == gIplHystCurrArea && playerArea == gIplHystPlayerArea &&
+        highZ == gIplHystHighZ && CWorld::Players[0].pRemoteVehicle == NULL)
+    {
+        const float dLeft = loadBox.left - gIplHystBox.left;
+        const float dBottom = loadBox.bottom - gIplHystBox.bottom;
+        const float dRight = loadBox.right - gIplHystBox.right;
+        const float dTop = loadBox.top - gIplHystBox.top;
+        if (dLeft * dLeft + dBottom * dBottom < 4.0f && dRight * dRight + dTop * dTop < 4.0f &&
+            !HasActiveMissionCleanupIplEntity())
+        {
+            gIplLastLoadFrame = CTimer::m_FrameCounter;
+            gIplLastLoadX = origPosn.x;
+            gIplLastLoadY = origPosn.y;
+            gIplLastLoadZ = origPosn.z;
+            gIplLastLoadCanSkipEnsure = !hadLookahead;
+            return;
+        }
+    }
+
+    if (hadLookahead)
+    {
+        entityAreaCode = AREA_MAIN_MAP;
+        ms_pQuadTree->ForAllMatching(CRect(loadBox.left, loadBox.bottom, loadBox.right, loadBox.top),
+                                     SetIfIplIsRequiredBox);
+    }
+    else
+    {
+        SetIplsRequired(origPosn, -1);
+    }
+#else
     CEntity *pPlayer = FindPlayerPed();
     if (pPlayer && !bLoadScene)
     {
@@ -1004,12 +1227,15 @@ void CIplStore::LoadIpls(CVector posn, bool bLoadScene)
         if (pVehicle)
         {
             CVector vel = pVehicle->GetMoveSpeed();
-            posn.x += CMaths::Min(40.0f, vel.x * 80.0f);
-            posn.y += CMaths::Min(40.0f, vel.y * 80.0f);
+            const float dx = CMaths::Min(40.0f, vel.x * 80.0f);
+            const float dy = CMaths::Min(40.0f, vel.y * 80.0f);
+            posn.x += dx;
+            posn.y += dy;
         }
     }
 
     SetIplsRequired(posn, -1);
+#endif
 
     if (gCheckIplPosn)
         SetIplsRequired(gIplPosn, CGame::currArea);
@@ -1057,6 +1283,86 @@ void CIplStore::LoadIpls(CVector posn, bool bLoadScene)
         }
     }
 
+#ifdef PLATFORM_3DS
+    // Walk only required, loaded, or waiting bits instead of scanning all 256 slots.
+    bool anyUnloadedRequired = false;
+    for (int32 w = 0; w < IPL_MASK_WORDS; w++)
+    {
+        uint32 req = gIplRequiredMask[w];
+        gIplRequiredMask[w] = 0u;
+        const uint32 validMask = (w == 0) ? ~1u : ~0u;
+        const uint32 activeMask = ~gIplIgnoreMask[w] & validMask;
+        uint32 toLoad = (req & activeMask) & ~gIplLoadedMask[w];
+        uint32 toRemove = (gIplLoadedMask[w] & activeMask) & ~req;
+        uint32 ignoredWait = gIplIgnoreMask[w] & gIplWaitMask[w] & validMask;
+        const int32 base = w << 5;
+
+        while (toLoad)
+        {
+            const int32 bit = __builtin_ctz(toLoad);
+            toLoad &= toLoad - 1u;
+            const int32 i = base + bit;
+            if (IsValidSlot(i))
+            {
+                anyUnloadedRequired = true;
+                if (!IsIplShortOfRoom(i))
+                    CStreaming::RequestIpl(i, STRFLAG_FORCE_LOAD | STRFLAG_PRIORITY_LOAD);
+            }
+        }
+        while (toRemove)
+        {
+            const int32 bit = __builtin_ctz(toRemove);
+            toRemove &= toRemove - 1u;
+            const int32 i = base + bit;
+            IplDef *pIplDef = ms_pPool->GetSlot(i);
+            if (pIplDef)
+            {
+                CStreaming::RemoveIpl(i);
+                if (pIplDef->ignoreWhenDeleted)
+                {
+                    pIplDef->ignore = true;
+                    IplMaskSet(gIplIgnoreMask, i);
+                }
+            }
+        }
+        while (ignoredWait)
+        {
+            const int32 bit = __builtin_ctz(ignoredWait);
+            ignoredWait &= ignoredWait - 1u;
+            const int32 i = base + bit;
+            if (IsValidSlot(i) && !IsIplShortOfRoom(i))
+                CStreaming::RequestIpl(i, STRFLAG_FORCE_LOAD);
+        }
+        while (req)
+        {
+            const int32 bit = __builtin_ctz(req);
+            req &= req - 1u;
+            IplDef *pIplDef = ms_pPool->GetSlot(base + bit);
+            if (pIplDef)
+                pIplDef->required = false;
+        }
+    }
+
+    if (!bLoadScene && !gCheckIplPosn && CWorld::Players[0].pRemoteVehicle == NULL)
+    {
+        gIplHystValid = true;
+        gIplHystBox = loadBox;
+        gIplHystCurrArea = CGame::currArea;
+        gIplHystPlayerArea = playerArea;
+        gIplHystHighZ = highZ;
+        gIplHystPendingUnloaded = anyUnloadedRequired;
+        gIplDirty = false;
+    }
+    else
+    {
+        gIplHystValid = false;
+    }
+    gIplLastLoadFrame = CTimer::m_FrameCounter;
+    gIplLastLoadX = origPosn.x;
+    gIplLastLoadY = origPosn.y;
+    gIplLastLoadZ = origPosn.z;
+    gIplLastLoadCanSkipEnsure = !hadLookahead && !anyUnloadedRequired;
+#else
     for (int32 i = 1; i < MAX_IPLDEFS; i++)
     {
         if (IsValidSlot(i))
@@ -1066,11 +1372,7 @@ void CIplStore::LoadIpls(CVector posn, bool bLoadScene)
             {
                 if (pIplDef->required)
                 {
-#ifdef PLATFORM_3DS
-                    if (!pIplDef->loaded && !IsIplShortOfRoom(i))
-#else
                     if (!pIplDef->loaded)
-#endif
                         CStreaming::RequestIpl(i, STRFLAG_FORCE_LOAD | STRFLAG_PRIORITY_LOAD);
                     pIplDef->required = false;
                 }
@@ -1081,13 +1383,9 @@ void CIplStore::LoadIpls(CVector posn, bool bLoadScene)
                         pIplDef->ignore = true;
                 }
             }
-#ifdef PLATFORM_3DS
-            // A script asks for its section only once, so ask again for it here.
-            else if (IsWaitingForRoom(i) && !IsIplShortOfRoom(i))
-                CStreaming::RequestIpl(i, STRFLAG_FORCE_LOAD);
-#endif
         }
     }
+#endif
 
     if (!bLoadScene)
         gCheckIplPosn = false;
@@ -1110,8 +1408,48 @@ void CIplStore::EnsureIplsAreInMemory(const CVector &posn)
     if (areaCode != CGame::currArea)
         return;
 
+#ifdef PLATFORM_3DS
+    // Skip redundant quadtree walk when LoadIpls verified every required slot loaded here.
+    if (gIplLastLoadCanSkipEnsure && gIplLastLoadFrame == CTimer::m_FrameCounter &&
+        posn.x == gIplLastLoadX && posn.y == gIplLastLoadY && posn.z == gIplLastLoadZ)
+        return;
+#endif
+
     SetIplsRequired(posn, -1);
 
+#ifdef PLATFORM_3DS
+    for (int32 w = 0; w < IPL_MASK_WORDS; w++)
+    {
+        uint32 req = gIplRequiredMask[w];
+        gIplRequiredMask[w] = 0u;
+        if (w == 0)
+            req &= ~1u;
+        const int32 base = w << 5;
+        while (req)
+        {
+            const int32 bit = __builtin_ctz(req);
+            req &= req - 1u;
+            const int32 i = base + bit;
+            IplDef *pIplDef = ms_pPool->GetSlot(i);
+            if (pIplDef == NULL)
+                continue;
+            if (!pIplDef->ignore && pIplDef->required)
+            {
+                if (pIplDef->bb.DoesIntersect(CVector2D(posn), -190.0f) &&
+                    !CStreaming::HasModelLoaded(i + RESOURCE_ID_IPL) && !IsIplShortOfRoom(i))
+                {
+                    CStreaming::RequestIpl(i, STRFLAG_FORCE_LOAD | STRFLAG_PRIORITY_LOAD);
+                    if (TheCamera.GetScreenFadeStatus() == CLEAR_SCREEN)
+                        FrontEndMenuManager.MessageScreen("LOADCOL", false, false);
+                    CTimer::Suspend();
+                    CStreaming::LoadAllRequestedModels(true);
+                    CTimer::Resume();
+                }
+            }
+            pIplDef->required = false;
+        }
+    }
+#else
     for (int32 i = 1; i < MAX_IPLDEFS; i++)
     {
         IplDef *pIplDef = ms_pPool->GetSlot(i);
@@ -1121,12 +1459,7 @@ void CIplStore::EnsureIplsAreInMemory(const CVector &posn)
 
         if (pIplDef->required)
         {
-#ifdef PLATFORM_3DS
-            if (pIplDef->bb.DoesIntersect(CVector2D(posn), -190.0f) &&
-                !CStreaming::HasModelLoaded(i + RESOURCE_ID_IPL) && !IsIplShortOfRoom(i))
-#else
             if (pIplDef->bb.DoesIntersect(CVector2D(posn), -190.0f) && !CStreaming::HasModelLoaded(i + RESOURCE_ID_IPL))
-#endif
             {
                 CStreaming::RequestIpl(i, STRFLAG_FORCE_LOAD | STRFLAG_PRIORITY_LOAD);
                 if (TheCamera.GetScreenFadeStatus() == CLEAR_SCREEN)
@@ -1138,12 +1471,36 @@ void CIplStore::EnsureIplsAreInMemory(const CVector &posn)
             pIplDef->required = false;
         }
     }
+#endif
 }
 
 void CIplStore::RequestIpls(const CVector &posn, int32 areaCode)
 {
     SetIplsRequired(posn, areaCode);
 
+#ifdef PLATFORM_3DS
+    for (int32 w = 0; w < IPL_MASK_WORDS; w++)
+    {
+        uint32 req = gIplRequiredMask[w];
+        gIplRequiredMask[w] = 0u;
+        if (w == 0)
+            req &= ~1u;
+        const int32 base = w << 5;
+        while (req)
+        {
+            const int32 bit = __builtin_ctz(req);
+            req &= req - 1u;
+            const int32 i = base + bit;
+            IplDef *pIplDef = ms_pPool->GetSlot(i);
+            if (pIplDef && pIplDef->required)
+            {
+                if (pIplDef->bb.DoesIntersect(CVector2D(posn), -190.0f))
+                    CStreaming::RequestIpl(i, STRFLAG_FORCE_LOAD | STRFLAG_PRIORITY_LOAD);
+                pIplDef->required = false;
+            }
+        }
+    }
+#else
     for (int32 i = 1; i < MAX_IPLDEFS; i++)
     {
         IplDef *pIplDef = ms_pPool->GetSlot(i);
@@ -1155,12 +1512,38 @@ void CIplStore::RequestIpls(const CVector &posn, int32 areaCode)
             pIplDef->required = false;
         }
     }
+#endif
 }
 
 bool CIplStore::HaveIplsLoaded(const CVector &posn, int32 areaCode)
 {
     SetIplsRequired(posn, areaCode);
 
+#ifdef PLATFORM_3DS
+    bool allLoaded = true;
+    for (int32 w = 0; w < IPL_MASK_WORDS; w++)
+    {
+        uint32 req = gIplRequiredMask[w];
+        gIplRequiredMask[w] = 0u;
+        if (w == 0)
+            req &= ~1u;
+        const int32 base = w << 5;
+        while (req)
+        {
+            const int32 bit = __builtin_ctz(req);
+            req &= req - 1u;
+            IplDef *pIplDef = ms_pPool->GetSlot(base + bit);
+            if (pIplDef && pIplDef->required)
+            {
+                if (allLoaded && pIplDef->bb.DoesIntersect(CVector2D(posn), -190.0f) && !pIplDef->loaded &&
+                    !pIplDef->ignore)
+                    allLoaded = false;
+                pIplDef->required = false;
+            }
+        }
+    }
+    return allLoaded;
+#else
     for (int32 i = 1; i < MAX_IPLDEFS; i++)
     {
         IplDef *pIplDef = ms_pPool->GetSlot(i);
@@ -1182,6 +1565,7 @@ bool CIplStore::HaveIplsLoaded(const CVector &posn, int32 areaCode)
     }
 
     return true;
+#endif
 }
 
 void CIplStore::RemoveAllIpls()
@@ -1223,6 +1607,12 @@ void CIplStore::LoadAllRemainingIpls()
                 pIplDef->loaded = false;
                 ms_pQuadTree->AddItem(pIplDef, pIplDef->bb);
 #ifdef PLATFORM_3DS
+                IplMaskClear(gIplLoadedMask, i);
+                if (pIplDef->ignore)
+                    IplMaskSet(gIplIgnoreMask, i);
+                else
+                    IplMaskClear(gIplIgnoreMask, i);
+                InvalidateIplHysteresis();
                 // Restore the force-load flag that RequestIpl sets when loading from cache.
                 CStreaming::ms_aInfoForModel[i + RESOURCE_ID_IPL].SetFlag(STRFLAG_FORCE_LOAD);
 #endif
@@ -1249,6 +1639,10 @@ void CIplStore::RequestIplAndIgnore(int32 index)
     CStreaming::RequestIpl(index, STRFLAG_FORCE_LOAD);
     pIplDef->ignore = true;
     pIplDef->ignoreWhenDeleted = false;
+#ifdef PLATFORM_3DS
+    IplMaskSet(gIplIgnoreMask, index);
+    InvalidateIplHysteresis();
+#endif
 }
 
 // Equivalent: one byte off, base and index swapped in the read of m_aFlags (docs/symptoms/*pool-flag-reads-have-two-register-orders*): the original has
@@ -1259,6 +1653,9 @@ void CIplStore::RemoveIplAndIgnore(int32 index)
     CStreaming::RemoveIpl(index);
 #ifdef PLATFORM_3DS
     memset(&gIplWaits[index], 0, sizeof(gIplWaits[index]));
+    IplMaskClear(gIplWaitMask, index);
+    IplMaskSet(gIplIgnoreMask, index);
+    InvalidateIplHysteresis();
 #endif
     pIplDef->ignore = true;
     pIplDef->ignoreWhenDeleted = false;
@@ -1271,6 +1668,10 @@ void CIplStore::RemoveIplWhenFarAway(int32 index)
     IplDef *pIplDef = ms_pPool->GetSlot(index);
     pIplDef->ignore = false;
     pIplDef->ignoreWhenDeleted = true;
+#ifdef PLATFORM_3DS
+    IplMaskClear(gIplIgnoreMask, index);
+    InvalidateIplHysteresis();
+#endif
 }
 
 int32 CIplStore::GetNewIplEntityIndexArray(int32 size)

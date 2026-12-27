@@ -341,6 +341,9 @@ public:
     float RequestMaxX;
     float RequestMinY;
     float RequestMaxY;
+#ifdef PLATFORM_3DS
+    bool m_bRegionHasWaterNodes[NUM_PATH_MAP_AREAS + NUM_PATH_INTERIOR_AREAS];
+#endif
     CPathFind() {}
     void Init();
     void PreparePathData();

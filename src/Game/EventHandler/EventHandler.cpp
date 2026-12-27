@@ -65,6 +65,10 @@
 #include "../Task/TaskPartner.h"
 #include "../ModelInfo/ModelInfo.h"
 #include "../Collision/ColModel.h"
+#ifdef PLATFORM_3DS
+#include "ped_split_3ds.h"
+#include <stdio.h>
+#endif
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's EventHandler.cpp has 57 of their 57 values as literals too, and no
@@ -327,9 +331,27 @@ void CEventHandler::SetEventResponseTask(const CEvent &event) const
 
 void CEventHandler::HandleEvents()
 {
+#ifdef PLATFORM_3DS
+    CPedIntelligence *pPedIntelligence = m_pPed->GetPedIntelligence();
+    const bool bUseSkip = PortPedSkipEnabled();
+    const bool bCheckSkip = PortPedSkipCheck();
+    const bool bIdle = bUseSkip &&
+                       PortPedEventsIdle(pPedIntelligence->GetNumEventsInQueue(),
+                                         pPedIntelligence->GetTaskEventResponse() != NULL,
+                                         m_pTaskEventResponse != NULL, !m_history.IsEmpty(), false, false, false);
+    PORT_PED_SKIP_COUNT(PORT_PED_SKIP_HANDLE_EVENTS, bIdle);
+    if (bIdle && !bCheckSkip)
+        return;
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+    const bool bStaticBefore = bCheckSkip && bIdle ? (m_pPed->GetIsStatic() != 0) : false;
+    const unsigned int randBefore = bCheckSkip && bIdle ? gtasa_rand_seed() : 0u;
+#endif
+#endif
     m_history.TickStoredEvent(m_pPed);
 
+#ifndef PLATFORM_3DS
     CPedIntelligence *pPedIntelligence = m_pPed->GetPedIntelligence();
+#endif
     CTask *pAbortedTaskEventResponse = m_history.GetAbortedTask();
     CTask *pTaskEventResponse = pPedIntelligence->GetTaskEventResponse();
     CTask *pTempTaskEventResponse = pPedIntelligence->GetTempTaskEventResponse();
@@ -463,6 +485,22 @@ void CEventHandler::HandleEvents()
         pPedIntelligence->RemoveInvalidEvents(false);
         pPedIntelligence->ReorganiseEvents();
     }
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_PED_SKIP_RUNTIME)
+    if (bCheckSkip && bIdle)
+    {
+        if (!m_history.IsEmpty() || pPedIntelligence->GetNumEventsInQueue() != 0 ||
+            pPedIntelligence->GetTaskEventResponse() != NULL || m_pTaskEventResponse != NULL ||
+            (m_pPed->GetIsStatic() != 0) != bStaticBefore || gtasa_rand_seed() != randBefore)
+        {
+            char detail[128];
+            snprintf(detail, sizeof(detail), "empty=%d q=%d resp=%d static=%d/%d rand=%u/%u",
+                     m_history.IsEmpty() ? 1 : 0, pPedIntelligence->GetNumEventsInQueue(),
+                     pPedIntelligence->GetTaskEventResponse() ? 1 : 0, bStaticBefore ? 1 : 0,
+                     m_pPed->GetIsStatic() ? 1 : 0, randBefore, gtasa_rand_seed());
+            PortPedSkipMismatch(PORT_PED_SKIP_HANDLE_EVENTS, detail);
+        }
+    }
+#endif
 }
 
 CTask *CEventHandler::ComputeEventResponseTask(const CPed &ped, const CEvent &rEvent)

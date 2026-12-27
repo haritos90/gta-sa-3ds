@@ -50,6 +50,7 @@ public:
 class FxEmitterBP_c : public FxPrimBP_c
 {
     // FxSystemBP_c::Load sets the flat and heat haze flags; FxEmitter_c reads the LOD distances
+    friend class FxManager_c;
     friend class FxSystemBP_c;
     friend class FxEmitter_c;
 
@@ -57,6 +58,9 @@ class FxEmitterBP_c : public FxPrimBP_c
     uint16 m_lodEnd_ui16;
     bool8 m_hasFlatFxInfo;
     bool8 m_hasHeatHazeFxInfo;
+    FxEmitterBP_c *m_activePrev;
+    FxEmitterBP_c *m_activeNext;
+    bool8 m_inActiveList;
 #ifdef PLATFORM_3DS
     float m_maxVisualRadius;
     bool8 m_coarseBoundsReady;

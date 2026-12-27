@@ -151,6 +151,14 @@ static void StoreFadeCount(int *count, int value)
 #endif
 }
 
+static void StoreNonIdleFadeCount(int value)
+{
+    StoreFadeCount(&sNonIdleFadeCount, value);
+#ifdef PLATFORM_3DS
+    PortAudioSetMixerTickPending(value != 0 ? 1 : 0);
+#endif
+}
+
 static inline int FirstSetFadeBit(uint64_t mask)
 {
 #if defined(__GNUC__) || defined(__clang__)
@@ -183,7 +191,7 @@ CAESmoothFadeThread::CAESmoothFadeThread()
     sActiveFadeMask = 0;
     sNonIdleFadeMask = 0;
     StoreFadeCount(&sActiveFadeCount, 0);
-    StoreFadeCount(&sNonIdleFadeCount, 0);
+    StoreNonIdleFadeCount(0);
 }
 
 CAESmoothFadeThread::~CAESmoothFadeThread()
@@ -214,7 +222,7 @@ void CAESmoothFadeThread::InitialiseRequestSlots()
     sActiveFadeMask = 0;
     sNonIdleFadeMask = 0;
     StoreFadeCount(&sActiveFadeCount, 0);
-    StoreFadeCount(&sNonIdleFadeCount, 0);
+    StoreNonIdleFadeCount(0);
     UnlockFadeRequests();
 }
 
@@ -224,6 +232,7 @@ void CAESmoothFadeThread::Start()
 #ifdef PLATFORM_3DS
     s_fadeInstance = this;
     s_fadeHasServiced = false;
+    PortAudioSetMixerTickPending(LoadFadeCount(&sNonIdleFadeCount) != 0 ? 1 : 0);
     PortAudioSetMixerTickCallback(SmoothFadeMixerTick, this);
 #else
     ResumeThread(m_Thread);
@@ -411,7 +420,7 @@ bool CAESmoothFadeThread::RequestFade(IDirectSoundBuffer *oalSource, float finis
             sActiveFadeMask |= bit;
             sNonIdleFadeMask |= bit;
             StoreFadeCount(&sActiveFadeCount, sActiveFadeCount + 1);
-            StoreFadeCount(&sNonIdleFadeCount, sNonIdleFadeCount + 1);
+            StoreNonIdleFadeCount(sNonIdleFadeCount + 1);
         }
     }
 
@@ -505,7 +514,7 @@ bool CAESmoothFadeThread::ServiceLocked()
                     sActiveFadeMask &= ~bit;
                     sNonIdleFadeMask &= ~bit;
                     StoreFadeCount(&sActiveFadeCount, sActiveFadeCount - 1);
-                    StoreFadeCount(&sNonIdleFadeCount, sNonIdleFadeCount - 1);
+                    StoreNonIdleFadeCount(sNonIdleFadeCount - 1);
                 }
                 else
                 {
@@ -535,7 +544,7 @@ bool CAESmoothFadeThread::ServiceLocked()
 #endif
             m_fadeRequests[i].state = AE_FADE_STATE_IDLE;
             sNonIdleFadeMask &= ~(1ULL << i);
-            StoreFadeCount(&sNonIdleFadeCount, sNonIdleFadeCount - 1);
+            StoreNonIdleFadeCount(sNonIdleFadeCount - 1);
         }
     }
     return (sActiveFadeMask != 0);

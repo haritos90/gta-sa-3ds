@@ -342,9 +342,16 @@ void CTimeCycle::FindTimeCycleBox(CVector vec, CTimeCycleBox **ppCurrentTCB, flo
         if (pTestTCBox != pAlreadyFoundBox)
         {
             float range = pTestTCBox->m_range;
+#ifdef PLATFORM_3DS
+            float rangeZ = range * (1.0f / 3.0f);
+            if (pTestTCBox->m_bBox.m_vecMin.x - range <= vec.x && pTestTCBox->m_bBox.m_vecMin.y - range <= vec.y &&
+                pTestTCBox->m_bBox.m_vecMin.z - rangeZ <= vec.z && pTestTCBox->m_bBox.m_vecMax.x + range >= vec.x &&
+                pTestTCBox->m_bBox.m_vecMax.y + range >= vec.y && pTestTCBox->m_bBox.m_vecMax.z + rangeZ >= vec.z)
+#else
             if (pTestTCBox->m_bBox.m_vecMin.x - range <= vec.x && pTestTCBox->m_bBox.m_vecMin.y - range <= vec.y &&
                 pTestTCBox->m_bBox.m_vecMin.z - range / 3.0f <= vec.z && pTestTCBox->m_bBox.m_vecMax.x + range >= vec.x &&
                 pTestTCBox->m_bBox.m_vecMax.y + range >= vec.y && pTestTCBox->m_bBox.m_vecMax.z + range / 3.0f >= vec.z)
+#endif
             {
                 float DistX, DistY, DistZ;
                 if (vec.x > pTestTCBox->m_bBox.m_vecMax.x)
@@ -497,6 +504,91 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult)
     int16 extraWeather;
     int32 extraSample;
 
+#ifdef PLATFORM_3DS
+    // Resolve LOD, top-two far-clip, and main timecycle boxes in one pass over m_aBoxes.
+    currentTCBLOD = NULL;
+    BoxStrengthLOD = 0.0f;
+    currentTCBFarClip[0] = NULL;
+    currentTCBFarClip[1] = NULL;
+    BoxStrengthFarClip[0] = 0.0f;
+    BoxStrengthFarClip[1] = 0.0f;
+    currentTCB = NULL;
+    BoxStrength = 0.0f;
+
+    for (Int32 i = 0; i < m_NumBoxes; i++)
+    {
+        CTimeCycleBox *const pTestTCBox = &m_aBoxes[i];
+        const float range = pTestTCBox->m_range;
+        const float rangeZ = range * (1.0f / 3.0f);
+        if (pTestTCBox->m_bBox.m_vecMin.x - range <= Coors.x && pTestTCBox->m_bBox.m_vecMin.y - range <= Coors.y &&
+            pTestTCBox->m_bBox.m_vecMin.z - rangeZ <= Coors.z && pTestTCBox->m_bBox.m_vecMax.x + range >= Coors.x &&
+            pTestTCBox->m_bBox.m_vecMax.y + range >= Coors.y && pTestTCBox->m_bBox.m_vecMax.z + rangeZ >= Coors.z)
+        {
+            float DistX = 0.0f;
+            if (Coors.x > pTestTCBox->m_bBox.m_vecMax.x)
+                DistX = Coors.x - pTestTCBox->m_bBox.m_vecMax.x;
+            else if (Coors.x < pTestTCBox->m_bBox.m_vecMin.x)
+                DistX = pTestTCBox->m_bBox.m_vecMin.x - Coors.x;
+
+            float DistY = 0.0f;
+            if (Coors.y > pTestTCBox->m_bBox.m_vecMax.y)
+                DistY = Coors.y - pTestTCBox->m_bBox.m_vecMax.y;
+            else if (Coors.y < pTestTCBox->m_bBox.m_vecMin.y)
+                DistY = pTestTCBox->m_bBox.m_vecMin.y - Coors.y;
+
+            float DistZ = 0.0f;
+            if (Coors.z > pTestTCBox->m_bBox.m_vecMax.z)
+                DistZ = Coors.z - pTestTCBox->m_bBox.m_vecMax.z;
+            else if (Coors.z < pTestTCBox->m_bBox.m_vecMin.z)
+                DistZ = pTestTCBox->m_bBox.m_vecMin.z - Coors.z;
+            DistZ *= 3.0f;
+
+            const float DistSq = DistX * DistX + DistY * DistY + DistZ * DistZ;
+            const bool inside = DistSq <= 0.0f;
+            const float Strength = inside ? 1.0f : (1.0f - CMaths::Sqrt(DistSq) / range);
+
+            if (inside || Strength > BoxStrength)
+            {
+                currentTCB = pTestTCBox;
+                BoxStrength = Strength;
+            }
+            if (pTestTCBox->m_lodMult != 32.0f && (inside || Strength > BoxStrengthLOD))
+            {
+                currentTCBLOD = pTestTCBox;
+                BoxStrengthLOD = Strength;
+            }
+            if (pTestTCBox->m_farClip != 0)
+            {
+                if (inside || Strength > BoxStrengthFarClip[0])
+                {
+                    currentTCBFarClip[1] = currentTCBFarClip[0];
+                    BoxStrengthFarClip[1] = BoxStrengthFarClip[0];
+                    currentTCBFarClip[0] = pTestTCBox;
+                    BoxStrengthFarClip[0] = Strength;
+                }
+                else if (Strength > BoxStrengthFarClip[1])
+                {
+                    currentTCBFarClip[1] = pTestTCBox;
+                    BoxStrengthFarClip[1] = Strength;
+                }
+            }
+        }
+    }
+
+    if (currentTCBFarClip[0] && currentTCBFarClip[1])
+    {
+        if (currentTCBFarClip[0]->m_bBox.m_vecMax.x - currentTCBFarClip[0]->m_bBox.m_vecMin.x <
+            currentTCBFarClip[1]->m_bBox.m_vecMax.x - currentTCBFarClip[1]->m_bBox.m_vecMin.x)
+        {
+            CTimeCycleBox *pTemp = currentTCBFarClip[0];
+            currentTCBFarClip[0] = currentTCBFarClip[1];
+            currentTCBFarClip[1] = pTemp;
+            float Temp = BoxStrengthFarClip[0];
+            BoxStrengthFarClip[0] = BoxStrengthFarClip[1];
+            BoxStrengthFarClip[1] = Temp;
+        }
+    }
+#else
     FindTimeCycleBox(Coors, &currentTCBLOD, &BoxStrengthLOD, true, false, NULL);
     FindTimeCycleBox(Coors, &currentTCBFarClip[0], &BoxStrengthFarClip[0], false, true, NULL);
     if (currentTCBFarClip[0])
@@ -520,6 +612,7 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult)
         currentTCBFarClip[1] = NULL;
 
     FindTimeCycleBox(Coors, &currentTCB, &BoxStrength, false, false, NULL);
+#endif
 
     // the hours first, as libGTASA's line 732 has them (the hours' convert at :26 before the first add at :55, then the
     // minutes and seconds): r15c gives libGTASA's code only with this order, and the minutes-first one gives other code

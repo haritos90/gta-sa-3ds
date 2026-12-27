@@ -843,16 +843,25 @@ public:
     bool IsSphereVisible(const CVector &posn, float radius, const CMatrix *pMat)
     {
 #ifdef PLATFORM_3DS
-        // VectorMultPoints' products and sums, same order
+        // Evaluate depth first, then symmetric horizontal and vertical frustum pairs lazily.
         const RwMatrix *pRw = (const RwMatrix *)pMat;
-        CVector vecCentre;
-        vecCentre.x = posn.x * pRw->right.x + posn.y * pRw->up.x + posn.z * pRw->at.x + pRw->pos.x;
-        vecCentre.y = posn.x * pRw->right.y + posn.y * pRw->up.y + posn.z * pRw->at.y + pRw->pos.y;
-        vecCentre.z = posn.x * pRw->right.z + posn.y * pRw->up.z + posn.z * pRw->at.z + pRw->pos.z;
+        const float y = posn.x * pRw->right.y + posn.y * pRw->up.y + posn.z * pRw->at.y + pRw->pos.y;
+        if (y + radius < CDraw::GetNearClipZ())
+            return false;
+        if (y - radius > CDraw::GetFarClipZ())
+            return false;
+        const float x = posn.x * pRw->right.x + posn.y * pRw->up.x + posn.z * pRw->at.x + pRw->pos.x;
+        const CVector &leftN = GetLeftFrustumNormal();
+        if (fabsf(x) * leftN.x + y * leftN.y > radius)
+            return false;
+        const float z = posn.x * pRw->right.z + posn.y * pRw->up.z + posn.z * pRw->at.z + pRw->pos.z;
+        const CVector &topN = GetTopFrustumNormal();
+        if (fabsf(z) * topN.z + y * topN.y > radius)
+            return false;
+        return true;
 #else
         CVector vecCentre(posn.x, posn.y, posn.z);
         RwV3dTransformPoints(&vecCentre, &vecCentre, 1, (const RwMatrix *)pMat);
-#endif
         if (vecCentre.y + radius < CDraw::GetNearClipZ())
             return false;
         if (vecCentre.y - radius > CDraw::GetFarClipZ())
@@ -866,6 +875,7 @@ public:
         if (vecCentre.y * GetTopFrustumNormal().y + vecCentre.z * GetTopFrustumNormal().z > radius)
             return false;
         return true;
+#endif
     }
     // PC has no sphere map test
     bool IsSphereVisible(const CVector &posn, float radius)

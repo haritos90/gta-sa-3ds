@@ -28,6 +28,7 @@ void PortPipeSetEnvMap(RwTexture *texture, RwBool fromTexCoords1, const RwReal *
 {
     pass.envTexture = texture && RwTextureGetRaster(texture) ? texture : NULL;
     pass.envNormal = !fromTexCoords1;
+    pass.dualTex = false;
     memcpy(pass.envU, u, sizeof(pass.envU));
     memcpy(pass.envV, v, sizeof(pass.envV));
     memcpy(pass.envW, w, sizeof(pass.envW));
@@ -74,6 +75,7 @@ void PortVehiclePipeSetMeshPass(bool *ioPassActive, RwTexture *envTexture, RwBoo
     RwTexture *validEnv = (envTexture && RwTextureGetRaster(envTexture)) ? envTexture : NULL;
     pass.envTexture = validEnv;
     pass.diffuseEnv = false;
+    pass.dualTex = false;
     if (validEnv) {
         pass.envNormal = !fromTexCoords1;
         memcpy(pass.envU, u, sizeof(pass.envU));
@@ -102,6 +104,7 @@ void PortVehiclePipeClearPass(bool *ioPassActive)
 {
     pass.envTexture = NULL;
     pass.diffuseEnv = false;
+    pass.dualTex = false;
     pass.specular = false;
     if (*ioPassActive) {
         *ioPassActive = false;

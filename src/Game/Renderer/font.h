@@ -61,7 +61,11 @@ enum
 // GetTextRect's border round the text. Real name unknown
 #define FONT_TEXT_RECT_MARGIN 4.0f  // real name unknown
 // fontBuffer: the render states and characters queued for RenderFontBuffer. Real name unknown
+#ifdef PLATFORM_3DS
+#define FONT_BUFFER_SIZE 4096
+#else
 #define FONT_BUFFER_SIZE 512  // real name unknown
+#endif
 // GetStringWidth's copy of the string: at most one less than this many characters. Real name unknown
 #define FONT_MAX_WIDTH_STRING 400  // real name unknown
 // ParseToken's `~h~`: the colour so far, brightened by this (each channel capped at 255). Real name unknown

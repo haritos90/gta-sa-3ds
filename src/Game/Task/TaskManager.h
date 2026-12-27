@@ -39,6 +39,9 @@ class CTaskManager
     CTask *m_tasks[TASK_PRIORITY_MAX];
     CTask *m_tasksSecondary[TASK_SECONDARY_MAX];
     CPed *m_pPed;
+#ifdef PLATFORM_3DS
+    uint8 m_nSecondaryMask;
+#endif
 
 public:
     CTaskManager(CPed *);
@@ -70,6 +73,9 @@ private:
     void AddSubTasks(CTask *pTask);
     void SetNextSubTask(CTask *pTask);
     void ParentsControlChildren(CTask *pTask);
+#ifdef PLATFORM_3DS
+    CTask *ParentsControlChildrenLeaf(CTask *pTask);
+#endif
     static void CountTasks(CTask *, int &, SArray<CTask *> &);
     static void CountEvents(CTask *, int &);
 };

@@ -20,6 +20,7 @@
 #include "control_map_3ds.h"
 #include "controls_3ds.h"
 #include "counters_3ds.h"
+#include "cpu_clock_3ds.h"
 #include "diagnostics_3ds.h"
 #include "draw_distance_3ds.h"
 #include "frontend_3ds.h"
@@ -44,12 +45,14 @@
 #include "render_3ds.h"
 #include "updater_3ds.h"
 #include "startup_3ds.h"
+#include "stream_counters_3ds.h"
 #include "suspend_3ds.h"
 #include "repeatable_3ds.h"
 #include "test_harness_3ds.h"
 #include "texcache_3ds.h"
 #include "texcache_generate_3ds.h"
 #include "update_stage_3ds.h"
+#include "vfx_settings_3ds.h"
 #include "Audio/AECutsceneTrackManager.h"
 #include "Audio/AudioEngine.h"
 #include "Animation/AnimBlendAssociation.h"
@@ -225,10 +228,6 @@ bool DescribeSystem()
     else
         snprintf(text, sizeof(text), "main on %d", svcGetProcessorID());
     PortDiagScreenText(PORT_TEXT_CORES, text);
-    bool newModel = false;
-    if (R_FAILED(APT_CheckNew3DS(&newModel)))
-        return installed;
-    PortDiagScreenText(PORT_TEXT_CPU, newModel ? "New 3DS, 804 MHz and L2 requested" : "Old 3DS, 268 MHz");
     return installed;
 }
 
@@ -1062,7 +1061,7 @@ int CapturePad(unsigned int padID)
     circleCfg.sensitivityPct = FrontEndMenuManager.m_field5c ? PORT_3DS_CPAD_SENS_DEFAULT : GetCirclePadSensitivity();
     circleCfg.deadzonePct = PORT_3DS_CPAD_DEADZONE_DEFAULT;
     circleCfg.curveMode = FrontEndMenuManager.m_field5c ? PORT_3DS_STICK_CURVE_LINEAR : stickCurve;
-    Port3dsMapInput(input, &mapped, &cstickCfg, &circleCfg, stickCurve);
+    Port3dsMapInput(input, &mapped, NULL, NULL, stickCurve);
     PortControlCaptureFeed(input.buttons);
     Port3dsStickConfig cstickAxisCfg;
     cstickAxisCfg.sensitivityPct = GetCStickSensitivity();
@@ -1103,7 +1102,6 @@ int CapturePad(unsigned int padID)
         ControlsManager.m_NewJoyState = state;
     }
 
-    RsPadEventHandler(rsPADBUTTONUP, &padID);
     padID = CPad::GetMapPadOneToPadTwo() != 0;
     RsPadEventHandler(rsPADBUTTONUP, &padID);
     RsPadEventHandler(rsPADBUTTONDOWN, &padID);
@@ -1161,7 +1159,7 @@ extern "C" BOOL WINAPI SetCursorPos(int, int)
 
 int main(int argc, char **argv)
 {
-    osSetSpeedupEnable(true);
+    PortCpuClockApply(false);
     PortStartupMark("system and data directory");
     bool firstRun = true;
     bool menuMemoryLogged = false;
@@ -1170,6 +1168,8 @@ int main(int argc, char **argv)
     PortDiagScreenInit();
     PortDiagEvent("startup", "native citro3d");
     bool installedCia = DescribeSystem();
+    PortCpuClockReport();
+    PortVfxSetOldModelLimits(PortStreamOldLimitsActive());
     if (!PortHeapGrantReport()) {
         PortHeapGrantHalt();
         PortDiagScreenShutdown();

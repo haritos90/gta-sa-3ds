@@ -49,7 +49,12 @@ char *_itoa(int value, char *buffer, int radix) { return itoa(value, buffer, rad
 
 /* MSVC's rand and srand (its multithreaded CRT's: a seed per thread, 1 until srand), as gtasa_linux_compat.h maps
    rand and srand to these: the same numbers, from 0 to 0x7fff */
+#ifdef PLATFORM_3DS
+/* Worker threads on 3DS never call rand or srand, avoiding TLS lookup overhead. */
+static unsigned int msvcRandSeed = 1;
+#else
 static __thread unsigned int msvcRandSeed = 1;
+#endif
 
 int gtasa_rand(void)
 {

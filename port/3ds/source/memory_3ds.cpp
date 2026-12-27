@@ -1268,12 +1268,21 @@ size_t PortMemoryTakeLinearShortfall()
     return PortMemoryDrainLinearShortfall(NULL);
 }
 
+size_t PortMemoryLinearSpare()
+{
+    const size_t linearSize = envGetLinearHeapSize();
+    if (linearSize > 0 && linearSize < 36u * 1024u * 1024u)
+        return GTASA_3DS_LINEAR_SPARE_COMPACT;
+    return GTASA_3DS_LINEAR_SPARE;
+}
+
 size_t PortMemoryLinearRoom()
 {
     PortGpuReleaseStats release;
     PortGpuReleaseStatsGet(&release);
+    const size_t spare = PortMemoryLinearSpare();
     size_t free = linearSpaceFree() + release.pendingBytes;
-    return free > GTASA_3DS_LINEAR_SPARE ? free - GTASA_3DS_LINEAR_SPARE : 0;
+    return free > spare ? free - spare : 0;
 }
 
 #ifndef __3DS__

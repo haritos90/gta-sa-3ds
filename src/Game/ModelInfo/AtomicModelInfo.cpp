@@ -12,6 +12,18 @@
 #include "../Renderer/HierarchyIds.h"
 #ifdef PLATFORM_3DS
 #include "heap_rescue_3ds.h"
+#include "ped_split_3ds.h"
+
+static bool PortAtomicGeomHasPedQueue(RpGeometry *pGeom)
+{
+    uint32 count = RpGeometryGetNum2dEffects(pGeom);
+    for (uint32 i = 0; i < count; i++)
+    {
+        if (RpGeometryGet2dEffect(pGeom, i)->m_type == ET_PEDQUEUE)
+            return true;
+    }
+    return false;
+}
 #endif
 
 // The numbers left bare in this file (#4452): FindOtherTimeModel's 24-byte name and the 4 bytes of "_dy" and "_nt"
@@ -70,6 +82,10 @@ void CAtomicModelInfo::SetAtomic(RpAtomic *pAtomic)
     {
         pGeom = RpAtomicGetGeometry((RpAtomic *)m_pRwObject);
 
+#ifdef PLATFORM_3DS
+        if (PortAtomicGeomHasPedQueue(pGeom))
+            PortAttractorSectorInvalidateAll();
+#endif
         m_num2dEffects -= RpGeometryGetNum2dEffects(pGeom);
     }
 
@@ -78,6 +94,10 @@ void CAtomicModelInfo::SetAtomic(RpAtomic *pAtomic)
     pGeom = RpAtomicGetGeometry(pAtomic);
 
     m_num2dEffects += RpGeometryGetNum2dEffects(pGeom);
+#ifdef PLATFORM_3DS
+    if (PortAtomicGeomHasPedQueue(pGeom))
+        PortAttractorSectorInvalidateAll();
+#endif
 
     DrawTranslucentMeshesLast(pGeom);
 
@@ -111,6 +131,10 @@ void CAtomicModelInfo::DeleteRwObject()
     {
         RpGeometry *pGeom = RpAtomicGetGeometry((RpAtomic *)m_pRwObject);
 
+#ifdef PLATFORM_3DS
+        if (PortAtomicGeomHasPedQueue(pGeom))
+            PortAttractorSectorInvalidateAll();
+#endif
         m_num2dEffects -= RpGeometryGetNum2dEffects(pGeom);
 
         RwFrame *pFrame = RpAtomicGetFrame((RpAtomic *)m_pRwObject);

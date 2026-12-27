@@ -106,8 +106,24 @@ void CPopCycle::Update()
 
     if (PlayerPos.z < WORLD_INTERIOR_MIN_Z || m_pCurrZoneInfo == NULL)
     {
+#ifdef PLATFORM_3DS
+        // Reuse the cached smallest zone lookup until player travel reaches 2 m.
+        static bool sZoneCacheValid = false;
+        static CVector sZoneCachePos;
+        static int32 sZoneCacheArea = -1;
+        if (!sZoneCacheValid || m_pCurrZoneInfo == NULL || sZoneCacheArea != CGame::currArea ||
+            (PlayerPos - sZoneCachePos).MagnitudeSqr() >= 4.0f)
+        {
+            m_pCurrZoneInfo = CTheZones::GetZoneInfo(&PlayerPos, &m_pCurrZone);
+            m_nCurrentZoneType = m_pCurrZoneInfo->ZonePopulationType;
+            sZoneCachePos = PlayerPos;
+            sZoneCacheArea = CGame::currArea;
+            sZoneCacheValid = true;
+        }
+#else
         m_pCurrZoneInfo = CTheZones::GetZoneInfo(&PlayerPos, &m_pCurrZone);
         m_nCurrentZoneType = m_pCurrZoneInfo->ZonePopulationType;
+#endif
     }
 
     UpdatePercentages();

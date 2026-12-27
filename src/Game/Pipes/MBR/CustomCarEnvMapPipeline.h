@@ -56,6 +56,10 @@ struct CustomEnvMapPipeAtomicData
     float fOffsetU;
     float fPrevMapPosX;
     float fPrevMapPosY;
+#ifdef PLATFORM_3DS
+    // Track per-instance update frame so duplicate vehicle models do not freeze envMap2.
+    uint16 nCurrentRenderFrame;
+#endif
 };
 
 struct CustomSpecMapPipeMaterialDiskData

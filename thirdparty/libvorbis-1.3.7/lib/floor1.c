@@ -58,16 +58,19 @@ static void floor1_free_info(vorbis_info_floor *i){
   }
 }
 
-static void floor1_free_look(vorbis_look_floor *i){
-  vorbis_look_floor1 *look=(vorbis_look_floor1 *)i;
-  if(look){
-    /*fprintf(stderr,"floor 1 bit usage %f:%f (%f total)\n",
-            (float)look->phrasebits/look->frames,
-            (float)look->postbits/look->frames,
-            (float)(look->postbits+look->phrasebits)/look->frames);*/
+/* Extended floor1 look keeping base vorbis_look_floor1 first for caller compatibility. */
+typedef struct {
+  vorbis_look_floor1 base;
+  ogg_uint32_t post_ratio[VIF_POSIT];
+  int          post_adx[VIF_POSIT];
+  int          post_dx[VIF_POSIT];
+} floor1_look_ext;
 
-    memset(look,0,sizeof(*look));
-    _ogg_free(look);
+static void floor1_free_look(vorbis_look_floor *i){
+  floor1_look_ext *ext=(floor1_look_ext *)i;
+  if(ext){
+    memset(ext,0,sizeof(*ext));
+    _ogg_free(ext);
   }
 }
 
@@ -183,12 +186,14 @@ static vorbis_look_floor *floor1_look(vorbis_dsp_state *vd,
 
   int *sortpointer[VIF_POSIT+2];
   vorbis_info_floor1 *info=(vorbis_info_floor1 *)in;
-  vorbis_look_floor1 *look=_ogg_calloc(1,sizeof(*look));
+  floor1_look_ext *ext=_ogg_calloc(1,sizeof(*ext));
+  vorbis_look_floor1 *look;
   int i,j,n=0;
 
   (void)vd;
 
-  if(!look)return(NULL);
+  if(!ext)return(NULL);
+  look=&ext->base;
   look->vi=info;
   look->n=info->postlist[1];
 
@@ -238,6 +243,7 @@ static vorbis_look_floor *floor1_look(vorbis_dsp_state *vd,
     int lx=0;
     int hx=look->n;
     int currentx=info->postlist[i+2];
+    int adx,dx;
     for(j=0;j<i+2;j++){
       int x=info->postlist[j];
       if(x>lx && x<currentx){
@@ -251,9 +257,28 @@ static vorbis_look_floor *floor1_look(vorbis_dsp_state *vd,
     }
     look->loneighbor[i]=lo;
     look->hineighbor[i]=hi;
+    adx=hx-lx;
+    dx=currentx-lx;
+    ext->post_adx[i]=adx;
+    ext->post_dx[i]=dx;
+    /* Exact Q24 ratio ceil((dx << 24) / adx) avoids runtime division in render_point. */
+    ext->post_ratio[i]=(ogg_uint32_t)((((ogg_uint64_t)dx<<24)+(ogg_uint64_t)(adx-1))/(ogg_uint64_t)adx);
   }
 
   return(look);
+}
+
+static int render_point_fast(int y0,int y1,ogg_uint32_t ratio,int dx,int adx){
+  int dy,ady,off;
+  y0&=0x7fff; /* mask off flag */
+  y1&=0x7fff;
+  dy=y1-y0;
+  ady=dy<0 ? -dy : dy;
+  if(ady<=255)
+    off=(int)(((ogg_uint32_t)ady*ratio)>>24);
+  else
+    off=(ady*dx)/adx;
+  return dy<0 ? (y0-off) : (y0+off);
 }
 
 static int render_point(int x0,int x1,int y0,int y1,int x){
@@ -346,17 +371,53 @@ static const float FLOOR1_fromdB_LOOKUP[256]={
   0.82788260F, 0.88168307F, 0.9389798F, 1.F,
 };
 
+/* Exact Q16 reciprocals for render_line when ady <= 255 and 2 <= adx <= 127. */
+#define F1_R16(d) ((ogg_uint16_t)((65536u + (unsigned int)(d) - 1u) / (unsigned int)(d)))
+static const ogg_uint16_t FLOOR1_RECIP16[128]={
+  0,0,
+  F1_R16(2),F1_R16(3),F1_R16(4),F1_R16(5),F1_R16(6),F1_R16(7),
+  F1_R16(8),F1_R16(9),F1_R16(10),F1_R16(11),F1_R16(12),F1_R16(13),F1_R16(14),F1_R16(15),
+  F1_R16(16),F1_R16(17),F1_R16(18),F1_R16(19),F1_R16(20),F1_R16(21),F1_R16(22),F1_R16(23),
+  F1_R16(24),F1_R16(25),F1_R16(26),F1_R16(27),F1_R16(28),F1_R16(29),F1_R16(30),F1_R16(31),
+  F1_R16(32),F1_R16(33),F1_R16(34),F1_R16(35),F1_R16(36),F1_R16(37),F1_R16(38),F1_R16(39),
+  F1_R16(40),F1_R16(41),F1_R16(42),F1_R16(43),F1_R16(44),F1_R16(45),F1_R16(46),F1_R16(47),
+  F1_R16(48),F1_R16(49),F1_R16(50),F1_R16(51),F1_R16(52),F1_R16(53),F1_R16(54),F1_R16(55),
+  F1_R16(56),F1_R16(57),F1_R16(58),F1_R16(59),F1_R16(60),F1_R16(61),F1_R16(62),F1_R16(63),
+  F1_R16(64),F1_R16(65),F1_R16(66),F1_R16(67),F1_R16(68),F1_R16(69),F1_R16(70),F1_R16(71),
+  F1_R16(72),F1_R16(73),F1_R16(74),F1_R16(75),F1_R16(76),F1_R16(77),F1_R16(78),F1_R16(79),
+  F1_R16(80),F1_R16(81),F1_R16(82),F1_R16(83),F1_R16(84),F1_R16(85),F1_R16(86),F1_R16(87),
+  F1_R16(88),F1_R16(89),F1_R16(90),F1_R16(91),F1_R16(92),F1_R16(93),F1_R16(94),F1_R16(95),
+  F1_R16(96),F1_R16(97),F1_R16(98),F1_R16(99),F1_R16(100),F1_R16(101),F1_R16(102),F1_R16(103),
+  F1_R16(104),F1_R16(105),F1_R16(106),F1_R16(107),F1_R16(108),F1_R16(109),F1_R16(110),F1_R16(111),
+  F1_R16(112),F1_R16(113),F1_R16(114),F1_R16(115),F1_R16(116),F1_R16(117),F1_R16(118),F1_R16(119),
+  F1_R16(120),F1_R16(121),F1_R16(122),F1_R16(123),F1_R16(124),F1_R16(125),F1_R16(126),F1_R16(127)
+};
+#undef F1_R16
+
 static void render_line(int n, int x0,int x1,int y0,int y1,float *d){
   int dy=y1-y0;
   int adx=x1-x0;
-  int ady=abs(dy);
-  int base=dy/adx;
-  int sy=(dy<0?base-1:base+1);
+  int ady=dy<0 ? -dy : dy;
+  int base;
+  int sy;
   int x=x0;
   int y=y0;
   int err=0;
 
-  ady-=abs(base*adx);
+  if(ady<adx){
+    base=0;
+  }else if(ady<(adx<<1)){
+    base=dy<0 ? -1 : 1;
+    ady-=adx;
+  }else if(adx==1){
+    base=dy;
+    ady=0;
+  }else{
+    int q=(int)(((unsigned int)ady*(unsigned int)FLOOR1_RECIP16[adx])>>16);
+    base=dy<0 ? -q : q;
+    ady-=q*adx;
+  }
+  sy=(dy<0?base-1:base+1);
 
   if(n>x1)n=x1;
 
@@ -955,20 +1016,25 @@ int floor1_encode(oggpack_buffer *opb,vorbis_block *vb,
 }
 
 static void *floor1_inverse1(vorbis_block *vb,vorbis_look_floor *in){
-  vorbis_look_floor1 *look=(vorbis_look_floor1 *)in;
+  floor1_look_ext    *ext=(floor1_look_ext *)in;
+  vorbis_look_floor1 *look=&ext->base;
   vorbis_info_floor1 *info=look->vi;
   codec_setup_info   *ci=vb->vd->vi->codec_setup;
 
   int i,j,k;
   codebook *books=ci->fullbooks;
+  vorbis_fast_br br;
 
+  vorbis_br_init(&br,&vb->opb);
   /* unpack wrapped/predicted values from stream */
-  if(oggpack_read(&vb->opb,1)==1){
+  if(vorbis_br_read(&br,1)==1){
     int *fit_value=_vorbis_block_alloc(vb,(look->posts)*sizeof(*fit_value));
+    int qbits=ov_ilog(look->quant_q-1);
     if(!fit_value)goto eop;
 
-    fit_value[0]=oggpack_read(&vb->opb,ov_ilog(look->quant_q-1));
-    fit_value[1]=oggpack_read(&vb->opb,ov_ilog(look->quant_q-1));
+    fit_value[0]=(int)vorbis_br_read(&br,qbits);
+    fit_value[1]=(int)vorbis_br_read(&br,qbits);
+    if(fit_value[0]<0 || fit_value[1]<0)goto eop;
 
     /* partition by partition */
     for(i=0,j=2;i<info->partitions;i++){
@@ -980,8 +1046,7 @@ static void *floor1_inverse1(vorbis_block *vb,vorbis_look_floor *in){
 
       /* decode the partition's first stage cascade value */
       if(csubbits){
-        cval=vorbis_book_decode(books+info->class_book[class],&vb->opb);
-
+        cval=(int)vorbis_book_decode_br(books+info->class_book[class],&br);
         if(cval==-1)goto eop;
       }
 
@@ -989,7 +1054,7 @@ static void *floor1_inverse1(vorbis_block *vb,vorbis_look_floor *in){
         int book=info->class_subbook[class][cval&(csub-1)];
         cval>>=csubbits;
         if(book>=0){
-          if((fit_value[j+k]=vorbis_book_decode(books+book,&vb->opb))==-1)
+          if((fit_value[j+k]=(int)vorbis_book_decode_br(books+book,&br))==-1)
             goto eop;
         }else{
           fit_value[j+k]=0;
@@ -997,14 +1062,15 @@ static void *floor1_inverse1(vorbis_block *vb,vorbis_look_floor *in){
       }
       j+=cdim;
     }
+    vorbis_br_sync(&br,&vb->opb);
 
     /* unwrap positive values and reconsitute via linear interpolation */
     for(i=2;i<look->posts;i++){
-      int predicted=render_point(info->postlist[look->loneighbor[i-2]],
-                                 info->postlist[look->hineighbor[i-2]],
-                                 fit_value[look->loneighbor[i-2]],
-                                 fit_value[look->hineighbor[i-2]],
-                                 info->postlist[i]);
+      int lo=look->loneighbor[i-2];
+      int hi=look->hineighbor[i-2];
+      int predicted=render_point_fast(fit_value[lo],fit_value[hi],
+                                      ext->post_ratio[i-2],
+                                      ext->post_dx[i-2],ext->post_adx[i-2]);
       int hiroom=look->quant_q-predicted;
       int loroom=predicted;
       int room=(hiroom<loroom?hiroom:loroom)<<1;
@@ -1026,8 +1092,8 @@ static void *floor1_inverse1(vorbis_block *vb,vorbis_look_floor *in){
         }
 
         fit_value[i]=(val+predicted)&0x7fff;
-        fit_value[look->loneighbor[i-2]]&=0x7fff;
-        fit_value[look->hineighbor[i-2]]&=0x7fff;
+        fit_value[lo]&=0x7fff;
+        fit_value[hi]&=0x7fff;
 
       }else{
         fit_value[i]=predicted|0x8000;
@@ -1038,7 +1104,22 @@ static void *floor1_inverse1(vorbis_block *vb,vorbis_look_floor *in){
     return(fit_value);
   }
  eop:
+  vorbis_br_sync(&br,&vb->opb);
   return(NULL);
+}
+
+/* Scan backward to find highest non-zero spectral bin to truncate floor rendering. */
+static int floor1_nonzero_limit(const float *out, int n){
+  const ogg_uint32_t *u=(const ogg_uint32_t *)out;
+  int limit=n;
+  while(limit>=4){
+    ogg_uint32_t m=(u[limit-1] | u[limit-2] | u[limit-3] | u[limit-4]) & 0x7fffffffu;
+    if(m)break;
+    limit-=4;
+  }
+  while(limit>0 && (u[limit-1] & 0x7fffffffu)==0u)
+    limit--;
+  return limit;
 }
 
 static int floor1_inverse2(vorbis_block *vb,vorbis_look_floor *in,void *memo,
@@ -1051,32 +1132,38 @@ static int floor1_inverse2(vorbis_block *vb,vorbis_look_floor *in,void *memo,
   int j;
 
   if(memo){
-    /* render the lines */
-    int *fit_value=(int *)memo;
-    int hx=0;
-    int lx=0;
-    int ly=fit_value[0]*info->mult;
-    /* guard lookup against out-of-range values */
-    ly=(ly<0?0:ly>255?255:ly);
+    int limit=floor1_nonzero_limit(out,n);
+    if(limit==0)return(1);
 
-    for(j=1;j<look->posts;j++){
-      int current=look->forward_index[j];
-      int hy=fit_value[current]&0x7fff;
-      if(hy==fit_value[current]){
+    /* render the lines up to the highest active spectral bin */
+    {
+      int *fit_value=(int *)memo;
+      int hx=0;
+      int lx=0;
+      int ly=fit_value[0]*info->mult;
+      /* guard lookup against out-of-range values */
+      ly=(ly<0?0:ly>255?255:ly);
 
-        hx=info->postlist[current];
-        hy*=info->mult;
-        /* guard lookup against out-of-range values */
-        hy=(hy<0?0:hy>255?255:hy);
+      for(j=1;j<look->posts;j++){
+        int current=look->forward_index[j];
+        int hy=fit_value[current]&0x7fff;
+        if(hy==fit_value[current]){
 
-        render_line(n,lx,hx,ly,hy,out);
+          hx=info->postlist[current];
+          hy*=info->mult;
+          /* guard lookup against out-of-range values */
+          hy=(hy<0?0:hy>255?255:hy);
 
-        lx=hx;
-        ly=hy;
+          render_line(limit,lx,hx,ly,hy,out);
+
+          lx=hx;
+          ly=hy;
+          if(lx>=limit)break;
+        }
       }
+      for(j=hx;j<limit;j++)out[j]*=FLOOR1_fromdB_LOOKUP[ly]; /* be certain */
+      return(1);
     }
-    for(j=hx;j<n;j++)out[j]*=FLOOR1_fromdB_LOOKUP[ly]; /* be certain */
-    return(1);
   }
   memset(out,0,sizeof(*out)*n);
   return(0);

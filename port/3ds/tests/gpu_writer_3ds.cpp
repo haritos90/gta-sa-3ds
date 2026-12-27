@@ -83,6 +83,30 @@ int main()
     CHECK(PortGpuWords(second) == 9);
     CHECK(PortGpuWords(first) == 10 && firstOffset == 10);
 
+    // Verify large non-incremental writes (> 256 words, e.g. 24-bone skin palettes) split cleanly.
+    uint32_t bigStorage[320] = {0};
+    uint32_t bigValues[288];
+    for (uint32_t i = 0; i < 288; i++)
+        bigValues[i] = 0x3f000000u + i;
+    uint32_t *bigBuffer = bigStorage;
+    uint32_t bigOffset = 0, bigSize = 320;
+    PortGpuWriter big = {&bigBuffer, &bigOffset, &bigSize, 0, NULL, NULL, false};
+    PortGpuOpen(big);
+    PortGpuEmitWrites(big, 0x2c1, false, bigValues, 288);
+    PortGpuCommit(big);
+    // Packet 1: 256 values -> 258 words (header + 256 + 1 pad); Packet 2: 32 values -> 34 words.
+    CHECK(bigOffset == 292);
+    CHECK(bigStorage[0] == bigValues[0]);
+    CHECK(bigStorage[1] == (PortGpuCommandHeader(0, 0xF, 0x2c1) | (255u << 20)));
+    CHECK((bigStorage[1] & 0xF0000000u) == 0u);
+    CHECK(bigStorage[256] == bigValues[255]);
+    CHECK(bigStorage[257] == 0u);
+    CHECK(bigStorage[258] == bigValues[256]);
+    CHECK(bigStorage[259] == (PortGpuCommandHeader(0, 0xF, 0x2c1) | (31u << 20)));
+    CHECK((bigStorage[259] & 0xF0000000u) == 0u);
+    CHECK(bigStorage[290] == bigValues[287]);
+    CHECK(bigStorage[291] == 0u);
+
     printf("gpu_writer_3ds: ok\n");
     return 0;
 }

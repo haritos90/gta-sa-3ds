@@ -4,12 +4,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Reserve 2.0 MiB free VRAM for wide targets, bloom, shadows, and camera copies.
+// Reserve 2.0 MiB free VRAM when 3D, post-fx, or super-resolution targets are active.
 const size_t PORT_VRAM_TEX_RESERVE_BYTES = 2048u * 1024u;
-const size_t PORT_VRAM_TEX_CAP_BYTES = 2560u * 1024u;
+// Lower reserve to 512 KiB in plain 2D with post-fx disabled to reclaim 1.5 MiB for textures.
+const size_t PORT_VRAM_TEX_RESERVE_2D_BYTES = 512u * 1024u;
+const size_t PORT_VRAM_TEX_CAP_BYTES = 4608u * 1024u;
 // Skip small textures so linear memory avoids fine-grained fragmentation churn.
 const size_t PORT_VRAM_TEX_MIN_SINGLE_BYTES = 8192u;
-const size_t PORT_VRAM_TEX_MAX_SINGLE_BYTES = 131072u;
+// Allow up to 512 KiB textures so font atlases, player sheets, and large roads promote.
+const size_t PORT_VRAM_TEX_MAX_SINGLE_BYTES = 512u * 1024u;
 const uint32_t PORT_VRAM_TEX_PROMOTE_HITS = 30u;
 const uint32_t PORT_VRAM_TEX_PROMOTE_PER_FRAME = 4u;
 const uint32_t PORT_VRAM_TEX_STALE_FRAMES = 600u;
@@ -20,8 +23,9 @@ const uint32_t PORT_VRAM_TEX_BLOCKED_RETRY_FRAMES = 16u;
 const uintptr_t PORT_VRAM_BANK_A_BASE = 0x1F000000u;
 const uintptr_t PORT_VRAM_BANK_B_BASE = 0x1F300000u;
 const size_t PORT_VRAM_BANK_BYTES = 3072u * 1024u;
-// Keep one contiguous 1 MiB bank block free for mode targets and camera copies.
+// Keep one contiguous bank block free for mode targets and camera copies.
 const size_t PORT_VRAM_CONTIG_RESERVE_BYTES = 1024u * 1024u;
+const size_t PORT_VRAM_CONTIG_RESERVE_2D_BYTES = 512u * 1024u;
 
 enum PortVramBank {
     PORT_VRAM_BANK_NONE = 0,
@@ -45,10 +49,27 @@ inline PortVramBank PortVramAddressBank(uintptr_t addr)
     return PORT_VRAM_BANK_NONE;
 }
 
-// Compute single-bank contiguous reserve covering the largest pending camera copy or target.
-inline size_t PortVramTexRequiredContigBytes(size_t pendingCameraCopyBytes, size_t pendingTargetBytes)
+// Return free VRAM reserve for active stereo, post-effect, and top-screen modes.
+inline size_t PortVramTexEffectiveReserveBytes(bool stereoActive, bool postFxActive, bool highResTop2D)
 {
-    size_t need = PORT_VRAM_CONTIG_RESERVE_BYTES;
+    if (!stereoActive && !postFxActive && !highResTop2D)
+        return PORT_VRAM_TEX_RESERVE_2D_BYTES;
+    return PORT_VRAM_TEX_RESERVE_BYTES;
+}
+
+// Return single-bank contiguous reserve for active stereo, post-effect, and top-screen modes.
+inline size_t PortVramTexEffectiveContigReserveBytes(bool stereoActive, bool postFxActive, bool highResTop2D)
+{
+    if (!stereoActive && !postFxActive && !highResTop2D)
+        return PORT_VRAM_CONTIG_RESERVE_2D_BYTES;
+    return PORT_VRAM_CONTIG_RESERVE_BYTES;
+}
+
+// Compute single-bank contiguous reserve covering the largest pending camera copy or target.
+inline size_t PortVramTexRequiredContigBytes(size_t pendingCameraCopyBytes, size_t pendingTargetBytes,
+                                             size_t baseContigBytes = PORT_VRAM_CONTIG_RESERVE_BYTES)
+{
+    size_t need = baseContigBytes;
     if (pendingCameraCopyBytes > need)
         need = pendingCameraCopyBytes;
     if (pendingTargetBytes > need)
@@ -96,7 +117,8 @@ inline uint32_t PortVramTexNextFrameHits(uint32_t lastUsedFrame, uint32_t useHit
 inline bool PortVramTexShouldPromote(bool enabled, bool allocated, bool alreadyVram, bool cameraCopy,
                                      bool offscreenTarget, bool substituted, bool locked, size_t bytes,
                                      uint32_t useHits, size_t vramFreeBytes, size_t currentVramTexBytes,
-                                     bool contigReserveOk = true)
+                                     bool contigReserveOk = true,
+                                     size_t reserveBytes = PORT_VRAM_TEX_RESERVE_BYTES)
 {
     if (!enabled || !allocated || alreadyVram || cameraCopy || offscreenTarget || substituted || locked)
         return false;
@@ -108,7 +130,7 @@ inline bool PortVramTexShouldPromote(bool enabled, bool allocated, bool alreadyV
         return false;
     if (currentVramTexBytes > PORT_VRAM_TEX_CAP_BYTES || bytes > PORT_VRAM_TEX_CAP_BYTES - currentVramTexBytes)
         return false;
-    if (vramFreeBytes < PORT_VRAM_TEX_RESERVE_BYTES || bytes > vramFreeBytes - PORT_VRAM_TEX_RESERVE_BYTES)
+    if (vramFreeBytes < reserveBytes || bytes > vramFreeBytes - reserveBytes)
         return false;
     return true;
 }

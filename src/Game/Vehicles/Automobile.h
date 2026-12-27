@@ -180,6 +180,18 @@ public:
     uint8 m_statusWhenEngineBlown;  // 0x981
 protected:
     float m_heliDustRatio;  // 0x984
+#ifdef PLATFORM_3DS
+    bool m_bPortWheelCacheValid;
+    int32 m_nPortCachedWheelFlags;
+    uint32 m_nPortCachedHFlags;
+    float m_fPortCachedSteer;
+    float m_fPortCachedSteer2;
+    float m_fPortCachedHeightAboveRoad;
+    float m_fPortCachedWheelScale;
+    float m_aPortCachedPitch[MAX_WHEELS];
+    float m_aPortCachedSusp[MAX_WHEELS];
+    uint8 m_aPortCachedWheelDmg[MAX_WHEELS];
+#endif
 public:
     CAutomobile(int, UInt8, UInt8);
     // the virtuals are in the order of _ZTV11CAutomobile, but for GetNumContactWheels and GetHeightAboveRoad, which come

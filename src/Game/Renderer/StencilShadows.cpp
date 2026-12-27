@@ -316,8 +316,8 @@ void nullsub_449()
 inline bool AreStencilShadowsEnabled()
 {
 #ifdef PLATFORM_3DS
-    // Check the 3DS visual effects toggle and skip stencil shadows during stereoscopic rendering.
-    return !PortRenderStereoActive() && PortVfxGetStencilShadows() &&
+    // Use legacy stencil shadow volumes only when the multi-caster shadow atlas is disabled.
+    return !PortRenderStereoActive() && PortVfxUseLegacyStencilShadows() &&
            RwRasterGetDepth(RwCameraGetRaster(Scene.camera)) >= STENCIL_SHADOW_MIN_RASTER_DEPTH;
 #else
     bool bEnabled = false;

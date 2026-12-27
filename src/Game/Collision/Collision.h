@@ -41,7 +41,11 @@ class CVehicle;
 // gpMadeInvisibleEntities' size: the peds (and what they hold) the camera hides
 #define MAX_MADE_INVISIBLE_ENTITIES 10  // real name unknown
 // CCollision::ms_colModelCache's links
+#ifdef PLATFORM_3DS
+#define COL_MODEL_CACHE_SIZE 96
+#else
 #define COL_MODEL_CACHE_SIZE 50  // real name unknown
+#endif
 
 // CCollision::ProcessColModels' static lists: model A's lines and spheres, and the volumes of each model that the
 // other's bounding sphere touches (the triangle lists stop one short of their size). Real names unknown: Android has
@@ -171,6 +175,13 @@ public:
     static int32 ProcessColModels(const CMatrix &matA, CColModel &colModelA, const CMatrix &matB, CColModel &colModelB,
                                   CColPoint *aColPoints, CColPoint *aLineColPoints, float *aLineRatios,
                                   bool bReturnAllCollisions);
+#ifdef PLATFORM_3DS
+    static bool PortProcessPedCachedGroundTri(const CMatrix &pedMat, float legEndZ, const CMatrix &bldgMat,
+                                              CColModel &bldgColModel, uint16 triIdx, CColPoint &outColPoint,
+                                              float &outRatio);
+    static bool PortCheckPedGroundClearance(const CMatrix &pedMat, const CMatrix &bldgMat, CColModel &bldgColModel,
+                                            uint16 skipTriIdx, float groundZ, float margin);
+#endif
     static bool CameraConeCastVsWorldCollision(CColSphere *pA, CColSphere *pB, float *pDist, float minDist);
     static bool CheckCameraCollisionObjects(int32 X, int32 Y, CColBox *pBox, CColSphere *pSph, CColSphere *pA,
                                             CColSphere *pB);
@@ -201,3 +212,16 @@ public:
 // Collision.cpp's: the camera's sphere cast test flag, and the objects the camera made invisible shown again
 extern bool gTopSphereCastTest;
 void ResetMadeInvisibleObjects();
+
+#ifdef PLATFORM_3DS
+// Tracks collision data or plane table mutations for cached ground triangle invalidation.
+extern uint32 gPortCollModelChangeEpoch;
+
+// Captures winning leg-line ground triangle index during a ped full building collision pass.
+struct PortPedGroundRecord
+{
+    int32 hitTriIdx;
+    bool hitByNonTri;
+};
+extern PortPedGroundRecord *gPortPedGroundRecord;
+#endif

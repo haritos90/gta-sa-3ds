@@ -403,9 +403,180 @@ void CFont::InitPerFrame()
     CSprite::InitSpriteBuffer();
 }
 
+#ifdef PLATFORM_3DS
+struct FontStateCache3ds
+{
+    float physScaleX;
+    float visualScaleX;
+    float snapOriginX;
+    bool wide800;
+    bool pixelFontReady;
+    int statePixelTier;
+    float charWidth;
+    float shortHeight;
+    float tallHeight;
+    float monoPropWidth;
+    float monoAdvance;
+};
+
+static void PrepareFontState3ds(FontStateCache3ds &cache, const CFontRenderState &state, float monoGlyphWidth,
+                                float physScaleX, float visualScaleX, float snapOriginX, bool wide800,
+                                bool pixelFontReady)
+{
+    cache.physScaleX = physScaleX;
+    cache.visualScaleX = visualScaleX;
+    cache.snapOriginX = snapOriginX;
+    cache.wide800 = wide800;
+    cache.pixelFontReady = pixelFontReady;
+    cache.statePixelTier =
+        pixelFontReady
+            ? PortPixelFontSelectTier(state.Style == FO_FONT_STYLE_STANDARD && !state.ExtraFont, state.Slope,
+                                      state.ScaleX, state.ScaleY, visualScaleX, wide800)
+            : -1;
+    cache.charWidth = state.ScaleX * FONT_GLYPH_SIZE;
+    cache.shortHeight = HALF_GLYPH_HEIGHT(state.ScaleY, FONT_GLYPH_SIZE);
+    cache.tallHeight = HALF_GLYPH_HEIGHT(state.ScaleY, FONT_TALL_GLYPH_HEIGHT);
+    cache.monoPropWidth = 0.0f;
+    cache.monoAdvance = 0.0f;
+    if (!state.Proportional)
+    {
+        const float rawPropWidth = (monoGlyphWidth * (1.0f / FONT_GLYPH_SIZE)) * cache.charWidth;
+        cache.monoAdvance = PortFontSnapMonospaceSpan((monoGlyphWidth + state.EdgeAmount) * state.ScaleX, physScaleX);
+        if (state.Slope == 0.0f)
+        {
+            cache.charWidth = PortFontSnapMonospaceSpan(cache.charWidth, physScaleX);
+            cache.shortHeight = PortFontSnapMonospaceSpan(cache.shortHeight, 1.0f);
+            cache.tallHeight = PortFontSnapMonospaceSpan(cache.tallHeight, 1.0f);
+            cache.monoPropWidth = PortFontSnapMonospaceSpan(rawPropWidth, physScaleX);
+        }
+        else
+        {
+            cache.monoPropWidth = rawPropWidth;
+        }
+    }
+}
+
+static void PrintCharCached3ds(float x, float y, uint8 Character, const FontStateCache3ds &cache, int charPixelTier,
+                               uint8 ps2Symbol, CSprite2d *ps2Sprites, const CFontRenderState &state,
+                               float (*getWidth)(uint8))
+{
+    if (y < 0.0f || RsGlobal.screenHeight < y || x < 0.0f || RsGlobal.screenWidth < x)
+        return;
+
+    if (ps2Symbol >= FO_PAD_GLYPH_FIRST)
+    {
+        CRect rect(x, y + state.ScaleY * BUTTON_SPRITE_TOP, x + CPadGlyphs::Width(state.ScaleY),
+                   y + state.ScaleY * BUTTON_SPRITE_BOTTOM);
+        CPadGlyphs::Draw(ps2Symbol - FO_PAD_GLYPH_FIRST, rect, state.Colour.alpha);
+        return;
+    }
+
+    if (ps2Symbol)
+    {
+        CRect rect(x, y + state.ScaleY * BUTTON_SPRITE_TOP, x + state.ScaleY * 17.0f,
+                   y + state.ScaleY * BUTTON_SPRITE_BOTTOM);
+        ps2Sprites[ps2Symbol].Draw(rect, CRGBA(255, 255, 255, state.Colour.alpha));
+        return;
+    }
+
+    bool8 CharacterIsSpace = false;
+    if (Character == 0 || Character == '?')
+    {
+        CharacterIsSpace = true;
+        Character = 0;
+    }
+
+    if (state.ExtraFont == true && Character == FONT_REPLACEMENT_SPACE_CHAR)
+        Character = 0;
+
+    if (!CharacterIsSpace && charPixelTier >= 0)
+    {
+        PortPixelFontQuadCoords quad;
+        if (PortPixelFontComputeQuad(charPixelTier, Character, x, y, state.ScaleY, state.Proportional != 0,
+                                     cache.physScaleX, cache.visualScaleX, cache.snapOriginX, &quad))
+        {
+            CRect rect(quad.x0, quad.y0, quad.x1, quad.y1);
+            CSprite2d::AddToBuffer(rect, state.Colour, quad.u0, quad.v0, quad.u1, quad.v0, quad.u0, quad.v1, quad.u1,
+                                   quad.v1);
+            return;
+        }
+    }
+
+    if (CharacterIsSpace)
+        return;
+
+    if (state.Slope == 0.0f)
+    {
+        x = PortFontSnapToPixelGrid(x, cache.physScaleX, cache.snapOriginX);
+        y = PortFontSnapToPixelGrid(y, 1.0f, 0.0f);
+    }
+
+    const float Texx = (float)(Character & 0xF) * FONT_GLYPH_U;
+    float Texy = (float)(Character >> 4);
+
+    if (state.Style == FO_FONT_STYLE_BANK || state.Style == FO_FONT_STYLE_STANDARD)
+    {
+        Texy *= FONT_TALL_GLYPH_V;
+        if (state.Slope == 0.0f)
+        {
+            if (Character >= FONT_FIRST_SHORT_GLYPH)
+            {
+                CRect rect(x, y, x + cache.charWidth, y + cache.shortHeight);
+                CSprite2d::AddToBuffer(rect, state.Colour, Texx, Texy + 0.0021f, Texx + FONT_GLYPH_U - 0.001f,
+                                       Texy + 0.0021f, Texx, Texy + FONT_TALL_GLYPH_V - 0.016f,
+                                       Texx + FONT_GLYPH_U - 0.001f, Texy + FONT_TALL_GLYPH_V - 0.015f);
+            }
+            else
+            {
+                CRect rect(x, y, x + cache.charWidth, y + cache.tallHeight);
+                CSprite2d::AddToBuffer(rect, state.Colour, Texx, Texy + 0.0021f, Texx + FONT_GLYPH_U - 0.001f,
+                                       Texy + 0.0021f, Texx, Texy + FONT_TALL_GLYPH_V - 0.0021f,
+                                       Texx + FONT_GLYPH_U - 0.001f, Texy + FONT_TALL_GLYPH_V - 0.0021f);
+            }
+        }
+        else
+        {
+            CRect rect(x, y + 0.015f, x + cache.charWidth, y + 0.015f + cache.tallHeight);
+            CSprite2d::AddToBuffer(rect, state.Colour, Texx, Texy + 0.00055f, Texx + FONT_GLYPH_U - 0.001f,
+                                   Texy + 0.0021f + 0.01f, Texx, Texy + FONT_TALL_GLYPH_V - 0.009f,
+                                   Texx + FONT_GLYPH_U - 0.001f, Texy + FONT_TALL_GLYPH_V - 0.0021f + 0.01f);
+        }
+    }
+    else
+    {
+        const float Width = getWidth(Character) * (1.0f / FONT_GLYPH_SIZE);
+        const float propWidth = state.Proportional ? (Width * cache.charWidth) : cache.monoPropWidth;
+        const float uSpan = Width * FONT_GLYPH_U;
+        Texy *= FONT_GLYPH_V;
+        CRect rect(x, y, x + propWidth, y + cache.shortHeight);
+        CSprite2d::AddToBuffer(rect, state.Colour, Texx, Texy, Texx + uSpan, Texy, Texx, Texy + FONT_GLYPH_V,
+                               Texx + uSpan - 0.0001f, Texy + FONT_GLYPH_V - 0.0001f);
+    }
+}
+#endif
+
 // PC's has no Japanese, Korean or Russian branch, and only clips against the screen's edges.
 void CFont::PrintChar(float x, float y, uint8 Character)
 {
+#ifdef PLATFORM_3DS
+    float physScaleX = 1.0f;
+    float visualScaleX = 1.0f;
+    float snapOriginX = 0.0f;
+    FontSnapMetrics3ds(&physScaleX, &visualScaleX, &snapOriginX);
+    const bool wide800 = physScaleX > visualScaleX * 1.5f;
+    const bool pixelFontReady = PortPixelFontReady();
+    FontStateCache3ds cache;
+    PrepareFontState3ds(cache, RenderState, GetRenderedCharacterWidth(0), physScaleX, visualScaleX, snapOriginX,
+                        wide800, pixelFontReady);
+    const uint8 effectiveChar = (RenderState.ExtraFont == true && Character == FONT_REPLACEMENT_SPACE_CHAR) ? 0 : Character;
+    const int charPixelTier = (!PS2Symbol && cache.statePixelTier >= 0 &&
+                               PortPixelFontCanRenderSlot(cache.statePixelTier, effectiveChar))
+                                  ? cache.statePixelTier
+                                  : -1;
+    PrintCharCached3ds(x, y, Character, cache, charPixelTier, PS2Symbol, PS2Sprite, RenderState,
+                       GetRenderedCharacterWidth);
+    return;
+#else
     if (y < 0.0f || RsGlobal.screenHeight < y || x < 0.0f || RsGlobal.screenWidth < x)
         return;
 
@@ -443,52 +614,10 @@ void CFont::PrintChar(float x, float y, uint8 Character)
         if (RenderState.ExtraFont == true && Character == FONT_REPLACEMENT_SPACE_CHAR)
             Character = 0;
 
-#ifdef PLATFORM_3DS
-        if (!CharacterIsSpace && PortPixelFontReady())
-        {
-            float physScaleX = 1.0f;
-            float visualScaleX = 1.0f;
-            float originX = 0.0f;
-            FontSnapMetrics3ds(&physScaleX, &visualScaleX, &originX);
-            bool wide800 = physScaleX > visualScaleX * 1.5f;
-            int pixelTier = PortPixelFontSelectTier(RenderState.Style == FO_FONT_STYLE_STANDARD && !RenderState.ExtraFont,
-                                                    RenderState.Slope, RenderState.ScaleX, RenderState.ScaleY,
-                                                    visualScaleX, wide800);
-            if (pixelTier >= 0 && PortPixelFontCanRenderSlot(pixelTier, Character))
-            {
-                PortPixelFontQuadCoords quad;
-                if (PortPixelFontComputeQuad(pixelTier, Character, x, y, RenderState.ScaleY,
-                                             RenderState.Proportional != 0, physScaleX, visualScaleX, originX, &quad))
-                {
-                    CRect rect(quad.x0, quad.y0, quad.x1, quad.y1);
-                    CSprite2d::AddToBuffer(rect, RenderState.Colour, quad.u0, quad.v0, quad.u1, quad.v0, quad.u0,
-                                           quad.v1, quad.u1, quad.v1);
-                    return;
-                }
-            }
-        }
-#endif
-
         float charWidth = RenderState.ScaleX * FONT_GLYPH_SIZE;
         float shortHeight = HALF_GLYPH_HEIGHT(RenderState.ScaleY, FONT_GLYPH_SIZE);
         float tallHeight = HALF_GLYPH_HEIGHT(RenderState.ScaleY, FONT_TALL_GLYPH_HEIGHT);
         float propWidth = Width * charWidth;
-#ifdef PLATFORM_3DS
-        if (RenderState.Slope == 0.0f)
-        {
-            float scaleX, originX;
-            FontSnapMetrics3ds(&scaleX, NULL, &originX);
-            x = PortFontSnapToPixelGrid(x, scaleX, originX);
-            y = PortFontSnapToPixelGrid(y, 1.0f, 0.0f);
-            if (!RenderState.Proportional)
-            {
-                charWidth = PortFontSnapMonospaceSpan(charWidth, scaleX);
-                shortHeight = PortFontSnapMonospaceSpan(shortHeight, 1.0f);
-                tallHeight = PortFontSnapMonospaceSpan(tallHeight, 1.0f);
-                propWidth = PortFontSnapMonospaceSpan(propWidth, scaleX);
-            }
-        }
-#endif
 
         Texy = Character >> 4;
         Texx = Character & 0xF;
@@ -538,6 +667,7 @@ void CFont::PrintChar(float x, float y, uint8 Character)
             }
         }
     }
+#endif
 }
 
 // The only user of CFontRenderState's generated operator=, which wouldn't be emitted without it. The parentheses round
@@ -564,12 +694,11 @@ void CFont::RenderFontBuffer()
     float visualScaleX = 1.0f;
     float snapOriginX = 0.0f;
     FontSnapMetrics3ds(&physScaleX, &visualScaleX, &snapOriginX);
-    bool wide800 = physScaleX > visualScaleX * 1.5f;
-    int statePixelTier =
-        PortPixelFontReady()
-            ? PortPixelFontSelectTier(RenderState.Style == FO_FONT_STYLE_STANDARD && !RenderState.ExtraFont,
-                                      RenderState.Slope, RenderState.ScaleX, RenderState.ScaleY, visualScaleX, wide800)
-            : -1;
+    const bool wide800 = physScaleX > visualScaleX * 1.5f;
+    const bool pixelFontReady = PortPixelFontReady();
+    FontStateCache3ds stateCache;
+    PrepareFontState3ds(stateCache, RenderState, GetRenderedCharacterWidth(0), physScaleX, visualScaleX, snapOriginX,
+                        wide800, pixelFontReady);
 #endif
 
     float x = RenderState.x;
@@ -593,12 +722,8 @@ void CFont::RenderFontBuffer()
             RenderState = *(CFontRenderState *)pBufferPosn;
 
 #ifdef PLATFORM_3DS
-            statePixelTier =
-                PortPixelFontReady()
-                    ? PortPixelFontSelectTier(RenderState.Style == FO_FONT_STYLE_STANDARD && !RenderState.ExtraFont,
-                                              RenderState.Slope, RenderState.ScaleX, RenderState.ScaleY, visualScaleX,
-                                              wide800)
-                    : -1;
+            PrepareFontState3ds(stateCache, RenderState, GetRenderedCharacterWidth(0), physScaleX, visualScaleX,
+                                snapOriginX, wide800, pixelFontReady);
 #endif
 
             x = RenderState.x;
@@ -639,10 +764,11 @@ void CFont::RenderFontBuffer()
             y = RenderState.Slope * (RenderState.SlopeRefX - x) + RenderState.SlopeRefY;
 
 #ifdef PLATFORM_3DS
-        int charPixelTier = (!PS2Symbol && statePixelTier >= 0 && PortPixelFontCanRenderSlot(statePixelTier, ThisChar))
-                                ? statePixelTier
-                                : -1;
-        bool wantPixelFont = charPixelTier >= 0;
+        const int charPixelTier =
+            (!PS2Symbol && stateCache.statePixelTier >= 0 && PortPixelFontCanRenderSlot(stateCache.statePixelTier, ThisChar))
+                ? stateCache.statePixelTier
+                : -1;
+        const bool wantPixelFont = charPixelTier >= 0;
         if (!PS2Symbol && wantPixelFont != pixelFontBound)
         {
             CSprite2d::RenderVertexBuffer();
@@ -658,7 +784,12 @@ void CFont::RenderFontBuffer()
 #endif
 
         if (!PS2Symbol || !RenderState.Shadow)
+#ifdef PLATFORM_3DS
+            PrintCharCached3ds(x, y, ThisChar, stateCache, charPixelTier, PS2Symbol, PS2Sprite, RenderState,
+                               GetRenderedCharacterWidth);
+#else
             PrintChar(x, y, ThisChar);
+#endif
 
         if (PS2Symbol >= FO_PAD_GLYPH_FIRST)
         {
@@ -684,8 +815,7 @@ void CFont::RenderFontBuffer()
             }
             else if (!RenderState.Proportional)
             {
-                float charAdvance = (GetRenderedCharacterWidth(ThisChar) + RenderState.EdgeAmount) * RenderState.ScaleX;
-                x += PortFontSnapMonospaceSpan(charAdvance, physScaleX);
+                x += stateCache.monoAdvance;
                 if (ThisChar == 0)
                     x += RenderState.PixelsToAdd;
                 x = PortFontSnapToPixelGrid(x, physScaleX, snapOriginX);
@@ -1174,27 +1304,24 @@ void CFont::GetTextRect(CRect *pRect, float x, float y, char *pCharacters)
         MarginY;
 }
 
-float CFont::GetStringWidth(char *pInCharacters, bool8 bIncludeSpaces, bool8 bUsingWithScriptValues)
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static float GetStringWidthWithTokens(const char *pInCharacters, bool8 bIncludeSpaces, bool8 bUsingWithScriptValues)
 {
-    char *pCharacters = pInCharacters;
-
-    float Width = 0.0f;
-    bool8 FoundTilda = false;
-    bool8 FoundWord = false;
     char TempString[FONT_MAX_WIDTH_STRING];
     Int32 NewCharLoop;
 
-    Int32 TotalLength = CMessages::GetGxtStringLength(pCharacters);
-
-    for (NewCharLoop = 0;
-         NewCharLoop < (TotalLength > FONT_MAX_WIDTH_STRING - 1 ? FONT_MAX_WIDTH_STRING - 1 : TotalLength);
-         NewCharLoop++)
-        TempString[NewCharLoop] = pCharacters[NewCharLoop];
+    for (NewCharLoop = 0; NewCharLoop < FONT_MAX_WIDTH_STRING - 1 && pInCharacters[NewCharLoop] != '\0'; NewCharLoop++)
+        TempString[NewCharLoop] = pInCharacters[NewCharLoop];
     TempString[NewCharLoop] = 0;
 
     CMessages::InsertPlayerControlKeysInString(TempString);
 
-    pCharacters = TempString;
+    const char *pCharacters = TempString;
+    float Width = 0.0f;
+    bool8 FoundTilda = false;
+    bool8 FoundWord = false;
 
     while ((*pCharacters != ' ' || bIncludeSpaces) && *pCharacters != '\0')
     {
@@ -1210,7 +1337,10 @@ float CFont::GetStringWidth(char *pInCharacters, bool8 bIncludeSpaces, bool8 bUs
             if (CPadGlyphs::GlyphOfToken(*pCharacters) >= 0 && pCharacters[1] == '~')
             {
                 if (!bUsingWithScriptValues)
-                    Width += Details.EdgeSpace + CPadGlyphs::Width(Details.ScaleY);
+                {
+                    const CFontDetails &details = CFont::GetDetails();
+                    Width += details.EdgeSpace + CPadGlyphs::Width(details.ScaleY);
+                }
                 else
                 {
                     const intro_text_line &text = CTheScripts::IntroTextLines[CTheScripts::NumberOfIntroTextLinesThisFrame];
@@ -1231,13 +1361,38 @@ float CFont::GetStringWidth(char *pInCharacters, bool8 bIncludeSpaces, bool8 bUs
                 return Width;
 
             if (!bUsingWithScriptValues)
-                Width += GetCharacterSize(*pCharacters - ' ');
+                Width += CFont::GetCharacterSize(*pCharacters - ' ');
             else
-                Width += GetCharacterSizeFromScript(*pCharacters - ' ');
+                Width += CFont::GetCharacterSizeFromScript(*pCharacters - ' ');
 
             pCharacters++;
             FoundWord = true;
         }
+    }
+
+    return Width;
+}
+
+float CFont::GetStringWidth(char *pInCharacters, bool8 bIncludeSpaces, bool8 bUsingWithScriptValues)
+{
+    const char *pCharacters = pInCharacters;
+    float Width = 0.0f;
+    Int32 Count = 0;
+
+    // Measure plain text directly without copying into a control-token scratch buffer.
+    while (Count < FONT_MAX_WIDTH_STRING - 1)
+    {
+        const char ch = pCharacters[Count];
+        if (ch == '\0' || (!bIncludeSpaces && ch == ' '))
+            return Width;
+        if (ch == '~')
+            return GetStringWidthWithTokens(pInCharacters, bIncludeSpaces, bUsingWithScriptValues);
+
+        if (!bUsingWithScriptValues)
+            Width += GetCharacterSize(ch - ' ');
+        else
+            Width += GetCharacterSizeFromScript(ch - ' ');
+        Count++;
     }
 
     return Width;

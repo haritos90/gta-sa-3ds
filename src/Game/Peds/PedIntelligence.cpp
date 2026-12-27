@@ -64,10 +64,72 @@
 #include "../RwStuff/handy.h"
 #include <rphanim.h>
 #ifdef PLATFORM_3DS
+#include "ped_split_3ds.h"
+#include "stream_counters_3ds.h"
 #include "update_stage_3ds.h"
+#include <string.h>
+
+static PortSectorAttractorMap s_attractorSectorMap;
+
+void PortAttractorSectorInvalidate(int x, int y)
+{
+    s_attractorSectorMap.InvalidateSector(x, y);
+}
+
+void PortAttractorSectorInvalidateAll()
+{
+    s_attractorSectorMap.ClearAll();
+}
+
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+static bool PortBuildingListHasPedQueue(CPtrList &ptrList)
+{
+    CPtrNode *pNode = ptrList.GetHeadPtr();
+    while (pNode)
+    {
+        CEntity *pEntity = (CEntity *)pNode->GetPtr();
+        pNode = pNode->GetNextPtr();
+        bool bEnable = false;
+        if (pEntity->GetIsTypeObject())
+        {
+            bEnable = ((CObject *)pEntity)->m_nObjectFlags.bEnableDisabledAttractors;
+            if (!pEntity->GetIsStatic() || ((CObject *)pEntity)->m_nObjectFlags.bHasExploded)
+                continue;
+        }
+        CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
+        for (int k = 0; k < pBaseModel->GetNum2dEffects(); k++)
+        {
+            C2dEffect *pEffect = pBaseModel->Get2dEffect(k);
+            if (pEffect->m_type == ET_PEDQUEUE && (!(pEffect->attr.q.m_flags & 1) || bEnable))
+                return true;
+        }
+    }
+    return false;
+}
+#endif
+
+static bool PortCanSkipKillPedOnFootScan(CPed &ped)
+{
+    if (!ped.m_pEntityStandingOn)
+        return true;
+    const CTaskManager &tm = ped.GetPedIntelligence()->GetTaskManager();
+    if (tm.GetTask(TASK_PRIORITY_PRIMARY) != NULL || tm.GetTask(TASK_PRIORITY_EVENT_RESPONSE_TEMP) != NULL ||
+        tm.GetTask(TASK_PRIORITY_EVENT_RESPONSE_NONTEMP) != NULL)
+        return false;
+    CTask *pDefault = tm.GetTask(TASK_PRIORITY_DEFAULT);
+    if (!pDefault || pDefault->IsSimpleTask())
+        return true;
+    if (pDefault->GetTaskType() == CTaskTypes::TASK_COMPLEX_WANDER &&
+        ((CTaskComplexWander *)pDefault)->GetWanderType() != CTaskComplexWander::WANDER_TYPE_COP)
+        return true;
+    return false;
+}
 #else
 #define PORT_UPDATE_PART_BEGIN(name, stage)
 #define PORT_UPDATE_PART_END(name)
+#define PORT_PED_SPLIT_SCOPE(part)
+#define PORT_PED_SPLIT_GO(part)
+#define PORT_PED_SPLIT_PART(part, statement) statement
 #endif
 
 // The original's .bss (c0afe0-c0b03c): CDecisionMakerTypes' m_types, ScriptReferenceIndex and m_bIsActive (defined
@@ -159,6 +221,18 @@ bool CPedStuckChecker::TestPedStuck(CPed *pPed, CEventGroup *pEventGroup)
     // the calls after it. libGTASA's DWARF declares pEntity in the else block (line 100, after vecCheckDelta);
     // `CEntity *pEntity = NULL;` there is 6 masked instructions off (fscope, 2026-11-16)
     CEntity *pEntity;
+
+#ifdef PLATFORM_3DS
+    // Reject unstuck or standing peds before task-list walks and flag checks.
+    if (pPed->GetIsStanding() || pPed->GetWasStanding() ||
+        !((pPed->GetDamageEntity() && pPed->GetDamageImpulseMagnitude() > 0.0f) ||
+          (pPed->IsPlayer() && pPed->GetIsStuck())))
+    {
+        m_nStuckCounter = 0;
+        m_nStuck = PED_NOT_STUCK;
+        return false;
+    }
+#endif
 
     if (!pPed->GetUsesCollision() || pPed->m_pAttachToEntity || pPed->GetPedState() == PED_DIE ||
         pPed->GetPedState() == PED_DEAD)
@@ -345,6 +419,9 @@ CEntityScanner::CEntityScanner()
     }
     m_pClosestEntity = NULL;
     m_timer.SetPeriod(ms_iScanPeriod);
+#ifdef PLATFORM_3DS
+    m_nPedScanFlags = 0;
+#endif
 }
 
 CEntityScanner::~CEntityScanner()
@@ -377,6 +454,9 @@ void CEntityScanner::Clear()
         m_pClosestEntity->CleanUpOldReference(&m_pClosestEntity);
         m_pClosestEntity = NULL;
     }
+#ifdef PLATFORM_3DS
+    m_nPedScanFlags = 0;
+#endif
 }
 
 void CEntityScanner::ScanForEntitiesInRange(const int iScanType, const CPed &ped)
@@ -491,6 +571,35 @@ void CEntityScanner::ScanForEntitiesInRange(const int iScanType, const CPed &ped
         m_pClosestEntity = m_entities[0];
         REGREF(m_pClosestEntity, &m_pClosestEntity);
     }
+#ifdef PLATFORM_3DS
+    if (iScanType == PED_SCAN)
+    {
+        uint8 flags = 0;
+        if (iNoOfEntities > 0)
+        {
+            flags |= PED_SCAN_HAS_ANY;
+            for (int nRef = 0; nRef < iNoOfEntities; nRef++)
+            {
+                if (m_entities[nRef])
+                {
+                    const int32 pedType = ((CPed *)m_entities[nRef])->GetPedType();
+                    if (pedType == PEDTYPE_CIVFEMALE)
+                        flags |= PED_SCAN_HAS_CIVFEMALE;
+                    else if (pedType == PEDTYPE_COP)
+                        flags |= PED_SCAN_HAS_COP;
+                    if ((flags & (PED_SCAN_HAS_CIVFEMALE | PED_SCAN_HAS_COP)) ==
+                        (PED_SCAN_HAS_CIVFEMALE | PED_SCAN_HAS_COP))
+                        break;
+                }
+            }
+        }
+        m_nPedScanFlags = flags;
+    }
+    else if (iScanType == VEHICLE_SCAN)
+    {
+        m_nPedScanFlags = (iNoOfEntities > 0) ? PED_SCAN_HAS_ANY : 0;
+    }
+#endif
 }
 
 void CVehicleScanner::ScanForVehiclesInRange(const CPed &ped)
@@ -504,10 +613,20 @@ void CVehicleScanner::ScanForVehiclesInRange(const CPed &ped)
                 CEntityScanner::ScanForEntitiesInRange(VEHICLE_SCAN, ped);
             }
 
+#ifdef PLATFORM_3DS
+            if (m_pClosestEntity != ped.m_pMyVehicle)
+            {
+                TIDYREF(m_pClosestEntity, &m_pClosestEntity);
+                m_pClosestEntity = ped.m_pMyVehicle;
+                if (m_pClosestEntity)
+                    REGREF(m_pClosestEntity, &m_pClosestEntity);
+            }
+#else
             TIDYREF(m_pClosestEntity, &m_pClosestEntity);
             m_pClosestEntity = ped.m_pMyVehicle;
             if (m_pClosestEntity)
                 REGREF(m_pClosestEntity, &m_pClosestEntity);
+#endif
         }
         else
         {
@@ -526,6 +645,26 @@ void CPedScanner::ScanForPedsInRange(const CPed &ped)
 {
     if (ped.IsAlive())
     {
+#ifdef PLATFORM_3DS
+        if (PortStreamOldLimitsActive() && ped.m_nPedFlags.bInVehicle && ped.m_pMyVehicle && !ped.IsPlayer() &&
+            ped.GetCharCreatedBy() != MISSION_CHAR)
+        {
+            if (m_pClosestEntity || m_nPedScanFlags)
+                Clear();
+            return;
+        }
+        if (PortStreamOldLimitsActive() && !ped.IsPlayer() && ped.GetCharCreatedBy() != MISSION_CHAR)
+        {
+            const CVector &camPos = TheCamera.GetPosition();
+            const CVector &pos = ped.GetPosition();
+            const float dx = pos.x - camPos.x;
+            const float dy = pos.y - camPos.y;
+            const float dz = pos.z - camPos.z;
+            m_timer.SetPeriod((dx * dx + dy * dy + dz * dz > 25.0f * 25.0f) ? 24 : ms_iScanPeriod);
+        }
+        else
+            m_timer.SetPeriod(ms_iScanPeriod);
+#endif
         CEntityScanner::ScanForEntitiesInRange(PED_SCAN, ped);
     }
 }
@@ -613,9 +752,90 @@ void CAttractorScanner::ScanForAttractorsInRange(const CPed &ped)
             for (int32 x = nLeft; x <= nRight; x++)
             {
                 CSector &sector = CWorld::GetSector(x, y);
+#ifdef PLATFORM_3DS
+                const bool bUseSkip = PortPedSkipEnabled();
+                const bool bCheckSkip = PortPedSkipCheck();
+                if (bUseSkip)
+                {
+                    CPtrList &buildingList = sector.GetOverlapBuildingPtrList();
+                    if (s_attractorSectorMap.IsValid(x, y))
+                    {
+                        const bool bHasAttr = s_attractorSectorMap.HasAttractor(x, y);
+                        PORT_PED_SKIP_COUNT(PORT_PED_SKIP_ATTRACTOR, !bHasAttr);
+                        if (bHasAttr)
+                        {
+                            ScanForAttractorsInPtrList(buildingList, ped);
+                        }
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+                        else if (bCheckSkip)
+                        {
+                            CEntity *savedEntities[10];
+                            C2dEffect *savedEffects[10];
+                            float savedDist[10];
+                            memcpy(savedEntities, m_entities, sizeof(savedEntities));
+                            memcpy(savedEffects, m_effects, sizeof(savedEffects));
+                            memcpy(savedDist, m_minDistanceSquared, sizeof(savedDist));
+                            const unsigned int randBefore = gtasa_rand_seed();
+                            const bool bFound = PortBuildingListHasPedQueue(buildingList);
+                            ScanForAttractorsInPtrList(buildingList, ped);
+                            if (bFound || memcmp(savedEntities, m_entities, sizeof(savedEntities)) != 0 ||
+                                memcmp(savedEffects, m_effects, sizeof(savedEffects)) != 0 ||
+                                memcmp(savedDist, m_minDistanceSquared, sizeof(savedDist)) != 0 ||
+                                gtasa_rand_seed() != randBefore)
+                            {
+                                char detail[96];
+                                snprintf(detail, sizeof(detail), "sector=%d,%d found=%d", (int)x, (int)y,
+                                         bFound ? 1 : 0);
+                                PortPedSkipMismatch(PORT_PED_SKIP_ATTRACTOR, detail);
+                            }
+                        }
+#endif
+                    }
+                    else
+                    {
+                        PORT_PED_SKIP_COUNT(PORT_PED_SKIP_ATTRACTOR, false);
+                        bool bFound = false;
+                        CPtrNode *pNode = buildingList.GetHeadPtr();
+                        bool bEnable = false;
+                        while (pNode)
+                        {
+                            CEntity *pEntity = (CEntity *)pNode->GetPtr();
+                            pNode = pNode->GetNextPtr();
+                            if (pEntity->GetIsTypeObject())
+                            {
+                                bEnable = ((CObject *)pEntity)->m_nObjectFlags.bEnableDisabledAttractors;
+                                if (!pEntity->GetIsStatic() || ((CObject *)pEntity)->m_nObjectFlags.bHasExploded)
+                                    continue;
+                            }
+                            CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
+                            for (int k = 0; k < pBaseModel->GetNum2dEffects(); k++)
+                            {
+                                C2dEffect *pEffect = pBaseModel->Get2dEffect(k);
+                                if (pEffect->m_type == ET_PEDQUEUE)
+                                {
+                                    if (!(pEffect->attr.q.m_flags & 1) || bEnable)
+                                    {
+                                        bFound = true;
+                                        AddEffect(pEffect, pEntity, ped);
+                                    }
+                                }
+                            }
+                        }
+                        s_attractorSectorMap.SetSector(x, y, bFound);
+                    }
+                }
+                else
+                {
+                    ScanForAttractorsInPtrList(sector.GetOverlapBuildingPtrList(), ped);
+                }
+                CRepeatSector &repeatSector = CWorld::GetRepeatSector(x, y);
+                if (repeatSector.GetOverlapObjectPtrList().GetHeadPtr())
+                    ScanForAttractorsInPtrList(repeatSector.GetOverlapObjectPtrList(), ped);
+#else
                 ScanForAttractorsInPtrList(sector.GetOverlapBuildingPtrList(), ped);
                 CRepeatSector &repeatSector = CWorld::GetRepeatSector(x, y);
                 ScanForAttractorsInPtrList(repeatSector.GetOverlapObjectPtrList(), ped);
+#endif
             }
         }
 
@@ -897,6 +1117,106 @@ void CPedPotentialCollisionScanner::ScanForPedPotentialCollisionEvents(const CPe
     CPed *pClosestBlockingPed = NULL;
     float fClosestPedDist2 = ms_fPedAvoidDistance * ms_fPedAvoidDistance;
 
+#ifdef PLATFORM_3DS
+    const bool bUseSkip = PortPedSkipEnabled();
+    const bool bCheckSkip = PortPedSkipCheck();
+    if (bUseSkip && !bCheckSkip)
+    {
+        for (i = 0; i < N; i++)
+        {
+            CPed *pClosePed = (CPed *)ppEntities[i];
+            if (pClosePed && pClosePed->IsAlive() && pClosePed->m_nFlags.bUsesCollision)
+            {
+                CVector vDiff;
+                vDiff.FromSubtract(pClosePed->GetPosition(), ped.GetPosition());
+                const float f2 = vDiff.MagnitudeSqr();
+                const bool bWithin = PortPedCollWithinBest(f2, fClosestPedDist2);
+                PORT_PED_SKIP_COUNT(PORT_PED_SKIP_PED_COLL, !bWithin);
+                if (bWithin && DotProduct(vDiff, ped.GetMatrix().GetForward()) > 0.0f)
+                {
+                    CColSphere sphere;
+                    sphere.Set(0.7f, pClosePed->GetPosition(), 0, 0, 0xff);
+                    CVector v1;
+                    CVector v2;
+                    if (sphere.IntersectEdge(ped.GetPosition(), vTarget, v1, v2))
+                    {
+                        fClosestPedDist2 = f2;
+                        pClosestBlockingPed = pClosePed;
+                    }
+                }
+            }
+        }
+    }
+    else
+    {
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+        CPed *pFastBlockingPed = NULL;
+        float fFastPedDist2 = fClosestPedDist2;
+        if (bCheckSkip)
+        {
+            for (i = 0; i < N; i++)
+            {
+                CPed *pClosePed = (CPed *)ppEntities[i];
+                if (pClosePed && pClosePed->IsAlive() && pClosePed->m_nFlags.bUsesCollision)
+                {
+                    CVector vDiff;
+                    vDiff.FromSubtract(pClosePed->GetPosition(), ped.GetPosition());
+                    const float f2 = vDiff.MagnitudeSqr();
+                    const bool bWithin = PortPedCollWithinBest(f2, fFastPedDist2);
+                    PORT_PED_SKIP_COUNT(PORT_PED_SKIP_PED_COLL, !bWithin);
+                    if (bWithin && DotProduct(vDiff, ped.GetMatrix().GetForward()) > 0.0f)
+                    {
+                        CColSphere sphere;
+                        sphere.Set(0.7f, pClosePed->GetPosition(), 0, 0, 0xff);
+                        CVector v1;
+                        CVector v2;
+                        if (sphere.IntersectEdge(ped.GetPosition(), vTarget, v1, v2))
+                        {
+                            fFastPedDist2 = f2;
+                            pFastBlockingPed = pClosePed;
+                        }
+                    }
+                }
+            }
+        }
+#endif
+        for (i = 0; i < N; i++)
+        {
+            CPed *pClosePed = (CPed *)ppEntities[i];
+            if (pClosePed && pClosePed->IsAlive() && pClosePed->m_nFlags.bUsesCollision)
+            {
+                CVector vDiff;
+                vDiff.FromSubtract(pClosePed->GetPosition(), ped.GetPosition());
+                if (DotProduct(vDiff, ped.GetMatrix().GetForward()) > 0.0f)
+                {
+                    CColSphere sphere;
+                    sphere.Set(0.7f, pClosePed->GetPosition(), 0, 0, 0xff);
+                    CVector v1;
+                    CVector v2;
+                    if (sphere.IntersectEdge(ped.GetPosition(), vTarget, v1, v2))
+                    {
+                        const float f2 = vDiff.MagnitudeSqr();
+                        if (f2 < fClosestPedDist2)
+                        {
+                            fClosestPedDist2 = f2;
+                            pClosestBlockingPed = pClosePed;
+                        }
+                    }
+                }
+            }
+        }
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+        if (bCheckSkip && (pFastBlockingPed != pClosestBlockingPed ||
+                           memcmp(&fFastPedDist2, &fClosestPedDist2, sizeof(float)) != 0))
+        {
+            char detail[96];
+            snprintf(detail, sizeof(detail), "ped=%p/%p d2=%.4f/%.4f", (void *)pFastBlockingPed,
+                     (void *)pClosestBlockingPed, fFastPedDist2, fClosestPedDist2);
+            PortPedSkipMismatch(PORT_PED_SKIP_PED_COLL, detail);
+        }
+#endif
+    }
+#else
     for (i = 0; i < N; i++)
     {
         CPed *pClosePed = (CPed *)ppEntities[i];
@@ -922,6 +1242,7 @@ void CPedPotentialCollisionScanner::ScanForPedPotentialCollisionEvents(const CPe
             }
         }
     }
+#endif
 
     // PC passes 0.01f as a literal (Android's fSmallVelAmountSqr is a static), and reads 0.25f from a constant of its
     // own, beside fTooCloseToQuitDistSqr: its name isn't known, so it's invented from its use. 0.923f is Android's
@@ -1040,10 +1361,57 @@ void CObjectPotentialCollisionScanner::ScanForObjectPotentialCollisionEvents(con
             const CTask *pTaskActiveSimplest = ped.GetPedIntelligence()->GetTaskActiveSimplest();
             if (pTaskActiveSimplest && CTask::IsGoToTask(pTaskActiveSimplest))
             {
+#ifdef PLATFORM_3DS
+                const bool bUseSkip = PortPedSkipEnabled();
+                const bool bCheckSkip = PortPedSkipCheck();
+                bool bNoObjects = false;
+                if (bUseSkip)
+                {
+                    if ((ped.m_pMyVehicle && ped.m_nPedFlags.bInVehicle) || !ped.IsAlive())
+                    {
+                        bNoObjects = true;
+                    }
+                    else
+                    {
+                        const float fRadius = ped.GetPedIntelligence()->GetSenseRange();
+                        const CVector &vCentre = ped.GetPosition();
+                        const int iLeft = MAX((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.x - fRadius)), 0);
+                        const int iBottom = MAX((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.y - fRadius)), 0);
+                        const int iRight =
+                            MIN((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.x + fRadius)), NUM_SECTORS_X - 1);
+                        const int iTop =
+                            MIN((int32)CMaths::Floor(WORLD_TO_SECTOR(vCentre.y + fRadius)), NUM_SECTORS_Y - 1);
+                        bNoObjects = true;
+                        for (int y = iBottom; y <= iTop && bNoObjects; y++)
+                        {
+                            for (int x = iLeft; x <= iRight; x++)
+                            {
+                                if (CWorld::GetRepeatSector(x, y).GetOverlapObjectPtrList().GetHeadPtr())
+                                {
+                                    bNoObjects = false;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                PORT_PED_SKIP_COUNT(PORT_PED_SKIP_OBJ_COLL, bNoObjects);
+                if (bNoObjects && !bCheckSkip)
+                    return;
+#endif
                 CObjectScanner objectScanner;
                 objectScanner.ScanForObjectsInRange(ped);
 
                 CObject *pObject = objectScanner.GetClosestObjectInRange();
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_PED_SKIP_RUNTIME)
+                if (bCheckSkip && bNoObjects && pObject != NULL)
+                {
+                    char detail[96];
+                    snprintf(detail, sizeof(detail), "obj=%p pos=%.1f,%.1f", (void *)pObject, ped.GetPosition().x,
+                             ped.GetPosition().y);
+                    PortPedSkipMismatch(PORT_PED_SKIP_OBJ_COLL, detail);
+                }
+#endif
                 CEntity *entity = pObject;  // unused: libGTASA's DWARF declares it here, with no location
 
                 if (pObject && !pObject->m_nObjectFlags.bHasBeenShattered && !pObject->m_nObjectFlags.bIsPickUp &&
@@ -1114,6 +1482,229 @@ void CPedAcquaintanceScanner::FindClosestAcquaintance(CPed &ped, const int iAcqu
     pAcquaintancePed = NULL;
 
     int i;
+#ifdef PLATFORM_3DS
+    const bool bUseSkip = PortPedSkipEnabled();
+    const bool bCheckSkip = PortPedSkipCheck();
+    uint32 nActiveAcqMask = 0;
+    bool bLaRiots = false;
+    if (bUseSkip)
+    {
+        uint32_t acq[MAX_NUM_ACQUAINTANCE_TYPES];
+        for (int t = 0; t < MAX_NUM_ACQUAINTANCE_TYPES; t++)
+            acq[t] = (uint32_t)ped.m_acquaintances.GetAcquaintances(t);
+        nActiveAcqMask = PortPedAcqBuildMask(acq, iAcquaintanceScanTypeExclusive,
+                                             (uint32_t)CPedType::GetPedFlag(PEDTYPE_COP));
+        bLaRiots = CGameLogic::LaRiotsActiveHere();
+    }
+    if (bUseSkip && !bCheckSkip)
+    {
+        if (!bLaRiots)
+        {
+            if (nActiveAcqMask == 0u)
+                return;
+            if (ped.GetPedIntelligence()->GetNearbyPeds() == ppNearbyPeds)
+            {
+                const uint8 pedFlags = ped.GetPedIntelligence()->GetPedScanFlags();
+                if ((pedFlags & CEntityScanner::PED_SCAN_HAS_ANY) == 0)
+                    return;
+                if (nActiveAcqMask == (uint32)CPedType::GetPedFlag(PEDTYPE_COP) &&
+                    (pedFlags & CEntityScanner::PED_SCAN_HAS_COP) == 0)
+                {
+                    PORT_PED_SKIP_COUNT(PORT_PED_SKIP_ACQUAINTANCE, true);
+                    return;
+                }
+            }
+        }
+        for (i = 0; i < iMaxNumPeds;)
+        {
+            CEntity *pEntity = ppNearbyPeds[i];
+            i++;
+            if (pEntity)
+            {
+                CPed *pOtherPed = (CPed *)pEntity;
+                if (pOtherPed->IsAlive())
+                {
+                    const uint32 otherFlag = CPedType::GetPedFlag(pOtherPed->GetPedType());
+                    bool bIsOtherPedAcquaintance = (nActiveAcqMask & otherFlag) != 0;
+                    bool bCanRiot = false;
+                    if (!bIsOtherPedAcquaintance && bLaRiots)
+                        bCanRiot = CanJoinLARiot(ped, *pOtherPed);
+                    const bool bCandidate = bIsOtherPedAcquaintance || bCanRiot;
+                    PORT_PED_SKIP_COUNT(PORT_PED_SKIP_ACQUAINTANCE, !bCandidate);
+                    if (!bCandidate)
+                        continue;
+
+                    bool bInRangeAngle = ped.m_nPedFlags.bInVehicle || pOtherPed->m_nPedFlags.bInVehicle;
+                    if (!bInRangeAngle)
+                    {
+                        CVector vDiff = pOtherPed->GetPosition() - ped.GetPosition();
+                        vDiff.Normalise();
+                        float fDot = DotProduct(ped.GetMatrix().GetForward(), vDiff);
+                        bInRangeAngle = fDot > ms_fThresholdDotProduct;
+                    }
+                    if (bInRangeAngle)
+                    {
+                        bool bHasEventResponseTask = false;
+                        if (pOtherPed->GetPedType() == PEDTYPE_COP)
+                            bHasEventResponseTask = true;
+                        else
+                        {
+                            const int numAcquaintanceEvents = 4;
+                            int acquaintanceEvents[numAcquaintanceEvents];
+                            acquaintanceEvents[0] = CEventTypes::EVENT_ACQUAINTANCE_PED_HATE;
+                            acquaintanceEvents[1] = CEventTypes::EVENT_ACQUAINTANCE_PED_DISLIKE;
+                            acquaintanceEvents[2] = CEventTypes::EVENT_ACQUAINTANCE_PED_RESPECT;
+                            acquaintanceEvents[3] = CEventTypes::EVENT_ACQUAINTANCE_PED_IGNORE;
+                            if ((bLaRiots && (bCanRiot || CanJoinLARiot(ped, *pOtherPed))) ||
+                                CDecisionMakerTypes::GetDecisionMakerTypes()->HasResponse(ped, acquaintanceEvents,
+                                                                                          numAcquaintanceEvents))
+                                bHasEventResponseTask = true;
+                        }
+
+                        if (bHasEventResponseTask)
+                            pedsToScan[numPedsToScan++] = pOtherPed;
+                    }
+                }
+            }
+        }
+    }
+    else
+    {
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+        CPed *fastPeds[16];
+        int fastCount = 0;
+        const unsigned int randBefore = bCheckSkip ? gtasa_rand_seed() : 0u;
+        if (bCheckSkip)
+        {
+            for (i = 0; i < iMaxNumPeds; i++)
+            {
+                CEntity *pEntity = ppNearbyPeds[i];
+                if (pEntity)
+                {
+                    CPed *pOtherPed = (CPed *)pEntity;
+                    if (pOtherPed->IsAlive())
+                    {
+                        const uint32 otherFlag = CPedType::GetPedFlag(pOtherPed->GetPedType());
+                        bool bIsOtherPedAcquaintance = (nActiveAcqMask & otherFlag) != 0;
+                        bool bCanRiot = false;
+                        if (!bIsOtherPedAcquaintance && bLaRiots)
+                            bCanRiot = CanJoinLARiot(ped, *pOtherPed);
+                        const bool bCandidate = bIsOtherPedAcquaintance || bCanRiot;
+                        PORT_PED_SKIP_COUNT(PORT_PED_SKIP_ACQUAINTANCE, !bCandidate);
+                        if (!bCandidate)
+                            continue;
+
+                        bool bInRangeAngle = ped.m_nPedFlags.bInVehicle || pOtherPed->m_nPedFlags.bInVehicle;
+                        if (!bInRangeAngle)
+                        {
+                            CVector vDiff = pOtherPed->GetPosition() - ped.GetPosition();
+                            vDiff.Normalise();
+                            float fDot = DotProduct(ped.GetMatrix().GetForward(), vDiff);
+                            bInRangeAngle = fDot > ms_fThresholdDotProduct;
+                        }
+                        if (bInRangeAngle)
+                        {
+                            bool bHasEventResponseTask = false;
+                            if (pOtherPed->GetPedType() == PEDTYPE_COP)
+                                bHasEventResponseTask = true;
+                            else
+                            {
+                                const int numAcquaintanceEvents = 4;
+                                int acquaintanceEvents[numAcquaintanceEvents];
+                                acquaintanceEvents[0] = CEventTypes::EVENT_ACQUAINTANCE_PED_HATE;
+                                acquaintanceEvents[1] = CEventTypes::EVENT_ACQUAINTANCE_PED_DISLIKE;
+                                acquaintanceEvents[2] = CEventTypes::EVENT_ACQUAINTANCE_PED_RESPECT;
+                                acquaintanceEvents[3] = CEventTypes::EVENT_ACQUAINTANCE_PED_IGNORE;
+                                if ((bLaRiots && (bCanRiot || CanJoinLARiot(ped, *pOtherPed))) ||
+                                    CDecisionMakerTypes::GetDecisionMakerTypes()->HasResponse(ped, acquaintanceEvents,
+                                                                                              numAcquaintanceEvents))
+                                    bHasEventResponseTask = true;
+                            }
+
+                            if (bHasEventResponseTask)
+                                fastPeds[fastCount++] = pOtherPed;
+                        }
+                    }
+                }
+            }
+        }
+#endif
+        for (i = 0; i < iMaxNumPeds;)
+        {
+            CEntity *pEntity = ppNearbyPeds[i];
+            i++;
+            if (pEntity)
+            {
+                CPed *pOtherPed = (CPed *)pEntity;
+                if (pOtherPed->IsAlive())
+                {
+                    CVector vDiff = pOtherPed->GetPosition() - ped.GetPosition();
+                    vDiff.Normalise();
+                    float fDot = DotProduct(ped.GetMatrix().GetForward(), vDiff);
+                    if (fDot > ms_fThresholdDotProduct || ped.m_nPedFlags.bInVehicle || pOtherPed->m_nPedFlags.bInVehicle)
+                    {
+                        bool bIsOtherPedAcquaintance = false;
+                        if (iAcquaintanceScanTypeExclusive == -1 && pOtherPed->GetPedType() == PEDTYPE_COP)
+                            bIsOtherPedAcquaintance = true;
+
+                        int iAcquaintanceScanType = ACQUAINTANCE_TYPE_PED_HATE;
+                        while (!bIsOtherPedAcquaintance && iAcquaintanceScanType >= 0)
+                        {
+                            if (iAcquaintanceScanTypeExclusive == -1 ||
+                                iAcquaintanceScanTypeExclusive == iAcquaintanceScanType)
+                            {
+                                const int32 nAcquaintanceBitField =
+                                    ped.m_acquaintances.GetAcquaintances(iAcquaintanceScanType);
+                                if (nAcquaintanceBitField & CPedType::GetPedFlag(pOtherPed->GetPedType()))
+                                    bIsOtherPedAcquaintance = true;
+                            }
+                            iAcquaintanceScanType--;
+                        }
+
+                        if (bIsOtherPedAcquaintance || (CGameLogic::LaRiotsActiveHere() && CanJoinLARiot(ped, *pOtherPed)))
+                        {
+                            bool bHasEventResponseTask = false;
+                            if (pOtherPed->GetPedType() == PEDTYPE_COP)
+                                bHasEventResponseTask = true;
+                            else
+                            {
+                                const int numAcquaintanceEvents = 4;
+                                int acquaintanceEvents[numAcquaintanceEvents];
+                                acquaintanceEvents[0] = CEventTypes::EVENT_ACQUAINTANCE_PED_HATE;
+                                acquaintanceEvents[1] = CEventTypes::EVENT_ACQUAINTANCE_PED_DISLIKE;
+                                acquaintanceEvents[2] = CEventTypes::EVENT_ACQUAINTANCE_PED_RESPECT;
+                                acquaintanceEvents[3] = CEventTypes::EVENT_ACQUAINTANCE_PED_IGNORE;
+                                if ((CGameLogic::LaRiotsActiveHere() && CanJoinLARiot(ped, *pOtherPed)) ||
+                                    CDecisionMakerTypes::GetDecisionMakerTypes()->HasResponse(ped, acquaintanceEvents,
+                                                                                              numAcquaintanceEvents))
+                                    bHasEventResponseTask = true;
+                            }
+
+                            if (bHasEventResponseTask)
+                                pedsToScan[numPedsToScan++] = pOtherPed;
+                        }
+                    }
+                }
+            }
+        }
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+        if (bCheckSkip)
+        {
+            bool bSame = (fastCount == numPedsToScan && gtasa_rand_seed() == randBefore);
+            for (int k = 0; bSame && k < fastCount; k++)
+                if (fastPeds[k] != pedsToScan[k])
+                    bSame = false;
+            if (!bSame)
+            {
+                char detail[96];
+                snprintf(detail, sizeof(detail), "count=%d/%d excl=%d mask=0x%x", fastCount, numPedsToScan,
+                         iAcquaintanceScanTypeExclusive, (unsigned)nActiveAcqMask);
+                PortPedSkipMismatch(PORT_PED_SKIP_ACQUAINTANCE, detail);
+            }
+        }
+#endif
+    }
+#else
     for (i = 0; i < iMaxNumPeds;)
     {
         CEntity *pEntity = ppNearbyPeds[i];
@@ -1179,6 +1770,7 @@ void CPedAcquaintanceScanner::FindClosestAcquaintance(CPed &ped, const int iAcqu
             }
         }
     }
+#endif
 
     int iAddedType = -1;
     for (i = 0; i < numPedsToScan; i++)
@@ -1489,6 +2081,20 @@ void CSexyPedScanner::ScanForSexyPedEvents(const CPed &ped, CEntity **ppNearbyPe
 
         if (IsScanPermitted(ped))
         {
+#ifdef PLATFORM_3DS
+            const bool bUseSkip = PortPedSkipEnabled();
+            const bool bCheckSkip = PortPedSkipCheck();
+            const bool bCanSkip = bUseSkip && ppNearbyPeds == ped.GetPedIntelligence()->GetNearbyPeds() &&
+                                  !ped.GetPedIntelligence()->HasNearbyCivFemale();
+            PORT_PED_SKIP_COUNT(PORT_PED_SKIP_SEXY_PED, bCanSkip);
+            if (bCanSkip && !bCheckSkip)
+                return;
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+            const int eventsBefore = bCheckSkip && bCanSkip ? ped.GetPedIntelligence()->GetNumEventsInQueue() : 0;
+            const unsigned int randBefore = bCheckSkip && bCanSkip ? gtasa_rand_seed() : 0u;
+            bool bSawCivFemale = false;
+#endif
+#endif
             CPed *closestSexyPed = NULL;
             float closestDistSq = 1.0e10f;
 
@@ -1503,6 +2109,9 @@ void CSexyPedScanner::ScanForSexyPedEvents(const CPed &ped, CEntity **ppNearbyPe
 
                     if (pOtherPed->GetPedType() == PEDTYPE_CIVFEMALE)
                     {
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_PED_SKIP_RUNTIME)
+                        bSawCivFemale = true;
+#endif
                         if (pOtherPed->m_pPedStats->m_nSexiness > ped.m_pPedStats->m_nSexiness)
                         {
                             if (!pOtherPed->m_nPedFlags.bInVehicle)
@@ -1542,6 +2151,20 @@ void CSexyPedScanner::ScanForSexyPedEvents(const CPed &ped, CEntity **ppNearbyPe
                 ped.GetPedIntelligence()->AddEvent(event, false);
                 m_timer.Set(CTimer::GetTimeInMilliseconds(), ms_iSexyPedLatencyPeriod);
             }
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_PED_SKIP_RUNTIME)
+            if (bCheckSkip && bCanSkip)
+            {
+                if (bSawCivFemale || closestSexyPed != NULL ||
+                    ped.GetPedIntelligence()->GetNumEventsInQueue() != eventsBefore || gtasa_rand_seed() != randBefore)
+                {
+                    char detail[96];
+                    snprintf(detail, sizeof(detail), "civf=%d closest=%p q=%d/%d rand=%u/%u", bSawCivFemale ? 1 : 0,
+                             (void *)closestSexyPed, eventsBefore, ped.GetPedIntelligence()->GetNumEventsInQueue(),
+                             randBefore, gtasa_rand_seed());
+                    PortPedSkipMismatch(PORT_PED_SKIP_SEXY_PED, detail);
+                }
+            }
+#endif
         }
     }
 }
@@ -1572,6 +2195,19 @@ void CNearbyFireScanner::ScanForNearbyFires(const CPed &ped)
     {
         m_timer.Set(CTimer::GetTimeInMilliseconds(), ms_iLatencyPeriod);
 
+#ifdef PLATFORM_3DS
+        const bool bUseSkip = PortPedSkipEnabled();
+        const bool bCheckSkip = PortPedSkipCheck();
+        const bool bCanSkip = bUseSkip && !gFireManager.HasActiveFires();
+        PORT_PED_SKIP_COUNT(PORT_PED_SKIP_FIRE, bCanSkip);
+        if (bCanSkip && !bCheckSkip)
+            return;
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+        const int eventsBefore = bCheckSkip && bCanSkip ? ped.GetPedIntelligence()->GetNumEventsInQueue() : 0;
+        const unsigned int randBefore = bCheckSkip && bCanSkip ? gtasa_rand_seed() : 0u;
+#endif
+#endif
+
         const int iMoveState = ped.GetPedIntelligence()->GetMoveStateFromGoToTask();
 
         CTask *pTask = ped.GetPedIntelligence()->GetTaskActive();
@@ -1601,6 +2237,21 @@ void CNearbyFireScanner::ScanForNearbyFires(const CPed &ped)
                 ped.GetPedIntelligence()->AddEvent(event, false);
             }
         }
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_PED_SKIP_RUNTIME)
+        if (bCheckSkip && bCanSkip)
+        {
+            const Int32 actualActive = gFireManager.CountActiveFires();
+            if (actualActive != 0 || pNearestFire != NULL ||
+                ped.GetPedIntelligence()->GetNumEventsInQueue() != eventsBefore || gtasa_rand_seed() != randBefore)
+            {
+                char detail[96];
+                snprintf(detail, sizeof(detail), "active=%d nearest=%p q=%d/%d rand=%u/%u", (int)actualActive,
+                         (void *)pNearestFire, eventsBefore, ped.GetPedIntelligence()->GetNumEventsInQueue(),
+                         randBefore, gtasa_rand_seed());
+                PortPedSkipMismatch(PORT_PED_SKIP_FIRE, detail);
+            }
+        }
+#endif
     }
 }
 
@@ -2249,8 +2900,15 @@ void CMentalState::Process(const CPed &ped)
     // ClFtol), where arm64 saturates them
     m_iHealth = (uint8)ClFtol(ped.m_nHealth);
 
-    if (ped.m_nPedFlags.bInVehicle && ped.m_pMyVehicle)
+    const bool bInVeh = ped.m_nPedFlags.bInVehicle && ped.m_pMyVehicle != NULL;
+    if (bInVeh)
         m_iCarHealth = (uint8)ClFtol(ped.m_pMyVehicle->m_nHealth);
+
+#ifdef PLATFORM_3DS
+    if (m_iHealth == m_iLastHealth && m_iAngerAtPlayer == m_iLastAngerAtPlayer &&
+        (!bInVeh || m_iCarHealth == m_iLastCarHealth))
+        return;
+#endif
 
     if (!ped.m_nPedFlags.bInVehicle)
     {
@@ -2658,31 +3316,43 @@ void CEventScanner::ScanForEvents(CPed &ped)
     // the clock's signed difference
     if (CTimer::HasPassedOrUnset((uint32)m_startTime))
     {
+        PORT_PED_SPLIT_SCOPE(PORT_PED_PART_SCAN_VEH_COL);
         CPedIntelligence &pedIntelligence = *ped.GetPedIntelligence();
 
         m_vehicleCollisionScanner.ScanForVehiclePotentialCollisionEvents(ped, pedIntelligence.GetNearbyVehicles(),
                                                                          CEntityScanner::MAX_NUM_ENTITIES);
 
+        PORT_PED_SPLIT_GO(PORT_PED_PART_SCAN_PED_COL);
         {
             CPedPotentialCollisionScanner scanner;
             scanner.ScanForPedPotentialCollisionEvents(ped, pedIntelligence.GetClosestPedInRange());
         }
 
+        PORT_PED_SPLIT_GO(PORT_PED_PART_SCAN_OBJ_COL);
         m_objectCollisionScanner.ScanForObjectPotentialCollisionEvents(ped);
 
+        PORT_PED_SPLIT_GO(PORT_PED_PART_SCAN_ACQ);
         m_acquaintanceScanner.ScanForPedAcquaintanceEvents(ped, pedIntelligence.GetNearbyPeds(),
                                                            CEntityScanner::MAX_NUM_ENTITIES);
 
+        PORT_PED_SPLIT_GO(PORT_PED_PART_SCAN_ATTR);
         m_attractorScanner.ScanForAttractorsInRange(ped);
 
+        PORT_PED_SPLIT_GO(PORT_PED_PART_SCAN_FIRE);
         m_fireScanner.ScanForNearbyFires(ped);
 
+        PORT_PED_SPLIT_GO(PORT_PED_PART_SCAN_REST);
         {
             CMentalState &mentalState = pedIntelligence.GetMentalState();
             mentalState.Process(ped);
         }
 
+#ifdef PLATFORM_3DS
+        if (!ped.GetIsStanding() &&
+            (ped.m_nPedFlags.bIsInTheAir || (!ped.m_nPedFlags.bInVehicle && CPedGeometryAnalyser::IsInAir(ped))))
+#else
         if (!ped.GetIsStanding() && (ped.m_nPedFlags.bIsInTheAir || CPedGeometryAnalyser::IsInAir(ped)))
+#endif
         {
             CEventInAir event;
             pedIntelligence.AddEvent(event, false);
@@ -2720,9 +3390,50 @@ void CEventScanner::ScanForEvents(CPed &ped)
             }
         }
 
+        PORT_PED_SPLIT_GO(PORT_PED_PART_SCAN_SEXY);
         m_sexyPedScanner.ScanForSexyPedEvents(ped, pedIntelligence.GetNearbyPeds(), CEntityScanner::MAX_NUM_ENTITIES);
+        PORT_PED_SPLIT_GO(PORT_PED_PART_SCAN_REST);
 
         {
+#ifdef PLATFORM_3DS
+            const bool bUseSkip = PortPedSkipEnabled();
+            const bool bCheckSkip = PortPedSkipCheck();
+            const bool bCanSkip = bUseSkip && PortCanSkipKillPedOnFootScan(ped);
+            PORT_PED_SKIP_COUNT(PORT_PED_SKIP_KILL_TASK, bCanSkip);
+            if (!(bCanSkip && !bCheckSkip))
+            {
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+                const int eventsBefore = bCheckSkip && bCanSkip ? pedIntelligence.GetNumEventsInQueue() : 0;
+                const unsigned int randBefore = bCheckSkip && bCanSkip ? gtasa_rand_seed() : 0u;
+#endif
+                CPed *pTargetPed;
+                CTask *pTaskActive = ped.GetPedIntelligence()->FindTaskByType(CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT);
+                if (pTaskActive)
+                {
+                    pTargetPed = ((CTaskComplexKillPedOnFoot *)pTaskActive)->GetTargetPed();
+                    if (pTargetPed && pTargetPed->m_pEntityStandingOn && ped.m_pEntityStandingOn &&
+                        pTargetPed->m_pEntityStandingOn->GetAreaCode() != ped.m_pEntityStandingOn->GetAreaCode())
+                    {
+                        CEventAreaCodes event(pTargetPed);
+                        ped.GetPedIntelligence()->AddEvent(event, false);
+                    }
+                }
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+                if (bCheckSkip && bCanSkip)
+                {
+                    if ((ped.m_pEntityStandingOn != NULL && pTaskActive != NULL) ||
+                        pedIntelligence.GetNumEventsInQueue() != eventsBefore || gtasa_rand_seed() != randBefore)
+                    {
+                        char detail[96];
+                        snprintf(detail, sizeof(detail), "stand=%p task=%p q=%d/%d rand=%u/%u",
+                                 (void *)ped.m_pEntityStandingOn, (void *)pTaskActive, eventsBefore,
+                                 pedIntelligence.GetNumEventsInQueue(), randBefore, gtasa_rand_seed());
+                        PortPedSkipMismatch(PORT_PED_SKIP_KILL_TASK, detail);
+                    }
+                }
+#endif
+            }
+#else
             CPed *pTargetPed;
             CTask *pTaskActive = ped.GetPedIntelligence()->FindTaskByType(CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT);
             if (pTaskActive)
@@ -2735,6 +3446,7 @@ void CEventScanner::ScanForEvents(CPed &ped)
                     ped.GetPedIntelligence()->AddEvent(event, false);
                 }
             }
+#endif
         }
 
         if (ped.m_pEntityStandingOn)
@@ -3273,19 +3985,36 @@ void CPedIntelligence::Process()
     g_LoadMonitor.StartTimer(ePedAI);
 
     PORT_UPDATE_PART_BEGIN(scan, PORT_UPDATE_PED_SCAN);
-    m_vehicleScanner.ScanForVehiclesInRange(*m_pPed);
-    m_pedScanner.ScanForPedsInRange(*m_pPed);
+    {
+        PORT_PED_SPLIT_SCOPE(PORT_PED_PART_SCAN_VEH);
+        m_vehicleScanner.ScanForVehiclesInRange(*m_pPed);
 
-    m_eventScanner.ScanForEvents(*m_pPed);
-    PORT_UPDATE_PART_END(scan);
+        PORT_PED_SPLIT_GO(PORT_PED_PART_SCAN_PED);
+        m_pedScanner.ScanForPedsInRange(*m_pPed);
 
-    m_eventHandler.HandleEvents();
+        PORT_PED_SPLIT_GO(PORT_PED_PART_SCAN_REST);
+        m_eventScanner.ScanForEvents(*m_pPed);
+        PORT_UPDATE_PART_END(scan);
 
-    m_taskManager.ManageTasks();
+        PORT_PED_SPLIT_GO(PORT_PED_PART_HANDLE_EVENTS);
+        m_eventHandler.HandleEvents();
 
-    GetPlayerRelationshipRecorder()->RecordRelationshipWithPlayer(m_pPed);
+        PORT_PED_SPLIT_GO(PORT_PED_PART_MANAGE_TASKS);
+        m_taskManager.ManageTasks();
 
-    LookAtInterestingEntities();
+        PORT_PED_SPLIT_GO(PORT_PED_PART_REL_REC);
+        GetPlayerRelationshipRecorder()->RecordRelationshipWithPlayer(m_pPed);
+
+        PORT_PED_SPLIT_GO(PORT_PED_PART_LOOK_AT);
+#ifdef PLATFORM_3DS
+        if (m_pInterestingEntities[0] || m_pInterestingEntities[1] || m_pInterestingEntities[2] || PortPedSkipCheck())
+            LookAtInterestingEntities();
+        else if (PortPedSkipEnabled())
+            PORT_PED_SKIP_COUNT(PORT_PED_SKIP_LOOK_AT, true);
+#else
+        LookAtInterestingEntities();
+#endif
+    }
 
     g_LoadMonitor.EndTimer(ePedAI);
 }
@@ -3483,7 +4212,11 @@ void CPedIntelligence::ProcessStaticCounter()
     if (pTaskSimplest && CTask::IsGoToTask(pTaskSimplest))
     {
         CTaskSimpleGoToPoint *pTaskSimpleGoToPoint = (CTaskSimpleGoToPoint *)pTaskSimplest;
+#ifdef PLATFORM_3DS
+        const int ePedMoveState = pTaskSimpleGoToPoint->GetMoveState();
+#else
         const int ePedMoveState = m_pPed->GetPedIntelligence()->GetMoveStateFromGoToTask();
+#endif
         if (ePedMoveState == PEDMOVE_WALK || ePedMoveState == PEDMOVE_RUN || ePedMoveState == PEDMOVE_SPRINT)
         {
             const uint32 nSteps = GetStaticCounterSteps();
@@ -3665,6 +4398,18 @@ bool8 CPedIntelligence::IsInterestingEntity(CEntity *pEntity)
 
 void CPedIntelligence::LookAtInterestingEntities()
 {
+#ifdef PLATFORM_3DS
+    const bool bUseSkip = PortPedSkipEnabled();
+    const bool bCheckSkip = PortPedSkipCheck();
+    const bool bNoInteresting =
+        bUseSkip && !m_pInterestingEntities[0] && !m_pInterestingEntities[1] && !m_pInterestingEntities[2];
+    PORT_PED_SKIP_COUNT(PORT_PED_SKIP_LOOK_AT, bNoInteresting);
+    if (bNoInteresting && !bCheckSkip)
+        return;
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+    const unsigned int randBefore = bCheckSkip && bNoInteresting ? gtasa_rand_seed() : 0u;
+#endif
+#endif
     if (!m_pPed->m_nPedFlags.bDontAcceptIKLookAts && HasInterestingEntites() && !g_ikChainMan.IsLooking(m_pPed) &&
         m_pPed->GetIsOnScreen())
     {
@@ -3698,6 +4443,15 @@ void CPedIntelligence::LookAtInterestingEntities()
             }
         }
     }
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_PED_SKIP_RUNTIME)
+    if (bCheckSkip && bNoInteresting && (HasInterestingEntites() || gtasa_rand_seed() != randBefore))
+    {
+        char detail[64];
+        snprintf(detail, sizeof(detail), "has=%d rand=%u/%u", HasInterestingEntites() ? 1 : 0, randBefore,
+                 gtasa_rand_seed());
+        PortPedSkipMismatch(PORT_PED_SKIP_LOOK_AT, detail);
+    }
+#endif
 }
 
 // m_pInterestingEntities is newest first: the others shift down and the oldest drops out.

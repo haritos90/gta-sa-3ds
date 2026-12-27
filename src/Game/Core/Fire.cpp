@@ -49,6 +49,12 @@ CFireManager gFireManager;
 #ifdef PLATFORM_3DS
 static PortFireLightBudget s_fireLightBudget;
 static bool s_hasBurnableFireObjects = false;
+static Int32 s_nActiveFires = 0;
+
+static inline bool IsManagedFireSlot(const CFire *pFire)
+{
+    return pFire >= &gFireManager.m_Fires[0] && pFire < &gFireManager.m_Fires[MAX_NUM_FIRES];
+}
 #endif
 
 CFire::CFire()
@@ -66,6 +72,10 @@ float ReturnFloatMax() // real name unknown: named from what it does; nothing ca
 
 void CFire::Initialise()
 {
+#ifdef PLATFORM_3DS
+    if (m_bActive && IsManagedFireSlot(this) && s_nActiveFires > 0)
+        s_nActiveFires--;
+#endif
     m_bActive = false;
     m_bCreatedByScript = false;
     m_bMakesNoise = true;
@@ -100,6 +110,9 @@ void CFireManager::Init()
     for (int32 FireNum = 0; FireNum < MAX_NUM_FIRES; FireNum++)
         m_Fires[FireNum].Initialise();
 
+#ifdef PLATFORM_3DS
+    s_nActiveFires = 0;
+#endif
     m_nMaxGenerationsAllowed = FIRE_NO_GENERATIONS_LIMIT;
 }
 
@@ -110,7 +123,28 @@ void CFireManager::Shutdown()
         m_Fires[FireNum].m_bCreatedByScript = false;
         m_Fires[FireNum].Extinguish();
     }
+#ifdef PLATFORM_3DS
+    s_nActiveFires = 0;
+#endif
 }
+
+#ifdef PLATFORM_3DS
+bool CFireManager::HasActiveFires() const
+{
+    return s_nActiveFires > 0;
+}
+
+Int32 CFireManager::CountActiveFires() const
+{
+    Int32 count = 0;
+    for (Int32 i = 0; i < MAX_NUM_FIRES; i++)
+    {
+        if (m_Fires[i].m_bActive)
+            count++;
+    }
+    return count;
+}
+#endif
 
 CFire *CFireManager::GetNextFreeFire(Bool8 bCanOverwriteAnExistingFire)
 {
@@ -202,6 +236,10 @@ CFire *CFireManager::StartFire(CVector vecLocation, float fFireSize, bool8 bExti
     CFire *pNewFire = GetNextFreeFire(false);
     if (pNewFire)
     {
+#ifdef PLATFORM_3DS
+        if (!pNewFire->m_bActive && IsManagedFireSlot(pNewFire))
+            s_nActiveFires++;
+#endif
         pNewFire->m_bActive = true;
         pNewFire->m_bCreatedByScript = false;
         pNewFire->m_bMakesNoise = true;
@@ -309,6 +347,10 @@ CFire *CFireManager::StartFire(CEntity *pBurningEntity, CEntity *pStartedFireEnt
         }
 
         CVector vecLocation = pBurningEntity->GetPosition();
+#ifdef PLATFORM_3DS
+        if (!pNewFire->m_bActive && IsManagedFireSlot(pNewFire))
+            s_nActiveFires++;
+#endif
         pNewFire->m_bActive = true;
         pNewFire->m_bCreatedByScript = false;
         pNewFire->m_bBeingExtinguished = false;
@@ -399,6 +441,10 @@ void CFire::Extinguish()
 {
     if (m_bActive)
     {
+#ifdef PLATFORM_3DS
+        if (IsManagedFireSlot(this) && s_nActiveFires > 0)
+            s_nActiveFires--;
+#endif
         m_nTimeToBurn = 0;
         m_bActive = false;
         m_bBeingExtinguished = false;
@@ -701,6 +747,10 @@ Int32 CFireManager::StartScriptFire(const CVector &Coors, CEntity *pEntity, floa
     if (pNewFire == NULL)
         return -1;
 
+#ifdef PLATFORM_3DS
+    if (!pNewFire->m_bActive && IsManagedFireSlot(pNewFire))
+        s_nActiveFires++;
+#endif
     pNewFire->m_bActive = true;
     pNewFire->m_bCreatedByScript = true;
     pNewFire->m_bMakesNoise = true;

@@ -102,6 +102,17 @@ void PortAudioStatsReport();
 
 #ifdef __cplusplus
 }
+
+// Marks one synchronous audio stream SD file operation so background readers yield.
+class PortAudioStreamReadScope {
+public:
+    PortAudioStreamReadScope() { PortAudioStreamReadEnter(); }
+    ~PortAudioStreamReadScope() { PortAudioStreamReadLeave(); }
+
+private:
+    PortAudioStreamReadScope(const PortAudioStreamReadScope &);
+    PortAudioStreamReadScope &operator=(const PortAudioStreamReadScope &);
+};
 #endif
 
 // Bracket one wait of the game thread; the file that uses them includes Timer.h.

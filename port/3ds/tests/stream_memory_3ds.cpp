@@ -102,6 +102,7 @@ static bool gHintOrder;
 static bool gPerFrameRead;
 static bool gbForceLayerRead;
 static float gPlayerHorizSpeedMps;
+static bool gLastRingScanValid;
 static RwStream gStreamingStream;
 
 static int32 HintKey(int32) { return 0; }

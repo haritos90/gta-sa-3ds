@@ -64,13 +64,16 @@ inline void PortWorldLayoutBuffer(int layout, uint32_t *permutation, uint32_t *c
         *fetchedBytes = bytes;
 }
 
-// Per-model quantization offset and scale for 16-bit packed vertices.
+// Per-model quantization offset, scale, and cached local bounding box.
 struct PortWorldPackTransform {
     float posOffset[3];
     float posScale[3];
     float uvOffset[2];
     float uvScale[2];
+    float boxCentre[3];
+    float boxExtent[3];
     bool packed;
+    bool hasBox;
 };
 
 inline void PortWorldPackIdentity(PortWorldPackTransform *out)
@@ -79,7 +82,10 @@ inline void PortWorldPackIdentity(PortWorldPackTransform *out)
     out->posScale[0] = out->posScale[1] = out->posScale[2] = 1.0f;
     out->uvOffset[0] = out->uvOffset[1] = 0.0f;
     out->uvScale[0] = out->uvScale[1] = 1.0f;
+    out->boxCentre[0] = out->boxCentre[1] = out->boxCentre[2] = 0.0f;
+    out->boxExtent[0] = out->boxExtent[1] = out->boxExtent[2] = 0.0f;
     out->packed = false;
+    out->hasBox = false;
 }
 
 inline bool PortWorldPackFinite(float v)
@@ -116,12 +122,15 @@ inline bool PortWorldPackBounds(const float *positions, unsigned posStrideFloats
                 maxP[a] = v;
         }
     }
+    const float BOX_SLACK = 1e-3f;
     for (int a = 0; a < 3; a++) {
         float half = 0.5f * (maxP[a] - minP[a]);
         if (!PortWorldPackFinite(half) || half > MAX_POS_HALF)
             return false;
         out->posOffset[a] = 0.5f * (minP[a] + maxP[a]);
         out->posScale[a] = half > 0.0f ? half * INV_SHORT : 0.0f;
+        out->boxCentre[a] = out->posOffset[a];
+        out->boxExtent[a] = half + BOX_SLACK;
     }
     if (texCoords && uvStrideFloats >= 2) {
         float minU[2], maxU[2];
@@ -157,6 +166,7 @@ inline bool PortWorldPackBounds(const float *positions, unsigned posStrideFloats
         out->uvScale[0] = out->uvScale[1] = 0.0f;
     }
     out->packed = true;
+    out->hasBox = true;
     return true;
 }
 

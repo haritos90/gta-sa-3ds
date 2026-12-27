@@ -132,6 +132,177 @@ static void FrameUpdateCallBackWithVelocityExtractionCompressedNonSkinned(AnimBl
 static void RpAnimBlendNodeUpdateKeyframes(AnimBlendFrameData *pFrameData, AnimBlendUpdateData *pAnimBlendUpdateData,
                                            int32 numBones);
 
+#ifdef PLATFORM_3DS
+// Update all skinned bones directly without per-bone indirect callback overhead.
+static void PortUpdateSkinnedBonesDirect(CAnimBlendClumpData *pAnimBlendClump, AnimBlendUpdateData *pData,
+                                         int32 numAssoc, int32 count)
+{
+    if (count <= 0)
+        return;
+
+    AnimBlendFrameData *pFrames = pAnimBlendClump->GetFrameDataArray();
+    const bool bHasVel = (pAnimBlendClump->GetVelocityPtr() != NULL);
+
+    // Handle bone 0 first because velocity extraction lives on the root bone.
+    if (bHasVel && (pFrames[0].Flags & ANIMFRAME_VELOCITY_EXTRACTION))
+    {
+        if (pFrames[0].Flags & ANIMFRAME_VELOCITY_EXTRACTION_3D)
+            FrameUpdateCallBackWith3dVelocityExtractionSkinned(&pFrames[0], pData);
+        else
+            FrameUpdateCallBackWithVelocityExtractionSkinned(&pFrames[0], pData);
+    }
+    else
+        FrameUpdateCallBackSkinned(&pFrames[0], pData);
+
+    if (count <= 1)
+        return;
+
+    // Specialize the single non-partial association case to skip dot products and per-bone normalise.
+    if (numAssoc == 1 && !pData->apAnimBlendNodeArrays[0]->GetAssociation()->IsFlagSet(ABA_FLAG_ISPARTIAL))
+    {
+        CAnimBlendNode *pNode = pData->apAnimBlendNodeArrays[0];
+        CAnimBlendAssociation *pAssoc = pNode->GetAssociation();
+        const float blendAmount = pAssoc->GetBlendAmount();
+        const bool bFullBlend = (blendAmount == 1.0f);
+        const float invBlend = (!bFullBlend && blendAmount > 0.0f) ? (1.0f / blendAmount) : 1.0f;
+        const float oneMinusBlend = 1.0f - blendAmount;
+        const float blendSqr = blendAmount * blendAmount;
+
+        for (int32 i = 1; i < count; i++, pNode++)
+        {
+            AnimBlendFrameData *pFD = &pFrames[i];
+            if (bHasVel && (pFD->Flags & ANIMFRAME_VELOCITY_EXTRACTION))
+            {
+                pData->apAnimBlendNodeArrays[0] = pNode;
+                if (pFD->Flags & ANIMFRAME_VELOCITY_EXTRACTION_3D)
+                    FrameUpdateCallBackWith3dVelocityExtractionSkinned(pFD, pData);
+                else
+                    FrameUpdateCallBackWithVelocityExtractionSkinned(pFD, pData);
+                continue;
+            }
+
+            RpHAnimBlendInterpFrame *pStdKeyFrame = pFD->pStdKeyFrame;
+            CAnimBlendSequence *pSeq = pNode->GetSequence();
+            if (!pSeq)
+            {
+                if (!(pFD->Flags & ANIMFRAME_IGNORE_ROTATION))
+                {
+                    pStdKeyFrame->q.imag.x = 0.0f;
+                    pStdKeyFrame->q.imag.y = 0.0f;
+                    pStdKeyFrame->q.imag.z = 0.0f;
+                    pStdKeyFrame->q.real = 1.0f;
+                }
+                if (!(pFD->Flags & ANIMFRAME_IGNORE_TRANSLATION))
+                    pStdKeyFrame->t = pFD->posn;
+                continue;
+            }
+
+            // Single-keyframe sequences hold a constant pose with no time-step interpolation needed.
+            if (pSeq->GetNumKeyFrames() == 1)
+            {
+                const CAnimBlendKeyFrame &kf = pSeq->GetKeyFrame(0);
+                if (!(pFD->Flags & ANIMFRAME_IGNORE_ROTATION))
+                {
+                    if (blendAmount > 0.0f && pSeq->IsFlagSet(ABS_FLAG_HASROTATION))
+                    {
+                        pStdKeyFrame->q.imag.x = kf.m_quatRotation.v[0];
+                        pStdKeyFrame->q.imag.y = kf.m_quatRotation.v[1];
+                        pStdKeyFrame->q.imag.z = kf.m_quatRotation.v[2];
+                        pStdKeyFrame->q.real = kf.m_quatRotation.v[3];
+                    }
+                    else
+                    {
+                        pStdKeyFrame->q.imag.x = 0.0f;
+                        pStdKeyFrame->q.imag.y = 0.0f;
+                        pStdKeyFrame->q.imag.z = 0.0f;
+                        pStdKeyFrame->q.real = 1.0f;
+                    }
+                }
+                if (!(pFD->Flags & ANIMFRAME_IGNORE_TRANSLATION))
+                {
+                    if (blendAmount > 0.0f && pSeq->IsFlagSet(ABS_FLAG_HASTRANSLATION))
+                    {
+                        if (bFullBlend)
+                        {
+                            pStdKeyFrame->t.x = kf.m_vecTranslation.x;
+                            pStdKeyFrame->t.y = kf.m_vecTranslation.y;
+                            pStdKeyFrame->t.z = kf.m_vecTranslation.z;
+                        }
+                        else
+                        {
+                            pStdKeyFrame->t.x = kf.m_vecTranslation.x * blendSqr + pFD->posn.x * oneMinusBlend;
+                            pStdKeyFrame->t.y = kf.m_vecTranslation.y * blendSqr + pFD->posn.y * oneMinusBlend;
+                            pStdKeyFrame->t.z = kf.m_vecTranslation.z * blendSqr + pFD->posn.z * oneMinusBlend;
+                        }
+                    }
+                    else
+                        pStdKeyFrame->t = pFD->posn;
+                }
+                continue;
+            }
+
+            CVector vec;
+            CQuaternion quat;
+            pNode->Update(vec, quat, 1.0f);
+
+            if (!(pFD->Flags & ANIMFRAME_IGNORE_ROTATION))
+            {
+                if (blendAmount > 0.0f && pSeq->IsFlagSet(ABS_FLAG_HASROTATION))
+                {
+                    if (bFullBlend)
+                    {
+                        pStdKeyFrame->q.imag.x = quat.x;
+                        pStdKeyFrame->q.imag.y = quat.y;
+                        pStdKeyFrame->q.imag.z = quat.z;
+                        pStdKeyFrame->q.real = quat.w;
+                    }
+                    else
+                    {
+                        pStdKeyFrame->q.imag.x = quat.x * invBlend;
+                        pStdKeyFrame->q.imag.y = quat.y * invBlend;
+                        pStdKeyFrame->q.imag.z = quat.z * invBlend;
+                        pStdKeyFrame->q.real = quat.w * invBlend;
+                    }
+                }
+                else
+                {
+                    pStdKeyFrame->q.imag.x = 0.0f;
+                    pStdKeyFrame->q.imag.y = 0.0f;
+                    pStdKeyFrame->q.imag.z = 0.0f;
+                    pStdKeyFrame->q.real = 1.0f;
+                }
+            }
+
+            if (!(pFD->Flags & ANIMFRAME_IGNORE_TRANSLATION))
+            {
+                if (pSeq->IsFlagSet(ABS_FLAG_HASTRANSLATION))
+                {
+                    if (bFullBlend)
+                    {
+                        pStdKeyFrame->t.x = vec.x;
+                        pStdKeyFrame->t.y = vec.y;
+                        pStdKeyFrame->t.z = vec.z;
+                    }
+                    else
+                    {
+                        pStdKeyFrame->t.x = vec.x * blendAmount + oneMinusBlend * pFD->posn.x;
+                        pStdKeyFrame->t.y = vec.y * blendAmount + oneMinusBlend * pFD->posn.y;
+                        pStdKeyFrame->t.z = vec.z * blendAmount + oneMinusBlend * pFD->posn.z;
+                    }
+                }
+                else
+                    pStdKeyFrame->t = pFD->posn;
+            }
+        }
+        pData->apAnimBlendNodeArrays[0] = pNode;
+        return;
+    }
+
+    for (int32 i = 1; i < count; i++)
+        FrameUpdateCallBackSkinned(&pFrames[i], pData);
+}
+#endif
+
 void RpAnimBlendClumpUpdateAnimations(RpClump *pClump, float fTimeStep, bool bOnScreen)
 {
     AnimBlendUpdateData animBlendUpdateData;
@@ -189,7 +360,8 @@ void RpAnimBlendClumpUpdateAnimations(RpClump *pClump, float fTimeStep, bool bOn
     bool bWasntOnScreen = (pAnimBlendClump->GetFrameDataArray()[0].Flags & ANIMFRAME_UPDATED_OFFSCREEN) != 0;
     const int32 count = pAnimBlendClump->GetNumberOfBones();
 
-    if (pAnimBlendClump->GetFrameDataArray()[0].Flags & ANIMFRAME_COMPRESSED)
+    const bool bCompressed = (pAnimBlendClump->GetFrameDataArray()[0].Flags & ANIMFRAME_COMPRESSED) != 0;
+    if (bCompressed)
     {
         if (IsClumpSkinned(pClump))
             pAnimBlendClump->ForAllFrames(FrameUpdateCallBackCompressedSkinned, &animBlendUpdateData);
@@ -202,14 +374,32 @@ void RpAnimBlendClumpUpdateAnimations(RpClump *pClump, float fTimeStep, bool bOn
             RpAnimBlendNodeUpdateKeyframes(pAnimBlendClump->GetFrameDataArray(), &animBlendUpdateData, count);
 
         if (IsClumpSkinned(pClump))
+        {
+#ifdef PLATFORM_3DS
+            PortUpdateSkinnedBonesDirect(pAnimBlendClump, &animBlendUpdateData, index, count);
+#else
             pAnimBlendClump->ForAllFrames(FrameUpdateCallBackSkinned, &animBlendUpdateData);
+#endif
+        }
         else
             pAnimBlendClump->ForAllFrames(FrameUpdateCallBackNonSkinned, &animBlendUpdateData);
         pAnimBlendClump->GetFrameDataArray()[0].Flags &= ~ANIMFRAME_UPDATED_OFFSCREEN;
     }
     else
     {
+#ifdef PLATFORM_3DS
+        if (pAnimBlendClump->GetVelocityPtr())
+        {
+            AnimBlendFrameData *pFrames = pAnimBlendClump->GetFrameDataArray();
+            for (int32 i = 0; i < count; i++)
+            {
+                if (pFrames[i].Flags & ANIMFRAME_VELOCITY_EXTRACTION)
+                    FrameUpdateCallBackWithVelocityExtractionSkinned(&pFrames[i], &animBlendUpdateData);
+            }
+        }
+#else
         pAnimBlendClump->ForAllFrames(FrameUpdateCallBackOffscreen, &animBlendUpdateData);
+#endif
         pAnimBlendClump->GetFrameDataArray()[0].Flags |= ANIMFRAME_UPDATED_OFFSCREEN;
     }
 
@@ -218,7 +408,12 @@ void RpAnimBlendClumpUpdateAnimations(RpClump *pClump, float fTimeStep, bool bOn
         ANIMBLENDASSOC_FROM_LINK(pList)->UpdateTime(fTimeStep, oneOverAverageTime);
     }
 
+#ifdef PLATFORM_3DS
+    if (bOnScreen || bCompressed)
+        RwFrameUpdateObjects(RpClumpGetFrame(pClump));
+#else
     RwFrameUpdateObjects(RpClumpGetFrame(pClump));
+#endif
 }
 
 static void RpAnimBlendNodeUpdateKeyframes(AnimBlendFrameData *pFrameData, AnimBlendUpdateData *pAnimBlendUpdateData,
@@ -301,10 +496,22 @@ static void FrameUpdateCallBackSkinned(AnimBlendFrameData *pFrameData, void *pDa
 
     if (!(pFrameData->Flags & ANIMFRAME_IGNORE_TRANSLATION))
     {
+#ifdef PLATFORM_3DS
+        if (blendWithTrans == 0.0f)
+            pStdKeyFrame->t = pFrameData->posn;
+        else
+        {
+            pStdKeyFrame->t = tempTrans * blendWithTrans;
+            pStdKeyFrame->t.x += (1.0f - blendWithTrans) * pFrameData->posn.x;
+            pStdKeyFrame->t.y += (1.0f - blendWithTrans) * pFrameData->posn.y;
+            pStdKeyFrame->t.z += (1.0f - blendWithTrans) * pFrameData->posn.z;
+        }
+#else
         pStdKeyFrame->t = tempTrans * blendWithTrans;
         pStdKeyFrame->t.x += (1.0f - blendWithTrans) * pFrameData->posn.x;
         pStdKeyFrame->t.y += (1.0f - blendWithTrans) * pFrameData->posn.y;
         pStdKeyFrame->t.z += (1.0f - blendWithTrans) * pFrameData->posn.z;
+#endif
     }
 }
 
@@ -572,10 +779,22 @@ static void FrameUpdateCallBackCompressedSkinned(AnimBlendFrameData *pFrameData,
 
     if (!(pFrameData->Flags & ANIMFRAME_IGNORE_TRANSLATION))
     {
+#ifdef PLATFORM_3DS
+        if (blendWithTrans == 0.0f)
+            pStdKeyFrame->t = pFrameData->posn;
+        else
+        {
+            pStdKeyFrame->t = tempTrans * blendWithTrans;
+            pStdKeyFrame->t.x += (1.0f - blendWithTrans) * pFrameData->posn.x;
+            pStdKeyFrame->t.y += (1.0f - blendWithTrans) * pFrameData->posn.y;
+            pStdKeyFrame->t.z += (1.0f - blendWithTrans) * pFrameData->posn.z;
+        }
+#else
         pStdKeyFrame->t = tempTrans * blendWithTrans;
         pStdKeyFrame->t.x += (1.0f - blendWithTrans) * pFrameData->posn.x;
         pStdKeyFrame->t.y += (1.0f - blendWithTrans) * pFrameData->posn.y;
         pStdKeyFrame->t.z += (1.0f - blendWithTrans) * pFrameData->posn.z;
+#endif
     }
 }
 

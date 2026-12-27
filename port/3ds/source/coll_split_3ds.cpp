@@ -10,7 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#ifdef GTASA_3DS_UPDATE_STAGES
+#if defined(GTASA_3DS_UPDATE_STAGES) || defined(GTASA_3DS_FRAME_ACCOUNTS)
 
 bool portCollSplitActive;
 bool portCollSplitTimed;
@@ -27,6 +27,7 @@ const char *const PAIR_NAMES[PORT_COLL_PAIR_KINDS] = {"vehVeh", "vehMap", "vehPe
 
 PortCollSplitTotals sample;
 unsigned splitRandom = 0x2545F491u;
+bool frameStarted;
 bool frameTimed;
 int pass = PORT_COLL_PASSES;
 int part;
@@ -46,6 +47,15 @@ unsigned startNodes[2];
 unsigned long long markCost;
 bool calibrated;
 
+unsigned long long SplitNow()
+{
+#ifdef GTASA_3DS_COUNTERS
+    return PortCountersNow();
+#else
+    return svcGetSystemTick();
+#endif
+}
+
 unsigned long long Less(unsigned long long ticks, unsigned long long cost)
 {
     return ticks > cost ? ticks - cost : 0;
@@ -53,7 +63,7 @@ unsigned long long Less(unsigned long long ticks, unsigned long long cost)
 
 void Mark(int next)
 {
-    unsigned long long now = PortCountersNow();
+    unsigned long long now = SplitNow();
     unsigned long long ticks = Less(now - since, markCost);
     marks++;
     sample.partTicks[part] += ticks;
@@ -72,13 +82,13 @@ void Calibrate()
 {
     const int scopes = 32;
     PortCollSplitTotals kept = sample;
-    unsigned long long start = PortCountersNow();
+    unsigned long long start = SplitNow();
     since = start;
     part = PORT_COLL_PART_LOOP;
     portCollSplitTimed = true;
     for (int i = 0; i < scopes; i++)
         PortCollSplitScope scope(PORT_COLL_PART_WALK);
-    markCost = (PortCountersNow() - start) / (scopes * 2 + 1);
+    markCost = (SplitNow() - start) / (scopes * 2 + 1);
     portCollSplitTimed = false;
     sample = kept;
     marks = 0;
@@ -108,6 +118,7 @@ void PortCollSplitFrameStart()
     splitRandom ^= splitRandom << 13;
     splitRandom ^= splitRandom >> 17;
     splitRandom ^= splitRandom << 5;
+    frameStarted = true;
     frameTimed = splitRandom % PORT_COLL_SPLIT_EVERY == 0;
     portCollSplitActive = false;
     portCollSplitTimed = false;
@@ -119,6 +130,7 @@ void PortCollSplitFrameStart()
 void PortCollSplitFrameEnd(PortCollSplitTotals *into)
 {
     PortCollSplitPass(PORT_COLL_PASSES);
+    frameStarted = false;
     *into = sample;
 }
 
@@ -156,7 +168,7 @@ void PortCollSplitAdd(PortCollSplitTotals *into, const PortCollSplitTotals *from
 void PortCollSplitPass(int next)
 {
     if (pass == PORT_COLL_PASSES) {
-        if (next == PORT_COLL_PASSES)
+        if (!frameStarted || next == PORT_COLL_PASSES)
             return;
         if (frameTimed && !calibrated)
             Calibrate();
@@ -169,7 +181,7 @@ void PortCollSplitPass(int next)
         portCollSplitTimed = frameTimed;
         if (frameTimed) {
             part = PORT_COLL_PART_LOOP;
-            since = PortCountersNow();
+            since = SplitNow();
         }
     } else if (portCollSplitTimed) {
         Mark(PORT_COLL_PART_LOOP);

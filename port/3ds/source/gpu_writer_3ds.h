@@ -54,18 +54,31 @@ inline void PortGpuEmit(PortGpuWriter &w, uint32_t reg, uint32_t mask, uint32_t 
     w.next = out + 2;
 }
 
+// PICA200 packet headers carry an 8-bit extra-word count, capping each packet at 256 words.
+const uint32_t PORT_GPU_MAX_WRITE_WORDS = 256u;
+
 inline void PortGpuEmitWrites(PortGpuWriter &w, uint32_t reg, bool incremental, const uint32_t *values,
                               uint32_t count)
 {
-    uint32_t *out = w.next;
-    out[0] = values[0];
-    out[1] = PortGpuCommandHeader(incremental ? 1 : 0, 0xF, reg) | ((count - 1) << 20);
-    uint32_t used = count + 1;
-    w.next = out + used + !(count & 1);
-    for (uint32_t i = 1; i < count; i++)
-        out[i + 1] = values[i];
-    if (!(count & 1))
-        out[used] = 0;
+    uint32_t curReg = reg;
+    const uint32_t *curValues = values;
+    uint32_t remaining = count;
+    while (remaining > 0) {
+        const uint32_t chunk = remaining > PORT_GPU_MAX_WRITE_WORDS ? PORT_GPU_MAX_WRITE_WORDS : remaining;
+        uint32_t *out = w.next;
+        out[0] = curValues[0];
+        out[1] = PortGpuCommandHeader(incremental ? 1 : 0, 0xF, curReg) | ((chunk - 1u) << 20);
+        const uint32_t used = chunk + 1u;
+        w.next = out + used + !(chunk & 1u);
+        for (uint32_t i = 1; i < chunk; i++)
+            out[i + 1] = curValues[i];
+        if (!(chunk & 1u))
+            out[used] = 0;
+        if (incremental)
+            curReg += chunk;
+        curValues += chunk;
+        remaining -= chunk;
+    }
 }
 
 #endif

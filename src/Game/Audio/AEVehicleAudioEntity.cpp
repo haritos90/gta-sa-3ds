@@ -33,6 +33,9 @@
 #include "../Vehicles/train.h"
 #include "../Core/ModelIds.h"
 #include "../Control/replay.h"
+#ifdef PLATFORM_3DS
+#include "stream_counters_3ds.h"
+#endif
 
 enum
 {
@@ -1850,6 +1853,37 @@ void CAEVehicleAudioEntity::Service()
     m_bPlayerDriven = bNowPlayerDriven;
     m_bPlayerOnlyAttached = bNowPlayerOnlyAttached;
 
+#ifdef PLATFORM_3DS
+    // Silence distant AI cars beyond 75 m and stagger mid-range updates under Old 3DS limits.
+    if (PortStreamOldLimitsActive() && !m_bPlayerDriven && !m_bPlayerOnlyAttached &&
+        !pVehicle->m_nVehicleFlags.bSirenOrAlarm && !m_bHornOn && !m_SirenSoundPtr && !m_FastSirenSoundPtr &&
+        !m_HornSoundPtr)
+    {
+        const Int16 audioType = m_VehicleAudioSetting.VehicleAudioType;
+        if (audioType == AE_CAR || audioType == AE_BIKE || audioType == AE_BMX)
+        {
+            const CVector delta = pVehicle->GetPosition() - TheCamera.GetPosition();
+            const float distSq = delta.MagnitudeSqr();
+            if (distSq > 75.0f * 75.0f)
+            {
+                PlayRoadNoiseSound(-1, 1.0f, AE_VOLUME_SILENT);
+                PlayFlatTyreSound(-1, 1.0f, AE_VOLUME_SILENT);
+                CancelVehicleEngineSound(AE_SOUND_CAR_ID);
+                CancelVehicleEngineSound(AE_SOUND_CAR_REV);
+                if (m_State != AE_STATE_CAR_OFF)
+                    m_State = AE_STATE_CAR_OFF;
+                return;
+            }
+            if (distSq > 25.0f * 25.0f)
+            {
+                const u_native parity = ((u_native)pVehicle >> 4) & 1u;
+                if ((CTimer::m_FrameCounter & 1u) != parity)
+                    return;
+            }
+        }
+    }
+#endif
+
     ProcessVehicle((CPhysical *)m_pGameEntity);
 }
 
@@ -2948,7 +2982,7 @@ void CAEVehicleAudioEntity::ProcessDummyStateTransition(Int16 NewState, float fR
             Frequency = GetFrequencyForDummyIdle(fRatio, m_fFadeIn);
             UpdateVehicleEngineSound(AE_SOUND_CAR_ID, Frequency, Volume);
             m_fFadeOut = MIN(AE_FADE_OUT_REV_STEP + m_fFadeOut, 1.0f);
-            if (m_fFadeOut < 0.99)
+            if (m_fFadeOut < 0.99f)
             {
                 Volume = GetVolumeForDummyRev(fRatio, m_fFadeOut);
                 Frequency = GetFrequencyForDummyRev(fRatio, m_fFadeOut);
@@ -2998,9 +3032,9 @@ void CAEVehicleAudioEntity::ProcessDummyStateTransition(Int16 NewState, float fR
             Frequency = GetFrequencyForDummyRev(fRatio, m_fFadeIn);
             UpdateVehicleEngineSound(AE_SOUND_CAR_REV, Frequency, Volume);
             m_fFadeOut = MIN(AE_FADE_OUT_IDLE_STEP + m_fFadeOut, 1.0f);
-            if (m_fFadeOut < 0.99)
+            if (m_fFadeOut < 0.99f)
             {
-                if (m_fFadeOut > 0.65 && m_fFadeOut < 0.75)
+                if (m_fFadeOut > 0.65f && m_fFadeOut < 0.75f)
                     vp.pVehicle->m_nVehicleFlags.bAudioChangingGear = true;
                 Volume = GetVolumeForDummyIdle(fRatio, m_fFadeOut);
                 Frequency = GetFrequencyForDummyIdle(fRatio, m_fFadeOut);
@@ -4202,8 +4236,8 @@ void CAEVehicleAudioEntity::ProcessVehicleRoadNoise(cVehicleParams &VehicleParam
             PositionRelativeToCamera = m_pGameEntity->GetPosition() - TheCamera.GetPosition();
             fDistanceFromCamera = PositionRelativeToCamera.Magnitude();
 
-            Frequency = MAX(1.0, fDistanceFromCamera / AE_CAR_ROAD_NOISE_RADIUS) * 0.5;
-            Frequency += 0.75;
+            Frequency = MAX(1.0f, fDistanceFromCamera / AE_CAR_ROAD_NOISE_RADIUS) * 0.5f;
+            Frequency += 0.75f;
 
             if (g_surfaceInfos.IsAudioGrass(VehicleParams.pVehicle->m_LastMaterialToHaveBeenStandingOn) ||
                 g_surfaceInfos.IsAudioLongGrass(VehicleParams.pVehicle->m_LastMaterialToHaveBeenStandingOn))

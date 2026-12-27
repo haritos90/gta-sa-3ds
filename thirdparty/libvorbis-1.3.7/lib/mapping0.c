@@ -751,31 +751,31 @@ static int mapping0_inverse(vorbis_block *vb,vorbis_info_mapping *l){
               pcmbundle,zerobundle,ch_in_bundle);
   }
 
-  /* channel coupling */
+  /* channel coupling with active-bin truncation and branchless decoupling */
   for(i=info->coupling_steps-1;i>=0;i--){
     float *pcmM=vb->pcm[info->coupling_mag[i]];
     float *pcmA=vb->pcm[info->coupling_ang[i]];
+    const ogg_uint32_t *uM=(const ogg_uint32_t *)pcmM;
+    const ogg_uint32_t *uA=(const ogg_uint32_t *)pcmA;
+    int limit=(int)(n>>1);
 
-    for(j=0;j<n/2;j++){
+    while(limit>=4){
+      ogg_uint32_t m=(uM[limit-1] | uM[limit-2] | uM[limit-3] | uM[limit-4] |
+                      uA[limit-1] | uA[limit-2] | uA[limit-3] | uA[limit-4]) & 0x7fffffffu;
+      if(m)break;
+      limit-=4;
+    }
+    while(limit>0 && ((uM[limit-1] | uA[limit-1]) & 0x7fffffffu)==0u)
+      limit--;
+
+    for(j=0;j<limit;j++){
       float mag=pcmM[j];
       float ang=pcmA[j];
-
-      if(mag>0)
-        if(ang>0){
-          pcmM[j]=mag;
-          pcmA[j]=mag-ang;
-        }else{
-          pcmA[j]=mag;
-          pcmM[j]=mag+ang;
-        }
-      else
-        if(ang>0){
-          pcmM[j]=mag;
-          pcmA[j]=mag+ang;
-        }else{
-          pcmA[j]=mag;
-          pcmM[j]=mag-ang;
-        }
+      float abs_ang=fabsf(ang);
+      float mod=(mag>0.0f) ? (mag-abs_ang) : (mag+abs_ang);
+      int ang_pos=(ang>0.0f);
+      pcmM[j]=ang_pos ? mag : mod;
+      pcmA[j]=ang_pos ? mod : mag;
     }
   }
 

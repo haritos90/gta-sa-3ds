@@ -11,6 +11,24 @@ const size_t PORT_STREAM_TEXPOOL_HYSTERESIS_BYTES = 512u * 1024u;
 // Queue depth above which SD reads trim audio yield waits under pressure.
 const int32_t PORT_STREAM_HIGH_PRESSURE_REQUESTS = 16;
 
+// Default per-frame conversion budget cap in microseconds under Old 3DS processor limits.
+const uint32_t PORT_STREAM_OLD_BUDGET_CAP_US = 2000u;
+
+// Minimum horizontal camera travel in metres before repeating a ring scan under Old 3DS limits.
+const float PORT_STREAM_OLD_RING_SCAN_MIN_MOVE_M = 2.0f;
+
+// Resolve the active conversion budget cap in microseconds from override and processor mode:
+// - negative override selects automatic mode (2000 us under Old limits, uncapped otherwise)
+// - zero override disables capping explicitly, and positive values apply directly
+inline uint32_t PortStreamResolveBudgetCapUs(bool oldLimits, int32_t overrideUs)
+{
+    if (overrideUs == 0)
+        return 0u;
+    if (overrideUs > 0)
+        return (uint32_t)overrideUs;
+    return oldLimits ? PORT_STREAM_OLD_BUDGET_CAP_US : 0u;
+}
+
 // Smooth trailing frame duration with an exponential average that rejects single-frame spikes.
 inline uint32_t PortStreamSmoothRestUs(uint32_t prevRestUs, uint32_t measuredRestUs)
 {
@@ -19,10 +37,14 @@ inline uint32_t PortStreamSmoothRestUs(uint32_t prevRestUs, uint32_t measuredRes
     return (uint32_t)(((uint64_t)prevRestUs * 3u + (uint64_t)measuredRestUs) / 4u);
 }
 
-// Raise the minimum conversion budget at slow frame pacing when requests accumulate.
+// Raise the minimum conversion budget at slow frame pacing unless a budget cap applies.
 inline uint32_t PortStreamEffectiveMinBudgetUs(uint32_t framePeriodUs, int32_t numRequested, uint32_t minUs,
-                                               uint32_t maxUs)
+                                               uint32_t maxUs, uint32_t capUs = 0u)
 {
+    if (capUs > 0u) {
+        uint32_t limitUs = maxUs < capUs ? maxUs : capUs;
+        return minUs < limitUs ? minUs : limitUs;
+    }
     uint64_t effectiveMinUs = minUs;
     if (framePeriodUs >= 42000u && numRequested >= 10)
         effectiveMinUs += 2500u;
@@ -33,15 +55,28 @@ inline uint32_t PortStreamEffectiveMinBudgetUs(uint32_t framePeriodUs, int32_t n
 
 // Compute the bounded per-frame streaming conversion budget in microseconds for current pacing.
 inline uint32_t PortStreamBudgetUs(int32_t leftUs, uint32_t restUs, uint32_t framePeriodUs, int32_t numRequested,
-                                   uint32_t marginUs, uint32_t minUs, uint32_t maxUs)
+                                   uint32_t marginUs, uint32_t minUs, uint32_t maxUs, uint32_t capUs = 0u)
 {
-    uint32_t effectiveMinUs = PortStreamEffectiveMinBudgetUs(framePeriodUs, numRequested, minUs, maxUs);
+    uint32_t effectiveMaxUs = (capUs > 0u && capUs < maxUs) ? capUs : maxUs;
+    uint32_t effectiveMinUs = PortStreamEffectiveMinBudgetUs(framePeriodUs, numRequested, minUs, effectiveMaxUs, capUs);
     int64_t spareUs = (int64_t)leftUs - (int64_t)restUs - (int64_t)marginUs;
     if (spareUs <= (int64_t)effectiveMinUs)
         return effectiveMinUs;
-    if (spareUs >= (int64_t)maxUs)
-        return maxUs;
+    if (spareUs >= (int64_t)effectiveMaxUs)
+        return effectiveMaxUs;
     return (uint32_t)spareUs;
+}
+
+// Skip redundant full ring scans under Old limits until anchor movement reaches 2 m.
+inline bool PortStreamShouldSkipRingScan(bool oldLimits, bool hasLastScan, float lastX, float lastY, int32_t lastArea,
+                                         float curX, float curY, int32_t curArea, int32_t numRequested)
+{
+    (void)numRequested;
+    if (!oldLimits || !hasLastScan || curArea != lastArea)
+        return false;
+    float dx = curX - lastX;
+    float dy = curY - lastY;
+    return (dx * dx + dy * dy) < (PORT_STREAM_OLD_RING_SCAN_MIN_MOVE_M * PORT_STREAM_OLD_RING_SCAN_MIN_MOVE_M);
 }
 
 // Shift the streaming ring smoothly ahead along velocity, clamped to half the streaming radius.

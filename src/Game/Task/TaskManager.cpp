@@ -3,6 +3,10 @@
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (852a90-852b30, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
+#ifdef PLATFORM_3DS
+#include "ped_split_3ds.h"
+#include <stdio.h>
+#endif
 
 CTaskManager::CTaskManager(CPed *pPed)
     : m_pPed(pPed)
@@ -16,6 +20,9 @@ CTaskManager::CTaskManager(CPed *pPed)
     {
         m_tasksSecondary[i] = NULL;
     }
+#ifdef PLATFORM_3DS
+    m_nSecondaryMask = 0;
+#endif
 }
 
 CTaskManager::~CTaskManager()
@@ -31,6 +38,9 @@ CTaskManager::~CTaskManager()
         delete m_tasksSecondary[i];
         m_tasksSecondary[i] = NULL;
     }
+#ifdef PLATFORM_3DS
+    m_nSecondaryMask = 0;
+#endif
 }
 
 void CTaskManager::SetTask(CTask *pTask, const int iPriority, const bool bForceNewTask)
@@ -152,6 +162,9 @@ void CTaskManager::SetTaskSecondary(CTask *pTaskSecondary, const int iType)
                 m_tasksSecondary[iType] = NULL;
             }
         }
+#ifdef PLATFORM_3DS
+        m_nSecondaryMask = PortPedSecondaryUpdateMask(m_nSecondaryMask, iType, m_tasksSecondary[iType] != NULL);
+#endif
     }
 }
 
@@ -210,6 +223,10 @@ void CTaskManager::ManageTasks()
     int i;
     CTask *pSimplestTask;
     int iPriority = -1;
+#ifdef PLATFORM_3DS
+    const bool bUseSkip = PortPedSkipEnabled();
+    const bool bCheckSkip = PortPedSkipCheck();
+#endif
 
     for (i = 0; i < TASK_PRIORITY_MAX; i++)
     {
@@ -222,56 +239,171 @@ void CTaskManager::ManageTasks()
 
     if (iPriority > -1)
     {
-        pSimplestTask = GetSimplestTask(m_tasks[iPriority]);
-        if (!pSimplestTask->IsSimpleTask())
+#ifdef PLATFORM_3DS
+        if (bUseSkip)
         {
-            delete m_tasks[iPriority];
-            m_tasks[iPriority] = NULL;
-            return;
-        }
-
-        int iAttempts = 0;
-        bool bFoundSimpleTaskThatIsntFinished = false;
-        while (!bFoundSimpleTaskThatIsntFinished)
-        {
-            iAttempts++;
-            if (iAttempts > TASKMANAGER_MAX_SIMPLEST_TASK_TRIES)
+            CTask *pRoot = m_tasks[iPriority];
+            const bool bSimpleRoot = pRoot->IsSimpleTask();
+            pSimplestTask = bSimpleRoot ? pRoot : GetSimplestTask(pRoot);
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+            if (bCheckSkip && bSimpleRoot)
             {
-                bFoundSimpleTaskThatIsntFinished = true;
+                CTask *pStock = GetSimplestTask(pRoot);
+                if (pStock != pSimplestTask)
+                    PortPedSkipMismatch(PORT_PED_SKIP_TASK_MGR, "primary-root-simplest");
+            }
+#endif
+            if (!pSimplestTask->IsSimpleTask())
+            {
+                delete m_tasks[iPriority];
+                m_tasks[iPriority] = NULL;
+                return;
             }
 
-            ParentsControlChildren(m_tasks[iPriority]);
+            int iAttempts = 0;
+            bool bFoundSimpleTaskThatIsntFinished = false;
+            while (!bFoundSimpleTaskThatIsntFinished)
+            {
+                iAttempts++;
+                if (iAttempts > TASKMANAGER_MAX_SIMPLEST_TASK_TRIES)
+                {
+                    bFoundSimpleTaskThatIsntFinished = true;
+                }
 
+                CTask *pCurRoot = m_tasks[iPriority];
+                CTask *pLeaf = ParentsControlChildrenLeaf(pCurRoot);
+                if (pLeaf && m_tasks[iPriority] == pCurRoot)
+                {
+                    pSimplestTask = pLeaf;
+                    PORT_PED_SKIP_COUNT(PORT_PED_SKIP_TASK_MGR, true);
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+                    if (bCheckSkip)
+                    {
+                        CTask *pStock = GetSimplestTask(m_tasks[iPriority]);
+                        if (pStock != pSimplestTask || !pStock->IsSimpleTask())
+                            PortPedSkipMismatch(PORT_PED_SKIP_TASK_MGR, "primary-leaf-simplest");
+                    }
+#endif
+                }
+                else
+                {
+                    PORT_PED_SKIP_COUNT(PORT_PED_SKIP_TASK_MGR, false);
+                    pSimplestTask = GetSimplestTask(m_tasks[iPriority]);
+                    if (!pSimplestTask->IsSimpleTask())
+                    {
+                        SetNextSubTask(pSimplestTask->GetParent());
+                        pSimplestTask = GetSimplestTask(m_tasks[iPriority]);
+                        if (!pSimplestTask->IsSimpleTask())
+                        {
+                            delete m_tasks[iPriority];
+                            m_tasks[iPriority] = NULL;
+                            break;
+                        }
+                    }
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+                    if (bCheckSkip)
+                    {
+                        CTask *pStock = GetSimplestTask(m_tasks[iPriority]);
+                        if (pStock != pSimplestTask)
+                            PortPedSkipMismatch(PORT_PED_SKIP_TASK_MGR, "primary-post-simplest");
+                    }
+#endif
+                }
+
+                if (((CTaskSimple *)pSimplestTask)->ProcessPed(m_pPed))
+                {
+                    SetNextSubTask(pSimplestTask->GetParent());
+                    if (!m_tasks[iPriority]->GetSubTask())
+                    {
+                        delete m_tasks[iPriority];
+                        m_tasks[iPriority] = NULL;
+                        break;
+                    }
+                }
+                else
+                {
+                    bFoundSimpleTaskThatIsntFinished = true;
+                }
+            }
+        }
+        else
+#endif
+        {
             pSimplestTask = GetSimplestTask(m_tasks[iPriority]);
             if (!pSimplestTask->IsSimpleTask())
             {
-                SetNextSubTask(pSimplestTask->GetParent());
+                delete m_tasks[iPriority];
+                m_tasks[iPriority] = NULL;
+                return;
+            }
+
+            int iAttempts = 0;
+            bool bFoundSimpleTaskThatIsntFinished = false;
+            while (!bFoundSimpleTaskThatIsntFinished)
+            {
+                iAttempts++;
+                if (iAttempts > TASKMANAGER_MAX_SIMPLEST_TASK_TRIES)
+                {
+                    bFoundSimpleTaskThatIsntFinished = true;
+                }
+
+                ParentsControlChildren(m_tasks[iPriority]);
+
                 pSimplestTask = GetSimplestTask(m_tasks[iPriority]);
                 if (!pSimplestTask->IsSimpleTask())
                 {
-                    delete m_tasks[iPriority];
-                    m_tasks[iPriority] = NULL;
-                    break;
+                    SetNextSubTask(pSimplestTask->GetParent());
+                    pSimplestTask = GetSimplestTask(m_tasks[iPriority]);
+                    if (!pSimplestTask->IsSimpleTask())
+                    {
+                        delete m_tasks[iPriority];
+                        m_tasks[iPriority] = NULL;
+                        break;
+                    }
                 }
-            }
 
-            pSimplestTask = GetSimplestTask(m_tasks[iPriority]);
-            if (((CTaskSimple *)pSimplestTask)->ProcessPed(m_pPed))
-            {
-                SetNextSubTask(pSimplestTask->GetParent());
-                if (!m_tasks[iPriority]->GetSubTask())
+                pSimplestTask = GetSimplestTask(m_tasks[iPriority]);
+                if (((CTaskSimple *)pSimplestTask)->ProcessPed(m_pPed))
                 {
-                    delete m_tasks[iPriority];
-                    m_tasks[iPriority] = NULL;
-                    break;
+                    SetNextSubTask(pSimplestTask->GetParent());
+                    if (!m_tasks[iPriority]->GetSubTask())
+                    {
+                        delete m_tasks[iPriority];
+                        m_tasks[iPriority] = NULL;
+                        break;
+                    }
                 }
-            }
-            else
-            {
-                bFoundSimpleTaskThatIsntFinished = true;
+                else
+                {
+                    bFoundSimpleTaskThatIsntFinished = true;
+                }
             }
         }
     }
+
+#ifdef PLATFORM_3DS
+    if (bUseSkip)
+    {
+        const bool bSecondaryEmpty = (m_nSecondaryMask == 0);
+        PORT_PED_SKIP_COUNT(PORT_PED_SKIP_TASK_MGR, bSecondaryEmpty);
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+        if (bCheckSkip)
+        {
+            const uint8 actualMask =
+                PortPedSecondaryComputeMask((const void *const *)m_tasksSecondary, TASK_SECONDARY_MAX);
+            if (actualMask != m_nSecondaryMask)
+            {
+                char detail[64];
+                snprintf(detail, sizeof(detail), "sec-mask cached=%u actual=%u", (unsigned)m_nSecondaryMask,
+                         (unsigned)actualMask);
+                PortPedSkipMismatch(PORT_PED_SKIP_TASK_MGR, detail);
+            }
+        }
+#endif
+        if (bSecondaryEmpty && !bCheckSkip)
+            return;
+    }
+#endif
 
     for (i = 0; i < TASK_SECONDARY_MAX; i++)
     {
@@ -281,6 +413,56 @@ void CTaskManager::ManageTasks()
             bool bFoundSimpleTaskThatIsntFinished = false;
             while (!bFoundSimpleTaskThatIsntFinished)
             {
+#ifdef PLATFORM_3DS
+                if (bUseSkip)
+                {
+                    CTask *pLeaf = ParentsControlChildrenLeaf(pTaskSecondary);
+                    if (pLeaf)
+                    {
+                        pSimplestTask = pLeaf;
+                        PORT_PED_SKIP_COUNT(PORT_PED_SKIP_TASK_MGR, true);
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+                        if (bCheckSkip)
+                        {
+                            CTask *pStock = GetSimplestTask(pTaskSecondary);
+                            if (pStock != pSimplestTask || !pStock->IsSimpleTask())
+                                PortPedSkipMismatch(PORT_PED_SKIP_TASK_MGR, "secondary-leaf-simplest");
+                        }
+#endif
+                    }
+                    else
+                    {
+                        PORT_PED_SKIP_COUNT(PORT_PED_SKIP_TASK_MGR, false);
+                        pSimplestTask = GetSimplestTask(pTaskSecondary);
+                    }
+                    if (!pSimplestTask->IsSimpleTask())
+                    {
+                        delete pTaskSecondary;
+                        m_tasksSecondary[i] = NULL;
+                        m_nSecondaryMask = PortPedSecondaryUpdateMask(m_nSecondaryMask, i, false);
+                        bFoundSimpleTaskThatIsntFinished = true;
+                    }
+                    else
+                    {
+                        if (((CTaskSimple *)pSimplestTask)->ProcessPed(m_pPed))
+                        {
+                            SetNextSubTask(pSimplestTask->GetParent());
+                            if (!pTaskSecondary->GetSubTask())
+                            {
+                                delete pTaskSecondary;
+                                m_tasksSecondary[i] = NULL;
+                                m_nSecondaryMask = PortPedSecondaryUpdateMask(m_nSecondaryMask, i, false);
+                                bFoundSimpleTaskThatIsntFinished = true;
+                            }
+                        }
+                        else
+                        {
+                            bFoundSimpleTaskThatIsntFinished = true;
+                        }
+                    }
+                    continue;
+                }
+#endif
                 ParentsControlChildren(pTaskSecondary);
 
                 pSimplestTask = GetSimplestTask(pTaskSecondary);
@@ -288,6 +470,9 @@ void CTaskManager::ManageTasks()
                 {
                     delete pTaskSecondary;
                     m_tasksSecondary[i] = NULL;
+#ifdef PLATFORM_3DS
+                    m_nSecondaryMask = PortPedSecondaryUpdateMask(m_nSecondaryMask, i, false);
+#endif
                     bFoundSimpleTaskThatIsntFinished = true;
                 }
                 else
@@ -300,6 +485,9 @@ void CTaskManager::ManageTasks()
                         {
                             delete pTaskSecondary;
                             m_tasksSecondary[i] = NULL;
+#ifdef PLATFORM_3DS
+                            m_nSecondaryMask = PortPedSecondaryUpdateMask(m_nSecondaryMask, i, false);
+#endif
                             bFoundSimpleTaskThatIsntFinished = true;
                         }
                     }
@@ -326,6 +514,9 @@ void CTaskManager::Flush()
         delete m_tasksSecondary[i];
         m_tasksSecondary[i] = NULL;
     }
+#ifdef PLATFORM_3DS
+    m_nSecondaryMask = 0;
+#endif
 }
 
 void CTaskManager::FlushImmediately()
@@ -350,6 +541,9 @@ void CTaskManager::FlushImmediately()
             {
                 delete m_tasksSecondary[i];
                 m_tasksSecondary[i] = NULL;
+#ifdef PLATFORM_3DS
+                m_nSecondaryMask = PortPedSecondaryUpdateMask(m_nSecondaryMask, i, false);
+#endif
             }
         }
     }
@@ -409,6 +603,28 @@ void CTaskManager::ParentsControlChildren(CTask *pTask)
         ParentsControlChildren(pComplexTask->GetSubTask());
     }
 }
+
+#ifdef PLATFORM_3DS
+CTask *CTaskManager::ParentsControlChildrenLeaf(CTask *pTask)
+{
+    while (pTask && !pTask->IsSimpleTask())
+    {
+        CTaskComplex *pComplexTask = (CTaskComplex *)pTask;
+        CTask *pOldSubTask = pComplexTask->GetSubTask();
+        CTask *pNewSubTask = pComplexTask->ControlSubTask(m_pPed);
+
+        if (pOldSubTask != pNewSubTask)
+        {
+            pOldSubTask->MakeAbortable(m_pPed, CTask::ABORT_PRIORITY_URGENT, NULL);
+            pComplexTask->SetSubTask(pNewSubTask);
+            AddSubTasks(pNewSubTask);
+            return NULL;
+        }
+        pTask = pComplexTask->GetSubTask();
+    }
+    return pTask;
+}
+#endif
 
 void CTaskManager::StopTimers(const CEvent *pEvent)
 {

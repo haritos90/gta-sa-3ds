@@ -1321,6 +1321,8 @@ void CRunningScript::Init()
     ThisMustBeTheOnlyMissionRunning = false;
 }
 
+static Bool8 s_introDefaultsApplied = false;
+
 // Widescreen (#5554): whether this frame's opaque script sprites and rectangles drawn in this pass (bBeforeFade's) cover
 // the whole 640 x 448 screen between them, as a minigame's own full-screen picture does: the arcade games' tiled
 // backgrounds, video poker's, the betting screens' backdrop, the schools' TV set around their test's picture. A grid of
@@ -1329,6 +1331,10 @@ void CRunningScript::Init()
 // PC's: real name unknown, named from its use in DrawScriptSpritesAndRectangles
 static Bool8 ScriptRectanglesCoverScreen(Bool8 bBeforeFade)
 {
+    const UInt16 numRects = MIN(CTheScripts::NumberOfIntroRectanglesThisFrame, (UInt16)NUM_INTRO_RECTANGLES);
+    if (numRects == 0)
+        return false;
+
     // the grid's points: the middle of each of 16 x 12 cells
     const int32 numColumns = 16;
     const int32 numRows = 12;
@@ -1340,7 +1346,7 @@ static Bool8 ScriptRectanglesCoverScreen(Bool8 bBeforeFade)
         {
             const float x = (column + 0.5f) * RsGlobal.screenWidth / numColumns;
             Bool8 bCovered = false;
-            for (UInt16 loop = 0; loop < NUM_INTRO_RECTANGLES && !bCovered; loop++)
+            for (UInt16 loop = 0; loop < numRects && !bCovered; loop++)
             {
                 const intro_script_rectangle &rect = CTheScripts::IntroRectangles[loop];
                 if (rect.ScriptRectBeforeFade != bBeforeFade || rect.ScriptRectColour.alpha != 255 ||
@@ -1372,7 +1378,11 @@ void CTheScripts::DrawScriptSpritesAndRectangles(Bool8 bBeforeFade)
         return;
 #endif
 
-    for (loop = 0; loop < NUM_INTRO_RECTANGLES; loop++)
+    const UInt16 numRects = MIN(NumberOfIntroRectanglesThisFrame, (UInt16)NUM_INTRO_RECTANGLES);
+    if (numRects == 0)
+        return;
+
+    for (loop = 0; loop < numRects; loop++)
     {
         if (IntroRectangles[loop].ScriptRectBeforeFade == bBeforeFade)
         {
@@ -3573,6 +3583,7 @@ void CTheScripts::Init()
     }
 
     NumberOfIntroRectanglesThisFrame = 0;
+    s_introDefaultsApplied = false;
 
     RemoveScriptTextureDictionary();
 
@@ -4179,7 +4190,12 @@ void CTheScripts::Process()
 
     if (UseTextCommands)
     {
-        for (loop = 0; loop < NUM_INTRO_TEXT_LINES; loop++)
+        // Reset every slot once to apply Process defaults, then reset only touched slots.
+        const UInt16 textResetCount =
+            s_introDefaultsApplied
+                ? MIN((UInt16)(NumberOfIntroTextLinesThisFrame + 1), (UInt16)NUM_INTRO_TEXT_LINES)
+                : (UInt16)NUM_INTRO_TEXT_LINES;
+        for (loop = 0; loop < textResetCount; loop++)
         {
             IntroTextLines[loop].ScriptTextXScale = INTRO_TEXT_X_SCALE;
             IntroTextLines[loop].ScriptTextYScale = INTRO_TEXT_Y_SCALE;
@@ -4207,12 +4223,17 @@ void CTheScripts::Process()
         }
         NumberOfIntroTextLinesThisFrame = 0;
 
-        for (loop = 0; loop < NUM_INTRO_RECTANGLES; loop++)
+        const UInt16 rectResetCount =
+            s_introDefaultsApplied
+                ? MIN((UInt16)(NumberOfIntroRectanglesThisFrame + 1), (UInt16)NUM_INTRO_RECTANGLES)
+                : (UInt16)NUM_INTRO_RECTANGLES;
+        for (loop = 0; loop < rectResetCount; loop++)
         {
             IntroRectangles[loop].eWindowType = WINDOW_NONE;
             IntroRectangles[loop].ScriptRectBeforeFade = FALSE;
         }
         NumberOfIntroRectanglesThisFrame = 0;
+        s_introDefaultsApplied = true;
 
         if (UseTextCommands == 1)
             UseTextCommands = 0;
@@ -4253,13 +4274,26 @@ void CTheScripts::Process()
 
     CLoadingScreen::NewChunkLoaded();
 
-    CPedPool &pool = CPools::GetPedPool();
-    CPed *pPed;
-    int32 i = pool.GetSize();
-    while (i--)
+    // Skip scanning the full ped pool when only player peds can be mission-owned.
+    if (CPopulation::ms_nTotalMissionPeds > 0 || CGangWars::GangWarGoingOn() || CGame::currArea != AREA_MAIN_MAP)
     {
-        pPed = pool.GetSlot(i);
-        if (pPed && pPed->GetCharCreatedBy() == MISSION_CHAR)
-            pPed->GetPedIntelligence()->RecordEventForScript(CEventTypes::EVENT_NONE, 0);
+        CPedPool &pool = CPools::GetPedPool();
+        CPed *pPed;
+        int32 i = pool.GetSize();
+        while (i--)
+        {
+            pPed = pool.GetSlot(i);
+            if (pPed && pPed->GetCharCreatedBy() == MISSION_CHAR)
+                pPed->GetPedIntelligence()->RecordEventForScript(CEventTypes::EVENT_NONE, 0);
+        }
+    }
+    else
+    {
+        for (int32 p = 0; p < WORLD_MAX_PLAYERS; p++)
+        {
+            CPlayerPed *pPlayer = CWorld::Players[p].pPed;
+            if (pPlayer && pPlayer->GetCharCreatedBy() == MISSION_CHAR)
+                pPlayer->GetPedIntelligence()->RecordEventForScript(CEventTypes::EVENT_NONE, 0);
+        }
     }
 }

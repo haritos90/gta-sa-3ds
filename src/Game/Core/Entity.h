@@ -63,6 +63,11 @@ enum
 
 #ifdef PLATFORM_3DS
 struct PortBuildingBound;
+extern bool gPortSphereKept;
+extern const CEntity *gPortSphereEntity;
+extern CVector gPortSphereCentre;
+extern float gPortSphereRadius;
+extern uint32 gPortVisWorldGen;
 #endif
 
 // 0x38 bytes, the dummy pool's stride (CPools::ms_pDummyPool): the offsets are CEntity::CEntity's
@@ -165,7 +170,15 @@ public:
     bool GetIsInSafePosition() const { return m_nFlags.bIsInSafePosition; }
     void SetWasPostponed(bool bWasPostponed) { m_nFlags.bWasPostponed = bWasPostponed; }
     bool GetWasPostponed() const { return m_nFlags.bWasPostponed; }
-    void SetIsVisible(bool bIsVisible) { m_nFlags.bIsVisible = bIsVisible; }
+    void SetIsVisible(bool bIsVisible)
+    {
+#ifdef PLATFORM_3DS
+        if ((m_nFlags.bIsVisible != 0) != bIsVisible &&
+            (m_info.nType == ENTITY_TYPE_BUILDING || m_info.nType == ENTITY_TYPE_DUMMY))
+            gPortVisWorldGen++;
+#endif
+        m_nFlags.bIsVisible = bIsVisible;
+    }
     bool GetIsVisible() const { return m_nFlags.bIsVisible; }
     void SetHasHitWall(bool bHitWall) { m_nFlags.bHasHitWall = bHitWall; }
     bool GetHasHitWall() const { return m_nFlags.bHasHitWall; }
@@ -212,8 +225,23 @@ public:
 #ifdef PLATFORM_3DS
     // Cache the entity bounding sphere across multiple checks within one visibility decision.
     void PortGetBoundSphere(CVector &centre, float &radius) const;
-    static void PortDecisionBegin();
-    static void PortDecisionEnd();
+    static inline void PortDecisionBegin()
+    {
+        gPortSphereKept = true;
+        gPortSphereEntity = NULL;
+    }
+    static inline void PortDecisionEnd()
+    {
+        gPortSphereKept = false;
+        gPortSphereEntity = NULL;
+    }
+    static inline void PortSeedBoundSphere(const CEntity *pEntity, const CVector &centre, float radius)
+    {
+        gPortSphereKept = true;
+        gPortSphereEntity = pEntity;
+        gPortSphereCentre = centre;
+        gPortSphereRadius = radius;
+    }
     // Fast-path bounding sphere helpers avoiding repeated lookups during collision walks.
     void PortFetchBoundSphere(CVector &centre, float &radius) const;
     void PortFillBuildingBound(PortBuildingBound &slot) const;

@@ -27,6 +27,7 @@ namespace {
 
 struct GrantRecord {
     u32 limit;
+    u32 effectiveLimit;
     u32 current;
     u32 granted;
     u32 forced;
@@ -61,6 +62,7 @@ extern "C" void __system_allocateHeaps(void)
     svcCloseHandle(limitHandle);
 
     grant.limit = (u32)maxCommit;
+    grant.effectiveLimit = grant.limit;
     grant.current = (u32)currentCommit;
     u32 granted = maxCommit > currentCommit ? (u32)(maxCommit - currentCommit) : 0;
 #ifdef GTASA_3DS_TEST_GRANT_BYTES
@@ -68,6 +70,7 @@ extern "C" void __system_allocateHeaps(void)
     if (granted > GTASA_3DS_TEST_GRANT_BYTES) {
         grant.forced = GTASA_3DS_TEST_GRANT_BYTES;
         granted = GTASA_3DS_TEST_GRANT_BYTES;
+        grant.effectiveLimit = grant.current + granted;
     }
 #endif
     grant.split = PortHeapSplitForGrant(granted);
@@ -147,7 +150,7 @@ void PortHeapGrantHalt()
         granted,
         required,
         "",
-        "Install the .cia build on a New 3DS, or launch via an extended-memory title.",
+        "Install the .cia build, or launch via an extended-memory title.",
     };
 #ifdef GTASA_3DS_TEST_GRANT_BYTES
     const uint64_t timeoutMs = 8000;
@@ -159,4 +162,34 @@ void PortHeapGrantHalt()
                          "Press any button to exit.", timeoutMs);
     PortDiagEvent("memory grant halt", "button pressed");
     gfxExit();
+}
+
+unsigned int PortHeapGrantLimitBytes()
+{
+    return (unsigned int)grant.effectiveLimit;
+}
+
+unsigned int PortHeapGrantLimitMib()
+{
+    return (unsigned int)((grant.effectiveLimit + (512u * 1024u)) / (1024u * 1024u));
+}
+
+unsigned int PortHeapGrantGrantedKib()
+{
+    return (unsigned int)(grant.granted / 1024u);
+}
+
+unsigned int PortHeapGrantHeapKib()
+{
+    return (unsigned int)(grant.split.heap / 1024u);
+}
+
+unsigned int PortHeapGrantLinearKib()
+{
+    return (unsigned int)(grant.split.linear / 1024u);
+}
+
+PortHeapMode PortHeapGrantMode()
+{
+    return grant.split.mode;
 }

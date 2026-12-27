@@ -42,13 +42,20 @@
 #include "ModelIds.h"
 #include "../Control/replay.h"
 #ifdef PLATFORM_3DS
+#include <rpmatfx.h>
+#include "../Collision/ColTriangle.h"
+#include "../Renderer/2DEffect.h"
+#include "../Renderer/Coronas.h"
+#include "../Renderer/weather.h"
 #include "ModelIndices.h"
 #include "command_parts_3ds.h"
 #include "draw_passes_3ds.h"
+#include "flight_vis_3ds.h"
 #include "frame_split_3ds.h"
 #include "render_hooks_3ds.h"
 #include "skin_jobs_3ds.h"
 #include "vfx_settings_3ds.h"
+#include "vis_sector_cache_3ds.h"
 #include "visibility_3ds.h"
 #include "update_stage_3ds.h"
 #else
@@ -61,6 +68,7 @@
 #define PORT_VIS_DECISION_END()
 #define PORT_VIS_SCOPE(stage)
 #define PORT_VIS_PART(stage, statement) statement
+#define PORT_VIS_SCAN_COUNT(counter) do {} while (0)
 #endif
 
 // Renderer.cpp.h
@@ -88,11 +96,18 @@ struct EntityInfo
 static float gStreamLead;
 // In draw reach, model not loaded
 static bool gNeededNow;
+// Smoothed aircraft foliage fade state updated once per frame in ConstructRenderList.
+static bool gPortFlightFoliageActive;
+static float gPortFlightSmoothedAgl;
+static CVector gPortFlightLastPos;
+static float gPortFlightFoliageAltScale = 1.0f;
+static float gPortFlightFoliageFadeBlend = 0.0f;
 #endif
-#if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS)
 // Accumulates entities added to visible or sorted render lists during ConstructRenderList.
 static unsigned gPortVisAdded;
-
+#endif
+#if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
 static inline void PortTallyPreEntity(CEntity *entity, unsigned &peds, unsigned &vehicles, unsigned &other)
 {
     unsigned type = entity->GetType();
@@ -167,12 +182,684 @@ static const float TEST_BASE_LIGHTING_VAL = 0.05f;
 // used once with no meaning beyond it. Android's Renderer.cpp has 45 of their 48 values as literals too, and no name is
 // known for them, so they stay numbers (#4452).
 
+#ifdef PLATFORM_3DS
+// Generation counter bumped whenever static buildings, dummies, or LODs change world or RW state.
+uint32 gPortVisWorldGen = 1;
+
+// Per-sector contiguous hot/cold visibility caches for buildings, dummies, and LODs.
+static PortVisSectorArena<NUM_SECTORS_X * NUM_SECTORS_Y, 512, 256, 1920> gPortNearVisCache;
+static PortVisSectorArena<NUM_SECTORS_X * NUM_SECTORS_Y, 256, 128, 384> gPortDummyVisCache;
+static PortVisSectorArena<NUM_LOD_SECTORS_X * NUM_LOD_SECTORS_Y, 256, 128, 640> gPortLodVisCache;
+static PortLodRenderedBloom gPortLodRenderedBloom;
+static PortVisSeenSet gPortVisSeenEntity;
+static PortVisFrameParams gPortVisFrameParams;
+
+// Snapshot of inverse camera matrix and symmetric frustum planes (72 bytes per frustum).
+struct PortFrustumSnapshot
+{
+    float rx, ux, ax, px;
+    float ry, uy, ay, py;
+    float rz, uz, az, pz;
+    float nearZ, farZ;
+    float cosH, negSinH;
+    float cosV, negSinV;
+
+    inline void Load(const CMatrix &invMat)
+    {
+        const RwMatrix *pRw = (const RwMatrix *)&invMat;
+        rx = pRw->right.x;
+        ux = pRw->up.x;
+        ax = pRw->at.x;
+        px = pRw->pos.x;
+        ry = pRw->right.y;
+        uy = pRw->up.y;
+        ay = pRw->at.y;
+        py = pRw->pos.y;
+        rz = pRw->right.z;
+        uz = pRw->up.z;
+        az = pRw->at.z;
+        pz = pRw->pos.z;
+        nearZ = CDraw::GetNearClipZ();
+        farZ = CDraw::GetFarClipZ();
+        const CVector &leftN = TheCamera.GetLeftFrustumNormal();
+        const CVector &topN = TheCamera.GetTopFrustumNormal();
+        cosH = leftN.x;
+        negSinH = leftN.y;
+        cosV = topN.z;
+        negSinV = topN.y;
+    }
+
+    inline bool Test(float cx, float cy, float cz, float r) const
+    {
+        const float y = cx * ry + cy * uy + cz * ay + py;
+        if (y + r < nearZ)
+            return false;
+        if (y - r > farZ)
+            return false;
+        const float x = cx * rx + cy * ux + cz * ax + px;
+        if (fabsf(x) * cosH + y * negSinH > r)
+            return false;
+        const float z = cx * rz + cy * uz + cz * az + pz;
+        if (fabsf(z) * cosV + y * negSinV > r)
+            return false;
+        return true;
+    }
+};
+
+struct PortCameraFrustumPred
+{
+    PortFrustumSnapshot main;
+    PortFrustumSnapshot mirror;
+    bool hasMirror;
+
+    inline void Snapshot()
+    {
+        main.Load(TheCamera.GetInverseMatrix());
+        hasMirror = (CMirrors::TypeOfMirror != CMirrors::MIRTYPE_NONE || TheCamera.m_bMirrorActive);
+        if (hasMirror)
+            mirror.Load(TheCamera.GetMirrorInverseMatrix());
+    }
+
+    inline bool operator()(float cx, float cy, float cz, float r) const
+    {
+        if (main.Test(cx, cy, cz, r))
+            return true;
+        if (hasMirror)
+            return mirror.Test(cx, cy, cz, r);
+        return false;
+    }
+};
+
+static PortCameraFrustumPred gPortFrameFrustum;
+
+// Per-view static visibility replay cache for stationary camera frames (~6.8 KB).
+static const int PORT_STATIC_VIEW_MAX_SECTORS = 96;
+static const int PORT_STATIC_VIEW_MAX_VISIBLE = 384;
+static const int PORT_STATIC_VIEW_MAX_STREAM = 96;
+static const int PORT_STATIC_VIEW_MAX_OFFSCREEN_FX = 32;
+
+static const uint8_t PORT_STATIC_STREAM_IS_LOD = 1u << 0;
+static const uint8_t PORT_STATIC_STREAM_WAS_UNLOADED = 1u << 1;
+static const uint8_t PORT_STATIC_STREAM_SET_PRIORITY = 1u << 2;
+static const uint8_t PORT_STATIC_STREAM_NEEDED_NOW = 1u << 3;
+static const uint8_t PORT_STATIC_STREAM_PRIORITY_ENTITY = 1u << 4;
+
+struct PortStaticVisEntry
+{
+    CEntity *entity;
+    CBaseModelInfo *modelInfo;
+    float dist;
+};
+
+struct PortStaticStreamEntry
+{
+    CEntity *entity;
+    CBaseModelInfo *modelInfo;
+    float dist;
+    uint8_t flags;
+    uint8_t pad[3];
+};
+
+struct PortStaticViewKey
+{
+    PortFrustumSnapshot frustum;
+    float camX;
+    float camY;
+    float camZ;
+    float sectorScanDist;
+    float fogDrawDist;
+    float fogPixelScale;
+    float farClipPlane;
+    float lowLodDistScale;
+    float lodDistMult;
+    float cameraHeading;
+    float streamLead;
+    float flightFoliageAltScale;
+    float flightFoliageFadeBlend;
+    int32 streamingRequested;
+    uint32 worldGen;
+    uint32 occGen;
+    uint8_t currArea;
+    uint8_t clockHour;
+    uint8_t flags;
+    uint8_t pad;
+};
+
+struct PortStaticViewCache
+{
+    PortStaticViewKey key;
+    int16_t nearSectorX[PORT_STATIC_VIEW_MAX_SECTORS];
+    int16_t nearSectorY[PORT_STATIC_VIEW_MAX_SECTORS];
+    uint32_t nearPriorityBits[(PORT_STATIC_VIEW_MAX_SECTORS + 31) / 32];
+    PortStaticVisEntry visibleStatic[PORT_STATIC_VIEW_MAX_VISIBLE];
+    uint32_t visibleFadeBits[(PORT_STATIC_VIEW_MAX_VISIBLE + 31) / 32];
+    PortStaticStreamEntry streamStatic[PORT_STATIC_VIEW_MAX_STREAM];
+    CEntity *offscreenFxStatic[PORT_STATIC_VIEW_MAX_OFFSCREEN_FX];
+    uint16_t nearSectorCount;
+    uint16_t visibleCount;
+    uint16_t streamCount;
+    uint16_t offscreenFxCount;
+    bool valid;
+};
+
+static PortStaticViewCache gPortStaticView;
+static bool gPortStaticCapturing;
+static bool gPortStaticCaptureDirty;
+
+static inline void PortRecordStaticStream(CEntity *pEntity, CBaseModelInfo *pModelInfo, float dist, uint8_t flags)
+{
+    if (!gPortStaticCapturing)
+        return;
+    if (!(pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+        return;
+    if (gPortStaticView.streamCount >= PORT_STATIC_VIEW_MAX_STREAM)
+    {
+        gPortStaticCaptureDirty = true;
+        return;
+    }
+    PortStaticStreamEntry &dst = gPortStaticView.streamStatic[gPortStaticView.streamCount++];
+    dst.entity = pEntity;
+    dst.modelInfo = pModelInfo;
+    dst.dist = dist;
+    dst.flags = flags;
+    dst.pad[0] = dst.pad[1] = dst.pad[2] = 0;
+}
+
+static inline void PortRecordStaticOffscreenFx(CEntity *pEntity)
+{
+    if (!gPortStaticCapturing)
+        return;
+    if (!(pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+        return;
+    if (gPortStaticView.offscreenFxCount >= PORT_STATIC_VIEW_MAX_OFFSCREEN_FX)
+    {
+        gPortStaticCaptureDirty = true;
+        return;
+    }
+    gPortStaticView.offscreenFxStatic[gPortStaticView.offscreenFxCount++] = pEntity;
+}
+
+#ifdef GTASA_3DS_TEST_HARNESS
+static bool gPortVisCacheEnabled = true;
+#endif
+
+void CRenderer::PortSetVisCacheEnabled(bool enabled)
+{
+#ifdef GTASA_3DS_TEST_HARNESS
+    gPortVisCacheEnabled = enabled;
+    if (!enabled)
+        gPortStaticView.valid = false;
+#else
+    (void)enabled;
+#endif
+}
+
+bool CRenderer::PortGetVisCacheEnabled()
+{
+#ifdef GTASA_3DS_TEST_HARNESS
+    return gPortVisCacheEnabled;
+#else
+    return true;
+#endif
+}
+
+void CRenderer::PortInvalidateNearSector(int32 x, int32 y)
+{
+    if (x >= 0 && y >= 0 && x < NUM_SECTORS_X && y < NUM_SECTORS_Y)
+        gPortNearVisCache.Invalidate(y * NUM_SECTORS_X + x);
+    gPortVisWorldGen++;
+}
+
+void CRenderer::PortInvalidateDummySector(int32 x, int32 y)
+{
+    if (x >= 0 && y >= 0 && x < NUM_SECTORS_X && y < NUM_SECTORS_Y)
+        gPortDummyVisCache.Invalidate(y * NUM_SECTORS_X + x);
+    gPortVisWorldGen++;
+}
+
+void CRenderer::PortInvalidateLodSector(int32 x, int32 y)
+{
+    if (x >= 0 && y >= 0 && x < NUM_LOD_SECTORS_X && y < NUM_LOD_SECTORS_Y)
+        gPortLodVisCache.Invalidate(y * NUM_LOD_SECTORS_X + x);
+    gPortVisWorldGen++;
+}
+
+void CRenderer::PortInvalidateVisCaches()
+{
+    gPortNearVisCache.Reset();
+    gPortDummyVisCache.Reset();
+    gPortLodVisCache.Reset();
+    gPortStaticView.valid = false;
+    gPortVisWorldGen++;
+}
+
+void CRenderer::PortNotifyLodChildDestroyed(const CEntity *pEntity, int32 oldRendered)
+{
+    gPortLodRenderedBloom.OnReset(pEntity, oldRendered);
+}
+
+static inline void PortAddLodChildRendered(CEntity *pLod)
+{
+    const int oldRendered = pLod->GetNumLodChildrenRendered();
+    pLod->AddLodChildRendered();
+    const int newRendered = pLod->GetNumLodChildrenRendered();
+    if (oldRendered <= 0 && newRendered > 0)
+    {
+        CRect rect = pLod->GetBoundRect();
+        if (rect.left < -WORLD_HALF_SIZE)
+            rect.left = -WORLD_HALF_SIZE;
+        if (rect.right >= WORLD_HALF_SIZE)
+            rect.right = WORLD_HALF_SIZE - 1.0f;
+        if (rect.bottom < -WORLD_HALF_SIZE)
+            rect.bottom = -WORLD_HALF_SIZE;
+        if (rect.top > WORLD_HALF_SIZE)
+            rect.top = WORLD_HALF_SIZE - 1.0f;
+        gPortLodRenderedBloom.OnAdd(pLod, oldRendered, newRendered, (int)WORLD_TO_LOD_SECTOR(rect.left),
+                                    (int)WORLD_TO_LOD_SECTOR(rect.right), (int)WORLD_TO_LOD_SECTOR(rect.bottom),
+                                    (int)WORLD_TO_LOD_SECTOR(rect.top));
+    }
+}
+
+static inline void PortResetLodRenderedCounter(CEntity *pEntity)
+{
+    const int oldRendered = pEntity->GetNumLodChildrenRendered();
+    pEntity->ResetLodRenderedCounter();
+    gPortLodRenderedBloom.OnReset(pEntity, oldRendered);
+}
+
+static inline void PortSetLodChildCannotRender(CEntity *pLod)
+{
+    const int oldRendered = pLod->GetNumLodChildrenRendered();
+    pLod->SetLodChildCannotRender();
+    gPortLodRenderedBloom.OnReset(pLod, oldRendered);
+}
+
+static inline bool PortDistLessThan(float distSq, float distVal, bool hasDist, float limit)
+{
+    if (limit <= 0.0f)
+        return false;
+    if (hasDist)
+        return distVal < limit;
+    return distSq < limit * limit;
+}
+
+static inline float PortEnsureDist(float distSq, float &inOutDist, bool &inOutHasDist)
+{
+    if (!inOutHasDist)
+    {
+        inOutDist = CMaths::Sqrt(distSq);
+        inOutHasDist = true;
+    }
+    return inOutDist;
+}
+
+static bool PortFillVisEntry(PortVisHot &outHot, PortVisMeta &outMeta, CEntity *pEntity, Int32 blockX, Int32 blockY,
+                             bool bLodList)
+{
+    CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
+    CEntity *pLod = pEntity->GetLod();
+    CVector lodPos = pLod ? pLod->GetPosition() : pEntity->GetPosition();
+    CVector boundCentre;
+    float boundRadius;
+    pEntity->PortFetchBoundSphere(boundCentre, boundRadius);
+
+    uint16_t flags = 0;
+    if (pEntity->m_nFlags.bTunnel)
+        flags |= PORT_VIS_FLAG_TUNNEL;
+    if (pEntity->m_nFlags.bTunnelTransition)
+        flags |= PORT_VIS_FLAG_TUNNEL_TRANS;
+    if (pEntity->m_nFlags.bIsBIGBuilding)
+        flags |= PORT_VIS_FLAG_BIG_BUILDING;
+    if (pLod != NULL)
+    {
+        flags |= PORT_VIS_FLAG_HAS_LOD;
+        if (pLod->GetNumLodChildren() > 1)
+            flags |= PORT_VIS_FLAG_MULTI_LOD_PARENT;
+    }
+    if (pEntity->GetNumLodChildren() > 0)
+        flags |= PORT_VIS_FLAG_HAS_LOD_CHILDREN;
+    if (pEntity->m_nFlags.bHasPreRenderEffects)
+        flags |= PORT_VIS_FLAG_PRERENDER_FX;
+    if (pEntity->m_nFlags.bIsProcObject)
+        flags |= PORT_VIS_FLAG_PROC_OBJECT;
+
+    CRect rect = pEntity->GetBoundRect();
+    if (rect.left < -WORLD_HALF_SIZE)
+        rect.left = -WORLD_HALF_SIZE;
+    if (rect.right >= WORLD_HALF_SIZE)
+        rect.right = WORLD_HALF_SIZE - 1.0f;
+    if (rect.bottom < -WORLD_HALF_SIZE)
+        rect.bottom = -WORLD_HALF_SIZE;
+    if (rect.top > WORLD_HALF_SIZE)
+        rect.top = WORLD_HALF_SIZE - 1.0f;
+    int32 nLeft, nBottom, nRight, nTop;
+    if (bLodList)
+    {
+        nLeft = (int32)WORLD_TO_LOD_SECTOR(rect.left);
+        nBottom = (int32)WORLD_TO_LOD_SECTOR(rect.bottom);
+        nRight = (int32)WORLD_TO_LOD_SECTOR(rect.right);
+        nTop = (int32)WORLD_TO_LOD_SECTOR(rect.top);
+    }
+    else
+    {
+        nLeft = SECTOR_FROM_COORD(rect.left);
+        nBottom = SECTOR_FROM_COORD(rect.bottom);
+        nRight = SECTOR_FROM_COORD(rect.right);
+        nTop = SECTOR_FROM_COORD(rect.top);
+    }
+    if (pEntity->m_nFlags.bIsBIGBuilding == bLodList && nLeft == blockX && nRight == blockX && nBottom == blockY &&
+        nTop == blockY)
+        flags |= PORT_VIS_FLAG_SINGLE_SECTOR;
+
+    const uint8 modelType = pModelInfo->GetModelType();
+    uint8_t timeOn = 0;
+    uint8_t timeOff = 0;
+    if (modelType == MI_TYPE_TIME)
+    {
+        flags |= PORT_VIS_FLAG_TIME_MODEL;
+        CTimeInfo *pTimeInfo = pModelInfo->GetTimeInfo();
+        if (pTimeInfo && pTimeInfo->GetOtherTimeModel() == -1)
+        {
+            const int32 on = pTimeInfo->GetTimeOn();
+            const int32 off = pTimeInfo->GetTimeOff();
+            if (on >= 0 && on < 64 && off >= 0 && off < 64)
+            {
+                flags |= PORT_VIS_FLAG_TIME_SIMPLE;
+                timeOn = (uint8_t)on;
+                timeOff = (uint8_t)off;
+            }
+        }
+    }
+
+    if (bLodList)
+    {
+        if (modelType == MI_TYPE_VEHICLE || !pEntity->GetIsTypeBuilding())
+            flags |= PORT_VIS_FLAG_SPECIAL;
+    }
+    else
+    {
+        CAtomicModelInfo *pAtomic = pModelInfo->AsAtomicModelInfoPtr();
+        if (pAtomic == NULL)
+        {
+            if (modelType != MI_TYPE_CLUMP && modelType != MI_TYPE_WEAPON)
+                flags |= PORT_VIS_FLAG_SPECIAL;
+        }
+        else if (modelType != MI_TYPE_TIME && pEntity->m_nFlags.bDontStream)
+        {
+            flags |= PORT_VIS_FLAG_SPECIAL;
+        }
+        if (pEntity->GetIsTypeVehicle())
+            flags |= PORT_VIS_FLAG_SPECIAL;
+    }
+
+    const uint8_t areaCode = pEntity->GetAreaCode();
+    outHot.lodX = lodPos.x;
+    outHot.lodY = lodPos.y;
+    outHot.lodZ = lodPos.z;
+    outHot.baseLodDist = pModelInfo->GetLodDistanceUnscaled();
+    outHot.cx = boundCentre.x;
+    outHot.cy = boundCentre.y;
+    outHot.cz = boundCentre.z;
+    outHot.r = boundRadius;
+
+    outMeta.entity = pEntity;
+    outMeta.modelInfo = pModelInfo;
+    outMeta.lod = pLod;
+    outMeta.packed = PortVisMeta::Pack(flags, areaCode, timeOn, timeOff);
+
+    return bLodList ? PortVisIsNormalLod(flags, areaCode) : PortVisIsNormalNear(flags, areaCode);
+}
+
+static const uint16_t PORT_VIS_MAX_PARTITION_COUNT = 128;
+
+template <typename Arena>
+static bool PortGetOrFillVisSector(Arena &arena, int sectorIndex, Int32 blockX, Int32 blockY, CPtrList &list,
+                                   bool bLodList, const PortVisSectorSlot *&outSlot, const PortVisHot *&outHot,
+                                   const PortVisMeta *&outMeta, const uint8_t *&outOrigIdx)
+{
+    if (arena.Lookup(sectorIndex, outSlot, outHot, outMeta, outOrigIdx))
+        return true;
+
+    uint16_t count = 0;
+    for (CPtrNode *pNode = list.GetHeadPtr(); pNode; pNode = pNode->GetNextPtr())
+        count++;
+
+    uint16_t slotIndex = PORT_VIS_SLOT_INVALID;
+    PortVisHot *pHotDst = NULL;
+    PortVisMeta *pMetaDst = NULL;
+    uint8_t *pOrigDst = NULL;
+    if (!arena.BeginFill(sectorIndex, count, slotIndex, pHotDst, pMetaDst, pOrigDst))
+        return false;
+    if (count == 0)
+    {
+        outSlot = NULL;
+        outHot = NULL;
+        outMeta = NULL;
+        outOrigIdx = NULL;
+        return true;
+    }
+
+    // Partition normal entries into [0..front) and slow entries into [back..count) when small enough.
+    const bool allowPartition = (count <= PORT_VIS_MAX_PARTITION_COUNT);
+    uint16_t front = 0;
+    uint16_t back = count;
+    uint16_t seq = 0;
+    for (CPtrNode *pNode = list.GetHeadPtr(); pNode; pNode = pNode->GetNextPtr(), seq++)
+    {
+        PortVisHot tmpHot;
+        PortVisMeta tmpMeta;
+        const bool isNormal = PortFillVisEntry(tmpHot, tmpMeta, (CEntity *)pNode->GetPtr(), blockX, blockY, bLodList);
+        if (!allowPartition)
+        {
+            pHotDst[seq] = tmpHot;
+            pMetaDst[seq] = tmpMeta;
+            pOrigDst[seq] = 0;
+        }
+        else if (isNormal)
+        {
+            pHotDst[front] = tmpHot;
+            pMetaDst[front] = tmpMeta;
+            pOrigDst[front] = (uint8_t)seq;
+            front++;
+        }
+        else
+        {
+            back--;
+            pHotDst[back] = tmpHot;
+            pMetaDst[back] = tmpMeta;
+            pOrigDst[back] = (uint8_t)seq;
+        }
+    }
+    if (allowPartition)
+    {
+        // Restore original sector list order within the slow partition.
+        for (uint16_t lo = front, hi = count; lo + 1 < hi; lo++, hi--)
+        {
+            PortVisHot hTmp = pHotDst[lo];
+            pHotDst[lo] = pHotDst[hi - 1];
+            pHotDst[hi - 1] = hTmp;
+            PortVisMeta mTmp = pMetaDst[lo];
+            pMetaDst[lo] = pMetaDst[hi - 1];
+            pMetaDst[hi - 1] = mTmp;
+            uint8_t oTmp = pOrigDst[lo];
+            pOrigDst[lo] = pOrigDst[hi - 1];
+            pOrigDst[hi - 1] = oTmp;
+        }
+    }
+
+    arena.CommitFill(slotIndex, allowPartition ? front : 0);
+    outSlot = &arena.slots[slotIndex];
+    outHot = pHotDst;
+    outMeta = pMetaDst;
+    outOrigIdx = pOrigDst;
+    return true;
+}
+
+static bool PortGetNearVisSector(Int32 blockX, Int32 blockY, CPtrList &list, const PortVisSectorSlot *&outSlot,
+                                 const PortVisHot *&outHot, const PortVisMeta *&outMeta, const uint8_t *&outOrigIdx)
+{
+    if (blockX < 0 || blockY < 0 || blockX >= NUM_SECTORS_X || blockY >= NUM_SECTORS_Y)
+        return false;
+    return PortGetOrFillVisSector(gPortNearVisCache, blockY * NUM_SECTORS_X + blockX, blockX, blockY, list, false,
+                                  outSlot, outHot, outMeta, outOrigIdx);
+}
+
+static bool PortGetDummyVisSector(Int32 blockX, Int32 blockY, CPtrList &list, const PortVisSectorSlot *&outSlot,
+                                  const PortVisHot *&outHot, const PortVisMeta *&outMeta, const uint8_t *&outOrigIdx)
+{
+    if (blockX < 0 || blockY < 0 || blockX >= NUM_SECTORS_X || blockY >= NUM_SECTORS_Y)
+        return false;
+    return PortGetOrFillVisSector(gPortDummyVisCache, blockY * NUM_SECTORS_X + blockX, blockX, blockY, list, false,
+                                  outSlot, outHot, outMeta, outOrigIdx);
+}
+
+static bool PortGetLodVisSector(Int32 blockX, Int32 blockY, CPtrList &list, const PortVisSectorSlot *&outSlot,
+                                const PortVisHot *&outHot, const PortVisMeta *&outMeta, const uint8_t *&outOrigIdx)
+{
+    if (blockX < 0 || blockY < 0 || blockX >= NUM_LOD_SECTORS_X || blockY >= NUM_LOD_SECTORS_Y)
+        return false;
+    return PortGetOrFillVisSector(gPortLodVisCache, blockY * NUM_LOD_SECTORS_X + blockX, blockX, blockY, list, true,
+                                  outSlot, outHot, outMeta, outOrigIdx);
+}
+
+static inline float PortGetDayNightBalance()
+{
+    const float minutes = CClock::GetMinutesSinceMidnight();
+    if (minutes < DAYNIGHT_NIGHT_END_MINUTES)
+        return 1.0f;
+    if (minutes < DAYNIGHT_DAY_START_MINUTES)
+        return (DAYNIGHT_DAY_START_MINUTES - minutes) / 60.0f;
+    if (minutes < DAYNIGHT_DAY_END_MINUTES)
+        return 0.0f;
+    if (minutes < DAYNIGHT_NIGHT_START_MINUTES)
+        return 1.0f - (DAYNIGHT_NIGHT_START_MINUTES - minutes) / 60.0f;
+    return 1.0f;
+}
+
+static inline bool PortModelHasActive2dLight(CEntity *pEntity, CBaseModelInfo *pBaseModel, float dayNightFade,
+                                             bool wetOverride, bool sunGlareActive)
+{
+    if (pEntity->m_nFlags.bRenderDamaged || !pEntity->m_nFlags.bIsVisible)
+        return false;
+    if (pEntity->m_pMat && pEntity->m_pMat->GetUp().z < 0.96f)
+        return false;
+    const int32 numEffects = pBaseModel->GetNum2dEffects();
+    for (int32 i = 0; i < numEffects; i++)
+    {
+        C2dEffect *pEffect = pBaseModel->Get2dEffect(i);
+        if (pEffect->m_type == ET_LIGHT)
+        {
+            const uint16 lf = pEffect->attr.l.m_flags;
+            if ((lf & LIGHT_FLAG_FOG_ALWAYS) != 0)
+                return true;
+            if ((lf & LIGHT_FLAG_AT_DAY) != 0 && (lf & LIGHT_FLAG_AT_NIGHT) != 0)
+                return true;
+            if ((lf & LIGHT_FLAG_AT_DAY) != 0 && dayNightFade < 1.0f)
+                return true;
+            if ((lf & LIGHT_FLAG_AT_NIGHT) != 0 && dayNightFade > 0.0f)
+                return true;
+            if (pEffect->attr.l.m_flashiness == FL_RANDOM_OVERRIDE_IF_WET && wetOverride)
+                return true;
+        }
+        else if (pEffect->m_type == ET_SUNGLARE && sunGlareActive)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Fast-skip PreRender for opaque static atomic buildings, dummies, and simple static objects.
+static inline bool PortTryFastSkipBuildingPreRender(CEntity *pEntity, float dayNightFade, bool wetOverride,
+                                                    bool sunGlareActive)
+{
+    const int32 entType = pEntity->GetType();
+    const bool isBuilding = (entType == ENTITY_TYPE_BUILDING);
+    const bool isDummy = (entType == ENTITY_TYPE_DUMMY);
+    const bool isObject = (entType == ENTITY_TYPE_OBJECT);
+    if (!isBuilding && !isDummy && !isObject)
+        return false;
+    if (pEntity->m_nFlags.bHasRoadsignText)
+        return false;
+    if (isObject)
+    {
+        CObject *pObj = (CObject *)pEntity;
+        if (!pEntity->m_nFlags.bIsStatic || pObj->ObjectCreatedBy == CUTSCENE_OBJECT ||
+            pObj->m_nObjectFlags.bCalculateLighting || pObj->m_fScale != 1.0f || pObj->m_nObjectFlags.bScaled ||
+            pObj->GetModelIndex() == MI_GRASSPLANT)
+            return false;
+    }
+    RwObject *pRw = pEntity->GetRwObject();
+    if (!pRw || RwObjectGetType(pRw) != rpATOMIC)
+        return false;
+    CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
+    if (pEntity->m_nFlags.bHasPreRenderEffects)
+    {
+        if (!isBuilding)
+            return false;
+        CAtomicModelInfo *pAtomic = pBaseModel->AsAtomicModelInfoPtr();
+        if (!pAtomic || pAtomic->GetIsAnyTree() || pAtomic->GetIsCrane())
+            return false;
+    }
+    if (pBaseModel->GetNum2dEffects() != 0 &&
+        PortModelHasActive2dLight(pEntity, pBaseModel, dayNightFade, wetOverride, sunGlareActive))
+        return false;
+    if (!pBaseModel->GetHasBeenPreRendered())
+    {
+        if (pBaseModel->GetAlpha() < MI_ALPHA_OPAQUE)
+            return false;
+        RwObject *pModelRw = pBaseModel->GetRwObject();
+        if (pModelRw)
+        {
+            if (RwObjectGetType(pModelRw) != rpATOMIC)
+                return false;
+            if (RpMatFXAtomicQueryEffects((RpAtomic *)pModelRw))
+                return false;
+        }
+        pBaseModel->SetHasBeenPreRendered(true);
+    }
+    if (isObject)
+    {
+        CObject *pObj = (CObject *)pEntity;
+        if (pObj->m_pAttachToEntity == NULL)
+            pObj->m_lightingFromCollision = CColTriangle::CalculateLighting(pObj->m_storedCollisionLighting, 0.5f);
+    }
+    return true;
+}
+#endif
+
 void CRenderer::Init()
 {
+#ifdef PLATFORM_3DS
+    ms_bInTheSky = false;
+    gPortFlightFoliageActive = false;
+    gPortFlightSmoothedAgl = 0.0f;
+    gPortFlightFoliageAltScale = 1.0f;
+    gPortFlightFoliageFadeBlend = 0.0f;
+    gPortNearVisCache.Reset();
+    gPortDummyVisCache.Reset();
+    gPortLodVisCache.Reset();
+    gPortLodRenderedBloom.Clear();
+    gPortStaticView.valid = false;
+    gPortVisWorldGen++;
+#endif
 }
 
 void CRenderer::Shutdown()
 {
+#ifdef PLATFORM_3DS
+    ms_bInTheSky = false;
+    gPortFlightFoliageActive = false;
+    gPortFlightSmoothedAgl = 0.0f;
+    gPortFlightFoliageAltScale = 1.0f;
+    gPortFlightFoliageFadeBlend = 0.0f;
+    gPortNearVisCache.Reset();
+    gPortDummyVisCache.Reset();
+    gPortLodVisCache.Reset();
+    gPortLodRenderedBloom.Clear();
+    gPortStaticView.valid = false;
+    gPortVisWorldGen++;
+#endif
 }
 
 // #5729 (#5705): the Draw Distance setting (ms_lodDistScale) goes to 4.0, where PC's menu stopped at 1.8, and sa.ini's
@@ -288,8 +975,9 @@ void CRenderer::ConstructRenderList()
     ms_bRenderOutsideTunnels = (TunnelAttrFlags & ATTRZONE_TUNNELTRANSITION) || !(TunnelAttrFlags & ATTRZONE_TUNNEL);
 
     ms_lowLodDistScale = 1.0f;
+#ifndef PLATFORM_3DS
     ms_bInTheSky = false;
-#ifdef PLATFORM_3DS
+#else
     // Convert 50 Hz travel velocity to metres per second and apply speed-scaled cap.
     if (PortStreamLegacy())
         gStreamLead = 0.0f;
@@ -317,9 +1005,44 @@ void CRenderer::ConstructRenderList()
     {
         float groundHeight = TheCamera.CalculateGroundHeight(0);
         float buildingHeight = TheCamera.CalculateGroundHeight(2);
+#ifdef PLATFORM_3DS
+        const CVector playerPos = pPlayer->GetPosition();
+        const float groundAgl = playerPos.z - groundHeight;
+        const float buildingAgl = playerPos.z - buildingHeight;
+        CVehicle *pPlayerVeh = FindPlayerVehicle(-1, true);
+        ms_bInTheSky = PortUpdateInTheSky(ms_bInTheSky, pPlayerVeh != NULL, groundAgl, buildingAgl);
+
+        CVehicle *pAircraft = CWorld::Players[CWorld::PlayerInFocus].pRemoteVehicle;
+        if (!pAircraft)
+            pAircraft = pPlayerVeh;
+        const bool bInAircraft =
+            pAircraft != NULL &&
+            (pAircraft->GetVehicleType() == VEHICLE_TYPE_PLANE || pAircraft->GetVehicleType() == VEHICLE_TYPE_HELI);
+        if (bInAircraft)
+        {
+            const bool snapAgl =
+                !gPortFlightFoliageActive ||
+                (playerPos - gPortFlightLastPos).MagnitudeSqr() > (PORT_FLIGHT_WARP_DIST * PORT_FLIGHT_WARP_DIST);
+            gPortFlightSmoothedAgl = PortSmoothFlightAgl(gPortFlightFoliageActive, gPortFlightSmoothedAgl, groundAgl,
+                                                         CTimer::GetTimeStepInSeconds(), snapAgl);
+            gPortFlightLastPos = playerPos;
+            gPortFlightFoliageActive = true;
+            const float aircraftSpeedMps = pAircraft->GetMoveSpeed().Magnitude() * 50.0f;
+            gPortFlightFoliageAltScale = PortFlightFoliageAltitudeScale(true, gPortFlightSmoothedAgl);
+            gPortFlightFoliageFadeBlend = PortFlightFoliageFadeBlend(true, aircraftSpeedMps, gPortFlightSmoothedAgl);
+        }
+        else
+        {
+            gPortFlightFoliageActive = false;
+            gPortFlightSmoothedAgl = 0.0f;
+            gPortFlightFoliageAltScale = 1.0f;
+            gPortFlightFoliageFadeBlend = 0.0f;
+        }
+#else
         if (pPlayer->GetPosition().z - groundHeight > 50.0f && pPlayer->GetPosition().z - buildingHeight > 10.0f &&
             FindPlayerVehicle(-1, true))
             ms_bInTheSky = true;
+#endif
 
         float height = TheCamera.GetPosition().z;
 
@@ -332,6 +1055,16 @@ void CRenderer::ConstructRenderList()
             ms_lowLodDistScale = ratio * (gfLowLodScaleMax - 1.0f) + 1.0f;
         }
     }
+#ifdef PLATFORM_3DS
+    else
+    {
+        ms_bInTheSky = false;
+        gPortFlightFoliageActive = false;
+        gPortFlightSmoothedAgl = 0.0f;
+        gPortFlightFoliageAltScale = 1.0f;
+        gPortFlightFoliageFadeBlend = 0.0f;
+    }
+#endif
 
     ms_lowLodDistScale = CTimeCycle::GetLODMultiplier() * ms_lowLodDistScale;
 
@@ -356,16 +1089,34 @@ void CRenderer::ConstructRenderList()
 
     ResetLodRenderLists();
 
-#if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS)
     gPortVisAdded = 0;
 #endif
     RequestModelsAhead();
 
     ScanWorld();
 
-    PORT_UPDATE(PORT_UPDATE_VIS_LOD, ProcessLodRenderLists());
+#ifdef PLATFORM_3DS
+    if (ms_pLodRenderList != GetLodRenderListBase())
+        PORT_UPDATE(PORT_UPDATE_VIS_LOD, ProcessLodRenderLists());
 
-#if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
+    gPortLodRenderedBloom.EndFrame();
+
+    if (gPortStaticCapturing)
+    {
+        gPortStaticCapturing = false;
+        if (!gPortStaticCaptureDirty && !m_loadingPriority && gPortLodRenderedBloom.activeCount == 0 &&
+            gPortVisWorldGen == gPortStaticView.key.worldGen &&
+            COcclusion::PortOcclusionGeneration() == gPortStaticView.key.occGen)
+        {
+            gPortStaticView.valid = true;
+        }
+    }
+#else
+    PORT_UPDATE(PORT_UPDATE_VIS_LOD, ProcessLodRenderLists());
+#endif
+
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS)
     if (gPortVisAdded)
         PORT_UPDATE_ADD(PORT_UPDATE_COUNT_VIS_ADDED, gPortVisAdded);
 #endif
@@ -380,37 +1131,66 @@ void CRenderer::PreRender()
     unsigned vehicles = 0;
     unsigned other = 0;
 #endif
+#ifdef PLATFORM_3DS
+    const float dayNightFade = PortGetDayNightBalance();
+    const bool wetOverride = (CWeather::WetRoads > 0.5f);
+    const bool sunGlareActive = (CWeather::SunGlare >= 0.0f);
+#endif
 
     for (int32 i = 0; i < ms_nNoOfVisibleLods; i++)
     {
+        CEntity *pEntity = ms_aVisibleLodPtrs[i];
 #if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
-        PortTallyPreEntity(ms_aVisibleLodPtrs[i], peds, vehicles, other);
+        PortTallyPreEntity(pEntity, peds, vehicles, other);
 #endif
-        ms_aVisibleLodPtrs[i]->PreRender();
+#ifdef PLATFORM_3DS
+        if (!PortTryFastSkipBuildingPreRender(pEntity, dayNightFade, wetOverride, sunGlareActive))
+            pEntity->PreRender();
+#else
+        pEntity->PreRender();
+#endif
     }
 
     for (int32 i = 0; i < ms_nNoOfVisibleEntities; i++)
     {
+        CEntity *pEntity = ms_aVisibleEntityPtrs[i];
 #if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
-        PortTallyPreEntity(ms_aVisibleEntityPtrs[i], peds, vehicles, other);
+        PortTallyPreEntity(pEntity, peds, vehicles, other);
 #endif
-        ms_aVisibleEntityPtrs[i]->PreRender();
+#ifdef PLATFORM_3DS
+        if (!PortTryFastSkipBuildingPreRender(pEntity, dayNightFade, wetOverride, sunGlareActive))
+            pEntity->PreRender();
+#else
+        pEntity->PreRender();
+#endif
     }
 
     for (int32 i = 0; i < ms_nNoOfVisibleSuperLods; i++)
     {
+        CEntity *pEntity = ms_aVisibleSuperLodPtrs[i];
 #if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
-        PortTallyPreEntity(ms_aVisibleSuperLodPtrs[i], peds, vehicles, other);
+        PortTallyPreEntity(pEntity, peds, vehicles, other);
 #endif
-        ms_aVisibleSuperLodPtrs[i]->PreRender();
+#ifdef PLATFORM_3DS
+        if (!PortTryFastSkipBuildingPreRender(pEntity, dayNightFade, wetOverride, sunGlareActive))
+            pEntity->PreRender();
+#else
+        pEntity->PreRender();
+#endif
     }
 
     for (int32 i = 0; i < ms_nNoOfInVisibleEntities; i++)
     {
+        CEntity *pEntity = ms_aInVisibleEntityPtrs[i];
 #if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
-        PortTallyPreEntity(ms_aInVisibleEntityPtrs[i], peds, vehicles, other);
+        PortTallyPreEntity(pEntity, peds, vehicles, other);
 #endif
-        ms_aInVisibleEntityPtrs[i]->PreRender();
+#ifdef PLATFORM_3DS
+        if (!PortTryFastSkipBuildingPreRender(pEntity, dayNightFade, wetOverride, sunGlareActive))
+            pEntity->PreRender();
+#else
+        pEntity->PreRender();
+#endif
     }
 
     CLink<CVisibilityPlugins::AlphaObjectInfo> *pLink;
@@ -420,11 +1200,17 @@ void CRenderer::PreRender()
     {
         if (pLink->item.RenderFn == CVisibilityPlugins::RenderEntity)
         {
-            ((CEntity *)pLink->item.pObj)->m_nFlags.bOffscreen = false;
+            CEntity *pEntity = (CEntity *)pLink->item.pObj;
+            pEntity->m_nFlags.bOffscreen = false;
 #if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
-            PortTallyPreEntity((CEntity *)pLink->item.pObj, peds, vehicles, other);
+            PortTallyPreEntity(pEntity, peds, vehicles, other);
 #endif
-            ((CEntity *)pLink->item.pObj)->PreRender();
+#ifdef PLATFORM_3DS
+            if (!PortTryFastSkipBuildingPreRender(pEntity, dayNightFade, wetOverride, sunGlareActive))
+                pEntity->PreRender();
+#else
+            pEntity->PreRender();
+#endif
         }
     }
 
@@ -433,11 +1219,17 @@ void CRenderer::PreRender()
     {
         if (pLink->item.RenderFn == CVisibilityPlugins::RenderEntity)
         {
-            ((CEntity *)pLink->item.pObj)->m_nFlags.bOffscreen = false;
+            CEntity *pEntity = (CEntity *)pLink->item.pObj;
+            pEntity->m_nFlags.bOffscreen = false;
 #if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
-            PortTallyPreEntity((CEntity *)pLink->item.pObj, peds, vehicles, other);
+            PortTallyPreEntity(pEntity, peds, vehicles, other);
 #endif
-            ((CEntity *)pLink->item.pObj)->PreRender();
+#ifdef PLATFORM_3DS
+            if (!PortTryFastSkipBuildingPreRender(pEntity, dayNightFade, wetOverride, sunGlareActive))
+                pEntity->PreRender();
+#else
+            pEntity->PreRender();
+#endif
         }
     }
 
@@ -883,7 +1675,7 @@ void CRenderer::RenderEverythingBarRoads()
 #ifdef PLATFORM_3DS
     PortRenderFarBegin();
     int32 visibleLods = PortDrawPassOn(PORT_PASS_FAR) ? ms_nNoOfVisibleLods : 0;
-    const bool farAtomicFastPath =
+    bool farAtomicFastPath =
         (batchedBuildingCount > 0 || visibleLods > 0) && PortRenderFarCanSubmitAtomic() &&
         !CPostEffects::IsVisionFXActive();
     uint32 fadingModelBits[8];
@@ -900,10 +1692,9 @@ void CRenderer::RenderEverythingBarRoads()
     unsigned long long cameraSpan = PortVisibilitySpanBegin(PORT_SPAN_CAMERA);
 #endif
     float oldZShift = Scene.camera->zShift;
-    RwCameraEndUpdate(Scene.camera);
-    Scene.camera->zShift += gfLodZShift;
-    RwCameraBeginUpdate(Scene.camera);
 #ifdef PLATFORM_3DS
+    Scene.camera->zShift += gfLodZShift;
+    PortRenderUpdateCameraZShift(Scene.camera);
     PortVisibilitySpanEnd(PORT_SPAN_CAMERA, cameraSpan);
     for (int32 i = 0; i < visibleLods; i++)
     {
@@ -913,6 +1704,9 @@ void CRenderer::RenderEverythingBarRoads()
         PortRenderPartPoint();
     }
 #else
+    RwCameraEndUpdate(Scene.camera);
+    Scene.camera->zShift += gfLodZShift;
+    RwCameraBeginUpdate(Scene.camera);
     for (int32 i = 0; i < ms_nNoOfVisibleLods; i++)
     {
         RenderOneNonRoad(ms_aVisibleLodPtrs[i]);
@@ -922,12 +1716,15 @@ void CRenderer::RenderEverythingBarRoads()
 #ifdef PLATFORM_3DS
     PortRenderFarEnd();
     cameraSpan = PortVisibilitySpanBegin(PORT_SPAN_CAMERA);
-#endif
+    Scene.camera->zShift = oldZShift;
+    PortRenderUpdateCameraZShift(Scene.camera);
+    PortVisibilitySpanEnd(PORT_SPAN_CAMERA, cameraSpan);
+#else
     RwCameraEndUpdate(Scene.camera);
     Scene.camera->zShift = oldZShift;
     RwCameraBeginUpdate(Scene.camera);
+#endif
 #ifdef PLATFORM_3DS
-    PortVisibilitySpanEnd(PORT_SPAN_CAMERA, cameraSpan);
     // Render deferred GPU-skinned pedestrians while Core 2 builds the offloaded far list.
     const bool deferPedWeapons = batchedPedCount > 1 && !CPostEffects::IsVisionFXActive();
     if (deferPedWeapons)
@@ -1094,8 +1891,9 @@ PortEntityScope PortEnterEntity(CEntity *pEntity)
         entityClass = PORT_ENTITY_VEHICLE;
     else if (CModelInfo::GetModelInfo(pEntity->GetModelIndex())->GetLodDistanceUnscaled() > 300.0f)
         entityClass = PORT_ENTITY_FAR;
-    PortEntityScope outer = PortVisibilityEnter(pEntity, pEntity->GetLod(), entityClass, PortEntityPixels(pEntity));
-    if (entityClass == PORT_ENTITY_VEHICLE) {
+    PortEntityScope outer = PortVisibilityEnter(pEntity, pEntity->GetLod(), entityClass,
+                                                PortVisibilityCounting() ? PortEntityPixels(pEntity) : 0.0f);
+    if (entityClass == PORT_ENTITY_VEHICLE && PortVisibilityCounting()) {
         CVehicleModelInfo *pVehicleInfo = (CVehicleModelInfo *)CModelInfo::GetModelInfo(pEntity->GetModelIndex());
         PortVisibilityVehicleDistance((pEntity->GetPosition() - TheCamera.GetPosition()).Magnitude(),
                                       pEntity->GetModelIndex(), pVehicleInfo->GetGameName());
@@ -1307,6 +2105,12 @@ void LimitFrustumVector(CVector &vec, const CVector &origin, float minZ)
 // (lscan, 2026-11-14) Android's line table: both frustumTri blocks and their CWorldScan::ScanWorld calls are one indent
 // deeper than m_loadingPriority (frustumTri[0].x's `=` at column 19, the calls at 3), so each block is in braces of its
 // own (no condition row). Braces round each block, with the function's array or one of its own: the same 147 bytes.
+#ifdef PLATFORM_3DS
+static bool GetSkyStreaming();
+static bool GetBigBuildingsInView();
+static bool PortTryReplayStaticView(const PortStaticViewKey &nowKey);
+#endif
+
 void CRenderer::ScanWorld()
 {
     static CVector oldCameraPosn;
@@ -1368,6 +2172,73 @@ void CRenderer::ScanWorld()
     m_loadingPriority = false;
     gCameraHeadingFwdX = -CMaths::Sin(ms_fCameraHeading);
     gCameraHeadingFwdY = CMaths::Cos(ms_fCameraHeading);
+#ifdef PLATFORM_3DS
+    gPortVisFrameParams.camX = ms_vecCameraPosition.x;
+    gPortVisFrameParams.camY = ms_vecCameraPosition.y;
+    gPortVisFrameParams.camZ = ms_vecCameraPosition.z;
+    gPortVisFrameParams.lodDistMult = TheCamera.LODDistMultiplier;
+    gPortVisFrameParams.farClip = ms_fFarClipPlane;
+    gPortVisFrameParams.lowLodDistScale = ms_lowLodDistScale;
+    gPortVisFrameParams.streamMargin = (LOD_FADE_LENGTH + (LOD_FADE_LENGTH + 10.0f)) + gStreamLead;
+    gPortVisFrameParams.currArea = (uint8_t)CGame::currArea;
+    gPortVisFrameParams.clockHour = (uint8_t)CClock::GetGameClockHours();
+    gPortVisFrameParams.renderTunnels = ms_bRenderTunnels;
+    gPortVisFrameParams.renderOutsideTunnels = ms_bRenderOutsideTunnels;
+    gPortVisFrameParams.streamingDisabled = CStreaming::IsStreamingDisabled();
+    gPortFrameFrustum.Snapshot();
+    gPortVisSeenEntity.Clear();
+
+    const bool bCanUseStaticView =
+        PortGetVisCacheEnabled() && CMirrors::TypeOfMirror == CMirrors::MIRTYPE_NONE && !TheCamera.m_bMirrorActive;
+    if (bCanUseStaticView)
+    {
+        PortStaticViewKey nowKey;
+        memset(&nowKey, 0, sizeof(nowKey));
+        nowKey.frustum = gPortFrameFrustum.main;
+        nowKey.camX = ms_vecCameraPosition.x;
+        nowKey.camY = ms_vecCameraPosition.y;
+        nowKey.camZ = ms_vecCameraPosition.z;
+        nowKey.sectorScanDist = ms_fSectorScanDist;
+        nowKey.fogDrawDist = ms_fFogDrawDist;
+        nowKey.fogPixelScale = ms_fFogPixelScale;
+        nowKey.farClipPlane = ms_fFarClipPlane;
+        nowKey.lowLodDistScale = ms_lowLodDistScale;
+        nowKey.lodDistMult = TheCamera.LODDistMultiplier;
+        nowKey.cameraHeading = ms_fCameraHeading;
+        nowKey.streamLead = gStreamLead;
+        nowKey.flightFoliageAltScale = gPortFlightFoliageAltScale;
+        nowKey.flightFoliageFadeBlend = gPortFlightFoliageFadeBlend;
+        nowKey.streamingRequested = CStreaming::GetNumberModelsRequested();
+        nowKey.worldGen = gPortVisWorldGen;
+        nowKey.occGen = COcclusion::PortOcclusionGeneration();
+        nowKey.currArea = gPortVisFrameParams.currArea;
+        nowKey.clockHour = gPortVisFrameParams.clockHour;
+        nowKey.flags = (uint8_t)((ms_bRenderTunnels ? 1u : 0u) | (ms_bRenderOutsideTunnels ? 2u : 0u) |
+                                 (ms_bInTheSky ? 4u : 0u) | (gPortVisFrameParams.streamingDisabled ? 8u : 0u) |
+                                 (GetSkyStreaming() ? 16u : 0u) | (GetBigBuildingsInView() ? 32u : 0u) |
+                                 (CStreaming::ChannelLoading(0) ? 64u : 0u) |
+                                 (CStreaming::ChannelLoading(1) ? 128u : 0u));
+        if (PortTryReplayStaticView(nowKey))
+            return;
+
+        gPortStaticView.valid = false;
+        gPortStaticView.key = nowKey;
+        gPortStaticView.nearSectorCount = 0;
+        gPortStaticView.visibleCount = 0;
+        gPortStaticView.streamCount = 0;
+        gPortStaticView.offscreenFxCount = 0;
+        memset(gPortStaticView.nearPriorityBits, 0, sizeof(gPortStaticView.nearPriorityBits));
+        memset(gPortStaticView.visibleFadeBits, 0, sizeof(gPortStaticView.visibleFadeBits));
+        gPortStaticCapturing = true;
+        gPortStaticCaptureDirty = false;
+    }
+    else
+    {
+        gPortStaticView.valid = false;
+        gPortStaticCapturing = false;
+        gPortStaticCaptureDirty = true;
+    }
+#endif
 
     {
         frustumTri[0].x = WORLD_TO_SECTOR(frustumPoints[0].x);
@@ -1400,11 +2271,122 @@ void CRenderer::ScanWorld()
     }
 }
 
+#ifdef PLATFORM_3DS
+// Identify short-range non-LOD trees and double-sided foliage while excluding glass and lights.
+static inline bool PortIsShortRangeNonLodFoliageImpl(const CEntity *pEntity, CBaseModelInfo *pModelInfo,
+                                                     const CEntity *pLod, float baseLodDist)
+{
+    if (pLod != NULL || pEntity->m_nFlags.bIsBIGBuilding || baseLodDist > PORT_FLIGHT_FOLIAGE_MAX_LOD_DIST)
+        return false;
+    if (pModelInfo->GetDrawAdditive() || pModelInfo->GetDontWriteZBuffer())
+        return false;
+    if (!pModelInfo->GetDrawLast() && !pEntity->m_nFlags.bHasPreRenderEffects)
+        return false;
+    CAtomicModelInfo *pAtomic = pModelInfo->AsAtomicModelInfoPtr();
+    if (pAtomic != NULL)
+    {
+        if (pAtomic->GetIsAnyTree())
+            return true;
+        if (pAtomic->GetIsCodeGlass() || pAtomic->GetIsArtistGlass() || pAtomic->GetIsTag() ||
+            pAtomic->GetIsGarageDoor() || pAtomic->GetIsDisplayInWetOnly() || pAtomic->GetIsCrane())
+            return false;
+    }
+    return pModelInfo->GetDrawLast() != 0 && !pModelInfo->GetIsBackFaceCulled();
+}
+
+bool CRenderer::PortIsShortRangeNonLodFoliage(const CEntity *pEntity, CBaseModelInfo *pModelInfo, const CEntity *pLod,
+                                              float baseLodDist)
+{
+    return PortIsShortRangeNonLodFoliageImpl(pEntity, pModelInfo, pLod, baseLodDist);
+}
+
+float CRenderer::PortGetFlightFoliageAltScale()
+{
+    return gPortFlightFoliageAltScale;
+}
+
+float CRenderer::PortGetFlightFoliageFadeBlend()
+{
+    return gPortFlightFoliageFadeBlend;
+}
+
+void CRenderer::PortAddEntityToRenderList(CEntity *pEntity, CBaseModelInfo *pModelInfo, float dist)
+{
+    PORT_VIS_SCOPE(PORT_UPDATE_VIS_ADD);
+    pModelInfo->SetHasBeenPreRendered(false);
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS)
+    gPortVisAdded++;
+#endif
+
+    if (gPortStaticCapturing && (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+    {
+        if (pModelInfo->GetAlpha() != MI_ALPHA_OPAQUE || gPortStaticView.visibleCount >= PORT_STATIC_VIEW_MAX_VISIBLE)
+        {
+            gPortStaticCaptureDirty = true;
+        }
+        else
+        {
+            const uint16_t idx = gPortStaticView.visibleCount++;
+            gPortStaticView.visibleStatic[idx].entity = pEntity;
+            gPortStaticView.visibleStatic[idx].modelInfo = pModelInfo;
+            gPortStaticView.visibleStatic[idx].dist = dist;
+            if (pEntity->m_nFlags.bDistanceFade)
+                gPortStaticView.visibleFadeBits[idx >> 5] |= (1u << (idx & 31));
+        }
+    }
+
+    if (pEntity->m_nFlags.bDistanceFade)
+    {
+        if (CVisibilityPlugins::InsertEntityIntoSortedList(pEntity, dist))
+            return;
+        if (gPortStaticCapturing)
+            gPortStaticCaptureDirty = true;
+        // Drop flight-faded foliage cleanly on overflow instead of promoting it to opaque.
+        if ((gPortFlightFoliageFadeBlend > 0.0f || gPortFlightFoliageAltScale < 1.0f) &&
+            PortIsShortRangeNonLodFoliageImpl(pEntity, pModelInfo, pEntity->GetLod(),
+                                              pModelInfo->GetLodDistanceUnscaled()))
+            return;
+    }
+    else if (pEntity->m_nFlags.bDrawLast && CVisibilityPlugins::InsertEntityIntoSortedList(pEntity, dist))
+    {
+        pEntity->m_nFlags.bDistanceFade = false;
+        return;
+    }
+
+    if (pEntity->GetNumLodChildren() > 0 && !pEntity->m_nFlags.bUnderwater)
+    {
+        if (ms_nNoOfVisibleLods >= MAX_VISIBLE_LOD_PTRS)  // #5729: PC wrote past the list
+        {
+            if (gPortStaticCapturing)
+                gPortStaticCaptureDirty = true;
+            return;
+        }
+        ms_aVisibleLodPtrs[ms_nNoOfVisibleLods] = pEntity;
+        ms_nNoOfVisibleLods++;
+    }
+    else
+    {
+        if (ms_nNoOfVisibleEntities >= MAX_VISIBLE_ENTITY_PTRS)  // #5729: PC wrote past the list
+        {
+            if (gPortStaticCapturing)
+                gPortStaticCaptureDirty = true;
+            return;
+        }
+        ms_aVisibleEntityPtrs[ms_nNoOfVisibleEntities] = pEntity;
+        ms_nNoOfVisibleEntities++;
+    }
+}
+
+void CRenderer::AddEntityToRenderList(CEntity *pEntity, float dist)
+{
+    PortAddEntityToRenderList(pEntity, CModelInfo::GetModelInfo(pEntity->GetModelIndex()), dist);
+}
+#else
 void CRenderer::AddEntityToRenderList(CEntity *pEntity, float dist)
 {
     PORT_VIS_SCOPE(PORT_UPDATE_VIS_ADD);
     CModelInfo::GetModelInfo(pEntity->GetModelIndex())->SetHasBeenPreRendered(false);
-#if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS)
     gPortVisAdded++;
 #endif
 
@@ -1434,6 +2416,234 @@ void CRenderer::AddEntityToRenderList(CEntity *pEntity, float dist)
         ms_nNoOfVisibleEntities++;
     }
 }
+#endif
+
+#ifdef PLATFORM_3DS
+enum PortScreenHint
+{
+    PORT_SCREEN_UNKNOWN,
+    PORT_SCREEN_ON,
+    PORT_SCREEN_OFF
+};
+
+// Shared map entity visibility path using squared distances and deferring sqrtf until needed.
+CRenderer::VisibilityState CRenderer::PortSetupMapEntityVisibility(CEntity *pEntity, CBaseModelInfo *pModelInfo,
+                                                                   CEntity *pLod, float baseLodDist, float lodDist,
+                                                                   float boundRadius, float distSq, float &inOutDist,
+                                                                   bool &inOutHasDist, bool doStream, int screenHint)
+{
+    const bool bFlightFoliageActive = (gPortFlightFoliageFadeBlend > 0.0f || gPortFlightFoliageAltScale < 1.0f);
+    const bool bShortFoliage =
+        bFlightFoliageActive && PortIsShortRangeNonLodFoliageImpl(pEntity, pModelInfo, pLod, baseLodDist);
+    if (bShortFoliage && PortFlightFoliageShouldCull((int)(gPortFlightFoliageAltScale * (float)MI_ALPHA_OPAQUE)))
+    {
+        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+        return CRenderer::ENTITY_INVISIBLE;
+    }
+
+    RwObject *pRwObject = pModelInfo->GetRwObject();
+    float fadeDist = LOD_FADE_LENGTH;
+    if (pLod == NULL && baseLodDist > 150.0f)
+    {
+        float capped = baseLodDist * TheCamera.LODDistMultiplier;
+        if (capped > CRenderer::ms_fFarClipPlane)
+            capped = CMaths::Min(capped, CRenderer::ms_fFarClipPlane + boundRadius);
+        float lodDistUnscaled = CMaths::Min(baseLodDist, capped);
+        if (lodDistUnscaled > 150.0f)
+            fadeDist = (lodDistUnscaled * (1.0f / 15.0f)) + 10.0f;
+    }
+
+    if (CRenderer::ms_fFogDrawDist > 0.0f)
+    {
+        float fogDist = CRenderer::GetFogDrawDistance(pEntity, boundRadius);
+        if (lodDist < fogDist)
+            lodDist = fogDist;
+        if (pEntity->m_nFlags.bIsProcObject)
+            lodDist = CMaths::Min(lodDist, PROC_OBJECT_FADE_DIST);
+    }
+
+    if (bShortFoliage)
+        fadeDist = PortFlightFoliageFadeWidth(fadeDist, lodDist, gPortFlightFoliageFadeBlend);
+
+    const float innerLimit = lodDist + LOD_FADE_LENGTH - fadeDist;
+
+    if (pRwObject == NULL)
+    {
+        gNeededNow = PortDistLessThan(distSq, inOutDist, inOutHasDist, innerLimit);
+        if (pLod && pLod->GetNumLodChildren() > 1 && gNeededNow)
+        {
+            CRenderer::AddToLodRenderList(pEntity, PortEnsureDist(distSq, inOutDist, inOutHasDist));
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_ACCEPTED);
+            return CRenderer::ENTITY_STREAM_MODEL;
+        }
+    }
+    else if (PortDistLessThan(distSq, inOutDist, inOutHasDist, innerLimit))
+    {
+        if (pEntity->GetRwObject() == NULL)
+        {
+            pEntity->CreateRwObject();
+            if (gPortStaticCapturing && (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                gPortStaticCaptureDirty = true;
+            if (pEntity->GetRwObject() == NULL)
+                return CRenderer::ENTITY_INVISIBLE;
+        }
+        if (!pEntity->m_nFlags.bIsVisible)
+            return CRenderer::ENTITY_INVISIBLE;
+        bool bOnScreen;
+        if (screenHint == PORT_SCREEN_ON)
+        {
+            PortVisibilityOnScreen(true);
+            bOnScreen = true;
+        }
+        else if (screenHint == PORT_SCREEN_OFF)
+        {
+            bOnScreen = false;
+        }
+        else
+        {
+            bOnScreen = pEntity->GetIsOnScreen();
+        }
+        if (bOnScreen)
+        {
+            if (!pEntity->IsEntityOccluded())
+            {
+                if (bShortFoliage && gPortFlightFoliageAltScale < 1.0f)
+                {
+                    const int foliageAlpha = PortFlightFoliageAlpha(0.0f, lodDist, fadeDist,
+                                                                    gPortFlightFoliageAltScale, pModelInfo->GetAlpha());
+                    if (PortFlightFoliageShouldCull(foliageAlpha))
+                    {
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+                        return CRenderer::ENTITY_INVISIBLE;
+                    }
+                    pEntity->m_nFlags.bDistanceFade = true;
+                }
+                else if (pModelInfo->GetAlpha() != MI_ALPHA_OPAQUE)
+                    pEntity->m_nFlags.bDistanceFade = true;
+                else
+                    pEntity->m_nFlags.bDistanceFade = false;
+                if (pLod)
+                {
+                    if (pModelInfo->GetAlpha() == MI_ALPHA_OPAQUE)
+                        PortAddLodChildRendered(pLod);
+                    if (pLod->GetNumLodChildren() > 1)
+                    {
+                        CRenderer::AddToLodRenderList(pEntity, PortEnsureDist(distSq, inOutDist, inOutHasDist));
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_ACCEPTED);
+                        return CRenderer::ENTITY_INVISIBLE;
+                    }
+                }
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_ACCEPTED);
+                return CRenderer::ENTITY_VISIBLE;
+            }
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_OCCLUDED_REJECT);
+        }
+        else
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+        }
+        if (!pModelInfo->GetHasBeenPreRendered())
+        {
+            if (gPortStaticCapturing && pModelInfo->GetAlpha() != MI_ALPHA_OPAQUE &&
+                (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                gPortStaticCaptureDirty = true;
+            pModelInfo->SetAlpha(MI_ALPHA_OPAQUE);
+        }
+        pModelInfo->SetHasBeenPreRendered(false);
+        return CRenderer::ENTITY_OFFSCREEN;
+    }
+
+    if (pEntity->m_nFlags.bDontStream)
+    {
+        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+        return CRenderer::ENTITY_INVISIBLE;
+    }
+
+    if (pRwObject && PortDistLessThan(distSq, inOutDist, inOutHasDist, lodDist + LOD_FADE_LENGTH))
+    {
+        if (pEntity->GetRwObject() == NULL)
+        {
+            pEntity->CreateRwObject();
+            if (gPortStaticCapturing && (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                gPortStaticCaptureDirty = true;
+            if (pEntity->GetRwObject() == NULL)
+                return CRenderer::ENTITY_INVISIBLE;
+        }
+        if (!pEntity->m_nFlags.bIsVisible)
+            return CRenderer::ENTITY_INVISIBLE;
+        bool bOnScreen;
+        if (screenHint == PORT_SCREEN_ON)
+        {
+            PortVisibilityOnScreen(true);
+            bOnScreen = true;
+        }
+        else if (screenHint == PORT_SCREEN_OFF)
+        {
+            bOnScreen = false;
+        }
+        else
+        {
+            bOnScreen = pEntity->GetIsOnScreen();
+        }
+        if (bOnScreen)
+        {
+            if (!pEntity->IsEntityOccluded())
+            {
+                const float fadeDistVal = PortEnsureDist(distSq, inOutDist, inOutHasDist);
+                if (bShortFoliage)
+                {
+                    const int foliageAlpha = PortFlightFoliageAlpha(fadeDistVal, lodDist, fadeDist,
+                                                                    gPortFlightFoliageAltScale, pModelInfo->GetAlpha());
+                    if (PortFlightFoliageShouldCull(foliageAlpha))
+                    {
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+                        return CRenderer::ENTITY_INVISIBLE;
+                    }
+                }
+                pEntity->m_nFlags.bDistanceFade = true;
+                if (pLod && pLod->GetNumLodChildren() > 1)
+                {
+                    CRenderer::AddToLodRenderList(pEntity, fadeDistVal);
+                    PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_ACCEPTED);
+                    return CRenderer::ENTITY_INVISIBLE;
+                }
+                CRenderer::PortAddEntityToRenderList(pEntity, pModelInfo, fadeDistVal);
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_ACCEPTED);
+                return CRenderer::ENTITY_INVISIBLE;
+            }
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_OCCLUDED_REJECT);
+        }
+        else
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+        }
+        if (!pModelInfo->GetHasBeenPreRendered())
+        {
+            if (gPortStaticCapturing && pModelInfo->GetAlpha() != MI_ALPHA_OPAQUE &&
+                (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                gPortStaticCaptureDirty = true;
+            pModelInfo->SetAlpha(MI_ALPHA_OPAQUE);
+        }
+        pModelInfo->SetHasBeenPreRendered(false);
+        return CRenderer::ENTITY_INVISIBLE;
+    }
+
+    if (PortDistLessThan(distSq, inOutDist, inOutHasDist, lodDist + gPortVisFrameParams.streamMargin) && doStream &&
+        pEntity->m_nFlags.bIsVisible)
+    {
+        if (pRwObject != NULL && pEntity->GetRwObject() == NULL)
+        {
+            pEntity->CreateRwObject();
+            if (gPortStaticCapturing && (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                gPortStaticCaptureDirty = true;
+        }
+        return CRenderer::ENTITY_STREAM_MODEL;
+    }
+
+    PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+    return CRenderer::ENTITY_INVISIBLE;
+}
+#endif
 
 CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity, CBaseModelInfo *pModelInfo, float dist,
                                                                bool doStream)
@@ -1441,11 +2651,33 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
     if (!pEntity->m_nFlags.bTunnelTransition)
     {
         if (!ms_bRenderTunnels && pEntity->m_nFlags.bTunnel)
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
             return ENTITY_INVISIBLE;
+        }
         if (!ms_bRenderOutsideTunnels && !pEntity->m_nFlags.bTunnel)
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
             return ENTITY_INVISIBLE;
+        }
     }
 
+#ifdef PLATFORM_3DS
+    CEntity *pLod = pEntity->GetLod();
+    float baseLodDist = pModelInfo->GetLodDistanceUnscaled();
+    float lodDist = baseLodDist * TheCamera.LODDistMultiplier;
+    float boundRadius = 0.0f;
+    if (lodDist > ms_fFarClipPlane || ms_fFogDrawDist > 0.0f)
+        boundRadius = pModelInfo->GetColModel().GetBoundRadius();
+    if (lodDist > ms_fFarClipPlane)
+        lodDist = CMaths::Min(lodDist, ms_fFarClipPlane + boundRadius);
+    if (pLod == NULL && pEntity->m_nFlags.bIsBIGBuilding)
+        lodDist *= ms_lowLodDistScale;
+    float distCopy = dist;
+    bool hasDist = true;
+    return PortSetupMapEntityVisibility(pEntity, pModelInfo, pLod, baseLodDist, lodDist, boundRadius, dist * dist,
+                                        distCopy, hasDist, doStream, PORT_SCREEN_UNKNOWN);
+#else
     RwObject *pRwObject = pModelInfo->GetRwObject();
     CEntity *pLod = pEntity->GetLod();
     float fadeDist = LOD_FADE_LENGTH;
@@ -1467,9 +2699,6 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
 
     if (pRwObject == NULL)
     {
-#ifdef PLATFORM_3DS
-        gNeededNow = dist + fadeDist - LOD_FADE_LENGTH < lodDist;
-#endif
         if (pLod && pLod->GetNumLodChildren() > 1 && dist + fadeDist - LOD_FADE_LENGTH < lodDist)
         {
             AddToLodRenderList(pEntity, dist);
@@ -1486,11 +2715,7 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
         }
         if (!pEntity->m_nFlags.bIsVisible)
             return ENTITY_INVISIBLE;
-#ifdef PLATFORM_3DS
         if (pEntity->GetIsOnScreen() && !pEntity->IsEntityOccluded())
-#else
-        if (pEntity->GetIsOnScreen() && !pEntity->IsEntityOccluded())
-#endif
         {
             if (pModelInfo->GetAlpha() != MI_ALPHA_OPAQUE)
                 pEntity->m_nFlags.bDistanceFade = true;
@@ -1530,11 +2755,7 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
         }
         if (!pEntity->m_nFlags.bIsVisible)
             return ENTITY_INVISIBLE;
-#ifdef PLATFORM_3DS
         else if (pEntity->GetIsOnScreen() && !pEntity->IsEntityOccluded())
-#else
-        else if (pEntity->GetIsOnScreen() && !pEntity->IsEntityOccluded())
-#endif
         {
             pEntity->m_nFlags.bDistanceFade = true;
             if (pEntity->GetLod() && pEntity->GetLod()->GetNumLodChildren() > 1)
@@ -1554,12 +2775,7 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
         }
     }
 
-#ifdef PLATFORM_3DS
-    if (dist - (LOD_FADE_LENGTH + (LOD_FADE_LENGTH + 10.0f)) - gStreamLead < lodDist && doStream &&
-        pEntity->m_nFlags.bIsVisible)
-#else
     if (dist - (LOD_FADE_LENGTH + (LOD_FADE_LENGTH + 10.0f)) < lodDist && doStream && pEntity->m_nFlags.bIsVisible)
-#endif
     {
         if (pEntity->GetRwObject() == NULL)
             pEntity->CreateRwObject();
@@ -1567,6 +2783,7 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
     }
 
     return ENTITY_INVISIBLE;
+#endif
 }
 
 CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity, float &dist)
@@ -1582,9 +2799,15 @@ CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity, fl
     if (pEntity->GetIsTypeVehicle() && !pEntity->m_nFlags.bTunnelTransition)
     {
         if (!ms_bRenderTunnels && pEntity->m_nFlags.bTunnel)
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
             return ENTITY_INVISIBLE;
+        }
         if (!ms_bRenderOutsideTunnels && !pEntity->m_nFlags.bTunnel)
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
             return ENTITY_INVISIBLE;
+        }
     }
 
     if (pAtomicModelInfo == NULL)
@@ -1624,9 +2847,21 @@ CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity, fl
                 !(CMirrors::TypeOfMirror != CMirrors::MIRTYPE_NONE && pEntity->GetModelIndex() == 0))
                 return ENTITY_INVISIBLE;
             if (!pEntity->IsInCurrentArea() && pEntity->GetIsTypeVehicle())
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
                 return ENTITY_INVISIBLE;
-            if (!pEntity->GetIsOnScreen() || pEntity->IsEntityOccluded())
+            }
+            if (!pEntity->GetIsOnScreen())
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
                 return ENTITY_OFFSCREEN;
+            }
+            if (pEntity->IsEntityOccluded())
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_OCCLUDED_REJECT);
+                return ENTITY_OFFSCREEN;
+            }
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_ACCEPTED);
             if (pEntity->m_nFlags.bDrawLast)
             {
                 pEntity->m_nFlags.bDistanceFade = false;
@@ -1647,6 +2882,10 @@ CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity, fl
                 pEntity->DeleteRwObject();
                 return ENTITY_INVISIBLE;
             }
+#ifdef PLATFORM_3DS
+            if (gPortStaticCapturing && (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                gPortStaticCaptureDirty = true;
+#endif
             doStream = false;
         }
         else
@@ -1658,18 +2897,37 @@ CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity, fl
     else if (pEntity->m_nFlags.bDontStream)
     {
         if (pEntity->GetRwObject() == NULL)
+        {
+#ifdef PLATFORM_3DS
+            if (gPortStaticCapturing && (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                gPortStaticCaptureDirty = true;
+#endif
             return ENTITY_INVISIBLE;
+        }
         if (!pEntity->m_nFlags.bIsVisible &&
             !(CMirrors::TypeOfMirror != CMirrors::MIRTYPE_NONE && pEntity->GetModelIndex() == 0))
             return ENTITY_INVISIBLE;
-        if (!pEntity->GetIsOnScreen() || pEntity->IsEntityOccluded())
+        if (!pEntity->GetIsOnScreen())
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
             return ENTITY_OFFSCREEN;
+        }
+        if (pEntity->IsEntityOccluded())
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_OCCLUDED_REJECT);
+            return ENTITY_OFFSCREEN;
+        }
+        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_ACCEPTED);
         if (pEntity->m_nFlags.bDrawLast)
         {
+#ifdef PLATFORM_3DS
+            if (gPortStaticCapturing && (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                gPortStaticCaptureDirty = true;
+#endif
             if (CVisibilityPlugins::InsertEntityIntoSortedList(
                     pEntity, (pEntity->GetPosition() - ms_vecCameraPosition).Magnitude()))
             {
-#if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS)
                 gPortVisAdded++;
 #endif
             }
@@ -1680,14 +2938,23 @@ CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity, fl
     }
 
     if (!pEntity->IsInCurrentArea())
+    {
+        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
         return ENTITY_INVISIBLE;
+    }
 
     if (!pEntity->m_nFlags.bTunnelTransition)
     {
         if (!ms_bRenderTunnels && pEntity->m_nFlags.bTunnel)
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
             return ENTITY_INVISIBLE;
+        }
         if (!ms_bRenderOutsideTunnels && !pEntity->m_nFlags.bTunnel)
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
             return ENTITY_INVISIBLE;
+        }
     }
 
     CVector distV;
@@ -1698,9 +2965,14 @@ CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity, fl
         distV = pEntity->GetPosition();
     distV -= ms_vecCameraPosition;
 
-    float maxLodDist = pModelInfo->GetLodDistance();
+    float baseLodDist = pModelInfo->GetLodDistanceUnscaled();
+    float rawLodDist = baseLodDist * TheCamera.LODDistMultiplier;
+    float boundRadius = 0.0f;
+    if (rawLodDist > ms_fFarClipPlane || ms_fFogDrawDist > 0.0f)
+        boundRadius = pModelInfo->GetColModel().GetBoundRadius();
+    float maxLodDist = rawLodDist;
     if (maxLodDist > ms_fFarClipPlane)
-        maxLodDist = CMaths::Min(maxLodDist, ms_fFarClipPlane + pModelInfo->GetColModel().GetBoundRadius());
+        maxLodDist = CMaths::Min(maxLodDist, ms_fFarClipPlane + boundRadius);
     if (pLod == NULL && pEntity->m_nFlags.bIsBIGBuilding)
         maxLodDist *= ms_lowLodDistScale;
     float maxDist = maxLodDist;
@@ -1721,20 +2993,62 @@ CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity, fl
     }
     float distSq = distV.MagnitudeSqr();
     if (maxDist <= 0.0f || distSq >= (maxDist + 0.01f) * (maxDist + 0.01f))
+    {
+        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
         return ENTITY_INVISIBLE;
+    }
 
+#ifdef PLATFORM_3DS
+    const bool bOnScreen = pEntity->GetIsOnScreen();
+    if (!bOnScreen)
+    {
+        if (pModelInfo->GetRwObject() == NULL && !(pLod && pLod->GetNumLodChildren() > 1))
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+            return ENTITY_INVISIBLE;
+        }
+        if (pModelInfo->GetRwObject() != NULL && pEntity->GetRwObject() != NULL &&
+            pModelInfo->GetAlpha() == MI_ALPHA_OPAQUE && !pModelInfo->GetHasBeenPreRendered() &&
+            !pEntity->m_nFlags.bHasPreRenderEffects && !CGlass::IsObjectGlass(pEntity))
+        {
+            float fadeRange = maxLodDist + LOD_FADE_LENGTH;
+            if (distSq < fadeRange * fadeRange)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                return ENTITY_OFFSCREEN;
+            }
+        }
+    }
+
+    bool hasDist = false;
+    if (distSq > ms_fSectorScanDist * ms_fSectorScanDist && ms_fSectorScanDist < rawLodDist)
+    {
+        dist = CMaths::Sqrt(distSq);
+        hasDist = true;
+        if (rawLodDist + LOD_FADE_LENGTH > dist)
+            dist += rawLodDist - ms_fSectorScanDist;
+    }
+
+    VisibilityState rt = PortSetupMapEntityVisibility(pEntity, pModelInfo, pLod, baseLodDist, maxLodDist, boundRadius,
+                                                      distSq, dist, hasDist, doStream,
+                                                      bOnScreen ? PORT_SCREEN_ON : PORT_SCREEN_OFF);
+    if (rt == ENTITY_STREAM_MODEL ||
+        (rt == ENTITY_VISIBLE && (pEntity->m_nFlags.bDistanceFade || pEntity->m_nFlags.bDrawLast)))
+        PortEnsureDist(distSq, dist, hasDist);
+    return rt;
+#else
     dist = CMaths::Sqrt(distSq);
 
     // An entity whose draw range goes past the near scan's edge fades out at the edge instead of being cut off there.
     // PC's edge is 300 m; #5729: the scan's own reach, ms_fSectorScanDist, which is 300 m up to a Draw Distance of 1.8
     if (dist > ms_fSectorScanDist)
     {
-        float lodDist = pModelInfo->GetLodDistance();
-        if (ms_fSectorScanDist < lodDist && lodDist + LOD_FADE_LENGTH > dist)
-            dist += lodDist - ms_fSectorScanDist;
+        if (ms_fSectorScanDist < rawLodDist && rawLodDist + LOD_FADE_LENGTH > dist)
+            dist += rawLodDist - ms_fSectorScanDist;
     }
 
     return SetupMapEntityVisibility(pEntity, pModelInfo, dist, doStream);
+#endif
 }
 
 CRenderer::VisibilityState CRenderer::SetupBigBuildingVisibility(CEntity *pEntity, float &dist)
@@ -1744,7 +3058,10 @@ CRenderer::VisibilityState CRenderer::SetupBigBuildingVisibility(CEntity *pEntit
     bool doStream = true;
 
     if (!pEntity->IsInCurrentArea())
+    {
+        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
         return ENTITY_INVISIBLE;
+    }
 
     if (pModelInfo->GetModelType() == MI_TYPE_TIME)
     {
@@ -1757,6 +3074,10 @@ CRenderer::VisibilityState CRenderer::SetupBigBuildingVisibility(CEntity *pEntit
                 pEntity->DeleteRwObject();
                 return ENTITY_INVISIBLE;
             }
+#ifdef PLATFORM_3DS
+            if (gPortStaticCapturing && (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                gPortStaticCaptureDirty = true;
+#endif
             doStream = false;
         }
         else
@@ -1767,9 +3088,18 @@ CRenderer::VisibilityState CRenderer::SetupBigBuildingVisibility(CEntity *pEntit
     }
     else if (pModelInfo->GetModelType() == MI_TYPE_VEHICLE)
     {
-        if (pEntity->IsVisible() && !pEntity->IsEntityOccluded())
-            return ENTITY_VISIBLE;
-        return ENTITY_INVISIBLE;
+        if (!pEntity->IsVisible())
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+            return ENTITY_INVISIBLE;
+        }
+        if (pEntity->IsEntityOccluded())
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_OCCLUDED_REJECT);
+            return ENTITY_INVISIBLE;
+        }
+        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_ACCEPTED);
+        return ENTITY_VISIBLE;
     }
 
     CEntity *pLod = pEntity->GetLod();
@@ -1779,30 +3109,62 @@ CRenderer::VisibilityState CRenderer::SetupBigBuildingVisibility(CEntity *pEntit
         distV -= ms_vecCameraPosition;
         dist = distV.Magnitude();
         if (pLod)
+        {
+#ifdef PLATFORM_3DS
+            PortAddLodChildRendered(pLod);
+#else
             pLod->AddLodChildRendered();
+#endif
+        }
         if (pEntity->GetNumLodChildren() > 1)
             AddToLodRenderList(pEntity, dist);
         else
+        {
+#ifdef PLATFORM_3DS
+            PortResetLodRenderedCounter(pEntity);
+#else
             pEntity->ResetLodRenderedCounter();
+#endif
+        }
+#ifdef PLATFORM_3DS
+        if (pModelInfo->GetRwObject() != NULL && pEntity->GetRwObject() == NULL)
+        {
+            pEntity->CreateRwObject();
+            if (gPortStaticCapturing && (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                gPortStaticCaptureDirty = true;
+        }
+#else
         if (pEntity->GetRwObject() == NULL)
             pEntity->CreateRwObject();
+#endif
         return ENTITY_STREAM_MODEL;
     }
 
     if (!pEntity->m_nFlags.bTunnelTransition)
     {
         if (!ms_bRenderTunnels && pEntity->m_nFlags.bTunnel)
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
             return ENTITY_INVISIBLE;
+        }
         if (!ms_bRenderOutsideTunnels && !pEntity->m_nFlags.bTunnel)
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
             return ENTITY_INVISIBLE;
+        }
     }
 
     CVector distV = pLod ? pLod->GetPosition() : pEntity->GetPosition();
     distV -= ms_vecCameraPosition;
 
-    float maxLodDist = pModelInfo->GetLodDistance();
+    float baseLodDist = pModelInfo->GetLodDistanceUnscaled();
+    float rawLodDist = baseLodDist * TheCamera.LODDistMultiplier;
+    float boundRadius = 0.0f;
+    if (rawLodDist > ms_fFarClipPlane || ms_fFogDrawDist > 0.0f)
+        boundRadius = pModelInfo->GetColModel().GetBoundRadius();
+    float maxLodDist = rawLodDist;
     if (maxLodDist > ms_fFarClipPlane)
-        maxLodDist = CMaths::Min(maxLodDist, ms_fFarClipPlane + pModelInfo->GetColModel().GetBoundRadius());
+        maxLodDist = CMaths::Min(maxLodDist, ms_fFarClipPlane + boundRadius);
     if (pLod == NULL && pEntity->m_nFlags.bIsBIGBuilding)
         maxLodDist *= ms_lowLodDistScale;
     float maxDist = maxLodDist;
@@ -1823,8 +3185,51 @@ CRenderer::VisibilityState CRenderer::SetupBigBuildingVisibility(CEntity *pEntit
     }
     float distSq = distV.MagnitudeSqr();
     if (maxDist <= 0.0f || distSq >= (maxDist + 0.01f) * (maxDist + 0.01f))
+    {
+        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
         return ENTITY_INVISIBLE;
+    }
 
+#ifdef PLATFORM_3DS
+    const bool bOnScreen = pEntity->GetIsOnScreen();
+    if (!bOnScreen)
+    {
+        if (pModelInfo->GetRwObject() == NULL && !(pLod && pLod->GetNumLodChildren() > 1))
+        {
+            if (pEntity->m_nFlags.bDontStream || !doStream || !pEntity->m_nFlags.bIsVisible)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                return ENTITY_INVISIBLE;
+            }
+        }
+        else if (pModelInfo->GetRwObject() != NULL && pEntity->GetRwObject() != NULL &&
+                 pModelInfo->GetAlpha() == MI_ALPHA_OPAQUE && !pModelInfo->GetHasBeenPreRendered())
+        {
+            float fadeRange = maxLodDist + LOD_FADE_LENGTH;
+            if (distSq < fadeRange * fadeRange)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                return ENTITY_OFFSCREEN;
+            }
+        }
+    }
+
+    bool hasDist = false;
+    VisibilityState rt = PortSetupMapEntityVisibility(pEntity, pModelInfo, pLod, baseLodDist, maxLodDist, boundRadius,
+                                                      distSq, dist, hasDist, doStream,
+                                                      bOnScreen ? PORT_SCREEN_ON : PORT_SCREEN_OFF);
+    if (rt == ENTITY_VISIBLE && pEntity->GetNumLodChildren() > 1)
+    {
+        if (pLod && pModelInfo->GetAlpha() == MI_ALPHA_OPAQUE)
+            PortAddLodChildRendered(pLod);
+        AddToLodRenderList(pEntity, PortEnsureDist(distSq, dist, hasDist));
+        return ENTITY_INVISIBLE;
+    }
+    if (rt == ENTITY_STREAM_MODEL ||
+        (rt == ENTITY_VISIBLE && (pEntity->m_nFlags.bDistanceFade || pEntity->m_nFlags.bDrawLast)))
+        PortEnsureDist(distSq, dist, hasDist);
+    return rt;
+#else
     dist = CMaths::Sqrt(distSq);
 
     VisibilityState rt = SetupMapEntityVisibility(pEntity, pModelInfo, dist, doStream);
@@ -1836,6 +3241,7 @@ CRenderer::VisibilityState CRenderer::SetupBigBuildingVisibility(CEntity *pEntit
         return ENTITY_INVISIBLE;
     }
     return rt;
+#endif
 }
 
 // libGTASA inlines this everywhere; its abstract DIE is flat, pSector declared first (1973) and pRSector next (1974),
@@ -2006,6 +3412,1111 @@ static bool GetSkyStreaming()
     return ChosenSkyStreaming != 0;
 }
 
+#ifdef PLATFORM_3DS
+struct PortVisPass
+{
+    uint16_t ei;
+    uint8_t origIdx;
+    uint8_t fastRes;
+    float lodDist;
+    float distSq;
+};
+
+struct PortRendererAccess : public CRenderer
+{
+    static inline void RecordOffscreenFx(CEntity *pEntity, float distLimit)
+    {
+        const float diffX = ms_vecCameraPosition.x - pEntity->GetPosition().x;
+        if (diffX > -distLimit && diffX < distLimit)
+        {
+            const float diffY = ms_vecCameraPosition.y - pEntity->GetPosition().y;
+            if (diffY > -distLimit && diffY < distLimit)
+            {
+                if (ms_nNoOfInVisibleEntities < MAX_INVISIBLE_ENTITY_PTRS - 1)
+                {
+                    ms_aInVisibleEntityPtrs[ms_nNoOfInVisibleEntities++] = pEntity;
+                    PortRecordStaticOffscreenFx(pEntity);
+                }
+                else if (gPortStaticCapturing && (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                {
+                    gPortStaticCaptureDirty = true;
+                }
+            }
+        }
+    }
+
+    static void HandleNearCachedHit(const PortVisHot &h, const PortVisMeta &m, PortVisFastResult fastRes,
+                                    float cachedLodDist, float cachedDistSq, bool bPrioritySector,
+                                    bool bRequestOnScreen, UInt16 nScanCode)
+    {
+        CEntity *pEntity = (CEntity *)m.entity;
+        const uint16_t flags = m.Flags();
+        if (!(flags & PORT_VIS_FLAG_SINGLE_SECTOR))
+        {
+            if (gPortVisSeenEntity.Contains(pEntity))
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
+                return;
+            }
+            if (pEntity->GetScanCode() == nScanCode)
+            {
+                gPortVisSeenEntity.Insert(pEntity);
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
+                return;
+            }
+            pEntity->SetScanCode(nScanCode);
+            gPortVisSeenEntity.Insert(pEntity);
+        }
+
+        if (fastRes == PORT_VIS_FAST_TIME_OUT_OF_RANGE)
+        {
+            if (pEntity->GetRwObject() != NULL)
+            {
+                pEntity->DeleteRwObject();
+                if (gPortStaticCapturing)
+                    gPortStaticCaptureDirty = true;
+            }
+            return;
+        }
+
+        pEntity->m_nFlags.bOffscreen = false;
+        CEntity::PortSeedBoundSphere(pEntity, CVector(h.cx, h.cy, h.cz), h.r);
+        PortVisibilityTest(true);
+        PORT_VIS_DECISION(PORT_UPDATE_COUNT_VIS_DECISIONS);
+
+        const bool bKnownOnScreen = (fastRes == PORT_VIS_FAST_PASS_ON_SCREEN);
+        CBaseModelInfo *pModelInfo = (CBaseModelInfo *)m.modelInfo;
+        float distance = 0.0f;
+        bool hasDist = false;
+        VisibilityState visState;
+
+        if (bKnownOnScreen)
+        {
+            PORT_VIS_PART(PORT_UPDATE_VIS_DECIDE, {
+                gNeededNow = false;
+                if (cachedDistSq > ms_fSectorScanDist * ms_fSectorScanDist)
+                {
+                    const float rawLodDist = h.baseLodDist * gPortVisFrameParams.lodDistMult;
+                    if (ms_fSectorScanDist < rawLodDist)
+                    {
+                        distance = CMaths::Sqrt(cachedDistSq);
+                        hasDist = true;
+                        if (rawLodDist + LOD_FADE_LENGTH > distance)
+                            distance += rawLodDist - ms_fSectorScanDist;
+                    }
+                }
+                visState = PortSetupMapEntityVisibility(pEntity, pModelInfo, (CEntity *)m.lod, h.baseLodDist,
+                                                        cachedLodDist, h.r, cachedDistSq, distance, hasDist, true,
+                                                        PORT_SCREEN_ON);
+            });
+        }
+        else
+        {
+            hasDist = true;
+            PORT_VIS_PART(PORT_UPDATE_VIS_DECIDE, visState = SetupEntityVisibility(pEntity, distance));
+        }
+        PortVisibilityTest(false);
+
+        switch (visState)
+        {
+        case ENTITY_STREAM_MODEL:
+            if (!gPortVisFrameParams.streamingDisabled && (bKnownOnScreen || pEntity->GetIsOnScreen()) &&
+                bRequestOnScreen)
+            {
+                bool bPriorityEntity = false;
+                bool bSetPriority = false;
+                bool bNeededNowHit = false;
+                const bool bLoaded = CStreaming::HasModelLoaded(pEntity->GetModelIndex());
+                if (bLoaded)
+                {
+                    bPriorityEntity = bPrioritySector;
+                }
+                else if (bPrioritySector || gNeededNow)
+                {
+                    if (!pEntity->IsEntityOccluded())
+                    {
+                        if (bPrioritySector)
+                        {
+                            bPriorityEntity = true;
+                            bSetPriority = true;
+                            m_loadingPriority = true;
+                        }
+                        if (gNeededNow)
+                        {
+                            bNeededNowHit = true;
+                            PortStreamMissingInView();
+                        }
+                    }
+                }
+                const float reqDist = PortEnsureDist(cachedDistSq, distance, hasDist);
+                const bool bWasUnloaded = (!bLoaded || pModelInfo->GetRwObject() == NULL);
+                const uint8_t sflags = (uint8_t)((bWasUnloaded ? PORT_STATIC_STREAM_WAS_UNLOADED : 0u) |
+                                                 (bSetPriority ? PORT_STATIC_STREAM_SET_PRIORITY : 0u) |
+                                                 (bNeededNowHit ? PORT_STATIC_STREAM_NEEDED_NOW : 0u) |
+                                                 (bPriorityEntity ? PORT_STATIC_STREAM_PRIORITY_ENTITY : 0u));
+                PortRecordStaticStream(pEntity, pModelInfo, reqDist, sflags);
+                if (bPriorityEntity || !m_loadingPriority || CStreaming::GetNumberModelsRequested() < 1)
+                    PORT_VIS_PART(PORT_UPDATE_VIS_REQUEST,
+                                  CStreaming::RequestModelInView(pEntity->GetModelIndex(), reqDist));
+            }
+            break;
+        case ENTITY_VISIBLE:
+            if (pEntity->m_nFlags.bDistanceFade || pEntity->m_nFlags.bDrawLast)
+                PortEnsureDist(cachedDistSq, distance, hasDist);
+            PortAddEntityToRenderList(pEntity, pModelInfo, distance);
+            break;
+        case ENTITY_OFFSCREEN:
+            pEntity->m_nFlags.bOffscreen = true;
+            if (pEntity->m_nFlags.bHasPreRenderEffects)
+                RecordOffscreenFx(pEntity, 30.0f);
+            break;
+        default:
+            break;
+        }
+        PORT_VIS_DECISION_END();
+        CEntity::PortDecisionEnd();
+    }
+
+    static void ScanCachedNearList(const PortVisSectorSlot *pSlot, const PortVisHot *pHot, const PortVisMeta *pMeta,
+                                   const uint8_t *pOrigIdx, bool bPrioritySector, bool bRequestOnScreen,
+                                   UInt16 nScanCode, unsigned &nodes)
+    {
+        if (pSlot == NULL)
+            return;
+        const uint16_t count = pSlot->count;
+        const uint16_t normalCount = pSlot->normalCount;
+        nodes += count;
+
+        if (normalCount == count)
+        {
+            if (gPortVisFrameParams.currArea != 0 || !gPortVisFrameParams.renderOutsideTunnels)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
+                return;
+            }
+            if (PortVisNormalPartitionOutOfRange(*pSlot, gPortVisFrameParams, false))
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+                return;
+            }
+            if (!gPortFrameFrustum(pSlot->cx, pSlot->cy, pSlot->cz, pSlot->r))
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                return;
+            }
+            for (uint16_t ei = 0; ei < normalCount; ei++)
+            {
+                if (ei + 2 < normalCount)
+                    __builtin_prefetch(&pHot[ei + 2], 0, 0);
+                float cachedLodDist = 0.0f;
+                float cachedDistSq = 0.0f;
+                const PortVisFastResult fastRes =
+                    PortVisScreenNearHot(pHot[ei], gPortVisFrameParams, gPortFrameFrustum, cachedLodDist, cachedDistSq);
+                if (fastRes == PORT_VIS_FAST_REJECT_DIST)
+                {
+                    PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+                    continue;
+                }
+                if (fastRes == PORT_VIS_FAST_REJECT_FRUSTUM)
+                {
+                    PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                    continue;
+                }
+                HandleNearCachedHit(pHot[ei], pMeta[ei], fastRes, cachedLodDist, cachedDistSq, bPrioritySector,
+                                    bRequestOnScreen, nScanCode);
+            }
+            return;
+        }
+
+        PortVisPass hotPass[PORT_VIS_MAX_PARTITION_COUNT];
+        uint16_t hotPassCount = 0;
+        if (normalCount > 0)
+        {
+            if (gPortVisFrameParams.currArea != 0 || !gPortVisFrameParams.renderOutsideTunnels)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
+            }
+            else if (PortVisNormalPartitionOutOfRange(*pSlot, gPortVisFrameParams, false))
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+            }
+            else if (!gPortFrameFrustum(pSlot->cx, pSlot->cy, pSlot->cz, pSlot->r))
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+            }
+            else
+            {
+                for (uint16_t ei = 0; ei < normalCount; ei++)
+                {
+                    if (ei + 2 < normalCount)
+                        __builtin_prefetch(&pHot[ei + 2], 0, 0);
+                    float cachedLodDist = 0.0f;
+                    float cachedDistSq = 0.0f;
+                    const PortVisFastResult fastRes = PortVisScreenNearHot(
+                        pHot[ei], gPortVisFrameParams, gPortFrameFrustum, cachedLodDist, cachedDistSq);
+                    if (fastRes == PORT_VIS_FAST_REJECT_DIST)
+                    {
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+                        continue;
+                    }
+                    if (fastRes == PORT_VIS_FAST_REJECT_FRUSTUM)
+                    {
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                        continue;
+                    }
+                    PortVisPass &dst = hotPass[hotPassCount++];
+                    dst.ei = ei;
+                    dst.origIdx = pOrigIdx[ei];
+                    dst.fastRes = (uint8_t)fastRes;
+                    dst.lodDist = cachedLodDist;
+                    dst.distSq = cachedDistSq;
+                }
+            }
+        }
+
+        uint16_t hi = 0;
+        for (uint16_t si = normalCount; si < count; si++)
+        {
+            if (si + 2 < count)
+            {
+                __builtin_prefetch(&pHot[si + 2], 0, 0);
+                __builtin_prefetch(&pMeta[si + 2], 0, 0);
+            }
+            const PortVisMeta &m = pMeta[si];
+            if (!(m.Flags() & PORT_VIS_FLAG_SINGLE_SECTOR) && gPortVisSeenEntity.Contains(m.entity))
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
+                continue;
+            }
+            float cachedLodDist = 0.0f;
+            float cachedDistSq = 0.0f;
+            const PortVisFastResult fastRes =
+                PortVisScreenNearEntry(pHot[si], m, gPortVisFrameParams, gPortFrameFrustum, cachedLodDist,
+                                       cachedDistSq);
+            if (fastRes == PORT_VIS_FAST_REJECT_AREA_TUNNEL)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
+                continue;
+            }
+            if (fastRes == PORT_VIS_FAST_REJECT_DIST)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+                continue;
+            }
+            if (fastRes == PORT_VIS_FAST_REJECT_FRUSTUM)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                continue;
+            }
+            if (hi < hotPassCount)
+            {
+                const uint8_t slowOrig = pOrigIdx[si];
+                while (hi < hotPassCount && hotPass[hi].origIdx < slowOrig)
+                {
+                    const PortVisPass &hp = hotPass[hi++];
+                    HandleNearCachedHit(pHot[hp.ei], pMeta[hp.ei], (PortVisFastResult)hp.fastRes, hp.lodDist, hp.distSq,
+                                        bPrioritySector, bRequestOnScreen, nScanCode);
+                }
+            }
+            HandleNearCachedHit(pHot[si], m, fastRes, cachedLodDist, cachedDistSq, bPrioritySector, bRequestOnScreen,
+                                nScanCode);
+        }
+
+        while (hi < hotPassCount)
+        {
+            const PortVisPass &hp = hotPass[hi++];
+            HandleNearCachedHit(pHot[hp.ei], pMeta[hp.ei], (PortVisFastResult)hp.fastRes, hp.lodDist, hp.distSq,
+                                bPrioritySector, bRequestOnScreen, nScanCode);
+        }
+    }
+
+    static void ScanDynamicObjectList(CPtrList &list, bool bPrioritySector, bool bRequestOnScreen, UInt16 nScanCode,
+                                      unsigned &nodes)
+    {
+        CPtrNode *pNode = list.GetHeadPtr();
+        while (pNode)
+        {
+            CEntity *pEntity = (CEntity *)pNode->GetPtr();
+            pNode = pNode->GetNextPtr();
+            nodes++;
+
+            if (pEntity->GetScanCode() == nScanCode)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
+                continue;
+            }
+            pEntity->SetScanCode(nScanCode);
+            pEntity->m_nFlags.bOffscreen = false;
+
+            float distance = 0.0f;
+            VisibilityState visState;
+            CEntity::PortDecisionBegin();
+            PortVisibilityTest(true);
+            PORT_VIS_DECISION(PORT_UPDATE_COUNT_VIS_DECISIONS);
+            PORT_VIS_PART(PORT_UPDATE_VIS_DECIDE, visState = SetupEntityVisibility(pEntity, distance));
+            PortVisibilityTest(false);
+
+            switch (visState)
+            {
+            case ENTITY_STREAM_MODEL:
+                if (!gPortVisFrameParams.streamingDisabled && pEntity->GetIsOnScreen() && bRequestOnScreen)
+                {
+                    bool bPriorityEntity = false;
+                    if (CStreaming::HasModelLoaded(pEntity->GetModelIndex()))
+                        bPriorityEntity = bPrioritySector;
+                    else if (bPrioritySector || gNeededNow)
+                    {
+                        if (!pEntity->IsEntityOccluded())
+                        {
+                            if (bPrioritySector)
+                            {
+                                bPriorityEntity = true;
+                                m_loadingPriority = true;
+                            }
+                            if (gNeededNow)
+                                PortStreamMissingInView();
+                        }
+                    }
+                    if (bPriorityEntity || !m_loadingPriority || CStreaming::GetNumberModelsRequested() < 1)
+                        PORT_VIS_PART(PORT_UPDATE_VIS_REQUEST,
+                                      CStreaming::RequestModelInView(pEntity->GetModelIndex(), distance));
+                }
+                break;
+            case ENTITY_VISIBLE:
+                AddEntityToRenderList(pEntity, distance);
+                break;
+            case ENTITY_INVISIBLE:
+                if (!CGlass::IsObjectGlass(pEntity))
+                    break;
+            case ENTITY_OFFSCREEN:
+                pEntity->m_nFlags.bOffscreen = true;
+                if (pEntity->m_nFlags.bHasPreRenderEffects)
+                    RecordOffscreenFx(pEntity, 30.0f);
+                break;
+            }
+            PORT_VIS_DECISION_END();
+            CEntity::PortDecisionEnd();
+        }
+    }
+
+    // Inline vehicle visibility path skipping redundant CModelInfo lookup and virtual calls.
+    static void ScanDynamicVehicleList(CPtrList &list, UInt16 nScanCode, unsigned &nodes)
+    {
+        CPtrNode *pNode = list.GetHeadPtr();
+        while (pNode)
+        {
+            CEntity *pEntity = (CEntity *)pNode->GetPtr();
+            pNode = pNode->GetNextPtr();
+            nodes++;
+
+            if (pEntity->GetScanCode() == nScanCode)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
+                continue;
+            }
+            pEntity->SetScanCode(nScanCode);
+            pEntity->m_nFlags.bOffscreen = false;
+
+            CEntity::PortDecisionBegin();
+            PortVisibilityTest(true);
+            PORT_VIS_DECISION(PORT_UPDATE_COUNT_VIS_DECISIONS);
+
+            VisibilityState visState = ENTITY_INVISIBLE;
+            PORT_VIS_PART(PORT_UPDATE_VIS_DECIDE, {
+                bool bTunnelReject = false;
+                if (!pEntity->m_nFlags.bTunnelTransition)
+                {
+                    if ((!ms_bRenderTunnels && pEntity->m_nFlags.bTunnel) ||
+                        (!ms_bRenderOutsideTunnels && !pEntity->m_nFlags.bTunnel))
+                    {
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
+                        bTunnelReject = true;
+                    }
+                }
+                if (!bTunnelReject)
+                {
+                    bool bFirstPersonSkip = false;
+                    if (gbFirstPersonRunThisFrame && CReplay::Mode != REPLAY_MODE_PLAYBACK &&
+                        FindPlayerVehicle() == pEntity)
+                    {
+                        const int32 lastCam = TheCamera.Cams[TheCamera.ActiveCam].DirectionWasLooking;
+                        if (FindPlayerVehicle()->GetBaseVehicleType() != VEHICLE_TYPE_BIKE ||
+                            !((CBike *)FindPlayerVehicle())->m_nBikeFlags.bWheelieForCamera)
+                        {
+                            if (lastCam == LOOKING_FORWARD || pEntity->GetModelIndex() == MODEL_RHINO ||
+                                pEntity->GetModelIndex() == MODEL_COACH || TheCamera.m_bInATunnelAndABigVehicle ||
+                                (lastCam == LOOKING_BEHIND &&
+                                 (((CVehicle *)pEntity)->pHandling->mFlags & MF_NO_1STPERSON_LOOKBEHIND)))
+                            {
+                                visState = ENTITY_OFFSCREEN;
+                                bFirstPersonSkip = true;
+                            }
+                            else if (lastCam != LOOKING_BEHIND ||
+                                     ((CVehicle *)pEntity)->GetBaseVehicleType() != VEHICLE_TYPE_BOAT ||
+                                     pEntity->GetModelIndex() == MODEL_REEFER ||
+                                     pEntity->GetModelIndex() == MODEL_TROPIC ||
+                                     pEntity->GetModelIndex() == MODEL_PREDATOR ||
+                                     pEntity->GetModelIndex() == MODEL_SKIMMER)
+                            {
+                                m_pFirstPersonVehicle = pEntity;
+                                visState = ENTITY_OFFSCREEN;
+                                bFirstPersonSkip = true;
+                            }
+                        }
+                    }
+
+                    if (!bFirstPersonSkip && pEntity->GetRwObject() != NULL && pEntity->m_nFlags.bIsVisible)
+                    {
+                        if (!pEntity->IsInCurrentArea())
+                        {
+                            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
+                        }
+                        else if (!pEntity->GetIsOnScreen())
+                        {
+                            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                            visState = ENTITY_OFFSCREEN;
+                        }
+                        else if (pEntity->IsEntityOccluded())
+                        {
+                            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_OCCLUDED_REJECT);
+                            visState = ENTITY_OFFSCREEN;
+                        }
+                        else
+                        {
+                            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_ACCEPTED);
+                            if (pEntity->m_nFlags.bDrawLast)
+                            {
+                                pEntity->m_nFlags.bDistanceFade = false;
+                                AddEntityToRenderList(pEntity,
+                                                      (pEntity->GetPosition() - ms_vecCameraPosition).Magnitude());
+                            }
+                            else
+                            {
+                                visState = ENTITY_VISIBLE;
+                            }
+                        }
+                    }
+                }
+            });
+            PortVisibilityTest(false);
+
+            if (visState == ENTITY_VISIBLE)
+            {
+                const float dist = pEntity->m_nFlags.bDistanceFade
+                                       ? (pEntity->GetPosition() - ms_vecCameraPosition).Magnitude()
+                                       : 0.0f;
+                AddEntityToRenderList(pEntity, dist);
+            }
+            else if (visState == ENTITY_OFFSCREEN)
+            {
+                pEntity->m_nFlags.bOffscreen = true;
+                if (pEntity->m_nFlags.bHasPreRenderEffects)
+                {
+                    const float distLimit = ((CVehicle *)pEntity)->m_nVehicleFlags.bAlwaysSkidMarks ? 200.0f : 30.0f;
+                    RecordOffscreenFx(pEntity, distLimit);
+                }
+            }
+            PORT_VIS_DECISION_END();
+            CEntity::PortDecisionEnd();
+        }
+    }
+
+    // Inline ped visibility path skipping redundant CModelInfo lookup and virtual calls.
+    static void ScanDynamicPedList(CPtrList &list, UInt16 nScanCode, unsigned &nodes)
+    {
+        CPtrNode *pNode = list.GetHeadPtr();
+        while (pNode)
+        {
+            CEntity *pEntity = (CEntity *)pNode->GetPtr();
+            pNode = pNode->GetNextPtr();
+            nodes++;
+
+            if (pEntity->GetScanCode() == nScanCode)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
+                continue;
+            }
+            pEntity->SetScanCode(nScanCode);
+            pEntity->m_nFlags.bOffscreen = false;
+
+            CEntity::PortDecisionBegin();
+            PortVisibilityTest(true);
+            PORT_VIS_DECISION(PORT_UPDATE_COUNT_VIS_DECISIONS);
+
+            VisibilityState visState = ENTITY_INVISIBLE;
+            PORT_VIS_PART(PORT_UPDATE_VIS_DECIDE, {
+                if (pEntity->GetRwObject() != NULL &&
+                    (pEntity->m_nFlags.bIsVisible ||
+                     (CMirrors::TypeOfMirror != CMirrors::MIRTYPE_NONE && pEntity->GetModelIndex() == 0)))
+                {
+                    if (!pEntity->GetIsOnScreen())
+                    {
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                        visState = ENTITY_OFFSCREEN;
+                    }
+                    else if (pEntity->IsEntityOccluded())
+                    {
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_OCCLUDED_REJECT);
+                        visState = ENTITY_OFFSCREEN;
+                    }
+                    else
+                    {
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_ACCEPTED);
+                        if (pEntity->m_nFlags.bDrawLast)
+                        {
+                            pEntity->m_nFlags.bDistanceFade = false;
+                            AddEntityToRenderList(pEntity, (pEntity->GetPosition() - ms_vecCameraPosition).Magnitude());
+                        }
+                        else
+                        {
+                            visState = ENTITY_VISIBLE;
+                        }
+                    }
+                }
+            });
+            PortVisibilityTest(false);
+
+            if (visState == ENTITY_VISIBLE)
+            {
+                const float dist = pEntity->m_nFlags.bDistanceFade
+                                       ? (pEntity->GetPosition() - ms_vecCameraPosition).Magnitude()
+                                       : 0.0f;
+                AddEntityToRenderList(pEntity, dist);
+            }
+            else if (visState == ENTITY_OFFSCREEN)
+            {
+                pEntity->m_nFlags.bOffscreen = true;
+                if (pEntity->m_nFlags.bHasPreRenderEffects)
+                    RecordOffscreenFx(pEntity, 30.0f);
+            }
+            PORT_VIS_DECISION_END();
+            CEntity::PortDecisionEnd();
+        }
+    }
+
+    static bool TryReplayStaticView(const PortStaticViewKey &nowKey)
+    {
+        if (!gPortStaticView.valid || !COcclusion::PortOcclusionSameViewAndNear() ||
+            memcmp(&gPortStaticView.key, &nowKey, sizeof(PortStaticViewKey)) != 0)
+            return false;
+
+        for (uint16_t k = 0; k < gPortStaticView.visibleCount; k++)
+        {
+            const PortStaticVisEntry &e = gPortStaticView.visibleStatic[k];
+            if (!e.entity->m_nFlags.bIsVisible || e.entity->GetRwObject() == NULL ||
+                e.modelInfo->GetRwObject() == NULL || e.modelInfo->GetAlpha() != MI_ALPHA_OPAQUE)
+            {
+                gPortStaticView.valid = false;
+                return false;
+            }
+        }
+        for (uint16_t k = 0; k < gPortStaticView.streamCount; k++)
+        {
+            const PortStaticStreamEntry &e = gPortStaticView.streamStatic[k];
+            const bool isUnloaded =
+                !CStreaming::HasModelLoaded(e.entity->GetModelIndex()) || e.modelInfo->GetRwObject() == NULL;
+            const bool wasUnloaded = (e.flags & PORT_STATIC_STREAM_WAS_UNLOADED) != 0;
+            if (!e.entity->m_nFlags.bIsVisible || isUnloaded != wasUnloaded ||
+                (!isUnloaded && e.entity->GetRwObject() == NULL))
+            {
+                gPortStaticView.valid = false;
+                return false;
+            }
+        }
+        for (uint16_t k = 0; k < gPortStaticView.offscreenFxCount; k++)
+        {
+            CEntity *pEntity = gPortStaticView.offscreenFxStatic[k];
+            if (!pEntity->m_nFlags.bIsVisible || !pEntity->m_nFlags.bHasPreRenderEffects)
+            {
+                gPortStaticView.valid = false;
+                return false;
+            }
+        }
+
+        for (uint16_t k = 0; k < gPortStaticView.visibleCount; k++)
+        {
+            const PortStaticVisEntry &e = gPortStaticView.visibleStatic[k];
+            e.entity->m_nFlags.bOffscreen = false;
+            e.entity->m_nFlags.bDistanceFade = (gPortStaticView.visibleFadeBits[k >> 5] & (1u << (k & 31))) != 0;
+            PortAddEntityToRenderList(e.entity, e.modelInfo, e.dist);
+        }
+        for (uint16_t k = 0; k < gPortStaticView.offscreenFxCount; k++)
+        {
+            CEntity *pEntity = gPortStaticView.offscreenFxStatic[k];
+            pEntity->m_nFlags.bOffscreen = true;
+            if (ms_nNoOfInVisibleEntities < MAX_INVISIBLE_ENTITY_PTRS - 1)
+                ms_aInVisibleEntityPtrs[ms_nNoOfInVisibleEntities++] = pEntity;
+        }
+        if (!gPortVisFrameParams.streamingDisabled)
+        {
+            for (uint16_t k = 0; k < gPortStaticView.streamCount; k++)
+            {
+                const PortStaticStreamEntry &e = gPortStaticView.streamStatic[k];
+                if (e.flags & PORT_STATIC_STREAM_IS_LOD)
+                {
+                    PORT_VIS_PART(PORT_UPDATE_VIS_REQUEST,
+                                  CStreaming::RequestModelInView(e.entity->GetModelIndex(), e.dist));
+                }
+                else
+                {
+                    const bool bPriorityEntity = (e.flags & PORT_STATIC_STREAM_PRIORITY_ENTITY) != 0;
+                    if (e.flags & PORT_STATIC_STREAM_SET_PRIORITY)
+                        m_loadingPriority = true;
+                    if (e.flags & PORT_STATIC_STREAM_NEEDED_NOW)
+                        PortStreamMissingInView();
+                    if (bPriorityEntity || !m_loadingPriority || CStreaming::GetNumberModelsRequested() < 1)
+                        PORT_VIS_PART(PORT_UPDATE_VIS_REQUEST,
+                                      CStreaming::RequestModelInView(e.entity->GetModelIndex(), e.dist));
+                }
+            }
+        }
+
+        const UInt16 nScanCode = CWorld::GetCurrentScanCode();
+        const bool bSkyStreaming = GetSkyStreaming();
+        unsigned nodes = 0;
+        PORT_UPDATE(PORT_UPDATE_VIS_SECTORS, {
+            PORT_UPDATE_ADD(PORT_UPDATE_COUNT_VIS_SECTORS, gPortStaticView.nearSectorCount);
+            for (uint16_t si = 0; si < gPortStaticView.nearSectorCount; si++)
+            {
+                const bool bPrioritySector = (gPortStaticView.nearPriorityBits[si >> 5] & (1u << (si & 31))) != 0;
+                const bool bRequestOnScreen = !ms_bInTheSky || (bPrioritySector && bSkyStreaming);
+                CRepeatSector &rSector =
+                    CWorld::GetRepeatSector(gPortStaticView.nearSectorX[si], gPortStaticView.nearSectorY[si]);
+                ScanDynamicObjectList(rSector.GetOverlapObjectPtrList(), bPrioritySector, bRequestOnScreen, nScanCode,
+                                      nodes);
+                ScanDynamicVehicleList(rSector.GetOverlapVehiclePtrList(), nScanCode, nodes);
+                ScanDynamicPedList(rSector.GetOverlapPedPtrList(), nScanCode, nodes);
+            }
+        });
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS)
+        if (nodes)
+            PORT_UPDATE_ADD(PORT_UPDATE_COUNT_VIS_NODES, nodes);
+#endif
+        return true;
+    }
+
+    static void HandleLodCachedHit(const PortVisHot &h, const PortVisMeta &m, PortVisFastResult fastRes,
+                                   float cachedLodDist, float cachedDistSq, bool bPrioritySector, UInt16 nScanCode)
+    {
+        CEntity *pEntity = (CEntity *)m.entity;
+        const uint16_t flags = m.Flags();
+
+        if (!(flags & PORT_VIS_FLAG_SINGLE_SECTOR) && gPortVisSeenEntity.Contains(pEntity))
+        {
+            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
+            return;
+        }
+
+        if (fastRes == PORT_VIS_FAST_OFFSCREEN_PRIORITY && ms_fFogDrawDist <= 0.0f)
+        {
+            CBaseModelInfo *pModelInfo = (CBaseModelInfo *)m.modelInfo;
+            if (pModelInfo->GetRwObject() != NULL)
+            {
+                const float fadeLimit = cachedLodDist + LOD_FADE_LENGTH;
+                if (cachedDistSq < fadeLimit * fadeLimit)
+                {
+                    if (pEntity->GetRwObject() == NULL)
+                    {
+                        if (!(flags & PORT_VIS_FLAG_SINGLE_SECTOR))
+                        {
+                            if (pEntity->GetScanCode() == nScanCode)
+                            {
+                                gPortVisSeenEntity.Insert(pEntity);
+                                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
+                                return;
+                            }
+                            pEntity->SetScanCode(nScanCode);
+                            gPortVisSeenEntity.Insert(pEntity);
+                        }
+                        pEntity->CreateRwObject();
+                        if (gPortStaticCapturing)
+                            gPortStaticCaptureDirty = true;
+                    }
+                    if (pEntity->GetRwObject() != NULL && pEntity->m_nFlags.bIsVisible)
+                    {
+                        if (!pModelInfo->GetHasBeenPreRendered())
+                        {
+                            if (pModelInfo->GetAlpha() != MI_ALPHA_OPAQUE)
+                            {
+                                if (gPortStaticCapturing)
+                                    gPortStaticCaptureDirty = true;
+                                pModelInfo->SetAlpha(MI_ALPHA_OPAQUE);
+                            }
+                        }
+                        else
+                        {
+                            pModelInfo->SetHasBeenPreRendered(false);
+                        }
+                    }
+                    PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                    return;
+                }
+                if (!(flags & PORT_VIS_FLAG_SINGLE_SECTOR))
+                {
+                    if (pEntity->GetScanCode() == nScanCode)
+                    {
+                        gPortVisSeenEntity.Insert(pEntity);
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
+                        return;
+                    }
+                    pEntity->SetScanCode(nScanCode);
+                    gPortVisSeenEntity.Insert(pEntity);
+                }
+                const float streamLimit = cachedLodDist + gPortVisFrameParams.streamMargin;
+                if (!pEntity->m_nFlags.bDontStream && pEntity->m_nFlags.bIsVisible &&
+                    cachedDistSq < streamLimit * streamLimit)
+                {
+                    if (pEntity->GetRwObject() == NULL)
+                    {
+                        pEntity->CreateRwObject();
+                        if (gPortStaticCapturing)
+                            gPortStaticCaptureDirty = true;
+                    }
+                    const float reqDist = CMaths::Sqrt(cachedDistSq);
+                    const uint8_t sflags =
+                        (uint8_t)(PORT_STATIC_STREAM_IS_LOD |
+                                  (!CStreaming::HasModelLoaded(pEntity->GetModelIndex())
+                                       ? PORT_STATIC_STREAM_WAS_UNLOADED
+                                       : 0u));
+                    PortRecordStaticStream(pEntity, pModelInfo, reqDist, sflags);
+                    PORT_VIS_PART(PORT_UPDATE_VIS_REQUEST,
+                                  CStreaming::RequestModelInView(pEntity->GetModelIndex(), reqDist));
+                }
+                else
+                {
+                    PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+                }
+                return;
+            }
+            if (!(flags & PORT_VIS_FLAG_SINGLE_SECTOR))
+            {
+                if (pEntity->GetScanCode() == nScanCode)
+                {
+                    gPortVisSeenEntity.Insert(pEntity);
+                    PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
+                    return;
+                }
+                pEntity->SetScanCode(nScanCode);
+                gPortVisSeenEntity.Insert(pEntity);
+            }
+            const float streamLimit = cachedLodDist + gPortVisFrameParams.streamMargin;
+            if (!pEntity->m_nFlags.bDontStream && pEntity->m_nFlags.bIsVisible &&
+                cachedDistSq < streamLimit * streamLimit)
+            {
+                const float reqDist = CMaths::Sqrt(cachedDistSq);
+                PortRecordStaticStream(pEntity, pModelInfo, reqDist,
+                                       PORT_STATIC_STREAM_IS_LOD | PORT_STATIC_STREAM_WAS_UNLOADED);
+                PORT_VIS_PART(PORT_UPDATE_VIS_REQUEST,
+                              CStreaming::RequestModelInView(pEntity->GetModelIndex(), reqDist));
+            }
+            else
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+            }
+            return;
+        }
+
+        if (!(flags & PORT_VIS_FLAG_SINGLE_SECTOR))
+        {
+            if (pEntity->GetScanCode() == nScanCode)
+            {
+                gPortVisSeenEntity.Insert(pEntity);
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
+                return;
+            }
+            pEntity->SetScanCode(nScanCode);
+            gPortVisSeenEntity.Insert(pEntity);
+        }
+
+        if (fastRes == PORT_VIS_FAST_TIME_OUT_OF_RANGE)
+        {
+            if (pEntity->GetRwObject() != NULL)
+            {
+                pEntity->DeleteRwObject();
+                if (gPortStaticCapturing)
+                    gPortStaticCaptureDirty = true;
+            }
+            return;
+        }
+
+        CEntity::PortSeedBoundSphere(pEntity, CVector(h.cx, h.cy, h.cz), h.r);
+        PortVisibilityTest(true);
+        PORT_VIS_DECISION(PORT_UPDATE_COUNT_VIS_LOD_DECISIONS);
+
+        const bool bKnownOnScreen = (fastRes == PORT_VIS_FAST_PASS_ON_SCREEN);
+        CBaseModelInfo *pModelInfo = (CBaseModelInfo *)m.modelInfo;
+        float distance = 0.0f;
+        bool hasDist = false;
+        VisibilityState visState;
+
+        if (bKnownOnScreen)
+        {
+            PORT_VIS_PART(PORT_UPDATE_VIS_DECIDE, {
+                CEntity *pLod = (CEntity *)m.lod;
+                visState = PortSetupMapEntityVisibility(pEntity, pModelInfo, pLod, h.baseLodDist, cachedLodDist, h.r,
+                                                        cachedDistSq, distance, hasDist, true, PORT_SCREEN_ON);
+                if (visState == ENTITY_VISIBLE && pEntity->GetNumLodChildren() > 1)
+                {
+                    if (pLod && pModelInfo->GetAlpha() == MI_ALPHA_OPAQUE)
+                        PortAddLodChildRendered(pLod);
+                    AddToLodRenderList(pEntity, PortEnsureDist(cachedDistSq, distance, hasDist));
+                    visState = ENTITY_INVISIBLE;
+                }
+            });
+        }
+        else
+        {
+            hasDist = true;
+            PORT_VIS_PART(PORT_UPDATE_VIS_DECIDE, visState = SetupBigBuildingVisibility(pEntity, distance));
+        }
+        PortVisibilityTest(false);
+
+        switch (visState)
+        {
+        case ENTITY_STREAM_MODEL:
+            if (!gPortVisFrameParams.streamingDisabled &&
+                (bPrioritySector || (GetBigBuildingsInView() && (bKnownOnScreen || pEntity->GetIsOnScreen()))))
+            {
+                const float reqDist = PortEnsureDist(cachedDistSq, distance, hasDist);
+                const bool bWasUnloaded =
+                    !CStreaming::HasModelLoaded(pEntity->GetModelIndex()) || pModelInfo->GetRwObject() == NULL;
+                PortRecordStaticStream(
+                    pEntity, pModelInfo, reqDist,
+                    (uint8_t)(PORT_STATIC_STREAM_IS_LOD | (bWasUnloaded ? PORT_STATIC_STREAM_WAS_UNLOADED : 0u)));
+                PORT_VIS_PART(PORT_UPDATE_VIS_REQUEST,
+                              CStreaming::RequestModelInView(pEntity->GetModelIndex(), reqDist));
+            }
+            break;
+        case ENTITY_VISIBLE:
+            if (pEntity->m_nFlags.bDistanceFade || pEntity->m_nFlags.bDrawLast)
+                PortEnsureDist(cachedDistSq, distance, hasDist);
+            PortAddEntityToRenderList(pEntity, pModelInfo, distance + 0.01f);
+            pEntity->m_nFlags.bOffscreen = false;
+            break;
+        default:
+            break;
+        }
+        PORT_VIS_DECISION_END();
+        CEntity::PortDecisionEnd();
+    }
+
+    static void ScanCachedLodList(const PortVisSectorSlot *pSlot, const PortVisHot *pHot, const PortVisMeta *pMeta,
+                                  const uint8_t *pOrigIdx, Int32 blockX, Int32 blockY, bool bPrioritySector,
+                                  UInt16 nScanCode, unsigned &nodes)
+    {
+        if (pSlot == NULL)
+            return;
+        const uint16_t count = pSlot->count;
+        const uint16_t normalCount = pSlot->normalCount;
+        nodes += count;
+
+        const bool sectorMayHaveRendered = gPortLodRenderedBloom.SectorMayHaveRendered(blockX, blockY);
+        const bool canWholeFrustumSkip = !(bPrioritySector && !gPortVisFrameParams.streamingDisabled);
+
+        if (normalCount == count && !sectorMayHaveRendered)
+        {
+            if (gPortVisFrameParams.currArea != 0 || !gPortVisFrameParams.renderOutsideTunnels)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
+                return;
+            }
+            if (PortVisNormalPartitionOutOfRange(*pSlot, gPortVisFrameParams, true))
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+                return;
+            }
+            if (canWholeFrustumSkip && !gPortFrameFrustum(pSlot->cx, pSlot->cy, pSlot->cz, pSlot->r))
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                return;
+            }
+            for (uint16_t ei = 0; ei < normalCount; ei++)
+            {
+                if (ei + 2 < normalCount)
+                    __builtin_prefetch(&pHot[ei + 2], 0, 0);
+                float cachedLodDist = 0.0f;
+                float cachedDistSq = 0.0f;
+                const PortVisFastResult fastRes = PortVisScreenLodHot(
+                    pHot[ei], gPortVisFrameParams, bPrioritySector, gPortFrameFrustum, cachedLodDist, cachedDistSq);
+                if (fastRes == PORT_VIS_FAST_REJECT_DIST)
+                {
+                    PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+                    continue;
+                }
+                if (fastRes == PORT_VIS_FAST_REJECT_FRUSTUM)
+                {
+                    PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                    continue;
+                }
+                HandleLodCachedHit(pHot[ei], pMeta[ei], fastRes, cachedLodDist, cachedDistSq, bPrioritySector,
+                                   nScanCode);
+            }
+            return;
+        }
+
+        PortVisPass hotPass[PORT_VIS_MAX_PARTITION_COUNT];
+        uint16_t hotPassCount = 0;
+        if (normalCount > 0)
+        {
+            if (!sectorMayHaveRendered)
+            {
+                if (gPortVisFrameParams.currArea != 0 || !gPortVisFrameParams.renderOutsideTunnels)
+                {
+                    PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
+                }
+                else if (PortVisNormalPartitionOutOfRange(*pSlot, gPortVisFrameParams, true))
+                {
+                    PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+                }
+                else if (canWholeFrustumSkip && !gPortFrameFrustum(pSlot->cx, pSlot->cy, pSlot->cz, pSlot->r))
+                {
+                    PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                }
+                else
+                {
+                    for (uint16_t ei = 0; ei < normalCount; ei++)
+                    {
+                        if (ei + 2 < normalCount)
+                            __builtin_prefetch(&pHot[ei + 2], 0, 0);
+                        float cachedLodDist = 0.0f;
+                        float cachedDistSq = 0.0f;
+                        const PortVisFastResult fastRes =
+                            PortVisScreenLodHot(pHot[ei], gPortVisFrameParams, bPrioritySector, gPortFrameFrustum,
+                                                cachedLodDist, cachedDistSq);
+                        if (fastRes == PORT_VIS_FAST_REJECT_DIST)
+                        {
+                            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+                            continue;
+                        }
+                        if (fastRes == PORT_VIS_FAST_REJECT_FRUSTUM)
+                        {
+                            PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                            continue;
+                        }
+                        PortVisPass &dst = hotPass[hotPassCount++];
+                        dst.ei = ei;
+                        dst.origIdx = pOrigIdx[ei];
+                        dst.fastRes = (uint8_t)fastRes;
+                        dst.lodDist = cachedLodDist;
+                        dst.distSq = cachedDistSq;
+                    }
+                }
+            }
+            else
+            {
+                const bool areaReject = (gPortVisFrameParams.currArea != 0);
+                const bool tunnelReject = !gPortVisFrameParams.renderOutsideTunnels;
+                for (uint16_t ei = 0; ei < normalCount; ei++)
+                {
+                    if (ei + 2 < normalCount)
+                        __builtin_prefetch(&pHot[ei + 2], 0, 0);
+                    if (areaReject)
+                    {
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
+                        continue;
+                    }
+                    const PortVisMeta &m = pMeta[ei];
+                    if ((m.Flags() & PORT_VIS_FLAG_HAS_LOD_CHILDREN) && gPortLodRenderedBloom.MayHaveRendered(m.entity))
+                    {
+                        PortVisPass &dst = hotPass[hotPassCount++];
+                        dst.ei = ei;
+                        dst.origIdx = pOrigIdx[ei];
+                        dst.fastRes = (uint8_t)PORT_VIS_FAST_FALLBACK;
+                        dst.lodDist = 0.0f;
+                        dst.distSq = 0.0f;
+                        continue;
+                    }
+                    if (tunnelReject)
+                    {
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
+                        continue;
+                    }
+                    float cachedLodDist = 0.0f;
+                    float cachedDistSq = 0.0f;
+                    const PortVisFastResult fastRes = PortVisScreenLodHot(
+                        pHot[ei], gPortVisFrameParams, bPrioritySector, gPortFrameFrustum, cachedLodDist, cachedDistSq);
+                    if (fastRes == PORT_VIS_FAST_REJECT_DIST)
+                    {
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+                        continue;
+                    }
+                    if (fastRes == PORT_VIS_FAST_REJECT_FRUSTUM)
+                    {
+                        PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                        continue;
+                    }
+                    PortVisPass &dst = hotPass[hotPassCount++];
+                    dst.ei = ei;
+                    dst.origIdx = pOrigIdx[ei];
+                    dst.fastRes = (uint8_t)fastRes;
+                    dst.lodDist = cachedLodDist;
+                    dst.distSq = cachedDistSq;
+                }
+            }
+        }
+
+        uint16_t hi = 0;
+        for (uint16_t si = normalCount; si < count; si++)
+        {
+            if (si + 2 < count)
+            {
+                __builtin_prefetch(&pHot[si + 2], 0, 0);
+                __builtin_prefetch(&pMeta[si + 2], 0, 0);
+            }
+            const PortVisMeta &m = pMeta[si];
+            if (!(m.Flags() & PORT_VIS_FLAG_SINGLE_SECTOR) && gPortVisSeenEntity.Contains(m.entity))
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
+                continue;
+            }
+            float cachedLodDist = 0.0f;
+            float cachedDistSq = 0.0f;
+            const PortVisFastResult fastRes =
+                PortVisScreenLodEntry(pHot[si], m, gPortVisFrameParams, gPortLodRenderedBloom, bPrioritySector,
+                                      gPortFrameFrustum, cachedLodDist, cachedDistSq);
+            if (fastRes == PORT_VIS_FAST_REJECT_AREA_TUNNEL)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT);
+                continue;
+            }
+            if (fastRes == PORT_VIS_FAST_REJECT_DIST)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_DIST_REJECT);
+                continue;
+            }
+            if (fastRes == PORT_VIS_FAST_REJECT_FRUSTUM)
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
+                continue;
+            }
+            if (hi < hotPassCount)
+            {
+                const uint8_t slowOrig = pOrigIdx[si];
+                while (hi < hotPassCount && hotPass[hi].origIdx < slowOrig)
+                {
+                    const PortVisPass &hp = hotPass[hi++];
+                    HandleLodCachedHit(pHot[hp.ei], pMeta[hp.ei], (PortVisFastResult)hp.fastRes, hp.lodDist, hp.distSq,
+                                       bPrioritySector, nScanCode);
+                }
+            }
+            HandleLodCachedHit(pHot[si], m, fastRes, cachedLodDist, cachedDistSq, bPrioritySector, nScanCode);
+        }
+
+        while (hi < hotPassCount)
+        {
+            const PortVisPass &hp = hotPass[hi++];
+            HandleLodCachedHit(pHot[hp.ei], pMeta[hp.ei], (PortVisFastResult)hp.fastRes, hp.lodDist, hp.distSq,
+                               bPrioritySector, nScanCode);
+        }
+    }
+};
+
+static bool PortTryReplayStaticView(const PortStaticViewKey &nowKey)
+{
+    return PortRendererAccess::TryReplayStaticView(nowKey);
+}
+#endif
+
 void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY)
 {
     int32 i = NUM_SCAN_LISTS;
@@ -2042,27 +4553,102 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY)
     // m_loadingPriority as they were; the rest of the wide view still asks for nothing, as on PC
     bool bRequestOnScreen = !ms_bInTheSky || (bPrioritySector && GetSkyStreaming());
 
+#ifdef PLATFORM_3DS
+    if (gPortStaticCapturing)
+    {
+        if (gPortStaticView.nearSectorCount >= PORT_STATIC_VIEW_MAX_SECTORS)
+        {
+            gPortStaticCaptureDirty = true;
+        }
+        else
+        {
+            const uint16_t si = gPortStaticView.nearSectorCount++;
+            gPortStaticView.nearSectorX[si] = (int16_t)BlockX;
+            gPortStaticView.nearSectorY[si] = (int16_t)BlockY;
+            if (bPrioritySector)
+                gPortStaticView.nearPriorityBits[si >> 5] |= (1u << (si & 31));
+        }
+    }
+#endif
+
     ConstructPtrList(BlockX, BlockY);
 
     CPtrList **ppPtrListArray = (CPtrList **)PC_Scratch;
-#if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS) || defined(PLATFORM_3DS)
     unsigned nodes = 0;
+#endif
+#ifdef PLATFORM_3DS
+    const UInt16 nScanCode = CWorld::GetCurrentScanCode();
 #endif
     while (i--)
     {
         if (*ppPtrListArray != NULL)
         {
+#ifdef PLATFORM_3DS
+            if (i == NUM_SCAN_LISTS - 1)
+            {
+                const PortVisSectorSlot *pSlot = NULL;
+                const PortVisHot *pHot = NULL;
+                const PortVisMeta *pMeta = NULL;
+                const uint8_t *pOrigIdx = NULL;
+                if (PortGetVisCacheEnabled() &&
+                    PortGetNearVisSector(BlockX, BlockY, **ppPtrListArray, pSlot, pHot, pMeta, pOrigIdx))
+                {
+                    PortRendererAccess::ScanCachedNearList(pSlot, pHot, pMeta, pOrigIdx, bPrioritySector,
+                                                           bRequestOnScreen, nScanCode, nodes);
+                    ppPtrListArray++;
+                    continue;
+                }
+            }
+            else if (i == 0)
+            {
+                const PortVisSectorSlot *pSlot = NULL;
+                const PortVisHot *pHot = NULL;
+                const PortVisMeta *pMeta = NULL;
+                const uint8_t *pOrigIdx = NULL;
+                if (PortGetVisCacheEnabled() &&
+                    PortGetDummyVisSector(BlockX, BlockY, **ppPtrListArray, pSlot, pHot, pMeta, pOrigIdx))
+                {
+                    PortRendererAccess::ScanCachedNearList(pSlot, pHot, pMeta, pOrigIdx, bPrioritySector,
+                                                           bRequestOnScreen, nScanCode, nodes);
+                    ppPtrListArray++;
+                    continue;
+                }
+            }
+            else if (i == 3)
+            {
+                PortRendererAccess::ScanDynamicObjectList(**ppPtrListArray, bPrioritySector, bRequestOnScreen,
+                                                          nScanCode, nodes);
+                ppPtrListArray++;
+                continue;
+            }
+            else if (i == 2)
+            {
+                PortRendererAccess::ScanDynamicVehicleList(**ppPtrListArray, nScanCode, nodes);
+                ppPtrListArray++;
+                continue;
+            }
+            else if (i == 1)
+            {
+                PortRendererAccess::ScanDynamicPedList(**ppPtrListArray, nScanCode, nodes);
+                ppPtrListArray++;
+                continue;
+            }
+#endif
             pNode = (*ppPtrListArray)->GetHeadPtr();
             while (pNode)
             {
                 CEntity *pEntity = (CEntity *)pNode->GetPtr();
                 pNode = pNode->GetNextPtr();
-#if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS) || defined(PLATFORM_3DS)
                 nodes++;
 #endif
 
                 if (pEntity->GetScanCode() == CWorld::GetCurrentScanCode())
+                {
+                    PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
                     continue;
+                }
                 pEntity->SetScanCode(CWorld::GetCurrentScanCode());
                 pEntity->m_nFlags.bOffscreen = false;
 
@@ -2081,6 +4667,42 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY)
                     if (!CStreaming::IsStreamingDisabled() && pEntity->GetIsOnScreen() && bRequestOnScreen)
                     {
                         bool bPriorityEntity = false;
+#ifdef PLATFORM_3DS
+                        bool bSetPriority = false;
+                        bool bNeededNowHit = false;
+                        const bool bLoaded = CStreaming::HasModelLoaded(pEntity->GetModelIndex());
+                        if (bLoaded)
+                        {
+                            bPriorityEntity = bPrioritySector;
+                        }
+                        else if (bPrioritySector || gNeededNow)
+                        {
+                            if (!pEntity->IsEntityOccluded())
+                            {
+                                if (bPrioritySector)
+                                {
+                                    bPriorityEntity = true;
+                                    bSetPriority = true;
+                                    m_loadingPriority = true;
+                                }
+                                if (gNeededNow)
+                                {
+                                    bNeededNowHit = true;
+                                    PortStreamMissingInView();
+                                }
+                            }
+                        }
+                        if (gPortStaticCapturing && (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                        {
+                            CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
+                            const bool bWasUnloaded = (!bLoaded || pModelInfo->GetRwObject() == NULL);
+                            const uint8_t sflags = (uint8_t)((bWasUnloaded ? PORT_STATIC_STREAM_WAS_UNLOADED : 0u) |
+                                                             (bSetPriority ? PORT_STATIC_STREAM_SET_PRIORITY : 0u) |
+                                                             (bNeededNowHit ? PORT_STATIC_STREAM_NEEDED_NOW : 0u) |
+                                                             (bPriorityEntity ? PORT_STATIC_STREAM_PRIORITY_ENTITY : 0u));
+                            PortRecordStaticStream(pEntity, pModelInfo, distance, sflags);
+                        }
+#else
                         if (CStreaming::HasModelLoaded(pEntity->GetModelIndex()))
                             bPriorityEntity = bPrioritySector;
                         else
@@ -2089,11 +4711,8 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY)
                                 bPriorityEntity = bPrioritySector;
                             if (bPriorityEntity)
                                 m_loadingPriority = true;
-#ifdef PLATFORM_3DS
-                            if (gNeededNow && !pEntity->IsEntityOccluded())
-                                PortStreamMissingInView();
-#endif
                         }
+#endif
                         if (bPriorityEntity || !m_loadingPriority || CStreaming::GetNumberModelsRequested() < 1)
 #ifdef PLATFORM_3DS
                             // Prioritize streaming requests by camera distance for visible unloaded models.
@@ -2128,7 +4747,17 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY)
                                 {
                                     ms_aInVisibleEntityPtrs[ms_nNoOfInVisibleEntities] = pEntity;
                                     ms_nNoOfInVisibleEntities++;
+#ifdef PLATFORM_3DS
+                                    PortRecordStaticOffscreenFx(pEntity);
+#endif
                                 }
+#ifdef PLATFORM_3DS
+                                else if (gPortStaticCapturing &&
+                                         (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                                {
+                                    gPortStaticCaptureDirty = true;
+                                }
+#endif
                             }
                         }
                     }
@@ -2142,7 +4771,7 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY)
         }
         ppPtrListArray++;
     }
-#if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS)
     if (nodes)
         PORT_UPDATE_ADD(PORT_UPDATE_COUNT_VIS_NODES, nodes);
 #endif
@@ -2197,17 +4826,37 @@ void CRenderer::ScanBigBuildingList(Int32 BlockX, Int32 BlockY)
                 bPrioritySector = true;
         }
 
-#if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS) || defined(PLATFORM_3DS)
         unsigned nodes = 0;
+#endif
+#ifdef PLATFORM_3DS
+        const PortVisSectorSlot *pSlot = NULL;
+        const PortVisHot *pHot = NULL;
+        const PortVisMeta *pMeta = NULL;
+        const uint8_t *pOrigIdx = NULL;
+        if (PortGetVisCacheEnabled() &&
+            PortGetLodVisSector(BlockX, BlockY, *pList, pSlot, pHot, pMeta, pOrigIdx))
+        {
+            PortRendererAccess::ScanCachedLodList(pSlot, pHot, pMeta, pOrigIdx, BlockX, BlockY, bPrioritySector,
+                                                  CWorld::GetCurrentScanCode(), nodes);
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS)
+            if (nodes)
+                PORT_UPDATE_ADD(PORT_UPDATE_COUNT_VIS_LOD_NODES, nodes);
+#endif
+            return;
+        }
 #endif
         for (; pNode; pNode = pNode->GetNextPtr())
         {
             CEntity *pEntity = (CEntity *)pNode->GetPtr();
-#if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS) || defined(PLATFORM_3DS)
             nodes++;
 #endif
             if (pEntity->GetScanCode() == CWorld::GetCurrentScanCode())
+            {
+                PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_CODE_SKIP);
                 continue;
+            }
             pEntity->SetScanCode(CWorld::GetCurrentScanCode());
 
 #ifdef PLATFORM_3DS
@@ -2234,6 +4883,16 @@ void CRenderer::ScanBigBuildingList(Int32 BlockX, Int32 BlockY)
                 {
                     bool bPriorityEntity;  // unused: libGTASA's DWARF declares it here, with no location
 #ifdef PLATFORM_3DS
+                    if (gPortStaticCapturing && (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                    {
+                        CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
+                        const bool bWasUnloaded =
+                            !CStreaming::HasModelLoaded(pEntity->GetModelIndex()) || pModelInfo->GetRwObject() == NULL;
+                        PortRecordStaticStream(
+                            pEntity, pModelInfo, distance,
+                            (uint8_t)(PORT_STATIC_STREAM_IS_LOD |
+                                      (bWasUnloaded ? PORT_STATIC_STREAM_WAS_UNLOADED : 0u)));
+                    }
                     PORT_VIS_PART(PORT_UPDATE_VIS_REQUEST,
                                   CStreaming::RequestModelInView(pEntity->GetModelIndex(), distance));
 #else
@@ -2251,7 +4910,7 @@ void CRenderer::ScanBigBuildingList(Int32 BlockX, Int32 BlockY)
             CEntity::PortDecisionEnd();
 #endif
         }
-#if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS)
         if (nodes)
             PORT_UPDATE_ADD(PORT_UPDATE_COUNT_VIS_LOD_NODES, nodes);
 #endif
@@ -2522,7 +5181,13 @@ void CRenderer::ResetLodRenderLists()
 void CRenderer::AddToLodRenderList(CEntity *pEntity, float dist)
 {
     if (ms_pLodRenderList >= GetLodRenderListBase() + MAX_LOD_RENDER_LIST)  // #5729: full
+    {
+#ifdef PLATFORM_3DS
+        if (gPortStaticCapturing)
+            gPortStaticCaptureDirty = true;
+#endif
         return;
+    }
     ms_pLodRenderList->pEntity = pEntity;
     ms_pLodRenderList->dist = dist;
     ms_pLodRenderList++;
@@ -2549,9 +5214,19 @@ void CRenderer::ProcessLodRenderLists()
         pEntity = pDoRenderList->pEntity;
         if (pEntity)
         {
+#ifdef PLATFORM_3DS
+            if (gPortStaticCapturing && !(pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
+                gPortStaticCaptureDirty = true;
+#endif
             if (!pEntity->m_nFlags.bIsVisible)
             {
+#ifdef PLATFORM_3DS
+                if (gPortStaticCapturing)
+                    gPortStaticCaptureDirty = true;
+                PortResetLodRenderedCounter(pEntity);
+#else
                 pEntity->ResetLodRenderedCounter();
+#endif
                 pDoRenderList->pEntity = NULL;
             }
         }
@@ -2570,7 +5245,11 @@ void CRenderer::ProcessLodRenderLists()
                 if (pEntity->GetNumLodChildren() > 0 &&
                     pEntity->GetNumLodChildrenRendered() == pEntity->GetNumLodChildren())
                 {
+#ifdef PLATFORM_3DS
+                    PortResetLodRenderedCounter(pEntity);
+#else
                     pEntity->ResetLodRenderedCounter();
+#endif
                     pDoRenderList->pEntity = NULL;
                     bAction = true;
                     pDoRenderList++;
@@ -2583,13 +5262,35 @@ void CRenderer::ProcessLodRenderLists()
                     CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
                     if (pModelInfo->GetAlpha() < MI_ALPHA_OPAQUE && pLod->CanLodChildRender() &&
                         pLod->m_nFlags.bDisplayedSuperLowLOD)
+                    {
+#ifdef PLATFORM_3DS
+                        if (gPortStaticCapturing)
+                            gPortStaticCaptureDirty = true;
+                        PortResetLodRenderedCounter(pLod);
+#else
                         pLod->ResetLodRenderedCounter();
+#endif
+                    }
                     if (pEntity->GetRwObject() == NULL)
                     {
+#ifdef PLATFORM_3DS
+                        if (gPortStaticCapturing)
+                            gPortStaticCaptureDirty = true;
+#endif
                         if (pLod->m_nFlags.bDisplayedSuperLowLOD)
+                        {
+#ifdef PLATFORM_3DS
+                            PortSetLodChildCannotRender(pLod);
+#else
                             pLod->SetLodChildCannotRender();
+#endif
+                        }
                         pDoRenderList->pEntity = NULL;
+#ifdef PLATFORM_3DS
+                        PortResetLodRenderedCounter(pEntity);
+#else
                         pEntity->ResetLodRenderedCounter();
+#endif
 #ifdef PLATFORM_3DS
                         CStreaming::RequestModelInView(pEntity->GetModelIndex(), pDoRenderList->dist);
 #else
@@ -2611,7 +5312,11 @@ void CRenderer::ProcessLodRenderLists()
             if (pEntity->GetNumLodChildrenRendered() > 0)
             {
                 pEntity->m_nFlags.bDisplayedSuperLowLOD = false;
+#ifdef PLATFORM_3DS
+                PortResetLodRenderedCounter(pEntity);
+#else
                 pEntity->ResetLodRenderedCounter();
+#endif
                 pDoRenderList->pEntity = NULL;
             }
         }
@@ -2630,9 +5335,17 @@ void CRenderer::ProcessLodRenderLists()
                 pEntity->m_nFlags.bDisplayedSuperLowLOD = true;
                 if (pModelInfo->GetAlpha() != MI_ALPHA_OPAQUE)
                     pEntity->m_nFlags.bDistanceFade = true;
+#ifdef PLATFORM_3DS
+                PortAddEntityToRenderList(pEntity, pModelInfo, pDoRenderList->dist);
+#else
                 AddEntityToRenderList(pEntity, pDoRenderList->dist);
+#endif
             }
+#ifdef PLATFORM_3DS
+            PortResetLodRenderedCounter(pEntity);
+#else
             pEntity->ResetLodRenderedCounter();
+#endif
         }
         pDoRenderList++;
     }

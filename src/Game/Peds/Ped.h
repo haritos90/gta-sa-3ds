@@ -623,6 +623,9 @@ public:
     bool8 IsPlayingHandSignal();
     float GetWalkAnimSpeed();
     bool DoesRenderAndPreRenderThroughVehicle() { return GetPedState() == PED_DRIVING; }
+#ifdef PLATFORM_3DS
+    void PortUpdateAnim(bool bAllowStagger);
+#endif
 };
 
 #include "../Core/Arch64Serialize.h"

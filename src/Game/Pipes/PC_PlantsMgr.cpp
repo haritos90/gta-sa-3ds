@@ -15,6 +15,9 @@
 #include "../Core/General.h"
 #include "../Core/Placeable.h"
 #include "../Core/Camera.h"
+#ifdef PLATFORM_3DS
+#include "../Core/Game.h"
+#endif
 #include "../Core/PtrList.h"
 #include "../Core/Sector.h"
 #include "../Core/SurfaceTable.h"
@@ -92,8 +95,36 @@ CPlantMgr::~CPlantMgr()
 {
 }
 
+#ifdef PLATFORM_3DS
+static bool gPlantLocTriCacheValid;
+static CVector gPlantLocTriLastCamPos;
+static int32 gPlantLocTriLastArea = -1;
+static uint32 gPlantLocTriLastFxQuality = 0xFFFFFFFFu;
+static bool gPlantColCacheChanged = true;
+static uint8 gPlantRemainingMaskPasses;
+
+static bool8 _EntityCreatesProceduralObjects(CEntity *pEntity)
+{
+    CCollisionData *pColData = pEntity->GetColModel().GetCollisionData();
+    if (!pColData || pColData->m_nNoOfTriangles == 0)
+        return false;
+    const int32 count = pColData->m_nNoOfTriangles;
+    for (int32 i = 0; i < count; i++)
+    {
+        if (g_surfaceInfos.CreatesObjects(pColData->m_pTriangleArray[i].m_nSurfaceType))
+            return true;
+    }
+    return false;
+}
+#endif
+
 void CPlantMgr::Shutdown()
 {
+#ifdef PLATFORM_3DS
+    gPlantLocTriCacheValid = false;
+    gPlantColCacheChanged = true;
+    gPlantRemainingMaskPasses = 0;
+#endif
     {
         CPlantColEntEntry *pEntry = m_CloseColEntListHead;
         while (pEntry)
@@ -134,14 +165,32 @@ bool8 CPlantMgr::PreUpdateOnceForNewCameraPos(const CVector &newCameraPos)
 
     CGrassRenderer::SetGlobalCameraPos(newCameraPos);
 
+#ifdef PLATFORM_3DS
+    const uint32 fxQuality = (uint32)g_fx.GetFxQuality();
+    if (fxQuality != FX_QUALITY_LOW)
+    {
+        UpdateAmbientColor();
+        bending = CalculateWindBending();
+        CGrassRenderer::SetGlobalWindBending(bending);
+    }
+#else
     UpdateAmbientColor();
 
     bending = CalculateWindBending();
     CGrassRenderer::SetGlobalWindBending(bending);
+#endif
 
     _ColEntityCache_Update(newCameraPos, false);
 
     _UpdateLocTris(newCameraPos, PLANTMGR_PROCESS_ALL_TRIS);
+#ifdef PLATFORM_3DS
+    gPlantLocTriCacheValid = true;
+    gPlantLocTriLastCamPos = newCameraPos;
+    gPlantLocTriLastArea = CGame::currArea;
+    gPlantLocTriLastFxQuality = fxQuality;
+    gPlantColCacheChanged = false;
+    gPlantRemainingMaskPasses = 0;
+#endif
 
     return true;
 }
@@ -157,6 +206,42 @@ bool8 CPlantMgr::Update(const CVector &cameraPos)
 
     CGrassRenderer::SetGlobalCameraPos(cameraPos);
 
+#ifdef PLATFORM_3DS
+    const uint32 fxQuality = (uint32)g_fx.GetFxQuality();
+    const bool fxChanged = !gPlantLocTriCacheValid || gPlantLocTriLastFxQuality != fxQuality;
+    if (fxQuality != FX_QUALITY_LOW)
+    {
+        UpdateAmbientColor();
+        bending = CalculateWindBending();
+        CGrassRenderer::SetGlobalWindBending(bending);
+    }
+
+    nUpdateEntCache++;
+    if ((nUpdateEntCache & 31) == 0 || fxChanged)
+        _ColEntityCache_Update(cameraPos, false);
+    else
+        _ColEntityCache_Update(cameraPos, true);
+
+    const int32 iTriProcessSkipMask = nLocTriSkipCounter++ & PLANTMGR_TRI_SKIP_MASK;
+    const bool movedEnough = !gPlantLocTriCacheValid || gPlantColCacheChanged || fxChanged ||
+                             gPlantLocTriLastArea != CGame::currArea ||
+                             (cameraPos - gPlantLocTriLastCamPos).MagnitudeSqr() >= 1.0f;
+    if (movedEnough)
+    {
+        gPlantLocTriCacheValid = true;
+        gPlantLocTriLastCamPos = cameraPos;
+        gPlantLocTriLastArea = CGame::currArea;
+        gPlantLocTriLastFxQuality = fxQuality;
+        gPlantColCacheChanged = false;
+        gPlantRemainingMaskPasses = PLANTMGR_TRI_SKIP_MASK + 1;
+    }
+
+    if (gPlantRemainingMaskPasses > 0)
+    {
+        gPlantRemainingMaskPasses--;
+        _UpdateLocTris(cameraPos, iTriProcessSkipMask);
+    }
+#else
     UpdateAmbientColor();
 
     bending = CalculateWindBending();
@@ -169,6 +254,7 @@ bool8 CPlantMgr::Update(const CVector &cameraPos)
         _ColEntityCache_Update(cameraPos, true);
     const int32 iTriProcessSkipMask = nLocTriSkipCounter++ & PLANTMGR_TRI_SKIP_MASK;
     _UpdateLocTris(cameraPos, iTriProcessSkipMask);
+#endif
 
     return true;
 }
@@ -436,7 +522,12 @@ bool8 CPlantMgr::_ColEntityCache_Update(const CVector &camPos, bool8 bQuickUpdat
         {
             CPlantColEntEntry *pNextEntry = pEntry->m_pNextEntry;
             if (!pEntry->m_pEntity)
+            {
                 pEntry->ReleaseEntry();
+#ifdef PLATFORM_3DS
+                gPlantColCacheChanged = true;
+#endif
+            }
             pEntry = pNextEntry;
         }
     }
@@ -453,11 +544,19 @@ bool8 CPlantMgr::_ColEntityCache_Update(const CVector &camPos, bool8 bQuickUpdat
                 {
                     const float distSqr = _CalcDistanceSqrToEntity(pEntry->m_pEntity, camPos);
                     if (distSqr > PLANTMGR_COLENTITY_RANGE_SQR || !pEntry->m_pEntity->IsInCurrentArea())
+                    {
                         pEntry->ReleaseEntry();
+#ifdef PLATFORM_3DS
+                        gPlantColCacheChanged = true;
+#endif
+                    }
                 }
                 else
                 {
                     pEntry->ReleaseEntry();
+#ifdef PLATFORM_3DS
+                    gPlantColCacheChanged = true;
+#endif
                 }
                 pEntry = pNextEntry;
             }
@@ -523,6 +622,12 @@ bool8 CPlantMgr::_ColEntityCache_Update(const CVector &camPos, bool8 bQuickUpdat
                                     const float distSqr = _CalcDistanceSqrToEntity(pEntity, camPos);
                                     if (distSqr <= PLANTMGR_COLENTITY_RANGE_SQR)
                                     {
+#ifdef PLATFORM_3DS
+                                        // Under low FX quality, cache only entities that spawn procedural objects.
+                                        if (g_fx.GetFxQuality() == FX_QUALITY_LOW &&
+                                            !_EntityCreatesProceduralObjects(pEntity))
+                                            continue;
+#endif
                                         _ColEntityCache_Add(pEntity, false);
                                         if (!m_UnusedColEntListHead)
                                             return false;
@@ -567,7 +672,12 @@ CPlantColEntEntry *CPlantMgr::_ColEntityCache_Add(CEntity *pEntity, bool8 bCheck
     {
         pEntry = m_UnusedColEntListHead;
         if (pEntry->AddEntry(pEntity))
+        {
+#ifdef PLATFORM_3DS
+            gPlantColCacheChanged = true;
+#endif
             return pEntry;
+        }
     }
 
     return NULL;
@@ -577,7 +687,12 @@ void CPlantMgr::_ColEntityCache_Remove(CEntity *pEntity)
 {
     CPlantColEntEntry *pEntry = _ColEntityCache_FindInCache(pEntity);
     if (pEntry)
+    {
         pEntry->ReleaseEntry();
+#ifdef PLATFORM_3DS
+        gPlantColCacheChanged = true;
+#endif
+    }
 }
 
 // PC's takes the count from the entry, where Android's takes it from the collision data: the original loads
@@ -763,8 +878,9 @@ void CPlantMgr::_ProcessEntryCollisionDataSections_AddLocTris(CPlantColEntEntry 
             break;
 
         CColTriangle *pColTri = &pColData->m_pTriangleArray[i];
-        const bool8 createsPlants = g_surfaceInfos.CreatesPlants(pColTri->m_nSurfaceType);
         const bool8 createsObjects = g_surfaceInfos.CreatesObjects(pColTri->m_nSurfaceType);
+        const bool8 createsPlants =
+            (g_fx.GetFxQuality() == FX_QUALITY_LOW) ? false : g_surfaceInfos.CreatesPlants(pColTri->m_nSurfaceType);
         if (!createsPlants && !createsObjects)
             continue;
 

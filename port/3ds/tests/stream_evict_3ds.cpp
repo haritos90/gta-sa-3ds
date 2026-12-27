@@ -55,6 +55,19 @@ static bool gOnlyFreeTxdEvict;
 static bool gOnlyUnusedEvict;
 static bool gSkipNonTxdFallback;
 static uint32 gTxdLoadedFrame[TXDSTORE_SIZE];
+static uint32 gConvertDeadlineUs;
+static bool gEvictCursorActive;
+static int32 gEvictCursorIndex = -1;
+static int convertTimeLeftCalls;
+static int convertTimeLeftBudget = -1;
+
+static bool ConvertTimeLeft()
+{
+    convertTimeLeftCalls++;
+    if (convertTimeLeftBudget < 0)
+        return true;
+    return convertTimeLeftCalls <= convertTimeLeftBudget;
+}
 
 bool PortTexCacheHoldsFile(const char *) { return true; }
 bool PortRenderReleaseDeferred() { return false; }
@@ -185,12 +198,42 @@ void CheckAfterSetUp()
     CHECK(removals == 3 && FlagsDown());
 }
 
+// Verify hysteresis evictions stop once conversion budget expires after freeing required space.
+void CheckHysteresisBudgetCap()
+{
+    CStreaming::Init2();
+    Short();
+    // Each eviction frees enough for minNeed, leaving the 512 KiB hysteresis band unfilled.
+    poolPerFile = GTASA_3DS_TEXTURE_POOL_RESERVE + 64 * 1024;
+    gConvertDeadlineUs = 1u;
+    convertTimeLeftCalls = 0;
+    convertTimeLeftBudget = 0;
+
+    MakeTexturePoolSpaceFor(64 * 1024);
+    CHECK(removals == 1 && lastRemoved == USED[0]);
+    CHECK(convertTimeLeftCalls == 1);
+    CHECK(FlagsDown());
+
+    // Without an active frame deadline, hysteresis continues evicting extra unused TXDs.
+    gConvertDeadlineUs = 0u;
+    convertTimeLeftCalls = 0;
+    convertTimeLeftBudget = -1;
+    poolFree = 0;
+    poolPerFile = 256 * 1024;
+    CStreaming::Init2();
+    removals = 0;
+    MakeTexturePoolSpaceFor(0);
+    // Reserve (1 MiB) takes 4 evictions if available, so all 3 loaded TXDs are evicted.
+    CHECK(removals == FILES && FlagsDown());
+}
+
 }  // namespace
 
 int main()
 {
     CheckBeforeSetUp();
     CheckAfterSetUp();
+    CheckHysteresisBudgetCap();
     printf(failures ? "FAIL %d\n" : "PASS stream_evict_3ds\n", failures);
     return failures ? 1 : 0;
 }

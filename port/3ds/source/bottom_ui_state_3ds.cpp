@@ -1006,18 +1006,18 @@ bool PortBottomApplyStateAction(PortBottomUiState &state, PortBottomAction actio
     }
 }
 
-int PortBottomQuantizeMapCoord(float coord, bool stereoActive)
+int PortBottomQuantizeMapCoord(float coord, bool stereoActive, bool coarse)
 {
-    const float stepMeters = stereoActive ? 4.0f : 1.5f;
+    const float stepMeters = (stereoActive || coarse) ? 4.0f : 1.5f;
     return (int)floorf(coord / stepMeters);
 }
 
-int PortBottomQuantizeHeading(float headingRad, bool rotateWithCamera, bool stereoActive)
+int PortBottomQuantizeHeading(float headingRad, bool rotateWithCamera, bool stereoActive, bool coarse)
 {
     if (!rotateWithCamera)
         return 0;
-    // Quantize camera rotation to 3 degrees in stereo and 1.5 degrees in 2D.
-    const float radPerStep = stereoActive ? (3.14159265f / 60.0f) : (3.14159265f / 120.0f);
+    // Quantize camera rotation to 3 degrees in stereo or coarse mode and 1.5 degrees in 2D.
+    const float radPerStep = (stereoActive || coarse) ? (3.14159265f / 60.0f) : (3.14159265f / 120.0f);
     return (int)floorf(headingRad / radPerStep);
 }
 
@@ -1053,36 +1053,40 @@ void PortBottomThrottleForceDirty(PortBottomThrottleState &throttle)
     throttle.redrawFrames = PORT_BOTTOM_DOUBLE_BUFFER_FRAMES;
 }
 
-bool PortBottomFingerprintEqual(const PortBottomRenderFingerprint &a, const PortBottomRenderFingerprint &b)
+bool PortBottomFingerprintUrgentEqual(const PortBottomRenderFingerprint &a, const PortBottomRenderFingerprint &b)
 {
     return a.stereoActive == b.stereoActive && a.screenMode == b.screenMode && a.view == b.view &&
            a.bottomOutputActive == b.bottomOutputActive && a.diagCompiled == b.diagCompiled &&
            a.diagButtonActive == b.diagButtonActive && a.hasPlayerPed == b.hasPlayerPed &&
            a.inInterior == b.inInterior && a.pointerDown == b.pointerDown &&
-           a.touchActionCounter == b.touchActionCounter && a.mapOriginXQ == b.mapOriginXQ &&
-           a.mapOriginYQ == b.mapOriginYQ && a.headingQ == b.headingQ && a.playerHeadingQ == b.playerHeadingQ &&
-           a.mapRangeMeters == b.mapRangeMeters && a.followPlayer == b.followPlayer &&
-           a.rotateWithCamera == b.rotateWithCamera && a.waypointActive == b.waypointActive &&
-           a.topHudMode == b.topHudMode && a.zoneNameHash == b.zoneNameHash && a.weaponType == b.weaponType &&
-           a.ammoTotal == b.ammoTotal && a.ammoInClip == b.ammoInClip && a.health == b.health && a.armour == b.armour &&
+           a.touchActionCounter == b.touchActionCounter && a.mapRangeMeters == b.mapRangeMeters &&
+           a.followPlayer == b.followPlayer && a.rotateWithCamera == b.rotateWithCamera &&
+           a.waypointActive == b.waypointActive && a.topHudMode == b.topHudMode &&
+           a.zoneNameHash == b.zoneNameHash && a.weaponType == b.weaponType && a.ammoTotal == b.ammoTotal &&
+           a.ammoInClip == b.ammoInClip && a.health == b.health && a.armour == b.armour &&
            a.breathScaled == b.breathScaled && a.cash == b.cash && a.clockMinutePacked == b.clockMinutePacked &&
            a.wantedLevelPacked == b.wantedLevelPacked && a.radioStatePacked == b.radioStatePacked &&
            a.lowHealthFlash == b.lowHealthFlash && a.wantedFlash == b.wantedFlash && a.menuScreen == b.menuScreen &&
            a.menuOption == b.menuOption && a.menuItemId == b.menuItemId && a.menuMain == b.menuMain &&
            a.updateState == b.updateState && a.updateCustom == b.updateCustom && a.updateIsCia == b.updateIsCia &&
            a.updateProgress == b.updateProgress && a.updateTextHash == b.updateTextHash &&
-           a.aircraftTelemetryMode == b.aircraftTelemetryMode && a.altitudeQ == b.altitudeQ &&
-           a.pitchQ == b.pitchQ && a.rollQ == b.rollQ && a.airspeedQ == b.airspeedQ &&
-           a.landingGearState == b.landingGearState && a.overlayMode == b.overlayMode &&
-           a.carriedWeaponMask == b.carriedWeaponMask && a.activeWeaponSlot == b.activeWeaponSlot &&
-           a.activeRadioStation == b.activeRadioStation && a.hasUserTracks == b.hasUserTracks &&
-           a.pressedPickerValue == b.pressedPickerValue &&
+           a.aircraftTelemetryMode == b.aircraftTelemetryMode && a.landingGearState == b.landingGearState &&
+           a.overlayMode == b.overlayMode && a.carriedWeaponMask == b.carriedWeaponMask &&
+           a.activeWeaponSlot == b.activeWeaponSlot && a.activeRadioStation == b.activeRadioStation &&
+           a.hasUserTracks == b.hasUserTracks && a.pressedPickerValue == b.pressedPickerValue &&
            a.weaponInventoryHash == b.weaponInventoryHash && a.radioTunable == b.radioTunable &&
            a.weaponsLocked == b.weaponsLocked && a.poolHash == b.poolHash;
 }
 
+bool PortBottomFingerprintEqual(const PortBottomRenderFingerprint &a, const PortBottomRenderFingerprint &b)
+{
+    return PortBottomFingerprintUrgentEqual(a, b) && a.mapOriginXQ == b.mapOriginXQ && a.mapOriginYQ == b.mapOriginYQ &&
+           a.headingQ == b.headingQ && a.playerHeadingQ == b.playerHeadingQ && a.altitudeQ == b.altitudeQ &&
+           a.pitchQ == b.pitchQ && a.rollQ == b.rollQ && a.airspeedQ == b.airspeedQ;
+}
+
 bool PortBottomShouldRender(PortBottomThrottleState &throttle, bool stereoActive,
-                            const PortBottomRenderFingerprint &fp)
+                            const PortBottomRenderFingerprint &fp, uint64_t nowMs, int movingMapRateHz)
 {
     const PortBottomUiView view = (PortBottomUiView)fp.view;
     if (!fp.bottomOutputActive || view == PORT_BOTTOM_VIEW_NONE) {
@@ -1095,11 +1099,36 @@ bool PortBottomShouldRender(PortBottomThrottleState &throttle, bool stereoActive
     const int idleLimit = hasMap ? (stereoActive ? PORT_BOTTOM_STEREO_IDLE_FRAMES : PORT_BOTTOM_2D_MAP_IDLE_FRAMES) : 0;
     const bool idleExpired = (idleLimit > 0) && (throttle.idleCounter >= idleLimit);
 
-    if (!throttle.initialized || !PortBottomFingerprintEqual(throttle.lastFingerprint, fp) || idleExpired) {
-        throttle.initialized = true;
-        throttle.lastFingerprint = fp;
-        throttle.idleCounter = 0;
-        throttle.redrawFrames = PORT_BOTTOM_DOUBLE_BUFFER_FRAMES;
+    if (movingMapRateHz <= 0 || !hasMap || fp.pointerDown) {
+        if (!throttle.initialized || !PortBottomFingerprintEqual(throttle.lastFingerprint, fp) || idleExpired) {
+            throttle.initialized = true;
+            throttle.lastFingerprint = fp;
+            throttle.idleCounter = 0;
+            throttle.redrawFrames = PORT_BOTTOM_DOUBLE_BUFFER_FRAMES;
+            throttle.lastMapRenderMs = nowMs;
+        }
+    } else {
+        const bool urgentChanged = !throttle.initialized || !PortBottomFingerprintUrgentEqual(throttle.lastFingerprint, fp);
+        const bool motionChanged = !urgentChanged && !PortBottomFingerprintEqual(throttle.lastFingerprint, fp);
+        if (urgentChanged) {
+            throttle.initialized = true;
+            throttle.lastFingerprint = fp;
+            throttle.idleCounter = 0;
+            throttle.redrawFrames = PORT_BOTTOM_DOUBLE_BUFFER_FRAMES;
+            throttle.lastMapRenderMs = nowMs;
+        } else if (throttle.redrawFrames > 0) {
+            throttle.lastFingerprint = fp;
+        } else if (motionChanged || idleExpired) {
+            const int clampedHz =
+                movingMapRateHz > PORT_BOTTOM_MAX_MAP_RATE_HZ ? PORT_BOTTOM_MAX_MAP_RATE_HZ : movingMapRateHz;
+            const uint64_t intervalMs = (uint64_t)(1000 / clampedHz);
+            if (nowMs < throttle.lastMapRenderMs || (nowMs - throttle.lastMapRenderMs) >= intervalMs) {
+                throttle.lastFingerprint = fp;
+                throttle.idleCounter = 0;
+                throttle.redrawFrames = 1;
+                throttle.lastMapRenderMs = nowMs;
+            }
+        }
     }
 
     if (throttle.redrawFrames > 0) {

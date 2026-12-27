@@ -74,6 +74,20 @@ static void FrameSyncHierarchyRecurse(RwFrame *frame, RwInt32 flags)
     {
         RwInt32 accumflags = flags | rwObjectGetPrivateFlags(frame);
 
+#ifdef PLATFORM_3DS
+        /* Defer empty leaf matrix rebuilds until an explicit RwFrameGetLTM query. */
+        if (!frame->child && rwLinkListEmpty(&frame->objectList))
+        {
+            if (accumflags & rwFRAMEPRIVATESUBTREESYNCLTM)
+                rwObjectSetPrivateFlags(frame, (rwObjectGetPrivateFlags(frame) | rwFRAMEPRIVATESUBTREESYNCLTM) &
+                                                   ~rwFRAMEPRIVATESUBTREESYNCOBJ);
+            else
+                rwObjectSetPrivateFlags(frame, rwObjectGetPrivateFlags(frame) & ~rwFRAMEPRIVATESUBTREESYNCOBJ);
+            frame = frame->next;
+            continue;
+        }
+#endif
+
         if (accumflags & rwFRAMEPRIVATESUBTREESYNCLTM)
         {
 #ifdef PLATFORM_3DS
@@ -284,6 +298,24 @@ RwInt32 _rwFramePortSyncPathLTM(RwFrame *frame, RwInt32 rootFlags)
         PortMatrixMultiplyAffine(&frame->ltm, &frame->modelling, &parent->ltm);
     }
     return accumflags;
+}
+
+/* Lazily rebuild a skipped empty leaf frame from its already-synced parent LTM. */
+void _rwFramePortSyncLeafLTM(RwFrame *frame)
+{
+    RwFrame *parent = RwFrameGetParent(frame);
+
+    PORT_FRAME_SPLIT_MATRIX(frame);
+    if (parent)
+    {
+        PORT_PED_ROOT_CHECK_REBUILT(frame);
+        PortMatrixMultiplyAffine(&frame->ltm, &frame->modelling, &parent->ltm);
+    }
+    else
+    {
+        RwMatrixCopy(&frame->ltm, &frame->modelling);
+    }
+    rwObjectSetPrivateFlags(frame, rwObjectGetPrivateFlags(frame) & ~rwFRAMEPRIVATESUBTREESYNCLTM);
 }
 #endif
 

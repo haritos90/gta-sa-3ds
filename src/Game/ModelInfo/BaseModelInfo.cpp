@@ -4,6 +4,9 @@
 #include "../Collision/ColModel.h"
 #include "../Renderer/2DEffect.h"
 #include "../RwStuff/TxdStore.h"
+#ifdef PLATFORM_3DS
+#include "ped_split_3ds.h"
+#endif
 
 
 CBaseModelInfo::CBaseModelInfo()
@@ -151,4 +154,8 @@ void CBaseModelInfo::Add2dEffect(C2dEffect *pEffect)
     {
         m_num2dEffects++;
     }
+#ifdef PLATFORM_3DS
+    if (pEffect && pEffect->m_type == ET_PEDQUEUE)
+        PortAttractorSectorInvalidateAll();
+#endif
 }

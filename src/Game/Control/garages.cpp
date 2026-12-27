@@ -191,11 +191,58 @@ void CGarages::Update()
     TheCamera.pToGarageWeAreInForHackAvoidFirstPerson = NULL;
 #ifdef PLATFORM_3DS
     PortGarageReachForget(&EntityReach);
+#ifndef GTASA_3DS_GARAGE_CHECK
+    // Build one expanded player bounding box to skip idle distant garages cleanly.
+    CPed *pPlayerPed = FindPlayerPed();
+    bool bHasPlayerBox = false;
+    float playerMinX = 0.0f, playerMaxX = 0.0f, playerMinY = 0.0f, playerMaxY = 0.0f;
+    if (pPlayerPed)
+    {
+        CVehicle *pPlayerVeh = FindPlayerVehicle();
+        const CVector playerCoors = FindPlayerCoors();
+        const CVector &pedPos = pPlayerPed->GetPosition();
+        playerMinX = MIN(playerCoors.x, pedPos.x);
+        playerMaxX = MAX(playerCoors.x, pedPos.x);
+        playerMinY = MIN(playerCoors.y, pedPos.y);
+        playerMaxY = MAX(playerCoors.y, pedPos.y);
+        float margin = 64.0f + pPlayerPed->GetBoundRadius();
+        if (pPlayerVeh)
+        {
+            const CVector &vehPos = pPlayerVeh->GetPosition();
+            playerMinX = MIN(playerMinX, vehPos.x);
+            playerMaxX = MAX(playerMaxX, vehPos.x);
+            playerMinY = MIN(playerMinY, vehPos.y);
+            playerMaxY = MAX(playerMaxY, vehPos.y);
+            margin += pPlayerVeh->GetBoundRadius();
+        }
+        playerMinX -= margin;
+        playerMaxX += margin;
+        playerMinY -= margin;
+        playerMaxY += margin;
+        bHasPlayerBox = true;
+    }
+#endif
 #endif
     for (Index = 0; Index < MAX_NUM_GARAGES; Index++)
     {
         if (aGarages[Index].Type != CGarage::GARAGE_NONE)
         {
+#if defined(PLATFORM_3DS) && !defined(GTASA_3DS_GARAGE_CHECK)
+            if (bHasPlayerBox)
+            {
+                const CGarage &g = aGarages[Index];
+                const bool bIsShop = (g.Type == CGarage::GARAGE_RESPRAY || g.Type == CGarage::GARAGE_BOMBSHOP1 ||
+                                      g.Type == CGarage::GARAGE_BOMBSHOP2 || g.Type == CGarage::GARAGE_BOMBSHOP3);
+                const bool bIdleClosed = (g.State == CGarage::GSTATE_CLOSED && !bIsShop &&
+                                          (!g.Flags.bRotatyDoor || g.Flags.bShouldDoorsHaveCollision));
+                const bool bIdleOpenShop = (g.State == CGarage::GSTATE_OPEN && bIsShop &&
+                                            Index != LastGaragePlayerWasIn &&
+                                            (!g.Flags.bRotatyDoor || !g.Flags.bShouldDoorsHaveCollision));
+                if ((bIdleClosed || bIdleOpenShop) &&
+                    (playerMaxX < g.MinX || playerMinX > g.MaxX || playerMaxY < g.MinY || playerMinY > g.MaxY))
+                    continue;
+            }
+#endif
 #ifdef PLATFORM_3DS
             const UInt8 OldState = aGarages[Index].State;
 #ifdef GTASA_3DS_GARAGE_CHECK

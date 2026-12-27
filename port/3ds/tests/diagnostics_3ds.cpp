@@ -639,6 +639,18 @@ void TestMeasurementNeedsAScript()
     CHECK(text.find("] build: later 3dsx\n") != std::string::npos);
     CHECK(text.find("] build: later 3dsx\n") > text.find("] measure: "));
     CHECK(ReadFile(LOG_PATH).find("test switch: player control") != std::string::npos);
+
+    // CPU clock lines are cached as measurement headers and also logged on runtime switches.
+    PortDiagEvent("cpu clock", "mode=old hw=new3ds class=268 status=verified");
+    PortDiagMeasureBegin(FAMILIES);
+    PortDiagEvent("cpu clock", "mode=new hw=new3ds class=804 status=verified");
+    FlushWorker();
+    text = ReadFile(MEASURE_PATH);
+    size_t bootClock = text.find("] cpu clock: mode=old hw=new3ds class=268 status=verified\n");
+    size_t switchClock = text.find("] cpu clock: mode=new hw=new3ds class=804 status=verified\n");
+    size_t measurePos = text.find("] measure: ");
+    CHECK(bootClock != std::string::npos && switchClock != std::string::npos);
+    CHECK(bootClock < measurePos && measurePos < switchClock);
 }
 
 void TestMeasurementSurvivesRotation()
@@ -731,12 +743,13 @@ void TestMeasurementCap()
     snprintf(key, sizeof(key), "label=snap%03d ", 999);
     CHECK(text.find(key) == std::string::npos);
     CHECK((ReadFile(PREVIOUS_LOG_PATH) + ReadFile(LOG_PATH)).find(key) != std::string::npos);
-    // A new script run resets the measurement file and repeats the header.
+    // A new script run resets the measurement file and repeats the header
+    // (build, cpu clock, memory grant, draw distance, measure, and script loaded).
     PortDiagMeasureBegin(FAMILIES);
     CHECK(ReadFile(MEASURE_PATH).empty());
     PortDiagEvent("test input: script loaded", "9 steps");
     FlushWorker();
-    CHECK(Count(ReadFile(MEASURE_PATH), "\n") == 5);
+    CHECK(Count(ReadFile(MEASURE_PATH), "\n") == 6);
 }
 
 // Verify short lines fill the measurement log right up to its size cap.

@@ -33,6 +33,8 @@ namespace {
 bool streamLegacy;
 // Enabled by default unless cleared by the read-order diagnostic step.
 bool streamReadOrder = true;
+// Automatic mode (-1) applies the Old 3DS cap only under Old processor limits.
+int streamBudgetCapOverride = -1;
 
 enum HandleKind { HANDLE_FILE, HANDLE_THREAD, HANDLE_SEMAPHORE, HANDLE_FIND };
 
@@ -1085,4 +1087,33 @@ void PortStreamSetReadOrder(bool readOrder)
 bool PortStreamReadOrder()
 {
     return streamReadOrder;
+}
+
+void PortStreamSetBudgetCapUs(int capUs)
+{
+    if (capUs < 0)
+        streamBudgetCapOverride = -1;
+    else if (capUs > 20000)
+        streamBudgetCapOverride = 20000;
+    else
+        streamBudgetCapOverride = capUs;
+}
+
+int PortStreamBudgetCapOverrideUs()
+{
+    return streamBudgetCapOverride;
+}
+
+bool PortStreamOldLimitsActive()
+{
+#ifdef __3DS__
+    static int cachedOldModel = -1;
+    if (cachedOldModel < 0) {
+        bool new3ds = true;
+        cachedOldModel = (R_SUCCEEDED(APT_CheckNew3DS(&new3ds)) && !new3ds) ? 1 : 0;
+    }
+    return cachedOldModel != 0;
+#else
+    return false;
+#endif
 }

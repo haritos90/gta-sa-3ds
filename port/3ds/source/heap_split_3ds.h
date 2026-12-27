@@ -3,23 +3,25 @@
 
 #include "memory_3ds.h"
 
-// Heap minimum adds a 1 MiB margin above the logical budget and main stack.
+// Full-grant heap minimum adds a 1 MiB margin above the logical budget and main stack.
 #define GTASA_3DS_HEAP_MARGIN (1024 * 1024)
-#define GTASA_3DS_HEAP_MIN (GTASA_3DS_HEAP_BUDGET + GTASA_3DS_MAIN_STACK_SIZE + GTASA_3DS_HEAP_MARGIN)
+#define GTASA_3DS_FULL_HEAP_MIN (GTASA_3DS_HEAP_BUDGET + GTASA_3DS_MAIN_STACK_SIZE + GTASA_3DS_HEAP_MARGIN)
 
-// Linear minimum from measured startup use:
-// - texture cap 16 MiB
-// - gfx framebuffers 1,612,800 bytes
-// - citro3d command buffer 262,144 bytes
-// - audio output 8,192 bytes
-// - headroom 256 KiB, 18.1 MiB total, rounded up
-#define GTASA_3DS_LINEAR_MIN (19 * 1024 * 1024)
+// Compact extended-memory minimums for 80 MiB application mode:
+// - 38 MiB heap covers base allocations, main stack, and compact streaming headroom
+// - 24 MiB linear floor covers trimmed fixed buffers, geometry, spare, and texture pool
+// - 30 MiB reduced linear target holds linear steady once heap grows above 38 MiB
+#define GTASA_3DS_HEAP_MIN (38 * 1024 * 1024)
+#define GTASA_3DS_LINEAR_MIN (24 * 1024 * 1024)
+#define GTASA_3DS_REDUCED_LINEAR_TARGET (30 * 1024 * 1024)
 
 // Reserves subtracted from linear and heap sizes before sizing dynamic pools:
-// - linear reserve covers instanced geometry, transient ring, framebuffers, and audio
-// - heap reserve covers non-streaming allocations (27 to 28 MB measured)
+// - full reserves cover full-grant geometry, transient ring, framebuffers, audio, and heap overhead
+// - compact reserves reflect trimmed transient ring, absent far replay buffers, and compact pools
 #define GTASA_3DS_LINEAR_RESERVE (18 * 1024 * 1024)
+#define GTASA_3DS_COMPACT_LINEAR_RESERVE (12 * 1024 * 1024)
 #define GTASA_3DS_HEAP_RESERVE (28 * 1024 * 1024)
+#define GTASA_3DS_COMPACT_HEAP_RESERVE (25 * 1024 * 1024)
 
 // Message-only start: gfx, bottom console, main stack.
 #define GTASA_3DS_SCREEN_HEAP (4 * 1024 * 1024)
@@ -44,7 +46,10 @@ struct PortHeapSplit {
 
 // granted: memory left after the image is committed.
 PortHeapSplit PortHeapSplitForGrant(unsigned int granted);
-// Recompute texture and streaming pool budgets under custom caps after subtracting fixed reserves.
+// Effective linear and heap reserves applied for a given split size.
+unsigned int PortHeapLinearReserve(unsigned int linear);
+unsigned int PortHeapHeapReserve(unsigned int heap);
+// Recompute texture and streaming pool budgets under custom caps after subtracting reserves.
 void PortHeapSplitSetCaps(PortHeapSplit *split, unsigned int textureCap, unsigned int streamingCap);
 const char *PortHeapModeName(PortHeapMode mode);
 
@@ -52,5 +57,12 @@ const char *PortHeapModeName(PortHeapMode mode);
 // Report returns false when the grant is below the minimum.
 bool PortHeapGrantReport();
 void PortHeapGrantHalt();
+// Live runtime getters for enforced memory ceiling and allocated heap sizes.
+unsigned int PortHeapGrantLimitBytes();
+unsigned int PortHeapGrantLimitMib();
+unsigned int PortHeapGrantGrantedKib();
+unsigned int PortHeapGrantHeapKib();
+unsigned int PortHeapGrantLinearKib();
+PortHeapMode PortHeapGrantMode();
 
 #endif

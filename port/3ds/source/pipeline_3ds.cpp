@@ -17,6 +17,7 @@
 
 #include "counters_3ds.h"
 #include "diagnostics_3ds.h"
+#include "geocache_3ds.h"
 #include "gpu_release_3ds.h"
 #include "memory_3ds.h"
 #include "pipeline_3ds.h"
@@ -164,6 +165,17 @@ struct CachedGlobalLights {
 };
 CachedGlobalLights cachedGlobalLights;
 
+// Cache normalized directional light vectors to skip sqrt and divide on color-only bumps.
+struct CachedDirLight {
+    const RpLight *light;
+    const RwFrame *frame;
+    float atX;
+    float atY;
+    float atZ;
+    RwV3d toward;
+};
+CachedDirLight cachedDirLights[PORT_MAX_DIRECTIONALS];
+
 bool CollectLights(RwUInt32 flag, PortWorldLights *lights)
 {
     RpWorld *world = (RpWorld *)RWSRCGLOBAL(curWorld);
@@ -204,12 +216,29 @@ bool CollectLights(RwUInt32 flag, PortWorldLights *lights)
                 // Skip black directional lights so dark interiors and nights do not consume hardware slots.
                 if (light->color.red > 0.0001f || light->color.green > 0.0001f || light->color.blue > 0.0001f) {
                     if (lights->directionals < PORT_MAX_DIRECTIONALS) {
-                        const RwV3d *at = RwMatrixGetAt(RwFrameGetLTM(RpLightGetFrame(light)));
-                        RwV3d toward = {-at->x, -at->y, -at->z};
-                        RwReal length = RwV3dLength(&toward);
-                        if (length > 0.0f)
-                            RwV3dScale(&toward, &toward, 1.0f / length);
-                        lights->direction[lights->directionals] = toward;
+                        RwFrame *frame = RpLightGetFrame(light);
+                        const RwMatrix *ltm =
+                            rwObjectTestPrivateFlags(frame->root, rwFRAMEPRIVATEHIERARCHYSYNCLTM)
+                                ? RwFrameGetLTM(frame)
+                                : &frame->ltm;
+                        const RwV3d *at = RwMatrixGetAt(ltm);
+                        CachedDirLight &slot = cachedDirLights[lights->directionals];
+                        if (slot.light == light && slot.frame == frame && slot.atX == at->x && slot.atY == at->y &&
+                            slot.atZ == at->z) {
+                            lights->direction[lights->directionals] = slot.toward;
+                        } else {
+                            RwV3d toward = {-at->x, -at->y, -at->z};
+                            RwReal length = RwV3dLength(&toward);
+                            if (length > 0.0f)
+                                RwV3dScale(&toward, &toward, 1.0f / length);
+                            slot.light = light;
+                            slot.frame = frame;
+                            slot.atX = at->x;
+                            slot.atY = at->y;
+                            slot.atZ = at->z;
+                            slot.toward = toward;
+                            lights->direction[lights->directionals] = toward;
+                        }
                         lights->color[lights->directionals] = light->color;
                         lights->directionals++;
                     } else
@@ -362,12 +391,14 @@ bool RenderMesh(const GeometryInstance *instance, RwUInt16 i, RwUInt32 flags, Po
 }
 
 void RenderInstance(const GeometryInstance *instance, RwUInt32 flags, PortAtomicRender render, bool lit,
-                    const PortWorldVertex *vertices, PortDrawClass drawClass, bool matfxAtomic = false)
+                    const PortWorldVertex *vertices, PortDrawClass drawClass, bool matfxAtomic = false,
+                    int fadeAlpha = -1)
 {
     bool counted = false;
-    bool prelit = (flags & rpGEOMETRYPRELIT) != 0;
-    bool textured = (flags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) != 0;
-    bool modulate = (flags & rpGEOMETRYMODULATEMATERIALCOLOR) != 0;
+    const RwUInt32 effectiveFlags = fadeAlpha >= 0 ? (flags | rpGEOMETRYMODULATEMATERIALCOLOR) : flags;
+    bool prelit = (effectiveFlags & rpGEOMETRYPRELIT) != 0;
+    bool textured = (effectiveFlags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) != 0;
+    bool modulate = (effectiveFlags & rpGEOMETRYMODULATEMATERIALCOLOR) != 0;
     bool unlitBuilding = render != PORT_ATOMIC_RENDER_DEFAULT && !lit;
     bool unlitNotPrelit = !lit && !prelit;
     bool allowMatfx = instance->hasMatFxEnv &&
@@ -379,7 +410,7 @@ void RenderInstance(const GeometryInstance *instance, RwUInt32 flags, PortAtomic
     const MeshInstance *meshes = (const MeshInstance *)(instance + 1);
     for (RwUInt16 i = 0; i < instance->numMeshes; i++)
         counted = SubmitMeshItem(mesh, instance, meshes[i], prelit, textured, modulate, unlitBuilding, unlitNotPrelit,
-                                 render, counted, matfxAtomic, allowMatfx) ||
+                                 render, counted, matfxAtomic, allowMatfx, fadeAlpha) ||
                   counted;
 }
 
@@ -499,6 +530,61 @@ WheelGroup wheelGroup;
 // The leader drawing its group now, else NULL
 RpAtomic *wheelLeader;
 
+// Cache gathered wheel atomics and static exactness per clump across frames.
+const unsigned WHEEL_CACHE_SETS = 16;
+const unsigned WHEEL_CACHE_WAYS = 2;
+const unsigned WHEEL_CACHE_SLOTS = WHEEL_CACHE_SETS * WHEEL_CACHE_WAYS;
+
+struct WheelClumpCacheEntry {
+    RpClump *clump;
+    RpGeometry *geometry;
+    RpAtomicCallBackRender callback;
+    RwLLLink *firstLink;
+    RwLLLink *lastLink;
+    RwUInt16 serialNumber;
+    RwUInt32 geomFlags;
+    int count;
+    bool staticExact;
+    RpAtomic *atomics[PORT_MAX_WHEEL_SET];
+    RwUInt32 lastUseTick;
+};
+WheelClumpCacheEntry wheelClumpCache[WHEEL_CACHE_SLOTS];
+RwUInt32 wheelClumpCacheTick;
+
+inline unsigned WheelCacheBase(const RpClump *clump, const RpGeometry *geometry)
+{
+    const uintptr_t h = ((uintptr_t)clump >> 4) ^ ((uintptr_t)geometry >> 5);
+    return (unsigned)(h & (WHEEL_CACHE_SETS - 1)) * WHEEL_CACHE_WAYS;
+}
+
+void InvalidateWheelCacheForGeometry(const void *owner)
+{
+    if (!owner)
+        return;
+    if (wheelGroup.geometry == owner) {
+        wheelGroup.clump = NULL;
+        wheelGroup.geometry = NULL;
+        wheelGroup.ready = false;
+    }
+    for (unsigned i = 0; i < WHEEL_CACHE_SLOTS; i++) {
+        if (wheelClumpCache[i].geometry == owner) {
+            wheelClumpCache[i].clump = NULL;
+            wheelClumpCache[i].geometry = NULL;
+        }
+    }
+}
+
+bool WheelSetMaterialsOpaque(const GeometryInstance *instance)
+{
+    const MeshInstance *meshes = (const MeshInstance *)(instance + 1);
+    for (RwUInt16 i = 0; i < instance->numMeshes; i++) {
+        const RpMaterial *material = meshes[i].material;
+        if (!material || material->color.alpha != 255)
+            return false;
+    }
+    return true;
+}
+
 RpAtomic *GatherWheel(RpAtomic *atomic, void *data)
 {
     WheelGroup *group = (WheelGroup *)data;
@@ -508,15 +594,14 @@ RpAtomic *GatherWheel(RpAtomic *atomic, void *data)
     return atomic;
 }
 
-// Return true if all materials support batched wheel-set rendering:
-// - opaque: blending order would change across wheels
-// - no env map 2: its scroll is per atomic
-bool WheelSetExact(const GeometryInstance *instance, RwUInt32 flags)
+// Return true if static material and texture properties support batched wheel-set rendering:
+// - no vertex alpha, no env map 2 (per-atomic scroll), no texture alpha
+bool WheelSetStaticExact(const GeometryInstance *instance, RwUInt32 flags)
 {
     const MeshInstance *meshes = (const MeshInstance *)(instance + 1);
     for (RwUInt16 i = 0; i < instance->numMeshes; i++) {
         RpMaterial *material = meshes[i].material;
-        if (!material || meshes[i].vertexAlpha || material->color.alpha != 255)
+        if (!material || meshes[i].vertexAlpha)
             return false;
         if ((CARFX_GET_PASS_CFG(material) & CARFX_ENVMAP2_PASS_BIT) && (flags & rpGEOMETRYTEXTURED2))
             return false;
@@ -802,19 +887,29 @@ RwBool AtomicNode(RxPipelineNode *self, const RxPipelineNodeParam *params)
         PanelBatchAtomicModelTriangles(atomic, geometry->numTriangles * (wheels ? wheelGroup.count : 1)));
     bool timing = PortCountersTiming();
     unsigned long long stage = timing ? PortCountersNow() : 0;
-    PortWorldLights lights;
-    bool lit = (geometry->flags & rpGEOMETRYLIGHT) && CollectLights(rpLIGHTLIGHTATOMICS, &lights);
-    if (geometry->flags & rpGEOMETRYLIGHT)
+    bool lit = false;
+    if (geometry->flags & rpGEOMETRYLIGHT) {
+        PortWorldLights lights;
+        lit = CollectLights(rpLIGHTLIGHTATOMICS, &lights);
         lit = CollectAtomicLocalLights(atomic, &lights) || lit;
-    // GPU-skinned atomics upload camera-space lights and bone palettes directly.
-    if (gpuSkin) {
-        PortRenderSetSkinLights(lit ? &lights : NULL);
+        // GPU-skinned atomics upload camera-space lights and bone palettes directly.
+        if (gpuSkin) {
+            PortRenderSetSkinLights(lit ? &lights : NULL);
+            if (timing)
+                PortCountersStage(PORT_STAGE_LIGHTS, stage);
+            RenderGpuSkinInstance(mutableInstance, gpuSkin, geometry->flags, render, lit, AtomicDrawClass(render));
+            return TRUE;
+        }
+        PortRenderSetLights(lit ? &lights : NULL);
+    } else if (gpuSkin) {
+        PortRenderSetSkinLights(NULL);
         if (timing)
             PortCountersStage(PORT_STAGE_LIGHTS, stage);
-        RenderGpuSkinInstance(mutableInstance, gpuSkin, geometry->flags, render, lit, AtomicDrawClass(render));
+        RenderGpuSkinInstance(mutableInstance, gpuSkin, geometry->flags, render, false, AtomicDrawClass(render));
         return TRUE;
+    } else if (PortRenderFarRecording()) {
+        PortRenderSetLights(NULL);
     }
-    PortRenderSetLights(lit ? &lights : NULL);
     if (timing)
         stage = PortCountersStage(PORT_STAGE_LIGHTS, stage);
     const GeometryInstance *instance = (const GeometryInstance *)(entry + 1);
@@ -868,10 +963,12 @@ RwBool AtomicNode(RxPipelineNode *self, const RxPipelineNodeParam *params)
         PortRenderEndPasses();
     } else {
         const GeometryInstance *drawInstance = (const GeometryInstance *)(entry + 1);
+        const int fadeAlpha = PortGeoCacheAlphaOverride(geometry);
         bool matfxAtomic = drawInstance->hasMatFxEnv && RpMatFXAtomicQueryEffects(atomic) != 0;
         if (!PortVfxGetMatFxEnv() || PortRenderStereoActive())
             PortMatFXSkipped(atomic);
-        RenderInstance(drawInstance, geometry->flags, render, lit, skinned, AtomicDrawClass(render), matfxAtomic);
+        RenderInstance(drawInstance, geometry->flags, render, lit, skinned, AtomicDrawClass(render), matfxAtomic,
+                       fadeAlpha);
     }
     PortRenderSetDayNight(-1.0f);
     drawingWheels = 0;
@@ -1231,6 +1328,7 @@ void DeferOrFreeGeometryStorage(void *storage, size_t bytes)
 void DestroyInstance(RwResEntry *entry)
 {
     PortRenderCollectFarList();
+    InvalidateWheelCacheForGeometry(entry->owner);
     GeometryInstance *instance = (GeometryInstance *)(entry + 1);
     // Release any batched wheel-set copies attached to this instance.
     if (instance->wheels) {
@@ -1435,15 +1533,48 @@ bool PortVehicleWheelSetBegin(RpAtomic *atomic)
     WheelGroup &group = wheelGroup;
     bool first = group.clump != clump || group.geometry != geometry || group.frame != frame ||
                  group.callback != callback;
+    WheelClumpCacheEntry *cached = NULL;
     if (first) {
+        RwLLLink *firstLink = rwLinkListGetFirstLLLink(&clump->atomicList);
+        RwLLLink *lastLink = rwLinkListGetLastLLLink(&clump->atomicList);
+        const unsigned base = WheelCacheBase(clump, geometry);
+        for (unsigned w = 0; w < WHEEL_CACHE_WAYS; w++) {
+            WheelClumpCacheEntry &e = wheelClumpCache[base + w];
+            if (e.clump == clump && e.geometry == geometry && e.callback == callback &&
+                e.firstLink == firstLink && e.lastLink == lastLink && e.count >= 2 &&
+                e.count <= PORT_MAX_WHEEL_SET) {
+                bool atomicsOk = true;
+                for (int k = 0; k < e.count; k++) {
+                    RpAtomic *wa = e.atomics[k];
+                    if (RpAtomicGetClump(wa) != clump || RpAtomicGetGeometry(wa) != geometry ||
+                        RpAtomicGetRenderCallBack(wa) != callback || !(RpAtomicGetFlags(wa) & rpATOMICRENDER)) {
+                        atomicsOk = false;
+                        break;
+                    }
+                }
+                if (atomicsOk) {
+                    cached = &e;
+                    break;
+                }
+                e.clump = NULL;
+                e.geometry = NULL;
+            }
+        }
         group.clump = clump;
         group.geometry = geometry;
         group.frame = frame;
         group.callback = callback;
-        group.count = 0;
         group.exact = false;
         group.ready = false;
-        RpClumpForAllAtomics(clump, GatherWheel, &group);
+        if (cached) {
+            group.count = cached->count;
+            for (int k = 0; k < cached->count; k++)
+                group.atomics[k] = cached->atomics[k];
+            cached->lastUseTick = ++wheelClumpCacheTick;
+        } else {
+            group.count = 0;
+            RpClumpForAllAtomics(clump, GatherWheel, &group);
+        }
     }
     if (group.count < 2 || group.count > PORT_MAX_WHEEL_SET)
         return true;
@@ -1454,7 +1585,37 @@ bool PortVehicleWheelSetBegin(RpAtomic *atomic)
     if (!entry)
         return true;
     GeometryInstance *instance = (GeometryInstance *)(entry + 1);
-    group.exact = WheelSetExact(instance, geometry->flags);
+    if (cached && cached->serialNumber == geometry->mesh->serialNum && cached->geomFlags == geometry->flags) {
+        group.exact = cached->staticExact && WheelSetMaterialsOpaque(instance);
+    } else {
+        const bool staticExact = WheelSetStaticExact(instance, geometry->flags);
+        group.exact = staticExact && WheelSetMaterialsOpaque(instance);
+        const unsigned base = WheelCacheBase(clump, geometry);
+        unsigned slot = base;
+        if (wheelClumpCache[base].clump == clump && wheelClumpCache[base].geometry == geometry)
+            slot = base;
+        else if (wheelClumpCache[base + 1].clump == clump && wheelClumpCache[base + 1].geometry == geometry)
+            slot = base + 1;
+        else if (wheelClumpCache[base].clump == NULL)
+            slot = base;
+        else if (wheelClumpCache[base + 1].clump == NULL)
+            slot = base + 1;
+        else if (wheelClumpCache[base + 1].lastUseTick < wheelClumpCache[base].lastUseTick)
+            slot = base + 1;
+        WheelClumpCacheEntry &dst = wheelClumpCache[slot];
+        dst.clump = clump;
+        dst.geometry = geometry;
+        dst.callback = callback;
+        dst.firstLink = rwLinkListGetFirstLLLink(&clump->atomicList);
+        dst.lastLink = rwLinkListGetLastLLLink(&clump->atomicList);
+        dst.serialNumber = geometry->mesh->serialNum;
+        dst.geomFlags = geometry->flags;
+        dst.count = group.count;
+        dst.staticExact = staticExact;
+        for (int k = 0; k < group.count; k++)
+            dst.atomics[k] = group.atomics[k];
+        dst.lastUseTick = ++wheelClumpCacheTick;
+    }
     if (!group.exact)
         return true;
     // Built for the most wheels seen
@@ -1648,6 +1809,22 @@ static bool ResolveStaticFarAtomic(RpAtomic *atomic, const NodeData **dataOut, R
 bool PortPipeCanQueueFarAtomic(RpAtomic *atomic)
 {
     return ResolveStaticFarAtomic(atomic, NULL, NULL, NULL, NULL, NULL);
+}
+
+bool PortPipeUsesAlphaOverride(const RpAtomic *atomic)
+{
+    if (!atomic)
+        return false;
+    RpGeometry *geometry = RpAtomicGetGeometry(atomic);
+    if (!geometry || RpSkinGeometryGetSkin(geometry))
+        return false;
+    RxPipeline *pipeline = atomic->pipeline;
+    if (!pipeline)
+        pipeline = RXPIPELINEGLOBAL(currentAtomicPipeline);
+    if (!pipeline || pipeline->numNodes != 1 || pipeline->entryPoint != 0 || !pipeline->nodes)
+        return false;
+    const NodeData *data = (const NodeData *)pipeline->nodes[0].privateData;
+    return !(data && data->callback);
 }
 
 // Queue an eligible static far-LOD atomic directly into the compact far stream.

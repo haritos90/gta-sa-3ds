@@ -371,7 +371,21 @@ enum PortUpdateTally {
     PORT_UPDATE_COUNTS
 };
 
+// Zero-tick integer counters for ScanSectorList and ScanBigBuildingList rejection splits.
+enum PortVisScanCounter {
+    PORT_VIS_SCAN_CODE_SKIP,
+    PORT_VIS_SCAN_AREA_OR_TUNNEL_REJECT,
+    PORT_VIS_SCAN_DIST_REJECT,
+    PORT_VIS_SCAN_FRUSTUM_REJECT,
+    PORT_VIS_SCAN_OCCLUDED_REJECT,
+    PORT_VIS_SCAN_ACCEPTED,
+    PORT_VIS_SCAN_COUNTERS
+};
+
 #if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
+
+extern unsigned portVisScanCounts[PORT_VIS_SCAN_COUNTERS];
+#define PORT_VIS_SCAN_COUNT(counter) (portVisScanCounts[counter]++)
 
 // Switch to stage; returns what to give PortUpdateLeave, or -1 outside a frame
 int PortUpdateEnter(int stage);
@@ -603,6 +617,7 @@ private:
 
 #else
 
+#define PORT_VIS_SCAN_COUNT(counter) do {} while (0)
 #define PORT_UPDATE(stage, statement) statement
 #define PORT_UPDATE_BEGIN(name, stage)
 #define PORT_UPDATE_END(name)

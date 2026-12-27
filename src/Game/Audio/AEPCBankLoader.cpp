@@ -26,6 +26,33 @@
 
 static UInt32 s_FailedRequestCount = 0;
 static Int16 *s_PendingCountPtr = NULL;
+#ifdef PLATFORM_3DS
+static const int VC_DIRTY_WORDS = (AE_NUM_VIRTUAL_CHANNELS + 31) / 32;
+static const UInt32 VC_DIRTY_LAST_MASK =
+    ((AE_NUM_VIRTUAL_CHANNELS & 31) == 0) ? ~0u : ((1u << (AE_NUM_VIRTUAL_CHANNELS & 31)) - 1u);
+static UInt32 s_VirtualChannelDirtyBits[VC_DIRTY_WORDS];
+static bool s_VirtualChannelsAllDirty = true;
+static bool s_VirtualChannelOutputsChanged = true;
+
+void AEBankLoaderMarkVirtualChannelDirty(UInt16 VirtualChannel)
+{
+    if (VirtualChannel < AE_NUM_VIRTUAL_CHANNELS)
+        s_VirtualChannelDirtyBits[VirtualChannel >> 5] |= (1u << (VirtualChannel & 31));
+}
+
+void AEBankLoaderMarkAllVirtualChannelsDirty()
+{
+    s_VirtualChannelsAllDirty = true;
+    s_VirtualChannelOutputsChanged = true;
+}
+
+bool AEBankLoaderTakeVirtualChannelChanges()
+{
+    bool changed = s_VirtualChannelOutputsChanged;
+    s_VirtualChannelOutputsChanged = false;
+    return changed;
+}
+#endif
 
 UInt32 AEBankLoaderGetFailedRequestCount()
 {
@@ -130,6 +157,7 @@ void CAEBankLoader::InitialiseBankRequests()
     m_bReadScratchInUse = false;
     for (int i = 0; i < BANK_MAX_SLOTS; i++)
         MarkSoundGivenUp(-1, -1, i);
+    AEBankLoaderMarkAllVirtualChannelsDirty();
 #endif
 }
 
@@ -515,6 +543,7 @@ void CAEBankLoader::readAudioStreams()
                 field_66c[pRequest->BankSlot] = pRequest->Sound;
 #ifdef PLATFORM_3DS
                 MarkSoundGivenUp(-1, -1, pRequest->BankSlot);
+                AEBankLoaderMarkAllVirtualChannelsDirty();
 #endif
                 ReleaseBankRequest(i);
             }
@@ -570,6 +599,7 @@ void CAEBankLoader::readAudioStreams()
                     field_66c[pRequest->BankSlot] = -1;
 #ifdef PLATFORM_3DS
                     MarkSoundGivenUp(-1, -1, pRequest->BankSlot);
+                    AEBankLoaderMarkAllVirtualChannelsDirty();
 #endif
                     ReleaseBankRequest(i);
                 }
@@ -604,6 +634,9 @@ void CAEBankLoader::readAudioStreams()
                     m_pBankSlotData[pRequest->BankSlot].Bank = -1;
                     m_pBankSlotData[pRequest->BankSlot].NumSounds = -1;
                     field_66c[pRequest->BankSlot] = -1;
+#ifdef PLATFORM_3DS
+                    AEBankLoaderMarkAllVirtualChannelsDirty();
+#endif
 
                     pRequest->NumBytes = EndOffset - (UInt32)pSound->BankOffset;
                     pRequest->Offset += (UInt32)pSound->BankOffset + sizeof(tBankHeader);
@@ -839,6 +872,72 @@ Bool8 CAEMP3BankLoader::IsSoundRequested(UInt16 BankID, UInt16 SoundID, Int16 Ba
 // round each early read, compare and subtraction leave it at 16 (integer brackets add no node).
 void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *pSettings, Int16 *pSoundLengths, Int16 *pLoopTimes)
 {
+#ifdef PLATFORM_3DS
+    // Recompute only virtual channels whose settings or backing bank changed since last pass.
+    if (s_VirtualChannelsAllDirty)
+    {
+        for (int w = 0; w < VC_DIRTY_WORDS - 1; w++)
+            s_VirtualChannelDirtyBits[w] = ~0u;
+        s_VirtualChannelDirtyBits[VC_DIRTY_WORDS - 1] = VC_DIRTY_LAST_MASK;
+        s_VirtualChannelsAllDirty = false;
+    }
+
+    for (int w = 0; w < VC_DIRTY_WORDS; w++)
+    {
+        UInt32 bits = s_VirtualChannelDirtyBits[w];
+        if (!bits)
+            continue;
+        s_VirtualChannelDirtyBits[w] = 0u;
+        s_VirtualChannelOutputsChanged = true;
+        const int base = w << 5;
+
+        while (bits)
+        {
+            const int bit = __builtin_ctz(bits);
+            bits &= bits - 1u;
+            const int VirtualChannel = base + bit;
+            const short curBankSlot = pSettings->BankSlotIDs[VirtualChannel];
+
+            if (curBankSlot >= 0)
+            {
+                const short curSound = pSettings->SoundIDs[VirtualChannel];
+                if (curSound >= 0)
+                {
+                    const tBankSlot &slot = m_pBankSlotData[curBankSlot];
+                    const short Bank = slot.Bank;
+                    if (Bank != -1)
+                    {
+                        const short NumSounds = slot.NumSounds;
+                        if (curSound < NumSounds || NumSounds < 0)
+                        {
+                            const tSound &sound = slot.Sounds[curSound];
+                            int SoundBytes;
+                            if (curSound == NumSounds - 1)
+                                SoundBytes = m_pBankLookupData[Bank].NumBytes - sound.BankOffset;
+                            else
+                                SoundBytes = slot.Sounds[curSound + 1].BankOffset - sound.BankOffset;
+                            const Int16 SoundLength =
+                                (Int16)CAEAudioUtility::ConvertFromBytesToMS(SoundBytes, sound.Frequency, 1);
+                            const int LoopStartOffset = sound.LoopStartOffset;
+                            const Int16 LoopStartTime =
+                                (LoopStartOffset == -1)
+                                    ? (Int16)-1
+                                    : (Int16)CAEAudioUtility::ConvertFromBytesToMS(LoopStartOffset * 2, sound.Frequency,
+                                                                                   1);
+                            pSoundLengths[VirtualChannel] = SoundLength;
+                            pLoopTimes[VirtualChannel] = LoopStartTime;
+                            continue;
+                        }
+                    }
+                }
+            }
+
+            pSoundLengths[VirtualChannel] = -1;
+            pLoopTimes[VirtualChannel] = -1;
+        }
+    }
+    return;
+#endif
     // FAKEMATCH (#2740): a dead debug block, folded away with no code. Its flag survives to value numbering, so its 49
     // statements move C2's late temporaries by +721 and the slot offset's and bank-slot base's straddle the 1024 wrap:
     // the address is summed as the original's. Without it, 15 bytes at +5b; pointer locals 202+ (pal, 7208039294).

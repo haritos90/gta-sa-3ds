@@ -211,17 +211,28 @@ void Port3dsRouteSticks(const Port3dsInputState &input, const Port3dsControlMap 
                         Port3dsMappedState *output)
 {
     int *const targets[PORT3DS_AXES] = {&output->leftX, &output->leftY, &output->rightX, &output->rightY};
+    // Map each physical stick and sensitivity mode once instead of once per output axis.
+    bool mapped[2][2] = {{false, false}, {false, false}};
+    int32_t mappedX[2][2] = {{0, 0}, {0, 0}};
+    int32_t mappedY[2][2] = {{0, 0}, {0, 0}};
+
     for (int axis = 0; axis < PORT3DS_AXES; axis++) {
         const int source = map.axes[axis];
         const bool fromCStick = source >= PORT3DS_SOURCE_CSTICK_X;
         const bool vertical = source == PORT3DS_SOURCE_CIRCLE_Y || source == PORT3DS_SOURCE_CSTICK_Y;
+        const int stickIdx = fromCStick ? 1 : 0;
         Port3dsStickConfig cfg = fromCStick ? cstick : circlePad;
-        if (axis >= PORT3DS_AXIS_CAMERA_X)
+        const bool cameraAxis = axis >= PORT3DS_AXIS_CAMERA_X;
+        if (cameraAxis)
             cfg.sensitivityPct = PORT_3DS_CPAD_SENS_DEFAULT;
-        const int16_t rawX = (int16_t)ClampInt(fromCStick ? input.cStickX : input.circleX, -STICK_MAX, STICK_MAX);
-        const int16_t rawY = (int16_t)ClampInt(fromCStick ? input.cStickY : input.circleY, -STICK_MAX, STICK_MAX);
-        int32_t value = 0;
-        Port3dsMapStick(rawX, rawY, cfg, vertical ? NULL : &value, vertical ? &value : NULL);
+        const int modeIdx = (cameraAxis || cfg.sensitivityPct == PORT_3DS_CPAD_SENS_DEFAULT) ? 1 : 0;
+        if (!mapped[stickIdx][modeIdx]) {
+            const int16_t rawX = (int16_t)ClampInt(fromCStick ? input.cStickX : input.circleX, -STICK_MAX, STICK_MAX);
+            const int16_t rawY = (int16_t)ClampInt(fromCStick ? input.cStickY : input.circleY, -STICK_MAX, STICK_MAX);
+            Port3dsMapStick(rawX, rawY, cfg, &mappedX[stickIdx][modeIdx], &mappedY[stickIdx][modeIdx]);
+            mapped[stickIdx][modeIdx] = true;
+        }
+        const int32_t value = vertical ? mappedY[stickIdx][modeIdx] : mappedX[stickIdx][modeIdx];
         *targets[axis] = (int)(Port3dsAxisInverted(map, set, axis) ? -value : value);
     }
 }

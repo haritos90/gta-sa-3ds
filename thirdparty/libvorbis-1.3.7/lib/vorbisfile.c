@@ -16,6 +16,7 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <errno.h>
 #include <string.h>
 #include <math.h>
@@ -2046,6 +2047,28 @@ static int host_is_big_endian() {
 
             *section) set to the logical bitstream number */
 
+STIN int ov_clamp16(int val){
+#if defined(__arm__) && (__ARM_ARCH >= 6)
+  int res;
+  __asm__("ssat %0, #16, %1" : "=r"(res) : "r"(val));
+  return res;
+#else
+  if(val>32767)return 32767;
+  if(val<-32768)return -32768;
+  return val;
+#endif
+}
+
+STIN ogg_uint32_t ov_pack_lr16(int l, int r){
+#if defined(__arm__) && (__ARM_ARCH >= 6)
+  ogg_uint32_t packed;
+  __asm__("pkhbt %0, %1, %2, lsl #16" : "=r"(packed) : "r"(l), "r"(r));
+  return packed;
+#else
+  return ((ogg_uint32_t)(ogg_uint16_t)l) | ((ogg_uint32_t)(ogg_uint16_t)r << 16);
+#endif
+}
+
 long ov_read_filter(OggVorbis_File *vf,char *buffer,int length,
                     int bigendianp,int word,int sgned,int *bitstream,
                     void (*filter)(float **pcm,long channels,long samples,void *filter_param),void *filter_param){
@@ -2115,15 +2138,61 @@ long ov_read_filter(OggVorbis_File *vf,char *buffer,int length,
           if(sgned){
 
             vorbis_fpu_setround(&fpu);
-            for(i=0;i<channels;i++) { /* It's faster in this order */
-              float *src=pcm[i];
-              short *dest=((short *)buffer)+i;
-              for(j=0;j<samples;j++) {
-                val=vorbis_ftoi(src[j]*32768.f);
-                if(val>32767)val=32767;
-                else if(val<-32768)val=-32768;
-                *dest=val;
-                dest+=channels;
+            if(channels==2 && !host_endian){
+              const float *srcL=pcm[0];
+              const float *srcR=pcm[1];
+              const float scale=32768.f;
+              if(((uintptr_t)buffer & 3u)==0){
+                ogg_uint32_t *dst=(ogg_uint32_t *)buffer;
+                for(j=0;j+4<=samples;j+=4,dst+=4){
+                  float l0=srcL[j]*scale,   r0=srcR[j]*scale;
+                  float l1=srcL[j+1]*scale, r1=srcR[j+1]*scale;
+                  float l2=srcL[j+2]*scale, r2=srcR[j+2]*scale;
+                  float l3=srcL[j+3]*scale, r3=srcR[j+3]*scale;
+                  int il0=ov_clamp16(vorbis_ftoi(l0)), ir0=ov_clamp16(vorbis_ftoi(r0));
+                  int il1=ov_clamp16(vorbis_ftoi(l1)), ir1=ov_clamp16(vorbis_ftoi(r1));
+                  int il2=ov_clamp16(vorbis_ftoi(l2)), ir2=ov_clamp16(vorbis_ftoi(r2));
+                  int il3=ov_clamp16(vorbis_ftoi(l3)), ir3=ov_clamp16(vorbis_ftoi(r3));
+                  dst[0]=ov_pack_lr16(il0,ir0);
+                  dst[1]=ov_pack_lr16(il1,ir1);
+                  dst[2]=ov_pack_lr16(il2,ir2);
+                  dst[3]=ov_pack_lr16(il3,ir3);
+                }
+                for(;j<samples;j++){
+                  int il=ov_clamp16(vorbis_ftoi(srcL[j]*scale));
+                  int ir=ov_clamp16(vorbis_ftoi(srcR[j]*scale));
+                  *dst++=ov_pack_lr16(il,ir);
+                }
+              }else{
+                short *dst=(short *)buffer;
+                for(j=0;j<samples;j++,dst+=2){
+                  dst[0]=(short)ov_clamp16(vorbis_ftoi(srcL[j]*scale));
+                  dst[1]=(short)ov_clamp16(vorbis_ftoi(srcR[j]*scale));
+                }
+              }
+            }else if(channels==1){
+              const float *src=pcm[0];
+              short *dst=(short *)buffer;
+              const float scale=32768.f;
+              for(j=0;j+4<=samples;j+=4,dst+=4){
+                float s0=src[j]*scale, s1=src[j+1]*scale;
+                float s2=src[j+2]*scale, s3=src[j+3]*scale;
+                dst[0]=(short)ov_clamp16(vorbis_ftoi(s0));
+                dst[1]=(short)ov_clamp16(vorbis_ftoi(s1));
+                dst[2]=(short)ov_clamp16(vorbis_ftoi(s2));
+                dst[3]=(short)ov_clamp16(vorbis_ftoi(s3));
+              }
+              for(;j<samples;j++)
+                *dst++=(short)ov_clamp16(vorbis_ftoi(src[j]*scale));
+            }else{
+              for(i=0;i<channels;i++) { /* It's faster in this order */
+                float *src=pcm[i];
+                short *dest=((short *)buffer)+i;
+                for(j=0;j<samples;j++) {
+                  val=ov_clamp16(vorbis_ftoi(src[j]*32768.f));
+                  *dest=val;
+                  dest+=channels;
+                }
               }
             }
             vorbis_fpu_restore(fpu);

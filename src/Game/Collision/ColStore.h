@@ -79,4 +79,7 @@ public:
     static void BoundingBoxesPostProcess();
     static void RemoveAllCollision();
     static void LoadAllCollision();
+#ifdef PLATFORM_3DS
+    static void MarkRequiredSlot(ColDef *pColDef);
+#endif
 };

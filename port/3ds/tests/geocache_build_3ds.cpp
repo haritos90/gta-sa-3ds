@@ -506,11 +506,22 @@ int main()
         }
     }
 
-    // A damaged entry is found before anything is allocated, also when memory is short
+    // Runtime stream-in skips software CRC32 hashing when header, counts, and bounds are valid.
+    failFrom = 0;
+    entryCrc ^= 0x12345678u;
+    CHECK(Build(entry.Data()) == PORT_GEOCACHE_BUILT && builtAtomic);
+    Drop();
+    CHECK(liveBlocks == 0);
+    entryCrc ^= 0x12345678u;
+
+    // Structural damage is rejected before anything is allocated, also when memory is short.
     for (failFrom = 0; failFrom < 2; failFrom++) {
-        entry.Data()[entryBytes / 2] ^= 1;
+        entry.Data()[0] ^= 1;
         CHECK(Build(entry.Data()) == PORT_GEOCACHE_DAMAGED && allocations == 0);
-        entry.Data()[entryBytes / 2] ^= 1;
+        entry.Data()[0] ^= 1;
+        entry.Data()[20] ^= 1;
+        CHECK(Build(entry.Data()) == PORT_GEOCACHE_DAMAGED && allocations == 0);
+        entry.Data()[20] ^= 1;
         entryBytes--;
         CHECK(Build(entry.Data()) == PORT_GEOCACHE_DAMAGED && allocations == 0);
         entryBytes++;

@@ -355,6 +355,10 @@ public:
     static void SetUpWaterFog(Int32 minX, Int32 minY, Int32 maxX, Int32 maxY);
     static void RenderWaterFog();
     static void ScriptWaterFogToggle(bool n) { m_bWaterFogScript = n; }
+#ifdef PLATFORM_3DS
+    static bool PortIsDryForPed(const CVector &pos, bool inWater, bool forceFullCheck, bool hasSwimTask);
+    static bool PortHasVisibleWaterThisFrame();
+#endif
 };
 
 // WaterLevel.cpp's (C linkage, as WaterLevel.cpp defines it): gpWaterTex's raster, which the boats draw with

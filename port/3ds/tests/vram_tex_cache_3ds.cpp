@@ -20,9 +20,10 @@ void Check(bool ok, const char *what, int line)
 void CheckConstants()
 {
     CHECK(PORT_VRAM_TEX_RESERVE_BYTES == 2048u * 1024u);
-    CHECK(PORT_VRAM_TEX_CAP_BYTES == 2560u * 1024u);
+    CHECK(PORT_VRAM_TEX_RESERVE_2D_BYTES == 512u * 1024u);
+    CHECK(PORT_VRAM_TEX_CAP_BYTES == 4608u * 1024u);
     CHECK(PORT_VRAM_TEX_MIN_SINGLE_BYTES == 8192u);
-    CHECK(PORT_VRAM_TEX_MAX_SINGLE_BYTES == 131072u);
+    CHECK(PORT_VRAM_TEX_MAX_SINGLE_BYTES == 512u * 1024u);
     CHECK(PORT_VRAM_TEX_PROMOTE_HITS == 30u);
     CHECK(PORT_VRAM_TEX_PROMOTE_PER_FRAME == 4u);
     CHECK(PORT_VRAM_TEX_STALE_FRAMES == 600u);
@@ -33,6 +34,7 @@ void CheckConstants()
     CHECK(PORT_VRAM_BANK_B_BASE == 0x1F300000u);
     CHECK(PORT_VRAM_BANK_BYTES == 3072u * 1024u);
     CHECK(PORT_VRAM_CONTIG_RESERVE_BYTES == 1024u * 1024u);
+    CHECK(PORT_VRAM_CONTIG_RESERVE_2D_BYTES == 512u * 1024u);
 }
 
 void CheckPromotionPolicy()
@@ -40,7 +42,7 @@ void CheckPromotionPolicy()
     const size_t okBytes = 43696u;
     const size_t okFree = PORT_VRAM_TEX_RESERVE_BYTES + okBytes;
 
-    // Candidate size eligibility enforces 8 KiB floor, 16-byte alignment, and 128 KiB cap.
+    // Candidate size eligibility enforces 8 KiB floor, 16-byte alignment, and 512 KiB cap.
     CHECK(!PortVramTexCandidateEligible(0u));
     CHECK(!PortVramTexCandidateEligible(16u));
     CHECK(!PortVramTexCandidateEligible(4096u));
@@ -49,6 +51,9 @@ void CheckPromotionPolicy()
     CHECK(PortVramTexCandidateEligible(PORT_VRAM_TEX_MIN_SINGLE_BYTES));
     CHECK(PortVramTexCandidateEligible(10912u));
     CHECK(PortVramTexCandidateEligible(okBytes));
+    // Font atlases (340 KiB), player sheets (170-341 KiB), and 512 KiB textures are eligible.
+    const size_t fontAtlasBytes = 340u * 1024u;
+    CHECK(PortVramTexCandidateEligible(fontAtlasBytes));
     CHECK(PortVramTexCandidateEligible(PORT_VRAM_TEX_MAX_SINGLE_BYTES));
     CHECK(!PortVramTexCandidateEligible(PORT_VRAM_TEX_MAX_SINGLE_BYTES + 16u));
 
@@ -107,6 +112,26 @@ void CheckPromotionPolicy()
                                     PORT_VRAM_TEX_PROMOTE_HITS, okFree + 1024u * 1024u, 0u, false));
     CHECK(PortVramTexShouldPromote(true, true, false, false, false, false, false, okBytes,
                                    PORT_VRAM_TEX_PROMOTE_HITS, okFree, 0u, true));
+
+    // Plain 2D with post-fx off lowers both total and contiguous VRAM reserves to 512 KiB.
+    CHECK(PortVramTexEffectiveReserveBytes(false, false, false) == PORT_VRAM_TEX_RESERVE_2D_BYTES);
+    CHECK(PortVramTexEffectiveContigReserveBytes(false, false, false) == PORT_VRAM_CONTIG_RESERVE_2D_BYTES);
+    CHECK(PortVramTexEffectiveReserveBytes(true, false, false) == PORT_VRAM_TEX_RESERVE_BYTES);
+    CHECK(PortVramTexEffectiveReserveBytes(false, true, false) == PORT_VRAM_TEX_RESERVE_BYTES);
+    CHECK(PortVramTexEffectiveReserveBytes(false, false, true) == PORT_VRAM_TEX_RESERVE_BYTES);
+    CHECK(PortVramTexEffectiveContigReserveBytes(true, false, false) == PORT_VRAM_CONTIG_RESERVE_BYTES);
+    CHECK(PortVramTexEffectiveContigReserveBytes(false, true, false) == PORT_VRAM_CONTIG_RESERVE_BYTES);
+    CHECK(PortVramTexEffectiveContigReserveBytes(false, false, true) == PORT_VRAM_CONTIG_RESERVE_BYTES);
+    // Font atlas (340 KiB) promotes when free VRAM clears the 512 KiB 2D reserve.
+    CHECK(PortVramTexShouldPromote(true, true, false, false, false, false, false, fontAtlasBytes,
+                                   PORT_VRAM_TEX_PROMOTE_HITS, PORT_VRAM_TEX_RESERVE_2D_BYTES + fontAtlasBytes, 0u,
+                                   true, PORT_VRAM_TEX_RESERVE_2D_BYTES));
+    CHECK(!PortVramTexShouldPromote(true, true, false, false, false, false, false, fontAtlasBytes,
+                                    PORT_VRAM_TEX_PROMOTE_HITS, PORT_VRAM_TEX_RESERVE_2D_BYTES + fontAtlasBytes - 16u,
+                                    0u, true, PORT_VRAM_TEX_RESERVE_2D_BYTES));
+    // Compact single-bank contiguous reserve honors 512 KiB floor in 2D without post-fx.
+    CHECK(PortVramTexRequiredContigBytes(0u, 375u * 1024u, PORT_VRAM_CONTIG_RESERVE_2D_BYTES) ==
+          PORT_VRAM_CONTIG_RESERVE_2D_BYTES);
 }
 
 void CheckPerFrameDedup()

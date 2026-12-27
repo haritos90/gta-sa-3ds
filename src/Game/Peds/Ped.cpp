@@ -94,12 +94,129 @@
 #include "../Core/ModelIds.h"
 #include "../Control/replay.h"
 #ifdef PLATFORM_3DS
+#include "ped_split_3ds.h"
 #include "render_hooks_3ds.h"
+#include "stream_counters_3ds.h"
 #include "update_stage_3ds.h"
 #include "vfx_settings_3ds.h"
+#include <stdio.h>
+
+// Per-ped side table for staggered pose updates, heading cache, and flamethrower loop state.
+struct PortPedCacheEntry
+{
+    CPed *ped;
+    uint32 poseSkipFrame;
+    float boneMat3x3[9];
+    CVector boneRootPos;
+    float lastHeading;
+    float lastCos;
+    float lastSin;
+    uint8 hasBoneMat;
+    uint8 noNodeFrames;
+    uint8 hasHeading;
+    uint8 flameLoopActive;
+};
+static PortPedCacheEntry s_pedCache[NUM_PEDS];
+
+static inline int32 PortGetPedCacheSlot(CPed *pPed)
+{
+    int32 slot = CPools::GetPedPool().GetJustIndex_NoFreeAssert(pPed);
+    return ((uint32)slot < (uint32)NUM_PEDS) ? slot : -1;
+}
+
+static inline void PortResetPedCacheSlot(int32 slot, CPed *pPed)
+{
+    PortPedCacheEntry &pc = s_pedCache[slot];
+    pc.ped = pPed;
+    pc.poseSkipFrame = 0;
+    pc.hasBoneMat = 0;
+    pc.noNodeFrames = 0;
+    pc.hasHeading = 0;
+    pc.flameLoopActive = 0;
+}
+
+static inline void PortInvalidatePedCaches(CPed *pPed)
+{
+    CPhysical::PortInvalidatePedGroundCache(pPed);
+    int32 slot = PortGetPedCacheSlot(pPed);
+    if (slot >= 0 && s_pedCache[slot].ped == pPed)
+        PortResetPedCacheSlot(slot, NULL);
+}
+
+// Update heading only when the cached angle or 3x3 matrix has changed.
+static inline void PortSetPedHeadingIfChanged(CPed *pPed, float fHeading)
+{
+    int32 slot = PortGetPedCacheSlot(pPed);
+    CMatrix *pMat = pPed->m_pMat;
+    if (slot >= 0 && pMat)
+    {
+        PortPedCacheEntry &pc = s_pedCache[slot];
+        if (pc.ped == pPed && pc.hasHeading && pc.lastHeading == fHeading && pMat->xx == pc.lastCos &&
+            pMat->yx == pc.lastSin && pMat->xy == -pc.lastSin && pMat->yy == pc.lastCos && pMat->zx == 0.0f &&
+            pMat->zy == 0.0f && pMat->xz == 0.0f && pMat->yz == 0.0f && pMat->zz == 1.0f)
+            return;
+        pPed->SetHeading(fHeading);
+        if (pc.ped != pPed)
+            PortResetPedCacheSlot(slot, pPed);
+        pc.lastHeading = fHeading;
+        pc.lastCos = pMat->xx;
+        pc.lastSin = pMat->yx;
+        pc.hasHeading = 1;
+        return;
+    }
+    pPed->SetHeading(fHeading);
+}
+
+// Stagger distant NPC animation pose evaluation on Old 3DS while keeping root velocity live.
+void CPed::PortUpdateAnim(bool bAllowStagger)
+{
+    if (bAllowStagger && PortStreamOldLimitsActive() && !IsPlayer() && m_pRwObject &&
+        !m_nPedFlags.bUpdateMatricesRequired && m_wobble <= 0.0f && RwObjectGetType(m_pRwObject) == rpCLUMP)
+    {
+        int32 slot = PortGetPedCacheSlot(this);
+        if (slot >= 0)
+        {
+            PortPedCacheEntry &pc = s_pedCache[slot];
+            if (pc.ped == this && pc.hasBoneMat && pc.noNodeFrames)
+            {
+                const CVector &camPos = TheCamera.GetPosition();
+                const CVector &pos = GetPosition();
+                const float dx = pos.x - camPos.x;
+                const float dy = pos.y - camPos.y;
+                const float dz = pos.z - camPos.z;
+                const float distSqr = dx * dx + dy * dy + dz * dz;
+                uint32 period = 1;
+                if (distSqr > 32.0f * 32.0f)
+                    period = 3;
+                else if (distSqr > 18.0f * 18.0f)
+                    period = 2;
+                else if (m_nPedFlags.bInVehicle && m_pMyVehicle &&
+                         m_pMyVehicle->GetVehicleType() == VEHICLE_TYPE_CAR && !m_pMyVehicle->IsOpenTopCar() &&
+                         distSqr > 10.0f * 10.0f)
+                    period = 2;
+
+                if (period > 1 && ((CTimer::m_FrameCounter + (uint32)slot) % period) != 0)
+                {
+                    m_nFlags.bDontUpdateHierarchy = false;
+                    if (RpAnimBlendClumpGetFirstAssociation((RpClump *)m_pRwObject))
+                    {
+                        PORT_UPDATE_COUNT(PORT_UPDATE_COUNT_ANIM_ACTIVE);
+                        pc.poseSkipFrame = CTimer::m_FrameCounter;
+                        RpAnimBlendClumpUpdateAnimations((RpClump *)m_pRwObject, CTimer::GetTimeStepInSeconds(), false);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+    UpdateAnim();
+}
 #else
 #define PORT_UPDATE_COUNT(count)
 #define PORT_COLL_SCOPE(stage)
+#define PORT_PED_SPLIT_PED()
+#define PORT_PED_SPLIT_SCOPE(part)
+#define PORT_PED_SPLIT_PART(part, statement) statement
 #endif
 
 // Maths.h's DEGTORAD and RADTODEG: libGTASA has CanSeeEntity's conversion at one column (Ped.cpp:935), and
@@ -449,6 +566,9 @@ CPed::CPed(uint32 pedType)
 // PC records the deletion for its replay, and doesn't call UpdateStatLeavingVehicle
 CPed::~CPed()
 {
+#ifdef PLATFORM_3DS
+    PortInvalidatePedCaches(this);
+#endif
     CReplay::RecordPedDeleted(this);
 
     if (m_nPedFlags.bWaitingForScriptBrainToLoad)
@@ -536,6 +656,9 @@ void CPed::SetCharCreatedBy(const UInt8 a)
 
 void CPed::SetModelIndex(uint32 index)
 {
+#ifdef PLATFORM_3DS
+    PortInvalidatePedCaches(this);
+#endif
     m_nFlags.bIsVisible = true;
 
     CEntity::SetModelIndex(index);
@@ -595,6 +718,9 @@ void CPed::Update()
 
 void CPed::DeleteRwObject()
 {
+#ifdef PLATFORM_3DS
+    PortInvalidatePedCaches(this);
+#endif
     CEntity::DeleteRwObject();
 }
 
@@ -1318,6 +1444,16 @@ static bool StepPedHeading(float &fCurrentHeading, float &fAccel, float fDesired
 // product's x term differently. Without the brackets cl moves the degree constant after the time step
 void CPed::CalculateNewVelocity()
 {
+#ifdef PLATFORM_3DS
+    if (m_nPedFlags.bInVehicle && !IsPedInControl() && !m_ik.IsFlagSet(PEDIK_SLOPE_PITCH) &&
+        m_extractedVelocity.x == 0.0f && m_extractedVelocity.y == 0.0f)
+    {
+        if (GetMoveState() >= PEDMOVE_WALK && !IsPlayer())
+            m_ik.SetSlopeRollAngle(0.0f);
+        m_vecCurrentVelocity = CVector2D(0.0f, 0.0f);
+        return;
+    }
+#endif
     if (IsPedInControl())
     {
         float fHeadingDiff;
@@ -1426,14 +1562,27 @@ void CPed::CalculateNewVelocity()
              !m_nPedFlags.bPedHitWallLastFrame))
         {
             if (GetPedState() == PED_DIE || m_nPedFlags.bFallenDown)
+            {
+#ifdef PLATFORM_3DS
+                m_ik.SetSlopeRollAngle(fGroundNormalRight == 0.0f
+                                           ? 0.0f
+                                           : CMaths::ASin(MIN(1.0f, MAX(-1.0f, fGroundNormalRight))));
+#else
                 m_ik.SetSlopeRollAngle(CMaths::ASin(
                     MIN(1.0f, MAX(-1.0f, fGroundNormalRight))));
+#endif
+            }
             else
                 m_ik.SetSlopeRollAngle(0.0f);
 
             {
+#ifdef PLATFORM_3DS
+                float fAngle =
+                    (fGroundNormalFwd == 0.0f) ? 0.0f : CMaths::ASin(MIN(1.0f, MAX(-1.0f, fGroundNormalFwd)));
+#else
                 float fAngle = CMaths::ASin(
                     MIN(1.0f, MAX(-1.0f, fGroundNormalFwd)));
+#endif
                 m_ik.SetSlopeAngle(fAngle * (1.0f - PED_SLOPE_PITCH_RATE) +
                                    PED_SLOPE_PITCH_RATE * m_ik.GetSlopeAngle());
             }
@@ -1465,12 +1614,32 @@ void CPed::CalculateNewVelocity()
         m_ik.SetSlopeRollAngle(0.0f);
     }
 
+#ifdef PLATFORM_3DS
+    m_vecCurrentVelocity = CVector2D(0.0f, 0.0f);
+    if (m_extractedVelocity.x == 0.0f && m_extractedVelocity.y == 0.0f)
+        return;
+    if (m_extractedVelocity.y != 0.0f)
+    {
+        float fFwdScale = (fGroundNormalFwd == 0.0f)
+                              ? 1.0f
+                              : CMaths::Sqrt(CMaths::Max(0.0f, 1.0f - fGroundNormalFwd * fGroundNormalFwd));
+        m_vecCurrentVelocity += fFwdScale * m_extractedVelocity.y * GetMatrix().GetForward();
+    }
+    if (m_extractedVelocity.x != 0.0f)
+    {
+        float fRightScale = (fGroundNormalRight == 0.0f)
+                                ? 1.0f
+                                : CMaths::Sqrt(CMaths::Max(0.0f, 1.0f - fGroundNormalRight * fGroundNormalRight));
+        m_vecCurrentVelocity += fRightScale * m_extractedVelocity.x * GetMatrix().GetRight();
+    }
+#else
     fGroundNormalFwd = CMaths::Sqrt(CMaths::Max(0.0f, 1.0f - fGroundNormalFwd * fGroundNormalFwd));
     fGroundNormalRight = CMaths::Sqrt(CMaths::Max(0.0f, 1.0f - fGroundNormalRight * fGroundNormalRight));
 
     m_vecCurrentVelocity = CVector2D(0.0f, 0.0f);
     m_vecCurrentVelocity += fGroundNormalFwd * m_extractedVelocity.y * GetMatrix().GetForward();
     m_vecCurrentVelocity += fGroundNormalRight * m_extractedVelocity.x * GetMatrix().GetRight();
+#endif
 
     if (CTimer::GetTimeStep() < 0.01f && !CTimer::bSlowMotionActive)
         m_vecCurrentVelocity *= 0.01f;
@@ -1524,7 +1693,11 @@ void CPed::UpdatePosition()
             (GetPedIntelligence()->GetTaskPrimary() &&
              GetPedIntelligence()->GetTaskPrimary()->GetTaskType() == CTaskTypes::TASK_COMPLEX_USE_SWAT_ROPE))
         {
+#ifdef PLATFORM_3DS
+            PortSetPedHeadingIfChanged(this, m_fCurrentHeading);
+#else
             SetHeading(m_fCurrentHeading);
+#endif
         }
         return;
     }
@@ -1532,7 +1705,11 @@ void CPed::UpdatePosition()
     if (m_pAttachToEntity)
         return;
 
+#ifdef PLATFORM_3DS
+    PortSetPedHeadingIfChanged(this, m_fCurrentHeading);
+#else
     SetHeading(m_fCurrentHeading);
+#endif
 
     if (m_pGroundPhysical)
     {
@@ -1647,6 +1824,9 @@ void CPed::CalculateNewOrientation()
 
 void CPed::ClearAll()
 {
+#ifdef PLATFORM_3DS
+    PortInvalidatePedCaches(this);
+#endif
     if (!IsPedInControl() && m_nPedState != PED_DEAD)
         return;
 
@@ -1671,11 +1851,50 @@ void CPed::ProcessBuoyancy()
     if (m_nPedFlags.bInVehicle)
         return;
 
+#ifdef PLATFORM_3DS
+    const bool bUseSkip = PortPedSkipEnabled();
+    const bool bCheckSkip = PortPedSkipCheck();
+    bool bCanSkip = false;
+    if (bUseSkip && !m_nPhysicalFlags.bIsInWater && !m_nPhysicalFlags.bForceFullWaterCheck &&
+        CWaterLevel::PortIsDryForPed(GetPosition(), false, false, false) && !GetPedIntelligence()->GetTaskSwim())
+    {
+        bCanSkip = true;
+    }
+    PORT_PED_SKIP_COUNT(PORT_PED_SKIP_BUOYANCY, bCanSkip);
+    if (bCanSkip && !bCheckSkip)
+    {
+        m_nPhysicalFlags.bForceFullWaterCheck = false;
+        return;
+    }
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+    const bool bInWaterBefore = bCheckSkip && bCanSkip ? (m_nPhysicalFlags.bIsInWater != 0) : false;
+    const bool bDrowningBefore = bCheckSkip && bCanSkip ? (m_nPedFlags.bIsDrowning != 0) : false;
+    const int eventsBefore = bCheckSkip && bCanSkip ? GetPedIntelligence()->GetNumEventsInQueue() : 0;
+    const unsigned int randBefore = bCheckSkip && bCanSkip ? gtasa_rand_seed() : 0u;
+#endif
+#endif
+
     if (m_nPedState == PED_DEAD || m_nPedState == PED_DIE)
         fBuoyancyConstant = 1.8f;
 
+#ifdef PLATFORM_3DS
+    const bool bBuoyancyResult =
+        mod_Buoyancy.ProcessBuoyancy(this, m_fMass * PHYSICAL_GRAVITY * fBuoyancyConstant, &CentreOfBuoyancy,
+                                     &BuoyancyForce);
+#ifdef GTASA_3DS_PED_SKIP_RUNTIME
+    if (bCheckSkip && bCanSkip && bBuoyancyResult)
+    {
+        char detail[140];
+        snprintf(detail, sizeof(detail), "early res=1 pos=%.1f,%.1f,%.1f w=%.2f waterZ=%.2f", GetPosition().x,
+                 GetPosition().y, GetPosition().z, CWeather::Wavyness, mod_Buoyancy.GetWaterLevel());
+        PortPedSkipMismatch(PORT_PED_SKIP_BUOYANCY, detail);
+    }
+#endif
+    if (bBuoyancyResult)
+#else
     if (mod_Buoyancy.ProcessBuoyancy(this, m_fMass * PHYSICAL_GRAVITY * fBuoyancyConstant, &CentreOfBuoyancy,
                                      &BuoyancyForce))
+#endif
     {
         if (GetIsStanding() && m_pEntityStandingOn && m_pEntityStandingOn->GetIsTypeVehicle() &&
             ((CVehicle *)m_pEntityStandingOn)->GetBaseVehicleType() == VEHICLE_TYPE_BOAT &&
@@ -1796,6 +2015,22 @@ void CPed::ProcessBuoyancy()
         if (GetPedIntelligence()->GetTaskSwim())
             ((CTaskSimpleSwim *)GetPedIntelligence()->GetTaskActiveSimplest())->SetStopTimer(1000.0f);
     }
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_PED_SKIP_RUNTIME)
+    if (bCheckSkip && bCanSkip)
+    {
+        if (bBuoyancyResult || (m_nPhysicalFlags.bIsInWater != 0) != bInWaterBefore ||
+            m_nPhysicalFlags.bForceFullWaterCheck || (m_nPedFlags.bIsDrowning != 0) != bDrowningBefore ||
+            GetPedIntelligence()->GetNumEventsInQueue() != eventsBefore || gtasa_rand_seed() != randBefore)
+        {
+            char detail[160];
+            snprintf(detail, sizeof(detail), "res=%d pos=%.1f,%.1f,%.1f w=%.2f water=%d force=%d q=%d/%d rand=%u/%u",
+                     bBuoyancyResult ? 1 : 0, GetPosition().x, GetPosition().y, GetPosition().z, CWeather::Wavyness,
+                     m_nPhysicalFlags.bIsInWater ? 1 : 0, m_nPhysicalFlags.bForceFullWaterCheck ? 1 : 0, eventsBefore,
+                     GetPedIntelligence()->GetNumEventsInQueue(), randBefore, gtasa_rand_seed());
+            PortPedSkipMismatch(PORT_PED_SKIP_BUOYANCY, detail);
+        }
+    }
+#endif
 }
 
 // PC returns at once for its own flag (bUnknown117), tests the move speed against a double, has no haptics, and its
@@ -1804,7 +2039,13 @@ void CPed::ProcessBuoyancy()
 // bFiringWeapon is the only place that gives the original's register for each flag word.
 void CPed::ProcessControl()
 {
+    PORT_PED_SPLIT_PED();
+#ifdef PLATFORM_3DS
+    if (IsPlayer())
+        PORT_UPDATE_PART(PORT_UPDATE_AUDIO_ENTITY, m_PedAudioEntity.Service());
+#else
     PORT_UPDATE_PART(PORT_UPDATE_AUDIO_ENTITY, m_PedAudioEntity.Service());
+#endif
 
     if (IsPlayer())
     {
@@ -1936,7 +2177,7 @@ void CPed::ProcessControl()
         CPedGroups::ms_groups[FindPlayerPed()->GetPlayerData()->m_PlayerGroup].GetGroupMembership()->IsMember(this))
         m_nPedFlags.bCheckColAboveHead = false;
 
-    ProcessBuoyancy();
+    PORT_PED_SPLIT_PART(PORT_PED_PART_BUOYANCY, ProcessBuoyancy());
 
     if (GetPlayerData())
     {
@@ -1963,7 +2204,8 @@ void CPed::ProcessControl()
         }
     }
 
-    PORT_UPDATE_PART(PORT_UPDATE_PED_SCAN, GetPedIntelligence()->ProcessFirst());
+    PORT_PED_SPLIT_PART(PORT_PED_PART_PROC_FIRST,
+                        PORT_UPDATE_PART(PORT_UPDATE_PED_SCAN, GetPedIntelligence()->ProcessFirst()));
 
     if (!GetIsStanding() && m_vecMoveSpeed.z > 0.25f)
     {
@@ -1978,10 +2220,11 @@ void CPed::ProcessControl()
         m_extractedVelocity.x == 0.0f && m_extractedVelocity.y == 0.0f && GetPedState() != PED_JUMP &&
         !m_nPedFlags.bIsInTheAir && m_pGroundPhysical == NULL)
     {
-        CPhysical::SkipPhysics();
+        PORT_PED_SPLIT_PART(PORT_PED_PART_PHYSICS, CPhysical::SkipPhysics());
     }
     else
-        PORT_UPDATE_PART(PORT_UPDATE_PED_PHYSICS, CPhysical::ProcessControl());
+        PORT_PED_SPLIT_PART(PORT_PED_PART_PHYSICS,
+                            PORT_UPDATE_PART(PORT_UPDATE_PED_PHYSICS, CPhysical::ProcessControl()));
 
     RequestDelayedWeapon();
 
@@ -1992,12 +2235,15 @@ void CPed::ProcessControl()
 
     PORT_UPDATE_PART(PORT_UPDATE_PED_AI, GetPedIntelligence()->Process());
 
-    if (GetPedState() != PED_DEAD)
-        CalculateNewVelocity();
+    {
+        PORT_PED_SPLIT_SCOPE(PORT_PED_PART_VELOCITY);
+        if (GetPedState() != PED_DEAD)
+            CalculateNewVelocity();
 
-    UpdatePosition();
+        UpdatePosition();
 
-    SetMoveAnim();
+        SetMoveAnim();
+    }
 
     m_nPedFlags.bRightArmBlocked = false;
     m_nPedFlags.bLeftArmBlocked = false;
@@ -2055,7 +2301,24 @@ void CPed::ProcessControl()
         !GetPedIntelligence()->GetTaskSwim())
         m_PedWeaponAudioEntity.AddAudioEvent(AUDIO_EVENT_WEAPON_CHAINSAW_IDLE);
 
+#ifdef PLATFORM_3DS
+    {
+        const bool bFlame = (GetWeapon()->GetWeaponType() == WEAPONTYPE_FLAMETHROWER);
+        const int32 slot = PortGetPedCacheSlot(this);
+        if (bFlame || (slot >= 0 && s_pedCache[slot].ped == this && s_pedCache[slot].flameLoopActive))
+        {
+            PORT_UPDATE_PART(PORT_UPDATE_AUDIO_ENTITY, m_PedWeaponAudioEntity.Service());
+            if (slot >= 0)
+            {
+                if (s_pedCache[slot].ped != this)
+                    PortResetPedCacheSlot(slot, this);
+                s_pedCache[slot].flameLoopActive = (bFlame && !m_nPedFlags.bInVehicle) ? 1 : 0;
+            }
+        }
+    }
+#else
     PORT_UPDATE_PART(PORT_UPDATE_AUDIO_ENTITY, m_PedWeaponAudioEntity.Service());
+#endif
 }
 
 
@@ -2669,6 +2932,18 @@ void CPed::DoFootLanded(bool left, bool8 doWobble)
 // offset starts at 0.0f (the sprint case leaves it)
 void CPed::PlayFootSteps()
 {
+#ifdef PLATFORM_3DS
+    if (m_nPedFlags.bDoBloodyFootprints && m_nTimeOfDeath > 0 && m_nTimeOfDeath < 300 &&
+        CTimer::IsNewStep(PED_BLOODY_FOOTPRINT_FRAME_MS))
+    {
+        if (--m_nTimeOfDeath == 0)
+            m_nPedFlags.bDoBloodyFootprints = false;
+    }
+
+    if (!m_nPedFlags.bIsStanding)
+        return;
+#endif
+
     CAnimBlendAssociation *pAnim = RpAnimBlendClumpGetFirstAssociation((RpClump *)m_pRwObject);
     CAnimBlendAssociation *pWalk = NULL;
     CAnimBlendAssociation *pSkid = NULL;
@@ -2682,6 +2957,7 @@ void CPed::PlayFootSteps()
 
     bool bThisPedIsSkater = (m_pPedStats == CPedStats::GetPedStatInfo(PEDSTAT_SKATER));
 
+#ifndef PLATFORM_3DS
     // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). A ped that stood in a blood
     // pool has BLOODY_FOOTPRINTS_COUNT (200) on m_nTimeOfDeath; each footprint takes PED_BLOODY_FOOTPRINT_STEP off it and
     // PC took one more off every frame, so the frames ate the count: running out of a pool, CJ left 8 prints over 14 m at
@@ -2696,6 +2972,7 @@ void CPed::PlayFootSteps()
 
     if (!m_nPedFlags.bIsStanding)
         return;
+#endif
 
     while (pAnim)
     {
@@ -3733,6 +4010,14 @@ void CPed::PreRenderAfterTest()
 {
     PORT_UPDATE_PART_SCOPE(PORT_UPDATE_PRE_PED);
 #ifdef PLATFORM_3DS
+    const int32 cacheSlot = PortGetPedCacheSlot(this);
+    bool bPoseSkipped = false;
+    if (cacheSlot >= 0)
+    {
+        const PortPedCacheEntry &pc = s_pedCache[cacheSlot];
+        bPoseSkipped = (pc.ped == this && pc.poseSkipFrame == CTimer::m_FrameCounter && pc.hasBoneMat &&
+                        pc.noNodeFrames && !m_nPedFlags.bUpdateMatricesRequired && m_wobble <= 0.0f);
+    }
     // Skip procedural lean updates during code pauses because bone transforms are not reset:
     // - These helpers rotate bones incrementally per drawn frame, compounding during pause.
     if (!CTimer::m_CodePause)
@@ -3756,7 +4041,12 @@ void CPed::PreRenderAfterTest()
     }
     else if (m_ik.IsFlagSet(PEDIK_SLOPE_PITCH) || (!IsPlayer() && m_ik.GetSlopeAngle() != 0.0f))
     {
+#ifdef PLATFORM_3DS
+        if (!bPoseSkipped)
+            m_ik.PitchForSlope();
+#else
         m_ik.PitchForSlope();
+#endif
     }
 #ifdef PLATFORM_3DS
     }
@@ -3764,7 +4054,95 @@ void CPed::PreRenderAfterTest()
 
     m_nPedFlags.bCalledPreRender = true;
 
+#ifdef PLATFORM_3DS
+    // Translate cached bone matrices in-place on pose-skipped frames when root rotation is unchanged.
+    bool bTranslatedBones = false;
+    if (bPoseSkipped && m_pRwObject && RwObjectGetType(m_pRwObject) == rpCLUMP)
+    {
+        RpClump *pClump = (RpClump *)m_pRwObject;
+        RpHAnimHierarchy *pHier = GetAnimHierarchyFromSkinClump(pClump);
+        RwFrame *pRoot = RpClumpGetFrame(pClump);
+        if (pHier && pHier->pMatrixArray && pHier->numNodes > 0 && pRoot && pHier->parentFrame &&
+            RwFrameGetParent(pHier->parentFrame) == pRoot && !(pHier->flags & rpHANIMHIERARCHYLOCALSPACEMATRICES))
+        {
+            RwMatrix *pLtm = RwFrameGetLTM(pRoot);
+            PortPedCacheEntry &pc = s_pedCache[cacheSlot];
+            if (pLtm->right.x == pc.boneMat3x3[0] && pLtm->right.y == pc.boneMat3x3[1] &&
+                pLtm->right.z == pc.boneMat3x3[2] && pLtm->up.x == pc.boneMat3x3[3] &&
+                pLtm->up.y == pc.boneMat3x3[4] && pLtm->up.z == pc.boneMat3x3[5] &&
+                pLtm->at.x == pc.boneMat3x3[6] && pLtm->at.y == pc.boneMat3x3[7] &&
+                pLtm->at.z == pc.boneMat3x3[8])
+            {
+                const float dx = pLtm->pos.x - pc.boneRootPos.x;
+                const float dy = pLtm->pos.y - pc.boneRootPos.y;
+                const float dz = pLtm->pos.z - pc.boneRootPos.z;
+                if (dx != 0.0f || dy != 0.0f || dz != 0.0f)
+                {
+                    RwMatrix *pMats = pHier->pMatrixArray;
+                    for (int32 b = 0; b < pHier->numNodes; b++)
+                    {
+                        pMats[b].pos.x += dx;
+                        pMats[b].pos.y += dy;
+                        pMats[b].pos.z += dz;
+                    }
+                    pc.boneRootPos.x = pLtm->pos.x;
+                    pc.boneRootPos.y = pLtm->pos.y;
+                    pc.boneRootPos.z = pLtm->pos.z;
+                }
+                bTranslatedBones = true;
+            }
+        }
+    }
+    if (!bTranslatedBones)
+    {
+        UpdateRpHAnim();
+        m_nPedFlags.bUpdateMatricesRequired = false;
+        if (cacheSlot >= 0 && m_pRwObject && RwObjectGetType(m_pRwObject) == rpCLUMP)
+        {
+            PortPedCacheEntry &pc = s_pedCache[cacheSlot];
+            if (pc.ped != this)
+                PortResetPedCacheSlot(cacheSlot, this);
+            RpClump *pClump = (RpClump *)m_pRwObject;
+            RpHAnimHierarchy *pHier = GetAnimHierarchyFromSkinClump(pClump);
+            RwFrame *pRoot = RpClumpGetFrame(pClump);
+            if (pHier && pHier->pMatrixArray && pHier->numNodes > 0 && pRoot && pHier->parentFrame &&
+                RwFrameGetParent(pHier->parentFrame) == pRoot && !(pHier->flags & rpHANIMHIERARCHYLOCALSPACEMATRICES))
+            {
+                RwMatrix *pLtm = RwFrameGetLTM(pRoot);
+                pc.boneMat3x3[0] = pLtm->right.x;
+                pc.boneMat3x3[1] = pLtm->right.y;
+                pc.boneMat3x3[2] = pLtm->right.z;
+                pc.boneMat3x3[3] = pLtm->up.x;
+                pc.boneMat3x3[4] = pLtm->up.y;
+                pc.boneMat3x3[5] = pLtm->up.z;
+                pc.boneMat3x3[6] = pLtm->at.x;
+                pc.boneMat3x3[7] = pLtm->at.y;
+                pc.boneMat3x3[8] = pLtm->at.z;
+                pc.boneRootPos.x = pLtm->pos.x;
+                pc.boneRootPos.y = pLtm->pos.y;
+                pc.boneRootPos.z = pLtm->pos.z;
+                if (!pc.hasBoneMat)
+                {
+                    uint8 noFrames = 1;
+                    for (int32 b = 0; b < pHier->numNodes; b++)
+                    {
+                        if (pHier->pNodeInfo[b].pFrame != NULL)
+                        {
+                            noFrames = 0;
+                            break;
+                        }
+                    }
+                    pc.noNodeFrames = noFrames;
+                }
+                pc.hasBoneMat = 1;
+            }
+            else
+                pc.hasBoneMat = 0;
+        }
+    }
+#else
     UpdateRpHAnim();
+#endif
 
     if (!CTimer::bSkipProcessThisFrame)
     {
@@ -3779,7 +4157,11 @@ void CPed::PreRenderAfterTest()
         }
     }
 
+#ifdef PLATFORM_3DS
+    if (m_nFlags.bIsVisible && PortVfxGetShadows() && CTimeCycle::GetShadowStrength() != 0)
+#else
     if (m_nFlags.bIsVisible && CTimeCycle::GetShadowStrength() != 0)
+#endif
     {
         bool8 enteringCar = false;
         bool8 leavingCar = false;
@@ -3807,8 +4189,25 @@ void CPed::PreRenderAfterTest()
         }
 
 #ifdef PLATFORM_3DS
-        bool8 shouldUseRealTimeShadow =
-            !PortRenderStereoActive() && PortVfxGetRealTimeShadow() && GetPedType() == PEDTYPE_PLAYER1;
+        const bool isPlayerPed = GetPedType() == PEDTYPE_PLAYER1;
+        bool8 shouldUseRealTimeShadow = (PortVfxGetRealTimeShadow() || PortVfxUseShadowAtlas()) && isPlayerPed;
+        bool8 skipPedBlobForAtlas = false;
+        if (!isPlayerPed && PortVfxUseShadowAtlas() && !m_nPhysicalFlags.bIsInWater && !m_nPedFlags.bInVehicle &&
+            !enteringCar && IsAlive() && GetRwObject() != NULL)
+        {
+            CVector pedShadowPos;
+            GetBonePosition(pedShadowPos, BONETAG_ROOT, false);
+            const float dx = pedShadowPos.x - TheCamera.GetPosition().x;
+            const float dy = pedShadowPos.y - TheCamera.GetPosition().y;
+            const float pedDistSqr = dx * dx + dy * dy;
+            if (pedDistSqr <= PORT_SHADOW_ATLAS_PED_MAX_DIST * PORT_SHADOW_ATLAS_PED_MAX_DIST &&
+                TheCamera.IsSphereVisible(GetPosition(), 2.0f))
+            {
+                g_realTimeShadowMan.RegisterAtlasCandidate(this, pedDistSqr, 1.1f, false, false);
+                if (m_pRealTimeShadow != NULL)
+                    skipPedBlobForAtlas = true;
+            }
+        }
 #else
         bool8 shouldUseRealTimeShadow =
             g_fx.GetFxQuality() == FX_QUALITY_VERY_HIGH ||
@@ -3869,7 +4268,11 @@ void CPed::PreRenderAfterTest()
             }
         }
 
+#ifdef PLATFORM_3DS
+        if (!skipPedBlobForAtlas && (!shouldUseRealTimeShadow || realTimeShadowFailed))
+#else
         if (!shouldUseRealTimeShadow || realTimeShadowFailed)
+#endif
         {
             if (!m_nPedFlags.bInVehicle || leavingCar)
             {
@@ -4527,6 +4930,9 @@ bool CPed::TurnBody()
 
 void CPed::Teleport(CVector NewCoors, Bool8 bClearOrientation)
 {
+#ifdef PLATFORM_3DS
+    PortInvalidatePedCaches(this);
+#endif
     // two flushes (merged; the line table has the task test on its own line, 19 lines below the player test, at
     // depth 2): the player test isn't folded into a pedtype range check
     if (IsPlayer())

@@ -1,4 +1,6 @@
 #include "AEStreamTransformer.h"
+#include <stdint.h>
+#include <string.h>
 
 void CAEStreamTransformer::Initialise()
 {
@@ -13,10 +15,46 @@ void CAEStreamTransformer::Initialise()
 
 void CAEStreamTransformer::TransformBuffer(void *buffer, unsigned long bufferSize, unsigned long virtualOffset)
 {
+    unsigned char *bytes = (unsigned char *)buffer;
+    unsigned long i = 0;
     unsigned long offset = virtualOffset;
-    for (unsigned long i = 0; i < bufferSize; i++)
+
+    while (i < bufferSize && (((uintptr_t)(bytes + i)) & 3u) != 0u)
     {
-        ((unsigned char *)buffer)[i] ^= key[offset & (AE_STREAM_KEY_SIZE - 1)];
+        bytes[i] ^= key[offset & (AE_STREAM_KEY_SIZE - 1)];
+        i++;
+        offset++;
+    }
+
+    if (bufferSize - i >= 4)
+    {
+        unsigned char rotated[AE_STREAM_KEY_SIZE];
+        unsigned long phase = offset & (AE_STREAM_KEY_SIZE - 1);
+        for (unsigned long k = 0; k < AE_STREAM_KEY_SIZE; k++)
+            rotated[k] = key[(phase + k) & (AE_STREAM_KEY_SIZE - 1)];
+        uint32_t wkey[4];
+        memcpy(wkey, rotated, sizeof(wkey));
+        uint32_t *words = (uint32_t *)(bytes + i);
+        unsigned long wordCount = (bufferSize - i) >> 2;
+        unsigned long w = 0;
+        for (; w + 4 <= wordCount; w += 4)
+        {
+            words[w] ^= wkey[0];
+            words[w + 1] ^= wkey[1];
+            words[w + 2] ^= wkey[2];
+            words[w + 3] ^= wkey[3];
+        }
+        for (; w < wordCount; w++)
+            words[w] ^= wkey[w & 3u];
+        unsigned long doneBytes = wordCount << 2;
+        i += doneBytes;
+        offset += doneBytes;
+    }
+
+    while (i < bufferSize)
+    {
+        bytes[i] ^= key[offset & (AE_STREAM_KEY_SIZE - 1)];
+        i++;
         offset++;
     }
 }

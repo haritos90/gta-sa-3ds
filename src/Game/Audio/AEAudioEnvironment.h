@@ -53,5 +53,8 @@ public:
     static void GetPositionRelativeToCamera(CVector *pRelativePosition, CPlaceable *pPlaceableObject);
     static float GetDistanceAttenuation(float fDistance);
     static float GetDirectionalMikeAttenuation(const CVector &RelativePosition);
+#ifdef PLATFORM_3DS
+    static float GetDirectionalMikeAttenuation(const CVector &RelativePosition, float fDistance);
+#endif
     static void GetReverbEnvironmentAndDepth(Int8 *pEnvironment, Int32 *pDepth);
 };

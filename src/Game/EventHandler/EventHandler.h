@@ -42,6 +42,12 @@ public:
     void TickStoredEvent(CPed *pPed);
     int CountEvents() const;
     bool TakesPriorityOverCurrentEvent(const CEvent &newEvent);
+#ifdef PLATFORM_3DS
+    bool IsEmpty() const
+    {
+        return !m_pAbortedTask && !m_pCurrentEventActive && !m_pCurrentEventPassive && !m_pStoredEventActive;
+    }
+#endif
 private:
     void StoreActiveEvent();
 };

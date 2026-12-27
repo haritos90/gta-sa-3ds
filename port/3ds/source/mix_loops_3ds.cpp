@@ -1,11 +1,19 @@
 #include "mix_loops_3ds.h"
 
 #include <stddef.h>
+#include <string.h>
 
 namespace {
 
 const float FRACTION = 1.0f / 4096.0f;
 const unsigned PIECE = 64;
+const unsigned FUSED_MAX_BANDS = 2;
+
+#ifdef __GNUC__
+#define MIX_NOINLINE __attribute__((noinline))
+#else
+#define MIX_NOINLINE
+#endif
 
 // Sample INDEX of a voice as a 16-bit value.
 template <int BITS> inline int At(const void *data, uint32_t index)
@@ -17,6 +25,23 @@ template <int BITS> inline int At(const void *data, uint32_t index)
 inline float Between(int first, int second, uint32_t at)
 {
     return (float)first + (float)((second - first) * (int)((at >> 4) & 0xfff)) * FRACTION;
+}
+
+// Positive zero has all bits clear; negative zero could alter band state bits if skipped.
+inline bool IsPosZero(float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return bits == 0u;
+}
+
+inline bool BandIsIdentity(const PortMixBand &band, int channels)
+{
+    if (band.b0 != 1.0f || band.b1 != band.a1 || band.b2 != band.a2)
+        return false;
+    if (!IsPosZero(band.z1[0]) || !IsPosZero(band.z2[0]))
+        return false;
+    return channels == 1 || (IsPosZero(band.z1[1]) && IsPosZero(band.z2[1]));
 }
 
 // Count frames from POSITION whose next sample also lies in the buffer.
@@ -92,8 +117,10 @@ template <int BITS, bool RAMP> struct Exact {
         for (; count; count--, output += 2, at += step) {
             const uint32_t i = at >> 16;
             const float sample = Between(At<BITS>(data, i), At<BITS>(data, i + 1), at);
-            left += leftStep;
-            right += rightStep;
+            if (RAMP) {
+                left += leftStep;
+                right += rightStep;
+            }
             output[0] += sample * left;
             output[1] += sample * right;
         }
@@ -135,6 +162,40 @@ void EqualiseTwo(PortMixBand &band, float *left, float *right, unsigned count)
     band.z2[1] = r2;
 }
 
+// Both bands and both channels in one pass, keeping the middle samples in registers.
+MIX_NOINLINE void EqualiseTwoFused(PortMixBand &band0, PortMixBand &band1, float *left, float *right, unsigned count)
+{
+    const float b0_0 = band0.b0, b1_0 = band0.b1, b2_0 = band0.b2, a1_0 = band0.a1, a2_0 = band0.a2;
+    float l1_0 = band0.z1[0], l2_0 = band0.z2[0], r1_0 = band0.z1[1], r2_0 = band0.z2[1];
+    const float b0_1 = band1.b0, b1_1 = band1.b1, b2_1 = band1.b2, a1_1 = band1.a1, a2_1 = band1.a2;
+    float l1_1 = band1.z1[0], l2_1 = band1.z2[0], r1_1 = band1.z1[1], r2_1 = band1.z2[1];
+    for (unsigned i = 0; i < count; i++) {
+        const float inLeft = left[i], inRight = right[i];
+        const float midLeft = b0_0 * inLeft + l1_0;
+        const float midRight = b0_0 * inRight + r1_0;
+        const float outLeft = b0_1 * midLeft + l1_1;
+        const float outRight = b0_1 * midRight + r1_1;
+        l1_0 = b1_0 * inLeft - a1_0 * midLeft + l2_0;
+        r1_0 = b1_0 * inRight - a1_0 * midRight + r2_0;
+        l2_0 = b2_0 * inLeft - a2_0 * midLeft;
+        r2_0 = b2_0 * inRight - a2_0 * midRight;
+        l1_1 = b1_1 * midLeft - a1_1 * outLeft + l2_1;
+        r1_1 = b1_1 * midRight - a1_1 * outRight + r2_1;
+        l2_1 = b2_1 * midLeft - a2_1 * outLeft;
+        r2_1 = b2_1 * midRight - a2_1 * outRight;
+        left[i] = outLeft;
+        right[i] = outRight;
+    }
+    band0.z1[0] = l1_0;
+    band0.z2[0] = l2_0;
+    band0.z1[1] = r1_0;
+    band0.z2[1] = r2_0;
+    band1.z1[0] = l1_1;
+    band1.z2[0] = l2_1;
+    band1.z1[1] = r1_1;
+    band1.z2[1] = r2_1;
+}
+
 void Equalise(PortMixBand &band, float *samples, unsigned count)
 {
     const float b0 = band.b0, b1 = band.b1, b2 = band.b2, a1 = band.a1, a2 = band.a2;
@@ -150,42 +211,145 @@ void Equalise(PortMixBand &band, float *samples, unsigned count)
     band.z2[0] = z2;
 }
 
+MIX_NOINLINE void EqualiseFused(PortMixBand &band0, PortMixBand &band1, float *samples, unsigned count)
+{
+    const float b0_0 = band0.b0, b1_0 = band0.b1, b2_0 = band0.b2, a1_0 = band0.a1, a2_0 = band0.a2;
+    float z1_0 = band0.z1[0], z2_0 = band0.z2[0];
+    const float b0_1 = band1.b0, b1_1 = band1.b1, b2_1 = band1.b2, a1_1 = band1.a1, a2_1 = band1.a2;
+    float z1_1 = band1.z1[0], z2_1 = band1.z2[0];
+    for (unsigned i = 0; i < count; i++) {
+        const float input = samples[i];
+        const float mid = b0_0 * input + z1_0;
+        const float output = b0_1 * mid + z1_1;
+        z1_0 = b1_0 * input - a1_0 * mid + z2_0;
+        z2_0 = b2_0 * input - a2_0 * mid;
+        z1_1 = b1_1 * mid - a1_1 * output + z2_1;
+        z2_1 = b2_1 * mid - a2_1 * output;
+        samples[i] = output;
+    }
+    band0.z1[0] = z1_0;
+    band0.z2[0] = z2_0;
+    band1.z1[0] = z1_1;
+    band1.z2[0] = z2_1;
+}
+
+template <bool RAMP, bool SEND>
+void ExactMixOut(const float *first, const float *second, PortMixGains &gains, float *output, float *send,
+                 unsigned count)
+{
+    float left = gains.left, right = gains.right;
+    const float leftStep = gains.leftStep, rightStep = gains.rightStep;
+    const float sendGain = gains.send;
+    const float sumLR = left + right;
+    for (; count >= 4; count -= 4, first += 4, second += 4, output += 8) {
+        const float f0 = first[0], f1 = first[1], f2 = first[2], f3 = first[3];
+        const float s0 = second[0], s1 = second[1], s2 = second[2], s3 = second[3];
+        float o0 = output[0], o1 = output[1], o2 = output[2], o3 = output[3];
+        float o4 = output[4], o5 = output[5], o6 = output[6], o7 = output[7];
+        if (RAMP) {
+            left += leftStep;
+            right += rightStep;
+            o0 += f0 * left;
+            o1 += s0 * right;
+            if (SEND)
+                send[0] += f0 * (left + right) * sendGain;
+            left += leftStep;
+            right += rightStep;
+            o2 += f1 * left;
+            o3 += s1 * right;
+            if (SEND)
+                send[1] += f1 * (left + right) * sendGain;
+            left += leftStep;
+            right += rightStep;
+            o4 += f2 * left;
+            o5 += s2 * right;
+            if (SEND)
+                send[2] += f2 * (left + right) * sendGain;
+            left += leftStep;
+            right += rightStep;
+            o6 += f3 * left;
+            o7 += s3 * right;
+            if (SEND)
+                send[3] += f3 * (left + right) * sendGain;
+        } else {
+            o0 += f0 * left;
+            o1 += s0 * right;
+            o2 += f1 * left;
+            o3 += s1 * right;
+            o4 += f2 * left;
+            o5 += s2 * right;
+            o6 += f3 * left;
+            o7 += s3 * right;
+            if (SEND) {
+                send[0] += f0 * sumLR * sendGain;
+                send[1] += f1 * sumLR * sendGain;
+                send[2] += f2 * sumLR * sendGain;
+                send[3] += f3 * sumLR * sendGain;
+            }
+        }
+        output[0] = o0;
+        output[1] = o1;
+        output[2] = o2;
+        output[3] = o3;
+        output[4] = o4;
+        output[5] = o5;
+        output[6] = o6;
+        output[7] = o7;
+        if (SEND)
+            send += 4;
+    }
+    for (; count; count--, first++, second++, output += 2) {
+        if (RAMP) {
+            left += leftStep;
+            right += rightStep;
+        }
+        output[0] += first[0] * left;
+        output[1] += second[0] * right;
+        if (SEND)
+            *send++ += first[0] * (RAMP ? (left + right) : sumLR) * sendGain;
+    }
+    gains.left = left;
+    gains.right = right;
+}
+
 // Mix stereo, equalised, or reverb-sent voices in cache-sized pieces.
 void ExactPieces(const PortMixSource &source, const void *data, uint32_t at, PortMixBand *const *bands,
                  unsigned bandCount, PortMixGains &gains, float *output, float *send, unsigned count)
 {
     const uint32_t step = (uint32_t)source.step;
+    const bool ramp = gains.leftStep != 0.0f || gains.rightStep != 0.0f;
     float samples[2][PIECE];
-    float left = gains.left, right = gains.right;
     while (count) {
         const unsigned piece = count < PIECE ? count : PIECE;
         if (source.channels == 1)
             (source.bits == 16 ? Resample<16, 1> : Resample<8, 1>)(data, at, step, samples[0], samples[1], piece);
         else
             (source.bits == 16 ? Resample<16, 2> : Resample<8, 2>)(data, at, step, samples[0], samples[1], piece);
-        for (unsigned band = 0; band < bandCount; band++) {
+        if (bandCount == 2) {
             if (source.channels == 2)
-                EqualiseTwo(*bands[band], samples[0], samples[1], piece);
+                EqualiseTwoFused(*bands[0], *bands[1], samples[0], samples[1], piece);
             else
-                Equalise(*bands[band], samples[0], piece);
+                EqualiseFused(*bands[0], *bands[1], samples[0], piece);
+        } else {
+            for (unsigned band = 0; band < bandCount; band++) {
+                if (source.channels == 2)
+                    EqualiseTwo(*bands[band], samples[0], samples[1], piece);
+                else
+                    Equalise(*bands[band], samples[0], piece);
+            }
         }
         const float *second = samples[source.channels - 1];
-        for (unsigned i = 0; i < piece; i++) {
-            left += gains.leftStep;
-            right += gains.rightStep;
-            output[i * 2] += samples[0][i] * left;
-            output[i * 2 + 1] += second[i] * right;
-            if (send)
-                send[i] += samples[0][i] * (left + right) * gains.send;
+        if (send) {
+            (ramp ? ExactMixOut<true, true> : ExactMixOut<false, true>)(samples[0], second, gains, output, send, piece);
+            send += piece;
+        } else {
+            (ramp ? ExactMixOut<true, false> : ExactMixOut<false, false>)(samples[0], second, gains, output, NULL,
+                                                                          piece);
         }
         output += piece * 2;
-        if (send)
-            send += piece;
         at += step * piece;
         count -= piece;
     }
-    gains.left = left;
-    gains.right = right;
 }
 
 inline int Limited(int value)
@@ -249,6 +413,20 @@ bool PortMixFits(const PortMixSource &source, unsigned count)
 bool PortMixExact(const PortMixSource &source, uint64_t *position, PortMixBand *const *bands, unsigned bandCount,
                   PortMixGains gains, float *output, float *send, unsigned count)
 {
+    PortMixBand *active[FUSED_MAX_BANDS];
+    if (bandCount <= FUSED_MAX_BANDS) {
+        unsigned kept = 0;
+        bool canSkipIdentity = true;
+        for (unsigned i = 0; i < bandCount; i++) {
+            if (canSkipIdentity && BandIsIdentity(*bands[i], source.channels))
+                continue;
+            active[kept++] = bands[i];
+            if (!(bands[i]->b0 > 0.0f))
+                canSkipIdentity = false;
+        }
+        bands = active;
+        bandCount = kept;
+    }
     const uint64_t end = (uint64_t)source.frames << 16;
     const uint32_t frameBytes = (uint32_t)(source.channels * source.bits / 8);
     float *const reverb = source.channels == 1 && gains.send > 0.0f ? send : NULL;

@@ -179,29 +179,44 @@ void CMessages::Display(Bool8 bBeforeFade)
     {
         for (BigMessageRow = 0; BigMessageRow < NUM_BIG_MESSAGE_ROWS; BigMessageRow++)
         {
-            InsertNumberInString(
-                BIGMessages[BigMessageRow][0].pMessage, BIGMessages[BigMessageRow][0].NumberToInsert,
-                BIGMessages[BigMessageRow][0].NumberToInsert2, BIGMessages[BigMessageRow][0].NumberToInsert3,
-                BIGMessages[BigMessageRow][0].NumberToInsert4, BIGMessages[BigMessageRow][0].NumberToInsert5,
-                BIGMessages[BigMessageRow][0].NumberToInsert6, StringToDisplay);
+            if (BIGMessages[BigMessageRow][0].pMessage == NULL)
+            {
+                StringToDisplay[0] = 0;
+                CHud::SetBigMessage(StringToDisplay, BigMessageRow);
+            }
+            else
+            {
+                InsertNumberInString(
+                    BIGMessages[BigMessageRow][0].pMessage, BIGMessages[BigMessageRow][0].NumberToInsert,
+                    BIGMessages[BigMessageRow][0].NumberToInsert2, BIGMessages[BigMessageRow][0].NumberToInsert3,
+                    BIGMessages[BigMessageRow][0].NumberToInsert4, BIGMessages[BigMessageRow][0].NumberToInsert5,
+                    BIGMessages[BigMessageRow][0].NumberToInsert6, StringToDisplay);
 
-            InsertStringInString(StringToDisplay, BIGMessages[BigMessageRow][0].pShortMessage);
-            InsertPlayerControlKeysInString(StringToDisplay);
-            CHud::SetBigMessage(StringToDisplay, BigMessageRow);
+                InsertStringInString(StringToDisplay, BIGMessages[BigMessageRow][0].pShortMessage);
+                InsertPlayerControlKeysInString(StringToDisplay);
+                CHud::SetBigMessage(StringToDisplay, BigMessageRow);
+            }
         }
     }
 
     if (bBeforeFade == CTheScripts::bDrawSubtitlesBeforeFade)
     {
-        InsertNumberInString(BriefMessages[0].pMessage, BriefMessages[0].NumberToInsert,
-                             BriefMessages[0].NumberToInsert2, BriefMessages[0].NumberToInsert3,
-                             BriefMessages[0].NumberToInsert4, BriefMessages[0].NumberToInsert5,
-                             BriefMessages[0].NumberToInsert6, StringToDisplay);
+        if (BriefMessages[0].pMessage == NULL)
+        {
+            CHud::SetMessage(NULL);
+        }
+        else
+        {
+            InsertNumberInString(BriefMessages[0].pMessage, BriefMessages[0].NumberToInsert,
+                                 BriefMessages[0].NumberToInsert2, BriefMessages[0].NumberToInsert3,
+                                 BriefMessages[0].NumberToInsert4, BriefMessages[0].NumberToInsert5,
+                                 BriefMessages[0].NumberToInsert6, StringToDisplay);
 
-        InsertStringInString(StringToDisplay, BriefMessages[0].pShortMessage);
-        InsertPlayerControlKeysInString(StringToDisplay);
+            InsertStringInString(StringToDisplay, BriefMessages[0].pShortMessage);
+            InsertPlayerControlKeysInString(StringToDisplay);
 
-        CHud::SetMessage(StringToDisplay);
+            CHud::SetMessage(StringToDisplay);
+        }
     }
 }
 
@@ -589,7 +604,10 @@ void CMessages::InsertStringInString(char *pBigString, char *pSmallString)
     }
 }
 
-void CMessages::InsertPlayerControlKeysInString(char *pString)
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void InsertPlayerControlKeysInStringSlow(char *pString, UInt16 firstTokenOffset)
 {
     char TotalString[MAX_MESSAGE_LENGTH];
     char KeyString[MAX_MESSAGE_LENGTH];
@@ -597,12 +615,8 @@ void CMessages::InsertPlayerControlKeysInString(char *pString)
     UInt16 CharLoop, NewCharLoop, Action, KeyLoop;
     Bool8 Found;
 
-    if (pString == NULL)
-        return;
-
-    char *pCurrChar;
-    StringLength = 0;
-    pCurrChar = pString;
+    char *pCurrChar = pString + firstTokenOffset;
+    StringLength = firstTokenOffset;
     while (*pCurrChar != 0)
     {
         StringLength++;
@@ -630,13 +644,15 @@ void CMessages::InsertPlayerControlKeysInString(char *pString)
                     pCurrChar++;
                 }
 
-                if (NameLength > 0 && GxtStringCompare(&pString[CharLoop], ControlsManager.m_arrControllerActionName[Action], NameLength) &&
+                if (NameLength > 0 &&
+                    CMessages::GxtStringCompare(&pString[CharLoop], ControlsManager.m_arrControllerActionName[Action],
+                                                NameLength) &&
                     pString[CharLoop + NameLength] == '~')
                 {
                     Found = true;
                     ControlsManager.GetGxtStringOfCommandKeys(Action, KeyString, MAX_MESSAGE_LENGTH);
                     CharLoop += NameLength + 1;
-                    KeyLength = GetGxtStringLength(KeyString);
+                    KeyLength = CMessages::GetGxtStringLength(KeyString);
 
                     for (KeyLoop = 0; KeyLoop < KeyLength; KeyLoop++)
                     {
@@ -653,7 +669,7 @@ void CMessages::InsertPlayerControlKeysInString(char *pString)
     }
 
     TotalString[NewCharLoop] = 0;
-    TotalLength = GetGxtStringLength(TotalString);
+    TotalLength = CMessages::GetGxtStringLength(TotalString);
 
     for (NewCharLoop = 0; NewCharLoop < TotalLength; NewCharLoop++)
     {
@@ -664,6 +680,24 @@ void CMessages::InsertPlayerControlKeysInString(char *pString)
     {
         pString[NewCharLoop] = 0;
         NewCharLoop++;
+    }
+}
+
+void CMessages::InsertPlayerControlKeysInString(char *pString)
+{
+    if (pString == NULL)
+        return;
+
+    // Skip buffer allocation and copying when no control key token appears.
+    const char *pScan = pString;
+    while (*pScan != 0)
+    {
+        if (pScan[0] == '~' && pScan[1] == 'k' && pScan[2] == '~')
+        {
+            InsertPlayerControlKeysInStringSlow(pString, (UInt16)(pScan - pString));
+            return;
+        }
+        pScan++;
     }
 }
 

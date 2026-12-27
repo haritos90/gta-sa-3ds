@@ -510,6 +510,50 @@ void TestStagedEnvironmentRoomHandoffAndReset()
     free(rev);
 }
 
+void TestSampleRateChanges()
+{
+    PortAudioReverb3ds *rev = (PortAudioReverb3ds *)calloc(1, sizeof(PortAudioReverb3ds));
+    CHECK(rev != NULL);
+    PortAudioReverbInit(rev);
+    PortAudioReverbConfigure(rev, 10u, -1000);
+    const uint16_t delay32k = rev->targetPreDelaySamples;
+    const float fb32k = rev->combFeedbackL[0];
+
+    PortAudioReverbSetSampleRate(rev, 22050u);
+    CHECK(rev->sampleRate == 22050u);
+    CHECK(rev->buffersClean);
+    CHECK(rev->targetPreDelaySamples < delay32k && rev->targetPreDelaySamples > 0u);
+    CHECK(rev->combFeedbackL[0] < fb32k && rev->combFeedbackL[0] >= 0.15f);
+
+    float send[1024];
+    float out[2048];
+    memset(send, 0, sizeof(send));
+    for (int i = 0; i < 64; i++)
+        send[i] = 10000.0f;
+    memset(out, 0, sizeof(out));
+    CHECK(PortAudioReverbProcessBlock(rev, send, out, 960u));
+    for (int i = 0; i < 960 * 2; i++) {
+        CHECK(IsFiniteFloat(out[i]));
+        CHECK(out[i] >= -32767.0f && out[i] <= 32767.0f);
+    }
+
+    PortAudioReverbSetSampleRate(rev, 16364u);
+    CHECK(rev->sampleRate == 16364u);
+    CHECK(rev->buffersClean);
+    CHECK(rev->targetPreDelaySamples < delay32k / 2u + 4u);
+    memset(out, 0, sizeof(out));
+    CHECK(PortAudioReverbProcessBlock(rev, send, out, 1024u));
+    for (int i = 0; i < 1024 * 2; i++) {
+        CHECK(IsFiniteFloat(out[i]));
+        CHECK(out[i] >= -32767.0f && out[i] <= 32767.0f);
+    }
+
+    PortAudioReverbSetSampleRate(rev, PORT_AUDIO_REVERB_SAMPLE_RATE);
+    CHECK(rev->targetPreDelaySamples == delay32k);
+    CHECK(fabsf(rev->combFeedbackL[0] - fb32k) < 1e-6f);
+    free(rev);
+}
+
 }  // namespace
 
 int main()
@@ -523,6 +567,7 @@ int main()
     TestSustainedFullScaleWhiteNoiseSafety();
     TestUnityGainSchroederAllpassEnergy();
     TestStagedEnvironmentRoomHandoffAndReset();
+    TestSampleRateChanges();
 
     if (failures) {
         fprintf(stderr, "audio_reverb_3ds_test: %d failures\n", failures);

@@ -290,8 +290,9 @@ void vorbis_book_clear(codebook *b){
   if(b->codelist)_ogg_free(b->codelist);
 
   if(b->dec_index)_ogg_free(b->dec_index);
-  if(b->dec_codelengths)_ogg_free(b->dec_codelengths);
-  if(b->dec_firsttable)_ogg_free(b->dec_firsttable);
+  if(b->dec_lut)_ogg_free(b->dec_lut);
+  if(b->dec_tree)_ogg_free(b->dec_tree);
+  if(b->dec_tree32)_ogg_free(b->dec_tree32);
 
   memset(b,0,sizeof(*b));
 }
@@ -312,153 +313,186 @@ int vorbis_book_init_encode(codebook *c,const static_codebook *s){
   return(0);
 }
 
-static ogg_uint32_t bitreverse(ogg_uint32_t x){
-  x=    ((x>>16)&0x0000ffffUL) | ((x<<16)&0xffff0000UL);
-  x=    ((x>> 8)&0x00ff00ffUL) | ((x<< 8)&0xff00ff00UL);
-  x=    ((x>> 4)&0x0f0f0f0fUL) | ((x<< 4)&0xf0f0f0f0UL);
-  x=    ((x>> 2)&0x33333333UL) | ((x<< 2)&0xccccccccUL);
-  return((x>> 1)&0x55555555UL) | ((x<< 1)&0xaaaaaaaaUL);
-}
-
-static int sort32a(const void *a,const void *b){
-  return ( **(ogg_uint32_t **)a>**(ogg_uint32_t **)b)-
-    ( **(ogg_uint32_t **)a<**(ogg_uint32_t **)b);
+static int vector_is_zero(const float *v, long dim){
+  long k;
+  for(k=0;k<dim;k++)
+    if(v[k]!=0.0f)return 0;
+  return 1;
 }
 
 /* decode codebook arrangement is more heavily optimized than encode */
 int vorbis_book_init_decode(codebook *c,const static_codebook *s){
-  int i,j,n=0,tabn;
-  int *sortindex;
+  long i,j,n=0;
+  int lut_bits,tabn;
+  ogg_uint32_t *codes=NULL;
+  int *order=NULL;
+  int stack_order[512];
 
   memset(c,0,sizeof(*c));
 
   /* count actually used entries and find max length */
-  for(i=0;i<s->entries;i++)
-    if(s->lengthlist[i]>0)
+  for(i=0;i<s->entries;i++){
+    if(s->lengthlist[i]>0){
       n++;
+      if(s->lengthlist[i]>c->dec_maxlength)
+        c->dec_maxlength=s->lengthlist[i];
+    }
+  }
 
   c->entries=s->entries;
   c->used_entries=n;
   c->dim=s->dim;
 
   if(n>0){
-    /* two different remappings go on here.
+    long used_idx=0,short_pos=0,long_pos=0,n_short=0;
 
-    First, we collapse the likely sparse codebook down only to
-    actually represented values/words.  This collapsing needs to be
-    indexed as map-valueless books are used to encode original entry
-    positions as integers.
-
-    Second, we reorder all vectors, including the entry index above,
-    by sorted bitreversed codeword to allow treeless decode. */
-
-    /* perform sort */
-    ogg_uint32_t *codes=_make_words(s->lengthlist,s->entries,c->used_entries);
-    ogg_uint32_t **codep=alloca(sizeof(*codep)*n);
-
+    codes=_make_words(s->lengthlist,s->entries,n);
     if(codes==NULL)goto err_out;
 
-    for(i=0;i<n;i++){
-      codes[i]=bitreverse(codes[i]);
-      codep[i]=codes+i;
+    if(n==1 && c->dec_maxlength==1){
+      lut_bits=1;
+    }else{
+      lut_bits=c->dec_maxlength<VORBIS_DEC_LUT_MAX_BITS
+               ? c->dec_maxlength : VORBIS_DEC_LUT_MAX_BITS;
+    }
+    c->dec_lut_bits=lut_bits;
+    c->dec_lut_mask=(1u<<lut_bits)-1u;
+    tabn=1<<lut_bits;
+
+    /* Pack short codewords (<= lut_bits) first so every LUT hit index stays < 512. */
+    for(i=0;i<s->entries;i++)
+      if(s->lengthlist[i]>0 && s->lengthlist[i]<=lut_bits)
+        n_short++;
+
+    if(n<=512){
+      order=stack_order;
+    }else{
+      order=_ogg_malloc((size_t)n*sizeof(*order));
+      if(!order)goto err_out;
     }
 
-    qsort(codep,n,sizeof(*codep),sort32a);
-
-    sortindex=alloca(n*sizeof(*sortindex));
-    c->codelist=_ogg_malloc(n*sizeof(*c->codelist));
-    if(!c->codelist){
-      _ogg_free(codes);
-      goto err_out;
-    }
-    /* the index is a reverse index */
-    for(i=0;i<n;i++){
-      int position=codep[i]-codes;
-      sortindex[position]=i;
-    }
-
-    for(i=0;i<n;i++)
-      c->codelist[sortindex[i]]=codes[i];
-    _ogg_free(codes);
-
-    c->valuelist=_book_unquantize(s,n,sortindex);
-    /* a book with no value mapping has no value list */
-    if(!c->valuelist && s->maptype && s->dim>0)goto err_out;
-    c->dec_index=_ogg_malloc(n*sizeof(*c->dec_index));
-    if(!c->dec_index)goto err_out;
-
-    for(n=0,i=0;i<s->entries;i++)
-      if(s->lengthlist[i]>0)
-        c->dec_index[sortindex[n++]]=i;
-
-    c->dec_codelengths=_ogg_malloc(n*sizeof(*c->dec_codelengths));
-    if(!c->dec_codelengths)goto err_out;
-    c->dec_maxlength=0;
-    for(n=0,i=0;i<s->entries;i++)
-      if(s->lengthlist[i]>0){
-        c->dec_codelengths[sortindex[n++]]=s->lengthlist[i];
-        if(s->lengthlist[i]>c->dec_maxlength)
-          c->dec_maxlength=s->lengthlist[i];
+    short_pos=0;
+    long_pos=n_short;
+    for(i=0,used_idx=0;i<s->entries;i++){
+      int len=s->lengthlist[i];
+      if(len>0){
+        if(len<=lut_bits)
+          order[used_idx++]=(int)(short_pos++);
+        else
+          order[used_idx++]=(int)(long_pos++);
       }
+    }
+
+    c->valuelist=_book_unquantize(s,(int)n,order);
+    if(!c->valuelist && s->maptype && s->dim>0)goto err_out;
+
+    c->dec_index=_ogg_malloc((size_t)n*sizeof(*c->dec_index));
+    if(!c->dec_index)goto err_out;
+    for(i=0,used_idx=0;i<s->entries;i++)
+      if(s->lengthlist[i]>0)
+        c->dec_index[order[used_idx++]]=(int)i;
+
+    c->dec_lut=_ogg_calloc((size_t)tabn,sizeof(*c->dec_lut));
+    if(!c->dec_lut)goto err_out;
 
     if(n==1 && c->dec_maxlength==1){
-      /* special case the 'single entry codebook' with a single bit
-       fastpath table (that always returns entry 0 )in order to use
-       unmodified decode paths. */
-      c->dec_firsttablen=1;
-      c->dec_firsttable=_ogg_calloc(2,sizeof(*c->dec_firsttable));
-      if(!c->dec_firsttable)goto err_out;
-      c->dec_firsttable[0]=c->dec_firsttable[1]=1;
-
+      unsigned int zflag=(c->valuelist && vector_is_zero(c->valuelist,c->dim))
+                         ? VORBIS_DEC_LUT_ZERO_BIT : 0u;
+      c->dec_lut[0]=c->dec_lut[1]=(ogg_uint16_t)(zflag | 1u);
     }else{
-      c->dec_firsttablen=ov_ilog(c->used_entries)-4; /* this is magic */
-      if(c->dec_firsttablen<5)c->dec_firsttablen=5;
-      if(c->dec_firsttablen>8)c->dec_firsttablen=8;
+      long n_long=n-n_short;
 
-      tabn=1<<c->dec_firsttablen;
-      c->dec_firsttable=_ogg_calloc(tabn,sizeof(*c->dec_firsttable));
-      if(!c->dec_firsttable)goto err_out;
-
-      for(i=0;i<n;i++){
-        if(c->dec_codelengths[i]<=c->dec_firsttablen){
-          ogg_uint32_t orig=bitreverse(c->codelist[i]);
-          for(j=0;j<(1<<(c->dec_firsttablen-c->dec_codelengths[i]));j++)
-            c->dec_firsttable[orig|(j<<c->dec_codelengths[i])]=i+1;
+      for(i=0,used_idx=0;i<s->entries;i++){
+        int len=s->lengthlist[i];
+        if(len>0){
+          int packed=order[used_idx];
+          ogg_uint32_t code=codes[used_idx];
+          used_idx++;
+          if(len<=lut_bits){
+            unsigned int zflag=(c->valuelist &&
+                                vector_is_zero(c->valuelist+(size_t)packed*c->dim,c->dim))
+                               ? VORBIS_DEC_LUT_ZERO_BIT : 0u;
+            ogg_uint16_t entry=(ogg_uint16_t)(((unsigned int)packed<<VORBIS_DEC_LUT_ENTRY_SHIFT)
+                                              | zflag | (unsigned int)len);
+            int step=1<<len;
+            for(j=(long)code;j<tabn;j+=step)
+              c->dec_lut[j]=entry;
+          }
         }
       }
 
-      /* now fill in 'unused' entries in the firsttable with hi/lo search
-         hints for the non-direct-hits */
-      {
-        ogg_uint32_t mask=0xfffffffeUL<<(31-c->dec_firsttablen);
-        long lo=0,hi=0;
+      if(n_long>0){
+        int roots=0;
+        long max_nodes;
+        int use_tree32;
+        long next_node;
 
         for(i=0;i<tabn;i++){
-          ogg_uint32_t word=i<<(32-c->dec_firsttablen);
-          if(c->dec_firsttable[bitreverse(word)]==0){
-            while((lo+1)<n && c->codelist[lo+1]<=word)lo++;
-            while(    hi<n && word>=(c->codelist[hi]&mask))hi++;
+          if(c->dec_lut[i]==0){
+            c->dec_lut[i]=(ogg_uint16_t)((unsigned int)roots<<4);
+            roots++;
+          }
+        }
 
-            /* we only actually have 15 bits per hint to play with here.
-               In order to overflow gracefully (nothing breaks, efficiency
-               just drops), encode as the difference from the extremes. */
-            {
-              unsigned long loval=lo;
-              unsigned long hival=n-hi;
+        max_nodes=n_long>roots ? n_long : roots;
+        use_tree32=(n>32767 || max_nodes>32767);
+        if(use_tree32){
+          c->dec_tree32=_ogg_calloc((size_t)max_nodes*2,sizeof(*c->dec_tree32));
+          if(!c->dec_tree32)goto err_out;
+        }else{
+          c->dec_tree=_ogg_calloc((size_t)max_nodes*2,sizeof(*c->dec_tree));
+          if(!c->dec_tree)goto err_out;
+        }
 
-              if(loval>0x7fff)loval=0x7fff;
-              if(hival>0x7fff)hival=0x7fff;
-              c->dec_firsttable[bitreverse(word)]=
-                0x80000000UL | (loval<<15) | hival;
+        next_node=roots;
+        for(i=0,used_idx=0;i<s->entries;i++){
+          int len=s->lengthlist[i];
+          if(len>0){
+            int packed=order[used_idx];
+            ogg_uint32_t code=codes[used_idx];
+            used_idx++;
+            if(len>lut_bits){
+              ogg_uint32_t prefix=code & c->dec_lut_mask;
+              ogg_uint32_t rem=code >> lut_bits;
+              int rem_bits=len - lut_bits;
+              int node,b;
+              if((c->dec_lut[prefix] & VORBIS_DEC_LUT_LEN_MASK)!=0)goto err_out;
+              node=(int)(c->dec_lut[prefix]>>4);
+              if(use_tree32){
+                for(b=0;b<rem_bits-1;b++){
+                  int slot=(node<<1) | (int)((rem>>b)&1u);
+                  if(c->dec_tree32[slot]==0){
+                    if(next_node>=max_nodes)goto err_out;
+                    c->dec_tree32[slot]=(ogg_int32_t)(next_node++);
+                  }
+                  node=c->dec_tree32[slot];
+                }
+                c->dec_tree32[(node<<1) | (int)((rem>>(rem_bits-1))&1u)]=(ogg_int32_t)(~packed);
+              }else{
+                for(b=0;b<rem_bits-1;b++){
+                  int slot=(node<<1) | (int)((rem>>b)&1u);
+                  if(c->dec_tree[slot]==0){
+                    if(next_node>=max_nodes)goto err_out;
+                    c->dec_tree[slot]=(ogg_int16_t)(next_node++);
+                  }
+                  node=c->dec_tree[slot];
+                }
+                c->dec_tree[(node<<1) | (int)((rem>>(rem_bits-1))&1u)]=(ogg_int16_t)(~packed);
+              }
             }
           }
         }
       }
     }
+
+    if(order!=stack_order)_ogg_free(order);
+    _ogg_free(codes);
   }
 
   return(0);
  err_out:
+  if(order && order!=stack_order)_ogg_free(order);
+  if(codes)_ogg_free(codes);
   vorbis_book_clear(c);
   return(-1);
 }

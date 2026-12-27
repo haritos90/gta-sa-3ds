@@ -28,6 +28,8 @@
 #ifdef PLATFORM_3DS
 #include "command_parts_3ds.h"
 #include "fx_fill_3ds.h"
+#include "ped_split_3ds.h"
+#include "render_hooks_3ds.h"
 #include "water_tuning_3ds.h"
 #include <math.h>
 #endif
@@ -52,6 +54,54 @@ extern "C"
 }
 
 CWaterVertex CWaterLevel::m_aVertices[NUM_WATER_VERTICES];
+static Int16 s_visibleWaterQuads[NUM_WATER_QUADS];
+static Int32 s_numVisibleWaterQuads = 0;
+static Int16 s_visibleWaterTris[NUM_WATER_TRIANGLES];
+static Int32 s_numVisibleWaterTris = 0;
+#ifdef PLATFORM_3DS
+static int16_t s_sectorWaterCeiling[NUM_SECTORS_Y][NUM_SECTORS_X];
+static bool s_sectorWaterReady = false;
+static bool s_hasVisibleWaterThisFrame = false;
+static bool s_countingWaterSurface = false;
+static bool s_renderedWaterSurfaceThisFrame = false;
+
+bool CWaterLevel::PortHasVisibleWaterThisFrame()
+{
+    return s_hasVisibleWaterThisFrame;
+}
+
+static void PortMarkWaterSectorRange(float minX, float maxX, float minY, float maxY, int16_t ceilZ)
+{
+    if (minX > maxX || minY > maxY)
+        return;
+    int32 sx0 = CLAMP(SECTOR_FROM_COORD(minX - 0.01f), 0, NUM_SECTORS_X - 1);
+    int32 sx1 = CLAMP(SECTOR_FROM_COORD(maxX + 0.01f), 0, NUM_SECTORS_X - 1);
+    int32 sy0 = CLAMP(SECTOR_FROM_COORD(minY - 0.01f), 0, NUM_SECTORS_Y - 1);
+    int32 sy1 = CLAMP(SECTOR_FROM_COORD(maxY + 0.01f), 0, NUM_SECTORS_Y - 1);
+    for (int32 sy = sy0; sy <= sy1; sy++)
+    {
+        for (int32 sx = sx0; sx <= sx1; sx++)
+        {
+            if (ceilZ > s_sectorWaterCeiling[sy][sx])
+                s_sectorWaterCeiling[sy][sx] = ceilZ;
+        }
+    }
+}
+
+bool CWaterLevel::PortIsDryForPed(const CVector &pos, bool inWater, bool forceFullCheck, bool hasSwimTask)
+{
+    if (!s_sectorWaterReady || inWater || forceFullCheck || hasSwimTask)
+        return false;
+    if (!(pos.x >= -WORLD_HALF_SIZE && pos.x < WORLD_HALF_SIZE && pos.y >= -WORLD_HALF_SIZE && pos.y < WORLD_HALF_SIZE))
+        return false;
+    int32 sx = SECTOR_FROM_COORD(pos.x);
+    int32 sy = SECTOR_FROM_COORD(pos.y);
+    if (sx < 0 || sx >= NUM_SECTORS_X || sy < 0 || sy >= NUM_SECTORS_Y)
+        return false;
+    return PortPedIsDryForBuoyancy(pos.x, pos.y, pos.z, CWeather::Wavyness, inWater, forceFullCheck, hasSwimTask,
+                                   s_sectorWaterCeiling[sy][sx]);
+}
+#endif
 bool CWaterLevel::m_bWaterFog = true;
 bool CWaterLevel::m_bWaterFogScript = true;
 Int32 CWaterLevel::m_WaterFogHourOfDayStart = 4;
@@ -244,6 +294,8 @@ void CWaterLevel::WaterLevelInitialise()
     m_nNumOfWaterQuads = 0;
     m_nNumOfWaterVertices = 0;
     m_ElementsOnQuadsAndTrianglesList = 0;
+    s_numVisibleWaterQuads = 0;
+    s_numVisibleWaterTris = 0;
 
     for (Int32 C1 = 0; C1 < NUM_WATER_BLOCKS_X; C1++)
     {
@@ -439,6 +491,41 @@ void CWaterLevel::FillQuadsAndTrianglesList()
             }
         }
     }
+#ifdef PLATFORM_3DS
+    for (Int32 sy = 0; sy < NUM_SECTORS_Y; sy++)
+    {
+        for (Int32 sx = 0; sx < NUM_SECTORS_X; sx++)
+            s_sectorWaterCeiling[sy][sx] = PORT_PED_WATER_NO_CELL;
+    }
+    for (Int32 Quad = 0; Quad < m_nNumOfWaterQuads; Quad++)
+    {
+        const CWaterVertex &v1 = m_aVertices[m_aQuads[Quad].Index1];
+        const CWaterVertex &v2 = m_aVertices[m_aQuads[Quad].Index2];
+        const CWaterVertex &v3 = m_aVertices[m_aQuads[Quad].Index3];
+        const CWaterVertex &v4 = m_aVertices[m_aQuads[Quad].Index4];
+        float maxZ = MAX(MAX(v1.m_P.m_Z, v2.m_P.m_Z), MAX(v3.m_P.m_Z, v4.m_P.m_Z));
+        float maxBig = MAX(MAX(fabsf(v1.m_P.m_BigWaves), fabsf(v2.m_P.m_BigWaves)),
+                           MAX(fabsf(v3.m_P.m_BigWaves), fabsf(v4.m_P.m_BigWaves)));
+        float maxSmall = MAX(MAX(fabsf(v1.m_P.m_SmallWaves), fabsf(v2.m_P.m_SmallWaves)),
+                             MAX(fabsf(v3.m_P.m_SmallWaves), fabsf(v4.m_P.m_SmallWaves)));
+        PortMarkWaterSectorRange((float)v1.m_X, (float)v2.m_X, (float)v1.m_Y, (float)v3.m_Y,
+                                 PortPedComputeWaterCeiling(maxZ, maxBig, maxSmall));
+    }
+    for (Int32 Tri = 0; Tri < m_nNumOfWaterTriangles; Tri++)
+    {
+        const CWaterVertex &v1 = m_aVertices[m_aTriangles[Tri].Index1];
+        const CWaterVertex &v2 = m_aVertices[m_aTriangles[Tri].Index2];
+        const CWaterVertex &v3 = m_aVertices[m_aTriangles[Tri].Index3];
+        float minY = v1.m_Y < v3.m_Y ? (float)v1.m_Y : (float)v3.m_Y;
+        float maxY = v1.m_Y > v3.m_Y ? (float)v1.m_Y : (float)v3.m_Y;
+        float maxZ = MAX(v1.m_P.m_Z, MAX(v2.m_P.m_Z, v3.m_P.m_Z));
+        float maxBig = MAX(fabsf(v1.m_P.m_BigWaves), MAX(fabsf(v2.m_P.m_BigWaves), fabsf(v3.m_P.m_BigWaves)));
+        float maxSmall = MAX(fabsf(v1.m_P.m_SmallWaves), MAX(fabsf(v2.m_P.m_SmallWaves), fabsf(v3.m_P.m_SmallWaves)));
+        PortMarkWaterSectorRange((float)v1.m_X, (float)v2.m_X, minY, maxY,
+                                 PortPedComputeWaterCeiling(maxZ, maxBig, maxSmall));
+    }
+    s_sectorWaterReady = true;
+#endif
 }
 
 void CWaterLevel::AddToQuadsAndTrianglesList(Int32 BlockX, Int32 BlockY, Int32 Element, UInt32 Type)
@@ -479,27 +566,37 @@ void CWaterLevel::MarkQuadsAndPolysToBeRendered(Int32 BlockX, Int32 BlockY, bool
     case QUADSTRIS_EMPTY:
         return;
     case QUADSTRIS_QUAD:
-        if (!m_aQuads[Value & QUADSTRIS_INDEX_MASK].bInvisible)
+    {
+        const Int32 quadIdx = Value & QUADSTRIS_INDEX_MASK;
+        if (!m_aQuads[quadIdx].bInvisible)
         {
             bWaterInInterior =
-                m_aVertices[m_aQuads[Value & QUADSTRIS_INDEX_MASK].Index1].m_P.m_Z > WORLD_INTERIOR_MIN_Z;
-            if (bInInterior == bWaterInInterior)
+                m_aVertices[m_aQuads[quadIdx].Index1].m_P.m_Z > WORLD_INTERIOR_MIN_Z;
+            if (bInInterior == bWaterInInterior && !m_aQuads[quadIdx].bToBeRendered)
             {
-                m_aQuads[Value & QUADSTRIS_INDEX_MASK].bToBeRendered = true;
+                m_aQuads[quadIdx].bToBeRendered = true;
+                if (s_numVisibleWaterQuads < NUM_WATER_QUADS)
+                    s_visibleWaterQuads[s_numVisibleWaterQuads++] = (Int16)quadIdx;
             }
         }
         return;
+    }
     case QUADSTRIS_TRI:
-        if (!m_aTriangles[Value & QUADSTRIS_INDEX_MASK].bInvisible)
+    {
+        const Int32 triIdx = Value & QUADSTRIS_INDEX_MASK;
+        if (!m_aTriangles[triIdx].bInvisible)
         {
             bWaterInInterior =
-                m_aVertices[m_aTriangles[Value & QUADSTRIS_INDEX_MASK].Index1].m_P.m_Z > WORLD_INTERIOR_MIN_Z;
-            if (bInInterior == bWaterInInterior)
+                m_aVertices[m_aTriangles[triIdx].Index1].m_P.m_Z > WORLD_INTERIOR_MIN_Z;
+            if (bInInterior == bWaterInInterior && !m_aTriangles[triIdx].bToBeRendered)
             {
-                m_aTriangles[Value & QUADSTRIS_INDEX_MASK].bToBeRendered = true;
+                m_aTriangles[triIdx].bToBeRendered = true;
+                if (s_numVisibleWaterTris < NUM_WATER_TRIANGLES)
+                    s_visibleWaterTris[s_numVisibleWaterTris++] = (Int16)triIdx;
             }
         }
         return;
+    }
     case QUADSTRIS_INDEX:
         Index = Value & QUADSTRIS_INDEX_MASK;
         break;
@@ -511,27 +608,37 @@ void CWaterLevel::MarkQuadsAndPolysToBeRendered(Int32 BlockX, Int32 BlockY, bool
         switch (Value >> QUADSTRIS_TYPE_SHIFT)
         {
         case QUADSTRIS_QUAD:
-            if (!m_aQuads[Value & QUADSTRIS_INDEX_MASK].bInvisible)
+        {
+            const Int32 quadIdx = Value & QUADSTRIS_INDEX_MASK;
+            if (!m_aQuads[quadIdx].bInvisible)
             {
                 bWaterInInterior =
-                    m_aVertices[m_aQuads[Value & QUADSTRIS_INDEX_MASK].Index1].m_P.m_Z > WORLD_INTERIOR_MIN_Z;
-                if (bInInterior == bWaterInInterior)
+                    m_aVertices[m_aQuads[quadIdx].Index1].m_P.m_Z > WORLD_INTERIOR_MIN_Z;
+                if (bInInterior == bWaterInInterior && !m_aQuads[quadIdx].bToBeRendered)
                 {
-                    m_aQuads[Value & QUADSTRIS_INDEX_MASK].bToBeRendered = true;
+                    m_aQuads[quadIdx].bToBeRendered = true;
+                    if (s_numVisibleWaterQuads < NUM_WATER_QUADS)
+                        s_visibleWaterQuads[s_numVisibleWaterQuads++] = (Int16)quadIdx;
                 }
             }
             break;
+        }
         case QUADSTRIS_TRI:
-            if (!m_aTriangles[Value & QUADSTRIS_INDEX_MASK].bInvisible)
+        {
+            const Int32 triIdx = Value & QUADSTRIS_INDEX_MASK;
+            if (!m_aTriangles[triIdx].bInvisible)
             {
                 bWaterInInterior =
-                    m_aVertices[m_aTriangles[Value & QUADSTRIS_INDEX_MASK].Index1].m_P.m_Z > WORLD_INTERIOR_MIN_Z;
-                if (bInInterior == bWaterInInterior)
+                    m_aVertices[m_aTriangles[triIdx].Index1].m_P.m_Z > WORLD_INTERIOR_MIN_Z;
+                if (bInInterior == bWaterInInterior && !m_aTriangles[triIdx].bToBeRendered)
                 {
-                    m_aTriangles[Value & QUADSTRIS_INDEX_MASK].bToBeRendered = true;
+                    m_aTriangles[triIdx].bToBeRendered = true;
+                    if (s_numVisibleWaterTris < NUM_WATER_TRIANGLES)
+                        s_visibleWaterTris[s_numVisibleWaterTris++] = (Int16)triIdx;
                 }
             }
             break;
+        }
         }
         Index++;
     }
@@ -539,6 +646,14 @@ void CWaterLevel::MarkQuadsAndPolysToBeRendered(Int32 BlockX, Int32 BlockY, bool
 
 void CWaterLevel::Shutdown()
 {
+    s_numVisibleWaterQuads = 0;
+    s_numVisibleWaterTris = 0;
+#ifdef PLATFORM_3DS
+    s_sectorWaterReady = false;
+    s_hasVisibleWaterThisFrame = false;
+    s_countingWaterSurface = false;
+    s_renderedWaterSurfaceThisFrame = false;
+#endif
     if (gpWaterTex)
     {
         RwTextureDestroy(gpWaterTex);
@@ -1333,7 +1448,28 @@ void CWaterLevel::RenderDetailedSeaBedSegment(Int32 BlockX, Int32 BlockY, float 
 void CWaterLevel::RenderWater()
 {
     if (!CGame::CanSeeWaterFromCurrArea())
+    {
+#ifdef PLATFORM_3DS
+        s_hasVisibleWaterThisFrame = false;
+#endif
         return;
+    }
+
+#ifdef PLATFORM_3DS
+    const bool drawExteriorOcean = Port3dsWaterDrawsExteriorOcean(CGame::currArea, AREA_MAIN_MAP);
+#else
+    const bool drawExteriorOcean = true;
+#endif
+    const bool hasOutsideBlocks = drawExteriorOcean && m_NumBlocksOutsideWorldToBeRendered > 0;
+
+    // Skip all water render-state setup and wave trig when no water is visible.
+    if (!hasOutsideBlocks && s_numVisibleWaterQuads == 0 && s_numVisibleWaterTris == 0)
+    {
+#ifdef PLATFORM_3DS
+        s_hasVisibleWaterThisFrame = false;
+#endif
+        return;
+    }
 
     SetCameraRange();
 
@@ -1342,81 +1478,81 @@ void CWaterLevel::RenderWater()
     TempBufferIndicesStored = 0;
     TempBufferVerticesStored = 0;
 
-    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, gpSeaBedRaster);
-    RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)TRUE);
-    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
-    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
     RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, 0);
     RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
 
-#ifdef PLATFORM_3DS
-    // Skip outside-world seabed tiles when rendering inside an interior area.
-    if (Port3dsWaterDrawsExteriorOcean(CGame::currArea, AREA_MAIN_MAP))
-#endif
-    for (Int32 Block = 0; Block < m_NumBlocksOutsideWorldToBeRendered; Block++)
+    if (hasOutsideBlocks)
     {
-        Int32 BlockX = m_BlocksToBeRenderedOutsideWorldX[Block];
-        Int32 BlockY = m_BlocksToBeRenderedOutsideWorldY[Block];
-        // unused, as libGTASA's TweakDist, Mode, Sh1 and R: their DWARF DIEs are the subprogram's own and come
-        // before Arg's, which has a location, so they are statics (TweakDist's line 2142 is inside this loop)
-        static float TweakDist;
-        bool bDetailed = (TheCamera.GetPosition() -
-                          CVector((BlockX + 0.5f) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE,
-                                  (BlockY + 0.5f) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE, 0.0f))
-                             .Magnitude2D() < fDetailedSeaBedDist;
-        bool bBlockOne = true;
-        bool bBlockTwo = false;
-        float BlockOneXMin = 0.0f, BlockOneXMax = 1.0f;
-        float BlockOneYMin = 0.0f, BlockOneYMax = 1.0f;
-        float BlockTwoXMin = 0.0f, BlockTwoXMax = 1.0f;
-        float BlockTwoYMin = 0.0f, BlockTwoYMax = 1.0f;
+        RwRenderStateSet(rwRENDERSTATETEXTURERASTER, gpSeaBedRaster);
+        RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)TRUE);
+        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
 
-        if (BlockX >= 0 && BlockY >= 0 && BlockX < NUM_WATER_BLOCKS_X && BlockY < NUM_WATER_BLOCKS_Y)
+        for (Int32 Block = 0; Block < m_NumBlocksOutsideWorldToBeRendered; Block++)
         {
-            bBlockOne = false;
-            bBlockTwo = false;
-            if (BlockX == 0)
+            Int32 BlockX = m_BlocksToBeRenderedOutsideWorldX[Block];
+            Int32 BlockY = m_BlocksToBeRenderedOutsideWorldY[Block];
+            // unused, as libGTASA's TweakDist, Mode, Sh1 and R: their DWARF DIEs are the subprogram's own and come
+            // before Arg's, which has a location, so they are statics (TweakDist's line 2142 is inside this loop)
+            static float TweakDist;
+            bool bDetailed = (TheCamera.GetPosition() -
+                              CVector((BlockX + 0.5f) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE,
+                                      (BlockY + 0.5f) * WATER_BLOCK_SIZE_F - WORLD_HALF_SIZE, 0.0f))
+                                 .Magnitude2D() < fDetailedSeaBedDist;
+            bool bBlockOne = true;
+            bool bBlockTwo = false;
+            float BlockOneXMin = 0.0f, BlockOneXMax = 1.0f;
+            float BlockOneYMin = 0.0f, BlockOneYMax = 1.0f;
+            float BlockTwoXMin = 0.0f, BlockTwoXMax = 1.0f;
+            float BlockTwoYMin = 0.0f, BlockTwoYMax = 1.0f;
+
+            if (BlockX >= 0 && BlockY >= 0 && BlockX < NUM_WATER_BLOCKS_X && BlockY < NUM_WATER_BLOCKS_Y)
             {
-                bBlockOne = true;
-                BlockOneXMax = 0.04f;
+                bBlockOne = false;
+                bBlockTwo = false;
+                if (BlockX == 0)
+                {
+                    bBlockOne = true;
+                    BlockOneXMax = 0.04f;
+                }
+                else if (BlockX == NUM_WATER_BLOCKS_X - 1)
+                {
+                    bBlockOne = true;
+                    BlockOneXMin = 0.96f;
+                    BlockOneXMax = 1.0f;
+                }
+                if (BlockY == 0)
+                {
+                    bBlockTwo = true;
+                    BlockTwoYMax = 0.04f;
+                }
+                else if (BlockY == NUM_WATER_BLOCKS_Y - 1)
+                {
+                    bBlockTwo = true;
+                    BlockTwoYMin = 0.96f;
+                    BlockTwoYMax = 1.0f;
+                }
             }
-            else if (BlockX == NUM_WATER_BLOCKS_X - 1)
+
+            if (bBlockOne)
             {
-                bBlockOne = true;
-                BlockOneXMin = 0.96f;
-                BlockOneXMax = 1.0f;
+                if (bDetailed)
+                    RenderDetailedSeaBedSegment(BlockX, BlockY, BlockOneXMin, BlockOneXMax, BlockOneYMin, BlockOneYMax);
+                else
+                    RenderSeaBedSegment(BlockX, BlockY, BlockOneXMin, BlockOneXMax, BlockOneYMin, BlockOneYMax);
             }
-            if (BlockY == 0)
+
+            if (bBlockTwo)
             {
-                bBlockTwo = true;
-                BlockTwoYMax = 0.04f;
-            }
-            else if (BlockY == NUM_WATER_BLOCKS_Y - 1)
-            {
-                bBlockTwo = true;
-                BlockTwoYMin = 0.96f;
-                BlockTwoYMax = 1.0f;
+                if (bDetailed)
+                    RenderDetailedSeaBedSegment(BlockX, BlockY, BlockTwoXMin, BlockTwoXMax, BlockTwoYMin, BlockTwoYMax);
+                else
+                    RenderSeaBedSegment(BlockX, BlockY, BlockTwoXMin, BlockTwoXMax, BlockTwoYMin, BlockTwoYMax);
             }
         }
 
-        if (bBlockOne)
-        {
-            if (bDetailed)
-                RenderDetailedSeaBedSegment(BlockX, BlockY, BlockOneXMin, BlockOneXMax, BlockOneYMin, BlockOneYMax);
-            else
-                RenderSeaBedSegment(BlockX, BlockY, BlockOneXMin, BlockOneXMax, BlockOneYMin, BlockOneYMax);
-        }
-
-        if (bBlockTwo)
-        {
-            if (bDetailed)
-                RenderDetailedSeaBedSegment(BlockX, BlockY, BlockTwoXMin, BlockTwoXMax, BlockTwoYMin, BlockTwoYMax);
-            else
-                RenderSeaBedSegment(BlockX, BlockY, BlockTwoXMin, BlockTwoXMax, BlockTwoYMin, BlockTwoYMax);
-        }
+        RenderAndEmptyRenderBuffer();
     }
-
-    RenderAndEmptyRenderBuffer();
 
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
 
@@ -1481,9 +1617,15 @@ void CWaterLevel::RenderWater()
     RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
     RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+#ifdef PLATFORM_3DS
+    s_renderedWaterSurfaceThisFrame = false;
+    s_countingWaterSurface = true;
+    PortRenderBeginWaterDualLayer(gpWaterTex, WATER_SECOND_TEXTURE_SCALE, TextureShiftSecondU, TextureShiftSecondV);
+#endif
 
-    for (Int32 Poly = 0; Poly < m_nNumOfWaterTriangles; Poly++)
+    for (Int32 i = 0; i < s_numVisibleWaterTris; i++)
     {
+        const Int32 Poly = s_visibleWaterTris[i];
         if (m_aTriangles[Poly].bToBeRendered)
         {
             RenderWaterTriangle(m_aVertices[m_aTriangles[Poly].Index1].m_X, m_aVertices[m_aTriangles[Poly].Index1].m_Y,
@@ -1494,9 +1636,11 @@ void CWaterLevel::RenderWater()
             m_aTriangles[Poly].bToBeRendered = false;
         }
     }
+    s_numVisibleWaterTris = 0;
 
-    for (Int32 Quad = 0; Quad < m_nNumOfWaterQuads; Quad++)
+    for (Int32 i = 0; i < s_numVisibleWaterQuads; i++)
     {
+        const Int32 Quad = s_visibleWaterQuads[i];
         if (m_aQuads[Quad].bToBeRendered)
         {
             if (bViewPolys)
@@ -1514,31 +1658,38 @@ void CWaterLevel::RenderWater()
             m_aQuads[Quad].bToBeRendered = false;
         }
     }
+    s_numVisibleWaterQuads = 0;
 
-#ifdef PLATFORM_3DS
-    // Skip exterior ocean rectangles and wakes outside the main map area.
-    if (Port3dsWaterDrawsExteriorOcean(CGame::currArea, AREA_MAIN_MAP))
-#endif
-    for (Int32 Block = 0; Block < m_NumBlocksOutsideWorldToBeRendered; Block++)
+    if (hasOutsideBlocks)
     {
-        if (m_BlocksToBeRenderedOutsideWorldX[Block] < 0 || m_BlocksToBeRenderedOutsideWorldX[Block] >= NUM_WATER_BLOCKS_X ||
-            m_BlocksToBeRenderedOutsideWorldY[Block] < 0 || m_BlocksToBeRenderedOutsideWorldY[Block] >= NUM_WATER_BLOCKS_Y)
+        for (Int32 Block = 0; Block < m_NumBlocksOutsideWorldToBeRendered; Block++)
         {
-            RenderWaterRectangle(m_BlocksToBeRenderedOutsideWorldX[Block] * WATER_BLOCK_SIZE - WORLD_HALF_SIZE,
-                                 (m_BlocksToBeRenderedOutsideWorldX[Block] + 1) * WATER_BLOCK_SIZE - WORLD_HALF_SIZE,
-                                 m_BlocksToBeRenderedOutsideWorldY[Block] * WATER_BLOCK_SIZE - WORLD_HALF_SIZE,
-                                 (m_BlocksToBeRenderedOutsideWorldY[Block] + 1) * WATER_BLOCK_SIZE - WORLD_HALF_SIZE,
-                                 CRenPar(0.0f, 1.0f, 0.0f, 0.0f, 0.0f), CRenPar(0.0f, 1.0f, 0.0f, 0.0f, 0.0f),
-                                 CRenPar(0.0f, 1.0f, 0.0f, 0.0f, 0.0f), CRenPar(0.0f, 1.0f, 0.0f, 0.0f, 0.0f));
+            if (m_BlocksToBeRenderedOutsideWorldX[Block] < 0 ||
+                m_BlocksToBeRenderedOutsideWorldX[Block] >= NUM_WATER_BLOCKS_X ||
+                m_BlocksToBeRenderedOutsideWorldY[Block] < 0 ||
+                m_BlocksToBeRenderedOutsideWorldY[Block] >= NUM_WATER_BLOCKS_Y)
+            {
+                RenderWaterRectangle(m_BlocksToBeRenderedOutsideWorldX[Block] * WATER_BLOCK_SIZE - WORLD_HALF_SIZE,
+                                     (m_BlocksToBeRenderedOutsideWorldX[Block] + 1) * WATER_BLOCK_SIZE -
+                                         WORLD_HALF_SIZE,
+                                     m_BlocksToBeRenderedOutsideWorldY[Block] * WATER_BLOCK_SIZE - WORLD_HALF_SIZE,
+                                     (m_BlocksToBeRenderedOutsideWorldY[Block] + 1) * WATER_BLOCK_SIZE -
+                                         WORLD_HALF_SIZE,
+                                     CRenPar(0.0f, 1.0f, 0.0f, 0.0f, 0.0f), CRenPar(0.0f, 1.0f, 0.0f, 0.0f, 0.0f),
+                                     CRenPar(0.0f, 1.0f, 0.0f, 0.0f, 0.0f), CRenPar(0.0f, 1.0f, 0.0f, 0.0f, 0.0f));
+            }
         }
     }
 
     RenderAndEmptyRenderBuffer();
-
 #ifdef PLATFORM_3DS
-    if (Port3dsWaterDrawsExteriorOcean(CGame::currArea, AREA_MAIN_MAP))
+    PortRenderEndWaterDualLayer();
+    s_countingWaterSurface = false;
+    s_hasVisibleWaterThisFrame = s_renderedWaterSurfaceThisFrame;
 #endif
-    RenderBoatWakes();
+
+    if (drawExteriorOcean)
+        RenderBoatWakes();
 
     DefinedState();
 }
@@ -1565,6 +1716,15 @@ void CWaterLevel::ScanThroughBlocks()
 {
     Int32 C;
 
+    // Clear any unconsumed flags if a previous frame skipped RenderWater.
+    for (Int32 i = 0; i < s_numVisibleWaterQuads; i++)
+        m_aQuads[s_visibleWaterQuads[i]].bToBeRendered = false;
+    s_numVisibleWaterQuads = 0;
+
+    for (Int32 i = 0; i < s_numVisibleWaterTris; i++)
+        m_aTriangles[s_visibleWaterTris[i]].bToBeRendered = false;
+    s_numVisibleWaterTris = 0;
+
     m_NumBlocksOutsideWorldToBeRendered = 0;
 
     const RwV2d *pVw = &TheCamera.m_pRwCamera->viewWindow;
@@ -1588,6 +1748,12 @@ void CWaterLevel::ScanThroughBlocks()
     }
 
     CWorldScan::ScanWorld(FrustumPoints, WATER_FRUSTUM_POINTS, BlockHit);
+#ifdef PLATFORM_3DS
+    const bool drawExteriorOcean = Port3dsWaterDrawsExteriorOcean(CGame::currArea, AREA_MAIN_MAP);
+    s_hasVisibleWaterThisFrame = CGame::CanSeeWaterFromCurrArea() &&
+                                 ((drawExteriorOcean && m_NumBlocksOutsideWorldToBeRendered > 0) ||
+                                  s_numVisibleWaterQuads > 0 || s_numVisibleWaterTris > 0);
+#endif
 }
 
 inline float FindWaveMultiplierFromDistToCam(float DistToCam)
@@ -2705,12 +2871,14 @@ void CWaterLevel::RenderTransparentWater()
 // sum (Android's place), it keeps the store and the reload apart, and cl writes `fstp; fld` where the original has `fst`.
 void CWaterLevel::RenderBoatWakes()
 {
+    CBoat::FillBoatList();
+    if (CBoat::apFrameWakeGeneratingBoats[0] == NULL)
+        return;
+
     RwRenderStateSet(rwRENDERSTATETEXTURERASTER, texWaterwakeRaster);
 
     CVector2D vec2dDirA, vec2dDirB;
     CVector2D vec2dA, vec2dB, vec2dC, vec2dD;
-
-    CBoat::FillBoatList();
 
     CBoat *pBoat;
     float fWakeWidthA, fWakeWidthB;
@@ -2948,6 +3116,10 @@ void CWaterLevel::RenderAndEmptyRenderBuffer()
 {
     if (TempBufferVerticesStored)
     {
+#ifdef PLATFORM_3DS
+        if (s_countingWaterSurface)
+            s_renderedWaterSurfaceThisFrame = true;
+#endif
         LittleTest();
         if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored, NULL, rwIM3D_VERTEXUV))
         {

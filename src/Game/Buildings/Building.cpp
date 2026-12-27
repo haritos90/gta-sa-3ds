@@ -29,6 +29,10 @@
 // Pools.h after <ios>, as the original's layout has it: Building.obj's CPools::GetBuildingPool copy (403df0) comes after
 // LOCALE.H's ___dummy (403de0), so the unit read Pools.h after the C++ header (#4885)
 #include "../Core/Pools.h"
+#ifdef PLATFORM_3DS
+#include "../Core/Physical.h"
+#include "../Core/Renderer.h"
+#endif
 
 CBuilding::CBuilding()
 {
@@ -59,6 +63,10 @@ void CBuilding::ReplaceWithNewModel(int32 index)
         CStreaming::RemoveModel(m_nModelIndex);
 
     m_nModelIndex = index;
+#ifdef PLATFORM_3DS
+    CRenderer::PortInvalidateVisCaches();
+    CPhysical::PortInvalidateBuildingCollCache();
+#endif
 }
 
 // Android nests the test of the pool in an if (pBuilding) and returns false when IsValidPtr is false. Here the null test

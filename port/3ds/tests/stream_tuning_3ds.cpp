@@ -75,6 +75,51 @@ static void CheckBudgetUs()
     // Scaled floor never exceeds maxUs when maxUs is tightly bounded.
     CHECK(PortStreamEffectiveMinBudgetUs(50000u, 20, 4000u, 5000u) == 5000u);
     CHECK(PortStreamBudgetUs(0, 10000u, 50000u, 20, marginUs, 4000u, 5000u) == 5000u);
+
+    // Budget cap resolution: auto caps Old limits at 2000 us and leaves New 3DS uncapped.
+    CHECK(PortStreamResolveBudgetCapUs(false, -1) == 0u);
+    CHECK(PortStreamResolveBudgetCapUs(true, -1) == PORT_STREAM_OLD_BUDGET_CAP_US);
+    CHECK(PortStreamResolveBudgetCapUs(true, 0) == 0u);
+    CHECK(PortStreamResolveBudgetCapUs(false, 1500) == 1500u);
+    CHECK(PortStreamResolveBudgetCapUs(true, 2500) == 2500u);
+
+    // Under Old limits cap, slow-frame +2500 us escalation is disabled and budget stays capped.
+    const uint32_t oldCap = PortStreamResolveBudgetCapUs(true, -1);
+    CHECK(oldCap == 2000u);
+    CHECK(PortStreamEffectiveMinBudgetUs(50000u, 25, minUs, maxUs, oldCap) == 2000u);
+    CHECK(PortStreamBudgetUs(10000, 9000u, 50000u, 25, marginUs, minUs, maxUs, oldCap) == 2000u);
+    CHECK(PortStreamBudgetUs(-5000, 12000u, 50000u, 25, marginUs, minUs, maxUs, oldCap) == 2000u);
+    CHECK(PortStreamBudgetUs(40000, 5000u, 33333u, 5, marginUs, minUs, maxUs, oldCap) == 2000u);
+
+    // Tunable runtime caps across 1500-2500 us enforce exact ceilings without escalation.
+    CHECK(PortStreamBudgetUs(40000, 5000u, 50000u, 25, marginUs, minUs, maxUs, 1500u) == 1500u);
+    CHECK(PortStreamBudgetUs(-5000, 12000u, 50000u, 25, marginUs, minUs, maxUs, 1500u) == 1500u);
+    CHECK(PortStreamBudgetUs(40000, 5000u, 50000u, 25, marginUs, minUs, maxUs, 2500u) == 2500u);
+    CHECK(PortStreamBudgetUs(-5000, 12000u, 50000u, 25, marginUs, minUs, maxUs, 2500u) == 2500u);
+
+    // Explicit cap 0 matches New 3DS behavior identically.
+    CHECK(PortStreamEffectiveMinBudgetUs(50000u, 20, minUs, maxUs, 0u) == 5500u);
+    CHECK(PortStreamBudgetUs(40000, 5000u, 50000u, 20, marginUs, minUs, maxUs, 0u) == 20000u);
+}
+
+static void CheckSkipRingScan()
+{
+    // New 3DS never skips ring scans regardless of anchor travel.
+    CHECK(!PortStreamShouldSkipRingScan(false, true, 100.0f, 200.0f, 0, 100.0f, 200.0f, 0, 10));
+
+    // Old 3DS scans initially or when interior area changes, and skips when idle within 2 m.
+    CHECK(!PortStreamShouldSkipRingScan(true, false, 100.0f, 200.0f, 0, 100.0f, 200.0f, 0, 10));
+    CHECK(PortStreamShouldSkipRingScan(true, true, 100.0f, 200.0f, 0, 100.5f, 200.5f, 0, 0));
+    CHECK(!PortStreamShouldSkipRingScan(true, true, 100.0f, 200.0f, 0, 100.0f, 200.0f, 1, 10));
+
+    // Old 3DS skips when anchor moved strictly less than 2 m with requests queued.
+    CHECK(PortStreamShouldSkipRingScan(true, true, 100.0f, 200.0f, 0, 100.0f, 200.0f, 0, 1));
+    CHECK(PortStreamShouldSkipRingScan(true, true, 100.0f, 200.0f, 0, 101.99f, 200.0f, 0, 5));
+    CHECK(PortStreamShouldSkipRingScan(true, true, 100.0f, 200.0f, 0, 101.4f, 201.4f, 0, 5));
+
+    // Anchor travel at or beyond 2 m triggers a fresh ring scan.
+    CHECK(!PortStreamShouldSkipRingScan(true, true, 100.0f, 200.0f, 0, 102.0f, 200.0f, 0, 5));
+    CHECK(!PortStreamShouldSkipRingScan(true, true, 100.0f, 200.0f, 0, 101.5f, 201.5f, 0, 5));
 }
 
 static void CheckRingOffsetXY()
@@ -185,6 +230,7 @@ int main()
 {
     CheckSmoothRestUs();
     CheckBudgetUs();
+    CheckSkipRingScan();
     CheckRingOffsetXY();
     CheckHintShift();
     CheckLeadMax();

@@ -643,6 +643,7 @@ PortGeoCacheBuild PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer,
     if (!buffer || bufferBytes < GeoCache::ENTRY_HEADER_BYTES ||
         !PortGeoCacheGetEntryMeta(modelIndex, &nativeBytes, &nativeCrc))
         return PORT_GEOCACHE_DAMAGED;
+    (void)nativeCrc;
     if (nativeBytes < GeoCache::ENTRY_HEADER_BYTES || nativeBytes > bufferBytes)
         return PORT_GEOCACHE_DAMAGED;
 
@@ -653,9 +654,7 @@ PortGeoCacheBuild PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer,
     if (!pAtomicModelInfo || pAtomicModelInfo->GetIsUpgrade() || pModelInfo->AsDamageAtomicModelInfoPtr() != NULL)
         return PORT_GEOCACHE_DAMAGED;
 
-    if (TexCache::Crc32(0, buffer, nativeBytes) != nativeCrc)
-        return PORT_GEOCACHE_DAMAGED;
-
+    // Validate header, magic, counts, and bounds on stream-in without per-load CRC32 hashing.
     GeoCache::EntryView view;
     if (GeoCache::ParseEntry(buffer, nativeBytes, &view) != GeoCache::REASON_OK)
         return PORT_GEOCACHE_DAMAGED;

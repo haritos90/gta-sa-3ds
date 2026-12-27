@@ -382,6 +382,25 @@ void CheckPs2Filter()
     CHECK(levelError <= 1);
 }
 
+void CheckCameraCopyReleasePolicy()
+{
+    // Unallocated camera copy never triggers release.
+    CHECK(!PortCameraCopyShouldRelease(false, false, false, false, 100u));
+    // Explicitly disabled camera copy releases immediately.
+    CHECK(PortCameraCopyShouldRelease(true, false, true, true, 0u));
+    CHECK(PortCameraCopyShouldRelease(true, false, false, false, 0u));
+    // Active camera copy is never released while in use.
+    CHECK(!PortCameraCopyShouldRelease(true, true, false, true, 100u));
+    CHECK(!PortCameraCopyShouldRelease(true, true, true, true, 100u));
+    // With bloom off, idle camera copy releases after the short idle window.
+    CHECK(!PortCameraCopyShouldRelease(true, true, false, false, PORT_CAMERA_COPY_IDLE_RELEASE_FRAMES - 1u));
+    CHECK(PortCameraCopyShouldRelease(true, true, false, false, PORT_CAMERA_COPY_IDLE_RELEASE_FRAMES));
+    // With bloom on, camera copy stays resident across brief pauses and releases after sustained idle.
+    CHECK(!PortCameraCopyShouldRelease(true, true, true, false, PORT_CAMERA_COPY_IDLE_RELEASE_FRAMES));
+    CHECK(!PortCameraCopyShouldRelease(true, true, true, false, PORT_CAMERA_COPY_BLOOM_IDLE_RELEASE_FRAMES - 1u));
+    CHECK(PortCameraCopyShouldRelease(true, true, true, false, PORT_CAMERA_COPY_BLOOM_IDLE_RELEASE_FRAMES));
+}
+
 }  // namespace
 
 int main()
@@ -394,6 +413,7 @@ int main()
     CheckBloomBlurKernel();
     CheckPcFilter();
     CheckPs2Filter();
+    CheckCameraCopyReleasePolicy();
     if (failures)
         fprintf(stderr, "%d failure(s)\n", failures);
     return failures ? 1 : 0;

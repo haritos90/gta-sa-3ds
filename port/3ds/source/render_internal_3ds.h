@@ -58,6 +58,8 @@ const RwUInt32 BLOOM_TARGET_BYTES = BLOOM_WIDTH * BLOOM_HEIGHT * 4;
 const size_t GX_COMMAND_BUFFER_BYTES = C3D_DEFAULT_CMDBUF_SIZE * 4;
 // State updates and frame-end commands
 const u32 GX_RESERVED_WORDS = 1024;
+const int MAX_VERTICES = 1536;
+const int MAX_INDICES = 4096;
 const int VERTEX_LAYOUT_IM2D = -2;
 const RwUInt8 RASTER_HAS_DATA_FLAG = 0x80;
 const u32 TEX_PARAM_SAMPLER_MASK = GPU_TEXTURE_MAG_FILTER(GPU_LINEAR) | GPU_TEXTURE_MIN_FILTER(GPU_LINEAR) |
@@ -208,10 +210,12 @@ struct NativeState {
     bool alphaValid;
     bool depthValid;
     bool stencilValid;
-    // Tracks active hardware scissor mode and offscreen border bounds.
+    // Tracks active hardware scissor mode and offscreen border or tile bounds.
     int scissorMode;
-    int scissorWidth;
-    int scissorHeight;
+    int scissorLeft;
+    int scissorTop;
+    int scissorRight;
+    int scissorBottom;
     bool scissorValid;
 };
 
@@ -245,6 +249,8 @@ struct RenderView {
     float fogOffset;
     float fogStart;
     float farPlane;
+    float invNearPlane;
+    float invFarPlane;
     int eyes;
     bool valid;
     bool perspective;
@@ -253,6 +259,11 @@ struct RenderView {
     C3D_RenderTarget *offscreenTarget;
     int offscreenWidth;
     int offscreenHeight;
+    bool offscreenTileActive;
+    int offscreenScissorLeft;
+    int offscreenScissorTop;
+    int offscreenScissorRight;
+    int offscreenScissorBottom;
 };
 
 // World shader uniform registers
@@ -390,6 +401,12 @@ struct UniformCache {
     bool passBoolsValid;
     bool uvTransformValid;
     bool im2dDepthValid;
+    bool im2dFastValid;
+    bool im2dFastBottom;
+    bool im2dFastOffscreen;
+    bool im2dFastFrontend;
+    bool im2dFastInfinity;
+    int im2dFastHudLayout;
 };
 
 // Direct GPU command state bypassing citro3d for world draws:
@@ -459,6 +476,7 @@ struct CompareState {
 // - firstTick records the submission timestamp of the first command part
 struct CommandParts {
     bool enabled;
+    bool overridden;
     bool frame;
     int count;
     unsigned nextDraws;
@@ -681,6 +699,8 @@ struct RenderContext {
     bool worldUniformsCached;
     bool pedLightBound;
     bool passDiffuseEnv;
+    bool passDualTex;
+    bool passDualOpaqueTex;
     bool infinityDepth;
     // Per-unit texture copies avoiding in-place sampler mutation on shared RasterData.
     C3D_Tex boundTexCopy[3];
@@ -863,6 +883,8 @@ extern SkinUniforms skinUniforms;
 extern WorldUniforms worldUniforms;
 extern int projectionUniform;
 extern RwUInt8 *transientBuffer;
+extern RwUInt16 *im2dFanIndices;
+extern RwUInt16 *im2dStripIndices;
 extern size_t transientBytes;
 extern RwUInt32 frameSerial;
 extern size_t transientUsed;
@@ -920,6 +942,9 @@ extern unsigned decodedMipDropped;
 
 // Shared state owned by render_post_3ds.cpp
 extern bool cameraCopyEnabled;
+extern bool cameraCopyResident;
+extern bool cameraCopyUsedThisFrame;
+extern RwUInt32 cameraCopyIdleFrames;
 extern C3D_RenderTarget *postActiveTarget;
 extern int postActiveEye;
 extern bool postStereoWas2dRecording;
@@ -935,6 +960,7 @@ extern int activeTop2DMode;
 extern int topTargetWidth;
 extern int topTargetHeight;
 extern bool bottomPassActive;
+extern bool bottomLeftBound;
 extern bool bottomScissorActive;
 extern u32 bottomScissorLeft;
 extern u32 bottomScissorTop;
@@ -1216,6 +1242,7 @@ void ClearVramPendingQueue();
 bool DemoteVramGameTexture(RasterData *data, bool gpuAlreadyIdle, bool immediateVramFree);
 bool DemoteOneVramForTargetAlloc();
 void DemoteVramGameTexturesUntilFree(size_t requiredFreeBytes, bool gpuAlreadyIdle);
+size_t ActiveVramTexReserveBytes();
 size_t ModeCameraCopyBytes(int mode);
 void PromoteVramGameTextures();
 void FormatVramTexReport(char *detail, size_t size);
@@ -1244,12 +1271,15 @@ RwBool RasterRenderFast(void *srcIn, void *rectIn, RwInt32);
 // Cross-TU functions defined in render_rw_device_3ds.cpp
 void FreeRenderTargetNow(C3D_RenderTarget *target, void *colorVram, size_t rtBytes);
 void QueueRenderTargetDelete(C3D_RenderTarget *target, void *colorVram, size_t rtBytes);
+bool ReleaseCameraCopyRastersNow();
 void WaitGxQueueIdle();
 void ForgetBoundRaster(RenderContext &c, RwRaster *raster, RasterData *data);
 void EnsureGxQueueRoom(int margin);
 void BindStereoTargetPrefix(C3D_RenderTarget *target, float stereoX, float stereoY, bool splitPrefix);
+void ReplayStereo2dSlicesToRightEye();
 void InvalidateStereoDrawState();
 void FlushAndSplitFrame(int queueMargin);
+void EnsureTopTargetBound();
 
 // Cross-TU functions defined in render_3ds.cpp
 void SetMatrixUniform(RenderContext &c, int id, const C3D_Mtx *matrix, int rows);

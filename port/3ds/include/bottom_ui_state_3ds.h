@@ -17,6 +17,8 @@ const int PORT_BOTTOM_WANTED_STARS = 6;
 const int PORT_BOTTOM_STEREO_IDLE_FRAMES = 6;
 const int PORT_BOTTOM_2D_MAP_IDLE_FRAMES = 12;
 const int PORT_BOTTOM_DOUBLE_BUFFER_FRAMES = 2;
+const int PORT_BOTTOM_OLD3DS_MAP_RATE_HZ = 6;
+const int PORT_BOTTOM_MAX_MAP_RATE_HZ = 30;
 const int PORT_BOTTOM_MAX_MAP_OVERLAYS = 6;
 
 enum PortBottomScreenMode {
@@ -370,6 +372,7 @@ struct PortBottomThrottleState {
     PortBottomRenderFingerprint lastFingerprint;
     int idleCounter;
     int redrawFrames;
+    uint64_t lastMapRenderMs;
 };
 
 void PortBottomStateInit(PortBottomUiState &state, bool diagCompiled);
@@ -423,16 +426,17 @@ void PortBottomFollowPlayer(PortBottomUiState &state);
 PortTouchStick PortBottomActiveTouchStick(const PortBottomUiState &state);
 bool PortBottomApplyStateAction(PortBottomUiState &state, PortBottomAction action);
 
-int PortBottomQuantizeMapCoord(float coord, bool stereoActive);
-int PortBottomQuantizeHeading(float headingRad, bool rotateWithCamera, bool stereoActive);
+int PortBottomQuantizeMapCoord(float coord, bool stereoActive, bool coarse = false);
+int PortBottomQuantizeHeading(float headingRad, bool rotateWithCamera, bool stereoActive, bool coarse = false);
 int PortBottomQuantizeAltitude(float meters, bool stereoActive);
 int PortBottomQuantizeAttitudeDeg(float degrees, bool stereoActive);
 int PortBottomQuantizeAirspeed(float kmh, bool stereoActive);
 void PortBottomThrottleReset(PortBottomThrottleState &throttle);
 void PortBottomThrottleForceDirty(PortBottomThrottleState &throttle);
 bool PortBottomFingerprintEqual(const PortBottomRenderFingerprint &a, const PortBottomRenderFingerprint &b);
+bool PortBottomFingerprintUrgentEqual(const PortBottomRenderFingerprint &a, const PortBottomRenderFingerprint &b);
 bool PortBottomShouldRender(PortBottomThrottleState &throttle, bool stereoActive,
-                            const PortBottomRenderFingerprint &fp);
+                            const PortBottomRenderFingerprint &fp, uint64_t nowMs = 0, int movingMapRateHz = 0);
 
 void PortBottomGetMapBezelMetrics(PortBottomUiView view, float *outInsetPx, float *outCornerRadiusPx);
 void PortBottomSetMapFrameStyle(float insetPx, float cornerRadiusPx);

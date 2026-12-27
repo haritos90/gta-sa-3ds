@@ -135,10 +135,31 @@ CVehicle *CAEAudioUtility::FindVehicleOfPlayer()
 
 float CAEAudioUtility::AudioLog10(float fRatio)
 {
-    if (fRatio >= 0.00001f)
-        return CMaths::Log10(fRatio);
+    if (fRatio < 0.00001f)
+        return -5.0f;
 
-    return -5.0f;
+#ifdef PLATFORM_3DS
+    // Compute IEEE-754 log2 with minimax cubic on [sqrt(0.5), sqrt(2)) scaled to log10.
+    union
+    {
+        float f;
+        UInt32 u;
+    } v;
+    v.f = fRatio;
+    Int32 exp2 = (Int32)((v.u >> 23) & 0xFFu) - 127;
+    UInt32 mant = (v.u & 0x007FFFFFu) | 0x3F800000u;
+    if (mant >= 0x3FB504F3u)
+    {
+        mant -= 0x00800000u;
+        exp2++;
+    }
+    v.u = mant;
+    const float u = v.f - 1.0f;
+    const float log2Val = (float)exp2 + u * (1.4472443f + u * (-0.7425280f + u * 0.4065414f));
+    return log2Val * 0.30102999566f;
+#else
+    return CMaths::Log10(fRatio);
+#endif
 }
 
 uint64 CAEAudioUtility::GetCurrentTimeInMilliseconds()
@@ -162,11 +183,20 @@ uint64 CAEAudioUtility::GetCurrentTimeInMilliseconds()
 
 Int32 CAEAudioUtility::ConvertFromBytesToMS(UInt32 NumBytes, UInt32 SamplesPerSecond, UInt16 NumChannels)
 {
+#ifdef PLATFORM_3DS
+    const UInt32 denom = SamplesPerSecond * (UInt32)NumChannels;
+    if (denom == 0u)
+        return 0;
+    if (NumBytes <= 0xFFFFFFFFu / 500u)
+        return (Int32)((NumBytes * 500u) / denom);
+    return (Int32)(((uint64)NumBytes * 500u) / (uint64)denom);
+#else
     Int32 ReturnVal = -1;
 
     ReturnVal = (Int32)CMaths::Floor(NumBytes / (SamplesPerSecond * NumChannels * 0.002f));
 
     return ReturnVal;
+#endif
 }
 
 Int32 CAEAudioUtility::ConvertFromMSToBytes(UInt32 NumMilliseconds, UInt32 SamplesPerSecond, UInt16 NumChannels)

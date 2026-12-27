@@ -24,6 +24,8 @@ option(GTASA_3DS_COLL_PARTS "Time collision callers and parts in test builds" OF
 option(GTASA_3DS_COLL_CHECK "Run the full sphere test the triangle pre-test skips" OFF)
 # Requires GTASA_3DS_UPDATE_STAGES to be enabled.
 option(GTASA_3DS_PED_ROOT_CHECK "Compare the pedestrian root sync shortcut with the full sync" OFF)
+# Requires GTASA_3DS_TEST_HARNESS to be enabled.
+option(GTASA_3DS_PED_SKIP_CHECK "Verify pedestrian and event-scan skips against the full path at startup" OFF)
 # Requires GTASA_3DS_UPDATE_STAGES to be enabled.
 option(GTASA_3DS_COLL_AB "Run the old collision code on odd frames and compare" OFF)
 # Requires GTASA_3DS_UPDATE_STAGES to be enabled.
@@ -59,7 +61,7 @@ if(GTASA_3DS_LTO)
     add_link_options(-flto=${GTASA_3DS_LTO_JOBS} -O2)
   endif()
   add_link_options(-fno-strict-aliasing -fno-math-errno -fno-trapping-math -fno-short-enums
-                   -ffp-contract=off -Werror=odr -Werror=lto-type-mismatch)
+                   -ffp-contract=off -ffunction-sections -fdata-sections -Werror=odr -Werror=lto-type-mismatch)
 endif()
 
 get_filename_component(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../.. ABSOLUTE)
@@ -95,6 +97,9 @@ if(GTASA_3DS_RUN_REPORTS)
 endif()
 if(GTASA_3DS_TEST_HARNESS)
   target_compile_definitions(gtasa_3ds_flags INTERFACE GTASA_3DS_TEST_HARNESS=1)
+  if(GTASA_3DS_PED_SKIP_CHECK)
+    target_compile_definitions(gtasa_3ds_flags INTERFACE GTASA_3DS_PED_SKIP_CHECK=1)
+  endif()
 endif()
 if((GTASA_3DS_COLL_SELECT OR GTASA_3DS_COLL_SELECT_CHECK) AND NOT GTASA_3DS_COLL_CHECK)
   target_compile_definitions(gtasa_3ds_flags INTERFACE GTASA_3DS_COLL_SELECT=1)
@@ -198,6 +203,7 @@ target_compile_definitions(gtasa_game PRIVATE GTASA_PORT_IJG_JPEGLIB)
 set(OGG_DIR ${ROOT}/thirdparty/libogg-1.3.6)
 add_library(gtasa_ogg OBJECT ${OGG_DIR}/src/bitwise.c ${OGG_DIR}/src/framing.c)
 target_link_libraries(gtasa_ogg PRIVATE gtasa_3ds_flags)
+set_source_files_properties(${OGG_DIR}/src/bitwise.c ${OGG_DIR}/src/framing.c PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=fast")
 
 set(VORBIS_DIR ${ROOT}/thirdparty/libvorbis-1.3.7)
 set(VORBIS_SOURCES
@@ -225,6 +231,8 @@ add_library(gtasa_vorbis OBJECT ${VORBIS_SOURCES})
 target_link_libraries(gtasa_vorbis PRIVATE gtasa_3ds_flags)
 target_include_directories(gtasa_vorbis PRIVATE ${VORBIS_DIR}/lib)
 target_compile_definitions(gtasa_vorbis PRIVATE HAVE_ALLOCA_H)
+# Compile Vorbis decoding at -O3 with fused multiply-add on ARM11 VFP.
+set_source_files_properties(${VORBIS_SOURCES} PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=fast")
 
 add_library(gtasa_mp3 OBJECT source/dr_mp3_impl.c)
 target_link_libraries(gtasa_mp3 PRIVATE gtasa_3ds_flags)
@@ -359,11 +367,13 @@ target_include_directories(gtasa_texcache PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/te
 set(PLATFORM_OPTIONAL_SOURCES)
 if(GTASA_3DS_COUNTERS)
   list(APPEND PLATFORM_OPTIONAL_SOURCES source/counters_3ds.cpp source/coll_split_3ds.cpp
-       source/frame_split_3ds.cpp)
+       source/frame_split_3ds.cpp source/ped_split_3ds.cpp)
+elseif(GTASA_3DS_TEST_HARNESS)
+  list(APPEND PLATFORM_OPTIONAL_SOURCES source/ped_split_3ds.cpp)
 endif()
 if(GTASA_3DS_TEST_HARNESS)
   list(APPEND PLATFORM_OPTIONAL_SOURCES source/etc1_bench_3ds.cpp source/shot_writer_3ds.cpp
-    source/sound_dump_3ds.cpp)
+    source/sound_dump_3ds.cpp source/diag_hud_3ds.cpp)
 endif()
 
 add_library(gtasa_platform OBJECT
@@ -379,6 +389,7 @@ add_library(gtasa_platform OBJECT
   source/updater_core_3ds.cpp
   source/updater_3ds.cpp
   source/updater_net_3ds.c
+  source/cache_flush_3ds.cpp
   source/gpu_release_3ds.cpp
   source/gamma_3ds.cpp
   source/gyro_3ds.cpp
@@ -386,6 +397,7 @@ add_library(gtasa_platform OBJECT
   source/suspend_3ds.cpp
   source/stream_failure_3ds.cpp
   source/coll_lines_3ds.cpp
+  source/cpu_clock_3ds.cpp
   source/threads_3ds.cpp
   source/draw_distance_3ds.cpp
   source/vehicle_lod_3ds.cpp

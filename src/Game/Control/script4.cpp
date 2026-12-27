@@ -233,6 +233,10 @@ void CTheScripts::UndoEntityInvisibilitySettings()
         {
             InvisibilitySettingArray[loop].pEntity->m_nFlags.bIsVisible = true;
             InvisibilitySettingArray[loop].pEntity->m_nFlags.bUsesCollision = true;
+#ifdef PLATFORM_3DS
+            if (InvisibilitySettingArray[loop].pEntity->GetIsTypeBuilding())
+                CPhysical::PortInvalidateBuildingCollCache();
+#endif
             InvisibilitySettingArray[loop].pEntity = NULL;
         }
     }
@@ -917,6 +921,10 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand)
                     pClosestObj->m_nFlags.bIsVisible = false;
                     CTheScripts::AddToInvisibilitySwapArray(pClosestObj, false);
                 }
+#ifdef PLATFORM_3DS
+                if (pClosestObj->GetIsTypeBuilding())
+                    CPhysical::PortInvalidateBuildingCollCache();
+#endif
             }
         }
         return 0;

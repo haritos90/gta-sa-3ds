@@ -34,6 +34,12 @@ struct Thread_tag *PortThreadCreateCore2Only(PortThread which, void (*entry)(voi
                                              PortWorkerStackWatermark *watermark);
 // Core the thread runs on, -1 before creation
 int PortThreadCore(PortThread which);
+// True when any port worker thread is actively running on New 3DS core 2.
+bool PortThreadsAnyOnCore2();
+// True when effective core policy restricts worker threads to Old 3DS cores.
+bool PortThreadsIsOldCoreMode();
+// Live Core 1 application CPU time limit percentage, or -1 if unavailable.
+int PortThreadsCore1SharePct();
 
 typedef void (*PortAudioMixerTickFn)(void *context);
 #ifdef __cplusplus
@@ -41,6 +47,8 @@ extern "C" {
 #endif
 // Register or clear the callback invoked on each mixer service wake.
 void PortAudioSetMixerTickCallback(PortAudioMixerTickFn callback, void *context);
+// Signal whether pending volume fades require periodic mixer ticks between blocks.
+void PortAudioSetMixerTickPending(int pending);
 #ifdef __cplusplus
 }
 #endif

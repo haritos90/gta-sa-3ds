@@ -3078,7 +3078,12 @@ bool CTaskSimpleCarDrive::ProcessPed(CPed *pPed)
     }
 
     CPedGroup *pPedGroup = CPedGroups::GetPedsGroup(pPed);
+#ifdef PLATFORM_3DS
+    if (m_pTargetVehicle->GetMatrix().GetUp().z < UPSIDEDOWN_CAR_MAX_UP_Z &&
+        CTheScripts::UpsideDownCars.IsCarUpsideDown(m_pTargetVehicle))
+#else
     if (CTheScripts::UpsideDownCars.IsCarUpsideDown(m_pTargetVehicle))
+#endif
     {
         if (pPed != FindPlayerPed() && FindPlayerPed()->m_nPedFlags.bInVehicle &&
             FindPlayerPed()->m_pMyVehicle == m_pTargetVehicle)
@@ -3222,8 +3227,13 @@ bool CTaskSimpleCarDrive::ProcessPed(CPed *pPed)
         }
     }
 
+#ifdef PLATFORM_3DS
+    CAnimBlendAssociation *pAnimSmoke =
+        pHoldingEntity ? RpAnimBlendClumpGetAssociation((RpClump *)pPed->m_pRwObject, ANIM_STD_CAR_SMOKING) : NULL;
+#else
     CAnimBlendAssociation *pAnimSmoke =
         RpAnimBlendClumpGetAssociation((RpClump *)pPed->m_pRwObject, ANIM_STD_CAR_SMOKING);
+#endif
     if (pAnimSmoke)
     {
         AbortIK(pPed);
@@ -3627,6 +3637,33 @@ void CTaskSimpleCarDrive::ProcessArmBopping(CPed *pPed, bool8 active, float dist
 
 void CTaskSimpleCarDrive::ProcessBopping(CPed *pPed, bool8 active)
 {
+#ifdef PLATFORM_3DS
+    if (pPed->m_pMyVehicle->pDriver == FindPlayerPed(0) || pPed->GetPedType() == PEDTYPE_COP ||
+        pPed->GetCharCreatedBy() == MISSION_CHAR ||
+        pPed->m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_CAR ||
+        pPed->m_pMyVehicle->GetVehicleType() == VEHICLE_TYPE_QUADBIKE)
+        return;
+
+    CVector camToPed = pPed->GetPosition() - TheCamera.GetPosition();
+    float distSqr = camToPed.MagnitudeSqr();
+    if (distSqr >= CAR_DRIVE_BOP_VISIBLE_RANGE_SQR && !IsBopping() && !m_isHeadBopActive && !m_isArmBopActive)
+        return;
+
+    if (pPed->GetPedIntelligence()->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP))
+        return;
+
+    if (IsBopping())
+        UpdateBopping();
+
+    ProcessHeadBopping(pPed, active, distSqr);
+    ProcessArmBopping(pPed, active, distSqr);
+
+    if (IsBopping())
+    {
+        if (!m_isHeadBopActive && !m_isArmBopActive)
+            StopBopping();
+    }
+#else
     if (pPed->m_pMyVehicle->pDriver == FindPlayerPed(0) || pPed->GetPedType() == PEDTYPE_COP ||
         pPed->GetPedIntelligence()->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP))
         return;
@@ -3653,6 +3690,7 @@ void CTaskSimpleCarDrive::ProcessBopping(CPed *pPed, bool8 active)
         if (!m_isHeadBopActive && !m_isArmBopActive)
             StopBopping();
     }
+#endif
 }
 
 CTaskComplexCarDrive::CTaskComplexCarDrive(CVehicle *pVehicle, const float fCruiseSpeed, const int iDesiredCarModel,
@@ -3795,7 +3833,12 @@ CTask *CTaskComplexCarDrive::CreateFirstSubTask(CPed *pPed)
         else
         {
             CUpsideDownCarCheck upsideDownCarChecker;
+#ifdef PLATFORM_3DS
+            if (m_pVehicle->GetMatrix().GetUp().z < UPSIDEDOWN_CAR_MAX_UP_Z &&
+                upsideDownCarChecker.IsCarUpsideDown(m_pVehicle))
+#else
             if (upsideDownCarChecker.IsCarUpsideDown(m_pVehicle))
+#endif
             {
                 if (m_bAsDriver)
                     pFirstSubTask = CreateSubTask(CTaskTypes::TASK_COMPLEX_ENTER_ANY_CAR_AS_DRIVER, pPed);

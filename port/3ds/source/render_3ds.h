@@ -118,6 +118,8 @@ struct PortWorldMesh {
 
 // A frame is open on a screen camera
 bool PortRenderWorldReady();
+// Update active projection depth bias from camera zShift without restarting the camera.
+void PortRenderUpdateCameraZShift(RwCamera *camera);
 // Configure transient ring capacity and query retained grass shader state:
 // - ring size, before the renderer opens
 // - grass program loaded
@@ -154,6 +156,8 @@ struct PortRenderPass {
     RwTexture *envTexture;
     // Camera-space normal, else second UV
     bool envNormal;
+    // Blend texture unit 2 equally with texture unit 0 before primary vertex modulation.
+    bool dualTex;
     // Transform rows of (x, y, z, 1), projected
     float envU[4];
     float envV[4];
@@ -205,6 +209,8 @@ void PortRenderLinearSnap(const char *label);
 void PortRenderSetCameraCopy(bool enabled);
 // Enable or disable promoting hot textures into VRAM, demoting resident entries when disabled.
 void PortRenderSetVramTexEnabled(bool enabled);
+// Switch world and environment-map mipmap filtering between trilinear and bilinear dynamically.
+void PortRenderSetMipFilter(bool bilinear);
 // Upgrade alpha-bearing decoded textures to RGBA8 inside scoped dictionary loads.
 void Port3dsPushHqAlphaTextures(bool enabled);
 // Configure renderer draw paths, command-list partitioning, and diagnostic comparison switches.
@@ -212,6 +218,10 @@ void PortRenderSetDirectDraws(bool enabled);
 void PortRenderSetWorldApart(bool apart);
 void PortRenderSetIm2DBuffer(bool enabled);
 void PortRenderSetCommandParts(bool enabled);
+#ifdef GTASA_3DS_TEST_HARNESS
+// Override mid-frame command splits explicitly (-1 = auto, 0 = off, 1 = on).
+void PortRenderOverrideCommandParts(int mode);
+#endif
 void PortRenderSetCommandChecksum(bool enabled);
 void PortRenderSetPartTail(bool enabled);
 #ifdef GTASA_3DS_TEST_HARNESS
@@ -333,6 +343,7 @@ enum PortFarAtomicResult {
 };
 
 // Far-pass direct atomic submission and cross-core lifetime drain helpers.
+bool PortRenderFarRecording();
 PortFarAtomicResult PortRenderSubmitFarAtomic(const PortFarAtomicRecord &record, bool cullBackface, RwUInt16 numMeshes,
                                               RwUInt32 numVertices, RwUInt32 totalIndices);
 void PortPipeGetFarInstanceView(const void *opaque, PortFarInstanceView *out);

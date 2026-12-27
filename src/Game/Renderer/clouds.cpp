@@ -25,6 +25,7 @@
 #ifdef PLATFORM_3DS
 #include "command_parts_3ds.h"
 #include "fx_fill_3ds.h"
+#include "vfx_settings_3ds.h"
 #endif
 
 // Direct3D 9's d3d9.h (the Windows SDK's) for the moon's alpha-only colour writes (D3DRS_COLORWRITEENABLE)
@@ -583,6 +584,10 @@ void CClouds::RenderSkyPolys()
 // what leaves Coors.x - Offset1.x shared by two vertices and the other three sums computed twice.
 void CClouds::RenderBottomFromHeight()
 {
+#ifdef PLATFORM_3DS
+    if (PortVfxSkyCutActive() && TheCamera.GetPosition().z < 120.0f)
+        return;
+#endif
     Int32 i, Alpha2;
     float OurWindShift, HeightDiff, Distance, VecToY, VecToX, CloudSize;
     CVector Offset1, Offset2, Coors;
@@ -1059,6 +1064,10 @@ float CClouds::VolumetricCloudsGetMaxDistance()
 // keeps cl from folding the two arms into lea / jne / lea, and the call is laid out once in each.
 void CClouds::VolumetricCloudsRender()
 {
+#ifdef PLATFORM_3DS
+    if (PortVfxSkyCutActive())
+        return;
+#endif
     if (CGame::currArea != AREA_MAIN_MAP || FindPlayerPed()->GetAreaCode() != AREA_MAIN_MAP)
         return;
 
@@ -1469,6 +1478,10 @@ void CClouds::MovingFog_Update()
 
 void CClouds::MovingFogRender()
 {
+#ifdef PLATFORM_3DS
+    if (PortVfxSkyCutActive())
+        return;
+#endif
     if (MovingFog_GetFXIntensity() == 0.0f)
         return;
 

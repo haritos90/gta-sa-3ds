@@ -148,45 +148,55 @@ inline bool PortIm2DExpandPrimitive(RwPrimitiveType type, const RwIm2DVertex *ve
     return false;
 }
 
-struct PortIm2DBufferVertex {
-    RwUInt32 position[4];
-    RwUInt32 color[4];
-    RwUInt32 texCoord[2];
-};
+// Native 28-byte RwIm2DVertex buffer layout sent straight to im2d.v.pica:
+// - attribute 0: float3 screen position at offset 0
+// - 4-byte padding nibble (0xC) skips rhw at offset 12
+// - attribute 1: ubyte4 BGRA color at offset 16 (shader swizzles .zyxw and scales by 1/255)
+// - attribute 2: float2 texture coordinates at offset 20
+const size_t PORT_IM2D_VERTEX_BYTES = 28u;
+const int PORT_IM2D_BUFFER_COMPONENTS = 4;
+const unsigned long long PORT_IM2D_BUFFER_PERMUTATION = 0x21C0ULL;
 
-// Quantize float32 bits to PICA200 float24 precision so buffered and immediate draws match:
-// - exponents outside f24 range map to signed zero or infinity like f32tof24
-inline RwUInt32 PortIm2DF24Bits(RwUInt32 bits)
+typedef char PortIm2DVertexSizeCheck[sizeof(RwIm2DVertex) == PORT_IM2D_VERTEX_BYTES ? 1 : -1] __attribute__((unused));
+typedef char PortIm2DVertexOffsetXCheck[offsetof(RwIm2DVertex, x) == 0 ? 1 : -1] __attribute__((unused));
+typedef char PortIm2DVertexOffsetYCheck[offsetof(RwIm2DVertex, y) == 4 ? 1 : -1] __attribute__((unused));
+typedef char PortIm2DVertexOffsetZCheck[offsetof(RwIm2DVertex, z) == 8 ? 1 : -1] __attribute__((unused));
+typedef char PortIm2DVertexOffsetRhwCheck[offsetof(RwIm2DVertex, rhw) == 12 ? 1 : -1] __attribute__((unused));
+typedef char PortIm2DVertexOffsetColorCheck[offsetof(RwIm2DVertex, emissiveColor) == 16 ? 1 : -1] __attribute__((unused));
+typedef char PortIm2DVertexOffsetUCheck[offsetof(RwIm2DVertex, u) == 20 ? 1 : -1] __attribute__((unused));
+typedef char PortIm2DVertexOffsetVCheck[offsetof(RwIm2DVertex, v) == 24 ? 1 : -1] __attribute__((unused));
+typedef char PortIm2DIndexSizeCheck[sizeof(RwImVertexIndex) == sizeof(RwUInt16) ? 1 : -1] __attribute__((unused));
+
+// Fill triangle-list indices equivalent to an unindexed fan of up to maxVertices vertices.
+inline void PortIm2DBuildFanIndices(RwUInt16 *out, RwInt32 maxVertices)
 {
-    const RwUInt32 exponent = (bits >> 23) & 0xff;
-    if (exponent - 64u < 127u)
-        return bits & 0xffffff80u;
-    return exponent < 64u ? bits & 0x80000000u : (bits & 0x80000000u) | 0x7f800000u;
+    if (!out || maxVertices < 3)
+        return;
+    const RwInt32 triangles = maxVertices - 2;
+    for (RwInt32 t = 0; t < triangles; t++) {
+        out[t * 3 + 0] = 0;
+        out[t * 3 + 1] = (RwUInt16)(t + 1);
+        out[t * 3 + 2] = (RwUInt16)(t + 2);
+    }
 }
 
-// Zero for an rhw that is subnormal or infinite in f24
-inline RwUInt32 PortIm2DRhwBits(RwUInt32 bits)
+// Fill triangle-list indices equivalent to an unindexed strip of up to maxVertices vertices.
+inline void PortIm2DBuildStripIndices(RwUInt16 *out, RwInt32 maxVertices)
 {
-    return ((bits >> 23) & 0xff) - 64u < 127u ? bits & 0xffffff80u : 0u;
-}
-
-// CHANNELS holds the f24 bits of 0/255 to 255/255.
-// The words stay in integer registers, as moves from the float unit stall this processor.
-inline void PortIm2DWriteVertex(PortIm2DBufferVertex *out, const RwIm2DVertex &input, const RwUInt32 *channels)
-{
-    RwUInt32 in[7];
-    memcpy(in, &input, sizeof(in));
-    const RwUInt32 color = in[4];
-    out->position[0] = PortIm2DF24Bits(in[0]);
-    out->position[1] = PortIm2DF24Bits(in[1]);
-    out->position[2] = PortIm2DF24Bits(in[2]);
-    out->position[3] = PortIm2DRhwBits(in[3]);
-    out->color[0] = channels[(color >> 16) & 0xff];
-    out->color[1] = channels[(color >> 8) & 0xff];
-    out->color[2] = channels[color & 0xff];
-    out->color[3] = channels[color >> 24];
-    out->texCoord[0] = PortIm2DF24Bits(in[5]);
-    out->texCoord[1] = PortIm2DF24Bits(in[6]);
+    if (!out || maxVertices < 3)
+        return;
+    const RwInt32 triangles = maxVertices - 2;
+    for (RwInt32 t = 0; t < triangles; t++) {
+        if ((t & 1) == 0) {
+            out[t * 3 + 0] = (RwUInt16)t;
+            out[t * 3 + 1] = (RwUInt16)(t + 1);
+            out[t * 3 + 2] = (RwUInt16)(t + 2);
+        } else {
+            out[t * 3 + 0] = (RwUInt16)(t + 1);
+            out[t * 3 + 1] = (RwUInt16)t;
+            out[t * 3 + 2] = (RwUInt16)(t + 2);
+        }
+    }
 }
 
 #endif

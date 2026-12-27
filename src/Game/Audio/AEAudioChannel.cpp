@@ -19,6 +19,10 @@
 // properties' sizes as sizeof
 
 int g_numSoundChannelsUsed;
+#ifdef PLATFORM_3DS
+static IDirectSoundBuffer *sLastVolumeBuffer[AE_NUM_PHYSICAL_CHANNELS];
+static LONG sLastVolumeHundredths[AE_NUM_PHYSICAL_CHANNELS];
+#endif
 
 // the values SetReverbAndDepth sets as FXSlot0's property 2 (the original's .data, 48 of them: 0 to 22 and 2, then 1
 // to 23 and 3)
@@ -51,10 +55,18 @@ CAEAudioChannel::CAEAudioChannel(IDirectSound *pDirectSound, UInt16 channelID, U
     m_bPaused = false;
     m_bLooping = false;
     m_bShouldStop = false;
+#ifdef PLATFORM_3DS
+    if (m_channelID < AE_NUM_PHYSICAL_CHANNELS)
+        sLastVolumeBuffer[m_channelID] = NULL;
+#endif
 }
 
 CAEAudioChannel::~CAEAudioChannel()
 {
+#ifdef PLATFORM_3DS
+    if (m_channelID < AE_NUM_PHYSICAL_CHANNELS)
+        sLastVolumeBuffer[m_channelID] = NULL;
+#endif
     if (m_pDirectSoundBuffer)
     {
 #ifdef PLATFORM_3DS
@@ -79,6 +91,15 @@ void CAEAudioChannel::SetVolume(float fVolume)
 {
     if (m_pDirectSoundBuffer)
     {
+#ifdef PLATFORM_3DS
+        const LONG newHundredths = (LONG)(fVolume * 100.0f);
+        if (m_channelID < AE_NUM_PHYSICAL_CHANNELS && sLastVolumeBuffer[m_channelID] == m_pDirectSoundBuffer &&
+            newHundredths == sLastVolumeHundredths[m_channelID] && newHundredths == (LONG)(m_fVol * 100.0f))
+        {
+            m_fVol = fVolume;
+            return;
+        }
+#endif
         if (IsBufferPlaying() && abs((int)(fVolume - m_fVol)) > 60.0f)
         {
             if (fVolume > m_fVol)
@@ -98,6 +119,13 @@ void CAEAudioChannel::SetVolume(float fVolume)
         }
 
         m_fVol = fVolume;
+#ifdef PLATFORM_3DS
+        if (m_channelID < AE_NUM_PHYSICAL_CHANNELS)
+        {
+            sLastVolumeBuffer[m_channelID] = m_pDirectSoundBuffer;
+            sLastVolumeHundredths[m_channelID] = newHundredths;
+        }
+#endif
     }
 }
 
@@ -152,6 +180,10 @@ void CAEAudioChannel::SetFrequencyScalingFactor(float fScalingFactor)
         {
             if (!AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer, AE_VOLUME_SILENT, -1, true))
                 m_pDirectSoundBuffer->Stop();
+#ifdef PLATFORM_3DS
+            if (m_channelID < AE_NUM_PHYSICAL_CHANNELS)
+                sLastVolumeBuffer[m_channelID] = NULL;
+#endif
         }
 
         m_bPaused = true;
@@ -179,6 +211,10 @@ void CAEAudioChannel::SetFrequencyScalingFactor(float fScalingFactor)
 
                 if (bFadeIn && !AESmoothFadeThread.RequestFade(m_pDirectSoundBuffer, m_fVol, -2, false))
                     m_pDirectSoundBuffer->SetVolume((LONG)(m_fVol * 100.0f));
+#ifdef PLATFORM_3DS
+                if (m_channelID < AE_NUM_PHYSICAL_CHANNELS)
+                    sLastVolumeBuffer[m_channelID] = NULL;
+#endif
             }
 
             m_bPaused = false;

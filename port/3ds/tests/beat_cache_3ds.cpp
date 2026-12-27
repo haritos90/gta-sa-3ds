@@ -66,6 +66,9 @@ Bool8 CAEBankLoader::Initialise() { return true; }
 float CAEBankLoader::GetSoundHeadroom(UInt16, Int16) { return 0.0f; }
 void CAEBankLoader::readAudioStreams() {}
 void CAEBankLoader::UpdateVirtualChannels(tVirtualChannelSettings *, Int16 *, Int16 *) {}
+void AEBankLoaderMarkVirtualChannelDirty(UInt16) {}
+void AEBankLoaderMarkAllVirtualChannelsDirty() {}
+bool AEBankLoaderTakeVirtualChannelChanges() { return false; }
 
 CAEMP3BankLoader::CAEMP3BankLoader() {}
 CAEMP3BankLoader::~CAEMP3BankLoader() {}

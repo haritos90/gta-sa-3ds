@@ -31,14 +31,73 @@ FxManager_c g_fxMan;
 FxManager_c::FxManager_c()
 {
     m_emitterParticles = NULL;
+    m_activeEmitterHead = NULL;
+    m_activeEmitterTail = NULL;
+    m_activeIterNext = NULL;
 }
 
 FxManager_c::~FxManager_c()
 {
 }
 
+// Track non-empty emitter blueprints so Update and Render skip idle blueprints.
+void FxManager_c::RegisterActiveEmitter(FxEmitterBP_c *emitter)
+{
+    if (!emitter || emitter->m_inActiveList)
+        return;
+
+    emitter->m_activePrev = NULL;
+    emitter->m_activeNext = m_activeEmitterHead;
+    if (m_activeEmitterHead)
+        m_activeEmitterHead->m_activePrev = emitter;
+    else
+        m_activeEmitterTail = emitter;
+    m_activeEmitterHead = emitter;
+    emitter->m_inActiveList = true;
+}
+
+void FxManager_c::UnregisterActiveEmitter(FxEmitterBP_c *emitter)
+{
+    if (!emitter || !emitter->m_inActiveList)
+        return;
+
+    if (m_activeIterNext == emitter)
+        m_activeIterNext = emitter->m_activeNext;
+
+    if (emitter->m_activePrev)
+        emitter->m_activePrev->m_activeNext = emitter->m_activeNext;
+    else
+        m_activeEmitterHead = emitter->m_activeNext;
+
+    if (emitter->m_activeNext)
+        emitter->m_activeNext->m_activePrev = emitter->m_activePrev;
+    else
+        m_activeEmitterTail = emitter->m_activePrev;
+
+    emitter->m_activePrev = NULL;
+    emitter->m_activeNext = NULL;
+    emitter->m_inActiveList = false;
+}
+
+void FxManager_c::ClearActiveEmitters()
+{
+    FxEmitterBP_c *emitter = m_activeEmitterHead;
+    while (emitter)
+    {
+        FxEmitterBP_c *next = emitter->m_activeNext;
+        emitter->m_activePrev = NULL;
+        emitter->m_activeNext = NULL;
+        emitter->m_inActiveList = false;
+        emitter = next;
+    }
+    m_activeEmitterHead = NULL;
+    m_activeEmitterTail = NULL;
+    m_activeIterNext = NULL;
+}
+
 bool8 FxManager_c::Init()
 {
+    ClearActiveEmitters();
     m_fxMemPool.Init();
 
     m_currTempMatrix = 0;
@@ -57,6 +116,7 @@ bool8 FxManager_c::Init()
 void FxManager_c::Exit()
 {
     DestroyAllFxSystems();
+    ClearActiveEmitters();
 
     m_fxSystemBPList.RemoveAll();
 
@@ -120,11 +180,12 @@ void FxManager_c::Update(RwCamera *camPtr, float deltaTime)
 {
     CalcFrustumInfo(camPtr);
 
-    FxSystemBP_c *fxSysBPPtr;
-
-    for (fxSysBPPtr = (FxSystemBP_c *)m_fxSystemBPList.GetHead(); fxSysBPPtr;
-         fxSysBPPtr = (FxSystemBP_c *)m_fxSystemBPList.GetNext(fxSysBPPtr))
-        fxSysBPPtr->Update(deltaTime);
+    for (FxEmitterBP_c *emitter = m_activeEmitterHead; emitter; emitter = m_activeIterNext)
+    {
+        m_activeIterNext = emitter->m_activeNext;
+        emitter->Update(deltaTime);
+    }
+    m_activeIterNext = NULL;
 
 #if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
     unsigned systems = 0;
@@ -161,12 +222,20 @@ void FxManager_c::Render(RwCamera *camPtr, bool8 doHeatHaze)
     else
         PortFxHeatHazeBegin();
 #endif
+    m_foundHeatHazeInfo = false;
+
+    if (!m_activeEmitterHead)
+    {
+        RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+        RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
+        RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+        return;
+    }
+
     float brightness = 1.0f;
 
     brightness = 1.0f - cbrGetDayNightBalanceParam();
     brightness = brightness * 0.6f + 0.4f;
-
-    m_foundHeatHazeInfo = false;
 
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
@@ -175,11 +244,12 @@ void FxManager_c::Render(RwCamera *camPtr, bool8 doHeatHaze)
 
     FxQuadBatchBegin();
 
-    FxSystemBP_c *fxSysBPPtr;
-
-    for (fxSysBPPtr = (FxSystemBP_c *)m_fxSystemBPList.GetHead(); fxSysBPPtr;
-         fxSysBPPtr = (FxSystemBP_c *)m_fxSystemBPList.GetNext(fxSysBPPtr))
-        fxSysBPPtr->Render(camPtr, brightness, doHeatHaze);
+    for (FxEmitterBP_c *emitter = m_activeEmitterHead; emitter; emitter = m_activeIterNext)
+    {
+        m_activeIterNext = emitter->m_activeNext;
+        emitter->Render(camPtr, 0, brightness, doHeatHaze);
+    }
+    m_activeIterNext = NULL;
 
     FxQuadBatchEnd();
 
@@ -190,6 +260,7 @@ void FxManager_c::Render(RwCamera *camPtr, bool8 doHeatHaze)
 void FxManager_c::UnloadFxProject()
 {
     DestroyAllFxSystems();
+    ClearActiveEmitters();
 
     m_fxSystemBPList.RemoveAll();
 
@@ -305,20 +376,23 @@ void FxManager_c::DestroyFxSystem(FxSystem_c *fxSysPtr)
 {
     for (int32 i = 0; i < fxSysPtr->m_bpPtr->m_numFxPrimBPs; i++)
     {
-        FxEmitterPrt_c *prtPtr = (FxEmitterPrt_c *)fxSysPtr->m_bpPtr->m_fxPrimBPPtrs[i]->m_particleList.GetHead();
+        FxPrimBP_c *primBP = fxSysPtr->m_bpPtr->m_fxPrimBPPtrs[i];
+        FxEmitterPrt_c *prtPtr = (FxEmitterPrt_c *)primBP->m_particleList.GetHead();
         while (prtPtr)
         {
-            FxEmitterPrt_c *nextPtr =
-                (FxEmitterPrt_c *)fxSysPtr->m_bpPtr->m_fxPrimBPPtrs[i]->m_particleList.GetNext(prtPtr);
+            FxEmitterPrt_c *nextPtr = (FxEmitterPrt_c *)primBP->m_particleList.GetNext(prtPtr);
 
             if (prtPtr->m_fxSysPtr == fxSysPtr)
             {
-                fxSysPtr->m_bpPtr->m_fxPrimBPPtrs[i]->m_particleList.RemoveItem(prtPtr);
+                primBP->m_particleList.RemoveItem(prtPtr);
                 g_fxMan.ReturnParticle(prtPtr);
             }
 
             prtPtr = nextPtr;
         }
+
+        if (primBP->m_type == FX_PRIM_EMITTER && primBP->m_particleList.GetNumItems() == 0)
+            UnregisterActiveEmitter((FxEmitterBP_c *)primBP);
     }
 
     m_fxSystemList.RemoveItem(fxSysPtr);

@@ -16,6 +16,17 @@ const char *const vfxNames[PORT_VFX_COUNT] = {
 };
 
 int top2dMode = PORT_TOP_2D_NORMAL;
+bool oldModelLimits = false;
+int skyCutOverride = -1;
+bool bilinearMip = false;
+int shadowAtlasOverride = -1;
+
+bool AllEffectsOff()
+{
+    return !vfxEnabled[PORT_VFX_BLOOM] && !vfxEnabled[PORT_VFX_REALTIME_SHADOW] &&
+           !vfxEnabled[PORT_VFX_FRAG_LIGHTING] && !vfxEnabled[PORT_VFX_MATFX_ENV] &&
+           !vfxEnabled[PORT_VFX_SHADOWS];
+}
 
 }  // namespace
 
@@ -50,6 +61,36 @@ void PortVfxSetPs2Lighting(bool enabled) { vfxEnabled[PORT_VFX_PS2_LIGHTING] = e
 
 int PortVfxGetTop2DMode() { return top2dMode; }
 void PortVfxSetTop2DMode(int mode) { top2dMode = PortTop2DSanitizeMode(mode); }
+
+void PortVfxSetOldModelLimits(bool active) { oldModelLimits = active; }
+bool PortVfxGetOldModelLimits() { return oldModelLimits; }
+
+void PortVfxSetSkyCutOverride(int mode) { skyCutOverride = mode < 0 ? -1 : (mode != 0 ? 1 : 0); }
+int PortVfxGetSkyCutOverride() { return skyCutOverride; }
+
+bool PortVfxSkyCutActive() { return skyCutOverride >= 0 ? skyCutOverride != 0 : oldModelLimits; }
+
+bool PortVfxRenderPointLightFog() { return !AllEffectsOff() && !PortVfxSkyCutActive(); }
+
+bool PortVfxGetBilinearMip() { return bilinearMip; }
+void PortVfxSetBilinearMip(bool bilinear) { bilinearMip = bilinear; }
+
+void PortVfxSetShadowAtlasOverride(int mode) { shadowAtlasOverride = mode < 0 ? -1 : (mode != 0 ? 1 : 0); }
+int PortVfxGetShadowAtlasOverride() { return shadowAtlasOverride; }
+
+bool PortVfxUseShadowAtlas()
+{
+    if (!vfxEnabled[PORT_VFX_SHADOWS])
+        return false;
+    if (shadowAtlasOverride >= 0)
+        return shadowAtlasOverride != 0;
+    return vfxEnabled[PORT_VFX_STENCIL_SHADOWS];
+}
+
+bool PortVfxUseLegacyStencilShadows()
+{
+    return PortVfxGetStencilShadows() && !PortVfxUseShadowAtlas();
+}
 
 bool PortVfxGetById(int id)
 {

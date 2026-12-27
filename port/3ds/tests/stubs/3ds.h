@@ -139,7 +139,10 @@ extern "C" ptrdiff_t utf16_to_utf8(u8 *out, const u16 *in, size_t len);
 extern "C" void aptSetHomeAllowed(bool allowed);
 extern "C" void aptSetSleepAllowed(bool allowed);
 #define CUR_THREAD_HANDLE 0xFFFF8000
+#define CUR_PROCESS_HANDLE 0xFFFF8001
 extern "C" Result svcGetThreadPriority(s32 *out, Handle handle);
+extern "C" Result svcFlushProcessDataCache(Handle process, u32 addr, u32 size);
+extern "C" bool envIsHomebrew(void);
 // NDSP audio output and linear buffer stubs for host tests
 #define NDSP_SAMPLE_RATE 32728
 enum {

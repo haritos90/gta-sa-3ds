@@ -48,6 +48,7 @@ static_assert(sizeof(BreakInfo_tSerialize) == 0x34, "the breakable plugin's head
 
 BreakManager_c g_breakMan;
 RwInt32 g_BreakablePlugin;
+static int32 s_numActiveBreakObjects[2] = {0, 0};
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's BreakObject.cpp has 39 of their 39 values as literals too, and no name
@@ -502,6 +503,13 @@ void BreakObject_c::SetBreakInfo(BreakInfo_t *pInfo, int32 breakStyle)
 
 void BreakObject_c::Exit()
 {
+    if (m_active)
+    {
+        const int32 bucket = m_drawLast ? 1 : 0;
+        if (s_numActiveBreakObjects[bucket] > 0)
+            s_numActiveBreakObjects[bucket]--;
+    }
+
     if (m_groups)
     {
         for (int32 j = 0; j < m_numGroups; j++)
@@ -519,6 +527,7 @@ void BreakObject_c::Exit()
         }
 
         delete[] m_groups;
+        m_groups = NULL;
     }
 
     m_active = false;
@@ -813,6 +822,8 @@ BreakManager_c::~BreakManager_c()
 
 bool8 BreakManager_c::Init()
 {
+    s_numActiveBreakObjects[0] = 0;
+    s_numActiveBreakObjects[1] = 0;
     return true;
 }
 
@@ -822,6 +833,9 @@ void BreakManager_c::Exit()
 
 void BreakManager_c::Update(float timeStep)
 {
+    if (s_numActiveBreakObjects[0] <= 0 && s_numActiveBreakObjects[1] <= 0)
+        return;
+
     for (int32 i = 0; i < MAX_BREAK_OBJECTS; i++)
     {
         if (m_breakObjects[i].m_active)
@@ -833,6 +847,9 @@ void BreakManager_c::Update(float timeStep)
 
 void BreakManager_c::Render(bool8 renderAlphas)
 {
+    if (s_numActiveBreakObjects[renderAlphas ? 1 : 0] <= 0)
+        return;
+
     int32 firstObj = -1;
     for (int32 i = 0; i < MAX_BREAK_OBJECTS; i++)
     {
@@ -883,6 +900,9 @@ BreakObject_c *BreakManager_c::GetFirstFreeSlot()
 
 void BreakManager_c::ResetAll()
 {
+    if (s_numActiveBreakObjects[0] <= 0 && s_numActiveBreakObjects[1] <= 0)
+        return;
+
     for (int32 i = 0; i < MAX_BREAK_OBJECTS; i++)
     {
         if (m_breakObjects[i].m_active)
@@ -890,6 +910,8 @@ void BreakManager_c::ResetAll()
             m_breakObjects[i].Exit();
         }
     }
+    s_numActiveBreakObjects[0] = 0;
+    s_numActiveBreakObjects[1] = 0;
 }
 
 bool8 BreakObject_c::Init(CObject *pObj, RwV3d *vel, float error, int32 breakStyle)
@@ -913,11 +935,12 @@ bool8 BreakObject_c::Init(CObject *pObj, RwV3d *vel, float error, int32 breakSty
         SetGroupData(objMat, vel, error);
 
         m_smashed = breakStyle;
-        m_active = true;
-
         m_age = 0;
         m_produceSparks = pObj->m_pObjectInfo->m_produceSparks;
         m_drawLast = pObj->m_nFlags.bDrawLast;
+        if (!m_active)
+            s_numActiveBreakObjects[m_drawLast ? 1 : 0]++;
+        m_active = true;
 
         CColPoint testColPoint;
         CEntity *testEntity;

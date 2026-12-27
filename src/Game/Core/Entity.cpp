@@ -43,6 +43,9 @@ inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce)
 #include "../Renderer/Coronas.h"
 #include "../Renderer/CustomRoadsignMgr.h"
 #include "../Renderer/Shadows.h"
+#ifdef PLATFORM_3DS
+#include "ped_split_3ds.h"
+#endif
 #include "../Renderer/Streaming.h"
 #include "../Renderer/fluff.h"
 #include "../Renderer/pointlights.h"
@@ -74,6 +77,7 @@ inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce)
 #include "Dummy.h"
 #include "ModelIds.h"
 #ifdef PLATFORM_3DS
+#include "Renderer.h"
 #include "memory_3ds.h"
 #include "visibility_3ds.h"
 #include "repeatable_3ds.h"
@@ -169,6 +173,10 @@ CEntity::~CEntity()
     unsigned idx = PortBuildingBoundIndex(this);
     if (gPortBuildingBoundCache[idx].entity == this)
         gPortBuildingBoundCache[idx].entity = NULL;
+    if (GetIsTypeBuilding() || GetIsTypeDummy())
+        gPortVisWorldGen++;
+    if (numLodChildrenRendered > 0)
+        CRenderer::PortNotifyLodChildDestroyed(this, numLodChildrenRendered);
 #endif
     if (m_pLod)
         m_pLod->RemoveLodChild();
@@ -518,6 +526,10 @@ void CEntity::CreateRwObject()
 
         if (!CCustomBuildingRenderer::IsCBPCPipelineAttached(pAtomic))
             m_nFlags.bLightObject = true;
+#ifdef PLATFORM_3DS
+        if (GetIsTypeBuilding() || GetIsTypeDummy())
+            gPortVisWorldGen++;
+#endif
     }
 }
 
@@ -560,6 +572,10 @@ void CEntity::AttachToRwObject(RwObject *pObj, bool bUpdateMatrix)
         m_pLastRenderedLink = CStreaming::AddEntity(this);
 
         CreateEffects();
+#ifdef PLATFORM_3DS
+        if (GetIsTypeBuilding() || GetIsTypeDummy())
+            gPortVisWorldGen++;
+#endif
     }
 }
 
@@ -578,6 +594,10 @@ void CEntity::DetachFromRwObject()
             CWorld::GetMovingEntityPtrList().Remove(this);
 
         DestroyEffects();
+#ifdef PLATFORM_3DS
+        if (GetIsTypeBuilding() || GetIsTypeDummy())
+            gPortVisWorldGen++;
+#endif
     }
     m_pRwObject = NULL;
 }
@@ -630,6 +650,10 @@ void CEntity::DeleteRwObject()
         DestroyEffects();
 
         RemoveEscalatorsForEntity();
+#ifdef PLATFORM_3DS
+        if (GetIsTypeBuilding() || GetIsTypeDummy())
+            gPortVisWorldGen++;
+#endif
     }
 }
 
@@ -672,22 +696,10 @@ void CEntity::GetBoundCentre(CVector &centre) const
 
 #ifdef PLATFORM_3DS
 // Cache the current entity's bounding sphere while entities stay stationary inside ConstructRenderList.
-static bool gSphereKept;
-static const CEntity *gSphereEntity;
-static CVector gSphereCentre;
-static float gSphereRadius;
-
-void CEntity::PortDecisionBegin()
-{
-    gSphereKept = true;
-    gSphereEntity = NULL;
-}
-
-void CEntity::PortDecisionEnd()
-{
-    gSphereKept = false;
-    gSphereEntity = NULL;
-}
+bool gPortSphereKept;
+const CEntity *gPortSphereEntity;
+CVector gPortSphereCentre;
+float gPortSphereRadius;
 
 __attribute__((noinline)) void CEntity::PortFillBuildingBound(PortBuildingBound &slot) const
 {
@@ -751,19 +763,18 @@ void CEntity::PortFetchBoundSphere(CVector &centre, float &radius) const
 
 void CEntity::PortGetBoundSphere(CVector &centre, float &radius) const
 {
-    if (gSphereEntity == this)
+    if (gPortSphereEntity == this)
     {
-        centre = gSphereCentre;
-        radius = gSphereRadius;
+        centre = gPortSphereCentre;
+        radius = gPortSphereRadius;
         return;
     }
-    GetBoundCentre(centre);
-    radius = GetBoundRadius();
-    if (gSphereKept)
+    PortFetchBoundSphere(centre, radius);
+    if (gPortSphereKept)
     {
-        gSphereEntity = this;
-        gSphereCentre = centre;
-        gSphereRadius = radius;
+        gPortSphereEntity = this;
+        gPortSphereCentre = centre;
+        gPortSphereRadius = radius;
     }
 }
 #endif
@@ -924,7 +935,13 @@ void CEntity::PreRender()
         float nearest = CObject::fDistToNearestTree;
         if (distSq < nearest * nearest)
             CObject::fDistToNearestTree = CMaths::Sqrt(distSq);
+#ifdef PLATFORM_3DS
+        // Skip subtle tree wind sway beyond 45 m to save trig and frame updates.
+        if (distSq < 45.0f * 45.0f)
+            ModifyMatrixForTreeInWind();
+#else
         ModifyMatrixForTreeInWind();
+#endif
     }
 
     switch (GetType())
@@ -1464,6 +1481,9 @@ void CEntity::Add(const CRect &unclippedRect)
             {
                 CPtrListSingleLink &list = CWorld::GetLodPtrList(x, y);
                 list.Add(this);
+#ifdef PLATFORM_3DS
+                CRenderer::PortInvalidateLodSector(x, y);
+#endif
             }
         }
     }
@@ -1486,6 +1506,11 @@ void CEntity::Add(const CRect &unclippedRect)
                 case ENTITY_TYPE_BUILDING:
                     pList2 = &CWorld::GetSector(x, y).GetOverlapBuildingPtrList();
                     pList2->Add(this);
+#ifdef PLATFORM_3DS
+                    CRenderer::PortInvalidateNearSector(x, y);
+                    CPhysical::PortInvalidateBuildingCollSector(x, y);
+                    PortAttractorSectorInvalidate(x, y);
+#endif
                     continue;
                 case ENTITY_TYPE_VEHICLE:
                     pList = &CWorld::GetRepeatSector(x, y).GetOverlapVehiclePtrList();
@@ -1498,6 +1523,9 @@ void CEntity::Add(const CRect &unclippedRect)
                     break;
                 case ENTITY_TYPE_DUMMY:
                     pList = &CWorld::GetSector(x, y).GetOverlapDummyPtrList();
+#ifdef PLATFORM_3DS
+                    CRenderer::PortInvalidateDummySector(x, y);
+#endif
                     break;
                 }
 
@@ -1534,6 +1562,9 @@ void CEntity::Remove()
             {
                 CPtrListSingleLink &list = CWorld::GetLodPtrList(x, y);
                 list.Remove(this);
+#ifdef PLATFORM_3DS
+                CRenderer::PortInvalidateLodSector(x, y);
+#endif
             }
         }
     }
@@ -1556,6 +1587,11 @@ void CEntity::Remove()
                 case ENTITY_TYPE_BUILDING:
                     pList2 = &CWorld::GetSector(x, y).GetOverlapBuildingPtrList();
                     pList2->Remove(this);
+#ifdef PLATFORM_3DS
+                    CRenderer::PortInvalidateNearSector(x, y);
+                    CPhysical::PortInvalidateBuildingCollSector(x, y);
+                    PortAttractorSectorInvalidate(x, y);
+#endif
                     continue;
                 case ENTITY_TYPE_VEHICLE:
                     pList = &CWorld::GetRepeatSector(x, y).GetOverlapVehiclePtrList();
@@ -1568,6 +1604,9 @@ void CEntity::Remove()
                     break;
                 case ENTITY_TYPE_DUMMY:
                     pList = &CWorld::GetSector(x, y).GetOverlapDummyPtrList();
+#ifdef PLATFORM_3DS
+                    CRenderer::PortInvalidateDummySector(x, y);
+#endif
                     break;
                 }
 
@@ -1621,12 +1660,18 @@ void CEntity::ModifyMatrixForTreeInWind()
 
         if (CWeather::Wind < 0.5f)
         {
+#ifdef PLATFORM_3DS
+            const float sway = CMaths::SinTabel(((CTimer::GetTimeInMilliseconds() + ENTITY_KEY(this)) & 4095) *
+                                                (6.28f / 4096.0f));
+            pRwMatrix->at.x = sway * ((CWeather::Wind < 0.2f) ? 0.005f : 0.008f);
+#else
             if (CWeather::Wind < 0.2f)
                 pRwMatrix->at.x =
                     CMaths::Sin(((CTimer::GetTimeInMilliseconds() + ENTITY_KEY(this)) & 4095) * (6.28f / 4096.0f)) * 0.005f;
             else
                 pRwMatrix->at.x =
                     CMaths::Sin(((CTimer::GetTimeInMilliseconds() + ENTITY_KEY(this)) & 4095) * (6.28f / 4096.0f)) * 0.008f;
+#endif
         }
         else
         {

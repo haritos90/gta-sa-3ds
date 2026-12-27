@@ -454,6 +454,36 @@ void FullCardInRewrite()
     CheckAllCached();
 }
 
+void AlphaOverrideStack()
+{
+    int geomA = 1, geomB = 2;
+    const uint8_t saved[] = {255, 180};
+    CHECK(!PortGeoCacheHasAlphaOverride(&geomA));
+    CHECK(PortGeoCacheAlphaOverride(&geomA) == -1);
+
+    // Unmutated fade override reports fade alpha while preserving original geometry flags and alphas.
+    PortGeoCachePushFadeAlpha(&geomA, 0x123u, 96);
+    CHECK(PortGeoCacheHasAlphaOverride(&geomA));
+    CHECK(!PortGeoCacheHasAlphaOverride(&geomB));
+    CHECK(PortGeoCacheAlphaOverride(&geomA) == 96);
+    CHECK(PortGeoCacheEffectiveGeometryFlags(&geomA, 0x999u) == 0x123u);
+    CHECK(PortGeoCacheEffectiveMaterialAlpha(&geomA, 0, 210) == 210);
+
+    // Nested material-mutating override returns -1 for fade alpha and restores saved material alphas.
+    PortGeoCachePushAlphaOverride(&geomB, 0x456u, saved, 2);
+    CHECK(PortGeoCacheHasAlphaOverride(&geomB));
+    CHECK(PortGeoCacheAlphaOverride(&geomB) == -1);
+    CHECK(PortGeoCacheEffectiveGeometryFlags(&geomB, 0x999u) == 0x456u);
+    CHECK(PortGeoCacheEffectiveMaterialAlpha(&geomB, 1, 40) == 180);
+    PortGeoCachePopAlphaOverride();
+
+    // Outer unmutated fade override remains active after popping the inner entry.
+    CHECK(PortGeoCacheAlphaOverride(&geomA) == 96);
+    PortGeoCachePopAlphaOverride();
+    CHECK(!PortGeoCacheHasAlphaOverride(&geomA));
+    CHECK(PortGeoCacheAlphaOverride(&geomA) == -1);
+}
+
 }  // namespace
 
 void PortCdStreamRegisterDelegate(const char *, PortCdStreamDelegateReadFn) {}
@@ -488,6 +518,7 @@ int main(int argc, char **argv)
     FileCutShort();
     PowerCutInRewrite();
     FullCardInRewrite();
+    AlphaOverrideStack();
     if (failures) {
         printf("%d checks failed\n", failures);
         return 1;

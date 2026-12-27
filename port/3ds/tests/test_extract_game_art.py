@@ -596,6 +596,10 @@ class PackagingMetadataTests(unittest.TestCase):
         self.assertNotIn("-micro ${GTASA_CIA_MICRO}", cmake_text)
         self.assertIn("-DGTASA_3DS_CUSTOM_BRANDING=${GTASA_3DS_CUSTOM_BRANDING_VAL}", cmake_text)
 
+        # Extended memory modes: 80MB Mode 3 on Old 3DS and 124MB on New 3DS.
+        self.assertIn("SystemMode: 80MB\n", rsf_text)
+        self.assertIn("SystemModeExt: 124MB\n", rsf_text)
+
         # Verify the finished package receives the version that makerom shortens.
         self.assertIn("tools/cia-version.py", cmake_text)
 

@@ -17,6 +17,8 @@ void PortBottomUiResetForMenu();
 // Call after a death or an arrest has moved the player.
 void PortBottomUiFollowPlayer();
 void PortBottomUiMarkDirty(void);
+void PortBottomUiSetMovingMapRateHz(int hz);
+int PortBottomUiGetMovingMapRateHz();
 
 bool PortHudShouldHideTopRadar();
 bool PortHudShouldHideTopStats();

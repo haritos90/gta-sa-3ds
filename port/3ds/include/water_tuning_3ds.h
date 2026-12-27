@@ -1,6 +1,9 @@
 #ifndef GTASA_3DS_WATER_TUNING_H
 #define GTASA_3DS_WATER_TUNING_H
 
+#include <math.h>
+#include <stdint.h>
+
 // Handheld high-detail water radius is an even multiple of the 2m grid stride.
 const int PORT_3DS_DETAILED_WATER_DIST = 24;
 
@@ -19,6 +22,28 @@ inline int Port3dsWaterSingleLayerAlpha(float timeCycleWaterAlpha)
 inline bool Port3dsWaterDrawsExteriorOcean(int currArea, int mainMapArea)
 {
     return currArea == mainMapArea;
+}
+
+// Compute fractional second-layer UV offset for camera-relative water vertex positions.
+inline void Port3dsWaterSecondLayerUvOffset(float camX, float camY, float secondScale, float shiftSecondU,
+                                            float shiftSecondV, float *outU, float *outV)
+{
+    const float rawU = camX * secondScale + shiftSecondU;
+    const float rawV = camY * secondScale + shiftSecondV;
+    *outU = rawU - floorf(rawU);
+    *outV = rawV - floorf(rawV);
+}
+
+// Equal-weight TEV constant blending primary and secondary water ripple layers in one pass.
+inline uint32_t Port3dsWaterDualLayerBlendConst()
+{
+    return 0x80808080u;
+}
+
+// Skip the water sun-reflection strip on inland frames with no visible water.
+inline bool Port3dsWaterShouldRenderSunReflection(bool hasVisibleWater)
+{
+    return hasVisibleWater;
 }
 
 #endif

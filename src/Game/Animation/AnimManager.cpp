@@ -66,7 +66,11 @@ void CAnimManager::UncompressAnimation(CAnimBlendHierarchy *pAnim)
     if (pAnim->IsUncompressed())
     {
         pLink = pAnim->GetLinkPtr();
+#ifdef PLATFORM_3DS
+        if (pLink && pLink->GetPrevious() != ms_animCache.GetFirst())
+#else
         if (pLink)
+#endif
         {
             pLink->Remove();
             ms_animCache.GetFirst()->Insert(pLink);

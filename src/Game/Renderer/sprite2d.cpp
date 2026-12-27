@@ -281,6 +281,79 @@ void CSprite2d::DrawBarChart(float x, float y, uint16 w, uint8 h, float value, i
     if (value < 0.0f)
         value = 0.0f;
 
+#ifdef PLATFORM_3DS
+    {
+        static RwImVertexIndex kBarIndices[7 * 6] = {
+            0,  1,  2,  0,  2,  3,  4,  5,  6,  4,  6,  7,  8,  9,  10, 8,  10, 11, 12, 13, 14,
+            12, 14, 15, 16, 17, 18, 16, 18, 19, 20, 21, 22, 20, 22, 23, 24, 25, 26, 24, 26, 27};
+        RwIm2DVertex verts[7 * 4];
+        int32 numVerts = 0;
+        const float z = NearScreenZ;
+        const float rhw = RecipNearClip;
+        const float barEnd = CMaths::Min(BAR_END, x + w);
+
+        struct BarRectItem
+        {
+            float left, bottom, right, top;
+            CRGBA rgba;
+            void Set(float l, float b, float r, float t, const CRGBA &col)
+            {
+                left = l;
+                bottom = b;
+                right = r;
+                top = t;
+                rgba = col;
+            }
+        };
+        BarRectItem items[7];
+        int32 count = 0;
+        items[count++].Set(x, y, barEnd, y + h, c);
+        items[count++].Set(barEnd, y, x + w, y + h,
+                           CRGBA((uint8)(c.red * 0.5f), (uint8)(c.green * 0.5f), (uint8)(c.blue * 0.5f), c.alpha));
+        if (increase)
+            items[count++].Set(CMaths::Max(barEnd - increase, x - 1.0f), y, barEnd, y + h,
+                               CRGBA(c2.red, c2.green, c2.blue, c.alpha));
+        if (border)
+        {
+            const CRGBA black(0, 0, 0, c.alpha);
+            items[count++].Set(x, y, x + w, y + BORDER_HEIGHT, black);
+            items[count++].Set(x, y + h, x + w, y + h - BORDER_HEIGHT, black);
+            items[count++].Set(x, y, x + BORDER_WIDTH, y + h, black);
+            items[count++].Set(x + w, y, x + w - BORDER_WIDTH, y + h, black);
+        }
+
+        for (int32 i = 0; i < count; i++)
+        {
+            const float sx0 = ScreenX(items[i].left);
+            const float sx1 = ScreenX(items[i].right);
+            const float sy0 = ScreenY(items[i].bottom);
+            const float sy1 = ScreenY(items[i].top);
+            const CRGBA &col = items[i].rgba;
+            RwIm2DVertex *v = &verts[numVerts];
+            RwIm2DVertexSetScreenX(&v[0], sx0);
+            RwIm2DVertexSetScreenY(&v[0], sy0);
+            RwIm2DVertexSetScreenZ(&v[0], z);
+            RwIm2DVertexSetRecipCameraZ(&v[0], rhw);
+            RwIm2DVertexSetU(&v[0], 0.0009765625f, rhw);
+            RwIm2DVertexSetV(&v[0], 0.0009765625f, rhw);
+            RwIm2DVertexSetIntRGBA(&v[0], col.red, col.green, col.blue, col.alpha);
+            v[1] = v[0];
+            RwIm2DVertexSetScreenX(&v[1], sx1);
+            RwIm2DVertexSetU(&v[1], 1.0009765625f, rhw);
+            v[2] = v[1];
+            RwIm2DVertexSetScreenY(&v[2], sy1);
+            RwIm2DVertexSetV(&v[2], 1.0009765625f, rhw);
+            v[3] = v[0];
+            RwIm2DVertexSetScreenY(&v[3], sy1);
+            RwIm2DVertexSetV(&v[3], 1.0009765625f, rhw);
+            numVerts += 4;
+        }
+
+        RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)(c.alpha == 255 ? FALSE : TRUE));
+        RwIm2DRenderIndexedPrimitive_BUGFIX(rwPRIMTYPETRILIST, verts, numVerts, kBarIndices, count * 6);
+        RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+    }
+#else
     DrawRect(CRect(x, y, CMaths::Min(BAR_END, x + w), y + h), c);
     DrawRect(CRect(CMaths::Min(BAR_END, x + w), y, x + w, y + h),
              CRGBA(c.red * 0.5f, c.green * 0.5f, c.blue * 0.5f, c.alpha));
@@ -299,6 +372,7 @@ void CSprite2d::DrawBarChart(float x, float y, uint16 w, uint8 h, float value, i
         DrawRect(CRect(x, y, x + BORDER_WIDTH, y + h), CRGBA(0, 0, 0, c.alpha));
         DrawRect(CRect(x + w, y, x + w - BORDER_WIDTH, y + h), CRGBA(0, 0, 0, c.alpha));
     }
+#endif
 
     if (legend)
     {

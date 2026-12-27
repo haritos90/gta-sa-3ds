@@ -54,6 +54,28 @@ void PortVfxSetPs2Lighting(bool enabled);
 int PortVfxGetTop2DMode();
 void PortVfxSetTop2DMode(int mode);
 
+// Determine whether a vehicle atomic may run specular highlighting.
+static inline bool PortVehicleAllowSpecMap(bool lighting, bool matfxEnv, bool stereoActive, bool scorched,
+                                           bool noExtraPasses)
+{
+    return lighting && matfxEnv && !stereoActive && !scorched && !noExtraPasses;
+}
+
+// Track active Old 3DS limits and optional overrides for sky/fog cuts and mip filtering.
+void PortVfxSetOldModelLimits(bool active);
+bool PortVfxGetOldModelLimits();
+void PortVfxSetSkyCutOverride(int mode);
+int PortVfxGetSkyCutOverride();
+bool PortVfxSkyCutActive();
+bool PortVfxRenderPointLightFog();
+bool PortVfxGetBilinearMip();
+void PortVfxSetBilinearMip(bool bilinear);
+// Override multi-caster shadow atlas mode (-1 = follow stencil toggle, 0 = off, 1 = on).
+void PortVfxSetShadowAtlasOverride(int mode);
+int PortVfxGetShadowAtlasOverride();
+bool PortVfxUseShadowAtlas();
+bool PortVfxUseLegacyStencilShadows();
+
 bool PortVfxGetById(int id);
 void PortVfxSetById(int id, bool enabled);
 const char *PortVfxName(int id);

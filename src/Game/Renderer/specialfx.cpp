@@ -4,6 +4,7 @@
 #include "font.h"
 #include "sprite2d.h"
 #include "Shadows.h"
+#include "../Control/replay.h"
 #include "../Core/Timer.h"
 #include "../Core/Debug.h"
 #include "../Maths/Rect.h"
@@ -106,6 +107,15 @@ static RwIm2DVertex MirrorVertex[MIRROR_NUM_VERTICES];
 #include "StencilShadows.h"
 
 C3dMarkers::user3dMarkers C3dMarkers::ms_user3dMarkers[MAX_NUM_USER_3DMARKERS];
+
+static Int32 s_numActiveBulletTraces = 0;
+static bool s_bulletTracesReplayDirty = false;
+static Int32 s_numActiveStreaks = 0;
+static Int32 s_numDirectionArrows = 0;
+static Int32 s_numUsed3dMarkers = 0;
+static Int32 s_numActive3dMarkers = 0;
+static Int32 s_numAllocated3dMarkers = 0;
+static Int32 s_numActiveCheckpoints = 0;
 
 
 // a big traffic light's hexagon, six corners and four triangles, and a small one's fan, eight points round its centre
@@ -250,6 +260,7 @@ void C3dMarkers::DirectionArrowsInit()
 {
     for (Int32 i = 0; i < MAX_NUM_DIRECTION_ARROWS; i++)
         ms_directionArrows[i].bActive = false;
+    s_numDirectionArrows = 0;
 }
 
 Int32 C3dMarkers::DirectionArrowFindFirstFreeSlot()
@@ -285,6 +296,7 @@ void C3dMarkers::DirectionArrowSet(CVector pos, float fSize, Int32 r, Int32 g, I
     ms_directionArrows[n].a = a;
 
     ms_directionArrows[n].bActive = true;
+    s_numDirectionArrows++;
 }
 
 // Both Scale loops index matrix's rows from esp ([esp + eax*4 + 0x40], counting eax up to 12): CMatrix::Scale steps its
@@ -300,6 +312,9 @@ static RpAtomic *DirectionArrowModulateCB(RpAtomic *pAtomic, void *pData)
 
 void C3dMarkers::DirectionArrowsDraw()
 {
+    if (s_numDirectionArrows <= 0)
+        return;
+
     bool bRenderStatesWereChanged = false;
 
     for (Int32 i = 0; i < MAX_NUM_DIRECTION_ARROWS; i++)
@@ -407,6 +422,8 @@ void C3dMarkers::DirectionArrowsDraw()
             ms_directionArrows[i].bActive = false;
         }
     }
+
+    s_numDirectionArrows = 0;
 
     if (bRenderStatesWereChanged)
     {
@@ -695,6 +712,8 @@ void CBulletTraces::Init()
 {
     for (Int32 C = 0; C < MAX_NUM_BULLET_TRACES; C++)
         aTraces[C].bIsUsed = false;
+    s_numActiveBulletTraces = 0;
+    s_bulletTracesReplayDirty = false;
 }
 
 
@@ -837,6 +856,7 @@ void CBulletTraces::AddTrace(CVector *pStart, CVector *pEnd, float SizeArg, UInt
         aTraces[C].Start = *pStart;
         aTraces[C].End = *pEnd;
         aTraces[C].bIsUsed = true;
+        s_numActiveBulletTraces++;
         aTraces[C].TimeCreated = CTimer::GetTimeInMilliseconds();
         aTraces[C].Opaqueness = OpaquenessArg;
         aTraces[C].Size = SizeArg;
@@ -906,6 +926,11 @@ void CBulletTraces::AddTrace(CVector *pStart, CVector *pEnd, float SizeArg, UInt
 #define TRACE_NUM_INDICES 12  // real name unknown
 void CBulletTraces::Render()
 {
+    if (CReplay::Mode == REPLAY_MODE_PLAYBACK)
+        s_bulletTracesReplayDirty = true;
+    else if (!s_bulletTracesReplayDirty && s_numActiveBulletTraces <= 0)
+        return;
+
     // a trace is two quads crossed along it, six vertices and four triangles, as Android writes it
     static const RwImVertexIndex traceIndices[TRACE_NUM_INDICES] = {4, 1, 3, 1, 0, 3, 0, 2, 3, 3, 2, 5};
 
@@ -1007,6 +1032,31 @@ void CBulletTraces::Render()
 
 void CBulletTraces::Update()
 {
+    if (CReplay::Mode == REPLAY_MODE_PLAYBACK)
+    {
+        s_bulletTracesReplayDirty = true;
+    }
+    else if (s_bulletTracesReplayDirty)
+    {
+        Int32 activeCount = 0;
+        for (Int32 C = 0; C < MAX_NUM_BULLET_TRACES; C++)
+        {
+            if (aTraces[C].bIsUsed)
+            {
+                aTraces[C].Update();
+                if (aTraces[C].bIsUsed)
+                    activeCount++;
+            }
+        }
+        s_numActiveBulletTraces = activeCount;
+        s_bulletTracesReplayDirty = false;
+        return;
+    }
+    else if (s_numActiveBulletTraces <= 0)
+    {
+        return;
+    }
+
     for (Int32 C = 0; C < MAX_NUM_BULLET_TRACES; C++)
     {
         if (aTraces[C].bIsUsed) aTraces[C].Update();
@@ -1021,7 +1071,12 @@ void CBulletTrace::Update()
 
     if (TimeOnTheGo >= LifeTime)
     {
-        bIsUsed = false;
+        if (bIsUsed)
+        {
+            bIsUsed = false;
+            if (s_numActiveBulletTraces > 0)
+                s_numActiveBulletTraces--;
+        }
     }
 }
 
@@ -1030,10 +1085,14 @@ void CMotionBlurStreaks::Init()
     Int32 i;
     for (i = 0; i < MAX_NUM_MOTIONBLUR_STREAKS; i++)
         aStreaks[i].ID = 0;
+    s_numActiveStreaks = 0;
 }
 
 void CMotionBlurStreaks::Update()
 {
+    if (s_numActiveStreaks <= 0)
+        return;
+
     Int32 i;
 
     for (i = 0; i < MAX_NUM_MOTIONBLUR_STREAKS; i++)
@@ -1044,6 +1103,9 @@ void CMotionBlurStreaks::Update()
 
 void CMotionBlurStreaks::Render()
 {
+    if (s_numActiveStreaks <= 0)
+        return;
+
     bool bModeSetAllready = false;
     int32 vertsStored = 0;
     int32 indicesStored = 0;
@@ -1164,6 +1226,8 @@ void CMotionBlurStreaks::RegisterStreak(u_native ID, UInt8 R, UInt8 G, UInt8 B, 
         if (aStreaks[C].ID == 0)
         {
             aStreaks[C].ID = ID;
+            if (ID != 0)
+                s_numActiveStreaks++;
             aStreaks[C].R = R;
             aStreaks[C].G = G;
             aStreaks[C].B = B;
@@ -1194,7 +1258,12 @@ void CRegisteredMotionBlurStreak::Update()
 
     if (!bAnyThingUsed)
     {
-        ID = 0;
+        if (ID != 0)
+        {
+            ID = 0;
+            if (s_numActiveStreaks > 0)
+                s_numActiveStreaks--;
+        }
     }
 }
 
@@ -1596,6 +1665,8 @@ bool8 C3dMarker::AddMarker(u_native nIdentifier, uint16 nType, float fSize, uint
 
     RpGeometrySetFlags(pGeom, RpGeometryGetFlags(pGeom) | rpGEOMETRYMODULATEMATERIALCOLOR);
 
+    if (!m_pRwObject && pCurrentAtomic)
+        s_numAllocated3dMarkers++;
     m_pRwObject = (RwObject *)pCurrentAtomic;
     m_mat.Attach(RwFrameGetMatrix(RpAtomicGetFrame(pCurrentAtomic)), false);
     m_pMaterial = RpGeometryGetMaterial(pGeom, 0);
@@ -1619,6 +1690,13 @@ bool8 C3dMarker::AddMarker(u_native nIdentifier, uint16 nType, float fSize, uint
 
 void C3dMarker::DeleteMarkerObject()
 {
+    if (m_bIsUsed && s_numUsed3dMarkers > 0)
+        s_numUsed3dMarkers--;
+    if (m_bIsActive && s_numActive3dMarkers > 0)
+        s_numActive3dMarkers--;
+    if (m_pRwObject && s_numAllocated3dMarkers > 0)
+        s_numAllocated3dMarkers--;
+
     m_nIdentifier = 0;
     m_nStartTime = 0;
     m_bIsUsed = false;
@@ -1794,6 +1872,9 @@ void C3dMarkers::Init()
         m_pRpClumpArray[i] = NULL;
 
     NumActiveMarkers = 0;
+    s_numUsed3dMarkers = 0;
+    s_numActive3dMarkers = 0;
+    s_numAllocated3dMarkers = 0;
 
     m_angleDiamond = 0.0f;
 
@@ -1832,6 +1913,9 @@ void C3dMarkers::Shutdown()
         if (m_aMarkerArray[i].m_pRwObject)
             m_aMarkerArray[i].DeleteMarkerObject();
     }
+    s_numUsed3dMarkers = 0;
+    s_numActive3dMarkers = 0;
+    s_numAllocated3dMarkers = 0;
 
     for (int32 i = 0; i < MARKER3D_NUM; i++)
     {
@@ -1856,6 +1940,9 @@ void C3dMarkers::Update()
 {
     m_angleDiamond += 5.0f * CTimer::GetTimeStep();
 
+    if (s_numUsed3dMarkers <= 0)
+        return;
+
     for (int32 i = 0; i < MAX_NUM_3DMARKERS; i++)
     {
         C3dMarker *pMarker = &m_aMarkerArray[i];
@@ -1863,6 +1950,8 @@ void C3dMarkers::Update()
         {
             pMarker->m_mat.UpdateRW();
             RwFrameUpdateObjects((RwFrame *)rwObjectGetParent(pMarker->m_pRwObject));
+            if (!pMarker->m_bIsActive)
+                s_numActive3dMarkers++;
             pMarker->m_bIsActive = true;
         }
     }
@@ -1872,6 +1961,30 @@ void C3dMarkers::Render()
 {
     NumActiveMarkers = 0;
 
+    bool hasUserMarkers = false;
+    for (Int32 i = 0; i < MAX_NUM_USER_3DMARKERS; i++)
+    {
+        if (ms_user3dMarkers[i].bActive)
+        {
+            hasUserMarkers = true;
+            break;
+        }
+    }
+
+    // Avoid lighting-state updates when no 3D markers, user markers, or arrows exist.
+    if (!hasUserMarkers && s_numActive3dMarkers <= 0 && s_numDirectionArrows <= 0)
+    {
+        if (s_numAllocated3dMarkers > 0)
+        {
+            for (int32 i = 0; i < MAX_NUM_3DMARKERS; i++)
+            {
+                if (m_aMarkerArray[i].m_pRwObject)
+                    m_aMarkerArray[i].DeleteMarkerObject();
+            }
+        }
+        return;
+    }
+
     ActivateDirectional();
 
     static RwRGBAReal AmbientL;
@@ -1880,35 +1993,44 @@ void C3dMarkers::Render()
     SetAmbientColours(&AmbientL);
     SetDirectionalColours(&DirectL);
 
-    User3dMarkersDraw();
+    if (hasUserMarkers)
+        User3dMarkersDraw();
 
-    for (int32 i = 0; i < MAX_NUM_3DMARKERS; i++)
+    if (s_numActive3dMarkers > 0 || s_numAllocated3dMarkers > 0)
     {
-        C3dMarker *pMarker = &m_aMarkerArray[i];
-
-        if (pMarker->m_bIsActive)
+        for (int32 i = 0; i < MAX_NUM_3DMARKERS; i++)
         {
-            if ((pMarker->m_fCameraRange < MARKER3D_RENDER_RANGE || IgnoreRenderLimit ||
-                 pMarker->m_nType == MARKER3D_TORUS) &&
-#if defined(PLATFORM_3DS) && defined(GTASA_3DS_TEST_HARNESS)
-                !PortTestHudHidden() &&
-#endif
-                TheCamera.IsSphereVisible2d(pMarker->m_mat.GetTranslate(), 2.0f))
+            C3dMarker *pMarker = &m_aMarkerArray[i];
+
+            if (pMarker->m_bIsActive)
             {
-                pMarker->Render();
-            }
+                if ((pMarker->m_fCameraRange < MARKER3D_RENDER_RANGE || IgnoreRenderLimit ||
+                     pMarker->m_nType == MARKER3D_TORUS) &&
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_TEST_HARNESS)
+                    !PortTestHudHidden() &&
+#endif
+                    TheCamera.IsSphereVisible2d(pMarker->m_mat.GetTranslate(), 2.0f))
+                {
+                    pMarker->Render();
+                }
 
-            pMarker->m_bIsUsed = false;
-            pMarker->m_bIsActive = false;
-            NumActiveMarkers++;
-        }
-        else if (pMarker->m_pRwObject)
-        {
-            pMarker->DeleteMarkerObject();
+                if (pMarker->m_bIsUsed && s_numUsed3dMarkers > 0)
+                    s_numUsed3dMarkers--;
+                if (s_numActive3dMarkers > 0)
+                    s_numActive3dMarkers--;
+                pMarker->m_bIsUsed = false;
+                pMarker->m_bIsActive = false;
+                NumActiveMarkers++;
+            }
+            else if (pMarker->m_pRwObject)
+            {
+                pMarker->DeleteMarkerObject();
+            }
         }
     }
 
     DirectionArrowsDraw();
+    RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
 }
 
 RpClump *C3dMarkers::LoadMarker(const char *name)
@@ -2170,6 +2292,8 @@ C3dMarker *C3dMarkers::PlaceMarker(u_native nIdentifier, uint16 nType, CVector &
         pMarker->m_normal.x = normalX;
         pMarker->m_normal.y = normalY;
         pMarker->m_normal.z = normalZ;
+        if (!pMarker->m_bIsUsed)
+            s_numUsed3dMarkers++;
         pMarker->m_bIsUsed = true;
         return pMarker;
     }
@@ -2238,6 +2362,8 @@ C3dMarker *C3dMarkers::PlaceMarker(u_native nIdentifier, uint16 nType, CVector &
     pMarker->m_normal.x = normalX;
     pMarker->m_normal.y = normalY;
     pMarker->m_normal.z = normalZ;
+    if (!pMarker->m_bIsUsed)
+        s_numUsed3dMarkers++;
     pMarker->m_bIsUsed = true;
 
     return pMarker;
@@ -2388,6 +2514,7 @@ void CCheckpoints::Init()
     }
 
     NumActiveCPts = 0;
+    s_numActiveCheckpoints = 0;
 }
 
 void CCheckpoints::Shutdown()
@@ -2435,6 +2562,9 @@ void CCheckpoints::SetHeading(uint32 nIdentifier, float fHeading)
 // adds of pointDir.y and .z their operands the other way round (their order follows the function's temporaries).
 void CCheckpoints::Update()
 {
+    if (s_numActiveCheckpoints <= 0)
+        return;
+
     CVector playerPos = FindPlayerCoors();
 
     for (int32 i = 0; i < MAX_NUM_CHECKPOINTS; i++)
@@ -2527,6 +2657,9 @@ void CCheckpoints::Render()
     if (PortTestHudHidden())
         return;
 #endif
+    if (s_numActiveCheckpoints <= 0)
+        return;
+
     CCheckpoint *pCP;
 
     for (int32 i = 0; i < MAX_NUM_CHECKPOINTS; i++)
@@ -2617,6 +2750,8 @@ CCheckpoint *CCheckpoints::PlaceMarker(uint32 nIdentifier, uint16 nType, CVector
         pCP->m_nRotateRate = nRotRate;
         pCP->m_pos = vecPosition;
         pCP->m_pointDir = pointDir;
+        if (!pCP->m_bIsUsed)
+            s_numActiveCheckpoints++;
         pCP->m_bIsUsed = true;
         pCP->m_nIdentifier = nIdentifier;
         pCP->m_nType = nType;
@@ -2640,6 +2775,8 @@ void CCheckpoints::DeleteCP(uint32 nIdentifier, uint16 nType)
             if (pCP->m_nIdentifier == nIdentifier && pCP->m_nType == nType)
             {
                 pCP->m_bIsUsed = false;
+                if (s_numActiveCheckpoints > 0)
+                    s_numActiveCheckpoints--;
                 pCP->m_nType = CHECKPOINT_FREE;
                 pCP->m_nIdentifier = 0;
             }
@@ -2678,6 +2815,16 @@ void CMirrors::Init()
 
 void CMirrors::BeforeConstructRenderList()
 {
+#ifdef PLATFORM_3DS
+    // Keep mirrors inactive on 3DS so mirror zones never disable viscache or run dual culling.
+    if (TypeOfMirror != MIRTYPE_NONE || pBuffer || pZBuffer)
+        Init();
+    TypeOfMirror = MIRTYPE_NONE;
+    MirrorFlags = MIRROR_FLAGS_NONE;
+    bRenderingReflection = false;
+    TheCamera.m_bMirrorActive = false;
+    return;
+#endif
     bool bMirrorsGoingOn = false;
     CMirrorAttributeZone *pMirrorZone;
 
@@ -2758,6 +2905,9 @@ void CMirrors::BeforeConstructRenderList()
 
 void CMirrors::BeforeMainRender()
 {
+#ifdef PLATFORM_3DS
+    return;
+#endif
     if (TypeOfMirror)
     {
         RwRaster *OldRaster = RwCameraGetRaster(Scene.camera);
@@ -2853,6 +3003,9 @@ void CMirrors::CreateBuffer()
 
 void CMirrors::RenderMirrorBuffer()
 {
+#ifdef PLATFORM_3DS
+    return;
+#endif
     if (TypeOfMirror == MIRTYPE_NONE)
         return;
 

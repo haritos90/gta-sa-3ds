@@ -1,8 +1,10 @@
 #include <3ds.h>
 #include <dsound.h>
 
+#include "audio_cursor_3ds.h"
 #include "audio_hooks_3ds.h"
 #include "audio_reverb_3ds.h"
+#include "cache_flush_3ds.h"
 #include "diagnostics_3ds.h"
 #include "memory_3ds.h"
 #include "mix_loops_3ds.h"
@@ -256,6 +258,12 @@ class Buffer : public IDirectSoundBuffer8 {
     LONG reverbRoomMb;
     float reverbSendGain;
     LightLock lock;
+    PortAudioCursorSeq cursorSeq;
+
+    void PublishCursorLocked()
+    {
+        cursorSeq.Publish((uint32_t)(position >> 16) * blockAlign, mixedBlock, playing, looping);
+    }
 
     float Sample(DWORD frame, DWORD next, int channel, unsigned int fraction)
     {
@@ -290,6 +298,7 @@ public:
         pendingPosition[0] = pendingPosition[1] = pendingPosition[2] = 0.0f;
         facet.owner = this;
         LightLock_Init(&lock);
+        cursorSeq.Init();
     }
 
     ~Buffer()
@@ -339,6 +348,7 @@ public:
         panListenerGen = 0;
         reverbRoomMb = 0;
         reverbSendGain = (caps & DSBCAPS_CTRL3D) ? 1.0f : 0.0f;
+        PublishCursorLocked();
         return DS_OK;
     }
 
@@ -375,6 +385,7 @@ public:
         gain = 1.0f;
         gainDirty = false;
         position = 0;
+        mixedBlock = 0;
         looping = false;
         playing = false;
         sourcePosition[0] = sourcePosition[1] = sourcePosition[2] = 0.0f;
@@ -392,6 +403,7 @@ public:
         reverbSendGain = (caps & DSBCAPS_CTRL3D) ? 1.0f : 0.0f;
         if (!(caps & GTASA_3DS_DSBCAPS_UNCLEARED))
             memset(data, 0, size);
+        PublishCursorLocked();
         LightLock_Unlock(&lock);
         return true;
     }
@@ -438,9 +450,15 @@ public:
 
     HRESULT STDMETHODCALLTYPE GetCurrentPosition(LPDWORD play, LPDWORD write)
     {
-        LightLock_Lock(&lock);
-        DWORD cursor = (DWORD)(position >> 16) * blockAlign;
-        LightLock_Unlock(&lock);
+        PortAudioCursorSnapshot snap;
+        DWORD cursor;
+        if (cursorSeq.TryRead(&snap)) {
+            cursor = snap.cursorBytes;
+        } else {
+            LightLock_Lock(&lock);
+            cursor = (DWORD)(position >> 16) * blockAlign;
+            LightLock_Unlock(&lock);
+        }
         if (play)
             *play = cursor;
         if (write)
@@ -451,9 +469,20 @@ public:
     // Read the mixer's cursor and the frames in front of it that have not been played.
     void GetPlayCursor(LPDWORD cursor, unsigned int *waitingFrames)
     {
+        PortAudioCursorSnapshot snap;
+        uint32_t seq = 0u;
+        for (int attempt = 0; attempt < 4; attempt++) {
+            if (!cursorSeq.TryRead(&snap, &seq))
+                break;
+            unsigned int waiting = GetWaitingFrames(snap.mixedBlock);
+            if (cursorSeq.Sequence() == seq) {
+                *cursor = snap.cursorBytes;
+                *waitingFrames = waiting;
+                return;
+            }
+        }
         LightLock_Lock(&lock);
         *cursor = (DWORD)(position >> 16) * blockAlign;
-        // Holding the lock keeps the mixer from moving the cursor between both readings.
         *waitingFrames = GetWaitingFrames(mixedBlock);
         LightLock_Unlock(&lock);
     }
@@ -468,14 +497,24 @@ public:
 
     HRESULT STDMETHODCALLTYPE GetStatus(LPDWORD status)
     {
-        LightLock_Lock(&lock);
+        PortAudioCursorSnapshot snap;
+        bool isPlaying;
+        bool isLooping;
+        if (cursorSeq.TryRead(&snap)) {
+            isPlaying = snap.playing;
+            isLooping = snap.looping;
+        } else {
+            LightLock_Lock(&lock);
+            isPlaying = playing;
+            isLooping = looping;
+            LightLock_Unlock(&lock);
+        }
         *status = 0;
-        if (playing) {
+        if (isPlaying) {
             *status = DSBSTATUS_PLAYING | DSBSTATUS_LOCSOFTWARE;
-            if (looping)
+            if (isLooping)
                 *status |= DSBSTATUS_LOOPING;
         }
-        LightLock_Unlock(&lock);
         return DS_OK;
     }
 
@@ -517,6 +556,7 @@ public:
         playing = true;
         mixSnapPending = true;
         mixSnapVolume = volume;
+        PublishCursorLocked();
         LightLock_Unlock(&lock);
         return DS_OK;
     }
@@ -527,6 +567,7 @@ public:
         DWORD frame = cursor / blockAlign;
         DWORD frames = size / blockAlign;
         position = (uint64_t)(frame < frames ? frame : 0) << 16;
+        PublishCursorLocked();
         LightLock_Unlock(&lock);
         return DS_OK;
     }
@@ -560,6 +601,7 @@ public:
     {
         LightLock_Lock(&lock);
         playing = false;
+        PublishCursorLocked();
         LightLock_Unlock(&lock);
         return DS_OK;
     }
@@ -720,6 +762,7 @@ public:
                 fx[band].z1[0] = fx[band].z1[1] = 0.0f;
                 fx[band].z2[0] = fx[band].z2[1] = 0.0f;
             }
+            PublishCursorLocked();
             LightLock_Unlock(&lock);
             return;
         }
@@ -783,6 +826,7 @@ public:
         }
         mixLeft = targetLeft;
         mixRight = targetRight;
+        PublishCursorLocked();
         LightLock_Unlock(&lock);
     }
 };
@@ -1094,6 +1138,7 @@ Device *activeDevice;
 PortAudioMixerTickFn mixerTickCallback;
 void *mixerTickContext;
 volatile uint32_t mixerTickInFlight;
+volatile int mixerTickPending;
 
 void RunMixerTick()
 {
@@ -1128,6 +1173,7 @@ class Device : public IDirectSound8 {
     bool silentOutput;
     bool mixerStackReserved;
     uint32_t appliedReverbGen;
+    unsigned int fadeFrameCount;
     float mixed[OUTPUT_FRAMES * 2];
     float reverbSend[OUTPUT_FRAMES];
 
@@ -1139,8 +1185,24 @@ class Device : public IDirectSound8 {
     static void FrameCallback(void *parameter)
     {
         Device *device = (Device *)parameter;
-        if (!__atomic_load_n(&device->quit, __ATOMIC_ACQUIRE))
-            LightEvent_Signal(&device->wake);
+        if (__atomic_load_n(&device->quit, __ATOMIC_ACQUIRE))
+            return;
+        for (unsigned int i = 0; i < OUTPUT_BUFFERS; i++) {
+            const u8 status = device->waves[i].status;
+            if (status == NDSP_WBUF_DONE || status == NDSP_WBUF_FREE) {
+                device->fadeFrameCount = 0u;
+                LightEvent_Signal(&device->wake);
+                return;
+            }
+        }
+        // Wake every second DSP frame (~10 ms) only when volume fades are active.
+        if (__atomic_load_n(&mixerTickPending, __ATOMIC_ACQUIRE) != 0 &&
+            __atomic_load_n(&mixerTickCallback, __ATOMIC_RELAXED) != NULL) {
+            if ((++device->fadeFrameCount & 1u) == 0u)
+                LightEvent_Signal(&device->wake);
+        } else {
+            device->fadeFrameCount = 0u;
+        }
     }
 
     void RunMixer()
@@ -1173,7 +1235,7 @@ class Device : public IDirectSound8 {
         PortMemoryWorkerStackLeave(&mixerWatermark);
     }
 
-    void MixOutput(short *destination)
+    void MixOutput(short *destination, uint32_t block)
     {
         memset(mixed, 0, sizeof(mixed));
         ListenerState mixListener;
@@ -1204,8 +1266,7 @@ class Device : public IDirectSound8 {
         Buffer *snapshot[MAX_BUFFERS];
         unsigned int count = SnapshotBuffers(snapshot);
         for (unsigned int i = 0; i < count; i++) {
-            snapshot[i]->Mix(mixed, sendPtr, OUTPUT_FRAMES, mixListener, mixListenerGen, mixCommitGen,
-                             queuedBlocks + 1);
+            snapshot[i]->Mix(mixed, sendPtr, OUTPUT_FRAMES, mixListener, mixListenerGen, mixCommitGen, block);
             snapshot[i]->Release();
         }
         if (!destination)
@@ -1234,38 +1295,46 @@ class Device : public IDirectSound8 {
     {
         unsigned long long start = PortAudioStatsNow();
         if (silentOutput) {
-            MixOutput(NULL);
+            MixOutput(NULL, queuedBlocks + 1u);
             PortAudioStatsOutputService(1, 1, OUTPUT_BUFFERS, PortAudioStatsElapsedUs(start));
             return;
         }
-        // Count drained NDSP wave buffers before refilling to measure audio headroom.
-        unsigned int readyBefore = 0;
+        // Collect drained NDSP wave buffers before refilling to measure audio headroom.
+        unsigned int readyIdx[OUTPUT_BUFFERS];
+        unsigned int readyCount = 0;
         for (unsigned int i = 0; i < OUTPUT_BUFFERS; i++) {
             if (waves[i].status == NDSP_WBUF_DONE || waves[i].status == NDSP_WBUF_FREE)
-                readyBefore++;
+                readyIdx[readyCount++] = i;
         }
-        unsigned int mixedBlocks = 0;
-        for (unsigned int i = 0; i < OUTPUT_BUFFERS; i++) {
-            if (waves[i].status != NDSP_WBUF_DONE && waves[i].status != NDSP_WBUF_FREE)
-                continue;
-            mixedBlocks++;
-            MixOutput(waves[i].data_pcm16);
+        if (readyCount == 0)
+            return;
+        const uint32_t baseBlock = queuedBlocks;
+        for (unsigned int k = 0; k < readyCount; k++) {
+            const unsigned int idx = readyIdx[k];
+            MixOutput(waves[idx].data_pcm16, baseBlock + 1u + k);
 #ifdef GTASA_3DS_TEST_HARNESS
-            PortSoundDumpBlock(waves[i].data_pcm16);
+            PortSoundDumpBlock(waves[idx].data_pcm16);
 #endif
-            DSP_FlushDataCache(waves[i].data_vaddr, OUTPUT_FRAMES * 4);
-            waveBlocks[i] = queuedBlocks + 1;
-            __atomic_store_n(&queuedBlocks, queuedBlocks + 1, __ATOMIC_RELEASE);
-            ndspChnWaveBufAdd(0, &waves[i]);
         }
-        if (mixedBlocks > 0)
-            PortAudioStatsOutputService(readyBefore, mixedBlocks, OUTPUT_BUFFERS, PortAudioStatsElapsedUs(start));
+        // Flush the contiguous span covering all mixed output buffers in one call.
+        const unsigned int firstIdx = readyIdx[0];
+        const unsigned int lastIdx = readyIdx[readyCount - 1u];
+        const size_t flushBytes = (size_t)(lastIdx - firstIdx + 1u) * OUTPUT_FRAMES * 4u;
+        PortFlushDataCache(waves[firstIdx].data_vaddr, flushBytes, true);
+        for (unsigned int k = 0; k < readyCount; k++) {
+            const unsigned int idx = readyIdx[k];
+            const uint32_t block = baseBlock + 1u + k;
+            waveBlocks[idx] = block;
+            __atomic_store_n(&queuedBlocks, block, __ATOMIC_RELEASE);
+            ndspChnWaveBufAdd(0, &waves[idx]);
+        }
+        PortAudioStatsOutputService(readyCount, readyCount, OUTPUT_BUFFERS, PortAudioStatsElapsedUs(start));
     }
 
 public:
     Device() : refs(1), queuedBlocks(0), output(NULL), mixerThread(NULL), quit(false), pauseRequested(false),
                reverbResetPending(false), pauseEpoch(0), pausedEpoch(0), ndspStarted(false), openDspActive(false),
-               silentOutput(false), mixerStackReserved(false), appliedReverbGen(0u)
+               silentOutput(false), mixerStackReserved(false), appliedReverbGen(0u), fadeFrameCount(0u)
     {
         memset(waves, 0, sizeof(waves));
         memset(waveBlocks, 0, sizeof(waveBlocks));
@@ -1568,6 +1637,13 @@ extern "C" void PortAudioSetMixerTickCallback(PortAudioMixerTickFn callback, voi
     __atomic_store_n(&mixerTickContext, context, __ATOMIC_RELAXED);
     if (callback)
         __atomic_store_n(&mixerTickCallback, callback, __ATOMIC_RELEASE);
+    else
+        __atomic_store_n(&mixerTickPending, 0, __ATOMIC_RELEASE);
+}
+
+extern "C" void PortAudioSetMixerTickPending(int pending)
+{
+    __atomic_store_n(&mixerTickPending, pending ? 1 : 0, __ATOMIC_RELEASE);
 }
 
 extern "C" bool PortAudioReuseStaticBuffer(IDirectSoundBuffer *buffer, LPCDSBUFFERDESC desc, int has3D)

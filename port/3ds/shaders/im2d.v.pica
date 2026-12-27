@@ -12,9 +12,10 @@
 ; Force celestial Im2D sprites onto optical infinity disparity.
 .bool stereoInfinity
 
-.constf constants(0.0, 1.0, 0.0, 0.0)
+.constf constants(0.0, 1.0, 0.00392156862745098, 0.0)
 .alias zero constants.xxxx
 .alias one constants.yyyy
+.alias inv255 constants.zzzz
 
 .out outpos position
 .out outclr color
@@ -45,7 +46,7 @@
 	add r1.y, r1.y, r2.y
 im2dNoStereo:
 	mov outpos, r1
-	mov outclr, inclr
+	mul outclr, inv255, inclr.zyxw
 	mov outtc0, intex
 	end
 .end

@@ -32,10 +32,12 @@
 #include "../Core/Pad.h"
 #include "../skeleton/skeleton.h"
 #ifdef PLATFORM_3DS
+#include "../Vehicles/WaterLevel.h"
 #include "command_parts_3ds.h"
 #include "corona_batch_3ds.h"
 #include "lines_rate_3ds.h"
 #include "update_stage_3ds.h"
+#include "water_tuning_3ds.h"
 #else
 #define PORT_UPDATE_ADD(count, amount) do {} while (0)
 #endif
@@ -1347,6 +1349,10 @@ float FadeVectorLocation(CVector Location, float Range)
 
 void CCoronas::RenderSunReflection()
 {
+#ifdef PLATFORM_3DS
+    if (!Port3dsWaterShouldRenderSunReflection(CWaterLevel::PortHasVisibleWaterThisFrame()))
+        return;
+#endif
     if (CTimeCycle::m_VectorToSun[CTimeCycle::m_CurrentStoredValue].z > -0.05f)
     {
         CVector CamFront, CamRight;

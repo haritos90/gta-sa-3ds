@@ -36,16 +36,30 @@ public:
     {
         MAX_NUM_ENTITIES = 16
     };
+#ifdef PLATFORM_3DS
+    enum
+    {
+        PED_SCAN_HAS_ANY = 1,
+        PED_SCAN_HAS_CIVFEMALE = 2,
+        PED_SCAN_HAS_COP = 4
+    };
+#endif
     static const int ms_iScanPeriod;
 protected:
     CTickCounter m_timer;  // 0x04
     CEntity *m_entities[MAX_NUM_ENTITIES];  // 0x0c
     CEntity *m_pClosestEntity;  // 0x4c
+#ifdef PLATFORM_3DS
+    uint8 m_nPedScanFlags;
+#endif
 public:
     CEntityScanner();
     ~CEntityScanner();
     CEntity **GetEntitiesInRange() { return m_entities; }
     CTickCounter *GetTimer() { return &m_timer; }
+#ifdef PLATFORM_3DS
+    uint8 GetPedScanFlags() const { return m_nPedScanFlags; }
+#endif
 protected:
     virtual void ScanForEntitiesInRange(const int iScanType, const CPed &ped);  // vtable 0
     CEntity *GetClosestEntity() const { return m_pClosestEntity; }
@@ -885,6 +899,14 @@ public:
     int CountTasks(SArray<CTask *> &) const;
     int CountEvents() const;
     class CEntity **GetNearbyPeds() { return m_pedScanner.GetEntitiesInRange(); }
+#ifdef PLATFORM_3DS
+    uint8 GetPedScanFlags() const { return m_pedScanner.GetPedScanFlags(); }
+    uint8 GetVehicleScanFlags() const { return m_vehicleScanner.GetPedScanFlags(); }
+    bool HasNearbyCivFemale() const
+    {
+        return (m_pedScanner.GetPedScanFlags() & CEntityScanner::PED_SCAN_HAS_CIVFEMALE) != 0;
+    }
+#endif
     void AddTaskPrimary(CTask *pTask, const bool bForce)
     {
         m_taskManager.SetTask(pTask, TASK_PRIORITY_PRIMARY, bForce);

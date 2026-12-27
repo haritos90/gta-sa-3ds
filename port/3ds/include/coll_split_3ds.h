@@ -83,7 +83,7 @@ struct PortCollSplitTotals {
     unsigned scanned[PORT_COLL_PAIR_KINDS];
 };
 
-#if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
+#if (defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)) || defined(GTASA_3DS_FRAME_ACCOUNTS)
 
 // Inside the passes; and inside those of a timed frame
 extern bool portCollSplitActive;

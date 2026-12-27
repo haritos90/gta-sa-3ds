@@ -282,8 +282,31 @@ long oggpack_look(oggpack_buffer *b,int bits){
     /* special case to avoid reading b->ptr[0], which might be past the end of
         the buffer; also skips some useless accounting */
     else if(!bits)return(0L);
+
+    ret=b->ptr[0]>>b->endbit;
+    if(bits>8){
+      ret|=(unsigned long)b->ptr[1]<<(8-b->endbit);
+      if(bits>16){
+        ret|=(unsigned long)b->ptr[2]<<(16-b->endbit);
+        if(bits>24){
+          ret|=(unsigned long)b->ptr[3]<<(24-b->endbit);
+          if(bits>32 && b->endbit)
+            ret|=(unsigned long)b->ptr[4]<<(32-b->endbit);
+        }
+      }
+    }
+    return(m&ret);
   }
 
+#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+  {
+    ogg_uint32_t word;
+    memcpy(&word,b->ptr,4);
+    ret=(unsigned long)(word>>b->endbit);
+    if(bits>32 && b->endbit)
+      ret|=(unsigned long)b->ptr[4]<<(32-b->endbit);
+  }
+#else
   ret=b->ptr[0]>>b->endbit;
   if(bits>8){
     ret|=(unsigned long)b->ptr[1]<<(8-b->endbit);
@@ -296,6 +319,7 @@ long oggpack_look(oggpack_buffer *b,int bits){
       }
     }
   }
+#endif
   return(m&ret);
 }
 
@@ -345,8 +369,8 @@ void oggpack_adv(oggpack_buffer *b,int bits){
 
   if(b->endbyte > b->storage-((bits+7)>>3)) goto overflow;
 
-  b->ptr+=bits/8;
-  b->endbyte+=bits/8;
+  b->ptr+=bits>>3;
+  b->endbyte+=bits>>3;
   b->endbit=bits&7;
   return;
 
@@ -387,8 +411,36 @@ long oggpack_read(oggpack_buffer *b,int bits){
     /* special case to avoid reading b->ptr[0], which might be past the end of
         the buffer; also skips some useless accounting */
     else if(!bits)return(0L);
+
+    ret=b->ptr[0]>>b->endbit;
+    if(bits>8){
+      ret|=(unsigned long)b->ptr[1]<<(8-b->endbit);
+      if(bits>16){
+        ret|=(unsigned long)b->ptr[2]<<(16-b->endbit);
+        if(bits>24){
+          ret|=(unsigned long)b->ptr[3]<<(24-b->endbit);
+          if(bits>32 && b->endbit){
+            ret|=(unsigned long)b->ptr[4]<<(32-b->endbit);
+          }
+        }
+      }
+    }
+    ret&=m;
+    b->ptr+=bits>>3;
+    b->endbyte+=bits>>3;
+    b->endbit=bits&7;
+    return ret;
   }
 
+#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+  {
+    ogg_uint32_t word;
+    memcpy(&word,b->ptr,4);
+    ret=(long)(word>>b->endbit);
+    if(bits>32 && b->endbit)
+      ret|=(long)((unsigned long)b->ptr[4]<<(32-b->endbit));
+  }
+#else
   ret=b->ptr[0]>>b->endbit;
   if(bits>8){
     ret|=(unsigned long)b->ptr[1]<<(8-b->endbit);
@@ -402,9 +454,10 @@ long oggpack_read(oggpack_buffer *b,int bits){
       }
     }
   }
+#endif
   ret&=m;
-  b->ptr+=bits/8;
-  b->endbyte+=bits/8;
+  b->ptr+=bits>>3;
+  b->endbyte+=bits>>3;
   b->endbit=bits&7;
   return ret;
 

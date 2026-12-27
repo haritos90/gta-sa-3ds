@@ -5,6 +5,7 @@
 #ifdef GTASA_3DS_HOST_TEST
 #define PORT_OPEN_MP3_FILE(path) fopen((path), "rb")
 #else
+#include "audio_stats_3ds.h"
 #include "memory_3ds.h"
 #include "paths_3ds.h"
 #define PORT_OPEN_MP3_FILE(path) PortOpenPath((path), "rb")
@@ -215,6 +216,9 @@ struct tPortAudioFile {
     {
         if (!file || !bufferOut || bytesToRead == 0 || (opening && PortStreamOpenCancelled()))
             return 0;
+#if defined(__3DS__) && !defined(GTASA_3DS_HOST_TEST)
+        PortAudioStreamReadScope audioReadScope;
+#endif
         size_t got = fread(bufferOut, 1, bytesToRead, file);
 #ifdef GTASA_3DS_HOST_TEST
         gHostMp3BytesRead += (unsigned long long)got;
@@ -253,6 +257,9 @@ struct tPortAudioFile {
         long long target = base + (long long)offset;
         if (target < 0 || target > (long long)self->fileSize)
             return DRMP3_FALSE;
+#if defined(__3DS__) && !defined(GTASA_3DS_HOST_TEST)
+        PortAudioStreamReadScope audioReadScope;
+#endif
         return fseek(self->file, (long)target, SEEK_SET) == 0 ? DRMP3_TRUE : DRMP3_FALSE;
     }
 
@@ -490,17 +497,22 @@ struct tPortAudioFile {
         if (!path || !path[0])
             return false;
         DecoderMemoryScope memoryScope;
-        file = PORT_OPEN_MP3_FILE(path);
-        if (!file)
-            return false;
-        // Bind an inline read buffer to avoid heap pinning during mid-session opens.
-        setvbuf(file, ioBuffer, _IOFBF, sizeof(ioBuffer));
-        if (fseek(file, 0, SEEK_END) != 0)
-            return false;
-        long size = ftell(file);
-        if (size <= 0 || fseek(file, 0, SEEK_SET) != 0)
-            return false;
-        fileSize = size;
+        {
+#if defined(__3DS__) && !defined(GTASA_3DS_HOST_TEST)
+            PortAudioStreamReadScope audioReadScope;
+#endif
+            file = PORT_OPEN_MP3_FILE(path);
+            if (!file)
+                return false;
+            // Bind an inline read buffer to avoid heap pinning during mid-session opens.
+            setvbuf(file, ioBuffer, _IOFBF, sizeof(ioBuffer));
+            if (fseek(file, 0, SEEK_END) != 0)
+                return false;
+            long size = ftell(file);
+            if (size <= 0 || fseek(file, 0, SEEK_SET) != 0)
+                return false;
+            fileSize = size;
+        }
 
         opening = true;
         findingFrame = true;

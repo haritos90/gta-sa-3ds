@@ -97,6 +97,18 @@ public:
     static bool PortIsFirstPersonVehicle(const CEntity *pEntity) { return pEntity == m_pFirstPersonVehicle; }
     static void PortQueueSkinJobs();
     static void PortSumRenderList();
+    static void PortInvalidateNearSector(int32 x, int32 y);
+    static void PortInvalidateDummySector(int32 x, int32 y);
+    static void PortInvalidateLodSector(int32 x, int32 y);
+    static void PortInvalidateVisCaches();
+    static void PortNotifyLodChildDestroyed(const CEntity *pEntity, int32 oldRendered);
+    static void PortSetVisCacheEnabled(bool enabled);
+    static bool PortGetVisCacheEnabled();
+    static void PortAddEntityToRenderList(CEntity *pEntity, CBaseModelInfo *pModelInfo, float dist);
+    static bool PortIsShortRangeNonLodFoliage(const CEntity *pEntity, CBaseModelInfo *pModelInfo, const CEntity *pLod,
+                                              float baseLodDist);
+    static float PortGetFlightFoliageAltScale();
+    static float PortGetFlightFoliageFadeBlend();
 #endif
     static void RenderRoads();
     static void RenderEverythingBarRoads();
@@ -121,6 +133,12 @@ public:
     static CRenderer::VisibilityState SetupBigBuildingVisibility(CEntity *pEntity, float &dist);
     static CRenderer::VisibilityState SetupMapEntityVisibility(CEntity *pEntity, CBaseModelInfo *pModelInfo, float dist,
                                                                bool doStream);
+#ifdef PLATFORM_3DS
+    static CRenderer::VisibilityState PortSetupMapEntityVisibility(CEntity *pEntity, CBaseModelInfo *pModelInfo,
+                                                                   CEntity *pLod, float baseLodDist, float lodDist,
+                                                                   float boundRadius, float distSq, float &inOutDist,
+                                                                   bool &inOutHasDist, bool doStream, int screenHint);
+#endif
     static bool ShouldModelBeStreamed(CEntity *pEntity, const CVector &posn, float farPlane);
     static void RequestModelsAhead();  // new (#5721): Renderer.cpp has its comment
 protected:

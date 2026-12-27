@@ -223,8 +223,10 @@ template <typename InfoT> inline void PortGeoCacheUnlinkCrossArchiveChains(InfoT
 // Preserve un-faded geometry flags and material alphas across fading alpha draws.
 void PortGeoCachePushAlphaOverride(const void *geometry, uint32_t geometryFlags, const uint8_t *materialAlphas,
                                    int32_t materialCount);
+void PortGeoCachePushFadeAlpha(const void *geometry, uint32_t geometryFlags, uint8_t fadeAlpha);
 void PortGeoCachePopAlphaOverride();
 bool PortGeoCacheHasAlphaOverride(const void *geometry);
+int PortGeoCacheAlphaOverride(const void *geometry);
 uint32_t PortGeoCacheEffectiveGeometryFlags(const void *geometry, uint32_t currentFlags);
 uint8_t PortGeoCacheEffectiveMaterialAlpha(const void *geometry, int32_t materialIndex, uint8_t currentAlpha);
 

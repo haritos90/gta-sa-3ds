@@ -254,7 +254,8 @@ static inline void InitMeshCommon(PortWorldMesh &mesh, const GeometryInstance *i
 static inline bool SubmitMeshRange(PortWorldMesh &mesh, const GeometryInstance *instance, const MeshInstance &source,
                                    const RwUInt16 *indices, u32 indexPhysAddr, RwUInt32 numIndices, bool lastingIndices,
                                    bool prelit, bool textured, bool modulate, bool unlitBuilding, bool unlitNotPrelit,
-                                   PortAtomicRender render, bool counted, bool matfxAtomic, bool allowMatfx)
+                                   PortAtomicRender render, bool counted, bool matfxAtomic, bool allowMatfx,
+                                   int fadeAlpha = -1)
 {
     RpMaterial *material = source.material;
     if (!material || !numIndices)
@@ -266,11 +267,14 @@ static inline bool SubmitMeshRange(PortWorldMesh &mesh, const GeometryInstance *
     mesh.numVertices = counted ? 0 : instance->numVertices;
     mesh.numIndices = numIndices;
     mesh.primitive = source.primitive;
-    bool white = *(const RwUInt32 *)&material->color == *(const RwUInt32 *)&WHITE;
-    mesh.color = (modulate && !white) ? material->color : WHITE;
+    RwRGBA matColor = material->color;
+    if (fadeAlpha >= 0 && fadeAlpha < (int)matColor.alpha)
+        matColor.alpha = (RwUInt8)fadeAlpha;
+    bool white = *(const RwUInt32 *)&matColor == *(const RwUInt32 *)&WHITE;
+    mesh.color = (modulate && !white) ? matColor : WHITE;
     mesh.surfaceAmbient = material->surfaceProps.ambient;
     mesh.surfaceDiffuse = material->surfaceProps.diffuse;
-    mesh.vertexAlpha = source.vertexAlpha || material->color.alpha != 255;
+    mesh.vertexAlpha = source.vertexAlpha || matColor.alpha != 255;
     // Limit drawn indices and vertices when fewer wheels are visible.
     if (drawingWheels > 0 && drawingWheels < instance->wheelCount) {
         mesh.numIndices = numIndices / instance->wheelCount * drawingWheels;
@@ -299,13 +303,14 @@ static inline bool SubmitMeshRange(PortWorldMesh &mesh, const GeometryInstance *
 
 static inline bool SubmitMeshItem(PortWorldMesh &mesh, const GeometryInstance *instance, const MeshInstance &source,
                                   bool prelit, bool textured, bool modulate, bool unlitBuilding, bool unlitNotPrelit,
-                                  PortAtomicRender render, bool counted, bool matfxAtomic, bool allowMatfx)
+                                  PortAtomicRender render, bool counted, bool matfxAtomic, bool allowMatfx,
+                                  int fadeAlpha = -1)
 {
     const u32 indexPhys =
         instance->indicesPhysAddr ? instance->indicesPhysAddr + source.firstIndex * sizeof(RwUInt16) : 0;
     return SubmitMeshRange(mesh, instance, source, instance->indices + source.firstIndex, indexPhys, source.numIndices,
                            true, prelit, textured, modulate, unlitBuilding, unlitNotPrelit, render, counted,
-                           matfxAtomic, allowMatfx);
+                           matfxAtomic, allowMatfx, fadeAlpha);
 }
 
 // Core instancing and resource lifetime functions defined in pipeline_3ds.cpp.

@@ -1370,8 +1370,37 @@ void CControllerConfigManager::AffectControllerStateOn_ButtonUp_DebugStuff(RwInt
 {
 }
 
+#ifdef PLATFORM_3DS
+static bool HasAnyNonZeroByte(const void *pData, size_t size)
+{
+    const uint32 *pWords = (const uint32 *)pData;
+    const size_t wordCount = size / sizeof(uint32);
+    for (size_t i = 0; i < wordCount; i++)
+    {
+        if (pWords[i] != 0u)
+            return true;
+    }
+    const uint8 *pTail = (const uint8 *)(pWords + wordCount);
+    for (size_t i = wordCount * sizeof(uint32); i < size; i++)
+    {
+        if (pTail[i - wordCount * sizeof(uint32)] != 0u)
+            return true;
+    }
+    return false;
+}
+#endif
+
 void CControllerConfigManager::AffectPadFromKeyBoard()
 {
+#ifdef PLATFORM_3DS
+    // Skip action polling when no synthetic or cheat keyboard key is pressed.
+    CPad *pPad0 = CPad::GetPad(0);
+    if (!HasAnyNonZeroByte(&CPad::NewKeyState, sizeof(CPad::NewKeyState)) &&
+        pPad0->PCTempKeyState.m_bChatIndicated == 0 && pPad0->PCTempKeyState.m_bVehicleMouseLook == 0)
+    {
+        return;
+    }
+#endif
     int ActionNumber;
     RwInt32 KeyFromArrayZero = 0;
     RwInt32 KeyFromArrayOne = 0;
@@ -1405,6 +1434,15 @@ void CControllerConfigManager::AffectPadFromKeyBoard()
 
 void CControllerConfigManager::AffectPadFromMouse()
 {
+#ifdef PLATFORM_3DS
+    // Skip mouse action polling when mouse state is completely idle on 3DS.
+    CPad *pPad0 = CPad::GetPad(0);
+    if (!HasAnyNonZeroByte(&CPad::NewMouseControllerState, sizeof(CPad::NewMouseControllerState)) &&
+        pPad0->PCTempMouseState.m_bChatIndicated == 0 && pPad0->PCTempMouseState.m_bVehicleMouseLook == 0)
+    {
+        return;
+    }
+#endif
     int ActionNumber;
     RwInt32 KeyFromArrayMouse = 0;
     bool ProcessMouseDown = false;

@@ -367,6 +367,11 @@ void *FxEmitterPrt_c::operator new[](size_t nSize)
 FxEmitterBP_c::FxEmitterBP_c()
 {
     m_type = FX_PRIM_EMITTER;
+    m_hasFlatFxInfo = false;
+    m_hasHeatHazeFxInfo = false;
+    m_activePrev = NULL;
+    m_activeNext = NULL;
+    m_inActiveList = false;
 #ifdef PLATFORM_3DS
     m_maxVisualRadius = 0.0f;
     m_coarseBoundsReady = false;
@@ -459,6 +464,8 @@ void FxEmitterBP_c::ComputeCoarseBounds()
 
 FxEmitterBP_c::~FxEmitterBP_c()
 {
+    if (m_inActiveList)
+        g_fxMan.UnregisterActiveEmitter(this);
 }
 
 void *FxEmitterBP_c::operator new(size_t nSize)
@@ -480,6 +487,8 @@ int32 FxEmitterBP_c::Update(float deltaTime)
 
     if ((numParticles = m_particleList.GetNumItems()) == 0)
     {
+        if (m_inActiveList)
+            g_fxMan.UnregisterActiveEmitter(this);
         return numParticles;
     }
 
@@ -512,6 +521,9 @@ int32 FxEmitterBP_c::Update(float deltaTime)
         }
     }
 
+    if (m_particleList.GetNumItems() == 0)
+        g_fxMan.UnregisterActiveEmitter(this);
+
     return numParticles;
 }
 
@@ -522,7 +534,10 @@ int32 FxEmitterBP_c::Update(float deltaTime)
 // original has it (Android stores it after).
 void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness, bool8 doHeatHaze)
 {
-    bool8 hasHeatHazeInfo = IsFxInfoPresent(FX_INFO_HEATHAZE_DATA);
+    if (m_particleList.GetNumItems() == 0)
+    {
+        return;
+    }
 
     if (doHeatHaze)
     {
@@ -534,18 +549,9 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
         return;
     }
 
-    if (hasHeatHazeInfo)
+    if (m_hasHeatHazeFxInfo)
     {
-        if (m_particleList.GetNumItems() > 0)
-        {
-            g_fxMan.m_foundHeatHazeInfo = true;
-        }
-
-        return;
-    }
-
-    if (m_particleList.GetNumItems() == 0)
-    {
+        g_fxMan.m_foundHeatHazeInfo = true;
         return;
     }
 
@@ -566,11 +572,6 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
     RwV3d prtUp, prtRight, prtAt;
     RwRaster *pRaster = RwTextureGetRaster(m_texturePtr);
     RwRaster *pNewRaster;
-
-    if (m_particleList.GetNumItems() == 0)
-    {
-        return;
-    }
 
     const bool8 alphaOn = m_alphaOn != 0;
     const RwBlendFunction srcBlend = alphaOn ? g_blendFunctions[m_srcBlendId] : g_blendFunctions[1];
@@ -1694,6 +1695,9 @@ bool8 FxEmitterBP_c::FreePrtFromPrim(FxSystem_c *pFxSys)
 
             g_fxMan.ReturnParticle(pPrt);
 
+            if (m_particleList.GetNumItems() == 0)
+                g_fxMan.UnregisterActiveEmitter(this);
+
             return true;
         }
 
@@ -2060,6 +2064,8 @@ FxEmitterPrt_c *FxEmitter_c::CreateParticle(EmissionInfo_t *emissionInfo, RwMatr
         ((FxEmitterBP_c *)m_bpPtr)->UpdateParticle(timeSince, prtPtr);
 
         m_bpPtr->m_particleList.AddItem(prtPtr);
+        if (m_bpPtr->m_type == FX_PRIM_EMITTER)
+            g_fxMan.RegisterActiveEmitter((FxEmitterBP_c *)m_bpPtr);
     }
 
     return prtPtr;

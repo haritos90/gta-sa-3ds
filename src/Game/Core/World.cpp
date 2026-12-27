@@ -10,6 +10,9 @@
 #include "Fire.h"
 #include "LoadMonitor.h"
 #include "Physical.h"
+#ifdef PLATFORM_3DS
+#include "Renderer.h"
+#endif
 #include "ModelIndices.h"
 #include "Pools.h"
 #include "player.h"
@@ -66,6 +69,7 @@
 #ifdef PLATFORM_3DS
 #include "coll_split_3ds.h"
 #include "frame_split_3ds.h"
+#include "ped_split_3ds.h"
 #include "update_stage_3ds.h"
 // Needed for RpClump hierarchy helpers used by PortSyncPedRoots.
 #include "../RwStuff/handy.h"
@@ -180,6 +184,8 @@ void CWorld::Initialise()
     fWeaponSpreadRate = 0.0f;
 #ifdef PLATFORM_3DS
     ms_nAttachedEntities = 0;
+    CRenderer::PortInvalidateVisCaches();
+    CPhysical::PortInvalidateBuildingCollCache();
 #endif
     CIplStore::Initialise();
 }
@@ -260,6 +266,9 @@ void CWorld::ShutDown()
         sector.GetOverlapBuildingPtrList().Flush();
         sector.GetOverlapDummyPtrList().Flush();
     }
+#ifdef PLATFORM_3DS
+    PortAttractorSectorInvalidateAll();
+#endif
 
     for (int32 i = 0; i < NUM_SECTORS_X * NUM_SECTORS_Y; i++)
     {
@@ -306,6 +315,8 @@ void CWorld::ShutDown()
         Players[i].PlayerPedData.DeAllocateData();
 #ifdef PLATFORM_3DS
     ms_nAttachedEntities = 0;
+    CRenderer::PortInvalidateVisCaches();
+    CPhysical::PortInvalidateBuildingCollCache();
 #endif
 }
 
@@ -2048,6 +2059,47 @@ void CWorld::ProcessForAnimViewer()
     }
 }
 
+#ifdef PLATFORM_3DS
+// Skip RW matrix copy and frame dirtying when the modelling matrix already matches.
+static inline void PortSyncRwIfChanged(CEntity *pEntity)
+{
+    RwObject *pRw = pEntity->GetRwObject();
+    if (!pRw)
+        return;
+    if (pEntity->m_pMat)
+    {
+        RwFrame *pFrame = (RwFrame *)rwObjectGetParent(pRw);
+        if (pFrame)
+        {
+            const RwMatrix &rw = pFrame->modelling;
+            const CMatrix &m = *pEntity->m_pMat;
+            if (rw.pos.x == m.tx && rw.pos.y == m.ty && rw.pos.z == m.tz && rw.right.x == m.xx && rw.right.y == m.yx &&
+                rw.right.z == m.zx && rw.up.x == m.xy && rw.up.y == m.yy && rw.up.z == m.zy && rw.at.x == m.xz &&
+                rw.at.y == m.yz && rw.at.z == m.zz)
+            {
+                const RwUInt8 subMask = rwFRAMEPRIVATESUBTREESYNCLTM | rwFRAMEPRIVATESUBTREESYNCOBJ;
+                const RwUInt8 hierMask = rwFRAMEPRIVATEHIERARCHYSYNCLTM | rwFRAMEPRIVATEHIERARCHYSYNCOBJ;
+                RwFrame *pRoot = pFrame->root;
+                const bool bAlreadyDirty = pRoot && ((rwObjectGetPrivateFlags(pFrame) & subMask) == subMask) &&
+                                           ((rwObjectGetPrivateFlags(pRoot) & hierMask) == hierMask);
+                if (bAlreadyDirty)
+                    return;
+                if (RwFrameGetParent(pFrame) == NULL)
+                {
+                    const RwMatrix &ltm = pFrame->ltm;
+                    if (ltm.pos.x == m.tx && ltm.pos.y == m.ty && ltm.pos.z == m.tz && ltm.right.x == m.xx &&
+                        ltm.right.y == m.yx && ltm.right.z == m.zx && ltm.up.x == m.xy && ltm.up.y == m.yy &&
+                        ltm.up.z == m.zy && ltm.at.x == m.xz && ltm.at.y == m.yz && ltm.at.z == m.zz)
+                        return;
+                }
+            }
+        }
+    }
+    pEntity->UpdateRwMatrix();
+    pEntity->UpdateRwFrame();
+}
+#endif
+
 void CWorld::Process()
 {
 #if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
@@ -2121,6 +2173,9 @@ void CWorld::Process()
     }
 
     PORT_UPDATE_BEGIN(anim, PORT_UPDATE_ANIM);
+#ifdef PLATFORM_3DS
+    const bool bAllowPedPoseStagger = !CCutsceneMgr::IsCutsceneRunning();
+#endif
     pNode = ms_listMovingEntityPtrs.GetHeadPtr();
     while (pNode)
     {
@@ -2130,7 +2185,14 @@ void CWorld::Process()
         if (!pEntity->m_nFlags.bRemoveFromWorld)
         {
             PORT_UPDATE_COUNT(PORT_UPDATE_COUNT_ANIM);
+#ifdef PLATFORM_3DS
+            if (pEntity->GetType() == ENTITY_TYPE_PED)
+                ((CPed *)pEntity)->PortUpdateAnim(bAllowPedPoseStagger);
+            else
+                pEntity->UpdateAnim();
+#else
             pEntity->UpdateAnim();
+#endif
         }
     }
     PORT_UPDATE_END(anim);
@@ -2218,8 +2280,7 @@ void CWorld::Process()
             {
                 PORT_UPDATE_COUNT(PORT_UPDATE_COUNT_COLLISION_FIRST);
                 pEntity->ProcessCollision();
-                pEntity->UpdateRwMatrix();
-                pEntity->UpdateRwFrame();
+                PortSyncRwIfChanged(pEntity);
 
                 if (!pEntity->GetIsInSafePosition())
                     bHasUnsafe = true;
@@ -2231,9 +2292,14 @@ void CWorld::Process()
         PORT_COLL_SPLIT_PASS(PORT_COLL_PASS_REPEAT);
         bNoMoreCollisionTorque = true;
 
+        // Short-circuit identical repeat collision passes on stuck hinged or hanging objects.
+        CEntity *aStuckRepeatSkip[16];
+        int32 nStuckRepeatSkip = 0;
+
         for (int32 i = 0; i < WORLD_NUM_COLLISION_PASSES && bHasUnsafe; i++)
         {
             bHasUnsafe = false;
+            bool bStateChanged = false;
             uEpoch = gPortCollisionUnsafeEpoch;
             pHead = ms_listMovingEntityPtrs.GetHeadPtr();
 
@@ -2245,17 +2311,80 @@ void CWorld::Process()
 
                 if (!pEntity->GetIsInSafePosition())
                 {
+                    bool bTrackStuckObj = false;
+                    CPhysical *pPhys = NULL;
+                    if (pEntity->GetIsTypeObject())
+                    {
+                        pPhys = (CPhysical *)pEntity;
+                        if (pPhys->m_nPhysicalFlags.bDoorPhysics || pPhys->m_nPhysicalFlags.bHangingPhysics)
+                        {
+                            bool bSkip = false;
+                            for (int32 k = 0; k < nStuckRepeatSkip; k++)
+                            {
+                                if (aStuckRepeatSkip[k] == pEntity)
+                                {
+                                    bSkip = true;
+                                    break;
+                                }
+                            }
+                            if (bSkip)
+                            {
+                                bHasUnsafe = true;
+                                continue;
+                            }
+                            bTrackStuckObj = (pPhys->m_pMat != NULL);
+                        }
+                    }
+
+                    CMatrix prevMat;
+                    CVector prevMove, prevTurn;
+                    if (bTrackStuckObj)
+                    {
+                        prevMat = *pPhys->m_pMat;
+                        prevMove = pPhys->m_vecMoveSpeed;
+                        prevTurn = pPhys->m_vecTurnSpeed;
+                    }
+
                     PORT_UPDATE_COUNT(PORT_UPDATE_COUNT_COLLISION_REPEAT);
                     pEntity->ProcessCollision();
-                    pEntity->UpdateRwMatrix();
-                    pEntity->UpdateRwFrame();
+                    PortSyncRwIfChanged(pEntity);
 
                     if (!pEntity->GetIsInSafePosition())
+                    {
                         bHasUnsafe = true;
+                        if (bTrackStuckObj && pPhys->m_pMat != NULL)
+                        {
+                            const CMatrix &cur = *pPhys->m_pMat;
+                            if (cur.tx == prevMat.tx && cur.ty == prevMat.ty && cur.tz == prevMat.tz &&
+                                cur.xx == prevMat.xx && cur.yx == prevMat.yx && cur.zx == prevMat.zx &&
+                                cur.xy == prevMat.xy && cur.yy == prevMat.yy && cur.zy == prevMat.zy &&
+                                cur.xz == prevMat.xz && cur.yz == prevMat.yz && cur.zz == prevMat.zz &&
+                                pPhys->m_vecMoveSpeed.x == prevMove.x && pPhys->m_vecMoveSpeed.y == prevMove.y &&
+                                pPhys->m_vecMoveSpeed.z == prevMove.z && pPhys->m_vecTurnSpeed.x == prevTurn.x &&
+                                pPhys->m_vecTurnSpeed.y == prevTurn.y && pPhys->m_vecTurnSpeed.z == prevTurn.z)
+                            {
+                                if (nStuckRepeatSkip < 16)
+                                    aStuckRepeatSkip[nStuckRepeatSkip++] = pEntity;
+                            }
+                            else
+                                bStateChanged = true;
+                        }
+                        else
+                            bStateChanged = true;
+                    }
+                    else
+                        bStateChanged = true;
                 }
             }
             if (gPortCollisionUnsafeEpoch != uEpoch || ms_listMovingEntityPtrs.GetHeadPtr() != pHead)
+            {
                 bHasUnsafe = true;
+                bStateChanged = true;
+            }
+            if (bStateChanged)
+                nStuckRepeatSkip = 0;
+            else if (bHasUnsafe && nStuckRepeatSkip > 0)
+                break;
         }
 
         PORT_COLL_SPLIT_PASS(PORT_COLL_PASS_STUCK);
@@ -2276,8 +2405,7 @@ void CWorld::Process()
                     pEntity->SetIsStuck(true);
                     PORT_UPDATE_COUNT(PORT_UPDATE_COUNT_COLLISION_STUCK);
                     pEntity->ProcessCollision();
-                    pEntity->UpdateRwMatrix();
-                    pEntity->UpdateRwFrame();
+                    PortSyncRwIfChanged(pEntity);
 
                     if (!pEntity->GetIsInSafePosition())
                     {
@@ -2310,8 +2438,7 @@ void CWorld::Process()
                 {
                     PORT_UPDATE_COUNT(PORT_UPDATE_COUNT_SHIFT);
                     pEntity->ProcessShift();
-                    pEntity->UpdateRwMatrix();
-                    pEntity->UpdateRwFrame();
+                    PortSyncRwIfChanged(pEntity);
 
                     if (!pEntity->GetIsInSafePosition())
                     {
@@ -2338,8 +2465,7 @@ void CWorld::Process()
                 {
                     PORT_UPDATE_COUNT(PORT_UPDATE_COUNT_SHIFT);
                     pEntity->ProcessShift();
-                    pEntity->UpdateRwMatrix();
-                    pEntity->UpdateRwFrame();
+                    PortSyncRwIfChanged(pEntity);
 
                     if (!pEntity->GetIsInSafePosition())
                     {
@@ -2766,6 +2892,9 @@ static void PortCheckPedRoot(CPed *pPed, RpClump *pClump, RwFrame *pRoot, RpHAni
 // - Unlinking synced ped roots from dirtyFrameList avoids walking empty bone trees later.
 void CWorld::PortSyncPedRoots()
 {
+    if (RwEngineInstance == NULL || rwLinkListEmpty(&RWSRCGLOBAL(dirtyFrameList)))
+        return;
+
     const RwInt32 dirty = rwFRAMEPRIVATEHIERARCHYSYNCLTM | rwFRAMEPRIVATEHIERARCHYSYNCOBJ;
     const RwInt32 clearRoot = rwFRAMEPRIVATEHIERARCHYSYNCLTM | rwFRAMEPRIVATEHIERARCHYSYNCOBJ |
                               rwFRAMEPRIVATESUBTREESYNCLTM | rwFRAMEPRIVATESUBTREESYNCOBJ;
@@ -2792,16 +2921,33 @@ void CWorld::PortSyncPedRoots()
         if (!pHierarchy || pHierarchy->flags != own)
             continue;
 
+        // Collect clump atomics in one pass to avoid three separate list walks.
+        RpAtomic *aAtomics[8];
+        RwFrame *aAtomicFrames[8];
+        int32 nAtomics = 0;
         bool ownAtomics = true;
+        bool bOverflow = false;
         RwLLLink *atomicCur = rwLinkListGetFirstLLLink(&pClump->atomicList);
         RwLLLink *atomicEnd = rwLinkListGetTerminator(&pClump->atomicList);
         while (atomicCur != atomicEnd)
         {
-            RwFrame *pAtomicFrame = RpAtomicGetFrame(rwLLLinkGetData(atomicCur, RpAtomic, inClumpLink));
+            RpAtomic *pAtomic = rwLLLinkGetData(atomicCur, RpAtomic, inClumpLink);
+            RwFrame *pAtomicFrame = RpAtomicGetFrame(pAtomic);
             if (pAtomicFrame && RwFrameGetRoot(pAtomicFrame) != pRoot)
             {
                 ownAtomics = false;
                 break;
+            }
+            if (pAtomicFrame)
+            {
+                if (nAtomics < 8)
+                {
+                    aAtomics[nAtomics] = pAtomic;
+                    aAtomicFrames[nAtomics] = pAtomicFrame;
+                    nAtomics++;
+                }
+                else
+                    bOverflow = true;
             }
             atomicCur = rwLLLinkGetNext(atomicCur);
         }
@@ -2817,13 +2963,21 @@ void CWorld::PortSyncPedRoots()
         if (flags & rwFRAMEPRIVATEHIERARCHYSYNCLTM)
         {
             clearPath |= rwFRAMEPRIVATESUBTREESYNCLTM;
-            atomicCur = rwLinkListGetFirstLLLink(&pClump->atomicList);
-            while (atomicCur != atomicEnd)
+            if (!bOverflow)
             {
-                RwFrame *pAtomicFrame = RpAtomicGetFrame(rwLLLinkGetData(atomicCur, RpAtomic, inClumpLink));
-                if (pAtomicFrame)
-                    _rwFramePortSyncPathLTM(pAtomicFrame, rootSubLtm);
-                atomicCur = rwLLLinkGetNext(atomicCur);
+                for (int32 k = 0; k < nAtomics; k++)
+                    _rwFramePortSyncPathLTM(aAtomicFrames[k], rootSubLtm);
+            }
+            else
+            {
+                atomicCur = rwLinkListGetFirstLLLink(&pClump->atomicList);
+                while (atomicCur != atomicEnd)
+                {
+                    RwFrame *pAtomicFrame = RpAtomicGetFrame(rwLLLinkGetData(atomicCur, RpAtomic, inClumpLink));
+                    if (pAtomicFrame)
+                        _rwFramePortSyncPathLTM(pAtomicFrame, rootSubLtm);
+                    atomicCur = rwLLLinkGetNext(atomicCur);
+                }
             }
         }
 
@@ -2839,18 +2993,34 @@ void CWorld::PortSyncPedRoots()
             objCur = rwLLLinkGetNext(objCur);
         }
 
-        atomicCur = rwLinkListGetFirstLLLink(&pClump->atomicList);
-        while (atomicCur != atomicEnd)
+        if (!bOverflow)
         {
-            RpAtomic *pAtomic = rwLLLinkGetData(atomicCur, RpAtomic, inClumpLink);
-            RwFrame *pAtomicFrame = RpAtomicGetFrame(pAtomic);
-            if (pAtomicFrame && pAtomicFrame != pRoot)
+            for (int32 k = 0; k < nAtomics; k++)
             {
-                for (RwFrame *pFrame = pAtomicFrame; pFrame != pRoot; pFrame = RwFrameGetParent(pFrame))
-                    rwObjectSetPrivateFlags(pFrame, rwObjectGetPrivateFlags(pFrame) & ~clearPath);
-                rwObjectHasFrameSync(&pAtomic->object);
+                RwFrame *pAtomicFrame = aAtomicFrames[k];
+                if (pAtomicFrame != pRoot)
+                {
+                    for (RwFrame *pFrame = pAtomicFrame; pFrame != pRoot; pFrame = RwFrameGetParent(pFrame))
+                        rwObjectSetPrivateFlags(pFrame, rwObjectGetPrivateFlags(pFrame) & ~clearPath);
+                    rwObjectHasFrameSync(&aAtomics[k]->object);
+                }
             }
-            atomicCur = rwLLLinkGetNext(atomicCur);
+        }
+        else
+        {
+            atomicCur = rwLinkListGetFirstLLLink(&pClump->atomicList);
+            while (atomicCur != atomicEnd)
+            {
+                RpAtomic *pAtomic = rwLLLinkGetData(atomicCur, RpAtomic, inClumpLink);
+                RwFrame *pAtomicFrame = RpAtomicGetFrame(pAtomic);
+                if (pAtomicFrame && pAtomicFrame != pRoot)
+                {
+                    for (RwFrame *pFrame = pAtomicFrame; pFrame != pRoot; pFrame = RwFrameGetParent(pFrame))
+                        rwObjectSetPrivateFlags(pFrame, rwObjectGetPrivateFlags(pFrame) & ~clearPath);
+                    rwObjectHasFrameSync(&pAtomic->object);
+                }
+                atomicCur = rwLLLinkGetNext(atomicCur);
+            }
         }
 
 #ifdef GTASA_3DS_PED_ROOT_CHECK
@@ -4461,6 +4631,11 @@ void CWorld::RemoveStaticObjects()
         sector.GetOverlapBuildingPtrList().Flush();
         sector.GetOverlapDummyPtrList().Flush();
     }
+#ifdef PLATFORM_3DS
+    CRenderer::PortInvalidateVisCaches();
+    CPhysical::PortInvalidateBuildingCollCache();
+    PortAttractorSectorInvalidateAll();
+#endif
 
     for (int32 i = 0; i < NUM_REPEAT_SECTORS_X * NUM_REPEAT_SECTORS_Y; i++)
     {

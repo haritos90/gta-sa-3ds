@@ -167,6 +167,28 @@ static __inline void vorbis_fpu_restore(vorbis_fpu_control fpu){
 #endif /* Special MSVC x64 implementation */
 
 
+/* Optimized code path for ARM hard-float VFP builds. Uses VFP round-to-nearest. */
+#if defined(__arm__) && defined(__VFP_FP__) && !defined(__SOFTFP__) && defined(__GNUC__)
+#  define VORBIS_FPU_CONTROL
+
+typedef int vorbis_fpu_control;
+
+STIN int vorbis_ftoi(float f){
+  float tmp;
+  int i;
+  __asm__("vcvtr.s32.f32 %0, %2\n\t"
+          "vmov %1, %0"
+          : "=t"(tmp), "=r"(i)
+          : "t"(f));
+  return i;
+}
+
+#  define vorbis_fpu_setround(vorbis_fpu_control) {}
+#  define vorbis_fpu_restore(vorbis_fpu_control) {}
+
+#endif /* ARM VFP implementation */
+
+
 /* If no special implementation was found for the current compiler / platform,
    use the default implementation here: */
 #ifndef VORBIS_FPU_CONTROL

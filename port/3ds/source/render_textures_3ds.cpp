@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <strings.h>
 
+#include "cache_flush_3ds.h"
 #include "decoded_tex_3ds.h"
 #include "diagnostics_3ds.h"
 #include "dxt_3ds.h"
@@ -89,7 +90,7 @@ void ReclaimBetweenFrames()
     PortGpuReleaseStats stats;
     PortGpuReleaseStatsGet(&stats);
     if (frameActive ||
-        !PortGpuReleaseShouldReclaim(stats.pendingBytes, linearSpaceFree(), GTASA_3DS_LINEAR_SPARE,
+        !PortGpuReleaseShouldReclaim(stats.pendingBytes, linearSpaceFree(), PortMemoryLinearSpare(),
                                      MAX_DEFERRED_RELEASE_BYTES))
         return;
     DrainGxQueueNow();
@@ -226,11 +227,20 @@ bool VramHasContigReserve(size_t contigBytes)
     return VramBankCanAllocContig(contigBytes, VRAM_ALLOC_A) || VramBankCanAllocContig(contigBytes, VRAM_ALLOC_B);
 }
 
+bool VramPostFxActive()
+{
+    return PortVfxGetBloom() || (cameraCopyEnabled && (cameraCopyResident || cameraCopyUsedThisFrame));
+}
+
 size_t ActiveContigReserveBytes()
 {
-    size_t pendingCopy = cameraCopyEnabled ? ModeCameraCopyBytes(activeTop2DMode) : 0u;
+    const bool stereoActive = stereoOutputActive || PortRenderStereoActive();
+    const bool postFxActive = VramPostFxActive();
+    const bool highResTop2D = activeTop2DMode != PORT_TOP_2D_NORMAL;
+    size_t pendingCopy = (cameraCopyEnabled && postFxActive) ? ModeCameraCopyBytes(activeTop2DMode) : 0u;
     size_t modePlane = PortTop2DTargetBytes(activeTop2DMode) / 2u;
-    return PortVramTexRequiredContigBytes(pendingCopy, modePlane);
+    size_t baseContig = PortVramTexEffectiveContigReserveBytes(stereoActive, postFxActive, highResTop2D);
+    return PortVramTexRequiredContigBytes(pendingCopy, modePlane, baseContig);
 }
 
 // Allocate texture VRAM preferring Bank B and keeping one contiguous single-bank reserve free.
@@ -302,7 +312,7 @@ bool PromoteVramGameTexture(RasterData *data, size_t contigReserve, PendingPromo
     void *vramDst = AllocVramForGameTexture(bytes, contigReserve);
     if (!vramDst)
         return false;
-    GSPGPU_FlushDataCache(oldLinear, bytes);
+    PortFlushDataCache(oldLinear, bytes, false);
     EnsureGxQueueRoom(2);
     GX_TextureCopy((u32 *)oldLinear, 0, (u32 *)vramDst, 0, (u32)bytes, GX_TRANSFER_RAW_COPY(1));
     data->texture.data = vramDst;
@@ -341,7 +351,7 @@ size_t VramCameraCopyBytes()
 size_t PendingLazyVramTargetBytes()
 {
     size_t pending = 0u;
-    if (cameraCopyEnabled) {
+    if (cameraCopyEnabled && PortVfxGetBloom()) {
         size_t needCopy = ModeCameraCopyBytes(activeTop2DMode);
         size_t haveCopy = VramCameraCopyBytes();
         if (haveCopy < needCopy)
@@ -366,6 +376,7 @@ size_t EffectiveVramFreeForPromote()
 // VRAM room figures of one promotion pass, measured again only after VRAM changed.
 struct PromoteRoom {
     size_t contigReserve;
+    size_t reserveBytes;
     size_t freeBytes;
     bool bankAContig;
     bool contigOk;
@@ -386,7 +397,8 @@ bool RoomToPromote(PromoteRoom &room, const RasterData *data)
 {
     MeasurePromoteRoom(room);
     return PortVramTexShouldPromote(vramTexEnabled, true, false, false, false, false, false, data->gpuBytes,
-                                    data->vramUseHits, room.freeBytes, vramGameTexBytes, room.contigOk);
+                                    data->vramUseHits, room.freeBytes, vramGameTexBytes, room.contigOk,
+                                    room.reserveBytes);
 }
 
 // Demote one stale VRAM texture, preferring the bank that lacks contiguous room.
@@ -636,9 +648,10 @@ bool DegradeTexture(RasterData *data, int maxLevel, bool alpha, size_t bytes)
 bool TexturePoolFits(size_t bytes)
 {
     size_t budget = PortMemoryTextureBudget();
+    size_t spare = PortMemoryLinearSpare();
     size_t liveLinear = linearSpaceFree();
     bool poolOk = gpuTextureBytes <= budget && bytes <= budget - gpuTextureBytes;
-    bool linearOk = liveLinear >= GTASA_3DS_LINEAR_SPARE && bytes <= liveLinear - GTASA_3DS_LINEAR_SPARE;
+    bool linearOk = liveLinear >= spare && bytes <= liveLinear - spare;
     if (poolOk && linearOk)
         return true;
     if (bytes > PortMemoryTexturePoolFree() || PortMemoryLinearRoom() < bytes)
@@ -649,7 +662,7 @@ bool TexturePoolFits(size_t bytes)
         return false;
     liveLinear = linearSpaceFree();
     poolOk = gpuTextureBytes <= budget && bytes <= budget - gpuTextureBytes;
-    linearOk = liveLinear >= GTASA_3DS_LINEAR_SPARE && bytes <= liveLinear - GTASA_3DS_LINEAR_SPARE;
+    linearOk = liveLinear >= spare && bytes <= liveLinear - spare;
     return poolOk && linearOk;
 }
 
@@ -887,6 +900,37 @@ RwRaster *CreateDecodedRaster(RwUInt32 srcWidth, RwUInt32 srcHeight, RwUInt32 sr
     }
 }
 
+// Copy a small permanent linear texture into VRAM Bank B, keeping linear fallback on failure.
+bool PromoteStaticTextureToVram(C3D_Tex &tex, bool *inVramOut)
+{
+    *inVramOut = false;
+    const u32 bytes = tex.size;
+    void *src = tex.data;
+    if (!src || !bytes || (bytes & 15u) != 0u || ((uintptr_t)src & 15u) != 0u)
+        return false;
+    if (!gspHasGpuRight() || PortSuspendExiting())
+        return false;
+    void *vramDst = vramAllocAt(bytes, VRAM_ALLOC_B);
+    if (!vramDst)
+        vramDst = vramAllocAt(bytes, VRAM_ALLOC_A);
+    if (!vramDst || ((uintptr_t)vramDst & 15u) != 0u) {
+        if (vramDst)
+            vramFree(vramDst);
+        return false;
+    }
+    PortFlushDataCache(src, bytes, false);
+    EnsureGxQueueRoom(2);
+    GX_TextureCopy((u32 *)src, 0, (u32 *)vramDst, 0, bytes, GX_TRANSFER_RAW_COPY(1));
+    DrainGxQueueNow();
+    tex.data = vramDst;
+    linearFree(src);
+    *inVramOut = true;
+    return true;
+}
+
+bool whiteTextureInVram;
+bool fogRampInVram;
+
 }  // namespace
 
 namespace Render3ds {
@@ -1050,7 +1094,7 @@ bool DemoteVramGameTexture(RasterData *data, bool gpuAlreadyIdle, bool immediate
         DrainGxQueueNow();
     }
     // Clean dirty D-cache lines before DMA write so eviction cannot overwrite texels.
-    GSPGPU_FlushDataCache(linearDst, bytes);
+    PortFlushDataCache(linearDst, bytes, false);
     EnsureGxQueueRoom(2);
     GX_TextureCopy((u32 *)oldVram, 0, (u32 *)linearDst, 0, (u32)bytes, GX_TRANSFER_RAW_COPY(1));
     DrainGxQueueNow();
@@ -1113,6 +1157,12 @@ void DemoteVramGameTexturesUntilFree(size_t requiredFreeBytes, bool gpuAlreadyId
     }
 }
 
+size_t ActiveVramTexReserveBytes()
+{
+    return PortVramTexEffectiveReserveBytes(stereoOutputActive || PortRenderStereoActive(), VramPostFxActive(),
+                                            activeTop2DMode != PORT_TOP_2D_NORMAL);
+}
+
 size_t ModeCameraCopyBytes(int mode)
 {
     int srcW = PortTop2DTargetHeight(mode);
@@ -1129,16 +1179,19 @@ void PromoteVramGameTextures()
     // After a blocked pass the queue is left alone until the retry frame.
     if (!vramPromoteBackoff.Due(frameSerial))
         return;
-    PromoteRoom room = {ActiveContigReserveBytes(), 0u, false, false, false};
+    PromoteRoom room = {ActiveContigReserveBytes(), ActiveVramTexReserveBytes(), 0u, false, false, false};
     PendingPromoteFree pendingFrees[PORT_VRAM_TEX_PROMOTE_PER_FRAME];
     uint32_t pendingFreeCount = 0u;
     uint32_t evictedThisFrame = 0u;
     uint32_t promotedThisFrame = 0u;
     uint32_t inspectedThisFrame = 0u;
+    uint32_t probedThisFrame = 0u;
     uint32_t refusedThisFrame = 0u;
     bool placementFailed = false;
-    size_t inspectCount = vramPendingRing.count;
-    for (size_t i = 0u; i < inspectCount && promotedThisFrame < PORT_VRAM_TEX_PROMOTE_PER_FRAME; i++) {
+    const size_t inspectCount = vramPendingRing.count;
+    for (size_t i = 0u; i < inspectCount && promotedThisFrame < PORT_VRAM_TEX_PROMOTE_PER_FRAME &&
+                        probedThisFrame < PORT_VRAM_TEX_PROMOTE_PER_FRAME;
+         i++) {
         RasterData *data = (RasterData *)vramPendingRing.Pop();
         if (!data)
             break;
@@ -1149,6 +1202,7 @@ void PromoteVramGameTextures()
             continue;
         if (PortVramTexIsStale(frameSerial, data->vramLastUsedFrame, PORT_VRAM_TEX_STALE_FRAMES))
             continue;
+        probedThisFrame++;
         // Evict stale VRAM textures when budget, total reserve, or bank contiguity blocks promotion.
         while (evictedThisFrame < PORT_VRAM_TEX_EVICT_PER_FRAME && !RoomToPromote(room, data)) {
             if (!EvictStaleVramGameTexture(room, pendingFrees, &pendingFreeCount))
@@ -1217,6 +1271,8 @@ void ReleaseRaster(RasterData &data)
         data.baseParam = 0;
         memset(&data.texture, 0, sizeof(data.texture));
     } else if (data.allocated) {
+        bool wasCameraCopy =
+            data.cameraCopy || (data.ownerRaster && RwRasterGetType(data.ownerRaster) == rwRASTERTYPECAMERATEXTURE);
         NoteVramCameraCopyChange(&data);
         if (data.vram)
             ReleaseVramTextureStorage(data.texture.data, data.gpuBytes);
@@ -1231,6 +1287,21 @@ void ReleaseRaster(RasterData &data)
         data.gpuBytes = 0;
         data.physAddress = 0;
         data.baseParam = 0;
+        if (wasCameraCopy) {
+            bool anyRemaining = false;
+            for (RasterData *cur = rasterDataHead; cur; cur = cur->allNext) {
+                if (cur != &data && cur->allocated && !cur->offscreenTarget &&
+                    (cur->cameraCopy ||
+                     (cur->ownerRaster && RwRasterGetType(cur->ownerRaster) == rwRASTERTYPECAMERATEXTURE))) {
+                    anyRemaining = true;
+                    break;
+                }
+            }
+            if (!anyRemaining) {
+                cameraCopyResident = false;
+                cameraCopyIdleFrames = 0;
+            }
+        }
     }
     ReleasePixels(data);
     if (data.palette)
@@ -1431,18 +1502,25 @@ bool CreateWhiteTexture()
     C3D_TexFlush(&whiteTexture);
     C3D_TexSetFilter(&whiteTexture, GPU_NEAREST, GPU_NEAREST);
     C3D_TexSetWrap(&whiteTexture, GPU_REPEAT, GPU_REPEAT);
+    PromoteStaticTextureToVram(whiteTexture, &whiteTextureInVram);
     whiteTexturePhysAddress = osConvertVirtToPhys(whiteTexture.data);
-    gpuTextureBytes += whiteTexture.size;
-    PortMemoryTextureAlloc(whiteTexture.size, false);
+    if (!whiteTextureInVram)
+        gpuTextureBytes += whiteTexture.size;
+    PortMemoryTextureAlloc(whiteTexture.size, whiteTextureInVram ? 1 : 0);
     return true;
 }
 
 void DeleteWhiteTexture()
 {
-    gpuTextureBytes -= whiteTexture.size;
-    PortMemoryTextureFree(whiteTexture.size, false);
+    if (!whiteTexture.data)
+        return;
+    if (!whiteTextureInVram)
+        gpuTextureBytes -= whiteTexture.size;
+    PortMemoryTextureFree(whiteTexture.size, whiteTextureInVram ? 1 : 0);
+    whiteTextureInVram = false;
     whiteTexturePhysAddress = 0;
     C3D_TexDelete(&whiteTexture);
+    memset(&whiteTexture, 0, sizeof(whiteTexture));
 }
 
 // Alpha ramp: u is the fog amount
@@ -1459,18 +1537,29 @@ bool CreateFogRamp()
     FlushForGpu(fogRamp.data, fogRamp.size);
     C3D_TexSetFilter(&fogRamp, GPU_LINEAR, GPU_LINEAR);
     C3D_TexSetWrap(&fogRamp, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+    PromoteStaticTextureToVram(fogRamp, &fogRampInVram);
     fogRampPhysAddress = osConvertVirtToPhys(fogRamp.data);
-    gpuTextureBytes += fogRamp.size;
-    PortMemoryTextureAlloc(fogRamp.size, false);
+    if (!fogRampInVram)
+        gpuTextureBytes += fogRamp.size;
+    PortMemoryTextureAlloc(fogRamp.size, fogRampInVram ? 1 : 0);
+    char detail[64];
+    snprintf(detail, sizeof(detail), "static textures vram: white=%d fog=%d", whiteTextureInVram ? 1 : 0,
+             fogRampInVram ? 1 : 0);
+    PortDiagEvent("renderer", detail);
     return true;
 }
 
 void DeleteFogRamp()
 {
-    gpuTextureBytes -= fogRamp.size;
-    PortMemoryTextureFree(fogRamp.size, false);
+    if (!fogRamp.data)
+        return;
+    if (!fogRampInVram)
+        gpuTextureBytes -= fogRamp.size;
+    PortMemoryTextureFree(fogRamp.size, fogRampInVram ? 1 : 0);
+    fogRampInVram = false;
     fogRampPhysAddress = 0;
     C3D_TexDelete(&fogRamp);
+    memset(&fogRamp, 0, sizeof(fogRamp));
 }
 
 RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)

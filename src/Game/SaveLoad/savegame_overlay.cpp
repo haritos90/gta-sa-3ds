@@ -1653,6 +1653,10 @@ void CTheScripts::Load()
         {
             InvisibilitySettingArray[loop].pEntity->m_nFlags.bIsVisible = false;
             InvisibilitySettingArray[loop].pEntity->m_nFlags.bUsesCollision = false;
+#ifdef PLATFORM_3DS
+            if (InvisibilitySettingArray[loop].pEntity->GetIsTypeBuilding())
+                CPhysical::PortInvalidateBuildingCollCache();
+#endif
         }
     }
 

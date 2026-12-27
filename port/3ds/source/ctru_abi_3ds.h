@@ -2,6 +2,7 @@
 #define GTASA_3DS_CTRU_ABI_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include <3ds.h>
 #include <citro3d.h>
 
@@ -17,6 +18,11 @@ DVLE_s *PortShaderEntry(DVLB_s *dvlb, unsigned index);
 C3D_RenderTarget *PortRenderTargetCreateSharedDepth(C3D_RenderTarget *primary);
 // Create offscreen render target backed by a VRAM texture across the short-enum ABI.
 C3D_RenderTarget *PortRenderTargetCreateFromTex(C3D_Tex *tex, int depth16);
+// Apply ARM11 clock speedup and L2 cache via libctru and return PTM results.
+void PortCtruConfigureCpuClock(int oldMode, int *outNew3dsKnown, int *outIsNew3ds, int32_t *outPtmInitResult,
+                               int32_t *outPtmConfigResult);
+// Time a deterministic ARM11 ALU loop in 268.11 MHz system ticks.
+uint64_t PortCtruProbeCpuTicks(uint32_t iterations, uint32_t *outCycles);
 
 #ifdef __cplusplus
 }

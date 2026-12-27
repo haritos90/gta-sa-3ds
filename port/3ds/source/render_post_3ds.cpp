@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 
+#include "cache_flush_3ds.h"
 #include "ctru_abi_3ds.h"
 #include "diagnostics_3ds.h"
 #include "render_post_3ds.h"
@@ -45,6 +46,8 @@ bool EnsureCameraCopyStorage(RasterData *data, const PortCameraCopyLayout &layou
     data->alpha = false;
     data->vram = inVram;
     data->cameraCleared = !inVram;
+    cameraCopyResident = true;
+    cameraCopyIdleFrames = 0;
     NoteVramCameraCopyChange(data);
     PortMemoryTextureAlloc(layout.totalBytes, inVram ? 1 : 0);
     static bool reported;
@@ -124,8 +127,8 @@ void DrawBloomQuad(float u00, float v00, float u10, float v10, float u01, float 
     };
     C3D_ImmDrawBegin(GPU_TRIANGLES);
     for (int i = 0; i < 6; i++) {
-        C3D_ImmSendAttrib(verts[i].x, verts[i].y, 0.5f, 0.0f);
-        C3D_ImmSendAttrib(r, g, b, a);
+        C3D_ImmSendAttrib(verts[i].x, verts[i].y, 0.5f, 1.0f);
+        C3D_ImmSendAttrib(b * 255.0f, g * 255.0f, r * 255.0f, a * 255.0f);
         C3D_ImmSendAttrib(verts[i].u, verts[i].v, 0.0f, 1.0f);
     }
     C3D_ImmDrawEnd();
@@ -136,6 +139,9 @@ void DrawBloomQuad(float u00, float v00, float u10, float v10, float u01, float 
 namespace Render3ds {
 
 bool cameraCopyEnabled = true;
+bool cameraCopyResident;
+bool cameraCopyUsedThisFrame;
+RwUInt32 cameraCopyIdleFrames;
 C3D_RenderTarget *postActiveTarget;
 int postActiveEye = -1;
 bool postStereoWas2dRecording;
@@ -217,6 +223,8 @@ RwBool RasterRenderFast(void *srcIn, void *rectIn, RwInt32)
                    GX_TRANSFER_RAW_COPY(1));
     data->cameraCopy = true;
     data->copyLayout = layout;
+    cameraCopyUsedThisFrame = true;
+    cameraCopyIdleFrames = 0;
     if (stereoOutputActive && stereo2dSlices.active) {
         if (copyTarget == topTarget && topBound && !mainContext.view.offscreenTarget && stereo2dSlices.count == 0) {
             mainContext.native.textureValid = false;
@@ -232,6 +240,7 @@ RwBool RasterRenderFast(void *srcIn, void *rectIn, RwInt32)
         // Force texture cache clear and rebind target on next draw
         mainContext.native.textureValid = false;
         topBound = false;
+        bottomLeftBound = false;
     }
     u64 elapsed = svcGetSystemTick() - startTick;
     mainContext.frameStats.cameraCopies++;
@@ -261,6 +270,14 @@ u8 *PresentedTopFrame(u16 *fbW, u16 *fbH)
 void PortRenderSetCameraCopy(bool enabled)
 {
     cameraCopyEnabled = enabled;
+    if (!enabled) {
+        vramPromoteBackoff.Clear();
+        if (graphicsOpen && !frameActive && cameraCopyResident) {
+            WaitGxQueueIdle();
+            if (ReleaseCameraCopyRastersNow())
+                PortDiagEvent("renderer", "camera copy texture released");
+        }
+    }
 }
 
 // Capture top screen into 400x240 RGBX8, using display transfer when frame is active
@@ -275,7 +292,7 @@ bool PortRenderGrabTopScreen(RwUInt8 *rgbxOut, int width, int height)
         const size_t transferBytes = (size_t)outW * (size_t)outH * 3;
         u8 *linear = (u8 *)linearAlloc(transferBytes);
         if (linear) {
-            GSPGPU_FlushDataCache(linear, transferBytes);
+            PortFlushDataCache(linear, transferBytes, false);
             FlushColourFilter(mainContext);
             CollectFarList();
             FarBreak(FAR_BREAK_PART);
@@ -306,6 +323,7 @@ bool PortRenderGrabTopScreen(RwUInt8 *rgbxOut, int width, int height)
             } else {
                 mainContext.native.textureValid = false;
                 topBound = false;
+                bottomLeftBound = false;
             }
             return true;
         }
@@ -401,6 +419,7 @@ bool PortRenderBloomPass(RwRaster *frontBuffer, int intensityLimit, int intensit
         return false;
     if (!ReserveCommands(mainContext, 64))
         return false;
+    const bool reuseEye0Bloom = (postActiveEye == 1 && bloomUsedThisFrame);
     bloomUsedThisFrame = true;
 
     bool dualComposite = postActiveEye < 0 && stereoOutputActive && topTargetRight != NULL;
@@ -415,6 +434,9 @@ bool PortRenderBloomPass(RwRaster *frontBuffer, int intensityLimit, int intensit
         EnsureGxQueueRoom(6);
     bool was2dRecording = stereo2dSlices.active;
     stereo2dSlices.active = false;
+    // Replay pre-bloom 2D draws onto right eye before compositing shared bloom.
+    if (dualComposite && was2dRecording && stereo2dSlices.count > 0)
+        ReplayStereo2dSlicesToRightEye();
 
     // Full-screen tilted ortho matching top targets and bloomTargets with stereo depth disabled
     C3D_BindProgram(&im2dProgram);
@@ -431,101 +453,111 @@ bool PortRenderBloomPass(RwRaster *frontBuffer, int intensityLimit, int intensit
     C3D_StencilTest(false, GPU_ALWAYS, 0, 0, 0);
     C3D_CullFace(GPU_CULL_NONE);
 
-    // Threshold and gain for warm daylight/night bloom without washout
-    int minThresh = intensity >= 200 ? 45 : 135;
-    int maxThresh = intensity >= 200 ? 205 : 175;
-    int thresh = intensityLimit < minThresh ? minThresh : (intensityLimit > maxThresh ? maxThresh : intensityLimit);
-    int headroom = 255 - thresh;
-    if (headroom < 64)
-        headroom = 64;
-    float gain = 255.0f / (float)headroom;
-    if (gain > 4.0f)
-        gain = 4.0f;
-    u32 gainByte = (u32)(gain * (255.0f / 4.0f) + 0.5f);
-    if (gainByte > 255u)
-        gainByte = 255u;
-    u32 threshColor = 0xff000000u | ((u32)thresh << 16) | ((u32)thresh << 8) | (u32)thresh;
-    u32 gainColor = 0xff000000u | (gainByte << 16) | (gainByte << 8) | gainByte;
+    if (reuseEye0Bloom) {
+        // Second eye reuses the glow already rendered into bloomTargets[0] by eye 0.
+        C3D_TexEnv *env = C3D_GetTexEnv(0);
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+        C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
+        for (int u = 1; u < 6; u++)
+            C3D_TexEnvInit(C3D_GetTexEnv(u));
+    } else {
+        // Threshold and gain for warm daylight/night bloom without washout
+        int minThresh = intensity >= 200 ? 45 : 135;
+        int maxThresh = intensity >= 200 ? 205 : 175;
+        int thresh = intensityLimit < minThresh ? minThresh : (intensityLimit > maxThresh ? maxThresh : intensityLimit);
+        int headroom = 255 - thresh;
+        if (headroom < 64)
+            headroom = 64;
+        float gain = 255.0f / (float)headroom;
+        if (gain > 4.0f)
+            gain = 4.0f;
+        u32 gainByte = (u32)(gain * (255.0f / 4.0f) + 0.5f);
+        if (gainByte > 255u)
+            gainByte = 255u;
+        u32 threshColor = 0xff000000u | ((u32)thresh << 16) | ((u32)thresh << 8) | (u32)thresh;
+        u32 gainColor = 0xff000000u | (gainByte << 16) | (gainByte << 8) | gainByte;
 
-    // Pass 1: bright-pass downscale frontBuffer -> bloomTargets[0] (64x128)
-    C3D_FrameDrawOn(bloomTargets[0]);
-    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-    C3D_TexSetFilter(&srcData->texture, GPU_LINEAR, GPU_LINEAR);
-    C3D_TexSetWrap(&srcData->texture, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
-    C3D_TexBind(0, &srcData->texture);
+        // Pass 1: bright-pass downscale frontBuffer -> bloomTargets[0] (64x128)
+        C3D_FrameDrawOn(bloomTargets[0]);
+        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+        C3D_TexSetFilter(&srcData->texture, GPU_LINEAR, GPU_LINEAR);
+        C3D_TexSetWrap(&srcData->texture, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+        C3D_TexBind(0, &srcData->texture);
 
-    C3D_TexEnv *env = C3D_GetTexEnv(0);
-    C3D_TexEnvInit(env);
-    C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_CONSTANT, GPU_CONSTANT);
-    C3D_TexEnvFunc(env, C3D_RGB, GPU_SUBTRACT);
-    C3D_TexEnvSrc(env, C3D_Alpha, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
-    C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
-    C3D_TexEnvColor(env, threshColor);
+        C3D_TexEnv *env = C3D_GetTexEnv(0);
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_CONSTANT, GPU_CONSTANT);
+        C3D_TexEnvFunc(env, C3D_RGB, GPU_SUBTRACT);
+        C3D_TexEnvSrc(env, C3D_Alpha, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+        C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+        C3D_TexEnvColor(env, threshColor);
 
-    env = C3D_GetTexEnv(1);
-    C3D_TexEnvInit(env);
-    C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, GPU_CONSTANT);
-    C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
-    C3D_TexEnvScale(env, C3D_RGB, GPU_TEVSCALE_4);
-    C3D_TexEnvColor(env, gainColor);
-    for (int u = 2; u < 6; u++)
-        C3D_TexEnvInit(C3D_GetTexEnv(u));
+        env = C3D_GetTexEnv(1);
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, GPU_CONSTANT);
+        C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
+        C3D_TexEnvScale(env, C3D_RGB, GPU_TEVSCALE_4);
+        C3D_TexEnvColor(env, gainColor);
+        for (int u = 2; u < 6; u++)
+            C3D_TexEnvInit(C3D_GetTexEnv(u));
 
-    const float rwW = (float)srcData->copyLayout.rwWidth;
-    const float rwH = (float)srcData->copyLayout.rwHeight;
-    const float uMin = 0.5f / rwW;
-    const float uMax = ((float)srcData->copyLayout.logicalWidth - 0.5f) / rwW;
-    const float vMin = 0.5f / rwH;
-    const float vMax = ((float)srcData->copyLayout.logicalHeight - 0.5f) / rwH;
-    float u00, v00, u10, v10, u01, v01, u11, v11;
-    PortCameraCopyRemapUV(srcData->copyLayout, uMin, vMin, &u00, &v00);
-    PortCameraCopyRemapUV(srcData->copyLayout, uMax, vMin, &u10, &v10);
-    PortCameraCopyRemapUV(srcData->copyLayout, uMin, vMax, &u01, &v01);
-    PortCameraCopyRemapUV(srcData->copyLayout, uMax, vMax, &u11, &v11);
-    DrawBloomQuad(u00, v00, u10, v10, u01, v01, u11, v11, 1.0f, 1.0f, 1.0f, 1.0f);
+        const float rwW = (float)srcData->copyLayout.rwWidth;
+        const float rwH = (float)srcData->copyLayout.rwHeight;
+        const float uMin = 0.5f / rwW;
+        const float uMax = ((float)srcData->copyLayout.logicalWidth - 0.5f) / rwW;
+        const float vMin = 0.5f / rwH;
+        const float vMax = ((float)srcData->copyLayout.logicalHeight - 0.5f) / rwH;
+        float u00, v00, u10, v10, u01, v01, u11, v11;
+        PortCameraCopyRemapUV(srcData->copyLayout, uMin, vMin, &u00, &v00);
+        PortCameraCopyRemapUV(srcData->copyLayout, uMax, vMin, &u10, &v10);
+        PortCameraCopyRemapUV(srcData->copyLayout, uMin, vMax, &u01, &v01);
+        PortCameraCopyRemapUV(srcData->copyLayout, uMax, vMax, &u11, &v11);
+        DrawBloomQuad(u00, v00, u10, v10, u01, v01, u11, v11, 1.0f, 1.0f, 1.0f, 1.0f);
 
-    EnsureGxQueueRoom(6);
-    C3D_FrameSplit(GX_CMDLIST_FLUSH);
+        EnsureGxQueueRoom(6);
+        C3D_FrameSplit(GX_CMDLIST_FLUSH);
 
-    // Simple TEX0 * PRIMARY_COLOR combiner for blur and composite
-    env = C3D_GetTexEnv(0);
-    C3D_TexEnvInit(env);
-    C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
-    C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
-    for (int u = 1; u < 6; u++)
-        C3D_TexEnvInit(C3D_GetTexEnv(u));
+        // Simple TEX0 * PRIMARY_COLOR combiner for blur and composite
+        env = C3D_GetTexEnv(0);
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+        C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
+        for (int u = 1; u < 6; u++)
+            C3D_TexEnvInit(C3D_GetTexEnv(u));
 
-    // Pass 2: 3-tap bilinear horizontal blur along V axis (64x128)
-    C3D_FrameDrawOn(bloomTargets[1]);
-    C3D_TexBind(0, &bloomTex[0]);
-    for (int tap = 0; tap < PORT_BLOOM_BLUR_TAPS; tap++) {
-        if (tap == 0)
-            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-        else if (tap == 1)
-            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ONE, GPU_ONE, GPU_ONE);
-        float dv = PortBloomBlurOffset(tap) / (float)BLOOM_HEIGHT;
-        float w = PortBloomBlurWeight(tap);
-        DrawBloomQuad(1.0f, 1.0f + dv, 1.0f, dv, 0.0f, 1.0f + dv, 0.0f, dv, w, w, w, 1.0f);
+        // Pass 2: 3-tap bilinear horizontal blur along V axis (64x128)
+        C3D_FrameDrawOn(bloomTargets[1]);
+        C3D_TexBind(0, &bloomTex[0]);
+        for (int tap = 0; tap < PORT_BLOOM_BLUR_TAPS; tap++) {
+            if (tap == 0)
+                C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+            else if (tap == 1)
+                C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ONE, GPU_ONE, GPU_ONE);
+            float dv = PortBloomBlurOffset(tap) / (float)BLOOM_HEIGHT;
+            float w = PortBloomBlurWeight(tap);
+            DrawBloomQuad(1.0f, 1.0f + dv, 1.0f, dv, 0.0f, 1.0f + dv, 0.0f, dv, w, w, w, 1.0f);
+        }
+
+        EnsureGxQueueRoom(5);
+        C3D_FrameSplit(GX_CMDLIST_FLUSH);
+
+        // Pass 3: 3-tap bilinear vertical blur along U axis (64x128)
+        C3D_FrameDrawOn(bloomTargets[0]);
+        C3D_TexBind(0, &bloomTex[1]);
+        for (int tap = 0; tap < PORT_BLOOM_BLUR_TAPS; tap++) {
+            if (tap == 0)
+                C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+            else if (tap == 1)
+                C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ONE, GPU_ONE, GPU_ONE);
+            float du = PortBloomBlurOffset(tap) / (float)BLOOM_WIDTH;
+            float w = PortBloomBlurWeight(tap);
+            DrawBloomQuad(1.0f + du, 1.0f, 1.0f + du, 0.0f, du, 1.0f, du, 0.0f, w, w, w, 1.0f);
+        }
+
+        EnsureGxQueueRoom(dualComposite ? 6 : 4);
+        C3D_FrameSplit(GX_CMDLIST_FLUSH);
     }
-
-    EnsureGxQueueRoom(5);
-    C3D_FrameSplit(GX_CMDLIST_FLUSH);
-
-    // Pass 3: 3-tap bilinear vertical blur along U axis (64x128)
-    C3D_FrameDrawOn(bloomTargets[0]);
-    C3D_TexBind(0, &bloomTex[1]);
-    for (int tap = 0; tap < PORT_BLOOM_BLUR_TAPS; tap++) {
-        if (tap == 0)
-            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-        else if (tap == 1)
-            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ONE, GPU_ONE, GPU_ONE);
-        float du = PortBloomBlurOffset(tap) / (float)BLOOM_WIDTH;
-        float w = PortBloomBlurWeight(tap);
-        DrawBloomQuad(1.0f + du, 1.0f, 1.0f + du, 0.0f, du, 1.0f, du, 0.0f, w, w, w, 1.0f);
-    }
-
-    EnsureGxQueueRoom(dualComposite ? 6 : 4);
-    C3D_FrameSplit(GX_CMDLIST_FLUSH);
 
     // Pass 4: additive composite onto active target (or both eyes outside sequential post mode)
     float scale = (float)intensity * (4.0f / 255.0f);

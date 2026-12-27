@@ -141,10 +141,15 @@ void ClearDelayBuffers(PortAudioReverb3ds *state)
     state->buffersClean = true;
 }
 
-float ComputeCombFeedback(uint16_t delaySamples, float decayTime)
+uint32_t ActiveSampleRate(const PortAudioReverb3ds *state)
+{
+    return state->sampleRate ? state->sampleRate : (uint32_t)PORT_AUDIO_REVERB_SAMPLE_RATE;
+}
+
+float ComputeCombFeedback(uint16_t delaySamples, float decayTime, uint32_t sampleRate)
 {
     const float clampedDecay = ClampFloat(decayTime, 0.15f, 12.0f);
-    const float exponent = -3.0f * (float)delaySamples / ((float)PORT_AUDIO_REVERB_SAMPLE_RATE * clampedDecay);
+    const float exponent = -3.0f * (float)delaySamples / ((float)sampleRate * clampedDecay);
     const float g = powf(10.0f, exponent);
     return ClampFloat(g, 0.15f, 0.985f);
 }
@@ -174,6 +179,7 @@ void PortAudioReverbInit(PortAudioReverb3ds *state)
     if (!state)
         return;
     memset(state, 0, sizeof(*state));
+    state->sampleRate = PORT_AUDIO_REVERB_SAMPLE_RATE;
     state->buffersClean = true;
     PortAudioReverbConfigure(state, 0u, PORT_AUDIO_REVERB_ROOM_MIN_MB);
     state->currentWetGain = 0.0f;
@@ -220,10 +226,11 @@ void PortAudioReverbConfigure(PortAudioReverb3ds *state, uint32_t environment, i
     const float hfRatio = ClampFloat(preset->decayHFRatio, 0.10f, 1.0f);
     state->combDamp = ClampFloat((1.0f - hfRatio) * 0.65f, 0.04f, 0.62f);
 
+    const uint32_t sampleRate = ActiveSampleRate(state);
     float fbSum = 0.0f;
     for (int i = 0; i < PORT_AUDIO_REVERB_COMBS_PER_CH; i++) {
-        state->combFeedbackL[i] = ComputeCombFeedback(kCombLenL[i], preset->decayTime);
-        state->combFeedbackR[i] = ComputeCombFeedback(kCombLenR[i], preset->decayTime);
+        state->combFeedbackL[i] = ComputeCombFeedback(kCombLenL[i], preset->decayTime, sampleRate);
+        state->combFeedbackR[i] = ComputeCombFeedback(kCombLenR[i], preset->decayTime, sampleRate);
         fbSum += 0.5f * (state->combFeedbackL[i] + state->combFeedbackR[i]);
     }
     const float avgFb = fbSum * 0.25f;
@@ -231,7 +238,7 @@ void PortAudioReverbConfigure(PortAudioReverb3ds *state, uint32_t environment, i
     const float energyNorm = sqrtf(ClampFloat(1.0f - avgFb * avgFb, 0.03f, 1.0f));
     state->inputDrive = 0.74f * powf(energyNorm, 0.35f);
 
-    int delaySamples = (int)(preset->preDelaySec * (float)PORT_AUDIO_REVERB_SAMPLE_RATE + 0.5f);
+    int delaySamples = (int)(preset->preDelaySec * (float)sampleRate + 0.5f);
     if (delaySamples < 1)
         delaySamples = 1;
     if (delaySamples >= PORT_AUDIO_REVERB_PREDELAY_MAX)
@@ -239,6 +246,17 @@ void PortAudioReverbConfigure(PortAudioReverb3ds *state, uint32_t environment, i
     state->targetPreDelaySamples = (uint16_t)delaySamples;
     if (state->buffersClean || state->preDelaySamples == 0u)
         state->preDelaySamples = state->targetPreDelaySamples;
+}
+
+void PortAudioReverbSetSampleRate(PortAudioReverb3ds *state, uint32_t sampleRate)
+{
+    if (!state || !sampleRate)
+        return;
+    if (ActiveSampleRate(state) == sampleRate)
+        return;
+    state->sampleRate = sampleRate;
+    PortAudioReverbReset(state);
+    PortAudioReverbConfigure(state, state->environment, state->roomMb);
 }
 
 void PortAudioReverbPendingInit(PortAudioReverbPending *pending)

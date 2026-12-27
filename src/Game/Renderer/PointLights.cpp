@@ -442,6 +442,10 @@ void CPointLights::RenderFogEffect()
 
     if (CCutsceneMgr::IsCutsceneRunning() || NumLights <= 0)
         return;
+#ifdef PLATFORM_3DS
+    if (!PortVfxRenderPointLightFog())
+        return;
+#endif
 
     bool bRenderStateSet = false;
     const CVector &camPos = TheCamera.GetPosition();

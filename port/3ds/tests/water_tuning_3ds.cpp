@@ -1,5 +1,6 @@
 #include "water_tuning_3ds.h"
 
+#include <math.h>
 #include <stdio.h>
 
 static int failures;
@@ -64,12 +65,49 @@ static void CheckExteriorOceanGuard()
     CHECK(Port3dsWaterDrawsExteriorOcean(1, areaMainMap) == false);
 }
 
+static void CheckDualLayerWaterUvOffsetAndCombiner()
+{
+    CHECK(Port3dsWaterDualLayerBlendConst() == 0x80808080u);
+    CHECK(Port3dsWaterShouldRenderSunReflection(true) == true);
+    CHECK(Port3dsWaterShouldRenderSunReflection(false) == false);
+
+    // Verify camera-relative TU2 UV matches world-space second ripple UV modulo 1.0.
+    const float scale = 1.0f / 25.0f;
+    const float camXs[4] = {-2456.75f, 0.0f, 123.4f, 2987.25f};
+    const float camYs[4] = {1842.5f, -0.25f, -512.8f, 999.1f};
+    const float shiftUs[4] = {0.0f, 0.148f, 0.5f, 0.996f};
+    const float shiftVs[4] = {0.0f, -0.37f, 0.25f, 0.88f};
+    for (int i = 0; i < 4; i++) {
+        float offU = 0.0f;
+        float offV = 0.0f;
+        Port3dsWaterSecondLayerUvOffset(camXs[i], camYs[i], scale, shiftUs[i], shiftVs[i], &offU, &offV);
+        CHECK(offU >= 0.0f && offU < 1.0f);
+        CHECK(offV >= 0.0f && offV < 1.0f);
+
+        const float relX = 17.5f;
+        const float relY = -11.25f;
+        const float tu2U = relX * scale + offU;
+        const float tu2V = relY * scale + offV;
+        const float expectedU = (camXs[i] + relX) * scale + shiftUs[i];
+        const float expectedV = (camYs[i] + relY) * scale + shiftVs[i];
+        float diffU = fabsf((tu2U - floorf(tu2U)) - (expectedU - floorf(expectedU)));
+        if (diffU > 0.5f)
+            diffU = 1.0f - diffU;
+        float diffV = fabsf((tu2V - floorf(tu2V)) - (expectedV - floorf(expectedV)));
+        if (diffV > 0.5f)
+            diffV = 1.0f - diffV;
+        CHECK(diffU < 1e-4f);
+        CHECK(diffV < 1e-4f);
+    }
+}
+
 int main()
 {
     CheckDetailedWaterDist();
     CheckSingleLayerAlphaMatchesTwoPass();
     CheckSingleLayerAlphaClamping();
     CheckExteriorOceanGuard();
+    CheckDualLayerWaterUvOffsetAndCombiner();
     if (failures)
         return 1;
     printf("water tuning 3ds ok\n");

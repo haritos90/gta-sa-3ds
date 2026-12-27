@@ -59,6 +59,10 @@
 #include "../Renderer/Streaming.h"
 #include "../Vehicles/Vehicle.h"
 #include "../Weapons/WeaponInfo.h"
+#ifdef PLATFORM_3DS
+#include "../Core/Camera.h"
+#include "stream_counters_3ds.h"
+#endif
 
 // the cosine of 22.5 degrees, which cl works out at startup (the file's static initializer at 852840). Defined ahead of
 // g_VehicleAtRestSqr, as libGTASA's DWARF declares them (TaskGoTo.cpp:63 and :65)
@@ -115,6 +119,29 @@ bool CTaskSimpleGoTo::HasCircledTarget(CPed *pPed)
 
 void CTaskSimpleGoTo::SetUpIK(CPed *pPed)
 {
+#ifdef PLATFORM_3DS
+    if (m_bDoingIK)
+        return;
+    CPad *pPad = CPad::GetPad(0);
+    if (pPed == FindPlayerPed() && !pPad->DisablePlayerControls)
+        return;
+    if (m_pParent && (m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_OTHER_PED_WHILE_WANDERING ||
+                      m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_ENTITY))
+        return;
+    if (PortStreamOldLimitsActive() && !pPed->IsPlayer())
+    {
+        const CVector &camPos = TheCamera.GetPosition();
+        const CVector &pos = pPed->GetPosition();
+        const float dx = pos.x - camPos.x;
+        const float dy = pos.y - camPos.y;
+        const float dz = pos.z - camPos.z;
+        if (dx * dx + dy * dy + dz * dz > 20.0f * 20.0f)
+            return;
+    }
+    if (pPed->GetPedIntelligence()->GetTaskSecondaryIK() || g_ikChainMan.GetLookAtEntity(pPed) ||
+        !pPed->GetIsOnScreen())
+        return;
+#else
     CPad *pPad = CPad::GetPad(0);
     if (!pPed->GetIsOnScreen() || m_bDoingIK || g_ikChainMan.GetLookAtEntity(pPed) ||
         pPed->GetPedIntelligence()->GetTaskSecondaryIK())
@@ -124,6 +151,7 @@ void CTaskSimpleGoTo::SetUpIK(CPed *pPed)
     if (m_pParent && (m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_OTHER_PED_WHILE_WANDERING ||
                       m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_ENTITY))
         return;
+#endif
     CVector vecToTarget = m_vTarget - pPed->GetPosition();
     float distToTargetSqr = vecToTarget.MagnitudeSqr();
     if (distToTargetSqr > GOTO_IK_MIN_DIST_SQR)
@@ -244,7 +272,9 @@ bool CTaskSimpleGoToPoint::ProcessPed(CPed *pPed)
         // operator (6672f0) starts this file's run, and no other file here emits it
         vDir = vDiff;
         const float fDistSqr = vDir.MagnitudeSqr();
+#ifndef PLATFORM_3DS
         vDir.Normalise();
+#endif
         if (pPed->GetPedIntelligence()->GetTaskDuck(false))
         {
             float fSpeed = GOTO_DUCK_RUN_SPEED;
@@ -292,7 +322,14 @@ bool CTaskSimpleGoToPoint::ProcessPed(CPed *pPed)
                 }
             }
             else
+            {
+#ifdef PLATFORM_3DS
+                if (pPed->m_eMoveStateAnim != pPed->GetMoveState())
+                    pPed->SetMoveAnim();
+#else
                 pPed->SetMoveAnim();
+#endif
+            }
         }
         const bool bInRange = fDistSqr < m_fTargetRadius * m_fTargetRadius;
         CVector vDiffLast;
@@ -373,6 +410,29 @@ bool CTaskSimpleAchieveHeading::MakeAbortable(CPed *pPed, const int iPriority, c
 
 void CTaskSimpleAchieveHeading::SetUpIK(CPed *pPed)
 {
+#ifdef PLATFORM_3DS
+    if (m_bDoingIK)
+        return;
+    CPad *pPad = CPad::GetPad(0);
+    if (pPed == FindPlayerPed() && !pPad->DisablePlayerControls)
+        return;
+    if (m_pParent && (m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_OTHER_PED_WHILE_WANDERING ||
+                      m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_ENTITY))
+        return;
+    if (PortStreamOldLimitsActive() && !pPed->IsPlayer())
+    {
+        const CVector &camPos = TheCamera.GetPosition();
+        const CVector &pos = pPed->GetPosition();
+        const float dx = pos.x - camPos.x;
+        const float dy = pos.y - camPos.y;
+        const float dz = pos.z - camPos.z;
+        if (dx * dx + dy * dy + dz * dz > 20.0f * 20.0f)
+            return;
+    }
+    if (pPed->GetPedIntelligence()->GetTaskSecondaryIK() || g_ikChainMan.GetLookAtEntity(pPed) ||
+        !pPed->GetIsOnScreen())
+        return;
+#else
     CPad *pPad = CPad::GetPad(0);
     if (pPed == FindPlayerPed() && !pPad->DisablePlayerControls)
         return;
@@ -382,6 +442,7 @@ void CTaskSimpleAchieveHeading::SetUpIK(CPed *pPed)
     if (m_pParent && (m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_OTHER_PED_WHILE_WANDERING ||
                       m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_ENTITY))
         return;
+#endif
     CVector lookAtPos;
     lookAtPos.x = pPed->GetPosition().x + GOTO_IK_LOOK_AHEAD_DIST * CMaths::Sin(m_fDesiredHeading);
     lookAtPos.y = pPed->GetPosition().y + GOTO_IK_LOOK_AHEAD_DIST * CMaths::Cos(m_fDesiredHeading);
@@ -402,7 +463,12 @@ bool CTaskSimpleAchieveHeading::ProcessPed(CPed *pPed)
     pPed->RestoreHeadingRate();
     pPed->SetHeadingChangeRate(pPed->GetHeadingChangeRate() * m_fHeadingChangeRateFrac);
     pPed->SetMoveState(PEDMOVE_STILL);
+#ifdef PLATFORM_3DS
+    if (pPed->m_eMoveStateAnim != pPed->GetMoveState())
+        pPed->SetMoveAnim();
+#else
     pPed->SetMoveAnim();
+#endif
     pPed->SetDesiredHeading(m_fDesiredHeading);
     float fDiff = CMaths::Abs(CGeneral::LimitRadianAngle(CMaths::Abs(m_fDesiredHeading - pPed->GetCurrentHeading())));
     if (fDiff < m_fHeadingTolerance)
@@ -2206,6 +2272,32 @@ CTask *CTaskComplexWander::CreateSubTask(const CPed *pPed, const int iSubTaskTyp
 // PC passes the local iDir by value where Android passes m_iDir: the original pushes the dword at iDir's stack slot
 void CTaskComplexWander::ScanForBlockedNodes(CPed *pPed)
 {
+#ifdef PLATFORM_3DS
+    if (m_pSubTask->GetTaskType() != CTaskTypes::TASK_SIMPLE_GO_TO_POINT || m_NextNode.IsEmpty())
+        return;
+    CPed *pClosestPed = pPed->GetPedIntelligence()->GetClosestPedInRange();
+    CVehicle *pClosestVeh = pPed->GetPedIntelligence()->GetClosestVehicleInRange();
+    if (!pClosestPed && !pClosestVeh)
+        return;
+    const CVector &vTarget = ((CTaskSimpleGoToPoint *)m_pSubTask)->GetTarget();
+    CVector vDiff;
+    vDiff.FromSubtract(vTarget, pPed->GetPosition());
+    vDiff.z = 0.0f;
+    if (vDiff.MagnitudeSqr() > ms_fBlockedNodeDistance * ms_fBlockedNodeDistance)
+        return;
+    if (ScanForBlockedNode(vTarget, pClosestPed) || ScanForBlockedNode(vTarget, pClosestVeh))
+    {
+        m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+        CNodeAddress lastNode = m_LastNode;
+        CNodeAddress nextNode = m_NextNode;
+        uint8 iDir = m_iDir;
+        UpdatePathNodes(pPed, iDir, lastNode, nextNode, iDir);
+        if (ScanForBlockedNode(pPed, nextNode))
+            m_bAllNodesBlocked = true;
+        else if (nextNode == m_LastNode)
+            m_bAllNodesBlocked = true;
+    }
+#else
     if (m_pSubTask->GetTaskType() == CTaskTypes::TASK_SIMPLE_GO_TO_POINT && !m_NextNode.IsEmpty() &&
         ScanForBlockedNode(pPed, m_NextNode))
     {
@@ -2219,6 +2311,7 @@ void CTaskComplexWander::ScanForBlockedNodes(CPed *pPed)
         else if (nextNode == m_LastNode)
             m_bAllNodesBlocked = true;
     }
+#endif
 }
 
 bool CTaskComplexWander::ScanForBlockedNode(CPed *pPed, const CNodeAddress &nextNode) const
@@ -2539,6 +2632,29 @@ bool CTaskComplexAvoidOtherPedWhileWandering::ComputeDetourTarget(const CPed &pe
 
 void CTaskComplexAvoidOtherPedWhileWandering::SetUpIK(CPed *pPed)
 {
+#ifdef PLATFORM_3DS
+    if (m_bDoingIK)
+        return;
+    CPad *pPad = CPad::GetPad(0);
+    if (pPed == FindPlayerPed() && !pPad->DisablePlayerControls)
+        return;
+    if (m_pParent && (m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_OTHER_PED_WHILE_WANDERING ||
+                      m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_ENTITY))
+        return;
+    if (PortStreamOldLimitsActive() && !pPed->IsPlayer())
+    {
+        const CVector &camPos = TheCamera.GetPosition();
+        const CVector &pos = pPed->GetPosition();
+        const float dx = pos.x - camPos.x;
+        const float dy = pos.y - camPos.y;
+        const float dz = pos.z - camPos.z;
+        if (dx * dx + dy * dy + dz * dz > 20.0f * 20.0f)
+            return;
+    }
+    if (pPed->GetPedIntelligence()->GetTaskSecondaryIK() || g_ikChainMan.GetLookAtEntity(pPed) ||
+        !pPed->GetIsOnScreen())
+        return;
+#else
     CPad *pPad = CPad::GetPad(0);
     if (pPed == FindPlayerPed() && !pPad->DisablePlayerControls)
         return;
@@ -2548,6 +2664,7 @@ void CTaskComplexAvoidOtherPedWhileWandering::SetUpIK(CPed *pPed)
     if (m_pParent && (m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_OTHER_PED_WHILE_WANDERING ||
                       m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_ENTITY))
         return;
+#endif
     CVector vecToTarget = m_vTarget - pPed->GetPosition();
     float distToTargetSqr = vecToTarget.MagnitudeSqr();
     if (distToTargetSqr > GOTO_IK_MIN_DIST_SQR)
@@ -2704,6 +2821,29 @@ CTaskComplexAvoidEntity::~CTaskComplexAvoidEntity()
 
 void CTaskComplexAvoidEntity::SetUpIK(CPed *pPed)
 {
+#ifdef PLATFORM_3DS
+    if (m_bDoingIK)
+        return;
+    CPad *pPad = CPad::GetPad(0);
+    if (pPed == FindPlayerPed() && !pPad->DisablePlayerControls)
+        return;
+    if (m_pParent && (m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_OTHER_PED_WHILE_WANDERING ||
+                      m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_ENTITY))
+        return;
+    if (PortStreamOldLimitsActive() && !pPed->IsPlayer())
+    {
+        const CVector &camPos = TheCamera.GetPosition();
+        const CVector &pos = pPed->GetPosition();
+        const float dx = pos.x - camPos.x;
+        const float dy = pos.y - camPos.y;
+        const float dz = pos.z - camPos.z;
+        if (dx * dx + dy * dy + dz * dz > 20.0f * 20.0f)
+            return;
+    }
+    if (pPed->GetPedIntelligence()->GetTaskSecondaryIK() || g_ikChainMan.GetLookAtEntity(pPed) ||
+        !pPed->GetIsOnScreen())
+        return;
+#else
     CPad *pPad = CPad::GetPad(0);
     if (pPed == FindPlayerPed() && !pPad->DisablePlayerControls)
         return;
@@ -2713,6 +2853,7 @@ void CTaskComplexAvoidEntity::SetUpIK(CPed *pPed)
     if (m_pParent && (m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_OTHER_PED_WHILE_WANDERING ||
                       m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_ENTITY))
         return;
+#endif
     CVector vecToTarget = m_vTarget - pPed->GetPosition();
     float distToTargetSqr = vecToTarget.MagnitudeSqr();
     if (distToTargetSqr > GOTO_IK_MIN_DIST_SQR)
@@ -2868,6 +3009,21 @@ CTask *CTaskComplexAvoidEntity::ControlSubTask(CPed *pPed)
 
 void CTaskComplexWanderStandard::ScanForStuff(CPed *pPed)
 {
+#ifdef PLATFORM_3DS
+    const int scanPeriod = PortStreamOldLimitsActive() ? 250 : ms_iScanPeriod;
+    if (!m_timer.IsSet())
+        m_timer.Set(CTimer::GetTimeInMilliseconds(), scanPeriod);
+    if (CTimer::HasReachedOrUnset((uint32)m_iMinNextScanTime) && m_timer.IsOutOfTime())
+    {
+        m_timer.AddTime(scanPeriod);
+        CPedIntelligence *pIntel = pPed->GetPedIntelligence();
+        bool bFound = false;
+        if (pIntel->GetPedScanFlags() != 0)
+            bFound = LookForGangMembers(pPed) || LookForChatPartners(pPed);
+        if (!bFound && pIntel->GetVehicleScanFlags() != 0)
+            LookForSexyCars(pPed);
+    }
+#else
     if (!m_timer.IsSet())
         m_timer.Set(CTimer::GetTimeInMilliseconds(), ms_iScanPeriod);
     // A fix of PC's own (#4427, wrapA): PC tests `now >= (uint32)m_iMinNextScanTime` here and the cop's, criminal's
@@ -2881,6 +3037,7 @@ void CTaskComplexWanderStandard::ScanForStuff(CPed *pPed)
         if (!LookForGangMembers(pPed) && !LookForChatPartners(pPed))
             LookForSexyCars(pPed);
     }
+#endif
 }
 
 void CTaskComplexWanderStandard::ScanForEffects(CPed *pPed)
@@ -2900,6 +3057,18 @@ bool CTaskComplexWanderStandard::LookForChatPartners(CPed *pPed)
         CStreaming::IsVeryBusy() || CGameLogic::LaRiotsActiveHere())
         return false;
 
+#ifdef PLATFORM_3DS
+    // Hoist self-ped chat eligibility checks out of the nearby-ped scan loop.
+    const int32 selfType = pPed->GetPedType();
+    if (selfType == PEDTYPE_CRIMINAL || selfType == PEDTYPE_COP || pPed->IsPlayer() || CPedType::IsGangType(selfType))
+        return false;
+    CPedIntelligence *pSelfIntel = pPed->GetPedIntelligence();
+    if (pSelfIntel->FindTaskByType(CTaskTypes::TASK_COMPLEX_PARTNER_CHAT) ||
+        pSelfIntel->GetEventOfType(CEventTypes::EVENT_CHAT_PARTNER) ||
+        pSelfIntel->FindTaskByType(CTaskTypes::TASK_COMPLEX_BE_IN_COUPLE))
+        return false;
+#endif
+
     const CVector &vPedPos = pPed->GetPosition();
     CEntity **ppEntitiesInRange = pPed->GetPedIntelligence()->GetNearbyPeds();
     const int N = CEntityScanner::MAX_NUM_ENTITIES;
@@ -2911,6 +3080,15 @@ bool CTaskComplexWanderStandard::LookForChatPartners(CPed *pPed)
         if (pEntity)
         {
             CPed *pOtherPed = (CPed *)pEntity;
+#ifdef PLATFORM_3DS
+            CPedIntelligence *pOtherIntel = pOtherPed->GetPedIntelligence();
+            CTask *pOtherActive = pOtherIntel->GetTaskActive();
+            if (g_surfaceInfos.IsPavement(pOtherPed->m_LastMaterialToHaveBeenStandingOn) && pOtherActive &&
+                pOtherActive->GetTaskType() == GetTaskType() && WillChat(*pPed, *pOtherPed) &&
+                !pOtherIntel->FindTaskByType(CTaskTypes::TASK_COMPLEX_PARTNER_CHAT) &&
+                !pOtherIntel->GetEventOfType(CEventTypes::EVENT_CHAT_PARTNER) &&
+                !pOtherIntel->FindTaskByType(CTaskTypes::TASK_COMPLEX_BE_IN_COUPLE))
+#else
             if (g_surfaceInfos.IsPavement(pOtherPed->m_LastMaterialToHaveBeenStandingOn) &&
                 pOtherPed->GetPedIntelligence()->GetTaskActive() &&
                 pOtherPed->GetPedIntelligence()->GetTaskActive()->GetTaskType() == GetTaskType() &&
@@ -2921,6 +3099,7 @@ bool CTaskComplexWanderStandard::LookForChatPartners(CPed *pPed)
                 !pPed->GetPedIntelligence()->FindTaskByType(CTaskTypes::TASK_COMPLEX_BE_IN_COUPLE) &&
                 !pOtherPed->GetPedIntelligence()->FindTaskByType(CTaskTypes::TASK_COMPLEX_BE_IN_COUPLE) &&
                 WillChat(*pPed, *pOtherPed))
+#endif
             {
                 const CVector &vOtherPedPos = pOtherPed->GetPosition();
                 CVector vDiff;
@@ -3104,11 +3283,16 @@ CTask *CTaskComplexWanderCop::CreateNextSubTask(CPed *pPed)
 
 void CTaskComplexWanderCop::ScanForStuff(CPed *pPed)
 {
+#ifdef PLATFORM_3DS
+    const int scanPeriod = PortStreamOldLimitsActive() ? 250 : ms_iScanPeriod;
+#else
+    const int scanPeriod = ms_iScanPeriod;
+#endif
     if (!m_timer.IsSet())
-        m_timer.Set(CTimer::GetTimeInMilliseconds(), ms_iScanPeriod);
+        m_timer.Set(CTimer::GetTimeInMilliseconds(), scanPeriod);
     if (m_pSubTask->GetTaskType() != CTaskTypes::TASK_COMPLEX_POLICE_PURSUIT && m_timer.IsOutOfTime())
     {
-        m_timer.AddTime(ms_iScanPeriod);
+        m_timer.AddTime(scanPeriod);
         if (CTimer::HasReachedOrUnset((uint32)m_iMinNextCrimeScanTime))  // PC: now >= time (#4427)
         {
             LookForCarAlarms(pPed);
@@ -3183,15 +3367,20 @@ const int CTaskComplexWanderCriminal::ms_iStealCarScanFreeTime = 30000;
 
 void CTaskComplexWanderCriminal::ScanForStuff(CPed *pPed)
 {
+#ifdef PLATFORM_3DS
+    const int scanPeriod = PortStreamOldLimitsActive() ? 250 : ms_iScanPeriod;
+#else
+    const int scanPeriod = ms_iScanPeriod;
+#endif
     if (!m_timer.IsSet())
     {
-        m_timer.Set(CTimer::GetTimeInMilliseconds(), ms_iScanPeriod);
+        m_timer.Set(CTimer::GetTimeInMilliseconds(), scanPeriod);
         m_iMinNextStealCarScanTime =
             CTimer::GetTimeInMilliseconds() + CGeneral::GetRandomNumberInRange(0, ms_iStealCarScanFreeTime);
     }
     if (m_timer.IsOutOfTime())
     {
-        m_timer.AddTime(ms_iScanPeriod);
+        m_timer.AddTime(scanPeriod);
         if (CTimer::HasReachedOrUnset((uint32)m_iMinNextStealCarScanTime))  // PC: now >= time (#4427)
             LookForCarsToSteal(pPed);
     }

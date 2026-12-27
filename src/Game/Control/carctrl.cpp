@@ -2293,6 +2293,17 @@ void CCarCtrl::UpdateCarOnRails(CVehicle *pVehicle)
         Interp = ((float)(CTimer::GetTimeInMilliseconds() - pVehicle->AutoPilot.TimeToLeaveLink)) /
                  pVehicle->AutoPilot.TimeToGetToNextLink;
 
+#ifdef PLATFORM_3DS
+        CCarPathLink *const pOldLink = ThePaths.FindLinkPointer(pVehicle->AutoPilot.OldLink);
+        CCarPathLink *const pNewLink = ThePaths.FindLinkPointer(pVehicle->AutoPilot.NewLink);
+        OldDirX = DIRB_TO_FLT(pOldLink->DirXb) * pVehicle->AutoPilot.InvertDirOldLink;
+        OldDirY = DIRB_TO_FLT(pOldLink->DirYb) * pVehicle->AutoPilot.InvertDirOldLink;
+        NewDirX = DIRB_TO_FLT(pNewLink->DirXb) * pVehicle->AutoPilot.InvertDirNewLink;
+        NewDirY = DIRB_TO_FLT(pNewLink->DirYb) * pVehicle->AutoPilot.InvertDirNewLink;
+
+        OldLaneOffset = LANE_WIDTH * (pVehicle->AutoPilot.OldLane + pOldLink->OneWayLaneOffset());
+        NewLaneOffset = LANE_WIDTH * (pVehicle->AutoPilot.NewLane + pNewLink->OneWayLaneOffset());
+#else
         OldDirX =
             DIRB_TO_FLT(ThePaths.FindLinkPointer(pVehicle->AutoPilot.OldLink)->DirXb) *
                   pVehicle->AutoPilot.InvertDirOldLink;
@@ -2310,6 +2321,7 @@ void CCarCtrl::UpdateCarOnRails(CVehicle *pVehicle)
             (pVehicle->AutoPilot.OldLane + ThePaths.FindLinkPointer(pVehicle->AutoPilot.OldLink)->OneWayLaneOffset());
         NewLaneOffset = LANE_WIDTH *
             (pVehicle->AutoPilot.NewLane + ThePaths.FindLinkPointer(pVehicle->AutoPilot.NewLink)->OneWayLaneOffset());
+#endif
 
         if (pVehicle->GetVehicleType() == VEHICLE_TYPE_BMX)
         {
@@ -2338,6 +2350,14 @@ void CCarCtrl::UpdateCarOnRails(CVehicle *pVehicle)
             DirVec1.Normalise();
             DirVec2.Normalise();
 
+#ifdef PLATFORM_3DS
+            CCurves::CalcCurvePoint(
+                CVector(pOldLink->GetCoorsX() + OldLaneOffset * OldDirY,
+                        pOldLink->GetCoorsY() - OldLaneOffset * OldDirX, 0.0f),
+                CVector(pNewLink->GetCoorsX() + NewLaneOffset * NewDirY,
+                        pNewLink->GetCoorsY() - NewLaneOffset * NewDirX, 0.0f),
+                DirVec1, DirVec2, Interp, pVehicle->AutoPilot.TimeToGetToNextLink, ThingyCoors, ThingySpeed);
+#else
             CCurves::CalcCurvePoint(
                 CVector(ThePaths.FindLinkPointer(pVehicle->AutoPilot.OldLink)->GetCoorsX() + OldLaneOffset * OldDirY,
                         ThePaths.FindLinkPointer(pVehicle->AutoPilot.OldLink)->GetCoorsY() - OldLaneOffset * OldDirX,
@@ -2346,6 +2366,7 @@ void CCarCtrl::UpdateCarOnRails(CVehicle *pVehicle)
                         ThePaths.FindLinkPointer(pVehicle->AutoPilot.NewLink)->GetCoorsY() - NewLaneOffset * NewDirX,
                         0.0f),
                 DirVec1, DirVec2, Interp, pVehicle->AutoPilot.TimeToGetToNextLink, ThingyCoors, ThingySpeed);
+#endif
         }
 
         ThingyCoors.z = 15.0f;
@@ -2507,6 +2528,11 @@ void CCarCtrl::SlowCarOnRailsDownForTrafficAndLights(CVehicle *pVehicle)
 void CCarCtrl::SlowCarDownForPedsSectorList(CPtrList &list, CVehicle *pVehicle, float MinX, float MinY, float MaxX,
                                             float MaxY, float *pMaxSpeed, float OriginalMaxSpeed)
 {
+#ifdef PLATFORM_3DS
+    CPtrNode *pNode = list.GetHeadPtr();
+    if (!pNode)
+        return;
+#endif
     float CarFrontSize, CarRightSize, DotFront, DotSide, VelFront;
     CVector Delta;
 
@@ -2525,7 +2551,9 @@ void CCarCtrl::SlowCarDownForPedsSectorList(CPtrList &list, CVehicle *pVehicle, 
          pVehicle->AutoPilot.DrivingMode != CAutoPilot::DRIVINGMODE_AVOIDCARS_STOPFORPEDS_OBEYLIGHTS) ||
         pVehicle->GetStatus() == STATUS_PHYSICS;
 
+#ifndef PLATFORM_3DS
     CPtrNode *pNode = list.GetHeadPtr();
+#endif
 
     CarFrontSize = CModelInfo::GetColModel(pVehicle->GetModelIndex()).GetBoundBoxMax().y;
 
@@ -2639,6 +2667,10 @@ void CCarCtrl::SlowCarDownForCarsSectorList(CPtrList &list, CVehicle *pVehicle, 
                                             float MaxY, float *pMaxSpeed, float OriginalMaxSpeed)
 {
     CPtrNode *pNode = list.GetHeadPtr();
+#ifdef PLATFORM_3DS
+    if (!pNode)
+        return;
+#endif
 
     while (pNode)
     {
@@ -3041,6 +3073,10 @@ void CCarCtrl::SlowCarDownForObjectsSectorList(CPtrList &list, CVehicle *pVehicl
                                                float MaxY, float *pMaxSpeed, float OriginalMaxSpeed)
 {
     CPtrNode *pNode = list.GetHeadPtr();
+#ifdef PLATFORM_3DS
+    if (!pNode || *pMaxSpeed <= 0.0f)
+        return;
+#endif
 
     while (pNode)
     {
@@ -4817,7 +4853,11 @@ void CCarCtrl::DragCarToPoint(CVehicle *pVehicle, CVector *pCoors)
 {
     CVector FrontPoint, RearPoint;
     CVector VecAlongLength, ResultCoors;
+#ifdef PLATFORM_3DS
+    float SinElevation, CosElevation;
+#else
     float Elevation, SinElevation, CosElevation;
+#endif
     CColPoint TestColPoint;
     CEntity *TestEntity;
     CVector HighPoint, Up;
@@ -4955,6 +4995,20 @@ void CCarCtrl::DragCarToPoint(CVehicle *pVehicle, CVector *pCoors)
     }
     pVehicle->LastRearHeight = RearPoint.z;
 
+#ifdef PLATFORM_3DS
+    {
+        // Compute exact pitch sine and cosine algebraically without trig calls.
+        const float dz = FrontPoint.z - RearPoint.z;
+        const float invLen = 1.0f / CMaths::Sqrt(CarLength * CarLength + dz * dz);
+        const float invCarLength = 1.0f / CarLength;
+        CosElevation = CarLength * invLen;
+        SinElevation = dz * invLen;
+
+        pVehicle->GetMatrix().GetRight().x = (FrontPoint.y - RearPoint.y) * invCarLength;
+        pVehicle->GetMatrix().GetRight().y = -(FrontPoint.x - RearPoint.x) * invCarLength;
+        pVehicle->GetMatrix().GetRight().z = 0.0f;
+    }
+#else
     Elevation = CMaths::ATan((FrontPoint.z - RearPoint.z) / CarLength);
     CosElevation = CMaths::Cos(Elevation);
     SinElevation = CMaths::Sin(Elevation);
@@ -4962,6 +5016,7 @@ void CCarCtrl::DragCarToPoint(CVehicle *pVehicle, CVector *pCoors)
     pVehicle->GetMatrix().GetRight().x = (FrontPoint.y - RearPoint.y) / CarLength;
     pVehicle->GetMatrix().GetRight().y = -(FrontPoint.x - RearPoint.x) / CarLength;
     pVehicle->GetMatrix().GetRight().z = 0.0f;
+#endif
 
     pVehicle->GetMatrix().GetForward().x = -CosElevation * pVehicle->GetMatrix().GetRight().y;
     pVehicle->GetMatrix().GetForward().y = CosElevation * pVehicle->GetMatrix().GetRight().x;
@@ -6045,6 +6100,30 @@ void CCarCtrl::SteerAICarWithPhysicsFollowPath(CVehicle *pVehicle, float *pSteer
     }
 
     // slow down when the car isn't pointing at the link or the road bends
+#ifdef PLATFORM_3DS
+    {
+        CCarPathLink *const pOldLink = ThePaths.FindLinkPointer(pVehicle->AutoPilot.OldLink);
+        OldLaneOffset = LANE_WIDTH * (pVehicle->AutoPilot.OldLane + pOldLink->OneWayLaneOffset());
+
+        CarToFirstNode = CGeneral::GetATanOfXY(
+            pOldLink->GetCoorsX() + OldLaneOffset * OldDirY - pVehicle->GetPosition().x,
+            pOldLink->GetCoorsY() - OldLaneOffset * OldDirX - pVehicle->GetPosition().y);
+    }
+
+    SpeedMultiplier = FindSpeedMultiplier(CarToFirstNode - CarOrientation, 0.4f, 1.2f, 0.4f);
+
+    if (DistanceToLink > BEND_SLOW_DOWN_DIST || pVehicle->AutoPilot.CruiseSpeed < BEND_SLOW_DOWN_MIN_CRUISE_SPEED)
+    {
+        SpeedMultiplierBend = 1.0f;
+    }
+    else
+    {
+        OrientationOldLink = CGeneral::GetATanOfXY(OldDirX, OldDirY);
+        OrientationNewLink = CGeneral::GetATanOfXY(NewDirX, NewDirY);
+        SpeedMultiplierBend = FindSpeedMultiplier(OrientationOldLink - OrientationNewLink, 0.1f, 1.2f, 0.4f);
+        SpeedMultiplierBend = 1.0f - (1.0f - SpeedMultiplierBend) * (1.0f - DistanceToLink / BEND_SLOW_DOWN_DIST);
+    }
+#else
     OldLaneOffset = LANE_WIDTH *
         (pVehicle->AutoPilot.OldLane + ThePaths.FindLinkPointer(pVehicle->AutoPilot.OldLink)->OneWayLaneOffset());
 
@@ -6063,6 +6142,7 @@ void CCarCtrl::SteerAICarWithPhysicsFollowPath(CVehicle *pVehicle, float *pSteer
         SpeedMultiplierBend = 1.0f;
     else
         SpeedMultiplierBend = 1.0f - (1.0f - SpeedMultiplierBend) * (1.0f - DistanceToLink / BEND_SLOW_DOWN_DIST);
+#endif
 
     SpeedMultiplier = MIN(MIN(SpeedMultiplier, SpeedMultiplierBend), SpeedMultiplierTraffic);
 

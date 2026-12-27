@@ -676,10 +676,10 @@ void CPostEffects::Render()
     }
     bool cctvTinted = m_bCCTV && (m_CCTVcol.red | m_CCTVcol.green | m_CCTVcol.blue) != 0;
     bool perEyePost =
-        stereoActive && (needPerEyeFrontBuffer || bloomActive || heatHazeActive || speedFxActive || cctvTinted);
+        stereoActive && (needPerEyeFrontBuffer || heatHazeActive || speedFxActive || cctvTinted);
     int eyeCount = perEyePost ? 2 : 1;
-    // Track shared stencil writes across stencil shadows and per-eye heat-haze passes.
-    s_stencilDirtyThisFrame = !stereoActive && PortVfxGetStencilShadows();
+    // Track shared stencil writes across legacy stencil shadows and per-eye heat-haze passes.
+    s_stencilDirtyThisFrame = !stereoActive && PortVfxUseLegacyStencilShadows();
 
     unsigned int savedRandSeed = 0;
     float savedExtraMultiplierLocal = extraMultiplierLocal;
@@ -874,7 +874,8 @@ void CPostEffects::Render()
     if (m_bDarknessFilter && !m_bNightVision && !m_bInfraredVision)
     {
 #ifdef PLATFORM_3DS
-        CaptureFrontBuffer(pRasterFrontBuffer);
+        if (eye == 0)
+            CaptureFrontBuffer(pRasterFrontBuffer);
 #endif
         DarknessFilter(m_DarknessFilterAlpha);
         Radiosity(m_DarknessFilterRadiosityIntensityLimit, 0, 2, 255);
@@ -989,7 +990,8 @@ void CPostEffects::Render()
 #endif
     {
 #ifdef PLATFORM_3DS
-        CaptureFrontBuffer(pRasterFrontBuffer);
+        if (eye == 0)
+            CaptureFrontBuffer(pRasterFrontBuffer);
 #endif
         if (!m_bRadiosityBypassTimeCycleIntensityLimit)
             Radiosity(CTimeCycle::GetHighLightMinIntensity(), m_RadiosityFilterPasses, m_RadiosityRenderPasses,

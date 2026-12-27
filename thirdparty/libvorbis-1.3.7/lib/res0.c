@@ -655,8 +655,8 @@ static int _01forward(oggpack_buffer *opb,
 /* a truncated packet here just means 'stop working'; it's not an error */
 static int _01inverse(vorbis_block *vb,vorbis_look_residue *vl,
                       float **in,int ch,
-                      long (*decodepart)(codebook *, float *,
-                                         oggpack_buffer *,int)){
+                      long (*decodepart)(const codebook *, float *,
+                                         vorbis_fast_br *,int)){
 
   long i,j,k,l,s;
   vorbis_look_residue0 *look=(vorbis_look_residue0 *)vl;
@@ -673,12 +673,14 @@ static int _01inverse(vorbis_block *vb,vorbis_look_residue *vl,
     int partvals=n/samples_per_partition;
     int partwords=(partvals+partitions_per_word-1)/partitions_per_word;
     int ***partword=alloca(ch*sizeof(*partword));
+    vorbis_fast_br br;
 
     for(j=0;j<ch;j++){
       partword[j]=_vorbis_block_alloc(vb,partwords*sizeof(*partword[j]));
-      if(!partword[j])goto errout;
+      if(!partword[j])return(0);
     }
 
+    vorbis_br_init(&br,&vb->opb);
     for(s=0;s<look->stages;s++){
 
       /* each loop decodes on partition codeword containing
@@ -687,7 +689,7 @@ static int _01inverse(vorbis_block *vb,vorbis_look_residue *vl,
         if(s==0){
           /* fetch the partition word for each channel */
           for(j=0;j<ch;j++){
-            int temp=vorbis_book_decode(look->phrasebook,&vb->opb);
+            long temp=vorbis_book_decode_br(look->phrasebook,&br);
 
             if(temp==-1 || temp>=info->partvals)goto eopbreak;
             partword[j][l]=look->decodemap[temp];
@@ -702,16 +704,17 @@ static int _01inverse(vorbis_block *vb,vorbis_look_residue *vl,
             if(info->secondstages[partword[j][l][k]]&(1<<s)){
               codebook *stagebook=look->partbooks[partword[j][l][k]][s];
               if(stagebook){
-                if(decodepart(stagebook,in[j]+offset,&vb->opb,
+                if(decodepart(stagebook,in[j]+offset,&br,
                               samples_per_partition)==-1)goto eopbreak;
               }
             }
           }
       }
     }
+   errout:
+   eopbreak:
+    vorbis_br_sync(&br,&vb->opb);
   }
- errout:
- eopbreak:
   return(0);
 }
 
@@ -722,7 +725,7 @@ int res0_inverse(vorbis_block *vb,vorbis_look_residue *vl,
     if(nonzero[i])
       in[used++]=in[i];
   if(used)
-    return(_01inverse(vb,vl,in,used,vorbis_book_decodevs_add));
+    return(_01inverse(vb,vl,in,used,vorbis_book_decodevs_add_br));
   else
     return(0);
 }
@@ -766,7 +769,7 @@ int res1_inverse(vorbis_block *vb,vorbis_look_residue *vl,
     if(nonzero[i])
       in[used++]=in[i];
   if(used)
-    return(_01inverse(vb,vl,in,used,vorbis_book_decodev_add));
+    return(_01inverse(vb,vl,in,used,vorbis_book_decodev_add_br));
   else
     return(0);
 }
@@ -831,39 +834,76 @@ int res2_inverse(vorbis_block *vb,vorbis_look_residue *vl,
     int partvals=n/samples_per_partition;
     int partwords=(partvals+partitions_per_word-1)/partitions_per_word;
     int **partword=_vorbis_block_alloc(vb,partwords*sizeof(*partword));
-    if(!partword)goto errout;
+    vorbis_fast_br br;
+    if(!partword)return(0);
 
     for(i=0;i<ch;i++)if(nonzero[i])break;
     if(i==ch)return(0); /* no nonzero vectors */
 
-    for(s=0;s<look->stages;s++){
-      for(i=0,l=0;i<partvals;l++){
+    vorbis_br_init(&br,&vb->opb);
+    if(ch==2 && ((info->begin & 1)==0) && ((samples_per_partition & 1)==0)){
+      int pairs_per_part=samples_per_partition>>1;
+      float *base0=in[0]+(info->begin>>1);
+      float *base1=in[1]+(info->begin>>1);
+      const codebook *phrasebook=look->phrasebook;
+      const int *secondstages=info->secondstages;
 
-        if(s==0){
-          /* fetch the partition word */
-          int temp=vorbis_book_decode(look->phrasebook,&vb->opb);
-          if(temp==-1 || temp>=info->partvals)goto eopbreak;
-          partword[l]=look->decodemap[temp];
-          if(partword[l]==NULL)goto errout;
-        }
+      for(s=0;s<look->stages;s++){
+        int stage_mask=1<<s;
+        float *p0=base0;
+        float *p1=base1;
+        for(i=0,l=0;i<partvals;l++){
+          if(s==0){
+            long temp=vorbis_book_decode_br(phrasebook,&br);
+            if(temp==-1 || temp>=info->partvals)goto eopbreak;
+            partword[l]=look->decodemap[temp];
+            if(partword[l]==NULL)goto errout;
+          }
 
-        /* now we decode residual values for the partitions */
-        for(k=0;k<partitions_per_word && i<partvals;k++,i++)
-          if(info->secondstages[partword[l][k]]&(1<<s)){
-            codebook *stagebook=look->partbooks[partword[l][k]][s];
-
-            if(stagebook){
-              if(vorbis_book_decodevv_add(stagebook,in,
-                                          i*samples_per_partition+info->begin,ch,
-                                          &vb->opb,samples_per_partition)==-1)
-                goto eopbreak;
+          {
+            const int *pw=partword[l];
+            for(k=0;k<partitions_per_word && i<partvals;k++,i++,p0+=pairs_per_part,p1+=pairs_per_part){
+              int cls=pw[k];
+              if(secondstages[cls]&stage_mask){
+                const codebook *stagebook=look->partbooks[cls][s];
+                if(stagebook){
+                  if(vorbis_book_decodevv_add_stereo_br(stagebook,p0,p1,&br,pairs_per_part)==-1)
+                    goto eopbreak;
+                }
+              }
             }
           }
+        }
+      }
+    }else{
+      for(s=0;s<look->stages;s++){
+        for(i=0,l=0;i<partvals;l++){
+          if(s==0){
+            long temp=vorbis_book_decode_br(look->phrasebook,&br);
+            if(temp==-1 || temp>=info->partvals)goto eopbreak;
+            partword[l]=look->decodemap[temp];
+            if(partword[l]==NULL)goto errout;
+          }
+
+          /* now we decode residual values for the partitions */
+          for(k=0;k<partitions_per_word && i<partvals;k++,i++)
+            if(info->secondstages[partword[l][k]]&(1<<s)){
+              const codebook *stagebook=look->partbooks[partword[l][k]][s];
+
+              if(stagebook){
+                if(vorbis_book_decodevv_add_br(stagebook,in,
+                                               i*samples_per_partition+info->begin,ch,
+                                               &br,samples_per_partition)==-1)
+                  goto eopbreak;
+              }
+            }
+        }
       }
     }
+   errout:
+   eopbreak:
+    vorbis_br_sync(&br,&vb->opb);
   }
- errout:
- eopbreak:
   return(0);
 }
 

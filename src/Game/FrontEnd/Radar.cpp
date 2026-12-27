@@ -54,6 +54,7 @@
 #include "radar_tiles_3ds.h"
 #include "radar_upscale_3ds.h"
 #include "render_hooks_3ds.h"
+#include "render_stage_3ds.h"
 #endif
 
 // The numbers left bare in this file (#4452) are Android's literals too: CRGBA colours and full alphas (255), the
@@ -91,6 +92,27 @@ static PortRadarViewportOverride s_bottomViewport = {
     1.0f,  1.0f,                          0.0f,                          0.0f, 0.0f, 6.0f};
 
 static const int32 kBottomMapCornerSegments = 10;
+static const int32 kBottomMapRingPoints = 4 * (kBottomMapCornerSegments + 1);
+static const int32 kBottomMapBezelMaxVerts = 4 * (kBottomMapCornerSegments + 2) + 2 * kBottomMapRingPoints * 2;
+static const int32 kBottomMapBezelMaxIndices = 4 * kBottomMapCornerSegments * 3 + 2 * kBottomMapRingPoints * 6;
+
+struct PortBottomBezelCache
+{
+    bool valid;
+    float left;
+    float bottom;
+    float right;
+    float top;
+    float radius;
+    float z;
+    float rhw;
+    int32 numVerts;
+    int32 numIndices;
+    RwIm2DVertex verts[kBottomMapBezelMaxVerts];
+    RwImVertexIndex indices[kBottomMapBezelMaxIndices];
+};
+
+static PortBottomBezelCache s_bottomBezelCache;
 
 static void SetBottomMapVertex(RwIm2DVertex *v, float x, float y, float z, float rhw, const CRGBA &col)
 {
@@ -103,8 +125,8 @@ static void SetBottomMapVertex(RwIm2DVertex *v, float x, float y, float z, float
     RwIm2DVertexSetIntRGBA(v, col.red, col.green, col.blue, col.alpha);
 }
 
-// Fill four rounded corner cutouts outside the map arc without render targets.
-static void DrawBottomMapCornerMasks(const CRect &frameRect, float radius, const CRGBA &color)
+static void AppendBottomMapCornerMasks(PortBottomBezelCache &cache, const CRect &frameRect, float radius, float z,
+                                       float rhw, const CRGBA &color)
 {
     const float x0 = frameRect.left;
     const float y0 = frameRect.bottom;
@@ -113,33 +135,53 @@ static void DrawBottomMapCornerMasks(const CRect &frameRect, float radius, const
     if (x1 <= x0 || y1 <= y0 || radius < 1.0f)
         return;
 
-    const float z = CSprite2d::NearScreenZ;
-    const float rhw = CSprite2d::RecipNearClip;
     const float cornerHubX[4] = {x0 - 1.0f, x1 + 1.0f, x1 + 1.0f, x0 - 1.0f};
     const float cornerHubY[4] = {y0 - 1.0f, y0 - 1.0f, y1 + 1.0f, y1 + 1.0f};
     const float arcCenterX[4] = {x0 + radius, x1 - radius, x1 - radius, x0 + radius};
     const float arcCenterY[4] = {y0 + radius, y0 + radius, y1 - radius, y1 - radius};
     const float startAngle[4] = {1.5f * PI, 2.0f * PI, 0.5f * PI, PI};
 
-    RwIm2DVertex fan[kBottomMapCornerSegments + 2];
     for (int32 c = 0; c < 4; c++)
     {
-        SetBottomMapVertex(&fan[0], cornerHubX[c], cornerHubY[c], z, rhw, color);
+        const RwImVertexIndex hub = (RwImVertexIndex)cache.numVerts;
+        SetBottomMapVertex(&cache.verts[cache.numVerts++], cornerHubX[c], cornerHubY[c], z, rhw, color);
         for (int32 k = 0; k <= kBottomMapCornerSegments; k++)
         {
             const float t = (float)k / (float)kBottomMapCornerSegments;
             const float angle = startAngle[c] - t * HALFPI;
             const float px = arcCenterX[c] + radius * cosf(angle);
             const float py = arcCenterY[c] + radius * sinf(angle);
-            SetBottomMapVertex(&fan[k + 1], px, py, z, rhw, color);
+            SetBottomMapVertex(&cache.verts[cache.numVerts++], px, py, z, rhw, color);
         }
-        RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, fan, kBottomMapCornerSegments + 2);
+        for (int32 k = 0; k < kBottomMapCornerSegments; k++)
+        {
+            cache.indices[cache.numIndices++] = hub;
+            cache.indices[cache.numIndices++] = (RwImVertexIndex)(hub + 1 + k);
+            cache.indices[cache.numIndices++] = (RwImVertexIndex)(hub + 2 + k);
+        }
     }
 }
 
-// Draw one closed-loop rounded bezel stroke around frameRect as a triangle strip.
-static void DrawBottomMapRoundedRing(const CRect &frameRect, float radius, float innerOffset, float outerOffset,
-                                     const CRGBA &color)
+static void AppendBottomMapRingQuadIndices(PortBottomBezelCache &cache, int32 baseVertex, int32 pairCount)
+{
+    for (int32 p = 0; p < pairCount; p++)
+    {
+        const int32 next = (p + 1 < pairCount) ? (p + 1) : 0;
+        const RwImVertexIndex in0 = (RwImVertexIndex)(baseVertex + p * 2);
+        const RwImVertexIndex out0 = (RwImVertexIndex)(baseVertex + p * 2 + 1);
+        const RwImVertexIndex in1 = (RwImVertexIndex)(baseVertex + next * 2);
+        const RwImVertexIndex out1 = (RwImVertexIndex)(baseVertex + next * 2 + 1);
+        cache.indices[cache.numIndices++] = in0;
+        cache.indices[cache.numIndices++] = out0;
+        cache.indices[cache.numIndices++] = in1;
+        cache.indices[cache.numIndices++] = out0;
+        cache.indices[cache.numIndices++] = out1;
+        cache.indices[cache.numIndices++] = in1;
+    }
+}
+
+static void AppendBottomMapRoundedRing(PortBottomBezelCache &cache, const CRect &frameRect, float radius,
+                                       float innerOffset, float outerOffset, float z, float rhw, const CRGBA &color)
 {
     const float x0 = frameRect.left;
     const float y0 = frameRect.bottom;
@@ -184,11 +226,7 @@ static void DrawBottomMapRoundedRing(const CRect &frameRect, float radius, float
     const float outCenterY[4] = {outY0 + outR, outY0 + outR, outY1 - outR, outY1 - outR};
     const float startAngle[4] = {PI, 1.5f * PI, 0.0f, 0.5f * PI};
 
-    const float z = CSprite2d::NearScreenZ;
-    const float rhw = CSprite2d::RecipNearClip;
-    RwIm2DVertex strip[(4 * (kBottomMapCornerSegments + 1) + 1) * 2];
-    int32 count = 0;
-
+    const int32 baseVertex = cache.numVerts;
     for (int32 c = 0; c < 4; c++)
     {
         for (int32 k = 0; k <= kBottomMapCornerSegments; k++)
@@ -197,18 +235,17 @@ static void DrawBottomMapRoundedRing(const CRect &frameRect, float radius, float
             const float angle = startAngle[c] + t * HALFPI;
             const float ca = cosf(angle);
             const float sa = sinf(angle);
-            SetBottomMapVertex(&strip[count++], inCenterX[c] + inR * ca, inCenterY[c] + inR * sa, z, rhw, color);
-            SetBottomMapVertex(&strip[count++], outCenterX[c] + outR * ca, outCenterY[c] + outR * sa, z, rhw, color);
+            SetBottomMapVertex(&cache.verts[cache.numVerts++], inCenterX[c] + inR * ca, inCenterY[c] + inR * sa, z, rhw,
+                               color);
+            SetBottomMapVertex(&cache.verts[cache.numVerts++], outCenterX[c] + outR * ca, outCenterY[c] + outR * sa, z,
+                               rhw, color);
         }
     }
-
-    strip[count++] = strip[0];
-    strip[count++] = strip[1];
-    RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRISTRIP, strip, count);
+    AppendBottomMapRingQuadIndices(cache, baseVertex, kBottomMapRingPoints);
 }
 
-// Draw a closed-loop rectangular bezel stroke when corner radius is zero.
-static void DrawBottomMapRectRing(const CRect &frameRect, float innerOffset, float outerOffset, const CRGBA &color)
+static void AppendBottomMapRectRing(PortBottomBezelCache &cache, const CRect &frameRect, float innerOffset,
+                                    float outerOffset, float z, float rhw, const CRGBA &color)
 {
     const float x0 = frameRect.left;
     const float y0 = frameRect.bottom;
@@ -229,20 +266,57 @@ static void DrawBottomMapRectRing(const CRect &frameRect, float innerOffset, flo
     const float outX1 = x1 + outerOffset;
     const float outY1 = y1 + outerOffset;
 
+    const int32 baseVertex = cache.numVerts;
+    SetBottomMapVertex(&cache.verts[cache.numVerts++], inX0, inY0, z, rhw, color);
+    SetBottomMapVertex(&cache.verts[cache.numVerts++], outX0, outY0, z, rhw, color);
+    SetBottomMapVertex(&cache.verts[cache.numVerts++], inX1, inY0, z, rhw, color);
+    SetBottomMapVertex(&cache.verts[cache.numVerts++], outX1, outY0, z, rhw, color);
+    SetBottomMapVertex(&cache.verts[cache.numVerts++], inX1, inY1, z, rhw, color);
+    SetBottomMapVertex(&cache.verts[cache.numVerts++], outX1, outY1, z, rhw, color);
+    SetBottomMapVertex(&cache.verts[cache.numVerts++], inX0, inY1, z, rhw, color);
+    SetBottomMapVertex(&cache.verts[cache.numVerts++], outX0, outY1, z, rhw, color);
+    AppendBottomMapRingQuadIndices(cache, baseVertex, 4);
+}
+
+// Precompute corner cutouts and bezel strokes once per geometry key into one indexed draw.
+static void DrawBottomMapBezelCached(const CRect &frameRect, float cornerRadiusPx)
+{
     const float z = CSprite2d::NearScreenZ;
     const float rhw = CSprite2d::RecipNearClip;
-    RwIm2DVertex strip[10];
-    SetBottomMapVertex(&strip[0], inX0, inY0, z, rhw, color);
-    SetBottomMapVertex(&strip[1], outX0, outY0, z, rhw, color);
-    SetBottomMapVertex(&strip[2], inX1, inY0, z, rhw, color);
-    SetBottomMapVertex(&strip[3], outX1, outY0, z, rhw, color);
-    SetBottomMapVertex(&strip[4], inX1, inY1, z, rhw, color);
-    SetBottomMapVertex(&strip[5], outX1, outY1, z, rhw, color);
-    SetBottomMapVertex(&strip[6], inX0, inY1, z, rhw, color);
-    SetBottomMapVertex(&strip[7], outX0, outY1, z, rhw, color);
-    strip[8] = strip[0];
-    strip[9] = strip[1];
-    RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRISTRIP, strip, 10);
+    if (!s_bottomBezelCache.valid || s_bottomBezelCache.left != frameRect.left ||
+        s_bottomBezelCache.bottom != frameRect.bottom || s_bottomBezelCache.right != frameRect.right ||
+        s_bottomBezelCache.top != frameRect.top || s_bottomBezelCache.radius != cornerRadiusPx ||
+        s_bottomBezelCache.z != z || s_bottomBezelCache.rhw != rhw)
+    {
+        s_bottomBezelCache.valid = true;
+        s_bottomBezelCache.left = frameRect.left;
+        s_bottomBezelCache.bottom = frameRect.bottom;
+        s_bottomBezelCache.right = frameRect.right;
+        s_bottomBezelCache.top = frameRect.top;
+        s_bottomBezelCache.radius = cornerRadiusPx;
+        s_bottomBezelCache.z = z;
+        s_bottomBezelCache.rhw = rhw;
+        s_bottomBezelCache.numVerts = 0;
+        s_bottomBezelCache.numIndices = 0;
+
+        if (cornerRadiusPx >= 1.0f)
+        {
+            AppendBottomMapCornerMasks(s_bottomBezelCache, frameRect, cornerRadiusPx, z, rhw, CRGBA(16, 16, 14, 255));
+            AppendBottomMapRoundedRing(s_bottomBezelCache, frameRect, cornerRadiusPx, -1.75f, 1.75f, z, rhw,
+                                       CRGBA(8, 8, 8, 225));
+            AppendBottomMapRoundedRing(s_bottomBezelCache, frameRect, cornerRadiusPx, -0.75f, 0.75f, z, rhw,
+                                       CRGBA(162, 158, 148, 230));
+        }
+        else
+        {
+            AppendBottomMapRectRing(s_bottomBezelCache, frameRect, -1.75f, 1.75f, z, rhw, CRGBA(8, 8, 8, 225));
+            AppendBottomMapRectRing(s_bottomBezelCache, frameRect, -0.75f, 0.75f, z, rhw, CRGBA(162, 158, 148, 230));
+        }
+    }
+
+    if (s_bottomBezelCache.numIndices > 0)
+        RwIm2DRenderIndexedPrimitive_BUGFIX(rwPRIMTYPETRILIST, s_bottomBezelCache.verts, s_bottomBezelCache.numVerts,
+                                            s_bottomBezelCache.indices, s_bottomBezelCache.numIndices);
 }
 
 static const int32 kRoadBatchQuads = 64;
@@ -617,6 +691,27 @@ sFilename RadarBlipSpriteFilenames[MAX_RADAR_SPRITE_BLIPS] = {
 Int16 CRadar::MapLegendList[NUM_RADAR_TRACES];
 CRGBA CRadar::ArrowBlipColour[NUM_LEGEND_ARROW_COLOURS];
 sRadarTrace CRadar::ms_RadarTrace[NUM_RADAR_TRACES];
+static int32 s_activeTraceCount = 0;
+static int32 s_maxActiveTrace = -1;
+static bool s_traceBoundsDirty = true;
+
+// Rebuild active trace bounds after Initialise or direct savegame loads into ms_RadarTrace.
+static void RefreshTraceBounds()
+{
+    int32 count = 0;
+    int32 maxIdx = -1;
+    for (int32 i = 0; i < NUM_RADAR_TRACES; i++)
+    {
+        if (CRadar::ms_RadarTrace[i].bTrackingBlip)
+        {
+            count++;
+            maxIdx = i;
+        }
+    }
+    s_activeTraceCount = count;
+    s_maxActiveTrace = maxIdx;
+    s_traceBoundsDirty = false;
+}
 CVector2D CRadar::vec2DRadarOrigin;
 float CRadar::m_radarRange;
 CRect CRadar::m_radarRect;
@@ -1302,6 +1397,12 @@ int32 CRadar::SetCoordBlip(eBlipType BlpType, CVector vecPosition, UInt32 nColou
         ms_RadarTrace[Index].nBlipSprite = RADAR_SPRITE_NONE;
         ms_RadarTrace[Index].nCoordBlipAppearance = COORD_BLIP_APPEARANCE_NORMAL;
         ms_RadarTrace[Index].pEntryExit = NULL;
+        if (!s_traceBoundsDirty)
+        {
+            s_activeTraceCount++;
+            if ((int32)Index > s_maxActiveTrace)
+                s_maxActiveTrace = (int32)Index;
+        }
         return GetNewUniqueBlipIndex(Index);
     }
     return -1;
@@ -1349,6 +1450,12 @@ int32 CRadar::SetEntityBlip(eBlipType BlpType, Int32 IndexInPool, UInt32 nColour
         ms_RadarTrace[Index].nBlipSprite = RADAR_SPRITE_NONE;
         ms_RadarTrace[Index].nCoordBlipAppearance = COORD_BLIP_APPEARANCE_NORMAL;
         ms_RadarTrace[Index].pEntryExit = NULL;
+        if (!s_traceBoundsDirty)
+        {
+            s_activeTraceCount++;
+            if ((int32)Index > s_maxActiveTrace)
+                s_maxActiveTrace = (int32)Index;
+        }
         return GetNewUniqueBlipIndex(Index);
     }
     return -1;
@@ -2191,10 +2298,15 @@ void CRadar::SetMapCentreToPlayerCoords()
 
 void CRadar::Draw3dMarkers()
 {
+    if (s_traceBoundsDirty)
+        RefreshTraceBounds();
+    if (s_activeTraceCount == 0)
+        return;
+
     CEntity *pEntity;
     int32 ActualPickupIndex;
 
-    for (int32 nTrace = 0; nTrace < NUM_RADAR_TRACES; nTrace++)
+    for (int32 nTrace = 0; nTrace <= s_maxActiveTrace; nTrace++)
     {
         if (ms_RadarTrace[nTrace].bTrackingBlip)
         {
@@ -3173,6 +3285,10 @@ void CRadar::Initialise()
         ms_RadarTrace[i].ReferenceIndex = 1;
     }
 
+    s_activeTraceCount = 0;
+    s_maxActiveTrace = -1;
+    s_traceBoundsDirty = true;
+
     m_radarRange = RADAR_MAX_RANGE;
 
     for (i = 0; i < RADAR_NUM_TILES * RADAR_NUM_TILES; i++)
@@ -3190,6 +3306,7 @@ void CRadar::ClearActualBlip(int32 ActualIndex)
 {
     if (ActualIndex >= 0 && ActualIndex < NUM_RADAR_TRACES)
     {
+        const bool wasTracking = ms_RadarTrace[ActualIndex].bTrackingBlip != 0;
         SetRadarMarkerState(ActualIndex, false);
         ms_RadarTrace[ActualIndex].fBlipMarkerScale = 1.0f;
         ms_RadarTrace[ActualIndex].nBlipScale = 1;
@@ -3204,6 +3321,18 @@ void CRadar::ClearActualBlip(int32 ActualIndex)
         ms_RadarTrace[ActualIndex].nCoordBlipAppearance = COORD_BLIP_APPEARANCE_NORMAL;
         ms_RadarTrace[ActualIndex].nBlipDisplayFlag = BLIPDISPLAY_NEITHER;
         ms_RadarTrace[ActualIndex].BlipType = BLIPTYPE_UNUSED;
+        if (!s_traceBoundsDirty && wasTracking)
+        {
+            if (s_activeTraceCount > 0)
+                s_activeTraceCount--;
+            if (ActualIndex == s_maxActiveTrace)
+            {
+                int32 maxIdx = ActualIndex - 1;
+                while (maxIdx >= 0 && !ms_RadarTrace[maxIdx].bTrackingBlip)
+                    maxIdx--;
+                s_maxActiveTrace = maxIdx;
+            }
+        }
     }
 }
 
@@ -3287,12 +3416,52 @@ void CRadar::DrawBlips()
         }
     }
 
-    bool8 Order = true;
-    do
+    if (s_traceBoundsDirty)
+        RefreshTraceBounds();
+
+    if (s_activeTraceCount > 0)
     {
-        for (uint8 c = BLIP_DISPLAY_PLACES; c <= BLIP_DISPLAY_PEOPLE; c++)
+        const int32 maxTrace = s_maxActiveTrace;
+        bool8 Order = true;
+        do
         {
-            for (nTrace = 0; nTrace < NUM_RADAR_TRACES; nTrace++)
+            for (uint8 c = BLIP_DISPLAY_PLACES; c <= BLIP_DISPLAY_PEOPLE; c++)
+            {
+                for (nTrace = 0; nTrace <= maxTrace; nTrace++)
+                {
+                    if (ms_RadarTrace[nTrace].bTrackingBlip)
+                    {
+                        switch (ms_RadarTrace[nTrace].BlipType)
+                        {
+                        case BLIPTYPE_COORDS:
+                        case BLIPTYPE_CONTACT:
+                            if (ms_RadarTrace[nTrace].nBlipSprite != RADAR_SPRITE_WAYPOINT)  // the waypoint, drawn last
+                            {
+                                if (DisplayThisBlip(ms_RadarTrace[nTrace].nBlipSprite, c))
+                                    DrawCoordBlip(nTrace, Order);
+                            }
+                            break;
+                        case BLIPTYPE_CAR:
+                        case BLIPTYPE_CHAR:
+                        case BLIPTYPE_OBJECT:
+                        case BLIPTYPE_PICKUP:
+                            if (DisplayThisBlip(ms_RadarTrace[nTrace].nBlipSprite, c))
+                                DrawEntityBlip(nTrace, Order);
+                            break;
+                        case BLIPTYPE_SEARCHLIGHT:
+                        case BLIPTYPE_AIRSTRIP:
+                            if (c == BLIP_DISPLAY_PEOPLE)
+                            {
+                                if (!CTheScripts::bPlayerIsOffTheMap || !FrontEndMenuManager.DisplayingMap)
+                                    DrawEntityBlip(nTrace, Order);
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+
+            for (nTrace = 0; nTrace <= maxTrace; nTrace++)
             {
                 if (ms_RadarTrace[nTrace].bTrackingBlip)
                 {
@@ -3300,52 +3469,19 @@ void CRadar::DrawBlips()
                     {
                     case BLIPTYPE_COORDS:
                     case BLIPTYPE_CONTACT:
-                        if (ms_RadarTrace[nTrace].nBlipSprite != RADAR_SPRITE_WAYPOINT)  // the waypoint, drawn last
+                        if (ms_RadarTrace[nTrace].nBlipSprite == RADAR_SPRITE_WAYPOINT)
                         {
-                            if (DisplayThisBlip(ms_RadarTrace[nTrace].nBlipSprite, c))
+                            if (DisplayThisBlip(ms_RadarTrace[nTrace].nBlipSprite, 2))
                                 DrawCoordBlip(nTrace, Order);
                         }
                         break;
-                    case BLIPTYPE_CAR:
-                    case BLIPTYPE_CHAR:
-                    case BLIPTYPE_OBJECT:
-                    case BLIPTYPE_PICKUP:
-                        if (DisplayThisBlip(ms_RadarTrace[nTrace].nBlipSprite, c))
-                            DrawEntityBlip(nTrace, Order);
-                        break;
-                    case BLIPTYPE_SEARCHLIGHT:
-                    case BLIPTYPE_AIRSTRIP:
-                        if (c == BLIP_DISPLAY_PEOPLE)
-                        {
-                            if (!CTheScripts::bPlayerIsOffTheMap || !FrontEndMenuManager.DisplayingMap)
-                                DrawEntityBlip(nTrace, Order);
-                        }
-                        break;
                     }
                 }
             }
-        }
 
-        for (nTrace = 0; nTrace < NUM_RADAR_TRACES; nTrace++)
-        {
-            if (ms_RadarTrace[nTrace].bTrackingBlip)
-            {
-                switch (ms_RadarTrace[nTrace].BlipType)
-                {
-                case BLIPTYPE_COORDS:
-                case BLIPTYPE_CONTACT:
-                    if (ms_RadarTrace[nTrace].nBlipSprite == RADAR_SPRITE_WAYPOINT)
-                    {
-                        if (DisplayThisBlip(ms_RadarTrace[nTrace].nBlipSprite, 2))
-                            DrawCoordBlip(nTrace, Order);
-                    }
-                    break;
-                }
-            }
-        }
-
-        Order = !Order;
-    } while (!Order);
+            Order = !Order;
+        } while (!Order);
+    }
 
     if (FrontEndMenuManager.DisplayingMap)
     {
@@ -3877,6 +4013,7 @@ void CRadar::PortRenderBottomMap(const CRect &rect, CVector2D origin, float rang
         RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
         RwRenderStateSet(rwRENDERSTATETEXTUREPERSPECTIVE, (void *)FALSE);
 
+        PORT_RENDER_BEGIN(bottomMap, PORT_RENDER_BOTTOM_MAP);
         float aspectRatio = h > 0.0f ? w / h : 1.0f;
         int32 minTx = 0, maxTx = 0, minTy = 0, maxTy = 0;
         ComputeBottomTileWindow(origin.x, origin.y, clampedRange, rotateWithCamera, aspectRatio, &minTx, &maxTx,
@@ -3891,15 +4028,20 @@ void CRadar::PortRenderBottomMap(const CRect &rect, CVector2D origin, float rang
                                    frameRect.bottom, frameRect.right, frameRect.top, &roads);
         DrawMapRoads(roads, clampedRange);
         DrawRadarGangOverlay(false);
+        CSprite2d::RenderVertexBuffer();
+        PORT_RENDER_END(bottomMap);
     }
-
-    CSprite2d::RenderVertexBuffer();
+    else
+    {
+        CSprite2d::RenderVertexBuffer();
+    }
 
     // Widen scissor to the outer viewport so clamped blips straddle the rounded bezel.
     PortRenderSetBottomScissor((int)rect.left, (int)rect.bottom, (int)rect.right, (int)rect.top);
 
     if (cornerRadiusPx >= 1.0f || insetPx > 0.0f)
     {
+        PORT_RENDER_BEGIN(bottomBezel, PORT_RENDER_BOTTOM_BEZEL);
         RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
         RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);
         RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
@@ -3909,21 +4051,14 @@ void CRadar::PortRenderBottomMap(const CRect &rect, CVector2D origin, float rang
         RwRenderStateSet(rwRENDERSTATESHADEMODE, (void *)rwSHADEMODEFLAT);
         RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
 
-        if (cornerRadiusPx >= 1.0f)
-        {
-            DrawBottomMapCornerMasks(frameRect, cornerRadiusPx, CRGBA(16, 16, 14, 255));
-            DrawBottomMapRoundedRing(frameRect, cornerRadiusPx, -1.75f, 1.75f, CRGBA(8, 8, 8, 225));
-            DrawBottomMapRoundedRing(frameRect, cornerRadiusPx, -0.75f, 0.75f, CRGBA(162, 158, 148, 230));
-        }
-        else
-        {
-            DrawBottomMapRectRing(frameRect, -1.75f, 1.75f, CRGBA(8, 8, 8, 225));
-            DrawBottomMapRectRing(frameRect, -0.75f, 0.75f, CRGBA(162, 158, 148, 230));
-        }
+        DrawBottomMapBezelCached(frameRect, cornerRadiusPx);
+        PORT_RENDER_END(bottomBezel);
     }
 
+    PORT_RENDER_BEGIN(bottomBlips, PORT_RENDER_BOTTOM_BLIPS);
     DrawBlips();
     CSprite2d::RenderVertexBuffer();
+    PORT_RENDER_END(bottomBlips);
     PortRenderClearBottomScissor();
 
     s_bottomViewport.active = false;

@@ -2,6 +2,9 @@
 #include "audiozones.h"
 #include "../Core/Camera.h"
 #include "../Core/Game.h"
+#ifdef PLATFORM_3DS
+#include "../Core/Timer.h"
+#endif
 #include "../Maths/Maths.h"
 #include "../Core/Placeable.h"
 #include "../Core/player.h"
@@ -48,7 +51,7 @@ float CAEAudioEnvironment::GetDopplerRelativeFrequency(float fOldDistance, float
 
     TimeStep = TimeNewDistanceUpdated - TimeOldDistanceUpdated;
 
-    fRelativeVelocityMpS = fDistanceChange * 1000.0 / (float)TimeStep * fDopplerScale;
+    fRelativeVelocityMpS = fDistanceChange * 1000.0f / (float)TimeStep * fDopplerScale;
 
     fAbsRelativeVelocityMpS = CMaths::Abs(fRelativeVelocityMpS);
     if (fAbsRelativeVelocityMpS >= AE_SPEED_OF_SOUND)
@@ -73,6 +76,58 @@ float CAEAudioEnvironment::GetDopplerRelativeFrequency(float fOldDistance, float
 // default). The player test's lines (148, CamToPlayer at 154, the clamp at 157) leave room for the fallback arm first.
 void CAEAudioEnvironment::GetPositionRelativeToCamera(CVector *pRelativePosition, CVector *pOriginalPosition)
 {
+    if (!pOriginalPosition)
+        return;
+
+#ifdef PLATFORM_3DS
+    // Cache microphone origin and camera basis once per frame across sound evaluations.
+    static UInt32 sCacheFrame = 0xFFFFFFFFu;
+    static UInt16 sCacheMode = 0xFFFFu;
+    static CVector sCacheCamPos;
+    static CVector sCacheMikePos;
+    static CVector sCacheRight;
+    static CVector sCacheForward;
+    static CVector sCacheUp;
+
+    const UInt16 camMode = TheCamera.Cams[TheCamera.ActiveCam].Mode;
+    const CVector &camPos = TheCamera.GetPosition();
+    if (sCacheFrame != CTimer::m_FrameCounter || sCacheMode != camMode || !(sCacheCamPos == camPos))
+    {
+        const CMatrix &camMat = TheCamera.GetMatrix();
+        sCacheRight = camMat.GetRight();
+        sCacheForward = camMat.GetForward();
+        sCacheUp = camMat.GetUp();
+        switch (camMode)
+        {
+        case CCam::MODE_SNIPER:
+        case CCam::MODE_ROCKETLAUNCHER:
+        case CCam::MODE_1STPERSON:
+            sCacheMikePos = camPos - AE_1ST_PERSON_PULLBACK_DIST * sCacheForward;
+            break;
+        default:
+        {
+            float fDistToPlayer;
+            CPlayerPed *pPlayer = FindPlayerPed();
+            if (!pPlayer)
+                fDistToPlayer = AE_MIN_MIKE_DIST_TO_PLAYER;
+            else
+                fDistToPlayer = (pPlayer->GetPosition() - camPos).Magnitude();
+            const float fBoomMikeLength =
+                MAX(0.0f, MIN(fDistToPlayer - AE_MIN_MIKE_DIST_TO_PLAYER, AE_BOOM_MIKE_LENGTH));
+            sCacheMikePos = camPos + fBoomMikeLength * sCacheForward;
+            break;
+        }
+        }
+        sCacheFrame = CTimer::m_FrameCounter;
+        sCacheMode = camMode;
+        sCacheCamPos = camPos;
+    }
+
+    const CVector TranslatedPosition = *pOriginalPosition - sCacheMikePos;
+    pRelativePosition->x = -DotProduct(TranslatedPosition, sCacheRight);
+    pRelativePosition->y = DotProduct(TranslatedPosition, sCacheForward);
+    pRelativePosition->z = DotProduct(TranslatedPosition, sCacheUp);
+#else
     CMatrix CameraMatrix;
     CVector TranslatedPosition;
     CVector CamToPlayer;
@@ -80,47 +135,45 @@ void CAEAudioEnvironment::GetPositionRelativeToCamera(CVector *pRelativePosition
     float fDistToPlayer;
     float fBoomMikeLength;
 
-    if (pOriginalPosition)
+    switch (TheCamera.Cams[TheCamera.ActiveCam].Mode)
     {
-        switch (TheCamera.Cams[TheCamera.ActiveCam].Mode)
+    case CCam::MODE_SNIPER:
+    case CCam::MODE_ROCKETLAUNCHER:
+    case CCam::MODE_1STPERSON:
+        CameraMatrix = TheCamera.GetMatrix();
+        MikePosition = TheCamera.GetPosition() - AE_1ST_PERSON_PULLBACK_DIST * CameraMatrix.GetForward();
+
+        TranslatedPosition = *pOriginalPosition - MikePosition;
+
+        pRelativePosition->x = -DotProduct(TranslatedPosition, CameraMatrix.GetRight());
+        pRelativePosition->y = DotProduct(TranslatedPosition, CameraMatrix.GetForward());
+        pRelativePosition->z = DotProduct(TranslatedPosition, CameraMatrix.GetUp());
+        break;
+
+    default:
+        CPlayerPed *pPlayer = FindPlayerPed();
+        if (!pPlayer)
         {
-        case CCam::MODE_SNIPER:
-        case CCam::MODE_ROCKETLAUNCHER:
-        case CCam::MODE_1STPERSON:
-            CameraMatrix = TheCamera.GetMatrix();
-            MikePosition = TheCamera.GetPosition() - AE_1ST_PERSON_PULLBACK_DIST * CameraMatrix.GetForward();
-
-            TranslatedPosition = *pOriginalPosition - MikePosition;
-
-            pRelativePosition->x = -DotProduct(TranslatedPosition, CameraMatrix.GetRight());
-            pRelativePosition->y = DotProduct(TranslatedPosition, CameraMatrix.GetForward());
-            pRelativePosition->z = DotProduct(TranslatedPosition, CameraMatrix.GetUp());
-            break;
-
-        default:
-            CPlayerPed *pPlayer = FindPlayerPed();
-            if (!pPlayer)
-            {
-                fDistToPlayer = AE_MIN_MIKE_DIST_TO_PLAYER;
-            }
-            else
-            {
-                CamToPlayer = pPlayer->GetPosition() - TheCamera.GetPosition();
-                fDistToPlayer = CamToPlayer.Magnitude();
-            }
-
-            fBoomMikeLength = MAX(0.0f, MIN(fDistToPlayer - AE_MIN_MIKE_DIST_TO_PLAYER, AE_BOOM_MIKE_LENGTH));
-            CameraMatrix = TheCamera.GetMatrix();
-            MikePosition = TheCamera.GetPosition() + fBoomMikeLength * CameraMatrix.GetForward();
-
-            TranslatedPosition = *pOriginalPosition - MikePosition;
-
-            pRelativePosition->x = -DotProduct(TranslatedPosition, CameraMatrix.GetRight());
-            pRelativePosition->y = DotProduct(TranslatedPosition, CameraMatrix.GetForward());
-            pRelativePosition->z = DotProduct(TranslatedPosition, CameraMatrix.GetUp());
-            break;
+            fDistToPlayer = AE_MIN_MIKE_DIST_TO_PLAYER;
         }
+        else
+        {
+            CamToPlayer = pPlayer->GetPosition() - TheCamera.GetPosition();
+            fDistToPlayer = CamToPlayer.Magnitude();
+        }
+
+        fBoomMikeLength = MAX(0.0f, MIN(fDistToPlayer - AE_MIN_MIKE_DIST_TO_PLAYER, AE_BOOM_MIKE_LENGTH));
+        CameraMatrix = TheCamera.GetMatrix();
+        MikePosition = TheCamera.GetPosition() + fBoomMikeLength * CameraMatrix.GetForward();
+
+        TranslatedPosition = *pOriginalPosition - MikePosition;
+
+        pRelativePosition->x = -DotProduct(TranslatedPosition, CameraMatrix.GetRight());
+        pRelativePosition->y = DotProduct(TranslatedPosition, CameraMatrix.GetForward());
+        pRelativePosition->z = DotProduct(TranslatedPosition, CameraMatrix.GetUp());
+        break;
     }
+#endif
 }
 
 void CAEAudioEnvironment::GetPositionRelativeToCamera(CVector *pRelativePosition, CPlaceable *pPlaceableObject)
@@ -250,8 +303,30 @@ float CAEAudioEnvironment::GetDistanceAttenuation(float fDistance)
     return fAttenuation;
 }
 
+#ifdef PLATFORM_3DS
+float CAEAudioEnvironment::GetDirectionalMikeAttenuation(const CVector &RelativePosition, float fDistance)
+{
+    if (AE_COS_CONE_ANGLE == -1.0f)
+        return 0.0f;
+
+    const float fCosAngle = (fDistance > 0.0f) ? (RelativePosition.y / fDistance) : 0.0f;
+
+    if (fCosAngle >= AE_COS_CONE_ANGLE)
+        return 0.0f;
+
+    if (fCosAngle <= AE_COS_REAR_CONE_ANGLE)
+        return AE_MAX_DIRNL_MIKE_ATTN;
+
+    const float fTranslatedRatio = (AE_COS_CONE_ANGLE - fCosAngle) / (AE_COS_CONE_ANGLE - AE_COS_REAR_CONE_ANGLE);
+    return fTranslatedRatio * AE_MAX_DIRNL_MIKE_ATTN;
+}
+#endif
+
 float CAEAudioEnvironment::GetDirectionalMikeAttenuation(const CVector &RelativePosition)
 {
+#ifdef PLATFORM_3DS
+    return GetDirectionalMikeAttenuation(RelativePosition, RelativePosition.Magnitude());
+#else
     CVector vFront(0.0f, 1.0f, 0.0f);
     float fCosAngle;
     float fTranslatedRatio;
@@ -273,6 +348,7 @@ float CAEAudioEnvironment::GetDirectionalMikeAttenuation(const CVector &Relative
     fTranslatedRatio = (AE_COS_CONE_ANGLE - fCosAngle) / (AE_COS_CONE_ANGLE - AE_COS_REAR_CONE_ANGLE);
 
     return fTranslatedRatio * AE_MAX_DIRNL_MIKE_ATTN;
+#endif
 }
 
 tReverbEnvironmentAndDepth gAudioZoneToReverbEnvironmentMap[68] = {

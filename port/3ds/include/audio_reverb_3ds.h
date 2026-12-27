@@ -75,6 +75,7 @@ struct PortAudioReverb3ds {
 
     uint32_t environment;
     int32_t roomMb;
+    uint32_t sampleRate;
     uint32_t silentSamples;
     bool tailActive;
     bool buffersClean;
@@ -101,6 +102,9 @@ void PortAudioReverbReset(PortAudioReverb3ds *state);
 
 // Apply an EAX environment preset and room depth in millibels.
 void PortAudioReverbConfigure(PortAudioReverb3ds *state, uint32_t environment, int32_t roomMb);
+
+// Update the reverb output sample rate, clearing stale delay tails and recalculating timings.
+void PortAudioReverbSetSampleRate(PortAudioReverb3ds *state, uint32_t sampleRate);
 
 // Initialize staged EAX environment and room state to dry bypass.
 void PortAudioReverbPendingInit(PortAudioReverbPending *pending);

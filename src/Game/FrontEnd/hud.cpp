@@ -46,6 +46,9 @@ int IsInRange10To15(int n) // real name unknown: named from what it does; nothin
 #include "bottom_ui_3ds.h"
 #include "counter_rows_3ds.h"
 #include "crosshair_3ds.h"
+#ifdef GTASA_3DS_TEST_HARNESS
+#include "diag_hud_3ds.h"
+#endif
 #include "menu_place_3ds.h"
 #include "render_hooks_3ds.h"
 #include "render_stage_3ds.h"
@@ -1555,7 +1558,13 @@ void CHud::DrawScriptText(Bool8 bBeforeFade)
 
     CTheScripts::DrawScriptSpritesAndRectangles(bBeforeFade);
 
-    for (uint16 loop = 0; loop < NUM_INTRO_TEXT_LINES; loop++)
+    const uint16 numLines = CTheScripts::NumberOfIntroTextLinesThisFrame < NUM_INTRO_TEXT_LINES
+                                ? CTheScripts::NumberOfIntroTextLinesThisFrame
+                                : NUM_INTRO_TEXT_LINES;
+    if (numLines == 0)
+        return;
+
+    for (uint16 loop = 0; loop < numLines; loop++)
     {
         if (CTheScripts::IntroTextLines[loop].ScriptTextLabel[0])
         {
@@ -2234,9 +2243,13 @@ static void DrawFpsCounter()
 #endif
 
     const CFontDetails saved = CFont::GetDetails();
-    char ascii[24];
-    char gxt[24];
-    sprintf(ascii, "%.1f FPS", PortRenderGetFps());
+    char ascii[64];
+    char gxt[64];
+#ifdef GTASA_3DS_TEST_HARNESS
+    PortDiagHudFormatLive(PortRenderGetFps(), PortRenderGetFrameMs(), ascii, sizeof(ascii));
+#else
+    snprintf(ascii, sizeof(ascii), "%.1f FPS", PortRenderGetFps());
+#endif
     AsciiToGxtChar(ascii, gxt);
 
     CFont::SetBackground(false, false);
@@ -2791,6 +2804,7 @@ void CHud::DrawPlayerInfo()
 
     if (m_ClockState == 1)
     {
+        PORT_RENDER_BEGIN(clock, PORT_RENDER_HUD_CLOCK);
         CFont::SetBackground(false, false);
         CFont::SetScale(SCALE_HUD_X(HUD_PLAYERINFO_NUMBERS_SCALE_X), SCALE_HUD_Y(HUD_PLAYERINFO_NUMBERS_SCALE_Y));
         CFont::SetProportional(false);
@@ -2806,6 +2820,7 @@ void CHud::DrawPlayerInfo()
         CFont::SetColor(HudColour.GetRGBA(HUD_COLOUR_WHITE));
         CFont::PrintString(HUD_RIGHT_X(HUD_PLAYERINFO_RIGHT_MARGIN), SCALE_HUD_Y(HUD_PLAYERINFO_CLOCK_Y), GxtTempString);
         CFont::SetEdge(0);
+        PORT_RENDER_END(clock);
     }
 
     // health, armour and breath, shown for a while after the player is hurt
@@ -2821,6 +2836,7 @@ void CHud::DrawPlayerInfo()
 
     if (m_EnergyLostState != ZONE_OFF)
     {
+        PORT_RENDER_BEGIN(bars, PORT_RENDER_HUD_BARS);
         PrintHealthForPlayer(CWorld::PlayerInFocus, HUD_RIGHT_X(HUD_PLAYERINFO_HEALTH_X),
                              GetYPosBasedOnHealth(CWorld::PlayerInFocus, SCALE_HUD_Y(HUD_PLAYERINFO_HEALTH_Y), 10));
         if (CWorld::Players[1].pPed)
@@ -2873,6 +2889,7 @@ void CHud::DrawPlayerInfo()
             PrintBreathForPlayer(
                 1, HUD_RIGHT_X(HUD_PLAYERINFO_BREATH_X),
                 GetYPosBasedOnHealth(1, GetYPosBasedOnHealth(CWorld::PlayerInFocus, SCALE_HUD_Y(HUD_PLAYERINFO_PLAYER2_BREATH_Y), 12), 12));
+        PORT_RENDER_END(bars);
     }
 
     // the money, shown for a while after it changes
@@ -2888,6 +2905,7 @@ void CHud::DrawPlayerInfo()
 
     if (m_DisplayScoreState != ZONE_OFF)
     {
+        PORT_RENDER_BEGIN(money, PORT_RENDER_HUD_MONEY);
         if (CWorld::Players[CWorld::PlayerInFocus].DisplayScore >= 0)
         {
             CFont::SetColor(HudColour.GetRGB(HUD_COLOUR_GREEN, alpha));
@@ -2913,6 +2931,7 @@ void CHud::DrawPlayerInfo()
         CFont::PrintString(HUD_RIGHT_X(HUD_PLAYERINFO_RIGHT_MARGIN),
                            GetYPosBasedOnHealth(CWorld::PlayerInFocus, SCALE_HUD_Y(HUD_PLAYERINFO_MONEY_Y), 12), GxtTempString);
         CFont::SetEdge(0);
+        PORT_RENDER_END(money);
     }
 
     // the weapon and its ammo, shown for a while after it changes
@@ -2928,6 +2947,7 @@ void CHud::DrawPlayerInfo()
 
     if (m_WeaponState != ZONE_OFF)
     {
+        PORT_RENDER_BEGIN(weapon, PORT_RENDER_HUD_WEAPON);
         DrawWeaponIcon(pPlayerPed, RsGlobal.screenWidth - (SCALE_HUD_X(HUD_PLAYERINFO_RIGHT_MARGIN) + SCALE_HUD_X(DEFAULT_HUD_WIDTH * HUD_WEAPON_ICON_SCREEN_PART)),
                        SCALE_HUD_Y(HUD_PLAYERINFO_WEAPON_Y), alpha);
         if (CWorld::Players[1].pPed)
@@ -2943,5 +2963,6 @@ void CHud::DrawPlayerInfo()
             DrawWeaponAmmo(CWorld::Players[1].pPed,
                            RsGlobal.screenWidth - (SCALE_HUD_X(DEFAULT_HUD_WIDTH * HUD_WEAPON_ICON_SCREEN_PART) + SCALE_HUD_X(HUD_PLAYERINFO_RIGHT_MARGIN)) + (SCALE_HUD_X(HUD_PLAYERINFO_WEAPON_ICON_WIDTH) * 0.5f),
                            GetYPosBasedOnHealth(CWorld::PlayerInFocus, SCALE_HUD_Y(HUD_PLAYERINFO_PLAYER2_WEAPON_Y) + SCALE_HUD_Y(HUD_PLAYERINFO_AMMO_Y_OFFSET), 12), alpha);
+        PORT_RENDER_END(weapon);
     }
 }

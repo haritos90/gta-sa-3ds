@@ -22,9 +22,14 @@
 #include "../Weapons/WeaponInfo.h"
 #include <stdlib.h>
 #ifdef PLATFORM_3DS
+#include "../Collision/ColModel.h"
+#include "../Core/player.h"
+#include "../ModelInfo/VehicleModelInfo.h"
+#include "../RwStuff/VisibilityPlugins.h"
 #include "update_stage_3ds.h"
 #include "fx_fill_3ds.h"
 #include "render_hooks_3ds.h"
+#include "shadow_atlas_3ds.h"
 #include "sharp_shadow_3ds.h"
 #include "vfx_settings_3ds.h"
 #else
@@ -274,6 +279,131 @@ static void RenderPedWeaponAndJetPackForShadow(CPed *pPed)
         pPed->GetPedIntelligence()->GetTaskJetPack()->RenderJetPack(pPed);
 }
 
+#ifdef PLATFORM_3DS
+// Return the open-ride bike, BMX, or quadbike currently ridden by the player ped.
+static CVehicle *GetPlayerOpenRideVehicle(CPed *pPed)
+{
+    if (!pPed || pPed->GetPedType() != PEDTYPE_PLAYER1)
+        return NULL;
+    if (!pPed->m_nPedFlags.bInVehicle || !pPed->m_pMyVehicle || !pPed->m_pMyVehicle->GetRwObject())
+        return NULL;
+    const int32 vehType = pPed->m_pMyVehicle->GetVehicleType();
+    if (vehType == VEHICLE_TYPE_BMX || vehType == VEHICLE_TYPE_BIKE || vehType == VEHICLE_TYPE_QUADBIKE)
+        return pPed->m_pMyVehicle;
+    return NULL;
+}
+
+static bool IsVehicleVloAtomic(RpAtomic *pAtomic)
+{
+    RpAtomicCallBackRender cb = RpAtomicGetRenderCallBack(pAtomic);
+    return cb == CVisibilityPlugins::RenderVehicleReallyLowDetailCB ||
+           cb == CVisibilityPlugins::RenderVehicleReallyLowDetailCB_BigVehicle ||
+           cb == CVisibilityPlugins::RenderVehicleLoDetailCB_Boat;
+}
+
+static void RenderSingleVehicleAtomicForShadow(RpAtomic *pAtomic)
+{
+    RpGeometry *pGeometry = RpAtomicGetGeometry(pAtomic);
+    if (!pGeometry)
+        return;
+    RxPipeline *pOldPipe = pAtomic->pipeline;
+    if (pGeometry->repEntry)
+        pAtomic->pipeline = NULL;
+    AtomicDefaultRenderCallBack(pAtomic);
+    pAtomic->pipeline = pOldPipe;
+}
+
+static RpAtomic *FindVehicleVloAtomicCB(RpAtomic *pAtomic, void *pData)
+{
+    if ((RpAtomicGetFlags(pAtomic) & rpATOMICRENDER) && IsVehicleVloAtomic(pAtomic) && RpAtomicGetGeometry(pAtomic))
+    {
+        *(RpAtomic **)pData = pAtomic;
+        return NULL;
+    }
+    return pAtomic;
+}
+
+static RpAtomic *RenderVehicleNonVloAtomicCB(RpAtomic *pAtomic, void *pData)
+{
+    (void)pData;
+    if ((RpAtomicGetFlags(pAtomic) & rpATOMICRENDER) && !IsVehicleVloAtomic(pAtomic))
+        RenderSingleVehicleAtomicForShadow(pAtomic);
+    return pAtomic;
+}
+
+// Render a vehicle silhouette using its low-detail shell when preferred or visible component atomics.
+static void RenderVehicleForShadow(CVehicle *pVehicle, bool preferVlo)
+{
+    if (!pVehicle || !pVehicle->GetRwObject())
+        return;
+    RpClump *pClump = (RpClump *)pVehicle->GetRwObject();
+    if (preferVlo)
+    {
+        RpAtomic *pVlo = NULL;
+        RpClumpForAllAtomics(pClump, FindVehicleVloAtomicCB, &pVlo);
+        if (pVlo)
+        {
+            RenderSingleVehicleAtomicForShadow(pVlo);
+            return;
+        }
+    }
+    RpClumpForAllAtomics(pClump, RenderVehicleNonVloAtomicCB, NULL);
+}
+
+static void RenderShadowEntity3ds(CPhysical *pPhysical, CVehicle *pMountedBike, bool preferVlo)
+{
+    if (!pPhysical || !pPhysical->GetRwObject())
+        return;
+    RwObject *pObj = pPhysical->GetRwObject();
+    const RwUInt32 objType = RwObjectGetType(pObj);
+    if (pPhysical->GetIsTypeVehicle() && objType == rpCLUMP)
+    {
+        RenderVehicleForShadow((CVehicle *)pPhysical, preferVlo);
+        return;
+    }
+    if (objType == rpCLUMP)
+    {
+        RpClump *pClump = (RpClump *)pObj;
+        RpAtomic *pFirst = GetFirstAtomic(pClump);
+        RpGeometry *pGeometry = pFirst ? RpAtomicGetGeometry(pFirst) : NULL;
+        RwUInt32 oldFlags = 0;
+        if (pGeometry)
+        {
+            oldFlags = RpGeometryGetFlags(pGeometry);
+            RwUInt32 flags = oldFlags & ~(rpGEOMETRYTEXTURED | rpGEOMETRYPRELIT | rpGEOMETRYLIGHT |
+                                          rpGEOMETRYMODULATEMATERIALCOLOR | rpGEOMETRYTEXTURED2);
+            RpGeometrySetFlags(pGeometry, flags);
+        }
+        RpClumpForAllAtomics(pClump, ShCamStdClumpRenderCB, NULL);
+        if (pPhysical->GetIsTypePed())
+            RenderPedWeaponAndJetPackForShadow((CPed *)pPhysical);
+        if (pGeometry)
+            RpGeometrySetFlags(pGeometry, oldFlags);
+        if (pMountedBike)
+            RenderVehicleForShadow(pMountedBike, false);
+    }
+    else if (objType == rpATOMIC)
+    {
+        RpAtomic *pAtomic = (RpAtomic *)pObj;
+        RpGeometry *pGeometry = RpAtomicGetGeometry(pAtomic);
+        RwUInt32 oldFlags = 0;
+        if (pGeometry)
+        {
+            oldFlags = RpGeometryGetFlags(pGeometry);
+            RwUInt32 flags = oldFlags & ~(rpGEOMETRYTEXTURED | rpGEOMETRYPRELIT | rpGEOMETRYNORMALS | rpGEOMETRYLIGHT |
+                                          rpGEOMETRYMODULATEMATERIALCOLOR | rpGEOMETRYTEXTURED2);
+            RpGeometrySetFlags(pGeometry, flags);
+        }
+        RpAtomicCallBackRender pOldCB = RpAtomicGetRenderCallBack(pAtomic);
+        RpAtomicSetRenderCallBack(pAtomic, AtomicDefaultRenderCallBack);
+        RpAtomicRender(pAtomic);
+        RpAtomicSetRenderCallBack(pAtomic, pOldCB);
+        if (pGeometry)
+            RpGeometrySetFlags(pGeometry, oldFlags);
+    }
+}
+#endif
+
 RwCamera *CShadowCamera::Update(RpClump *pClump, CPed *pPed)
 {
     // RV: libGTASA declares bgColor as a CRGBA (DWARF line 259, in mobile's Update(RpClump *, bool, CPed *); Android's
@@ -324,7 +454,10 @@ RwCamera *CShadowCamera::Update(RpClump *pClump, CPed *pPed)
 
         RpGeometrySetFlags(pGeometry, oldFlags);
 
-#ifndef PLATFORM_3DS
+#ifdef PLATFORM_3DS
+        if (CVehicle *pMountedBike = GetPlayerOpenRideVehicle(pPed))
+            RenderVehicleForShadow(pMountedBike, false);
+#else
         InvertRaster();
 #endif
 
@@ -873,6 +1006,23 @@ CRealTimeShadow::CRealTimeShadow()
     m_bGradientDistDisappear = false;
     m_usedThisFrame = false;
     m_fadeVal = 0;
+#ifdef PLATFORM_3DS
+    m_bAtlasSlot = false;
+    m_bUseTiltedProj = false;
+    m_bUniformShade = false;
+    m_atlasSlotIndex = -1;
+    m_vecQuadCenter.x = 0.0f;
+    m_vecQuadCenter.y = 0.0f;
+    m_vecQuadForward.x = 0.0f;
+    m_vecQuadForward.y = 0.0f;
+    m_vecQuadSide.x = 0.0f;
+    m_vecQuadSide.y = 0.0f;
+    m_fUvMinU = 0.0f;
+    m_fUvMinV = 0.0f;
+    m_fUvMaxU = 1.0f;
+    m_fUvMaxV = 1.0f;
+    m_pAtlasTexture = NULL;
+#endif
 }
 
 CRealTimeShadow::~CRealTimeShadow()
@@ -924,9 +1074,64 @@ bool CRealTimeShadow::Create(bool bResampleRaster, int NumBlurPass, bool bGradie
     return true;
 }
 
+#ifdef PLATFORM_3DS
+// Create a lightweight shadow slot backed only by a directional light for shared atlas rendering.
+bool CRealTimeShadow::CreateAtlasSlot()
+{
+    m_pDirectionalLight = RpLightCreate(rpLIGHTDIRECTIONAL);
+    if (!m_pDirectionalLight)
+        return false;
+
+    RwRGBAReal color;
+    color.blue = 0.8f;
+    color.green = 0.8f;
+    color.red = 0.8f;
+    color.alpha = 0.0f;
+    RpLightSetColor(m_pDirectionalLight, &color);
+    RpLightSetFrame(m_pDirectionalLight, RwFrameCreate());
+
+    m_bAtlasSlot = true;
+    m_bAAResample = false;
+    m_nNumBlurPass = 0;
+    m_bGradientDistDisappear = false;
+    return RpLightGetFrame(m_pDirectionalLight) != NULL;
+}
+
+RwFrame *CRealTimeShadow::SetLightBasis(const float right[3], const float up[3], const float at[3], bool bUpdateCamera)
+{
+    RwFrame *pFrame = m_pDirectionalLight ? RpLightGetFrame(m_pDirectionalLight) : NULL;
+    if (!pFrame)
+        return NULL;
+
+    RwMatrix *pMatrix = RwFrameGetMatrix(pFrame);
+    pMatrix->right.x = right[0];
+    pMatrix->right.y = right[1];
+    pMatrix->right.z = right[2];
+    pMatrix->up.x = up[0];
+    pMatrix->up.y = up[1];
+    pMatrix->up.z = up[2];
+    pMatrix->at.x = at[0];
+    pMatrix->at.y = at[1];
+    pMatrix->at.z = at[2];
+    RwMatrixUpdate(pMatrix);
+    RwFrameUpdateObjects(pFrame);
+
+    if (bUpdateCamera && m_ShadowCamera.GetRwCamera())
+        m_ShadowCamera.SetLight(m_pDirectionalLight);
+
+    return pFrame;
+}
+#endif
+
 bool CRealTimeShadow::SetShadowedObject(CPhysical *pPhysical)
 {
     m_pPhysical = pPhysical;
+#ifdef PLATFORM_3DS
+    m_bUseTiltedProj = false;
+    m_bUniformShade = false;
+    m_atlasSlotIndex = -1;
+    m_pAtlasTexture = NULL;
+#endif
     RwObject *pShadowedObject = pPhysical->GetRwObject();
 
     if (pShadowedObject == NULL)
@@ -936,10 +1141,38 @@ bool CRealTimeShadow::SetShadowedObject(CPhysical *pPhysical)
 
     if (m_rpObjectType <= 0 || m_rpObjectType > rpCLUMP)
     {
+#ifdef PLATFORM_3DS
+        if (m_bAtlasSlot)
+        {
+            m_pPhysical = NULL;
+            m_rpObjectType = -1;
+            return false;
+        }
+#endif
         Destroy();
         return false;
     }
 
+#ifdef PLATFORM_3DS
+    if (pPhysical->GetIsTypeVehicle())
+    {
+        CVehicle *pVeh = (CVehicle *)pPhysical;
+        const CColModel &col = pVeh->GetColModel();
+        const CVector &off = col.GetBoundOffset();
+        m_ClumpBoundingSphere.center.x = off.x;
+        m_ClumpBoundingSphere.center.y = off.y;
+        m_ClumpBoundingSphere.center.z = off.z;
+        m_ClumpBoundingSphere.radius = col.GetBoundRadius();
+        if (m_ClumpBoundingSphere.radius < 1.0f)
+            m_ClumpBoundingSphere.radius = 1.0f;
+        const CVector worldCenter = pVeh->GetMatrix() * off;
+        m_ClumpWorldBoundingSphere.center.x = worldCenter.x;
+        m_ClumpWorldBoundingSphere.center.y = worldCenter.y;
+        m_ClumpWorldBoundingSphere.center.z = worldCenter.z;
+        m_ClumpWorldBoundingSphere.radius = m_ClumpBoundingSphere.radius;
+    }
+    else
+#endif
     switch (m_rpObjectType)
     {
     case rpCLUMP:
@@ -964,8 +1197,16 @@ bool CRealTimeShadow::SetShadowedObject(CPhysical *pPhysical)
     break;
     }
 
+#ifdef PLATFORM_3DS
+    if (m_ShadowCamera.GetRwCamera())
+    {
+        m_ShadowCamera.SetFrustum(1.1f * m_ClumpBoundingSphere.radius);
+        m_ShadowCamera.SetCenter(&m_ClumpWorldBoundingSphere.center);
+    }
+#else
     m_ShadowCamera.SetFrustum(1.1f * m_ClumpBoundingSphere.radius);
     m_ShadowCamera.SetCenter(&m_ClumpWorldBoundingSphere.center);
+#endif
 
     return true;
 }
@@ -982,7 +1223,11 @@ RwFrame *CRealTimeShadow::SetLightProperties(float Azimuth, float Elevation, boo
     RwFrameRotate(pFrame, &Yaxis, Azimuth, rwCOMBINEREPLACE);
     RwFrameRotate(pFrame, &Xaxis, -90.0f, rwCOMBINEPOSTCONCAT);
 
+#ifdef PLATFORM_3DS
+    if (bUpdateCamera && m_ShadowCamera.GetRwCamera())
+#else
     if (bUpdateCamera)
+#endif
         m_ShadowCamera.SetLight(m_pDirectionalLight);
 
     return pFrame;
@@ -995,6 +1240,13 @@ void CRealTimeShadow::Destroy()
 
     m_pPhysical = NULL;
     m_rpObjectType = -1;
+#ifdef PLATFORM_3DS
+    m_bAtlasSlot = false;
+    m_bUseTiltedProj = false;
+    m_bUniformShade = false;
+    m_atlasSlotIndex = -1;
+    m_pAtlasTexture = NULL;
+#endif
 
     if (m_pDirectionalLight)
     {
@@ -1090,8 +1342,131 @@ static void CountDirtyFrames()
 }
 #endif
 
+#ifdef PLATFORM_3DS
+// Sync bounds, sun-aligned light orientation, and ground projection quad before rendering.
+bool CRealTimeShadow::PrepareFrame3ds(bool updateOwnCamera, float *outFrustum, RwV3d *outCenter,
+                                      CVehicle **outMountedBike)
+{
+    *outMountedBike = NULL;
+    if (!m_pPhysical || !m_pPhysical->GetRwObject())
+        return false;
+
+    const CVector &sunToSkyVec = CTimeCycle::m_VectorToSun[CTimeCycle::m_CurrentStoredValue];
+    const float sunToSky[3] = {sunToSkyVec.x, sunToSkyVec.y, sunToSkyVec.z};
+
+    if (m_pPhysical->GetIsTypeVehicle())
+    {
+        CVehicle *pVeh = (CVehicle *)m_pPhysical;
+        const CColModel &col = pVeh->GetColModel();
+        const CVector worldCenter = pVeh->GetMatrix() * col.GetBoundOffset();
+        float radius = col.GetBoundRadius();
+        if (radius < 1.0f)
+            radius = 1.0f;
+
+        m_ClumpWorldBoundingSphere.center.x = worldCenter.x;
+        m_ClumpWorldBoundingSphere.center.y = worldCenter.y;
+        m_ClumpWorldBoundingSphere.center.z = worldCenter.z;
+        m_ClumpWorldBoundingSphere.radius = radius;
+
+        const float centerArr[3] = {worldCenter.x, worldCenter.y, worldCenter.z};
+        const float groundZ = pVeh->GetPosition().z + col.GetBoundBoxMin().z;
+        const float heightAboveGround = worldCenter.z - groundZ;
+        float right[3], up[3], at[3], quadCenter[2], quadFwd[2], quadSide[2], frustumRadius;
+        PortShadowTiltedBasisAndQuad(sunToSky, centerArr, radius, heightAboveGround, right, up, at, quadCenter, quadFwd,
+                                     quadSide, &frustumRadius);
+        SetLightBasis(right, up, at, updateOwnCamera);
+        m_bUseTiltedProj = true;
+        m_bUniformShade = true;
+        m_vecQuadCenter.x = quadCenter[0];
+        m_vecQuadCenter.y = quadCenter[1];
+        m_vecQuadForward.x = quadFwd[0];
+        m_vecQuadForward.y = quadFwd[1];
+        m_vecQuadSide.x = quadSide[0];
+        m_vecQuadSide.y = quadSide[1];
+        *outFrustum = frustumRadius;
+        *outCenter = m_ClumpWorldBoundingSphere.center;
+        return true;
+    }
+
+    RwObject *pObj = m_pPhysical->GetRwObject();
+    const RwUInt32 objType = RwObjectGetType(pObj);
+    RwFrame *pFrame = (objType == rpCLUMP) ? RpClumpGetFrame((RpClump *)pObj) : RpAtomicGetFrame((RpAtomic *)pObj);
+    RwV3d pedWorldCenter;
+    RwV3dTransformPoints(&pedWorldCenter, &m_ClumpBoundingSphere.center, 1, RwFrameGetMatrix(pFrame));
+
+    CVehicle *pBike = m_pPhysical->GetIsTypePed() ? GetPlayerOpenRideVehicle((CPed *)m_pPhysical) : NULL;
+    if (pBike)
+    {
+        const CColModel &bikeCol = pBike->GetColModel();
+        const CVector bikeCenter = pBike->GetMatrix() * bikeCol.GetBoundOffset();
+        float bikeRadius = bikeCol.GetBoundRadius();
+        if (bikeRadius < 1.0f)
+            bikeRadius = 1.0f;
+
+        const float pedArr[3] = {pedWorldCenter.x, pedWorldCenter.y, pedWorldCenter.z};
+        const float bikeArr[3] = {bikeCenter.x, bikeCenter.y, bikeCenter.z};
+        float combinedCenter[3];
+        float combinedRadius;
+        PortShadowCombineSpheres(pedArr, m_ClumpBoundingSphere.radius, bikeArr, bikeRadius, combinedCenter,
+                                 &combinedRadius);
+
+        m_ClumpWorldBoundingSphere.center.x = combinedCenter[0];
+        m_ClumpWorldBoundingSphere.center.y = combinedCenter[1];
+        m_ClumpWorldBoundingSphere.center.z = combinedCenter[2];
+        m_ClumpWorldBoundingSphere.radius = combinedRadius;
+
+        const float groundZ = pBike->GetPosition().z + bikeCol.GetBoundBoxMin().z;
+        const float heightAboveGround = combinedCenter[2] - groundZ;
+        float right[3], up[3], at[3], quadCenter[2], quadFwd[2], quadSide[2], frustumRadius;
+        PortShadowTiltedBasisAndQuad(sunToSky, combinedCenter, combinedRadius, heightAboveGround, right, up, at,
+                                     quadCenter, quadFwd, quadSide, &frustumRadius);
+        SetLightBasis(right, up, at, updateOwnCamera);
+        m_bUseTiltedProj = true;
+        m_bUniformShade = true;
+        m_vecQuadCenter.x = quadCenter[0];
+        m_vecQuadCenter.y = quadCenter[1];
+        m_vecQuadForward.x = quadFwd[0];
+        m_vecQuadForward.y = quadFwd[1];
+        m_vecQuadSide.x = quadSide[0];
+        m_vecQuadSide.y = quadSide[1];
+        *outFrustum = frustumRadius;
+        *outCenter = m_ClumpWorldBoundingSphere.center;
+        *outMountedBike = pBike;
+        return true;
+    }
+
+    m_ClumpWorldBoundingSphere.center = pedWorldCenter;
+    m_ClumpWorldBoundingSphere.radius = m_ClumpBoundingSphere.radius;
+    m_bUseTiltedProj = false;
+    m_bUniformShade = false;
+    const CVector negSun = -sunToSkyVec;
+    const float azimuth = RADTODEG(CMaths::ATan2(negSun.x, negSun.y));
+    const float elevation = RADTODEG(CMaths::ATan2(negSun.y, negSun.z));
+    SetLightProperties(azimuth, -elevation, updateOwnCamera);
+    *outFrustum = 1.1f * m_ClumpBoundingSphere.radius;
+    *outCenter = pedWorldCenter;
+    return true;
+}
+#endif
+
 RwTexture *CRealTimeShadow::Update()
 {
+#ifdef PLATFORM_3DS
+    float frustumRadius = 1.1f * m_ClumpBoundingSphere.radius;
+    RwV3d center = m_ClumpWorldBoundingSphere.center;
+    CVehicle *pMountedBike = NULL;
+    if (!PrepareFrame3ds(true, &frustumRadius, &center, &pMountedBike))
+        return GetShadowRwTexture();
+
+    m_atlasSlotIndex = -1;
+    m_pAtlasTexture = NULL;
+    m_fUvMinU = 0.0f;
+    m_fUvMinV = 0.0f;
+    m_fUvMaxU = 1.0f;
+    m_fUvMaxV = 1.0f;
+    m_ShadowCamera.SetFrustum(frustumRadius);
+    m_ShadowCamera.SetCenter(&center);
+#else
     switch (m_rpObjectType)
     {
     case rpCLUMP:
@@ -1113,6 +1488,7 @@ RwTexture *CRealTimeShadow::Update()
     }
 
     m_ShadowCamera.SetCenter(&m_ClumpWorldBoundingSphere.center);
+#endif
 
 #if defined(PLATFORM_3DS) && defined(GTASA_3DS_UPDATE_PARTS)
     // Flush dirty frames before RwCameraBeginUpdate so shadow-pass frame sync timing stays separate.
@@ -1153,6 +1529,10 @@ RwTexture *CRealTimeShadow::Update()
 
 RwTexture *CRealTimeShadow::GetShadowRwTexture()
 {
+#ifdef PLATFORM_3DS
+    if (m_pAtlasTexture)
+        return m_pAtlasTexture;
+#endif
     if (m_bAAResample)
         return m_ResampleCamera.GetRwRenderTexture();
 
@@ -1229,6 +1609,9 @@ CRealTimeShadowManager::CRealTimeShadowManager()
 {
     m_initialised = false;
     m_needReinit = false;
+#ifdef PLATFORM_3DS
+    m_nNumAtlasCandidates = 0;
+#endif
 
     for (int32 i = 0; i < MAX_NUM_REALTIME_SHADOWS; i++)
     {
@@ -1246,11 +1629,23 @@ void CRealTimeShadowManager::Init()
         return;
 
 #ifdef PLATFORM_3DS
-    // Allocate only slot 0 with a 64x64 silhouette pass and a 32x32 pass that softens it.
+    // Allocate slot 0 for standalone mode and lightweight slots 1..5 for the shared atlas.
     m_pRealTimeShadows[0] = new CRealTimeShadow;
     m_pRealTimeShadows[0]->Create(true, 0, false);
     PortRenderMarkOffscreenTarget(m_pRealTimeShadows[0]->m_ShadowCamera.GetRwRenderRaster(), true);
     PortRenderMarkOffscreenTarget(m_pRealTimeShadows[0]->m_ResampleCamera.GetRwRenderRaster(), false);
+
+    for (int32 i = 1; i < PORT_SHADOW_ATLAS_MAX_SLOTS; i++)
+    {
+        m_pRealTimeShadows[i] = new CRealTimeShadow;
+        m_pRealTimeShadows[i]->CreateAtlasSlot();
+    }
+
+    if (m_AtlasSilCamera.Create(PORT_SHADOW_ATLAS_SIL_RES))
+        PortRenderMarkOffscreenTarget(m_AtlasSilCamera.GetRwRenderRaster(), true);
+    if (m_AtlasSoftCamera.Create(PORT_SHADOW_ATLAS_SOFT_RES))
+        PortRenderMarkOffscreenTarget(m_AtlasSoftCamera.GetRwRenderRaster(), false);
+    m_nNumAtlasCandidates = 0;
 #else
     for (int32 i = 0; i < MAX_NUM_REALTIME_SHADOWS; i++)
     {
@@ -1278,6 +1673,11 @@ void CRealTimeShadowManager::Exit()
 
         m_IPCameraMB.Destroy();
         m_IPCameraGradient.Destroy();
+#ifdef PLATFORM_3DS
+        m_AtlasSilCamera.Destroy();
+        m_AtlasSoftCamera.Destroy();
+        m_nNumAtlasCandidates = 0;
+#endif
         m_initialised = false;
     }
 }
@@ -1288,6 +1688,59 @@ static bool s_softShadow = true;
 void PortSharpShadowSetSoft(bool soft)
 {
     s_softShadow = soft;
+}
+#endif
+
+#ifdef PLATFORM_3DS
+void CRealTimeShadowManager::RegisterAtlasCandidate(CPhysical *pPhysical, float distSqr, float radius, bool isVehicle,
+                                                    bool isPlayerVehicle)
+{
+    if (!m_initialised || !pPhysical || !pPhysical->GetRwObject())
+        return;
+    for (int32 i = 0; i < m_nNumAtlasCandidates; i++)
+    {
+        if (m_pAtlasCandEntities[i] == pPhysical)
+        {
+            if (distSqr < m_aAtlasCandidates[i].distSqr)
+                m_aAtlasCandidates[i].distSqr = distSqr;
+            m_aAtlasCandidates[i].isPlayerVehicle = m_aAtlasCandidates[i].isPlayerVehicle || isPlayerVehicle;
+            return;
+        }
+    }
+    if (m_nNumAtlasCandidates >= PORT_MAX_ATLAS_CANDIDATES)
+        return;
+    const int32 idx = m_nNumAtlasCandidates++;
+    m_pAtlasCandEntities[idx] = pPhysical;
+    m_aAtlasCandidates[idx].id = idx;
+    m_aAtlasCandidates[idx].distSqr = distSqr;
+    m_aAtlasCandidates[idx].radius = radius;
+    m_aAtlasCandidates[idx].isVehicle = isVehicle;
+    m_aAtlasCandidates[idx].isPlayerVehicle = isPlayerVehicle;
+    m_aAtlasCandidates[idx].alreadyActive = (pPhysical->m_pRealTimeShadow != NULL);
+}
+
+void CRealTimeShadowManager::ClearAtlasCandidates()
+{
+    m_nNumAtlasCandidates = 0;
+}
+
+void CRealTimeShadowManager::ReleaseStandaloneTargets3ds()
+{
+    CRealTimeShadow *pSlot0 = m_pRealTimeShadows[0];
+    if (!pSlot0)
+        return;
+    if (pSlot0->m_ShadowCamera.GetRwCamera())
+        PortRenderReleaseOffscreenTarget(pSlot0->m_ShadowCamera.GetRwRenderRaster());
+    if (pSlot0->m_ResampleCamera.GetRwCamera())
+        PortRenderReleaseOffscreenTarget(pSlot0->m_ResampleCamera.GetRwRenderRaster());
+}
+
+void CRealTimeShadowManager::ReleaseAtlasTargets3ds()
+{
+    if (m_AtlasSilCamera.GetRwCamera())
+        PortRenderReleaseOffscreenTarget(m_AtlasSilCamera.GetRwRenderRaster());
+    if (m_AtlasSoftCamera.GetRwCamera())
+        PortRenderReleaseOffscreenTarget(m_AtlasSoftCamera.GetRwRenderRaster());
 }
 #endif
 
@@ -1308,33 +1761,316 @@ void CRealTimeShadowManager::Update()
     }
 
 #ifdef PLATFORM_3DS
-    if (!PortVfxGetRealTimeShadow())
+    if (!m_initialised)
     {
-        if (m_initialised)
-        {
-            if (m_pRealTimeShadows[0])
-            {
-                if (m_pRealTimeShadows[0]->m_pPhysical)
-                    ReturnRealTimeShadow(m_pRealTimeShadows[0]);
-                m_pRealTimeShadows[0]->m_usedThisFrame = false;
-                PortRenderReleaseOffscreenTarget(m_pRealTimeShadows[0]->m_ShadowCamera.GetRwRenderRaster());
-                if (m_pRealTimeShadows[0]->m_ResampleCamera.GetRwCamera())
-                    PortRenderReleaseOffscreenTarget(m_pRealTimeShadows[0]->m_ResampleCamera.GetRwRenderRaster());
-            }
-            if (m_IPCameraMB.GetRwCamera())
-                PortRenderReleaseOffscreenTarget(m_IPCameraMB.GetRwRenderRaster());
-        }
+        ClearAtlasCandidates();
         return;
     }
-    if (PortRenderStereoActive())
+
+    const bool useAtlas = PortVfxUseShadowAtlas();
+    const bool useSingle = PortVfxGetRealTimeShadow();
+    if (!useAtlas && !useSingle)
     {
-        // Detach the player shadow without freeing its VRAM render target across 3D slider toggles.
-        if (m_initialised && m_pRealTimeShadows[0])
+        for (int32 i = 0; i < PORT_SHADOW_ATLAS_MAX_SLOTS; i++)
         {
-            if (m_pRealTimeShadows[0]->m_pPhysical)
-                ReturnRealTimeShadow(m_pRealTimeShadows[0]);
-            m_pRealTimeShadows[0]->m_usedThisFrame = false;
+            if (m_pRealTimeShadows[i])
+            {
+                if (m_pRealTimeShadows[i]->m_pPhysical)
+                    ReturnRealTimeShadow(m_pRealTimeShadows[i]);
+                m_pRealTimeShadows[i]->m_usedThisFrame = false;
+            }
         }
+        ReleaseStandaloneTargets3ds();
+        ReleaseAtlasTargets3ds();
+        if (m_IPCameraMB.GetRwCamera())
+            PortRenderReleaseOffscreenTarget(m_IPCameraMB.GetRwRenderRaster());
+        ClearAtlasCandidates();
+        return;
+    }
+
+    if (useAtlas && m_AtlasSilCamera.GetRwCamera() && m_AtlasSoftCamera.GetRwCamera())
+    {
+        // Keep standalone slot 0 VRAM released while the shared atlas is resident.
+        ReleaseStandaloneTargets3ds();
+
+        if (CTimeCycle::GetShadowStrength() == 0)
+        {
+            for (int32 i = 1; i < PORT_SHADOW_ATLAS_MAX_SLOTS; i++)
+            {
+                if (m_pRealTimeShadows[i] && m_pRealTimeShadows[i]->m_pPhysical)
+                    ReturnRealTimeShadow(m_pRealTimeShadows[i]);
+            }
+            if (m_pRealTimeShadows[0])
+                m_pRealTimeShadows[0]->m_usedThisFrame = false;
+            ClearAtlasCandidates();
+            return;
+        }
+
+        const int32 maxSlots =
+            PortRenderStereoActive() ? PORT_SHADOW_ATLAS_STEREO_SLOTS : PORT_SHADOW_ATLAS_MAX_SLOTS;
+        const int32 maxExtra = maxSlots - 1;
+        int selectedIndices[PORT_SHADOW_ATLAS_MAX_SLOTS];
+        const int numSelected =
+            PortShadowAtlasSelectSlots(m_aAtlasCandidates, m_nNumAtlasCandidates, maxExtra, selectedIndices);
+
+        bool keepSlot[PORT_SHADOW_ATLAS_MAX_SLOTS];
+        bool candAssigned[PORT_SHADOW_ATLAS_MAX_SLOTS];
+        bool justAssigned[PORT_SHADOW_ATLAS_MAX_SLOTS];
+        for (int32 s = 0; s < PORT_SHADOW_ATLAS_MAX_SLOTS; s++)
+        {
+            keepSlot[s] = false;
+            candAssigned[s] = false;
+            justAssigned[s] = false;
+        }
+
+        for (int k = 0; k < numSelected; k++)
+        {
+            CPhysical *pEnt = m_pAtlasCandEntities[selectedIndices[k]];
+            if (!pEnt || !pEnt->GetRwObject())
+            {
+                candAssigned[k] = true;
+                continue;
+            }
+            for (int32 s = 1; s < maxSlots; s++)
+            {
+                if (m_pRealTimeShadows[s] && m_pRealTimeShadows[s]->m_pPhysical == pEnt)
+                {
+                    keepSlot[s] = true;
+                    candAssigned[k] = true;
+                    m_pRealTimeShadows[s]->m_usedThisFrame = true;
+                    break;
+                }
+            }
+        }
+
+        for (int32 s = 1; s < PORT_SHADOW_ATLAS_MAX_SLOTS; s++)
+        {
+            if (m_pRealTimeShadows[s] && m_pRealTimeShadows[s]->m_pPhysical && !keepSlot[s])
+                ReturnRealTimeShadow(m_pRealTimeShadows[s]);
+        }
+
+        for (int k = 0; k < numSelected; k++)
+        {
+            if (candAssigned[k])
+                continue;
+            CPhysical *pEnt = m_pAtlasCandEntities[selectedIndices[k]];
+            if (!pEnt || !pEnt->GetRwObject() || pEnt->m_pRealTimeShadow != NULL)
+                continue;
+            for (int32 s = 1; s < maxSlots; s++)
+            {
+                CRealTimeShadow *pSlot = m_pRealTimeShadows[s];
+                if (pSlot && pSlot->m_pPhysical == NULL)
+                {
+                    if (pSlot->SetShadowedObject(pEnt))
+                    {
+                        pEnt->m_pRealTimeShadow = pSlot;
+                        pSlot->m_usedThisFrame = true;
+                        pSlot->m_fadeVal = 0;
+                        justAssigned[s] = true;
+                    }
+                    break;
+                }
+            }
+        }
+
+        // Update slot 0 (player ped) and extra slots' fade states before drawing active tiles.
+        if (m_pRealTimeShadows[0] && m_pRealTimeShadows[0]->m_pPhysical)
+        {
+            CRealTimeShadow *pSlot0 = m_pRealTimeShadows[0];
+            if (pSlot0->m_usedThisFrame)
+                pSlot0->m_fadeVal = pSlot0->m_fadeVal + REALTIME_SHADOW_FADE_STEP < REALTIME_SHADOW_FADE_MAX
+                                        ? pSlot0->m_fadeVal + REALTIME_SHADOW_FADE_STEP
+                                        : REALTIME_SHADOW_FADE_MAX;
+            else
+                pSlot0->m_fadeVal = pSlot0->m_fadeVal - REALTIME_SHADOW_FADE_STEP > 0
+                                        ? pSlot0->m_fadeVal - REALTIME_SHADOW_FADE_STEP
+                                        : 0;
+            if (pSlot0->m_fadeVal == 0)
+                ReturnRealTimeShadow(pSlot0);
+        }
+
+        for (int32 s = 1; s < maxSlots; s++)
+        {
+            CRealTimeShadow *pSlot = m_pRealTimeShadows[s];
+            if (pSlot && pSlot->m_pPhysical && !justAssigned[s])
+                pSlot->m_fadeVal = REALTIME_SHADOW_FADE_MAX;
+        }
+
+        int32 activeSlots[PORT_SHADOW_ATLAS_MAX_SLOTS];
+        float slotFrustum[PORT_SHADOW_ATLAS_MAX_SLOTS];
+        RwV3d slotCenter[PORT_SHADOW_ATLAS_MAX_SLOTS];
+        CVehicle *slotBike[PORT_SHADOW_ATLAS_MAX_SLOTS];
+        int32 numActive = 0;
+
+        for (int32 s = 0; s < maxSlots; s++)
+        {
+            CRealTimeShadow *pSlot = m_pRealTimeShadows[s];
+            if (!pSlot || !pSlot->m_pPhysical || pSlot->m_fadeVal <= 0)
+                continue;
+            if (!pSlot->PrepareFrame3ds(false, &slotFrustum[s], &slotCenter[s], &slotBike[s]))
+                continue;
+            activeSlots[numActive++] = s;
+        }
+
+        if (numActive > 0)
+        {
+#ifdef GTASA_3DS_TEST_HARNESS
+            const bool softActive = s_softShadow;
+#else
+            const bool softActive = true;
+#endif
+#ifdef GTASA_3DS_UPDATE_PARTS
+            CountDirtyFrames();
+            PORT_UPDATE_PART(PORT_UPDATE_SHADOW_SYNC, _rwFrameSyncDirty());
+            bool begunBefore = PortUpdateFrameBegun();
+#endif
+            // Pass 1: draw every active caster into its atlas silhouette tile in one split.
+            RwRGBA black = {0, 0, 0, 0};
+            RwCameraClear(m_AtlasSilCamera.GetRwCamera(), &black, rwCAMERACLEARIMAGE | rwCAMERACLEARZ);
+            if (RwCameraBeginUpdate(m_AtlasSilCamera.GetRwCamera()))
+            {
+                RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+                RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
+                RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
+                RwRenderStateSet(rwRENDERSTATESTENCILENABLE, (void *)FALSE);
+                RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+                RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION, (void *)rwALPHATESTFUNCTIONALWAYS);
+                RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);
+                RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+                RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+
+                CVehicle *pPlayerVeh = FindPlayerVehicle();
+                for (int32 a = 0; a < numActive; a++)
+                {
+                    const int32 s = activeSlots[a];
+                    CRealTimeShadow *pSlot = m_pRealTimeShadows[s];
+                    const PortShadowAtlasTile tile = PortShadowAtlasGetTile(s);
+                    m_AtlasSilCamera.SetLight(pSlot->m_pDirectionalLight);
+                    m_AtlasSilCamera.SetFrustum(slotFrustum[s]);
+                    m_AtlasSilCamera.SetCenter(&slotCenter[s]);
+                    PortRenderSetOffscreenTile(m_AtlasSilCamera.GetRwCamera(), tile.silX, tile.silY, tile.silSize,
+                                               tile.silSize);
+                    const bool preferVlo =
+                        pSlot->m_pPhysical->GetIsTypeVehicle() && ((CVehicle *)pSlot->m_pPhysical != pPlayerVeh);
+                    PORT_UPDATE_PART(PORT_UPDATE_SHADOW_DRAW,
+                                     RenderShadowEntity3ds(pSlot->m_pPhysical, slotBike[s], preferVlo));
+                }
+                PortRenderClearOffscreenTile();
+                RwCameraEndUpdate(m_AtlasSilCamera.GetRwCamera());
+            }
+#ifdef GTASA_3DS_UPDATE_PARTS
+            PortUpdateShadowDrawn(begunBefore);
+#endif
+
+            // Pass 2: soften all active atlas tiles into the 64x64 atlas in one split.
+            if (softActive)
+            {
+                static const RwImVertexIndex corners[6] = {0, 2, 1, 1, 2, 3};
+                RwRaster *pSilRaster = m_AtlasSilCamera.GetRwRenderRaster();
+                const float invSil = 1.0f / (float)PORT_SHADOW_ATLAS_SIL_SIZE;
+                const float recipCamZ = 1.0f / RwCameraGetNearClipPlane(m_AtlasSoftCamera.GetRwCamera());
+                const float screenZ = RwIm2DGetNearScreenZ();
+
+                RwCameraClear(m_AtlasSoftCamera.GetRwCamera(), &black, rwCAMERACLEARIMAGE);
+                if (RwCameraBeginUpdate(m_AtlasSoftCamera.GetRwCamera()))
+                {
+                    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
+                    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+                    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+                    RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);
+                    RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
+                    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)pSilRaster);
+
+                    for (int32 a = 0; a < numActive; a++)
+                    {
+                        const int32 s = activeSlots[a];
+                        const PortShadowAtlasTile tile = PortShadowAtlasGetTile(s);
+                        PortRenderSetOffscreenScissor(tile.softX + 1, tile.softY + 1, tile.softX + tile.softSize - 1,
+                                                      tile.softY + tile.softSize - 1);
+
+                        const float uBase = (float)tile.silX * invSil;
+                        const float vBase = (float)tile.silY * invSil;
+                        const float uvSpan = (float)tile.silSize * invSil;
+                        RwIm2DVertex vertices[PORT_SHARP_SHADOW_COPIES * 4];
+                        RwImVertexIndex indices[PORT_SHARP_SHADOW_COPIES * 6];
+                        for (int32 copy = 0; copy < PORT_SHARP_SHADOW_COPIES; copy++)
+                        {
+                            float shiftU, shiftV;
+                            PortSharpShadowCopyOffset(copy, &shiftU, &shiftV);
+                            for (int32 i = 0; i < 4; i++)
+                            {
+                                RwIm2DVertex *vertex = &vertices[copy * 4 + i];
+                                const float right = (float)(i & 1);
+                                const float bottom = (float)(i >> 1);
+                                RwIm2DVertexSetScreenX(vertex, (float)tile.softX + (float)tile.softSize * right);
+                                RwIm2DVertexSetScreenY(vertex, (float)tile.softY + (float)tile.softSize * bottom);
+                                RwIm2DVertexSetScreenZ(vertex, screenZ);
+                                RwIm2DVertexSetRecipCameraZ(vertex, recipCamZ);
+                                RwIm2DVertexSetU(vertex, uBase + right * uvSpan + shiftU * invSil, recipCamZ);
+                                RwIm2DVertexSetV(vertex, vBase + bottom * uvSpan + shiftV * invSil, recipCamZ);
+                                RwIm2DVertexSetIntRGBA(vertex, PORT_SHARP_SHADOW_COPY_SHADE,
+                                                       PORT_SHARP_SHADOW_COPY_SHADE, PORT_SHARP_SHADOW_COPY_SHADE, 255);
+                            }
+                            for (int32 i = 0; i < 6; i++)
+                                indices[copy * 6 + i] = (RwImVertexIndex)(copy * 4 + corners[i]);
+                        }
+                        PORT_UPDATE_PART(PORT_UPDATE_SHADOW_RESAMPLE,
+                                         RwIm2DRenderIndexedPrimitive(rwPRIMTYPETRILIST, vertices,
+                                                                      PORT_SHARP_SHADOW_COPIES * 4, indices,
+                                                                      PORT_SHARP_SHADOW_COPIES * 6));
+                    }
+
+                    PortRenderClearOffscreenTile();
+                    RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+                    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+                    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+                    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+                    RwCameraEndUpdate(m_AtlasSoftCamera.GetRwCamera());
+                }
+            }
+
+            RwTexture *pAtlasTex =
+                softActive ? m_AtlasSoftCamera.GetRwRenderTexture() : m_AtlasSilCamera.GetRwRenderTexture();
+            for (int32 a = 0; a < numActive; a++)
+            {
+                const int32 s = activeSlots[a];
+                CRealTimeShadow *pSlot = m_pRealTimeShadows[s];
+                pSlot->m_atlasSlotIndex = (int8)s;
+                pSlot->m_pAtlasTexture = pAtlasTex;
+                PortShadowAtlasTileUvRect(s, softActive, &pSlot->m_fUvMinU, &pSlot->m_fUvMinV, &pSlot->m_fUvMaxU,
+                                          &pSlot->m_fUvMaxV);
+                CShadows::StoreRealTimeShadow(pSlot->m_pPhysical,
+                                              CTimeCycle::m_fShadowDisplacementX[CTimeCycle::m_CurrentStoredValue],
+                                              CTimeCycle::m_fShadowDisplacementY[CTimeCycle::m_CurrentStoredValue],
+                                              CTimeCycle::m_fShadowFrontX[CTimeCycle::m_CurrentStoredValue],
+                                              CTimeCycle::m_fShadowFrontY[CTimeCycle::m_CurrentStoredValue],
+                                              CTimeCycle::m_fShadowSideX[CTimeCycle::m_CurrentStoredValue],
+                                              CTimeCycle::m_fShadowSideY[CTimeCycle::m_CurrentStoredValue]);
+            }
+        }
+
+        for (int32 s = 0; s < PORT_SHADOW_ATLAS_MAX_SLOTS; s++)
+        {
+            if (m_pRealTimeShadows[s])
+                m_pRealTimeShadows[s]->m_usedThisFrame = false;
+        }
+        ClearAtlasCandidates();
+        return;
+    }
+
+    // Standalone single-slot mode (player ped + optional mounted bike, active in mono and stereo).
+    for (int32 i = 1; i < PORT_SHADOW_ATLAS_MAX_SLOTS; i++)
+    {
+        if (m_pRealTimeShadows[i] && m_pRealTimeShadows[i]->m_pPhysical)
+            ReturnRealTimeShadow(m_pRealTimeShadows[i]);
+    }
+    ReleaseAtlasTargets3ds();
+    ClearAtlasCandidates();
+
+    if (CTimeCycle::GetShadowStrength() == 0)
+    {
+        if (m_pRealTimeShadows[0])
+            m_pRealTimeShadows[0]->m_usedThisFrame = false;
         return;
     }
     const int32 numShadows = 1;
@@ -1395,11 +2131,25 @@ void CRealTimeShadowManager::ReInit()
         m_pRealTimeShadows[i]->m_ShadowCamera.ReInitRasters();
         m_pRealTimeShadows[i]->m_ResampleCamera.ReInitRasters();
 #ifdef PLATFORM_3DS
-        PortRenderMarkOffscreenTarget(m_pRealTimeShadows[i]->m_ShadowCamera.GetRwRenderRaster(), true);
+        if (m_pRealTimeShadows[i]->m_ShadowCamera.GetRwCamera())
+            PortRenderMarkOffscreenTarget(m_pRealTimeShadows[i]->m_ShadowCamera.GetRwRenderRaster(), true);
         if (m_pRealTimeShadows[i]->m_ResampleCamera.GetRwCamera())
             PortRenderMarkOffscreenTarget(m_pRealTimeShadows[i]->m_ResampleCamera.GetRwRenderRaster(), false);
 #endif
     }
+
+#ifdef PLATFORM_3DS
+    if (m_AtlasSilCamera.GetRwCamera())
+    {
+        m_AtlasSilCamera.ReInitRasters();
+        PortRenderMarkOffscreenTarget(m_AtlasSilCamera.GetRwRenderRaster(), true);
+    }
+    if (m_AtlasSoftCamera.GetRwCamera())
+    {
+        m_AtlasSoftCamera.ReInitRasters();
+        PortRenderMarkOffscreenTarget(m_AtlasSoftCamera.GetRwRenderRaster(), false);
+    }
+#endif
 
     m_IPCameraMB.ReInitRasters();
 #ifdef PLATFORM_3DS
@@ -1416,8 +2166,8 @@ void CRealTimeShadowManager::ReInit()
 void CRealTimeShadowManager::DoShadowThisFrame(CPhysical *pPhysical)
 {
 #ifdef PLATFORM_3DS
-    // Restrict real-time shadows to the focused player regardless of FX quality.
-    if (PortRenderStereoActive() || !PortVfxGetRealTimeShadow() || !pPhysical->GetIsTypePed() ||
+    // Keep slot 0 reserved for the focused player in mono and stereo whenever enabled.
+    if ((!PortVfxGetRealTimeShadow() && !PortVfxUseShadowAtlas()) || !pPhysical->GetIsTypePed() ||
         pPhysical != (CPhysical *)CWorld::Players[CWorld::PlayerInFocus].pPed)
         return;
     if (pPhysical->m_pRealTimeShadow)
@@ -1487,10 +2237,33 @@ void CRealTimeShadowManager::ReturnRealTimeShadow(CRealTimeShadow *pRealTimeShad
 {
     bool8 isPlayer = false;  // unused: libGTASA's DWARF (1512, const 0)
 
+#ifdef PLATFORM_3DS
+    if (m_initialised && pRealTimeShadow)
+    {
+        CPhysical *pPhysical = pRealTimeShadow->m_pPhysical;
+        if (pPhysical)
+        {
+            pPhysical->m_pRealTimeShadow = NULL;
+            for (int32 i = 0; i < m_nNumAtlasCandidates; i++)
+            {
+                if (m_pAtlasCandEntities[i] == pPhysical)
+                    m_pAtlasCandEntities[i] = NULL;
+            }
+        }
+        pRealTimeShadow->m_pPhysical = NULL;
+        pRealTimeShadow->m_usedThisFrame = false;
+        pRealTimeShadow->m_fadeVal = 0;
+        pRealTimeShadow->m_pAtlasTexture = NULL;
+        pRealTimeShadow->m_atlasSlotIndex = -1;
+        pRealTimeShadow->m_bUseTiltedProj = false;
+        pRealTimeShadow->m_bUniformShade = false;
+    }
+#else
     if (m_initialised)
     {
         pRealTimeShadow->m_pPhysical->m_pRealTimeShadow = NULL;
         pRealTimeShadow->m_pPhysical = NULL;
     }
+#endif
 }
 

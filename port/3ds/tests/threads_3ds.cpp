@@ -187,30 +187,62 @@ void OldConsole()
 {
     Reset();
     core1LimitCalls = 0;
+    lastCore1LimitPercent = 0;
     core1LimitResult = 0;
     PortThreadsSetHostCore1Limit(FakeCore1Limit);
     new3ds = false;
     PortWorkerStackWatermark watermark;
+    // Reader and stream use Core 1 on Old 3DS under the standard CPU time limit.
     Thread thread = PortThreadCreate(PORT_THREAD_READER, Entry, NULL, 0x10000, 0x2f, false, &watermark);
     CHECK(thread == FAKE_THREAD);
     CHECK(createCalls == 1);
-    CHECK(createCores[0] == 0);
-    CHECK(core1LimitCalls == 0);
+    CHECK(createCores[0] == 1);
+    CHECK(core1LimitCalls == 1);
+    CHECK(lastCore1LimitPercent == 30u);
     CHECK(prepareCalls == 0);
-    CHECK(markerReads == 0);
-    CHECK(PortThreadCore(PORT_THREAD_READER) == 0);
-    CHECK(strcmp(lastEvent, "thread: reader on core 0 priority 0x2f, not a New 3DS") == 0);
-    CHECK(strcmp(screenText, "cores: mix - cd 0 ogg - sk -") == 0);
+    CHECK(markerReads == 1);
+    CHECK(PortThreadCore(PORT_THREAD_READER) == 1);
+    CHECK(strcmp(lastEvent, "thread: reader on core 1 priority 0x2f") == 0);
+    CHECK(strcmp(screenText, "cores: mix - cd 1 ogg - sk -") == 0);
 
-    // A failed check counts as an Old 3DS
+    // Core 2 is skipped on Old 3DS, so mixer falls back directly to Core 0.
+    Reset();
+    thread = PortThreadCreate(PORT_THREAD_MIXER, Entry, NULL, 0x4000, 0x2d, false, &watermark);
+    CHECK(thread == FAKE_THREAD);
+    CHECK(createCalls == 1);
+    CHECK(createCores[0] == 0);
+    CHECK(createPriorities[0] == 0x2d);
+    CHECK(prepareCalls == 0);
+    CHECK(PortThreadCore(PORT_THREAD_MIXER) == 0);
+    CHECK(strcmp(lastEvent, "thread: mixer on core 0 priority 0x2d, not a New 3DS") == 0);
+    CHECK(strcmp(screenText, "cores: mix 0 cd 1 ogg - sk -") == 0);
+
+    // Core 1 refusal on Old 3DS skips Core 2 and falls back directly to Core 0.
+    Reset();
+    refuseCore1 = true;
+    thread = PortThreadCreate(PORT_THREAD_READER, Entry, NULL, 0x10000, 0x31, false, &watermark);
+    CHECK(thread == FAKE_THREAD);
+    CHECK(createCalls == 2);
+    CHECK(createCores[0] == 1 && createCores[1] == 0);
+    CHECK(createPriorities[1] == 0x2f);
+    CHECK(prepareCalls == 1 && prepareAtCall == 1);
+    CHECK(PortThreadCore(PORT_THREAD_READER) == 0);
+    CHECK(strcmp(lastEvent, "thread: reader on core 0 priority 0x2f, core 1 refused") == 0);
+    refuseCore1 = false;
+
+    // A failed New 3DS check still permits Core 1 while skipping Core 2.
     Reset();
     new3ds = true;
     new3dsResult = -1;
-    PortThreadCreate(PORT_THREAD_READER, Entry, NULL, 0x10000, 0x2f, false, &watermark);
-    CHECK(createCalls == 1);
-    CHECK(createCores[0] == 0);
-    CHECK(core1LimitCalls == 0);
-    CHECK(markerReads == 0);
+    thread = PortThreadCreate(PORT_THREAD_READER, Entry, NULL, 0x10000, 0x2f, false, &watermark);
+    CHECK(thread == FAKE_THREAD);
+    CHECK(createCalls == 1 && createCores[0] == 1);
+    CHECK(PortThreadCore(PORT_THREAD_READER) == 1);
+    Reset();
+    thread = PortThreadCreate(PORT_THREAD_MIXER, Entry, NULL, 0x4000, 0x2d, false, &watermark);
+    CHECK(thread == FAKE_THREAD);
+    CHECK(createCalls == 1 && createCores[0] == 0);
+    CHECK(strcmp(lastEvent, "thread: mixer on core 0 priority 0x2d, not a New 3DS") == 0);
     new3dsResult = 0;
 }
 
@@ -235,7 +267,7 @@ void Granted()
     CHECK(markerReads == 1);
     CHECK(PortThreadCore(PORT_THREAD_MIXER) == 2);
     CHECK(strcmp(lastEvent, "thread: mixer on core 2 priority 0x2d") == 0);
-    CHECK(strcmp(screenText, "cores: mix 2 cd 0 ogg - sk -") == 0);
+    CHECK(strcmp(screenText, "cores: mix 2 cd 1 ogg - sk -") == 0);
 
     // Reader requests Core 1 with 30% limit once on New 3DS.
     Reset();
@@ -262,12 +294,15 @@ void Granted()
     CHECK(strcmp(lastEvent, "thread: stream on core 1 priority 0x31") == 0);
     CHECK(strcmp(screenText, "cores: mix 2 cd 1 ogg 1 sk -") == 0);
 
-    // A higher priority is kept on core 0 on Old 3DS.
+    // A higher priority is kept on core 0 on Old 3DS when Core 1 is unavailable.
     Reset();
     new3ds = false;
+    core1LimitResult = -1;
+    PortThreadsSetHostCore1Limit(FakeCore1Limit);
     PortThreadCreate(PORT_THREAD_STREAM, Entry, NULL, 0x20000, 0x28, true, &watermark);
     CHECK(createCores[0] == 0);
     CHECK(createPriorities[0] == 0x28);
+    core1LimitResult = 0;
     new3ds = true;
 }
 
@@ -629,6 +664,30 @@ void Marker()
     CHECK(PortThreadCreateCore2Only(PORT_THREAD_SKIN, Entry, NULL, 0x4000, 0x30, false, &watermark) == NULL);
     CHECK(createCalls == 2);
     CHECK(strcmp(lastEvent, "thread: skin not started, core0-only test switch") == 0);
+    CHECK(!PortThreadsAnyOnCore2());
+    CHECK(PortThreadsIsOldCoreMode());
+}
+
+void CoreGetters()
+{
+    Reset();
+    core1LimitResult = 0;
+    PortThreadsSetHostCore1Limit(FakeCore1Limit);
+    new3ds = false;
+    refuseCore2 = true;
+    PortThreadCreate(PORT_THREAD_MIXER, Entry, NULL, 0x4000, 0x2d, false, NULL);
+    PortThreadCreate(PORT_THREAD_READER, Entry, NULL, 0x10000, 0x2f, false, NULL);
+    PortThreadCreate(PORT_THREAD_STREAM, Entry, NULL, 0x20000, 0x31, true, NULL);
+    PortThreadCreateCore2Only(PORT_THREAD_SKIN, Entry, NULL, 0x4000, 0x30, false, NULL);
+    CHECK(!PortThreadsAnyOnCore2());
+    CHECK(PortThreadsIsOldCoreMode());
+    CHECK(PortThreadsCore1SharePct() == 30);
+
+    refuseCore2 = false;
+    new3ds = true;
+    PortThreadCreate(PORT_THREAD_MIXER, Entry, NULL, 0x4000, 0x2d, false, NULL);
+    CHECK(PortThreadsAnyOnCore2());
+    CHECK(!PortThreadsIsOldCoreMode());
 }
 
 }  // namespace
@@ -648,6 +707,7 @@ int main(int argc, char **argv)
         Busy();
         Reaping();
         FreeAfterEnd();
+        CoreGetters();
     }
     if (failures) {
         printf("%d failure(s)\n", failures);

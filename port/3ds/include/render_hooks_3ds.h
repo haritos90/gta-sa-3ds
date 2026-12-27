@@ -5,20 +5,37 @@
 #include <stdint.h>
 
 struct RpAtomic;
+struct RwCamera;
 struct RwRaster;
+struct RwTexture;
 
 // Register inline RwRaster plugin storage before the RenderWare engine starts.
 RwBool PortRenderRegisterPlugins(void);
+
+// Update active projection depth bias from camera zShift without restarting the camera.
+void PortRenderUpdateCameraZShift(RwCamera *camera);
 
 // Run hardware bloom pass and manage offscreen shadow render targets.
 bool PortRenderBloomPass(RwRaster *frontBuffer, int intensityLimit, int intensity);
 void PortRenderMarkOffscreenTarget(RwRaster *raster, bool withDepth);
 void PortRenderReleaseOffscreenTarget(RwRaster *raster);
+// Configure viewport and 1-pixel inset scissor for shared shadow atlas tiles.
+void PortRenderSetOffscreenTile(RwCamera *camera, int x, int y, int width, int height);
+void PortRenderSetOffscreenScissor(int left, int top, int right, int bottom);
+void PortRenderClearOffscreenTile();
+bool PortRenderIsOffscreenPass();
+// Enable or disable single-pass two-layer cross-rippling water sampling on texture unit 2.
+void PortRenderBeginWaterDualLayer(RwTexture *waterTexture, float secondScale, float shiftSecondU, float shiftSecondV);
+void PortRenderEndWaterDualLayer();
 
 // Control stereoscopic rendering and query live top-screen frame rate telemetry.
 void PortRenderSetStereoEnabled(bool enabled);
 bool PortRenderStereoActive();
 float PortRenderGetFps();
+#ifdef GTASA_3DS_TEST_HARNESS
+// Mean time per frame without the wait for the display, in milliseconds.
+float PortRenderGetFrameMs();
+#endif
 
 // Configure bottom-screen scissor bounds and query active 2D render target dimensions.
 void PortRenderSetBottomScissor(int x0, int y0, int x1, int y1);
@@ -35,6 +52,8 @@ void PortRenderFarPauseRecording(bool paused);
 void PortRenderCollectFarList(void);
 bool PortPipeCanQueueFarAtomic(RpAtomic *atomic);
 int PortPipeTryQueueFarLodAtomic(RpAtomic *atomic, bool cullBackface);
+// Return true when a static atomic can apply distance-fade alpha without mutating materials.
+bool PortPipeUsesAlphaOverride(const RpAtomic *atomic);
 #ifdef GTASA_3DS_COUNTERS
 void PortPipeAccountFarLodAtomic(RpAtomic *atomic, bool cullBackface);
 #endif

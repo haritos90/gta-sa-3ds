@@ -28,9 +28,28 @@ int cores[PORT_THREADS] = {-1, -1, -1, -1};
 int core0Marker;
 // Core 1 time-limit state: 0 unrequested, 1 denied, 2 granted.
 int core1LimitState;
+#ifdef __3DS__
+// Cached hardware New 3DS flag: -1 unread, 0 Old 3DS, 1 New 3DS.
+int cachedHardwareNew3ds = -1;
+#endif
 #ifndef __3DS__
 int (*hostCore1LimitHook)(uint32_t percent);
+u32 hostCore1Limit;
 #endif
+
+bool IsNew3dsHardware()
+{
+#ifdef __3DS__
+    if (cachedHardwareNew3ds < 0) {
+        bool new3ds = false;
+        cachedHardwareNew3ds = (R_SUCCEEDED(APT_CheckNew3DS(&new3ds)) && new3ds) ? 1 : 0;
+    }
+    return cachedHardwareNew3ds == 1;
+#else
+    bool new3ds = false;
+    return R_SUCCEEDED(APT_CheckNew3DS(&new3ds)) && new3ds;
+#endif
+}
 
 bool Core0Forced()
 {
@@ -53,9 +72,23 @@ bool RequestCore1Limit()
     result = APT_SetAppCpuTimeLimit(CORE_1_CPU_LIMIT);
 #else
     result = hostCore1LimitHook ? (Result)hostCore1LimitHook(CORE_1_CPU_LIMIT) : -1;
+    if (R_SUCCEEDED(result))
+        hostCore1Limit = CORE_1_CPU_LIMIT;
 #endif
     core1LimitState = R_SUCCEEDED(result) ? 2 : 1;
     return core1LimitState == 2;
+}
+
+int Core1LimitHeld()
+{
+    u32 held = 0;
+#ifdef __3DS__
+    if (R_FAILED(APT_GetAppCpuTimeLimit(&held)))
+        return -1;
+#else
+    held = hostCore1Limit;
+#endif
+    return (int)held;
 }
 
 // Cores row, then the busy row if given
@@ -74,7 +107,7 @@ void Show(const char *busy)
     PortDiagScreenThreads(text);
 }
 
-// Try core 1 when requested, fall back to core 2, then optionally core 0.
+// Try core 1 when requested, fall back to core 2 on New 3DS, then optionally core 0.
 Thread Create(PortThread which, ThreadFunc entry, void *argument, size_t stackBytes, int priority, bool detached,
               PortWorkerStackWatermark *watermark, bool allowCore1, bool allowCore0)
 {
@@ -83,10 +116,8 @@ Thread Create(PortThread which, ThreadFunc entry, void *argument, size_t stackBy
 
     // Why the preferred off-main core was not used.
     const char *reason = NULL;
-    bool new3ds = false;
-    if (R_FAILED(APT_CheckNew3DS(&new3ds)) || !new3ds)
-        reason = "not a New 3DS";
-    else if (Core0Forced())
+    const bool isNew3ds = IsNew3dsHardware();
+    if (Core0Forced())
         reason = "core0-only test switch";
 
     Thread thread = NULL;
@@ -108,13 +139,17 @@ Thread Create(PortThread which, ThreadFunc entry, void *argument, size_t stackBy
             }
         }
         if (!thread) {
-            thread = threadCreate(entry, argument, stackBytes, priority, CORE_2, detached);
-            if (thread) {
-                core = CORE_2;
-            } else {
-                reason = "core 2 refused";
-                if (watermark)
-                    PortMemoryWorkerStackPrepare(watermark, stackBytes);
+            if (isNew3ds) {
+                thread = threadCreate(entry, argument, stackBytes, priority, CORE_2, detached);
+                if (thread) {
+                    core = CORE_2;
+                } else {
+                    reason = "core 2 refused";
+                    if (watermark)
+                        PortMemoryWorkerStackPrepare(watermark, stackBytes);
+                }
+            } else if (!reason) {
+                reason = "not a New 3DS";
             }
         }
     }
@@ -161,11 +196,34 @@ int PortThreadCore(PortThread which)
     return cores[which];
 }
 
+bool PortThreadsAnyOnCore2()
+{
+    for (int i = 0; i < PORT_THREADS; i++)
+        if (cores[i] == CORE_2)
+            return true;
+    return false;
+}
+
+bool PortThreadsIsOldCoreMode()
+{
+    if (PortThreadsAnyOnCore2())
+        return false;
+    if (Core0Forced())
+        return true;
+    return !IsNew3dsHardware();
+}
+
+int PortThreadsCore1SharePct()
+{
+    return Core1LimitHeld();
+}
+
 #ifndef __3DS__
 void PortThreadsSetHostCore1Limit(int (*hook)(uint32_t percent))
 {
     hostCore1LimitHook = hook;
     core1LimitState = 0;
+    hostCore1Limit = 0;
 }
 #endif
 

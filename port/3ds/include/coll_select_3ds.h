@@ -9,11 +9,15 @@
 // - each use runs the full scan's own tests on the listed triangles
 // - a triangle left out fails those tests for every sphere served
 
-// Entries are kept in pairs, 128 of them; the table takes 14912 bytes.
+// Entries are kept in pairs, 128 of them.
 const int PORT_COLL_SELECT_SETS = 64;
 const int PORT_COLL_SELECT_WAYS = 2;
-const int PORT_COLL_SELECT_TRIANGLES = 32;
-const int PORT_COLL_SELECT_SECTIONS = 6;
+#ifdef PLATFORM_3DS
+const int PORT_COLL_SELECT_TRIANGLES = 48;
+#else
+const int PORT_COLL_SELECT_TRIANGLES = 40;
+#endif
+const int PORT_COLL_SELECT_SECTIONS = 8;
 // Models with fewer triangles are always scanned.
 const int PORT_COLL_SELECT_MIN_TRIANGLES = 24;
 // Widening of the sphere in metres.

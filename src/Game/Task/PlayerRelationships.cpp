@@ -39,6 +39,10 @@ void CPlayerRelationshipRecorder::Flush()
 
 void CPlayerRelationshipRecorder::ClearRelationshipWithPlayer(const CPed *pPed)
 {
+#ifdef PLATFORM_3DS
+    // AddRelationship never populates m_records, so the table is permanently empty.
+    return;
+#endif
     int i;
     for (i = 0; i < MAX_PLAYER_RELATIONSHIPS; i++)
     {
@@ -84,6 +88,10 @@ uint8 CPlayerRelationshipRecorder::GetRelationshipWithPlayer(const CPed *pPed) c
 
 void CPlayerRelationshipRecorder::RecordRelationshipWithPlayer(const CPed *pPed)
 {
+#ifdef PLATFORM_3DS
+    // AddRelationship never writes entries into m_records, making this per-ped scan dead work.
+    return;
+#endif
     ClearRelationshipWithPlayer(pPed);
 
     const CTask *pTaskActive = pPed->GetPedIntelligence()->GetTaskActive();

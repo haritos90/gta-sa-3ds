@@ -56,8 +56,8 @@ bool measureFull;
 char measureBuffer[MEASURE_BUFFER_BYTES];
 size_t measureUsed;
 // Start-up header lines cached and replayed at the top of each measurement run.
-const char *const HEADER_PREFIXES[] = {"build: ", "memory grant: ", "draw distance: ", "texcache rate: ",
-                                       "texcache stages: "};
+const char *const HEADER_PREFIXES[] = {"build: ", "cpu clock: ", "memory grant: ", "draw distance: ",
+                                       "texcache rate: ", "texcache stages: "};
 const size_t HEADER_LINES = sizeof(HEADER_PREFIXES) / sizeof(HEADER_PREFIXES[0]);
 char headerLine[HEADER_LINES][384];
 size_t headerLength[HEADER_LINES];
@@ -339,9 +339,9 @@ bool IsMeasurement(const char *text)
 {
     static const char *const prefixes[] = {
         "test input: snap: ", "test input: script loaded", "test input: script error", "test switch: player control",
-        "exit requested: ",   "build: ",                   "memory grant: ",          "draw distance: ",
-        "startup stage: ",    "startup total: ",           "startup frame: ",         "startup command: ",
-        "texcache rate: ",    "texcache stages: ",
+        "exit requested: ",   "build: ",                   "cpu clock: ",              "memory grant: ",
+        "draw distance: ",    "startup stage: ",           "startup total: ",          "startup frame: ",
+        "startup command: ",  "texcache rate: ",           "texcache stages: ",        "ped skip mismatch: ",
     };
     for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++)
         if (strncmp(text, prefixes[i], strlen(prefixes[i])) == 0)

@@ -26,7 +26,7 @@ AccessControlInfo:
     - DirectSdmc
 
   MemoryType: Application
-  SystemMode: 64MB
+  SystemMode: 80MB
   IdealProcessor: 0
   AffinityMask: 1
   # makerom adds 32 to the application priority.
@@ -106,6 +106,8 @@ AccessControlInfo:
     SVC3B: 59
     SVC3C: 60
     SVC3D: 61
+    SVC52: 82
+    SVC54: 84
     SVC70: 112
     SVC7B: 123
 

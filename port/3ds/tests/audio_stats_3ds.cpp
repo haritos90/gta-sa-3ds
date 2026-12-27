@@ -66,6 +66,9 @@ ndspWaveBuf *playQueue[GTASA_3DS_AUDIO_OUTPUT_BUFFERS];
 unsigned int playQueueCount;
 u32 playedSamples;
 u64 flushTickCost;
+unsigned int dspFlushCalls;
+u32 lastDspFlushBytes;
+unsigned int wakeSignals;
 pthread_mutex_t ndspMutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t eventMutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t eventCond = PTHREAD_COND_INITIALIZER;
@@ -110,6 +113,9 @@ void ResetHostStubs(Result ndspResult, Result fallbackResult)
     ndspAdds = 0;
     silentMixTicks = 0;
     flushTickCost = 0;
+    dspFlushCalls = 0;
+    lastDspFlushBytes = 0;
+    wakeSignals = 0;
     reportCount = 0;
     lastReportEvent[0] = 0;
     lastReportDetail[0] = 0;
@@ -305,7 +311,9 @@ void TestNormalAndOutputStarved()
     CHECK(snap.outputUnderruns == 0);
     CHECK(snap.mixerPasses == 1);
     CHECK(snap.mixerBlocks == GTASA_3DS_AUDIO_OUTPUT_BUFFERS);
-    CHECK(snap.mixerMaxUs >= 350);
+    CHECK(dspFlushCalls == 1);
+    CHECK(lastDspFlushBytes == GTASA_3DS_AUDIO_OUTPUT_BUFFERS * GTASA_3DS_AUDIO_OUTPUT_FRAMES * 4u);
+    CHECK(snap.mixerMaxUs >= 90);
     CHECK(snap.streamStarved == 0);
     CHECK(snap.streamOverruns == 0);
     CHECK(reportCount == 0);
@@ -313,6 +321,7 @@ void TestNormalAndOutputStarved()
     // One drained buffer is not starved
     pthread_mutex_lock(&ndspMutex);
     unsigned int before = ndspAdds;
+    unsigned int flushesBefore = dspFlushCalls;
     flushTickCost = 250ULL * TICKS_PER_US;
     queuedBufs[0]->status = NDSP_WBUF_DONE;
     ndspAuxCallback cb = activeCallback;
@@ -325,12 +334,15 @@ void TestNormalAndOutputStarved()
     PortAudioStatsGet(&snap);
     CHECK(snap.outputUnderruns == 0);
     CHECK(snap.mixerBlocks >= GTASA_3DS_AUDIO_OUTPUT_BUFFERS + 1);
+    CHECK(dspFlushCalls == flushesBefore + 1);
+    CHECK(lastDspFlushBytes == GTASA_3DS_AUDIO_OUTPUT_FRAMES * 4u);
     CHECK(snap.streamStarved == 0);
     CHECK(snap.streamOverruns == 0);
 
-    // All drained buffers count one underrun
+    // All drained buffers count one underrun and flush as one contiguous span
     pthread_mutex_lock(&ndspMutex);
     before = ndspAdds;
+    flushesBefore = dspFlushCalls;
     flushTickCost = 500ULL * TICKS_PER_US;
     for (unsigned int i = 0; i < GTASA_3DS_AUDIO_OUTPUT_BUFFERS; i++)
         queuedBufs[i]->status = NDSP_WBUF_DONE;
@@ -340,7 +352,9 @@ void TestNormalAndOutputStarved()
 
     PortAudioStatsGet(&snap);
     CHECK(snap.outputUnderruns == 1);
-    CHECK(snap.mixerMaxUs >= 1900);
+    CHECK(dspFlushCalls == flushesBefore + 1);
+    CHECK(lastDspFlushBytes == GTASA_3DS_AUDIO_OUTPUT_BUFFERS * GTASA_3DS_AUDIO_OUTPUT_FRAMES * 4u);
+    CHECK(snap.mixerMaxUs >= 450);
     CHECK(snap.streamStarved == 0);
     CHECK(snap.streamOverruns == 0);
     CHECK(reportCount == 0);
@@ -1154,6 +1168,93 @@ void TestHeardTime()
     device->Release();
 }
 
+// Verify FrameCallback skips empty DSP wakes, paces fade wakes, and coalesces multi-buffer flushes.
+void TestFrameCallbackWakeFiltering()
+{
+    ResetHostStubs(0);
+    LPDIRECTSOUND8 device = NULL;
+    CHECK(DirectSoundCreate8(NULL, &device, NULL) == DS_OK);
+    AESmoothFadeThread.SetSmoothFadeLimit(4);
+    CHECK(AESmoothFadeThread.Initialise());
+    AESmoothFadeThread.Start();
+
+    pthread_mutex_lock(&ndspMutex);
+    ndspAuxCallback cb = activeCallback;
+    void *cbData = activeCallbackData;
+    pthread_mutex_unlock(&ndspMutex);
+    CHECK(cb != NULL);
+
+    // No buffers drained and no fades active: empty DSP callbacks must not wake mixer.
+    pthread_mutex_lock(&eventMutex);
+    unsigned int wakesBefore = wakeSignals;
+    pthread_mutex_unlock(&eventMutex);
+    for (int i = 0; i < 6; i++)
+        cb(cbData);
+    pthread_mutex_lock(&eventMutex);
+    CHECK(wakeSignals == wakesBefore);
+    pthread_mutex_unlock(&eventMutex);
+
+    // Start a playing buffer and request a smooth fade: every 2nd empty DSP callback wakes mixer.
+    WAVEFORMATEX format;
+    memset(&format, 0, sizeof(format));
+    format.wFormatTag = WAVE_FORMAT_PCM;
+    format.nChannels = 1;
+    format.nSamplesPerSec = 32728;
+    format.wBitsPerSample = 16;
+    format.nBlockAlign = 2;
+    format.nAvgBytesPerSec = 32728 * 2;
+    DSBUFFERDESC desc;
+    memset(&desc, 0, sizeof(desc));
+    desc.dwSize = sizeof(desc);
+    desc.dwFlags = DSBCAPS_LOCSOFTWARE | DSBCAPS_CTRLVOLUME;
+    desc.dwBufferBytes = 2048 * 2;
+    desc.lpwfxFormat = &format;
+    IDirectSoundBuffer *buf = NULL;
+    CHECK(device->CreateSoundBuffer(&desc, &buf, NULL) == DS_OK);
+    buf->SetVolume(0);
+    buf->Play(0, 0, DSBPLAY_LOOPING);
+    CHECK(AESmoothFadeThread.RequestFade(buf, -20.0f, 100, false));
+
+    pthread_mutex_lock(&eventMutex);
+    wakesBefore = wakeSignals;
+    pthread_mutex_unlock(&eventMutex);
+    cb(cbData);
+    pthread_mutex_lock(&eventMutex);
+    CHECK(wakeSignals == wakesBefore);
+    pthread_mutex_unlock(&eventMutex);
+    cb(cbData);
+    pthread_mutex_lock(&eventMutex);
+    CHECK(wakeSignals == wakesBefore + 1);
+    pthread_mutex_unlock(&eventMutex);
+    cb(cbData);
+    pthread_mutex_lock(&eventMutex);
+    CHECK(wakeSignals == wakesBefore + 1);
+    pthread_mutex_unlock(&eventMutex);
+    cb(cbData);
+    pthread_mutex_lock(&eventMutex);
+    CHECK(wakeSignals == wakesBefore + 2);
+    pthread_mutex_unlock(&eventMutex);
+
+    // Draining two adjacent buffers mixes both and flushes their 2-block span once.
+    pthread_mutex_lock(&ndspMutex);
+    unsigned int addsBefore = ndspAdds;
+    unsigned int flushesBefore = dspFlushCalls;
+    queuedBufs[1]->status = NDSP_WBUF_DONE;
+    queuedBufs[2]->status = NDSP_WBUF_DONE;
+    pthread_mutex_unlock(&ndspMutex);
+    cb(cbData);
+    WaitForNdspAdds(addsBefore + 2);
+    CHECK(dspFlushCalls == flushesBefore + 1);
+    CHECK(lastDspFlushBytes == 2u * GTASA_3DS_AUDIO_OUTPUT_FRAMES * 4u);
+
+    AESmoothFadeThread.CancelFade(buf);
+    buf->Stop();
+    buf->Release();
+    AESmoothFadeThread.Stop();
+    AESmoothFadeThread.WaitForExit();
+    device->Release();
+}
+
 }  // namespace
 
 // Libctru, port, and Win32 stubs
@@ -1173,6 +1274,7 @@ void LightEvent_Init(LightEvent *event, ResetType resetType)
 void LightEvent_Signal(LightEvent *event)
 {
     pthread_mutex_lock(&eventMutex);
+    wakeSignals++;
     event->signaled = 1;
     pthread_cond_broadcast(&eventCond);
     pthread_mutex_unlock(&eventMutex);
@@ -1260,12 +1362,17 @@ void ndspChnWaveBufAdd(int, ndspWaveBuf *buf)
 }
 void ndspChnWaveBufClear(int) {}
 u32 ndspChnGetSamplePos(int) { return playedSamples; }
-Result DSP_FlushDataCache(const void *, u32)
+Result DSP_FlushDataCache(const void *, u32 size)
 {
+    __atomic_add_fetch(&dspFlushCalls, 1u, __ATOMIC_RELAXED);
+    __atomic_store_n(&lastDspFlushBytes, size, __ATOMIC_RELAXED);
     if (flushTickCost)
         __atomic_add_fetch(&fakeTick, flushTickCost, __ATOMIC_RELAXED);
     return 0;
 }
+Result GSPGPU_FlushDataCache(const void *, u32) { return 0; }
+Result svcFlushProcessDataCache(Handle, u32, u32) { return 0; }
+bool envIsHomebrew(void) { return true; }
 void *linearAlloc(size_t size) { return calloc(1, size); }
 void linearFree(void *mem) { free(mem); }
 Handle threadGetHandle(Thread) { return 1; }
@@ -1334,8 +1441,24 @@ HRESULT STDMETHODCALLTYPE CAEDataStream::Read(void *, ULONG, ULONG *) { return E
 HRESULT STDMETHODCALLTYPE CAEDataStream::Seek(LARGE_INTEGER, DWORD, ULARGE_INTEGER *) { return E_NOTIMPL; }
 HRESULT STDMETHODCALLTYPE CAEDataStream::Stat(STATSTG *, DWORD) { return E_NOTIMPL; }
 
+static void TestStreamReadScopeNesting()
+{
+    CHECK(!PortAudioStreamReading());
+    {
+        PortAudioStreamReadScope outer;
+        CHECK(PortAudioStreamReading());
+        {
+            PortAudioStreamReadScope inner;
+            CHECK(PortAudioStreamReading());
+        }
+        CHECK(PortAudioStreamReading());
+    }
+    CHECK(!PortAudioStreamReading());
+}
+
 int main()
 {
+    TestStreamReadScopeNesting();
     TestGameThreadWaits();
     TestNormalAndOutputStarved();
     TestDecoderStarved();
@@ -1348,6 +1471,7 @@ int main()
     TestEaxReverbPropertySetAndWetTail();
     TestHeardTime();
     TestReplaceAllChannelsInOnePass();
+    TestFrameCallbackWakeFiltering();
     if (failures) {
         printf("%d checks failed\n", failures);
         return 1;

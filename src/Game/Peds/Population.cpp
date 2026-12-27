@@ -216,7 +216,11 @@ void CPopulation::Update(bool bAddPeds)
                 POP_PED_CREATION_CLOSE_DIST * PedCreationDistMultiplier() - 10.0f,
                 POP_PED_CREATION_CLOSE_DIST * PedCreationDistMultiplier());
 
+#ifdef PLATFORM_3DS
+            if (bMorePedsNeeded && (CTimer::m_FrameCounter & 1u) == 0u)
+#else
             if (bMorePedsNeeded)
+#endif
             {
                 GeneratePedsAtAttractors(
                     FindPlayerCentreOfWorld(CWorld::PlayerInFocus),
@@ -268,14 +272,22 @@ void CPopulation::ManageObject(CObject *pObj, const CVector &vecCentre)
     if (pObj->CanBeDeleted())
     {
         CVector vecTargetObject = pObj->GetPosition() - vecCentre;
+#ifdef PLATFORM_3DS
+        const float fDistSq = vecTargetObject.MagnitudeSqr();
+#else
         float fDistance = vecTargetObject.Magnitude();
+#endif
 
         if (pObj->ObjectCreatedBy == TEMP_OBJECT)
         {
             if (pObj->GetModelIndex() == MI_ROADWORKBARRIER1 || pObj->GetModelIndex() == MI_ROADBLOCKFUCKEDCAR1 ||
                 pObj->GetModelIndex() == MI_ROADBLOCKFUCKEDCAR2 || pObj->GetModelIndex() == MI_BEACHBALL)
             {
+#ifdef PLATFORM_3DS
+                if (fDistSq > 120.0f * 120.0f)
+#else
                 if (fDistance > 120.0f)
+#endif
                 {
                     CWorld::Remove(pObj);
                     delete pObj;
@@ -283,7 +295,11 @@ void CPopulation::ManageObject(CObject *pObj, const CVector &vecCentre)
             }
             else if (pObj->GetModelIndex() >= MI_BEACHTOWEL01 && pObj->GetModelIndex() <= MI_BEACHTOWEL04)
             {
+#ifdef PLATFORM_3DS
+                if (fDistSq > 64.5f * 64.5f || (fDistSq > 35.0f * 35.0f && !pObj->GetIsOnScreen()))
+#else
                 if (fDistance > 64.5f || (fDistance > 35.0f && !pObj->GetIsOnScreen()))
+#endif
                 {
                     CWorld::Remove(pObj);
                     delete pObj;
@@ -295,8 +311,13 @@ void CPopulation::ManageObject(CObject *pObj, const CVector &vecCentre)
                 // with the game) wrapped to 0 after 2^32 ms (49.7 days) a temporary object made before the wrap never
                 // timed out, and one whose end overflowed went at once, on screen too. CTimer::HasPassedOrUnset takes
                 // the clock's signed difference
+#ifdef PLATFORM_3DS
+                if (fDistSq > 54.5f * 54.5f || (fDistSq > 25.0f * 25.0f && !pObj->GetIsOnScreen()) ||
+                    CTimer::HasPassedOrUnset(pObj->m_nEndOfLifeTime))
+#else
                 if (fDistance > 54.5f || (fDistance > 25.0f && !pObj->GetIsOnScreen()) ||
                     CTimer::HasPassedOrUnset(pObj->m_nEndOfLifeTime))
+#endif
                 {
                     CWorld::Remove(pObj);
                     delete pObj;
@@ -320,6 +341,20 @@ void CPopulation::ManageObject(CObject *pObj, const CVector &vecCentre)
         }
         else
         {
+#ifdef PLATFORM_3DS
+            const float fDummyDist = FindDummyDistForModel(pObj->GetModelIndex());
+            const float fDummyDistSq = fDummyDist * fDummyDist;
+            if (fDistSq > fDummyDistSq)
+            {
+                const float fResetDistSq = pObj->GetRelatedDummy()
+                                               ? (pObj->GetRelatedDummy()->GetPosition() - vecCentre).MagnitudeSqr()
+                                               : (100000.0f * 100000.0f);
+                if (fResetDistSq > fDummyDistSq)
+                {
+                    ConvertToDummyObject(pObj);
+                }
+            }
+#else
             float fResetDist;
             if (pObj->GetRelatedDummy())
             {
@@ -336,6 +371,7 @@ void CPopulation::ManageObject(CObject *pObj, const CVector &vecCentre)
             {
                 ConvertToDummyObject(pObj);
             }
+#endif
         }
     }
 }
@@ -345,9 +381,15 @@ void CPopulation::ManageDummy(CDummy *pDummy, const CVector &vecCentre)
     if (pDummy->IsInCurrentArea() &&
         pDummy->m_nFlags.bIsVisible)
     {
+#ifdef PLATFORM_3DS
+        const float fDistSq = (pDummy->GetPosition() - vecCentre).MagnitudeSqr();
+        const float fMaxDist = FindDummyDistForModel(pDummy->GetModelIndex());
+        if (fDistSq < fMaxDist * fMaxDist)
+#else
         float fDistance = (pDummy->GetPosition() - vecCentre).Magnitude();
 
         if (fDistance < FindDummyDistForModel(pDummy->GetModelIndex()))
+#endif
         {
             ConvertToRealObject((CDummyObject *)pDummy);
         }
@@ -2516,6 +2558,103 @@ Int32 CPopulation::GeneratePedsAtAttractors(CVector Coors, float minRad, float m
     CWorld::FindObjectsInRange(Coors, maxRad, false, &numNearEntities, 512, pNearEntities, true, false, false, true,
                                false);
 
+#ifdef PLATFORM_3DS
+    // Compact entities carrying an active ped-queue 2d effect on pass one for retries.
+    CEntity *pCandidates[512];
+    int32 numCandidates = 0;
+    bool compacted = false;
+    const float minRadSq = minRad > 0.0f ? minRad * minRad : 0.0f;
+    const float maxRadSq = maxRad > 0.0f ? maxRad * maxRad : 0.0f;
+    const float minRadCloseSq = minRadClose > 0.0f ? minRadClose * minRadClose : 0.0f;
+    const float maxRadCloseSq = maxRadClose > 0.0f ? maxRadClose * maxRadClose : 0.0f;
+
+    while (NumToCreate > 0 && Tries < 12)
+    {
+        Tries++;
+        CEntity **const pList = compacted ? pCandidates : pNearEntities;
+        const int32 count = compacted ? numCandidates : (int32)numNearEntities;
+
+        for (int32 i = 0; i < count; i++)
+        {
+            if (NumToCreate == 0)
+                return PedsCreated;
+
+            CEntity *const pEntity = pList[i];
+            if (!compacted)
+            {
+                if (!pEntity->GetRwObject() || CGame::currArea != pEntity->GetAreaCode())
+                    continue;
+                CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
+                if (pBaseModel->GetNum2dEffects() <= 0)
+                    continue;
+            }
+
+            C2dEffect *pEffect = pEntity->GetRandom2dEffect(ET_PEDQUEUE, true);
+            if (!pEffect)
+                continue;
+            if (!compacted)
+                pCandidates[numCandidates++] = pEntity;
+
+            if (IsCorrectTimeOfDayForEffect(pEffect))
+            {
+                if (!(pEffect->attr.q.m_flags & 1) ||
+                    (pEntity->GetIsTypeObject() && ((CObject *)pEntity)->m_nObjectFlags.bEnableDisabledAttractors))
+                {
+                    CVector effectPos = pEntity->GetMatrix() * pEffect->m_posn;
+                    const float distSq = (Coors - effectPos).MagnitudeSqr();
+
+                    float minDistSq, maxDistSq;
+                    if (TheCamera.IsSphereVisible(effectPos, 2.0f))
+                    {
+                        minDistSq = minRadSq;
+                        maxDistSq = maxRadSq;
+                    }
+                    else
+                    {
+                        minDistSq = minRadCloseSq;
+                        maxDistSq = maxRadCloseSq;
+                    }
+
+                    if (distSq > minDistSq && distSq < maxDistSq)
+                    {
+                        Int32 MI;
+                        if (!bInPoliceStation || CGeneral::GetRandomNumberInRange(0, 100) > 70 ||
+                            !PedMICanBeCreatedAtThisAttractor(CStreaming::GetDefaultCopModel(),
+                                                              pEffect->attr.q.m_scriptName))
+                        {
+                            MI = ChooseCivilianOccupation(false, false, -1, -1, -1, true, true, true,
+                                                          pEffect->attr.q.m_scriptName);
+                        }
+                        else
+                        {
+                            MI = CStreaming::GetDefaultCopModel();
+                            decisionMaker = CDecisionMakerTypes::DECISION_MAKER_PED_COP;
+                        }
+
+                        if (MI > 0 && MI != MODEL_MALE01)
+                        {
+                            if (AddPedAtAttractor(MI, pEffect, effectPos, pEntity, decisionMaker))
+                            {
+                                PedsCreated++;
+                                if (decisionMaker == -1)
+                                    return PedsCreated;
+                                NumToCreate--;
+                                Tries = 0;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!compacted)
+        {
+            compacted = true;
+            if (numCandidates == 0)
+                break;
+        }
+    }
+#else
     // PC tests the count first: NumToCreate stays in a register and is tested once ahead of the loop
     while (NumToCreate > 0 && Tries < 12)
     {
@@ -2591,6 +2730,7 @@ Int32 CPopulation::GeneratePedsAtAttractors(CVector Coors, float minRad, float m
             }
         }
     }
+#endif
 
     return PedsCreated;
 }

@@ -745,12 +745,31 @@ int vorbis_synthesis_init(vorbis_dsp_state *v,vorbis_info *vi){
    block.  The time domain envelope is not yet handled at the point of
    calling (as it relies on the previous block). */
 
+/* 4-way unrolled MDCT overlap-add keeping VFP pipelines saturated. */
+static void overlap_add_window(float *pcm, const float *p, const float *w, int len){
+  const float *wr=w+len;
+  for(;len>=4;len-=4,pcm+=4,p+=4,w+=4,wr-=4){
+    float a0=pcm[0],a1=pcm[1],a2=pcm[2],a3=pcm[3];
+    float b0=p[0],b1=p[1],b2=p[2],b3=p[3];
+    float c0=a0*wr[-1];
+    float c1=a1*wr[-2];
+    float c2=a2*wr[-3];
+    float c3=a3*wr[-4];
+    pcm[0]=c0+b0*w[0];
+    pcm[1]=c1+b1*w[1];
+    pcm[2]=c2+b2*w[2];
+    pcm[3]=c3+b3*w[3];
+  }
+  for(;len>0;len--,pcm++,p++,w++,wr--)
+    *pcm=(*pcm)*wr[-1]+(*p)*(*w);
+}
+
 int vorbis_synthesis_blockin(vorbis_dsp_state *v,vorbis_block *vb){
   vorbis_info *vi=v->vi;
   codec_setup_info *ci=vi->codec_setup;
   private_state *b=v->backend_state;
   int hs=ci->halfrate_flag;
-  int i,j;
+  int j;
 
   if(!vb)return(OV_EINVAL);
   if(v->pcm_current>v->pcm_returned  && v->pcm_returned!=-1)return(OV_EINVAL);
@@ -799,17 +818,11 @@ int vorbis_synthesis_blockin(vorbis_dsp_state *v,vorbis_block *vb){
         if(v->W){
           /* large/large */
           const float *w=_vorbis_window_get(b->window[1]-hs);
-          float *pcm=v->pcm[j]+prevCenter;
-          float *p=vb->pcm[j];
-          for(i=0;i<n1;i++)
-            pcm[i]=pcm[i]*w[n1-i-1] + p[i]*w[i];
+          overlap_add_window(v->pcm[j]+prevCenter,vb->pcm[j],w,n1);
         }else{
           /* large/small */
           const float *w=_vorbis_window_get(b->window[0]-hs);
-          float *pcm=v->pcm[j]+prevCenter+n1/2-n0/2;
-          float *p=vb->pcm[j];
-          for(i=0;i<n0;i++)
-            pcm[i]=pcm[i]*w[n0-i-1] +p[i]*w[i];
+          overlap_add_window(v->pcm[j]+prevCenter+n1/2-n0/2,vb->pcm[j],w,n0);
         }
       }else{
         if(v->W){
@@ -817,27 +830,19 @@ int vorbis_synthesis_blockin(vorbis_dsp_state *v,vorbis_block *vb){
           const float *w=_vorbis_window_get(b->window[0]-hs);
           float *pcm=v->pcm[j]+prevCenter;
           float *p=vb->pcm[j]+n1/2-n0/2;
-          for(i=0;i<n0;i++)
-            pcm[i]=pcm[i]*w[n0-i-1] +p[i]*w[i];
-          for(;i<n1/2+n0/2;i++)
-            pcm[i]=p[i];
+          int tail=n1/2-n0/2;
+          overlap_add_window(pcm,p,w,n0);
+          if(tail>0)
+            memcpy(pcm+n0,p+n0,(size_t)tail*sizeof(*pcm));
         }else{
           /* small/small */
           const float *w=_vorbis_window_get(b->window[0]-hs);
-          float *pcm=v->pcm[j]+prevCenter;
-          float *p=vb->pcm[j];
-          for(i=0;i<n0;i++)
-            pcm[i]=pcm[i]*w[n0-i-1] +p[i]*w[i];
+          overlap_add_window(v->pcm[j]+prevCenter,vb->pcm[j],w,n0);
         }
       }
 
       /* the copy section */
-      {
-        float *pcm=v->pcm[j]+thisCenter;
-        float *p=vb->pcm[j]+n;
-        for(i=0;i<n;i++)
-          pcm[i]=p[i];
-      }
+      memcpy(v->pcm[j]+thisCenter,vb->pcm[j]+n,(size_t)n*sizeof(*v->pcm[j]));
     }
 
     if(v->centerW)

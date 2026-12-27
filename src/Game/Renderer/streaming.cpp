@@ -165,6 +165,14 @@ static bool gSkipNonTxdFallback;
 static uint32 gTxdLoadedFrame[TXDSTORE_SIZE];
 static float gPlayerHorizSpeedMps;
 static uint32 gPrevStreamFrameUs;
+static bool gLastRingScanValid;
+static float gLastRingScanX;
+static float gLastRingScanY;
+static float gLastRingScanRadius;
+static int32 gLastRingScanArea;
+static uint8 gLastRingScanHour;
+static bool gEvictCursorActive;
+static int32 gEvictCursorIndex = -1;
 
 static bool ChargesStreamingCounter(int32 index);
 
@@ -252,7 +260,9 @@ static bool bLoadVehiclesWhenLoadingScene = true;
 // names unknown: Android has the literals
 #ifdef PLATFORM_3DS
 #include "draw_distance_3ds.h"
+#include "flight_vis_3ds.h"
 #define STREAMING_RADIUS (80.0f * PortDrawDistanceScale())  // real name unknown
+static bool gPortHighCamera;
 #else
 #define STREAMING_RADIUS 80.0f  // real name unknown
 #endif
@@ -679,6 +689,8 @@ void CStreaming::Shutdown()
     memset(gTxdLoadedFrame, 0, sizeof(gTxdLoadedFrame));
     gPlayerHorizSpeedMps = 0.0f;
     gPrevStreamFrameUs = 0u;
+    gLastRingScanValid = false;
+    gPortHighCamera = false;
     PortCdStreamSetHighPressure(false);
     if (ms_pStreamingBuffer[0])
         PortMemoryStreamingBufferFree(2 * ms_streamingBufferSize * CDSTREAM_SECTOR_SIZE);
@@ -743,6 +755,8 @@ void CStreaming::ReInit()
     memset(gTxdLoadedFrame, 0, sizeof(gTxdLoadedFrame));
     gPlayerHorizSpeedMps = 0.0f;
     gPrevStreamFrameUs = 0u;
+    gLastRingScanValid = false;
+    gPortHighCamera = false;
     PortCdStreamSetHighPressure(false);
     if (gHeapCapturePaused)
     {
@@ -972,7 +986,22 @@ void CStreaming::RequestModelWithHint(int32 index, int32 flags, int32 hint)
 // A renderer request for an entity in view
 void CStreaming::RequestModelInView(int32 index, float metres)
 {
-    RequestModelWithHint(index, 0, MetresHint(metres));
+    const int32 status = ms_aInfoForModel[index].GetStatus();
+    if (status == STRINFO_LOADED)
+    {
+        // Throttle loaded LRU refreshes to one frame in sixteen per model index.
+        if (((CTimer::m_FrameCounter + (uint32)index) & 15u) != 0u)
+            return;
+        RequestModelWithHint(index, 0, MetresHint(metres));
+        return;
+    }
+    const int32 newHint = MetresHint(metres);
+    if ((status == STRINFO_LOADREQUESTED || status == STRINFO_LOADING || status == STRINFO_LOADING_LARGEFILE) &&
+        gRequestHintOf[index] <= newHint && PortStreamPurgeDeferredCount(&gPurgeState) == 0u)
+    {
+        return;
+    }
+    RequestModelWithHint(index, 0, newHint);
 }
 
 // Per-frame conversion budget, always converting at least one resource per frame:
@@ -1154,6 +1183,7 @@ void CStreaming::Update()
         vyMps = vel.y * 50.0f;
     }
     gPlayerHorizSpeedMps = CMaths::Sqrt(vxMps * vxMps + vyMps * vyMps);
+    gPortHighCamera = PortUpdateHighCamera(gPortHighCamera, height);
 #endif
 
     if (!ms_disableStreaming && !CRenderer::IsLoadingPriority())
@@ -1168,13 +1198,35 @@ void CStreaming::Update()
             ringAnchor.x += dx;
             ringAnchor.y += dy;
         }
-        if (height < STREAMING_HIGH_CAMERA_HEIGHT)
+        if (!gPortHighCamera)
         {
             if (CRenderer::ms_bRenderOutsideTunnels)
-                AddModelsToRequestList(ringAnchor, 0);
+            {
+                float ringRadius = CGame::currArea != AREA_MAIN_MAP ? STREAMING_INTERIOR_RADIUS : STREAMING_RADIUS;
+                const uint8 clockHour = CClock::GetGameClockHours();
+                bool skipScan = !PortStreamLegacy() && gLastRingScanValid && gLastRingScanRadius == ringRadius &&
+                                gLastRingScanHour == clockHour &&
+                                PortStreamShouldSkipRingScan(PortStreamOldLimitsActive(), gLastRingScanValid,
+                                                             gLastRingScanX, gLastRingScanY, gLastRingScanArea,
+                                                             ringAnchor.x, ringAnchor.y, CGame::currArea,
+                                                             ms_numModelsRequested);
+                if (!skipScan)
+                {
+                    AddModelsToRequestList(ringAnchor, 0);
+                    gLastRingScanValid = true;
+                    gLastRingScanX = ringAnchor.x;
+                    gLastRingScanY = ringAnchor.y;
+                    gLastRingScanArea = CGame::currArea;
+                    gLastRingScanRadius = ringRadius;
+                    gLastRingScanHour = clockHour;
+                }
+            }
         }
         else if (CGame::currArea == AREA_MAIN_MAP)
+        {
+            gLastRingScanValid = false;
             AddLodsToRequestList(ringAnchor, 0);
+        }
 #else
         if (height < STREAMING_HIGH_CAMERA_HEIGHT)
         {
@@ -1199,7 +1251,13 @@ void CStreaming::Update()
     }
 
     if (!ms_disableStreaming && !CCutsceneMgr::IsCutsceneProcessing() && CGame::currArea == AREA_MAIN_MAP &&
-        !CReplay::IsPlayingBack() && height < STREAMING_HIGH_CAMERA_HEIGHT)
+        !CReplay::IsPlayingBack() &&
+#ifdef PLATFORM_3DS
+        !gPortHighCamera
+#else
+        height < STREAMING_HIGH_CAMERA_HEIGHT
+#endif
+    )
     {
         StreamVehiclesAndPeds_Always(FindPlayerCoors());
         if (!IsVeryBusy())
@@ -1231,23 +1289,25 @@ void CStreaming::Update()
 #endif
 #endif
 
-    const CVector playerPosn = FindPlayerCoors();
+    {
+        const CVector playerPosn = FindPlayerCoors();
 
-    if (CWorld::Players[0].pRemoteVehicle)
-    {
-        CColStore::AddCollisionNeededAtPosn(playerPosn);
-        CColStore::LoadCollision(CWorld::Players[0].pRemoteVehicle->GetPosition(), false);
-        CColStore::EnsureCollisionIsInMemory(CWorld::Players[0].pRemoteVehicle->GetPosition());
-        CIplStore::AddIplsNeededAtPosn(playerPosn);
-        CIplStore::LoadIpls(CWorld::Players[0].pRemoteVehicle->GetPosition(), false);
-        CIplStore::EnsureIplsAreInMemory(CWorld::Players[0].pRemoteVehicle->GetPosition());
-    }
-    else
-    {
-        CColStore::LoadCollision(playerPosn, false);
-        CColStore::EnsureCollisionIsInMemory(playerPosn);
-        CIplStore::LoadIpls(playerPosn, false);
-        CIplStore::EnsureIplsAreInMemory(playerPosn);
+        if (CWorld::Players[0].pRemoteVehicle)
+        {
+            CColStore::AddCollisionNeededAtPosn(playerPosn);
+            CColStore::LoadCollision(CWorld::Players[0].pRemoteVehicle->GetPosition(), false);
+            CColStore::EnsureCollisionIsInMemory(CWorld::Players[0].pRemoteVehicle->GetPosition());
+            CIplStore::AddIplsNeededAtPosn(playerPosn);
+            CIplStore::LoadIpls(CWorld::Players[0].pRemoteVehicle->GetPosition(), false);
+            CIplStore::EnsureIplsAreInMemory(CWorld::Players[0].pRemoteVehicle->GetPosition());
+        }
+        else
+        {
+            CColStore::LoadCollision(playerPosn, false);
+            CColStore::EnsureCollisionIsInMemory(playerPosn);
+            CIplStore::LoadIpls(playerPosn, false);
+            CIplStore::EnsureIplsAreInMemory(playerPosn);
+        }
     }
 
     if (ms_bEnableRequestListPurge)
@@ -1769,20 +1829,28 @@ struct PortTxdEvictScope {
     bool prevPreferTxd;
     bool prevOnlyFreeTxd;
     bool prevSkipNonTxd;
+    bool prevCursorActive;
+    int32 prevCursorIndex;
     PortTxdEvictScope()
         : prevPreferTxd(gPreferTxdEvict),
           prevOnlyFreeTxd(gOnlyFreeTxdEvict),
-          prevSkipNonTxd(gSkipNonTxdFallback)
+          prevSkipNonTxd(gSkipNonTxdFallback),
+          prevCursorActive(gEvictCursorActive),
+          prevCursorIndex(gEvictCursorIndex)
     {
         gPreferTxdEvict = true;
         gOnlyFreeTxdEvict = false;
         gSkipNonTxdFallback = false;
+        gEvictCursorActive = true;
+        gEvictCursorIndex = -1;
     }
     ~PortTxdEvictScope()
     {
         gPreferTxdEvict = prevPreferTxd;
         gOnlyFreeTxdEvict = prevOnlyFreeTxd;
         gSkipNonTxdFallback = prevSkipNonTxd;
+        gEvictCursorActive = prevCursorActive;
+        gEvictCursorIndex = prevCursorIndex;
     }
 };
 
@@ -1808,8 +1876,11 @@ static void MakeTexturePoolSpaceFor(size_t bytes)
 
     const size_t hysteresisTarget = PortStreamTexPoolHysteresisTarget(bytes, GTASA_3DS_TEXTURE_POOL_RESERVE);
     gOnlyFreeTxdEvict = true;
+    gEvictCursorIndex = -1;
     for (int extra = 0; extra < 16 && PortMemoryTexturePoolFree() < hysteresisTarget; extra++)
     {
+        if (gConvertDeadlineUs && !ConvertTimeLeft())
+            break;
         if (!CStreaming::RemoveLeastUsedModel(STRFLAG_LOADSCENE))
             break;
     }
@@ -1818,10 +1889,16 @@ static void MakeTexturePoolSpaceFor(size_t bytes)
 void CStreaming::MakeTexturePoolRoom(size_t bytes)
 {
     // Models on the map and those kept for traffic stay.
+    const bool prevCursorActive = gEvictCursorActive;
+    const int32 prevCursorIndex = gEvictCursorIndex;
+    gEvictCursorActive = true;
+    gEvictCursorIndex = -1;
     gOnlyUnusedEvict = true;
     while (PortMemoryTexturePoolFree() < bytes && RemoveLeastUsedModel(STRFLAG_LOADSCENE))
         ;
     gOnlyUnusedEvict = false;
+    gEvictCursorActive = prevCursorActive;
+    gEvictCursorIndex = prevCursorIndex;
 }
 
 // Point a dictionary back at its archive after its texture cache entry failed:
@@ -1868,7 +1945,13 @@ static bool ReleaseDeferredForMemory(void *)
 // Evict LRU assets until linear room and contiguous allocation satisfy the demand.
 static void MakeLinearSpaceFor(size_t bytes, size_t probeBytes)
 {
+    const bool prevCursorActive = gEvictCursorActive;
+    const int32 prevCursorIndex = gEvictCursorIndex;
+    gEvictCursorActive = true;
+    gEvictCursorIndex = -1;
     PortMemoryRecoverLinearSpace(bytes, probeBytes, EvictLeastUsedModelForMemory, ReleaseDeferredForMemory, NULL);
+    gEvictCursorActive = prevCursorActive;
+    gEvictCursorIndex = prevCursorIndex;
 }
 
 // Check sbrk heap headroom periodically so mallinfo adds no per-frame cost.
@@ -1901,6 +1984,11 @@ void CStreaming::RemoveModel(int32 index)
 #endif
     if (ms_aInfoForModel[index].GetStatus() == STRINFO_NOTLOADED)
         return;
+
+#ifdef PLATFORM_3DS
+    if (index < RESOURCE_ID_TXD)
+        gLastRingScanValid = false;
+#endif
 
     if (ms_aInfoForModel[index].GetStatus() == STRINFO_LOADED)
     {
@@ -2336,6 +2424,9 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
             RwStreamClose(pStream, &memInfo);
             return false;
         }
+#ifdef PLATFORM_3DS
+        gLastRingScanValid = false;
+#endif
     }
     else if (index >= RESOURCE_ID_DAT && index < RESOURCE_ID_IFP)
     {
@@ -2564,26 +2655,33 @@ bool CStreaming::ProcessLoadingChannel(int32 ch)
                 }
 
 #ifdef PLATFORM_3DS
-                PortStreamEvictBegin();
-                if (!ChargesStreamingCounter(index))
-                    MakeTexturePoolSpaceFor(PortTexCachePoolDemand(
-                        index - RESOURCE_ID_TXD, ms_aInfoForModel[index].GetCdImage(),
-                        &ms_pStreamingBuffer[ch][ms_channel[ch].bufferOffset[i] * CDSTREAM_SECTOR_SIZE],
-                        size * CDSTREAM_SECTOR_SIZE));
-                else
-#endif
-                if (index < RESOURCE_ID_IPL || index >= RESOURCE_ID_DAT)
-                    MakeSpaceFor(size * CDSTREAM_SECTOR_SIZE);
-#ifdef PLATFORM_3DS
-                if (index < RESOURCE_ID_TXD)
                 {
-                    size_t needBytes = size > 0 ? (size_t)size * CDSTREAM_SECTOR_SIZE : 0;
-                    size_t probeBytes = 0;
-                    if (needBytes > 0 && linearSpaceFree() < 14u * 1024u * 1024u)
-                        probeBytes = needBytes < 262144u ? needBytes : 262144u;
-                    MakeLinearSpaceFor(needBytes, probeBytes);
+                    PortStreamEvictBegin();
+                    if (!ChargesStreamingCounter(index))
+                    {
+                        size_t demand = PortTexCachePoolDemand(
+                            index - RESOURCE_ID_TXD, ms_aInfoForModel[index].GetCdImage(),
+                            &ms_pStreamingBuffer[ch][ms_channel[ch].bufferOffset[i] * CDSTREAM_SECTOR_SIZE],
+                            size * CDSTREAM_SECTOR_SIZE);
+                        MakeTexturePoolSpaceFor(demand);
+                    }
+                    else
+#endif
+                    if (index < RESOURCE_ID_IPL || index >= RESOURCE_ID_DAT)
+                        MakeSpaceFor(size * CDSTREAM_SECTOR_SIZE);
+#ifdef PLATFORM_3DS
+                    if (index < RESOURCE_ID_TXD)
+                    {
+                        size_t needBytes = size > 0 ? (size_t)size * CDSTREAM_SECTOR_SIZE : 0;
+                        size_t probeBytes = 0;
+                        const size_t probeThreshold =
+                            PortStreamOldLimitsActive() ? (4u * 1024u * 1024u) : (14u * 1024u * 1024u);
+                        if (needBytes > 0 && linearSpaceFree() < probeThreshold)
+                            probeBytes = needBytes < 262144u ? needBytes : 262144u;
+                        MakeLinearSpaceFor(needBytes, probeBytes);
+                    }
+                    PortStreamEvictEnd();
                 }
-                PortStreamEvictEnd();
                 PortStreamConvertBegin();
 #endif
 
@@ -3076,10 +3174,13 @@ bool CStreaming::ContinueTxdParts(int32 ch, int32 slot)
     memInfo.start = (RwUInt8 *)pBuffer;
     memInfo.length = bytes;
     PortStreamConvertBegin();
-    PortTxdBufferScope txdScope(pBuffer, index);
-    RwStream *pStream = _rwStreamInitialize(&gStreamingStream, FALSE, rwSTREAMMEMORY, rwSTREAMREAD, &memInfo);
-    int32 done = CTxdStore::ContinueLoadTxdParts(txd, pStream, gConvertDeadlineUs);
-    RwStreamClose(pStream, &memInfo);
+    int32 done = 0;
+    {
+        PortTxdBufferScope txdScope(pBuffer, index);
+        RwStream *pStream = _rwStreamInitialize(&gStreamingStream, FALSE, rwSTREAMMEMORY, rwSTREAMREAD, &memInfo);
+        done = CTxdStore::ContinueLoadTxdParts(txd, pStream, gConvertDeadlineUs);
+        RwStreamClose(pStream, &memInfo);
+    }
     gConvertCount++;
     if (done == 0)
     {
@@ -3134,10 +3235,11 @@ void CStreaming::LoadRequestedModelsBounded(int32 &currentChannel)
         gRestUs = PortStreamSmoothRestUs(gRestUs, paceUs - gConvertEndUs);
     uint32 deadlineUs = PortStreamSlotDeadlineUs();
     int32 leftUs = deadlineUs ? (int32)(deadlineUs - start) : 0;
+    uint32 capUs = PortStreamResolveBudgetCapUs(PortStreamOldLimitsActive(), PortStreamBudgetCapOverrideUs());
     uint32 effectiveMinUs = PortStreamEffectiveMinBudgetUs(framePeriodUs, ms_numModelsRequested, STREAM_BUDGET_MIN_US,
-                                                           STREAM_BUDGET_MAX_US);
+                                                           STREAM_BUDGET_MAX_US, capUs);
     uint32 budgetUs = PortStreamBudgetUs(leftUs, gRestUs, framePeriodUs, ms_numModelsRequested,
-                                         STREAM_BUDGET_MARGIN_US, STREAM_BUDGET_MIN_US, STREAM_BUDGET_MAX_US);
+                                         STREAM_BUDGET_MARGIN_US, STREAM_BUDGET_MIN_US, STREAM_BUDGET_MAX_US, capUs);
     PortStreamBudget(budgetUs, budgetUs == effectiveMinUs);
     gConvertDeadlineUs = (start + budgetUs) | 1;
     gConvertCount = 0;
@@ -3214,6 +3316,10 @@ void CStreaming::LoadRequestedModelsBounded(int32 &currentChannel)
             size_t beforePool = PortMemoryTexturePoolFree();
             int evicts = 0;
             PortStreamEvictBegin();
+            const bool prevCursorActive = gEvictCursorActive;
+            const int32 prevCursorIndex = gEvictCursorIndex;
+            gEvictCursorActive = true;
+            gEvictCursorIndex = -1;
             while (PortMemoryTexturePoolFree() < refillPoolBytes + GTASA_3DS_TEXTURE_POOL_RESERVE &&
                    evicts < 16 && ConvertTimeLeft())
             {
@@ -3224,6 +3330,8 @@ void CStreaming::LoadRequestedModelsBounded(int32 &currentChannel)
                 }
                 evicts++;
             }
+            gEvictCursorActive = prevCursorActive;
+            gEvictCursorIndex = prevCursorIndex;
             if (evicts == 16 && PortMemoryTexturePoolFree() <= beforePool)
                 PortTexCacheNoteEvictStall();
             PortStreamEvictEnd();
@@ -3715,6 +3823,7 @@ void CStreaming::FlushRequestList()
     FlushChannels();
 #ifdef PLATFORM_3DS
     PortStreamPurgeReset(&gPurgeState);
+    gLastRingScanValid = false;
 #endif
 }
 
@@ -3724,6 +3833,8 @@ void CStreaming::LoadScene(const CVector &posn)
     CVector playerCoors(0.0f, 0.0f, 0.0f);
 #ifdef PLATFORM_3DS
     uint32 sceneStart = PortStreamMs();
+    gLastRingScanValid = false;
+    gPortHighCamera = false;
 #endif
 
     bLoadingScene = true;
@@ -3908,6 +4019,9 @@ void CStreaming::RequestBigBuildings(const CVector &posn)
 
 void CStreaming::RemoveBuildingsNotInArea(int32 area)
 {
+#ifdef PLATFORM_3DS
+    gLastRingScanValid = false;
+#endif
     int32 i;
     CBuildingPool &pool = CPools::GetBuildingPool();
     CEntity *pEntity;
@@ -4007,15 +4121,29 @@ void CStreaming::MakeSpaceFor(int32 bytes)
 {
     // never assigned: the DWARF has it constant 0 over the whole function, and the test calls RemoveLeastUsedModel
     bool deleted = false;
+#ifdef PLATFORM_3DS
+    const bool prevCursorActive = gEvictCursorActive;
+    const int32 prevCursorIndex = gEvictCursorIndex;
+    gEvictCursorActive = true;
+    gEvictCursorIndex = -1;
+#endif
 
     while (ms_memoryUsed >= ms_memoryAvailable - bytes)
     {
         if (!RemoveLeastUsedModel(STRFLAG_LOADSCENE))
         {
+#ifdef PLATFORM_3DS
+            gEvictCursorActive = prevCursorActive;
+            gEvictCursorIndex = prevCursorIndex;
+#endif
             DeleteRwObjectsBehindCamera(ms_memoryAvailable - bytes);
             return;
         }
     }
+#ifdef PLATFORM_3DS
+    gEvictCursorActive = prevCursorActive;
+    gEvictCursorIndex = prevCursorIndex;
+#endif
 }
 
 #include "fluff.h"
@@ -4367,16 +4495,42 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
     int32 fallbackTxd = -1;
     int32 fallbackModel = -1;
     int32 lruSteps = 0;
+    CStreamingInfo *pCursorStop = NULL;
+    bool wrappedCursor = false;
 
     // The menu's textures ask for room before the loaded list is set up.
     if (!ms_pEndLoadedList)
         return false;
+
+    if (gEvictCursorActive && gEvictCursorIndex >= 0 && gEvictCursorIndex < NUM_RESOURCE_IDS)
+    {
+        CStreamingInfo *pSaved = &ms_aInfoForModel[gEvictCursorIndex];
+        const int32 savedStatus = pSaved->GetStatus();
+        if (pSaved->GetPrev() != NULL && savedStatus != STRINFO_LOADREQUESTED && savedStatus != STRINFO_LOADING &&
+            savedStatus != STRINFO_LOADING_LARGEFILE)
+        {
+            pToDelete = pSaved;
+            pCursorStop = pSaved;
+        }
+        else
+        {
+            gEvictCursorIndex = -1;
+            pToDelete = ms_pEndLoadedList->GetPrev();
+        }
+    }
+    else
+    {
+        pToDelete = ms_pEndLoadedList->GetPrev();
+    }
+#else
+    pToDelete = ms_pEndLoadedList->GetPrev();
 #endif
 
-    pToDelete = ms_pEndLoadedList->GetPrev();
     while (pToDelete != ms_pStartLoadedList)
     {
 #ifdef PLATFORM_3DS
+        if (wrappedCursor && pToDelete == pCursorStop)
+            break;
         // Protect recently loaded dictionaries and cap hysteresis scans to the LRU tail.
         if (gOnlyFreeTxdEvict && lruSteps >= 128)
             break;
@@ -4386,6 +4540,13 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
         if (pToDelete->IsFlagSet(ignoreFlags))
         {
             pToDelete = pToDelete->GetPrev();
+#ifdef PLATFORM_3DS
+            if (pToDelete == ms_pStartLoadedList && pCursorStop != NULL && !wrappedCursor)
+            {
+                wrappedCursor = true;
+                pToDelete = ms_pEndLoadedList->GetPrev();
+            }
+#endif
             continue;
         }
         if (index < RESOURCE_ID_TXD)
@@ -4398,7 +4559,17 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
                     if (!gOnlyFreeTxdEvict && fallbackModel == -1)
                         fallbackModel = index;
                     pToDelete = pToDelete->GetPrev();
+                    if (pToDelete == ms_pStartLoadedList && pCursorStop != NULL && !wrappedCursor)
+                    {
+                        wrappedCursor = true;
+                        pToDelete = ms_pEndLoadedList->GetPrev();
+                    }
                     continue;
+                }
+                if (gEvictCursorActive)
+                {
+                    CStreamingInfo *pNextCursor = pToDelete->GetPrev();
+                    gEvictCursorIndex = (pNextCursor != ms_pStartLoadedList) ? (int32)(pNextCursor - ms_aInfoForModel) : -1;
                 }
 #endif
                 RemoveModel(index);
@@ -4414,6 +4585,11 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
                 if (gOnlyFreeTxdEvict && (uint32)(CTimer::m_FrameCounter - gTxdLoadedFrame[index]) < 8u)
                 {
                     pToDelete = pToDelete->GetPrev();
+                    if (pToDelete == ms_pStartLoadedList && pCursorStop != NULL && !wrappedCursor)
+                    {
+                        wrappedCursor = true;
+                        pToDelete = ms_pEndLoadedList->GetPrev();
+                    }
                     continue;
                 }
                 if (gPreferNonTxdEvict)
@@ -4421,7 +4597,17 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
                     if (fallbackTxd == -1)
                         fallbackTxd = index;
                     pToDelete = pToDelete->GetPrev();
+                    if (pToDelete == ms_pStartLoadedList && pCursorStop != NULL && !wrappedCursor)
+                    {
+                        wrappedCursor = true;
+                        pToDelete = ms_pEndLoadedList->GetPrev();
+                    }
                     continue;
+                }
+                if (gEvictCursorActive)
+                {
+                    CStreamingInfo *pNextCursor = pToDelete->GetPrev();
+                    gEvictCursorIndex = (pNextCursor != ms_pStartLoadedList) ? (int32)(pNextCursor - ms_aInfoForModel) : -1;
                 }
 #endif
                 RemoveTxd(index);
@@ -4439,7 +4625,17 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
                     if (!gOnlyFreeTxdEvict && fallbackModel == -1)
                         fallbackModel = index + RESOURCE_ID_IFP;
                     pToDelete = pToDelete->GetPrev();
+                    if (pToDelete == ms_pStartLoadedList && pCursorStop != NULL && !wrappedCursor)
+                    {
+                        wrappedCursor = true;
+                        pToDelete = ms_pEndLoadedList->GetPrev();
+                    }
                     continue;
+                }
+                if (gEvictCursorActive)
+                {
+                    CStreamingInfo *pNextCursor = pToDelete->GetPrev();
+                    gEvictCursorIndex = (pNextCursor != ms_pStartLoadedList) ? (int32)(pNextCursor - ms_aInfoForModel) : -1;
                 }
 #endif
                 RemoveAnimations(index);
@@ -4457,7 +4653,17 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
                     if (!gOnlyFreeTxdEvict && fallbackModel == -1)
                         fallbackModel = index + RESOURCE_ID_SCM;
                     pToDelete = pToDelete->GetPrev();
+                    if (pToDelete == ms_pStartLoadedList && pCursorStop != NULL && !wrappedCursor)
+                    {
+                        wrappedCursor = true;
+                        pToDelete = ms_pEndLoadedList->GetPrev();
+                    }
                     continue;
+                }
+                if (gEvictCursorActive)
+                {
+                    CStreamingInfo *pNextCursor = pToDelete->GetPrev();
+                    gEvictCursorIndex = (pNextCursor != ms_pStartLoadedList) ? (int32)(pNextCursor - ms_aInfoForModel) : -1;
                 }
 #endif
                 RemoveScript(index);
@@ -4465,8 +4671,17 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags)
             }
         }
         pToDelete = pToDelete->GetPrev();
+#ifdef PLATFORM_3DS
+        if (pToDelete == ms_pStartLoadedList && pCursorStop != NULL && !wrappedCursor)
+        {
+            wrappedCursor = true;
+            pToDelete = ms_pEndLoadedList->GetPrev();
+        }
+#endif
     }
 #ifdef PLATFORM_3DS
+    if (gEvictCursorActive)
+        gEvictCursorIndex = -1;
     if (fallbackTxd != -1)
     {
         RemoveTxd(fallbackTxd);

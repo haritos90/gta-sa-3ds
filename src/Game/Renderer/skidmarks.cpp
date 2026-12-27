@@ -33,6 +33,35 @@ RwRGBA SKID_COLOR_BLOOD = {32, 0, 0, 255};
 
 static RwTexture *gpSkidTex;
 static RwImVertexIndex SkidmarkIndexList[NUM_SKIDMARK_POINTS * SKIDMARK_INDICES_PER_POINT];
+static int32 s_numActiveSkidmarks = 0;
+
+struct SkidmarkBounds
+{
+    CVector minPos;
+    CVector maxPos;
+    float maxSide;
+};
+static SkidmarkBounds s_skidBounds[NUM_SKIDMARKS];
+
+static inline void ExpandSkidmarkBounds(int32 slot, const CVector &pt, float sideX, float sideY)
+{
+    SkidmarkBounds &b = s_skidBounds[slot];
+    if (pt.x < b.minPos.x)
+        b.minPos.x = pt.x;
+    if (pt.x > b.maxPos.x)
+        b.maxPos.x = pt.x;
+    if (pt.y < b.minPos.y)
+        b.minPos.y = pt.y;
+    if (pt.y > b.maxPos.y)
+        b.maxPos.y = pt.y;
+    if (pt.z < b.minPos.z)
+        b.minPos.z = pt.z;
+    if (pt.z > b.maxPos.z)
+        b.maxPos.z = pt.z;
+    const float sideBound = CMaths::Abs(sideX) + CMaths::Abs(sideY);
+    if (sideBound > b.maxSide)
+        b.maxSide = sideBound;
+}
 
 void CSkidmarks::Init()
 {
@@ -48,6 +77,7 @@ void CSkidmarks::Init()
         aSkidmarks[C].Status = CActiveSkidmark::EMPTY;
         aSkidmarks[C].bUpdatedThisFrame = false;
     }
+    s_numActiveSkidmarks = 0;
 
     for (int32 C = 0; C < NUM_SKIDMARK_POINTS; C++)
     {
@@ -74,10 +104,14 @@ void CSkidmarks::Clear()
         aSkidmarks[C].Status = CActiveSkidmark::EMPTY;
         aSkidmarks[C].bUpdatedThisFrame = false;
     }
+    s_numActiveSkidmarks = 0;
 }
 
 void CSkidmarks::Update()
 {
+    if (s_numActiveSkidmarks <= 0)
+        return;
+
 #if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
     unsigned skids = 0;
 #endif
@@ -125,6 +159,8 @@ void CSkidmarks::Update()
             if (CTimer::HasPassed(aSkidmarks[C].RemoveTime))
             {
                 aSkidmarks[C].Status = CActiveSkidmark::EMPTY;
+                if (s_numActiveSkidmarks > 0)
+                    s_numActiveSkidmarks--;
             }
             break;
         }
@@ -151,18 +187,14 @@ void CSkidmarks::Update()
 // instead of +332 (35 bytes) (unr2, 2026-11-25).
 void CSkidmarks::Render()
 {
-    RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
-    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
-    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
-    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
-    RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)TRUE);
-
-    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)RwTextureGetRaster(gpSkidTex));
+    if (s_numActiveSkidmarks <= 0)
+        return;
 
     float dayNightLightingMult = 1.0f - cbrGetDayNightBalanceParam();
     dayNightLightingMult = dayNightLightingMult * 0.6f + 0.4f;
     UInt32 timeNow = CTimer::GetTimeInMilliseconds();
 
+    bool renderStateSet = false;
     int32 vertsStored = 0;
     int32 indicesStored = 0;
 
@@ -172,6 +204,24 @@ void CSkidmarks::Render()
 
         if (pSkidmark->Status != CActiveSkidmark::EMPTY && pSkidmark->NumPoints >= 1)
         {
+            const SkidmarkBounds &bounds = s_skidBounds[C];
+            const CVector center = (bounds.minPos + bounds.maxPos) * 0.5f;
+            const CVector halfExtents = (bounds.maxPos - bounds.minPos) * 0.5f;
+            const float radius = halfExtents.Magnitude() + bounds.maxSide + 0.5f;
+            if (!TheCamera.IsSphereVisible(center, radius))
+                continue;
+
+            if (!renderStateSet)
+            {
+                RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
+                RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
+                RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+                RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+                RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)TRUE);
+                RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)RwTextureGetRaster(gpSkidTex));
+                renderStateSet = true;
+            }
+
             const int32 numPoints = pSkidmark->NumPoints;
             const int32 vertsNeeded = numPoints * 2 + 2;
             const int32 indicesNeeded = numPoints * SKIDMARK_INDICES_PER_POINT;
@@ -287,9 +337,12 @@ void CSkidmarks::Render()
         }
     }
 
-    RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
-    RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
-    RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+    if (renderStateSet)
+    {
+        RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+        RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
+        RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+    }
 }
 
 void CSkidmarks::RegisterOne(UInt32 ID, const CVector &Coors, float CarFrontX, float CarFrontY, bool *pMuddy,
@@ -390,6 +443,9 @@ void CSkidmarks::RegisterOne(UInt32 ID, const CVector &Coors, float CarFrontX, f
                         pSkidmark->SidesY[0] = pSkidmark->SidesY[1];
                     }
 
+                    ExpandSkidmarkBounds(C, Coors, pSkidmark->SidesX[pSkidmark->NumPoints],
+                                         pSkidmark->SidesY[pSkidmark->NumPoints]);
+
                     if (pSkidmark->NumPoints > SKIDMARK_BLOODY_POINTS)
                         *pBloody = false;
                 }
@@ -405,6 +461,8 @@ void CSkidmarks::RegisterOne(UInt32 ID, const CVector &Coors, float CarFrontX, f
             else
             {
                 pSkidmark->aPoints[pSkidmark->NumPoints] = Coors;
+                ExpandSkidmarkBounds(C, Coors, pSkidmark->SidesX[pSkidmark->NumPoints],
+                                     pSkidmark->SidesY[pSkidmark->NumPoints]);
             }
         }
     }
@@ -449,11 +507,16 @@ void CSkidmarks::RegisterOne(UInt32 ID, const CVector &Coors, float CarFrontX, f
         {
             CActiveSkidmark *pSkidmark = &aSkidmarks[C];
 
+            if (pSkidmark->Status == CActiveSkidmark::EMPTY)
+                s_numActiveSkidmarks++;
             pSkidmark->Status = CActiveSkidmark::ACTIVE;
             pSkidmark->ID = ID;
             pSkidmark->aPoints[0] = Coors;
             pSkidmark->SidesX[0] = 0.0f;
             pSkidmark->SidesY[0] = 0.0f;
+            s_skidBounds[C].minPos = Coors;
+            s_skidBounds[C].maxPos = Coors;
+            s_skidBounds[C].maxSide = 0.0f;
             pSkidmark->bUpdatedThisFrame = true;
             pSkidmark->NumPoints = 0;
             pSkidmark->LastPointStoredTime = CTimer::GetTimeInMilliseconds() - 1000;

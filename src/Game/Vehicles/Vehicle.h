@@ -435,6 +435,11 @@ public:
     Int16 m_newRemapTxdIndex;  // 0x59a: Android's m_newRemapTxdName
 protected:
     RwTexture *m_pRemapTexture;  // 0x59c
+#ifdef PLATFORM_3DS
+    uint32 m_nPortCachedColLighting;
+    float m_fPortCachedColDnBalance;
+    bool m_bPortColLightingValid;
+#endif
 
 public:
     CVehicle(UInt8 CreatedBy);

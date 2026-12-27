@@ -104,4 +104,23 @@ inline void PortCameraCopyRemapUV(const PortCameraCopyLayout &layout, float u, f
     *outV = ((float)layout.texHeight - xGame) / (float)layout.texHeight;
 }
 
+// Idle frame counts before freeing unused camera-copy VRAM storage.
+const uint32_t PORT_CAMERA_COPY_IDLE_RELEASE_FRAMES = 4u;
+const uint32_t PORT_CAMERA_COPY_BLOOM_IDLE_RELEASE_FRAMES = 60u;
+
+// Return true when allocated camera-copy VRAM should be freed between frames.
+inline bool PortCameraCopyShouldRelease(bool resident, bool enabled, bool bloomEnabled, bool usedLastFrame,
+                                        uint32_t idleFrames)
+{
+    if (!resident)
+        return false;
+    if (!enabled)
+        return true;
+    if (usedLastFrame)
+        return false;
+    if (!bloomEnabled)
+        return idleFrames >= PORT_CAMERA_COPY_IDLE_RELEASE_FRAMES;
+    return idleFrames >= PORT_CAMERA_COPY_BLOOM_IDLE_RELEASE_FRAMES;
+}
+
 #endif

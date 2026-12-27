@@ -47,6 +47,9 @@
 #include "../Vehicles/Automobile.h"
 #include "../Vehicles/train.h"
 #include "../Vehicles/WaterCreatures.h"
+#ifdef PLATFORM_3DS
+#include "../Vehicles/WaterLevel.h"
+#endif
 #include "../Core/ModelIds.h"
 
 #include "../Control/garages.h"
@@ -454,7 +457,32 @@ void CObject::ProcessControl()
 
     CVector CentreOfBuoyancy;
     CVector BuoyancyForce;
+#ifdef PLATFORM_3DS
+    bool bSkipBuoyancy = false;
+    if (!m_nPhysicalFlags.bIsInWater && !m_nPhysicalFlags.bForceFullWaterCheck && m_nModelIndex != MI_BUOY)
+    {
+        CVector boundCentre;
+        float boundRadius;
+        PortFetchBoundSphere(boundCentre, boundRadius);
+        if (boundRadius <= 4.0f)
+        {
+            const int32 sx = SECTOR_FROM_COORD(boundCentre.x);
+            const int32 sy = SECTOR_FROM_COORD(boundCentre.y);
+            if (SECTOR_FROM_COORD(boundCentre.x - boundRadius) == sx &&
+                SECTOR_FROM_COORD(boundCentre.x + boundRadius) == sx &&
+                SECTOR_FROM_COORD(boundCentre.y - boundRadius) == sy &&
+                SECTOR_FROM_COORD(boundCentre.y + boundRadius) == sy)
+            {
+                CVector probePos(boundCentre.x, boundCentre.y, boundCentre.z - boundRadius);
+                if (CWaterLevel::PortIsDryForPed(probePos, false, false, false))
+                    bSkipBuoyancy = true;
+            }
+        }
+    }
+    if (!bSkipBuoyancy && mod_Buoyancy.ProcessBuoyancy(this, m_fBuoyancyConstant, &CentreOfBuoyancy, &BuoyancyForce))
+#else
     if (mod_Buoyancy.ProcessBuoyancy(this, m_fBuoyancyConstant, &CentreOfBuoyancy, &BuoyancyForce))
+#endif
     {
         m_nPhysicalFlags.bForceFullWaterCheck = true;
         m_nPhysicalFlags.bIsInWater = true;

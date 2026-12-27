@@ -14,27 +14,6 @@
 #include "suspend_3ds.h"
 #include "threads_3ds.h"
 #include "win32_threads_3ds.h"
-#ifdef __3DS__
-
-namespace {
-class PortAudioStreamReadScope
-{
-    bool m_active;
-
-public:
-    PortAudioStreamReadScope() : m_active(true) { PortAudioStreamReadEnter(); }
-    void Release()
-    {
-        if (m_active)
-        {
-            m_active = false;
-            PortAudioStreamReadLeave();
-        }
-    }
-    ~PortAudioStreamReadScope() { Release(); }
-};
-}
-#endif
 #else
 #define PORT_AUDIO_WAIT_BEGIN(name)
 #define PORT_AUDIO_WAIT_END(name, place)
@@ -215,8 +194,8 @@ bool CAEStreamThread::Initialise(CAEStreamingChannel *pStreamingChannel)
 
 #ifdef PLATFORM_3DS
     const SIZE_T stackSize = GTASA_3DS_DECODER_STACK_SIZE;
-    // Run stream decoding on Core 1 above CD reads, falling back to Core 2.
-    m_thread = PortCreateThreadCore2(stackSize, MainLoop, this, CREATE_SUSPENDED, &field_4, 0x2e, PORT_THREAD_STREAM);
+    // Run stream decoding on Core 1 below mixer and CD reads, falling back to Core 2.
+    m_thread = PortCreateThreadCore2(stackSize, MainLoop, this, CREATE_SUSPENDED, &field_4, 0x2f, PORT_THREAD_STREAM);
 #else
     const SIZE_T stackSize = 0;
     m_thread = CreateThread(NULL, stackSize, MainLoop, this, CREATE_SUSPENDED, &field_4);
@@ -514,9 +493,6 @@ void CAEStreamThread::Service()
     s_openThread = this;
     s_openGen = gen;
 #endif
-#if defined(PLATFORM_3DS) && defined(__3DS__)
-    PortAudioStreamReadScope audioReadScope;
-#endif
     if (NextTrackID != -1)
     {
         if (bUserNextTrack)
@@ -626,9 +602,6 @@ void CAEStreamThread::Service()
         }
     }
 
-#if defined(PLATFORM_3DS) && defined(__3DS__)
-    audioReadScope.Release();
-#endif
 #ifdef PLATFORM_3DS
     s_openThread = NULL;
     phase2Scope.Release();

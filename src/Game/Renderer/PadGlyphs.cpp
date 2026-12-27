@@ -164,6 +164,9 @@ void CPadGlyphs::Shutdown()
 
 void CPadGlyphs::UpdatePromptDevice()
 {
+#ifdef PLATFORM_3DS
+    return;
+#endif
     const DIJOYSTATE2 &now = ControlsManager.m_NewJoyState;
     const DIJOYSTATE2 &before = ControlsManager.m_OldJoyState;
     bool pad = false;

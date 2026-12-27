@@ -23,7 +23,9 @@
 #include "../Vehicles/handlingMgr.h"
 #include "../Core/Renderer.h"
 #ifdef PLATFORM_3DS
+#include "flight_vis_3ds.h"
 #include "geocache_3ds.h"
+#include "render_hooks_3ds.h"
 #include "visibility_3ds.h"
 #include "vehicle_batch_3ds.h"
 #include "vehicle_lod_3ds.h"
@@ -193,7 +195,12 @@ void CVisibilityPlugins::Initialise()
     m_alphaBoatAtomicList.GetFirst()->item.dist = 0.0f;
     m_alphaBoatAtomicList.GetLast()->item.dist = 100000000.0f;
 
+#ifdef PLATFORM_3DS
+    // Double alpha entity capacity so dense fading forests never spill into opaque passes.
+    m_alphaEntityList.Init(400);
+#else
     m_alphaEntityList.Init(200);
+#endif
     m_alphaEntityList.GetFirst()->item.dist = 0.0f;
     m_alphaEntityList.GetLast()->item.dist = 100000000.0f;
 
@@ -569,10 +576,28 @@ RpAtomic *CVisibilityPlugins::RenderObjNormalAtomic(RpAtomic *pAtomic)
 // PC's: Android's fades with a shader's alpha modulation, and this lowers the materials' alpha around the render
 void CVisibilityPlugins::RenderAtomicWithAlpha(RpAtomic *pAtomic, int32 alpha)
 {
+    // Render opaque atomics directly without material-alpha overrides or geometry flag toggles.
+    if (alpha >= 255)
+    {
+        AtomicDefaultRenderCallBack(pAtomic);
+        return;
+    }
+
     uint8 materialAlphas[152];
     RpGeometry *pGeometry = RpAtomicGetGeometry(pAtomic);
     uint32 oldFlags = RpGeometryGetFlags(pGeometry);
     int32 i;
+#ifdef PLATFORM_3DS
+    // Apply distance-fade alpha in shader state so static materials stay intact for kept commands.
+    const uint8 clampedAlpha = alpha < 0 ? 0 : (alpha > 255 ? 255 : (uint8)alpha);
+    if (PortPipeUsesAlphaOverride(pAtomic))
+    {
+        PortGeoCachePushFadeAlpha(pGeometry, oldFlags, clampedAlpha);
+        AtomicDefaultRenderCallBack(pAtomic);
+        PortGeoCachePopAlphaOverride();
+        return;
+    }
+#endif
 
     RpGeometrySetFlags(pGeometry, oldFlags | rpGEOMETRYMODULATEMATERIALCOLOR);
 
@@ -620,6 +645,18 @@ int32 CVisibilityPlugins::CalculateFadingAtomicAlpha(CBaseModelInfo *pModelInfo,
     // 8 bits (RenderAtomicWithAlpha), so a rock or a hillside drawn over its LOD went from see-through to solid and back
     // as the camera moved, and looked like its lighting changing. Without DrawDistanceToFog it's PC's range
     lodDist = CRenderer::GetMapEntityDrawDistance(pEntity, pModelInfo, lodDist);
+
+#ifdef PLATFORM_3DS
+    const float flightFadeBlend = CRenderer::PortGetFlightFoliageFadeBlend();
+    const float flightAltScale = CRenderer::PortGetFlightFoliageAltScale();
+    if ((flightFadeBlend > 0.0f || flightAltScale < 1.0f) &&
+        CRenderer::PortIsShortRangeNonLodFoliage(pEntity, pModelInfo, pEntity->GetLod(),
+                                                 pModelInfo->GetLodDistanceUnscaled()))
+    {
+        fadeDist = PortFlightFoliageFadeWidth(fadeDist, lodDist, flightFadeBlend);
+        return PortFlightFoliageAlpha(dist, lodDist, fadeDist, flightAltScale, pModelInfo->GetAlpha());
+    }
+#endif
 
     ratio = (lodDist + 20.0f - dist) / fadeDist;
     if (ratio > 1.0f)
@@ -1359,6 +1396,9 @@ void CVisibilityPlugins::RenderAlphaAtomics()
 
 void CVisibilityPlugins::RenderBoatAlphaAtomics()
 {
+    if (m_alphaBoatAtomicList.GetLast()->GetPrevious() == m_alphaBoatAtomicList.GetFirst())
+        return;
+
     PORT_VEHICLE_PART(PORT_VEHICLE_ALPHA);
     RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);
     RenderOrderedList(m_alphaBoatAtomicList);
@@ -1391,6 +1431,15 @@ void CVisibilityPlugins::RenderEntity(void *pObj, float dist)
 
         bool bResetColours;
         int32 alpha = CalculateFadingAtomicAlpha(pModelInfo, pEntity, dist);
+#ifdef PLATFORM_3DS
+        if (alpha <= 0)
+        {
+            PortVisibilityLeave(outerEntity);
+            if (pModelInfo->GetDontWriteZBuffer())
+                RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
+            return;
+        }
+#endif
 
         pEntity->m_nFlags.bImBeingRendered = true;
 
