@@ -317,9 +317,17 @@ bool PortPersistReplace(const char *, const char *, bool)
     return false;
 }
 
+std::string resolveRoot;
+
 std::string ResolvePath(const char *path)
 {
-    return path;
+    if (resolveRoot.empty() || !path || path[0] == '/')
+        return path ? path : "";
+    std::string normalized(path);
+    for (size_t i = 0; i < normalized.size(); i++)
+        if (normalized[i] == '\\')
+            normalized[i] = '/';
+    return resolveRoot + "/" + normalized;
 }
 
 namespace {
@@ -901,6 +909,94 @@ void ReadyCheckPreservesErrors()
     CheckFreed();
 }
 
+// Verify GetGTA3ImgSize reports gta3.img when sound packs occupy slot zero and evict it.
+void Gta3ImageSizeWithSoundPackInSlot0()
+{
+    const int PACK_COUNT = 9;
+    const unsigned PACK_SECTORS = 3;
+    const unsigned GTA3_SECTORS = 27;
+    const unsigned GTA_INT_SECTORS = 11;
+    const int EXTRA_ARCHIVES = 7;
+
+    std::string dir = MakeTempDir("gta3size");
+    CHECK(mkdir((dir + "/AUDIO").c_str(), 0700) == 0);
+    CHECK(mkdir((dir + "/AUDIO/SFX").c_str(), 0700) == 0);
+    CHECK(mkdir((dir + "/MODELS").c_str(), 0700) == 0);
+    CHECK(mkdir((dir + "/lower").c_str(), 0700) == 0);
+
+    std::vector<std::string> createdFiles;
+    const char *packNames[PACK_COUNT] = {"FEET", "GENRL", "PAIN_A", "SCRIPT", "SPC_EA",
+                                         "SPC_FA", "SPC_GA", "SPC_NA", "SPC_PA"};
+    for (int i = 0; i < PACK_COUNT; i++) {
+        std::string full = dir + "/AUDIO/SFX/" + packNames[i];
+        WriteArchive(full, i, PACK_SECTORS);
+        createdFiles.push_back(full);
+    }
+    std::string gta3Upper = dir + "/MODELS/GTA3.IMG";
+    std::string gtaIntUpper = dir + "/MODELS/GTA_INT.IMG";
+    std::string gta3Lower = dir + "/lower/gta3.img";
+    WriteArchive(gta3Upper, 20, GTA3_SECTORS);
+    WriteArchive(gtaIntUpper, 21, GTA_INT_SECTORS);
+    WriteArchive(gta3Lower, 22, GTA3_SECTORS + 5);
+    createdFiles.push_back(gta3Upper);
+    createdFiles.push_back(gtaIntUpper);
+    createdFiles.push_back(gta3Lower);
+    for (int i = 0; i < EXTRA_ARCHIVES; i++) {
+        std::string extra = dir + "/" + ArchiveName(i);
+        WriteArchive(extra, 30 + i, ARCHIVE_SECTORS);
+        createdFiles.push_back(extra);
+    }
+
+    resolveRoot = dir;
+    CdStreamInit(2);
+    std::vector<int> packHandles(PACK_COUNT);
+    for (int i = 0; i < PACK_COUNT; i++) {
+        std::string rel = std::string("AUDIO\\SFX\\") + packNames[i];
+        packHandles[i] = CdStreamOpen(rel.c_str(), false);
+        CHECK(packHandles[i] == (i << CDSTREAM_IMAGE_SHIFT));
+    }
+    int gta3Handle = CdStreamOpen("MODELS\\GTA3.IMG", false);
+    CHECK(gta3Handle == (PACK_COUNT << CDSTREAM_IMAGE_SHIFT));
+    int gtaIntHandle = CdStreamOpen("MODELS\\GTA_INT.IMG", false);
+    CHECK(gtaIntHandle == ((PACK_COUNT + 1) << CDSTREAM_IMAGE_SHIFT));
+    CHECK(GetGTA3ImgSize() == (int32)(GTA3_SECTORS * CDSTREAM_SECTOR_SIZE));
+
+    // Evict gta3.img from the seven-handle LRU pool and verify its recorded size persists.
+    for (int i = 0; i < EXTRA_ARCHIVES; i++)
+        CHECK(CdStreamOpen(ArchiveName(i).c_str(), false) == ((PACK_COUNT + 2 + i) << CDSTREAM_IMAGE_SHIFT));
+    CHECK(PortCdStreamOpenCount() == POOL);
+    CHECK(!PortCdStreamIsOpen(PACK_COUNT));
+    CHECK(GetGTA3ImgSize() == (int32)(GTA3_SECTORS * CDSTREAM_SECTOR_SIZE));
+
+    std::vector<unsigned char> sectorBuf(CDSTREAM_SECTOR_SIZE);
+    CHECK(CdStreamRead(0, &sectorBuf[0], (unsigned int)packHandles[0], 1) == 1);
+    CHECK(CdStreamSync(0) == 0);
+    CHECK(CdStreamRead(0, &sectorBuf[0], (unsigned int)gta3Handle, 1) == 1);
+    CHECK(CdStreamSync(0) == 0);
+    CHECK(GetGTA3ImgSize() == (int32)(GTA3_SECTORS * CDSTREAM_SECTOR_SIZE));
+
+    CdStreamRemoveImages();
+    CHECK(GetGTA3ImgSize() == 0);
+
+    // Confirm lowercase slash paths also identify gta3.img after a sound pack in slot zero.
+    CHECK(CdStreamOpen("AUDIO\\SFX\\FEET", false) == 0);
+    CHECK(CdStreamOpen("lower/gta3.img", false) == (1 << CDSTREAM_IMAGE_SHIFT));
+    CHECK(GetGTA3ImgSize() == (int32)((GTA3_SECTORS + 5) * CDSTREAM_SECTOR_SIZE));
+
+    CdStreamShutdown();
+    CHECK(GetGTA3ImgSize() == 0);
+    resolveRoot.clear();
+    CheckFreed();
+
+    for (size_t i = 0; i < createdFiles.size(); i++)
+        remove(createdFiles[i].c_str());
+    rmdir((dir + "/AUDIO/SFX").c_str());
+    rmdir((dir + "/AUDIO").c_str());
+    rmdir((dir + "/MODELS").c_str());
+    rmdir((dir + "/lower").c_str());
+    rmdir(dir.c_str());
+}
+
 }  // namespace
 
 int main()
@@ -918,6 +1014,7 @@ int main()
     OpenErrorsReturnMinusOne();
     WaitTimeoutAndCompletion();
     ReadyCheckPreservesErrors();
+    Gta3ImageSizeWithSoundPackInSlot0();
     remove(imagePath.c_str());
     if (failures) {
         printf("%d failure(s)\n", failures);

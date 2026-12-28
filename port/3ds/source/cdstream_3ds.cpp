@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -63,7 +64,9 @@ DelegateEntry delegates[MAX_DELEGATES];
 int delegateCount = 0;
 unsigned long long lruCounter = 0;
 int openImageCount = 0;
+uint32_t firstImageSizeBytes = 0;
 uint32_t gta3ImgSizeBytes = 0;
+bool hasGta3ImgSize = false;
 int activeReaderImage = -1;
 LightLock filesLock;
 
@@ -90,6 +93,19 @@ int queueFirst, queueLast;
 PortWorkerStackWatermark readerWatermark;
 
 bool SeekImage(FILE *file, unsigned int sector);
+
+// Match the main gta3.img archive basename regardless of path separators or case.
+bool IsGta3ImagePath(const char *path)
+{
+    if (!path)
+        return false;
+    const char *base = path;
+    for (const char *p = path; *p; p++) {
+        if (*p == '/' || *p == '\\' || *p == ':')
+            base = p + 1;
+    }
+    return strcasecmp(base, "gta3.img") == 0;
+}
 
 PortCdStreamDelegateReadFn FindDelegateLocked(const char *raw, const char *resolved)
 {
@@ -308,7 +324,10 @@ bool SeekImage(FILE *file, unsigned int sector)
 
 int32 GetGTA3ImgSize()
 {
-    return (int32)gta3ImgSizeBytes;
+    LightLock_Lock(&filesLock);
+    uint32_t size = hasGta3ImgSize ? gta3ImgSizeBytes : firstImageSizeBytes;
+    LightLock_Unlock(&filesLock);
+    return (int32)size;
 }
 
 void CdStreamInit(int count)
@@ -323,7 +342,9 @@ void CdStreamInit(int count)
     }
     openImageCount = 0;
     lruCounter = 0;
+    firstImageSizeBytes = 0;
     gta3ImgSizeBytes = 0;
+    hasGta3ImgSize = false;
     activeReaderImage = -1;
     numChannels = count < MAX_STREAM_CHANNELS ? count : MAX_STREAM_CHANNELS;
     memset(channels, 0, sizeof(channels));
@@ -424,9 +445,16 @@ int CdStreamOpen(const char *filename, bool)
     }
     // Disable stdio buffering so sector reads issue one aligned card transfer.
     setvbuf(file, NULL, _IONBF, 0);
-    if (i == 0) {
+    bool isGta3Img = IsGta3ImagePath(filename) || IsGta3ImagePath(resolved.c_str());
+    if (i == 0 || isGta3Img) {
         struct stat info;
-        gta3ImgSizeBytes = fstat(fileno(file), &info) == 0 ? (uint32_t)info.st_size : 0;
+        uint32_t sizeBytes = (fstat(fileno(file), &info) == 0 && info.st_size > 0) ? (uint32_t)info.st_size : 0;
+        if (i == 0)
+            firstImageSizeBytes = sizeBytes;
+        if (isGta3Img) {
+            gta3ImgSizeBytes = sizeBytes;
+            hasGta3ImgSize = true;
+        }
     }
     imageFiles[i] = file;
     imageDelegates[i] = NULL;
@@ -551,7 +579,9 @@ void CdStreamRemoveImages()
     }
     openImageCount = 0;
     lruCounter = 0;
+    firstImageSizeBytes = 0;
     gta3ImgSizeBytes = 0;
+    hasGta3ImgSize = false;
     activeReaderImage = -1;
     LightLock_Unlock(&filesLock);
 }

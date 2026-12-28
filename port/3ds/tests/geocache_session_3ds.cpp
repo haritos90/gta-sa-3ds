@@ -590,6 +590,70 @@ void FullCardInRewrite()
     CheckAllCached();
 }
 
+void UnreadableSectorFallsBackAndRebuilds()
+{
+    Fresh();
+    uint32_t oldSector = SlotOf(2).nativeSector;
+
+    // Repeated sector read failures leave the read handle usable for other cached entries.
+    Start();
+    ClearSessionFaults();
+    sessionFaultAlways = true;
+    texCacheReadFault = SessionFaultHook;
+    for (int attempt = 0; attempt < 8; attempt++)
+        CHECK(Load(2) == READ_FAILED);
+    ClearSessionFaults();
+    CHECK(Load(0) == FROM_CACHE);
+
+    // Falling back restores the archive slot and captures a fresh replacement entry.
+    int image = -1;
+    uint32_t sourceSector = 0;
+    uint32_t sourceSectors = 0;
+    CHECK(PortGeoCacheFallback(FIRST_MODEL + 2, &image, &sourceSector, &sourceSectors));
+    CHECK(image == 0 && sourceSector == SourceSector(2) && sourceSectors == SourceSectors(2));
+    CHECK(!PortGeoCacheIsRemapped(FIRST_MODEL + 2));
+    CHECK(!PortGeoCacheGetRemap(FIRST_MODEL + 2, NULL, NULL));
+    CHECK(Load(2) == FROM_ARCHIVE);
+    CHECK(Capture(2));
+    CHECK(!Capture(2));
+    Quit();
+
+    TexCache::PackSlot rebuilt = SlotOf(2);
+    CHECK(rebuilt.state == TexCache::SLOT_CONVERTED && rebuilt.status == 1 && rebuilt.nativeSector != oldSector);
+    CheckAllCached();
+    CHECK(SlotOf(2).status == 0);
+
+    // Persistent unreadable sectors give up after three rewrites and stay on the archive.
+    Fresh();
+    int captured = 0;
+    size_t settledSize = 0;
+    for (int session = 0; session < 4; session++) {
+        Start();
+        ClearSessionFaults();
+        sessionFaultAlways = true;
+        texCacheReadFault = SessionFaultHook;
+        CHECK(Load(1) == READ_FAILED);
+        ClearSessionFaults();
+        CHECK(PortGeoCacheFallback(FIRST_MODEL + 1, &image, &sourceSector, &sourceSectors));
+        CHECK(image == 0 && sourceSector == SourceSector(1) && sourceSectors == SourceSectors(1));
+        if (Capture(1))
+            captured++;
+        else
+            settledSize = ReadAll().size();
+        Quit();
+    }
+    CHECK(captured == 3);
+    CHECK(settledSize != 0 && ReadAll().size() == settledSize);
+    TexCache::PackSlot givenUp = SlotOf(1);
+    CHECK(givenUp.state == TexCache::SLOT_EMPTY && givenUp.status > 3);
+
+    Start();
+    CHECK(Load(1) == FROM_ARCHIVE);
+    CHECK(!Capture(1));
+    CHECK(Load(0) == FROM_CACHE);
+    Quit();
+}
+
 void AlphaOverrideStack()
 {
     int geomA = 1, geomB = 2;
@@ -657,6 +721,7 @@ int main(int argc, char **argv)
     FileCutShort();
     PowerCutInRewrite();
     FullCardInRewrite();
+    UnreadableSectorFallsBackAndRebuilds();
     AlphaOverrideStack();
     if (failures) {
         printf("%d checks failed\n", failures);

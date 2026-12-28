@@ -750,6 +750,35 @@ use_game_headers(stream_memory_3ds_test)
 target_include_directories(stream_memory_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/stream_memory)
 add_test(NAME stream_memory_3ds COMMAND stream_memory_3ds_test)
 
+# Test main archive sizing with sound packs in slot zero and unreadable cache sector recovery
+add_library(stream_cache_cdstream_obj OBJECT ../source/cdstream_3ds.cpp ../source/threads_3ds.cpp ../source/repeatable_3ds.cpp)
+target_compile_features(stream_cache_cdstream_obj PRIVATE cxx_std_17)
+target_compile_definitions(stream_cache_cdstream_obj PRIVATE PLATFORM_3DS __int64=long\ long gtasa_fopen=fopen)
+target_include_directories(stream_cache_cdstream_obj PRIVATE stubs ../include ../source ../../linux ../../../src/Game)
+extract_functions(Renderer/streaming.cpp stream_cache_recovery/streaming_source.inc
+  "void CStreamingInfo::Init(" "void CStreamingInfo::SetStatus(" "void CStreamingInfo::AddToList("
+  "void CStreamingInfo::RemoveFromList(" "CStreamingInfo *CStreamingInfo::GetNext("
+  "CStreamingInfo *CStreamingInfo::GetPrev(" "bool CStreamingInfo::InList(" "uint32 CStreamingInfo::GetCdPosn("
+  "uint32 CStreamingInfo::GetCdSize(" "bool CStreamingInfo::GetCdPosnAndSize("
+  "void CStreamingInfo::SetCdPosnAndSize(" "static bool IsOptional3dsCacheImage("
+  "void CStreaming::InitImageList(" "static void ImageFailed(" "int32 CStreaming::AddImageToList("
+  "static void ReadFailed(" "static bool IsCacheRead(" "void CStreaming::RetryLoadFile("
+  "bool CStreaming::RequestAgainAfterFailure(" "bool CStreaming::ConvertBufferToObject("
+  "bool CStreaming::ProcessLoadingChannel(" "int32 CStreaming::GetNextFileOnCd("
+  "int32 CStreaming::GetCdImageOffset(" "void CStreaming::RequestModelStream("
+  "void CStreaming::LoadAllRequestedModels(" "void CStreaming::FlushChannels("
+  "int32 CStreaming::GetGta3ImageIndex(")
+extract_functions(Core/FileLoader_overlay.cpp stream_cache_recovery/fileloader_source.inc
+  "void CStreaming::LoadCdDirectory() {")
+add_executable(stream_cache_recovery_3ds_test stream_cache_recovery_3ds.cpp
+  $<TARGET_OBJECTS:stream_cache_cdstream_obj> $<TARGET_OBJECTS:geocache_3ds_faults_obj>)
+use_game_headers(stream_cache_recovery_3ds_test)
+target_include_directories(stream_cache_recovery_3ds_test PRIVATE
+  ${CMAKE_CURRENT_BINARY_DIR}/stream_cache_recovery ../source ../texcache stubs)
+target_link_libraries(stream_cache_recovery_3ds_test PRIVATE gtasa_texcache_faults Threads::Threads)
+add_test(NAME stream_cache_recovery_3ds
+  COMMAND stream_cache_recovery_3ds_test ${CMAKE_CURRENT_BINARY_DIR}/stream-cache-recovery-work)
+
 # Test evictions that the menu's textures ask for before the streaming is set up
 extract_functions(Renderer/streaming.cpp stream_evict/stream_evict_source.inc
   "void CStreamingInfo::Init(" "void CStreamingInfo::AddToList(" "void CStreamingInfo::RemoveFromList("
