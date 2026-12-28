@@ -759,7 +759,17 @@ CSprite2d CRadar::RadarBlipSprites[MAX_RADAR_SPRITE_BLIPS];
 // and SCALE_HUD_Y) MAP_SCREEN_X: a place on the menu's map screen, laid out on
 // PC's stretched 640 wide screen as the menus are, which drawMenu's transform
 // draws as a 4:3 screen in the middle (#5554)
+#ifdef PLATFORM_3DS
+static inline float MapScreenX(float x) {
+  if (FrontEndMenuManager.InOptionsMenu)
+    return (float)RsGlobal.screenWidth * 0.5f +
+           (x - MAP_CENTRE_X) * HUD_MULT_Y;
+  return x * HUD_STRETCH_X;
+}
+#define MAP_SCREEN_X(x) MapScreenX(x)
+#else
 #define MAP_SCREEN_X(x) ((x) * HUD_STRETCH_X)
+#endif
 // Maths.h's DEGTORAD: libGTASA's rows 1169:38 and 1325:98 put the multiply and
 // the divide in one column (was written out, `x * PI / 180.0f`)
 
@@ -1891,10 +1901,20 @@ void CRadar::DrawYouAreHereSprite(float fXPos, float fYPos) {
     float new_dir2 = FindPlayerHeading(0) + PI;
     float xa = fXPos + CMaths::Cos(new_dir2 + HALFPI) * MAP_HERE_DISTANCE;
     float ya = fYPos - CMaths::Sin(new_dir2 + HALFPI) * MAP_HERE_DISTANCE;
+#ifdef PLATFORM_3DS
+    const UInt32 hereW = SCALE_HUD_X(MAP_HERE_HALF_SIZE);
+    const UInt32 hereH = FrontEndMenuManager.InOptionsMenu
+                             ? (UInt32)CSprite2d::SquareHeight((float)hereW)
+                             : (UInt32)SCALE_HUD_Y(MAP_HERE_HALF_SIZE);
+    DrawRotatingRadarSprite(&RadarBlipSprites[RADAR_SPRITE_MAP_HERE], xa, ya,
+                            new_dir2, hereW, hereH,
+                            CRGBA(255, 255, 255, 255));
+#else
     DrawRotatingRadarSprite(&RadarBlipSprites[RADAR_SPRITE_MAP_HERE], xa, ya,
                             new_dir2, SCALE_HUD_X(MAP_HERE_HALF_SIZE),
                             SCALE_HUD_Y(MAP_HERE_HALF_SIZE),
                             CRGBA(255, 255, 255, 255));
+#endif
   }
 
   MapLegendList[MapLegendCounter] = RADAR_SPRITE_MAP_HERE;
@@ -2467,7 +2487,14 @@ void CRadar::DrawRadarSprite(UInt16 SpriteID, float fXPos, float fYPos,
   }
 
   UInt32 SizeX = SCALE_HUD_X(RADAR_BLIP_HALF_SIZE);
+#ifdef PLATFORM_3DS
+  UInt32 SizeY = (FrontEndMenuManager.DisplayingMap &&
+                  FrontEndMenuManager.InOptionsMenu)
+                     ? (UInt32)CSprite2d::SquareHeight((float)SizeX)
+                     : (UInt32)SCALE_HUD_Y(RADAR_BLIP_HALF_SIZE);
+#else
   UInt32 SizeY = SCALE_HUD_Y(RADAR_BLIP_HALF_SIZE);
+#endif
 
   if (DisplayThisBlip(SpriteID, BLIP_DISPLAY_BY_LEGEND)) {
     RadarBlipSprites[SpriteID].Draw(
@@ -3140,11 +3167,23 @@ void CRadar::DrawEntityBlip(int32 BlipIndex, bool8 bDrawSpriteBlip) {
               float dir = (airstrip_table[airstrip_location].direction);
               if (airstrip_location != RADAR_AIRSTRIP_SF)
                 dir -= 90.0f;
+#ifdef PLATFORM_3DS
+              const UInt32 runwayW = SCALE_HUD_X(RADAR_RUNWAY_HALF_SIZE);
+              const UInt32 runwayH =
+                  FrontEndMenuManager.InOptionsMenu
+                      ? (UInt32)CSprite2d::SquareHeight((float)runwayW)
+                      : (UInt32)SCALE_HUD_Y(RADAR_RUNWAY_HALF_SIZE);
+              DrawRotatingRadarSprite(&RadarBlipSprites[RADAR_SPRITE_RUNWAY],
+                                      screenPt.x, screenPt.y, DEGTORAD(dir),
+                                      runwayW, runwayH,
+                                      CRGBA(255, 255, 255, 255));
+#else
               DrawRotatingRadarSprite(&RadarBlipSprites[RADAR_SPRITE_RUNWAY],
                                       screenPt.x, screenPt.y, DEGTORAD(dir),
                                       SCALE_HUD_X(RADAR_RUNWAY_HALF_SIZE),
                                       SCALE_HUD_Y(RADAR_RUNWAY_HALF_SIZE),
                                       CRGBA(255, 255, 255, 255));
+#endif
               AddBlipToLegendList(false, RADAR_SPRITE_RUNWAY);
             } else if (!dont_display) {
 #ifdef PLATFORM_3DS

@@ -89,7 +89,9 @@ uint32_t rescueNeed;
 void *rescueAnswer;
 uint32_t hostReallocObservedMagic;
 size_t fakeMallinfoArena = 1024 * 1024;
+size_t fakeMallinfoUordblks = 0;
 size_t fakeMallinfoFordblks = 12345;
+u32 fakeHeapSize = 56 * 1024 * 1024;
 
 size_t AlignUsableSize(size_t size)
 {
@@ -406,12 +408,13 @@ extern "C" struct mallinfo mallinfo()
 {
     struct mallinfo info = {};
     info.arena = fakeMallinfoArena;
+    info.uordblks = fakeMallinfoUordblks;
     info.fordblks = fakeMallinfoFordblks;
     return info;
 }
 
 extern "C" u32 osGetMemRegionFree(MemRegion) { return 96 * 1024 * 1024; }
-extern "C" u32 envGetHeapSize() { return 56 * 1024 * 1024; }
+extern "C" u32 envGetHeapSize() { return fakeHeapSize; }
 u32 fakeLinearHeapSize = 60 * 1024 * 1024;
 extern "C" u32 envGetLinearHeapSize() { return fakeLinearHeapSize; }
 // Configurable fake linear free space for linear room tests
@@ -675,6 +678,7 @@ struct HeapRecoverySim {
     size_t trimGain;
     size_t trimGainPerEvict;
     size_t pendingTrimGain;
+    size_t heapFreePerEvict;
     unsigned int evictBudget;
     unsigned int evicts;
     // Evictions until a large block is free, or 0 for never
@@ -715,6 +719,13 @@ bool FakeHeapEvictOne(void *user)
         return false;
     sim->evicts++;
     sim->pendingTrimGain += sim->trimGainPerEvict;
+    if (sim->heapFreePerEvict) {
+        if (fakeMallinfoUordblks >= sim->heapFreePerEvict)
+            fakeMallinfoUordblks -= sim->heapFreePerEvict;
+        else
+            fakeMallinfoUordblks = 0;
+        fakeMallinfoFordblks += sim->heapFreePerEvict;
+    }
     if (sim->evicts == sim->evictsForBlock)
         hostMallocLimit = SIZE_MAX;
     return true;
@@ -965,6 +976,7 @@ bool PausedAfterPass(bool paused, size_t unclaimed, size_t freeInside, size_t la
     memset(&sim, 0, sizeof(sim));
     sim.unclaimed = unclaimed;
     activeHeapSim = &sim;
+    PortMemoryHostResetHeadroomState();
     fakeMallinfoFordblks = freeInside;
     hostMallocLimit = largestBlock;
     PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim);
@@ -975,34 +987,177 @@ bool PausedAfterPass(bool paused, size_t unclaimed, size_t freeInside, size_t la
     return paused;
 }
 
-// A block in use near the heap's top must not keep geometry capture off for the session.
+// Verify pause and resume hysteresis on a pinned arena prevents geocache capture flapping.
 void TestCapturePauseWithPinnedTop()
 {
     const size_t MIB = 1024u * 1024u;
-    const size_t block = GTASA_3DS_HEAP_LARGE_BLOCK;
+    const size_t pauseBlock = GTASA_3DS_HEAP_LARGE_BLOCK;
+    const size_t resumeBlock = GTASA_3DS_HEAP_RESUME_BLOCK;
     PortMemorySetHostHeapUnclaimed(FakeHeapUnclaimed);
     PortMemorySetHostHeapTrim(FakeHeapTrim);
 
-    // Both below the low headroom and in the range up to the resume headroom
-    const size_t tops[] = {MIB, GTASA_3DS_HEAP_HEADROOM_LOW - 1u, GTASA_3DS_HEAP_HEADROOM_LOW,
+    // Tiny unclaimed headroom (96 KiB) with 5 MiB arena free must not resume a paused capture.
+    const size_t pinnedTiny = 98304u;
+    CHECK(PausedAfterPass(true, pinnedTiny, 5u * MIB, SIZE_MAX));
+    CHECK(PausedAfterPass(true, pinnedTiny, 6u * MIB, SIZE_MAX));
+    CHECK(PausedAfterPass(true, pinnedTiny, 7u * MIB, SIZE_MAX));
+    CHECK(PausedAfterPass(true, pinnedTiny, 8u * MIB, pauseBlock));
+    CHECK(PausedAfterPass(true, pinnedTiny, 8u * MIB, resumeBlock - 1u));
+    CHECK(!PausedAfterPass(true, pinnedTiny, 8u * MIB, resumeBlock));
+
+    // Running capture pauses below 6 MiB total free or below 512 KiB contiguous block.
+    CHECK(PausedAfterPass(false, pinnedTiny, 5u * MIB, SIZE_MAX));
+    CHECK(PausedAfterPass(false, pinnedTiny, 6u * MIB - pinnedTiny - 1u, SIZE_MAX));
+    CHECK(PausedAfterPass(false, pinnedTiny, 6u * MIB, pauseBlock - 1u));
+    // Inside the hysteresis band [6 MiB, 8 MiB) running stays running and paused stays paused.
+    CHECK(!PausedAfterPass(false, pinnedTiny, 6u * MIB, pauseBlock));
+    CHECK(PausedAfterPass(true, pinnedTiny, 6u * MIB, SIZE_MAX));
+
+    const size_t tops[] = {pinnedTiny, MIB, GTASA_3DS_HEAP_HEADROOM_LOW - 1u, GTASA_3DS_HEAP_HEADROOM_LOW,
                            GTASA_3DS_HEAP_HEADROOM_RESUME - 1u};
-    for (size_t top : tops) {
-        // Short of bytes, or of one large block, capture stays off
-        CHECK(PausedAfterPass(true, top, 5u * MIB - 1u, SIZE_MAX));
-        CHECK(PausedAfterPass(true, top, 5u * MIB, block - 1u));
-        CHECK(PausedAfterPass(true, top, 20u * MIB, block - 1u));
-        // With both it resumes, and does not pause again
-        CHECK(!PausedAfterPass(true, top, 5u * MIB, block));
-        CHECK(!PausedAfterPass(false, top, 5u * MIB, block));
+    for (size_t i = 0; i < sizeof(tops) / sizeof(tops[0]); i++) {
+        size_t top = tops[i];
+        size_t shortOfResume = GTASA_3DS_HEAP_FREE_RESUME_MIN - top - 1u;
+        size_t exactResume = GTASA_3DS_HEAP_FREE_RESUME_MIN - top;
+        CHECK(PausedAfterPass(true, top, shortOfResume, SIZE_MAX));
+        CHECK(PausedAfterPass(true, top, exactResume, resumeBlock - 1u));
+        CHECK(PausedAfterPass(true, top, 20u * MIB, resumeBlock - 1u));
+        CHECK(!PausedAfterPass(true, top, exactResume, resumeBlock));
+        CHECK(!PausedAfterPass(false, top, exactResume, resumeBlock));
     }
 
-    // Without room inside, a running capture pauses below the low headroom and not above it
-    CHECK(PausedAfterPass(false, GTASA_3DS_HEAP_HEADROOM_LOW - 1u, 5u * MIB - 1u, SIZE_MAX));
-    CHECK(PausedAfterPass(false, GTASA_3DS_HEAP_HEADROOM_LOW - 1u, 5u * MIB, block - 1u));
-    CHECK(!PausedAfterPass(false, GTASA_3DS_HEAP_HEADROOM_LOW, 0u, block - 1u));
+    // Without room inside, a running capture pauses below the low headroom and not above it.
+    CHECK(PausedAfterPass(false, GTASA_3DS_HEAP_HEADROOM_LOW - 1u, 3u * MIB, SIZE_MAX));
+    CHECK(PausedAfterPass(false, GTASA_3DS_HEAP_HEADROOM_LOW - 1u, 6u * MIB, pauseBlock - 1u));
+    CHECK(!PausedAfterPass(false, GTASA_3DS_HEAP_HEADROOM_LOW, 0u, pauseBlock - 1u));
 
+    // Compact 38 MiB Old 3DS heap scales pause and resume margins to 4.5 MiB and 6 MiB.
+    fakeHeapSize = 38u * MIB;
+    CHECK(PausedAfterPass(true, pinnedTiny, 5u * MIB, SIZE_MAX));
+    CHECK(PausedAfterPass(true, pinnedTiny, 6u * MIB, resumeBlock - 1u));
+    CHECK(!PausedAfterPass(true, pinnedTiny, 6u * MIB, resumeBlock));
+    CHECK(!PausedAfterPass(false, pinnedTiny, 4608u * 1024u, pauseBlock));
+    CHECK(PausedAfterPass(false, pinnedTiny, 4u * MIB, SIZE_MAX));
+    fakeHeapSize = 56u * MIB;
+
+    PortMemoryHostResetHeadroomState();
     PortMemorySetHostHeapUnclaimed(NULL);
     PortMemorySetHostHeapTrim(NULL);
+}
+
+// Verify pinned-arena progress skips eviction blackouts and soft ceiling scales across grants.
+void TestPinnedProgressAndSoftCeiling()
+{
+    const size_t MIB = 1024u * 1024u;
+    const size_t KIB = 1024u;
+    PortMemorySetHostHeapUnclaimed(FakeHeapUnclaimed);
+    PortMemorySetHostHeapTrim(FakeHeapTrim);
+    PortMemoryHostResetHeadroomState();
+
+    // Soft ceiling caps full N3DS heaps at 42 MiB and scales smoothly down to 31.75 MiB on O3DS.
+    static unsigned char fakeStack[GTASA_3DS_MAIN_STACK_SIZE];
+    portMainStackBottom = fakeStack;
+    portMainStackTop = fakeStack + sizeof(fakeStack);
+    fakeHeapSize = 56u * MIB;
+    CHECK(PortMemoryHeapSoftCeiling() == 42u * MIB);
+    fakeHeapSize = 53528u * KIB;
+    CHECK(PortMemoryHeapSoftCeiling() == 42u * MIB);
+    fakeHeapSize = 49u * MIB + 256u * KIB;
+    CHECK(PortMemoryHeapSoftCeiling() == 40u * MIB);
+    fakeHeapSize = 38u * MIB;
+    CHECK(PortMemoryHeapSoftCeiling() == 31u * MIB + 768u * KIB);
+    fakeHeapSize = 56u * MIB;
+    portMainStackBottom = NULL;
+    portMainStackTop = NULL;
+
+    // Pinned sbrk top where eviction reduces uordblks and grows fordblks must NOT enter cooldown.
+    HeapRecoverySim sim;
+    memset(&sim, 0, sizeof(sim));
+    activeHeapSim = &sim;
+    sim.unclaimed = 98304u;
+    sim.evictBudget = 100u;
+    sim.heapFreePerEvict = 128u * KIB;
+    fakeMallinfoArena = 55u * MIB;
+    fakeMallinfoUordblks = 53u * MIB;
+    fakeMallinfoFordblks = 2u * MIB;
+    bool paused = true;
+
+    // Pass 1 evicts 16 models freeing 2 MiB into fordblks (still over ceiling and < 6 MiB free).
+    CHECK(PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(sim.evicts == 16u);
+    CHECK(fakeMallinfoUordblks == 51u * MIB);
+    CHECK(fakeMallinfoFordblks == 4u * MIB);
+    CHECK(paused);
+
+    // Pass 2 immediately continues evicting with zero 10-interval blackout because uordblks fell.
+    sim.evicts = 0u;
+    CHECK(PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(sim.evicts == 16u);
+    CHECK(fakeMallinfoUordblks == 49u * MIB);
+    CHECK(fakeMallinfoFordblks == 6u * MIB);
+
+    // Tiny metadata frees below 64 KiB must still enter cooldown backoff on a pinned arena.
+    PortMemoryHostResetHeadroomState();
+    memset(&sim, 0, sizeof(sim));
+    activeHeapSim = &sim;
+    sim.unclaimed = 98304u;
+    sim.evictBudget = 100u;
+    sim.heapFreePerEvict = 350u;
+    fakeMallinfoArena = 55u * MIB;
+    fakeMallinfoUordblks = 53u * MIB;
+    fakeMallinfoFordblks = 2u * MIB;
+    paused = true;
+    CHECK(PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(sim.evicts == 16u);
+    sim.evicts = 0u;
+    CHECK(!PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(sim.evicts == 0u);
+
+    // High uordblks above soft ceiling triggers eviction even when unclaimed exceeds 4 MiB.
+    PortMemoryHostResetHeadroomState();
+    memset(&sim, 0, sizeof(sim));
+    sim.unclaimed = 5u * MIB;
+    sim.evictBudget = 32u;
+    sim.heapFreePerEvict = 512u * KIB;
+    fakeMallinfoArena = 51u * MIB;
+    fakeMallinfoUordblks = 45u * MIB;
+    fakeMallinfoFordblks = 6u * MIB;
+    paused = false;
+    CHECK(PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(!paused);
+    CHECK(sim.evicts == 8u);
+    CHECK(fakeMallinfoUordblks == 41u * MIB);
+    CHECK(PortMemoryAppHeapPressureBytes(0u) == 0u);
+    CHECK(PortMemoryAppHeapPressureBytes(2u * MIB) == MIB);
+
+    // Signaled heap pressure wakes guard immediately and clears an active eviction cooldown.
+    PortMemoryHostResetHeadroomState();
+    memset(&sim, 0, sizeof(sim));
+    sim.unclaimed = 1u * MIB;
+    sim.evictBudget = 100u;
+    fakeMallinfoArena = 55u * MIB;
+    fakeMallinfoUordblks = 30u * MIB;
+    fakeMallinfoFordblks = 1u * MIB;
+    paused = false;
+    CHECK(PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(sim.evicts == 16u);
+    sim.evicts = 0u;
+    CHECK(!PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(sim.evicts == 0u);
+    CHECK(!PortMemoryHeapPressureDue());
+    PortMemoryNoteHeapPressure();
+    CHECK(PortMemoryHeapPressureDue());
+    CHECK(PortMemoryRecoverHeapHeadroom(&paused, FakeHeapEvictOne, FakeHeapReleaseDeferred, &sim));
+    CHECK(!PortMemoryHeapPressureDue());
+    CHECK(sim.evicts == 16u);
+
+    fakeMallinfoArena = MIB;
+    fakeMallinfoUordblks = 0u;
+    fakeMallinfoFordblks = 12345u;
+    PortMemoryHostResetHeadroomState();
+    PortMemorySetHostHeapUnclaimed(NULL);
+    PortMemorySetHostHeapTrim(NULL);
+    activeHeapSim = NULL;
 }
 
 // The heap line names the largest block, and measuring it leaves no trace
@@ -1510,6 +1665,7 @@ int main()
     TestLinearFragmentationRecovery();
     TestHeapHeadroomRecovery();
     TestCapturePauseWithPinnedTop();
+    TestPinnedProgressAndSoftCeiling();
     TestAllocator();
     TestReallocMagicAndMemalignPadding();
     TestNewlibFreeR();

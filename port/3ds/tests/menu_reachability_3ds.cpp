@@ -159,8 +159,9 @@ void CheckReachabilityFromOptions()
         MENUOPT_3DS_GFX_PRESET,
         MENUOPT_3DS_GAME_PRESET,
         MENUOPT_SLIDER_LOD,
-        MENUOPT_ONOFF_STEREO_3D,
         MENUOPT_ONOFF_FRAME,
+        MENUOPT_ONOFF_FPS_COUNTER,
+        MENUOPT_3DS_GFX_CANCEL,
         // Effects & Shadows
         MENUOPT_3DS_LIGHTING,
         MENUOPT_ONOFF_SHADOWS,
@@ -178,14 +179,14 @@ void CheckReachabilityFromOptions()
         MENUOPT_ONOFF_FAR_STAGGER,
         MENUOPT_3DS_GAME_RESET_PC,
         MENUOPT_3DS_GAME_RESET_PS2,
-        // 3D & Performance
+        // Graphics Options
+        MENUOPT_ONOFF_STEREO_3D,
+        MENUOPT_3DS_TOP_2D,
         MENUOPT_FX_QUALITY,
         MENUOPT_3DS_MIP_FILTER,
-        MENUOPT_3DS_TOP_2D,
         MENUOPT_3DS_BOTTOM_RATE,
         MENUOPT_3DS_FONT_OUTLINE,
         MENUOPT_ONOFF_HQ_TEXTURES,
-        MENUOPT_ONOFF_FPS_COUNTER,
         MENUOPT_ONOFF_GPU_SKIN,
         // Audio
         MENUOPT_SLIDER_MUSICVOLUME,
@@ -224,8 +225,8 @@ void CheckFourPageStructureAndLinks()
     if (!gfx || !vfx || !world || !perf)
         return;
 
-    // Each of the 4 grouped pages stays uncluttered (at most 10 rows including Back).
-    CHECK(CountActiveEntries(gfx) == 10);
+    // Each of the 4 grouped pages stays cleanly bounded within NUM_MENU_ENTRIES.
+    CHECK(CountActiveEntries(gfx) == 11);
     CHECK(CountActiveEntries(vfx) == 10);
     CHECK(CountActiveEntries(world) == 7);
     CHECK(CountActiveEntries(perf) == 9);
@@ -234,17 +235,18 @@ void CheckFourPageStructureAndLinks()
     CheckParentLink(SCR_DISPLAY, SCR_OPTIONS, 2);
     CheckParentLink(SCR_DEFAULT_DISPLAY, SCR_DISPLAY, 9);
     CheckParentLink(SCR_DISPLAY_ADVANCED, SCR_OPTIONS, 3);
-    CheckParentLink(SCR_3DS_EFFECTS, SCR_DISPLAY_ADVANCED, 5);
-    CheckParentLink(SCR_3DS_WORLD, SCR_DISPLAY_ADVANCED, 6);
-    CheckParentLink(SCR_3DS_PERF, SCR_DISPLAY_ADVANCED, 7);
+    CheckParentLink(SCR_3DS_PERF, SCR_DISPLAY_ADVANCED, 1);
+    CheckParentLink(SCR_3DS_EFFECTS, SCR_DISPLAY_ADVANCED, 2);
+    CheckParentLink(SCR_3DS_WORLD, SCR_DISPLAY_ADVANCED, 4);
     CheckParentLink(SCR_DEFAULT_GRAPHICS, SCR_DISPLAY_ADVANCED, 8);
 
     // Spot-check grouping placement across the 4 pages.
     CHECK(HasOptionOnScreen(gfx, MENUOPT_3DS_GFX_PRESET));
     CHECK(HasOptionOnScreen(gfx, MENUOPT_3DS_GAME_PRESET));
-    CHECK(HasOptionOnScreen(gfx, MENUOPT_SLIDER_LOD));
-    CHECK(HasOptionOnScreen(gfx, MENUOPT_ONOFF_STEREO_3D));
     CHECK(HasOptionOnScreen(gfx, MENUOPT_ONOFF_FRAME));
+    CHECK(HasOptionOnScreen(gfx, MENUOPT_SLIDER_LOD));
+    CHECK(HasOptionOnScreen(gfx, MENUOPT_ONOFF_FPS_COUNTER));
+    CHECK(HasOptionOnScreen(gfx, MENUOPT_3DS_GFX_CANCEL));
 
     CHECK(HasOptionOnScreen(vfx, MENUOPT_3DS_LIGHTING));
     CHECK(HasOptionOnScreen(vfx, MENUOPT_3DS_WORLD_SHADOWS));
@@ -256,13 +258,15 @@ void CheckFourPageStructureAndLinks()
     CHECK(HasOptionOnScreen(world, MENUOPT_SLIDER_VEH_DENSITY));
     CHECK(HasOptionOnScreen(world, MENUOPT_ONOFF_FAR_STAGGER));
 
+    CHECK(perf->m_aEntries[0].m_nAction == MENUOPT_ONOFF_STEREO_3D);
+    CHECK(perf->m_aEntries[1].m_nAction == MENUOPT_3DS_TOP_2D);
+    CHECK(HasOptionOnScreen(perf, MENUOPT_ONOFF_STEREO_3D));
+    CHECK(HasOptionOnScreen(perf, MENUOPT_3DS_TOP_2D));
     CHECK(HasOptionOnScreen(perf, MENUOPT_FX_QUALITY));
     CHECK(HasOptionOnScreen(perf, MENUOPT_3DS_MIP_FILTER));
-    CHECK(HasOptionOnScreen(perf, MENUOPT_3DS_TOP_2D));
     CHECK(HasOptionOnScreen(perf, MENUOPT_3DS_BOTTOM_RATE));
     CHECK(HasOptionOnScreen(perf, MENUOPT_3DS_FONT_OUTLINE));
     CHECK(HasOptionOnScreen(perf, MENUOPT_ONOFF_HQ_TEXTURES));
-    CHECK(HasOptionOnScreen(perf, MENUOPT_ONOFF_FPS_COUNTER));
     CHECK(HasOptionOnScreen(perf, MENUOPT_ONOFF_GPU_SKIN));
 }
 

@@ -75,6 +75,7 @@ struct PortCore2JobSlot {
     volatile int state __attribute__((aligned(32)));
     PortCore2JobFn fn;
     void *arg;
+    int generation;
     unsigned char kind;
 } __attribute__((aligned(32)));
 
@@ -92,6 +93,7 @@ struct PortCore2JobQueue {
     LightEvent done __attribute__((aligned(32)));
     PortCore2WakeFn wake;
     PortCore2AvailFn avail;
+    unsigned nextGeneration;
     bool initialized;
     PortCore2JobStats stats;
 } __attribute__((aligned(32)));

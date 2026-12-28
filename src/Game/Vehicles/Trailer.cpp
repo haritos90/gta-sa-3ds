@@ -384,6 +384,9 @@ void CTrailer::PreRender() {
 
     matrix.SetTranslate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aCarNodes[CAR_MISC_A]);
+#endif
   }
 
   if (GetModelIndex() == MODEL_FARMTR1) {

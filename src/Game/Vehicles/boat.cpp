@@ -262,6 +262,9 @@ void CBoat::PreRender() {
       matrix.SetRotate(orien[0], orien[1], orien[2]);
       matrix.Translate(posn);
       matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aBoatNodes[BOAT_FLAP_LEFT]);
+#endif
     }
     break;
   }

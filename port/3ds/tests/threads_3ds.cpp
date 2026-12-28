@@ -564,13 +564,18 @@ void Core3Only()
     CHECK(createCalls == 1 && createCores[0] == 3 && entries == 0);
     CHECK(PortThreadCore(PORT_THREAD_WORKER2) == -1);
     CHECK(strcmp(lastEvent, "thread: worker2 not started, core 3 refused") == 0);
-    stalledEntry(stalledArgument);
-    CHECK(entries == 0);
+    // Retrying before the dropped thread finishes uses a fresh slot instead of overwriting it.
+    ThreadFunc firstStalledEntry = stalledEntry;
+    void *firstStalledArg = stalledArgument;
+    core3Stalls = false;
+    CHECK(PortThreadCreateCore3Only(PORT_THREAD_WORKER2, Entry, NULL, 0x4000, 0x30, false, &watermark) == &ending[0]);
+    CHECK(entries == 1);
+    firstStalledEntry(firstStalledArg);
+    CHECK(entries == 1);
     ending[0].finished = true;
     ending[0].ended = true;
     PortThreadReap(NULL);
     CHECK(ending[0].freed == 1);
-    core3Stalls = false;
 
     // Core 3 granted and verified running on core 3.
     Reset();

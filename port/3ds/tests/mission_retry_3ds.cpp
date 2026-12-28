@@ -85,6 +85,21 @@ void CheckCrc32AndHeaderValidation()
     inc = PortMissionRetryCrc32Update(inc, vectorText, 4);
     inc = PortMissionRetryCrc32Update(inc, vectorText + 4, 5);
     CHECK(PortMissionRetryCrc32Finish(inc) == 0xCBF43926u);
+    CHECK(PortMissionRetryCrc32Compute(vectorText, 0) == 0x00000000u);
+
+    // Nibble lookup table matches bit-by-bit IEEE CRC32 across all byte values.
+    unsigned char allBytes[256];
+    for (size_t i = 0; i < sizeof(allBytes); i++)
+        allBytes[i] = (unsigned char)i;
+    uint32_t refCrc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < sizeof(allBytes); i++) {
+        refCrc ^= (uint32_t)allBytes[i];
+        for (int bit = 0; bit < 8; bit++) {
+            const uint32_t mask = -(refCrc & 1u);
+            refCrc = (refCrc >> 1) ^ (0xEDB88320u & mask);
+        }
+    }
+    CHECK(PortMissionRetryCrc32Compute(allBytes, sizeof(allBytes)) == ~refCrc);
 
     CHECK(sizeof(PortMissionRetryHeader) == 64);
 
@@ -230,11 +245,20 @@ void CheckAtomicFileRoundTripAndCorruption()
     }
     CHECK(!PortMissionRetryFileValid((uint32_t)payload.size(), NULL));
 
-    // Valid file arms load pending cleanly and clears snapshot on pass/new-game.
+    // Valid file arms load pending cleanly; callbacks while loadPending preserve state and retry.bin.
     CHECK(WriteSnapshotFile(retryPath, meta, payload, true));
     PortMissionRetryOnCaptureSuccess(21u);
     CHECK(PortMissionRetryArmLoadPending((uint32_t)payload.size()));
     CHECK(PortMissionRetryIsLoadPending());
+    PortMissionRetryOnCaptureSuccess(99u);
+    PortMissionRetryOnCaptureSkipped();
+    PortMissionRetryOnCaptureFailed();
+    PortMissionRetryOnMissionPassed();
+    PortMissionRetryOnMissionCleanup();
+    CHECK(PortMissionRetryIsLoadPending());
+    CHECK(access(retryPath, F_OK) == 0);
+    CHECK(PortMissionRetryFileValid((uint32_t)payload.size(), &loaded));
+    CHECK(loaded.missionId == 21u);
     CHECK(PortMissionRetryConsumeLoadPending());
     CHECK(!PortMissionRetryIsLoadPending());
 
@@ -336,8 +360,19 @@ void CheckStateMachineLifecycle()
     CHECK(!PortMissionRetryStateIsPromptVisible(s));
     CHECK(PortMissionRetryStateCanShowPauseEntry(s));
 
-    // 4. Cleanup without pass arms prompt -> starting another mission dismisses visible prompt.
+    // 4. Non-failing cleanup clears missionActive without arming the failure prompt.
+    PortMissionRetryStateOnCaptureSuccess(&s, 8u);
+    PortMissionRetryStateOnMissionCleanup(&s);
+    CHECK(!s.missionActive);
+    CHECK(!s.missionFailedDuringRun);
+    CHECK(s.promptState == PORT_MISSION_RETRY_PROMPT_HIDDEN);
+    CHECK(!PortMissionRetryStateTickPrompt(&s, ReadyTick(28000u)));
+    CHECK(!PortMissionRetryStateIsPromptVisible(s));
+    CHECK(PortMissionRetryStateCanShowPauseEntry(s));
+
+    // 4b. Fail + cleanup arms prompt -> starting another mission dismisses visible prompt.
     PortMissionRetryStateOnCaptureSuccess(&s, 9u);
+    PortMissionRetryStateOnFailCommand(&s);
     PortMissionRetryStateOnMissionCleanup(&s);
     CHECK(s.promptState == PORT_MISSION_RETRY_PROMPT_ARMED);
     CHECK(PortMissionRetryStateTickPrompt(&s, ReadyTick(30000u)));
@@ -349,6 +384,7 @@ void CheckStateMachineLifecycle()
 
     // 5. Explicit dismiss hides banner without removing snapshot.
     PortMissionRetryStateOnCaptureSuccess(&s, 10u);
+    PortMissionRetryStateOnFailCommand(&s);
     PortMissionRetryStateOnMissionCleanup(&s);
     CHECK(PortMissionRetryStateTickPrompt(&s, ReadyTick(40000u)));
     CHECK(PortMissionRetryStateIsPromptVisible(s));
@@ -373,8 +409,22 @@ void CheckStateMachineLifecycle()
     PortMissionRetryStateOnCaptureSkipped(&s);
     CHECK(!PortMissionRetryStateCanShowPauseEntry(s));
 
+    // 7b. loadPending blocks capture, skip, fail, pass, and cleanup mutations.
+    PortMissionRetryStateOnCaptureSuccess(&s, 14u);
+    CHECK(PortMissionRetryStateRequestLoad(&s));
+    PortMissionRetryStateOnCaptureSuccess(&s, 99u);
+    PortMissionRetryStateOnCaptureSkipped(&s);
+    PortMissionRetryStateOnCaptureFailed(&s);
+    PortMissionRetryStateOnMissionPassed(&s);
+    PortMissionRetryStateOnMissionCleanup(&s);
+    CHECK(s.loadPending);
+    CHECK(s.hasSnapshot);
+    CHECK(s.snapshotMissionId == 14u);
+    CHECK(PortMissionRetryStateConsumeLoadPending(&s));
+
     // 8. Wrap-around timestamp safety near UINT32_MAX.
     PortMissionRetryStateOnCaptureSuccess(&s, 15u);
+    PortMissionRetryStateOnFailCommand(&s);
     PortMissionRetryStateOnMissionCleanup(&s);
     CHECK(PortMissionRetryStateTickPrompt(&s, ReadyTick(0xFFFFF000u)));
     CHECK(PortMissionRetryStateIsPromptVisible(s));

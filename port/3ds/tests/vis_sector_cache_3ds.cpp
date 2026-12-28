@@ -346,6 +346,7 @@ void CheckWholeSectorSkipSoundness()
         params.camY = baseY + RandRange(-800.0f, 800.0f);
         params.camZ = baseZ + RandRange(-100.0f, 150.0f);
         params.lodDistMult = RandRange(0.5f, 1.8f);
+        params.bigLodDistMult = params.lodDistMult / 0.65f;
         params.farClip = RandRange(150.0f, 900.0f);
         params.lowLodDistScale = RandRange(0.8f, 2.2f);
         params.streamMargin = 50.0f + RandRange(0.0f, 40.0f);
@@ -517,13 +518,14 @@ RefExpectation RefNearDecision(const PortVisHotDist &hd, const PortVisHotSphere 
         if (!p.renderOutsideTunnels && !(flags & PORT_VIS_FLAG_TUNNEL))
             return REF_REJECT_AREA_TUNNEL;
     }
-    float lodDist = hd.baseLodDist * p.lodDistMult;
+    const bool isTopLevelBigLod = !(flags & PORT_VIS_FLAG_HAS_LOD) && (flags & PORT_VIS_FLAG_BIG_BUILDING);
+    float lodDist = hd.baseLodDist * (isTopLevelBigLod ? p.bigLodDistMult : p.lodDistMult);
     if (lodDist > p.farClip) {
         const float cap = p.farClip + hs.r;
         if (lodDist > cap)
             lodDist = cap;
     }
-    if (!(flags & PORT_VIS_FLAG_HAS_LOD) && (flags & PORT_VIS_FLAG_BIG_BUILDING))
+    if (isTopLevelBigLod)
         lodDist *= p.lowLodDistScale;
     const float dx = hd.lodX - p.camX;
     const float dy = hd.lodY - p.camY;
@@ -568,6 +570,7 @@ void CheckScreeningParity()
         params.camY = RandRange(-2000.0f, 2000.0f);
         params.camZ = RandRange(0.0f, 300.0f);
         params.lodDistMult = RandRange(0.5f, 1.8f);
+        params.bigLodDistMult = params.lodDistMult / 0.65f;
         params.farClip = RandRange(150.0f, 900.0f);
         params.lowLodDistScale = RandRange(0.8f, 2.2f);
         params.streamMargin = 50.0f + RandRange(0.0f, 40.0f);
@@ -683,6 +686,62 @@ void CheckScreeningParity()
     }
 }
 
+void CheckBigLodDistMultiplierDecoupled()
+{
+    PortVisFrameParams params;
+    memset(&params, 0, sizeof(params));
+    params.lodDistMult = 0.65f;
+    params.bigLodDistMult = 1.0f;
+    params.farClip = 800.0f;
+    params.lowLodDistScale = 1.0f;
+    params.streamMargin = 0.0f;
+    params.currArea = 0;
+    params.clockHour = 12;
+    params.renderTunnels = true;
+    params.renderOutsideTunnels = true;
+
+    MockFrustum frustum;
+    frustum.Init(0.0f, 0.0f, 0.0f, 0.0f);
+
+    PortVisHotDist hd = {400.0f, 0.0f, 0.0f, 500.0f};
+    PortVisHotSphere hs = {400.0f, 0.0f, 0.0f, 10.0f};
+    PortLodRenderedBloom bloom;
+    bloom.Clear();
+
+    int obj = 0;
+    PortVisMeta detailWithLod = {&obj, NULL, &obj, PortVisMeta::Pack(PORT_VIS_FLAG_HAS_LOD, 0, 0, 24)};
+    PortVisMeta bigTopLevelLod = {&obj, NULL, NULL, PortVisMeta::Pack(PORT_VIS_FLAG_BIG_BUILDING, 0, 0, 24)};
+    PortVisMeta bigWithParentLod = {
+        &obj, NULL, &obj, PortVisMeta::Pack(PORT_VIS_FLAG_BIG_BUILDING | PORT_VIS_FLAG_HAS_LOD, 0, 0, 24)};
+
+    float lodDist = 0.0f, distSq = 0.0f;
+    // At 400 m with baseLodDist 500 m, lodDistMult 0.65 gives 325 m (rejected) while bigLodDistMult 1.0 gives 500 m (accepted).
+    CHECK(PortVisScreenNearEntry(hd, hs, detailWithLod, params, frustum, lodDist, distSq) == PORT_VIS_FAST_REJECT_DIST);
+    CHECK(PortVisScreenNearEntry(hd, hs, bigWithParentLod, params, frustum, lodDist, distSq) ==
+          PORT_VIS_FAST_REJECT_DIST);
+    CHECK(PortVisScreenNearEntry(hd, hs, bigTopLevelLod, params, frustum, lodDist, distSq) ==
+          PORT_VIS_FAST_PASS_ON_SCREEN);
+    CHECK(fabsf(lodDist - 500.0f) < 1e-3f);
+
+    CHECK(PortVisScreenLodEntry(hd, hs, bigTopLevelLod, params, bloom, false, frustum, lodDist, distSq) ==
+          PORT_VIS_FAST_PASS_ON_SCREEN);
+    CHECK(fabsf(lodDist - 500.0f) < 1e-3f);
+    CHECK(PortVisScreenLodHot(hd, hs, params, false, frustum, lodDist, distSq) == PORT_VIS_FAST_PASS_ON_SCREEN);
+    CHECK(fabsf(lodDist - 500.0f) < 1e-3f);
+    CHECK(PortVisScreenLodHotInside(hd, hs, params, lodDist, distSq) == PORT_VIS_FAST_PASS_ON_SCREEN);
+    CHECK(fabsf(lodDist - 500.0f) < 1e-3f);
+    CHECK(PortVisScreenLodEntry(hd, hs, bigWithParentLod, params, bloom, false, frustum, lodDist, distSq) ==
+          PORT_VIS_FAST_REJECT_DIST);
+
+    PortVisSectorSlot slot;
+    memset(&slot, 0, sizeof(slot));
+    slot.count = 1;
+    slot.normalCount = 1;
+    PortVisComputeNormalBounds(slot, &hd, &hs);
+    CHECK(PortVisNormalPartitionOutOfRange(slot, params, false));
+    CHECK(!PortVisNormalPartitionOutOfRange(slot, params, true));
+}
+
 }  // namespace
 
 int main()
@@ -695,6 +754,7 @@ int main()
     CheckFrustumAABBAndMaskedFuzz();
     CheckStaticCaptureGate();
     CheckScreeningParity();
+    CheckBigLodDistMultiplierDecoupled();
     if (!failures)
         printf("vis sector cache: all checks passed\n");
     return failures != 0;

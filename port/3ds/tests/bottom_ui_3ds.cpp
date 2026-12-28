@@ -1355,14 +1355,15 @@ void CheckMenuDescriptionsAndWrap()
     // Graphics hub rows share the GRAPHICS header without spurious badges.
     const PortBottomMenuItemId graphicsItems[] = {
         PORT_MENU_ITEM_GFX_PRESET,
-        PORT_MENU_ITEM_GAME_PRESET,
-        PORT_MENU_ITEM_ADV_DRAW_DISTANCE,
-        PORT_MENU_ITEM_ADV_STEREO_3D,
-        PORT_MENU_ITEM_ADV_FRAME_LIMITER,
-        PORT_MENU_ITEM_ADV_VISUAL_EFFECTS,
-        PORT_MENU_ITEM_ADV_WORLD_LIMITS,
         PORT_MENU_ITEM_ADV_3D_PERF,
+        PORT_MENU_ITEM_ADV_VISUAL_EFFECTS,
+        PORT_MENU_ITEM_GAME_PRESET,
+        PORT_MENU_ITEM_ADV_WORLD_LIMITS,
+        PORT_MENU_ITEM_ADV_FRAME_LIMITER,
+        PORT_MENU_ITEM_ADV_DRAW_DISTANCE,
+        PORT_MENU_ITEM_ADV_FPS_COUNTER,
         PORT_MENU_ITEM_GRAPHICS_DEFAULTS,
+        PORT_MENU_ITEM_GRAPHICS_CANCEL,
     };
     for (int i = 0; i < (int)(sizeof(graphicsItems) / sizeof(graphicsItems[0])); i++) {
         PortBottomDescribeMenuOption(graphicsItems[i], false, false, &desc);
@@ -1372,6 +1373,7 @@ void CheckMenuDescriptionsAndWrap()
     }
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_ADV_DRAW_DISTANCE, false, false, &desc);
     CHECK(strstr(desc.body, "50%") != NULL && strstr(desc.body, "180%") != NULL);
+    CHECK(strstr(desc.body, "uncapped") == NULL);
 
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_ADV_VISUAL_EFFECTS, false, false, &desc);
     CHECK(strcmp(desc.optionTitle, "EFFECTS & SHADOWS") == 0);
@@ -1382,19 +1384,24 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(strstr(desc.body, "traffic") != NULL && strstr(desc.body, "density") != NULL);
 
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_ADV_3D_PERF, false, false, &desc);
-    CHECK(strcmp(desc.optionTitle, "3D & PERFORMANCE") == 0);
-    CHECK(strstr(desc.body, "Top 2D Mode") != NULL && strstr(desc.body, "GPU skinning") != NULL);
+    CHECK(strcmp(desc.optionTitle, "GRAPHICS OPTIONS") == 0);
+    CHECK(strstr(desc.body, "Stereoscopic 3D") != NULL && strstr(desc.body, "Top Screen Resolution") != NULL &&
+          strstr(desc.body, "GPU skinning") != NULL);
 
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_GRAPHICS_DEFAULTS, false, false, &desc);
-    CHECK(strcmp(desc.optionTitle, "RESTORE MODEL DEFAULTS") == 0);
+    CHECK(strcmp(desc.optionTitle, "RESTORE RECOMMENDED DEFAULTS") == 0);
     CHECK(strstr(desc.body, "New 3DS") != NULL && strstr(desc.body, "Old 3DS") != NULL);
     CHECK(strstr(desc.body, "Display & HUD") != NULL);
 
-    // Top 2D Mode lives under 3D & Performance with 2D ONLY badge, no 2x AA option, and wide load warning.
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_GRAPHICS_CANCEL, false, false, &desc);
+    CHECK(strcmp(desc.optionTitle, "CANCEL CHANGES") == 0);
+    CHECK(strstr(desc.body, "Discards") != NULL);
+
+    // Top Screen Resolution lives under Graphics Options with 2D ONLY badge, no 2x AA option, and wide load warning.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_TOP_2D_MODE, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "3D & PERFORMANCE") == 0);
-    CHECK(strcmp(desc.optionTitle, "TOP 2D MODE") == 0);
+    CHECK(strcmp(desc.screenTitle, "GRAPHICS OPTIONS") == 0);
+    CHECK(strcmp(desc.optionTitle, "TOP SCREEN RESOLUTION") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_2D_ONLY);
     CHECK(strstr(desc.body, "2x AA") == NULL);
     CHECK(strstr(desc.body, "400x240") != NULL && strstr(desc.body, "800x240") != NULL);
@@ -1403,26 +1410,26 @@ void CheckMenuDescriptionsAndWrap()
     int top2dWrapped = PortBottomWrapText(desc.body, 40, 8, &top2dLines[0][0], 64);
     CHECK(top2dWrapped >= 2 && top2dWrapped <= 5);
 
-    // 3D & Performance rows share the 3D & PERFORMANCE header.
+    // Graphics Options rows share the GRAPHICS OPTIONS header.
     const PortBottomMenuItemId perfNoBadgeItems[] = {
+        PORT_MENU_ITEM_ADV_STEREO_3D,
         PORT_MENU_ITEM_ADV_FX_QUALITY,
         PORT_MENU_ITEM_PERF_MIP_FILTER,
         PORT_MENU_ITEM_PERF_BOTTOM_RATE,
         PORT_MENU_ITEM_PERF_FONT_OUTLINE,
-        PORT_MENU_ITEM_ADV_FPS_COUNTER,
         PORT_MENU_ITEM_VFX_GPU_SKINNING,
     };
     for (int i = 0; i < (int)(sizeof(perfNoBadgeItems) / sizeof(perfNoBadgeItems[0])); i++) {
         PortBottomDescribeMenuOption(perfNoBadgeItems[i], false, false, &desc);
         CHECK(desc.hasContent && desc.badges == PORT_MENU_BADGE_NONE);
-        CHECK(strcmp(desc.screenTitle, "3D & PERFORMANCE") == 0);
+        CHECK(strcmp(desc.screenTitle, "GRAPHICS OPTIONS") == 0);
         CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
     }
 
-    // Restart-required 3D & Performance option carries the RESTART REQUIRED badge.
+    // Restart-required Graphics Options entry carries the RESTART REQUIRED badge.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_HQ_TEXTURES, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "3D & PERFORMANCE") == 0);
+    CHECK(strcmp(desc.screenTitle, "GRAPHICS OPTIONS") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_RESTART);
     CHECK(strstr(desc.body, "32-bit") != NULL);
     CHECK(strstr(desc.body, "transparent") != NULL);
@@ -1449,7 +1456,7 @@ void CheckMenuDescriptionsAndWrap()
     // GPU skinning works in both 2D and Stereoscopic 3D and carries no 2D ONLY badge.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_GPU_SKINNING, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "3D & PERFORMANCE") == 0);
+    CHECK(strcmp(desc.screenTitle, "GRAPHICS OPTIONS") == 0);
     CHECK(strcmp(desc.optionTitle, "GPU SKINNING") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_NONE);
     CHECK(strstr(desc.body, "both 2D and Stereoscopic 3D") != NULL);
@@ -1636,6 +1643,7 @@ void CheckMenuDescriptionsAndWrap()
     // Map controls, Language path, Game, Audio, and Save Slots match top-screen wording.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_SCREEN_MAP, false, false, &desc);
     CHECK(desc.hasContent);
+    CHECK(strstr(desc.body, "Circle Pad") != NULL && strstr(desc.body, "X to toggle legend") != NULL);
     CHECK(strstr(desc.body, "and A or Y to return.") != NULL);
 
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_SCREEN_LANGUAGE, true, false, &desc);

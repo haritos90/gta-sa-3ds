@@ -202,6 +202,10 @@ void CutShadowAgainstCandidate(const PortShadowJobInput &in, const PortShadowSpe
             }
             startTri = sec.startIndex;
             endTri = sec.endIndex + 1;
+            if (startTri < 0)
+                startTri = 0;
+            if (endTri > cand.numTris)
+                endTri = cand.numTris;
         }
 
         for (int32_t triIdx = startTri; triIdx < endTri; triIdx++) {

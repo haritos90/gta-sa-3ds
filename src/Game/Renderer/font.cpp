@@ -1428,7 +1428,7 @@ static float GetStringWidthWithTokens(const char *pInCharacters,
       // A pad's button glyph (#5634) is as wide as it's drawn
       // (CFont::RenderFontBuffer), so that the lines it's on wrap and box
       // right. PC's tokens, its PS2 symbols' too, are measured as nothing
-      if (CPadGlyphs::GlyphOfToken(*pCharacters) >= 0 &&
+      if (*pCharacters != '\0' && CPadGlyphs::GlyphOfToken(*pCharacters) >= 0 &&
           pCharacters[1] == '~') {
         if (!bUsingWithScriptValues) {
           const CFontDetails &details = CFont::GetDetails();
@@ -1441,9 +1441,10 @@ static float GetStringWidthWithTokens(const char *pInCharacters,
         }
       }
 
-      while (*pCharacters != '~')
+      while (*pCharacters != '~' && *pCharacters != '\0')
         pCharacters++;
-      pCharacters++;
+      if (*pCharacters == '~')
+        pCharacters++;
 
       if (FoundWord || *pCharacters == '~')
         FoundTilda = true;
@@ -1769,11 +1770,11 @@ char *CFont::ParseToken(char *pCharacters, CRGBA &color, bool8 shadow,
     break;
   }
 
-  while (*pCharacters != '~')
+  while (*pCharacters != '~' && *pCharacters != '\0')
     pCharacters++;
 
   if (*pCharacters == '\0')
-    return pCharacters + 2;
+    return pCharacters;
   return pCharacters + 1;
 }
 
@@ -1788,8 +1789,10 @@ void CFont::FilterOutTokensFromString(char *String) {
   while (*pCharacters != '\0') {
     if (*pCharacters == '~') {
       pCharacters++;
-      while (*pCharacters != '~')
+      while (*pCharacters != '~' && *pCharacters != '\0')
         pCharacters++;
+      if (*pCharacters == '\0')
+        break;
     } else
       String[i++] = *pCharacters;
 

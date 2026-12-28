@@ -992,6 +992,9 @@ static void CopyFrameRotation(RwFrame *pFrom, RwFrame *pTo) {
   pToMatrix->up = pFromMatrix->up;
   pToMatrix->at = pFromMatrix->at;
   RwMatrixUpdate(pToMatrix);
+#ifdef PLATFORM_3DS
+  RwFrameUpdateObjects(pTo);
+#endif
 }
 
 void CPlane::PreRender() {
@@ -1068,6 +1071,9 @@ void CPlane::PreRender() {
     if (m_aCarNodes[PLANE_RUDDER]) {
       matrix.Attach(RwFrameGetMatrix(m_aCarNodes[PLANE_RUDDER]), false);
       matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aCarNodes[PLANE_RUDDER]);
+#endif
 
       vecDirn = pModelInfo->GetPosnOnVehicle(VEHICLE_MISC_C_POSN);
       if (vecDirn.x == 0.0f && vecDirn.y == 0.0f && vecDirn.z == 0.0f)
@@ -1086,6 +1092,9 @@ void CPlane::PreRender() {
       if (GetModelIndex() == MODEL_VORTEX && m_aCarNodes[PLANE_MISC_B]) {
         matrix.Attach(RwFrameGetMatrix(m_aCarNodes[PLANE_MISC_B]), false);
         matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+        RwFrameUpdateObjects(m_aCarNodes[PLANE_MISC_B]);
+#endif
         quat.Get(matrix.GetRwMatrix());
       }
     }
@@ -1104,6 +1113,9 @@ void CPlane::PreRender() {
 
       matrix.Attach(RwFrameGetMatrix(m_aCarNodes[PLANE_AILERON_R]), false);
       matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aCarNodes[PLANE_AILERON_R]);
+#endif
 
       vecDirn = pModelInfo->GetPosnOnVehicle(VEHICLE_HOOKUP_POSN);
       if (vecDirn.x == 0.0f && vecDirn.y == 0.0f && vecDirn.z == 0.0f)
@@ -1132,11 +1144,17 @@ void CPlane::PreRender() {
           matrix.SetTranslateOnly(posn);
         }
         matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+        RwFrameUpdateObjects(m_aCarNodes[PLANE_AILERON_R]);
+#endif
       }
 
       if (m_aCarNodes[PLANE_AILERON_L]) {
         matrix.Attach(RwFrameGetMatrix(m_aCarNodes[PLANE_AILERON_L]), false);
         matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+        RwFrameUpdateObjects(m_aCarNodes[PLANE_AILERON_L]);
+#endif
 
         vecDirn.x *= -1.0f;
 
@@ -1157,6 +1175,9 @@ void CPlane::PreRender() {
             matrix.SetTranslateOnly(posn);
           }
           matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+          RwFrameUpdateObjects(m_aCarNodes[PLANE_AILERON_L]);
+#endif
         }
       }
     }
@@ -1164,6 +1185,9 @@ void CPlane::PreRender() {
     if (m_aCarNodes[PLANE_ELEVATOR_R]) {
       matrix.Attach(RwFrameGetMatrix(m_aCarNodes[PLANE_ELEVATOR_R]), false);
       matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aCarNodes[PLANE_ELEVATOR_R]);
+#endif
 
       vecDirn = pModelInfo->GetPosnOnVehicle(VEHICLE_PEDARM_POSN);
       if (vecDirn.x == 0.0f && vecDirn.y == 0.0f && vecDirn.z == 0.0f)
@@ -1181,6 +1205,9 @@ void CPlane::PreRender() {
       if (m_aCarNodes[PLANE_ELEVATOR_L]) {
         matrix.Attach(RwFrameGetMatrix(m_aCarNodes[PLANE_ELEVATOR_L]), false);
         matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+        RwFrameUpdateObjects(m_aCarNodes[PLANE_ELEVATOR_L]);
+#endif
 
         fAngle = m_fPitchControl * (PLANE_ELEVATOR_ANGLE * PI / 180.0f);
 
@@ -1488,6 +1515,9 @@ void CPlane::PreRender() {
       matrix.GetUp().z = fRate * matrix.GetUp().z + (1.0f - fRate) * fAveWheelZ;
 
       matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aCarNodes[PLANE_MISC_A]);
+#endif
     }
   }
 
@@ -1687,6 +1717,9 @@ void CPlane::OpenDoor(CPed *pPed, int32 index, eDoors DoorID, float timeRatio,
     posn.y += Door[DoorID].m_fAngle - Door[DoorID].m_fPrevAngle;
     matrix.SetTranslate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aCarNodes[index]);
+#endif
   }
 }
 

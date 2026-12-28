@@ -1830,28 +1830,57 @@ static void MakeTexturePoolSpaceFor(size_t bytes) {
   const size_t minNeed = bytes > maxSize - GTASA_3DS_TEXTURE_POOL_RESERVE
                              ? maxSize
                              : bytes + GTASA_3DS_TEXTURE_POOL_RESERVE;
-  if (PortMemoryTexturePoolFree() >= minNeed)
-    return;
+  if (PortMemoryTexturePoolFree() < minNeed) {
+    PortTxdEvictScope evictScope;
+    while (PortMemoryTexturePoolFree() < minNeed) {
+      size_t beforeFree = PortMemoryTexturePoolFree();
+      if (!CStreaming::RemoveLeastUsedModel(STRFLAG_LOADSCENE))
+        return;
+      if (!gSkipNonTxdFallback && PortMemoryTexturePoolFree() <= beforeFree)
+        gSkipNonTxdFallback = true;
+    }
 
-  PortTxdEvictScope evictScope;
-  while (PortMemoryTexturePoolFree() < minNeed) {
-    size_t beforeFree = PortMemoryTexturePoolFree();
-    if (!CStreaming::RemoveLeastUsedModel(STRFLAG_LOADSCENE))
-      return;
-    if (!gSkipNonTxdFallback && PortMemoryTexturePoolFree() <= beforeFree)
-      gSkipNonTxdFallback = true;
+    const size_t hysteresisTarget =
+        PortStreamTexPoolHysteresisTarget(bytes, GTASA_3DS_TEXTURE_POOL_RESERVE);
+    gOnlyFreeTxdEvict = true;
+    gEvictCursorIndex = -1;
+    for (int extra = 0;
+         extra < 16 && PortMemoryTexturePoolFree() < hysteresisTarget;
+         extra++) {
+      if (gConvertDeadlineUs && !ConvertTimeLeft())
+        break;
+      if (!CStreaming::RemoveLeastUsedModel(STRFLAG_LOADSCENE))
+        break;
+    }
   }
 
-  const size_t hysteresisTarget =
-      PortStreamTexPoolHysteresisTarget(bytes, GTASA_3DS_TEXTURE_POOL_RESERVE);
-  gOnlyFreeTxdEvict = true;
-  gEvictCursorIndex = -1;
-  for (int extra = 0;
-       extra < 16 && PortMemoryTexturePoolFree() < hysteresisTarget; extra++) {
-    if (gConvertDeadlineUs && !ConvertTimeLeft())
-      break;
-    if (!CStreaming::RemoveLeastUsedModel(STRFLAG_LOADSCENE))
-      break;
+  // Enforce the app-heap soft ceiling even when the linear texture pool has room.
+  if (PortMemoryAppHeapPressureBytes(0u) > 0u) {
+    PortMemoryRefreshHeapOverhead();
+    if (PortMemoryAppHeapPressureBytes(0u) > 0u) {
+      const bool prevPreferNonTxd = gPreferNonTxdEvict;
+      const bool prevCursorActive = gEvictCursorActive;
+      const int32 prevCursorIndex = gEvictCursorIndex;
+      gPreferNonTxdEvict = true;
+      gEvictCursorActive = true;
+      gEvictCursorIndex = -1;
+      for (int evicted = 0; evicted < 8; evicted++) {
+        if (gConvertDeadlineUs && !ConvertTimeLeft())
+          break;
+        const size_t beforePressure = PortMemoryAppHeapPressureBytes(0u);
+        if (beforePressure == 0u)
+          break;
+        if (!CStreaming::RemoveLeastUsedModel(STRFLAG_LOADSCENE |
+                                              STRFLAG_DONTDELETE |
+                                              STRFLAG_MISSION_REQUIRED))
+          break;
+        if (PortMemoryAppHeapPressureBytes(0u) >= beforePressure)
+          break;
+      }
+      gPreferNonTxdEvict = prevPreferNonTxd;
+      gEvictCursorActive = prevCursorActive;
+      gEvictCursorIndex = prevCursorIndex;
+    }
   }
 }
 
@@ -1892,7 +1921,8 @@ static bool EvictLeastUsedModelForMemory(void *) {
 // frees.
 static bool EvictLeastUsedModelForHeap(void *) {
   gPreferNonTxdEvict = true;
-  bool evicted = CStreaming::RemoveLeastUsedModel(STRFLAG_LOADSCENE);
+  bool evicted = CStreaming::RemoveLeastUsedModel(
+      STRFLAG_LOADSCENE | STRFLAG_DONTDELETE | STRFLAG_MISSION_REQUIRED);
   gPreferNonTxdEvict = false;
   return evicted;
 }
@@ -1924,22 +1954,30 @@ static void MakeLinearSpaceFor(size_t bytes, size_t probeBytes) {
 // Check sbrk heap headroom periodically so mallinfo adds no per-frame cost.
 static void GuardHeapHeadroom() {
   static const unsigned int HEAP_GUARD_INTERVAL_FRAMES = 30u;
-  bool rescued = PortHeapGuardDue();
+  bool rescued = PortHeapGuardDue() || PortMemoryHeapPressureDue();
   if (++gHeapGuardFrames < HEAP_GUARD_INTERVAL_FRAMES && !rescued)
     return;
   gHeapGuardFrames = 0u;
 
   bool wasPaused = gHeapCapturePaused;
+  const bool prevCursorActive = gEvictCursorActive;
+  const int32 prevCursorIndex = gEvictCursorIndex;
+  gEvictCursorActive = true;
+  gEvictCursorIndex = -1;
   PortMemoryRecoverHeapHeadroom(&gHeapCapturePaused, EvictLeastUsedModelForHeap,
                                 ReleaseDeferredForMemory, NULL);
+  gEvictCursorActive = prevCursorActive;
+  gEvictCursorIndex = prevCursorIndex;
   PortMemoryReserveRefill(CStreaming::EvictUnusedFileForRescue,
                           ReleaseDeferredForMemory);
   if (gHeapCapturePaused != wasPaused) {
     PortGeoCacheSetCapturePaused(gHeapCapturePaused);
-    char detail[96];
-    snprintf(detail, sizeof(detail), "headroom geocache=%s unclaimed=%lu",
+    char detail[128];
+    snprintf(detail, sizeof(detail),
+             "headroom geocache=%s unclaimed=%lu used=%lu",
              gHeapCapturePaused ? "paused" : "resumed",
-             (unsigned long)PortMemoryHeapUnclaimed());
+             (unsigned long)PortMemoryHeapUnclaimed(),
+             (unsigned long)PortMemoryHeapUsed());
     PortDiagEvent("memory heap", detail);
   }
 }
@@ -4271,6 +4309,28 @@ void CStreaming::MakeSpaceFor(int32 bytes) {
     }
   }
 #ifdef PLATFORM_3DS
+  const size_t pendingBytes = bytes > 0 ? (size_t)bytes : 0u;
+  if (PortMemoryAppHeapPressureBytes(pendingBytes) > 0u) {
+    PortMemoryRefreshHeapOverhead();
+    if (PortMemoryAppHeapPressureBytes(pendingBytes) > 0u) {
+      const bool prevPreferNonTxd = gPreferNonTxdEvict;
+      gPreferNonTxdEvict = true;
+      for (int evicted = 0; evicted < 16; evicted++) {
+        if (gConvertDeadlineUs && !ConvertTimeLeft())
+          break;
+        const size_t beforePressure =
+            PortMemoryAppHeapPressureBytes(pendingBytes);
+        if (beforePressure == 0u)
+          break;
+        if (!RemoveLeastUsedModel(STRFLAG_LOADSCENE | STRFLAG_DONTDELETE |
+                                  STRFLAG_MISSION_REQUIRED))
+          break;
+        if (PortMemoryAppHeapPressureBytes(pendingBytes) >= beforePressure)
+          break;
+      }
+      gPreferNonTxdEvict = prevPreferNonTxd;
+    }
+  }
   gEvictCursorActive = prevCursorActive;
   gEvictCursorIndex = prevCursorIndex;
 #endif
@@ -4803,12 +4863,17 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags) {
 #ifdef PLATFORM_3DS
   if (gEvictCursorActive)
     gEvictCursorIndex = -1;
-  if (fallbackTxd != -1) {
+  if (gOnlyFreeTxdEvict || gOnlyUnusedEvict) {
+    if (fallbackTxd != -1) {
+      RemoveTxd(fallbackTxd);
+      return true;
+    }
+    return false;
+  }
+  if (!gPreferNonTxdEvict && fallbackTxd != -1) {
     RemoveTxd(fallbackTxd);
     return true;
   }
-  if (gOnlyFreeTxdEvict || gOnlyUnusedEvict)
-    return false;
   if (!gSkipNonTxdFallback && fallbackModel != -1) {
     RemoveModel(fallbackModel);
     return true;
@@ -4847,8 +4912,14 @@ bool CStreaming::RemoveLeastUsedModel(uint32 ignoreFlags) {
     return true;
 
 #ifdef PLATFORM_3DS
-  // Fall back to unreferenced non-TXD models only after entity, vehicle, and
-  // ped eviction exhausts.
+  // Fall back to unreferenced TXDs or models after entity, vehicle, and ped
+  // eviction exhausts.
+  if (fallbackTxd != -1 &&
+      ms_aInfoForModel[fallbackTxd + RESOURCE_ID_TXD].GetStatus() ==
+          STRINFO_LOADED) {
+    RemoveTxd(fallbackTxd);
+    return true;
+  }
   if (fallbackModel != -1 &&
       ms_aInfoForModel[fallbackModel].GetStatus() == STRINFO_LOADED) {
     RemoveModel(fallbackModel);

@@ -500,7 +500,7 @@ void HandOff()
 // Buffers an event line for the worker; urgent lines leave at once and are synced.
 void QueueEvent(const char *text, bool urgent = false)
 {
-    char line[384];
+    char line[512];
     size_t length = FormatLine(line, sizeof(line), text);
 #ifdef GTASA_3DS_TEST_HARNESS
     QueueMeasurement(text, line, length);
@@ -520,7 +520,7 @@ void QueueEvent(const char *text, bool urgent = false)
 // Writes and syncs an event line on the caller, after the lines queued before it.
 void WriteEvent(const char *text)
 {
-    char line[384];
+    char line[512];
     size_t length = FormatLine(line, sizeof(line), text);
 #ifdef GTASA_3DS_TEST_HARNESS
     QueueMeasurement(text, line, length);
@@ -574,7 +574,7 @@ bool SuppressFailure(const char *text)
 void PortDiagEvent(const char *event, const char *detail)
 {
     int savedError = errno;
-    char text[360];
+    char text[480];
     if (detail)
         snprintf(text, sizeof(text), "%s: %s", event, detail);
     else
@@ -620,7 +620,7 @@ void PortDiagFailure(const char *operation, const char *path, int error)
 void PortDiagEventNow(const char *event, const char *detail)
 {
     int savedError = errno;
-    char text[360];
+    char text[480];
     if (detail)
         snprintf(text, sizeof(text), "%s: %s", event, detail);
     else

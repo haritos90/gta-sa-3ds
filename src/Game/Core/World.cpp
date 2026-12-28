@@ -2049,7 +2049,7 @@ static inline void PortSyncRwIfChanged(CEntity *pEntity) {
     return;
   if (pEntity->m_pMat) {
     RwFrame *pFrame = (RwFrame *)rwObjectGetParent(pRw);
-    if (pFrame) {
+    if (pFrame && pFrame->child == nullptr) {
       const RwMatrix &rw = pFrame->modelling;
       const CMatrix &m = *pEntity->m_pMat;
       if (rw.pos.x == m.tx && rw.pos.y == m.ty && rw.pos.z == m.tz &&

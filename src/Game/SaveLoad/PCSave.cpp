@@ -87,11 +87,6 @@ static bool ReadSlotHeader(const char *pFileName,
   return ReadOk;
 }
 
-static void CopyMissionName(char *pDst, const char *pSrc) {
-  memcpy(pDst, pSrc, SAVE_MISSION_NAME_LENGTH * sizeof(GxtChar));
-  pDst[SAVE_MISSION_NAME_LENGTH] = 0;
-}
-
 static void PackSaveTime(unsigned short Out[PORT_SAVE_SLOT_SAVE_TIME_WORDS],
                          const SYSTEMTIME &SaveTime) {
   memcpy(Out, &SaveTime, sizeof(SaveTime));
@@ -369,7 +364,8 @@ void C_PcSave::PopulateSlotInfo() {
       }
 
       CSaveSlotInfo *pSave = CGenericGameStorage::AddSaveToList(SlotIndex);
-      CopyMissionName(pSave->Name, (char *)slotData.m_MissionName);
+      CGenericGameStorage::SaveMissionNameText((char *)slotData.m_MissionName,
+                                               pSave->Name, sizeof(pSave->Name));
       pSave->SaveTime = slotData.m_SaveTime;
       if (headerRead && statOk) {
         unsigned short saveTimeWords[PORT_SAVE_SLOT_SAVE_TIME_WORDS];
@@ -525,7 +521,8 @@ void C_PcSave::CheckSlot(CSaveSlotInfo *pSave) {
   if (!headerRead) {
     CSimpleVariablesSaveStructure slotData;
     if (ReadSlotHeader(FileToOpen, &slotData)) {
-      CopyMissionName(pSave->Name, (char *)slotData.m_MissionName);
+      CGenericGameStorage::SaveMissionNameText((char *)slotData.m_MissionName,
+                                               pSave->Name, sizeof(pSave->Name));
       pSave->SaveTime = slotData.m_SaveTime;
       headerRead = true;
       if (statOk) {

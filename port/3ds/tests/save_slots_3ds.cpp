@@ -93,9 +93,12 @@ Fault fault;
 std::string openName;
 int openedToRead;
 int statCalls;
+bool useMissionKeyName;
 int textLanguage;
 bool failEntryExitLoad;
 bool failRadioLoad;
+bool cameraFading;
+bool mutateStatsOnSave;
 
 bool heapFull;
 bool reserveHeld = true;
@@ -210,6 +213,7 @@ void CCam::Init() {}
 CCamera::CCamera() {}
 CCamera::~CCamera() {}
 CCamera TheCamera;
+Bool8 CCamera::GetFading() { return cameraFading; }
 void CCamera::Fade(float, Int16 OutOrIn)
 {
     if (OutOrIn == CCamera::FADE_IN)
@@ -301,7 +305,10 @@ void CGenericGameStorage::SortSaveList()
 void CSimpleVariablesSaveStructure::Construct()
 {
     memset(this, 0, sizeof(*this));
-    snprintf(m_MissionName, SAVE_MISSION_NAME_LENGTH, "Game %d", gameNumber);
+    if (useMissionKeyName)
+        CGenericGameStorage::MakeSaveMissionName((char *)m_MissionName, "ITBEG");
+    else
+        snprintf(m_MissionName, SAVE_MISSION_NAME_LENGTH, "Game %d", gameNumber);
     m_SaveTime.wYear = 2026;
     m_SaveTime.wMonth = 12;
     m_SaveTime.wDay = (WORD)gameNumber;
@@ -334,7 +341,19 @@ EMPTY_BLOCK(CTheZones)
 EMPTY_BLOCK(CGangs)
 EMPTY_BLOCK(CTheCarGenerators)
 EMPTY_BLOCK(CPlayerInfo)
-EMPTY_BLOCK(CStats)
+Int32 CStats::StatTypesInt[MAX_INT_STATS];
+Int32 CStats::FavoriteRadioStationList[14];
+bool CStats::Save()
+{
+    if (mutateStatsOnSave) {
+        StatTypesInt[TOTAL_LEGITIMATE_KILLS - FIRST_INT_STAT] +=
+            StatTypesInt[KILLS_SINCE_LAST_CHECKPOINT - FIRST_INT_STAT];
+        StatTypesInt[KILLS_SINCE_LAST_CHECKPOINT - FIRST_INT_STAT] = 0;
+        FavoriteRadioStationList[0] = 777;
+    }
+    return true;
+}
+bool CStats::Load() { return true; }
 EMPTY_BLOCK(CSetPieces)
 EMPTY_BLOCK(CStreaming)
 EMPTY_BLOCK(CPedType)
@@ -397,12 +416,23 @@ char *CText::Get(const char *key)
             snprintf(text, sizeof(text), "MOIS12");
         else if (strcmp(key, "FEC_SLC") == 0)
             snprintf(text, sizeof(text), "ENDOMMAGE");
+        else if (strcmp(key, "ITBEG") == 0)
+            snprintf(text, sizeof(text), "Au debut");
         else
             snprintf(text, sizeof(text), "FR_%s", key);
     }
     else
     {
-        snprintf(text, sizeof(text), "%s", key);
+        if (strcmp(key, "ITBEG") == 0)
+            snprintf(text, sizeof(text), "In the Beginning");
+        else if (strcmp(key, "LATIN1") == 0)
+            snprintf(text, sizeof(text), "Caf\x96");
+        else if (strcmp(key, "LATBIG") == 0)
+            snprintf(text, sizeof(text), "Misi\x96n numero uno alpha beta");
+        else if (strcmp(key, "UTF8BIG") == 0)
+            snprintf(text, sizeof(text), "A\xC3\xA9" "012345678901234567890");
+        else
+            snprintf(text, sizeof(text), "%s", key);
     }
     return text;
 }
@@ -952,6 +982,19 @@ void CheckLanguageRefresh()
     CHECK(Lists(0, "Game 1") && Lists(1, "ENDOMMAGE 2") && Lists(2, "Game 3"));
     CHECK(strcmp(GetSavedGameDateAndTime(0), "01 MOIS12 2026 00:00:00") == 0);
     textLanguage = 0;
+
+    // Key-tagged saves resolve their mission title in the active language.
+    Clear();
+    useMissionKeyName = true;
+    CHECK(Save(0, 1));
+    useMissionKeyName = false;
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(Lists(0, "In the Beginning"));
+    textLanguage = 1;
+    PcSaveHelper.InvalidateSlotCache();
+    PcSaveHelper.RetryUnreadSlots();
+    CHECK(Lists(0, "Au debut"));
+    textLanguage = 0;
 }
 
 void CheckReportErrorBlocks()
@@ -1016,9 +1059,46 @@ void CheckMissionRetrySnapshotRoundTrip()
     memcpy(meta.starterThreadName, "smoke1\0\0", 8);
     meta.flags = 0u;
 
+    // Seed live stats to verify retry capture restores mutations on success and failure.
+    CStats::StatTypesInt[KILLS_SINCE_LAST_CHECKPOINT - FIRST_INT_STAT] = 7;
+    CStats::StatTypesInt[TOTAL_LEGITIMATE_KILLS - FIRST_INT_STAT] = 42;
+    CStats::FavoriteRadioStationList[0] = 123;
+    mutateStatsOnSave = true;
+
     CHECK(CGenericGameStorage::SaveMissionRetrySnapshot(meta));
+    CHECK(CStats::StatTypesInt[KILLS_SINCE_LAST_CHECKPOINT - FIRST_INT_STAT] == 7);
+    CHECK(CStats::StatTypesInt[TOTAL_LEGITIMATE_KILLS - FIRST_INT_STAT] == 42);
+    CHECK(CStats::FavoriteRadioStationList[0] == 123);
     CHECK(beforeSaveCalls == beforeSaveAfterManual);
     CHECK(ReadWhole(SlotPath(0)) == manualBefore);
+    {
+        char retryPathCheck[260];
+        CHECK(PortMissionRetryBuildPath(retryPathCheck, sizeof(retryPathCheck)));
+        FILE *f = fopen(retryPathCheck, "rb");
+        CHECK(f != NULL);
+        if (f) {
+            CHECK(fseek(f, (long)(sizeof(PortMissionRetryHeader) + 180000u), SEEK_SET) == 0);
+            unsigned char pad[256];
+            CHECK(fread(pad, 1, sizeof(pad), f) == sizeof(pad));
+            bool allZero = true;
+            for (size_t i = 0; i < sizeof(pad); i++) {
+                if (pad[i] != 0)
+                    allZero = false;
+            }
+            CHECK(allZero);
+            fclose(f);
+        }
+    }
+
+    // Failed retry capture still restores live kill and favorite radio stats.
+    SetFault(OPERATION_WRITE, "retry.bin.tmp", 0, 1);
+    CHECK(!CGenericGameStorage::SaveMissionRetrySnapshot(meta));
+    fault.operation = OPERATION_NONE;
+    CHECK(CStats::StatTypesInt[KILLS_SINCE_LAST_CHECKPOINT - FIRST_INT_STAT] == 7);
+    CHECK(CStats::StatTypesInt[TOTAL_LEGITIMATE_KILLS - FIRST_INT_STAT] == 42);
+    CHECK(CStats::FavoriteRadioStationList[0] == 123);
+    mutateStatsOnSave = false;
+
     PortMissionRetryOnCaptureSuccess(meta.missionId);
     CHECK(PortMissionRetryAvailable());
 
@@ -1033,7 +1113,8 @@ void CheckMissionRetrySnapshotRoundTrip()
     starter.ActivateTime = 99999u;
     CTheScripts::pActiveScripts = &starter;
 
-    // Arm and execute GenericLoad from retry.bin.
+    // Arm and execute GenericLoad from retry.bin when camera is already fading.
+    cameraFading = true;
     CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
     loadedNumber = 0;
     bool wrongVersion = false;
@@ -1044,10 +1125,18 @@ void CheckMissionRetrySnapshotRoundTrip()
     CHECK(starter.ActivateTime == 0u);
     CHECK(PortMissionRetryIsReplaying());
     CHECK(!JustLoadedDontFadeInYet && !StillToFadeOut);
-    CHECK(fadeInCalls == 1);
+    CHECK(fadeInCalls == 0);
     CHECK(followPlayerCalls == 1);
     CHECK(PortMissionRetryConsumeReplayLaunch(meta.missionId));
     CHECK(!PortMissionRetryIsReplaying());
+
+    // Unfaded retry load forces an immediate fade-in.
+    cameraFading = false;
+    CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
+    CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(fadeInCalls == 1);
+    CHECK(followPlayerCalls == 2);
+    CHECK(PortMissionRetryConsumeReplayLaunch(meta.missionId));
 
     // Corrupting retry.bin makes GenericLoad reject cleanly and clear snapshot.
     char retryPath[260];
@@ -1069,6 +1158,37 @@ void CheckMissionRetrySnapshotRoundTrip()
     CHECK(!Exists(retryPath));
     CHECK(ReadWhole(SlotPath(0)) == manualBefore);
     PortMissionRetryClearSnapshot();
+}
+
+void CheckSaveMissionNameTextUtf8()
+{
+    textLanguage = 0;
+    foreign_table[0xE9 - 0x80] = 0x96;
+
+    char raw[SAVE_MISSION_NAME_SIZE];
+    char out[SAVE_FILE_NAME_LENGTH];
+
+    // Legacy 1-byte Latin-1 text under a key-tagged save name converts to UTF-8.
+    CGenericGameStorage::MakeSaveMissionName(raw, "LATIN1");
+    CGenericGameStorage::SaveMissionNameText(raw, out, (int32)sizeof(out));
+    CHECK(strcmp(out, "Caf\xC3\xA9") == 0);
+
+    // Long legacy Latin-1 key text converts to UTF-8 and truncates at 18 chars plus "...".
+    CGenericGameStorage::MakeSaveMissionName(raw, "LATBIG");
+    CGenericGameStorage::SaveMissionNameText(raw, out, (int32)sizeof(out));
+    CHECK(strcmp(out, "Misi\xC3\xA9n numero uno ...") == 0);
+
+    // Valid UTF-8 text truncates cleanly on codepoint boundaries within tight buffers.
+    CGenericGameStorage::MakeSaveMissionName(raw, "UTF8BIG");
+    CGenericGameStorage::SaveMissionNameText(raw, out, (int32)sizeof(out));
+    CHECK(strcmp(out, "A\xC3\xA9" "0123456789012345...") == 0);
+
+    char tight[6];
+    memset(tight, 0x5A, sizeof(tight));
+    CGenericGameStorage::SaveMissionNameText(raw, tight, (int32)sizeof(tight));
+    CHECK(strcmp(tight, "A...") == 0);
+
+    foreign_table[0xE9 - 0x80] = 0;
 }
 
 }  // namespace
@@ -1103,6 +1223,7 @@ int main()
     CheckReportErrorBlocks();
     CheckBackupIsPutBack();
     CheckMissionRetrySnapshotRoundTrip();
+    CheckSaveMissionNameTextUtf8();
 
     Clear();
     CHECK(rmdir(userDirectory) == 0);

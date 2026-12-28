@@ -690,9 +690,21 @@ int32 CVisibilityPlugins::CalculateFadingAtomicAlpha(CBaseModelInfo *pModelInfo,
                                                      CEntity *pEntity,
                                                      float dist) {
   float fadeDist = 20.0f;
+#ifdef PLATFORM_3DS
+  const bool isTopLevelBigLod =
+      !pEntity->GetLod() && pEntity->m_nFlags.bIsBIGBuilding;
+  const float rawLodDist =
+      isTopLevelBigLod ? pModelInfo->GetLodDistanceUnscaled() *
+                             CRenderer::GetBigLodDistMultiplier()
+                       : pModelInfo->GetLodDistance();
+  float lodDist = CMaths::Min(rawLodDist,
+                              CRenderer::ms_fFarClipPlane +
+                                  pModelInfo->GetColModel().GetBoundRadius());
+#else
   float lodDist = CMaths::Min(pModelInfo->GetLodDistance(),
                               CRenderer::ms_fFarClipPlane +
                                   pModelInfo->GetColModel().GetBoundRadius());
+#endif
   float ratio; // at function level, as libGTASA's DWARF (852; no row: no
                // initialiser)
 

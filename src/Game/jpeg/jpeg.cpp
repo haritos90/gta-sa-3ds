@@ -18,6 +18,7 @@
 #include "diag_hooks_3ds.h"
 #include <errno.h>
 #include <setjmp.h>
+#include <stdlib.h>
 #include <windows.h>
 #endif
 
@@ -26,11 +27,14 @@
 unsigned int g_tmp_buffer_offset;
 unsigned int g_tmp_buffer_size;
 char **g_tmp_buffer;
+#ifndef PLATFORM_3DS
 static unsigned char jpegBuffer[JPEG_BUFFER_SIZE];
+#endif
 static s_native gFileId;
 #ifdef PLATFORM_3DS
 static bool g_jpegWriteFailed;
 static int g_jpegWriteErrno;
+static unsigned char *g_jpegBuffer;
 
 struct PortJpegErrorMgr {
   jpeg_error_mgr pub;
@@ -52,14 +56,28 @@ void InitSource(j_decompress_ptr cinfo) {}
 void TermSource(j_decompress_ptr cinfo) {}
 
 void BufferInitDestination(j_compress_ptr cinfo) {
+#ifdef PLATFORM_3DS
+  cinfo->dest->next_output_byte = g_jpegBuffer;
+  cinfo->dest->free_in_buffer = JPEG_BUFFER_SIZE;
+#else
   cinfo->dest->next_output_byte = jpegBuffer;
   cinfo->dest->free_in_buffer = sizeof(jpegBuffer);
+#endif
 }
 
 // The buffer destination appends each full jpegBuffer to *g_tmp_buffer; once
 // the caller's buffer would overflow, the data is dropped (the JPEG comes out
 // truncated) rather than failing
 boolean BufferEmptyOutputBuffer(j_compress_ptr cinfo) {
+#ifdef PLATFORM_3DS
+  if (g_tmp_buffer_offset + JPEG_BUFFER_SIZE < g_tmp_buffer_size) {
+    memcpy(*g_tmp_buffer + g_tmp_buffer_offset, g_jpegBuffer, JPEG_BUFFER_SIZE);
+    g_tmp_buffer_offset += JPEG_BUFFER_SIZE;
+  }
+
+  cinfo->dest->next_output_byte = g_jpegBuffer;
+  cinfo->dest->free_in_buffer = JPEG_BUFFER_SIZE;
+#else
   if (g_tmp_buffer_offset + sizeof(jpegBuffer) < g_tmp_buffer_size) {
     memcpy(*g_tmp_buffer + g_tmp_buffer_offset, jpegBuffer, sizeof(jpegBuffer));
     g_tmp_buffer_offset += sizeof(jpegBuffer);
@@ -67,10 +85,19 @@ boolean BufferEmptyOutputBuffer(j_compress_ptr cinfo) {
 
   cinfo->dest->next_output_byte = jpegBuffer;
   cinfo->dest->free_in_buffer = sizeof(jpegBuffer);
+#endif
   return TRUE;
 }
 
 void BufferTermDestination(j_compress_ptr cinfo) {
+#ifdef PLATFORM_3DS
+  int32 size = (int32)(cinfo->dest->next_output_byte - g_jpegBuffer);
+
+  if (g_tmp_buffer_offset + size < g_tmp_buffer_size) {
+    memcpy(*g_tmp_buffer + g_tmp_buffer_offset, g_jpegBuffer, size);
+    g_tmp_buffer_offset += JPEG_BUFFER_SIZE;
+  }
+#else
   int32 size = (int32)(cinfo->dest->next_output_byte - jpegBuffer);
 
   if (g_tmp_buffer_offset + size < g_tmp_buffer_size) {
@@ -80,9 +107,19 @@ void BufferTermDestination(j_compress_ptr cinfo) {
     // sizeof(jpegBuffer)
     g_tmp_buffer_offset += sizeof(jpegBuffer);
   }
+#endif
 }
 
 boolean BufferFillInputBuffer(j_decompress_ptr cinfo) {
+#ifdef PLATFORM_3DS
+  memcpy(g_jpegBuffer, FrontEndMenuManager.gallery_image_buffer + gBufferId,
+         JPEG_BUFFER_SIZE);
+
+  cinfo->src->next_input_byte = g_jpegBuffer;
+  cinfo->src->bytes_in_buffer = JPEG_BUFFER_SIZE;
+
+  gBufferId += JPEG_BUFFER_SIZE;
+#else
 
   memcpy(jpegBuffer, FrontEndMenuManager.gallery_image_buffer + gBufferId,
          sizeof(jpegBuffer));
@@ -91,6 +128,7 @@ boolean BufferFillInputBuffer(j_decompress_ptr cinfo) {
   cinfo->src->bytes_in_buffer = sizeof(jpegBuffer);
 
   gBufferId += sizeof(jpegBuffer);
+#endif
 
   return TRUE;
 }
@@ -98,6 +136,17 @@ boolean BufferFillInputBuffer(j_decompress_ptr cinfo) {
 void BufferSkipInputData(j_decompress_ptr cinfo, long int numBytes) {}
 
 boolean HDFillInputBuffer(j_decompress_ptr cinfo) {
+#ifdef PLATFORM_3DS
+  if (!g_jpegBuffer)
+    return FALSE;
+  int32 bytes = CFileMgr::Read(gFileId, (char *)g_jpegBuffer, JPEG_BUFFER_SIZE);
+
+  if (bytes <= 0)
+    return FALSE;
+
+  cinfo->src->next_input_byte = g_jpegBuffer;
+  cinfo->src->bytes_in_buffer = bytes;
+#else
   int32 bytes = CFileMgr::Read(gFileId, (char *)jpegBuffer, sizeof(jpegBuffer));
 
   if (bytes <= 0)
@@ -105,6 +154,7 @@ boolean HDFillInputBuffer(j_decompress_ptr cinfo) {
 
   cinfo->src->next_input_byte = jpegBuffer;
   cinfo->src->bytes_in_buffer = bytes;
+#endif
   return TRUE;
 }
 
@@ -116,9 +166,12 @@ void InitDestination(j_compress_ptr cinfo) {
 #ifdef PLATFORM_3DS
   g_jpegWriteFailed = false;
   g_jpegWriteErrno = 0;
-#endif
+  cinfo->dest->next_output_byte = g_jpegBuffer;
+  cinfo->dest->free_in_buffer = JPEG_BUFFER_SIZE;
+#else
   cinfo->dest->next_output_byte = jpegBuffer;
   cinfo->dest->free_in_buffer = sizeof(jpegBuffer);
+#endif
 }
 
 boolean HDEmptyOutputBuffer(j_compress_ptr cinfo) {
@@ -126,35 +179,40 @@ boolean HDEmptyOutputBuffer(j_compress_ptr cinfo) {
   if (!g_jpegWriteFailed) {
     errno = 0;
     int32 written =
-        CFileMgr::Write(gFileId, (char *)jpegBuffer, sizeof(jpegBuffer));
-    if (written != (int32)sizeof(jpegBuffer) ||
+        CFileMgr::Write(gFileId, (char *)g_jpegBuffer, JPEG_BUFFER_SIZE);
+    if (written != (int32)JPEG_BUFFER_SIZE ||
         CFileMgr::GetErrorReadWrite(gFileId)) {
       g_jpegWriteFailed = true;
       g_jpegWriteErrno = errno;
     }
   }
+
+  cinfo->dest->next_output_byte = g_jpegBuffer;
+  cinfo->dest->free_in_buffer = JPEG_BUFFER_SIZE;
 #else
   CFileMgr::Write(gFileId, (char *)jpegBuffer, sizeof(jpegBuffer));
-#endif
 
   cinfo->dest->next_output_byte = jpegBuffer;
   cinfo->dest->free_in_buffer = sizeof(jpegBuffer);
+#endif
   return TRUE;
 }
 
 void HDTermDestination(j_compress_ptr cinfo) {
-  int32 size = (int32)(cinfo->dest->next_output_byte - jpegBuffer);
-
 #ifdef PLATFORM_3DS
+  int32 size = (int32)(cinfo->dest->next_output_byte - g_jpegBuffer);
+
   if (size > 0 && !g_jpegWriteFailed) {
     errno = 0;
-    int32 written = CFileMgr::Write(gFileId, (char *)jpegBuffer, size);
+    int32 written = CFileMgr::Write(gFileId, (char *)g_jpegBuffer, size);
     if (written != size || CFileMgr::GetErrorReadWrite(gFileId)) {
       g_jpegWriteFailed = true;
       g_jpegWriteErrno = errno;
     }
   }
 #else
+  int32 size = (int32)(cinfo->dest->next_output_byte - jpegBuffer);
+
   if (size > 0)
     CFileMgr::Write(gFileId, (char *)jpegBuffer, size);
 #endif
@@ -273,6 +331,13 @@ bool8 JPegDecompressToRaster(RwRaster *pRaster, jpeg_source_mgr &src_mgr) {
 
 void JPegCompressScreenToBuffer(RwCamera *pCamera, char **buffer,
                                 unsigned int *size) {
+#ifdef PLATFORM_3DS
+  g_jpegBuffer = (unsigned char *)malloc(JPEG_BUFFER_SIZE);
+  if (!g_jpegBuffer) {
+    *size = 0;
+    return;
+  }
+#endif
   g_tmp_buffer = buffer;
   g_tmp_buffer_size = *size;
   g_tmp_buffer_offset = 0;
@@ -285,6 +350,10 @@ void JPegCompressScreenToBuffer(RwCamera *pCamera, char **buffer,
 
   JPegCompressScreen(pCamera, dest_mgr);
 
+#ifdef PLATFORM_3DS
+  free(g_jpegBuffer);
+  g_jpegBuffer = nullptr;
+#endif
   *size = g_tmp_buffer_offset;
 }
 
@@ -299,8 +368,16 @@ bool8 JPegDecompressToVramFromBuffer(RwRaster *pRaster, char **buffer) {
 
   gBufferId = 0;
 
+#ifdef PLATFORM_3DS
+  g_jpegBuffer = (unsigned char *)malloc(JPEG_BUFFER_SIZE);
+  if (!g_jpegBuffer)
+    return false;
+  memcpy(g_jpegBuffer, FrontEndMenuManager.gallery_image_buffer,
+         JPEG_BUFFER_SIZE);
+#else
   memcpy(jpegBuffer, FrontEndMenuManager.gallery_image_buffer,
          sizeof(jpegBuffer));
+#endif
 
   src_mgr.init_source = InitSource;
   src_mgr.fill_input_buffer = BufferFillInputBuffer;
@@ -308,9 +385,18 @@ bool8 JPegDecompressToVramFromBuffer(RwRaster *pRaster, char **buffer) {
   src_mgr.resync_to_restart = jpeg_resync_to_restart;
   src_mgr.term_source = TermSource;
 
+#ifdef PLATFORM_3DS
+  src_mgr.next_input_byte = g_jpegBuffer;
+#else
   src_mgr.next_input_byte = jpegBuffer;
+#endif
 
   JPegDecompressToRaster(pRaster, src_mgr);
+
+#ifdef PLATFORM_3DS
+  free(g_jpegBuffer);
+  g_jpegBuffer = nullptr;
+#endif
 
   return true;
 }
@@ -338,10 +424,19 @@ void JPegCompressScreenToFile(RwCamera *pCamera, const char *pFilename) {
     return;
   }
 
+  g_jpegBuffer = (unsigned char *)malloc(JPEG_BUFFER_SIZE);
+  if (!g_jpegBuffer) {
+    PortDiagEvent("photo save failed", "out of memory");
+    RwImageDestroy(pImage);
+    return;
+  }
+
   errno = 0;
   gFileId = CFileMgr::OpenFile(tmpPath, "wb");
   if (gFileId <= 0) {
     PortDiagFailure("photo save open", tmpPath, errno);
+    free(g_jpegBuffer);
+    g_jpegBuffer = nullptr;
     RwImageDestroy(pImage);
     return;
   }
@@ -369,6 +464,8 @@ void JPegCompressScreenToFile(RwCamera *pCamera, const char *pFilename) {
       snprintf(detail, sizeof(detail), "code %d", jerr.pub.msg_code);
     PortDiagEvent("photo save jpeg error", detail);
     jpeg_destroy_compress(&cinfo);
+    free(g_jpegBuffer);
+    g_jpegBuffer = nullptr;
     RwImageDestroy(pImage);
     CFileMgr::CloseFile(gFileId);
     gFileId = 0;
@@ -405,6 +502,8 @@ void JPegCompressScreenToFile(RwCamera *pCamera, const char *pFilename) {
   if (completed)
     jpeg_finish_compress(&cinfo);
   jpeg_destroy_compress(&cinfo);
+  free(g_jpegBuffer);
+  g_jpegBuffer = nullptr;
   RwImageDestroy(pImage);
 
   errno = 0;

@@ -1,0 +1,126 @@
+# Test input script: Pause Map, Save/Load mission names, Graphics UX presets/cancel, and Stereo/800x240 lock.
+# Writes a fresh slot 1 save first so Load Game lists a real GXTKEY save (and prepares save-load.input),
+# snaps full-screen Pause Map, inspects Save/Load resolved titles, exercises PC/PS2 Graphics presets and
+# Cancel Changes, verifies 800x240 locks out cleanly to 400x240 when Stereo 3D is enabled, and snaps Language.
+0      name pcui
+5      endmission
+10     fpslimit 30
+20     traffic 1
+30     wanted clean
+40     health 100
+50     time 12:00
+60     weather 1
+# Write a real save in slot 1 so Load Game displays resolved GXT mission names.
+200    savegame 1
+1400   START
+1550   -
+# Part 1: Pause -> Map (full-screen top map + bottom legend).
+2700   DDOWN
+2850   -
+3200   DDOWN
+3350   -
+3700   A
+3850   -
+5600   shot ui.map
+5800   snap ui.map
+6200   Y
+6350   -
+# Part 2: Pause -> Game -> Load Game (verify resolved GXT mission titles, never raw keys).
+7100   DUP
+7250   -
+7600   A
+7750   -
+8400   DDOWN
+8550   -
+8900   A
+9050   -
+10200  probe savenames loadgame
+10400  shot ui.loadgame
+11000  B
+11150  -
+11700  B
+11850  -
+# Part 3: Pause -> Options -> Graphics (PC/PS2 preset toggle + Cancel Changes rollback).
+12500  DDOWN
+12650  -
+13000  DDOWN
+13150  -
+13500  DDOWN
+13650  -
+14000  DDOWN
+14150  -
+14500  A
+14650  -
+15400  DDOWN
+15550  -
+15900  DDOWN
+16050  -
+16400  DDOWN
+16550  -
+16900  A
+17050  -
+17900  probe gfx gfx.enter
+18100  shot ui.gfx.pc
+18700  DRIGHT
+18850  -
+19600  probe gfx gfx.ps2
+19800  shot ui.gfx.ps2
+# Cancel Changes (2nd from bottom on Graphics page) restores PC preset and returns to Options.
+20400  DUP
+20550  -
+20900  DUP
+21050  -
+21400  A
+21550  -
+22400  probe gfx gfx.cancel
+# Part 4: Re-enter Graphics -> Graphics Options -> 800x240 -> Stereo 3D ON -> verify 800x240 lockout.
+# SCR_DISPLAY_ADVANCED row 1 = SCR_3DS_PERF; SCR_3DS_PERF row 0 = Stereo 3D, row 1 = Top Screen Resolution.
+22900  A
+23050  -
+23700  DDOWN
+23850  -
+24200  A
+24350  -
+25000  DDOWN
+25150  -
+25500  DRIGHT
+25650  -
+26600  probe gfx gfx.wide800
+26800  shot ui.perf.800
+27400  DUP
+27550  -
+27900  DRIGHT
+28050  -
+29200  probe gfx gfx.stereo3d
+29400  shot ui.perf.s3d
+# Try toggling Top Screen Resolution while Stereo 3D is active (must stay locked at 400x240).
+30000  DDOWN
+30150  -
+30500  DRIGHT
+30650  -
+31400  probe gfx gfx.locked
+31600  shot ui.perf.lock
+# Return to Graphics (row 1) and wrap 3x DUP -> row 9 (Cancel Changes) to restore 400x240 mono defaults.
+32200  B
+32350  -
+33000  DUP
+33150  -
+33500  DUP
+33650  -
+34000  DUP
+34150  -
+34500  A
+34650  -
+35600  probe gfx gfx.restored
+# Part 5: Options -> Language (standard game languages only) snapshot.
+36100  DDOWN
+36250  -
+36600  A
+36750  -
+37600  shot ui.lang
+38200  B
+38350  -
+39000  pause 0
+39800  snap done
+40000  probe mem done
+40400  quit

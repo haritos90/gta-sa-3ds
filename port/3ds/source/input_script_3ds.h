@@ -412,6 +412,28 @@ enum Port3dsScriptCommand
     // rhythmscore MIN: require that a played rhythm challenge scored at least MIN (1..1000000):
     // - closes any open rhythm tally first, then logs a script error if no cues ran or score is below MIN
     PORT3DS_SCRIPT_RHYTHM_SCORE,
+    // parked MODEL X,Y[,Z] H: spawn an unlocked parked vehicle and stand the player beside its door.
+    PORT3DS_SCRIPT_PARKED,
+    // probe KIND [LABEL]: log a targeted runtime state check for automated verification.
+    PORT3DS_SCRIPT_PROBE,
+};
+
+// Probe subcommands accepted by the probe script command.
+enum Port3dsProbeKind
+{
+    PORT3DS_PROBE_DOOR = 0,
+    PORT3DS_PROBE_HELI_DOOR,
+    PORT3DS_PROBE_PROMPT,
+    PORT3DS_PROBE_WHEEL_START,
+    PORT3DS_PROBE_WHEEL,
+    PORT3DS_PROBE_ADRENALINE,
+    PORT3DS_PROBE_CHEATS,
+    PORT3DS_PROBE_GFX,
+    PORT3DS_PROBE_SAVENAMES,
+    PORT3DS_PROBE_MEM,
+    PORT3DS_PROBE_RETRY,
+    PORT3DS_PROBE_RETRY_TAP,
+    PORT3DS_PROBE_COUNT,
 };
 
 // Cue types of the beat window that name a stick direction:
@@ -552,6 +574,8 @@ struct Port3dsScriptStep
     // body: FAT, MUSCLE
     // vehicle and train: X, Y, H, SPEED, Z or PORT3DS_SCRIPT_NO_HEIGHT, model or kind as label
     // vehicle: EXTRA or PORT3DS_SCRIPT_ANY_EXTRA last
+    // parked: X, Y, H, 0, Z or PORT3DS_SCRIPT_NO_HEIGHT, model as label
+    // probe: Port3dsProbeKind in args[0], report label as label
     // cutscene: AREA
     // hud: shown, 1 for texts hidden or 2 for all
     // rhythm: on, MISS, dpad

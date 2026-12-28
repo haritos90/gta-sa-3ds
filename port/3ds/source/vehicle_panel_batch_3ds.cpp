@@ -153,6 +153,8 @@ struct ClumpBindingCacheEntry {
     RwLLLink *firstLink;
     RwLLLink *secondLink;
     RwLLLink *lastLink;
+    RwUInt32 atomicCount;
+    RwUInt32 atomicHash;
     PanelBatch *batch;
     RpAtomic *chassisAtomic;
     RwUInt16 chassisSerial;
@@ -194,14 +196,37 @@ void InvalidateClumpBindingCacheForBatch(const PanelBatch *batch)
     }
 }
 
+void ComputeClumpAtomicSignature(RpClump *clump, RwLLLink **outFirst, RwLLLink **outSecond, RwLLLink **outLast,
+                                 RwUInt32 *outCount, RwUInt32 *outHash)
+{
+    RwLLLink *endLink = rwLinkListGetTerminator(&clump->atomicList);
+    RwLLLink *firstLink = rwLinkListGetFirstLLLink(&clump->atomicList);
+    RwLLLink *lastLink = rwLinkListGetLastLLLink(&clump->atomicList);
+    RwLLLink *secondLink = (firstLink != endLink) ? rwLLLinkGetNext(firstLink) : endLink;
+    RwUInt32 count = 0u;
+    RwUInt32 hash = 2166136261u;
+    for (RwLLLink *cur = firstLink; cur != endLink; cur = rwLLLinkGetNext(cur)) {
+        const uintptr_t p = (uintptr_t)cur;
+        hash = (hash ^ (RwUInt32)((p >> 3) ^ (p >> 19))) * 16777619u;
+        count++;
+    }
+    *outFirst = firstLink;
+    *outSecond = secondLink;
+    *outLast = lastLink;
+    *outCount = count;
+    *outHash = hash;
+}
+
 ClumpBindingCacheEntry *FindClumpBindingCacheFast(RpClump *clump, RwFrame *clumpFrame, RwLLLink *firstLink,
-                                                  RwLLLink *secondLink, RwLLLink *lastLink)
+                                                  RwLLLink *secondLink, RwLLLink *lastLink, RwUInt32 atomicCount,
+                                                  RwUInt32 atomicHash)
 {
     const int base = ClumpBindingCacheBase(clump);
     for (int w = 0; w < CLUMP_BINDING_CACHE_WAYS; w++) {
         ClumpBindingCacheEntry &e = clumpBindingCache[base + w];
         if (e.clump == clump && e.batch != NULL && e.clumpFrame == clumpFrame && e.firstLink == firstLink &&
-            e.secondLink == secondLink && e.lastLink == lastLink && !e.hasExtraDamaged) {
+            e.secondLink == secondLink && e.lastLink == lastLink && e.atomicCount == atomicCount &&
+            e.atomicHash == atomicHash && !e.hasExtraDamaged) {
             return &e;
         }
     }
@@ -209,10 +234,10 @@ ClumpBindingCacheEntry *FindClumpBindingCacheFast(RpClump *clump, RwFrame *clump
 }
 
 void StoreClumpBindingCache(RpClump *clump, RwFrame *clumpFrame, RwLLLink *firstLink, RwLLLink *secondLink,
-                            RwLLLink *lastLink, PanelBatch *batch, RpAtomic *chassisAtomic, RwUInt16 chassisSerial,
-                            RwUInt32 clumpPanelMask, RpAtomic *const *panelAtomics, RwUInt16 numPanels,
-                            RpAtomic *const *damagedAtomics, const RwUInt32 *damagedBits, RwUInt8 numDamaged,
-                            bool hasExtraDamaged)
+                            RwLLLink *lastLink, RwUInt32 atomicCount, RwUInt32 atomicHash, PanelBatch *batch,
+                            RpAtomic *chassisAtomic, RwUInt16 chassisSerial, RwUInt32 clumpPanelMask,
+                            RpAtomic *const *panelAtomics, RwUInt16 numPanels, RpAtomic *const *damagedAtomics,
+                            const RwUInt32 *damagedBits, RwUInt8 numDamaged, bool hasExtraDamaged)
 {
     const int base = ClumpBindingCacheBase(clump);
     int slot = base;
@@ -234,6 +259,8 @@ void StoreClumpBindingCache(RpClump *clump, RwFrame *clumpFrame, RwLLLink *first
     dst.firstLink = firstLink;
     dst.secondLink = secondLink;
     dst.lastLink = lastLink;
+    dst.atomicCount = atomicCount;
+    dst.atomicHash = atomicHash;
     dst.batch = batch;
     dst.chassisAtomic = chassisAtomic;
     dst.chassisSerial = chassisSerial;
@@ -1543,13 +1570,17 @@ void BeginPanelBatch(RpClump *clump, RwUInt32 intactPanelMask)
     if (!clumpFrame)
         return;
 
-    RwLLLink *firstLink = rwLinkListGetFirstLLLink(&clump->atomicList);
     RwLLLink *endLink = rwLinkListGetTerminator(&clump->atomicList);
-    RwLLLink *lastLink = rwLinkListGetLastLLLink(&clump->atomicList);
-    RwLLLink *secondLink = (firstLink != endLink) ? rwLLLinkGetNext(firstLink) : endLink;
+    RwLLLink *firstLink = NULL;
+    RwLLLink *secondLink = NULL;
+    RwLLLink *lastLink = NULL;
+    RwUInt32 atomicCount = 0u;
+    RwUInt32 atomicHash = 0u;
+    ComputeClumpAtomicSignature(clump, &firstLink, &secondLink, &lastLink, &atomicCount, &atomicHash);
 
-    // O(1) cache lookup avoids walking and hashing 25-40 clump atomics every frame.
-    ClumpBindingCacheEntry *cached = FindClumpBindingCacheFast(clump, clumpFrame, firstLink, secondLink, lastLink);
+    // Hash the link list once so middle insertions or swaps invalidate cached panel batches.
+    ClumpBindingCacheEntry *cached =
+        FindClumpBindingCacheFast(clump, clumpFrame, firstLink, secondLink, lastLink, atomicCount, atomicHash);
     if (cached && cached->chassisAtomic && RpAtomicGetClump(cached->chassisAtomic) == clump &&
         (RpAtomicGetFlags(cached->chassisAtomic) & rpATOMICRENDER)) {
         const RwInt32 cachedChassisId = CVisibilityPlugins::GetAtomicId(cached->chassisAtomic);
@@ -1755,10 +1786,10 @@ void BeginPanelBatch(RpClump *clump, RwUInt32 intactPanelMask)
     // Strip intact panels that BuildPanelBatch rejected so cache hits do not retry upgrading them.
     const RwUInt32 usableClumpPanelMask =
         (scan.clumpPanelMask & ~effectiveIntactMask) | (chassisInst->panelBatch->builtCandidateMask & effectiveIntactMask);
-    StoreClumpBindingCache(clump, clumpFrame, firstLink, secondLink, lastLink, chassisInst->panelBatch,
-                           scan.chassisAtomic, chassisGeom->mesh->serialNum, usableClumpPanelMask,
-                           activePanelBatch.panelAtomics, chassisInst->panelBatch->numPanels, damagedAtomics,
-                           damagedBits, numDamaged, hasExtraDamaged);
+    StoreClumpBindingCache(clump, clumpFrame, firstLink, secondLink, lastLink, atomicCount, atomicHash,
+                           chassisInst->panelBatch, scan.chassisAtomic, chassisGeom->mesh->serialNum,
+                           usableClumpPanelMask, activePanelBatch.panelAtomics, chassisInst->panelBatch->numPanels,
+                           damagedAtomics, damagedBits, numDamaged, hasExtraDamaged);
 
     if (PortVehicleBatchPopcount32(activeMask) < 2u)
         return;

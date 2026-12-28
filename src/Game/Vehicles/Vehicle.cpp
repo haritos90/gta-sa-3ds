@@ -855,18 +855,26 @@ void CVehicle::SetupRender() {
   // Distant standard vehicles render only their low-detail atomics when far
   // wheels stay off.
   if (!PortVehicleLodFarWheels() &&
-      !CCheat::IsCheatActive(CCheat::ONLYRENDERWHEELS_CHEAT)) {
+      !CCheat::IsCheatActive(CCheat::ONLYRENDERWHEELS_CHEAT) &&
+      !CCheat::IsCheatActive(CCheat::BACKTOTHEFUTURE_CHEAT) &&
+      GetModelIndex() != MODEL_VORTEX && GetModelIndex() != MODEL_RCBANDIT &&
+      GetModelIndex() != MODEL_RHINO &&
+      GetVehicleType() != VEHICLE_TYPE_MONSTERTRUCK) {
     const int32 vehicleClass = pModelInfo->GetVehicleClass();
     if (vehicleClass != VEHICLE_TYPE_PLANE &&
         vehicleClass != VEHICLE_TYPE_FAKE_PLANE &&
         vehicleClass != VEHICLE_TYPE_TRAIN &&
-        vehicleClass != VEHICLE_TYPE_HELI) {
-      float distSq = 0.0f;
+        vehicleClass != VEHICLE_TYPE_HELI &&
+        pModelInfo->HasValidVloRenderCache()) {
       float lod0Dist = 0.0f;
-      if (PortVehicleBatchViewQuery((RpClump *)m_pRwObject, NULL, &distSq,
+      if (PortVehicleBatchViewQuery((RpClump *)m_pRwObject, NULL, NULL,
                                     &lod0Dist, NULL, NULL) &&
-          lod0Dist > 0.0f && distSq >= lod0Dist) {
-        bVloOnly = pModelInfo->HasValidVloRenderCache();
+          lod0Dist > 0.0f) {
+        const float distSq =
+            (GetPosition() - TheCamera.GetPosition()).MagnitudeSqr();
+        if (distSq >= lod0Dist) {
+          bVloOnly = true;
+        }
       }
     }
   }
@@ -3816,6 +3824,9 @@ void CVehicle::SetComponentRotation(RwFrame *pFrame, int32 nAxis, float fAngle,
 
   matrix.Translate(posn);
   matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+  RwFrameUpdateObjects(pFrame);
+#endif
 }
 
 // PC negates the angle and adds PI for a front axle, where Android takes it
@@ -3845,6 +3856,9 @@ void CVehicle::SetTransmissionRotation(RwFrame *pFrame, float fHeightLeft,
   matrix.RotateY(fAngY);
   matrix.Translate(posn);
   matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+  RwFrameUpdateObjects(pFrame);
+#endif
 }
 
 #define AQUAPLANE_TIME_STEP 2.0f // PC's 25 fps frame in time steps (#4956)

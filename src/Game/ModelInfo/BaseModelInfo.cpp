@@ -5,6 +5,7 @@
 #include "ModelInfo.h"
 #include "TimeModelInfo.h"
 #ifdef PLATFORM_3DS
+#include "../Core/Physical.h"
 #include "ped_split_3ds.h"
 #endif
 
@@ -67,6 +68,9 @@ void CBaseModelInfo::RemoveRef() {
 void CBaseModelInfo::SetColModel(CColModel *pColModel, bool bOwnColModel) {
   m_pColModel = pColModel;
   SetOwnsColModel(bOwnColModel);
+#ifdef PLATFORM_3DS
+  CPhysical::PortInvalidateBuildingCollCache();
+#endif
 
   if (bOwnColModel) {
     CTimeInfo *pTimeInfo = GetTimeInfo();
@@ -81,6 +85,10 @@ void CBaseModelInfo::SetColModel(CColModel *pColModel, bool bOwnColModel) {
 }
 
 void CBaseModelInfo::DeleteCollisionModel() {
+#ifdef PLATFORM_3DS
+  if (m_pColModel)
+    CPhysical::PortInvalidateBuildingCollCache();
+#endif
   if (m_pColModel && GetOwnsColModel()) {
     delete m_pColModel;
   }

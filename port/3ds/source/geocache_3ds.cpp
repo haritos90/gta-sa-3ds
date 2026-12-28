@@ -74,7 +74,13 @@ struct RegisteredArchive {
     int section;
 };
 
-// Compact 32-byte model record aligned to one ARM11 cache line.
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_RUN_REPORTS)
+#define GEOCACHE_TRACK_REQUEST_US 1
+#else
+#define GEOCACHE_TRACK_REQUEST_US 0
+#endif
+
+// Compact model record; requestUs is omitted when timing reports are disabled.
 struct ModelEntry {
     uint32_t dirEntryIndex;
     uint32_t origSector;
@@ -82,13 +88,19 @@ struct ModelEntry {
     uint32_t nativeBytes;
     uint32_t nativeCrc;
     uint32_t cachedChargeBytes;
+#if GEOCACHE_TRACK_REQUEST_US
     uint32_t requestUs;
+#endif
     uint16_t origSectors;
     uint8_t imgIndex;
     uint8_t stateFlags;
 };
 
+#if GEOCACHE_TRACK_REQUEST_US
 typedef char ModelEntrySizeCheck[sizeof(ModelEntry) == 32 ? 1 : -1] __attribute__((unused));
+#else
+typedef char ModelEntrySizeCheck[sizeof(ModelEntry) == 28 ? 1 : -1] __attribute__((unused));
+#endif
 
 const uint8_t MODEL_STATE_MASK = 0x07u;
 const uint8_t MODEL_REWRITES_MASK = 0x18u;
@@ -215,13 +227,17 @@ uint32_t loadedCachedCount;
 uint64_t loadCachedUsTotal;
 uint64_t loadedCachedHeapBytes;
 uint64_t loadedCachedBlockBytes;
+#if GEOCACHE_TRACK_REQUEST_US
 uint64_t reqConvCachedUsTotal;
 uint32_t reqConvCachedCount;
+#endif
 
 uint32_t loadedUncachedCount;
 uint64_t loadUncachedUsTotal;
+#if GEOCACHE_TRACK_REQUEST_US
 uint64_t reqConvUncachedUsTotal;
 uint32_t reqConvUncachedCount;
+#endif
 
 uint64_t mainUsTotal;
 uint32_t mainUsMaxFrame;
@@ -411,8 +427,13 @@ void WorkerMain(void *)
             SlotUpdateItem upd = slotUpdates[slotUpdateHead];
             slotUpdateHead = (slotUpdateHead + 1u) % SLOT_UPDATE_CAPACITY;
             slotUpdateCount--;
-            if (__atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE))
+            if (__atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE)) {
+                slotUpdateHead = 0u;
+                slotUpdateTail = 0u;
+                slotUpdateCount = 0u;
+                CondVar_Broadcast(&idleSignal);
                 continue;
+            }
             workerBusy = true;
             LightLock_Unlock(&queueLock);
 
@@ -573,12 +594,16 @@ void ResetQueueAndStats()
     loadCachedUsTotal = 0;
     loadedCachedHeapBytes = 0;
     loadedCachedBlockBytes = 0;
+#if GEOCACHE_TRACK_REQUEST_US
     reqConvCachedUsTotal = 0;
     reqConvCachedCount = 0;
+#endif
     loadedUncachedCount = 0;
     loadUncachedUsTotal = 0;
+#if GEOCACHE_TRACK_REQUEST_US
     reqConvUncachedUsTotal = 0;
     reqConvUncachedCount = 0;
+#endif
     mainUsTotal = 0;
     mainUsMaxFrame = 0;
     framesWithWork = 0;
@@ -848,7 +873,9 @@ void PortGeoCacheRegisterModel(int modelIndex, int imgIndex, uint32_t dirEntryIn
     entry.nativeBytes = 0;
     entry.nativeCrc = 0;
     entry.cachedChargeBytes = 0;
+#if GEOCACHE_TRACK_REQUEST_US
     entry.requestUs = 0;
+#endif
     entry.origSectors = (uint16_t)sectors;
     entry.imgIndex = (uint8_t)imgIndex;
     entry.stateFlags = MODEL_ELIGIBLE;
@@ -1291,7 +1318,9 @@ bool PortGeoCacheFallback(int modelIndex, int *outImgIndex, uint32_t *outSector,
     SetModelState(entry, replaced ? MODEL_ELIGIBLE : MODEL_EXCLUDED);
     SetModelRewrites(entry, (uint8_t)(rewrites + 1u));
     entry.cachedChargeBytes = 0;
+#if GEOCACHE_TRACK_REQUEST_US
     entry.requestUs = 0;
+#endif
     fallbackCount++;
     if (!replaced) {
         excludedCount++;
@@ -1317,6 +1346,7 @@ bool PortGeoCacheFallback(int modelIndex, int *outImgIndex, uint32_t *outSector,
 
 void PortGeoCacheNoteRequest(int modelIndex)
 {
+#if GEOCACHE_TRACK_REQUEST_US
     if (modelIndex < 0 || modelIndex >= MAX_MODELS)
         return;
     if (models[modelIndex].requestUs != 0)
@@ -1327,13 +1357,20 @@ void PortGeoCacheNoteRequest(int modelIndex)
 #else
     models[modelIndex].requestUs = 1u;
 #endif
+#else
+    (void)modelIndex;
+#endif
 }
 
 void PortGeoCacheNoteRemoved(int modelIndex)
 {
+#if GEOCACHE_TRACK_REQUEST_US
     if (modelIndex < 0 || modelIndex >= MAX_MODELS)
         return;
     models[modelIndex].requestUs = 0;
+#else
+    (void)modelIndex;
+#endif
 }
 
 #if defined(__3DS__) && defined(GTASA_3DS_RUN_REPORTS)
@@ -1401,6 +1438,7 @@ void PortGeoCacheRecordUncachedAtomicLoad(int modelIndex, uint32_t loadUs)
         return;
     loadedUncachedCount++;
     loadUncachedUsTotal += loadUs;
+#if GEOCACHE_TRACK_REQUEST_US
     ModelEntry &entry = models[modelIndex];
     if (entry.requestUs > 0) {
 #ifdef __3DS__
@@ -1413,6 +1451,7 @@ void PortGeoCacheRecordUncachedAtomicLoad(int modelIndex, uint32_t loadUs)
 #endif
         entry.requestUs = 0;
     }
+#endif
     MaybeReportStats();
 }
 
@@ -1442,6 +1481,7 @@ void PortGeoCacheRecordCachedAtomicLoad(int modelIndex, uint32_t loadUs, uint32_
             QueueSlotUpdate(upd);
         }
     }
+#if GEOCACHE_TRACK_REQUEST_US
     if (entry.requestUs > 0) {
 #ifdef __3DS__
         uint32_t now = PortStreamUs();
@@ -1453,6 +1493,7 @@ void PortGeoCacheRecordCachedAtomicLoad(int modelIndex, uint32_t loadUs, uint32_
 #endif
         entry.requestUs = 0;
     }
+#endif
     MaybeReportStats();
 }
 

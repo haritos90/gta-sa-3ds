@@ -674,6 +674,9 @@ void CReplay::Display() {
 }
 
 void CReplay::SaveReplayToHD() {
+#ifdef PLATFORM_3DS
+  return;
+#endif
   // (fix) nothing written when the user's folder isn't there: PC wrote
   // replay.rep into the current folder, the game's
   // (CFileMgr::SetDirMyDocuments)
@@ -1802,6 +1805,14 @@ static bool HasPlayerFrame() {
 // VC10's instruction for instruction (docs/symptoms/2026-11-12-1223).
 void CReplay::TriggerPlayback(uint8 CamMode, float CamX, float CamY, float CamZ,
                               bool bDontLoadScene) {
+#ifdef PLATFORM_3DS
+  (void)CamMode;
+  (void)CamX;
+  (void)CamY;
+  (void)CamZ;
+  (void)bDontLoadScene;
+  return;
+#endif
   if (Mode != REPLAY_MODE_RECORD)
     return;
   // A fix of PC's own (#4427). PC started a playback whatever the buffers held,
@@ -2103,6 +2114,9 @@ static bool IsReplayBufferWhole(uint8 *pBuffer) {
 }
 
 void PlayReplayFromHD() {
+#ifdef PLATFORM_3DS
+  return;
+#endif
   CFileMgr::SetDirMyDocuments();
   s_native fid = CFileMgr::OpenFile("replay.rep", "rb");
   if (fid) {

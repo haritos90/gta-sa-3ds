@@ -2064,18 +2064,6 @@ void InitialiseLanguages(int32 SystemLanguage) {
     strncpy(Entry.m_szName, Keys[Language], sizeof(Entry.m_szName));
     pEntries[NumEntries++] = Entry;
   }
-#ifdef PLATFORM_3DS
-  {
-    sMenuEntry PortLangEntry = {MENUOPT_3DS_PORT_LANGUAGE,
-                                "3DS_LNG",
-                                TI_OPTION,
-                                SCR_LANGUAGE,
-                                57,
-                                306,
-                                MENU_ALIGN_LEFT};
-    pEntries[NumEntries++] = PortLangEntry;
-  }
-#endif
   pEntries[NumEntries++] = Back;
   memset(&pEntries[NumEntries], 0,
          (NUM_MENU_ENTRIES - NumEntries) * sizeof(sMenuEntry));
@@ -4008,6 +3996,7 @@ void CMenuManager::UserInput() {
       case MENUOPT_3DS_GAME_RESET_PC:
       case MENUOPT_3DS_GAME_RESET_PS2:
       case MENUOPT_3DS_BANNER_APPLY:
+      case MENUOPT_3DS_GFX_CANCEL:
 #endif
       case MENUOPT_SLIDER_MUSICVOLUME:
       case MENUOPT_SLIDER_SFXVOLUME:
@@ -4017,6 +4006,16 @@ void CMenuManager::UserInput() {
       case MENUOPT_SLIDER_MS_SPD_HORIZONTAL:
         break;
       default:
+#ifdef PLATFORM_3DS
+        if (aScreens[CurrentScreen].m_aEntries[CurrentOption].m_nAction ==
+                MENUOPT_3DS_TOP_2D &&
+            GetStereo3D())
+          break;
+        if (aScreens[CurrentScreen].m_aEntries[CurrentOption].m_nAction ==
+                MENUOPT_ONOFF_STEREO_3D &&
+            PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS)
+          break;
+#endif
         AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f,
                                              1.0f);
         break;

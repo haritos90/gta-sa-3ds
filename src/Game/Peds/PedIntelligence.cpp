@@ -619,12 +619,44 @@ CVehicle *CVehicleScanner::GetClosestVehicleInRange() const {
   return (CVehicle *)p;
 }
 
+#ifdef PLATFORM_3DS
+static bool PortPedInCombatOrDriveBy(const CPed &ped) {
+  const CPedIntelligence *pIntel = ped.GetPedIntelligence();
+  if (!pIntel)
+    return false;
+  if (pIntel->GetTaskFighting() || pIntel->GetTaskUseGun() ||
+      pIntel->GetTaskSecondaryAttack())
+    return true;
+  return pIntel->FindTaskActiveByType(CTaskTypes::TASK_SIMPLE_GANG_DRIVEBY) ||
+         pIntel->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_DO_DRIVEBY) ||
+         pIntel->FindTaskActiveByType(CTaskTypes::TASK_SIMPLE_DRIVEBY_SHOOT) ||
+         pIntel->FindTaskActiveByType(
+             CTaskTypes::TASK_SIMPLE_DRIVEBY_WATCH_FOR_TARGET) ||
+         pIntel->FindTaskActiveByType(
+             CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT) ||
+         pIntel->FindTaskActiveByType(
+             CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT_ARMED) ||
+         pIntel->FindTaskActiveByType(CTaskTypes::TASK_KILL_PED_FROM_BOAT) ||
+         pIntel->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_ROAD_RAGE) ||
+         pIntel->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_KILL_CRIMINAL);
+}
+#endif
+
 void CPedScanner::ScanForPedsInRange(const CPed &ped) {
   if (ped.IsAlive()) {
 #ifdef PLATFORM_3DS
+    const int32 pedType = ped.GetPedType();
     if (PortSettingsFarStaggerActive() && ped.m_nPedFlags.bInVehicle &&
         ped.m_pMyVehicle && !ped.IsPlayer() &&
-        ped.GetCharCreatedBy() != MISSION_CHAR) {
+        ped.GetCharCreatedBy() != MISSION_CHAR && pedType != PEDTYPE_COP &&
+        !(pedType >= PEDTYPE_GANG1 && pedType <= PEDTYPE_GANG10) &&
+        !ped.m_pMyVehicle->IsOpenTopCar() &&
+        ped.m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BIKE &&
+        ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_QUADBIKE &&
+        ped.m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BOAT &&
+        ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_HELI &&
+        ped.m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_PLANE &&
+        !PortPedInCombatOrDriveBy(ped)) {
       if (m_pClosestEntity || m_nPedScanFlags)
         Clear();
       return;
@@ -765,10 +797,10 @@ void CAttractorScanner::ScanForAttractorsInRange(const CPed &ped) {
             PORT_PED_SKIP_COUNT(PORT_PED_SKIP_ATTRACTOR, false);
             bool bFound = false;
             CPtrNode *pNode = buildingList.GetHeadPtr();
-            bool bEnable = false;
             while (pNode) {
               CEntity *pEntity = (CEntity *)pNode->GetPtr();
               pNode = pNode->GetNextPtr();
+              bool bEnable = false;
               if (pEntity->GetIsTypeObject()) {
                 bEnable = ((CObject *)pEntity)
                               ->m_nObjectFlags.bEnableDisabledAttractors;

@@ -1787,6 +1787,9 @@ void PortSkinShutdown(void)
         unsigned long long waited = 0;
         PortSkinJobsFarJoin(&waited);
     }
+    PortWaterJobCancelPending();
+    PortShadowJobCancelPending();
+    PortGrassJobCancelPending();
     PortCore2JobsCancelAll();
     if (workerThread || worker2Thread) {
         __atomic_store_n(&workerCtrl.quit, true, __ATOMIC_SEQ_CST);

@@ -82,6 +82,10 @@ unsigned int silentMixTicks;
 unsigned int reportCount;
 char lastReportEvent[64];
 char lastReportDetail[256];
+u32 fakeLinearHeapSize = 60u * 1024u * 1024u;
+unsigned char *linearSlabBase;
+size_t linearSlabSize;
+unsigned int heapPressureNotes;
 
 #define CHECK(condition)                                                                                               \
     do {                                                                                                               \
@@ -121,6 +125,9 @@ void ResetHostStubs(Result ndspResult, Result fallbackResult)
     reportCount = 0;
     lastReportEvent[0] = 0;
     lastReportDetail[0] = 0;
+    linearSlabBase = NULL;
+    linearSlabSize = 0u;
+    heapPressureNotes = 0u;
     fakeTick = 100000ULL * TICKS_PER_US;
     fakeTimeMs = 1000;
     pthread_mutex_unlock(&ndspMutex);
@@ -1297,6 +1304,8 @@ void TestFrameCallbackWakeFiltering()
     CHECK(__atomic_load_n(&lastDspFlushBytes, __ATOMIC_RELAXED) == 2u * GTASA_3DS_AUDIO_OUTPUT_FRAMES * 4u);
 
     AESmoothFadeThread.CancelFade(buf);
+    fakeTimeMs += 20;
+    StepMixerBlocks(1);
     buf->Stop();
     buf->Release();
     AESmoothFadeThread.Stop();
@@ -1429,8 +1438,24 @@ Result DSP_FlushDataCache(const void *, u32 size)
 Result GSPGPU_FlushDataCache(const void *, u32) { return 0; }
 Result svcFlushProcessDataCache(Handle, u32, u32) { return 0; }
 bool envIsHomebrew(void) { return true; }
-void *linearAlloc(size_t size) { return calloc(1, size); }
-void linearFree(void *mem) { free(mem); }
+u32 envGetLinearHeapSize(void) { return fakeLinearHeapSize; }
+void *linearAlloc(size_t size)
+{
+    void *mem = calloc(1, size);
+    if (mem && size >= 512u * 1024u) {
+        linearSlabBase = (unsigned char *)mem;
+        linearSlabSize = size;
+    }
+    return mem;
+}
+void linearFree(void *mem)
+{
+    if (mem && mem == linearSlabBase) {
+        linearSlabBase = NULL;
+        linearSlabSize = 0u;
+    }
+    free(mem);
+}
 Handle threadGetHandle(Thread) { return 1; }
 int PortMemoryWorkerStackAlloc(size_t) { return 1; }
 void PortMemoryWorkerStackFree(size_t) {}
@@ -1475,6 +1500,7 @@ void PortDiagReport(const char *event, const char *detail)
     snprintf(lastReportEvent, sizeof(lastReportEvent), "%s", event ? event : "");
     snprintf(lastReportDetail, sizeof(lastReportDetail), "%s", detail ? detail : "");
 }
+void PortMemoryNoteHeapPressure() { heapPressureNotes++; }
 
 CAEStreamThread::CAEStreamThread() {}
 CAEStreamThread::~CAEStreamThread() {}
@@ -1706,6 +1732,131 @@ static void TestBassEqSampleRate()
     device->Release();
 }
 
+static bool BufferLivesInLinearSlab(IDirectSoundBuffer *buf)
+{
+    if (!buf || !linearSlabBase || !linearSlabSize)
+        return false;
+    void *ptr = NULL;
+    DWORD bytes = 0;
+    if (buf->Lock(0, 0, &ptr, &bytes, NULL, NULL, DSBLOCK_ENTIREBUFFER) != DS_OK || !ptr)
+        return false;
+    const unsigned char *p = (const unsigned char *)ptr;
+    const bool inside = p >= linearSlabBase && p + bytes <= linearSlabBase + linearSlabSize;
+    const bool aligned = inside && (((size_t)(p - linearSlabBase) & 31u) == 0u);
+    buf->Unlock(ptr, bytes, NULL, 0);
+    return aligned;
+}
+
+static void TestLinearPcmSlabSizingAndLargeSfx()
+{
+    // New 3DS 60 MiB linear heap opens a 2 MiB slab serving large mono SFX up to 512 KiB.
+    fakeLinearHeapSize = 60u * 1024u * 1024u;
+    ResetHostStubs(0);
+    LPDIRECTSOUND8 device = NULL;
+    CHECK(DirectSoundCreate8(NULL, &device, NULL) == DS_OK);
+    CHECK(linearSlabBase != NULL);
+    CHECK(linearSlabSize == 2u * 1024u * 1024u);
+
+    WAVEFORMATEX mono16;
+    memset(&mono16, 0, sizeof(mono16));
+    mono16.wFormatTag = WAVE_FORMAT_PCM;
+    mono16.nChannels = 1;
+    mono16.wBitsPerSample = 16;
+    mono16.nSamplesPerSec = 22050;
+    mono16.nBlockAlign = 2;
+    mono16.nAvgBytesPerSec = 44100;
+
+    DSBUFFERDESC desc;
+    memset(&desc, 0, sizeof(desc));
+    desc.dwSize = sizeof(desc);
+    desc.dwFlags = DSBCAPS_LOCSOFTWARE | DSBCAPS_CTRL3D | DSBCAPS_CTRLVOLUME | DSBCAPS_CTRLFREQUENCY |
+                   GTASA_3DS_DSBCAPS_UNCLEARED;
+    desc.lpwfxFormat = &mono16;
+
+    // Exact sizes that previously failed on app heap plus the 256 KiB upper bound stay in linear RAM.
+    const DWORD linearSizes[] = {136792u, 129024u, 72128u, 256u * 1024u};
+    IDirectSoundBuffer *bufs[8] = {NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+    for (unsigned int i = 0; i < 4; i++) {
+        desc.dwBufferBytes = linearSizes[i];
+        CHECK(device->CreateSoundBuffer(&desc, &bufs[i], NULL) == DS_OK);
+        CHECK(BufferLivesInLinearSlab(bufs[i]));
+    }
+    for (unsigned int i = 0; i < 4; i++) {
+        bufs[i]->Release();
+        bufs[i] = NULL;
+    }
+
+    // Freed spans coalesce cleanly so eight 256 KiB buffers fit back-to-back inside the 2 MiB slab.
+    for (unsigned int i = 0; i < 8; i++) {
+        desc.dwBufferBytes = 256u * 1024u;
+        CHECK(device->CreateSoundBuffer(&desc, &bufs[i], NULL) == DS_OK);
+        CHECK(BufferLivesInLinearSlab(bufs[i]));
+    }
+    // A ninth buffer spills cleanly to app heap while the slab is full, and returns once space frees.
+    desc.dwBufferBytes = 136792u;
+    IDirectSoundBuffer *spill = NULL;
+    CHECK(device->CreateSoundBuffer(&desc, &spill, NULL) == DS_OK);
+    CHECK(!BufferLivesInLinearSlab(spill));
+    spill->Release();
+    bufs[0]->Release();
+    bufs[0] = NULL;
+    CHECK(device->CreateSoundBuffer(&desc, &bufs[0], NULL) == DS_OK);
+    CHECK(BufferLivesInLinearSlab(bufs[0]));
+    for (unsigned int i = 0; i < 8; i++) {
+        bufs[i]->Release();
+        bufs[i] = NULL;
+    }
+
+    // Buffers above 256 KiB, stereo buffers, and FX buffers fall back to app heap cleanly.
+    desc.dwBufferBytes = 256u * 1024u + 2u;
+    IDirectSoundBuffer *oversized = NULL;
+    CHECK(device->CreateSoundBuffer(&desc, &oversized, NULL) == DS_OK);
+    CHECK(!BufferLivesInLinearSlab(oversized));
+    oversized->Release();
+
+    desc.dwBufferBytes = 72128u;
+    desc.dwFlags |= DSBCAPS_CTRLFX;
+    IDirectSoundBuffer *fxBuf = NULL;
+    CHECK(device->CreateSoundBuffer(&desc, &fxBuf, NULL) == DS_OK);
+    CHECK(!BufferLivesInLinearSlab(fxBuf));
+    fxBuf->Release();
+
+    WAVEFORMATEX stereo16 = mono16;
+    stereo16.nChannels = 2;
+    stereo16.nBlockAlign = 4;
+    stereo16.nAvgBytesPerSec = 88200;
+    desc.dwFlags = DSBCAPS_LOCSOFTWARE | DSBCAPS_CTRLVOLUME;
+    desc.dwBufferBytes = 96u * 1024u;
+    desc.lpwfxFormat = &stereo16;
+    IDirectSoundBuffer *stereoBuf = NULL;
+    CHECK(device->CreateSoundBuffer(&desc, &stereoBuf, NULL) == DS_OK);
+    CHECK(!BufferLivesInLinearSlab(stereoBuf));
+    stereoBuf->Release();
+
+    device->Release();
+    CHECK(linearSlabBase == NULL && linearSlabSize == 0u);
+
+    // Compact 30 MiB Old 3DS linear heap uses a 1.5 MiB slab that still absorbs 72-136 KiB SFX.
+    fakeLinearHeapSize = 30u * 1024u * 1024u;
+    ResetHostStubs(0);
+    device = NULL;
+    CHECK(DirectSoundCreate8(NULL, &device, NULL) == DS_OK);
+    CHECK(linearSlabBase != NULL);
+    CHECK(linearSlabSize == 1536u * 1024u);
+    desc.dwFlags = DSBCAPS_LOCSOFTWARE | DSBCAPS_CTRL3D | DSBCAPS_CTRLVOLUME | GTASA_3DS_DSBCAPS_UNCLEARED;
+    desc.lpwfxFormat = &mono16;
+    for (unsigned int i = 0; i < 4; i++) {
+        desc.dwBufferBytes = linearSizes[i];
+        CHECK(device->CreateSoundBuffer(&desc, &bufs[i], NULL) == DS_OK);
+        CHECK(BufferLivesInLinearSlab(bufs[i]));
+    }
+    for (unsigned int i = 0; i < 4; i++)
+        bufs[i]->Release();
+    device->Release();
+    CHECK(linearSlabBase == NULL && linearSlabSize == 0u);
+    fakeLinearHeapSize = 60u * 1024u * 1024u;
+}
+
 int main()
 {
     TestStreamReadScopeNesting();
@@ -1724,6 +1875,7 @@ int main()
     TestFrameCallbackWakeFiltering();
     TestStaticBufferTagReuseAndFadeFastPath();
     TestBassEqSampleRate();
+    TestLinearPcmSlabSizingAndLargeSfx();
     if (failures) {
         printf("%d checks failed\n", failures);
         return 1;

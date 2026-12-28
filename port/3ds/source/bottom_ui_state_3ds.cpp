@@ -1595,12 +1595,12 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->body = PortLocGet("desc.gfx.fx_quality");
         break;
     case PORT_MENU_ITEM_ADV_STEREO_3D:
-        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->screenTitle = PortLocGet("menu.title.3d_performance");
         outDesc->optionTitle = PortLocGet("menu.opt.stereo_3d");
         outDesc->body = PortLocGet("desc.gfx.stereo_3d");
         break;
     case PORT_MENU_ITEM_ADV_FPS_COUNTER:
-        outDesc->screenTitle = PortLocGet("menu.title.3d_performance");
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
         outDesc->optionTitle = PortLocGet("menu.opt.fps_counter");
         outDesc->body = PortLocGet("desc.gfx.fps_counter");
         break;
@@ -1623,6 +1623,11 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->screenTitle = PortLocGet("menu.title.graphics");
         outDesc->optionTitle = PortLocGet("menu.opt.restore_model_defaults");
         outDesc->body = PortLocGet("desc.gfx.defaults");
+        break;
+    case PORT_MENU_ITEM_GRAPHICS_CANCEL:
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.opt.cancel_changes");
+        outDesc->body = PortLocGet("desc.gfx.cancel_changes");
         break;
     case PORT_MENU_ITEM_VFX_BLOOM:
         outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
@@ -1970,11 +1975,6 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->screenTitle = PortLocGet("menu.title.language");
         outDesc->optionTitle = PortLocGet("desc.title.text_language");
         outDesc->body = PortLocGet("desc.screen.language");
-        break;
-    case PORT_MENU_ITEM_PORT_LANGUAGE:
-        outDesc->screenTitle = PortLocGet("menu.title.language");
-        outDesc->optionTitle = PortLocGet("menu.opt.port_language");
-        outDesc->body = PortLocGet("desc.port_language");
         break;
     case PORT_MENU_ITEM_SCREEN_UPDATE:
         outDesc->screenTitle = PortLocGet("menu.title.updates");

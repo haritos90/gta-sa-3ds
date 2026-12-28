@@ -318,7 +318,7 @@ bool CPadGlyphs::GetJoyButtonToken(Int32 JoyButton, char *pToken) {
 
 bool CPadGlyphs::PadUsedLast() {
 #ifdef PLATFORM_3DS
-  return padUsedLast;
+  return true;
 #else
   return padUsedLast && PlayerOnePad() >= 0;
 #endif

@@ -24,6 +24,7 @@
 
 #include <string.h>
 #ifdef PLATFORM_3DS
+#include "../Core/Physical.h"
 #include "progress_screen_3ds.h"
 #include "update_stage_3ds.h"
 #else
@@ -204,6 +205,7 @@ void CColStore::LoadCol(int32 index, const char *pFilename) {
 #ifdef PLATFORM_3DS
   ColMaskSet(gColLoadedMask, index);
   InvalidateColHysteresis();
+  CPhysical::PortInvalidateBuildingCollCache();
 #endif
 }
 
@@ -226,6 +228,7 @@ bool CColStore::LoadCol(int32 index, uint8 *pBuffer, int32 size) {
 #ifdef PLATFORM_3DS
       ColMaskSet(gColLoadedMask, index);
       InvalidateColHysteresis();
+      CPhysical::PortInvalidateBuildingCollCache();
 #endif
       return true;
     }
@@ -244,6 +247,7 @@ void CColStore::RemoveCol(int32 index) {
 #ifdef PLATFORM_3DS
   ColMaskClear(gColLoadedMask, index);
   InvalidateColHysteresis();
+  CPhysical::PortInvalidateBuildingCollCache();
 #endif
 
   for (int32 i = pColDef->firstModel; i <= pColDef->lastModel; i++) {

@@ -38,6 +38,7 @@
 #include "lines_rate_3ds.h"
 #include "local_light_cleanup_3ds.h"
 #include "memory_3ds.h"
+#include "mission_retry_3ds.h"
 #include "paths_3ds.h"
 #include "paths_public_3ds.h"
 #include "population_tally_3ds.h"
@@ -91,12 +92,14 @@
 #include "Core/Timer.h"
 #include "Core/Wanted.h"
 #include "Core/World.h"
+#include "Core/controllerconfig.h"
 #include "Core/player.h"
 #include "Core/user.h"
 #include "Effects/fxManager.h"
 #include "Effects/fxSystem.h"
 #include "Event/Events.h"
 #include "FrontEnd/Frontend.h"
+#include "FrontEnd/Menus.h"
 #include "FrontEnd/Radar.h"
 #include "FrontEnd/hud.h"
 #include "FrontEnd/menusystem.h"
@@ -109,7 +112,9 @@
 #include "Peds/PopCycle.h"
 #include "Peds/copped.h"
 #include "Peds/population.h"
+#include "Renderer/HierarchyIds.h"
 #include "Renderer/Lines.h"
+#include "Renderer/PadGlyphs.h"
 #include "Renderer/PostEffects.h"
 #include "Renderer/Streaming.h"
 #include "Renderer/font.h"
@@ -124,6 +129,7 @@
 #include "Task/TaskBasic.h"
 #include "Task/TaskCarAccessories.h"
 #include "Text/messages.h"
+#include "Text/text.h"
 #include "Vehicles/Automobile.h"
 #include "Vehicles/Bike.h"
 #include "Vehicles/Heli.h"
@@ -639,6 +645,49 @@ const Port3dsScriptStep *testSnapLine;
 const int SNAP_LINE_FRAMES = 2;
 // Frame counter elapsed since the last snap freeze ended.
 int testSnapFrames = -1;
+
+// Per-frame parked vehicle door LTM and open-ratio tracker.
+struct TestDoorWatch {
+    bool active;
+    bool baseReady;
+    bool entered;
+    int warmupFrames;
+    int frames;
+    int model;
+    CVehicle *vehicle;
+    bool hasNode[2];
+    float baseAngle[2];
+    RwMatrix baseLtm[2];
+    float baseRel[2][6];
+    float maxRatio[2];
+    float maxAngle[2];
+    float maxLtmRot[2];
+    float maxLtmPos[2];
+    float maxRelRot[2];
+};
+TestDoorWatch testDoorWatch;
+
+// Per-frame front-left wheel LTM rotation and steering tracker.
+struct TestWheelWatch {
+    bool active;
+    bool baseReady;
+    int frames;
+    int changedFrames;
+    int model;
+    CVehicle *vehicle;
+    float basePitch;
+    float prevPitch;
+    float totalPitchDelta;
+    float baseSteer;
+    float maxSteerDelta;
+    float baseDots[4];
+    float prevDots[4];
+    float maxLtmSpin;
+    float maxLtmSteer;
+    CVector prevPos;
+    float distMoved;
+};
+TestWheelWatch testWheelWatch;
 
 // Pulse A during skippable cutscenes and log the transition to sustained player control.
 void TestSkipUpdate()
@@ -5378,9 +5427,502 @@ enum
 // Farthest track from the given point that still places a train, in metres.
 const float TRAIN_TRACK_RANGE = 50.0f;
 
+// Release tracked door-watch vehicle reference and reset metrics.
+void TestInputDoorWatchClear()
+{
+    if (testDoorWatch.vehicle && CPools::GetVehiclePool().IsValidPtr(testDoorWatch.vehicle))
+        testDoorWatch.vehicle->CleanUpOldReference((CEntity **)&testDoorWatch.vehicle);
+    memset(&testDoorWatch, 0, sizeof(testDoorWatch));
+}
+
+// Release tracked wheel-watch vehicle reference and reset metrics.
+void TestInputWheelWatchClear()
+{
+    if (testWheelWatch.vehicle && CPools::GetVehiclePool().IsValidPtr(testWheelWatch.vehicle))
+        testWheelWatch.vehicle->CleanUpOldReference((CEntity **)&testWheelWatch.vehicle);
+    testWheelWatch = TestWheelWatch();
+}
+
+float TestVecDot(const RwV3d &a, const RwV3d &b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+float TestVecDiffLen(const RwV3d &a, const RwV3d &b)
+{
+    const float dx = a.x - b.x;
+    const float dy = a.y - b.y;
+    const float dz = a.z - b.z;
+    return sqrtf(dx * dx + dy * dy + dz * dz);
+}
+
+RwFrame *TestAutomobileChassisFrame(CAutomobile *car)
+{
+    if (!car)
+        return NULL;
+    if (car->m_aCarNodes[CAR_CHASSIS])
+        return car->m_aCarNodes[CAR_CHASSIS];
+    if (car->GetRwObject())
+        return RpClumpGetFrame((RpClump *)car->GetRwObject());
+    return NULL;
+}
+
+// Copy single-line printable ASCII into dst, replacing quotes and control characters with spaces.
+void TestSanitizeLogText(const char *src, char *dst, size_t dstSize)
+{
+    if (!dst || dstSize == 0)
+        return;
+    size_t out = 0;
+    if (src) {
+        for (size_t i = 0; src[i] != '\0' && out + 1 < dstSize; i++) {
+            unsigned char c = (unsigned char)src[i];
+            if (c == '"' || c < 0x20 || c >= 0x7f)
+                c = ' ';
+            if (c == ' ' && (out == 0 || dst[out - 1] == ' '))
+                continue;
+            dst[out++] = (char)c;
+        }
+    }
+    while (out > 0 && dst[out - 1] == ' ')
+        out--;
+    dst[out] = '\0';
+}
+
+const char *TestMenuScreenName(int screen)
+{
+    switch (screen) {
+    case SCR_PAUSEMENU:
+        return "pause";
+    case SCR_MAP:
+        return "map";
+    case SCR_GAME:
+        return "game";
+    case SCR_LOADGAME:
+        return "loadgame";
+    case SCR_OPTIONS:
+        return "options";
+    case SCR_DISPLAY_ADVANCED:
+        return "graphics";
+    case SCR_3DS_PERF:
+        return "perf";
+    case SCR_LANGUAGE:
+        return "language";
+    case SCR_3DS_CHEATS:
+        return "cheats";
+    default:
+        return "other";
+    }
+}
+
+void TestInputDoorWatchBegin(CVehicle *vehicle)
+{
+    TestInputDoorWatchClear();
+    if (!vehicle || vehicle->GetBaseVehicleType() != VEHICLE_TYPE_CAR)
+        return;
+    testDoorWatch.active = true;
+    testDoorWatch.model = (int)vehicle->GetModelIndex();
+    testDoorWatch.vehicle = vehicle;
+    REGREF(vehicle, (CEntity **)&testDoorWatch.vehicle);
+}
+
+// Sample rendered door LTM and open angle each frame while a parked vehicle is tracked.
+void TestInputDoorWatchTick()
+{
+    if (!testDoorWatch.active)
+        return;
+    if (!testDoorWatch.vehicle || !CPools::GetVehiclePool().IsValidPtr(testDoorWatch.vehicle)) {
+        TestInputDoorWatchClear();
+        return;
+    }
+    if (FindPlayerVehicle() == testDoorWatch.vehicle)
+        testDoorWatch.entered = true;
+    CAutomobile *car = (CAutomobile *)testDoorWatch.vehicle;
+    RwFrame *chassisFrame = TestAutomobileChassisFrame(car);
+    if (!chassisFrame)
+        return;
+    const eDoors doorIds[2] = {FRONT_LEFT_DOOR, FRONT_RIGHT_DOOR};
+    const int nodeIds[2] = {CAR_DOOR_LF, CAR_DOOR_RF};
+    const RwMatrix &ch = chassisFrame->ltm;
+    if (!testDoorWatch.baseReady) {
+        if (++testDoorWatch.warmupFrames < 3)
+            return;
+        for (int d = 0; d < 2; d++) {
+            RwFrame *doorFrame = car->m_aCarNodes[nodeIds[d]];
+            testDoorWatch.hasNode[d] = doorFrame != NULL;
+            testDoorWatch.baseAngle[d] = car->Door[doorIds[d]].RetDoorAngle();
+            if (doorFrame) {
+                const RwMatrix &ltm = doorFrame->ltm;
+                testDoorWatch.baseLtm[d] = ltm;
+                testDoorWatch.baseRel[d][0] = TestVecDot(ltm.right, ch.right);
+                testDoorWatch.baseRel[d][1] = TestVecDot(ltm.right, ch.at);
+                testDoorWatch.baseRel[d][2] = TestVecDot(ltm.up, ch.up);
+                testDoorWatch.baseRel[d][3] = TestVecDot(ltm.up, ch.at);
+                testDoorWatch.baseRel[d][4] = TestVecDot(ltm.at, ch.right);
+                testDoorWatch.baseRel[d][5] = TestVecDot(ltm.at, ch.at);
+            }
+        }
+        testDoorWatch.baseReady = true;
+        return;
+    }
+    testDoorWatch.frames++;
+    for (int d = 0; d < 2; d++) {
+        const float ratio = fabsf(car->GetDooorAngleOpenRatio(doorIds[d]));
+        const float angleDelta = fabsf(car->Door[doorIds[d]].RetDoorAngle() - testDoorWatch.baseAngle[d]);
+        if (ratio > testDoorWatch.maxRatio[d])
+            testDoorWatch.maxRatio[d] = ratio;
+        if (angleDelta > testDoorWatch.maxAngle[d])
+            testDoorWatch.maxAngle[d] = angleDelta;
+        RwFrame *doorFrame = car->m_aCarNodes[nodeIds[d]];
+        if (!doorFrame || !testDoorWatch.hasNode[d])
+            continue;
+        const RwMatrix &ltm = doorFrame->ltm;
+        const float dr = TestVecDiffLen(ltm.right, testDoorWatch.baseLtm[d].right);
+        const float du = TestVecDiffLen(ltm.up, testDoorWatch.baseLtm[d].up);
+        const float da = TestVecDiffLen(ltm.at, testDoorWatch.baseLtm[d].at);
+        const float ltmRot = sqrtf(dr * dr + du * du + da * da);
+        const float ltmPos = TestVecDiffLen(ltm.pos, testDoorWatch.baseLtm[d].pos);
+        const float relRot = fabsf(TestVecDot(ltm.right, ch.right) - testDoorWatch.baseRel[d][0]) +
+                             fabsf(TestVecDot(ltm.right, ch.at) - testDoorWatch.baseRel[d][1]) +
+                             fabsf(TestVecDot(ltm.up, ch.up) - testDoorWatch.baseRel[d][2]) +
+                             fabsf(TestVecDot(ltm.up, ch.at) - testDoorWatch.baseRel[d][3]) +
+                             fabsf(TestVecDot(ltm.at, ch.right) - testDoorWatch.baseRel[d][4]) +
+                             fabsf(TestVecDot(ltm.at, ch.at) - testDoorWatch.baseRel[d][5]);
+        if (ltmRot > testDoorWatch.maxLtmRot[d])
+            testDoorWatch.maxLtmRot[d] = ltmRot;
+        if (ltmPos > testDoorWatch.maxLtmPos[d])
+            testDoorWatch.maxLtmPos[d] = ltmPos;
+        if (relRot > testDoorWatch.maxRelRot[d])
+            testDoorWatch.maxRelRot[d] = relRot;
+    }
+}
+
+void TestInputWheelWatchBegin()
+{
+    TestInputWheelWatchClear();
+    CVehicle *vehicle = FindPlayerVehicle();
+    if (!vehicle || vehicle->GetBaseVehicleType() != VEHICLE_TYPE_CAR) {
+        PortDiagEvent("test input: wheel-check failed", "no automobile");
+        return;
+    }
+    testWheelWatch.active = true;
+    testWheelWatch.model = (int)vehicle->GetModelIndex();
+    testWheelWatch.vehicle = vehicle;
+    REGREF(vehicle, (CEntity **)&testWheelWatch.vehicle);
+}
+
+// Sample player front-left wheel LTM rotation and steering each frame while driving.
+void TestInputWheelWatchTick()
+{
+    if (!testWheelWatch.active)
+        return;
+    if (!testWheelWatch.vehicle || !CPools::GetVehiclePool().IsValidPtr(testWheelWatch.vehicle) ||
+        FindPlayerVehicle() != testWheelWatch.vehicle) {
+        return;
+    }
+    CAutomobile *car = (CAutomobile *)testWheelWatch.vehicle;
+    RwFrame *wheelFrame = car->m_aCarNodes[CAR_WHEEL_LF];
+    RwFrame *chassisFrame = TestAutomobileChassisFrame(car);
+    if (!wheelFrame || !chassisFrame)
+        return;
+    const RwMatrix &w = wheelFrame->ltm;
+    const RwMatrix &ch = chassisFrame->ltm;
+    const float dots[4] = {
+        TestVecDot(w.up, ch.up),
+        TestVecDot(w.up, ch.at),
+        TestVecDot(w.right, ch.right),
+        TestVecDot(w.right, ch.up),
+    };
+    const float curPitch = car->m_aWheelPitchAngles[FRONT_LEFT_WHEEL];
+    const float curSteer = car->GetSteerAngle();
+    const CVector pos = car->GetPosition();
+    if (!testWheelWatch.baseReady) {
+        testWheelWatch.basePitch = curPitch;
+        testWheelWatch.prevPitch = curPitch;
+        testWheelWatch.baseSteer = curSteer;
+        for (int i = 0; i < 4; i++) {
+            testWheelWatch.baseDots[i] = dots[i];
+            testWheelWatch.prevDots[i] = dots[i];
+        }
+        testWheelWatch.prevPos = pos;
+        testWheelWatch.baseReady = true;
+        return;
+    }
+    testWheelWatch.frames++;
+    testWheelWatch.distMoved += (pos - testWheelWatch.prevPos).Magnitude();
+    testWheelWatch.prevPos = pos;
+
+    float dPitch = curPitch - testWheelWatch.prevPitch;
+    while (dPitch > PI)
+        dPitch -= 2.0f * PI;
+    while (dPitch < -PI)
+        dPitch += 2.0f * PI;
+    testWheelWatch.totalPitchDelta += fabsf(dPitch);
+    testWheelWatch.prevPitch = curPitch;
+
+    const float steerDelta = fabsf(curSteer - testWheelWatch.baseSteer);
+    if (steerDelta > testWheelWatch.maxSteerDelta)
+        testWheelWatch.maxSteerDelta = steerDelta;
+
+    const float du0 = dots[0] - testWheelWatch.baseDots[0];
+    const float du1 = dots[1] - testWheelWatch.baseDots[1];
+    const float spinDelta = sqrtf(du0 * du0 + du1 * du1);
+    const float dr0 = dots[2] - testWheelWatch.baseDots[2];
+    const float dr1 = dots[3] - testWheelWatch.baseDots[3];
+    const float steerLtmDelta = sqrtf(dr0 * dr0 + dr1 * dr1);
+    if (spinDelta > testWheelWatch.maxLtmSpin)
+        testWheelWatch.maxLtmSpin = spinDelta;
+    if (steerLtmDelta > testWheelWatch.maxLtmSteer)
+        testWheelWatch.maxLtmSteer = steerLtmDelta;
+
+    const float stepDelta = fabsf(dots[0] - testWheelWatch.prevDots[0]) + fabsf(dots[1] - testWheelWatch.prevDots[1]) +
+                            fabsf(dots[2] - testWheelWatch.prevDots[2]) + fabsf(dots[3] - testWheelWatch.prevDots[3]);
+    if (stepDelta > 0.005f)
+        testWheelWatch.changedFrames++;
+    for (int i = 0; i < 4; i++)
+        testWheelWatch.prevDots[i] = dots[i];
+}
+
+// Tracks automatic bottom-screen Mission Retry banner capture and touch tap after Wasted.
+struct TestRetryTapWatch {
+    bool active;
+    int stage;
+    int frames;
+    int tapX;
+    int tapY;
+    char label[PORT3DS_SCRIPT_LABEL];
+};
+TestRetryTapWatch testRetryTapWatch;
+
+bool TestSaveFileHash(int slot, uint32 *bytes, uint32 *hash);
+
+void TestRetryTapClear()
+{
+    if (testRetryTapWatch.active && testRetryTapWatch.stage == 2)
+        testTouchHeld = false;
+    testRetryTapWatch = TestRetryTapWatch();
+}
+
+// Wait for the post-Wasted Retry banner, snapshot both screens, and tap the Retry button.
+void TestRetryTapTick()
+{
+    if (!testRetryTapWatch.active)
+        return;
+    if (testRetryTapWatch.stage == 0) {
+        if (!PortMissionRetryIsPromptVisible()) {
+            testRetryTapWatch.frames = 0;
+            return;
+        }
+        testRetryTapWatch.frames++;
+        if (testRetryTapWatch.frames < 8)
+            return;
+        PortMissionRetryPromptLayout layout;
+        PortMissionRetryGetPromptLayout(&layout);
+        testRetryTapWatch.tapX = (layout.retryRect.x0 + layout.retryRect.x1) / 2;
+        testRetryTapWatch.tapY = (layout.retryRect.y0 + layout.retryRect.y1) / 2;
+        const char *runName = testInputName[0] ? testInputName : "run";
+        PortShotTake(runName, testRetryTapWatch.label);
+        char detail[160];
+        snprintf(detail, sizeof(detail), "%s visible=1 secsLeft=%d clock=%02d:%02d tap=%d,%d",
+                 testRetryTapWatch.label, PortMissionRetryPromptSecondsLeft((uint32_t)osGetTime()),
+                 (int)CClock::GetGameClockHours(), (int)CClock::GetGameClockMinutes(),
+                 testRetryTapWatch.tapX, testRetryTapWatch.tapY);
+        PortDiagEvent("test input: retry-banner", detail);
+        testRetryTapWatch.stage = 1;
+        testRetryTapWatch.frames = 0;
+        return;
+    }
+    if (testRetryTapWatch.stage == 1) {
+        testRetryTapWatch.frames++;
+        if (testRetryTapWatch.frames < 4)
+            return;
+        testTouchX = testRetryTapWatch.tapX;
+        testTouchY = testRetryTapWatch.tapY;
+        testTouchHeld = true;
+        testRetryTapWatch.stage = 2;
+        testRetryTapWatch.frames = 0;
+        return;
+    }
+    if (testRetryTapWatch.stage == 2) {
+        testRetryTapWatch.frames++;
+        if (testRetryTapWatch.frames >= 4) {
+            testTouchHeld = false;
+            testRetryTapWatch = TestRetryTapWatch();
+        }
+    }
+}
+
+// Emit machine-checkable probe diagnostic lines for targeted hardware checks.
+void TestInputProbe(CPlayerPed *ped, const Port3dsScriptStep &step)
+{
+    char detail[384];
+    const char *label = step.label[0] ? step.label : "probe";
+    switch (step.args[0]) {
+    case PORT3DS_PROBE_DOOR:
+    case PORT3DS_PROBE_HELI_DOOR: {
+        const bool isHeli = step.args[0] == PORT3DS_PROBE_HELI_DOOR ||
+                            (testDoorWatch.vehicle && CPools::GetVehiclePool().IsValidPtr(testDoorWatch.vehicle) &&
+                             testDoorWatch.vehicle->GetVehicleType() == VEHICLE_TYPE_HELI);
+        const int best = testDoorWatch.maxRelRot[1] > testDoorWatch.maxRelRot[0] ? 1 : 0;
+        const float bestRatio =
+            testDoorWatch.maxRatio[0] > testDoorWatch.maxRatio[1] ? testDoorWatch.maxRatio[0] : testDoorWatch.maxRatio[1];
+        const float bestAngle =
+            testDoorWatch.maxAngle[0] > testDoorWatch.maxAngle[1] ? testDoorWatch.maxAngle[0] : testDoorWatch.maxAngle[1];
+        snprintf(detail, sizeof(detail),
+                 "%s model=%d entered=%d hasNode=%d maxRatio=%.3f maxAngle=%.3f ltmRotDelta=%.3f ltmPosDelta=%.3f "
+                 "relRotDelta=%.3f lfRatio=%.3f rfRatio=%.3f frames=%d",
+                 label, testDoorWatch.model, testDoorWatch.entered ? 1 : 0,
+                 (testDoorWatch.hasNode[0] || testDoorWatch.hasNode[1]) ? 1 : 0, (double)bestRatio, (double)bestAngle,
+                 (double)testDoorWatch.maxLtmRot[best], (double)testDoorWatch.maxLtmPos[best],
+                 (double)testDoorWatch.maxRelRot[best], (double)testDoorWatch.maxRatio[0],
+                 (double)testDoorWatch.maxRatio[1], testDoorWatch.frames);
+        PortDiagEvent(isHeli ? "test input: heli-door-check" : "test input: door-check", detail);
+        TestInputDoorWatchClear();
+        break;
+    }
+    case PORT3DS_PROBE_PROMPT: {
+        const bool padUsed = CPadGlyphs::PadUsedLast();
+        char keyRaw[64];
+        memset(keyRaw, 0, sizeof(keyRaw));
+        ControlsManager.GetGxtStringOfCommandKeys(TOGGLE_SUBMISSIONS, keyRaw, (UInt16)sizeof(keyRaw));
+        char fmtRaw[MAX_MESSAGE_LENGTH];
+        memset(fmtRaw, 0, sizeof(fmtRaw));
+        snprintf(fmtRaw, sizeof(fmtRaw), "Press ~k~~TOGGLE_SUBMISSIONS~ to start");
+        CMessages::InsertPlayerControlKeysInString(fmtRaw);
+        char keyClean[48];
+        char fmtClean[96];
+        char hudClean[128];
+        TestSanitizeLogText(keyRaw, keyClean, sizeof(keyClean));
+        TestSanitizeLogText(fmtRaw, fmtClean, sizeof(fmtClean));
+        TestSanitizeLogText(CHud::m_HelpMessage, hudClean, sizeof(hudClean));
+        snprintf(detail, sizeof(detail), "%s padUsedLast=%d subKey=\"%s\" formatted=\"%s\" hudHelp=\"%s\"", label,
+                 padUsed ? 1 : 0, keyClean, fmtClean, hudClean);
+        PortDiagEvent("test input: prompt-check", detail);
+        break;
+    }
+    case PORT3DS_PROBE_WHEEL_START:
+        TestInputWheelWatchBegin();
+        break;
+    case PORT3DS_PROBE_WHEEL:
+        snprintf(detail, sizeof(detail),
+                 "%s model=%d dist=%.2f pitchDelta=%.3f steerDelta=%.3f ltmSpinDelta=%.3f ltmSteerDelta=%.3f "
+                 "changedFrames=%d frames=%d",
+                 label, testWheelWatch.model, (double)testWheelWatch.distMoved, (double)testWheelWatch.totalPitchDelta,
+                 (double)testWheelWatch.maxSteerDelta, (double)testWheelWatch.maxLtmSpin,
+                 (double)testWheelWatch.maxLtmSteer, testWheelWatch.changedFrames, testWheelWatch.frames);
+        PortDiagEvent("test input: wheel-check", detail);
+        TestInputWheelWatchClear();
+        break;
+    case PORT3DS_PROBE_ADRENALINE: {
+        const bool active = CCheat::IsCheatActive(CCheat::ADRENALINE_CHEAT) != 0;
+        const float timeScale = CTimer::GetTimeScale();
+        const bool flag = ped->GetPlayerData()->m_bAdrenaline != 0;
+        const unsigned endTime = (unsigned)ped->GetPlayerData()->m_AdrenalineEndTime;
+        const CVector &pos = ped->GetPosition();
+        snprintf(detail, sizeof(detail),
+                 "%s active=%d timeScale=%.3f flag=%d endTime=%u pos=%.2f,%.2f,%.2f money=%d cheated=%d "
+                 "timesCheated=%d",
+                 label, active ? 1 : 0, (double)timeScale, flag ? 1 : 0, endTime, (double)pos.x, (double)pos.y,
+                 (double)pos.z, (int)CWorld::Players[0].Score, CCheat::m_bHasPlayerCheated ? 1 : 0,
+                 (int)CStats::GetStatValue(TIMES_CHEATED));
+        PortDiagEvent("test input: adrenaline-check", detail);
+        break;
+    }
+    case PORT3DS_PROBE_CHEATS: {
+        const int screen = (int)FrontEndMenuManager.PortCurrentScreen();
+        snprintf(detail, sizeof(detail),
+                 "%s cheated=%d timesCheated=%d money=%d adrenaline=%d timeScale=%.3f menu=%d screen=%d screenName=%s",
+                 label, CCheat::m_bHasPlayerCheated ? 1 : 0, (int)CStats::GetStatValue(TIMES_CHEATED),
+                 (int)CWorld::Players[0].Score, CCheat::IsCheatActive(CCheat::ADRENALINE_CHEAT) ? 1 : 0,
+                 (double)CTimer::GetTimeScale(), FrontEndMenuManager.m_bMenuActive ? 1 : 0, screen,
+                 TestMenuScreenName(screen));
+        PortDiagEvent("test input: cheat-check", detail);
+        break;
+    }
+    case PORT3DS_PROBE_GFX: {
+        const int screen = (int)FrontEndMenuManager.PortCurrentScreen();
+        snprintf(detail, sizeof(detail),
+                 "%s gfxPreset=%d gamePreset=%d stereo=%d stereoActive=%d top2dSet=%d top2dRun=%d vramFree=%uKiB "
+                 "menu=%d screen=%d screenName=%s",
+                 label, (int)PortFrontendDetectGraphicsPreset(&FrontEndMenuManager),
+                 (int)PortFrontendDetectGameplayPreset(), GetStereo3D() ? 1 : 0, PortRenderStereoActive() ? 1 : 0,
+                 (int)GetTop2DMode(), PortVfxGetTop2DMode(), (unsigned)(vramSpaceFree() / 1024u),
+                 FrontEndMenuManager.m_bMenuActive ? 1 : 0, screen, TestMenuScreenName(screen));
+        PortDiagEvent("test input: gfx-check", detail);
+        break;
+    }
+    case PORT3DS_PROBE_SAVENAMES: {
+        PcSaveHelper.PopulateSlotInfo();
+        const int32 count = CGenericGameStorage::GetNumberOfSaves();
+        for (int32 i = 0; i < count && i < 16; i++) {
+            CSaveSlotInfo *info = CGenericGameStorage::GetSaveInList(i);
+            if (!info)
+                continue;
+            PcSaveHelper.CheckSlot(info);
+            char cleanName[96];
+            TestSanitizeLogText(info->Name, cleanName, sizeof(cleanName));
+            snprintf(detail, sizeof(detail), "%s slot=%d state=%d name=\"%s\"", label, (int)info->Slot + 1,
+                     (int)info->State, cleanName);
+            PortDiagEvent("test input: save-names", detail);
+        }
+        char rawItbeg[SAVE_MISSION_NAME_SIZE];
+        char rawSecond[SAVE_MISSION_NAME_SIZE];
+        char outItbeg[64];
+        char outSecond[64];
+        char cleanItbeg[64];
+        char cleanSecond[64];
+        CGenericGameStorage::MakeSaveMissionName(rawItbeg, "ITBEG");
+        CGenericGameStorage::SaveMissionNameText(rawItbeg, outItbeg, (int32)sizeof(outItbeg));
+        CGenericGameStorage::MakeSaveMissionName(rawSecond, "FET_SG");
+        CGenericGameStorage::SaveMissionNameText(rawSecond, outSecond, (int32)sizeof(outSecond));
+        TestSanitizeLogText(outItbeg, cleanItbeg, sizeof(cleanItbeg));
+        TestSanitizeLogText(outSecond, cleanSecond, sizeof(cleanSecond));
+        snprintf(detail, sizeof(detail), "%s count=%d itbeg=\"%s\" second=\"%s\"", label, (int)count, cleanItbeg,
+                 cleanSecond);
+        PortDiagEvent("test input: save-names", detail);
+        break;
+    }
+    case PORT3DS_PROBE_MEM:
+        PortMemorySnapshot(label);
+        break;
+    case PORT3DS_PROBE_RETRY: {
+        PortMissionRetryHeader hdr;
+        memset(&hdr, 0, sizeof(hdr));
+        const bool fileValid = PortMissionRetryFileValid(PORT_MISSION_RETRY_SAVE_BYTES, &hdr);
+        uint32 save1Bytes = 0;
+        uint32 save1Hash = 0;
+        const bool save1Exists = TestSaveFileHash(0, &save1Bytes, &save1Hash);
+        const CVector pos = ped ? ped->GetPosition() : CVector(0.0f, 0.0f, 0.0f);
+        snprintf(detail, sizeof(detail),
+                 "%s available=%d promptVisible=%d fileValid=%d missionId=%u saveBytes=%u onMission=%d "
+                 "clock=%02d:%02d menu=%d reloads=%u save1Exists=%d save1Bytes=%lu save1Hash=0x%08lx "
+                 "pos=%.1f,%.1f,%.1f",
+                 label, PortMissionRetryAvailable() ? 1 : 0, PortMissionRetryIsPromptVisible() ? 1 : 0,
+                 fileValid ? 1 : 0, (unsigned int)hdr.missionId, (unsigned int)hdr.saveBytes,
+                 CTheScripts::IsPlayerOnAMission() ? 1 : 0, (int)CClock::GetGameClockHours(),
+                 (int)CClock::GetGameClockMinutes(), FrontEndMenuManager.m_bMenuActive ? 1 : 0,
+                 (unsigned int)PortMissionRetryCompletedLoads(), save1Exists ? 1 : 0, (unsigned long)save1Bytes,
+                 (unsigned long)save1Hash, (double)pos.x, (double)pos.y, (double)pos.z);
+        PortDiagEvent("test input: retry-check", detail);
+        break;
+    }
+    case PORT3DS_PROBE_RETRY_TAP:
+        TestRetryTapClear();
+        testRetryTapWatch.active = true;
+        snprintf(testRetryTapWatch.label, sizeof(testRetryTapWatch.label), "%s", label);
+        snprintf(detail, sizeof(detail), "%s armed=1", testRetryTapWatch.label);
+        PortDiagEvent("test input: retry-banner", detail);
+        break;
+    default:
+        break;
+    }
+}
+
 // Remove the scripted vehicle or train made before, after putting the player out.
 void TestInputVehicleRemove(CPlayerPed *ped)
 {
+    TestInputDoorWatchClear();
+    TestInputWheelWatchClear();
+    TestRetryTapClear();
     TestInputEjectPed(ped);
     CVehicle *vehicle = testVehicle;
     if (!vehicle)
@@ -5399,8 +5941,9 @@ void TestInputVehicleRemove(CPlayerPed *ped)
 // Load the scene at a scripted vehicle's or train's point before it is created.
 void TestInputVehicleStart(CPlayerPed *ped, const Port3dsScriptStep &step)
 {
-    const char *failed =
-        step.command == PORT3DS_SCRIPT_TRAIN ? "test input: train failed" : "test input: vehicle failed";
+    const char *failed = step.command == PORT3DS_SCRIPT_TRAIN    ? "test input: train failed"
+                         : step.command == PORT3DS_SCRIPT_PARKED ? "test input: parked failed"
+                                                                 : "test input: vehicle failed";
     if (testBurn || CPools::GetVehiclePool().IsValidPtr(testBurnPlane)) {
         PortDiagEvent(failed, "burn aircraft active");
         return;
@@ -5607,6 +6150,39 @@ void TestInputVehicleCreate(CPlayerPed *ped)
             plane->m_nSuspensionHydraulics = 0;
     } else if (high && vehicle->GetVehicleType() == VEHICLE_TYPE_HELI) {
         ((CAutomobile *)vehicle)->m_aWheelAngularVelocity[1] = VEHICLE_ROTOR_SPEED;
+    }
+    if (step.command == PORT3DS_SCRIPT_PARKED) {
+        vehicle->SetCarDoorLocks(CARLOCK_UNLOCKED);
+        vehicle->SetMoveSpeed(0.0f, 0.0f, 0.0f);
+        vehicle->SetTurnSpeed(0.0f, 0.0f, 0.0f);
+        if (vehicle->GetVehicleType() == VEHICLE_TYPE_HELI)
+            ((CAutomobile *)vehicle)->m_aWheelAngularVelocity[1] = 0.0f;
+        vehicle->UpdateRwMatrix();
+        testVehicle = vehicle;
+        REGREF(vehicle, (CEntity **)&testVehicle);
+
+        // Stand the player beside the driver door facing the parked vehicle.
+        const CVector &vehPos = vehicle->GetPosition();
+        const CVector &vehRight = vehicle->GetMatrix().GetRight();
+        const CVector &vehForward = vehicle->GetMatrix().GetForward();
+        const float leftDist = vehicle->GetVehicleType() == VEHICLE_TYPE_HELI ? 2.6f : 2.1f;
+        const float fwdDist = vehicle->GetVehicleType() == VEHICLE_TYPE_HELI ? 0.6f : 0.0f;
+        CVector pedPos = vehPos - vehRight * leftDist + vehForward * fwdDist;
+        bool pedGround = false;
+        float pedGroundZ = CWorld::FindGroundZFor3DCoord(pedPos.x, pedPos.y, vehPos.z + 5.0f, &pedGround, NULL);
+        pedPos.z = pedGround ? pedGroundZ + ped->GetDistanceFromCentreOfMassToBaseOfModel() : vehPos.z + 0.5f;
+        ped->GetPedIntelligence()->FlushImmediately(false);
+        ped->Teleport(pedPos, false);
+        ped->SetMoveSpeed(0.0f, 0.0f, 0.0f);
+        const float faceHeading = RADTODEG(atan2f(-(vehPos.x - pedPos.x), vehPos.y - pedPos.y));
+        TheCamera.RestoreWithJumpCut();
+        TestInputLook(ped, faceHeading);
+        TestInputDoorWatchBegin(vehicle);
+        snprintf(detail, sizeof(detail), "%s model=%d at %.0f,%.0f,%.1f head=%d ped=%.1f,%.1f,%.1f", step.label,
+                 (int)model, vehPos.x, vehPos.y, vehPos.z, step.args[2], (double)pedPos.x, (double)pedPos.y,
+                 (double)pedPos.z);
+        PortDiagEvent("test input: parked", detail);
+        return;
     }
     TestInputVehicleSeat(ped, vehicle);
     const CVector &at = vehicle->GetPosition();
@@ -5898,6 +6474,12 @@ void TestInputCommandUpdate()
             break;
         case PORT3DS_SCRIPT_VEHICLE:
             failedTag = "test input: vehicle failed";
+            break;
+        case PORT3DS_SCRIPT_PARKED:
+            failedTag = "test input: parked failed";
+            break;
+        case PORT3DS_SCRIPT_PROBE:
+            failedTag = "test input: probe failed";
             break;
         case PORT3DS_SCRIPT_TRAIN:
             failedTag = "test input: train failed";
@@ -6441,6 +7023,9 @@ void TestInputCommandUpdate()
             testSweepVehicle = false;
             testWantedLevel = -1;
             TestInputStripReset();
+            TestInputDoorWatchClear();
+            TestInputWheelWatchClear();
+            TestRetryTapClear();
             for (int i = 0; i < TEST_MAX_HELIS; i++) {
                 if (testHelis[i] && CPools::GetVehiclePool().IsValidPtr(testHelis[i]))
                     testHelis[i]->CleanUpOldReference((CEntity **)&testHelis[i]);
@@ -6462,7 +7047,7 @@ void TestInputCommandUpdate()
         }
         case PORT3DS_SCRIPT_SAVE_GAME:
             snprintf(detail, sizeof(detail), "slot %d error=%d", step.args[0],
-                     (int)PcSaveHelper.SaveSlot((int8)(step.args[0] - 1)));
+                     (int)PcSaveHelper.SaveSlot((int32)(step.args[0] - 1)));
             PortDiagEvent("test input: savegame", detail);
             break;
         case PORT3DS_SCRIPT_RESTART:
@@ -6503,7 +7088,11 @@ void TestInputCommandUpdate()
             break;
         case PORT3DS_SCRIPT_VEHICLE:
         case PORT3DS_SCRIPT_TRAIN:
+        case PORT3DS_SCRIPT_PARKED:
             TestInputVehicleStart(ped, step);
+            break;
+        case PORT3DS_SCRIPT_PROBE:
+            TestInputProbe(ped, step);
             break;
         case PORT3DS_SCRIPT_SOUND_FILE:
             TestInputSoundFile(step.label);
@@ -6588,6 +7177,12 @@ void TestInputCommandUpdate()
         TestInputDriverWatch();
     if (testPoliceWatch && ped)
         TestInputPoliceWatch(ped);
+    if (testDoorWatch.active)
+        TestInputDoorWatchTick();
+    if (testWheelWatch.active)
+        TestInputWheelWatchTick();
+    if (testRetryTapWatch.active)
+        TestRetryTapTick();
     if (!testInputHold) {
         testSweepSnapHold = false;
         return;
@@ -7147,6 +7742,9 @@ void PortTestHarnessShutdown()
     PortShotShutdown();
     TestInputSoundStop();
     TestInputLocalLightClear();
+    TestInputDoorWatchClear();
+    TestInputWheelWatchClear();
+    TestRetryTapClear();
     TestLoadSaveVerify();
 #ifdef GTASA_3DS_GARAGE_CHECK
     PortGarageCheckWrite("exit");

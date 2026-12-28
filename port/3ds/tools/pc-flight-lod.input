@@ -1,0 +1,55 @@
+# Test input script: middle-LOD flight continuity and multi-altitude city streaming.
+# Reproduces the 04:45 Market -> Vinewood Hunter flight at ~64 m altitude, then sweeps Hunter and
+# Hydra across 20 m -> 45 m -> 70 m -> 35 m -> 15 m AGL over Downtown LS, Market, Vinewood, and
+# the Las Venturas Strip across varied times and weather, logging visibility, memory, and shots.
+0      name pcflod
+5      endmission
+10     fpslimit 30
+20     traffic 1
+30     density 100 100
+40     wanted clean
+50     health 100
+60     top2d 0
+70     stereo 0
+# Pass 1: 04:45 Market -> Vinewood Hunter flight at ~64 m AGL (Z=76 m over ~12-14 m terrain).
+100    time 04:45
+110    weather 0
+120    vehicle hunter 920,-1380,76 0 28
+2600   snap -
+2610   sweepz 1040 -1140 76 28 mkt.vwd.64m
+16600  shot mkt.vwd.64m
+16700  probe mem mkt.vwd.64m
+16750  snap -
+16800  sweepz 1220 -950 76 28 vwd.hills
+30800  shot vwd.hills
+30900  probe mem vwd.hills
+# Pass 2: Daytime Downtown LS -> Market -> Vinewood altitude sweep (20 m -> 45 m -> 70 m AGL).
+31100  time 13:00
+31110  weather 1
+31120  vehicle hunter 1320,-1720,34 0 32
+33600  snap -
+33610  sweepz 1220 -1500 34 32 alt.20m
+45600  shot alt.20m
+45700  probe mem alt.20m
+45750  snap -
+45800  sweepz 1100 -1280 59 34 alt.45m
+57800  shot alt.45m
+57900  probe mem alt.45m
+57950  snap -
+58000  sweepz 1020 -1060 84 36 alt.70m
+69000  shot alt.70m
+69100  probe mem alt.70m
+# Pass 3: Sunset LV Strip Hydra descent sweep (70 m -> 35 m -> 15 m AGL).
+69300  time 19:15
+69310  weather 2
+69320  vehicle hydra 2056,980,81 0 48
+71800  snap -
+71810  sweepz 2056 1300 46 48 lv.35m
+82800  shot lv.35m
+82900  probe mem lv.35m
+82950  snap -
+83000  sweepz 2056 1640 26 44 lv.15m
+95000  shot lv.15m
+95100  probe mem lv.15m
+95400  foot
+95800  quit

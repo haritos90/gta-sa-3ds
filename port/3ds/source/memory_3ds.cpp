@@ -1296,11 +1296,16 @@ size_t MainStackSize()
 }
 
 // Compute remaining unclaimed sbrk bytes after subtracting the reserved main stack region.
-size_t HeapUnclaimedFromSystem(const struct mallinfo &info)
+size_t EffectiveHeapCeiling()
 {
     size_t heapSize = envGetHeapSize();
     size_t mainStackSize = MainStackSize();
-    size_t effectiveCeiling = heapSize > mainStackSize ? heapSize - mainStackSize : 0;
+    return heapSize > mainStackSize ? heapSize - mainStackSize : 0;
+}
+
+size_t HeapUnclaimedFromSystem(const struct mallinfo &info)
+{
+    size_t effectiveCeiling = EffectiveHeapCeiling();
     return effectiveCeiling > info.arena ? effectiveCeiling - info.arena : 0;
 }
 
@@ -1600,12 +1605,14 @@ const unsigned int LINEAR_RECOVER_FLUSH_BATCH = 4u;
 const size_t LINEAR_RECOVER_MAX_BYTES = 4u * 1024u * 1024u;
 const unsigned int HEAP_RECOVER_MAX_EVICTS = 16u;
 const unsigned int HEAP_RECOVER_FLUSH_BATCH = 4u;
-// Skip LRU eviction when free arena chunks exceed five mebibytes and one is large.
-const size_t HEAP_RECOVER_INTERNAL_FREE_MIN = 5u * 1024u * 1024u;
-// Back off ten guard intervals (300 frames) when top-of-heap stays pinned.
+const size_t HEAP_FULL_GRANT_THRESHOLD = 48u * 1024u * 1024u;
+const size_t HEAP_COMPACT_GRANT_THRESHOLD = 38u * 1024u * 1024u;
+// Back off ten guard intervals (300 frames) when evictions free zero app-heap bytes.
 const unsigned int HEAP_RECOVER_COOLDOWN_CHECKS = 10u;
 // The wait doubles to 160 intervals while evictions free no large block.
 const unsigned int HEAP_RECOVER_PIECES_COOLDOWN_MAX = 160u;
+// Minimum net app-heap drop required so tiny metadata frees preserve backoff.
+const size_t HEAP_RECOVER_MIN_PROGRESS_BYTES = 64u * 1024u;
 
 // Tracked on the main thread only without synchronization.
 size_t linearShortfall;
@@ -1614,11 +1621,19 @@ unsigned int heapEvictCooldown;
 // Checks left to wait after evictions that freed no large block, and the next wait.
 unsigned int heapPiecesCooldown;
 unsigned int heapPiecesNextCooldown = HEAP_RECOVER_COOLDOWN_CHECKS;
+// Cached arena bytes outside tracked allocations, refreshed on mallinfo passes.
+volatile uint32_t cachedArenaOverhead;
+volatile uint32_t heapPressurePending;
 #ifndef __3DS__
 bool (*hostLinearCanAllocHook)(size_t bytes);
 size_t (*hostHeapUnclaimedHook)();
 bool (*hostHeapTrimHook)();
 #endif
+
+size_t SaturatingAdd(size_t a, size_t b)
+{
+    return a > ((size_t)-1) - b ? (size_t)-1 : a + b;
+}
 
 void ResetHeapCooldowns()
 {
@@ -1627,11 +1642,72 @@ void ResetHeapCooldowns()
     heapPiecesNextCooldown = HEAP_RECOVER_COOLDOWN_CHECKS;
 }
 
-// Free bytes below the heap's top are of use while they hold one large block:
-// - a geometry capture has fixed buffers and borrows one such block for a larger model
-bool HeapHasRoomInside(const struct mallinfo &info)
+void UpdateCachedArenaOverhead(const struct mallinfo &info)
 {
-    return info.fordblks >= HEAP_RECOVER_INTERNAL_FREE_MIN && HeapHasBlock(GTASA_3DS_HEAP_LARGE_BLOCK);
+    uint32_t tracked = __atomic_load_n(&allocCounters.heapCurrent, __ATOMIC_ACQUIRE);
+    uint32_t overhead = info.uordblks > tracked ? (uint32_t)(info.uordblks - tracked) : 0u;
+    __atomic_store_n(&cachedArenaOverhead, overhead, __ATOMIC_RELEASE);
+}
+
+void QueryHeapState(struct mallinfo *infoOut, size_t *unclaimedOut)
+{
+    struct mallinfo info = mallinfo();
+    if (infoOut)
+        *infoOut = info;
+    if (unclaimedOut) {
+#ifndef __3DS__
+        if (hostHeapUnclaimedHook) {
+            *unclaimedOut = hostHeapUnclaimedHook();
+            return;
+        }
+#endif
+        *unclaimedOut = HeapUnclaimedFromSystem(info);
+    }
+}
+
+size_t EffectiveAppHeapUsed(const struct mallinfo *info)
+{
+    size_t tracked = __atomic_load_n(&allocCounters.heapCurrent, __ATOMIC_ACQUIRE);
+    if (info)
+        return info->uordblks > tracked ? info->uordblks : tracked;
+    size_t overhead = __atomic_load_n(&cachedArenaOverhead, __ATOMIC_ACQUIRE);
+    return SaturatingAdd(tracked, overhead);
+}
+
+size_t HeapFreePauseMin()
+{
+    size_t heapSize = envGetHeapSize();
+    if (heapSize > 0 && heapSize < HEAP_FULL_GRANT_THRESHOLD)
+        return GTASA_3DS_HEAP_FREE_PAUSE_MIN_COMPACT;
+    return GTASA_3DS_HEAP_FREE_PAUSE_MIN;
+}
+
+size_t HeapFreeResumeMin()
+{
+    size_t heapSize = envGetHeapSize();
+    if (heapSize > 0 && heapSize < HEAP_FULL_GRANT_THRESHOLD)
+        return GTASA_3DS_HEAP_FREE_RESUME_MIN_COMPACT;
+    return GTASA_3DS_HEAP_FREE_RESUME_MIN;
+}
+
+bool AppHeapOverSoftCeiling(const struct mallinfo &info)
+{
+    size_t ceiling = PortMemoryHeapSoftCeiling();
+    return ceiling > 0 && EffectiveAppHeapUsed(&info) > ceiling;
+}
+
+// Keep capture running and skip urgent eviction while total free bytes and one 512 KiB block remain.
+bool HeapHasRoomInside(size_t unclaimed, const struct mallinfo &info)
+{
+    return SaturatingAdd(unclaimed, info.fordblks) >= HeapFreePauseMin() &&
+           HeapHasBlock(GTASA_3DS_HEAP_LARGE_BLOCK);
+}
+
+// Require wider total free headroom and a contiguous 1 MiB block before resuming capture.
+bool HeapHasResumeRoom(size_t unclaimed, const struct mallinfo &info)
+{
+    return SaturatingAdd(unclaimed, info.fordblks) >= HeapFreeResumeMin() &&
+           HeapHasBlock(GTASA_3DS_HEAP_RESUME_BLOCK);
 }
 
 }  // namespace
@@ -1767,7 +1843,60 @@ void PortMemorySetHostHeapTrim(bool (*hook)())
 {
     hostHeapTrimHook = hook;
 }
+
+void PortMemoryHostResetHeadroomState()
+{
+    ResetHeapCooldowns();
+    __atomic_store_n(&cachedArenaOverhead, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&heapPressurePending, 0u, __ATOMIC_RELEASE);
+}
 #endif
+
+size_t PortMemoryHeapSoftCeiling()
+{
+    size_t heapSize = envGetHeapSize();
+    size_t effectiveCeiling = EffectiveHeapCeiling();
+    size_t reserve;
+    if (heapSize >= HEAP_FULL_GRANT_THRESHOLD) {
+        reserve = GTASA_3DS_HEAP_SOFT_RESERVE;
+    } else if (heapSize <= HEAP_COMPACT_GRANT_THRESHOLD) {
+        reserve = GTASA_3DS_HEAP_SOFT_RESERVE_COMPACT;
+    } else {
+        size_t span = heapSize - HEAP_COMPACT_GRANT_THRESHOLD;
+        reserve = GTASA_3DS_HEAP_SOFT_RESERVE_COMPACT +
+                  (span * (GTASA_3DS_HEAP_SOFT_RESERVE - GTASA_3DS_HEAP_SOFT_RESERVE_COMPACT)) /
+                      (HEAP_FULL_GRANT_THRESHOLD - HEAP_COMPACT_GRANT_THRESHOLD);
+    }
+    size_t ceiling = effectiveCeiling > reserve ? effectiveCeiling - reserve : 0;
+    if (ceiling > GTASA_3DS_HEAP_SOFT_CEILING_MAX)
+        ceiling = GTASA_3DS_HEAP_SOFT_CEILING_MAX;
+    return ceiling;
+}
+
+size_t PortMemoryAppHeapPressureBytes(size_t pendingBytes)
+{
+    size_t ceiling = PortMemoryHeapSoftCeiling();
+    if (ceiling == 0)
+        return 0;
+    size_t projected = SaturatingAdd(EffectiveAppHeapUsed(NULL), pendingBytes);
+    return projected > ceiling ? projected - ceiling : 0;
+}
+
+void PortMemoryRefreshHeapOverhead()
+{
+    struct mallinfo info = mallinfo();
+    UpdateCachedArenaOverhead(info);
+}
+
+void PortMemoryNoteHeapPressure()
+{
+    __atomic_store_n(&heapPressurePending, 1u, __ATOMIC_RELEASE);
+}
+
+bool PortMemoryHeapPressureDue()
+{
+    return __atomic_load_n(&heapPressurePending, __ATOMIC_ACQUIRE) != 0u;
+}
 
 size_t PortMemoryHeapUnclaimed()
 {
@@ -1796,38 +1925,68 @@ bool PortMemoryHeapTrim()
 bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(void *),
                                    bool (*releaseDeferred)(void *), void *user)
 {
-    size_t unclaimed = PortMemoryHeapUnclaimed();
-    if (unclaimed >= GTASA_3DS_HEAP_HEADROOM_RESUME) {
-        ResetHeapCooldowns();
-        if (capturePausedInOut)
-            *capturePausedInOut = false;
-        return false;
-    }
-    if (unclaimed >= GTASA_3DS_HEAP_HEADROOM_LOW) {
-        ResetHeapCooldowns();
-        // A block in use near the top can hold it in this range for good.
-        if (capturePausedInOut && *capturePausedInOut && HeapHasRoomInside(mallinfo()))
-            *capturePausedInOut = false;
-        return false;
+    const bool pressureSignaled = __atomic_exchange_n(&heapPressurePending, 0u, __ATOMIC_ACQ_REL) != 0u;
+    if (pressureSignaled)
+        heapEvictCooldown = 0u;
+
+    size_t initialUnclaimed = 0u;
+    struct mallinfo initialInfo;
+    QueryHeapState(&initialInfo, &initialUnclaimed);
+    UpdateCachedArenaOverhead(initialInfo);
+    bool overSoftCeiling = AppHeapOverSoftCeiling(initialInfo);
+
+    if (!overSoftCeiling && !pressureSignaled) {
+        if (initialUnclaimed >= GTASA_3DS_HEAP_HEADROOM_RESUME) {
+            ResetHeapCooldowns();
+            if (capturePausedInOut)
+                *capturePausedInOut = false;
+            return false;
+        }
+        if (initialUnclaimed >= GTASA_3DS_HEAP_HEADROOM_LOW) {
+            ResetHeapCooldowns();
+            // Resume a paused capture only when total free bytes and contiguous space are solid.
+            if (capturePausedInOut && *capturePausedInOut && HeapHasResumeRoom(initialUnclaimed, initialInfo))
+                *capturePausedInOut = false;
+            return false;
+        }
     }
 
-    const bool trimmed = PortMemoryHeapTrim() && PortMemoryHeapUnclaimed() >= GTASA_3DS_HEAP_HEADROOM_LOW;
-    struct mallinfo beforeInfo = mallinfo();
-    const bool roomInside = HeapHasRoomInside(beforeInfo);
-    if (capturePausedInOut)
-        *capturePausedInOut = !roomInside;
-    if (trimmed) {
+    const bool trimReported = PortMemoryHeapTrim();
+    size_t currentUnclaimed = 0u;
+    struct mallinfo beforeInfo;
+    QueryHeapState(&beforeInfo, &currentUnclaimed);
+    const bool trimmed = trimReported && currentUnclaimed >= GTASA_3DS_HEAP_HEADROOM_LOW;
+    UpdateCachedArenaOverhead(beforeInfo);
+    overSoftCeiling = AppHeapOverSoftCeiling(beforeInfo);
+    const size_t heapUsedBefore = __atomic_load_n(&allocCounters.heapCurrent, __ATOMIC_ACQUIRE);
+    const bool roomInside = HeapHasRoomInside(currentUnclaimed, beforeInfo);
+
+    if (capturePausedInOut) {
+        if (*capturePausedInOut) {
+            if (!overSoftCeiling && (currentUnclaimed >= GTASA_3DS_HEAP_HEADROOM_RESUME ||
+                                     HeapHasResumeRoom(currentUnclaimed, beforeInfo)))
+                *capturePausedInOut = false;
+        } else if (initialUnclaimed < GTASA_3DS_HEAP_HEADROOM_LOW &&
+                   currentUnclaimed < GTASA_3DS_HEAP_HEADROOM_RESUME && !roomInside) {
+            *capturePausedInOut = true;
+        }
+    }
+
+    if (trimmed && !overSoftCeiling && !pressureSignaled) {
         ResetHeapCooldowns();
         return true;
     }
 
-    // Enough bytes are free, so only one block of a useful size can be missing.
-    const bool inPieces = beforeInfo.fordblks >= HEAP_RECOVER_INTERNAL_FREE_MIN;
-    if (roomInside) {
+    const bool needHeadroom = currentUnclaimed < GTASA_3DS_HEAP_HEADROOM_LOW && !roomInside;
+    if (!needHeadroom && !overSoftCeiling && !pressureSignaled) {
         heapPiecesCooldown = 0u;
         heapPiecesNextCooldown = HEAP_RECOVER_COOLDOWN_CHECKS;
         return false;
     }
+
+    // Total free bytes are sufficient when only a contiguous 512 KiB block is missing.
+    const bool inPieces =
+        !overSoftCeiling && !pressureSignaled && SaturatingAdd(currentUnclaimed, beforeInfo.fordblks) >= HeapFreePauseMin();
 
     unsigned int *cooldown = inPieces ? &heapPiecesCooldown : &heapEvictCooldown;
     if (*cooldown > 0u) {
@@ -1835,7 +1994,9 @@ bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(vo
         return false;
     }
 
-    size_t unclaimedBeforeEvict = PortMemoryHeapUnclaimed();
+    size_t unclaimedBeforeEvict = currentUnclaimed;
+    size_t afterUnclaimed = currentUnclaimed;
+    struct mallinfo afterInfo = beforeInfo;
     unsigned int evicted = 0u;
     unsigned int sinceFlush = 0u;
     while (evicted < HEAP_RECOVER_MAX_EVICTS) {
@@ -1849,9 +2010,16 @@ bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(vo
                 releaseDeferred(user);
             sinceFlush = 0u;
             PortMemoryHeapTrim();
-            if (PortMemoryHeapUnclaimed() >= GTASA_3DS_HEAP_HEADROOM_LOW ||
-                (inPieces && HeapHasBlock(GTASA_3DS_HEAP_LARGE_BLOCK))) {
+            QueryHeapState(&afterInfo, &afterUnclaimed);
+            UpdateCachedArenaOverhead(afterInfo);
+            const bool headroomOk =
+                afterUnclaimed >= GTASA_3DS_HEAP_HEADROOM_LOW || HeapHasRoomInside(afterUnclaimed, afterInfo);
+            const bool ceilingOk = !AppHeapOverSoftCeiling(afterInfo);
+            if (headroomOk && ceilingOk) {
                 ResetHeapCooldowns();
+                if (capturePausedInOut && *capturePausedInOut &&
+                    (afterUnclaimed >= GTASA_3DS_HEAP_HEADROOM_RESUME || HeapHasResumeRoom(afterUnclaimed, afterInfo)))
+                    *capturePausedInOut = false;
                 return true;
             }
         }
@@ -1861,11 +2029,18 @@ bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(vo
         if (releaseDeferred)
             releaseDeferred(user);
         PortMemoryHeapTrim();
+        QueryHeapState(&afterInfo, &afterUnclaimed);
+        UpdateCachedArenaOverhead(afterInfo);
     }
 
-    if (PortMemoryHeapUnclaimed() >= GTASA_3DS_HEAP_HEADROOM_LOW ||
-        (inPieces && HeapHasBlock(GTASA_3DS_HEAP_LARGE_BLOCK))) {
+    const bool headroomOk =
+        afterUnclaimed >= GTASA_3DS_HEAP_HEADROOM_LOW || HeapHasRoomInside(afterUnclaimed, afterInfo);
+    const bool ceilingOk = !AppHeapOverSoftCeiling(afterInfo);
+    if (headroomOk && ceilingOk) {
         ResetHeapCooldowns();
+        if (capturePausedInOut && *capturePausedInOut &&
+            (afterUnclaimed >= GTASA_3DS_HEAP_HEADROOM_RESUME || HeapHasResumeRoom(afterUnclaimed, afterInfo)))
+            *capturePausedInOut = false;
         return true;
     }
 
@@ -1874,16 +2049,25 @@ bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(vo
         if (heapPiecesNextCooldown < HEAP_RECOVER_PIECES_COOLDOWN_MAX)
             heapPiecesNextCooldown *= 2u;
     } else if (evicted > 0u) {
-        struct mallinfo afterInfo = mallinfo();
-        bool arenaReduced = afterInfo.arena < beforeInfo.arena;
+        // Require arena shrink or 64 KiB reclaimed so tiny frees keep cooldown backoff.
+        const size_t heapUsedAfter = __atomic_load_n(&allocCounters.heapCurrent, __ATOMIC_ACQUIRE);
+        const bool uordDropped =
+            beforeInfo.uordblks > afterInfo.uordblks &&
+            (size_t)(beforeInfo.uordblks - afterInfo.uordblks) >= HEAP_RECOVER_MIN_PROGRESS_BYTES;
+        const bool fordGrew =
+            afterInfo.fordblks > beforeInfo.fordblks &&
+            (size_t)(afterInfo.fordblks - beforeInfo.fordblks) >= HEAP_RECOVER_MIN_PROGRESS_BYTES;
+        const bool trackedDropped =
+            heapUsedBefore > heapUsedAfter &&
+            (heapUsedBefore - heapUsedAfter) >= HEAP_RECOVER_MIN_PROGRESS_BYTES;
+        bool madeProgress = afterInfo.arena < beforeInfo.arena || uordDropped || fordGrew || trackedDropped;
 #ifndef __3DS__
-        if (hostHeapUnclaimedHook && PortMemoryHeapUnclaimed() > unclaimedBeforeEvict)
-            arenaReduced = true;
+        if (hostHeapUnclaimedHook && afterUnclaimed > unclaimedBeforeEvict)
+            madeProgress = true;
 #else
         (void)unclaimedBeforeEvict;
 #endif
-        if (!arenaReduced)
-            heapEvictCooldown = HEAP_RECOVER_COOLDOWN_CHECKS;
+        heapEvictCooldown = madeProgress ? 0u : HEAP_RECOVER_COOLDOWN_CHECKS;
     }
 
     return true;

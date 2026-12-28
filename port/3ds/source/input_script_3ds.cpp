@@ -156,6 +156,12 @@ const char *const vfxScriptNames[PORT_VFX_COUNT] = {
 // Names of the places where a run can be closed, ordered as Port3dsClosePlace.
 const char *const closePlaceNames[PORT3DS_CLOSE_PLACES] = {"menu", "play", "frame", "wait"};
 
+// Probe subcommand names ordered identically to Port3dsProbeKind.
+const char *const probeKindNames[PORT3DS_PROBE_COUNT] = {
+    "door", "heli_door", "prompt", "wheel_start", "wheel", "adrenaline", "cheats", "gfx", "savenames", "mem",
+    "retry", "retry_tap",
+};
+
 struct CommandName
 {
     const char *name;
@@ -245,6 +251,8 @@ const CommandName commandNames[] = {
     {"aimgyro", PORT3DS_SCRIPT_AIM_GYRO},
     {"counters", PORT3DS_SCRIPT_COUNTERS},
     {"shopmenu", PORT3DS_SCRIPT_SHOP_MENU},
+    {"parked", PORT3DS_SCRIPT_PARKED},
+    {"probe", PORT3DS_SCRIPT_PROBE},
 };
 
 struct ButtonName
@@ -1266,6 +1274,27 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
         value[4] = foes ? PORT3DS_AIM_GYRO_FOES : PORT3DS_AIM_GYRO_POINT;
         break;
     }
+    case PORT3DS_SCRIPT_PARKED:
+        value[5] = PORT3DS_SCRIPT_ANY_EXTRA;
+        if (count != 3 || !ParseLabel(fields[0], step->label) || !ParsePlace(fields[1], value) ||
+            !ParseNumber(fields[2], -HEADING_MAX, HEADING_MAX, &value[2]))
+            return false;
+        break;
+    case PORT3DS_SCRIPT_PROBE:
+        if (count < 1 || count > 2)
+            return false;
+        value[0] = 0;
+        while (value[0] < PORT3DS_PROBE_COUNT && strcasecmp(fields[0], probeKindNames[value[0]]) != 0)
+            value[0]++;
+        if (value[0] == PORT3DS_PROBE_COUNT)
+            return false;
+        if (count == 2) {
+            if (!ParseLabel(fields[1], step->label))
+                return false;
+        } else {
+            snprintf(step->label, sizeof(step->label), "%s", probeKindNames[value[0]]);
+        }
+        break;
     }
     step->command = command;
     for (int i = 0; i < 6; i++)

@@ -757,6 +757,9 @@ void CHeli::PreRender() {
     matrix.SetRotateZ(m_fMainRotorAngle);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aCarNodes[HELI_STATIC_ROTOR]);
+#endif
   }
 
   if (m_aCarNodes[HELI_MOVING_ROTOR]) {
@@ -765,6 +768,9 @@ void CHeli::PreRender() {
     matrix.SetRotateZ(m_fMainRotorAngle);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aCarNodes[HELI_MOVING_ROTOR]);
+#endif
   }
 
   if (m_aCarNodes[HELI_STATIC_ROTOR2]) {
@@ -773,6 +779,9 @@ void CHeli::PreRender() {
     matrix.SetRotateX(m_fRearRotorAngle);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aCarNodes[HELI_STATIC_ROTOR2]);
+#endif
   }
 
   if (m_aCarNodes[HELI_MOVING_ROTOR2]) {
@@ -781,6 +790,9 @@ void CHeli::PreRender() {
     matrix.SetRotateX(m_fRearRotorAngle);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aCarNodes[HELI_MOVING_ROTOR2]);
+#endif
   }
 
   CShadows::StoreShadowForVehicle(this, VEHICLE_SHADOW_HELI);

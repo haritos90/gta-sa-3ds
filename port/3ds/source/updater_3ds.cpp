@@ -679,14 +679,20 @@ void RunInstall()
         }
         if (bannerRes == PORT_UPDATE_BANNER_FAILED) {
             const char *reason = error[0] ? error : PortLocGet("upd.status.banner_failed");
-            if (result == INSTALL_RESULT_LOWER_VERSION)
+            const bool lowerVersion = result == INSTALL_RESULT_LOWER_VERSION;
+            if (lowerVersion)
                 reason = PortLocGet("upd.err.higher_ver");
             else if (result != 0 && MissingSdSpace(packageBytes) > 0)
                 reason = PortLocGet("upd.err.sd_full");
             PortDiagEvent("updater patched cia install failed", reason);
-            PortDiagEvent("updater cia staged", finalPath);
+            if (!lowerVersion)
+                PortDiagEvent("updater cia staged", finalPath);
             LockState();
             SetInstallFailed(reason, result, rel.version);
+            if (lowerVersion) {
+                snprintf(currentStatus.nextStep, sizeof(currentStatus.nextStep),
+                         "Remove the newer title or wait for a release newer than v%s.", rel.version);
+            }
             UnlockState();
             return;
         }
@@ -713,14 +719,20 @@ void RunInstall()
         return;
     }
     const char *reason = error[0] ? error : PortLocGet("upd.err.unknown");
-    if (result == INSTALL_RESULT_LOWER_VERSION)
+    const bool lowerVersion = result == INSTALL_RESULT_LOWER_VERSION;
+    if (lowerVersion)
         reason = PortLocGet("upd.err.higher_ver");
     else if (result != 0 && MissingSdSpace(packageBytes) > 0)
         reason = PortLocGet("upd.err.sd_full");
     PortDiagEvent("updater cia install failed", reason);
-    PortDiagEvent("updater cia staged", finalPath);
+    if (!lowerVersion)
+        PortDiagEvent("updater cia staged", finalPath);
     LockState();
     SetInstallFailed(reason, result, rel.version);
+    if (lowerVersion) {
+        snprintf(currentStatus.nextStep, sizeof(currentStatus.nextStep),
+                 "Remove the newer title or wait for a release newer than v%s.", rel.version);
+    }
     UnlockState();
 }
 

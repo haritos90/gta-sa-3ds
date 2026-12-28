@@ -197,6 +197,13 @@ bool CRenderer::ms_bRenderOutsideTunnels;
 bool CRenderer::ms_bRenderTunnels;
 float CRenderer::ms_lodDistScale = 1.2f;
 float CRenderer::ms_lowLodDistScale = 1.0f;
+#ifdef PLATFORM_3DS
+float CRenderer::GetBigLodDistMultiplier() {
+  const float detailScale = PortModelDetailScale();
+  return detailScale > 0.0f ? TheCamera.LODDistMultiplier / detailScale
+                            : TheCamera.LODDistMultiplier;
+}
+#endif
 float CRenderer::ms_fSectorScanDist = SECTOR_SCAN_DIST;
 float CRenderer::ms_fFogDrawDist = 0.0f;
 float CRenderer::ms_fFogPixelScale = 0.0f;
@@ -358,6 +365,7 @@ struct PortStaticViewKey {
   float farClipPlane;
   float lowLodDistScale;
   float lodDistMult;
+  float bigLodDistMult;
   float cameraHeading;
   float streamLead;
   float flightFoliageAltScale;
@@ -3145,7 +3153,9 @@ void CRenderer::ScanWorld() {
   gPortVisFrameParams.camX = ms_vecCameraPosition.x;
   gPortVisFrameParams.camY = ms_vecCameraPosition.y;
   gPortVisFrameParams.camZ = ms_vecCameraPosition.z;
+  const float bigLodDistMult = GetBigLodDistMultiplier();
   gPortVisFrameParams.lodDistMult = TheCamera.LODDistMultiplier;
+  gPortVisFrameParams.bigLodDistMult = bigLodDistMult;
   gPortVisFrameParams.farClip = ms_fFarClipPlane;
   gPortVisFrameParams.lowLodDistScale = ms_lowLodDistScale;
   gPortVisFrameParams.streamMargin =
@@ -3176,6 +3186,7 @@ void CRenderer::ScanWorld() {
     nowKey.farClipPlane = ms_fFarClipPlane;
     nowKey.lowLodDistScale = ms_lowLodDistScale;
     nowKey.lodDistMult = TheCamera.LODDistMultiplier;
+    nowKey.bigLodDistMult = bigLodDistMult;
     nowKey.cameraHeading = ms_fCameraHeading;
     nowKey.streamLead = gStreamLead;
     nowKey.flightFoliageAltScale = gPortFlightFoliageAltScale;
@@ -3429,7 +3440,10 @@ CRenderer::VisibilityState CRenderer::PortSetupMapEntityVisibility(
   RwObject *pRwObject = pModelInfo->GetRwObject();
   float fadeDist = LOD_FADE_LENGTH;
   if (pLod == NULL && baseLodDist > 150.0f) {
-    float capped = baseLodDist * TheCamera.LODDistMultiplier;
+    const float distMult = pEntity->m_nFlags.bIsBIGBuilding
+                               ? GetBigLodDistMultiplier()
+                               : TheCamera.LODDistMultiplier;
+    float capped = baseLodDist * distMult;
     if (capped > CRenderer::ms_fFarClipPlane)
       capped = CMaths::Min(capped, CRenderer::ms_fFarClipPlane + boundRadius);
     float lodDistUnscaled = CMaths::Min(baseLodDist, capped);
@@ -3651,13 +3665,17 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(
 #ifdef PLATFORM_3DS
   CEntity *pLod = pEntity->GetLod();
   float baseLodDist = pModelInfo->GetLodDistanceUnscaled();
-  float lodDist = baseLodDist * TheCamera.LODDistMultiplier;
+  const bool isTopLevelBigLod =
+      (pLod == NULL && pEntity->m_nFlags.bIsBIGBuilding);
+  float lodDist =
+      baseLodDist * (isTopLevelBigLod ? GetBigLodDistMultiplier()
+                                      : TheCamera.LODDistMultiplier);
   float boundRadius = 0.0f;
   if (lodDist > ms_fFarClipPlane || ms_fFogDrawDist > 0.0f)
     boundRadius = pModelInfo->GetColModel().GetBoundRadius();
   if (lodDist > ms_fFarClipPlane)
     lodDist = CMaths::Min(lodDist, ms_fFarClipPlane + boundRadius);
-  if (pLod == NULL && pEntity->m_nFlags.bIsBIGBuilding)
+  if (isTopLevelBigLod)
     lodDist *= ms_lowLodDistScale;
   float distCopy = dist;
   bool hasDist = true;
@@ -3977,7 +3995,15 @@ CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity,
   distV -= ms_vecCameraPosition;
 
   float baseLodDist = pModelInfo->GetLodDistanceUnscaled();
+#ifdef PLATFORM_3DS
+  const bool isTopLevelBigLod =
+      (pLod == NULL && pEntity->m_nFlags.bIsBIGBuilding);
+  float rawLodDist =
+      baseLodDist * (isTopLevelBigLod ? GetBigLodDistMultiplier()
+                                      : TheCamera.LODDistMultiplier);
+#else
   float rawLodDist = baseLodDist * TheCamera.LODDistMultiplier;
+#endif
   float boundRadius = 0.0f;
   if (rawLodDist > ms_fFarClipPlane || ms_fFogDrawDist > 0.0f)
     boundRadius = pModelInfo->GetColModel().GetBoundRadius();
@@ -4161,7 +4187,15 @@ CRenderer::SetupBigBuildingVisibility(CEntity *pEntity, float &dist) {
   distV -= ms_vecCameraPosition;
 
   float baseLodDist = pModelInfo->GetLodDistanceUnscaled();
+#ifdef PLATFORM_3DS
+  const bool isTopLevelBigLod =
+      (pLod == NULL && pEntity->m_nFlags.bIsBIGBuilding);
+  float rawLodDist =
+      baseLodDist * (isTopLevelBigLod ? GetBigLodDistMultiplier()
+                                      : TheCamera.LODDistMultiplier);
+#else
   float rawLodDist = baseLodDist * TheCamera.LODDistMultiplier;
+#endif
   float boundRadius = 0.0f;
   if (rawLodDist > ms_fFarClipPlane || ms_fFogDrawDist > 0.0f)
     boundRadius = pModelInfo->GetColModel().GetBoundRadius();
@@ -4489,8 +4523,13 @@ struct PortRendererAccess : public CRenderer {
       PORT_VIS_PART(PORT_UPDATE_VIS_DECIDE, {
         gNeededNow = false;
         if (cachedDistSq > ms_fSectorScanDist * ms_fSectorScanDist) {
+          const bool isTopLevelBigLod =
+              !(m.Flags() & PORT_VIS_FLAG_HAS_LOD) &&
+              (m.Flags() & PORT_VIS_FLAG_BIG_BUILDING);
           const float rawLodDist =
-              hd.baseLodDist * gPortVisFrameParams.lodDistMult;
+              hd.baseLodDist * (isTopLevelBigLod
+                                    ? gPortVisFrameParams.bigLodDistMult
+                                    : gPortVisFrameParams.lodDistMult);
           if (ms_fSectorScanDist < rawLodDist) {
             distance = CMaths::Sqrt(cachedDistSq);
             hasDist = true;
@@ -5238,8 +5277,6 @@ struct PortRendererAccess : public CRenderer {
             pEntity, pModelInfo, pLod, hd.baseLodDist, cachedLodDist, hs.r,
             cachedDistSq, distance, hasDist, true, PORT_SCREEN_ON);
         if (visState == ENTITY_VISIBLE && pEntity->GetNumLodChildren() > 1) {
-          if (pLod && pModelInfo->GetAlpha() == MI_ALPHA_OPAQUE)
-            PortAddLodChildRendered(pLod);
           AddToLodRenderList(pEntity,
                              PortEnsureDist(cachedDistSq, distance, hasDist));
           visState = ENTITY_INVISIBLE;

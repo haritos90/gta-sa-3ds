@@ -55,6 +55,17 @@
 #define GTASA_3DS_HEAP_RESCUE_RESERVE (128 * 1024)
 // Block that the heap guard keeps available, since a free total may lie in pieces.
 #define GTASA_3DS_HEAP_LARGE_BLOCK (512 * 1024)
+// Contiguous free block required before resuming geometry cache capture after pressure.
+#define GTASA_3DS_HEAP_RESUME_BLOCK (1024u * 1024u)
+// Total free app heap margins for pausing and resuming geometry capture on pinned arenas.
+#define GTASA_3DS_HEAP_FREE_PAUSE_MIN (6u * 1024u * 1024u)
+#define GTASA_3DS_HEAP_FREE_RESUME_MIN (8u * 1024u * 1024u)
+#define GTASA_3DS_HEAP_FREE_PAUSE_MIN_COMPACT (4608u * 1024u)
+#define GTASA_3DS_HEAP_FREE_RESUME_MIN_COMPACT (6u * 1024u * 1024u)
+// Soft app-heap free reserves and full-grant ceiling for proactive streaming eviction.
+#define GTASA_3DS_HEAP_SOFT_RESERVE (9u * 1024u * 1024u)
+#define GTASA_3DS_HEAP_SOFT_RESERVE_COMPACT (6u * 1024u * 1024u)
+#define GTASA_3DS_HEAP_SOFT_CEILING_MAX (42u * 1024u * 1024u)
 
 // What a caller of PortMemoryMalloc does when the heap has no room.
 enum PortMemoryNeed {
@@ -184,11 +195,20 @@ bool PortMemoryRecoverLinearSpace(size_t needBytes, size_t probeBytes, bool (*ev
 size_t PortMemoryHeapUnclaimed();
 // Release free top-of-heap arena space back to sbrk; returns true if arena shrank.
 bool PortMemoryHeapTrim();
-// Trim heap and evict LRU models below low sbrk headroom; returns true if recovery ran:
-// - with enough bytes free inside the arena, only a missing large block starts an eviction
-// - capture pauses while neither the headroom nor the arena has room, and resumes with either
+// Trim heap and evict LRU models below low sbrk headroom or above the soft ceiling:
+// - pause capture below the low headroom margin and resume only above the wider hysteresis margin
 bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(void *),
                                    bool (*releaseDeferred)(void *), void *user);
+// Return the active app-heap soft ceiling scaled to the process heap grant.
+size_t PortMemoryHeapSoftCeiling();
+// Return bytes by which app heap plus pendingBytes exceeds the soft ceiling.
+size_t PortMemoryAppHeapPressureBytes(size_t pendingBytes = 0);
+// Refresh cached arena overhead from one mallinfo snapshot before soft eviction.
+void PortMemoryRefreshHeapOverhead();
+// Signal that an app-heap allocation failed so the headroom guard runs promptly.
+void PortMemoryNoteHeapPressure();
+// Return true when an app-heap failure requested an immediate headroom guard pass.
+bool PortMemoryHeapPressureDue();
 // Reclaim pending deferred GPU releases between frames; returns false if none pending.
 bool PortRenderReleaseDeferred();
 struct PortMallocLockStats {
@@ -220,6 +240,7 @@ void *PortMemoryHostHeaderlessReallocR(void *reent, void *memory, size_t size);
 void PortMemoryHostHeaderlessFreeR(void *reent, void *memory);
 void PortMemoryHostRecordMallocLockWait(uint64_t elapsedTicks, bool mainThread);
 void PortMemoryHostResetMallocLockStats();
+void PortMemoryHostResetHeadroomState();
 #endif
 
 class PortMemoryDecoderScope

@@ -958,6 +958,9 @@ void CBmx::PreRender() {
     matrix *= tempMat;
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aBikeNodes[BMX_FORKS]);
+#endif
 
     if (m_aBikeNodes[BMX_HANDLEBARS]) {
       matrix.Attach(RwFrameGetMatrix(m_aBikeNodes[BMX_HANDLEBARS]), false);
@@ -970,6 +973,9 @@ void CBmx::PreRender() {
         matrix.SetTranslate(posn);
       }
       matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aBikeNodes[BMX_HANDLEBARS]);
+#endif
     }
   }
 
@@ -983,6 +989,9 @@ void CBmx::PreRender() {
     matrix.SetRotate(fRotateAng, 0.0f, 0.0f);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aBikeNodes[BMX_SWINGARM]);
+#endif
   }
 
   matrix.Attach(RwFrameGetMatrix(m_aBikeNodes[BMX_WHEEL_F]), false);
@@ -1003,6 +1012,9 @@ void CBmx::PreRender() {
     matrix.SetRotateX(m_aWheelPitchAngles[0]);
   matrix.Translate(posn);
   matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+  RwFrameUpdateObjects(m_aBikeNodes[BMX_WHEEL_F]);
+#endif
 
   matrix.Attach(RwFrameGetMatrix(m_aBikeNodes[BMX_WHEEL_R]), false);
   posn = matrix.GetTranslate();
@@ -1015,6 +1027,9 @@ void CBmx::PreRender() {
     matrix.SetRotateX(m_aWheelPitchAngles[1]);
   matrix.Translate(posn);
   matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+  RwFrameUpdateObjects(m_aBikeNodes[BMX_WHEEL_R]);
+#endif
 
   if (m_aBikeNodes[BMX_CHASSIS]) {
     float fMoveChassisZ = 0.0f;
@@ -1033,6 +1048,9 @@ void CBmx::PreRender() {
     matrix.RotateY(RideAnimData.m_fLeanAngle + m_fSprintLeanAngle);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aBikeNodes[BMX_CHASSIS]);
+#endif
   }
 
   if (m_aBikeNodes[BMX_CHAINSET]) {
@@ -1041,6 +1059,9 @@ void CBmx::PreRender() {
     matrix.SetRotate(m_fCrankAngle, 0.0f, 0.0f);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aBikeNodes[BMX_CHAINSET]);
+#endif
   }
 
   if (m_aBikeNodes[BMX_PEDAL_L]) {
@@ -1049,6 +1070,9 @@ void CBmx::PreRender() {
     matrix.SetRotate(m_fPedalAngleL, 0.0f, 0.0f);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aBikeNodes[BMX_PEDAL_L]);
+#endif
   }
 
   if (m_aBikeNodes[BMX_PEDAL_R]) {
@@ -1057,5 +1081,8 @@ void CBmx::PreRender() {
     matrix.SetRotate(m_fPedalAngleR, 0.0f, 0.0f);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aBikeNodes[BMX_PEDAL_R]);
+#endif
   }
 }

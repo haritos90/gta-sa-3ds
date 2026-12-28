@@ -110,7 +110,35 @@ void Show(const char *busy)
     PortDiagScreenThreads(text);
 }
 
-enum { CORE3_VERIFY_WAITS, CORE3_VERIFY_RUNS, CORE3_VERIFY_WRONG_CORE, CORE3_VERIFY_DROPPED };
+// Retired threads awaiting kernel exit before threadFree can run:
+// - kernel handle is captured while running because threadGetHandle returns ~0 once finished
+// - higher-priority workers may run before the creator stores the handle
+struct RetiredThread {
+    Thread thread;
+    Handle handle;
+};
+const int RETIRED_SLOTS = 16;
+LightLock retiredLock;
+RetiredThread retired[RETIRED_SLOTS];
+
+// Frees the thread once the kernel ended it
+bool FreeEnded(const RetiredThread &entry, s64 timeoutNs)
+{
+    // Not threadJoin: it trusts the flag set before exit
+    // - a timeout is 0x09401BFE, not a failure code
+    if (svcWaitSynchronization(entry.handle, timeoutNs) != 0)
+        return false;
+    threadFree(entry.thread);
+    return true;
+}
+
+enum {
+    CORE3_VERIFY_IDLE,
+    CORE3_VERIFY_WAITS,
+    CORE3_VERIFY_RUNS,
+    CORE3_VERIFY_WRONG_CORE,
+    CORE3_VERIFY_DROPPED
+};
 
 // Handshake verifying a Core 3 thread wakes and reports processor ID 3 before working.
 struct Core3Verify {
@@ -119,9 +147,71 @@ struct Core3Verify {
     volatile int state;
     LightEvent ran;
     LightLock exitGate;
+    Thread droppedThread;
+    Handle droppedHandle;
+    bool droppedRetired;
+    bool settling;
 };
 
-Core3Verify core3Verify[PORT_THREADS];
+const int CORE3_VERIFY_SLOTS = 8;
+Core3Verify core3Verify[CORE3_VERIFY_SLOTS];
+
+bool TryReclaimCore3SlotLocked(Core3Verify &verify)
+{
+    if (verify.settling)
+        return false;
+    if (verify.state == CORE3_VERIFY_IDLE || verify.state == CORE3_VERIFY_RUNS)
+        return true;
+    if ((verify.state == CORE3_VERIFY_DROPPED || verify.state == CORE3_VERIFY_WRONG_CORE) &&
+        verify.droppedThread != NULL) {
+        if (verify.droppedRetired) {
+            for (int i = 0; i < RETIRED_SLOTS; i++) {
+                if (retired[i].thread != verify.droppedThread)
+                    continue;
+                if (!FreeEnded(retired[i], 0))
+                    return false;
+                retired[i].thread = NULL;
+                break;
+            }
+            verify.droppedThread = NULL;
+            verify.droppedHandle = 0;
+            verify.droppedRetired = false;
+            verify.state = CORE3_VERIFY_IDLE;
+            return true;
+        }
+        if (verify.droppedHandle != 0 && verify.droppedHandle != ~(Handle)0) {
+            RetiredThread entry = {verify.droppedThread, verify.droppedHandle};
+            if (FreeEnded(entry, 0)) {
+                verify.droppedThread = NULL;
+                verify.droppedHandle = 0;
+                verify.state = CORE3_VERIFY_IDLE;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+Core3Verify *AcquireCore3VerifySlot(ThreadFunc entry, void *argument)
+{
+    Core3Verify *chosen = NULL;
+    LightLock_Lock(&retiredLock);
+    for (int i = 0; i < CORE3_VERIFY_SLOTS; i++) {
+        if (TryReclaimCore3SlotLocked(core3Verify[i])) {
+            chosen = &core3Verify[i];
+            chosen->entry = entry;
+            chosen->argument = argument;
+            chosen->state = CORE3_VERIFY_WAITS;
+            chosen->droppedThread = NULL;
+            chosen->droppedHandle = 0;
+            chosen->droppedRetired = false;
+            chosen->settling = true;
+            break;
+        }
+    }
+    LightLock_Unlock(&retiredLock);
+    return chosen;
+}
 
 void Core3VerifyEntry(void *parameter)
 {
@@ -133,13 +223,15 @@ void Core3VerifyEntry(void *parameter)
         LightLock_Unlock(&verify->exitGate);
         return;
     }
+    ThreadFunc entry = verify->entry;
+    void *argument = verify->argument;
     if (!__sync_bool_compare_and_swap(&verify->state, CORE3_VERIFY_WAITS, CORE3_VERIFY_RUNS)) {
         LightLock_Lock(&verify->exitGate);
         LightLock_Unlock(&verify->exitGate);
         return;
     }
     LightEvent_Signal(&verify->ran);
-    verify->entry(verify->argument);
+    entry(argument);
 }
 
 // Try core 1 when requested, fall back to core 2 on New 3DS, then optionally core 0.
@@ -239,36 +331,68 @@ Thread PortThreadCreateCore3Only(PortThread which, ThreadFunc entry, void *argum
 
     Thread thread = NULL;
     if (!reason) {
-        Core3Verify &verify = core3Verify[which];
-        verify.entry = entry;
-        verify.argument = argument;
-        verify.state = CORE3_VERIFY_WAITS;
-        LightEvent_Init(&verify.ran, RESET_ONESHOT);
-        LightLock_Init(&verify.exitGate);
-        // Hold exit gate until creator reads the thread handle for safe retirement.
-        LightLock_Lock(&verify.exitGate);
-        thread = threadCreate(Core3VerifyEntry, &verify, stackBytes, priority, CORE_3, detached);
-        if (thread) {
-            Handle handle = threadGetHandle(thread);
-            LightEvent_WaitTimeout(&verify.ran, CORE_3_VERIFY_WAIT_NS);
-            if (__sync_bool_compare_and_swap(&verify.state, CORE3_VERIFY_WAITS, CORE3_VERIFY_DROPPED)) {
-                if (!detached)
-                    PortThreadRetire(thread);
-                LightLock_Unlock(&verify.exitGate);
-                thread = NULL;
-                reason = "core 3 refused";
-            } else if (verify.state == CORE3_VERIFY_WRONG_CORE) {
-                LightLock_Unlock(&verify.exitGate);
-                if (!detached && !PortThreadFreeEnded(thread, handle))
-                    PortThreadRetire(thread);
-                thread = NULL;
-                reason = "core 3 refused";
-            } else {
-                LightLock_Unlock(&verify.exitGate);
-            }
-        } else {
-            LightLock_Unlock(&verify.exitGate);
+        Core3Verify *verify = AcquireCore3VerifySlot(entry, argument);
+        if (!verify) {
             reason = "core 3 refused";
+        } else {
+            LightEvent_Init(&verify->ran, RESET_ONESHOT);
+            LightLock_Init(&verify->exitGate);
+            // Hold exit gate until creator reads the thread handle for safe retirement.
+            LightLock_Lock(&verify->exitGate);
+            thread = threadCreate(Core3VerifyEntry, verify, stackBytes, priority, CORE_3, detached);
+            if (thread) {
+                Handle handle = threadGetHandle(thread);
+                LightEvent_WaitTimeout(&verify->ran, CORE_3_VERIFY_WAIT_NS);
+                if (__sync_bool_compare_and_swap(&verify->state, CORE3_VERIFY_WAITS, CORE3_VERIFY_DROPPED)) {
+                    bool retiredOk = false;
+                    if (!detached)
+                        retiredOk = PortThreadRetire(thread);
+                    LightLock_Unlock(&verify->exitGate);
+                    LightLock_Lock(&retiredLock);
+                    if (!detached && (retiredOk || (handle != 0 && handle != ~(Handle)0))) {
+                        verify->droppedThread = thread;
+                        verify->droppedHandle = handle;
+                        verify->droppedRetired = retiredOk;
+                    }
+                    verify->settling = false;
+                    LightLock_Unlock(&retiredLock);
+                    thread = NULL;
+                    reason = "core 3 refused";
+                } else if (verify->state == CORE3_VERIFY_WRONG_CORE) {
+                    LightLock_Unlock(&verify->exitGate);
+                    bool freed = false;
+                    bool retiredOk = false;
+                    if (!detached) {
+                        freed = PortThreadFreeEnded(thread, handle);
+                        if (!freed)
+                            retiredOk = PortThreadRetire(thread);
+                    }
+                    LightLock_Lock(&retiredLock);
+                    if (freed) {
+                        verify->state = CORE3_VERIFY_IDLE;
+                    } else if (!detached && (retiredOk || (handle != 0 && handle != ~(Handle)0))) {
+                        verify->droppedThread = thread;
+                        verify->droppedHandle = handle;
+                        verify->droppedRetired = retiredOk;
+                    }
+                    verify->settling = false;
+                    LightLock_Unlock(&retiredLock);
+                    thread = NULL;
+                    reason = "core 3 refused";
+                } else {
+                    LightLock_Unlock(&verify->exitGate);
+                    LightLock_Lock(&retiredLock);
+                    verify->settling = false;
+                    LightLock_Unlock(&retiredLock);
+                }
+            } else {
+                LightLock_Unlock(&verify->exitGate);
+                LightLock_Lock(&retiredLock);
+                verify->state = CORE3_VERIFY_IDLE;
+                verify->settling = false;
+                LightLock_Unlock(&retiredLock);
+                reason = "core 3 refused";
+            }
         }
         if (!thread && watermark)
             PortMemoryWorkerStackPrepare(watermark, stackBytes);
@@ -324,32 +448,6 @@ void PortThreadsSetHostCore1Limit(int (*hook)(uint32_t percent))
     hostCore1Limit = 0;
 }
 #endif
-
-namespace {
-
-// Retired threads awaiting kernel exit before threadFree can run:
-// - kernel handle is captured while running because threadGetHandle returns ~0 once finished
-// - higher-priority workers may run before the creator stores the handle
-struct RetiredThread {
-    Thread thread;
-    Handle handle;
-};
-const int RETIRED_SLOTS = 16;
-LightLock retiredLock;
-RetiredThread retired[RETIRED_SLOTS];
-
-// Frees the thread once the kernel ended it
-bool FreeEnded(const RetiredThread &entry, s64 timeoutNs)
-{
-    // Not threadJoin: it trusts the flag set before exit
-    // - a timeout is 0x09401BFE, not a failure code
-    if (svcWaitSynchronization(entry.handle, timeoutNs) != 0)
-        return false;
-    threadFree(entry.thread);
-    return true;
-}
-
-}  // namespace
 
 bool PortThreadRetire(Thread thread)
 {

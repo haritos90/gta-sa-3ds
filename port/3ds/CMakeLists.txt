@@ -414,7 +414,6 @@ add_library(gtasa_platform OBJECT
   source/touch_sticks_3ds.cpp
   source/pool_touch_3ds.cpp
   source/cheat_keyboard_3ds.cpp
-  source/cheat_menu_3ds.cpp
   source/mission_retry_3ds.cpp
   source/audio_stats_3ds.cpp
   source/updater_core_3ds.cpp
@@ -521,6 +520,20 @@ set_property(SOURCE source/updater_net_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fs
              -isystem $ENV{DEVKITPRO}/portlibs/3ds/include)
 # Match libctru short-enum ABI for PxiFS0, CTR NAND, and AM calls across the enum boundary.
 set_property(SOURCE source/banner_repack_sys_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fshort-enums -fno-lto)
+# Compile cold boot, menu, updater, localization, and banner units for smaller code size.
+set_property(SOURCE
+  source/banner_assets_3ds.cpp
+  source/banner_cgfx_3ds.cpp
+  source/banner_builder_3ds.cpp
+  source/banner_repack_3ds.cpp
+  source/banner_repack_sys_3ds.c
+  source/cheat_keyboard_3ds.cpp
+  source/loc_3ds.cpp
+  source/updater_core_3ds.cpp
+  source/updater_3ds.cpp
+  source/updater_net_3ds.c
+  source/progress_screen_3ds.cpp
+  APPEND PROPERTY COMPILE_OPTIONS -Os)
 if(GTASA_3DS_TEST_HARNESS)
   # Match libctru short-enum ABI for APT and AM service calls outside LTO.
   set_property(SOURCE source/test_queue_system_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fshort-enums -fno-lto)

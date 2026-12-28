@@ -70,6 +70,9 @@ enum {
 class CPopCycle {
 public:
   static void Initialise();
+#ifdef PLATFORM_3DS
+  static void ResetZoneCache();
+#endif
   static uint8 m_nMaxNumPeds[POPCYCLE_TIMESLOTS][POPCYCLE_TIMESOFWEEK]
                             [POPCYCLE_ZONETYPES];
   static uint8 m_nMaxNumCars[POPCYCLE_TIMESLOTS][POPCYCLE_TIMESOFWEEK]

@@ -26,6 +26,17 @@ const size_t MIB = 1024 * 1024;
 // Free bytes of the texture pool, and what each removed dictionary gives back
 size_t poolFree;
 size_t poolPerFile;
+size_t appHeapPressure;
+size_t appHeapPressureFresh;
+bool useFreshAppHeapPressure;
+size_t appHeapFreedPerFile;
+int refreshOverheadCalls;
+bool entityDeleteSucceeds;
+int entityDeletes;
+int zoneRemovals;
+int vehicleRemovals;
+int32 txdRefs[TXDSTORE_SIZE];
+int extraLoadedTxds;
 int removals;
 int lastRemoved;
 // Dictionaries that the set-up lists, the one used longest ago first
@@ -78,6 +89,18 @@ static bool ReleaseFrontendDeferred(void *) { return false; }
 #include "frontend_evict_source.inc"
 
 size_t PortMemoryTexturePoolFree() { return poolFree; }
+size_t PortMemoryAppHeapPressureBytes(size_t pendingBytes)
+{
+    if (!appHeapPressure)
+        return 0u;
+    return appHeapPressure + pendingBytes;
+}
+void PortMemoryRefreshHeapOverhead()
+{
+    refreshOverheadCalls++;
+    if (useFreshAppHeapPressure)
+        appHeapPressure = appHeapPressureFresh;
+}
 
 // Linear memory never suffices here, so every eviction that is offered is asked for
 bool PortMemoryRecoverLinearSpace(size_t, size_t, bool (*evictOne)(void *), bool (*)(void *), void *user)
@@ -98,7 +121,7 @@ int32 CStreaming::ms_numPedsLoaded;
 CLoadedCarGroup CStreaming::ms_vehiclesLoaded;
 bool bLoadingScene;
 
-void CStreamingInfo::SetStatus(int32) {}
+void CStreamingInfo::SetStatus(int32 status) { m_status = (uint8)status; }
 
 // The game's own set-up fills the whole table from the archives; the list alone matters here
 void CStreaming::Init2()
@@ -111,26 +134,63 @@ void CStreaming::Init2()
     ms_pStartLoadedList->m_nextIndex = RESOURCE_ID_LISTS + 1;
     ms_pEndLoadedList->m_prevIndex = RESOURCE_ID_LISTS;
     // The first one was used longest ago
-    for (int32 i = 0; i < FILES; i++)
+    ms_memoryUsed = 0;
+    for (int32 i = 0; i < FILES; i++) {
+        ms_aInfoForModel[USED[i]].SetStatus(STRINFO_LOADED);
         ms_aInfoForModel[USED[i]].AddToList(ms_pStartLoadedList);
+    }
+    for (int32 i = 0; i < extraLoadedTxds; i++) {
+        ms_aInfoForModel[RESOURCE_ID_TXD + 20 + i].SetStatus(STRINFO_LOADED);
+        ms_aInfoForModel[RESOURCE_ID_TXD + 20 + i].AddToList(ms_pStartLoadedList);
+    }
 }
 
 void CStreaming::RemoveModel(int32 index)
 {
     removals++;
     lastRemoved = index;
+    ms_aInfoForModel[index].SetStatus(STRINFO_NOTLOADED);
     ms_aInfoForModel[index].RemoveFromList();
     poolFree += poolPerFile;
+    if (appHeapFreedPerFile >= appHeapPressure)
+        appHeapPressure = 0u;
+    else
+        appHeapPressure -= appHeapFreedPerFile;
 }
 
 void CStreaming::DeleteRwObjectsBehindCamera(int32) { worldLooks++; }
-bool CStreaming::DeleteLeastUsedEntityRwObject(bool, uint32) { worldLooks++; return false; }
-bool CStreaming::RemoveLoadedZoneModel() { worldLooks++; return false; }
-bool CStreaming::RemoveLoadedVehicle(bool) { worldLooks++; return false; }
+bool CStreaming::DeleteLeastUsedEntityRwObject(bool, uint32)
+{
+    worldLooks++;
+    if (entityDeleteSucceeds) {
+        entityDeletes++;
+        if (appHeapFreedPerFile >= appHeapPressure)
+            appHeapPressure = 0u;
+        else
+            appHeapPressure -= appHeapFreedPerFile;
+        return true;
+    }
+    return false;
+}
+bool CStreaming::RemoveLoadedZoneModel()
+{
+    worldLooks++;
+    zoneRemovals++;
+    return false;
+}
+bool CStreaming::RemoveLoadedVehicle(bool)
+{
+    worldLooks++;
+    vehicleRemovals++;
+    return false;
+}
 bool CStreaming::IsTxdUsedByRequestedModels(int32) { return false; }
 bool CStreaming::AreAnimsUsedByRequestedModels(int32) { return false; }
 Int32 CLoadedCarGroup::CountMembers() { worldLooks++; return 0; }
-int32 CTxdStore::GetNumRefs(int32) { return 0; }
+int32 CTxdStore::GetNumRefs(int32 index)
+{
+    return (index >= 0 && index < TXDSTORE_SIZE) ? txdRefs[index] : 0;
+}
 int32 CAnimManager::GetNumRefsToAnimBlock(int32) { return 0; }
 CBaseModelInfo *CModelInfo::ms_modelInfoPtrs[NUM_MODEL_INFOS];
 CStreamedScripts CTheScripts::StreamedScripts;
@@ -143,6 +203,17 @@ void Short()
 {
     poolFree = 0;
     poolPerFile = 0;
+    appHeapPressure = 0;
+    appHeapPressureFresh = 0;
+    useFreshAppHeapPressure = false;
+    appHeapFreedPerFile = 0;
+    refreshOverheadCalls = 0;
+    entityDeleteSucceeds = false;
+    entityDeletes = zoneRemovals = vehicleRemovals = 0;
+    gConvertDeadlineUs = 0u;
+    convertTimeLeftCalls = 0;
+    convertTimeLeftBudget = -1;
+    memset(txdRefs, 0, sizeof(txdRefs));
     removals = worldLooks = linearRecoveries = 0;
 }
 
@@ -227,6 +298,87 @@ void CheckHysteresisBudgetCap()
     CHECK(removals == FILES && FlagsDown());
 }
 
+// Verify MakeSpaceFor and MakeTexturePoolSpaceFor enforce the app-heap soft ceiling safely.
+void CheckAppHeapSoftCeilingEviction()
+{
+    // MakeSpaceFor evicts unreferenced TXDs under app-heap pressure even when ms_memoryUsed == 0.
+    extraLoadedTxds = 0;
+    CStreaming::Init2();
+    Short();
+    appHeapPressure = 2u * MIB;
+    appHeapFreedPerFile = MIB;
+    CStreaming::MakeSpaceFor(64 * 1024);
+    CHECK(removals == 2 && appHeapPressure == 0u && FlagsDown());
+
+    // MakeTexturePoolSpaceFor evicts under app-heap pressure even when linear texture pool is full free.
+    CStreaming::Init2();
+    Short();
+    poolFree = 20u * MIB;
+    appHeapPressure = MIB;
+    appHeapFreedPerFile = MIB;
+    MakeTexturePoolSpaceFor(64 * 1024);
+    CHECK(removals == 1 && lastRemoved == USED[0] && appHeapPressure == 0u && FlagsDown());
+
+    // Protected flags and referenced TXDs are never evicted by soft-ceiling pressure.
+    CStreaming::Init2();
+    Short();
+    CStreaming::ms_aInfoForModel[USED[0]].SetFlag(STRFLAG_DONTDELETE);
+    CStreaming::ms_aInfoForModel[USED[1]].SetFlag(STRFLAG_MISSION_REQUIRED);
+    txdRefs[USED[2] - RESOURCE_ID_TXD] = 1;
+    appHeapPressure = 2u * MIB;
+    appHeapFreedPerFile = MIB;
+    CStreaming::MakeSpaceFor(0);
+    CHECK(removals == 0 && FlagsDown());
+
+    // Early abort stops immediately when an eviction fails to reduce app-heap pressure.
+    extraLoadedTxds = 24;
+    CStreaming::Init2();
+    Short();
+    appHeapPressure = 4u * MIB;
+    appHeapFreedPerFile = 0u;
+    CStreaming::MakeSpaceFor(0);
+    CHECK(removals == 1 && refreshOverheadCalls == 1 && FlagsDown());
+
+    CStreaming::Init2();
+    Short();
+    poolFree = 20u * MIB;
+    appHeapPressure = 4u * MIB;
+    appHeapFreedPerFile = 0u;
+    MakeTexturePoolSpaceFor(0);
+    CHECK(removals == 1 && refreshOverheadCalls == 1 && FlagsDown());
+
+    // Soft-ceiling eviction prefers entity, vehicle, and ped eviction before falling back to TXDs.
+    extraLoadedTxds = 0;
+    CStreaming::Init2();
+    Short();
+    appHeapPressure = MIB;
+    appHeapFreedPerFile = MIB;
+    entityDeleteSucceeds = true;
+    CStreaming::MakeSpaceFor(0);
+    CHECK(entityDeletes == 1 && removals == 0 && appHeapPressure == 0u && FlagsDown());
+
+    // Stale overhead refresh clears false pressure without evicting any resident asset.
+    CStreaming::Init2();
+    Short();
+    appHeapPressure = 2u * MIB;
+    useFreshAppHeapPressure = true;
+    appHeapPressureFresh = 0u;
+    CStreaming::MakeSpaceFor(0);
+    CHECK(refreshOverheadCalls == 1 && removals == 0 && worldLooks == 0 && FlagsDown());
+
+    // Active conversion deadline prevents soft-ceiling eviction loops from overrunning frame budget.
+    CStreaming::Init2();
+    Short();
+    poolFree = 20u * MIB;
+    appHeapPressure = 2u * MIB;
+    appHeapFreedPerFile = MIB;
+    gConvertDeadlineUs = 1u;
+    convertTimeLeftBudget = 0;
+    MakeTexturePoolSpaceFor(0);
+    CHECK(removals == 0 && convertTimeLeftCalls == 1 && FlagsDown());
+    extraLoadedTxds = 0;
+}
+
 }  // namespace
 
 int main()
@@ -234,6 +386,7 @@ int main()
     CheckBeforeSetUp();
     CheckAfterSetUp();
     CheckHysteresisBudgetCap();
+    CheckAppHeapSoftCeilingEviction();
     printf(failures ? "FAIL %d\n" : "PASS stream_evict_3ds\n", failures);
     return failures ? 1 : 0;
 }

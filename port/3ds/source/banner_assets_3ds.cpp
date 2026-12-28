@@ -3572,10 +3572,10 @@ static void BakeLitVertexColor(const Vec3 &n3ds,
     maxCeil = 1.16f;
   } else {
     // Bright studio portrait fill keeps character faces and dark jerseys legible on the 3DS LCD.
-    lr = (0.68f + 0.18f * hemi) + 0.44f * ndotk + 0.22f * wfill + 0.20f * cfill;
-    lg = (0.66f + 0.18f * hemi) + 0.42f * ndotk + 0.20f * wfill + 0.20f * cfill;
-    lb = (0.64f + 0.17f * hemi) + 0.38f * ndotk + 0.18f * wfill + 0.22f * cfill;
-    minFloor = 0.68f;
+    lr = (0.76f + 0.16f * hemi) + 0.42f * ndotk + 0.22f * wfill + 0.22f * cfill;
+    lg = (0.75f + 0.16f * hemi) + 0.40f * ndotk + 0.21f * wfill + 0.21f * cfill;
+    lb = (0.74f + 0.15f * hemi) + 0.38f * ndotk + 0.20f * wfill + 0.22f * cfill;
+    minFloor = 0.75f;
     maxCeil = 1.38f;
   }
 
@@ -3651,6 +3651,74 @@ static void BlitRgbaRect(std::vector<uint8_t> *atlas,
     uint8_t *drow = atlas->data() +
                     (static_cast<size_t>(dstY + y) * atlasW + dstX) * 4u;
     memcpy(drow, srow, static_cast<size_t>(dstW) * 4u);
+  }
+}
+
+// Lift dark ped albedos for 1x-modulate HOME Menu rendering while preserving hue and highlights.
+static void LiftPedTextureBrightness(std::vector<uint8_t> *rgba) {
+  if (!rgba || rgba->size() < 4u) return;
+  const size_t pxCount = rgba->size() / 4u;
+  uint32_t hist[256];
+  memset(hist, 0, sizeof(hist));
+  uint32_t sampleCount = 0u;
+  const float kGamma = 0.84f;
+  double postGammaSum = 0.0;
+  for (size_t i = 0; i < pxCount; ++i) {
+    const uint8_t *px = rgba->data() + i * 4u;
+    if (px[3] < 128u) continue;
+    if (static_cast<uint32_t>(px[0]) + px[1] + px[2] < 12u) continue;
+    float lum = 0.299f * px[0] + 0.587f * px[1] + 0.114f * px[2];
+    hist[FloatToU8(lum)]++;
+    sampleCount++;
+    postGammaSum += static_cast<double>(powf(lum / 255.0f, kGamma) * 255.0f);
+  }
+  if (sampleCount == 0u) return;
+
+  uint32_t targetIdx = (sampleCount * 9u) / 10u;
+  uint32_t accum = 0u;
+  float p90 = 0.0f;
+  for (uint32_t b = 0; b < 256u; ++b) {
+    accum += hist[b];
+    if (accum > targetIdx) {
+      p90 = static_cast<float>(b);
+      break;
+    }
+  }
+  const float postGammaMean =
+      static_cast<float>(postGammaSum / static_cast<double>(sampleCount));
+  const float postGammaP90 = powf(p90 / 255.0f, kGamma) * 255.0f;
+
+  float gain = 1.0f;
+  if (postGammaMean > 1.0f && postGammaMean < 82.0f) {
+    gain = 82.0f / postGammaMean;
+  }
+  if (postGammaP90 > 1.0f) {
+    float headroom = 186.0f / postGammaP90;
+    if (headroom < 1.0f) headroom = 1.0f;
+    if (gain > headroom) gain = headroom;
+  }
+  gain = ClampF(gain, 1.0f, 1.65f);
+
+  for (size_t i = 0; i < pxCount; ++i) {
+    uint8_t *px = rgba->data() + i * 4u;
+    if (px[3] < 16u) continue;
+    if (static_cast<uint32_t>(px[0]) + px[1] + px[2] < 6u) continue;
+    float oldL = (0.299f * px[0] + 0.587f * px[1] + 0.114f * px[2]) / 255.0f;
+    if (oldL < 1e-4f) continue;
+    float newL = powf(oldL, kGamma) * gain;
+    if (newL > 0.78f) {
+      newL = 0.78f + 0.22f * tanhf((newL - 0.78f) / 0.36f);
+    }
+    float scale = newL / oldL;
+    uint8_t maxChan = px[0] > px[1] ? px[0] : px[1];
+    if (px[2] > maxChan) maxChan = px[2];
+    if (maxChan > 0u) {
+      float maxScale = 255.0f / static_cast<float>(maxChan);
+      if (scale > maxScale) scale = maxScale;
+    }
+    px[0] = FloatToU8(static_cast<float>(px[0]) * scale);
+    px[1] = FloatToU8(static_cast<float>(px[1]) * scale);
+    px[2] = FloatToU8(static_cast<float>(px[2]) * scale);
   }
 }
 
@@ -4388,7 +4456,8 @@ class DioramaBuilder {
       groundShift.p[2] = -minPedZ;
       for (size_t bi = 0; bi < bakedGeoms.size(); ++bi) {
         EmitGeometry(bakedGeoms[bi].geom, groundShift, placement, &pedTxd, base,
-                     false, RgbMake(255, 255, 255), RgbMake(255, 255, 255), lightZSign);
+                     false, RgbMake(255, 255, 255), RgbMake(255, 255, 255), lightZSign,
+                     true);
       }
 
       // Attach weapon DFF to bone 24 (R Hand) world transform, dropping gunflash.
@@ -4490,6 +4559,7 @@ class DioramaBuilder {
     BlitRgbaRect(&atlasRgba, kAtlasW, 192u, 0u, 64u, 64u, headRgba.data(), headW, headH);
     BlitRgbaRect(&atlasRgba, kAtlasW, 192u, 64u, 64u, 64u, shoeRgba.data(), shoeW, shoeH);
     for (size_t i = 3u; i < atlasRgba.size(); i += 4u) atlasRgba[i] = 255u;
+    LiftPedTextureBrightness(&atlasRgba);
 
     int32_t cjAtlasTexIdx = whiteTexIdx_;
     if (scene_->textures.size() < PORT_BANNER_MAX_SCENE_TEXTURES) {
@@ -4723,6 +4793,13 @@ class DioramaBuilder {
     return true;
   }
 
+  void AddFrontShootoutLights(float groundY) {
+    // Balanced viewer-facing fill lights illuminate outer shooters without washing out cars or flashes.
+    AddPointLight(Vec3Make(-8.2f, groundY + 4.4f, 7.8f), 0.94f, 0.98f, 1.00f, 9.6f, 0.62f);
+    AddPointLight(Vec3Make(8.2f, groundY + 4.4f, 7.8f), 0.98f, 0.95f, 1.00f, 9.6f, 0.62f);
+    AddPointLight(Vec3Make(0.0f, groundY + 4.6f, 8.2f), 1.00f, 0.97f, 0.92f, 10.5f, 0.36f);
+  }
+
   bool AddBackCrewPortrait(float groundY) {
     bool any = false;
     // Yaw 0 deg maps ped +Y_sa forward to -Z_3ds so the crew faces the back viewer directly.
@@ -4780,6 +4857,10 @@ class DioramaBuilder {
           float addR = 0.0f, addG = 0.0f, addB = 0.0f;
           for (size_t li = 0; li < pointLights_.size(); ++li) {
             const ScenePointLight &pl = pointLights_[li];
+            if ((pl.pos.z > 0.14f && vPos.z < -0.14f) ||
+                (pl.pos.z < -0.14f && vPos.z > 0.14f)) {
+              continue;
+            }
             Vec3 delta = Vec3Sub(pl.pos, vPos);
             float distSq = Vec3Dot(delta, delta);
             if (distSq >= pl.radius * pl.radius) continue;
@@ -5087,7 +5168,8 @@ class DioramaBuilder {
   int32_t ResolveTexture(const TxdReader *modelTxd,
                          const std::string &modelTag,
                          const std::string &texName,
-                         bool *outTexHasAlpha) {
+                         bool *outTexHasAlpha,
+                         bool isPed = false) {
     *outTexHasAlpha = false;
     if (texName.empty()) return whiteTexIdx_;
     std::string lower = ToLowerAscii(texName);
@@ -5141,6 +5223,9 @@ class DioramaBuilder {
       tex.rgba.swap(scaled);
       tex.width = dw;
       tex.height = dh;
+    }
+    if (isPed && sourceTxd == modelTxd) {
+      LiftPedTextureBrightness(&tex.rgba);
     }
     tex.formatHint = alpha ? PORT_BANNER_ASSET_TEX_RGBA4 : PORT_BANNER_ASSET_TEX_ETC1;
     tex.name = cacheKey;
@@ -5197,7 +5282,8 @@ class DioramaBuilder {
                     bool isVehicle,
                     RgbColor primaryRgb,
                     RgbColor secondaryRgb,
-                    float lightZSign) {
+                    float lightZSign,
+                    bool isPed = false) {
     if (geom.positions.empty() || geom.triangles.empty()) return;
     std::vector<Vec3> normals = geom.normals;
     EnsureVertexNormals(geom.positions, geom.triangles, &normals);
@@ -5261,7 +5347,7 @@ class DioramaBuilder {
 
       bool texAlpha = false;
       int32_t texIdx =
-          ResolveTexture(modelTxd, modelTag, mat.texName, &texAlpha);
+          ResolveTexture(modelTxd, modelTag, mat.texName, &texAlpha, isPed);
       bool translucent = (ma < 250u) || texAlpha || !mat.maskName.empty();
       MatBucketKey key = {texIdx, translucent, false, mat.clampUv};
       size_t meshIdx = GetOrCreateMesh(key, modelTag);
@@ -5269,7 +5355,7 @@ class DioramaBuilder {
 
       std::vector<int32_t> remap(geom.positions.size(), -1);
       bool hasUv = (geom.uvs.size() == geom.positions.size() * 2u);
-      bool hasPrelit = (!isVehicle &&
+      bool hasPrelit = (!isVehicle && !isPed &&
                         geom.prelitRgba.size() == geom.positions.size() * 4u);
 
       for (size_t k = 0; k < trisByMat[mi].size(); ++k) {
@@ -5752,6 +5838,7 @@ PortBannerExtractStatus PortBannerExtractScene(
       Placement3D b2 = {7.85f, groundY, 4.30f, 78.0f, 2.38f};
       anyActor |= builder.AddPosedPedWithWeapon(kShootoutBallas2, 3, kShootoutPistol,
                                                 2, kPoseLspdAim, b2, true, 4.2f);
+      builder.AddFrontShootoutLights(groundY);
       anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
     }
@@ -5777,6 +5864,7 @@ PortBannerExtractStatus PortBannerExtractScene(
       Placement3D b2 = {8.1f, groundY, 3.70f, 92.0f, 2.42f};
       anyActor |= builder.AddPosedPedWithWeapon(
           kShootoutBallas2, 3, kShootoutPistol, 2, kPoseCoverCrouch, b2, true, 3.8f);
+      builder.AddFrontShootoutLights(groundY);
       anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
     }

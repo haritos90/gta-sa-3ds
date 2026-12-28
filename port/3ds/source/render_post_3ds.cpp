@@ -585,6 +585,7 @@ bool PortRenderBloomPass(RwRaster *frontBuffer, int intensityLimit, int intensit
     mainContext.activeProgram = PROGRAM_NONE;
     RecordHardwareScissorReset(mainContext);
     topBound = true;
+    bottomLeftBound = false;
     if (stereoOutputActive && was2dRecording) {
         EnsureGxQueueRoom(4);
         C3D_FrameSplit(GX_CMDLIST_FLUSH);

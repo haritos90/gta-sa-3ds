@@ -188,14 +188,15 @@ static void CheckNonOverlappingPitches()
     CHECK(75.0f - 5.0f + 28.0f <= 102.0f - 2.0f);
     CHECK(102.0f + 11.0f * 28.0f < 417.2f);
 
-    // SCR_DISPLAY_ADVANCED rows (82..278 step 28), Restore Model Defaults (340), and Back (378) fit cleanly.
-    const float gfxLastRowY = 82.0f + 7.0f * 28.0f;
+    // SCR_DISPLAY_ADVANCED rows (82..271 step 27), Restore Defaults (314), Cancel (348), and Back (382) fit cleanly.
+    const float gfxLastRowY = 82.0f + 7.0f * 27.0f;
     CHECK(82.0f - 5.0f > titleBottom);
-    CHECK((138.0f - 1.0f) + 26.0f < 166.0f);
-    CHECK(gfxLastRowY + 28.0f <= 340.0f);
-    CHECK(340.0f + 28.0f <= 378.0f);
-    CHECK(378.0f + 28.0f < 417.2f);
-    CHECK(378.0f + 47.0f < 448.0f);
+    CHECK((244.0f - 1.0f) + 26.0f < 271.0f);
+    CHECK(gfxLastRowY + 28.0f <= 314.0f);
+    CHECK(314.0f + 28.0f <= 348.0f);
+    CHECK(348.0f + 28.0f <= 382.0f);
+    CHECK(382.0f + 28.0f < 417.2f);
+    CHECK(382.0f + 47.0f < 448.0f);
 
     // SCR_3DS_EFFECTS rows (82..306 step 28) and Back (374) clear title and hint footer.
     const float vfxLastRowY = 82.0f + 8.0f * 28.0f;

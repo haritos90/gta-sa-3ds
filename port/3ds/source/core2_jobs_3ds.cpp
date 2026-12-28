@@ -3,6 +3,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "grass_job_3ds.h"
+#include "shadow_job_3ds.h"
+#include "water_job_3ds.h"
+
 #ifdef GTASA_3DS_RUN_REPORTS
 #include "diagnostics_3ds.h"
 #endif
@@ -20,12 +24,12 @@ unsigned long long TicksToUs(unsigned long long ticks)
 }
 #endif
 
-void WaitSlotDone(PortCore2JobQueue *queue, int handle, unsigned char kind)
+void WaitSlotDone(PortCore2JobQueue *queue, int slot, unsigned char kind)
 {
-    if (queue->slots[handle].state != PORT_CORE2_STATE_RUNNING)
+    if (queue->slots[slot].state != PORT_CORE2_STATE_RUNNING)
         return;
     const u64 start = svcGetSystemTick();
-    while (queue->slots[handle].state == PORT_CORE2_STATE_RUNNING)
+    while (queue->slots[slot].state == PORT_CORE2_STATE_RUNNING)
         LightEvent_Wait(&queue->done);
     const u64 elapsed = svcGetSystemTick() - start;
     if (kind < PORT_CORE2_JOB_KINDS)
@@ -46,6 +50,7 @@ void PortCore2QueueInit(PortCore2JobQueue *queue)
     for (int i = 0; i < PORT_CORE2_QUEUE_SLOTS; i++)
         queue->slots[i].state = PORT_CORE2_STATE_FREE;
     LightEvent_Init(&queue->done, RESET_ONESHOT);
+    queue->nextGeneration = 1u;
     queue->initialized = true;
 }
 
@@ -75,9 +80,14 @@ int PortCore2QueueSubmit(PortCore2JobQueue *queue, PortCore2JobKind kind, PortCo
     }
     if (slot < 0)
         return -1;
+    unsigned gen = queue->nextGeneration;
+    queue->nextGeneration = (gen + 1u) & 0x07FFFFFFu;
+    if (queue->nextGeneration == 0u)
+        queue->nextGeneration = 1u;
     PortCore2JobSlot &entry = queue->slots[slot];
     entry.fn = fn;
     entry.arg = arg;
+    entry.generation = (int)gen;
     entry.kind = (unsigned char)kind;
     // Publish payload fields before exposing QUEUED state to the Core 2 worker.
     __sync_synchronize();
@@ -85,7 +95,7 @@ int PortCore2QueueSubmit(PortCore2JobQueue *queue, PortCore2JobKind kind, PortCo
     __sync_synchronize();
     if (queue->wake)
         queue->wake();
-    return slot;
+    return ((int)gen << 4) | slot;
 }
 
 bool PortCore2QueueRunOne(PortCore2JobQueue *queue)
@@ -117,29 +127,39 @@ bool PortCore2QueueRunOne(PortCore2JobQueue *queue)
 
 void PortCore2QueueJoin(PortCore2JobQueue *queue, int handle)
 {
-    if (!queue || !queue->initialized || (unsigned)handle >= (unsigned)PORT_CORE2_QUEUE_SLOTS)
+    const int slot = handle & 0x0F;
+    const int gen = handle >> 4;
+    if (!queue || !queue->initialized || handle < 0 || slot >= PORT_CORE2_QUEUE_SLOTS || gen <= 0)
         return;
-    PortCore2JobSlot &entry = queue->slots[handle];
+    PortCore2JobSlot &entry = queue->slots[slot];
+    if (entry.state == PORT_CORE2_STATE_FREE || entry.generation != gen)
+        return;
     const unsigned char kind = entry.kind;
     if (__sync_bool_compare_and_swap(&entry.state, PORT_CORE2_STATE_QUEUED, PORT_CORE2_STATE_RUNNING)) {
         __sync_synchronize();
         entry.fn(entry.arg);
         if (kind < PORT_CORE2_JOB_KINDS)
             __sync_fetch_and_add(&queue->stats.inlineRuns[kind], 1u);
+        entry.generation = 0;
         __sync_synchronize();
         entry.state = PORT_CORE2_STATE_FREE;
         return;
     }
-    WaitSlotDone(queue, handle, kind);
+    WaitSlotDone(queue, slot, kind);
+    entry.generation = 0;
     __sync_synchronize();
     entry.state = PORT_CORE2_STATE_FREE;
 }
 
 void PortCore2QueueCancelOrJoin(PortCore2JobQueue *queue, int handle)
 {
-    if (!queue || !queue->initialized || (unsigned)handle >= (unsigned)PORT_CORE2_QUEUE_SLOTS)
+    const int slot = handle & 0x0F;
+    const int gen = handle >> 4;
+    if (!queue || !queue->initialized || handle < 0 || slot >= PORT_CORE2_QUEUE_SLOTS || gen <= 0)
         return;
-    PortCore2JobSlot &entry = queue->slots[handle];
+    PortCore2JobSlot &entry = queue->slots[slot];
+    if (entry.state == PORT_CORE2_STATE_FREE || entry.generation != gen)
+        return;
     const unsigned char kind = entry.kind;
     if (__sync_bool_compare_and_swap(&entry.state, PORT_CORE2_STATE_QUEUED, PORT_CORE2_STATE_FREE)) {
         if (kind < PORT_CORE2_JOB_KINDS)
@@ -148,7 +168,8 @@ void PortCore2QueueCancelOrJoin(PortCore2JobQueue *queue, int handle)
     }
     if (entry.state == PORT_CORE2_STATE_FREE)
         return;
-    WaitSlotDone(queue, handle, kind);
+    WaitSlotDone(queue, slot, kind);
+    entry.generation = 0;
     __sync_synchronize();
     entry.state = PORT_CORE2_STATE_FREE;
 }
@@ -157,8 +178,13 @@ void PortCore2QueueCancelAll(PortCore2JobQueue *queue)
 {
     if (!queue || !queue->initialized)
         return;
-    for (int i = 0; i < PORT_CORE2_QUEUE_SLOTS; i++)
-        PortCore2QueueCancelOrJoin(queue, i);
+    for (int i = 0; i < PORT_CORE2_QUEUE_SLOTS; i++) {
+        if (queue->slots[i].state == PORT_CORE2_STATE_FREE)
+            continue;
+        const int gen = queue->slots[i].generation;
+        if (gen > 0)
+            PortCore2QueueCancelOrJoin(queue, (gen << 4) | i);
+    }
 }
 
 void PortCore2JobsSetWorkerHooks(PortCore2WakeFn wake, PortCore2AvailFn avail)
@@ -200,6 +226,9 @@ void PortCore2JobsCancelAll()
 
 void PortCore2JobsEndFrame()
 {
+    PortWaterJobCancelPending();
+    PortShadowJobCancelPending();
+    PortGrassJobCancelPending();
     PortCore2JobsCancelAll();
 }
 

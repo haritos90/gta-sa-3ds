@@ -2549,6 +2549,9 @@ void CBike::PreRender() {
     matrix *= tempMat;
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aBikeNodes[BIKE_FORKS]);
+#endif
 
     if (m_aBikeNodes[BIKE_HANDLEBARS]) {
       matrix.Attach(RwFrameGetMatrix(m_aBikeNodes[BIKE_HANDLEBARS]), false);
@@ -2560,6 +2563,9 @@ void CBike::PreRender() {
       } else
         matrix.SetTranslate(posn);
       matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aBikeNodes[BIKE_HANDLEBARS]);
+#endif
     }
   }
 
@@ -2573,6 +2579,9 @@ void CBike::PreRender() {
     matrix.SetRotate(fRotateAng, 0.0f, 0.0f);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aBikeNodes[BIKE_SWINGARM]);
+#endif
   }
 
   matrix.Attach(RwFrameGetMatrix(m_aBikeNodes[BIKE_WHEEL_F]), false);
@@ -2591,12 +2600,18 @@ void CBike::PreRender() {
     matrix.SetRotateX(m_aWheelPitchAngles[0]);
   matrix.Translate(posn);
   matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+  RwFrameUpdateObjects(m_aBikeNodes[BIKE_WHEEL_F]);
+#endif
 
   matrix.Attach(RwFrameGetMatrix(m_aBikeNodes[BIKE_MUDGUARD_F]), false);
   matrix.GetTranslate().x = posn.x;
   matrix.GetTranslate().y = posn.y;
   matrix.GetTranslate().z = posn.z;
   matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+  RwFrameUpdateObjects(m_aBikeNodes[BIKE_MUDGUARD_F]);
+#endif
 
   matrix.Attach(RwFrameGetMatrix(m_aBikeNodes[BIKE_WHEEL_R]), false);
   posn = matrix.GetTranslate();
@@ -2607,6 +2622,9 @@ void CBike::PreRender() {
     matrix.SetRotateX(m_aWheelPitchAngles[1]);
   matrix.Translate(posn);
   matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+  RwFrameUpdateObjects(m_aBikeNodes[BIKE_WHEEL_R]);
+#endif
 
   if (m_aBikeNodes[BIKE_CHASSIS]) {
     matrix.Attach(RwFrameGetMatrix(m_aBikeNodes[BIKE_CHASSIS]), false);
@@ -2618,6 +2636,9 @@ void CBike::PreRender() {
     matrix.RotateY(RideAnimData.m_fLeanAngle);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aBikeNodes[BIKE_CHASSIS]);
+#endif
   }
 }
 

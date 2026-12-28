@@ -220,12 +220,11 @@ struct EqBand : PortMixBand {
 
 class Buffer;
 
-#ifdef __3DS__
-const int NDSP_HW_FIRST = 1;
-const int NDSP_HW_COUNT = 24;
-const DWORD NDSP_HW_MAX_RATE = 65456u;
-const unsigned int LINEAR_PCM_SLAB_BYTES = 1024u * 1024u;
-const unsigned int LINEAR_PCM_MAX_BUFFER_BYTES = 64u * 1024u;
+const unsigned int LINEAR_PCM_SLAB_BYTES_FULL = 2u * 1024u * 1024u;
+const unsigned int LINEAR_PCM_SLAB_BYTES_COMPACT = 1536u * 1024u;
+const unsigned int LINEAR_PCM_SLAB_BYTES_FALLBACK = 1024u * 1024u;
+const unsigned int LINEAR_PCM_COMPACT_LINEAR_THRESHOLD = 36u * 1024u * 1024u;
+const unsigned int LINEAR_PCM_MAX_BUFFER_BYTES = 256u * 1024u;
 const unsigned int LINEAR_PCM_ALIGN = 32u;
 const unsigned int LINEAR_PCM_MAX_SPANS = MAX_BUFFERS * 2u;
 
@@ -234,10 +233,11 @@ struct LinearPcmSpan {
     unsigned int size;
 };
 
-// Capped 1 MiB linear PCM slab for hardware NDSP voices; overflows use heap.
+// Bounded linear PCM slab for mono static voices; overflows fall back to app heap.
 class LinearPcmPool {
     LightLock lock;
     unsigned char *base;
+    unsigned int slabBytes;
     LinearPcmSpan freeSpans[LINEAR_PCM_MAX_SPANS];
     unsigned int freeCount;
     unsigned int activeCount;
@@ -251,13 +251,23 @@ public:
         LightLock_Lock(&lock);
         open = true;
         if (!base) {
-            base = (unsigned char *)linearAlloc(LINEAR_PCM_SLAB_BYTES);
+            const size_t linearSize = envGetLinearHeapSize();
+            unsigned int desired = (linearSize > 0u && linearSize < LINEAR_PCM_COMPACT_LINEAR_THRESHOLD)
+                                       ? LINEAR_PCM_SLAB_BYTES_COMPACT
+                                       : LINEAR_PCM_SLAB_BYTES_FULL;
+            base = (unsigned char *)linearAlloc(desired);
+            if (!base && desired > LINEAR_PCM_SLAB_BYTES_FALLBACK) {
+                desired = LINEAR_PCM_SLAB_BYTES_FALLBACK;
+                base = (unsigned char *)linearAlloc(desired);
+            }
             if (base) {
+                slabBytes = desired;
                 freeSpans[0].offset = 0u;
-                freeSpans[0].size = LINEAR_PCM_SLAB_BYTES;
+                freeSpans[0].size = slabBytes;
                 freeCount = 1u;
                 activeCount = 0u;
             } else {
+                slabBytes = 0u;
                 freeCount = 0u;
             }
         }
@@ -272,6 +282,7 @@ public:
         if (base && activeCount == 0u) {
             toFree = base;
             base = NULL;
+            slabBytes = 0u;
             freeCount = 0u;
         }
         LightLock_Unlock(&lock);
@@ -321,7 +332,7 @@ public:
             return;
         unsigned char *toFree = NULL;
         LightLock_Lock(&lock);
-        if (base && ptr >= base && ptr < base + LINEAR_PCM_SLAB_BYTES) {
+        if (base && ptr >= base && ptr < base + slabBytes) {
             const unsigned int offset = (unsigned int)(ptr - base);
             const unsigned int spanSize = (unsigned int)allocated;
             // Insert in offset order and coalesce adjacent free spans.
@@ -352,6 +363,7 @@ public:
             if (!open && activeCount == 0u) {
                 toFree = base;
                 base = NULL;
+                slabBytes = 0u;
                 freeCount = 0u;
             }
         }
@@ -360,6 +372,13 @@ public:
             linearFree(toFree);
     }
 };
+
+LinearPcmPool linearPcmPool;
+
+#ifdef __3DS__
+const int NDSP_HW_FIRST = 1;
+const int NDSP_HW_COUNT = 24;
+const DWORD NDSP_HW_MAX_RATE = 65456u;
 
 struct HwChannel {
     Buffer *owner;
@@ -376,7 +395,6 @@ struct HwChannel {
     bool twoBuf;
 };
 
-LinearPcmPool linearPcmPool;
 HwChannel hwChannels[NDSP_HW_COUNT];
 LightLock hwLock;
 
@@ -514,9 +532,9 @@ class Buffer : public IDirectSoundBuffer8 {
     LONG mixSnapVolume;
     DWORD fxCount;
     EqBand fx[MAX_EQ_BANDS];
-#ifdef __3DS__
     bool isLinearPcm;
     DWORD linearAllocSize;
+#ifdef __3DS__
     volatile int hwCh;
 #endif
     LONG reverbRoomMb;
@@ -712,9 +730,9 @@ public:
           playbackRate(0), blockAlign(1), channels(1), bits(16), volume(DSBVOLUME_MAX), gain(1.0f), gainDirty(false),
           position(0), mixedBlock(0), looping(false), playing(false), pendingCommitGen(0), positionDeferred(false),
           panLeft(1.0f), panRight(1.0f), panDirty(false), panListenerGen(0), mixLeft(1.0f), mixRight(1.0f),
-          mixSnapPending(false), mixSnapVolume(DSBVOLUME_MAX), fxCount(0),
+          mixSnapPending(false), mixSnapVolume(DSBVOLUME_MAX), fxCount(0), isLinearPcm(false), linearAllocSize(0),
 #ifdef __3DS__
-          isLinearPcm(false), linearAllocSize(0), hwCh(0),
+          hwCh(0),
 #endif
           reverbRoomMb(0), reverbSendGain(0.0f),
           next(NULL), previous(NULL)
@@ -748,14 +766,10 @@ public:
             bufferBytes -= capacity;
             LightLock_Unlock(&buffersLock);
         }
-#ifdef __3DS__
         if (isLinearPcm)
             linearPcmPool.Free(data, linearAllocSize);
         else
             free(data);
-#else
-        free(data);
-#endif
     }
 
     PropertySet *GetPropertySet() { return &propertyFacet; }
@@ -792,7 +806,6 @@ public:
         if (!size || size > MAX_BUFFER_BYTES)
             return DSERR_INVALIDPARAM;
         capacity = size;
-#ifdef __3DS__
         if (bits == 16 && channels == 1 && !(caps & DSBCAPS_CTRLFX) && size <= LINEAR_PCM_MAX_BUFFER_BYTES) {
             data = linearPcmPool.Alloc(size, &linearAllocSize);
             if (data) {
@@ -803,11 +816,13 @@ public:
                 }
             }
         }
-        if (!data)
-#endif
+        if (!data) {
             data = (unsigned char *)(caps & GTASA_3DS_DSBCAPS_UNCLEARED ? malloc(size) : calloc(1, size));
-        if (!data)
-            return DSERR_GENERIC;
+            if (!data) {
+                PortMemoryNoteHeapPressure();
+                return DSERR_GENERIC;
+            }
+        }
         panLeft = panRight = 1.0f;
         panDirty = (caps & DSBCAPS_CTRL3D) != 0;
         panListenerGen = 0;
@@ -874,16 +889,12 @@ public:
         if (clearNow)
             memset(data, 0, size);
         PublishCursorLocked();
-#ifdef __3DS__
         const bool flushCleared = clearNow && isLinearPcm;
         unsigned char *flushPtr = data;
         const DWORD flushLen = linearAllocSize;
-#endif
         LightLock_Unlock(&lock);
-#ifdef __3DS__
         if (flushCleared)
             PortFlushDataCache(flushPtr, flushLen, true);
-#endif
         return true;
     }
 
@@ -1065,7 +1076,6 @@ public:
 
     HRESULT STDMETHODCALLTYPE Unlock(LPVOID audio1, DWORD bytes1, LPVOID audio2, DWORD bytes2)
     {
-#ifdef __3DS__
         LightLock_Lock(&lock);
         const bool linear = isLinearPcm;
         const unsigned char *base = data;
@@ -1098,12 +1108,6 @@ public:
                 PortFlushDataCache(audio2, bytes2, true);
             }
         }
-#else
-        (void)audio1;
-        (void)bytes1;
-        (void)audio2;
-        (void)bytes2;
-#endif
         return DS_OK;
     }
 
@@ -2076,8 +2080,8 @@ public:
         }
 #ifdef __3DS__
         ReleaseAllHwChannelsAfterExit();
-        linearPcmPool.Close();
 #endif
+        linearPcmPool.Close();
         if (output)
             linearFree(output);
         PortAudioStatsReport();
@@ -2169,8 +2173,8 @@ public:
             LightLock_Init(&reverbLock);
 #ifdef __3DS__
             LightLock_Init(&hwLock);
-            linearPcmPool.InitLock();
 #endif
+            linearPcmPool.InitLock();
             audioLocksInitialized = true;
         }
         LightLock_Lock(&listenerLock);
@@ -2223,9 +2227,7 @@ public:
         PortAudioStatsInit(silentOutput, openDspActive && !silentOutput);
 
         if (!silentOutput) {
-#ifdef __3DS__
             linearPcmPool.Open();
-#endif
             ndspSetOutputMode(NDSP_OUTPUT_STEREO);
             ndspChnSetInterp(0, NDSP_INTERP_LINEAR);
             ndspChnSetRate(0, (float)NDSP_SAMPLE_RATE);

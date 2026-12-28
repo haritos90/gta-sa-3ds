@@ -9,8 +9,6 @@ class CMenuManager;
 struct sMenuEntry;
 struct PortCheatKbLayout;
 struct PortCheatKbState;
-struct PortCheatPickerLayout;
-struct PortCheatPickerState;
 
 // Frontend TXD slots that need texture-pool and linear headroom before loading.
 enum PortFrontendTxdKind {
@@ -89,8 +87,6 @@ int32 GetTop2DMode();
 void SetTop2DMode(int32 mode);
 int32 GetBottomBrightness();
 void SetBottomBrightness(int32 level);
-int32 GetPortLanguage();
-void SetPortLanguage(int32 pref);
 int32 GetBannerPreset();
 void SetBannerPreset(int32 preset);
 
@@ -157,14 +153,12 @@ void PortFrontendPrintRadioStationList(CMenuManager *menu);
 // Whether to move up or down now, which repeats while the D-Pad or the stick is held.
 bool PortFrontendStepInput(bool up);
 void PortFrontendSetDefaultPreferences(CMenuManager *menu, int8 screenToDefault);
+void PortFrontendOnScreenSwitch(CMenuManager *menu, int8 prevScreen, int8 newScreen);
 
-// Shared Cheats dual-mode state and touch hooks bridging frontend and bottom UI.
+// Shared Cheats touch-keyboard state and touch hooks bridging frontend and bottom UI.
 bool PortCheatsIsKeyboardMode();
 const PortCheatKbLayout &PortCheatsKeyboardLayout();
 PortCheatKbState &PortCheatsKeyboardState();
-const PortCheatPickerLayout &PortCheatsPickerLayout();
-const PortCheatPickerState &PortCheatsPickerState();
-void PortCheatsGetActiveMasks(uint64_t *outLo, uint64_t *outHi);
 bool PortCheatsIsScreenActive();
 void PortCheatsHandleTouchDown(int x, int y);
 void PortCheatsHandleTouchMove(int x, int y);

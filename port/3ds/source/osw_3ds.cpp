@@ -61,6 +61,7 @@
 #include "vfx_settings_3ds.h"
 #include "Audio/AECutsceneTrackManager.h"
 #include "Audio/AudioEngine.h"
+#include "Audio/PC/GameAudioEvents.h"
 #include "Animation/AnimBlendAssociation.h"
 #include "Animation/AnimManager.h"
 #include "Animation/CutsceneMgr.h"
@@ -109,8 +110,11 @@ RwBool dontCreateVideoPlayer = TRUE;
 
 bool PortHudFrontendActive()
 {
-    // Progress screen fills the full 400x240 widescreen display.
+    // Progress screen and interactive pause map fill the full 400x240 widescreen display.
     if (PortProgressScreenActive())
+        return false;
+    if (FrontEndMenuManager.m_bMenuActive && FrontEndMenuManager.PortCurrentScreen() == SCR_MAP &&
+        FrontEndMenuManager.InOptionsMenu)
         return false;
     return FrontEndMenuManager.m_bMenuActive != false || CLoadingScreen::IsActive();
 }
@@ -657,6 +661,8 @@ char *InitUserDirectories()
         prepared = true;
         PortMakeUserDirectories();
         PortPersistRecoverUserFiles();
+        // Discard any retry snapshot left behind by a prior session.
+        PortMissionRetryClearSnapshot();
     }
     return userPath;
 }
@@ -1015,11 +1021,14 @@ void MessageLoop()
         retryTick.widescreenOn = TheCamera.m_WideScreenOn != 0;
         if (PortMissionRetryTickPrompt(retryTick))
             PortBottomUiMarkDirty();
-        if (PortMissionRetryIsPromptVisible() && !inMenu && !PortBottomUiIsDiagActive()) {
+        if (PortMissionRetryIsPromptVisible() && !inMenu && !PortBottomUiIsDiagActive() &&
+            !PortBottomUiIsPoolViewActive()) {
             // Confirm quick-retry with L+R+Select so it never collides with movement or Trip Skip.
             const u32 retryChord = KEY_L | KEY_R | KEY_SELECT;
-            if ((touchKeysHeld & retryChord) == retryChord && (touchKeysDown & retryChord) != 0)
-                PortMissionRetryRequest();
+            if ((touchKeysHeld & retryChord) == retryChord && (touchKeysDown & retryChord) != 0) {
+                if (!PortMissionRetryRequest())
+                    AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f, 1.0f);
+            }
         }
     }
     int scriptTouchX = 0;
@@ -1391,13 +1400,13 @@ int main(int argc, char **argv)
                 state.appliedPreset = PORT_BANNER_PRESET_DEFAULT;
                 PortBannerSaveState(PortGameUserDirectory(), state);
             } else {
-                SetBannerPreset(chosenPreset);
-                UserSettingsSave();
                 uint32_t sysResult = 0u;
                 int32_t status = PortProgressScreenApplyBanner(
                     titleId, getDvdGamePath(), PortGameUserDirectory(), chosenPreset,
                     PortUpdateCurrentVersion(), true, &sysResult);
                 if (status == PORT_BANNER_OK) {
+                    SetBannerPreset(chosenPreset);
+                    UserSettingsSave();
                     PortDiagEvent("banner", "first launch applied");
                     PortUpdateRequestRestart();
                     RsEventHandler(rsRWTERMINATE, NULL);
@@ -1450,7 +1459,7 @@ int main(int argc, char **argv)
             unsigned long long frameStartNs = PortNanoseconds();
             PortCountersFrameStart();
             PORT_UPDATE(PORT_UPDATE_OTHER_INPUT, MessageLoop());
-            if (RsGlobal.quit)
+            if (RsGlobal.quit || FrontEndMenuManager.m_WantsToRestartGame)
                 break;
             // Reap finished updater worker threads and release APT sleep locks.
             PortUpdatePoll();

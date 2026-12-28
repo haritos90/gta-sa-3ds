@@ -988,8 +988,20 @@ void CFileLoader::LoadAudioZone(const char *pLine) {
 }
 
 void CFileLoader::LoadCollisionFile(const char *pFilename, uint8 level) {
+#ifdef PLATFORM_3DS
+  // Allocate the collision read scratch buffer transiently instead of pinning BSS.
+  struct TempBufferGuard {
+    uint8 *ptr;
+    TempBufferGuard() : ptr((uint8 *)malloc(32768)) {}
+    ~TempBufferGuard() { free(ptr); }
+  } tempBufferGuard;
+  uint8 *tempBuffer = tempBufferGuard.ptr;
+  if (!tempBuffer)
+    return;
+#else
   static uint8 tempBuffer[32768]; // the largest collision model a .col file
                                   // holds (Android has the literal)
+#endif
   ColTag tag;
   s_native fileId;
   CBaseModelInfo *pModel;

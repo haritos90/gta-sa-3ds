@@ -30,6 +30,7 @@
 #include "suspend_3ds.h"
 #include "texcache_generate_3ds.h"
 #include "threads_3ds.h"
+#include "../../../thirdparty/rg_etc1/rg_etc1.h"
 
 namespace {
 
@@ -1246,6 +1247,7 @@ bool PortTexCacheRun()
     }
     ReportSkippedWork(plan, skipsReported);
     int status = FinishPlan();
+    rg_etc1::pack_etc1_block_shutdown();
     const char *state = exitRequested            ? "stopped, exit requested"
                         : stoppedEarly           ? "stopped, test limit"
                         : !started || failure    ? "stopped, failure"

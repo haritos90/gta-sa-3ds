@@ -48,5 +48,5 @@
 35400  warp 2255 -1736 90 13
 37600  snap sign.held
 39100  texpoolfill 0
-43500  snap sign.after
-45000  quit
+45500  snap sign.after
+47000  quit

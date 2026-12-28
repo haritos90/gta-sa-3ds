@@ -650,9 +650,6 @@ const UserSettingsKey UserSettingsKeys[] = {
 #undef BINDING
     {"Game", "Language", "English, French, German, Italian or Spanish"},
 #ifdef PLATFORM_3DS
-    {"Game", "PortLanguage",
-     "Port UI language: auto (follows game), en, fr, de, it, es, ru, uk, "
-     "pt-br, pl, or tr"},
     {"Game", "SkipIntro",
      "0 (the default) shows the startup title screens, 1 skips straight into "
      "loading"},
@@ -1627,8 +1624,6 @@ const NamedKey NamedKeys[] = {
     {"GyroBias", "Controls", "GyroBias", false, NamedKey::TEXT, 0, 0, nullptr},
     {"ControlMap", "Controls", "ControlMap", false, NamedKey::TEXT, 0, 0,
      nullptr},
-    {"PortLanguage", "Game", "PortLanguage", false, NamedKey::TEXT, 0, 0,
-     "auto"},
     {"SkipIntro", "Game", "SkipIntro", false, NamedKey::BOOL, 0, 1, "0"},
 #else
     // #5954: each player's right stick, and the second player's pad

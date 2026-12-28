@@ -360,8 +360,14 @@ public:
 
 // real names unknown: named from their use in CReplay::Update, SaveReplayToHD
 // and GoToNextBlock (were 8, 100000, and CReplay::Mode's 0 and 1)
+#ifdef PLATFORM_3DS
+// Instant replay is disabled on this platform; keep one minimal placeholder buffer.
+#define REPLAY_NUM_BUFFERS 1
+#define REPLAY_BUFFER_SIZE 16
+#else
 #define REPLAY_NUM_BUFFERS 8
 #define REPLAY_BUFFER_SIZE 100000
+#endif
 #define REPLAY_MODE_RECORD 0
 #define REPLAY_MODE_PLAYBACK 1
 

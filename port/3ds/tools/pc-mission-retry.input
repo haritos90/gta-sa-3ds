@@ -1,0 +1,38 @@
+# Test input script: PC Mission Retry verification via Pause Menu and post-Wasted bottom-screen touch banner.
+# Launches New Game (Mission 2 writes user/retry.bin automatically), verifies snapshot and GTASAsf1.b hash,
+# tests Pause -> Retry Mission (clock unchanged, save slot untouched), then triggers Wasted so the 15s
+# bottom-screen Retry touch banner appears, snapshots it, taps Retry, and verifies clean mission reload.
+0      name pcretry
+1      -
+2000   probe retry before
+2100   snap before.retry
+# Part 1: Pause -> slot 6 (Retry Mission) reload.
+3000   START
+3150   -
+4500   DDOWN
+4650   -
+5100   DDOWN
+5250   -
+5700   DDOWN
+5850   -
+6300   DDOWN
+6450   -
+6900   DDOWN
+7050   -
+7500   DDOWN
+7650   -
+8100   shot pause.retry
+8300   snap pause.retry
+9200   A
+9350   -
+26000  probe retry pause.after
+26200  shot pause.after
+26400  snap after.retry
+# Part 2: Wasted -> 15s bottom-screen Retry touch banner snapshot & stylus tap reload.
+27000  probe retry_tap retry.banner
+27500  respawn died
+66000  probe retry touch.after
+66200  shot touch.after
+66400  snap touch.after
+67000  probe mem done
+67500  quit

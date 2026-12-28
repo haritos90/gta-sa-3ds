@@ -1119,6 +1119,34 @@ void TestEtc1TextureCgfx()
             CHECK(ReadU32(cgfx.data(), mtob + 0x2FCu) == 0x00000026u);
         }
     }
+
+    // Rebuilding after pack_etc1_block_shutdown() must reinitialize the lookup table cleanly.
+    rg_etc1::pack_etc1_block_shutdown();
+    std::vector<uint8_t> cgfxAfterShutdown;
+    err = PORT_BANNER_CGFX_ERR_INVALID_ARG;
+    CHECK(PortBannerBuildCgfx(scene, cgfxAfterShutdown, &err));
+    CHECK(err == PORT_BANNER_CGFX_OK);
+    CHECK(cgfxAfterShutdown == cgfx);
+
+    // Scoped acquire/release holds must keep the table alive across shutdown calls.
+    rg_etc1::pack_etc1_block_shutdown();
+    CHECK(rg_etc1::pack_etc1_block_acquire());
+    CHECK(rg_etc1::pack_etc1_block_acquire());
+    rg_etc1::pack_etc1_block_shutdown();
+    std::vector<uint8_t> cgfxWhileScoped;
+    err = PORT_BANNER_CGFX_ERR_INVALID_ARG;
+    CHECK(PortBannerBuildCgfx(scene, cgfxWhileScoped, &err));
+    CHECK(err == PORT_BANNER_CGFX_OK);
+    CHECK(cgfxWhileScoped == cgfx);
+    rg_etc1::pack_etc1_block_release();
+    rg_etc1::pack_etc1_block_release();
+
+    std::vector<uint8_t> cgfxAfterRelease;
+    err = PORT_BANNER_CGFX_ERR_INVALID_ARG;
+    CHECK(PortBannerBuildCgfx(scene, cgfxAfterRelease, &err));
+    CHECK(err == PORT_BANNER_CGFX_OK);
+    CHECK(cgfxAfterRelease == cgfx);
+    rg_etc1::pack_etc1_block_shutdown();
 }
 
 }  // namespace

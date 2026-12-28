@@ -1531,8 +1531,14 @@ void CShadows::PortKickShadowJob() {
         continue;
       }
     }
-    if (buf->numGroups >= PORT_SHADOW_MAX_GROUPS)
+    if (buf->numGroups >= PORT_SHADOW_MAX_GROUPS) {
+      for (int32 i = ShadowNum;
+           i < ShadowsStoredToBeRendered && i < PORT_SHADOW_MAX_STORED; i++) {
+        if (!visited[i])
+          buf->overflowedShadow[i] = 1;
+      }
       break;
+    }
     PortShadowGroup &group = buf->groups[buf->numGroups++];
     group.shadowType = asShadowsStored[ShadowNum].Type;
     group.texturePtr = asShadowsStored[ShadowNum].pTex;
@@ -1725,6 +1731,16 @@ void CShadows::RenderStoredShadows() {
     asShadowsStored[ShadowNum].bRendered = false;
 
 #ifdef PLATFORM_3DS
+  // Tighten stored shadow range in stereo with a smooth fade to avoid hard
+  // pop-out.
+  const bool stereoActive = PortRenderStereoActive();
+  const CVector stereoCamPos = TheCamera.GetPosition();
+  const float stereoMaxDist = STATIC_SHADOW_DEFAULT_DRAW_DIST * 0.75f;
+  const float stereoMaxDistSqr = stereoMaxDist * stereoMaxDist;
+  const float stereoFadeStart = stereoMaxDist * 0.75f;
+  const float stereoFadeStartSqr = stereoFadeStart * stereoFadeStart;
+  const float stereoInvFadeSpan = 1.0f / (stereoMaxDist - stereoFadeStart);
+
   PortShadowFrameBuffers *shadowJob =
       CMirrors::bRenderingReflection ? NULL : PortShadowJobTakeAndJoin();
   if (shadowJob) {
@@ -1822,13 +1838,112 @@ void CShadows::RenderStoredShadows() {
           pShadow->bRendered = true;
         }
         RenderBuffer::RenderStuffInBuffer();
+      } else if (!asShadowsStored[ShadowNum].bRendered &&
+                 shadowJob->overflowedShadow[ShadowNum]) {
+        CStoredShadow *pShadow = &asShadowsStored[ShadowNum];
+        if (!pShadow->OnWater) {
+          if (stereoActive && !pShadow->bIsPlayer &&
+              pShadow->pTex != gpShadowHeliTex &&
+              pShadow->pTex != gpShadowBaronTex) {
+            const float dx = pShadow->Coors.x - stereoCamPos.x;
+            const float dy = pShadow->Coors.y - stereoCamPos.y;
+            if (dx * dx + dy * dy > stereoMaxDistSqr) {
+              pShadow->bRendered = true;
+              continue;
+            }
+          }
+          if (!PortIsShadowVisible(pShadow->Coors, pShadow->ForwardX,
+                                   pShadow->ForwardY, pShadow->SideX,
+                                   pShadow->SideY, pShadow->ShadowDepth)) {
+            pShadow->bRendered = true;
+            continue;
+          }
+        }
+        Int16 shadBrightness = pShadow->Brightness;
+        UInt8 shadRed = pShadow->Red;
+        UInt8 shadGreen = pShadow->Green;
+        UInt8 shadBlue = pShadow->Blue;
+        if (stereoActive && !pShadow->OnWater && !pShadow->bIsPlayer &&
+            pShadow->pTex != gpShadowHeliTex &&
+            pShadow->pTex != gpShadowBaronTex) {
+          const float sdx = pShadow->Coors.x - stereoCamPos.x;
+          const float sdy = pShadow->Coors.y - stereoCamPos.y;
+          const float sDistSqr = sdx * sdx + sdy * sdy;
+          if (sDistSqr > stereoFadeStartSqr) {
+            float sFade = 1.0f - (CMaths::Sqrt(sDistSqr) - stereoFadeStart) *
+                                     stereoInvFadeSpan;
+            if (sFade < 0.0f)
+              sFade = 0.0f;
+            shadBrightness = (Int16)(shadBrightness * sFade);
+            if (pShadow->Type == SHAD_TYPE_ADDITIVE ||
+                pShadow->Type == SHAD_TYPE_MASKCOLOR) {
+              shadRed = (UInt8)(shadRed * sFade);
+              shadGreen = (UInt8)(shadGreen * sFade);
+              shadBlue = (UInt8)(shadBlue * sFade);
+            }
+          }
+        }
+        SetRenderModeForShadowType(pShadow->Type);
+        RwRenderStateSet(rwRENDERSTATETEXTURERASTER,
+                         RwTextureGetRaster(pShadow->pTex));
+        ShadowPos = pShadow->Coors;
+        MaxDeltaX =
+            CMaths::Abs(pShadow->ForwardX) + CMaths::Abs(pShadow->SideX);
+        MaxDeltaY =
+            CMaths::Abs(pShadow->ForwardY) + CMaths::Abs(pShadow->SideY);
+        const float xMin = ShadowPos.x - MaxDeltaX;
+        const float xMax = ShadowPos.x + MaxDeltaX;
+        const float yMin = ShadowPos.y - MaxDeltaY;
+        const float yMax = ShadowPos.y + MaxDeltaY;
+        const int32 nLeft = MAX((Int32)SECTOR_FROM_COORD(xMin), 0);
+        const int32 nBottom = MAX((Int32)SECTOR_FROM_COORD(yMin), 0);
+        const int32 nRight =
+            MIN((Int32)SECTOR_FROM_COORD(xMax), NUM_SECTORS_X - 1);
+        const int32 nTop =
+            MIN((Int32)SECTOR_FROM_COORD(yMax), NUM_SECTORS_Y - 1);
+        CWorld::AdvanceCurrentScanCode();
+        s_maskColorIndicesEmitted = 0;
+        s_activeRealTimeShadow = pShadow->pRealTimeShadow;
+        for (int32 ly = nBottom; ly <= nTop; ly++) {
+          for (int32 lx = nLeft; lx <= nRight; lx++) {
+            CSector &sector = CWorld::GetSector(lx, ly);
+            if (pShadow->pRealTimeShadow) {
+              CastRealTimeShadowSectorList(
+                  sector.GetOverlapBuildingPtrList(), xMin, yMin, xMax, yMax,
+                  &ShadowPos, pShadow->ForwardX, pShadow->ForwardY,
+                  pShadow->SideX, pShadow->SideY, shadBrightness, shadRed,
+                  shadGreen, shadBlue, pShadow->ShadowDepth,
+                  pShadow->TextureScale, NULL, pShadow->pRealTimeShadow,
+                  &lightingMult);
+            } else if (pShadow->bIsPlayer) {
+              CastPlayerShadowSectorList(
+                  sector.GetOverlapBuildingPtrList(), xMin, yMin, xMax, yMax,
+                  &ShadowPos, pShadow->ForwardX, pShadow->ForwardY,
+                  pShadow->SideX, pShadow->SideY, shadBrightness, shadRed,
+                  shadGreen, shadBlue, pShadow->ShadowDepth,
+                  pShadow->TextureScale, NULL, &lightingMult, pShadow->Type);
+            } else {
+              CastShadowSectorList(
+                  sector.GetOverlapBuildingPtrList(), xMin, yMin, xMax, yMax,
+                  &ShadowPos, pShadow->ForwardX, pShadow->ForwardY,
+                  pShadow->SideX, pShadow->SideY, shadBrightness, shadRed,
+                  shadGreen, shadBlue, pShadow->ShadowDepth,
+                  pShadow->TextureScale, NULL, &lightingMult, pShadow->Type);
+            }
+          }
+        }
+        s_activeRealTimeShadow = NULL;
+        pShadow->bRendered = true;
+        RenderBuffer::RenderStuffInBuffer();
       }
 
       if (asShadowsStored[ShadowNum].OnWater) {
         float WaterZ, BigWaves, SmallWaves;
-        if (CWaterLevel::GetWaterLevelNoWaves(ShadowPos.x, ShadowPos.y,
-                                              ShadowPos.z, &WaterZ, &BigWaves,
-                                              &SmallWaves) &&
+        if (CWaterLevel::GetWaterLevelNoWaves(
+                asShadowsStored[ShadowNum].Coors.x,
+                asShadowsStored[ShadowNum].Coors.y,
+                asShadowsStored[ShadowNum].Coors.z, &WaterZ, &BigWaves,
+                &SmallWaves) &&
             WaterZ < asShadowsStored[ShadowNum].Coors.z) {
           MaxDeltaX = CMaths::Abs(asShadowsStored[ShadowNum].ForwardX) +
                       CMaths::Abs(asShadowsStored[ShadowNum].SideX);
@@ -1898,18 +2013,6 @@ void CShadows::RenderStoredShadows() {
     ShadowsStoredToBeRendered = 0;
     return;
   }
-#endif
-
-#ifdef PLATFORM_3DS
-  // Tighten stored shadow range in stereo with a smooth fade to avoid hard
-  // pop-out.
-  const bool stereoActive = PortRenderStereoActive();
-  const CVector stereoCamPos = TheCamera.GetPosition();
-  const float stereoMaxDist = STATIC_SHADOW_DEFAULT_DRAW_DIST * 0.75f;
-  const float stereoMaxDistSqr = stereoMaxDist * stereoMaxDist;
-  const float stereoFadeStart = stereoMaxDist * 0.75f;
-  const float stereoFadeStartSqr = stereoFadeStart * stereoFadeStart;
-  const float stereoInvFadeSpan = 1.0f / (stereoMaxDist - stereoFadeStart);
 #endif
 
   for (int32 ShadowNum = 0; ShadowNum < ShadowsStoredToBeRendered;

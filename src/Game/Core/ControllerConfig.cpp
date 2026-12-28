@@ -2966,6 +2966,16 @@ void CControllerConfigManager::GetGxtStringOfCommandKeys(UInt16 KeyIndex,
   }
 #endif
 
+#ifdef PLATFORM_3DS
+  // Skip keyboard and mouse fallbacks because 3DS prompts use joypad labels.
+  pRetString = GetControllerSettingTextJoystick((e_ControllerAction)KeyIndex);
+  if (pRetString == nullptr) {
+    pStringToFill[0] = 0;
+    return;
+  }
+  CMessages::GxtStringCopy(pStringToFill, pRetString, MaximumLength);
+  return;
+#else
   // The device the first player used last (#5954, the user's choice: every
   // device is his, with no keyboard-or-controller choice): a pad with no glyph
   // (no padbtns.txd, or a joystick SDL has no mapping for) is named as PC
@@ -2994,6 +3004,7 @@ void CControllerConfigManager::GetGxtStringOfCommandKeys(UInt16 KeyIndex,
   UInt16 BigStringLength = CMessages::GetGxtStringLength(pRetString);
   CMessages::GxtStringCopy(pStringToFill, pRetString,
                            MaximumLength - BigStringLength);
+#endif
 }
 
 Int32 CControllerConfigManager::GetControllerKeyAssociatedWithAction(

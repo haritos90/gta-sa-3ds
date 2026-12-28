@@ -1160,6 +1160,63 @@ void CheckShadowParityAndOverflow()
     }
 }
 
+void DummyJobFn(void *arg)
+{
+    (*(int *)arg)++;
+}
+
+void CheckGenerationHandlesAndEndFrameCancel()
+{
+    PortCore2JobQueue q;
+    PortCore2QueueInit(&q);
+    hostWorkerAvail = true;
+    PortCore2QueueSetHooks(&q, TestWake, TestAvail);
+
+    int firstCount = 0;
+    int secondCount = 0;
+    const int h1 = PortCore2QueueSubmit(&q, PORT_CORE2_JOB_WATER, DummyJobFn, &firstCount);
+    CHECK(h1 >= 16);
+    CHECK((h1 & 0x0F) == 0);
+    PortCore2QueueCancelOrJoin(&q, h1);
+    CHECK(firstCount == 0);
+
+    // Reusing the same slot issues a new generation handle, so stale handles are ignored.
+    const int h2 = PortCore2QueueSubmit(&q, PORT_CORE2_JOB_WATER, DummyJobFn, &secondCount);
+    CHECK(h2 >= 16 && (h2 & 0x0F) == 0 && h2 != h1);
+    PortCore2QueueCancelOrJoin(&q, h1);
+    CHECK(q.slots[0].state == PORT_CORE2_STATE_QUEUED);
+    PortCore2QueueJoin(&q, h1);
+    CHECK(q.slots[0].state == PORT_CORE2_STATE_QUEUED && secondCount == 0);
+    PortCore2QueueJoin(&q, h2);
+    CHECK(q.slots[0].state == PORT_CORE2_STATE_FREE && secondCount == 1);
+
+    // EndFrame cancels pending job wrappers so gFrame.valid and jobHandle are cleared.
+    hostWorkerAvail = true;
+    PortCore2JobsSetWorkerHooks(TestWake, TestAvail);
+    PortWaterFrameBuffers *wb = PortWaterJobAcquireBuffers();
+    PortShadowFrameBuffers *sb = PortShadowJobAcquireBuffers();
+    PortGrassFrameBuffers *gb = PortGrassJobAcquireBuffers();
+    CHECK(wb && sb && gb);
+    memset(&wb->input, 0, sizeof(wb->input));
+    wb->input.tris = wb->tris; wb->input.quads = wb->quads; wb->input.blocks = wb->blocks;
+    sb->input.numShadows = 0;
+    gb->input.numTris = 0;
+    PortWaterJobSubmit(wb);
+    PortShadowJobSubmit(sb);
+    PortGrassJobSubmit(gb);
+    CHECK(wb->valid && wb->jobHandle >= 16);
+    CHECK(sb->valid && sb->jobHandle >= 16);
+    CHECK(gb->valid && gb->jobHandle >= 16);
+    PortCore2JobsEndFrame();
+    CHECK(!wb->valid && wb->jobHandle == -1);
+    CHECK(!sb->valid && sb->jobHandle == -1);
+    CHECK(!gb->valid && gb->jobHandle == -1);
+    PortWaterJobReleaseBuffers();
+    PortShadowJobReleaseBuffers();
+    PortGrassJobReleaseBuffers();
+    PortCore2JobsSetWorkerHooks(NULL, NULL);
+}
+
 void CheckConcurrentDispatchAndFallback()
 {
     // Unavailable worker falls back cleanly without queueing.
@@ -1292,6 +1349,7 @@ int main()
     CheckWaterParityAndOverflow();
     CheckGrassParityAndOverflow();
     CheckShadowParityAndOverflow();
+    CheckGenerationHandlesAndEndFrameCancel();
     CheckConcurrentDispatchAndFallback();
     if (failures) {
         printf("%d checks failed\n", failures);

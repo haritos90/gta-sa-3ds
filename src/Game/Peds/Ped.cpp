@@ -184,6 +184,24 @@ static inline void PortSetPedHeadingIfChanged(CPed *pPed, float fHeading) {
   pPed->SetHeading(fHeading);
 }
 
+static bool PortPedHasUncullableVehicleTask(const CPed *pPed) {
+  const CPedIntelligence *pIntel = pPed->GetPedIntelligence();
+  if (!pIntel)
+    return false;
+  return pIntel->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_LEAVE_CAR) ||
+         pIntel->FindTaskActiveByType(
+             CTaskTypes::TASK_COMPLEX_DRAG_PED_FROM_CAR) ||
+         pIntel->FindTaskActiveByType(
+             CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP) ||
+         pIntel->FindTaskActiveByType(
+             CTaskTypes::TASK_COMPLEX_CAR_QUICK_BE_DRAGGED_OUT) ||
+         pIntel->FindTaskActiveByType(CTaskTypes::TASK_SIMPLE_GANG_DRIVEBY) ||
+         pIntel->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_DO_DRIVEBY) ||
+         pIntel->FindTaskActiveByType(CTaskTypes::TASK_SIMPLE_DRIVEBY_SHOOT) ||
+         pIntel->FindTaskActiveByType(
+             CTaskTypes::TASK_SIMPLE_DRIVEBY_WATCH_FOR_TARGET);
+}
+
 // Stagger distant NPC animation pose evaluation while keeping root velocity
 // live.
 void CPed::PortUpdateAnim(bool bAllowStagger) {
@@ -193,6 +211,8 @@ void CPed::PortUpdateAnim(bool bAllowStagger) {
         m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BIKE &&
         m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_QUADBIKE &&
         m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BOAT &&
+        m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_HELI &&
+        m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_PLANE &&
         !m_pMyVehicle->IsOpenTopCar() &&
         m_pMyVehicle->GetStatus() != STATUS_WRECKED &&
         TheCamera.pTargetEntity != this) {
@@ -200,10 +220,7 @@ void CPed::PortUpdateAnim(bool bAllowStagger) {
       const float distSqr =
           (TheCamera.GetPosition() - GetPosition()).MagnitudeSqr();
       if (distSqr > maxDist * maxDist &&
-          !GetPedIntelligence()->FindTaskActiveByType(
-              CTaskTypes::TASK_COMPLEX_LEAVE_CAR) &&
-          !GetPedIntelligence()->FindTaskActiveByType(
-              CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP)) {
+          !PortPedHasUncullableVehicleTask(this)) {
         m_nFlags.bDontUpdateHierarchy = false;
         if (RpAnimBlendClumpGetFirstAssociation((RpClump *)m_pRwObject)) {
           PORT_UPDATE_COUNT(PORT_UPDATE_COUNT_ANIM_ACTIVE);
@@ -4111,9 +4128,13 @@ void CPed::PreRender() {
 void CPed::PreRenderAfterTest() {
   PORT_UPDATE_PART_SCOPE(PORT_UPDATE_PRE_PED);
 #ifdef PLATFORM_3DS
-  if (m_nPedFlags.bInVehicle && m_pMyVehicle && !IsPlayer() &&
+  if (GetCharCreatedBy() != MISSION_CHAR && m_nPedFlags.bInVehicle &&
+      m_pMyVehicle && !IsPlayer() &&
       m_pMyVehicle->GetBaseVehicleType() != VEHICLE_TYPE_BIKE &&
       m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_QUADBIKE &&
+      m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_HELI &&
+      m_pMyVehicle->GetVehicleType() != VEHICLE_TYPE_PLANE &&
+      !m_pMyVehicle->IsOpenTopCar() &&
       m_pMyVehicle->GetStatus() != STATUS_WRECKED &&
       TheCamera.pTargetEntity != this) {
     bool bRenderCulled =
@@ -4132,13 +4153,7 @@ void CPed::PreRenderAfterTest() {
       if (distSqr > maxDist * maxDist)
         bRenderCulled = true;
     }
-    if (bRenderCulled &&
-        !GetPedIntelligence()->FindTaskActiveByType(
-            CTaskTypes::TASK_COMPLEX_LEAVE_CAR) &&
-        !GetPedIntelligence()->FindTaskActiveByType(
-            CTaskTypes::TASK_COMPLEX_DRAG_PED_FROM_CAR) &&
-        !GetPedIntelligence()->FindTaskActiveByType(
-            CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP)) {
+    if (bRenderCulled && !PortPedHasUncullableVehicleTask(this)) {
       m_lightingFromCollision = m_pMyVehicle->m_lightingFromCollision;
       m_nPedFlags.bCalledPreRender = false;
       return;
@@ -4450,7 +4465,11 @@ void CPed::PreRenderAfterTest() {
     bWindyDay = false;
   }
 
+#ifdef PLATFORM_3DS
+  if (!bTranslatedBones && (bWindyDay || bOnBike)) {
+#else
   if (bWindyDay || bOnBike) {
+#endif
     float fForwardSpeed = 0.0f;
     if (bOnBike)
       fForwardSpeed = DotProduct(m_pMyVehicle->m_vecMoveSpeed,
@@ -4561,7 +4580,11 @@ void CPed::PreRenderAfterTest() {
     RwMatrixRotate(pMatrix, &axis, angleWobble, rwCOMBINEPRECONCAT);
   }
 
+#ifdef PLATFORM_3DS
+  if (!bTranslatedBones && CWeather::Earthquake > 0.0f) {
+#else
   if (CWeather::Earthquake > 0.0f) {
+#endif
     float EQuake = CGeneral::GetRandomNumberInRange(-CWeather::Earthquake,
                                                     CWeather::Earthquake);
     EQuake *= 0.0025f;

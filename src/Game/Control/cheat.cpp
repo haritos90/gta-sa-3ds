@@ -46,6 +46,8 @@
 #include "CheatKeys.h"
 #include "pickups.h"
 #ifdef PLATFORM_3DS
+#include "../Animation/AnimBlendAssociation.h"
+#include "../Animation/RpAnimBlend.h"
 #include "cheat_pad_3ds.h"
 #include "replay.h"
 #endif
@@ -1502,7 +1504,25 @@ void CCheat::AdrenalineCheat() {
   if (m_aCheatsActive[ADRENALINE_CHEAT]) {
     CPickups::GivePlayerGoodiesWithPickUpMI(MI_PICKUP_ADRENALINE, 0);
   } else {
+#ifdef PLATFORM_3DS
+    // Clear flag, end time, timescale, and movement rates without lag.
+    if (CPlayerPed *pPlayer = FindPlayerPed()) {
+      pPlayer->GetPlayerData()->m_bAdrenaline = false;
+      pPlayer->GetPlayerData()->m_AdrenalineEndTime = 0;
+      CTimer::SetTimeScale(1.0f);
+      if (pPlayer->m_pRwObject) {
+        const AnimationId moveAnims[] = {ANIM_STD_STARTWALK, ANIM_STD_WALK,
+                                         ANIM_STD_RUN, ANIM_STD_RUNFAST};
+        for (int i = 0; i < 4; i++) {
+          if (CAnimBlendAssociation *pAnim = RpAnimBlendClumpGetAssociation(
+                  (RpClump *)pPlayer->m_pRwObject, moveAnims[i]))
+            pAnim->SetSpeed(1.0f);
+        }
+      }
+    }
+#else
     FindPlayerPed()->GetPlayerData()->m_bAdrenaline = false;
+#endif
   }
 }
 

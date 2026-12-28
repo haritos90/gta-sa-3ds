@@ -412,6 +412,9 @@ void CTrain::OpenDoor(CPed *pPed, int32 index, eDoors DoorID, float timeRatio,
     matrix.SetTranslate(posn);
     matrix.UpdateRW();
   }
+#ifdef PLATFORM_3DS
+  RwFrameUpdateObjects(m_aTrainNodes[index]);
+#endif
 }
 
 void CTrain::FindCoorsFromPositionOnTrack(float Position, Int32 Track,

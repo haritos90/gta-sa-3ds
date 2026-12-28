@@ -32,6 +32,7 @@
 #include "free_camera_3ds.h"
 #include "gyro_3ds.h"
 #include "watercannon_batch_3ds.h"
+#include <stdlib.h>
 #endif
 
 CWaterCannon CWaterCannons::aCannons[NUM_WATERCANNONS];
@@ -43,12 +44,9 @@ static RwImVertexIndex WaterCannonIndexList[NUM_WATERCANNON_QUADS * 6];
 #ifndef PLATFORM_3DS
 static RwIm3DVertex WaterCannonVertices[NUM_WATERCANNON_QUADS * 4];
 #else
-// Batch all active water cannon segments into one Im3D draw call.
-static RwIm3DVertex s_waterCannonBatchVerts[PORT_3DS_WATERCANNON_MAX_SEGMENTS *
-                                            PORT_3DS_WATERCANNON_VERTS_PER_SEG];
-static RwImVertexIndex
-    s_waterCannonBatchIndices[PORT_3DS_WATERCANNON_MAX_SEGMENTS *
-                              PORT_3DS_WATERCANNON_INDICES_PER_SEG];
+// Allocate water cannon batch buffers transiently only while active cannons render.
+static RwIm3DVertex *s_waterCannonBatchVerts = nullptr;
+static RwImVertexIndex *s_waterCannonBatchIndices = nullptr;
 static int s_waterCannonBatchVertCount = 0;
 static int s_waterCannonBatchIndexCount = 0;
 #endif
@@ -232,7 +230,8 @@ void CWaterCannon::Render() {
         const int maxIndices = PORT_3DS_WATERCANNON_MAX_SEGMENTS *
                                PORT_3DS_WATERCANNON_INDICES_PER_SEG;
         const int baseVertex = s_waterCannonBatchVertCount;
-        if (baseVertex + PORT_3DS_WATERCANNON_VERTS_PER_SEG <= maxVerts &&
+        if (s_waterCannonBatchVerts && s_waterCannonBatchIndices &&
+            baseVertex + PORT_3DS_WATERCANNON_VERTS_PER_SEG <= maxVerts &&
             Port3dsWaterCannonAppendIndices(
                 s_waterCannonBatchIndices, &s_waterCannonBatchIndexCount,
                 maxIndices, baseVertex, WaterCannonIndexList,
@@ -459,6 +458,30 @@ void CWaterCannons::Update() {
 
 void CWaterCannons::Render() {
 #ifdef PLATFORM_3DS
+  bool anyActive = false;
+  for (Int16 j = 0; j < NUM_WATERCANNONS; j++) {
+    if (aCannons[j].ID) {
+      anyActive = true;
+      break;
+    }
+  }
+  if (!anyActive)
+    return;
+
+  const size_t vertsBytes = sizeof(RwIm3DVertex) *
+                            PORT_3DS_WATERCANNON_MAX_SEGMENTS *
+                            PORT_3DS_WATERCANNON_VERTS_PER_SEG;
+  const size_t indicesBytes = sizeof(RwImVertexIndex) *
+                              PORT_3DS_WATERCANNON_MAX_SEGMENTS *
+                              PORT_3DS_WATERCANNON_INDICES_PER_SEG;
+  uint8 *batchMem = (uint8 *)malloc(vertsBytes + indicesBytes);
+  if (batchMem) {
+    s_waterCannonBatchVerts = (RwIm3DVertex *)batchMem;
+    s_waterCannonBatchIndices = (RwImVertexIndex *)(batchMem + vertsBytes);
+  } else {
+    s_waterCannonBatchVerts = nullptr;
+    s_waterCannonBatchIndices = nullptr;
+  }
   s_waterCannonBatchVertCount = 0;
   s_waterCannonBatchIndexCount = 0;
 #endif
@@ -472,7 +495,8 @@ void CWaterCannons::Render() {
 
 #ifdef PLATFORM_3DS
   // Flush the batched water cannon segments once after all cannons emit.
-  if (s_waterCannonBatchVertCount > 0) {
+  if (s_waterCannonBatchVertCount > 0 && s_waterCannonBatchVerts &&
+      s_waterCannonBatchIndices) {
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
@@ -496,6 +520,9 @@ void CWaterCannons::Render() {
     RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
     RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
   }
+  free(batchMem);
+  s_waterCannonBatchVerts = nullptr;
+  s_waterCannonBatchIndices = nullptr;
 #endif
 }
 

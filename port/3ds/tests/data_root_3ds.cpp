@@ -110,12 +110,11 @@ void TestTextsNameTheFolder()
         named += strstr(body, (EXPECTED + "/").c_str()) != NULL;
         CHECK(EXPECTED == STANDARD || strstr(body, STANDARD.c_str()) == NULL);
     }
-    CHECK(named == 6);
+    CHECK(named == 5);
 
     const char *const pathKeys[] = {
         "menu.text.user_tracks_sub", "desc.display.gallery", "desc.audio.user_tracks",
         "desc.user.auto_scan",       "desc.user.scan",       "desc.screen.language",
-        "desc.port_language",
     };
     for (size_t k = 0; k < sizeof(pathKeys) / sizeof(pathKeys[0]); k++) {
         for (int lang = 0; lang < PORT_LOC_LANGUAGE_COUNT; lang++) {

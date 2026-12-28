@@ -804,6 +804,10 @@ static void TestPcFullPipelineAndPresets() {
   std::vector<std::pair<std::string, std::vector<uint8_t> > > imgFiles;
   std::vector<uint8_t> pedTxd = WrapTxd(std::vector<std::vector<uint8_t> >(
       1, BuildD3d9Dxt1SolidTexture("pedskin", 32, 32, 0x2544u)));
+  std::vector<uint8_t> sweetTxd = WrapTxd(std::vector<std::vector<uint8_t> >(
+      1, BuildD3d9Dxt1SolidTexture("sweet", 32, 32, 0x1142u)));
+  std::vector<uint8_t> ballas2Txd = WrapTxd(std::vector<std::vector<uint8_t> >(
+      1, BuildD3d9Dxt1SolidTexture("ballas2", 32, 32, 0x10C4u)));
   std::vector<uint8_t> wepTxd = WrapTxd(std::vector<std::vector<uint8_t> >(
       1, BuildD3d9Dxt1SolidTexture("weptex", 16, 16, 0x8410u)));
 
@@ -818,9 +822,17 @@ static void TestPcFullPipelineAndPresets() {
 
   const char *peds[6] = {"fam1", "sweet", "fam3", "ballas1", "ballas2", "lapd1"};
   for (int i = 0; i < 6; ++i) {
-    imgFiles.push_back(std::make_pair(std::string(peds[i]) + ".dff",
-                                      BuildPedDff("pedskin")));
-    imgFiles.push_back(std::make_pair(std::string(peds[i]) + ".txd", pedTxd));
+    if (strcmp(peds[i], "sweet") == 0) {
+      imgFiles.push_back(std::make_pair("sweet.dff", BuildPedDff("sweet")));
+      imgFiles.push_back(std::make_pair("sweet.txd", sweetTxd));
+    } else if (strcmp(peds[i], "ballas2") == 0) {
+      imgFiles.push_back(std::make_pair("ballas2.dff", BuildPedDff("ballas2")));
+      imgFiles.push_back(std::make_pair("ballas2.txd", ballas2Txd));
+    } else {
+      imgFiles.push_back(std::make_pair(std::string(peds[i]) + ".dff",
+                                        BuildPedDff("pedskin")));
+      imgFiles.push_back(std::make_pair(std::string(peds[i]) + ".txd", pedTxd));
+    }
   }
   const char *weps[5] = {"micro_uzi", "tec9", "ak47", "chromegun", "colt45"};
   for (int i = 0; i < 5; ++i) {
@@ -910,6 +922,78 @@ static void TestPcFullPipelineAndPresets() {
                   "default preset uses HD 512x256 ETC1 full-bleed loadsc2 backdrop");
       EXPECT_TRUE(sawMuzzleFlashTex,
                   "scene includes procedural RGBA4 muzzle flash starburst texture");
+
+      // Verify all 4 front shootout shooters (especially outer g2/b2) have healthy lit luminance.
+      struct ShooterLumStats {
+        uint32_t count;
+        double sumLum;
+        float minLum;
+      };
+      ShooterLumStats shooterStats[4] = {
+          {0u, 0.0, 255.0f}, {0u, 0.0, 255.0f},
+          {0u, 0.0, 255.0f}, {0u, 0.0, 255.0f}};
+      for (size_t mi = 0; mi < sc.meshes.size(); ++mi) {
+        int32_t matIdx = sc.meshes[mi].materialIndex;
+        int32_t texIdx = sc.materials[matIdx].textureIndex;
+        if (texIdx < 0) continue;
+        const std::string &tname = sc.textures[texIdx].name;
+        int slot = -1;
+        if (tname == "sweet:sweet") {
+          slot = 0;  // Outer-left Grove shooter (g2)
+        } else if (tname == "fam1:pedskin") {
+          slot = 1;  // Inner-left Grove shooter (g1)
+        } else if (tname == "ballas1:pedskin") {
+          slot = 2;  // Inner-right Ballas shooter (b1)
+        } else if (tname == "ballas2:ballas2") {
+          slot = 3;  // Outer-right Ballas shooter (b2)
+        }
+        if (slot < 0) continue;
+        for (size_t vi = 0; vi < sc.meshes[mi].vertices.size(); ++vi) {
+          const PortBannerAssetVertex &v = sc.meshes[mi].vertices[vi];
+          if (v.z <= 0.0f) continue;
+          float lum = 0.299f * v.r + 0.587f * v.g + 0.114f * v.b;
+          shooterStats[slot].count++;
+          shooterStats[slot].sumLum += static_cast<double>(lum);
+          if (lum < shooterStats[slot].minLum) shooterStats[slot].minLum = lum;
+        }
+      }
+      for (int s = 0; s < 4; ++s) {
+        double avgLum = shooterStats[s].count > 0u
+                            ? (shooterStats[s].sumLum / shooterStats[s].count)
+                            : 0.0;
+        EXPECT_TRUE(shooterStats[s].count >= 8u &&
+                        shooterStats[s].minLum >= 195.0f && avgLum >= 230.0,
+                    "front shootout shooter has healthy non-black lit vertex luminance");
+      }
+
+      // Verify dark ped clothing textures are lifted while preserving hue.
+      bool sawLiftedSweetTex = false;
+      bool sawLiftedBallas2Tex = false;
+      for (size_t ti = 0; ti < sc.textures.size(); ++ti) {
+        const PortBannerAssetTexture &t = sc.textures[ti];
+        if (t.name != "sweet:sweet" && t.name != "ballas2:ballas2") continue;
+        size_t pxN = static_cast<size_t>(t.width) * t.height;
+        double rSum = 0.0, gSum = 0.0, bSum = 0.0;
+        for (size_t pi = 0; pi < pxN; ++pi) {
+          rSum += t.rgba[pi * 4u + 0u];
+          gSum += t.rgba[pi * 4u + 1u];
+          bSum += t.rgba[pi * 4u + 2u];
+        }
+        double avgR = rSum / pxN;
+        double avgG = gSum / pxN;
+        double avgB = bSum / pxN;
+        double avgL = 0.299 * avgR + 0.587 * avgG + 0.114 * avgB;
+        if (t.name == "sweet:sweet" && avgL >= 58.0 && avgG > avgR && avgG > avgB) {
+          sawLiftedSweetTex = true;
+        }
+        if (t.name == "ballas2:ballas2" && avgL >= 42.0 && avgB > avgR) {
+          sawLiftedBallas2Tex = true;
+        }
+      }
+      EXPECT_TRUE(sawLiftedSweetTex,
+                  "dark outer-left Grove ped texture lifts cleanly with green hue intact");
+      EXPECT_TRUE(sawLiftedBallas2Tex,
+                  "dark outer-right Ballas ped texture lifts cleanly with navy hue intact");
     }
 
     // Verify LSPD chase resolved vehiclepoldecals128 with RGBA4 + translucency.
@@ -1037,6 +1121,10 @@ static void TestPs2FallbackAndVagDecoder() {
 
   std::vector<std::pair<std::string, std::vector<uint8_t> > > imgFiles;
   imgFiles.push_back(std::make_pair("greenwoo.dff", BuildPs2NativeVehicleDff()));
+  std::vector<uint8_t> ps2SweetTxd = WrapTxd(std::vector<std::vector<uint8_t> >(
+      1, BuildPs2Pal8Texture("sweet", 32, 32, 26, 36, 22, 128)));
+  imgFiles.push_back(std::make_pair("sweet.dff", BuildPedDff("sweet")));
+  imgFiles.push_back(std::make_pair("sweet.txd", ps2SweetTxd));
   WriteFile(root + "/models/gta3.img", BuildImgVer2(imgFiles));
   WriteSyntheticAudioFixture(root, true);
 
@@ -1047,6 +1135,47 @@ static void TestPs2FallbackAndVagDecoder() {
               "PS2 native scene extraction succeeds");
   EXPECT_TRUE(sc.usedPs2Fallback, "PS2 scene sets usedPs2Fallback");
   EXPECT_TRUE(sc.totalTriangles > 100u, "PS2 native DFF emitted geometry");
+  EXPECT_TRUE(sc.estimatedCgfxBytes <= PORT_BANNER_CGFX_BUDGET_BYTES,
+              "PS2 scene stays within 512 KiB CGFX budget");
+
+  bool sawPs2LiftedSweet = false;
+  uint32_t ps2SweetFrontVerts = 0u;
+  double ps2SweetLumSum = 0.0;
+  float ps2SweetMinLum = 255.0f;
+  for (size_t ti = 0; ti < sc.textures.size(); ++ti) {
+    const PortBannerAssetTexture &t = sc.textures[ti];
+    if (t.name != "sweet:sweet") continue;
+    size_t pxN = static_cast<size_t>(t.width) * t.height;
+    double rSum = 0.0, gSum = 0.0, bSum = 0.0;
+    for (size_t pi = 0; pi < pxN; ++pi) {
+      rSum += t.rgba[pi * 4u + 0u];
+      gSum += t.rgba[pi * 4u + 1u];
+      bSum += t.rgba[pi * 4u + 2u];
+    }
+    double avgR = rSum / pxN;
+    double avgG = gSum / pxN;
+    double avgB = bSum / pxN;
+    double avgL = 0.299 * avgR + 0.587 * avgG + 0.114 * avgB;
+    if (avgL >= 58.0 && avgG > avgR && avgG > avgB) sawPs2LiftedSweet = true;
+  }
+  for (size_t mi = 0; mi < sc.meshes.size(); ++mi) {
+    int32_t matIdx = sc.meshes[mi].materialIndex;
+    int32_t texIdx = sc.materials[matIdx].textureIndex;
+    if (texIdx < 0 || sc.textures[texIdx].name != "sweet:sweet") continue;
+    for (size_t vi = 0; vi < sc.meshes[mi].vertices.size(); ++vi) {
+      const PortBannerAssetVertex &v = sc.meshes[mi].vertices[vi];
+      if (v.z <= 0.0f) continue;
+      float lum = 0.299f * v.r + 0.587f * v.g + 0.114f * v.b;
+      ps2SweetFrontVerts++;
+      ps2SweetLumSum += static_cast<double>(lum);
+      if (lum < ps2SweetMinLum) ps2SweetMinLum = lum;
+    }
+  }
+  EXPECT_TRUE(sawPs2LiftedSweet,
+              "PS2 dark outer-left Grove ped texture lifts cleanly");
+  EXPECT_TRUE(ps2SweetFrontVerts >= 8u && ps2SweetMinLum >= 195.0f &&
+                  (ps2SweetLumSum / ps2SweetFrontVerts) >= 230.0,
+              "PS2 outer-left Grove shooter has healthy non-black lit vertex luminance");
 
   PortBannerExtractedIcon icon;
   EXPECT_TRUE(PortBannerExtractIcon(root.c_str(), &icon) ==

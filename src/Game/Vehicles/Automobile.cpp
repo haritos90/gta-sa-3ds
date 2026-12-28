@@ -1477,6 +1477,10 @@ void CAutomobile::OpenDoor(CPed *pPed, int32 index, eDoors DoorID,
   matrix.SetRotate(orien[0], orien[1], orien[2]);
   matrix.Translate(posn);
   matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+  // Mark the door frame dirty so parked vehicle doors recompute their LTM immediately.
+  RwFrameUpdateObjects(m_aCarNodes[index]);
+#endif
 }
 
 float CAutomobile::GetDooorAngleOpenRatio(const eDoors DoorId) const {
@@ -2385,6 +2389,9 @@ void CAutomobile::SetDoorDamage(eDoors DoorID, bool bDontSpawnStuff) {
       matrix.SetRotate(0.0f, 0.0f, 0.0f);
       matrix.Translate(posn);
       matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aCarNodes[index]);
+#endif
 
       m_VehicleAudioEntity.AddAudioEvent(
           (tAudioEvent)(AUDIO_EVENT_CAR_BONNET_CLOSE + DoorID), 0.0f);
@@ -4626,6 +4633,9 @@ void CAutomobile::ProcessSwingingDoor(int32 index, eDoors DoorID) {
       matrix.SetRotate(orien[0], orien[1], orien[2]);
       matrix.Translate(posn);
       matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aCarNodes[index]);
+#endif
 
       if (DoorID == BONNET && Door[BONNET].m_nDoorState == 1 &&
           DotProduct(m_vecMoveSpeed, GetMatrix().GetForward()) > 0.4f) {
@@ -4985,6 +4995,7 @@ void CAutomobile::UpdateWheelMatrix(int32 nWheelIndex, int32 nOptionFlags) {
   matrix.ty = posn.y;
   matrix.tz = posn.z;
   matrix.UpdateRW();
+  RwFrameUpdateObjects(m_aCarNodes[nWheelIndex]);
 #else
   matrix.SetScale(fScale * fWidth, fScale, fScale);
 
@@ -5131,12 +5142,15 @@ void CAutomobile::PreRender() {
         vehicleClass != VEHICLE_TYPE_TRAIN &&
         vehicleClass != VEHICLE_TYPE_HELI &&
         pPreModelInfo->HasValidVloRenderCache()) {
-      float distSq = 0.0f;
       float lod0Dist = 0.0f;
-      if (PortVehicleBatchViewQuery((RpClump *)m_pRwObject, NULL, &distSq,
+      if (PortVehicleBatchViewQuery((RpClump *)m_pRwObject, NULL, NULL,
                                     &lod0Dist, NULL, NULL) &&
-          lod0Dist > 0.0f && distSq >= lod0Dist) {
-        bVloSkipWheels = true;
+          lod0Dist > 0.0f) {
+        const float distSq =
+            (GetPosition() - TheCamera.GetPosition()).MagnitudeSqr();
+        if (distSq >= lod0Dist) {
+          bVloSkipWheels = true;
+        }
       }
     }
   }
@@ -5849,6 +5863,9 @@ void CAutomobile::PreRender() {
 
       matrix.Translate(posn);
       matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aCarNodes[nChassisComponent]);
+#endif
     }
   }
 
@@ -5891,6 +5908,9 @@ void CAutomobile::PreRender() {
 
         matrix.GetForward().z = fSuspensionHeight / fSuspensionWidth;
         matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+        RwFrameUpdateObjects(m_aCarNodes[aBuggySuspensionComponents[i]]);
+#endif
       }
     }
 
@@ -5949,6 +5969,9 @@ void CAutomobile::PreRender() {
         matrix.GetUp().y += BouncingPanels[0].m_vecBounceAngle.x;
         matrix.GetUp().x += BouncingPanels[0].m_vecBounceAngle.y;
         matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+        RwFrameUpdateObjects(m_aCarNodes[CAR_MISC_B]);
+#endif
       }
     }
   } else if (GetModelIndex() == MODEL_TRACTOR) {
@@ -5968,6 +5991,9 @@ void CAutomobile::PreRender() {
     matrix.Attach(RwFrameGetMatrix(m_aCarNodes[CAR_MISC_A]), false);
     matrix.SetTranslateOnly(vecMovedPos);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aCarNodes[CAR_MISC_A]);
+#endif
   } else if (GetModelIndex() == MODEL_COMBINE) {
     float fRotCarbAngle = 0.0f;
     if (PropRotate > TWOPI)
@@ -6038,6 +6064,9 @@ void CAutomobile::PreRender() {
 
         matrix.GetRight().z = fSuspensionHeight / fSuspensionWidth;
         matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+        RwFrameUpdateObjects(m_aCarNodes[aBanditoSuspensionComponents[i]]);
+#endif
       }
     }
 
@@ -7212,11 +7241,17 @@ void CAutomobile::Fix() {
       if (pModelFrame) {
         *RwFrameGetMatrix(m_aCarNodes[i]) = *RwFrameGetMatrix(pModelFrame);
         RwMatrixUpdate(RwFrameGetMatrix(m_aCarNodes[i]));
+#ifdef PLATFORM_3DS
+        RwFrameUpdateObjects(m_aCarNodes[i]);
+#endif
         continue;
       }
       CMatrix matrix(RwFrameGetMatrix(m_aCarNodes[i]), false);
       matrix.SetTranslate(matrix.GetTranslate());
       matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+      RwFrameUpdateObjects(m_aCarNodes[i]);
+#endif
     }
   }
 
@@ -7270,6 +7305,9 @@ void CAutomobile::FixDoor(int32 index, eDoors iDoor) {
     CMatrix matrix(RwFrameGetMatrix(m_aCarNodes[index]), false);
     matrix.SetTranslate(matrix.GetTranslate());
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aCarNodes[index]);
+#endif
   }
 }
 
@@ -7320,6 +7358,9 @@ void CAutomobile::FixPanel(int32 index, ePanels iPanel) {
     CMatrix matrix(RwFrameGetMatrix(m_aCarNodes[index]), false);
     matrix.SetTranslate(matrix.GetTranslate());
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aCarNodes[index]);
+#endif
   }
 }
 
@@ -8597,6 +8638,9 @@ void CAutomobile::PopBoot() {
     matrix.SetRotate(orien[0], orien[1], orien[2]);
     matrix.Translate(posn);
     matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+    RwFrameUpdateObjects(m_aCarNodes[CAR_BOOT]);
+#endif
     break;
   }
   }
@@ -8627,6 +8671,9 @@ void CAutomobile::CloseBoot() {
   matrix.SetRotate(orien[0], orien[1], orien[2]);
   matrix.Translate(posn);
   matrix.UpdateRW();
+#ifdef PLATFORM_3DS
+  RwFrameUpdateObjects(m_aCarNodes[CAR_BOOT]);
+#endif
 }
 
 void CAutomobile::CloseAllDoors() {

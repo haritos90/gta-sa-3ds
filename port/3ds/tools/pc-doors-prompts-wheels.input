@@ -1,0 +1,56 @@
+# Test input script: parked car and helicopter door opening, 3DS prompts, and player wheel rotation.
+# Spawns stationary unlocked vehicles on Los Santos Airport runway with the player on foot beside
+# the driver door, enters via normal Y input, logs door LTM deltas, sub-mission prompt formatting,
+# and front-left wheel LTM spin/steering deltas while driving.
+0      name pcdoor
+5      endmission
+10     fpslimit 30
+20     traffic 0
+30     wanted clean
+40     health 100
+50     time 12:00
+60     weather 1
+70     top2d 0
+80     stereo 0
+# Part 1: Stationary parked copcarla on flat runway, enter on foot, verify door, prompt, and wheels.
+100    parked copcarla 1700,-2494 270
+1100   shot cop.closed
+1400   Y
+1550   -
+2600   shot cop.door
+5600   probe door copcar
+5700   probe prompt copcar
+5800   shot cop.seated
+6000   probe wheel_start
+6050   - -127 0
+6300   A -110 0
+7000   shot cop.steerL
+7050   A -110 0
+7500   A 110 0
+8300   shot cop.steerR
+8350   A 110 0
+8800   A 0 0
+9600   probe wheel copcar
+9700   R
+10300  -
+10500  foot
+# Part 2: Stationary parked taxi on flat runway, enter on foot, verify door and 3DS sub-mission prompt.
+10700  parked taxi 1750,-2494 270
+11700  Y
+11850  -
+15900  probe door taxi
+16000  probe prompt taxi
+16100  shot taxi.seated
+16500  foot
+# Part 3: Stationary parked maverick helicopter on flat runway, enter on foot, verify door LTM delta.
+16700  parked maverick 1800,-2494 270
+17700  shot heli.closed
+18000  Y
+18150  -
+19400  shot heli.door
+22700  probe heli_door maverick
+22800  shot heli.seated
+23100  foot
+23400  snap done
+23600  probe mem done
+24000  quit

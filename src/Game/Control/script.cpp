@@ -236,6 +236,13 @@ void CMissionCleanup::Process() {
 
   DoFadeScrewUpCheck();
 #ifdef PLATFORM_3DS
+  if (CTheScripts::FailCurrentMission != 0 ||
+      CGameLogic::GameState == CGameLogic::GAMESTATE_DEATH ||
+      CGameLogic::GameState == CGameLogic::GAMESTATE_ARREST ||
+      (FindPlayerPed() && (FindPlayerPed()->GetPedState() == PED_DEAD ||
+                           FindPlayerPed()->GetPedState() == PED_DIE))) {
+    PortMissionRetryOnFailCommand();
+  }
   PortMissionRetryOnMissionCleanup();
 #endif
 

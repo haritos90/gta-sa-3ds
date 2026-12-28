@@ -62,6 +62,7 @@ public:
     return ms_lodDistScale * PortDrawDistanceScale() * PortModelDetailScale() *
            (PortRenderStereoActive() ? 0.72f : 1.0f);
   }
+  static float GetBigLodDistMultiplier();
 #else
   static float GetLodDistanceScale() { return ms_lodDistScale; }
 #endif

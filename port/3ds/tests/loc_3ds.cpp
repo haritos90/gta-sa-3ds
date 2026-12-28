@@ -117,6 +117,27 @@ void TestBuiltInCoverageAndIntegrity()
                 fprintf(stderr, "Format mismatch key=%s lang=%s\n", key, PortLocLanguageCode((PortLocLanguage)lang));
                 g_failures++;
             }
+
+            // Never use ambiguous "C-PAD" shorthand that collides with C-Stick terminology.
+            if (val && (strstr(val, "C-PAD") != NULL || strstr(val, "C-Pad") != NULL)) {
+                fprintf(stderr, "Ambiguous C-PAD terminology in key=%s lang=%s\n", key,
+                        PortLocLanguageCode((PortLocLanguage)lang));
+                g_failures++;
+            }
+
+            // Every '~' token delimiter must be paired so font token scanning never overruns.
+            if (val) {
+                int tildeCount = 0;
+                for (const char *p = val; *p != '\0'; p++) {
+                    if (*p == '~')
+                        tildeCount++;
+                }
+                if ((tildeCount % 2) != 0) {
+                    fprintf(stderr, "Unpaired '~' token delimiter (%d) in key=%s lang=%s\n", tildeCount, key,
+                            PortLocLanguageCode((PortLocLanguage)lang));
+                    g_failures++;
+                }
+            }
         }
     }
 

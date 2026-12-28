@@ -656,6 +656,10 @@ void CMenuManager::DrawBackground() {
   case SCR_3DS_GYRO:
     DrawGyroScreen();
     break;
+  case SCR_MAP:
+    if (!InOptionsMenu)
+      DrawStandardMenus(true);
+    break;
 #endif
   default:
     DrawStandardMenus(true);
@@ -1122,6 +1126,7 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen) {
             CGenericGameStorage::GetSlot(RowSlot) == SLOT_FILLED) {
           pMainString = CGenericGameStorage::GetNameOfSavedGame(RowSlot);
           if (GxtCharStrlen(pMainString) >= 254) {
+            pMainString[254] = '\0';
             AsciiToGxtChar("...", gGxtString2);
             GxtCharStrcat(pMainString, gGxtString2);
           }
@@ -1970,7 +1975,7 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen) {
   case SCR_MAINMENU:
   case SCR_PAUSEMENU:
   case SCR_OPTIONS:
-    if (UserSettingsSaveFailed())
+    if (UserSettingsSaveFailed() || CurrentHelperMessage != HELPER_NONE)
       DisplayHelperText(NULL);
     break;
 #endif
@@ -2204,7 +2209,21 @@ void CMenuManager::PrintMap() {
   Int32 max_w = StretchX(MAP_WINDOW_LEFT);
   Int32 max_e = StretchX(MAP_WINDOW_RIGHT);
 
+#ifdef PLATFORM_3DS
+  // Use vertical scale horizontally on the full-screen map for 1:1 tiles.
+  const float mapTileScaleX =
+      InOptionsMenu ? StretchY(SECTION_SCALE) : StretchX(SECTION_SCALE);
+  const float mapTileScaleY = StretchY(SECTION_SCALE);
+  const float mapBlankScaleX = InOptionsMenu ? StretchY(SECTION_BLANK_SCALE)
+                                             : StretchX(SECTION_BLANK_SCALE);
+  const float mapBlankScaleY = StretchY(SECTION_BLANK_SCALE);
+  float xxx = InOptionsMenu
+                  ? ((float)RsGlobal.screenWidth * 0.5f +
+                     StretchY(MAP_OFFSET_X - NEW_MAP_SCALE - MAP_CENTRE_X))
+                  : StretchX((MAP_OFFSET_X - NEW_MAP_SCALE));
+#else
   float xxx = StretchX((MAP_OFFSET_X - NEW_MAP_SCALE));
+#endif
   float yyy = StretchY(MAP_OFFSET_Y - NEW_MAP_SCALE);
 
   // the full map waits 400ms after the menu opens, with a message
@@ -2237,6 +2256,18 @@ void CMenuManager::PrintMap() {
           CRGBA(111, 137, 170, 255));
       for (i = 0; i < RADAR_NUM_TILES; i++) {
         for (j = 0; j < RADAR_NUM_TILES; j++) {
+#ifdef PLATFORM_3DS
+          if (xxx + mapTileScaleX * i > max_w - mapTileScaleX &&
+              yyy + mapTileScaleY * j > max_n - mapTileScaleY &&
+              xxx + mapTileScaleX * (i + 1) < max_e + mapTileScaleX &&
+              yyy + mapTileScaleY * (j + 1) < max_s + mapTileScaleY) {
+            CRadar::DrawRadarSectionMap(
+                i, j,
+                CRect(xxx + mapTileScaleX * i, yyy + mapTileScaleY * j,
+                      xxx + mapTileScaleX * (i + 1),
+                      yyy + mapTileScaleY * (j + 1)));
+          }
+#else
           if (xxx + StretchX(SECTION_SCALE) * i >
                   max_w - StretchX(SECTION_SCALE) &&
               yyy + StretchY(SECTION_SCALE) * j >
@@ -2252,6 +2283,7 @@ void CMenuManager::PrintMap() {
                       xxx + StretchX(SECTION_SCALE) * (i + 1),
                       yyy + StretchY(SECTION_SCALE) * (j + 1)));
           }
+#endif
         }
       }
     }
@@ -2295,12 +2327,20 @@ void CMenuManager::PrintMap() {
       for (i = 0; i < 10; i++) {
         for (j = 0; j < 10; j++) {
           if (!CTheZones::ZonesVisited[i][j])
+#ifdef PLATFORM_3DS
+            CSprite2d::DrawRect(
+                CRect(xxx + mapBlankScaleX * i, yyy + mapBlankScaleY * j,
+                      xxx + mapBlankScaleX * (i + 1),
+                      yyy + mapBlankScaleY * (j + 1)),
+                CRGBA(111, 137, 170, 200));
+#else
             CSprite2d::DrawRect(
                 CRect(xxx + StretchX(SECTION_BLANK_SCALE) * i,
                       yyy + StretchY(SECTION_BLANK_SCALE) * j,
                       xxx + StretchX(SECTION_BLANK_SCALE) * (i + 1),
                       yyy + StretchY(SECTION_BLANK_SCALE) * (j + 1)),
                 CRGBA(111, 137, 170, 200));
+#endif
         }
       }
     }
@@ -2312,6 +2352,20 @@ void CMenuManager::PrintMap() {
   if (InOptionsMenu) {
     char *AreaName =
         (char *)CUserDisplay::PlaceName.GetForMap(MAP_AREA_X, MAP_AREA_Y);
+#ifdef PLATFORM_3DS
+    // Frame the full-screen map cleanly so tile edges never bleed to the bezel.
+    const CRGBA frameColor(24, 30, 38, 255);
+    CSprite2d::DrawRect(CRect(0.0f, 0.0f, RsGlobal.screenWidth, (float)max_n),
+                        frameColor);
+    CSprite2d::DrawRect(
+        CRect(0.0f, (float)max_s, RsGlobal.screenWidth, RsGlobal.screenHeight),
+        frameColor);
+    CSprite2d::DrawRect(CRect(0.0f, 0.0f, (float)max_w, RsGlobal.screenHeight),
+                        frameColor);
+    CSprite2d::DrawRect(
+        CRect((float)max_e, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight),
+        frameColor);
+#else
     uint8 BorderX = StretchX(MAP_BORDER_SIZE);
     uint8 BorderY = StretchY(MAP_BORDER_SIZE);
 
@@ -2338,6 +2392,7 @@ void CMenuManager::PrintMap() {
     CSprite2d::DrawRect(CRect(max_e + BorderX, 0.0f, RsGlobal.screenWidth,
                               RsGlobal.screenHeight),
                         CRGBA(0, 0, 0, 255));
+#endif
 
     if (status) {
       if (CTheZones::ZonesRevealed >= MAP_ZONES_REVEALED_FOR_ALL_BLIPS ||
@@ -2350,11 +2405,20 @@ void CMenuManager::PrintMap() {
         CFont::SetWrapx(RsGlobal.screenWidth);
         CFont::SetDropColor(CRGBA(0, 0, 0, 255));
 #ifdef PLATFORM_3DS
-        PortSetMenuTierScale(PORT_UI_TIER_HEADING, false);
+        float areaSx = 0.0f;
+        float areaSy = 0.0f;
+        PortUiDirectFontScale(false, 16.0f, 1.0f, &areaSx, &areaSy);
+        CFont::SetScale(areaSx, areaSy);
+        if (AreaName) {
+          const float areaWidth = CFont::GetStringWidth(AreaName, true, false);
+          PortUiFitScaleUniform((float)(max_e - max_w) - 20.0f, areaWidth,
+                                &areaSx, &areaSy);
+          CFont::SetScale(areaSx, areaSy);
+        }
         CFont::SetColor(CRGBA(225, 225, 225, 255));
         CFont::SetEdge(2);
         CFont::SetOrientation(FO_RIGHT);
-        CFont::PrintString(max_e - StretchX(30.0f), max_s - StretchY(36.0f),
+        CFont::PrintString((float)max_e - 10.0f, (float)max_s - 20.0f,
                            AreaName);
 #else
         CFont::SetScale(StretchX(0.8f), StretchY(0.8f));
@@ -2368,12 +2432,27 @@ void CMenuManager::PrintMap() {
 
       if (m_PrefsShowLegend) {
         Int32 halfy = (CRadar::MapLegendCounter - 1) / 2;
+#ifdef PLATFORM_3DS
+        float legendTop = 100.0f;
+        const float legendHeight = (float)(halfy + 3) * 19.0f;
+        if (legendTop + legendHeight > 426.0f)
+          legendTop = 426.0f - legendHeight;
+        if (legendTop < 28.0f)
+          legendTop = 28.0f;
+        Int32 y_bottom = (Int32)StretchY(legendTop + legendHeight);
+        if (y_bottom > max_s - 4)
+          y_bottom = max_s - 4;
+        DrawWindow(CRect(StretchX(95.0f), StretchY(legendTop), StretchX(555.0f),
+                         (float)y_bottom),
+                   "FE_MLG", 0, CRGBA(0, 0, 0, 190), SWIRLS_BOTH, true);
+#else
         Int32 y_bottom = StretchY(100.0f);
         for (i = 0; i < halfy + 3; i++)
           y_bottom += StretchY(19.0f);
         DrawWindow(CRect(StretchX(95.0f), StretchY(100.0f), StretchX(555.0f),
                          y_bottom),
                    "FE_MLG", 0, CRGBA(0, 0, 0, 190), SWIRLS_BOTH, true);
+#endif
 
         // Fix from SilentPatch (MIT, by Silent): the legend's wraps scale to
         // the resolution, as the legend's window (StretchX) does; PC's were
@@ -2385,12 +2464,38 @@ void CMenuManager::PrintMap() {
         CFont::SetOrientation(FO_LEFT);
         CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
 #ifdef PLATFORM_3DS
-        CFont::SetScale(StretchX(0.50f), StretchY(0.90f));
+        float legSx = 0.0f;
+        float legSy = 0.0f;
+        PortUiDirectFontScale(false, 8.5f, 0.95f, &legSx, &legSy);
+        CFont::SetScale(legSx, legSy);
 #else
         CFont::SetScale(StretchX(0.3f), StretchY(0.55f));
 #endif
         CFont::SetColor(CRGBA(172, 203, 241, 255));
 
+#ifdef PLATFORM_3DS
+        const Int32 legendStartY = (Int32)StretchY(legendTop + 27.0f);
+        const Int32 rowsPerCol = halfy + 1;
+        const float iconH = StretchY(16.0f);
+        const float availH = (float)(y_bottom - 2 - legendStartY);
+        float rowPitch = StretchY(19.0f);
+        if (rowsPerCol > 1 && (float)(rowsPerCol - 1) * rowPitch + iconH > availH &&
+            availH > iconH) {
+          rowPitch = (availH - iconH) / (float)(rowsPerCol - 1);
+        }
+        float y_position = (float)legendStartY;
+        Int32 x_position = StretchX(130.0f);
+        for (i = 0; i < CRadar::MapLegendCounter; i++) {
+          if (y_position + iconH <= (float)(y_bottom - 1))
+            CRadar::DrawLegend(x_position, (Int32)(y_position + 0.5f),
+                               CRadar::MapLegendList[i]);
+          if (i == halfy) {
+            x_position = StretchX(340.0f);
+            y_position = (float)legendStartY;
+          } else
+            y_position += rowPitch;
+        }
+#else
         Int32 y_position = StretchY(127.0f);
         Int32 x_position = StretchX(160.0f);
         for (i = 0; i < CRadar::MapLegendCounter; i++) {
@@ -2402,6 +2507,7 @@ void CMenuManager::PrintMap() {
           } else
             y_position += StretchY(19.0f);
         }
+#endif
       }
     }
   }
@@ -2416,8 +2522,10 @@ void CMenuManager::PrintMap() {
   if (InOptionsMenu) {
     if (m_nLegendMenu >= 0)
       DisplayHelperText("FEH_MPB");
+#ifndef PLATFORM_3DS
     else
       DisplayHelperText("FEH_MPH");
+#endif
   }
   InOptionsMenu = true;
 }
@@ -3361,6 +3469,9 @@ void CMenuManager::SwitchToNewScreen(int8 newCurrentScreen) {
       break;
     }
   }
+#ifdef PLATFORM_3DS
+  PortFrontendOnScreenSwitch(this, PreviousScreen, CurrentScreen);
+#endif
 }
 
 bool8 CMenuManager::CheckFrontEndUpInput() {
@@ -3848,8 +3959,18 @@ void CMenuManager::AdditionalOptionInput(bool8 *pGoUpMenu, bool8 *pGoDownMenu) {
       if ((CPad::GetPad(CurrentPadInUse)->NewKeyState.kAscii['L'] &&
            !CPad::GetPad(CurrentPadInUse)->OldKeyState.kAscii['L']) ||
           (CPad::GetPad(CurrentPadInUse)->NewKeyState.kAscii['l'] &&
-           !CPad::GetPad(CurrentPadInUse)->OldKeyState.kAscii['l']))
+           !CPad::GetPad(CurrentPadInUse)->OldKeyState.kAscii['l'])
+#ifdef PLATFORM_3DS
+          || CPad::GetPad(CurrentPadInUse)->ButtonSquareJustDown()
+#endif
+      ) {
         m_PrefsShowLegend = !m_PrefsShowLegend;
+#ifdef PLATFORM_3DS
+        AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f,
+                                             1.0f);
+        PortBottomUiMarkDirty();
+#endif
+      }
 
       if (MAP_PRESS_DUE(LastMapPress))
         LastMapPress = GETTIMEINMILLISECONDS();

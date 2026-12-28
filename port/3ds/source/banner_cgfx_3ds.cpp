@@ -254,11 +254,7 @@ void SwizzlePica200(uint16_t width, uint16_t height, const uint8_t *rgba, PortBa
     const uint32_t tilesX = width / 8u;
     const uint32_t tilesY = height / 8u;
     if (fmt == PORT_BANNER_TEX_ETC1) {
-        static bool sEtc1Initialized = false;
-        if (!sEtc1Initialized) {
-            rg_etc1::pack_etc1_block_init();
-            sEtc1Initialized = true;
-        }
+        rg_etc1::pack_etc1_block_init();
         rg_etc1::etc1_pack_params params;
         params.clear();
         params.m_quality = rg_etc1::cMediumQuality;

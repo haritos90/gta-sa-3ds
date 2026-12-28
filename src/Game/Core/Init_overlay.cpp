@@ -1844,6 +1844,9 @@ void CTimeCycle::LoadColourTables() {
 }
 
 void CPopCycle::Initialise() {
+#ifdef PLATFORM_3DS
+  ResetZoneCache();
+#endif
   Int32 Zone, TimeOfWeek, Time;
   char *pLine;
 

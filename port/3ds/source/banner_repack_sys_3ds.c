@@ -193,7 +193,7 @@ static bool AmInstallFlush(AmInstallWriteCtx *ctx)
         Result res = FSFILE_Write(ctx->ciaHandle, &written, ctx->writeOffset,
                                   ctx->writeBuf + done, chunk, 0u);
         if (R_FAILED(res) || written == 0) {
-            ctx->lastResult = res;
+            ctx->lastResult = R_FAILED(res) ? res : (Result)-1;
             ctx->failStatus = PORT_BANNER_ERR_IO_WRITE;
             return false;
         }

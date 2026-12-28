@@ -6491,11 +6491,11 @@ bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
                    !mainContext.renderPassSet && !RENDER_DEBUG;
     const bool wantDirectSkin = !pedFrag && mainContext.direct.frame && !mainContext.direct.lost &&
                                 !stereoOutputActive && mainContext.view.eyes == 1 &&
-                                !mainContext.view.offscreenTarget && !bottomPassActive && !RENDER_DEBUG;
+                                !mainContext.view.offscreenTarget && !bottomPassActive && !RENDER_DEBUG &&
+                                mainContext.native.scissorValid && mainContext.native.scissorMode == SCISSOR_OFF;
     if (wantDirectSkin) {
         if (mainContext.activeProgram != PROGRAM_SKIN_WORLD || !mainContext.direct.active ||
-            mainContext.pedLightBound || !mainContext.native.scissorValid ||
-            mainContext.native.scissorMode != SCISSOR_OFF) {
+            mainContext.pedLightBound) {
             UseProgram(mainContext, PROGRAM_SKIN_WORLD);
             UnbindPedLightEnv(mainContext);
             EnterDirectProgram(mainContext, PROGRAM_SKIN_WORLD);

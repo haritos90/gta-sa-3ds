@@ -292,16 +292,36 @@ bool CGenericGameStorage::SaveMissionRetrySnapshot(
   uint32_t payloadCrc = PortMissionRetryCrc32Init();
   s_pRetryWriteCrc = &payloadCrc;
 
+  const Int32 savedKillsSinceCheckpoint =
+      CStats::StatTypesInt[KILLS_SINCE_LAST_CHECKPOINT - FIRST_INT_STAT];
+  const Int32 savedTotalLegitKills =
+      CStats::StatTypesInt[TOTAL_LEGITIMATE_KILLS - FIRST_INT_STAT];
+  Int32 savedFavoriteRadioStations[sizeof(CStats::FavoriteRadioStationList) /
+                                   sizeof(CStats::FavoriteRadioStationList[0])];
+  memcpy(savedFavoriteRadioStations, CStats::FavoriteRadioStationList,
+         sizeof(savedFavoriteRadioStations));
+
   bool ok = WriteAllSaveBlocks();
+
+  // Restore live kill and radio stats mutated during CStats::Save().
+  CStats::StatTypesInt[KILLS_SINCE_LAST_CHECKPOINT - FIRST_INT_STAT] =
+      savedKillsSinceCheckpoint;
+  CStats::StatTypesInt[TOTAL_LEGITIMATE_KILLS - FIRST_INT_STAT] =
+      savedTotalLegitKills;
+  memcpy(CStats::FavoriteRadioStationList, savedFavoriteRadioStations,
+         sizeof(CStats::FavoriteRadioStationList));
 
   const int32 paddingEnd = SAVE_FILE_SIZE - SAVE_CHECKSUM_SIZE;
   while (ok && (int32)(ms_FilePos + ms_WorkBufferPos) < paddingEnd) {
     int diff = paddingEnd - (int32)(ms_FilePos + ms_WorkBufferPos);
     if (ms_WorkBufferPos + diff >= SAVE_WORK_BUFFER_SIZE) {
+      memset(ms_WorkBuffer + ms_WorkBufferPos, 0,
+             SAVE_WORK_BUFFER_SIZE - ms_WorkBufferPos);
       ms_WorkBufferPos = SAVE_WORK_BUFFER_SIZE;
       if (!SaveWorkBuffer(false))
         ok = false;
     } else {
+      memset(ms_WorkBuffer + ms_WorkBufferPos, 0, (size_t)diff);
       ms_WorkBufferPos += diff;
       break;
     }
@@ -783,7 +803,7 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
     JustLoadedDontFadeInYet = false;
     StillToFadeOut = false;
     if ((retryHeader.flags & PORT_MISSION_RETRY_FLAG_WAS_FADED_OUT) == 0 &&
-        !CTheScripts::bScriptHasFadedOut) {
+        !CTheScripts::bScriptHasFadedOut && !TheCamera.GetFading()) {
       TheCamera.Fade(0.0f, CCamera::FADE_IN);
     }
     PortBottomUiFollowPlayer();
@@ -1319,8 +1339,77 @@ void CGenericGameStorage::MakeSaveMissionName(char *pName, const char *pKey) {
          sizeof(SAVE_NAME_KEY_TAG));
 }
 
+#ifdef PLATFORM_3DS
+static bool IsValidUtf8String(const char *pText) {
+  const uint8 *p = (const uint8 *)pText;
+  while (*p) {
+    const uint32 c = p[0];
+    if (c < 0x80) {
+      p++;
+      continue;
+    }
+    int32 length = 0;
+    uint32 cp = 0;
+    if ((c & 0xE0) == 0xC0) {
+      length = 2;
+      cp = c & 0x1F;
+    } else if ((c & 0xF0) == 0xE0) {
+      length = 3;
+      cp = c & 0x0F;
+    } else if ((c & 0xF8) == 0xF0) {
+      length = 4;
+      cp = c & 0x07;
+    } else {
+      return false;
+    }
+    for (int32 i = 1; i < length; i++) {
+      if ((p[i] & 0xC0) != 0x80)
+        return false;
+      cp = (cp << 6) | (p[i] & 0x3F);
+    }
+    if ((length == 2 && cp < 0x80) || (length == 3 && cp < 0x800) ||
+        (length == 4 && (cp < 0x10000 || cp > 0x10FFFF)) ||
+        (cp >= 0xD800 && cp <= 0xDFFF))
+      return false;
+    p += length;
+  }
+  return true;
+}
+
+static void CopyTruncatedUtf8(const char *pSrc, char *pOut, int32 Size,
+                              int32 maxChars, const char *pSuffix) {
+  const int32 suffixLen = (int32)strlen(pSuffix);
+  const int32 maxBytes = Size - 1 - suffixLen;
+  if (maxBytes <= 0) {
+    snprintf(pOut, Size, "%s", pSuffix);
+    return;
+  }
+  int32 chars = 0;
+  int32 outBytes = 0;
+  const char *p = pSrc;
+  while (*p && chars < maxChars) {
+    const char *next = p;
+    Utf8Next(next);
+    const int32 charBytes = (int32)(next - p);
+    if (outBytes + charBytes > maxBytes)
+      break;
+    memcpy(pOut + outBytes, p, (size_t)charBytes);
+    outBytes += charBytes;
+    p = next;
+    chars++;
+  }
+  if (suffixLen > 0)
+    memcpy(pOut + outBytes, pSuffix, (size_t)suffixLen);
+  pOut[outBytes + suffixLen] = '\0';
+}
+#endif
+
 void CGenericGameStorage::SaveMissionNameText(const char *pName, char *pOut,
                                               int32 Size) {
+#ifdef PLATFORM_3DS
+  if (!pOut || Size <= 0)
+    return;
+#endif
   if (memcmp(&pName[SAVE_NAME_KEY_TAG_OFFSET], SAVE_NAME_KEY_TAG,
              sizeof(SAVE_NAME_KEY_TAG)) == 0 &&
       IsTextKey(pName)) {
@@ -1332,6 +1421,26 @@ void CGenericGameStorage::SaveMissionNameText(const char *pName, char *pOut,
       snprintf(pOut, Size, "%s", key);
       return;
     }
+#ifdef PLATFORM_3DS
+    const char *pSource = pText;
+    char utf8Buf[128];
+    if (!IsValidUtf8String(pText)) {
+      GxtTextToUtf8(pText, utf8Buf, (int32)sizeof(utf8Buf));
+      pSource = utf8Buf;
+    }
+    int32 characters = 0;
+    for (const char *p = pText; *p && characters <= 22;) {
+      if (pSource == pText)
+        Utf8Next(p);
+      else
+        p++;
+      characters++;
+    }
+    const bool truncated = characters > 22;
+    CopyTruncatedUtf8(pSource, pOut, Size, truncated ? 18 : characters,
+                      truncated ? "..." : "");
+    return;
+#else
     // as PC cut a name for the slot's line: more than 22 characters, 18 and
     // "..."
     int32 characters = 0;
@@ -1344,6 +1453,7 @@ void CGenericGameStorage::SaveMissionNameText(const char *pName, char *pOut,
     int32 bytes = (int32)(p - pText);
     snprintf(pOut, Size, "%.*s%s", bytes, pText, characters > 22 ? "..." : "");
     return;
+#endif
   }
   // PC's text, a byte a character: its 24 characters (PC's slot read that
   // many), as UTF-8

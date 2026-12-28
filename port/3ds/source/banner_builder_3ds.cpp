@@ -9,6 +9,7 @@
 
 #include "banner_cgfx_3ds.h"
 #include "persistence_3ds.h"
+#include "rg_etc1.h"
 
 #ifdef __3DS__
 #include "diagnostics_3ds.h"
@@ -719,6 +720,28 @@ bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
         cgfxMeshes[i].indices = meshes[i].indices.data();
         cgfxMeshes[i].indexCount = static_cast<uint32_t>(meshes[i].indices.size());
     }
+
+    // Release the temporary ETC1 encoder table as soon as banner packing ends.
+    bool usesEtc1 = false;
+    for (size_t i = 0; i < textures.size(); ++i) {
+        if (textures[i].format == PORT_BANNER_TEX_ETC1) {
+            usesEtc1 = true;
+            break;
+        }
+    }
+    struct Etc1TableScope {
+        bool active;
+        explicit Etc1TableScope(bool enable) : active(false)
+        {
+            if (enable)
+                active = rg_etc1::pack_etc1_block_acquire();
+        }
+        ~Etc1TableScope()
+        {
+            if (active)
+                rg_etc1::pack_etc1_block_release();
+        }
+    } etc1Scope(usesEtc1);
 
     // Build CBMD and automatically downscale the largest texture if uncompressed CGFX exceeds 512 KiB.
     bool cbmdBuilt = false;

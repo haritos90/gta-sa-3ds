@@ -350,7 +350,10 @@ public:
   void AddLodChild() { numLodChildren++; }
   void RemoveLodChild() { numLodChildren--; }
   int32 GetNumLodChildren() { return numLodChildren; }
-  void AddLodChildRendered() { numLodChildrenRendered++; }
+  void AddLodChildRendered() {
+    if (numLodChildrenRendered < 127)
+      numLodChildrenRendered++;
+  }
   void ResetLodRenderedCounter() { numLodChildrenRendered = 0; }
   bool HasLodChildBeenRendered() { return numLodChildrenRendered > 0; }
   int32 GetNumLodChildrenRendered() { return numLodChildrenRendered; }

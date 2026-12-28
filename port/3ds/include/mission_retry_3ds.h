@@ -138,6 +138,7 @@ bool PortMissionRetryIsLoadPending();
 bool PortMissionRetryConsumeLoadPending();
 bool PortMissionRetryIsReplaying();
 bool PortMissionRetryIsPromptVisible();
+uint32_t PortMissionRetryCompletedLoads();
 uint32_t PortMissionRetryPromptRemainingMs(uint32_t nowMs);
 int PortMissionRetryPromptSecondsLeft(uint32_t nowMs);
 

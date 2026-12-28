@@ -317,6 +317,10 @@ void CColModel::MakeMultipleAlloc() {
 
   p_newCollData->Copy(*m_pColData);
 
+#ifdef PLATFORM_3DS
+  CCollision::RemoveTrianglePlanes(m_pColData);
+  PORT_COLL_SELECT_CHANGED(m_pColData);
+#endif
   CMemoryMgr::Free(m_pColData);
   m_pColData = p_newCollData;
   m_useSingleAlloc = false;

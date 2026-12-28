@@ -1077,6 +1077,8 @@ int PortTexCacheReadTexture(RwStream *stream, unsigned int length, const void *h
         // The largest levels come first, so the rest of the chain is a smaller texture.
         const uint32_t leftOutBytes =
             TexCache::LevelOffset(TexCache::Level0Bytes(native.gpuFormat, native.width, native.height), leftOut);
+        if (leftOutBytes > length - TexCache::NATIVE_HEADER_BYTES)
+            return FailTexture(native.name, "payload range failed");
         if (!RwStreamSkip(stream, leftOutBytes))
             return FailTexture(native.name, "payload skip failed");
         length -= leftOutBytes;

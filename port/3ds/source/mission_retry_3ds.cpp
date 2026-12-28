@@ -16,6 +16,7 @@ typedef char PortMissionRetryHeaderSizeCheck[sizeof(PortMissionRetryHeader) == 6
 
 PortMissionRetryState g_retryState;
 bool g_retryStateInit = false;
+uint32_t g_retryCompletedLoads = 0;
 
 PortMissionRetryState &GlobalState()
 {
@@ -36,6 +37,13 @@ bool RectContains(const PortBottomRect &r, int x, int y)
     return x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1;
 }
 
+const uint32_t kCrc32NibbleTable[16] = {
+    0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu,
+    0x76DC4190u, 0x6B6B51F4u, 0x4DB26158u, 0x5005713Cu,
+    0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu,
+    0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu
+};
+
 }  // namespace
 
 uint32_t PortMissionRetryCrc32Init()
@@ -50,10 +58,8 @@ uint32_t PortMissionRetryCrc32Update(uint32_t crc, const void *data, size_t size
     const unsigned char *bytes = (const unsigned char *)data;
     for (size_t i = 0; i < size; i++) {
         crc ^= (uint32_t)bytes[i];
-        for (int bit = 0; bit < 8; bit++) {
-            const uint32_t mask = -(crc & 1u);
-            crc = (crc >> 1) ^ (0xEDB88320u & mask);
-        }
+        crc = (crc >> 4) ^ kCrc32NibbleTable[crc & 0x0Fu];
+        crc = (crc >> 4) ^ kCrc32NibbleTable[crc & 0x0Fu];
     }
     return crc;
 }
@@ -158,7 +164,7 @@ void PortMissionRetryStateInit(PortMissionRetryState *state)
 
 void PortMissionRetryStateOnCaptureSuccess(PortMissionRetryState *state, uint32_t missionId)
 {
-    if (!state)
+    if (!state || state->loadPending)
         return;
     state->hasSnapshot = true;
     state->missionActive = true;
@@ -173,14 +179,14 @@ void PortMissionRetryStateOnCaptureSuccess(PortMissionRetryState *state, uint32_
 
 void PortMissionRetryStateOnCaptureSkipped(PortMissionRetryState *state)
 {
-    if (!state)
+    if (!state || state->loadPending)
         return;
     PortMissionRetryStateInit(state);
 }
 
 void PortMissionRetryStateOnCaptureFailed(PortMissionRetryState *state)
 {
-    if (!state)
+    if (!state || state->loadPending)
         return;
     PortMissionRetryStateInit(state);
 }
@@ -237,23 +243,25 @@ void PortMissionRetryStateOnDeatharrestUnwind(PortMissionRetryState *state)
 
 void PortMissionRetryStateOnMissionCleanup(PortMissionRetryState *state)
 {
-    if (!state || !state->hasSnapshot)
+    if (!state || !state->hasSnapshot || state->loadPending)
         return;
     if (state->missionPassedDuringRun) {
         PortMissionRetryStateInit(state);
         return;
     }
-    if (state->missionActive || state->missionFailedDuringRun) {
+    if (state->missionFailedDuringRun) {
         state->missionActive = false;
-        state->missionFailedDuringRun = true;
         if (state->promptState == PORT_MISSION_RETRY_PROMPT_HIDDEN)
             state->promptState = PORT_MISSION_RETRY_PROMPT_ARMED;
+    } else if (state->missionActive) {
+        // Clear active tracking without showing a failure prompt on normal exits.
+        state->missionActive = false;
     }
 }
 
 void PortMissionRetryStateOnMissionPassed(PortMissionRetryState *state)
 {
-    if (!state)
+    if (!state || state->loadPending)
         return;
     PortMissionRetryStateInit(state);
 }
@@ -462,6 +470,11 @@ bool PortMissionRetryIsPromptVisible()
     return PortMissionRetryStateIsPromptVisible(GlobalState());
 }
 
+uint32_t PortMissionRetryCompletedLoads()
+{
+    return g_retryCompletedLoads;
+}
+
 uint32_t PortMissionRetryPromptRemainingMs(uint32_t nowMs)
 {
     return PortMissionRetryStatePromptRemainingMs(GlobalState(), nowMs);
@@ -479,18 +492,23 @@ void PortMissionRetryOnCaptureSuccess(uint32_t missionId)
 
 void PortMissionRetryOnCaptureSkipped()
 {
+    if (GlobalState().loadPending)
+        return;
     PortMissionRetryStateOnCaptureSkipped(&GlobalState());
     PortMissionRetryRemoveFiles();
 }
 
 void PortMissionRetryOnCaptureFailed()
 {
+    if (GlobalState().loadPending)
+        return;
     PortMissionRetryStateOnCaptureFailed(&GlobalState());
     PortMissionRetryRemoveFiles();
 }
 
 void PortMissionRetryMarkJustRelaunched(uint32_t missionId)
 {
+    g_retryCompletedLoads++;
     PortMissionRetryStateOnRelaunchLoaded(&GlobalState(), missionId);
 }
 
@@ -516,6 +534,8 @@ void PortMissionRetryOnMissionCleanup()
 
 void PortMissionRetryOnMissionPassed()
 {
+    if (GlobalState().loadPending)
+        return;
     PortMissionRetryStateOnMissionPassed(&GlobalState());
     PortMissionRetryRemoveFiles();
 }

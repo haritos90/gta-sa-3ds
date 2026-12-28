@@ -739,6 +739,7 @@ struct PortVisFrameParams {
     float camY;
     float camZ;
     float lodDistMult;
+    float bigLodDistMult;
     float farClip;
     float lowLodDistScale;
     float streamMargin;
@@ -787,9 +788,10 @@ static inline bool PortVisNormalPartitionOutOfRange(const PortVisSectorSlot &slo
 {
     if (slot.normalCount == 0)
         return true;
-    if (p.lodDistMult < 0.0f || (bLodNormal && p.lowLodDistScale < 0.0f))
+    const float distMult = bLodNormal ? p.bigLodDistMult : p.lodDistMult;
+    if (distMult < 0.0f || (bLodNormal && p.lowLodDistScale < 0.0f))
         return false;
-    float maxLod = slot.maxLodDist * p.lodDistMult;
+    float maxLod = slot.maxLodDist * distMult;
     if (maxLod > p.farClip) {
         const float cap = p.farClip + slot.maxEntryR;
         if (maxLod > cap)
@@ -879,7 +881,7 @@ static inline PortVisFastResult PortVisScreenLodHot(const PortVisHotDist &hd, co
                                                     const PortVisFrameParams &p, bool bPrioritySector,
                                                     const FrustumPred &frustum, float &outLodDist, float &outDistSq)
 {
-    float lodDist = hd.baseLodDist * p.lodDistMult;
+    float lodDist = hd.baseLodDist * p.bigLodDistMult;
     if (lodDist > p.farClip) {
         const float cap = p.farClip + hs.r;
         if (lodDist > cap)
@@ -911,7 +913,7 @@ static inline PortVisFastResult PortVisScreenLodHotInside(const PortVisHotDist &
                                                           const PortVisFrameParams &p, float &outLodDist,
                                                           float &outDistSq)
 {
-    float lodDist = hd.baseLodDist * p.lodDistMult;
+    float lodDist = hd.baseLodDist * p.bigLodDistMult;
     if (lodDist > p.farClip) {
         const float cap = p.farClip + hs.r;
         if (lodDist > cap)
@@ -961,13 +963,14 @@ static inline PortVisFastResult PortVisScreenNearEntry(const PortVisHotDist &hd,
             return PORT_VIS_FAST_REJECT_AREA_TUNNEL;
     }
 
-    float lodDist = hd.baseLodDist * p.lodDistMult;
+    const bool isTopLevelBigLod = !(flags & PORT_VIS_FLAG_HAS_LOD) && (flags & PORT_VIS_FLAG_BIG_BUILDING);
+    float lodDist = hd.baseLodDist * (isTopLevelBigLod ? p.bigLodDistMult : p.lodDistMult);
     if (lodDist > p.farClip) {
         const float cap = p.farClip + hs.r;
         if (lodDist > cap)
             lodDist = cap;
     }
-    if (!(flags & PORT_VIS_FLAG_HAS_LOD) && (flags & PORT_VIS_FLAG_BIG_BUILDING))
+    if (isTopLevelBigLod)
         lodDist *= p.lowLodDistScale;
 
     const float dx = hd.lodX - p.camX;
@@ -1032,13 +1035,14 @@ static inline PortVisFastResult PortVisScreenLodEntry(const PortVisHotDist &hd, 
             return PORT_VIS_FAST_REJECT_AREA_TUNNEL;
     }
 
-    float lodDist = hd.baseLodDist * p.lodDistMult;
+    const bool isTopLevelBigLod = !(flags & PORT_VIS_FLAG_HAS_LOD) && (flags & PORT_VIS_FLAG_BIG_BUILDING);
+    float lodDist = hd.baseLodDist * (isTopLevelBigLod ? p.bigLodDistMult : p.lodDistMult);
     if (lodDist > p.farClip) {
         const float cap = p.farClip + hs.r;
         if (lodDist > cap)
             lodDist = cap;
     }
-    if (!(flags & PORT_VIS_FLAG_HAS_LOD) && (flags & PORT_VIS_FLAG_BIG_BUILDING))
+    if (isTopLevelBigLod)
         lodDist *= p.lowLodDistScale;
 
     const float dx = hd.lodX - p.camX;

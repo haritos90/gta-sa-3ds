@@ -80,6 +80,17 @@ static float aDealerIncreaseOdds[POPCYCLE_MAX_DEALER_STRENGTH] = {
 // fps, a frame being 2.0 of time step
 #define LA_RIOTS_LIGHT_PER_TIME_STEP 0.005f
 
+#ifdef PLATFORM_3DS
+static bool sZoneCacheValid = false;
+static CVector sZoneCachePos;
+static int32 sZoneCacheArea = -1;
+
+void CPopCycle::ResetZoneCache() {
+  sZoneCacheValid = false;
+  sZoneCacheArea = -1;
+}
+#endif
+
 void CPopCycle::Update() {
   switch (CClock::CurrentDay) {
   case 0:
@@ -113,9 +124,6 @@ void CPopCycle::Update() {
   if (PlayerPos.z < WORLD_INTERIOR_MIN_Z || m_pCurrZoneInfo == nullptr) {
 #ifdef PLATFORM_3DS
     // Reuse the cached smallest zone lookup until player travel reaches 2 m.
-    static bool sZoneCacheValid = false;
-    static CVector sZoneCachePos;
-    static int32 sZoneCacheArea = -1;
     if (!sZoneCacheValid || m_pCurrZoneInfo == nullptr ||
         sZoneCacheArea != CGame::currArea ||
         (PlayerPos - sZoneCachePos).MagnitudeSqr() >= 4.0f) {
