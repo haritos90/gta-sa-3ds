@@ -1258,6 +1258,19 @@ set_property(TARGET cheat_keyboard_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(cheat_keyboard_3ds_test PRIVATE ../include ../../../src/Game)
 add_test(NAME cheat_keyboard_3ds COMMAND cheat_keyboard_3ds_test)
 
+# Verify New 3DS positional button-sequence cheat mapping and edge triggers
+add_executable(cheat_pad_3ds_test cheat_pad_3ds.cpp)
+set_property(TARGET cheat_pad_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(cheat_pad_3ds_test PRIVATE ../include)
+add_test(NAME cheat_pad_3ds COMMAND cheat_pad_3ds_test)
+
+# Verify Cheats picker catalog, layout, navigation, touch events, and localization keys
+add_executable(cheat_menu_3ds_test cheat_menu_3ds.cpp ../source/cheat_menu_3ds.cpp
+  $<TARGET_OBJECTS:loc_3ds_obj>)
+set_property(TARGET cheat_menu_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(cheat_menu_3ds_test PRIVATE ../include ../source)
+add_test(NAME cheat_menu_3ds COMMAND cheat_menu_3ds_test)
+
 # Verify Core 2 EAX 4.0 lightweight Schroeder/Freeverb wet bus presets, decay, dry bypass, and safety
 add_executable(audio_reverb_3ds_test audio_reverb_3ds.cpp ../source/audio_reverb_3ds.cpp)
 set_property(TARGET audio_reverb_3ds_test PROPERTY CXX_STANDARD 98)

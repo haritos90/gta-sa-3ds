@@ -153,6 +153,7 @@ public:
     CHEAT_SUBMIT_UNAVAILABLE,
   };
   static eCheatSubmitResult SubmitCheatCode(const char *code);
+  static eCheatSubmitResult ActivateCheatById(uint32 cheatId);
 #endif
   // the PlayStation 2's button-sequence cheats on the pads (#5701), beside PC's
   // typed ones: cheat.cpp's DoCheats

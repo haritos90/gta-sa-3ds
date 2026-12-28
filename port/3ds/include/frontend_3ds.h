@@ -9,6 +9,8 @@ class CMenuManager;
 struct sMenuEntry;
 struct PortCheatKbLayout;
 struct PortCheatKbState;
+struct PortCheatPickerLayout;
+struct PortCheatPickerState;
 
 // Frontend TXD slots that need texture-pool and linear headroom before loading.
 enum PortFrontendTxdKind {
@@ -156,9 +158,13 @@ void PortFrontendPrintRadioStationList(CMenuManager *menu);
 bool PortFrontendStepInput(bool up);
 void PortFrontendSetDefaultPreferences(CMenuManager *menu, int8 screenToDefault);
 
-// Shared Cheats keyboard state and touch hooks bridging frontend and bottom UI.
+// Shared Cheats dual-mode state and touch hooks bridging frontend and bottom UI.
+bool PortCheatsIsKeyboardMode();
 const PortCheatKbLayout &PortCheatsKeyboardLayout();
 PortCheatKbState &PortCheatsKeyboardState();
+const PortCheatPickerLayout &PortCheatsPickerLayout();
+const PortCheatPickerState &PortCheatsPickerState();
+void PortCheatsGetActiveMasks(uint64_t *outLo, uint64_t *outHi);
 bool PortCheatsIsScreenActive();
 void PortCheatsHandleTouchDown(int x, int y);
 void PortCheatsHandleTouchMove(int x, int y);

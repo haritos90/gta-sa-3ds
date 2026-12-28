@@ -8,6 +8,7 @@
 #include "bottom_pickers_3ds.h"
 #include "bottom_ui_3ds.h"
 #include "cheat_keyboard_3ds.h"
+#include "cheat_menu_3ds.h"
 #include "frontend_3ds.h"
 #include "gyro_3ds.h"
 #include "loc_3ds.h"
@@ -498,9 +499,18 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
         if (fp.menuScreen == SCR_3DS_CHEATS) {
             const PortCheatKbState &kb = PortCheatsKeyboardState();
             const uint32_t nowMs = (uint32_t)CTimer::GetCurrentTimeInPauseMode();
-            const bool caretVisible = ((nowMs / 500u) & 1u) == 0u;
             const bool statusVisible = PortCheatKbStatusVisible(kb, nowMs);
-            fp.updateTextHash = PortCheatKbRenderHash(kb, caretVisible, statusVisible);
+            if (PortCheatsIsKeyboardMode()) {
+                const bool caretVisible = ((nowMs / 500u) & 1u) == 0u;
+                fp.updateTextHash = PortCheatKbRenderHash(kb, caretVisible, statusVisible) ^ 0xA5A50001u;
+            } else {
+                uint64_t activeLo = 0;
+                uint64_t activeHi = 0;
+                PortCheatsGetActiveMasks(&activeLo, &activeHi);
+                fp.updateTextHash =
+                    PortCheatPickerRenderHash(PortCheatsPickerState(), activeLo, activeHi, statusVisible) ^
+                    0x5A5A0002u;
+            }
             return fp;
         }
 
@@ -2949,6 +2959,135 @@ void DrawCheatKeyBadge(int x0, int y0, int w, int h, const char *badgeText, cons
                      FO_CENTRE, ink, badgeText, w - 2);
 }
 
+void DrawCheatScrollArrow(const PortBottomRect &rect, bool pointUp, bool enabled, bool pressed)
+{
+    const CRGBA fill = pressed ? COL_GOLD : (enabled ? COL_KB_ACTION_FILL : COL_KB_ACTION_FADED);
+    const CRGBA edge = pressed ? COL_KB_HELD_LIGHT : (enabled ? COL_MENU_STEEL : COL_TRACK_DIVIDER);
+    const CRGBA ink = pressed ? COL_BG_WARM_BLACK : (enabled ? COL_GOLD : COL_ARROW_LOCKED);
+    DrawBorderedRect(rect.x0, rect.y0, rect.x1, rect.y1, fill, edge);
+
+    const int cx = (rect.x0 + rect.x1) / 2;
+    const int cy = (rect.y0 + rect.y1) / 2;
+    for (int row = 0; row < 4; row++) {
+        const int halfW = pointUp ? row : (3 - row);
+        const int y = cy - 2 + row;
+        DrawSolidRect(cx - halfW, y, cx + halfW + 1, y + 1, ink);
+    }
+}
+
+void DrawCheatsPickerView()
+{
+    const PortCheatPickerLayout &layout = PortCheatsPickerLayout();
+    const PortCheatPickerState &state = PortCheatsPickerState();
+    uint64_t activeLo = 0;
+    uint64_t activeHi = 0;
+    PortCheatsGetActiveMasks(&activeLo, &activeHi);
+
+    DrawSolidRect(0, 0, PORT_BOTTOM_SCREEN_WIDTH, PORT_BOTTOM_SCREEN_HEIGHT, COL_BG_WARM_BLACK);
+
+    // 2x3 category tab grid across the top strip.
+    for (int i = 0; i < PORT_CHEAT_PICKER_TAB_COUNT; i++) {
+        const PortBottomRect &tab = layout.tabRects[i];
+        const bool active = state.category == i;
+        const bool pressed =
+            state.touchDown && state.pressedRegion == PORT_CHEAT_PICKER_REGION_TAB && state.pressedIndex == i;
+        const CRGBA fill = pressed ? COL_GOLD : (active ? COL_PICKER_ACTIVE_BG : COL_KB_ACTION_FILL);
+        const CRGBA edge = pressed ? COL_KB_HELD_LIGHT : (active ? COL_GOLD : COL_TRACK_DIVIDER);
+        const CRGBA ink = pressed ? COL_BG_WARM_BLACK : (active ? COL_GOLD : COL_TEXT_PRIMARY);
+        DrawBorderedRect(tab.x0, tab.y0, tab.x1, tab.y1, fill, edge);
+        if (active && !pressed)
+            DrawSolidRect(tab.x0 + 1, tab.y1 - 2, tab.x1 - 1, tab.y1 - 1, COL_GOLD);
+        PrintPickerAscii((tab.x0 + tab.x1) / 2, tab.y0 + 4, PORT_PICKER_FONT_TILE_COMPACT_SX,
+                         PORT_PICKER_FONT_TILE_COMPACT_SY, FO_CENTRE, ink, PortLocGet(PortCheatMenuCategoryKey(i)),
+                         tab.x1 - tab.x0 - 6);
+    }
+
+    // Five visible cheat rows with active/inactive pills on toggle entries.
+    const int catCount = PortCheatMenuCategoryCount(state.category);
+    for (int i = 0; i < PORT_CHEAT_PICKER_VISIBLE_ROWS; i++) {
+        const PortBottomRect &row = layout.rowRects[i];
+        const int itemIdx = state.scrollTop + i;
+        const PortCheatMenuItem *item = PortCheatMenuCategoryItem(state.category, itemIdx);
+        if (!item) {
+            DrawBorderedRect(row.x0, row.y0, row.x1, row.y1 - 1, COL_KB_WELL_BG, COL_TRACK_DIVIDER);
+            continue;
+        }
+        const bool selected = itemIdx == state.selectedIndex;
+        const bool pressed =
+            state.touchDown && state.pressedRegion == PORT_CHEAT_PICKER_REGION_ROW && state.pressedIndex == i;
+        const CRGBA fill = pressed ? COL_GOLD : (selected ? COL_PICKER_ACTIVE_BG : COL_MENU_CARD_BG);
+        const CRGBA edge = pressed ? COL_KB_HELD_LIGHT : (selected ? COL_GOLD : COL_TRACK_DIVIDER);
+        const CRGBA ink = pressed ? COL_BG_WARM_BLACK : COL_TEXT_PRIMARY;
+        DrawBorderedRect(row.x0, row.y0, row.x1, row.y1 - 1, fill, edge);
+        if (selected && !pressed)
+            DrawSolidRect(row.x0, row.y0, row.x0 + 3, row.y1 - 1, COL_GOLD);
+
+        int maxLabelW = row.x1 - row.x0 - 16;
+        if (item->isToggle) {
+            const uint8_t id = item->cheatId;
+            const bool isOn = (id < 64) ? (((activeLo >> id) & 1ULL) != 0) : (((activeHi >> (id - 64)) & 1ULL) != 0);
+            const int px0 = row.x1 - 40;
+            const int py0 = row.y0 + 7;
+            const int px1 = row.x1 - 5;
+            const int py1 = row.y1 - 8;
+            const CRGBA pFill = isOn ? COL_KB_OK_BG : COL_KB_ACTION_FADED;
+            const CRGBA pEdge = isOn ? COL_KB_OK_EDGE : COL_MENU_STEEL;
+            const CRGBA pInk = isOn ? COL_KB_OK_TXT : COL_TEXT_MUTED;
+            DrawBorderedRect(px0, py0, px1, py1, pFill, pEdge);
+            PrintPickerAscii((px0 + px1) / 2, py0 + 2, PORT_PICKER_FONT_TILE_COMPACT_SX,
+                             PORT_PICKER_FONT_TILE_COMPACT_SY, FO_CENTRE, pInk,
+                             PortLocGet(isOn ? "cheat.state.on" : "cheat.state.off"), px1 - px0 - 4);
+            maxLabelW = px0 - row.x0 - 12;
+        }
+        PrintPickerAscii(row.x0 + 8, row.y0 + 9, PORT_PICKER_FONT_HEADER_SX, PORT_PICKER_FONT_HEADER_SY, FO_LEFT, ink,
+                         PortLocGet(item->nameKey), maxLabelW);
+    }
+
+    // Right-side scroll buttons, track, and proportional thumb.
+    const int maxTop =
+        (catCount > PORT_CHEAT_PICKER_VISIBLE_ROWS) ? (catCount - PORT_CHEAT_PICKER_VISIBLE_ROWS) : 0;
+    const bool scrollUpPressed = state.touchDown && state.pressedRegion == PORT_CHEAT_PICKER_REGION_SCROLL_UP;
+    const bool scrollDownPressed = state.touchDown && state.pressedRegion == PORT_CHEAT_PICKER_REGION_SCROLL_DOWN;
+    DrawCheatScrollArrow(layout.scrollUpRect, true, state.scrollTop > 0, scrollUpPressed);
+    DrawCheatScrollArrow(layout.scrollDownRect, false, state.scrollTop < maxTop, scrollDownPressed);
+
+    const PortBottomRect &track = layout.scrollTrackRect;
+    DrawBorderedRect(track.x0, track.y0, track.x1, track.y1, COL_KB_WELL_BG, COL_TRACK_DIVIDER);
+    PortBottomRect thumb;
+    PortCheatPickerComputeThumbRect(layout, state, &thumb);
+    const bool thumbActive = state.touchDown && state.pressedRegion == PORT_CHEAT_PICKER_REGION_SCROLL_TRACK;
+    const CRGBA thumbFill =
+        thumbActive ? COL_GOLD : (catCount > PORT_CHEAT_PICKER_VISIBLE_ROWS ? COL_MENU_STEEL : COL_TRACK_DIVIDER);
+    if (catCount > PORT_CHEAT_PICKER_VISIBLE_ROWS)
+        DrawSolidRect(thumb.x0, thumb.y0, thumb.x1, thumb.y1, thumbFill);
+    else
+        DrawSolidRect(thumb.x0 + 2, thumb.y0 + 2, thumb.x1 - 2, thumb.y1 - 2, thumbFill);
+
+    // Footer action buttons: BACK, KEYBOARD, ACTIVATE.
+    const bool backPressed = state.touchDown && state.pressedRegion == PORT_CHEAT_PICKER_REGION_BACK;
+    DrawBorderedRect(layout.backRect.x0, layout.backRect.y0, layout.backRect.x1, layout.backRect.y1,
+                     backPressed ? COL_GOLD : COL_KB_ACTION_FILL, backPressed ? COL_KB_HELD_LIGHT : COL_MENU_STEEL);
+    PrintPickerAscii((layout.backRect.x0 + layout.backRect.x1) / 2, layout.backRect.y0 + 10,
+                     PORT_PICKER_FONT_HEADER_SX, PORT_PICKER_FONT_HEADER_SY, FO_CENTRE,
+                     backPressed ? COL_BG_WARM_BLACK : COL_MENU_LIGHTBLUE, PortLocGet("common.back"),
+                     layout.backRect.x1 - layout.backRect.x0 - 8);
+
+    const bool kbPressed = state.touchDown && state.pressedRegion == PORT_CHEAT_PICKER_REGION_KEYBOARD;
+    DrawBorderedRect(layout.keyboardRect.x0, layout.keyboardRect.y0, layout.keyboardRect.x1, layout.keyboardRect.y1,
+                     kbPressed ? COL_GOLD : COL_KB_ACTION_FILL, kbPressed ? COL_KB_HELD_LIGHT : COL_MENU_STEEL);
+    PrintPickerAscii((layout.keyboardRect.x0 + layout.keyboardRect.x1) / 2, layout.keyboardRect.y0 + 10,
+                     PORT_PICKER_FONT_HEADER_SX, PORT_PICKER_FONT_HEADER_SY, FO_CENTRE,
+                     kbPressed ? COL_BG_WARM_BLACK : COL_TEXT_PRIMARY, PortLocGet("cheat.mode.keyboard"),
+                     layout.keyboardRect.x1 - layout.keyboardRect.x0 - 8);
+
+    const bool actPressed = state.touchDown && state.pressedRegion == PORT_CHEAT_PICKER_REGION_ACTIVATE;
+    DrawBorderedRect(layout.activateRect.x0, layout.activateRect.y0, layout.activateRect.x1, layout.activateRect.y1,
+                     actPressed ? COL_GOLD : COL_KB_PRIMARY_FILL, actPressed ? COL_KB_HELD_LIGHT : COL_GOLD);
+    PrintPickerAscii((layout.activateRect.x0 + layout.activateRect.x1) / 2, layout.activateRect.y0 + 10,
+                     PORT_PICKER_FONT_HEADER_SX, PORT_PICKER_FONT_HEADER_SY, FO_CENTRE, COL_BG_WARM_BLACK,
+                     PortLocGet("cheat.btn.activate"), layout.activateRect.x1 - layout.activateRect.x0 - 8);
+}
+
 void DrawCheatsKeyboardView()
 {
     const PortCheatKbLayout &layout = PortCheatsKeyboardLayout();
@@ -2983,12 +3122,19 @@ void DrawCheatsKeyboardView()
     }
     DrawBorderedRect(bar.x0, bar.y0, bar.x1, bar.y1, wellBg, wellBorder);
 
+    const bool showListTogglePill = state.inputLen == 0;
     if (state.inputLen > 0 && invalidStatus) {
         PrintPickerAscii(bar.x1 - 7, bar.y0 + 11, PORT_PICKER_FONT_TILE_COMPACT_SX, PORT_PICKER_FONT_TILE_COMPACT_SY,
                          FO_RIGHT, COL_KB_ERR_TXT, PortLocGet("cheat.btm.invalid"), 92);
     } else if (state.inputLen > 0 && unavailableStatus) {
         PrintPickerAscii(bar.x1 - 7, bar.y0 + 11, PORT_PICKER_FONT_TILE_COMPACT_SX, PORT_PICKER_FONT_TILE_COMPACT_SY,
                          FO_RIGHT, COL_WARN_TXT, PortLocGet("cheat.btm.not_now"), 92);
+    } else if (showListTogglePill) {
+        DrawBorderedRect(bar.x1 - 92, bar.y0 + 5, bar.x1 - 4, bar.y1 - 5, COL_KB_ACTION_FILL, COL_MENU_STEEL);
+        char listHint[48];
+        snprintf(listHint, sizeof(listHint), "SELECT: %s", PortLocGet("cheat.mode.list"));
+        PrintPickerAscii(bar.x1 - 48, bar.y0 + 10, PORT_PICKER_FONT_TILE_COMPACT_SX, PORT_PICKER_FONT_TILE_COMPACT_SY,
+                         FO_CENTRE, COL_MENU_LIGHTBLUE, listHint, 82);
     } else {
         char countBuf[16];
         snprintf(countBuf, sizeof(countBuf), "%d/%d", state.inputLen, PORT_CHEAT_KB_MAX_INPUT);
@@ -3034,10 +3180,10 @@ void DrawCheatsKeyboardView()
             msgCol = COL_KB_ERR_TXT;
         }
         PrintPickerAscii(bar.x0 + 10, bar.y0 + 10, PORT_PICKER_FONT_SUBHEADER_SX, PORT_PICKER_FONT_SUBHEADER_SY,
-                         FO_LEFT, msgCol, msg, bar.x1 - bar.x0 - 56);
+                         FO_LEFT, msgCol, msg, bar.x1 - bar.x0 - 106);
     } else {
         PrintPickerAscii(bar.x0 + 10, bar.y0 + 10, PORT_PICKER_FONT_SUBHEADER_SX, PORT_PICKER_FONT_SUBHEADER_SY,
-                         FO_LEFT, COL_TEXT_MUTED, PortLocGet("cheat.btm.enter_code"), bar.x1 - bar.x0 - 56);
+                         FO_LEFT, COL_TEXT_MUTED, PortLocGet("cheat.btm.enter_code"), bar.x1 - bar.x0 - 106);
     }
 
     // Render five bevelled keycap rows using a 40 px touch pitch.
@@ -3704,10 +3850,14 @@ void PortBottomUiRender()
     } else if (activeOverlay == PORT_BOTTOM_OVERLAY_RADIO && ped) {
         DrawRadioPickerOverlay();
     } else if (view == PORT_BOTTOM_VIEW_MENU) {
-        if (FrontEndMenuManager.PortCurrentScreen() == SCR_3DS_CHEATS)
-            DrawCheatsKeyboardView();
-        else
+        if (FrontEndMenuManager.PortCurrentScreen() == SCR_3DS_CHEATS) {
+            if (PortCheatsIsKeyboardMode())
+                DrawCheatsKeyboardView();
+            else
+                DrawCheatsPickerView();
+        } else {
             DrawMenuDescriptionView(layout);
+        }
     } else if (view == PORT_BOTTOM_VIEW_FULL_MAP && ped) {
         DrawFullMapView(layout, ped);
     } else if ((view == PORT_BOTTOM_VIEW_GROVE_SPLIT || view == PORT_BOTTOM_VIEW_PANORAMA) && ped) {

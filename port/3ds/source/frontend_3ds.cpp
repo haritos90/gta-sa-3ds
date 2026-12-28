@@ -9,6 +9,8 @@
 #include "bottom_brightness_3ds.h"
 #include "bottom_ui_3ds.h"
 #include "cheat_keyboard_3ds.h"
+#include "cheat_menu_3ds.h"
+#include "cheat_pad_3ds.h"
 #include "control_map_3ds.h"
 #include "decoded_tex_3ds.h"
 #include "diag_hooks_3ds.h"
@@ -261,7 +263,6 @@ static const PortScreenOverride kScreenOverrides[] = {
           {MENUOPT_JUMP, "3DS_GFX", TI_ENTER, SCR_DISPLAY_ADVANCED, 0, 0, MENU_ALIGN_CENTRE},
           {MENUOPT_JUMP, "FEH_LAN", TI_ENTER, SCR_LANGUAGE, 0, 0, MENU_ALIGN_CENTRE},
           {MENUOPT_UPDATE_OPEN, "3DS_UPD", TI_ENTER, SCR_UPDATE, 0, 0, MENU_ALIGN_CENTRE},
-          {MENUOPT_JUMP, "3DS_BNR", TI_ENTER, SCR_3DS_BANNER, 0, 0, MENU_ALIGN_CENTRE},
           {MENUOPT_BACK, "FEDS_TB", TI_ENTER, 0, 320, 382, MENU_ALIGN_CENTRE},
       }}},
     {SCR_CONTROLLER_CONFIG_PC,
@@ -414,6 +415,14 @@ static const PortScreenOverride kScreenOverrides[] = {
 bool gScreensInitialized = false;
 PortCheatKbLayout gCheatKbLayout;
 PortCheatKbState gCheatKbState;
+PortCheatPickerLayout gCheatPickerLayout;
+PortCheatPickerState gCheatPickerState;
+bool gCheatsUseKeyboard = false;
+uint32_t gCheatsPrevRawButtons = 0;
+char gCheatStatusLabel[96];
+bool gCheatStatusFromPicker = false;
+bool gCheatKbModeBarPressed = false;
+bool gCheatKbPendingSwitchList = false;
 bool gCheatKbInitialized = false;
 uint32_t gCheatKbLocRevision = 0;
 
@@ -424,6 +433,12 @@ void EnsureCheatKbInitialized()
     {
         PortCheatKbBuildLayout(&gCheatKbLayout);
         PortCheatKbInit(&gCheatKbState);
+        PortCheatPickerBuildLayout(&gCheatPickerLayout);
+        PortCheatPickerInit(&gCheatPickerState);
+        gCheatStatusLabel[0] = '\0';
+        gCheatStatusFromPicker = false;
+        gCheatKbModeBarPressed = false;
+        gCheatKbPendingSwitchList = false;
         gCheatKbInitialized = true;
         gCheatKbLocRevision = rev;
     }
@@ -432,6 +447,25 @@ void EnsureCheatKbInitialized()
         PortCheatKbBuildLayout(&gCheatKbLayout);
         gCheatKbLocRevision = rev;
     }
+}
+
+bool IsKbModeSwitchBarHit(int x, int y)
+{
+    return gCheatKbState.inputLen == 0 && x >= gCheatKbLayout.inputBar.x1 - 92 && x < gCheatKbLayout.inputBar.x1 - 2 &&
+           y >= gCheatKbLayout.inputBar.y0 && y < gCheatKbLayout.inputBar.y1;
+}
+
+void SwitchCheatsMode(bool useKeyboard)
+{
+    if (gCheatsUseKeyboard == useKeyboard)
+        return;
+    PortCheatPickerTouchCancel(&gCheatPickerState);
+    PortCheatKbTouchCancel(&gCheatKbState);
+    gCheatKbModeBarPressed = false;
+    gCheatKbPendingSwitchList = false;
+    gCheatsUseKeyboard = useKeyboard;
+    AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_HIGHLIGHT, 0.0f, 1.0f);
+    PortBottomUiMarkDirty();
 }
 
 void DrawTopSolidRect(float x0, float y0, float x1, float y1, const CRGBA &color)
@@ -2360,6 +2394,13 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
             EnsureCheatKbInitialized();
             aScreens[SCR_3DS_CHEATS].m_nParentScreen = SCR_PAUSEMENU;
             aScreens[SCR_3DS_CHEATS].m_nParentOption = menu->CurrentOption;
+            gCheatsUseKeyboard = false;
+            gCheatsPrevRawButtons = Port3dsGetRawCheatPadButtons();
+            gCheatStatusLabel[0] = '\0';
+            gCheatStatusFromPicker = false;
+            gCheatKbModeBarPressed = false;
+            gCheatKbPendingSwitchList = false;
+            PortCheatPickerResetOnOpen(&gCheatPickerState);
             PortCheatKbResetOnOpen(&gCheatKbState);
             menu->SwitchToNewScreen(SCR_3DS_CHEATS);
             PortBottomUiMarkDirty();
@@ -3659,6 +3700,12 @@ void CMenuManager::ProcessUpdateScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bo
     }
 }
 
+bool PortCheatsIsKeyboardMode()
+{
+    EnsureCheatKbInitialized();
+    return gCheatsUseKeyboard;
+}
+
 const PortCheatKbLayout &PortCheatsKeyboardLayout()
 {
     EnsureCheatKbInitialized();
@@ -3671,6 +3718,38 @@ PortCheatKbState &PortCheatsKeyboardState()
     return gCheatKbState;
 }
 
+const PortCheatPickerLayout &PortCheatsPickerLayout()
+{
+    EnsureCheatKbInitialized();
+    return gCheatPickerLayout;
+}
+
+const PortCheatPickerState &PortCheatsPickerState()
+{
+    EnsureCheatKbInitialized();
+    return gCheatPickerState;
+}
+
+void PortCheatsGetActiveMasks(uint64_t *outLo, uint64_t *outHi)
+{
+    uint64_t lo = 0;
+    uint64_t hi = 0;
+    for (int i = 0; i < CCheat::NUM_CHEATS; i++)
+    {
+        if (CCheat::IsCheatActive((uint32)i))
+        {
+            if (i < 64)
+                lo |= (1ULL << i);
+            else
+                hi |= (1ULL << (i - 64));
+        }
+    }
+    if (outLo)
+        *outLo = lo;
+    if (outHi)
+        *outHi = hi;
+}
+
 bool PortCheatsIsScreenActive()
 {
     return FrontEndMenuManager.m_bMenuActive != 0 && FrontEndMenuManager.PortCurrentScreen() == SCR_3DS_CHEATS;
@@ -3679,34 +3758,68 @@ bool PortCheatsIsScreenActive()
 void PortCheatsHandleTouchDown(int x, int y)
 {
     EnsureCheatKbInitialized();
-    PortCheatKbTouchDown(gCheatKbLayout, &gCheatKbState, x, y);
+    if (!gCheatsUseKeyboard)
+    {
+        PortCheatPickerTouchDown(gCheatPickerLayout, &gCheatPickerState, x, y);
+    }
+    else
+    {
+        gCheatKbModeBarPressed = IsKbModeSwitchBarHit(x, y);
+        PortCheatKbTouchDown(gCheatKbLayout, &gCheatKbState, x, y);
+    }
     PortBottomUiMarkDirty();
 }
 
 void PortCheatsHandleTouchMove(int x, int y)
 {
     EnsureCheatKbInitialized();
-    PortCheatKbTouchMove(gCheatKbLayout, &gCheatKbState, x, y);
+    if (!gCheatsUseKeyboard)
+    {
+        PortCheatPickerTouchMove(gCheatPickerLayout, &gCheatPickerState, x, y);
+    }
+    else
+    {
+        if (gCheatKbModeBarPressed)
+            gCheatKbModeBarPressed = IsKbModeSwitchBarHit(x, y);
+        PortCheatKbTouchMove(gCheatKbLayout, &gCheatKbState, x, y);
+    }
     PortBottomUiMarkDirty();
 }
 
 void PortCheatsHandleTouchUp(int x, int y)
 {
     EnsureCheatKbInitialized();
-    const PortCheatKbEvent event = PortCheatKbTouchUp(gCheatKbLayout, &gCheatKbState, x, y);
-    if (event == PORT_CHEAT_KB_EVENT_SUBMIT)
-        gCheatKbState.pendingSubmit = true;
-    else if (event == PORT_CHEAT_KB_EVENT_BACK)
-        gCheatKbState.pendingBack = true;
+    if (!gCheatsUseKeyboard)
+    {
+        const PortCheatPickerEvent event = PortCheatPickerTouchUp(gCheatPickerLayout, &gCheatPickerState, x, y);
+        if (event == PORT_CHEAT_PICKER_EVENT_CATEGORY || event == PORT_CHEAT_PICKER_EVENT_SCROLL)
+            AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_HIGHLIGHT, 0.0f, 1.0f);
+    }
     else
-        PlayCheatKbEventAudio(event);
+    {
+        const bool switchFromBar = gCheatKbModeBarPressed && IsKbModeSwitchBarHit(x, y);
+        gCheatKbModeBarPressed = false;
+        const PortCheatKbEvent event = PortCheatKbTouchUp(gCheatKbLayout, &gCheatKbState, x, y);
+        if (switchFromBar)
+            gCheatKbPendingSwitchList = true;
+        else if (event == PORT_CHEAT_KB_EVENT_SUBMIT)
+            gCheatKbState.pendingSubmit = true;
+        else if (event == PORT_CHEAT_KB_EVENT_BACK)
+            gCheatKbState.pendingBack = true;
+        else
+            PlayCheatKbEventAudio(event);
+    }
     PortBottomUiMarkDirty();
 }
 
 void PortCheatsHandleTouchCancel()
 {
     EnsureCheatKbInitialized();
-    PortCheatKbTouchCancel(&gCheatKbState);
+    gCheatKbModeBarPressed = false;
+    if (!gCheatsUseKeyboard)
+        PortCheatPickerTouchCancel(&gCheatPickerState);
+    else
+        PortCheatKbTouchCancel(&gCheatKbState);
     PortBottomUiMarkDirty();
 }
 
@@ -3820,57 +3933,159 @@ void CMenuManager::DrawCheatsScreen()
     CFont::SetDropColor(HudColour.GetRGBA(HUD_COLOUR_BLACK));
     PrintAsciiLine(StretchX(MENU_TITLE_X), StretchY(MENU_TITLE_Y), PortLocGet("menu.screen.cheats"));
 
-    // Concise prompt above the code field.
-    CFont::SetOrientation(FO_CENTRE);
-    CFont::SetCentreSize(StretchX(580.0f));
-    CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
-    PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
-    CFont::SetEdge(2);
-    CFont::SetDropColor(CRGBA(0, 0, 0, 255));
-    CFont::SetColor(CRGBA(210, 218, 228, 255));
-    PrintAsciiLine(StretchX(320.0f), StretchY(108.0f), PortLocGet("cheat.prompt"));
-
-    // Recessed code display box showing typed characters and a blinking caret.
-    const bool readyToSubmit = state.inputLen >= PORT_CHEAT_KB_MIN_CODE_LEN;
-    const CRGBA inputBorder = readyToSubmit ? CRGBA(226, 192, 99, 255) : CRGBA(90, 108, 128, 255);
-    DrawTopBorderedBox(StretchX(72.0f), StretchY(148.0f), StretchX(568.0f), StretchY(206.0f), CRGBA(18, 20, 24, 232),
-                       inputBorder, NULL);
-
-    CFont::SetOrientation(FO_CENTRE);
-    CFont::SetCentreSize(StretchX(480.0f));
-    CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
-    CFont::SetEdge(2);
-    CFont::SetDropColor(CRGBA(0, 0, 0, 255));
-    if (state.inputLen > 0)
+    if (!gCheatsUseKeyboard)
     {
-        CFont::SetColor(CRGBA(245, 245, 240, 255));
-        char codeGxt[64];
-        AsciiToGxtChar(state.input, codeGxt);
-        float sx = 0.0f;
-        float sy = 0.0f;
-        PortUiFrontendFontScale(PORT_UI_TIER_MENU_PRIMARY, (float)RsGlobal.screenWidth, (float)RsGlobal.screenHeight,
-                                &sx, &sy);
-        CFont::SetScale(sx, sy);
-        const float maxW = StretchX(464.0f);
-        float width = CFont::GetStringWidth(codeGxt, true, false);
-        PortUiFitScaleUniform(maxW, width, &sx, &sy);
-        CFont::SetScale(sx, sy);
-        CFont::PrintString(StretchX(320.0f), StretchY(164.0f), codeGxt);
-        if (caretVisible)
+        const PortCheatPickerState &picker = gCheatPickerState;
+        const PortCheatMenuItem *item = PortCheatMenuCategoryItem(picker.category, picker.selectedIndex);
+
+        // Active category subtitle above the selected cheat card.
+        CFont::SetOrientation(FO_CENTRE);
+        CFont::SetCentreSize(StretchX(540.0f));
+        CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+        PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
+        CFont::SetEdge(2);
+        CFont::SetDropColor(CRGBA(0, 0, 0, 255));
+        CFont::SetColor(CRGBA(226, 192, 99, 255));
+        PrintAsciiLine(StretchX(320.0f), StretchY(84.0f), PortLocGet(PortCheatMenuCategoryKey(picker.category)));
+
+        // Bordered card summarizing the selected cheat, toggle status, and manual codes.
+        const CRGBA gold(226, 192, 99, 255);
+        DrawTopBorderedBox(StretchX(72.0f), StretchY(112.0f), StretchX(568.0f), StretchY(216.0f),
+                           CRGBA(18, 20, 24, 232), CRGBA(90, 108, 128, 255), &gold);
+
+        if (item)
         {
-            const float fittedW = CFont::GetStringWidth(codeGxt, true, false);
-            const float caretX = StretchX(320.0f) + fittedW * 0.5f + StretchX(4.0f);
-            if (caretX + StretchX(4.0f) < StretchX(560.0f))
-                DrawTopSolidRect(caretX, StretchY(162.0f), caretX + StretchX(3.5f), StretchY(192.0f),
-                                 CRGBA(226, 192, 99, 255));
+            const bool active = item->isToggle && CCheat::IsCheatActive(item->cheatId) != 0;
+            if (item->isToggle)
+            {
+                const CRGBA pillFill = active ? CRGBA(24, 46, 28, 255) : CRGBA(32, 34, 38, 255);
+                const CRGBA pillEdge = active ? CRGBA(92, 184, 88, 255) : CRGBA(92, 100, 112, 255);
+                const CRGBA pillText = active ? CRGBA(176, 244, 168, 255) : CRGBA(160, 168, 178, 255);
+                DrawTopBorderedBox(StretchX(490.0f), StretchY(124.0f), StretchX(556.0f), StretchY(150.0f), pillFill,
+                                   pillEdge, NULL);
+                CFont::SetOrientation(FO_CENTRE);
+                CFont::SetCentreSize(StretchX(62.0f));
+                CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+                PortSetMenuTierScale(PORT_UI_TIER_HINT_FOOTER, true);
+                CFont::SetEdge(1);
+                CFont::SetDropColor(CRGBA(0, 0, 0, 255));
+                CFont::SetColor(pillText);
+                PrintAsciiLine(StretchX(523.0f), StretchY(128.0f),
+                               PortLocGet(active ? "cheat.state.on" : "cheat.state.off"));
+            }
+
+            char nameGxt[160];
+            AsciiToGxtChar(PortLocGet(item->nameKey), nameGxt);
+            CFont::SetOrientation(FO_LEFT);
+            CFont::SetWrapx(RsGlobal.screenWidth - StretchX(20.0f));
+            CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+            float nameSx = 0.0f;
+            float nameSy = 0.0f;
+            PortUiFrontendFontScale(PORT_UI_TIER_MENU_PRIMARY, (float)RsGlobal.screenWidth,
+                                    (float)RsGlobal.screenHeight, &nameSx, &nameSy);
+            CFont::SetScale(nameSx, nameSy);
+            const float maxNameW = StretchX(item->isToggle ? 392.0f : 466.0f);
+            const float nameW = CFont::GetStringWidth(nameGxt, true, false);
+            PortUiFitScaleUniform(maxNameW, nameW, &nameSx, &nameSy);
+            CFont::SetScale(nameSx, nameSy);
+            CFont::SetEdge(2);
+            CFont::SetDropColor(CRGBA(0, 0, 0, 255));
+            CFont::SetColor(CRGBA(245, 245, 240, 255));
+            CFont::PrintString(StretchX(86.0f), StretchY(122.0f), nameGxt);
+
+            float detailY = 160.0f;
+            const float maxDetailW = StretchX(466.0f);
+            if (item->pcCode)
+            {
+                char pcLine[96];
+                snprintf(pcLine, sizeof(pcLine), "%s: %s", PortLocGet("cheat.label.pc_code"), item->pcCode);
+                char pcGxt[128];
+                AsciiToGxtChar(pcLine, pcGxt);
+                float sx = 0.0f;
+                float sy = 0.0f;
+                PortUiFrontendFontScale(PORT_UI_TIER_SUBTITLE_BODY, (float)RsGlobal.screenWidth,
+                                        (float)RsGlobal.screenHeight, &sx, &sy);
+                CFont::SetScale(sx, sy);
+                PortUiFitScaleUniform(maxDetailW, CFont::GetStringWidth(pcGxt, true, false), &sx, &sy);
+                CFont::SetScale(sx, sy);
+                CFont::SetEdge(1);
+                CFont::SetColor(CRGBA(172, 203, 241, 255));
+                CFont::PrintString(StretchX(86.0f), StretchY(detailY), pcGxt);
+                detailY += 26.0f;
+            }
+            if (item->ps2Buttons)
+            {
+                char padLine[160];
+                snprintf(padLine, sizeof(padLine), "%s: %s", PortLocGet("cheat.label.ps2_buttons"), item->ps2Buttons);
+                char padGxt[192];
+                AsciiToGxtChar(padLine, padGxt);
+                float sx = 0.0f;
+                float sy = 0.0f;
+                PortUiFrontendFontScale(PORT_UI_TIER_HINT_FOOTER, (float)RsGlobal.screenWidth,
+                                        (float)RsGlobal.screenHeight, &sx, &sy);
+                CFont::SetScale(sx, sy);
+                PortUiFitScaleUniform(maxDetailW, CFont::GetStringWidth(padGxt, true, false), &sx, &sy);
+                CFont::SetScale(sx, sy);
+                CFont::SetEdge(1);
+                CFont::SetColor(CRGBA(210, 218, 228, 255));
+                CFont::PrintString(StretchX(86.0f), StretchY(detailY), padGxt);
+            }
         }
     }
     else
     {
+        // Concise prompt above the code field.
+        CFont::SetOrientation(FO_CENTRE);
+        CFont::SetCentreSize(StretchX(580.0f));
         CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
         PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
-        CFont::SetColor(CRGBA(130, 140, 152, 255));
-        PrintAsciiLine(StretchX(320.0f), StretchY(165.0f), PortLocGet("cheat.type_below"));
+        CFont::SetEdge(2);
+        CFont::SetDropColor(CRGBA(0, 0, 0, 255));
+        CFont::SetColor(CRGBA(210, 218, 228, 255));
+        PrintAsciiLine(StretchX(320.0f), StretchY(108.0f), PortLocGet("cheat.prompt"));
+
+        // Recessed code display box showing typed characters and a blinking caret.
+        const bool readyToSubmit = state.inputLen >= PORT_CHEAT_KB_MIN_CODE_LEN;
+        const CRGBA inputBorder = readyToSubmit ? CRGBA(226, 192, 99, 255) : CRGBA(90, 108, 128, 255);
+        DrawTopBorderedBox(StretchX(72.0f), StretchY(148.0f), StretchX(568.0f), StretchY(206.0f),
+                           CRGBA(18, 20, 24, 232), inputBorder, NULL);
+
+        CFont::SetOrientation(FO_CENTRE);
+        CFont::SetCentreSize(StretchX(480.0f));
+        CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
+        CFont::SetEdge(2);
+        CFont::SetDropColor(CRGBA(0, 0, 0, 255));
+        if (state.inputLen > 0)
+        {
+            CFont::SetColor(CRGBA(245, 245, 240, 255));
+            char codeGxt[64];
+            AsciiToGxtChar(state.input, codeGxt);
+            float sx = 0.0f;
+            float sy = 0.0f;
+            PortUiFrontendFontScale(PORT_UI_TIER_MENU_PRIMARY, (float)RsGlobal.screenWidth,
+                                    (float)RsGlobal.screenHeight, &sx, &sy);
+            CFont::SetScale(sx, sy);
+            const float maxW = StretchX(464.0f);
+            float width = CFont::GetStringWidth(codeGxt, true, false);
+            PortUiFitScaleUniform(maxW, width, &sx, &sy);
+            CFont::SetScale(sx, sy);
+            CFont::PrintString(StretchX(320.0f), StretchY(164.0f), codeGxt);
+            if (caretVisible)
+            {
+                const float fittedW = CFont::GetStringWidth(codeGxt, true, false);
+                const float caretX = StretchX(320.0f) + fittedW * 0.5f + StretchX(4.0f);
+                if (caretX + StretchX(4.0f) < StretchX(560.0f))
+                    DrawTopSolidRect(caretX, StretchY(162.0f), caretX + StretchX(3.5f), StretchY(192.0f),
+                                     CRGBA(226, 192, 99, 255));
+            }
+        }
+        else
+        {
+            CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+            PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
+            CFont::SetColor(CRGBA(130, 140, 152, 255));
+            PrintAsciiLine(StretchX(320.0f), StretchY(165.0f), PortLocGet("cheat.type_below"));
+        }
     }
 
     // PC-authentic activation/deactivation confirmation banner inside the Cheats menu.
@@ -3922,7 +4137,14 @@ void CMenuManager::DrawCheatsScreen()
         CFont::SetColor(titleCol);
         CFont::PrintString(StretchX(320.0f), StretchY(236.0f), (char *)gxtMessage);
 
-        if (state.lastCode[0])
+        if (gCheatStatusFromPicker && gCheatStatusLabel[0])
+        {
+            PortSetMenuTierScale(PORT_UI_TIER_HINT_FOOTER, true);
+            CFont::SetEdge(1);
+            CFont::SetColor(CRGBA(225, 225, 225, 255));
+            PrintAsciiLine(StretchX(320.0f), StretchY(270.0f), gCheatStatusLabel);
+        }
+        else if (state.lastCode[0])
         {
             PortSetMenuTierScale(PORT_UI_TIER_HINT_FOOTER, true);
             CFont::SetEdge(1);
@@ -3956,7 +4178,7 @@ void CMenuManager::DrawCheatsScreen()
     CFont::SetDropColor(CRGBA(0, 0, 0, 255));
     CFont::SetColor(CRGBA(172, 203, 241, 255));
     char helpGxt[160];
-    AsciiToGxtChar(PortLocGet("hint.cheats_footer"), helpGxt);
+    AsciiToGxtChar(PortLocGet(gCheatsUseKeyboard ? "hint.cheats_footer" : "hint.cheat_picker_footer"), helpGxt);
     PrintHelperFooter(helpGxt, hintSx, hintSy, StretchX(HELPER_TEXT_X - 16.0f), StretchX(HELPER_TEXT_X),
                       RsGlobal.screenHeight - StretchY(HELPER_TEXT_BOTTOM));
 }
@@ -3965,6 +4187,115 @@ void CMenuManager::ProcessCheatsScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bo
                                             bool8 GoBackOneMenu, Int8 LeftRight)
 {
     EnsureCheatKbInitialized();
+    CPad *pad = CPad::GetPad(0);
+    const uint32_t rawButtons = Port3dsGetRawCheatPadButtons();
+    const uint32_t rawJustDown = rawButtons & ~gCheatsPrevRawButtons;
+    gCheatsPrevRawButtons = rawButtons;
+    const bool selectJustDown = (rawJustDown & PORT3DS_CHEAT_BTN_SELECT) != 0 || pad->SelectJustDown();
+
+    if (!gCheatsUseKeyboard)
+    {
+        const bool switchKeyboard = gCheatPickerState.pendingSwitchKeyboard;
+        bool doBack = gCheatPickerState.pendingBack;
+        int activateCheatId = gCheatPickerState.pendingActivateCheatId;
+        gCheatPickerState.pendingSwitchKeyboard = false;
+        gCheatPickerState.pendingBack = false;
+        gCheatPickerState.pendingActivateCheatId = -1;
+
+        if (selectJustDown || pad->ButtonTriangleJustDown() || switchKeyboard)
+        {
+            SwitchCheatsMode(true);
+            return;
+        }
+
+        if (GoDownMenu && PortCheatPickerMoveSelection(&gCheatPickerState, 1))
+        {
+            AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_HIGHLIGHT, 0.0f, 1.0f);
+            PortBottomUiMarkDirty();
+        }
+        if (GoUpMenu && PortCheatPickerMoveSelection(&gCheatPickerState, -1))
+        {
+            AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_HIGHLIGHT, 0.0f, 1.0f);
+            PortBottomUiMarkDirty();
+        }
+
+        const bool prevCategory =
+            LeftRight < 0 || (rawJustDown & PORT3DS_CHEAT_BTN_L) != 0 || pad->LeftShoulder1JustDown();
+        const bool nextCategory =
+            LeftRight > 0 || (rawJustDown & PORT3DS_CHEAT_BTN_R) != 0 || pad->RightShoulder1JustDown();
+        if (prevCategory && !nextCategory && PortCheatPickerStepCategory(&gCheatPickerState, -1))
+        {
+            AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_HIGHLIGHT, 0.0f, 1.0f);
+            PortBottomUiMarkDirty();
+        }
+        else if (nextCategory && !prevCategory && PortCheatPickerStepCategory(&gCheatPickerState, 1))
+        {
+            AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_HIGHLIGHT, 0.0f, 1.0f);
+            PortBottomUiMarkDirty();
+        }
+
+        if (EnterMenuOption && activateCheatId < 0)
+        {
+            const PortCheatMenuItem *selected =
+                PortCheatMenuCategoryItem(gCheatPickerState.category, gCheatPickerState.selectedIndex);
+            if (selected)
+                activateCheatId = (int)selected->cheatId;
+        }
+
+        if (activateCheatId >= 0)
+        {
+            const PortCheatMenuItem *item = PortCheatMenuFindByCheatId((uint8_t)activateCheatId);
+            const uint32_t nowMs = (uint32_t)GETTIMEINMILLISECONDS();
+            const CCheat::eCheatSubmitResult result = CCheat::ActivateCheatById((uint32)activateCheatId);
+            const char *code = (item && item->pcCode) ? item->pcCode : "";
+            if (item && item->nameKey)
+                snprintf(gCheatStatusLabel, sizeof(gCheatStatusLabel), "%s", PortLocGet(item->nameKey));
+            else
+                gCheatStatusLabel[0] = '\0';
+            gCheatStatusFromPicker = gCheatStatusLabel[0] != '\0';
+
+            if (result == CCheat::CHEAT_SUBMIT_ACTIVATED)
+            {
+                PortCheatKbSetStatus(&gCheatKbState, PORT_CHEAT_KB_STATUS_ACTIVATED, code, nowMs);
+                AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f, 1.0f);
+            }
+            else if (result == CCheat::CHEAT_SUBMIT_DEACTIVATED)
+            {
+                PortCheatKbSetStatus(&gCheatKbState, PORT_CHEAT_KB_STATUS_DEACTIVATED, code, nowMs);
+                AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f, 1.0f);
+            }
+            else if (result == CCheat::CHEAT_SUBMIT_UNAVAILABLE)
+            {
+                PortCheatKbSetStatus(&gCheatKbState, PORT_CHEAT_KB_STATUS_UNAVAILABLE, code, nowMs);
+                AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f, 1.0f);
+            }
+            else
+            {
+                PortCheatKbSetStatus(&gCheatKbState, PORT_CHEAT_KB_STATUS_INVALID, code, nowMs);
+                AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f, 1.0f);
+            }
+            PortBottomUiMarkDirty();
+        }
+
+        if (GoBackOneMenu || doBack)
+        {
+            AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_BACK, 0.0f, 1.0f);
+            PortCheatPickerTouchCancel(&gCheatPickerState);
+            SwitchToNewScreen(aScreens[SCR_3DS_CHEATS].m_nParentScreen);
+            CurrentOption = aScreens[SCR_3DS_CHEATS].m_nParentOption;
+            PortBottomUiMarkDirty();
+        }
+        return;
+    }
+
+    const bool switchList = gCheatKbPendingSwitchList;
+    gCheatKbPendingSwitchList = false;
+    if (selectJustDown || switchList)
+    {
+        SwitchCheatsMode(false);
+        return;
+    }
+
     bool doSubmit = gCheatKbState.pendingSubmit;
     bool doBack = gCheatKbState.pendingBack;
     gCheatKbState.pendingSubmit = false;
@@ -3998,7 +4329,6 @@ void CMenuManager::ProcessCheatsScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bo
         PortBottomUiMarkDirty();
     }
 
-    CPad *pad = CPad::GetPad(0);
     if (pad->ButtonSquareJustDown())
     {
         PlayCheatKbEventAudio(PortCheatKbBackspace(&gCheatKbState));
@@ -4021,6 +4351,8 @@ void CMenuManager::ProcessCheatsScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bo
             memcpy(submitted, gCheatKbState.input, (size_t)gCheatKbState.inputLen + 1);
             const uint32_t nowMs = (uint32_t)GETTIMEINMILLISECONDS();
             const CCheat::eCheatSubmitResult result = CCheat::SubmitCheatCode(submitted);
+            gCheatStatusFromPicker = false;
+            gCheatStatusLabel[0] = '\0';
             if (result == CCheat::CHEAT_SUBMIT_ACTIVATED)
             {
                 PortCheatKbSetStatus(&gCheatKbState, PORT_CHEAT_KB_STATUS_ACTIVATED, submitted, nowMs);
@@ -4055,6 +4387,7 @@ void CMenuManager::ProcessCheatsScreenInput(bool8 GoDownMenu, bool8 GoUpMenu, bo
     {
         AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_BACK, 0.0f, 1.0f);
         PortCheatKbTouchCancel(&gCheatKbState);
+        gCheatKbModeBarPressed = false;
         SwitchToNewScreen(aScreens[SCR_3DS_CHEATS].m_nParentScreen);
         CurrentOption = aScreens[SCR_3DS_CHEATS].m_nParentOption;
         PortBottomUiMarkDirty();

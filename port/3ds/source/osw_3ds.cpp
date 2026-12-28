@@ -18,6 +18,7 @@
 #include "banner_builder_3ds.h"
 #include "build_id_3ds.h"
 #include "bottom_ui_3ds.h"
+#include "cheat_pad_3ds.h"
 #include "control_map_3ds.h"
 #include "controls_3ds.h"
 #include "counters_3ds.h"
@@ -136,6 +137,20 @@ int nullWindow;
 const char *exitReason;
 bool resumedFromSuspend;
 Port3dsInputState nativeInput;
+// Raw post-harness physical button mask consumed by button-sequence cheat detection.
+uint32_t rawCheatPadButtons;
+typedef char CheatBtnCheckA[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_A) == static_cast<unsigned>(PORT3DS_BUTTON_A)) ? 1 : -1];
+typedef char CheatBtnCheckB[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_B) == static_cast<unsigned>(PORT3DS_BUTTON_B)) ? 1 : -1];
+typedef char CheatBtnCheckX[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_X) == static_cast<unsigned>(PORT3DS_BUTTON_X)) ? 1 : -1];
+typedef char CheatBtnCheckY[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_Y) == static_cast<unsigned>(PORT3DS_BUTTON_Y)) ? 1 : -1];
+typedef char CheatBtnCheckUp[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_DPAD_UP) == static_cast<unsigned>(PORT3DS_BUTTON_DPAD_UP)) ? 1 : -1];
+typedef char CheatBtnCheckDown[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_DPAD_DOWN) == static_cast<unsigned>(PORT3DS_BUTTON_DPAD_DOWN)) ? 1 : -1];
+typedef char CheatBtnCheckLeft[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_DPAD_LEFT) == static_cast<unsigned>(PORT3DS_BUTTON_DPAD_LEFT)) ? 1 : -1];
+typedef char CheatBtnCheckRight[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_DPAD_RIGHT) == static_cast<unsigned>(PORT3DS_BUTTON_DPAD_RIGHT)) ? 1 : -1];
+typedef char CheatBtnCheckL[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_L) == static_cast<unsigned>(PORT3DS_BUTTON_L)) ? 1 : -1];
+typedef char CheatBtnCheckZL[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_ZL) == static_cast<unsigned>(PORT3DS_BUTTON_ZL)) ? 1 : -1];
+typedef char CheatBtnCheckR[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_R) == static_cast<unsigned>(PORT3DS_BUTTON_R)) ? 1 : -1];
+typedef char CheatBtnCheckZR[(static_cast<unsigned>(PORT3DS_CHEAT_BTN_ZR) == static_cast<unsigned>(PORT3DS_BUTTON_ZR)) ? 1 : -1];
 Port3dsRemapState inputRemapState = {};
 unsigned previousActions;
 // Lower-screen chord action bits held on the previous frame.
@@ -1076,6 +1091,7 @@ int CapturePad(unsigned int padID)
     Port3dsInputState input = nativeInput;
     bool skipPress = false;
     PortTestHarnessApplyInput(&input, &skipPress);
+    rawCheatPadButtons = (uint32_t)input.buttons;
     PortBottomUiMergeTouchSticks(&input.circleX, &input.circleY, &input.cStickX, &input.cStickY);
     // Menus and input scripts always use the default layout, so neither depends on stored bindings.
     const bool defaultLayout = FrontEndMenuManager.m_bMenuActive || PortTestHarnessDefaultLayout();
@@ -1699,6 +1715,8 @@ bool PortPadGetState(int index, PortPadState *state)
 int PortPadFamily(int) { return PORT_PAD_FAMILY_NONE; }
 
 int PortPadButtonOf(int, int) { return PORT_PAD_BUTTON_NONE; }
+
+uint32_t Port3dsGetRawCheatPadButtons() { return rawCheatPadButtons; }
 
 int32 MenuGetNumDisplays() { return 1; }
 

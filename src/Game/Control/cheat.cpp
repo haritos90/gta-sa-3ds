@@ -46,6 +46,7 @@
 #include "CheatKeys.h"
 #include "pickups.h"
 #ifdef PLATFORM_3DS
+#include "cheat_pad_3ds.h"
 #include "replay.h"
 #endif
 #include "../../../port/linux/platform/pads.h" // the pads' own buttons, for the PlayStation 2's cheats (#5701)
@@ -542,6 +543,7 @@ const PadCheatKey padCheatKeys[] = {
 // PlayStation 2's buttons, in the order its DoCheats checks them (0x59D080),
 // each with its code there and its number in pads.h's PlayStation 2 adapter
 // layout (PortPadState's buttons)
+#ifndef PLATFORM_3DS
 const struct {
   uint8 padButton;
   char code;
@@ -561,6 +563,9 @@ const struct {
 };
 const int32 NUM_PAD_CHEAT_BUTTONS =
     sizeof(padCheatButtons) / sizeof(padCheatButtons[0]);
+#else
+const int32 NUM_PAD_CHEAT_BUTTONS = PORT3DS_PAD_CHEAT_BUTTON_COUNT;
+#endif
 
 bool padCheatButtonsHeld[MAX_CHEAT_PADS][NUM_PAD_CHEAT_BUTTONS];
 uint32 padCheatsFrame; // the frame DoPadCheats last ran on
@@ -579,6 +584,16 @@ void CCheat::DoPadCheats() {
   if (GetForegroundWindow() != (HWND)PSGLOBAL(hWnd))
     takePresses = false;
 #endif
+#ifdef PLATFORM_3DS
+  // Read raw physical button states so remapping cannot alter button sequences.
+  const uint32 rawMask = Port3dsGetRawCheatPadButtons();
+  for (int32 i = 0; i < NUM_PAD_CHEAT_BUTTONS; i++) {
+    const bool held = (rawMask & Port3dsPadCheatButtonBit(i)) != 0;
+    if (held && !padCheatButtonsHeld[0][i] && takePresses)
+      AddToPadCheatString(Port3dsPadCheatButtonCode(i));
+    padCheatButtonsHeld[0][i] = held;
+  }
+#else
   for (int32 pad = 0; pad < MAX_CHEAT_PADS; pad++) {
     PortPadState state;
     bool isPad = PortPadFamily(pad) != PORT_PAD_FAMILY_NONE &&
@@ -590,6 +605,7 @@ void CCheat::DoPadCheats() {
       padCheatButtonsHeld[pad][i] = held;
     }
   }
+#endif
 }
 
 // the PlayStation 2's AddToCheatString (0x59D3E0): PC's, with the 12 presses'
@@ -599,9 +615,19 @@ void CCheat::AddToPadCheatString(char NewChar) {
   uint32 len, hashKey;
   char testStr[PAD_CHEAT_STRING_LEN + 1];
 
+#ifdef PLATFORM_3DS
+  if (CCutsceneMgr::IsCutsceneRunning() ||
+      CCutsceneMgr::IsCutsceneProcessing() ||
+      CReplay::Mode == REPLAY_MODE_PLAYBACK ||
+      CWorld::Players[0].PlayerState != CPlayerInfo::PLAYERSTATE_PLAYING ||
+      !FindPlayerPed()) {
+    return;
+  }
+#else
   if (CCutsceneMgr::IsCutsceneRunning()) {
     return;
   }
+#endif
 
   for (i = PAD_CHEAT_STRING_LEN - 2; i >= 0; i--) {
     padCheatString[i + 1] = padCheatString[i];
@@ -754,6 +780,25 @@ CCheat::eCheatSubmitResult CCheat::SubmitCheatCode(const char *code) {
     }
   }
   return CHEAT_SUBMIT_INVALID;
+}
+
+CCheat::eCheatSubmitResult CCheat::ActivateCheatById(uint32 cheatId) {
+  if (cheatId >= NUM_CHEATS || cheatId == 59)
+    return CHEAT_SUBMIT_INVALID;
+  if (CCutsceneMgr::IsCutsceneRunning() ||
+      CCutsceneMgr::IsCutsceneProcessing() ||
+      CReplay::Mode == REPLAY_MODE_PLAYBACK ||
+      CWorld::Players[0].PlayerState != CPlayerInfo::PLAYERSTATE_PLAYING ||
+      !FindPlayerPed())
+    return CHEAT_SUBMIT_UNAVAILABLE;
+
+  const bool wasActive = m_aCheatsActive[cheatId] != 0;
+  CHud::SetHelpMessage(TheText.Get(wasActive ? "CHEAT8" : "CHEAT1"), true,
+                       false, false);
+  CStats::IncrementStat(TIMES_CHEATED, 1.0f);
+  m_bHasPlayerCheated = true;
+  ActivateCheat(cheatId);
+  return wasActive ? CHEAT_SUBMIT_DEACTIVATED : CHEAT_SUBMIT_ACTIVATED;
 }
 #endif
 
