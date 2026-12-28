@@ -1512,6 +1512,23 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
             outDesc->warning = customBuildWarning;
         }
         break;
+    case PORT_MENU_ITEM_OPT_BANNER:
+        outDesc->screenTitle = PortLocGet("menu.title.options");
+        outDesc->optionTitle = PortLocGet("menu.title.banner");
+        outDesc->body = PortLocGet("desc.opt.banner");
+        break;
+    case PORT_MENU_ITEM_BANNER_PRESET:
+        outDesc->screenTitle = PortLocGet("menu.title.banner");
+        outDesc->optionTitle = PortLocGet("menu.opt.banner_preset");
+        outDesc->body = PortLocGet("desc.banner.preset");
+        break;
+    case PORT_MENU_ITEM_BANNER_APPLY:
+        outDesc->screenTitle = PortLocGet("menu.title.banner");
+        outDesc->optionTitle = PortLocGet("menu.opt.banner_apply");
+        outDesc->body = PortLocGet("desc.banner.apply");
+        outDesc->badges = PORT_MENU_BADGE_RESTART;
+        outDesc->warning = PortLocGet("desc.banner.warn_restart");
+        break;
     case PORT_MENU_ITEM_DISPLAY_TOP_BRIGHTNESS:
         outDesc->screenTitle = PortLocGet("menu.title.display_hud");
         outDesc->optionTitle = PortLocGet("menu.opt.top_brightness");

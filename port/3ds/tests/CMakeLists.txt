@@ -1682,3 +1682,49 @@ add_executable(mission_retry_3ds_test
 set_property(TARGET mission_retry_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(mission_retry_3ds_test PRIVATE ../include ../source ../../linux)
 add_test(NAME mission_retry_3ds COMMAND mission_retry_3ds_test)
+
+# Verify portable C++17 CGFX, LZ11, CWAV, CBMD, and SMDH banner binary builder
+add_executable(banner_cgfx_3ds_test banner_cgfx_3ds.cpp ../source/banner_cgfx_3ds.cpp)
+target_compile_features(banner_cgfx_3ds_test PRIVATE cxx_std_17)
+target_compile_options(banner_cgfx_3ds_test PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra)
+target_include_directories(banner_cgfx_3ds_test PRIVATE ../include)
+add_test(NAME banner_cgfx_3ds COMMAND banner_cgfx_3ds_test)
+
+# Verify standalone PC and PS2 banner asset, diorama, icon, and jingle extraction
+add_executable(banner_assets_3ds_test
+  banner_assets_3ds.cpp
+  ../source/banner_assets_3ds.cpp)
+set_property(TARGET banner_assets_3ds_test PROPERTY CXX_STANDARD 17)
+target_compile_options(banner_assets_3ds_test PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra)
+target_include_directories(banner_assets_3ds_test PRIVATE ../include)
+if(NOT APPLE)
+  target_link_libraries(banner_assets_3ds_test PRIVATE m)
+endif()
+add_test(NAME banner_assets_3ds COMMAND banner_assets_3ds_test)
+
+# Verify streaming CIA repacker, NCCH/ExeFS patching, version bump, and DIFF cert extraction
+add_executable(banner_repack_3ds_test
+  banner_repack_3ds.cpp
+  ../source/banner_repack_3ds.cpp
+  ../source/updater_core_3ds.cpp)
+target_compile_features(banner_repack_3ds_test PRIVATE cxx_std_17)
+target_compile_options(banner_repack_3ds_test PRIVATE -Wall -Wextra)
+target_include_directories(banner_repack_3ds_test PRIVATE ../include ../source)
+add_test(NAME banner_repack_3ds COMMAND banner_repack_3ds_test)
+
+# Verify banner orchestrator, banner-state.ini persistence, and end-to-end CIA patching
+add_executable(banner_builder_3ds_test
+  banner_builder_3ds.cpp
+  ../source/banner_builder_3ds.cpp
+  ../source/banner_cgfx_3ds.cpp
+  ../source/banner_assets_3ds.cpp
+  ../source/banner_repack_3ds.cpp
+  ../source/updater_core_3ds.cpp
+  ../source/persistence_3ds.cpp)
+target_compile_features(banner_builder_3ds_test PRIVATE cxx_std_17)
+target_compile_options(banner_builder_3ds_test PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra)
+target_include_directories(banner_builder_3ds_test PRIVATE ../include ../source ../../linux)
+if(NOT APPLE)
+  target_link_libraries(banner_builder_3ds_test PRIVATE m)
+endif()
+add_test(NAME banner_builder_3ds COMMAND banner_builder_3ds_test)

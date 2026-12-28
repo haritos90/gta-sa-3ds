@@ -419,6 +419,11 @@ add_library(gtasa_platform OBJECT
   source/updater_core_3ds.cpp
   source/updater_3ds.cpp
   source/updater_net_3ds.c
+  source/banner_cgfx_3ds.cpp
+  source/banner_assets_3ds.cpp
+  source/banner_repack_3ds.cpp
+  source/banner_repack_sys_3ds.c
+  source/banner_builder_3ds.cpp
   source/cache_flush_3ds.cpp
   source/gpu_release_3ds.cpp
   source/gamma_3ds.cpp
@@ -513,6 +518,8 @@ set_property(SOURCE source/ctru_abi_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fshor
 # Match Mbed TLS portlib short-enum ABI and keep outside LTO across the enum boundary.
 set_property(SOURCE source/updater_net_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fshort-enums -fno-lto
              -isystem $ENV{DEVKITPRO}/portlibs/3ds/include)
+# Match libctru short-enum ABI for PxiFS0, CTR NAND, and AM calls across the enum boundary.
+set_property(SOURCE source/banner_repack_sys_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fshort-enums -fno-lto)
 if(GTASA_3DS_TEST_HARNESS)
   # Match libctru short-enum ABI for APT and AM service calls outside LTO.
   set_property(SOURCE source/test_queue_system_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fshort-enums -fno-lto)
@@ -694,11 +701,12 @@ if(GTASA_EXTRACT_TARGETS)
   add_custom_target(gtasa_3ds_game_art DEPENDS ${GTASA_EXTRACT_OUTPUTS})
 endif()
 
+set(GTASA_CIA_AUTHOR "Community port")
 find_program(GTASA_SMDHTOOL_EXECUTABLE NAMES smdhtool HINTS $ENV{DEVKITPRO}/tools/bin)
 if(GTASA_SMDHTOOL_EXECUTABLE)
   add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh
     COMMAND ${GTASA_SMDHTOOL_EXECUTABLE} --create ${GTASA_CIA_NAME} ${GTASA_CIA_LONG_NAME}
-      "Community port" ${GTASA_CIA_ICON} ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh
+      "${GTASA_CIA_AUTHOR}" ${GTASA_CIA_ICON} ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh
     DEPENDS ${GTASA_CIA_ICON}
     VERBATIM)
   add_custom_target(gtasa_3ds_smdh DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh)
@@ -741,7 +749,12 @@ if(GTASA_BANNER_CUSTOM)
     add_dependencies(gtasa_3ds_banner gtasa_3ds_game_art)
   endif()
 endif()
-set_property(SOURCE source/osw_3ds.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+set_property(SOURCE source/osw_3ds.cpp source/frontend_3ds.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+             GTASA_3DS_CIA_UNIQUE_ID=${GTASA_CIA_UNIQUE_ID})
+set_property(SOURCE source/banner_builder_3ds.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+             "GTASA_CIA_NAME=\"${GTASA_CIA_NAME}\""
+             "GTASA_CIA_LONG_NAME=\"${GTASA_CIA_LONG_NAME}\""
+             "GTASA_CIA_AUTHOR=\"${GTASA_CIA_AUTHOR}\""
              GTASA_3DS_CIA_UNIQUE_ID=${GTASA_CIA_UNIQUE_ID})
 # The CIA title version is MAJOR.MINOR.PATCH of port/3ds/VERSION.
 set(GTASA_VERSION_FILE ${CMAKE_CURRENT_SOURCE_DIR}/VERSION)

@@ -1,6 +1,7 @@
 #ifndef GTASA_3DS_UPDATER_H
 #define GTASA_3DS_UPDATER_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 // State machine and background worker interface for checking and installing releases.
@@ -41,11 +42,35 @@ static inline bool PortUpdateShowsMainMenuEntry(enum PortUpdateState state)
            state == PORT_UPDATE_READY_RESTART;
 }
 
+typedef enum {
+    PORT_UPDATE_BANNER_PASSTHROUGH = 0,
+    PORT_UPDATE_BANNER_INSTALLED = 1,
+    PORT_UPDATE_BANNER_FAILED = 2,
+    PORT_UPDATE_BANNER_CANCELLED = 3
+} PortUpdateBannerResult;
+
+typedef void (*PortUpdateBannerStageFn)(enum PortUpdateState state, const char *detail, void *user);
+typedef void (*PortUpdateBannerProgressFn)(uint32_t done, uint32_t total, void *user);
+typedef int (*PortUpdateBannerCancelFn)(void *user);
+typedef PortUpdateBannerResult (*PortUpdateBannerInstallFn)(
+    const char *ciaPath, const char *targetVersion,
+    PortUpdateBannerStageFn onStage, PortUpdateBannerProgressFn onProgress,
+    PortUpdateBannerCancelFn shouldCancel, void *user,
+    uint32_t *resultOut, char *errorOut, size_t errorSize);
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 void PortUpdateInit(int argc, char **argv, bool installedCia);
+void PortUpdateSetBannerInstallHook(PortUpdateBannerInstallFn hook);
+#ifdef __3DS__
+PortUpdateBannerResult PortBannerDefaultUpdaterHook(
+    const char *ciaPath, const char *targetVersion,
+    PortUpdateBannerStageFn onStage, PortUpdateBannerProgressFn onProgress,
+    PortUpdateBannerCancelFn shouldCancel, void *user,
+    uint32_t *resultOut, char *errorOut, size_t errorSize);
+#endif
 void PortUpdateStartBackgroundCheck();
 void PortUpdateCheckNow();
 void PortUpdateStartInstall();

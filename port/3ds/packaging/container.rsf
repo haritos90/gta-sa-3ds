@@ -23,6 +23,7 @@ AccessControlInfo:
 
   FileSystemAccess:
     - CategoryFileSystemTool
+    - CtrNandRo
     - DirectSdmc
 
   MemoryType: Application

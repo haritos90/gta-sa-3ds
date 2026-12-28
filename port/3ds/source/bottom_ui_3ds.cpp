@@ -2364,6 +2364,8 @@ const char *ScreenHeaderFallback(int screen)
         return PortLocGet("menu.title.updates");
     case SCR_3DS_CHEATS:
         return PortLocGet("menu.title.cheats");
+    case SCR_3DS_BANNER:
+        return PortLocGet("menu.title.banner");
     case SCR_QUITTING_TO_OS:
         return "";
     default:
@@ -2556,6 +2558,10 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return PORT_MENU_ITEM_CTRL_STICK_INVERT;
     case MENUOPT_3DS_STICK_DEFAULTS:
         return PORT_MENU_ITEM_CTRL_STICK_DEFAULTS;
+    case MENUOPT_3DS_BANNER_PRESET:
+        return PORT_MENU_ITEM_BANNER_PRESET;
+    case MENUOPT_3DS_BANNER_APPLY:
+        return PORT_MENU_ITEM_BANNER_APPLY;
     case MENUOPT_JUMP:
         if (screen == SCR_MAINMENU) {
             if (target == SCR_GAME)
@@ -2588,6 +2594,8 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
                 return PORT_MENU_ITEM_OPT_GRAPHICS;
             if (target == SCR_LANGUAGE)
                 return PORT_MENU_ITEM_OPT_LANGUAGE;
+            if (target == SCR_3DS_BANNER)
+                return PORT_MENU_ITEM_OPT_BANNER;
         } else if (screen == SCR_DISPLAY) {
             if (target == SCR_DEFAULT_DISPLAY)
                 return PORT_MENU_ITEM_DISPLAY_DEFAULTS;

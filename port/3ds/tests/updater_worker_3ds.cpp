@@ -302,6 +302,73 @@ void TestDownloadNeedsRoomForTwoCopies()
     freeBytes = 0;
 }
 
+#ifndef GTASA_3DS_SEPARATE_ROOT
+int bannerHookCalls;
+PortUpdateBannerResult bannerHookOutcome;
+
+PortUpdateBannerResult TestBannerHook(const char *ciaPath, const char *targetVersion,
+                                      PortUpdateBannerStageFn onStage, PortUpdateBannerProgressFn onProgress,
+                                      PortUpdateBannerCancelFn, void *user,
+                                      uint32_t *resultOut, char *errorOut, size_t errorSize)
+{
+    bannerHookCalls++;
+    CHECK(strcmp(ciaPath, STAGED_PATH) == 0 && StagedFileHolds(PAYLOAD));
+    CHECK(strcmp(targetVersion, "99.0.0") == 0);
+    if (onStage)
+        onStage(PORT_UPDATE_VERIFYING, "Building custom HOME banner...", user);
+    if (bannerHookOutcome == PORT_UPDATE_BANNER_INSTALLED) {
+        if (onStage)
+            onStage(PORT_UPDATE_INSTALLING, "Installing CIA...", user);
+        if (onProgress)
+            onProgress(7u, 7u, user);
+        return PORT_UPDATE_BANNER_INSTALLED;
+    }
+    if (bannerHookOutcome == PORT_UPDATE_BANNER_FAILED) {
+        if (resultOut)
+            *resultOut = 0xD8E08001u;
+        if (errorOut && errorSize > 0)
+            errorOut[0] = '\0';
+        return PORT_UPDATE_BANNER_FAILED;
+    }
+    return PORT_UPDATE_BANNER_PASSTHROUGH;
+}
+
+void TestBannerHookAndInstalledCiaFlag()
+{
+    PortUpdateStatus status;
+    PortUpdateInit(0, NULL, false);
+    PortUpdateGetStatus(&status);
+    CHECK(!status.isCia);
+    PortUpdateInit(0, NULL, true);
+    PortUpdateGetStatus(&status);
+    CHECK(status.isCia);
+
+    // Failed custom banner patch keeps staged CIA unmodified and reports staged state.
+    FindRelease();
+    bannerHookCalls = 0;
+    bannerHookOutcome = PORT_UPDATE_BANNER_FAILED;
+    PortUpdateSetBannerInstallHook(TestBannerHook);
+    const int writesBeforeFail = writesStarted;
+    status = RunInstallToItsEnd();
+    CHECK(bannerHookCalls == 1);
+    CHECK(writesStarted == writesBeforeFail);
+    CHECK(status.state == PORT_UPDATE_STAGED_CIA);
+    CHECK(status.installResult == 0xD8E08001u);
+    CHECK(strcmp(status.detail, "Install failed: Custom banner patch failed") == 0);
+    CHECK(StagedFileHolds(PAYLOAD));
+
+    // Successful custom banner patch consumes the staged CIA and transitions to ready restart.
+    bannerHookOutcome = PORT_UPDATE_BANNER_INSTALLED;
+    status = RunInstallToItsEnd();
+    CHECK(bannerHookCalls == 2);
+    CHECK(writesStarted == writesBeforeFail);
+    CHECK(status.state == PORT_UPDATE_READY_RESTART);
+    CHECK(access(STAGED_PATH, F_OK) != 0);
+
+    PortUpdateSetBannerInstallHook(NULL);
+}
+#endif
+
 #ifdef GTASA_3DS_SEPARATE_ROOT
 // A build with its own card folder asks for no release and installs none.
 void TestNoRequestLeavesTheConsole()
@@ -508,6 +575,7 @@ int main()
     TestSavedPackageIsInstalledAfterARestart();
     TestDamagedSavedPackageIsDownloadedAgain();
     TestDownloadNeedsRoomForTwoCopies();
+    TestBannerHookAndInstalledCiaFlag();
 #endif
     if (chdir("/") == 0) {
         rmdir((std::string(folder) + "/sdmc:/cias").c_str());

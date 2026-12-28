@@ -89,6 +89,8 @@ int32 GetBottomBrightness();
 void SetBottomBrightness(int32 level);
 int32 GetPortLanguage();
 void SetPortLanguage(int32 pref);
+int32 GetBannerPreset();
+void SetBannerPreset(int32 preset);
 
 // Persisted 3DS Circle Pad, C-Stick response curve, and gyroscope aiming settings.
 int32 GetCirclePadSensitivity();

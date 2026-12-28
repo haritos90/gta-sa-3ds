@@ -767,6 +767,9 @@ const UserSettingsKey UserSettingsKeys[] = {
      "Bottom screen brightness, 0 to 16 (16 the default)"},
     {"Port", "FpsCounter",
      "0 hides the frame counter (the default), 1 shows it"},
+    {"Port", "BannerPreset",
+     "HOME Menu banner preset: 0 default (the default), 1 Grove Drive-By, 2 "
+     "Grove vs Ballas, 3 LSPD Chase, 4 Iconic Ride"},
 #endif
     {"Port", "RendererNote", nullptr},
     {"Port", "RendererStarting", nullptr},
@@ -1713,6 +1716,8 @@ const NamedKey NamedKeys[] = {
     {"BottomBrightness", "Port", "BottomBrightness", false, NamedKey::CLAMPED,
      0, 16, "16"},
     {"FpsCounter", "Port", "FpsCounter", false, NamedKey::BOOL, 0, 1, "0"},
+    {"BannerPreset", "Port", "BannerPreset", false, NamedKey::NUMBER, 0, 4,
+     "0"},
 #endif
     {"RendererNote", "Port", "RendererNote", false, NamedKey::TEXT, 0, 0,
      nullptr},

@@ -157,6 +157,15 @@ void PortProgressScreenRender(const PortProgressState &state);
 bool PortProgressScreenShowNotice(const char *title, const char *const *lines, int lineCount,
                                   const char *prompt, uint64_t timeoutMs);
 
+// Interactive first-launch HOME Menu banner preset selector:
+// - returns true when A confirms a preset, false when B skips or exit is requested
+bool PortProgressScreenShowBannerChoice(int *inOutPreset);
+
+// Render progress while building and installing a customized HOME Menu banner CIA.
+int32_t PortProgressScreenApplyBanner(uint64_t titleId, const char *gameRootDir, const char *userDir,
+                                      int preset, const char *appVersion, bool loadSplash,
+                                      uint32_t *outResult);
+
 // Game-loading and collision-cache progress helpers
 void PortLoadProgressBegin();
 void PortLoadProgressEnd();

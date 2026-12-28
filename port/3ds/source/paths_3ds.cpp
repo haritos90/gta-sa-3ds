@@ -82,6 +82,8 @@ const char TEXCACHE_OFF_MARKER[] = GTASA_3DS_USER_PATH "/texcache-off";
 const char LINES_HALF_RATE_MARKER[] = GTASA_3DS_USER_PATH "/lines-half-rate";
 // Provide mock updater states for testing the in-game update menu.
 const char TEST_UPDATE_MOCK[] = GTASA_3DS_USER_PATH "/test-update-mock";
+// Trigger an automated one-shot on-console banner self-repack verification run.
+const char BANNER_REPACK_TEST_FILE[] = GTASA_3DS_USER_PATH "/banner-repack-test";
 #endif
 const size_t MAX_CACHED_DIRECTORIES = 64;
 const size_t MAX_CACHED_DIRECTORY_ENTRIES = 2048;
@@ -783,6 +785,22 @@ int PortReadTestUpdateMock(char *text, unsigned size)
     return (int)length;
 }
 
+// Read and remove one-shot banner self-repack test marker so restart will not loop.
+int PortConsumeTestBannerRepack(char *text, unsigned size)
+{
+    if (!UserFileMayExist(BANNER_REPACK_TEST_FILE))
+        return -1;
+    FILE *file = fopen(BANNER_REPACK_TEST_FILE, "rb");
+    if (!file)
+        return -1;
+    size_t length = size > 1 ? fread(text, 1, size - 1, file) : 0;
+    fclose(file);
+    if (size > 0)
+        text[length] = '\0';
+    unlink(BANNER_REPACK_TEST_FILE);
+    return (int)length;
+}
+
 bool PortTestFlushExplicitRequested()
 {
     return UserFileExists(FLUSH_EXPLICIT_MARKER);
@@ -965,6 +983,7 @@ void PortResetUserFileCache()
 bool PortTestNewGameRequested() { return false; }
 int PortReadTestInputScript(char *, unsigned) { return -1; }
 int PortReadTestUpdateMock(char *, unsigned) { return -1; }
+int PortConsumeTestBannerRepack(char *, unsigned) { return -1; }
 bool PortTestFlushExplicitRequested() { return false; }
 bool PortTestFlushBlanketRequested() { return false; }
 bool PortTestDrawCitro3dRequested() { return false; }

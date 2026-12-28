@@ -541,6 +541,7 @@ void CMenuManager::DrawBackground() {
 #ifdef PLATFORM_3DS
   case SCR_UPDATE:
   case SCR_3DS_CHEATS:
+  case SCR_3DS_BANNER:
 #endif
     backgroundToDraw = SPRITEI_MENU_BACKGROUND3;
     break;
@@ -1946,6 +1947,7 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen) {
   case SCR_3DS_WORLD:
   case SCR_3DS_PERF:
   case SCR_3DS_STICK_MAP:
+  case SCR_3DS_BANNER:
 #endif
   case SCR_CONTROLLER_CONFIG_PC:
   case SCR_CONTROLLER_MOUSESETTINGS:

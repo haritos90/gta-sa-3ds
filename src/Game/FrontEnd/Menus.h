@@ -87,6 +87,7 @@ enum {
   SCR_3DS_BUTTON_MAP,
   SCR_3DS_CHEATS,
   SCR_3DS_GYRO,
+  SCR_3DS_BANNER,
 #endif
   NUM_MENU_SCREENS, // real name unknown: the tables' size
 };
@@ -254,6 +255,8 @@ enum {
   MENUOPT_3DS_STICK_DEFAULTS,
   MENUOPT_3DS_BUTTON_DEFAULTS,
   MENUOPT_3DS_PORT_LANGUAGE,
+  MENUOPT_3DS_BANNER_PRESET,
+  MENUOPT_3DS_BANNER_APPLY,
 #endif
   MENUOPT_ONOFF_VSYNC,   // Display Setup's Vertical Sync row (Frontend_PC.cpp's
                          // GetVerticalSync), not PC's

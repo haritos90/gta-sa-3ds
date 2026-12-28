@@ -176,6 +176,7 @@ SWITCHES = {
     "texcache-off": ("marker", "ignores the texture cache; every texture decodes"),
     "lines-half-rate": ("marker", "corona and city-noise lines every second frame"),
     "test-update-mock": ("text", "mock updater state for UI verification"),
+    "banner-repack-test": ("text", "one-shot HOME Menu banner self-repack preset 0 to 4"),
 }
 DRAW_DISTANCE_RANGE = (0.3, 1.0)
 CAPS_RANGE = (1, 64)

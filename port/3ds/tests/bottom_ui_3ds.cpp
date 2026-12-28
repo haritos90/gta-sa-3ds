@@ -1669,6 +1669,18 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(desc.body && strstr(desc.body, "checkpoint") != NULL);
     CHECK(desc.warning && strstr(desc.warning, "Manual save") != NULL);
 
+    // HOME Menu Banner option and submenu rows provide localized cards and restart warning.
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_OPT_BANNER, true, false, &desc);
+    CHECK(desc.hasContent && strcmp(desc.screenTitle, "OPTIONS") == 0);
+    CHECK(strcmp(desc.optionTitle, "HOME MENU BANNER") == 0 && desc.body[0] != '\0');
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_BANNER_PRESET, true, false, &desc);
+    CHECK(desc.hasContent && strcmp(desc.screenTitle, "HOME MENU BANNER") == 0);
+    CHECK(strcmp(desc.optionTitle, "BANNER SCENE") == 0 && desc.body[0] != '\0');
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_BANNER_APPLY, true, false, &desc);
+    CHECK(desc.hasContent && strcmp(desc.screenTitle, "HOME MENU BANNER") == 0);
+    CHECK(strcmp(desc.optionTitle, "APPLY BANNER") == 0 && desc.body[0] != '\0');
+    CHECK((desc.badges & PORT_MENU_BADGE_RESTART) != 0 && desc.warning[0] != '\0');
+
     // Only the layout with two sticks explains that the screen senses one touch.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_BOTTOM_SCREEN, false, false, &desc);
     CHECK(strstr(desc.body, "Touch Sticks") != NULL && desc.warning[0] == '\0');

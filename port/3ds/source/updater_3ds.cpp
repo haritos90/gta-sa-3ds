@@ -69,6 +69,7 @@ bool autoOpenPending;
 bool restartPending;
 bool skipInitialBanner;
 uint64_t readyRestartAtMs;
+PortUpdateBannerInstallFn bannerInstallHook;
 
 LightLock workerGate;
 Thread workerThread;
@@ -462,6 +463,11 @@ void OnCiaInstallProgress(uint32_t done, uint32_t total, void *)
     SetProgress(done, total);
 }
 
+void OnBannerInstallStage(enum PortUpdateState state, const char *detail, void *)
+{
+    SetState(state, detail);
+}
+
 // Hash a package saved by an earlier attempt and compare it with the published checksum.
 bool StagedPackageMatches(const char *path, const char *expectedHex, uint32_t *bytes)
 {
@@ -635,7 +641,6 @@ void RunInstall()
     else if (!DownloadPackage(rel, expectedHex, tmpPath, &packageBytes))
         return;
 
-    SetState(PORT_UPDATE_INSTALLING, PortLocGet("upd.status.installing"));
     if (!staged && !PortPersistReplace(tmpPath, finalPath, true)) {
         unlink(tmpPath);
         SetState(PORT_UPDATE_ERROR, PortLocGet("upd.status.stage_failed"));
@@ -644,6 +649,50 @@ void RunInstall()
     SetProgress(0, packageBytes);
     error[0] = '\0';
     uint32_t result = 0;
+
+    PortUpdateBannerInstallFn hook = bannerInstallHook;
+#ifdef __3DS__
+    if (!hook)
+        hook = PortBannerDefaultUpdaterHook;
+#endif
+    if (hook) {
+        PortUpdateBannerResult bannerRes =
+            hook(finalPath, rel.version, OnBannerInstallStage, OnCiaInstallProgress, CheckCancelled, NULL,
+                 &result, error, sizeof(error));
+        if (bannerRes == PORT_UPDATE_BANNER_INSTALLED) {
+            unlink(finalPath);
+            const bool cancelledLate = CheckCancelled(NULL) != 0;
+            PortDiagEvent("updater installed patched cia", rel.tag);
+            LockState();
+            readyRestartAtMs = cancelledLate ? 0 : osGetTime();
+            currentStatus.state = PORT_UPDATE_READY_RESTART;
+            snprintf(currentStatus.detail, sizeof(currentStatus.detail), "%s",
+                     cancelledLate ? PortLocGet("upd.status.installed_restart")
+                                   : PortLocGet("upd.status.installed_restarting"));
+            UnlockState();
+            return;
+        }
+        if (bannerRes == PORT_UPDATE_BANNER_CANCELLED) {
+            unlink(finalPath);
+            SetState(PORT_UPDATE_AVAILABLE, PortLocGet("upd.status.install_cancelled"));
+            return;
+        }
+        if (bannerRes == PORT_UPDATE_BANNER_FAILED) {
+            const char *reason = error[0] ? error : PortLocGet("upd.status.banner_failed");
+            if (result == INSTALL_RESULT_LOWER_VERSION)
+                reason = PortLocGet("upd.err.higher_ver");
+            else if (result != 0 && MissingSdSpace(packageBytes) > 0)
+                reason = PortLocGet("upd.err.sd_full");
+            PortDiagEvent("updater patched cia install failed", reason);
+            PortDiagEvent("updater cia staged", finalPath);
+            LockState();
+            SetInstallFailed(reason, result, rel.version);
+            UnlockState();
+            return;
+        }
+    }
+
+    SetState(PORT_UPDATE_INSTALLING, PortLocGet("upd.status.installing"));
     if (PortUpdateNetInstallCia(finalPath, OnCiaInstallProgress, CheckCancelled, NULL, &result, error,
                                 sizeof(error)) == 0) {
         unlink(finalPath);
@@ -819,11 +868,15 @@ void LoadTestMock()
 
 }  // namespace
 
+extern "C" void PortUpdateSetBannerInstallHook(PortUpdateBannerInstallFn hook)
+{
+    bannerInstallHook = hook;
+}
+
 extern "C" void PortUpdateInit(int argc, char **argv, bool installedCia)
 {
     (void)argc;
     (void)argv;
-    (void)installedCia;
     if (!stateInitialized) {
         LightLock_Init(&stateLock);
         LightLock_Init(&workerGate);
@@ -833,7 +886,7 @@ extern "C" void PortUpdateInit(int argc, char **argv, bool installedCia)
     memset(&currentStatus, 0, sizeof(currentStatus));
     memset(&currentRelease, 0, sizeof(currentRelease));
     currentStatus.state = PORT_UPDATE_IDLE;
-    currentStatus.isCia = true;
+    currentStatus.isCia = installedCia;
     currentStatus.customBranding = (GTASA_3DS_CUSTOM_BRANDING != 0);
     snprintf(currentStatus.currentVersion, sizeof(currentStatus.currentVersion), "%s", GTASA_3DS_VERSION);
     UnlockState();
@@ -945,7 +998,7 @@ extern "C" void PortUpdateGetStatus(PortUpdateStatus *out)
         return;
     if (!stateInitialized) {
         memset(out, 0, sizeof(*out));
-        out->isCia = true;
+        out->isCia = false;
         out->customBranding = (GTASA_3DS_CUSTOM_BRANDING != 0);
         return;
     }

@@ -863,7 +863,7 @@ void CheckPortSettingsAndComments(const char *program)
         {"Lighting", "0"},       {"Bloom", "1"},           {"Shadows", "1"},       {"RealTimeShadow", "1"},
         {"StencilShadows", "0"}, {"FragLighting", "1"},    {"MatFxEnv", "1"},      {"HqTextures", "0"},
         {"GpuSkinning", "1"},    {"Stereo3D", "0"},        {"Top2DMode", "0"},     {"TopHud", "0"},
-        {"BottomScreen", "0"},   {"BottomBrightness", "16"}, {"FpsCounter", "0"},
+        {"BottomScreen", "0"},   {"BottomBrightness", "16"}, {"FpsCounter", "0"},  {"BannerPreset", "0"},
     };
     for (size_t i = 0; i < sizeof(portDefaults) / sizeof(portDefaults[0]); i++) {
         const char *section = NULL;
@@ -916,7 +916,7 @@ void CheckPortSettingsAndComments(const char *program)
         {"Lighting", "1"},       {"Bloom", "0"},           {"Shadows", "0"},       {"RealTimeShadow", "0"},
         {"StencilShadows", "1"}, {"FragLighting", "0"},    {"MatFxEnv", "0"},      {"HqTextures", "1"},
         {"GpuSkinning", "0"},    {"Stereo3D", "1"},        {"Top2DMode", "2"},     {"TopHud", "2"},
-        {"BottomScreen", "4"},   {"BottomBrightness", "9"}, {"FpsCounter", "1"},
+        {"BottomScreen", "4"},   {"BottomBrightness", "9"}, {"FpsCounter", "1"},  {"BannerPreset", "3"},
     };
     std::string oldIni = "[Port]\n";
     for (size_t i = 0; i < sizeof(existingPort) / sizeof(existingPort[0]); i++)
@@ -943,13 +943,14 @@ void CheckPortSettingsAndComments(const char *program)
 
     // Clamping and range checks match frontend_3ds.cpp validation rules.
     const char rangeIni[] =
-        "[Port]\nBottomBrightness=99\nBottomScreen=9\nTopHud=5\nTop2DMode=7\nLighting=3\n";
+        "[Port]\nBottomBrightness=99\nBottomScreen=9\nTopHud=5\nTop2DMode=7\nLighting=3\nBannerPreset=9\n";
     CHECK(WriteWholeFile(target, rangeIni, sizeof(rangeIni) - 1));
     CHECK(RunChild(program, "--settings-choice=BottomBrightness=16"));
     CHECK(RunChild(program, "--settings-choice=BottomScreen=none"));
     CHECK(RunChild(program, "--settings-choice=TopHud=none"));
     CHECK(RunChild(program, "--settings-choice=Top2DMode=none"));
     CHECK(RunChild(program, "--settings-choice=Lighting=none"));
+    CHECK(RunChild(program, "--settings-choice=BannerPreset=none"));
 
     const char lowBrightIni[] = "[Port]\nBottomBrightness=-5\n";
     CHECK(WriteWholeFile(target, lowBrightIni, sizeof(lowBrightIni) - 1));

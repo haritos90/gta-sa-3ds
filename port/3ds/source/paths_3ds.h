@@ -14,6 +14,9 @@ bool PortFindBrokenAudioFile(char *name, size_t nameSize);
 bool PortTestNewGameRequested();
 int PortReadTestInputScript(char *text, unsigned size);
 int PortReadTestUpdateMock(char *text, unsigned size);
+#ifdef GTASA_3DS_TEST_HARNESS
+int PortConsumeTestBannerRepack(char *text, unsigned size);
+#endif
 bool PortTestFlushExplicitRequested();
 bool PortTestFlushBlanketRequested();
 bool PortTestDrawCitro3dRequested();

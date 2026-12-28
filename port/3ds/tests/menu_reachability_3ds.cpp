@@ -139,6 +139,7 @@ void CheckReachabilityFromOptions()
         SCR_3DS_GYRO,
         SCR_LANGUAGE,
         SCR_UPDATE,
+        SCR_3DS_BANNER,
     };
     for (size_t i = 0; i < sizeof(requiredScreens) / sizeof(requiredScreens[0]); i++)
         CHECK(visitedScreen[requiredScreens[i]]);
@@ -209,6 +210,9 @@ void CheckReachabilityFromOptions()
         MENUOPT_SLIDER_GYRO_SENS,
         MENUOPT_GYRO_LOCK_BREAK,
         MENUOPT_GYRO_CALIBRATE,
+        // HOME Menu Banner
+        MENUOPT_3DS_BANNER_PRESET,
+        MENUOPT_3DS_BANNER_APPLY,
     };
     for (size_t i = 0; i < sizeof(requiredOptions) / sizeof(requiredOptions[0]); i++)
         CHECK(seenOption[requiredOptions[i]]);
@@ -238,6 +242,7 @@ void CheckFourPageStructureAndLinks()
     CheckParentLink(SCR_3DS_WORLD, SCR_DISPLAY_ADVANCED, 6);
     CheckParentLink(SCR_3DS_PERF, SCR_DISPLAY_ADVANCED, 7);
     CheckParentLink(SCR_DEFAULT_GRAPHICS, SCR_DISPLAY_ADVANCED, 8);
+    CheckParentLink(SCR_3DS_BANNER, SCR_OPTIONS, 6);
 
     // Spot-check grouping placement across the 4 pages.
     CHECK(HasOptionOnScreen(gfx, MENUOPT_3DS_GFX_PRESET));

@@ -5,12 +5,14 @@
 #include <sys/stat.h>
 #include <windows.h>
 
+#include "banner_builder_3ds.h"
 #include "bottom_brightness_3ds.h"
 #include "bottom_ui_3ds.h"
 #include "cheat_keyboard_3ds.h"
 #include "control_map_3ds.h"
 #include "decoded_tex_3ds.h"
 #include "diag_hooks_3ds.h"
+#include "diagnostics_3ds.h"
 #include "frame_limit_3ds.h"
 #include "free_camera_3ds.h"
 #include "frontend_3ds.h"
@@ -20,11 +22,14 @@
 #include "memory_3ds.h"
 #include "mission_retry_3ds.h"
 #include "paths_public_3ds.h"
+#include "platform/platform.h"
+#include "progress_screen_3ds.h"
 #include "registry_3ds.h"
 #include "render_3ds.h"
 #include "settings_ini_3ds.h"
 #include "settings_presets_3ds.h"
 #include "stream_counters_3ds.h"
+#include "test_harness_3ds.h"
 #include "ui_typography_3ds.h"
 #include "updater_3ds.h"
 #include "vfx_settings_3ds.h"
@@ -93,6 +98,7 @@ int8 gChosenTopHudMode = -1;
 int8 gChosenTop2DMode = -1;
 int32 gChosenBottomBrightness = -1;
 int8 gChosenPortLanguage = -1;
+int8 gChosenBannerPreset = -1;
 
 int32 gChosenCirclePadSensitivity = -1;
 int32 gChosenCStickSensitivity = -1;
@@ -255,6 +261,7 @@ static const PortScreenOverride kScreenOverrides[] = {
           {MENUOPT_JUMP, "3DS_GFX", TI_ENTER, SCR_DISPLAY_ADVANCED, 0, 0, MENU_ALIGN_CENTRE},
           {MENUOPT_JUMP, "FEH_LAN", TI_ENTER, SCR_LANGUAGE, 0, 0, MENU_ALIGN_CENTRE},
           {MENUOPT_UPDATE_OPEN, "3DS_UPD", TI_ENTER, SCR_UPDATE, 0, 0, MENU_ALIGN_CENTRE},
+          {MENUOPT_JUMP, "3DS_BNR", TI_ENTER, SCR_3DS_BANNER, 0, 0, MENU_ALIGN_CENTRE},
           {MENUOPT_BACK, "FEDS_TB", TI_ENTER, 0, 320, 382, MENU_ALIGN_CENTRE},
       }}},
     {SCR_CONTROLLER_CONFIG_PC,
@@ -392,6 +399,15 @@ static const PortScreenOverride kScreenOverrides[] = {
       6,
       {
           {MENUOPT_NONE, "", TI_ENTER, 0, 0, 0, 0},
+      }}},
+    {SCR_3DS_BANNER,
+     {"3DS_BNR",
+      SCR_OPTIONS,
+      6,
+      {
+          {MENUOPT_3DS_BANNER_PRESET, "3DS_BPR", TI_OPTION, SCR_3DS_BANNER, 57, 140, MENU_ALIGN_LEFT},
+          {MENUOPT_3DS_BANNER_APPLY, "3DS_BAP", TI_ENTER, SCR_3DS_BANNER, 320, 180, MENU_ALIGN_CENTRE},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_OPTIONS, 320, 382, MENU_ALIGN_CENTRE},
       }}},
 };
 
@@ -1207,6 +1223,32 @@ void SetPortLanguage(int32 pref)
     PortBottomUiMarkDirty();
 }
 
+int32 GetBannerPreset()
+{
+    int8 cached = __atomic_load_n(&gChosenBannerPreset, __ATOMIC_ACQUIRE);
+    if (cached < 0)
+    {
+        int32 value = PORT_BANNER_PRESET_DEFAULT;
+        if (ReadRegistryNumber("BannerPreset", &value))
+            value = PortBannerClampPreset(value);
+        else
+            value = PORT_BANNER_PRESET_DEFAULT;
+        cached = (int8)value;
+        __atomic_store_n(&gChosenBannerPreset, cached, __ATOMIC_RELEASE);
+    }
+    return cached;
+}
+
+void SetBannerPreset(int32 preset)
+{
+    int32 clean = PortBannerClampPreset(preset);
+    __atomic_store_n(&gChosenBannerPreset, (int8)clean, __ATOMIC_RELEASE);
+    char value[16];
+    sprintf(value, "%d", (int)clean);
+    WriteRegistryString("BannerPreset", value);
+    PortBottomUiMarkDirty();
+}
+
 int32 GetCirclePadSensitivity()
 {
     if (gChosenCirclePadSensitivity < 0)
@@ -1990,6 +2032,7 @@ void PortFrontendOnLoadSettings(CMenuManager *menu)
     GetTop2DMode();
     GetBottomBrightness();
     GetPortLanguage();
+    GetBannerPreset();
     PortLocSyncGameLanguage(menu->m_PrefsLanguage);
     GetCirclePadSensitivity();
     GetCStickSensitivity();
@@ -2244,6 +2287,58 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
     case MENUOPT_3DS_PORT_LANGUAGE:
         SetPortLanguage((GetPortLanguage() + (leftRight < 0 ? PORT_LOC_PREF_COUNT - 1 : 1)) % PORT_LOC_PREF_COUNT);
         return true;
+    case MENUOPT_3DS_BANNER_PRESET:
+        SetBannerPreset((GetBannerPreset() + (leftRight < 0 ? PORT_BANNER_PRESET_COUNT - 1 : 1)) %
+                        PORT_BANNER_PRESET_COUNT);
+        return true;
+    case MENUOPT_3DS_BANNER_APPLY:
+        if (leftRight != 0)
+            return true;
+        {
+            UserSettingsSave();
+#ifndef GTASA_3DS_CIA_UNIQUE_ID
+            const uint64_t titleId = 0x000400000F8A5A00ULL;
+#else
+            const uint64_t titleId = 0x0004000000000000ULL | ((uint64_t)GTASA_3DS_CIA_UNIQUE_ID << 8);
+#endif
+            if (!PortBannerSysIsInstalledCia(titleId) || !PortBannerSysHasLumaPxi())
+            {
+                const char *lines[1] = {PortLocGet("prog.banner.unsupported_body")};
+                PortProgressScreenBegin(false);
+                PortProgressScreenShowNotice(PortLocGet("prog.banner.unsupported_title"), lines, 1,
+                                             PortLocGet("prog.press_continue"), 0);
+                PortProgressScreenEnd();
+                PortResetInputChordState();
+                CPad::GetPad(0)->Clear(false, true);
+                PortBottomUiMarkDirty();
+                return true;
+            }
+            uint32_t sysResult = 0u;
+            int32_t status = PortProgressScreenApplyBanner(
+                titleId, getDvdGamePath(), PortGameUserDirectory(), GetBannerPreset(),
+                PortUpdateCurrentVersion(), false, &sysResult);
+            if (status == PORT_BANNER_OK)
+            {
+                PortDiagEvent("banner", "settings applied");
+                PortUpdateRequestRestart();
+                PortRequestExit("Banner");
+                menu->SwitchToNewScreen(SCR_QUITTING_TO_OS);
+                return true;
+            }
+            char detail[96];
+            snprintf(detail, sizeof(detail), "preset=%d status=%d result=0x%08lX",
+                     (int)GetBannerPreset(), (int)status, (unsigned long)sysResult);
+            PortDiagEvent("banner apply failed", detail);
+            const char *failLines[1] = {PortLocGet("prog.banner.failed_body")};
+            PortProgressScreenBegin(false);
+            PortProgressScreenShowNotice(PortLocGet("prog.banner.failed_title"), failLines, 1,
+                                         PortLocGet("prog.press_continue"), 0);
+            PortProgressScreenEnd();
+            PortResetInputChordState();
+            CPad::GetPad(0)->Clear(false, true);
+            PortBottomUiMarkDirty();
+        }
+        return true;
     case MENUOPT_UPDATE_OPEN:
         if (menu->m_MainMenu)
         {
@@ -2463,6 +2558,7 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_AXIS_CAMERA_X:
             case MENUOPT_3DS_AXIS_CAMERA_Y:
             case MENUOPT_3DS_PORT_LANGUAGE:
+            case MENUOPT_3DS_BANNER_PRESET:
                 hint = PortLocGet("hint.change_back");
                 break;
             case MENUOPT_GYRO_CALIBRATE:
@@ -2471,6 +2567,7 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_BUTTON_DEFAULTS:
             case MENUOPT_3DS_GAME_RESET_PC:
             case MENUOPT_3DS_GAME_RESET_PS2:
+            case MENUOPT_3DS_BANNER_APPLY:
             case MENUOPT_CHEATS_OPEN:
             case MENUOPT_3DS_RETRY_MISSION:
             case MENUOPT_JUMP:
@@ -2653,6 +2750,7 @@ char *PortFrontendGetScreenTitle(const char *titleKey)
         {"3DS_PRF", "menu.screen.3d_performance"},
         {"3DS_STM", "menu.screen.stick_mapping"},
         {"3DS_CHT", "menu.screen.cheats"},
+        {"3DS_BNR", "menu.screen.banner"},
     };
     for (size_t i = 0; i < sizeof(kScreenTitles) / sizeof(kScreenTitles[0]); i++)
     {
@@ -2792,6 +2890,9 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
         {"3DS_DAL", "menu.opt.all_controls"},
         {"3DS_DBT", "menu.opt.only_buttons"},
         {"3DS_LNG", "menu.opt.port_language"},
+        {"3DS_BNR", "menu.opt.banner"},
+        {"3DS_BPR", "menu.opt.banner_preset"},
+        {"3DS_BAP", "menu.opt.banner_apply"},
     };
     for (size_t i = 0; i < sizeof(kEntryLabels) / sizeof(kEntryLabels[0]); i++)
     {
@@ -3012,6 +3113,9 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     }
     case MENUOPT_3DS_PORT_LANGUAGE:
         AsciiToGxtChar(PortLocPreferenceLabel((PortLocPreference)GetPortLanguage()), printBuf);
+        return printBuf;
+    case MENUOPT_3DS_BANNER_PRESET:
+        AsciiToGxtChar(PortLocGet(PortBannerPresetLocKey(GetBannerPreset())), printBuf);
         return printBuf;
     default:
         return NULL;
