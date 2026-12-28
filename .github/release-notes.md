@@ -1,7 +1,7 @@
-- New LIGHTING setting: PC or PS2 colors
-- Sky, shadows and cars look like on PC
-- Flames stay visible in thick smoke
-- Dance and lowrider follow the music
-- Letters and help boxes fit every language
-- Safer saves, low memory and closing
-- Model cache is rebuilt once while playing
+- Faster 30 FPS: Core 3 offload & DSP audio
+- On-console 3D HOME banner, icon & jingle
+- Pre-mission Retry Mission & 50 save slots
+- 10 built-in UI languages & crisp new font
+- Redesigned Settings, presets & 800x240
+- Better shadows, visuals & splash loading
+- Upstream sync & audio/save/stream fixes
