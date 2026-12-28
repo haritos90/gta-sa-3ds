@@ -103,10 +103,12 @@ static void RemoveTree(const std::string &root) {
       "models/gta3.img",          "MODELS/GTA3.IMG",
       "models/generic/vehicle.txd", "models/generic/VEHICLE.TXD",
       "models/txd/LOADSCS.txd",   "models/txd/LOADSUK.txd",
-      "models/txd/LOADSCS.TXD",   "data/carcols.dat",
+      "models/txd/LOADSCS.TXD",   "models/txd/LOADSJP.TXD",
+      "data/carcols.dat",
       "DATA/CARCOLS.DAT",         "audio/CONFIG/BankLkup.dat",
       "audio/CONFIG/PakFiles.dat", "audio/SFX/GENRL",
-      "audio/SFX/GENRL01.PAK",    "audio/CONFIG/BANKLKUP.DAT",
+      "audio/SFX/GENRL01.PAK",    "audio/SFX/GENRL.PAK",
+      "audio/CONFIG/BANKLKUP.DAT",
       "audio/CONFIG/PAKFILES.DAT"};
   for (size_t i = 0; i < sizeof(kFiles) / sizeof(kFiles[0]); ++i) {
     unlink((root + "/" + kFiles[i]).c_str());
@@ -1062,6 +1064,22 @@ static void TestPs2FallbackAndVagDecoder() {
   EXPECT_TRUE(aud.usedPs2Fallback, "PS2 jingle sets usedPs2Fallback");
   EXPECT_TRUE(aud.numFrames == PortBannerExtractedAudio::kMaxFrames,
               "PS2 VAG jingle resampled and trimmed to 2.75 s");
+
+  // Verify regional LOADS*.TXD fallback and single-file GENRL.PAK fallback.
+  unlink((root + "/models/txd/LOADSCS.TXD").c_str());
+  WriteFile(root + "/models/txd/LOADSJP.TXD", WrapTxd(ps2Load));
+  rename((root + "/audio/SFX/GENRL01.PAK").c_str(),
+         (root + "/audio/SFX/GENRL.PAK").c_str());
+
+  PortBannerExtractedIcon regIcon;
+  EXPECT_TRUE(PortBannerExtractIcon(root.c_str(), &regIcon) ==
+                  PORT_BANNER_EXTRACT_OK,
+              "Regional LOADSJP.TXD fallback extracts icon");
+  PortBannerExtractedAudio regAud;
+  EXPECT_TRUE(PortBannerExtractJingle(root.c_str(), &regAud, 0) ==
+                  PORT_BANNER_EXTRACT_OK &&
+                  regAud.usedPs2Fallback,
+              "Single-file GENRL.PAK fallback extracts PS2 jingle");
 
   RemoveTree(root);
 }

@@ -273,6 +273,34 @@ static bool ResolvePathInsensitive(const char *root,
   return true;
 }
 
+static bool ResolveLoadsTxdPath(const char *root, std::string *outPath) {
+  const char *loadA[3] = {"models", "txd", "LOADSCS.txd"};
+  const char *loadB[3] = {"models", "txd", "LOADSUK.txd"};
+  if (ResolvePathInsensitive(root, loadA, 3, outPath) ||
+      ResolvePathInsensitive(root, loadB, 3, outPath)) {
+    return true;
+  }
+  const char *txdDirParts[2] = {"models", "txd"};
+  std::string txdDir;
+  if (!ResolvePathInsensitive(root, txdDirParts, 2, &txdDir)) return false;
+  DIR *dir = opendir(txdDir.c_str());
+  if (!dir) return false;
+  std::string best;
+  struct dirent *ent = NULL;
+  while ((ent = readdir(dir)) != NULL) {
+    std::string name(ent->d_name);
+    if (StartsWithNoCase(name, "loads") && EndsWithNoCase(name, ".txd")) {
+      if (best.empty() || ToLowerAscii(name) < ToLowerAscii(best)) {
+        best = name;
+      }
+    }
+  }
+  closedir(dir);
+  if (best.empty()) return false;
+  *outPath = txdDir + "/" + best;
+  return true;
+}
+
 static bool SeekAbs(FILE *fp, uint64_t offset) {
   return fseeko(fp, static_cast<off_t>(offset), SEEK_SET) == 0;
 }
@@ -443,6 +471,31 @@ static Mat4 Mat4RotZ(float deg) {
 
 static Mat4 Mat4EulerXYZ(float rxDeg, float ryDeg, float rzDeg) {
   return Mat4Mul(Mat4Mul(Mat4RotX(rxDeg), Mat4RotY(ryDeg)), Mat4RotZ(rzDeg));
+}
+
+// Convert a unit quaternion directly into a RenderWare row-major rotation matrix.
+static Mat4 Mat4FromQuat(float x, float y, float z, float w) {
+  float lenSq = x * x + y * y + z * z + w * w;
+  if (lenSq < 1e-8f) return Mat4Identity();
+  float inv = 1.0f / sqrtf(lenSq);
+  x *= inv;
+  y *= inv;
+  z *= inv;
+  w *= inv;
+  float xx = x * x, yy = y * y, zz = z * z;
+  float xy = x * y, xz = x * z, yz = y * z;
+  float wx = w * x, wy = w * y, wz = w * z;
+  Mat4 m = Mat4Identity();
+  m.r[0] = 1.0f - 2.0f * (yy + zz);
+  m.r[1] = 2.0f * (xy + wz);
+  m.r[2] = 2.0f * (xz - wy);
+  m.u[0] = 2.0f * (xy - wz);
+  m.u[1] = 1.0f - 2.0f * (xx + zz);
+  m.u[2] = 2.0f * (yz + wx);
+  m.a[0] = 2.0f * (xz + wy);
+  m.a[1] = 2.0f * (yz - wx);
+  m.a[2] = 1.0f - 2.0f * (xx + yy);
+  return m;
 }
 
 // ---------------------------------------------------------------------------
@@ -2086,6 +2139,119 @@ static bool DecodePs2NativeGeometry(const uint8_t *chunkData,
     geom->skinBoneIndices.clear();
     geom->skinBoneWeights.clear();
   }
+
+  // Collapse duplicate vertices created across PS2 VU1 strip batch boundaries.
+  if (geom->positions.size() >= 4u && !geom->triangles.empty()) {
+    struct Ps2VertKey {
+      int32_t px, py, pz, pu, pv;
+      uint32_t rgba;
+      uint32_t boneIdx;
+      uint32_t w0, w1, w2, w3;
+      bool operator<(const Ps2VertKey &o) const {
+        if (px != o.px) return px < o.px;
+        if (py != o.py) return py < o.py;
+        if (pz != o.pz) return pz < o.pz;
+        if (pu != o.pu) return pu < o.pu;
+        if (pv != o.pv) return pv < o.pv;
+        if (rgba != o.rgba) return rgba < o.rgba;
+        if (boneIdx != o.boneIdx) return boneIdx < o.boneIdx;
+        if (w0 != o.w0) return w0 < o.w0;
+        if (w1 != o.w1) return w1 < o.w1;
+        if (w2 != o.w2) return w2 < o.w2;
+        return w3 < o.w3;
+      }
+    };
+    const size_t nVerts = geom->positions.size();
+    const bool hasUv = (geom->uvs.size() == nVerts * 2u);
+    const bool hasNrm = (geom->normals.size() == nVerts);
+    const bool hasCol = (geom->prelitRgba.size() == nVerts * 4u);
+    const bool hasSkin = (geom->skinBoneIndices.size() == nVerts &&
+                          geom->skinBoneWeights.size() == nVerts * 4u);
+    std::map<Ps2VertKey, uint16_t> lut;
+    std::vector<uint16_t> remap(nVerts, 0u);
+    std::vector<Vec3> newPos;
+    std::vector<Vec3> newNrm;
+    std::vector<float> newUv;
+    std::vector<uint8_t> newCol;
+    std::vector<uint32_t> newBoneIdx;
+    std::vector<float> newBoneWgt;
+    newPos.reserve(nVerts);
+    if (hasNrm) newNrm.reserve(nVerts);
+    if (hasUv) newUv.reserve(nVerts * 2u);
+    if (hasCol) newCol.reserve(nVerts * 4u);
+    if (hasSkin) {
+      newBoneIdx.reserve(nVerts);
+      newBoneWgt.reserve(nVerts * 4u);
+    }
+    for (size_t vi = 0; vi < nVerts; ++vi) {
+      Ps2VertKey k;
+      k.px = static_cast<int32_t>(floorf(geom->positions[vi].x * 1024.0f + 0.5f));
+      k.py = static_cast<int32_t>(floorf(geom->positions[vi].y * 1024.0f + 0.5f));
+      k.pz = static_cast<int32_t>(floorf(geom->positions[vi].z * 1024.0f + 0.5f));
+      k.pu = hasUv ? static_cast<int32_t>(floorf(geom->uvs[vi * 2u + 0u] * 2048.0f + 0.5f)) : 0;
+      k.pv = hasUv ? static_cast<int32_t>(floorf(geom->uvs[vi * 2u + 1u] * 2048.0f + 0.5f)) : 0;
+      k.rgba = hasCol
+                   ? (static_cast<uint32_t>(geom->prelitRgba[vi * 4u + 0u]) |
+                      (static_cast<uint32_t>(geom->prelitRgba[vi * 4u + 1u]) << 8) |
+                      (static_cast<uint32_t>(geom->prelitRgba[vi * 4u + 2u]) << 16) |
+                      (static_cast<uint32_t>(geom->prelitRgba[vi * 4u + 3u]) << 24))
+                   : 0xFFFFFFFFu;
+      k.boneIdx = hasSkin ? geom->skinBoneIndices[vi] : 0u;
+      k.w0 = hasSkin ? static_cast<uint32_t>(floorf(geom->skinBoneWeights[vi * 4u + 0u] * 256.0f + 0.5f)) : 0u;
+      k.w1 = hasSkin ? static_cast<uint32_t>(floorf(geom->skinBoneWeights[vi * 4u + 1u] * 256.0f + 0.5f)) : 0u;
+      k.w2 = hasSkin ? static_cast<uint32_t>(floorf(geom->skinBoneWeights[vi * 4u + 2u] * 256.0f + 0.5f)) : 0u;
+      k.w3 = hasSkin ? static_cast<uint32_t>(floorf(geom->skinBoneWeights[vi * 4u + 3u] * 256.0f + 0.5f)) : 0u;
+      std::map<Ps2VertKey, uint16_t>::const_iterator it = lut.find(k);
+      if (it != lut.end()) {
+        remap[vi] = it->second;
+      } else {
+        uint16_t ni = static_cast<uint16_t>(newPos.size());
+        lut[k] = ni;
+        remap[vi] = ni;
+        newPos.push_back(geom->positions[vi]);
+        if (hasNrm) newNrm.push_back(geom->normals[vi]);
+        if (hasUv) {
+          newUv.push_back(geom->uvs[vi * 2u + 0u]);
+          newUv.push_back(geom->uvs[vi * 2u + 1u]);
+        }
+        if (hasCol) {
+          newCol.push_back(geom->prelitRgba[vi * 4u + 0u]);
+          newCol.push_back(geom->prelitRgba[vi * 4u + 1u]);
+          newCol.push_back(geom->prelitRgba[vi * 4u + 2u]);
+          newCol.push_back(geom->prelitRgba[vi * 4u + 3u]);
+        }
+        if (hasSkin) {
+          newBoneIdx.push_back(geom->skinBoneIndices[vi]);
+          newBoneWgt.push_back(geom->skinBoneWeights[vi * 4u + 0u]);
+          newBoneWgt.push_back(geom->skinBoneWeights[vi * 4u + 1u]);
+          newBoneWgt.push_back(geom->skinBoneWeights[vi * 4u + 2u]);
+          newBoneWgt.push_back(geom->skinBoneWeights[vi * 4u + 3u]);
+        }
+      }
+    }
+    if (newPos.size() < nVerts) {
+      std::vector<DffTri> newTris;
+      newTris.reserve(geom->triangles.size());
+      for (size_t ti = 0; ti < geom->triangles.size(); ++ti) {
+        DffTri t = geom->triangles[ti];
+        t.v0 = remap[t.v0];
+        t.v1 = remap[t.v1];
+        t.v2 = remap[t.v2];
+        if (t.v0 == t.v1 || t.v1 == t.v2 || t.v0 == t.v2) continue;
+        newTris.push_back(t);
+      }
+      geom->positions.swap(newPos);
+      if (hasNrm) geom->normals.swap(newNrm);
+      if (hasUv) geom->uvs.swap(newUv);
+      if (hasCol) geom->prelitRgba.swap(newCol);
+      if (hasSkin) {
+        geom->skinBoneIndices.swap(newBoneIdx);
+        geom->skinBoneWeights.swap(newBoneWgt);
+      }
+      geom->triangles.swap(newTris);
+    }
+  }
+
   geom->usedPs2Native = true;
   return !geom->positions.empty();
 }
@@ -2888,6 +3054,156 @@ struct BoneEulerPose {
   float rx, ry, rz;
 };
 
+struct Anp3BonePose {
+  int32_t boneTag;
+  float qx, qy, qz, qw;
+};
+
+struct IfpPoseSpec {
+  const char *ifpName;
+  const char *animName;
+  float frameFrac;
+};
+
+static const IfpPoseSpec *GetIfpPoseSpec(PedPoseKind pose) {
+  static const IfpPoseSpec kCjCrossed = {"cop_ambient.ifp", "Coplook_loop", 0.0f};
+  static const IfpPoseSpec kCesarIdle = {"dealer.ifp", "DEALER_IDLE", 0.5f};
+  static const IfpPoseSpec kSweetIdle = {"muscular.ifp", "MuscleIdle", 0.5f};
+  static const IfpPoseSpec kKendlIdle = {"bar.ifp", "Barcustom_loop", 0.0f};
+  static const IfpPoseSpec kWoozieIdle = {"wuzi.ifp", "Wuzi_stand_loop", 0.5f};
+  static const IfpPoseSpec kTruthIdle = {"gangs.ifp", "DEALER_IDLE", 0.0f};
+  switch (pose) {
+    case kPoseCjCrossed:
+      return &kCjCrossed;
+    case kPoseRelaxedHip:
+      return &kCesarIdle;
+    case kPoseRelaxedStand:
+      return &kSweetIdle;
+    case kPoseRelaxedHipL:
+      return &kKendlIdle;
+    case kPoseRelaxedCalm:
+      return &kWoozieIdle;
+    case kPoseRelaxedTruth:
+      return &kTruthIdle;
+    default:
+      return NULL;
+  }
+}
+
+static bool IsStandardPedBoneTag(int32_t tag) {
+  switch (tag) {
+    case kBonePelvis:
+    case kBoneSpine:
+    case kBoneSpine1:
+    case kBoneNeck:
+    case kBoneHead:
+    case kBoneRClavicle:
+    case kBoneRUpperArm:
+    case kBoneRForeArm:
+    case kBoneRHand:
+    case 25:
+    case 26:
+    case kBoneLClavicle:
+    case kBoneLUpperArm:
+    case kBoneLForeArm:
+    case kBoneLHand:
+    case 35:
+    case 36:
+    case kBoneLThigh:
+    case kBoneLCalf:
+    case kBoneLFoot:
+    case 44:
+    case kBoneRThigh:
+    case kBoneRCalf:
+    case kBoneRFoot:
+    case 54:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Parse one pose frame from an ANP3 IFP archive buffer without conjugation.
+static bool LoadAnp3PoseFromBuffer(const uint8_t *data,
+                                   size_t size,
+                                   const char *animName,
+                                   float frameFrac,
+                                   std::vector<Anp3BonePose> *outPose) {
+  outPose->clear();
+  if (!data || size < 36u || !animName || animName[0] == '\0') return false;
+  if (memcmp(data, "ANP3", 4) != 0) return false;
+  int32_t numAnims = ReadI32LE(data + 32u);
+  if (numAnims <= 0 || numAnims > 4096) return false;
+
+  size_t pos = 36u;
+  for (int32_t ai = 0; ai < numAnims; ++ai) {
+    if (size - pos < 36u) return false;
+    std::string curName = ReadFixedString(data + pos, 24u);
+    int32_t numNodes = ReadI32LE(data + pos + 24u);
+    pos += 36u;
+    if (numNodes < 0 || numNodes > 256) return false;
+    bool matched = EqualsNoCase(curName, animName);
+    if (matched) outPose->clear();
+
+    for (int32_t ni = 0; ni < numNodes; ++ni) {
+      if (size - pos < 36u) {
+        if (matched) outPose->clear();
+        return false;
+      }
+      int32_t keyType = ReadI32LE(data + pos + 24u);
+      int32_t numKeys = ReadI32LE(data + pos + 28u);
+      int32_t boneTag = ReadI32LE(data + pos + 32u);
+      pos += 36u;
+      size_t keyBytes = 0u;
+      if (keyType == 1) {
+        keyBytes = 20u;
+      } else if (keyType == 2) {
+        keyBytes = 32u;
+      } else if (keyType == 3) {
+        keyBytes = 10u;
+      } else if (keyType == 4) {
+        keyBytes = 16u;
+      } else {
+        if (matched) outPose->clear();
+        return false;
+      }
+      if (numKeys < 0 || numKeys > 65536) {
+        if (matched) outPose->clear();
+        return false;
+      }
+      uint64_t seqBytes = static_cast<uint64_t>(numKeys) * keyBytes;
+      if (seqBytes > static_cast<uint64_t>(size - pos)) {
+        if (matched) outPose->clear();
+        return false;
+      }
+      if (matched && numKeys > 0 && IsStandardPedBoneTag(boneTag)) {
+        float t = ClampF(frameFrac, 0.0f, 1.0f);
+        int32_t keyIdx =
+            static_cast<int32_t>(floorf(t * static_cast<float>(numKeys - 1) + 0.5f));
+        if (keyIdx >= numKeys) keyIdx = numKeys - 1;
+        const uint8_t *kp = data + pos + static_cast<size_t>(keyIdx) * keyBytes;
+        Anp3BonePose bp;
+        bp.boneTag = boneTag;
+        if (keyType == 1 || keyType == 2) {
+          bp.qx = ReadF32LE(kp + 0u);
+          bp.qy = ReadF32LE(kp + 4u);
+          bp.qz = ReadF32LE(kp + 8u);
+          bp.qw = ReadF32LE(kp + 12u);
+        } else {
+          bp.qx = static_cast<float>(ReadI16LE(kp + 0u)) / 4096.0f;
+          bp.qy = static_cast<float>(ReadI16LE(kp + 2u)) / 4096.0f;
+          bp.qz = static_cast<float>(ReadI16LE(kp + 4u)) / 4096.0f;
+          bp.qw = static_cast<float>(ReadI16LE(kp + 6u)) / 4096.0f;
+        }
+        outPose->push_back(bp);
+      }
+      pos += static_cast<size_t>(seqBytes);
+    }
+    if (matched) return !outPose->empty();
+  }
+  return false;
+}
+
 static void GetPedPoseTable(PedPoseKind pose,
                             const BoneEulerPose **outTable,
                             size_t *outCount,
@@ -3065,11 +3381,13 @@ static void GetPedPoseTable(PedPoseKind pose,
   }
 }
 
-static void ComputePosedPedFrames(const DffClump &clump,
-                                  PedPoseKind pose,
-                                  std::vector<Mat4> *posedWorld,
-                                  Mat4 *outRHandWorld,
-                                  bool *outFoundRHand) {
+static void ComputePosedPedFrames(
+    const DffClump &clump,
+    PedPoseKind pose,
+    const std::vector<Anp3BonePose> *ifpPose,
+    std::vector<Mat4> *posedWorld,
+    Mat4 *outRHandWorld,
+    bool *outFoundRHand) {
   std::vector<DffFrame> posedFrames = clump.frames;
   const BoneEulerPose *table = NULL;
   size_t tableCount = 0;
@@ -3087,19 +3405,40 @@ static void ComputePosedPedFrames(const DffClump &clump,
     }
   }
 
-  for (size_t i = 0; i < posedFrames.size(); ++i) {
-    int32_t tag = posedFrames[i].hanimNodeId;
-    if (tag < 0) continue;
-    for (size_t ti = 0; ti < tableCount; ++ti) {
-      if (table[ti].boneTag == tag) {
-        Mat4 rot = Mat4EulerXYZ(table[ti].rx, table[ti].ry, table[ti].rz);
-        Mat4 orig = posedFrames[i].localMat;
-        Mat4 comb = Mat4Mul(rot, orig);
-        comb.p[0] = orig.p[0];
-        comb.p[1] = orig.p[1];
-        comb.p[2] = orig.p[2];
-        posedFrames[i].localMat = comb;
-        break;
+  if (ifpPose && !ifpPose->empty()) {
+    // ANP3 quaternions replace each matched bone's local rotation while keeping bind offsets.
+    pelvisDropZ = 0.0f;
+    for (size_t i = 0; i < posedFrames.size(); ++i) {
+      int32_t tag = posedFrames[i].hanimNodeId;
+      if (tag <= 0) continue;
+      for (size_t pi = 0; pi < ifpPose->size(); ++pi) {
+        if ((*ifpPose)[pi].boneTag == tag) {
+          const Anp3BonePose &bp = (*ifpPose)[pi];
+          Mat4 orig = posedFrames[i].localMat;
+          Mat4 qmat = Mat4FromQuat(bp.qx, bp.qy, bp.qz, bp.qw);
+          qmat.p[0] = orig.p[0];
+          qmat.p[1] = orig.p[1];
+          qmat.p[2] = orig.p[2];
+          posedFrames[i].localMat = qmat;
+          break;
+        }
+      }
+    }
+  } else {
+    for (size_t i = 0; i < posedFrames.size(); ++i) {
+      int32_t tag = posedFrames[i].hanimNodeId;
+      if (tag < 0) continue;
+      for (size_t ti = 0; ti < tableCount; ++ti) {
+        if (table[ti].boneTag == tag) {
+          Mat4 rot = Mat4EulerXYZ(table[ti].rx, table[ti].ry, table[ti].rz);
+          Mat4 orig = posedFrames[i].localMat;
+          Mat4 comb = Mat4Mul(rot, orig);
+          comb.p[0] = orig.p[0];
+          comb.p[1] = orig.p[1];
+          comb.p[2] = orig.p[2];
+          posedFrames[i].localMat = comb;
+          break;
+        }
       }
     }
   }
@@ -3370,6 +3709,18 @@ class DioramaBuilder {
     if (ResolvePathInsensitive(gameRoot_, imgParts, 2, &imgPath)) {
       if (img_.Open(imgPath)) {
         img_.IndexRequested(imgEntries);
+        LoadBackCrewIfpPoses();
+      }
+    }
+
+    const char *cutParts[2] = {"models", "cutscene.img"};
+    std::string cutPath;
+    if (ResolvePathInsensitive(gameRoot_, cutParts, 2, &cutPath)) {
+      if (cutsceneImg_.Open(cutPath)) {
+        std::vector<std::string> wantCut;
+        wantCut.push_back("cskendl.dff");
+        wantCut.push_back("cskendl.txd");
+        cutsceneImg_.IndexRequested(wantCut);
       }
     }
 
@@ -3400,11 +3751,8 @@ class DioramaBuilder {
       vehicleTxd_.OpenFile(vehTxdPath);
     }
 
-    const char *loadA[3] = {"models", "txd", "LOADSCS.txd"};
-    const char *loadB[3] = {"models", "txd", "LOADSUK.txd"};
     std::string loadPath;
-    if (ResolvePathInsensitive(gameRoot_, loadA, 3, &loadPath) ||
-        ResolvePathInsensitive(gameRoot_, loadB, 3, &loadPath)) {
+    if (ResolveLoadsTxdPath(gameRoot_, &loadPath)) {
       loadscsTxd_.OpenFile(loadPath);
     }
 
@@ -3902,13 +4250,19 @@ class DioramaBuilder {
                              PedPoseKind pose,
                              const Placement3D &placement,
                              bool emitMuzzleFlash = false,
-                             float tracerLength = 3.2f) {
+                             float tracerLength = 3.2f,
+                             ImgArchive *preferredImg = NULL) {
     for (size_t ci = 0; ci < pedCount; ++ci) {
       std::string base = ToLowerAscii(pedCandidates[ci]);
+      ImgArchive *srcImg =
+          (preferredImg && preferredImg->IsOpen() &&
+           preferredImg->HasEntry(base + ".dff"))
+              ? preferredImg
+              : &img_;
       std::vector<uint8_t> dffBytes;
       bool oversized = false;
-      if (!img_.ReadEntry(base + ".dff", &dffBytes, kMaxImgEntryBytes,
-                          &oversized)) {
+      if (!srcImg->ReadEntry(base + ".dff", &dffBytes, kMaxImgEntryBytes,
+                             &oversized)) {
         if (oversized) scene_->skippedModModels++;
         continue;
       }
@@ -3924,16 +4278,16 @@ class DioramaBuilder {
       std::vector<uint8_t> txdBytes;
       TxdReader pedTxd;
       bool txdOver = false;
-      if (img_.ReadEntry(base + ".txd", &txdBytes, kMaxImgEntryBytes,
-                         &txdOver)) {
+      if (srcImg->ReadEntry(base + ".txd", &txdBytes, kMaxImgEntryBytes,
+                            &txdOver)) {
         pedTxd.OpenMemory(txdBytes.data(), txdBytes.size());
       }
 
       std::vector<Mat4> posedWorld;
       Mat4 rHandWorld = Mat4Identity();
       bool foundRHand = false;
-      ComputePosedPedFrames(clump, pose, &posedWorld, &rHandWorld,
-                            &foundRHand);
+      ComputePosedPedFrames(clump, pose, FindIfpPose(pose), &posedWorld,
+                            &rHandWorld, &foundRHand);
 
       // Map RpSkin bone slots to FrameList indices via RpHAnim node IDs.
       std::vector<int32_t> boneToFrame(clump.hanimNodes.size(), -1);
@@ -4177,7 +4531,8 @@ class DioramaBuilder {
     std::vector<Mat4> posedWorld;
     Mat4 rHandWorld = Mat4Identity();
     bool foundRHand = false;
-    ComputePosedPedFrames(skelClump, pose, &posedWorld, &rHandWorld, &foundRHand);
+    ComputePosedPedFrames(skelClump, pose, FindIfpPose(pose), &posedWorld,
+                          &rHandWorld, &foundRHand);
 
     struct CjPartSpec {
       const char *dffName;
@@ -4380,16 +4735,26 @@ class DioramaBuilder {
     static const char *const kWoozie[] = {"wuzimu"};
     static const char *const kTruth[] = {"truth"};
 
-    // Flank CJ symmetrically with Cesar and Sweet, plus Kendl, Woozie, and The Truth.
-    Placement3D cesarPl = {2.35f, groundY, -2.95f, -8.0f, 3.04f};
+    // Flank CJ symmetrically with Cesar and Sweet, plus cutscene Kendl, Woozie, and The Truth.
+    Placement3D cesarPl = {2.35f, groundY, -2.95f, 6.0f, 3.04f};
     any |= AddPosedPedWithWeapon(kCesar, 1, NULL, 0, kPoseRelaxedHip, cesarPl, false, 0.0f);
-    Placement3D sweetPl = {-3.45f, groundY, -2.95f, 8.0f, 3.08f};
+    Placement3D sweetPl = {-3.45f, groundY, -2.95f, -6.0f, 3.08f};
     any |= AddPosedPedWithWeapon(kSweet, 1, NULL, 0, kPoseRelaxedStand, sweetPl, false, 0.0f);
-    Placement3D kendlPl = {5.15f, groundY, -2.20f, -14.0f, 2.98f};
-    any |= AddPosedPedWithWeapon(kKendl, 1, NULL, 0, kPoseRelaxedHipL, kendlPl, false, 0.0f);
-    Placement3D wooziePl = {-6.55f, groundY, -2.20f, 14.0f, 3.04f};
+    static const char *const kCsKendl[] = {"cskendl"};
+    Placement3D kendlPl = {5.15f, groundY, -2.20f, 10.0f, 2.98f};
+    bool addedKendl = false;
+    if (cutsceneImg_.IsOpen() && cutsceneImg_.HasEntry("cskendl.dff")) {
+      addedKendl = AddPosedPedWithWeapon(kCsKendl, 1, NULL, 0, kPoseRelaxedHipL,
+                                         kendlPl, false, 0.0f, &cutsceneImg_);
+    }
+    if (!addedKendl) {
+      addedKendl = AddPosedPedWithWeapon(kKendl, 1, NULL, 0, kPoseRelaxedHipL,
+                                         kendlPl, false, 0.0f);
+    }
+    any |= addedKendl;
+    Placement3D wooziePl = {-6.55f, groundY, -2.20f, -12.0f, 3.04f};
     any |= AddPosedPedWithWeapon(kWoozie, 1, NULL, 0, kPoseRelaxedCalm, wooziePl, false, 0.0f);
-    Placement3D truthPl = {7.85f, groundY, -1.65f, -18.0f, 3.02f};
+    Placement3D truthPl = {7.85f, groundY, -1.65f, 14.0f, 3.02f};
     any |= AddPosedPedWithWeapon(kTruth, 1, NULL, 0, kPoseRelaxedTruth, truthPl, false, 0.0f);
 
     if (any) {
@@ -4709,7 +5074,7 @@ class DioramaBuilder {
       return 32u;
     }
     if (lower == "vehiclegeneric256" || StartsWithNoCase(lower, "remap") ||
-        lower == modelTag) {
+        lower == modelTag || (modelTag == "cskendl" && lower == "kendl")) {
       return 128u;
     }
     if (lower == "vehiclelights128" || lower == "vehiclepoldecals128" ||
@@ -5106,10 +5471,46 @@ class DioramaBuilder {
     m->bboxSize[2] = maxZ - minZ;
   }
 
+  void LoadBackCrewIfpPoses() {
+    static const PedPoseKind kCrewPoses[] = {
+        kPoseCjCrossed,  kPoseRelaxedHip,  kPoseRelaxedStand,
+        kPoseRelaxedHipL, kPoseRelaxedCalm, kPoseRelaxedTruth};
+    std::map<std::string, std::vector<uint8_t> > ifpCache;
+    for (size_t i = 0; i < sizeof(kCrewPoses) / sizeof(kCrewPoses[0]); ++i) {
+      PedPoseKind pk = kCrewPoses[i];
+      const IfpPoseSpec *spec = GetIfpPoseSpec(pk);
+      if (!spec) continue;
+      std::string ifpKey = ToLowerAscii(spec->ifpName);
+      if (ifpCache.find(ifpKey) == ifpCache.end()) {
+        std::vector<uint8_t> raw;
+        bool over = false;
+        if (img_.ReadEntry(ifpKey, &raw, kMaxImgEntryBytes, &over)) {
+          ifpCache[ifpKey].swap(raw);
+        } else {
+          ifpCache[ifpKey].clear();
+        }
+      }
+      const std::vector<uint8_t> &buf = ifpCache[ifpKey];
+      if (buf.empty()) continue;
+      std::vector<Anp3BonePose> poseData;
+      if (LoadAnp3PoseFromBuffer(buf.data(), buf.size(), spec->animName,
+                                 spec->frameFrac, &poseData)) {
+        ifpPoses_[pk].swap(poseData);
+      }
+    }
+  }
+
+  const std::vector<Anp3BonePose> *FindIfpPose(PedPoseKind pose) const {
+    std::map<PedPoseKind, std::vector<Anp3BonePose> >::const_iterator it =
+        ifpPoses_.find(pose);
+    return (it != ifpPoses_.end() && !it->second.empty()) ? &it->second : NULL;
+  }
+
   const char *gameRoot_;
   PortBannerExtractedScene *scene_;
   CarcolsPalette carcols_;
   ImgArchive img_;
+  ImgArchive cutsceneImg_;
   ImgArchive playerImg_;
   TxdReader vehicleTxd_;
   TxdReader loadscsTxd_;
@@ -5118,6 +5519,7 @@ class DioramaBuilder {
   uint32_t runningVerts_ = 0;
   std::map<std::string, int32_t> texCache_;
   std::map<MatBucketKey, size_t> meshMap_;
+  std::map<PedPoseKind, std::vector<Anp3BonePose> > ifpPoses_;
   std::vector<std::vector<Vec3> > meshNormals_;
   std::vector<bool> meshReceiveLights_;
   std::vector<ScenePointLight> pointLights_;
@@ -5130,6 +5532,20 @@ static void AppendModelNames(std::vector<std::string> *list,
     std::string b = ToLowerAscii(names[i]);
     list->push_back(b + ".dff");
     list->push_back(b + ".txd");
+  }
+}
+
+static void AppendBackCrewIfpNames(std::vector<std::string> *list) {
+  static const PedPoseKind kCrewPoses[] = {
+      kPoseCjCrossed,  kPoseRelaxedHip,  kPoseRelaxedStand,
+      kPoseRelaxedHipL, kPoseRelaxedCalm, kPoseRelaxedTruth};
+  for (size_t i = 0; i < sizeof(kCrewPoses) / sizeof(kCrewPoses[0]); ++i) {
+    const IfpPoseSpec *spec = GetIfpPoseSpec(kCrewPoses[i]);
+    if (!spec) continue;
+    std::string name = ToLowerAscii(spec->ifpName);
+    if (std::find(list->begin(), list->end(), name) == list->end()) {
+      list->push_back(name);
+    }
   }
 }
 
@@ -5263,6 +5679,7 @@ PortBannerExtractStatus PortBannerExtractScene(
   static const char *const kBackCrewPeds[] = {"cesar", "sweet", "kendl", "wuzimu", "truth"};
 
   AppendModelNames(&wantedImg, kBackCrewPeds, 5);
+  AppendBackCrewIfpNames(&wantedImg);
 
   switch (preset) {
     case PORT_BANNER_PRESET_GROVE_DRIVEBY:
@@ -5421,11 +5838,8 @@ PortBannerExtractStatus PortBannerExtractIcon(
     return PORT_BANNER_EXTRACT_MISSING_DATA;
   }
 
-  const char *loadA[3] = {"models", "txd", "LOADSCS.txd"};
-  const char *loadB[3] = {"models", "txd", "LOADSUK.txd"};
   std::string path;
-  if (!ResolvePathInsensitive(gameRoot, loadA, 3, &path) &&
-      !ResolvePathInsensitive(gameRoot, loadB, 3, &path)) {
+  if (!ResolveLoadsTxdPath(gameRoot, &path)) {
     return PORT_BANNER_EXTRACT_MISSING_DATA;
   }
 
@@ -5529,10 +5943,13 @@ PortBannerExtractStatus PortBannerExtractJingle(
   if (!ResolvePathInsensitive(gameRoot, pcParts, 3, &sfxPath)) {
     std::string ps2Name1 = packName + "01.PAK";
     std::string ps2Name2 = packName + "02.PAK";
+    std::string ps2Name3 = packName + ".PAK";
     const char *ps2Parts1[3] = {"audio", "SFX", ps2Name1.c_str()};
     const char *ps2Parts2[3] = {"audio", "SFX", ps2Name2.c_str()};
+    const char *ps2Parts3[3] = {"audio", "SFX", ps2Name3.c_str()};
     if (ResolvePathInsensitive(gameRoot, ps2Parts1, 3, &sfxPath) ||
-        ResolvePathInsensitive(gameRoot, ps2Parts2, 3, &sfxPath)) {
+        ResolvePathInsensitive(gameRoot, ps2Parts2, 3, &sfxPath) ||
+        ResolvePathInsensitive(gameRoot, ps2Parts3, 3, &sfxPath)) {
       isPs2Vag = true;
     } else {
       return PORT_BANNER_EXTRACT_MISSING_DATA;
