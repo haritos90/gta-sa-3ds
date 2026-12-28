@@ -141,14 +141,19 @@ void OnRefillSlotMoved(void *raster, int32_t slot, void *)
     PortRenderSetRasterRefillSlot((RwRaster *)raster, slot);
 }
 
+void OnRefillGiveUp(void *raster, void *)
+{
+    PortRenderSetRasterRefillSlot((RwRaster *)raster, -1);
+}
+
 void CloseEpisode()
 {
     if (!episodeActive)
         return;
-    char detail[160];
-    snprintf(detail, sizeof(detail), "done refilled=%u bytes=%lu substitutedNow=%u dropped=%u unrefillable=%u",
+    char detail[176];
+    snprintf(detail, sizeof(detail), "done refilled=%u bytes=%lu substitutedNow=%u dropped=%u unrefillable=%u gaveUp=%u",
              episodeRefilled, (unsigned long)episodeBytes, (unsigned)PortRenderSubstitutedNow(),
-             (unsigned)refillQueue.droppedFull, (unsigned)refillQueue.unrefillable);
+             (unsigned)refillQueue.droppedFull, (unsigned)refillQueue.unrefillable, (unsigned)refillQueue.gaveUp);
     PortDiagEvent("texture refill", detail);
     episodeActive = false;
 }
@@ -731,13 +736,14 @@ void PortTexCacheReport(const char *stage, bool periodic)
     snprintf(prefix, sizeof(prefix), "%s ", stage);
     LogTotals(prefix, periodic);
     if (!periodic && strcmp(stage, "shutdown") == 0 &&
-        (totalRefilled || refillQueue.count || refillQueue.droppedFull || refillQueue.unrefillable)) {
-        char detail[160];
+        (totalRefilled || refillQueue.count || refillQueue.droppedFull || refillQueue.unrefillable ||
+         refillQueue.gaveUp)) {
+        char detail[176];
         snprintf(detail, sizeof(detail),
-                 "totals refilled=%u bytes=%lu queued=%u substitutedNow=%u dropped=%u unrefillable=%u",
+                 "totals refilled=%u bytes=%lu queued=%u substitutedNow=%u dropped=%u unrefillable=%u gaveUp=%u",
                  totalRefilled, (unsigned long)totalRefilledBytes, (unsigned)refillQueue.count,
                  (unsigned)PortRenderSubstitutedNow(), (unsigned)refillQueue.droppedFull,
-                 (unsigned)refillQueue.unrefillable);
+                 (unsigned)refillQueue.unrefillable, (unsigned)refillQueue.gaveUp);
         PortDiagEvent("texture refill", detail);
     }
 }
@@ -805,6 +811,10 @@ size_t PortTexCacheRefillPoolTarget()
 {
     if (refillQueue.count == 0 || batchState != PORT_TEXREFILL_IDLE)
         return 0;
+#ifdef GTASA_3DS_TEST_HARNESS
+    if (PortMemoryTestPoolHeld())
+        return 0;
+#endif
     if (PortRenderRefusingEtc())
         return 0;
     uint64_t nowUs = NowUs();
@@ -831,7 +841,10 @@ void PortTexCacheRefillStep(uint32_t deadlineUs)
         if (status == CDSTREAM_STATUS_READING || status == CDSTREAM_STATUS_QUEUED)
             return;
         if (status != 0) {
+            PortTexRefillNoteBatchFailed(refillQueue, refillBatch, 0, 0, OnRefillSlotMoved, OnRefillGiveUp, NULL);
             AbortBatch(true);
+            if (refillQueue.count == 0 && episodeActive)
+                CloseEpisode();
             return;
         }
         batchState = PORT_TEXREFILL_APPLYING;
@@ -855,14 +868,20 @@ void PortTexCacheRefillStep(uint32_t deadlineUs)
             }
             size_t offset = 0;
             if (!stagingBuf || !PortTexRefillItemOffset(refillBatch, item, &offset)) {
+                refillQueue.NoteAttemptFailed((uint32_t)queueSlot, OnRefillSlotMoved, OnRefillGiveUp, NULL);
                 AbortBatch(true);
+                if (refillQueue.count == 0 && episodeActive)
+                    CloseEpisode();
                 return;
             }
             bool alpha = (item.flags & PORT_TEXREFILL_FLAG_ALPHA) != 0;
             bool etc1a4 = (item.flags & PORT_TEXREFILL_FLAG_ETC1A4) != 0;
             if (!Port3dsRefillEtcRaster((RwRaster *)item.raster, item.width, item.height, item.levels, alpha, etc1a4,
                                         stagingBuf + offset, item.bytes)) {
+                refillQueue.NoteAttemptFailed((uint32_t)queueSlot, OnRefillSlotMoved, OnRefillGiveUp, NULL);
                 AbortBatch(true);
+                if (refillQueue.count == 0 && episodeActive)
+                    CloseEpisode();
                 return;
             }
             refillQueue.RemoveSlot((uint32_t)queueSlot, OnRefillSlotMoved, NULL);
@@ -908,7 +927,11 @@ void PortTexCacheRefillStep(uint32_t deadlineUs)
     if (!PortTexRefillLinearReady(refillBatch, PortMemoryLinearCanAlloc, PortRenderReleaseDeferred, &shortfallBytes)) {
         if (shortfallBytes)
             PortMemoryLinearShortfall(shortfallBytes);
+        PortTexRefillNoteBatchFailed(refillQueue, refillBatch, 0, shortfallBytes, OnRefillSlotMoved, OnRefillGiveUp,
+                                     NULL);
         PortTexCacheNotePressure();
+        if (refillQueue.count == 0 && episodeActive)
+            CloseEpisode();
         return;
     }
     if (reusableStagingBuf && PortTexRefillFitsReusableStaging(refillBatch, reusableStagingCap)) {
@@ -916,7 +939,10 @@ void PortTexCacheRefillStep(uint32_t deadlineUs)
     } else {
         stagingBuf = (uint8_t *)malloc(refillBatch.readBytes);
         if (!stagingBuf) {
+            PortTexRefillNoteBatchFailed(refillQueue, refillBatch, 0, 0, OnRefillSlotMoved, OnRefillGiveUp, NULL);
             PortTexCacheNotePressure();
+            if (refillQueue.count == 0 && episodeActive)
+                CloseEpisode();
             return;
         }
     }
@@ -931,7 +957,10 @@ void PortTexCacheRefillStep(uint32_t deadlineUs)
     }
     if (!CdStreamRead(REFILL_CHANNEL, stagingBuf, refillBatch.startCdPosn, refillBatch.sectorCount)) {
         ReleaseActiveStaging();
+        PortTexRefillNoteBatchFailed(refillQueue, refillBatch, 0, 0, OnRefillSlotMoved, OnRefillGiveUp, NULL);
         PortTexCacheNotePressure();
+        if (refillQueue.count == 0 && episodeActive)
+            CloseEpisode();
         return;
     }
     batchState = PORT_TEXREFILL_READING;
@@ -1050,29 +1079,44 @@ int PortTexCacheReadTexture(RwStream *stream, unsigned int length, const void *h
         if (levels > 1)
             levels -= leftOut;
     }
+    unsigned storedLevels = native.levels - leftOut;
     uint32_t used = TexCache::ChainBytes(TexCache::Level0Bytes(native.gpuFormat, native.width, native.height), levels);
-    uint32_t rest = length - TexCache::NATIVE_HEADER_BYTES - used;
+    uint32_t totalPayload = length - TexCache::NATIVE_HEADER_BYTES;
+    uint32_t rest = totalPayload;
     void *storage = NULL;
     size_t storageBytes = 0;
-    RwRaster *raster = Port3dsCreateEtcRaster(native.name, native.width, native.height, (int)levels,
+    uint32_t skipBytes = 0;
+    uint8_t drop = 0;
+    RwRaster *raster = Port3dsCreateEtcRaster(native.name, native.width, native.height, (int)storedLevels, (int)levels,
                                               (native.flags & TexCache::NATIVE_DECLARED_ALPHA) != 0, storedAlpha,
-                                              &storage, &storageBytes);
+                                              &storage, &storageBytes, &skipBytes, &drop);
     if (!raster)
         return FailTexture(native.name, "raster creation failed");
+    bool degraded = !storage || drop > 0u;
     if (storage) {
+        if (skipBytes > totalPayload || storageBytes > totalPayload - skipBytes) {
+            RwRasterDestroy(raster);
+            return FailTexture(native.name, "payload range failed");
+        }
+        if (skipBytes && !RwStreamSkip(stream, skipBytes)) {
+            RwRasterDestroy(raster);
+            return FailTexture(native.name, "payload skip failed");
+        }
         unsigned long long start = PortCountersNow();
-        if (storageBytes != used || RwStreamRead(stream, storage, used) != used) {
+        if (RwStreamRead(stream, storage, (RwUInt32)storageBytes) != storageBytes) {
             RwRasterDestroy(raster);
             return FailTexture(native.name, "payload read failed");
         }
         PortCountersAdd(PORT_COST_TEXTURE, start);
         Port3dsEtcRasterLoaded(raster);
         cacheTextures++;
-        cacheBytes += used;
+        cacheBytes += storageBytes;
+        if (drop > 0u)
+            cacheDegraded++;
+        rest = totalPayload - skipBytes - (uint32_t)storageBytes;
     } else {
-        // Degraded: the renderer counted it
+        // Degraded to white: the renderer counted it.
         cacheDegraded++;
-        rest += used;
     }
     if (rest && !RwStreamSkip(stream, rest)) {
         RwRasterDestroy(raster);
@@ -1084,7 +1128,7 @@ int PortTexCacheReadTexture(RwStream *stream, unsigned int length, const void *h
         RwRasterDestroy(raster);
         return FailTexture(native.name, "texture creation failed");
     }
-    if (!storage) {
+    if (degraded) {
         uint32_t entryCdPosn = 0;
         uint16_t entrySkip = 0;
         if (fromActiveImg && payloadOffset <= streamSize && used <= streamSize - payloadOffset &&

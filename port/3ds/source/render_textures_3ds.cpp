@@ -20,6 +20,7 @@
 #include "suspend_3ds.h"
 #include "texcache.h"
 #include "texcache_reader_3ds.h"
+#include "texrefill_3ds.h"
 #include "vfx_settings_3ds.h"
 
 using namespace Render3ds;
@@ -47,8 +48,16 @@ u64 refuseEtcUntilTick;
 uint32_t refuseEtcWarpMs;
 #endif
 
-// Temporarily overrides texture format during cached ETC1/ETC1A4 raster creation
-int pendingEtcFormat = -1;
+// Carries cached ETC1/ETC1A4 mip fallback parameters and result across RwRasterCreate.
+struct PendingEtcRequest {
+    bool active;
+    GPU_TEXCOLOR gpuFormat;
+    uint8_t storedLevels;
+    uint8_t desiredLevels;
+    bool selected;
+    PortTexMipSpec spec;
+};
+PendingEtcRequest pendingEtc;
 // Temporarily selects lossless GPU_A8 storage for monochrome font atlases.
 bool pendingAlphaOnly = false;
 // Re-entrant nesting depth forcing RGBA8 format for new textures
@@ -684,6 +693,54 @@ bool TexturePoolFits(size_t bytes)
     return poolOk && linearOk;
 }
 
+// Check real linear spare without texture-pool caps for bounded small-mip fallbacks.
+bool TextureLinearSpareFits(size_t bytes)
+{
+    size_t spare = PortMemoryLinearSpare();
+    size_t liveLinear = linearSpaceFree();
+    if (liveLinear >= spare && bytes <= liveLinear - spare)
+        return true;
+    if (PortMemoryLinearRoom() < bytes)
+        return false;
+    if (frameActive)
+        return false;
+    if (!ReleaseDeferred())
+        return false;
+    liveLinear = linearSpaceFree();
+    return liveLinear >= spare && bytes <= liveLinear - spare;
+}
+
+struct EtcMipAllocContext {
+    GPU_TEXCOLOR gpuFormat;
+    C3D_Tex tex;
+    bool linearFailed;
+};
+
+bool TryAllocEtcMip(const PortTexMipSpec &spec, bool allowOverBudget, void *user)
+{
+    EtcMipAllocContext *ctx = (EtcMipAllocContext *)user;
+    bool fits = allowOverBudget ? TextureLinearSpareFits(spec.bytes) : TexturePoolFits(spec.bytes);
+    if (!fits)
+        return false;
+    C3D_TexInitParams params = {(u16)spec.width, (u16)spec.height, (u8)(spec.levels - 1u), ctx->gpuFormat, GPU_TEX_2D,
+                                false};
+    bool created = C3D_TexInitWithParams(&ctx->tex, NULL, params);
+    // Retry allocation between frames after flushing deferred frees to relieve linear fragmentation.
+    if (!created && !frameActive && ReleaseDeferred())
+        created = C3D_TexInitWithParams(&ctx->tex, NULL, params);
+    if (!created) {
+        ctx->linearFailed = true;
+        return false;
+    }
+    if (!ctx->tex.data || C3D_TexCalcTotalSize(ctx->tex.size, ctx->tex.maxLevel) != spec.bytes) {
+        C3D_TexDelete(&ctx->tex);
+        memset(&ctx->tex, 0, sizeof(ctx->tex));
+        ctx->linearFailed = true;
+        return false;
+    }
+    return true;
+}
+
 struct NativeTextureHeader {
     RwUInt32 id;
     RwUInt32 filterAndAddress;
@@ -731,7 +788,7 @@ void NoteDictionaryTexture(const NativeTextureHeader &header, const RasterData *
         RwTexDictionaryForAllTextures(dictionary, AnyTextureCB, &filled);
     if (!filled)
         degradedLogged = false;
-    if (data->allocated || degradedLogged)
+    if ((data->allocated && !data->substituted) || degradedLogged)
         return;
     degradedLogged = true;
     PortMemoryUsage usage;
@@ -973,6 +1030,7 @@ u32 fogRampPhysAddress;
 unsigned releaseWaits;
 unsigned textureLinearFails;
 uint32_t substitutedNow;
+size_t mipFallbackBytes;
 size_t largestTexture;
 // Overrides mip count and suppresses degradation while testing smaller mip fallbacks
 RwUInt32 pendingDecodedLevels = 0;
@@ -1301,7 +1359,12 @@ void ReleaseRaster(RasterData &data)
             ReleaseVramTextureStorage(data.texture.data, data.gpuBytes);
         else
             ReleaseTextureStorage(data.texture.data, data.gpuBytes);
+        if (data.mipFallbackReserve) {
+            mipFallbackBytes = mipFallbackBytes >= data.gpuBytes ? mipFallbackBytes - data.gpuBytes : 0;
+            data.mipFallbackReserve = false;
+        }
         data.allocated = false;
+        data.levelsDropped = false;
         data.alphaOnly = false;
         data.nearestOnly = false;
         data.vram = false;
@@ -1436,12 +1499,80 @@ bool CreateGpuTexture(RwRaster *raster, RasterData *data, RwUInt32 levels, bool 
         maxLevel = 0;
     if (levels > 0 && (int)(levels - 1) < maxLevel)
         maxLevel = (int)levels - 1;
+    if (pendingEtc.active) {
+        GPU_TEXCOLOR gpuFormat = pendingEtc.gpuFormat;
+        bool etc1a4 = gpuFormat == GPU_ETC1A4;
+        uint8_t maxStored = (uint8_t)(C3D_TexCalcMaxLevel(width, height) + 1);
+        uint8_t storedLevels = pendingEtc.storedLevels;
+        if (storedLevels == 0u || storedLevels > maxStored)
+            storedLevels = maxStored;
+        uint8_t desiredLevels = pendingEtc.desiredLevels;
+        if (desiredLevels == 0u || desiredLevels > storedLevels)
+            desiredLevels = storedLevels;
+        int fullMaxLevel = (int)desiredLevels - 1;
+        size_t fullLevel0 = PortTexEtcLevel0Bytes(width, height, etc1a4);
+        size_t fullBytes = C3D_TexCalcTotalSize(fullLevel0, fullMaxLevel);
+        bool refusingEtc = PortRenderRefusingEtc();
+        EtcMipAllocContext ctx;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.gpuFormat = gpuFormat;
+        PortTexMipSpec spec;
+        memset(&spec, 0, sizeof(spec));
+        if (PortTexSelectCachedMip((uint16_t)width, (uint16_t)height, storedLevels, desiredLevels, etc1a4, refusingEtc,
+                                   mipFallbackBytes, GTASA_3DS_TEX_FALLBACK_RESERVE, TryAllocEtcMip, &ctx, &spec)) {
+            data->texture = ctx.tex;
+            data->allocated = true;
+            data->alpha = alpha;
+            data->particleCropTrack = PortParticleCropScopeActive();
+            data->levels = (RwUInt32)spec.levels;
+            data->gpuBytes = spec.bytes;
+            if (spec.bytes > largestTexture)
+                largestTexture = spec.bytes;
+            gpuTextureBytes += spec.bytes;
+            PortMemoryTextureAlloc(spec.bytes, false);
+            C3D_TexSetWrap(&data->texture, GPU_REPEAT, GPU_REPEAT);
+            C3D_TexSetFilter(&data->texture, GPU_LINEAR, GPU_LINEAR);
+            C3D_TexSetFilterMipmap(&data->texture, spec.levels > 1u ? GPU_LINEAR : GPU_NEAREST);
+            SyncRasterTexCache(data);
+            if (spec.drop > 0u) {
+                data->levelsDropped = true;
+                if (!data->substituted) {
+                    data->substituted = true;
+                    substitutedNow++;
+                    PortMemoryTextureSubstituted(1);
+                }
+                if (spec.fromReserve) {
+                    data->mipFallbackReserve = true;
+                    mipFallbackBytes += spec.bytes;
+                }
+                PortMemoryTextureDegraded(fullBytes > spec.bytes ? fullBytes - spec.bytes : fullBytes);
+                if (ctx.linearFailed || PortMemoryLinearRoom() < fullBytes)
+                    PortMemoryLinearShortfall(fullBytes);
+                PortTexCacheNotePressure();
+            }
+            pendingEtc.selected = true;
+            pendingEtc.spec = spec;
+            return true;
+        }
+        if (!refusingEtc && (ctx.linearFailed || PortMemoryLinearRoom() < fullBytes))
+            PortMemoryLinearShortfall(fullBytes);
+        if (ctx.linearFailed) {
+            if (suppressTextureDegrade)
+                return false;
+            if (!textureLinearFails++)
+                PortDiagFailure("texture linear memory", NULL, 0);
+            PortTexCacheNotePressure();
+            return degrade && DegradeTexture(data, fullMaxLevel, alpha, fullBytes);
+        }
+        if (degrade)
+            return DegradeTexture(data, fullMaxLevel, alpha, fullBytes);
+        if (!suppressTextureDegrade)
+            PortDiagFailure("texture gpu cap", NULL, 0);
+        return false;
+    }
     GPU_TEXCOLOR gpuFormat = alpha ? GPU_RGBA4 : GPU_RGB565;
     size_t level0 = width * height * 2;
-    if (pendingEtcFormat >= 0) {
-        gpuFormat = (GPU_TEXCOLOR)pendingEtcFormat;
-        level0 = gpuFormat == GPU_ETC1A4 ? width * height : width * height / 2;
-    } else if (pendingAlphaOnly) {
+    if (pendingAlphaOnly) {
         gpuFormat = GPU_A8;
         level0 = width * height;
     } else {
@@ -1459,9 +1590,8 @@ bool CreateGpuTexture(RwRaster *raster, RasterData *data, RwUInt32 levels, bool 
         }
     }
     size_t bytes = C3D_TexCalcTotalSize(level0, maxLevel);
-    bool refusingEtc = pendingEtcFormat >= 0 && PortRenderRefusingEtc();
-    if (refusingEtc || !TexturePoolFits(bytes)) {
-        if (!refusingEtc && PortMemoryLinearRoom() < bytes)
+    if (!TexturePoolFits(bytes)) {
+        if (PortMemoryLinearRoom() < bytes)
             PortMemoryLinearShortfall(bytes);
         if (degrade)
             return DegradeTexture(data, maxLevel, alpha, bytes);
@@ -1856,18 +1986,29 @@ void PortRasterTexelsWritten(RwRaster *raster)
 }
 
 // Create an ETC1 or ETC1A4 raster for a cached texture:
-// - preserves declared alpha in RenderWare format flags and degrades cleanly over budget
-RwRaster *Port3dsCreateEtcRaster(const char *name, int width, int height, int levels, bool declaredAlpha,
-                                 bool storedAlpha, void **storage, size_t *bytes)
+// - drops to a smaller cached mip level under pool pressure before falling back to white
+RwRaster *Port3dsCreateEtcRaster(const char *name, int width, int height, int storedLevels, int desiredLevels,
+                                 bool declaredAlpha, bool storedAlpha, void **storage, size_t *bytes,
+                                 uint32_t *skipBytes, uint8_t *dropOut)
 {
-    pendingEtcFormat = storedAlpha ? GPU_ETC1A4 : GPU_ETC1;
+    memset(&pendingEtc, 0, sizeof(pendingEtc));
+    pendingEtc.active = true;
+    pendingEtc.gpuFormat = storedAlpha ? GPU_ETC1A4 : GPU_ETC1;
+    pendingEtc.storedLevels = (uint8_t)(storedLevels > 0 ? storedLevels : 1);
+    pendingEtc.desiredLevels = (uint8_t)(desiredLevels > 0 ? desiredLevels : 1);
     RwRaster *raster = RwRasterCreate(width, height, 32,
                                       rwRASTERTYPETEXTURE | rwRASTERDONTALLOCATE |
-                                          (levels > 1 ? rwRASTERFORMATMIPMAP : 0) |
+                                          (desiredLevels > 1 ? rwRASTERFORMATMIPMAP : 0) |
                                           (declaredAlpha ? rwRASTERFORMAT8888 : rwRASTERFORMAT888));
-    pendingEtcFormat = -1;
+    bool selected = pendingEtc.selected;
+    PortTexMipSpec spec = pendingEtc.spec;
+    pendingEtc.active = false;
     *storage = NULL;
     *bytes = 0;
+    if (skipBytes)
+        *skipBytes = 0u;
+    if (dropOut)
+        *dropOut = 0u;
     if (!raster)
         return NULL;
     RasterData *data = GetRasterData(raster);
@@ -1877,9 +2018,13 @@ RwRaster *Port3dsCreateEtcRaster(const char *name, int width, int height, int le
     note.width = (RwUInt16)width;
     note.height = (RwUInt16)height;
     NoteDictionaryTexture(note, data);
-    if (data->allocated && data->levels == (RwUInt32)levels) {
+    if (data->allocated && selected && data->levels == (RwUInt32)spec.levels && data->gpuBytes == spec.bytes) {
         *storage = data->texture.data;
         *bytes = data->gpuBytes;
+        if (skipBytes)
+            *skipBytes = spec.skipBytes;
+        if (dropOut)
+            *dropOut = spec.drop;
     } else if (data->allocated) {
         RwRasterDestroy(raster);
         return NULL;
@@ -1956,10 +2101,14 @@ bool Port3dsRefillEtcRaster(RwRaster *raster, int width, int height, int levels,
     if (!graphicsOpen || frameActive || !raster || !payload || !payloadBytes)
         return false;
     RasterData *data = FindRasterData(raster);
-    if (!data || data->allocated || !data->substituted || data->vram || data->cameraCopy ||
-        data->offscreenTarget || raster->cpPixels)
+    if (!data || !data->substituted || (data->allocated && !data->levelsDropped) || data->vram ||
+        data->cameraCopy || data->offscreenTarget || raster->cpPixels)
         return false;
-    if (raster->width != width || raster->height != height || levels <= 0 || data->levels != (RwUInt32)levels)
+    if (raster->width != width || raster->height != height || levels <= 0)
+        return false;
+    if (!data->allocated && data->levels != (RwUInt32)levels)
+        return false;
+    if (data->allocated && data->levels > (RwUInt32)levels)
         return false;
     RwUInt32 texWidth = PowerOfTwo((RwUInt32)width);
     RwUInt32 texHeight = PowerOfTwo((RwUInt32)height);
@@ -1974,6 +2123,8 @@ bool Port3dsRefillEtcRaster(RwRaster *raster, int width, int height, int levels,
     if (maxLevel + 1 != levels)
         return false;
     GPU_TEXCOLOR gpuFormat = etc1a4 ? GPU_ETC1A4 : GPU_ETC1;
+    if (data->allocated && data->texture.fmt != gpuFormat)
+        return false;
     size_t level0 = gpuFormat == GPU_ETC1A4 ? (size_t)texWidth * texHeight : ((size_t)texWidth * texHeight) / 2;
     if (C3D_TexCalcTotalSize(level0, maxLevel) != payloadBytes)
         return false;
@@ -1998,6 +2149,18 @@ bool Port3dsRefillEtcRaster(RwRaster *raster, int width, int height, int levels,
         return false;
     }
     memcpy(tex.data, payload, payloadBytes);
+    if (data->allocated) {
+        if (farVerify.listPending)
+            CollectFarList();
+        if (data->particleCropTrack)
+            PortParticleCropRemove(raster);
+        ForgetBoundRaster(mainContext, raster, data);
+        if (data->mipFallbackReserve) {
+            mipFallbackBytes = mipFallbackBytes >= data->gpuBytes ? mipFallbackBytes - data->gpuBytes : 0;
+            data->mipFallbackReserve = false;
+        }
+        ReleaseTextureStorage(data->texture.data, data->gpuBytes);
+    }
     if (data->particleCropTrack) {
         if (etc1a4) {
             PortParticleCrop crop;
@@ -2010,6 +2173,7 @@ bool Port3dsRefillEtcRaster(RwRaster *raster, int width, int height, int levels,
     data->texture = tex;
     data->allocated = true;
     data->substituted = false;
+    data->levelsDropped = false;
     data->refillSlot = -1;
     data->gpuBytes = payloadBytes;
     data->levels = (RwUInt32)levels;
@@ -2082,7 +2246,7 @@ RwRaster *Port3dsCreateStoredRaster(RwInt32 width, RwInt32 height, RwInt32 depth
 bool Port3dsRasterWhole(RwRaster *raster)
 {
     const RasterData *data = raster ? GetRasterData(raster) : NULL;
-    return data && data->allocated && !data->levelsDropped;
+    return data && data->allocated && !data->levelsDropped && !data->substituted;
 }
 
 void Port3dsGenerateMipmaps(RwRaster *raster)

@@ -92,6 +92,7 @@ RwMatrix boneMatrix;
 struct RasterData {
     bool allocated;
     bool levelsDropped;
+    bool substituted;
     size_t bytes;
 };
 RasterData *GetRasterData(RwRaster *pRaster) { return (RasterData *)pRaster->palette; }
@@ -463,6 +464,23 @@ void Reduce(RwRaster *pRaster, bool dropped)
 {
     GetRasterData(pRaster)->levelsDropped = dropped;
     GetRasterData(pRaster)->allocated = dropped;
+    GetRasterData(pRaster)->substituted = !dropped;
+}
+
+// A raster holding a reduced cached mip while awaiting full level-0 refill
+void ReduceCachedMip(RwRaster *pRaster)
+{
+    GetRasterData(pRaster)->allocated = true;
+    GetRasterData(pRaster)->levelsDropped = true;
+    GetRasterData(pRaster)->substituted = true;
+}
+
+// Restore a reduced cached mip back to full level-0 status
+void PromoteCachedMip(RwRaster *pRaster)
+{
+    GetRasterData(pRaster)->allocated = true;
+    GetRasterData(pRaster)->levelsDropped = false;
+    GetRasterData(pRaster)->substituted = false;
 }
 
 bool AllTexels(RwTexture *pLayer, uint8 value)
@@ -758,6 +776,37 @@ void TestFaultyOutfitRetry()
     CHECK(!BuiltAndStored());
     poolFree = POOL_PLENTY;
     CHECK(BuiltAndStored());
+    CHECK(FramesWithRebuild(3000, true) == 0);
+
+    // A cached reduced-level texture is visible during composition, never saved to SD, and retries once promoted.
+    ResetOutfit();
+    ReduceCachedMip(clothes.raster);
+    CHECK(!Port3dsRasterWhole(clothes.raster));
+    CHECK(!BuiltAndStored() && AllTexels(dictionary[0], CLOTHES_VALUE));
+    // A raster marked substituted alone is also rejected by Port3dsRasterWhole.
+    ResetOutfit();
+    GetRasterData(clothes.raster)->substituted = true;
+    CHECK(!Port3dsRasterWhole(clothes.raster));
+    CHECK(!BuiltAndStored());
+
+    // An outfit built from a reduced cached mip stays unsaved while degraded, then saves once promoted to level 0.
+    ResetOutfit();
+    ReduceCachedMip(clothes.raster);
+    poolFree = 0;
+    CHECK(!BuiltAndStored());
+    CHECK(FramesWithRebuild(600, true) == 0 && !saved);
+    poolFree = POOL_PLENTY;
+    PromoteCachedMip(clothes.raster);
+    CHECK(Port3dsRasterWhole(clothes.raster));
+    CHECK(FramesWithRebuild(300, true) == 1);
+    CHECK(saved && Port3dsRasterWhole(dictionary[0]->raster) && AllTexels(dictionary[0], CLOTHES_VALUE));
+    CHECK(FramesWithRebuild(3000, true) == 0);
+
+    // If a reduced cached mip never recovers, outfit retries stop after four attempts without caching to SD.
+    ResetOutfit();
+    ReduceCachedMip(body.raster);
+    CHECK(!BuiltAndStored());
+    CHECK(FramesWithRebuild(10000, true) == 4 && !saved);
     CHECK(FramesWithRebuild(3000, true) == 0);
 
     // A frame counter reset after starting a new game does not stall the retry.

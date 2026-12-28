@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 
-// Capacity and batching limits for in-place texture refill.
+// Capacity, batching, retry, and mip-fallback limits for in-place texture refill.
 const uint32_t GTASA_3DS_TEXREFILL_MAX = 1024u;
 const uint32_t GTASA_3DS_TEXREFILL_SECTOR_BYTES = 2048u;
 const uint32_t GTASA_3DS_TEXREFILL_BATCH_MAX_SECTORS = 128u;
@@ -14,6 +14,11 @@ const size_t GTASA_3DS_TEXREFILL_STAGING_BYTES =
     (size_t)GTASA_3DS_TEXREFILL_BATCH_MAX_SECTORS * GTASA_3DS_TEXREFILL_SECTOR_BYTES;
 const uint64_t GTASA_3DS_TEXREFILL_COOLDOWN_US = 1000000ULL;
 const size_t GTASA_3DS_TEXREFILL_HEAP_RESERVE = 5u * 1024u * 1024u;
+const uint8_t GTASA_3DS_TEXREFILL_MAX_ATTEMPTS = 4u;
+// Bounded over-budget linear reserve keeping tiny cached mips visible when the pool is full.
+const size_t GTASA_3DS_TEX_FALLBACK_RESERVE = 256u * 1024u;
+// Largest single fallback mip allowed from the over-budget reserve unless it is the smallest level.
+const size_t GTASA_3DS_TEX_FALLBACK_ITEM_MAX = 512u;
 
 const uint8_t PORT_TEXREFILL_FLAG_ALPHA = 1u;
 const uint8_t PORT_TEXREFILL_FLAG_ETC1A4 = 2u;
@@ -36,9 +41,121 @@ struct PortTexRefillEntry {
     uint16_t skip;
     uint8_t levels;
     uint8_t flags;
+    uint8_t attempts;
 };
 
 typedef void (*PortTexRefillSlotMoveFn)(void *raster, int32_t slot, void *user);
+typedef void (*PortTexRefillGiveUpFn)(void *raster, void *user);
+
+// Describes one cached ETC1 or ETC1A4 mip candidate selected for GPU upload.
+struct PortTexMipSpec {
+    uint16_t width;
+    uint16_t height;
+    uint8_t levels;
+    uint8_t drop;
+    uint32_t skipBytes;
+    uint32_t bytes;
+    bool fromReserve;
+};
+
+typedef bool (*PortTexMipAllocFn)(const PortTexMipSpec &spec, bool allowOverBudget, void *user);
+
+inline uint32_t PortTexEtcLevel0Bytes(uint32_t width, uint32_t height, bool etc1a4)
+{
+    uint32_t pixels = width * height;
+    return etc1a4 ? pixels : (pixels >> 1);
+}
+
+inline uint32_t PortTexEtcChainBytes(uint32_t level0Bytes, uint32_t levels)
+{
+    uint32_t total = 0u;
+    for (uint32_t i = 0u; i < levels; i++)
+        total += level0Bytes >> (2u * i);
+    return total;
+}
+
+inline uint32_t PortTexEtcLevelOffset(uint32_t level0Bytes, uint32_t drop)
+{
+    return drop ? PortTexEtcChainBytes(level0Bytes, drop) : 0u;
+}
+
+// Compute dimensions, stream byte offset, and GPU byte count for a cached mip drop.
+inline bool PortTexMipCompute(uint16_t width, uint16_t height, uint8_t storedLevels, uint8_t desiredLevels,
+                              bool etc1a4, uint8_t drop, bool singleLevel, PortTexMipSpec *out)
+{
+    if (!out || width < 8u || height < 8u || storedLevels == 0u || drop >= storedLevels)
+        return false;
+    uint16_t w = (uint16_t)(width >> drop);
+    uint16_t h = (uint16_t)(height >> drop);
+    if (w < 8u || h < 8u)
+        return false;
+    uint8_t want = desiredLevels ? desiredLevels : 1u;
+    if (want > storedLevels)
+        want = storedLevels;
+    uint8_t avail = (uint8_t)(storedLevels - drop);
+    uint8_t levels = 1u;
+    if (!singleLevel)
+        levels = want > drop ? (uint8_t)(want - drop) : 1u;
+    if (levels > avail)
+        levels = avail;
+    uint32_t fullLevel0 = PortTexEtcLevel0Bytes(width, height, etc1a4);
+    uint32_t dropLevel0 = PortTexEtcLevel0Bytes(w, h, etc1a4);
+    out->width = w;
+    out->height = h;
+    out->levels = levels;
+    out->drop = drop;
+    out->skipBytes = PortTexEtcLevelOffset(fullLevel0, drop);
+    out->bytes = PortTexEtcChainBytes(dropLevel0, levels);
+    out->fromReserve = false;
+    return out->bytes > 0u;
+}
+
+// Allocate the largest cached mip level that fits the pool or bounded full-pool fallback reserve.
+inline bool PortTexSelectCachedMip(uint16_t width, uint16_t height, uint8_t storedLevels, uint8_t desiredLevels,
+                                   bool etc1a4, bool refusingEtc, size_t reserveUsed, size_t reserveCap,
+                                   PortTexMipAllocFn tryAlloc, void *user, PortTexMipSpec *outSpec)
+{
+    if (!tryAlloc || !outSpec || refusingEtc)
+        return false;
+
+    PortTexMipSpec spec;
+    // Try full level 0 first, then progressively smaller cached mips inside the texture pool.
+    for (uint8_t drop = 0u; drop < storedLevels; drop++) {
+        if (!PortTexMipCompute(width, height, storedLevels, desiredLevels, etc1a4, drop, false, &spec))
+            break;
+        if (tryAlloc(spec, false, user)) {
+            *outSpec = spec;
+            return true;
+        }
+        // Try the single top level of a dropped mip before halving dimensions further.
+        if (drop > 0u && spec.levels > 1u &&
+            PortTexMipCompute(width, height, storedLevels, desiredLevels, etc1a4, drop, true, &spec) &&
+            tryAlloc(spec, false, user)) {
+            *outSpec = spec;
+            return true;
+        }
+    }
+
+    // Fall back to a tiny single-level cached mip from the bounded reserve when the pool is full.
+    if (storedLevels <= 1u || reserveUsed >= reserveCap)
+        return false;
+    size_t reserveLeft = reserveCap - reserveUsed;
+    for (uint8_t drop = 1u; drop < storedLevels; drop++) {
+        if (!PortTexMipCompute(width, height, storedLevels, desiredLevels, etc1a4, drop, true, &spec))
+            break;
+        bool isSmallest = (uint8_t)(drop + 1u) >= storedLevels;
+        if (spec.bytes > reserveLeft)
+            continue;
+        if (spec.bytes > GTASA_3DS_TEX_FALLBACK_ITEM_MAX && !isSmallest)
+            continue;
+        spec.fromReserve = true;
+        if (tryAlloc(spec, true, user)) {
+            *outSpec = spec;
+            return true;
+        }
+    }
+    return false;
+}
 
 // Compute sector-packed cache position and intra-sector byte skip without overflowing 24-bit sectors.
 inline bool PortTexRefillComputeLocation(uint32_t baseCdPosn, uint32_t payloadOffset, uint32_t payloadBytes,
@@ -79,6 +196,7 @@ struct PortTexRefillQueue {
     uint32_t nextSeq;
     uint32_t droppedFull;
     uint32_t unrefillable;
+    uint32_t gaveUp;
 
     void Init()
     {
@@ -86,6 +204,7 @@ struct PortTexRefillQueue {
         nextSeq = 1;
         droppedFull = 0;
         unrefillable = 0;
+        gaveUp = 0;
     }
 
     int32_t Enqueue(const PortTexRefillEntry &item)
@@ -99,6 +218,7 @@ struct PortTexRefillQueue {
         }
         uint32_t slot = count++;
         entries[slot] = item;
+        entries[slot].attempts = 0;
         entries[slot].seq = nextSeq;
         if (++nextSeq == 0)
             nextSeq = 1;
@@ -115,6 +235,22 @@ struct PortTexRefillQueue {
             if (onMove)
                 onMove(entries[slot].raster, (int32_t)slot, user);
         }
+        return true;
+    }
+
+    // Record one failed refill attempt and drop the entry once it reaches the retry cap.
+    bool NoteAttemptFailed(uint32_t slot, PortTexRefillSlotMoveFn onMove, PortTexRefillGiveUpFn onGiveUp, void *user)
+    {
+        if (slot >= count)
+            return false;
+        entries[slot].attempts++;
+        if (entries[slot].attempts < GTASA_3DS_TEXREFILL_MAX_ATTEMPTS)
+            return false;
+        void *raster = entries[slot].raster;
+        RemoveSlot(slot, onMove, user);
+        gaveUp++;
+        if (onGiveUp)
+            onGiveUp(raster, user);
         return true;
     }
 
@@ -346,6 +482,23 @@ inline bool PortTexRefillLinearReady(const PortTexRefillBatch &batch, bool (*can
     if (outShortfall)
         *outShortfall = probeBytes;
     return false;
+}
+
+// Record a failed refill attempt across batch items from startCursor meeting minBytes.
+inline uint32_t PortTexRefillNoteBatchFailed(PortTexRefillQueue &queue, const PortTexRefillBatch &batch,
+                                             uint32_t startCursor, size_t minBytes, PortTexRefillSlotMoveFn onMove,
+                                             PortTexRefillGiveUpFn onGiveUp, void *user)
+{
+    uint32_t removed = 0u;
+    for (uint32_t i = startCursor; i < batch.count; i++) {
+        const PortTexRefillEntry &item = batch.items[i];
+        if (item.bytes < minBytes)
+            continue;
+        int32_t slot = queue.FindSlot(item.raster, item.seq, batch.itemSlots[i]);
+        if (slot >= 0 && queue.NoteAttemptFailed((uint32_t)slot, onMove, onGiveUp, user))
+            removed++;
+    }
+    return removed;
 }
 
 // Streaming and texture-cache lifecycle hooks shared between streaming.cpp and texcache_reader_3ds.cpp.

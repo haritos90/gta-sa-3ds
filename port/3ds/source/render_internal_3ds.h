@@ -114,6 +114,8 @@ struct RasterData {
     bool substituted;
     // Read from its file without the largest level
     bool levelsDropped;
+    // Backed by the bounded over-budget mip-fallback reserve while awaiting refill.
+    bool mipFallbackReserve;
     // Loaded inside a particle dictionary scope so crop bounds stay synced.
     bool particleCropTrack;
     // Hot texture use counters and intrusive LRU links for VRAM residence.
@@ -959,6 +961,7 @@ extern u32 fogRampPhysAddress;
 extern unsigned releaseWaits;
 extern unsigned textureLinearFails;
 extern uint32_t substitutedNow;
+extern size_t mipFallbackBytes;
 extern size_t largestTexture;
 extern unsigned radarTilesUpscaled;
 extern RwUInt32 pendingDecodedLevels;

@@ -52,6 +52,7 @@ PortTexRefillEntry MakeEntry(int rasterIdx, uint32_t cdPosn, uint16_t skip, uint
     entry.skip = skip;
     entry.levels = 1;
     entry.flags = 0;
+    entry.attempts = 0;
     return entry;
 }
 
@@ -358,6 +359,295 @@ void CheckLinearReadiness()
     CHECK(shortfall == 65536u && gLinearDrainCalls == 1);
 }
 
+struct FakePoolModel {
+    size_t poolFree;
+    bool poolHeld;
+    size_t linearSpareFree;
+    size_t maxContigLinear;
+    uint32_t allocCalls;
+};
+
+bool FakeTryAllocMip(const PortTexMipSpec &spec, bool allowOverBudget, void *user)
+{
+    FakePoolModel *m = (FakePoolModel *)user;
+    m->allocCalls++;
+    if (!allowOverBudget) {
+        if (m->poolHeld || m->poolFree < spec.bytes)
+            return false;
+    }
+    if (m->linearSpareFree < spec.bytes || m->maxContigLinear < spec.bytes)
+        return false;
+    return true;
+}
+
+void CheckCachedMipFallback()
+{
+    // Verify ETC1 and ETC1A4 mip offset and chain byte math across square and non-square textures.
+    PortTexMipSpec spec;
+    const uint32_t full128Etc1 = PortTexEtcChainBytes(PortTexEtcLevel0Bytes(128u, 128u, false), 5u);
+    CHECK(full128Etc1 == 8192u + 2048u + 512u + 128u + 32u);
+    CHECK(PortTexMipCompute(128u, 128u, 5u, 5u, false, 0u, false, &spec));
+    CHECK(spec.width == 128u && spec.height == 128u && spec.levels == 5u && spec.drop == 0u &&
+          spec.skipBytes == 0u && spec.bytes == full128Etc1);
+    CHECK(PortTexMipCompute(128u, 128u, 5u, 5u, false, 1u, false, &spec));
+    CHECK(spec.width == 64u && spec.height == 64u && spec.levels == 4u && spec.drop == 1u &&
+          spec.skipBytes == 8192u && spec.bytes == 2720u && spec.skipBytes + spec.bytes == full128Etc1);
+    CHECK(PortTexMipCompute(128u, 128u, 5u, 5u, false, 2u, true, &spec));
+    CHECK(spec.width == 32u && spec.height == 32u && spec.levels == 1u && spec.drop == 2u &&
+          spec.skipBytes == 10240u && spec.bytes == 512u && spec.skipBytes + spec.bytes <= full128Etc1);
+    CHECK(PortTexMipCompute(128u, 128u, 5u, 1u, true, 3u, true, &spec));
+    CHECK(spec.width == 16u && spec.height == 16u && spec.levels == 1u && spec.drop == 3u &&
+          spec.skipBytes == 16384u + 4096u + 1024u && spec.bytes == 256u);
+    CHECK(!PortTexMipCompute(128u, 128u, 5u, 5u, false, 5u, false, &spec));
+    CHECK(!PortTexMipCompute(8u, 8u, 1u, 1u, false, 1u, false, &spec));
+
+    // Plenty of pool room loads full level 0 in one attempt without touching the fallback reserve.
+    FakePoolModel pool = {64u * 1024u, false, 4u * 1024u * 1024u, 4u * 1024u * 1024u, 0u};
+    CHECK(PortTexSelectCachedMip(128u, 128u, 5u, 5u, false, false, 0u, GTASA_3DS_TEX_FALLBACK_RESERVE,
+                                 FakeTryAllocMip, &pool, &spec));
+    CHECK(spec.drop == 0u && spec.width == 128u && spec.height == 128u && spec.levels == 5u &&
+          !spec.fromReserve && pool.allocCalls == 1u);
+
+    // Partial budget pressure selects the largest mip chain or single mip that fits the remaining pool.
+    pool.poolFree = 3000u;
+    pool.allocCalls = 0u;
+    CHECK(PortTexSelectCachedMip(128u, 128u, 5u, 5u, false, false, 0u, GTASA_3DS_TEX_FALLBACK_RESERVE,
+                                 FakeTryAllocMip, &pool, &spec));
+    CHECK(spec.drop == 1u && spec.width == 64u && spec.height == 64u && spec.levels == 4u &&
+          spec.bytes == 2720u && !spec.fromReserve);
+
+    pool.poolFree = 2200u;
+    CHECK(PortTexSelectCachedMip(128u, 128u, 5u, 5u, false, false, 0u, GTASA_3DS_TEX_FALLBACK_RESERVE,
+                                 FakeTryAllocMip, &pool, &spec));
+    CHECK(spec.drop == 1u && spec.width == 64u && spec.height == 64u && spec.levels == 1u &&
+          spec.bytes == 2048u && !spec.fromReserve);
+
+    pool.poolFree = 100u;
+    CHECK(PortTexSelectCachedMip(128u, 128u, 5u, 5u, false, false, 0u, GTASA_3DS_TEX_FALLBACK_RESERVE,
+                                 FakeTryAllocMip, &pool, &spec));
+    CHECK(spec.drop == 4u && spec.width == 8u && spec.height == 8u && spec.levels == 1u &&
+          spec.bytes == 32u && !spec.fromReserve);
+
+    // Pool held full (as under texpoolfill) draws a smaller cached mip from the bounded reserve instead of white.
+    pool.poolFree = 0u;
+    pool.poolHeld = true;
+    CHECK(PortTexSelectCachedMip(128u, 128u, 5u, 5u, false, false, 0u, GTASA_3DS_TEX_FALLBACK_RESERVE,
+                                 FakeTryAllocMip, &pool, &spec));
+    CHECK(spec.drop == 2u && spec.width == 32u && spec.height == 32u && spec.levels == 1u &&
+          spec.bytes == 512u && spec.fromReserve);
+
+    // ETC1A4 texture under a held pool drops to 16x16 (256 B) within the item cap.
+    CHECK(PortTexSelectCachedMip(128u, 128u, 5u, 1u, true, false, 0u, GTASA_3DS_TEX_FALLBACK_RESERVE,
+                                 FakeTryAllocMip, &pool, &spec));
+    CHECK(spec.drop == 3u && spec.width == 16u && spec.height == 16u && spec.levels == 1u &&
+          spec.bytes == 256u && spec.fromReserve);
+
+    // Thin non-square texture whose smallest stored mip exceeds the item cap still uses that smallest mip.
+    CHECK(PortTexSelectCachedMip(256u, 16u, 2u, 2u, true, false, 0u, GTASA_3DS_TEX_FALLBACK_RESERVE,
+                                 FakeTryAllocMip, &pool, &spec));
+    CHECK(spec.drop == 1u && spec.width == 128u && spec.height == 8u && spec.levels == 1u &&
+          spec.bytes == 1024u && spec.fromReserve);
+
+    // Tight remaining fallback reserve steps further down from 32x32 to 16x16 and 8x8, then refuses cleanly.
+    CHECK(PortTexSelectCachedMip(128u, 128u, 5u, 5u, false, false, GTASA_3DS_TEX_FALLBACK_RESERVE - 200u,
+                                 GTASA_3DS_TEX_FALLBACK_RESERVE, FakeTryAllocMip, &pool, &spec));
+    CHECK(spec.drop == 3u && spec.width == 16u && spec.height == 16u && spec.bytes == 128u && spec.fromReserve);
+
+    CHECK(PortTexSelectCachedMip(128u, 128u, 5u, 5u, false, false, GTASA_3DS_TEX_FALLBACK_RESERVE - 64u,
+                                 GTASA_3DS_TEX_FALLBACK_RESERVE, FakeTryAllocMip, &pool, &spec));
+    CHECK(spec.drop == 4u && spec.width == 8u && spec.height == 8u && spec.bytes == 32u && spec.fromReserve);
+
+    CHECK(!PortTexSelectCachedMip(128u, 128u, 5u, 5u, false, false, GTASA_3DS_TEX_FALLBACK_RESERVE,
+                                  GTASA_3DS_TEX_FALLBACK_RESERVE, FakeTryAllocMip, &pool, &spec));
+
+    // Exhausted real linear spare, single-level 8x8 textures, and ETC refusal fall back to white cleanly.
+    pool.linearSpareFree = 16u;
+    CHECK(!PortTexSelectCachedMip(128u, 128u, 5u, 5u, false, false, 0u, GTASA_3DS_TEX_FALLBACK_RESERVE,
+                                  FakeTryAllocMip, &pool, &spec));
+    pool.linearSpareFree = 4u * 1024u * 1024u;
+    CHECK(!PortTexSelectCachedMip(8u, 8u, 1u, 1u, false, false, 0u, GTASA_3DS_TEX_FALLBACK_RESERVE,
+                                  FakeTryAllocMip, &pool, &spec));
+    CHECK(!PortTexSelectCachedMip(128u, 128u, 5u, 5u, false, true, 0u, GTASA_3DS_TEX_FALLBACK_RESERVE,
+                                  FakeTryAllocMip, &pool, &spec));
+
+    // Fragmented linear memory drops from level 0 to level 1 even when pool budget covers level 0.
+    pool.poolHeld = false;
+    pool.poolFree = 64u * 1024u;
+    pool.maxContigLinear = 4096u;
+    CHECK(PortTexSelectCachedMip(128u, 128u, 5u, 5u, false, false, 0u, GTASA_3DS_TEX_FALLBACK_RESERVE,
+                                 FakeTryAllocMip, &pool, &spec));
+    CHECK(spec.drop == 1u && spec.width == 64u && spec.height == 64u && spec.levels == 4u && !spec.fromReserve);
+}
+
+struct MockRaster {
+    uint16_t logicalW;
+    uint16_t logicalH;
+    uint16_t gpuW;
+    uint16_t gpuH;
+    uint8_t gpuLevels;
+    uint32_t gpuBytes;
+    bool allocated;
+    bool levelsDropped;
+    bool substituted;
+    bool fromReserve;
+    int32_t refillSlot;
+    uint32_t gaveUpCalls;
+};
+
+void MockOnMove(void *raster, int32_t slot, void *)
+{
+    ((MockRaster *)raster)->refillSlot = slot;
+}
+
+void MockOnGiveUp(void *raster, void *)
+{
+    MockRaster *r = (MockRaster *)raster;
+    r->refillSlot = -1;
+    r->gaveUpCalls++;
+}
+
+void CheckPromotionAndAttemptLimit()
+{
+    PortTexRefillQueue *queue = new PortTexRefillQueue;
+    queue->Init();
+
+    // Load a 128x128 ETC1 texture while the pool is held full; it draws from 32x32 and queues level-0 refill.
+    const uint32_t fullBytes = PortTexEtcChainBytes(PortTexEtcLevel0Bytes(128u, 128u, false), 5u);
+    FakePoolModel pool = {0u, true, 2u * 1024u * 1024u, 2u * 1024u * 1024u, 0u};
+    size_t reserveUsed = 0u;
+    PortTexMipSpec spec;
+    CHECK(PortTexSelectCachedMip(128u, 128u, 5u, 5u, false, false, reserveUsed, GTASA_3DS_TEX_FALLBACK_RESERVE,
+                                 FakeTryAllocMip, &pool, &spec));
+    MockRaster r0;
+    memset(&r0, 0, sizeof(r0));
+    r0.logicalW = 128u;
+    r0.logicalH = 128u;
+    r0.gpuW = spec.width;
+    r0.gpuH = spec.height;
+    r0.gpuLevels = spec.levels;
+    r0.gpuBytes = spec.bytes;
+    r0.allocated = true;
+    r0.levelsDropped = spec.drop > 0u;
+    r0.substituted = spec.drop > 0u;
+    r0.fromReserve = spec.fromReserve;
+    if (r0.fromReserve)
+        reserveUsed += r0.gpuBytes;
+    CHECK(r0.allocated && r0.levelsDropped && r0.substituted && r0.gpuW == 32u && r0.gpuH == 32u);
+
+    PortTexRefillEntry entry;
+    memset(&entry, 0, sizeof(entry));
+    entry.raster = &r0;
+    entry.cdPosn = (1u << 24) | 20u;
+    entry.bytes = fullBytes;
+    entry.width = 128u;
+    entry.height = 128u;
+    entry.levels = 5u;
+    r0.refillSlot = queue->Enqueue(entry);
+    CHECK(r0.refillSlot == 0 && queue->entries[0].attempts == 0u);
+
+    // Waiting while pool room stays zero does not build a batch or consume retry attempts.
+    PortTexRefillBatch batch;
+    for (int i = 0; i < 10; i++)
+        CHECK(!PortTexRefillBuildBatch(*queue, 0u, 1024u * 1024u, &batch));
+    CHECK(queue->count == 1u && queue->entries[0].attempts == 0u && queue->gaveUp == 0u);
+
+    // Once pool room returns, the texture promotes back to full level 0 and releases fallback reserve.
+    CHECK(PortTexRefillBuildBatch(*queue, 64u * 1024u, 1024u * 1024u, &batch));
+    CHECK(batch.count == 1u && batch.items[0].raster == &r0 && batch.items[0].bytes == fullBytes);
+    if (r0.fromReserve) {
+        reserveUsed -= r0.gpuBytes;
+        r0.fromReserve = false;
+    }
+    r0.gpuW = batch.items[0].width;
+    r0.gpuH = batch.items[0].height;
+    r0.gpuLevels = batch.items[0].levels;
+    r0.gpuBytes = batch.items[0].bytes;
+    r0.levelsDropped = false;
+    r0.substituted = false;
+    r0.refillSlot = -1;
+    CHECK(queue->RemoveSlot(batch.itemSlots[0], MockOnMove, NULL));
+    CHECK(queue->count == 0u && reserveUsed == 0u && r0.gpuW == 128u && r0.gpuH == 128u && r0.gpuLevels == 5u &&
+          !r0.levelsDropped && !r0.substituted);
+
+    // Permanent refill apply failure stops cleanly after GTASA_3DS_TEXREFILL_MAX_ATTEMPTS.
+    MockRaster rFail;
+    memset(&rFail, 0, sizeof(rFail));
+    rFail.logicalW = 128u;
+    rFail.logicalH = 128u;
+    rFail.gpuW = 32u;
+    rFail.gpuH = 32u;
+    rFail.allocated = true;
+    rFail.levelsDropped = true;
+    rFail.substituted = true;
+    entry.raster = &rFail;
+    rFail.refillSlot = queue->Enqueue(entry);
+    CHECK(rFail.refillSlot == 0);
+    for (uint8_t attempt = 1u; attempt < GTASA_3DS_TEXREFILL_MAX_ATTEMPTS; attempt++) {
+        CHECK(!queue->NoteAttemptFailed((uint32_t)rFail.refillSlot, MockOnMove, MockOnGiveUp, NULL));
+        CHECK(queue->count == 1u && queue->entries[0].attempts == attempt && queue->gaveUp == 0u &&
+              rFail.refillSlot == 0 && rFail.gaveUpCalls == 0u);
+    }
+    CHECK(queue->NoteAttemptFailed((uint32_t)rFail.refillSlot, MockOnMove, MockOnGiveUp, NULL));
+    CHECK(queue->count == 0u && queue->gaveUp == 1u && rFail.refillSlot == -1 && rFail.gaveUpCalls == 1u);
+    CHECK(rFail.allocated && rFail.levelsDropped && rFail.gpuW == 32u);
+    CHECK(!PortTexRefillBuildBatch(*queue, 64u * 1024u, 1024u * 1024u, &batch));
+
+    // Mixed linear shortfall only penalizes oversized entries so smaller entries promote once the blocker drops.
+    queue->Init();
+    MockRaster rBig, rSmall;
+    memset(&rBig, 0, sizeof(rBig));
+    memset(&rSmall, 0, sizeof(rSmall));
+    PortTexRefillEntry eBig = entry;
+    eBig.raster = &rBig;
+    eBig.cdPosn = (1u << 24) | 10u;
+    eBig.bytes = 65536u;
+    PortTexRefillEntry eSmall = entry;
+    eSmall.raster = &rSmall;
+    eSmall.cdPosn = (1u << 24) | 50u;
+    eSmall.bytes = 4096u;
+    rBig.refillSlot = queue->Enqueue(eBig);
+    rSmall.refillSlot = queue->Enqueue(eSmall);
+    gLinearMaxContig = 16384u;
+    gLinearAfterDrain = 16384u;
+    for (uint8_t attempt = 1u; attempt <= GTASA_3DS_TEXREFILL_MAX_ATTEMPTS; attempt++) {
+        CHECK(PortTexRefillBuildBatch(*queue, 256u * 1024u, 2u * 1024u * 1024u, &batch));
+        CHECK(batch.count == 2u);
+        size_t shortfall = 0u;
+        CHECK(!PortTexRefillLinearReady(batch, FakeLinearCanAlloc, FakeLinearReleaseDeferred, &shortfall));
+        CHECK(shortfall == 65536u);
+        uint32_t removed = PortTexRefillNoteBatchFailed(*queue, batch, 0u, shortfall, MockOnMove, MockOnGiveUp, NULL);
+        CHECK(removed == (attempt == GTASA_3DS_TEXREFILL_MAX_ATTEMPTS ? 1u : 0u));
+    }
+    CHECK(queue->count == 1u && queue->gaveUp == 1u && rBig.refillSlot == -1 && rBig.gaveUpCalls == 1u);
+    CHECK(rSmall.refillSlot == 0 && queue->entries[0].raster == &rSmall && queue->entries[0].attempts == 0u);
+    CHECK(PortTexRefillBuildBatch(*queue, 256u * 1024u, 2u * 1024u * 1024u, &batch));
+    size_t smallShortfall = 123u;
+    CHECK(PortTexRefillLinearReady(batch, FakeLinearCanAlloc, FakeLinearReleaseDeferred, &smallShortfall));
+    CHECK(smallShortfall == 0u && batch.count == 1u && batch.items[0].raster == &rSmall);
+
+    // Full-batch read failures drop every item after the attempt cap even as swap-removal shifts slots.
+    queue->Init();
+    MockRaster rA, rB;
+    memset(&rA, 0, sizeof(rA));
+    memset(&rB, 0, sizeof(rB));
+    eSmall.raster = &rA;
+    eSmall.cdPosn = (1u << 24) | 10u;
+    rA.refillSlot = queue->Enqueue(eSmall);
+    eSmall.raster = &rB;
+    eSmall.cdPosn = (1u << 24) | 14u;
+    rB.refillSlot = queue->Enqueue(eSmall);
+    for (uint8_t attempt = 1u; attempt <= GTASA_3DS_TEXREFILL_MAX_ATTEMPTS; attempt++) {
+        CHECK(PortTexRefillBuildBatch(*queue, 256u * 1024u, 2u * 1024u * 1024u, &batch));
+        CHECK(batch.count == 2u);
+        uint32_t removed = PortTexRefillNoteBatchFailed(*queue, batch, 0u, 0u, MockOnMove, MockOnGiveUp, NULL);
+        CHECK(removed == (attempt == GTASA_3DS_TEXREFILL_MAX_ATTEMPTS ? 2u : 0u));
+    }
+    CHECK(queue->count == 0u && queue->gaveUp == 2u && rA.refillSlot == -1 && rB.refillSlot == -1);
+    CHECK(rA.gaveUpCalls == 1u && rB.gaveUpCalls == 1u);
+
+    delete queue;
+}
+
 } // namespace
 
 int main()
@@ -369,6 +659,8 @@ int main()
     CheckBatchCoalescingAndOffsets();
     CheckGatingAndBudget();
     CheckLinearReadiness();
+    CheckCachedMipFallback();
+    CheckPromotionAndAttemptLimit();
     if (gFailures != 0) {
         fprintf(stderr, "texrefill_3ds_test: %d failure(s)\n", gFailures);
         return 1;

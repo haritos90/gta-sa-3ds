@@ -779,6 +779,7 @@ void ShutdownGraphics()
         PortMemoryTextureSubstituted(-(int)substitutedNow);
         substitutedNow = 0;
     }
+    mipFallbackBytes = 0;
     DrainPendingRenderTargetDeletes();
     CloseCopies();
     mainContext.passRaster = NULL;

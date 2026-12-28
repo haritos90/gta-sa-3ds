@@ -32,10 +32,12 @@ bool PortTexCacheMissed(RwStream *stream, const char *texture);
 // Largest levels that a texture of this stream leaves out, 0 unless it is a world texture.
 unsigned PortTexCacheWorldSkip(RwStream *stream, unsigned width, unsigned height, unsigned levels);
 
-// Renderer side, in render_3ds.cpp
-// - storage is NULL when the raster degraded
-RwRaster *Port3dsCreateEtcRaster(const char *name, int width, int height, int levels, bool declaredAlpha,
-                                 bool storedAlpha, void **storage, size_t *bytes);
+// Renderer side, in render_textures_3ds.cpp
+// - storage is NULL when even the smallest cached mip could not allocate
+// - dropOut is nonzero when a smaller cached mip loaded in place of level 0
+RwRaster *Port3dsCreateEtcRaster(const char *name, int width, int height, int storedLevels, int desiredLevels,
+                                 bool declaredAlpha, bool storedAlpha, void **storage, size_t *bytes,
+                                 uint32_t *skipBytes, uint8_t *dropOut);
 void Port3dsEtcRasterLoaded(RwRaster *raster);
 bool Port3dsRefillEtcRaster(RwRaster *raster, int width, int height, int levels, bool alpha, bool etc1a4,
                             const void *payload, size_t payloadBytes);
