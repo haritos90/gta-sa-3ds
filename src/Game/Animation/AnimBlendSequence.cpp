@@ -1,257 +1,239 @@
-// FAKEMATCH (#4918): Route.h is read here only for its IL. The original's unit parsed more IL of its
-// own ahead of its functions than ours, so the one precompiled header's inlines its functions use were ready for
-// them (their copies and the functions come out in the original's order); which header gave it isn't known (#4885)
-#include "../../Game/Control/Route.h"
+// FAKEMATCH (#4918): Route.h is read here only for its IL. The original's unit
+// parsed more IL of its own ahead of its functions than ours, so the one
+// precompiled header's inlines its functions use were ready for them (their
+// copies and the functions come out in the original's order); which header gave
+// it isn't known (#4885)
 #include "AnimBlendSequence.h"
+#include "../../Game/Control/Route.h"
 #include "../Core/KeyGen.h"
 #include "../RwStuff/MemoryMgr.h"
 
-CAnimBlendSequence::CAnimBlendSequence()
-{
-    m_bitsFlag = 0;
-    m_iNumKeyFrames = 0;
-    m_pKeyFrames = NULL;
-    m_boneTag = -1;
+CAnimBlendSequence::CAnimBlendSequence() {
+  m_bitsFlag = 0;
+  m_iNumKeyFrames = 0;
+  m_pKeyFrames = NULL;
+  m_boneTag = -1;
 }
 
-CAnimBlendSequence::~CAnimBlendSequence()
-{
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3258).
-    // a bitfield libGTASA's class doesn't have (its m_bitsFlag is a plain uint16, and this destructor
-    // inlines no IsFlagSet: rows 25:6 and 25:5 only); Android writes IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM). The bytes
-    // need a bitfield's read (AnimBlendSequence.h)
-    if (!m_bKeyFramesInBlock)
-    {
-        if (m_pKeyFrames)
-            CMemoryMgr::Free(m_pKeyFrames);
-    }
+CAnimBlendSequence::~CAnimBlendSequence() {
+  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3258).
+  // a bitfield libGTASA's class doesn't have (its m_bitsFlag is a plain uint16,
+  // and this destructor inlines no IsFlagSet: rows 25:6 and 25:5 only); Android
+  // writes IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM). The bytes need a bitfield's
+  // read (AnimBlendSequence.h)
+  if (!m_bKeyFramesInBlock) {
+    if (m_pKeyFrames)
+      CMemoryMgr::Free(m_pKeyFrames);
+  }
 }
 
-void CAnimBlendSequence::SetName(const char *pName)
-{
-    m_nameHashKey = CKeyGen::GetUppercaseKey(pName);
+void CAnimBlendSequence::SetName(const char *pName) {
+  m_nameHashKey = CKeyGen::GetUppercaseKey(pName);
 }
 
-void CAnimBlendSequence::SetBoneTag(int32 tag)
-{
-    if (tag != -1)
-    {
-        SetFlag(ABS_FLAG_USE_BONE_TAG);
-        m_boneTag = tag;
-    }
+void CAnimBlendSequence::SetBoneTag(int32 tag) {
+  if (tag != -1) {
+    SetFlag(ABS_FLAG_USE_BONE_TAG);
+    m_boneTag = tag;
+  }
 }
 
-uint32 CAnimBlendSequence::GetDataSize(bool bAsCompressed)
-{
-    if (bAsCompressed)
-    {
-        if (IsFlagSet(ABS_FLAG_HASTRANSLATION))
-            return m_iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrame);
-        else
-            return m_iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrameNoTrans);
-    }
-    else
-    {
-        if (IsFlagSet(ABS_FLAG_HASTRANSLATION))
-            return m_iNumKeyFrames * sizeof(CAnimBlendKeyFrame);
-        else
-            return m_iNumKeyFrames * sizeof(CAnimBlendKeyFrameNoTrans);
-    }
-}
-
-void CAnimBlendSequence::SetNumFrames(int32 iNumKeyFrames, bool bHasTranslation, bool bCompressed, uint8 *pKeyMem)
-{
-    if (bHasTranslation)
-    {
-        SetFlag(ABS_FLAG_HASROTATION | ABS_FLAG_HASTRANSLATION);
-
-        if (pKeyMem == NULL)
-        {
-            if (bCompressed)
-                pKeyMem = (uint8 *)CMemoryMgr::Malloc(iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrame), 0);
-            else
-                pKeyMem = (uint8 *)CMemoryMgr::Malloc(iNumKeyFrames * sizeof(CAnimBlendKeyFrame), 0);
-        }
-    }
-    else
-    {
-        SetFlag(ABS_FLAG_HASROTATION);
-
-        if (pKeyMem == NULL)
-        {
-            if (bCompressed)
-                pKeyMem = (uint8 *)CMemoryMgr::Malloc(iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrameNoTrans), 0);
-            else
-                pKeyMem = (uint8 *)CMemoryMgr::Malloc(iNumKeyFrames * sizeof(CAnimBlendKeyFrameNoTrans), 0);
-        }
-    }
-
-    m_pKeyFrames = pKeyMem;
-    m_iNumKeyFrames = iNumKeyFrames;
-    if (bCompressed)
-        SetFlag(ABS_FLAG_ISCOMPRESSED);
-}
-
-void CAnimBlendSequence::RemoveQuaternionFlips()
-{
-    if (m_iNumKeyFrames < 2)
-        return;
-
-    QuaternionData q = GetKeyFrame(0).m_quatRotation;
-
-    for (int32 i = 1; i < m_iNumKeyFrames; i++)
-    {
-        CAnimBlendKeyFrame &key2 = GetKeyFrame(i);
-
-        float fCosT = DotProduct(q, key2.m_quatRotation);
-        if (fCosT < 0.0f)
-        {
-            key2.m_quatRotation.v[0] = -key2.m_quatRotation.v[0];
-            key2.m_quatRotation.v[1] = -key2.m_quatRotation.v[1];
-            key2.m_quatRotation.v[2] = -key2.m_quatRotation.v[2];
-            key2.m_quatRotation.v[3] = -key2.m_quatRotation.v[3];
-        }
-        q = key2.m_quatRotation;
-    }
-}
-
-void CAnimBlendSequence::Uncompress(uint8 *pDataBlock)
-{
-    int32 i;
-
-    if (m_iNumKeyFrames == 0)
-        return;
-
+uint32 CAnimBlendSequence::GetDataSize(bool bAsCompressed) {
+  if (bAsCompressed) {
     if (IsFlagSet(ABS_FLAG_HASTRANSLATION))
-    {
-        CAnimBlendKeyFrame *pKeys;
-        if (pDataBlock)
-            pKeys = (CAnimBlendKeyFrame *)pDataBlock;
-        else
-            pKeys = (CAnimBlendKeyFrame *)CMemoryMgr::Malloc(m_iNumKeyFrames * sizeof(CAnimBlendKeyFrame), 0);
-
-        CCompressedAnimBlendKeyFrame *pCompKeys = (CCompressedAnimBlendKeyFrame *)m_pKeyFrames;
-        for (i = 0; i < m_iNumKeyFrames; i++)
-        {
-            DecompressQuaternion(pKeys[i].m_quatRotation, pCompKeys[i].m_quatRotation);
-            pKeys[i].m_fDeltaTime = DecompressKeyframeTimeFloat(pCompKeys[i].m_fDeltaTime);
-            DecompressAnimTranslationVector(pKeys[i].m_vecTranslation, pCompKeys[i].m_vecTranslation);
-        }
-
-        if (!IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM))
-            CMemoryMgr::Free(m_pKeyFrames);
-        m_pKeyFrames = (uint8 *)pKeys;
-    }
+      return m_iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrame);
     else
-    {
-        CAnimBlendKeyFrameNoTrans *pKeys;
-        if (pDataBlock)
-            pKeys = (CAnimBlendKeyFrameNoTrans *)pDataBlock;
-        else
-            pKeys =
-                (CAnimBlendKeyFrameNoTrans *)CMemoryMgr::Malloc(m_iNumKeyFrames * sizeof(CAnimBlendKeyFrameNoTrans), 0);
-
-        CCompressedAnimBlendKeyFrameNoTrans *pCompKeys = (CCompressedAnimBlendKeyFrameNoTrans *)m_pKeyFrames;
-        for (i = 0; i < m_iNumKeyFrames; i++)
-        {
-            DecompressQuaternion(pKeys[i].m_quatRotation, pCompKeys[i].m_quatRotation);
-            pKeys[i].m_fDeltaTime = DecompressKeyframeTimeFloat(pCompKeys[i].m_fDeltaTime);
-        }
-
-        if (!IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM))
-            CMemoryMgr::Free(m_pKeyFrames);
-        m_pKeyFrames = (uint8 *)pKeys;
-    }
-
-    if (pDataBlock)
-        SetFlag(ABS_FLAG_DOESNT_OWN_KEYMEM);
-    else
-        ClearFlag(ABS_FLAG_DOESNT_OWN_KEYMEM);
-    ClearFlag(ABS_FLAG_ISCOMPRESSED);
-}
-
-void CAnimBlendSequence::RemoveUncompressedData(uint8 *pDataBlock)
-{
-    if (m_iNumKeyFrames == 0)
-        return;
-
-    CompressKeyframes(pDataBlock);
-}
-
-void CAnimBlendSequence::CompressKeyframes(uint8 *pDataBlock)
-{
-    int32 i;
-
-    if (m_iNumKeyFrames == 0)
-        return;
-
+      return m_iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrameNoTrans);
+  } else {
     if (IsFlagSet(ABS_FLAG_HASTRANSLATION))
-    {
-        CCompressedAnimBlendKeyFrame *pCompKeys;
-        if (pDataBlock)
-            pCompKeys = (CCompressedAnimBlendKeyFrame *)pDataBlock;
-        else
-            pCompKeys = (CCompressedAnimBlendKeyFrame *)CMemoryMgr::Malloc(
-                m_iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrame), 0);
-
-        CAnimBlendKeyFrame *pKeys = (CAnimBlendKeyFrame *)m_pKeyFrames;
-        for (i = 0; i < m_iNumKeyFrames; i++)
-        {
-            CompressQuaternion(pCompKeys[i].m_quatRotation, pKeys[i].m_quatRotation);
-            pCompKeys[i].m_fDeltaTime = CompressKeyframeTimeFloat(pKeys[i].m_fDeltaTime);
-            CompressAnimTranslationVector(pCompKeys[i].m_vecTranslation, pKeys[i].m_vecTranslation);
-        }
-
-        if (!IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM))
-            CMemoryMgr::Free(m_pKeyFrames);
-        m_pKeyFrames = (uint8 *)pCompKeys;
-    }
+      return m_iNumKeyFrames * sizeof(CAnimBlendKeyFrame);
     else
-    {
-        CCompressedAnimBlendKeyFrameNoTrans *pCompKeys;
-        if (pDataBlock)
-            pCompKeys = (CCompressedAnimBlendKeyFrameNoTrans *)pDataBlock;
-        else
-            pCompKeys = (CCompressedAnimBlendKeyFrameNoTrans *)CMemoryMgr::Malloc(
-                m_iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrameNoTrans), 0);
+      return m_iNumKeyFrames * sizeof(CAnimBlendKeyFrameNoTrans);
+  }
+}
 
-        CAnimBlendKeyFrameNoTrans *pKeys = (CAnimBlendKeyFrameNoTrans *)m_pKeyFrames;
-        for (i = 0; i < m_iNumKeyFrames; i++)
-        {
-            CompressQuaternion(pCompKeys[i].m_quatRotation, pKeys[i].m_quatRotation);
-            pCompKeys[i].m_fDeltaTime = CompressKeyframeTimeFloat(pKeys[i].m_fDeltaTime);
-        }
+void CAnimBlendSequence::SetNumFrames(int32 iNumKeyFrames, bool bHasTranslation,
+                                      bool bCompressed, uint8 *pKeyMem) {
+  if (bHasTranslation) {
+    SetFlag(ABS_FLAG_HASROTATION | ABS_FLAG_HASTRANSLATION);
 
-        if (!IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM))
-            CMemoryMgr::Free(m_pKeyFrames);
-        m_pKeyFrames = (uint8 *)pCompKeys;
+    if (pKeyMem == NULL) {
+      if (bCompressed)
+        pKeyMem = (uint8 *)CMemoryMgr::Malloc(
+            iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrame), 0);
+      else
+        pKeyMem = (uint8 *)CMemoryMgr::Malloc(
+            iNumKeyFrames * sizeof(CAnimBlendKeyFrame), 0);
     }
+  } else {
+    SetFlag(ABS_FLAG_HASROTATION);
 
-    if (pDataBlock)
-        SetFlag(ABS_FLAG_DOESNT_OWN_KEYMEM);
-    else
-        ClearFlag(ABS_FLAG_DOESNT_OWN_KEYMEM);
+    if (pKeyMem == NULL) {
+      if (bCompressed)
+        pKeyMem = (uint8 *)CMemoryMgr::Malloc(
+            iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrameNoTrans), 0);
+      else
+        pKeyMem = (uint8 *)CMemoryMgr::Malloc(
+            iNumKeyFrames * sizeof(CAnimBlendKeyFrameNoTrans), 0);
+    }
+  }
+
+  m_pKeyFrames = pKeyMem;
+  m_iNumKeyFrames = iNumKeyFrames;
+  if (bCompressed)
     SetFlag(ABS_FLAG_ISCOMPRESSED);
 }
 
-bool CAnimBlendSequence::MoveMemory()
-{
-    if (!IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM))
-    {
-        if (m_pKeyFrames)
-        {
-            uint8 *pNewKeyFrames = (uint8 *)CMemoryMgr::MoveMemory(m_pKeyFrames);
-            if (pNewKeyFrames != m_pKeyFrames)
-            {
-                m_pKeyFrames = pNewKeyFrames;
-                return true;
-            }
-        }
+void CAnimBlendSequence::RemoveQuaternionFlips() {
+  if (m_iNumKeyFrames < 2)
+    return;
+
+  QuaternionData q = GetKeyFrame(0).m_quatRotation;
+
+  for (int32 i = 1; i < m_iNumKeyFrames; i++) {
+    CAnimBlendKeyFrame &key2 = GetKeyFrame(i);
+
+    float fCosT = DotProduct(q, key2.m_quatRotation);
+    if (fCosT < 0.0f) {
+      key2.m_quatRotation.v[0] = -key2.m_quatRotation.v[0];
+      key2.m_quatRotation.v[1] = -key2.m_quatRotation.v[1];
+      key2.m_quatRotation.v[2] = -key2.m_quatRotation.v[2];
+      key2.m_quatRotation.v[3] = -key2.m_quatRotation.v[3];
+    }
+    q = key2.m_quatRotation;
+  }
+}
+
+void CAnimBlendSequence::Uncompress(uint8 *pDataBlock) {
+  int32 i;
+
+  if (m_iNumKeyFrames == 0)
+    return;
+
+  if (IsFlagSet(ABS_FLAG_HASTRANSLATION)) {
+    CAnimBlendKeyFrame *pKeys;
+    if (pDataBlock)
+      pKeys = (CAnimBlendKeyFrame *)pDataBlock;
+    else
+      pKeys = (CAnimBlendKeyFrame *)CMemoryMgr::Malloc(
+          m_iNumKeyFrames * sizeof(CAnimBlendKeyFrame), 0);
+
+    CCompressedAnimBlendKeyFrame *pCompKeys =
+        (CCompressedAnimBlendKeyFrame *)m_pKeyFrames;
+    for (i = 0; i < m_iNumKeyFrames; i++) {
+      DecompressQuaternion(pKeys[i].m_quatRotation,
+                           pCompKeys[i].m_quatRotation);
+      pKeys[i].m_fDeltaTime =
+          DecompressKeyframeTimeFloat(pCompKeys[i].m_fDeltaTime);
+      DecompressAnimTranslationVector(pKeys[i].m_vecTranslation,
+                                      pCompKeys[i].m_vecTranslation);
     }
 
-    return false;
+    if (!IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM))
+      CMemoryMgr::Free(m_pKeyFrames);
+    m_pKeyFrames = (uint8 *)pKeys;
+  } else {
+    CAnimBlendKeyFrameNoTrans *pKeys;
+    if (pDataBlock)
+      pKeys = (CAnimBlendKeyFrameNoTrans *)pDataBlock;
+    else
+      pKeys = (CAnimBlendKeyFrameNoTrans *)CMemoryMgr::Malloc(
+          m_iNumKeyFrames * sizeof(CAnimBlendKeyFrameNoTrans), 0);
+
+    CCompressedAnimBlendKeyFrameNoTrans *pCompKeys =
+        (CCompressedAnimBlendKeyFrameNoTrans *)m_pKeyFrames;
+    for (i = 0; i < m_iNumKeyFrames; i++) {
+      DecompressQuaternion(pKeys[i].m_quatRotation,
+                           pCompKeys[i].m_quatRotation);
+      pKeys[i].m_fDeltaTime =
+          DecompressKeyframeTimeFloat(pCompKeys[i].m_fDeltaTime);
+    }
+
+    if (!IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM))
+      CMemoryMgr::Free(m_pKeyFrames);
+    m_pKeyFrames = (uint8 *)pKeys;
+  }
+
+  if (pDataBlock)
+    SetFlag(ABS_FLAG_DOESNT_OWN_KEYMEM);
+  else
+    ClearFlag(ABS_FLAG_DOESNT_OWN_KEYMEM);
+  ClearFlag(ABS_FLAG_ISCOMPRESSED);
 }
 
-void CAnimBlendSequence::Print()
-{
+void CAnimBlendSequence::RemoveUncompressedData(uint8 *pDataBlock) {
+  if (m_iNumKeyFrames == 0)
+    return;
+
+  CompressKeyframes(pDataBlock);
 }
+
+void CAnimBlendSequence::CompressKeyframes(uint8 *pDataBlock) {
+  int32 i;
+
+  if (m_iNumKeyFrames == 0)
+    return;
+
+  if (IsFlagSet(ABS_FLAG_HASTRANSLATION)) {
+    CCompressedAnimBlendKeyFrame *pCompKeys;
+    if (pDataBlock)
+      pCompKeys = (CCompressedAnimBlendKeyFrame *)pDataBlock;
+    else
+      pCompKeys = (CCompressedAnimBlendKeyFrame *)CMemoryMgr::Malloc(
+          m_iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrame), 0);
+
+    CAnimBlendKeyFrame *pKeys = (CAnimBlendKeyFrame *)m_pKeyFrames;
+    for (i = 0; i < m_iNumKeyFrames; i++) {
+      CompressQuaternion(pCompKeys[i].m_quatRotation, pKeys[i].m_quatRotation);
+      pCompKeys[i].m_fDeltaTime =
+          CompressKeyframeTimeFloat(pKeys[i].m_fDeltaTime);
+      CompressAnimTranslationVector(pCompKeys[i].m_vecTranslation,
+                                    pKeys[i].m_vecTranslation);
+    }
+
+    if (!IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM))
+      CMemoryMgr::Free(m_pKeyFrames);
+    m_pKeyFrames = (uint8 *)pCompKeys;
+  } else {
+    CCompressedAnimBlendKeyFrameNoTrans *pCompKeys;
+    if (pDataBlock)
+      pCompKeys = (CCompressedAnimBlendKeyFrameNoTrans *)pDataBlock;
+    else
+      pCompKeys = (CCompressedAnimBlendKeyFrameNoTrans *)CMemoryMgr::Malloc(
+          m_iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrameNoTrans), 0);
+
+    CAnimBlendKeyFrameNoTrans *pKeys =
+        (CAnimBlendKeyFrameNoTrans *)m_pKeyFrames;
+    for (i = 0; i < m_iNumKeyFrames; i++) {
+      CompressQuaternion(pCompKeys[i].m_quatRotation, pKeys[i].m_quatRotation);
+      pCompKeys[i].m_fDeltaTime =
+          CompressKeyframeTimeFloat(pKeys[i].m_fDeltaTime);
+    }
+
+    if (!IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM))
+      CMemoryMgr::Free(m_pKeyFrames);
+    m_pKeyFrames = (uint8 *)pCompKeys;
+  }
+
+  if (pDataBlock)
+    SetFlag(ABS_FLAG_DOESNT_OWN_KEYMEM);
+  else
+    ClearFlag(ABS_FLAG_DOESNT_OWN_KEYMEM);
+  SetFlag(ABS_FLAG_ISCOMPRESSED);
+}
+
+bool CAnimBlendSequence::MoveMemory() {
+  if (!IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM)) {
+    if (m_pKeyFrames) {
+      uint8 *pNewKeyFrames = (uint8 *)CMemoryMgr::MoveMemory(m_pKeyFrames);
+      if (pNewKeyFrames != m_pKeyFrames) {
+        m_pKeyFrames = pNewKeyFrames;
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+void CAnimBlendSequence::Print() {}

@@ -2,13 +2,13 @@
 
 #include <rwcore.h>
 
-/* RwStream, RwMemory and the public functions come from rwcore.h. These are Android's (bastream.h) */
+/* RwStream, RwMemory and the public functions come from rwcore.h. These are
+ * Android's (bastream.h) */
 
 typedef struct rwStreamGlobals rwStreamGlobals;
 
-struct rwStreamGlobals
-{
-    RwFreeList *streamFreeList;
+struct rwStreamGlobals {
+  RwFreeList *streamFreeList;
 };
 
 /* functions (defined in bastream.c) */

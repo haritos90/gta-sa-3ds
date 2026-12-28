@@ -1,31 +1,34 @@
-// CustomBuildingDNPipeline.h (nvc, nvcClump) and the two inlines that call them come first: the original's layout
-// places them. Their copies (5327c0, 5327d0) are the original's first two, ahead of Entity.h's (Placeable.h's
+// CustomBuildingDNPipeline.h (nvc, nvcClump) and the two inlines that call them
+// come first: the original's layout places them. Their copies (5327c0, 5327d0)
+// are the original's first two, ahead of Entity.h's (Placeable.h's
 // HasFullTransform)
 #include "../Pipes/MBR/CustomBuildingDNPipeline.h"
 
-// The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
-// used once with no meaning beyond it. Android's Entity.cpp has 88 of their 88 values as literals too, and no name is
-// known for them, so they stay numbers (#4452).
+// The float literals left bare in this file are tuning (forces, speeds,
+// distances, times, scales) and arithmetic, most used once with no meaning
+// beyond it. Android's Entity.cpp has 88 of their 88 values as literals too,
+// and no name is known for them, so they stay numbers (#4452).
 
-// PC-only, with no name anywhere: this file's first two copies (5327c0, 5327d0) are bare jumps to nvc and nvcClump,
-// so the original called those through inlines taking the same arguments
-// The inlines are written from their copies; their real names, owner, header and which calls went through them
-// aren't known (was FAKEMATCH #2870; accepted as class ST under the naming rule and ruling 1, maintainer 2026-11-20 on
-// #3296)
-// real name unknown: named from what it does: an invented inline that calls nvc (was sub_5327C0)
-inline void UpdateAtomicDNColours(RpAtomic *pAtomic, RwBool bForce)
-{
-    nvc(pAtomic, bForce);
+// PC-only, with no name anywhere: this file's first two copies (5327c0, 5327d0)
+// are bare jumps to nvc and nvcClump, so the original called those through
+// inlines taking the same arguments The inlines are written from their copies;
+// their real names, owner, header and which calls went through them aren't
+// known (was FAKEMATCH #2870; accepted as class ST under the naming rule and
+// ruling 1, maintainer 2026-11-20 on #3296) real name unknown: named from what
+// it does: an invented inline that calls nvc (was sub_5327C0)
+inline void UpdateAtomicDNColours(RpAtomic *pAtomic, RwBool bForce) {
+  nvc(pAtomic, bForce);
 }
 
-// real name unknown: named from what it does: an invented inline that calls nvcClump (was sub_5327D0)
-inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce)
-{
-    nvcClump(pClump, bForce);
+// real name unknown: named from what it does: an invented inline that calls
+// nvcClump (was sub_5327D0)
+inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce) {
+  nvcClump(pClump, bForce);
 }
 
-// Placeable.h and Rect.h ahead of Entity.h: the original's layout places them. Its copy run has Placeable.h's
-// HasFullTransform (5327e0), then CRect::Add (5327f0), then ColModel.h's GetBoundOffset (532850), which Entity.h brings
+// Placeable.h and Rect.h ahead of Entity.h: the original's layout places them.
+// Its copy run has Placeable.h's HasFullTransform (5327e0), then CRect::Add
+// (5327f0), then ColModel.h's GetBoundOffset (532850), which Entity.h brings
 #include "Placeable.h"
 
 #include "../Maths/Rect.h"
@@ -49,20 +52,7 @@ inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce)
 #include "coll_sector_cache_3ds.h"
 #include "ped_split_3ds.h"
 #endif
-#include "../Renderer/Streaming.h"
-#include "../Renderer/fluff.h"
-#include "../Renderer/pointlights.h"
-#include "../Renderer/specialfx.h"
-#include "../Renderer/windmodifiers.h"
-#include "../Vehicles/WaterLevel.h"
-#include "Camera.h"
-#include "Clock.h"
-#include "Physical.h"
-#include "PtrList.h"
-#include "World.h"
-#include "General.h"
-#include "ModelIndices.h"
-#include "Timer.h"
+#include "../Buildings/Building.h"
 #include "../Control/tag.h"
 #include "../Control/trafficlights.h"
 #include "../ModelInfo/AtomicModelInfo.h"
@@ -71,20 +61,33 @@ inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce)
 #include "../Peds/Ped.h"
 #include "../Peds/PedAttractor.h"
 #include "../Renderer/2DEffect.h"
+#include "../Renderer/Streaming.h"
+#include "../Renderer/fluff.h"
 #include "../Renderer/glass.h"
-#include "TimeCycle.h"
+#include "../Renderer/pointlights.h"
+#include "../Renderer/specialfx.h"
 #include "../Renderer/weather.h"
+#include "../Renderer/windmodifiers.h"
 #include "../RwStuff/handy.h"
 #include "../Vehicles/Vehicle.h"
-#include "../Buildings/Building.h"
+#include "../Vehicles/WaterLevel.h"
+#include "Camera.h"
+#include "Clock.h"
 #include "Dummy.h"
+#include "General.h"
 #include "ModelIds.h"
+#include "ModelIndices.h"
+#include "Physical.h"
+#include "PtrList.h"
+#include "TimeCycle.h"
+#include "Timer.h"
+#include "World.h"
 #ifdef PLATFORM_3DS
 #include "Renderer.h"
 #include "memory_3ds.h"
-#include "visibility_3ds.h"
 #include "repeatable_3ds.h"
 #include "texture_retry_3ds.h"
+#include "visibility_3ds.h"
 #endif
 
 // RenderWare's UV animation and MatFX plugins
@@ -101,15 +104,15 @@ inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce)
 #endif
 
 #ifdef PLATFORM_3DS
-// Derive deterministic entity RNG keys from position and model during repeatable runs.
-static s_native EntityKey(CEntity *entity)
-{
-    if (PortRepeatable())
-    {
-        const CVector &pos = entity->GetPosition();
-        return PortRepeatableKey(pos.x, pos.y, pos.z, (unsigned int)entity->m_nModelIndex);
-    }
-    return (s_native)entity;
+// Derive deterministic entity RNG keys from position and model during
+// repeatable runs.
+static s_native EntityKey(CEntity *entity) {
+  if (PortRepeatable()) {
+    const CVector &pos = entity->GetPosition();
+    return PortRepeatableKey(pos.x, pos.y, pos.z,
+                             (unsigned int)entity->m_nModelIndex);
+  }
+  return (s_native)entity;
 }
 #define ENTITY_KEY(entity) EntityKey(entity)
 #else
@@ -117,1240 +120,1133 @@ static s_native EntityKey(CEntity *entity)
 #endif
 
 #ifdef PLATFORM_3DS
-PortBuildingBound gPortBuildingBoundCache[PORT_BUILDING_BOUND_CACHE_SIZE] __attribute__((aligned(32)));
+PortBuildingBound gPortBuildingBoundCache[PORT_BUILDING_BOUND_CACHE_SIZE]
+    __attribute__((aligned(32)));
 #endif
 
-CEntity::CEntity()
-{
-    SetType(ENTITY_TYPE_NOTHING);
-    m_info.nStatus = STATUS_ABANDONED;
-    m_nFlags.bUsesCollision = false;
-    m_nFlags.bCollisionProcessed = false;
-    m_nFlags.bIsStatic = false;
-    m_nFlags.bHasContacted = false;
-    m_nFlags.bIsStuck = false;
-    m_nFlags.bIsInSafePosition = false;
-    m_nFlags.bWasPostponed = false;
-    m_nFlags.bIsVisible = true;
-    m_nFlags.bIsBIGBuilding = false;
-    m_nFlags.bRenderDamaged = false;
-    m_nFlags.bStreamingDontDelete = false;
-    m_nFlags.bRemoveFromWorld = false;
-    m_nFlags.bHasHitWall = false;
-    m_nFlags.bImBeingRendered = false;
-    m_nFlags.bDrawLast = false;
-    m_nFlags.bDistanceFade = false;
-    m_nFlags.bDontCastShadowsOn = false;
-    m_nFlags.bOffscreen = false;
-    m_nFlags.bIsStaticWaitingForCollision = false;
-    m_nFlags.bDontStream = false;
-    m_nFlags.bUnderwater = false;
-    m_nFlags.bHasPreRenderEffects = false;
-    m_nFlags.bIsTempBuilding = false;
-    m_nFlags.bDontUpdateHierarchy = false;
-    m_nFlags.bHasRoadsignText = false;
-    m_nFlags.bDisplayedSuperLowLOD = false;
-    m_nFlags.bIsProcObject = false;
-    m_nFlags.bBackfaceCulled = true;
-    m_nFlags.bLightObject = false;
-    m_nFlags.bUnimportantStream = false;
-    m_nFlags.bTunnel = false;
-    m_nFlags.bTunnelTransition = false;
+CEntity::CEntity() {
+  SetType(ENTITY_TYPE_NOTHING);
+  m_info.nStatus = STATUS_ABANDONED;
+  m_nFlags.bUsesCollision = false;
+  m_nFlags.bCollisionProcessed = false;
+  m_nFlags.bIsStatic = false;
+  m_nFlags.bHasContacted = false;
+  m_nFlags.bIsStuck = false;
+  m_nFlags.bIsInSafePosition = false;
+  m_nFlags.bWasPostponed = false;
+  m_nFlags.bIsVisible = true;
+  m_nFlags.bIsBIGBuilding = false;
+  m_nFlags.bRenderDamaged = false;
+  m_nFlags.bStreamingDontDelete = false;
+  m_nFlags.bRemoveFromWorld = false;
+  m_nFlags.bHasHitWall = false;
+  m_nFlags.bImBeingRendered = false;
+  m_nFlags.bDrawLast = false;
+  m_nFlags.bDistanceFade = false;
+  m_nFlags.bDontCastShadowsOn = false;
+  m_nFlags.bOffscreen = false;
+  m_nFlags.bIsStaticWaitingForCollision = false;
+  m_nFlags.bDontStream = false;
+  m_nFlags.bUnderwater = false;
+  m_nFlags.bHasPreRenderEffects = false;
+  m_nFlags.bIsTempBuilding = false;
+  m_nFlags.bDontUpdateHierarchy = false;
+  m_nFlags.bHasRoadsignText = false;
+  m_nFlags.bDisplayedSuperLowLOD = false;
+  m_nFlags.bIsProcObject = false;
+  m_nFlags.bBackfaceCulled = true;
+  m_nFlags.bLightObject = false;
+  m_nFlags.bUnimportantStream = false;
+  m_nFlags.bTunnel = false;
+  m_nFlags.bTunnelTransition = false;
 
-    m_nScanCode = 0;
-    m_nModelIndex = -1;
-    m_pRwObject = NULL;
-    m_areaCode = 0;
-    m_iplIndex = 0;
-    RandomSeed = CGeneral::GetRandomNumber();
-    pReferences = NULL;
-    m_pLastRenderedLink = NULL;
-    numLodChildren = 0;
-    numLodChildrenRendered = 0;
-    m_pLod = NULL;
+  m_nScanCode = 0;
+  m_nModelIndex = -1;
+  m_pRwObject = NULL;
+  m_areaCode = 0;
+  m_iplIndex = 0;
+  RandomSeed = CGeneral::GetRandomNumber();
+  pReferences = NULL;
+  m_pLastRenderedLink = NULL;
+  numLodChildren = 0;
+  numLodChildrenRendered = 0;
+  m_pLod = NULL;
 }
 
-CEntity::~CEntity()
-{
+CEntity::~CEntity() {
 #ifdef PLATFORM_3DS
-    // Invalidate any cached building bounding sphere referencing this destroyed entity.
-    unsigned idx = PortBuildingBoundIndex(this);
-    if (gPortBuildingBoundCache[idx].entity == this)
-        gPortBuildingBoundCache[idx].entity = NULL;
-    if (GetIsTypeBuilding() || GetIsTypeDummy())
-        gPortVisWorldGen++;
-    if (numLodChildrenRendered > 0)
-        CRenderer::PortNotifyLodChildDestroyed(this, numLodChildrenRendered);
+  // Invalidate any cached building bounding sphere referencing this destroyed
+  // entity.
+  unsigned idx = PortBuildingBoundIndex(this);
+  if (gPortBuildingBoundCache[idx].entity == this)
+    gPortBuildingBoundCache[idx].entity = NULL;
+  if (GetIsTypeBuilding() || GetIsTypeDummy())
+    gPortVisWorldGen++;
+  if (numLodChildrenRendered > 0)
+    CRenderer::PortNotifyLodChildDestroyed(this, numLodChildrenRendered);
 #endif
-    if (m_pLod)
-        m_pLod->RemoveLodChild();
-    DeleteRwObject();
-    ResolveReferences();
+  if (m_pLod)
+    m_pLod->RemoveLodChild();
+  DeleteRwObject();
+  ResolveReferences();
 }
 
-void CEntity::SetModelIndex(uint32 index)
-{
-    SetModelIndexNoCreate(index);
-    CreateRwObject();
+void CEntity::SetModelIndex(uint32 index) {
+  SetModelIndexNoCreate(index);
+  CreateRwObject();
 }
 
-void CEntity::SetModelIndexNoCreate(uint32 index)
-{
-    CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(index);
+void CEntity::SetModelIndexNoCreate(uint32 index) {
+  CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(index);
 
-    m_nModelIndex = index;
+  m_nModelIndex = index;
 
-    m_nFlags.bHasPreRenderEffects = HasPreRenderEffects();
+  m_nFlags.bHasPreRenderEffects = HasPreRenderEffects();
 
-    if (pModelInfo->GetDrawLast())
-        m_nFlags.bDrawLast = true;
+  if (pModelInfo->GetDrawLast())
+    m_nFlags.bDrawLast = true;
 
-    if (!pModelInfo->GetIsBackFaceCulled())
-        m_nFlags.bBackfaceCulled = false;
+  if (!pModelInfo->GetIsBackFaceCulled())
+    m_nFlags.bBackfaceCulled = false;
 
-    if (pModelInfo->AsAtomicModelInfoPtr() && !pModelInfo->AsAtomicModelInfoPtr()->GetIsUpgrade() &&
-        pModelInfo->AsAtomicModelInfoPtr()->GetIsTag())
-        CTagManager::AddTag(this);
+  if (pModelInfo->AsAtomicModelInfoPtr() &&
+      !pModelInfo->AsAtomicModelInfoPtr()->GetIsUpgrade() &&
+      pModelInfo->AsAtomicModelInfoPtr()->GetIsTag())
+    CTagManager::AddTag(this);
 }
 
-float WindTabel[16] = {1.0f, 0.5f, 0.2f, 0.7f, 0.4f, 1.0f, 0.5f, 0.3f, 0.2f, 0.1f, 0.7f, 0.6f, 0.3f, 1.0f, 0.5f, 0.2f};
+float WindTabel[16] = {1.0f, 0.5f, 0.2f, 0.7f, 0.4f, 1.0f, 0.5f, 0.3f,
+                       0.2f, 0.1f, 0.7f, 0.6f, 0.3f, 1.0f, 0.5f, 0.2f};
 
-float BannerWindTabel[32] = {0.0f,  0.3f,  0.6f,  0.85f, 0.99f, 0.97f, 0.65f, 0.15f, -0.1f,  0.0f,  0.35f,
-                             0.57f, 0.55f, 0.35f, 0.45f, 0.67f, 0.73f, 0.45f, 0.25f, 0.35f,  0.35f, 0.11f,
-                             0.13f, 0.21f, 0.28f, 0.28f, 0.22f, 0.1f,  0.0f,  -0.1f, -0.17f, -0.12f};
+float BannerWindTabel[32] = {0.0f,  0.3f,  0.6f,   0.85f, 0.99f, 0.97f, 0.65f,
+                             0.15f, -0.1f, 0.0f,   0.35f, 0.57f, 0.55f, 0.35f,
+                             0.45f, 0.67f, 0.73f,  0.45f, 0.25f, 0.35f, 0.35f,
+                             0.11f, 0.13f, 0.21f,  0.28f, 0.28f, 0.22f, 0.1f,
+                             0.0f,  -0.1f, -0.17f, -0.12f};
 
-// in the reverse of the original's .bss order, as the precompiled header lays out the last defined first
+// in the reverse of the original's .bss order, as the precompiled header lays
+// out the last defined first
 int32 numBBfailed;
 int32 gBuildings;
 
 #ifdef PLATFORM_3DS
 // Creates a sign's text on its place, or none when memory is short.
-static bool CreateRoadsignText(C2dEffect *pEffect)
-{
-    char *textTabPtr = pEffect->attr.rs.textTabPtr;
+static bool CreateRoadsignText(C2dEffect *pEffect) {
+  char *textTabPtr = pEffect->attr.rs.textTabPtr;
 
-    char *pText1 = textTabPtr;
-    char *pText2 = textTabPtr + 16;
-    char *pText3 = textTabPtr + 32;
-    char *pText4 = textTabPtr + 48;
+  char *pText1 = textTabPtr;
+  char *pText2 = textTabPtr + 16;
+  char *pText3 = textTabPtr + 32;
+  char *pText4 = textTabPtr + 48;
 
-    RpAtomic *rsAtomic = CCustomRoadsignMgr::CreateRoadsignAtomic(
-        pEffect->attr.rs.width, pEffect->attr.rs.height,
-        C2dEffect::Roadsign_GetNumLinesFromFlags(pEffect->attr.rs.rsFlags), pText1, pText2, pText3, pText4,
-        C2dEffect::Roadsign_GetNumLettersFromFlags(pEffect->attr.rs.rsFlags),
-        C2dEffect::Roadsign_GetPaletteIDFromFlags(pEffect->attr.rs.rsFlags));
-    pEffect->attr.rs.m_rsAtomic = rsAtomic;
-    if (!rsAtomic)
-        return false;
+  RpAtomic *rsAtomic = CCustomRoadsignMgr::CreateRoadsignAtomic(
+      pEffect->attr.rs.width, pEffect->attr.rs.height,
+      C2dEffect::Roadsign_GetNumLinesFromFlags(pEffect->attr.rs.rsFlags),
+      pText1, pText2, pText3, pText4,
+      C2dEffect::Roadsign_GetNumLettersFromFlags(pEffect->attr.rs.rsFlags),
+      C2dEffect::Roadsign_GetPaletteIDFromFlags(pEffect->attr.rs.rsFlags));
+  pEffect->attr.rs.m_rsAtomic = rsAtomic;
+  if (!rsAtomic)
+    return false;
 
-    RwFrame *rsFrame = RpAtomicGetFrame(rsAtomic);
+  RwFrame *rsFrame = RpAtomicGetFrame(rsAtomic);
 
-    RwFrameSetIdentity(rsFrame);
+  RwFrameSetIdentity(rsFrame);
 
-    const RwV3d axisX = {1.0f, 0.0f, 0.0f};
-    const RwV3d axisY = {0.0f, 1.0f, 0.0f};
-    const RwV3d axisZ = {0.0f, 0.0f, 1.0f};
+  const RwV3d axisX = {1.0f, 0.0f, 0.0f};
+  const RwV3d axisY = {0.0f, 1.0f, 0.0f};
+  const RwV3d axisZ = {0.0f, 0.0f, 1.0f};
 
-    RwFrameRotate(rsFrame, &axisZ, pEffect->attr.rs.rotZ, rwCOMBINEREPLACE);
-    RwFrameRotate(rsFrame, &axisX, pEffect->attr.rs.rotX, rwCOMBINEPOSTCONCAT);
-    RwFrameRotate(rsFrame, &axisY, pEffect->attr.rs.rotY, rwCOMBINEPOSTCONCAT);
+  RwFrameRotate(rsFrame, &axisZ, pEffect->attr.rs.rotZ, rwCOMBINEREPLACE);
+  RwFrameRotate(rsFrame, &axisX, pEffect->attr.rs.rotX, rwCOMBINEPOSTCONCAT);
+  RwFrameRotate(rsFrame, &axisY, pEffect->attr.rs.rotY, rwCOMBINEPOSTCONCAT);
 
-    RwV3d trans;
-    trans.x = pEffect->m_posn.x;
-    trans.y = pEffect->m_posn.y;
-    trans.z = pEffect->m_posn.z;
-    RwFrameTranslate(rsFrame, &trans, rwCOMBINEPOSTCONCAT);
+  RwV3d trans;
+  trans.x = pEffect->m_posn.x;
+  trans.y = pEffect->m_posn.y;
+  trans.z = pEffect->m_posn.z;
+  RwFrameTranslate(rsFrame, &trans, rwCOMBINEPOSTCONCAT);
 
-    RwFrameUpdateObjects(rsFrame);
-    return true;
+  RwFrameUpdateObjects(rsFrame);
+  return true;
 }
 
 // Gives the signs of a visible model the text that found no memory before.
-static void RetryRoadsignText(CBaseModelInfo *pBaseModel)
-{
-    static PortTextureRetry retry;
-    const int32 numEffects = pBaseModel->GetNum2dEffects();
-    for (int32 C = 0; C < numEffects; C++)
-    {
-        C2dEffect *pEffect = pBaseModel->Get2dEffect(C);
-        if (pEffect->m_type != ET_ROADSIGN || pEffect->attr.rs.m_rsAtomic)
-            continue;
-        // The texels take 32 bits at most.
-        const size_t bytes = C2dEffect::Roadsign_GetNumLinesFromFlags(pEffect->attr.rs.rsFlags) *
-                             C2dEffect::Roadsign_GetNumLettersFromFlags(pEffect->attr.rs.rsFlags) *
-                             ROADSIGN_CHAR_BYTES * ROADSIGN_CHAR_HEIGHT;
-        if (PortTextureRetryDue(retry, CTimer::m_FrameCounter, bytes, PortMemoryTexturePoolFree()))
-            PortTextureRetryDone(retry, CTimer::m_FrameCounter, CreateRoadsignText(pEffect));
-    }
+static void RetryRoadsignText(CBaseModelInfo *pBaseModel) {
+  static PortTextureRetry retry;
+  const int32 numEffects = pBaseModel->GetNum2dEffects();
+  for (int32 C = 0; C < numEffects; C++) {
+    C2dEffect *pEffect = pBaseModel->Get2dEffect(C);
+    if (pEffect->m_type != ET_ROADSIGN || pEffect->attr.rs.m_rsAtomic)
+      continue;
+    // The texels take 32 bits at most.
+    const size_t bytes =
+        C2dEffect::Roadsign_GetNumLinesFromFlags(pEffect->attr.rs.rsFlags) *
+        C2dEffect::Roadsign_GetNumLettersFromFlags(pEffect->attr.rs.rsFlags) *
+        ROADSIGN_CHAR_BYTES * ROADSIGN_CHAR_HEIGHT;
+    if (PortTextureRetryDue(retry, CTimer::m_FrameCounter, bytes,
+                            PortMemoryTexturePoolFree()))
+      PortTextureRetryDone(retry, CTimer::m_FrameCounter,
+                           CreateRoadsignText(pEffect));
+  }
 }
 #endif
 
-// Maths.h's RADTODEG: libGTASA's rows 352:79 and 354:51 put both operations of each heading conversion in
-// CreateEffects in one column, and its outer brackets are what cl 13 needs: without them it adds the rotations right
-// after the fmuls instead of just before each is stored (was `(GetHeading() * 180.0f / PI)`)
+// Maths.h's RADTODEG: libGTASA's rows 352:79 and 354:51 put both operations of
+// each heading conversion in CreateEffects in one column, and its outer
+// brackets are what cl 13 needs: without them it adds the rotations right after
+// the fmuls instead of just before each is stored (was `(GetHeading() * 180.0f
+// / PI)`)
 
-void CEntity::CreateEffects()
-{
-    m_nFlags.bHasRoadsignText = false;
+void CEntity::CreateEffects() {
+  m_nFlags.bHasRoadsignText = false;
 
-    CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
+  CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
 
-    const int32 numEffects = pBaseModel->GetNum2dEffects();
-    for (int32 C = 0; C < numEffects; C++)
-    {
-        C2dEffect *pEffect = pBaseModel->Get2dEffect(C);
+  const int32 numEffects = pBaseModel->GetNum2dEffects();
+  for (int32 C = 0; C < numEffects; C++) {
+    C2dEffect *pEffect = pBaseModel->Get2dEffect(C);
 
-        switch (pEffect->m_type)
-        {
-        case ET_PEDQUEUE:
-            if (pEffect->attr.q.m_type == QT_TRIGGER_SCRIPT)
-                CTheScripts::ScriptsForBrains.RequestAttractorScriptBrainWithThisName(pEffect->attr.q.m_scriptName);
-            break;
-        case ET_PARTICLE:
-        {
-            FxSystem_c *fxSysPtr;
-            g_fx.CreateEntityFx(this, pEffect->attr.p.m_name, &pEffect->m_posn, GetRwMatrix());
-            break;
-        }
-        case ET_ROADSIGN:
-        {
-            m_nFlags.bHasRoadsignText = true;
+    switch (pEffect->m_type) {
+    case ET_PEDQUEUE:
+      if (pEffect->attr.q.m_type == QT_TRIGGER_SCRIPT)
+        CTheScripts::ScriptsForBrains.RequestAttractorScriptBrainWithThisName(
+            pEffect->attr.q.m_scriptName);
+      break;
+    case ET_PARTICLE: {
+      FxSystem_c *fxSysPtr;
+      g_fx.CreateEntityFx(this, pEffect->attr.p.m_name, &pEffect->m_posn,
+                          GetRwMatrix());
+      break;
+    }
+    case ET_ROADSIGN: {
+      m_nFlags.bHasRoadsignText = true;
 
 #ifdef PLATFORM_3DS
-            CreateRoadsignText(pEffect);
+      CreateRoadsignText(pEffect);
 #else
-            char *textTabPtr = pEffect->attr.rs.textTabPtr;
+      char *textTabPtr = pEffect->attr.rs.textTabPtr;
 
-            char *pText1 = textTabPtr;
-            char *pText2 = textTabPtr + 16;
-            char *pText3 = textTabPtr + 32;
-            char *pText4 = textTabPtr + 48;
+      char *pText1 = textTabPtr;
+      char *pText2 = textTabPtr + 16;
+      char *pText3 = textTabPtr + 32;
+      char *pText4 = textTabPtr + 48;
 
-            RpAtomic *rsAtomic = CCustomRoadsignMgr::CreateRoadsignAtomic(
-                pEffect->attr.rs.width, pEffect->attr.rs.height,
-                C2dEffect::Roadsign_GetNumLinesFromFlags(pEffect->attr.rs.rsFlags), pText1, pText2, pText3, pText4,
-                C2dEffect::Roadsign_GetNumLettersFromFlags(pEffect->attr.rs.rsFlags),
-                C2dEffect::Roadsign_GetPaletteIDFromFlags(pEffect->attr.rs.rsFlags));
+      RpAtomic *rsAtomic = CCustomRoadsignMgr::CreateRoadsignAtomic(
+          pEffect->attr.rs.width, pEffect->attr.rs.height,
+          C2dEffect::Roadsign_GetNumLinesFromFlags(pEffect->attr.rs.rsFlags),
+          pText1, pText2, pText3, pText4,
+          C2dEffect::Roadsign_GetNumLettersFromFlags(pEffect->attr.rs.rsFlags),
+          C2dEffect::Roadsign_GetPaletteIDFromFlags(pEffect->attr.rs.rsFlags));
 
-            RwFrame *rsFrame = RpAtomicGetFrame(rsAtomic);
+      RwFrame *rsFrame = RpAtomicGetFrame(rsAtomic);
 
-            RwFrameSetIdentity(rsFrame);
+      RwFrameSetIdentity(rsFrame);
 
-            // RV (#3296): libGTASA's axisX/axisY/axisZ are function-local statics (DW_OP_addr, 313-315), but PC builds
-            // them on the stack, and `static const RwV3d` gives other bytes (sta, rvn, 2026-11-21)
-            const RwV3d axisX = {1.0f, 0.0f, 0.0f};
-            const RwV3d axisY = {0.0f, 1.0f, 0.0f};
-            const RwV3d axisZ = {0.0f, 0.0f, 1.0f};
+      // RV (#3296): libGTASA's axisX/axisY/axisZ are function-local statics
+      // (DW_OP_addr, 313-315), but PC builds them on the stack, and `static
+      // const RwV3d` gives other bytes (sta, rvn, 2026-11-21)
+      const RwV3d axisX = {1.0f, 0.0f, 0.0f};
+      const RwV3d axisY = {0.0f, 1.0f, 0.0f};
+      const RwV3d axisZ = {0.0f, 0.0f, 1.0f};
 
-            RwFrameRotate(rsFrame, &axisZ, pEffect->attr.rs.rotZ, rwCOMBINEREPLACE);
-            RwFrameRotate(rsFrame, &axisX, pEffect->attr.rs.rotX, rwCOMBINEPOSTCONCAT);
-            RwFrameRotate(rsFrame, &axisY, pEffect->attr.rs.rotY, rwCOMBINEPOSTCONCAT);
+      RwFrameRotate(rsFrame, &axisZ, pEffect->attr.rs.rotZ, rwCOMBINEREPLACE);
+      RwFrameRotate(rsFrame, &axisX, pEffect->attr.rs.rotX,
+                    rwCOMBINEPOSTCONCAT);
+      RwFrameRotate(rsFrame, &axisY, pEffect->attr.rs.rotY,
+                    rwCOMBINEPOSTCONCAT);
 
-            RwV3d trans;
-            trans.x = pEffect->m_posn.x;
-            trans.y = pEffect->m_posn.y;
-            trans.z = pEffect->m_posn.z;
-            RwFrameTranslate(rsFrame, &trans, rwCOMBINEPOSTCONCAT);
+      RwV3d trans;
+      trans.x = pEffect->m_posn.x;
+      trans.y = pEffect->m_posn.y;
+      trans.z = pEffect->m_posn.z;
+      RwFrameTranslate(rsFrame, &trans, rwCOMBINEPOSTCONCAT);
 
-            RwFrameUpdateObjects(rsFrame);
+      RwFrameUpdateObjects(rsFrame);
 
-            pEffect->attr.rs.m_rsAtomic = rsAtomic;
+      pEffect->attr.rs.m_rsAtomic = rsAtomic;
 #endif
-            break;
-        }
-        case ET_ENTRYEXIT:
-        {
-            CEntryExitAttr &ee = pEffect->attr.e;
-            CVector posn;
-            CVector spawn = CVector(ee.spawnx, ee.spawny, ee.spawnz) + pEffect->m_posn;
-            TransformIntoWorldSpace(posn, pEffect->m_posn);
-            spawn = TransformIntoWorldSpace(spawn);
-
-            if (ee.extraFlags & (EEFLAG_RANDOMLY_CLOSED >> 8))
-            {
-                uint32 day = CClock::GetGameClockDays();
-                if (ee.openTime > ee.shutTime && CClock::GetGameClockHours() < ee.shutTime)
-                    day--;
-                CGeneral::SetRandomSeed(day + ENTITY_KEY(this));
-            }
-
-            int32 eeIndex = CEntryExitManager::AddOne(
-                posn.x, posn.y, posn.z, ee.prot + RADTODEG(GetHeading()), ee.wx, ee.wy, 0.0f, spawn.x, spawn.y,
-                spawn.z, ee.spawnrot + RADTODEG(GetHeading()), ee.areacode, ee.flags + (ee.extraFlags << 8),
-                ee.extracol, ee.openTime, ee.shutTime, 0, ee.cTitle);
-
-            if (eeIndex != -1)
-            {
-                CEntryExit *pEE = CEntryExitManager::GetEntryExit(eeIndex);
-                if (pEE->pLink && !(pEE->pLink->flags & EEFLAG_ENABLED))
-                    pEE->flags &= ~EEFLAG_ENABLED;
-            }
-            break;
-        }
-        case ET_ESCALATOR:
-        {
-            CVector vCrs1, vCrs2, vCrs3, vCrs4;
-            TransformIntoWorldSpace(vCrs1, pEffect->m_posn);
-            TransformIntoWorldSpace(
-                vCrs2, CVector(pEffect->attr.es.Coors1X, pEffect->attr.es.Coors1Y, pEffect->attr.es.Coors1Z));
-            TransformIntoWorldSpace(
-                vCrs3, CVector(pEffect->attr.es.Coors2X, pEffect->attr.es.Coors2Y, pEffect->attr.es.Coors2Z));
-            TransformIntoWorldSpace(
-                vCrs4, CVector(pEffect->attr.es.Coors3X, pEffect->attr.es.Coors3Y, pEffect->attr.es.Coors3Z));
-            CEscalators::AddOne(vCrs1, vCrs2, vCrs3, vCrs4, !pEffect->attr.es.bGoingUp, this);
-            break;
-        }
-        case ET_LIGHT:
-            m_nFlags.bHasPreRenderEffects = true;
-            break;
-        }
+      break;
     }
+    case ET_ENTRYEXIT: {
+      CEntryExitAttr &ee = pEffect->attr.e;
+      CVector posn;
+      CVector spawn =
+          CVector(ee.spawnx, ee.spawny, ee.spawnz) + pEffect->m_posn;
+      TransformIntoWorldSpace(posn, pEffect->m_posn);
+      spawn = TransformIntoWorldSpace(spawn);
+
+      if (ee.extraFlags & (EEFLAG_RANDOMLY_CLOSED >> 8)) {
+        uint32 day = CClock::GetGameClockDays();
+        if (ee.openTime > ee.shutTime &&
+            CClock::GetGameClockHours() < ee.shutTime)
+          day--;
+        CGeneral::SetRandomSeed(day + ENTITY_KEY(this));
+      }
+
+      int32 eeIndex = CEntryExitManager::AddOne(
+          posn.x, posn.y, posn.z, ee.prot + RADTODEG(GetHeading()), ee.wx,
+          ee.wy, 0.0f, spawn.x, spawn.y, spawn.z,
+          ee.spawnrot + RADTODEG(GetHeading()), ee.areacode,
+          ee.flags + (ee.extraFlags << 8), ee.extracol, ee.openTime,
+          ee.shutTime, 0, ee.cTitle);
+
+      if (eeIndex != -1) {
+        CEntryExit *pEE = CEntryExitManager::GetEntryExit(eeIndex);
+        if (pEE->pLink && !(pEE->pLink->flags & EEFLAG_ENABLED))
+          pEE->flags &= ~EEFLAG_ENABLED;
+      }
+      break;
+    }
+    case ET_ESCALATOR: {
+      CVector vCrs1, vCrs2, vCrs3, vCrs4;
+      TransformIntoWorldSpace(vCrs1, pEffect->m_posn);
+      TransformIntoWorldSpace(vCrs2, CVector(pEffect->attr.es.Coors1X,
+                                             pEffect->attr.es.Coors1Y,
+                                             pEffect->attr.es.Coors1Z));
+      TransformIntoWorldSpace(vCrs3, CVector(pEffect->attr.es.Coors2X,
+                                             pEffect->attr.es.Coors2Y,
+                                             pEffect->attr.es.Coors2Z));
+      TransformIntoWorldSpace(vCrs4, CVector(pEffect->attr.es.Coors3X,
+                                             pEffect->attr.es.Coors3Y,
+                                             pEffect->attr.es.Coors3Z));
+      CEscalators::AddOne(vCrs1, vCrs2, vCrs3, vCrs4,
+                          !pEffect->attr.es.bGoingUp, this);
+      break;
+    }
+    case ET_LIGHT:
+      m_nFlags.bHasPreRenderEffects = true;
+      break;
+    }
+  }
 }
 
-void CEntity::DestroyEffects()
-{
-    CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
+void CEntity::DestroyEffects() {
+  CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
 
-    const int32 numEffects = pBaseModel->GetNum2dEffects();
-    for (int32 C = 0; C < numEffects; C++)
-    {
-        C2dEffect *pEffect = pBaseModel->Get2dEffect(C);
+  const int32 numEffects = pBaseModel->GetNum2dEffects();
+  for (int32 C = 0; C < numEffects; C++) {
+    C2dEffect *pEffect = pBaseModel->Get2dEffect(C);
 
-        if (pEffect->m_type == ET_PEDQUEUE)
-        {
-            if (pEffect->attr.q.m_type == QT_TRIGGER_SCRIPT)
-                CTheScripts::ScriptsForBrains.MarkAttractorScriptBrainWithThisNameAsNoLongerNeeded(
-                    pEffect->attr.q.m_scriptName);
-        }
-        else if (pEffect->m_type == ET_PARTICLE)
-        {
-            g_fx.DestroyEntityFx(this);
-        }
-        else if (pEffect->m_type == ET_ROADSIGN)
-        {
-            RpAtomic *pAtomic = pEffect->attr.rs.m_rsAtomic;
-            if (pAtomic)
-            {
-                DESTROYATOMIC(pAtomic);
-                pEffect->attr.rs.m_rsAtomic = NULL;
-            }
-        }
-        else if (pEffect->m_type == ET_ENTRYEXIT)
-        {
-            CVector posn;
-            TransformIntoWorldSpace(posn, pEffect->m_posn);
-            int32 eeIndex = CEntryExitManager::FindNearestEntryExit(CVector2D(posn), 1.5f, -1);
-            if (eeIndex != -1)
-            {
-                CEntryExit *pEE = CEntryExitManager::GetEntryExit(eeIndex);
-                if (pEE->flags & EEFLAG_IN_USE)
-                    pEE->flags |= EEFLAG_DELETE_AFTER_USE;
-                else
-                    CEntryExitManager::DeleteOne(eeIndex);
-            }
-        }
+    if (pEffect->m_type == ET_PEDQUEUE) {
+      if (pEffect->attr.q.m_type == QT_TRIGGER_SCRIPT)
+        CTheScripts::ScriptsForBrains
+            .MarkAttractorScriptBrainWithThisNameAsNoLongerNeeded(
+                pEffect->attr.q.m_scriptName);
+    } else if (pEffect->m_type == ET_PARTICLE) {
+      g_fx.DestroyEntityFx(this);
+    } else if (pEffect->m_type == ET_ROADSIGN) {
+      RpAtomic *pAtomic = pEffect->attr.rs.m_rsAtomic;
+      if (pAtomic) {
+        DESTROYATOMIC(pAtomic);
+        pEffect->attr.rs.m_rsAtomic = NULL;
+      }
+    } else if (pEffect->m_type == ET_ENTRYEXIT) {
+      CVector posn;
+      TransformIntoWorldSpace(posn, pEffect->m_posn);
+      int32 eeIndex =
+          CEntryExitManager::FindNearestEntryExit(CVector2D(posn), 1.5f, -1);
+      if (eeIndex != -1) {
+        CEntryExit *pEE = CEntryExitManager::GetEntryExit(eeIndex);
+        if (pEE->flags & EEFLAG_IN_USE)
+          pEE->flags |= EEFLAG_DELETE_AFTER_USE;
+        else
+          CEntryExitManager::DeleteOne(eeIndex);
+      }
     }
+  }
 }
 
-void CEntity::CreateRwObject()
-{
-    PORT_VIS_SCOPE_ALWAYS(PORT_UPDATE_VIS_CREATE);
-    if (!m_nFlags.bIsVisible)
-        return;
+void CEntity::CreateRwObject() {
+  PORT_VIS_SCOPE_ALWAYS(PORT_UPDATE_VIS_CREATE);
+  if (!m_nFlags.bIsVisible)
+    return;
+
+  CBaseModelInfo *pModel = CModelInfo::GetModelInfo(m_nModelIndex);
+
+  if (m_nFlags.bRenderDamaged) {
+    CDamageAtomicModelInfo::SetCreateDamagedVersion(true);
+    m_pRwObject = pModel->CreateInstance();
+    CDamageAtomicModelInfo::SetCreateDamagedVersion(false);
+  } else
+    m_pRwObject = pModel->CreateInstance();
+
+  if (m_pRwObject) {
+    if (GetIsTypeBuilding())
+      gBuildings++;
+
+    if (HasFullTransform())
+      m_pMat->UpdateRwMatrix(&((RwFrame *)m_pRwObject->parent)->modelling);
+    else
+      m_transform.UpdateRwMatrix(&((RwFrame *)m_pRwObject->parent)->modelling);
+
+    if (RwObjectGetType(m_pRwObject) == rpATOMIC) {
+      if (CTagManager::IsTag(this))
+        CTagManager::ResetAlpha(this);
+      if (m_pRwObject)
+        UpdateAtomicDNColours((RpAtomic *)m_pRwObject, true);
+    } else if (RwObjectGetType(m_pRwObject) == rpCLUMP) {
+      if (((CClumpModelInfo *)pModel)->GetIsAnimated()) {
+        if (GetIsTypeObject()) {
+          if (!((CPhysical *)this)->m_pMovingListNode)
+            ((CPhysical *)this)->AddToMovingList();
+          SetIsStatic(false);
+        } else {
+          CPtrNodeDoubleLink *pMovingListNode = new CPtrNodeDoubleLink(this);
+          pMovingListNode->Add(CWorld::GetMovingEntityPtrList());
+        }
+
+        if (m_pLod && m_pLod->m_pRwObject &&
+            RwObjectGetType(m_pLod->m_pRwObject) == rpCLUMP) {
+          CAnimBlendAssociation *pLodAnim = RpAnimBlendClumpGetFirstAssociation(
+              (RpClump *)m_pLod->m_pRwObject);
+          if (pLodAnim) {
+            CAnimBlendAssociation *pAnim =
+                RpAnimBlendClumpGetFirstAssociation((RpClump *)m_pRwObject);
+            if (pAnim)
+              pAnim->SetCurrentTime(pLodAnim->GetCurrentTime());
+          }
+        }
+      }
+    }
+
+    pModel->AddRef();
+
+    m_pLastRenderedLink = CStreaming::AddEntity(this);
+
+    CreateEffects();
+
+    RpAtomic *pAtomic;
+    if (RwObjectGetType(m_pRwObject) == rpATOMIC)
+      pAtomic = (RpAtomic *)m_pRwObject;
+    else
+      pAtomic = GetFirstAtomic((RpClump *)m_pRwObject);
+
+    if (!CCustomBuildingRenderer::IsCBPCPipelineAttached(pAtomic))
+      m_nFlags.bLightObject = true;
+#ifdef PLATFORM_3DS
+    if (GetIsTypeBuilding() || GetIsTypeDummy())
+      gPortVisWorldGen++;
+#endif
+  }
+}
+
+void CEntity::AttachToRwObject(RwObject *pObj, bool bUpdateMatrix) {
+  if (!m_nFlags.bIsVisible)
+    return;
+
+  m_pRwObject = pObj;
+  if (m_pRwObject) {
+    if (bUpdateMatrix)
+      GetMatrix().UpdateMatrix(&((RwFrame *)m_pRwObject->parent)->modelling);
+
+    // the original tests for rpATOMIC first (cmp al, 1 / je to the end), with
+    // nothing to do for it
+    if (RwObjectGetType(m_pRwObject) == rpATOMIC) {
+    } else if (RwObjectGetType(m_pRwObject) == rpCLUMP) {
+      CClumpModelInfo *pModel =
+          (CClumpModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex);
+      if (pModel->GetIsAnimated()) {
+        if (GetIsTypeObject()) {
+          if (!((CPhysical *)this)->m_pMovingListNode)
+            ((CPhysical *)this)->AddToMovingList();
+          SetIsStatic(false);
+        } else {
+          CPtrNodeDoubleLink *pMovingListNode = new CPtrNodeDoubleLink(this);
+          pMovingListNode->Add(CWorld::GetMovingEntityPtrList());
+        }
+      }
+    }
+
+    CModelInfo::GetModelInfo(m_nModelIndex)->AddRef();
+
+    m_pLastRenderedLink = CStreaming::AddEntity(this);
+
+    CreateEffects();
+#ifdef PLATFORM_3DS
+    if (GetIsTypeBuilding() || GetIsTypeDummy())
+      gPortVisWorldGen++;
+#endif
+  }
+}
+
+void CEntity::DetachFromRwObject() {
+  if (m_pRwObject) {
+    CModelInfo::GetModelInfo(m_nModelIndex)->RemoveRef();
+
+    CStreaming::RemoveEntity(m_pLastRenderedLink);
+    m_pLastRenderedLink = NULL;
 
     CBaseModelInfo *pModel = CModelInfo::GetModelInfo(m_nModelIndex);
+    if (pModel->GetModelType() == MI_TYPE_CLUMP &&
+        ((CClumpModelInfo *)pModel)->GetIsAnimated() && !GetIsTypeObject())
+      CWorld::GetMovingEntityPtrList().Remove(this);
 
-    if (m_nFlags.bRenderDamaged)
-    {
-        CDamageAtomicModelInfo::SetCreateDamagedVersion(true);
-        m_pRwObject = pModel->CreateInstance();
-        CDamageAtomicModelInfo::SetCreateDamagedVersion(false);
-    }
-    else
-        m_pRwObject = pModel->CreateInstance();
-
-    if (m_pRwObject)
-    {
-        if (GetIsTypeBuilding())
-            gBuildings++;
-
-        if (HasFullTransform())
-            m_pMat->UpdateRwMatrix(&((RwFrame *)m_pRwObject->parent)->modelling);
-        else
-            m_transform.UpdateRwMatrix(&((RwFrame *)m_pRwObject->parent)->modelling);
-
-        if (RwObjectGetType(m_pRwObject) == rpATOMIC)
-        {
-            if (CTagManager::IsTag(this))
-                CTagManager::ResetAlpha(this);
-            if (m_pRwObject)
-                UpdateAtomicDNColours((RpAtomic *)m_pRwObject, true);
-        }
-        else if (RwObjectGetType(m_pRwObject) == rpCLUMP)
-        {
-            if (((CClumpModelInfo *)pModel)->GetIsAnimated())
-            {
-                if (GetIsTypeObject())
-                {
-                    if (!((CPhysical *)this)->m_pMovingListNode)
-                        ((CPhysical *)this)->AddToMovingList();
-                    SetIsStatic(false);
-                }
-                else
-                {
-                    CPtrNodeDoubleLink *pMovingListNode = new CPtrNodeDoubleLink(this);
-                    pMovingListNode->Add(CWorld::GetMovingEntityPtrList());
-                }
-
-                if (m_pLod && m_pLod->m_pRwObject && RwObjectGetType(m_pLod->m_pRwObject) == rpCLUMP)
-                {
-                    CAnimBlendAssociation *pLodAnim =
-                        RpAnimBlendClumpGetFirstAssociation((RpClump *)m_pLod->m_pRwObject);
-                    if (pLodAnim)
-                    {
-                        CAnimBlendAssociation *pAnim = RpAnimBlendClumpGetFirstAssociation((RpClump *)m_pRwObject);
-                        if (pAnim)
-                            pAnim->SetCurrentTime(pLodAnim->GetCurrentTime());
-                    }
-                }
-            }
-        }
-
-        pModel->AddRef();
-
-        m_pLastRenderedLink = CStreaming::AddEntity(this);
-
-        CreateEffects();
-
-        RpAtomic *pAtomic;
-        if (RwObjectGetType(m_pRwObject) == rpATOMIC)
-            pAtomic = (RpAtomic *)m_pRwObject;
-        else
-            pAtomic = GetFirstAtomic((RpClump *)m_pRwObject);
-
-        if (!CCustomBuildingRenderer::IsCBPCPipelineAttached(pAtomic))
-            m_nFlags.bLightObject = true;
+    DestroyEffects();
 #ifdef PLATFORM_3DS
-        if (GetIsTypeBuilding() || GetIsTypeDummy())
-            gPortVisWorldGen++;
+    if (GetIsTypeBuilding() || GetIsTypeDummy())
+      gPortVisWorldGen++;
 #endif
-    }
+  }
+  m_pRwObject = NULL;
 }
 
-void CEntity::AttachToRwObject(RwObject *pObj, bool bUpdateMatrix)
-{
-    if (!m_nFlags.bIsVisible)
-        return;
-
-    m_pRwObject = pObj;
-    if (m_pRwObject)
-    {
-        if (bUpdateMatrix)
-            GetMatrix().UpdateMatrix(&((RwFrame *)m_pRwObject->parent)->modelling);
-
-        // the original tests for rpATOMIC first (cmp al, 1 / je to the end), with nothing to do for it
-        if (RwObjectGetType(m_pRwObject) == rpATOMIC)
-        {
-        }
-        else if (RwObjectGetType(m_pRwObject) == rpCLUMP)
-        {
-            CClumpModelInfo *pModel = (CClumpModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex);
-            if (pModel->GetIsAnimated())
-            {
-                if (GetIsTypeObject())
-                {
-                    if (!((CPhysical *)this)->m_pMovingListNode)
-                        ((CPhysical *)this)->AddToMovingList();
-                    SetIsStatic(false);
-                }
-                else
-                {
-                    CPtrNodeDoubleLink *pMovingListNode = new CPtrNodeDoubleLink(this);
-                    pMovingListNode->Add(CWorld::GetMovingEntityPtrList());
-                }
-            }
-        }
-
-        CModelInfo::GetModelInfo(m_nModelIndex)->AddRef();
-
-        m_pLastRenderedLink = CStreaming::AddEntity(this);
-
-        CreateEffects();
-#ifdef PLATFORM_3DS
-        if (GetIsTypeBuilding() || GetIsTypeDummy())
-            gPortVisWorldGen++;
-#endif
+void CEntity::DeleteRwObject() {
+  if (m_pRwObject) {
+    // A memory-safety fix of PC's own code (#4427, found by the sanitizer run):
+    // effects made on the entity's own matrix (GetRwMatrix: a car's or
+    // helicopter's explosion, a gunshot's flash and smoke) would go on reading
+    // it after its frame is freed here, as when a blown-up car is deleted while
+    // its explosion still plays
+    g_fxMan.DetachFromMatrices(GetRwMatrix(), 1);
+    if (RwObjectGetType(m_pRwObject) == rpATOMIC) {
+      RpAtomic *pAtomic = (RpAtomic *)m_pRwObject;
+      RwFrame *pFrame = RpAtomicGetFrame(pAtomic);
+      RpAtomicDestroy(pAtomic);
+      RwFrameDestroy(pFrame);
+    } else if (RwObjectGetType(m_pRwObject) == rpCLUMP) {
+      RpClump *pClump = (RpClump *)m_pRwObject;
+      // A memory-safety fix of PC's own code (#4427, found by the sanitizer
+      // run): effects attached to one of the clump's bones (a gang member's
+      // exhale) would go on reading its matrices after they're freed here
+      if (IsClumpSkinned(pClump)) {
+        RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump(pClump);
+        if (pHierarchy)
+          g_fxMan.DetachFromMatrices(RpHAnimHierarchyGetMatrixArray(pHierarchy),
+                                     pHierarchy->numNodes);
+      }
+      if (IsClumpSkinned(pClump))
+        RpClumpForAllAtomics(pClump, AtomicRemoveAnimFromSkinCB, NULL);
+      RpClumpDestroy(pClump);
     }
-}
 
-void CEntity::DetachFromRwObject()
-{
-    if (m_pRwObject)
-    {
-        CModelInfo::GetModelInfo(m_nModelIndex)->RemoveRef();
-
-        CStreaming::RemoveEntity(m_pLastRenderedLink);
-        m_pLastRenderedLink = NULL;
-
-        CBaseModelInfo *pModel = CModelInfo::GetModelInfo(m_nModelIndex);
-        if (pModel->GetModelType() == MI_TYPE_CLUMP && ((CClumpModelInfo *)pModel)->GetIsAnimated() &&
-            !GetIsTypeObject())
-            CWorld::GetMovingEntityPtrList().Remove(this);
-
-        DestroyEffects();
-#ifdef PLATFORM_3DS
-        if (GetIsTypeBuilding() || GetIsTypeDummy())
-            gPortVisWorldGen++;
-#endif
-    }
     m_pRwObject = NULL;
+    CModelInfo::GetModelInfo(m_nModelIndex)->RemoveRef();
+
+    CStreaming::RemoveEntity(m_pLastRenderedLink);
+    m_pLastRenderedLink = NULL;
+
+    if (GetIsTypeBuilding())
+      gBuildings--;
+
+    CBaseModelInfo *pModel = CModelInfo::GetModelInfo(m_nModelIndex);
+    if (pModel->GetModelType() == MI_TYPE_CLUMP &&
+        ((CClumpModelInfo *)pModel)->GetIsAnimated() && !GetIsTypeObject())
+      CWorld::GetMovingEntityPtrList().Remove(this);
+
+    DestroyEffects();
+
+    RemoveEscalatorsForEntity();
+#ifdef PLATFORM_3DS
+    if (GetIsTypeBuilding() || GetIsTypeDummy())
+      gPortVisWorldGen++;
+#endif
+  }
 }
 
-void CEntity::DeleteRwObject()
-{
-    if (m_pRwObject)
-    {
-        // A memory-safety fix of PC's own code (#4427, found by the sanitizer run): effects made on the entity's own
-        // matrix (GetRwMatrix: a car's or helicopter's explosion, a gunshot's flash and smoke) would go on reading it
-        // after its frame is freed here, as when a blown-up car is deleted while its explosion still plays
-        g_fxMan.DetachFromMatrices(GetRwMatrix(), 1);
-        if (RwObjectGetType(m_pRwObject) == rpATOMIC)
-        {
-            RpAtomic *pAtomic = (RpAtomic *)m_pRwObject;
-            RwFrame *pFrame = RpAtomicGetFrame(pAtomic);
-            RpAtomicDestroy(pAtomic);
-            RwFrameDestroy(pFrame);
-        }
-        else if (RwObjectGetType(m_pRwObject) == rpCLUMP)
-        {
-            RpClump *pClump = (RpClump *)m_pRwObject;
-            // A memory-safety fix of PC's own code (#4427, found by the sanitizer run): effects attached to one of the
-            // clump's bones (a gang member's exhale) would go on reading its matrices after they're freed here
-            if (IsClumpSkinned(pClump))
-            {
-                RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump(pClump);
-                if (pHierarchy)
-                    g_fxMan.DetachFromMatrices(RpHAnimHierarchyGetMatrixArray(pHierarchy), pHierarchy->numNodes);
-            }
-            if (IsClumpSkinned(pClump))
-                RpClumpForAllAtomics(pClump, AtomicRemoveAnimFromSkinCB, NULL);
-            RpClumpDestroy(pClump);
-        }
-
-        m_pRwObject = NULL;
-        CModelInfo::GetModelInfo(m_nModelIndex)->RemoveRef();
-
-        CStreaming::RemoveEntity(m_pLastRenderedLink);
-        m_pLastRenderedLink = NULL;
-
-        if (GetIsTypeBuilding())
-            gBuildings--;
-
-        CBaseModelInfo *pModel = CModelInfo::GetModelInfo(m_nModelIndex);
-        if (pModel->GetModelType() == MI_TYPE_CLUMP && ((CClumpModelInfo *)pModel)->GetIsAnimated() &&
-            !GetIsTypeObject())
-            CWorld::GetMovingEntityPtrList().Remove(this);
-
-        DestroyEffects();
-
-        RemoveEscalatorsForEntity();
+CRect CEntity::GetBoundRect() const {
 #ifdef PLATFORM_3DS
-        if (GetIsTypeBuilding() || GetIsTypeDummy())
-            gPortVisWorldGen++;
-#endif
-    }
-}
-
-CRect CEntity::GetBoundRect() const
-{
-#ifdef PLATFORM_3DS
-    const CBoundingBox &bbox = CModelInfo::GetBoundingBox(m_nModelIndex);
-    const CVector &bmin = bbox.GetBoundBoxMin();
-    const CVector &bmax = bbox.GetBoundBoxMax();
-    if (bmin.x <= bmax.x && bmin.y <= bmax.y && bmin.z <= bmax.z)
-    {
-        CRect rect;
-        const float pad = 1.0e-4f;
-        if (m_pMat)
-        {
-            const CMatrix &m = *m_pMat;
-            PortComputeBoundRect2DMat(m.xx, m.xy, m.xz, m.tx, m.yx, m.yy, m.yz, m.ty, bmin.x, bmin.y, bmin.z, bmax.x,
-                                      bmax.y, bmax.z, pad, rect.left, rect.bottom, rect.right, rect.top);
-        }
-        else
-        {
-            const CVector &pos = m_transform.GetTranslate();
-            const float heading = m_transform.GetHeading();
-            if (heading == 0.0f)
-                PortComputeBoundRect2DSimple(pos.x, pos.y, 1.0f, 0.0f, true, bmin.x, bmin.y, bmax.x, bmax.y, pad,
-                                             rect.left, rect.bottom, rect.right, rect.top);
-            else
-                PortComputeBoundRect2DSimple(pos.x, pos.y, CMaths::Cos(heading), CMaths::Sin(heading), false, bmin.x,
-                                             bmin.y, bmax.x, bmax.y, pad, rect.left, rect.bottom, rect.right,
-                                             rect.top);
-        }
-        return rect;
-    }
-#endif
+  const CBoundingBox &bbox = CModelInfo::GetBoundingBox(m_nModelIndex);
+  const CVector &bmin = bbox.GetBoundBoxMin();
+  const CVector &bmax = bbox.GetBoundBoxMax();
+  if (bmin.x <= bmax.x && bmin.y <= bmax.y && bmin.z <= bmax.z) {
     CRect rect;
-    CVector boundBoxMin = CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundBoxMin();
-    CVector boundBoxMax = CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundBoxMax();
-    CVector result;
-    float TempBuf;
-
-    TransformIntoWorldSpace(result, boundBoxMin);
-    rect.Add(result.x, result.y);
-    TransformIntoWorldSpace(result, boundBoxMax);
-    rect.Add(result.x, result.y);
-
-    TempBuf = boundBoxMin.x;
-    boundBoxMin.x = boundBoxMax.x;
-    boundBoxMax.x = TempBuf;
-
-    TransformIntoWorldSpace(result, boundBoxMin);
-    rect.Add(result.x, result.y);
-    TransformIntoWorldSpace(result, boundBoxMax);
-    rect.Add(result.x, result.y);
-
+    const float pad = 1.0e-4f;
+    if (m_pMat) {
+      const CMatrix &m = *m_pMat;
+      PortComputeBoundRect2DMat(m.xx, m.xy, m.xz, m.tx, m.yx, m.yy, m.yz, m.ty,
+                                bmin.x, bmin.y, bmin.z, bmax.x, bmax.y, bmax.z,
+                                pad, rect.left, rect.bottom, rect.right,
+                                rect.top);
+    } else {
+      const CVector &pos = m_transform.GetTranslate();
+      const float heading = m_transform.GetHeading();
+      if (heading == 0.0f)
+        PortComputeBoundRect2DSimple(pos.x, pos.y, 1.0f, 0.0f, true, bmin.x,
+                                     bmin.y, bmax.x, bmax.y, pad, rect.left,
+                                     rect.bottom, rect.right, rect.top);
+      else
+        PortComputeBoundRect2DSimple(pos.x, pos.y, CMaths::Cos(heading),
+                                     CMaths::Sin(heading), false, bmin.x,
+                                     bmin.y, bmax.x, bmax.y, pad, rect.left,
+                                     rect.bottom, rect.right, rect.top);
+    }
     return rect;
+  }
+#endif
+  CRect rect;
+  CVector boundBoxMin =
+      CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundBoxMin();
+  CVector boundBoxMax =
+      CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundBoxMax();
+  CVector result;
+  float TempBuf;
+
+  TransformIntoWorldSpace(result, boundBoxMin);
+  rect.Add(result.x, result.y);
+  TransformIntoWorldSpace(result, boundBoxMax);
+  rect.Add(result.x, result.y);
+
+  TempBuf = boundBoxMin.x;
+  boundBoxMin.x = boundBoxMax.x;
+  boundBoxMax.x = TempBuf;
+
+  TransformIntoWorldSpace(result, boundBoxMin);
+  rect.Add(result.x, result.y);
+  TransformIntoWorldSpace(result, boundBoxMax);
+  rect.Add(result.x, result.y);
+
+  return rect;
 }
 
-CVector CEntity::GetBoundCentre() const
-{
-    CVector result;
-    TransformIntoWorldSpace(result, CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundOffset());
-    return result;
+CVector CEntity::GetBoundCentre() const {
+  CVector result;
+  TransformIntoWorldSpace(
+      result, CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundOffset());
+  return result;
 }
 
-void CEntity::GetBoundCentre(CVector &centre) const
-{
-    TransformIntoWorldSpace(centre, CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundOffset());
+void CEntity::GetBoundCentre(CVector &centre) const {
+  TransformIntoWorldSpace(
+      centre, CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundOffset());
 }
 
 #ifdef PLATFORM_3DS
-// Cache the current entity's bounding sphere while entities stay stationary inside ConstructRenderList.
+// Cache the current entity's bounding sphere while entities stay stationary
+// inside ConstructRenderList.
 bool gPortSphereKept;
 const CEntity *gPortSphereEntity;
 CVector gPortSphereCentre;
 float gPortSphereRadius;
 
-__attribute__((noinline)) void CEntity::PortFillBuildingBound(PortBuildingBound &slot) const
-{
-    const CBoundingBox &bbox = CModelInfo::GetBoundingBox(m_nModelIndex);
-    const CVector &offset = bbox.GetBoundOffset();
-    float radius = bbox.GetBoundRadius();
-    CVector centre;
-    if (offset.x == 0.0f && offset.y == 0.0f && offset.z == 0.0f)
-    {
-        centre = GetPosition();
-    }
-    else if (m_pMat)
-    {
-        const CMatrix &m = *m_pMat;
-        centre.x = m.xx * offset.x + m.xy * offset.y + m.xz * offset.z + m.tx;
-        centre.y = m.yx * offset.x + m.yy * offset.y + m.yz * offset.z + m.ty;
-        centre.z = m.zx * offset.x + m.zy * offset.y + m.zz * offset.z + m.tz;
-    }
-    else
-    {
-        TransformPoint(centre, m_transform, offset);
-    }
-    slot.entity = this;
-    slot.modelIndex = m_nModelIndex;
-    slot.cx = centre.x;
-    slot.cy = centre.y;
-    slot.cz = centre.z;
-    slot.r = radius;
+__attribute__((noinline)) void
+CEntity::PortFillBuildingBound(PortBuildingBound &slot) const {
+  const CBoundingBox &bbox = CModelInfo::GetBoundingBox(m_nModelIndex);
+  const CVector &offset = bbox.GetBoundOffset();
+  float radius = bbox.GetBoundRadius();
+  CVector centre;
+  if (offset.x == 0.0f && offset.y == 0.0f && offset.z == 0.0f) {
+    centre = GetPosition();
+  } else if (m_pMat) {
+    const CMatrix &m = *m_pMat;
+    centre.x = m.xx * offset.x + m.xy * offset.y + m.xz * offset.z + m.tx;
+    centre.y = m.yx * offset.x + m.yy * offset.y + m.yz * offset.z + m.ty;
+    centre.z = m.zx * offset.x + m.zy * offset.y + m.zz * offset.z + m.tz;
+  } else {
+    TransformPoint(centre, m_transform, offset);
+  }
+  slot.entity = this;
+  slot.modelIndex = m_nModelIndex;
+  slot.cx = centre.x;
+  slot.cy = centre.y;
+  slot.cz = centre.z;
+  slot.r = radius;
 }
 
-void CEntity::PortFetchBoundSphere(CVector &centre, float &radius) const
-{
-    const CBoundingBox &bbox = CModelInfo::GetBoundingBox(m_nModelIndex);
-    const CVector &offset = bbox.GetBoundOffset();
-    radius = bbox.GetBoundRadius();
-    if (m_pMat)
-    {
-        const CMatrix &m = *m_pMat;
-        if (offset.x == 0.0f && offset.y == 0.0f && offset.z == 0.0f)
-        {
-            centre.x = m.tx;
-            centre.y = m.ty;
-            centre.z = m.tz;
-        }
-        else
-        {
-            centre.x = m.xx * offset.x + m.xy * offset.y + m.xz * offset.z + m.tx;
-            centre.y = m.yx * offset.x + m.yy * offset.y + m.yz * offset.z + m.ty;
-            centre.z = m.zx * offset.x + m.zy * offset.y + m.zz * offset.z + m.tz;
-        }
+void CEntity::PortFetchBoundSphere(CVector &centre, float &radius) const {
+  const CBoundingBox &bbox = CModelInfo::GetBoundingBox(m_nModelIndex);
+  const CVector &offset = bbox.GetBoundOffset();
+  radius = bbox.GetBoundRadius();
+  if (m_pMat) {
+    const CMatrix &m = *m_pMat;
+    if (offset.x == 0.0f && offset.y == 0.0f && offset.z == 0.0f) {
+      centre.x = m.tx;
+      centre.y = m.ty;
+      centre.z = m.tz;
+    } else {
+      centre.x = m.xx * offset.x + m.xy * offset.y + m.xz * offset.z + m.tx;
+      centre.y = m.yx * offset.x + m.yy * offset.y + m.yz * offset.z + m.ty;
+      centre.z = m.zx * offset.x + m.zy * offset.y + m.zz * offset.z + m.tz;
     }
-    else if (offset.x == 0.0f && offset.y == 0.0f && offset.z == 0.0f)
-    {
-        centre = GetPosition();
-    }
-    else
-    {
-        TransformPoint(centre, m_transform, offset);
-    }
+  } else if (offset.x == 0.0f && offset.y == 0.0f && offset.z == 0.0f) {
+    centre = GetPosition();
+  } else {
+    TransformPoint(centre, m_transform, offset);
+  }
 }
 
-void CEntity::PortGetBoundSphere(CVector &centre, float &radius) const
-{
-    if (gPortSphereEntity == this)
-    {
-        centre = gPortSphereCentre;
-        radius = gPortSphereRadius;
-        return;
-    }
-    PortFetchBoundSphere(centre, radius);
-    if (gPortSphereKept)
-    {
-        gPortSphereEntity = this;
-        gPortSphereCentre = centre;
-        gPortSphereRadius = radius;
-    }
+void CEntity::PortGetBoundSphere(CVector &centre, float &radius) const {
+  if (gPortSphereEntity == this) {
+    centre = gPortSphereCentre;
+    radius = gPortSphereRadius;
+    return;
+  }
+  PortFetchBoundSphere(centre, radius);
+  if (gPortSphereKept) {
+    gPortSphereEntity = this;
+    gPortSphereCentre = centre;
+    gPortSphereRadius = radius;
+  }
 }
 #endif
 
-void CEntity::UpdateRwFrame()
-{
-    if (m_pRwObject)
-        RwFrameUpdateObjects((RwFrame *)rwObjectGetParent(m_pRwObject));
+void CEntity::UpdateRwFrame() {
+  if (m_pRwObject)
+    RwFrameUpdateObjects((RwFrame *)rwObjectGetParent(m_pRwObject));
 }
 
-void CEntity::UpdateRpHAnim()
-{
-    if (IsClumpSkinned((RpClump *)m_pRwObject))
-    {
-        if (!m_nFlags.bDontUpdateHierarchy)
-            RpHAnimHierarchyUpdateMatrices(GETANIMHIERARCHYFROMSKINCLUMP((RpClump *)m_pRwObject));
-    }
+void CEntity::UpdateRpHAnim() {
+  if (IsClumpSkinned((RpClump *)m_pRwObject)) {
+    if (!m_nFlags.bDontUpdateHierarchy)
+      RpHAnimHierarchyUpdateMatrices(
+          GETANIMHIERARCHYFROMSKINCLUMP((RpClump *)m_pRwObject));
+  }
 }
 
-void CEntity::UpdateAnim()
-{
-    m_nFlags.bDontUpdateHierarchy = false;
+void CEntity::UpdateAnim() {
+  m_nFlags.bDontUpdateHierarchy = false;
 
-    if (m_pRwObject)
-    {
-        if (RwObjectGetType(m_pRwObject) == rpCLUMP)
-        {
-            if (RpAnimBlendClumpGetFirstAssociation((RpClump *)m_pRwObject))
-            {
-                PORT_UPDATE_COUNT(PORT_UPDATE_COUNT_ANIM_ACTIVE);
-                if (GetIsTypeObject() && ((CObject *)this)->ObjectCreatedBy == CUTSCENE_OBJECT)
-                    RpAnimBlendClumpUpdateAnimations((RpClump *)m_pRwObject, CTimer::GetTimeStepInSecondsNonClipped(),
-                                                     true);
-                else
-                {
-                    if (!m_nFlags.bOffscreen)
-                        m_nFlags.bOffscreen = !GetIsOnScreen();
-                    RpAnimBlendClumpUpdateAnimations((RpClump *)m_pRwObject, CTimer::GetTimeStepInSeconds(),
-                                                     !m_nFlags.bOffscreen);
-                }
-            }
+  if (m_pRwObject) {
+    if (RwObjectGetType(m_pRwObject) == rpCLUMP) {
+      if (RpAnimBlendClumpGetFirstAssociation((RpClump *)m_pRwObject)) {
+        PORT_UPDATE_COUNT(PORT_UPDATE_COUNT_ANIM_ACTIVE);
+        if (GetIsTypeObject() &&
+            ((CObject *)this)->ObjectCreatedBy == CUTSCENE_OBJECT)
+          RpAnimBlendClumpUpdateAnimations(
+              (RpClump *)m_pRwObject, CTimer::GetTimeStepInSecondsNonClipped(),
+              true);
+        else {
+          if (!m_nFlags.bOffscreen)
+            m_nFlags.bOffscreen = !GetIsOnScreen();
+          RpAnimBlendClumpUpdateAnimations((RpClump *)m_pRwObject,
+                                           CTimer::GetTimeStepInSeconds(),
+                                           !m_nFlags.bOffscreen);
         }
+      }
     }
+  }
 }
 
-bool CEntity::HasPreRenderEffects()
-{
-    if (((CAtomicModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex))->GetIsAnyTree() ||
-        ((CAtomicModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex))->GetIsCrane())
-        return true;
+bool CEntity::HasPreRenderEffects() {
+  if (((CAtomicModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex))
+          ->GetIsAnyTree() ||
+      ((CAtomicModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex))
+          ->GetIsCrane())
+    return true;
 
-    if (m_nModelIndex == MI_COLLECTABLE1 || m_nModelIndex == MI_MONEY || m_nModelIndex == MI_CARMINE ||
-        m_nModelIndex == MI_NAUTICALMINE || m_nModelIndex == MI_BRIEFCASE || m_nModelIndex == MODEL_MISSILE ||
-        m_nModelIndex == MODEL_GRENADE || m_nModelIndex == MODEL_MOLOTOV || m_nModelIndex == MI_BEACHBALL ||
-        m_nModelIndex == miMagnocrane5SFS || m_nModelIndex == MI_WRECKING_BALL || m_nModelIndex == MI_CRANE_MAGNET ||
-        m_nModelIndex == MI_MINI_MAGNET || m_nModelIndex == MI_CRANE_HARNESS || m_nModelIndex == miBonyrdwindsock ||
-        m_nModelIndex == MI_FLARE || CGlass::IsObjectGlass(this) ||
-        (GetIsTypeObject() && ((CObject *)this)->m_nObjectFlags.bIsPickUp) ||
-        CTrafficLights::IsMITrafficLight(m_nModelIndex) || m_nModelIndex == miLamppost1 ||
-        m_nModelIndex == miLamppost2 || m_nModelIndex == miLamppost3 || m_nModelIndex == miDoublestreetlight1)
-        return true;
+  if (m_nModelIndex == MI_COLLECTABLE1 || m_nModelIndex == MI_MONEY ||
+      m_nModelIndex == MI_CARMINE || m_nModelIndex == MI_NAUTICALMINE ||
+      m_nModelIndex == MI_BRIEFCASE || m_nModelIndex == MODEL_MISSILE ||
+      m_nModelIndex == MODEL_GRENADE || m_nModelIndex == MODEL_MOLOTOV ||
+      m_nModelIndex == MI_BEACHBALL || m_nModelIndex == miMagnocrane5SFS ||
+      m_nModelIndex == MI_WRECKING_BALL || m_nModelIndex == MI_CRANE_MAGNET ||
+      m_nModelIndex == MI_MINI_MAGNET || m_nModelIndex == MI_CRANE_HARNESS ||
+      m_nModelIndex == miBonyrdwindsock || m_nModelIndex == MI_FLARE ||
+      CGlass::IsObjectGlass(this) ||
+      (GetIsTypeObject() && ((CObject *)this)->m_nObjectFlags.bIsPickUp) ||
+      CTrafficLights::IsMITrafficLight(m_nModelIndex) ||
+      m_nModelIndex == miLamppost1 || m_nModelIndex == miLamppost2 ||
+      m_nModelIndex == miLamppost3 || m_nModelIndex == miDoublestreetlight1)
+    return true;
 
-    CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
-    for (Int32 C = 0; C < pBaseModel->GetNum2dEffects(); C++)
-    {
-        C2dEffect *pEffect = pBaseModel->Get2dEffect(C);
-        if (pEffect->m_type == ET_LIGHT)
-            return true;
-    }
+  CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
+  for (Int32 C = 0; C < pBaseModel->GetNum2dEffects(); C++) {
+    C2dEffect *pEffect = pBaseModel->Get2dEffect(C);
+    if (pEffect->m_type == ET_LIGHT)
+      return true;
+  }
 
-    return false;
+  return false;
 }
 
-bool CEntity::DoesNotCollideWithFlyers()
-{
-    // libGTASA: two one-line `if (...) return true;` tests (rows 995:7 and 996:7, an `if (`'s column as in
-    // HasPreRenderEffects' 945:7); the ret's row is the closing brace (more than one return); r15c gives its code
-    if (((CAtomicModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex))->GetIsAnyTree())
-        return true;
-    if (((CAtomicModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex))->GetDontCollideWithFlyer())
-        return true;
-    return false;
+bool CEntity::DoesNotCollideWithFlyers() {
+  // libGTASA: two one-line `if (...) return true;` tests (rows 995:7 and 996:7,
+  // an `if (`'s column as in HasPreRenderEffects' 945:7); the ret's row is the
+  // closing brace (more than one return); r15c gives its code
+  if (((CAtomicModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex))
+          ->GetIsAnyTree())
+    return true;
+  if (((CAtomicModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex))
+          ->GetDontCollideWithFlyer())
+    return true;
+  return false;
 }
 
-RpMaterial *MaterialUpdateUVAnimCB(RpMaterial *material, void *data)
-{
-    if (RpMaterialUVAnimExists(material))
-    {
-        RpMaterialUVAnimAddAnimTime(material, CTimer::GetTimeStepInSeconds());
-        RpMaterialUVAnimApplyUpdate(material);
-    }
-    return material;
+RpMaterial *MaterialUpdateUVAnimCB(RpMaterial *material, void *data) {
+  if (RpMaterialUVAnimExists(material)) {
+    RpMaterialUVAnimAddAnimTime(material, CTimer::GetTimeStepInSeconds());
+    RpMaterialUVAnimApplyUpdate(material);
+  }
+  return material;
 }
 
-// The original's frame and out-of-line calls come from reading the camera's right vector through TheCamera.GetMatrix():
-// that raises operator*(CVector, float)'s early inline score from 11 to 14, so it stays a call as in the original (rinl,
-// #2053). The missile's branch skips a replay's playback (PC only). The flare's Max takes its arithmetic argument in
-// brackets, which schedules the corona's `push 1` after the size's fmul as the original does (tiny7).
-void CEntity::PreRender()
-{
-    CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
-    CAtomicModelInfo *pAtomicModel = pBaseModel->AsAtomicModelInfoPtr();
+// The original's frame and out-of-line calls come from reading the camera's
+// right vector through TheCamera.GetMatrix(): that raises operator*(CVector,
+// float)'s early inline score from 11 to 14, so it stays a call as in the
+// original (rinl, #2053). The missile's branch skips a replay's playback (PC
+// only). The flare's Max takes its arithmetic argument in brackets, which
+// schedules the corona's `push 1` after the size's fmul as the original does
+// (tiny7).
+void CEntity::PreRender() {
+  CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
+  CAtomicModelInfo *pAtomicModel = pBaseModel->AsAtomicModelInfoPtr();
 
-    if (pBaseModel->GetNum2dEffects())
-        ProcessLightsForEntity();
+  if (pBaseModel->GetNum2dEffects())
+    ProcessLightsForEntity();
 #ifdef PLATFORM_3DS
-    if (m_nFlags.bHasRoadsignText && m_pRwObject)
-        RetryRoadsignText(pBaseModel);
+  if (m_nFlags.bHasRoadsignText && m_pRwObject)
+    RetryRoadsignText(pBaseModel);
 #endif
 
-    if (!pBaseModel->GetHasBeenPreRendered())
-    {
-        pBaseModel->SetHasBeenPreRendered(true);
+  if (!pBaseModel->GetHasBeenPreRendered()) {
+    pBaseModel->SetHasBeenPreRendered(true);
 
-        if (pAtomicModel)
-        {
-            RpAtomic *pAtomic = pAtomicModel->GetAtomic();
-            if (pAtomic && RpMatFXAtomicQueryEffects(pAtomic))
-            {
-                RpGeometry *pGeom = RpAtomicGetGeometry(pAtomic);
-                if (pGeom)
-                    RpGeometryForAllMaterials(pGeom, MaterialUpdateUVAnimCB, NULL);
-            }
-        }
-
-        // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). PC adds
-        // MI_ALPHA_FADE_IN_STEP (16) to a newly streamed model's alpha each frame, so a building's or tree's
-        // high-detail model fades in over its LOD in 0.64 s at 25 fps and in 0.05 s at 300 fps, where it pops in.
-        // Here the step is taken once for every 40 ms of the game clock the frame starts (PC's 25 fps frame), so at
-        // 25 fps, where every frame starts one, nothing changes. IncreaseAlpha's arithmetic, its steps at once. None
-        // when the game clock went back (a replay's start sets it to the recording's first frame): a negative count
-        // took the alpha below 0, whose uint8 conversion is undefined (UBSan, #4427)
-        // Written out, not CTimer::GetStepsElapsed: across the clock's wrap (and when it goes back) this difference is
-        // negative and the frame takes no step, where GetStepsElapsed counts the wrap's steps (docs/timers.md)
-        if (pBaseModel->GetAlpha() < MI_ALPHA_OPAQUE)
-        {
-            int32 FadeSteps = MAX(0, (int32)(CTimer::GetTimeInMilliseconds() / MI_ALPHA_FADE_IN_FRAME_MS -
-                                             CTimer::GetPreviousTimeInMilliseconds() / MI_ALPHA_FADE_IN_FRAME_MS));
-            pBaseModel->SetAlpha(
-                (uint8)CMaths::Min(MI_ALPHA_OPAQUE, pBaseModel->GetAlpha() + MI_ALPHA_FADE_IN_STEP * FadeSteps));
-        }
-
-        if (pAtomicModel)
-            UpdateAtomicDNColours(pAtomicModel->GetAtomic(), false);
-        else if (pBaseModel->GetModelType() == MI_TYPE_CLUMP)
-            UpdateClumpDNColours((RpClump *)pBaseModel->GetRwObject(), false);
+    if (pAtomicModel) {
+      RpAtomic *pAtomic = pAtomicModel->GetAtomic();
+      if (pAtomic && RpMatFXAtomicQueryEffects(pAtomic)) {
+        RpGeometry *pGeom = RpAtomicGetGeometry(pAtomic);
+        if (pGeom)
+          RpGeometryForAllMaterials(pGeom, MaterialUpdateUVAnimCB, NULL);
+      }
     }
 
-    if (!m_nFlags.bHasPreRenderEffects)
-        return;
+    // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's
+    // Fixes page). PC adds MI_ALPHA_FADE_IN_STEP (16) to a newly streamed
+    // model's alpha each frame, so a building's or tree's high-detail model
+    // fades in over its LOD in 0.64 s at 25 fps and in 0.05 s at 300 fps, where
+    // it pops in. Here the step is taken once for every 40 ms of the game clock
+    // the frame starts (PC's 25 fps frame), so at 25 fps, where every frame
+    // starts one, nothing changes. IncreaseAlpha's arithmetic, its steps at
+    // once. None when the game clock went back (a replay's start sets it to the
+    // recording's first frame): a negative count took the alpha below 0, whose
+    // uint8 conversion is undefined (UBSan, #4427) Written out, not
+    // CTimer::GetStepsElapsed: across the clock's wrap (and when it goes back)
+    // this difference is negative and the frame takes no step, where
+    // GetStepsElapsed counts the wrap's steps (docs/timers.md)
+    if (pBaseModel->GetAlpha() < MI_ALPHA_OPAQUE) {
+      int32 FadeSteps = MAX(0, (int32)(CTimer::GetTimeInMilliseconds() /
+                                           MI_ALPHA_FADE_IN_FRAME_MS -
+                                       CTimer::GetPreviousTimeInMilliseconds() /
+                                           MI_ALPHA_FADE_IN_FRAME_MS));
+      pBaseModel->SetAlpha((uint8)CMaths::Min(
+          MI_ALPHA_OPAQUE,
+          pBaseModel->GetAlpha() + MI_ALPHA_FADE_IN_STEP * FadeSteps));
+    }
 
-    if (pAtomicModel && pAtomicModel->GetIsAnyTree() &&
-        !(GetIsTypeObject() && ((CObject *)this)->m_nObjectFlags.bHasExploded))
-    {
-        float dx = TheCamera.GetPosition().x - GetPosition().x;
-        float dy = TheCamera.GetPosition().y - GetPosition().y;
-        float distSq = dx * dx + dy * dy;
-        float nearest = CObject::fDistToNearestTree;
-        if (distSq < nearest * nearest)
-            CObject::fDistToNearestTree = CMaths::Sqrt(distSq);
+    if (pAtomicModel)
+      UpdateAtomicDNColours(pAtomicModel->GetAtomic(), false);
+    else if (pBaseModel->GetModelType() == MI_TYPE_CLUMP)
+      UpdateClumpDNColours((RpClump *)pBaseModel->GetRwObject(), false);
+  }
+
+  if (!m_nFlags.bHasPreRenderEffects)
+    return;
+
+  if (pAtomicModel && pAtomicModel->GetIsAnyTree() &&
+      !(GetIsTypeObject() && ((CObject *)this)->m_nObjectFlags.bHasExploded)) {
+    float dx = TheCamera.GetPosition().x - GetPosition().x;
+    float dy = TheCamera.GetPosition().y - GetPosition().y;
+    float distSq = dx * dx + dy * dy;
+    float nearest = CObject::fDistToNearestTree;
+    if (distSq < nearest * nearest)
+      CObject::fDistToNearestTree = CMaths::Sqrt(distSq);
 #ifdef PLATFORM_3DS
-        // Skip subtle tree wind sway beyond 45 m to save trig and frame updates.
-        if (distSq < 45.0f * 45.0f)
-            ModifyMatrixForTreeInWind();
+    // Skip subtle tree wind sway beyond 45 m to save trig and frame updates.
+    if (distSq < 45.0f * 45.0f)
+      ModifyMatrixForTreeInWind();
 #else
-        ModifyMatrixForTreeInWind();
+    ModifyMatrixForTreeInWind();
 #endif
-    }
+  }
 
-    switch (GetType())
+  switch (GetType()) {
+  case ENTITY_TYPE_BUILDING:
+    if (pAtomicModel && pAtomicModel->GetIsCrane())
+      ModifyMatrixForCrane();
+    break;
+
+  case ENTITY_TYPE_OBJECT:
+    if (m_nModelIndex == MI_COLLECTABLE1) {
+      CPickups::DoCollectableEffects(this);
+      UpdateRwMatrix();
+      UpdateRwFrame();
+    } else if (m_nModelIndex == MI_MONEY) {
+      CPickups::DoMoneyEffects(this);
+      UpdateRwMatrix();
+      UpdateRwFrame();
+    } else if (m_nModelIndex == MI_CARMINE ||
+               m_nModelIndex == MI_NAUTICALMINE ||
+               m_nModelIndex == MI_BRIEFCASE) {
+      if (((CObject *)this)->m_nObjectFlags.bIsPickUp) {
+        CPickups::DoMineEffects(this);
+        UpdateRwMatrix();
+        UpdateRwFrame();
+      }
+    } else if (m_nModelIndex == MODEL_MISSILE) // the missile
     {
-    case ENTITY_TYPE_BUILDING:
-        if (pAtomicModel && pAtomicModel->GetIsCrane())
-            ModifyMatrixForCrane();
-        break;
-
-    case ENTITY_TYPE_OBJECT:
-        if (m_nModelIndex == MI_COLLECTABLE1)
-        {
-            CPickups::DoCollectableEffects(this);
-            UpdateRwMatrix();
-            UpdateRwFrame();
+      // PC only: nothing during a replay's playback
+      if (CReplay::Mode != REPLAY_MODE_PLAYBACK) {
+        CVector TempCoors = GetPosition();
+        float I = (CGeneral::GetRandomNumber() & 15) * 0.0625f;
+        CShadows::StoreShadowToBeRendered(
+            SHAD_TYPE_ADDITIVE, gpShadowExplosionTex, &TempCoors, 8.0f, 0.0f,
+            0.0f, -8.0f, 255, I * 200.0f, I * 160.0f, I * 120.0f, 20.0f, false,
+            1.0f, NULL, false);
+        CPointLights::AddLight(CPointLights::PLTYPE_POINTLIGHT, TempCoors,
+                               CVector(0.0f, 0.0f, 0.0f), 8.0f, I, I * 0.8f,
+                               I * 0.6f, CPointLights::FOGEFF_OFF, true, NULL);
+        CCoronas::RegisterCorona(
+            (s_native)this, NULL, I * 255.0f, I * 220.0f, I * 190.0f, 255,
+            TempCoors, I * 6.0f, 300.0f,
+            gpCoronaTexture[CCoronas::CORONATYPE_SHINYSTAR],
+            CCoronas::FLARETYPE_NONE, CCoronas::CORREFL_SIMPLE,
+            CCoronas::LOSCHECK_OFF, CCoronas::TRAIL_OFF, 0.0f, false,
+            CORONA_DEFAULT_PULL_TOWARDS_CAM, false, CORONA_DEFAULT_FADE_SPEED,
+            false, false);
+      }
+    } else if (m_nModelIndex == MI_FLARE) {
+      CVector TempCoors = GetPosition();
+      float I =
+          CMaths::Max(((CGeneral::GetRandomNumber() & 15) * 0.0625f), 0.5f);
+      CShadows::StoreShadowToBeRendered(
+          SHAD_TYPE_ADDITIVE, gpShadowExplosionTex, &TempCoors, 8.0f, 0.0f,
+          0.0f, -8.0f, 255, I * 200.0f, I * 200.0f, I * 200.0f, 20.0f, false,
+          1.0f, NULL, false);
+      CPointLights::AddLight(CPointLights::PLTYPE_POINTLIGHT, TempCoors,
+                             CVector(0.0f, 0.0f, 0.0f), 32.0f, I, I, I,
+                             CPointLights::FOGEFF_OFF, true, NULL);
+      CCoronas::RegisterCorona((s_native)this, NULL, I * 255.0f, I * 255.0f,
+                               I * 255.0f, 255, TempCoors, I * 6.0f, 300.0f,
+                               gpCoronaTexture[CCoronas::CORONATYPE_SHINYSTAR],
+                               CCoronas::FLARETYPE_NONE,
+                               CCoronas::CORREFL_SIMPLE, CCoronas::LOSCHECK_OFF,
+                               CCoronas::TRAIL_OFF, 0.0f, false,
+                               CORONA_DEFAULT_PULL_TOWARDS_CAM, false,
+                               CORONA_DEFAULT_FADE_SPEED, false, false);
+    } else if (CGlass::IsObjectGlass(this)) {
+      PreRenderForGlassWindow();
+    } else if (((CObject *)this)->m_nObjectFlags.bIsPickUp) {
+      CPickups::DoPickUpEffects(this);
+      UpdateRwMatrix();
+      UpdateRwFrame();
+    } else {
+      if (m_nModelIndex == MODEL_GRENADE) // the grenade
+      {
+        CVector PointLeft, PointRight;
+        PointLeft = GetPosition() - TheCamera.GetMatrix().GetRight() * 0.07f;
+        PointRight = GetPosition() + TheCamera.GetMatrix().GetRight() * 0.07f;
+        if (((CPhysical *)this)->m_vecMoveSpeed.Magnitude2D() > 0.03f)
+          CMotionBlurStreaks::RegisterStreak((s_native)this, 100, 100, 100, 255,
+                                             PointLeft, PointRight);
+      } else if (m_nModelIndex == MODEL_MOLOTOV) // the molotov
+      {
+        CVector PointLeft, PointRight;
+        PointLeft = GetPosition() - TheCamera.GetMatrix().GetRight() * 0.07f;
+        PointRight = GetPosition() + TheCamera.GetMatrix().GetRight() * 0.07f;
+        if (((CPhysical *)this)->m_vecMoveSpeed.Magnitude2D() > 0.03f) {
+          bool8 doStreak = true;
+          float waterLevel;
+          if (CWaterLevel::GetWaterLevelNoWaves(
+                  GetPosition().x, GetPosition().y, GetPosition().z,
+                  &waterLevel, NULL, NULL)) {
+            if (GetPosition().z <= waterLevel)
+              doStreak = false;
+          }
+          if (doStreak)
+            CMotionBlurStreaks::RegisterStreak((s_native)this, 255, 160, 100,
+                                               255, PointLeft, PointRight);
         }
-        else if (m_nModelIndex == MI_MONEY)
-        {
-            CPickups::DoMoneyEffects(this);
-            UpdateRwMatrix();
-            UpdateRwFrame();
+      } else if (m_nModelIndex == MI_BEACHBALL) {
+        if ((TheCamera.GetPosition() - GetPosition()).Magnitude() < 50.0f) {
+          CVector Temp = GetPosition();
+          CShadows::StoreShadowToBeRendered(
+              SHAD_TYPE_DARK, gpShadowPedTex, &Temp, 0.4f, 0.0f, 0.0f, -0.4f,
+              CTimeCycle::GetShadowStrength(), CTimeCycle::GetShadowStrength(),
+              CTimeCycle::GetShadowStrength(), CTimeCycle::GetShadowStrength(),
+              20.0f, false, 1.0f, NULL, false);
         }
-        else if (m_nModelIndex == MI_CARMINE || m_nModelIndex == MI_NAUTICALMINE || m_nModelIndex == MI_BRIEFCASE)
-        {
-            if (((CObject *)this)->m_nObjectFlags.bIsPickUp)
-            {
-                CPickups::DoMineEffects(this);
-                UpdateRwMatrix();
-                UpdateRwFrame();
-            }
+      } else if (m_nModelIndex == miMagnocrane5SFS ||
+                 m_nModelIndex == MI_WRECKING_BALL ||
+                 m_nModelIndex == MI_CRANE_MAGNET ||
+                 m_nModelIndex == MI_MINI_MAGNET ||
+                 m_nModelIndex == MI_CRANE_HARNESS) {
+        if ((TheCamera.GetPosition() - GetPosition()).Magnitude() < 110.0f) {
+          CVector Temp = GetPosition();
+          CShadows::StoreShadowToBeRendered(
+              SHAD_TYPE_DARK, gpShadowPedTex, &Temp, 2.0f, 0.0f, 0.0f, -2.0f,
+              128, 128, 128, 128, 50.0f, false, 1.0f, NULL, false);
         }
-        else if (m_nModelIndex == MODEL_MISSILE)  // the missile
-        {
-            // PC only: nothing during a replay's playback
-            if (CReplay::Mode != REPLAY_MODE_PLAYBACK)
-            {
-                CVector TempCoors = GetPosition();
-                float I = (CGeneral::GetRandomNumber() & 15) * 0.0625f;
-                CShadows::StoreShadowToBeRendered(SHAD_TYPE_ADDITIVE, gpShadowExplosionTex, &TempCoors, 8.0f, 0.0f,
-                                                  0.0f, -8.0f, 255, I * 200.0f, I * 160.0f, I * 120.0f, 20.0f, false,
-                                                  1.0f, NULL, false);
-                CPointLights::AddLight(CPointLights::PLTYPE_POINTLIGHT, TempCoors, CVector(0.0f, 0.0f, 0.0f), 8.0f, I,
-                                       I * 0.8f, I * 0.6f, CPointLights::FOGEFF_OFF, true, NULL);
-                CCoronas::RegisterCorona((s_native)this, NULL, I * 255.0f, I * 220.0f, I * 190.0f, 255, TempCoors,
-                                         I * 6.0f, 300.0f, gpCoronaTexture[CCoronas::CORONATYPE_SHINYSTAR],
-                                         CCoronas::FLARETYPE_NONE, CCoronas::CORREFL_SIMPLE, CCoronas::LOSCHECK_OFF,
-                                         CCoronas::TRAIL_OFF, 0.0f, false, CORONA_DEFAULT_PULL_TOWARDS_CAM, false,
-                                         CORONA_DEFAULT_FADE_SPEED, false, false);
-            }
-        }
-        else if (m_nModelIndex == MI_FLARE)
-        {
-            CVector TempCoors = GetPosition();
-            float I = CMaths::Max(((CGeneral::GetRandomNumber() & 15) * 0.0625f), 0.5f);
-            CShadows::StoreShadowToBeRendered(SHAD_TYPE_ADDITIVE, gpShadowExplosionTex, &TempCoors, 8.0f, 0.0f, 0.0f,
-                                              -8.0f, 255, I * 200.0f, I * 200.0f, I * 200.0f, 20.0f, false, 1.0f, NULL,
-                                              false);
-            CPointLights::AddLight(CPointLights::PLTYPE_POINTLIGHT, TempCoors, CVector(0.0f, 0.0f, 0.0f), 32.0f, I, I,
-                                   I, CPointLights::FOGEFF_OFF, true, NULL);
-            CCoronas::RegisterCorona((s_native)this, NULL, I * 255.0f, I * 255.0f, I * 255.0f, 255, TempCoors, I * 6.0f,
-                                     300.0f, gpCoronaTexture[CCoronas::CORONATYPE_SHINYSTAR], CCoronas::FLARETYPE_NONE,
-                                     CCoronas::CORREFL_SIMPLE, CCoronas::LOSCHECK_OFF, CCoronas::TRAIL_OFF, 0.0f, false,
-                                     CORONA_DEFAULT_PULL_TOWARDS_CAM, false, CORONA_DEFAULT_FADE_SPEED, false, false);
-        }
-        else if (CGlass::IsObjectGlass(this))
-        {
-            PreRenderForGlassWindow();
-        }
-        else if (((CObject *)this)->m_nObjectFlags.bIsPickUp)
-        {
-            CPickups::DoPickUpEffects(this);
-            UpdateRwMatrix();
-            UpdateRwFrame();
-        }
-        else
-        {
-            if (m_nModelIndex == MODEL_GRENADE)  // the grenade
-            {
-                CVector PointLeft, PointRight;
-                PointLeft = GetPosition() - TheCamera.GetMatrix().GetRight() * 0.07f;
-                PointRight = GetPosition() + TheCamera.GetMatrix().GetRight() * 0.07f;
-                if (((CPhysical *)this)->m_vecMoveSpeed.Magnitude2D() > 0.03f)
-                    CMotionBlurStreaks::RegisterStreak((s_native)this, 100, 100, 100, 255, PointLeft, PointRight);
-            }
-            else if (m_nModelIndex == MODEL_MOLOTOV)  // the molotov
-            {
-                CVector PointLeft, PointRight;
-                PointLeft = GetPosition() - TheCamera.GetMatrix().GetRight() * 0.07f;
-                PointRight = GetPosition() + TheCamera.GetMatrix().GetRight() * 0.07f;
-                if (((CPhysical *)this)->m_vecMoveSpeed.Magnitude2D() > 0.03f)
-                {
-                    bool8 doStreak = true;
-                    float waterLevel;
-                    if (CWaterLevel::GetWaterLevelNoWaves(GetPosition().x, GetPosition().y, GetPosition().z,
-                                                          &waterLevel, NULL, NULL))
-                    {
-                        if (GetPosition().z <= waterLevel)
-                            doStreak = false;
-                    }
-                    if (doStreak)
-                        CMotionBlurStreaks::RegisterStreak((s_native)this, 255, 160, 100, 255, PointLeft, PointRight);
-                }
-            }
-            else if (m_nModelIndex == MI_BEACHBALL)
-            {
-                if ((TheCamera.GetPosition() - GetPosition()).Magnitude() < 50.0f)
-                {
-                    CVector Temp = GetPosition();
-                    CShadows::StoreShadowToBeRendered(SHAD_TYPE_DARK, gpShadowPedTex, &Temp, 0.4f, 0.0f, 0.0f, -0.4f,
-                                                      CTimeCycle::GetShadowStrength(), CTimeCycle::GetShadowStrength(),
-                                                      CTimeCycle::GetShadowStrength(), CTimeCycle::GetShadowStrength(),
-                                                      20.0f, false, 1.0f, NULL, false);
-                }
-            }
-            else if (m_nModelIndex == miMagnocrane5SFS || m_nModelIndex == MI_WRECKING_BALL ||
-                     m_nModelIndex == MI_CRANE_MAGNET || m_nModelIndex == MI_MINI_MAGNET ||
-                     m_nModelIndex == MI_CRANE_HARNESS)
-            {
-                if ((TheCamera.GetPosition() - GetPosition()).Magnitude() < 110.0f)
-                {
-                    CVector Temp = GetPosition();
-                    CShadows::StoreShadowToBeRendered(SHAD_TYPE_DARK, gpShadowPedTex, &Temp, 2.0f, 0.0f, 0.0f, -2.0f,
-                                                      128, 128, 128, 128, 50.0f, false, 1.0f, NULL, false);
-                }
-            }
-            else if (m_nModelIndex == miBonyrdwindsock)
-            {
-                BuildWindSockMatrix();
-            }
-        }
-        // fall through: objects can be traffic lights and street lights too
-
-    case ENTITY_TYPE_DUMMY:
-        if (m_nModelIndex == MI_TRAFFICLIGHTS)
-        {
-            CTrafficLights::DisplayActualLight(this);
-            CShadows::StoreShadowForPole(this, 2.957f, 0.147f, 0.0f, 16.0f, 0.4f, 0);
-        }
-        else if (m_nModelIndex == MI_TRAFFICLIGHTS_VERTICAL)
-        {
-            CTrafficLights::DisplayActualLight(this);
-        }
-        else if (m_nModelIndex == MI_TRAFFICLIGHTS_MIAMI)
-        {
-            CTrafficLights::DisplayActualLight(this);
-            CShadows::StoreShadowForPole(this, 4.81f, 0.0f, 0.0f, 16.0f, 0.4f, 0);
-        }
-        else if (m_nModelIndex == MI_TRAFFICLIGHTS_TWOVERTICAL)
-        {
-            CTrafficLights::DisplayActualLight(this);
-            CShadows::StoreShadowForPole(this, 7.503f, 0.0f, 0.0f, 16.0f, 0.4f, 0);
-        }
-        else if (m_nModelIndex == MI_TRAFFICLIGHTS_3)
-        {
-            CTrafficLights::DisplayActualLight(this);
-        }
-        else if (m_nModelIndex == MI_TRAFFICLIGHTS_4 || m_nModelIndex == MI_TRAFFICLIGHTS_GAY)
-        {
-            CTrafficLights::DisplayActualLight(this);
-        }
-        else if (m_nModelIndex == MI_TRAFFICLIGHTS_5)
-        {
-            CTrafficLights::DisplayActualLight(this);
-        }
-        else if (m_nModelIndex == miLamppost1)
-        {
-            CShadows::StoreShadowForPole(this, 0.744f, 0.0f, 0.0f, 16.0f, 0.4f, 0);
-        }
-        else if (m_nModelIndex == miLamppost2)
-        {
-            CShadows::StoreShadowForPole(this, 0.043f, 0.0f, 0.0f, 16.0f, 0.4f, 0);
-        }
-        else if (m_nModelIndex == miLamppost3)
-        {
-            CShadows::StoreShadowForPole(this, 1.143f, 0.145f, 0.0f, 16.0f, 0.4f, 0);
-        }
-        else if (m_nModelIndex == miDoublestreetlight1)
-        {
-            CShadows::StoreShadowForPole(this, 0.0f, -0.048f, 0.0f, 16.0f, 0.4f, 0);
-        }
-        else if (m_nModelIndex == MI_TRAFFICLIGHTS_VEGAS)
-        {
-            CTrafficLights::DisplayActualLight(this);
-            CShadows::StoreShadowForPole(this, 7.5f, 0.2f, 0.0f, 16.0f, 0.4f, 0);
-        }
-        break;
+      } else if (m_nModelIndex == miBonyrdwindsock) {
+        BuildWindSockMatrix();
+      }
     }
+    // fall through: objects can be traffic lights and street lights too
+
+  case ENTITY_TYPE_DUMMY:
+    if (m_nModelIndex == MI_TRAFFICLIGHTS) {
+      CTrafficLights::DisplayActualLight(this);
+      CShadows::StoreShadowForPole(this, 2.957f, 0.147f, 0.0f, 16.0f, 0.4f, 0);
+    } else if (m_nModelIndex == MI_TRAFFICLIGHTS_VERTICAL) {
+      CTrafficLights::DisplayActualLight(this);
+    } else if (m_nModelIndex == MI_TRAFFICLIGHTS_MIAMI) {
+      CTrafficLights::DisplayActualLight(this);
+      CShadows::StoreShadowForPole(this, 4.81f, 0.0f, 0.0f, 16.0f, 0.4f, 0);
+    } else if (m_nModelIndex == MI_TRAFFICLIGHTS_TWOVERTICAL) {
+      CTrafficLights::DisplayActualLight(this);
+      CShadows::StoreShadowForPole(this, 7.503f, 0.0f, 0.0f, 16.0f, 0.4f, 0);
+    } else if (m_nModelIndex == MI_TRAFFICLIGHTS_3) {
+      CTrafficLights::DisplayActualLight(this);
+    } else if (m_nModelIndex == MI_TRAFFICLIGHTS_4 ||
+               m_nModelIndex == MI_TRAFFICLIGHTS_GAY) {
+      CTrafficLights::DisplayActualLight(this);
+    } else if (m_nModelIndex == MI_TRAFFICLIGHTS_5) {
+      CTrafficLights::DisplayActualLight(this);
+    } else if (m_nModelIndex == miLamppost1) {
+      CShadows::StoreShadowForPole(this, 0.744f, 0.0f, 0.0f, 16.0f, 0.4f, 0);
+    } else if (m_nModelIndex == miLamppost2) {
+      CShadows::StoreShadowForPole(this, 0.043f, 0.0f, 0.0f, 16.0f, 0.4f, 0);
+    } else if (m_nModelIndex == miLamppost3) {
+      CShadows::StoreShadowForPole(this, 1.143f, 0.145f, 0.0f, 16.0f, 0.4f, 0);
+    } else if (m_nModelIndex == miDoublestreetlight1) {
+      CShadows::StoreShadowForPole(this, 0.0f, -0.048f, 0.0f, 16.0f, 0.4f, 0);
+    } else if (m_nModelIndex == MI_TRAFFICLIGHTS_VEGAS) {
+      CTrafficLights::DisplayActualLight(this);
+      CShadows::StoreShadowForPole(this, 7.5f, 0.2f, 0.0f, 16.0f, 0.4f, 0);
+    }
+    break;
+  }
 }
 
-void CEntity::BuildWindSockMatrix()
-{
-    CVector Forward = CWeather::WindDir;
-    Forward.x += 0.01f;
-    Forward.y += 0.01f;
-    Forward.z = -0.1f;
-    Forward = -Forward;
+void CEntity::BuildWindSockMatrix() {
+  CVector Forward = CWeather::WindDir;
+  Forward.x += 0.01f;
+  Forward.y += 0.01f;
+  Forward.z = -0.1f;
+  Forward = -Forward;
 
-    Forward.Normalise();
+  Forward.Normalise();
 
-    CVector Side;
-    Side = CrossProduct(CVector(0.0f, 0.0f, 1.0f), Forward);
-    Side.Normalise();
-    CVector Up;
-    Up = CrossProduct(Forward, Side);
+  CVector Side;
+  Side = CrossProduct(CVector(0.0f, 0.0f, 1.0f), Forward);
+  Side.Normalise();
+  CVector Up;
+  Up = CrossProduct(Forward, Side);
 
-    GetMatrix().xx = Side.x;
-    GetMatrix().yx = Side.y;
-    GetMatrix().zx = Side.z;
-    GetMatrix().xy = Forward.x;
-    GetMatrix().yy = Forward.y;
-    GetMatrix().zy = Forward.z;
-    GetMatrix().xz = Up.x;
-    GetMatrix().yz = Up.y;
-    GetMatrix().zz = Up.z;
+  GetMatrix().xx = Side.x;
+  GetMatrix().yx = Side.y;
+  GetMatrix().zx = Side.z;
+  GetMatrix().xy = Forward.x;
+  GetMatrix().yy = Forward.y;
+  GetMatrix().zy = Forward.z;
+  GetMatrix().xz = Up.x;
+  GetMatrix().yz = Up.y;
+  GetMatrix().zz = Up.z;
 
-    UpdateRwMatrix();
-    UpdateRwFrame();
+  UpdateRwMatrix();
+  UpdateRwFrame();
 }
 
-void CEntity::RenderEffects()
-{
-    if (m_nFlags.bHasRoadsignText)
-    {
-        CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
-        const int32 numEffects = pBaseModel->GetNum2dEffects();
-        if (numEffects > 0)
-        {
-            for (int32 i = 0; i < numEffects; i++)
-            {
-                C2dEffect *pEffect = pBaseModel->Get2dEffect(i);
+void CEntity::RenderEffects() {
+  if (m_nFlags.bHasRoadsignText) {
+    CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
+    const int32 numEffects = pBaseModel->GetNum2dEffects();
+    if (numEffects > 0) {
+      for (int32 i = 0; i < numEffects; i++) {
+        C2dEffect *pEffect = pBaseModel->Get2dEffect(i);
 #ifdef PLATFORM_3DS
-                if (pEffect->m_type == ET_ROADSIGN && pEffect->attr.rs.m_rsAtomic)
+        if (pEffect->m_type == ET_ROADSIGN && pEffect->attr.rs.m_rsAtomic)
 #else
-                if (pEffect->m_type == ET_ROADSIGN)
+        if (pEffect->m_type == ET_ROADSIGN)
 #endif
-                    CCustomRoadsignMgr::RenderRoadsignAtomic(pEffect->attr.rs.m_rsAtomic, TheCamera.GetPosition());
-            }
-        }
+          CCustomRoadsignMgr::RenderRoadsignAtomic(pEffect->attr.rs.m_rsAtomic,
+                                                   TheCamera.GetPosition());
+      }
     }
+  }
 }
 
-void CEntity::Render()
-{
-    if (!m_pRwObject)
-        return;
+void CEntity::Render() {
+  if (!m_pRwObject)
+    return;
 
-    if (RwObjectGetType(m_pRwObject) == rpATOMIC)
-    {
-        if (CTagManager::IsTag(this))
-        {
-            CTagManager::RenderTagForPC((RpAtomic *)m_pRwObject);
-            return;
-        }
+  if (RwObjectGetType(m_pRwObject) == rpATOMIC) {
+    if (CTagManager::IsTag(this)) {
+      CTagManager::RenderTagForPC((RpAtomic *)m_pRwObject);
+      return;
     }
+  }
 
-    uint32 currAlphaRef = 0;
-    if (GetModelIndex() == MI_JELLYFISH || GetModelIndex() == MI_JELLYFISH01)
-    {
-        RwRenderStateGet(rwRENDERSTATEALPHATESTFUNCTIONREF, &currAlphaRef);
-        RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
-    }
+  uint32 currAlphaRef = 0;
+  if (GetModelIndex() == MI_JELLYFISH || GetModelIndex() == MI_JELLYFISH01) {
+    RwRenderStateGet(rwRENDERSTATEALPHATESTFUNCTIONREF, &currAlphaRef);
+    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+  }
 #ifdef PLATFORM_3DS
-    PortEntityScope outerEntity = PortEnterEntity(this);
+  PortEntityScope outerEntity = PortEnterEntity(this);
 #endif
 
-    m_nFlags.bImBeingRendered = true;
+  m_nFlags.bImBeingRendered = true;
 #ifdef PLATFORM_3DS
-    unsigned long long renderSpan = PortVisibilitySpanBegin(PORT_SPAN_RENDER);
+  unsigned long long renderSpan = PortVisibilitySpanBegin(PORT_SPAN_RENDER);
 #endif
-    if (RwObjectGetType(m_pRwObject) == rpATOMIC)
-        RpAtomicRender((RpAtomic *)m_pRwObject);
-    else
-        RpClumpRender((RpClump *)m_pRwObject);
+  if (RwObjectGetType(m_pRwObject) == rpATOMIC)
+    RpAtomicRender((RpAtomic *)m_pRwObject);
+  else
+    RpClumpRender((RpClump *)m_pRwObject);
 #ifdef PLATFORM_3DS
-    PortVisibilitySpanEnd(PORT_SPAN_RENDER, renderSpan);
+  PortVisibilitySpanEnd(PORT_SPAN_RENDER, renderSpan);
 #endif
 
-    CStreaming::RenderEntity(m_pLastRenderedLink);
+  CStreaming::RenderEntity(m_pLastRenderedLink);
 
-    RenderEffects();
+  RenderEffects();
 
-    if (GetModelIndex() == MI_JELLYFISH || GetModelIndex() == MI_JELLYFISH01)
-        RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)currAlphaRef);
+  if (GetModelIndex() == MI_JELLYFISH || GetModelIndex() == MI_JELLYFISH01)
+    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)currAlphaRef);
 
-    m_nFlags.bImBeingRendered = false;
+  m_nFlags.bImBeingRendered = false;
 #ifdef PLATFORM_3DS
-    PortVisibilityLeave(outerEntity);
+  PortVisibilityLeave(outerEntity);
 #endif
 }
 
-bool CEntity::GetIsTouching(CEntity *pEntity) const
-{
-    CVector vecCentreA;
-    GetBoundCentre(vecCentreA);
-    CVector vecCentreB;
-    pEntity->GetBoundCentre(vecCentreB);
-    float radius = GetBoundRadius() + pEntity->GetBoundRadius();
-    return (vecCentreA - vecCentreB).MagnitudeSqr() < radius * radius;
+bool CEntity::GetIsTouching(CEntity *pEntity) const {
+  CVector vecCentreA;
+  GetBoundCentre(vecCentreA);
+  CVector vecCentreB;
+  pEntity->GetBoundCentre(vecCentreB);
+  float radius = GetBoundRadius() + pEntity->GetBoundRadius();
+  return (vecCentreA - vecCentreB).MagnitudeSqr() < radius * radius;
 }
 
-bool CEntity::GetIsTouching(const CVector &centre, float radius) const
-{
-    PORT_COLL_SCOPE(PORT_UPDATE_COLL_BOUND);
+bool CEntity::GetIsTouching(const CVector &centre, float radius) const {
+  PORT_COLL_SCOPE(PORT_UPDATE_COLL_BOUND);
 #ifdef PLATFORM_3DS
-    if (PORT_COLL_AB_ON())
-    {
-        float bx, by, bz, fRadiusB;
-        if (GetIsTypeBuilding())
-        {
-            PortBuildingBound &slot = gPortBuildingBoundCache[PortBuildingBoundIndex(this)];
-            if (slot.entity != this || slot.modelIndex != m_nModelIndex)
-                PortFillBuildingBound(slot);
+  if (PORT_COLL_AB_ON()) {
+    float bx, by, bz, fRadiusB;
+    if (GetIsTypeBuilding()) {
+      PortBuildingBound &slot =
+          gPortBuildingBoundCache[PortBuildingBoundIndex(this)];
+      if (slot.entity != this || slot.modelIndex != m_nModelIndex)
+        PortFillBuildingBound(slot);
 #ifdef GTASA_3DS_COLL_CHECK
-            else
-            {
-                CVector refC;
-                GetBoundCentre(refC);
-                float refR = GetBoundRadius();
-                if (refC.x != slot.cx || refC.y != slot.cy || refC.z != slot.cz || refR != slot.r)
-                {
-                    float aValues[] = {slot.cx, slot.cy, slot.cz, slot.r, refC.x, refC.y, refC.z, refR, -7.0f};
-                    PortCollMismatch(aValues, sizeof(aValues) / sizeof(aValues[0]));
-                }
-            }
+      else {
+        CVector refC;
+        GetBoundCentre(refC);
+        float refR = GetBoundRadius();
+        if (refC.x != slot.cx || refC.y != slot.cy || refC.z != slot.cz ||
+            refR != slot.r) {
+          float aValues[] = {slot.cx, slot.cy, slot.cz, slot.r, refC.x,
+                             refC.y,  refC.z,  refR,    -7.0f};
+          PortCollMismatch(aValues, sizeof(aValues) / sizeof(aValues[0]));
+        }
+      }
 #endif
-            bx = slot.cx;
-            by = slot.cy;
-            bz = slot.cz;
-            fRadiusB = slot.r;
-        }
-        else
-        {
-            CVector vecCentreB;
-            PortFetchBoundSphere(vecCentreB, fRadiusB);
-            bx = vecCentreB.x;
-            by = vecCentreB.y;
-            bz = vecCentreB.z;
-        }
-        float sum = radius + fRadiusB;
-        float dx = bx - centre.x;
-        float dy = by - centre.y;
-        float dz = bz - centre.z;
-        bool bHit = (dx * dx + dy * dy + dz * dz) < (sum * sum);
-#ifdef GTASA_3DS_COLL_CHECK
-        CVector refCentre;
-        GetBoundCentre(refCentre);
-        float refSum = radius + GetBoundRadius();
-        refCentre -= centre;
-        bool refHit = refCentre.MagnitudeSqr() < refSum * refSum;
-        if (bHit != refHit)
-        {
-            float aValues[] = {centre.x, centre.y, centre.z, radius, bx, by, bz, fRadiusB, -4.0f};
-            PortCollMismatch(aValues, sizeof(aValues) / sizeof(aValues[0]));
-        }
-#endif
-        return bHit;
+      bx = slot.cx;
+      by = slot.cy;
+      bz = slot.cz;
+      fRadiusB = slot.r;
+    } else {
+      CVector vecCentreB;
+      PortFetchBoundSphere(vecCentreB, fRadiusB);
+      bx = vecCentreB.x;
+      by = vecCentreB.y;
+      bz = vecCentreB.z;
     }
-#endif
-    CVector vecCentreB;
-    GetBoundCentre(vecCentreB);
-    radius += GetBoundRadius();
-    vecCentreB -= centre;
-    return vecCentreB.MagnitudeSqr() < radius * radius;
-}
-
-#ifdef PLATFORM_3DS
-bool CEntity::PortGetIsTouchingPhysical(const CVector &centre, float radius) const
-{
-    PORT_COLL_SCOPE(PORT_UPDATE_COLL_BOUND);
-    CVector vecCentreB;
-    float fRadiusB;
-    PortFetchBoundSphere(vecCentreB, fRadiusB);
     float sum = radius + fRadiusB;
-    float dx = vecCentreB.x - centre.x;
-    float dy = vecCentreB.y - centre.y;
-    float dz = vecCentreB.z - centre.z;
+    float dx = bx - centre.x;
+    float dy = by - centre.y;
+    float dz = bz - centre.z;
     bool bHit = (dx * dx + dy * dy + dz * dz) < (sum * sum);
 #ifdef GTASA_3DS_COLL_CHECK
     CVector refCentre;
@@ -1358,642 +1254,664 @@ bool CEntity::PortGetIsTouchingPhysical(const CVector &centre, float radius) con
     float refSum = radius + GetBoundRadius();
     refCentre -= centre;
     bool refHit = refCentre.MagnitudeSqr() < refSum * refSum;
-    if (bHit != refHit)
-    {
-        float aValues[] = {centre.x, centre.y, centre.z, radius, vecCentreB.x, vecCentreB.y, vecCentreB.z, fRadiusB, -4.0f};
-        PortCollMismatch(aValues, sizeof(aValues) / sizeof(aValues[0]));
+    if (bHit != refHit) {
+      float aValues[] = {centre.x, centre.y, centre.z, radius, bx,
+                         by,       bz,       fRadiusB, -4.0f};
+      PortCollMismatch(aValues, sizeof(aValues) / sizeof(aValues[0]));
     }
 #endif
     return bHit;
+  }
+#endif
+  CVector vecCentreB;
+  GetBoundCentre(vecCentreB);
+  radius += GetBoundRadius();
+  vecCentreB -= centre;
+  return vecCentreB.MagnitudeSqr() < radius * radius;
 }
 
-// Test sphere intersection and report horizontal separation for early multi-sector walk skips.
-bool CEntity::PortGetIsTouching(const CVector &centre, float radius, bool &bApartXY) const
-{
-    PORT_COLL_SCOPE(PORT_UPDATE_COLL_BOUND);
-    CVector vecCentreB;
-    float fRadiusB;
-    PortFetchBoundSphere(vecCentreB, fRadiusB);
-    float sum = radius + fRadiusB;
-    float r2 = sum * sum;
-    float dx = vecCentreB.x - centre.x;
-    float dy = vecCentreB.y - centre.y;
-    float dxy = dx * dx + dy * dy;
-    if (dxy >= r2)
-    {
-        bApartXY = true;
+#ifdef PLATFORM_3DS
+bool CEntity::PortGetIsTouchingPhysical(const CVector &centre,
+                                        float radius) const {
+  PORT_COLL_SCOPE(PORT_UPDATE_COLL_BOUND);
+  CVector vecCentreB;
+  float fRadiusB;
+  PortFetchBoundSphere(vecCentreB, fRadiusB);
+  float sum = radius + fRadiusB;
+  float dx = vecCentreB.x - centre.x;
+  float dy = vecCentreB.y - centre.y;
+  float dz = vecCentreB.z - centre.z;
+  bool bHit = (dx * dx + dy * dy + dz * dz) < (sum * sum);
 #ifdef GTASA_3DS_COLL_CHECK
-        CVector refCentre;
-        GetBoundCentre(refCentre);
-        float refSum = radius + GetBoundRadius();
-        refCentre -= centre;
-        if (refCentre.MagnitudeSqr() < refSum * refSum)
-        {
-            float aValues[] = {centre.x, centre.y, centre.z, radius, vecCentreB.x, vecCentreB.y, vecCentreB.z, fRadiusB, -5.0f};
-            PortCollMismatch(aValues, sizeof(aValues) / sizeof(aValues[0]));
-        }
+  CVector refCentre;
+  GetBoundCentre(refCentre);
+  float refSum = radius + GetBoundRadius();
+  refCentre -= centre;
+  bool refHit = refCentre.MagnitudeSqr() < refSum * refSum;
+  if (bHit != refHit) {
+    float aValues[] = {centre.x,     centre.y,     centre.z,
+                       radius,       vecCentreB.x, vecCentreB.y,
+                       vecCentreB.z, fRadiusB,     -4.0f};
+    PortCollMismatch(aValues, sizeof(aValues) / sizeof(aValues[0]));
+  }
 #endif
-        return false;
-    }
-    bApartXY = false;
-    float dz = vecCentreB.z - centre.z;
-    bool bHit = (dxy + dz * dz) < r2;
+  return bHit;
+}
+
+// Test sphere intersection and report horizontal separation for early
+// multi-sector walk skips.
+bool CEntity::PortGetIsTouching(const CVector &centre, float radius,
+                                bool &bApartXY) const {
+  PORT_COLL_SCOPE(PORT_UPDATE_COLL_BOUND);
+  CVector vecCentreB;
+  float fRadiusB;
+  PortFetchBoundSphere(vecCentreB, fRadiusB);
+  float sum = radius + fRadiusB;
+  float r2 = sum * sum;
+  float dx = vecCentreB.x - centre.x;
+  float dy = vecCentreB.y - centre.y;
+  float dxy = dx * dx + dy * dy;
+  if (dxy >= r2) {
+    bApartXY = true;
 #ifdef GTASA_3DS_COLL_CHECK
     CVector refCentre;
     GetBoundCentre(refCentre);
     float refSum = radius + GetBoundRadius();
     refCentre -= centre;
-    bool refHit = refCentre.MagnitudeSqr() < refSum * refSum;
-    if (bHit != refHit)
-    {
-        float aValues[] = {centre.x, centre.y, centre.z, radius, vecCentreB.x, vecCentreB.y, vecCentreB.z, fRadiusB, -6.0f};
-        PortCollMismatch(aValues, sizeof(aValues) / sizeof(aValues[0]));
+    if (refCentre.MagnitudeSqr() < refSum * refSum) {
+      float aValues[] = {centre.x,     centre.y,     centre.z,
+                         radius,       vecCentreB.x, vecCentreB.y,
+                         vecCentreB.z, fRadiusB,     -5.0f};
+      PortCollMismatch(aValues, sizeof(aValues) / sizeof(aValues[0]));
     }
 #endif
-    return bHit;
-}
-#endif
-
-bool CEntity::IsVisible()
-{
-    if (m_pRwObject && m_nFlags.bIsVisible)
-        return GetIsOnScreen();
     return false;
+  }
+  bApartXY = false;
+  float dz = vecCentreB.z - centre.z;
+  bool bHit = (dxy + dz * dz) < r2;
+#ifdef GTASA_3DS_COLL_CHECK
+  CVector refCentre;
+  GetBoundCentre(refCentre);
+  float refSum = radius + GetBoundRadius();
+  refCentre -= centre;
+  bool refHit = refCentre.MagnitudeSqr() < refSum * refSum;
+  if (bHit != refHit) {
+    float aValues[] = {centre.x,     centre.y,     centre.z,
+                       radius,       vecCentreB.x, vecCentreB.y,
+                       vecCentreB.z, fRadiusB,     -6.0f};
+    PortCollMismatch(aValues, sizeof(aValues) / sizeof(aValues[0]));
+  }
+#endif
+  return bHit;
+}
+#endif
+
+bool CEntity::IsVisible() {
+  if (m_pRwObject && m_nFlags.bIsVisible)
+    return GetIsOnScreen();
+  return false;
 }
 
-bool CEntity::GetIsOnScreen()
-{
-    PORT_VIS_SCOPE(PORT_UPDATE_VIS_SCREEN);
-    CVector centre;
+bool CEntity::GetIsOnScreen() {
+  PORT_VIS_SCOPE(PORT_UPDATE_VIS_SCREEN);
+  CVector centre;
 #ifdef PLATFORM_3DS
-    float radius;
-    PortGetBoundSphere(centre, radius);
-    bool onScreen = TheCamera.IsSphereVisible(centre, radius);
-    PortVisibilityOnScreen(onScreen);
-    return onScreen;
+  float radius;
+  PortGetBoundSphere(centre, radius);
+  bool onScreen = TheCamera.IsSphereVisible(centre, radius);
+  PortVisibilityOnScreen(onScreen);
+  return onScreen;
 #else
-    GetBoundCentre(centre);
-    return TheCamera.IsSphereVisible(centre, GetBoundRadius());
+  GetBoundCentre(centre);
+  return TheCamera.IsSphereVisible(centre, GetBoundRadius());
 #endif
 }
 
-bool CEntity::GetIsBoundingBoxOnScreen()
-{
-    const int32 NUM_REJECTION_PLANES = 2;
+bool CEntity::GetIsBoundingBoxOnScreen() {
+  const int32 NUM_REJECTION_PLANES = 2;
 
-    CVector entitySpaceNormals[NUM_REJECTION_PLANES];
-    CVector nearestCorner;
-    CVector bbExtents[2] = {CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundBoxMin(),
-                            CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundBoxMax()};
+  CVector entitySpaceNormals[NUM_REJECTION_PLANES];
+  CVector nearestCorner;
+  CVector bbExtents[2] = {
+      CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundBoxMin(),
+      CModelInfo::GetBoundingBox(m_nModelIndex).GetBoundBoxMax()};
 
-    if (HasFullTransform())
-    {
-        CMatrix matInv;
-        Invert(*m_pMat, matInv);
-        TransformVectors(entitySpaceNormals, NUM_REJECTION_PLANES, matInv, TheCamera.m_vecFrustumWorldNormals);
+  if (HasFullTransform()) {
+    CMatrix matInv;
+    Invert(*m_pMat, matInv);
+    TransformVectors(entitySpaceNormals, NUM_REJECTION_PLANES, matInv,
+                     TheCamera.m_vecFrustumWorldNormals);
+  } else {
+    CSimpleTransform tInv;
+    tInv.Invert(m_transform);
+    TransformVectors(entitySpaceNormals, NUM_REJECTION_PLANES, tInv,
+                     TheCamera.m_vecFrustumWorldNormals);
+  }
+
+  for (int32 i = 0; i < NUM_REJECTION_PLANES; i++) {
+    CVector &normal = entitySpaceNormals[i];
+    // the index is the normal's sign bit, read from its bits
+    nearestCorner.x = bbExtents[*(uint32 *)&normal.x >> 31].x;
+    nearestCorner.y = bbExtents[*(uint32 *)&normal.y >> 31].y;
+    nearestCorner.z = bbExtents[*(uint32 *)&normal.z >> 31].z;
+
+    nearestCorner = TransformIntoWorldSpace(nearestCorner);
+
+    if (DotProduct(TheCamera.GetFrustumWorldNormals()[i], nearestCorner) >
+        TheCamera.GetFrustumPlaneOffsets()[i]) {
+      if (!TheCamera.m_bMirrorActive ||
+          DotProduct(TheCamera.GetFrustumWorldNormals_Mirror()[i],
+                     nearestCorner) >
+              TheCamera.GetFrustumPlaneOffsets_Mirror()[i]) {
+        numBBfailed++;
+        return false;
+      }
     }
-    else
-    {
-        CSimpleTransform tInv;
-        tInv.Invert(m_transform);
-        TransformVectors(entitySpaceNormals, NUM_REJECTION_PLANES, tInv, TheCamera.m_vecFrustumWorldNormals);
+  }
+  return true;
+}
+
+void CEntity::Add() {
+  CRect rect = GetBoundRect();
+  Add(rect);
+}
+
+void CEntity::Add(const CRect &unclippedRect) {
+  CRect clippedRect = unclippedRect;
+
+  if (clippedRect.left < -WORLD_HALF_SIZE)
+    clippedRect.left = -WORLD_HALF_SIZE;
+  if (clippedRect.right >= WORLD_HALF_SIZE)
+    clippedRect.right = WORLD_HALF_SIZE - 1.0f;
+  if (clippedRect.bottom < -WORLD_HALF_SIZE)
+    clippedRect.bottom = -WORLD_HALF_SIZE;
+  if (clippedRect.top > WORLD_HALF_SIZE)
+    clippedRect.top = WORLD_HALF_SIZE - 1.0f;
+
+  if (m_nFlags.bIsBIGBuilding) {
+    int32 nLeft = WORLD_TO_LOD_SECTOR(clippedRect.left);
+    int32 nBottom = WORLD_TO_LOD_SECTOR(clippedRect.bottom);
+    int32 nRight = WORLD_TO_LOD_SECTOR(clippedRect.right);
+    int32 nTop = WORLD_TO_LOD_SECTOR(clippedRect.top);
+
+    for (int32 y = nBottom; y <= nTop; y++) {
+      for (int32 x = nLeft; x <= nRight; x++) {
+        CPtrListSingleLink &list = CWorld::GetLodPtrList(x, y);
+        list.Add(this);
+#ifdef PLATFORM_3DS
+        CRenderer::PortInvalidateLodSector(x, y);
+#endif
+      }
     }
+  } else {
+    int32 nLeft = SECTOR_FROM_COORD(clippedRect.left);
+    int32 nBottom = SECTOR_FROM_COORD(clippedRect.bottom);
+    int32 nRight = SECTOR_FROM_COORD(clippedRect.right);
+    int32 nTop = SECTOR_FROM_COORD(clippedRect.top);
 
-    for (int32 i = 0; i < NUM_REJECTION_PLANES; i++)
-    {
-        CVector &normal = entitySpaceNormals[i];
-        // the index is the normal's sign bit, read from its bits
-        nearestCorner.x = bbExtents[*(uint32 *)&normal.x >> 31].x;
-        nearestCorner.y = bbExtents[*(uint32 *)&normal.y >> 31].y;
-        nearestCorner.z = bbExtents[*(uint32 *)&normal.z >> 31].z;
+    for (int32 y = nBottom; y <= nTop; y++) {
+      for (int32 x = nLeft; x <= nRight; x++) {
+        CPtrListDoubleLink *pList;
+        CPtrListSingleLink *pList2; // libGTASA's DWARF has the building list in
+                                    // a local of its own
 
-        nearestCorner = TransformIntoWorldSpace(nearestCorner);
-
-        if (DotProduct(TheCamera.GetFrustumWorldNormals()[i], nearestCorner) > TheCamera.GetFrustumPlaneOffsets()[i])
-        {
-            if (!TheCamera.m_bMirrorActive || DotProduct(TheCamera.GetFrustumWorldNormals_Mirror()[i], nearestCorner) >
-                                                  TheCamera.GetFrustumPlaneOffsets_Mirror()[i])
-            {
-                numBBfailed++;
-                return false;
-            }
+        switch (m_info.nType) {
+        case ENTITY_TYPE_BUILDING:
+          pList2 = &CWorld::GetSector(x, y).GetOverlapBuildingPtrList();
+          pList2->Add(this);
+#ifdef PLATFORM_3DS
+          CRenderer::PortInvalidateNearSector(x, y);
+          CPhysical::PortInvalidateBuildingCollSector(x, y);
+          PortAttractorSectorInvalidate(x, y);
+#endif
+          continue;
+        case ENTITY_TYPE_VEHICLE:
+          pList = &CWorld::GetRepeatSector(x, y).GetOverlapVehiclePtrList();
+          break;
+        case ENTITY_TYPE_PED:
+          pList = &CWorld::GetRepeatSector(x, y).GetOverlapPedPtrList();
+          break;
+        case ENTITY_TYPE_OBJECT:
+          pList = &CWorld::GetRepeatSector(x, y).GetOverlapObjectPtrList();
+          break;
+        case ENTITY_TYPE_DUMMY:
+          pList = &CWorld::GetSector(x, y).GetOverlapDummyPtrList();
+#ifdef PLATFORM_3DS
+          CRenderer::PortInvalidateDummySector(x, y);
+#endif
+          break;
         }
+
+        pList->Add(this);
+      }
     }
+  }
+}
+
+void CEntity::Remove() {
+  CRect unclippedRect = GetBoundRect();
+  CRect clippedRect = unclippedRect;
+
+  if (clippedRect.left < -WORLD_HALF_SIZE)
+    clippedRect.left = -WORLD_HALF_SIZE;
+  if (clippedRect.right >= WORLD_HALF_SIZE)
+    clippedRect.right = WORLD_HALF_SIZE - 1.0f;
+  if (clippedRect.bottom < -WORLD_HALF_SIZE)
+    clippedRect.bottom = -WORLD_HALF_SIZE;
+  if (clippedRect.top > WORLD_HALF_SIZE)
+    clippedRect.top = WORLD_HALF_SIZE - 1.0f;
+
+  if (m_nFlags.bIsBIGBuilding) {
+    int32 nLeft = WORLD_TO_LOD_SECTOR(clippedRect.left);
+    int32 nBottom = WORLD_TO_LOD_SECTOR(clippedRect.bottom);
+    int32 nRight = WORLD_TO_LOD_SECTOR(clippedRect.right);
+    int32 nTop = WORLD_TO_LOD_SECTOR(clippedRect.top);
+
+    for (int32 y = nBottom; y <= nTop; y++) {
+      for (int32 x = nLeft; x <= nRight; x++) {
+        CPtrListSingleLink &list = CWorld::GetLodPtrList(x, y);
+        list.Remove(this);
+#ifdef PLATFORM_3DS
+        CRenderer::PortInvalidateLodSector(x, y);
+#endif
+      }
+    }
+  } else {
+    int32 nLeft = SECTOR_FROM_COORD(clippedRect.left);
+    int32 nBottom = SECTOR_FROM_COORD(clippedRect.bottom);
+    int32 nRight = SECTOR_FROM_COORD(clippedRect.right);
+    int32 nTop = SECTOR_FROM_COORD(clippedRect.top);
+
+    for (int32 y = nBottom; y <= nTop; y++) {
+      for (int32 x = nLeft; x <= nRight; x++) {
+        CPtrListDoubleLink *pList;
+        CPtrListSingleLink *pList2; // libGTASA's DWARF has the building list in
+                                    // a local of its own
+
+        switch (m_info.nType) {
+        case ENTITY_TYPE_BUILDING:
+          pList2 = &CWorld::GetSector(x, y).GetOverlapBuildingPtrList();
+          pList2->Remove(this);
+#ifdef PLATFORM_3DS
+          CRenderer::PortInvalidateNearSector(x, y);
+          CPhysical::PortInvalidateBuildingCollSector(x, y);
+          PortAttractorSectorInvalidate(x, y);
+#endif
+          continue;
+        case ENTITY_TYPE_VEHICLE:
+          pList = &CWorld::GetRepeatSector(x, y).GetOverlapVehiclePtrList();
+          break;
+        case ENTITY_TYPE_PED:
+          pList = &CWorld::GetRepeatSector(x, y).GetOverlapPedPtrList();
+          break;
+        case ENTITY_TYPE_OBJECT:
+          pList = &CWorld::GetRepeatSector(x, y).GetOverlapObjectPtrList();
+          break;
+        case ENTITY_TYPE_DUMMY:
+          pList = &CWorld::GetSector(x, y).GetOverlapDummyPtrList();
+#ifdef PLATFORM_3DS
+          CRenderer::PortInvalidateDummySector(x, y);
+#endif
+          break;
+        }
+
+        pList->Remove(this);
+      }
+    }
+  }
+}
+
+bool CEntity::LivesInThisNonOverlapSector(Int32 x, Int32 y) {
+  CRect rect = GetBoundRect();
+
+  int32 nLeft = SECTOR_FROM_COORD(rect.left);
+  int32 nBottom = SECTOR_FROM_COORD(rect.bottom);
+  int32 nRight = SECTOR_FROM_COORD(rect.right);
+  int32 nTop = SECTOR_FROM_COORD(rect.top);
+
+  // the macro's bracket round each midpoint is what cl needs (57 bytes off
+  // without)
+  int32 nMiddleX = SECTOR_FROM_COORD((rect.left + rect.right) * 0.5f);
+  int32 nMiddleY = SECTOR_FROM_COORD((rect.bottom + rect.top) * 0.5f);
+
+  return x == nMiddleX && y == nMiddleY;
+}
+
+float CEntity::GetDistanceFromCentreOfMassToBaseOfModel() {
+  float LowestZ;
+
+  CColModel &ColMod = GetColModel();
+  LowestZ = ColMod.GetBoundBoxMin().z;
+  return -LowestZ;
+}
+
+void CEntity::SetupBigBuilding() {
+  SetUsesCollision(false);
+  m_nFlags.bIsBIGBuilding = true;
+  m_nFlags.bDontCastShadowsOn = true;
+  CModelInfo::GetModelInfo(m_nModelIndex)->SetIsLod(true);
+}
+
+// PC masks the table index with & 15 as well (and ecx, 0Fh), where Android has
+// only the shift
+void CEntity::ModifyMatrixForTreeInWind() {
+  if (TIMER_NOT_PAUSED) {
+    RwMatrix *pRwMatrix = GetRwMatrix();
+    if (!pRwMatrix)
+      return;
+
+    if (CWeather::Wind < 0.5f) {
+#ifdef PLATFORM_3DS
+      const float sway = CMaths::SinTabel(
+          ((CTimer::GetTimeInMilliseconds() + ENTITY_KEY(this)) & 4095) *
+          (6.28f / 4096.0f));
+      pRwMatrix->at.x = sway * ((CWeather::Wind < 0.2f) ? 0.005f : 0.008f);
+#else
+      if (CWeather::Wind < 0.2f)
+        pRwMatrix->at.x =
+            CMaths::Sin(
+                ((CTimer::GetTimeInMilliseconds() + ENTITY_KEY(this)) & 4095) *
+                (6.28f / 4096.0f)) *
+            0.005f;
+      else
+        pRwMatrix->at.x =
+            CMaths::Sin(
+                ((CTimer::GetTimeInMilliseconds() + ENTITY_KEY(this)) & 4095) *
+                (6.28f / 4096.0f)) *
+            0.008f;
+#endif
+    } else {
+      uint32 TabelEntry65536 =
+          ((CTimer::GetTimeInMilliseconds() << 3) + RandomSeed) & 0xFFFF;
+      uint32 TabelEntry16 = (TabelEntry65536 >> 12) & 15;
+
+      float Inter = (TabelEntry65536 & 4095) / 4096.0f;
+      float WindValue = 1.0f + (1.0f - Inter) * WindTabel[TabelEntry16] +
+                        Inter * WindTabel[(TabelEntry16 + 1) & 15];
+
+      pRwMatrix->at.x = WindValue * 0.015f * CWeather::Wind;
+    }
+
+    if (((CAtomicModelInfo *)CModelInfo::GetModelInfo(GetModelIndex()))
+            ->GetIsPalmTree())
+      pRwMatrix->at.x += CWeather::Wind * 0.03f;
+
+    pRwMatrix->at.y = pRwMatrix->at.x;
+
+    pRwMatrix->at.x *= CWeather::WindDir.x;
+    pRwMatrix->at.y *= CWeather::WindDir.y;
+
+    CWindModifiers::FindWindModifier(GetPosition(), &pRwMatrix->at.x,
+                                     &pRwMatrix->at.y);
+
+    UpdateRwFrame();
+  }
+}
+
+void CEntity::ModifyMatrixForCrane() {
+  if (TIMER_NOT_PAUSED) {
+    RwMatrix *pRwMatrix = GetRwMatrix();
+    if (pRwMatrix) {
+      CMatrix CraneMat(GetRwMatrix(), false);
+      CraneMat.SetRotateZOnly((CTimer::GetTimeInMilliseconds() & 1023) *
+                              0.0061328127f);
+      CraneMat.UpdateRW();
+      UpdateRwFrame();
+    }
+  }
+}
+
+void CEntity::ModifyMatrixForBannerInWind() {
+  float WindAmplitude, ZMult;
+  float Inter, WindValue;
+  UInt16 TabelEntry65536, TabelEntry32;
+  UInt16 OffsetVal;
+
+  if (TIMER_NOT_PAUSED) {
+    OffsetVal = GetPosition().x + GetPosition().y;
+    TabelEntry65536 =
+        (OffsetVal << 10) + (CTimer::GetTimeInMilliseconds() << 4);
+    TabelEntry32 = TabelEntry65536 >> 11;
+    Inter = (TabelEntry65536 & 2047) / 2048.0f;
+    WindValue = BannerWindTabel[TabelEntry32] * (1.0f - Inter) +
+                BannerWindTabel[(TabelEntry32 + 1) & 31] * Inter;
+
+    if (CWeather::Wind < 0.1f)
+      WindAmplitude = 0.2f;
+    else if (CWeather::Wind < 0.8f)
+      WindAmplitude = 0.43f;
+    else
+      WindAmplitude = 0.66f;
+
+    ZMult = WindAmplitude * WindValue;
+
+    WindValue = CMaths::Sqrt(1.0f - ZMult * ZMult);
+
+    CVector TempRight =
+        CrossProduct(GetMatrix().GetForward(), GetMatrix().GetUp());
+    TempRight.z = 0.0f;
+    TempRight.Normalise();
+    CVector TempUp = TempRight * ZMult;
+    TempUp.z = WindValue;
+    TempRight = CrossProduct(GetMatrix().GetForward(), TempUp);
+
+    GetMatrix().xx = TempRight.x;
+    GetMatrix().yx = TempRight.y;
+    GetMatrix().zx = TempRight.z;
+
+    GetMatrix().xz = TempUp.x;
+    GetMatrix().yz = TempUp.y;
+    GetMatrix().zz = TempUp.z;
+
+    UpdateRwMatrix();
+    UpdateRwFrame();
+  }
+}
+
+void CEntity::PreRenderForGlassWindow() {
+  if (!CGlass::GlassObjectKeepsOwnModel(this)) {
+    CGlass::AskForObjectToBeRenderedInGlass(this);
+    m_nFlags.bIsVisible = false;
+  }
+}
+
+static RpMaterial *SetCompAlphaCB(RpMaterial *pMaterial, void *pData) {
+  pMaterial->color.alpha = (RwUInt8)(s_native)pData;
+  return pMaterial;
+}
+
+static RpAtomic *SetAtomicAlpha(RpAtomic *pAtomic, void *data) {
+  int32 nAlpha = (int32)(s_native)data;
+  RpGeometry *pGeom = RpAtomicGetGeometry(pAtomic);
+  uint32 flags = RpGeometryGetFlags(pGeom);
+  RpGeometrySetFlags(pGeom, flags | rpGEOMETRYMODULATEMATERIALCOLOR);
+  RpGeometryForAllMaterials(pGeom, SetCompAlphaCB, (void *)nAlpha);
+  return pAtomic;
+}
+
+void CEntity::SetRwObjectAlpha(int32 nAlpha) {
+  RwObject *pRwObject = m_pRwObject;
+  if (pRwObject) {
+    switch (RwObjectGetType(pRwObject)) {
+    case rpATOMIC:
+      SetAtomicAlpha((RpAtomic *)pRwObject, (void *)nAlpha);
+      break;
+    case rpCLUMP:
+      RpClumpForAllAtomics((RpClump *)pRwObject, SetAtomicAlpha,
+                           (void *)nAlpha);
+      break;
+    }
+  }
+}
+
+bool IsEntityPointerValid(CEntity *pEntity) {
+  if (pEntity == NULL)
+    return false;
+
+  switch (pEntity->GetType()) {
+  case ENTITY_TYPE_BUILDING:
+    return IsBuildingPointerValid((CBuilding *)pEntity);
+  case ENTITY_TYPE_VEHICLE:
+    return IsVehiclePointerValid((CVehicle *)pEntity);
+  case ENTITY_TYPE_PED:
+    return IsPedPointerValid((CPed *)pEntity);
+  case ENTITY_TYPE_OBJECT:
+    return IsObjectPointerValid((CObject *)pEntity);
+  case ENTITY_TYPE_DUMMY:
+    return IsDummyPointerValid((CDummy *)pEntity);
+  case ENTITY_TYPE_NOTINPOOLS:
     return true;
+  // a case of its own, as the original's jump table starts at 0 (Android leaves
+  // it to the default)
+  case ENTITY_TYPE_NOTHING:
+    return false;
+  default:
+    return false;
+  }
 }
 
-void CEntity::Add()
-{
-    CRect rect = GetBoundRect();
-    Add(rect);
+// libGTASA's rows give two ifs and two returns: the type test on 2200, the
+// special col model's test on 2202, the first return on 2207 and the second on
+// 2211, with both epilogues on the closing brace (2212:1, where one return puts
+// it at the return's column). An r15c splice of this text into Android's file
+// reproduces that; Android's ternary puts everything on one line, and one `&&`
+// test puts both compares on one line
+CColModel &CEntity::GetColModel() {
+  if (m_info.nType == ENTITY_TYPE_VEHICLE) {
+    if (((CVehicle *)this)->m_nSpecialColModel > -1) {
+      return CVehicle::m_aSpecialColModel[((CVehicle *)this)
+                                              ->m_nSpecialColModel];
+    }
+  }
+
+  return CModelInfo::GetColModel(m_nModelIndex);
 }
 
-void CEntity::Add(const CRect &unclippedRect)
-{
-    CRect clippedRect = unclippedRect;
+CVector CEntity::FindTriggerPointCoors(Int32 ArgIndex) {
+  CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
 
-    if (clippedRect.left < -WORLD_HALF_SIZE)
-        clippedRect.left = -WORLD_HALF_SIZE;
-    if (clippedRect.right >= WORLD_HALF_SIZE)
-        clippedRect.right = WORLD_HALF_SIZE - 1.0f;
-    if (clippedRect.bottom < -WORLD_HALF_SIZE)
-        clippedRect.bottom = -WORLD_HALF_SIZE;
-    if (clippedRect.top > WORLD_HALF_SIZE)
-        clippedRect.top = WORLD_HALF_SIZE - 1.0f;
+  Int32 numEffects = pBaseModel->GetNum2dEffects();
 
-    if (m_nFlags.bIsBIGBuilding)
-    {
-        int32 nLeft = WORLD_TO_LOD_SECTOR(clippedRect.left);
-        int32 nBottom = WORLD_TO_LOD_SECTOR(clippedRect.bottom);
-        int32 nRight = WORLD_TO_LOD_SECTOR(clippedRect.right);
-        int32 nTop = WORLD_TO_LOD_SECTOR(clippedRect.top);
+  for (Int32 C = 0; C < numEffects; C++) {
+    C2dEffect *pEffect = pBaseModel->Get2dEffect(C);
+    if (pEffect->m_type == ET_TRIGGERPOINT && pEffect->attr.t.Index == ArgIndex)
+      return GetMatrix() * pEffect->m_posn;
+  }
 
-        for (int32 y = nBottom; y <= nTop; y++)
-        {
-            for (int32 x = nLeft; x <= nRight; x++)
-            {
-                CPtrListSingleLink &list = CWorld::GetLodPtrList(x, y);
-                list.Add(this);
-#ifdef PLATFORM_3DS
-                CRenderer::PortInvalidateLodSector(x, y);
-#endif
-            }
+  return CVector(0.0f, 0.0f, 0.0f);
+}
+
+void CEntity::CalculateBBProjection(CVector *pPoint1, CVector *pPoint2,
+                                    CVector *pPoint3, CVector *pPoint4) {
+  float LengthXProj = CMaths::Sqrt(GetMatrix().xx * GetMatrix().xx +
+                                   GetMatrix().yx * GetMatrix().yx);
+  float LengthYProj = CMaths::Sqrt(GetMatrix().xy * GetMatrix().xy +
+                                   GetMatrix().yy * GetMatrix().yy);
+  float LengthZProj = CMaths::Sqrt(GetMatrix().xz * GetMatrix().xz +
+                                   GetMatrix().yz * GetMatrix().yz);
+
+  float SizeBBX =
+      MAX(CModelInfo::GetColModel(GetModelIndex()).GetBoundBoxMax().x,
+          -CModelInfo::GetColModel(GetModelIndex()).GetBoundBoxMin().x);
+  float SizeBBY =
+      MAX(CModelInfo::GetColModel(GetModelIndex()).GetBoundBoxMax().y,
+          -CModelInfo::GetColModel(GetModelIndex()).GetBoundBoxMin().y);
+  float SizeBBZ =
+      MAX(CModelInfo::GetColModel(GetModelIndex()).GetBoundBoxMax().z,
+          -CModelInfo::GetColModel(GetModelIndex()).GetBoundBoxMin().z);
+
+  float TotalSizeX = LengthXProj * SizeBBX * 2.0f;
+  float TotalSizeY = LengthYProj * SizeBBY * 2.0f;
+  float TotalSizeZ = LengthZProj * SizeBBZ * 2.0f;
+
+  // The declaration order on each line sets the order of the merge block's
+  // phis, and so Reassociate's rank for OffsetLength: declared before its
+  // parts, the MainVec.x * OffsetLength product below comes out commuted. The
+  // DWARF only gives the lines; parts first on both is one of the orders that
+  // match
+  float OffsetLength1, OffsetLength2, OffsetLength;
+  float OffsetWidth1, OffsetWidth2, OffsetWidth;
+  CVector MainVec, MainVecPerp;
+  CVector HigherPoint, LowerPoint;
+
+  if (TotalSizeX > TotalSizeY && TotalSizeX > TotalSizeZ) {
+    MainVec = CVector(GetMatrix().xx, GetMatrix().yx, 0.0f);
+    HigherPoint = GetPosition() + SizeBBX * MainVec;
+    LowerPoint = GetPosition() - SizeBBX * MainVec;
+    MainVec.Normalise();
+
+    OffsetLength1 =
+        SizeBBY * (MainVec.y * GetMatrix().yy + MainVec.x * GetMatrix().xy);
+    OffsetWidth1 =
+        SizeBBY * (MainVec.x * GetMatrix().yy - MainVec.y * GetMatrix().xy);
+    OffsetLength2 =
+        SizeBBZ * (MainVec.y * GetMatrix().yz + MainVec.x * GetMatrix().xz);
+    OffsetWidth2 =
+        SizeBBZ * (MainVec.x * GetMatrix().yz - MainVec.y * GetMatrix().xz);
+  } else if (TotalSizeY > TotalSizeZ) {
+    MainVec = CVector(GetMatrix().xy, GetMatrix().yy, 0.0f);
+    HigherPoint = GetPosition() + SizeBBY * MainVec;
+    LowerPoint = GetPosition() - SizeBBY * MainVec;
+    MainVec.Normalise();
+
+    OffsetLength1 =
+        SizeBBX * (MainVec.y * GetMatrix().yx + MainVec.x * GetMatrix().xx);
+    OffsetWidth1 =
+        SizeBBX * (MainVec.x * GetMatrix().yx - MainVec.y * GetMatrix().xx);
+    OffsetLength2 =
+        SizeBBZ * (MainVec.y * GetMatrix().yz + MainVec.x * GetMatrix().xz);
+    OffsetWidth2 =
+        SizeBBZ * (MainVec.x * GetMatrix().yz - MainVec.y * GetMatrix().xz);
+  } else {
+    MainVec = CVector(GetMatrix().xz, GetMatrix().yz, 0.0f);
+    HigherPoint = GetPosition() + SizeBBZ * MainVec;
+    LowerPoint = GetPosition() - SizeBBZ * MainVec;
+    MainVec.Normalise();
+
+    OffsetLength1 =
+        SizeBBX * (MainVec.y * GetMatrix().yx + MainVec.x * GetMatrix().xx);
+    OffsetWidth1 =
+        SizeBBX * (MainVec.x * GetMatrix().yx - MainVec.y * GetMatrix().xx);
+    OffsetLength2 =
+        SizeBBY * (MainVec.y * GetMatrix().yy + MainVec.x * GetMatrix().xy);
+    OffsetWidth2 =
+        SizeBBY * (MainVec.x * GetMatrix().yy - MainVec.y * GetMatrix().xy);
+  }
+
+  MainVecPerp = CVector(MainVec.y, -MainVec.x, 0.0f);
+
+  OffsetLength = ABS(OffsetLength1) + ABS(OffsetLength2);
+  OffsetWidth = ABS(OffsetWidth1) + ABS(OffsetWidth2);
+
+  *pPoint1 = HigherPoint + OffsetLength * MainVec - OffsetWidth * MainVecPerp;
+  *pPoint2 = HigherPoint + OffsetLength * MainVec + OffsetWidth * MainVecPerp;
+  *pPoint3 = LowerPoint - OffsetLength * MainVec + OffsetWidth * MainVecPerp;
+  *pPoint4 = LowerPoint - OffsetLength * MainVec - OffsetWidth * MainVecPerp;
+
+  pPoint1->z = pPoint2->z = pPoint3->z = pPoint4->z = GetPosition().z;
+}
+
+C2dEffect *CEntity::GetRandom2dEffect(int32 effectType, bool8 mustBeFree) {
+  int32 numCandidates = 0;
+  C2dEffect *pCandidates[32];
+
+  CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
+  for (int32 j = 0; j < pBaseModel->GetNum2dEffects(); j++) {
+    C2dEffect *pEffect = pBaseModel->Get2dEffect(j);
+    if (pEffect->m_type == effectType) {
+      if (!mustBeFree ||
+          GetPedAttractorManager()->HasEmptySlot(pEffect, this)) {
+        if (numCandidates < 32) {
+          pCandidates[numCandidates] = pEffect;
+          numCandidates++;
         }
+      }
     }
-    else
-    {
-        int32 nLeft = SECTOR_FROM_COORD(clippedRect.left);
-        int32 nBottom = SECTOR_FROM_COORD(clippedRect.bottom);
-        int32 nRight = SECTOR_FROM_COORD(clippedRect.right);
-        int32 nTop = SECTOR_FROM_COORD(clippedRect.top);
+  }
 
-        for (int32 y = nBottom; y <= nTop; y++)
-        {
-            for (int32 x = nLeft; x <= nRight; x++)
-            {
-                CPtrListDoubleLink *pList;
-                CPtrListSingleLink *pList2;  // libGTASA's DWARF has the building list in a local of its own
+  if (numCandidates)
+    return pCandidates[CGeneral::GetRandomNumberInRange(0, numCandidates)];
 
-                switch (m_info.nType)
-                {
-                case ENTITY_TYPE_BUILDING:
-                    pList2 = &CWorld::GetSector(x, y).GetOverlapBuildingPtrList();
-                    pList2->Add(this);
-#ifdef PLATFORM_3DS
-                    CRenderer::PortInvalidateNearSector(x, y);
-                    CPhysical::PortInvalidateBuildingCollSector(x, y);
-                    PortAttractorSectorInvalidate(x, y);
-#endif
-                    continue;
-                case ENTITY_TYPE_VEHICLE:
-                    pList = &CWorld::GetRepeatSector(x, y).GetOverlapVehiclePtrList();
-                    break;
-                case ENTITY_TYPE_PED:
-                    pList = &CWorld::GetRepeatSector(x, y).GetOverlapPedPtrList();
-                    break;
-                case ENTITY_TYPE_OBJECT:
-                    pList = &CWorld::GetRepeatSector(x, y).GetOverlapObjectPtrList();
-                    break;
-                case ENTITY_TYPE_DUMMY:
-                    pList = &CWorld::GetSector(x, y).GetOverlapDummyPtrList();
-#ifdef PLATFORM_3DS
-                    CRenderer::PortInvalidateDummySector(x, y);
-#endif
-                    break;
-                }
-
-                pList->Add(this);
-            }
-        }
-    }
-}
-
-void CEntity::Remove()
-{
-    CRect unclippedRect = GetBoundRect();
-    CRect clippedRect = unclippedRect;
-
-    if (clippedRect.left < -WORLD_HALF_SIZE)
-        clippedRect.left = -WORLD_HALF_SIZE;
-    if (clippedRect.right >= WORLD_HALF_SIZE)
-        clippedRect.right = WORLD_HALF_SIZE - 1.0f;
-    if (clippedRect.bottom < -WORLD_HALF_SIZE)
-        clippedRect.bottom = -WORLD_HALF_SIZE;
-    if (clippedRect.top > WORLD_HALF_SIZE)
-        clippedRect.top = WORLD_HALF_SIZE - 1.0f;
-
-    if (m_nFlags.bIsBIGBuilding)
-    {
-        int32 nLeft = WORLD_TO_LOD_SECTOR(clippedRect.left);
-        int32 nBottom = WORLD_TO_LOD_SECTOR(clippedRect.bottom);
-        int32 nRight = WORLD_TO_LOD_SECTOR(clippedRect.right);
-        int32 nTop = WORLD_TO_LOD_SECTOR(clippedRect.top);
-
-        for (int32 y = nBottom; y <= nTop; y++)
-        {
-            for (int32 x = nLeft; x <= nRight; x++)
-            {
-                CPtrListSingleLink &list = CWorld::GetLodPtrList(x, y);
-                list.Remove(this);
-#ifdef PLATFORM_3DS
-                CRenderer::PortInvalidateLodSector(x, y);
-#endif
-            }
-        }
-    }
-    else
-    {
-        int32 nLeft = SECTOR_FROM_COORD(clippedRect.left);
-        int32 nBottom = SECTOR_FROM_COORD(clippedRect.bottom);
-        int32 nRight = SECTOR_FROM_COORD(clippedRect.right);
-        int32 nTop = SECTOR_FROM_COORD(clippedRect.top);
-
-        for (int32 y = nBottom; y <= nTop; y++)
-        {
-            for (int32 x = nLeft; x <= nRight; x++)
-            {
-                CPtrListDoubleLink *pList;
-                CPtrListSingleLink *pList2;  // libGTASA's DWARF has the building list in a local of its own
-
-                switch (m_info.nType)
-                {
-                case ENTITY_TYPE_BUILDING:
-                    pList2 = &CWorld::GetSector(x, y).GetOverlapBuildingPtrList();
-                    pList2->Remove(this);
-#ifdef PLATFORM_3DS
-                    CRenderer::PortInvalidateNearSector(x, y);
-                    CPhysical::PortInvalidateBuildingCollSector(x, y);
-                    PortAttractorSectorInvalidate(x, y);
-#endif
-                    continue;
-                case ENTITY_TYPE_VEHICLE:
-                    pList = &CWorld::GetRepeatSector(x, y).GetOverlapVehiclePtrList();
-                    break;
-                case ENTITY_TYPE_PED:
-                    pList = &CWorld::GetRepeatSector(x, y).GetOverlapPedPtrList();
-                    break;
-                case ENTITY_TYPE_OBJECT:
-                    pList = &CWorld::GetRepeatSector(x, y).GetOverlapObjectPtrList();
-                    break;
-                case ENTITY_TYPE_DUMMY:
-                    pList = &CWorld::GetSector(x, y).GetOverlapDummyPtrList();
-#ifdef PLATFORM_3DS
-                    CRenderer::PortInvalidateDummySector(x, y);
-#endif
-                    break;
-                }
-
-                pList->Remove(this);
-            }
-        }
-    }
-}
-
-bool CEntity::LivesInThisNonOverlapSector(Int32 x, Int32 y)
-{
-    CRect rect = GetBoundRect();
-
-    int32 nLeft = SECTOR_FROM_COORD(rect.left);
-    int32 nBottom = SECTOR_FROM_COORD(rect.bottom);
-    int32 nRight = SECTOR_FROM_COORD(rect.right);
-    int32 nTop = SECTOR_FROM_COORD(rect.top);
-
-    // the macro's bracket round each midpoint is what cl needs (57 bytes off without)
-    int32 nMiddleX = SECTOR_FROM_COORD((rect.left + rect.right) * 0.5f);
-    int32 nMiddleY = SECTOR_FROM_COORD((rect.bottom + rect.top) * 0.5f);
-
-    return x == nMiddleX && y == nMiddleY;
-}
-
-float CEntity::GetDistanceFromCentreOfMassToBaseOfModel()
-{
-    float LowestZ;
-
-    CColModel &ColMod = GetColModel();
-    LowestZ = ColMod.GetBoundBoxMin().z;
-    return -LowestZ;
-}
-
-void CEntity::SetupBigBuilding()
-{
-    SetUsesCollision(false);
-    m_nFlags.bIsBIGBuilding = true;
-    m_nFlags.bDontCastShadowsOn = true;
-    CModelInfo::GetModelInfo(m_nModelIndex)->SetIsLod(true);
-}
-
-// PC masks the table index with & 15 as well (and ecx, 0Fh), where Android has only the shift
-void CEntity::ModifyMatrixForTreeInWind()
-{
-    if (TIMER_NOT_PAUSED)
-    {
-        RwMatrix *pRwMatrix = GetRwMatrix();
-        if (!pRwMatrix)
-            return;
-
-        if (CWeather::Wind < 0.5f)
-        {
-#ifdef PLATFORM_3DS
-            const float sway = CMaths::SinTabel(((CTimer::GetTimeInMilliseconds() + ENTITY_KEY(this)) & 4095) *
-                                                (6.28f / 4096.0f));
-            pRwMatrix->at.x = sway * ((CWeather::Wind < 0.2f) ? 0.005f : 0.008f);
-#else
-            if (CWeather::Wind < 0.2f)
-                pRwMatrix->at.x =
-                    CMaths::Sin(((CTimer::GetTimeInMilliseconds() + ENTITY_KEY(this)) & 4095) * (6.28f / 4096.0f)) * 0.005f;
-            else
-                pRwMatrix->at.x =
-                    CMaths::Sin(((CTimer::GetTimeInMilliseconds() + ENTITY_KEY(this)) & 4095) * (6.28f / 4096.0f)) * 0.008f;
-#endif
-        }
-        else
-        {
-            uint32 TabelEntry65536 = ((CTimer::GetTimeInMilliseconds() << 3) + RandomSeed) & 0xFFFF;
-            uint32 TabelEntry16 = (TabelEntry65536 >> 12) & 15;
-
-            float Inter = (TabelEntry65536 & 4095) / 4096.0f;
-            float WindValue =
-                1.0f + (1.0f - Inter) * WindTabel[TabelEntry16] + Inter * WindTabel[(TabelEntry16 + 1) & 15];
-
-            pRwMatrix->at.x = WindValue * 0.015f * CWeather::Wind;
-        }
-
-        if (((CAtomicModelInfo *)CModelInfo::GetModelInfo(GetModelIndex()))->GetIsPalmTree())
-            pRwMatrix->at.x += CWeather::Wind * 0.03f;
-
-        pRwMatrix->at.y = pRwMatrix->at.x;
-
-        pRwMatrix->at.x *= CWeather::WindDir.x;
-        pRwMatrix->at.y *= CWeather::WindDir.y;
-
-        CWindModifiers::FindWindModifier(GetPosition(), &pRwMatrix->at.x, &pRwMatrix->at.y);
-
-        UpdateRwFrame();
-    }
-}
-
-void CEntity::ModifyMatrixForCrane()
-{
-    if (TIMER_NOT_PAUSED)
-    {
-        RwMatrix *pRwMatrix = GetRwMatrix();
-        if (pRwMatrix)
-        {
-            CMatrix CraneMat(GetRwMatrix(), false);
-            CraneMat.SetRotateZOnly((CTimer::GetTimeInMilliseconds() & 1023) * 0.0061328127f);
-            CraneMat.UpdateRW();
-            UpdateRwFrame();
-        }
-    }
-}
-
-void CEntity::ModifyMatrixForBannerInWind()
-{
-    float WindAmplitude, ZMult;
-    float Inter, WindValue;
-    UInt16 TabelEntry65536, TabelEntry32;
-    UInt16 OffsetVal;
-
-    if (TIMER_NOT_PAUSED)
-    {
-        OffsetVal = GetPosition().x + GetPosition().y;
-        TabelEntry65536 = (OffsetVal << 10) + (CTimer::GetTimeInMilliseconds() << 4);
-        TabelEntry32 = TabelEntry65536 >> 11;
-        Inter = (TabelEntry65536 & 2047) / 2048.0f;
-        WindValue = BannerWindTabel[TabelEntry32] * (1.0f - Inter) + BannerWindTabel[(TabelEntry32 + 1) & 31] * Inter;
-
-        if (CWeather::Wind < 0.1f)
-            WindAmplitude = 0.2f;
-        else if (CWeather::Wind < 0.8f)
-            WindAmplitude = 0.43f;
-        else
-            WindAmplitude = 0.66f;
-
-        ZMult = WindAmplitude * WindValue;
-
-        WindValue = CMaths::Sqrt(1.0f - ZMult * ZMult);
-
-        CVector TempRight = CrossProduct(GetMatrix().GetForward(), GetMatrix().GetUp());
-        TempRight.z = 0.0f;
-        TempRight.Normalise();
-        CVector TempUp = TempRight * ZMult;
-        TempUp.z = WindValue;
-        TempRight = CrossProduct(GetMatrix().GetForward(), TempUp);
-
-        GetMatrix().xx = TempRight.x;
-        GetMatrix().yx = TempRight.y;
-        GetMatrix().zx = TempRight.z;
-
-        GetMatrix().xz = TempUp.x;
-        GetMatrix().yz = TempUp.y;
-        GetMatrix().zz = TempUp.z;
-
-        UpdateRwMatrix();
-        UpdateRwFrame();
-    }
-}
-
-void CEntity::PreRenderForGlassWindow()
-{
-    if (!CGlass::GlassObjectKeepsOwnModel(this))
-    {
-        CGlass::AskForObjectToBeRenderedInGlass(this);
-        m_nFlags.bIsVisible = false;
-    }
-}
-
-static RpMaterial *SetCompAlphaCB(RpMaterial *pMaterial, void *pData)
-{
-    pMaterial->color.alpha = (RwUInt8)(s_native)pData;
-    return pMaterial;
-}
-
-static RpAtomic *SetAtomicAlpha(RpAtomic *pAtomic, void *data)
-{
-    int32 nAlpha = (int32)(s_native)data;
-    RpGeometry *pGeom = RpAtomicGetGeometry(pAtomic);
-    uint32 flags = RpGeometryGetFlags(pGeom);
-    RpGeometrySetFlags(pGeom, flags | rpGEOMETRYMODULATEMATERIALCOLOR);
-    RpGeometryForAllMaterials(pGeom, SetCompAlphaCB, (void *)nAlpha);
-    return pAtomic;
-}
-
-void CEntity::SetRwObjectAlpha(int32 nAlpha)
-{
-    RwObject *pRwObject = m_pRwObject;
-    if (pRwObject)
-    {
-        switch (RwObjectGetType(pRwObject))
-        {
-        case rpATOMIC:
-            SetAtomicAlpha((RpAtomic *)pRwObject, (void *)nAlpha);
-            break;
-        case rpCLUMP:
-            RpClumpForAllAtomics((RpClump *)pRwObject, SetAtomicAlpha, (void *)nAlpha);
-            break;
-        }
-    }
-}
-
-bool IsEntityPointerValid(CEntity *pEntity)
-{
-    if (pEntity == NULL)
-        return false;
-
-    switch (pEntity->GetType())
-    {
-    case ENTITY_TYPE_BUILDING:
-        return IsBuildingPointerValid((CBuilding *)pEntity);
-    case ENTITY_TYPE_VEHICLE:
-        return IsVehiclePointerValid((CVehicle *)pEntity);
-    case ENTITY_TYPE_PED:
-        return IsPedPointerValid((CPed *)pEntity);
-    case ENTITY_TYPE_OBJECT:
-        return IsObjectPointerValid((CObject *)pEntity);
-    case ENTITY_TYPE_DUMMY:
-        return IsDummyPointerValid((CDummy *)pEntity);
-    case ENTITY_TYPE_NOTINPOOLS:
-        return true;
-    // a case of its own, as the original's jump table starts at 0 (Android leaves it to the default)
-    case ENTITY_TYPE_NOTHING:
-        return false;
-    default:
-        return false;
-    }
-}
-
-// libGTASA's rows give two ifs and two returns: the type test on 2200, the special col model's test on 2202, the
-// first return on 2207 and the second on 2211, with both epilogues on the closing brace (2212:1, where one return
-// puts it at the return's column). An r15c splice of this text into Android's file reproduces that; Android's
-// ternary puts everything on one line, and one `&&` test puts both compares on one line
-CColModel &CEntity::GetColModel()
-{
-    if (m_info.nType == ENTITY_TYPE_VEHICLE)
-    {
-        if (((CVehicle *)this)->m_nSpecialColModel > -1)
-        {
-            return CVehicle::m_aSpecialColModel[((CVehicle *)this)->m_nSpecialColModel];
-        }
-    }
-
-    return CModelInfo::GetColModel(m_nModelIndex);
-}
-
-CVector CEntity::FindTriggerPointCoors(Int32 ArgIndex)
-{
-    CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
-
-    Int32 numEffects = pBaseModel->GetNum2dEffects();
-
-    for (Int32 C = 0; C < numEffects; C++)
-    {
-        C2dEffect *pEffect = pBaseModel->Get2dEffect(C);
-        if (pEffect->m_type == ET_TRIGGERPOINT && pEffect->attr.t.Index == ArgIndex)
-            return GetMatrix() * pEffect->m_posn;
-    }
-
-    return CVector(0.0f, 0.0f, 0.0f);
-}
-
-void CEntity::CalculateBBProjection(CVector *pPoint1, CVector *pPoint2, CVector *pPoint3, CVector *pPoint4)
-{
-    float LengthXProj = CMaths::Sqrt(GetMatrix().xx * GetMatrix().xx + GetMatrix().yx * GetMatrix().yx);
-    float LengthYProj = CMaths::Sqrt(GetMatrix().xy * GetMatrix().xy + GetMatrix().yy * GetMatrix().yy);
-    float LengthZProj = CMaths::Sqrt(GetMatrix().xz * GetMatrix().xz + GetMatrix().yz * GetMatrix().yz);
-
-    float SizeBBX = MAX(CModelInfo::GetColModel(GetModelIndex()).GetBoundBoxMax().x,
-                        -CModelInfo::GetColModel(GetModelIndex()).GetBoundBoxMin().x);
-    float SizeBBY = MAX(CModelInfo::GetColModel(GetModelIndex()).GetBoundBoxMax().y,
-                        -CModelInfo::GetColModel(GetModelIndex()).GetBoundBoxMin().y);
-    float SizeBBZ = MAX(CModelInfo::GetColModel(GetModelIndex()).GetBoundBoxMax().z,
-                        -CModelInfo::GetColModel(GetModelIndex()).GetBoundBoxMin().z);
-
-    float TotalSizeX = LengthXProj * SizeBBX * 2.0f;
-    float TotalSizeY = LengthYProj * SizeBBY * 2.0f;
-    float TotalSizeZ = LengthZProj * SizeBBZ * 2.0f;
-
-    // The declaration order on each line sets the order of the merge block's phis, and so Reassociate's rank for
-    // OffsetLength: declared before its parts, the MainVec.x * OffsetLength product below comes out commuted. The DWARF
-    // only gives the lines; parts first on both is one of the orders that match
-    float OffsetLength1, OffsetLength2, OffsetLength;
-    float OffsetWidth1, OffsetWidth2, OffsetWidth;
-    CVector MainVec, MainVecPerp;
-    CVector HigherPoint, LowerPoint;
-
-    if (TotalSizeX > TotalSizeY && TotalSizeX > TotalSizeZ)
-    {
-        MainVec = CVector(GetMatrix().xx, GetMatrix().yx, 0.0f);
-        HigherPoint = GetPosition() + SizeBBX * MainVec;
-        LowerPoint = GetPosition() - SizeBBX * MainVec;
-        MainVec.Normalise();
-
-        OffsetLength1 = SizeBBY * (MainVec.y * GetMatrix().yy + MainVec.x * GetMatrix().xy);
-        OffsetWidth1 = SizeBBY * (MainVec.x * GetMatrix().yy - MainVec.y * GetMatrix().xy);
-        OffsetLength2 = SizeBBZ * (MainVec.y * GetMatrix().yz + MainVec.x * GetMatrix().xz);
-        OffsetWidth2 = SizeBBZ * (MainVec.x * GetMatrix().yz - MainVec.y * GetMatrix().xz);
-    }
-    else if (TotalSizeY > TotalSizeZ)
-    {
-        MainVec = CVector(GetMatrix().xy, GetMatrix().yy, 0.0f);
-        HigherPoint = GetPosition() + SizeBBY * MainVec;
-        LowerPoint = GetPosition() - SizeBBY * MainVec;
-        MainVec.Normalise();
-
-        OffsetLength1 = SizeBBX * (MainVec.y * GetMatrix().yx + MainVec.x * GetMatrix().xx);
-        OffsetWidth1 = SizeBBX * (MainVec.x * GetMatrix().yx - MainVec.y * GetMatrix().xx);
-        OffsetLength2 = SizeBBZ * (MainVec.y * GetMatrix().yz + MainVec.x * GetMatrix().xz);
-        OffsetWidth2 = SizeBBZ * (MainVec.x * GetMatrix().yz - MainVec.y * GetMatrix().xz);
-    }
-    else
-    {
-        MainVec = CVector(GetMatrix().xz, GetMatrix().yz, 0.0f);
-        HigherPoint = GetPosition() + SizeBBZ * MainVec;
-        LowerPoint = GetPosition() - SizeBBZ * MainVec;
-        MainVec.Normalise();
-
-        OffsetLength1 = SizeBBX * (MainVec.y * GetMatrix().yx + MainVec.x * GetMatrix().xx);
-        OffsetWidth1 = SizeBBX * (MainVec.x * GetMatrix().yx - MainVec.y * GetMatrix().xx);
-        OffsetLength2 = SizeBBY * (MainVec.y * GetMatrix().yy + MainVec.x * GetMatrix().xy);
-        OffsetWidth2 = SizeBBY * (MainVec.x * GetMatrix().yy - MainVec.y * GetMatrix().xy);
-    }
-
-    MainVecPerp = CVector(MainVec.y, -MainVec.x, 0.0f);
-
-    OffsetLength = ABS(OffsetLength1) + ABS(OffsetLength2);
-    OffsetWidth = ABS(OffsetWidth1) + ABS(OffsetWidth2);
-
-    *pPoint1 = HigherPoint + OffsetLength * MainVec - OffsetWidth * MainVecPerp;
-    *pPoint2 = HigherPoint + OffsetLength * MainVec + OffsetWidth * MainVecPerp;
-    *pPoint3 = LowerPoint - OffsetLength * MainVec + OffsetWidth * MainVecPerp;
-    *pPoint4 = LowerPoint - OffsetLength * MainVec - OffsetWidth * MainVecPerp;
-
-    pPoint1->z = pPoint2->z = pPoint3->z = pPoint4->z = GetPosition().z;
-}
-
-C2dEffect *CEntity::GetRandom2dEffect(int32 effectType, bool8 mustBeFree)
-{
-    int32 numCandidates = 0;
-    C2dEffect *pCandidates[32];
-
-    CBaseModelInfo *pBaseModel = CModelInfo::GetModelInfo(m_nModelIndex);
-    for (int32 j = 0; j < pBaseModel->GetNum2dEffects(); j++)
-    {
-        C2dEffect *pEffect = pBaseModel->Get2dEffect(j);
-        if (pEffect->m_type == effectType)
-        {
-            if (!mustBeFree || GetPedAttractorManager()->HasEmptySlot(pEffect, this))
-            {
-                if (numCandidates < 32)
-                {
-                    pCandidates[numCandidates] = pEffect;
-                    numCandidates++;
-                }
-            }
-        }
-    }
-
-    if (numCandidates)
-        return pCandidates[CGeneral::GetRandomNumberInRange(0, numCandidates)];
-
-    return NULL;
+  return NULL;
 }

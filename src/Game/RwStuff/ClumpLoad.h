@@ -1,7 +1,7 @@
 #pragma once
 
-#include <rwcore.h>
 #include <rpworld.h>
+#include <rwcore.h>
 
 typedef RpAtomic *(*LoadAtomicCallback)(RpAtomic *);
 

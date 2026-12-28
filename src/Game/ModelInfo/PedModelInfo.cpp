@@ -42,228 +42,223 @@ colModelNodeInfo CPedModelInfo::m_pColNodeInfos[] = {
     {NULL, BONETAG_R_FOOT, PED_SPHERE_LEG_R, -0.18f, 0.0f, 0.0f, 0.16f},
 };
 
-void CPedModelInfo::DeleteRwObject()
-{
-    CClumpModelInfo::DeleteRwObject();
-    delete m_pHitColModel;
-    m_pHitColModel = NULL;
+void CPedModelInfo::DeleteRwObject() {
+  CClumpModelInfo::DeleteRwObject();
+  delete m_pHitColModel;
+  m_pHitColModel = NULL;
 }
 
-RpAtomic *GetAtomicListCB(RpAtomic *pAtomic, void *pData)
-{
-    **(RpAtomic ***)pData = pAtomic;
-    (*(RpAtomic ***)pData)++;
-    return pAtomic;
+RpAtomic *GetAtomicListCB(RpAtomic *pAtomic, void *pData) {
+  **(RpAtomic ***)pData = pAtomic;
+  (*(RpAtomic ***)pData)++;
+  return pAtomic;
 }
 
-RpAtomic *AttachAtomicsFromListCB(RpAtomic *pAtomic, void *pData)
-{
-    RwFrame *pFrame = RpAtomicGetFrame(pAtomic);
-    RpAtomic *pLowAtomic = **(RpAtomic ***)pData;
-    RpClump *pClump = RpAtomicGetClump(pAtomic);
-    RpClump *pOldClump = RpAtomicGetClump(pLowAtomic);
+RpAtomic *AttachAtomicsFromListCB(RpAtomic *pAtomic, void *pData) {
+  RwFrame *pFrame = RpAtomicGetFrame(pAtomic);
+  RpAtomic *pLowAtomic = **(RpAtomic ***)pData;
+  RpClump *pClump = RpAtomicGetClump(pAtomic);
+  RpClump *pOldClump = RpAtomicGetClump(pLowAtomic);
 
-    RpAtomicSetFrame(pLowAtomic, pFrame);
-    RpClumpRemoveAtomic(pOldClump, pLowAtomic);
-    RpClumpAddAtomic(pClump, pLowAtomic);
+  RpAtomicSetFrame(pLowAtomic, pFrame);
+  RpClumpRemoveAtomic(pOldClump, pLowAtomic);
+  RpClumpAddAtomic(pClump, pLowAtomic);
 
-    (*(RpAtomic ***)pData)++;
+  (*(RpAtomic ***)pData)++;
 
-    return pAtomic;
+  return pAtomic;
 }
 
-RpAtomic *CountAtomicsCB(RpAtomic *pAtomic, void *pData)
-{
-    (*(int32 *)pData)++;
-    return pAtomic;
+RpAtomic *CountAtomicsCB(RpAtomic *pAtomic, void *pData) {
+  (*(int32 *)pData)++;
+  return pAtomic;
 }
 
-RwFrame *FindPedFrameFromNameCB(RwFrame *pFrame, void *pData)
-{
-    if (CGeneral::faststricmp(((RwObjectNameAssoc *)pData)->pName + 1, GetFrameNodeName(pFrame) + 1) == 0)
-    {
-        ((RwObjectNameAssoc *)pData)->pObject = (RwObject *)pFrame;
-        return NULL;
-    }
-
-    RwFrameForAllChildren(pFrame, FindPedFrameFromNameCB, pData);
-    // the rows can't tell `!= NULL` from a bare pointer test here (sel2)
-    if (((RwObjectNameAssoc *)pData)->pObject != NULL)
-        return NULL;
-    return pFrame;
-}
-
-RwObject *FindHeadRadiusCB(RwObject *object, void *data)
-{
-    float *pFloat = (float *)data;
-
-    *pFloat = RpAtomicGetBoundingSphere((RpAtomic *)object)->radius;
-
+RwFrame *FindPedFrameFromNameCB(RwFrame *pFrame, void *pData) {
+  if (CGeneral::faststricmp(((RwObjectNameAssoc *)pData)->pName + 1,
+                            GetFrameNodeName(pFrame) + 1) == 0) {
+    ((RwObjectNameAssoc *)pData)->pObject = (RwObject *)pFrame;
     return NULL;
+  }
+
+  RwFrameForAllChildren(pFrame, FindPedFrameFromNameCB, pData);
+  // the rows can't tell `!= NULL` from a bare pointer test here (sel2)
+  if (((RwObjectNameAssoc *)pData)->pObject != NULL)
+    return NULL;
+  return pFrame;
 }
 
-void CPedModelInfo::CreateHitColModelSkinned(RpClump *pClump)
-{
-    RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump(pClump);
-    RwMatrix *pMatrix;
-    CColModel *pColModel = new CColModel;
-    CColSphere *pColSpheres;
-    CVector zero;
-    CVector posn;
-    int32 nBone = -1;  // unused
+RwObject *FindHeadRadiusCB(RwObject *object, void *data) {
+  float *pFloat = (float *)data;
 
-    RwMatrix *pInvertMatrix = CGame::m_pWorkingMatrix1;
-    RwMatrix *pResultantMatrix = CGame::m_pWorkingMatrix2;
+  *pFloat = RpAtomicGetBoundingSphere((RpAtomic *)object)->radius;
 
-    pColModel->AllocateData(NUM_PED_COL_SPHERES, 0, 0, 0, 0, false);
-
-    RwMatrixInvert(pInvertMatrix, RwFrameGetMatrix(RpClumpGetFrame(pClump)));
-
-    pColSpheres = pColModel->m_pColData->m_pSphereArray;
-
-    for (int32 i = 0; i < NUM_PED_COL_SPHERES; i++)
-    {
-        posn.x = m_pColNodeInfos[i].xOffset;
-        posn.y = m_pColNodeInfos[i].yOffset;
-        posn.z = m_pColNodeInfos[i].zOffset;
-
-        *pResultantMatrix = *pInvertMatrix;
-
-        pMatrix = &RpHAnimHierarchyGetMatrixArray(pHierarchy)[RpHAnimIDGetIndex(pHierarchy, m_pColNodeInfos[i].boneId)];
-
-        RwMatrixTransform(pResultantMatrix, pMatrix, rwCOMBINEPRECONCAT);
-
-        RwV3dTransformPoints(&posn, &posn, 1, pResultantMatrix);
-
-        pColSpheres[i].m_vecCentre = posn;
-        pColSpheres[i].m_fRadius = m_pColNodeInfos[i].fRadius;
-
-        pColSpheres[i].m_data.m_nSurfaceType = SURFACE_TYPE_PED;
-        pColSpheres[i].m_data.m_nPieceType = m_pColNodeInfos[i].nPieceType;
-    }
-
-    pColModel->GetBoundSphere().Set(PED_HIT_COL_BOUND_RADIUS, CVector(0.0f, 0.0f, 0.0f));
-    pColModel->GetBoundBox().Set(CVector(-PED_HIT_COL_HALF_WIDTH, -PED_HIT_COL_HALF_WIDTH, -PED_HIT_COL_HALF_HEIGHT),
-                                 CVector(PED_HIT_COL_HALF_WIDTH, PED_HIT_COL_HALF_WIDTH, PED_HIT_COL_HALF_HEIGHT));
-    pColModel->m_level = LEVEL_GENERIC;
-    m_pHitColModel = pColModel;
+  return NULL;
 }
 
-CColModel *CPedModelInfo::AnimatePedColModelSkinned(RpClump *pClump)
-{
-    if (m_pHitColModel == NULL)
-    {
-        CreateHitColModelSkinned(pClump);
-        return m_pHitColModel;
-    }
+void CPedModelInfo::CreateHitColModelSkinned(RpClump *pClump) {
+  RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump(pClump);
+  RwMatrix *pMatrix;
+  CColModel *pColModel = new CColModel;
+  CColSphere *pColSpheres;
+  CVector zero;
+  CVector posn;
+  int32 nBone = -1; // unused
 
-    CCollisionData *pHitColData = m_pHitColModel->GetCollisionData();
-    RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump(pClump);
-    RwMatrix *pMatrix;
-    CVector zero(0.0f, 0.0f, 0.0f);
-    CVector posn;
-    int32 nBone = -1;
+  RwMatrix *pInvertMatrix = CGame::m_pWorkingMatrix1;
+  RwMatrix *pResultantMatrix = CGame::m_pWorkingMatrix2;
 
-    RwMatrix *pInvertMatrix = CGame::m_pWorkingMatrix1;
-    RwMatrix *pResultantMatrix = CGame::m_pWorkingMatrix2;
+  pColModel->AllocateData(NUM_PED_COL_SPHERES, 0, 0, 0, 0, false);
 
-    RwMatrixInvert(pInvertMatrix, RwFrameGetMatrix(RpClumpGetFrame(pClump)));
+  RwMatrixInvert(pInvertMatrix, RwFrameGetMatrix(RpClumpGetFrame(pClump)));
 
-    for (int32 i = 0; i < NUM_PED_COL_SPHERES; i++)
-    {
-        posn.x = m_pColNodeInfos[i].xOffset;
-        posn.y = m_pColNodeInfos[i].yOffset;
-        posn.z = m_pColNodeInfos[i].zOffset;
+  pColSpheres = pColModel->m_pColData->m_pSphereArray;
 
-        *pResultantMatrix = *pInvertMatrix;
+  for (int32 i = 0; i < NUM_PED_COL_SPHERES; i++) {
+    posn.x = m_pColNodeInfos[i].xOffset;
+    posn.y = m_pColNodeInfos[i].yOffset;
+    posn.z = m_pColNodeInfos[i].zOffset;
 
-        pMatrix = &RpHAnimHierarchyGetMatrixArray(pHierarchy)[RpHAnimIDGetIndex(pHierarchy, m_pColNodeInfos[i].boneId)];
-
-        RwMatrixTransform(pResultantMatrix, pMatrix, rwCOMBINEPRECONCAT);
-
-        RwV3dTransformPoints(&posn, &posn, 1, pResultantMatrix);
-
-        pHitColData->m_pSphereArray[i].m_vecCentre = posn;
-    }
-
-    posn = zero;
     *pResultantMatrix = *pInvertMatrix;
-    nBone = RpHAnimIDGetIndex(pHierarchy, BONETAG_SPINE1);
-    pMatrix = &RpHAnimHierarchyGetMatrixArray(pHierarchy)[nBone];
+
+    pMatrix = &RpHAnimHierarchyGetMatrixArray(
+        pHierarchy)[RpHAnimIDGetIndex(pHierarchy, m_pColNodeInfos[i].boneId)];
+
     RwMatrixTransform(pResultantMatrix, pMatrix, rwCOMBINEPRECONCAT);
 
     RwV3dTransformPoints(&posn, &posn, 1, pResultantMatrix);
 
-    m_pHitColModel->GetBoundSphere().Set(PED_HIT_COL_BOUND_RADIUS, posn);
-    m_pHitColModel->GetBoundBox().Set(
-        posn - CVector(PED_ANIM_HIT_COL_HALF_SIZE, PED_ANIM_HIT_COL_HALF_SIZE, PED_ANIM_HIT_COL_HALF_SIZE),
-        posn + CVector(PED_ANIM_HIT_COL_HALF_SIZE, PED_ANIM_HIT_COL_HALF_SIZE, PED_ANIM_HIT_COL_HALF_SIZE));
+    pColSpheres[i].m_vecCentre = posn;
+    pColSpheres[i].m_fRadius = m_pColNodeInfos[i].fRadius;
 
-    return m_pHitColModel;
+    pColSpheres[i].m_data.m_nSurfaceType = SURFACE_TYPE_PED;
+    pColSpheres[i].m_data.m_nPieceType = m_pColNodeInfos[i].nPieceType;
+  }
+
+  pColModel->GetBoundSphere().Set(PED_HIT_COL_BOUND_RADIUS,
+                                  CVector(0.0f, 0.0f, 0.0f));
+  pColModel->GetBoundBox().Set(
+      CVector(-PED_HIT_COL_HALF_WIDTH, -PED_HIT_COL_HALF_WIDTH,
+              -PED_HIT_COL_HALF_HEIGHT),
+      CVector(PED_HIT_COL_HALF_WIDTH, PED_HIT_COL_HALF_WIDTH,
+              PED_HIT_COL_HALF_HEIGHT));
+  pColModel->m_level = LEVEL_GENERIC;
+  m_pHitColModel = pColModel;
 }
 
-CColModel *CPedModelInfo::AnimatePedColModelSkinnedWorld(RpClump *pClump)
-{
-    if (m_pHitColModel == NULL)
-    {
-        CreateHitColModelSkinned(pClump);
-    }
+CColModel *CPedModelInfo::AnimatePedColModelSkinned(RpClump *pClump) {
+  if (m_pHitColModel == NULL) {
+    CreateHitColModelSkinned(pClump);
+    return m_pHitColModel;
+  }
 
-    CCollisionData *pHitColData = m_pHitColModel->GetCollisionData();
-    RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump(pClump);
-    RwMatrix *pMatrix;
-    CVector zero(0.0f, 0.0f, 0.0f);
-    CVector posn;
-    int32 nBone = -1;
+  CCollisionData *pHitColData = m_pHitColModel->GetCollisionData();
+  RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump(pClump);
+  RwMatrix *pMatrix;
+  CVector zero(0.0f, 0.0f, 0.0f);
+  CVector posn;
+  int32 nBone = -1;
 
-    for (int32 i = 0; i < NUM_PED_COL_SPHERES; i++)
-    {
-        posn.x = m_pColNodeInfos[i].xOffset;
-        posn.y = m_pColNodeInfos[i].yOffset;
-        posn.z = m_pColNodeInfos[i].zOffset;
+  RwMatrix *pInvertMatrix = CGame::m_pWorkingMatrix1;
+  RwMatrix *pResultantMatrix = CGame::m_pWorkingMatrix2;
 
-        pMatrix = &RpHAnimHierarchyGetMatrixArray(pHierarchy)[RpHAnimIDGetIndex(pHierarchy, m_pColNodeInfos[i].boneId)];
+  RwMatrixInvert(pInvertMatrix, RwFrameGetMatrix(RpClumpGetFrame(pClump)));
 
-        RwV3dTransformPoints(&posn, &posn, 1, pMatrix);
+  for (int32 i = 0; i < NUM_PED_COL_SPHERES; i++) {
+    posn.x = m_pColNodeInfos[i].xOffset;
+    posn.y = m_pColNodeInfos[i].yOffset;
+    posn.z = m_pColNodeInfos[i].zOffset;
 
-        pHitColData->m_pSphereArray[i].m_vecCentre = posn;
-    }
+    *pResultantMatrix = *pInvertMatrix;
 
-    posn = zero;
-    nBone = RpHAnimIDGetIndex(pHierarchy, BONETAG_SPINE1);
-    pMatrix = &RpHAnimHierarchyGetMatrixArray(pHierarchy)[nBone];
+    pMatrix = &RpHAnimHierarchyGetMatrixArray(
+        pHierarchy)[RpHAnimIDGetIndex(pHierarchy, m_pColNodeInfos[i].boneId)];
+
+    RwMatrixTransform(pResultantMatrix, pMatrix, rwCOMBINEPRECONCAT);
+
+    RwV3dTransformPoints(&posn, &posn, 1, pResultantMatrix);
+
+    pHitColData->m_pSphereArray[i].m_vecCentre = posn;
+  }
+
+  posn = zero;
+  *pResultantMatrix = *pInvertMatrix;
+  nBone = RpHAnimIDGetIndex(pHierarchy, BONETAG_SPINE1);
+  pMatrix = &RpHAnimHierarchyGetMatrixArray(pHierarchy)[nBone];
+  RwMatrixTransform(pResultantMatrix, pMatrix, rwCOMBINEPRECONCAT);
+
+  RwV3dTransformPoints(&posn, &posn, 1, pResultantMatrix);
+
+  m_pHitColModel->GetBoundSphere().Set(PED_HIT_COL_BOUND_RADIUS, posn);
+  m_pHitColModel->GetBoundBox().Set(
+      posn - CVector(PED_ANIM_HIT_COL_HALF_SIZE, PED_ANIM_HIT_COL_HALF_SIZE,
+                     PED_ANIM_HIT_COL_HALF_SIZE),
+      posn + CVector(PED_ANIM_HIT_COL_HALF_SIZE, PED_ANIM_HIT_COL_HALF_SIZE,
+                     PED_ANIM_HIT_COL_HALF_SIZE));
+
+  return m_pHitColModel;
+}
+
+CColModel *CPedModelInfo::AnimatePedColModelSkinnedWorld(RpClump *pClump) {
+  if (m_pHitColModel == NULL) {
+    CreateHitColModelSkinned(pClump);
+  }
+
+  CCollisionData *pHitColData = m_pHitColModel->GetCollisionData();
+  RpHAnimHierarchy *pHierarchy = GetAnimHierarchyFromSkinClump(pClump);
+  RwMatrix *pMatrix;
+  CVector zero(0.0f, 0.0f, 0.0f);
+  CVector posn;
+  int32 nBone = -1;
+
+  for (int32 i = 0; i < NUM_PED_COL_SPHERES; i++) {
+    posn.x = m_pColNodeInfos[i].xOffset;
+    posn.y = m_pColNodeInfos[i].yOffset;
+    posn.z = m_pColNodeInfos[i].zOffset;
+
+    pMatrix = &RpHAnimHierarchyGetMatrixArray(
+        pHierarchy)[RpHAnimIDGetIndex(pHierarchy, m_pColNodeInfos[i].boneId)];
 
     RwV3dTransformPoints(&posn, &posn, 1, pMatrix);
 
-    m_pHitColModel->GetBoundSphere().Set(PED_HIT_COL_BOUND_RADIUS, posn);
-    m_pHitColModel->GetBoundBox().Set(
-        posn - CVector(PED_ANIM_HIT_COL_HALF_SIZE, PED_ANIM_HIT_COL_HALF_SIZE, PED_ANIM_HIT_COL_HALF_SIZE),
-        posn + CVector(PED_ANIM_HIT_COL_HALF_SIZE, PED_ANIM_HIT_COL_HALF_SIZE, PED_ANIM_HIT_COL_HALF_SIZE));
+    pHitColData->m_pSphereArray[i].m_vecCentre = posn;
+  }
 
-    return m_pHitColModel;
+  posn = zero;
+  nBone = RpHAnimIDGetIndex(pHierarchy, BONETAG_SPINE1);
+  pMatrix = &RpHAnimHierarchyGetMatrixArray(pHierarchy)[nBone];
+
+  RwV3dTransformPoints(&posn, &posn, 1, pMatrix);
+
+  m_pHitColModel->GetBoundSphere().Set(PED_HIT_COL_BOUND_RADIUS, posn);
+  m_pHitColModel->GetBoundBox().Set(
+      posn - CVector(PED_ANIM_HIT_COL_HALF_SIZE, PED_ANIM_HIT_COL_HALF_SIZE,
+                     PED_ANIM_HIT_COL_HALF_SIZE),
+      posn + CVector(PED_ANIM_HIT_COL_HALF_SIZE, PED_ANIM_HIT_COL_HALF_SIZE,
+                     PED_ANIM_HIT_COL_HALF_SIZE));
+
+  return m_pHitColModel;
 }
 
-void CPedModelInfo::IncrementVoice()
-{
-    if (m_FirstVoice < 0 || m_LastVoice < 0)
-    {
-        m_NextVoice = -1;
-        return;
-    }
+void CPedModelInfo::IncrementVoice() {
+  if (m_FirstVoice < 0 || m_LastVoice < 0) {
+    m_NextVoice = -1;
+    return;
+  }
 
-    m_NextVoice++;
-    if (m_NextVoice > m_LastVoice || m_NextVoice < m_FirstVoice)
-        m_NextVoice = m_FirstVoice;
+  m_NextVoice++;
+  if (m_NextVoice > m_LastVoice || m_NextVoice < m_FirstVoice)
+    m_NextVoice = m_FirstVoice;
 }
 
-void CPedModelInfo::SetClump(RpClump *pClump)
-{
-    CClumpModelInfo::SetClump(pClump);
-    SetFrameIds(m_pPedIds);
-    if (m_pHitColModel == NULL)
-        CreateHitColModelSkinned(pClump);
+void CPedModelInfo::SetClump(RpClump *pClump) {
+  CClumpModelInfo::SetClump(pClump);
+  SetFrameIds(m_pPedIds);
+  if (m_pHitColModel == NULL)
+    CreateHitColModelSkinned(pClump);
 
-    RpClumpForAllAtomics((RpClump *)m_pRwObject, SetAtomicRendererCB, (void *)CVisibilityPlugins::RenderPedCB);
+  RpClumpForAllAtomics((RpClump *)m_pRwObject, SetAtomicRendererCB,
+                       (void *)CVisibilityPlugins::RenderPedCB);
 
-    RpHAnimHierarchy *pHierarchy = GETANIMHIERARCHYFROMCLUMP(pClump);
+  RpHAnimHierarchy *pHierarchy = GETANIMHIERARCHYFROMCLUMP(pClump);
 }

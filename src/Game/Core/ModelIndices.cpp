@@ -1,7 +1,8 @@
 #include "ModelIndices.h"
 
-// The model indices, -1 until the model info is loaded, in the original's .data order (8cd4f4 on). PC's set isn't
-// Android's: the names are this repo's, and Android's where the header says so.
+// The model indices, -1 until the model info is loaded, in the original's .data
+// order (8cd4f4 on). PC's set isn't Android's: the names are this repo's, and
+// Android's where the header says so.
 UInt16 MI_TRAFFICLIGHTS = -1;
 UInt16 MI_TRAFFICLIGHTS_VERTICAL = -1;
 UInt16 MI_TRAFFICLIGHTS_MIAMI = -1;
@@ -145,8 +146,9 @@ UInt16 miBomb = -1;
 UInt16 MI_WONG_DISH = -1;
 UInt16 miCjBearBottle = -1;
 UInt16 miCjCiggy = -1;
-// libGTASA's MI_RHYMESBOOK: the DWARF (ModelIndices.cpp:195) and Android (:155) have it between MI_GANG_SMOKE (our
-// miCjCiggy) and MI_KMB_ROCK, where PC's is. Nothing on PC looks it up or reads it (was unk_8cd730)
+// libGTASA's MI_RHYMESBOOK: the DWARF (ModelIndices.cpp:195) and Android (:155)
+// have it between MI_GANG_SMOKE (our miCjCiggy) and MI_KMB_ROCK, where PC's is.
+// Nothing on PC looks it up or reads it (was unk_8cd730)
 UInt16 MI_RHYMESBOOK = -1;
 UInt16 MI_KMB_ROCK = -1;
 UInt16 MI_KMB_PLANK = -1;
@@ -169,6 +171,4 @@ UInt16 MI_POOL_CUE_BALL = -1;
 UInt16 miPunchbagnu = -1;
 UInt16 miImyBbox = -1;
 
-void TestModelIndices()
-{
-}
+void TestModelIndices() {}

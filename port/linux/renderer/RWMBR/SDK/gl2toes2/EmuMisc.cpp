@@ -1,6 +1,3 @@
 #include "stubbedgl.h"
 
-GLenum emu_glGetError()
-{
-    return 0;
-}
+GLenum emu_glGetError() { return 0; }

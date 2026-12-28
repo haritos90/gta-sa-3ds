@@ -1,7 +1,7 @@
-#include "../common/barwtyp.h"
 #include "../../os/mbr/ostypes.h"
 #include "../../src/plcore/badevice.h"
 #include "../../src/plcore/balibtyp.h"
+#include "../common/barwtyp.h"
 
 RwBool _rwOpenGLCameraBeginUpdate(void *out, void *inOut, RwInt32 in);
 RwBool _rwOpenGLCameraEndUpdate(void *out, void *inOut, RwInt32 in);
@@ -61,28 +61,23 @@ static RwStandard StandardFuncs[] = {
     {rwSTANDARDRASTERGETMIPLEVELS, _rwOpenGLRasterGetMipLevels},
 };
 
-static RwBool OpenGLNullStandard(void *out, void *inOut, RwInt32 in)
-{
-    return FALSE;
+static RwBool OpenGLNullStandard(void *out, void *inOut, RwInt32 in) {
+  return FALSE;
 }
 
-void _rwOpenGLSetStandards(RwStandardFunc *funcs, RwInt32 numFuncs)
-{
-    RwInt32 i;
-    RwStandard *standards = StandardFuncs;
-    RwInt32 numStandards = sizeof(StandardFuncs) / sizeof(RwStandard);
+void _rwOpenGLSetStandards(RwStandardFunc *funcs, RwInt32 numFuncs) {
+  RwInt32 i;
+  RwStandard *standards = StandardFuncs;
+  RwInt32 numStandards = sizeof(StandardFuncs) / sizeof(RwStandard);
 
-    for (i = 0; i < numFuncs; i++)
-    {
-        funcs[i] = OpenGLNullStandard;
-    }
+  for (i = 0; i < numFuncs; i++) {
+    funcs[i] = OpenGLNullStandard;
+  }
 
-    for (i = 0; i < numStandards; i++)
-    {
-        if ((standards->nStandard < numFuncs) && (standards->nStandard >= 0))
-        {
-            funcs[standards->nStandard] = standards->fpStandard;
-        }
-        standards++;
+  for (i = 0; i < numStandards; i++) {
+    if ((standards->nStandard < numFuncs) && (standards->nStandard >= 0)) {
+      funcs[standards->nStandard] = standards->fpStandard;
     }
+    standards++;
+  }
 }

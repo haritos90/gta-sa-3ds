@@ -1,5 +1,4 @@
 #include "ClothesBuilder.h"
-#include "clothes.h"
 #include "../Core/Directory.h"
 #include "../Core/KeyGen.h"
 #include "../Core/Stats.h"
@@ -11,15 +10,19 @@
 #include "../RwStuff/MemoryMgr.h"
 #include "../RwStuff/TxdStore.h"
 #include "../RwStuff/handy.h"
-// OctTree.h after the model info and handy.h headers (#3751, uil2): the original's ClothesBuilder.obj has
-// COctTreeBase::IncludeAlpha's copy (5a4130) after the precompiled Streaming.h's GetStreamingBuffer and
-// GetStreamingBufferSize (5a4110, 5a4120), so the unit had parsed more of its own IL ahead of OctTree.h than its
-// second place gives. Android's include list is sorted by path, so its order isn't evidence
-// FAKEMATCH (#4331): the original's unit parsed about 0x5100 more IL of its own ahead of OctTree.h (its
-// GetStreamingBuffer copies lead the object); Ped.h is one of several headers that give it
+#include "clothes.h"
+// OctTree.h after the model info and handy.h headers (#3751, uil2): the
+// original's ClothesBuilder.obj has COctTreeBase::IncludeAlpha's copy (5a4130)
+// after the precompiled Streaming.h's GetStreamingBuffer and
+// GetStreamingBufferSize (5a4110, 5a4120), so the unit had parsed more of its
+// own IL ahead of OctTree.h than its second place gives. Android's include list
+// is sorted by path, so its order isn't evidence FAKEMATCH (#4331): the
+// original's unit parsed about 0x5100 more IL of its own ahead of OctTree.h
+// (its GetStreamingBuffer copies lead the object); Ped.h is one of several
+// headers that give it
 #include "../Peds/Ped.h"
-#include "OctTree.h"
 #include "../RwStuff/setup.h"
+#include "OctTree.h"
 #include <rpskin.h>
 #include <rtpng.h>
 #include <stdio.h>
@@ -30,64 +33,65 @@
 
 #include "../RwStuff/NodeNamePlugin.h"
 
-// The numbers left bare in this file (#4452) are Android's literals too: the three shapes BlendGeometry blends (normal,
-// fat, muscular: the arrays of 3), a vertex's 4 bone weights (the arrays of 9 hold the 8 AddBoneWeight may collect
-// and the 0 after them; a fifth one means the four kept are renormalised), RGBA's 4 bytes a pixel and alpha at [3], the
-// fat and muscle stats' scales (200.0f, 800.0f, 1000.0f) and 255.0f for an alpha blend
+// The numbers left bare in this file (#4452) are Android's literals too: the
+// three shapes BlendGeometry blends (normal, fat, muscular: the arrays of 3), a
+// vertex's 4 bone weights (the arrays of 9 hold the 8 AddBoneWeight may collect
+// and the 0 after them; a fifth one means the four kept are renormalised),
+// RGBA's 4 bytes a pixel and alpha at [3], the fat and muscle stats' scales
+// (200.0f, 800.0f, 1000.0f) and 255.0f for an alpha blend
 
-// MODEL_CLOTHES01, the first of the slots the player's clothes models are built in
+// MODEL_CLOTHES01, the first of the slots the player's clothes models are built
+// in
 #include "../Core/ModelIds.h"
 #ifdef PLATFORM_3DS
-#include <stdlib.h>
 #include "colcache_3ds.h"
 #include "heap_rescue_3ds.h"
 #include "memory_3ds.h"
 #include "playercache_3ds.h"
 #include "raster_texels_3ds.h"
 #include "texture_retry_3ds.h"
+#include <stdlib.h>
 
-namespace
-{
+namespace {
 
-struct ScopedRgba8Textures
-{
-    ScopedRgba8Textures() { Port3dsPushRgba8Textures(true); }
-    ~ScopedRgba8Textures() { Port3dsPushRgba8Textures(false); }
+struct ScopedRgba8Textures {
+  ScopedRgba8Textures() { Port3dsPushRgba8Textures(true); }
+  ~ScopedRgba8Textures() { Port3dsPushRgba8Textures(false); }
 };
 
-RwTexture *FinalizePlayerTextureCB(RwTexture *pTexture, void *)
-{
-    RwRaster *pRaster = RwTextureGetRaster(pTexture);
-    if (pRaster)
-        Port3dsGenerateMipmaps(pRaster);
-    RwTextureSetFilterMode(pTexture, rwFILTERLINEARMIPLINEAR);
-    return pTexture;
+RwTexture *FinalizePlayerTextureCB(RwTexture *pTexture, void *) {
+  RwRaster *pRaster = RwTextureGetRaster(pTexture);
+  if (pRaster)
+    Port3dsGenerateMipmaps(pRaster);
+  RwTextureSetFilterMode(pTexture, rwFILTERLINEARMIPLINEAR);
+  return pTexture;
 }
 
 // The outfit being built misses a layer or some of its texels
 bool gOutfitFaulty;
 
 // Whether a locked layer can go on a texture, which is its own first layer:
-// - a changed player.img can have layers of other sizes, or some that lose their largest level
+// - a changed player.img can have layers of other sizes, or some that lose
+// their largest level
 // - short memory leaves a layer without texels or without a lock
-bool LayerUsable(const void *pPixels, RwRaster *pLayer, const RwRaster *pTarget)
-{
-    bool usable = pPixels && RwRasterGetWidth(pLayer) == RwRasterGetWidth(pTarget) &&
-                  RwRasterGetHeight(pLayer) == RwRasterGetHeight(pTarget);
-    if (!usable || !Port3dsRasterWhole(pLayer))
-        gOutfitFaulty = true;
-    return usable;
+bool LayerUsable(const void *pPixels, RwRaster *pLayer,
+                 const RwRaster *pTarget) {
+  bool usable = pPixels &&
+                RwRasterGetWidth(pLayer) == RwRasterGetWidth(pTarget) &&
+                RwRasterGetHeight(pLayer) == RwRasterGetHeight(pTarget);
+  if (!usable || !Port3dsRasterWhole(pLayer))
+    gOutfitFaulty = true;
+  return usable;
 }
 
-}  // namespace
+} // namespace
 #endif
 
-typedef struct
-{
-    uint8 b0;
-    uint8 b1;
-    uint8 b2;
-    uint8 b3;
+typedef struct {
+  uint8 b0;
+  uint8 b1;
+  uint8 b2;
+  uint8 b3;
 } BoneIndices;
 
 const char *torsoDffName = "torso";
@@ -107,16 +111,20 @@ const char *fatLegsTex = "legs_fat";
 const char *rippedLegsTex = "legs_ripped";
 const char *faceTex = "face";
 const char *fatFaceTex = "face_fat";
-const char *clothesTextureNames[CLOTHES_MAX_MODELS] = {"torso",    "head",  "torso",   "legs", "feet",
-                                       "necklace", "watch", "glasses", "hat",  "extra1"};
+const char *clothesTextureNames[CLOTHES_MAX_MODELS] = {
+    "torso",    "head",  "torso",   "legs", "feet",
+    "necklace", "watch", "glasses", "hat",  "extra1"};
 
-// The original's .bss (bbc8c8-bc12d4) is gBoneIndices, directoryBuffer and ms_pOldClothesState, the header constant,
-// then gOctTree and gPlayerImageDir (dynamically initialised, in the order they're met), then RequestTexture's slot
-// counter in a section of its own: the plain globals are defined last to first.
+// The original's .bss (bbc8c8-bc12d4) is gBoneIndices, directoryBuffer and
+// ms_pOldClothesState, the header constant, then gOctTree and gPlayerImageDir
+// (dynamically initialised, in the order they're met), then RequestTexture's
+// slot counter in a section of its own: the plain globals are defined last to
+// first.
 static COctTreeBase gOctTree;
 static CDirectory gPlayerImageDir;
 const CPedClothesDesc *CClothesBuilder::ms_pOldClothesState;
-static char directoryBuffer[PLAYER_IMG_MAX_ENTRIES * sizeof(CDirectory::DirectoryInfo)];
+static char
+    directoryBuffer[PLAYER_IMG_MAX_ENTRIES * sizeof(CDirectory::DirectoryInfo)];
 
 int16 gBoneIndices[CLOTHES_MAX_MODELS][CLOTHES_MAX_BONES];
 
@@ -124,546 +132,535 @@ bool CClothesBuilder::ms_ratiosHaveChanged = true;
 bool CClothesBuilder::ms_geometryHasChanged = true;
 bool CClothesBuilder::ms_textureHasChanged = true;
 
-// Accepted as the original's: ME, mobile edited the function here (maintainer, 2026-11-20, #3296; was FAKEMATCH #795).
-// The original clamps with x evaluated more than once, but this mix of forms and casts is a guess.
-// (spl3, 2026-11-19) Mobile's text can't back it: in libGTASA's 5-argument BlendTextures, Android's unclamped
-// `destColour.red = destColour.red * r1 + srcColour.red * r2;` gives its code and DWARF exactly under r15c. The
-// redValue/greenValue/blueValue locals aren't in its DWARF, and CLAMP8 on the float expression is other code
-#define CLAMP8(x) (((x) > 255 ? 255 : (x)) > 0 ? (255 < (x) ? (uint8)255 : (x)) : (uint8)0)
+// Accepted as the original's: ME, mobile edited the function here (maintainer,
+// 2026-11-20, #3296; was FAKEMATCH #795). The original clamps with x evaluated
+// more than once, but this mix of forms and casts is a guess. (spl3,
+// 2026-11-19) Mobile's text can't back it: in libGTASA's 5-argument
+// BlendTextures, Android's unclamped `destColour.red = destColour.red * r1 +
+// srcColour.red * r2;` gives its code and DWARF exactly under r15c. The
+// redValue/greenValue/blueValue locals aren't in its DWARF, and CLAMP8 on the
+// float expression is other code
+#define CLAMP8(x)                                                              \
+  (((x) > 255 ? 255 : (x)) > 0 ? (255 < (x) ? (uint8)255 : (x)) : (uint8)0)
 
-RwTexture *CClothesBuilder::PutOnClothes(RwTexture *pDest, int32 txd, uint32 nextKey, int32 *pNextTxd)
-{
-    if (txd != -1)
-    {
-        CStreaming::LoadAllRequestedModels(true);
-        if (nextKey)
-        {
-            *pNextTxd = RequestTexture(nextKey);
-            CStreaming::LoadRequestedModels();
-        }
-        else
-            *pNextTxd = -1;
+RwTexture *CClothesBuilder::PutOnClothes(RwTexture *pDest, int32 txd,
+                                         uint32 nextKey, int32 *pNextTxd) {
+  if (txd != -1) {
+    CStreaming::LoadAllRequestedModels(true);
+    if (nextKey) {
+      *pNextTxd = RequestTexture(nextKey);
+      CStreaming::LoadRequestedModels();
+    } else
+      *pNextTxd = -1;
 
-        RwTexture *pTexture = GetFirstTexture(CTxdStore::GetTxd(txd));
-        if (pDest)
-            PlaceTextureOnTopOfTexture(pDest, pTexture);
-        else
-            pDest = CopyTexture(pTexture);
-        CStreaming::RemoveModel(txd + RESOURCE_ID_TXD);
-        return pDest;
-    }
-
-    if (nextKey)
-    {
-        *pNextTxd = RequestTexture(nextKey);
-        CStreaming::LoadRequestedModels();
-    }
+    RwTexture *pTexture = GetFirstTexture(CTxdStore::GetTxd(txd));
+    if (pDest)
+      PlaceTextureOnTopOfTexture(pDest, pTexture);
     else
-        *pNextTxd = -1;
+      pDest = CopyTexture(pTexture);
+    CStreaming::RemoveModel(txd + RESOURCE_ID_TXD);
     return pDest;
+  }
+
+  if (nextKey) {
+    *pNextTxd = RequestTexture(nextKey);
+    CStreaming::LoadRequestedModels();
+  } else
+    *pNextTxd = -1;
+  return pDest;
 }
 
-void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd, uint32 *pTextureKeys, float normal, float fatness,
-                                        float strength)
-{
-    RwTexture *pTattoos = NULL;
-    RwTexture *pTexture;
-    RwTexDictionary *pTxd;
-    // Accepted as the original's: ME, mobile edited the function here
-    // (maintainer, 2026-11-20, #3296; was FAKEMATCH #795).
-    // One variable for each of the frame's other slots, and the original probably had more. Real names unknown for these
-    // three: libGTASA's DWARF has only the three after them (1093-1095, no location in mobile's rewrite), and the
-    // feet's own gives the same code. torsoTxdIndex is named from its use, like legsTxdIndex; chainTxdIndexA and
-    // chainTxdIndexB alternate as one PutOnClothes' result and the next one's txd (was txd18, txd10, txd14, after their
-    // frame offsets)
-    int32 chainTxdIndexA, torsoTxdIndex, chainTxdIndexB;
-    int32 legsTxdIndex;
-    int32 faceTxdIndex;
-    int32 feetTxdIndex;
-    int32 txd;
-    int32 i;
+void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd,
+                                        uint32 *pTextureKeys, float normal,
+                                        float fatness, float strength) {
+  RwTexture *pTattoos = NULL;
+  RwTexture *pTexture;
+  RwTexDictionary *pTxd;
+  // Accepted as the original's: ME, mobile edited the function here
+  // (maintainer, 2026-11-20, #3296; was FAKEMATCH #795).
+  // One variable for each of the frame's other slots, and the original probably
+  // had more. Real names unknown for these three: libGTASA's DWARF has only the
+  // three after them (1093-1095, no location in mobile's rewrite), and the
+  // feet's own gives the same code. torsoTxdIndex is named from its use, like
+  // legsTxdIndex; chainTxdIndexA and chainTxdIndexB alternate as one
+  // PutOnClothes' result and the next one's txd (was txd18, txd10, txd14, after
+  // their frame offsets)
+  int32 chainTxdIndexA, torsoTxdIndex, chainTxdIndexB;
+  int32 legsTxdIndex;
+  int32 faceTxdIndex;
+  int32 feetTxdIndex;
+  int32 txd;
+  int32 i;
 
-    txd = RequestTexture(pTextureKeys[CLOTHES_TEX_TATTOOS1]);
-    CStreaming::LoadRequestedModels();
-    for (i = CLOTHES_TEX_TATTOOS1; i <= CLOTHES_TEX_TATTOOS9; i++)
-    {
-        if (i < CLOTHES_TEX_TATTOOS9)
-        {
-            pTattoos = PutOnClothes(pTattoos, txd, pTextureKeys[i + 1], &chainTxdIndexB);
-            // in both arms, as the frame shows (#795): the frame is packed before cross-jumping merges the two copies,
-            // and chainTxdIndexB needs both for 7 references against torsoTxdIndex's 6 and the slot below it (one copy after the if
-            // ties at 6, and torsoTxdIndex takes the slot)
-            txd = chainTxdIndexB;
-        }
-        else
-        {
-            pTattoos = PutOnClothes(pTattoos, txd, CKeyGen::GetUppercaseKey(torsoTxdName), &torsoTxdIndex);
-            txd = chainTxdIndexB;
-        }
+  txd = RequestTexture(pTextureKeys[CLOTHES_TEX_TATTOOS1]);
+  CStreaming::LoadRequestedModels();
+  for (i = CLOTHES_TEX_TATTOOS1; i <= CLOTHES_TEX_TATTOOS9; i++) {
+    if (i < CLOTHES_TEX_TATTOOS9) {
+      pTattoos =
+          PutOnClothes(pTattoos, txd, pTextureKeys[i + 1], &chainTxdIndexB);
+      // in both arms, as the frame shows (#795): the frame is packed before
+      // cross-jumping merges the two copies, and chainTxdIndexB needs both for
+      // 7 references against torsoTxdIndex's 6 and the slot below it (one copy
+      // after the if ties at 6, and torsoTxdIndex takes the slot)
+      txd = chainTxdIndexB;
+    } else {
+      pTattoos =
+          PutOnClothes(pTattoos, txd, CKeyGen::GetUppercaseKey(torsoTxdName),
+                       &torsoTxdIndex);
+      txd = chainTxdIndexB;
     }
+  }
 
-    if (fatness < 0.0f)
-    {
-        normal += fatness;
-        fatness = 0.0f;
-    }
+  if (fatness < 0.0f) {
+    normal += fatness;
+    fatness = 0.0f;
+  }
 
-    // torso
-    CStreaming::LoadAllRequestedModels(true);
-    chainTxdIndexA = RequestTexture(pTextureKeys[CLOTHES_TEX_SHIRT]);
-    CStreaming::LoadRequestedModels();
-    pTxd = CTxdStore::GetTxd(torsoTxdIndex);
-    RwTexture *pNormal = RwTexDictionaryFindNamedTexture(pTxd, torsoTex);
-    RwTexture *pFat = RwTexDictionaryFindNamedTexture(pTxd, fatTorsoTex);
-    RwTexture *pRipped = RwTexDictionaryFindNamedTexture(pTxd, rippedTorsoTex);
+  // torso
+  CStreaming::LoadAllRequestedModels(true);
+  chainTxdIndexA = RequestTexture(pTextureKeys[CLOTHES_TEX_SHIRT]);
+  CStreaming::LoadRequestedModels();
+  pTxd = CTxdStore::GetTxd(torsoTxdIndex);
+  RwTexture *pNormal = RwTexDictionaryFindNamedTexture(pTxd, torsoTex);
+  RwTexture *pFat = RwTexDictionaryFindNamedTexture(pTxd, fatTorsoTex);
+  RwTexture *pRipped = RwTexDictionaryFindNamedTexture(pTxd, rippedTorsoTex);
+  pTexture = CopyTexture(pNormal);
+  if (pTattoos) {
+    BlendTextures(pTexture, pFat, pRipped, normal, fatness, strength,
+                  CLOTHES_BLEND_NUM_COLOURS, pTattoos);
+    RwTextureDestroy(pTattoos);
+  } else
+    BlendTextures(pTexture, pFat, pRipped, normal, fatness, strength,
+                  CLOTHES_BLEND_NUM_COLOURS);
+  CStreaming::RemoveModel(torsoTxdIndex + RESOURCE_ID_TXD);
+  PutOnClothes(pTexture, chainTxdIndexA, CKeyGen::GetUppercaseKey(legsTxdName),
+               &legsTxdIndex);
+  RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_SHIRT]);
+  RwTexDictionaryAddTexture(pTargetTxd, pTexture);
+
+  // legs
+  CStreaming::LoadAllRequestedModels(true);
+  chainTxdIndexA = RequestTexture(pTextureKeys[CLOTHES_TEX_TROUSERS]);
+  CStreaming::LoadRequestedModels();
+  pTxd = CTxdStore::GetTxd(legsTxdIndex);
+  pNormal = RwTexDictionaryFindNamedTexture(pTxd, legsTex);
+  pFat = RwTexDictionaryFindNamedTexture(pTxd, fatLegsTex);
+  pRipped = RwTexDictionaryFindNamedTexture(pTxd, rippedLegsTex);
+  pTexture = CopyTexture(pNormal);
+  BlendTextures(pTexture, pFat, pRipped, normal, fatness, strength,
+                CLOTHES_BLEND_NUM_COLOURS);
+  CStreaming::RemoveModel(legsTxdIndex + RESOURCE_ID_TXD);
+  if (pTextureKeys[CLOTHES_TEX_HEAD])
+    PutOnClothes(pTexture, chainTxdIndexA, pTextureKeys[CLOTHES_TEX_HEAD],
+                 &faceTxdIndex);
+  else
+    PutOnClothes(pTexture, chainTxdIndexA,
+                 CKeyGen::GetUppercaseKey(faceTxdName), &faceTxdIndex);
+  RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_TROUSERS]);
+  RwTexDictionaryAddTexture(pTargetTxd, pTexture);
+
+  // ME (#3296): libGTASA's faceKey is mobile's texture lookup by key
+  // (GetClothesTexture, Android's text); PC streams each part's txd slot ahead
+  // and finds the textures by name (rvn2, 2026-11-21) face
+  CStreaming::LoadAllRequestedModels(true);
+  feetTxdIndex = pTextureKeys[CLOTHES_TEX_SHOES]
+                     ? RequestTexture(pTextureKeys[CLOTHES_TEX_SHOES])
+                     : RequestTexture(CKeyGen::GetUppercaseKey(feetTxdName));
+  CStreaming::LoadRequestedModels();
+  pTxd = CTxdStore::GetTxd(faceTxdIndex);
+  pNormal = RwTexDictionaryFindNamedTexture(pTxd, faceTex);
+  pFat = RwTexDictionaryFindNamedTexture(pTxd, fatFaceTex);
+  if (pNormal) {
     pTexture = CopyTexture(pNormal);
-    if (pTattoos)
-    {
-        BlendTextures(pTexture, pFat, pRipped, normal, fatness, strength, CLOTHES_BLEND_NUM_COLOURS, pTattoos);
-        RwTextureDestroy(pTattoos);
-    }
-    else
-        BlendTextures(pTexture, pFat, pRipped, normal, fatness, strength, CLOTHES_BLEND_NUM_COLOURS);
-    CStreaming::RemoveModel(torsoTxdIndex + RESOURCE_ID_TXD);
-    PutOnClothes(pTexture, chainTxdIndexA, CKeyGen::GetUppercaseKey(legsTxdName), &legsTxdIndex);
-    RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_SHIRT]);
-    RwTexDictionaryAddTexture(pTargetTxd, pTexture);
+    if (pFat)
+      BlendTextures(
+          pTexture, pFat, (normal + strength) / (normal + fatness + strength),
+          fatness / (normal + fatness + strength), CLOTHES_BLEND_NUM_COLOURS);
+  } else
+    pTexture = CopyTexture(GetFirstTexture(pTxd));
+  CStreaming::RemoveModel(faceTxdIndex + RESOURCE_ID_TXD);
+  RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_HEAD]);
+  RwTexDictionaryAddTexture(pTargetTxd, pTexture);
 
-    // legs
+  // feet
+  pTexture = PutOnClothes(NULL, feetTxdIndex,
+                          pTextureKeys[CLOTHES_TEX_NECKLACE], &chainTxdIndexA);
+  RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_SHOES]);
+  RwTexDictionaryAddTexture(pTargetTxd, pTexture);
+
+  // accessories
+  pTexture = PutOnClothes(NULL, chainTxdIndexA, pTextureKeys[CLOTHES_TEX_WATCH],
+                          &chainTxdIndexB);
+  if (pTexture) {
+    RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_NECKLACE]);
+    RwTexDictionaryAddTexture(pTargetTxd, pTexture);
+  }
+  pTexture = PutOnClothes(NULL, chainTxdIndexB,
+                          pTextureKeys[CLOTHES_TEX_GLASSES], &chainTxdIndexA);
+  if (pTexture) {
+    RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_WATCH]);
+    RwTexDictionaryAddTexture(pTargetTxd, pTexture);
+  }
+  pTexture = PutOnClothes(NULL, chainTxdIndexA, pTextureKeys[CLOTHES_TEX_HAT],
+                          &chainTxdIndexB);
+  if (pTexture) {
+    RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_GLASSES]);
+    RwTexDictionaryAddTexture(pTargetTxd, pTexture);
+  }
+  pTexture = PutOnClothes(NULL, chainTxdIndexB,
+                          pTextureKeys[CLOTHES_TEX_EXTRA1], &chainTxdIndexA);
+  if (pTexture) {
+    RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_HAT]);
+    RwTexDictionaryAddTexture(pTargetTxd, pTexture);
+  }
+  txd = chainTxdIndexA;
+  if (txd != -1) {
     CStreaming::LoadAllRequestedModels(true);
-    chainTxdIndexA = RequestTexture(pTextureKeys[CLOTHES_TEX_TROUSERS]);
-    CStreaming::LoadRequestedModels();
-    pTxd = CTxdStore::GetTxd(legsTxdIndex);
-    pNormal = RwTexDictionaryFindNamedTexture(pTxd, legsTex);
-    pFat = RwTexDictionaryFindNamedTexture(pTxd, fatLegsTex);
-    pRipped = RwTexDictionaryFindNamedTexture(pTxd, rippedLegsTex);
-    pTexture = CopyTexture(pNormal);
-    BlendTextures(pTexture, pFat, pRipped, normal, fatness, strength, CLOTHES_BLEND_NUM_COLOURS);
-    CStreaming::RemoveModel(legsTxdIndex + RESOURCE_ID_TXD);
-    if (pTextureKeys[CLOTHES_TEX_HEAD])
-        PutOnClothes(pTexture, chainTxdIndexA, pTextureKeys[CLOTHES_TEX_HEAD], &faceTxdIndex);
-    else
-        PutOnClothes(pTexture, chainTxdIndexA, CKeyGen::GetUppercaseKey(faceTxdName), &faceTxdIndex);
-    RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_TROUSERS]);
-    RwTexDictionaryAddTexture(pTargetTxd, pTexture);
-
-    // ME (#3296): libGTASA's faceKey is mobile's texture lookup by key (GetClothesTexture, Android's text); PC streams
-    // each part's txd slot ahead and finds the textures by name (rvn2, 2026-11-21)
-    // face
-    CStreaming::LoadAllRequestedModels(true);
-    feetTxdIndex = pTextureKeys[CLOTHES_TEX_SHOES] ? RequestTexture(pTextureKeys[CLOTHES_TEX_SHOES])
-                                                   : RequestTexture(CKeyGen::GetUppercaseKey(feetTxdName));
-    CStreaming::LoadRequestedModels();
-    pTxd = CTxdStore::GetTxd(faceTxdIndex);
-    pNormal = RwTexDictionaryFindNamedTexture(pTxd, faceTex);
-    pFat = RwTexDictionaryFindNamedTexture(pTxd, fatFaceTex);
-    if (pNormal)
-    {
-        pTexture = CopyTexture(pNormal);
-        if (pFat)
-            BlendTextures(pTexture, pFat, (normal + strength) / (normal + fatness + strength),
-                          fatness / (normal + fatness + strength), CLOTHES_BLEND_NUM_COLOURS);
+    // two statements (#795): in the allocator's log only a named variable gives
+    // the first texture a range of its own, which takes esi and leaves txd edi,
+    // as the original has them (one statement gives txd esi)
+    pTexture = GetFirstTexture(CTxdStore::GetTxd(txd));
+    pTexture = CopyTexture(pTexture);
+    CStreaming::RemoveModel(txd + RESOURCE_ID_TXD);
+    if (pTexture) {
+      RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_EXTRA1]);
+      RwTexDictionaryAddTexture(pTargetTxd, pTexture);
     }
-    else
-        pTexture = CopyTexture(GetFirstTexture(pTxd));
-    CStreaming::RemoveModel(faceTxdIndex + RESOURCE_ID_TXD);
-    RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_HEAD]);
-    RwTexDictionaryAddTexture(pTargetTxd, pTexture);
-
-    // feet
-    pTexture = PutOnClothes(NULL, feetTxdIndex, pTextureKeys[CLOTHES_TEX_NECKLACE], &chainTxdIndexA);
-    RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_SHOES]);
-    RwTexDictionaryAddTexture(pTargetTxd, pTexture);
-
-    // accessories
-    pTexture = PutOnClothes(NULL, chainTxdIndexA, pTextureKeys[CLOTHES_TEX_WATCH], &chainTxdIndexB);
-    if (pTexture)
-    {
-        RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_NECKLACE]);
-        RwTexDictionaryAddTexture(pTargetTxd, pTexture);
-    }
-    pTexture = PutOnClothes(NULL, chainTxdIndexB, pTextureKeys[CLOTHES_TEX_GLASSES], &chainTxdIndexA);
-    if (pTexture)
-    {
-        RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_WATCH]);
-        RwTexDictionaryAddTexture(pTargetTxd, pTexture);
-    }
-    pTexture = PutOnClothes(NULL, chainTxdIndexA, pTextureKeys[CLOTHES_TEX_HAT], &chainTxdIndexB);
-    if (pTexture)
-    {
-        RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_GLASSES]);
-        RwTexDictionaryAddTexture(pTargetTxd, pTexture);
-    }
-    pTexture = PutOnClothes(NULL, chainTxdIndexB, pTextureKeys[CLOTHES_TEX_EXTRA1], &chainTxdIndexA);
-    if (pTexture)
-    {
-        RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_HAT]);
-        RwTexDictionaryAddTexture(pTargetTxd, pTexture);
-    }
-    txd = chainTxdIndexA;
-    if (txd != -1)
-    {
-        CStreaming::LoadAllRequestedModels(true);
-        // two statements (#795): in the allocator's log only a named variable gives the first texture a range of its
-        // own, which takes esi and leaves txd edi, as the original has them (one statement gives txd esi)
-        pTexture = GetFirstTexture(CTxdStore::GetTxd(txd));
-        pTexture = CopyTexture(pTexture);
-        CStreaming::RemoveModel(txd + RESOURCE_ID_TXD);
-        if (pTexture)
-        {
-            RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_EXTRA1]);
-            RwTexDictionaryAddTexture(pTargetTxd, pTexture);
-        }
-    }
+  }
 #ifdef PLATFORM_3DS
-    RwTexDictionaryForAllTextures(pTargetTxd, FinalizePlayerTextureCB, NULL);
+  RwTexDictionaryForAllTextures(pTargetTxd, FinalizePlayerTextureCB, NULL);
 #endif
 }
 
-void WriteRaster(RwRaster *pRaster, const char *pFilename)
-{
-    RwImage *pImage = RwImageCreate(RwRasterGetWidth(pRaster), RwRasterGetHeight(pRaster), pRaster->depth);
-    RwImageAllocatePixels(pImage);
-    RwImageSetFromRaster(pImage, pRaster);
-    RtPNGImageWrite(pImage, pFilename);
-    RwImageDestroy(pImage);
+void WriteRaster(RwRaster *pRaster, const char *pFilename) {
+  RwImage *pImage = RwImageCreate(RwRasterGetWidth(pRaster),
+                                  RwRasterGetHeight(pRaster), pRaster->depth);
+  RwImageAllocatePixels(pImage);
+  RwImageSetFromRaster(pImage, pRaster);
+  RtPNGImageWrite(pImage, pFilename);
+  RwImageDestroy(pImage);
 }
 
-void CClothesBuilder::LoadCdDirectory()
-{
-    gPlayerImageDir.Init(PLAYER_IMG_MAX_ENTRIES, directoryBuffer);
-    gPlayerImageDir.ReadDirFile("MODELS\\PLAYER.IMG");
+void CClothesBuilder::LoadCdDirectory() {
+  gPlayerImageDir.Init(PLAYER_IMG_MAX_ENTRIES, directoryBuffer);
+  gPlayerImageDir.ReadDirFile("MODELS\\PLAYER.IMG");
 }
 
-void CClothesBuilder::RequestGeometry(int32 index, uint32 key)
-{
-    uint32 posn, size;
-    CClumpModelInfo *pModelInfo = (CClumpModelInfo *)CModelInfo::GetModelInfo(index);
+void CClothesBuilder::RequestGeometry(int32 index, uint32 key) {
+  uint32 posn, size;
+  CClumpModelInfo *pModelInfo =
+      (CClumpModelInfo *)CModelInfo::GetModelInfo(index);
 
-    pModelInfo->SetHasComplexHierarchy(true);
-    // key takes the appended key on a line of its own, as the original's line table has it (ClothesBuilder.cpp:161,
-    // the call at column 8 after `\tkey = `)
-    key = CKeyGen::AppendStringToKey(key, ".DFF");
-    gPlayerImageDir.FindItem(key, posn, size);
-    CStreaming::RequestFile(index, posn, size, CClothes::ms_clothesImageId,
-                            STRFLAG_DONTDELETE | STRFLAG_PRIORITY_LOAD);
+  pModelInfo->SetHasComplexHierarchy(true);
+  // key takes the appended key on a line of its own, as the original's line
+  // table has it (ClothesBuilder.cpp:161, the call at column 8 after `\tkey =
+  // `)
+  key = CKeyGen::AppendStringToKey(key, ".DFF");
+  gPlayerImageDir.FindItem(key, posn, size);
+  CStreaming::RequestFile(index, posn, size, CClothes::ms_clothesImageId,
+                          STRFLAG_DONTDELETE | STRFLAG_PRIORITY_LOAD);
 }
 
-// not in Android: requests a clothes texture into the next of the four special txd slots
-int32 CClothesBuilder::RequestTexture(uint32 key)
-{
-    // only this function reads it, and the original has it after the file's dynamically initialised globals (bc12d0),
-    // where a function's static goes (docs/decompiling.md, "The order of a file's .bss")
-    static int32 n;
-    uint32 posn, size;
-    int32 txd = CTxdStore::GetSpecialTxdSlot(n);
+// not in Android: requests a clothes texture into the next of the four special
+// txd slots
+int32 CClothesBuilder::RequestTexture(uint32 key) {
+  // only this function reads it, and the original has it after the file's
+  // dynamically initialised globals (bc12d0), where a function's static goes
+  // (docs/decompiling.md, "The order of a file's .bss")
+  static int32 n;
+  uint32 posn, size;
+  int32 txd = CTxdStore::GetSpecialTxdSlot(n);
 
-    if (key == 0)
-        return -1;
+  if (key == 0)
+    return -1;
 
-    n++;
-    if (n > 3)  // the four special txd slots (TxdStore.cpp's gSpecialSlots)
-        n = 0;
+  n++;
+  if (n > 3) // the four special txd slots (TxdStore.cpp's gSpecialSlots)
+    n = 0;
 
-    uint32 fullKey = CKeyGen::AppendStringToKey(key, ".TXD");
-    gPlayerImageDir.FindItem(fullKey, posn, size);
-    CStreaming::RequestFile(txd + RESOURCE_ID_TXD, posn, size, CClothes::ms_clothesImageId,
-                            STRFLAG_DONTDELETE | STRFLAG_PRIORITY_LOAD);
-    return txd;
+  uint32 fullKey = CKeyGen::AppendStringToKey(key, ".TXD");
+  gPlayerImageDir.FindItem(fullKey, posn, size);
+  CStreaming::RequestFile(txd + RESOURCE_ID_TXD, posn, size,
+                          CClothes::ms_clothesImageId,
+                          STRFLAG_DONTDELETE | STRFLAG_PRIORITY_LOAD);
+  return txd;
 }
 
-// Ours (#4427, saveA): RequestGeometry and RequestTexture look each key up in player.img's directory and request what
-// FindItem left in posn and size even when it found nothing, so a key from a broken or edited save streamed garbage
-// and BlendGeometry crashed on a clump with no atomics. A save's clothes are loaded only when every key is there.
-// The directory is read here as CreateSkinnedClump reads it, since a load can come before the player is dressed
-bool CClothesBuilder::AreClothesKeysInImage(CPedClothesDesc &clothesDesc)
-{
-    uint32 posn, size;
+// Ours (#4427, saveA): RequestGeometry and RequestTexture look each key up in
+// player.img's directory and request what FindItem left in posn and size even
+// when it found nothing, so a key from a broken or edited save streamed garbage
+// and BlendGeometry crashed on a clump with no atomics. A save's clothes are
+// loaded only when every key is there. The directory is read here as
+// CreateSkinnedClump reads it, since a load can come before the player is
+// dressed
+bool CClothesBuilder::AreClothesKeysInImage(CPedClothesDesc &clothesDesc) {
+  uint32 posn, size;
 
-    LoadCdDirectory();
+  LoadCdDirectory();
 
-    for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++)
-    {
-        uint32 key = clothesDesc.GetModel(i);
-        if (key && !gPlayerImageDir.FindItem(CKeyGen::AppendStringToKey(key, ".DFF"), posn, size))
-            return false;
-    }
-    for (int32 i = 0; i < CLOTHES_MAX_TEXTURES; i++)
-    {
-        uint32 key = clothesDesc.GetTexture(i);
-        if (key && !gPlayerImageDir.FindItem(CKeyGen::AppendStringToKey(key, ".TXD"), posn, size))
-            return false;
-    }
-    return true;
+  for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++) {
+    uint32 key = clothesDesc.GetModel(i);
+    if (key && !gPlayerImageDir.FindItem(
+                   CKeyGen::AppendStringToKey(key, ".DFF"), posn, size))
+      return false;
+  }
+  for (int32 i = 0; i < CLOTHES_MAX_TEXTURES; i++) {
+    uint32 key = clothesDesc.GetTexture(i);
+    if (key && !gPlayerImageDir.FindItem(
+                   CKeyGen::AppendStringToKey(key, ".TXD"), posn, size))
+      return false;
+  }
+  return true;
 }
 
-// a file static, so cl gives it its own calling convention: the arguments arrive in eax, ebx, esi and edi
-static void WorkOutRatios(CPedClothesDesc &clothesDesc, float &normal, float &fatness, float &strength)
-{
+// a file static, so cl gives it its own calling convention: the arguments
+// arrive in eax, ebx, esi and edi
+static void WorkOutRatios(CPedClothesDesc &clothesDesc, float &normal,
+                          float &fatness, float &strength) {
 #ifdef PLATFORM_3DS
-    PortPlayerCacheQuantizeRatios(clothesDesc.GetFatStat(), CStats::GetStatValue(BODY_MUSCLE), &normal, &fatness,
-                                  &strength);
+  PortPlayerCacheQuantizeRatios(clothesDesc.GetFatStat(),
+                                CStats::GetStatValue(BODY_MUSCLE), &normal,
+                                &fatness, &strength);
 #else
-    float fatStat = clothesDesc.GetFatStat();
-    float muscleStat = CStats::GetStatValue(BODY_MUSCLE);
+  float fatStat = clothesDesc.GetFatStat();
+  float muscleStat = CStats::GetStatValue(BODY_MUSCLE);
 
-    fatStat -= 200.0f;
+  fatStat -= 200.0f;
 
-    if (muscleStat < 0.0f)
-        muscleStat = 0.0f;
+  if (muscleStat < 0.0f)
+    muscleStat = 0.0f;
 
-    if (fatStat < 0.0f)
-        fatStat = 0.0f;
+  if (fatStat < 0.0f)
+    fatStat = 0.0f;
 
-    fatness = fatStat / 800.0f;
-    strength = muscleStat / 1000.0f;
+  fatness = fatStat / 800.0f;
+  strength = muscleStat / 1000.0f;
 
-    if (fatness > 1.0f)
-        fatness = 1.0f;
+  if (fatness > 1.0f)
+    fatness = 1.0f;
 
-    if (strength > 1.0f)
-        strength = 1.0f;
+  if (strength > 1.0f)
+    strength = 1.0f;
 
-    normal = 1.0f - (fatness + strength);
-    if (fatness + strength > 1.0f)
-    {
-        float total = fatness + strength;
-        fatness /= total;
-        strength /= total;
-        normal = 0.0f;
-    }
+  normal = 1.0f - (fatness + strength);
+  if (fatness + strength > 1.0f) {
+    float total = fatness + strength;
+    fatness /= total;
+    strength /= total;
+    normal = 0.0f;
+  }
 #endif
 }
 
-// libGTASA DWARF: ClothesBuilder.cpp:292 (was AtomicInstanceCB, the label's name)
-static RpAtomic *InstanceAtomicCB(RpAtomic *pAtomic, void *pData)
-{
-    RpAtomicInstance(pAtomic);
-    return pAtomic;
+// libGTASA DWARF: ClothesBuilder.cpp:292 (was AtomicInstanceCB, the label's
+// name)
+static RpAtomic *InstanceAtomicCB(RpAtomic *pAtomic, void *pData) {
+  RpAtomicInstance(pAtomic);
+  return pAtomic;
 }
 
-RpClump *PreInstanceClump(RpClump *pClump)
-{
-    RwFrame *pFrame = RpClumpGetFrame(pClump);
+RpClump *PreInstanceClump(RpClump *pClump) {
+  RwFrame *pFrame = RpClumpGetFrame(pClump);
 
-    CStreaming::FlushChannels();
+  CStreaming::FlushChannels();
 
-    RwV3d vec = {0.0f, 0.0f, 0.0f};
-    RwFrameScale(pFrame, &vec, rwCOMBINEREPLACE);
+  RwV3d vec = {0.0f, 0.0f, 0.0f};
+  RwFrameScale(pFrame, &vec, rwCOMBINEREPLACE);
 
-    RwCameraBeginUpdate(Scene.camera);
-    RpClumpForAllAtomics(pClump, InstanceAtomicCB, NULL);
-    RwCameraEndUpdate(Scene.camera);
+  RwCameraBeginUpdate(Scene.camera);
+  RpClumpForAllAtomics(pClump, InstanceAtomicCB, NULL);
+  RwCameraEndUpdate(Scene.camera);
 
-    RwStream *pPreInstStream;
-    RwMemory BufferData;
-    BufferData.start = (RwUInt8 *)CStreaming::GetStreamingBuffer();
-    BufferData.length = CStreaming::GetStreamingBufferSize();
-    pPreInstStream = RwStreamOpen(rwSTREAMMEMORY, rwSTREAMAPPEND, &BufferData);
-    if (pPreInstStream)
-    {
-        pPreInstStream->Type.memory.position = 0;
-        RpClumpStreamWrite(pClump, pPreInstStream);
-        RwStreamClose(pPreInstStream, &BufferData);
-    }
-    RpClumpDestroy(pClump);
+  RwStream *pPreInstStream;
+  RwMemory BufferData;
+  BufferData.start = (RwUInt8 *)CStreaming::GetStreamingBuffer();
+  BufferData.length = CStreaming::GetStreamingBufferSize();
+  pPreInstStream = RwStreamOpen(rwSTREAMMEMORY, rwSTREAMAPPEND, &BufferData);
+  if (pPreInstStream) {
+    pPreInstStream->Type.memory.position = 0;
+    RpClumpStreamWrite(pClump, pPreInstStream);
+    RwStreamClose(pPreInstStream, &BufferData);
+  }
+  RpClumpDestroy(pClump);
 
-    pClump = NULL;
-    pPreInstStream = RwStreamOpen(rwSTREAMMEMORY, rwSTREAMREAD, &BufferData);
-    if (pPreInstStream)
-    {
-        if (RwStreamFindChunk(pPreInstStream, rwID_CLUMP, NULL, NULL))
-            pClump = RpClumpStreamRead(pPreInstStream);
-        RwStreamClose(pPreInstStream, NULL);
-    }
-    return pClump;
+  pClump = NULL;
+  pPreInstStream = RwStreamOpen(rwSTREAMMEMORY, rwSTREAMREAD, &BufferData);
+  if (pPreInstStream) {
+    if (RwStreamFindChunk(pPreInstStream, rwID_CLUMP, NULL, NULL))
+      pClump = RpClumpStreamRead(pPreInstStream);
+    RwStreamClose(pPreInstStream, NULL);
+  }
+  return pClump;
 }
 
-// libGTASA DWARF: ClothesBuilder.cpp:376 (was gta_destroyTextureCB, the label's name)
-RwTexture *RemoveTexturesCB(RwTexture *pTexture, void *data)
-{
-    RwTexDictionaryRemoveTexture(pTexture);
-    RwTextureDestroy(pTexture);
-    return pTexture;
+// libGTASA DWARF: ClothesBuilder.cpp:376 (was gta_destroyTextureCB, the label's
+// name)
+RwTexture *RemoveTexturesCB(RwTexture *pTexture, void *data) {
+  RwTexDictionaryRemoveTexture(pTexture);
+  RwTextureDestroy(pTexture);
+  return pTexture;
 }
 
-void CClothesBuilder::PreprocessClothesDesc(CPedClothesDesc &clothesDesc, bool bCutscene)
-{
-    int32 i, k, j;
-    uint32 ignoreList[CLOTHES_IGNORE_LIST_SIZE];
-    bool ignoreListState[CLOTHES_IGNORE_LIST_SIZE];
-    uint32 key;
-    uint32 replace;
-    uint32 tex;
-    int32 comp;
+void CClothesBuilder::PreprocessClothesDesc(CPedClothesDesc &clothesDesc,
+                                            bool bCutscene) {
+  int32 i, k, j;
+  uint32 ignoreList[CLOTHES_IGNORE_LIST_SIZE];
+  bool ignoreListState[CLOTHES_IGNORE_LIST_SIZE];
+  uint32 key;
+  uint32 replace;
+  uint32 tex;
+  int32 comp;
 
-    for (i = 0; i < CLOTHES_IGNORE_LIST_SIZE; i++)
-        ignoreList[i] = CLOTHES_IGNORE_NONE;
+  for (i = 0; i < CLOTHES_IGNORE_LIST_SIZE; i++)
+    ignoreList[i] = CLOTHES_IGNORE_NONE;
 
-    i = 0;
-    while (i < CClothes::ms_numRuleTags)
-    {
-        int32 rule = CClothes::ms_clothesRules[i++];
-        comp = -1;
+  i = 0;
+  while (i < CClothes::ms_numRuleTags) {
+    int32 rule = CClothes::ms_clothesRules[i++];
+    comp = -1;
 
-        switch (rule)
-        {
-        case IGNORE_ADD:
-            for (j = 0; j < CLOTHES_IGNORE_LIST_SIZE; j++)
-            {
-                if (ignoreList[j] == CLOTHES_IGNORE_NONE)
-                {
-                    ignoreList[j] = CClothes::ms_clothesRules[i++];
-                    ignoreListState[j] = true;
-                    break;
-                }
-            }
-            break;
-
-        case IGNORE_REMOVE:
-            key = CClothes::ms_clothesRules[i++];
-            for (j = 0; j < CLOTHES_IGNORE_LIST_SIZE; j++)
-            {
-                if (ignoreList[j] == key)
-                {
-                    ignoreList[j] = CLOTHES_IGNORE_NONE;
-                    ignoreListState[j] = true;
-                    break;
-                }
-            }
-            break;
-
-        case EXCLUSIVE_ADD:
-            for (j = 0; j < CLOTHES_IGNORE_LIST_SIZE; j++)
-            {
-                if (ignoreList[j] == CLOTHES_IGNORE_NONE)
-                {
-                    ignoreList[j] = CClothes::ms_clothesRules[i++];
-                    ignoreListState[j] = false;
-                    break;
-                }
-            }
-            break;
-
-        case EXCLUSIVE_REMOVE:
-            key = CClothes::ms_clothesRules[i++];
-            for (j = 0; j < CLOTHES_IGNORE_LIST_SIZE; j++)
-            {
-                if (ignoreList[j] == key)
-                {
-                    ignoreList[j] = CLOTHES_IGNORE_NONE;
-                    ignoreListState[j] = false;
-                    break;
-                }
-            }
-            break;
-
-        case CUTSCENE_REPLACE:
-            key = CClothes::ms_clothesRules[i++];
-            replace = CClothes::ms_clothesRules[i++];
-            break;
-
-        case CLOTHES_REPLACE:
-            key = CClothes::ms_clothesRules[i++];
-            comp = CClothes::ms_clothesRules[i++];
-            replace = CClothes::ms_clothesRules[i++];
-            tex = CClothes::ms_clothesRules[i++];
-            break;
-
-        case CLOTHES_TEXTURE:
-            key = CClothes::ms_clothesRules[i++];
-            tex = CClothes::ms_clothesRules[i++];
-            break;
-
-        case HIDE_CLOTHES:
-            key = CClothes::ms_clothesRules[i++];
-            comp = CClothes::ms_clothesRules[i++];
-            break;
+    switch (rule) {
+    case IGNORE_ADD:
+      for (j = 0; j < CLOTHES_IGNORE_LIST_SIZE; j++) {
+        if (ignoreList[j] == CLOTHES_IGNORE_NONE) {
+          ignoreList[j] = CClothes::ms_clothesRules[i++];
+          ignoreListState[j] = true;
+          break;
         }
+      }
+      break;
 
-        for (k = 0; k < CLOTHES_MAX_MODELS; k++)
-        {
-            int32 compToChange = k;
-            if (comp != -1)
-                compToChange = comp;
-
-            for (j = 0; j < CLOTHES_IGNORE_LIST_SIZE; j++)
-            {
-                if (ignoreList[j] != CLOTHES_IGNORE_NONE &&
-                    (clothesDesc.GetModel(compToChange) == ignoreList[j]) == ignoreListState[j])
-                {
-                    break;
-                }
-            }
-            if (j != CLOTHES_IGNORE_LIST_SIZE)
-                continue;
-
-            switch (rule)
-            {
-            case CUTSCENE_REPLACE:
-                if (bCutscene)
-                {
-                    if (clothesDesc.GetModel(k) == key)
-                    {
-                        clothesDesc.SetModel(replace, k);
-                    }
-                }
-                break;
-            case CLOTHES_REPLACE:
-                if (clothesDesc.GetModel(k) == key)
-                {
-                    if (comp != CLOTHES_HANDS)
-                    {
-                        if (tex == 0)
-                            tex = clothesDesc.GetTexture(CClothes::GetDependentTexture(comp));
-                        if (replace == 0)
-                            replace = clothesDesc.GetModel(comp);
-                        clothesDesc.SetTextureAndModel(tex, replace, CClothes::GetDependentTexture(comp));
-                    }
-                    else
-                        clothesDesc.SetModel(replace, CLOTHES_HANDS);
-                }
-                break;
-            case CLOTHES_TEXTURE:
-                if (clothesDesc.GetModel(k) == key)
-                    clothesDesc.SetTextureAndModel(tex, key, CClothes::GetDependentTexture(k));
-                break;
-            case HIDE_CLOTHES:
-                if (clothesDesc.GetModel(k) == key)
-                    clothesDesc.SetModel((uint32)0, comp);
-                break;
-            }
+    case IGNORE_REMOVE:
+      key = CClothes::ms_clothesRules[i++];
+      for (j = 0; j < CLOTHES_IGNORE_LIST_SIZE; j++) {
+        if (ignoreList[j] == key) {
+          ignoreList[j] = CLOTHES_IGNORE_NONE;
+          ignoreListState[j] = true;
+          break;
         }
+      }
+      break;
+
+    case EXCLUSIVE_ADD:
+      for (j = 0; j < CLOTHES_IGNORE_LIST_SIZE; j++) {
+        if (ignoreList[j] == CLOTHES_IGNORE_NONE) {
+          ignoreList[j] = CClothes::ms_clothesRules[i++];
+          ignoreListState[j] = false;
+          break;
+        }
+      }
+      break;
+
+    case EXCLUSIVE_REMOVE:
+      key = CClothes::ms_clothesRules[i++];
+      for (j = 0; j < CLOTHES_IGNORE_LIST_SIZE; j++) {
+        if (ignoreList[j] == key) {
+          ignoreList[j] = CLOTHES_IGNORE_NONE;
+          ignoreListState[j] = false;
+          break;
+        }
+      }
+      break;
+
+    case CUTSCENE_REPLACE:
+      key = CClothes::ms_clothesRules[i++];
+      replace = CClothes::ms_clothesRules[i++];
+      break;
+
+    case CLOTHES_REPLACE:
+      key = CClothes::ms_clothesRules[i++];
+      comp = CClothes::ms_clothesRules[i++];
+      replace = CClothes::ms_clothesRules[i++];
+      tex = CClothes::ms_clothesRules[i++];
+      break;
+
+    case CLOTHES_TEXTURE:
+      key = CClothes::ms_clothesRules[i++];
+      tex = CClothes::ms_clothesRules[i++];
+      break;
+
+    case HIDE_CLOTHES:
+      key = CClothes::ms_clothesRules[i++];
+      comp = CClothes::ms_clothesRules[i++];
+      break;
     }
+
+    for (k = 0; k < CLOTHES_MAX_MODELS; k++) {
+      int32 compToChange = k;
+      if (comp != -1)
+        compToChange = comp;
+
+      for (j = 0; j < CLOTHES_IGNORE_LIST_SIZE; j++) {
+        if (ignoreList[j] != CLOTHES_IGNORE_NONE &&
+            (clothesDesc.GetModel(compToChange) == ignoreList[j]) ==
+                ignoreListState[j]) {
+          break;
+        }
+      }
+      if (j != CLOTHES_IGNORE_LIST_SIZE)
+        continue;
+
+      switch (rule) {
+      case CUTSCENE_REPLACE:
+        if (bCutscene) {
+          if (clothesDesc.GetModel(k) == key) {
+            clothesDesc.SetModel(replace, k);
+          }
+        }
+        break;
+      case CLOTHES_REPLACE:
+        if (clothesDesc.GetModel(k) == key) {
+          if (comp != CLOTHES_HANDS) {
+            if (tex == 0)
+              tex = clothesDesc.GetTexture(CClothes::GetDependentTexture(comp));
+            if (replace == 0)
+              replace = clothesDesc.GetModel(comp);
+            clothesDesc.SetTextureAndModel(tex, replace,
+                                           CClothes::GetDependentTexture(comp));
+          } else
+            clothesDesc.SetModel(replace, CLOTHES_HANDS);
+        }
+        break;
+      case CLOTHES_TEXTURE:
+        if (clothesDesc.GetModel(k) == key)
+          clothesDesc.SetTextureAndModel(tex, key,
+                                         CClothes::GetDependentTexture(k));
+        break;
+      case HIDE_CLOTHES:
+        if (clothesDesc.GetModel(k) == key)
+          clothesDesc.SetModel((uint32)0, comp);
+        break;
+      }
+    }
+  }
 }
 
 #ifdef PLATFORM_3DS
-// Cache assembled player geometry, skin weights, and textures keyed by outfit state:
-// - Cache hits skip reading player.img, geometry merging, and triangle strip generation.
-namespace
-{
+// Cache assembled player geometry, skin weights, and textures keyed by outfit
+// state:
+// - Cache hits skip reading player.img, geometry merging, and triangle strip
+// generation.
+namespace {
 
 // Every input of the built model
-struct PlayerCacheKey
-{
-    uint32 format;
-    uint32 cutscene;
-    uint32 models[CLOTHES_MAX_MODELS];
-    uint32 textures[CLOTHES_MAX_TEXTURES];
-    float normal, fatness, strength;
-    // player.img's size, as the texture cache checks
-    uint32 imageBytes;
-    // the bones' hierarchy and skin-to-bone matrices
-    uint32 numBones;
-    uint32 bonesHash;
+struct PlayerCacheKey {
+  uint32 format;
+  uint32 cutscene;
+  uint32 models[CLOTHES_MAX_MODELS];
+  uint32 textures[CLOTHES_MAX_TEXTURES];
+  float normal, fatness, strength;
+  // player.img's size, as the texture cache checks
+  uint32 imageBytes;
+  // the bones' hierarchy and skin-to-bone matrices
+  uint32 numBones;
+  uint32 bonesHash;
 };
 
 // Counts ahead of the merged arrays
-struct PlayerCacheGeometry
-{
-    uint32 numVertices, numTriangles, meshBytes;
-    uint32 slotVertices[CLOTHES_MAX_MODELS];
-    uint32 slotTriangles[CLOTHES_MAX_MODELS];
+struct PlayerCacheGeometry {
+  uint32 numVertices, numTriangles, meshBytes;
+  uint32 slotVertices[CLOTHES_MAX_MODELS];
+  uint32 slotTriangles[CLOTHES_MAX_MODELS];
 };
 
 // Positions, normals, coordinates, bones, weights
@@ -673,668 +670,444 @@ const uint32 PLAYER_CACHE_MAX_VERTICES = 65536;
 const uint32 PLAYER_CACHE_MAX_MESH_BYTES = 4u << 20;
 
 // Three 16-bit indices a triangle, to 4 bytes
-uint32 PlayerCacheIndexBytes(uint32 numTriangles)
-{
-    return (numTriangles * 6 + 3) & ~3u;
+uint32 PlayerCacheIndexBytes(uint32 numTriangles) {
+  return (numTriangles * 6 + 3) & ~3u;
 }
 
-uint32 PlayerCacheGeometryBytes(const PlayerCacheGeometry &header)
-{
-    return sizeof(header) + header.numVertices * PLAYER_CACHE_VERTEX_BYTES +
-           PlayerCacheIndexBytes(header.numTriangles) + header.meshBytes;
+uint32 PlayerCacheGeometryBytes(const PlayerCacheGeometry &header) {
+  return sizeof(header) + header.numVertices * PLAYER_CACHE_VERTEX_BYTES +
+         PlayerCacheIndexBytes(header.numTriangles) + header.meshBytes;
 }
 
-uint32 PlayerCacheBonesHash(RpHAnimHierarchy *pHier, RpSkin *pSkin, uint32 numBones)
-{
-    uint32 hash = PortColCacheHash(GTASA_3DS_COLCACHE_HASH_SEED, &pHier->numNodes, sizeof(pHier->numNodes));
-    hash = PortColCacheHash(hash, &pHier->flags, sizeof(pHier->flags));
-    // each node's ID, index and flags, not its frame
-    for (int32 i = 0; i < pHier->numNodes; i++)
-        hash = PortColCacheHash(hash, &pHier->pNodeInfo[i], 3 * sizeof(RwInt32));
-    return PortColCacheHash(hash, RpSkinGetSkinToBoneMatrices(pSkin), numBones * sizeof(RwMatrix));
+uint32 PlayerCacheBonesHash(RpHAnimHierarchy *pHier, RpSkin *pSkin,
+                            uint32 numBones) {
+  uint32 hash = PortColCacheHash(GTASA_3DS_COLCACHE_HASH_SEED, &pHier->numNodes,
+                                 sizeof(pHier->numNodes));
+  hash = PortColCacheHash(hash, &pHier->flags, sizeof(pHier->flags));
+  // each node's ID, index and flags, not its frame
+  for (int32 i = 0; i < pHier->numNodes; i++)
+    hash = PortColCacheHash(hash, &pHier->pNodeInfo[i], 3 * sizeof(RwInt32));
+  return PortColCacheHash(hash, RpSkinGetSkinToBoneMatrices(pSkin),
+                          numBones * sizeof(RwMatrix));
 }
 
 // false: no player.img size, so no caching
-bool PlayerCacheMakeKey(PlayerCacheKey &key, RpClump *pBones, CPedClothesDesc &clothesDesc, float normal,
-                        float fatness, float strength, bool bCutsceneVersion)
-{
-    memset(&key, 0, sizeof(key));
-    key.format = GTASA_3DS_PLAYERCACHE_FORMAT;
-    key.cutscene = bCutsceneVersion;
-    memcpy(key.models, clothesDesc.GetModelKeyArray(), sizeof(key.models));
-    memcpy(key.textures, clothesDesc.GetTextureKeyArray(), sizeof(key.textures));
-    key.normal = normal;
-    key.fatness = fatness;
-    key.strength = strength;
-    // read once: the archive stays while the game runs
-    static uint32_t imageBytes = 0;
-    if (!imageBytes)
-        imageBytes = PortPlayerCacheSourceBytes("MODELS\\PLAYER.IMG");
-    key.imageBytes = imageBytes;
-    RpAtomic *pBoneAtomic = GETATOMICFROMCLUMP(pBones);
-    RpSkin *pBoneSkin = RpSkinGeometryGetSkin(RpAtomicGetGeometry(pBoneAtomic));
-    key.numBones = RpSkinGetNumBones(pBoneSkin);
-    key.bonesHash = PlayerCacheBonesHash(RpSkinAtomicGetHAnimHierarchy(pBoneAtomic), pBoneSkin, key.numBones);
-    return key.imageBytes != 0;
+bool PlayerCacheMakeKey(PlayerCacheKey &key, RpClump *pBones,
+                        CPedClothesDesc &clothesDesc, float normal,
+                        float fatness, float strength, bool bCutsceneVersion) {
+  memset(&key, 0, sizeof(key));
+  key.format = GTASA_3DS_PLAYERCACHE_FORMAT;
+  key.cutscene = bCutsceneVersion;
+  memcpy(key.models, clothesDesc.GetModelKeyArray(), sizeof(key.models));
+  memcpy(key.textures, clothesDesc.GetTextureKeyArray(), sizeof(key.textures));
+  key.normal = normal;
+  key.fatness = fatness;
+  key.strength = strength;
+  // read once: the archive stays while the game runs
+  static uint32_t imageBytes = 0;
+  if (!imageBytes)
+    imageBytes = PortPlayerCacheSourceBytes("MODELS\\PLAYER.IMG");
+  key.imageBytes = imageBytes;
+  RpAtomic *pBoneAtomic = GETATOMICFROMCLUMP(pBones);
+  RpSkin *pBoneSkin = RpSkinGeometryGetSkin(RpAtomicGetGeometry(pBoneAtomic));
+  key.numBones = RpSkinGetNumBones(pBoneSkin);
+  key.bonesHash = PlayerCacheBonesHash(
+      RpSkinAtomicGetHAnimHierarchy(pBoneAtomic), pBoneSkin, key.numBones);
+  return key.imageBytes != 0;
 }
 
 // The merged arrays and strips, NULL on failure
-uint8 *PlayerCachePackGeometry(RpGeometry *pGeometry, RwMatrixWeights *pWeights, uint32 *pIndices,
-                               RpGeometry **geomArray, uint32_t &bytes)
-{
-    PlayerCacheGeometry header;
-    memset(&header, 0, sizeof(header));
-    header.numVertices = pGeometry->numVertices;
-    header.numTriangles = pGeometry->numTriangles;
-    for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++)
-    {
-        header.slotVertices[i] = geomArray[i] ? geomArray[i]->numVertices : 0;
-        header.slotTriangles[i] = geomArray[i] ? geomArray[i]->numTriangles : 0;
-    }
-    if (!pGeometry->mesh)
-        return NULL;
-    header.meshBytes = _rpMeshSize(pGeometry->mesh, pGeometry);
+uint8 *PlayerCachePackGeometry(RpGeometry *pGeometry, RwMatrixWeights *pWeights,
+                               uint32 *pIndices, RpGeometry **geomArray,
+                               uint32_t &bytes) {
+  PlayerCacheGeometry header;
+  memset(&header, 0, sizeof(header));
+  header.numVertices = pGeometry->numVertices;
+  header.numTriangles = pGeometry->numTriangles;
+  for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++) {
+    header.slotVertices[i] = geomArray[i] ? geomArray[i]->numVertices : 0;
+    header.slotTriangles[i] = geomArray[i] ? geomArray[i]->numTriangles : 0;
+  }
+  if (!pGeometry->mesh)
+    return NULL;
+  header.meshBytes = _rpMeshSize(pGeometry->mesh, pGeometry);
 
-    // RW's own mesh writer, into its own block
-    RwMemory memory = {NULL, 0};
-    RwStream *pStream = RwStreamOpen(rwSTREAMMEMORY, rwSTREAMWRITE, &memory);
-    if (!pStream)
-        return NULL;
-    bool written = _rpMeshWrite(pGeometry->mesh, pGeometry, pStream, &pGeometry->matList) != NULL;
-    RwStreamClose(pStream, &memory);
-    bytes = PlayerCacheGeometryBytes(header);
-    uint8 *pBlob = written && memory.length == header.meshBytes ? (uint8 *)calloc(1, bytes) : NULL;
-    if (pBlob)
-    {
-        uint32 numVerts = header.numVertices;
-        RpMorphTarget *pMorphTarget = RpGeometryGetMorphTarget(pGeometry, 0);
-        RpTriangle *pTri = RpGeometryGetTriangles(pGeometry);
-        uint8 *pOut = pBlob;
-        memcpy(pOut, &header, sizeof(header));
-        pOut += sizeof(header);
-        memcpy(pOut, RpMorphTargetGetVertices(pMorphTarget), numVerts * sizeof(RwV3d));
-        pOut += numVerts * sizeof(RwV3d);
-        memcpy(pOut, pMorphTarget->normals, numVerts * sizeof(RwV3d));
-        pOut += numVerts * sizeof(RwV3d);
-        memcpy(pOut, RpGeometryGetVertexTexCoords(pGeometry, rwTEXTURECOORDINATEINDEX0), numVerts * sizeof(RwTexCoords));
-        pOut += numVerts * sizeof(RwTexCoords);
-        memcpy(pOut, pIndices, numVerts * sizeof(uint32));
-        pOut += numVerts * sizeof(uint32);
-        memcpy(pOut, pWeights, numVerts * sizeof(RwMatrixWeights));
-        pOut += numVerts * sizeof(RwMatrixWeights);
-        for (uint32 i = 0; i < header.numTriangles; i++)
-            memcpy(pOut + i * 6, pTri[i].vertIndex, 6);
-        pOut += PlayerCacheIndexBytes(header.numTriangles);
-        memcpy(pOut, memory.start, header.meshBytes);
-    }
-    if (memory.start)
-        RwFree(memory.start);
-    return pBlob;
+  // RW's own mesh writer, into its own block
+  RwMemory memory = {NULL, 0};
+  RwStream *pStream = RwStreamOpen(rwSTREAMMEMORY, rwSTREAMWRITE, &memory);
+  if (!pStream)
+    return NULL;
+  bool written = _rpMeshWrite(pGeometry->mesh, pGeometry, pStream,
+                              &pGeometry->matList) != NULL;
+  RwStreamClose(pStream, &memory);
+  bytes = PlayerCacheGeometryBytes(header);
+  uint8 *pBlob = written && memory.length == header.meshBytes
+                     ? (uint8 *)calloc(1, bytes)
+                     : NULL;
+  if (pBlob) {
+    uint32 numVerts = header.numVertices;
+    RpMorphTarget *pMorphTarget = RpGeometryGetMorphTarget(pGeometry, 0);
+    RpTriangle *pTri = RpGeometryGetTriangles(pGeometry);
+    uint8 *pOut = pBlob;
+    memcpy(pOut, &header, sizeof(header));
+    pOut += sizeof(header);
+    memcpy(pOut, RpMorphTargetGetVertices(pMorphTarget),
+           numVerts * sizeof(RwV3d));
+    pOut += numVerts * sizeof(RwV3d);
+    memcpy(pOut, pMorphTarget->normals, numVerts * sizeof(RwV3d));
+    pOut += numVerts * sizeof(RwV3d);
+    memcpy(pOut,
+           RpGeometryGetVertexTexCoords(pGeometry, rwTEXTURECOORDINATEINDEX0),
+           numVerts * sizeof(RwTexCoords));
+    pOut += numVerts * sizeof(RwTexCoords);
+    memcpy(pOut, pIndices, numVerts * sizeof(uint32));
+    pOut += numVerts * sizeof(uint32);
+    memcpy(pOut, pWeights, numVerts * sizeof(RwMatrixWeights));
+    pOut += numVerts * sizeof(RwMatrixWeights);
+    for (uint32 i = 0; i < header.numTriangles; i++)
+      memcpy(pOut + i * 6, pTri[i].vertIndex, 6);
+    pOut += PlayerCacheIndexBytes(header.numTriangles);
+    memcpy(pOut, memory.start, header.meshBytes);
+  }
+  if (memory.start)
+    RwFree(memory.start);
+  return pBlob;
 }
 
 // The merged geometry as ConstructGeometryAndSkinArrays leaves it
-bool PlayerCacheUnpackGeometry(const PortPlayerModel *pModel, RpMaterial **materialArray, RpGeometry **ppGeometry,
-                               RwMatrixWeights **ppWeights, uint32 **ppIndices)
-{
-    PlayerCacheGeometry header;
-    if (pModel->geometryBytes < sizeof(header))
-        return false;
-    memcpy(&header, pModel->geometry, sizeof(header));
-    if (header.numVertices > PLAYER_CACHE_MAX_VERTICES || header.numTriangles > PLAYER_CACHE_MAX_VERTICES * 4 ||
-        header.meshBytes > PLAYER_CACHE_MAX_MESH_BYTES || PlayerCacheGeometryBytes(header) != pModel->geometryBytes)
-        return false;
-    uint32 numVerts = 0;
-    uint32 numTris = 0;
-    for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++)
-    {
-        numVerts += header.slotVertices[i];
-        numTris += header.slotTriangles[i];
-        // a part's triangles need its material
-        if (header.slotTriangles[i] && !materialArray[i])
-            return false;
-    }
-    if (numVerts != header.numVertices || numTris != header.numTriangles)
-        return false;
+bool PlayerCacheUnpackGeometry(const PortPlayerModel *pModel,
+                               RpMaterial **materialArray,
+                               RpGeometry **ppGeometry,
+                               RwMatrixWeights **ppWeights,
+                               uint32 **ppIndices) {
+  PlayerCacheGeometry header;
+  if (pModel->geometryBytes < sizeof(header))
+    return false;
+  memcpy(&header, pModel->geometry, sizeof(header));
+  if (header.numVertices > PLAYER_CACHE_MAX_VERTICES ||
+      header.numTriangles > PLAYER_CACHE_MAX_VERTICES * 4 ||
+      header.meshBytes > PLAYER_CACHE_MAX_MESH_BYTES ||
+      PlayerCacheGeometryBytes(header) != pModel->geometryBytes)
+    return false;
+  uint32 numVerts = 0;
+  uint32 numTris = 0;
+  for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++) {
+    numVerts += header.slotVertices[i];
+    numTris += header.slotTriangles[i];
+    // a part's triangles need its material
+    if (header.slotTriangles[i] && !materialArray[i])
+      return false;
+  }
+  if (numVerts != header.numVertices || numTris != header.numTriangles)
+    return false;
 
-    RpGeometry *pGeometry =
-        RpGeometryCreate(numVerts, numTris, rpGEOMETRYTRISTRIP | rpGEOMETRYTEXTURED | rpGEOMETRYNORMALS | rpGEOMETRYLIGHT);
-    if (!pGeometry)
-        return false;
-    RpMorphTarget *pMorphTarget = RpGeometryGetMorphTarget(pGeometry, 0);
-    const uint8 *pIn = pModel->geometry + sizeof(header);
-    memcpy(RpMorphTargetGetVertices(pMorphTarget), pIn, numVerts * sizeof(RwV3d));
-    pIn += numVerts * sizeof(RwV3d);
-    memcpy(pMorphTarget->normals, pIn, numVerts * sizeof(RwV3d));
-    pIn += numVerts * sizeof(RwV3d);
-    memcpy(RpGeometryGetVertexTexCoords(pGeometry, rwTEXTURECOORDINATEINDEX0), pIn, numVerts * sizeof(RwTexCoords));
-    pIn += numVerts * sizeof(RwTexCoords);
-    const uint8 *pBoneData = pIn;
-    pIn += numVerts * sizeof(uint32);
-    const uint8 *pWeightData = pIn;
-    pIn += numVerts * sizeof(RwMatrixWeights);
+  RpGeometry *pGeometry =
+      RpGeometryCreate(numVerts, numTris,
+                       rpGEOMETRYTRISTRIP | rpGEOMETRYTEXTURED |
+                           rpGEOMETRYNORMALS | rpGEOMETRYLIGHT);
+  if (!pGeometry)
+    return false;
+  RpMorphTarget *pMorphTarget = RpGeometryGetMorphTarget(pGeometry, 0);
+  const uint8 *pIn = pModel->geometry + sizeof(header);
+  memcpy(RpMorphTargetGetVertices(pMorphTarget), pIn, numVerts * sizeof(RwV3d));
+  pIn += numVerts * sizeof(RwV3d);
+  memcpy(pMorphTarget->normals, pIn, numVerts * sizeof(RwV3d));
+  pIn += numVerts * sizeof(RwV3d);
+  memcpy(RpGeometryGetVertexTexCoords(pGeometry, rwTEXTURECOORDINATEINDEX0),
+         pIn, numVerts * sizeof(RwTexCoords));
+  pIn += numVerts * sizeof(RwTexCoords);
+  const uint8 *pBoneData = pIn;
+  pIn += numVerts * sizeof(uint32);
+  const uint8 *pWeightData = pIn;
+  pIn += numVerts * sizeof(RwMatrixWeights);
 
-    // in part order, as the merge sets them
-    RpTriangle *pTri = RpGeometryGetTriangles(pGeometry);
-    const uint8 *pTriData = pIn;
-    bool valid = true;
-    for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++)
-    {
-        for (uint32 j = 0; j < header.slotTriangles[i]; j++)
-        {
-            RwUInt16 vertIndex[3];
-            memcpy(vertIndex, pTriData, sizeof(vertIndex));
-            pTriData += sizeof(vertIndex);
-            valid = valid && vertIndex[0] < numVerts && vertIndex[1] < numVerts && vertIndex[2] < numVerts;
-            RpGeometryTriangleSetVertexIndices(pGeometry, pTri, vertIndex[0], vertIndex[1], vertIndex[2]);
-            RpGeometryTriangleSetMaterial(pGeometry, pTri, materialArray[i]);
-            pTri++;
-        }
+  // in part order, as the merge sets them
+  RpTriangle *pTri = RpGeometryGetTriangles(pGeometry);
+  const uint8 *pTriData = pIn;
+  bool valid = true;
+  for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++) {
+    for (uint32 j = 0; j < header.slotTriangles[i]; j++) {
+      RwUInt16 vertIndex[3];
+      memcpy(vertIndex, pTriData, sizeof(vertIndex));
+      pTriData += sizeof(vertIndex);
+      valid = valid && vertIndex[0] < numVerts && vertIndex[1] < numVerts &&
+              vertIndex[2] < numVerts;
+      RpGeometryTriangleSetVertexIndices(pGeometry, pTri, vertIndex[0],
+                                         vertIndex[1], vertIndex[2]);
+      RpGeometryTriangleSetMaterial(pGeometry, pTri, materialArray[i]);
+      pTri++;
     }
-    pIn += PlayerCacheIndexBytes(numTris);
+  }
+  pIn += PlayerCacheIndexBytes(numTris);
 
-    RwSphere boundingSphere;
-    RpMorphTargetCalcBoundingSphere(pMorphTarget, &boundingSphere);
-    RpMorphTargetSetBoundingSphere(pMorphTarget, &boundingSphere);
-    // RW's own mesh reader: no strips built
-    RwMemory memory = {(RwUInt8 *)pIn, header.meshBytes};
-    RwStream *pStream = valid ? RwStreamOpen(rwSTREAMMEMORY, rwSTREAMREAD, &memory) : NULL;
-    if (pStream)
-    {
-        pGeometry->mesh = _rpMeshRead(pStream, pGeometry, &pGeometry->matList);
-        RwStreamClose(pStream, NULL);
-    }
-    if (!pGeometry->mesh)
-    {
-        RpGeometryDestroy(pGeometry);
-        return false;
-    }
-    RpGeometryUnlock(pGeometry);
+  RwSphere boundingSphere;
+  RpMorphTargetCalcBoundingSphere(pMorphTarget, &boundingSphere);
+  RpMorphTargetSetBoundingSphere(pMorphTarget, &boundingSphere);
+  // RW's own mesh reader: no strips built
+  RwMemory memory = {(RwUInt8 *)pIn, header.meshBytes};
+  RwStream *pStream =
+      valid ? RwStreamOpen(rwSTREAMMEMORY, rwSTREAMREAD, &memory) : NULL;
+  if (pStream) {
+    pGeometry->mesh = _rpMeshRead(pStream, pGeometry, &pGeometry->matList);
+    RwStreamClose(pStream, NULL);
+  }
+  if (!pGeometry->mesh) {
+    RpGeometryDestroy(pGeometry);
+    return false;
+  }
+  RpGeometryUnlock(pGeometry);
 
-    *ppWeights = new RwMatrixWeights[numVerts];
-    *ppIndices = new uint32[numVerts];
-    memcpy(*ppIndices, pBoneData, numVerts * sizeof(uint32));
-    memcpy(*ppWeights, pWeightData, numVerts * sizeof(RwMatrixWeights));
-    *ppGeometry = pGeometry;
-    return true;
+  *ppWeights = new RwMatrixWeights[numVerts];
+  *ppIndices = new uint32[numVerts];
+  memcpy(*ppIndices, pBoneData, numVerts * sizeof(uint32));
+  memcpy(*ppWeights, pWeightData, numVerts * sizeof(RwMatrixWeights));
+  *ppGeometry = pGeometry;
+  return true;
 }
 
-struct PlayerCacheCapture
-{
-    PortPlayerModel *pModel;
-    bool failed;
+struct PlayerCacheCapture {
+  PortPlayerModel *pModel;
+  bool failed;
 };
 
 // A built texture's texels, newest first
-RwTexture *PlayerCacheCaptureCB(RwTexture *pTexture, void *pData)
-{
-    PlayerCacheCapture *pCapture = (PlayerCacheCapture *)pData;
-    PortPlayerModel *pModel = pCapture->pModel;
-    RwRaster *pRaster = RwTextureGetRaster(pTexture);
-    if (pModel->textureCount == GTASA_3DS_PLAYERCACHE_TEXTURES || !pRaster)
-    {
-        pCapture->failed = true;
-        return NULL;
-    }
-    uint8 *pPixels = RwRasterLock(pRaster, 0, rwRASTERLOCKREAD);
-    if (!pPixels)
-    {
-        pCapture->failed = true;
-        return NULL;
-    }
-    size_t count = (size_t)RwRasterGetWidth(pRaster) * RwRasterGetHeight(pRaster);
-    // a raster without storage reads as zeroes
-    bool stored = false;
-    for (size_t i = 0; i < count * 4 && !stored; i++)
-        stored = pPixels[i] != 0;
-    PortPlayerTexture &out = pModel->textures[pModel->textureCount];
-    if (stored && RwRasterGetStride(pRaster) == RwRasterGetWidth(pRaster) * 4)
-    {
-        PortPlayerTexels texels = PortPlayerTexelsChoose(pPixels, count);
-        out.packedBytes = (uint32)PortPlayerTexelsBytes(texels, count);
-        out.packed = (uint8_t *)malloc(out.packedBytes);
-        if (out.packed)
-            PortPlayerTexelsPack(texels, pPixels, count, out.packed);
-        out.texels = texels;
-    }
-    RwRasterUnlock(pRaster);
-    if (!out.packed)
-    {
-        pCapture->failed = true;
-        return NULL;
-    }
-    memcpy(out.name, RwTextureGetName(pTexture), sizeof(out.name));
-    memcpy(out.mask, pTexture->mask, sizeof(out.mask));
-    out.width = RwRasterGetWidth(pRaster);
-    out.height = RwRasterGetHeight(pRaster);
-    out.depth = RwRasterGetDepth(pRaster);
-    out.format = pRaster->cFormat;
-    out.filterAddressing = pTexture->filterAddressing;
-    pModel->textureCount++;
-    return pTexture;
+RwTexture *PlayerCacheCaptureCB(RwTexture *pTexture, void *pData) {
+  PlayerCacheCapture *pCapture = (PlayerCacheCapture *)pData;
+  PortPlayerModel *pModel = pCapture->pModel;
+  RwRaster *pRaster = RwTextureGetRaster(pTexture);
+  if (pModel->textureCount == GTASA_3DS_PLAYERCACHE_TEXTURES || !pRaster) {
+    pCapture->failed = true;
+    return NULL;
+  }
+  uint8 *pPixels = RwRasterLock(pRaster, 0, rwRASTERLOCKREAD);
+  if (!pPixels) {
+    pCapture->failed = true;
+    return NULL;
+  }
+  size_t count = (size_t)RwRasterGetWidth(pRaster) * RwRasterGetHeight(pRaster);
+  // a raster without storage reads as zeroes
+  bool stored = false;
+  for (size_t i = 0; i < count * 4 && !stored; i++)
+    stored = pPixels[i] != 0;
+  PortPlayerTexture &out = pModel->textures[pModel->textureCount];
+  if (stored && RwRasterGetStride(pRaster) == RwRasterGetWidth(pRaster) * 4) {
+    PortPlayerTexels texels = PortPlayerTexelsChoose(pPixels, count);
+    out.packedBytes = (uint32)PortPlayerTexelsBytes(texels, count);
+    out.packed = (uint8_t *)malloc(out.packedBytes);
+    if (out.packed)
+      PortPlayerTexelsPack(texels, pPixels, count, out.packed);
+    out.texels = texels;
+  }
+  RwRasterUnlock(pRaster);
+  if (!out.packed) {
+    pCapture->failed = true;
+    return NULL;
+  }
+  memcpy(out.name, RwTextureGetName(pTexture), sizeof(out.name));
+  memcpy(out.mask, pTexture->mask, sizeof(out.mask));
+  out.width = RwRasterGetWidth(pRaster);
+  out.height = RwRasterGetHeight(pRaster);
+  out.depth = RwRasterGetDepth(pRaster);
+  out.format = pRaster->cFormat;
+  out.filterAddressing = pTexture->filterAddressing;
+  pModel->textureCount++;
+  return pTexture;
 }
 
 // The outfit whose stored textures found no memory when it was put on
-struct PlayerCacheWaiting
-{
-    // Each read of a stored outfit holds the game for up to a third of a second.
-    enum { MOST_READS = 4 };
-    PlayerCacheKey key;
-    RwTexDictionary *pTxd;
-    // the pool room that its textures need, 0 while no outfit waits
-    size_t bytes;
-    PortTextureRetry retry;
-    uint32 readsLeft;
+struct PlayerCacheWaiting {
+  // Each read of a stored outfit holds the game for up to a third of a second.
+  enum { MOST_READS = 4 };
+  PlayerCacheKey key;
+  RwTexDictionary *pTxd;
+  // the pool room that its textures need, 0 while no outfit waits
+  size_t bytes;
+  PortTextureRetry retry;
+  uint32 readsLeft;
 } gWaitingOutfit;
 
-// An uncached outfit composed with a fault, retried once the texture pool has room
-struct FaultyOutfitRetry
-{
-    enum { MOST_ATTEMPTS = 4 };
-    RwTexDictionary *pTxd;
-    size_t bytes;
-    PortTextureRetry retry;
-    uint32 attemptsLeft;
-    bool retrying;
+// An uncached outfit composed with a fault, retried once the texture pool has
+// room
+struct FaultyOutfitRetry {
+  enum { MOST_ATTEMPTS = 4 };
+  RwTexDictionary *pTxd;
+  size_t bytes;
+  PortTextureRetry retry;
+  uint32 attemptsLeft;
+  bool retrying;
 } gFaultyOutfit;
 
-struct OutfitPoolMeasure
-{
-    size_t bytes;
-    size_t largest;
+struct OutfitPoolMeasure {
+  size_t bytes;
+  size_t largest;
 };
 
-RwTexture *OutfitPoolBytesCB(RwTexture *pTexture, void *pData)
-{
-    OutfitPoolMeasure *pMeasure = (OutfitPoolMeasure *)pData;
-    RwRaster *pRaster = RwTextureGetRaster(pTexture);
-    if (pRaster)
-    {
-        size_t texels = (size_t)RwRasterGetWidth(pRaster) * RwRasterGetHeight(pRaster) * 4;
-        pMeasure->bytes += texels + texels / 3;
-        if (texels > pMeasure->largest)
-            pMeasure->largest = texels;
-    }
-    return pTexture;
+RwTexture *OutfitPoolBytesCB(RwTexture *pTexture, void *pData) {
+  OutfitPoolMeasure *pMeasure = (OutfitPoolMeasure *)pData;
+  RwRaster *pRaster = RwTextureGetRaster(pTexture);
+  if (pRaster) {
+    size_t texels =
+        (size_t)RwRasterGetWidth(pRaster) * RwRasterGetHeight(pRaster) * 4;
+    pMeasure->bytes += texels + texels / 3;
+    if (texels > pMeasure->largest)
+      pMeasure->largest = texels;
+  }
+  return pTexture;
 }
 
-size_t OutfitPoolBytes(RwTexDictionary *pTxd)
-{
-    OutfitPoolMeasure measure = {0, 0};
-    if (pTxd)
-        RwTexDictionaryForAllTextures(pTxd, OutfitPoolBytesCB, &measure);
-    size_t total = measure.bytes + measure.largest;
-    return total ? total : GTASA_3DS_TEXTURE_POOL_RESERVE;
+size_t OutfitPoolBytes(RwTexDictionary *pTxd) {
+  OutfitPoolMeasure measure = {0, 0};
+  if (pTxd)
+    RwTexDictionaryForAllTextures(pTxd, OutfitPoolBytesCB, &measure);
+  size_t total = measure.bytes + measure.largest;
+  return total ? total : GTASA_3DS_TEXTURE_POOL_RESERVE;
 }
 
-// Pool room for the textures in 32 bits: their mipmaps, and the largest one twice while it gains them
-size_t PlayerCachePoolBytes(const PortPlayerModel *pModel)
-{
-    size_t bytes = 0;
-    size_t largest = 0;
-    for (uint32 i = 0; i < pModel->textureCount; i++)
-    {
-        size_t texels = (size_t)pModel->textures[i].width * pModel->textures[i].height * 4;
-        bytes += texels + texels / 3;
-        if (texels > largest)
-            largest = texels;
-    }
-    return bytes + largest;
+// Pool room for the textures in 32 bits: their mipmaps, and the largest one
+// twice while it gains them
+size_t PlayerCachePoolBytes(const PortPlayerModel *pModel) {
+  size_t bytes = 0;
+  size_t largest = 0;
+  for (uint32 i = 0; i < pModel->textureCount; i++) {
+    size_t texels =
+        (size_t)pModel->textures[i].width * pModel->textures[i].height * 4;
+    bytes += texels + texels / 3;
+    if (texels > largest)
+      largest = texels;
+  }
+  return bytes + largest;
 }
 
 // A stored texture in a raster of its own, NULL without memory for it
-RwRaster *PlayerCacheCreateRaster(const PortPlayerTexture &stored)
-{
-    RwRaster *pRaster;
-    uint8 *pPixels = NULL;
-    {
-        // Without room for the texels the outfit is built instead, which holds less at once.
-        PortHeapEvictScope texelScope(NULL);
-        pRaster = Port3dsCreateStoredRaster(stored.width, stored.height, stored.depth,
-                                            (stored.format << 8) | rwRASTERTYPETEXTURE);
-        if (pRaster && pRaster->cFormat == stored.format)
-            pPixels = RwRasterLock(pRaster, 0, rwRASTERLOCKWRITE | rwRASTERLOCKNOFETCH);
-    }
-    if (!pPixels)
-    {
-        if (pRaster)
-            RwRasterDestroy(pRaster);
-        return NULL;
-    }
-    PortPlayerTexelsUnpack((PortPlayerTexels)stored.texels, stored.packed, (size_t)stored.width * stored.height,
-                           pPixels);
-    RwRasterUnlock(pRaster);
-    Port3dsGenerateMipmaps(pRaster);
-    return pRaster;
+RwRaster *PlayerCacheCreateRaster(const PortPlayerTexture &stored) {
+  RwRaster *pRaster;
+  uint8 *pPixels = NULL;
+  {
+    // Without room for the texels the outfit is built instead, which holds less
+    // at once.
+    PortHeapEvictScope texelScope(NULL);
+    pRaster =
+        Port3dsCreateStoredRaster(stored.width, stored.height, stored.depth,
+                                  (stored.format << 8) | rwRASTERTYPETEXTURE);
+    if (pRaster && pRaster->cFormat == stored.format)
+      pPixels =
+          RwRasterLock(pRaster, 0, rwRASTERLOCKWRITE | rwRASTERLOCKNOFETCH);
+  }
+  if (!pPixels) {
+    if (pRaster)
+      RwRasterDestroy(pRaster);
+    return NULL;
+  }
+  PortPlayerTexelsUnpack((PortPlayerTexels)stored.texels, stored.packed,
+                         (size_t)stored.width * stored.height, pPixels);
+  RwRasterUnlock(pRaster);
+  Port3dsGenerateMipmaps(pRaster);
+  return pRaster;
 }
 
 // The textures ConstructTextures would build
-bool PlayerCacheRestoreTextures(RwTexDictionary *pTxd, const PortPlayerModel *pModel)
-{
-    ScopedRgba8Textures rgba8Scope;
-    RwTexDictionaryForAllTextures(pTxd, RemoveTexturesCB, NULL);
-    CStreaming::MakeTexturePoolRoom(PlayerCachePoolBytes(pModel));
-    // captured newest first, so added oldest first
-    for (int32 i = (int32)pModel->textureCount - 1; i >= 0; i--)
-    {
-        const PortPlayerTexture &stored = pModel->textures[i];
-        RwRaster *pRaster = PlayerCacheCreateRaster(stored);
-        if (!pRaster)
-            return false;
-        RwTexture *pTexture = RwTextureCreate(pRaster);
-        pTexture->filterAddressing = stored.filterAddressing;
-        RwTextureSetFilterMode(pTexture, rwFILTERLINEARMIPLINEAR);
-        RwTextureSetName(pTexture, stored.name);
-        RwTextureSetMaskName(pTexture, stored.mask);
-        RwTexDictionaryAddTexture(pTxd, pTexture);
-    }
-    return true;
+bool PlayerCacheRestoreTextures(RwTexDictionary *pTxd,
+                                const PortPlayerModel *pModel) {
+  ScopedRgba8Textures rgba8Scope;
+  RwTexDictionaryForAllTextures(pTxd, RemoveTexturesCB, NULL);
+  CStreaming::MakeTexturePoolRoom(PlayerCachePoolBytes(pModel));
+  // captured newest first, so added oldest first
+  for (int32 i = (int32)pModel->textureCount - 1; i >= 0; i--) {
+    const PortPlayerTexture &stored = pModel->textures[i];
+    RwRaster *pRaster = PlayerCacheCreateRaster(stored);
+    if (!pRaster)
+      return false;
+    RwTexture *pTexture = RwTextureCreate(pRaster);
+    pTexture->filterAddressing = stored.filterAddressing;
+    RwTextureSetFilterMode(pTexture, rwFILTERLINEARMIPLINEAR);
+    RwTextureSetName(pTexture, stored.name);
+    RwTextureSetMaskName(pTexture, stored.mask);
+    RwTexDictionaryAddTexture(pTxd, pTexture);
+  }
+  return true;
 }
 
 // The stored texels in the textures that the player's model already draws with
-bool PlayerCacheReplaceTexels(RwTexDictionary *pTxd, const PortPlayerModel *pModel)
-{
-    ScopedRgba8Textures rgba8Scope;
-    for (uint32 i = 0; i < pModel->textureCount; i++)
-    {
-        RwTexture *pTexture = RwTexDictionaryFindNamedTexture(pTxd, pModel->textures[i].name);
-        if (!pTexture)
-            continue;
-        RwRaster *pRaster = PlayerCacheCreateRaster(pModel->textures[i]);
-        if (!pRaster)
-            return false;
-        RwRaster *pOldRaster = RwTextureGetRaster(pTexture);
-        RwTextureSetRaster(pTexture, pRaster);
-        if (pOldRaster)
-            RwRasterDestroy(pOldRaster);
-    }
-    return true;
+bool PlayerCacheReplaceTexels(RwTexDictionary *pTxd,
+                              const PortPlayerModel *pModel) {
+  ScopedRgba8Textures rgba8Scope;
+  for (uint32 i = 0; i < pModel->textureCount; i++) {
+    RwTexture *pTexture =
+        RwTexDictionaryFindNamedTexture(pTxd, pModel->textures[i].name);
+    if (!pTexture)
+      continue;
+    RwRaster *pRaster = PlayerCacheCreateRaster(pModel->textures[i]);
+    if (!pRaster)
+      return false;
+    RwRaster *pOldRaster = RwTextureGetRaster(pTexture);
+    RwTextureSetRaster(pTexture, pRaster);
+    if (pOldRaster)
+      RwRasterDestroy(pOldRaster);
+  }
+  return true;
 }
 
 // CreateSkinnedClump from an entry, NULL on a miss
-RpClump *PlayerCacheCreateClump(RpClump *pBones, RwTexDictionary *pTxd, const PlayerCacheKey &key,
-                                bool bBuildTextures, uint32 start)
-{
-    PortPlayerModel *pModel = PortPlayerCacheLoad(GTASA_3DS_PLAYERCACHE_DIR, &key, sizeof(key));
-    if (!pModel)
-        return NULL;
-    if (bBuildTextures && (!pModel->textureCount || !PlayerCacheRestoreTextures(pTxd, pModel)))
-    {
-        gWaitingOutfit.key = key;
-        gWaitingOutfit.pTxd = pTxd;
-        // 0 for an entry without textures, so nothing waits for it
-        gWaitingOutfit.bytes = PlayerCachePoolBytes(pModel);
-        gWaitingOutfit.readsLeft = PlayerCacheWaiting::MOST_READS;
-        PortTextureRetryHold(gWaitingOutfit.retry, CTimer::m_FrameCounter, GTASA_3DS_TEXTURE_RETRY_FRAMES);
-        PortPlayerCacheFree(pModel);
-        return NULL;
-    }
-
-    RpMaterial *materialArray[CLOTHES_MAX_MODELS];
-    for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++)
-    {
-        RwTexture *pTexture = RwTexDictionaryFindNamedTexture(pTxd, clothesTextureNames[i]);
-        if (pTexture)
-        {
-            RwRGBA white = {255, 255, 255, 255};
-            materialArray[i] = RpMaterialCreate();
-            RpMaterialSetColor(materialArray[i], &white);
-            RpMaterialSetTexture(materialArray[i], pTexture);
-        }
-        else
-            materialArray[i] = NULL;
-    }
-
-    RpGeometry *pGeometry;
-    RwMatrixWeights *pWeights;
-    uint32 *pIndices;
-    uint32 geometryBytes = pModel->geometryBytes;
-    uint32 textureCount = pModel->textureCount;
-    bool unpacked = PlayerCacheUnpackGeometry(pModel, materialArray, &pGeometry, &pWeights, &pIndices);
+RpClump *PlayerCacheCreateClump(RpClump *pBones, RwTexDictionary *pTxd,
+                                const PlayerCacheKey &key, bool bBuildTextures,
+                                uint32 start) {
+  PortPlayerModel *pModel =
+      PortPlayerCacheLoad(GTASA_3DS_PLAYERCACHE_DIR, &key, sizeof(key));
+  if (!pModel)
+    return NULL;
+  if (bBuildTextures &&
+      (!pModel->textureCount || !PlayerCacheRestoreTextures(pTxd, pModel))) {
+    gWaitingOutfit.key = key;
+    gWaitingOutfit.pTxd = pTxd;
+    // 0 for an entry without textures, so nothing waits for it
+    gWaitingOutfit.bytes = PlayerCachePoolBytes(pModel);
+    gWaitingOutfit.readsLeft = PlayerCacheWaiting::MOST_READS;
+    PortTextureRetryHold(gWaitingOutfit.retry, CTimer::m_FrameCounter,
+                         GTASA_3DS_TEXTURE_RETRY_FRAMES);
     PortPlayerCacheFree(pModel);
-    RpClump *pClump = NULL;
-    if (unpacked)
-    {
-        // CreateSkinnedClump's own assembly from here
-        RpAtomic *pBoneAtomic = GETATOMICFROMCLUMP(pBones);
-        RpGeometry *pBoneGeometry = RpAtomicGetGeometry(pBoneAtomic);
-        RpSkin *pBoneSkin = RpSkinGeometryGetSkin(pBoneGeometry);
-        RpHAnimHierarchy *pBoneHier = RpSkinAtomicGetHAnimHierarchy(pBoneAtomic);
+    return NULL;
+  }
 
-        int32 numVerts = pGeometry->numVertices;
-        int32 numBones = RpSkinGetNumBones(pBoneSkin);
-        RpSkin *pSkin =
-            RpSkinCreate(numVerts, numBones, pWeights, pIndices, (RwMatrix *)RpSkinGetSkinToBoneMatrices(pBoneSkin));
-        RpSkinGeometrySetSkin(pGeometry, pSkin);
-        CClothesBuilder::DestroySkinArrays(pWeights, pIndices);
+  RpMaterial *materialArray[CLOTHES_MAX_MODELS];
+  for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++) {
+    RwTexture *pTexture =
+        RwTexDictionaryFindNamedTexture(pTxd, clothesTextureNames[i]);
+    if (pTexture) {
+      RwRGBA white = {255, 255, 255, 255};
+      materialArray[i] = RpMaterialCreate();
+      RpMaterialSetColor(materialArray[i], &white);
+      RpMaterialSetTexture(materialArray[i], pTexture);
+    } else
+      materialArray[i] = NULL;
+  }
 
-        RpHAnimHierarchy *pHier = RpHAnimHierarchyCreateFromHierarchy(
-            pBoneHier, (RpHAnimHierarchyFlag)pBoneHier->flags, pBoneHier->currentAnim->maxInterpKeyFrameSize);
-        RwFrame *pFrame = RwFrameCreate();
-        RpHAnimFrameSetHierarchy(pFrame, pHier);
-
-        RpAtomic *pAtomic = RpAtomicCreate();
-        RpAtomicSetGeometry(pAtomic, pGeometry, 0);
-        RpSkinAtomicSetHAnimHierarchy(pAtomic, pHier);
-        RpAtomicSetFrame(pAtomic, pFrame);
-        RpSkinAtomicSetType(pAtomic, rpSKINTYPEGENERIC);
-
-        RwFrame *pParentFrame = RwFrameCreate();
-        RwFrameAddChild(pParentFrame, pFrame);
-
-        pClump = RpClumpCreate();
-        RpClumpSetFrame(pClump, pParentFrame);
-        RpClumpAddAtomic(pClump, pAtomic);
-        RpGeometryDestroy(pGeometry);
-
-        uint32 geomFlags = RpGeometryGetFlags(pGeometry);
-        RpGeometrySetFlags(pGeometry, geomFlags | rpGEOMETRYPOSITIONS);
-
-        RwTexDictionarySetCurrent(pTxd);
-    }
-    for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++)
-    {
-        if (materialArray[i])
-            RpMaterialDestroy(materialArray[i]);
-    }
-    if (pClump)
-    {
-        char detail[128];
-        snprintf(detail, sizeof(detail), "hit cut=%u load=%uus geometry=%u textures=%u", (unsigned)key.cutscene,
-                 (unsigned)(PortPlayerCacheMicroseconds() - start), (unsigned)geometryBytes,
-                 bBuildTextures ? (unsigned)textureCount : 0u);
-        PortPlayerCacheReport(detail);
-    }
-    return pClump;
-}
-
-// Keeps a fresh build; textures only when built
-void PlayerCacheSave(const PlayerCacheKey &key, RpGeometry *pGeometry, RwMatrixWeights *pWeights, uint32 *pIndices,
-                     RpGeometry **geomArray, RpMaterial **materialArray, RwTexDictionary *pBuiltTxd, uint32 start)
-{
-    // The next change can build the outfit again, so the copy takes only memory that is free.
-    PortHeapEvictScope copyScope(NULL);
-    // A faulty outfit is not stored, and the entry of a waiting one is whole and stays.
-    bool ready = !gOutfitFaulty && !(pBuiltTxd && gWaitingOutfit.bytes);
-    // a part without its texture is not stored
-    for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++)
-        ready = ready && !(geomArray[i] && geomArray[i]->numTriangles && !materialArray[i]);
-    PortPlayerModel model;
-    memset(&model, 0, sizeof(model));
-    model.geometry = ready ? PlayerCachePackGeometry(pGeometry, pWeights, pIndices, geomArray, model.geometryBytes) : NULL;
-    ready = model.geometry != NULL;
-    if (ready && pBuiltTxd)
-    {
-        PlayerCacheCapture capture = {&model, false};
-        RwTexDictionaryForAllTextures(pBuiltTxd, PlayerCacheCaptureCB, &capture);
-        ready = !capture.failed && model.textureCount;
-    }
-    uint32_t builtMs = (PortPlayerCacheMicroseconds() - start) / 1000u;
-    bool queued = ready && PortPlayerCacheSaveAsync(GTASA_3DS_PLAYERCACHE_PARENT, GTASA_3DS_PLAYERCACHE_DIR, &key,
-                                                    sizeof(key), &model, GTASA_3DS_PLAYERCACHE_FILES, builtMs);
-    free(model.geometry);
-    for (uint32 i = 0; i < GTASA_3DS_PLAYERCACHE_TEXTURES; i++)
-        free(model.textures[i].packed);
-    char detail[128];
-    snprintf(detail, sizeof(detail), "miss cut=%u build=%ums queued=%u faulty=%u", (unsigned)key.cutscene,
-             (unsigned)builtMs, queued ? 1u : 0u, gOutfitFaulty ? 1u : 0u);
-    PortPlayerCacheReport(detail);
-}
-
-}  // namespace
-#endif
-
-RpClump *CClothesBuilder::CreateSkinnedClump(RpClump *pBones, RwTexDictionary *pTxd, CPedClothesDesc &clothesDesc,
-                                             const CPedClothesDesc *pOldClothesDesc, bool bCutsceneVersion)
-{
-    RpMaterial *materialArray[CLOTHES_MAX_MODELS];
-    RpGeometry *geomArray[CLOTHES_MAX_MODELS];
-    float normal, fatness, strength;
-    CPedClothesDesc clothesDescCopy;
-
-#ifndef PLATFORM_3DS
-    LoadCdDirectory();
-#else
-    // Defer reading player.img directory until outfit cache lookup misses below.
-    uint32 cacheStart = PortPlayerCacheMicroseconds();
-#endif
-
-    if (clothesDesc.GetModel(CLOTHES_SHIRT) == 0)
-        clothesDesc.SetModel(torsoDffName, CLOTHES_SHIRT);
-    if (clothesDesc.GetModel(CLOTHES_HEAD) == 0)
-        clothesDesc.SetModel(headDffName, CLOTHES_HEAD);
-    if (clothesDesc.GetModel(CLOTHES_HANDS) == 0)
-        clothesDesc.SetModel(handsDffName, CLOTHES_HANDS);
-    if (clothesDesc.GetModel(CLOTHES_TROUSERS) == 0)
-        clothesDesc.SetModel(legsDffName, CLOTHES_TROUSERS);
-    if (clothesDesc.GetModel(CLOTHES_SHOES) == 0)
-        clothesDesc.SetModel(feetDffName, CLOTHES_SHOES);
-
-    ms_pOldClothesState = pOldClothesDesc;
-    if (pOldClothesDesc == NULL)
-    {
-        ms_ratiosHaveChanged = true;
-        ms_geometryHasChanged = true;
-        ms_textureHasChanged = true;
-    }
-    else
-    {
-        ms_geometryHasChanged = false;
-        ms_textureHasChanged = false;
-        if (clothesDesc.GetFatStat() != pOldClothesDesc->GetFatStat() ||
-            clothesDesc.GetStrengthStat() != pOldClothesDesc->GetStrengthStat())
-        {
-            ms_ratiosHaveChanged = true;
-            ms_geometryHasChanged = true;
-        }
-        else
-            ms_ratiosHaveChanged = false;
-
-        for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++)
-        {
-            if (clothesDesc.GetModel(i) != pOldClothesDesc->GetModel(i))
-            {
-                ms_geometryHasChanged = true;
-                break;
-            }
-        }
-        for (int32 i = 0; i < CLOTHES_MAX_TEXTURES; i++)
-        {
-            if (clothesDesc.GetTexture(i) != pOldClothesDesc->GetTexture(i))
-            {
-                ms_textureHasChanged = true;
-                break;
-            }
-        }
-    }
-
-    if (!ms_ratiosHaveChanged && !ms_geometryHasChanged && !ms_textureHasChanged)
-        return NULL;
-
-    clothesDescCopy = clothesDesc;
-    PreprocessClothesDesc(clothesDescCopy, bCutsceneVersion);
-    WorkOutRatios(clothesDescCopy, normal, fatness, strength);
-
-#ifdef PLATFORM_3DS
-    PlayerCacheKey cacheKey;
-    bool bCacheable =
-        PlayerCacheMakeKey(cacheKey, pBones, clothesDescCopy, normal, fatness, strength, bCutsceneVersion);
-    bool bBuildTextures = (ms_textureHasChanged || ms_ratiosHaveChanged) && !bCutsceneVersion;
-    // No allocation below is checked, so a failed one evicts files, then uses the reserve.
-    PortHeapEvictScope evictScope(CStreaming::EvictUnusedFileForRescue);
-    PortHeapRequiredScope buildScope(true);
-    bool retryingFaulty = false;
-    if (bBuildTextures)
-    {
-        gWaitingOutfit.bytes = 0;
-        retryingFaulty = gFaultyOutfit.retrying;
-        gFaultyOutfit.bytes = 0;
-        gFaultyOutfit.retrying = false;
-        if (!retryingFaulty)
-            gFaultyOutfit.attemptsLeft = 0;
-    }
-    if (bCacheable)
-    {
-        RpClump *pCachedClump = PlayerCacheCreateClump(pBones, pTxd, cacheKey, bBuildTextures, cacheStart);
-        if (pCachedClump)
-        {
-            if (bBuildTextures)
-                gFaultyOutfit.attemptsLeft = 0;
-            return pCachedClump;
-        }
-    }
-    gOutfitFaulty = false;
-    LoadCdDirectory();
-#endif
-
-    if ((ms_textureHasChanged || ms_ratiosHaveChanged) && !bCutsceneVersion)
-    {
-        RwTexDictionaryForAllTextures(pTxd, RemoveTexturesCB, NULL);
-        ConstructTextures(pTxd, clothesDescCopy.GetTextureKeyArray(), normal, fatness, strength);
-    }
-
-    for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++)
-    {
-        RwTexture *pTexture = RwTexDictionaryFindNamedTexture(pTxd, clothesTextureNames[i]);
-        if (pTexture)
-        {
-            // Accepted as the original's: RV, PC's own code excludes mobile's form
-            // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
-            // libGTASA's DWARF declares white as a CRGBA (685, as Android's `CRGBA white(...)`
-            // with `(RwRGBA *)&white`); with that form cl calls PC's out-of-line CRGBA::CRGBA and differs (442 bytes)
-            RwRGBA white = {255, 255, 255, 255};
-            materialArray[i] = RpMaterialCreate();
-            RpMaterialSetColor(materialArray[i], &white);
-            RpMaterialSetTexture(materialArray[i], pTexture);
-        }
-        else
-            materialArray[i] = NULL;
-    }
-
-    ConstructGeometryArray(geomArray, clothesDescCopy.GetModelKeyArray(), normal, fatness, strength);
-
+  RpGeometry *pGeometry;
+  RwMatrixWeights *pWeights;
+  uint32 *pIndices;
+  uint32 geometryBytes = pModel->geometryBytes;
+  uint32 textureCount = pModel->textureCount;
+  bool unpacked = PlayerCacheUnpackGeometry(pModel, materialArray, &pGeometry,
+                                            &pWeights, &pIndices);
+  PortPlayerCacheFree(pModel);
+  RpClump *pClump = NULL;
+  if (unpacked) {
+    // CreateSkinnedClump's own assembly from here
     RpAtomic *pBoneAtomic = GETATOMICFROMCLUMP(pBones);
     RpGeometry *pBoneGeometry = RpAtomicGetGeometry(pBoneAtomic);
     RpSkin *pBoneSkin = RpSkinGeometryGetSkin(pBoneGeometry);
     RpHAnimHierarchy *pBoneHier = RpSkinAtomicGetHAnimHierarchy(pBoneAtomic);
 
-    RpGeometry *pGeometry;
-    RwMatrixWeights *pWeights;
-    uint32 *pIndices;
-    ConstructGeometryAndSkinArrays(pBoneHier, &pGeometry, &pWeights, &pIndices, CLOTHES_MAX_MODELS, geomArray,
-                                   materialArray);
-
     int32 numVerts = pGeometry->numVertices;
-    int32 numTris;
     int32 numBones = RpSkinGetNumBones(pBoneSkin);
     RpSkin *pSkin =
-        RpSkinCreate(numVerts, numBones, pWeights, pIndices, (RwMatrix *)RpSkinGetSkinToBoneMatrices(pBoneSkin));
+        RpSkinCreate(numVerts, numBones, pWeights, pIndices,
+                     (RwMatrix *)RpSkinGetSkinToBoneMatrices(pBoneSkin));
     RpSkinGeometrySetSkin(pGeometry, pSkin);
-#ifndef PLATFORM_3DS
-    DestroySkinArrays(pWeights, pIndices);
-#endif
+    CClothesBuilder::DestroySkinArrays(pWeights, pIndices);
 
-    RpHAnimHierarchy *pHier = RpHAnimHierarchyCreateFromHierarchy(pBoneHier, (RpHAnimHierarchyFlag)pBoneHier->flags,
-                                                                  pBoneHier->currentAnim->maxInterpKeyFrameSize);
+    RpHAnimHierarchy *pHier = RpHAnimHierarchyCreateFromHierarchy(
+        pBoneHier, (RpHAnimHierarchyFlag)pBoneHier->flags,
+        pBoneHier->currentAnim->maxInterpKeyFrameSize);
     RwFrame *pFrame = RwFrameCreate();
     RpHAnimFrameSetHierarchy(pFrame, pHier);
 
@@ -1347,7 +1120,7 @@ RpClump *CClothesBuilder::CreateSkinnedClump(RpClump *pBones, RwTexDictionary *p
     RwFrame *pParentFrame = RwFrameCreate();
     RwFrameAddChild(pParentFrame, pFrame);
 
-    RpClump *pClump = RpClumpCreate();
+    pClump = RpClumpCreate();
     RpClumpSetFrame(pClump, pParentFrame);
     RpClumpAddAtomic(pClump, pAtomic);
     RpGeometryDestroy(pGeometry);
@@ -1356,862 +1129,1123 @@ RpClump *CClothesBuilder::CreateSkinnedClump(RpClump *pBones, RwTexDictionary *p
     RpGeometrySetFlags(pGeometry, geomFlags | rpGEOMETRYPOSITIONS);
 
     RwTexDictionarySetCurrent(pTxd);
-
-#ifdef PLATFORM_3DS
-    // Copied last, so that the copy takes no memory from the model itself.
-    if (bCacheable)
-        PlayerCacheSave(cacheKey, pGeometry, pWeights, pIndices, geomArray, materialArray,
-                        bBuildTextures ? pTxd : NULL, cacheStart);
-    // A build without a fault needs no stored textures or retry.
-    if (bBuildTextures)
-    {
-        if (!gOutfitFaulty)
-        {
-            gWaitingOutfit.bytes = 0;
-            gFaultyOutfit.bytes = 0;
-            gFaultyOutfit.attemptsLeft = 0;
-        }
-        else if (!gWaitingOutfit.bytes)
-        {
-            // Keep remaining retry count across repeated failures of the same outfit.
-            uint32 attempts = retryingFaulty ? gFaultyOutfit.attemptsLeft : FaultyOutfitRetry::MOST_ATTEMPTS;
-            gFaultyOutfit.pTxd = pTxd;
-            gFaultyOutfit.bytes = attempts ? OutfitPoolBytes(pTxd) : 0;
-            gFaultyOutfit.attemptsLeft = attempts;
-            if (attempts)
-                PortTextureRetryHold(gFaultyOutfit.retry, CTimer::m_FrameCounter,
-                                     retryingFaulty ? GTASA_3DS_TEXTURE_RETRY_MOST_FRAMES
-                                                    : GTASA_3DS_TEXTURE_RETRY_FRAMES);
-            else
-                PortPlayerCacheReport("faulty outfit stopped");
-        }
-    }
-    DestroySkinArrays(pWeights, pIndices);
-#endif
-
-    for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++)
-    {
-        if (geomArray[i])
-            RpGeometryDestroy(geomArray[i]);
-        if (materialArray[i])
-            RpMaterialDestroy(materialArray[i]);
-    }
-    return pClump;
+  }
+  for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++) {
+    if (materialArray[i])
+      RpMaterialDestroy(materialArray[i]);
+  }
+  if (pClump) {
+    char detail[128];
+    snprintf(
+        detail, sizeof(detail), "hit cut=%u load=%uus geometry=%u textures=%u",
+        (unsigned)key.cutscene,
+        (unsigned)(PortPlayerCacheMicroseconds() - start),
+        (unsigned)geometryBytes, bBuildTextures ? (unsigned)textureCount : 0u);
+    PortPlayerCacheReport(detail);
+  }
+  return pClump;
 }
 
-#ifdef PLATFORM_3DS
-bool CClothesBuilder::LoadWaitingTextures(RwTexDictionary *pTxd, bool canRebuild)
-{
-    const uint32 frame = CTimer::m_FrameCounter;
-    if (gWaitingOutfit.bytes)
-    {
-        if (gWaitingOutfit.pTxd != pTxd || !PortTextureRetryDue(gWaitingOutfit.retry, frame, 0, 0))
-            return false;
-        // An attempt removes unused files and reads the card, so the next one waits long.
-        PortTextureRetryHold(gWaitingOutfit.retry, frame, GTASA_3DS_TEXTURE_RETRY_MOST_FRAMES);
-        CStreaming::MakeTexturePoolRoom(gWaitingOutfit.bytes);
-        if (PortMemoryTexturePoolFree() < gWaitingOutfit.bytes)
-            return false;
-        CTimer::Suspend();
-        PortPlayerModel *pModel =
-            PortPlayerCacheLoad(GTASA_3DS_PLAYERCACHE_DIR, &gWaitingOutfit.key, sizeof(gWaitingOutfit.key));
-        bool loaded = pModel && PlayerCacheReplaceTexels(pTxd, pModel);
-        PortPlayerCacheFree(pModel);
-        if (loaded || --gWaitingOutfit.readsLeft == 0)
-            gWaitingOutfit.bytes = 0;
-        PortPlayerCacheReport(loaded ? "textures loaded after a wait" : "textures not loaded after a wait");
-        CTimer::Resume();
-        return false;
+// Keeps a fresh build; textures only when built
+void PlayerCacheSave(const PlayerCacheKey &key, RpGeometry *pGeometry,
+                     RwMatrixWeights *pWeights, uint32 *pIndices,
+                     RpGeometry **geomArray, RpMaterial **materialArray,
+                     RwTexDictionary *pBuiltTxd, uint32 start) {
+  // The next change can build the outfit again, so the copy takes only memory
+  // that is free.
+  PortHeapEvictScope copyScope(NULL);
+  // A faulty outfit is not stored, and the entry of a waiting one is whole and
+  // stays.
+  bool ready = !gOutfitFaulty && !(pBuiltTxd && gWaitingOutfit.bytes);
+  // a part without its texture is not stored
+  for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++)
+    ready = ready &&
+            !(geomArray[i] && geomArray[i]->numTriangles && !materialArray[i]);
+  PortPlayerModel model;
+  memset(&model, 0, sizeof(model));
+  model.geometry = ready
+                       ? PlayerCachePackGeometry(pGeometry, pWeights, pIndices,
+                                                 geomArray, model.geometryBytes)
+                       : NULL;
+  ready = model.geometry != NULL;
+  if (ready && pBuiltTxd) {
+    PlayerCacheCapture capture = {&model, false};
+    RwTexDictionaryForAllTextures(pBuiltTxd, PlayerCacheCaptureCB, &capture);
+    ready = !capture.failed && model.textureCount;
+  }
+  uint32_t builtMs = (PortPlayerCacheMicroseconds() - start) / 1000u;
+  bool queued = ready && PortPlayerCacheSaveAsync(
+                             GTASA_3DS_PLAYERCACHE_PARENT,
+                             GTASA_3DS_PLAYERCACHE_DIR, &key, sizeof(key),
+                             &model, GTASA_3DS_PLAYERCACHE_FILES, builtMs);
+  free(model.geometry);
+  for (uint32 i = 0; i < GTASA_3DS_PLAYERCACHE_TEXTURES; i++)
+    free(model.textures[i].packed);
+  char detail[128];
+  snprintf(detail, sizeof(detail), "miss cut=%u build=%ums queued=%u faulty=%u",
+           (unsigned)key.cutscene, (unsigned)builtMs, queued ? 1u : 0u,
+           gOutfitFaulty ? 1u : 0u);
+  PortPlayerCacheReport(detail);
+}
+
+} // namespace
+#endif
+
+RpClump *CClothesBuilder::CreateSkinnedClump(
+    RpClump *pBones, RwTexDictionary *pTxd, CPedClothesDesc &clothesDesc,
+    const CPedClothesDesc *pOldClothesDesc, bool bCutsceneVersion) {
+  RpMaterial *materialArray[CLOTHES_MAX_MODELS];
+  RpGeometry *geomArray[CLOTHES_MAX_MODELS];
+  float normal, fatness, strength;
+  CPedClothesDesc clothesDescCopy;
+
+#ifndef PLATFORM_3DS
+  LoadCdDirectory();
+#else
+  // Defer reading player.img directory until outfit cache lookup misses below.
+  uint32 cacheStart = PortPlayerCacheMicroseconds();
+#endif
+
+  if (clothesDesc.GetModel(CLOTHES_SHIRT) == 0)
+    clothesDesc.SetModel(torsoDffName, CLOTHES_SHIRT);
+  if (clothesDesc.GetModel(CLOTHES_HEAD) == 0)
+    clothesDesc.SetModel(headDffName, CLOTHES_HEAD);
+  if (clothesDesc.GetModel(CLOTHES_HANDS) == 0)
+    clothesDesc.SetModel(handsDffName, CLOTHES_HANDS);
+  if (clothesDesc.GetModel(CLOTHES_TROUSERS) == 0)
+    clothesDesc.SetModel(legsDffName, CLOTHES_TROUSERS);
+  if (clothesDesc.GetModel(CLOTHES_SHOES) == 0)
+    clothesDesc.SetModel(feetDffName, CLOTHES_SHOES);
+
+  ms_pOldClothesState = pOldClothesDesc;
+  if (pOldClothesDesc == NULL) {
+    ms_ratiosHaveChanged = true;
+    ms_geometryHasChanged = true;
+    ms_textureHasChanged = true;
+  } else {
+    ms_geometryHasChanged = false;
+    ms_textureHasChanged = false;
+    if (clothesDesc.GetFatStat() != pOldClothesDesc->GetFatStat() ||
+        clothesDesc.GetStrengthStat() != pOldClothesDesc->GetStrengthStat()) {
+      ms_ratiosHaveChanged = true;
+      ms_geometryHasChanged = true;
+    } else
+      ms_ratiosHaveChanged = false;
+
+    for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++) {
+      if (clothesDesc.GetModel(i) != pOldClothesDesc->GetModel(i)) {
+        ms_geometryHasChanged = true;
+        break;
+      }
     }
-    if (!gFaultyOutfit.bytes || !canRebuild || gFaultyOutfit.pTxd != pTxd ||
-        !PortTextureRetryDue(gFaultyOutfit.retry, frame, 0, 0))
-        return false;
-    PortTextureRetryHold(gFaultyOutfit.retry, frame, GTASA_3DS_TEXTURE_RETRY_MOST_FRAMES);
-    CStreaming::MakeTexturePoolRoom(gFaultyOutfit.bytes);
-    if (PortMemoryTexturePoolFree() < gFaultyOutfit.bytes)
-        return false;
-    gFaultyOutfit.attemptsLeft--;
-    gFaultyOutfit.retrying = true;
+    for (int32 i = 0; i < CLOTHES_MAX_TEXTURES; i++) {
+      if (clothesDesc.GetTexture(i) != pOldClothesDesc->GetTexture(i)) {
+        ms_textureHasChanged = true;
+        break;
+      }
+    }
+  }
+
+  if (!ms_ratiosHaveChanged && !ms_geometryHasChanged && !ms_textureHasChanged)
+    return NULL;
+
+  clothesDescCopy = clothesDesc;
+  PreprocessClothesDesc(clothesDescCopy, bCutsceneVersion);
+  WorkOutRatios(clothesDescCopy, normal, fatness, strength);
+
+#ifdef PLATFORM_3DS
+  PlayerCacheKey cacheKey;
+  bool bCacheable =
+      PlayerCacheMakeKey(cacheKey, pBones, clothesDescCopy, normal, fatness,
+                         strength, bCutsceneVersion);
+  bool bBuildTextures =
+      (ms_textureHasChanged || ms_ratiosHaveChanged) && !bCutsceneVersion;
+  // No allocation below is checked, so a failed one evicts files, then uses the
+  // reserve.
+  PortHeapEvictScope evictScope(CStreaming::EvictUnusedFileForRescue);
+  PortHeapRequiredScope buildScope(true);
+  bool retryingFaulty = false;
+  if (bBuildTextures) {
+    gWaitingOutfit.bytes = 0;
+    retryingFaulty = gFaultyOutfit.retrying;
     gFaultyOutfit.bytes = 0;
-    PortPlayerCacheReport("faulty outfit retry");
-    return true;
-}
+    gFaultyOutfit.retrying = false;
+    if (!retryingFaulty)
+      gFaultyOutfit.attemptsLeft = 0;
+  }
+  if (bCacheable) {
+    RpClump *pCachedClump = PlayerCacheCreateClump(pBones, pTxd, cacheKey,
+                                                   bBuildTextures, cacheStart);
+    if (pCachedClump) {
+      if (bBuildTextures)
+        gFaultyOutfit.attemptsLeft = 0;
+      return pCachedClump;
+    }
+  }
+  gOutfitFaulty = false;
+  LoadCdDirectory();
 #endif
 
-void CClothesBuilder::ReleaseGeometry(int32 num)
-{
-    while (num--)
-        CStreaming::SetModelIsDeletable(num + MODEL_CLOTHES01);
-}
+  if ((ms_textureHasChanged || ms_ratiosHaveChanged) && !bCutsceneVersion) {
+    RwTexDictionaryForAllTextures(pTxd, RemoveTexturesCB, NULL);
+    ConstructTextures(pTxd, clothesDescCopy.GetTextureKeyArray(), normal,
+                      fatness, strength);
+  }
 
-RpAtomic *FindAtomicFromNameCB(RpAtomic *pAtomic, void *pData)
-{
-    RwFrame *pFrame = RpAtomicGetFrame(pAtomic);
-    if (!_stricmp(((RwObjectNameAssoc *)pData)->pName, GetFrameNodeName(pFrame)))
-    {
-        ((RwObjectNameAssoc *)pData)->pObject = (RwObject *)pAtomic;
-        return NULL;
-    }
-    return pAtomic;
-}
+  for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++) {
+    RwTexture *pTexture =
+        RwTexDictionaryFindNamedTexture(pTxd, clothesTextureNames[i]);
+    if (pTexture) {
+      // Accepted as the original's: RV, PC's own code excludes mobile's form
+      // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
+      // libGTASA's DWARF declares white as a CRGBA (685, as Android's `CRGBA
+      // white(...)` with `(RwRGBA *)&white`); with that form cl calls PC's
+      // out-of-line CRGBA::CRGBA and differs (442 bytes)
+      RwRGBA white = {255, 255, 255, 255};
+      materialArray[i] = RpMaterialCreate();
+      RpMaterialSetColor(materialArray[i], &white);
+      RpMaterialSetTexture(materialArray[i], pTexture);
+    } else
+      materialArray[i] = NULL;
+  }
 
-RpAtomic *GetAtomicWithName(RpClump *pClump, const char *pName)
-{
-    RwObjectNameAssoc nameAssoc;
-    nameAssoc.pObject = NULL;
-    nameAssoc.pName = pName;
-    RpClumpForAllAtomics(pClump, FindAtomicFromNameCB, &nameAssoc);
-    return (RpAtomic *)nameAssoc.pObject;
-}
+  ConstructGeometryArray(geomArray, clothesDescCopy.GetModelKeyArray(), normal,
+                         fatness, strength);
 
-void AddBoneWeight(float *pWeights, uint8 *pIndices, float weight, int32 index)
-{
-    int32 i;
+  RpAtomic *pBoneAtomic = GETATOMICFROMCLUMP(pBones);
+  RpGeometry *pBoneGeometry = RpAtomicGetGeometry(pBoneAtomic);
+  RpSkin *pBoneSkin = RpSkinGeometryGetSkin(pBoneGeometry);
+  RpHAnimHierarchy *pBoneHier = RpSkinAtomicGetHAnimHierarchy(pBoneAtomic);
 
-    if (weight == 0.0f)
-        return;
-    for (i = 0; i < 8; i++)
-    {
-        if (pWeights[i] == 0.0f)
-        {
-            pIndices[i] = index;
-            pWeights[i + 1] = 0.0f;
-            break;
-        }
-        if (pIndices[i] == index)
-            break;
-    }
-    pWeights[i] += weight;
-}
+  RpGeometry *pGeometry;
+  RwMatrixWeights *pWeights;
+  uint32 *pIndices;
+  ConstructGeometryAndSkinArrays(pBoneHier, &pGeometry, &pWeights, &pIndices,
+                                 CLOTHES_MAX_MODELS, geomArray, materialArray);
 
-void CClothesBuilder::StoreBoneArray(RpClump *pClump, int32 num)
-{
-    RpAtomic *pAtomic = GetAtomicWithName(pClump, "normal");
-    RpHAnimHierarchy *pHier = RpSkinAtomicGetHAnimHierarchy(pAtomic);
-    int32 i;
-
-    for (i = 0; i < pHier->numNodes; i++)
-    {
-        uint32 boneId = pHier->pNodeInfo[i].nodeID;
-        gBoneIndices[num][i] = boneId;
-    }
-    if (i < CLOTHES_MAX_BONES)
-        gBoneIndices[num][i] = -1;
-}
-
-RpGeometry *CClothesBuilder::BlendGeometry(RpClump *pClump, const char *pName1, const char *pName2, const char *pName3,
-                                           float r1, float r2, float r3)
-{
-    RpAtomic *atomics[3];
-    RpGeometry *morphTargets[3];
-    RwV3d *mtVerts[3];
-    RwV3d *mtNormals[3];
-    RwTexCoords *mtTexCoords[3];
-    BoneIndices *mtBoneIndices[3];
-    RwMatrixWeights *mtVertexWeights[3];
-    float boneWeights[9];
-    uint8 boneIndices[9];
-    int32 i;
-
-    atomics[0] = GetAtomicWithName(pClump, pName1);
-    atomics[1] = GetAtomicWithName(pClump, pName2);
-    atomics[2] = GetAtomicWithName(pClump, pName3);
-
-    for (i = 0; i < 3; i++)
-    {
-        morphTargets[i] = RpAtomicGetGeometry(atomics[i]);
-        RpMorphTarget *pMT = RpGeometryGetMorphTarget(morphTargets[i], 0);
-        RpSkin *pSkin = RpSkinGeometryGetSkin(morphTargets[i]);
-        mtVerts[i] = RpMorphTargetGetVertices(pMT);
-        mtNormals[i] = pMT->normals;
-        mtTexCoords[i] = RpGeometryGetVertexTexCoords(morphTargets[i], rwTEXTURECOORDINATEINDEX0);
-        mtBoneIndices[i] = (BoneIndices *)RpSkinGetVertexBoneIndices(pSkin);
-        mtVertexWeights[i] = (RwMatrixWeights *)RpSkinGetVertexBoneWeights(pSkin);
-    }
-
-    RpGeometryLock(morphTargets[0], rpGEOMETRYLOCKALL);
-    for (i = 0; i < RpGeometryGetNumVertices(morphTargets[0]); i++)
-    {
-        mtVerts[0]->x = mtVerts[0]->x * r1 + mtVerts[1]->x * r2 + mtVerts[2]->x * r3;
-        mtVerts[0]->y = mtVerts[0]->y * r1 + mtVerts[1]->y * r2 + mtVerts[2]->y * r3;
-        mtVerts[0]->z = mtVerts[0]->z * r1 + mtVerts[1]->z * r2 + mtVerts[2]->z * r3;
-
-        mtNormals[0]->x = mtNormals[0]->x * r1 + mtNormals[1]->x * r2 + mtNormals[2]->x * r3;
-        mtNormals[0]->y = mtNormals[0]->y * r1 + mtNormals[1]->y * r2 + mtNormals[2]->y * r3;
-        mtNormals[0]->z = mtNormals[0]->z * r1 + mtNormals[1]->z * r2 + mtNormals[2]->z * r3;
-        RwV3dNormalize(mtNormals[0], mtNormals[0]);
-
-        mtTexCoords[0]->u = mtTexCoords[0]->u * r1 + mtTexCoords[1]->u * r2 + mtTexCoords[2]->u * r3;
-        mtTexCoords[0]->v = mtTexCoords[0]->v * r1 + mtTexCoords[1]->v * r2 + mtTexCoords[2]->v * r3;
-
-        boneWeights[0] = 0.0f;
-        boneWeights[1] = 0.0f;
-        boneWeights[2] = 0.0f;
-        boneWeights[3] = 0.0f;
-        boneWeights[4] = 0.0f;
-        boneIndices[0] = 0;
-        boneIndices[1] = 0;
-        boneIndices[2] = 0;
-        boneIndices[3] = 0;
-
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w0 * r1, mtBoneIndices[0]->b0);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w1 * r1, mtBoneIndices[0]->b1);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w2 * r1, mtBoneIndices[0]->b2);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w3 * r1, mtBoneIndices[0]->b3);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w0 * r2, mtBoneIndices[1]->b0);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w1 * r2, mtBoneIndices[1]->b1);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w2 * r2, mtBoneIndices[1]->b2);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w3 * r2, mtBoneIndices[1]->b3);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[2]->w0 * r3, mtBoneIndices[2]->b0);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[2]->w1 * r3, mtBoneIndices[2]->b1);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[2]->w2 * r3, mtBoneIndices[2]->b2);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[2]->w3 * r3, mtBoneIndices[2]->b3);
-
-        for (int32 j = 0; j < 4; j++)
-        {
-            (&(mtBoneIndices[0]->b0))[j] = boneIndices[j];
-            (&(mtVertexWeights[0]->w0))[j] = boneWeights[j];
-        }
-
-        if (boneWeights[4] != 0.0f)
-        {
-            float n = boneWeights[0] + boneWeights[1] + boneWeights[2] + boneWeights[3];
-            mtVertexWeights[0]->w0 /= n;
-            mtVertexWeights[0]->w1 /= n;
-            mtVertexWeights[0]->w2 /= n;
-            mtVertexWeights[0]->w3 /= n;
-        }
-
-        mtVerts[0]++;
-        mtVerts[1]++;
-        mtVerts[2]++;
-        mtNormals[0]++;
-        mtNormals[1]++;
-        mtNormals[2]++;
-        mtTexCoords[0]++;
-        mtTexCoords[1]++;
-        mtTexCoords[2]++;
-        mtBoneIndices[0]++;
-        mtBoneIndices[1]++;
-        mtBoneIndices[2]++;
-        mtVertexWeights[0]++;
-        mtVertexWeights[1]++;
-        mtVertexWeights[2]++;
-    }
-    RpGeometryUnlock(morphTargets[0]);
-    _rpGeometryAddRef(morphTargets[0]);
-    return morphTargets[0];
-}
-
-RpGeometry *CClothesBuilder::BlendGeometry(RpClump *pClump, const char *pName1, const char *pName2, float r1, float r2)
-{
-    RpAtomic *atomics[2];
-    RpGeometry *morphTargets[2];
-    RwV3d *mtVerts[2];
-    RwV3d *mtNormals[2];
-    RwTexCoords *mtTexCoords[2];
-    BoneIndices *mtBoneIndices[2];
-    RwMatrixWeights *mtVertexWeights[2];
-    float boneWeights[9];
-    uint8 boneIndices[9];
-    int32 i;
-
-    atomics[0] = GetAtomicWithName(pClump, pName1);
-    atomics[1] = GetAtomicWithName(pClump, pName2);
-
-    for (i = 0; i < 2; i++)
-    {
-        morphTargets[i] = RpAtomicGetGeometry(atomics[i]);
-        RpMorphTarget *pMT = RpGeometryGetMorphTarget(morphTargets[i], 0);
-        RpSkin *pSkin = RpSkinGeometryGetSkin(morphTargets[i]);
-        mtVerts[i] = RpMorphTargetGetVertices(pMT);
-        mtNormals[i] = pMT->normals;
-        mtTexCoords[i] = RpGeometryGetVertexTexCoords(morphTargets[i], rwTEXTURECOORDINATEINDEX0);
-        mtBoneIndices[i] = (BoneIndices *)RpSkinGetVertexBoneIndices(pSkin);
-        mtVertexWeights[i] = (RwMatrixWeights *)RpSkinGetVertexBoneWeights(pSkin);
-    }
-
-    RpGeometryLock(morphTargets[0], rpGEOMETRYLOCKALL);
-    for (i = 0; i < RpGeometryGetNumVertices(morphTargets[0]); i++)
-    {
-        mtVerts[0]->x = mtVerts[0]->x * r1 + mtVerts[1]->x * r2;
-        mtVerts[0]->y = mtVerts[0]->y * r1 + mtVerts[1]->y * r2;
-        mtVerts[0]->z = mtVerts[0]->z * r1 + mtVerts[1]->z * r2;
-
-        mtNormals[0]->x = mtNormals[0]->x * r1 + mtNormals[1]->x * r2;
-        mtNormals[0]->y = mtNormals[0]->y * r1 + mtNormals[1]->y * r2;
-        mtNormals[0]->z = mtNormals[0]->z * r1 + mtNormals[1]->z * r2;
-        RwV3dNormalize(mtNormals[0], mtNormals[0]);
-
-        mtTexCoords[0]->u = mtTexCoords[0]->u * r1 + mtTexCoords[1]->u * r2;
-        mtTexCoords[0]->v = mtTexCoords[0]->v * r1 + mtTexCoords[1]->v * r2;
-
-        boneWeights[0] = 0.0f;
-        boneWeights[1] = 0.0f;
-        boneWeights[2] = 0.0f;
-        boneWeights[3] = 0.0f;
-        boneWeights[4] = 0.0f;
-
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w0 * r1, mtBoneIndices[0]->b0);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w1 * r1, mtBoneIndices[0]->b1);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w2 * r1, mtBoneIndices[0]->b2);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w3 * r1, mtBoneIndices[0]->b3);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w0 * r2, mtBoneIndices[1]->b0);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w1 * r2, mtBoneIndices[1]->b1);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w2 * r2, mtBoneIndices[1]->b2);
-        AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w3 * r2, mtBoneIndices[1]->b3);
-
-        for (int32 j = 0; j < 4; j++)
-        {
-            (&(mtBoneIndices[0]->b0))[j] = boneIndices[j];
-            (&(mtVertexWeights[0]->w0))[j] = boneWeights[j];
-        }
-
-        if (boneWeights[4] != 0.0f)
-        {
-            float n = boneWeights[0] + boneWeights[1] + boneWeights[2] + boneWeights[3];
-            mtVertexWeights[0]->w0 /= n;
-            mtVertexWeights[0]->w1 /= n;
-            mtVertexWeights[0]->w2 /= n;
-            mtVertexWeights[0]->w3 /= n;
-        }
-
-        mtVerts[0]++;
-        mtVerts[1]++;
-        mtNormals[0]++;
-        mtNormals[1]++;
-        mtTexCoords[0]++;
-        mtTexCoords[1]++;
-        mtBoneIndices[0]++;
-        mtBoneIndices[1]++;
-        mtVertexWeights[0]++;
-        mtVertexWeights[1]++;
-    }
-    RpGeometryUnlock(morphTargets[0]);
-    _rpGeometryAddRef(morphTargets[0]);
-    return morphTargets[0];
-}
-
-RpGeometry *CClothesBuilder::CopyGeometry(RpClump *pClump, const char *pName1, const char *pName2)
-{
-    RpAtomic *atomics[2];
-    RpGeometry *morphTargets[2];
-    RwV3d *mtVerts[2];
-    RwV3d *mtNormals[2];
-    RwTexCoords *mtTexCoords[2];
-    BoneIndices *mtBoneIndices[2];
-    RwMatrixWeights *mtVertexWeights[2];
-    int32 i;
-
-    atomics[0] = GetAtomicWithName(pClump, pName1);
-    atomics[1] = GetAtomicWithName(pClump, pName2);
-
-    for (i = 0; i < 2; i++)
-    {
-        morphTargets[i] = RpAtomicGetGeometry(atomics[i]);
-        RpMorphTarget *pMT = RpGeometryGetMorphTarget(morphTargets[i], 0);
-        RpSkin *pSkin = RpSkinGeometryGetSkin(morphTargets[i]);
-        mtVerts[i] = RpMorphTargetGetVertices(pMT);
-        mtNormals[i] = pMT->normals;
-        mtTexCoords[i] = RpGeometryGetVertexTexCoords(morphTargets[i], rwTEXTURECOORDINATEINDEX0);
-        mtBoneIndices[i] = (BoneIndices *)RpSkinGetVertexBoneIndices(pSkin);
-        mtVertexWeights[i] = (RwMatrixWeights *)RpSkinGetVertexBoneWeights(pSkin);
-    }
-
-    RpGeometryLock(morphTargets[0], rpGEOMETRYLOCKALL);
-    for (i = 0; i < RpGeometryGetNumVertices(morphTargets[0]); i++)
-    {
-        mtVerts[0]->x = mtVerts[1]->x;
-        mtVerts[0]->y = mtVerts[1]->y;
-        mtVerts[0]->z = mtVerts[1]->z;
-        mtNormals[0]->x = mtNormals[1]->x;
-        mtNormals[0]->y = mtNormals[1]->y;
-        mtNormals[0]->z = mtNormals[1]->z;
-        mtTexCoords[0]->u = mtTexCoords[1]->u;
-        mtTexCoords[0]->v = mtTexCoords[1]->v;
-        // the columns give 28- and 30-character left-hand sides: the extra parentheses
-        for (int32 j = 0; j < 4; j++)
-        {
-            (&(mtBoneIndices[0]->b0))[j] = (&(mtBoneIndices[1]->b0))[j];
-            (&(mtVertexWeights[0]->w0))[j] = (&(mtVertexWeights[1]->w0))[j];
-        }
-        mtVerts[0]++;
-        mtVerts[1]++;
-        mtNormals[0]++;
-        mtNormals[1]++;
-        mtTexCoords[0]++;
-        mtTexCoords[1]++;
-        mtBoneIndices[0]++;
-        mtBoneIndices[1]++;
-        mtVertexWeights[0]++;
-        mtVertexWeights[1]++;
-    }
-    RpGeometryUnlock(morphTargets[0]);
-
-    for (i = 0; i < 2; i++)
-    {
-        morphTargets[i] = RpAtomicGetGeometry(atomics[i]);
-        RpMorphTarget *pMT = RpGeometryGetMorphTarget(morphTargets[i], 0);
-        RpSkin *pSkin = RpSkinGeometryGetSkin(morphTargets[i]);
-        mtVerts[i] = RpMorphTargetGetVertices(pMT);
-        mtNormals[i] = pMT->normals;
-        mtTexCoords[i] = RpGeometryGetVertexTexCoords(morphTargets[i], rwTEXTURECOORDINATEINDEX0);
-        mtBoneIndices[i] = (BoneIndices *)RpSkinGetVertexBoneIndices(pSkin);
-        mtVertexWeights[i] = (RwMatrixWeights *)RpSkinGetVertexBoneWeights(pSkin);
-    }
-    for (int32 i = 0; i < RpGeometryGetNumVertices(morphTargets[0]); i++)
-    {
-        mtVerts[0]++;
-        mtVerts[1]++;
-        mtNormals[0]++;
-        mtNormals[1]++;
-        mtTexCoords[0]++;
-        mtTexCoords[1]++;
-        mtBoneIndices[0]++;
-        mtBoneIndices[1]++;
-        mtVertexWeights[0]++;
-        mtVertexWeights[1]++;
-    }
-
-    _rpGeometryAddRef(morphTargets[0]);
-    return morphTargets[0];
-}
-
-void CClothesBuilder::ConstructGeometryArray(RpGeometry **ppGeometry, uint32 *pModelKeys, float normal, float fatness,
-                                             float strength)
-{
-    int32 i;
-
-    for (i = 0; i < CLOTHES_MAX_MODELS; i++)
-    {
-        if (pModelKeys[i])
-        {
-            RequestGeometry(i + MODEL_CLOTHES01, pModelKeys[i]);
-            CStreaming::LoadAllRequestedModels(true);
-            if (i + 1 < CLOTHES_MAX_MODELS && pModelKeys[i + 1])
-            {
-                RequestGeometry(i + (MODEL_CLOTHES01 + 1), pModelKeys[i + 1]);
-                CStreaming::LoadRequestedModels();
-            }
-            CClumpModelInfo *pModelInfo = (CClumpModelInfo *)CModelInfo::GetModelInfo(i + MODEL_CLOTHES01);
-            ppGeometry[i] = BlendGeometry(pModelInfo->GetClump(), "normal", "fat", "ripped", normal, fatness, strength);
-            StoreBoneArray(pModelInfo->GetClump(), i);
-            CStreaming::RemoveModel(i + MODEL_CLOTHES01);
-        }
-        else
-            ppGeometry[i] = NULL;
-    }
-}
-
-void CClothesBuilder::ConstructGeometryAndSkinArrays(RpHAnimHierarchy *pBoneHier, RpGeometry **ppGeometry,
-                                                     RwMatrixWeights **ppWeights, uint32 **ppIndices, uint32 numModels,
-                                                     RpGeometry **pGeometrys, RpMaterial **pMaterials)
-{
-    int32 vertOffset = 0;
-    int32 numVerts = 0;
-    int32 numTris = 0;
-    int32 i, j;
-    uint8 conversionTable[CLOTHES_MAX_BONES];
-
-    for (i = 0; i < numModels; i++)
-    {
-        if (pGeometrys[i] == NULL)
-            continue;
-
-        RpGeometry *pSrcGeometry = pGeometrys[i];
-
-        numVerts += pSrcGeometry->numVertices;
-        numTris += pSrcGeometry->numTriangles;
-    }
-
-    *ppGeometry = RpGeometryCreate(numVerts, numTris,
-                                   rpGEOMETRYTRISTRIP | rpGEOMETRYTEXTURED | rpGEOMETRYNORMALS | rpGEOMETRYLIGHT);
-    RpGeometry *pGeometry = *ppGeometry;
-    RpMorphTarget *pMorphTarget = RpGeometryGetMorphTarget(pGeometry, 0);
-    RwV3d *pVerts = RpMorphTargetGetVertices(pMorphTarget);
-    RwV3d *pNormals = pMorphTarget->normals;
-    RwTexCoords *pTexCoords = RpGeometryGetVertexTexCoords(pGeometry, rwTEXTURECOORDINATEINDEX0);
-    RpTriangle *pTri = RpGeometryGetTriangles(pGeometry);
-
-    for (i = 0; i < numModels; i++)
-    {
-        if (pGeometrys[i] == NULL)
-            continue;
-
-        RpGeometry *pSrcGeometry = pGeometrys[i];
-        int32 numSrcTris = pSrcGeometry->numTriangles;
-        int32 numSrcVerts = pSrcGeometry->numVertices;
-        RpMorphTarget *pSrcMorphTarget = RpGeometryGetMorphTarget(pSrcGeometry, 0);
-
-        for (j = 0; j < numSrcVerts; j++)
-        {
-            *pVerts = RpMorphTargetGetVertices(pSrcMorphTarget)[j];
-            *pNormals = pSrcMorphTarget->normals[j];
-            *pTexCoords = RpGeometryGetVertexTexCoords(pSrcGeometry, rwTEXTURECOORDINATEINDEX0)[j];
-            pVerts++;
-            pNormals++;
-            pTexCoords++;
-        }
-
-        RpTriangle *pSrcTri = RpGeometryGetTriangles(pSrcGeometry);
-        for (j = 0; j < numSrcTris; j++)
-        {
-            RpGeometryTriangleSetVertexIndices(pGeometry, pTri, pSrcTri->vertIndex[0] + vertOffset,
-                                               pSrcTri->vertIndex[1] + vertOffset, pSrcTri->vertIndex[2] + vertOffset);
-            RpGeometryTriangleSetMaterial(pGeometry, pTri, pMaterials[i]);
-            pTri++;
-            pSrcTri++;
-        }
-        vertOffset += numSrcVerts;
-    }
-
-    RwSphere boundingSphere;
-    RpMorphTargetCalcBoundingSphere(pMorphTarget, &boundingSphere);
-    RpMorphTargetSetBoundingSphere(pMorphTarget, &boundingSphere);
-    RpGeometryUnlock(pGeometry);
-
-    *ppWeights = new RwMatrixWeights[numVerts];
-    *ppIndices = new uint32[numVerts];
-
-    BoneIndices *pIndices = (BoneIndices *)*ppIndices;
-    RwMatrixWeights *pWeights = *ppWeights;
-    for (i = 0; i < numModels; i++)
-    {
-        if (pGeometrys[i] == NULL)
-            continue;
-
-        RpGeometry *pSrcGeometry = pGeometrys[i];
-        RpSkin *pSrcSkin = RpSkinGeometryGetSkin(pSrcGeometry);
-        int32 numSrcVerts = pSrcGeometry->numVertices;
-
-        BuildBoneIndexConversionTable(conversionTable, pBoneHier, i);
-        for (j = 0; j < numSrcVerts; j++)
-        {
-            BoneIndices *pSrc = (BoneIndices *)&RpSkinGetVertexBoneIndices(pSrcSkin)[j];
-            pIndices->b0 = conversionTable[pSrc->b0];
-            pIndices->b1 = conversionTable[pSrc->b1];
-            pIndices->b2 = conversionTable[pSrc->b2];
-            pIndices->b3 = conversionTable[pSrc->b3];
-            *pWeights = *(RpSkinGetVertexBoneWeights(pSrcSkin) + j);
-            pIndices++;
-            pWeights++;
-        }
-    }
-}
-
-void CClothesBuilder::DestroySkinArrays(RwMatrixWeights *pWeights, uint32 *pBones)
-{
-    delete[] pWeights;
-    delete[] pBones;
-}
-
-void CClothesBuilder::BuildBoneIndexConversionTable(uint8 *pTable, RpHAnimHierarchy *pSkinHier, int32 index)
-{
-    for (int32 i = 0; i < CLOTHES_MAX_BONES; i++)
-    {
-        uint32 boneId = gBoneIndices[index][i];
-        if (boneId == -1)
-            break;
-        uint8 index = RpHAnimIDGetIndex(pSkinHier, boneId);
-        if (index == 0xff)
-            index = 0;
-        pTable[i] = index;
-    }
-}
-
-RwTexture *CClothesBuilder::CopyTexture(RwTexture *pSrc)
-{
-#ifdef PLATFORM_3DS
-    ScopedRgba8Textures rgba8Scope;
+  int32 numVerts = pGeometry->numVertices;
+  int32 numTris;
+  int32 numBones = RpSkinGetNumBones(pBoneSkin);
+  RpSkin *pSkin =
+      RpSkinCreate(numVerts, numBones, pWeights, pIndices,
+                   (RwMatrix *)RpSkinGetSkinToBoneMatrices(pBoneSkin));
+  RpSkinGeometrySetSkin(pGeometry, pSkin);
+#ifndef PLATFORM_3DS
+  DestroySkinArrays(pWeights, pIndices);
 #endif
-    RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
-    uint32 format = pSrcRaster->cFormat & ~((rwRASTERFORMATAUTOMIPMAP | rwRASTERFORMATMIPMAP) >> 8);
 
-    RwRaster *pDestRaster = RwRasterCreate(RwRasterGetWidth(pSrcRaster), RwRasterGetHeight(pSrcRaster),
-                                           pSrcRaster->depth, (format << 8) | rwRASTERTYPETEXTURE);
+  RpHAnimHierarchy *pHier = RpHAnimHierarchyCreateFromHierarchy(
+      pBoneHier, (RpHAnimHierarchyFlag)pBoneHier->flags,
+      pBoneHier->currentAnim->maxInterpKeyFrameSize);
+  RwFrame *pFrame = RwFrameCreate();
+  RpHAnimFrameSetHierarchy(pFrame, pHier);
 
-    uint8 *pSrcPixels = RwRasterLock(pSrcRaster, 0, rwRASTERLOCKREAD);
-    uint8 *pDestPixels = RwRasterLock(pDestRaster, 0, rwRASTERLOCKWRITE);
-#ifdef PLATFORM_3DS
-    // Without both locks the copy stays blank.
-    if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) && LayerUsable(pDestPixels, pDestRaster, pDestRaster))
-#endif
-    memcpy(pDestPixels, pSrcPixels, RwRasterGetHeight(pSrcRaster) * RwRasterGetStride(pSrcRaster));
-    RwRasterUnlock(pSrcRaster);
-    RwRasterUnlock(pDestRaster);
+  RpAtomic *pAtomic = RpAtomicCreate();
+  RpAtomicSetGeometry(pAtomic, pGeometry, 0);
+  RpSkinAtomicSetHAnimHierarchy(pAtomic, pHier);
+  RpAtomicSetFrame(pAtomic, pFrame);
+  RpSkinAtomicSetType(pAtomic, rpSKINTYPEGENERIC);
 
-    RwTexture *pDestTexture = RwTextureCreate(pDestRaster);
-    RwTextureSetFilterMode(pDestTexture, rwFILTERLINEAR);
-    return pDestTexture;
-}
+  RwFrame *pParentFrame = RwFrameCreate();
+  RwFrameAddChild(pParentFrame, pFrame);
 
-void CClothesBuilder::PlaceTextureOnTopOfTexture(RwTexture *pDest, RwTexture *pSrc)
-{
-    RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
-    RwRaster *pDestRaster = RwTextureGetRaster(pDest);
-    int32 i;
+  RpClump *pClump = RpClumpCreate();
+  RpClumpSetFrame(pClump, pParentFrame);
+  RpClumpAddAtomic(pClump, pAtomic);
+  RpGeometryDestroy(pGeometry);
 
-    uint32 *pSrcPixels = (uint32 *)RwRasterLock(pSrcRaster, 0, rwRASTERLOCKREADWRITE);
-    uint32 *pDestPixels = (uint32 *)RwRasterLock(pDestRaster, 0, rwRASTERLOCKREADWRITE);
+  uint32 geomFlags = RpGeometryGetFlags(pGeometry);
+  RpGeometrySetFlags(pGeometry, geomFlags | rpGEOMETRYPOSITIONS);
+
+  RwTexDictionarySetCurrent(pTxd);
 
 #ifdef PLATFORM_3DS
-    // Without every lock, or with another size, the texture stays as it is.
-    if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) && LayerUsable(pDestPixels, pDestRaster, pDestRaster))
-#endif
-    for (i = 0; i < RwRasterGetWidth(pSrcRaster) * RwRasterGetHeight(pSrcRaster); i++)
-    {
-        if (*pSrcPixels & 0xff000000)
-            *pDestPixels = *pSrcPixels;
-        pSrcPixels++;
-        pDestPixels++;
+  // Copied last, so that the copy takes no memory from the model itself.
+  if (bCacheable)
+    PlayerCacheSave(cacheKey, pGeometry, pWeights, pIndices, geomArray,
+                    materialArray, bBuildTextures ? pTxd : NULL, cacheStart);
+  // A build without a fault needs no stored textures or retry.
+  if (bBuildTextures) {
+    if (!gOutfitFaulty) {
+      gWaitingOutfit.bytes = 0;
+      gFaultyOutfit.bytes = 0;
+      gFaultyOutfit.attemptsLeft = 0;
+    } else if (!gWaitingOutfit.bytes) {
+      // Keep remaining retry count across repeated failures of the same outfit.
+      uint32 attempts = retryingFaulty ? gFaultyOutfit.attemptsLeft
+                                       : FaultyOutfitRetry::MOST_ATTEMPTS;
+      gFaultyOutfit.pTxd = pTxd;
+      gFaultyOutfit.bytes = attempts ? OutfitPoolBytes(pTxd) : 0;
+      gFaultyOutfit.attemptsLeft = attempts;
+      if (attempts)
+        PortTextureRetryHold(gFaultyOutfit.retry, CTimer::m_FrameCounter,
+                             retryingFaulty
+                                 ? GTASA_3DS_TEXTURE_RETRY_MOST_FRAMES
+                                 : GTASA_3DS_TEXTURE_RETRY_FRAMES);
+      else
+        PortPlayerCacheReport("faulty outfit stopped");
     }
+  }
+  DestroySkinArrays(pWeights, pIndices);
+#endif
 
-    RwRasterUnlock(pSrcRaster);
-    RwRasterUnlock(pDestRaster);
+  for (int32 i = 0; i < CLOTHES_MAX_MODELS; i++) {
+    if (geomArray[i])
+      RpGeometryDestroy(geomArray[i]);
+    if (materialArray[i])
+      RpMaterialDestroy(materialArray[i]);
+  }
+  return pClump;
 }
 
-void CClothesBuilder::ReducePaletteSize(RwTexture *pTex, int32 size)
-{
-    RwRaster *pRaster = RwTextureGetRaster(pTex);
-    uint32 format;
-    int32 i;
-
+#ifdef PLATFORM_3DS
+bool CClothesBuilder::LoadWaitingTextures(RwTexDictionary *pTxd,
+                                          bool canRebuild) {
+  const uint32 frame = CTimer::m_FrameCounter;
+  if (gWaitingOutfit.bytes) {
+    if (gWaitingOutfit.pTxd != pTxd ||
+        !PortTextureRetryDue(gWaitingOutfit.retry, frame, 0, 0))
+      return false;
+    // An attempt removes unused files and reads the card, so the next one waits
+    // long.
+    PortTextureRetryHold(gWaitingOutfit.retry, frame,
+                         GTASA_3DS_TEXTURE_RETRY_MOST_FRAMES);
+    CStreaming::MakeTexturePoolRoom(gWaitingOutfit.bytes);
+    if (PortMemoryTexturePoolFree() < gWaitingOutfit.bytes)
+      return false;
     CTimer::Suspend();
-    CMemoryMgr::LockScratchPad();
-
-    uint8 *pPixels = RwRasterLock(pRaster, 0, rwRASTERLOCKREAD);
-    uint8 *pPixels2 = pPixels;
-    RwRGBA *pPalette = (RwRGBA *)RwRasterLockPalette(pRaster, rwRASTERLOCKREAD);
-
-    InitPaletteOctTree(CLOTHES_PALETTE_SIZE);
-    for (i = 0; i < RwRasterGetHeight(pRaster) * RwRasterGetStride(pRaster); i++)
-    {
-        AddColour(&pPalette[*pPixels]);
-        pPixels++;
-    }
-    ReducePaletteOctTree(CLOTHES_PALETTE_SIZE - size);
-
-    RwRGBA *pTempPalette = (RwRGBA *)PC_Scratch;
-    FillPalette(pTempPalette);
-    for (i = 0; i < RwRasterGetHeight(pRaster) * RwRasterGetStride(pRaster); i++)
-    {
-        *pPixels2 = FindNearestColour(&pPalette[*pPixels2]);
-        pPixels2++;
-    }
-    for (i = 0; i < CLOTHES_PALETTE_SIZE; i++)
-        pPalette[i] = pTempPalette[i];
-
-    RwRasterUnlock(pRaster);
-    RwRasterUnlockPalette(pRaster);
-    ShutdownPaletteOctTree();
-    CMemoryMgr::ReleaseScratchPad();
+    PortPlayerModel *pModel =
+        PortPlayerCacheLoad(GTASA_3DS_PLAYERCACHE_DIR, &gWaitingOutfit.key,
+                            sizeof(gWaitingOutfit.key));
+    bool loaded = pModel && PlayerCacheReplaceTexels(pTxd, pModel);
+    PortPlayerCacheFree(pModel);
+    if (loaded || --gWaitingOutfit.readsLeft == 0)
+      gWaitingOutfit.bytes = 0;
+    PortPlayerCacheReport(loaded ? "textures loaded after a wait"
+                                 : "textures not loaded after a wait");
     CTimer::Resume();
+    return false;
+  }
+  if (!gFaultyOutfit.bytes || !canRebuild || gFaultyOutfit.pTxd != pTxd ||
+      !PortTextureRetryDue(gFaultyOutfit.retry, frame, 0, 0))
+    return false;
+  PortTextureRetryHold(gFaultyOutfit.retry, frame,
+                       GTASA_3DS_TEXTURE_RETRY_MOST_FRAMES);
+  CStreaming::MakeTexturePoolRoom(gFaultyOutfit.bytes);
+  if (PortMemoryTexturePoolFree() < gFaultyOutfit.bytes)
+    return false;
+  gFaultyOutfit.attemptsLeft--;
+  gFaultyOutfit.retrying = true;
+  gFaultyOutfit.bytes = 0;
+  PortPlayerCacheReport("faulty outfit retry");
+  return true;
+}
+#endif
+
+void CClothesBuilder::ReleaseGeometry(int32 num) {
+  while (num--)
+    CStreaming::SetModelIsDeletable(num + MODEL_CLOTHES01);
 }
 
-void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc, float r1, float r2, int32 numColours)
-{
-    RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
-    RwRaster *pDestRaster = RwTextureGetRaster(pDest);
-    uint32 format;
-    int32 i;
-    RwRGBA destColour;
-    RwRGBA srcColour;
+RpAtomic *FindAtomicFromNameCB(RpAtomic *pAtomic, void *pData) {
+  RwFrame *pFrame = RpAtomicGetFrame(pAtomic);
+  if (!_stricmp(((RwObjectNameAssoc *)pData)->pName,
+                GetFrameNodeName(pFrame))) {
+    ((RwObjectNameAssoc *)pData)->pObject = (RwObject *)pAtomic;
+    return NULL;
+  }
+  return pAtomic;
+}
 
-    CTimer::Suspend();
-    uint8 *pSrcPixels = RwRasterLock(pSrcRaster, 0, rwRASTERLOCKREAD);
-    uint8 *pDestPixels = RwRasterLock(pDestRaster, 0, rwRASTERLOCKREADWRITE);
-    uint8 *pSrcPixels2 = pSrcPixels;
-    uint8 *pDestPixels2 = pDestPixels;
+RpAtomic *GetAtomicWithName(RpClump *pClump, const char *pName) {
+  RwObjectNameAssoc nameAssoc;
+  nameAssoc.pObject = NULL;
+  nameAssoc.pName = pName;
+  RpClumpForAllAtomics(pClump, FindAtomicFromNameCB, &nameAssoc);
+  return (RpAtomic *)nameAssoc.pObject;
+}
+
+void AddBoneWeight(float *pWeights, uint8 *pIndices, float weight,
+                   int32 index) {
+  int32 i;
+
+  if (weight == 0.0f)
+    return;
+  for (i = 0; i < 8; i++) {
+    if (pWeights[i] == 0.0f) {
+      pIndices[i] = index;
+      pWeights[i + 1] = 0.0f;
+      break;
+    }
+    if (pIndices[i] == index)
+      break;
+  }
+  pWeights[i] += weight;
+}
+
+void CClothesBuilder::StoreBoneArray(RpClump *pClump, int32 num) {
+  RpAtomic *pAtomic = GetAtomicWithName(pClump, "normal");
+  RpHAnimHierarchy *pHier = RpSkinAtomicGetHAnimHierarchy(pAtomic);
+  int32 i;
+
+  for (i = 0; i < pHier->numNodes; i++) {
+    uint32 boneId = pHier->pNodeInfo[i].nodeID;
+    gBoneIndices[num][i] = boneId;
+  }
+  if (i < CLOTHES_MAX_BONES)
+    gBoneIndices[num][i] = -1;
+}
+
+RpGeometry *CClothesBuilder::BlendGeometry(RpClump *pClump, const char *pName1,
+                                           const char *pName2,
+                                           const char *pName3, float r1,
+                                           float r2, float r3) {
+  RpAtomic *atomics[3];
+  RpGeometry *morphTargets[3];
+  RwV3d *mtVerts[3];
+  RwV3d *mtNormals[3];
+  RwTexCoords *mtTexCoords[3];
+  BoneIndices *mtBoneIndices[3];
+  RwMatrixWeights *mtVertexWeights[3];
+  float boneWeights[9];
+  uint8 boneIndices[9];
+  int32 i;
+
+  atomics[0] = GetAtomicWithName(pClump, pName1);
+  atomics[1] = GetAtomicWithName(pClump, pName2);
+  atomics[2] = GetAtomicWithName(pClump, pName3);
+
+  for (i = 0; i < 3; i++) {
+    morphTargets[i] = RpAtomicGetGeometry(atomics[i]);
+    RpMorphTarget *pMT = RpGeometryGetMorphTarget(morphTargets[i], 0);
+    RpSkin *pSkin = RpSkinGeometryGetSkin(morphTargets[i]);
+    mtVerts[i] = RpMorphTargetGetVertices(pMT);
+    mtNormals[i] = pMT->normals;
+    mtTexCoords[i] = RpGeometryGetVertexTexCoords(morphTargets[i],
+                                                  rwTEXTURECOORDINATEINDEX0);
+    mtBoneIndices[i] = (BoneIndices *)RpSkinGetVertexBoneIndices(pSkin);
+    mtVertexWeights[i] = (RwMatrixWeights *)RpSkinGetVertexBoneWeights(pSkin);
+  }
+
+  RpGeometryLock(morphTargets[0], rpGEOMETRYLOCKALL);
+  for (i = 0; i < RpGeometryGetNumVertices(morphTargets[0]); i++) {
+    mtVerts[0]->x =
+        mtVerts[0]->x * r1 + mtVerts[1]->x * r2 + mtVerts[2]->x * r3;
+    mtVerts[0]->y =
+        mtVerts[0]->y * r1 + mtVerts[1]->y * r2 + mtVerts[2]->y * r3;
+    mtVerts[0]->z =
+        mtVerts[0]->z * r1 + mtVerts[1]->z * r2 + mtVerts[2]->z * r3;
+
+    mtNormals[0]->x =
+        mtNormals[0]->x * r1 + mtNormals[1]->x * r2 + mtNormals[2]->x * r3;
+    mtNormals[0]->y =
+        mtNormals[0]->y * r1 + mtNormals[1]->y * r2 + mtNormals[2]->y * r3;
+    mtNormals[0]->z =
+        mtNormals[0]->z * r1 + mtNormals[1]->z * r2 + mtNormals[2]->z * r3;
+    RwV3dNormalize(mtNormals[0], mtNormals[0]);
+
+    mtTexCoords[0]->u = mtTexCoords[0]->u * r1 + mtTexCoords[1]->u * r2 +
+                        mtTexCoords[2]->u * r3;
+    mtTexCoords[0]->v = mtTexCoords[0]->v * r1 + mtTexCoords[1]->v * r2 +
+                        mtTexCoords[2]->v * r3;
+
+    boneWeights[0] = 0.0f;
+    boneWeights[1] = 0.0f;
+    boneWeights[2] = 0.0f;
+    boneWeights[3] = 0.0f;
+    boneWeights[4] = 0.0f;
+    boneIndices[0] = 0;
+    boneIndices[1] = 0;
+    boneIndices[2] = 0;
+    boneIndices[3] = 0;
+
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w0 * r1,
+                  mtBoneIndices[0]->b0);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w1 * r1,
+                  mtBoneIndices[0]->b1);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w2 * r1,
+                  mtBoneIndices[0]->b2);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w3 * r1,
+                  mtBoneIndices[0]->b3);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w0 * r2,
+                  mtBoneIndices[1]->b0);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w1 * r2,
+                  mtBoneIndices[1]->b1);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w2 * r2,
+                  mtBoneIndices[1]->b2);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w3 * r2,
+                  mtBoneIndices[1]->b3);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[2]->w0 * r3,
+                  mtBoneIndices[2]->b0);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[2]->w1 * r3,
+                  mtBoneIndices[2]->b1);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[2]->w2 * r3,
+                  mtBoneIndices[2]->b2);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[2]->w3 * r3,
+                  mtBoneIndices[2]->b3);
+
+    for (int32 j = 0; j < 4; j++) {
+      (&(mtBoneIndices[0]->b0))[j] = boneIndices[j];
+      (&(mtVertexWeights[0]->w0))[j] = boneWeights[j];
+    }
+
+    if (boneWeights[4] != 0.0f) {
+      float n =
+          boneWeights[0] + boneWeights[1] + boneWeights[2] + boneWeights[3];
+      mtVertexWeights[0]->w0 /= n;
+      mtVertexWeights[0]->w1 /= n;
+      mtVertexWeights[0]->w2 /= n;
+      mtVertexWeights[0]->w3 /= n;
+    }
+
+    mtVerts[0]++;
+    mtVerts[1]++;
+    mtVerts[2]++;
+    mtNormals[0]++;
+    mtNormals[1]++;
+    mtNormals[2]++;
+    mtTexCoords[0]++;
+    mtTexCoords[1]++;
+    mtTexCoords[2]++;
+    mtBoneIndices[0]++;
+    mtBoneIndices[1]++;
+    mtBoneIndices[2]++;
+    mtVertexWeights[0]++;
+    mtVertexWeights[1]++;
+    mtVertexWeights[2]++;
+  }
+  RpGeometryUnlock(morphTargets[0]);
+  _rpGeometryAddRef(morphTargets[0]);
+  return morphTargets[0];
+}
+
+RpGeometry *CClothesBuilder::BlendGeometry(RpClump *pClump, const char *pName1,
+                                           const char *pName2, float r1,
+                                           float r2) {
+  RpAtomic *atomics[2];
+  RpGeometry *morphTargets[2];
+  RwV3d *mtVerts[2];
+  RwV3d *mtNormals[2];
+  RwTexCoords *mtTexCoords[2];
+  BoneIndices *mtBoneIndices[2];
+  RwMatrixWeights *mtVertexWeights[2];
+  float boneWeights[9];
+  uint8 boneIndices[9];
+  int32 i;
+
+  atomics[0] = GetAtomicWithName(pClump, pName1);
+  atomics[1] = GetAtomicWithName(pClump, pName2);
+
+  for (i = 0; i < 2; i++) {
+    morphTargets[i] = RpAtomicGetGeometry(atomics[i]);
+    RpMorphTarget *pMT = RpGeometryGetMorphTarget(morphTargets[i], 0);
+    RpSkin *pSkin = RpSkinGeometryGetSkin(morphTargets[i]);
+    mtVerts[i] = RpMorphTargetGetVertices(pMT);
+    mtNormals[i] = pMT->normals;
+    mtTexCoords[i] = RpGeometryGetVertexTexCoords(morphTargets[i],
+                                                  rwTEXTURECOORDINATEINDEX0);
+    mtBoneIndices[i] = (BoneIndices *)RpSkinGetVertexBoneIndices(pSkin);
+    mtVertexWeights[i] = (RwMatrixWeights *)RpSkinGetVertexBoneWeights(pSkin);
+  }
+
+  RpGeometryLock(morphTargets[0], rpGEOMETRYLOCKALL);
+  for (i = 0; i < RpGeometryGetNumVertices(morphTargets[0]); i++) {
+    mtVerts[0]->x = mtVerts[0]->x * r1 + mtVerts[1]->x * r2;
+    mtVerts[0]->y = mtVerts[0]->y * r1 + mtVerts[1]->y * r2;
+    mtVerts[0]->z = mtVerts[0]->z * r1 + mtVerts[1]->z * r2;
+
+    mtNormals[0]->x = mtNormals[0]->x * r1 + mtNormals[1]->x * r2;
+    mtNormals[0]->y = mtNormals[0]->y * r1 + mtNormals[1]->y * r2;
+    mtNormals[0]->z = mtNormals[0]->z * r1 + mtNormals[1]->z * r2;
+    RwV3dNormalize(mtNormals[0], mtNormals[0]);
+
+    mtTexCoords[0]->u = mtTexCoords[0]->u * r1 + mtTexCoords[1]->u * r2;
+    mtTexCoords[0]->v = mtTexCoords[0]->v * r1 + mtTexCoords[1]->v * r2;
+
+    boneWeights[0] = 0.0f;
+    boneWeights[1] = 0.0f;
+    boneWeights[2] = 0.0f;
+    boneWeights[3] = 0.0f;
+    boneWeights[4] = 0.0f;
+
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w0 * r1,
+                  mtBoneIndices[0]->b0);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w1 * r1,
+                  mtBoneIndices[0]->b1);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w2 * r1,
+                  mtBoneIndices[0]->b2);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[0]->w3 * r1,
+                  mtBoneIndices[0]->b3);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w0 * r2,
+                  mtBoneIndices[1]->b0);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w1 * r2,
+                  mtBoneIndices[1]->b1);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w2 * r2,
+                  mtBoneIndices[1]->b2);
+    AddBoneWeight(&boneWeights[0], &boneIndices[0], mtVertexWeights[1]->w3 * r2,
+                  mtBoneIndices[1]->b3);
+
+    for (int32 j = 0; j < 4; j++) {
+      (&(mtBoneIndices[0]->b0))[j] = boneIndices[j];
+      (&(mtVertexWeights[0]->w0))[j] = boneWeights[j];
+    }
+
+    if (boneWeights[4] != 0.0f) {
+      float n =
+          boneWeights[0] + boneWeights[1] + boneWeights[2] + boneWeights[3];
+      mtVertexWeights[0]->w0 /= n;
+      mtVertexWeights[0]->w1 /= n;
+      mtVertexWeights[0]->w2 /= n;
+      mtVertexWeights[0]->w3 /= n;
+    }
+
+    mtVerts[0]++;
+    mtVerts[1]++;
+    mtNormals[0]++;
+    mtNormals[1]++;
+    mtTexCoords[0]++;
+    mtTexCoords[1]++;
+    mtBoneIndices[0]++;
+    mtBoneIndices[1]++;
+    mtVertexWeights[0]++;
+    mtVertexWeights[1]++;
+  }
+  RpGeometryUnlock(morphTargets[0]);
+  _rpGeometryAddRef(morphTargets[0]);
+  return morphTargets[0];
+}
+
+RpGeometry *CClothesBuilder::CopyGeometry(RpClump *pClump, const char *pName1,
+                                          const char *pName2) {
+  RpAtomic *atomics[2];
+  RpGeometry *morphTargets[2];
+  RwV3d *mtVerts[2];
+  RwV3d *mtNormals[2];
+  RwTexCoords *mtTexCoords[2];
+  BoneIndices *mtBoneIndices[2];
+  RwMatrixWeights *mtVertexWeights[2];
+  int32 i;
+
+  atomics[0] = GetAtomicWithName(pClump, pName1);
+  atomics[1] = GetAtomicWithName(pClump, pName2);
+
+  for (i = 0; i < 2; i++) {
+    morphTargets[i] = RpAtomicGetGeometry(atomics[i]);
+    RpMorphTarget *pMT = RpGeometryGetMorphTarget(morphTargets[i], 0);
+    RpSkin *pSkin = RpSkinGeometryGetSkin(morphTargets[i]);
+    mtVerts[i] = RpMorphTargetGetVertices(pMT);
+    mtNormals[i] = pMT->normals;
+    mtTexCoords[i] = RpGeometryGetVertexTexCoords(morphTargets[i],
+                                                  rwTEXTURECOORDINATEINDEX0);
+    mtBoneIndices[i] = (BoneIndices *)RpSkinGetVertexBoneIndices(pSkin);
+    mtVertexWeights[i] = (RwMatrixWeights *)RpSkinGetVertexBoneWeights(pSkin);
+  }
+
+  RpGeometryLock(morphTargets[0], rpGEOMETRYLOCKALL);
+  for (i = 0; i < RpGeometryGetNumVertices(morphTargets[0]); i++) {
+    mtVerts[0]->x = mtVerts[1]->x;
+    mtVerts[0]->y = mtVerts[1]->y;
+    mtVerts[0]->z = mtVerts[1]->z;
+    mtNormals[0]->x = mtNormals[1]->x;
+    mtNormals[0]->y = mtNormals[1]->y;
+    mtNormals[0]->z = mtNormals[1]->z;
+    mtTexCoords[0]->u = mtTexCoords[1]->u;
+    mtTexCoords[0]->v = mtTexCoords[1]->v;
+    // the columns give 28- and 30-character left-hand sides: the extra
+    // parentheses
+    for (int32 j = 0; j < 4; j++) {
+      (&(mtBoneIndices[0]->b0))[j] = (&(mtBoneIndices[1]->b0))[j];
+      (&(mtVertexWeights[0]->w0))[j] = (&(mtVertexWeights[1]->w0))[j];
+    }
+    mtVerts[0]++;
+    mtVerts[1]++;
+    mtNormals[0]++;
+    mtNormals[1]++;
+    mtTexCoords[0]++;
+    mtTexCoords[1]++;
+    mtBoneIndices[0]++;
+    mtBoneIndices[1]++;
+    mtVertexWeights[0]++;
+    mtVertexWeights[1]++;
+  }
+  RpGeometryUnlock(morphTargets[0]);
+
+  for (i = 0; i < 2; i++) {
+    morphTargets[i] = RpAtomicGetGeometry(atomics[i]);
+    RpMorphTarget *pMT = RpGeometryGetMorphTarget(morphTargets[i], 0);
+    RpSkin *pSkin = RpSkinGeometryGetSkin(morphTargets[i]);
+    mtVerts[i] = RpMorphTargetGetVertices(pMT);
+    mtNormals[i] = pMT->normals;
+    mtTexCoords[i] = RpGeometryGetVertexTexCoords(morphTargets[i],
+                                                  rwTEXTURECOORDINATEINDEX0);
+    mtBoneIndices[i] = (BoneIndices *)RpSkinGetVertexBoneIndices(pSkin);
+    mtVertexWeights[i] = (RwMatrixWeights *)RpSkinGetVertexBoneWeights(pSkin);
+  }
+  for (int32 i = 0; i < RpGeometryGetNumVertices(morphTargets[0]); i++) {
+    mtVerts[0]++;
+    mtVerts[1]++;
+    mtNormals[0]++;
+    mtNormals[1]++;
+    mtTexCoords[0]++;
+    mtTexCoords[1]++;
+    mtBoneIndices[0]++;
+    mtBoneIndices[1]++;
+    mtVertexWeights[0]++;
+    mtVertexWeights[1]++;
+  }
+
+  _rpGeometryAddRef(morphTargets[0]);
+  return morphTargets[0];
+}
+
+void CClothesBuilder::ConstructGeometryArray(RpGeometry **ppGeometry,
+                                             uint32 *pModelKeys, float normal,
+                                             float fatness, float strength) {
+  int32 i;
+
+  for (i = 0; i < CLOTHES_MAX_MODELS; i++) {
+    if (pModelKeys[i]) {
+      RequestGeometry(i + MODEL_CLOTHES01, pModelKeys[i]);
+      CStreaming::LoadAllRequestedModels(true);
+      if (i + 1 < CLOTHES_MAX_MODELS && pModelKeys[i + 1]) {
+        RequestGeometry(i + (MODEL_CLOTHES01 + 1), pModelKeys[i + 1]);
+        CStreaming::LoadRequestedModels();
+      }
+      CClumpModelInfo *pModelInfo =
+          (CClumpModelInfo *)CModelInfo::GetModelInfo(i + MODEL_CLOTHES01);
+      ppGeometry[i] = BlendGeometry(pModelInfo->GetClump(), "normal", "fat",
+                                    "ripped", normal, fatness, strength);
+      StoreBoneArray(pModelInfo->GetClump(), i);
+      CStreaming::RemoveModel(i + MODEL_CLOTHES01);
+    } else
+      ppGeometry[i] = NULL;
+  }
+}
+
+void CClothesBuilder::ConstructGeometryAndSkinArrays(
+    RpHAnimHierarchy *pBoneHier, RpGeometry **ppGeometry,
+    RwMatrixWeights **ppWeights, uint32 **ppIndices, uint32 numModels,
+    RpGeometry **pGeometrys, RpMaterial **pMaterials) {
+  int32 vertOffset = 0;
+  int32 numVerts = 0;
+  int32 numTris = 0;
+  int32 i, j;
+  uint8 conversionTable[CLOTHES_MAX_BONES];
+
+  for (i = 0; i < numModels; i++) {
+    if (pGeometrys[i] == NULL)
+      continue;
+
+    RpGeometry *pSrcGeometry = pGeometrys[i];
+
+    numVerts += pSrcGeometry->numVertices;
+    numTris += pSrcGeometry->numTriangles;
+  }
+
+  *ppGeometry = RpGeometryCreate(numVerts, numTris,
+                                 rpGEOMETRYTRISTRIP | rpGEOMETRYTEXTURED |
+                                     rpGEOMETRYNORMALS | rpGEOMETRYLIGHT);
+  RpGeometry *pGeometry = *ppGeometry;
+  RpMorphTarget *pMorphTarget = RpGeometryGetMorphTarget(pGeometry, 0);
+  RwV3d *pVerts = RpMorphTargetGetVertices(pMorphTarget);
+  RwV3d *pNormals = pMorphTarget->normals;
+  RwTexCoords *pTexCoords =
+      RpGeometryGetVertexTexCoords(pGeometry, rwTEXTURECOORDINATEINDEX0);
+  RpTriangle *pTri = RpGeometryGetTriangles(pGeometry);
+
+  for (i = 0; i < numModels; i++) {
+    if (pGeometrys[i] == NULL)
+      continue;
+
+    RpGeometry *pSrcGeometry = pGeometrys[i];
+    int32 numSrcTris = pSrcGeometry->numTriangles;
+    int32 numSrcVerts = pSrcGeometry->numVertices;
+    RpMorphTarget *pSrcMorphTarget = RpGeometryGetMorphTarget(pSrcGeometry, 0);
+
+    for (j = 0; j < numSrcVerts; j++) {
+      *pVerts = RpMorphTargetGetVertices(pSrcMorphTarget)[j];
+      *pNormals = pSrcMorphTarget->normals[j];
+      *pTexCoords = RpGeometryGetVertexTexCoords(pSrcGeometry,
+                                                 rwTEXTURECOORDINATEINDEX0)[j];
+      pVerts++;
+      pNormals++;
+      pTexCoords++;
+    }
+
+    RpTriangle *pSrcTri = RpGeometryGetTriangles(pSrcGeometry);
+    for (j = 0; j < numSrcTris; j++) {
+      RpGeometryTriangleSetVertexIndices(pGeometry, pTri,
+                                         pSrcTri->vertIndex[0] + vertOffset,
+                                         pSrcTri->vertIndex[1] + vertOffset,
+                                         pSrcTri->vertIndex[2] + vertOffset);
+      RpGeometryTriangleSetMaterial(pGeometry, pTri, pMaterials[i]);
+      pTri++;
+      pSrcTri++;
+    }
+    vertOffset += numSrcVerts;
+  }
+
+  RwSphere boundingSphere;
+  RpMorphTargetCalcBoundingSphere(pMorphTarget, &boundingSphere);
+  RpMorphTargetSetBoundingSphere(pMorphTarget, &boundingSphere);
+  RpGeometryUnlock(pGeometry);
+
+  *ppWeights = new RwMatrixWeights[numVerts];
+  *ppIndices = new uint32[numVerts];
+
+  BoneIndices *pIndices = (BoneIndices *)*ppIndices;
+  RwMatrixWeights *pWeights = *ppWeights;
+  for (i = 0; i < numModels; i++) {
+    if (pGeometrys[i] == NULL)
+      continue;
+
+    RpGeometry *pSrcGeometry = pGeometrys[i];
+    RpSkin *pSrcSkin = RpSkinGeometryGetSkin(pSrcGeometry);
+    int32 numSrcVerts = pSrcGeometry->numVertices;
+
+    BuildBoneIndexConversionTable(conversionTable, pBoneHier, i);
+    for (j = 0; j < numSrcVerts; j++) {
+      BoneIndices *pSrc =
+          (BoneIndices *)&RpSkinGetVertexBoneIndices(pSrcSkin)[j];
+      pIndices->b0 = conversionTable[pSrc->b0];
+      pIndices->b1 = conversionTable[pSrc->b1];
+      pIndices->b2 = conversionTable[pSrc->b2];
+      pIndices->b3 = conversionTable[pSrc->b3];
+      *pWeights = *(RpSkinGetVertexBoneWeights(pSrcSkin) + j);
+      pIndices++;
+      pWeights++;
+    }
+  }
+}
+
+void CClothesBuilder::DestroySkinArrays(RwMatrixWeights *pWeights,
+                                        uint32 *pBones) {
+  delete[] pWeights;
+  delete[] pBones;
+}
+
+void CClothesBuilder::BuildBoneIndexConversionTable(uint8 *pTable,
+                                                    RpHAnimHierarchy *pSkinHier,
+                                                    int32 index) {
+  for (int32 i = 0; i < CLOTHES_MAX_BONES; i++) {
+    uint32 boneId = gBoneIndices[index][i];
+    if (boneId == -1)
+      break;
+    uint8 index = RpHAnimIDGetIndex(pSkinHier, boneId);
+    if (index == 0xff)
+      index = 0;
+    pTable[i] = index;
+  }
+}
+
+RwTexture *CClothesBuilder::CopyTexture(RwTexture *pSrc) {
+#ifdef PLATFORM_3DS
+  ScopedRgba8Textures rgba8Scope;
+#endif
+  RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
+  uint32 format = pSrcRaster->cFormat &
+                  ~((rwRASTERFORMATAUTOMIPMAP | rwRASTERFORMATMIPMAP) >> 8);
+
+  RwRaster *pDestRaster = RwRasterCreate(
+      RwRasterGetWidth(pSrcRaster), RwRasterGetHeight(pSrcRaster),
+      pSrcRaster->depth, (format << 8) | rwRASTERTYPETEXTURE);
+
+  uint8 *pSrcPixels = RwRasterLock(pSrcRaster, 0, rwRASTERLOCKREAD);
+  uint8 *pDestPixels = RwRasterLock(pDestRaster, 0, rwRASTERLOCKWRITE);
+#ifdef PLATFORM_3DS
+  // Without both locks the copy stays blank.
+  if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) &&
+      LayerUsable(pDestPixels, pDestRaster, pDestRaster))
+#endif
+    memcpy(pDestPixels, pSrcPixels,
+           RwRasterGetHeight(pSrcRaster) * RwRasterGetStride(pSrcRaster));
+  RwRasterUnlock(pSrcRaster);
+  RwRasterUnlock(pDestRaster);
+
+  RwTexture *pDestTexture = RwTextureCreate(pDestRaster);
+  RwTextureSetFilterMode(pDestTexture, rwFILTERLINEAR);
+  return pDestTexture;
+}
+
+void CClothesBuilder::PlaceTextureOnTopOfTexture(RwTexture *pDest,
+                                                 RwTexture *pSrc) {
+  RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
+  RwRaster *pDestRaster = RwTextureGetRaster(pDest);
+  int32 i;
+
+  uint32 *pSrcPixels =
+      (uint32 *)RwRasterLock(pSrcRaster, 0, rwRASTERLOCKREADWRITE);
+  uint32 *pDestPixels =
+      (uint32 *)RwRasterLock(pDestRaster, 0, rwRASTERLOCKREADWRITE);
 
 #ifdef PLATFORM_3DS
-    if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) && LayerUsable(pDestPixels, pDestRaster, pDestRaster))
+  // Without every lock, or with another size, the texture stays as it is.
+  if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) &&
+      LayerUsable(pDestPixels, pDestRaster, pDestRaster))
 #endif
-    for (i = 0; i < RwRasterGetWidth(pSrcRaster) * RwRasterGetHeight(pSrcRaster); i++)
-    {
-        destColour.red = pDestPixels2[0];
-        destColour.green = pDestPixels2[1];
-        destColour.blue = pDestPixels2[2];
-        // pDestPixels, not the walked pDestPixels2: every pixel gets the first pixel's alpha (as in the original)
-        destColour.alpha = pDestPixels[3];
-        srcColour.red = pSrcPixels2[0];
-        srcColour.green = pSrcPixels2[1];
-        srcColour.blue = pSrcPixels2[2];
-        uint8 redValue = destColour.red * r1 + srcColour.red * r2;
-        destColour.red = CLAMP8(redValue);
-        uint8 greenValue = destColour.green * r1 + srcColour.green * r2;
-        destColour.green = CLAMP8(greenValue);
-        uint8 blueValue = destColour.blue * r1 + srcColour.blue * r2;
-        destColour.blue = CLAMP8(blueValue);
-        pDestPixels2[0] = destColour.red;
-        pDestPixels2[1] = destColour.green;
-        pDestPixels2[2] = destColour.blue;
-        pDestPixels2[3] = destColour.alpha;
-        pSrcPixels2 += 4;
-        pDestPixels2 += 4;
+    for (i = 0;
+         i < RwRasterGetWidth(pSrcRaster) * RwRasterGetHeight(pSrcRaster);
+         i++) {
+      if (*pSrcPixels & 0xff000000)
+        *pDestPixels = *pSrcPixels;
+      pSrcPixels++;
+      pDestPixels++;
     }
 
-    RwRasterUnlock(pSrcRaster);
-    RwRasterUnlock(pDestRaster);
-    CTimer::Resume();
+  RwRasterUnlock(pSrcRaster);
+  RwRasterUnlock(pDestRaster);
 }
 
-void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc, RwTexture *pSrc2, float r1, float r2, float r3,
-                                    int32 numColours)
-{
-    RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
-    RwRaster *pSrc2Raster = RwTextureGetRaster(pSrc2);
-    RwRaster *pDestRaster = RwTextureGetRaster(pDest);
-    uint32 format;
-    int32 i;
-    RwRGBA destColour;
-    RwRGBA srcColour;
-    RwRGBA src2Colour;
+void CClothesBuilder::ReducePaletteSize(RwTexture *pTex, int32 size) {
+  RwRaster *pRaster = RwTextureGetRaster(pTex);
+  uint32 format;
+  int32 i;
 
-    CTimer::Suspend();
-    uint8 *pSrcPixels = RwRasterLock(pSrcRaster, 0, rwRASTERLOCKREAD);
-    uint8 *pSrc2Pixels = RwRasterLock(pSrc2Raster, 0, rwRASTERLOCKREAD);
-    uint8 *pDestPixels = RwRasterLock(pDestRaster, 0, rwRASTERLOCKREADWRITE);
-    uint8 *pSrcPixels2 = pSrcPixels;
-    uint8 *pSrc2Pixels2 = pSrc2Pixels;
-    uint8 *pDestPixels2 = pDestPixels;
+  CTimer::Suspend();
+  CMemoryMgr::LockScratchPad();
+
+  uint8 *pPixels = RwRasterLock(pRaster, 0, rwRASTERLOCKREAD);
+  uint8 *pPixels2 = pPixels;
+  RwRGBA *pPalette = (RwRGBA *)RwRasterLockPalette(pRaster, rwRASTERLOCKREAD);
+
+  InitPaletteOctTree(CLOTHES_PALETTE_SIZE);
+  for (i = 0; i < RwRasterGetHeight(pRaster) * RwRasterGetStride(pRaster);
+       i++) {
+    AddColour(&pPalette[*pPixels]);
+    pPixels++;
+  }
+  ReducePaletteOctTree(CLOTHES_PALETTE_SIZE - size);
+
+  RwRGBA *pTempPalette = (RwRGBA *)PC_Scratch;
+  FillPalette(pTempPalette);
+  for (i = 0; i < RwRasterGetHeight(pRaster) * RwRasterGetStride(pRaster);
+       i++) {
+    *pPixels2 = FindNearestColour(&pPalette[*pPixels2]);
+    pPixels2++;
+  }
+  for (i = 0; i < CLOTHES_PALETTE_SIZE; i++)
+    pPalette[i] = pTempPalette[i];
+
+  RwRasterUnlock(pRaster);
+  RwRasterUnlockPalette(pRaster);
+  ShutdownPaletteOctTree();
+  CMemoryMgr::ReleaseScratchPad();
+  CTimer::Resume();
+}
+
+void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc, float r1,
+                                    float r2, int32 numColours) {
+  RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
+  RwRaster *pDestRaster = RwTextureGetRaster(pDest);
+  uint32 format;
+  int32 i;
+  RwRGBA destColour;
+  RwRGBA srcColour;
+
+  CTimer::Suspend();
+  uint8 *pSrcPixels = RwRasterLock(pSrcRaster, 0, rwRASTERLOCKREAD);
+  uint8 *pDestPixels = RwRasterLock(pDestRaster, 0, rwRASTERLOCKREADWRITE);
+  uint8 *pSrcPixels2 = pSrcPixels;
+  uint8 *pDestPixels2 = pDestPixels;
 
 #ifdef PLATFORM_3DS
-    if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) && LayerUsable(pSrc2Pixels, pSrc2Raster, pDestRaster) &&
-        LayerUsable(pDestPixels, pDestRaster, pDestRaster))
+  if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) &&
+      LayerUsable(pDestPixels, pDestRaster, pDestRaster))
 #endif
-    for (i = 0; i < RwRasterGetWidth(pSrcRaster) * RwRasterGetHeight(pSrcRaster); i++)
-    {
-        destColour.red = pDestPixels2[0];
-        destColour.green = pDestPixels2[1];
-        destColour.blue = pDestPixels2[2];
-        srcColour.red = pSrcPixels2[0];
-        srcColour.green = pSrcPixels2[1];
-        srcColour.blue = pSrcPixels2[2];
-        src2Colour.red = pSrc2Pixels2[0];
-        src2Colour.green = pSrc2Pixels2[1];
-        src2Colour.blue = pSrc2Pixels2[2];
-        uint8 redValue = destColour.red * r1 + srcColour.red * r2 + src2Colour.red * r3;
-        destColour.red = CLAMP8(redValue);
-        uint8 greenValue = destColour.green * r1 + srcColour.green * r2 + src2Colour.green * r3;
-        destColour.green = CLAMP8(greenValue);
-        uint8 blueValue = destColour.blue * r1 + srcColour.blue * r2 + src2Colour.blue * r3;
-        destColour.blue = CLAMP8(blueValue);
-        pDestPixels2[0] = destColour.red;
-        pDestPixels2[1] = destColour.green;
-        pDestPixels2[2] = destColour.blue;
-        pSrcPixels2 += 4;
-        pSrc2Pixels2 += 4;
-        pDestPixels2 += 4;
+    for (i = 0;
+         i < RwRasterGetWidth(pSrcRaster) * RwRasterGetHeight(pSrcRaster);
+         i++) {
+      destColour.red = pDestPixels2[0];
+      destColour.green = pDestPixels2[1];
+      destColour.blue = pDestPixels2[2];
+      // pDestPixels, not the walked pDestPixels2: every pixel gets the first
+      // pixel's alpha (as in the original)
+      destColour.alpha = pDestPixels[3];
+      srcColour.red = pSrcPixels2[0];
+      srcColour.green = pSrcPixels2[1];
+      srcColour.blue = pSrcPixels2[2];
+      uint8 redValue = destColour.red * r1 + srcColour.red * r2;
+      destColour.red = CLAMP8(redValue);
+      uint8 greenValue = destColour.green * r1 + srcColour.green * r2;
+      destColour.green = CLAMP8(greenValue);
+      uint8 blueValue = destColour.blue * r1 + srcColour.blue * r2;
+      destColour.blue = CLAMP8(blueValue);
+      pDestPixels2[0] = destColour.red;
+      pDestPixels2[1] = destColour.green;
+      pDestPixels2[2] = destColour.blue;
+      pDestPixels2[3] = destColour.alpha;
+      pSrcPixels2 += 4;
+      pDestPixels2 += 4;
     }
 
-    RwRasterUnlock(pSrcRaster);
-    RwRasterUnlock(pSrc2Raster);
-    RwRasterUnlock(pDestRaster);
-    CTimer::Resume();
+  RwRasterUnlock(pSrcRaster);
+  RwRasterUnlock(pDestRaster);
+  CTimer::Resume();
 }
 
-void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc, RwTexture *pSrc2, float r1, float r2, float r3,
-                                    int32 numColours, RwTexture *pTattoos)
-{
-    RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
-    RwRaster *pSrc2Raster = RwTextureGetRaster(pSrc2);
-    RwRaster *pDestRaster = RwTextureGetRaster(pDest);
-    RwRaster *pTattooRaster = RwTextureGetRaster(pTattoos);
-    uint32 format;
-    int32 i;
-    RwRGBA destColour;
-    RwRGBA srcColour;
-    RwRGBA src2Colour;
-    RwRGBA tattooColour;
+void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc,
+                                    RwTexture *pSrc2, float r1, float r2,
+                                    float r3, int32 numColours) {
+  RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
+  RwRaster *pSrc2Raster = RwTextureGetRaster(pSrc2);
+  RwRaster *pDestRaster = RwTextureGetRaster(pDest);
+  uint32 format;
+  int32 i;
+  RwRGBA destColour;
+  RwRGBA srcColour;
+  RwRGBA src2Colour;
 
-    CTimer::Suspend();
-    uint8 *pSrcPixels = RwRasterLock(pSrcRaster, 0, rwRASTERLOCKREAD);
-    uint8 *pSrc2Pixels = RwRasterLock(pSrc2Raster, 0, rwRASTERLOCKREAD);
-    uint8 *pDestPixels = RwRasterLock(pDestRaster, 0, rwRASTERLOCKREADWRITE);
-    uint8 *pTattooPixels = RwRasterLock(pTattooRaster, 0, rwRASTERLOCKREAD);
-    uint8 *pSrcPixels2 = pSrcPixels;
-    uint8 *pSrc2Pixels2 = pSrc2Pixels;
-    uint8 *pDestPixels2 = pDestPixels;
-    uint8 *pTattooPixels2 = pTattooPixels;
+  CTimer::Suspend();
+  uint8 *pSrcPixels = RwRasterLock(pSrcRaster, 0, rwRASTERLOCKREAD);
+  uint8 *pSrc2Pixels = RwRasterLock(pSrc2Raster, 0, rwRASTERLOCKREAD);
+  uint8 *pDestPixels = RwRasterLock(pDestRaster, 0, rwRASTERLOCKREADWRITE);
+  uint8 *pSrcPixels2 = pSrcPixels;
+  uint8 *pSrc2Pixels2 = pSrc2Pixels;
+  uint8 *pDestPixels2 = pDestPixels;
 
 #ifdef PLATFORM_3DS
-    if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) && LayerUsable(pSrc2Pixels, pSrc2Raster, pDestRaster) &&
-        LayerUsable(pDestPixels, pDestRaster, pDestRaster) && LayerUsable(pTattooPixels, pTattooRaster, pDestRaster))
+  if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) &&
+      LayerUsable(pSrc2Pixels, pSrc2Raster, pDestRaster) &&
+      LayerUsable(pDestPixels, pDestRaster, pDestRaster))
 #endif
-    for (i = 0; i < RwRasterGetWidth(pSrcRaster) * RwRasterGetHeight(pSrcRaster); i++)
-    {
-        destColour.red = pDestPixels2[0];
-        destColour.green = pDestPixels2[1];
-        destColour.blue = pDestPixels2[2];
-        srcColour.red = pSrcPixels2[0];
-        srcColour.green = pSrcPixels2[1];
-        srcColour.blue = pSrcPixels2[2];
-        src2Colour.red = pSrc2Pixels2[0];
-        src2Colour.green = pSrc2Pixels2[1];
-        src2Colour.blue = pSrc2Pixels2[2];
-        tattooColour.red = pTattooPixels2[0];
-        tattooColour.green = pTattooPixels2[1];
-        tattooColour.blue = pTattooPixels2[2];
-        tattooColour.alpha = pTattooPixels2[3];
-        uint8 redValue = destColour.red * r1 + srcColour.red * r2 + src2Colour.red * r3;
-        destColour.red = CLAMP8(redValue);
-        uint8 greenValue = destColour.green * r1 + srcColour.green * r2 + src2Colour.green * r3;
-        destColour.green = CLAMP8(greenValue);
-        uint8 blueValue = destColour.blue * r1 + srcColour.blue * r2 + src2Colour.blue * r3;
-        destColour.blue = CLAMP8(blueValue);
-        uint8 alpha = tattooColour.alpha;
-        destColour.red += ((tattooColour.red - destColour.red) * alpha / 255.0f);
-        destColour.green += ((tattooColour.green - destColour.green) * alpha / 255.0f);
-        destColour.blue += ((tattooColour.blue - destColour.blue) * alpha / 255.0f);
-        pDestPixels2[0] = destColour.red;
-        pDestPixels2[1] = destColour.green;
-        pDestPixels2[2] = destColour.blue;
-        pSrcPixels2 += 4;
-        pSrc2Pixels2 += 4;
-        pDestPixels2 += 4;
-        pTattooPixels2 += 4;
+    for (i = 0;
+         i < RwRasterGetWidth(pSrcRaster) * RwRasterGetHeight(pSrcRaster);
+         i++) {
+      destColour.red = pDestPixels2[0];
+      destColour.green = pDestPixels2[1];
+      destColour.blue = pDestPixels2[2];
+      srcColour.red = pSrcPixels2[0];
+      srcColour.green = pSrcPixels2[1];
+      srcColour.blue = pSrcPixels2[2];
+      src2Colour.red = pSrc2Pixels2[0];
+      src2Colour.green = pSrc2Pixels2[1];
+      src2Colour.blue = pSrc2Pixels2[2];
+      uint8 redValue =
+          destColour.red * r1 + srcColour.red * r2 + src2Colour.red * r3;
+      destColour.red = CLAMP8(redValue);
+      uint8 greenValue =
+          destColour.green * r1 + srcColour.green * r2 + src2Colour.green * r3;
+      destColour.green = CLAMP8(greenValue);
+      uint8 blueValue =
+          destColour.blue * r1 + srcColour.blue * r2 + src2Colour.blue * r3;
+      destColour.blue = CLAMP8(blueValue);
+      pDestPixels2[0] = destColour.red;
+      pDestPixels2[1] = destColour.green;
+      pDestPixels2[2] = destColour.blue;
+      pSrcPixels2 += 4;
+      pSrc2Pixels2 += 4;
+      pDestPixels2 += 4;
     }
 
-    RwRasterUnlock(pSrcRaster);
-    RwRasterUnlock(pSrc2Raster);
-    RwRasterUnlock(pDestRaster);
-    RwRasterUnlock(pTattooRaster);
-    CTimer::Resume();
+  RwRasterUnlock(pSrcRaster);
+  RwRasterUnlock(pSrc2Raster);
+  RwRasterUnlock(pDestRaster);
+  CTimer::Resume();
 }
 
-void CClothesBuilder::InitPaletteOctTree(int32 size)
-{
-    // the scratch pad after the temporary palette (CLOTHES_PALETTE_SIZE colours of 4 bytes): the rest of its 16384
-    // bytes, 0x3c00
-    COctTree::InitPool(&PC_Scratch[CLOTHES_PALETTE_SIZE], 0x3c00);
-    gOctTree.Init(size);
+void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc,
+                                    RwTexture *pSrc2, float r1, float r2,
+                                    float r3, int32 numColours,
+                                    RwTexture *pTattoos) {
+  RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
+  RwRaster *pSrc2Raster = RwTextureGetRaster(pSrc2);
+  RwRaster *pDestRaster = RwTextureGetRaster(pDest);
+  RwRaster *pTattooRaster = RwTextureGetRaster(pTattoos);
+  uint32 format;
+  int32 i;
+  RwRGBA destColour;
+  RwRGBA srcColour;
+  RwRGBA src2Colour;
+  RwRGBA tattooColour;
+
+  CTimer::Suspend();
+  uint8 *pSrcPixels = RwRasterLock(pSrcRaster, 0, rwRASTERLOCKREAD);
+  uint8 *pSrc2Pixels = RwRasterLock(pSrc2Raster, 0, rwRASTERLOCKREAD);
+  uint8 *pDestPixels = RwRasterLock(pDestRaster, 0, rwRASTERLOCKREADWRITE);
+  uint8 *pTattooPixels = RwRasterLock(pTattooRaster, 0, rwRASTERLOCKREAD);
+  uint8 *pSrcPixels2 = pSrcPixels;
+  uint8 *pSrc2Pixels2 = pSrc2Pixels;
+  uint8 *pDestPixels2 = pDestPixels;
+  uint8 *pTattooPixels2 = pTattooPixels;
+
+#ifdef PLATFORM_3DS
+  if (LayerUsable(pSrcPixels, pSrcRaster, pDestRaster) &&
+      LayerUsable(pSrc2Pixels, pSrc2Raster, pDestRaster) &&
+      LayerUsable(pDestPixels, pDestRaster, pDestRaster) &&
+      LayerUsable(pTattooPixels, pTattooRaster, pDestRaster))
+#endif
+    for (i = 0;
+         i < RwRasterGetWidth(pSrcRaster) * RwRasterGetHeight(pSrcRaster);
+         i++) {
+      destColour.red = pDestPixels2[0];
+      destColour.green = pDestPixels2[1];
+      destColour.blue = pDestPixels2[2];
+      srcColour.red = pSrcPixels2[0];
+      srcColour.green = pSrcPixels2[1];
+      srcColour.blue = pSrcPixels2[2];
+      src2Colour.red = pSrc2Pixels2[0];
+      src2Colour.green = pSrc2Pixels2[1];
+      src2Colour.blue = pSrc2Pixels2[2];
+      tattooColour.red = pTattooPixels2[0];
+      tattooColour.green = pTattooPixels2[1];
+      tattooColour.blue = pTattooPixels2[2];
+      tattooColour.alpha = pTattooPixels2[3];
+      uint8 redValue =
+          destColour.red * r1 + srcColour.red * r2 + src2Colour.red * r3;
+      destColour.red = CLAMP8(redValue);
+      uint8 greenValue =
+          destColour.green * r1 + srcColour.green * r2 + src2Colour.green * r3;
+      destColour.green = CLAMP8(greenValue);
+      uint8 blueValue =
+          destColour.blue * r1 + srcColour.blue * r2 + src2Colour.blue * r3;
+      destColour.blue = CLAMP8(blueValue);
+      uint8 alpha = tattooColour.alpha;
+      destColour.red += ((tattooColour.red - destColour.red) * alpha / 255.0f);
+      destColour.green +=
+          ((tattooColour.green - destColour.green) * alpha / 255.0f);
+      destColour.blue +=
+          ((tattooColour.blue - destColour.blue) * alpha / 255.0f);
+      pDestPixels2[0] = destColour.red;
+      pDestPixels2[1] = destColour.green;
+      pDestPixels2[2] = destColour.blue;
+      pSrcPixels2 += 4;
+      pSrc2Pixels2 += 4;
+      pDestPixels2 += 4;
+      pTattooPixels2 += 4;
+    }
+
+  RwRasterUnlock(pSrcRaster);
+  RwRasterUnlock(pSrc2Raster);
+  RwRasterUnlock(pDestRaster);
+  RwRasterUnlock(pTattooRaster);
+  CTimer::Resume();
 }
 
-void CClothesBuilder::ShutdownPaletteOctTree()
-{
-    COctTree::ShutdownPool();
+void CClothesBuilder::InitPaletteOctTree(int32 size) {
+  // the scratch pad after the temporary palette (CLOTHES_PALETTE_SIZE colours
+  // of 4 bytes): the rest of its 16384 bytes, 0x3c00
+  COctTree::InitPool(&PC_Scratch[CLOTHES_PALETTE_SIZE], 0x3c00);
+  gOctTree.Init(size);
 }
 
-void CClothesBuilder::ReducePaletteOctTree(int32 size)
-{
-    gOctTree.ReduceBranches(size);
+void CClothesBuilder::ShutdownPaletteOctTree() { COctTree::ShutdownPool(); }
+
+void CClothesBuilder::ReducePaletteOctTree(int32 size) {
+  gOctTree.ReduceBranches(size);
 }
 
-void CClothesBuilder::AddColour(RwRGBA *pRGBA)
-{
-    if (pRGBA->alpha == 0)
-        gOctTree.IncludeAlpha();
-    gOctTree.Insert(pRGBA->red, pRGBA->green, pRGBA->blue);
+void CClothesBuilder::AddColour(RwRGBA *pRGBA) {
+  if (pRGBA->alpha == 0)
+    gOctTree.IncludeAlpha();
+  gOctTree.Insert(pRGBA->red, pRGBA->green, pRGBA->blue);
 }
 
-void CClothesBuilder::FillPalette(RwRGBA *pRGBA)
-{
-    gOctTree.FillPalette((uint8 *)pRGBA);
+void CClothesBuilder::FillPalette(RwRGBA *pRGBA) {
+  gOctTree.FillPalette((uint8 *)pRGBA);
 }
 
-int32 CClothesBuilder::FindNearestColour(RwRGBA *pRGBA)
-{
-    if (pRGBA->alpha == 0)
-        return 0;
-    return gOctTree.FindNearestColour(pRGBA->red, pRGBA->green, pRGBA->blue);
+int32 CClothesBuilder::FindNearestColour(RwRGBA *pRGBA) {
+  if (pRGBA->alpha == 0)
+    return 0;
+  return gOctTree.FindNearestColour(pRGBA->red, pRGBA->green, pRGBA->blue);
 }

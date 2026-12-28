@@ -1,4 +1,5 @@
-// PC: RWMBR's palette quantiser is RenderWare 3.6's public one on PC (rwcore.h's RwPalQuant, driver/common/palquant.c)
+// PC: RWMBR's palette quantiser is RenderWare 3.6's public one on PC
+// (rwcore.h's RwPalQuant, driver/common/palquant.c)
 #pragma once
 
 #include "../../os/mbr/ostypes.h"

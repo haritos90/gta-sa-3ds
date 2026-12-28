@@ -1,48 +1,47 @@
-// The headless window layer (platform.h): no window and no display, for the build without SDL2 and for running the
-// game on a machine with no screen. It lists one 800x600x32 mode, as the game asks for one (psSelectDevice), takes no
-// input, and quits after $GTASA_HEADLESS_FRAMES frames if that is set.
+// The headless window layer (platform.h): no window and no display, for the
+// build without SDL2 and for running the game on a machine with no screen. It
+// lists one 800x600x32 mode, as the game asks for one (psSelectDevice), takes
+// no input, and quits after $GTASA_HEADLESS_FRAMES frames if that is set.
 #include "platform.h"
 
+#include "portlog.h" // PortLog: the ports' log, written by its own thread (#5733)
 #include <stdio.h>
 #include <stdlib.h>
-#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 namespace {
 int framesLeft = -1;
 bool quitSent;
-}
+} // namespace
 
-bool PortWindowInitialise()
-{
-    const char *frames = getenv("GTASA_HEADLESS_FRAMES");
-    if (frames && *frames)
-        framesLeft = atoi(frames);
-    return true;
+bool PortWindowInitialise() {
+  const char *frames = getenv("GTASA_HEADLESS_FRAMES");
+  if (frames && *frames)
+    framesLeft = atoi(frames);
+  return true;
 }
 
 void PortWindowShutdown() {}
 
-int PortWindowGetVideoModes(PortVideoMode *modes, int maxModes)
-{
-    static const PortVideoMode list[] = {{640, 480, 32, true, 60}, {800, 600, 32, true, 60}};
-    int count = 0;
-    for (; count < (int)(sizeof(list) / sizeof(list[0])) && count < maxModes; count++)
-        modes[count] = list[count];
-    return count;
+int PortWindowGetVideoModes(PortVideoMode *modes, int maxModes) {
+  static const PortVideoMode list[] = {{640, 480, 32, true, 60},
+                                       {800, 600, 32, true, 60}};
+  int count = 0;
+  for (; count < (int)(sizeof(list) / sizeof(list[0])) && count < maxModes;
+       count++)
+    modes[count] = list[count];
+  return count;
 }
 
 // no display: the 800x600 mode is the "desktop"
-bool PortWindowGetDesktopSize(int *width, int *height)
-{
-    *width = 800;
-    *height = 600;
-    return true;
+bool PortWindowGetDesktopSize(int *width, int *height) {
+  *width = 800;
+  *height = 600;
+  return true;
 }
 
-void *PortWindowCreate(const char *, int, int, bool)
-{
-    static int window;
-    return &window;
+void *PortWindowCreate(const char *, int, int, bool) {
+  static int window;
+  return &window;
 }
 
 void PortWindowSetVideoMode(const PortVideoMode &) {}
@@ -54,25 +53,23 @@ void PortWindowShow() {}
 void PortWindowDestroy() {}
 void PortWindowSetTitle(const char *) {}
 
-bool PortWindowPollEvent(PortEvent *event)
-{
-    if (framesLeft == 0 && !quitSent) {
-        quitSent = true;
-        event->type = PORT_EVENT_QUIT;
-        return true;
-    }
-    return false;
+bool PortWindowPollEvent(PortEvent *event) {
+  if (framesLeft == 0 && !quitSent) {
+    quitSent = true;
+    event->type = PORT_EVENT_QUIT;
+    return true;
+  }
+  return false;
 }
 
 void PortWindowKeepAlive(const char *) {}
 void PortWindowWarpMouse(int, int) {}
 void PortWindowShowCursor(bool) {}
 
-void PortWindowGetMouseState(PortMouseState *state)
-{
-    state->dx = state->dy = state->wheel = 0;
-    for (int i = 0; i < 8; i++)
-        state->buttons[i] = 0;
+void PortWindowGetMouseState(PortMouseState *state) {
+  state->dx = state->dy = state->wheel = 0;
+  for (int i = 0; i < 8; i++)
+    state->buttons[i] = 0;
 }
 
 bool PortWindowIsShiftDown(bool) { return false; }
@@ -90,31 +87,32 @@ bool PortPadsBackHeld() { return false; }
 int PortPadFamily(int) { return PORT_PAD_FAMILY_NONE; }
 int PortPadButtonOf(int, int) { return PORT_PAD_BUTTON_NONE; }
 
-void PortWindowSwap(bool)
-{
-    if (framesLeft > 0) {
-        framesLeft--;
-        if (framesLeft % 100 == 0)
-            PortLogInfo("headless: %d frames to go\n", framesLeft);
-    }
+void PortWindowSwap(bool) {
+  if (framesLeft > 0) {
+    framesLeft--;
+    if (framesLeft % 100 == 0)
+      PortLogInfo("headless: %d frames to go\n", framesLeft);
+  }
 }
 
-void PortWindowMessageBox(bool error, const char *title, const char *text)
-{
-    PortLogInfo("%s: %s: %s\n", error ? "error" : "warning", title ? title : "", text ? text : "");
+void PortWindowMessageBox(bool error, const char *title, const char *text) {
+  PortLogInfo("%s: %s: %s\n", error ? "error" : "warning", title ? title : "",
+              text ? text : "");
 }
 
-int PortWindowAsk(const char *title, const char *text, const char *const *, int)
-{
-    PortLogInfo("%s: %s\n", title ? title : "", text ? text : "");
-    return -1;
+int PortWindowAsk(const char *title, const char *text, const char *const *,
+                  int) {
+  PortLogInfo("%s: %s\n", title ? title : "", text ? text : "");
+  return -1;
 }
 
 bool PortWindowIsHeadless() { return true; }
 int PortWindowRefreshRate() { return 0; }
 void PortWindowSetDisplay(int) {}
 int PortWindowGetNumDisplays() { return 1; }
-void PortWindowGetDisplayName(int, char *name, unsigned size) { snprintf(name, size, "Headless"); }
+void PortWindowGetDisplayName(int, char *name, unsigned size) {
+  snprintf(name, size, "Headless");
+}
 void PortWindowUseVulkan(bool) {}
 void PortWindowUseMetal(bool) {}
 void *PortWindowMetalLayer() { return NULL; }
@@ -124,13 +122,15 @@ bool PortTakeTestSaveMenuRequest() { return false; }
 bool PortWindowSelectionDialog(PortSelectionDialog *) { return true; }
 bool PortWindowStartWindowRequested() { return false; }
 
-// no display, so no GL context: the headless build keeps the null device (stubs/render_null.cpp)
+// no display, so no GL context: the headless build keeps the null device
+// (stubs/render_null.cpp)
 bool PortWindowCreateGLContext() { return false; }
 void PortWindowGLMakeCurrent(bool) {}
-void PortWindowGetDrawableSize(int *width, int *height) { *width = *height = 0; }
+void PortWindowGetDrawableSize(int *width, int *height) {
+  *width = *height = 0;
+}
 void *PortWindowGLGetProcAddress(const char *) { return 0; }
-int PortWindowRenderCheck()
-{
-    PortLogInfo("render check: the headless build has no window or GL context\n");
-    return 1;
+int PortWindowRenderCheck() {
+  PortLogInfo("render check: the headless build has no window or GL context\n");
+  return 1;
 }

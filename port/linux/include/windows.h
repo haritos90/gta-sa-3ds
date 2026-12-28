@@ -1,9 +1,11 @@
-/* The Linux port's stand-in for <windows.h>: the Win32 types the game's shared headers name (members, parameters),
-   and nothing callable but the memory macros. A unit that calls the Win32 API still fails to compile here, on
-   purpose: it's a platform unit, to be replaced by port/linux/platform/ (docs/linux-port.md). Written from the
-   documented Win32 API, for i386 (ILP32: long is 32-bit, as on Windows) and x86-64 (#4659: Linux is LP64, where long is
-   64-bit, so the 32-bit types are spelled with int there, as Win64's LLP64 keeps them, and the _PTR ones are
-   pointer-wide). */
+/* The Linux port's stand-in for <windows.h>: the Win32 types the game's shared
+   headers name (members, parameters), and nothing callable but the memory
+   macros. A unit that calls the Win32 API still fails to compile here, on
+   purpose: it's a platform unit, to be replaced by port/linux/platform/
+   (docs/linux-port.md). Written from the documented Win32 API, for i386 (ILP32:
+   long is 32-bit, as on Windows) and x86-64 (#4659: Linux is LP64, where long
+   is 64-bit, so the 32-bit types are spelled with int there, as Win64's LLP64
+   keeps them, and the _PTR ones are pointer-wide). */
 #ifndef GTASA_LINUX_WINDOWS_H
 #define GTASA_LINUX_WINDOWS_H
 
@@ -84,29 +86,54 @@ typedef HINSTANCE HMODULE;
 #define APIENTRY WINAPI
 #define STDMETHODCALLTYPE __stdcall
 
-typedef struct tagRECT { LONG left, top, right, bottom; } RECT, *LPRECT;
-typedef struct tagPOINT { LONG x, y; } POINT, *LPPOINT;
-typedef struct tagSIZE { LONG cx, cy; } SIZE;
+typedef struct tagRECT {
+  LONG left, top, right, bottom;
+} RECT, *LPRECT;
+typedef struct tagPOINT {
+  LONG x, y;
+} POINT, *LPPOINT;
+typedef struct tagSIZE {
+  LONG cx, cy;
+} SIZE;
 
 typedef union _LARGE_INTEGER {
-    struct { DWORD LowPart; LONG HighPart; } u;
-    struct { DWORD LowPart; LONG HighPart; };
-    LONGLONG QuadPart;
+  struct {
+    DWORD LowPart;
+    LONG HighPart;
+  } u;
+  struct {
+    DWORD LowPart;
+    LONG HighPart;
+  };
+  LONGLONG QuadPart;
 } LARGE_INTEGER;
 typedef union _ULARGE_INTEGER {
-    struct { DWORD LowPart; DWORD HighPart; } u;
-    struct { DWORD LowPart; DWORD HighPart; };
-    ULONGLONG QuadPart;
+  struct {
+    DWORD LowPart;
+    DWORD HighPart;
+  } u;
+  struct {
+    DWORD LowPart;
+    DWORD HighPart;
+  };
+  ULONGLONG QuadPart;
 } ULARGE_INTEGER;
 
 typedef struct _SYSTEMTIME {
-    WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds;
+  WORD wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond, wMilliseconds;
 } SYSTEMTIME, *LPSYSTEMTIME;
-typedef struct _FILETIME { DWORD dwLowDateTime, dwHighDateTime; } FILETIME;
+typedef struct _FILETIME {
+  DWORD dwLowDateTime, dwHighDateTime;
+} FILETIME;
 
-/* the game keeps these as members; the port's platform layer gives them their meaning (a pthread mutex) */
-typedef struct _RTL_CRITICAL_SECTION { void *DebugInfo; LONG LockCount, RecursionCount; HANDLE OwningThread,
-    LockSemaphore; ULONG_PTR SpinCount; } CRITICAL_SECTION, *LPCRITICAL_SECTION;
+/* the game keeps these as members; the port's platform layer gives them their
+ * meaning (a pthread mutex) */
+typedef struct _RTL_CRITICAL_SECTION {
+  void *DebugInfo;
+  LONG LockCount, RecursionCount;
+  HANDLE OwningThread, LockSemaphore;
+  ULONG_PTR SpinCount;
+} CRITICAL_SECTION, *LPCRITICAL_SECTION;
 
 #include "guiddef.h"
 #include "objbase.h"
@@ -117,12 +144,15 @@ typedef struct _RTL_CRITICAL_SECTION { void *DebugInfo; LONG LockCount, Recursio
 #define FillMemory(d, n, v) memset((d), (v), (n))
 #define ZeroMemory(d, n) memset((d), 0, (n))
 
-/* The Win32 subset: the few kernel calls the game's generic units make (timers, the clock, plain files, threads,
-   semaphores, critical sections, lstr*), implemented on POSIX by port/linux/platform/win32.cpp. Anything else
-   (windows, messages, the registry, DirectX, overlapped I/O) is left undeclared, so a unit calling it fails here and
-   is a platform unit, replaced as a whole (docs/linux-port.md). Paths given to CreateFileA and DeleteFileA are the
-   game's (backslashes, any case) and are resolved against the data folder as the Windows file system would. */
-#define INVALID_HANDLE_VALUE ((HANDLE)(LONG_PTR)-1)
+/* The Win32 subset: the few kernel calls the game's generic units make (timers,
+   the clock, plain files, threads, semaphores, critical sections, lstr*),
+   implemented on POSIX by port/linux/platform/win32.cpp. Anything else
+   (windows, messages, the registry, DirectX, overlapped I/O) is left
+   undeclared, so a unit calling it fails here and is a platform unit, replaced
+   as a whole (docs/linux-port.md). Paths given to CreateFileA and DeleteFileA
+   are the game's (backslashes, any case) and are resolved against the data
+   folder as the Windows file system would. */
+#define INVALID_HANDLE_VALUE ((HANDLE)(LONG_PTR) - 1)
 #define INVALID_FILE_SIZE ((DWORD)0xFFFFFFFF)
 #define INFINITE 0xFFFFFFFF
 #define WAIT_OBJECT_0 0
@@ -144,7 +174,8 @@ typedef struct _RTL_CRITICAL_SECTION { void *DebugInfo; LONG LockCount, Recursio
 #define THREAD_PRIORITY_ABOVE_NORMAL 1
 #define THREAD_PRIORITY_HIGHEST 2
 #define THREAD_PRIORITY_BELOW_NORMAL (-1)
-/* winnt.h's language codes: CMenuManager::OS_Language holds one (Frontend.cpp's constructor sets LANG_ENGLISH) */
+/* winnt.h's language codes: CMenuManager::OS_Language holds one (Frontend.cpp's
+ * constructor sets LANG_ENGLISH) */
 #define LANG_ENGLISH 0x09
 #define LANG_FRENCH 0x0c
 #define LANG_GERMAN 0x07
@@ -152,16 +183,17 @@ typedef struct _RTL_CRITICAL_SECTION { void *DebugInfo; LONG LockCount, Recursio
 #define LANG_SPANISH 0x0a
 #define SUBLANG_ENGLISH_AUS 0x03
 
-/* the folder search and attributes the user track scan makes (AEUserRadioTrackManager.cpp's writeSaUtraxDat) */
+/* the folder search and attributes the user track scan makes
+ * (AEUserRadioTrackManager.cpp's writeSaUtraxDat) */
 #define FILE_ATTRIBUTE_DIRECTORY 0x10
-#define INVALID_FILE_ATTRIBUTES ((DWORD)-1)
+#define INVALID_FILE_ATTRIBUTES ((DWORD) - 1)
 typedef struct _WIN32_FIND_DATAA {
-    DWORD dwFileAttributes;
-    FILETIME ftCreationTime, ftLastAccessTime, ftLastWriteTime;
-    DWORD nFileSizeHigh, nFileSizeLow;
-    DWORD dwReserved0, dwReserved1;
-    CHAR cFileName[MAX_PATH];
-    CHAR cAlternateFileName[14];
+  DWORD dwFileAttributes;
+  FILETIME ftCreationTime, ftLastAccessTime, ftLastWriteTime;
+  DWORD nFileSizeHigh, nFileSizeLow;
+  DWORD dwReserved0, dwReserved1;
+  CHAR cFileName[MAX_PATH];
+  CHAR cAlternateFileName[14];
 } WIN32_FIND_DATAA, *LPWIN32_FIND_DATAA;
 
 typedef DWORD(WINAPI *PTHREAD_START_ROUTINE)(LPVOID parameter);
@@ -180,29 +212,36 @@ void WINAPI Sleep(DWORD milliseconds);
 DWORD WINAPI GetLastError(void);
 void WINAPI SetLastError(DWORD error);
 
-HANDLE WINAPI CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES security, DWORD disposition,
+HANDLE WINAPI CreateFileA(LPCSTR name, DWORD access, DWORD share,
+                          LPSECURITY_ATTRIBUTES security, DWORD disposition,
                           DWORD flags, HANDLE templateFile);
-BOOL WINAPI ReadFile(HANDLE file, LPVOID buffer, DWORD size, LPDWORD read, LPOVERLAPPED overlapped);
-BOOL WINAPI WriteFile(HANDLE file, LPCVOID buffer, DWORD size, LPDWORD written, LPOVERLAPPED overlapped);
-DWORD WINAPI SetFilePointer(HANDLE file, LONG distance, LONG *distanceHigh, DWORD method);
+BOOL WINAPI ReadFile(HANDLE file, LPVOID buffer, DWORD size, LPDWORD read,
+                     LPOVERLAPPED overlapped);
+BOOL WINAPI WriteFile(HANDLE file, LPCVOID buffer, DWORD size, LPDWORD written,
+                      LPOVERLAPPED overlapped);
+DWORD WINAPI SetFilePointer(HANDLE file, LONG distance, LONG *distanceHigh,
+                            DWORD method);
 DWORD WINAPI GetFileSize(HANDLE file, LPDWORD sizeHigh);
 BOOL WINAPI DeleteFileA(LPCSTR name);
-/* rename(): the file at the new name replaced at once (MOVEFILE_REPLACE_EXISTING), and with MOVEFILE_WRITE_THROUGH the
-   file's data on the disk first; the paths are resolved as CreateFileA's are */
+/* rename(): the file at the new name replaced at once
+   (MOVEFILE_REPLACE_EXISTING), and with MOVEFILE_WRITE_THROUGH the file's data
+   on the disk first; the paths are resolved as CreateFileA's are */
 BOOL WINAPI MoveFileExA(LPCSTR from, LPCSTR to, DWORD flags);
 BOOL WINAPI CloseHandle(HANDLE object);
-/* a folder's entries in the order NTFS gives them (by name, without case); the pattern's folder is resolved as
-   CreateFileA's paths are */
+/* a folder's entries in the order NTFS gives them (by name, without case); the
+   pattern's folder is resolved as CreateFileA's paths are */
 HANDLE WINAPI FindFirstFileA(LPCSTR pattern, LPWIN32_FIND_DATAA data);
 BOOL WINAPI FindNextFileA(HANDLE find, LPWIN32_FIND_DATAA data);
 BOOL WINAPI FindClose(HANDLE find);
 DWORD WINAPI GetFileAttributesA(LPCSTR name);
 
-HANDLE WINAPI CreateThread(LPSECURITY_ATTRIBUTES security, SIZE_T stack, LPTHREAD_START_ROUTINE start, LPVOID parameter,
+HANDLE WINAPI CreateThread(LPSECURITY_ATTRIBUTES security, SIZE_T stack,
+                           LPTHREAD_START_ROUTINE start, LPVOID parameter,
                            DWORD flags, LPDWORD id);
 DWORD WINAPI ResumeThread(HANDLE thread);
 BOOL WINAPI SetThreadPriority(HANDLE thread, int priority);
-HANDLE WINAPI CreateSemaphoreA(LPSECURITY_ATTRIBUTES security, LONG initial, LONG maximum, LPCSTR name);
+HANDLE WINAPI CreateSemaphoreA(LPSECURITY_ATTRIBUTES security, LONG initial,
+                               LONG maximum, LPCSTR name);
 BOOL WINAPI ReleaseSemaphore(HANDLE semaphore, LONG count, LONG *previous);
 DWORD WINAPI WaitForSingleObject(HANDLE object, DWORD milliseconds);
 void WINAPI InitializeCriticalSection(LPCRITICAL_SECTION section);
@@ -215,18 +254,22 @@ LONG WINAPI InterlockedDecrement(LONG volatile *value);
 DWORD WINAPI SuspendThread(HANDLE thread);
 BOOL WINAPI TerminateThread(HANDLE thread, DWORD exitCode);
 
-/* user32's cursor calls, which the PC menu makes (Frontend_PC.cpp's CentreMousePointer): the port's window layer
-   (platform/window.h) gives them on its window, whose client area is the screen */
+/* user32's cursor calls, which the PC menu makes (Frontend_PC.cpp's
+   CentreMousePointer): the port's window layer (platform/window.h) gives them
+   on its window, whose client area is the screen */
 BOOL WINAPI ClientToScreen(HWND window, LPPOINT point);
 BOOL WINAPI SetCursorPos(int x, int y);
 int WINAPI ShowCursor(BOOL show);
-/* and the window calls osw.cpp's movie player makes (CreateVideoPlayer, videoPlayerShow): the window layer's */
+/* and the window calls osw.cpp's movie player makes (CreateVideoPlayer,
+ * videoPlayerShow): the window layer's */
 BOOL WINAPI UpdateWindow(HWND window);
 BOOL WINAPI GetClientRect(HWND window, LPRECT rect);
 HWND WINAPI SetFocus(HWND window);
 #define CP_ACP 0
-/* the movie's name as the wide string DirectShow's RenderFile takes (platform/win32.cpp: ASCII, as the names are) */
-int WINAPI MultiByteToWideChar(UINT codePage, DWORD flags, LPCSTR multiByte, int multiByteLength, WCHAR *wide,
+/* the movie's name as the wide string DirectShow's RenderFile takes
+ * (platform/win32.cpp: ASCII, as the names are) */
+int WINAPI MultiByteToWideChar(UINT codePage, DWORD flags, LPCSTR multiByte,
+                               int multiByteLength, WCHAR *wide,
                                int wideLength);
 #define WS_CHILD 0x40000000L
 #define WS_CLIPSIBLINGS 0x04000000L
@@ -242,9 +285,14 @@ char *_strdate(char *buffer);
 }
 #if defined(__LP64__)
 /* C++ overloads must remain outside the extern "C" block for GCC. */
-/* the game's own counters that Windows' LONG was spelled long for (AEDataStream's m_cRefs): 64-bit on LP64 */
-static inline long InterlockedIncrement(long volatile *value) { return __sync_add_and_fetch(value, 1); }
-static inline long InterlockedDecrement(long volatile *value) { return __sync_sub_and_fetch(value, 1); }
+/* the game's own counters that Windows' LONG was spelled long for
+ * (AEDataStream's m_cRefs): 64-bit on LP64 */
+static inline long InterlockedIncrement(long volatile *value) {
+  return __sync_add_and_fetch(value, 1);
+}
+static inline long InterlockedDecrement(long volatile *value) {
+  return __sync_sub_and_fetch(value, 1);
+}
 #endif
 #endif
 #define CreateFile CreateFileA

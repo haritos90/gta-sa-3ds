@@ -1,0 +1,15 @@
+# Files clang-format leaves alone (#5854). clang-format 18 and later read this file: one pattern per line, relative to
+# this folder.
+#
+# Written by the tools, which CI compares byte for byte with what they write:
+port/windows/renderer/vk_spirv_table.cpp
+port/windows/renderer/vk_win32.cpp
+port/windows/renderer/render_sets.cpp
+port/windows/renderer/render_set_names.h
+port/windows/renderer/rq_backends.h
+src/Game/Control/CheatKeys.h
+src/Game/Core/ModelIds.h
+src/Game/SaveLoad/SaveLayout.cpp
+# Third-party code, kept as its authors wrote it:
+thirdparty/**
+port/linux/thirdparty/**

@@ -1,13 +1,12 @@
 #pragma once
 
-#include <rwcore.h>
 #include <rpworld.h>
+#include <rwcore.h>
 
 typedef struct rpLightGlobals rpLightGlobals;
 
-struct rpLightGlobals
-{
-    RwFreeList *lightFreeList;
+struct rpLightGlobals {
+  RwFreeList *lightFreeList;
 };
 
 /* the module functions (defined in balight.c) */

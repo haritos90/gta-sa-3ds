@@ -1,8 +1,9 @@
 #pragma once
 
-#include <rwcore.h>
 #include <rpworld.h>
+#include <rwcore.h>
 
-/* functions (defined in basector.c) that other files use, not in the SDK's headers */
+/* functions (defined in basector.c) that other files use, not in the SDK's
+ * headers */
 void *_rpSectorOpen(void *instance, RwInt32 offset, RwInt32 size);
 void *_rpSectorClose(void *instance, RwInt32 offset, RwInt32 size);

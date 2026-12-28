@@ -2,9 +2,8 @@
 
 class CClumpModelInfo;
 
-class CCollisionPlugin
-{
+class CCollisionPlugin {
 public:
-    static bool PluginAttach();
-    static void SetModelInfo(CClumpModelInfo *pModelInfo);
+  static bool PluginAttach();
+  static void SetModelInfo(CClumpModelInfo *pModelInfo);
 };

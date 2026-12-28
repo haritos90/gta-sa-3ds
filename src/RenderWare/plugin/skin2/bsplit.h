@@ -3,10 +3,12 @@
 
 #include "skin.h"
 
-/* _rpSkinGetMeshBoneRemapIndices, _rpSkinGetMeshBoneRLECount, _rpSkinGetMeshBoneRLE, _rpSkinSplitDataCreate and
-   _rpSkinSplitDataDestroy are declared in rpskin.h */
+/* _rpSkinGetMeshBoneRemapIndices, _rpSkinGetMeshBoneRLECount,
+   _rpSkinGetMeshBoneRLE, _rpSkinSplitDataCreate and _rpSkinSplitDataDestroy are
+   declared in rpskin.h */
 
-extern RwStream *_rpSkinSplitDataStreamWrite(RwStream *stream, const RpSkin *skin);
+extern RwStream *_rpSkinSplitDataStreamWrite(RwStream *stream,
+                                             const RpSkin *skin);
 
 extern RwStream *_rpSkinSplitDataStreamRead(RwStream *stream, RpSkin *skin);
 

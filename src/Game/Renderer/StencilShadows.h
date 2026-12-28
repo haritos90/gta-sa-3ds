@@ -1,5 +1,6 @@
-// PC only: StencilShadows.cpp's functions that other units call. libGTASA has no stencil shadows; these are their
-// home, with StencilShadows.cpp's signatures.
+// PC only: StencilShadows.cpp's functions that other units call. libGTASA has
+// no stencil shadows; these are their home, with StencilShadows.cpp's
+// signatures.
 #pragma once
 
 class CVector;

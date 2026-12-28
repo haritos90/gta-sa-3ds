@@ -1,13 +1,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "fxManager.h"
 #include "fx.h"
 #include "fxEmitter.h"
+#include "fxManager.h"
 // Particle quad batch pass lifecycle hooks defined in fxEmitter.cpp.
 extern void FxQuadBatchBegin();
 extern void FxQuadBatchEnd();
-// for MIN_HORIZONTAL_ACCEL: the original's file works it out at startup (84b630)
+// for MIN_HORIZONTAL_ACCEL: the original's file works it out at startup
+// (84b630)
 #include "../Core/Camera.h"
 #include "../Core/KeyGen.h"
 #include "../Maths/Maths.h"
@@ -16,524 +17,504 @@ extern void FxQuadBatchEnd();
 #ifdef PLATFORM_3DS
 #include "../Core/Game.h"
 #include "../Core/player.h"
-#include "update_stage_3ds.h"
 #include "fx_fill_3ds.h"
+#include "update_stage_3ds.h"
 #ifdef GTASA_3DS_COUNTERS
 #include "particle_crop_3ds.h"
 #endif
 #else
 #define PORT_UPDATE_PART_COUNT(count)
-#define PORT_UPDATE_ADD(count, amount) do {} while (0)
+#define PORT_UPDATE_ADD(count, amount)                                         \
+  do {                                                                         \
+  } while (0)
 #endif
 
-// The numbers left bare in this file (#4452), Android's literals too: a triangle's 180 degrees, the brightness' 0.6f
-// and 0.4f over the day and night balance, and the debug text's 128 bytes
+// The numbers left bare in this file (#4452), Android's literals too: a
+// triangle's 180 degrees, the brightness' 0.6f and 0.4f over the day and night
+// balance, and the debug text's 128 bytes
 
 FxManager_c g_fxMan;
 
-FxManager_c::FxManager_c()
-{
-    m_emitterParticles = NULL;
-    m_activeEmitterHead = NULL;
-    m_activeEmitterTail = NULL;
-    m_activeIterNext = NULL;
+FxManager_c::FxManager_c() {
+  m_emitterParticles = NULL;
+  m_activeEmitterHead = NULL;
+  m_activeEmitterTail = NULL;
+  m_activeIterNext = NULL;
 }
 
-FxManager_c::~FxManager_c()
-{
-}
+FxManager_c::~FxManager_c() {}
 
 // Track non-empty emitter blueprints so Update and Render skip idle blueprints.
-void FxManager_c::RegisterActiveEmitter(FxEmitterBP_c *emitter)
-{
-    if (!emitter || emitter->m_inActiveList)
-        return;
+void FxManager_c::RegisterActiveEmitter(FxEmitterBP_c *emitter) {
+  if (!emitter || emitter->m_inActiveList)
+    return;
 
-    emitter->m_activePrev = NULL;
-    emitter->m_activeNext = m_activeEmitterHead;
-    if (m_activeEmitterHead)
-        m_activeEmitterHead->m_activePrev = emitter;
-    else
-        m_activeEmitterTail = emitter;
-    m_activeEmitterHead = emitter;
-    emitter->m_inActiveList = true;
+  emitter->m_activePrev = NULL;
+  emitter->m_activeNext = m_activeEmitterHead;
+  if (m_activeEmitterHead)
+    m_activeEmitterHead->m_activePrev = emitter;
+  else
+    m_activeEmitterTail = emitter;
+  m_activeEmitterHead = emitter;
+  emitter->m_inActiveList = true;
 }
 
-void FxManager_c::UnregisterActiveEmitter(FxEmitterBP_c *emitter)
-{
-    if (!emitter || !emitter->m_inActiveList)
-        return;
+void FxManager_c::UnregisterActiveEmitter(FxEmitterBP_c *emitter) {
+  if (!emitter || !emitter->m_inActiveList)
+    return;
 
-    if (m_activeIterNext == emitter)
-        m_activeIterNext = emitter->m_activeNext;
+  if (m_activeIterNext == emitter)
+    m_activeIterNext = emitter->m_activeNext;
 
-    if (emitter->m_activePrev)
-        emitter->m_activePrev->m_activeNext = emitter->m_activeNext;
-    else
-        m_activeEmitterHead = emitter->m_activeNext;
+  if (emitter->m_activePrev)
+    emitter->m_activePrev->m_activeNext = emitter->m_activeNext;
+  else
+    m_activeEmitterHead = emitter->m_activeNext;
 
-    if (emitter->m_activeNext)
-        emitter->m_activeNext->m_activePrev = emitter->m_activePrev;
-    else
-        m_activeEmitterTail = emitter->m_activePrev;
+  if (emitter->m_activeNext)
+    emitter->m_activeNext->m_activePrev = emitter->m_activePrev;
+  else
+    m_activeEmitterTail = emitter->m_activePrev;
 
+  emitter->m_activePrev = NULL;
+  emitter->m_activeNext = NULL;
+  emitter->m_inActiveList = false;
+}
+
+void FxManager_c::ClearActiveEmitters() {
+  FxEmitterBP_c *emitter = m_activeEmitterHead;
+  while (emitter) {
+    FxEmitterBP_c *next = emitter->m_activeNext;
     emitter->m_activePrev = NULL;
     emitter->m_activeNext = NULL;
     emitter->m_inActiveList = false;
+    emitter = next;
+  }
+  m_activeEmitterHead = NULL;
+  m_activeEmitterTail = NULL;
+  m_activeIterNext = NULL;
 }
 
-void FxManager_c::ClearActiveEmitters()
-{
-    FxEmitterBP_c *emitter = m_activeEmitterHead;
-    while (emitter)
-    {
-        FxEmitterBP_c *next = emitter->m_activeNext;
-        emitter->m_activePrev = NULL;
-        emitter->m_activeNext = NULL;
-        emitter->m_inActiveList = false;
-        emitter = next;
-    }
-    m_activeEmitterHead = NULL;
-    m_activeEmitterTail = NULL;
-    m_activeIterNext = NULL;
+bool8 FxManager_c::Init() {
+  ClearActiveEmitters();
+  m_fxMemPool.Init();
+
+  m_currTempMatrix = 0;
+
+  for (int32 i = 0; i < FX_NUM_TEMP_MATRICES; i++)
+    m_pFxMatrices[i] = RwMatrixCreate();
+
+  m_emitterParticles = new FxEmitterPrt_c[FX_NUM_EMITTER_PARTICLES];
+
+  for (int32 i = 0; i < FX_NUM_EMITTER_PARTICLES; i++)
+    m_emitterParticleList.AddItem(&m_emitterParticles[i]);
+
+  return true;
 }
 
-bool8 FxManager_c::Init()
-{
-    ClearActiveEmitters();
-    m_fxMemPool.Init();
+void FxManager_c::Exit() {
+  DestroyAllFxSystems();
+  ClearActiveEmitters();
 
-    m_currTempMatrix = 0;
+  m_fxSystemBPList.RemoveAll();
 
-    for (int32 i = 0; i < FX_NUM_TEMP_MATRICES; i++)
-        m_pFxMatrices[i] = RwMatrixCreate();
+  m_emitterParticles = NULL;
+  m_emitterParticleList.RemoveAll();
 
-    m_emitterParticles = new FxEmitterPrt_c[FX_NUM_EMITTER_PARTICLES];
+  CTxdStore::RemoveTxdSlot(m_txdIndex);
 
-    for (int32 i = 0; i < FX_NUM_EMITTER_PARTICLES; i++)
-        m_emitterParticleList.AddItem(&m_emitterParticles[i]);
+  for (int32 i = 0; i < FX_NUM_TEMP_MATRICES; i++)
+    RwMatrixDestroy(m_pFxMatrices[i]);
 
-    return true;
+  m_fxMemPool.Exit();
 }
 
-void FxManager_c::Exit()
-{
-    DestroyAllFxSystems();
-    ClearActiveEmitters();
+FxFrustumInfo_c *FxManager_c::GetFrustumInfo() { return &m_frustumInfo; }
 
-    m_fxSystemBPList.RemoveAll();
-
-    m_emitterParticles = NULL;
-    m_emitterParticleList.RemoveAll();
-
-    CTxdStore::RemoveTxdSlot(m_txdIndex);
-
-    for (int32 i = 0; i < FX_NUM_TEMP_MATRICES; i++)
-        RwMatrixDestroy(m_pFxMatrices[i]);
-
-    m_fxMemPool.Exit();
-}
-
-FxFrustumInfo_c *FxManager_c::GetFrustumInfo()
-{
-    return &m_frustumInfo;
-}
-
-// libGTASA's rows put each of CalcFrustumInfo's angle conversions at one column, a macro's (real names unknown). The
-// macros' outer brackets decide how cl schedules the centre's copy at the end: without them it stores c.z as soon as
-// RwV3dAdd adds it, where the original keeps it on the x87 stack
+// libGTASA's rows put each of CalcFrustumInfo's angle conversions at one
+// column, a macro's (real names unknown). The macros' outer brackets decide how
+// cl schedules the centre's copy at the end: without them it stores c.z as soon
+// as RwV3dAdd adds it, where the original keeps it on the x87 stack
 #define FX_RAD2DEG(x) ((x) * (180.0f / 3.14159f))
 #define FX_DEG2RAD(x) ((x) * (3.14159f / 180.0f))
 
-void FxManager_c::CalcFrustumInfo(RwCamera *camPtr)
-{
-    RwMatrix *camMatPtr = RwFrameGetMatrix(RwCameraGetFrame(camPtr));
+void FxManager_c::CalcFrustumInfo(RwCamera *camPtr) {
+  RwMatrix *camMatPtr = RwFrameGetMatrix(RwCameraGetFrame(camPtr));
 
-    const RwV2d *pVw = &camPtr->viewWindow;
-    float farPlane = camPtr->farPlane;
+  const RwV2d *pVw = &camPtr->viewWindow;
+  float farPlane = camPtr->farPlane;
 
-    float dy = CMaths::Sqrt(pVw->x * pVw->x + pVw->y * pVw->y);
-    float dw = farPlane * CMaths::Sqrt(dy * dy + 1.0f);
+  float dy = CMaths::Sqrt(pVw->x * pVw->x + pVw->y * pVw->y);
+  float dw = farPlane * CMaths::Sqrt(dy * dy + 1.0f);
 
-    float beta = CMaths::ATan2(dy, 1.0f);
-    beta = FX_RAD2DEG(beta);
-    float alpha = 180.0f - 2.0f * beta;
+  float beta = CMaths::ATan2(dy, 1.0f);
+  beta = FX_RAD2DEG(beta);
+  float alpha = 180.0f - 2.0f * beta;
 
-    float sa = CMaths::Sin(FX_DEG2RAD(alpha));
-    float sb = CMaths::Sin(FX_DEG2RAD(beta));
+  float sa = CMaths::Sin(FX_DEG2RAD(alpha));
+  float sb = CMaths::Sin(FX_DEG2RAD(beta));
 
-    float x = dw / sa * sb;
+  float x = dw / sa * sb;
 
-    RwV3d c;
-    RwV3dScale(&c, &camMatPtr->at, x);
+  RwV3d c;
+  RwV3dScale(&c, &camMatPtr->at, x);
 
-    RwV3dAdd(&c, &c, &camMatPtr->pos);
+  RwV3dAdd(&c, &c, &camMatPtr->pos);
 
-    m_frustumInfo.m_boundingSphere.m_center = c;
-    m_frustumInfo.m_boundingSphere.m_radius = x;
+  m_frustumInfo.m_boundingSphere.m_center = c;
+  m_frustumInfo.m_boundingSphere.m_radius = x;
 
-    for (int32 i = 0; i < FX_NUM_FRUSTUM_PLANES; i++)
-    {
-        m_frustumInfo.m_planes[i].m_normal = camPtr->frustumPlanes[i + 2].plane.normal;
-        m_frustumInfo.m_planes[i].m_dist = camPtr->frustumPlanes[i + 2].plane.distance;
-    }
+  for (int32 i = 0; i < FX_NUM_FRUSTUM_PLANES; i++) {
+    m_frustumInfo.m_planes[i].m_normal =
+        camPtr->frustumPlanes[i + 2].plane.normal;
+    m_frustumInfo.m_planes[i].m_dist =
+        camPtr->frustumPlanes[i + 2].plane.distance;
+  }
 }
 
-void FxManager_c::Update(RwCamera *camPtr, float deltaTime)
-{
-    CalcFrustumInfo(camPtr);
+void FxManager_c::Update(RwCamera *camPtr, float deltaTime) {
+  CalcFrustumInfo(camPtr);
 
-    for (FxEmitterBP_c *emitter = m_activeEmitterHead; emitter; emitter = m_activeIterNext)
-    {
-        m_activeIterNext = emitter->m_activeNext;
-        emitter->Update(deltaTime);
-    }
-    m_activeIterNext = NULL;
+  for (FxEmitterBP_c *emitter = m_activeEmitterHead; emitter;
+       emitter = m_activeIterNext) {
+    m_activeIterNext = emitter->m_activeNext;
+    emitter->Update(deltaTime);
+  }
+  m_activeIterNext = NULL;
 
 #if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
-    unsigned systems = 0;
+  unsigned systems = 0;
 #endif
-    FxSystem_c *fxSysPtr = (FxSystem_c *)m_fxSystemList.GetHead();
-    while (fxSysPtr)
-    {
-        FxSystem_c *nextPtr = (FxSystem_c *)m_fxSystemList.GetNext(fxSysPtr);
+  FxSystem_c *fxSysPtr = (FxSystem_c *)m_fxSystemList.GetHead();
+  while (fxSysPtr) {
+    FxSystem_c *nextPtr = (FxSystem_c *)m_fxSystemList.GetNext(fxSysPtr);
 #if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
-        systems++;
+    systems++;
 #endif
 
-        if (fxSysPtr->Update(camPtr, deltaTime))
-            DestroyFxSystem(fxSysPtr);
+    if (fxSysPtr->Update(camPtr, deltaTime))
+      DestroyFxSystem(fxSysPtr);
 
-        fxSysPtr = nextPtr;
-    }
+    fxSysPtr = nextPtr;
+  }
 #if defined(GTASA_3DS_COUNTERS) && defined(GTASA_3DS_UPDATE_STAGES)
-    if (systems)
-        PORT_UPDATE_ADD(PORT_UPDATE_COUNT_FX_SYSTEMS, systems);
+  if (systems)
+    PORT_UPDATE_ADD(PORT_UPDATE_COUNT_FX_SYSTEMS, systems);
 #endif
 }
 
-void FxManager_c::Render(RwCamera *camPtr, bool8 doHeatHaze)
-{
+void FxManager_c::Render(RwCamera *camPtr, bool8 doHeatHaze) {
 #ifdef PLATFORM_3DS
-    // Reset particle fill tracking on the main pass and heat-haze bounds on the mask pass.
-    if (!doHeatHaze)
-    {
-        const CVector player = FindPlayerCoors();
-        PortFxFlameSetContext(CGame::currArea != AREA_MAIN_MAP, player.x, player.y, player.z);
-        PortFxFillBeginFrame();
+  // Reset particle fill tracking on the main pass and heat-haze bounds on the
+  // mask pass.
+  if (!doHeatHaze) {
+    const CVector player = FindPlayerCoors();
+    PortFxFlameSetContext(CGame::currArea != AREA_MAIN_MAP, player.x, player.y,
+                          player.z);
+    PortFxFillBeginFrame();
 #ifdef GTASA_3DS_COUNTERS
-        PortParticleCropStatsBeginFrame();
+    PortParticleCropStatsBeginFrame();
 #endif
-    }
-    else
-        PortFxHeatHazeBegin();
+  } else
+    PortFxHeatHazeBegin();
 #endif
-    m_foundHeatHazeInfo = false;
+  m_foundHeatHazeInfo = false;
 
-    if (!m_activeEmitterHead)
-    {
-        RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
-        RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
-        RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
-        return;
-    }
-
-    float brightness = 1.0f;
-
-    brightness = 1.0f - cbrGetDayNightBalanceParam();
-    brightness = brightness * 0.6f + 0.4f;
-
-    RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
-    RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
-
+  if (!m_activeEmitterHead) {
     RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
-
-    FxQuadBatchBegin();
-
-    for (FxEmitterBP_c *emitter = m_activeEmitterHead; emitter; emitter = m_activeIterNext)
-    {
-        m_activeIterNext = emitter->m_activeNext;
-        emitter->Render(camPtr, 0, brightness, doHeatHaze);
-    }
-    m_activeIterNext = NULL;
-
-    FxQuadBatchEnd();
-
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+    return;
+  }
+
+  float brightness = 1.0f;
+
+  brightness = 1.0f - cbrGetDayNightBalanceParam();
+  brightness = brightness * 0.6f + 0.4f;
+
+  RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+  RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
+
+  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+
+  FxQuadBatchBegin();
+
+  for (FxEmitterBP_c *emitter = m_activeEmitterHead; emitter;
+       emitter = m_activeIterNext) {
+    m_activeIterNext = emitter->m_activeNext;
+    emitter->Render(camPtr, 0, brightness, doHeatHaze);
+  }
+  m_activeIterNext = NULL;
+
+  FxQuadBatchEnd();
+
+  RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
+  RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
 }
 
-void FxManager_c::UnloadFxProject()
-{
-    DestroyAllFxSystems();
-    ClearActiveEmitters();
+void FxManager_c::UnloadFxProject() {
+  DestroyAllFxSystems();
+  ClearActiveEmitters();
 
-    m_fxSystemBPList.RemoveAll();
+  m_fxSystemBPList.RemoveAll();
 
-    m_fxMemPool.Reset();
+  m_fxMemPool.Reset();
 
-    m_emitterParticleList.RemoveAll();
+  m_emitterParticleList.RemoveAll();
 
-    m_emitterParticles = new FxEmitterPrt_c[FX_NUM_EMITTER_PARTICLES];
+  m_emitterParticles = new FxEmitterPrt_c[FX_NUM_EMITTER_PARTICLES];
 
-    for (int32 i = 0; i < FX_NUM_EMITTER_PARTICLES; i++)
-        m_emitterParticleList.AddItem(&m_emitterParticles[i]);
+  for (int32 i = 0; i < FX_NUM_EMITTER_PARTICLES; i++)
+    m_emitterParticleList.AddItem(&m_emitterParticles[i]);
 }
 
-FxSystem_c *FxManager_c::CreateFxSystem(char *bpName, RwMatrix *offsetMat, RwMatrix *parentMat, bool8 forceCreation)
-{
-    return CreateFxSystem(FindFxSystemBP(bpName), offsetMat, parentMat, forceCreation);
+FxSystem_c *FxManager_c::CreateFxSystem(char *bpName, RwMatrix *offsetMat,
+                                        RwMatrix *parentMat,
+                                        bool8 forceCreation) {
+  return CreateFxSystem(FindFxSystemBP(bpName), offsetMat, parentMat,
+                        forceCreation);
 }
 
-FxSystem_c *FxManager_c::CreateFxSystem(char *bpName, RwV3d *offsetPos, RwMatrix *parentMat, bool8 forceCreation)
-{
-    return CreateFxSystem(FindFxSystemBP(bpName), offsetPos, parentMat, forceCreation);
+FxSystem_c *FxManager_c::CreateFxSystem(char *bpName, RwV3d *offsetPos,
+                                        RwMatrix *parentMat,
+                                        bool8 forceCreation) {
+  return CreateFxSystem(FindFxSystemBP(bpName), offsetPos, parentMat,
+                        forceCreation);
 }
 
-bool8 FxManager_c::ShouldCreate(FxSystemBP_c *fxSysBPPtr, RwMatrix *offsetMat, RwMatrix *parentMat, bool8 forceCreation)
-{
-    if (forceCreation)
-        return true;
-
-    if (fxSysBPPtr->m_boundingSphere)
-    {
-        RwMatrix *pCompositeMat = g_fxMan.FxRwMatrixCreate();
-
-        if (parentMat == NULL)
-            *pCompositeMat = *offsetMat;
-        else
-            RwMatrixMultiply(pCompositeMat, offsetMat, parentMat);
-
-        FxSphere_c sphere;
-        RwV3dTransformPoints(&sphere.m_center, &fxSysBPPtr->m_boundingSphere->m_center, 1, pCompositeMat);
-        sphere.m_radius = fxSysBPPtr->m_boundingSphere->m_radius;
-
-        g_fxMan.FxRwMatrixDestroy(pCompositeMat);
-
-        if (!GetFrustumInfo()->IsCollision(&sphere))
-            return false;
-    }
-
+bool8 FxManager_c::ShouldCreate(FxSystemBP_c *fxSysBPPtr, RwMatrix *offsetMat,
+                                RwMatrix *parentMat, bool8 forceCreation) {
+  if (forceCreation)
     return true;
+
+  if (fxSysBPPtr->m_boundingSphere) {
+    RwMatrix *pCompositeMat = g_fxMan.FxRwMatrixCreate();
+
+    if (parentMat == NULL)
+      *pCompositeMat = *offsetMat;
+    else
+      RwMatrixMultiply(pCompositeMat, offsetMat, parentMat);
+
+    FxSphere_c sphere;
+    RwV3dTransformPoints(&sphere.m_center,
+                         &fxSysBPPtr->m_boundingSphere->m_center, 1,
+                         pCompositeMat);
+    sphere.m_radius = fxSysBPPtr->m_boundingSphere->m_radius;
+
+    g_fxMan.FxRwMatrixDestroy(pCompositeMat);
+
+    if (!GetFrustumInfo()->IsCollision(&sphere))
+      return false;
+  }
+
+  return true;
 }
 
-FxSystem_c *FxManager_c::CreateFxSystem(FxSystemBP_c *fxSysBPPtr, RwMatrix *offsetMat, RwMatrix *parentMat,
-                                        bool8 forceCreation)
-{
-    if (fxSysBPPtr == NULL)
-        return NULL;
+FxSystem_c *FxManager_c::CreateFxSystem(FxSystemBP_c *fxSysBPPtr,
+                                        RwMatrix *offsetMat,
+                                        RwMatrix *parentMat,
+                                        bool8 forceCreation) {
+  if (fxSysBPPtr == NULL)
+    return NULL;
 
-    if (!ShouldCreate(fxSysBPPtr, offsetMat, parentMat, forceCreation))
-        return NULL;
+  if (!ShouldCreate(fxSysBPPtr, offsetMat, parentMat, forceCreation))
+    return NULL;
 
-    FxSystem_c *fxSysPtr = new FxSystem_c;
-    fxSysPtr->Init(fxSysBPPtr, offsetMat, parentMat);
+  FxSystem_c *fxSysPtr = new FxSystem_c;
+  fxSysPtr->Init(fxSysBPPtr, offsetMat, parentMat);
 
-    m_fxSystemList.AddItem(fxSysPtr);
+  m_fxSystemList.AddItem(fxSysPtr);
 
-    if (g_fx.GetFxQuality() == FX_QUALITY_LOW)
-        fxSysPtr->SetRateMult(FX_LOW_QUALITY_RATE);
-    else if (g_fx.GetFxQuality() == FX_QUALITY_MEDIUM)
-        fxSysPtr->SetRateMult(FX_MEDIUM_QUALITY_RATE);
-    else if (g_fx.GetFxQuality() >= FX_QUALITY_HIGH)
-        fxSysPtr->SetRateMult(1.0f);
+  if (g_fx.GetFxQuality() == FX_QUALITY_LOW)
+    fxSysPtr->SetRateMult(FX_LOW_QUALITY_RATE);
+  else if (g_fx.GetFxQuality() == FX_QUALITY_MEDIUM)
+    fxSysPtr->SetRateMult(FX_MEDIUM_QUALITY_RATE);
+  else if (g_fx.GetFxQuality() >= FX_QUALITY_HIGH)
+    fxSysPtr->SetRateMult(1.0f);
 
-    return fxSysPtr;
+  return fxSysPtr;
 }
 
-FxSystem_c *FxManager_c::CreateFxSystem(FxSystemBP_c *fxSysBPPtr, RwV3d *offsetPos, RwMatrix *parentMat,
-                                        bool8 forceCreation)
-{
-    if (fxSysBPPtr == NULL)
-        return NULL;
+FxSystem_c *FxManager_c::CreateFxSystem(FxSystemBP_c *fxSysBPPtr,
+                                        RwV3d *offsetPos, RwMatrix *parentMat,
+                                        bool8 forceCreation) {
+  if (fxSysBPPtr == NULL)
+    return NULL;
 
-    RwMatrix *pFxSysMat = g_fxMan.FxRwMatrixCreate();
+  RwMatrix *pFxSysMat = g_fxMan.FxRwMatrixCreate();
 
-    RwMatrixSetIdentityMacro(pFxSysMat);
-    pFxSysMat->pos.x = offsetPos->x;
-    pFxSysMat->pos.y = offsetPos->y;
-    pFxSysMat->pos.z = offsetPos->z;
-    RwMatrixUpdate(pFxSysMat);
+  RwMatrixSetIdentityMacro(pFxSysMat);
+  pFxSysMat->pos.x = offsetPos->x;
+  pFxSysMat->pos.y = offsetPos->y;
+  pFxSysMat->pos.z = offsetPos->z;
+  RwMatrixUpdate(pFxSysMat);
 
-    if (!ShouldCreate(fxSysBPPtr, pFxSysMat, parentMat, forceCreation))
-    {
-        g_fxMan.FxRwMatrixDestroy(pFxSysMat);
-        return NULL;
-    }
-
-    FxSystem_c *fxSysPtr = new FxSystem_c;
-    fxSysPtr->Init(fxSysBPPtr, pFxSysMat, parentMat);
-
-    m_fxSystemList.AddItem(fxSysPtr);
-
-    if (g_fx.GetFxQuality() == FX_QUALITY_LOW)
-        fxSysPtr->SetRateMult(FX_LOW_QUALITY_RATE);
-    else if (g_fx.GetFxQuality() == FX_QUALITY_MEDIUM)
-        fxSysPtr->SetRateMult(FX_MEDIUM_QUALITY_RATE);
-    else if (g_fx.GetFxQuality() >= FX_QUALITY_HIGH)
-        fxSysPtr->SetRateMult(1.0f);
-
+  if (!ShouldCreate(fxSysBPPtr, pFxSysMat, parentMat, forceCreation)) {
     g_fxMan.FxRwMatrixDestroy(pFxSysMat);
-
-    return fxSysPtr;
-}
-
-void FxManager_c::DestroyFxSystem(FxSystem_c *fxSysPtr)
-{
-    for (int32 i = 0; i < fxSysPtr->m_bpPtr->m_numFxPrimBPs; i++)
-    {
-        FxPrimBP_c *primBP = fxSysPtr->m_bpPtr->m_fxPrimBPPtrs[i];
-        FxEmitterPrt_c *prtPtr = (FxEmitterPrt_c *)primBP->m_particleList.GetHead();
-        while (prtPtr)
-        {
-            FxEmitterPrt_c *nextPtr = (FxEmitterPrt_c *)primBP->m_particleList.GetNext(prtPtr);
-
-            if (prtPtr->m_fxSysPtr == fxSysPtr)
-            {
-                primBP->m_particleList.RemoveItem(prtPtr);
-                g_fxMan.ReturnParticle(prtPtr);
-            }
-
-            prtPtr = nextPtr;
-        }
-
-        if (primBP->m_type == FX_PRIM_EMITTER && primBP->m_particleList.GetNumItems() == 0)
-            UnregisterActiveEmitter((FxEmitterBP_c *)primBP);
-    }
-
-    m_fxSystemList.RemoveItem(fxSysPtr);
-
-    fxSysPtr->Exit();
-    delete fxSysPtr;
-}
-
-void FxManager_c::DestroyAllFxSystems()
-{
-    FxSystem_c *fxSysPtr = (FxSystem_c *)m_fxSystemList.GetHead();
-    while (fxSysPtr)
-    {
-        FxSystem_c *nextPtr = (FxSystem_c *)m_fxSystemList.GetNext(fxSysPtr);
-
-        DestroyFxSystem(fxSysPtr);
-
-        fxSysPtr = nextPtr;
-    }
-}
-
-// A memory-safety fix of PC's own code (#4427, found by the sanitizer run): a system attached to a bone
-// (AttachToBone: a gang member's exhale, a script's ATTACH_FX_SYSTEM_TO_CHAR_BONE) keeps a pointer into the
-// clump's bone matrices, and one made on an entity (a car's explosion) into its frame's matrix, and PC goes on
-// reading them after the entity's model is destroyed. Before those matrices are freed, each system attached to
-// one of them takes its own copy, as the owners of attached systems do (CopyParentMatrix)
-void FxManager_c::DetachFromMatrices(RwMatrix *matrices, int32 numMatrices)
-{
-    for (FxSystem_c *fxSysPtr = (FxSystem_c *)m_fxSystemList.GetHead(); fxSysPtr;
-         fxSysPtr = (FxSystem_c *)m_fxSystemList.GetNext(fxSysPtr))
-    {
-        if (fxSysPtr->m_parentMat >= matrices && fxSysPtr->m_parentMat < matrices + numMatrices)
-            fxSysPtr->CopyParentMatrix();
-    }
-}
-
-FxSystemBP_c *FxManager_c::FindFxSystemBP(char *name)
-{
-    uint32 hashKey = CKeyGen::GetUppercaseKey(name);
-
-    FxSystemBP_c *fxSysBPPtr = (FxSystemBP_c *)m_fxSystemBPList.GetHead();
-    while (fxSysBPPtr)
-    {
-        if (hashKey == fxSysBPPtr->m_hashName)
-            return fxSysBPPtr;
-
-        fxSysBPPtr = (FxSystemBP_c *)m_fxSystemBPList.GetNext(fxSysBPPtr);
-    }
-
-    char txt[128];
-    sprintf(txt, "Cannot Find Fx System Blueprint - %s", name);
-
     return NULL;
+  }
+
+  FxSystem_c *fxSysPtr = new FxSystem_c;
+  fxSysPtr->Init(fxSysBPPtr, pFxSysMat, parentMat);
+
+  m_fxSystemList.AddItem(fxSysPtr);
+
+  if (g_fx.GetFxQuality() == FX_QUALITY_LOW)
+    fxSysPtr->SetRateMult(FX_LOW_QUALITY_RATE);
+  else if (g_fx.GetFxQuality() == FX_QUALITY_MEDIUM)
+    fxSysPtr->SetRateMult(FX_MEDIUM_QUALITY_RATE);
+  else if (g_fx.GetFxQuality() >= FX_QUALITY_HIGH)
+    fxSysPtr->SetRateMult(1.0f);
+
+  g_fxMan.FxRwMatrixDestroy(pFxSysMat);
+
+  return fxSysPtr;
 }
 
-void FxManager_c::ReturnParticle(FxEmitterPrt_c *prtPtr)
-{
-    m_emitterParticleList.AddItem(prtPtr);
-}
+void FxManager_c::DestroyFxSystem(FxSystem_c *fxSysPtr) {
+  for (int32 i = 0; i < fxSysPtr->m_bpPtr->m_numFxPrimBPs; i++) {
+    FxPrimBP_c *primBP = fxSysPtr->m_bpPtr->m_fxPrimBPPtrs[i];
+    FxEmitterPrt_c *prtPtr = (FxEmitterPrt_c *)primBP->m_particleList.GetHead();
+    while (prtPtr) {
+      FxEmitterPrt_c *nextPtr =
+          (FxEmitterPrt_c *)primBP->m_particleList.GetNext(prtPtr);
 
-Particle_c *FxManager_c::GetParticle(int8 primType)
-{
-    switch (primType)
-    {
-    case FX_PRIM_EMITTER:
-        return (Particle_c *)m_emitterParticleList.RemoveHead();
+      if (prtPtr->m_fxSysPtr == fxSysPtr) {
+        primBP->m_particleList.RemoveItem(prtPtr);
+        g_fxMan.ReturnParticle(prtPtr);
+      }
+
+      prtPtr = nextPtr;
     }
 
-    return NULL;
+    if (primBP->m_type == FX_PRIM_EMITTER &&
+        primBP->m_particleList.GetNumItems() == 0)
+      UnregisterActiveEmitter((FxEmitterBP_c *)primBP);
+  }
+
+  m_fxSystemList.RemoveItem(fxSysPtr);
+
+  fxSysPtr->Exit();
+  delete fxSysPtr;
 }
 
-void FxManager_c::SetWindData(RwV3d *dir, float *strength)
-{
-    m_windDir = dir;
-    m_windStrength = strength;
+void FxManager_c::DestroyAllFxSystems() {
+  FxSystem_c *fxSysPtr = (FxSystem_c *)m_fxSystemList.GetHead();
+  while (fxSysPtr) {
+    FxSystem_c *nextPtr = (FxSystem_c *)m_fxSystemList.GetNext(fxSysPtr);
+
+    DestroyFxSystem(fxSysPtr);
+
+    fxSysPtr = nextPtr;
+  }
 }
 
-void FxManager_c::FreeUpParticle()
-{
+// A memory-safety fix of PC's own code (#4427, found by the sanitizer run): a
+// system attached to a bone (AttachToBone: a gang member's exhale, a script's
+// ATTACH_FX_SYSTEM_TO_CHAR_BONE) keeps a pointer into the clump's bone
+// matrices, and one made on an entity (a car's explosion) into its frame's
+// matrix, and PC goes on reading them after the entity's model is destroyed.
+// Before those matrices are freed, each system attached to one of them takes
+// its own copy, as the owners of attached systems do (CopyParentMatrix)
+void FxManager_c::DetachFromMatrices(RwMatrix *matrices, int32 numMatrices) {
+  for (FxSystem_c *fxSysPtr = (FxSystem_c *)m_fxSystemList.GetHead(); fxSysPtr;
+       fxSysPtr = (FxSystem_c *)m_fxSystemList.GetNext(fxSysPtr)) {
+    if (fxSysPtr->m_parentMat >= matrices &&
+        fxSysPtr->m_parentMat < matrices + numMatrices)
+      fxSysPtr->CopyParentMatrix();
+  }
+}
+
+FxSystemBP_c *FxManager_c::FindFxSystemBP(char *name) {
+  uint32 hashKey = CKeyGen::GetUppercaseKey(name);
+
+  FxSystemBP_c *fxSysBPPtr = (FxSystemBP_c *)m_fxSystemBPList.GetHead();
+  while (fxSysBPPtr) {
+    if (hashKey == fxSysBPPtr->m_hashName)
+      return fxSysBPPtr;
+
+    fxSysBPPtr = (FxSystemBP_c *)m_fxSystemBPList.GetNext(fxSysBPPtr);
+  }
+
+  char txt[128];
+  sprintf(txt, "Cannot Find Fx System Blueprint - %s", name);
+
+  return NULL;
+}
+
+void FxManager_c::ReturnParticle(FxEmitterPrt_c *prtPtr) {
+  m_emitterParticleList.AddItem(prtPtr);
+}
+
+Particle_c *FxManager_c::GetParticle(int8 primType) {
+  switch (primType) {
+  case FX_PRIM_EMITTER:
+    return (Particle_c *)m_emitterParticleList.RemoveHead();
+  }
+
+  return NULL;
+}
+
+void FxManager_c::SetWindData(RwV3d *dir, float *strength) {
+  m_windDir = dir;
+  m_windStrength = strength;
+}
+
+void FxManager_c::FreeUpParticle() {
 #ifdef PLATFORM_3DS
-    // Walk active systems once from a round-robin start so saturation cannot spin indefinitely.
-    const int32 numSystems = m_fxSystemList.GetNumItems();
-    if (numSystems <= 0)
-        return;
+  // Walk active systems once from a round-robin start so saturation cannot spin
+  // indefinitely.
+  const int32 numSystems = m_fxSystemList.GetNumItems();
+  if (numSystems <= 0)
+    return;
 
-    static int32 s_evictOffset = 0;
-    const int32 startOffset = s_evictOffset % numSystems;
-    s_evictOffset = (startOffset + 1) % numSystems;
+  static int32 s_evictOffset = 0;
+  const int32 startOffset = s_evictOffset % numSystems;
+  s_evictOffset = (startOffset + 1) % numSystems;
 
-    FxSystem_c *pFxSys = (FxSystem_c *)m_fxSystemList.GetItemOffset(true, startOffset);
-    for (int32 checked = 0; checked < numSystems; checked++)
-    {
-        if (!pFxSys)
-            pFxSys = (FxSystem_c *)m_fxSystemList.GetHead();
-        if (!pFxSys)
-            return;
+  FxSystem_c *pFxSys =
+      (FxSystem_c *)m_fxSystemList.GetItemOffset(true, startOffset);
+  for (int32 checked = 0; checked < numSystems; checked++) {
+    if (!pFxSys)
+      pFxSys = (FxSystem_c *)m_fxSystemList.GetHead();
+    if (!pFxSys)
+      return;
 
-        if (!pFxSys->m_mustCreatePrts && pFxSys->m_bpPtr->FreePrtFromSystem(pFxSys))
-            return;
+    if (!pFxSys->m_mustCreatePrts && pFxSys->m_bpPtr->FreePrtFromSystem(pFxSys))
+      return;
 
-        pFxSys = (FxSystem_c *)m_fxSystemList.GetNext(pFxSys);
-    }
+    pFxSys = (FxSystem_c *)m_fxSystemList.GetNext(pFxSys);
+  }
 #else
-    // libGTASA's location list for done holds 0 from the prologue and 1 from the call's test on (+0x10). An r15c
-    // splice gives that only with `if (...FreePrtFromSystem(pFxSys)) done = true;`. Android's
-    // `done = ...FreePrtFromSystem(...)` leaves done as const_value 0. The call's row is two lines below the test, and
-    // the epilogue's is eight
-    bool8 done = false;
+  // libGTASA's location list for done holds 0 from the prologue and 1 from the
+  // call's test on (+0x10). An r15c splice gives that only with `if
+  // (...FreePrtFromSystem(pFxSys)) done = true;`. Android's `done =
+  // ...FreePrtFromSystem(...)` leaves done as const_value 0. The call's row is
+  // two lines below the test, and the epilogue's is eight
+  bool8 done = false;
 
-    while (!done)
-    {
-        int32 numSystems = m_fxSystemList.GetNumItems();
-        int32 sysId = rand() % numSystems;
-        FxSystem_c *pFxSys = (FxSystem_c *)m_fxSystemList.GetItemOffset(true, sysId);
+  while (!done) {
+    int32 numSystems = m_fxSystemList.GetNumItems();
+    int32 sysId = rand() % numSystems;
+    FxSystem_c *pFxSys =
+        (FxSystem_c *)m_fxSystemList.GetItemOffset(true, sysId);
 
-        if (!pFxSys->m_mustCreatePrts)
-        {
-            if (pFxSys->m_bpPtr->FreePrtFromSystem(pFxSys))
-            {
-                done = true;
-            }
-        }
+    if (!pFxSys->m_mustCreatePrts) {
+      if (pFxSys->m_bpPtr->FreePrtFromSystem(pFxSys)) {
+        done = true;
+      }
     }
+  }
 #endif
 }
 
-RwMatrix *FxManager_c::FxRwMatrixCreate()
-{
-    RwMatrix *pReturnMat = m_pFxMatrices[m_currTempMatrix];
-    m_currTempMatrix++;
-    return pReturnMat;
+RwMatrix *FxManager_c::FxRwMatrixCreate() {
+  RwMatrix *pReturnMat = m_pFxMatrices[m_currTempMatrix];
+  m_currTempMatrix++;
+  return pReturnMat;
 }
 
 // Android calls TestMatrix(pTempMatrix) first: PC's has no such call
-void FxManager_c::FxRwMatrixDestroy(RwMatrix *pTempMatrix)
-{
-    m_currTempMatrix--;
+void FxManager_c::FxRwMatrixDestroy(RwMatrix *pTempMatrix) {
+  m_currTempMatrix--;
 }

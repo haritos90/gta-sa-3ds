@@ -1,797 +1,1405 @@
-#include "credits.h"
-#include "font.h"
 #include "../Core/Camera.h"
 #include "../Core/Timer.h"
 #include "../RwStuff/handy.h"
 #include "../Text/text.h"
 #include "../skeleton/skeleton.h"
+#include "credits.h"
+#include "font.h"
 #ifdef PLATFORM_3DS
 #include "font_snap_3ds.h"
 #endif
 
-// The numbers left bare in this file (#4452): the text's colours, as CRGBA literals (black shadows, white headers, grey
-// names)
+// The numbers left bare in this file (#4452): the text's colours, as CRGBA
+// literals (black shadows, white headers, grey names)
 
-// CCredits::Render is inline on PC: main.cpp's callers inline it, and its out-of-line copy at 0x53d5b0 is main.cpp's (#161)
+// CCredits::Render is inline on PC: main.cpp's callers inline it, and its
+// out-of-line copy at 0x53d5b0 is main.cpp's (#161)
 
-void CCredits::RenderCredits()
-{
-    DefinedState2d();
-    // the credits scroll up a pixel every CREDIT_MS_PER_PIXEL ms: each line sits PixelsDown below the bottom of the
-    // screen
-    UInt32 PixelsDown = 0;
-    float PixelsScrolled = (CTimer::GetTimeInMilliseconds() - CreditsStartTime) / CREDIT_MS_PER_PIXEL;
-    CFont::SetBackground(false, false);
-    CFont::SetCentreSize(RsGlobal.screenWidth * CREDIT_CENTRE_SIZE);
-    CFont::SetOrientation(FO_CENTRE);
-    CFont::SetProportional(true);
-    CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+void CCredits::RenderCredits() {
+  DefinedState2d();
+  // the credits scroll up a pixel every CREDIT_MS_PER_PIXEL ms: each line sits
+  // PixelsDown below the bottom of the screen
+  UInt32 PixelsDown = 0;
+  float PixelsScrolled = (CTimer::GetTimeInMilliseconds() - CreditsStartTime) /
+                         CREDIT_MS_PER_PIXEL;
+  CFont::SetBackground(false, false);
+  CFont::SetCentreSize(RsGlobal.screenWidth * CREDIT_CENTRE_SIZE);
+  CFont::SetOrientation(FO_CENTRE);
+  CFont::SetProportional(true);
+  CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
 #ifdef PLATFORM_3DS
-    // Reset slant and fade so snapped drop shadows stay crisp across scrolling lines.
-    CFont::SetSlant(0.0f);
-    CFont::SetAlphaFade(255.0f);
-    CFont::SetDropColor(CRGBA(0, 0, 0, 255));
-    CFont::SetDropShadowPosition(1);
+  // Reset slant and fade so snapped drop shadows stay crisp across scrolling
+  // lines.
+  CFont::SetSlant(0.0f);
+  CFont::SetAlphaFade(255.0f);
+  CFont::SetDropColor(CRGBA(0, 0, 0, 255));
+  CFont::SetDropShadowPosition(1);
 #else
-    CFont::SetEdge(0);
-    CFont::SetDropColor(CRGBA(0, 0, 0, 255));
+  CFont::SetEdge(0);
+  CFont::SetDropColor(CRGBA(0, 0, 0, 255));
 #endif
 
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED000"), PixelsDown, PixelsScrolled, true);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED001"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED002"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED003"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED004"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED005"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED006"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED007"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED008"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED009"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD009A"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD009B"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD009C"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD009D"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED019"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED020"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED010"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED011"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED012"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED013"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED014"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD014A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED015"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED016"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD016A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED017"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED018"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED028"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED029"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED030"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED031"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED032"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED033"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED034"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED035"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED036"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED047"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED048"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED049"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED050"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED051"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED052"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED053"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED054"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED055"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED056"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED057"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED058"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED059"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED060"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED061"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED062"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED063"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED021"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED022"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED023"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED024"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED025"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED026"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED027"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED064"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED065"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED066"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED067"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED068"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED069"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED070"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED071"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED072"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED073"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED074"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED075"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED037"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED038"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED039"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED040"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED041"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED042"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED043"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED044"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED991"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED045"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED046"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED076"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED077"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED078"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED079"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED080"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED081"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED100"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED082"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED083"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED084"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED085"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED086"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED087"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED088"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED089"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED090"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED091"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED092"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED093"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED094"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED095"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED096"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED097"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED098"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED099"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED101"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED102"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED103"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED104"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED105"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED106"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED107"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED108"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED109"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED110"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED111"), PixelsDown, PixelsScrolled, true);
-    PrintCreditSpace(1.0f, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED112"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED113"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED114"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED115"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED116"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED117"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED118"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED997"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD118A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED119"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED120"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED996"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD120A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED121"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD121A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED995"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED122"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED994"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED123"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED124"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED125"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED126"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD126A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD126B"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED127"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED128"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED129"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD129A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED130"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED131"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED132"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED133"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED134"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED992"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD134A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED135"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED136"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD136A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED137"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED138"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD138A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED139"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED140"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED141"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED993"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED142"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED143"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED144"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED145"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED146"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED147"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED148"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED149"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED150"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED151"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED152"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED153"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD153A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED154"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD154A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED155"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED156"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED157"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED158"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED159"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED199"), PixelsDown, PixelsScrolled, true);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED200"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED201"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED202"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED203"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED204"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED205"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED206"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED207"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED208"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED209"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED210"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED211"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED212"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED213"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED214"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED215"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED216"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED217"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED218"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED219"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED220"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED221"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED222"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED223"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED224"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED225"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED226"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED227"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED228"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED229"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED230"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED231"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED232"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED233"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED234"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED235"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED236"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED237"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED238"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED239"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED240"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED241"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED242"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED243"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED244"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED245"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED246"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED247"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED248"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED249"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED250"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED251"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED252"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED253"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED254"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED255"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED256"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED257"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED258"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED259"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED260"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED261"), PixelsDown, PixelsScrolled, true);
-    PrintCreditSpace(1.0f, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED262"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED263"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED264"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED265"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED266"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED267"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED999"), PixelsDown, PixelsScrolled, true);
-    PrintCreditSpace(1.0f, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED998"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED268"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED269"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED270"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED271"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED272"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED273"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED274"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED275"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED276"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED277"), PixelsDown, PixelsScrolled, true);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED278"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED279"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(0.5f, PixelsDown);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED280"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED281"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED282"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED283"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED284"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED285"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED286"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED287"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED288"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED289"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED290"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED291"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED292"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED293"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED294"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED295"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED296"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED297"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED298"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED299"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED300"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED301"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED302"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED303"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED304"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED305"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED306"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED307"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED308"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308B"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308C"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308D"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308E"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308F"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308G"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308H"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308I"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308J"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308K"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308L"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(0.5f, PixelsDown);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308M"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditSpace(0.5f, PixelsDown);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRD308N"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED309"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED310"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED311"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED312"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED313"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED314"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED315"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED316"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED317"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED318"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED319"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED320"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED321"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED322"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED323"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED324"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED325"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED326"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED327"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED328"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED329"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED330"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED331"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED332"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED333"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED334"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED335"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED336"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED337"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED338"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED339"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED340"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED341"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED342"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED343"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED344"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED345"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED346"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED347"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED348"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED349"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED350"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED351"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED352"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED353"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED354"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED355"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED356"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED357"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED358"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED359"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED360"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED361"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED362"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED363"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED364"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED365"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED366"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED367"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED368"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED369"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED370"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED371"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED372"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED373"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED374"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED375"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED376"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED377"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED378"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED379"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED380"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED381"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED382"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED383"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED384"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED385"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED386"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED387"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED388"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED389"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED390"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED391"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED392"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED393"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED394"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED395"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED396"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED397"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED398"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED399"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED400"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED401"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED402"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED403"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED404"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED405"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED406"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED407"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED408"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED409"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(0.5f, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED410"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED411"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED412"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED413"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED414"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED415"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED416"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED417"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED418"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED419"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED420"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED421"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED422"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED423"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED424"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED425"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED426"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED427"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED428"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED429"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED430"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED431"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED432"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED433"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED434"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED435"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED436"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED437"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED438"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED439"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED440"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED441"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED442"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED443"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED444"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED445"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED446"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED447"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED448"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED449"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED450"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED451"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED452"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED453"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED454"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED455"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD455A"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD455B"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD455C"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD455D"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED456"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED457"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED458"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED459"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED460"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED461"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED462"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED463"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED464"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED465"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED466"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED467"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED468"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED469"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED470"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED471"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED472"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED473"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED474"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED475"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED476"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED477"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED478"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED479"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED480"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED481"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED482"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED483"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED484"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED485"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED486"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED487"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED488"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED489"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED490"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED491"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED492"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED493"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED494"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED495"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED496"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED497"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE, TheText.Get("CRED498"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED499"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED500"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED501"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED502"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED503"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED504"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED505"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED506"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED507"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED508"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED509"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED510"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED511"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED512"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED515"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED516"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED517"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED518"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED519"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED520"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED521"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED522"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED523"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED524"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED525"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED526"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED527"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED529"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED530"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED531"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED532"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED533"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED534"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED535"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED536"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED537"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED538"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED539"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED540"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED541"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD541A"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD541B"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD541C"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED542"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED543"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED544"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED545"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED600"), PixelsDown, PixelsScrolled, true);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED601"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED602"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED603"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED604"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED605"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED606"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED607"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED608"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED609"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED610"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED611"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED612"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED613"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED614"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED615"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED616"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED617"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED618"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED619"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED620"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED621"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED622"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED623"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED624"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED625"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED626"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED627"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED628"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED629"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED630"), PixelsDown, PixelsScrolled, false);
-    PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED700"), PixelsDown, PixelsScrolled, true);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED701"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED702"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED703"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED704"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED705"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED706"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED707"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED708"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED709"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED710"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED711"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED712"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED713"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED714"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED715"), PixelsDown, PixelsScrolled, false);
-    PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED716"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED000"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED001"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED002"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED003"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED004"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED005"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED006"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED007"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED008"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED009"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD009A"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD009B"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD009C"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD009D"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED019"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED020"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED010"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED011"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED012"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED013"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED014"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD014A"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED015"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED016"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD016A"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED017"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED018"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED028"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED029"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED030"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED031"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED032"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED033"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED034"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED035"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED036"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED047"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED048"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED049"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED050"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED051"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED052"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED053"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED054"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED055"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED056"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED057"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED058"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED059"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED060"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED061"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED062"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED063"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED021"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED022"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED023"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED024"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED025"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED026"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED027"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED064"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED065"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED066"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED067"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED068"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED069"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED070"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED071"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED072"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED073"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED074"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED075"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED037"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED038"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED039"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED040"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED041"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED042"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED043"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED044"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED991"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED045"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED046"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED076"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED077"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED078"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED079"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED080"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED081"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED100"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED082"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED083"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED084"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED085"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED086"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED087"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED088"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED089"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED090"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED091"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED092"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED093"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED094"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED095"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED096"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED097"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED098"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED099"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED101"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED102"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED103"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED104"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED105"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED106"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED107"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED108"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED109"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED110"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED111"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditSpace(1.0f, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED112"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED113"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED114"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED115"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED116"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED117"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED118"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED997"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD118A"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED119"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED120"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED996"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD120A"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED121"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD121A"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED995"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED122"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED994"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED123"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED124"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED125"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED126"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD126A"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD126B"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED127"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED128"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED129"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD129A"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED130"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED131"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED132"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED133"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED134"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED992"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD134A"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED135"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED136"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD136A"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED137"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED138"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD138A"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED139"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED140"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED141"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED993"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED142"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED143"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED144"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED145"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED146"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED147"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED148"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED149"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED150"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED151"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED152"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED153"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD153A"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED154"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD154A"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED155"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED156"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED157"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED158"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED159"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED199"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED200"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED201"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED202"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED203"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED204"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED205"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED206"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED207"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED208"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED209"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED210"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED211"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED212"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED213"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED214"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED215"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED216"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED217"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED218"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED219"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED220"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED221"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED222"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED223"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED224"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED225"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED226"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED227"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED228"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED229"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED230"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED231"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED232"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED233"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED234"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED235"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED236"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED237"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED238"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED239"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED240"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED241"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED242"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED243"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED244"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED245"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED246"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED247"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED248"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED249"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED250"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED251"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED252"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED253"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED254"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED255"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED256"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED257"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED258"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED259"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED260"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED261"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditSpace(1.0f, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED262"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED263"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED264"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED265"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED266"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED267"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED999"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditSpace(1.0f, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED998"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED268"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED269"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED270"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED271"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED272"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED273"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED274"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED275"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED276"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED277"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED278"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED279"), PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(0.5f, PixelsDown);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED280"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED281"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED282"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED283"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED284"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED285"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED286"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED287"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED288"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED289"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED290"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED291"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED292"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED293"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED294"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED295"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED296"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED297"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED298"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED299"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED300"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED301"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED302"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED303"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED304"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED305"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED306"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED307"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED308"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308A"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308B"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308C"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308D"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308E"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308F"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308G"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308H"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308I"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308J"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308K"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308L"), PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(0.5f, PixelsDown);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308M"), PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditSpace(0.5f, PixelsDown);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRD308N"), PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED309"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED310"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED311"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED312"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED313"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED314"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED315"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED316"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED317"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED318"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED319"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED320"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED321"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED322"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED323"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED324"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED325"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED326"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED327"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED328"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED329"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED330"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED331"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED332"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED333"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED334"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED335"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED336"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED337"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED338"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED339"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED340"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED341"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED342"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED343"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED344"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED345"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED346"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED347"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED348"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED349"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED350"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED351"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED352"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED353"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED354"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED355"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED356"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED357"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED358"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED359"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED360"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED361"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED362"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED363"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED364"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED365"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED366"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED367"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED368"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED369"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED370"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED371"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED372"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED373"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED374"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED375"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED376"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED377"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED378"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED379"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED380"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED381"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED382"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED383"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED384"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED385"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED386"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED387"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED388"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED389"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED390"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED391"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED392"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED393"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED394"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED395"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED396"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED397"), PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED398"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED399"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED400"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED401"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED402"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED403"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED404"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED405"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED406"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED407"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED408"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED409"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(0.5f, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED410"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED411"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED412"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED413"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED414"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED415"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED416"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED417"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED418"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED419"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED420"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED421"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED422"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED423"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED424"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED425"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED426"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED427"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED428"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED429"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED430"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED431"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED432"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED433"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED434"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED435"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED436"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED437"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED438"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED439"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED440"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED441"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED442"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED443"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED444"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED445"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED446"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED447"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED448"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED449"), PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED450"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED451"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED452"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED453"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED454"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED455"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD455A"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD455B"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD455C"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD455D"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED456"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED457"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED458"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED459"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED460"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED461"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED462"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED463"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED464"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED465"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED466"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED467"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED468"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED469"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED470"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED471"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED472"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED473"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED474"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED475"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED476"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED477"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED478"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED479"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED480"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED481"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED482"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED483"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED484"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED485"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED486"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED487"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED488"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED489"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED490"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED491"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED492"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED493"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED494"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED495"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED496"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED497"), PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_SMALL_SCALE, CREDIT_SMALL_SCALE,
+                  TheText.Get("CRED498"), PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED499"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED500"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED501"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED502"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED503"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED504"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED505"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED506"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED507"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED508"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED509"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED510"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED511"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED512"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED515"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED516"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED517"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED518"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED519"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED520"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED521"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED522"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED523"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED524"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED525"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED526"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED527"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED529"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED530"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED531"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED532"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED533"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED534"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED535"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED536"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED537"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED538"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED539"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED540"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED541"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD541A"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD541B"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRD541C"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED542"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED543"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED544"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED545"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED600"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED601"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED602"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED603"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED604"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED605"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED606"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED607"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED608"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED609"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED610"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED611"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED612"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED613"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED614"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED615"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED616"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED617"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED618"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED619"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED620"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED621"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED622"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED623"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED624"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED625"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED626"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED627"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED628"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED629"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED630"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditSpace(CREDIT_SECTION_SPACE, PixelsDown);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED700"),
+                  PixelsDown, PixelsScrolled, true);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED701"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED702"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED703"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED704"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED705"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED706"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED707"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED708"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED709"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED710"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED711"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED712"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED713"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED714"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED715"),
+                  PixelsDown, PixelsScrolled, false);
+  PrintCreditText(CREDIT_TEXT_SCALE, CREDIT_TEXT_SCALE, TheText.Get("CRED716"),
+                  PixelsDown, PixelsScrolled, false);
 
-    RenderFontBuffer();
+  RenderFontBuffer();
 #ifdef PLATFORM_3DS
-    CFont::SetDropShadowPosition(0);
+  CFont::SetDropShadowPosition(0);
 #endif
-    if (TheCamera.m_WideScreenOn)
-        TheCamera.DrawBordersForWideScreen();
-    // done once the last line has scrolled off the top
-    // Fix from SilentPatch (MIT, by Silent): the credits scroll on the 640 x 448 screen, as PrintCreditText places them
-    if (DEFAULT_HUD_HEIGHT + PixelsDown - PixelsScrolled < -CREDIT_DONE_MARGIN)
-        bCreditsGoing = false;
+  if (TheCamera.m_WideScreenOn)
+    TheCamera.DrawBordersForWideScreen();
+  // done once the last line has scrolled off the top
+  // Fix from SilentPatch (MIT, by Silent): the credits scroll on the 640 x 448
+  // screen, as PrintCreditText places them
+  if (DEFAULT_HUD_HEIGHT + PixelsDown - PixelsScrolled < -CREDIT_DONE_MARGIN)
+    bCreditsGoing = false;
 }
 
-void CCredits::PrintCreditText(float ScaleX, float ScaleY, char *pString, UInt32 &PixelsDown, float PixelsScrolled,
-                               bool bHeader)
-{
-    // Fix from SilentPatch (MIT, by Silent): the credits scale to the resolution. PC places and sizes them in pixels,
-    // their text scale, line heights and scrolling speed made for 640 x 448, so at a higher resolution the text was
-    // small, the lines close together and the roll took longer. Here the lines are laid out on the 640 x 448 screen and
-    // scaled to this one when printed, the shadow's one-pixel offset with them. A line also shows until it's off the
-    // screen: PC's 20-pixel margins cut the lines off before the bottom edge and under the top one
-    float OnScreenY = DEFAULT_HUD_HEIGHT + PixelsDown + CREDIT_START_BELOW_SCREEN - PixelsScrolled;
+void CCredits::PrintCreditText(float ScaleX, float ScaleY, char *pString,
+                               UInt32 &PixelsDown, float PixelsScrolled,
+                               bool bHeader) {
+  // Fix from SilentPatch (MIT, by Silent): the credits scale to the resolution.
+  // PC places and sizes them in pixels, their text scale, line heights and
+  // scrolling speed made for 640 x 448, so at a higher resolution the text was
+  // small, the lines close together and the roll took longer. Here the lines
+  // are laid out on the 640 x 448 screen and scaled to this one when printed,
+  // the shadow's one-pixel offset with them. A line also shows until it's off
+  // the screen: PC's 20-pixel margins cut the lines off before the bottom edge
+  // and under the top one
+  float OnScreenY = DEFAULT_HUD_HEIGHT + PixelsDown +
+                    CREDIT_START_BELOW_SCREEN - PixelsScrolled;
 
-    if (OnScreenY > 1.0f && OnScreenY < DEFAULT_HUD_HEIGHT + CREDIT_SCREEN_MARGIN)
-    {
-        CFont::SetScale(SCALE_HUD_X(ScaleX), SCALE_HUD_Y(ScaleY));
+  if (OnScreenY > 1.0f &&
+      OnScreenY < DEFAULT_HUD_HEIGHT + CREDIT_SCREEN_MARGIN) {
+    CFont::SetScale(SCALE_HUD_X(ScaleX), SCALE_HUD_Y(ScaleY));
 #ifdef PLATFORM_3DS
-        float lineY = PortFontSnapScrollLineY(HUD_Y(DEFAULT_HUD_HEIGHT + PixelsDown + CREDIT_START_BELOW_SCREEN - 1.0f),
-                                              HUD_Y(PixelsScrolled));
-        if (bHeader)
-            CFont::SetColor(CRGBA(255, 255, 255, 255));
-        else
-            CFont::SetColor(CRGBA(210, 210, 210, 210));
-        CFont::PrintString(RsGlobal.screenWidth / 2 - HUD_MULT_X, lineY, pString);
+    float lineY =
+        PortFontSnapScrollLineY(HUD_Y(DEFAULT_HUD_HEIGHT + PixelsDown +
+                                      CREDIT_START_BELOW_SCREEN - 1.0f),
+                                HUD_Y(PixelsScrolled));
+    if (bHeader)
+      CFont::SetColor(CRGBA(255, 255, 255, 255));
+    else
+      CFont::SetColor(CRGBA(210, 210, 210, 210));
+    CFont::PrintString(RsGlobal.screenWidth / 2 - HUD_MULT_X, lineY, pString);
 #else
-        CFont::SetColor(CRGBA(0, 0, 0, 255));
-        CFont::PrintString(RsGlobal.screenWidth / 2, HUD_Y(OnScreenY), pString);
-        if (bHeader)
-            CFont::SetColor(CRGBA(255, 255, 255, 255));
-        else
-            CFont::SetColor(CRGBA(210, 210, 210, 210));
-        CFont::PrintString(RsGlobal.screenWidth / 2 - HUD_MULT_X, HUD_Y(OnScreenY - 1.0f), pString);
+    CFont::SetColor(CRGBA(0, 0, 0, 255));
+    CFont::PrintString(RsGlobal.screenWidth / 2, HUD_Y(OnScreenY), pString);
+    if (bHeader)
+      CFont::SetColor(CRGBA(255, 255, 255, 255));
+    else
+      CFont::SetColor(CRGBA(210, 210, 210, 210));
+    CFont::PrintString(RsGlobal.screenWidth / 2 - HUD_MULT_X,
+                       HUD_Y(OnScreenY - 1.0f), pString);
 #endif
-    }
-    PixelsDown += ScaleY * CREDIT_LINE_HEIGHT;
+  }
+  PixelsDown += ScaleY * CREDIT_LINE_HEIGHT;
 }
 
-void CCredits::PrintCreditSpace(float ScaleY, UInt32 &PixelsDown)
-{
-    PixelsDown += ScaleY * CREDIT_SPACE_HEIGHT;
+void CCredits::PrintCreditSpace(float ScaleY, UInt32 &PixelsDown) {
+  PixelsDown += ScaleY * CREDIT_SPACE_HEIGHT;
 }

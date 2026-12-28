@@ -2,27 +2,27 @@
 #pragma once
 
 #include "../Core/Entity.h"
-#include <stddef.h>
 #include "../Core/dma.h"
+#include <stddef.h>
 
-// 0x38 bytes, the building pool's stride (CPool<CBuilding>::New): no members of its own
-class CBuilding : public CEntity
-{
+// 0x38 bytes, the building pool's stride (CPool<CBuilding>::New): no members of
+// its own
+class CBuilding : public CEntity {
 public:
-    CBuilding();
-    static void *operator new(size_t nSize);
-    static void operator delete(void *pVoid);
-    void ReplaceWithNewModel(int32 index);
+  CBuilding();
+  static void *operator new(size_t nSize);
+  static void operator delete(void *pVoid);
+  void ReplaceWithNewModel(int32 index);
 };
 
-class CAnimatedBuilding : public CBuilding
-{
+class CAnimatedBuilding : public CBuilding {
 public:
-    CAnimatedBuilding() {}
-    virtual void ProcessControl() {}  // vtable 10
-    virtual void ProcessCollision() { SetIsInSafePosition(true); }  // vtable 11
-    virtual void PreRender();  // vtable 17
+  CAnimatedBuilding() {}
+  virtual void ProcessControl() {}                               // vtable 10
+  virtual void ProcessCollision() { SetIsInSafePosition(true); } // vtable 11
+  virtual void PreRender();                                      // vtable 17
 };
 
-// Building.cpp's: whether a building pointer points at a live building in its pool
+// Building.cpp's: whether a building pointer points at a live building in its
+// pool
 bool IsBuildingPointerValid(CBuilding *pBuilding);

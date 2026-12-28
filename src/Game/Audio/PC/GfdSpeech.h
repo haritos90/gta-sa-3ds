@@ -1,28 +1,27 @@
-// The gfd speech tables, from the original's data; the voice enum from the DWARF.
-// Defines data: only AEPedSpeechAudioEntity.cpp includes it.
+// The gfd speech tables, from the original's data; the voice enum from the
+// DWARF. Defines data: only AEPedSpeechAudioEntity.cpp includes it.
 #pragma once
 
-enum GfdSpeechVoices
-{
-    VOICE_GFD_BARBARA,
-    VOICE_GFD_BMOBAR,
-    VOICE_GFD_BMYBARB,
-    VOICE_GFD_BMYTATT,
-    VOICE_GFD_CATALINA,
-    VOICE_GFD_DENISE,
-    VOICE_GFD_HELENA,
-    VOICE_GFD_KATIE,
-    VOICE_GFD_MICHELLE,
-    VOICE_GFD_MILLIE,
-    VOICE_GFD_POL_ANN,
-    VOICE_GFD_WFYBURG,
-    VOICE_GFD_WFYCLOT,
-    VOICE_GFD_WMYAMMO,
-    VOICE_GFD_WMYBARB,
-    VOICE_GFD_WMYBELL,
-    VOICE_GFD_WMYCLOT,
-    VOICE_GFD_WMYPIZZ,
-    VOICE_GFD_END,
+enum GfdSpeechVoices {
+  VOICE_GFD_BARBARA,
+  VOICE_GFD_BMOBAR,
+  VOICE_GFD_BMYBARB,
+  VOICE_GFD_BMYTATT,
+  VOICE_GFD_CATALINA,
+  VOICE_GFD_DENISE,
+  VOICE_GFD_HELENA,
+  VOICE_GFD_KATIE,
+  VOICE_GFD_MICHELLE,
+  VOICE_GFD_MILLIE,
+  VOICE_GFD_POL_ANN,
+  VOICE_GFD_WFYBURG,
+  VOICE_GFD_WFYCLOT,
+  VOICE_GFD_WMYAMMO,
+  VOICE_GFD_WMYBARB,
+  VOICE_GFD_WMYBELL,
+  VOICE_GFD_WMYCLOT,
+  VOICE_GFD_WMYPIZZ,
+  VOICE_GFD_END,
 };
 
 char gGfdSpeechVoiceLookup[18][20] = {

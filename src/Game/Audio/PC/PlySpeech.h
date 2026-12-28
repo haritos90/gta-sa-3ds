@@ -1,30 +1,29 @@
-// The ply speech tables, from the original's data; the voice enum from the DWARF.
-// Defines data: only AEPedSpeechAudioEntity.cpp includes it.
+// The ply speech tables, from the original's data; the voice enum from the
+// DWARF. Defines data: only AEPedSpeechAudioEntity.cpp includes it.
 #pragma once
 
-enum PlySpeechVoices
-{
-    VOICE_PLY_AG,
-    VOICE_PLY_AG2,
-    VOICE_PLY_AR,
-    VOICE_PLY_AR2,
-    VOICE_PLY_CD,
-    VOICE_PLY_CD2,
-    VOICE_PLY_CF,
-    VOICE_PLY_CF2,
-    VOICE_PLY_CG,
-    VOICE_PLY_CG2,
-    VOICE_PLY_CR,
-    VOICE_PLY_CR2,
-    VOICE_PLY_PG,
-    VOICE_PLY_PG2,
-    VOICE_PLY_PR,
-    VOICE_PLY_PR2,
-    VOICE_PLY_WG,
-    VOICE_PLY_WG2,
-    VOICE_PLY_WR,
-    VOICE_PLY_WR2,
-    VOICE_PLY_END,
+enum PlySpeechVoices {
+  VOICE_PLY_AG,
+  VOICE_PLY_AG2,
+  VOICE_PLY_AR,
+  VOICE_PLY_AR2,
+  VOICE_PLY_CD,
+  VOICE_PLY_CD2,
+  VOICE_PLY_CF,
+  VOICE_PLY_CF2,
+  VOICE_PLY_CG,
+  VOICE_PLY_CG2,
+  VOICE_PLY_CR,
+  VOICE_PLY_CR2,
+  VOICE_PLY_PG,
+  VOICE_PLY_PG2,
+  VOICE_PLY_PR,
+  VOICE_PLY_PR2,
+  VOICE_PLY_WG,
+  VOICE_PLY_WG2,
+  VOICE_PLY_WR,
+  VOICE_PLY_WR2,
+  VOICE_PLY_END,
 };
 
 char gPlySpeechVoiceLookup[20][20] = {

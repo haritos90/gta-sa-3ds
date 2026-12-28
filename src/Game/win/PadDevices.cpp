@@ -1,120 +1,139 @@
-// What the Windows exes and the Linux and macOS ports share around PC's pad devices (#4427, pad1), on SDL2's game
-// controllers (port/linux/platform/pads.h): finding the pads again when one is plugged in or unplugged, and playing
-// CPad's shake on the pad's motors. Neither is PC's: PC finds its pads once, in WinMain, and never plays the shake.
-#include "../skeleton/skeleton.h"
-#include "../Core/controllerconfig.h"
+// What the Windows exes and the Linux and macOS ports share around PC's pad
+// devices (#4427, pad1), on SDL2's game controllers
+// (port/linux/platform/pads.h): finding the pads again when one is plugged in
+// or unplugged, and playing CPad's shake on the pad's motors. Neither is PC's:
+// PC finds its pads once, in WinMain, and never plays the shake.
+#include "../../../port/linux/platform/pads.h"
 #include "../Core/FileMgr.h"
 #include "../Core/Pad.h"
+#include "../Core/controllerconfig.h"
 #include "../FrontEnd/Frontend.h"
+#include "../skeleton/skeleton.h"
 #include "osw.h"
 #include "win.h"
-#include "../../../port/linux/platform/pads.h"
 
+#include "../../../port/linux/platform/portlog.h" // PortLog: the ports' log, written by its own thread (#5733)
 #include <stdio.h>
 #include <string.h>
-#include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 #define PSDINPUT ((LPDIRECTINPUT8A)PSGLOBAL(pDirectInput))
 
 // ---- hot-plug (#4641; the ports' first, the Windows exes' since pad1) ----
 
-// What WinMain does after diPadInit, for the joypad's bindings: sa.ini's (#5664; gta_sa.set's before), as
-// LoadSavedControls reads them. Only the JOY_STICK column is taken from the file (the keys and the mouse stay as they
-// are now); a file with no joypad binding at all (saved while no pad was plugged in) leaves
-// InitDefaultControlConfigJoyPad's defaults.
-static void ReloadSavedPadBindings()
-{
-    static CControllerConfig now[NUM_OF_CONTROLLER_ACTIONS][MAX_WAYS_OF_CONTROL];
-    memcpy(now, ControlsManager.ConfigurationForAction, sizeof(now));
+// What WinMain does after diPadInit, for the joypad's bindings: sa.ini's
+// (#5664; gta_sa.set's before), as LoadSavedControls reads them. Only the
+// JOY_STICK column is taken from the file (the keys and the mouse stay as they
+// are now); a file with no joypad binding at all (saved while no pad was
+// plugged in) leaves InitDefaultControlConfigJoyPad's defaults.
+static void ReloadSavedPadBindings() {
+  static CControllerConfig now[NUM_OF_CONTROLLER_ACTIONS][MAX_WAYS_OF_CONTROL];
+  memcpy(now, ControlsManager.ConfigurationForAction, sizeof(now));
 
-    bool loaded = ReadBindingsFromUserSettings(ControlsManager.ConfigurationForAction) > 0;
+  bool loaded =
+      ReadBindingsFromUserSettings(ControlsManager.ConfigurationForAction) > 0;
 
-    int saved = 0;
+  int saved = 0;
+  for (int action = 0; action < NUM_OF_CONTROLLER_ACTIONS; action++) {
+    if (ControlsManager.ConfigurationForAction[action][JOY_STICK]
+            .m_uiActionInitiator != NO_JOYBUTTONS)
+      saved++;
+  }
+  if (!loaded || !saved) {
+    memcpy(ControlsManager.ConfigurationForAction, now, sizeof(now));
+  } else {
     for (int action = 0; action < NUM_OF_CONTROLLER_ACTIONS; action++) {
-        if (ControlsManager.ConfigurationForAction[action][JOY_STICK].m_uiActionInitiator != NO_JOYBUTTONS)
-            saved++;
+      for (int type = KEYBOARD; type < MAX_WAYS_OF_CONTROL; type++) {
+        if (type != JOY_STICK)
+          ControlsManager.ConfigurationForAction[action][type] =
+              now[action][type];
+      }
     }
-    if (!loaded || !saved) {
-        memcpy(ControlsManager.ConfigurationForAction, now, sizeof(now));
-    } else {
-        for (int action = 0; action < NUM_OF_CONTROLLER_ACTIONS; action++) {
-            for (int type = KEYBOARD; type < MAX_WAYS_OF_CONTROL; type++) {
-                if (type != JOY_STICK)
-                    ControlsManager.ConfigurationForAction[action][type] = now[action][type];
-            }
-        }
-    }
-    PortLogInfo("pads: %s\n",
-                saved && loaded ? "the joypad bindings saved in sa.ini" : "the default joypad bindings");
+  }
+  PortLogInfo("pads: %s\n", saved && loaded
+                                ? "the joypad bindings saved in sa.ini"
+                                : "the default joypad bindings");
 }
 
-void ReenumeratePads()
-{
-    if (!PSDINPUT)
-        return;
-    LPDIRECTINPUTDEVICE8A *slots[] = {(LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pJoy1Device),
-                                      (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pJoy2Device)};
-    for (int i = 0; i < 2; i++) {
-        if (*slots[i]) {
-            (*slots[i])->Unacquire();
-            (*slots[i])->Release();
-            *slots[i] = NULL;
-        }
+void ReenumeratePads() {
+  if (!PSDINPUT)
+    return;
+  LPDIRECTINPUTDEVICE8A *slots[] = {
+      (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pJoy1Device),
+      (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pJoy2Device)};
+  for (int i = 0; i < 2; i++) {
+    if (*slots[i]) {
+      (*slots[i])->Unacquire();
+      (*slots[i])->Release();
+      *slots[i] = NULL;
     }
-    nPadsEnumerated = 0;
-    diPadInit();
-    ReloadSavedPadBindings();
+  }
+  nPadsEnumerated = 0;
+  diPadInit();
+  ReloadSavedPadBindings();
 
-    // nothing held over from a pad that's gone: its buttons as released, its POV centred
-    memset(&ControlsManager.m_OldJoyState, 0, sizeof(ControlsManager.m_OldJoyState));
-    memset(&ControlsManager.m_NewJoyState, 0, sizeof(ControlsManager.m_NewJoyState));
-    for (int i = 0; i < 4; i++)
-        ControlsManager.m_OldJoyState.rgdwPOV[i] = ControlsManager.m_NewJoyState.rgdwPOV[i] = 0xffffffff;
-    CPad::GetPad(0)->Clear(false, true);
-    CPad::GetPad(1)->Clear(false, true);
-    PortLogInfo("pads: %d attached\n", (PSGLOBAL(pJoy1Device) != NULL) + (PSGLOBAL(pJoy2Device) != NULL));
+  // nothing held over from a pad that's gone: its buttons as released, its POV
+  // centred
+  memset(&ControlsManager.m_OldJoyState, 0,
+         sizeof(ControlsManager.m_OldJoyState));
+  memset(&ControlsManager.m_NewJoyState, 0,
+         sizeof(ControlsManager.m_NewJoyState));
+  for (int i = 0; i < 4; i++)
+    ControlsManager.m_OldJoyState.rgdwPOV[i] =
+        ControlsManager.m_NewJoyState.rgdwPOV[i] = 0xffffffff;
+  CPad::GetPad(0)->Clear(false, true);
+  CPad::GetPad(1)->Clear(false, true);
+  PortLogInfo("pads: %d attached\n", (PSGLOBAL(pJoy1Device) != NULL) +
+                                         (PSGLOBAL(pJoy2Device) != NULL));
 }
 
 // ---- the shake ----
 
-// PC's CPad keeps the PlayStation 2's shake: StartShake (a car's crash, a gun's recoil, an explosion, the lightning,
-// a script's) sets ShakeDur, in milliseconds, and ShakeFreq, its strength from 0 to 255, while PC's own switch,
-// CMenuManager's m_PrefsUseVibration, is on (StartShake, StartShake_Distance and StartShake_Train test it). PC sets it
-// true in CMenuManager's constructor and has no menu row for it and doesn't save it (the PlayStation 2's controller
-// menu had the row), so it's always on. Nothing on PC reads the shake back: a DirectInput pad never shook.
-// Here a new shake (a longer one than what's left, or another strength) starts the pad's motors for its duration, both
-// at ShakeFreq's strength, and ShakeDur counts down in real time, as the PlayStation 2's did a frame at a time, so a
-// StartShake that comes while one plays compares with what's left of it. The motors stop when it's over, and while
-// the menu is open. CPad 0 shakes the first pad, CPad 1 the second, as they're read (diPadEnum's order)
-void ProcessPadShake()
-{
-    static RwUInt32 lastTime;
-    static Int16 left[2];      // ShakeDur after the last count down: one above it is a new shake
-    static UInt8 playing[2];   // the strength the motors were started at, or 0 when they're still
-    RwUInt32 now = RsTimer();
-    RwUInt32 elapsed = lastTime ? now - lastTime : 0;
-    lastTime = now;
-    // the menu open, or Controller Setup's Vibration row turned off while a shake plays: the motors stop
-    bool menu = FrontEndMenuManager.m_bMenuActive != 0 || !FrontEndMenuManager.m_PrefsUseVibration;
+// PC's CPad keeps the PlayStation 2's shake: StartShake (a car's crash, a gun's
+// recoil, an explosion, the lightning, a script's) sets ShakeDur, in
+// milliseconds, and ShakeFreq, its strength from 0 to 255, while PC's own
+// switch, CMenuManager's m_PrefsUseVibration, is on (StartShake,
+// StartShake_Distance and StartShake_Train test it). PC sets it true in
+// CMenuManager's constructor and has no menu row for it and doesn't save it
+// (the PlayStation 2's controller menu had the row), so it's always on. Nothing
+// on PC reads the shake back: a DirectInput pad never shook. Here a new shake
+// (a longer one than what's left, or another strength) starts the pad's motors
+// for its duration, both at ShakeFreq's strength, and ShakeDur counts down in
+// real time, as the PlayStation 2's did a frame at a time, so a StartShake that
+// comes while one plays compares with what's left of it. The motors stop when
+// it's over, and while the menu is open. CPad 0 shakes the first pad, CPad 1
+// the second, as they're read (diPadEnum's order)
+void ProcessPadShake() {
+  static RwUInt32 lastTime;
+  static Int16 left[2]; // ShakeDur after the last count down: one above it is a
+                        // new shake
+  static UInt8 playing[2]; // the strength the motors were started at, or 0 when
+                           // they're still
+  RwUInt32 now = RsTimer();
+  RwUInt32 elapsed = lastTime ? now - lastTime : 0;
+  lastTime = now;
+  // the menu open, or Controller Setup's Vibration row turned off while a shake
+  // plays: the motors stop
+  bool menu = FrontEndMenuManager.m_bMenuActive != 0 ||
+              !FrontEndMenuManager.m_PrefsUseVibration;
 
-    for (int i = 0; i < 2; i++) {
-        CPad *pad = CPad::GetPad(i);
-        if (pad->ShakeDur > 0 && pad->ShakeFreq && !menu) {
-            if (pad->ShakeFreq != playing[i] || pad->ShakeDur > left[i]) {
-                unsigned short strength = (unsigned short)(pad->ShakeFreq * 257);
-                PortPadRumble(i, strength, strength, (unsigned)pad->ShakeDur);
-                playing[i] = pad->ShakeFreq;
-            }
-            Int32 remaining = (Int32)pad->ShakeDur - (Int32)elapsed;
-            pad->ShakeDur = (Int16)(remaining > 0 ? remaining : 0);
-            left[i] = pad->ShakeDur;
-            if (pad->ShakeDur > 0)
-                continue;
-        }
-        if (playing[i]) {
-            PortPadRumble(i, 0, 0, 0);
-            playing[i] = 0;
-        }
-        left[i] = 0;
+  for (int i = 0; i < 2; i++) {
+    CPad *pad = CPad::GetPad(i);
+    if (pad->ShakeDur > 0 && pad->ShakeFreq && !menu) {
+      if (pad->ShakeFreq != playing[i] || pad->ShakeDur > left[i]) {
+        unsigned short strength = (unsigned short)(pad->ShakeFreq * 257);
+        PortPadRumble(i, strength, strength, (unsigned)pad->ShakeDur);
+        playing[i] = pad->ShakeFreq;
+      }
+      Int32 remaining = (Int32)pad->ShakeDur - (Int32)elapsed;
+      pad->ShakeDur = (Int16)(remaining > 0 ? remaining : 0);
+      left[i] = pad->ShakeDur;
+      if (pad->ShakeDur > 0)
+        continue;
     }
+    if (playing[i]) {
+      PortPadRumble(i, 0, 0, 0);
+      playing[i] = 0;
+    }
+    left[i] = 0;
+  }
 }

@@ -1,9 +1,8 @@
 #pragma once
 
-class CIniFile
-{
+class CIniFile {
 public:
-    static float PedNumberMultiplier;
-    static float CarNumberMultiplier;
-    static void LoadIniFile();
+  static float PedNumberMultiplier;
+  static float CarNumberMultiplier;
+  static void LoadIniFile();
 };

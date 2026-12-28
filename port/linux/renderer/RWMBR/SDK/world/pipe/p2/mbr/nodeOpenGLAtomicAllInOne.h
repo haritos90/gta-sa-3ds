@@ -9,9 +9,11 @@
 // functions (defined in nodeOpenGLAtomicAllInOne.cpp)
 RxNodeDefinition *RxNodeDefinitionGetOpenGLAtomicAllInOne();
 extern "C" RwUInt8 RwHackNoCompressedTexCoords;
-void _rxOpenGLAllInOneAtomicInstanceVertexArray(RxOpenGLMeshInstanceData *instanceData, const RpAtomic *atomic,
-                                                const RpGeometry *geometry, RpGeometryFlag geomFlags,
-                                                RwInt32 numTexCoords, const RwBool reinstance, RwUInt8 *baseVertexMem,
-                                                RwRGBA *vertexColor, RwRGBA *secondVertexColor);
+void _rxOpenGLAllInOneAtomicInstanceVertexArray(
+    RxOpenGLMeshInstanceData *instanceData, const RpAtomic *atomic,
+    const RpGeometry *geometry, RpGeometryFlag geomFlags, RwInt32 numTexCoords,
+    const RwBool reinstance, RwUInt8 *baseVertexMem, RwRGBA *vertexColor,
+    RwRGBA *secondVertexColor);
 void _rxOpenGLDefaultAllInOneAtomicLightingCB(void *object);
-RwBool _rxOpenGLDefaultAtomicAllInOneNode(RxPipelineNode *self, const RxPipelineNodeParam *params);
+RwBool _rxOpenGLDefaultAtomicAllInOneNode(RxPipelineNode *self,
+                                          const RxPipelineNodeParam *params);

@@ -5,7 +5,8 @@
 /* functions (defined in wrldpipe.c) */
 RwBool _rxWorldDevicePluginAttach(void);
 
-/* functions (defined in wrldpipe.c) that other files use, not in the SDK's headers */
+/* functions (defined in wrldpipe.c) that other files use, not in the SDK's
+ * headers */
 RwBool _rpCreatePlatformMaterialPipelines(void);
 RwBool _rpCreatePlatformAtomicPipelines(void);
 RwBool _rpCreatePlatformWorldSectorPipelines(void);

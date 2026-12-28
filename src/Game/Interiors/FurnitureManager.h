@@ -8,9 +8,11 @@
 class CEntity;
 class Furniture_c;
 
-// The furniture subgroups of each furniture group (an eInteriorType: IT_SHOP's, IT_OFFICE's...), as
-// FurnitureManager_c::GetSubGroupId reads them from furnitur.dat. Not in the DWARF: names ours, the data file's
-// strings (unconfirmed). A shop unit's three pieces follow each other: left, right, middle.
+// The furniture subgroups of each furniture group (an eInteriorType: IT_SHOP's,
+// IT_OFFICE's...), as FurnitureManager_c::GetSubGroupId reads them from
+// furnitur.dat. Not in the DWARF: names ours, the data file's strings
+// (unconfirmed). A shop unit's three pieces follow each other: left, right,
+// middle.
 #define SHOP_UNIT1_L 0
 #define SHOP_UNIT1_R 1
 #define SHOP_UNIT1_M 2
@@ -68,74 +70,73 @@ class Furniture_c;
 #define MISC_MAGAZINES 5
 #define MISC_CLOTHES 6
 
-// the furniture entities FurnitureManager_c has room for, and the subgroup and furniture stores furnitur.dat fills
+// the furniture entities FurnitureManager_c has room for, and the subgroup and
+// furniture stores furnitur.dat fills
 #define MAX_FURNITURE_ENTITIES 512  // real name unknown
-#define MAX_FURNITURE_SUBGROUPS 128  // real name unknown
-#define MAX_FURNITURE 256  // real name unknown
+#define MAX_FURNITURE_SUBGROUPS 128 // real name unknown
+#define MAX_FURNITURE 256           // real name unknown
 
-class FurnitureEntity_c : public ListItem_c
-{
+class FurnitureEntity_c : public ListItem_c {
 public:
-    CEntity *m_pData;
-    uint16 m_tileX;
-    uint16 m_tileY;
+  CEntity *m_pData;
+  uint16 m_tileX;
+  uint16 m_tileY;
 };
 
-class Furniture_c : public ListItem_c
-{
+class Furniture_c : public ListItem_c {
 public:
-    uint16 m_modelIndex;
-    int16 m_refId;
-    uint8 m_width;
-    uint8 m_depth;
-    uint8 m_ratingMin;
-    uint8 m_ratingMax;
-    bool8 m_onWindowTile;
-    bool8 m_isTall;
-    bool8 m_isStealable;
-    uint8 m_maxAngle;
+  uint16 m_modelIndex;
+  int16 m_refId;
+  uint8 m_width;
+  uint8 m_depth;
+  uint8 m_ratingMin;
+  uint8 m_ratingMax;
+  bool8 m_onWindowTile;
+  bool8 m_isTall;
+  bool8 m_isStealable;
+  uint8 m_maxAngle;
 };
 
-class FurnitureSubGroup_c : public ListItem_c
-{
+class FurnitureSubGroup_c : public ListItem_c {
 public:
-    int32 m_id;
-    List_c m_furnitureList;
-    bool8 m_onWindowTile;
-    bool8 m_isTall;
-    bool8 m_isStealable;
-    bool8 AddFurniture(uint16 modelIndex, int16 refId, uint8 minRating, uint8 maxRating, uint8 maxAngle);
-    Furniture_c *GetFurniture(int16 refId, uint8 rating);
-    int32 GetRandomId(uint8 rating);
+  int32 m_id;
+  List_c m_furnitureList;
+  bool8 m_onWindowTile;
+  bool8 m_isTall;
+  bool8 m_isStealable;
+  bool8 AddFurniture(uint16 modelIndex, int16 refId, uint8 minRating,
+                     uint8 maxRating, uint8 maxAngle);
+  Furniture_c *GetFurniture(int16 refId, uint8 rating);
+  int32 GetRandomId(uint8 rating);
 };
 
-class FurnitureGroup_c
-{
+class FurnitureGroup_c {
 public:
-    List_c m_subGroupList;
-    int32 Init();
-    void Exit();
-    bool8 AddSubGroup(int32 subGroupId, int32 minW, int32 minD, int32 maxW, int32 maxD, bool8 onWindow, bool8 isTall,
-                      bool8 isStealable);
-    bool8 AddFurniture(int32 subGroupId, uint16 modelIndex, int16 refId, uint8 minRating, uint8 maxRating,
-                       uint8 maxAngle);
-    Furniture_c *GetFurniture(int32 subGroupId, int16 refId, uint8 rating);
-    int32 GetRandomId(int32 subGroupId, uint8 rating);
+  List_c m_subGroupList;
+  int32 Init();
+  void Exit();
+  bool8 AddSubGroup(int32 subGroupId, int32 minW, int32 minD, int32 maxW,
+                    int32 maxD, bool8 onWindow, bool8 isTall,
+                    bool8 isStealable);
+  bool8 AddFurniture(int32 subGroupId, uint16 modelIndex, int16 refId,
+                     uint8 minRating, uint8 maxRating, uint8 maxAngle);
+  Furniture_c *GetFurniture(int32 subGroupId, int16 refId, uint8 rating);
+  int32 GetRandomId(int32 subGroupId, uint8 rating);
 };
 
-class FurnitureManager_c
-{
+class FurnitureManager_c {
 public:
-    FurnitureGroup_c m_groups[MAX_NUM_INTERIOR_TYPES];
-    FurnitureEntity_c m_furnitureEntities[MAX_FURNITURE_ENTITIES];
-    List_c m_furnitureEntityPool;
-    int32 Init();
-    void Exit();
-    Furniture_c *GetFurniture(int32 groupId, int32 subGroupId, int16 refId, uint8 rating);
-    int32 GetRandomId(int32 groupId, int32 subGroupId, uint8 rating);
-    void LoadFurniture();
-    int32 GetGroupId(char *groupString);
-    int32 GetSubGroupId(char *subGroupString);
+  FurnitureGroup_c m_groups[MAX_NUM_INTERIOR_TYPES];
+  FurnitureEntity_c m_furnitureEntities[MAX_FURNITURE_ENTITIES];
+  List_c m_furnitureEntityPool;
+  int32 Init();
+  void Exit();
+  Furniture_c *GetFurniture(int32 groupId, int32 subGroupId, int16 refId,
+                            uint8 rating);
+  int32 GetRandomId(int32 groupId, int32 subGroupId, uint8 rating);
+  void LoadFurniture();
+  int32 GetGroupId(char *groupString);
+  int32 GetSubGroupId(char *subGroupString);
 };
 
 // defined in FurnitureManager.cpp

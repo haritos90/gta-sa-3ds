@@ -5,12 +5,11 @@
 
 class CObject;
 
-class CDummyObject : public CDummy
-{
+class CDummyObject : public CDummy {
 public:
-    CDummyObject();
-    CDummyObject(CObject *pObject);
-    virtual ~CDummyObject();  // vtable 0
-    CObject *CreateObject();
-    void UpdateFromObject(CObject *pObject);
+  CDummyObject();
+  CDummyObject(CObject *pObject);
+  virtual ~CDummyObject(); // vtable 0
+  CObject *CreateObject();
+  void UpdateFromObject(CObject *pObject);
 };

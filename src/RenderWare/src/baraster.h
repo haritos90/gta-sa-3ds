@@ -4,12 +4,11 @@
 
 typedef struct rwRasterGlobals rwRasterGlobals;
 
-struct rwRasterGlobals
-{
-    RwRaster *rasterStack[rwRASTERCONTEXTSTACKSIZE];
-    RwInt32 rasterSP;
-    RwRaster dummyRaster;
-    RwFreeList *rasterFreeList;
+struct rwRasterGlobals {
+  RwRaster *rasterStack[rwRASTERCONTEXTSTACKSIZE];
+  RwInt32 rasterSP;
+  RwRaster dummyRaster;
+  RwFreeList *rasterFreeList;
 };
 
 /* functions (defined in baraster.c) */

@@ -1,5 +1,6 @@
-// The default group's animation names (8d0f90), as Android's AnimManagerData_overlay.cpp has them; PC's are the same.
-// The unit has no code.
+// The default group's animation names (8d0f90), as Android's
+// AnimManagerData_overlay.cpp has them; PC's are the same. The unit has no
+// code.
 #include "../Core/dma.h"
 
 // 191: AnimManagerData.h's ANIM_STD_NUM, which this file doesn't include

@@ -5,9 +5,8 @@
 #include "Object.h"
 
 // 0x17c bytes, CObject's size: CProjectile adds no members
-class CProjectile : public CObject
-{
+class CProjectile : public CObject {
 public:
-    CProjectile(int32 nModelIndex);
-    virtual ~CProjectile();  // vtable 0
+  CProjectile(int32 nModelIndex);
+  virtual ~CProjectile(); // vtable 0
 };

@@ -4,14 +4,14 @@
 
 class CEntryInfoNode;
 
-class CEntryInfoList
-{
+class CEntryInfoList {
 protected:
-    friend class CEntryInfoNode;
-    CEntryInfoNode *m_pHead;
+  friend class CEntryInfoNode;
+  CEntryInfoNode *m_pHead;
+
 public:
-    CEntryInfoList() { m_pHead = NULL; }
-    ~CEntryInfoList() { Flush(); }
-    void Flush();
-    CEntryInfoNode *GetHeadPtr() { return m_pHead; }
+  CEntryInfoList() { m_pHead = NULL; }
+  ~CEntryInfoList() { Flush(); }
+  void Flush();
+  CEntryInfoNode *GetHeadPtr() { return m_pHead; }
 };

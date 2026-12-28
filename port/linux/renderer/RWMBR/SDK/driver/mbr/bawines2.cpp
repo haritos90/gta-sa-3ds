@@ -1,17 +1,21 @@
-#include "baintogl.h"
-#include "../common/barwtyp.h"
+#include "../../../../OSWrapper/OS_BASE/OS/OSSystem.h"
+#include "../../../../glue/renderer_glue.h"
 #include "../../os/mbr/ostypes.h"
-#include "../../rq/RenderQueue.h"
 #include "../../rq/RQRenderTarget.h"
+#include "../../rq/RenderQueue.h"
 #include "../../src/baraster.h"
 #include "../../src/plcore/badevice.h"
 #include "../../src/plcore/batype.h"
-#include "../../../../OSWrapper/OS_BASE/OS/OSSystem.h"
-#include "../../../../glue/renderer_glue.h"
+#include "../common/barwtyp.h"
+#include "baintogl.h"
 
-extern "C" int PortSmoothGradients(void);  // Frontend_PC.cpp's: Display Setup > Advanced's Smooth Gradients row
-extern "C" float PortRenderScale(void);    // Frontend_PC.cpp's: Display's Graphics page's Render Scale row (#5816)
-extern "C" int PortScreenshotTake(void);  // src/Game/Core/Screenshot.cpp's: F12's screenshot is this frame's (#5829)
+extern "C" int PortSmoothGradients(
+    void); // Frontend_PC.cpp's: Display Setup > Advanced's Smooth Gradients row
+extern "C" float PortRenderScale(void); // Frontend_PC.cpp's: Display's Graphics
+                                        // page's Render Scale row (#5816)
+extern "C" int
+PortScreenshotTake(void); // src/Game/Core/Screenshot.cpp's: F12's screenshot is
+                          // this frame's (#5829)
 
 // defined in Code/Core/Main.cpp
 extern "C" int skipFrame;
@@ -37,239 +41,215 @@ void emu_BindAltRenderTarget();
 // defined in gl2toes2/ImplArrays.cpp
 void emu_ArraysProcessQueue(unsigned char flush);
 
-static RwBool OpenGLLoadExtensions()
-{
-    if (RQHasCap(RQC_PVR))
-    {
-        _rwSetES2TextureType(rwID_ES2_PVR);
-    }
+static RwBool OpenGLLoadExtensions() {
+  if (RQHasCap(RQC_PVR)) {
+    _rwSetES2TextureType(rwID_ES2_PVR);
+  }
 
-    if (RQHasCap(RQC_ATC))
-    {
-        _rwSetES2TextureType(rwID_ES2_ATC);
-    }
+  if (RQHasCap(RQC_ATC)) {
+    _rwSetES2TextureType(rwID_ES2_ATC);
+  }
 
-    if (RQHasCap(RQC_DXT))
-    {
-        _rwSetES2TextureType(rwID_ES2_DXT);
-    }
+  if (RQHasCap(RQC_DXT)) {
+    _rwSetES2TextureType(rwID_ES2_DXT);
+  }
 
-    return TRUE;
+  return TRUE;
 }
 
-static void *_rwGLRasterContextCtor(void *object, RwInt32 offsetInObject, RwInt32 sizeInObject)
-{
-    // unused: the DWARF lists rasExt with no location, and the function is a bare return (the line table puts it
-    // nine lines further down, so the extension's initialisation was compiled out)
-    _rwGlRasterExt *rasExt = RASTEREXTFROMRASTER(object);
+static void *_rwGLRasterContextCtor(void *object, RwInt32 offsetInObject,
+                                    RwInt32 sizeInObject) {
+  // unused: the DWARF lists rasExt with no location, and the function is a bare
+  // return (the line table puts it nine lines further down, so the extension's
+  // initialisation was compiled out)
+  _rwGlRasterExt *rasExt = RASTEREXTFROMRASTER(object);
 
-    return object;
+  return object;
 }
 
-RwBool _rwDeviceRegisterPlugin()
-{
-    RasterExtOffset =
-        RwRasterRegisterPlugin(sizeof(_rwGlRasterExt), rwID_DEVICEMODULE, _rwGLRasterContextCtor, NULL, NULL);
+RwBool _rwDeviceRegisterPlugin() {
+  RasterExtOffset =
+      RwRasterRegisterPlugin(sizeof(_rwGlRasterExt), rwID_DEVICEMODULE,
+                             _rwGLRasterContextCtor, NULL, NULL);
 
-    if (RasterExtOffset < 0)
-    {
-        return FALSE;
-    }
-
-    return TRUE;
-}
-
-RwBool _rwOpenGLSystem(RwInt32 request, void *pOut, void *pInOut, RwInt32 nIn)
-{
-    // PC: the video modes are the window layer's, and the device has a subsystem (psSelectDevice reads both)
-    RwBool portResult;
-    if (PortDeviceSystem(request, pOut, pInOut, nIn, &portResult))
-        return portResult;
-
-    switch (request)
-    {
-    case rwDEVICESYSTEMGETNUMMODES:
-    {
-        RwInt32 *npOut = (RwInt32 *)pOut;
-
-        *npOut = 1;
-        return TRUE;
-    }
-
-    case rwDEVICESYSTEMGETMODE:
-    case rwDEVICESYSTEMGETCURRENTSUBSYSTEM:
-        *(RwInt32 *)pOut = 0;
-        return TRUE;
-
-    case rwDEVICESYSTEMGETMODEINFO:
-    {
-        RwVideoMode *mode = (RwVideoMode *)pOut;
-
-        if (nIn != 0)
-        {
-            return FALSE;
-        }
-
-        mode->width = OS_ScreenGetWidth();
-        mode->height = OS_ScreenGetHeight();
-        mode->depth = 32;
-        mode->flags = rwVIDEOMODEEXCLUSIVE;
-        return TRUE;
-    }
-
-    case rwDEVICESYSTEMUSEMODE:
-    case rwDEVICESYSTEMFOCUS:
-    case rwDEVICESYSTEMINITPIPELINE:
-    case rwDEVICESYSTEMINITIATESTOP:
-        return TRUE;
-
-    case rwDEVICESYSTEMREGISTER:
-    {
-        RwDevice *device = (RwDevice *)pOut;
-        RwMemoryFunctions *memFuncs = (RwMemoryFunctions *)pInOut;
-
-        *device = *_rwDeviceGetHandle();
-
-        _rwOpenGLIm2DOpen(device);
-
-        dgGGlobals.memFuncs = memFuncs;
-        return TRUE;
-    }
-
-    case rwDEVICESYSTEMOPEN:
-        if (!_rwOpenGLOpen())
-        {
-            return FALSE;
-        }
-        return TRUE;
-
-    case rwDEVICESYSTEMCLOSE:
-        _rwOpenGLClose();
-        return TRUE;
-
-    case rwDEVICESYSTEMSTART:
-        OpenGLLoadExtensions();
-        _rwOpenGLSetInitialRenderState();
-        return TRUE;
-
-    case rwDEVICESYSTEMSTOP:
-        _rwOpenGLRenderStateClose();
-        return TRUE;
-
-    case rwDEVICESYSTEMGETMAXTEXTURESIZE:
-        *(RwInt32 *)pOut = _rwOpenGLGetMaxSupportedTextureSize();
-        return TRUE;
-
-    case rwDEVICESYSTEMSTANDARDS:
-        _rwOpenGLSetStandards((RwStandardFunc *)pOut, nIn);
-        return TRUE;
-
-    case rwDEVICESYSTEMGETID:
-        // rwID_PCOGL, spelled as a number: this unit's DWARF only meets RwPlatformID later, in OpenGLLoadExtensions
-        *(RwUInt16 *)pOut = 2;
-        return TRUE;
-
-    default:
-        break;
-    }
-
+  if (RasterExtOffset < 0) {
     return FALSE;
+  }
+
+  return TRUE;
 }
 
-// Render Scale (#5816, docs/linux-port.md#render-scale): not PC's. The game's Idle calls these around the frame's 3D
-// scene (from before its clear to after the motion blur, Render2dStuff's HUD after): the render queue's backend draws
-// it at the setting's scale times the video mode's size, and filters it into the video mode's back buffer at the end,
-// where the HUD, the menus and the text are drawn. The game's numbers (the camera's raster, its viewports, the 2D
-// vertices, the copies into the post effects' textures) stay the video mode's: the backend takes them at the scene's
-// scale. The swap ends a scene that's still open
+RwBool _rwOpenGLSystem(RwInt32 request, void *pOut, void *pInOut, RwInt32 nIn) {
+  // PC: the video modes are the window layer's, and the device has a subsystem
+  // (psSelectDevice reads both)
+  RwBool portResult;
+  if (PortDeviceSystem(request, pOut, pInOut, nIn, &portResult))
+    return portResult;
+
+  switch (request) {
+  case rwDEVICESYSTEMGETNUMMODES: {
+    RwInt32 *npOut = (RwInt32 *)pOut;
+
+    *npOut = 1;
+    return TRUE;
+  }
+
+  case rwDEVICESYSTEMGETMODE:
+  case rwDEVICESYSTEMGETCURRENTSUBSYSTEM:
+    *(RwInt32 *)pOut = 0;
+    return TRUE;
+
+  case rwDEVICESYSTEMGETMODEINFO: {
+    RwVideoMode *mode = (RwVideoMode *)pOut;
+
+    if (nIn != 0) {
+      return FALSE;
+    }
+
+    mode->width = OS_ScreenGetWidth();
+    mode->height = OS_ScreenGetHeight();
+    mode->depth = 32;
+    mode->flags = rwVIDEOMODEEXCLUSIVE;
+    return TRUE;
+  }
+
+  case rwDEVICESYSTEMUSEMODE:
+  case rwDEVICESYSTEMFOCUS:
+  case rwDEVICESYSTEMINITPIPELINE:
+  case rwDEVICESYSTEMINITIATESTOP:
+    return TRUE;
+
+  case rwDEVICESYSTEMREGISTER: {
+    RwDevice *device = (RwDevice *)pOut;
+    RwMemoryFunctions *memFuncs = (RwMemoryFunctions *)pInOut;
+
+    *device = *_rwDeviceGetHandle();
+
+    _rwOpenGLIm2DOpen(device);
+
+    dgGGlobals.memFuncs = memFuncs;
+    return TRUE;
+  }
+
+  case rwDEVICESYSTEMOPEN:
+    if (!_rwOpenGLOpen()) {
+      return FALSE;
+    }
+    return TRUE;
+
+  case rwDEVICESYSTEMCLOSE:
+    _rwOpenGLClose();
+    return TRUE;
+
+  case rwDEVICESYSTEMSTART:
+    OpenGLLoadExtensions();
+    _rwOpenGLSetInitialRenderState();
+    return TRUE;
+
+  case rwDEVICESYSTEMSTOP:
+    _rwOpenGLRenderStateClose();
+    return TRUE;
+
+  case rwDEVICESYSTEMGETMAXTEXTURESIZE:
+    *(RwInt32 *)pOut = _rwOpenGLGetMaxSupportedTextureSize();
+    return TRUE;
+
+  case rwDEVICESYSTEMSTANDARDS:
+    _rwOpenGLSetStandards((RwStandardFunc *)pOut, nIn);
+    return TRUE;
+
+  case rwDEVICESYSTEMGETID:
+    // rwID_PCOGL, spelled as a number: this unit's DWARF only meets
+    // RwPlatformID later, in OpenGLLoadExtensions
+    *(RwUInt16 *)pOut = 2;
+    return TRUE;
+
+  default:
+    break;
+  }
+
+  return FALSE;
+}
+
+// Render Scale (#5816, docs/linux-port.md#render-scale): not PC's. The game's
+// Idle calls these around the frame's 3D scene (from before its clear to after
+// the motion blur, Render2dStuff's HUD after): the render queue's backend draws
+// it at the setting's scale times the video mode's size, and filters it into
+// the video mode's back buffer at the end, where the HUD, the menus and the
+// text are drawn. The game's numbers (the camera's raster, its viewports, the
+// 2D vertices, the copies into the post effects' textures) stay the video
+// mode's: the backend takes them at the scene's scale. The swap ends a scene
+// that's still open
 static bool sceneOpen;
 
-extern "C" void PortRenderScaleBeginScene(void)
-{
-    if (sceneOpen || !renderQueue)
-        return;
-    sceneOpen = true;
-    renderQueue->QueueCommand(rqSceneBegin);
-    {
-        const float send = PortRenderScale();
-        renderQueue->QueueData(&send, sizeof(send));
-    }
+extern "C" void PortRenderScaleBeginScene(void) {
+  if (sceneOpen || !renderQueue)
+    return;
+  sceneOpen = true;
+  renderQueue->QueueCommand(rqSceneBegin);
+  {
+    const float send = PortRenderScale();
+    renderQueue->QueueData(&send, sizeof(send));
+  }
+  renderQueue->ApplyQueued();
+}
+
+extern "C" void PortRenderScaleEndScene(void) {
+  if (!sceneOpen)
+    return;
+  sceneOpen = false;
+  renderQueue->QueueCommand(rqSceneEnd);
+  renderQueue->ApplyQueued();
+}
+
+RwBool _rwOpenGLRasterShowRaster(void *raster, void *dev, RwInt32 in) {
+  // F12's screenshot (#5829, src/Game/Core/Screenshot.h): the frame read before
+  // Render Scale's scene ends, so that with the scene held to the frame's end
+  // it's the scene's size
+  if (PortScreenshotTake()) {
+    renderQueue->QueueCommand(rqScreenshot);
     renderQueue->ApplyQueued();
-}
+  }
+  PortRenderScaleEndScene();
 
-extern "C" void PortRenderScaleEndScene(void)
-{
-    if (!sceneOpen)
-        return;
-    sceneOpen = false;
-    renderQueue->QueueCommand(rqSceneEnd);
+  if (emu_IsAltRenderTarget()) {
+    emu_SwapAltRenderTarget();
+  }
+
+  renderQueue->Finish();
+
+  if (skipFrame == 0) {
+    // PC: the swap waits for the refresh as the flip asks (#4654), or presents
+    // to a mailbox (GTA_FIXES' PORT_RASTERFLIPMAILBOX, platform.h); Android's
+    // ignored the flags
+    PortRendererSetSwapFlags(in);
+    // Display Setup > Advanced's Smooth Gradients (#5614): the backend takes it
+    // at this swap
+    PortRendererSetSmoothGradients(PortSmoothGradients() != 0);
+    renderQueue->QueueCommand(rqSwapBuffers);
     renderQueue->ApplyQueued();
+  } else {
+    skipFrame--;
+  }
+
+  emu_ArraysProcessQueue(FALSE);
+
+  if (emu_IsAltRenderTarget()) {
+    emu_BindAltRenderTarget();
+  } else {
+    RQRenderTarget::Select(NULL, true);
+  }
+
+  return TRUE;
 }
 
-RwBool _rwOpenGLRasterShowRaster(void *raster, void *dev, RwInt32 in)
-{
-    // F12's screenshot (#5829, src/Game/Core/Screenshot.h): the frame read before Render Scale's scene ends, so that
-    // with the scene held to the frame's end it's the scene's size
-    if (PortScreenshotTake())
-    {
-        renderQueue->QueueCommand(rqScreenshot);
-        renderQueue->ApplyQueued();
-    }
-    PortRenderScaleEndScene();
+RwInt32 _rwOpenGLGetEngineWindowHeight() { return OS_ScreenGetHeight(); }
 
-    if (emu_IsAltRenderTarget())
-    {
-        emu_SwapAltRenderTarget();
-    }
+RwInt32 _rwOpenGLGetEngineZBufferDepth() { return 16; }
 
-    renderQueue->Finish();
+RwBool _rwOpenGLSelectStencilBufferDepth(RwUInt8 depth) { return TRUE; }
 
-    if (skipFrame == 0)
-    {
-        // PC: the swap waits for the refresh as the flip asks (#4654), or presents to a mailbox (GTA_FIXES'
-        // PORT_RASTERFLIPMAILBOX, platform.h); Android's ignored the flags
-        PortRendererSetSwapFlags(in);
-        // Display Setup > Advanced's Smooth Gradients (#5614): the backend takes it at this swap
-        PortRendererSetSmoothGradients(PortSmoothGradients() != 0);
-        renderQueue->QueueCommand(rqSwapBuffers);
-        renderQueue->ApplyQueued();
-    }
-    else
-    {
-        skipFrame--;
-    }
-
-    emu_ArraysProcessQueue(FALSE);
-
-    if (emu_IsAltRenderTarget())
-    {
-        emu_BindAltRenderTarget();
-    }
-    else
-    {
-        RQRenderTarget::Select(NULL, true);
-    }
-
-    return TRUE;
-}
-
-RwInt32 _rwOpenGLGetEngineWindowHeight()
-{
-    return OS_ScreenGetHeight();
-}
-
-RwInt32 _rwOpenGLGetEngineZBufferDepth()
-{
-    return 16;
-}
-
-RwBool _rwOpenGLSelectStencilBufferDepth(RwUInt8 depth)
-{
-    return TRUE;
-}
-
-RwBool _rwOpenGLGetStencilBufferDepth(RwUInt8 *depth)
-{
-    *depth = 8;
-    return TRUE;
+RwBool _rwOpenGLGetStencilBufferDepth(RwUInt8 *depth) {
+  *depth = 8;
+  return TRUE;
 }

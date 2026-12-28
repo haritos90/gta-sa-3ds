@@ -12,45 +12,69 @@ class CPtrList;
 class CQuadTreeNode;
 class CVector2D;
 
-// the entry-exit pool's size. Real name unknown: Android has a literal (455 there)
-#define NUM_ENTRY_EXITS 400  // real name unknown
+// the entry-exit pool's size. Real name unknown: Android has a literal (455
+// there)
+#define NUM_ENTRY_EXITS 400 // real name unknown
 
-// CEntryExitManager's quad tree over the world (WORLD_HALF_SIZE's square), its stack of the entry exits the player went
-// through, the objects it moves into every area for a transition, and an entry exit's title. Real names unknown:
+// CEntryExitManager's quad tree over the world (WORLD_HALF_SIZE's square), its
+// stack of the entry exits the player went through, the objects it moves into
+// every area for a transition, and an entry exit's title. Real names unknown:
 // Android has the literals
-#define ENTRYEXIT_QUADTREE_DEPTH 4  // real name unknown
-#define ENTRYEXIT_STACK_SIZE 4  // real name unknown
-#define ENTRYEXIT_MAX_VISIBLE_ENTITIES 32  // real name unknown
-#define ENTRYEXIT_VISIBLE_OBJECTS_RANGE 6.0f  // real name unknown: GetObjectsInFrustum's far plane for them
-#define ENTRYEXIT_TITLE_LENGTH 8  // real name unknown; Renderer/2DEffect.h defines it too, identically
-// shutTime for an entry exit open all day (with openTime 0). mren's name in Renderer/2DEffect.h, defined identically
-#define ENTRYEXIT_OPEN_ALL_DAY_SHUT_TIME 24  // real name unknown
+#define ENTRYEXIT_QUADTREE_DEPTH 4        // real name unknown
+#define ENTRYEXIT_STACK_SIZE 4            // real name unknown
+#define ENTRYEXIT_MAX_VISIBLE_ENTITIES 32 // real name unknown
+#define ENTRYEXIT_VISIBLE_OBJECTS_RANGE                                        \
+  6.0f // real name unknown: GetObjectsInFrustum's far plane for them
+#define ENTRYEXIT_TITLE_LENGTH                                                 \
+  8 // real name unknown; Renderer/2DEffect.h defines it too, identically
+// shutTime for an entry exit open all day (with openTime 0). mren's name in
+// Renderer/2DEffect.h, defined identically
+#define ENTRYEXIT_OPEN_ALL_DAY_SHUT_TIME 24 // real name unknown
 
 // the yellow cone marking an enabled entry exit near the camera
-#define ENTRYEXIT_MARKER_AHEAD_DIST 30.0f  // real name unknown: the search square's centre ahead of the camera
-#define ENTRYEXIT_MARKER_SEARCH_RANGE 30.0f  // real name unknown: and its half size
-#define ENTRYEXIT_MARKER_VISIBLE_RADIUS 1.0f  // real name unknown
-#define ENTRYEXIT_MARKER_RANGE 40.0f  // real name unknown: from the camera, in 2D
-#define ENTRYEXIT_MARKER_Z_OFFSET 1.0f  // real name unknown
-#define ENTRYEXIT_MARKER_SIZE 2.0f  // real name unknown
-#define ENTRYEXIT_MARKER_PERIOD 1024  // real name unknown: PlaceMarkerCone's nPeriod
-#define ENTRYEXIT_MARKER_PULSE_FRACTION 1.0f  // real name unknown: PlaceMarkerCone's fPulseFrac
-#define ENTRYEXIT_MARKER_ROTATE_RATE 5  // real name unknown: PlaceMarkerCone's nRotRate
+#define ENTRYEXIT_MARKER_AHEAD_DIST                                            \
+  30.0f // real name unknown: the search square's centre ahead of the camera
+#define ENTRYEXIT_MARKER_SEARCH_RANGE                                          \
+  30.0f // real name unknown: and its half size
+#define ENTRYEXIT_MARKER_VISIBLE_RADIUS 1.0f // real name unknown
+#define ENTRYEXIT_MARKER_RANGE                                                 \
+  40.0f // real name unknown: from the camera, in 2D
+#define ENTRYEXIT_MARKER_Z_OFFSET 1.0f // real name unknown
+#define ENTRYEXIT_MARKER_SIZE 2.0f     // real name unknown
+#define ENTRYEXIT_MARKER_PERIOD                                                \
+  1024 // real name unknown: PlaceMarkerCone's nPeriod
+#define ENTRYEXIT_MARKER_PULSE_FRACTION                                        \
+  1.0f // real name unknown: PlaceMarkerCone's fPulseFrac
+#define ENTRYEXIT_MARKER_ROTATE_RATE                                           \
+  5 // real name unknown: PlaceMarkerCone's nRotRate
 
 // an entry exit's area and its transition
-#define ENTRYEXIT_RAISE_Z 1.0f  // real name unknown: AddOne raises the area and the spawn point by this
-#define ENTRYEXIT_AREA_HEIGHT 1.0f  // real name unknown: IsInArea's z tolerance
-#define ENTRYEXIT_WARP_DIST 10.0f  // real name unknown: a spawn point further than this from the door is a warp
-#define ENTRYEXIT_DOOR_RANGE 10.0f  // real name unknown: the door the player walks to is within this
-#define ENTRYEXIT_DOOR_SEARCH_SIZE 100  // real name unknown: FindNearestDoor's buffer of objects
-#define ENTRYEXIT_WALK_IN_DIST 4.0f  // real name unknown: with no door, the player walks this far towards the spawn
-#define ENTRYEXIT_QUICK_FADE_TIME 0.5f  // real name unknown: the fade out with no walk in (or in a vehicle)
-#define ENTRYEXIT_FADE_TIME 1.0f  // real name unknown: the fade out after the walk in, and the fade in
-#define ENTRYEXIT_DEFAULT_PEDS_TO_SPAWN 5  // real name unknown: GenerateAmbientPeds overwrites it at once
-#define ENTRYEXIT_TELEPORT_TEST_RADIUS 0.35f  // real name unknown: the sphere a spawn point must be clear for
-#define ENTRYEXIT_TELEPORT_NUM_ANGLES 8  // real name unknown: the eighth turns EIGHTH_TURN_ANGLE steps round
-#define ENTRYEXIT_TELEPORT_NEAR_RING 1.25f  // real name unknown: the first ring tried round a blocked spawn point
-#define ENTRYEXIT_TELEPORT_FAR_RING 2.0f  // real name unknown: and the second
+#define ENTRYEXIT_RAISE_Z                                                      \
+  1.0f // real name unknown: AddOne raises the area and the spawn point by this
+#define ENTRYEXIT_AREA_HEIGHT 1.0f // real name unknown: IsInArea's z tolerance
+#define ENTRYEXIT_WARP_DIST                                                    \
+  10.0f // real name unknown: a spawn point further than this from the door is a
+        // warp
+#define ENTRYEXIT_DOOR_RANGE                                                   \
+  10.0f // real name unknown: the door the player walks to is within this
+#define ENTRYEXIT_DOOR_SEARCH_SIZE                                             \
+  100 // real name unknown: FindNearestDoor's buffer of objects
+#define ENTRYEXIT_WALK_IN_DIST                                                 \
+  4.0f // real name unknown: with no door, the player walks this far towards the
+       // spawn
+#define ENTRYEXIT_QUICK_FADE_TIME                                              \
+  0.5f // real name unknown: the fade out with no walk in (or in a vehicle)
+#define ENTRYEXIT_FADE_TIME                                                    \
+  1.0f // real name unknown: the fade out after the walk in, and the fade in
+#define ENTRYEXIT_DEFAULT_PEDS_TO_SPAWN                                        \
+  5 // real name unknown: GenerateAmbientPeds overwrites it at once
+#define ENTRYEXIT_TELEPORT_TEST_RADIUS                                         \
+  0.35f // real name unknown: the sphere a spawn point must be clear for
+#define ENTRYEXIT_TELEPORT_NUM_ANGLES                                          \
+  8 // real name unknown: the eighth turns EIGHTH_TURN_ANGLE steps round
+#define ENTRYEXIT_TELEPORT_NEAR_RING                                           \
+  1.25f // real name unknown: the first ring tried round a blocked spawn point
+#define ENTRYEXIT_TELEPORT_FAR_RING 2.0f // real name unknown: and the second
 
 // CEntryExit::flags (Android's names)
 #define EEFLAG_RUBBISH_VISIBLE 0x0001
@@ -69,116 +93,130 @@ class CVector2D;
 #define EEFLAG_ENABLED 0x4000
 #define EEFLAG_DELETE_AFTER_USE 0x8000
 
-class CEntryExit
-{
+class CEntryExit {
 public:
-    char cTitle[ENTRYEXIT_TITLE_LENGTH];
-    CRect rect;
-    float pz;
-    float prot;
-    float spawnx;
-    float spawny;
-    float spawnz;
-    float spawnrot;
-    uint16 flags;
-    uint8 areacode;
-    uint8 extracol;
-    uint8 openTime;
-    uint8 shutTime;
-    int8 NumRandomPedsToCreate;
-    CEntryExit *pLink;
-    static CEntryExit *ms_spawnPoint;
-    static CEntity *ms_pDoor;
-    static bool ms_bWarping;
-    void SetFlag(uint16 flag) { flags |= flag; }
-    bool IsInArea(const CVector &posn);
-    bool TransitionStarted(CPed *pPed);
-    bool TransitionFinished(CPed *pPed);
-    void WarpGangWithPlayer(CPed *pPed);
-    void FindValidTeleportPoint(CVector &posn);
-    void GetCentre(CVector &c)
-    {
-        rect.GetCentre(c.x, c.y);
-        c.z = pz;
-    }
-    void GetPositionRelativeToOutsideWorld(CVector &posn);
-    void RequestAmbientPeds();
-    void GenerateAmbientPeds(const CVector &spawn);
-    void ProcessStealableObjects(CPed *pPed);
-    void RequestObjectsInFrustum();
-    CEntryExit *GetEntryExitToDisplayNameOf();
+  char cTitle[ENTRYEXIT_TITLE_LENGTH];
+  CRect rect;
+  float pz;
+  float prot;
+  float spawnx;
+  float spawny;
+  float spawnz;
+  float spawnrot;
+  uint16 flags;
+  uint8 areacode;
+  uint8 extracol;
+  uint8 openTime;
+  uint8 shutTime;
+  int8 NumRandomPedsToCreate;
+  CEntryExit *pLink;
+  static CEntryExit *ms_spawnPoint;
+  static CEntity *ms_pDoor;
+  static bool ms_bWarping;
+  void SetFlag(uint16 flag) { flags |= flag; }
+  bool IsInArea(const CVector &posn);
+  bool TransitionStarted(CPed *pPed);
+  bool TransitionFinished(CPed *pPed);
+  void WarpGangWithPlayer(CPed *pPed);
+  void FindValidTeleportPoint(CVector &posn);
+  void GetCentre(CVector &c) {
+    rect.GetCentre(c.x, c.y);
+    c.z = pz;
+  }
+  void GetPositionRelativeToOutsideWorld(CVector &posn);
+  void RequestAmbientPeds();
+  void GenerateAmbientPeds(const CVector &spawn);
+  void ProcessStealableObjects(CPed *pPed);
+  void RequestObjectsInFrustum();
+  CEntryExit *GetEntryExitToDisplayNameOf();
 };
 
 typedef class CPool<CEntryExit, CEntryExit> CEntryExitPool;
 
 // CEntryExitManager::ms_exitEnterState
-enum
-{
-    EE_DOING_NOTHING,
-    EE_ENTERING,  // walking to the door under a fixed camera
-    EE_CAMERA_FADE,  // fading out
-    EE_JUST_ENTERED,  // arrived
-    EE_JUST_ENTERED2,
+enum {
+  EE_DOING_NOTHING,
+  EE_ENTERING,     // walking to the door under a fixed camera
+  EE_CAMERA_FADE,  // fading out
+  EE_JUST_ENTERED, // arrived
+  EE_JUST_ENTERED2,
 };
 
-// The DWARF makes the statics and the last few functions private. The five statics CEntryExit's TransitionStarted,
-// TransitionFinished and GetEntryExitToDisplayNameOf use stay public: the original needs CEntryExit as a friend for
-// them, which the DWARF can't show (it has no friend records) and Android's header doesn't declare
-class CEntryExitManager
-{
+// The DWARF makes the statics and the last few functions private. The five
+// statics CEntryExit's TransitionStarted, TransitionFinished and
+// GetEntryExitToDisplayNameOf use stay public: the original needs CEntryExit as
+// a friend for them, which the DWARF can't show (it has no friend records) and
+// Android's header doesn't declare
+class CEntryExitManager {
 private:
-    static CQuadTreeNode *mp_QuadTree;
+  static CQuadTreeNode *mp_QuadTree;
+
 public:
-    static CEntryExitPool *mp_poolEntryExits;
+  static CEntryExitPool *mp_poolEntryExits;
+
 private:
-    static CEntryExit *mp_Active;
+  static CEntryExit *mp_Active;
+
 public:
-    static CEntryExit *ms_entryExitStack[ENTRYEXIT_STACK_SIZE];
-    static int32 ms_entryExitStackPosn;
+  static CEntryExit *ms_entryExitStack[ENTRYEXIT_STACK_SIZE];
+  static int32 ms_entryExitStackPosn;
+
 private:
-    static CEntity *ms_visibleEntityList[ENTRYEXIT_MAX_VISIBLE_ENTITIES];
+  static CEntity *ms_visibleEntityList[ENTRYEXIT_MAX_VISIBLE_ENTITIES];
+
 public:
-    static int32 ms_numVisibleEntities;
+  static int32 ms_numVisibleEntities;
+
 private:
-    static int32 ms_oldAreaCode;
+  static int32 ms_oldAreaCode;
+
 public:
-    static int32 ms_exitEnterState;
+  static int32 ms_exitEnterState;
+
 private:
-    static bool ms_bDisabled;
-    static bool ms_bBurglaryHousesEnabled;
+  static bool ms_bDisabled;
+  static bool ms_bBurglaryHousesEnabled;
+
 public:
-    static void Init();
-    static void Shutdown();
-    static void ShutdownForRestart();
-    static void Update();
-    static int32 AddOne(float px, float py, float pz, float prot, float wx, float wy, float wz, float spawnx,
-                        float spawny, float spawnz, float spawnrot, int32 areacode, int32 flags, int32 extracol,
-                        int32 openTime, int32 shutTime, Int32 ArgNumRandomPedsToCreate, const char *p_cTitle);
-    static void DeleteOne(int32 index);
-    static int32 GetEntryExitIndex(const char *pName, uint8 flagsSet, uint8 flagsClear);
-    static int32 GetEnterState() { return ms_exitEnterState; }
-    static CEntryExit *GetEntryExit(int32 index) { return mp_poolEntryExits->GetSlot(index); }
-    static void SetEnabled(int32 index, bool enabled);
-    static void SetEnabledByName(const char *p_cName, bool enabled);
-    static void SetEntryExitFlag(const char *pName, uint32 flag, bool bSet);
-    static void SetEntryExitFlagWithIndex(const int32 index, uint32 flag, bool bSet);
-    static void DisableAllEntryExits(bool bDisable) { ms_bDisabled = bDisable; }
-    static int32 FindNearestEntryExit(const CVector2D &pos, float range, int32 areaLeaving);
-    static void PostEntryExitsCreation();
-    static void LinkEntryExit(CEntryExit *pEntryExit);
-    static bool WeAreInInteriorTransition();
-    static void AddEntryExitToStack(CEntryExit *pEE);
-    static void ClearEntryExitStack() { ms_entryExitStackPosn = 0; }
-    static void GetPositionRelativeToOutsideWorld(CVector &posn);
-    static CEntity *FindNearestDoor(const CEntryExit &entryExit, float range);
-    static void EnableBurglaryHouses(bool bEnable);
-    static CEntryExitPool &GetEntryExitPool() { return *mp_poolEntryExits; }
-    static bool Save();
-    static bool Load();
-    static void SetAreaCodeForVisibleObjects();
-    static void ResetAreaCodeForVisibleObjects();
-    static void GotoEntryExit(CEntryExit *pEE);
-    static void GotoEntryExitVC(const char *pName);
-    static void GotoNextEntryExit();
-    static void GotoPreviousEntryExit();
+  static void Init();
+  static void Shutdown();
+  static void ShutdownForRestart();
+  static void Update();
+  static int32 AddOne(float px, float py, float pz, float prot, float wx,
+                      float wy, float wz, float spawnx, float spawny,
+                      float spawnz, float spawnrot, int32 areacode, int32 flags,
+                      int32 extracol, int32 openTime, int32 shutTime,
+                      Int32 ArgNumRandomPedsToCreate, const char *p_cTitle);
+  static void DeleteOne(int32 index);
+  static int32 GetEntryExitIndex(const char *pName, uint8 flagsSet,
+                                 uint8 flagsClear);
+  static int32 GetEnterState() { return ms_exitEnterState; }
+  static CEntryExit *GetEntryExit(int32 index) {
+    return mp_poolEntryExits->GetSlot(index);
+  }
+  static void SetEnabled(int32 index, bool enabled);
+  static void SetEnabledByName(const char *p_cName, bool enabled);
+  static void SetEntryExitFlag(const char *pName, uint32 flag, bool bSet);
+  static void SetEntryExitFlagWithIndex(const int32 index, uint32 flag,
+                                        bool bSet);
+  static void DisableAllEntryExits(bool bDisable) { ms_bDisabled = bDisable; }
+  static int32 FindNearestEntryExit(const CVector2D &pos, float range,
+                                    int32 areaLeaving);
+  static void PostEntryExitsCreation();
+  static void LinkEntryExit(CEntryExit *pEntryExit);
+  static bool WeAreInInteriorTransition();
+  static void AddEntryExitToStack(CEntryExit *pEE);
+  static void ClearEntryExitStack() { ms_entryExitStackPosn = 0; }
+  static void GetPositionRelativeToOutsideWorld(CVector &posn);
+  static CEntity *FindNearestDoor(const CEntryExit &entryExit, float range);
+  static void EnableBurglaryHouses(bool bEnable);
+  static CEntryExitPool &GetEntryExitPool() { return *mp_poolEntryExits; }
+  static bool Save();
+  static bool Load();
+  static void SetAreaCodeForVisibleObjects();
+  static void ResetAreaCodeForVisibleObjects();
+  static void GotoEntryExit(CEntryExit *pEE);
+  static void GotoEntryExitVC(const char *pName);
+  static void GotoNextEntryExit();
+  static void GotoPreviousEntryExit();
 };

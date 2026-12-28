@@ -3,22 +3,24 @@
 
 typedef void *OSThreadHandle;
 
-enum OSThreadPriority
-{
-    OSTP_LOW,
-    OSTP_NORMAL,
-    OSTP_HIGH,
-    OSTP_MAX,
+enum OSThreadPriority {
+  OSTP_LOW,
+  OSTP_NORMAL,
+  OSTP_HIGH,
+  OSTP_MAX,
 };
 
 typedef unsigned int (*OSThreadFunction)(void *);
 
 // defined in OS_AND/ANDThread.cpp; this header declaring them is unconfirmed
-OSThreadHandle OS_ThreadLaunch(OSThreadFunction function, void *functionData, unsigned int processorAffinity,
-                               const char *threadName, int joinable, OSThreadPriority priority);
+OSThreadHandle OS_ThreadLaunch(OSThreadFunction function, void *functionData,
+                               unsigned int processorAffinity,
+                               const char *threadName, int joinable,
+                               OSThreadPriority priority);
 void OS_ThreadClose(OSThreadHandle thread);
 void OS_ThreadWait(OSThreadHandle untilFinished);
-// defined in Android/OSWrapperInt.cpp; this header declaring them is unconfirmed
+// defined in Android/OSWrapperInt.cpp; this header declaring them is
+// unconfirmed
 void OS_ThreadMakeCurrent();
 void OS_ThreadUnmakeCurrent();
 void OS_ThreadSetValue(void *value);

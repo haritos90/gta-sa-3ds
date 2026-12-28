@@ -1,5 +1,7 @@
-// The stats screen's lists. libGTASA's DWARF defines all eight here (StatsDisplayList.h:21-313, external), not in
-// Stats.cpp, which includes this header after Stats.h (Android's Stats.cpp:19); PC's .data (8cd8a0) has the same entries
+// The stats screen's lists. libGTASA's DWARF defines all eight here
+// (StatsDisplayList.h:21-313, external), not in Stats.cpp, which includes this
+// header after Stats.h (Android's Stats.cpp:19); PC's .data (8cd8a0) has the
+// same entries
 #pragma once
 
 #include "Stats.h"
@@ -54,9 +56,12 @@ sStatStruct StatsMoneyList[20] = {
     {-99, 0, 0, 0},
 };
 sStatStruct StatsWeaponList[6] = {
-    {CURRENT_WEAPON_SKILL, NUMBER_IS_INT, 1, 1}, {WEAPON_SKILLS, NUMBER_IS_INT, 1, 1},
-    {ROUNDS_FIRED, NUMBER_IS_INT, 1, 0},         {EXPLOSIVES_USED, NUMBER_IS_INT, 1, 0},
-    {BULLETS_HIT, NUMBER_IS_INT, 1, 0},          {-99, 0, 0, 0},
+    {CURRENT_WEAPON_SKILL, NUMBER_IS_INT, 1, 1},
+    {WEAPON_SKILLS, NUMBER_IS_INT, 1, 1},
+    {ROUNDS_FIRED, NUMBER_IS_INT, 1, 0},
+    {EXPLOSIVES_USED, NUMBER_IS_INT, 1, 0},
+    {BULLETS_HIT, NUMBER_IS_INT, 1, 0},
+    {-99, 0, 0, 0},
 };
 sStatStruct StatsCriminalList[25] = {
     {HOUSES_BURGLED, NUMBER_IS_INT, 0, 0},

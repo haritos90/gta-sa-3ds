@@ -1,8 +1,9 @@
 // Partial: declarations are added as decompiled units need them.
 #pragma once
 
-// RenderWare's skeleton declares its platform layer (defined in Game/win/osw.cpp) in a platform.h, as Android's does;
-// that this game has one by that name is unconfirmed
+// RenderWare's skeleton declares its platform layer (defined in
+// Game/win/osw.cpp) in a platform.h, as Android's does; that this game has one
+// by that name is unconfirmed
 #include <rwcore.h>
 
 RwUInt32 psTimer();
@@ -16,8 +17,9 @@ RwBool psInitialize();
 void psTerminate();
 void psErrorMessage(const RwChar *message);
 void psWarningMessage(const RwChar *message);
-// Ours (#5711, #5712, #5713): a load error the game can't go on from (a missing or unreadable image or TXD). PC hung
-// there; this says what failed, on stderr and in an error box, and ends the game. It doesn't return
+// Ours (#5711, #5712, #5713): a load error the game can't go on from (a missing
+// or unreadable image or TXD). PC hung there; this says what failed, on stderr
+// and in an error box, and ends the game. It doesn't return
 void psFatalErrorMessage(const RwChar *message);
 RwChar psPathGetSeparator();
 void psCameraShowRaster(RwCamera *camera);

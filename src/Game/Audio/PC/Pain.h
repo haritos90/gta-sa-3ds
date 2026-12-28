@@ -1,13 +1,12 @@
-// The pain speech tables, from the original's data; the voice enum from the DWARF.
-// Defines data: only AEPedSpeechAudioEntity.cpp includes it.
+// The pain speech tables, from the original's data; the voice enum from the
+// DWARF. Defines data: only AEPedSpeechAudioEntity.cpp includes it.
 #pragma once
 
-enum PainVoices
-{
-    VOICE_PAIN_CARL,
-    VOICE_PAIN_FEMALE,
-    VOICE_PAIN_MALE,
-    VOICE_PAIN_END,
+enum PainVoices {
+  VOICE_PAIN_CARL,
+  VOICE_PAIN_FEMALE,
+  VOICE_PAIN_MALE,
+  VOICE_PAIN_END,
 };
 
 char gPainVoiceLookup[3][20] = {

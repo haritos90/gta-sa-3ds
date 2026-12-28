@@ -2,7 +2,8 @@
 
 #include <rwcore.h>
 
-/* functions (defined in d3d9vertexbuffer.c) that other files use, not in the SDK's headers */
+/* functions (defined in d3d9vertexbuffer.c) that other files use, not in the
+ * SDK's headers */
 void _rwD3D9VertexBufferManagerClose(void);
 RwBool _rwD3D9VertexBufferManagerOpen(void);
 void _rwD3D9DynamicVertexBufferRelease(void);

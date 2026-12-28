@@ -5,18 +5,16 @@
 
 #include "../Core/dma.h"
 
-class CRGBA : public RwRGBA
-{
+class CRGBA : public RwRGBA {
 public:
-    CRGBA() {}
-    CRGBA(UInt8 r, UInt8 g, UInt8 b, UInt8 a);
-    ~CRGBA() {}
-    CRGBA &operator=(const CRGBA &r)
-    {
-        red = r.red;
-        green = r.green;
-        blue = r.blue;
-        alpha = r.alpha;
-        return *this;
-    }
+  CRGBA() {}
+  CRGBA(UInt8 r, UInt8 g, UInt8 b, UInt8 a);
+  ~CRGBA() {}
+  CRGBA &operator=(const CRGBA &r) {
+    red = r.red;
+    green = r.green;
+    blue = r.blue;
+    alpha = r.alpha;
+    return *this;
+  }
 };

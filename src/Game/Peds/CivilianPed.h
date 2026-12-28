@@ -4,10 +4,9 @@
 #include "Ped.h"
 #include "PedType.h"
 
-class CCivilianPed : public CPed
-{
+class CCivilianPed : public CPed {
 public:
-    CCivilianPed(ePedType, UInt32);
-    virtual ~CCivilianPed();  // vtable 0
-    virtual void ProcessControl();  // vtable 10
+  CCivilianPed(ePedType, UInt32);
+  virtual ~CCivilianPed();       // vtable 0
+  virtual void ProcessControl(); // vtable 10
 };
