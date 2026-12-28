@@ -1343,3 +1343,19 @@ add_executable(photo_save_3ds_test photo_save_3ds.cpp)
 set_property(TARGET photo_save_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(photo_save_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/photo_save)
 add_test(NAME photo_save_3ds COMMAND photo_save_3ds_test)
+
+# Verify wheel ratio, wheel height, and child script start order match the PC code
+extract_parts(Vehicles/Automobile.cpp sim_parity/wheel_ratio.inc
+  "        if (GetModelIndex() == MODEL_RCBARON)" "        CVector aWheelSpeeds[MAX_WHEELS];")
+extract_parts(Vehicles/Automobile.cpp sim_parity/wheel_height.inc
+  "        DoBurstAndSoftGroundRatios();" "            // a literal 1.0f:")
+extract_parts(Control/script.cpp sim_parity/script_list.inc
+  "void CRunningScript::RemoveScriptFromList(CRunningScript **ppList)" "// A fix of PC's own crash"
+  "CRunningScript *CTheScripts::StartNewScript(UInt8 *pStartPC)" "// Equivalent: the protection rewrote the original: the 3-byte padding")
+extract_parts(Control/script.cpp sim_parity/script_start_cmd.inc
+  "    case COMMAND_START_NEW_SCRIPT:" "    case COMMAND_GOSUB:")
+add_executable(sim_parity_3ds_test sim_parity_3ds.cpp)
+set_property(TARGET sim_parity_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_options(sim_parity_3ds_test PRIVATE -ffp-contract=off -Wall -Wextra)
+target_include_directories(sim_parity_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/sim_parity)
+add_test(NAME sim_parity_3ds COMMAND sim_parity_3ds_test)

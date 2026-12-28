@@ -3492,14 +3492,14 @@ void CAutomobile::ProcessControl()
         if (GetModelIndex() == MODEL_RCBARON)
             ProcessFlyingCarStuff();
 
+        float ratio;
         if (!m_nAutomobileFlags.bIsMonsterTruck)
         {
             int32 i = 0;
             do
             {
-                if (m_fSuspensionLength[i] != 0.0f)
-                    m_aWheelRatios[i] =
-                        1.0f + (m_aWheelRatios[i] - 1.0f) * (m_fLineLength[i] / m_fSuspensionLength[i]);
+                ratio = 1.0f - m_fSuspensionLength[i] / m_fLineLength[i];
+                m_aWheelRatios[i] = (m_aWheelRatios[i] - ratio) / (1.0f - ratio);
             } while (++i < MAX_WHEELS);
         }
 
@@ -5224,19 +5224,12 @@ void CAutomobile::PreRender()
 
         for (int32 i = 0; i < MAX_WHEELS; i++)
         {
+            float ratio = 1.0f - m_fSuspensionLength[i] / m_fLineLength[i];
+            ratio = (m_aWheelRatios[i] - ratio) / (1.0f - ratio);
+
             float fHeight = pColData->m_pLineArray[i].m_vecStart.z;
-            if (m_fSuspensionLength[i] > 0.0f)
-            {
-                float fOffset = m_fSuspensionLength[i] + (m_aWheelRatios[i] - 1.0f) * m_fLineLength[i];
-                if (fOffset > 0.0f)
-                    fHeight -= fOffset;
-            }
-            else if (m_fSuspensionLength[i] < 0.0f)
-            {
-                float ratio = 1.0f + (m_aWheelRatios[i] - 1.0f) * (m_fLineLength[i] / m_fSuspensionLength[i]);
-                if (ratio > 0.0f)
-                    fHeight -= m_fSuspensionLength[i] * ratio;
-            }
+            if (ratio > 0.0f)
+                fHeight -= m_fSuspensionLength[i] * ratio;
 
             // a literal 1.0f: the original reads the shared 1.0f (858624), not BILLS_EXTENSION_LIMIT's copy (870fd0)
             if (m_aWheelRatios[i] < 1.0f && fHeight > m_aWheelSuspensionHeights[i])

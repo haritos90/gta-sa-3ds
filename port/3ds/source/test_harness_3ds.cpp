@@ -1102,6 +1102,9 @@ void TestInputLoad()
     testGyroAimWatch = false;
     testSensitivity = 0;
     testViewWatch = false;
+    testRhythmScore = 0;
+    testRhythmCues = testRhythmHits = testRhythmRefused = testRhythmWithheld = testRhythmLate = 0;
+    testRhythmAhead = 0;
     TestInputAimGyroClear();
     static char text[PORT3DS_SCRIPT_MAX_TEXT];
     int length = PortReadTestInputScript(text, sizeof(text));
@@ -1626,6 +1629,23 @@ void TestRhythmEnd()
              testRhythmCues, testRhythmHits, testRhythmWithheld + testRhythmRefused + testRhythmLate,
              testRhythmWithheld, testRhythmRefused, testRhythmLate, testRhythmScore, testRhythmAhead);
     PortDiagEvent("test input: rhythm tally", detail);
+}
+
+// Verify that the played rhythm challenge ran cues and reached at least minScore.
+void TestRhythmScoreCheck(int minScore)
+{
+    TestRhythmEnd();
+    int missed = testRhythmWithheld + testRhythmRefused + testRhythmLate;
+    char detail[128];
+    if (testRhythmCues <= 0 || testRhythmScore < minScore) {
+        snprintf(detail, sizeof(detail), "rhythm score %d below %d (cues=%d hits=%d missed=%d)", testRhythmScore,
+                 minScore, testRhythmCues, testRhythmHits, missed);
+        PortDiagEvent("test input: script error", detail);
+        return;
+    }
+    snprintf(detail, sizeof(detail), "score=%d min=%d cues=%d hits=%d missed=%d", testRhythmScore, minScore,
+             testRhythmCues, testRhythmHits, missed);
+    PortDiagEvent("test input: rhythm score", detail);
 }
 
 // Press the cues of a rhythm challenge from the beat window its own script reads.
@@ -6482,6 +6502,9 @@ void TestInputCommandUpdate()
             snprintf(detail, sizeof(detail), "%s miss=%d%% by=%s", testRhythmOn ? "on" : "off", testRhythmMiss,
                      testRhythmDpad ? "dpad" : "stick");
             PortDiagEvent("test input: rhythm", detail);
+            break;
+        case PORT3DS_SCRIPT_RHYTHM_SCORE:
+            TestRhythmScoreCheck(step.args[0]);
             break;
         case PORT3DS_SCRIPT_CHASE:
             // A new place beside the same kind of target keeps the target and its trail.

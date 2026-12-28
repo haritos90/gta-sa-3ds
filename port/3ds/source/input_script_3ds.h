@@ -407,6 +407,9 @@ enum Port3dsScriptCommand
     // - PRICE is in dollars, 50 by default
     // - a help text of LINES lines (0..8) shows with them, until shopmenu 0
     PORT3DS_SCRIPT_SHOP_MENU,
+    // rhythmscore MIN: require that a played rhythm challenge scored at least MIN (1..1000000):
+    // - closes any open rhythm tally first, then logs a script error if no cues ran or score is below MIN
+    PORT3DS_SCRIPT_RHYTHM_SCORE,
 };
 
 // Cue types of the beat window that name a stick direction:

@@ -2557,6 +2557,21 @@ static void CheckRhythm()
     CHECK(Port3dsParseInputScript("0 rhythm 1 0 dpad 1\n", &script) == 1);
 }
 
+// Verify parsing and bounds of the minimum rhythm score assertion command.
+static void CheckRhythmScore()
+{
+    CHECK(Port3dsParseInputScript("0 rhythmscore 13900\n10 RHYTHMSCORE 1\n", &script) == 0);
+    CHECK(script.count == 2);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_RHYTHM_SCORE && script.steps[0].args[0] == 13900);
+    CHECK(script.steps[1].command == PORT3DS_SCRIPT_RHYTHM_SCORE && script.steps[1].args[0] == 1);
+    CHECK(Port3dsParseInputScript("0 rhythmscore 1000000\n", &script) == 0);
+    CHECK(Port3dsParseInputScript("0 rhythmscore\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 rhythmscore 0\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 rhythmscore -10\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 rhythmscore 1000001\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 rhythmscore 100 extra\n", &script) == 1);
+}
+
 // Verify the stick directions, press timing and missed share of the autoplay.
 static void CheckRhythmPlay()
 {
@@ -2687,6 +2702,7 @@ int main()
     CheckCutscene();
     CheckHud();
     CheckRhythm();
+    CheckRhythmScore();
     CheckRhythmPlay();
     if (failures)
         fprintf(stderr, "%d failure(s)\n", failures);

@@ -222,6 +222,7 @@ const CommandName commandNames[] = {
     {"cutscene", PORT3DS_SCRIPT_CUTSCENE},
     {"hud", PORT3DS_SCRIPT_HUD},
     {"rhythm", PORT3DS_SCRIPT_RHYTHM},
+    {"rhythmscore", PORT3DS_SCRIPT_RHYTHM_SCORE},
     {"chase", PORT3DS_SCRIPT_CHASE},
     {"missionkey", PORT3DS_SCRIPT_MISSION_KEY},
     {"mvar", PORT3DS_SCRIPT_MISSION_VAR},
@@ -1211,6 +1212,10 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
             (count > 2 && strcmp(fields[2], "dpad") != 0))
             return false;
         value[2] = count > 2;
+        break;
+    case PORT3DS_SCRIPT_RHYTHM_SCORE:
+        if (count != 1 || !ParseNumber(fields[0], 1, MISSION_VALUE_MAX, &value[0]))
+            return false;
         break;
     case PORT3DS_SCRIPT_CHASE:
         if (count == 1 && strcmp(fields[0], "-") == 0)
