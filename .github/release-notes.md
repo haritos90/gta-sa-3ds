@@ -1,5 +1,5 @@
+- Single approved 3D HOME banner on first run
 - Faster 30 FPS: Core 3 offload & DSP audio
-- On-console 3D HOME banner, icon & jingle
 - PS2 button cheats & 90-cheat in-game menu
 - Pre-mission Retry Mission & 50 save slots
 - 10 UI languages, crisp font & 800x240 mode
