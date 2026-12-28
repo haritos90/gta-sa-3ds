@@ -56,6 +56,9 @@ typedef struct {
     bool posValid;
 } StdioReadCtx;
 
+#define AM_WRITE_CHUNK_BYTES 65536u
+#define AM_WRITE_CHUNK_FALLBACK_BYTES 16384u
+
 typedef struct {
     u64 pendingTitleId;
     bool havePendingTitleId;
@@ -63,6 +66,9 @@ typedef struct {
     bool installStarted;
     Handle ciaHandle;
     u64 writeOffset;
+    uint8_t *writeBuf;
+    size_t writeCap;
+    size_t writeUsed;
     Result lastResult;
     PortBannerStatus failStatus;
 } AmInstallWriteCtx;
@@ -158,23 +164,34 @@ static bool AmInstallEnsureStarted(AmInstallWriteCtx *ctx)
         ctx->failStatus = PORT_BANNER_ERR_AM_START;
         return false;
     }
+    uint8_t *buf = (uint8_t *)malloc(AM_WRITE_CHUNK_BYTES);
+    size_t cap = AM_WRITE_CHUNK_BYTES;
+    if (!buf) {
+        buf = (uint8_t *)malloc(AM_WRITE_CHUNK_FALLBACK_BYTES);
+        cap = AM_WRITE_CHUNK_FALLBACK_BYTES;
+    }
+    if (!buf) {
+        AM_CancelCIAInstall(handle);
+        ctx->failStatus = PORT_BANNER_ERR_OUT_OF_MEMORY;
+        return false;
+    }
     ctx->ciaHandle = handle;
     ctx->installStarted = true;
     ctx->writeOffset = 0u;
+    ctx->writeBuf = buf;
+    ctx->writeCap = cap;
+    ctx->writeUsed = 0u;
     return true;
 }
 
-static bool AmInstallWrite(void *rawCtx, const void *src, size_t len)
+static bool AmInstallFlush(AmInstallWriteCtx *ctx)
 {
-    AmInstallWriteCtx *ctx = (AmInstallWriteCtx *)rawCtx;
-    if (!AmInstallEnsureStarted(ctx))
-        return false;
-    const uint8_t *in = (const uint8_t *)src;
     size_t done = 0;
-    while (done < len) {
+    while (done < ctx->writeUsed) {
         u32 written = 0;
-        u32 chunk = (u32)(len - done);
-        Result res = FSFILE_Write(ctx->ciaHandle, &written, ctx->writeOffset, in + done, chunk, 0u);
+        u32 chunk = (u32)(ctx->writeUsed - done);
+        Result res = FSFILE_Write(ctx->ciaHandle, &written, ctx->writeOffset,
+                                  ctx->writeBuf + done, chunk, 0u);
         if (R_FAILED(res) || written == 0) {
             ctx->lastResult = res;
             ctx->failStatus = PORT_BANNER_ERR_IO_WRITE;
@@ -183,11 +200,40 @@ static bool AmInstallWrite(void *rawCtx, const void *src, size_t len)
         ctx->writeOffset += (u64)written;
         done += (size_t)written;
     }
+    ctx->writeUsed = 0u;
+    return true;
+}
+
+/* Buffer CIA stream writes into 64 KiB aligned chunks so AM never sees misaligned fragments. */
+static bool AmInstallWrite(void *rawCtx, const void *src, size_t len)
+{
+    AmInstallWriteCtx *ctx = (AmInstallWriteCtx *)rawCtx;
+    if (!AmInstallEnsureStarted(ctx))
+        return false;
+    const uint8_t *in = (const uint8_t *)src;
+    size_t done = 0;
+    while (done < len) {
+        size_t space = ctx->writeCap - ctx->writeUsed;
+        size_t take = (len - done) < space ? (len - done) : space;
+        memcpy(ctx->writeBuf + ctx->writeUsed, in + done, take);
+        ctx->writeUsed += take;
+        done += take;
+        if (ctx->writeUsed == ctx->writeCap) {
+            if (!AmInstallFlush(ctx))
+                return false;
+        }
+    }
     return true;
 }
 
 static void AmInstallAbort(AmInstallWriteCtx *ctx)
 {
+    if (ctx->writeBuf) {
+        free(ctx->writeBuf);
+        ctx->writeBuf = NULL;
+        ctx->writeCap = 0u;
+        ctx->writeUsed = 0u;
+    }
     if (ctx->installStarted) {
         AM_CancelCIAInstall(ctx->ciaHandle);
         ctx->installStarted = false;
@@ -207,6 +253,17 @@ static PortBannerStatus AmInstallFinish(AmInstallWriteCtx *ctx, uint32_t *outRes
         AmInstallAbort(ctx);
         return PORT_BANNER_ERR_AM_START;
     }
+    if (ctx->writeUsed > 0u && !AmInstallFlush(ctx)) {
+        if (outResult)
+            *outResult = (uint32_t)ctx->lastResult;
+        AmInstallAbort(ctx);
+        return PORT_BANNER_ERR_IO_WRITE;
+    }
+    free(ctx->writeBuf);
+    ctx->writeBuf = NULL;
+    ctx->writeCap = 0u;
+    ctx->writeUsed = 0u;
+
     Result finishRes = AM_FinishCiaInstall(ctx->ciaHandle);
     if (R_FAILED(finishRes)) {
         if (outResult)

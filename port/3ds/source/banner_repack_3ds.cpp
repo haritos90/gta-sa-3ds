@@ -34,17 +34,13 @@ static const size_t TMD_VERSION_AT = 0x9Cu;
 static const size_t TMD_CONTENT_COUNT_AT = 0x9Eu;
 static const size_t TMD_INFO_HASH_AT = 0xA4u;
 
-static const size_t TICKET_KEY_EXCHANGE_AT = 0x40u;
-static const size_t TICKET_KEY_EXCHANGE_BYTES = 0x3Cu;
 static const size_t TICKET_FORMAT_AT = 0x7Cu;
 static const size_t TICKET_KEY_AT = 0x7Fu;
 static const size_t TICKET_KEY_BYTES = 0x10u;
 static const size_t TICKET_TITLE_ID_AT = 0x9Cu;
 static const size_t TICKET_VERSION_AT = 0xA6u;
-static const size_t TICKET_AUDIT_AT = 0xE1u;
 static const size_t TICKET_INDEX_AT = 0x164u;
 static const size_t TICKET_RIGHTS_AT = 0x190u;
-static const size_t TICKET_RIGHTS_BYTES = 0x80u;
 
 static const size_t META_DEPS_BYTES = 0x180u;
 static const size_t META_CORE_VERSION_AT = 0x300u;
@@ -817,15 +813,13 @@ void BuildUnsignedTicket(uint8_t out[PORT_BANNER_TICKET_SIZE], uint64_t titleId,
     FillUnsignedRsa2048Block(out);
     uint8_t *body = out + SIG_RSA2048_BLOCK_BYTES;
     memcpy(body, ISSUER, sizeof(ISSUER) - 1u);
-    memset(body + TICKET_KEY_EXCHANGE_AT, 0xFF, TICKET_KEY_EXCHANGE_BYTES);
     body[TICKET_FORMAT_AT] = 1u;
     memset(body + TICKET_KEY_AT, 0xFF, TICKET_KEY_BYTES);
     WriteU64BE(body + TICKET_TITLE_ID_AT, titleId);
     WriteU16BE(body + TICKET_VERSION_AT, titleVersion);
-    body[TICKET_AUDIT_AT] = 1u;
     for (size_t i = 0; i < 10u; i++)
         WriteU32BE(body + TICKET_INDEX_AT + i * 4u, TICKET_INDEX_WORDS[i]);
-    memset(body + TICKET_RIGHTS_AT, 0xFF, TICKET_RIGHTS_BYTES);
+    body[TICKET_RIGHTS_AT] = 1u;
 }
 
 void BuildUnsignedSingleTmd(uint8_t out[PORT_BANNER_TMD_SINGLE_SIZE], uint64_t titleId, uint16_t titleVersion,
@@ -846,7 +840,7 @@ void BuildUnsignedSingleTmd(uint8_t out[PORT_BANNER_TMD_SINGLE_SIZE], uint64_t t
 
     uint8_t *infos = body + TMD_HEADER_BYTES;
     uint8_t *chunk0 = infos + TMD_INFO_TABLE_BYTES;
-    WriteU32BE(chunk0 + 0x00u, 0u);
+    WriteU32BE(chunk0 + 0x00u, (uint32_t)titleVersion);
     WriteU16BE(chunk0 + 0x04u, 0u);
     WriteU16BE(chunk0 + 0x06u, 0u);
     WriteU64BE(chunk0 + 0x08u, content0Size);
