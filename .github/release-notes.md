@@ -1,7 +1,7 @@
+- Restores verified 1.1.0 build for players
+- Fixes 1.8.0 car door and prompt issues
 - New LIGHTING setting: PC or PS2 colors
 - Sky, shadows and cars look like on PC
 - Flames stay visible in thick smoke
 - Dance and lowrider follow the music
-- Letters and help boxes fit every language
 - Safer saves, low memory and closing
-- Model cache is rebuilt once while playing
