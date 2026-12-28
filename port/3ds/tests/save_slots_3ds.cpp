@@ -17,6 +17,7 @@
 #include "Control/shopping.h"
 #include "Control/stuntjump.h"
 #include "Control/tag.h"
+#include "Core/Camera.h"
 #include "Core/FileMgr.h"
 #include "Core/KeyGen.h"
 #include "Core/Pad.h"
@@ -36,7 +37,9 @@
 #include "Vehicles/cargen.h"
 
 #include "../source/persistence_3ds.h"
+#include "bottom_ui_3ds.h"
 #include "memory_3ds.h"
+#include "mission_retry_3ds.h"
 #include "paths_public_3ds.h"
 
 #include <algorithm>
@@ -74,6 +77,9 @@ int gameNumber;
 // The game whose data the last load brought.
 int loadedNumber;
 int deletedWorlds;
+int beforeSaveCalls;
+int fadeInCalls;
+int followPlayerCalls;
 
 // The operation that fails, for a file whose name contains `name`, once `after` others of its kind went well.
 enum Operation { OPERATION_NONE, OPERATION_STAT, OPERATION_OPEN, OPERATION_SIZE, OPERATION_READ, OPERATION_WRITE };
@@ -182,8 +188,34 @@ UInt32 CGenericGameStorage::ms_FilePos;
 UInt32 CGenericGameStorage::ms_FileSize;
 bool CGenericGameStorage::ms_bFailed;
 bool CGenericGameStorage::ms_bLoading;
-void CGenericGameStorage::DoGameSpecificStuffBeforeSave() {}
-void CGenericGameStorage::DoGameSpecificStuffAfterSucessLoad() {}
+bool JustLoadedDontFadeInYet;
+bool StillToFadeOut;
+void CGenericGameStorage::DoGameSpecificStuffBeforeSave() { beforeSaveCalls++; }
+void CGenericGameStorage::DoGameSpecificStuffAfterSucessLoad()
+{
+    JustLoadedDontFadeInYet = true;
+    StillToFadeOut = true;
+}
+
+UInt8 CTheScripts::ScriptSpace[SIZE_SCRIPT_SPACE];
+CRunningScript CTheScripts::ScriptsArray[NUM_SCRIPTS];
+CRunningScript *CTheScripts::pActiveScripts;
+Bool8 CTheScripts::bScriptHasFadedOut;
+UInt32 CTheScripts::SavedScriptOffsetToLoaded(UInt32 Offset) { return Offset; }
+
+CPlaceable::CPlaceable() {}
+CPlaceable::~CPlaceable() {}
+CMatrix::~CMatrix() {}
+void CCam::Init() {}
+CCamera::CCamera() {}
+CCamera::~CCamera() {}
+CCamera TheCamera;
+void CCamera::Fade(float, Int16 OutOrIn)
+{
+    if (OutOrIn == CCamera::FADE_IN)
+        fadeInCalls++;
+}
+void PortBottomUiFollowPlayer() { followPlayerCalls++; }
 
 static std::vector<CSaveSlotInfo> SaveList;
 static std::vector<int32> SaveFilesFound;
@@ -955,6 +987,90 @@ void CheckBackupIsPutBack()
     CHECK(Exists(SlotPath(1)) && !Exists(SlotPath(1, ".bak")));
 }
 
+void CheckMissionRetrySnapshotRoundTrip()
+{
+    Clear();
+    PortMissionRetryClearSnapshot();
+    beforeSaveCalls = 0;
+    fadeInCalls = 0;
+    followPlayerCalls = 0;
+    CTheScripts::bScriptHasFadedOut = FALSE;
+    memset(CTheScripts::ScriptsArray, 0, sizeof(CTheScripts::ScriptsArray));
+    CTheScripts::pActiveScripts = NULL;
+
+    // Seed manual slot 1 to confirm mission retry capture never touches GTASAsf1.b.
+    gameNumber = 3;
+    CHECK(PcSaveHelper.SaveSlot(0) == NO_ERR_SUCCESS);
+    const Bytes manualBefore = ReadWhole(SlotPath(0));
+    const int beforeSaveAfterManual = beforeSaveCalls;
+
+    // Capture a pre-mission retry snapshot for starter thread slot 5.
+    gameNumber = 9;
+    PortMissionRetryMeta meta;
+    memset(&meta, 0, sizeof(meta));
+    meta.missionId = 18u;
+    meta.seekPosition = 0x44000u;
+    meta.starterThreadPcOffset = 0x12040u;
+    meta.starterThreadIndex = 5u;
+    meta.starterThreadBaseOffset = 0u;
+    memcpy(meta.starterThreadName, "smoke1\0\0", 8);
+    meta.flags = 0u;
+
+    CHECK(CGenericGameStorage::SaveMissionRetrySnapshot(meta));
+    CHECK(beforeSaveCalls == beforeSaveAfterManual);
+    CHECK(ReadWhole(SlotPath(0)) == manualBefore);
+    PortMissionRetryOnCaptureSuccess(meta.missionId);
+    CHECK(PortMissionRetryAvailable());
+
+    // Simulate active starter thread advanced past command before retry load.
+    CRunningScript &starter = CTheScripts::ScriptsArray[5];
+    starter.bActive = TRUE;
+    starter.bIsThisAStreamedScript = FALSE;
+    starter.ScriptBrainType = -1;
+    memcpy(starter.ScriptName, "smoke1\0\0", 8);
+    starter.BaseAddressOfThisScript = CTheScripts::ScriptSpace;
+    starter.PCPointer = CTheScripts::ScriptSpace + 0x12050u;
+    starter.ActivateTime = 99999u;
+    CTheScripts::pActiveScripts = &starter;
+
+    // Arm and execute GenericLoad from retry.bin.
+    CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
+    loadedNumber = 0;
+    bool wrongVersion = false;
+    CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!wrongVersion);
+    CHECK(loadedNumber == 9);
+    CHECK(starter.PCPointer == CTheScripts::ScriptSpace + meta.starterThreadPcOffset);
+    CHECK(starter.ActivateTime == 0u);
+    CHECK(PortMissionRetryIsReplaying());
+    CHECK(!JustLoadedDontFadeInYet && !StillToFadeOut);
+    CHECK(fadeInCalls == 1);
+    CHECK(followPlayerCalls == 1);
+    CHECK(PortMissionRetryConsumeReplayLaunch(meta.missionId));
+    CHECK(!PortMissionRetryIsReplaying());
+
+    // Corrupting retry.bin makes GenericLoad reject cleanly and clear snapshot.
+    char retryPath[260];
+    CHECK(PortMissionRetryBuildPath(retryPath, sizeof(retryPath)));
+    CHECK(PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES));
+    {
+        FILE *f = fopen(retryPath, "r+b");
+        CHECK(f != NULL);
+        if (f) {
+            CHECK(fseek(f, 128L, SEEK_SET) == 0);
+            int ch = fgetc(f);
+            CHECK(fseek(f, 128L, SEEK_SET) == 0);
+            CHECK(fputc(ch ^ 0xFF, f) != EOF);
+            CHECK(fclose(f) == 0);
+        }
+    }
+    CHECK(!CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(!PortMissionRetryAvailable());
+    CHECK(!Exists(retryPath));
+    CHECK(ReadWhole(SlotPath(0)) == manualBefore);
+    PortMissionRetryClearSnapshot();
+}
+
 }  // namespace
 
 char *GetSavedGameDateAndTime(int slot)
@@ -986,6 +1102,7 @@ int main()
     CheckLanguageRefresh();
     CheckReportErrorBlocks();
     CheckBackupIsPutBack();
+    CheckMissionRetrySnapshotRoundTrip();
 
     Clear();
     CHECK(rmdir(userDirectory) == 0);

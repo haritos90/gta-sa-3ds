@@ -11,6 +11,7 @@
 #include "frontend_3ds.h"
 #include "gyro_3ds.h"
 #include "loc_3ds.h"
+#include "mission_retry_3ds.h"
 #include "pixel_font_3ds.h"
 #include "pool_ui_3ds.h"
 #include "render_3ds.h"
@@ -156,6 +157,28 @@ bool g_initialized = false;
 PortBottomThrottleState g_bottomThrottle;
 PortBottomUiView g_lastRenderedView = PORT_BOTTOM_VIEW_NONE;
 u64 g_lastRenderTick = 0;
+bool g_retryPromptTouchDown = false;
+PortMissionRetryPromptHit g_retryPromptPressedHit = PORT_MISSION_RETRY_HIT_NONE;
+int g_retryPromptTouchX = 0;
+int g_retryPromptTouchY = 0;
+
+bool IsMissionRetryBannerActive()
+{
+    if (g_uiState.diagActive || g_uiState.inMenu || g_uiState.poolActive)
+        return false;
+    if (PortBottomResolveOverlay(g_uiState) != PORT_BOTTOM_OVERLAY_NONE)
+        return false;
+    const PortBottomUiView view = PortBottomResolveView(g_uiState);
+    if (view == PORT_BOTTOM_VIEW_NONE || view == PORT_BOTTOM_VIEW_MENU || view == PORT_BOTTOM_VIEW_POOL)
+        return false;
+    return PortMissionRetryIsPromptVisible();
+}
+
+void ResetRetryPromptTouch()
+{
+    g_retryPromptTouchDown = false;
+    g_retryPromptPressedHit = PORT_MISSION_RETRY_HIT_NONE;
+}
 
 PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen);
 
@@ -407,6 +430,15 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
     fp.activeRadioStation = g_uiState.activeRadioStation;
     fp.hasUserTracks = g_uiState.hasUserTracks;
     fp.locRevision = PortLocRevision();
+    if (IsMissionRetryBannerActive()) {
+        const uint32_t secs = (uint32_t)PortMissionRetryPromptSecondsLeft((uint32_t)osGetTime());
+        uint32_t hoverHit = 0u;
+        if (g_retryPromptTouchDown &&
+            PortMissionRetryHitTestPrompt(g_retryPromptTouchX, g_retryPromptTouchY) == g_retryPromptPressedHit) {
+            hoverHit = (uint32_t)g_retryPromptPressedHit & 3u;
+        }
+        fp.retryPromptState = 1u | ((secs & 0x3Fu) << 1) | (hoverHit << 8);
+    }
 
     const PortBottomOverlayMode activeOverlay = PortBottomResolveOverlay(g_uiState);
     fp.overlayMode = (int)activeOverlay;
@@ -2394,6 +2426,8 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return (screen == SCR_MAINMENU) ? PORT_MENU_ITEM_MAIN_UPDATE_AVAILABLE : PORT_MENU_ITEM_OPT_CHECK_UPDATES;
     case MENUOPT_CHEATS_OPEN:
         return PORT_MENU_ITEM_PAUSE_CHEATS;
+    case MENUOPT_3DS_RETRY_MISSION:
+        return PORT_MENU_ITEM_PAUSE_RETRY_MISSION;
     case MENUOPT_SLIDER_BRIGHTNESS:
         return PORT_MENU_ITEM_DISPLAY_TOP_BRIGHTNESS;
     case MENUOPT_3DS_BOTTOM_BRIGHTNESS:
@@ -3205,6 +3239,58 @@ void DrawPoolView()
     }
 }
 
+void DrawMissionRetryPromptBanner()
+{
+    PortMissionRetryPromptLayout promptLayout;
+    PortMissionRetryGetPromptLayout(&promptLayout);
+
+    const uint32_t nowMs = (uint32_t)osGetTime();
+    const uint32_t remMs = PortMissionRetryPromptRemainingMs(nowMs);
+    const int secsLeft = PortMissionRetryPromptSecondsLeft(nowMs);
+
+    const PortBottomRect &card = promptLayout.cardRect;
+    DrawBorderedRect(card.x0, card.y0, card.x1, card.y1, COL_MENU_CARD_BG, COL_GOLD);
+    DrawSolidRect(card.x0, card.y0, card.x0 + 3, card.y1, COL_GOLD);
+
+    PrintPickerAscii(card.x0 + 10, card.y0 + 5, PORT_PICKER_FONT_HEADER_SX, PORT_PICKER_FONT_HEADER_SY, FO_LEFT,
+                     COL_GOLD, PortLocGet("retry.prompt.title"), card.x1 - card.x0 - 54);
+
+    char secText[16];
+    snprintf(secText, sizeof(secText), PortLocGet("retry.prompt.seconds_fmt"), secsLeft);
+    PrintPickerAscii(card.x1 - 8, card.y0 + 6, PORT_PICKER_FONT_TILE_COMPACT_SX, PORT_PICKER_FONT_TILE_COMPACT_SY,
+                     FO_RIGHT, COL_TEXT_MUTED, secText, 38);
+
+    const bool retryPressed = g_retryPromptTouchDown && g_retryPromptPressedHit == PORT_MISSION_RETRY_HIT_RETRY &&
+                              PortMissionRetryHitTestPrompt(g_retryPromptTouchX, g_retryPromptTouchY) ==
+                                  PORT_MISSION_RETRY_HIT_RETRY;
+    const PortBottomRect &retryBtn = promptLayout.retryRect;
+    DrawBorderedRect(retryBtn.x0, retryBtn.y0, retryBtn.x1, retryBtn.y1,
+                     retryPressed ? COL_GOLD : COL_KB_PRIMARY_FILL,
+                     retryPressed ? COL_KB_HELD_LIGHT : COL_GOLD);
+    PrintPickerAscii((retryBtn.x0 + retryBtn.x1) / 2, retryBtn.y0 + 7, PORT_PICKER_FONT_HEADER_SX,
+                     PORT_PICKER_FONT_HEADER_SY, FO_CENTRE, COL_BG_WARM_BLACK, PortLocGet("retry.prompt.retry"),
+                     retryBtn.x1 - retryBtn.x0 - 10);
+
+    const bool dismissPressed = g_retryPromptTouchDown &&
+                                g_retryPromptPressedHit == PORT_MISSION_RETRY_HIT_DISMISS &&
+                                PortMissionRetryHitTestPrompt(g_retryPromptTouchX, g_retryPromptTouchY) ==
+                                    PORT_MISSION_RETRY_HIT_DISMISS;
+    const PortBottomRect &dismissBtn = promptLayout.dismissRect;
+    DrawBorderedRect(dismissBtn.x0, dismissBtn.y0, dismissBtn.x1, dismissBtn.y1,
+                     dismissPressed ? COL_PRESSED_FILL : COL_KB_ACTION_FILL,
+                     dismissPressed ? COL_GOLD : COL_TRACK_DIVIDER);
+    PrintPickerAscii((dismissBtn.x0 + dismissBtn.x1) / 2, dismissBtn.y0 + 7, PORT_PICKER_FONT_HEADER_SX,
+                     PORT_PICKER_FONT_HEADER_SY, FO_CENTRE, dismissPressed ? COL_GOLD : COL_TEXT_PRIMARY,
+                     PortLocGet("retry.prompt.dismiss"), dismissBtn.x1 - dismissBtn.x0 - 10);
+
+    const PortBottomRect &track = promptLayout.progressTrackRect;
+    DrawSolidRect(track.x0, track.y0, track.x1, track.y1, COL_TRACK_DIVIDER);
+    const int trackW = track.x1 - track.x0;
+    const int fillW = (int)(((uint64_t)trackW * (uint64_t)remMs) / (uint64_t)PORT_MISSION_RETRY_PROMPT_TIMEOUT_MS);
+    if (fillW > 0)
+        DrawSolidRect(track.x0, track.y0, track.x0 + fillW, track.y1, COL_GOLD);
+}
+
 bool ComputeLiveGameplayFlag(bool inMenu)
 {
     if (gGameState != GS_PLAYING_GAME || inMenu)
@@ -3239,8 +3325,11 @@ void PortBottomUiSyncState(bool uiReady, bool inMenu, bool inGameplayScene, int 
 void PortBottomUiOnMenuTransition(bool menuOpen)
 {
     EnsureInitialized();
-    if (menuOpen)
+    if (menuOpen) {
         PortBottomTouchCancel(g_uiState);
+        ResetRetryPromptTouch();
+        PortMissionRetryOnPauseMenuOpened();
+    }
     g_uiState.gameplayStarted = true;
     g_uiState.inMenu = menuOpen;
     g_uiState.inGameplayScene = menuOpen ? false : ComputeLiveGameplayFlag(false);
@@ -3336,6 +3425,7 @@ void PortBottomUiResetForMenu()
     g_uiState.rotateWithCamera = true;
     g_uiState.mapRange = PORT_BOTTOM_MAP_DEFAULT_RANGE;
     g_lastRenderedView = PORT_BOTTOM_VIEW_NONE;
+    ResetRetryPromptTouch();
     PortBottomTouchCancel(g_uiState);
     PortBottomThrottleReset(g_bottomThrottle);
 }
@@ -3421,6 +3511,18 @@ void PortBottomUiTouchDown(int x, int y)
         return;
     }
     SyncLiveInteractionFlags();
+    if (IsMissionRetryBannerActive()) {
+        const PortMissionRetryPromptHit hit = PortMissionRetryHitTestPrompt(x, y);
+        if (hit != PORT_MISSION_RETRY_HIT_NONE) {
+            PortBottomTouchCancel(g_uiState);
+            g_retryPromptTouchDown = true;
+            g_retryPromptPressedHit = hit;
+            g_retryPromptTouchX = x;
+            g_retryPromptTouchY = y;
+            PortBottomThrottleForceDirty(g_bottomThrottle);
+            return;
+        }
+    }
     if (PortBottomUiIsPoolViewActive()) {
         PortBottomTouchCancel(g_uiState);
         PortPoolTouchDown(PortPoolUiState(), x, y);
@@ -3437,6 +3539,12 @@ void PortBottomUiTouchMove(int x, int y)
     EnsureInitialized();
     if (!g_uiState.diagActive && PortCheatsIsScreenActive()) {
         PortCheatsHandleTouchMove(x, y);
+        return;
+    }
+    if (g_retryPromptTouchDown) {
+        g_retryPromptTouchX = x;
+        g_retryPromptTouchY = y;
+        PortBottomThrottleForceDirty(g_bottomThrottle);
         return;
     }
     if (PortBottomUiIsPoolViewActive()) {
@@ -3456,6 +3564,21 @@ void PortBottomUiTouchUp(int x, int y)
         PortCheatsHandleTouchUp(x, y);
         return;
     }
+    if (g_retryPromptTouchDown) {
+        const PortMissionRetryPromptHit pressed = g_retryPromptPressedHit;
+        ResetRetryPromptTouch();
+        if (IsMissionRetryBannerActive() && PortMissionRetryHitTestPrompt(x, y) == pressed) {
+            if (pressed == PORT_MISSION_RETRY_HIT_RETRY) {
+                AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f, 1.0f);
+                PortMissionRetryRequest();
+            } else if (pressed == PORT_MISSION_RETRY_HIT_DISMISS) {
+                AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_BACK, 0.0f, 1.0f);
+                PortMissionRetryDismissPrompt();
+            }
+        }
+        PortBottomThrottleForceDirty(g_bottomThrottle);
+        return;
+    }
     SyncLiveInteractionFlags();
     PortPoolTouchUp(PortPoolUiState());
     PortBottomAction action = PortBottomTouchUp(g_uiState, x, y);
@@ -3471,6 +3594,7 @@ void PortBottomUiTouchCancel()
         PortCheatsHandleTouchCancel();
         return;
     }
+    ResetRetryPromptTouch();
     PortPoolTouchCancel(PortPoolUiState());
     PortBottomTouchCancel(g_uiState);
     PortBottomThrottleForceDirty(g_bottomThrottle);
@@ -3588,6 +3712,15 @@ void PortBottomUiRender()
         DrawPoolView();
     } else if (view != PORT_BOTTOM_VIEW_NONE) {
         DrawIdleView(layout);
+    }
+
+    if (IsMissionRetryBannerActive()) {
+        // Flush underlying map and HUD text so labels cannot bleed through the card.
+        FlushBottomRects();
+        CSprite2d::RenderVertexBuffer();
+        CFont::RenderFontBuffer();
+        CSprite::FlushSpriteBuffer();
+        DrawMissionRetryPromptBanner();
     }
 
     FlushBottomRects();

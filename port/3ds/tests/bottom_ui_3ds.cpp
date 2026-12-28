@@ -1663,6 +1663,11 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(desc.hasContent && strcmp(desc.screenTitle, "PAUSE MENU") == 0);
     CHECK(strcmp(desc.optionTitle, "CHEATS") == 0);
     CHECK(desc.warning && desc.warning[0] != '\0');
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_PAUSE_RETRY_MISSION, false, false, &desc);
+    CHECK(desc.hasContent && strcmp(desc.screenTitle, "PAUSE MENU") == 0);
+    CHECK(strcmp(desc.optionTitle, "RETRY MISSION") == 0);
+    CHECK(desc.body && strstr(desc.body, "checkpoint") != NULL);
+    CHECK(desc.warning && strstr(desc.warning, "Manual save") != NULL);
 
     // Only the layout with two sticks explains that the screen senses one touch.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_BOTTOM_SCREEN, false, false, &desc);

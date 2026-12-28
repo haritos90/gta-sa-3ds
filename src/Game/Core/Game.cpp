@@ -149,6 +149,7 @@
 #include "../win/osw.h"
 #include "MovieTool.h"
 #ifdef PLATFORM_3DS
+#include "mission_retry_3ds.h"
 #include "settings_presets_3ds.h"
 #include "startup_3ds.h"
 #else
@@ -537,6 +538,11 @@ void CGame::InitialiseWhenRestarting() {
   bool bWrongVersion;
 
   CTimer::Initialise();
+
+#ifdef PLATFORM_3DS
+  if (!PortMissionRetryIsLoadPending())
+    PortMissionRetryClearSnapshot();
+#endif
 
   CEventScanner::m_sDeadPedWalkingTimer = 0;
 

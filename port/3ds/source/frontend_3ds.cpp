@@ -18,6 +18,7 @@
 #include "input_3ds.h"
 #include "loc_3ds.h"
 #include "memory_3ds.h"
+#include "mission_retry_3ds.h"
 #include "paths_public_3ds.h"
 #include "registry_3ds.h"
 #include "render_3ds.h"
@@ -38,6 +39,7 @@
 #include "Core/Camera.h"
 #include "Core/Debug.h"
 #include "Core/FileMgr.h"
+#include "Core/Game.h"
 #include "Core/Main.h"
 #include "Core/Pad.h"
 #include "Core/Renderer.h"
@@ -2268,6 +2270,13 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
             PortBottomUiMarkDirty();
         }
         return true;
+    case MENUOPT_3DS_RETRY_MISSION:
+        if (!menu->m_MainMenu)
+        {
+            if (!PortMissionRetryRequest())
+                AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f, 1.0f);
+        }
+        return true;
     default:
         return false;
     }
@@ -2462,6 +2471,8 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_BUTTON_DEFAULTS:
             case MENUOPT_3DS_GAME_RESET_PC:
             case MENUOPT_3DS_GAME_RESET_PS2:
+            case MENUOPT_CHEATS_OPEN:
+            case MENUOPT_3DS_RETRY_MISSION:
             case MENUOPT_JUMP:
             case MENUOPT_JUMP_MOUSEJOYPAD:
             case MENUOPT_BACK:
@@ -2720,6 +2731,7 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
     }
 
     static const PortTextOverride kEntryLabels[] = {
+        {"3DS_RTM", "menu.pause.retry_mission"},
         {"3DS_CHT", "menu.title.cheats"},
         {"3DS_FPS", "menu.opt.fps_counter"},
         {"3DS_S3D", "menu.opt.stereo_3d"},
@@ -3594,52 +3606,92 @@ void PortCheatsHandleTouchCancel()
     PortBottomUiMarkDirty();
 }
 
+bool PortMissionRetryRequest()
+{
+    if (!PortMissionRetryArmLoadPending(PORT_MISSION_RETRY_SAVE_BYTES))
+        return false;
+    const bool wasMenuActive = FrontEndMenuManager.m_bMenuActive != 0;
+    if (!FrontEndMenuManager.m_MainMenu)
+        FrontEndMenuManager.DoSettingsBeforeStartingAGame();
+    // Avoid triggering menu-close persistence when reloading directly from gameplay.
+    FrontEndMenuManager.m_bWantsToCloseMenu = wasMenuActive;
+    CGame::bMissionPackGame = 0;
+    FrontEndMenuManager.WantsToLoad = true;
+    FrontEndMenuManager.m_WantsToRestartGame = true;
+    PortBottomUiMarkDirty();
+    return true;
+}
+
 void CMenuManager::SyncPauseMenuCheatsEntry()
 {
     sMenuScreen &pause = aScreens[SCR_PAUSEMENU];
+    const bool allowRetry = !m_MainMenu && PortMissionRetryAvailable() && CReplay::Mode != REPLAY_MODE_PLAYBACK &&
+                            FindPlayerPed() != NULL;
     const bool allowCheats = !m_MainMenu && !CCutsceneMgr::IsCutsceneRunning() &&
                              !CCutsceneMgr::IsCutsceneProcessing() && CReplay::Mode != REPLAY_MODE_PLAYBACK &&
                              CWorld::Players[0].PlayerState == CPlayerInfo::PLAYERSTATE_PLAYING &&
                              FindPlayerPed() != NULL;
-    const bool currentlyShown = pause.m_aEntries[6].m_nAction == MENUOPT_CHEATS_OPEN;
-    if (allowCheats != currentlyShown)
+
+    uint8 expectedActions[4] = {MENUOPT_NONE, MENUOPT_NONE, MENUOPT_NONE, MENUOPT_NONE};
+    int nextIdx = 6;
+    if (allowRetry)
+        expectedActions[nextIdx++ - 6] = MENUOPT_3DS_RETRY_MISSION;
+    if (allowCheats)
+        expectedActions[nextIdx++ - 6] = MENUOPT_CHEATS_OPEN;
+    const int quitIdx = nextIdx++;
+    expectedActions[quitIdx - 6] = MENUOPT_JUMP;
+
+    bool layoutChanged = false;
+    for (int i = 0; i < 4; i++)
     {
-        for (int i = 1; i <= 5; i++)
+        if (pause.m_aEntries[6 + i].m_nAction != expectedActions[i])
+        {
+            layoutChanged = true;
+            break;
+        }
+    }
+
+    const int extraRows = (allowRetry ? 1 : 0) + (allowCheats ? 1 : 0);
+    const int16 startY = (extraRows >= 2) ? 110 : (extraRows == 1 ? 124 : 140);
+    if (pause.m_aEntries[0].m_nY != startY)
+        layoutChanged = true;
+    pause.m_aEntries[0].m_nY = startY;
+
+    if (layoutChanged)
+    {
+        for (int i = 1; i <= 9; i++)
         {
             pause.m_aEntries[i].m_nX = 0;
             pause.m_aEntries[i].m_nY = 0;
         }
-    }
-    if (allowCheats)
-    {
-        pause.m_aEntries[0].m_nY = 124;
-        if (!currentlyShown)
+        int slot = 6;
+        if (allowRetry)
+        {
+            sMenuEntry retryEntry = {MENUOPT_3DS_RETRY_MISSION, "3DS_RTM", TI_ENTER, 0, 0, 0, MENU_ALIGN_CENTRE};
+            pause.m_aEntries[slot++] = retryEntry;
+        }
+        if (allowCheats)
         {
             sMenuEntry cheatsEntry = {MENUOPT_CHEATS_OPEN, "3DS_CHT", TI_ENTER, SCR_3DS_CHEATS, 0, 0,
                                       MENU_ALIGN_CENTRE};
-            sMenuEntry quitEntry = {MENUOPT_JUMP, "FEP_QUI", TI_ENTER, SCR_QUIT, 0, 0, MENU_ALIGN_CENTRE};
-            pause.m_aEntries[6] = cheatsEntry;
-            pause.m_aEntries[7] = quitEntry;
-            pause.m_aEntries[8].m_nAction = MENUOPT_NONE;
-            pause.m_aEntries[8].m_szName[0] = '\0';
+            pause.m_aEntries[slot++] = cheatsEntry;
         }
-        aScreens[SCR_QUIT].m_nParentOption = 7;
-        aScreens[SCR_3DS_CHEATS].m_nParentOption = 6;
-    }
-    else
-    {
-        pause.m_aEntries[0].m_nY = 140;
-        if (currentlyShown)
+        sMenuEntry quitEntry = {MENUOPT_JUMP, "FEP_QUI", TI_ENTER, SCR_QUIT, 0, 0, MENU_ALIGN_CENTRE};
+        pause.m_aEntries[slot++] = quitEntry;
+        for (int i = slot; i < NUM_MENU_ENTRIES; i++)
         {
-            sMenuEntry quitEntry = {MENUOPT_JUMP, "FEP_QUI", TI_ENTER, SCR_QUIT, 0, 0, MENU_ALIGN_CENTRE};
-            pause.m_aEntries[6] = quitEntry;
-            pause.m_aEntries[7].m_nAction = MENUOPT_NONE;
-            pause.m_aEntries[7].m_szName[0] = '\0';
+            pause.m_aEntries[i].m_nAction = MENUOPT_NONE;
+            pause.m_aEntries[i].m_szName[0] = '\0';
+            pause.m_aEntries[i].m_nX = 0;
+            pause.m_aEntries[i].m_nY = 0;
         }
-        aScreens[SCR_QUIT].m_nParentOption = 6;
-        if (CurrentScreen == SCR_PAUSEMENU && CurrentOption >= 7)
-            CurrentOption = 6;
     }
+
+    if (allowCheats)
+        aScreens[SCR_3DS_CHEATS].m_nParentOption = allowRetry ? 7 : 6;
+    aScreens[SCR_QUIT].m_nParentOption = (int8)quitIdx;
+    if (CurrentScreen == SCR_PAUSEMENU && CurrentOption > quitIdx)
+        CurrentOption = (int8)quitIdx;
 }
 
 void CMenuManager::DrawCheatsScreen()

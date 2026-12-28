@@ -896,6 +896,7 @@ add_test(NAME save_slot_cache_3ds COMMAND save_slot_cache_3ds_test)
 # Test writing, checking and listing saved games over failed reads, writes and allocations
 add_executable(save_slots_3ds_test
   save_slots_3ds.cpp
+  ../source/mission_retry_3ds.cpp
   ../source/persistence_3ds.cpp
   ../../../src/Game/SaveLoad/GenericGameStorage_overlap.cpp
   ../../../src/Game/SaveLoad/PCSave.cpp
@@ -1672,3 +1673,12 @@ target_include_directories(shop_weapon_guard_3ds_test PRIVATE
   ${CMAKE_CURRENT_BINARY_DIR}/shop_weapon_guard
   ../../linux/include ../include ../../../src/Game ../../../src ../../../src/RenderWare/include)
 add_test(NAME shop_weapon_guard_3ds COMMAND shop_weapon_guard_3ds_test)
+
+# Verify mission retry checkpoint header, CRC32 validation, atomic replacement, state machine, and prompt layout
+add_executable(mission_retry_3ds_test
+  mission_retry_3ds.cpp
+  ../source/mission_retry_3ds.cpp
+  ../source/persistence_3ds.cpp)
+set_property(TARGET mission_retry_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(mission_retry_3ds_test PRIVATE ../include ../source ../../linux)
+add_test(NAME mission_retry_3ds COMMAND mission_retry_3ds_test)

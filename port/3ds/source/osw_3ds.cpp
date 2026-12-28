@@ -34,6 +34,7 @@
 #include "gpu_release_3ds.h"
 #include "grass_3ds.h"
 #include "memory_3ds.h"
+#include "mission_retry_3ds.h"
 #include "heap_split_3ds.h"
 #include "heap_rescue_3ds.h"
 #include "input_3ds.h"
@@ -62,6 +63,7 @@
 #include "Animation/CutsceneMgr.h"
 #include "Animation/RpAnimBlend.h"
 #include "Control/cheat.h"
+#include "Control/gamelogic.h"
 #include "Control/script.h"
 #include "Core/Camera.h"
 #include "Core/FileMgr.h"
@@ -983,6 +985,26 @@ void MessageLoop()
     u32 touchKeysDown = hidKeysDown();
     u32 touchKeysHeld = hidKeysHeld();
     u32 touchKeysUp = hidKeysUp();
+    if (gGameState == GS_PLAYING_GAME) {
+        PortMissionRetryTickInput retryTick;
+        retryTick.nowMs = (uint32_t)osGetTime();
+        retryTick.inGameplayState = CGameLogic::GameState == CGameLogic::GAMESTATE_PLAYING;
+        retryTick.playerAliveAndPlaying =
+            FindPlayerPed() != NULL && CWorld::Players[CWorld::PlayerInFocus].PlayerState == CPlayerInfo::PLAYERSTATE_PLAYING;
+        retryTick.screenClear = TheCamera.GetScreenFadeStatus() == CLEAR_SCREEN;
+        retryTick.inMenu = inMenu;
+        retryTick.onMission = CTheScripts::IsPlayerOnAMission() != 0;
+        retryTick.inCutscene = CCutsceneMgr::IsCutsceneProcessing() != 0;
+        retryTick.widescreenOn = TheCamera.m_WideScreenOn != 0;
+        if (PortMissionRetryTickPrompt(retryTick))
+            PortBottomUiMarkDirty();
+        if (PortMissionRetryIsPromptVisible() && !inMenu && !PortBottomUiIsDiagActive()) {
+            // Confirm quick-retry with L+R+Select so it never collides with movement or Trip Skip.
+            const u32 retryChord = KEY_L | KEY_R | KEY_SELECT;
+            if ((touchKeysHeld & retryChord) == retryChord && (touchKeysDown & retryChord) != 0)
+                PortMissionRetryRequest();
+        }
+    }
     int scriptTouchX = 0;
     int scriptTouchY = 0;
     const bool scriptTouch = PortTestHarnessApplyTouch(&scriptTouchX, &scriptTouchY, KEY_TOUCH, &touchKeysDown,
@@ -1408,6 +1430,8 @@ int main(int argc, char **argv)
                     }
                 }
                 // Show top-screen loading and collision cache progress while initializing.
+                if (!FrontEndMenuManager.WantsToLoad)
+                    PortMissionRetryClearSnapshot();
                 PortLoadProgressBegin();
                 InitialiseGame();
                 PortLoadProgressEnd();

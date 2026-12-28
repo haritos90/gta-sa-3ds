@@ -49,6 +49,9 @@
 #include "pickups.h"
 #include "restart.h"
 #include "script.h"
+#ifdef PLATFORM_3DS
+#include "mission_retry_3ds.h"
+#endif
 
 // SIN/COS commands go through Maths.h's DEGTORAD: libGTASA's rows 5907:26 and
 // 5922:26 put the multiply and the divide in one column (was `x * (PI /
@@ -1255,6 +1258,9 @@ Int8 CRunningScript::ProcessCommands700To799(Int32 CurrCommand) {
                           CStats::GetStatValue(KILLS_SINCE_LAST_CHECKPOINT));
     CStats::SetStatValue(KILLS_SINCE_LAST_CHECKPOINT, 0.0f);
     CTheScripts::LastMissionPassedTime = CTimer::GetTimeInMilliseconds();
+#ifdef PLATFORM_3DS
+    PortMissionRetryOnMissionPassed();
+#endif
     return 0;
   case COMMAND_SET_CHAR_RUNNING:
     return 0;

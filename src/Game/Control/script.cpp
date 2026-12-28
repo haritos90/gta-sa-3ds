@@ -99,6 +99,7 @@
 #ifdef PLATFORM_3DS
 #include "../skeleton/platform.h"
 #include "diag_hooks_3ds.h"
+#include "mission_retry_3ds.h"
 #include "render_hooks_3ds.h"
 #include "startup_3ds.h"
 #endif
@@ -234,6 +235,9 @@ void CMissionCleanup::Process() {
   Int32 ActualIndex;
 
   DoFadeScrewUpCheck();
+#ifdef PLATFORM_3DS
+  PortMissionRetryOnMissionCleanup();
+#endif
 
   CTrain::DisableRandomTrains(false);
   CTrain::ReleaseMissionTrains();

@@ -43,7 +43,9 @@
 #include <stdio.h>
 #include <string.h>
 #ifdef PLATFORM_3DS
+#include "bottom_ui_3ds.h"
 #include "memory_3ds.h"
+#include "mission_retry_3ds.h"
 #include "paths_public_3ds.h"
 #include <errno.h>
 #include <unistd.h>
@@ -62,7 +64,11 @@
 // itself is PC's, byte for byte. Our name
 static char SaveTempName[MAX_PATH + 4];
 #ifdef PLATFORM_3DS
+static_assert(PORT_MISSION_RETRY_SAVE_BYTES == SAVE_FILE_SIZE,
+              "mission retry payload size must match SAVE_FILE_SIZE");
 static bool s_SaveFileForWriting = false;
+static uint32_t *s_pRetryWriteCrc = nullptr;
+static UInt32 s_FileBaseOffset = 0;
 static const int SAVE_READ_ATTEMPTS = 4;
 static const unsigned SAVE_READ_RETRY_US = 25000;
 
@@ -74,6 +80,52 @@ static uint8 *NewWorkBuffer() {
   if (pBuffer == NULL && PortMemoryReserveRelease())
     pBuffer = new (std::nothrow) uint8[SAVE_WORK_BUFFER_SIZE + 1];
   return pBuffer;
+}
+
+static bool RewindMissionRetryStarter(const PortMissionRetryHeader &header) {
+  const UInt32 loadedPcOffset =
+      CTheScripts::SavedScriptOffsetToLoaded(header.starterThreadPcOffset);
+  if (loadedPcOffset >= SIZE_MAIN_SCRIPT)
+    return false;
+
+  UInt8 *expectedBase = nullptr;
+  if (header.starterThreadBaseOffset != PORT_MISSION_RETRY_BASE_OFFSET_NULL) {
+    if (header.starterThreadBaseOffset >= SIZE_SCRIPT_SPACE)
+      return false;
+    expectedBase = CTheScripts::ScriptSpace + header.starterThreadBaseOffset;
+  }
+
+  CRunningScript *pStarter = nullptr;
+  if (header.starterThreadIndex < NUM_SCRIPTS) {
+    CRunningScript *pCand = &CTheScripts::ScriptsArray[header.starterThreadIndex];
+    if (pCand->bActive && !pCand->bIsThisAStreamedScript &&
+        pCand->ScriptBrainType == -1 &&
+        memcmp(pCand->ScriptName, header.starterThreadName,
+               SCRIPT_TEXT_LABEL_LENGTH) == 0 &&
+        pCand->BaseAddressOfThisScript == expectedBase) {
+      pStarter = pCand;
+    }
+  }
+  if (!pStarter) {
+    for (CRunningScript *pCur = CTheScripts::pActiveScripts; pCur != nullptr;
+         pCur = pCur->pNext) {
+      if (pCur->bActive && !pCur->bIsThisAStreamedScript &&
+          pCur->ScriptBrainType == -1 &&
+          memcmp(pCur->ScriptName, header.starterThreadName,
+                 SCRIPT_TEXT_LABEL_LENGTH) == 0 &&
+          pCur->BaseAddressOfThisScript == expectedBase) {
+        pStarter = pCur;
+        break;
+      }
+    }
+  }
+  if (!pStarter)
+    return false;
+
+  pStarter->PCPointer = CTheScripts::ScriptSpace + loadedPcOffset;
+  pStarter->ActivateTime = 0;
+  pStarter->bActive = TRUE;
+  return true;
 }
 #endif
 
@@ -90,13 +142,256 @@ static bool FinishSaveFile(bool whole, const char *slotFileName) {
 
 static void MakeSaveNameSave(char *pName);
 
+#ifdef PLATFORM_3DS
+bool CGenericGameStorage::WriteAllSaveBlocks() {
+  CSimpleVariablesSaveStructure simpleVars;
+
+  for (int32 block = 0; block < BLOCK_NUMBLOCKS; block++) {
+    if (!SaveDataToWorkBuffer(ms_BlockTagName, SAVE_BLOCK_TAG_LENGTH))
+      return false;
+
+    switch (block) {
+    case BLOCK_SIMPLE_VARIABLES:
+      simpleVars.Construct();
+      ms_bFailed = !SaveDataToWorkBuffer(&simpleVars, sizeof(simpleVars));
+      break;
+    case BLOCK_SCRIPTS:
+      CTheScripts::Save();
+      break;
+    case BLOCK_POOLS:
+      CPools::Save();
+      break;
+    case BLOCK_GARAGES:
+      CGarages::Save();
+      break;
+    case BLOCK_GAMELOGIC:
+      CGameLogic::Save();
+      break;
+    case BLOCK_PATHS:
+      ThePaths.Save();
+      break;
+    case BLOCK_PICKUPS:
+      CPickups::Save();
+      break;
+    case BLOCK_PHONEINFO:
+      break;
+    case BLOCK_RESTART:
+      CRestart::Save();
+      break;
+    case BLOCK_RADAR:
+      CRadar::Save();
+      break;
+    case BLOCK_ZONES:
+      CTheZones::Save();
+      break;
+    case BLOCK_GANGS:
+      CGangs::Save();
+      break;
+    case BLOCK_CARGENERATORS:
+      CTheCarGenerators::Save();
+      break;
+    case BLOCK_PEDGENERATORS:
+      break;
+    case BLOCK_AUDIOSCRIPTOBJECT:
+      break;
+    case BLOCK_PLAYERINFO:
+      CWorld::Players[CWorld::PlayerInFocus].Save();
+      break;
+    case BLOCK_STATS:
+      CStats::Save();
+      break;
+    case BLOCK_SETPIECES:
+      CSetPieces::Save();
+      break;
+    case BLOCK_STREAMING:
+      CStreaming::Save();
+      break;
+    case BLOCK_PEDTYPE:
+      CPedType::Save();
+      break;
+    case BLOCK_TAGS:
+      CTagManager::Save();
+      break;
+    case BLOCK_IPLS:
+      CIplStore::Save();
+      break;
+    case BLOCK_SHOPPING:
+      CShopping::Save();
+      break;
+    case BLOCK_GANGWARS:
+      CGangWars::Save();
+      break;
+    case BLOCK_STUNTJUMPS:
+      CStuntJumpManager::Save();
+      break;
+    case BLOCK_ENTRYEXIT:
+      CEntryExitManager::Save();
+      break;
+    case BLOCK_RADIO:
+      CAERadioTrackManager::Save();
+      break;
+    case BLOCK_USER_3DMARKERS:
+      C3dMarkers::SaveUser3dMarkers();
+      break;
+    }
+
+    if (ms_bFailed)
+      return false;
+  }
+
+  return true;
+}
+
+bool CGenericGameStorage::SaveMissionRetrySnapshot(
+    const PortMissionRetryMeta &meta) {
+  char targetPath[MAX_PATH];
+  char tmpPath[MAX_PATH + 8];
+  if (!PortMissionRetryBuildPath(targetPath, sizeof(targetPath)) ||
+      !PortMissionRetryBuildTempPath(tmpPath, sizeof(tmpPath))) {
+    return false;
+  }
+
+  const Int8 savedErrorCode = PcSaveHelper.GetErrorCode();
+  ms_bFailed = false;
+  s_SaveFileForWriting = false;
+  s_FileBaseOffset = 0;
+  s_pRetryWriteCrc = nullptr;
+
+  ms_FileHandle = CFileMgr::OpenFile(tmpPath, "wb");
+  if (ms_FileHandle == 0) {
+    PcSaveHelper.SetErrorCode(savedErrorCode);
+    return false;
+  }
+
+  if (ms_WorkBuffer == nullptr)
+    ms_WorkBuffer = NewWorkBuffer();
+  if (ms_WorkBuffer == nullptr) {
+    CloseFile();
+    unlink(tmpPath);
+    PcSaveHelper.SetErrorCode(savedErrorCode);
+    return false;
+  }
+
+  // Reserve the 64-byte header at offset 0 before streaming save blocks.
+  PortMissionRetryHeader header;
+  memset(&header, 0, sizeof(header));
+  if (CFileMgr::Write(ms_FileHandle, (char *)&header, sizeof(header)) !=
+      (int32)sizeof(header)) {
+    ms_bFailed = true;
+    CloseFile();
+    unlink(tmpPath);
+    PcSaveHelper.SetErrorCode(savedErrorCode);
+    return false;
+  }
+
+  s_SaveFileForWriting = true;
+  ms_FilePos = 0;
+  ms_WorkBufferPos = 0;
+  ms_CheckSum = 0;
+
+  uint32_t payloadCrc = PortMissionRetryCrc32Init();
+  s_pRetryWriteCrc = &payloadCrc;
+
+  bool ok = WriteAllSaveBlocks();
+
+  const int32 paddingEnd = SAVE_FILE_SIZE - SAVE_CHECKSUM_SIZE;
+  while (ok && (int32)(ms_FilePos + ms_WorkBufferPos) < paddingEnd) {
+    int diff = paddingEnd - (int32)(ms_FilePos + ms_WorkBufferPos);
+    if (ms_WorkBufferPos + diff >= SAVE_WORK_BUFFER_SIZE) {
+      ms_WorkBufferPos = SAVE_WORK_BUFFER_SIZE;
+      if (!SaveWorkBuffer(false))
+        ok = false;
+    } else {
+      ms_WorkBufferPos += diff;
+      break;
+    }
+  }
+
+  if (ok && !SaveWorkBuffer(true))
+    ok = false;
+
+  s_pRetryWriteCrc = nullptr;
+
+  if (ok && (ms_FilePos != SAVE_FILE_SIZE || ms_FileHandle == 0))
+    ok = false;
+
+  if (ok) {
+    payloadCrc = PortMissionRetryCrc32Finish(payloadCrc);
+    PortMissionRetryFillHeader(&header, meta, ms_FilePos, payloadCrc);
+    if (CFileMgr::Seek(ms_FileHandle, 0, SEEK_SET) != 0 ||
+        CFileMgr::Write(ms_FileHandle, (char *)&header, sizeof(header)) !=
+            (int32)sizeof(header)) {
+      ms_bFailed = true;
+      ok = false;
+    }
+  }
+
+  const bool closeOk = CloseFile();
+  PcSaveHelper.SetErrorCode(savedErrorCode);
+
+  if (!ok || !closeOk || !PortPersistReplace(tmpPath, targetPath, true)) {
+    unlink(tmpPath);
+    return false;
+  }
+  return true;
+}
+
+bool CGenericGameStorage::OpenMissionRetryForReading(
+    PortMissionRetryHeader *pHeader) {
+  char retryPath[MAX_PATH];
+  if (!PortMissionRetryBuildPath(retryPath, sizeof(retryPath)))
+    return false;
+  if (!PortMissionRetryValidateFile(retryPath, SAVE_FILE_SIZE, pHeader)) {
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_FILE_CORRUPT);
+    return false;
+  }
+
+  ms_FileHandle = 0;
+  for (int attempt = 1; attempt <= SAVE_READ_ATTEMPTS; attempt++) {
+    errno = 0;
+    ms_FileHandle = CFileMgr::OpenFile(retryPath, "rb");
+    if (ms_FileHandle != 0 || errno == ENOENT || attempt == SAVE_READ_ATTEMPTS)
+      break;
+    usleep(SAVE_READ_RETRY_US);
+  }
+  if (ms_FileHandle == 0) {
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_OPEN_ERR);
+    return false;
+  }
+
+  s_SaveFileForWriting = false;
+  s_FileBaseOffset = (UInt32)sizeof(PortMissionRetryHeader);
+  if (CFileMgr::Seek(ms_FileHandle, (int32)s_FileBaseOffset, SEEK_SET) != 0) {
+    CloseFile();
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
+    return false;
+  }
+
+  ms_FileSize = pHeader->saveBytes;
+  ms_FilePos = 0;
+  ms_WorkBufferPos = ms_WorkBufferSize = SAVE_WORK_BUFFER_SIZE;
+
+  if (ms_WorkBuffer == nullptr)
+    ms_WorkBuffer = NewWorkBuffer();
+  if (ms_WorkBuffer == nullptr) {
+    CloseFile();
+    PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_OPEN_ERR);
+    return false;
+  }
+
+  return true;
+}
+#endif
+
 // The end is `if (!bCloseSuccess) return false;` with FixPadsAfterSave after
 // it: Android's line table (libGTASA.so) has the test at line 392 and
 // FixPadsAfterSave at 395 with one indent, outside the test. Written as `if
 // (bCloseSuccess) { FixPadsAfterSave(); return true; } return false;` cl kept
 // the wrong copy of the ms_bFailed exit.
 bool CGenericGameStorage::GenericSave(int SlotNum) {
+#ifndef PLATFORM_3DS
   CSimpleVariablesSaveStructure simpleVars;
+#endif
 
   ms_bFailed = false;
 
@@ -114,6 +409,13 @@ bool CGenericGameStorage::GenericSave(int SlotNum) {
   SaveTranslation::BeginSave(); // #5949: the PS2 asset set's saves
 #endif
 
+#ifdef PLATFORM_3DS
+  if (!WriteAllSaveBlocks()) {
+    CloseFile();
+    FinishSaveFile(false, ms_ValidSaveName);
+    return false;
+  }
+#else
   for (int32 block = 0; block < BLOCK_NUMBLOCKS; block++) {
     if (!SaveDataToWorkBuffer(ms_BlockTagName, SAVE_BLOCK_TAG_LENGTH)) {
       CloseFile();
@@ -124,9 +426,7 @@ bool CGenericGameStorage::GenericSave(int SlotNum) {
     switch (block) {
     case BLOCK_SIMPLE_VARIABLES:
       simpleVars.Construct();
-#ifndef PLATFORM_3DS
       SaveTranslation::Stamp(&simpleVars, sizeof(simpleVars)); // #5949
-#endif
       ms_bFailed = !SaveDataToWorkBuffer(&simpleVars, sizeof(simpleVars));
       break;
     case BLOCK_SCRIPTS:
@@ -215,6 +515,7 @@ bool CGenericGameStorage::GenericSave(int SlotNum) {
       return false;
     }
   }
+#endif
 
   int32 paddingEnd = SAVE_FILE_SIZE - SAVE_CHECKSUM_SIZE;
 #ifndef PLATFORM_3DS
@@ -286,14 +587,28 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
   ms_bFailed = false;
 #ifdef PLATFORM_3DS
   PcSaveHelper.SetErrorCode(NO_ERR_SUCCESS);
+  PortMissionRetryHeader retryHeader;
+  memset(&retryHeader, 0, sizeof(retryHeader));
+  const bool isMissionRetry = PortMissionRetryConsumeLoadPending();
 #endif
 
   ms_CheckSum = 0;
 
   CCheat::ResetCheats();
 
+#ifdef PLATFORM_3DS
+  if (isMissionRetry) {
+    if (!OpenMissionRetryForReading(&retryHeader)) {
+      PortMissionRetryClearSnapshot();
+      return false;
+    }
+  } else if (!OpenFileForReading(nullptr, 0)) {
+    return false;
+  }
+#else
   if (!OpenFileForReading(nullptr, 0))
     return false;
+#endif
 
 #ifndef PLATFORM_3DS
   // #5949: with the PS2 asset set, the record the save kept, if it has one
@@ -310,6 +625,8 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
       CloseFile();
 #ifdef PLATFORM_3DS
       ms_bLoading = false;
+      if (isMissionRetry)
+        PortMissionRetryClearSnapshot();
 #endif
       return false;
     }
@@ -323,6 +640,10 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
         simpleVarsCurrent.Extract(versionNum);
       CloseFile();
       ms_bLoading = false;
+#ifdef PLATFORM_3DS
+      if (isMissionRetry)
+        PortMissionRetryClearSnapshot();
+#endif
       return false;
     }
 
@@ -340,6 +661,11 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
       break;
     case BLOCK_SCRIPTS:
       CTheScripts::Load();
+#ifdef PLATFORM_3DS
+      if (isMissionRetry && !ms_bFailed &&
+          !RewindMissionRetryStarter(retryHeader))
+        ms_bFailed = true;
+#endif
       break;
     case BLOCK_POOLS:
       if (CPools::Load())
@@ -423,6 +749,10 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
       ReportError((eBlocks)block, SLERROR_LOAD);
       CloseFile();
       ms_bLoading = false;
+#ifdef PLATFORM_3DS
+      if (isMissionRetry)
+        PortMissionRetryClearSnapshot();
+#endif
       return false;
     }
   }
@@ -432,10 +762,33 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
   SaveTranslation::EndLoad(); // #5949
 #endif
 
-  if (!CloseFile())
+  if (!CloseFile()) {
+#ifdef PLATFORM_3DS
+    if (isMissionRetry)
+      PortMissionRetryClearSnapshot();
+#endif
     return false;
+  }
+
+#ifdef PLATFORM_3DS
+  if (isMissionRetry)
+    PortMissionRetryMarkJustRelaunched(retryHeader.missionId);
+#endif
 
   DoGameSpecificStuffAfterSucessLoad();
+
+#ifdef PLATFORM_3DS
+  if (isMissionRetry) {
+    // Let the relaunched mission control its own intro fade immediately.
+    JustLoadedDontFadeInYet = false;
+    StillToFadeOut = false;
+    if ((retryHeader.flags & PORT_MISSION_RETRY_FLAG_WAS_FADED_OUT) == 0 &&
+        !CTheScripts::bScriptHasFadedOut) {
+      TheCamera.Fade(0.0f, CCamera::FADE_IN);
+    }
+    PortBottomUiFollowPlayer();
+  }
+#endif
 
   return true;
 }
@@ -609,6 +962,11 @@ bool CGenericGameStorage::SaveWorkBuffer(bool bWithChecksum) {
       ms_WorkBufferPos += SAVE_CHECKSUM_SIZE;
     }
 
+#ifdef PLATFORM_3DS
+    if (s_pRetryWriteCrc)
+      *s_pRetryWriteCrc = PortMissionRetryCrc32Update(
+          *s_pRetryWriteCrc, ms_WorkBuffer, ms_WorkBufferPos);
+#endif
     int32 amountWritten =
         CFileMgr::Write(ms_FileHandle, (char *)ms_WorkBuffer, ms_WorkBufferPos);
 
@@ -619,7 +977,10 @@ bool CGenericGameStorage::SaveWorkBuffer(bool bWithChecksum) {
       if (!CloseFile())
         PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_CLOSE_ERR);
 
-      strncpy(ms_SaveFileNameJustSaved, ms_ValidSaveName, MAX_PATH - 1);
+#ifdef PLATFORM_3DS
+      if (!s_pRetryWriteCrc)
+#endif
+        strncpy(ms_SaveFileNameJustSaved, ms_ValidSaveName, MAX_PATH - 1);
       ms_bFailed = true;
       return false;
     }
@@ -701,7 +1062,8 @@ bool CGenericGameStorage::LoadWorkBuffer() {
       if (attempt > 1) {
         clearerr((FILE *)((u_native)ms_FileHandle << 1));
         usleep(SAVE_READ_RETRY_US);
-        if (CFileMgr::Seek(ms_FileHandle, (int32)ms_FilePos, SEEK_SET))
+        if (CFileMgr::Seek(ms_FileHandle, (int32)(s_FileBaseOffset + ms_FilePos),
+                           SEEK_SET))
           continue;
       }
       AmountRead =
@@ -766,6 +1128,8 @@ bool CGenericGameStorage::OpenFileForReading(char *FileName,
   }
 #ifdef PLATFORM_3DS
   s_SaveFileForWriting = false;
+  s_FileBaseOffset = 0;
+  s_pRetryWriteCrc = nullptr;
 #endif
 
   ms_FileSize = CFileMgr::GetTotalSize(ms_FileHandle);
@@ -794,6 +1158,8 @@ bool CGenericGameStorage::OpenFileForWriting() {
   snprintf(SaveTempName, sizeof(SaveTempName), "%s.tmp", ms_ValidSaveName);
 #ifdef PLATFORM_3DS
   s_SaveFileForWriting = false;
+  s_FileBaseOffset = 0;
+  s_pRetryWriteCrc = nullptr;
 #endif
   ms_FileHandle = CFileMgr::OpenFile(SaveTempName, "wb");
   if (ms_FileHandle == 0) {
@@ -841,6 +1207,8 @@ bool CGenericGameStorage::CloseFile() {
   if (ms_FileHandle == 0) {
 #ifdef PLATFORM_3DS
     s_SaveFileForWriting = false;
+    s_FileBaseOffset = 0;
+    s_pRetryWriteCrc = nullptr;
 #endif
     return true;
   }
@@ -850,6 +1218,8 @@ bool CGenericGameStorage::CloseFile() {
 #ifdef PLATFORM_3DS
   bool wasWriting = s_SaveFileForWriting;
   s_SaveFileForWriting = false;
+  s_FileBaseOffset = 0;
+  s_pRetryWriteCrc = nullptr;
   if (wasWriting) {
     FILE *fp = (FILE *)((u_native)file << 1);
     if (!ms_bFailed && !ferror(fp)) {

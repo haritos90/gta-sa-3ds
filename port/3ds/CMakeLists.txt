@@ -414,6 +414,7 @@ add_library(gtasa_platform OBJECT
   source/touch_sticks_3ds.cpp
   source/pool_touch_3ds.cpp
   source/cheat_keyboard_3ds.cpp
+  source/mission_retry_3ds.cpp
   source/audio_stats_3ds.cpp
   source/updater_core_3ds.cpp
   source/updater_3ds.cpp

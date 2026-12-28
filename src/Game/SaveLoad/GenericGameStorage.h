@@ -4,6 +4,10 @@
 #include "../Core/dma.h"
 #include "../Maths/Vector.h"
 #include <windows.h>
+#ifdef PLATFORM_3DS
+struct PortMissionRetryMeta;
+struct PortMissionRetryHeader;
+#endif
 
 // PC's slot strings are a byte a character, not GxtChar: ms_SlotSaveDate's rows
 // are 70 bytes apart (imul 46h), and the 560 bytes of it and 2080 of
@@ -126,6 +130,9 @@ public:
   };
   static bool GenericSave(int SlotNum);
   static bool GenericLoad(bool &bWrongVersion);
+#ifdef PLATFORM_3DS
+  static bool SaveMissionRetrySnapshot(const PortMissionRetryMeta &meta);
+#endif
   // PC's takes only the slot (CMenuManager::ProcessFileActions pushes one
   // argument)
   static bool CheckSlotDataValid(int SlotNumber);
@@ -225,6 +232,10 @@ private:
   static bool CloseFile();
   static bool SaveWorkBuffer(bool bWithChecksum);
   static bool LoadWorkBuffer();
+#ifdef PLATFORM_3DS
+  static bool WriteAllSaveBlocks();
+  static bool OpenMissionRetryForReading(PortMissionRetryHeader *pHeader);
+#endif
   static void ReportError(CGenericGameStorage::eBlocks block,
                           CGenericGameStorage::eSaveLoadError error);
   // #5738: PC's ms_Slots, ms_SlotFileName and ms_SlotSaveDate are the list

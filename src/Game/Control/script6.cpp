@@ -58,8 +58,10 @@
 #include <stdio.h>
 #include <string.h>
 #ifdef PLATFORM_3DS
+#include "../SaveLoad/GenericGameStorage.h"
 #include "../skeleton/platform.h"
 #include "diag_hooks_3ds.h"
+#include "mission_retry_3ds.h"
 #endif
 // Maths.h's DEGTORAD: libGTASA's rows 3216:9, 3823:19 and 4210:61 put the
 // multiply and the divide in one column (was written out, `x * PI / 180.0f`)
@@ -278,6 +280,9 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
       PCPointer -= sizeof(Int16);
       return 1;
     }
+#ifdef PLATFORM_3DS
+    UInt8 *const pPreCommandPC = PCPointer - sizeof(Int16);
+#endif
     CollectParameters(1);
 
     if (CTheScripts::NumberOfExclusiveMissionScripts > 0) {
@@ -290,6 +295,66 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
 
     SeekPosition =
         CTheScripts::MultiScriptArray[ScriptParams[0]].StartOfScriptIndex;
+#ifdef PLATFORM_3DS
+    {
+      const Int32 missionId = ScriptParams[0];
+      if (!CGame::bMissionPackGame &&
+          CTheScripts::NumberOfExclusiveMissionScripts == 0) {
+        if (!PortMissionRetryConsumeReplayLaunch((uint32_t)missionId)) {
+          CPlayerPed *pRetryPed = FindPlayerPed();
+          const bool eligible =
+              !CTheScripts::bAlreadyRunningAMissionScript &&
+              !CGameLogic::IsCoopGameGoingOn() && missionId >= 0 &&
+              missionId < NUM_MULTI_SCRIPTS && SeekPosition > 0 &&
+              !bIsThisAStreamedScript && ScriptBrainType == -1 &&
+              pPreCommandPC >= CTheScripts::ScriptSpace &&
+              pPreCommandPC < CTheScripts::ScriptSpace + SIZE_MAIN_SCRIPT &&
+              pRetryPed != nullptr && !pRetryPed->m_nPedFlags.bInVehicle;
+          if (eligible) {
+            PortMissionRetryMeta meta;
+            memset(&meta, 0, sizeof(meta));
+            meta.missionId = (uint32_t)missionId;
+            meta.seekPosition = (uint32_t)SeekPosition;
+            meta.starterThreadPcOffset =
+                (uint32_t)CTheScripts::LoadedScriptOffsetToSaved(
+                    (UInt32)(pPreCommandPC - CTheScripts::ScriptSpace));
+            meta.starterThreadIndex =
+                (uint32_t)CTheScripts::GetScriptIndexFromPointer(this);
+            if (BaseAddressOfThisScript != nullptr &&
+                BaseAddressOfThisScript >= CTheScripts::ScriptSpace &&
+                BaseAddressOfThisScript <
+                    CTheScripts::ScriptSpace + SIZE_SCRIPT_SPACE) {
+              meta.starterThreadBaseOffset =
+                  (uint32_t)(BaseAddressOfThisScript -
+                             CTheScripts::ScriptSpace);
+            } else {
+              meta.starterThreadBaseOffset =
+                  PORT_MISSION_RETRY_BASE_OFFSET_NULL;
+            }
+            memcpy(meta.starterThreadName, ScriptName,
+                   PORT_MISSION_RETRY_THREAD_NAME_LEN);
+            if (TheCamera.GetScreenFadeStatus() != CLEAR_SCREEN)
+              meta.flags |= PORT_MISSION_RETRY_FLAG_WAS_FADED_OUT;
+
+            UInt8 *const pPostCommandPC = PCPointer;
+            PCPointer = pPreCommandPC;
+            const bool saved =
+                CGenericGameStorage::SaveMissionRetrySnapshot(meta);
+            PCPointer = pPostCommandPC;
+
+            if (saved)
+              PortMissionRetryOnCaptureSuccess((uint32_t)missionId);
+            else
+              PortMissionRetryOnCaptureFailed();
+          } else {
+            PortMissionRetryOnCaptureSkipped();
+          }
+        }
+      } else {
+        PortMissionRetryOnCaptureSkipped();
+      }
+    }
+#endif
 
     CFileMgr::ChangeDir("\\");
 
@@ -766,6 +831,9 @@ Int8 CRunningScript::ProcessCommands1100To1199(Int32 CurrCommand) {
     return 0;
   case COMMAND_FAIL_CURRENT_MISSION:
     CTheScripts::FailCurrentMission = 2;
+#ifdef PLATFORM_3DS
+    PortMissionRetryOnFailCommand();
+#endif
     return 0;
   case COMMAND_GET_CLOSEST_OBJECT_OF_TYPE:
     return 0;

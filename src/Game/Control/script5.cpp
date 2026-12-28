@@ -37,6 +37,9 @@
 #include "../Vehicles/Planes.h"
 #include "../Vehicles/Vehicle.h"
 #include "../Weapons/ShotInfo.h"
+#ifdef PLATFORM_3DS
+#include "mission_retry_3ds.h"
+#endif
 
 // Android's (its :43-46; libGTASA's DWARF puts it in this file):
 // ScriptDebugLine3D is empty, so its reads drop out, but the original's .data
@@ -101,6 +104,9 @@ void CRunningScript::DoDeatharrestCheck() {
       DoneDeatharrest = TRUE;
 
       ActivateTime = 0;
+#ifdef PLATFORM_3DS
+      PortMissionRetryOnDeatharrestUnwind();
+#endif
     }
   }
 }

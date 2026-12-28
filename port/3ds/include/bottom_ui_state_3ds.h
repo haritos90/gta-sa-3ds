@@ -81,6 +81,7 @@ enum PortBottomMenuItemId {
     PORT_MENU_ITEM_PAUSE_STATS,
     PORT_MENU_ITEM_PAUSE_BRIEF,
     PORT_MENU_ITEM_PAUSE_OPTIONS,
+    PORT_MENU_ITEM_PAUSE_RETRY_MISSION,
     PORT_MENU_ITEM_PAUSE_CHEATS,
     PORT_MENU_ITEM_PAUSE_QUIT,
     PORT_MENU_ITEM_OPT_CONTROLS,
@@ -382,6 +383,7 @@ struct PortBottomRenderFingerprint {
     bool radioTunable;
     bool weaponsLocked;
     uint32_t poolHash;
+    uint32_t retryPromptState;
     uint32_t locRevision;
 };
 

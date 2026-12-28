@@ -5,6 +5,7 @@ struct stat;
 
 // Stat resolved paths directly and manage atomic save persistence recovery helpers.
 bool PortStatPath(const char *path, struct stat *info);
+bool PortPersistReplace(const char *temporary, const char *target, bool writeThrough);
 void PortPersistRemoveSidecars(const char *target);
 void PortPersistRecoverUserFiles();
 // True while a file is missing but the backup of its interrupted replacement is there.

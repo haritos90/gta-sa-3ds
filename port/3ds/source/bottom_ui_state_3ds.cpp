@@ -1072,7 +1072,8 @@ bool PortBottomFingerprintUrgentEqual(const PortBottomRenderFingerprint &a, cons
            a.activeWeaponSlot == b.activeWeaponSlot && a.activeRadioStation == b.activeRadioStation &&
            a.hasUserTracks == b.hasUserTracks && a.pressedPickerValue == b.pressedPickerValue &&
            a.weaponInventoryHash == b.weaponInventoryHash && a.radioTunable == b.radioTunable &&
-           a.weaponsLocked == b.weaponsLocked && a.poolHash == b.poolHash && a.locRevision == b.locRevision;
+           a.weaponsLocked == b.weaponsLocked && a.poolHash == b.poolHash &&
+           a.retryPromptState == b.retryPromptState && a.locRevision == b.locRevision;
 }
 
 bool PortBottomFingerprintEqual(const PortBottomRenderFingerprint &a, const PortBottomRenderFingerprint &b)
@@ -1459,6 +1460,12 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->screenTitle = PortLocGet("menu.title.pause");
         outDesc->optionTitle = PortLocGet("menu.title.options");
         outDesc->body = PortLocGet("desc.pause.options");
+        break;
+    case PORT_MENU_ITEM_PAUSE_RETRY_MISSION:
+        outDesc->screenTitle = PortLocGet("menu.title.pause");
+        outDesc->optionTitle = PortLocGet("menu.pause.retry_mission");
+        outDesc->body = PortLocGet("desc.pause.retry_mission");
+        outDesc->warning = PortLocGet("desc.warn.retry_mission");
         break;
     case PORT_MENU_ITEM_PAUSE_CHEATS:
         outDesc->screenTitle = PortLocGet("menu.title.pause");
