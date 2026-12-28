@@ -141,6 +141,10 @@ unsigned int gtasa_rand_calls(unsigned int from, unsigned int to,
                               unsigned int limit);
 #ifdef __cplusplus
 }
+namespace std {
+using ::gtasa_rand;
+using ::gtasa_srand;
+}
 #endif
 #undef RAND_MAX
 #define RAND_MAX 0x7fff

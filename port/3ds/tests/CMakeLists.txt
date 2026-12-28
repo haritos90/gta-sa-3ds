@@ -1254,13 +1254,13 @@ add_test(NAME usertracks_autoscan_3ds COMMAND usertracks_autoscan_3ds_test)
 # Verify Cheats bottom-screen keyboard layout, hit-testing, focus navigation, and JamCRC normalization
 add_executable(cheat_keyboard_3ds_test cheat_keyboard_3ds.cpp ../source/cheat_keyboard_3ds.cpp
   $<TARGET_OBJECTS:loc_3ds_obj>)
-set_property(TARGET cheat_keyboard_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_features(cheat_keyboard_3ds_test PRIVATE cxx_std_17)
 target_include_directories(cheat_keyboard_3ds_test PRIVATE ../include ../../../src/Game)
 add_test(NAME cheat_keyboard_3ds COMMAND cheat_keyboard_3ds_test)
 
 # Verify New 3DS positional button-sequence cheat mapping and edge triggers
 add_executable(cheat_pad_3ds_test cheat_pad_3ds.cpp)
-set_property(TARGET cheat_pad_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_features(cheat_pad_3ds_test PRIVATE cxx_std_17)
 target_include_directories(cheat_pad_3ds_test PRIVATE ../include)
 add_test(NAME cheat_pad_3ds COMMAND cheat_pad_3ds_test)
 
@@ -1601,7 +1601,7 @@ add_test(NAME ps2_dist_3ds COMMAND ps2_dist_3ds_test)
 extract_lines(menu_reachability/screen_overrides ../source/frontend_3ds.cpp
               "struct PortScreenOverride {" "bool gScreensInitialized = false;")
 add_executable(menu_reachability_3ds_test menu_reachability_3ds.cpp)
-set_property(TARGET menu_reachability_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_features(menu_reachability_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(menu_reachability_3ds_test PRIVATE PLATFORM_3DS "__int64=long long")
 target_include_directories(menu_reachability_3ds_test PRIVATE ../include ../../../src/Game ${CMAKE_CURRENT_BINARY_DIR}/menu_reachability)
 add_test(NAME menu_reachability_3ds COMMAND menu_reachability_3ds_test)
@@ -1692,7 +1692,7 @@ add_executable(mission_retry_3ds_test
   mission_retry_3ds.cpp
   ../source/mission_retry_3ds.cpp
   ../source/persistence_3ds.cpp)
-set_property(TARGET mission_retry_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_features(mission_retry_3ds_test PRIVATE cxx_std_17)
 target_include_directories(mission_retry_3ds_test PRIVATE ../include ../source ../../linux)
 add_test(NAME mission_retry_3ds COMMAND mission_retry_3ds_test)
 
@@ -1704,6 +1704,9 @@ add_executable(banner_cgfx_3ds_test
 target_compile_features(banner_cgfx_3ds_test PRIVATE cxx_std_17)
 target_compile_options(banner_cgfx_3ds_test PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra)
 target_include_directories(banner_cgfx_3ds_test PRIVATE ../include ../../../thirdparty/rg_etc1)
+if(NOT APPLE)
+  target_link_libraries(banner_cgfx_3ds_test PRIVATE m)
+endif()
 add_test(NAME banner_cgfx_3ds COMMAND banner_cgfx_3ds_test)
 
 # Verify standalone PC and PS2 banner asset, diorama, icon, and jingle extraction
