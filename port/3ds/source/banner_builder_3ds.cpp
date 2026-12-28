@@ -476,8 +476,8 @@ int PortBannerClampPreset(int preset)
 const char *PortBannerPresetLocKey(int preset)
 {
     switch (PortBannerClampPreset(preset)) {
-    case PORT_BANNER_PRESET_GROVE_DRIVEBY:
-        return "val.banner_grove_driveby";
+    case PORT_BANNER_PRESET_GROVE_STREET:
+        return "val.banner_grove_street";
     case PORT_BANNER_PRESET_GROVE_SHOOTOUT:
         return "val.banner_grove_shootout";
     case PORT_BANNER_PRESET_LSPD_CHASE:
@@ -492,8 +492,8 @@ const char *PortBannerPresetLocKey(int preset)
 const char *PortBannerPresetDescLocKey(int preset)
 {
     switch (PortBannerClampPreset(preset)) {
-    case PORT_BANNER_PRESET_GROVE_DRIVEBY:
-        return "prog.banner.desc_grove_driveby";
+    case PORT_BANNER_PRESET_GROVE_STREET:
+        return "prog.banner.desc_grove_street";
     case PORT_BANNER_PRESET_GROVE_SHOOTOUT:
         return "prog.banner.desc_grove_shootout";
     case PORT_BANNER_PRESET_LSPD_CHASE:
@@ -1100,7 +1100,9 @@ extern "C" PortUpdateBannerResult PortBannerDefaultUpdaterHook(
         errorOut[0] = '\0';
 
     const uint64_t titleId = 0x0004000000000000ULL | (static_cast<uint64_t>(GTASA_3DS_CIA_UNIQUE_ID) << 8);
-    const int preset = PortBannerClampPreset(GetBannerPreset());
+    int preset = PortBannerClampPreset(GetBannerPreset());
+    if (preset != PORT_BANNER_PRESET_DEFAULT)
+        preset = PORT_BANNER_PRESET_GROVE_STREET;
 
     uint16_t installedVer = 0u;
     const bool haveInstalledVer = PortBannerSysQueryTmdVersion(titleId, &installedVer);

@@ -1319,7 +1319,7 @@ int main(int argc, char **argv)
 #ifdef GTASA_3DS_TEST_HARNESS
         char bannerTestBuf[32];
         if (PortConsumeTestBannerRepack(bannerTestBuf, sizeof(bannerTestBuf)) >= 0) {
-            int testPreset = PORT_BANNER_PRESET_GROVE_DRIVEBY;
+            int testPreset = PORT_BANNER_PRESET_GROVE_STREET;
             if (bannerTestBuf[0] >= '0' && bannerTestBuf[0] <= '4')
                 testPreset = bannerTestBuf[0] - '0';
             PortDiagEvent("test switch", "banner repack test");
@@ -1373,7 +1373,7 @@ int main(int argc, char **argv)
             PortBannerShouldPromptFirstLaunch(bannerCia, GTASA_3DS_CUSTOM_BRANDING != 0,
                                               PortGameUserDirectory(), GetBannerPreset());
         if (canPromptBanner) {
-            int chosenPreset = PORT_BANNER_PRESET_GROVE_DRIVEBY;
+            int chosenPreset = PORT_BANNER_PRESET_GROVE_STREET;
             bool apply = PortProgressScreenShowBannerChoice(&chosenPreset);
             if (PortSuspendExiting()) {
                 RsEventHandler(rsRWTERMINATE, NULL);

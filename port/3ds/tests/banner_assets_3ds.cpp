@@ -740,7 +740,7 @@ static void TestDefaultAndMissing() {
   std::string emptyDir = CreateTempRoot("empty");
   EXPECT_TRUE(!emptyDir.empty(), "created empty temp dir");
   EXPECT_TRUE(PortBannerExtractScene(emptyDir.c_str(),
-                                     PORT_BANNER_PRESET_GROVE_DRIVEBY, &sc) ==
+                                     PORT_BANNER_PRESET_GROVE_STREET, &sc) ==
                   PORT_BANNER_EXTRACT_MISSING_DATA,
               "missing data returns MISSING_DATA for scene");
   PortBannerExtractedIcon icon;
@@ -866,7 +866,7 @@ static void TestPcFullPipelineAndPresets() {
     }
 
     // Verify carcols Grove green tinting replaced raw magic #3CFF00 on greenwoo.
-    if (p == PORT_BANNER_PRESET_GROVE_DRIVEBY) {
+    if (p == PORT_BANNER_PRESET_GROVE_STREET) {
       bool sawGreenishNotNeon = false;
       bool sawRawNeon = false;
       for (size_t mi = 0; mi < sc.meshes.size(); ++mi) {
@@ -988,7 +988,7 @@ static void TestModOversizeFallback() {
 
   PortBannerExtractedScene sc;
   PortBannerExtractStatus st = PortBannerExtractScene(
-      root.c_str(), PORT_BANNER_PRESET_GROVE_DRIVEBY, &sc);
+      root.c_str(), PORT_BANNER_PRESET_GROVE_STREET, &sc);
   EXPECT_TRUE(st == PORT_BANNER_EXTRACT_OK,
               "oversized mod falls back cleanly to secondary car");
   EXPECT_TRUE(sc.skippedModModels >= 1u,
@@ -1042,7 +1042,7 @@ static void TestPs2FallbackAndVagDecoder() {
 
   PortBannerExtractedScene sc;
   EXPECT_TRUE(PortBannerExtractScene(root.c_str(),
-                                     PORT_BANNER_PRESET_GROVE_DRIVEBY, &sc) ==
+                                     PORT_BANNER_PRESET_GROVE_STREET, &sc) ==
                   PORT_BANNER_EXTRACT_OK,
               "PS2 native scene extraction succeeds");
   EXPECT_TRUE(sc.usedPs2Fallback, "PS2 scene sets usedPs2Fallback");

@@ -608,7 +608,7 @@ void DrawNoticeFrame(const char *title, const char *const *lines, int lineCount,
     CFont::SetDetails(savedFont);
 }
 
-void DrawBannerChoiceFrame(int selectedPreset)
+void DrawBannerChoiceFrame()
 {
     const CFontDetails savedFont = CFont::GetDetails();
     if (!BeginFrame())
@@ -654,66 +654,44 @@ void DrawBannerChoiceFrame(int selectedPreset)
         FormatFontString(PortLocGet("prog.banner.sub"), subGxt, sizeof(subGxt));
         if (subGxt[0]) {
             float bsx = 0.0f, bsy = 0.0f;
-            PortUiDirectFontScale(true, 11.5f, 1.0f, &bsx, &bsy);
+            PortUiDirectFontScale(true, 12.0f, 1.0f, &bsx, &bsy);
             ResetCommonFont(NOTICE_INNER_LEFT, SCREEN_W, SCREEN_W, 0);
             CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
             CFont::SetOrientation(FO_LEFT);
             CFont::SetScale(bsx, bsy);
             char wrapped[3][160];
             int count = WrapNoticeLines(subGxt, NOTICE_CONTENT_W, wrapped, 2);
-            float y = 67.0f;
+            float y = 70.0f;
             for (int k = 0; k < count; k++) {
                 CFont::SetColor(COL_TEXT_VALUE);
                 CFont::PrintString(NOTICE_INNER_LEFT, y, wrapped[k]);
-                y += 14.0f;
+                y += 15.0f;
             }
         }
     }
 
-    // Highlighted preset selector pill
-    CSprite2d::DrawRect(CRect(NOTICE_INNER_LEFT, 100.0f, NOTICE_INNER_RIGHT, 128.0f), COL_GOLD);
-    CSprite2d::DrawRect(CRect(NOTICE_INNER_LEFT + 1.0f, 101.0f, NOTICE_INNER_RIGHT - 1.0f, 127.0f),
+    // Single-banner overview box
+    CSprite2d::DrawRect(CRect(NOTICE_INNER_LEFT, 108.0f, NOTICE_INNER_RIGHT, 152.0f),
+                        CRGBA(lightBlue.red, lightBlue.green, lightBlue.blue, 120));
+    CSprite2d::DrawRect(CRect(NOTICE_INNER_LEFT + 1.0f, 109.0f, NOTICE_INNER_RIGHT - 1.0f, 151.0f),
                         CRGBA(20, 28, 42, 245));
     {
-        char rawLabel[128];
-        char labelGxt[128];
-        snprintf(rawLabel, sizeof(rawLabel), "<  %s  >", PortLocGet(PortBannerPresetLocKey(selectedPreset)));
-        FormatFontString(rawLabel, labelGxt, sizeof(labelGxt));
-        if (labelGxt[0]) {
-            float sx = 0.0f, sy = 0.0f;
-            PortUiDirectFontScale(true, 14.0f, 1.0f, &sx, &sy);
-            const float baseSy = sy;
-            ResetCommonFont(0.0f, SCREEN_W, SCREEN_W, 0);
-            CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
-            CFont::SetOrientation(FO_CENTRE);
-            CFont::SetScale(sx, sy);
-            PortUiFitScaleUniform(NOTICE_CONTENT_W - 14.0f, CFont::GetStringWidth(labelGxt, true, false), &sx, &sy);
-            CFont::SetScale(sx, sy);
-            CFont::SetCentreSize(SCREEN_W);
-            const float labelY = 107.0f + (1.0f - (baseSy > 0.0f ? sy / baseSy : 1.0f)) * 6.0f;
-            CFont::SetColor(COL_GOLD);
-            CFont::PrintString(SCREEN_W * 0.5f, labelY, labelGxt);
-        }
-    }
-
-    // Selected preset description
-    {
-        char descGxt[160];
-        FormatFontString(PortLocGet(PortBannerPresetDescLocKey(selectedPreset)), descGxt, sizeof(descGxt));
+        char descGxt[192];
+        FormatFontString(PortLocGet("prog.banner.desc_grove_street"), descGxt, sizeof(descGxt));
         if (descGxt[0]) {
             float dsx = 0.0f, dsy = 0.0f;
             PortUiDirectFontScale(true, 11.0f, 1.0f, &dsx, &dsy);
-            ResetCommonFont(NOTICE_INNER_LEFT, SCREEN_W, SCREEN_W, 0);
+            ResetCommonFont(NOTICE_INNER_LEFT + 8.0f, SCREEN_W, SCREEN_W, 0);
             CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
             CFont::SetOrientation(FO_LEFT);
             CFont::SetScale(dsx, dsy);
             char wrapped[3][160];
-            int count = WrapNoticeLines(descGxt, NOTICE_CONTENT_W, wrapped, 2);
-            float y = 135.0f;
+            int count = WrapNoticeLines(descGxt, NOTICE_CONTENT_W - 16.0f, wrapped, 3);
+            float y = (count <= 2) ? 116.0f : 112.0f;
             for (int k = 0; k < count; k++) {
                 CFont::SetColor(COL_TEXT_VALUE);
-                CFont::PrintString(NOTICE_INNER_LEFT, y, wrapped[k]);
-                y += 13.5f;
+                CFont::PrintString(NOTICE_INNER_LEFT + 8.0f, y, wrapped[k]);
+                y += 13.0f;
             }
         }
     }
@@ -732,7 +710,7 @@ void DrawBannerChoiceFrame(int selectedPreset)
             PortUiFitScaleUniform(NOTICE_CONTENT_W, CFont::GetStringWidth(footGxt, true, false), &fsx, &fsy);
             CFont::SetScale(fsx, fsy);
             CFont::SetColor(COL_TEXT_FOOTER);
-            CFont::PrintString(NOTICE_INNER_LEFT, 167.0f, footGxt);
+            CFont::PrintString(NOTICE_INNER_LEFT, 163.0f, footGxt);
         }
     }
 
@@ -1086,24 +1064,6 @@ bool PortProgressScreenShowNotice(const char *title, const char *const *lines, i
 
 bool PortProgressScreenShowBannerChoice(int *inOutPreset)
 {
-    static const int kBannerOrder[PORT_BANNER_PRESET_COUNT] = {
-        PORT_BANNER_PRESET_GROVE_DRIVEBY,
-        PORT_BANNER_PRESET_GROVE_SHOOTOUT,
-        PORT_BANNER_PRESET_LSPD_CHASE,
-        PORT_BANNER_PRESET_ICONIC_RIDE,
-        PORT_BANNER_PRESET_DEFAULT,
-    };
-
-    int idx = 0;
-    if (inOutPreset) {
-        for (int i = 0; i < PORT_BANNER_PRESET_COUNT; i++) {
-            if (kBannerOrder[i] == *inOutPreset) {
-                idx = i;
-                break;
-            }
-        }
-    }
-
     bool ownSession = !screenActive;
     if (ownSession)
         PortProgressScreenBegin(true);
@@ -1124,15 +1084,9 @@ bool PortProgressScreenShowBannerChoice(int *inOutPreset)
         hidScanInput();
         u32 down = hidKeysDown();
         if (released) {
-            if (down & (KEY_DLEFT | KEY_DUP | KEY_CPAD_LEFT | KEY_CPAD_UP)) {
-                idx = (idx + PORT_BANNER_PRESET_COUNT - 1) % PORT_BANNER_PRESET_COUNT;
-                needDraw = true;
-            } else if (down & (KEY_DRIGHT | KEY_DDOWN | KEY_CPAD_RIGHT | KEY_CPAD_DOWN)) {
-                idx = (idx + 1) % PORT_BANNER_PRESET_COUNT;
-                needDraw = true;
-            } else if (down & KEY_A) {
+            if (down & KEY_A) {
                 if (inOutPreset)
-                    *inOutPreset = kBannerOrder[idx];
+                    *inOutPreset = PORT_BANNER_PRESET_GROVE_STREET;
                 apply = true;
                 break;
             } else if (down & KEY_B) {
@@ -1143,7 +1097,7 @@ bool PortProgressScreenShowBannerChoice(int *inOutPreset)
         released = released || !hidKeysHeld();
 
         if (needDraw) {
-            DrawBannerChoiceFrame(kBannerOrder[idx]);
+            DrawBannerChoiceFrame();
             needDraw = false;
         }
         gspWaitForVBlank();

@@ -603,7 +603,7 @@ void TestBannerStatePersistenceAndPromptGating(const std::string &workDir)
     PortBannerState saved;
     std::memset(&saved, 0, sizeof(saved));
     saved.prompted = true;
-    saved.appliedPreset = PORT_BANNER_PRESET_GROVE_DRIVEBY;
+    saved.appliedPreset = PORT_BANNER_PRESET_GROVE_STREET;
     std::snprintf(saved.appliedVersion, sizeof(saved.appliedVersion), "0.3.2");
     saved.appliedHash = 0x1234ABCDu;
     CHECK(PortBannerSaveState(userDir.c_str(), saved));
@@ -611,7 +611,7 @@ void TestBannerStatePersistenceAndPromptGating(const std::string &workDir)
     PortBannerState loaded;
     CHECK(PortBannerLoadState(userDir.c_str(), &loaded));
     CHECK(loaded.prompted);
-    CHECK(loaded.appliedPreset == PORT_BANNER_PRESET_GROVE_DRIVEBY);
+    CHECK(loaded.appliedPreset == PORT_BANNER_PRESET_GROVE_STREET);
     CHECK(std::strcmp(loaded.appliedVersion, "0.3.2") == 0);
     CHECK(loaded.appliedHash == 0x1234ABCDu);
     CHECK(!PortBannerShouldPromptFirstLaunch(true, false, userDir.c_str(), 0));
@@ -625,7 +625,7 @@ void TestBannerStatePersistenceAndPromptGating(const std::string &workDir)
 
     PortBannerState recovered;
     CHECK(PortBannerLoadState(userDir.c_str(), &recovered));
-    CHECK(recovered.prompted && recovered.appliedPreset == PORT_BANNER_PRESET_GROVE_DRIVEBY);
+    CHECK(recovered.prompted && recovered.appliedPreset == PORT_BANNER_PRESET_GROVE_STREET);
     CHECK(recovered.appliedHash == 0x1234ABCDu);
     CHECK(access(tmpPath.c_str(), F_OK) != 0);
 }
@@ -636,7 +636,7 @@ void TestUpdaterDecisionLogic()
     CHECK(PortBannerShouldPatchUpdaterCia(PORT_BANNER_PRESET_DEFAULT, true, 0x0050u, true, 0x0050u));
     CHECK(PortBannerShouldPatchUpdaterCia(PORT_BANNER_PRESET_DEFAULT, true, 0x0060u, true, 0x0050u));
     CHECK(!PortBannerShouldPatchUpdaterCia(PORT_BANNER_PRESET_DEFAULT, false, 0u, true, 0x0050u));
-    CHECK(PortBannerShouldPatchUpdaterCia(PORT_BANNER_PRESET_GROVE_DRIVEBY, true, 0x0040u, true, 0x0050u));
+    CHECK(PortBannerShouldPatchUpdaterCia(PORT_BANNER_PRESET_GROVE_STREET, true, 0x0040u, true, 0x0050u));
     CHECK(PortBannerShouldPatchUpdaterCia(PORT_BANNER_PRESET_ICONIC_RIDE, false, 0u, false, 0u));
 }
 
@@ -670,7 +670,7 @@ void TestEndToEndBuildAndSixLevelSha256Patch(const std::string &workDir)
     std::vector<uint8_t> cbmd;
     std::vector<uint8_t> smdh;
     uint32_t hash = 0u;
-    CHECK(PortBannerBuildPayload(gameDir.c_str(), PORT_BANNER_PRESET_GROVE_DRIVEBY,
+    CHECK(PortBannerBuildPayload(gameDir.c_str(), PORT_BANNER_PRESET_GROVE_STREET,
                                  "GTA San Andreas", "GTA San Andreas for New Nintendo 3DS", "Community port",
                                  &cbmd, &smdh, &hash));
     CHECK(cbmd.size() > 0x88u && std::memcmp(cbmd.data(), "CBMD", 4u) == 0);

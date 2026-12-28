@@ -5559,8 +5559,8 @@ const char *PortBannerPresetName(PortBannerPreset preset) {
   switch (preset) {
     case PORT_BANNER_PRESET_DEFAULT:
       return "default";
-    case PORT_BANNER_PRESET_GROVE_DRIVEBY:
-      return "grove_driveby";
+    case PORT_BANNER_PRESET_GROVE_STREET:
+      return "grove_street";
     case PORT_BANNER_PRESET_GROVE_SHOOTOUT:
       return "grove_shootout";
     case PORT_BANNER_PRESET_LSPD_CHASE:
@@ -5682,7 +5682,7 @@ PortBannerExtractStatus PortBannerExtractScene(
   AppendBackCrewIfpNames(&wantedImg);
 
   switch (preset) {
-    case PORT_BANNER_PRESET_GROVE_DRIVEBY:
+    case PORT_BANNER_PRESET_GROVE_STREET:
       AppendModelNames(&wantedImg, kDrivebyCars, 3);
       AppendModelNames(&wantedImg, kShootoutCar, 2);
       AppendModelNames(&wantedImg, kDrivebyPed1, 3);
@@ -5726,7 +5726,7 @@ PortBannerExtractStatus PortBannerExtractScene(
   bool hasBackdrop = false;
 
   switch (preset) {
-    case PORT_BANNER_PRESET_GROVE_DRIVEBY: {
+    case PORT_BANNER_PRESET_GROVE_STREET: {
       // Two-sided diorama: front 2-car Grove vs Ballas shootout (+Z) and back CJ + crew portrait (-Z).
       static const char *const kFrontCards[] = {"loadsc2", "loadsc7", "loadsc1", "loadsc13"};
       static const char *const kBackCards[] = {"loadsc8", "loadsc5", "loadsc7", "loadsc14"};
