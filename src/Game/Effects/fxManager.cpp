@@ -18,6 +18,9 @@ extern void FxQuadBatchEnd();
 #include "../Core/player.h"
 #include "update_stage_3ds.h"
 #include "fx_fill_3ds.h"
+#ifdef GTASA_3DS_COUNTERS
+#include "particle_crop_3ds.h"
+#endif
 #else
 #define PORT_UPDATE_PART_COUNT(count)
 #define PORT_UPDATE_ADD(count, amount) do {} while (0)
@@ -218,6 +221,9 @@ void FxManager_c::Render(RwCamera *camPtr, bool8 doHeatHaze)
         const CVector player = FindPlayerCoors();
         PortFxFlameSetContext(CGame::currArea != AREA_MAIN_MAP, player.x, player.y, player.z);
         PortFxFillBeginFrame();
+#ifdef GTASA_3DS_COUNTERS
+        PortParticleCropStatsBeginFrame();
+#endif
     }
     else
         PortFxHeatHazeBegin();

@@ -15,6 +15,7 @@
 
 #ifdef PLATFORM_3DS
 #include "fx_fill_3ds.h"
+#include "particle_crop_3ds.h"
 
 // Return the fill tier for the flames of bright blueprints, else the normal tier.
 static uint8 FlameTierOfBlueprint(uint32 hashName)
@@ -890,7 +891,13 @@ bool8 FxManager_c::LoadFxProject(char *filename)
     txdFilename[len + 2] = '\0';
 
     m_txdIndex = CTxdStore::AddTxdSlot("fx");
+#ifdef PLATFORM_3DS
+    PortParticleCropScopePush(true);
+#endif
     CTxdStore::LoadTxd(m_txdIndex, txdFilename);
+#ifdef PLATFORM_3DS
+    PortParticleCropScopePush(false);
+#endif
     CTxdStore::AddRef(m_txdIndex);
 
     CTxdStore::PushCurrentTxd();

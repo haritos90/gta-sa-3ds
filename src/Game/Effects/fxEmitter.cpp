@@ -13,6 +13,7 @@
 #include "../Vehicles/WaterLevel.h"
 #ifdef PLATFORM_3DS
 #include "fx_fill_3ds.h"
+#include "particle_crop_3ds.h"
 #endif
 #include <math.h>
 #include <stdlib.h>
@@ -198,7 +199,8 @@ static inline void RenderSetQuadState(bool8 alphaOn, RwBlendFunction srcBlend, R
 
 // Submit billboard quads as 4 indexed vertices instead of 6 duplicated vertices.
 static inline void RenderAddQuad(float tlX, float tlY, float tlZ, float brX, float brY, float brZ, float trX, float trY,
-                                 float trZ, float blX, float blY, float blZ, Int32 r, Int32 g, Int32 b, Int32 a)
+                                 float trZ, float blX, float blY, float blZ, Int32 r, Int32 g, Int32 b, Int32 a,
+                                 float u0 = 0.0f, float v0 = 0.0f, float u1 = 1.0f, float v1 = 1.0f)
 {
     if (g_quadNumVertices + 4 > TEMPBUFFERVERTSIZE || g_quadNumIndices + 6 > TEMPBUFFERINDEXSIZE)
         RenderEndQuads();
@@ -217,14 +219,14 @@ static inline void RenderAddQuad(float tlX, float tlY, float tlZ, float brX, flo
 
     if (g_pRaster)
     {
-        RwIm3DVertexSetU(&v[0], 0.0f);
-        RwIm3DVertexSetV(&v[0], 0.0f);
-        RwIm3DVertexSetU(&v[1], 1.0f);
-        RwIm3DVertexSetV(&v[1], 1.0f);
-        RwIm3DVertexSetU(&v[2], 1.0f);
-        RwIm3DVertexSetV(&v[2], 0.0f);
-        RwIm3DVertexSetU(&v[3], 0.0f);
-        RwIm3DVertexSetV(&v[3], 1.0f);
+        RwIm3DVertexSetU(&v[0], u0);
+        RwIm3DVertexSetV(&v[0], v0);
+        RwIm3DVertexSetU(&v[1], u1);
+        RwIm3DVertexSetV(&v[1], v1);
+        RwIm3DVertexSetU(&v[2], u1);
+        RwIm3DVertexSetV(&v[2], v0);
+        RwIm3DVertexSetU(&v[3], u0);
+        RwIm3DVertexSetV(&v[3], v1);
     }
 
     RwImVertexIndex *idx = &TempBufferRenderIndexList[g_quadNumIndices];
@@ -238,6 +240,39 @@ static inline void RenderAddQuad(float tlX, float tlY, float tlZ, float brX, flo
     g_quadNumVertices += 4;
     g_quadNumIndices += 6;
 }
+
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_COUNTERS)
+static inline float ProjectQuadClippedScreens(const RwMatrix *viewMat, float vwX, float vwY,
+                                              float tlX, float tlY, float tlZ, float brX, float brY, float brZ,
+                                              float trX, float trY, float trZ, float blX, float blY, float blZ)
+{
+    if (!(vwX > 0.0f) || !(vwY > 0.0f))
+        return 0.0f;
+    const float invVwX = 1.0f / vwX;
+    const float invVwY = 1.0f / vwY;
+    float p[4][4];
+    const float cx[4] = {tlX, brX, trX, blX};
+    const float cy[4] = {tlY, brY, trY, blY};
+    const float cz[4] = {tlZ, brZ, trZ, blZ};
+    for (int i = 0; i < 4; i++)
+    {
+        p[i][0] = (cx[i] * viewMat->right.x + cy[i] * viewMat->up.x + cz[i] * viewMat->at.x + viewMat->pos.x) * invVwX;
+        p[i][1] = (cx[i] * viewMat->right.y + cy[i] * viewMat->up.y + cz[i] * viewMat->at.y + viewMat->pos.y) * invVwY;
+        p[i][2] = 0.0f;
+        p[i][3] = cx[i] * viewMat->right.z + cy[i] * viewMat->up.z + cz[i] * viewMat->at.z + viewMat->pos.z;
+    }
+    const float screens = PortFxTriangleScreens(p[0], p[1], p[2]) + PortFxTriangleScreens(p[1], p[0], p[3]);
+    return screens < 1.0f ? screens : 1.0f;
+}
+
+static inline float CameraScreenPixels(RwCamera *camPtr)
+{
+    RwRaster *fb = camPtr ? RwCameraGetRaster(camPtr) : NULL;
+    if (fb && RwRasterGetWidth(fb) > 0 && RwRasterGetHeight(fb) > 0)
+        return (float)RwRasterGetWidth(fb) * (float)RwRasterGetHeight(fb);
+    return 400.0f * 240.0f;
+}
+#endif
 
 #ifdef PLATFORM_3DS
 // Compute viewport-clipped screen fraction using an isotropic bound for rotated or oriented particles.
@@ -589,6 +624,11 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
     const RwV3d camPos = camMat->pos;
     const RwV2d *viewWindow = RwCameraGetViewWindow(camPtr);
     const float nearPlane = RwCameraGetNearClipPlane(camPtr);
+    RwRaster *cropRaster = NULL;
+    PortParticleCrop crop = PortParticleCropFull();
+#ifdef GTASA_3DS_COUNTERS
+    const float screenPixels = CameraScreenPixels(camPtr);
+#endif
 #endif
 
     RwMatrix sysMat;
@@ -1129,6 +1169,79 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
         }
 
         pRaster = pNewRaster;
+#ifdef PLATFORM_3DS
+        if (pNewRaster != cropRaster)
+        {
+            cropRaster = pNewRaster;
+            crop = PortParticleCropGet(pNewRaster);
+        }
+        RwV3d left, right, top, bottom;
+        RwV3dScale(&top, &prtUp, renderInfo.size.y * renderInfo.spriteRect.x);
+        RwV3dScale(&bottom, &prtUp, renderInfo.size.y * renderInfo.spriteRect.y);
+        RwV3dScale(&left, &prtRight, renderInfo.size.x * renderInfo.spriteRect.z);
+        RwV3dScale(&right, &prtRight, renderInfo.size.x * renderInfo.spriteRect.w);
+
+        const float fullTlX = prtPos.x + top.x + left.x;
+        const float fullTlY = prtPos.y + top.y + left.y;
+        const float fullTlZ = prtPos.z + top.z + left.z;
+        const float fullBrX = prtPos.x + bottom.x + right.x;
+        const float fullBrY = prtPos.y + bottom.y + right.y;
+        const float fullBrZ = prtPos.z + bottom.z + right.z;
+        const float fullTrX = prtPos.x + top.x + right.x;
+        const float fullTrY = prtPos.y + top.y + right.y;
+        const float fullTrZ = prtPos.z + top.z + right.z;
+        const float fullBlX = prtPos.x + bottom.x + left.x;
+        const float fullBlY = prtPos.y + bottom.y + left.y;
+        const float fullBlZ = prtPos.z + bottom.z + left.z;
+
+        if (crop.empty)
+        {
+#ifdef GTASA_3DS_COUNTERS
+            const float uncroppedScr = ProjectQuadClippedScreens(&camPtr->viewMatrix, viewWindow->x, viewWindow->y,
+                                                                 fullTlX, fullTlY, fullTlZ, fullBrX, fullBrY, fullBrZ,
+                                                                 fullTrX, fullTrY, fullTrZ, fullBlX, fullBlY, fullBlZ);
+            PortParticleCropStatsAdd(uncroppedScr, 0.0f, screenPixels, true, true);
+#endif
+            prtPtr = (FxEmitterPrt_c *)m_particleList.GetNext(prtPtr);
+            continue;
+        }
+
+        RenderSetQuadState(alphaOn, srcBlend, dstBlend, pNewRaster, NULL, rwIM3D_VERTEXUV);
+        if (crop.cropped)
+        {
+            const float centerArr[3] = {prtPos.x, prtPos.y, prtPos.z};
+            const float leftArr[3] = {left.x, left.y, left.z};
+            const float rightArr[3] = {right.x, right.y, right.z};
+            const float topArr[3] = {top.x, top.y, top.z};
+            const float bottomArr[3] = {bottom.x, bottom.y, bottom.z};
+            float tl[3], br[3], tr[3], bl[3];
+            PortParticleCropQuadCorners(centerArr, leftArr, rightArr, topArr, bottomArr, crop, tl, br, tr, bl);
+#ifdef GTASA_3DS_COUNTERS
+            const float uncroppedScr = ProjectQuadClippedScreens(&camPtr->viewMatrix, viewWindow->x, viewWindow->y,
+                                                                 fullTlX, fullTlY, fullTlZ, fullBrX, fullBrY, fullBrZ,
+                                                                 fullTrX, fullTrY, fullTrZ, fullBlX, fullBlY, fullBlZ);
+            const float croppedScr = ProjectQuadClippedScreens(&camPtr->viewMatrix, viewWindow->x, viewWindow->y,
+                                                               tl[0], tl[1], tl[2], br[0], br[1], br[2],
+                                                               tr[0], tr[1], tr[2], bl[0], bl[1], bl[2]);
+            PortParticleCropStatsAdd(uncroppedScr, croppedScr, screenPixels, true, false);
+#endif
+            RenderAddQuad(tl[0], tl[1], tl[2], br[0], br[1], br[2], tr[0], tr[1], tr[2], bl[0], bl[1], bl[2],
+                          renderInfo.colour.red, renderInfo.colour.green, renderInfo.colour.blue,
+                          renderInfo.colour.alpha, crop.u0, crop.v0, crop.u1, crop.v1);
+        }
+        else
+        {
+#ifdef GTASA_3DS_COUNTERS
+            const float uncroppedScr = ProjectQuadClippedScreens(&camPtr->viewMatrix, viewWindow->x, viewWindow->y,
+                                                                 fullTlX, fullTlY, fullTlZ, fullBrX, fullBrY, fullBrZ,
+                                                                 fullTrX, fullTrY, fullTrZ, fullBlX, fullBlY, fullBlZ);
+            PortParticleCropStatsAdd(uncroppedScr, uncroppedScr, screenPixels, false, false);
+#endif
+            RenderAddQuad(fullTlX, fullTlY, fullTlZ, fullBrX, fullBrY, fullBrZ, fullTrX, fullTrY, fullTrZ,
+                          fullBlX, fullBlY, fullBlZ, renderInfo.colour.red, renderInfo.colour.green,
+                          renderInfo.colour.blue, renderInfo.colour.alpha);
+        }
+#else
         RenderSetQuadState(alphaOn, srcBlend, dstBlend, pNewRaster, NULL, rwIM3D_VERTEXUV);
 
         RwV3d left, right, top, bottom;
@@ -1142,6 +1255,7 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey, float brightness
                       prtPos.x + top.x + right.x, prtPos.y + top.y + right.y, prtPos.z + top.z + right.z,
                       prtPos.x + bottom.x + left.x, prtPos.y + bottom.y + left.y, prtPos.z + bottom.z + left.z,
                       renderInfo.colour.red, renderInfo.colour.green, renderInfo.colour.blue, renderInfo.colour.alpha);
+#endif
 
         prtPtr = (FxEmitterPrt_c *)m_particleList.GetNext(prtPtr);
     }
@@ -1192,6 +1306,11 @@ void FxEmitterBP_c::RenderHeatHaze(RwCamera *camPtr, uint32 txdHashKey, float br
     const RwV3d camPos = camMat->pos;
     const RwV2d *viewWindow = RwCameraGetViewWindow(camPtr);
     const float nearPlane = RwCameraGetNearClipPlane(camPtr);
+    RwRaster *hazeCropRaster = NULL;
+    PortParticleCrop hazeCrop = PortParticleCropFull();
+#ifdef GTASA_3DS_COUNTERS
+    const float hazeScreenPixels = CameraScreenPixels(camPtr);
+#endif
 #endif
 
     RwMatrix sysMat;
@@ -1452,27 +1571,89 @@ void FxEmitterBP_c::RenderHeatHaze(RwCamera *camPtr, uint32 txdHashKey, float br
         }
 
         pRaster = pNewRaster;
-        RenderSetQuadState(true, rwBLENDSRCALPHA, rwBLENDONE, pNewRaster, NULL, rwIM3D_VERTEXUV);
-
+#ifdef PLATFORM_3DS
+        if (pNewRaster != hazeCropRaster)
+        {
+            hazeCropRaster = pNewRaster;
+            hazeCrop = PortParticleCropGet(pNewRaster);
+        }
         RwV3d left, right, top, bottom;
         RwV3dScale(&top, &prtUp, renderInfo.size.y * renderInfo.spriteRect.x);
         RwV3dScale(&bottom, &prtUp, renderInfo.size.y * renderInfo.spriteRect.y);
         RwV3dScale(&left, &prtRight, renderInfo.size.x * renderInfo.spriteRect.z);
         RwV3dScale(&right, &prtRight, renderInfo.size.x * renderInfo.spriteRect.w);
 
-#ifdef PLATFORM_3DS
-        const float tlX = prtPos.x + top.x + left.x;
-        const float tlY = prtPos.y + top.y + left.y;
-        const float tlZ = prtPos.z + top.z + left.z;
-        const float brX = prtPos.x + bottom.x + right.x;
-        const float brY = prtPos.y + bottom.y + right.y;
-        const float brZ = prtPos.z + bottom.z + right.z;
-        const float trX = prtPos.x + top.x + right.x;
-        const float trY = prtPos.y + top.y + right.y;
-        const float trZ = prtPos.z + top.z + right.z;
-        const float blX = prtPos.x + bottom.x + left.x;
-        const float blY = prtPos.y + bottom.y + left.y;
-        const float blZ = prtPos.z + bottom.z + left.z;
+        const float fullTlX = prtPos.x + top.x + left.x;
+        const float fullTlY = prtPos.y + top.y + left.y;
+        const float fullTlZ = prtPos.z + top.z + left.z;
+        const float fullBrX = prtPos.x + bottom.x + right.x;
+        const float fullBrY = prtPos.y + bottom.y + right.y;
+        const float fullBrZ = prtPos.z + bottom.z + right.z;
+        const float fullTrX = prtPos.x + top.x + right.x;
+        const float fullTrY = prtPos.y + top.y + right.y;
+        const float fullTrZ = prtPos.z + top.z + right.z;
+        const float fullBlX = prtPos.x + bottom.x + left.x;
+        const float fullBlY = prtPos.y + bottom.y + left.y;
+        const float fullBlZ = prtPos.z + bottom.z + left.z;
+
+        if (hazeCrop.empty)
+        {
+#ifdef GTASA_3DS_COUNTERS
+            const float uncroppedScr = ProjectQuadClippedScreens(&camPtr->viewMatrix, viewWindow->x, viewWindow->y,
+                                                                 fullTlX, fullTlY, fullTlZ, fullBrX, fullBrY, fullBrZ,
+                                                                 fullTrX, fullTrY, fullTrZ, fullBlX, fullBlY, fullBlZ);
+            PortParticleCropStatsAdd(uncroppedScr, 0.0f, hazeScreenPixels, true, true);
+#endif
+            prtPtr = (FxEmitterPrt_c *)m_particleList.GetNext(prtPtr);
+            continue;
+        }
+
+        RenderSetQuadState(true, rwBLENDSRCALPHA, rwBLENDONE, pNewRaster, NULL, rwIM3D_VERTEXUV);
+
+        float tlX = fullTlX, tlY = fullTlY, tlZ = fullTlZ;
+        float brX = fullBrX, brY = fullBrY, brZ = fullBrZ;
+        float trX = fullTrX, trY = fullTrY, trZ = fullTrZ;
+        float blX = fullBlX, blY = fullBlY, blZ = fullBlZ;
+        float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+        if (hazeCrop.cropped)
+        {
+            const float centerArr[3] = {prtPos.x, prtPos.y, prtPos.z};
+            const float leftArr[3] = {left.x, left.y, left.z};
+            const float rightArr[3] = {right.x, right.y, right.z};
+            const float topArr[3] = {top.x, top.y, top.z};
+            const float bottomArr[3] = {bottom.x, bottom.y, bottom.z};
+            float tl[3], br[3], tr[3], bl[3];
+            PortParticleCropQuadCorners(centerArr, leftArr, rightArr, topArr, bottomArr, hazeCrop, tl, br, tr, bl);
+            tlX = tl[0];
+            tlY = tl[1];
+            tlZ = tl[2];
+            brX = br[0];
+            brY = br[1];
+            brZ = br[2];
+            trX = tr[0];
+            trY = tr[1];
+            trZ = tr[2];
+            blX = bl[0];
+            blY = bl[1];
+            blZ = bl[2];
+            u0 = hazeCrop.u0;
+            v0 = hazeCrop.v0;
+            u1 = hazeCrop.u1;
+            v1 = hazeCrop.v1;
+        }
+#ifdef GTASA_3DS_COUNTERS
+        {
+            const float uncroppedScr = ProjectQuadClippedScreens(&camPtr->viewMatrix, viewWindow->x, viewWindow->y,
+                                                                 fullTlX, fullTlY, fullTlZ, fullBrX, fullBrY, fullBrZ,
+                                                                 fullTrX, fullTrY, fullTrZ, fullBlX, fullBlY, fullBlZ);
+            const float croppedScr = hazeCrop.cropped
+                                         ? ProjectQuadClippedScreens(&camPtr->viewMatrix, viewWindow->x, viewWindow->y,
+                                                                     tlX, tlY, tlZ, brX, brY, brZ,
+                                                                     trX, trY, trZ, blX, blY, blZ)
+                                         : uncroppedScr;
+            PortParticleCropStatsAdd(uncroppedScr, croppedScr, hazeScreenPixels, hazeCrop.cropped, false);
+        }
+#endif
 
         // Project drawn heat-haze corners into normalized screen bounds for post-effect culling.
         {
@@ -1530,8 +1711,17 @@ void FxEmitterBP_c::RenderHeatHaze(RwCamera *camPtr, uint32 txdHashKey, float br
         }
 
         RenderAddQuad(tlX, tlY, tlZ, brX, brY, brZ, trX, trY, trZ, blX, blY, blZ,
-                      renderInfo.colour.red, renderInfo.colour.green, renderInfo.colour.blue, renderInfo.colour.alpha);
+                      renderInfo.colour.red, renderInfo.colour.green, renderInfo.colour.blue, renderInfo.colour.alpha,
+                      u0, v0, u1, v1);
 #else
+        RenderSetQuadState(true, rwBLENDSRCALPHA, rwBLENDONE, pNewRaster, NULL, rwIM3D_VERTEXUV);
+
+        RwV3d left, right, top, bottom;
+        RwV3dScale(&top, &prtUp, renderInfo.size.y * renderInfo.spriteRect.x);
+        RwV3dScale(&bottom, &prtUp, renderInfo.size.y * renderInfo.spriteRect.y);
+        RwV3dScale(&left, &prtRight, renderInfo.size.x * renderInfo.spriteRect.z);
+        RwV3dScale(&right, &prtRight, renderInfo.size.x * renderInfo.spriteRect.w);
+
         RenderAddQuad(prtPos.x + top.x + left.x, prtPos.y + top.y + left.y, prtPos.z + top.z + left.z,
                       prtPos.x + bottom.x + right.x, prtPos.y + bottom.y + right.y, prtPos.z + bottom.z + right.z,
                       prtPos.x + top.x + right.x, prtPos.y + top.y + right.y, prtPos.z + top.z + right.z,

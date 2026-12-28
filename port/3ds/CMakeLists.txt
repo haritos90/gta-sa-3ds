@@ -412,6 +412,7 @@ add_library(gtasa_platform OBJECT
   source/view_aspect_3ds.cpp
   source/vfx_settings_3ds.cpp
   source/fx_fill_3ds.cpp
+  source/particle_crop_3ds.cpp
   source/repeatable_3ds.cpp
   source/colcache_3ds.cpp
   source/playercache_3ds.cpp

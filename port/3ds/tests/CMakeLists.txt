@@ -129,7 +129,7 @@ add_test(NAME diagnostics_screen_3ds COMMAND diagnostics_screen_3ds_test)
 
 add_executable(counters_stage_3ds_test
   counters_stage_3ds.cpp ../source/counters_3ds.cpp ../source/coll_split_3ds.cpp ../source/frame_split_3ds.cpp
-  ../source/ped_split_3ds.cpp ../source/fx_fill_3ds.cpp ../source/audio_stats_3ds.cpp)
+  ../source/ped_split_3ds.cpp ../source/fx_fill_3ds.cpp ../source/particle_crop_3ds.cpp ../source/audio_stats_3ds.cpp)
 target_compile_features(counters_stage_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(counters_stage_3ds_test PRIVATE GTASA_3DS_COUNTERS=1 GTASA_3DS_UPDATE_STAGES=1
                            GTASA_3DS_RENDER_STAGES=1 GTASA_3DS_DIAGNOSTICS_SCREEN=1)
@@ -160,7 +160,8 @@ add_test(NAME frame_path_3ds COMMAND frame_path_3ds_test)
 # Run counter stage checks with collision parts and world query split
 add_executable(counters_coll_3ds_test
   counters_stage_3ds.cpp ../source/counters_3ds.cpp ../source/coll_split_3ds.cpp ../source/frame_split_3ds.cpp
-  ../source/ped_split_3ds.cpp ../source/coll_lines_3ds.cpp ../source/fx_fill_3ds.cpp ../source/audio_stats_3ds.cpp)
+  ../source/ped_split_3ds.cpp ../source/coll_lines_3ds.cpp ../source/fx_fill_3ds.cpp ../source/particle_crop_3ds.cpp
+  ../source/audio_stats_3ds.cpp)
 target_compile_features(counters_coll_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(counters_coll_3ds_test PRIVATE GTASA_3DS_COUNTERS=1 GTASA_3DS_UPDATE_STAGES=1
                            GTASA_3DS_RENDER_STAGES=1 GTASA_3DS_DIAGNOSTICS_SCREEN=1 GTASA_3DS_COLL_PARTS=1)
@@ -1394,3 +1395,11 @@ if(NOT APPLE)
   target_link_libraries(core2_jobs_3ds_test PRIVATE m)
 endif()
 add_test(NAME core2_jobs_3ds COMMAND core2_jobs_3ds_test)
+
+# Verify particle alpha-bounds extraction, quad crop parity, table lifecycle, and counters
+add_executable(particle_crop_3ds_test particle_crop_3ds.cpp ../source/particle_crop_3ds.cpp)
+set_property(TARGET particle_crop_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_definitions(particle_crop_3ds_test PRIVATE GTASA_3DS_COUNTERS=1)
+target_include_directories(particle_crop_3ds_test PRIVATE ../include)
+target_link_libraries(particle_crop_3ds_test PRIVATE gtasa_texcache)
+add_test(NAME particle_crop_3ds COMMAND particle_crop_3ds_test)

@@ -25,6 +25,7 @@
 #ifdef PLATFORM_3DS
 #include "command_parts_3ds.h"
 #include "fx_fill_3ds.h"
+#include "particle_crop_3ds.h"
 #include "vfx_settings_3ds.h"
 #endif
 
@@ -1526,6 +1527,15 @@ void CClouds::MovingFogRender()
 
     RwTexture *pTexture = gpCloudTex[1];
     RwRaster *pRaster = RwTextureGetRaster(pTexture);
+#ifdef PLATFORM_3DS
+    const PortParticleCrop fogCrop = PortParticleCropGet(pRaster);
+#ifdef GTASA_3DS_COUNTERS
+    RwRaster *fogFb = RwCameraGetRaster(Scene.camera);
+    const float fogScreenPixels = (fogFb && RwRasterGetWidth(fogFb) > 0 && RwRasterGetHeight(fogFb) > 0)
+                                      ? (float)RwRasterGetWidth(fogFb) * (float)RwRasterGetHeight(fogFb)
+                                      : (400.0f * 240.0f);
+#endif
+#endif
 
     RwRenderStateSet(rwRENDERSTATETEXTURERASTER, pRaster);
     RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
@@ -1594,6 +1604,75 @@ void CClouds::MovingFogRender()
             right.y = camRight.y * width;
             right.z = camRight.z * width;
 
+#ifdef PLATFORM_3DS
+            if (fogCrop.empty)
+            {
+#ifdef GTASA_3DS_COUNTERS
+                PortParticleCropStatsAdd(screens, 0.0f, fogScreenPixels, true, true);
+#endif
+                continue;
+            }
+            CVector u0Off = up;
+            CVector u1Off = -up;
+            CVector v0Off = right;
+            CVector v1Off = -right;
+            float fogU0 = 0.0f, fogV0 = 0.0f, fogU1 = 1.0f, fogV1 = 1.0f;
+            if (fogCrop.cropped)
+            {
+                // Moving-fog quads map U along +up to -up and V along +right to -right.
+                PortParticleCropSpan(up.x, -up.x, fogCrop.u0, fogCrop.u1, &u0Off.x, &u1Off.x);
+                PortParticleCropSpan(up.y, -up.y, fogCrop.u0, fogCrop.u1, &u0Off.y, &u1Off.y);
+                PortParticleCropSpan(up.z, -up.z, fogCrop.u0, fogCrop.u1, &u0Off.z, &u1Off.z);
+                PortParticleCropSpan(right.x, -right.x, fogCrop.v0, fogCrop.v1, &v0Off.x, &v1Off.x);
+                PortParticleCropSpan(right.y, -right.y, fogCrop.v0, fogCrop.v1, &v0Off.y, &v1Off.y);
+                PortParticleCropSpan(right.z, -right.z, fogCrop.v0, fogCrop.v1, &v0Off.z, &v1Off.z);
+                fogU0 = fogCrop.u0;
+                fogV0 = fogCrop.v0;
+                fogU1 = fogCrop.u1;
+                fogV1 = fogCrop.v1;
+            }
+#ifdef GTASA_3DS_COUNTERS
+            const float fogCroppedScreens =
+                fogCrop.cropped ? screens * (fogCrop.u1 - fogCrop.u0) * (fogCrop.v1 - fogCrop.v0) : screens;
+            PortParticleCropStatsAdd(screens, fogCroppedScreens, fogScreenPixels, fogCrop.cropped, false);
+#endif
+            for (Int32 i = 0; i < NUM_MOVING_FOG_VERTICES; i++)
+            {
+                RwReal vx, vy, vz;
+
+                if (ms_mf.quadVT[i] == 0)
+                {
+                    vx = x + v0Off.x + u0Off.x;
+                    vy = y + v0Off.y + u0Off.y;
+                    vz = z + v0Off.z + u0Off.z;
+                    u = fogU0;
+                    v = fogV0;
+                }
+                else if (ms_mf.quadVT[i] == 1)
+                {
+                    vx = x + v0Off.x + u1Off.x;
+                    vy = y + v0Off.y + u1Off.y;
+                    vz = z + v0Off.z + u1Off.z;
+                    u = fogU1;
+                    v = fogV0;
+                }
+                else if (ms_mf.quadVT[i] == 2)
+                {
+                    vx = x + v1Off.x + u1Off.x;
+                    vy = y + v1Off.y + u1Off.y;
+                    vz = z + v1Off.z + u1Off.z;
+                    u = fogU1;
+                    v = fogV1;
+                }
+                else if (ms_mf.quadVT[i] == 3)
+                {
+                    vx = x + v1Off.x + u0Off.x;
+                    vy = y + v1Off.y + u0Off.y;
+                    vz = z + v1Off.z + u0Off.z;
+                    u = fogU0;
+                    v = fogV1;
+                }
+#else
             for (Int32 i = 0; i < NUM_MOVING_FOG_VERTICES; i++)
             {
                 RwReal vx, vy, vz;
@@ -1631,6 +1710,7 @@ void CClouds::MovingFogRender()
                     u = 0.0f;
                     v = 1.0f;
                 }
+#endif
 
                 RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[n], vx, vy, vz);
                 RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[n], r, g, b, a);

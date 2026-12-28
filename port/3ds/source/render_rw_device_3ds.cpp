@@ -12,6 +12,7 @@
 #include "diagnostics_screen_3ds.h"
 #include "frame_limit_3ds.h"
 #include "fx_fill_3ds.h"
+#include "particle_crop_3ds.h"
 #include "gamma_3ds.h"
 #include "gpu_release_3ds.h"
 #include "gyro_3ds.h"
@@ -763,6 +764,7 @@ void ShutdownGraphics()
         UnlinkRasterData(owner, data);
         ReleaseRaster(*data);
     }
+    PortParticleCropClear();
     vramPendingRing.Clear();
     vramPromoteBackoff.Clear();
     vramCameraCopyBytes.Forget();

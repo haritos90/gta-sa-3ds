@@ -10,6 +10,7 @@
 #include "dxt_3ds.h"
 #include "font_snap_3ds.h"
 #include "gpu_release_3ds.h"
+#include "particle_crop_3ds.h"
 #include "pixel_font_3ds.h"
 #include "radar_tiles_3ds.h"
 #include "radar_upscale_3ds.h"
@@ -586,14 +587,18 @@ void DecodeAlphaBlock(const RwUInt8 *block, RwUInt32 format, RwUInt8 rgba[16][4]
 }
 
 void UploadDXT(RenderContext &c, RasterData *data, RwUInt32 level, const RwUInt8 *source, RwUInt32 width,
-               RwUInt32 height, RwUInt32 format)
+               RwUInt32 height, RwUInt32 format, PortParticleCrop *cropOut)
 {
     if (!data->allocated)
         return;
     if (data->vram && data->vramGameTex && !DemoteVramGameTexture(data, false, false))
         return;
     unsigned long long start = PortCountersNow();
+    PortParticleCropAccum cropAccum;
+    PortParticleCropAccumInit(&cropAccum);
     RwUInt32 blockSize = format == D3DFMT_DXT1 ? 8 : 16;
+    const RwUInt32 dstWidth = data->texture.width >> level;
+    const RwUInt32 dstHeight = data->texture.height >> level;
     for (RwUInt32 by = 0; by < (height + 3) / 4; by++) {
         for (RwUInt32 bx = 0; bx < (width + 3) / 4; bx++) {
             const RwUInt8 *block = source + (by * ((width + 3) / 4) + bx) * blockSize;
@@ -608,14 +613,22 @@ void UploadDXT(RenderContext &c, RasterData *data, RwUInt32 level, const RwUInt8
                 for (RwUInt32 px = 0; px < 4; px++) {
                     RwUInt32 x = bx * 4 + px;
                     RwUInt32 y = by * 4 + py;
-                    if (x < data->texture.width >> level && y < data->texture.height >> level) {
+                    if (x < dstWidth && y < dstHeight) {
                         RwUInt8 *color = rgba[py * 4 + px];
-                        WriteTexel(data, level, x, y, width, color[0], color[1], color[2],
-                                   data->alpha ? color[3] : 255);
+                        RwUInt8 alpha = data->alpha ? color[3] : 255;
+                        if (cropOut && alpha != 0)
+                            PortParticleCropAccumAdd(&cropAccum, x, y);
+                        WriteTexel(data, level, x, y, width, color[0], color[1], color[2], alpha);
                     }
                 }
             }
         }
+    }
+    if (cropOut) {
+        if (data->alpha)
+            PortParticleCropAccumFinish(cropAccum, dstWidth, dstHeight, cropOut);
+        else
+            *cropOut = PortParticleCropFull();
     }
     PortCountersAdd(PORT_COST_TEXTURE, start);
     FlushForGpu(data->texture.data, C3D_TexCalcTotalSize(data->texture.size, data->texture.maxLevel));
@@ -628,6 +641,7 @@ bool DegradeTexture(RasterData *data, int maxLevel, bool alpha, size_t bytes)
 {
     data->allocated = false;
     data->alpha = alpha;
+    data->particleCropTrack = PortParticleCropScopeActive();
     data->levels = (RwUInt32)maxLevel + 1;
     data->gpuBytes = 0;
     data->physAddress = 0;
@@ -1249,6 +1263,11 @@ void FormatVramTexReport(char *detail, size_t size)
 
 void ReleaseRaster(RasterData &data)
 {
+    if (data.particleCropTrack) {
+        if (data.ownerRaster)
+            PortParticleCropRemove(data.ownerRaster);
+        data.particleCropTrack = false;
+    }
     if (data.vramQueued) {
         vramPendingRing.Remove(&data);
         data.vramQueued = false;
@@ -1467,6 +1486,7 @@ bool CreateGpuTexture(RwRaster *raster, RasterData *data, RwUInt32 levels, bool 
     }
     data->allocated = true;
     data->alpha = alpha;
+    data->particleCropTrack = PortParticleCropScopeActive();
     data->levels = (RwUInt32)maxLevel + 1;
     data->gpuBytes = bytes;
     if (bytes > largestTexture)
@@ -1484,6 +1504,8 @@ void ReplaceTextureStorage(RwRaster *raster, RasterData *data, const C3D_Tex &te
 {
     if (farVerify.listPending)
         CollectFarList();
+    if (data->particleCropTrack)
+        PortParticleCropRemove(raster);
     ForgetBoundRaster(mainContext, raster, data);
     ReleaseTextureStorage(data->texture.data, data->gpuBytes);
     data->texture = texture;
@@ -1707,7 +1729,13 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
                 data->radarTile = RADAR_TILE_DECODED;
             } else if (header.d3dFormat == D3DFMT_DXT1 || header.d3dFormat == D3DFMT_DXT3 ||
                        header.d3dFormat == D3DFMT_DXT5) {
-                UploadDXT(mainContext, data, dstLevel, pixels, width, height, header.d3dFormat);
+                const bool wantCrop = PortParticleCropScopeActive() && dstLevel == 0 &&
+                                      width == data->texture.width && height == data->texture.height;
+                PortParticleCrop crop;
+                UploadDXT(mainContext, data, dstLevel, pixels, width, height, header.d3dFormat,
+                          wantCrop ? &crop : NULL);
+                if (wantCrop)
+                    PortParticleCropSet(raster, crop);
             } else if (header.d3dFormat == D3DFMT_A8R8G8B8 || header.d3dFormat == D3DFMT_X8R8G8B8) {
                 if (size < width * height * 4) {
                     PortMemoryRasterFree(size);
@@ -1716,6 +1744,13 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
                     return FALSE;
                 }
                 UploadRGBA(mainContext, data, dstLevel, pixels, width, height);
+                if (PortParticleCropScopeActive() && dstLevel == 0 && width == data->texture.width &&
+                    height == data->texture.height) {
+                    PortParticleCrop crop;
+                    if (PortParticleCropFromBgra8(pixels, width, height, width * 4,
+                                                  header.d3dFormat == D3DFMT_A8R8G8B8 && data->alpha, &crop))
+                        PortParticleCropSet(raster, crop);
+                }
             } else {
                 PortMemoryRasterFree(size);
                 free(pixels);
@@ -1861,6 +1896,12 @@ void Port3dsEtcRasterLoaded(RwRaster *raster)
         return;
     if (data->vram)
         return;
+    if (data->particleCropTrack && data->texture.fmt == GPU_ETC1A4) {
+        PortParticleCrop crop;
+        if (PortParticleCropFromEtc1a4((const uint8_t *)data->texture.data, data->texture.width, data->texture.height,
+                                       &crop))
+            PortParticleCropSet(raster, crop);
+    }
     FlushForGpu(data->texture.data, data->gpuBytes);
     TextureContentsChanged(mainContext, data);
 }
@@ -1957,6 +1998,15 @@ bool Port3dsRefillEtcRaster(RwRaster *raster, int width, int height, int levels,
         return false;
     }
     memcpy(tex.data, payload, payloadBytes);
+    if (data->particleCropTrack) {
+        if (etc1a4) {
+            PortParticleCrop crop;
+            if (PortParticleCropFromEtc1a4((const uint8_t *)payload, texWidth, texHeight, &crop))
+                PortParticleCropSet(raster, crop);
+        } else {
+            PortParticleCropRemove(raster);
+        }
+    }
     data->texture = tex;
     data->allocated = true;
     data->substituted = false;

@@ -114,6 +114,8 @@ struct RasterData {
     bool substituted;
     // Read from its file without the largest level
     bool levelsDropped;
+    // Loaded inside a particle dictionary scope so crop bounds stay synced.
+    bool particleCropTrack;
     // Hot texture use counters and intrusive LRU links for VRAM residence.
     RwUInt32 vramUseHits;
     RwUInt32 vramLastUsedFrame;

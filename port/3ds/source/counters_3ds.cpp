@@ -23,6 +23,7 @@
 #endif
 #include "fx_fill_3ds.h"
 #include "memory_3ds.h"
+#include "particle_crop_3ds.h"
 #include "ped_split_3ds.h"
 #include "population_tally_3ds.h"
 #include "render_stage_3ds.h"
@@ -1157,6 +1158,21 @@ void WriteVisibility(const Totals &t, const char *label = NULL)
         PortDiagReport(label ? "counters fx flame snap" : "counters fx flame", fill);
     }
 
+    // Screen fill saved by cropping particle quads to visible alpha bounds.
+    PortParticleCropStats crop;
+    PortParticleCropStatsWindow(&crop, label != NULL);
+    if (crop.quads) {
+        float cropFrames = crop.frames ? (float)crop.frames : 1.0f;
+        double ratio = crop.uncroppedPixels > 0.0 ? crop.croppedPixels / crop.uncroppedPixels : 1.0;
+        snprintf(fill + fillStart, sizeof(fill) - fillStart,
+                 "frames=%u quads=%.2f cropped=%.2f empty=%.2f uncropped_px=%.1f cropped_px=%.1f "
+                 "uncropped_scr=%.3f cropped_scr=%.3f ratio=%.4f",
+                 crop.frames, crop.quads / cropFrames, crop.croppedQuads / cropFrames, crop.skippedEmpty / cropFrames,
+                 crop.uncroppedPixels / cropFrames, crop.croppedPixels / cropFrames,
+                 crop.uncroppedScreens / cropFrames, crop.croppedScreens / cropFrames, ratio);
+        PortDiagReport(label ? "counters fx crop snap" : "counters fx crop", fill);
+    }
+
     // Blended immediate draws and screen fill grouped by effect class.
     PortFxClassTotals classes;
     PortFxClassWindow(&classes, label != NULL);
@@ -2162,6 +2178,7 @@ void Snap(const char *label)
     if (strcmp(label, "-") == 0) {
         PortFxFillWindow(NULL, true);
         PortFxClassWindow(NULL, true);
+        PortParticleCropStatsWindow(NULL, true);
     }
     memset(&snapped, 0, sizeof(snapped));
     memset(&snappedLists, 0, sizeof(snappedLists));
