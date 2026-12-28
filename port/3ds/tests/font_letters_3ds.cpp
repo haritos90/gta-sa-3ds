@@ -37,8 +37,12 @@ int failures;
 struct Quad {
     float x0;
     float x1;
+    float y0;
+    float y1;
     float u0;
     float u1;
+    float v0;
+    float v1;
     float height;
 };
 
@@ -93,10 +97,10 @@ void CSprite2d::Draw(const CRect &, const CRGBA &) {}
 void CSprite2d::DrawRect(const CRect &, const CRGBA &) {}
 void CSprite2d::RenderVertexBuffer() {}
 void CSprite2d::SetRenderState() {}
-void CSprite2d::AddToBuffer(const CRect &rect, const CRGBA &, float u0, float, float u1, float, float, float, float,
-                            float)
+void CSprite2d::AddToBuffer(const CRect &rect, const CRGBA &, float u0, float v0, float u1, float, float, float v1,
+                            float, float)
 {
-    Quad quad = {rect.left, rect.right, u0, u1, fabsf(rect.bottom - rect.top)};
+    Quad quad = {rect.left, rect.right, rect.top, rect.bottom, u0, u1, v0, v1, fabsf(rect.bottom - rect.top)};
     quads.push_back(quad);
 }
 
@@ -283,12 +287,12 @@ void CheckWidestWord()
 }
 
 // Draw a script menu of one row and return where its letters end in the column.
-float DrawMenuRow(float column)
+float DrawMenuRowText(char *text, float column)
 {
     const float MENU_X = 40.0f;
     char label[] = "ROW";
     frontend = false;
-    menuText = rowSample;
+    menuText = text;
     CFont::InitPerFrame();
     CFont::SetProportional(true);
     CFont::SetJustify(false);
@@ -305,11 +309,27 @@ float DrawMenuRow(float column)
     return quads.empty() ? 0.0f : quads.back().x1 - MENU_X - MENU_TEXT_X_OFFSET * HUD_MULT_X;
 }
 
+float DrawMenuRow(float column)
+{
+    return DrawMenuRowText(rowSample, column);
+}
+
+// Measure the width of a row at its normal, smaller, or condensed pixel font tier.
+float MeasureMenuRowWidth(char *text, float share, bool condensed)
+{
+    CFont::SetScale(MENU_TEXT_SCALE * HUD_MULT_X * share, HUD_MULT_Y * share);
+    if (condensed) {
+        CFontDetails details = CFont::GetDetails();
+        details.CondensedPixel = 1;
+        CFont::SetDetails(details);
+    }
+    return CFont::GetStringWidth(text, true, false);
+}
+
 // Return the width of the row's text at a share of the menu's text size.
 float MenuRowWidth(float share)
 {
-    CFont::SetScale(MENU_TEXT_SCALE * HUD_MULT_X * share, HUD_MULT_Y * share);
-    return CFont::GetStringWidth(rowSample, true, false);
+    return MeasureMenuRowWidth(rowSample, share, false);
 }
 
 int CountSqueezed()
@@ -320,7 +340,8 @@ int CountSqueezed()
     return squeezed;
 }
 
-// A row takes smaller letters in a narrow column, and squeezed ones only where none fit.
+// A row takes smaller letters in a narrow column, condensed letters when smaller ones overflow,
+// and squeezed texture letters only where no pixel tier fits.
 void CheckMenuRow()
 {
     const float pixel = 400.0f / (float)physicalWidth;
@@ -328,27 +349,79 @@ void CheckMenuRow()
     const std::vector<Quad> wide = quads;
     const float normal = MenuRowWidth(1.0f);
     const float smaller = MenuRowWidth(0.95f);
+    const float condensed = MeasureMenuRowWidth(rowSample, 0.95f, true);
     CHECK(!wide.empty() && CountSqueezed() == 0);
     CHECK(smaller < normal);
+    CHECK(condensed > 0.0f && condensed < smaller);
 
+    // Rows that already fit the default pixel tier keep exact coordinates and texel UVs.
     DrawMenuRow(normal);
     CHECK(quads.size() == wide.size());
-    for (size_t i = 0; i < quads.size() && i < wide.size(); i++)
-        CHECK(quads[i].x0 == wide[i].x0 && quads[i].x1 == wide[i].x1 && quads[i].height == wide[i].height);
+    for (size_t i = 0; i < quads.size() && i < wide.size(); i++) {
+        CHECK(quads[i].x0 == wide[i].x0 && quads[i].x1 == wide[i].x1);
+        CHECK(quads[i].y0 == wide[i].y0 && quads[i].y1 == wide[i].y1);
+        CHECK(quads[i].u0 == wide[i].u0 && quads[i].u1 == wide[i].u1);
+        CHECK(quads[i].v0 == wide[i].v0 && quads[i].v1 == wide[i].v1);
+        CHECK(quads[i].height == wide[i].height);
+    }
 
-    const float columns[] = {normal - pixel, smaller};
+    // Rows that fit the smaller normal tier match its coordinates and UVs identically.
+    DrawMenuRow(smaller);
+    const std::vector<Quad> smallRef = quads;
+    CHECK(!smallRef.empty() && CountSqueezed() == 0 && smallRef[0].height < wide[0].height);
+    DrawMenuRow(normal - pixel);
+    CHECK(quads.size() == smallRef.size());
+    for (size_t i = 0; i < quads.size() && i < smallRef.size(); i++) {
+        CHECK(quads[i].x0 == smallRef[i].x0 && quads[i].x1 == smallRef[i].x1);
+        CHECK(quads[i].y0 == smallRef[i].y0 && quads[i].y1 == smallRef[i].y1);
+        CHECK(quads[i].u0 == smallRef[i].u0 && quads[i].u1 == smallRef[i].u1);
+        CHECK(quads[i].v0 == smallRef[i].v0 && quads[i].v1 == smallRef[i].v1);
+    }
+
+    // Rows too wide for the smaller tier stay sharp in the condensed tier with matching cap height.
+    const float narrowCols[] = {smaller - pixel, condensed};
     for (int i = 0; i < 2; i++) {
-        const float right = DrawMenuRow(columns[i]);
+        const float right = DrawMenuRow(narrowCols[i]);
         const int squeezed = CountSqueezed();
-        if (squeezed || quads.size() != wide.size() || quads[0].height >= wide[0].height || right > columns[i]) {
-            printf("FAIL menu row, %d pixels: a column %.1f of %.1f wide, %d of %d letters squeezed, %.1f wide\n",
-                   physicalWidth, columns[i], normal, squeezed, (int)quads.size(), right);
+        if (squeezed || quads.size() != wide.size() || !Near(quads[0].height, smallRef[0].height) ||
+            right > narrowCols[i] + 0.002f) {
+            printf("FAIL condensed row, %d pixels: col %.1f (small %.1f, cond %.1f), %d squeezed, right %.1f\n",
+                   physicalWidth, narrowCols[i], smaller, condensed, squeezed, right);
             failures++;
+        }
+        // Adjacent condensed glyphs within each pass (shadow and foreground) never overlap horizontally.
+        const size_t half = quads.size() / 2;
+        CHECK(quads.size() == half * 2);
+        for (size_t g = 1; g < quads.size(); g++) {
+            if (g != half)
+                CHECK(quads[g].x0 >= quads[g - 1].x1 + pixel - 0.002f);
         }
     }
 
-    CHECK(DrawMenuRow(smaller - pixel) <= smaller - pixel);
+    // Columns narrower than the condensed tier still fall back cleanly to the texture font.
+    CHECK(DrawMenuRow(condensed - pixel) <= condensed - pixel);
     CHECK(CountSqueezed() > 0);
+
+    // State resets cleanly on SetScale so subsequent rows never inherit condensed mode.
+    CFont::SetScale(MENU_TEXT_SCALE * HUD_MULT_X, HUD_MULT_Y);
+    CHECK(CFont::GetDetails().CondensedPixel == 0);
+
+    // Verify condensed tier keeps prices and accented names sharp in all five languages.
+    char priceRow[] = "$1000";
+    char euroPrice[] = "100 $";
+    char accentRow[] = "Coup\x9b \x94t\x9b";
+    char *rows[] = {priceRow, euroPrice, accentRow};
+    for (int language = LANGUAGE_ENGLISH; language <= LANGUAGE_SPANISH; language++) {
+        FrontEndMenuManager.m_PrefsLanguage = (int8)language;
+        for (size_t r = 0; r < 3; r++) {
+            const float rowSmall = MeasureMenuRowWidth(rows[r], 0.95f, false);
+            const float rowCond = MeasureMenuRowWidth(rows[r], 0.95f, true);
+            CHECK(rowCond > 0.0f && rowCond < rowSmall);
+            const float right = DrawMenuRowText(rows[r], rowSmall - pixel);
+            CHECK(CountSqueezed() == 0 && right <= rowSmall - pixel + 0.002f);
+        }
+    }
+    FrontEndMenuManager.m_PrefsLanguage = LANGUAGE_ENGLISH;
 }
 
 // Verify 8-way font outline emits nine passes and preserves monospace pixel snapping.

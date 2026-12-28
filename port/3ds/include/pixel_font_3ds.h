@@ -7,12 +7,14 @@
 
 #include "font_snap_3ds.h"
 
-// Fixed dimensions for the 6-tier runtime-baked native 3DS GPU_A8 font atlas.
+// Fixed dimensions for the 8-tier runtime-baked native 3DS GPU_A8 font atlas.
 const int PORT_PIXEL_FONT_ATLAS_WIDTH = 512;
 const int PORT_PIXEL_FONT_ATLAS_HEIGHT = 512;
 const int PORT_PIXEL_FONT_GLYPH_COUNT = 156;
 const int PORT_PIXEL_FONT_BASE_TIER_COUNT = 3;
-const int PORT_PIXEL_FONT_TIER_COUNT = 6;
+const int PORT_PIXEL_FONT_NARROW_TIER_400 = 6;
+const int PORT_PIXEL_FONT_NARROW_TIER_800 = 7;
+const int PORT_PIXEL_FONT_TIER_COUNT = 8;
 // Cell height in pixels at a vertical scale of one.
 const float PORT_PIXEL_FONT_SCALE_HEIGHT = 20.0f;
 // Smallest cell height that selects each base tier.
@@ -48,9 +50,9 @@ struct PortPixelFontQuadCoords {
     float v1;
 };
 
-// Select a native pixel-exact tier (0..2 normal, 3..5 wide 800px), or -1.
+// Select a native pixel-exact tier (0..2 normal, 3..5 wide 800px, 6..7 condensed), or -1.
 inline int PortPixelFontSelectTier(bool isStandardMain, float slope, float scaleX, float scaleY, float visualScaleX,
-                                   bool wide800 = false)
+                                   bool wide800 = false, bool condensed = false)
 {
     if (!isStandardMain || slope != 0.0f || scaleX <= 0.0f || scaleY <= 0.0f || visualScaleX <= 0.0f)
         return -1;
@@ -60,6 +62,8 @@ inline int PortPixelFontSelectTier(bool isStandardMain, float slope, float scale
     float aspect = (scaleX * visualScaleX) / scaleY;
     if (aspect < 0.34f || aspect > 0.85f)
         return -1;
+    if (condensed)
+        return wide800 ? PORT_PIXEL_FONT_NARROW_TIER_800 : PORT_PIXEL_FONT_NARROW_TIER_400;
     int baseTier = 2;
     if (physCellH < PORT_PIXEL_FONT_TIER_MIN_HEIGHT[1])
         baseTier = 0;

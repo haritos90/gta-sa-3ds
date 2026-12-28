@@ -283,7 +283,8 @@ float CFont::GetCharacterSize(uint8 Character)
     bool wide800 = physScaleX > visualScaleX * 1.5f;
     int pixelTier = PortPixelFontReady()
                         ? PortPixelFontSelectTier(Details.Style == FO_FONT_STYLE_STANDARD && !Details.ExtraFont,
-                                                  Details.Slope, Details.ScaleX, Details.ScaleY, visualScaleX, wide800)
+                                                  Details.Slope, Details.ScaleX, Details.ScaleY, visualScaleX, wide800,
+                                                  Details.CondensedPixel != 0)
                         : -1;
     if (pixelTier >= 0 && PortPixelFontCanRenderSlot(pixelTier, Character))
     {
@@ -396,6 +397,9 @@ void CFont::Shutdown()
 void CFont::InitPerFrame()
 {
     SetDropShadowPosition(0);
+#ifdef PLATFORM_3DS
+    Details.CondensedPixel = 0;
+#endif
     NewLine = false;
     PS2Symbol = FO_PS2_NONE;
     RenderState.Style = -1;
@@ -431,7 +435,7 @@ static void PrepareFontState3ds(FontStateCache3ds &cache, const CFontRenderState
     cache.statePixelTier =
         pixelFontReady
             ? PortPixelFontSelectTier(state.Style == FO_FONT_STYLE_STANDARD && !state.ExtraFont, state.Slope,
-                                      state.ScaleX, state.ScaleY, visualScaleX, wide800)
+                                      state.ScaleX, state.ScaleY, visualScaleX, wide800, state.CondensedPixel != 0)
             : -1;
     cache.charWidth = state.ScaleX * FONT_GLYPH_SIZE;
     cache.shortHeight = HALF_GLYPH_HEIGHT(state.ScaleY, FONT_GLYPH_SIZE);
@@ -985,6 +989,9 @@ void CFont::RenderString(float x, float y, char *pCharacterStart, char *pCharact
     pFontRenderState->Style = Details.Style;
     pFontRenderState->Shadow = Details.Shadow;
     pFontRenderState->EdgeAmount = Details.EdgeSpace;
+#ifdef PLATFORM_3DS
+    pFontRenderState->CondensedPixel = Details.CondensedPixel;
+#endif
 
     pFontBufferPosn = (char *)((CFontRenderState *)pFontBufferPosn + 1);
 
@@ -1439,17 +1446,29 @@ bool8 CFont::PortFitPixelLetters(char *pCharacters, float fWidth)
 
     const float ScaleX = Details.ScaleX;
     const float ScaleY = Details.ScaleY;
+    const uint8 SavedCondensed = Details.CondensedPixel;
+    float physScaleX = 1.0f;
     float visualScaleX = 1.0f;
-    FontSnapMetrics3ds(NULL, &visualScaleX, NULL);
+    FontSnapMetrics3ds(&physScaleX, &visualScaleX, NULL);
+    const bool wide800 = physScaleX > visualScaleX * 1.5f;
+    Details.CondensedPixel = 0;
     while (PortPixelFontSelectTier(Details.Style == FO_FONT_STYLE_STANDARD && !Details.ExtraFont, Details.Slope,
-                                   Details.ScaleX, Details.ScaleY, visualScaleX) >= 0)
+                                   Details.ScaleX, Details.ScaleY, visualScaleX, wide800, false) >= 0)
     {
         if (GetStringWidth(pCharacters, true, false) <= fWidth)
             return true;
         if (!PortPixelFontSmallerScale(&Details.ScaleX, &Details.ScaleY))
             break;
     }
+    if (PortPixelFontSelectTier(Details.Style == FO_FONT_STYLE_STANDARD && !Details.ExtraFont, Details.Slope,
+                                Details.ScaleX, Details.ScaleY, visualScaleX, wide800, true) >= 0)
+    {
+        Details.CondensedPixel = 1;
+        if (GetStringWidth(pCharacters, true, false) <= fWidth)
+            return true;
+    }
     SetScale(ScaleX, ScaleY);
+    Details.CondensedPixel = SavedCondensed;
     return false;
 }
 #endif
@@ -1708,6 +1727,9 @@ void CFont::SetScale(float fWidth, float fHeight)
 {
     Details.ScaleX = fWidth;
     Details.ScaleY = fHeight;
+#ifdef PLATFORM_3DS
+    Details.CondensedPixel = 0;
+#endif
 }
 
 // One case per language, French to Spanish, each with its own body: the jump table has four entries
@@ -1732,6 +1754,9 @@ void CFont::SetScaleLang(float fWidth, float fHeight)
 
     Details.ScaleX = fWidth;
     Details.ScaleY = fHeight;
+#ifdef PLATFORM_3DS
+    Details.CondensedPixel = 0;
+#endif
 }
 
 void CFont::SetSlantRefPoint(float x, float y)

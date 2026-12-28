@@ -115,6 +115,7 @@ struct CFontDetails
     Int8 EdgeSpace;  // 0x3c
 #ifdef PLATFORM_3DS
     bool8 DropAllSides;  // the drop shadow is drawn on the four sides of the letters
+    uint8 CondensedPixel;  // select the condensed pixel font tier for narrow menu rows
 #endif
 };
 
@@ -135,6 +136,9 @@ struct CFontRenderState
     bool8 Proportional;  // 0x2a
     int16 Style;  // 0x2c
     Int8 EdgeAmount;  // 0x2e
+#ifdef PLATFORM_3DS
+    uint8 CondensedPixel;  // fills tail padding at 0x2f
+#endif
 };
 
 class CRect;

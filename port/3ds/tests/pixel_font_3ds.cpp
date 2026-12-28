@@ -250,9 +250,13 @@ static void CheckGridFit()
         CHECK(runs == 2 && stem >= 1);
         if (t < PORT_PIXEL_FONT_BASE_TIER_COUNT) {
             baseStem[t] = stem;
-        } else {
+        } else if (t < PORT_PIXEL_FONT_NARROW_TIER_400) {
             const int base = baseStem[t - PORT_PIXEL_FONT_BASE_TIER_COUNT];
             CHECK(stem > base && stem <= 2 * base + 1);
+        } else if (t == PORT_PIXEL_FONT_NARROW_TIER_400) {
+            CHECK(stem == 1);
+        } else {
+            CHECK(stem == 2);
         }
 
         // The lowercase row lies between the cap row and the baseline; descenders end below it.
@@ -619,6 +623,13 @@ static void CheckTierSelection()
     CHECK(PortPixelFontSelectTier(true, 0.0f, 0.42f, 0.75f, 1.0f, true) == 5);
     CHECK(PortPixelFontSelectTier(false, 0.0f, 0.30f, 0.60f, 1.0f, true) == -1);
 
+    // Condensed fallback tiers select tier 6 (400px) and tier 7 (800px) with the same eligibility rules.
+    CHECK(PortPixelFontSelectTier(true, 0.0f, 0.26f, 0.5357f, 1.0f, false, true) == PORT_PIXEL_FONT_NARROW_TIER_400);
+    CHECK(PortPixelFontSelectTier(true, 0.0f, 0.26f, 0.5357f, 1.0f, true, true) == PORT_PIXEL_FONT_NARROW_TIER_800);
+    CHECK(PortPixelFontSelectTier(false, 0.0f, 0.26f, 0.5357f, 1.0f, false, true) == -1);
+    CHECK(PortPixelFontSelectTier(true, 0.1f, 0.26f, 0.5357f, 1.0f, false, true) == -1);
+    CHECK(PortPixelFontSelectTier(true, 0.0f, 0.10f, 0.60f, 1.0f, false, true) == -1);
+
     // Lowering a scale takes one tier at a time and ends in the smallest.
     float scaleX = 0.42f;
     float scaleY = 0.75f;
@@ -655,7 +666,7 @@ static void CheckRuntimeBakeAndAtlasPacking()
     CHECK(!PortPixelFontBakeFromFont1(srcAlpha, srcW, srcH, propWidths, PORT_PIXEL_FONT_GLYPH_COUNT, 24u, atlas, 1024u,
                                       tiers));
 
-    // Bake all 6 tiers (3 normal 1x + 3 wide 2x) from synthetic 512x512 font1 alpha sheet.
+    // Bake all 8 tiers (3 normal 1x + 3 wide 2x + 2 condensed fallback) from synthetic 512x512 font1 alpha sheet.
     const bool baked =
         PortPixelFontBakeFromFont1(srcAlpha, srcW, srcH, propWidths, PORT_PIXEL_FONT_GLYPH_COUNT, 24u, atlas,
                                    (size_t)PORT_PIXEL_FONT_ATLAS_WIDTH * (size_t)PORT_PIXEL_FONT_ATLAS_HEIGHT, tiers);
@@ -672,18 +683,27 @@ static void CheckRuntimeBakeAndAtlasPacking()
     for (int t = 0; t < PORT_PIXEL_FONT_TIER_COUNT; t++) {
         const PortPixelFontTier *tier = PortPixelFontGetTier(t);
         CHECK(tier != NULL);
-        const int expectedHScale = (t < PORT_PIXEL_FONT_BASE_TIER_COUNT) ? 1 : 2;
+        const bool isCondensed = t >= PORT_PIXEL_FONT_NARROW_TIER_400;
+        const int expectedHScale =
+            (t < PORT_PIXEL_FONT_BASE_TIER_COUNT || t == PORT_PIXEL_FONT_NARROW_TIER_400) ? 1 : 2;
         CHECK((int)tier->horizScale == expectedHScale);
-        if (expectedHScale == 1) {
+        if (!isCondensed && expectedHScale == 1) {
             CHECK(tier->capHeight > prevNormalCapH);
             prevNormalCapH = tier->capHeight;
-        } else {
+        } else if (!isCondensed) {
             CHECK(tier->capHeight > prevWideCapH);
             prevWideCapH = tier->capHeight;
             const PortPixelFontTier *base = PortPixelFontGetTier(t - PORT_PIXEL_FONT_BASE_TIER_COUNT);
             CHECK(base != NULL);
             CHECK(tier->capHeight == base->capHeight);
             CHECK(tier->cellHeight == base->cellHeight);
+        } else {
+            const PortPixelFontTier *base =
+                PortPixelFontGetTier(expectedHScale == 1 ? 0 : PORT_PIXEL_FONT_BASE_TIER_COUNT);
+            CHECK(base != NULL);
+            CHECK(tier->capHeight == base->capHeight);
+            CHECK(tier->cellHeight == base->cellHeight);
+            CHECK(tier->capTop == base->capTop);
         }
 
         for (int slot = 0; slot < PORT_PIXEL_FONT_GLYPH_COUNT; slot++) {
@@ -697,9 +717,16 @@ static void CheckRuntimeBakeAndAtlasPacking()
             CHECK((int)g.atlasX >= 1 && (int)g.atlasY >= 1);
             CHECK((int)g.atlasX + (int)g.width < PORT_PIXEL_FONT_ATLAS_WIDTH);
             CHECK((int)g.atlasY + (int)g.height < PORT_PIXEL_FONT_ATLAS_HEIGHT);
-            if (expectedHScale == 2) {
+            if (!isCondensed && expectedHScale == 2) {
                 const PortPixelFontGlyph &baseG = PortPixelFontGetTier(t - PORT_PIXEL_FONT_BASE_TIER_COUNT)->glyphs[slot];
                 CHECK(g.width > baseG.width);
+            } else if (isCondensed) {
+                const PortPixelFontGlyph &baseG =
+                    PortPixelFontGetTier(expectedHScale == 1 ? 0 : PORT_PIXEL_FONT_BASE_TIER_COUNT)->glyphs[slot];
+                CHECK(g.offsetX == 0);
+                CHECK(g.advance < baseG.advance);
+                CHECK((float)g.advance / (float)expectedHScale <
+                      (float)baseG.advance / (float)(expectedHScale == 1 ? 1 : 2));
             }
 
             int glyphLit = 0;
@@ -756,11 +783,12 @@ static void CheckFreeColumnAfterStrokes()
                                      tiers));
 
     // Horizontal letter scale that each tier is baked at.
-    const float bakeScaleX[PORT_PIXEL_FONT_TIER_COUNT] = {0.25f, 0.30f, 0.37f, 0.50f, 0.60f, 0.74f};
+    const float bakeScaleX[PORT_PIXEL_FONT_TIER_COUNT] = {0.25f, 0.30f, 0.37f, 0.50f, 0.60f, 0.74f, 0.17f, 0.34f};
     int widened = 0;
     int kept = 0;
     for (int t = 0; t < PORT_PIXEL_FONT_TIER_COUNT; t++) {
         const PortPixelFontTier &tier = tiers[t];
+        const bool isCondensed = t >= PORT_PIXEL_FONT_NARROW_TIER_400;
         const int hScale = (int)tier.horizScale;
         const float scaleX = bakeScaleX[t];
         for (int slot = 1; slot < PORT_PIXEL_FONT_GLYPH_COUNT; slot++) {
@@ -778,14 +806,19 @@ static void CheckFreeColumnAfterStrokes()
             }
             const int strokeEnd = (int)g.offsetX + (lastStroke >= 0 ? lastStroke + 1 : (int)g.width);
             const int scaled = (int)floorf((float)propWidths[slot] * scaleX + 0.5f);
-            CHECK((int)g.advance >= strokeEnd + hScale);
-            if (scaled >= strokeEnd + hScale) {
-                // A width that already clears the strokes is kept as the game gives it.
-                CHECK((int)g.advance == scaled);
-                kept++;
-            } else {
+            if (isCondensed) {
+                CHECK((int)g.offsetX == 0);
                 CHECK((int)g.advance == strokeEnd + hScale);
-                widened++;
+            } else {
+                CHECK((int)g.advance >= strokeEnd + hScale);
+                if (scaled >= strokeEnd + hScale) {
+                    // A width that already clears the strokes is kept as the game gives it.
+                    CHECK((int)g.advance == scaled);
+                    kept++;
+                } else {
+                    CHECK((int)g.advance == strokeEnd + hScale);
+                    widened++;
+                }
             }
         }
     }

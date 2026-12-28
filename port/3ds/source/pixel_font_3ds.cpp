@@ -22,16 +22,20 @@ struct TierSpec {
     uint8_t horizScale;
     // Whole-pixel width of every vertical stem in this tier.
     uint8_t stemWidth;
+    // Trim horizontal side bearings and cap advance to one gap past the ink.
+    bool condensed;
 };
 
-// Native 3DS 1x (400px/320px) and 2x-wide (800px) tier targets matching font1 proportions.
+// Native 3DS 1x (400px/320px), 2x-wide (800px), and condensed fallback tiers matching font1 proportions.
 const TierSpec kTierSpecs[PORT_PIXEL_FONT_TIER_COUNT] = {
-    {0.25f, 10, 2, 6, 1, 1},
-    {0.30f, 12, 2, 7, 1, 2},
-    {0.37f, 15, 3, 9, 1, 2},
-    {0.50f, 10, 2, 6, 2, 3},
-    {0.60f, 12, 2, 7, 2, 3},
-    {0.74f, 15, 3, 9, 2, 4},
+    {0.25f, 10, 2, 6, 1, 1, false},
+    {0.30f, 12, 2, 7, 1, 2, false},
+    {0.37f, 15, 3, 9, 1, 2, false},
+    {0.50f, 10, 2, 6, 2, 3, false},
+    {0.60f, 12, 2, 7, 2, 3, false},
+    {0.74f, 15, 3, 9, 2, 4, false},
+    {0.17f, 10, 2, 6, 1, 1, true},
+    {0.34f, 10, 2, 6, 2, 2, true},
 };
 
 // Coverage at or below the first leaves a pixel empty.
@@ -2426,14 +2430,22 @@ bool PortPixelFontBakeFromFont1(const uint8_t *srcAlpha, int srcWidth, int srcHe
             glyph.atlasY = (uint16_t)shelf.y;
             glyph.width = (uint8_t)gw;
             glyph.height = (uint8_t)gh;
-            glyph.offsetX = (int8_t)(minX - FIT_CELL_PAD);
-            glyph.offsetY = (int8_t)minY;
-            // Leave one column after the last stroke so neighbouring strokes never touch.
-            // - a soft edge may sit in that column; a glyph of soft pixels only counts in full
-            const int strokeEnd = (strokeMaxX >= 0 ? strokeMaxX : maxX) + 1 - FIT_CELL_PAD;
-            const int inkAdvance = strokeEnd + hScale;
-            if ((int)glyph.advance < inkAdvance)
-                glyph.advance = (uint8_t)ClampInt(inkAdvance, 2 * hScale, 48);
+            if (spec.condensed) {
+                // Remove leading whitespace so narrow glyphs never waste a blank column on the left.
+                glyph.offsetX = 0;
+                glyph.offsetY = (int8_t)minY;
+                const int strokeEnd = (strokeMaxX >= 0 ? strokeMaxX : maxX) - minX + 1;
+                glyph.advance = (uint8_t)ClampInt(strokeEnd + hScale, 2 * hScale, 48);
+            } else {
+                glyph.offsetX = (int8_t)(minX - FIT_CELL_PAD);
+                glyph.offsetY = (int8_t)minY;
+                // Leave one column after the last stroke so neighbouring strokes never touch.
+                // - a soft edge may sit in that column; a glyph of soft pixels only counts in full
+                const int strokeEnd = (strokeMaxX >= 0 ? strokeMaxX : maxX) + 1 - FIT_CELL_PAD;
+                const int inkAdvance = strokeEnd + hScale;
+                if ((int)glyph.advance < inkAdvance)
+                    glyph.advance = (uint8_t)ClampInt(inkAdvance, 2 * hScale, 48);
+            }
 
             shelf.x += gw + 1;
             packedTotal++;
