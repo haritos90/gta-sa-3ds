@@ -187,8 +187,16 @@ void *RunConcurrentResolves(void *arg)
     return NULL;
 }
 
-void CheckConcurrentCacheAccess(const std::string &rootDir)
+void CheckConcurrentCacheAccess()
 {
+    // Use an uncached root so case-sensitive hosts populate directory listings after mkdir.
+    char concTmpl[] = "/tmp/paths_3ds_conc_XXXXXX";
+    char *concPath = mkdtemp(concTmpl);
+    CHECK(concPath != NULL);
+    if (!concPath)
+        return;
+    std::string rootDir(concPath);
+
     for (int s = 0; s < 4; s++) {
         std::string parent = rootDir + "/" + kMixedFolders[s];
         std::string child = parent + "/" + kMixedSubs[s];
@@ -227,6 +235,7 @@ void CheckConcurrentCacheAccess(const std::string &rootDir)
         rmdir(child.c_str());
         rmdir(parent.c_str());
     }
+    rmdir(rootDir.c_str());
 }
 
 }  // namespace
@@ -357,7 +366,7 @@ int main()
 
     CHECK(gtasa_chdir(rootDir.c_str()) == 0);
     CheckBrokenAudioFiles(audioDir);
-    CheckConcurrentCacheAccess(rootDir);
+    CheckConcurrentCacheAccess();
 
     CHECK(chdir(originalCwd) == 0);
     unlink((galleryDir + "/gallery1.jpg").c_str());

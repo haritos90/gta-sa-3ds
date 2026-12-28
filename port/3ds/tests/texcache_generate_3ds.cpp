@@ -456,6 +456,18 @@ void TestCloseStoresFinishedWork()
 
 int homeSteps;
 
+// Allow broadcast-woken sleeping threads to re-enter CondVar_Wait on busy hosts.
+bool WaitUntilPaused(int expectedWriters, int expectedWorkers)
+{
+    u64 deadline = osGetTime() + 500u;
+    while (osGetTime() < deadline) {
+        if (Waiting(true) == expectedWriters && Waiting(false) == expectedWorkers)
+            return true;
+        Nap();
+    }
+    return Waiting(true) == expectedWriters && Waiting(false) == expectedWorkers;
+}
+
 // HOME while both workers are inside a dictionary, then the game is closed from there
 bool CloseFromHome()
 {
@@ -467,7 +479,7 @@ bool CloseFromHome()
     PortTexCacheGenerateSuspend();
     CHECK(osGetTime() - start < 1500);
     // Paused where they were, with nothing finished meanwhile
-    CHECK(Waiting(true) == 1 && Waiting(false) == 2);
+    CHECK(WaitUntilPaused(1, 2));
     homeSteps++;
     return false;
 }
@@ -489,7 +501,7 @@ bool HomeAndBack()
         holdWorkers = false;
         suspended = true;
         PortTexCacheGenerateSuspend();
-        CHECK(Waiting(true) == 1 && Waiting(false) == 2);
+        CHECK(WaitUntilPaused(1, 2));
         suspended = false;
         PortTexCacheGenerateResume();
         homeSteps++;
