@@ -4,7 +4,7 @@
 # Expected duration: about 90 to 110 seconds from control to the exit.
 # Combines four gameplay modes across distinct times of day and weather:
 # - Leg 1: sunrise BMX ride on Grove Street (06:30, weather 0)
-# - Leg 2: foggy highway run on Garver Bridge in an Infernus (07:30, weather 9)
+# - Leg 2: foggy high-speed run along central Los Santos arterial in an Infernus (07:30, weather 9)
 # - Leg 3: dusk low-altitude Hydra pass over Los Santos at Z=65 m (19:30, weather 2)
 # - Leg 4: night thunderstorm 4-star Rhino chase up the Strip (23:00, weather 16)
 0      name wroutes
@@ -22,41 +22,43 @@
 3120   snap -
 3130   drive 2465 -1661 8 bmx.sunrise
 23130  halt
-# Leg 2: dense fog highway drive across Garver Bridge into Tierra Robada
+# Leg 2: dense fog high-speed drive west along open central Los Santos traffic corridor
 24630  time 07:30
 24640  weather 9
-24650  vehicle infernus -1699,502 317
+24650  vehicle infernus 1828,-1179 90
 24700  doors 1
 27700  snap -
-27710  sweep -1527 684 46
-33410  sweep -1355 865 46
-39110  sweep -1183 1047 46 hwy.fog
-44810  -
+27710  sweep 1652 -1159 35
+34210  sweep 1445 -1159 38
+41210  sweep 1342 -1143 35
+45710  sweep 1059 -1142 42
+54210  sweep 872 -1142 42 hwy.fog
+60210  -
 # Leg 3: orange dusk low-altitude Hydra flyover across Los Santos
-46310  time 19:30
-46320  weather 2
-46330  vehicle hydra 2150,-1700,65 90 54
-46530  snap -
-46540  sweepz 1350 -1700 65 54 hydra.dusk
-61740  sweepz 1270 -1700 65 54
-63490  foot
+61710  time 19:30
+61720  weather 2
+61730  vehicle hydra 2150,-1700,65 90 54
+61930  snap -
+61940  sweepz 1350 -1700 65 54 hydra.dusk
+77140  sweepz 1270 -1700 65 54
+78890  foot
 # Leg 4: night thunderstorm 4-star Rhino pursuit up the Las Venturas Strip
-63510  time 23:00
-63520  weather 16
-63530  tank 2066 1220 0 0
-63900  wanted 4 4
-64400  aimheli 1
-69400  snap -
-72400  snap rhino.rain.0
-72500  drive 2066 1290 12
-97500  halt
-101500 snap rhino.rain.1
-101600 halt
-102600 drive 2066 1460 12 rhino.rain.2 leg
-137600 halt
-139600 aimheli 0
-139700 tally
-139900 wanted clean
-140000 health 0
-140500 snap finish
-142000 quit
+78910  time 23:00
+78920  weather 16
+78930  tank 2066 1220 0 0
+79300  wanted 4 4
+79800  aimheli 1
+84800  snap -
+87800  snap rhino.rain.0
+87900  drive 2066 1290 12
+112900 halt
+116900 snap rhino.rain.1
+117000 halt
+118000 drive 2066 1460 12 rhino.rain.2 leg
+153000 halt
+155000 aimheli 0
+155100 tally
+155300 wanted clean
+155400 health 0
+155900 snap finish
+157400 quit
