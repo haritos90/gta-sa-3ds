@@ -6,8 +6,10 @@
 // ahead of CAEPedWeaponAudioEntity's (86c2ac). Ped.h keeps AEPedWeaponAudioEntity.h at its top (see there)
 #include "../Weapons/Weapon.h"
 #include "PedIK.h"
+
 #include "../Audio/AEPedAudioEntity.h"
 #include "Ped.h"
+
 #include "PedGroup.h"
 #include "PedType.h"
 #include "PlayerPed.h"
@@ -27,12 +29,14 @@
 // this file's header inlines come: CEventSoundQuiet's (5dea00-5dead0), CTimeCycle's directional colours (5deae0-
 // 5deb00), TaskSecondary.h's (5deb10, 5deb20), then cBuoyancy::GetWaterLevel (5deb60) and CTaskSimpleSwim's (5deb70)
 #include "../Event/Events.h"
+
 #include "../Core/TimeCycle.h"
 #include "../Task/TaskSecondary.h"
 // PedIntelligence.h after TaskSecondary.h: the original's layout places it there, as its Ped.obj has
 // CPedIntelligence's AddTaskSecondaryFacialComplex/AddTaskSecondary copies (5deb30, 5deb50) after TaskSecondary.h's
 // (5deb10, 5deb20) and ahead of cBuoyancy::GetWaterLevel (5deb60). None of the headers above brings PedIntelligence.h in
 #include "PedIntelligence.h"
+
 #include "../Task/TaskAnims.h"
 #include "../Task/TaskTypes.h"
 #include "../Task/cover.h"

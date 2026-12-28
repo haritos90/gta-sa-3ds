@@ -5,6 +5,7 @@
 // ClearVehiclePopulationCheats (439a80), as in the original. (SetHeading still follows Timer.h's precompiled
 // GetTimeScale here, and Translate comes later: that's the precompiled header's order.)
 #include "../Core/Placeable.h"
+
 #include "CheatKeys.h"
 #include "../Animation/CutsceneMgr.h"
 #include "../Clothes/clothes.h"

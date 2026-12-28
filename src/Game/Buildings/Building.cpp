@@ -22,7 +22,9 @@
 // original's GUIDs are
 #ifndef PLATFORM_LINUX // the Linux port defines no DirectX GUIDs (docs/linux-port.md)
 #include <windows.h>
+
 #include <initguid.h>
+
 #include <winioctl.h>
 #include <ios>
 #endif

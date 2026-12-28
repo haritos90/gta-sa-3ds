@@ -12,6 +12,7 @@
 #include "platform.h"
 
 #include <windows.h>
+
 #include <prerelease/dinput.h>
 
 #include <stdio.h>

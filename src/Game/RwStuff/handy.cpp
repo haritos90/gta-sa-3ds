@@ -256,6 +256,7 @@ RpClump *RpClumpGetBoundingSphere(RpClump *pClump, RwSphere *pSphere, bool bUseL
 
 // FAKEMATCH (#4955): handy.h (and 2DEffect.h, which includes it) read here, see the top of the file
 #include "handy.h"
+
 #include "../Renderer/2DEffect.h"
 
 // libGTASA DWARF: handy.cpp:433 (was skinAtomicGetHAnimHierarchCB, the label's name)

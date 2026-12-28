@@ -4,6 +4,7 @@
 // (872178), and its initialisers have MIN_HORIZONTAL_ACCEL's first (853ff0)
 #include "../Core/Camera.h"
 #include "Boat.h"
+
 #include "Heli.h"
 #include "../Audio/AEVehicleAudioEntity.h"
 #include "../Audio/PC/GlobalSpeechContexts.h"

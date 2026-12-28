@@ -11,6 +11,7 @@
 #include "platform.h"
 
 #include <windows.h>
+
 #include <d3d9.h>
 #include <prerelease/dinput.h>
 #include <prerelease/dshow.h>

@@ -48,6 +48,7 @@
 // the original's copy run has their copies, CRenderer::GetLodDistanceScale after CInterestingEvents::SetActive
 // (5099b0) and CCutsceneMgr::UsesLodMultiplier after CPostEffects::SpeedFXDisableForThisFrame (5099f0)
 #include "Renderer.h"
+
 #include "../Vehicles/Automobile.h"
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "../Task/TaskPolice.h"
@@ -89,6 +90,7 @@
 #include "../Collision/ColModel.h"
 // for the model IDs this file compares with
 #include "ModelIds.h"
+
 #include "../FrontEnd/Frontend.h"
 #include <stdio.h>
 #include "../Animation/AnimManagerData.h"

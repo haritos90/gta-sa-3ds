@@ -14,6 +14,7 @@
 #if defined(_WIN32)
 #define INITGUID
 #include <windows.h>
+
 #include <mmsystem.h>
 #include <dsound.h>
 #include <mmdeviceapi.h>

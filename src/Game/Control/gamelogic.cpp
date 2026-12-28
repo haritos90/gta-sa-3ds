@@ -11,6 +11,7 @@
 // in the batch
 #include "../Core/Camera.h"
 #include "../Core/Pad.h"
+
 #include "cheat.h"
 #include "../Text/messages.h"
 #include "../Text/text.h"
@@ -51,14 +52,17 @@
 // Ped.h's GetIsStanding (4411d0). With clothes.h alone here, Weapon.h comes in later, through Ped.h, so its copies
 // follow GetModel; with Weapon.h alone here, clothes.h's old line (after pickups.h) puts GetModel ahead of the run
 #include "../Weapons/Weapon.h"
+
 #include "../Clothes/clothes.h"
 #include "../Peds/Ped.h"
+
 #include "../Peds/PedIntelligence.h"
 #include "../Renderer/PostEffects.h"
 // entryexits.h after PostEffects.h: the unit parses it itself (build.SHORT_PCH_UNITS), and the original's copy run
 // has CEntryExitManager::ClearEntryExitStack (441200) after CPostEffects::EffectsOff (4411f0), last ahead of the
 // file's own functions (an include fitted to the original's layout, #3751 fpa)
 #include "entryexits.h"
+
 #include "../Peds/PlayerPed.h"
 #include "../Renderer/Streaming.h"
 #include "../Vehicles/Vehicle.h"
@@ -78,7 +82,9 @@
 // would be made too
 #ifndef PLATFORM_LINUX // the Linux port defines no DirectX GUIDs (docs/linux-port.md)
 #include <windows.h>
+
 #include <initguid.h>
+
 #include <d3d9.h>
 #include <ddraw.h>
 #endif

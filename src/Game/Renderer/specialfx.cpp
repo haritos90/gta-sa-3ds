@@ -13,6 +13,7 @@
 #include "../Core/TimeCycle.h"
 // ahead of Vehicle.h's handlingMgr.h: the original's file works out MIN_HORIZONTAL_ACCEL first (855250)
 #include "../Core/Camera.h"
+
 #include "../Core/World.h"
 #include "../Collision/ColStore.h"
 #include "../Collision/ColPoint.h"
@@ -102,6 +103,7 @@ static RwIm2DVertex MirrorVertex[MIRROR_NUM_VERTICES];
 
 // LittleTest
 #include "../Core/Pad.h"
+
 #include "../Text/text.h"
 #include "../Core/Main.h"
 #include "StencilShadows.h"

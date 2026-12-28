@@ -2,6 +2,7 @@
 // placed by the original's layout, not Android's list: ahead of the unit's functions, CPlaceable::GetPosition's body
 // holds IsClosestCop and ComputePursuitCopToDisplace a pass, as the original emits them (5627d0, 562b00)
 #include "Placeable.h"
+
 #include <stdio.h>
 #include <float.h>
 #include "Game.h"

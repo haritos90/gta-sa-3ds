@@ -8,6 +8,7 @@
 // starts with CPedGroupIntelligence::GetPedGroup's copy (69bb30), ahead of CTaskAllocator's inlines (69bb40 on)
 #include "../../Peds/PedGroup.h"
 #include "taskallocator.h"
+
 #include "formation.h"
 #include "../TaskAnims.h"
 #include "../TaskAttack.h"

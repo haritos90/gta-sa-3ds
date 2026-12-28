@@ -153,7 +153,7 @@ target_compile_options(gtasa_3ds_flags INTERFACE
   -fsigned-char -ffunction-sections -fdata-sections -Wno-format-security
   "SHELL:-isystem ${PORT_INCLUDE}" "SHELL:-isystem ${LINUX_INCLUDE}"
   "SHELL:-include ${PORT_INCLUDE}/gtasa_3ds_compat.h"
-  $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98 -fno-exceptions -fno-rtti -Wno-narrowing>
+  $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17 -fno-exceptions -fno-rtti -Wno-narrowing>
   $<$<COMPILE_LANGUAGE:C>:-std=gnu99>)
 target_include_directories(gtasa_3ds_flags INTERFACE ${ROOT}/src)
 target_include_directories(gtasa_3ds_flags SYSTEM INTERFACE ${GTASA_RW_INCLUDE}

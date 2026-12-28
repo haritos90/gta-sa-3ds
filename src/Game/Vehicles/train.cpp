@@ -12,7 +12,9 @@
 // 2 more with the order before it); if a header change lands on the bad count, forward declarations here move it off
 // (#1204)
 #include "train.h"
+
 #include "handlingMgr.h"
+
 #include "Heli.h"
 #include "Planes.h"
 #include "../Audio/PC/GameAudioEvents.h"

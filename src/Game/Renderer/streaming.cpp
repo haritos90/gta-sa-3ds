@@ -31,9 +31,11 @@
 // order), here instead, still leave the stub ahead of math.h's copies, and libGTASA's streaming.cpp has nothing with a
 // body ahead of its first function, so the tag stays: readable, accepted (fm1, 2026-12-03)
 #include "../Core/Placeable.h"
+
 #include "../Collision/ColModel.h"  // 406d40 CBoundingBox::GetBoundRadius
 #include "../Core/Camera.h"  // 406dc0 CCamera::GetMatrix
 #include "../ModelInfo/ModelInfo.h"  // 406dd0-406e30 CBaseModelInfo's (BaseModelInfo.h)
+
 #include "../Peds/PopCycle.h"  // 406e60 CPopCycle::ShouldDealerBeStreamedIn
 #include "../Peds/population.h"  // 406e80-406f50 CPopulation's
 // carctrl.h ahead of Entity.h, as Android's streaming.cpp has it (:40, :44): its IL takes the unit past
@@ -42,6 +44,7 @@
 // fitted to the original's layout, cen13, #4475)
 #include "../Control/carctrl.h"
 #include "../Core/Entity.h"  // 406fa0-407020 CEntity's
+
 #include "../Control/script.h"  // 407060 CStreamedScripts::GetNumUsersOfStreamedScript
 #include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 // Streaming.h declares it (see there). Its body is the unit's own text, here: an (RV) form (was FAKEMATCH #4199;
@@ -68,7 +71,9 @@ inline void CStreaming::RequestTxd(int32 index, int32 flags) { RequestModel(inde
 #include "../Core/zones.h"  // 407150 CTheZones::GetLevelPlayerIsIn
 #include "../Objects/CutsceneObject.h"
 #include "../Objects/Object.h"
+
 #include "../Core/General.h"  // 407160-407180 CGeneral's
+
 #include "../ModelInfo/ClumpModelInfo.h"  // 4071c0 CClumpModelInfo::SetHasComplexHierarchy
 #include "../Vehicles/Vehicle.h"  // 4071e0 CVehicle::GetVehicleType
 #include "../Core/PtrList.h"  // 4071f0-407210 CPtrNode's and CPtrList's

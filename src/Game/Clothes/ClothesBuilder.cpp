@@ -27,6 +27,7 @@
 
 // PC_Scratch
 #include "../win/osw.h"
+
 #include "../RwStuff/NodeNamePlugin.h"
 
 // The numbers left bare in this file (#4452) are Android's literals too: the three shapes BlendGeometry blends (normal,

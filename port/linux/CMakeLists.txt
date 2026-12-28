@@ -138,8 +138,6 @@ endif()
 if(USERTRACKS_FFMPEG)
   list(REMOVE_ITEM GTASA_PLATFORM_UNITS src/Game/Audio/AEUserRadioTrackManager.cpp)
   set(USERTRACKS_SOURCE audio/usertracks_ffmpeg.cpp)
-  # FFmpeg's headers are C99 and newer C++'s
-  set_property(SOURCE audio/usertracks_ffmpeg.cpp APPEND PROPERTY COMPILE_OPTIONS -std=gnu++11)
   message(STATUS "Linux port: user tracks FFmpeg")
 else()
   set(USERTRACKS_SOURCE stubs/usertracks_null.cpp)
@@ -205,8 +203,8 @@ target_compile_options(gtasa_port_flags INTERFACE
   -fsigned-char
   # the stand-ins go ahead of the system's, and the compat header ahead of everything
   "SHELL:-isystem ${PORT_INCLUDE}" "SHELL:-include ${PORT_INCLUDE}/gtasa_linux_compat.h"
-  # cl 13's C++ is C++98's (a definition may leave out its declaration's throw(), as AnimBlendClumpData's does)
-  $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++98 -fno-exceptions -fno-rtti>
+  # C++17 everywhere, as the Windows exes' /std:c++17 (#5854)
+  $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17 -fno-exceptions -fno-rtti>
   $<$<COMPILE_LANGUAGE:C>:-std=gnu99>
   # MSVC takes narrowing in braces (skeleton.cpp's key tables, clouds.cpp's RwRGBA, garages.cpp's case -2)
   $<$<COMPILE_LANGUAGE:CXX>:-Wno-narrowing>)
@@ -233,8 +231,8 @@ target_include_directories(gtasa_port_flags INTERFACE ${ROOT}/src)
 target_include_directories(gtasa_port_flags SYSTEM INTERFACE ${GTASA_RW_INCLUDE})
 target_link_options(gtasa_port_flags INTERFACE ${GTASA_ARCH_OPTIONS})
 # The ports' log (#5733, platform/portlog.h): lines written by a thread of its own, on fmtlog and {fmt}, header-only
-# (thirdparty/fmtlog-2.3.0, thirdparty/fmt-11.1.3, docs/third-party.md). A library of its own, as it's C++17 (fmtlog's
-# need) where the game's units are gnu++98; whatever links gtasa_port_flags links it
+# (thirdparty/fmtlog-2.3.0, thirdparty/fmt-11.1.3, docs/third-party.md). A library of its own, without the game's
+# forced header and flags; whatever links gtasa_port_flags links it
 add_library(gtasa_portlog STATIC platform/portlog.cpp)
 target_compile_options(gtasa_portlog PRIVATE ${GTASA_ARCH_OPTIONS} ${GTASA_ARCH_COMPILE_OPTIONS} -std=gnu++17)
 if(GTASA_PORT_SANITIZE)
@@ -293,7 +291,8 @@ file(GLOB JPEG_SOURCES ${THIRDPARTY_OUT}/jpeg-6b/j*.c)
 list(FILTER JPEG_SOURCES EXCLUDE REGEX "/(jmemansi|jmemdos|jmemmac|jmemname)\\.c$")
 file(GLOB ZLIB_SOURCES ${THIRDPARTY_OUT}/zlib-1.1.3/*.c)
 file(GLOB PNG_SOURCES ${THIRDPARTY_OUT}/libpng-1.0.12/png*.c)
-set_source_files_properties(${JPEG_SOURCES} PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-funsigned-char")
+# (libjpeg 6b's C declares locals register, which C++17 removed: clang refuses it unless told not to, MSVC warns)
+set_source_files_properties(${JPEG_SOURCES} PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-funsigned-char;-Wno-register")
 add_library(gtasa_thirdparty OBJECT ${JPEG_SOURCES} ${ZLIB_SOURCES} ${PNG_SOURCES})
 target_link_libraries(gtasa_thirdparty PRIVATE gtasa_port_flags)
 target_include_directories(gtasa_thirdparty PRIVATE ${THIRDPARTY_OUT}/zlib-1.1.3)
@@ -404,15 +403,14 @@ if(GL_BACKEND_FOUND OR METAL_FOUND)
     # symbol is renamed (RQBackend.h's RQ_SINGLE_BACKEND), so no objcopy is needed for Mach-O
     file(GLOB RQ_METAL_SOURCES ${RQ_DIR}/metal/*.mm)
     list(APPEND RQ_METAL_SOURCES ${RQ_DIR}/vulkan/RQVKGLSL.cpp)
-    set_source_files_properties(${RQ_METAL_SOURCES} PROPERTIES COMPILE_OPTIONS "-std=gnu++17;-w")
+    set_source_files_properties(${RQ_METAL_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
     set_property(SOURCE ${RQ_DIR}/metal/RQMTLDevice.mm ${RQ_DIR}/metal/RQMTLShader.mm ${RQ_DIR}/metal/RQMTLState.mm
                  ${RQ_DIR}/metal/RQMTLBuffer.mm ${RQ_DIR}/metal/RQMTLTexture.mm APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc)
     add_library(gtasa_rq_dispatch OBJECT ${RQ_DIR}/RQBackend.cpp)
     target_link_libraries(gtasa_rq_dispatch PRIVATE gtasa_port_flags)
     target_include_directories(gtasa_rq_dispatch PRIVATE ${RENDERER_DIR} ${CMAKE_CURRENT_BINARY_DIR}/rq)
     target_compile_definitions(gtasa_rq_dispatch PRIVATE RQ_SINGLE_BACKEND)
-    set_source_files_properties(${RQ_DIR}/RQBackend.cpp ${RQ_DIR}/RQBackendTable.cpp PROPERTIES COMPILE_OPTIONS
-                                "-std=gnu++11;-w")
+    set_source_files_properties(${RQ_DIR}/RQBackend.cpp ${RQ_DIR}/RQBackendTable.cpp PROPERTIES COMPILE_OPTIONS "-w")
     add_library(gtasa_rq_metal OBJECT ${RQ_METAL_SOURCES} ${RQ_DIR}/RQBackendTable.cpp)
     target_link_libraries(gtasa_rq_metal PRIVATE gtasa_port_flags PkgConfig::SHADERC PkgConfig::SDL2)
     target_include_directories(gtasa_rq_metal PRIVATE ${RENDERER_DIR} ${ROOT}/src/Game ${ROOT}/src/RenderWare)
@@ -431,7 +429,7 @@ if(GL_BACKEND_FOUND OR METAL_FOUND)
     target_link_libraries(gtasa_rq_dispatch PRIVATE gtasa_port_flags)
     target_include_directories(gtasa_rq_dispatch PRIVATE ${RENDERER_DIR} ${CMAKE_CURRENT_BINARY_DIR}/rq)
     set_source_files_properties(${RQ_DIR}/RQBackend.cpp ${RQ_DIR}/RQBackendTable.cpp ${RQ_GLES2_SOURCES}
-                                ${RQ_VULKAN_SOURCES} PROPERTIES COMPILE_OPTIONS "-std=gnu++11;-w")
+                                ${RQ_VULKAN_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
     set(RQ_BACKEND_LIST "")
     set(RQ_BACKEND_OBJECTS)
     foreach(backend ${RQ_BACKENDS})
@@ -470,9 +468,8 @@ if(GL_BACKEND_FOUND OR METAL_FOUND)
     target_link_libraries(gtasa_renderer PRIVATE gtasa_port_flags gtasa_glad PkgConfig::SDL2)
   endif()
   target_include_directories(gtasa_renderer PRIVATE ${RENDERER_DIR} ${ROOT}/src/Game ${ROOT}/src/RenderWare)
-  # RWMBR's C++ is newer than the game's (C++11: sizeof of a member) and warns a lot on PC's headers; as source
-  # options they come after gtasa_port_flags' -std=gnu++98
-  set_source_files_properties(${RENDERER_SOURCES} PROPERTIES COMPILE_OPTIONS "-std=gnu++11;-w")
+  # RWMBR warns a lot on PC's headers
+  set_source_files_properties(${RENDERER_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
   # the shader cache reads scache.txt through the game's CFileMgr
   set_property(SOURCE ${RENDERER_DIR}/RWMBR/SDK/gl2toes2/ImplShaderCache.cpp APPEND PROPERTY COMPILE_OPTIONS
                ${GAME_CXX_OPTIONS})
@@ -510,8 +507,6 @@ if(GTASA_PORT_MOVIES STREQUAL "ffmpeg" AND NOT FFMPEG_FOUND)
 endif()
 if(FFMPEG_FOUND)
   set(MOVIE_SOURCE movie/dshow_ffmpeg.cpp)
-  # FFmpeg's headers are C99 and newer C++'s
-  set_property(SOURCE movie/dshow_ffmpeg.cpp APPEND PROPERTY COMPILE_OPTIONS -std=gnu++11)
   if(OPENAL_FOUND)
     # its sound on the port's DirectSound (audio/dsound_openal.cpp)
     set_property(SOURCE movie/dshow_ffmpeg.cpp APPEND PROPERTY COMPILE_DEFINITIONS GTASA_PORT_MOVIE_SOUND)
@@ -608,7 +603,6 @@ if((FFMPEG_FOUND OR USERTRACKS_FFMPEG) AND NOT APPLE)
     list(APPEND FFMPEG_RUNTIME_SOURCES ${USERTRACKS_SOURCE})
   endif()
   target_sources(gtasa_platform PRIVATE platform/ffmpeg_runtime.cpp)
-  set_property(SOURCE platform/ffmpeg_runtime.cpp APPEND PROPERTY COMPILE_OPTIONS -std=gnu++11)
   set_property(SOURCE ${FFMPEG_RUNTIME_SOURCES} APPEND PROPERTY COMPILE_DEFINITIONS GTASA_PORT_FFMPEG_RUNTIME)
   if(FFMPEG_FOUND)
     set_property(SOURCE ${FFMPEG_RUNTIME_SOURCES} APPEND PROPERTY COMPILE_DEFINITIONS GTASA_PORT_FFMPEG_SWSCALE)
@@ -749,7 +743,7 @@ add_test(NAME timer_helpers COMMAND timer_helpers_test)
 if(TARGET gtasa_renderer AND GL_BACKEND_FOUND)
   add_executable(skin_reinstance_test tests/skin_reinstance.cpp
                  ${RENDERER_DIR}/RWMBR/SDK/plugin/skin2/mbr/skinmbr.cpp)
-  set_property(SOURCE tests/skin_reinstance.cpp PROPERTY COMPILE_OPTIONS "-std=gnu++11;-w")
+  set_property(SOURCE tests/skin_reinstance.cpp PROPERTY COMPILE_OPTIONS "-w")
   target_link_libraries(skin_reinstance_test PRIVATE gtasa_port_flags gtasa_glad)
   target_include_directories(skin_reinstance_test PRIVATE ${RENDERER_DIR} ${ROOT}/src/Game ${ROOT}/src/RenderWare)
   add_test(NAME skin_reinstance COMMAND skin_reinstance_test)

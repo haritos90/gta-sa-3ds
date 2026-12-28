@@ -2,6 +2,7 @@
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (855920-8559c0, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
+
 #include "../Audio/AEExplosionAudioEntity.h"
 #include "../Audio/PC/GameAudioEvents.h"
 #include "../Control/gamelogic.h"

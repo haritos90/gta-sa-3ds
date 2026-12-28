@@ -22,6 +22,7 @@
 #include "../Objects/Object.h"
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (854c90-854d30, #383)
 #include "../Vehicles/handlingMgr.h"
+
 #include "../Control/replay.h"
 
 // Android's (fluff.cpp:21), the original's at 8d5890 with these bytes; nothing on PC reads it

@@ -6,7 +6,9 @@
 #include "hud_colour.h"
 // for MIN_HORIZONTAL_ACCEL: the original's file works it out at startup, before AudioEngine.h's handlingMgr.h constants (84f210)
 #include "../Core/Camera.h"
+
 #include "../Audio/AudioEngine.h"
+
 #include "../Core/FileMgr.h"
 #include "../Core/General.h"
 #include "../Renderer/font.h"

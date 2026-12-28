@@ -28,7 +28,9 @@
 // (6677c0-667900), CEntitySeekPosCalculatorFixedPos's (667930-667980), then CTaskSimpleHoldEntity::GetIsAnimPlaying
 // (667990)
 #include "TaskSeekEntity.h"
+
 #include "TaskSecondary.h"
+
 #include "../Control/entryexits.h"
 #include "../Control/gamelogic.h"
 #include "../Core/General.h"

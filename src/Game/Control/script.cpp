@@ -45,6 +45,7 @@
 #include "../Event/Events.h"
 // PedGroup.h after Events.h: CAutoPilot::SetMission (463490), then CPedGroupMembership::SetMaxSeparation (4634b0)
 #include "../Peds/PedGroup.h"
+
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "../Peds/PedIntelligence.h"
 #include "../Renderer/2DEffect.h"
@@ -71,6 +72,7 @@
 // CLoadMonitor::EnableAmbientCrime (463720) after CTaskSimpleCarSetPedInAsDriver::SetIsWarpingPedIntoCar (4636f0) and
 // ahead of stuck_car_data's constructor (463730) (an include fitted to the original's layout, #3751 wp5)
 #include "../Core/LoadMonitor.h"
+
 #include "../Task/TaskManager.h"
 #include "../Task/TaskPlayer.h"
 #include "../Text/messages.h"

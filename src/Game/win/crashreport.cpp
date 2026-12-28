@@ -16,6 +16,7 @@
 // profile folder is written %USERPROFILE%. Then the filter returns what the one before it (or the OS) would, so a
 // debugger and Windows Error Reporting see the crash as before.
 #include <windows.h>
+
 #include <shellapi.h>
 #include <dbghelp.h>
 #include <tlhelp32.h>

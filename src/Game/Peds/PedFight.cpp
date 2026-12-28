@@ -11,6 +11,7 @@
 #include "../Core/localisation.h"
 // for KillPedWithCar
 #include "../Vehicles/handlingMgr.h"
+
 #include "PedIntelligence.h"
 #include "../Collision/ColModel.h"
 #include "../Core/Crime.h"

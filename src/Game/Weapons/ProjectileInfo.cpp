@@ -1,6 +1,7 @@
 #include "ProjectileInfo.h"
 // ahead of what brings in handlingMgr.h, as the original's .bss has Camera.h's MIN_HORIZONTAL_ACCEL first (c89190)
 #include "../Core/Camera.h"
+
 #include "explosion.h"
 #include "../Audio/AudioEngine.h"
 #include "../Audio/PC/GameAudioEvents.h"

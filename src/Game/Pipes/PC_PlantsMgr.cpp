@@ -11,6 +11,7 @@
 // ColModel.h the line gives that; above ColModel.h the static _IsLocTriVisible (5db4e0) goes after MoveColEntToList,
 // and below Collision.h the two copies stay after PC_PlantsMgr.h's
 #include "../ModelInfo/AtomicModelInfo.h"
+
 #include "../Core/Entity.h"
 #include "../Core/General.h"
 #include "../Core/Placeable.h"

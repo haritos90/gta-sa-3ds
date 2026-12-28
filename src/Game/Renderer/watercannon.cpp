@@ -6,6 +6,7 @@
 // 728b10 and ~CWaterCannon() 728b30. Ahead of Camera.h, CAEWaterCannonAudioEntity() waits on CVector()'s .pch body and
 // cl writes it and CWaterCannon(), which calls it, after CWaterCannons::UpdateOne (#3750)
 #include "watercannon.h"
+
 #include "../Core/Fire.h"
 #include "../Core/General.h"
 #include "../Core/Pad.h"

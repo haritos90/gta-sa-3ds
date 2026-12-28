@@ -18,9 +18,13 @@
 // CTaskComplexFollowLeaderInFormation's (4b8b00), CTaskSimpleGetUp's and CTaskSimpleFall's (4b8b10-4b8b40), then
 // CTaskComplexSmartFleeEntity's and CTaskComplexGangFollower's (4b8b50-4b8b70)
 #include "../Task/TaskSecondary.h"
+
 #include "../Task/TaskGoTo.h"
+
 #include "../Task/TaskAttack.h"
+
 #include "../Peds/PedIntelligence.h"
+
 #include "../Task/Task.h"
 #include "../Task/TaskBasic.h"
 #include "../Core/General.h"

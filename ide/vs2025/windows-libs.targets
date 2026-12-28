@@ -67,46 +67,51 @@
     <GtasaLibraryFile Include="SDL2-2.32.10/LICENSE.txt" Library="sdl2" Destination="LICENSE.txt" />
     <GtasaLibraryFile Include="SDL2-2.32.10/README-SDL.txt" Library="sdl2" Destination="README-SDL.txt" />
 
-    <!-- FFmpeg 8.1.4, x64 (BtbN's FFmpeg-Builds, LGPL, shared): the user tracks' decoders
-         (port/linux/audio/usertracks_ffmpeg.cpp). Only avformat, avcodec, avutil and swresample. -->
+    <!-- FFmpeg 8.1.3, x64 (nuget.org's libFFmpeg-lite.lgpl2.native 8.1.3, Nicolas Noble's MinGW build for PCSX-Redux;
+         LGPL-2.1-or-later, shared): the user tracks' decoders (port/linux/audio/usertracks_ffmpeg.cpp). Only avformat,
+         avcodec, avutil and swresample, and MinGW's libwinpthread-1.dll, which avcodec and avutil load. nuget.org
+         never deletes a package version, so the URL stays put (BtbN's autobuilds are pruned: the 2026-12-02 one this
+         pinned had gone by 2026-12-24). A .nupkg is a zip. It has no licence file: the releases take FFmpeg's and
+         winpthreads' from ide/vs2025/licences/ffmpeg-x64/. -->
     <GtasaLibrary Include="ffmpeg-x64">
-      <Url>https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-02-15-56/ffmpeg-n8.1.4-win64-lgpl-shared-8.1.zip</Url>
-      <Sha256>0bb240b7edbdc115c647ae84164180412c0efa47fadffd2ba4ab70119f7d8bbd</Sha256>
+      <Url>https://api.nuget.org/v3-flatcontainer/libffmpeg-lite.lgpl2.native/8.1.3/libffmpeg-lite.lgpl2.native.8.1.3.nupkg</Url>
+      <Sha256>bda6aeb4af3239cfa3780755c42da6d4b945cae68bffb45cb2d1cda2559280f8</Sha256>
     </GtasaLibrary>
-    <GtasaLibraryFolder Include="ffmpeg-n8.1.4-win64-lgpl-shared-8.1/include/libavformat/" Library="ffmpeg-x64" Destination="include/libavformat/" />
-    <GtasaLibraryFolder Include="ffmpeg-n8.1.4-win64-lgpl-shared-8.1/include/libavcodec/" Library="ffmpeg-x64" Destination="include/libavcodec/" />
-    <GtasaLibraryFolder Include="ffmpeg-n8.1.4-win64-lgpl-shared-8.1/include/libavutil/" Library="ffmpeg-x64" Destination="include/libavutil/" />
-    <GtasaLibraryFolder Include="ffmpeg-n8.1.4-win64-lgpl-shared-8.1/include/libswresample/" Library="ffmpeg-x64" Destination="include/libswresample/" />
-    <GtasaLibraryFile Include="ffmpeg-n8.1.4-win64-lgpl-shared-8.1/lib/avformat.lib" Library="ffmpeg-x64" Destination="lib/avformat.lib" />
-    <GtasaLibraryFile Include="ffmpeg-n8.1.4-win64-lgpl-shared-8.1/lib/avcodec.lib" Library="ffmpeg-x64" Destination="lib/avcodec.lib" />
-    <GtasaLibraryFile Include="ffmpeg-n8.1.4-win64-lgpl-shared-8.1/lib/avutil.lib" Library="ffmpeg-x64" Destination="lib/avutil.lib" />
-    <GtasaLibraryFile Include="ffmpeg-n8.1.4-win64-lgpl-shared-8.1/lib/swresample.lib" Library="ffmpeg-x64" Destination="lib/swresample.lib" />
-    <GtasaLibraryFile Include="ffmpeg-n8.1.4-win64-lgpl-shared-8.1/bin/avformat-62.dll" Library="ffmpeg-x64" Destination="bin/avformat-62.dll" />
-    <GtasaLibraryFile Include="ffmpeg-n8.1.4-win64-lgpl-shared-8.1/bin/avcodec-62.dll" Library="ffmpeg-x64" Destination="bin/avcodec-62.dll" />
-    <GtasaLibraryFile Include="ffmpeg-n8.1.4-win64-lgpl-shared-8.1/bin/avutil-60.dll" Library="ffmpeg-x64" Destination="bin/avutil-60.dll" />
-    <GtasaLibraryFile Include="ffmpeg-n8.1.4-win64-lgpl-shared-8.1/bin/swresample-6.dll" Library="ffmpeg-x64" Destination="bin/swresample-6.dll" />
-    <GtasaLibraryFile Include="ffmpeg-n8.1.4-win64-lgpl-shared-8.1/LICENSE.txt" Library="ffmpeg-x64" Destination="LICENSE.txt" />
+    <GtasaLibraryFolder Include="build/native/include/libavformat/" Library="ffmpeg-x64" Destination="include/libavformat/" />
+    <GtasaLibraryFolder Include="build/native/include/libavcodec/" Library="ffmpeg-x64" Destination="include/libavcodec/" />
+    <GtasaLibraryFolder Include="build/native/include/libavutil/" Library="ffmpeg-x64" Destination="include/libavutil/" />
+    <GtasaLibraryFolder Include="build/native/include/libswresample/" Library="ffmpeg-x64" Destination="include/libswresample/" />
+    <GtasaLibraryFile Include="build/native/lib/x64/avformat.lib" Library="ffmpeg-x64" Destination="lib/avformat.lib" />
+    <GtasaLibraryFile Include="build/native/lib/x64/avcodec.lib" Library="ffmpeg-x64" Destination="lib/avcodec.lib" />
+    <GtasaLibraryFile Include="build/native/lib/x64/avutil.lib" Library="ffmpeg-x64" Destination="lib/avutil.lib" />
+    <GtasaLibraryFile Include="build/native/lib/x64/swresample.lib" Library="ffmpeg-x64" Destination="lib/swresample.lib" />
+    <GtasaLibraryFile Include="build/native/bin/x64/avformat-62.dll" Library="ffmpeg-x64" Destination="bin/avformat-62.dll" />
+    <GtasaLibraryFile Include="build/native/bin/x64/avcodec-62.dll" Library="ffmpeg-x64" Destination="bin/avcodec-62.dll" />
+    <GtasaLibraryFile Include="build/native/bin/x64/avutil-60.dll" Library="ffmpeg-x64" Destination="bin/avutil-60.dll" />
+    <GtasaLibraryFile Include="build/native/bin/x64/swresample-6.dll" Library="ffmpeg-x64" Destination="bin/swresample-6.dll" />
+    <GtasaLibraryFile Include="build/native/bin/x64/libwinpthread-1.dll" Library="ffmpeg-x64" Destination="bin/libwinpthread-1.dll" />
 
-    <!-- FFmpeg 6.0, x86 (sudo-nautilus/FFmpeg-Builds-Win32: BtbN's scripts for 32-bit Windows, which BtbN doesn't
-         publish; the last build, of 2023-05-29; LGPL, shared). Its release tag is "latest": the sha256 catches a
-         change. -->
+    <!-- FFmpeg 8.1.3, x86: the same package's Win32 build. Its DLLs load MinGW's libwinpthread-1.dll and GCC's
+         libgcc_s_dw2-1.dll (GPL-3.0-or-later with the GCC Runtime Library Exception), both copied next to the exe;
+         the releases take their licences from ide/vs2025/licences/ffmpeg-x86/. -->
     <GtasaLibrary Include="ffmpeg-x86">
-      <Url>https://github.com/sudo-nautilus/FFmpeg-Builds-Win32/releases/download/latest/ffmpeg-n6.0-latest-win32-lgpl-shared-6.0.zip</Url>
-      <Sha256>acb272b24862f938aebcca6c8e51b9739ea619e96cba5da89b831b1e64442552</Sha256>
+      <Url>https://api.nuget.org/v3-flatcontainer/libffmpeg-lite.lgpl2.native/8.1.3/libffmpeg-lite.lgpl2.native.8.1.3.nupkg</Url>
+      <Sha256>bda6aeb4af3239cfa3780755c42da6d4b945cae68bffb45cb2d1cda2559280f8</Sha256>
     </GtasaLibrary>
-    <GtasaLibraryFolder Include="ffmpeg-n6.0-latest-win32-lgpl-shared-6.0/include/libavformat/" Library="ffmpeg-x86" Destination="include/libavformat/" />
-    <GtasaLibraryFolder Include="ffmpeg-n6.0-latest-win32-lgpl-shared-6.0/include/libavcodec/" Library="ffmpeg-x86" Destination="include/libavcodec/" />
-    <GtasaLibraryFolder Include="ffmpeg-n6.0-latest-win32-lgpl-shared-6.0/include/libavutil/" Library="ffmpeg-x86" Destination="include/libavutil/" />
-    <GtasaLibraryFolder Include="ffmpeg-n6.0-latest-win32-lgpl-shared-6.0/include/libswresample/" Library="ffmpeg-x86" Destination="include/libswresample/" />
-    <GtasaLibraryFile Include="ffmpeg-n6.0-latest-win32-lgpl-shared-6.0/lib/avformat.lib" Library="ffmpeg-x86" Destination="lib/avformat.lib" />
-    <GtasaLibraryFile Include="ffmpeg-n6.0-latest-win32-lgpl-shared-6.0/lib/avcodec.lib" Library="ffmpeg-x86" Destination="lib/avcodec.lib" />
-    <GtasaLibraryFile Include="ffmpeg-n6.0-latest-win32-lgpl-shared-6.0/lib/avutil.lib" Library="ffmpeg-x86" Destination="lib/avutil.lib" />
-    <GtasaLibraryFile Include="ffmpeg-n6.0-latest-win32-lgpl-shared-6.0/lib/swresample.lib" Library="ffmpeg-x86" Destination="lib/swresample.lib" />
-    <GtasaLibraryFile Include="ffmpeg-n6.0-latest-win32-lgpl-shared-6.0/bin/avformat-60.dll" Library="ffmpeg-x86" Destination="bin/avformat-60.dll" />
-    <GtasaLibraryFile Include="ffmpeg-n6.0-latest-win32-lgpl-shared-6.0/bin/avcodec-60.dll" Library="ffmpeg-x86" Destination="bin/avcodec-60.dll" />
-    <GtasaLibraryFile Include="ffmpeg-n6.0-latest-win32-lgpl-shared-6.0/bin/avutil-58.dll" Library="ffmpeg-x86" Destination="bin/avutil-58.dll" />
-    <GtasaLibraryFile Include="ffmpeg-n6.0-latest-win32-lgpl-shared-6.0/bin/swresample-4.dll" Library="ffmpeg-x86" Destination="bin/swresample-4.dll" />
-    <GtasaLibraryFile Include="ffmpeg-n6.0-latest-win32-lgpl-shared-6.0/LICENSE.txt" Library="ffmpeg-x86" Destination="LICENSE.txt" />
+    <GtasaLibraryFolder Include="build/native/include/libavformat/" Library="ffmpeg-x86" Destination="include/libavformat/" />
+    <GtasaLibraryFolder Include="build/native/include/libavcodec/" Library="ffmpeg-x86" Destination="include/libavcodec/" />
+    <GtasaLibraryFolder Include="build/native/include/libavutil/" Library="ffmpeg-x86" Destination="include/libavutil/" />
+    <GtasaLibraryFolder Include="build/native/include/libswresample/" Library="ffmpeg-x86" Destination="include/libswresample/" />
+    <GtasaLibraryFile Include="build/native/lib/Win32/avformat.lib" Library="ffmpeg-x86" Destination="lib/avformat.lib" />
+    <GtasaLibraryFile Include="build/native/lib/Win32/avcodec.lib" Library="ffmpeg-x86" Destination="lib/avcodec.lib" />
+    <GtasaLibraryFile Include="build/native/lib/Win32/avutil.lib" Library="ffmpeg-x86" Destination="lib/avutil.lib" />
+    <GtasaLibraryFile Include="build/native/lib/Win32/swresample.lib" Library="ffmpeg-x86" Destination="lib/swresample.lib" />
+    <GtasaLibraryFile Include="build/native/bin/Win32/avformat-62.dll" Library="ffmpeg-x86" Destination="bin/avformat-62.dll" />
+    <GtasaLibraryFile Include="build/native/bin/Win32/avcodec-62.dll" Library="ffmpeg-x86" Destination="bin/avcodec-62.dll" />
+    <GtasaLibraryFile Include="build/native/bin/Win32/avutil-60.dll" Library="ffmpeg-x86" Destination="bin/avutil-60.dll" />
+    <GtasaLibraryFile Include="build/native/bin/Win32/swresample-6.dll" Library="ffmpeg-x86" Destination="bin/swresample-6.dll" />
+    <GtasaLibraryFile Include="build/native/bin/Win32/libwinpthread-1.dll" Library="ffmpeg-x86" Destination="bin/libwinpthread-1.dll" />
+    <GtasaLibraryFile Include="build/native/bin/Win32/libgcc_s_dw2-1.dll" Library="ffmpeg-x86" Destination="bin/libgcc_s_dw2-1.dll" />
   </ItemGroup>
 
   <!-- Before the units are compiled. ClCompile runs after the project references are built, so renderware.vcxproj

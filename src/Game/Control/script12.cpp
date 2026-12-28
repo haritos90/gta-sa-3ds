@@ -3,6 +3,7 @@
 #include "script.h"
 // ahead of what brings in handlingMgr.h, as the original's .bss has Camera.h's MIN_HORIZONTAL_ACCEL first
 #include "../Core/Camera.h"
+
 #include "commands.h"
 #include "conversations.h"
 #include "darkel.h"
@@ -37,13 +38,17 @@
 // brings in through Ped.h after its own Object.h. door.h alone here puts RetDoorAngle ahead of Object.h's copies
 #include "../Objects/Object.h"
 #include "../Vehicles/door.h"
+
 #include "../Event/Events.h"
 // TaskAttack.h and PedIntelligence.h ahead of VehicleModelInfo.h, as the original has
 // CTaskSimpleSetCharIgnoreWeaponRangeFlag's copies (474620-4746b0), then CPedIntelligence::GetTaskSecondaryAttack
 // (4746c0), then CVehicleModelInfo::GetNumPossibleColours (4746d0); Events.h doesn't bring them in (Events.cpp)
 #include "../Task/TaskAttack.h"
+
 #include "../Peds/PedIntelligence.h"
+
 #include "../ModelInfo/VehicleModelInfo.h"
+
 #include "gangwars.h"
 // CutsceneMgr.h and tag.h after gangwars.h: the unit parses them itself (build.SHORT_PCH_UNITS), and the original's
 // copy run ends with CCutsceneMgr::GetCutsceneOffset and CTagManager::GetNumTagged (4746f0, 474700), after

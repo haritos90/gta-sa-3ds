@@ -98,7 +98,7 @@ target_compile_definitions(persistence_test PRIVATE PLATFORM_3DS)
 # Let the test cut the reads of the settings file short
 set_source_files_properties(../../../src/Game/Core/UserSettings.cpp PROPERTIES
   COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/settings_read_3ds.h")
-target_compile_features(persistence_test PRIVATE cxx_std_98)
+target_compile_features(persistence_test PRIVATE cxx_std_17)
 target_include_directories(persistence_test PRIVATE ../include ../../linux ../../linux/include ../../../src/Game/Core)
 add_test(NAME persistence COMMAND persistence_test)
 
@@ -166,7 +166,7 @@ add_test(NAME frame_split_3ds COMMAND frame_split_3ds_test)
 
 # Check the sync of single frame paths against the whole hierarchy's
 add_executable(frame_path_3ds_test frame_path_3ds.cpp ../../../src/RenderWare/src/basync.c)
-target_compile_features(frame_path_3ds_test PRIVATE cxx_std_98)
+target_compile_features(frame_path_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(frame_path_3ds_test PRIVATE PLATFORM_3DS __int64=long\ long)
 target_include_directories(frame_path_3ds_test PRIVATE ../include ../../../src/RenderWare/include)
 add_test(NAME frame_path_3ds COMMAND frame_path_3ds_test)
@@ -191,7 +191,7 @@ add_test(NAME fs_objects_3ds COMMAND fs_objects_3ds_test)
 
 # Verify image directory rejects entries from unopened files
 add_executable(directory_3ds_test directory_3ds.cpp ../../../src/Game/Core/Directory.cpp)
-target_compile_features(directory_3ds_test PRIVATE cxx_std_98)
+target_compile_features(directory_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(directory_3ds_test PRIVATE PLATFORM_3DS __int64=long\ long _stricmp=strcasecmp)
 target_compile_options(directory_3ds_test PRIVATE -include strings.h)
 target_include_directories(directory_3ds_test PRIVATE ../include ../../../src/Game)
@@ -203,7 +203,7 @@ add_executable(audio_stream_3ds_test
   ../../../src/Game/Audio/AEStreamingChannel.cpp
   ../../../src/Game/Audio/AEAudioChannel.cpp
   ../../../src/Game/Audio/AEStreamingDecoder.cpp)
-target_compile_features(audio_stream_3ds_test PRIVATE cxx_std_98)
+target_compile_features(audio_stream_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(audio_stream_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM __int64=long\ long)
 target_compile_options(audio_stream_3ds_test PRIVATE -Wno-ignored-attributes)
 target_include_directories(audio_stream_3ds_test PRIVATE ../include ../../linux/include ../../../src/Game
@@ -214,7 +214,7 @@ add_test(NAME audio_stream_3ds COMMAND audio_stream_3ds_test)
 add_executable(stream_thread_3ds_test
   stream_thread_3ds.cpp
   ../../../src/Game/Audio/AEStreamThread.cpp)
-target_compile_features(stream_thread_3ds_test PRIVATE cxx_std_14)
+target_compile_features(stream_thread_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(stream_thread_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
 target_compile_options(stream_thread_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
@@ -228,7 +228,7 @@ add_test(NAME stream_thread_3ds COMMAND stream_thread_3ds_test)
 add_executable(cutscene_track_3ds_test
   cutscene_track_3ds.cpp
   ../../../src/Game/Audio/AECutsceneTrackManager.cpp)
-target_compile_features(cutscene_track_3ds_test PRIVATE cxx_std_14)
+target_compile_features(cutscene_track_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(cutscene_track_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
 target_compile_options(cutscene_track_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
@@ -251,7 +251,7 @@ add_executable(audio_stats_3ds_test
   ../../../src/Game/Audio/AEStreamingChannel.cpp
   ../../../src/Game/Audio/AEAudioChannel.cpp
   ../../../src/Game/Audio/AEStreamingDecoder.cpp)
-target_compile_features(audio_stats_3ds_test PRIVATE cxx_std_98)
+target_compile_features(audio_stats_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(audio_stats_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM __int64=long\ long)
 target_compile_options(audio_stats_3ds_test PRIVATE -Wno-ignored-attributes)
 target_include_directories(audio_stats_3ds_test PRIVATE stubs ../include ../source ../../linux/include ../../../src/Game
@@ -263,7 +263,7 @@ add_test(NAME audio_stats_3ds COMMAND audio_stats_3ds_test)
 add_executable(beat_cache_3ds_test
   beat_cache_3ds.cpp
   ../../../src/Game/Audio/AEAudioHardwarePC.cpp)
-target_compile_features(beat_cache_3ds_test PRIVATE cxx_std_14)
+target_compile_features(beat_cache_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(beat_cache_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
 target_compile_options(beat_cache_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
@@ -276,7 +276,7 @@ add_test(NAME beat_cache_3ds COMMAND beat_cache_3ds_test)
 add_executable(txd_parent_3ds_test
   txd_parent_3ds.cpp
   ../../../src/Game/RwStuff/TxdStore.cpp)
-target_compile_features(txd_parent_3ds_test PRIVATE cxx_std_14)
+target_compile_features(txd_parent_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(txd_parent_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM GTASA_3DS_SUSPEND_TEST)
 target_compile_options(txd_parent_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
@@ -291,7 +291,7 @@ add_executable(text_files_3ds_test
   ../../../src/Game/Text/text.cpp
   ../../../src/Game/Core/KeyGen.cpp
   $<TARGET_OBJECTS:loc_3ds_obj>)
-target_compile_features(text_files_3ds_test PRIVATE cxx_std_14)
+target_compile_features(text_files_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(text_files_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
 target_compile_options(text_files_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
@@ -302,7 +302,7 @@ add_test(NAME text_files_3ds COMMAND text_files_3ds_test)
 
 # Test that the bottom screen reads the station that the top screen names while it is tuned
 add_executable(radio_tuned_3ds_test radio_tuned_3ds.cpp ../../../src/Game/Audio/AERadioTrackManager.cpp)
-target_compile_features(radio_tuned_3ds_test PRIVATE cxx_std_14)
+target_compile_features(radio_tuned_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(radio_tuned_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
 target_compile_options(radio_tuned_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
@@ -609,7 +609,7 @@ string(SUBSTRING "${collision_text}" ${slice_begin} ${slice_length} collision_te
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/sphere_triangle/sphere_triangle_source.inc "${collision_text}")
 add_executable(sphere_triangle_3ds_test sphere_triangle_3ds.cpp ../../../src/Game/Collision/ColTriangle.cpp
   ../../../src/Game/Maths/Vector.cpp)
-set_property(TARGET sphere_triangle_3ds_test PROPERTY CXX_STANDARD 98)
+set_property(TARGET sphere_triangle_3ds_test PROPERTY CXX_STANDARD 17)
 target_compile_definitions(sphere_triangle_3ds_test PRIVATE PLATFORM_3DS "__int64=long long")
 target_compile_options(sphere_triangle_3ds_test PRIVATE -ffp-contract=off)
 target_include_directories(sphere_triangle_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/sphere_triangle ../include
@@ -646,7 +646,7 @@ target_include_directories(heap_model_3ds PRIVATE stubs ../include ../source)
 
 # Game units with the real RenderWare and game headers
 function(use_game_headers target)
-  target_compile_features(${target} PRIVATE cxx_std_14)
+  target_compile_features(${target} PRIVATE cxx_std_17)
   target_compile_definitions(${target} PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
   target_compile_options(${target} PRIVATE -Wno-ignored-attributes -funsigned-char
     "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
@@ -800,7 +800,7 @@ add_test(NAME suspend_3ds COMMAND suspend_3ds_test)
 
 # Test that the game clock leaves out the time in the HOME Menu, also inside a suspended load
 add_executable(timer_away_3ds_test timer_away_3ds.cpp ../../../src/Game/Core/Timer.cpp)
-target_compile_features(timer_away_3ds_test PRIVATE cxx_std_14)
+target_compile_features(timer_away_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(timer_away_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM GTASA_PORT_NO_EAX)
 target_compile_options(timer_away_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
@@ -827,7 +827,7 @@ add_executable(save_slots_3ds_test
   ../source/persistence_3ds.cpp
   ../../../src/Game/SaveLoad/GenericGameStorage_overlap.cpp
   ../../../src/Game/SaveLoad/PCSave.cpp)
-target_compile_features(save_slots_3ds_test PRIVATE cxx_std_14)
+target_compile_features(save_slots_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(save_slots_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
 target_compile_options(save_slots_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
@@ -937,7 +937,7 @@ add_test(NAME pixel_font_3ds COMMAND pixel_font_3ds_test)
 add_executable(font_letters_3ds_test font_letters_3ds.cpp ../source/view_aspect_3ds.cpp
   ../source/portlog_3ds.cpp
   ../../../src/Game/FrontEnd/MenuSystem.cpp ../../../src/Game/Renderer/font.cpp $<TARGET_OBJECTS:pixel_font_3ds_baker>)
-target_compile_features(font_letters_3ds_test PRIVATE cxx_std_14)
+target_compile_features(font_letters_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(font_letters_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
 target_compile_options(font_letters_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
@@ -1005,14 +1005,14 @@ add_test(NAME vehicle_batch_3ds COMMAND vehicle_batch_3ds_test)
 
 # Verify audio bank loader handles allocation and stream failures safely
 add_executable(bank_loader_3ds_test bank_loader_3ds.cpp ../../../src/Game/Audio/AEPCBankLoader.cpp)
-target_compile_features(bank_loader_3ds_test PRIVATE cxx_std_98)
+target_compile_features(bank_loader_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(bank_loader_3ds_test PRIVATE PLATFORM_3DS __int64=long\ long)
 target_include_directories(bank_loader_3ds_test PRIVATE ../include ../../../src/Game ../../../src/RenderWare/include)
 add_test(NAME bank_loader_3ds COMMAND bank_loader_3ds_test)
 
 # Verify that a spoken line which cannot be loaded frees its speech slot
 add_executable(speech_slot_3ds_test speech_slot_3ds.cpp ../../../src/Game/Audio/AEPedSpeechAudioEntity.cpp)
-target_compile_features(speech_slot_3ds_test PRIVATE cxx_std_14)
+target_compile_features(speech_slot_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(speech_slot_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM GTASA_PORT_NO_EAX)
 target_compile_options(speech_slot_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
   "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
@@ -1148,7 +1148,7 @@ add_executable(usertracks_3ds_test
   ../source/dr_mp3_impl.c
   ../../../src/Game/Audio/AEWaveDecoder.cpp
   ../../../src/Game/Audio/AEStreamingDecoder.cpp)
-target_compile_features(usertracks_3ds_test PRIVATE cxx_std_98)
+target_compile_features(usertracks_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(usertracks_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX GTASA_3DS_HOST_TEST=1 NOASM __int64=long\ long)
 target_compile_options(usertracks_3ds_test PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wno-ignored-attributes>)
 target_include_directories(usertracks_3ds_test PRIVATE ../include ../../linux/include ../../../src/Game
@@ -1164,7 +1164,7 @@ add_executable(usertracks_autoscan_3ds_test
   ../../../src/Game/Audio/AEStreamingDecoder.cpp
   ../../../src/Game/Audio/AEUserRadioTrackManager.cpp
   ../../../src/Game/Audio/AEWaveDecoder.cpp)
-target_compile_features(usertracks_autoscan_3ds_test PRIVATE cxx_std_14)
+target_compile_features(usertracks_autoscan_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(usertracks_autoscan_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX GTASA_3DS_HOST_TEST=1 NOASM
   GTASA_PORT_NO_EAX)
 target_compile_options(usertracks_autoscan_3ds_test PRIVATE -funsigned-char
@@ -1247,7 +1247,7 @@ add_executable(vorbis_memory_3ds_test
   ../../../src/Game/Audio/AEVorbisDecoder.cpp
   ../../../src/Game/Audio/AEStreamingDecoder.cpp
   $<TARGET_OBJECTS:vorbis_memory_3ds_codec>)
-target_compile_features(vorbis_memory_3ds_test PRIVATE cxx_std_98)
+target_compile_features(vorbis_memory_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(vorbis_memory_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM __int64=long\ long
   __real_malloc=hostMalloc __real_calloc=calloc __real_realloc=hostRealloc __real_free=hostFree
   __real_memalign=hostMemalign __real__malloc_r=hostMallocR __real__calloc_r=hostCallocR
@@ -1278,7 +1278,7 @@ add_test(NAME audio_cursor_3ds COMMAND audio_cursor_3ds_test)
 
 # Verify Vorbis float-to-int rounding and aligned word-XOR audio stream decryption
 add_executable(vorbis_ftoi_3ds_test vorbis_ftoi_3ds.cpp ../../../src/Game/Audio/AEStreamTransformer.cpp)
-target_compile_features(vorbis_ftoi_3ds_test PRIVATE cxx_std_98)
+target_compile_features(vorbis_ftoi_3ds_test PRIVATE cxx_std_17)
 target_include_directories(vorbis_ftoi_3ds_test PRIVATE ../../../src/Game
                            ../../../thirdparty/libogg-1.3.6/include ../../../thirdparty/libvorbis-1.3.7/include
                            ../../../thirdparty/libvorbis-1.3.7/lib)
@@ -1478,7 +1478,7 @@ add_executable(settings_presets_3ds_test
   ../../linux/platform/settings.cpp
   ../../../src/Game/Core/UserSettings.cpp)
 target_compile_definitions(settings_presets_3ds_test PRIVATE PLATFORM_3DS)
-target_compile_features(settings_presets_3ds_test PRIVATE cxx_std_98)
+target_compile_features(settings_presets_3ds_test PRIVATE cxx_std_17)
 target_include_directories(settings_presets_3ds_test PRIVATE ../include ../../linux ../../linux/include ../../../src/Game ../../../src/Game/Core)
 if(NOT APPLE)
   target_link_libraries(settings_presets_3ds_test PRIVATE m)

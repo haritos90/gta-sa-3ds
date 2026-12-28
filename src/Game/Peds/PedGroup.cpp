@@ -36,8 +36,10 @@
 // PedGroup.obj has no copies from World.h or Pools.h, so their place doesn't move one
 #include "../Core/World.h"
 #include "../Effects/fxSystem.h"
+
 #include "../Core/Pools.h"
 #include "../Task/TaskBasic.h"
+
 #include "../Core/General.h"
 #include "../Core/player.h"
 #include "../Core/Camera.h"
@@ -58,6 +60,7 @@
 // VisibilityPlugins.h after taskallocator.h, where Android's file has it after population.h: with Entity.h's
 // GetCollisionProcessed body that keeps AllocateDefaultTasks' (5f8180) symbol numbers in its window
 #include "../RwStuff/VisibilityPlugins.h"
+
 #include "../Task/TaskCarAccessories.h"
 #include "../Task/TaskCar.h"
 #include "../Task/TaskCarUtils.h"

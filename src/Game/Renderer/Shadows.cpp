@@ -17,6 +17,7 @@
 // GetNormalY (706c30, 706c50) come between RealTimeShadow.h's (706c10, 706c20) and TimeCycle.h's (706c70, 706c80), in
 // place; parsed earlier, they wait on the precompiled DecompressNormalFloat to the end of the unit
 #include "../Collision/ColModel.h"
+
 #include "../Collision/ColPoint.h"
 #include "../Collision/ColSphere.h"
 #include "../Collision/ColTriangle.h"

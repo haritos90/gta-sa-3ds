@@ -27,8 +27,10 @@ inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce)
 // Placeable.h and Rect.h ahead of Entity.h: the original's layout places them. Its copy run has Placeable.h's
 // HasFullTransform (5327e0), then CRect::Add (5327f0), then ColModel.h's GetBoundOffset (532850), which Entity.h brings
 #include "Placeable.h"
+
 #include "../Maths/Rect.h"
 #include "Entity.h"
+
 #include "../Animation/AnimBlendAssociation.h"
 #include "../Animation/RpAnimBlend.h"
 #include "../Collision/ColModel.h"
@@ -87,6 +89,7 @@ inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce)
 
 // RenderWare's UV animation and MatFX plugins
 #include <rpuvanim.h>
+
 #include <rpmatfx.h>
 #ifdef PLATFORM_3DS
 #include "update_stage_3ds.h"

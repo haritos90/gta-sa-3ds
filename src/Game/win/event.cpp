@@ -3,6 +3,7 @@
 // the pragma above and compiles the rest of this file without it, which gives its .bss the original's order
 // (tools/build.py's PCH_CREATOR, docs/decompiling.md#linking-with-link-70)
 #include "../skeleton/skeleton.h"
+
 #include "../Core/Pad.h"
 #include "../Core/controllerconfig.h"
 #include "../Core/Camera.h"
@@ -10,6 +11,7 @@
 // #383). Reading Camera.h (for TheCamera) gives it MIN_HORIZONTAL_ACCEL, and the exe has no other slot for it between
 // WeaponInfo.cpp's initialisers and these; protCheck.cpp, next in link order, reads neither header, as in Android's
 #include "../Vehicles/handlingMgr.h"
+
 #include "../FrontEnd/Frontend.h"
 #ifndef PLATFORM_3DS
 #include "../Core/Screenshot.h"  // not PC's: F12's screenshots (#5829)

@@ -33,6 +33,7 @@
 // precompiled COLMISSIONMARKER pulls that section ahead of the strings whatever the order here
 // (docs/journal/2026-11-29-*-rdx-*)
 #include "../Renderer/specialfx.h"
+
 #include "../Renderer/color.h"
 #include "../Renderer/font.h"
 #include "../Renderer/sprite2d.h"

@@ -85,6 +85,7 @@ struct EntityInfo
 
 // PC_Scratch
 #include "../win/osw.h"
+
 #include "UserSettings.h"
 #include "Pools.h"
 #include "../Buildings/Building.h"

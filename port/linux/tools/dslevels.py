@@ -30,7 +30,7 @@ def build(out):
     al = [f.replace("/AL", "") for f in cflags if f.startswith("-I")]
     exe = os.path.join(out, "dslevels")
     linux = os.path.join(ROOT, "port", "linux")
-    subprocess.run(["clang++", "-m32", "-O1", "-msse2", "-mfpmath=sse", "-fsigned-char", "-std=gnu++98",
+    subprocess.run(["clang++", "-m32", "-O1", "-msse2", "-mfpmath=sse", "-fsigned-char", "-std=gnu++17",
                     "-fno-exceptions", "-fno-rtti", "-Wno-narrowing", "-w", "-DPLATFORM_LINUX",
                     "-D_GNU_SOURCE=1", "-isystem", os.path.join(linux, "include"), "-include",
                     os.path.join(linux, "include", "gtasa_linux_compat.h"), *cflags, *al,

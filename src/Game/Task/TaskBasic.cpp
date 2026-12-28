@@ -11,7 +11,9 @@
 // TaskGoTo.h right after TaskAnims.h: the original's copies run TaskAnims.h's (62f120), then TaskGoTo.h's
 // GetAttractPos (62f130), ahead of PedIntelligence.h's (62f140-62f170) and TaskCar.h's (62f1a0-62f270)
 #include "TaskGoTo.h"
+
 #include "../Peds/PedIntelligence.h"
+
 #include "TaskAttack.h"
 #include "TaskCar.h"
 #include "TaskFlee.h"

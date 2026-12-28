@@ -19,6 +19,7 @@
 // text.h after Camera.h, where Android's file has it before: with Camera.h's GetViewMatrix body (#3962) that keeps
 // GetControllerSettingTextKeyBoard's (52fe10) symbol numbers in its window
 #include "../Text/text.h"
+
 #include "player.h"
 #include "../Peds/PlayerPed.h"
 // for handling.cfg's units: the original's file works them out at startup after MIN_HORIZONTAL_ACCEL (84d880)
@@ -30,6 +31,7 @@
 #include "UserSettings.h"
 // AllValidWinJoys (win.h) and gtaTranslateShiftKey
 #include "../win/osw.h"
+
 #include "../Renderer/PadGlyphs.h"
 #include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 

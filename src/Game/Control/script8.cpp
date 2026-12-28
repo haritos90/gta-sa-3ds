@@ -11,6 +11,7 @@
 // PedGroup.h right after Events.h: the original has Events.h's copies (48e1b0..), then CPedGroup::SetGroupCreatedBy
 // (48e350), then TaskSecondary.h's (48e360)
 #include "../Peds/PedGroup.h"
+
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "../Task/TaskSecondary.h"
 #include "../Task/TaskFlee.h"

@@ -52,6 +52,7 @@ int32 AntiAliasingInUse();  // Frontend_PC.cpp's: the Antialiasing row's value i
 // Renderer.h isn't in the unit's precompiled header (precompiled_vtimer.h): its line is where the original's run has
 // CRenderer::SetLodDistanceScale's copy (572ea0), after EmptyFrontendFunction2 and ahead of GetSlot
 #include "../Core/Renderer.h"
+
 #include "../Control/carctrl.h"
 #include "../Peds/population.h"
 #include "../Pipes/PC_PlantsMgr.h"

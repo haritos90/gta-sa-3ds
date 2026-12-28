@@ -6,6 +6,7 @@
 // (610d50, 610d70) come after PedModelInfo.h's CanPedDriveCars (610d30) and ahead of CPedGroupPlacer's (610d90-610db0)
 #include "../Task/TaskAttack.h"
 #include "PedGroup.h"
+
 #include "PopCycle.h"
 #include "../Collision/ColPoint.h"
 #include "../Collision/Collision.h"
@@ -57,6 +58,7 @@
 #include "../Control/carctrl.h"
 // for AddToPopulation's beach toys; it was included mid-file, ahead of AddToPopulation at the end
 #include "../Vehicles/WaterLevel.h"
+
 #include "../Task/TaskPartner.h"
 #include "../Task/TaskSeekEntity.h"
 #include "../Control/gamelogic.h"

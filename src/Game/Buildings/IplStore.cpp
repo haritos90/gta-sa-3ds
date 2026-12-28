@@ -8,6 +8,7 @@
 // Pad.h in its line table's files, so the tag stays: readable, accepted (fm1, 2026-12-03)
 #include "../Core/Pad.h"
 #include "../Objects/CutsceneObject.h"
+
 #include "Building.h"
 #include "../Collision/ColAccel.h"
 #include "../Control/script.h"
@@ -15,7 +16,9 @@
 // copies (404490-404530) after CMissionCleanup::GetMissionEntities (404480) and ahead of CPed::GetPedState and the CPools
 // getters (404540-404580). Nothing else IplStore.cpp includes brings Streaming.h in
 #include "../Renderer/Streaming.h"
+
 #include "../Peds/Ped.h"
+
 #include "../Core/Camera.h"
 #include "../Core/Dummy.h"
 #include "../Core/Entity.h"
@@ -47,7 +50,9 @@
 // controllerconfig.h, comes last. windows.h comes in ahead of <initguid.h>, or its own headers' GUIDs, which the run
 // doesn't have, would be made too. dxguid.lib has the same GUIDs, which LINK would pull and put among the libraries' data
 #include <windows.h>
+
 #include <initguid.h>
+
 #include "../FrontEnd/Frontend.h"
 
 #include <string.h>

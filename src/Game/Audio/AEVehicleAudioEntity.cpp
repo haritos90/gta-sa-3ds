@@ -6,6 +6,7 @@
 // MIN_HORIZONTAL_ACCEL initialiser (84cd70) and 0.005 (860ae0) come before handlingMgr.h's (84cd90-84ce10, 860ae4)
 #include "../Core/Camera.h"
 #include "AEVehicleAudioEntity.h"
+
 #include "PC/GameAudioEvents.h"
 #include "PC/SoundBankSlots.h"
 #include "PC/SoundBanks.h"

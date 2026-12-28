@@ -24,6 +24,7 @@
 #include "../platform/platform.h"
 
 #include <windows.h>
+
 #include <prerelease/dsound.h>
 #include <prerelease/dshow.h>
 

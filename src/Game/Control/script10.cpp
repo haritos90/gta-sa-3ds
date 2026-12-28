@@ -3,6 +3,7 @@
 #include <stdlib.h>
 // ahead of what brings in handlingMgr.h, as the original's .bss has Camera.h's MIN_HORIZONTAL_ACCEL first
 #include <string.h>
+
 #include "script.h"
 #include "../Core/Camera.h"
 #include "commands.h"
@@ -52,6 +53,7 @@
 // (includes fitted to the original's layout, #3751 fpa)
 #include "../Renderer/Streaming.h"
 #include "shopping.h"
+
 #include "../Task/TaskCarUtils.h"
 #include "../Task/TaskFlee.h"
 #include "../Task/TaskGoTo.h"

@@ -7,6 +7,7 @@
 #include "../Control/cheat.h"
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (84d7a0-84d840, #383)
 #include "Camera.h"
+
 #include "../Vehicles/handlingMgr.h"
 
 // The numbers left bare in this file (#4452): daysInMonth's days (February's 29, as Android has them all)

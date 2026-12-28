@@ -18,11 +18,13 @@ build/windows-libs/ is complete.
 - SDL 2.32.10's development package for Visual C++ (libsdl.org's release on GitHub, zlib licence): headers,
   SDL2.lib and SDL2.dll for x86 and x64. The pads are SDL's game controllers (port/linux/platform/pads_sdl2.cpp), as on
   the Linux and macOS ports; the exe delay-loads SDL2.dll and reads PC's DirectInput pads without it.
-- FFmpeg (LGPL, shared): the user tracks' decoders (port/linux/audio/usertracks_ffmpeg.cpp). x64: FFmpeg 8.1.4 from
-  BtbN's FFmpeg-Builds; x86: FFmpeg 6.0 from sudo-nautilus/FFmpeg-Builds-Win32 (BtbN's scripts for 32-bit Windows,
-  which BtbN doesn't publish: the last build, of 2023-05-29). Only avformat, avcodec, avutil and swresample.
+- FFmpeg (LGPL, shared): the user tracks' decoders (port/linux/audio/usertracks_ffmpeg.cpp). x64: FFmpeg 8.1.3 from
+  nuget.org's libFFmpeg-lite.lgpl2.native (a MinGW build, LGPL-2.1-or-later, with MinGW's libwinpthread-1.dll, which
+  it loads; nuget.org keeps every version for good); x86: the same package's Win32 build, which loads GCC's
+  libgcc_s_dw2-1.dll too. Only avformat, avcodec, avutil and swresample.
 
-Each archive's licence files go beside its libraries, for the releases to ship with the DLLs.
+Each archive's licence files go beside its libraries, for the releases to ship with the DLLs (FFmpeg's package has
+none: its licences are kept in ide/vs2025/licences/ffmpeg-<arch>/).
 """
 import hashlib
 import os

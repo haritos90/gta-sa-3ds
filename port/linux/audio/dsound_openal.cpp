@@ -133,6 +133,7 @@ static inline void JoinWatchThread(WatchThread thread)
     WaitForSingleObject(thread, INFINITE);
     CloseHandle(thread);
 }
+static inline void LeaveWatchThread(WatchThread thread) { CloseHandle(thread); }
 static inline void SleepMs(int ms) { Sleep(ms); }
 #if !defined(__clang__)
 // MSVC's; clang has gcc's atomics as builtins, which can't be redeclared (modern.py --link --x64, #4835)
@@ -147,6 +148,7 @@ static inline void StartWatchThread(WatchThread *thread, void *(*function)(void 
     pthread_create(thread, NULL, function, argument);
 }
 static inline void JoinWatchThread(WatchThread thread) { pthread_join(thread, NULL); }
+static inline void LeaveWatchThread(WatchThread thread) { pthread_detach(thread); }
 static inline void SleepMs(int ms)
 {
     struct timespec wait = {0, ms * 1000000L};
@@ -860,7 +862,8 @@ class Buffer : public IDirectSoundBuffer8
         return given * 4 * count;
     }
 
-    static ALsizei AL_APIENTRY Callback(ALvoid *user, ALvoid *out, ALsizei bytes)
+    // noexcept: OpenAL Soft's ALBUFFERCALLBACKTYPESOFT is a noexcept function's pointer from C++17 on
+    static ALsizei AL_APIENTRY Callback(ALvoid *user, ALvoid *out, ALsizei bytes) noexcept
     {
         Buffer *buffer = (Buffer *)user;
         pthread_mutex_lock(&buffer->lock);
@@ -1416,6 +1419,7 @@ class Device : public IDirectSound8
     WatchThread watcher;
     bool watching;
     volatile LONG quit;
+    volatile LONG watchEnded;  // set by the watcher as it returns (StopWatching)
     ReopenDeviceFunction ReopenDevice;
     ResetDeviceFunction ResetDevice;
     LPALCGETINTEGER64VSOFT GetInteger64;
@@ -1459,6 +1463,7 @@ class Device : public IDirectSound8
         WATCH_MS = 20,        // the silent clock's step
         REOPEN_MS = 1000,     // between two tries at reopening a lost device
         RESUME_MS = 5000,     // the longest the silent clock waits for a reopened device's mixer to start
+        STOP_MS = 2000,       // the longest the game's exit waits for the watcher (StopWatching)
         SCRATCH_BYTES = 0x10000,
     };
 
@@ -1472,7 +1477,36 @@ class Device : public IDirectSound8
     static void *WatchMain(void *device)
     {
         ((Device *)device)->Watch();
+        __atomic_add_fetch(&((Device *)device)->watchEnded, 1, __ATOMIC_ACQ_REL);
         return NULL;
+    }
+
+    bool Quitting() { return __atomic_add_fetch(&quit, 0, __ATOMIC_ACQ_REL) != 0; }
+
+    // the watcher stopped at the game's exit. Its open or reopen of an output can stay in the backend for good (ALSA's
+    // PipeWire plugin with no PipeWire to talk to, where about one snd_pcm_open in a thousand waits in
+    // pw_thread_loop_stop: #5859), and joining it made the game's exit wait forever in CAEAudioHardware::Terminate.
+    // It's waited for STOP_MS, then left behind with the device, which is never freed or closed: the process is
+    // exiting, and a watcher that comes back finds the device still there and stops (Quitting). False if it was left
+    // behind
+    bool StopWatching()
+    {
+        if (!watching)
+            return true;
+        __atomic_add_fetch(&quit, 1, __ATOMIC_ACQ_REL);
+        for (int waited = 0; !__atomic_add_fetch(&watchEnded, 0, __ATOMIC_ACQ_REL); waited += WATCH_MS) {
+            if (waited >= STOP_MS) {
+                LeaveWatchThread(watcher);
+                watching = false;
+                PortLogError("gta_sa: the audio device's watcher is still in the audio backend after %d ms (opening or "
+                             "reopening an output): left behind, the game exits without it\n", STOP_MS);
+                return false;
+            }
+            SleepMs(WATCH_MS);
+        }
+        JoinWatchThread(watcher);
+        watching = false;
+        return true;
     }
 
     // the device's clock (ALC_SOFT_device_clock), which goes on only while its mixer runs; -1 without it
@@ -1510,7 +1544,7 @@ class Device : public IDirectSound8
         bool lost = false, resuming = false;
         double last = Seconds(), lastTry = 0.0, lostAt = 0.0, reopenedAt = 0.0;
         ALCint64SOFT clockAtReopen = -1;
-        while (!__atomic_add_fetch(&quit, 0, __ATOMIC_ACQ_REL)) {
+        while (!Quitting()) {
             SleepMs(WATCH_MS);
             double now = Seconds();
             double elapsed = now - last;
@@ -1521,7 +1555,7 @@ class Device : public IDirectSound8
                 if (now - lastTry < REOPEN_MS / 1000.0)
                     continue;
                 lastTry = now;
-                if (!OpenOutput(false))
+                if (!OpenOutput(false) || Quitting())
                     continue;
                 // its context is current: a buffer made from here gets its source at once (Buffer::Create), and
                 // those made before get theirs here
@@ -1551,7 +1585,7 @@ class Device : public IDirectSound8
             } else if (defaultChanges && ReopenDevice) {
                 // the default output changed: the device goes to it, its sources playing on
                 __atomic_sub_fetch(&defaultChanged, defaultChanges, __ATOMIC_ACQ_REL);
-                if (ReopenDevice(device, NULL, attributes) != ALC_FALSE && !DeviceLost(device)) {
+                if (ReopenDevice(device, NULL, attributes) != ALC_FALSE && !Quitting() && !DeviceLost(device)) {
                     resuming = true;
                     reopenedAt = Seconds();
                     clockAtReopen = MixerClock();
@@ -1571,7 +1605,7 @@ class Device : public IDirectSound8
             // the default output, with the context's attributes (48000 Hz, its speakers, no HRTF, EFX's send)
             bool back = ReopenDevice ? ReopenDevice(device, NULL, attributes) != ALC_FALSE
                                      : ResetDevice && ResetDevice(device, attributes) != ALC_FALSE;
-            if (!back || DeviceLost(device))
+            if (!back || Quitting() || DeviceLost(device))
                 continue;
             lost = false;
             resuming = true;
@@ -1586,18 +1620,15 @@ class Device : public IDirectSound8
 
 public:
     Device()
-        : refs(1), device(NULL), context(NULL), eax(false), withEax(false), watching(false), quit(0), ReopenDevice(NULL),
-          ResetDevice(NULL), GetInteger64(NULL), EventControl(NULL),
-          EventCallback(NULL), defaultChanged(0)
+        : refs(1), device(NULL), context(NULL), eax(false), withEax(false), watching(false), quit(0), watchEnded(0),
+          ReopenDevice(NULL), ResetDevice(NULL), GetInteger64(NULL), EventControl(NULL), EventCallback(NULL),
+          defaultChanged(0)
     {
     }
+    // after StopWatching (Release)
     ~Device()
     {
         WatchDefault(false);
-        if (watching) {
-            __atomic_add_fetch(&quit, 1, __ATOMIC_ACQ_REL);
-            JoinWatchThread(watcher);
-        }
         if (eax)
             efx.Close();
         alcMakeContextCurrent(NULL);
@@ -1636,6 +1667,9 @@ public:
     bool OpenOutput(bool first)
     {
         ALCdevice *opened = alcOpenDevice(NULL);
+        // a late one opened after the watcher was left behind at the exit (StopWatching) stays as it is
+        if (!first && Quitting())
+            return false;
         if (!opened) {
             if (first)
                 PortLogInfo("gta_sa: no OpenAL device: no sound\n");
@@ -1749,7 +1783,8 @@ public:
     ULONG STDMETHODCALLTYPE Release()
     {
         ULONG left = __atomic_sub_fetch(&refs, 1, __ATOMIC_ACQ_REL);
-        if (left == 0)
+        // a watcher left behind in the backend keeps the device: it's never freed (StopWatching)
+        if (left == 0 && StopWatching())
             delete this;
         return left;
     }

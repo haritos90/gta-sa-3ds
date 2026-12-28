@@ -163,8 +163,13 @@ void *operator new(size_t size)
         abort();
     return memory;
 }
+#if __cplusplus < 201103L
 void *operator new(size_t size, const std::nothrow_t &) throw() { return __wrap_malloc(size); }
 void operator delete(void *memory) throw() { __wrap_free(memory); }
+#else
+void *operator new(size_t size, const std::nothrow_t &) noexcept { return __wrap_malloc(size); }
+void operator delete(void *memory) noexcept { __wrap_free(memory); }
+#endif
 
 namespace {
 

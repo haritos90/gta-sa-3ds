@@ -1,6 +1,7 @@
 #include "shopping.h"
 // ahead of what brings in handlingMgr.h, as the original's .bss has Camera.h's MIN_HORIZONTAL_ACCEL first (a9a7f4)
 #include "../Core/Camera.h"
+
 #include "../Animation/AnimManager.h"
 #include "../Audio/AERadioTrackManager.h"
 #include "../Clothes/clothes.h"

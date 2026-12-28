@@ -7,7 +7,9 @@
 #include "../Core/Pad.h"
 // ahead of what brings in handlingMgr.h, as the original's .bss has Camera.h's MIN_HORIZONTAL_ACCEL first
 #include "pickups.h"
+
 #include "../Core/Camera.h"
+
 #include "gamelogic.h"
 #include "replay.h"
 #include "darkel.h"

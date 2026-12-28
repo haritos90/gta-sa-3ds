@@ -2,6 +2,7 @@
 #include "conversations.h"
 // ahead of what brings in handlingMgr.h, as the original's .bss has Camera.h's MIN_HORIZONTAL_ACCEL first (969a24)
 #include "../Core/Camera.h"
+
 #include "../Text/text.h"
 #include "../Text/messages.h"
 #include "../Core/Pad.h"
@@ -42,7 +43,9 @@
 // which the exe doesn't have, would be made too. Nothing here reads them; the audio files do
 #ifndef PLATFORM_LINUX // the Linux port defines no DirectX GUIDs (docs/linux-port.md)
 #include <windows.h>
+
 #include <initguid.h>
+
 #include <dsound.h>
 // GUID_NULL (859150, dsound.h's DS3DALG_DEFAULT): the 16 zeros ahead of dsound.h's GUIDs, so after them. No DirectX
 // 9.0b, Platform or WMF SDK header defines it as data (CGuid.h only declares it extern, ks.h has it only as a

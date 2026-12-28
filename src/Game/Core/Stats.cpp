@@ -10,11 +10,14 @@
 // stuntjump.h's, as in the original's run (fpb's find, #3751 7264435222), and ConstructStatLine (55a780) keeps its
 // keys' numbers. Which headers gave the original's unit that IL there isn't known
 #include "Physical.h"
+
 #include "../FrontEnd/menusystem.h"
 #include "../Peds/PlayerPed.h"
+
 #include "../Vehicles/Automobile.h"
 // VehicleModelInfo.h where Automobile.h's Vehicle.h brought it in before: ConstructStatLine (55a780) keeps its numbers
 #include "../ModelInfo/VehicleModelInfo.h"
+
 #include "../Vehicles/Bike.h"
 #include "../Vehicles/Bmx.h"
 #include "../Control/cheat.h"
@@ -27,10 +30,14 @@
 // WeaponInfo.h and RadioStations.h, as Android's order has it, and with FileLoader.h's and font.h's payments (wid)
 // that keeps ConstructStatLine's (55a780) symbol numbers together
 #include "StatsDisplayList.h"
+
 #include "FileMgr.h"
 #include "localisation.h"
+
 #include "../Weapons/WeaponInfo.h"
+
 #include "../Audio/RadioStations.h"
+
 #include "../FrontEnd/hud.h"
 #include "Game.h"
 #include "../Audio/AudioEngine.h"

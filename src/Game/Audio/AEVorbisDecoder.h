@@ -5,6 +5,7 @@
 // the Ogg Vorbis SDK 1.0.1's (deps/oggvorbis-win32sdk-1.0.1): ov_callbacks, OggVorbis_File (0x2d0 bytes), vorbis_info
 // and the ov_ functions
 #include <vorbis/vorbisfile.h>
+
 #include "AEStreamingDecoder.h"
 
 class CAEDataStream;

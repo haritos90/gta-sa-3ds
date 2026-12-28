@@ -4,6 +4,7 @@
 // 967 and 3862 above the empty header's (docs/symptoms/2026-11-20-0833-*). Android's carai.cpp lists its includes
 // sorted by path, so its order says nothing of the original's
 #include "../Core/player.h"
+
 #include "carctrl.h"
 #include "record.h"
 #include "trafficlights.h"
@@ -24,6 +25,7 @@
 // CTaskComplexCopInCar::SetArrivedAtDestination's copy (41bef0) after CPedIntelligence's (41be90-41bee0) and ahead of
 // CVehicleModelInfo::GetVehicleList (41bf00)
 #include "../Task/TaskPolice.h"
+
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "../Peds/Ped.h"
 #include "../Peds/PlayerPed.h"

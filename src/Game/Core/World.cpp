@@ -2,6 +2,7 @@
 // copped.h right after World.h: the original's World.obj starts with ~CPtrListDoubleLink (5630f0), then
 // CEntity::GetWasPostponed and CTaskComplexDestroyCar::GetTargetVehicle (563100/563110)
 #include "../Peds/copped.h"
+
 #include <stdio.h>
 #include "Debug.h"
 #include "Dummy.h"
@@ -54,6 +55,7 @@
 // CCutsceneMgr::GetCutsceneObject (563120) after CTaskComplexDestroyCar::GetTargetVehicle (563110) and ahead of
 // ~CSector (563130) (an include fitted to the original's layout, #3751 fpa)
 #include "../Animation/CutsceneMgr.h"
+
 #include "../Task/TaskBasic.h"
 #include "../Task/TaskTypes.h"
 #include "../Vehicles/Heli.h"

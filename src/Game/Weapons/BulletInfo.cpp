@@ -3,6 +3,7 @@
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (855860-855900, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
+
 #include "Weapon.h"
 #include "../Animation/AnimBlendAssociation.h"
 #include "../Animation/AnimManager.h"

@@ -2,6 +2,7 @@
 // ahead of Vehicle.h, which brings in handlingMgr.h, as the original's .bss has Camera.h's MIN_HORIZONTAL_ACCEL first
 // (c1cc5c)
 #include "VehicleAnimGroupData.h"
+
 #include "../Task/TaskCar.h"
 #include <new>
 #include "../Core/Camera.h"

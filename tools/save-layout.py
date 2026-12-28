@@ -229,7 +229,7 @@ def evaluate(cmd, flags, exprs):
     # in CSaveLayoutCheck's member function, as SaveLayout.cpp has them, for the structures' private members
     src = probe_source("void CSaveLayoutCheck::CheckSizesAndOffsets()\n{\n" + "\n".join(lines) + "\n}\n")
     base = src.count("\n") - len(lines)  # the first probe's line
-    out = run_clang(cmd, src, flags + ["-std=gnu++11"])
+    out = run_clang(cmd, src, flags + ["-std=gnu++17"])
     values = {}
     errors = []
     cur = None

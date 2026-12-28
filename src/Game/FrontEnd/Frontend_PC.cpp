@@ -8,6 +8,7 @@
 // bodies ahead of Frontend.h are enough (#3751 fea). Which header gave the original's unit that IL isn't known
 #include "../Core/Pad.h"
 #include "Frontend.h"
+
 #include "Menus.h"
 #include "loadingscreen.h"  // Display > Other's Skip Intro row (#5683)
 #include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)

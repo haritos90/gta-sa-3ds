@@ -12,6 +12,7 @@
 #include "../Task/TaskGoTo.h"
 #include "../Task/TaskAttack.h"
 #include "../Peds/PedIntelligence.h"
+
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "EventSources.h"
 #include "EventTypes.h"
@@ -50,8 +51,10 @@
 // CPedGroupIntelligence::GetCurrentEvent (4abf70), CPools::GetEventPool (4abf80) and TaskCarAccessories.h's (4abf90).
 // So Events.h didn't include PedGroup.h at its end, and PedGroup.h didn't bring Pools.h in
 #include "../Peds/PedGroup.h"
+
 #include "../Core/Pools.h"
 #include "../Task/TaskCarAccessories.h"
+
 #include "../Task/TaskSeekEntity.h"
 #include "../Task/TaskPolice.h"
 #include "../Task/TaskTypes.h"

@@ -5,6 +5,7 @@
 // GetCentre, 43e090) and ahead of Vector2D.h's precompiled ones (CVector2D(), 43e0e0), so this unit read Placeable.h
 // here, not later through Camera.h (#4475, op)
 #include "../Core/Placeable.h"
+
 #include "gamelogic.h"
 #include "garages.h"
 #include "script.h"
@@ -48,6 +49,7 @@
 // through it too: libGTASA's rows 548:25, 1355:24, 1363:29 and 1509:44 put the multiply and the divide in one column
 // (was written out, `x * PI / 180.0f`)
 #include "../Task/TaskSecondary.h"
+
 #include "../Text/text.h"
 #include "../Task/TaskSeekEntity.h"
 #include "../Vehicles/Vehicle.h"

@@ -5,6 +5,7 @@
 #include "AEPedSpeechAudioEntity.h"
 // ahead of AEVehicleAudioEntity.h's handlingMgr.h: the original's file works out MIN_HORIZONTAL_ACCEL first (84c8e0)
 #include "../Core/Camera.h"
+
 #include "AEAudioHardware.h"
 #include "AEAudioUtility.h"
 #include "AESoundManager.h"

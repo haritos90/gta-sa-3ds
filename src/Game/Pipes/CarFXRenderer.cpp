@@ -3,6 +3,7 @@
 // CCustomCarEnvMapPipeline::SetEnvMapLightingMult and GetEnvMapLightingMult (5d5aa0/5d5ab0), so the unit's own text
 // ahead of it was shorter than those copies' offset in the precompiled header
 #include "../ModelInfo/VehicleModelInfo.h"
+
 #include "MBR/CustomCarEnvMapPipeline.h"
 #include "../Clothes/ClothesBuilder.h"
 #include "../Renderer/clouds.h"

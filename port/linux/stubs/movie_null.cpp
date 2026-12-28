@@ -2,6 +2,7 @@
 // graph, so osw.cpp's CreateVideoPlayer returns before it has a mediaControl, and osw_linux.cpp's movie states skip
 // Logo.mpg and GTAtitles.mpg (movie/dshow_ffmpeg.cpp is the graph with FFmpeg)
 #include <windows.h>
+
 #include <prerelease/dshow.h>
 
 extern "C" {

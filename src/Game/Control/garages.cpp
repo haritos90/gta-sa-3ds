@@ -7,6 +7,7 @@
 // CEntity::UpdateRwMatrix (446f90) and cHandlingDataMgr::GetPointer (446fc0) after CPad's and ahead of CAESound's
 #include "../Objects/CutsceneObject.h"
 #include "../Vehicles/handlingMgr.h"
+
 #include "../Core/Stats.h"
 #include "../Core/Wanted.h"
 #include "../Core/General.h"

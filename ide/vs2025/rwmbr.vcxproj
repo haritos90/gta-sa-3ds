@@ -52,6 +52,7 @@
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <ConformanceMode>false</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
       <SDLCheck>false</SDLCheck>
       <RemoveUnreferencedCodeData>false</RemoveUnreferencedCodeData>
       <ForcedIncludeFiles>$(MSBuildProjectDirectory)\..\..\port\windows\renderer\render_set_names.h;$(MSBuildProjectDirectory)\..\..\port\windows\renderer\win32_compat.h</ForcedIncludeFiles>
@@ -68,6 +69,7 @@
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <ConformanceMode>false</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
       <SDLCheck>false</SDLCheck>
       <RemoveUnreferencedCodeData>false</RemoveUnreferencedCodeData>
       <ForcedIncludeFiles>$(MSBuildProjectDirectory)\..\..\port\windows\renderer\render_set_names.h;$(MSBuildProjectDirectory)\..\..\port\windows\renderer\win32_compat.h</ForcedIncludeFiles>

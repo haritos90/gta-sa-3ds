@@ -5,6 +5,7 @@
 
 // EGL's and Khronos' headers ask for intptr_t and the fixed-width types
 #include <stdint.h>
+
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>

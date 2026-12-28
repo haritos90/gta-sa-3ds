@@ -28,7 +28,9 @@
 // PlayerPed.h, 2DEffect.h and PedIntelligence.h in the order of the original's copies (492c90, 492cb0, 492cf0)
 #include "../Peds/PlayerPed.h"
 #include "../Renderer/2DEffect.h"
+
 #include "../Peds/PedIntelligence.h"
+
 #include "../Peds/PedTaskRecord.h"
 #include "../Ragdoll/IKChain.h"
 #include "../Task/TaskAttack.h"

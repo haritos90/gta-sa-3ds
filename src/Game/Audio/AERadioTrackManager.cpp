@@ -30,7 +30,9 @@
 // #383; their 3.6, 50 and 0.005 at 85f394 in that order), as Android's AERadioTrackManager.h reaches handlingMgr.h
 // through AEVehicleAudioEntity.h before the file includes Camera.h
 #include "../Vehicles/handlingMgr.h"
+
 #include "../Core/Camera.h"
+
 #include "../Control/replay.h"
 #ifdef PLATFORM_3DS
 #include "audio_stats_3ds.h"

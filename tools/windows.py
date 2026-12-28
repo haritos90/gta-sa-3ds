@@ -13,8 +13,8 @@ OpenAL32.dll and FFmpeg's, from build/windows-libs/ (windows_libs.py, which this
   Studio with vswhere and takes vcvarsall.bat's environment for --arch. The SDK gives Direct3D 9, DirectInput,
   DirectSound and DirectShow's headers and libraries; D3DX's come from build/windows-libs/.
 - **Compiling**: each unit as MSBuild would (its project's PreprocessorDefinitions, AdditionalIncludeDirectories,
-  ForcedIncludeFiles, AdditionalOptions' /J, CompileAs), at /O2 with /MT (the static C runtime, the project's
-  MultiThreaded), /Z7 debug information and /EHsc.
+  ForcedIncludeFiles, AdditionalOptions' /J, CompileAs, LanguageStandard's /std:c++17 and ConformanceMode's
+  /permissive), at /O2 with /MT (the static C runtime, the project's MultiThreaded), /Z7 debug information and /EHsc.
 - **Linking**: the project's AdditionalDependencies, AdditionalLibraryDirectories and DelayLoadDLLs, MSBuild's default
   libraries, the game's resources (src/Game/win/gta_sa.rc, by rc), /DEBUG for the PDB and /MAP for the symbols file.
 - **The renderers**: PC's D3D9 driver and RWMBR's (OpenGL, Vulkan), picked in the start-up dialog, are the projects'
@@ -194,6 +194,11 @@ def unit_options(toolchain, unit, extra_includes):
     options.forced = [path_of(path) for path in project.split_list(settings.get("ForcedIncludeFiles", ""))]
     if settings.get("WarningLevel") == "TurnOffAllWarnings":
         options.warnings = False
+    # the project's LanguageStandard (stdcpp17: /std:c++17) and ConformanceMode (false: /permissive), as MSBuild's
+    if cpp and settings.get("LanguageStandard", "").startswith("stdcpp"):
+        options.extra.append("/std:c++" + settings["LanguageStandard"][len("stdcpp"):])
+    if cpp and settings.get("ConformanceMode") == "false":
+        options.extra.append("/permissive")
     for option in settings.get("AdditionalOptions", "").split():
         if option == "/J":
             options.unsigned_char = True

@@ -34,8 +34,10 @@
 // CPedGroupIntelligence::SetGroupSequenceTaskID (4700a0), then TaskCar.h's (4700b0)
 #include "../Peds/Ped.h"
 #include "../Peds/PedIntelligence.h"
+
 #include "../Event/Events.h"
 #include "../Peds/PedGroup.h"
+
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "../Task/TaskSeekEntity.h"
 #include "../Core/ropes.h"
@@ -48,6 +50,7 @@
 // stuntjump.h after Streaming.h: the original's copies have CBoundBox's constructor (470100) after
 // CStreaming::SetMissionDoesntRequireScript (4700e0) and ahead of TaskPlayer.h's CTaskSimpleSwim::SetTargetPos (470130)
 #include "stuntjump.h"
+
 #include "../Renderer/Shadows.h"
 #include "../Renderer/birds.h"
 #include "../Renderer/specialfx.h"

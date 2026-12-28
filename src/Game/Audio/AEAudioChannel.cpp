@@ -9,6 +9,7 @@
 // were unk_85ef9c (EAXPROPERTYID_EAX40_Source), unk_85efdc (EAXPROPERTYID_EAX40_FXSlot0) and EAX_GUIDS
 // (EAXPROPERTYID_EAX40_Context))
 #include <initguid.h>
+
 #include "eax.h"
 
 // from this binary: Android's channel is written for OpenAL, and this one for DirectSound, so little of it could be kept

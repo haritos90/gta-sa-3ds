@@ -6,6 +6,7 @@
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (855c60-855d00, #383)
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
+
 #include "../Core/World.h"
 #include "../Core/player.h"
 #include "../Control/gamelogic.h"

@@ -1,6 +1,7 @@
 #include <windows.h>
 // SHGetFolderPathA, for the user folder when the registry's documents folder can't be used (InitUserDirectories)
 #include <shlobj.h>
+
 #include <ddraw.h>
 #include <dsound.h>
 #include <evcode.h>
@@ -26,6 +27,7 @@
 #include "../Core/Pad.h"
 // libGTASA's line table for osw.cpp names Ped.h
 #include "../Peds/Ped.h"
+
 #include "../FrontEnd/Frontend.h"
 #include "../FrontEnd/loadingscreen.h"
 #include "../RwStuff/MemoryMgr.h"
@@ -60,6 +62,7 @@
 // defined first, so control.h's come last), and uuids.h leaves out its DirectDraw GUIDs as ddraw.h came in first.
 // strmiids.lib has the same GUIDs, which LINK would pull and put among the libraries' data
 #include <initguid.h>
+
 #include <control.h>
 #include <uuids.h>
 

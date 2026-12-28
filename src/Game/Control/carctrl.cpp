@@ -35,6 +35,7 @@
 // Timer.h right after it, for the same reason: CTimer::GetTimeStepInSeconds's copy (420b00) sits between CGeneral's and
 // Placeable.h's
 #include "../Core/Timer.h"
+
 #include "../Core/Camera.h"
 #include "../Core/zones.h"
 #include "../Core/Fire.h"
@@ -48,8 +49,11 @@
 // 420e30), then Events.h's run (420e60-420fd0). Events.h brings Vehicle.h in, so TaskTimer.h alone lands ahead of
 // CVehicle's copies
 #include "../Vehicles/Vehicle.h"
+
 #include "../Task/TaskTimer.h"
+
 #include "../Event/Events.h"
+
 #include "../Core/World.h"
 #ifdef PLATFORM_3DS
 #include "stream_counters_3ds.h"
@@ -67,6 +71,7 @@
 // copies (4210d0, 4210f0) between those two runs, and GetSpeedX's constant (1 / 16383.5f, 858eac) after
 // CEventAcquaintancePedHate's vtable (858e68) in .rdata. Nothing else carctrl.cpp includes brings record.h in
 #include "record.h"
+
 #include "../ModelInfo/VehicleModelInfo.h"
 // CutsceneMgr.h after VehicleModelInfo.h: the original's layout places it there, as its carctrl.obj has
 // CCutsceneMgr::IsCutsceneRunning's copy (421140) after CVehicleModelInfo's (421110, 421120) and ahead of TaskCar.h's
@@ -84,6 +89,7 @@
 // AtomicModelInfo.h after TaskCar.h: the original's copies of CAtomicModelInfo's tree tests (421280-4212c0) come after
 // TaskCar.h's CTaskComplexLeaveAnyCar ones (421150-421270)
 #include "../ModelInfo/AtomicModelInfo.h"
+
 #include "../Vehicles/Automobile.h"
 #include "../Vehicles/Bike.h"
 #include "../Vehicles/Bmx.h"

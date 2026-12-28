@@ -9,6 +9,7 @@
 // after AEScriptAudioEntity.h: the original's AudioEngine.obj has ~CAECollisionAudioEntity (506c30) after
 // ~CAEFrontendAudioEntity, ~CAEExplosionAudioEntity, ~CAEScriptAudioEntity and tMissionSlotSettings (506b20-506c20)
 #include "AECollisionAudioEntity.h"
+
 #include "AEVehicleAudioEntity.h"
 #include "IOPAudioRPC.h"
 #include "../Core/dma.h"

@@ -1,7 +1,7 @@
 #include "AnimBlendClumpData.h"
 #include "../RwStuff/MemoryMgr.h"
 
-CAnimBlendClumpData::CAnimBlendClumpData()
+CAnimBlendClumpData::CAnimBlendClumpData() throw()
 {
     m_numFrames = 0;
     m_pExtractedVelocity = NULL;

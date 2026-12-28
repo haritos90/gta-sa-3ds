@@ -9,7 +9,8 @@
 // The Linux port builds libjpeg 6b from thirdparty/ and compiles jpeg.cpp against its real header (port/linux's
 // CMakeLists.txt): the layout below is i386's, so on a 64-bit target the sizes passed to jpeg_CreateCompress and
 // jpeg_CreateDecompress, and the error manager jpeg_std_error fills, would be too small
-#include <stdio.h>
+#include <stdio.h>  // FILE, which libjpeg's jpeglib.h uses without including it
+
 #if defined(PLATFORM_3DS) && defined(__cplusplus)
 extern "C" {
 #include <jpeglib.h>

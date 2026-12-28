@@ -10,7 +10,9 @@
 // (5b9e30-5b9eb0), then CPopulation's setters (5b9f30-5b9fd0), and only then Camera.h's
 // CCam::SetPlayerVelocityFor1stPerson (5b9ff0) and PedIntelligence.h's CDecision copies (5ba000/5ba020)
 #include "../Vehicles/VehicleAnimGroupData.h"
+
 #include "../Peds/population.h"
+
 #include "Game.h"
 #include "Camera.h"
 #include "General.h"

@@ -11,6 +11,7 @@
 // original's carai.obj has EntitiesGoHeadOn, the GetCarToGoToCoors* and GetCarToParkAtCoors after
 // MellowOutChaseSpeedBoat (#3751, aeh)
 #include "../Objects/Object.h"
+
 #include "../Core/player.h"
 #include "../Peds/PedType.h"
 #include "../Task/TaskTypes.h"
@@ -18,9 +19,12 @@
 // Vehicle.h ahead of Ped.h, and Wanted.h between Ped.h and PlayerPed.h, as the original's carai.obj has their copies:
 // CVehicle's (41bdc0-41be10), then CPed's (41be20-41be40), CWanted::PoliceBackOff (41be50), and GetWantedLevel (41be60)
 #include "../Vehicles/Vehicle.h"
+
 #include "../Peds/Ped.h"
+
 #include "../Core/Wanted.h"
 #include "../Peds/PlayerPed.h"
+
 #include "../Task/Task.h"
 #include "../ModelInfo/PedModelInfo.h"
 #include "../Weapons/WeaponInfo.h"

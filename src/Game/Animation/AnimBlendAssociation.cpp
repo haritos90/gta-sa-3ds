@@ -8,8 +8,10 @@
 // then come after the precompiled CAnimBlendSequence and CAnimBlendHierarchy accessors (4ce880-4ce900), and
 // List.h's and AnimBlendNode.h's ahead of them, as the original's do under the one precompiled header (#4885)
 #include "../Peds/PedIntelligence.h"
+
 #include "../Control/replay.h"
 #include "AnimBlendAssociation.h"
+
 #include "AnimBlendClumpData.h"
 #include "AnimBlendHierarchy.h"
 #include "AnimBlendSequence.h"

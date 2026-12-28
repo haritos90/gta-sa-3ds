@@ -4,6 +4,7 @@
 // #383): their stores start at b745a4, before QuadTree.cpp's ms_pQuadTreeNodePool, and a file's plain globals come
 // before its block in .bss, so the block isn't QuadTree.cpp's
 #include "Camera.h"
+
 #include "../Vehicles/handlingMgr.h"
 
 void *CPtrNodeSingleLink::operator new(size_t nSize)

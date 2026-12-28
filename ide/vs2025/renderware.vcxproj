@@ -53,6 +53,7 @@
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <ConformanceMode>false</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
       <SDLCheck>false</SDLCheck>
       <!-- no /Zc:inline, as tools/windows.py: RenderWare's __inline functions that other units call (D3D9lights.c's
            _rwD3D9LightDirectionalEnable) keep their external definitions -->
@@ -70,6 +71,7 @@
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <ConformanceMode>false</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
       <SDLCheck>false</SDLCheck>
       <!-- no /Zc:inline, as tools/windows.py: RenderWare's __inline functions that other units call (D3D9lights.c's
            _rwD3D9LightDirectionalEnable) keep their external definitions -->

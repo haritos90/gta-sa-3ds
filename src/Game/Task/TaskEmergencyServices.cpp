@@ -4,10 +4,12 @@
 // ahead of TaskCar.h, and that order (PC's TaskGoTo.h includes TaskAnims.h) leaves SetTarget out of place, so the
 // exact place is the original's layout
 #include "TaskCar.h"
+
 #include "TaskAnims.h"
 #include "TaskAttack.h"
 #include "TaskBasic.h"
 #include "TaskGoTo.h"
+
 #include "../Animation/AnimManager.h"
 #include "../Audio/PC/GlobalSpeechContexts.h"
 #include "../Core/Fire.h"

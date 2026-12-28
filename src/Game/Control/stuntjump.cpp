@@ -5,6 +5,7 @@
 #include "../Audio/PC/GlobalSpeechContexts.h"
 // ahead of Vehicle.h's handlingMgr.h: the original's file works out MIN_HORIZONTAL_ACCEL first (84b2b0)
 #include "../Core/Camera.h"
+
 #include "../Core/Stats.h"
 #include "../Core/Timer.h"
 #include "../Core/World.h"

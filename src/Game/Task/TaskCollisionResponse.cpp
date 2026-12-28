@@ -14,7 +14,9 @@
 // WillKillPed (652ed0) ahead of TaskAnims.h's HitFromBehind and HitWall (652ee0-653030), and those two classes'
 // ??_G/destructors (655db0-655e00) come after TaskCollisionResponse.h's whole Clone run (6557a0-655d40)
 #include "TaskCollisionResponse.h"
+
 #include "TaskAnims.h"
+
 #include "TaskBasic.h"
 #include "TaskGoTo.h"
 #include "TaskJumpFall.h"

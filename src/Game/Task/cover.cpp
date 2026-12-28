@@ -14,6 +14,7 @@
 // ahead of ~CPointList() and CCoverPoint()). Ahead of ModelInfo.h it's the unit's first `??_H` user, so cl holds it past
 // CCover's functions (imp2's G3); after it, Camera.h's CCam() is (#3750)
 #include "TaskAllocator/formation.h"
+
 #include "../Objects/CutsceneObject.h"
 #include "../Objects/Object.h"
 #include "../Peds/Ped.h"

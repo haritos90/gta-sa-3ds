@@ -9,6 +9,7 @@
 // Android's includes too, though its file has them after AudioEngine.h (AEStreamingChannel.h after AESoundManager.h):
 // only both of them, ahead of AudioEngine.h, let the destructor come out in the original's place (#3750)
 #include "AEStreamingChannel.h"
+
 #include "../Core/Physical.h"
 // placed by the original's layout, not Android's list (its file gets AEScriptAudioEntity.h and AECollisionAudioEntity.h
 // only through AudioEngine.h, and has AEGlobalWeaponAudioEntity.h after it): ahead of AudioEngine.h, as the original's
@@ -16,9 +17,11 @@
 // ~CAECollisionAudioEntity, ~CAEWeaponAudioEntity and ~CAEGlobalWeaponAudioEntity, then AudioEngine.h's
 // ~CAEPedlessSpeechAudioEntity and ~CAudioEngine. The held constructors come in the same order (507450-5075b0)
 #include "AEScriptAudioEntity.h"
+
 #include "AECollisionAudioEntity.h"
 #include "AEGlobalWeaponAudioEntity.h"
 #include "AudioEngine.h"
+
 #include "PC/GameAudioEvents.h"
 #include "PC/SoundBankSlots.h"
 #include "PC/SoundBanks.h"

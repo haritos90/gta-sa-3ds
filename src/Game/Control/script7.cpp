@@ -8,6 +8,7 @@
 // Camera.h ahead of the headers that bring handlingMgr.h: the original's .rdata has MAX_HORIZ_MOUSE_ACCEL ahead of 3.6f
 // and 50.0f (859f84)
 #include "../Core/Camera.h"
+
 #include "pathfind.h"
 #include "pickups.h"
 #include "roadblocks.h"

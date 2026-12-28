@@ -1015,22 +1015,40 @@ __attribute__((flatten)) void *PortMemoryMalloc(size_t size, uint32_t need)
 }
 
 #ifdef __3DS__
+#if __cplusplus < 201103L
 void *operator new(size_t size) throw(std::bad_alloc)
+#else
+void *operator new(size_t size)
+#endif
 {
     return PortMemoryMalloc(size ? size : 1, PORT_MEMORY_NEW);
 }
 
+#if __cplusplus < 201103L
 void *operator new[](size_t size) throw(std::bad_alloc)
+#else
+void *operator new[](size_t size)
+#endif
 {
     return PortMemoryMalloc(size ? size : 1, PORT_MEMORY_NEW);
 }
 
-void *operator new(size_t size, const std::nothrow_t &) throw()
+void *operator new(size_t size, const std::nothrow_t &)
+#if __cplusplus < 201103L
+    throw()
+#else
+    noexcept
+#endif
 {
     return malloc(size ? size : 1);
 }
 
-void *operator new[](size_t size, const std::nothrow_t &) throw()
+void *operator new[](size_t size, const std::nothrow_t &)
+#if __cplusplus < 201103L
+    throw()
+#else
+    noexcept
+#endif
 {
     return malloc(size ? size : 1);
 }
