@@ -273,32 +273,104 @@ void FreeSourceAlpha()
 #endif
 
 const int UNICODE_BITMAP_COUNT = (int)(sizeof(kUnicodeBitmaps) / sizeof(kUnicodeBitmaps[0]));
+const int UNICODE_BOLD_CELL_W = 12;
 PortPixelFontUnicodeGlyph g_unicodeGlyphs[UNICODE_BITMAP_COUNT + 1];
+PortPixelFontUnicodeGlyph g_unicodeBoldGlyphs[UNICODE_BITMAP_COUNT + 1];
 int g_unicodeGlyphCount = 0;
 PortPixelFontUnicodeGlyph g_unicodeFallbackGlyph;
+PortPixelFontUnicodeGlyph g_unicodeBoldFallbackGlyph;
 bool g_unicodeLayoutReady = false;
 
-bool PackOneUnicodeGlyph(const UnicodeBitmapDef &def, uint8_t *outAtlas, int *shelfX, int *shelfY,
-                         PortPixelFontUnicodeGlyph *outGlyph)
+void BuildBoldUnicodeRows(const UnicodeBitmapDef &def, uint16_t outRows[UNICODE_CELL_H], uint8_t *outAdvance)
+{
+    bool splitCol[UNICODE_CELL_W];
+    memset(splitCol, 0, sizeof(splitCol));
+    int extraCols = 0;
+    // Double any 1px vertical gap between body stems so bold widening never closes counters.
+    for (int x = 1; x + 1 < UNICODE_CELL_W; x++) {
+        for (int y = 2; y <= 9 && y < UNICODE_CELL_H; y++) {
+            const uint8_t row = def.rows[y];
+            const bool leftOn = (row & (0x80u >> (x - 1))) != 0;
+            const bool midOff = (row & (0x80u >> x)) == 0;
+            const bool rightOn = (row & (0x80u >> (x + 1))) != 0;
+            if (leftOn && midOff && rightOn) {
+                if (extraCols < UNICODE_BOLD_CELL_W - UNICODE_CELL_W - 1) {
+                    splitCol[x] = true;
+                    extraCols++;
+                }
+                break;
+            }
+        }
+    }
+
+    int maxRight = -1;
+    for (int y = 0; y < UNICODE_CELL_H; y++) {
+        uint16_t stretched = 0;
+        if (y < 2) {
+            // Keep uppercase diacritics centered above stretched stems without splitting dots.
+            const int shift = extraCols / 2;
+            for (int x = 0; x < UNICODE_CELL_W; x++) {
+                if (def.rows[y] & (0x80u >> x)) {
+                    const int dst = x + shift;
+                    if (dst < UNICODE_BOLD_CELL_W)
+                        stretched |= (uint16_t)(0x8000u >> dst);
+                }
+            }
+        } else {
+            int dst = 0;
+            for (int x = 0; x < UNICODE_CELL_W && dst < UNICODE_BOLD_CELL_W; x++) {
+                if (def.rows[y] & (0x80u >> x))
+                    stretched |= (uint16_t)(0x8000u >> dst);
+                dst++;
+                if (splitCol[x] && dst < UNICODE_BOLD_CELL_W)
+                    dst++;
+            }
+        }
+
+        uint16_t bold = 0;
+        for (int x = 0; x < UNICODE_BOLD_CELL_W; x++) {
+            const bool cur = (stretched & (0x8000u >> x)) != 0;
+            const bool prev = x > 0 && ((stretched & (0x8000u >> (x - 1))) != 0);
+            const bool next = (x + 1 < UNICODE_BOLD_CELL_W) && ((stretched & (0x8000u >> (x + 1))) != 0);
+            // Widen strokes by one pixel on the right without bridging an existing 1px gap.
+            if (cur || (prev && !next && y >= 2)) {
+                bold |= (uint16_t)(0x8000u >> x);
+                if (x > maxRight)
+                    maxRight = x;
+            }
+        }
+        outRows[y] = bold;
+    }
+
+    int adv = (int)def.advance + extraCols + (def.advance > 0 && def.codepoint != 0x00A0u ? 1 : 0);
+    if (maxRight >= 0 && adv < maxRight + 2)
+        adv = maxRight + 2;
+    if (adv > UNICODE_BOLD_CELL_W + 1)
+        adv = UNICODE_BOLD_CELL_W + 1;
+    *outAdvance = (uint8_t)adv;
+}
+
+bool PackUnicodeRows16(uint32_t codepoint, uint8_t advance, const uint16_t rows[UNICODE_CELL_H], int cellW,
+                       uint8_t *outAtlas, int *shelfX, int *shelfY, PortPixelFontUnicodeGlyph *outGlyph)
 {
     memset(outGlyph, 0, sizeof(*outGlyph));
-    outGlyph->codepoint = def.codepoint;
-    outGlyph->advance = def.advance;
+    outGlyph->codepoint = codepoint;
+    outGlyph->advance = advance;
 
-    int minX = UNICODE_CELL_W;
+    int minX = cellW;
     int maxX = -1;
     int minY = UNICODE_CELL_H;
     int maxY = -1;
     for (int y = 0; y < UNICODE_CELL_H; y++) {
-        const uint8_t row = def.rows[y];
+        const uint16_t row = rows[y];
         if (!row)
             continue;
         if (y < minY)
             minY = y;
         if (y > maxY)
             maxY = y;
-        for (int x = 0; x < UNICODE_CELL_W; x++) {
-            if (row & (0x80u >> x)) {
+        for (int x = 0; x < cellW; x++) {
+            if (row & (0x8000u >> x)) {
                 if (x < minX)
                     minX = x;
                 if (x > maxX)
@@ -322,9 +394,9 @@ bool PackOneUnicodeGlyph(const UnicodeBitmapDef &def, uint8_t *outAtlas, int *sh
         for (int y = 0; y < gh; y++) {
             uint8_t *dstRow = outAtlas + (size_t)(*shelfY + y) * (size_t)PORT_PIXEL_FONT_UNICODE_ATLAS_WIDTH +
                               (size_t)(*shelfX);
-            const uint8_t bits = def.rows[minY + y];
+            const uint16_t bits = rows[minY + y];
             for (int x = 0; x < gw; x++)
-                dstRow[x] = (bits & (0x80u >> (minX + x))) ? 255u : 0u;
+                dstRow[x] = (bits & (0x8000u >> (minX + x))) ? 255u : 0u;
         }
     }
 
@@ -336,6 +408,24 @@ bool PackOneUnicodeGlyph(const UnicodeBitmapDef &def, uint8_t *outAtlas, int *sh
     outGlyph->offsetY = (int8_t)minY;
     *shelfX += gw + 1;
     return true;
+}
+
+bool PackOneUnicodeGlyph(const UnicodeBitmapDef &def, uint8_t *outAtlas, int *shelfX, int *shelfY,
+                         PortPixelFontUnicodeGlyph *outGlyph)
+{
+    uint16_t rows[UNICODE_CELL_H];
+    for (int y = 0; y < UNICODE_CELL_H; y++)
+        rows[y] = (uint16_t)((uint16_t)def.rows[y] << 8);
+    return PackUnicodeRows16(def.codepoint, def.advance, rows, UNICODE_CELL_W, outAtlas, shelfX, shelfY, outGlyph);
+}
+
+bool PackOneBoldUnicodeGlyph(const UnicodeBitmapDef &def, uint8_t *outAtlas, int *shelfX, int *shelfY,
+                             PortPixelFontUnicodeGlyph *outGlyph)
+{
+    uint16_t rows[UNICODE_CELL_H];
+    uint8_t adv = 0;
+    BuildBoldUnicodeRows(def, rows, &adv);
+    return PackUnicodeRows16(def.codepoint, adv, rows, UNICODE_BOLD_CELL_W, outAtlas, shelfX, shelfY, outGlyph);
 }
 
 void EnsureUnicodeLayoutReady()
@@ -350,10 +440,15 @@ void EnsureUnicodeLayoutReady()
             g_unicodeGlyphCount++;
     }
     PackOneUnicodeGlyph(kUnicodeFallbackGlyph, NULL, &shelfX, &shelfY, &g_unicodeFallbackGlyph);
+    shelfX = 1;
+    shelfY += UNICODE_CELL_H + 1;
+    for (int i = 0; i < g_unicodeGlyphCount; i++)
+        PackOneBoldUnicodeGlyph(kUnicodeBitmaps[i], NULL, &shelfX, &shelfY, &g_unicodeBoldGlyphs[i]);
+    PackOneBoldUnicodeGlyph(kUnicodeFallbackGlyph, NULL, &shelfX, &shelfY, &g_unicodeBoldFallbackGlyph);
     g_unicodeLayoutReady = true;
 }
 
-const PortPixelFontUnicodeGlyph *FindUnicodeGlyphExact(uint32_t codepoint)
+const PortPixelFontUnicodeGlyph *FindUnicodeGlyphExact(uint32_t codepoint, bool bold = false)
 {
     EnsureUnicodeLayoutReady();
     int lo = 0;
@@ -362,13 +457,18 @@ const PortPixelFontUnicodeGlyph *FindUnicodeGlyphExact(uint32_t codepoint)
         const int mid = lo + (hi - lo) / 2;
         const uint32_t cp = g_unicodeGlyphs[mid].codepoint;
         if (cp == codepoint)
-            return &g_unicodeGlyphs[mid];
+            return bold ? &g_unicodeBoldGlyphs[mid] : &g_unicodeGlyphs[mid];
         if (cp < codepoint)
             lo = mid + 1;
         else
             hi = mid - 1;
     }
     return NULL;
+}
+
+bool ShouldUseBoldUnicode(float scaleY, bool condensed)
+{
+    return !condensed && (scaleY * 12.25f >= 6.8f);
 }
 
 void ComputeUnicodeScales(float scaleX, float scaleY, bool condensed, float visualScaleX, float *outHScale,
@@ -385,9 +485,9 @@ void ComputeUnicodeScales(float scaleX, float scaleY, bool condensed, float visu
         float aspectRatio = 1.0f;
         if (scaleX > 0.0f && scaleY > 0.0f && visualScaleX > 0.0f) {
             const float aspect = (scaleX * visualScaleX) / scaleY;
-            aspectRatio = aspect / 0.72f;
-            if (aspectRatio < 0.55f)
-                aspectRatio = 0.55f;
+            aspectRatio = aspect / 0.62f;
+            if (aspectRatio < 0.72f)
+                aspectRatio = 0.72f;
             if (aspectRatio > 1.35f)
                 aspectRatio = 1.35f;
         }
@@ -2664,6 +2764,14 @@ bool PortPixelFontBakeUnicodeAtlas(uint8_t *outAtlas, size_t outAtlasBytes, Port
     }
     if (!PackOneUnicodeGlyph(kUnicodeFallbackGlyph, outAtlas, &shelfX, &shelfY, &g_unicodeFallbackGlyph))
         return false;
+    shelfX = 1;
+    shelfY += UNICODE_CELL_H + 1;
+    for (int i = 0; i < count; i++) {
+        if (!PackOneBoldUnicodeGlyph(kUnicodeBitmaps[i], outAtlas, &shelfX, &shelfY, &g_unicodeBoldGlyphs[i]))
+            return false;
+    }
+    if (!PackOneBoldUnicodeGlyph(kUnicodeFallbackGlyph, outAtlas, &shelfX, &shelfY, &g_unicodeBoldFallbackGlyph))
+        return false;
     g_unicodeGlyphCount = count;
     g_unicodeLayoutReady = true;
     if (outCount)
@@ -2695,14 +2803,16 @@ float PortPixelFontUnicodeAdvanceLogical(uint32_t codepoint, float scaleX, float
 {
     if (visualScaleX <= 0.0f)
         return 0.0f;
-    const PortPixelFontUnicodeGlyph *glyph = FindUnicodeGlyphExact(codepoint);
+    const bool bold = ShouldUseBoldUnicode(scaleY, condensed);
+    const PortPixelFontUnicodeGlyph *glyph = FindUnicodeGlyphExact(codepoint, bold);
     if (!glyph)
-        glyph = &g_unicodeFallbackGlyph;
+        glyph = bold ? &g_unicodeBoldFallbackGlyph : &g_unicodeFallbackGlyph;
 
     float hScale = 1.0f;
     float vScale = 1.0f;
     ComputeUnicodeScales(scaleX, scaleY, condensed, visualScaleX, &hScale, &vScale);
-    float advVisPx = (proportional ? (float)glyph->advance : 7.0f) * hScale;
+    const float monoAdv = bold ? 8.0f : 7.0f;
+    float advVisPx = (proportional ? (float)glyph->advance : monoAdv) * hScale;
     if (edgeAmount > 0 && codepoint != 0x00A0u)
         advVisPx += 1.0f;
     return advVisPx / visualScaleX;
@@ -2714,9 +2824,10 @@ bool PortPixelFontComputeUnicodeQuad(uint32_t codepoint, float x, float y, float
 {
     if (!outQuad || physScaleX <= 0.0f || visualScaleX <= 0.0f)
         return false;
-    const PortPixelFontUnicodeGlyph *glyph = FindUnicodeGlyphExact(codepoint);
+    const bool bold = ShouldUseBoldUnicode(scaleY, condensed);
+    const PortPixelFontUnicodeGlyph *glyph = FindUnicodeGlyphExact(codepoint, bold);
     if (!glyph)
-        glyph = &g_unicodeFallbackGlyph;
+        glyph = bold ? &g_unicodeBoldFallbackGlyph : &g_unicodeFallbackGlyph;
     if (glyph->width == 0 || glyph->height == 0)
         return false;
 
@@ -2726,7 +2837,8 @@ bool PortPixelFontComputeUnicodeQuad(uint32_t codepoint, float x, float y, float
 
     const float snappedX = PortFontSnapToPixelGrid(x, physScaleX, originX);
     const float snappedY = PortFontSnapToPixelGrid(y, 1.0f, 0.0f);
-    const float glyphOffX = proportional ? (float)glyph->offsetX : (7.0f - (float)glyph->width) * 0.5f;
+    const float monoAdv = bold ? 8.0f : 7.0f;
+    const float glyphOffX = proportional ? (float)glyph->offsetX : (monoAdv - (float)glyph->width) * 0.5f;
     const float glyphScaleX = hScale / visualScaleX;
     const float capTopY = floorf(snappedY + scaleY * 9.625f - ((float)UNICODE_CAP_HEIGHT * vScale) * 0.5f + 0.5f);
 

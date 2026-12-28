@@ -462,6 +462,21 @@ static void PrepareFontState3ds(FontStateCache3ds &cache, const CFontRenderState
 
 static int s_portFontEdgeWays = 8;
 
+static bool MapUtf8ToNativeGxtChar3ds(uint32_t cp, uint8 *outGxtChar)
+{
+    if (cp >= 0x80u && cp <= 0xFFu)
+    {
+        const UInt16 mapped = foreign_table[cp - 0x80u];
+        if (mapped >= 0x20u && mapped <= 0xFFu)
+        {
+            if (outGxtChar)
+                *outGxtChar = (uint8)mapped;
+            return true;
+        }
+    }
+    return false;
+}
+
 void CFont::PortSetEdgeWays(int ways)
 {
     s_portFontEdgeWays = (ways == 4) ? 4 : 8;
@@ -776,42 +791,55 @@ void CFont::RenderFontBuffer()
             continue;
 
 #ifdef PLATFORM_3DS
+        int charStep = 1;
+        bool hasNativeUtf8Char = false;
+        uint8 nativeUtf8GxtChar = 0;
         if (!PS2Symbol && (unsigned char)*pBufferPosn >= 0xC2u)
         {
             uint32_t utf8Cp = 0;
             const int utf8Len = PortPixelFontDecodeUtf8(pBufferPosn, &utf8Cp);
             if (utf8Len >= 2)
             {
-                if (RenderState.Slope != 0.0f)
-                    y = RenderState.Slope * (RenderState.SlopeRefX - x) + RenderState.SlopeRefY;
-                if (boundFont != BOUND_UNICODE)
+                if (MapUtf8ToNativeGxtChar3ds(utf8Cp, &nativeUtf8GxtChar))
                 {
-                    CSprite2d::RenderVertexBuffer();
-                    PortPixelFontUnicodeSetRenderState();
-                    boundFont = BOUND_UNICODE;
+                    hasNativeUtf8Char = true;
+                    charStep = utf8Len;
                 }
-                if (utf8Cp != 0x00A0u)
+                else
                 {
-                    PortPixelFontQuadCoords quad;
-                    if (PortPixelFontComputeUnicodeQuad(utf8Cp, x, y, RenderState.ScaleX, RenderState.ScaleY,
-                                                        RenderState.Proportional != 0, RenderState.CondensedPixel != 0,
-                                                        physScaleX, visualScaleX, snapOriginX, &quad))
+                    if (RenderState.Slope != 0.0f)
+                        y = RenderState.Slope * (RenderState.SlopeRefX - x) + RenderState.SlopeRefY;
+                    if (boundFont != BOUND_UNICODE)
                     {
-                        CRect rect(quad.x0, quad.y0, quad.x1, quad.y1);
-                        CSprite2d::AddToBuffer(rect, RenderState.Colour, quad.u0, quad.v0, quad.u1, quad.v0, quad.u0,
-                                               quad.v1, quad.u1, quad.v1);
+                        CSprite2d::RenderVertexBuffer();
+                        PortPixelFontUnicodeSetRenderState();
+                        boundFont = BOUND_UNICODE;
                     }
+                    if (utf8Cp != 0x00A0u)
+                    {
+                        PortPixelFontQuadCoords quad;
+                        if (PortPixelFontComputeUnicodeQuad(utf8Cp, x, y, RenderState.ScaleX, RenderState.ScaleY,
+                                                            RenderState.Proportional != 0,
+                                                            RenderState.CondensedPixel != 0, physScaleX, visualScaleX,
+                                                            snapOriginX, &quad))
+                        {
+                            CRect rect(quad.x0, quad.y0, quad.x1, quad.y1);
+                            CSprite2d::AddToBuffer(rect, RenderState.Colour, quad.u0, quad.v0, quad.u1, quad.v0,
+                                                   quad.u0, quad.v1, quad.u1, quad.v1);
+                        }
+                    }
+                    x += PortPixelFontUnicodeAdvanceLogical(utf8Cp, RenderState.ScaleX, RenderState.ScaleY,
+                                                            RenderState.Proportional != 0, RenderState.EdgeAmount,
+                                                            RenderState.CondensedPixel != 0, visualScaleX);
+                    pBufferPosn += utf8Len;
+                    continue;
                 }
-                x += PortPixelFontUnicodeAdvanceLogical(utf8Cp, RenderState.ScaleX, RenderState.ScaleY,
-                                                        RenderState.Proportional != 0, RenderState.EdgeAmount,
-                                                        RenderState.CondensedPixel != 0, visualScaleX);
-                pBufferPosn += utf8Len;
-                continue;
             }
         }
-#endif
-
+        ThisChar = hasNativeUtf8Char ? (uint8)(nativeUtf8GxtChar - ' ') : (uint8)(*pBufferPosn - ' ');
+#else
         ThisChar = *pBufferPosn - ' ';
+#endif
 
         if (RenderState.ExtraFont)
             ThisChar = FindSubFontCharacter(ThisChar, RenderState.ExtraFont);
@@ -894,7 +922,11 @@ void CFont::RenderFontBuffer()
         }
 
         if (*pBufferPosn != '\0' && !PS2Symbol)
+#ifdef PLATFORM_3DS
+            pBufferPosn += charStep;
+#else
             pBufferPosn++;
+#endif
 
         if (PS2Symbol)
         {
@@ -1440,23 +1472,34 @@ static float GetStringWidthWithTokens(const char *pInCharacters, bool8 bIncludeS
                 const int utf8Len = PortPixelFontDecodeUtf8(pCharacters, &utf8Cp);
                 if (utf8Len >= 2)
                 {
-                    float visualScaleX = 1.0f;
-                    FontSnapMetrics3ds(NULL, &visualScaleX, NULL);
-                    if (!bUsingWithScriptValues)
+                    uint8 nativeGxtChar = 0;
+                    if (MapUtf8ToNativeGxtChar3ds(utf8Cp, &nativeGxtChar))
                     {
-                        const CFontDetails &details = CFont::GetDetails();
-                        Width += PortPixelFontUnicodeAdvanceLogical(utf8Cp, details.ScaleX, details.ScaleY,
-                                                                    details.Proportional != 0, details.EdgeSpace,
-                                                                    details.CondensedPixel != 0, visualScaleX);
+                        if (!bUsingWithScriptValues)
+                            Width += CFont::GetCharacterSize(nativeGxtChar - ' ');
+                        else
+                            Width += CFont::GetCharacterSizeFromScript(nativeGxtChar - ' ');
                     }
                     else
                     {
-                        const intro_text_line &text =
-                            CTheScripts::IntroTextLines[CTheScripts::NumberOfIntroTextLinesThisFrame];
-                        Width += PortPixelFontUnicodeAdvanceLogical(utf8Cp, text.ScriptTextXScale,
-                                                                    text.ScriptTextYScale,
-                                                                    text.ScriptTextProportional != 0,
-                                                                    text.ScriptTextEdge, false, visualScaleX);
+                        float visualScaleX = 1.0f;
+                        FontSnapMetrics3ds(NULL, &visualScaleX, NULL);
+                        if (!bUsingWithScriptValues)
+                        {
+                            const CFontDetails &details = CFont::GetDetails();
+                            Width += PortPixelFontUnicodeAdvanceLogical(utf8Cp, details.ScaleX, details.ScaleY,
+                                                                        details.Proportional != 0, details.EdgeSpace,
+                                                                        details.CondensedPixel != 0, visualScaleX);
+                        }
+                        else
+                        {
+                            const intro_text_line &text =
+                                CTheScripts::IntroTextLines[CTheScripts::NumberOfIntroTextLinesThisFrame];
+                            Width += PortPixelFontUnicodeAdvanceLogical(utf8Cp, text.ScriptTextXScale,
+                                                                        text.ScriptTextYScale,
+                                                                        text.ScriptTextProportional != 0,
+                                                                        text.ScriptTextEdge, false, visualScaleX);
+                        }
                     }
                     pCharacters += utf8Len;
                     FoundWord = true;
@@ -1500,21 +1543,33 @@ float CFont::GetStringWidth(char *pInCharacters, bool8 bIncludeSpaces, bool8 bUs
             const int utf8Len = PortPixelFontDecodeUtf8(pCharacters + Count, &utf8Cp);
             if (utf8Len >= 2)
             {
-                float visualScaleX = 1.0f;
-                FontSnapMetrics3ds(NULL, &visualScaleX, NULL);
-                if (!bUsingWithScriptValues)
+                uint8 nativeGxtChar = 0;
+                if (MapUtf8ToNativeGxtChar3ds(utf8Cp, &nativeGxtChar))
                 {
-                    Width += PortPixelFontUnicodeAdvanceLogical(utf8Cp, Details.ScaleX, Details.ScaleY,
-                                                                Details.Proportional != 0, Details.EdgeSpace,
-                                                                Details.CondensedPixel != 0, visualScaleX);
+                    if (!bUsingWithScriptValues)
+                        Width += GetCharacterSize(nativeGxtChar - ' ');
+                    else
+                        Width += GetCharacterSizeFromScript(nativeGxtChar - ' ');
                 }
                 else
                 {
-                    const intro_text_line &text =
-                        CTheScripts::IntroTextLines[CTheScripts::NumberOfIntroTextLinesThisFrame];
-                    Width += PortPixelFontUnicodeAdvanceLogical(utf8Cp, text.ScriptTextXScale, text.ScriptTextYScale,
-                                                                text.ScriptTextProportional != 0, text.ScriptTextEdge,
-                                                                false, visualScaleX);
+                    float visualScaleX = 1.0f;
+                    FontSnapMetrics3ds(NULL, &visualScaleX, NULL);
+                    if (!bUsingWithScriptValues)
+                    {
+                        Width += PortPixelFontUnicodeAdvanceLogical(utf8Cp, Details.ScaleX, Details.ScaleY,
+                                                                    Details.Proportional != 0, Details.EdgeSpace,
+                                                                    Details.CondensedPixel != 0, visualScaleX);
+                    }
+                    else
+                    {
+                        const intro_text_line &text =
+                            CTheScripts::IntroTextLines[CTheScripts::NumberOfIntroTextLinesThisFrame];
+                        Width += PortPixelFontUnicodeAdvanceLogical(utf8Cp, text.ScriptTextXScale,
+                                                                    text.ScriptTextYScale,
+                                                                    text.ScriptTextProportional != 0,
+                                                                    text.ScriptTextEdge, false, visualScaleX);
+                    }
                 }
                 Count += utf8Len;
                 continue;

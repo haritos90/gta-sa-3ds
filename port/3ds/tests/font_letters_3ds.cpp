@@ -491,6 +491,25 @@ void CheckUnicodeUtf8Rendering()
         CHECK(quads[i].x1 > quads[i].x0);
         CHECK(quads[i].height > 0.0f);
     }
+
+    // Western European UTF-8 letters covered by foreign_table stay on native font slots.
+    char latin1Sample[] = "FRAN\xC3\x87" "AIS / \xC3\x84NDERN / GR\xC3\x81" "FICO / \xC3\x89" "CLAIRAGE / L\xC3\x8DMITES";
+    quads.clear();
+    unicodeBindCalls = 0;
+    CFont::SetScale(0.45f, 0.90f);
+    CFont::PrintString(10.0f, 80.0f, latin1Sample);
+    CFont::RenderFontBuffer();
+    CHECK(unicodeBindCalls == 0);
+    CHECK(quads.size() >= 35u);
+
+    // Body/menu scales select the bold Unicode atlas half; tiny scales stay on regular.
+    PortPixelFontQuadCoords qRegular;
+    PortPixelFontQuadCoords qBold;
+    CHECK(PortPixelFontComputeUnicodeQuad(0x041Fu, 10.0f, 20.0f, 0.25f, 0.48f, true, false, 1.0f, 1.0f, 0.0f,
+                                          &qRegular));
+    CHECK(PortPixelFontComputeUnicodeQuad(0x041Fu, 10.0f, 20.0f, 0.32f, 0.62f, true, false, 1.0f, 1.0f, 0.0f, &qBold));
+    CHECK(qBold.v0 > qRegular.v0);
+    CHECK((qBold.x1 - qBold.x0) > (qRegular.x1 - qRegular.x0));
 }
 
 }  // namespace

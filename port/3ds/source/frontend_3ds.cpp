@@ -743,7 +743,11 @@ int32 GetWorldShadows()
         else if (ReadRegistryNumber("StencilShadows", &value))
             gChosenWorldShadows = value != 0 ? (int8)PORT_WORLD_SHADOW_ATLAS : (int8)PORT_WORLD_SHADOW_OFF;
         else
-            gChosenWorldShadows = (int8)PORT_WORLD_SHADOW_OFF;
+        {
+            const PortModelDefaults modelDefaults = PortSettingsModelDefaults(PortFrontendConsoleModel());
+            gChosenWorldShadows =
+                (int8)PortSettingsGraphicsPresetRow(modelDefaults.graphicsPreset).worldShadows;
+        }
         PortVfxSetWorldShadowMode(gChosenWorldShadows);
     }
     return gChosenWorldShadows;
@@ -3045,6 +3049,37 @@ void PortFrontendDrawEntryStrings(CMenuManager *menu, const sMenuEntry &entry, c
                 float mainWidth = CFont::GetStringWidth(mainStr, true, false);
                 PortUiFitScaleUniform(availMainWidth, mainWidth, &sx, &sy);
                 CFont::SetScale(sx, sy);
+            }
+        }
+        else if (extraStr && entry.m_Unknown10[0] == MENU_ALIGN_LEFT)
+        {
+            const CFontDetails savedMainDetails = CFont::GetDetails();
+            const PortUiFrontendTier extraTier =
+                (entry.m_nAction == MENUOPT_CHANNEL) ? PORT_UI_TIER_MENU_COMPACT : PORT_UI_TIER_MENU_PRIMARY;
+            float exSx = 0.0f;
+            float exSy = 0.0f;
+            PortUiFrontendFontScale(extraTier, (float)RsGlobal.screenWidth, (float)RsGlobal.screenHeight, &exSx, &exSy);
+            CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
+            CFont::SetEdge(1);
+            CFont::SetScale(exSx, exSy);
+            float extraWidth = CFont::GetStringWidth(extraStr, true, false);
+            CFont::SetDetails(savedMainDetails);
+
+            const float rowSpan = RsGlobal.screenWidth - menu->StretchX((float)entry.m_nX + MENU_VALUE_RIGHT_MARGIN);
+            const float maxExtraReserve = rowSpan * 0.42f;
+            if (extraWidth > maxExtraReserve)
+                extraWidth = maxExtraReserve;
+            const float availMainWidth = rowSpan - extraWidth - menu->StretchX(18.0f);
+            if (availMainWidth > 0.0f)
+            {
+                float mainWidth = CFont::GetStringWidth(mainStr, true, false);
+                if (mainWidth > availMainWidth)
+                {
+                    float sx = savedMainDetails.ScaleX;
+                    float sy = savedMainDetails.ScaleY;
+                    PortUiFitScaleUniform(availMainWidth, mainWidth, &sx, &sy);
+                    CFont::SetScale(sx, sy);
+                }
             }
         }
         mainPrintedWidth = CFont::GetStringWidth(mainStr, true, false);

@@ -669,6 +669,8 @@ bool IsHitPressed(PortBottomHitId id, const PortBottomRect &r)
 void ConfigureFont(float scaleX, float scaleY, uint8 style, uint8 orientation, bool proportional, int8 edge,
                    const CRGBA &color)
 {
+    // Flush queued background rects before CFont calls so style-switch flushes cannot draw under them.
+    FlushBottomRects();
     CFont::SetBackground(false, false);
     CFont::SetProportional(proportional ? true : false);
     CFont::SetFontStyle(style);
@@ -2589,6 +2591,51 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
     return PORT_MENU_ITEM_NONE;
 }
 
+// Localized word replacing ampersands missing from the Gothic heading font.
+const char *LocalizedGothicAnd()
+{
+    switch (PortLocGetActiveLanguage()) {
+    case PORT_LOC_FR:
+        return "et";
+    case PORT_LOC_DE:
+        return "und";
+    case PORT_LOC_IT:
+    case PORT_LOC_PT_BR:
+        return "e";
+    case PORT_LOC_ES:
+        return "y";
+    case PORT_LOC_RU:
+        return "\xD0\xB8";
+    case PORT_LOC_UK:
+        return "\xD1\x96";
+    case PORT_LOC_PL:
+        return "i";
+    case PORT_LOC_TR:
+        return "ve";
+    default:
+        return "and";
+    }
+}
+
+uint32_t LowercaseHeaderCodepoint(uint32_t cp)
+{
+    if ((cp >= 0x00C0u && cp <= 0x00D6u) || (cp >= 0x00D8u && cp <= 0x00DEu))
+        return cp + 0x20u;
+    if (cp >= 0x0410u && cp <= 0x042Fu)
+        return cp + 0x20u;
+    if (cp == 0x0401u)
+        return 0x0451u;
+    if (cp == 0x0404u)
+        return 0x0454u;
+    if (cp == 0x0406u)
+        return 0x0456u;
+    if (cp == 0x0407u)
+        return 0x0457u;
+    if (cp == 0x0490u)
+        return 0x0491u;
+    return cp;
+}
+
 // Format Gothic headers in Title Case and expand ampersands missing from the font.
 void FormatGothicHeader(const char *src, char *dst, size_t dstSize)
 {
@@ -2606,8 +2653,14 @@ void FormatGothicHeader(const char *src, char *dst, size_t dstSize)
             uint32_t cp = 0;
             const int step = PortPixelFontDecodeUtf8(src + i, &cp);
             if (step > 1 && out + (size_t)step < dstSize) {
-                for (int k = 0; k < step; k++)
-                    dst[out++] = src[i + (size_t)k];
+                uint32_t emitCp = startOfWord ? cp : LowercaseHeaderCodepoint(cp);
+                if (emitCp >= 0x80u && emitCp <= 0x07FFu && out + 2 < dstSize) {
+                    dst[out++] = (char)(0xC0u | (emitCp >> 6));
+                    dst[out++] = (char)(0x80u | (emitCp & 0x3Fu));
+                } else {
+                    for (int k = 0; k < step; k++)
+                        dst[out++] = src[i + (size_t)k];
+                }
                 i += (size_t)(step - 1);
                 startOfWord = false;
                 continue;
@@ -2617,9 +2670,9 @@ void FormatGothicHeader(const char *src, char *dst, size_t dstSize)
             continue;
         }
         if (ch == '&') {
-            static const char kAnd[] = "and";
-            for (size_t k = 0; k < 3 && out + 1 < dstSize; k++)
-                dst[out++] = kAnd[k];
+            const char *word = LocalizedGothicAnd();
+            for (size_t k = 0; word[k] != '\0' && out + 1 < dstSize; k++)
+                dst[out++] = word[k];
             startOfWord = false;
             continue;
         }
