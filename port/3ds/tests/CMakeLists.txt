@@ -1366,7 +1366,7 @@ add_test(NAME audio_cursor_3ds COMMAND audio_cursor_3ds_test)
 # Verify Vorbis float-to-int rounding and aligned word-XOR audio stream decryption
 add_executable(vorbis_ftoi_3ds_test vorbis_ftoi_3ds.cpp ../../../src/Game/Audio/AEStreamTransformer.cpp)
 target_compile_features(vorbis_ftoi_3ds_test PRIVATE cxx_std_17)
-target_include_directories(vorbis_ftoi_3ds_test PRIVATE ../../../src/Game
+target_include_directories(vorbis_ftoi_3ds_test PRIVATE ../include ../../../src/Game
                            ../../../thirdparty/libogg-1.3.6/include ../../../thirdparty/libvorbis-1.3.7/include
                            ../../../thirdparty/libvorbis-1.3.7/lib)
 if(NOT APPLE)
