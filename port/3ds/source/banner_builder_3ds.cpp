@@ -199,6 +199,8 @@ PortBannerTextureFormat MapTextureFormat(PortBannerAssetTexFormat hint)
         return PORT_BANNER_TEX_RGBA4;
     case PORT_BANNER_ASSET_TEX_RGB8:
         return PORT_BANNER_TEX_RGB8;
+    case PORT_BANNER_ASSET_TEX_ETC1:
+        return PORT_BANNER_TEX_ETC1;
     default:
         return PORT_BANNER_TEX_RGB565;
     }

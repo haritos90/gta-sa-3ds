@@ -30,6 +30,7 @@ enum PortBannerTextureFormat : uint32_t {
     PORT_BANNER_TEX_RGB565 = 1,
     PORT_BANNER_TEX_RGBA5551 = 2,
     PORT_BANNER_TEX_RGB8 = 3,
+    PORT_BANNER_TEX_ETC1 = 4,
 };
 
 // Packed 24-byte interleaved vertex matching the three CGFX attribute streams.

@@ -1,5 +1,7 @@
 #include "banner_cgfx_3ds.h"
 
+#include "rg_etc1.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -11,9 +13,12 @@ constexpr uint32_t kPicaTexRgb8 = 1u;
 constexpr uint32_t kPicaTexRgba5551 = 2u;
 constexpr uint32_t kPicaTexRgb565 = 3u;
 constexpr uint32_t kPicaTexRgba4 = 4u;
+constexpr uint32_t kPicaTexEtc1 = 12u;
 
 constexpr uint32_t kGlFormatRgba = 0x6752u;
 constexpr uint32_t kGlFormatRgb = 0x6754u;
+constexpr uint32_t kGlFormatEtc1 = 0x675Au;
+constexpr uint32_t kGlTypeNone = 0x0000u;
 constexpr uint32_t kGlTypeUnsignedByte = 0x1401u;
 constexpr uint32_t kGlTypeUnsignedShort = 0x1403u;
 constexpr uint32_t kGlTypeFloat = 0x1406u;
@@ -206,19 +211,76 @@ bool GetTextureFormatInfo(PortBannerTextureFormat fmt, TextureFormatInfo &out)
     case PORT_BANNER_TEX_RGB8:
         out = {kPicaTexRgb8, kGlFormatRgb, kGlTypeUnsignedByte, 24u, 3u};
         return true;
+    case PORT_BANNER_TEX_ETC1:
+        out = {kPicaTexEtc1, kGlFormatEtc1, kGlTypeNone, 4u, 0u};
+        return true;
     default:
         return false;
     }
 }
 
+uint32_t ComputeTextureDataBytes(uint16_t width, uint16_t height, PortBannerTextureFormat fmt)
+{
+    if (fmt == PORT_BANNER_TEX_ETC1) {
+        return (static_cast<uint32_t>(width) * height) / 2u;
+    }
+    TextureFormatInfo info = {};
+    if (!GetTextureFormatInfo(fmt, info)) {
+        return 0u;
+    }
+    return static_cast<uint32_t>(width) * height * info.bppBytes;
+}
+
 void SwizzlePica200(uint16_t width, uint16_t height, const uint8_t *rgba, PortBannerTextureFormat fmt,
                     std::vector<uint8_t> &out)
 {
+    const uint32_t tilesX = width / 8u;
+    const uint32_t tilesY = height / 8u;
+    if (fmt == PORT_BANNER_TEX_ETC1) {
+        static bool sEtc1Initialized = false;
+        if (!sEtc1Initialized) {
+            rg_etc1::pack_etc1_block_init();
+            sEtc1Initialized = true;
+        }
+        rg_etc1::etc1_pack_params params;
+        params.clear();
+        params.m_quality = rg_etc1::cMediumQuality;
+        params.m_dithering = false;
+        out.resize(static_cast<size_t>(width) * height / 2u);
+        uint8_t *dst = out.data();
+        for (uint32_t ty = 0; ty < tilesY; ++ty) {
+            for (uint32_t tx = 0; tx < tilesX; ++tx) {
+                for (uint32_t block = 0; block < 4u; ++block) {
+                    const uint32_t bx = tx * 8u + (block & 1u) * 4u;
+                    const uint32_t by = ty * 8u + (block >> 1u) * 4u;
+                    uint8_t blockRgba[4 * 4 * 4];
+                    for (uint32_t y = 0; y < 4u; ++y) {
+                        const uint8_t *srcRow = rgba + static_cast<size_t>(by + y) * width * 4u + bx * 4u;
+                        for (uint32_t x = 0; x < 4u; ++x) {
+                            uint8_t *p = blockRgba + (y * 4u + x) * 4u;
+                            p[0] = srcRow[x * 4u + 0u];
+                            p[1] = srcRow[x * 4u + 1u];
+                            p[2] = srcRow[x * 4u + 2u];
+                            p[3] = 255u;
+                        }
+                    }
+                    unsigned int pixels[16];
+                    std::memcpy(pixels, blockRgba, sizeof(pixels));
+                    uint8_t packed[8];
+                    rg_etc1::pack_etc1_block(packed, pixels, params);
+                    for (int i = 0; i < 8; ++i) {
+                        dst[i] = packed[7 - i];
+                    }
+                    dst += 8;
+                }
+            }
+        }
+        return;
+    }
+
     TextureFormatInfo info = {};
     GetTextureFormatInfo(fmt, info);
     const uint32_t bpp = info.bppBytes;
-    const uint32_t tilesX = width / 8u;
-    const uint32_t tilesY = height / 8u;
     out.resize(static_cast<size_t>(width) * height * bpp);
 
     for (uint32_t ty = 0; ty < tilesY; ++ty) {
@@ -264,6 +326,8 @@ void SwizzlePica200(uint16_t width, uint16_t height, const uint8_t *rgba, PortBa
                         PatchU16(out.data() + dst, packed);
                         break;
                     }
+                    case PORT_BANNER_TEX_ETC1:
+                        break;
                     }
                 }
             }
@@ -499,7 +563,7 @@ void EmitIdentity3x4(CgfxWriter &w)
 }
 
 void EmitMtob(CgfxWriter &w, uint32_t label, uint32_t matIndex, const char *matName, const char *texName,
-              const PortBannerMaterial &mat)
+              const PortBannerMaterial &mat, bool texIsEtc1)
 {
     w.Mark(label);
     w.EmitU32(0x08000000u);
@@ -608,8 +672,9 @@ void EmitMtob(CgfxWriter &w, uint32_t label, uint32_t matIndex, const char *matN
 
     // Unique deterministic CRC32 state hashes keyed by material index, names, and state flags.
     char stateTag[96];
-    std::snprintf(stateTag, sizeof(stateTag), "%u:%s:%s:%c%c%c", static_cast<unsigned int>(matIndex), matName, texName,
-                  mat.translucent ? 't' : 'o', mat.doubleSided ? 'd' : 'b', mat.clampUv ? 'c' : 'r');
+    std::snprintf(stateTag, sizeof(stateTag), "%u:%s:%s:%c%c%c%c", static_cast<unsigned int>(matIndex), matName,
+                  texName, mat.translucent ? 't' : 'o', mat.doubleSided ? 'd' : 'b', mat.clampUv ? 'c' : 'r',
+                  texIsEtc1 ? 'e' : 'n');
     w.EmitU32(Crc32Tagged(stateTag, ":shading"));
     w.EmitU32(Crc32Tagged(stateTag, ":shparam"));
     w.EmitU32(Crc32Tagged(stateTag, ":texcoord"));
@@ -625,13 +690,13 @@ void EmitMtob(CgfxWriter &w, uint32_t label, uint32_t matIndex, const char *matN
     w.EmitU32(Crc32Tagged(stateTag, ":fragop"));
     w.EmitU32(0u);
 
-    // TexInfo (+0x2D8) with PICA200 linear filter and ClampToEdge (0x0006) or Repeat (0x2206).
+    // TexInfo (+0x2D8): PICA200 linear filter, ClampToEdge/Repeat, and ETC1 flag when compressed.
     w.Mark(texInfoLbl);
     w.EmitU32(0x80000000u);
     w.EmitU32(0u);
     w.EmitRel(refTxobLbl);
     w.EmitRel(samplerLbl);
-    const uint32_t texParam = mat.clampUv ? 0x00000006u : 0x00002206u;
+    const uint32_t texParam = (mat.clampUv ? 0x00000006u : 0x00002206u) | (texIsEtc1 ? 0x00000020u : 0u);
     const uint32_t texCmds[15] = {
         0x00000000u, 0x0001008Eu, 0xFF000000u, 0x809F0081u, 0x00000000u,
         texParam,    0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u,
@@ -1276,7 +1341,7 @@ bool PortBannerBuildCgfx(const PortBannerScene &scene, std::vector<uint8_t> &out
         if (!IsPowerOfTwoDim(tex.width) || !IsPowerOfTwoDim(tex.height)) {
             return SetResult(outError, PORT_BANNER_CGFX_ERR_BAD_TEXTURE_DIM);
         }
-        estimatedImagBytes += static_cast<uint64_t>(tex.width) * tex.height * info.bppBytes;
+        estimatedImagBytes += ComputeTextureDataBytes(tex.width, tex.height, tex.format);
         const size_t len = BoundedStrLen(tex.name, PORT_BANNER_NAME_CAPACITY);
         if (len == 0u) {
             return SetResult(outError, PORT_BANNER_CGFX_ERR_INVALID_ARG);
@@ -1470,7 +1535,8 @@ bool PortBannerBuildCgfx(const PortBannerScene &scene, std::vector<uint8_t> &out
     }
     for (uint32_t i = 0; i < scene.materialCount; ++i) {
         const PortBannerMaterial &mat = scene.materials[i];
-        EmitMtob(w, mtobLabels[i], i, matNamePtrs[i], texNamePtrs[mat.textureIndex], mat);
+        const bool isEtc1 = scene.textures[mat.textureIndex].format == PORT_BANNER_TEX_ETC1;
+        EmitMtob(w, mtobLabels[i], i, matNamePtrs[i], texNamePtrs[mat.textureIndex], mat, isEtc1);
     }
     for (uint32_t i = 0; i < scene.meshCount; ++i) {
         EmitShape(w, shapeLabels[i], meshNames[i].text, scene.meshes[i], meshBounds[i].center, meshBounds[i].size);

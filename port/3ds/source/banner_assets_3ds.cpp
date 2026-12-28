@@ -2842,55 +2842,56 @@ static void GetPedPoseTable(PedPoseKind pose,
                             const BoneEulerPose **outTable,
                             size_t *outCount,
                             float *outPelvisDropZ) {
+  // Left clavicle Z-axis mirrors the right side, so positive rz brings left arm forward.
   static const BoneEulerPose kDriveby[] = {
-      {kBoneSpine, -18.0f, 6.0f, 10.0f},
-      {kBoneSpine1, -14.0f, 4.0f, 8.0f},
-      {kBoneHead, 16.0f, 0.0f, -6.0f},
-      {kBoneRClavicle, 0.0f, 0.0f, -8.0f},
-      {kBoneRUpperArm, 24.0f, 16.0f, -82.0f},
-      {kBoneRForeArm, 0.0f, 0.0f, -16.0f},
-      {kBoneLUpperArm, -10.0f, -14.0f, -38.0f},
-      {kBoneLForeArm, 0.0f, 0.0f, -42.0f},
+      {kBoneSpine, -10.0f, 4.0f, 8.0f},
+      {kBoneSpine1, -8.0f, 4.0f, 6.0f},
+      {kBoneHead, 10.0f, 0.0f, -6.0f},
+      {kBoneRClavicle, 0.0f, 0.0f, -6.0f},
+      {kBoneRUpperArm, 22.0f, 10.0f, -82.0f},
+      {kBoneRForeArm, 0.0f, 0.0f, -14.0f},
+      {kBoneLUpperArm, -60.0f, 30.0f, -20.0f},
+      {kBoneLForeArm, -20.0f, 30.0f, -20.0f},
       {kBoneLThigh, 0.0f, -8.0f, 14.0f},
-      {kBoneLCalf, 0.0f, 0.0f, -18.0f},
+      {kBoneLCalf, 0.0f, 0.0f, -16.0f},
       {kBoneRThigh, 0.0f, 8.0f, -10.0f},
       {kBoneRCalf, 0.0f, 0.0f, -12.0f}};
 
   static const BoneEulerPose kRifle[] = {
-      {kBoneSpine, 14.0f, 0.0f, 8.0f},
-      {kBoneSpine1, 10.0f, 0.0f, 6.0f},
-      {kBoneHead, -16.0f, 0.0f, 4.0f},
-      {kBoneRUpperArm, 26.0f, -10.0f, -78.0f},
-      {kBoneRForeArm, 0.0f, 0.0f, -26.0f},
-      {kBoneLUpperArm, -18.0f, -32.0f, -76.0f},
-      {kBoneLForeArm, 0.0f, 0.0f, -38.0f},
+      {kBoneSpine, 10.0f, 0.0f, 8.0f},
+      {kBoneSpine1, 8.0f, 0.0f, 6.0f},
+      {kBoneHead, -12.0f, 0.0f, 4.0f},
+      {kBoneRUpperArm, 20.0f, -10.0f, -80.0f},
+      {kBoneRForeArm, 0.0f, 0.0f, -20.0f},
+      {kBoneLUpperArm, -60.0f, 30.0f, -60.0f},
+      {kBoneLForeArm, -60.0f, 45.0f, -30.0f},
       {kBoneLThigh, 0.0f, -8.0f, 16.0f},
-      {kBoneLCalf, 0.0f, 0.0f, -20.0f},
+      {kBoneLCalf, 0.0f, 0.0f, -18.0f},
       {kBoneRThigh, 0.0f, 8.0f, -12.0f},
       {kBoneRCalf, 0.0f, 0.0f, -14.0f}};
 
   static const BoneEulerPose kCrouch[] = {
-      {kBoneSpine, -10.0f, 0.0f, 18.0f},
+      {kBoneSpine, -8.0f, 0.0f, 16.0f},
       {kBoneSpine1, -6.0f, 0.0f, 10.0f},
-      {kBoneHead, 12.0f, 0.0f, -16.0f},
-      {kBoneRUpperArm, 24.0f, 6.0f, -88.0f},
-      {kBoneRForeArm, 0.0f, 0.0f, -20.0f},
-      {kBoneLUpperArm, -16.0f, -24.0f, -66.0f},
-      {kBoneLForeArm, 0.0f, 0.0f, -44.0f},
-      {kBoneLThigh, 0.0f, -10.0f, 52.0f},
-      {kBoneLCalf, 0.0f, 0.0f, -68.0f},
-      {kBoneRThigh, 0.0f, 10.0f, 34.0f},
-      {kBoneRCalf, 0.0f, 0.0f, -54.0f}};
+      {kBoneHead, 10.0f, 0.0f, -14.0f},
+      {kBoneRUpperArm, 18.0f, 6.0f, -84.0f},
+      {kBoneRForeArm, 0.0f, 0.0f, -16.0f},
+      {kBoneLUpperArm, -60.0f, 30.0f, -55.0f},
+      {kBoneLForeArm, -55.0f, 40.0f, -28.0f},
+      {kBoneLThigh, 0.0f, -10.0f, 48.0f},
+      {kBoneLCalf, 0.0f, 0.0f, -62.0f},
+      {kBoneRThigh, 0.0f, 10.0f, 32.0f},
+      {kBoneRCalf, 0.0f, 0.0f, -48.0f}};
 
   static const BoneEulerPose kLspd[] = {
       {kBoneSpine, 4.0f, 0.0f, 6.0f},
       {kBoneHead, -4.0f, 0.0f, -2.0f},
-      {kBoneRUpperArm, 28.0f, -6.0f, -84.0f},
+      {kBoneRUpperArm, 22.0f, -8.0f, -82.0f},
       {kBoneRForeArm, 0.0f, 0.0f, -14.0f},
-      {kBoneLUpperArm, -20.0f, -28.0f, -80.0f},
-      {kBoneLForeArm, 0.0f, 0.0f, -22.0f},
+      {kBoneLUpperArm, -60.0f, 30.0f, -58.0f},
+      {kBoneLForeArm, -55.0f, 42.0f, -26.0f},
       {kBoneLThigh, 0.0f, -8.0f, 12.0f},
-      {kBoneLCalf, 0.0f, 0.0f, -16.0f},
+      {kBoneLCalf, 0.0f, 0.0f, -14.0f},
       {kBoneRThigh, 0.0f, 8.0f, -12.0f},
       {kBoneRCalf, 0.0f, 0.0f, -12.0f}};
 
@@ -3066,38 +3067,40 @@ static void BakeLitVertexColor(const Vec3 &n3ds,
                                uint8_t *outG,
                                uint8_t *outB,
                                uint8_t *outA) {
-  // Three-point Los Santos golden-hour lighting keeps both sides and dark outfits legible.
-  Vec3 keyDir = Vec3Normalize(Vec3Make(0.18f, 0.72f, 0.67f));
-  Vec3 warmFillDir = Vec3Normalize(Vec3Make(-0.68f, 0.34f, 0.65f));
-  Vec3 coolFillDir = Vec3Normalize(Vec3Make(0.68f, 0.30f, 0.67f));
+  // Three-point Los Santos golden-hour lighting with front fill keeps faces and paint crisp.
+  Vec3 keyDir = Vec3Normalize(Vec3Make(0.14f, 0.68f, 0.72f));
+  Vec3 warmFillDir = Vec3Normalize(Vec3Make(-0.62f, 0.28f, 0.73f));
+  Vec3 coolFillDir = Vec3Normalize(Vec3Make(0.62f, 0.28f, 0.73f));
   float hemi = 0.5f + 0.5f * ClampF(n3ds.y, -1.0f, 1.0f);
   float ndotk = ClampF(Vec3Dot(n3ds, keyDir), 0.0f, 1.0f);
   float wfill = ClampF(Vec3Dot(n3ds, warmFillDir), 0.0f, 1.0f);
   float cfill = ClampF(Vec3Dot(n3ds, coolFillDir), 0.0f, 1.0f);
 
-  float lr = (0.40f + 0.24f * hemi) + 0.54f * ndotk + 0.24f * wfill + 0.16f * cfill;
-  float lg = (0.37f + 0.23f * hemi) + 0.50f * ndotk + 0.20f * wfill + 0.16f * cfill;
-  float lb = (0.35f + 0.22f * hemi) + 0.43f * ndotk + 0.15f * wfill + 0.22f * cfill;
+  float lr = (0.44f + 0.22f * hemi) + 0.48f * ndotk + 0.22f * wfill + 0.18f * cfill;
+  float lg = (0.42f + 0.21f * hemi) + 0.45f * ndotk + 0.19f * wfill + 0.18f * cfill;
+  float lb = (0.40f + 0.20f * hemi) + 0.40f * ndotk + 0.15f * wfill + 0.22f * cfill;
 
   float br = static_cast<float>(baseR);
   float bg = static_cast<float>(baseG);
   float bb = static_cast<float>(baseB);
   float spec = 0.0f;
+  float minFloor = glossyPaint ? 0.36f : 0.48f;
+  float maxCeil = glossyPaint ? 1.16f : 1.24f;
   if (glossyPaint) {
-    // Lift very dark car paint slightly so body contours stay legible in 3D.
-    if (br < 36.0f && bg < 36.0f && bb < 40.0f) {
-      br = 38.0f;
-      bg = 40.0f;
-      bb = 46.0f;
+    // Lift pitch-black paint slightly and keep metallic highlights crisp without washing out hue.
+    if (br < 32.0f && bg < 32.0f && bb < 36.0f) {
+      br = 34.0f;
+      bg = 36.0f;
+      bb = 42.0f;
     }
-    Vec3 halfVec = Vec3Normalize(Vec3Make(0.16f, 0.54f, 0.83f));
+    Vec3 halfVec = Vec3Normalize(Vec3Make(0.14f, 0.52f, 0.84f));
     float ndoth = ClampF(Vec3Dot(n3ds, halfVec), 0.0f, 1.0f);
-    spec = powf(ndoth, 11.0f) * 64.0f;
+    spec = powf(ndoth, 18.0f) * 44.0f;
   }
 
-  *outR = FloatToU8(br * ClampF(lr, 0.38f, 1.24f) + spec);
-  *outG = FloatToU8(bg * ClampF(lg, 0.38f, 1.24f) + spec * 0.95f);
-  *outB = FloatToU8(bb * ClampF(lb, 0.38f, 1.24f) + spec * 0.86f);
+  *outR = FloatToU8(br * ClampF(lr, minFloor, maxCeil) + spec);
+  *outG = FloatToU8(bg * ClampF(lg, minFloor, maxCeil) + spec * 0.96f);
+  *outB = FloatToU8(bb * ClampF(lb, minFloor, maxCeil) + spec * 0.90f);
   *outA = baseA;
 }
 
@@ -3302,35 +3305,35 @@ class DioramaBuilder {
       PortBannerAssetTexture tex;
       bool usedPs2 = false;
       // Crop loadsc0 to the upper cover mosaic (omitting legal disclaimer text),
-      // and crop full-bleed loadsc artwork to a crisp 256x128 upper frame.
+      // and crop full-bleed loadsc artwork to clean widescreen framing at 512x256 ETC1.
       static const uint32_t kLoadsc0MosaicCrop[4] = {46u, 14u, 420u, 254u};
-      static const uint32_t kArtWideCrop[4] = {0u, 0u, 512u, 456u};
+      static const uint32_t kArtWideCrop[4] = {0u, 22u, 512u, 336u};
       const uint32_t *cropBox = (entry->lowerName == "loadsc0")
                                     ? kLoadsc0MosaicCrop
                                     : kArtWideCrop;
-      if (loadscsTxd_.DecodeEntry(*entry, 256u, 128u, true, cropBox, &tex.width,
+      if (loadscsTxd_.DecodeEntry(*entry, 512u, 256u, true, cropBox, &tex.width,
                                   &tex.height, &tex.rgba, &usedPs2)) {
         if (usedPs2) scene_->usedPs2Fallback = true;
-        // Force sharp 256x128 RGB565 backdrop card (64 KiB).
-        if (tex.width != 256u || tex.height != 128u) {
+        // Keep full 512x256 ETC1 (64 KiB) so loading artwork stays sharp on the 3DS LCD.
+        if (tex.width != 512u || tex.height != 256u) {
           std::vector<uint8_t> resized;
           AreaScaleRgba(tex.rgba.data(), tex.width, tex.height, 0, 0, tex.width,
-                        tex.height, 256u, 128u, &resized);
+                        tex.height, 512u, 256u, &resized);
           tex.rgba.swap(resized);
-          tex.width = 256u;
-          tex.height = 128u;
+          tex.width = 512u;
+          tex.height = 256u;
         }
         for (size_t i = 3; i < tex.rgba.size(); i += 4) tex.rgba[i] = 255u;
         tex.name = "backdrop_" + entry->lowerName;
-        tex.formatHint = PORT_BANNER_ASSET_TEX_RGB565;
+        tex.formatHint = PORT_BANNER_ASSET_TEX_ETC1;
         texIdx = static_cast<int32_t>(scene_->textures.size());
         scene_->textures.push_back(tex);
       }
     }
 
-    const float hw = 11.6f;
-    const float hh = 5.10f;
-    const float cy = 0.85f;
+    const float hw = 11.4f;
+    const float hh = 5.45f;
+    const float cy = 1.45f;
     const float zFront = -3.75f;
     const float zBack = -4.02f;
 
@@ -3400,7 +3403,7 @@ class DioramaBuilder {
 
     // Subdivided asphalt top surface lets gunfire and headlights cast smooth glow pools.
     const float xMin = -11.6f, xMax = 11.6f;
-    const float zMin = -3.60f, zMax = 3.95f;
+    const float zMin = -3.65f, zMax = 4.35f;
     const float yTop = -3.85f, yBot = -4.28f;
     const int nx = 18;
     const int nz = 6;
@@ -3438,7 +3441,7 @@ class DioramaBuilder {
 
     // Solid road skirt, curb, and Los Santos dashed center line.
     EmitBox(meshIdx, xMin, xMax, yBot, yTop - 0.01f, zMin, zMax, 38, 38, 44);
-    EmitBox(meshIdx, xMin, xMax, yTop, yTop + 0.03f, 3.55f, zMax, 96, 94, 90);
+    EmitBox(meshIdx, xMin, xMax, yTop, yTop + 0.03f, 3.95f, zMax, 96, 94, 90);
     for (int i = -2; i <= 2; ++i) {
       float x0 = static_cast<float>(i) * 4.2f - 1.1f;
       EmitBox(meshIdx, x0, x0 + 2.2f, yTop, yTop + 0.02f, -0.18f, 0.18f,
@@ -3585,13 +3588,23 @@ class DioramaBuilder {
         EmitGeometry(clump.geometries[instances[ii].geomIdx], grounded,
                      placement, &modelTxd, base, true, primaryRgb, secondaryRgb);
       }
-      // Cast subtle warm headlight glow onto the asphalt ahead of each car.
+      // Cast warm headlight glows onto the front lamps and asphalt ahead of each car.
       Vec3 fwd = SaToDioramaDir(Vec3Make(0.0f, 1.0f, 0.0f), placement.yawDeg);
-      float frontDist = 0.5f * (maxY - minY) * placement.scale + 0.35f;
-      Vec3 headPos = Vec3Make(placement.x + fwd.x * frontDist,
-                              placement.y + 0.95f,
-                              placement.z + fwd.z * frontDist);
-      AddPointLight(headPos, 1.0f, 0.90f, 0.62f, 4.4f, 0.72f);
+      Vec3 right = SaToDioramaDir(Vec3Make(1.0f, 0.0f, 0.0f), placement.yawDeg);
+      float frontDist = 0.5f * (maxY - minY) * placement.scale;
+      float halfW = 0.34f * (maxX - minX) * placement.scale;
+      Vec3 lampL = Vec3Make(placement.x + fwd.x * (frontDist + 0.08f) - right.x * halfW,
+                            placement.y + 0.88f,
+                            placement.z + fwd.z * (frontDist + 0.08f) - right.z * halfW);
+      Vec3 lampR = Vec3Make(placement.x + fwd.x * (frontDist + 0.08f) + right.x * halfW,
+                            placement.y + 0.88f,
+                            placement.z + fwd.z * (frontDist + 0.08f) + right.z * halfW);
+      AddGlowOrb(lampL, 0.42f, 255, 240, 188, 195);
+      AddGlowOrb(lampR, 0.42f, 255, 240, 188, 195);
+      Vec3 headPos = Vec3Make(placement.x + fwd.x * (frontDist + 0.45f),
+                              placement.y + 0.90f,
+                              placement.z + fwd.z * (frontDist + 0.45f));
+      AddPointLight(headPos, 1.0f, 0.90f, 0.62f, 4.8f, 0.78f);
       return true;
     }
     return false;
@@ -3786,9 +3799,13 @@ class DioramaBuilder {
             addB += 225.0f * pl.b * contrib;
           }
           if (addR > 0.5f || addG > 0.5f || addB > 0.5f) {
-            v.r = FloatToU8(static_cast<float>(v.r) + addR);
-            v.g = FloatToU8(static_cast<float>(v.g) + addG);
-            v.b = FloatToU8(static_cast<float>(v.b) + addB);
+            // Modulate gunfire and headlight bounce by surface color so dark paint keeps its hue.
+            float albR = 0.24f + 0.76f * (static_cast<float>(v.r) / 255.0f);
+            float albG = 0.24f + 0.76f * (static_cast<float>(v.g) / 255.0f);
+            float albB = 0.24f + 0.76f * (static_cast<float>(v.b) / 255.0f);
+            v.r = FloatToU8(static_cast<float>(v.r) + addR * albR);
+            v.g = FloatToU8(static_cast<float>(v.g) + addG * albG);
+            v.b = FloatToU8(static_cast<float>(v.b) + addB * albB);
           }
         }
       }
@@ -3835,10 +3852,16 @@ class DioramaBuilder {
         if (t.width <= 16u && t.height <= 16u) continue;
         if (StartsWithNoCase(t.name, "fx_")) continue;
         bool isBackdrop = StartsWithNoCase(t.name, "backdrop_");
-        uint32_t bpp = (t.formatHint == PORT_BANNER_ASSET_TEX_RGB8) ? 3u : 2u;
-        uint32_t bytes = static_cast<uint32_t>(t.width) * t.height * bpp;
-        // Keep the 256x128 backdrop crisp by shrinking smaller model textures first.
-        uint32_t score = isBackdrop ? (bytes / 16u) : bytes;
+        if (isBackdrop && t.width <= 256u && t.height <= 128u) continue;
+        bool isPed = (t.name.find(':') != std::string::npos &&
+                      !StartsWithNoCase(t.name, "vehicle:") &&
+                      t.width == 128u && t.height == 128u);
+        uint32_t bytes = (t.formatHint == PORT_BANNER_ASSET_TEX_ETC1)
+                             ? (static_cast<uint32_t>(t.width) * t.height / 2u)
+                             : (static_cast<uint32_t>(t.width) * t.height *
+                                ((t.formatHint == PORT_BANNER_ASSET_TEX_RGB8) ? 3u : 2u));
+        // Protect the HD backdrop and 128x128 ped sheets by shrinking secondary textures first.
+        uint32_t score = isBackdrop ? (bytes / 64u) : (isPed ? (bytes / 4u) : bytes);
         if (score > bestBytes) {
           bestBytes = score;
           bestIdx = static_cast<int>(i);
@@ -3847,14 +3870,15 @@ class DioramaBuilder {
       if (bestIdx < 0) break;
       PortBannerAssetTexture &t = scene_->textures[bestIdx];
       if (t.formatHint == PORT_BANNER_ASSET_TEX_RGB8) {
-        t.formatHint = PORT_BANNER_ASSET_TEX_RGB565;
+        t.formatHint = PORT_BANNER_ASSET_TEX_ETC1;
       } else {
-        uint16_t nw = (t.width >= t.height && t.width > 16u)
-                          ? static_cast<uint16_t>(t.width / 2u)
-                          : t.width;
-        uint16_t nh = (t.height >= t.width && t.height > 16u)
-                          ? static_cast<uint16_t>(t.height / 2u)
-                          : t.height;
+        uint16_t nw = t.width;
+        uint16_t nh = t.height;
+        if (t.width >= t.height && t.width > 16u) {
+          nw = static_cast<uint16_t>(t.width / 2u);
+        } else if (t.height > 16u) {
+          nh = static_cast<uint16_t>(t.height / 2u);
+        }
         if (nw == t.width && nh == t.height) break;
         std::vector<uint8_t> scaled;
         AreaScaleRgba(t.rgba.data(), t.width, t.height, 0, 0, t.width, t.height,
@@ -3960,7 +3984,26 @@ class DioramaBuilder {
     return lower == "vehiclegrunge256" || lower == "vehiclesteering128" ||
            lower == "vehicledash32" || lower == "carpback" ||
            lower == "carplate" || lower == "vehicleshatter128" ||
-           lower == "neckcross";
+           lower == "neckcross" || lower == "greenwoo92interior128" ||
+           lower == "voodoo92interior128" || lower == "copcarla92interior128";
+  }
+
+  static uint32_t PreferredModelTexDim(const std::string &modelTag,
+                                       const std::string &lower) {
+    // Keep small weapon textures compact (32x32 ETC1) so all peds and hero cars stay HD.
+    if (modelTag == "ak47" || modelTag == "micro_uzi" || modelTag == "tec9" ||
+        modelTag == "colt45" || modelTag == "chromegun") {
+      return 32u;
+    }
+    if (lower == "vehiclegeneric256" || StartsWithNoCase(lower, "remap") ||
+        lower == modelTag) {
+      return 128u;
+    }
+    if (lower == "vehiclelights128" || lower == "vehiclepoldecals128" ||
+        lower == "savanna92interior128") {
+      return 64u;
+    }
+    return 32u;
   }
 
   int32_t ResolveTexture(const TxdReader *modelTxd,
@@ -4004,13 +4047,24 @@ class DioramaBuilder {
 
     PortBannerAssetTexture tex;
     bool usedPs2 = false;
-    if (!sourceTxd->DecodeEntry(*entry, 64u, 64u, false, NULL, &tex.width,
+    uint32_t maxDim = PreferredModelTexDim(modelTag, lower);
+    if (!sourceTxd->DecodeEntry(*entry, maxDim, maxDim, false, NULL, &tex.width,
                                 &tex.height, &tex.rgba, &usedPs2)) {
       return whiteTexIdx_;
     }
     if (usedPs2) scene_->usedPs2Fallback = true;
     bool alpha = HasNonOpaqueAlpha(tex.rgba);
-    tex.formatHint = alpha ? PORT_BANNER_ASSET_TEX_RGBA4 : PORT_BANNER_ASSET_TEX_RGB565;
+    if (alpha && (tex.width > 64u || tex.height > 64u)) {
+      uint16_t dw = tex.width > 64u ? 64u : tex.width;
+      uint16_t dh = tex.height > 64u ? 64u : tex.height;
+      std::vector<uint8_t> scaled;
+      AreaScaleRgba(tex.rgba.data(), tex.width, tex.height, 0, 0, tex.width,
+                    tex.height, dw, dh, &scaled);
+      tex.rgba.swap(scaled);
+      tex.width = dw;
+      tex.height = dh;
+    }
+    tex.formatHint = alpha ? PORT_BANNER_ASSET_TEX_RGBA4 : PORT_BANNER_ASSET_TEX_ETC1;
     tex.name = cacheKey;
     int32_t idx = static_cast<int32_t>(scene_->textures.size());
     scene_->textures.push_back(tex);
@@ -4104,6 +4158,13 @@ class DioramaBuilder {
                     IsMagicRgb(mat, 255u, 60u, 0u))) {
           // Neutralize SA vehicle light-index marker RGBs to white.
           mr = mg = mb = 255u;
+        } else if (ma < 220u && mat.maskName.empty()) {
+          // Give vehicle cabin windows a sleek dark smoked tint instead of milky white.
+          mr = 28u;
+          mg = 38u;
+          mb = 48u;
+          ma = 168u;
+          glossy = true;
         }
       }
 
@@ -4372,8 +4433,10 @@ uint32_t PortBannerEstimateCgfxBytes(const PortBannerExtractedScene &scene) {
   uint32_t total = 8192u;
   for (size_t i = 0; i < scene.textures.size(); ++i) {
     const PortBannerAssetTexture &t = scene.textures[i];
-    uint32_t bpp = (t.formatHint == PORT_BANNER_ASSET_TEX_RGB8) ? 3u : 2u;
-    uint32_t texBytes = static_cast<uint32_t>(t.width) * t.height * bpp;
+    uint32_t texBytes = (t.formatHint == PORT_BANNER_ASSET_TEX_ETC1)
+                            ? (static_cast<uint32_t>(t.width) * t.height / 2u)
+                            : (static_cast<uint32_t>(t.width) * t.height *
+                               ((t.formatHint == PORT_BANNER_ASSET_TEX_RGB8) ? 3u : 2u));
     total += AlignUp(texBytes, 128u) + 192u;
   }
   total += static_cast<uint32_t>(scene.materials.size()) * 1248u;
@@ -4517,75 +4580,75 @@ PortBannerExtractStatus PortBannerExtractScene(
 
   switch (preset) {
     case PORT_BANNER_PRESET_GROVE_DRIVEBY: {
-      // Full-bleed CJ + Los Santos skyline backdrop (no legal text) with 2-car Grove vs Ballas shootout.
+      // HD 512x256 CJ + Los Santos skyline backdrop with zero-clipping 2-car Grove vs Ballas shootout.
       static const char *const kCards[] = {"loadsc2", "loadsc7", "loadsc1", "loadsc13"};
       hasBackdrop = builder.AddBackdropCard(kCards, 4);
       builder.AddGroundPlinth(false);
-      RgbColor groveGreen = builder.Carcols().Get(86, RgbMake(46, 91, 32));
-      RgbColor cream = builder.Carcols().Get(1, RgbMake(236, 234, 226));
-      RgbColor ballasPurple = RgbMake(138, 52, 184);
-      RgbColor silver = builder.Carcols().Get(1, RgbMake(236, 232, 240));
-      Placement3D groveCar = {-5.4f, groundY, -0.45f, -115.0f, 1.72f};
+      RgbColor groveGreen = RgbMake(24, 74, 30);
+      RgbColor cream = RgbMake(224, 216, 196);
+      RgbColor ballasPurple = RgbMake(88, 26, 134);
+      RgbColor silver = RgbMake(196, 192, 206);
+      Placement3D groveCar = {-6.35f, groundY, -1.05f, -128.0f, 1.48f};
       anyActor |= builder.AddVehicle(kDrivebyCars, 3, groveGreen, cream, groveCar);
-      Placement3D ballasCar = {5.4f, groundY, -0.45f, 115.0f, 1.72f};
+      Placement3D ballasCar = {6.35f, groundY, -1.05f, 128.0f, 1.48f};
       anyActor |= builder.AddVehicle(kShootoutCar, 2, ballasPurple, silver, ballasCar);
-      Placement3D g1 = {-2.8f, groundY, 1.85f, -96.0f, 2.25f};
+      Placement3D g1 = {-2.75f, groundY, 2.05f, -94.0f, 2.05f};
       anyActor |= builder.AddPosedPedWithWeapon(kDrivebyPed1, 3, kShootoutRifle,
                                                 3, kPoseRifleAim, g1, true, 3.8f);
-      Placement3D g2 = {-8.5f, groundY, 1.35f, -108.0f, 2.25f};
+      Placement3D g2 = {-7.85f, groundY, 2.40f, -76.0f, 2.05f};
       anyActor |= builder.AddPosedPedWithWeapon(kDrivebyPed2, 4, kDrivebyWep1,
-                                                3, kPoseDrivebyUzi, g2, true, 3.4f);
-      Placement3D b1 = {2.8f, groundY, 1.85f, 96.0f, 2.25f};
+                                                3, kPoseDrivebyUzi, g2, true, 4.2f);
+      Placement3D b1 = {2.75f, groundY, 2.05f, 94.0f, 2.05f};
       anyActor |= builder.AddPosedPedWithWeapon(kShootoutBallas1, 3, kDrivebyWep2,
                                                 3, kPoseCoverCrouch, b1, true, 3.8f);
-      Placement3D b2 = {8.5f, groundY, 1.35f, 108.0f, 2.25f};
+      Placement3D b2 = {7.85f, groundY, 2.40f, 76.0f, 2.05f};
       anyActor |= builder.AddPosedPedWithWeapon(kShootoutBallas2, 3, kShootoutPistol,
-                                                2, kPoseRifleAim, b2, true, 3.4f);
+                                                2, kPoseLspdAim, b2, true, 4.2f);
       break;
     }
     case PORT_BANNER_PRESET_GROVE_SHOOTOUT: {
       static const char *const kCards[] = {"loadsc1", "loadsc13", "loadsc7", "loadsc2"};
       hasBackdrop = builder.AddBackdropCard(kCards, 4);
       builder.AddGroundPlinth(false);
-      RgbColor ballasPurple = RgbMake(136, 52, 182);
-      RgbColor silver = builder.Carcols().Get(1, RgbMake(230, 226, 236));
-      Placement3D carPl = {0.0f, groundY, -0.15f, -106.0f, 2.05f};
+      RgbColor ballasPurple = RgbMake(88, 26, 134);
+      RgbColor silver = RgbMake(196, 192, 206);
+      Placement3D carPl = {0.0f, groundY, -0.95f, -106.0f, 1.78f};
       anyActor |=
           builder.AddVehicle(kShootoutCar, 2, ballasPurple, silver, carPl);
-      Placement3D g1 = {-8.2f, groundY, 1.15f, -102.0f, 2.30f};
+      Placement3D g1 = {-8.2f, groundY, 1.85f, -92.0f, 2.15f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutGrove1, 3, kShootoutRifle, 3, kPoseRifleAim, g1, true, 3.6f);
-      Placement3D g2 = {-4.7f, groundY, 1.95f, -98.0f, 2.30f};
+          kShootoutGrove1, 3, kShootoutRifle, 3, kPoseRifleAim, g1, true, 3.8f);
+      Placement3D g2 = {-4.3f, groundY, 2.35f, -90.0f, 2.15f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutGrove2, 3, kShootoutShotgun, 3, kPoseCoverCrouch, g2, true, 3.2f);
-      Placement3D b1 = {4.8f, groundY, 1.90f, 98.0f, 2.30f};
+          kShootoutGrove2, 3, kShootoutShotgun, 3, kPoseCoverCrouch, g2, true, 3.4f);
+      Placement3D b1 = {4.3f, groundY, 2.35f, 90.0f, 2.15f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutBallas1, 3, kShootoutUzi, 3, kPoseDrivebyUzi, b1, true, 3.2f);
-      Placement3D b2 = {8.2f, groundY, 1.10f, 102.0f, 2.30f};
+          kShootoutBallas1, 3, kShootoutUzi, 3, kPoseDrivebyUzi, b1, true, 3.4f);
+      Placement3D b2 = {8.2f, groundY, 1.85f, 92.0f, 2.15f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutBallas2, 3, kShootoutPistol, 2, kPoseCoverCrouch, b2, true, 3.6f);
+          kShootoutBallas2, 3, kShootoutPistol, 2, kPoseCoverCrouch, b2, true, 3.8f);
       break;
     }
     case PORT_BANNER_PRESET_LSPD_CHASE: {
       static const char *const kCards[] = {"loadsc3", "loadsc12", "loadsc7", "loadsc2"};
       hasBackdrop = builder.AddBackdropCard(kCards, 4);
       builder.AddGroundPlinth(false);
-      RgbColor black = builder.Carcols().Get(0, RgbMake(0, 0, 0));
-      RgbColor white = builder.Carcols().Get(1, RgbMake(245, 245, 245));
-      Placement3D copPl = {-4.8f, groundY, 0.55f, -108.0f, 1.88f};
+      RgbColor black = RgbMake(22, 24, 30);
+      RgbColor white = RgbMake(236, 236, 238);
+      Placement3D copPl = {-5.4f, groundY, -0.55f, -112.0f, 1.65f};
       anyActor |= builder.AddVehicle(kChaseCopCar, 3, black, white, copPl);
       // Red and blue LSPD cruiser lightbar beacons and roof point lights.
-      builder.AddPointLight(Vec3Make(-5.1f, groundY + 3.1f, 0.25f), 1.0f, 0.14f, 0.10f, 5.8f, 1.45f);
-      builder.AddPointLight(Vec3Make(-4.2f, groundY + 3.1f, 0.85f), 0.12f, 0.42f, 1.0f, 5.8f, 1.45f);
-      builder.AddGlowOrb(Vec3Make(-5.1f, groundY + 2.85f, 0.25f), 0.72f, 255, 64, 52, 235);
-      builder.AddGlowOrb(Vec3Make(-4.2f, groundY + 2.85f, 0.85f), 0.72f, 64, 148, 255, 235);
-      RgbColor suspectCol = RgbMake(136, 52, 182);
-      Placement3D suspPl = {5.2f, groundY, 0.45f, -108.0f, 1.85f};
+      builder.AddPointLight(Vec3Make(-5.7f, groundY + 2.8f, -0.75f), 1.0f, 0.14f, 0.10f, 6.2f, 1.55f);
+      builder.AddPointLight(Vec3Make(-4.8f, groundY + 2.8f, -0.25f), 0.12f, 0.42f, 1.0f, 6.2f, 1.55f);
+      builder.AddGlowOrb(Vec3Make(-5.7f, groundY + 2.65f, -0.75f), 0.68f, 255, 64, 52, 235);
+      builder.AddGlowOrb(Vec3Make(-4.8f, groundY + 2.65f, -0.25f), 0.68f, 64, 148, 255, 235);
+      RgbColor suspectCol = RgbMake(88, 26, 134);
+      Placement3D suspPl = {5.4f, groundY, -0.45f, -112.0f, 1.65f};
       anyActor |=
           builder.AddVehicle(kChaseSuspectCar, 2, suspectCol, white, suspPl);
-      Placement3D copPed = {-0.6f, groundY, 2.30f, -102.0f, 2.30f};
+      Placement3D copPed = {-1.0f, groundY, 2.35f, -92.0f, 2.15f};
       anyActor |= builder.AddPosedPedWithWeapon(kChaseOfficer, 3, kChaseWeapon,
-                                                2, kPoseLspdAim, copPed, true, 3.4f);
+                                                2, kPoseLspdAim, copPed, true, 3.6f);
       break;
     }
     case PORT_BANNER_PRESET_ICONIC_RIDE: {

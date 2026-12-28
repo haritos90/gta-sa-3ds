@@ -1684,10 +1684,13 @@ target_include_directories(mission_retry_3ds_test PRIVATE ../include ../source .
 add_test(NAME mission_retry_3ds COMMAND mission_retry_3ds_test)
 
 # Verify portable C++17 CGFX, LZ11, CWAV, CBMD, and SMDH banner binary builder
-add_executable(banner_cgfx_3ds_test banner_cgfx_3ds.cpp ../source/banner_cgfx_3ds.cpp)
+add_executable(banner_cgfx_3ds_test
+  banner_cgfx_3ds.cpp
+  ../source/banner_cgfx_3ds.cpp
+  ../../../thirdparty/rg_etc1/rg_etc1.cpp)
 target_compile_features(banner_cgfx_3ds_test PRIVATE cxx_std_17)
 target_compile_options(banner_cgfx_3ds_test PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra)
-target_include_directories(banner_cgfx_3ds_test PRIVATE ../include)
+target_include_directories(banner_cgfx_3ds_test PRIVATE ../include ../../../thirdparty/rg_etc1)
 add_test(NAME banner_cgfx_3ds COMMAND banner_cgfx_3ds_test)
 
 # Verify standalone PC and PS2 banner asset, diorama, icon, and jingle extraction
@@ -1720,10 +1723,11 @@ add_executable(banner_builder_3ds_test
   ../source/banner_assets_3ds.cpp
   ../source/banner_repack_3ds.cpp
   ../source/updater_core_3ds.cpp
-  ../source/persistence_3ds.cpp)
+  ../source/persistence_3ds.cpp
+  ../../../thirdparty/rg_etc1/rg_etc1.cpp)
 target_compile_features(banner_builder_3ds_test PRIVATE cxx_std_17)
 target_compile_options(banner_builder_3ds_test PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra)
-target_include_directories(banner_builder_3ds_test PRIVATE ../include ../source ../../linux)
+target_include_directories(banner_builder_3ds_test PRIVATE ../include ../source ../../linux ../../../thirdparty/rg_etc1)
 if(NOT APPLE)
   target_link_libraries(banner_builder_3ds_test PRIVATE m)
 endif()

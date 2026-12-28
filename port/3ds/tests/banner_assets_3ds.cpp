@@ -885,7 +885,8 @@ static void TestPcFullPipelineAndPresets() {
       bool sawMuzzleFlashTex = false;
       for (size_t ti = 0; ti < sc.textures.size(); ++ti) {
         if (sc.textures[ti].name == "backdrop_loadsc2" &&
-            sc.textures[ti].width == 256u && sc.textures[ti].height == 128u) {
+            sc.textures[ti].width == 512u && sc.textures[ti].height == 256u &&
+            sc.textures[ti].formatHint == PORT_BANNER_ASSET_TEX_ETC1) {
           sawSharpBackdrop = true;
         }
         if (sc.textures[ti].name == "fx_muzzle32" &&
@@ -904,7 +905,7 @@ static void TestPcFullPipelineAndPresets() {
       EXPECT_TRUE(wepTris == 48u,
                   "four attached weapons keep body and drop raw gunflash atomics");
       EXPECT_TRUE(sawSharpBackdrop,
-                  "default preset uses crisp 256x128 full-bleed loadsc2 backdrop");
+                  "default preset uses HD 512x256 ETC1 full-bleed loadsc2 backdrop");
       EXPECT_TRUE(sawMuzzleFlashTex,
                   "scene includes procedural RGBA4 muzzle flash starburst texture");
     }

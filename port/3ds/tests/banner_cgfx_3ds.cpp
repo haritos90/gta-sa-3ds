@@ -1,5 +1,7 @@
 #include "banner_cgfx_3ds.h"
 
+#include "rg_etc1.h"
+
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1012,6 +1014,108 @@ void TestSmdh()
     CHECK(ReadMortonU16(fixedSmdh + 0x24C0u, 48u, 29u, 41u) == expDirect);
 }
 
+void TestEtc1TextureCgfx()
+{
+    std::vector<uint8_t> rgba(16u * 16u * 4u, 255u);
+    for (uint32_t y = 0; y < 16u; ++y) {
+        for (uint32_t x = 0; x < 16u; ++x) {
+            const size_t off = (static_cast<size_t>(y) * 16u + x) * 4u;
+            rgba[off + 0u] = (x < 8u) ? 220u : 40u;
+            rgba[off + 1u] = (y < 8u) ? 180u : 60u;
+            rgba[off + 2u] = 96u;
+            rgba[off + 3u] = 255u;
+        }
+    }
+
+    PortBannerTexture tex = {};
+    std::snprintf(tex.name, sizeof(tex.name), "etc_card");
+    tex.width = 16u;
+    tex.height = 16u;
+    tex.format = PORT_BANNER_TEX_ETC1;
+    tex.rgba = rgba.data();
+
+    PortBannerMaterial mat = {};
+    std::snprintf(mat.name, sizeof(mat.name), "etc_mat");
+    mat.textureIndex = 0u;
+    mat.translucent = false;
+    mat.doubleSided = false;
+    mat.clampUv = true;
+
+    const PortBannerVertex verts[3] = {
+        {-1.0f, -1.0f, 0.0f, 255u, 255u, 255u, 255u, 0.0f, 0.0f},
+        {1.0f, -1.0f, 0.0f, 255u, 255u, 255u, 255u, 1.0f, 0.0f},
+        {0.0f, 1.0f, 0.0f, 255u, 255u, 255u, 255u, 0.5f, 1.0f},
+    };
+    const uint16_t indices[3] = {0u, 1u, 2u};
+    PortBannerMesh mesh = {};
+    std::snprintf(mesh.name, sizeof(mesh.name), "etc_mesh");
+    mesh.materialIndex = 0u;
+    mesh.vertices = verts;
+    mesh.vertexCount = 3u;
+    mesh.indices = indices;
+    mesh.indexCount = 3u;
+
+    PortBannerScene scene = {};
+    scene.textures = &tex;
+    scene.textureCount = 1u;
+    scene.materials = &mat;
+    scene.materialCount = 1u;
+    scene.meshes = &mesh;
+    scene.meshCount = 1u;
+
+    std::vector<uint8_t> cgfx;
+    PortBannerResult err = PORT_BANNER_CGFX_ERR_INVALID_ARG;
+    CHECK(PortBannerBuildCgfx(scene, cgfx, &err));
+    CHECK(err == PORT_BANNER_CGFX_OK);
+    CHECK(cgfx.size() > 0u && cgfx.size() <= PORT_BANNER_MAX_CGFX_BYTES);
+
+    // Verify TXOB declares ETC1 (glFormat=0x675A, glType=0, hwFormat=12, bpp=4, bytes=w*h/2).
+    const size_t texDictOff = FollowRel(cgfx, 0x14u + 0x14u);
+    const std::vector<ParsedDictEntry> texDict = ParseDict(cgfx, texDictOff, 1u);
+    CHECK(texDict.size() == 2u);
+    if (texDict.size() == 2u) {
+        const size_t txob = texDict[1].dataOff;
+        CHECK(TagEquals(cgfx, txob + 4u, "TXOB"));
+        CHECK(ReadU32(cgfx.data(), txob + 0x18u) == 16u);
+        CHECK(ReadU32(cgfx.data(), txob + 0x1Cu) == 16u);
+        CHECK(ReadU32(cgfx.data(), txob + 0x20u) == 0x675Au);
+        CHECK(ReadU32(cgfx.data(), txob + 0x24u) == 0u);
+        CHECK(ReadU32(cgfx.data(), txob + 0x34u) == 12u);
+        CHECK(ReadU32(cgfx.data(), txob + 0x44u) == 128u);
+        CHECK(ReadU32(cgfx.data(), txob + 0x50u) == 4u);
+        const size_t imgOff = FollowRel(cgfx, txob + 0x48u);
+        CHECK(imgOff != 0u && imgOff + 128u <= cgfx.size());
+        if (imgOff != 0u && imgOff + 128u <= cgfx.size()) {
+            // Decode top-left 4x4 ETC1 block after reversing PICA200 little-endian byte order.
+            uint8_t beBlock[8];
+            for (int i = 0; i < 8; ++i) {
+                beBlock[i] = cgfx[imgOff + static_cast<size_t>(7 - i)];
+            }
+            unsigned int decoded[16];
+            CHECK(rg_etc1::unpack_etc1_block(beBlock, decoded, false));
+            const uint8_t *px = reinterpret_cast<const uint8_t *>(&decoded[0]);
+            CHECK(std::abs(static_cast<int>(px[0]) - 220) <= 12);
+            CHECK(std::abs(static_cast<int>(px[1]) - 180) <= 12);
+            CHECK(std::abs(static_cast<int>(px[2]) - 96) <= 12);
+        }
+    }
+
+    // Verify MTOB sets GPU_TEXTURE_ETC1_PARAM (bit 5 = 0x20) in GPUREG_TEXUNIT0_PARAM.
+    const size_t mdlDictOff = FollowRel(cgfx, 0x14u + 0x0Cu);
+    const std::vector<ParsedDictEntry> mdlDict = ParseDict(cgfx, mdlDictOff, 1u);
+    CHECK(mdlDict.size() == 2u);
+    if (mdlDict.size() == 2u) {
+        const size_t cmdl = mdlDict[1].dataOff;
+        const size_t matDictOff = FollowRel(cgfx, cmdl + 0xC0u);
+        const std::vector<ParsedDictEntry> matDict = ParseDict(cgfx, matDictOff, 1u);
+        CHECK(matDict.size() == 2u);
+        if (matDict.size() == 2u) {
+            const size_t mtob = matDict[1].dataOff;
+            CHECK(ReadU32(cgfx.data(), mtob + 0x2FCu) == 0x00000026u);
+        }
+    }
+}
+
 }  // namespace
 
 int main()
@@ -1019,6 +1123,7 @@ int main()
     TestLz11RoundTrip();
     TestPatriciaTrieSizes();
     TestMultiMeshCgfxAndLimits();
+    TestEtc1TextureCgfx();
     TestCwavAndCbmd();
     TestSmdh();
 
