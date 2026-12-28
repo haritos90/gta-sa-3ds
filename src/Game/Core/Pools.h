@@ -48,14 +48,26 @@ class CVehicle;
 #define NUM_BUILDINGS 13000
 #define NUM_OBJECTS 350
 #define NUM_DUMMIES 2500
+#define NUM_COLMODELS 10150  // real name unknown
+#define NUM_TASKS 500  // real name unknown
+#define NUM_EVENTS 200  // real name unknown
 #else
 #define NUM_BUILDINGS 32000  // real name unknown; #5729: PC 13000; under 32767, IplDef's int16 firstBuilding/lastBuilding
 #define NUM_OBJECTS 350  // real name unknown
 #define NUM_DUMMIES 16000  // real name unknown; #5729: PC 2500
+// #5778: PC's 10150 held the map's collision with about 160 to spare: the models' CColModels (one per model with
+// collision, made as the map's collision files load) took about 9990 of it, and each loaded vehicle and ped model takes
+// one more. A vehicle limit above PC's let enough vehicle models in to fill it, a crash (new CColModel's NULL in
+// ClumpCollisionStreamRead). With all 212 vehicle models loaded at Draw Distance 4 it held 10232 (vlim1's
+// measurements). Each model info holds one CColModel at most, and ModelInfo.h's stores have 14874 model infos in all,
+// so 15000 can't be full
+#define NUM_COLMODELS 15000  // real name unknown; #5778: PC 10150
+// #5824: the tasks and events more peds need (Car and Pedestrian Spawn Distance let the population reach about 110 of the
+// ped pool's 140, where PC's stayed under 40): a full pool's New is NULL, and a task or event made on it a crash. Neither
+// pool is saved. PC 500 and 200
+#define NUM_TASKS 1500  // real name unknown; #5824: PC 500
+#define NUM_EVENTS 600  // real name unknown; #5824: PC 200
 #endif
-#define NUM_COLMODELS 10150  // real name unknown
-#define NUM_TASKS 500  // real name unknown
-#define NUM_EVENTS 200  // real name unknown
 #define NUM_POINTROUTES 64  // real name unknown
 #define NUM_PATROLROUTES 32  // real name unknown
 #define NUM_NODEROUTES 64  // real name unknown

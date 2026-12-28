@@ -1187,7 +1187,7 @@ void TestInputLog(int step, unsigned elapsed)
              step, elapsed, (unsigned)CTimer::m_FrameCounter, position.x, position.y, position.z, heading, camera, pitch,
              vehicle ? (int)vehicle->GetModelIndex() : -1, speed, pad.LeftStickX, pad.LeftStickY, pad.RightStickX,
              pad.RightStickY, pad.ButtonCross, pad.ButtonSquare, pad.ButtonTriangle, pad.ButtonCircle,
-             pad.RightShoulder1, FrontEndMenuManager.m_field5c ? 1 : 0, FrontEndMenuManager.CurrentOption,
+             pad.RightShoulder1, FrontEndMenuManager.m_bMenuActive ? 1 : 0, FrontEndMenuManager.CurrentOption,
              (int)FrontEndMenuManager.PortCurrentScreen(), (int)FrontEndMenuManager.RedefiningControls);
     PortDiagEvent("test input: step", detail);
 }
@@ -3340,7 +3340,7 @@ void TestInputSnapWeapon(const char *label)
     char detail[96];
     snprintf(detail, sizeof(detail), "%s type=%d state=%d clip=%d total=%d menu=%d", label, (int)weapon->GetWeaponType(),
              (int)weapon->GetWeaponState(), weapon->GetWeaponAmmoInClip(), weapon->GetWeaponAmmoTotal(),
-             FrontEndMenuManager.m_field5c ? 1 : 0);
+             FrontEndMenuManager.m_bMenuActive ? 1 : 0);
     PortDiagEvent("test input: weapon", detail);
 }
 
@@ -5778,7 +5778,7 @@ void TestInputRestart(int slot)
     }
     FrontEndMenuManager.DoSettingsBeforeStartingAGame();
     // No menu is open that this request would have to close.
-    FrontEndMenuManager.m_field32 = false;
+    FrontEndMenuManager.m_bWantsToCloseMenu = false;
     CGame::bMissionPackGame = 0;
     FrontEndMenuManager.WantsToLoad = slot != 0;
     snprintf(detail, sizeof(detail), "slot %d", slot);
@@ -6124,14 +6124,14 @@ void TestInputCommandUpdate()
         case PORT3DS_SCRIPT_PAUSE: {
             // Drive pause menu open or close through the game's menu request flags.
             bool open = step.args[0] != 0;
-            if (open != FrontEndMenuManager.m_field5c) {
+            if (open != FrontEndMenuManager.m_bMenuActive) {
                 if (open)
-                    FrontEndMenuManager.m_field33 = true;
+                    FrontEndMenuManager.m_bWantsToOpenMenu = true;
                 else
-                    FrontEndMenuManager.m_field32 = true;
+                    FrontEndMenuManager.m_bWantsToCloseMenu = true;
             }
             snprintf(detail, sizeof(detail), "pause %d%s", open ? 1 : 0,
-                     open == FrontEndMenuManager.m_field5c ? " already" : "");
+                     open == FrontEndMenuManager.m_bMenuActive ? " already" : "");
             PortDiagEvent("test input", detail);
             break;
         }
@@ -7006,12 +7006,12 @@ bool PortTestHudHidden()
 
 bool PortTestTextsHidden()
 {
-    return testTextsHidden && !testCueDrawing && !FrontEndMenuManager.m_field5c && !PortRenderIsBottomPass();
+    return testTextsHidden && !testCueDrawing && !FrontEndMenuManager.m_bMenuActive && !PortRenderIsBottomPass();
 }
 
 bool PortTestOverlaysHidden()
 {
-    return testOverlaysHidden && !FrontEndMenuManager.m_field5c && !PortRenderIsBottomPass();
+    return testOverlaysHidden && !FrontEndMenuManager.m_bMenuActive && !PortRenderIsBottomPass();
 }
 
 // Cue layout in top screen pixels, and the time before its end that changes the colours.

@@ -27,6 +27,7 @@
 #include "../Core/Renderer.h"
 #endif
 #include "../Core/Timer.h"
+#include "../Core/UserSettings.h"
 #include "../Core/World.h"
 #include "../Core/player.h"
 #include "../Maths/Maths.h"
@@ -60,6 +61,7 @@
 #include "ipl_room_3ds.h"
 #include "progress_screen_3ds.h"
 #endif
+#include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's IplStore.cpp has 16 of their 16 values as literals too, and no name is
@@ -1142,20 +1144,19 @@ static void LogIplSkip(int32 pool, const char *what, const char *ipl, int32 coun
     if (gIplSkipsLogged < IPL_SKIP_LOG_FULL)
     {
         gIplSkipsLogged++;
-        fprintf(stderr,
-                "streaming: the %s pool is full (%d of %d free): %s IPL %s skipped (%d instances; the first is model %d "
-                "at %.0f %.0f %.0f)%s\n",
-                IplPoolNames[pool], (int)IplPoolFree(pool), (int)IplPoolSize(pool), what, ipl, (int)count, (int)model,
-                posn.x, posn.y, posn.z,
-                gIplSkipsLogged == IPL_SKIP_LOG_FULL ? "; from now on a count every 5 s" : "");
+        PortLogWarn("streaming: the %s pool is full (%d of %d free): %s IPL %s skipped (%d instances; the first is "
+                    "model %d at %.0f %.0f %.0f)%s\n",
+                    IplPoolNames[pool], (int)IplPoolFree(pool), (int)IplPoolSize(pool), what, ipl, (int)count,
+                    (int)model, posn.x, posn.y, posn.z,
+                    gIplSkipsLogged == IPL_SKIP_LOG_FULL ? "; from now on a count every 5 s" : "");
         gIplSkipLogTime = CTimer::GetTimeInMilliseconds();
         return;
     }
     gIplSkipsSinceLog++;
     if (CTimer::GetTimeInMilliseconds() - gIplSkipLogTime >= IPL_SKIP_LOG_MS)
     {
-        fprintf(stderr, "streaming: %d more IPLs skipped for a full pool in the last %d s (the last: %s, %s)\n",
-                (int)gIplSkipsSinceLog, IPL_SKIP_LOG_MS / 1000, ipl, IplPoolNames[pool]);
+        PortLogWarn("streaming: %d more IPLs skipped for a full pool in the last %d s (the last: %s, %s)\n",
+                    (int)gIplSkipsSinceLog, IPL_SKIP_LOG_MS / 1000, ipl, IplPoolNames[pool]);
         gIplSkipsSinceLog = 0;
         gIplSkipLogTime = CTimer::GetTimeInMilliseconds();
     }
@@ -1164,9 +1165,9 @@ static void LogIplSkip(int32 pool, const char *what, const char *ipl, int32 coun
 static void LogIplSkipSummary()
 {
     if (gIplSkips[0] + gIplSkips[1] + gIplSkips[2] + gIplSkips[3] + gIplSkips[4] > 0)
-        fprintf(stderr, "streaming: IPLs skipped for a full pool: buildings %d, dummies %d, PtrNode singles %d, PtrNode "
+        PortLogWarn("streaming: IPLs skipped for a full pool: buildings %d, dummies %d, PtrNode singles %d, PtrNode "
                         "doubles %d, matrices %d\n",
-                (int)gIplSkips[0], (int)gIplSkips[1], (int)gIplSkips[2], (int)gIplSkips[3], (int)gIplSkips[4]);
+                    (int)gIplSkips[0], (int)gIplSkips[1], (int)gIplSkips[2], (int)gIplSkips[3], (int)gIplSkips[4]);
 }
 
 static bool IplRoomForFurther()
@@ -1241,6 +1242,22 @@ void CIplStore::SetIplsRequired(const CVector &posn, int32 areaCode)
         ms_pQuadTree->ForAllMatching(CVector2D(posn), SetIfIplIsRequiredReducedBB);
 }
 
+#ifndef PLATFORM_3DS
+// #5710: sa.ini's [Game] StreamingKeepCurrentIpls, 1 (none or one it can't read) or 0. Read once
+static int32 ChosenKeepCurrentIpls = -1;
+
+static bool GetKeepCurrentIpls()
+{
+    if (ChosenKeepCurrentIpls < 0)
+    {
+        // UserSettingsGetNamed checks the value (UserSettings.cpp's NamedKeys) and says on stderr when it can't take one
+        char value[16];
+        ChosenKeepCurrentIpls = UserSettingsGetNamed("StreamingKeepCurrentIpls", value, sizeof(value)) ? atoi(value) : 1;
+    }
+    return ChosenKeepCurrentIpls != 0;
+}
+#endif
+
 void CIplStore::LoadIpls(CVector posn, bool bLoadScene)
 {
     if (CStreaming::IsStreamingDisabled())
@@ -1304,6 +1321,15 @@ void CIplStore::LoadIpls(CVector posn, bool bLoadScene)
         SetIplsRequired(origPosn, -1);
     }
 #else
+    // #5710: PC moved the point the IPLs are kept around ahead of the player's vehicle, by 80 times its move speed a
+    // time step (its Min caps that at 40 m going east or north only, so going west or south it isn't capped), and kept
+    // only the IPLs there. EnsureIplsAreInMemory then loads an IPL the player is 190 m inside, synchronously, with the
+    // LOADCOL message. Above about 120 m/s (a Hydra or a fast plane) going west or south the point ahead leaves the IPL
+    // while the player is still 190 m inside it: the IPL was dropped here and loaded again there, every frame, for 7 to
+    // 12 frames at each IPL's edge, 3 to 35 ms a frame on a hard disk (col1's measurements on #5710). Now, unless
+    // StreamingKeepCurrentIpls is 0, the IPLs at the player's own position are kept too
+    const CVector ownPosn = posn;
+    bool bAhead = false;
     CEntity *pPlayer = FindPlayerPed();
     if (pPlayer && !bLoadScene)
     {
@@ -1311,14 +1337,15 @@ void CIplStore::LoadIpls(CVector posn, bool bLoadScene)
         if (pVehicle)
         {
             CVector vel = pVehicle->GetMoveSpeed();
-            const float dx = CMaths::Min(40.0f, vel.x * 80.0f);
-            const float dy = CMaths::Min(40.0f, vel.y * 80.0f);
-            posn.x += dx;
-            posn.y += dy;
+            posn.x += CMaths::Min(40.0f, vel.x * 80.0f);
+            posn.y += CMaths::Min(40.0f, vel.y * 80.0f);
+            bAhead = true;
         }
     }
 
     SetIplsRequired(posn, -1);
+    if (bAhead && GetKeepCurrentIpls())
+        SetIplsRequired(ownPosn, -1);
 #endif
 
     if (gCheckIplPosn)

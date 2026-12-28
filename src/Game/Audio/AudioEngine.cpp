@@ -357,7 +357,7 @@ void CAudioEngine::Shutdown()
     delete[] CAEAudioEntity::m_pAudioEventVolumes;
     CAEAudioEntity::m_pAudioEventVolumes = NULL;
 
-    userTracksStuff.Func4f2fb0();
+    AEUserRadioTrackManager.Shutdown();
 }
 
 void CAudioEngine::SetMusicMasterVolume(Int8 Volume)
@@ -534,10 +534,6 @@ Int8 CAudioEngine::GetCurrentRadioStationID()
 Bool8 CAudioEngine::IsVehicleRadioActive()
 {
     return AERadioTrackManager.IsVehicleRadioActive();
-}
-
-void CAudioEngine::PlayRadioAnnouncement(UInt32 AnnouncementID)
-{
 }
 
 void CAudioEngine::PreloadCutsceneTrack(Int16 TrackID, Bool8 bWaitForPreload)

@@ -52,8 +52,9 @@ enum
 // what CStreaming::Init2 sets up (Android has the literals): ms_pExtraObjectsDir's entries, the memory streaming may use
 // and the vehicles it keeps loaded, and ms_rwObjectInstances' links. PC's Init2 runs after CStreaming::ReadIniFile, so
 // it overwrote stream.ini's memory and vehicles lines (13500 KB and 12) with these: those lines never took effect on PC
-// (#5708, smeas1's log). STREAMING_DEFAULT_MEMORY and STREAMING_DEFAULT_VEHICLES_LOADED are PC's values, now the least
-// CStreaming::ChooseMemoryBudget takes: the budget is sa.ini's StreamingMemoryMB (streaming.cpp)
+// (#5708, smeas1's log). STREAMING_DEFAULT_MEMORY is PC's value, now the least CStreaming::ChooseMemoryBudget takes:
+// the budget is sa.ini's StreamingMemoryMB (streaming.cpp). STREAMING_DEFAULT_VEHICLES_LOADED is PC's vehicle limit,
+// now the least sa.ini's StreamingVehicleModels takes (#5778, CStreaming::ChooseVehicleModelLimit)
 #define EXTRA_OBJECTS_DIR_SIZE 550  // real name unknown
 #ifdef PLATFORM_3DS
 #define STREAMING_DEFAULT_MEMORY PortMemoryStreamingBudget()
@@ -190,7 +191,6 @@ public:
     // (5a4120, in ClothesBuilder.cpp's run) is mov eax, [ms_streamingBufferSize] / shl eax, 0Ch
     static int32 GetStreamingBufferSize() { return ms_streamingBufferSize << 12; }
     static bool IsVeryBusy();
-    static void DeleteFarAwayRwObjects(const CVector &posn);
     static void DeleteAllRwObjects();
     static void DeleteRwObjectsAfterDeath(const CVector &posn);
     static void AddModelsToRequestList(const CVector &posn, uint32 reqFlag);
@@ -216,7 +216,6 @@ public:
     static void MakeSpaceFor(int32 bytes);
     static void ImGonnaUseStreamingMemory();
     static void IHaveUsedStreamingMemory();
-    static void UpdateMemoryUsed();
     static void RemoveBigBuildings();
     static void RequestBigBuildings(const CVector &posn);
     static void RemoveBuildingsNotInArea(int32 area);
@@ -251,7 +250,9 @@ public:
     static void LoadInitialVehicles();
     static void LoadZoneVehicle(const CVector &posn);
     static bool CarIsCandateForRemoval(Int32 MI);
-    static bool RemoveLoadedVehicle();
+    // #5778: bKeepJustRequested leaves a model asked for within the last second (WasVehicleJustRequested), for the
+    // vehicle limit's eviction
+    static bool RemoveLoadedVehicle(bool bKeepJustRequested = false);
     static void RemoveCarModel(Int32 modelId);
     static void SetLoadVehiclesInLoadScene(bool bLoad);
     static void LoadInitialWeapons();
@@ -327,6 +328,15 @@ public:
     // counts behind IsTxdUsedByRequestedModels and AreAnimsUsedByRequestedModels, kept by CStreamingInfo::SetStatus;
     // and a rendered model's move to the front of the loaded list (RenderEntity)
     static void ChooseMemoryBudget();
+    // sa_modern's (#5778): the vehicle limit from sa.ini's StreamingVehicleModels, for Init2, and whether a vehicle
+    // model was asked for in the last STREAMING_VEHICLE_KEEP_REQUESTED_MS (RequestModel keeps the times)
+    static void ChooseVehicleModelLimit();
+    static bool WasVehicleJustRequested(Int32 MI);
+    // sa_modern's (#5807): sa.ini's TrafficVariety, read with the vehicle limit, and StreamVehiclesAndPeds' next car
+    // with it on (streaming.cpp, "Traffic variety")
+    static bool ms_bTrafficVariety;
+    static Int32 StreamVarietyCar();
+    static void SetTrafficVariety(bool bOn);  // Display > Other's Traffic Variety row: kept in sa.ini, used at once
     static void CountPendingModel(int32 index, bool bPending);
     static void MarkModelUsed(int32 index);
     // sa_modern's (#5711, #5712): files the streaming gave up on, after STREAMING_MAX_LOAD_FAILURES failed conversions
@@ -346,10 +356,11 @@ public:
     static uint32 LargestEntryInImage(const char *pImageName);
     static void AllocateStreamingBuffer(int32 sectors);
     static void FitStreamingBuffer(const char *pImageName);
-    static void RemoveModelsNotVisibleFromCullzone();
-    static void RemoveModelsNotVisibleFromCullzoneInSectorList(CPtrList &list);
     static int32 GetCdImageOffset(int32 cdPosn);
     static int32 GetNextFileOnCd(int32 cdPosn, bool bUsePriority);
+#if defined(PLATFORM_LINUX)
+    static void HintNextFilesOnCd(uint32 posn);  // the ports' (#5705): streaming.cpp
+#endif
     static bool ProcessLoadingChannel(int32 ch);
     static bool ConvertBufferToObject(char *pBuffer, int32 index, int32 ch);
     static bool FinishLoadingLargeFile(char *pBuffer, int32 index);

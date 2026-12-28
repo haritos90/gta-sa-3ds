@@ -207,6 +207,8 @@ public:
     static UInt8 GetBelowHorizonGreyGreen() { return m_BelowHorizonGrey.green; }
     static UInt8 GetBelowHorizonGreyBlue() { return m_BelowHorizonGrey.blue; }
     static void Initialise(bool bPalFile);
+    // timecyc.dat's tables, read by Initialise; or timecycp.dat's with PS2 Visuals (#5791), read again when it changes
+    static void LoadColourTables();
     static void InitForRestart();
     static void Shutdown();
     static void Update();

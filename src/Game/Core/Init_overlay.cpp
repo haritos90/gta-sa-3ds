@@ -1637,8 +1637,33 @@ void CDecisionMakerTypesFileLoader::LoadDefaultDecisionMaker()
 
 // PC's has no colorcycle.dat part and works the sun's direction out from two angles. The hour is an Int16 here, where
 // Android has an int: that gives the original's two stack counters for it (the hour and twice it), with a third counting
-// down, and its frame
+// down, and its frame. The tables' read is LoadColourTables since #5791 (PS2 Visuals reads them again when it changes)
 void CTimeCycle::Initialise(bool bPalFile)
+{
+    LoadColourTables();
+
+    // A stand-in for text neither binary can recover (was FAKEMATCH #3489's fAzimuth local), accepted as class K by
+    // the maintainer (#3296, 2026-11-20), as SpawnFlyingComponent's 0.10666668f (#1075) is. Android writes
+    // -3.0f * PI / 4.0f at both calls, and libGTASA's DWARF has no local here (the direction folds to constants).
+    // cl folds that product in double, so the double passed to cos and sin differs in its low bits (86a6c8); the
+    // original's is the product rounded to float, and -2.3561945f is that float
+    m_vecDirnLightToSun.x = cos(-2.3561945f) * cos(PI / 4.0f);
+    m_vecDirnLightToSun.y = sin(-2.3561945f) * cos(PI / 4.0f);
+    m_vecDirnLightToSun.z = sin(PI / 4.0f);
+    m_vecDirnLightToSun.Normalise();
+
+    m_FogReduction = 0;
+
+    m_bExtraColourOn = false;
+}
+
+// timecyc.dat's tables (Initialise's, PC's read). With PS2 Visuals (#5791) they're the PlayStation 2's, timecycp.dat:
+// PC 1.0 ships it (sa_data_files has it, unchanged), and it's PS2 PAL v1.03's DATA\TIMECYCP.DAT byte for byte, the
+// file that version reads (its CTimeCycle::Initialise, which opens TIMECYCP.DAT whatever bPalFile says). Its post
+// effect alphas (127 where timecyc.dat has 255) are kept as they are, as the PS2 keeps them: the PS2's colour filter
+// takes them as a fraction of 128 (CPostEffects::ColourFilter), where PC doubles timecyc.dat's for its 255s. A game
+// without timecycp.dat keeps timecyc.dat's colours, its alphas halved for the PS2's filter
+void CTimeCycle::LoadColourTables()
 {
     int32 nAmbR, nAmbG, nAmbB, nAmbR_Obj, nAmbG_Obj, nAmbB_Obj, nSkyTopR, nSkyTopG, nSkyTopB, nSkyBotR, nSkyBotG,
         nSkyBotB;
@@ -1664,8 +1689,19 @@ void CTimeCycle::Initialise(bool bPalFile)
     Int16 Weathers;
     char *pLine;
 
+    // PS2 Visuals (#5791): timecycp.dat, the PS2's, when it's there
+    bool8 bPS2Alphas = GetPS2Visuals();
+    float alphaScale = 2.0f;  // PC's: timecyc.dat's alphas doubled
     CFileMgr::SetDir("DATA");
-    fid = CFileMgr::OpenFile("TIMECYC.DAT", "rb");
+    fid = bPS2Alphas ? CFileMgr::OpenFile("TIMECYCP.DAT", "rb") : 0;
+    if (fid)
+        alphaScale = 1.0f;  // the PS2's, as they are
+    else
+    {
+        fid = CFileMgr::OpenFile("TIMECYC.DAT", "rb");
+        if (bPS2Alphas)
+            alphaScale = 0.5f;  // timecyc.dat's 255s, as fractions of 128
+    }
     CFileMgr::SetDir("");
 
     for (i = 0; i < NUM_TIMECYCLE_WEATHERS; i++)
@@ -1738,8 +1774,8 @@ void CTimeCycle::Initialise(bool bPalFile)
             m_fPostFx2Blue[Weathers][i] = fPostFx2Blue;
             // the ports (#4427, ubG): PC's low bits of __ftol2's 64-bit integer (dma.h's ClFtol); timecyc.dat's alphas of
             // 255 double to 510, a byte of 254 on PC, where arm64 saturates
-            m_fPostFx1Alpha[Weathers][i] = (UInt8)ClFtol(fPostFx1Alpha * 2.0f);
-            m_fPostFx2Alpha[Weathers][i] = (UInt8)ClFtol(fPostFx2Alpha * 2.0f);
+            m_fPostFx1Alpha[Weathers][i] = (UInt8)ClFtol(fPostFx1Alpha * alphaScale);
+            m_fPostFx2Alpha[Weathers][i] = (UInt8)ClFtol(fPostFx2Alpha * alphaScale);
             m_fCloudAlpha[Weathers][i] = fCloudAlpha;
             m_nHighLightMinIntensity[Weathers][i] = nHighLightMinIntensity;
             m_nWaterFogAlpha[Weathers][i] = nWaterFogAlpha;
@@ -1750,20 +1786,6 @@ void CTimeCycle::Initialise(bool bPalFile)
     }
 
     CFileMgr::CloseFile(fid);
-
-    // A stand-in for text neither binary can recover (was FAKEMATCH #3489's fAzimuth local), accepted as class K by
-    // the maintainer (#3296, 2026-11-20), as SpawnFlyingComponent's 0.10666668f (#1075) is. Android writes
-    // -3.0f * PI / 4.0f at both calls, and libGTASA's DWARF has no local here (the direction folds to constants).
-    // cl folds that product in double, so the double passed to cos and sin differs in its low bits (86a6c8); the
-    // original's is the product rounded to float, and -2.3561945f is that float
-    m_vecDirnLightToSun.x = cos(-2.3561945f) * cos(PI / 4.0f);
-    m_vecDirnLightToSun.y = sin(-2.3561945f) * cos(PI / 4.0f);
-    m_vecDirnLightToSun.z = sin(PI / 4.0f);
-    m_vecDirnLightToSun.Normalise();
-
-    m_FogReduction = 0;
-
-    m_bExtraColourOn = false;
 }
 
 void CPopCycle::Initialise()
@@ -2259,7 +2281,9 @@ void CStreaming::ReadIniFile()
         }
         else if (!CGeneral::faststricmp(pToken1, "vehicles"))
         {
-            desiredNumVehiclesLoaded = atoi(pToken2);
+            // #5778: PC set desiredNumVehiclesLoaded here, and Init2 set 22 over it, so the line never counted on PC
+            // (#5708 let it raise the limit). It's ignored now: the limit is sa.ini's StreamingVehicleModels
+            // (CStreaming::ChooseVehicleModelLimit), as a value above 23 here turned PC's limit off
         }
         else if (!CGeneral::faststricmp(pToken1, "dontbuildpaths"))
         {
@@ -2300,7 +2324,7 @@ void CStreaming::ReadIniFile()
         // PC only
         else if (!CGeneral::faststricmp(pToken1, "def_brightness_pal"))
         {
-            FrontEndMenuManager.m_field3c = atoi(pToken2);
+            FrontEndMenuManager.m_PrefsBrightness = atoi(pToken2);
         }
     }
 
@@ -2308,6 +2332,7 @@ void CStreaming::ReadIniFile()
 #ifdef PLATFORM_3DS
     if (ms_memoryAvailable > STREAMING_DEFAULT_MEMORY)
         ms_memoryAvailable = STREAMING_DEFAULT_MEMORY;
+    desiredNumVehiclesLoaded = PortSettingsBootWorldLimits().carKinds;
 #endif
 }
 

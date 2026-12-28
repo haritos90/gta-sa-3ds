@@ -4,6 +4,7 @@
 
 #include "../Collision/ColPoint.h"
 #include "../Core/Camera.h"
+#include "../Core/Renderer.h"
 #include "../Core/World.h"
 #include "../Maths/Maths.h"
 #include "../RwStuff/setup.h"
@@ -57,19 +58,29 @@ void CPointLights::AddLight(UInt8 Type, CVector Coors, CVector Dir, float Range,
                             UInt8 FogEffect, bool bCastsShadowFromPlayerCarAndPed, CEntity *pArgCastingEntity)
 {
     float DiffX, DiffY, Distance, Mult;
+    // #5777: a light is kept within its range plus POINTLIGHT_CAMERA_MARGIN of the camera, so whatever is drawn near
+    // it is lit by it; above PC's 1.8 that scales with the Draw Distance setting as the lights' coronas do
+    // (CRenderer::GetLightRangeScale), so a car or a ped further down a lit street isn't lit only once near
+    float Window = (Range + POINTLIGHT_CAMERA_MARGIN) * CRenderer::GetLightRangeScale();
 
     DiffX = Coors.x - TheCamera.GetPosition().x;
-    if (DiffX < Range + POINTLIGHT_CAMERA_MARGIN && DiffX > -(Range + POINTLIGHT_CAMERA_MARGIN))
+    if (DiffX < Window && DiffX > -Window)
     {
         DiffY = Coors.y - TheCamera.GetPosition().y;
-        if (DiffY < Range + POINTLIGHT_CAMERA_MARGIN && DiffY > -(Range + POINTLIGHT_CAMERA_MARGIN))
+        if (DiffY < Window && DiffY > -Window)
         {
             if (NumLights < NUM_POINTLIGHTS)
             {
+#ifdef PLATFORM_3DS
                 const float rangeWithMargin = Range + POINTLIGHT_CAMERA_MARGIN;
                 const float DiffZ = Coors.z - TheCamera.GetPosition().z;
                 const float DistSq = DiffX * DiffX + DiffY * DiffY + DiffZ * DiffZ;
                 if (DistSq < rangeWithMargin * rangeWithMargin)
+#else
+                Distance = CMaths::Sqrt(DiffX * DiffX + DiffY * DiffY +
+                                        (Coors.z - TheCamera.GetPosition().z) * (Coors.z - TheCamera.GetPosition().z));
+                if (Distance < Window)
+#endif
                 {
                     aLights[NumLights].Type = Type;
                     aLights[NumLights].FogEffect = FogEffect;
@@ -81,8 +92,12 @@ void CPointLights::AddLight(UInt8 Type, CVector Coors, CVector Dir, float Range,
                     aLights[NumLights].bCastsShadowFromPlayerCarAndPed = bCastsShadowFromPlayerCarAndPed;
                     aLights[NumLights].pCastingEntity = pArgCastingEntity;
 
+#ifdef PLATFORM_3DS
                     const float fullRange = 0.75f * rangeWithMargin;
                     if (DistSq < fullRange * fullRange)
+#else
+                    if (Distance < 0.75f * Window)
+#endif
                     {
                         aLights[NumLights].Red = Red;
                         aLights[NumLights].Green = Green;
@@ -90,8 +105,12 @@ void CPointLights::AddLight(UInt8 Type, CVector Coors, CVector Dir, float Range,
                     }
                     else
                     {
+#ifdef PLATFORM_3DS
                         Distance = CMaths::Sqrt(DistSq);
                         Mult = 1.0f - (Distance / rangeWithMargin - 0.75f) * 4.0f;
+#else
+                        Mult = 1.0f - (Distance / Window - 0.75f) * 4.0f;
+#endif
                         aLights[NumLights].Red = Mult * Red;
                         aLights[NumLights].Green = Mult * Green;
                         aLights[NumLights].Blue = Mult * Blue;

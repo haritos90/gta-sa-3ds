@@ -42,21 +42,13 @@ int32 memoryMgrUnreferencedWord;
 #include <windows.h>
 #undef MoveMemory
 
-// PC-only functions with no name or use in any source (was FAKEMATCH #2926; closed as unimprovable, maintainer 2026-11-19)
-// fuckoff, nullsub_470 and nullsub_471 are written as free functions with their placeholder names:
-// nothing in the exe refers to any of them, so their class, names and parameters are unknown, and only their addresses
-// put them here, ahead of the file's other functions (72f380-72f3a0), which is where cl emits them from.
+// A PC-only function with no name or use in any source (was FAKEMATCH #2926; closed as unimprovable, maintainer 2026-11-19)
+// fuckoff is written as a free function: nothing in the exe refers to it, so its class, name and parameters are
+// unknown, and only its address puts it here, ahead of the file's other functions (72f380). The two empty stubs after
+// it (EmptyMemoryMgrFunction1 and 2) are gone, as nothing called them (#5752).
 HANDLE fuckoff()
 {
     return CreateSemaphoreA(NULL, 1, 1, NULL);
-}
-
-void nullsub_470()
-{
-}
-
-void nullsub_471()
-{
 }
 
 void CMemoryMgr::Init()
@@ -234,10 +226,6 @@ uint32 CMemoryMgr::GetLargestFreeBlock()
 uint32 CMemoryMgr::GetSizeOfHoles()
 {
     return gMainHeap.GetSizeOfHoles() + gSmallHeap.GetSizeOfHoles();
-}
-
-void CMemoryMgr::PrintFrequencies()
-{
 }
 
 void CMemoryMgr::InitMemoryTracking(int32 numIds)

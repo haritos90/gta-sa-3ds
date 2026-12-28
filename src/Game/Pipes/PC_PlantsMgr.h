@@ -21,8 +21,19 @@
 #define NUM_PLANT_SLOTS 4  // real name unknown
 #define NUM_PLANT_MODELS_PER_SET 4  // real name unknown
 #define NUM_PLANT_TEXTURES_PER_SET 4  // real name unknown
-#define MAX_NUM_PLANT_LOCTRIS 256  // real name unknown
-#define MAX_NUM_PLANT_COLENTRIES 40  // real name unknown
+// #5777: PC's 256, which a countryside drive (Red County, 45 m/s) nearly filled within PC's 100 m (239 at most); with
+// the triangles' range scaled (CPlantMgr::GetRangeScale) the same drive kept at most 713. A triangle finds no room once
+// they're taken, in the order they come into range, not the nearest first
+// #5824: 4096 for Grass Distance's further ranges (up to 500 m of triangles: 25 times PC's area)
+#ifdef PLATFORM_3DS
+// Keep compact plant location triangle and collision cache pools on console.
+#define MAX_NUM_PLANT_LOCTRIS 256
+#define MAX_NUM_PLANT_COLENTRIES 40
+#else
+#define MAX_NUM_PLANT_LOCTRIS 4096  // real name unknown; PC 256
+// #5824: the big ground entities within the collision cache's range: PC's 40 within 340 m, 120 for up to 540 m
+#define MAX_NUM_PLANT_COLENTRIES 120  // real name unknown; PC 40
+#endif
 #define NUM_PLANTS_PER_LOCTRI 3  // real name unknown; same as PLANTSURFPROP_NUM_PLANTS (PlantSurfPropMgr.h)
 // the close list a location triangle that only creates objects goes on (CPlantLocTri::Add and Release): the last slot's
 #define PLANT_SLOT_OBJECTS_ONLY 3  // real name unknown
@@ -32,6 +43,15 @@
 #define PLANTMGR_LOCTRI_RANGE 100.0f  // real name unknown
 #define PLANTMGR_COLENTITY_RANGE_SQR (PLANTMGR_COLENTITY_RANGE * PLANTMGR_COLENTITY_RANGE)  // real name unknown
 #define PLANTMGR_LOCTRI_RANGE_SQR (PLANTMGR_LOCTRI_RANGE * PLANTMGR_LOCTRI_RANGE)  // real name unknown
+// #5777: above PC's 1.8 Draw Distance the plants' triangles reach further (CPlantMgr::GetRangeScale); the collision
+// cache reaches this much further than them (PC's 340 m at least, ms_fColEntityRange), so every triangle within them
+// is in a cached entity. #5824: Grass Distance takes them to PLANTMGR_LOCTRI_RANGE_LIMIT at most
+#define PLANTMGR_COLENTITY_MARGIN 40.0f
+#define PLANTMGR_LOCTRI_RANGE_LIMIT 500.0f
+// #5824: Display > Graphics > Draw Distance's Grass Distance row: its range and step; 0 (sa.ini, the row's Off) is PC's
+#define GRASS_DISTANCE_LOWEST 1.0f
+#define GRASS_DISTANCE_HIGHEST 3.0f
+#define GRASS_DISTANCE_STEP 0.25f
 // LoadPlantsDat's fields on a line of plants.dat. Real name unknown
 #define NUM_PLANT_CONFIG_FIELDS 18  // real name unknown
 
@@ -147,6 +167,14 @@ public:
     static void PortKickGrassJob();
 #endif
     static void UpdateAmbientColor();
+    // new (#5777): PC_PlantsMgr.cpp's GetRangeScale has their comment
+    static float GetRangeScale();
+    static float ms_fLocTriRange;
+    // new (#5824): the collision cache's range for this update (PC's PLANTMGR_COLENTITY_RANGE at least), and the Grass
+    // Distance setting (sa.ini's [Display] GrassDistance: 0 PC's, 1 to 3 times #5777's ranges)
+    static float ms_fColEntityRange;
+    static float GetGrassDistanceSetting();
+    static void SetGrassDistanceSetting(float Scale);
 private:
     static float CalculateWindBending();
 public:

@@ -126,7 +126,7 @@ void CStreaming::RemoveModel(int32 index)
 void CStreaming::DeleteRwObjectsBehindCamera(int32) { worldLooks++; }
 bool CStreaming::DeleteLeastUsedEntityRwObject(bool, uint32) { worldLooks++; return false; }
 bool CStreaming::RemoveLoadedZoneModel() { worldLooks++; return false; }
-bool CStreaming::RemoveLoadedVehicle() { worldLooks++; return false; }
+bool CStreaming::RemoveLoadedVehicle(bool) { worldLooks++; return false; }
 bool CStreaming::IsTxdUsedByRequestedModels(int32) { return false; }
 bool CStreaming::AreAnimsUsedByRequestedModels(int32) { return false; }
 Int32 CLoadedCarGroup::CountMembers() { worldLooks++; return 0; }

@@ -540,7 +540,7 @@ void CCheat::DoPadCheats()
 #ifdef _WIN32
     // the Windows exes' SDL has no window of its own, so it reads the pads in the background too: as PC's
     // DISCL_FOREGROUND pads (dinput_pads.cpp), nothing is taken while the game's window isn't the foreground one
-    if (GetForegroundWindow() != (HWND)PSGLOBAL(m_field0))
+    if (GetForegroundWindow() != (HWND)PSGLOBAL(hWnd))
         takePresses = false;
 #endif
     for (int32 pad = 0; pad < MAX_CHEAT_PADS; pad++)

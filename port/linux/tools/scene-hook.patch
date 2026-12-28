@@ -1,5 +1,5 @@
 diff --git a/port/linux/platform/cdstream_linux.cpp b/port/linux/platform/cdstream_linux.cpp
-index 36a6b5e..6287fa9 100644
+index c10cf9a16..64f2243e4 100644
 --- a/port/linux/platform/cdstream_linux.cpp
 +++ b/port/linux/platform/cdstream_linux.cpp
 @@ -14,6 +14,7 @@
@@ -10,7 +10,7 @@ index 36a6b5e..6287fa9 100644
  #include <string.h>
  #include <sys/stat.h>
  #include <time.h>
-@@ -186,6 +187,11 @@ int CdStreamRead(int cid, void *pBuffer, unsigned int posn, unsigned int size)
+@@ -260,6 +261,11 @@ int CdStreamRead(int cid, void *pBuffer, unsigned int posn, unsigned int size)
      queue[queueLast] = cid;
      queueLast = (queueLast + 1) % (numChannels + 1);
      pthread_cond_signal(&queued);
@@ -23,7 +23,7 @@ index 36a6b5e..6287fa9 100644
      return 1;
  }
 diff --git a/port/linux/stubs/audio_null.cpp b/port/linux/stubs/audio_null.cpp
-index 769e404..bf07eea 100644
+index 769e404fc..bf07eea4f 100644
 --- a/port/linux/stubs/audio_null.cpp
 +++ b/port/linux/stubs/audio_null.cpp
 @@ -10,6 +10,9 @@
@@ -49,7 +49,7 @@ index 769e404..bf07eea 100644
      clock_gettime(CLOCK_MONOTONIC, &now);
      return (long int)(now.tv_sec * 1000 + now.tv_nsec / 1000000);
 diff --git a/src/Game/Animation/CutsceneMgr.cpp b/src/Game/Animation/CutsceneMgr.cpp
-index 41c6f44..d912b45 100644
+index 41c6f4445..d912b4557 100644
 --- a/src/Game/Animation/CutsceneMgr.cpp
 +++ b/src/Game/Animation/CutsceneMgr.cpp
 @@ -1,4 +1,5 @@
@@ -70,10 +70,40 @@ index 41c6f44..d912b45 100644
          CPad::GetPad(0)->GetReturnJustDown() || CPad::GetPad(0)->GetKeyJustDown(' ') || !isForegroundWindow())
          return true;
 diff --git a/src/Game/Core/Game.cpp b/src/Game/Core/Game.cpp
-index 0678699..9ad22aa 100644
+index e170cde31..e59e3b7fc 100644
 --- a/src/Game/Core/Game.cpp
 +++ b/src/Game/Core/Game.cpp
-@@ -539,6 +539,32 @@ void CGame::InitialiseWhenRestarting()
+@@ -1,4 +1,6 @@
+ #include <string.h>
++#include <stdio.h>  // the scene hook's
++#include <stdlib.h>
+ #include <vector>
+ #include "Game.h"
+ #include "Camera.h"
+@@ -493,6 +495,22 @@ void CGame::InitialiseWhenRestarting()
+         if (CGenericGameStorage::GenericLoad(bWrongVersion))
+         {
+             CTrain::InitTrains();
++            // side-by-side scene hook: $GTASA_SAVE_AFTER_LOAD, the save loaded and written again at once, as GenericSave
++            // writes it, into slot 8 (GTASAsf8.b), before a frame has run (tools/save-roundtrip.py full, #5854)
++            if (getenv("GTASA_SAVE_AFTER_LOAD"))
++            {
++                CGenericGameStorage::MakeValidSaveName(7);
++                bool saved = CGenericGameStorage::GenericSave(7);
++                const char *ready = getenv("GTASA_SCENE_READY");
++                FILE *file = ready ? fopen(ready, "w") : NULL;
++                if (file)
++                {
++                    fprintf(file, "saved after load %d\n", (int)saved);
++                    fclose(file);
++                }
++                fprintf(stderr, "scene: saved after load: %d\n", (int)saved);
++                exit(saved ? 0 : 1);
++            }
+         }
+         else
+         {
+@@ -535,6 +553,33 @@ void CGame::InitialiseWhenRestarting()
      D3DPoolsSetEnabled(1);
  }
  
@@ -82,6 +112,7 @@ index 0678699..9ad22aa 100644
 +#include <stdlib.h>
 +#include "../SaveLoad/pcsave.h"
 +#include "../Control/commands.h"
++#include "Stats.h"
 +#include <windows.h>  // GetTickCount, for the frame rate
 +RwBool RwGrabScreen(RwCamera *camera, RwChar *filename);  // Main.cpp: the front buffer to a BMP ($GTASA_SCENE_SHOT)
 +// $GTASA_SCENE: "camX camY camZ lookX lookY lookZ hour minute weather pedX pedY pedZ pedHeading carModel carX carY
@@ -106,12 +137,9 @@ index 0678699..9ad22aa 100644
  void CGame::Process()
  {
      uint32 millisecondTimer;
-@@ -578,9 +604,15 @@ void CGame::Process()
+@@ -546,6 +591,12 @@ void CGame::Process()
      millisecondTimer = CTimer::GetCurrentTimeInMilleseconds();
- #ifdef PLATFORM_3DS
-     CRadar::PortUpdateRadarTileStreaming();
- #endif
-     PORT_UPDATE(PORT_UPDATE_STREAM, CStreaming::Update());
+     CStreaming::Update();
      millisecondTimer = CTimer::GetCurrentTimeInMilleseconds() - millisecondTimer;
 +    // side-by-side scene hook: $GTASA_SCENE_REPEATABLE takes the streamer's and the population's wall-clock time as 0,
 +    // so PC's budgets below (peds added only after a streaming update under 4 ms, cars only after a population update
@@ -122,19 +150,19 @@ index 0678699..9ad22aa 100644
  
      CCutsceneMgr::Update();
  
-@@ -642,6 +674,8 @@ void CGame::Process()
+@@ -596,6 +647,8 @@ void CGame::Process()
              millisecondTimer = CTimer::GetCurrentTimeInMilleseconds();
-             PORT_UPDATE(PORT_UPDATE_POPULATION, CPopulation::Update(true));
+             CPopulation::Update(true);
              millisecondTimer = CTimer::GetCurrentTimeInMilleseconds() - millisecondTimer;
 +            if (repeatable)
 +                millisecondTimer = 0;
          }
          else
          {
-@@ -760,6 +794,494 @@ void CGame::Process()
+@@ -705,6 +758,524 @@ void CGame::Process()
      }
  
-     PORT_UPDATE(PORT_UPDATE_WATER, CWaterLevel::PreRenderWater());
+     CWaterLevel::PreRenderWater();
 +
 +    static int loadedAt = -1;  // the scene hook's load report: the game time it waits from, -2 once made
 +    do  // the load report of the scene hook
@@ -518,6 +546,36 @@ index 0678699..9ad22aa 100644
 +        if (saveWait == 20)
 +        {
 +            saveWait = -1;
++            // $GTASA_SAVE_STATE (#5854): more in the save than a new game has, for tools/save-roundtrip.py's reference
++            // saves: "garage" the scene's car stored in the first safehouse's garage, "gangs" gang strengths in every
++            // zone info, "tags" Grove Street's tags sprayed, "stats" some stats, the score and a weapon
++            if (const char *state = getenv("GTASA_SAVE_STATE"))
++            {
++                if (strstr(state, "garage"))
++                    for (int i = 0; i < CPools::GetVehiclePool().GetSize(); i++)
++                        if (CVehicle *car = CPools::GetVehiclePool().GetSlot(i))
++                        {
++                            CGarages::aCarsInSafeHouse[0][0].StoreCar(car);
++                            break;
++                        }
++                if (strstr(state, "gangs"))
++                    for (int i = 0; i < CTheZones::TotalNumberOfZoneInfos; i++)
++                        CTheZones::ZoneInfoArray[i].aGangStrengths[i % 10] = (UInt8)(10 + i % 50);
++                if (strstr(state, "tags"))
++                {
++                    CRect grove(2300.0f, -1800.0f, 2600.0f, -1600.0f);
++                    CTagManager::SetAlphaInArea(grove, 255);
++                }
++                if (strstr(state, "stats"))
++                {
++                    CStats::SetStatValue(PEOPLE_KILLED_BY_PLAYER, 42.0f);
++                    CStats::IncrementStat(TOTAL_PROGRESS, 3.0f);
++                    CStats::RegisterMissionAttempted(3);
++                    CWorld::Players[0].Score = 123456;
++                    FindPlayerPed()->GiveWeapon(WEAPONTYPE_AK47, 300, false);
++                }
++                fprintf(stderr, "scene: save state %s\n", state);
++            }
 +            int code = PcSaveHelper.SaveSlot((int8)atoi(getenv("GTASA_SAVE_SLOT")));
 +            const char *ready = getenv("GTASA_SCENE_READY");
 +            FILE *file = ready ? fopen(ready, "w") : NULL;
@@ -627,7 +685,7 @@ index 0678699..9ad22aa 100644
  
  void CGame::GenerateTempPedAtStartOfNetworkGame()
 diff --git a/src/Game/Core/LoadMonitor.cpp b/src/Game/Core/LoadMonitor.cpp
-index 1e1e1c1..226c556 100644
+index 1e1e1c1b0..226c556e1 100644
 --- a/src/Game/Core/LoadMonitor.cpp
 +++ b/src/Game/Core/LoadMonitor.cpp
 @@ -1,4 +1,5 @@
@@ -650,7 +708,7 @@ index 1e1e1c1..226c556 100644
          m_eProcLevel = m_eProcLevelToForce;
  }
 diff --git a/src/Game/FrontEnd/Frontend.cpp b/src/Game/FrontEnd/Frontend.cpp
-index 6d4e932..a0e5334 100644
+index 5161209f2..2a06ba664 100644
 --- a/src/Game/FrontEnd/Frontend.cpp
 +++ b/src/Game/FrontEnd/Frontend.cpp
 @@ -5,6 +5,9 @@
@@ -663,14 +721,14 @@ index 6d4e932..a0e5334 100644
  // ahead of what brings in handlingMgr.h, as the original's .bss has Camera.h's MIN_HORIZONTAL_ACCEL first
  #include "../Core/Camera.h"
  #include "Menus.h"
-@@ -2231,6 +2234,48 @@ void CMenuManager::JumpToGenericMessageScreen(int8 NewScreen, const char *Headin
+@@ -2332,6 +2335,48 @@ void CMenuManager::JumpToGenericMessageScreen(int8 NewScreen, const char *Headin
  
  void CMenuManager::Process()
  {
 +    // side-by-side scene hook (port/linux/tools/scene-hook.patch): $GTASA_LOAD_SLOT loads that slot from the main menu
 +    // $GTASA_SCENE_MENU: the main menu as it is: "applied" in $GTASA_SCENE_READY 100 frames after it first shows,
 +    // "ready" 200 frames later
-+    if (m_field5c && m_MainMenu && getenv("GTASA_SCENE_MENU"))
++    if (m_bMenuActive && m_MainMenu && getenv("GTASA_SCENE_MENU"))
 +    {
 +        static int menuFrames;
 +        menuFrames++;
@@ -688,42 +746,38 @@ index 6d4e932..a0e5334 100644
 +                RwGrabScreen(Scene.camera, (RwChar *)getenv("GTASA_SCENE_SHOT"));
 +        }
 +    }
-+    // Not on the menu's first frame, while m_field33 (the start-up's request to open it) is still set: there
-+    // SwitchMenuOnAndOff takes m_field33 over m_field32 and the menu stays on in play (m_field5c), so the save thread's
-+    // HAS_SAVE_GAME_FINISHED never passes and $ONMISSION stays 1. A frame later m_field32 closes it, as a real load
-+    // does. But $GTASA_PORT_PLAY (and $GTASA_SCENE) leave the menu at the end of its first frame, m_field5c cleared: a
++    // Not on the menu's first frame, while m_bWantsToOpenMenu (the start-up's request to open it) is still set: there
++    // SwitchMenuOnAndOff takes m_bWantsToOpenMenu over m_bWantsToCloseMenu and the menu stays on in play (m_bMenuActive), so the save thread's
++    // HAS_SAVE_GAME_FINISHED never passes and $ONMISSION stays 1. A frame later m_bWantsToCloseMenu closes it, as a real load
++    // does. But $GTASA_PORT_PLAY (and $GTASA_SCENE) leave the menu at the end of its first frame, m_bMenuActive cleared: a
 +    // load asked a frame later never came and a new game started instead (#4956: fpsDiff's runs "loaded" day 1 with
 +    // money 0). There it is asked on the first frame; the menu is off in play all the same
 +    static bool sceneLoadAsked;
-+    if (m_field5c && m_MainMenu && (!m_field33 || getenv("GTASA_PORT_PLAY") || getenv("GTASA_SCENE")) &&
++    if (m_bMenuActive && m_MainMenu && (!m_bWantsToOpenMenu || getenv("GTASA_PORT_PLAY") || getenv("GTASA_SCENE")) &&
 +        !sceneLoadAsked && getenv("GTASA_LOAD_SLOT"))
 +    {
 +        sceneLoadAsked = true;
-+        m_field15f = (int8)atoi(getenv("GTASA_LOAD_SLOT"));
-+        bool valid = CGenericGameStorage::CheckSlotDataValid(m_field15f);
-+        fprintf(stderr, "scene: load slot %d: %s\n", (int)m_field15f, valid ? "valid" : "not valid");
++        SelectedSlot = (int8)atoi(getenv("GTASA_LOAD_SLOT"));
++        bool valid = CGenericGameStorage::CheckSlotDataValid(SelectedSlot);
++        fprintf(stderr, "scene: load slot %d: %s\n", (int)SelectedSlot, valid ? "valid" : "not valid");
 +        if (valid)
 +        {
-+            m_field32 = true;
++            m_bWantsToCloseMenu = true;
 +            CGame::bMissionPackGame = 0;
 +            WantsToLoad = true;
 +        }
 +    }
-     if (m_field5c)
+     if (m_bMenuActive)
      {
-         ProcessStreaming(m_field5b);
+         ProcessStreaming(m_bLoadingMap);
 diff --git a/src/Game/FrontEnd/loadingscreen.cpp b/src/Game/FrontEnd/loadingscreen.cpp
-index ad79307..0b1c0b4 100644
+index 181d8c9b4..b3a857deb 100644
 --- a/src/Game/FrontEnd/loadingscreen.cpp
 +++ b/src/Game/FrontEnd/loadingscreen.cpp
-@@ -229,10 +229,16 @@ void CLoadingScreen::LoadSplashes()
+@@ -191,6 +191,12 @@ void CLoadingScreen::LoadSplashes()
          choices[i] = i;
  
      QueryPerformanceCounter(&seed);
- #ifdef PLATFORM_3DS
-     if (PortRepeatable())
-         seed.LowPart = PortRepeatableSeed(0);
- #endif
 +    // side-by-side scene hook: $GTASA_SCENE_REPEATABLE seeds with 0, not the clock. rand() is drawn from this seed
 +    // until a level loads, and CAERadioTrackManager::Initialise picks the radio's first station from it.
 +    // CMenuManager::Initialise keeps that station as m_PrefsRadioStation, InitialiseWhenRestarting tunes the loaded
@@ -746,7 +800,7 @@ index ad79307..0b1c0b4 100644
      {
          int32 value;
 diff --git a/src/Game/Renderer/PostEffects.cpp b/src/Game/Renderer/PostEffects.cpp
-index b39a4ac..6804e5c 100644
+index 84e349bae..66423e360 100644
 --- a/src/Game/Renderer/PostEffects.cpp
 +++ b/src/Game/Renderer/PostEffects.cpp
 @@ -21,6 +21,7 @@
@@ -780,7 +834,7 @@ index b39a4ac..6804e5c 100644
          return;
  
 diff --git a/src/Game/Renderer/clouds.cpp b/src/Game/Renderer/clouds.cpp
-index 3a2e30e..5801fcc 100644
+index a361f80e8..9f7303b3e 100644
 --- a/src/Game/Renderer/clouds.cpp
 +++ b/src/Game/Renderer/clouds.cpp
 @@ -1,6 +1,7 @@
@@ -791,7 +845,7 @@ index 3a2e30e..5801fcc 100644
  #include "Coronas.h"
  #include "specialfx.h"
  #include "Draw.h"
-@@ -1350,6 +1351,8 @@ void CClouds::MovingFog_Update()
+@@ -1574,6 +1575,8 @@ void CClouds::MovingFog_Update()
  
  void CClouds::MovingFogRender()
  {
@@ -801,10 +855,10 @@ index 3a2e30e..5801fcc 100644
          return;
  
 diff --git a/src/Game/win/osw.cpp b/src/Game/win/osw.cpp
-index 5ce6bb9..c9dc518 100644
+index 08e283773..c41e83786 100644
 --- a/src/Game/win/osw.cpp
 +++ b/src/Game/win/osw.cpp
-@@ -436,6 +436,15 @@ char *InitUserDirectories()
+@@ -435,6 +435,15 @@ char *InitUserDirectories()
      static char gUserFilesDir[MAX_PATH]; // real name unknown: named from its use here (was unk_c92368)
      static int32 gUserFolderState; // the fix's own: 0 not chosen yet, 1 one that can be written, 2 none can
  
@@ -820,7 +874,7 @@ index 5ce6bb9..c9dc518 100644
      if (gUserFolderState == 0)
      {
          // the candidates, in order; [0] is the documents', the one given when none can be written
-@@ -1408,7 +1417,11 @@ static RwInt32 RendererIndex(const char *name)
+@@ -1425,7 +1434,11 @@ static RwInt32 RendererIndex(const char *name)
  // which the dialog's OK saves as usual. Any other value is no choice
  static RwBool RendererFromEnvironment(char *name, DWORD size)
  {
@@ -833,7 +887,7 @@ index 5ce6bb9..c9dc518 100644
  
      if (length == 0 || length >= size || RendererIndex(name) < 0)
      {
-@@ -1806,6 +1819,8 @@ INT_PTR CALLBACK DialogFunc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lPara
+@@ -2057,6 +2070,8 @@ INT_PTR CALLBACK DialogFunc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lPara
      {
      case WM_INITDIALOG:
          DialogInitDialog(hDlg, message, wParam, lParam);
@@ -842,20 +896,20 @@ index 5ce6bb9..c9dc518 100644
          return FALSE;
  
      case WM_COMMAND:
-@@ -4538,6 +4553,16 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
+@@ -4852,6 +4867,16 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
                          RsEventHandler(rsFRONTENDIDLE, NULL);
                      }
  
 +                    // scene hook: $GTASA_SCENE leaves the menu at once as the port's $GTASA_PORT_PLAY does (the user
 +                    // pause ended, the brightness's ramp set: $GTASA_SCENE_BRIGHTNESS, the menu's 0-384, or the saved)
-+                    if (getenv("GTASA_SCENE") && FrontEndMenuManager.m_field5c)
++                    if (getenv("GTASA_SCENE") && FrontEndMenuManager.m_bMenuActive)
 +                    {
-+                        FrontEndMenuManager.m_field5c = false;
++                        FrontEndMenuManager.m_bMenuActive = false;
 +                        CTimer::EndUserPause();
 +                        if (getenv("GTASA_SCENE_BRIGHTNESS"))
-+                            FrontEndMenuManager.m_field3c = atoi(getenv("GTASA_SCENE_BRIGHTNESS"));
-+                        gamma.setGamma(FrontEndMenuManager.m_field3c / BRIGHTNESS_GAMMA_SCALE, true);
++                            FrontEndMenuManager.m_PrefsBrightness = atoi(getenv("GTASA_SCENE_BRIGHTNESS"));
++                        gamma.setGamma(FrontEndMenuManager.m_PrefsBrightness / BRIGHTNESS_GAMMA_SCALE, true);
 +                    }
-                     if (FrontEndMenuManager.m_field5c && !FrontEndMenuManager.WantsToLoad)
+                     if (FrontEndMenuManager.m_bMenuActive && !FrontEndMenuManager.WantsToLoad)
                      {
                          break;

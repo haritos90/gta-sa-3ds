@@ -2,6 +2,7 @@
 #include <string.h>
 #include "RQES2.h"
 #include "../../../../OSWrapper/OS_BASE/OS/OSSystem.h"
+#include "../../../../glue/renderer_glue.h"  // PC: Render Scale (#5816)
 
 const char *rqVendor;
 const char *rqRenderer;
@@ -17,7 +18,6 @@ void RQ_Command_rqInit(char *&qData)
     const char *glRenderer = (const char *)glGetString(GL_RENDERER);
     rqRenderer = strdup(glRenderer);
 
-    const char *extensions = (const char *)glGetString(GL_EXTENSIONS);
 
     // PC: a desktop GPU's caps (docs/linux-port.md's Android differences, item 9): none of Android's Adreno 320,
     // Mali, slow-GPU or low-memory branches, and the 24-bit depth, packed depth-stencil and RGBA8 render targets that
@@ -26,21 +26,21 @@ void RQ_Command_rqInit(char *&qData)
     RQCaps[RQC_Depth24] = true;
     RQCaps[RQC_PackedDepthStencil] = true;
 
-    if (strstr(extensions, "GL_NV_depth_nonlinear"))
+    if (GLAD_GL_NV_depth_nonlinear)
         RQCaps[RQC_NonLinearZ] = true;
 
-    if (strstr(extensions, "GL_EXT_texture_compression_dxt1") || strstr(extensions, "GL_EXT_texture_compression_s3tc"))
+    if (GLAD_GL_EXT_texture_compression_dxt1 || GLAD_GL_EXT_texture_compression_s3tc)
         RQCaps[RQC_DXT] = true;
 
-    if (strstr(extensions, "GL_AMD_compressed_ATC_texture"))
+    if (GLAD_GL_AMD_compressed_ATC_texture)
         RQCaps[RQC_ATC] = true;
 
-    if (strstr(extensions, "GL_IMG_texture_compression_pvrtc"))
+    if (GLAD_GL_IMG_texture_compression_pvrtc)
         RQCaps[RQC_PVR] = true;
 
     RQCaps[RQC_RenderRGBA8] = true;
 
-    if (strstr(extensions, "GL_EXT_texture_filter_anisotropic"))
+    if (GLAD_GL_EXT_texture_filter_anisotropic)
         RQCaps[RQC_Aniso] = true;
 
     RQCaps[RQC_VertexState] = false;
@@ -89,6 +89,19 @@ void RQ_Command_rqSwapBuffers(char *&qData)
 {
     OS_ScreenSwapBuffers();
 }
+
+// PC: Render Scale (#5816): the scene drawn at the scale from here, and filtered into the video mode's back buffer at
+// rqSceneEnd (glue/rwmbr_gl.cpp)
+void RQ_Command_rqSceneBegin(char *&qData)
+{
+    float scale = RQ_PopFromQueue<float>(qData);
+    PortRendererSceneBegin(scale);
+}
+
+void RQ_Command_rqSceneEnd(char *&qData) { PortRendererSceneEnd(); }
+
+// PC: F12's screenshot (#5829): the back buffer through the swap's pass, read (glue/rwmbr_gl.cpp)
+void RQ_Command_rqScreenshot(char *&qData) { PortRendererScreenshot(); }
 
 void RQ_Command_rqDebugMarker(char *&qData)
 {

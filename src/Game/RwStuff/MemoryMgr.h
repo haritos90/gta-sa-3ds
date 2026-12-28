@@ -57,7 +57,6 @@ public:
     // libGTASA's DWARF declares these (MemoryMgr.h:95, :96); no libGTASA unit defines them
     static void InitAllocationCapture(uint32);
     static uint32 CaptureAllocation();
-    static void PrintFrequencies();
     static uint32 GetLargestFreeBlock();
     static uint32 GetSizeOfHoles();
     // libGTASA's DWARF declares these (MemoryMgr.h:104, :105, :106, :108); no libGTASA unit defines them

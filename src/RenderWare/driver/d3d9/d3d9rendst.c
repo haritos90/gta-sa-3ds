@@ -9,6 +9,11 @@
    (0xff000000) (#4452) */
 
 /* The file's RCS id, which the exe holds with these bytes */
+/* New (sa_modern #5781): where linear fog is whole, when not 0: the game draws past the far clip it fogs to (Main.cpp's
+ * BeginFarClipBeyondFog, which defines it: the Windows exe links this driver and RWMBR's together), so what crosses
+ * it isn't cut off there. 0 is RenderWare's: the camera's far plane */
+extern RwReal _rwFogEndOverride;
+
 static const char rcsid[] = "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/d3d9/d3d9rendst.c#1 $";
 
 /* The D3D9 driver's render state cache (the SDK's driver/d3d9/d3d9rendst.obj in rwcore.lib, stamped 48 build 9044, which
@@ -1564,7 +1569,7 @@ rwD3D9RenderStateFogType(RwFogType fogType)
     if (fogType == rwFOGTYPELINEAR)
     {
         const RwReal fogStart = dgGGlobals.curCamera->fogPlane;
-        const RwReal fogEnd = dgGGlobals.curCamera->farPlane;
+        const RwReal fogEnd = _rwFogEndOverride > 0.0f ? _rwFogEndOverride : dgGGlobals.curCamera->farPlane;
 
         rwD3D9SetRenderStateInline(D3DRS_FOGSTART, FLOATASDWORD(fogStart));
         rwD3D9SetRenderStateInline(D3DRS_FOGEND, FLOATASDWORD(fogEnd));

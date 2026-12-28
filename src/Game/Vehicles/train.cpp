@@ -332,14 +332,6 @@ void CTrain::UpdateTrains()
 {
 }
 
-void ProcessTrainAnnouncements()
-{
-}
-
-void PlayAnnouncement(UInt8 Event, UInt8 iStation)
-{
-}
-
 float CTrain::GetDooorAngleOpenRatio(uint32 iDoorIndex) const
 {
     float f = 0.0f;
@@ -568,10 +560,6 @@ void TrainHitStuff(CPtrList &list, CEntity *pException)
             }
         }
     }
-}
-
-void CTrain::OpenTrainDoor(float timeRatio)
-{
 }
 
 void CTrain::AddPassenger(CPed *pPed)

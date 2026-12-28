@@ -109,6 +109,4 @@ public:
             m_pFrameDataArray[0].Flags &= ~ANIMFRAME_VELOCITY_EXTRACTION_3D;
     }
     ListLink *GetList() { return &m_list; }
-    void LoadFramesIntoSPR();
-    void ForAllFramesInSPR(AnimBlendFrameCallback cb, void *pData, uint32 addr);
 };

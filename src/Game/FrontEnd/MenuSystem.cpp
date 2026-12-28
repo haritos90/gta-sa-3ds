@@ -21,6 +21,7 @@
 
 #include <string.h>
 #include <stdio.h>
+#include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 // The numbers left bare in this file (#4452): the item and column subscripts go with their own parameters (Item4,
 // active5...), and the colours are CRGBA components (the menus' 225 grey, the windows' black at 190 alpha, full alpha),
@@ -67,9 +68,9 @@ uint8 CMenuSystem::CreateNewMenu(uint8 type, char *Header, float x, float y, flo
         if (said < 10)
         {
             said++;
-            fprintf(stderr, "CMenuSystem::CreateNewMenu: menu %s not made: both menus are in use (a script left one "
+            PortLogWarn("CMenuSystem::CreateNewMenu: menu %s not made: both menus are in use (a script left one "
                             "up?); its id is MENU_NONE\n",
-                    Header ? Header : "(no header)");
+                        Header ? Header : "(no header)");
         }
         return (uint8)MENU_NONE;
     }

@@ -194,11 +194,11 @@ bool HasDiagSubstring(const char *needle)
 class TestBankLoader : public CAEMP3BankLoader
 {
 public:
-    Int16 PendingCount() const { return field_666; }
-    Int16 WriteCursor() const { return field_668; }
+    Int16 PendingCount() const { return m_nNumRequests; }
+    Int16 WriteCursor() const { return m_nNextRequest; }
     UInt32 AllocFailCount() const { return m_AllocFailCount; }
     UInt32 StreamFailCount() const { return m_StreamFailCount; }
-    const tBankRequest &RequestAt(int index) const { return field_24[index]; }
+    const tBankRequest &RequestAt(int index) const { return m_aRequests[index]; }
     UInt8 RetriesAt(int index) const { return m_RequestRetries[index]; }
     UInt8 CooldownAt(int index) const { return m_RequestCooldown[index]; }
     void *ReadScratch() const { return m_pReadScratch; }
@@ -211,7 +211,7 @@ public:
         int count = 0;
         for (int i = 0; i < BANK_MAX_REQUESTS; i++)
         {
-            if (field_24[i].Status == status)
+            if (m_aRequests[i].Status == status)
                 count++;
         }
         return count;
@@ -221,8 +221,8 @@ public:
     {
         for (int i = 0; i < BANK_MAX_REQUESTS; i++)
         {
-            if (field_24[i].Status != BANK_REQUEST_FREE && field_24[i].Bank == bank &&
-                field_24[i].BankSlot == slot && field_24[i].Sound == sound)
+            if (m_aRequests[i].Status != BANK_REQUEST_FREE && m_aRequests[i].Bank == bank &&
+                m_aRequests[i].BankSlot == slot && m_aRequests[i].Sound == sound)
                 return i;
         }
         return -1;
@@ -232,19 +232,19 @@ public:
     void InjectRequest(int index, int32 status, Int16 bank, Int16 slot, Int16 sound, void *buffer, char *data,
                        tBankSlot *bankSlot, UInt32 numBytes)
     {
-        field_24[index].Status = status;
-        field_24[index].Bank = bank;
-        field_24[index].BankSlot = slot;
-        field_24[index].Sound = sound;
-        field_24[index].pBuffer = buffer;
-        field_24[index].pData = data;
-        field_24[index].pBankSlot = bankSlot;
-        field_24[index].NumBytes = numBytes;
-        field_24[index].PackFile = 0;
-        field_24[index].Offset = 0;
+        m_aRequests[index].Status = status;
+        m_aRequests[index].Bank = bank;
+        m_aRequests[index].BankSlot = slot;
+        m_aRequests[index].Sound = sound;
+        m_aRequests[index].pBuffer = buffer;
+        m_aRequests[index].pData = data;
+        m_aRequests[index].pBankSlot = bankSlot;
+        m_aRequests[index].NumBytes = numBytes;
+        m_aRequests[index].PackFile = 0;
+        m_aRequests[index].Offset = 0;
         m_RequestRetries[index] = 0;
         m_RequestCooldown[index] = 0;
-        field_666++;
+        m_nNumRequests++;
     }
 
     tBankSlot *SlotPtr(int slot) { return &m_pBankSlotData[slot]; }
@@ -859,7 +859,7 @@ void TestRingWraparoundAndInitOom()
     PopulateBank(gPackImage, 49152, &small0[0], (UInt32)small0.size(), &small1[0], (UInt32)small1.size());
     SetupStandardConfig(0, 32768, 49152, 512);
 
-    // First verify Initialise fails cleanly when field_1c Malloc returns NULL.
+    // First verify Initialise fails cleanly when m_pBankBuffer Malloc returns NULL.
     {
         gMallocFailCountdown = 1;
         TestBankLoader initFailLoader;
@@ -876,7 +876,7 @@ void TestRingWraparoundAndInitOom()
     loader.readAudioStreams();
     CHECK(loader.FindRequest(0, 0, -1) == 0);
 
-    // Enqueue and complete 55 other requests across slots 1..3 so field_668 wraps past 0.
+    // Enqueue and complete 55 other requests across slots 1..3 so m_nNextRequest wraps past 0.
     for (int round = 0; round < 55; round++)
     {
         Int16 slot = (Int16)(1 + (round % 3));
@@ -1002,7 +1002,7 @@ void TestScratchBufferReuseAndDestructor()
             CHECK(memcmp(buf, &exactS1[0], exactS1Bytes) == 0);
     }
 
-    // Destructor must free both field_1c and the preallocated read scratch buffer.
+    // Destructor must free both m_pBankBuffer and the preallocated read scratch buffer.
     CHECK(gLiveAllocs == 0);
 }
 

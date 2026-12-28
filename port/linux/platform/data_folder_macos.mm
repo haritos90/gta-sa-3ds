@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include <string>
+#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 namespace {
 
@@ -63,6 +64,6 @@ std::string PortChooseDataFolder()
                                                  path ? path : "That"];
         }
     }
-    fprintf(stderr, "gta_sa: data folder chooser: %s\n", chosen.empty() ? "cancelled" : chosen.c_str());
+    PortLogInfo("gta_sa: data folder chooser: %s\n", chosen.empty() ? "cancelled" : chosen.c_str());
     return chosen;
 }

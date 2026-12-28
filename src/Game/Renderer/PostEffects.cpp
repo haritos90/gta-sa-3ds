@@ -196,6 +196,48 @@ RwImVertexIndex pe_indexCopy[PE_QUAD_NUM_INDICES] = {0, 1, 2, 0, 2, 3};
 
 bool CPostEffects::m_bColorEnable = true;
 
+// PS2 Visuals (#5791): the PS2's numbers, from the user's PS2 decompilation (gtasa-ps2-matching, PAL v1.03) and its
+// disc's STREAM.INI. The PS2 draws at 640x448 (DEFAULT_SCREEN_WIDTH and DEFAULT_SCREEN_HEIGHT there): its pixel sizes
+// are scaled from those to the screen's
+#define PS2_SCREEN_WIDTH 640.0f   // real name unknown: the PS2's DEFAULT_SCREEN_WIDTH
+#define PS2_SCREEN_HEIGHT 448.0f  // real name unknown: the PS2's DEFAULT_SCREEN_HEIGHT
+// the PS2's STREAM.INI pe_ lines (PC's stream.ini has 0.0005, 0.35, 0.5, 16 for the offsets and no pe_bRadiosity)
+#define PS2_STREAM_INI_LIGHT_CHANGE_RATE 0.0008f  // pe_lightchangerate
+#define PS2_STREAM_INI_LIGHTING_BASE_CAP 0.35f    // pe_lightingbasecap
+#define PS2_STREAM_INI_LIGHTING_BASE_MULT 0.4f    // pe_lightingbasemult
+#define PS2_STREAM_INI_COLOUR_OFFSET 8            // pe_leftx, pe_topy, pe_rightx and pe_bottomy, in 16ths of a pixel
+// the PS2's members' values where PC's differ (its PostEffects.cpp's .data): the grains are bit masks of the noise
+#define PS2_NIGHT_VISION_GRAIN_STRENGTH 16     // m_NightVisionGrainStrength (PC's 48)
+#define PS2_INFRARED_VISION_GRAIN_STRENGTH 24  // m_InfraredVisionGrainStrength (PC's 64)
+#define PS2_SPEED_FX_ALPHA 48                  // m_SpeedFXAlpha (PC's 36): the GS's FIX 24 of 128
+#define PS2_WATER_X_OFFSET 6.0f                // m_xoffset (PC's 4, ramped up from 0): pixels of 640
+// the PS2's grain texture, 64x64 (its GRAIN_RASTER_SIZE; PC's is 256), tiled 5 times across and 7 down: a texel is
+// 2x1 of its pixels (0x0051A9xx's sprite: UVs to width/2 and 448)
+#define PS2_GRAIN_RASTER_SIZE 64
+#define PS2_GRAIN_REPEATS_X (PS2_SCREEN_WIDTH / 2.0f / PS2_GRAIN_RASTER_SIZE)
+#define PS2_GRAIN_REPEATS_Y (PS2_SCREEN_HEIGHT / PS2_GRAIN_RASTER_SIZE)
+// the PS2 runs at 25 fps (PAL): its frames in one of CTimer's time steps (1/50 s), and its frame in milliseconds, for
+// what it did once a frame (the rain's grain coming in, new noise, the speed blur's shake)
+#define PS2_FRAMES_PER_TIME_STEP 0.5f
+#define PS2_FRAME_MS 40
+
+#ifndef PLATFORM_3DS
+static RwRaster *ps2GrainRaster;    // PS2Grain's texture, made the first time
+static RwRaster *ps2ScratchRaster;  // PS2Radiosity's, the front buffer's size, made when needed
+#endif
+
+static void PS2DestroyRasters()
+{
+#ifndef PLATFORM_3DS
+    if (ps2GrainRaster)
+        RwRasterDestroy(ps2GrainRaster);
+    if (ps2ScratchRaster)
+        RwRasterDestroy(ps2ScratchRaster);
+    ps2GrainRaster = NULL;
+    ps2ScratchRaster = NULL;
+#endif
+}
+
 struct fxSpeedSettings
 {
     float fSpeedThreshHold;
@@ -558,6 +600,7 @@ void CPostEffects::DrawQuadSetDefaultUVs()
 
 void CPostEffects::Close()
 {
+    PS2DestroyRasters();  // #5791's
     RwRasterDestroy(m_pGrainRaster);
     if (pRasterFrontBuffer)
     {
@@ -771,12 +814,25 @@ void CPostEffects::Render()
 
     float extraMultiplier = 1.0f;
     float multiplier;
+    // PS2 Visuals (#5791): the PS2's effects, below and in the PS2 functions after UnderWaterRipple, with the PS2's
+    // stream.ini's pe_ lines (PS2_STREAM_INI_*) for PC's
+#ifdef PLATFORM_3DS
+    const bool8 bPS2 = false;
+#else
+    const bool8 bPS2 = GetPS2Visuals();
+#endif
+    const float lightChangeRate = bPS2 ? PS2_STREAM_INI_LIGHT_CHANGE_RATE : SCREEN_EXTRA_MULT_CHANGE_RATE;
+    const float lightingBaseCap = bPS2 ? PS2_STREAM_INI_LIGHTING_BASE_CAP : SCREEN_EXTRA_MULT_BASE_CAP;
+    const float lightingBaseMult = bPS2 ? PS2_STREAM_INI_LIGHTING_BASE_MULT : SCREEN_EXTRA_MULT_BASE_MULT;
 
     if (m_bFog)
     {
         Fog();
 #ifdef PLATFORM_3DS
         s_frontBufferCopiedThisFrame = false;
+#else
+        if (bPS2)
+            PS2CopyFrame(pRasterFrontBuffer);  // the PS2's fog comes before the colour filter, which sees it
 #endif
     }
 
@@ -828,7 +884,7 @@ void CPostEffects::Render()
 
     if (FindPlayerPed())
     {
-        float extraMultiplierChangeRate = SCREEN_EXTRA_MULT_CHANGE_RATE * CTimer::GetTimeStep();
+        float extraMultiplierChangeRate = lightChangeRate * CTimer::GetTimeStep();
         if (CMaths::Abs(FindPlayerPed()->GetLightingFromCol(false) - extraMultiplierLocal) <
             extraMultiplierChangeRate)
             extraMultiplierLocal = FindPlayerPed()->GetLightingFromCol(false);
@@ -837,10 +893,9 @@ void CPostEffects::Render()
         else
             extraMultiplierLocal -= extraMultiplierChangeRate;
 
-        if (extraMultiplierLocal > SCREEN_EXTRA_MULT_BASE_CAP)
-            extraMultiplierLocal = SCREEN_EXTRA_MULT_BASE_CAP;
-        extraMultiplier =
-            SCREEN_EXTRA_MULT_BASE_MULT * (1.0f - extraMultiplierLocal / SCREEN_EXTRA_MULT_BASE_CAP) + 1.0f;
+        if (extraMultiplierLocal > lightingBaseCap)
+            extraMultiplierLocal = lightingBaseCap;
+        extraMultiplier = lightingBaseMult * (1.0f - extraMultiplierLocal / lightingBaseCap) + 1.0f;
     }
 
     multiplier = m_colour1Multiplier * extraMultiplier;
@@ -859,18 +914,23 @@ void CPostEffects::Render()
     col2.green = MAX(MIN(col2.green, 255.0f), 0.0f);
     col2.blue = MAX(MIN(col2.blue, 255.0f), 0.0f);
 
+#ifdef PLATFORM_3DS
     if (m_bColorEnable)
     {
-#ifdef PLATFORM_3DS
         if (PortVfxGetPs2Lighting())
             ColourFilterPS2(ps2Col, ps2Col2);
         else
             ColourFilter(col, col2);
         s_frontBufferCopiedThisFrame = false;
-#else
-        ColourFilter(col, col2);
-#endif
     }
+#else
+    // the PS2's colour filter runs on every frame (#5791): PC's could be turned off (m_bColorEnable, which nothing
+    // clears)
+    if (m_bColorEnable || bPS2)
+    {
+        ColourFilter(col, col2);
+    }
+#endif
 
     if (m_bDarknessFilter && !m_bNightVision && !m_bInfraredVision)
     {
@@ -951,9 +1011,11 @@ void CPostEffects::Render()
         if (!m_bInCutscene)
         {
             NightVision(m_NightVisionMainCol);
-            Grain(m_NightVisionGrainStrength, grainUpdate);
 #ifdef PLATFORM_3DS
+            Grain(m_NightVisionGrainStrength, grainUpdate);
             s_frontBufferCopiedThisFrame = false;
+#else
+            Grain(bPS2 ? PS2_NIGHT_VISION_GRAIN_STRENGTH : m_NightVisionGrainStrength, true);
 #endif
         }
     }
@@ -963,13 +1025,11 @@ void CPostEffects::Render()
     if (m_bInfraredVision && !m_bInCutscene)
     {
         InfraredVision(m_InfraredVisionCol, m_InfraredVisionMainCol);
-        Grain(m_InfraredVisionGrainStrength, grainUpdate);
 #ifdef PLATFORM_3DS
+        Grain(m_InfraredVisionGrainStrength, grainUpdate);
         s_frontBufferCopiedThisFrame = false;
-#endif
     }
 
-#ifdef PLATFORM_3DS
     bool heatHazeDone = false;
     // Run heat haze before bloom on land so both passes share one copy.
     if (!waterActive && bloomActive && heatHazeActive)
@@ -982,12 +1042,14 @@ void CPostEffects::Render()
             HeatHazeFX(1.0f, true);
         heatHazeDone = true;
     }
-#endif
 
-#ifdef PLATFORM_3DS
     if (bloomActive)
 #else
-    if (m_bRadiosity && !m_bDarknessFilter)
+        Grain(bPS2 ? PS2_INFRARED_VISION_GRAIN_STRENGTH : m_InfraredVisionGrainStrength, true);
+    }
+
+    // the PS2's stream.ini turns it on (pe_bRadiosity 1), PC's doesn't
+    if ((m_bRadiosity || bPS2) && !m_bDarknessFilter)
 #endif
     {
 #ifdef PLATFORM_3DS
@@ -1007,10 +1069,23 @@ void CPostEffects::Render()
 
     if (m_bRainEnable || currentStrength)
     {
-        if (currentStrength < CWeather::Rain * 128.0f)
-            currentStrength++;
-        if (currentStrength > CWeather::Rain * 128.0f)
-            currentStrength--;
+        // a step a frame, as on PC, at the PS2's 25 a second with PS2 Visuals (#5791: its rain's grain came in and
+        // went at its frame rate, 2.4 times slower than at 60 fps)
+        static float ps2Steps;
+        Int32 steps = 1;
+        if (bPS2)
+        {
+            ps2Steps += CTimer::GetTimeStep() * PS2_FRAMES_PER_TIME_STEP;
+            steps = (Int32)ps2Steps;
+            ps2Steps -= steps;
+        }
+        for (; steps > 0; steps--)
+        {
+            if (currentStrength < CWeather::Rain * 128.0f)
+                currentStrength++;
+            if (currentStrength > CWeather::Rain * 128.0f)
+                currentStrength--;
+        }
         currentStrength = currentStrength < 0 ? 0 : currentStrength;
         if (!CCullZones::CamNoRain() && !CCullZones::PlayerNoRain() && CWeather::UnderWaterness <= 0.0f &&
             CGame::currArea == AREA_MAIN_MAP && TheCamera.GetPosition().z <= WEATHER_NO_RAIN_HEIGHT)
@@ -1065,6 +1140,11 @@ void CPostEffects::Render()
         Int32 plusR = 184;
         Int32 plusG = 184 + gfWaterGreen;
         Int32 plusB = 184;
+        // the PS2's (#5791): no lift of 184 and no green, the water's grey (64) as a modulation of 128 (half), made
+        // brighter by its strength (the GS blend Cs * (1 + 32/128), 0x0051B1xx's ALPHA_1), so the ripple darkens the
+        // frame to 0.63 of itself at the surface; its x offset is 6 of 640 at once, not ramped up
+        if (bPS2)
+            plusR = plusG = plusB = 0;
 
         r += plusR;
         if (r > 255)
@@ -1085,11 +1165,21 @@ void CPostEffects::Render()
             gfWaterGreen = fWaterGreenMax;
 
         fXoffsetFactor = gfWaterGreen / fWaterGreenMax;
+        float xoffset = m_xoffset * fXoffsetFactor * HUD_MULT_X;
+        if (bPS2)
+        {
+            float scale = 2.0f * (1.0f + m_waterStrength / 256.0f);
+            col.red = MIN(r * fDarknessMult * scale, 255.0f);
+            col.green = MIN(g * fDarknessMult * scale, 255.0f);
+            col.blue = MIN(b * fDarknessMult * scale, 255.0f);
+            xoffset = PS2_WATER_X_OFFSET * SCREEN_WIDTH / PS2_SCREEN_WIDTH;
+            PS2CopyFrame(pRasterFrontBuffer);  // the PS2's ripple reads the frame as the effects before left it
+        }
 
         // Fix from SilentPatch (MIT, by Silent): the ripple has as many waves on the screen at every resolution.
         // UnderWaterRipple's sine runs over the screen's rows in pixels, so at a higher resolution the same frequency
         // made more, finer waves; the frequency is scaled down by the screen's height against 480
-        UnderWaterRipple(col, m_xoffset * fXoffsetFactor * HUD_MULT_X,
+        UnderWaterRipple(col, xoffset,
                          m_yoffset * HUD_MULT_Y, m_waterStrength, m_waterSpeed,
                          m_waterFreq / (SCREEN_HEIGHT / DEFAULT_SCREEN_HEIGHT));
 #ifdef PLATFORM_3DS
@@ -1110,7 +1200,7 @@ void CPostEffects::Render()
 
     static bool8 m_SavePhotoInGallery;
     static bool8 done_wait_one_frame;
-    if (CWeapon::ms_bTakePhoto && FrontEndMenuManager.m_field5f)
+    if (CWeapon::ms_bTakePhoto && FrontEndMenuManager.m_bActivateSaveMenu)
     {
         CWeapon::ms_bTakePhoto = false;
         m_bSavePhotoFromScript = false;
@@ -1166,7 +1256,7 @@ void CPostEffects::Render()
             CFileMgr::SetDir("");
         }
         CTimer::Resume();
-        if (!FrontEndMenuManager.m_field33)
+        if (!FrontEndMenuManager.m_bWantsToOpenMenu)
         {
             CSpecialFX::TriggerCameraFlash();
         }
@@ -1178,6 +1268,13 @@ void CPostEffects::Render()
 
 void CPostEffects::NightVision(RwRGBA colour)
 {
+#ifndef PLATFORM_3DS
+    if (GetPS2Visuals())
+    {
+        PS2NightVision(colour);  // #5791
+        return;
+    }
+#endif
     RwRaster *pDrawBuffer = ms_imf.pRasterDrawBuffer;
 
     if (m_fNightVisionSwitchOnFXCount > 0.0f)
@@ -1237,6 +1334,13 @@ void CPostEffects::NightVisionSetLights()
 
 void CPostEffects::InfraredVision(RwRGBA colour, RwRGBA colourMain)
 {
+#ifndef PLATFORM_3DS
+    if (GetPS2Visuals())
+    {
+        PS2InfraredVision(colour, colourMain);  // #5791
+        return;
+    }
+#endif
     RwRaster *pDrawBuffer = ms_imf.pRasterDrawBuffer;
 
 #ifdef PLATFORM_3DS
@@ -1818,6 +1922,12 @@ void CPostEffects::Radiosity(Int32 intensityLimit, Int32 filterPasses, Int32 ren
     (void)renderPasses;
     PortRenderBloomPass(pRasterFrontBuffer, intensityLimit, intensity);
     return;
+#else
+    if (GetPS2Visuals())
+    {
+        PS2Radiosity(intensityLimit, filterPasses, renderPasses, intensity);  // #5791
+        return;
+    }
 #endif
     Int32 i = 0;
     float u, v;
@@ -2037,6 +2147,13 @@ void CPostEffects::DarknessFilter(Int32 alpha)
 
 void CPostEffects::CCTV()
 {
+#ifndef PLATFORM_3DS
+    if (GetPS2Visuals())
+    {
+        PS2CCTV();  // #5791
+        return;
+    }
+#endif
     Int32 lineY;
 
     RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
@@ -2230,6 +2347,13 @@ void CPostEffects::Fog()
 
 void CPostEffects::SpeedFX(float speed)
 {
+#ifndef PLATFORM_3DS
+    if (GetPS2Visuals())
+    {
+        PS2SpeedFX(speed);  // #5791
+        return;
+    }
+#endif
     bool bDrawFXAsStrips = true;  // unused: libGTASA's DWARF (5923, const 1)
     bool bLeftView = false;
     bool bRightView = false;
@@ -2483,6 +2607,11 @@ void CPostEffects::ColourFilter(RwRGBA col1, RwRGBA col2)
         DrawFilterQuad(rwBLENDDESTCOLOR, rwBLENDONE, filter.raiseR, filter.raiseG, filter.raiseB, 255);
     EndFilterQuads();
 #else
+    if (GetPS2Visuals())
+    {
+        PS2ColourFilter(col1, col2);  // #5791
+        return;
+    }
     RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERNEAREST);
     RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);
@@ -2581,6 +2710,12 @@ void CPostEffects::Grain(int32 strengthMask, bool update)
 #ifdef PLATFORM_3DS
     if (update && GrainUpdateTexels(m_pGrainRaster, grainSeed))
         update = false;
+#else
+    if (GetPS2Visuals())
+    {
+        PS2Grain(strengthMask, update);  // #5791
+        return;
+    }
 #endif
     if (update)
     {
@@ -2723,6 +2858,471 @@ void CPostEffects::UnderWaterRipple(RwRGBA col, float xoffset, float yoffset, in
     ImmediateModeRenderStatesReStore();
 }
 
-void CPostEffects::UnderWaterRippleFadeToFX()
+
+// ---- PS2 Visuals (#5791): the PlayStation 2's post effects ----
+//
+// The PS2's are GS packets (gtasa-ps2-matching's PostEffects.cpp), drawn into the frame it shows (the gallery raster)
+// with the depth buffer as a scratch copy. Here they're RenderWare's 2D quads and blend states, which D3D9 and the
+// ports' renderers (Vulkan, GL ES 2, Metal) all have. The GS takes a colour of 128 as 1.0 (MODULATE: texel x colour /
+// 128; a blend's FIX / 128), so a PS2 colour c is a factor of c / 128 here, up to 2. Each effect that reads the frame
+// reads it as the effects before it left it (the PS2 has no front buffer copy: "PostFX: effect chaining"), so it's
+// copied again first (PS2CopyFrame), where PC's read the one copy CPostEffects::Render made at its start.
+
+// the frame as it is into pRaster (Render's copy, made again)
+void CPostEffects::PS2CopyFrame(RwRaster *pRaster)
 {
+#ifdef PLATFORM_3DS
+    (void)pRaster;
+#else
+    RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
+    RwCameraEndUpdate(Scene.camera);
+    RwRasterPushContext(pRaster);
+    RwRasterRenderFast(RwCameraGetRaster(Scene.camera), 0, 0);
+    RwRasterPopContext();
+    RsCameraBeginUpdate(Scene.camera);
+#endif
+}
+
+// the frame times each factor, with no blending of its own (the PS2's SetFilterMainColour: the frame drawn over itself
+// modulated, alpha blending off): an untextured quad's colour times the frame, ZERO/SRCCOLOR up to 1.0 and
+// DESTCOLOR/SRCCOLOR (twice the product) up to 2.0, again for what's left above that
+void CPostEffects::PS2ScaleFrame(float red, float green, float blue)
+{
+#ifdef PLATFORM_3DS
+    (void)red;
+    (void)green;
+    (void)blue;
+#else
+    ImmediateModeRenderStatesStore();
+    ImmediateModeRenderStatesSet();
+    for (Int32 pass = 0; pass < 8; pass++)
+    {
+        float r = MIN(red, 2.0f), g = MIN(green, 2.0f), b = MIN(blue, 2.0f);
+        bool8 bDouble = r > 1.0f || g > 1.0f || b > 1.0f;
+        float scale = bDouble ? 127.5f : 255.0f;
+        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)(bDouble ? rwBLENDDESTCOLOR : rwBLENDZERO));
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDSRCCOLOR);
+        DrawQuad(0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT, (RwUInt8)MIN(r * scale + 0.5f, 255.0f),
+                 (RwUInt8)MIN(g * scale + 0.5f, 255.0f), (RwUInt8)MIN(b * scale + 0.5f, 255.0f), 255, NULL);
+        red = red > 2.0f ? red / 2.0f : 1.0f;
+        green = green > 2.0f ? green / 2.0f : 1.0f;
+        blue = blue > 2.0f ? blue / 2.0f : 1.0f;
+        if (red <= 1.0f && green <= 1.0f && blue <= 1.0f)
+            break;
+    }
+    ImmediateModeRenderStatesReStore();
+#endif
+}
+
+// "PostFX: colour filter always on and blend maths". The PS2's (0x0051A1xx): the frame copied, then drawn back times
+// col1 / 128 with blending off, then the copy times col2 / 128 added at col2.alpha / 128, sampled through stream.ini's
+// offsets (8 16ths of a pixel each way: bilinear, half a pixel over, so a 2x2 average). col1's alpha isn't used, and
+// timecycp.dat's alphas are as the file has them (CTimeCycle::LoadColourTables). PC's adds the frame times col1 x its
+// alpha and col2 x its alpha to the frame (two additive passes of timecyc.dat's colours)
+void CPostEffects::PS2ColourFilter(RwRGBA col1, RwRGBA col2)
+{
+#ifdef PLATFORM_3DS
+    (void)col1;
+    (void)col2;
+#else
+    PS2ScaleFrame(col1.red / 128.0f, col1.green / 128.0f, col1.blue / 128.0f);
+
+    // the second pass's factors, which go above 1 (col2 255 at alpha 255 is nearly 4): in as many passes of at most 1
+    float k[3] = {col2.red * col2.alpha / (128.0f * 128.0f), col2.green * col2.alpha / (128.0f * 128.0f),
+                  col2.blue * col2.alpha / (128.0f * 128.0f)};
+    float kMax = MAX(k[0], MAX(k[1], k[2]));
+    if (kMax <= 0.0f)
+        return;
+    Int32 passes = (Int32)kMax;
+    if (passes < kMax)
+        passes++;
+
+    ImmediateModeRenderStatesStore();
+    ImmediateModeRenderStatesSet();
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+    RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
+    // the copy's pixel centres (as pe_vertex's UVs have them) moved by the offsets: the left's at the left edge to the
+    // right's at the right edge, as the PS2's 32-pixel strips go from one to the other, and the top's to the bottom's
+    float left = 0.5f + PS2_STREAM_INI_COLOUR_OFFSET / 16.0f;
+    float right = 0.5f + PS2_STREAM_INI_COLOUR_OFFSET / 16.0f;
+    float top = 0.5f + PS2_STREAM_INI_COLOUR_OFFSET / 16.0f;
+    float bottom = 0.5f + PS2_STREAM_INI_COLOUR_OFFSET / 16.0f;
+    DrawQuadSetPixelUVs(left, top, SCREEN_WIDTH + right, top, SCREEN_WIDTH + right, SCREEN_HEIGHT + bottom, left,
+                        SCREEN_HEIGHT + bottom);
+    for (Int32 i = 0; i < passes; i++)
+        DrawQuad(0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT, (RwUInt8)MIN(k[0] / passes * 255.0f + 0.5f, 255.0f),
+                 (RwUInt8)MIN(k[1] / passes * 255.0f + 0.5f, 255.0f),
+                 (RwUInt8)MIN(k[2] / passes * 255.0f + 0.5f, 255.0f), 255, pRasterFrontBuffer);
+    DrawQuadSetDefaultUVs();
+    ImmediateModeRenderStatesReStore();
+#endif
+}
+
+// "PostFX: night vision tint". The PS2's: the switch-on flash's passes each add the frame (as it is: each pass sees
+// the last) times 8/255 to itself, then the frame times m_NightVisionMainCol / 128 (0, 130, 0: red and blue gone,
+// green 1.02), blending off. PC's flash adds its one copy of the frame, and its tint multiplies by a fixed (32, 255,
+// 32) whatever the colour
+void CPostEffects::PS2NightVision(RwRGBA colour)
+{
+#ifdef PLATFORM_3DS
+    (void)colour;
+#else
+    if (m_fNightVisionSwitchOnFXCount > 0.0f)
+    {
+        m_fNightVisionSwitchOnFXCount -= CTimer::GetTimeStep();
+        if (m_fNightVisionSwitchOnFXCount <= 0.0f)
+            m_fNightVisionSwitchOnFXCount = 0.0f;
+
+        Int32 fxLoop = m_fNightVisionSwitchOnFXCount;
+        if (fxLoop > 0)
+        {
+            float gain = (float)pow(1.0 + 8.0 / 255.0, fxLoop);
+            PS2ScaleFrame(gain, gain, gain);
+        }
+    }
+    PS2ScaleFrame(colour.red / 128.0f, colour.green / 128.0f, colour.blue / 128.0f);
+#endif
+}
+
+// "PostFX: infrared passes". The PS2's: 4 passes adding the frame tinted by m_InfraredVisionCol (110, 40, 60) to
+// itself, each moved m_fInfraredVisionFilterRadius (0.003 of the screen, 2 by 1.3 of its pixels) diagonally, a
+// different corner each time, and each seeing the last; then the frame times m_InfraredVisionMainCol / 128 (100, 0,
+// 200), blending off. PC's grows 4 quads of its one copy, multiplies by (255, 64, 255), then adds the main colour at
+// the frame's alpha
+void CPostEffects::PS2InfraredVision(RwRGBA colour, RwRGBA colourMain)
+{
+#ifdef PLATFORM_3DS
+    (void)colour;
+    (void)colourMain;
+#else
+    static const float shiftU[4] = {-1.0f, 1.0f, 1.0f, -1.0f};
+    static const float shiftV[4] = {-1.0f, -1.0f, 1.0f, 1.0f};
+    float u = m_fInfraredVisionFilterRadius * SCREEN_WIDTH;
+    float v = m_fInfraredVisionFilterRadius * SCREEN_HEIGHT;
+
+    for (Int32 i = 0; i < 4; i++)
+    {
+        PS2CopyFrame(pRasterFrontBuffer);
+        ImmediateModeRenderStatesStore();
+        ImmediateModeRenderStatesSet();
+        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+        float du = 0.5f + shiftU[i] * u, dv = 0.5f + shiftV[i] * v;
+        DrawQuadSetPixelUVs(du, dv, SCREEN_WIDTH + du, dv, SCREEN_WIDTH + du, SCREEN_HEIGHT + dv, du,
+                            SCREEN_HEIGHT + dv);
+        DrawQuad(0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT, colour.red, colour.green, colour.blue, 255,
+                 pRasterFrontBuffer);
+        DrawQuadSetDefaultUVs();
+        ImmediateModeRenderStatesReStore();
+    }
+    PS2ScaleFrame(colourMain.red / 128.0f, colourMain.green / 128.0f, colourMain.blue / 128.0f);
+#endif
+}
+
+// "PostFX: grain strength", "grain texture size and tiling" and "grain blend". The PS2's (0x0051A9xx): new noise
+// only in the texture's alpha, VU0's random numbers and strengthMask (a bit mask: 16 gives 0 or 16), and the frame
+// times 1 + that alpha / 128 (the GS blend Cd x As + Cd), so the speckles only brighten; 64x64, 5 by 7 times over the
+// screen. Here the noise doubled is the texel's colour and the blend DESTCOLOR/ONE: the frame times 1 + 2 x noise /
+// 255. New noise at most once a PS2 frame (PS2_FRAME_MS) for a mask, so it flickers at the PS2's 25 a second. PC's
+// fills all four bytes with new noise every frame and blends a 256x256 texture over the frame at the strength's alpha
+// (towards a random grey)
+void CPostEffects::PS2Grain(int32 strengthMask, bool update)
+{
+#ifdef PLATFORM_3DS
+    (void)strengthMask;
+    (void)update;
+#else
+    static int32 noiseMask = -1;
+    static UInt32 noiseTime;
+
+    if (!ps2GrainRaster)
+    {
+        ps2GrainRaster = RwRasterCreate(PS2_GRAIN_RASTER_SIZE, PS2_GRAIN_RASTER_SIZE, GRAIN_RASTER_DEPTH,
+                                        rwRASTERTYPETEXTURE | rwRASTERFORMAT8888);
+        noiseMask = -1;
+    }
+    if (!ps2GrainRaster)
+        return;
+
+    if (update && (strengthMask != noiseMask || CTimer::GetTimeInMilliseconds() - noiseTime >= PS2_FRAME_MS))
+    {
+        RwUInt8 *pPixels = RwRasterLock(ps2GrainRaster, 0, rwRASTERLOCKWRITE);
+        if (pPixels)
+        {
+            for (Int32 i = 0; i < PS2_GRAIN_RASTER_SIZE * PS2_GRAIN_RASTER_SIZE * GRAIN_PIXEL_BYTES;
+                 i += GRAIN_PIXEL_BYTES)
+            {
+                Int32 noise = (GrainRand() & strengthMask) * 2;
+                pPixels[i] = pPixels[i + 1] = pPixels[i + 2] = (RwUInt8)MIN(noise, 255);
+                pPixels[i + 3] = 255;
+            }
+            RwRasterUnlock(ps2GrainRaster);
+        }
+        noiseMask = strengthMask;
+        noiseTime = CTimer::GetTimeInMilliseconds();
+    }
+
+    ImmediateModeRenderStatesStore();
+    ImmediateModeRenderStatesSet();
+    RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSWRAP);
+    RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDDESTCOLOR);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+    float u = 0.5f / PS2_GRAIN_RASTER_SIZE;
+    DrawQuadSetUVs(u, u, PS2_GRAIN_REPEATS_X + u, u, PS2_GRAIN_REPEATS_X + u, PS2_GRAIN_REPEATS_Y + u, u,
+                   PS2_GRAIN_REPEATS_Y + u);
+    DrawQuad(0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT, 255, 255, 255, 255, ps2GrainRaster);
+    DrawQuadSetDefaultUVs();
+    ImmediateModeRenderStatesReStore();
+#endif
+}
+
+// "PostFX: speed blur alpha" and "speed blur geometry". The PS2's (0x00519Dxx): the frame copied, then drawn back over
+// itself fxLoop times at m_SpeedFXAlpha 48 (PC's 36), in whole pixels of 640x448: looking ahead, as 20 strips 32 wide,
+// each pass's stretched down from shift more pixels at the top and bottom (none sideways), with its own shake of
+// -speedFXShake to speedFXShake pixels at each corner (the edge strips' not past the screen's sides); looking left or
+// right, one quad stretched sideways from the side looked to. The shake's numbers are new once a PS2 frame. PC's
+// zooms both ways by shift/400 of the screen a pass, with one shake of 0 to speedFXShake/250 of it for every pass
+void CPostEffects::PS2SpeedFX(float speed)
+{
+#ifdef PLATFORM_3DS
+    (void)speed;
+#else
+    static Int32 shakes[NUM_FX_SPEED_VARS][4];  // the passes' corner shakes (fU1Rand, fV1Rand, fU2Rand, fV2Rand)
+    static Int32 shakeRange = -1;
+    static UInt32 shakeTime;
+
+    bool8 bDrawFXAsStrips = true;
+    bool8 bLeftView = false;
+    bool8 bRightView = false;
+    if (TheCamera.Cams[TheCamera.ActiveCam].DirectionWasLooking == LOOKING_LEFT)
+    {
+        bLeftView = true;
+        bDrawFXAsStrips = false;
+    }
+    if (TheCamera.Cams[TheCamera.ActiveCam].DirectionWasLooking == LOOKING_RIGHT)
+    {
+        bRightView = true;
+        bDrawFXAsStrips = false;
+    }
+    Int32 numStrips = bDrawFXAsStrips ? 20 : 1;
+    float stripWidth = PS2_SCREEN_WIDTH / numStrips;
+
+    Int32 fxLoop = 0, shift = 0, speedFXShake = 0;
+    for (int i = NUM_FX_SPEED_VARS - 1; i >= 0; i--)
+    {
+        if (speed >= FX_SPEED_VARS[i].fSpeedThreshHold)
+        {
+            fxLoop = FX_SPEED_VARS[i].nLoops;
+            shift = FX_SPEED_VARS[i].nShift;
+            speedFXShake = FX_SPEED_VARS[i].nShake;
+            break;
+        }
+    }
+    if (bLeftView || bRightView)
+    {
+        shift = shift / 2;
+        speedFXShake = 0;
+    }
+    if (fxLoop <= 0)
+        return;
+    if (fxLoop > NUM_FX_SPEED_VARS)
+        fxLoop = NUM_FX_SPEED_VARS;
+
+    if (speedFXShake != shakeRange || CTimer::GetTimeInMilliseconds() - shakeTime >= PS2_FRAME_MS)
+    {
+        for (Int32 i = 0; i < NUM_FX_SPEED_VARS; i++)
+            for (Int32 j = 0; j < 4; j++)
+                shakes[i][j] = speedFXShake > 0 ? CGeneral::GetRandomNumberInRange(-speedFXShake, speedFXShake) : 0;
+        shakeRange = speedFXShake;
+        shakeTime = CTimer::GetTimeInMilliseconds();
+    }
+
+    PS2CopyFrame(pRasterFrontBuffer);
+    ImmediateModeRenderStatesStore();
+    ImmediateModeRenderStatesSet();
+    RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
+
+    // the PS2's pixels to the screen's, and to the copy's pixel centres (half a pixel in, as pe_vertex's UVs)
+    float sx = SCREEN_WIDTH / PS2_SCREEN_WIDTH;
+    float sy = SCREEN_HEIGHT / PS2_SCREEN_HEIGHT;
+    Int32 fv1uShift = shift, fv2uShift = shift, fv1vShift = shift, fv2vShift = shift;
+    for (Int32 i = 0; i < fxLoop; i++)
+    {
+        Int32 fU1Rand = shakes[i][0], fV1Rand = shakes[i][1], fU2Rand = shakes[i][2], fV2Rand = shakes[i][3];
+        if (bLeftView)
+        {
+            fv1uShift = 0;
+            fU1Rand = fU2Rand = 0;
+            fv1vShift = fv2vShift = 0;
+            fV1Rand = fV2Rand = 0;
+        }
+        if (bRightView)
+        {
+            fU1Rand = fU2Rand = 0;
+            fv2uShift = 0;
+            fv1vShift = fv2vShift = 0;
+            fV1Rand = fV2Rand = 0;
+        }
+
+        for (Int32 j = 0; j < numStrips; j++)
+        {
+            float x = j * stripWidth;
+            float u1, u2;
+            if (!bDrawFXAsStrips)
+            {
+                u1 = fU1Rand + fv1uShift;
+                u2 = fU2Rand + (PS2_SCREEN_WIDTH - fv2uShift);
+            }
+            else
+            {
+                u1 = x + (j == 0 ? MAX(fU1Rand, 0) : fU1Rand);
+                u2 = x + stripWidth + (j == numStrips - 1 ? MIN(fU2Rand, 0) : fU2Rand);
+            }
+            float v1 = fV1Rand + fv1vShift;
+            float v2 = fV2Rand + (PS2_SCREEN_HEIGHT - fv2vShift);
+            u1 = u1 * sx + 0.5f;
+            u2 = u2 * sx + 0.5f;
+            v1 = v1 * sy + 0.5f;
+            v2 = v2 * sy + 0.5f;
+            DrawQuadSetPixelUVs(u1, v1, u2, v1, u2, v2, u1, v2);
+            DrawQuad(x * sx, 0.0f, stripWidth * sx, SCREEN_HEIGHT, 255, 255, 255, PS2_SPEED_FX_ALPHA,
+                     pRasterFrontBuffer);
+        }
+        fv1uShift += shift;
+        fv1vShift += shift;
+        fv2uShift += shift;
+        fv2vShift += shift;
+    }
+
+    DrawQuadSetDefaultUVs();
+    ImmediateModeRenderStatesReStore();
+#endif
+}
+
+// "PostFX: radiosity / darkness glow". The PS2's (0x00518Bxx): the frame copied, halved filterPasses times (bilinear,
+// m_RadiosityFilterUCorrection's 2 pixels in), its bright part kept, 2 x itself - intensityLimit (clamped at 0 and 1:
+// the GS's (Cd - Cs) x 128/128 + Cd with COLCLAMP), and that scaled back up and added to the frame renderPasses
+// times at intensity / 256. PC's draws its one copy into a 50% blend of the limit's grey with black vertices: no
+// bright part, no glow. Here the back buffer is the scratch the halvings are drawn in (each copied into
+// ps2ScratchRaster for the next), the bright part is made in it by blend states (2 x (Cd - limit/2): the frame
+// inverted, limit/2 added, inverted again and doubled; the frame's clamps at 0 and 1 are the GS's), and the frame
+// is drawn back from Render's copy before the glow goes over it. The PS2 turns it on in its stream.ini (pe_bRadiosity
+// 1): with PS2 Visuals it's always on, with timecycp.dat's limits (HighLightMinIntensity), as the darkness filter's
+void CPostEffects::PS2Radiosity(Int32 intensityLimit, Int32 filterPasses, Int32 renderPasses, Int32 intensity)
+{
+#ifdef PLATFORM_3DS
+    (void)intensityLimit;
+    (void)filterPasses;
+    (void)renderPasses;
+    (void)intensity;
+#else
+    if (!pRasterFrontBuffer)
+        return;
+    if (ps2ScratchRaster && (RwRasterGetWidth(ps2ScratchRaster) != RwRasterGetWidth(pRasterFrontBuffer) ||
+                             RwRasterGetHeight(ps2ScratchRaster) != RwRasterGetHeight(pRasterFrontBuffer)))
+    {
+        RwRasterDestroy(ps2ScratchRaster);
+        ps2ScratchRaster = NULL;
+    }
+    if (!ps2ScratchRaster)
+    {
+        RwRect rect = {0, 0, RwRasterGetWidth(pRasterFrontBuffer), RwRasterGetHeight(pRasterFrontBuffer)};
+        ps2ScratchRaster = RasterCreatePostEffects(rect);
+        if (!ps2ScratchRaster)
+            return;
+    }
+
+    PS2CopyFrame(pRasterFrontBuffer);  // the frame, drawn back below
+    float sizeX = SCREEN_WIDTH, sizeY = SCREEN_HEIGHT;
+    float onePixelX = SCREEN_WIDTH / PS2_SCREEN_WIDTH, onePixelY = SCREEN_HEIGHT / PS2_SCREEN_HEIGHT;
+    RwRaster *pFrom = pRasterFrontBuffer;
+
+    ImmediateModeRenderStatesStore();
+    if (filterPasses > 0)
+    {
+        float u = m_RadiosityFilterUCorrection * onePixelX + 0.5f;
+        float v = m_RadiosityFilterVCorrection * onePixelY + 0.5f;
+        for (Int32 i = 0; i < filterPasses; i++)
+        {
+            float lastX = sizeX, lastY = sizeY;
+            sizeX /= 2.0f;
+            sizeY /= 2.0f;
+            ImmediateModeRenderStatesSet();  // again after each copy's camera update
+            RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+            RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+            RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
+            DrawQuadSetPixelUVs(u, v, lastX + 0.5f, v, lastX + 0.5f, lastY + 0.5f, u, lastY + 0.5f);
+            DrawQuad(0.0f, 0.0f, sizeX + onePixelX, sizeY + onePixelY, 255, 255, 255, 255, pFrom);
+            PS2CopyFrame(ps2ScratchRaster);
+            pFrom = ps2ScratchRaster;
+        }
+        DrawQuadSetDefaultUVs();
+    }
+
+    // the bright part, in the back buffer's corner the halvings left (the whole frame with none)
+    ImmediateModeRenderStatesSet();
+    float brightX = sizeX + onePixelX, brightY = sizeY + onePixelY;
+    RwUInt8 halfLimit = (RwUInt8)((MIN(MAX(intensityLimit, 0), 255) + 1) / 2);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDINVDESTCOLOR);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+    DrawQuad(0.0f, 0.0f, brightX, brightY, 255, 255, 255, 255, NULL);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+    DrawQuad(0.0f, 0.0f, brightX, brightY, halfLimit, halfLimit, halfLimit, 255, NULL);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDINVDESTCOLOR);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+    DrawQuad(0.0f, 0.0f, brightX, brightY, 255, 255, 255, 255, NULL);
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDDESTCOLOR);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+    DrawQuad(0.0f, 0.0f, brightX, brightY, 255, 255, 255, 255, NULL);
+    PS2CopyFrame(ps2ScratchRaster);
+
+    // the frame back, then the glow over it
+    ImmediateModeRenderStatesSet();
+    RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+    RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+    DrawQuadSetPixelUVs(0.5f, 0.5f, SCREEN_WIDTH + 0.5f, 0.5f, SCREEN_WIDTH + 0.5f, SCREEN_HEIGHT + 0.5f, 0.5f,
+                        SCREEN_HEIGHT + 0.5f);
+    DrawQuad(0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT, 255, 255, 255, 255, pRasterFrontBuffer);
+    if (renderPasses > 0)
+    {
+        if (m_bRadiosityLinearFilter)
+            RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
+        if (m_bRadiosityDebug)
+        {
+            RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+            RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+        }
+        else
+        {
+            RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+            RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+        }
+        DrawQuadSetPixelUVs(0.5f, 0.5f, sizeX + 0.5f, 0.5f, sizeX + 0.5f, sizeY + 0.5f, 0.5f, sizeY + 0.5f);
+        RwUInt8 alpha = m_bRadiosityDebug ? 255 : (RwUInt8)MIN(MAX(intensity, 0), 255);
+        for (Int32 i = 0; i < renderPasses; i++)
+            DrawQuad(0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT, 255, 255, 255, alpha, ps2ScratchRaster);
+    }
+    DrawQuadSetDefaultUVs();
+    ImmediateModeRenderStatesReStore();
+#endif
+}
+
+// "PostFX: CCTV scanlines". The PS2's (0x0051896C): untextured lines 2 pixels of 448 high, 2 apart (112 of them),
+// m_CCTVcol (black) blended in at its alpha / 2 of 128 (a quarter). PC's draws them opaque, as its front buffer
+// textured with black, SCALE_HUD_Y(2) high
+void CPostEffects::PS2CCTV()
+{
+#ifndef PLATFORM_3DS
+    float lineHeight = 2.0f * SCREEN_HEIGHT / PS2_SCREEN_HEIGHT;
+    Int32 numLines = (Int32)(PS2_SCREEN_HEIGHT / 4.0f);
+    ImmediateModeRenderStatesStore();
+    ImmediateModeRenderStatesSet();
+    for (Int32 i = 0; i < numLines; i++)
+        DrawQuad(0.0f, i * lineHeight * 2.0f, SCREEN_WIDTH, lineHeight, m_CCTVcol.red, m_CCTVcol.green,
+                 m_CCTVcol.blue, m_CCTVcol.alpha, NULL);
+    ImmediateModeRenderStatesReStore();
+#endif
 }

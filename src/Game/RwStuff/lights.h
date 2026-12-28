@@ -22,7 +22,6 @@ extern RwRGBAReal AmbientLightColourForFrame_PedsCarsAndObjects;
 extern RwRGBAReal DirectionalLightColourForFrame;
 
 void SetLightsWithTimeOfDayColour(RpWorld *world);
-void LightsEnable(RwBool enable);
 RpWorld *LightsDestroy(RpWorld *world);
 void WorldReplaceNormalLightsWithScorched(RpWorld *world, float Darkness);
 void WorldReplaceScorchedLightsWithNormal(RpWorld *world);

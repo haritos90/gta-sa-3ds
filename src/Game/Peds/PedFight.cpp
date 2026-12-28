@@ -32,9 +32,6 @@
 #include "heap_rescue_3ds.h"
 #endif
 
-// nothing in the original refers to c09898-c0989b, after pNastyClump in .bss: a placeholder for what's there, defined
-// first so that it comes last
-int32 unk_c09898;
 RpClump *pNastyClump;
 // The file's .data (8d21f8, 8-aligned as cl aligns an array), ahead of KillPedWithCar's statics. LINK lays out an
 // object's .data in one run, and the original has these between Ped.cpp's and PedGeometryAnalyser.cpp's, around
@@ -61,13 +58,6 @@ int32 gaUnusedFightAnims[2][17] = {
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's PedFight.cpp has 39 of their 39 values as literals too, and no name is
 // known for them, so they stay numbers (#4452).
-
-// PC-only stub with no name or use in any source (was FAKEMATCH #2921; closed as unimprovable, maintainer 2026-11-19)
-// nullsub_388 is written as a free function with its placeholder name: nothing in the
-// exe refers to it, so its class, name and parameters are unknown, and only its address puts it here.
-void __stdcall nullsub_388(int)
-{
-}
 
 RwObject *SetPedAtomicVisibilityCB(RwObject *pObject, void *pData)
 {

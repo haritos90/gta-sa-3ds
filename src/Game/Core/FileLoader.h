@@ -132,7 +132,6 @@ private:
 
 public:
     static void LoadObjectTypes(const char *pFilename);
-    static void ReloadObjectTypes(const char *pFilename);
     static void ReloadPaths(const char *pFilename);
     static void LoadScene(const char *pFilename);
     // libGTASA's DWARF declares LoadMapZones(const char *) here (FileLoader.h:140): left out, as no libGTASA unit

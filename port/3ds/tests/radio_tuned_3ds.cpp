@@ -32,7 +32,7 @@ alignas(16) char HudColour[65536];
 alignas(16) char RsGlobal[1024];
 alignas(16) char TheCamera[65536];
 alignas(16) char TheText[65536];
-CUserTracksStuff userTracksStuff;
+CAEUserRadioTrackManager AEUserRadioTrackManager;
 
 class CAudioEngine
 {
@@ -195,11 +195,11 @@ Bool8 CAEPedSpeechAudioEntity::s_bForceAudible;
 class CAEAudioEnvironment { public: static void GetPositionRelativeToCamera(CVector *, CVector *); };
 void CAEAudioEnvironment::GetPositionRelativeToCamera(CVector *, CVector *) {}
 
-CUserTracksStuff::CUserTracksStuff() { memset(this, 0, sizeof(*this)); }
-CUserTracksStuff::~CUserTracksStuff() {}
-Int8 CUserTracksStuff::GetPlayMode() { return 0; }
-int CUserTracksStuff::GetNextTrackID() { return -1; }
-void CUserTracksStuff::SetLastTrackID(int) {}
+CAEUserRadioTrackManager::CAEUserRadioTrackManager() { memset(this, 0, sizeof(*this)); }
+CAEUserRadioTrackManager::~CAEUserRadioTrackManager() {}
+Int8 CAEUserRadioTrackManager::GetPlayMode() { return 0; }
+int CAEUserRadioTrackManager::GetNextTrackID() { return -1; }
+void CAEUserRadioTrackManager::SetLastTrackID(int) {}
 
 tVehicleAudioSettings *CAEVehicleAudioEntity::StaticGetPlayerVehicleAudioSettingsForRadio() { return &carRadio; }
 CVehicle *FindPlayerVehicle(int, bool) { return (CVehicle *)pad; }
@@ -272,7 +272,7 @@ void WaitForStation(int station)
 
 void Start(int station, int trackCount)
 {
-    userTracksStuff.m_nNumTracks = (UInt16)trackCount;
+    AEUserRadioTrackManager.m_nNumTracks = (UInt16)trackCount;
     streamStatus = STREAM_STATUS_STOPPED;
     carRadio.RadioType = AE_RADIO;
     AERadioTrackManager.StopRadio(NULL, true);

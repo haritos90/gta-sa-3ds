@@ -127,6 +127,13 @@
     <ClCompile Include="..\..\port\linux\platform\dinput_pads.cpp">
       <ForcedIncludeFiles Condition="'$(Configuration)'=='Normal'"></ForcedIncludeFiles>
     </ClCompile>
+    <!-- the ports' log (#5733): fmtlog and {fmt}, header-only, need C++17 (the game's units are the compiler's default),
+         and neither the game's forced header nor its /J -->
+    <ClCompile Include="..\..\port\linux\platform\portlog.cpp">
+      <ForcedIncludeFiles></ForcedIncludeFiles>
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory)\..\..\thirdparty\fmt-11.1.3\include;$(MSBuildProjectDirectory)\..\..\thirdparty\fmtlog-2.3.0;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/std:c++17</AdditionalOptions>
+    </ClCompile>
     <ClCompile Include="..\..\port\linux\platform\discord_presence.cpp">
       <AdditionalIncludeDirectories>$(MSBuildProjectDirectory)\..\..\src\Game;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -296,6 +303,7 @@
     <ClCompile Include="..\..\src\Game\Core\LoadMonitor.cpp" />
     <ClCompile Include="..\..\src\Game\Core\localisation.cpp" />
     <ClCompile Include="..\..\src\Game\Core\Main.cpp" />
+    <ClCompile Include="..\..\src\Game\Core\GtasamfUi.cpp" />
     <ClCompile Include="..\..\src\Game\Core\MapStats.cpp" />
     <ClCompile Include="..\..\src\Game\Core\ModelIndices.cpp" />
     <ClCompile Include="..\..\src\Game\Core\obrstr.cpp" />
@@ -320,6 +328,7 @@
     </ClCompile>
     <ClCompile Include="..\..\src\Game\Core\Timer.cpp" />
     <ClCompile Include="..\..\src\Game\Core\user.cpp" />
+    <ClCompile Include="..\..\src\Game\Core\Screenshot.cpp" />
     <ClCompile Include="..\..\src\Game\Core\UserSettings.cpp" />
     <ClCompile Include="..\..\src\Game\Core\Wanted.cpp" />
     <ClCompile Include="..\..\src\Game\Core\World.cpp">
@@ -499,6 +508,8 @@
     <ClCompile Include="..\..\src\Game\SaveLoad\GenericGameStorage.cpp" />
     <ClCompile Include="..\..\src\Game\SaveLoad\GenericGameStorage_overlap.cpp" />
     <ClCompile Include="..\..\src\Game\SaveLoad\PCSave.cpp" />
+    <ClCompile Include="..\..\src\Game\SaveLoad\SaveLayout.cpp" />
+    <ClCompile Include="..\..\src\Game\SaveLoad\SaveRoundTrip.cpp" />
     <ClCompile Include="..\..\src\Game\SaveLoad\savegame_overlay.cpp" />
     <ClCompile Include="..\..\src\Game\skeleton\skeleton.cpp" />
     <ClCompile Include="..\..\src\Game\Task\cover.cpp" />
@@ -726,6 +737,7 @@
     <ClInclude Include="..\..\src\Game\Core\LoadMonitor.h" />
     <ClInclude Include="..\..\src\Game\Core\localisation.h" />
     <ClInclude Include="..\..\src\Game\Core\Main.h" />
+    <ClInclude Include="..\..\src\Game\Core\GtasamfUi.h" />
     <ClInclude Include="..\..\src\Game\Core\ModelIds.h" />
     <ClInclude Include="..\..\src\Game\Core\ModelIndices.h" />
     <ClInclude Include="..\..\src\Game\Core\MovieTool.h" />
@@ -750,6 +762,7 @@
     <ClInclude Include="..\..\src\Game\Core\SurfaceTable.h" />
     <ClInclude Include="..\..\src\Game\Core\TimeCycle.h" />
     <ClInclude Include="..\..\src\Game\Core\Timer.h" />
+    <ClInclude Include="..\..\src\Game\Core\Screenshot.h" />
     <ClInclude Include="..\..\src\Game\Core\UserSettings.h" />
     <ClInclude Include="..\..\src\Game\Core\user.h" />
     <ClInclude Include="..\..\src\Game\Core\Wanted.h" />
@@ -971,6 +984,7 @@
     <ClInclude Include="..\..\src\Game\win\GameState.h" />
     <ClInclude Include="..\..\src\Game\win\osw.h" />
     <ClInclude Include="..\..\port\linux\platform\pads.h" />
+    <ClInclude Include="..\..\port\linux\platform\portlog.h" />
     <ClInclude Include="..\..\src\Game\win\protCheck.h" />
     <ClInclude Include="..\..\src\Game\win\win.h" />
   </ItemGroup>

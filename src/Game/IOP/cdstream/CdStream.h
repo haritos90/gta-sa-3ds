@@ -33,4 +33,11 @@ int CdStreamSync(int cid);
 // it (then CdStreamGetStatus gives its result), 0 if the time ran out first. Unlike CdStreamSync it doesn't take the
 // read's error: CdStreamGetStatus still reports it. Real name unknown: there's no such function in PC or Android
 int CdStreamWait(int cid, unsigned int microseconds);
+#if defined(PLATFORM_LINUX)
+// The ports' (#5705, improvement 9): a hint that the `size` sectors at `posn` (an image's handle in the top 8 bits, as
+// CdStreamRead's) will be read soon. The reader's helper thread asks the OS to read them into its cache ahead
+// (posix_fadvise WILLNEED, macOS' F_RDADVISE), so the disk works while it would otherwise be idle between frames. It
+// never waits and never changes what a read gives. Real name unknown: there's no such function in PC or Android
+void CdStreamPrefetch(unsigned int posn, unsigned int size);
+#endif
 void CdStreamRemoveImages();

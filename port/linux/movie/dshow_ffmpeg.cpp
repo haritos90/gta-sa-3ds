@@ -28,6 +28,7 @@
 #include <prerelease/dshow.h>
 
 #include <rwcore.h>
+#include "../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -199,7 +200,7 @@ public:
             name += (char)*c;
         std::string path = ResolvePath(name.c_str());
         if (avformat_open_input(&format, path.c_str(), NULL, NULL) < 0) {
-            fprintf(stderr, "gta_sa: movie %s: can't open %s\n", name.c_str(), path.c_str());
+            PortLogWarn("gta_sa: movie %s: can't open %s\n", name.c_str(), path.c_str());
             format = NULL;
             return VFW_E_NOT_FOUND;
         }
@@ -223,8 +224,9 @@ public:
             }
         }
         if (traceMovie)
-            fprintf(stderr, "gta_sa: movie %s: %dx%d, %s, sound %d Hz\n", name.c_str(), videoDecoder->width,
-                    videoDecoder->height, avcodec_get_name(videoDecoder->codec_id), audioStream >= 0 ? sampleRate : 0);
+            PortLogInfo("gta_sa: movie %s: %dx%d, %s, sound %d Hz\n", name.c_str(), videoDecoder->width,
+                        videoDecoder->height, avcodec_get_name(videoDecoder->codec_id),
+                        audioStream >= 0 ? sampleRate : 0);
         return S_OK;
     }
 
@@ -323,7 +325,7 @@ public:
                 if (buffer)
                     buffer->Stop();
                 if (traceMovie)
-                    fprintf(stderr, "gta_sa: movie complete at %.2f s\n", Clock() - startTime);
+                    PortLogInfo("gta_sa: movie complete at %.2f s\n", Clock() - startTime);
                 events.push_back(EC_COMPLETE);
                 notifyPending = notifyWindow != 0;
             }

@@ -55,8 +55,15 @@ enum
 #define POP_CAR_GROUP_NINJA 32  // real name unknown
 #define POP_CAR_GROUP_FUNHOUSE 33  // real name unknown
 // the most models a CLoadedCarGroup holds, and m_LoadedGangCars' groups (one more than the gangs). Real names
-// unknown: Android has the literals
-#define MAX_LOADED_CAR_GROUP_MEMBERS 23  // real name unknown
+// unknown: Android has the literals. #5778: PC's groups held 23, so CStreaming::ms_vehiclesLoaded could never count
+// more than 23 (AddMember dropped the 24th without a word) and a vehicle limit above 23 turned the limit off: nothing
+// was let go any more and the game hung once 50 vehicle models were in (NUM_VEHICLE_STRUCTURES). A group now holds
+// every vehicle model there is (NUM_VEHICLE_MODEL_INFOS, ModelInfo.h; Population.cpp checks it), so it can't be full
+#ifdef PLATFORM_3DS
+#define MAX_LOADED_CAR_GROUP_MEMBERS 23
+#else
+#define MAX_LOADED_CAR_GROUP_MEMBERS 212  // real name unknown; PC 23
+#endif
 #define NUM_LOADED_GANG_CAR_GROUPS 11  // real name unknown
 // the lowest PopulateInterior fills (World.h's WORLD_INTERIOR_MIN_Z is where the player counts as inside). Real name
 // unknown: Android has the literal
@@ -88,6 +95,13 @@ enum
 // RemovePedsIfThePoolGetsFull removes one. Real names unknown: Android has the literals
 #define POP_NUM_MANAGE_BATCHES 32  // real name unknown
 #define POP_MIN_FREE_PED_SLOTS 8  // real name unknown
+// New (#5824): Display > Graphics > Draw Distance's Pedestrian Spawn Distance (CPopulation::GetPedSpawnDistScale): its
+// range and step (1 is PC's), and the most peds the counts it scales reach, out of the ped pool's 140 (Pools.h's
+// NUM_PEDS), which the mission's, the player and RemovePedsIfThePoolGetsFull's 8 free slots share
+#define PED_SPAWN_DIST_LOWEST 1.0f
+#define PED_SPAWN_DIST_HIGHEST 3.0f
+#define PED_SPAWN_DIST_STEP 0.25f
+#define PED_SPAWN_MAX_PEDS 110.0f
 
 class CLoadedCarGroup
 {
@@ -101,6 +115,8 @@ public:
     Int32 PickRandomCar(bool bNotTooMany, const bool bOnlyPickNormalCars);
     Int32 PickLeastUsedModel(Int32 MaxUsage);
     void SortBasedOnUsage();
+    // sa_modern's (#5807): PickRandomCar(true, false) with sa.ini's TrafficVariety on (Population.cpp)
+    Int32 PickVariedCar();
 };
 
 class CPopulation
@@ -131,6 +147,13 @@ public:
     static bool IsSecurityGuard(const ePedType pedType);
     static bool IsSkateable(const CVector &vPos);
     static float PedCreationDistMultiplier();
+    // New (#5824): the Pedestrian Spawn Distance setting (sa.ini's [Display] PedSpawnDistance, 1 to 3), the scale it
+    // gives this frame (what the far clip lets it reach; 1 off the main map), and a count of peds (cars' drivers and
+    // passengers among them, as PC counts them) scaled by it and by Car Spawn Distance
+    static float GetPedSpawnDistanceSetting();
+    static void SetPedSpawnDistanceSetting(float Scale);
+    static float GetPedSpawnDistScale();
+    static float ScalePedCount(float Count);
     static bool IsSunbather(const Int32 iModelID);
     static bool CanSolicitPlayerOnFoot(const Int32 iModelID);
     static bool CanSolicitPlayerInCar(const Int32 iModelID);
@@ -216,7 +239,6 @@ public:
     static void FindCollisionZoneForCoors(CVector *, Int32 *, eLevelName *);
     static bool IsPointInSafeZone(CVector *);
     static void FindClosestZoneForCoors(CVector *, Int32 *, eLevelName, eLevelName);
-    static void DealWithZoneChange(eLevelName OldLevel, eLevelName NewLevel, bool bAtStart);
     static Int32 GeneratePedsAtAttractors(CVector Coors, float minRad, float maxRad, float minRadClose,
                                           float maxRadClose, int32 decisionMaker, Int32 NumToCreate);
     static bool8 AddPedAtAttractor(int32 pedModelIndex, C2dEffect *pEffect, CVector effectPos, class CEntity *pEntity,

@@ -160,7 +160,7 @@ CAEAudioHardware::CAEAudioHardware()
     m_fNonStreamFaderScalingFactor = 1.0f;
 
     m_nAvailableChannels = 0;
-    m_nDA8 = 0;
+    m_nEAXState = 0;
 
     m_bEffectsLoadingDisabled = false;
     m_bInitialised = false;
@@ -179,8 +179,8 @@ CAEAudioHardware::CAEAudioHardware()
     m_pBankLoader = NULL;
     m_pTrackLoader = NULL;
     m_pStreamingChannel = NULL;
-    field_DA0 = NULL;
-    field_E0C = NULL;
+    m_pDirectSound = NULL;
+    m_pDirectSound3DListener = NULL;
     m_cTrackFlags = 0;
 #endif
 }
@@ -189,7 +189,7 @@ CAEAudioHardware::CAEAudioHardware()
 // come out in source order, and the GUID's third dword, the one store of the copy whose register isn't reused, ties
 // with them: the original stores it after dwSize, so the GUID is copied right after dwSize. Any order with that and
 // nChannels before wFormatTag matches (56 of 264 tried).
-// PC only, not in Android: makes a 3D buffer and sets EAX's properties through it, which leaves m_nDA8 1 if they
+// PC only, not in Android: makes a 3D buffer and sets EAX's properties through it, which leaves m_nEAXState 1 if they
 // were set and 2 if not
 void CAEAudioHardware::InitialiseEAX()
 {
@@ -216,7 +216,7 @@ void CAEAudioHardware::InitialiseEAX()
     WaveFormat.nAvgBytesPerSec = 88200;
     WaveFormat.nBlockAlign = 2;
 
-    if (field_DA0->CreateSoundBuffer(&BufferDesc, &pDirectSoundBuffer, NULL) < 0)
+    if (m_pDirectSound->CreateSoundBuffer(&BufferDesc, &pDirectSoundBuffer, NULL) < 0)
         return;
 
     if (pDirectSoundBuffer->QueryInterface(IID_IDirectSound3DBuffer, (void **)&pDirectSound3DBuffer) < 0)
@@ -235,14 +235,14 @@ void CAEAudioHardware::InitialiseEAX()
                 pPropertySet->Set(EAXPROPERTYID_EAX40_FXSlot0, EAXREVERB_ENVIRONMENT, NULL, 0, &Environment,
                                   sizeof(Environment)) >= 0 &&
                 pPropertySet->Set(EAXPROPERTYID_EAX40_FXSlot0, EAXREVERB_ROOM, NULL, 0, &Room, sizeof(Room)) >= 0)
-                m_nDA8 = 1;
+                m_nEAXState = 1;
 
             if (pPropertySet)
                 pPropertySet->Release();
         }
 
-        if (!m_nDA8)
-            m_nDA8 = 2;
+        if (!m_nEAXState)
+            m_nEAXState = 2;
     }
 
     if (pDirectSound3DBuffer)
@@ -296,27 +296,27 @@ void CAEAudioHardware::Terminate()
         m_pTrackLoader = NULL;
     }
 
-    if (field_E0C)
-        field_E0C->Release();
-    field_E0C = NULL;
+    if (m_pDirectSound3DListener)
+        m_pDirectSound3DListener->Release();
+    m_pDirectSound3DListener = NULL;
 
-    if (field_DA0)
-        field_DA0->Release();
-    field_DA0 = NULL;
+    if (m_pDirectSound)
+        m_pDirectSound->Release();
+    m_pDirectSound = NULL;
 }
 
 void CAEAudioHardware::Service()
 {
-    if (!m_bInitialised || !m_pBankLoader || !field_E0C)
+    if (!m_bInitialised || !m_pBankLoader || !m_pDirectSound3DListener)
         return;
 
     IsForeground();
 
-    PORT_UPDATE_PART(PORT_UPDATE_SOUND_HW_COMMIT, field_E0C->CommitDeferredSettings());
+    PORT_UPDATE_PART(PORT_UPDATE_SOUND_HW_COMMIT, m_pDirectSound3DListener->CommitDeferredSettings());
 
     PORT_UPDATE_PART(PORT_UPDATE_SOUND_HW_RESCALE, RescaleChannelVolumes());
 
-    if (m_nDA8)
+    if (m_nEAXState)
         UpdateReverbEnvironment();
 
     PORT_UPDATE_PART_BEGIN(sync, PORT_UPDATE_SOUND_HW_SYNC);
@@ -386,12 +386,12 @@ void CAEAudioHardware::PlaySound(Int16 ClientHandle, UInt16 Channel, UInt16 Soun
                     if (StartOffsetMs > SoundLengthMs)
                         StartOffsetMs = SoundLengthMs;
 
-                    if (m_nDA8)
+                    if (m_nEAXState)
                     {
-                        Bool8 bSomething = true;
+                        Bool8 bApplyEnvironment = true;
                         if (SoundFlags & AE_CHANNEL_FRONT_END_UNPAUSABLE)
-                            bSomething = false;
-                        m_pPhysicalAudioChannels[channel]->UpdateEnvironmentWithSoundType(bSomething);
+                            bApplyEnvironment = false;
+                        m_pPhysicalAudioChannels[channel]->UpdateEnvironmentWithSoundType(bApplyEnvironment);
                     }
 
                     m_pPhysicalAudioChannels[channel]->Play(StartOffsetMs, SoundFlags, FrequencyFac);
@@ -1156,36 +1156,36 @@ Bool8 CAEAudioHardware::Initialise()
 
 #if defined(GTASA_PORT_NO_EAX)
     // a build without Creative's EAX.DLL (the IDE projects' Normal|x64: it has no 64-bit build, #4835): DirectSound
-    // itself, as on a card without EAX. InitialiseEAX's property sets then fail and leave m_nDA8 2, as they do there
-    HRESULT hr = DirectSoundCreate8(NULL, &field_DA0, NULL);
+    // itself, as on a card without EAX. InitialiseEAX's property sets then fail and leave m_nEAXState 2, as they do there
+    HRESULT hr = DirectSoundCreate8(NULL, &m_pDirectSound, NULL);
 #else
-    HRESULT hr = EAXDirectSoundCreate8(NULL, &field_DA0, NULL);
+    HRESULT hr = EAXDirectSoundCreate8(NULL, &m_pDirectSound, NULL);
 #endif
     if (FAILED(hr))
         return false;
 
-    field_DAC.dwSize = sizeof(DSCAPS);
-    field_DA0->GetCaps(&field_DAC);
+    m_dsCaps.dwSize = sizeof(DSCAPS);
+    m_pDirectSound->GetCaps(&m_dsCaps);
 
-    hr = field_DA0->SetCooperativeLevel((HWND)PSGLOBAL(m_field0), DSSCL_PRIORITY);
+    hr = m_pDirectSound->SetCooperativeLevel((HWND)PSGLOBAL(hWnd), DSSCL_PRIORITY);
     if (FAILED(hr))
         return false;
 
     if (!InitialisePrimaryBuffer(2, 48000, 16))
         return false;
 
-    field_DA0->GetSpeakerConfig(&field_DA4);
+    m_pDirectSound->GetSpeakerConfig(&m_dwSpeakerConfig);
 
-    m_pStreamingChannel = new CAEStreamingChannel(field_DA0, 0);
+    m_pStreamingChannel = new CAEStreamingChannel(m_pDirectSound, 0);
     m_pStreamingChannel->Initialise();
 
-    if (field_DAC.dwFreeHw3DAllBuffers >= 24)
+    if (m_dsCaps.dwFreeHw3DAllBuffers >= 24)
     {
         // Accepted as the original's: RV, PC's own code excludes mobile's form
         // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3324).
         // libGTASA's DWARF declares actualNumHardwareChannels an int (line 310; weak, as mobile's is
         // OpenAL's constant 32); an int is 1 byte off (the 64 clamp's jump)
-        UInt32 actualNumHardwareChannels = field_DAC.dwFreeHw3DAllBuffers;
+        UInt32 actualNumHardwareChannels = m_dsCaps.dwFreeHw3DAllBuffers;
         if (actualNumHardwareChannels >= AE_NUM_PHYSICAL_CHANNELS)
             actualNumHardwareChannels = AE_NUM_PHYSICAL_CHANNELS;
 
@@ -1206,7 +1206,7 @@ Bool8 CAEAudioHardware::Initialise()
     }
 
     for (int i = 1; i < m_nNumAudioChannels; i++)
-        m_pPhysicalAudioChannels[i] = new CAEStaticChannel(field_DA0, i, m_bHardwareMixing, 44100, 16);
+        m_pPhysicalAudioChannels[i] = new CAEStaticChannel(m_pDirectSound, i, m_bHardwareMixing, 44100, 16);
 
     m_pPhysicalAudioChannels[0] = m_pStreamingChannel;
     m_pPhysicalAudioChannels[0]->SetVolume(AE_VOLUME_SILENT);
@@ -1217,13 +1217,13 @@ Bool8 CAEAudioHardware::Initialise()
     if (FrontEndMenuManager.m_PrefsAutoMediaScan)
     {
 #ifdef PLATFORM_3DS
-        userTracksStuff.SyncAutoScanIfChanged();
+        AEUserRadioTrackManager.SyncAutoScanIfChanged();
 #else
-        userTracksStuff.startUtraxThread();
+        AEUserRadioTrackManager.startUtraxThread();
 
         for (;;)
         {
-            ScanResult = userTracksStuff.GetScanResult();
+            ScanResult = AEUserRadioTrackManager.GetScanResult();
             if (ScanResult != 1)
                 break;
             Sleep(100);
@@ -1231,7 +1231,7 @@ Bool8 CAEAudioHardware::Initialise()
 #endif
     }
 
-    userTracksStuff.InitializeUtrax();
+    AEUserRadioTrackManager.InitializeUtrax();
 
     AESmoothFadeThread.Initialise();
     AESmoothFadeThread.Start();
@@ -1253,7 +1253,7 @@ Bool8 CAEAudioHardware::InitialisePrimaryBuffer(UInt16 nChannels, UInt32 nSample
     DSBUFFERDESC desc;
     WAVEFORMATEX format;
 
-    if (!field_DA0)
+    if (!m_pDirectSound)
         return false;
 
     memset(&desc, 0, sizeof(desc));
@@ -1262,7 +1262,7 @@ Bool8 CAEAudioHardware::InitialisePrimaryBuffer(UInt16 nChannels, UInt32 nSample
     desc.dwBufferBytes = 0;
     desc.lpwfxFormat = NULL;
 
-    if (FAILED(field_DA0->CreateSoundBuffer(&desc, &pPrimaryBuffer, NULL)))
+    if (FAILED(m_pDirectSound->CreateSoundBuffer(&desc, &pPrimaryBuffer, NULL)))
         return false;
 
     memset(&format, 0, sizeof(format));
@@ -1276,18 +1276,18 @@ Bool8 CAEAudioHardware::InitialisePrimaryBuffer(UInt16 nChannels, UInt32 nSample
     if (FAILED(pPrimaryBuffer->SetFormat(&format)))
         return false;
 
-    if (FAILED(pPrimaryBuffer->QueryInterface(IID_IDirectSound3DListener, (void **)&field_E0C)))
+    if (FAILED(pPrimaryBuffer->QueryInterface(IID_IDirectSound3DListener, (void **)&m_pDirectSound3DListener)))
     {
         if (pPrimaryBuffer)
             pPrimaryBuffer->Release();
         return false;
     }
 
-    field_E0C->SetPosition(0.0f, 0.0f, 0.0f, DS3D_DEFERRED);
-    field_E0C->SetOrientation(0.0f, 1.0f, 0.0f, 0.0f, 0.0f, -1.0f, DS3D_DEFERRED);
-    field_E0C->SetRolloffFactor(0.0f, DS3D_DEFERRED);
-    field_E0C->SetDopplerFactor(0.0f, DS3D_DEFERRED);
-    field_E0C->CommitDeferredSettings();
+    m_pDirectSound3DListener->SetPosition(0.0f, 0.0f, 0.0f, DS3D_DEFERRED);
+    m_pDirectSound3DListener->SetOrientation(0.0f, 1.0f, 0.0f, 0.0f, 0.0f, -1.0f, DS3D_DEFERRED);
+    m_pDirectSound3DListener->SetRolloffFactor(0.0f, DS3D_DEFERRED);
+    m_pDirectSound3DListener->SetDopplerFactor(0.0f, DS3D_DEFERRED);
+    m_pDirectSound3DListener->CommitDeferredSettings();
 
     if (pPrimaryBuffer)
         pPrimaryBuffer->Release();

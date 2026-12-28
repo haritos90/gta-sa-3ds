@@ -83,11 +83,6 @@ void CModelInfoAccelerator::FreeModelInfoIds()
     m_pArrayModelInfoIds = NULL;
 }
 
-// empty here: Android's looks the model up, by the file's index or by name
-void CModelInfoAccelerator::GetEntry(CBaseModelInfo **ppModelInfo, int32 *pIndex, char *pName)
-{
-}
-
 void CModelInfoAccelerator::Begin(char *pFileName)
 {
     strcpy(m_FileName, pFileName);

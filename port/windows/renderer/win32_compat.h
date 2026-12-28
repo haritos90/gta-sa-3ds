@@ -51,10 +51,15 @@ static __inline int port_snprintf(char *buffer, size_t size, const char *format,
 
 #if defined(_MSC_VER) && !defined(__clang__) && defined(__cplusplus)
 // gcc's and clang's atomics as RWMBR's units call them (__atomic_*_n, __sync_fetch_and_*), on MSVC's interlocked
-// intrinsics: every one is sequentially consistent, as the units ask for (__ATOMIC_SEQ_CST)
+// intrinsics: sequentially consistent, as most of the units ask for (__ATOMIC_SEQ_CST). The render queue's ring
+// (#5786) asks for acquire loads and release stores, which on x86 and x64 (the Windows exes') are plain loads and stores
+// the compiler keeps in order
 #include <intrin.h>
 #include <string.h>
 
+#define __ATOMIC_RELAXED 0
+#define __ATOMIC_ACQUIRE 2
+#define __ATOMIC_RELEASE 3
 #define __ATOMIC_ACQ_REL 4
 #define __ATOMIC_SEQ_CST 5
 // and their attributes (format checks) mean nothing to MSVC
@@ -110,12 +115,30 @@ template <typename T> static inline typename PortAtomic<sizeof(T)>::Word PortAto
     return word;
 }
 
-template <typename T> static inline T __atomic_load_n(T *p, int)
+template <typename T> static inline T __atomic_load_n(T *p, int order)
 {
+#if defined(_M_IX86) || defined(_M_X64)
+    // an aligned word's load is atomic, and x86's loads aren't reordered with later loads or stores
+    if (order != __ATOMIC_SEQ_CST && sizeof(T) <= sizeof(void *))
+    {
+        T value = *(volatile T *)p;
+        _ReadWriteBarrier();
+        return value;
+    }
+#endif
     return PortAtomicValue<T>(PortAtomic<sizeof(T)>::Load(p));
 }
-template <typename T, typename U> static inline void __atomic_store_n(T *p, U v, int)
+template <typename T, typename U> static inline void __atomic_store_n(T *p, U v, int order)
 {
+#if defined(_M_IX86) || defined(_M_X64)
+    // nor its stores with earlier loads or stores
+    if (order != __ATOMIC_SEQ_CST && sizeof(T) <= sizeof(void *))
+    {
+        _ReadWriteBarrier();
+        *(volatile T *)p = (T)v;
+        return;
+    }
+#endif
     PortAtomic<sizeof(T)>::Exchange(p, PortAtomicWord<T>((T)v));
 }
 template <typename T, typename U> static inline T __atomic_exchange_n(T *p, U v, int)

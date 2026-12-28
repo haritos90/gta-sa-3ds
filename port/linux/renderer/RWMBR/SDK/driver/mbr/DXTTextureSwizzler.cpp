@@ -27,33 +27,8 @@ typedef unsigned char u1;
 typedef unsigned short u2;
 typedef unsigned int u4;
 
-// OpenGL ES's (GLES2/gl2.h, gl2ext.h)
-#define GL_UNSIGNED_BYTE 0x1401
-#define GL_RGB 0x1907
-#define GL_RGBA 0x1908
-#define GL_UNSIGNED_SHORT_4_4_4_4 0x8033
-#define GL_UNSIGNED_SHORT_5_5_5_1 0x8034
-#define GL_UNSIGNED_SHORT_5_6_5 0x8363
-#define GL_ATC_RGB_AMD 0x8C92
-#define GL_ATC_RGBA_EXPLICIT_ALPHA_AMD 0x8C93
-#define GL_ATC_RGBA_INTERPOLATED_ALPHA_AMD 0x87EE
-
-// PC: GL's calling convention, which is stdcall on Windows (the clang-built Windows exe, #4688)
-#if defined(_WIN32)
-#define SWIZZLER_GLAPIENTRY __stdcall
-#else
-#define SWIZZLER_GLAPIENTRY
-#endif
-// PC: rq/es2's GL upload (wrapped_glCompressedTexImage2D's GL form below); the macOS port's Metal build has no GL
-// (GTASA_PORT_NO_GL, #4680)
-#if !defined(GTASA_PORT_NO_GL)
-extern "C" void SWIZZLER_GLAPIENTRY glCompressedTexImage2D(GLenum target, GLint level, GLenum internalformat,
-                                                           GLsizei width, GLsizei height, GLint border,
-                                                           GLsizei imageSize, const void *data);
-extern "C" void SWIZZLER_GLAPIENTRY glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei width,
-                                                 GLsizei height, GLint border, GLenum format, GLenum type,
-                                                 const void *pixels);
-#endif
+// #5726: use the context's GLAD table for the legacy GL upload overload too.
+#include <glad/loader.h>
 
 struct alphablock
 {

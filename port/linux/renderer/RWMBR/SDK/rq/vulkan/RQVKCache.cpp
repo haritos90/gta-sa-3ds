@@ -38,6 +38,7 @@
 #include "RQVK.h"
 #include "RQVKPipelineDefaults.h"
 #include "../../../../../platform/platform.h"
+#include "../../../../../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 namespace vk {
 
@@ -212,15 +213,15 @@ void CacheInit()
         std::sort(pipelineList.begin(), pipelineList.end());
         pipelineList.erase(std::unique(pipelineList.begin(), pipelineList.end()), pipelineList.end());
         if (dropped)
-            fprintf(stderr, "renderer: %lu of pipelines.txt's %lu lines dropped (damaged, invalid or past %u)\n",
-                    dropped, lines, (unsigned)kListMax);
+            PortLogWarn("renderer: %lu of pipelines.txt's %lu lines dropped (damaged, invalid or past %u)\n",
+                        dropped, lines, (unsigned)kListMax);
         // written again without them, so the next start reads only good lines
         if (!current || dropped)
             WriteList();
     }
     if (enabled)
-        fprintf(stderr, "renderer: Vulkan caches in %s (pipeline cache %lu bytes, %lu pipelines listed)\n",
-                folder.c_str(), (unsigned long)data.size(), (unsigned long)pipelineList.size());
+        PortLogInfo("renderer: Vulkan caches in %s (pipeline cache %lu bytes, %lu pipelines listed)\n",
+                    folder.c_str(), (unsigned long)data.size(), (unsigned long)pipelineList.size());
 }
 
 void CachePipelineMade() { pipelinesDirty = true; }
@@ -256,8 +257,8 @@ void CacheSave(int frame, bool force)
     pipelinesDirty = false;
     lastSaveFrame = frame;
     if (statsEnabled)
-        fprintf(stderr, "vkstats: pipeline cache saved, %lu bytes (was %lu)\n", (unsigned long)size,
-                (unsigned long)savedSize);
+        PortLogInfo("vkstats: pipeline cache saved, %lu bytes (was %lu)\n", (unsigned long)size,
+                    (unsigned long)savedSize);
     savedSize = size;
 }
 

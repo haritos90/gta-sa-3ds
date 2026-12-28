@@ -73,12 +73,20 @@ private:
     CAEMP3BankLoader *m_pBankLoader;  // 0xd98
     CAETrackLoader *m_pTrackLoader;  // 0xd9c
 public:
-    IDirectSound8 *field_DA0;  // 0xda0: where Android has OpenAL's device and context
-    DWORD field_DA4;  // 0xda4: GetSpeakerConfig's
-    UInt8 m_nDA8;  // 0xda8: tested for 1 before anything from IKsPropertySet
-    uint8 _padDA9[3];  // 0xda9: not declared yet
-    DSCAPS field_DAC;  // 0xdac: GetCaps's
-    IDirectSound3DListener *field_E0C;  // 0xe0c
+    // real name unknown: named from its use in CAEAudioHardware::Initialise, which makes it with EAXDirectSoundCreate8
+    // for the channels' buffers; where Android has OpenAL's alDevice and alContext (was field_DA0)
+    IDirectSound8 *m_pDirectSound;  // 0xda0
+    // real name unknown: named from its use in CAEAudioHardware::Initialise, GetSpeakerConfig's (was field_DA4)
+    DWORD m_dwSpeakerConfig;  // 0xda4
+    // real name unknown: named from its use, after GetEAXState: 0 before InitialiseEAX, 1 once it has set EAX's
+    // properties, 2 when they failed (was m_nDA8)
+    UInt8 m_nEAXState;  // 0xda8; m_dsCaps's DWORDs put it at 0xdac
+    // real name unknown: named from its use in CAEAudioHardware::Initialise, GetCaps's, whose free hardware 3D buffers
+    // set the hardware channel count (was field_DAC)
+    DSCAPS m_dsCaps;  // 0xdac
+    // real name unknown: named from its use in CAEAudioHardware::InitialisePrimaryBuffer, the primary buffer's 3D
+    // listener, whose settings Service commits (was field_E0C)
+    IDirectSound3DListener *m_pDirectSound3DListener;  // 0xe0c
 private:
     CAEStreamingChannel *m_pStreamingChannel;  // 0xe10
     CAEStreamThread m_streamThread;  // 0xe14
@@ -155,8 +163,8 @@ public:
     Bool8 CheckDVD();
     // the copy at 4d7880, which AEAudioChannel.cpp's two EAX checks call; PC only, and nothing names it, so the name
     // follows #3299's rule and needs no tag (#2977)
-    // real name unknown: named from its use: m_nDA8 is 1 once InitialiseEAX has set the properties (was sub_4D7880)
-    UInt8 GetEAXState() { return m_nDA8; }
+    // real name unknown: named from its use: m_nEAXState is 1 once InitialiseEAX has set the properties (was sub_4D7880)
+    UInt8 GetEAXState() { return m_nEAXState; }
 private:
     // real name unknown: named from what it does: PC only, the primary buffer and the 3D listener (was sub_4d9640)
     Bool8 InitialisePrimaryBuffer(UInt16 nChannels, UInt32 nSamplesPerSec, UInt32 wBitsPerSample);  // sets the primary buffer's format

@@ -88,6 +88,7 @@ extern VkPhysicalDeviceFeatures features;
 extern VkFormat depthFormat;
 extern VkDescriptorSetLayout setLayout;
 extern VkPipelineLayout pipelineLayout;
+extern bool pipelineLibrary;  // PC (#5785): pipelines linked from parts (VK_EXT_graphics_pipeline_library)
 extern PFN_vkCmdPushDescriptorSetKHR cmdPushDescriptorSet;
 
 // the frame's command buffer, begun when the first command needs it
@@ -144,6 +145,7 @@ uint32_t MemoryType(uint32_t typeBits, VkMemoryPropertyFlags properties);
 bool HasMemory(VkMemoryPropertyFlags flags);
 bool AllocateMemory(const VkMemoryRequirements &requirements, MemoryUse use, bool linear, VKAllocation &allocation);
 void FreeMemory(VKAllocation &allocation);
+VkDeviceSize DeviceLocalHeapSize();  // Render Scale's budget (#5816)
 // a buffer in memory for that use (mapped where it's host-visible)
 bool CreateBuffer(VKBuffer &buffer, VkDeviceSize size, VkBufferUsageFlags usage, MemoryUse use = MEMORY_UPLOAD);
 // a buffer with its data, for vertices or indices: device-local, filled through the frame's ring and the upload
@@ -187,8 +189,10 @@ struct Stats
     unsigned spirvLoads;  // SPIR-V read from the cache instead (RQVKCache.cpp)
     unsigned tableLoads;  // SPIR-V found in the precompiled table (vk_spirv_table.cpp)
     unsigned long long compileNs;
-    unsigned pipelines;  // pipelines made
-    unsigned long long pipelineNs;
+    unsigned pipelines;  // pipelines made at their draws
+    unsigned long long pipelineNs;  // and the draws' time on pipelines: made, linked or queued (#5785)
+    unsigned pipelinesLinked;  // PC (#5785): linked from parts at their draws
+    unsigned drawsWaiting;  // PC (#5785): draws left out while their pipelines are made
 };
 extern Stats stats;
 extern bool statsEnabled;
@@ -200,6 +204,21 @@ VKImage *BackColor();
 VKImage *BackDepth();
 VkSampleCountFlagBits BackSamples();
 void ResolveBack();
+// Render Scale (#5816, docs/linux-port.md#render-scale): from SceneBegin (rqSceneBegin's) to SceneEnd the back
+// buffer's images are the scene back buffer's, of the frame's scale times the video mode's size; SceneEnd filters it
+// into the video mode's. SceneFrameScale is the frame's scale as fitted, 1 for none (also after SceneEnd)
+void SceneBegin(float scale);
+void SceneEnd();
+// F12's screenshot (#5829): the back buffer as it is (the scene's while it's open) through the swap's pass, to the
+// screenshot's writer
+void Screenshot();
+bool SceneActive();
+float SceneFrameScale();
+// the target's (the back buffer's for NULL) size over the size the game gave it (the video mode's): its viewports,
+// scissors and copies are the game's numbers times these
+void TargetScale(VKRenderTarget *target, float &x, float &y);
+// a render target's images made again at that size (Render Scale's copies of the scene, RQVKTexture.cpp)
+void RescaleTarget(VKRenderTarget *target, unsigned width, unsigned height);
 // the selected render target: NULL for the back buffer
 extern VKRenderTarget *currentTarget;
 // the target's images (the back buffer's for NULL) and its size
@@ -222,6 +241,10 @@ bool PrepareDraw(VKShader *shader, VkPrimitiveTopology topology, const uint32_t 
 // ones taken into the map (the render queue's thread's, at a draw's missing pipeline and each frame); the thread
 // stopped (rqShutdown)
 void WarmPipelines(VKShader *shader);
+// PC (#5785): the back buffer's samples or the targets' colour format changed: every built shader's list pipelines
+// made for them too (RQVKDevice.cpp's MakeBackBuffer); and the samples and format the settings want
+void WarmTargetsChanged();
+void WantedTargets(VkSampleCountFlagBits &samples, VkFormat &format);
 void WarmDrain();
 void WarmStop();
 // the textures the draws sample (RQVKTexture.cpp): slot's, or a black one; made readable before the rendering begins

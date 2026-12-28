@@ -31,6 +31,3 @@ void CCranes::Save(UInt8 *BufferPointer, UInt32 *BufferSize)
 {
 }
 
-void CranesLoad(UInt8 *BufferPointer, UInt32 BufferSize)
-{
-}

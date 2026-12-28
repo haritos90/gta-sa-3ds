@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 #ifdef _WIN32
 #include <io.h>
@@ -307,6 +308,11 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Display", "Renderer", "The renderer: d3d9, opengl or vulkan on Windows; gles2 or vulkan on Linux; metal on macOS"},
     {"Display", "Display", "The display (adapter) the game opens on: 0 the first, 1 the second..."},
     {"Display", "Resolution", "The screen's size and colour depth: <width>x<height>x<depth>, one the display has"},
+#ifndef PLATFORM_3DS
+    {"Display", "WindowMode",
+     "fullscreen (the default), borderless (the whole monitor at the desktop's mode, the Resolution scaled to it) or"
+     " windowed (a window that can be sized, first of the Resolution's size)"},
+#endif
     {"Display", "SkipDeviceWindow",
      "1 starts without the device selection window (its \"Don't ask again\"), 0 shows it at every start"},
 #ifdef PLATFORM_3DS
@@ -322,16 +328,52 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Display", "DrawDistanceToFog",
      "0 (the default) uses each model's own range times DrawDistance; 1 draws the map out into the fog"},
 #else
-    {"Display", "DrawDistance", "0.925 to 4.0 (PC's most was 1.8)"},
+    {"Display", "DrawDistance",
+     "Graphics' Draw Distance, 0.925 to 4.0 (PC's most was 1.8): how far each thing is drawn, as a scale on its own"
+     " range, so how far detailed models reach. With DrawDistanceToFog on it still counts: each thing is drawn to"
+     " whichever is further, its own range times this or where the fog hides it"},
     {"Display", "DrawDistanceToFog",
-     "1 (the default) draws the map out into the fog, each thing as far as it can still be seen through it, so"
-     " nothing pops in in clear air; 0 is PC's: each model's own range times DrawDistance"},
+     "Graphics' Draw Into Fog: 1 (the default) also draws the map out into the fog, each thing as far as it can still"
+     " be seen through it, so nothing pops in in clear air; it costs frame time (more is drawn). 0 is PC's: each"
+     " thing to its own range times DrawDistance"},
+    {"Display", "DrawBeyondFarClip",
+     "1 (the default) draws what crosses the far clip whole, in the fog's colour past it, instead of cutting it off"
+     " there with a straight edge; 0 is PC's"},
+    {"Display", "FogFadeInMs",
+     "Milliseconds the map's things (buildings, trees, rocks, props) fade in over when they come into range or load"
+     " late, 0 to 5000 (500 the default); 0 is PC's: they appear at once"},
+    {"Display", "FogFadePercent",
+     "With DrawDistanceToFog, how much of its draw range a thing fades out over at the fog's edge, 0 to 50 percent"
+     " (10 the default); 0 is PC's 20 m"},
+    {"Display", "FogDrawPixels",
+     "With DrawDistanceToFog, how many pixels a thing still shows through the fog where it starts to be drawn, 0 to"
+     " 16 (3 the default; 4 was the first; 0 draws everything to the far clip): lower draws things deeper in the fog,"
+     " and costs more"},
+    {"Display", "GrassDistance",
+     "1 (the default) to 3 times how far the grass goes: 1 is further out with DrawDistance above 1.8 (PC's most),"
+     " fading out at its edge and thinning with distance, at most 500 m; it costs frame time. 0 is PC's: grass to"
+     " 60-80 m whatever DrawDistance is"},
+    {"Display", "FixAlphaEdges",
+     "1 (the default) draws the soft edges of see-through textures (plants, bushes, grilles) after what's behind them,"
+     " so they don't hide it or show a blue outline; 0 is PC's"},
 #endif
     {"Display", "VisualFXQuality", "0 low, 1 medium, 2 high, 3 very high"},
     {"Display", "Antialiasing", "1 none, 2 to 4 (PC's levels), 8 or 16 samples, as far as the graphics card has them"},
     {"Display", "FXAA", "1 for FXAA (with any Antialiasing), 0 for none"},
     {"Display", "SmoothGradients", "1 smooths the colour bands in gradients, 0 is PC's 8-bit frame"},
 #ifndef PLATFORM_3DS
+    {"Display", "PS2Visuals",
+     "Display > Graphics' PS2 Visuals: 1 takes the PlayStation 2's look (its post effects and timecycp.dat's colours"
+     " so far), 0 (the default) is PC's"},
+    {"Display", "RenderScale",
+     "The 3D scene's resolution over the screen's, 0.5 to 4 (1 the default): above 1 supersampled, below 1 upscaled;"
+     " the HUD and the menus stay at the screen's"},
+    {"Display", "CarSpawnDistance",
+     "How far out the traffic and the parked cars appear and go, 1 (PC's, the default) to 3 times PC's, with as many"
+     " more cars to fill it (to 70): costs frame time"},
+    {"Display", "PedSpawnDistance",
+     "How far out the people in the streets appear and go, 1 (PC's, the default) to 3 times PC's, with as many more"
+     " peds to fill it (to 110): costs frame time"},
     {"Display", "MenuStyle", "1 the PlayStation 2's menu (tabs, the default), 0 PC's menu"},
 #endif
     {"Display", "MipMapping", "0 or 1"},
@@ -453,6 +495,9 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Game", "SavePhotosToGallery", "0 or 1: the camera's photos saved in the Gallery folder"},
 #ifndef PLATFORM_3DS
     {"Game", "DiscordPresence", "1 shows what you're doing in Discord, 0 doesn't"},
+    {"Game", "LogFile",
+     "1 writes the game's log (what it says on its output) to gta_sa.log next to this file, made new at each start; 0"
+     " (the default) doesn't"},
 #endif
     {"Game", "StreamingBudgetMs",
      "Milliseconds a frame may spend loading the world's models as they stream in, 0 to 50 (3 the default); 0 is PC's"
@@ -468,15 +513,32 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Game", "StreamingMemoryMB",
      "Megabytes of the world's models kept loaded before the least used go, 50 (PC's) to 1024 (512 on 32-bit builds),"
      " 512 the default"},
+    {"Game", "StreamingVehicleModels",
+     "Vehicle models kept loaded before the least used go, 22 (PC's) to 212 (every one), 100 the default; stream.ini's"
+     " vehicles line no longer counts"},
+    {"Game", "TrafficVariety",
+     "Display > Other's Traffic Variety: 1 keeps more of the zone's car models loaded, changes them more often and"
+     " picks those with fewer copies on the road; 0 (the default) is PC's"},
+    {"Game", "KeepTrafficWhenTurning",
+     "Display > Other's Keep Traffic When Turning: 1 keeps the cars and peds seen in the last 20 s when the camera turns"
+     " away; 0 (the default) is PC's, which removes them 3 or 4 s after"},
     {"Game", "StreamingLookAheadMs",
      "Milliseconds ahead of a moving camera to stream in what will be in view, 0 to 5000 (2000 the default); 0 is"
      " PC's"},
+    {"Game", "StreamingKeepCurrentIpls",
+     "1 (the default) keeps the map's sections around a fast vehicle loaded as well as those ahead, 0 is PC's: only"
+     " those ahead, so above about 120 m/s one is dropped and loaded again with LOADCOL"},
     {"Game", "StreamingBigBuildingsInView",
      "1 (the default) streams in every big building and LOD on screen, 0 is PC's: only those ahead or close by"},
 #endif
     {"Game", "ShowMissingAssets",
      "1 (the default) shows a checker for a texture and a MISSING box for a model the game couldn't load, 0 is PC's:"
      " nothing is drawn"},
+#ifndef PLATFORM_3DS
+    {"Game", "StreamingPrefetch",
+     "Linux and macOS: how many of the files the streaming will read next are asked of the OS ahead, 0 to 64 (8 the"
+     " default); 0 is PC's: nothing is read before it's needed"},
+#endif
     {"Game", "StreamingBufferKB",
      "Kilobytes of the buffer the world's models are read into, 0 (the default: PC's, as big as the largest file) to"
      " 65536; never less than the largest file"},
@@ -503,14 +565,7 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Port", "CrashReportShown", NULL},
     {"Port", "ImportedVideoMode", NULL},
 #ifdef PLATFORM_3DS
-    {"Port", "Lighting", NULL},
-    {"Port", "Shadows", NULL},
-    {"Port", "RealTimeShadow", NULL},
     {"Port", "WorldShadows", NULL},
-    {"Port", "StencilShadows", NULL},
-    {"Port", "Bloom", NULL},
-    {"Port", "FragLighting", NULL},
-    {"Port", "MatFxEnv", NULL},
     {"Port", "HeatHaze", NULL},
     {"Port", "SkyCut", NULL},
     {"Port", "MipFilter", NULL},
@@ -520,6 +575,8 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Port", "PedDensity", NULL},
     {"Port", "VehicleDensity", NULL},
     {"Port", "FarStagger", NULL},
+#else
+    {"Port", "WindowRect", NULL},
 #endif
 };
 const int NUM_USER_SETTINGS_KEYS = sizeof(UserSettingsKeys) / sizeof(UserSettingsKeys[0]);
@@ -612,7 +669,7 @@ bool ParseFloat(const std::string &text, float *value)
 
 void SayUnread(const char *section, const char *key, const std::string &value, const char *what)
 {
-    fprintf(stderr, "sa.ini: [%s] %s=%s isn't %s; the default is used\n", section, key, value.c_str(), what);
+    PortLogWarn("sa.ini: [%s] %s=%s isn't %s; the default is used\n", section, key, value.c_str(), what);
 }
 
 // A key of the menu's: an integer from lowest to highest, a bool (0 or 1), a float in a range, or a name
@@ -1239,6 +1296,9 @@ const NamedKey NamedKeys[] = {
     {"Adapter", "Display", "Display", false, NamedKey::NUMBER, 0, 63, NULL},  // the Windows exes'
     {"Display", "Display", "Display", false, NamedKey::NUMBER, 0, 63, NULL},  // the ports'
     {"VideoMode", "Display", "Resolution", false, NamedKey::TEXT, 0, 0, NULL},
+#ifndef PLATFORM_3DS
+    {"WindowMode", "Display", "WindowMode", false, NamedKey::TEXT, 0, 0, "fullscreen"},  // #5808
+#endif
     {"SkipDeviceWindow", "Display", "SkipDeviceWindow", false, NamedKey::BOOL, 0, 1, "0"},
     {"FrameLimit", "Display", "FrameLimit", false, NamedKey::NUMBER, 0, 1000, NULL},
     {"AllowTearing", "Display", "VerticalSync", true, NamedKey::BOOL, 0, 1, "1"},
@@ -1248,7 +1308,18 @@ const NamedKey NamedKeys[] = {
 #ifdef PLATFORM_3DS
     {"DrawDistanceToFog", "Display", "DrawDistanceToFog", false, NamedKey::BOOL, 0, 1, "0"},
 #else
+    {"PS2Visuals", "Display", "PS2Visuals", false, NamedKey::BOOL, 0, 1, "0"},  // #5791
+    {"RenderScale", "Display", "RenderScale", false, NamedKey::TEXT, 0, 0, "1.00"},  // #5816
+    {"CarSpawnDistance", "Display", "CarSpawnDistance", false, NamedKey::TEXT, 0, 0, "1.00"},  // #5824
+    {"PedSpawnDistance", "Display", "PedSpawnDistance", false, NamedKey::TEXT, 0, 0, "1.00"},  // #5824
     {"DrawDistanceToFog", "Display", "DrawDistanceToFog", false, NamedKey::BOOL, 0, 1, "1"},  // #5729
+    // #5782: Renderer.cpp's FOG_FADE_IN_MS_DEFAULT, FOG_FADE_PERCENT_DEFAULT and FOG_DRAW_PIXELS_DEFAULT
+    {"FogFadeInMs", "Display", "FogFadeInMs", false, NamedKey::NUMBER, 0, 5000, "500"},
+    {"DrawBeyondFarClip", "Display", "DrawBeyondFarClip", false, NamedKey::BOOL, 0, 1, "1"},  // #5781
+    {"FogFadePercent", "Display", "FogFadePercent", false, NamedKey::NUMBER, 0, 50, "10"},
+    {"FogDrawPixels", "Display", "FogDrawPixels", false, NamedKey::NUMBER, 0, 16, "3"},
+    {"FixAlphaEdges", "Display", "FixAlphaEdges", false, NamedKey::BOOL, 0, 1, "1"},  // #5749
+    {"GrassDistance", "Display", "GrassDistance", false, NamedKey::TEXT, 0, 0, "1.00"},  // #5777: CPlantMgr::GetRangeScale
     {"MenuStyle", "Display", "MenuStyle", false, NamedKey::BOOL, 0, 1, "1"},  // #5680
 #endif
     {"HudAspect", "Display", "HudAspect", false, NamedKey::BOOL, 0, 1, "0"},  // Display's HUD page
@@ -1278,6 +1349,7 @@ const NamedKey NamedKeys[] = {
 #else
     {"SkipIntro", "Game", "SkipIntro", false, NamedKey::BOOL, 0, 1, "1"},  // on by default since #5683
     {"DiscordPresence", "Game", "DiscordPresence", false, NamedKey::BOOL, 0, 1, "1"},
+    {"LogFile", "Game", "LogFile", false, NamedKey::BOOL, 0, 1, "0"},  // #5733: the ports' log's gta_sa.log
 #endif
     {"StreamingBudgetMs", "Game", "StreamingBudgetMs", false, NamedKey::NUMBER, 0, 50, "3"},  // #5706
 #ifdef PLATFORM_3DS
@@ -1289,9 +1361,16 @@ const NamedKey NamedKeys[] = {
     // #5708: streaming.cpp's STREAMING_MEMORY_* (the most: 64-bit, 32-bit)
     {"StreamingMemoryMB", "Game", "StreamingMemoryMB", false, NamedKey::NUMBER, 50, sizeof(void *) == 8 ? 1024 : 512,
      "512"},
+    // #5778: streaming.cpp's STREAMING_VEHICLE_MODELS_DEFAULT; 22 is PC's (STREAMING_DEFAULT_VEHICLES_LOADED), 212
+    // every vehicle model (NUM_VEHICLE_MODEL_INFOS)
+    {"StreamingVehicleModels", "Game", "StreamingVehicleModels", false, NamedKey::NUMBER, 22, 212, "100"},
+    {"TrafficVariety", "Game", "TrafficVariety", false, NamedKey::BOOL, 0, 1, "0"},  // #5807
+    {"KeepTrafficWhenTurning", "Game", "KeepTrafficWhenTurning", false, NamedKey::BOOL, 0, 1, "0"},  // #5851
     // #5721: Renderer.cpp's STREAMING_LOOK_AHEAD_MS
     {"StreamingLookAheadMs", "Game", "StreamingLookAheadMs", false, NamedKey::NUMBER, 0, 5000, "2000"},
     {"StreamingBigBuildingsInView", "Game", "StreamingBigBuildingsInView", false, NamedKey::BOOL, 0, 1, "1"},  // #5721
+    {"StreamingKeepCurrentIpls", "Game", "StreamingKeepCurrentIpls", false, NamedKey::BOOL, 0, 1, "1"},  // #5710
+    {"StreamingPrefetch", "Game", "StreamingPrefetch", false, NamedKey::NUMBER, 0, 64, "8"},  // #5705 (the ports)
 #endif
     // #5712: streaming.cpp's STREAMING_BUFFER_MOST_KB; 0 is PC's size, from the largest file
     {"ShowMissingAssets", "Game", "ShowMissingAssets", false, NamedKey::BOOL, 0, 1, "1"},  // #5711, #5712
@@ -1316,6 +1395,9 @@ const NamedKey NamedKeys[] = {
     {"RendererNote", "Port", "RendererNote", false, NamedKey::TEXT, 0, 0, NULL},
     {"RendererStarting", "Port", "RendererStarting", false, NamedKey::TEXT, 0, 0, NULL},
     {"CrashReportShown", "Port", "CrashReportShown", false, NamedKey::TEXT, 0, 0, NULL},
+#ifndef PLATFORM_3DS
+    {"WindowRect", "Port", "WindowRect", false, NamedKey::TEXT, 0, 0, NULL},  // #5808: the window's place
+#endif
 };
 
 const NamedKey *FindNamed(const char *name)
@@ -1533,12 +1615,8 @@ void MigrateLegacyTop2DMode()
 }
 #endif
 
-void Load()
+void LoadDocument()
 {
-    if (loaded)
-        return;
-    loaded = true;
-
     std::string path = UserSettingsPath();
     std::string text;
     bool missing;
@@ -1559,8 +1637,8 @@ void Load()
             remove(aside.c_str());
             bool kept = rename(path.c_str(), aside.c_str()) == 0;
 #endif
-            fprintf(stderr, "sa.ini: the user folder's sa.ini isn't a text file; %s, and the defaults are used\n",
-                    kept ? "it's kept as sa.ini.bad" : "it's left as it is");
+            PortLogWarn("sa.ini: the user folder's sa.ini isn't a text file; %s, and the defaults are used\n",
+                        kept ? "it's kept as sa.ini.bad" : "it's left as it is");
             TheDocument().AddSkeleton();
             changed = true;
             return;
@@ -1574,14 +1652,14 @@ void Load()
 #endif
         const std::vector<int> &unread = TheDocument().UnreadLines();
         for (size_t i = 0; i < unread.size(); i++)
-            fprintf(stderr, "sa.ini: line %d isn't a setting (key=value), a section or a comment; it's kept as it is\n",
-                    unread[i]);
+            PortLogWarn("sa.ini: line %d isn't a setting (key=value), a section or a comment; it's kept as it is\n",
+                        unread[i]);
         return;
     }
     if (!missing)
     {
         // there, but not readable: the defaults, and nothing imported over it
-        fprintf(stderr, "sa.ini: the user folder's sa.ini can't be read (%s); the defaults are used\n", strerror(errno));
+        PortLogWarn("sa.ini: the user folder's sa.ini can't be read (%s); the defaults are used\n", strerror(errno));
 #ifdef PLATFORM_3DS
         unreadThere = true;
 #endif
@@ -1603,18 +1681,33 @@ void Load()
 #endif
     loadedExisting = !legacy.empty() || setFile.menuValid || setFile.controlsValid;
     changed = true;
-    fprintf(stderr, "sa.ini: none in the user folder; made from %s and %u values of the %s\n",
-            !setFile.exists        ? "no gta_sa.set"
-            : setFile.menuValid    ? "gta_sa.set"
-            : setFile.controlsValid ? "gta_sa.set's controls (its settings were damaged)"
+    PortLogInfo("sa.ini: none in the user folder; made from %s and %u values of the %s\n",
+                !setFile.exists        ? "no gta_sa.set"
+                : setFile.menuValid    ? "gta_sa.set"
+                : setFile.controlsValid ? "gta_sa.set's controls (its settings were damaged)"
                                     : "no readable gta_sa.set",
-            (unsigned)legacy.size(),
+                (unsigned)legacy.size(),
 #ifdef _WIN32
-            "registry"
+                "registry"
 #else
-            "old settings.ini"
+                "old settings.ini"
 #endif
     );
+}
+
+// sa.ini read, then the ports' log file (#5733): [Game] LogFile=1 writes gta_sa.log next to it, from the start's first
+// lines (kept in memory until now, 64 KB at most); 0, the default, drops those and writes none
+void Load()
+{
+    if (loaded)
+        return;
+    loaded = true;
+    LoadDocument();
+#ifndef PLATFORM_3DS
+    std::string logFile;
+    bool logged = TheDocument().Get("Game", "LogFile", &logFile) && logFile == "1";
+    PortLogSetFile(logged ? FolderPath("gta_sa.log").c_str() : NULL);
+#endif
 }
 
 }  // namespace
@@ -1722,7 +1815,7 @@ bool UserSettingsSave()
         if (file)
             remove(temporary.c_str());
         if (!saidUnwritable)
-            fprintf(stderr, "sa.ini: the user folder's sa.ini can't be written; the settings aren't kept\n");
+            PortLogWarn("sa.ini: the user folder's sa.ini can't be written; the settings aren't kept\n");
         saidUnwritable = true;
 #ifdef PLATFORM_3DS
         saveFailed = true;

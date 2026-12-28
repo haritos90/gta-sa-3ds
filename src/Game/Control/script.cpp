@@ -58,12 +58,6 @@
 #include "../RwStuff/TxdStore.h"
 #include "../Text/text.h"
 #include "../skeleton/skeleton.h"
-// 463530: the original's layout places EmptyScriptFunction2 here, as cl writes a function where its body is parsed (untagged:
-// maintainer's ruling 2026-11-28 12:43Z, #3750). Its copy run has it after Streaming.h's EnableStreaming (463520) and ahead of
-// TaskBasic.h's CTaskSimpleNone (463540)
-void EmptyScriptFunction2() // real name unknown: an empty function nothing calls (was nullsub_237)
-{
-}
 #include "../Task/TaskBasic.h"
 #include "../Task/TaskCarAccessories.h"
 // entryexits.h and shopping.h after TaskCarAccessories.h, as the original's copy run has
@@ -98,6 +92,7 @@ void EmptyScriptFunction2() // real name unknown: an empty function nothing call
 #include "render_hooks_3ds.h"
 #include "startup_3ds.h"
 #endif
+#include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 // The numbers left bare in this file (#4452) are Android's literals too: the mission cleanup's defaults (fires spread
 // for 99999 generations, the player's gang limited to 99, i.e. not at all), a car's 4 wheels on the ground, 4 bytes a
@@ -202,10 +197,8 @@ uint8 CTheScripts::m_nMenuIndex = 0xff;
 
 Int32 ScriptParams[NUM_SCRIPT_PARAMS];
 
-// PC-only stubs with no name or use in any source (was FAKEMATCH #2904; closed as unimprovable, maintainer 2026-11-19)
-// EmptyScriptFunction2 (above, among the include lines) is written as a free function with an invented name: nothing in
-// the exe refers to it, so its class, name and parameters are unknown, and only its address puts it here. Of the other
-// empty functions, 4633d0 is Timer.h's CTimer::GetDebugTimer, the copy CTheScripts::Process's use gives (#3751), and
+// PC-only stubs with no name or use in any source (was FAKEMATCH #2904; closed as unimprovable, maintainer 2026-11-19):
+// EmptyScriptFunction2 (463530) is gone, as nothing called it (#5752). Of the other empty functions, 4633d0 is Timer.h's CTimer::GetDebugTimer, the copy CTheScripts::Process's use gives (#3751), and
 // 4634f0 and 4650e0 are PedIntelligence.h's CDecisionMakerTypes::Flush and Init, the copies CTheScripts::Init's call gives.
 
 void CMissionCleanup::Process()
@@ -1532,7 +1525,7 @@ Bool8 CTheScripts::AllScriptsRunning()
     if (!bSaid)
     {
         bSaid = TRUE;
-        fprintf(stderr, "CTheScripts: all %d scripts are running: a new one waits until one ends\n", NUM_SCRIPTS);
+        PortLogInfo("CTheScripts: all %d scripts are running: a new one waits until one ends\n", NUM_SCRIPTS);
     }
     return TRUE;
 }
@@ -4073,10 +4066,10 @@ Int8 CRunningScript::ProcessOneCommand()
         {
             UInt8 *pCommand = PCPointer - sizeof(Int16);
             said++;
-            fprintf(stderr, "CRunningScript::ProcessOneCommand: script %.8s's command %d at %s%d has no handler "
+            PortLogInfo("CRunningScript::ProcessOneCommand: script %.8s's command %d at %s%d has no handler "
                             "(its script bytes are broken): the script ends\n",
-                    ScriptName, (int)CurrentCommand, bIsThisAStreamedScript ? "streamed script offset " : "",
-                    bIsThisAStreamedScript ? (int)(pCommand - BaseAddressOfThisScript)
+                        ScriptName, (int)CurrentCommand, bIsThisAStreamedScript ? "streamed script offset " : "",
+                        bIsThisAStreamedScript ? (int)(pCommand - BaseAddressOfThisScript)
                                            : (int)(pCommand - CTheScripts::ScriptSpace));
         }
         return ProcessCommands0To99(COMMAND_TERMINATE_THIS_SCRIPT);

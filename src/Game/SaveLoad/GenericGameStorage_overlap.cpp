@@ -892,9 +892,16 @@ void CGenericGameStorage::MakeValidSaveName(int SlotNumber)
     MakeSaveNameSave(ms_ValidSaveName);
 }
 
+// #5738: the slot's row in the list (PC's ms_SlotFileName[SlotNumber]), checked first if it hasn't been, as
+// GetSavedGameDateAndTime
 char *CGenericGameStorage::GetNameOfSavedGame(int SlotNumber)
 {
-    return ms_SlotFileName[SlotNumber];
+    static char NoName[1];
+    CSaveSlotInfo *pSave = FindSaveSlot(SlotNumber);
+    if (!pSave)
+        return NoName;
+    PcSaveHelper.CheckSlot(pSave);
+    return pSave->Name;
 }
 
 uint32 CGenericGameStorage::GetCurrentVersionNumber()

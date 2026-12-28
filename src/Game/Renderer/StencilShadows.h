@@ -5,7 +5,7 @@
 class CVector;
 
 bool AreStencilShadowsEnabled();
-bool InitUnknownRenderingSubsystem();
+bool InitStencilShadows();
 bool SetStencilShadowLightDirection(const CVector &vecDirection);
 void ShutdownStencilShadows();
 bool RenderStencilShadows();

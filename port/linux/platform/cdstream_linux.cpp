@@ -51,6 +51,58 @@ pthread_cond_t done = PTHREAD_COND_INITIALIZER;    // a request ended (on the mo
 int *queue;  // channels in request order, a ring of numChannels + 1
 int queueFirst, queueLast;
 
+// CdStreamPrefetch's (#5705): the hinted runs, a ring the prefetch thread empties, under their own lock so a hint never
+// waits for a read. A run hinted lately (prefetchSeen, by position and size) isn't hinted again: the streaming asks
+// for the same files frame after frame until they load
+struct PrefetchRun
+{
+    int file;
+    off_t offset;
+    off_t bytes;
+};
+#define PREFETCH_RING 256
+#define PREFETCH_SEEN 4096
+PrefetchRun prefetchRing[PREFETCH_RING];
+int prefetchFirst, prefetchLast;
+unsigned long long prefetchSeen[PREFETCH_SEEN];
+pthread_t prefetcher;
+bool prefetcherRunning;
+bool prefetcherStopping;
+bool prefetchBusy;  // a hint's call is running, on a file CdStreamRemoveImages mustn't close yet
+pthread_cond_t prefetchIdle = PTHREAD_COND_INITIALIZER;
+pthread_mutex_t prefetchLock = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t prefetchQueued = PTHREAD_COND_INITIALIZER;
+
+void *PrefetchMain(void *)
+{
+    pthread_mutex_lock(&prefetchLock);
+    for (;;) {
+        while (prefetchFirst == prefetchLast && !prefetcherStopping)
+            pthread_cond_wait(&prefetchQueued, &prefetchLock);
+        if (prefetcherStopping)
+            break;
+        PrefetchRun run = prefetchRing[prefetchFirst];
+        prefetchFirst = (prefetchFirst + 1) % PREFETCH_RING;
+        prefetchBusy = true;
+        pthread_mutex_unlock(&prefetchLock);
+        // only a hint: it starts the reads (it can wait for the disk's queue, which is why it's on its own thread) and
+        // its result changes nothing, so it isn't checked
+#if defined(__APPLE__)
+        struct radvisory advice;
+        advice.ra_offset = run.offset;
+        advice.ra_count = (int)run.bytes;
+        fcntl(run.file, F_RDADVISE, &advice);
+#else
+        posix_fadvise(run.file, run.offset, run.bytes, POSIX_FADV_WILLNEED);
+#endif
+        pthread_mutex_lock(&prefetchLock);
+        prefetchBusy = false;
+        pthread_cond_broadcast(&prefetchIdle);
+    }
+    pthread_mutex_unlock(&prefetchLock);
+    return NULL;
+}
+
 void *ReaderMain(void *)
 {
     pthread_mutex_lock(&lock);
@@ -136,6 +188,10 @@ void CdStreamInit(int count)
     readerRunning = pthread_create(&reader, NULL, ReaderMain, NULL) == 0;
     if (!readerRunning)
         printf("%s: failed to create streaming thread\n", "cdvd_stream");
+    prefetchFirst = prefetchLast = 0;
+    memset(prefetchSeen, 0, sizeof(prefetchSeen));
+    prefetcherStopping = false;
+    prefetcherRunning = pthread_create(&prefetcher, NULL, PrefetchMain, NULL) == 0;
 }
 
 void CdStreamShutdown()
@@ -147,6 +203,14 @@ void CdStreamShutdown()
         pthread_mutex_unlock(&lock);
         pthread_join(reader, NULL);
         readerRunning = false;
+    }
+    if (prefetcherRunning) {
+        pthread_mutex_lock(&prefetchLock);
+        prefetcherStopping = true;
+        pthread_cond_broadcast(&prefetchQueued);
+        pthread_mutex_unlock(&prefetchLock);
+        pthread_join(prefetcher, NULL);
+        prefetcherRunning = false;
     }
     delete[] queue;
     delete[] channels;
@@ -198,6 +262,29 @@ int CdStreamRead(int cid, void *pBuffer, unsigned int posn, unsigned int size)
     pthread_cond_signal(&queued);
     pthread_mutex_unlock(&lock);
     return 1;
+}
+
+void CdStreamPrefetch(unsigned int posn, unsigned int size)
+{
+    unsigned image = posn >> CDSTREAM_IMAGE_SHIFT;
+    if (!prefetcherRunning || size == 0 || image >= MAX_CDIMAGES || imageFiles[image] < 0)
+        return;
+    unsigned long long key = (unsigned long long)posn << 32 | size;
+    unsigned long long &seen = prefetchSeen[(posn * 2654435761u) >> 20 & (PREFETCH_SEEN - 1)];
+    if (seen == key)
+        return;
+    seen = key;
+    pthread_mutex_lock(&prefetchLock);
+    // a full ring drops the hint: the next frame hints the same runs again, if they are still wanted
+    if ((prefetchLast + 1) % PREFETCH_RING != prefetchFirst) {
+        PrefetchRun &run = prefetchRing[prefetchLast];
+        run.file = imageFiles[image];
+        run.offset = (off_t)(posn & CDSTREAM_SECTOR_MASK) * CDSTREAM_SECTOR_SIZE;
+        run.bytes = (off_t)size * CDSTREAM_SECTOR_SIZE;
+        prefetchLast = (prefetchLast + 1) % PREFETCH_RING;
+        pthread_cond_signal(&prefetchQueued);
+    }
+    pthread_mutex_unlock(&prefetchLock);
 }
 
 int CdStreamGetStatus(int cid)
@@ -284,6 +371,13 @@ void CdStreamRemoveImages()
 {
     for (int i = 0; i < numChannels; i++)
         CdStreamSync(i);
+    // the hints still queued are dropped, and the one running ends, before their files close
+    pthread_mutex_lock(&prefetchLock);
+    prefetchFirst = prefetchLast;
+    while (prefetchBusy)
+        pthread_cond_wait(&prefetchIdle, &prefetchLock);
+    memset(prefetchSeen, 0, sizeof(prefetchSeen));
+    pthread_mutex_unlock(&prefetchLock);
     for (int i = 0; i < MAX_CDIMAGES; i++) {
         if (imageFiles[i] >= 0)
             close(imageFiles[i]);

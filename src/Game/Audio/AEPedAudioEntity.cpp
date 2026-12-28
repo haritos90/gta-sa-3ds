@@ -1250,12 +1250,6 @@ void CAEPedAudioEntity::StopJetPackSound()
     }
 }
 
-// Empty in this build, as in Android's: nothing starts m_pWindRushSound. PC has it here (nullsub_266, a bare `ret 8` for
-// the two floats), where Android's file has it last.
-void CAEPedAudioEntity::PlayWindRush(float fVolume, float fFrequency)
-{
-}
-
 void CAEPedAudioEntity::PlayShirtFlap(float fVolume, float fFrequency)
 {
     CAESound LocalSound;

@@ -102,13 +102,6 @@ RsGlobalType RsGlobal;
 // Scene (c17038) is ahead of RsGlobal (c17040) in the file's .bss, as the original has it
 GlobalScene Scene;
 
-// PC-only stub with no name or use in any source (was FAKEMATCH #2923; closed as unimprovable, maintainer 2026-11-19)
-// nullsub_415 is written as a free function with its placeholder name: nothing in
-// the exe refers to it, so its class, name and parameters are unknown, and only its address puts it here.
-void nullsub_415()
-{
-}
-
 RwUInt8 RsKeyFromScanCode(RwUInt8 scan, RwBool shiftKeyDown)
 {
     return shiftKeyDown ? KeysShifted[scan] : KeysNormal[scan];

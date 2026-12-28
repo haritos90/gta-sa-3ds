@@ -16,7 +16,9 @@ bool PortStreamOpenCancelled();
 class CAEStreamThread
 {
     HANDLE m_thread;  // 0x0
-    DWORD field_4;  // 0x4: CreateThread's thread ID
+    // real name unknown: named from its use in CAEStreamThread::Initialise, CreateThread's thread ID; Android's thread
+    // is its OS wrapper's (was field_4)
+    DWORD m_threadID;  // 0x4
     CAEStreamingChannel *m_pStreamingChannel;  // 0x8
     CAETrackLoader *m_pTrackLoader;  // 0xc
     bool m_bInitialised;  // 0x10

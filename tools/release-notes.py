@@ -10,19 +10,23 @@ squash merges, each subject its pull request's title ending in "(#N)"), grouped:
 - **Fixes**: the fixes of PC's own bugs (every build has them; until 2026-12-07 they were under GTA_FIXES): a title
   that starts with "Fix" or names GTA_FIXES or SilentPatch, or a change that adds a GTA_FIXES switch or a fix's
   comment ("Fix from SilentPatch", "a fix of PC's own") to src/ or port/. Those from SilentPatch say so.
+- **Game changes**: this repository's other changes to the game (src/): features, settings, and fixes of its own
+  regressions, anything that isn't a fix of PC's own bug, a port change or a merge of the decompilation.
 - **Port changes**: the Linux, macOS and Windows ports and the renderers: a change to port/ or nix/linux-port-shell.nix,
   or a title that names a port (Linux, macOS, Metal, Vulkan, OpenGL, x64...).
 - **Build and tools**: tools/, .github/, nix/, devenv, and ide/ when nothing of src/ changed with it.
-- **Decompilation**: everything else (src/, docs/ and their notes, and the merges of the matching decompilation,
-  Almamu/gtasa-windows-matching, this repository's upstream), summed up as a count.
+- **Decompilation**: everything else (docs/ and their notes, titles that name the decompilation, and the merges of the matching decompilation,
+  Almamu/gtasa-windows-matching, this repository's upstream until #5854), summed up as a count.
 
 - **Script fixes**: the fixes in the shipped `data/script/main.scm` and `script.img` (README, "The scripts"): every
   commit of the `scm/sources` submodule (Almamu/sa_scm_sources) after `scm/base-commit`, each linked, when the
-  submodule is checked out (CI: `git submodule update --init scm/sources`); all of them, as every release ships them.
+  submodule is checked out (CI: `git submodule update --init scm/sources`). Every release ships all of them, but only
+  those since the previous release (the commit its tag pinned the submodule at) are listed, with the count of all.
 - **Data fixes**: the fixes in the shipped text data files (README, "The data files"): every commit of the
   `datafiles/sources` submodule (Almamu/sa_data_files) after `datafiles/base-commit` (its tag `pc-1.0`), each linked,
   when the submodule is checked out, but `datafiles/text-base-commit`'s (tags `pc-1.0-text` and `pc-1.0-text-eu`, the texts' sources, bases);
-  all of them, as every release ships them.
+  as with the script fixes, those since the previous release, with the count of all. With no previous release (or
+  --since), every one is listed.
 
 The previous release is the newest tag `v*` reachable from --to's parent (so --to may be the new tag itself). With no
 earlier tag (the first release), the notes cover what came since the Linux port began, #4428 (2026-11-30): the ports'
@@ -127,7 +131,9 @@ def classify(subject, files, sha):
         return "build"
     if not touches_src and any(path.startswith("ide/") for path in files):
         return "build"
-    return "decompilation"
+    # sa_modern's own changes to the game (features, settings, fixes of its own regressions): the decompilation
+    # itself comes in through the upstream merges and their titles, above
+    return "game" if touches_src else "decompilation"
 
 
 def tidy(subject):
@@ -138,6 +144,8 @@ def tidy(subject):
     title = re.sub(r"\s*\(GTA_FIXES\)", "", title).strip()
     if "SilentPatch" in subject and "from SilentPatch" not in title:
         title += " (from SilentPatch)"
+    if title[:1].islower():  # a title that went on from its issue number ("#5794 (fog2): traffic lights ...")
+        title = title[0].upper() + title[1:]
     return title or subject
 
 
@@ -202,6 +210,27 @@ def data_fixes():
             if line and line.split("\0")[0] not in text_bases]
 
 
+def pinned_at(ref, path):
+    """The commit the superproject's ref pinned submodule path at, or None (no ref, or no such submodule there)."""
+    if not ref:
+        return None
+    result = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{ref}:{path}"], cwd=ROOT,
+                            capture_output=True, text=True)
+    return result.stdout.strip() or None
+
+
+def since_pinned(fixes, sources, pinned):
+    """The fixes after the commit pinned (the previous release's), when it's one of them or their base; all of
+    them when there's no pinned commit or it isn't in the submodule's history before HEAD."""
+    if not pinned:
+        return fixes
+    result = subprocess.run(["git", "-C", sources, "rev-list", f"{pinned}..HEAD"], capture_output=True, text=True)
+    if result.returncode:
+        return fixes
+    new = set(result.stdout.split())
+    return [fix for fix in fixes if fix[0] in new]
+
+
 def submodule_repository(path):
     url = subprocess.run(["git", "config", "-f", os.path.join(ROOT, ".gitmodules"), f"submodule.{path}.url"],
                          capture_output=True, text=True).stdout.strip()
@@ -210,6 +239,20 @@ def submodule_repository(path):
 
 def scm_repository():
     return submodule_repository("scm/sources")
+
+
+def fixes_section(heading, new, total, previous, shipped, url, tidy_subject):
+    """A script or data fixes section: the ones new since the previous release, and how many every archive has."""
+    if len(new) == total:
+        lines = [f"## {heading} ({total})", "", f"{shipped}:", ""]
+    elif not new:
+        return [f"## {heading}", "", f"{shipped}: all {total} of them, as in {previous}; none new since it "
+                f"([the full list]({url}/commits)).", ""]
+    else:
+        lines = [f"## {heading} ({len(new)} new, {total} in all)", "",
+                 f"{shipped}: all {total} of them ([the full list]({url}/commits)). New since {previous}:", ""]
+    lines += [f"- {tidy_subject(subject)} ([{sha[:9]}]({url}/commit/{sha}))" for sha, subject in new]
+    return lines + [""]
 
 
 def main():
@@ -228,13 +271,16 @@ def main():
     version = args.version or to
     repo_url = repository(not args.no_gh, args.repo)
     start, since, scope = args.start, args.since, None
+    previous = None  # the previous release's ref, for the script and data fixes since it
     if start:
+        previous = start
         scope = f"Changes since {start}"
     elif since:
         scope = f"Changes since {since}"
     else:
         start = previous_tag(to)
         if start:
+            previous = start
             scope = f"Changes since [{start}]({repo_url}/releases/tag/{start})"
         else:
             first = commit_of_pr(FIRST_START_PR, to)
@@ -269,7 +315,7 @@ def main():
            "game files are included but the game's scripts, compiled from source with their fixes (`data/script`), and its text data files with their fixes (`data/`, `models/effects.fxp`, `stream.ini`): install your own copy of *Grand Theft Auto: San Andreas* 1.0 for PC and point the "
            "build at it (the README's [Releases](" + repo_url + "#releases) section says how, and how to use each "
            "build's debug files).", ""]
-    sections = [("fixes", "Fixes"), ("port", "Port changes (Linux, macOS, Windows, renderers)"),
+    sections = [("fixes", "Fixes"), ("game", "Game changes"), ("port", "Port changes (Linux, macOS, Windows, renderers)"),
                 ("build", "Build and tools")]
     for kind, heading in sections:
         if groups[kind]:
@@ -280,23 +326,22 @@ def main():
                 print("scm/sources isn't checked out: no script fixes listed", file=sys.stderr)
             elif fixes:
                 url = scm_repository()
-                out += [f"## Script fixes (`data/script`) ({len(fixes)})", "",
-                        "The fixed `main.scm` and `script.img` in every archive, compiled from "
-                        f"[sa_scm_sources]({url}) (README, [The scripts]({repo_url}#the-scripts-mainscm-and-scriptimg)):",
-                        ""]
-                out += [f"- {SCM_FIX_PREFIX.sub('', subject)} ([{sha[:9]}]({url}/commit/{sha}))" for sha, subject in fixes]
-                out += [""]
+                new = since_pinned(fixes, SCM_SOURCES, pinned_at(previous, "scm/sources"))
+                out += fixes_section("Script fixes (`data/script`)", new, len(fixes), previous,
+                                     "The fixed `main.scm` and `script.img` in every archive, compiled from "
+                                     f"[sa_scm_sources]({url}) (README, [The scripts]({repo_url}"
+                                     "#the-scripts-mainscm-and-scriptimg))", url,
+                                     lambda subject: SCM_FIX_PREFIX.sub('', subject))
             fixes = data_fixes()
             if fixes is None:
                 print("datafiles/sources isn't checked out: no data fixes listed", file=sys.stderr)
             elif fixes:
                 url = submodule_repository("datafiles/sources")
-                out += [f"## Data fixes (`data/`) ({len(fixes)})", "",
-                        "The fixed text data files in every archive, from "
-                        f"[sa_data_files]({url}) (README, [The data files]({repo_url}#the-data-files)):", ""]
-                out += [f"- {PR_SUFFIX.sub('', SCM_FIX_PREFIX.sub('', subject))} ([{sha[:9]}]({url}/commit/{sha}))"
-                        for sha, subject in fixes]
-                out += [""]
+                new = since_pinned(fixes, DATA_SOURCES, pinned_at(previous, "datafiles/sources"))
+                out += fixes_section("Data fixes (`data/`)", new, len(fixes), previous,
+                                     "The fixed text data files in every archive, from "
+                                     f"[sa_data_files]({url}) (README, [The data files]({repo_url}#the-data-files))",
+                                     url, lambda subject: PR_SUFFIX.sub('', SCM_FIX_PREFIX.sub('', subject)))
     out += ["## Decompilation", ""]
     count = len(groups["decompilation"])
     line = (f"{count} pull requests and merges of the decompilation and its notes (the matching decompilation is "

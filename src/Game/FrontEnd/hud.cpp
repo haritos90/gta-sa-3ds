@@ -577,13 +577,6 @@ void CHud::PrintBreathForPlayer(Int32 player, Int32 x, Int32 y)
     }
 }
 
-// PC-only stubs with no name or use in any source (was FAKEMATCH #2917; closed as unimprovable, maintainer 2026-11-19)
-// nullsub_344 and nullsub_345 are written as free functions with their placeholder names: nothing in the exe refers to
-// either, so their class, names and parameters are unknown, and only their addresses put them here.
-void nullsub_344()
-{
-}
-
 void CHud::PrintHealthForPlayer(Int32 player, Int32 x, Int32 y)
 {
     if (m_ItemToFlash != HUD_FLASH_HEALTH || FLASH_EVERY_N_FRAME(8))
@@ -815,7 +808,7 @@ void CHud::DrawRadar()
         return;
 
     // the menu's radar mode
-    if (FrontEndMenuManager.m_field24 == RADAR_MODE_OFF)
+    if (FrontEndMenuManager.m_PrefsRadarMode == RADAR_MODE_OFF)
         return;
 
     // flashing
@@ -827,7 +820,7 @@ void CHud::DrawRadar()
 
     CRadar::DrawMap();
 
-    if (FrontEndMenuManager.m_field24 != RADAR_MODE_BLIPS_ONLY)
+    if (FrontEndMenuManager.m_PrefsRadarMode != RADAR_MODE_BLIPS_ONLY)
     {
         // a square round the radar, turned with the plane's roll (not the Vortex, 539)
         if (FindPlayerVehicle() && FindPlayerVehicle()->GetVehicleType() == VEHICLE_TYPE_PLANE &&
@@ -917,10 +910,6 @@ void CHud::DrawRadar()
     }
 
     CRadar::DrawBlips();
-}
-
-void nullsub_345()
-{
 }
 
 void CHud::DrawAreaName()
@@ -1903,7 +1892,7 @@ void CHud::DrawBustedWastedMessage()
 
 void CHud::Draw()
 {
-    if (CReplay::Mode == REPLAY_MODE_PLAYBACK || CWeapon::ms_bTakePhoto || FrontEndMenuManager.m_field33 ||
+    if (CReplay::Mode == REPLAY_MODE_PLAYBACK || CWeapon::ms_bTakePhoto || FrontEndMenuManager.m_bWantsToOpenMenu ||
         gbCineyCamProcessedOnFrame == CTimer::m_FrameCounter)
         return;
 
@@ -2234,7 +2223,7 @@ void CHud::DrawMissionTitle()
 #ifdef PLATFORM_3DS
 static void DrawFpsCounter()
 {
-    if (!GetFpsCounter() || FrontEndMenuManager.m_field5c)
+    if (!GetFpsCounter() || FrontEndMenuManager.m_bMenuActive)
         return;
 #ifdef GTASA_3DS_TEST_HARNESS
     // A scripted shot without the HUD leaves the frame rate counter out too.
@@ -2283,7 +2272,7 @@ void CHud::DrawAfterFade()
 
     if ((!FindPlayerVehicle() || (FindPlayerVehicle()->GetVehicleType() != VEHICLE_TYPE_PLANE &&
                                            FindPlayerVehicle()->GetVehicleType() != VEHICLE_TYPE_HELI)) &&
-        !CCutsceneMgr::IsCutsceneProcessing() && !FrontEndMenuManager.m_field5c && !TheCamera.m_WideScreenOn &&
+        !CCutsceneMgr::IsCutsceneProcessing() && !FrontEndMenuManager.m_bMenuActive && !TheCamera.m_WideScreenOn &&
         !bScriptDontDisplayAreaName)
     {
         // HUD Aspect and HUD Scale's anchors, as CHud::Draw's

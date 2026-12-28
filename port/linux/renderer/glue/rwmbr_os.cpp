@@ -28,6 +28,7 @@
 #include "../RWMBR/SDK/rq/RenderQueue.h"
 #include "../RWMBR/SDK/rq/RQBackend.h"
 #include "renderer_glue.h"
+#include "../../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 // gl2toes2/ImplShader.cpp's (PC): the shader list's sets built before the game asks for them
 void emu_ShaderListPrebuild();
@@ -403,14 +404,14 @@ void PortRendererWriteScreenshot(const char *name, int frame, const char *what, 
     PortRendererFullPath(name, path, sizeof(path));
     FILE *file = fopen(path, "wb");
     if (!file)
-        fprintf(stderr, "renderer: frame %d's %s not written to %s: %s\n", frame, what, path, strerror(errno));
+        PortLogInfo("renderer: frame %d's %s not written to %s: %s\n", frame, what, path, strerror(errno));
     if (file) {
         fprintf(file, "P6\n%d %d\n255\n", width, height);
         for (int y = height - 1; y >= 0; y--)
             for (int x = 0; x < width; x++)
                 fwrite(pixels + ((size_t)y * width + x) * 4, 1, 3, file);
         fclose(file);
-        fprintf(stderr, "renderer: frame %d's %s written to %s\n", frame, what, path);
+        PortLogInfo("renderer: frame %d's %s written to %s\n", frame, what, path);
     }
 }
 
@@ -553,7 +554,7 @@ void KeepLag(int limit, int refresh, bool seen, bool timed, unsigned long long s
         lagHold = lagHoldNext;
         lagHoldNext = lagHoldNext < 16384 ? lagHoldNext * 2 : 16384;
         if (getenv("GTASA_PORT_TRACE"))
-            fprintf(stderr, "port: Frame Pacing: %d of %d frames missed their slot at %d fps, %d Hz: one frame queued for "
+            PortLogInfo("port: Frame Pacing: %d of %d frames missed their slot at %d fps, %d Hz: one frame queued for "
                             "the next %d\n", lagMisses, lagFrames, limit, refresh, lagHold);
     } else if (lagFrames >= 64) {
         // 64 frames with lag 0 kept: the count starts again, and the next change holds lag 1 for the first hold
@@ -631,7 +632,7 @@ void PortRendererSetGammaRamp(const unsigned short *red, const unsigned short *g
     gammaVersion++;
     UnlockGamma();
     if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "renderer: gamma ramp %s (entry 64: %d)\n", identity ? "the identity" : "set", table[64 * 3]);
+        PortLogInfo("renderer: gamma ramp %s (entry 64: %d)\n", identity ? "the identity" : "set", table[64 * 3]);
 }
 
 unsigned PortRendererGetGammaRamp(unsigned char *table, bool *identity)
@@ -676,7 +677,7 @@ bool smoothGradients;
 void PortRendererSetSmoothGradients(bool on)
 {
     if (__atomic_exchange_n(&smoothGradients, on, __ATOMIC_SEQ_CST) != on && getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "renderer: smooth gradients %s\n", on ? "on" : "off");
+        PortLogInfo("renderer: smooth gradients %s\n", on ? "on" : "off");
 }
 
 bool PortRendererSmoothGradients() { return __atomic_load_n(&smoothGradients, __ATOMIC_SEQ_CST); }
@@ -692,7 +693,7 @@ void PortRendererSetSmoothGradientsSupport(bool highPrecision, const char *missi
     else
         snprintf(smoothGradientsSupport, sizeof(smoothGradientsSupport), "dither only (%s)", missing);
     if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "renderer: smooth gradients can have %s\n", smoothGradientsSupport);
+        PortLogInfo("renderer: smooth gradients can have %s\n", smoothGradientsSupport);
 }
 
 // for the diagnostics: what the backend can do of it, empty until its device is open
@@ -730,7 +731,7 @@ void PortRendererSetSampleCounts(unsigned counts)
         for (unsigned n = 1; n <= 64; n <<= 1)
             if (counts & n)
                 snprintf(list + strlen(list), sizeof(list) - strlen(list), "%s%u", list[0] ? "," : "", n);
-        fprintf(stderr, "renderer: antialiasing: the back buffer can have %s samples\n", list[0] ? list : "1");
+        PortLogInfo("renderer: antialiasing: the back buffer can have %s samples\n", list[0] ? list : "1");
     }
 }
 
@@ -741,7 +742,7 @@ void PortRendererSetSamples(unsigned samples)
     if (samples < 1)
         samples = 1;
     if (__atomic_exchange_n(&samplesChosen, samples, __ATOMIC_SEQ_CST) != samples && getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "renderer: antialiasing: %u samples chosen\n", samples);
+        PortLogInfo("renderer: antialiasing: %u samples chosen\n", samples);
 }
 
 // the count the back buffer takes: the chosen one, or $GTASA_PORT_MSAA's, as the largest the backend has that isn't
@@ -762,15 +763,113 @@ void PortRendererSetFxaa(bool on)
     if (env && *env)
         on = atoi(env) != 0;
     if (__atomic_exchange_n(&fxaa, on, __ATOMIC_SEQ_CST) != on && getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "renderer: antialiasing: FXAA %s\n", on ? "on" : "off");
+        PortLogInfo("renderer: antialiasing: FXAA %s\n", on ? "on" : "off");
 }
 
 bool PortRendererFxaa() { return __atomic_load_n(&fxaa, __ATOMIC_SEQ_CST); }
 
+// ---- Render Scale (#5816, docs/linux-port.md#render-scale) ----
+
+void PortRendererScaledSize(float scale, unsigned width, unsigned height, unsigned &scaledWidth, unsigned &scaledHeight)
+{
+    scaledWidth = (unsigned)(width * scale + 0.5f);
+    scaledHeight = (unsigned)(height * scale + 0.5f);
+    if (scaledWidth < 1)
+        scaledWidth = 1;
+    if (scaledHeight < 1)
+        scaledHeight = 1;
+}
+
+double PortRendererFrontBufferShare(unsigned width, unsigned height)
+{
+    // CPostEffects::SetupBackBufferVertex's: 2 to the power of the side's whole log2, plus one
+    unsigned frontWidth = 2, frontHeight = 2;
+    while (frontWidth <= width)
+        frontWidth <<= 1;
+    while (frontHeight <= height)
+        frontHeight <<= 1;
+    return width && height ? (double)frontWidth * frontHeight / ((double)width * height) : 0.0;
+}
+
+float PortRendererFitRenderScale(float scale, unsigned width, unsigned height, unsigned maxDimension,
+                                 unsigned &samples, double colourBytes, double depthBytes, double extraBytes,
+                                 double budget, const char *backend)
+{
+    static float saidScale = -1.0f;
+    static unsigned saidWidth, saidHeight, saidSamples;
+    if (!(scale >= 0.5f))  // NaN too
+        scale = 0.5f;
+    if (scale > 4.0f)
+        scale = 4.0f;
+    const unsigned wantedSamples = samples < 1 ? 1 : samples;
+    const double front = PortRendererFrontBufferShare(width, height) * (colourBytes + depthBytes);
+    float fitted = scale;
+    unsigned fittedSamples = wantedSamples;
+    const char *why = NULL;
+    while (fitted > 1.0f)
+    {
+        unsigned w, h;
+        PortRendererScaledSize(fitted, width, height, w, h);
+        bool fits = false;
+        if (maxDimension && (w > maxDimension || h > maxDimension))
+            why = "the device's largest image";
+        else
+        {
+            for (fittedSamples = wantedSamples; fittedSamples >= 1; fittedSamples >>= 1)
+            {
+                const double perPixel = (fittedSamples > 1 ? fittedSamples * (colourBytes + depthBytes) + colourBytes
+                                                           : colourBytes + depthBytes) +
+                                        extraBytes + front;
+                if (budget <= 0.0 || (double)w * h * perPixel <= budget)
+                {
+                    fits = true;
+                    break;
+                }
+            }
+            if (!fits)
+                why = "the memory it would take";
+        }
+        if (fits)
+            break;
+        fittedSamples = wantedSamples;
+        // the next step of 0.25 down
+        float stepped = (float)((int)(fitted * 4.0f - 0.001f)) / 4.0f;
+        fitted = stepped < 1.0f ? 1.0f : stepped;
+    }
+    if (fitted > 0.999f && fitted < 1.001f)
+    {
+        fitted = 1.0f;
+        fittedSamples = wantedSamples;
+    }
+    if (fittedSamples < 1)
+        fittedSamples = 1;
+    if (scale != saidScale || width != saidWidth || height != saidHeight || wantedSamples != saidSamples)
+    {
+        saidScale = scale;
+        saidWidth = width;
+        saidHeight = height;
+        saidSamples = wantedSamples;
+        unsigned w, h;
+        PortRendererScaledSize(fitted, width, height, w, h);
+        if (fitted != scale)
+            PortLogWarn("renderer: %s: render scale %.2f at %ux%u doesn't fit (%s): %.2f, the scene %ux%u\n", backend,
+                        scale, width, height, why ? why : "?", fitted, w, h);
+        else if (fittedSamples != wantedSamples)
+            PortLogWarn("renderer: %s: render scale %.2f at %ux%u with %u samples doesn't fit (the memory it would "
+                        "take): the scene %ux%u with %u\n",
+                        backend, scale, width, height, wantedSamples, w, h, fittedSamples);
+        else if (getenv("GTASA_PORT_TRACE"))
+            PortLogInfo("renderer: %s: render scale %.2f, the scene %ux%u for %ux%u\n", backend, scale, w, h, width,
+                        height);
+    }
+    samples = fittedSamples;
+    return fitted;
+}
+
 // ---- OS_BASE/OS/OSDebug ----
 
 void OS_DebugBreak() {}
-void OS_DebugOut(const char *str) { fputs(str, stderr); }
+void OS_DebugOut(const char *str) { PortLogInfo("%s", str); }
 
 // ---- start-up ----
 

@@ -541,10 +541,6 @@ void *__fastcall MatrixReturnThis(void *p)
     return p;
 }
 
-void CMatrix::CheckIntegrity()
-{
-}
-
 CMatrix Invert(const CMatrix &m)
 {
     CMatrix mat;

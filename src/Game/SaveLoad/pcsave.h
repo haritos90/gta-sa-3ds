@@ -20,6 +20,8 @@ enum
     LOAD_NOT_SUCCESS_WRITE_ERR,
 };
 
+struct CSaveSlotInfo;
+
 class C_PcSave
 {
     int ErrorCode;
@@ -28,8 +30,8 @@ public:
         : ErrorCode(0)
     {
     }
-    // PC's has no QuickSave argument (ret 4)
-    Int8 SaveSlot(int8 SlotNum);
+    // PC's has no QuickSave argument (ret 4). #5738: SaveSlot and DeleteSlot take any slot (PC's an int8)
+    Int8 SaveSlot(int32 SlotNum);
     void PopulateSlotInfo();
 #ifdef PLATFORM_3DS
     // Lists the slots again when the last listing could not read one of them.
@@ -37,7 +39,9 @@ public:
     // Drops cached slot strings so the next listing rebuilds localized labels.
     void InvalidateSlotCache();
 #endif
-    bool DeleteSlot(int8 SlotNumber);
+    bool DeleteSlot(int32 SlotNumber);
+    // #5738: a listed save's checksum and date, once, when its row is first drawn (PC's in PopulateSlotInfo)
+    void CheckSlot(CSaveSlotInfo *pSave);
     static void SetSaveDirectory(const char *pDirName);
     int GetErrorCode() { return ErrorCode; }
     void SetErrorCode(int err) { ErrorCode = err; }

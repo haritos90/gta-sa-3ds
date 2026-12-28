@@ -37,6 +37,7 @@
 
 #include <map>
 #include <string>
+#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 // the compat header's renames: this file works on real paths
 #undef fopen
@@ -112,7 +113,7 @@ std::string GamePath(const std::string &folder)
     snprintf(alias, sizeof(alias), "/proc/self/fd/%d", fd);
 #endif
     if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "paths: %s is %s for the game\n", folder.c_str(), alias);
+        PortLogInfo("paths: %s is %s for the game\n", folder.c_str(), alias);
     return aliases[folder] = alias;
 }
 
@@ -210,10 +211,9 @@ const char *PortUserDirectory()
         // a user folder that couldn't be made or can't be written (#4427, roA): the game only fails its writes there
         // (CFileMgr::SetDirMyDocuments), never putting them in the data folder, so it's said once here
         if (access(folder.c_str(), W_OK | X_OK) != 0)
-            fprintf(stderr,
-                    "gta_sa: the user folder %s can't be used (%s): saves, settings and photos won't be kept.\n"
-                    "        Give another with GTASA_USER_DIR=<folder>.\n",
-                    folder.c_str(), strerror(errno));
+            PortLogWarn("gta_sa: the user folder %s can't be used (%s): saves, settings and photos won't be kept.\n"
+                        "        Give another with GTASA_USER_DIR=<folder>.\n",
+                        folder.c_str(), strerror(errno));
     }
     return folder.c_str();
 }
@@ -303,7 +303,7 @@ bool PortSelectDataDirectory(int *argc, char **argv)
     if (given && *given) {
         // the folder as given first, a Linux path (a backslash in it is a name's), then as the game's paths are found
         if (chdir(given) != 0 && chdir(ResolvePath(given).c_str()) != 0) {
-            fprintf(stderr, "gta_sa: can't open the data folder %s (%s): %s\n", given, source, strerror(errno));
+            PortLogWarn("gta_sa: can't open the data folder %s (%s): %s\n", given, source, strerror(errno));
             return false;
         }
     } else if (!IsGameFolder()) {
@@ -323,20 +323,19 @@ bool PortSelectDataDirectory(int *argc, char **argv)
         if (!IsGameFolder() && start == "/") {
             std::string chosen = PortChooseDataFolder();
             if (!chosen.empty() && chdir(chosen.c_str()) != 0)
-                fprintf(stderr, "gta_sa: can't open the data folder %s: %s\n", chosen.c_str(), strerror(errno));
+                PortLogWarn("gta_sa: can't open the data folder %s: %s\n", chosen.c_str(), strerror(errno));
         }
 #endif
     }
     if (!IsGameFolder()) {
-        fprintf(stderr,
-                "gta_sa: %s isn't the game's folder (no models/gta3.img or data/gta.dat). Give it with\n"
-                "        --data <folder>, or GTASA_DATA=<folder>, or start the game from it.\n",
-                CurrentDirectory().c_str());
+        PortLogWarn("gta_sa: %s isn't the game's folder (no models/gta3.img or data/gta.dat). Give it with\n"
+                    "        --data <folder>, or GTASA_DATA=<folder>, or start the game from it.\n",
+                    CurrentDirectory().c_str());
         return false;
     }
     Remember(CurrentDirectory());
     if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "paths: data %s, user %s\n", CurrentDirectory().c_str(), PortUserDirectory());
+        PortLogInfo("paths: data %s, user %s\n", CurrentDirectory().c_str(), PortUserDirectory());
     return true;
 }
 

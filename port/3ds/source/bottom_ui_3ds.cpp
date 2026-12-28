@@ -331,7 +331,7 @@ bool IsWeaponChangeLocked(CPlayerPed *ped)
 
 void SyncLiveInteractionFlags()
 {
-    g_uiState.waypointActive = FrontEndMenuManager.m_field2c != 0;
+    g_uiState.waypointActive = FrontEndMenuManager.waypoint_blip != 0;
     g_uiState.poolActive = PortPoolUiSync();
 
     CPlayerPed *ped = FindPlayerPed();
@@ -357,7 +357,7 @@ void SyncLiveInteractionFlags()
     const bool tunable = IsPlayerRadioTunable();
     g_uiState.radioTunable = tunable;
     g_uiState.activeRadioStation = tunable ? (int)AERadioTrackManager.PortGetTunedRadioStationID() : RS_OFF;
-    g_uiState.hasUserTracks = userTracksStuff.HasTracks();
+    g_uiState.hasUserTracks = AEUserRadioTrackManager.HasTracks();
     PortBottomSanitizeOverlay(g_uiState);
 }
 
@@ -397,7 +397,7 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
     fp.touchActionCounter = g_uiState.touchActionCounter;
     fp.followPlayer = g_uiState.followPlayer;
     fp.rotateWithCamera = g_uiState.rotateWithCamera;
-    fp.waypointActive = FrontEndMenuManager.m_field2c != 0;
+    fp.waypointActive = FrontEndMenuManager.waypoint_blip != 0;
     fp.topHudMode = g_uiState.topHudMode;
     fp.mapRangeMeters = (int)(g_uiState.mapRange + 0.5f);
     fp.radioTunable = g_uiState.radioTunable;
@@ -861,8 +861,8 @@ void HandleMapTap()
     GetLiveOrigin(&ox, &oy);
     GetHeadingSinCos(g_uiState.rotateWithCamera, &sinH, &cosH);
 
-    if (FrontEndMenuManager.m_field2c != 0) {
-        int32 wpIdx = CRadar::GetActualBlipArrayIndex(FrontEndMenuManager.m_field2c);
+    if (FrontEndMenuManager.waypoint_blip != 0) {
+        int32 wpIdx = CRadar::GetActualBlipArrayIndex(FrontEndMenuManager.waypoint_blip);
         if (wpIdx >= 0 && CRadar::ms_RadarTrace[wpIdx].bTrackingBlip) {
             float wpSx = 0.0f;
             float wpSy = 0.0f;
@@ -872,35 +872,35 @@ void HandleMapTap()
             float dx = wpSx - (float)g_uiState.releaseX;
             float dy = wpSy - (float)g_uiState.releaseY;
             if (dx * dx + dy * dy <= (float)PORT_BOTTOM_WAYPOINT_HIT_RADIUS_SQ) {
-                CRadar::ClearBlip(FrontEndMenuManager.m_field2c);
-                FrontEndMenuManager.m_field2c = 0;
+                CRadar::ClearBlip(FrontEndMenuManager.waypoint_blip);
+                FrontEndMenuManager.waypoint_blip = 0;
                 SyncLiveInteractionFlags();
                 AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_BACK, 0.0f, 1.0f);
                 return;
             }
         }
-        CRadar::ClearBlip(FrontEndMenuManager.m_field2c);
-        FrontEndMenuManager.m_field2c = 0;
+        CRadar::ClearBlip(FrontEndMenuManager.waypoint_blip);
+        FrontEndMenuManager.waypoint_blip = 0;
     }
 
     float wx = 0.0f;
     float wy = 0.0f;
     PortBottomScreenToWorld(layout.mapViewport, ox, oy, g_uiState.mapRange, sinH, cosH, (float)g_uiState.releaseX,
                             (float)g_uiState.releaseY, &wx, &wy);
-    FrontEndMenuManager.m_field2c =
+    FrontEndMenuManager.waypoint_blip =
         CRadar::SetCoordBlip(BLIPTYPE_COORDS, CVector(wx, wy, 0.0f), 0, BLIPDISPLAY_BLIPONLY, (Char *)"CODEWAY");
-    if (FrontEndMenuManager.m_field2c != 0)
-        CRadar::SetBlipSprite(FrontEndMenuManager.m_field2c, RADAR_SPRITE_WAYPOINT);
+    if (FrontEndMenuManager.waypoint_blip != 0)
+        CRadar::SetBlipSprite(FrontEndMenuManager.waypoint_blip, RADAR_SPRITE_WAYPOINT);
     SyncLiveInteractionFlags();
     AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f, 1.0f);
 }
 
 void HandleClearWaypoint()
 {
-    if (FrontEndMenuManager.m_field2c == 0)
+    if (FrontEndMenuManager.waypoint_blip == 0)
         return;
-    CRadar::ClearBlip(FrontEndMenuManager.m_field2c);
-    FrontEndMenuManager.m_field2c = 0;
+    CRadar::ClearBlip(FrontEndMenuManager.waypoint_blip);
+    FrontEndMenuManager.waypoint_blip = 0;
     SyncLiveInteractionFlags();
     AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_BACK, 0.0f, 1.0f);
 }
@@ -911,7 +911,7 @@ void HandleRadioCycle()
         return;
 
     int next = (int)AERadioTrackManager.PortGetTunedRadioStationID() + 1;
-    if (next == RS_MP3 && !userTracksStuff.HasTracks())
+    if (next == RS_MP3 && !AEUserRadioTrackManager.HasTracks())
         next = RS_OFF;
     if (next >= NUM_RADIO_STATIONS || next < RS_CLASSIC_HIP_HOP)
         next = RS_CLASSIC_HIP_HOP;
@@ -924,7 +924,7 @@ void HandleRadioSelect(int stationId)
 {
     if (!IsPlayerRadioTunable())
         return;
-    if (!PortBottomIsValidRadioPickerStation(stationId, userTracksStuff.HasTracks()))
+    if (!PortBottomIsValidRadioPickerStation(stationId, AEUserRadioTrackManager.HasTracks()))
         return;
 
     g_uiState.activeRadioStation = stationId;
@@ -3505,7 +3505,7 @@ void PortBottomUiRender()
         g_uiState.inMenu = true;
         g_uiState.inGameplayScene = false;
     } else if (gGameState == GS_PLAYING_GAME) {
-        const bool liveMenu = FrontEndMenuManager.m_field5c != 0;
+        const bool liveMenu = FrontEndMenuManager.m_bMenuActive != 0;
         g_uiState.gameplayStarted = true;
         g_uiState.inMenu = liveMenu;
         g_uiState.inGameplayScene = ComputeLiveGameplayFlag(liveMenu);

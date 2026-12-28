@@ -30,6 +30,8 @@
 
 // LittleTest
 #include "../Core/Pad.h"
+#include "../Core/Renderer.h"
+#include "../Control/trafficlights.h"
 #include "../skeleton/skeleton.h"
 #ifdef PLATFORM_3DS
 #include "../Vehicles/WaterLevel.h"
@@ -685,6 +687,10 @@ void CCoronas::Render()
                         {
                             Intensity = 1.0f - (ShinyDudeScreen.z - halfRange) / halfRange;
                         }
+                        // #5777: a map light drawn out past PC's range dims with the fog, so it doesn't shine through
+                        // what the fog hides of its lamp (CRenderer::GetLightRangeScale)
+                        if (aCoronas[Index].FogDims)
+                            Intensity *= CRenderer::GetFogVisibility(ShinyDudeScreen.z);
 
                         Intensity16 = Intensity * aCoronas[Index].FadedIntensity;
 
@@ -1278,7 +1284,10 @@ void CCoronas::RenderReflections()
 
                             if (CSprite::CalcScreenCoors(TempVec, &ShinyDudeScreenR, &ScaleRX, &ScaleRY, true, true))
                             {
-                                RangeDist = MIN(CORONA_REFLECTION_MAX_RANGE, aCoronas[Index].Range * 0.75f);
+                                // #5777: the reflections' greatest range scales with the Draw Distance setting above
+                                // PC's 1.8, as the lights' own ranges do (CRenderer::GetLightRangeScale)
+                                RangeDist = MIN(CORONA_REFLECTION_MAX_RANGE * CRenderer::GetLightRangeScale(),
+                                                aCoronas[Index].Range * 0.75f);
                                 if (ShinyDudeScreenR.z < RangeDist)
                                 {
                                     if (ShinyDudeScreenR.z < RangeDist * 0.5f)
@@ -1293,6 +1302,8 @@ void CCoronas::RenderReflections()
                                     }
 
                                     Intensity *= CWeather::WetRoads;
+                                    if (aCoronas[Index].FogDims)  // #5777, as Render's
+                                        Intensity *= CRenderer::GetFogVisibility(ShinyDudeScreenR.z);
 
                                     ReflBrightness = (Intensity * (CORONA_REFLECTION_MAX_HEIGHT - HeightAboveRoad) *
                                                       CORONA_REFLECTION_BRIGHTNESS) /
@@ -1347,6 +1358,31 @@ float FadeVectorLocation(CVector Location, float Range)
     return 1.0f;
 }
 
+// New (#5814): how much of a point the scene's linear fog leaves, by its depth from the camera: 1 nearer than the fog's
+// start, 0 at the far clip (the fog's end, with DrawBeyondFarClip too), as the drivers' table fog takes it
+static float SunReflectionFogLeft(float x, float y, float z)
+{
+    float depth = DotProduct(CVector(x, y, z) - TheCamera.GetPosition(), TheCamera.GetForward());
+    float fogStart = CTimeCycle::GetFogStart();
+    float fogEnd = CTimeCycle::GetFarClip();
+    if (depth <= fogStart)
+        return 1.0f;
+    if (fogEnd <= fogStart)
+        return 0.0f;
+    return CMaths::Max(0.0f, (fogEnd - depth) / (fogEnd - fogStart));
+}
+
+// #5814: a vertex of the sun's reflection, its colour taken down by the fog at it. PC drew the strip (1.5 km of the
+// water towards the sun, added to the frame) with the fog off, so it stayed bright out to the far plane and ended
+// there in a straight line over the fogged water: from a San Francisco roof at 07:41, an orange band with a straight
+// top in the pale fog. It now goes into the fog with the water under it
+static void SetSunReflectionVertex(RwIm3DVertex *pVertex, float x, float y, float z, UInt8 Red, UInt8 Green, UInt8 Blue)
+{
+    float left = SunReflectionFogLeft(x, y, z);
+    RwIm3DVertexSetRGBA(pVertex, (UInt8)(Red * left), (UInt8)(Green * left), (UInt8)(Blue * left), 255);
+    RwIm3DVertexSetPos(pVertex, x, y, z);
+}
+
 void CCoronas::RenderSunReflection()
 {
 #ifdef PLATFORM_3DS
@@ -1397,20 +1433,20 @@ void CCoronas::RenderSunReflection()
             TempBufferRenderIndexList[TempBufferIndicesStored + 4] = TempBufferVerticesStored + 3;
             TempBufferRenderIndexList[TempBufferIndicesStored + 5] = TempBufferVerticesStored + 1;
 
-            RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0], Red, Green, Blue, 255);
-            RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0], SunOffset.x + 30.0f * CamFront.y,
-                               SunOffset.y - 30.0f * CamFront.x, SunOffset.z);
-            RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1], Red, Green, Blue, 255);
-            RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1], SunOffset.x - 30.0f * CamFront.y,
-                               SunOffset.y + 30.0f * CamFront.x, SunOffset.z);
-            RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 2], Red, Green, Blue, 255);
-            RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 2],
-                               SunOffset.x + 60.0f * CamFront.x + 30.0f * CamFront.y,
-                               SunOffset.y + 60.0f * CamFront.y - 30.0f * CamFront.x, SunOffset.z);
-            RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 3], Red, Green, Blue, 255);
-            RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 3],
-                               SunOffset.x + 60.0f * CamFront.x - 30.0f * CamFront.y,
-                               SunOffset.y + 60.0f * CamFront.y + 30.0f * CamFront.x, SunOffset.z);
+            SetSunReflectionVertex(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0],
+                                   SunOffset.x + 30.0f * CamFront.y,
+                                   SunOffset.y - 30.0f * CamFront.x, SunOffset.z, Red, Green, Blue);
+            SetSunReflectionVertex(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1],
+                                   SunOffset.x - 30.0f * CamFront.y,
+                                   SunOffset.y + 30.0f * CamFront.x, SunOffset.z, Red, Green, Blue);
+            SetSunReflectionVertex(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 2],
+                                   SunOffset.x + 60.0f * CamFront.x + 30.0f * CamFront.y,
+                                   SunOffset.y + 60.0f * CamFront.y - 30.0f * CamFront.x,
+                                   SunOffset.z, Red, Green, Blue);
+            SetSunReflectionVertex(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 3],
+                                   SunOffset.x + 60.0f * CamFront.x - 30.0f * CamFront.y,
+                                   SunOffset.y + 60.0f * CamFront.y + 30.0f * CamFront.x,
+                                   SunOffset.z, Red, Green, Blue);
 
             RwIm3DVertexSetU(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0], 0.0f);
             RwIm3DVertexSetV(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0], 1.0f);
@@ -1438,14 +1474,14 @@ void CCoronas::RenderSunReflection()
                 TempBufferRenderIndexList[TempBufferIndicesStored + 4] = TempBufferVerticesStored + 1;
                 TempBufferRenderIndexList[TempBufferIndicesStored + 5] = TempBufferVerticesStored - 1;
 
-                RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0], Red, Green, Blue, 255);
-                RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0],
-                                   SunOffset.x + Distance * CamFront.x + SideDistance * CamFront.y,
-                                   SunOffset.y + Distance * CamFront.y - SideDistance * CamFront.x, SunOffset.z);
-                RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1], Red, Green, Blue, 255);
-                RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1],
-                                   SunOffset.x + Distance * CamFront.x - SideDistance * CamFront.y,
-                                   SunOffset.y + Distance * CamFront.y + SideDistance * CamFront.x, SunOffset.z);
+                SetSunReflectionVertex(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0],
+                                       SunOffset.x + Distance * CamFront.x + SideDistance * CamFront.y,
+                                       SunOffset.y + Distance * CamFront.y - SideDistance * CamFront.x,
+                                       SunOffset.z, Red, Green, Blue);
+                SetSunReflectionVertex(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 1],
+                                       SunOffset.x + Distance * CamFront.x - SideDistance * CamFront.y,
+                                       SunOffset.y + Distance * CamFront.y + SideDistance * CamFront.x,
+                                       SunOffset.z, Red, Green, Blue);
 
                 RwIm3DVertexSetU(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0], 0.0f);
                 RwIm3DVertexSetV(&TempVertexBuffer.m_3d[TempBufferVerticesStored + 0], 0.5f);
@@ -1487,18 +1523,18 @@ void CCoronas::RegisterCorona(u_native ID, CEntity *pAttachedToEntity, UInt8 R, 
                               const CVector &Coors, float Size, float Range, UInt8 CoronaType, UInt8 FlareType,
                               UInt8 ReflType, UInt8 LOSCheck, UInt8 UsesTrails, float fNormalAngle, bool bNeonFade,
                               float ArgPullTowardsCam, bool bFullBrightAtStart, float FadeSpeed, bool bOnlyFromBelow,
-                              bool bWhiteCore)
+                              bool bWhiteCore, bool bFogDims)
 {
     RegisterCorona(ID, pAttachedToEntity, R, G, B, Intensity, Coors, Size, Range, gpCoronaTexture[CoronaType],
                    FlareType, ReflType, LOSCheck, UsesTrails, fNormalAngle, bNeonFade, ArgPullTowardsCam,
-                   bFullBrightAtStart, FadeSpeed, bOnlyFromBelow, bWhiteCore);
+                   bFullBrightAtStart, FadeSpeed, bOnlyFromBelow, bWhiteCore, bFogDims);
 }
 
 void CCoronas::RegisterCorona(u_native ID, CEntity *pAttachedToEntity, UInt8 R, UInt8 G, UInt8 B, UInt8 Intensity,
                               const CVector &Coors, float Size, float Range, RwTexture *pCoronaTex, UInt8 FlareType,
                               UInt8 ReflType, UInt8 LOSCheck, UInt8 UsesTrails, float fNormalAngle, bool bNeonFade,
                               float ArgPullTowardsCam, bool bFullBrightAtStart, float FadeSpeed, bool bOnlyFromBelow,
-                              bool bWhiteCore)
+                              bool bWhiteCore, bool bFogDims)
 {
     UInt16 Index;
     CVector coronaPos;
@@ -1613,6 +1649,7 @@ void CCoronas::RegisterCorona(u_native ID, CEntity *pAttachedToEntity, UInt8 R, 
     aCoronas[Index].FadeSpeed = FadeSpeed;
     aCoronas[Index].OnlyFromBelow = bOnlyFromBelow;
     aCoronas[Index].WhiteCore = bWhiteCore;
+    aCoronas[Index].FogDims = bFogDims;  // #5777
 
     if (pAttachedToEntity)
     {
@@ -1702,6 +1739,10 @@ void CEntity::ProcessLightsForEntity()
     bool UpdateCoors;
     float TimeFade = GetDayNightBalance();
     float LightFade;
+    // #5777: above PC's 1.8 the lights' ranges, coronas' and pools', scale with the Draw Distance setting, and the
+    // coronas dim with the fog past PC's (CRenderer::GetLightRangeScale); at 1.8 and below they're PC's
+    float RangeScale = CRenderer::GetLightRangeScale();
+    bool bFogDims = RangeScale > 1.0f;
 
     if (m_nFlags.bRenderDamaged || !m_nFlags.bIsVisible)
         return;
@@ -1729,8 +1770,19 @@ void CEntity::ProcessLightsForEntity()
         switch (pEffect->m_type)
         {
         case ET_LIGHT:
-
+        {
             TransformIntoWorldSpace(Pos, pEffect->m_posn);
+
+            // #5832: above PC's Draw Distance 1.8 a light that lights the ground under it (one with a shadow size: the
+            // street lamps, the floodlights) has its corona reach at least as far as a traffic light's
+            // (CTrafficLights::GetCoronaRange, 667-1000 m at 4.0), where the scale alone gave the street lamps' 100 m
+            // far clip 222 m. A corona fades out over the far half of its range in the camera's depth (Render), so
+            // from a plane 150-300 m over a city at night the lamps below were faded out or gone while the traffic
+            // lights still shone. The fog still dims it (FogDims). Other lights keep their own range times the scale;
+            // at 1.8 and below every light is PC's
+            float CoronaRange = pEffect->attr.l.m_lodDistance * RangeScale;
+            if (bFogDims && pEffect->attr.l.m_shadowSize != 0.0f)
+                CoronaRange = CMaths::Max(CoronaRange, CTrafficLights::GetCoronaRange());
 
             ApplyOnVersion = false;
             ApplyOffVersion = false;
@@ -1992,25 +2044,26 @@ void CEntity::ProcessLightsForEntity()
                     (u_native)this + C, NULL, (UInt8)ClFtol(ColourMult * pEffect->attr.l.m_colour.red),
                     (UInt8)ClFtol(ColourMult * pEffect->attr.l.m_colour.green),
                     (UInt8)ClFtol(ColourMult * pEffect->attr.l.m_colour.blue),
-                    LightFade * 255.0f, Pos, SizeMult * pEffect->attr.l.m_coronaSize, pEffect->attr.l.m_lodDistance,
+                    LightFade * 255.0f, Pos, SizeMult * pEffect->attr.l.m_coronaSize, CoronaRange,
                     pEffect->attr.l.m_pCoronaTex, pEffect->attr.l.m_lensFlareType, pEffect->attr.l.m_reflectionType,
                     pEffect->attr.l.m_flags & LIGHT_FLAG_CORONA_LOS_CHECK, CCoronas::TRAIL_OFF, 0.0f,
                     (pEffect->attr.l.m_flags & LIGHT_FLAG_CORONA_NEON_FADE) != 0, 0.8f, false,
                     CORONA_DEFAULT_FADE_SPEED, (pEffect->attr.l.m_flags & LIGHT_FLAG_CORONA_ONLY_FROM_BELOW) != 0,
-                    (pEffect->attr.l.m_flags & LIGHT_FLAG_CORONA_WHITE_CORE) != 0);
+                    (pEffect->attr.l.m_flags & LIGHT_FLAG_CORONA_WHITE_CORE) != 0, bFogDims);
             }
             else if (ApplyOffVersion)
             {
                 CCoronas::RegisterCorona(
-                    (u_native)this + C, NULL, 0, 0, 0, 255, Pos, pEffect->attr.l.m_coronaSize,
-                    pEffect->attr.l.m_lodDistance, pEffect->attr.l.m_pCoronaTex, pEffect->attr.l.m_lensFlareType,
-                    pEffect->attr.l.m_reflectionType, pEffect->attr.l.m_flags & LIGHT_FLAG_CORONA_LOS_CHECK,
-                    CCoronas::TRAIL_OFF, 0.0f, (pEffect->attr.l.m_flags & LIGHT_FLAG_CORONA_NEON_FADE) != 0,
-                    CORONA_DEFAULT_PULL_TOWARDS_CAM, false, CORONA_DEFAULT_FADE_SPEED, false, false);
+                    (u_native)this + C, NULL, 0, 0, 0, 255, Pos, pEffect->attr.l.m_coronaSize, CoronaRange,
+                    pEffect->attr.l.m_pCoronaTex,
+                    pEffect->attr.l.m_lensFlareType, pEffect->attr.l.m_reflectionType,
+                    pEffect->attr.l.m_flags & LIGHT_FLAG_CORONA_LOS_CHECK, CCoronas::TRAIL_OFF, 0.0f,
+                    (pEffect->attr.l.m_flags & LIGHT_FLAG_CORONA_NEON_FADE) != 0, CORONA_DEFAULT_PULL_TOWARDS_CAM,
+                    false, CORONA_DEFAULT_FADE_SPEED, false, false, bFogDims);
             }
             else if (UpdateCoors)
             {
-                CCoronas::UpdateCoronaCoors((u_native)this + C, Pos, pEffect->attr.l.m_lodDistance, 0.0f);
+                CCoronas::UpdateCoronaCoors((u_native)this + C, Pos, CoronaRange, 0.0f);
             }
 
             {
@@ -2065,25 +2118,45 @@ void CEntity::ProcessLightsForEntity()
                 if (pEffect->attr.l.m_shadowDepth)
                     ShadowDepth = pEffect->attr.l.m_shadowDepth;
 
+                // #5832: above PC's Draw Distance 1.8 a light's pool of light on the ground (a street lamp's) reaches
+                // as far as a traffic light's (#5777: TRAFFIC_LIGHT_SHADOW_RANGE_OF_CORONA of
+                // CTrafficLights::GetCoronaRange, 533-800 m at 4.0), not just PC's STATIC_SHADOW_DEFAULT_DRAW_DIST times
+                // the scale (89 m at 4.0): from a plane over a city at night the streets showed their lamps' coronas
+                // and the traffic lights' pools, but the lamps lit the ground only below the camera. The static
+                // shadows are drawn without the fog (RenderStaticShadows), so the pool dims with it as the traffic
+                // lights' do. At 1.8 and below it's PC's 40 m
+                float ShadowRange = STATIC_SHADOW_DEFAULT_DRAW_DIST;
+                float ShadowFog = 1.0f;
+                if (bFogDims)
+                {
+                    ShadowRange = CMaths::Max(STATIC_SHADOW_DEFAULT_DRAW_DIST * RangeScale,
+                                              CTrafficLights::GetCoronaRange() * TRAFFIC_LIGHT_SHADOW_RANGE_OF_CORONA);
+                    ShadowFog = CRenderer::GetFogVisibility((Pos - TheCamera.GetPosition()).Magnitude());
+                }
+
                 if (ApplyOnVersion)
                 {
                     CShadows::StoreStaticShadow(
                         (u_native)this + C, SHAD_TYPE_ADDITIVE, pEffect->attr.l.m_pShadowTex, &Pos,
                         pEffect->attr.l.m_shadowSize, 0.0f, 0.0f, -pEffect->attr.l.m_shadowSize, 128,
-                        pEffect->attr.l.m_colour.red * (float)pEffect->attr.l.m_shadowAlpha * ColourMult / 256.0f,
-                        pEffect->attr.l.m_colour.green * (float)pEffect->attr.l.m_shadowAlpha * ColourMult / 256.0f,
-                        pEffect->attr.l.m_colour.blue * (float)pEffect->attr.l.m_shadowAlpha * ColourMult / 256.0f,
-                        ShadowDepth, 1.0f, STATIC_SHADOW_DEFAULT_DRAW_DIST, false, 0.0f);
+                        pEffect->attr.l.m_colour.red * (float)pEffect->attr.l.m_shadowAlpha * ColourMult * ShadowFog /
+                            256.0f,
+                        pEffect->attr.l.m_colour.green * (float)pEffect->attr.l.m_shadowAlpha * ColourMult * ShadowFog /
+                            256.0f,
+                        pEffect->attr.l.m_colour.blue * (float)pEffect->attr.l.m_shadowAlpha * ColourMult * ShadowFog /
+                            256.0f,
+                        ShadowDepth, 1.0f, ShadowRange, false, 0.0f);
                 }
                 else if (ApplyOffVersion)
                 {
                     CShadows::StoreStaticShadow((u_native)this + C, SHAD_TYPE_ADDITIVE, pEffect->attr.l.m_pShadowTex,
                                                 &Pos, pEffect->attr.l.m_shadowSize, 0.0f, 0.0f,
                                                 -pEffect->attr.l.m_shadowSize, 0, 0, 0, 0, ShadowDepth, 1.0f,
-                                                STATIC_SHADOW_DEFAULT_DRAW_DIST, false, 0.0f);
+                                                ShadowRange, false, 0.0f);
                 }
             }
             break;
+        }
 
         case ET_SUNGLARE:
             if (CWeather::SunGlare >= 0.0f)
@@ -2113,11 +2186,12 @@ void CEntity::ProcessLightsForEntity()
 
                     CCoronas::RegisterCorona((u_native)this + C + ENTITY_LIGHT_SUN_GLARE_CORONA_ID_OFFSET, NULL,
                                              ColourR, ColourG, ColourB, 255, Pos,
-                                             CWeather::SunGlare * 0.5f * CMaths::Sqrt(DistToPoint), 120.0f,
+                                             CWeather::SunGlare * 0.5f * CMaths::Sqrt(DistToPoint),
+                                             120.0f * RangeScale,
                                              CCoronas::CORONATYPE_SHINYSTAR, CCoronas::FLARETYPE_NONE,
                                              CCoronas::CORREFL_NONE, CCoronas::LOSCHECK_OFF, CCoronas::TRAIL_OFF, 0.0f,
                                              false, CORONA_DEFAULT_PULL_TOWARDS_CAM, false, CORONA_DEFAULT_FADE_SPEED,
-                                             false, false);
+                                             false, false, bFogDims);
                 }
             }
             break;

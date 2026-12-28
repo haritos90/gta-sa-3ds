@@ -19,6 +19,8 @@
 #include "RQMTL.h"
 #include "../RQVector.h"
 #include "../../../../OSWrapper/OS_BASE/OS/OSSystem.h"
+#include "../../../../glue/renderer_glue.h"
+#include "../../../../../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 // defined in DXTTextureSwizzler.cpp
 void *ConvertDXTToRaw8888(const void *src, RQTextureFormat format, unsigned int w, unsigned int h);
@@ -57,14 +59,16 @@ class MTLRQRenderTarget : public RQRenderTarget
 {
 public:
     id<MTLTexture> depth;
+    // its textures' size: the game's (its texture's), or Render Scale's (#5816) for a copy of the scaled scene
+    unsigned imageWidth, imageHeight;
     MTLRQRenderTarget(unsigned int width, unsigned int height, RQTargetColorType colorType,
                       RQTargetDepthType depthType)
-        : RQRenderTarget(colorType, depthType)
+        : RQRenderTarget(colorType, depthType), imageWidth(width), imageHeight(height)
     {
         targetTexture = new MTLRQTexture(this, width, height);
     }
     MTLRQRenderTarget(unsigned int width, unsigned int height, RQTargetColorType colorType, MTLRQRenderTarget *shared)
-        : RQRenderTarget(colorType, shared->GetDepthType())
+        : RQRenderTarget(colorType, shared->GetDepthType()), imageWidth(width), imageHeight(height)
     {
         sharedDepth = shared;
         targetTexture = new MTLRQTexture(this, width, height);
@@ -95,6 +99,7 @@ std::map<std::string, id<MTLRenderPipelineState>> clearPipelines;
 std::map<std::string, id<MTLDepthStencilState>> clearDepthStates;
 id<MTLRenderPipelineState> copyPipelines[2];  // to an 8-bit target, and to Smooth Gradients' 16-bit one (#5614)
 id<MTLSamplerState> copySampler;
+id<MTLSamplerState> copyLinearSampler;  // Render Scale's copies of two sizes (#5816)
 // the live render targets, whose colour textures Smooth Gradients' change makes again (#5614, mtl::TargetsSetFormat)
 std::vector<MTLRQRenderTarget *> liveTargets;
 
@@ -134,8 +139,8 @@ id<MTLLibrary> UtilityLibrary()
                                                    options:nil
                                                      error:&error];
         if (!utilityLibrary)
-            fprintf(stderr, "renderer: Metal: the backend's own shaders don't compile: %s\n",
-                    error ? error.localizedDescription.UTF8String : "?");
+            PortLogInfo("renderer: Metal: the backend's own shaders don't compile: %s\n",
+                        error ? error.localizedDescription.UTF8String : "?");
     }
     return utilityLibrary;
 }
@@ -380,6 +385,7 @@ void TexturesInit()
     MTLSamplerDescriptor *sampler = [[MTLSamplerDescriptor alloc] init];
     sampler.minFilter = sampler.magFilter = MTLSamplerMinMagFilterLinear;
     blackSampler = [device newSamplerStateWithDescriptor:sampler];
+    copyLinearSampler = [device newSamplerStateWithDescriptor:sampler];
     sampler.minFilter = sampler.magFilter = MTLSamplerMinMagFilterNearest;
     copySampler = [device newSamplerStateWithDescriptor:sampler];
 }
@@ -415,8 +421,8 @@ void ClearQuad(id<MTLRenderCommandEncoder> encoder, bool color, bool depth, bool
         pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
         if (!pipeline)
         {
-            fprintf(stderr, "renderer: Metal: the clear's pipeline doesn't build: %s\n",
-                    error ? error.localizedDescription.UTF8String : "?");
+            PortLogWarn("renderer: Metal: the clear's pipeline doesn't build: %s\n",
+                        error ? error.localizedDescription.UTF8String : "?");
             return;
         }
     }
@@ -630,7 +636,7 @@ void RQ_Command_rqInitTexture(char *&qData)
     MTLTextureSwizzleChannels swizzle;
     MTLPixelFormat format = TextureFormat(tex->GetFormat(), tex->conversion, tex->blockBytes, swizzle);
     if (tex->conversion == CONVERT_UNSUPPORTED)
-        fprintf(stderr, "renderer: Metal: texture format %d isn't PC's: black\n", (int)tex->GetFormat());
+        PortLogWarn("renderer: Metal: texture format %d isn't PC's: black\n", (int)tex->GetFormat());
     MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
                                                                                           width:tex->GetWidth()
                                                                                          height:tex->GetHeight()
@@ -740,8 +746,8 @@ static void MakeTargetColour(MTLRQRenderTarget *target)
     MTLRQTexture *texture = target->Texture();
     MTLPixelFormat format = mtl::ColourFormat();
     MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
-                                                                                          width:texture->GetWidth()
-                                                                                         height:texture->GetHeight()
+                                                                                          width:target->imageWidth
+                                                                                         height:target->imageHeight
                                                                                       mipmapped:NO];
     descriptor.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
     descriptor.storageMode = MTLStorageModePrivate;
@@ -795,26 +801,82 @@ void mtl::TargetsSetFormat(MTLPixelFormat format)
     }
 }
 
+// a target's own depth at its textures' size
+static void MakeTargetDepth(MTLRQRenderTarget *target)
+{
+    target->depth = nil;
+    if (target->GetSharedDepth() || target->GetDepthType() == TDT_None)
+        return;
+    MTLTextureDescriptor *depth = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:mtl::depthFormat
+                                                                                     width:target->imageWidth
+                                                                                    height:target->imageHeight
+                                                                                 mipmapped:NO];
+    depth.usage = MTLTextureUsageRenderTarget;
+    depth.storageMode = MTLStorageModePrivate;
+    target->depth = [mtl::device newTextureWithDescriptor:depth];
+}
+
 void RQ_Command_rqTargetCreate(char *&qData)
 {
     MTLRQRenderTarget *target = RQ_PopFromQueue<MTLRQRenderTarget *>(qData);
-    MTLRQTexture *texture = target->Texture();
-    const unsigned int width = texture->GetWidth();
-    const unsigned int height = texture->GetHeight();
     MakeTargetColour(target);
     liveTargets.push_back(target);
-    if (!target->GetSharedDepth() && target->GetDepthType() != TDT_None)
-    {
-        MTLTextureDescriptor *depth = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:mtl::depthFormat
-                                                                                         width:width
-                                                                                        height:height
-                                                                                     mipmapped:NO];
-        depth.usage = MTLTextureUsageRenderTarget;
-        depth.storageMode = MTLStorageModePrivate;
-        target->depth = [mtl::device newTextureWithDescriptor:depth];
-    }
+    MakeTargetDepth(target);
     // cleared: colour to transparent black, depth to 1, stencil to 0
     ClearTarget(target, true);
+}
+
+namespace mtl {
+
+void TargetScale(MTLRQRenderTarget *target, float &x, float &y)
+{
+    x = y = 1.0f;
+    if (!target)
+    {
+        // the scene back buffer's (#5816); the video mode's is its own size
+        if (SceneActive())
+        {
+            x = (float)BackColor().width / OS_ScreenGetWidth();
+            y = (float)BackColor().height / OS_ScreenGetHeight();
+        }
+        return;
+    }
+    if (target->imageWidth != target->GetWidth() || target->imageHeight != target->GetHeight())
+    {
+        x = (float)target->imageWidth / target->GetWidth();
+        y = (float)target->imageHeight / target->GetHeight();
+    }
+}
+
+void RescaleTarget(MTLRQRenderTarget *target, unsigned width, unsigned height)
+{
+    if (target->imageWidth == width && target->imageHeight == height)
+        return;
+    EndRendering();
+    target->imageWidth = width;
+    target->imageHeight = height;
+    MakeTargetColour(target);
+    MakeTargetDepth(target);
+    ClearTarget(target, true);
+    if (target == currentTarget)
+        SetViewport(0, 0, width, height);
+    TargetChanged();
+}
+
+}  // namespace mtl
+
+// Render Scale (#5816): a rectangle of the game's numbers in a target of another size (TargetScale's)
+static void ScaleRect(MTLRQRenderTarget *target, int &x, int &y, unsigned &width, unsigned &height)
+{
+    float sx, sy;
+    mtl::TargetScale(target, sx, sy);
+    if (sx == 1.0f && sy == 1.0f)
+        return;
+    int x1 = (int)floorf((x + (int)width) * sx + 0.5f), y1 = (int)floorf((y + (int)height) * sy + 0.5f);
+    x = (int)floorf(x * sx + 0.5f);
+    y = (int)floorf(y * sy + 0.5f);
+    width = x1 > x ? (unsigned)(x1 - x) : 0;
+    height = y1 > y ? (unsigned)(y1 - y) : 0;
 }
 
 void RQ_Command_rqTargetSelect(char *&qData)
@@ -825,8 +887,11 @@ void RQ_Command_rqTargetSelect(char *&qData)
     mtl::currentTarget = target;
     unsigned width, height;
     mtl::TargetSize(target, width, height);
-    // RQES2Texture.cpp's: the back buffer's viewport is the video mode's
-    if (!target)
+    // RQES2Texture.cpp's: the back buffer's viewport is the video mode's (Render Scale's scene back buffer's whole,
+    // #5816)
+    if (!target && mtl::SceneActive())
+        mtl::SetViewport(0, 0, width, height);
+    else if (!target)
         mtl::SetViewport(0, 0, OS_ScreenGetWidth(), OS_ScreenGetHeight());
     else
         mtl::SetViewport(0, 0, width, height);
@@ -889,9 +954,33 @@ void RQ_Command_rqTextureFromBackBuffer(char *&qData)
         rect[i] = RQ_PopFromQueue<int>(qData);
     if (!texture->texture || !(texture->texture.usage & MTLTextureUsageRenderTarget))
         return;
+    // Render Scale (#5816): a render target that copies the scene (CPostEffects' front buffer) is made at the frame's
+    // scale (as far as the device's largest texture allows), so the post effects keep the scene's pixels; the copy's
+    // rectangles are the game's numbers in each image's own scale
+    if (texture->GetTarget())
+    {
+        MTLRQRenderTarget *target = (MTLRQRenderTarget *)texture->GetTarget();
+        float scale = mtl::SceneFrameScale();
+        const float largest = (float)mtl::LargestTexture();
+        if (target->GetWidth() * scale > largest)
+            scale = largest / target->GetWidth();
+        if (target->GetHeight() * scale > largest)
+            scale = largest / target->GetHeight();
+        unsigned width = target->GetWidth(), height = target->GetHeight();
+        if (mtl::SceneFrameScale() != 1.0f)
+            PortRendererScaledSize(scale < 1.0f ? 1.0f : scale, target->GetWidth(), target->GetHeight(), width,
+                                   height);
+        mtl::RescaleTarget(target, width, height);
+    }
     id<MTLTexture> back = mtl::BackColor();
-    int32_t sx0 = rect[0], sy0 = rect[1], sx1 = rect[2], sy1 = rect[3];
-    int32_t dx0 = rect[4], dy0 = rect[5], dx1 = rect[6], dy1 = rect[7];
+    float srcX, srcY;
+    mtl::TargetScale(NULL, srcX, srcY);
+    const float dstX = (float)texture->texture.width / texture->GetWidth(),
+                dstY = (float)texture->texture.height / texture->GetHeight();
+    int32_t sx0 = (int32_t)floorf(rect[0] * srcX + 0.5f), sy0 = (int32_t)floorf(rect[1] * srcY + 0.5f),
+            sx1 = (int32_t)floorf(rect[2] * srcX + 0.5f), sy1 = (int32_t)floorf(rect[3] * srcY + 0.5f);
+    int32_t dx0 = (int32_t)floorf(rect[4] * dstX + 0.5f), dy0 = (int32_t)floorf(rect[5] * dstY + 0.5f),
+            dx1 = (int32_t)floorf(rect[6] * dstX + 0.5f), dy1 = (int32_t)floorf(rect[7] * dstY + 0.5f);
     unsigned dstWidth = texture->texture.width, dstHeight = texture->texture.height;
     if (!ClipBlit(sx0, sx1, dx0, dx1, (int32_t)back.width, (int32_t)dstWidth) ||
         !ClipBlit(sy0, sy1, dy0, dy1, (int32_t)back.height, (int32_t)dstHeight))
@@ -912,8 +1001,8 @@ void RQ_Command_rqTextureFromBackBuffer(char *&qData)
         copyPipeline = [mtl::device newRenderPipelineStateWithDescriptor:descriptor error:&error];
         if (!copyPipeline)
         {
-            fprintf(stderr, "renderer: Metal: the back buffer copy's pipeline doesn't build: %s\n",
-                    error ? error.localizedDescription.UTF8String : "?");
+            PortLogWarn("renderer: Metal: the back buffer copy's pipeline doesn't build: %s\n",
+                        error ? error.localizedDescription.UTF8String : "?");
             return;
         }
     }
@@ -946,7 +1035,7 @@ void RQ_Command_rqTextureFromBackBuffer(char *&qData)
     }
     [encoder setVertexBytes:&corners length:sizeof(corners) atIndex:0];
     [encoder setFragmentTexture:back atIndex:0];
-    [encoder setFragmentSamplerState:copySampler atIndex:0];
+    [encoder setFragmentSamplerState:srcX == dstX && srcY == dstY ? copySampler : copyLinearSampler atIndex:0];
     [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
     [encoder endEncoding];
     texture->used = mtl::FrameSerial();
@@ -958,6 +1047,7 @@ void RQ_Command_rqTargetViewport(char *&qData)
     int y = RQ_PopFromQueue<int>(qData);
     unsigned int width = RQ_PopFromQueue<unsigned int>(qData);
     unsigned int height = RQ_PopFromQueue<unsigned int>(qData);
+    ScaleRect(mtl::currentTarget, x, y, width, height);
     mtl::SetViewport(x, y, width, height);
 }
 
@@ -973,7 +1063,9 @@ void RQ_Command_rqTargetScissor(char *&qData)
     else
     {
         int targetHeight = mtl::currentTarget ? (int)mtl::currentTarget->GetHeight() : (int)OS_ScreenGetHeight();
-        mtl::SetScissor(true, x, targetHeight - (int)(y + height), width, height);
+        y = targetHeight - (int)(y + height);
+        ScaleRect(mtl::currentTarget, x, y, width, height);
+        mtl::SetScissor(true, x, y, width, height);
     }
 }
 

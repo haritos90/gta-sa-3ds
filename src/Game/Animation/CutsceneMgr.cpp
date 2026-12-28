@@ -192,7 +192,7 @@ bool CCutsceneMgr::IsCutsceneSkipButtonBeingPressed()
     bool crossJustDown = pad->ButtonCrossJustDown();
     bool otherSkipInput =
         pad->GetLeftMouseButtonJustDown() || pad->GetReturnJustDown() || pad->GetKeyJustDown(' ');
-    return Port3dsCutsceneSkipAllowed(Port3dsCutsceneSkipState(), FrontEndMenuManager.m_field5c != 0, TIMER_PAUSED,
+    return Port3dsCutsceneSkipAllowed(Port3dsCutsceneSkipState(), FrontEndMenuManager.m_bMenuActive != 0, TIMER_PAUSED,
                                       crossDown, crossJustDown, otherSkipInput, isForegroundWindow());
 }
 #endif

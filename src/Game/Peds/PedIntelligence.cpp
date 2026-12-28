@@ -1345,11 +1345,6 @@ void CVehiclePotentialCollisionScanner::ScanForVehiclePotentialCollisionEvents(c
     }
 }
 
-// nullsub_404 (ret 4): Android's only empty one-argument function before SetTimer
-void CBuildingPotentialCollisionScanner::ScanForBuildingPotentialCollisionEvents(const CPed &ped)
-{
-}
-
 // PC uses the object itself where Android's has a CEntity alias of it, tests bHasBeenShattered first, and writes the
 // height overlap as a negated ||
 void CObjectPotentialCollisionScanner::ScanForObjectPotentialCollisionEvents(const CPed &ped)

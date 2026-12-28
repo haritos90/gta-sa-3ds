@@ -84,8 +84,6 @@ public:
     int CountTasks(SArray<CTask *> &) const;
     int CountEvents() const;
 private:
-    void RecordActiveEvent(const CEvent &event);
-    void RecordPassiveEvent(const CEvent &event);
     void ComputeEventResponseTask(CEvent *pEvent, CTask *pAbortedTaskEventResponse);
     void ComputeDraggedOutCarResponse(CEvent *pEvent, CTask *pTaskActive, CTask *pTaskActiveSimplest);
     void ComputeVehicleCollisionResponse(CEvent *pEvent, CTask *pTaskActive, CTask *pTaskActiveSimplest);

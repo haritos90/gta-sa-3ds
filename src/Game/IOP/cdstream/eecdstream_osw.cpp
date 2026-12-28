@@ -21,7 +21,8 @@ typedef struct
     int error;
     HANDLE semaphore;
     HANDLE hImgFile;
-    OVERLAPPED field_1c;  // PC's own: the overlapped read's position and state
+    // real name unknown: PC's own, named from its use in CdStreamRead and CdStreamThread (was field_1c)
+    OVERLAPPED overlapped;  // the overlapped read's position and state
 } CdStreamReadInfo;
 
 // A ring buffer of channel ids waiting for the stream thread; one slot more than the channels, so first == last
@@ -155,7 +156,7 @@ int CdStreamSync(int cid)
     {
         DWORD BytesRead;
 
-        return GetOverlappedResult(pReadInfo->hImgFile, &gpReadInfo[cid].field_1c, &BytesRead, TRUE) == TRUE
+        return GetOverlappedResult(pReadInfo->hImgFile, &gpReadInfo[cid].overlapped, &BytesRead, TRUE) == TRUE
                    ? 0
                    : CDSTREAM_STATUS_READ_ERROR;
     }
@@ -325,15 +326,15 @@ DWORD WINAPI CdStreamThread(LPVOID data)
 
             if (overlappedIO)
             {
-                pReadInfo->field_1c.Offset = (DWORD)offset;
-                pReadInfo->field_1c.OffsetHigh = (DWORD)(offset >> 32);
+                pReadInfo->overlapped.Offset = (DWORD)offset;
+                pReadInfo->overlapped.OffsetHigh = (DWORD)(offset >> 32);
                 // Fix (#5711): a short read (the file ends inside the entry: a truncated image) is an error, as a
                 // failed one is (FullRead). PC took it as read, and the conversion was given the buffer's stale data.
                 // A read that ended at once has its count from GetOverlappedResult too
                 if (ReadFile(pReadInfo->hImgFile, pReadInfo->pBuffer, bytes, NULL,
-                             (LPOVERLAPPED)&pReadInfo->field_1c) == TRUE ||
+                             (LPOVERLAPPED)&pReadInfo->overlapped) == TRUE ||
                     GetLastError() == ERROR_IO_PENDING)
-                    pReadInfo->error = GetOverlappedResult(pReadInfo->hImgFile, (LPOVERLAPPED)&pReadInfo->field_1c,
+                    pReadInfo->error = GetOverlappedResult(pReadInfo->hImgFile, (LPOVERLAPPED)&pReadInfo->overlapped,
                                                            &BytesTransferred, TRUE) == TRUE &&
                                                FullRead(pReadInfo->pBuffer, BytesTransferred, bytes)
                                            ? 0
@@ -562,9 +563,9 @@ int CdStreamRead(int cid, void *pBuffer, unsigned int posn, unsigned int size)
     if (overlappedIO)
     {
         // Fix (#5713): the offset in 64 bits (CdStreamThread's note)
-        gpReadInfo[cid].field_1c.Offset = (DWORD)((ULONGLONG)posn * CDSTREAM_SECTOR_SIZE);
-        gpReadInfo[cid].field_1c.OffsetHigh = (DWORD)(((ULONGLONG)posn * CDSTREAM_SECTOR_SIZE) >> 32);
-        if (ReadFile(hFile, pBuffer, size * CDSTREAM_SECTOR_SIZE, NULL, &gpReadInfo[cid].field_1c) ||
+        gpReadInfo[cid].overlapped.Offset = (DWORD)((ULONGLONG)posn * CDSTREAM_SECTOR_SIZE);
+        gpReadInfo[cid].overlapped.OffsetHigh = (DWORD)(((ULONGLONG)posn * CDSTREAM_SECTOR_SIZE) >> 32);
+        if (ReadFile(hFile, pBuffer, size * CDSTREAM_SECTOR_SIZE, NULL, &gpReadInfo[cid].overlapped) ||
             GetLastError() == ERROR_IO_PENDING)
             return 1;
         return 0;

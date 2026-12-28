@@ -39,6 +39,8 @@ public:
     static RpAtomic **GetPlantModelsTab(uint32 index);
     static void SetGlobalCameraPos(const CVector &camPos);
     static void SetCloseFarAlphaDist(float closeDist, float farDist);
+    static void SetFarFadeDist(float fadeDist);  // new (#5777): CPlantMgr::GetRangeScale
+    static void SetThinDist(float thinDist);  // new (#5777): DrawTriPlants
     static void SetGlobalWindBending(float bending);
     static void SetCurrentScanCode(uint16 currScanCode);
 #ifdef PLATFORM_3DS
@@ -70,6 +72,10 @@ enum
 #define GRASS_CLOSE_ALPHA_DIST 3.0f  // real name unknown
 #define GRASS_FAR_ALPHA_DIST 60.0f  // real name unknown
 #define GRASS_FAR_FADE_DIST 20.0f  // real name unknown
+// #5777: how fast the plants thin out past PC's far distance with the grass drawn further (DrawTriPlants): as the
+// square, a plant's share of the screen, the number of plants a pixel shows stays about PC's at its far distance. A
+// countryside drive at 4.0 (Vulkan, 2560x1440): main 159 fps; the full count out there 122; linear 130; squared 153
+#define GRASS_THIN_POWER 2.0f
 
 class CPPTriPlantBuffer
 {

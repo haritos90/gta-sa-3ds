@@ -143,6 +143,30 @@ _rwD3D9Im2DRenderClose(void)
     }
 }
 
+/* Render Scale (#5816, d3d9device.c): not PC's. While the camera draws into a target of another size than its raster
+   (the scene back buffer of the scale times the screen's size, or a camera texture made at that scale to copy it), the
+   game's 2D vertices, in its raster's pixels, are taken to the target's: each edge (a pixel centre's coordinate plus
+   half a pixel, D3D9's) at the scale */
+extern RwReal _rwD3D9TargetScaleX;
+extern RwReal _rwD3D9TargetScaleY;
+
+static void
+D3D9Im2DScaleVertices(RwIm2DVertex *vertices, RwInt32 numVertices)
+{
+    RwInt32 i;
+
+    if (_rwD3D9TargetScaleX == 1.0f && _rwD3D9TargetScaleY == 1.0f)
+    {
+        return;
+    }
+
+    for (i = 0; i < numVertices; i++)
+    {
+        vertices[i].x = (vertices[i].x + 0.5f) * _rwD3D9TargetScaleX - 0.5f;
+        vertices[i].y = (vertices[i].y + 0.5f) * _rwD3D9TargetScaleY - 0.5f;
+    }
+}
+
 static void rxD3D9Im2DRenderFlush(void);
 
 RwBool
@@ -198,6 +222,7 @@ _rwD3D9Im2DRenderLine(RwIm2DVertex *verts, RwInt32 numVerts, RwInt32 vert1, RwIn
         bufferMem[1].u = verts[vert2].u;
         bufferMem[1].v = verts[vert2].v;
 
+        D3D9Im2DScaleVertices(bufferMem, 2); /* Render Scale (#5816) */
         IDirect3DVertexBuffer9_Unlock(CurrentVertexBuffer);
 
         rxD3D9Im2DRenderFlush();
@@ -305,6 +330,7 @@ _rwD3D9Im2DRenderTriangle(RwIm2DVertex *verts, RwInt32 numVerts, RwInt32 vert1, 
         bufferMem[2].u = verts[vert3].u;
         bufferMem[2].v = verts[vert3].v;
 
+        D3D9Im2DScaleVertices(bufferMem, 3); /* Render Scale (#5816) */
         IDirect3DVertexBuffer9_Unlock(CurrentVertexBuffer);
 
         rxD3D9Im2DRenderFlush();
@@ -410,6 +436,7 @@ _rwD3D9Im2DRenderPrimitive(RwPrimitiveType primType, RwIm2DVertex *verts, RwInt3
             }
         }
 
+        D3D9Im2DScaleVertices(bufferMem, numVerts); /* Render Scale (#5816) */
         IDirect3DVertexBuffer9_Unlock(CurrentVertexBuffer);
 
         rxD3D9Im2DRenderFlush();
@@ -520,6 +547,7 @@ _rwD3D9Im2DRenderIndexedPrimitive(RwPrimitiveType primType, RwIm2DVertex *verts,
                 }
             }
 
+            D3D9Im2DScaleVertices(bufferMem, numIndices); /* Render Scale (#5816) */
             IDirect3DVertexBuffer9_Unlock(CurrentVertexBuffer);
 
             rxD3D9Im2DRenderFlush();
@@ -582,6 +610,7 @@ _rwD3D9Im2DRenderIndexedPrimitive(RwPrimitiveType primType, RwIm2DVertex *verts,
                 }
             }
 
+            D3D9Im2DScaleVertices(bufferMem, numVerts); /* Render Scale (#5816) */
             IDirect3DVertexBuffer9_Unlock(CurrentVertexBuffer);
 
             if (IndexBuffer2D != NULL && numIndices <= IM2DMAXINDICES)

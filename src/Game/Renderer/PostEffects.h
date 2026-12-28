@@ -118,7 +118,6 @@ public:
     static void FilterFX_SetConstantParametersForTimeCycle();
     static void Grain(int32 strengthMask, bool update);
     static void UnderWaterRipple(RwRGBA col, float xoffset, float yoffset, int32 strength, float speed, float freq);
-    static void UnderWaterRippleFadeToFX();
     static void Update();
     static void ImmediateModeFilterStuffInitialize();
     static void DrawQuad(RwReal xPos, RwReal yPos, RwReal xSize, RwReal ySize, RwUInt8 r, RwUInt8 g, RwUInt8 b,
@@ -265,4 +264,16 @@ public:
     static void SetDMAPkt(RwUInt128 *);
 private:
     static RwUInt128 *m_pDmaPkt;
+
+    // PS2 Visuals (#5791, GetPS2Visuals): the PlayStation 2's post effects, which PC's above hand over to while it's on
+    // (PostEffects.cpp, after UnderWaterRipple)
+    static void PS2CopyFrame(RwRaster *pRaster);
+    static void PS2ScaleFrame(float red, float green, float blue);
+    static void PS2ColourFilter(RwRGBA col1, RwRGBA col2);
+    static void PS2NightVision(RwRGBA colour);
+    static void PS2InfraredVision(RwRGBA colour, RwRGBA colourMain);
+    static void PS2Grain(int32 strengthMask, bool update);
+    static void PS2SpeedFX(float speed);
+    static void PS2Radiosity(Int32 intensityLimit, Int32 filterPasses, Int32 renderPasses, Int32 intensity);
+    static void PS2CCTV();
 };

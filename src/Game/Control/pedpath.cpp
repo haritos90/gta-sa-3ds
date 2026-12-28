@@ -13,15 +13,6 @@
 // The numbers left bare in this file (#4452) are Android's literals too: the grid's neighbours a row away (- 1 and + 1).
 // Named since: the diagonal neighbours, a row and a column away, as PEDPATH_GRID_SIZE - 1 and + 1 (pedpath.h)
 
-// PC-only stub with no name or use in any source (was FAKEMATCH #2902; closed as unimprovable, maintainer 2026-11-19).
-// It's written as a free function with an invented name: nothing in the exe refers to it, so its class, name and
-// parameters are unknown. Its address (452f90) is between pathfind.cpp's run and this file's; it's this file's first
-// definition because cl emits it in place here, where in pathfind.cpp the original would have had to hold it behind
-// LoadPathFindData(int), the end of that unit's deepest chain (#3750).
-void EmptyPedPathFunction() // real name unknown: an empty function nothing calls (was sub_452F90)
-{
-}
-
 // Android has these three as inlines after CalcPedRoute. PC has an out-of-line copy of each at the front of the file
 // (452fa0, 452fc0, 453000), RemoveNodeFromList and AddNodeToList with no callers, and CalcPedRoute calls
 // PossiblyAddThisNode, so they're plain functions here, in PC's order.

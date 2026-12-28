@@ -334,7 +334,7 @@ void CAERadioTrackManager::Service(int TrackPlayTime)
         // PC: the user track skip button stops the MP3 player and starts it again on its next track
         if (m_ActiveSettings.StationID == RS_MP3 &&
             (m_ActiveSettings.TrackTypes[0] == RADIO_TRACK_TYPE_USER ||
-             userTracksStuff.GetPlayMode() == AE_PLAY_MODE_RADIO) &&
+             AEUserRadioTrackManager.GetPlayMode() == AE_PLAY_MODE_RADIO) &&
             CPad::GetPad(0)->UserTrackSkipButtonJustPressed())
         {
             StopRadio(NULL, true);
@@ -782,7 +782,7 @@ void CAERadioTrackManager::StopRadio(tVehicleAudioSettings *pSettings, Bool8 bFo
 void CAERadioTrackManager::RetuneRadio(Int8 Station)
 {
     // PC only retunes to the MP3 player when it has user tracks
-    if (Station == RS_MP3 && !userTracksStuff.HasTracks())
+    if (Station == RS_MP3 && !AEUserRadioTrackManager.HasTracks())
         Station = RS_OFF;
 
     if (TIMER_PAUSED)
@@ -959,9 +959,6 @@ Int8 CAERadioTrackManager::PortGetTunedRadioStationID()
 }
 #endif
 
-void CAERadioTrackManager::PlayRadioAnnouncement(UInt32 AnnouncementID)
-{
-}
 
 void CAERadioTrackManager::StartTrackPlayback()
 {
@@ -1428,7 +1425,7 @@ void CAERadioTrackManager::CheckForStationRetune()
             NewStationID -= RS_OFF;
 
         // PC turns the radio off on the MP3 player when there are no user tracks, where Android skips it
-        if (NewStationID == RS_OFF || (NewStationID == RS_MP3 && !userTracksStuff.HasTracks()))
+        if (NewStationID == RS_OFF || (NewStationID == RS_MP3 && !AEUserRadioTrackManager.HasTracks()))
         {
             StopRadio(NULL, false);
             AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_RADIO_CLICK_OFF, 0.0f, 1.0f);
@@ -1741,7 +1738,7 @@ Bool8 CAERadioTrackManager::QueueUpTracksForStation(Int8 Station, Int8 *pTrackIn
         // PC's MP3 player plays the user's tracks
         if (Station == RS_MP3)
         {
-            pSettings->TrackIDs[*pTrackIndex] = userTracksStuff.GetNextTrackID();
+            pSettings->TrackIDs[*pTrackIndex] = AEUserRadioTrackManager.GetNextTrackID();
             pSettings->TrackTypes[*pTrackIndex] = RADIO_TRACK_TYPE_USER;
             pSettings->MusicTrackIndices[*pTrackIndex] = pSettings->TrackIDs[*pTrackIndex];
             (*pTrackIndex)++;
@@ -1821,19 +1818,19 @@ void CAERadioTrackManager::CheckForTrackConcatenation()
     if (m_ActiveSettings.StationID == RS_MP3)
     {
         OldRadioMode = m_lastRadioMode;
-        if (OldRadioMode != userTracksStuff.GetPlayMode())
+        if (OldRadioMode != AEUserRadioTrackManager.GetPlayMode())
         {
-            if ((OldRadioMode == AE_PLAY_MODE_SEQUENTIAL || userTracksStuff.GetPlayMode() == AE_PLAY_MODE_SEQUENTIAL) &&
+            if ((OldRadioMode == AE_PLAY_MODE_SEQUENTIAL || AEUserRadioTrackManager.GetPlayMode() == AE_PLAY_MODE_SEQUENTIAL) &&
                 m_ActiveSettings.PlayTime != -4)
             {
-                userTracksStuff.SetLastTrackID(m_ActiveSettings.TrackIDs[0]);
+                AEUserRadioTrackManager.SetLastTrackID(m_ActiveSettings.TrackIDs[0]);
                 QueueUpTracksForStation(RS_MP3, &TrackIndex, RADIO_TRACK_TYPE_MUSIC, &m_ActiveSettings);
                 AEAudioHardware.PlayTrack(m_ActiveSettings.TrackIDs[0], m_ActiveSettings.TrackIDs[1], 0,
                                           m_ActiveSettings.TrackFlags,
                                           m_ActiveSettings.TrackTypes[0] == RADIO_TRACK_TYPE_USER,
                                           m_ActiveSettings.TrackTypes[1] == RADIO_TRACK_TYPE_USER);
             }
-            m_lastRadioMode = userTracksStuff.GetPlayMode();
+            m_lastRadioMode = AEUserRadioTrackManager.GetPlayMode();
         }
     }
 

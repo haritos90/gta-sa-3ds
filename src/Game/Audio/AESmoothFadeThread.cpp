@@ -176,7 +176,7 @@ static inline int FirstSetFadeBit(uint64_t mask)
 
 CAESmoothFadeThread::CAESmoothFadeThread()
     : m_Thread(INVALID_HANDLE_VALUE),
-      unk_4(0),
+      m_ThreadID(0),
       m_bInitialised(false),
       m_bActive(false),
       m_numRequests(0),
@@ -683,7 +683,7 @@ bool CAESmoothFadeThread::Initialise()
     }
 #endif
 
-    m_Thread = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)SmoothFadeProc, this, CREATE_SUSPENDED, &unk_4);
+    m_Thread = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)SmoothFadeProc, this, CREATE_SUSPENDED, &m_ThreadID);
     if (!m_Thread || m_Thread == INVALID_HANDLE_VALUE)
     {
         m_Thread = INVALID_HANDLE_VALUE;

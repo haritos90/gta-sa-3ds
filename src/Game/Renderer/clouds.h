@@ -51,6 +51,13 @@ extern RwTexture *gpMoonMask;
 #define VOLUMETRIC_CLOUD_FADER_SPEED 4.0f  // real name unknown
 #define VOLUMETRIC_CLOUD_MIN_ALPHA 36  // real name unknown
 #define VOLUMETRIC_CLOUD_MAX_ALPHA 128  // real name unknown
+// #5821: the most the volumetric clouds' quads cover together, in screens (each quad's share of the screen added up):
+// past it, those largest on screen fade out (CClouds::VolumetricCloudsRender). PC had no such limit
+#define VOLUMETRIC_CLOUD_MOST_SCREENS 16.0f
+// #5821: of the quads faded out whole, those picked to keep their white cover at most this many screens, and a quad's
+// pick fades in or out over this much of the shares' ranks
+#define VOLUMETRIC_CLOUD_THIN_SCREENS 8.0f
+#define VOLUMETRIC_CLOUD_THIN_BLEND 0.05f
 
 // the moving fog: its wind (x and y), how far round the camera a patch is made (MOVING_FOG_SPREAD across,
 // MOVING_FOG_SPREAD_Z up and down), and how many time steps it takes to fade in or out. Real names unknown: Android

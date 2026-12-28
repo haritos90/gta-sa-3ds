@@ -61,13 +61,14 @@ struct RpWorldAtomicExt
 };
 
 /* PC's has a second member Android's hasn't (RpClumpRegisterPlugin's size is 8): the frame count of the last
- * RwCameraForAllClumpsInFrustum that called the clump back (name unknown) */
+ * RwCameraForAllClumpsInFrustum that called the clump back; real name unknown: named from its use in
+ * RwCameraForAllClumpsInFrustum, after RpAtomic's renderFrame (was unk4) */
 typedef struct RpWorldClumpExt RpWorldClumpExt;
 
 struct RpWorldClumpExt
 {
     RpWorld *world;
-    RwInt32 unk4;
+    RwInt32 renderFrame;
 };
 
 typedef struct RpWorldLightExt RpWorldLightExt;
@@ -79,14 +80,15 @@ struct RpWorldLightExt
 };
 
 /* PC's has a third member Android's hasn't (RwEngineRegisterPlugin's size is 12): the frame count that
- * RwCameraForAllClumpsInFrustum and RwCameraForAllAtomicsInFrustum step (name unknown) */
+ * RwCameraForAllClumpsInFrustum and RwCameraForAllAtomicsInFrustum step; real name unknown: named from its use
+ * there (was unk8) */
 typedef struct rpWorldObjGlobals rpWorldObjGlobals;
 
 struct rpWorldObjGlobals
 {
     RwFreeList *tieFreeList;
     RwFreeList *lightTieFreeList;
-    RwInt32 unk8;
+    RwInt32 frustumRenderFrame;
 };
 
 static RwModuleInfo worldObjModule;
@@ -246,7 +248,7 @@ static void *WorldObjectOpen(void *instance, RwInt32 offset, RwInt32 size)
     }
 
     RWSRCGLOBAL(renderFrame) = 1;
-    RWWORLDOBJGLOBAL(unk8) = 0;
+    RWWORLDOBJGLOBAL(frustumRenderFrame) = 0;
 
     worldObjModule.numInstances++;
 
@@ -581,7 +583,7 @@ static void *WorldInitClumpExt(void *object, RwInt32 offset, RwInt32 size)
     RpWorldClumpExt *clumpExt = WORLDCLUMPEXTFROMCLUMP(object);
 
     clumpExt->world = NULL;
-    clumpExt->unk4 = RWWORLDOBJGLOBAL(unk8);
+    clumpExt->renderFrame = RWWORLDOBJGLOBAL(frustumRenderFrame);
 
     return object;
 }
@@ -1191,7 +1193,7 @@ RpWorld *RpWorldAddClump(RpWorld *world, RpClump *clump)
         RwFrameUpdateObjects(clumpFrame);
     }
 
-    clumpExt->unk4 = RWWORLDOBJGLOBAL(unk8);
+    clumpExt->renderFrame = RWWORLDOBJGLOBAL(frustumRenderFrame);
 
     return world;
 }
@@ -1302,8 +1304,8 @@ RwCamera *RwCameraForAllClumpsInFrustum(RwCamera *camera, void *data)
     RwInt32 i;
     RwInt32 renderFrame;
 
-    RWWORLDOBJGLOBAL(unk8)++;
-    renderFrame = RWWORLDOBJGLOBAL(unk8);
+    RWWORLDOBJGLOBAL(frustumRenderFrame)++;
+    renderFrame = RWWORLDOBJGLOBAL(frustumRenderFrame);
 
     cameraExt = WORLDCAMERAEXTFROMCAMERA(camera);
     frustumSectors = cameraExt->frustumSectors;
@@ -1332,13 +1334,13 @@ RwCamera *RwCameraForAllClumpsInFrustum(RwCamera *camera, void *data)
             {
                 RpWorldClumpExt *clumpExt = WORLDCLUMPEXTFROMCLUMP(clump);
 
-                if (clumpExt->unk4 != renderFrame)
+                if (clumpExt->renderFrame != renderFrame)
                 {
                     const RwSphere *sphere = RpAtomicGetWorldBoundingSphere(tie->apAtom);
 
                     if (RwCameraFrustumTestSphere(camera, sphere) != rwSPHEREOUTSIDE)
                     {
-                        clumpExt->unk4 = renderFrame;
+                        clumpExt->renderFrame = renderFrame;
                         if (!clump->callback(clump, data))
                         {
                             rwLinkListRemoveLLLink(&dummyTie.lAtomicInWorldSector);
@@ -1366,8 +1368,8 @@ RwCamera *RwCameraForAllAtomicsInFrustum(RwCamera *camera, RpAtomicCallBack call
     RwInt32 i;
     RwInt32 renderFrame;
 
-    RWWORLDOBJGLOBAL(unk8)++;
-    renderFrame = RWWORLDOBJGLOBAL(unk8);
+    RWWORLDOBJGLOBAL(frustumRenderFrame)++;
+    renderFrame = RWWORLDOBJGLOBAL(frustumRenderFrame);
 
     cameraExt = WORLDCAMERAEXTFROMCAMERA(camera);
     frustumSectors = cameraExt->frustumSectors;

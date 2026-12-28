@@ -2268,14 +2268,6 @@ void CAutomobile::ProcessFlyingCarStuff()
     }
 }
 
-void CAutomobile::HideAllComps()
-{
-}
-
-void CAutomobile::ShowAllComps()
-{
-}
-
 void CAutomobile::SetBumperDamage(ePanels PanelID, bool bDontSpawnStuff)
 {
     uint8 Status = Damage.GetPanelStatus(PanelID);
@@ -6231,7 +6223,7 @@ void CAutomobile::Render()
 {
     CVehicleModelInfo *pModelInfo;  // unused: the DWARF has it with no location
 
-    DontUseSmallerRemovalRange = CTimer::GetTimeInMilliseconds() + 3000;  // seen in the last 3 s
+    CCarCtrl::KeepSeenEntity(DontUseSmallerRemovalRange, VEHICLE_SEEN_KEEP_TIME);  // PC: now + 3000 ("seen in the last 3 s")
 
     UInt32 alphaTestRef = 1;
     RwRenderStateGet(rwRENDERSTATEALPHATESTFUNCTIONREF, &alphaTestRef);

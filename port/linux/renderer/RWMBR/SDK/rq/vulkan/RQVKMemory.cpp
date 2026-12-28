@@ -13,6 +13,7 @@
 #include <algorithm>
 
 #include "RQVK.h"
+#include "../../../../../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 namespace vk {
 
@@ -116,8 +117,8 @@ Block *NewBlock(uint32_t type, VkDeviceSize size, bool dedicated)
         }
     }
     if (statsEnabled)
-        fprintf(stderr, "vkstats: block of %lu KiB in memory type %u%s\n", (unsigned long)(size >> 10), type,
-                dedicated ? " (its own)" : "");
+        PortLogInfo("vkstats: block of %lu KiB in memory type %u%s\n", (unsigned long)(size >> 10), type,
+                    dedicated ? " (its own)" : "");
     return block;
 }
 
@@ -196,6 +197,17 @@ void MemoryInit()
 
 uint32_t MemoryType(uint32_t typeBits, VkMemoryPropertyFlags wanted) { return FindType(typeBits, wanted, wanted); }
 
+// Render Scale's budget (#5816): the largest device-local heap's size
+VkDeviceSize DeviceLocalHeapSize()
+{
+    VkDeviceSize largest = 0;
+    for (uint32_t i = 0; i < memoryProperties.memoryHeapCount; i++)
+        if ((memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) &&
+            memoryProperties.memoryHeaps[i].size > largest)
+            largest = memoryProperties.memoryHeaps[i].size;
+    return largest;
+}
+
 bool HasMemory(VkMemoryPropertyFlags flags) { return FindType(~0u, flags, flags) != ~0u; }
 
 bool AllocateMemory(const VkMemoryRequirements &requirements, MemoryUse use, bool linear, VKAllocation &allocation)
@@ -223,7 +235,7 @@ bool AllocateMemory(const VkMemoryRequirements &requirements, MemoryUse use, boo
     }
     if (type == ~0u)
     {
-        fprintf(stderr, "renderer: Vulkan: no memory type for 0x%x (use %d)\n", requirements.memoryTypeBits, (int)use);
+        PortLogInfo("renderer: Vulkan: no memory type for 0x%x (use %d)\n", requirements.memoryTypeBits, (int)use);
         return false;
     }
     Pool &pool = PoolFor(type, linear);
@@ -261,8 +273,8 @@ bool AllocateMemory(const VkMemoryRequirements &requirements, MemoryUse use, boo
     }
     if (!block)
     {
-        fprintf(stderr, "renderer: Vulkan: out of memory for %lu KiB in memory type %u\n",
-                (unsigned long)(requirements.size >> 10), type);
+        PortLogWarn("renderer: Vulkan: out of memory for %lu KiB in memory type %u\n",
+                    (unsigned long)(requirements.size >> 10), type);
         return false;
     }
     allocation.memory = block->memory;

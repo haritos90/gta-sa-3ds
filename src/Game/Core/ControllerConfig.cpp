@@ -31,10 +31,8 @@
 // AllValidWinJoys (win.h) and gtaTranslateShiftKey
 #include "../win/osw.h"
 #include "../Renderer/PadGlyphs.h"
+#include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
-// nothing in the original refers to b70178-b7017b, ahead of the header constants: a placeholder for what's there
-// real name unknown: nothing refers to it: a placeholder for what the original has there (was unk_b70178)
-int32 nUnusedB70178;
 CControllerConfigManager ControlsManager;
 
 #ifdef PLATFORM_3DS
@@ -196,7 +194,7 @@ void CControllerConfigManager::ReinitControls()
     {
         DIDEVCAPS devCaps;
         devCaps.dwSize = sizeof(DIDEVCAPS);
-        ((IDirectInputDevice8 *)PSGLOBAL(m_field20))->GetCapabilities(&devCaps);
+        ((IDirectInputDevice8 *)PSGLOBAL(pJoy1Device))->GetCapabilities(&devCaps);
         ControlsManager.InitDefaultControlConfigJoyPad(devCaps.dwButtons);
     }
 }
@@ -1212,11 +1210,6 @@ void CControllerConfigManager::AffectControllerStateOn_ButtonDown_VehicleAndThir
         ControllerToUpdate.ButtonTriangle = PAD_BUTTON_DOWN;
 }
 
-void CControllerConfigManager::AffectControllerStateOn_ButtonDown_DebugStuff(RwInt32 ButtonPress,
-                                                                             eControllerType ControllerType)
-{
-}
-
 void CControllerConfigManager::UpdateJoyInConfigMenus_ButtonUp(RwInt32 ButtonPress, int PadNumber)
 {
     if (ButtonPress != NO_JOYBUTTONS)
@@ -1349,7 +1342,7 @@ void CControllerConfigManager::AffectControllerStateOn_ButtonUp(RwInt32 ButtonPr
 
         if (pPad0)
         {
-            if (!FrontEndMenuManager.IsField5cSet())
+            if (!FrontEndMenuManager.IsMenuActive())
                 AffectControllerStateOn_ButtonUp_All_Player_States(ButtonPress, ControllerType, *ControllerToUpdate);
         }
     }
@@ -1363,11 +1356,6 @@ void CControllerConfigManager::AffectControllerStateOn_ButtonUp_All_Player_State
         ControllerToUpdate.m_bChatIndicated = 0;
     if (GetControllerKeyAssociatedWithAction(VEHICLE_MOUSELOOK, ControllerType) == ButtonPress)
         ControllerToUpdate.m_bVehicleMouseLook = 0;
-}
-
-void CControllerConfigManager::AffectControllerStateOn_ButtonUp_DebugStuff(RwInt32 ButtonPress,
-                                                                           eControllerType ControllerType)
-{
 }
 
 #ifdef PLATFORM_3DS
@@ -1390,6 +1378,7 @@ static bool HasAnyNonZeroByte(const void *pData, size_t size)
 }
 #endif
 
+
 void CControllerConfigManager::AffectPadFromKeyBoard()
 {
 #ifdef PLATFORM_3DS
@@ -1411,7 +1400,7 @@ void CControllerConfigManager::AffectPadFromKeyBoard()
 
     if (!CPad::GetMapPadOneToPadTwo())
     {
-        if (!FrontEndMenuManager.IsField5cSet())
+        if (!FrontEndMenuManager.IsMenuActive())
             ProcessKeyDown = true;
     }
 
@@ -1449,7 +1438,7 @@ void CControllerConfigManager::AffectPadFromMouse()
 
     if (!CPad::GetMapPadOneToPadTwo())
     {
-        if (!FrontEndMenuManager.IsField5cSet())
+        if (!FrontEndMenuManager.IsMenuActive())
             ProcessMouseDown = true;
     }
 
@@ -2804,8 +2793,8 @@ int ReadBindingsFromUserSettings(CControllerConfig (*Config)[MAX_WAYS_OF_CONTROL
         unsigned Initiator[MAX_WAYS_OF_CONTROL], Order[MAX_WAYS_OF_CONTROL];
         if (!ParseBindings(Text.c_str(), Initiator, Order, &Error))
         {
-            fprintf(stderr, "sa.ini: [Bindings] %s=%s: %s; its default controls are used\n",
-                    UserSettingsActionNames[Action], Text.c_str(), Error.c_str());
+            PortLogInfo("sa.ini: [Bindings] %s=%s: %s; its default controls are used\n",
+                        UserSettingsActionNames[Action], Text.c_str(), Error.c_str());
             continue;
         }
         for (int Way = KEYBOARD; Way < MAX_WAYS_OF_CONTROL; Way++)

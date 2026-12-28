@@ -105,7 +105,7 @@ bool PortHudFrontendActive()
     // Progress screen fills the full 400x240 widescreen display.
     if (PortProgressScreenActive())
         return false;
-    return FrontEndMenuManager.m_field5c != false || CLoadingScreen::IsActive();
+    return FrontEndMenuManager.m_bMenuActive != false || CLoadingScreen::IsActive();
 }
 
 extern "C" {
@@ -359,7 +359,7 @@ void StartupControlUpdate()
 
 Port3dsRhythmChallenge RunningRhythmChallenge()
 {
-    if (FrontEndMenuManager.m_field5c || gGameState != GS_PLAYING_GAME)
+    if (FrontEndMenuManager.m_bMenuActive || gGameState != GS_PLAYING_GAME)
         return PORT3DS_CHALLENGE_NONE;
     CPlayerPed *ped = FindPlayerPed();
     if (!ped)
@@ -608,7 +608,7 @@ const char *PortControlName(e_ControllerAction action, Int32 joyButton)
 
 CGamma::CGamma() {}
 CGamma::~CGamma() {}
-void CGamma::init() { m_field0 = 0; }
+void CGamma::init() { m_bCanSetGamma = 0; }
 void CGamma::setGamma(float fGamma, bool bApply) { PortGammaSet(fGamma, bApply); }
 
 CJoySticks::CJoySticks()
@@ -666,7 +666,7 @@ bool ReadRegistryNumber(const char *name, int32 *value)
 
 bool UserSettingsHeld()
 {
-    return FrontEndMenuManager.m_field5c != 0;
+    return FrontEndMenuManager.m_bMenuActive != 0;
 }
 
 void PortSettingsSuspend()
@@ -734,7 +734,7 @@ RwBool psNativeTextureSupport()
 RwBool psInitialize()
 {
     memset(&PsGlobal, 0, sizeof(PsGlobal));
-    PsGlobal.m_field0 = &nullWindow;
+    PsGlobal.hWnd = &nullWindow;
     RsGlobal.ps = &PsGlobal;
     CFileMgr::Initialise();
     C_PcSave::SetSaveDirectory(InitUserDirectories());
@@ -921,7 +921,7 @@ RwBool psCameraBeginUpdate(RwCamera *camera)
 
 void psCameraShowRaster(RwCamera *camera)
 {
-    RwCameraShowRaster(camera, PsGlobal.m_field0, rwRASTERFLIPWAITVSYNC);
+    RwCameraShowRaster(camera, PsGlobal.hWnd, rwRASTERFLIPWAITVSYNC);
 }
 
 bool IsForeground()
@@ -952,7 +952,7 @@ void MessageLoop()
     bool inGameplay = false;
     if (gGameState == GS_PLAYING_GAME) {
         uiReady = true;
-        inMenu = FrontEndMenuManager.m_field5c != 0;
+        inMenu = FrontEndMenuManager.m_bMenuActive != 0;
         const bool darkHold = TheCamera.GetScreenFadeStatus() == DARK_SCREEN &&
                               TheCamera.GetFadingDirection() != FADING_IN;
         inGameplay = FindPlayerPed() != NULL && !inMenu && !darkHold && !CCutsceneMgr::IsCutsceneProcessing() &&
@@ -1051,7 +1051,7 @@ int CapturePad(unsigned int padID)
     PortTestHarnessApplyInput(&input, &skipPress);
     PortBottomUiMergeTouchSticks(&input.circleX, &input.circleY, &input.cStickX, &input.cStickY);
     // Menus and input scripts always use the default layout, so neither depends on stored bindings.
-    const bool defaultLayout = FrontEndMenuManager.m_field5c || PortTestHarnessDefaultLayout();
+    const bool defaultLayout = FrontEndMenuManager.m_bMenuActive || PortTestHarnessDefaultLayout();
     const Port3dsControlMap &controlMap = defaultLayout ? Port3dsDefaultControlMap() : PortControlMap();
     // Apply stick sensitivity to camera rates while keeping camera axes full-range.
     Port3dsSetCameraSensitivity(AxisStickSensitivity(controlMap, PORT3DS_AXIS_CAMERA_X),
@@ -1062,9 +1062,9 @@ int CapturePad(unsigned int padID)
     const int stickCurve = GetStickCurve();
     // Keep menu stick navigation linear at full sensitivity regardless of gameplay tuning.
     Port3dsStickConfig circleCfg;
-    circleCfg.sensitivityPct = FrontEndMenuManager.m_field5c ? PORT_3DS_CPAD_SENS_DEFAULT : GetCirclePadSensitivity();
+    circleCfg.sensitivityPct = FrontEndMenuManager.m_bMenuActive ? PORT_3DS_CPAD_SENS_DEFAULT : GetCirclePadSensitivity();
     circleCfg.deadzonePct = PORT_3DS_CPAD_DEADZONE_DEFAULT;
-    circleCfg.curveMode = FrontEndMenuManager.m_field5c ? PORT_3DS_STICK_CURVE_LINEAR : stickCurve;
+    circleCfg.curveMode = FrontEndMenuManager.m_bMenuActive ? PORT_3DS_STICK_CURVE_LINEAR : stickCurve;
     Port3dsMapInput(input, &mapped, NULL, NULL, stickCurve);
     PortControlCaptureFeed(input.buttons);
     Port3dsStickConfig cstickAxisCfg;
@@ -1075,7 +1075,7 @@ int CapturePad(unsigned int padID)
     Port3dsRouteSticks(input, controlMap, controlSet, circleCfg, cstickAxisCfg, &mapped);
     // The physical D-Pad plays the rhythm challenges, whatever functions its buttons have.
     const Port3dsRhythmChallenge challenge = RunningRhythmChallenge();
-    const unsigned dpad = Port3dsRemapButtons(controlMap, controlSet, input.buttons, FrontEndMenuManager.m_field5c,
+    const unsigned dpad = Port3dsRemapButtons(controlMap, controlSet, input.buttons, FrontEndMenuManager.m_bMenuActive,
                                               challenge != PORT3DS_CHALLENGE_NONE, &inputRemapState, &mapped);
     PortTestHarnessLogControls(controlSet, input.buttons, mapped);
     Port3dsApplyRhythmDpad(&mapped, challenge, dpad);
@@ -1234,7 +1234,7 @@ int main(int argc, char **argv)
     ControlsManager.InitDefaultControlConfigMouse(MousePointerStateHelper.GetMouseSetUp(),
                                                   FrontEndMenuManager.m_ControlMethod == 0);
     PortStartupMark("rsRWINITIALIZE");
-    if (!RsEventHandler(rsRWINITIALIZE, PsGlobal.m_field0)) {
+    if (!RsEventHandler(rsRWINITIALIZE, PsGlobal.hWnd)) {
         PortDiagFailure("startup initialize", "rsRWINITIALIZE", 0);
         RsEventHandler(rsTERMINATE, NULL);
         PortGpuReleaseShutdown();
@@ -1337,7 +1337,7 @@ int main(int argc, char **argv)
                 gGameState = GS_INIT_FRONTEND;
                 break;
             case GS_INIT_FRONTEND:
-                FrontEndMenuManager.m_field33 = true;
+                FrontEndMenuManager.m_bWantsToOpenMenu = true;
                 FrontEndMenuManager.m_MainMenu = true;
                 gGameState = GS_FRONTEND;
                 PortDiagEvent("state", "GS_FRONTEND");
@@ -1368,15 +1368,15 @@ int main(int argc, char **argv)
                         FrontEndMenuManager.SwitchToNewScreen(SCR_UPDATE);
                     }
                 }
-                if (PortTestHarnessShouldAutoStartNewGame() && FrontEndMenuManager.m_field5c) {
+                if (PortTestHarnessShouldAutoStartNewGame() && FrontEndMenuManager.m_bMenuActive) {
                     // Exit the menu immediately when the new-game test marker is set.
-                    FrontEndMenuManager.m_field5c = false;
+                    FrontEndMenuManager.m_bMenuActive = false;
                     // Release menu textures explicitly as SwitchMenuOnAndOff does on normal exit.
                     FrontEndMenuManager.UnloadTextures();
                     CTimer::EndUserPause();
-                    gamma.setGamma(FrontEndMenuManager.m_field3c / BRIGHTNESS_GAMMA_SCALE, true);
+                    gamma.setGamma(FrontEndMenuManager.m_PrefsBrightness / BRIGHTNESS_GAMMA_SCALE, true);
                 }
-                if (FrontEndMenuManager.m_field5c && !FrontEndMenuManager.WantsToLoad)
+                if (FrontEndMenuManager.m_bMenuActive && !FrontEndMenuManager.WantsToLoad)
                     break;
                 if (FrontEndMenuManager.WantsToLoad)
                     gGameState = GS_INIT_PLAYING_GAME;
@@ -1449,14 +1449,14 @@ int main(int argc, char **argv)
             CGame::InitialiseWhenRestarting();
             FrontEndMenuManager.WantsToLoad = false;
         } else if (firstRun) {
-            gGameState = FrontEndMenuManager.m_field5e == 1 ? GS_INIT_FRONTEND : GS_INIT_PLAYING_GAME;
+            gGameState = FrontEndMenuManager.m_bRestartToMenu == 1 ? GS_INIT_FRONTEND : GS_INIT_PLAYING_GAME;
         } else {
             CGame::ShutDownForRestart();
             CGame::InitialiseWhenRestarting();
         }
         PortSuspendEndLoad();
         firstRun = false;
-        FrontEndMenuManager.m_field5e = false;
+        FrontEndMenuManager.m_bRestartToMenu = false;
         FrontEndMenuManager.m_WantsToRestartGame = false;
     }
 

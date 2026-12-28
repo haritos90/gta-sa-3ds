@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 #if defined(__linux__)
 #include <dirent.h>
@@ -530,6 +531,8 @@ void Report(const char *why, const PortCrash *crash = NULL)
     std::string report = Private(std::string(text, length));
     free(text);
 
+    // the log's lines first, so the report comes after them on stderr (#5733); the watchdog's thread may wait
+    PortLogFlush();
     if (write(2, report.data(), report.size()) < 0) {
     }
     std::string path;
@@ -549,7 +552,7 @@ void Report(const char *why, const PortCrash *crash = NULL)
         if (crash && ok)
             ok = rename(written.c_str(), path.c_str()) == 0;
         if (!crash && ok)
-            fprintf(stderr, "hang watchdog: the report is in %s\n", path.c_str());
+            PortLogInfo("hang watchdog: the report is in %s\n", path.c_str());
     }
 }
 
@@ -627,8 +630,8 @@ void *WatchdogMain(void *)
             }
         } else if (stalled && beat != stallStart) {
             stalled = false;
-            fprintf(stderr, "hang watchdog: the main thread went on after %.1f s (a long stall, not a hang)\n",
-                    (beat - stallStart) / 1e9);
+            PortLogInfo("hang watchdog: the main thread went on after %.1f s (a long stall, not a hang)\n",
+                        (beat - stallStart) / 1e9);
         }
     }
     return NULL;

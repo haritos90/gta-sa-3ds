@@ -9,7 +9,7 @@
 class CAEMP3BankLoader : public CAEBankLoader
 {
 public:
-    CAEMP3BankLoader();  // 4dfb10: m_bInitialised and field_66a, as Android's CAEBankLoader's sets the first
+    CAEMP3BankLoader();  // 4dfb10: m_bInitialised and m_nStreamChannel, as Android's CAEBankLoader's sets the first
     // declared as Android's is (virtual there, and this build has no vtable), and like the constructor not defined here:
     // the original has one destructor, 4dfb20, in AEPCBankLoader.cpp's run, which CAEAudioHardware::Terminate calls.
     // Implicit, it was an inline copy of AEAudioHardwarePC.cpp's (#3751)

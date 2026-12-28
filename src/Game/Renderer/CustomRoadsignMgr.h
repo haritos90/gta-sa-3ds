@@ -54,5 +54,4 @@ private:
 
 public:
     static bool8 RenderTest(const CVector &campos);
-    static void DebugDrawInternalTexture();
 };

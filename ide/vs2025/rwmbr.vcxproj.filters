@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="thirdparty" />
+    <Filter Include="thirdparty\glad" />
     <Filter Include="port">
       <UniqueIdentifier>{C913BBB0-35FB-505E-B5A3-C84A4058AD20}</UniqueIdentifier>
     </Filter>
@@ -243,8 +245,8 @@
     <ClCompile Include="..\..\port\windows\renderer\window_win32.cpp">
       <Filter>port\windows\renderer</Filter>
     </ClCompile>
-    <ClCompile Include="..\..\port\windows\renderer\gl_win32.cpp">
-      <Filter>port\windows\renderer</Filter>
+    <ClCompile Include="..\..\thirdparty\glad\src\gl.c">
+      <Filter>thirdparty\glad</Filter>
     </ClCompile>
     <ClCompile Include="..\..\port\windows\renderer\vk_win32.cpp">
       <Filter>port\windows\renderer</Filter>
@@ -264,5 +266,6 @@
     <ClCompile Include="..\..\port\linux\renderer\RWMBR\SDK\gl2toes2\ImplShaderCache.cpp">
       <Filter>port\linux\renderer\RWMBR\SDK\gl2toes2</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\port\linux\platform\gl_loader.cpp"><Filter>port\linux</Filter></ClCompile>
   </ItemGroup>
 </Project>

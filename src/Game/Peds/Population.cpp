@@ -39,12 +39,14 @@
 #include "../Renderer/2DEffect.h"
 #include "../RwStuff/VisibilityPlugins.h"
 #include "../Renderer/Streaming.h"
+#include "../Core/Renderer.h"
 #include "../Renderer/glass.h"
 #include "../Renderer/weather.h"
 #include "../Renderer/zonecull.h"
 #include "../Task/TaskSecondary.h"
 #include "../Task/TaskTypes.h"
 #include "../Vehicles/Vehicle.h"
+#include "../Vehicles/Heli.h"  // #5807: PickVariedCar walks the vehicle pool, whose storage is sized by CHeli
 #include "CivilianPed.h"
 #include "EmergencyPed.h"
 #include "PedAttractor.h"
@@ -70,6 +72,9 @@
 #ifdef PLATFORM_3DS
 #include "settings_presets_3ds.h"
 #endif
+#include "../Core/UserSettings.h"
+#include "../Core/TimeCycle.h"
+#include <stdlib.h>
 
 // Android's strcasecmp calls, by the CRT's own name: General.h's strcasecmp is the old name, which only the
 // original's files before AnimManager.cpp, its first direct reference, call (#3752)
@@ -459,7 +464,14 @@ void CPopulation::ManagePed(CPed *pPed, const CVector &vecCentre)
                         // takes): written the other way round, jump threading merges this test with line 667's
                         // PC: now > DontUseSmallerRemovalRange (#4427, wrapA): a keep time from before the clock's
                         // wrap past 2^32 ms kept roadblock and set-piece peds on the far range for good
-                        if (CTimer::HasPassedOrUnset(pPed->DontUseSmallerRemovalRange) && !bPedIsOnScreen)
+                        // #5851: or only Keep Traffic When Turning's longer keep holds it, and the player has left it
+                        // behind
+                        if ((CTimer::HasPassedOrUnset(pPed->DontUseSmallerRemovalRange) ||
+                             CCarCtrl::IsKeepLeftBehind(pPed->DontUseSmallerRemovalRange,
+                                                        pPed->GetPedType() == PEDTYPE_COP ? POP_COP_ONSCREEN_KEEP_TIME
+                                                                                          : POP_PED_ONSCREEN_KEEP_TIME,
+                                                        pPed->GetPosition())) &&
+                            !bPedIsOnScreen)
                         {
                             // the Looking* tests are a continuation of the same condition (line 663 starts at the
                             // condition's column, 12)
@@ -476,22 +488,19 @@ void CPopulation::ManagePed(CPed *pPed, const CVector &vecCentre)
 
                         if (bPedIsOnScreen)
                         {
-                            if (pPed->GetPedType() == PEDTYPE_COP)
-                                pPed->DontUseSmallerRemovalRange =
-                                    CTimer::GetTimeInMilliseconds() + POP_COP_ONSCREEN_KEEP_TIME;
-                            else
-                                pPed->DontUseSmallerRemovalRange =
-                                    CTimer::GetTimeInMilliseconds() + POP_PED_ONSCREEN_KEEP_TIME;
+                            // PC: now + the time, the same at the test below (#5851: Keep Traffic When Turning's)
+                            CCarCtrl::KeepSeenEntity(pPed->DontUseSmallerRemovalRange,
+                                                     pPed->GetPedType() == PEDTYPE_COP ? POP_COP_ONSCREEN_KEEP_TIME
+                                                                                       : POP_PED_ONSCREEN_KEEP_TIME);
                         }
                     }
                     else
                     {
-                        if (pPed->GetPedType() == PEDTYPE_COP)
-                            pPed->DontUseSmallerRemovalRange =
-                                CTimer::GetTimeInMilliseconds() + POP_COP_ONSCREEN_KEEP_TIME;
-                        else
-                            pPed->DontUseSmallerRemovalRange =
-                                CTimer::GetTimeInMilliseconds() + POP_PED_ONSCREEN_KEEP_TIME;
+                        // within 25 m, kept whether on screen or not (the long keep only if it is)
+                        CCarCtrl::KeepSeenEntity(pPed->DontUseSmallerRemovalRange,
+                                                 pPed->GetPedType() == PEDTYPE_COP ? POP_COP_ONSCREEN_KEEP_TIME
+                                                                                   : POP_PED_ONSCREEN_KEEP_TIME,
+                                                 pPed->GetIsOnScreen());
                     }
                 }
 
@@ -587,7 +596,8 @@ void CPopulation::ManagePopulation()
 Int32 CPopulation::FindNumberOfPedsWeCanPlaceOnBenches()
 {
     Int32 ReturnVal = 0;
-    Int32 MaxNumCivilians = MIN(MaxNumberOfPedsInUse, CPopCycle::m_NumOther_Peds);
+    // #5824: the most peds times the spawn distances (ScalePedCount), as the zone's counts are (CPopCycle)
+    Int32 MaxNumCivilians = MIN(ScalePedCount(MaxNumberOfPedsInUse), CPopCycle::m_NumOther_Peds);
     MaxNumCivilians *= CPopulation::PedDensityMultiplier * CPopulation::FindPedDensityMultiplierCullZone();
 
     if (CGame::currArea)
@@ -701,6 +711,8 @@ void CPopulation::ConvertToRealObject(CDummyObject *pDummyObject)
             pDummyObject->ResolveReferences();
 
             pObject->SetRelatedDummy(pDummyObject);
+            // #5794: the object is drawn as the dummy was (FogFadeInMs), not faded in as a new one
+            CRenderer::TakeEntityFadeIn(pDummyObject, pObject);
 
             CWorld::Add(pObject);
 
@@ -730,6 +742,8 @@ void CPopulation::ConvertToDummyObject(CObject *pObject)
 
         pDummyObject->m_nFlags.bIsVisible = true;
         pDummyObject->UpdateFromObject(pObject);
+        // #5794: and the dummy as the object was (FogFadeInMs)
+        CRenderer::TakeEntityFadeIn(pObject, pDummyObject);
     }
 
     // PC hid the related dummy here for every glass object, and wrote through the null pointer for one that has no
@@ -876,7 +890,7 @@ bool CPopulation::AddToPopulation(float fMinRad, float fMaxRad, float fMinRadClo
              pPlayer->CarDensityForCurrentZone * CCarCtrl::CarDensityMultiplier ||
          CCarCtrl::NumLawEnforcerCars + CCarCtrl::NumRandomCars + CCarCtrl::NumMissionCars + CCarCtrl::NumParkedCars +
                  CCarCtrl::NumAmbulancesOnDuty + CCarCtrl::NumFireTrucksOnDuty >=
-             CCarCtrl::MaxNumberOfCarsInUse))
+             CCarCtrl::ScaleCarCount(CCarCtrl::MaxNumberOfCarsInUse)))  // #5824
 #endif
     {
         bMoreCopsNeeded = true;
@@ -891,7 +905,7 @@ bool CPopulation::AddToPopulation(float fMinRad, float fMaxRad, float fMinRadClo
 #endif
         bMoreCopsNeeded = true;
 
-    MaxNumPeds = MaxNumberOfPedsInUse;
+    MaxNumPeds = ScalePedCount(MaxNumberOfPedsInUse);  // #5824: PC's 25, for the spawn distances (ScalePedCount)
     {
         // the frenzy multiplier is 1, so only the call is left: the original doesn't multiply by it either (cl copies
         // MaxNumPeds onto itself for `MaxNumPeds *= Mult;`)
@@ -2191,10 +2205,6 @@ void CPopulation::MoveCarsAndPedsOutOfAbandonedZones()
 {
 }
 
-void CPopulation::DealWithZoneChange(eLevelName OldLevel, eLevelName NewLevel, bool bAtStart)
-{
-}
-
 float CPopulation::PedCreationDistMultiplier()
 {
     float Mult;
@@ -2204,15 +2214,117 @@ float CPopulation::PedCreationDistMultiplier()
             FindPlayerVehicle()->GetMoveSpeed().x * FindPlayerVehicle()->GetMoveSpeed().x +
             FindPlayerVehicle()->GetMoveSpeed().y * FindPlayerVehicle()->GetMoveSpeed().y) - 0.1f + 1.0f;
         if (1.0f > Mult)
-            return 1.0f;
+            Mult = 1.0f;
         if (1.5f < Mult)
-            return 1.5f;
+            Mult = 1.5f;
     }
-    // the no-vehicle 1.0f goes through Mult, so that its ret is shared with the unclamped one's
     else
         Mult = 1.0f;
 
-    return Mult;
+    // #5824: times Pedestrian Spawn Distance (1 is PC's), which so scales every distance peds are made and removed at
+    return Mult * GetPedSpawnDistScale();
+}
+
+// New (#5824; the user's request, 2026-12-23: "npc spawn distance"): Display > Graphics > Draw Distance's Pedestrian
+// Spawn Distance row. PC makes its random peds in a ring 42.5-50.5 m away on screen and 15-25 m off screen, and removes
+// them past 54.5 or 65 m (off screen and not seen for a while, past 25 m), all times PedCreationDistMultiplier (1, to
+// 1.5 with the player's car's speed); it draws them to 85 m times the Draw Distance setting (CVisibilityPlugins'
+// ms_pedLodDist). The setting scales PedCreationDistMultiplier, so all of those distances (the gangs' and the
+// attractors' too), and the drawn distance, by 1 to 3: the peds appear and go further out together, and none pops in at
+// the new edge. The counts (MaxNumberOfPedsInUse and the zone's popcycle ones, CPopCycle::UpdatePercentages) go up
+// with the square, so the streets have as many people per area as on PC, to PED_SPAWN_MAX_PEDS (the ped pool's 140,
+// which stays PC's, less the mission's and the free slots kept). 1 is PC's, and the
+// default. As Car Spawn Distance, it goes only as far as what's drawn (the time cycle's far clip, the near scan), and
+// is 1 off the main map. Kept in sa.ini ([Display] PedSpawnDistance); read once, set by the row at once
+#ifndef PLATFORM_3DS
+static float ChosenPedSpawnDist = -1.0f;
+
+static float ClampPedSpawnDist(float Scale)
+{
+    // NaN too
+    return !(Scale >= PED_SPAWN_DIST_LOWEST) ? PED_SPAWN_DIST_LOWEST
+           : Scale > PED_SPAWN_DIST_HIGHEST  ? PED_SPAWN_DIST_HIGHEST
+                                             : Scale;
+}
+#endif
+
+float CPopulation::GetPedSpawnDistanceSetting()
+{
+#ifdef PLATFORM_3DS
+    return 1.0f;
+#else
+    if (ChosenPedSpawnDist < 0.0f)
+    {
+        char value[32];
+        ChosenPedSpawnDist =
+            ClampPedSpawnDist(UserSettingsGetNamed("PedSpawnDistance", value, sizeof(value)) ? (float)atof(value) : 1.0f);
+    }
+    return ChosenPedSpawnDist;
+#endif
+}
+
+void CPopulation::SetPedSpawnDistanceSetting(float Scale)
+{
+#ifdef PLATFORM_3DS
+    (void)Scale;
+#else
+    char text[16];
+    ChosenPedSpawnDist = ClampPedSpawnDist(Scale);
+    sprintf(text, "%.2f", ChosenPedSpawnDist);
+    UserSettingsSetNamed("PedSpawnDistance", text);
+#endif
+}
+
+float CPopulation::GetPedSpawnDistScale()
+{
+#ifdef PLATFORM_3DS
+    return 1.0f;
+#else
+    const float Setting = GetPedSpawnDistanceSetting();
+    if (Setting <= 1.0f || CGame::currArea != AREA_MAIN_MAP)
+        return 1.0f;
+    const float Reach = CMaths::Min(CTimeCycle::GetFarClip(), CRenderer::ms_fSectorScanDist);
+    return CMaths::Max(1.0f, CMaths::Min(Setting, Reach / POP_PED_REMOVAL_FAR_DIST));
+#endif
+}
+
+// the population's peds in a vehicle (drivers and passengers: PC counts them with the others), counted once a frame
+static float CountPopulationPedsInVehicles()
+{
+    static UInt32 CountedFrame = 0xffffffff;
+    static float Count = 0.0f;
+    if (CountedFrame != CTimer::m_FrameCounter)
+    {
+        CPedPool &pool = CPools::GetPedPool();
+        Int32 i = pool.GetSize();
+        Int32 InVehicles = 0;
+        while (i--)
+        {
+            CPed *pPed = pool.GetSlot(i);
+            if (pPed && pPed->m_nPedFlags.bInVehicle && pPed->m_nPedFlags.bHasBeenAddedToPopulation &&
+                !pPed->IsPlayer())
+                InVehicles++;
+        }
+        Count = (float)InVehicles;
+        CountedFrame = CTimer::m_FrameCounter;
+    }
+    return Count;
+}
+
+// a count of PC's peds for the two settings. PC counts the cars' drivers and passengers among its peds, so with more
+// cars (Car Spawn Distance) the same count would leave fewer on foot: the peds in vehicles are counted apart. Of the
+// count, what PC would have in vehicles is those in vehicles now over Car Spawn Distance squared, and the rest, the
+// peds on foot, is times Pedestrian Spawn Distance squared; the peds in vehicles are added back as they are. Never
+// below PC's count, at most PED_SPAWN_MAX_PEDS; at 1 and 1 PC's own
+float CPopulation::ScalePedCount(float Count)
+{
+    const float PedScale = GetPedSpawnDistScale();
+    const float CarScale = CCarCtrl::GetCarSpawnDistScale();
+    if (PedScale <= 1.0f && CarScale <= 1.0f)
+        return Count;
+    const float InVehicles = CountPopulationPedsInVehicles();
+    const float OnFoot = CMaths::Max(0.0f, Count - InVehicles / (CarScale * CarScale));
+    return CMaths::Max(Count, CMaths::Min(OnFoot * PedScale * PedScale + InVehicles, PED_SPAWN_MAX_PEDS));
 }
 
 bool CPopulation::IsSunbather(const Int32 iModelID)
@@ -2904,6 +3016,11 @@ float CPopulation::FindPedMultiplierMotorway()
     return 1.0f;
 }
 
+#ifndef PLATFORM_3DS
+// #5778: a group holds every vehicle model (population.h), so AddMember never drops one
+typedef char LoadedCarGroupHoldsEveryVehicle[MAX_LOADED_CAR_GROUP_MEMBERS >= NUM_VEHICLE_MODEL_INFOS ? 1 : -1];
+#endif
+
 void CLoadedCarGroup::Clear()
 {
     memset(aMembers, 0xff, sizeof(aMembers));
@@ -3033,6 +3150,76 @@ Int32 CLoadedCarGroup::PickRandomCar(bool bNotTooMany, const bool bOnlyPickNorma
         }
     }
 
+    return -1;
+}
+
+// Traffic variety (#5807, streaming.cpp's "Traffic variety"): PickRandomCar(true, false)'s pick, each member's
+// vehicles.ide frequency divided by the square of one more than its copies in the world (every vehicle in the pool:
+// random, parked, mission and the player's), the player's vehicle counting as TRAFFIC_VARIETY_PLAYER_COPIES more, so a
+// model already on the road is picked less and one that isn't more. PC's rules stay: no model a script suppressed
+// or blocked, none being streamed out, none with 3 references or more. Real name unknown
+#define TRAFFIC_VARIETY_PLAYER_COPIES 3  // real name unknown
+
+Int32 CLoadedCarGroup::PickVariedCar()
+{
+    Int32 Num = CountMembers();
+    if (Num == 0)
+        return -1;
+
+    Int32 aCopies[MAX_LOADED_CAR_GROUP_MEMBERS];
+    Int32 C;
+    for (C = 0; C < Num; C++)
+        aCopies[C] = 0;
+
+    CVehicle *pPlayerVehicle = FindPlayerVehicle();
+    CVehiclePool &pool = CPools::GetVehiclePool();
+    for (Int32 i = 0; i < pool.GetSize(); i++)
+    {
+        CVehicle *pVehicle = pool.GetSlot(i);
+        if (!pVehicle)
+            continue;
+        for (C = 0; C < Num; C++)
+        {
+            if (aMembers[C] == pVehicle->GetModelIndex())
+            {
+                aCopies[C] += pVehicle == pPlayerVehicle ? 1 + TRAFFIC_VARIETY_PLAYER_COPIES : 1;
+                break;
+            }
+        }
+    }
+
+    float aWeights[MAX_LOADED_CAR_GROUP_MEMBERS];
+    float TotalWeight = 0.0f;
+    for (C = 0; C < Num; C++)
+    {
+        Int32 MI = aMembers[C];
+        aWeights[C] = 0.0f;
+        if (CTheScripts::HasCarModelBeenSuppressed(MI) || CTheScripts::HasVehicleModelBeenBlockedByScript(MI) ||
+            CStreaming::WeAreTryingToPhaseVehicleOut(MI) || CModelInfo::GetModelInfo(MI)->GetNumRefs() >= 3)
+            continue;
+        float Copies = (float)(1 + aCopies[C]);
+        aWeights[C] = ((CVehicleModelInfo *)CModelInfo::GetModelInfo(MI))->GetVehicleFreq() / (Copies * Copies);
+        TotalWeight += aWeights[C];
+    }
+
+    if (TotalWeight <= 0.0f)
+        return -1;
+
+    float Random = CGeneral::GetRandomNumberInRange(0.0f, TotalWeight);
+    for (C = 0; C < Num; C++)
+    {
+        if (aWeights[C] <= 0.0f)
+            continue;
+        if (Random < aWeights[C])
+            return aMembers[C];
+        Random -= aWeights[C];
+    }
+    // the float sum's rounding: the last that could be picked
+    for (C = Num - 1; C >= 0; C--)
+    {
+        if (aWeights[C] > 0.0f)
+            return aMembers[C];
+    }
     return -1;
 }
 

@@ -36,8 +36,6 @@ public:
     static int32 CloseFile(s_native id);
     static int32 GetTotalSize(s_native id);
     static int32 Tell(s_native id);
-    static void InitCdSystem();
-    static void InitCd();
     static int GetErrorReadWrite(s_native FileHandle);
     static int32 GetCdError();
     static const char *GetCdErrorString(int32 err);

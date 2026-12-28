@@ -948,10 +948,6 @@ Int8 *CWeather::FindWeatherTypesList()
     }
 }
 
-void CWeather::AddStreamAfterRain()
-{
-}
-
 void CWeather::AddSandStormParticles()
 {
     FxPrtMult_c fxMults(0.67f, 0.65f, 0.55f, 0.25f, 1.0f, 0.0f, 0.2f);

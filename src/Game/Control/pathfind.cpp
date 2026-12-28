@@ -5,6 +5,7 @@
 #include "../Core/General.h"
 #include "../Core/player.h"
 #include "../Core/Pools.h"
+#include "carctrl.h"
 #include "../Core/Timer.h"
 #include "../Core/World.h"
 #include "../Collision/Collision.h"
@@ -2092,10 +2093,6 @@ void CPathFind::StoreDetachedNodeInfoCar(Int32 NodeNumber, Int8 TypeOfNode, Int3
 {
 }
 
-void CPathFind::RegisterMarker(CVector *pCoors)
-{
-}
-
 // Equivalent: differs only in forms of the original's bytes that were rewritten after compiling (the moved functions of
 // docs/decompiling.md; the cracked exe has a jmp at its start): its loop padding is a 2-byte `lea ecx, [ecx]` where cl
 // gives 3 bytes, so the rest sits a byte early. Otherwise the same.
@@ -2281,11 +2278,6 @@ void CPathFind::SwitchRoadsOffInAreaForOneRegion(float MinX, float MaxX, float M
     }
 }
 
-void CPathFind::SwitchRoadsInAngledArea(float X1, float Y1, float Z1, float X2, float Y2, float Z2,
-                                        float DistanceFrom1To4, Bool8 bCarNodes, Bool8 bOnOrOff)
-{
-}
-
 // Equivalent: differs only in forms of the original's bytes that were rewritten after compiling (the moved functions of
 // docs/decompiling.md; the cracked exe has a jmp at its start): `cmp dl, al` is `38 C2` where cl has `3A D0`. Otherwise
 // the same.
@@ -2407,18 +2399,6 @@ void CPathFind::UnMarkAllRoadNodesAsDontWander()
             }
         }
     }
-}
-
-void CPathFind::MarkRoadsBetweenLevelsInArea(float MinX, float MaxX, float MinY, float MaxY, float MinZ, float MaxZ)
-{
-}
-
-void CPathFind::PedMarkRoadsBetweenLevelsInArea(float MinX, float MaxX, float MinY, float MaxY, float MinZ, float MaxZ)
-{
-}
-
-void CPathFind::MarkRoadsBetweenLevelsNodeAndNeighbours(Int32 Node)
-{
 }
 
 // Equivalent, and dual: only the crack's 3-byte `lea esp, [esp]` for cl's 7 and the junk after the `ret` differ
@@ -2765,7 +2745,11 @@ void CPathFind::UpdateStreaming(bool bForceLoad)
 
         if (FindPlayerPed())
         {
-            MarkRegionsForCoors(FindPlayerCoors(), PF_PLAYER_STREAM_RANGE);
+            // #5824: and as far as the cars go with Car Spawn Distance (CCarCtrl::PossiblyRemoveVehicle's range and a
+            // margin), where that's further than PC's 350 m
+            MarkRegionsForCoors(FindPlayerCoors(),
+                                CMaths::Max(PF_PLAYER_STREAM_RANGE,
+                                            CAR_REMOVAL_DIST * CCarCtrl::GetCarSpawnDistScale() + PF_SPAWN_STREAM_MARGIN));
         }
 
         if (gNeedExtraPaths)

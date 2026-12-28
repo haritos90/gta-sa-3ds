@@ -17,7 +17,7 @@ everything those import or run in turn. Besides these the Windows builds need Py
 |---|---|
 | `windows.py` | The Windows exes, x86 and x64: ide/vs2025's Normal units compiled by MSVC's cl and linked by link with the Windows SDK, the renderers and the resources, into `build/windows-<arch>/gta_sa.exe` with its PDB, symbols file and DLLs ([ide/README.md](../ide/README.md)) |
 | `windows_libs.py` | The Windows builds' prebuilt libraries (D3DX, OpenAL Soft, FFmpeg), downloaded from their publishers and checked against their sha256s into `build/windows-libs/`; the IDE build reads them there too |
-| `windowsrender.py` | Writes the Windows renderers' committed sources (port/windows/renderer: the names both renderer sets define, made each set's own by `render_set_names.h`; the MASM dispatcher; the GL and Vulkan loaders) from `render-sets.txt` and the committed headers; `--check` is CI's (#4688, #4724). Nothing runs it at build time |
+| `windowsrender.py` | Writes the Windows renderers' committed sources (port/windows/renderer: the names both renderer sets define, made each set's own by `render_set_names.h`; the MASM dispatcher; the Vulkan loader; GL uses vendored GLAD) from `render-sets.txt` and the committed headers; `--check` is CI's (#4688, #4724). Nothing runs it at build time |
 | `vkspirv.py` | The Vulkan renderer's committed SPIR-V table for the Windows exes (`port/windows/renderer/vk_spirv_table.cpp`), compiled on the host with glslc for every shader flag set the port can ask for (`reachable()`, #4728) and those `port/windows/renderer/vulkan-shaders.txt` adds (`--merge`, `--check`) |
 | `project.py` | Reads the Visual Studio projects, `ide/vs2025/*.vcxproj`: every unit and its settings (`--units`) |
 | `libsource.py` | zlib, libpng and libjpeg from their releases in `thirdparty/`; writes the patched copies in `thirdparty/prepared/` (`--check`) |
@@ -32,6 +32,8 @@ everything those import or run in turn. Besides these the Windows builds need Py
 | `cheat-keys.py` | Writes `src/Game/Control/CheatKeys.h` |
 | `model-ids.py` | Writes `src/Game/Core/ModelIds.h` from the game's data files |
 | `vendor-thirdparty.py` | Re-creates a library of `thirdparty/` from its release, or diffs it |
+| `save-layout.py` | Writes `src/Game/SaveLoad/SaveLayout.cpp`, the save format's layout checks (#5854, [docs/saves.md](../docs/saves.md)): the size and every member's offset of each structure the save code writes whole, from clang's layouts of an i386 port build (`--check-ms` checks MSVC's rules agree), and the bit-fields' table `gta_sa --save-roundtrip` tests; only for a change of the format on purpose |
+| `save-roundtrip.py` | The save format's round trip (#5854, [docs/saves.md](../docs/saves.md)): `codec` (CI's, no game files) puts `tests/saves/`' reference saves through `gta_sa --save-roundtrip` and compares each block with the save and with main's (`tests/saves/roundtrip.txt`); `full` loads and saves them in a build with the scene hook on the game's files (`tests/saves/full.txt`); `generate` makes the reference saves |
 | `bare-literals.py` | Counts the bare numeric literals left in `src/` by #4452's categories, per directory or file (`--per-file`, `--list`), for its named constants |
 
 ## The project's upkeep

@@ -170,9 +170,12 @@ void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd, uint32 *pTe
     RwTexDictionary *pTxd;
     // Accepted as the original's: ME, mobile edited the function here
     // (maintainer, 2026-11-20, #3296; was FAKEMATCH #795).
-    // One variable for each of the frame's other slots, and the original probably had more; the
-    // three below are the DWARF's (1093-1095, no location in mobile's rewrite), and the feet's own gives the same code
-    int32 txd10, txd18, txd14;
+    // One variable for each of the frame's other slots, and the original probably had more. Real names unknown for these
+    // three: libGTASA's DWARF has only the three after them (1093-1095, no location in mobile's rewrite), and the
+    // feet's own gives the same code. torsoTxdIndex is named from its use, like legsTxdIndex; chainTxdIndexA and
+    // chainTxdIndexB alternate as one PutOnClothes' result and the next one's txd (was txd18, txd10, txd14, after their
+    // frame offsets)
+    int32 chainTxdIndexA, torsoTxdIndex, chainTxdIndexB;
     int32 legsTxdIndex;
     int32 faceTxdIndex;
     int32 feetTxdIndex;
@@ -185,16 +188,16 @@ void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd, uint32 *pTe
     {
         if (i < CLOTHES_TEX_TATTOOS9)
         {
-            pTattoos = PutOnClothes(pTattoos, txd, pTextureKeys[i + 1], &txd14);
+            pTattoos = PutOnClothes(pTattoos, txd, pTextureKeys[i + 1], &chainTxdIndexB);
             // in both arms, as the frame shows (#795): the frame is packed before cross-jumping merges the two copies,
-            // and txd14 needs both for 7 references against txd18's 6 and the slot below it (one copy after the if
-            // ties at 6, and txd18 takes the slot)
-            txd = txd14;
+            // and chainTxdIndexB needs both for 7 references against torsoTxdIndex's 6 and the slot below it (one copy after the if
+            // ties at 6, and torsoTxdIndex takes the slot)
+            txd = chainTxdIndexB;
         }
         else
         {
-            pTattoos = PutOnClothes(pTattoos, txd, CKeyGen::GetUppercaseKey(torsoTxdName), &txd18);
-            txd = txd14;
+            pTattoos = PutOnClothes(pTattoos, txd, CKeyGen::GetUppercaseKey(torsoTxdName), &torsoTxdIndex);
+            txd = chainTxdIndexB;
         }
     }
 
@@ -206,9 +209,9 @@ void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd, uint32 *pTe
 
     // torso
     CStreaming::LoadAllRequestedModels(true);
-    txd10 = RequestTexture(pTextureKeys[CLOTHES_TEX_SHIRT]);
+    chainTxdIndexA = RequestTexture(pTextureKeys[CLOTHES_TEX_SHIRT]);
     CStreaming::LoadRequestedModels();
-    pTxd = CTxdStore::GetTxd(txd18);
+    pTxd = CTxdStore::GetTxd(torsoTxdIndex);
     RwTexture *pNormal = RwTexDictionaryFindNamedTexture(pTxd, torsoTex);
     RwTexture *pFat = RwTexDictionaryFindNamedTexture(pTxd, fatTorsoTex);
     RwTexture *pRipped = RwTexDictionaryFindNamedTexture(pTxd, rippedTorsoTex);
@@ -220,14 +223,14 @@ void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd, uint32 *pTe
     }
     else
         BlendTextures(pTexture, pFat, pRipped, normal, fatness, strength, CLOTHES_BLEND_NUM_COLOURS);
-    CStreaming::RemoveModel(txd18 + RESOURCE_ID_TXD);
-    PutOnClothes(pTexture, txd10, CKeyGen::GetUppercaseKey(legsTxdName), &legsTxdIndex);
+    CStreaming::RemoveModel(torsoTxdIndex + RESOURCE_ID_TXD);
+    PutOnClothes(pTexture, chainTxdIndexA, CKeyGen::GetUppercaseKey(legsTxdName), &legsTxdIndex);
     RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_SHIRT]);
     RwTexDictionaryAddTexture(pTargetTxd, pTexture);
 
     // legs
     CStreaming::LoadAllRequestedModels(true);
-    txd10 = RequestTexture(pTextureKeys[CLOTHES_TEX_TROUSERS]);
+    chainTxdIndexA = RequestTexture(pTextureKeys[CLOTHES_TEX_TROUSERS]);
     CStreaming::LoadRequestedModels();
     pTxd = CTxdStore::GetTxd(legsTxdIndex);
     pNormal = RwTexDictionaryFindNamedTexture(pTxd, legsTex);
@@ -237,9 +240,9 @@ void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd, uint32 *pTe
     BlendTextures(pTexture, pFat, pRipped, normal, fatness, strength, CLOTHES_BLEND_NUM_COLOURS);
     CStreaming::RemoveModel(legsTxdIndex + RESOURCE_ID_TXD);
     if (pTextureKeys[CLOTHES_TEX_HEAD])
-        PutOnClothes(pTexture, txd10, pTextureKeys[CLOTHES_TEX_HEAD], &faceTxdIndex);
+        PutOnClothes(pTexture, chainTxdIndexA, pTextureKeys[CLOTHES_TEX_HEAD], &faceTxdIndex);
     else
-        PutOnClothes(pTexture, txd10, CKeyGen::GetUppercaseKey(faceTxdName), &faceTxdIndex);
+        PutOnClothes(pTexture, chainTxdIndexA, CKeyGen::GetUppercaseKey(faceTxdName), &faceTxdIndex);
     RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_TROUSERS]);
     RwTexDictionaryAddTexture(pTargetTxd, pTexture);
 
@@ -267,36 +270,36 @@ void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd, uint32 *pTe
     RwTexDictionaryAddTexture(pTargetTxd, pTexture);
 
     // feet
-    pTexture = PutOnClothes(NULL, feetTxdIndex, pTextureKeys[CLOTHES_TEX_NECKLACE], &txd10);
+    pTexture = PutOnClothes(NULL, feetTxdIndex, pTextureKeys[CLOTHES_TEX_NECKLACE], &chainTxdIndexA);
     RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_SHOES]);
     RwTexDictionaryAddTexture(pTargetTxd, pTexture);
 
     // accessories
-    pTexture = PutOnClothes(NULL, txd10, pTextureKeys[CLOTHES_TEX_WATCH], &txd14);
+    pTexture = PutOnClothes(NULL, chainTxdIndexA, pTextureKeys[CLOTHES_TEX_WATCH], &chainTxdIndexB);
     if (pTexture)
     {
         RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_NECKLACE]);
         RwTexDictionaryAddTexture(pTargetTxd, pTexture);
     }
-    pTexture = PutOnClothes(NULL, txd14, pTextureKeys[CLOTHES_TEX_GLASSES], &txd10);
+    pTexture = PutOnClothes(NULL, chainTxdIndexB, pTextureKeys[CLOTHES_TEX_GLASSES], &chainTxdIndexA);
     if (pTexture)
     {
         RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_WATCH]);
         RwTexDictionaryAddTexture(pTargetTxd, pTexture);
     }
-    pTexture = PutOnClothes(NULL, txd10, pTextureKeys[CLOTHES_TEX_HAT], &txd14);
+    pTexture = PutOnClothes(NULL, chainTxdIndexA, pTextureKeys[CLOTHES_TEX_HAT], &chainTxdIndexB);
     if (pTexture)
     {
         RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_GLASSES]);
         RwTexDictionaryAddTexture(pTargetTxd, pTexture);
     }
-    pTexture = PutOnClothes(NULL, txd14, pTextureKeys[CLOTHES_TEX_EXTRA1], &txd10);
+    pTexture = PutOnClothes(NULL, chainTxdIndexB, pTextureKeys[CLOTHES_TEX_EXTRA1], &chainTxdIndexA);
     if (pTexture)
     {
         RwTextureSetName(pTexture, clothesTextureNames[CLOTHES_HAT]);
         RwTexDictionaryAddTexture(pTargetTxd, pTexture);
     }
-    txd = txd10;
+    txd = chainTxdIndexA;
     if (txd != -1)
     {
         CStreaming::LoadAllRequestedModels(true);

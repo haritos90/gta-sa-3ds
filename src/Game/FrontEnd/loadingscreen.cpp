@@ -534,7 +534,7 @@ void CLoadingScreen::SetSkipIntroSetting(bool skip)
 // #5539: whether the title around the first load (DoPCTitleFadeIn before it, DoPCTitleFadeOut after) is skipped, tested
 // at each frame of their fades and hold. PC drew those frames (51, then 250: about 5 seconds at 60 Hz) with no skip and
 // no message loop; here the window's messages are read and a key, mouse button or
-// pad button skips the rest of the title (CPad::StartUpSkipJustDown, the movies' test), as does SkipIntro=1 or the
+// pad button's release skips the rest of the title (CPad::StartUpSkipJustUp, the movies' test), as does SkipIntro=1 or the
 // window being closed. The load between the title's fade in and its fade out is never skipped. DoPCTitleFadeOut ends
 // the skip
 bool CLoadingScreen::TitleSkipped()
@@ -543,7 +543,7 @@ bool CLoadingScreen::TitleSkipped()
     {
         MessageLoop();
         CPad::UpdatePads();
-        m_bTitleSkipped = RsGlobal.quit || SkipIntroSetting() || CPad::StartUpSkipJustDown();
+        m_bTitleSkipped = RsGlobal.quit || SkipIntroSetting() || CPad::StartUpSkipJustUp();
     }
 
     return m_bTitleSkipped;

@@ -159,12 +159,29 @@ RwBool UseMode(RwInt32 index)
     if (index < 0 || index >= numModes)
         return FALSE;
     currentMode = index;
-    PortWindowSetVideoMode(modes[currentMode]);
+    // the mode's size first: a window (#5808, the Display Mode's Windowed) then gives its own (PortDeviceSetRenderSize)
 #ifdef GTASA_PORT_GLES2
     PortRendererSetBackBufferSize(modes[currentMode].width, modes[currentMode].height);
 #endif
+    PortWindowSetVideoMode(modes[currentMode]);
     return TRUE;
 }
+
+}  // namespace
+
+// a window's new size in pixels (#5808, the display mode's Windowed): the back buffer drawn at it, from the next frame
+void PortDeviceSetRenderSize(int width, int height)
+{
+#ifdef GTASA_PORT_GLES2
+    if (width > 0 && height > 0)
+        PortRendererSetBackBufferSize(width, height);
+#else
+    (void)width;
+    (void)height;
+#endif
+}
+
+namespace {
 
 #ifndef GTASA_PORT_GLES2
 RwBool NullTrue(void *, void *, RwInt32) { return TRUE; }
@@ -791,16 +808,26 @@ void RwD3D9SetStencilClear(RwUInt32 stencilClear) { RwOpenGLSetStencilClear(sten
 void RwD3D9SetStencilClear(RwUInt32) {}
 #endif
 
-// D3D9's own render states, which the game sets in one place: clouds.cpp's moon phases (GTA_FIXES) write only alpha,
-// with D3DRS_COLORWRITEENABLE (d3d9types.h's 168, whose bits are the render queue's: red 1, green 2, blue 4, alpha 8).
-// RWMBR's pipelines are its own, so nothing else comes here
+// D3D9's own render states, which the game sets in two places: clouds.cpp's moon phases (GTA_FIXES) write only alpha,
+// with D3DRS_COLORWRITEENABLE (d3d9types.h's 168, whose bits are the render queue's: red 1, green 2, blue 4, alpha 8),
+// and #5749's translucent edges (Renderer.cpp's RenderAlphaEdges) draw with the depth test strictly less, with
+// D3DRS_ZFUNC (23, a D3DCMPFUNC), and with alpha to coverage, NVIDIA's D3DRS_ADAPTIVETESS_Y (181) set to 'ATOC'. RWMBR's pipelines are its own, so nothing else comes here
 #ifdef GTASA_PORT_GLES2
 void RwOpenGLSetColorWriteMask(RwUInt32 mask);  // RWMBR's barstate.cpp
+void RwOpenGLSetDepthFunction(RwUInt32 d3dCmpFunc);  // RWMBR's barstate.cpp
+void RwOpenGLSetAlphaToCoverage(RwBool on);  // RWMBR's barstate.cpp
 void RwD3D9SetRenderState(RwUInt32 state, RwUInt32 value)
 {
     static const RwUInt32 colorWriteEnable = 168;  // D3DRS_COLORWRITEENABLE
+    static const RwUInt32 zFunc = 23;  // D3DRS_ZFUNC
+    static const RwUInt32 adaptiveTessY = 181;  // D3DRS_ADAPTIVETESS_Y: NVIDIA's alpha to coverage, 'ATOC' on
+    static const RwUInt32 atoc = 'A' | ('T' << 8) | ('O' << 16) | ((RwUInt32)'C' << 24);
     if (state == colorWriteEnable)
         RwOpenGLSetColorWriteMask(value);
+    else if (state == zFunc)
+        RwOpenGLSetDepthFunction(value);
+    else if (state == adaptiveTessY)
+        RwOpenGLSetAlphaToCoverage(value == atoc);
 }
 #elif defined(PLATFORM_3DS)
 void PortRenderSetColorWriteMask(RwUInt32 mask);  // render_3ds.cpp
@@ -812,4 +839,10 @@ void RwD3D9SetRenderState(RwUInt32 state, RwUInt32 value)
 }
 #else
 void RwD3D9SetRenderState(RwUInt32, RwUInt32) {}
+#endif
+
+// Render Scale (#5816): RWMBR's (bawines2.cpp); the null device draws nothing, so it has no scene to scale
+#ifndef GTASA_PORT_GLES2
+extern "C" void PortRenderScaleBeginScene(void) {}
+extern "C" void PortRenderScaleEndScene(void) {}
 #endif

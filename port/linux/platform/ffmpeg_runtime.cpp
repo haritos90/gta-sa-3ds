@@ -5,6 +5,7 @@
 
 #include <dlfcn.h>
 #include <stdio.h>
+#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 PortFFmpegFunctions portFFmpeg;
 
@@ -45,8 +46,8 @@ bool Load()
     {
         if (!(library->handle = dlopen(library->name, RTLD_NOW | RTLD_LOCAL)))
         {
-            fprintf(stderr, "FFmpeg: no %s (FFmpeg's libraries of the major version this build was made with): %s\n",
-                    library->name, off);
+            PortLogInfo("FFmpeg: no %s (FFmpeg's libraries of the major version this build was made with): %s\n",
+                        library->name, off);
             return false;
         }
     }
@@ -66,7 +67,7 @@ bool Load()
     {
         if (!(*symbol.to = dlsym(symbol.library->handle, symbol.name)))
         {
-            fprintf(stderr, "FFmpeg: %s has no %s: %s\n", symbol.library->name, symbol.name, off);
+            PortLogInfo("FFmpeg: %s has no %s: %s\n", symbol.library->name, symbol.name, off);
             return false;
         }
     }
@@ -88,10 +89,10 @@ bool Load()
     {
         if (version.found < version.library->built)
         {
-            fprintf(stderr, "FFmpeg: %s is version %u.%u.%u, older than this build's %u.%u.%u: %s\n",
-                    version.library->name, version.found >> 16, (version.found >> 8) & 0xff, version.found & 0xff,
-                    version.library->built >> 16, (version.library->built >> 8) & 0xff, version.library->built & 0xff,
-                    off);
+            PortLogInfo("FFmpeg: %s is version %u.%u.%u, older than this build's %u.%u.%u: %s\n",
+                        version.library->name, version.found >> 16, (version.found >> 8) & 0xff, version.found & 0xff,
+                        version.library->built >> 16, (version.library->built >> 8) & 0xff,
+                        version.library->built & 0xff, off);
             return false;
         }
     }

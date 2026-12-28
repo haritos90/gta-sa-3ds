@@ -140,6 +140,8 @@ void CClouds::Update()
 }
 
 
+#define LOW_CLOUD_FADE_HEIGHT 60.0f  // #5814: how far above a low cloud the camera goes before it's gone, in metres
+
 void CClouds::Render()
 {
     static RwImVertexIndex LTrailIndices[2] = {0, 1};
@@ -335,7 +337,16 @@ void CClouds::Render()
         Coors.y += 800.0f * LowCloudsY[C];
         Coors.z = LowCloudsZ[C] * 60.0f + 40.0f;
 
-        if (CSprite::CalcScreenCoors(Coors, &ScreenCoors, &ScaleX, &ScaleY, false, true))
+        // #5814: PC drew the low clouds (40 to 100 m up, 800 m away, added to the sky before the world, no depth test)
+        // whatever the camera's height. From above them they lie below the horizon, where the world drawn after hides
+        // them out to the far clip and they show only past it: a lighter band below the horizon with the far clip's
+        // straight line along its top, as the ground ends there (from a San Francisco roof at 235 m, during a weather
+        // blend that gives them some Cloudness, at night as a pale flat area, at dawn as the pink band behind the far
+        // LOD tiles). They now fade out as the camera rises above them, gone LOW_CLOUD_FADE_HEIGHT above
+        float Fade = 1.0f;
+        if (TheCamera.GetPosition().z > Coors.z)
+            Fade = CMaths::Max(0.0f, 1.0f - (TheCamera.GetPosition().z - Coors.z) / LOW_CLOUD_FADE_HEIGHT);
+        if (Fade > 0.0f && CSprite::CalcScreenCoors(Coors, &ScreenCoors, &ScaleX, &ScaleY, false, true))
         {
             const float RecipZ = 1.0f / ScreenCoors.z;
 #ifdef PLATFORM_3DS
@@ -344,12 +355,14 @@ void CClouds::Render()
             if (drawnZ > maxCloudZ)
                 drawnZ = maxCloudZ;
             CSprite::RenderBufferedOneXLUSprite_Rotate_Dimension(ScreenCoors.x, ScreenCoors.y, drawnZ,
-                                                                 ScaleX * 320.0f, ScaleY * 40.0f, CloudRed, CloudGreen,
-                                                                 CloudBlue, 255, RecipZ, ms_cameraRoll, 255);
+                                                                 ScaleX * 320.0f, ScaleY * 40.0f, CloudRed * Fade,
+                                                                 CloudGreen * Fade, CloudBlue * Fade, 255, RecipZ,
+                                                                 ms_cameraRoll, 255);
 #else
             CSprite::RenderBufferedOneXLUSprite_Rotate_Dimension(ScreenCoors.x, ScreenCoors.y, ScreenCoors.z,
-                                                                 ScaleX * 320.0f, ScaleY * 40.0f, CloudRed, CloudGreen,
-                                                                 CloudBlue, 255, RecipZ, ms_cameraRoll, 255);
+                                                                 ScaleX * 320.0f, ScaleY * 40.0f, CloudRed * Fade,
+                                                                 CloudGreen * Fade, CloudBlue * Fade, 255, RecipZ,
+                                                                 ms_cameraRoll, 255);
 #endif
         }
     }
@@ -1046,17 +1059,138 @@ Int32 CClouds::VolumetricClouds_Create(CVector *pPos)
     return -1;
 }
 
+extern "C" RwReal _rwFogEndOverride;  // Main.cpp
+
 float CClouds::VolumetricCloudsGetMaxDistance()
 {
     // not Android's CMaths::Min(farPlane, 600.0f): the asm loads 600 first and keeps a copy of farPlane
     float maxDistance = VOLUMETRIC_CLOUD_MAX_DIST;
-    float farPlane = RwCameraGetFarClipPlane(Scene.camera);
+    // #5781: the fog's end, PC's far clip, while the effects are drawn past it (Main.cpp's BeginFarClipBeyondFog)
+    float farPlane = _rwFogEndOverride > 0.0f ? _rwFogEndOverride : RwCameraGetFarClipPlane(Scene.camera);
 
     if (farPlane < maxDistance)
         maxDistance = farPlane;
 
     return maxDistance;
 }
+
+#ifndef PLATFORM_3DS
+// #5821: how much of the screen one of a volumetric cloud's quads covers (0 to 1): its corners in the camera's space,
+// cut at a near plane, projected through the camera's view window and cut to the screen, the polygon's area over the
+// screen's. VolumetricCloudsRender adds these up to keep the clouds' overdraw within VOLUMETRIC_CLOUD_MOST_SCREENS
+static float VolumetricCloudQuadScreenShare(const CVector *corners, const CVector &camPos, const CVector &camRight,
+                                            const CVector &camUp, const CVector &camForward, const RwV2d *viewWindow)
+{
+    const float nearZ = 0.3f;
+    // at most 4 corners, one more for each side cut: 4 + 1 at the near plane, then + 4 at the screen's sides
+    float x[12], y[12], z[12];
+    float cx[4], cy[4], cz[4];
+    for (Int32 i = 0; i < 4; i++)
+    {
+        CVector d = corners[i] - camPos;
+        cx[i] = DotProduct(d, camRight) / viewWindow->x;
+        cy[i] = DotProduct(d, camUp) / viewWindow->y;
+        cz[i] = DotProduct(d, camForward);
+    }
+    Int32 n = 0;
+    for (Int32 i = 0; i < 4; i++)
+    {
+        Int32 j = (i + 1) & 3;
+        if (cz[i] >= nearZ)
+        {
+            x[n] = cx[i];
+            y[n] = cy[i];
+            z[n] = cz[i];
+            n++;
+        }
+        if ((cz[i] >= nearZ) != (cz[j] >= nearZ))
+        {
+            float t = (nearZ - cz[i]) / (cz[j] - cz[i]);
+            x[n] = cx[i] + t * (cx[j] - cx[i]);
+            y[n] = cy[i] + t * (cy[j] - cy[i]);
+            z[n] = nearZ;
+            n++;
+        }
+    }
+    if (n < 3)
+        return 0.0f;
+    for (Int32 i = 0; i < n; i++)
+    {
+        x[i] /= z[i];
+        y[i] /= z[i];
+    }
+    // the screen is -1 to 1 across and up: cut at each of its four sides
+    for (Int32 side = 0; side < 4; side++)
+    {
+        float ox[12], oy[12];
+        Int32 m = 0;
+        for (Int32 i = 0; i < n; i++)
+        {
+            Int32 j = (i + 1) % n;
+            float in_i = side == 0 ? 1.0f - x[i] : side == 1 ? 1.0f + x[i] : side == 2 ? 1.0f - y[i] : 1.0f + y[i];
+            float in_j = side == 0 ? 1.0f - x[j] : side == 1 ? 1.0f + x[j] : side == 2 ? 1.0f - y[j] : 1.0f + y[j];
+            if (in_i >= 0.0f)
+            {
+                ox[m] = x[i];
+                oy[m] = y[i];
+                m++;
+            }
+            if ((in_i >= 0.0f) != (in_j >= 0.0f))
+            {
+                float t = in_i / (in_i - in_j);
+                ox[m] = x[i] + t * (x[j] - x[i]);
+                oy[m] = y[i] + t * (y[j] - y[i]);
+                m++;
+            }
+        }
+        n = m;
+        if (n < 3)
+            return 0.0f;
+        for (Int32 i = 0; i < n; i++)
+        {
+            x[i] = ox[i];
+            y[i] = oy[i];
+        }
+    }
+    float area = 0.0f;
+    for (Int32 i = 0; i < n; i++)
+    {
+        Int32 j = (i + 1) % n;
+        area += x[i] * y[j] - x[j] * y[i];
+    }
+    return CMaths::Abs(area) * 0.125f;  // half the cross products' sum, over the screen's area of 4
+}
+
+// #5821: a quad that covers more of the screen than this share fades out, gone at twice it. While what the clouds cover
+// is within VOLUMETRIC_CLOUD_MOST_SCREENS it's VOLUMETRIC_CLOUD_NO_LIMIT: none fades. Else the largest share that keeps
+// the drawn ones' sum within it
+#define VOLUMETRIC_CLOUD_NO_LIMIT 2.0f
+static float VolumetricCloudsShareLimit(const float (*shares)[NUM_VOLUMETRIC_CLOUD_QUADS], const bool *drawn,
+                                        Int32 numClouds, float total)
+{
+    if (total <= VOLUMETRIC_CLOUD_MOST_SCREENS)
+        return VOLUMETRIC_CLOUD_NO_LIMIT;
+    float low = 0.0f, high = 0.5f;  // a limit of 0.5 or more fades none: no quad covers more than the screen
+    for (Int32 step = 0; step < 16; step++)
+    {
+        float limit = (low + high) * 0.5f;
+        float sum = 0.0f;
+        for (Int32 c = 0; c < numClouds; c++)
+        {
+            if (!drawn[c])
+                continue;
+            for (Int32 a = 0; a < NUM_VOLUMETRIC_CLOUD_QUADS; a++)
+                if (shares[c][a] < 2.0f * limit)
+                    sum += shares[c][a];
+        }
+        if (sum > VOLUMETRIC_CLOUD_MOST_SCREENS)
+            high = limit;
+        else
+            low = limit;
+    }
+    return low;
+}
+#endif
 
 // Android's, but for this build's fade: fDist is worked out ahead of the test that uses it, the fade's own test is the
 // other way round (no alpha left or past the far distance first, and the sum in the else), and a full buffer is only
@@ -1188,18 +1322,39 @@ void CClouds::VolumetricCloudsRender()
     const int32 g = rgb;
     const int32 b = rgb;
 
-    Int32 n = 0;
 #ifdef PLATFORM_3DS
+    Int32 n = 0;
     CVector camForward = TheCamera.GetForward();
     const RwV2d *viewWindow = RwCameraGetViewWindow(Scene.camera);
-#endif
 
     // as many whole clouds as the temp vertex buffer holds (2034 vertices), drawn each time it's full
     Int32 maxImmediateModeVerticesAvailable =
         TEMPBUFFERVERTSIZE / NUM_VOLUMETRIC_CLOUD_VERTICES * NUM_VOLUMETRIC_CLOUD_VERTICES;
+#else
+    // #5821: PC drew every cloud as it went. Here a first pass moves, deletes and fades them as PC did and measures how
+    // much of the screen each of their quads covers; the second draws them. PC's clouds come in banks: 180 made at once
+    // (VolumetricClouds_Create) in a box some 400 m across, 800 m ahead, each three crossed quads up to 500 m across,
+    // blended into every pixel they cover. Flying into a bank, they covered the screen 50-90 times over, for a screen
+    // they'd made white many layers before: at 2560x1440 with 4x antialiasing on an RX 5700 XT, 25-35 ms more a frame
+    // with Smooth Gradients' 16-bit targets (Vulkan), 8-10 ms with 8-bit ones. While the quads cover more than
+    // VOLUMETRIC_CLOUD_MOST_SCREENS, those largest on screen (the nearest) fade out down to it
+    // (VolumetricCloudsShareLimit); of those gone whole, a fixed share by rank is drawn stronger by as much, at most
+    // VOLUMETRIC_CLOUD_THIN_SCREENS more, so the bank stays as white and as textured as PC's from fewer layers
+    static Int32 quadAlpha[NUM_VOLUMETRIC_CLOUDS][NUM_VOLUMETRIC_CLOUD_QUADS];
+    static float quadShare[NUM_VOLUMETRIC_CLOUDS][NUM_VOLUMETRIC_CLOUD_QUADS];
+    static bool cloudDrawn[NUM_VOLUMETRIC_CLOUDS];
+    float totalShare = 0.0f;
+    const CVector camRight = TheCamera.GetMatrix().GetRight();
+    const CVector camUp = TheCamera.GetMatrix().GetUp();
+    const CVector camForward = TheCamera.GetMatrix().GetForward();
+    const RwV2d *viewWindow = RwCameraGetViewWindow(TheCamera.m_pRwCamera);
+#endif
 
     for (Int32 c = 0; c < m_VolumetricCloudsUsedNum; c++)
     {
+#ifndef PLATFORM_3DS
+        cloudDrawn[c] = false;
+#endif
         if (ms_vc.bUsed[c])
         {
             float fCloudDistance = (ms_vc.pos[c] - posCamera).Magnitude();
@@ -1277,11 +1432,10 @@ void CClouds::VolumetricCloudsRender()
             if (alphaCloud <= 0)
                 continue;
             float screens = 0.0f;
-#endif
 
             Int32 colorIndex = 0;
             Int32 colorIndexCount = 0;
-
+#endif
             Int32 alpha[NUM_VOLUMETRIC_CLOUD_QUADS];
 
             for (Int32 a = 0; a < NUM_VOLUMETRIC_CLOUD_QUADS; a++)
@@ -1308,6 +1462,78 @@ void CClouds::VolumetricCloudsRender()
 #ifdef PLATFORM_3DS
             if (screens <= 0.0f || !PortFxFillTake(screens, false))
                 continue;
+#else
+            for (Int32 a = 0; a < NUM_VOLUMETRIC_CLOUD_QUADS; a++)
+            {
+                quadAlpha[c][a] = alpha[a];
+                quadShare[c][a] = 0.0f;
+                if (alpha[a] == 0)
+                    continue;
+                // the quad's corners: its vertices 0, 1, 4 and 2 go round it
+                static const Int32 ring[4] = {0, 1, 4, 2};
+                CVector corners[4];
+                for (Int32 k = 0; k < 4; k++)
+                {
+                    Int32 i = a * NUM_VOLUMETRIC_CLOUD_VERTICES / NUM_VOLUMETRIC_CLOUD_QUADS + ring[k];
+                    corners[k] = CVector(x + sx * ms_vc.modelX[i], y + sy * ms_vc.modelY[i], z + sz * ms_vc.modelZ[i]);
+                }
+                quadShare[c][a] =
+                    VolumetricCloudQuadScreenShare(corners, posCamera, camRight, camUp, camForward, viewWindow);
+                totalShare += quadShare[c][a];
+            }
+            cloudDrawn[c] = true;
+        }
+    }
+
+    const float shareLimit = VolumetricCloudsShareLimit(quadShare, cloudDrawn, m_VolumetricCloudsUsedNum, totalShare);
+    // the quads faded out whole (twice the limit or more) keep their white through a share of them drawn stronger: as
+    // much of the screen as VOLUMETRIC_CLOUD_THIN_SCREENS, each picked by a fixed rank, its alpha over that share
+    float overShare = 0.0f;
+    for (Int32 c = 0; c < m_VolumetricCloudsUsedNum; c++)
+    {
+        if (!cloudDrawn[c])
+            continue;
+        for (Int32 a = 0; a < NUM_VOLUMETRIC_CLOUD_QUADS; a++)
+            if (quadAlpha[c][a] != 0 && quadShare[c][a] >= 2.0f * shareLimit)
+                overShare += quadShare[c][a];
+    }
+    const float keepShare = overShare > VOLUMETRIC_CLOUD_THIN_SCREENS ? VOLUMETRIC_CLOUD_THIN_SCREENS / overShare : 1.0f;
+
+    Int32 n = 0;
+
+    // as many whole clouds as the temp vertex buffer holds (2034 vertices), drawn each time it's full
+    Int32 maxImmediateModeVerticesAvailable =
+        TEMPBUFFERVERTSIZE / NUM_VOLUMETRIC_CLOUD_VERTICES * NUM_VOLUMETRIC_CLOUD_VERTICES;
+
+    for (Int32 c = 0; c < m_VolumetricCloudsUsedNum; c++)
+    {
+        if (cloudDrawn[c])
+        {
+            sx = ms_vc.size[c].x;
+            sy = ms_vc.size[c].y;
+            sz = ms_vc.size[c].z;
+            x = ms_vc.pos[c].x;
+            y = ms_vc.pos[c].y;
+            z = ms_vc.pos[c].z;
+
+            Int32 colorIndex = 0;
+            Int32 colorIndexCount = 0;
+
+            Int32 alpha[NUM_VOLUMETRIC_CLOUD_QUADS];
+            for (Int32 a = 0; a < NUM_VOLUMETRIC_CLOUD_QUADS; a++)
+            {
+                alpha[a] = quadAlpha[c][a];
+                if (quadShare[c][a] > shareLimit)
+                {
+                    // what's left of it as it was (gone at twice the limit), and the rest drawn stronger if it's picked
+                    float fade = CMaths::Clamp((2.0f * shareLimit - quadShare[c][a]) / shareLimit, 0.0f, 1.0f);
+                    float rank = (c * NUM_VOLUMETRIC_CLOUD_QUADS + a) * 0.618034f;
+                    rank -= (Int32)rank;
+                    float picked = CMaths::Clamp((keepShare - rank) / VOLUMETRIC_CLOUD_THIN_BLEND + 1.0f, 0.0f, 1.0f);
+                    float kept = fade + (1.0f - fade) * picked / keepShare;
+                    alpha[a] = (Int32)CMaths::Min(alpha[a] * kept, 255.0f);
+                }
+            }
 #endif
 
             // Accepted as the original's: RV, PC's own code excludes mobile's form
@@ -1323,6 +1549,17 @@ void CClouds::VolumetricCloudsRender()
 
             for (Int32 i = 0; i < NUM_VOLUMETRIC_CLOUD_VERTICES; i++)
             {
+                // #5821: not a quad faded out, which PC drew with no alpha, blended into the screen for nothing
+                if (alpha[i / (NUM_VOLUMETRIC_CLOUD_VERTICES / NUM_VOLUMETRIC_CLOUD_QUADS)] == 0)
+                {
+                    colorIndexCount++;
+                    if (colorIndexCount == NUM_VOLUMETRIC_CLOUD_VERTICES / NUM_VOLUMETRIC_CLOUD_QUADS)
+                    {
+                        colorIndex++;
+                        colorIndexCount = 0;
+                    }
+                    continue;
+                }
                 RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[n], x + sx * ms_vc.modelX[i], y + sy * ms_vc.modelY[i],
                                    z + sz * ms_vc.modelZ[i]);
                 RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[n], color[colorIndex].red, color[colorIndex].green,

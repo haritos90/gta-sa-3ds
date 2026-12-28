@@ -989,7 +989,7 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult)
     pResult->m_fAmbientBlue_BeforeBrightness = pResult->m_fAmbientBlue;
 
     float AmbientMult = 1.0f;
-    float brightnessSetting = FrontEndMenuManager.m_field3c;
+    float brightnessSetting = FrontEndMenuManager.m_PrefsBrightness;
     if (brightnessSetting < 256.0f)
     {
         float Fraction = brightnessSetting / 256.0f;

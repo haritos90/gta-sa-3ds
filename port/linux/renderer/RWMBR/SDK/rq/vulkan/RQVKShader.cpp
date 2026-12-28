@@ -12,6 +12,7 @@
 
 #include "RQVK.h"
 #include "../../../../glue/renderer_glue.h"
+#include "../../../../../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 VKShader *VKShader::activeShader;
 float VKShader::colorAttribute[4] = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -282,7 +283,7 @@ void RQ_Command_rqBuildShader(char *&qData)
         }
     }
     if (!shad->Build(p, v))
-        fprintf(stderr, "renderer: Vulkan: shader of flags 0x%x not built: its draws are skipped\n", flags);
+        PortLogWarn("renderer: Vulkan: shader of flags 0x%x not built: its draws are skipped\n", flags);
     else
         vk::WarmPipelines(shad);  // PC: the pipeline list's of this shader, made before its draws (RQVKState.cpp)
     free((void *)p);

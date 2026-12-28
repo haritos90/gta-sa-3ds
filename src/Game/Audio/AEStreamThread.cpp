@@ -195,11 +195,11 @@ bool CAEStreamThread::Initialise(CAEStreamingChannel *pStreamingChannel)
 #ifdef PLATFORM_3DS
     const SIZE_T stackSize = GTASA_3DS_DECODER_STACK_SIZE;
     // Run stream decoding on New 3DS Core 3 below worker2, falling back to Core 1.
-    m_thread = PortCreateThreadCore3OrCore1(stackSize, MainLoop, this, CREATE_SUSPENDED, &field_4, 0x31, 0x2f,
+    m_thread = PortCreateThreadCore3OrCore1(stackSize, MainLoop, this, CREATE_SUSPENDED, &m_threadID, 0x31, 0x2f,
                                             PORT_THREAD_STREAM);
 #else
     const SIZE_T stackSize = 0;
-    m_thread = CreateThread(NULL, stackSize, MainLoop, this, CREATE_SUSPENDED, &field_4);
+    m_thread = CreateThread(NULL, stackSize, MainLoop, this, CREATE_SUSPENDED, &m_threadID);
     SetThreadPriority(m_thread, THREAD_PRIORITY_NORMAL);
 #endif
 
@@ -497,7 +497,7 @@ void CAEStreamThread::Service()
     if (NextTrackID != -1)
     {
         if (bUserNextTrack)
-            nextTrack = userTracksStuff.CreateDecoder(NextTrackID);
+            nextTrack = AEUserRadioTrackManager.CreateDecoder(NextTrackID);
         else
             nextTrack = new CAEVorbisDecoder(m_pTrackLoader->GetDataStream(NextTrackID), false);
 
@@ -520,7 +520,7 @@ void CAEStreamThread::Service()
     if (!cancelled && !concatenate)
     {
         if (bUserTrack)
-            track = userTracksStuff.CreateDecoder(TrackID);
+            track = AEUserRadioTrackManager.CreateDecoder(TrackID);
         else
             track = new CAEVorbisDecoder(m_pTrackLoader->GetDataStream(TrackID), false);
 
@@ -728,7 +728,7 @@ void CAEStreamThread::Service()
     if (NextTrackID != -1)
     {
         if (bUserNextTrack)
-            nextTrack = userTracksStuff.CreateDecoder(NextTrackID);
+            nextTrack = AEUserRadioTrackManager.CreateDecoder(NextTrackID);
         else
             nextTrack = new CAEVorbisDecoder(m_pTrackLoader->GetDataStream(NextTrackID), false);
 
@@ -751,7 +751,7 @@ void CAEStreamThread::Service()
     else
     {
         if (bUserTrack)
-            track = userTracksStuff.CreateDecoder(TrackID);
+            track = AEUserRadioTrackManager.CreateDecoder(TrackID);
         else
             track = new CAEVorbisDecoder(m_pTrackLoader->GetDataStream(TrackID), false);
 

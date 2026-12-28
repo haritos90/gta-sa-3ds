@@ -19,7 +19,12 @@ extern uint32 TimeStartedCountingForFade;
 // Name ours, as Android's, not the original's (unconfirmed)
 #define SAVE_WORK_BUFFER_SIZE 0xc800
 
-// the save slots (ms_Slots, ms_SlotFileName and ms_SlotSaveDate): PC's 8, Android's 9
+// a value a Save or Load function writes or reads with SaveDataToWorkBuffer(&x, sizeof(x)): the size PC's saves have
+// it in, on every build (#5854; the structures written whole are SaveLayout.cpp's)
+#define SAVED_SIZE(x, n) static_assert(sizeof(x) == (n), "PC's saves have " #x " in " #n " bytes")
+
+// the save slots (ms_Slots, ms_SlotFileName and ms_SlotSaveDate): PC's 8, Android's 9. Since #5738 there's no limit
+// (CSaveSlotInfo below): these are the files PC 1.0's own exe reads, GTASAsf1.b to GTASAsf8.b
 #define NUM_SAVE_SLOTS 8  // real name unknown
 // a slot's date and time line (ms_SlotSaveDate), and the load file's names (ms_LoadFileName and
 // ms_LoadFileNameWithPath), MAX_PATH long as the other file names. (fix) PC's were 100 bytes (Android's MAX_PATH): a
@@ -39,6 +44,22 @@ extern uint32 TimeStartedCountingForFade;
 // six hours (in game minutes) pass
 #define SAVE_PLAYER_HEALTH_CAP 200  // real name unknown
 #define SAVE_TIME_PASSED 360  // real name unknown
+
+// #5738 (the user's request, 2026-12-17: "We should support an infinite amount of saves"): one save file in the list
+// C_PcSave::PopulateSlotInfo makes, which takes the place of PC's fixed ms_Slots, ms_SlotFileName and ms_SlotSaveDate
+// (eight rows each). Any GTASAsf<n>.b in the user folder is listed, n from 1 up, so PC's GTASAsf1.b-GTASAsf8.b are
+// still slots 1-8 and more saves are GTASAsf9.b, GTASAsf10.b...
+struct CSaveSlotInfo
+{
+    int32 Slot;  // 0 up: the file GTASAsf<Slot + 1>.b
+    int32 State;  // ms_Slots' value: SLOT_FILLED (PC's only listed state) or SLOT_CORRUPTED
+    // the whole file's checksum tested (C_PcSave::CheckSlot). PC tested every slot each time the menu opened; that's
+    // done for a save once its row is first drawn, so a list of hundreds opens as fast as one of eight
+    bool8 bChecked;
+    SYSTEMTIME SaveTime;  // CSimpleVariablesSaveStructure's m_SaveTime: the list's order (CompareSaveSlots)
+    char Name[MAX_PATH];  // ms_SlotFileName's row: the mission name, or FEC_SLC's text once it's found corrupted
+    char Date[SAVE_SLOT_DATE_LENGTH];  // ms_SlotSaveDate's row: the date and time, once checked
+};
 
 class CGenericGameStorage
 {
@@ -99,24 +120,30 @@ public:
     static bool CheckDataNotCorrupt(int SlotNumber, char *FileName);
     static char *GetNameOfSavedGame(int SlotNumber);
     // inline (GenericGameStorage.h:140): by value, as Android's; Frontend.cpp's out-of-line copy is 572eb0 (PCSave.cpp's
-    // 619020 returns &ms_Slots[i] and is another accessor, not this one)
-    static int GetSlot(int32 i) { return ms_Slots[i]; }
+    // 619020 returns &ms_Slots[i] and is another accessor, not this one). #5738: the slot's state in the list,
+    // SLOT_FREE for a slot with no save
+    static int GetSlot(int32 i);
     // libGTASA's DWARF declares this (GenericGameStorage.h:141); no libGTASA unit defines it
     static char *GetValidSaveName();
-    // inline (GenericGameStorage.h:202, int32 *); PCSave.cpp's out-of-line copy is 619020
-    static int32 *GetSlotPC(int slotNum) { return &ms_Slots[slotNum]; }
-    // inline (GenericGameStorage.h:203)
-    static char *GetSlotFileNamePC(int slotNum) { return ms_SlotFileName[slotNum]; }
-    // inline (GenericGameStorage.h:204): libGTASA's GetSavedGameDateAndTime inlines it (GenericGameStorage.cpp:109),
-    // and GenericGameStorage.cpp's out-of-line copy is 618cf0
-    static char *GetSlotSaveDatePC(int slotNum) { return ms_SlotSaveDate[slotNum]; }
+    // #5738: PC's GetSlotPC, GetSlotFileNamePC and GetSlotSaveDatePC (inline, GenericGameStorage.h:202-204) read the
+    // fixed arrays; these read the list. The list's saves in its order (newest first), a slot's entry (NULL for none),
+    // and the lowest slot no file has, which a new save takes
+    static int32 GetNumberOfSaves();
+    static CSaveSlotInfo *GetSaveInList(int32 Entry);
+    static CSaveSlotInfo *FindSaveSlot(int32 Slot);
+    static int32 GetFreeSaveSlot();
+    // C_PcSave::PopulateSlotInfo's: the list emptied, a file found (any GTASAsf<n>.b, listed or not, so a new save never
+    // takes its number), a save listed, and the list put in its order
+    static void ClearSaveList();
+    static void NoteSaveFile(int32 Slot);
+    static CSaveSlotInfo *AddSaveToList(int32 Slot);
+    static void SortSaveList();
     // in-class bodies at libGTASA's DWARF places (GenericGameStorage.h:211-214 and :215-219, a declaration, braces and a
     // statement each), which nothing has code for, on PC's ms_bFailed. Their IL keeps GenericGameStorage.cpp's
     // Placeable.h GetPosition ahead of matrix.h's precompiled GetTranslate with Draw.h's InitialiseFog (pch7)
     static void SetStorageFailed(bool bFailed) { ms_bFailed = bFailed; }
     static bool GetStorageFailed() { return ms_bFailed; }
     static bool RestoreForStartLoad();
-    static void InitNewSettingsAfterLoad();
     static void DoGameSpecificStuffBeforeSave();
     static void MakeValidSaveName(int SlotNumber);
     static void InitRadioStationPositionList();
@@ -125,6 +152,9 @@ public:
     static GxtChar *GetSlotSaveDate(int);
     static bool FileIsLoading();
     static float GetPercentageOfFileLoaded();
+    // `gta_sa --save-roundtrip <save> <folder>` (SaveRoundTrip.cpp, #5854): the blocks that need no game files loaded
+    // from the save and written again into the folder, for tools/save-roundtrip.py; the exit status
+    static int RunSaveRoundTrip(const char *pSaveFile, const char *pOutFolder);
 
 private:
     // not in the DWARF (friends never are): these read the private statics
@@ -152,9 +182,21 @@ private:
     static bool SaveWorkBuffer(bool bWithChecksum);
     static bool LoadWorkBuffer();
     static void ReportError(CGenericGameStorage::eBlocks block, CGenericGameStorage::eSaveLoadError error);
-    static int32 ms_Slots[NUM_SAVE_SLOTS];
-    static char ms_SlotFileName[NUM_SAVE_SLOTS][MAX_PATH];
-    static char ms_SlotSaveDate[NUM_SAVE_SLOTS][SAVE_SLOT_DATE_LENGTH];
+    // #5738: PC's ms_Slots, ms_SlotFileName and ms_SlotSaveDate are the list (GenericGameStorage.cpp's SaveList)
+};
+
+// The save format's layout checks (SaveLayout.cpp, written by tools/save-layout.py, #5854): the size and every member's
+// offset of each structure the save code writes whole, PC 1.0's on every build (static_asserts), and its bit-fields'
+// places, which only a run can see (CheckBits, which `gta_sa --save-roundtrip` runs). The saved structures with private
+// members befriend it
+class CSaveLayoutCheck
+{
+public:
+    static int CheckBits();  // the number of bit-fields not where PC's saves have them
+
+private:
+    static void CheckSizesAndOffsets();
+    static void ClearBitField(int Field, void *pStructure);
 };
 
 // ms_Slots' states (anonymous in the DWARF, GenericGameStorage.h:263)

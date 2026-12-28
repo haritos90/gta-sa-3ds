@@ -67,9 +67,11 @@ const int CTaskComplexSitDownThenIdleThenStandUp::ms_iDuration = 20000;
 const float CTaskSimpleWaitForBus::ms_fBoardBusThresholdSpeed = 0.005f;
 
 // libGTASA's rows put all of CreateFirstSubTask's test (TaskBasic.cpp:6368) at one column, the condition's start, where a
-// written-out `&&` has a row at the `&&` for its second compare: a macro (placeholder name). Android writes it as a `&`,
+// written-out `&&` has a row at the `&&` for its second compare: a macro. Android writes it as a `&`,
 // which cl compiles to both compares and an and; PC's bytes are the `&&`'s branches
-#define UNK_MACRO_6354D0(progress, task) ((progress) != -1 && (task) != NULL)
+// real name unknown: named from its use in CTaskComplexUseSequence::CreateFirstSubTask: a progress to hand on and a
+// task to take it (was UNK_MACRO_6354D0)
+#define HAS_PROGRESS_FOR_TASK(progress, task) ((progress) != -1 && (task) != NULL)
 
 // Android's, right before ms_taskSequence (its TaskBasic.cpp:2237): the file's one plain zero global, so it opens the
 // file's .bss (c17898), ahead of the header constants
@@ -3984,7 +3986,7 @@ CTask *CTaskComplexUseSequence::CreateFirstSubTask(CPed *pPed)
         return NULL;
 
     CTask *p = CTaskSequences::ms_taskSequence[m_id].CreateFirstSubTask(pPed, m_iProgress1, m_iRepeatProgress);
-    if (UNK_MACRO_6354D0(m_iProgress2, p))
+    if (HAS_PROGRESS_FOR_TASK(m_iProgress2, p))
     {
         if (p->GetTaskType() == CTaskTypes::TASK_COMPLEX_USE_SEQUENCE)
         {

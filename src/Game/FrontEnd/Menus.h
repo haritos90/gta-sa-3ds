@@ -72,6 +72,9 @@ enum
     // Restore Defaults
     SCR_DISPLAY_SUBTITLES,
     SCR_DEFAULT_SUBTITLES,
+    // not PC's: Display > Graphics' Draw Distance page (#5824; the user's layout, 2026-12-23): PC's Draw Distance
+    // slider (Graphics' row before), Car Spawn Distance and Pedestrian Spawn Distance. No Restore Defaults, as Graphics
+    SCR_DISPLAY_DRAW_DISTANCE,
 #ifdef PLATFORM_3DS
     SCR_UPDATE,
     SCR_3DS_EFFECTS,
@@ -90,7 +93,7 @@ enum
 #define NUM_MENU_ENTRIES 12  // real name unknown
 #define MENU_TEXT_KEY_LENGTH 8  // real name unknown
 
-// an entry's alignment (sMenuEntry's m_Unknown10[0]): DrawStandardMenus draws it left-aligned, right-aligned or, for
+// an entry's alignment (sMenuEntry's m_nAlign): DrawStandardMenus draws it left-aligned, right-aligned or, for
 // anything else, centred (the table's centred entries have 3). Real names unknown: Android has the literals
 #define MENU_ALIGN_LEFT 1  // real name unknown
 #define MENU_ALIGN_RIGHT 2  // real name unknown
@@ -102,10 +105,12 @@ struct sMenuEntry
     char m_szName[MENU_TEXT_KEY_LENGTH];  // GXT key of its text
     int8 m_nTextType;  // signed on PC: ProcessUserInput's slot test is a signed compare
     int8 m_nTargetMenu;  // the screen it leads to
-    uint8 m_Unknown11;
+    // 0x0b: m_nX's alignment (was m_Unknown11, 0 in every entry and read by nothing)
     int16 m_nX;
     int16 m_nY;
-    int8 m_Unknown10[2];
+    // real name unknown: named from its use in DrawStandardMenus (was m_Unknown10[0]; m_Unknown10[1], 0 in every entry
+    // and read by nothing, was the struct's trailing alignment to 0x12)
+    int8 m_nAlign;
 };
 
 typedef struct
@@ -261,7 +266,30 @@ enum
     MENUOPT_SUBTITLE_OPACITY,
     // Display's Screen page's Start-up Window row, Show or Skip (Frontend_PC.cpp's GetSkipDeviceWindow), not PC's
     MENUOPT_STARTUP_WINDOW,
+    // Display's Graphics page's Draw Into Fog row, On or Off (sa.ini's DrawDistanceToFog, CRenderer::GetDrawToFog,
+    // #5783), not PC's
+    MENUOPT_ONOFF_DRAW_TO_FOG,
+    // Display's Screen page's Display Mode row, Full Screen, Borderless or Windowed (Frontend_PC.cpp's GetWindowMode,
+    // #5808), not PC's
+    MENUOPT_WINDOW_MODE,
+    // Display's Graphics page's Render Scale row, 50% to 400% (Frontend_PC.cpp's GetRenderScale, #5816), not PC's
+    MENUOPT_RENDER_SCALE,
+    // Display > Graphics > Draw Distance's Car Spawn Distance and Pedestrian Spawn Distance rows, 100% to 300%
+    // (CCarCtrl::GetCarSpawnDistanceSetting, CPopulation::GetPedSpawnDistanceSetting; #5824), not PC's
+    MENUOPT_CAR_SPAWN_DISTANCE,
+    MENUOPT_PED_SPAWN_DISTANCE,
+    // and its Grass Distance row, Off (PC's) or 100% to 300% (CPlantMgr::GetGrassDistanceSetting; #5824), not PC's
+    MENUOPT_GRASS_DISTANCE,
+    // Display > Other's Traffic Variety row, On or Off (sa.ini's TrafficVariety, CStreaming::ms_bTrafficVariety;
+    // #5807), not PC's
+    MENUOPT_ONOFF_TRAFFIC_VARIETY,
+    // Display > Other's Keep Traffic When Turning row, On or Off (sa.ini's KeepTrafficWhenTurning,
+    // CCarCtrl::GetKeepTrafficSetting; #5851), not PC's
+    MENUOPT_ONOFF_KEEP_TRAFFIC,
+    // Display > Graphics' PS2 Visuals row, On or Off (sa.ini's PS2Visuals, GetPS2Visuals; #5791), not PC's
+    MENUOPT_ONOFF_PS2_VISUALS,
 };
+
 
 // what a menu entry shows (sMenuEntry's m_nTextType): Android's up to the slots. PC has no SLOTAUTO and CP slots,
 // so its TI_OPTION is 12 (ProcessUserInput)

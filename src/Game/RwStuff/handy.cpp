@@ -28,10 +28,6 @@ void DestroyDebugFont()
 {
 }
 
-void ObrsPrintfString(const char *pString, short X, short Y)
-{
-}
-
 void FlushObrsPrintfs()
 {
 }

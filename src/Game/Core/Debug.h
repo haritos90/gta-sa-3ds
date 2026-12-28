@@ -40,7 +40,6 @@ public:
     static void DumpGameInfo();
 };
 
-void SetupExceptionHandler();
 uint32 *GetReturnAddress();
 uint32 *GetStackPointer();
 

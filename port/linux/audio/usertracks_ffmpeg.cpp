@@ -28,6 +28,7 @@
 #include "Audio/AEStreamingDecoder.h"
 #include "Audio/AudioFileQT.h"
 #include "Audio/AEWMADecoder.h"
+#include "../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -177,7 +178,7 @@ struct tPortAudioFile
             if (Trace()) {
                 char error[AV_ERROR_MAX_STRING_SIZE];
                 av_strerror(result, error, sizeof(error));
-                fprintf(stderr, "usertracks: %s: can't open it (%s)\n", dataStream ? "stream" : name.c_str(), error);
+                PortLogWarn("usertracks: %s: can't open it (%s)\n", dataStream ? "stream" : name.c_str(), error);
             }
             return false;
         }
@@ -213,9 +214,9 @@ struct tPortAudioFile
         else if (format->duration != AV_NOPTS_VALUE && format->duration > 0)
             lengthMs = (long)(format->duration / (AV_TIME_BASE / 1000));
         if (Trace())
-            fprintf(stderr, "usertracks: %s: %s, %d Hz, %d channels, %ld ms, out %d Hz\n",
-                    dataStream ? "stream" : name.c_str(), codec->name, decoder->sample_rate,
-                    decoder->ch_layout.nb_channels, lengthMs, sampleRate);
+            PortLogInfo("usertracks: %s: %s, %d Hz, %d channels, %ld ms, out %d Hz\n",
+                        dataStream ? "stream" : name.c_str(), codec->name, decoder->sample_rate,
+                        decoder->ch_layout.nb_channels, lengthMs, sampleRate);
         return lengthMs >= 0;
     }
 

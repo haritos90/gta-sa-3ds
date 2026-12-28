@@ -230,15 +230,15 @@ void CGame::FinalShutdown()
 }
 
 // A fix of the subtitles lost after a focus change in a cutscene (focB). The window's return asks for the pause menu
-// (m_field33), but CGame::Process doesn't run the menu while a cutscene is processing, so the request waited until
+// (m_bWantsToOpenMenu), but CGame::Process doesn't run the menu while a cutscene is processing, so the request waited until
 // the script was done with its cutscenes (the intro's two: 80 s). All that time CHud::Draw, which draws nothing while
 // the menu is asked for, drew no subtitles (DrawSubtitles is in Draw while CTheScripts::bDrawSubtitlesBeforeFade, its
 // default). PC never showed it, as it skipped the cutscene on the window's return. Now the cutscene plays on (#5541,
 // #5542), so the return doesn't ask for the menu during one: the player is back watching it
 void CGame::InitAfterLostFocus()
 {
-    if (!FrontEndMenuManager.m_MainMenu && !FrontEndMenuManager.m_field5c && !CCutsceneMgr::IsCutsceneProcessing())
-        FrontEndMenuManager.m_field33 = true;
+    if (!FrontEndMenuManager.m_MainMenu && !FrontEndMenuManager.m_bMenuActive && !CCutsceneMgr::IsCutsceneProcessing())
+        FrontEndMenuManager.m_bWantsToOpenMenu = true;
 }
 
 bool CGame::Initialise(const char *pDatFile)
@@ -264,7 +264,7 @@ bool CGame::Initialise(const char *pDatFile)
 
     Init2(pDatFile);
 
-    InitUnknownRenderingSubsystem();
+    InitStencilShadows();
 
     LoadingScreen("Loading the Game", "Start script", NULL);
 
@@ -426,12 +426,8 @@ void CGame::ReInitGameObjectVariables()
     CPad::GetPad(1)->Clear(true, true);
 }
 
-void CGame::ReloadIPLs()
-{
-}
-
 // FAKEMATCH (#4398): from here to CanSeeWaterFromCurrArea the definitions are in Android's order (Game.cpp:461-1057),
-// with three invented dead references (in TidyUpMemory, EmptyGameFunction and DrasticTidyUpMemory) that hold them the
+// with invented dead references (in TidyUpMemory and DrasticTidyUpMemory; a third was in EmptyGameFunction, gone with it) that hold them the
 // rounds the original's Game.obj shows (53c500..53c830, around the std::vector<const CTask *> instances; tpl, #3750
 // 7258887293). PC's bodies have nothing of their own that could hold them.
 void CGame::ShutDownForRestart()
@@ -638,10 +634,10 @@ void CGame::Process()
     CCutsceneMgr::Update();
 
 #ifdef PLATFORM_3DS
-    Port3dsCutsceneSkipSync(Port3dsCutsceneSkipState(), FrontEndMenuManager.m_field5c != 0, TIMER_PAUSED,
+    Port3dsCutsceneSkipSync(Port3dsCutsceneSkipState(), FrontEndMenuManager.m_bMenuActive != 0, TIMER_PAUSED,
                             CPad::GetPad(0)->NewState.ButtonCross != 0);
     if (Port3dsCanProcessMenuInCutscene(CCutsceneMgr::IsCutsceneProcessing(), CCutsceneMgr::IsCutsceneLoaded(),
-                                        FrontEndMenuManager.m_field5c != 0, CTimer::m_CodePause))
+                                        FrontEndMenuManager.m_bMenuActive != 0, CTimer::m_CodePause))
         FrontEndMenuManager.Process();
 #else
     if (!CCutsceneMgr::IsCutsceneProcessing() && !CTimer::m_CodePause)
@@ -995,15 +991,6 @@ void CGame::TidyUpMemory(bool bMoveTextures, bool bWait)
         D3DPoolsReleaseTextures(GAME_TIDY_UP_NUM_TEXTURES);
         D3DPoolsReleaseIndexBuffers(GAME_TIDY_UP_NUM_INDEX_BUFFERS);
     }
-}
-
-// PC-only stub with no name or use in any source (was FAKEMATCH #2911; closed as unimprovable, maintainer 2026-11-19)
-// EmptyGameFunction is written as a free function with an invented name: nothing in the exe
-// refers to it, so its class, name and parameters are unknown, and only its address puts it here.
-void EmptyGameFunction() // real name unknown: an empty function nothing calls (was sub_53C530)
-{
-    if (0)
-        CGame::CanSeeOutSideFromCurrArea();  // FAKEMATCH (#4398)
 }
 
 bool CGame::CanSeeOutSideFromCurrArea()

@@ -3937,6 +3937,13 @@ static const LocEntry kLocTable[] = {
       "O progresso foi salvo. Libere espaço no cartão SD e reinicie.",
       "Postęp został zapisany. Zwolnij miejsce na karcie SD i uruchom ponownie.",
       "İlerleme kaydedildi. SD kartta yer açıp yeniden başlatın."}},
+    {"save.new_file",
+     {"New Save File", "Nouvelle sauvegarde", "Neuer Spielstand", "Nuovo salvataggio", "Nueva partida guardada",
+      "Новое сохранение", "Нове збереження", "Novo jogo salvo", "Nowy zapis", "Yeni kayıt dosyası"}},
+    {"save.none_present",
+     {"No Save Files Present", "Aucune sauvegarde", "Keine Spielstände", "Nessun salvataggio",
+      "No hay partidas guardadas", "Нет сохранений", "Немає збережень", "Nenhum jogo salvo", "Brak zapisów",
+      "Kayıt dosyası yok"}},
 };
 
 }  // namespace

@@ -11,10 +11,11 @@ bool isForegroundWindow();
 class CGamma
 {
 public:
-    int32 m_field0;  // 0x0: whether the device can do it
-    float m_field4;  // 0x4
-    float m_field8;  // 0x8: the last gamma set
-    float m_fieldc;  // 0xc: the last gamma asked for
+    // real names unknown for the four: named from their use in CGamma::init and CGamma::setGamma
+    int32 m_bCanSetGamma;  // 0x0: whether the device can do it (was m_field0)
+    float m_fInitialGamma;  // 0x4: init sets it to 0.5, and nothing reads it (was m_field4)
+    float m_fCurrentGamma;  // 0x8: the last gamma set (was m_field8)
+    float m_fRequestedGamma;  // 0xc: the last gamma asked for (was m_fieldc)
     // nothing in it, but gamma's initialiser (855fc0) hands atexit a bare ret (856c80), which only a destructor gives
     CGamma();
     ~CGamma();

@@ -4890,10 +4890,3 @@ bool CEventHandler::IsKillTaskAppropriate(CPed *pPed, CPed *pOtherPed, const CEv
     return true;
 }
 
-void CEventHandler::RecordPassiveEvent(const CEvent &event)
-{
-}
-
-void CEventHandler::RecordActiveEvent(const CEvent &event)
-{
-}

@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include <vector>
+#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 namespace {
 
@@ -19,7 +20,7 @@ bool Ok(VkResult result, const char *what)
 {
     if (result == VK_SUCCESS)
         return true;
-    fprintf(stderr, "render check: %s failed (%d)\n", what, (int)result);
+    PortLogError("render check: %s failed (%d)\n", what, (int)result);
     return false;
 }
 
@@ -87,7 +88,7 @@ struct Check
         unsigned numExtensions = 0;
         if (!PortWindowVulkanInstanceExtensions(&numExtensions, NULL))
         {
-            fprintf(stderr, "render check: the window has no Vulkan instance extensions\n");
+            PortLogInfo("render check: the window has no Vulkan instance extensions\n");
             return false;
         }
         std::vector<const char *> extensions(numExtensions);
@@ -117,9 +118,9 @@ struct Check
         {
             VkPhysicalDeviceProperties candidate;
             vkGetPhysicalDeviceProperties(devices[i], &candidate);
-            fprintf(stderr, "render check: Vulkan device %u: %s, Vulkan %u.%u.%u\n", i, candidate.deviceName,
-                    VK_API_VERSION_MAJOR(candidate.apiVersion), VK_API_VERSION_MINOR(candidate.apiVersion),
-                    VK_API_VERSION_PATCH(candidate.apiVersion));
+            PortLogInfo("render check: Vulkan device %u: %s, Vulkan %u.%u.%u\n", i, candidate.deviceName,
+                        VK_API_VERSION_MAJOR(candidate.apiVersion), VK_API_VERSION_MINOR(candidate.apiVersion),
+                        VK_API_VERSION_PATCH(candidate.apiVersion));
             if (physical || (wanted && (uint32_t)atoi(wanted) != i) || candidate.apiVersion < VK_API_VERSION_1_3 ||
                 !HasExtension(devices[i], VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME))
                 continue;
@@ -141,17 +142,17 @@ struct Check
         }
         if (!physical)
         {
-            fprintf(stderr, "render check: no Vulkan 1.3 device with push descriptors that draws to the window\n");
+            PortLogInfo("render check: no Vulkan 1.3 device with push descriptors that draws to the window\n");
             return false;
         }
         VkPhysicalDeviceDriverProperties driver = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
         VkPhysicalDeviceProperties2 properties2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
         properties2.pNext = &driver;
         vkGetPhysicalDeviceProperties2(physical, &properties2);
-        fprintf(stderr, "render check: Vulkan renderer: %s\n", properties.deviceName);
-        fprintf(stderr, "render check: Vulkan version: %u.%u.%u, driver %s %s\n",
-                VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion),
-                VK_API_VERSION_PATCH(properties.apiVersion), driver.driverName, driver.driverInfo);
+        PortLogInfo("render check: Vulkan renderer: %s\n", properties.deviceName);
+        PortLogInfo("render check: Vulkan version: %u.%u.%u, driver %s %s\n",
+                    VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion),
+                    VK_API_VERSION_PATCH(properties.apiVersion), driver.driverName, driver.driverInfo);
 
         float priority = 1.0f;
         VkDeviceQueueCreateInfo queueInfo = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
@@ -179,7 +180,7 @@ struct Check
         vkGetPhysicalDeviceSurfaceFormatsKHR(physical, surface, &numFormats, NULL);
         if (!numFormats)
         {
-            fprintf(stderr, "render check: the surface has no formats\n");
+            PortLogInfo("render check: the surface has no formats\n");
             return false;
         }
         std::vector<VkSurfaceFormatKHR> formats(numFormats);
@@ -309,8 +310,8 @@ struct Check
             return false;
         int pixelWidth, pixelHeight;
         PortWindowGetDrawableSize(&pixelWidth, &pixelHeight);
-        fprintf(stderr, "render check: swapchain %ux%u of %u images (format %d), drawable %dx%d\n", extent.width,
-                extent.height, numImages, (int)swapInfo.imageFormat, pixelWidth, pixelHeight);
+        PortLogInfo("render check: swapchain %ux%u of %u images (format %d), drawable %dx%d\n", extent.width,
+                    extent.height, numImages, (int)swapInfo.imageFormat, pixelWidth, pixelHeight);
         return true;
     }
 };
@@ -329,6 +330,6 @@ int PortWindowVulkanRenderCheck()
     }
     PortWindowDestroy();
     PortWindowShutdown();
-    fprintf(stderr, "render check: %s\n", ok ? "ok" : "failed");
+    PortLogInfo("render check: %s\n", ok ? "ok" : "failed");
     return ok ? 0 : 1;
 }

@@ -4,11 +4,16 @@
      CRT's fopen and _chdir) with char paths, which Windows reads in the ANSI code page. PC ran in the system's (1252 on
      a Western Windows), so a user name, a documents folder, an install folder or a user track named with letters
      outside it (Cyrillic or CJK on a Western Windows) came back as '?' and couldn't be opened: no saves, no settings, no
-     user tracks. Windows 10 1903 and later take this; older Windows keep the system's code page, as PC. -->
+     user tracks. Windows 10 1903 and later take this; older Windows keep the system's code page, as PC.
+     Per-monitor DPI aware (v2, #5808): the window, its client area and the mouse are in the monitor's own pixels, so a
+     window or the borderless full screen on a scaled display (125%, 150%) isn't drawn small and stretched by Windows,
+     blurred; a window moved to a monitor of another scale keeps its size in pixels. -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <application xmlns="urn:schemas-microsoft-com:asm.v3">
     <windowsSettings>
       <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
     </windowsSettings>
   </application>
 </assembly>

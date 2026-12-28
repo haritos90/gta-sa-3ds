@@ -246,14 +246,6 @@ int32 CFileMgr::Tell(s_native id)
     return RwOsGetFileInterface()->rwftell(HANDLE_FILE(id));
 }
 
-void CFileMgr::InitCdSystem()
-{
-}
-
-void CFileMgr::InitCd()
-{
-}
-
 int CFileMgr::GetErrorReadWrite(s_native FileHandle)
 {
 #ifdef PLATFORM_3DS

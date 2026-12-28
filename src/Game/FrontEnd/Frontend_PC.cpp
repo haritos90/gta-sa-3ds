@@ -10,6 +10,7 @@
 #include "Frontend.h"
 #include "Menus.h"
 #include "loadingscreen.h"  // Display > Other's Skip Intro row (#5683)
+#include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 // the settings file's version (6), a const with no name. Defined before Camera.h, as the original's .rdata has it right
 // before Camera.h's MAX_HORIZ_MOUSE_ACCEL, which comes before handlingMgr.h's constants (AudioEngine.h brings that): any
 // other order leaves padding after the last of them before ControllerActionsAvailableOnFoot, and the data check of
@@ -33,6 +34,7 @@ const int32 SETTINGS_FILE_VERSION = 6;
 #include "hud.h"  // Display > Interface > Subtitles' settings
 #include "../Renderer/PostEffects.h"
 #include "../Renderer/sprite2d.h"
+#include "../SaveLoad/GenericGameStorage.h"
 #include "../SaveLoad/pcsave.h"
 #include "../Text/text.h"
 #include "../Vehicles/Vehicle.h"
@@ -40,11 +42,16 @@ const int32 SETTINGS_FILE_VERSION = 6;
 #include "../win/win.h"
 #include "../win/osw.h"
 #include "../Core/Renderer.h"
+#include "../Control/carctrl.h"
+#include "../Peds/population.h"
+#include "../Pipes/PC_PlantsMgr.h"
 #include "../Core/UserSettings.h"
 #ifdef PLATFORM_3DS
 #include "loc_3ds.h"
 #include "settings_presets_3ds.h"
 #endif
+#include "../Renderer/Streaming.h"
+#include "../Core/TimeCycle.h"  // PS2 Visuals' colours (#5791)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -273,7 +280,7 @@ void CMenuManager::CentreMousePointer()
 
         Point.x = RsGlobal.screenWidth / 2;
         Point.y = RsGlobal.screenHeight / 2;
-        ClientToScreen((HWND)PSGLOBAL(m_field0), &Point);
+        ClientToScreen((HWND)PSGLOBAL(hWnd), &Point);
         SetCursorPos(Point.x, Point.y);
 
         // the original's own second POINT: it converts the halves from slots of their own (written straight into
@@ -337,7 +344,7 @@ void CMenuManager::SaveSettings()
     Settings.radioStation = m_PrefsRadioStation;
     Settings.autoRetune = m_PrefsAutoRetune != 0;
     Settings.bass = m_PrefsUseBass != 0;
-    Settings.brightness = m_field3c;
+    Settings.brightness = m_PrefsBrightness;
     Settings.mipMap = m_PrefsMipMap;
     Settings.autoMediaScan = m_PrefsAutoMediaScan;
     // FXAA's level is the port's FXAA setting (its own key): the level beneath it is kept, as gta_sa.set had it
@@ -350,7 +357,7 @@ void CMenuManager::SaveSettings()
     Settings.controlMethod = m_ControlMethod;
     Settings.language = m_PrefsLanguage;
     Settings.hud = m_PrefsDisplayHud != 0;
-    Settings.radarMode = m_field24;
+    Settings.radarMode = m_PrefsRadarMode;
     Settings.playMode = m_PrefsPlayMode;
     Settings.savePhotos = m_PrefsSavePhotosToGallery;
     Settings.joyInvert[0] = m_PrefsJoyLeftXInvert;
@@ -401,8 +408,8 @@ RwInt32 SavedResolutionMode()
         return -1;
     if (sscanf(Text.c_str(), "%dx%dx%d", &Width, &Height, &Depth) != 3)
     {
-        fprintf(stderr, "sa.ini: [Display] Resolution=%s isn't <width>x<height>x<depth>; the default is used\n",
-                Text.c_str());
+        PortLogWarn("sa.ini: [Display] Resolution=%s isn't <width>x<height>x<depth>; the default is used\n",
+                    Text.c_str());
         return -1;
     }
     RwVideoMode VideoMode;
@@ -417,8 +424,8 @@ RwInt32 SavedResolutionMode()
             VideoMode.depth == Depth)
             return i;
     }
-    fprintf(stderr, "sa.ini: [Display] Resolution=%s isn't a mode of this display; the default is used\n",
-            Text.c_str());
+    PortLogWarn("sa.ini: [Display] Resolution=%s isn't a mode of this display; the default is used\n",
+                Text.c_str());
     return -1;
 }
 
@@ -456,7 +463,7 @@ void CMenuManager::LoadSettings()
     Settings.radioStation = m_PrefsRadioStation;
     Settings.autoRetune = m_PrefsAutoRetune != 0;
     Settings.bass = m_PrefsUseBass != 0;
-    Settings.brightness = m_field3c;
+    Settings.brightness = m_PrefsBrightness;
     Settings.mipMap = m_PrefsMipMap;
     Settings.autoMediaScan = m_PrefsAutoMediaScan;
     Settings.antiAliasing = m_PrefsAntiAliasingDisp & ~ANTIALIASING_FXAA_LEVEL;  // the level (#5683: FXAA's bit)
@@ -467,7 +474,7 @@ void CMenuManager::LoadSettings()
     Settings.controlMethod = m_ControlMethod;
     Settings.language = m_PrefsLanguage;
     Settings.hud = m_PrefsDisplayHud != 0;
-    Settings.radarMode = m_field24;
+    Settings.radarMode = m_PrefsRadarMode;
     Settings.playMode = m_PrefsPlayMode;
     Settings.savePhotos = m_PrefsSavePhotosToGallery;
     Settings.joyInvert[0] = m_PrefsJoyLeftXInvert;
@@ -489,7 +496,7 @@ void CMenuManager::LoadSettings()
     m_PrefsRadioStation = (Int8)Settings.radioStation;
     m_PrefsAutoRetune = Settings.autoRetune;
     m_PrefsUseBass = Settings.bass;
-    m_field3c = Settings.brightness;
+    m_PrefsBrightness = Settings.brightness;
     m_PrefsMipMap = Settings.mipMap;
     m_PrefsAutoMediaScan = Settings.autoMediaScan;
     m_PrefsAntiAliasingDisp = Settings.antiAliasing;
@@ -499,7 +506,7 @@ void CMenuManager::LoadSettings()
     m_ControlMethod = (Int8)Settings.controlMethod;
     m_PrefsLanguage = (int8)Settings.language;
     m_PrefsDisplayHud = Settings.hud;
-    m_field24 = Settings.radarMode;
+    m_PrefsRadarMode = Settings.radarMode;
     m_PrefsPlayMode = (int8)Settings.playMode;
     m_PrefsSavePhotosToGallery = Settings.savePhotos;
     m_PrefsJoyLeftXInvert = Settings.joyInvert[0];
@@ -518,7 +525,7 @@ void CMenuManager::LoadSettings()
     {
         if (!IsUserSettingsFrameLimit(Limit))
         {
-            fprintf(stderr, "sa.ini: [Display] FrameLimit=%d isn't 25, 30, 60, 90, 120, 140, 300 or 0; the default "
+            PortLogWarn("sa.ini: [Display] FrameLimit=%d isn't 25, 30, 60, 90, 120, 140, 300 or 0; the default "
                             "is used\n", (int)Limit);
             Limit = 30;
         }
@@ -542,9 +549,9 @@ void CMenuManager::LoadSettings()
         PortSettingsSetLiveDrawDistance(m_PrefsLOD);
 #endif
         g_fx.SetFxQuality((FxQuality_e)Settings.fxQuality);
-        gamma.setGamma(m_field3c / BRIGHTNESS_GAMMA_SCALE, true);
+        gamma.setGamma(m_PrefsBrightness / BRIGHTNESS_GAMMA_SCALE, true);
         m_PrefsAntiAliasing = m_PrefsAntiAliasingDisp;
-        m_field1ade = true;
+        m_bApplyVideoSettings = true;
         AudioEngine.SetMusicMasterVolume(FrontEndMenuManager.m_PrefsMusicVolume);
         AudioEngine.SetEffectsMasterVolume(FrontEndMenuManager.m_PrefsSfxVolume);
         AudioEngine.SetBassEnhanceOnOff(FrontEndMenuManager.m_PrefsUseBass);
@@ -746,6 +753,90 @@ void SetSkipDeviceWindow(bool8 skip)
     WriteRegistryString("SkipDeviceWindow", skip ? "1" : "0");
 }
 
+// The Screen page's Display Mode row (#5808; the user's request, 2026-12-23: "a proper window mode and borderless
+// fullscreen mode for all platforms"): not PC's, which had only exclusive full-screen modes. How the Resolution is
+// shown: Full Screen as before (Windows changes the display's mode to it; Linux and macOS cover the desktop, as they
+// always did), Borderless a window without borders over the whole monitor at the desktop's own mode, the Resolution
+// scaled to it, and Windowed a window with its borders that can be sized, first of the Resolution's size, the game
+// drawn at the window's size. The platform shows it (osw.cpp's and osw_linux.cpp's ApplyWindowMode: the D3D9 device
+// reset, the window layer's window and swapchain), at once. Alt+Enter goes from either full screen to Windowed and
+// back to the one it came from (ToggleWindowMode). Kept in sa.ini ([Display] WindowMode): fullscreen (the default),
+// borderless or windowed; a sa.ini without it gets "fullscreen" written, so the choice is there to find
+#ifdef PLATFORM_3DS
+int8 GetWindowMode() { return WINDOW_MODE_FULL_SCREEN; }
+void SetWindowMode(int8) {}
+void ToggleWindowMode() {}
+const char *GetWindowModeTextKey() { return "FED_WMF"; }
+#else
+void ApplyWindowMode(int32 Mode);
+LONG ReadRegistryValue(const char *name, void *data, DWORD *type, DWORD size);
+static const char *const WindowModeNames[NUM_WINDOW_MODES] = {"fullscreen", "borderless", "windowed"};
+static int8 ChosenWindowMode = -1;  // sa.ini's, read once
+static int8 LastFullScreenMode = WINDOW_MODE_FULL_SCREEN;  // where Alt+Enter goes back to from a window
+
+int8 GetWindowMode()
+{
+    if (ChosenWindowMode < 0)
+    {
+        char Value[32];
+        DWORD Type;
+        ChosenWindowMode = WINDOW_MODE_FULL_SCREEN;
+        memset(Value, 0, sizeof(Value));
+        if (ReadRegistryValue("WindowMode", Value, &Type, sizeof(Value) - 1) != 0)
+            WriteRegistryString("WindowMode", WindowModeNames[WINDOW_MODE_FULL_SCREEN]);
+        else
+        {
+            bool8 Known = false;
+            for (int32 i = 0; i < NUM_WINDOW_MODES; i++)
+            {
+                if (stricmp(Value, WindowModeNames[i]) == 0)
+                {
+                    ChosenWindowMode = (int8)i;
+                    Known = true;
+                }
+            }
+            if (!Known)
+            {
+                fprintf(stderr, "sa.ini: [Display] WindowMode=%s isn't fullscreen, borderless or windowed; the default"
+                                " is used\n", Value);
+                WriteRegistryString("WindowMode", WindowModeNames[WINDOW_MODE_FULL_SCREEN]);
+            }
+        }
+        if (ChosenWindowMode != WINDOW_MODE_WINDOWED)
+            LastFullScreenMode = ChosenWindowMode;
+    }
+    return ChosenWindowMode;
+}
+
+// the row's choice, Alt+Enter's and Restore Defaults' (Full Screen): kept in sa.ini and shown at once
+void SetWindowMode(int8 Mode)
+{
+    if (Mode < 0 || Mode >= NUM_WINDOW_MODES)
+        Mode = WINDOW_MODE_FULL_SCREEN;
+    const bool8 Changed = Mode != GetWindowMode();
+    ChosenWindowMode = Mode;
+    if (Mode != WINDOW_MODE_WINDOWED)
+        LastFullScreenMode = Mode;
+    if (!Changed)
+        return;
+    WriteRegistryString("WindowMode", WindowModeNames[Mode]);
+    ApplyWindowMode(Mode);
+}
+
+// Alt+Enter (osw.cpp's MainWndProc, osw_linux.cpp's PORT_EVENT_TOGGLE_WINDOW)
+void ToggleWindowMode()
+{
+    SetWindowMode(GetWindowMode() == WINDOW_MODE_WINDOWED ? LastFullScreenMode : (int8)WINDOW_MODE_WINDOWED);
+}
+
+// the row's text (Frontend.cpp's DrawStandardMenus): sa_data_files' FED_WMF, FED_WMB, FED_WMW
+const char *GetWindowModeTextKey()
+{
+    static const char *const Keys[NUM_WINDOW_MODES] = {"FED_WMF", "FED_WMB", "FED_WMW"};
+    return Keys[GetWindowMode()];
+}
+#endif
+
 // The Screen page's Monitor row (#5683; the user's layout, 2026-12-14): the display the game opens on, sa.ini's
 // [Display] Display, which the start-up window (osw.cpp's DialogFunc, osw_linux.cpp's PortSelectDevice) chose and saved
 // before, and still does. The display is opened with the device, before the menu, so a choice here is for the next
@@ -829,6 +920,43 @@ static void SetSmoothGradients(bool8 on)
     WriteRegistryString("SmoothGradients", on ? "1" : "0");
 }
 
+// Display > Graphics' "PS2 Visuals" row (#5791, the user's choice, 2026-12-24: one setting for the PS2's look, as Menu
+// Style is for its menu): not PC's. On, the game takes the PlayStation 2's (PAL v1.03's) look where the two differ, a
+// group at a time (#5791's checklist): so far its post effects (CPostEffects, PostEffects.cpp) and its time cycle,
+// timecycp.dat (CTimeCycle::Initialise). Off, the default, is PC's, unchanged. Read every frame where it's used, so a
+// change shows at once; the time cycle's tables are read again here. Kept in sa.ini ([Display] PS2Visuals), 1 on,
+// anything else or none off; a sa.ini without it gets "0" written
+#ifdef PLATFORM_3DS
+bool8 GetPS2Visuals() { return false; }
+void SetPS2Visuals(bool8) {}
+#else
+static int8 ChosenPS2Visuals = -1;  // sa.ini's, read once
+
+bool8 GetPS2Visuals()
+{
+    if (ChosenPS2Visuals < 0)
+    {
+        int32 value;
+        ChosenPS2Visuals = 0;
+        if (!ReadRegistryNumber("PS2Visuals", &value))
+            WriteRegistryString("PS2Visuals", "0");
+        else if (value == 1)
+            ChosenPS2Visuals = 1;
+    }
+    return ChosenPS2Visuals != 0;
+}
+
+// the row's toggle, and Graphics' defaults (off)
+void SetPS2Visuals(bool8 on)
+{
+    bool8 was = GetPS2Visuals();
+    ChosenPS2Visuals = on ? 1 : 0;
+    WriteRegistryString("PS2Visuals", on ? "1" : "0");
+    if (was != (on != 0))
+        CTimeCycle::LoadColourTables();  // timecycp.dat's colours, or timecyc.dat's again
+}
+#endif
+
 // Display's HUD page (the user's request, 2026-12-14): HUD Aspect, 4:3 (0, the default: the HUD in the 4:3 box in the
 // middle, #5554) or Widescreen (1: each element at the screen's own edge, at its 4:3 shape), and HUD Scale, 50% to
 // 150% in steps of 10 (100 the default), around each element's anchor (CSprite2d::SetHudAnchor, which reads them every
@@ -898,6 +1026,93 @@ static void ChangeHudScale(int8 direction)
                                               : (percent + HUD_SCALE_STEP - 1) / HUD_SCALE_STEP * HUD_SCALE_STEP - HUD_SCALE_STEP;
     SetHudScalePercent(percent);
 }
+
+// Display's Graphics page's Render Scale row (#5816; the user's request, 2026-12-23: "resolution scaling, maybe we can
+// go from 0.5 to 4?"): not PC's, which draws at its video mode's size. The 3D scene and its post effects are drawn at
+// the scale times the video mode's size, then filtered to it (averaged over each pixel above 1, bilinear below), and
+// the HUD, the menus and the text drawn at the video mode's size over it, so they stay sharp. 0.5 to 4 in steps of
+// 0.25, 1 the default (PC's: no scene of its own). The renderers read it at every frame's scene (the ports'
+// bawines2.cpp, the D3D9 driver's d3d9device.c: PortRenderScaleBeginScene), so a change shows at the next frame; one
+// the device can't make (its largest image, or the memory it would take) is drawn at the largest step that it can,
+// said in the log. Kept in sa.ini ([Display] RenderScale, a number such as 1.5); a sa.ini without it gets "1.00"
+// written, so the choice is there to find. A value off the steps (sa.ini's own) is kept, clamped to 0.5-4
+#ifdef PLATFORM_3DS
+float GetRenderScale() { return 1.0f; }
+extern "C" float PortRenderScale(void) { return 1.0f; }
+#else
+#define RENDER_SCALE_LOWEST 0.5f
+#define RENDER_SCALE_HIGHEST 4.0f
+#define RENDER_SCALE_STEP 0.25f
+static float ChosenRenderScale = -1.0f;  // sa.ini's, read once
+
+static float ClampRenderScale(float scale)
+{
+    // NaN too
+    return !(scale >= RENDER_SCALE_LOWEST) ? RENDER_SCALE_LOWEST
+           : scale > RENDER_SCALE_HIGHEST  ? RENDER_SCALE_HIGHEST
+                                           : scale;
+}
+
+static void SetRenderScale(float scale)
+{
+    char text[16];
+    ChosenRenderScale = ClampRenderScale(scale);
+    sprintf(text, "%.2f", ChosenRenderScale);
+    WriteRegistryString("RenderScale", text);
+}
+
+float GetRenderScale()
+{
+    if (ChosenRenderScale < 0.0f)
+    {
+        char Value[32];
+        DWORD Type;
+        memset(Value, 0, sizeof(Value));
+        if (ReadRegistryValue("RenderScale", Value, &Type, sizeof(Value) - 1) != 0)
+            SetRenderScale(1.0f);
+        else
+            ChosenRenderScale = ClampRenderScale((float)atof(Value));
+    }
+    return ChosenRenderScale;
+}
+
+// for the renderers, in C (RenderWare's D3D9 driver): the row's scale, or $GTASA_PORT_RENDER_SCALE's (a test's, as
+// $GTASA_PORT_FXAA is), which the menu doesn't show
+extern "C" float PortRenderScale(void)
+{
+    const char *test = getenv("GTASA_PORT_RENDER_SCALE");
+    if (test && *test)
+        return ClampRenderScale((float)atof(test));
+    return GetRenderScale();
+}
+
+// the row's: a step of 0.25 left or right (Enter steps right), from the step below or above an off-step value, round
+// from the highest to the lowest and back
+static void ChangeRenderScale(int8 direction)
+{
+    const int32 steps = (int32)(GetRenderScale() / RENDER_SCALE_STEP + 0.001f);
+    const bool8 onStep = GetRenderScale() - steps * RENDER_SCALE_STEP < 0.001f;
+    float scale;
+    if (direction > 0)
+        scale = GetRenderScale() >= RENDER_SCALE_HIGHEST - 0.001f ? RENDER_SCALE_LOWEST : (steps + 1) * RENDER_SCALE_STEP;
+    else
+        scale = GetRenderScale() <= RENDER_SCALE_LOWEST + 0.001f ? RENDER_SCALE_HIGHEST
+                                                                 : (steps - (onStep ? 1 : 0)) * RENDER_SCALE_STEP;
+    SetRenderScale(scale);
+}
+
+// Display > Graphics > Draw Distance's Car Spawn Distance and Pedestrian Spawn Distance rows (#5824): a step of 0.25
+// left or right (Enter steps right), from the step below or above an off-step value (sa.ini's own), round from the
+// highest to the lowest and back. Kept in sa.ini at once (CCarCtrl, CPopulation), and used from the next frame
+static float StepSpawnDistance(float scale, int8 direction, float lowest, float highest, float step)
+{
+    const int32 steps = (int32)(scale / step + 0.001f);
+    const bool8 onStep = scale - steps * step < 0.001f;
+    if (direction > 0)
+        return scale >= highest - 0.001f ? lowest : (steps + 1) * step;
+    return scale <= lowest + 0.001f ? highest : (steps - (onStep ? 1 : 0)) * step;
+}
+#endif
 
 // Display > Interface > Subtitles' page (the user's request, 2026-12-14): the subtitles' size, independent of HUD
 // Scale (50% to 200% in steps of 10, 100 the default), their text colour (SUBTITLE_COLOUR_*, white PC's), a box
@@ -1054,6 +1269,9 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
         SetVerticalSync(true);
         SetFramePacing(false);
         SetSkipDeviceWindow(false);  // Start-up Window: Show
+#ifndef PLATFORM_3DS
+        SetWindowMode(WINDOW_MODE_FULL_SCREEN);  // Display Mode (#5808): PC's
+#endif
         break;
     case SCR_DISPLAY_ADVANCED:
         g_fx.SetFxQuality(FX_QUALITY_HIGH);
@@ -1066,9 +1284,14 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
         RwD3D9ChangeMultiSamplingLevels(m_PrefsAntiAliasing);
         CSettings__SetCurrentVideoMode(m_PrefsResolution);
         SetSmoothGradients(true);
+#ifndef PLATFORM_3DS
+        SetPS2Visuals(false);           // #5791: PC's
+        CRenderer::SetDrawToFog(true);  // #5783
+        SetRenderScale(1.0f);           // #5816 (no row leads here since #5817; kept with the page's others)
+#endif
         break;
     case SCR_DISPLAY_INTERFACE:
-        m_field3c = BRIGHTNESS_DEFAULT;
+        m_PrefsBrightness = BRIGHTNESS_DEFAULT;
         gamma.setGamma(GAMMA_DEFAULT, true);
         // and Menu Style (#5680): PS2, the default (the user's choice, 2026-12-13). From PC's style the menu goes on in
         // the PS2's, on its Interface page (MENUOPT_DEFAULT goes there). Not the language, which PC's reset kept
@@ -1081,6 +1304,10 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
     case SCR_DISPLAY_OTHER:
         SetDiscordPresence(true);
         CLoadingScreen::SetSkipIntroSetting(true);  // on by default (the user's choice, 2026-12-14)
+#ifndef PLATFORM_3DS
+        CStreaming::SetTrafficVariety(false);  // #5807: PC's
+        CCarCtrl::SetKeepTrafficSetting(false);  // #5851: PC's
+#endif
         m_PrefsSavePhotosToGallery = true;
         break;
     case SCR_DISPLAY_SUBTITLES:
@@ -1090,10 +1317,10 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen)
         break;
     case SCR_DISPLAY_HUD:
         m_PrefsDisplayHud = true;  // HUD Mode, Radar Mode and Legend (Interface's before the HUD page): PC's defaults
-        m_field24 = 0;
+        m_PrefsRadarMode = 0;
         m_PrefsShowLegend = false;
         for (int32 i = 0; i < NUM_MAP_LEGEND_GROUPS; i++)
-            m_field45[i] = true;
+            m_bShowLegendGroup[i] = true;
         SetHudWidescreen(false);
         SetHudScalePercent(100);
         break;
@@ -1162,6 +1389,14 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
     case MENUOPT_ONOFF_SMOOTH_GRADIENTS:
         SetSmoothGradients(!GetSmoothGradients());  // kept in sa.ini (#5614)
         break;
+#ifndef PLATFORM_3DS
+    case MENUOPT_ONOFF_PS2_VISUALS:
+        SetPS2Visuals(!GetPS2Visuals());  // #5791: kept in sa.ini, used at once
+        break;
+    case MENUOPT_ONOFF_DRAW_TO_FOG:
+        CRenderer::SetDrawToFog(!CRenderer::GetDrawToFog());  // kept in sa.ini, drawn so from the next frame (#5783)
+        break;
+#endif
     case MENUOPT_ONOFF_DISCORD:
         SetDiscordPresence(!GetDiscordPresence());  // Discord Rich Presence (#5599), kept in sa.ini
         break;
@@ -1175,9 +1410,23 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
     case MENUOPT_DISPLAY_MONITOR:
         ChangeMenuDisplay(LeftRight < 0 ? -1 : 1);  // Enter steps on as the right arrow does
         break;
+#ifndef PLATFORM_3DS
+    case MENUOPT_WINDOW_MODE:
+        // Full Screen, Borderless, Windowed (#5808), wrapping; Enter steps on as the right arrow does. Shown at once
+        SetWindowMode((int8)((GetWindowMode() + (LeftRight < 0 ? NUM_WINDOW_MODES - 1 : 1)) % NUM_WINDOW_MODES));
+        break;
+#endif
     case MENUOPT_ONOFF_SKIP_INTRO:
         CLoadingScreen::SetSkipIntroSetting(!CLoadingScreen::SkipIntroSetting());  // #5539: for the next start
         break;
+#ifndef PLATFORM_3DS
+    case MENUOPT_ONOFF_TRAFFIC_VARIETY:
+        CStreaming::SetTrafficVariety(!CStreaming::ms_bTrafficVariety);  // #5807: kept in sa.ini, used at once
+        break;
+    case MENUOPT_ONOFF_KEEP_TRAFFIC:
+        CCarCtrl::SetKeepTrafficSetting(!CCarCtrl::GetKeepTrafficSetting());  // #5851: kept in sa.ini, used at once
+        break;
+#endif
     // Display's HUD page: kept in sa.ini at once, and drawn so from the next frame
     case MENUOPT_HUD_ASPECT:
         SetHudWidescreen(!GetHudWidescreen());
@@ -1185,6 +1434,40 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
     case MENUOPT_HUD_SCALE:
         ChangeHudScale(LeftRight < 0 ? -1 : 1);
         break;
+#ifndef PLATFORM_3DS
+    // Render Scale (#5816): kept in sa.ini at once, and drawn so from the next frame
+    case MENUOPT_RENDER_SCALE:
+        ChangeRenderScale(LeftRight < 0 ? -1 : 1);
+        break;
+    // the spawn distances (#5824)
+    case MENUOPT_CAR_SPAWN_DISTANCE:
+        CCarCtrl::SetCarSpawnDistanceSetting(StepSpawnDistance(CCarCtrl::GetCarSpawnDistanceSetting(),
+                                                               LeftRight < 0 ? -1 : 1, CAR_SPAWN_DIST_LOWEST,
+                                                               CAR_SPAWN_DIST_HIGHEST, CAR_SPAWN_DIST_STEP));
+        break;
+    // Grass Distance (#5824): Off (0, PC's) then 100% to 300%, round
+    case MENUOPT_GRASS_DISTANCE:
+    {
+        const float grass = CPlantMgr::GetGrassDistanceSetting();
+        float next;
+        if (grass <= 0.0f)
+            next = LeftRight < 0 ? GRASS_DISTANCE_HIGHEST : GRASS_DISTANCE_LOWEST;
+        else if (LeftRight < 0 && grass <= GRASS_DISTANCE_LOWEST + 0.001f)
+            next = 0.0f;
+        else if (LeftRight > 0 && grass >= GRASS_DISTANCE_HIGHEST - 0.001f)
+            next = 0.0f;
+        else
+            next = StepSpawnDistance(grass, LeftRight < 0 ? -1 : 1, GRASS_DISTANCE_LOWEST, GRASS_DISTANCE_HIGHEST,
+                                     GRASS_DISTANCE_STEP);
+        CPlantMgr::SetGrassDistanceSetting(next);
+        break;
+    }
+    case MENUOPT_PED_SPAWN_DISTANCE:
+        CPopulation::SetPedSpawnDistanceSetting(StepSpawnDistance(CPopulation::GetPedSpawnDistanceSetting(),
+                                                                  LeftRight < 0 ? -1 : 1, PED_SPAWN_DIST_LOWEST,
+                                                                  PED_SPAWN_DIST_HIGHEST, PED_SPAWN_DIST_STEP));
+        break;
+#endif
     // the Subtitles page's: kept in sa.ini at once, and drawn so from the next frame
     case MENUOPT_SUBTITLE_SIZE:
         ChangeSubtitleSetting(SUBTITLE_SETTING_SIZE, LeftRight < 0 ? -1 : 1);
@@ -1275,8 +1558,8 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
             // mode it had) goes back to the one before, said on the output, where PC kept the new one as chosen
             if (RwEngineGetCurrentVideoMode() != m_PrefsResolution)
             {
-                fprintf(stderr, "menu: the resolution (mode %d) couldn't be set; back to mode %d\n",
-                        (int)m_PrefsResolution, (int)PreviousResolution);
+                PortLogWarn("menu: the resolution (mode %d) couldn't be set; back to mode %d\n",
+                            (int)m_PrefsResolution, (int)PreviousResolution);
                 m_PrefsResolution = m_PrefsResolutionDisp = PreviousResolution;
                 CSettings__SetCurrentVideoMode(m_PrefsResolution);
             }
@@ -1340,7 +1623,7 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
         SaveSettings();
         break;
     case MENUOPT_RESUME:
-        m_field32 = true;
+        m_bWantsToCloseMenu = true;
         break;
     case MENUOPT_MENU_STYLE:
         // Display's Menu Style row (#5680): PS2 or PC, either way round; kept at once, as the registry's rows are
@@ -1430,12 +1713,12 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight, bool8 EnterMenuOption)
         // the next mode, wrapping, as PC's; and the one before with the left arrow (#5683: PC's stepped on with either,
         // and returned before ProcessMenuOptions' own radar case, which takes the direction, could run)
         if (LeftRight < 0)
-            m_field24 = m_field24 == RADAR_MODE_MAP_AND_BLIPS ? RADAR_MODE_OFF : m_field24 - 1;
+            m_PrefsRadarMode = m_PrefsRadarMode == RADAR_MODE_MAP_AND_BLIPS ? RADAR_MODE_OFF : m_PrefsRadarMode - 1;
         else
         {
-            m_field24++;
-            if (m_field24 > RADAR_MODE_OFF)
-                m_field24 = RADAR_MODE_MAP_AND_BLIPS;
+            m_PrefsRadarMode++;
+            if (m_PrefsRadarMode > RADAR_MODE_OFF)
+                m_PrefsRadarMode = RADAR_MODE_MAP_AND_BLIPS;
         }
         SaveSettings();
         break;
@@ -1538,7 +1821,7 @@ void InitialiseLanguages(int32 SystemLanguage)
 #ifdef PLATFORM_3DS
     {
         sMenuEntry PortLangEntry = {
-            MENUOPT_3DS_PORT_LANGUAGE, "3DS_LNG", TI_OPTION, SCR_LANGUAGE, 0, 57, 306, {MENU_ALIGN_LEFT, 0}};
+            MENUOPT_3DS_PORT_LANGUAGE, "3DS_LNG", TI_OPTION, SCR_LANGUAGE, 57, 306, MENU_ALIGN_LEFT};
         pEntries[NumEntries++] = PortLangEntry;
     }
 #endif
@@ -1689,7 +1972,7 @@ bool8 CMenuManager::CheckMissionPackValidMenu()
 
     CGame::bMissionPackGame = 0;
     FrontEndMenuManager.DoSettingsBeforeStartingAGame();
-    m_field33 = false;
+    m_bWantsToOpenMenu = false;
 
     return false;
 }
@@ -1789,7 +2072,7 @@ void CMenuManager::DrawContollerScreenExtraText(int StartingYPos)
     // locals aren't in the DWARF
     char *ErrText;
 
-    if (m_field1ae8)
+    if (m_bActionIsCombo)
     {
         ErrText = ControlsManager.GetButtonComboText((e_ControllerAction)CurrentOption);
 
@@ -1822,7 +2105,7 @@ void CMenuManager::CheckCodesForControls(int WhereInputHasCameFrom)
 
     eControllerType ArrayToEnter;
 
-    m_field1ae8 = false;
+    m_bActionIsCombo = false;
 
     if (WhereInputHasCameFrom == KEYBOARD)
     {
@@ -1867,10 +2150,10 @@ void CMenuManager::CheckCodesForControls(int WhereInputHasCameFrom)
         ArrayToEnter = JOY_STICK;
 
         if (ControlsManager.GetIsActionAButtonCombo((e_ControllerAction)Action))
-            m_field1ae8 = true;
+            m_bActionIsCombo = true;
     }
 
-    if (!m_field1ae8 && !EscapeKeyPressed && !RestrictedKeyPressed)
+    if (!m_bActionIsCombo && !EscapeKeyPressed && !RestrictedKeyPressed)
     {
         if (m_DeleteAllNextDefine)
         {
@@ -2329,7 +2612,7 @@ bool8 CMenuManager::CheckRedefineControlInput()
         }
     }
 
-    if (m_fieldec || pControlEdit)
+    if (m_pEditTarget || pControlEdit)
         return true;
     return false;
 }
@@ -2762,7 +3045,7 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos, bool bOppositeScreen
 
 // PC's: the keyboard is read through CPad's key states rather than Android's LIB_KeyboardIsDown, the analogue stick
 // moves the selection too, max_list_items comes from a switch on RedefiningControls, and Return only counts
-// when m_field30 is negative (no CMenuSystem menu)
+// when m_nLegendMenu is negative (no CMenuSystem menu)
 void CMenuManager::RedefineScreenUserInput(bool8 *EnterMenuOption, bool8 *GoBackOneMenu)
 {
     if (m_EditingControlOptions)
@@ -2786,7 +3069,7 @@ void CMenuManager::RedefineScreenUserInput(bool8 *EnterMenuOption, bool8 *GoBack
         }
     }
 
-    if ((CPad::GetPad(0)->GetReturnJustDown() && m_field30 < 0) || CPad::GetPad(0)->ButtonCrossJustDown())
+    if ((CPad::GetPad(0)->GetReturnJustDown() && m_nLegendMenu < 0) || CPad::GetPad(0)->ButtonCrossJustDown())
     {
         DisplayTheMouse = false;
         *EnterMenuOption = true;
@@ -2872,7 +3155,9 @@ void CMenuManager::RedefineScreenUserInput(bool8 *EnterMenuOption, bool8 *GoBack
     else
         key_pressed[MENU_KEY_DOWN] = false;
 
-    if (CPad::GetPad(0)->GetEscapeJustDown() || CPad::GetPad(0)->ButtonTriangleJustDown())
+    // Triangle goes back on release throughout the menus, including the control list: a press must not return to
+    // another page whose release would back out a second time (or resume play with the vehicle-exit button held).
+    if (CPad::GetPad(0)->GetEscapeJustDown() || CPad::GetPad(0)->ButtonTriangleJustUp())
     {
         DisplayTheMouse = false;
         *GoBackOneMenu = true;
@@ -3124,11 +3409,17 @@ void CMenuManager::UserInput()
 
     oldOption = CurrentOption;
 
+    // the save list (#5738): its rows for this frame, before the mouse picks one
+    if (IsSaveListScreen(CurrentScreen))
+        UpdateSaveListRows();
+
     for (Int8 OptionLoop = 0; OptionLoop < NUM_MENU_ENTRIES; OptionLoop++)
     {
-        // an option the mouse can pick: not MENUOPT_NONE or a MENU_SUBTITLE
+        // an option the mouse can pick: not MENUOPT_NONE or a MENU_SUBTITLE. #5738: nor a skipped row (the save list's
+        // rows past its end), which PC's mission pack rows were too, drawn at the row above them
         if (aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nAction != MENUOPT_NONE &&
-            aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nAction != MENU_SUBTITLE)
+            aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nAction != MENU_SUBTITLE &&
+            aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nAction != MENUOPT_SKIP)
         {
             Int32 text_size = CFont::GetStringWidth(
                 TheText.Get(aScreens[CurrentScreen].m_aEntries[OptionLoop].m_szName), true, false);
@@ -3239,7 +3530,7 @@ void CMenuManager::UserInput()
 
         if (CurrentOption == 0 && CurrentScreen == SCR_PAUSEMENU)
         {
-            if ((CPad::GetPad(0)->GetReturnJustUp() && m_field30 < 0) || CPad::GetPad(0)->ButtonCrossJustUp())
+            if ((CPad::GetPad(0)->GetReturnJustUp() && m_nLegendMenu < 0) || CPad::GetPad(0)->ButtonCrossJustUp())
             {
                 DisplayTheMouse = false;
                 EnterMenuOption = true;
@@ -3247,7 +3538,7 @@ void CMenuManager::UserInput()
         }
         else
         {
-            if ((CPad::GetPad(0)->GetReturnJustDown() && m_field30 < 0) || CPad::GetPad(0)->ButtonCrossJustDown())
+            if ((CPad::GetPad(0)->GetReturnJustDown() && m_nLegendMenu < 0) || CPad::GetPad(0)->ButtonCrossJustDown())
             {
                 DisplayTheMouse = false;
                 EnterMenuOption = true;
@@ -3320,7 +3611,8 @@ void CMenuManager::UserInput()
             }
         }
 
-        if (CPad::GetPad(0)->ButtonTriangleJustDown() || CPad::GetPad(0)->GetEscapeJustDown())
+        // Match the PS2 tabs' Back action: consume Triangle on release, before gameplay can see it held.
+        if (CPad::GetPad(0)->ButtonTriangleJustUp() || CPad::GetPad(0)->GetEscapeJustDown())
         {
             if (CurrentScreen != SCR_MAINMENU && CurrentScreen != SCR_PAUSEMENU && CurrentScreen != SCR_SAVEGAMELIST &&
                 CurrentScreen != SCR_SAVE_AND_CHEAT_SCR && CurrentScreen != SCR_SAVE_WARNING_SCR &&
@@ -3449,7 +3741,8 @@ void CMenuManager::UserInput()
             CurrentScreen == SCR_CONTROLLER_CONFIG_PC || CurrentScreen == SCR_CONTROLLER_MOUSESETTINGS ||
             CurrentScreen == SCR_PS2_CONTROLS || CurrentScreen == SCR_DISPLAY_SCREEN ||
             CurrentScreen == SCR_DISPLAY_INTERFACE || CurrentScreen == SCR_DISPLAY_OTHER ||
-            CurrentScreen == SCR_DISPLAY_HUD || CurrentScreen == SCR_DISPLAY_SUBTITLES)
+            CurrentScreen == SCR_DISPLAY_HUD || CurrentScreen == SCR_DISPLAY_SUBTITLES ||
+            CurrentScreen == SCR_DISPLAY_DRAW_DISTANCE)
         {
             switch (aScreens[CurrentScreen].m_aEntries[CurrentOption].m_nAction)
             {
@@ -3488,5 +3781,153 @@ void CMenuManager::UserInput()
         }
     }
 
+    // the save list (#5738): its scrolling, before PC's moves between rows
+    if (IsSaveListScreen(CurrentScreen))
+        SaveListUserInput(&GoDownMenu, &GoUpMenu);
+
     ProcessUserInput(GoDownMenu, GoUpMenu, EnterMenuOption, GoBackOneMenu, LeftRight);
+}
+
+// ---- The save list (#5738; the user's request, 2026-12-17: "We should support an infinite amount of saves") ----
+//
+// PC's Load Game, Delete Game and Save Game screens have eight slot rows (TI_SLOT1-TI_SLOT8), row n for GTASAsfn.b.
+// The rows are now a window on a list of any length (C_PcSave::PopulateSlotInfo's, newest first), m_nSaveListTop the
+// entry in the first: Load and Delete list the saves, Save lists a New save row and then the saves to overwrite. Both
+// menu styles' (the PS2 style, #5680, has PC's screens for them). Rows past the list's end are skipped (MENUOPT_SKIP,
+// as PC's mission pack rows), so a short list is as PC's with its empty slots left out.
+
+bool8 CMenuManager::IsSaveListScreen(int8 Screen)
+{
+    return Screen == SCR_LOADGAME || Screen == SCR_DELETEGAME || Screen == SCR_SAVEGAMELIST;
+}
+
+int32 CMenuManager::GetSaveListLength()
+{
+    int32 Saves = CGenericGameStorage::GetNumberOfSaves();
+    return CurrentScreen == SCR_SAVEGAMELIST ? Saves + 1 : Saves;
+}
+
+int32 CMenuManager::GetSaveListRowSlot(Int32 Row)
+{
+    if (!IsSaveListScreen(CurrentScreen) || Row < 1 || Row > SAVE_LIST_ROWS)
+        return SAVE_LIST_NONE;
+    int32 Entry = m_nSaveListTop + Row - 1;
+    if (CurrentScreen == SCR_SAVEGAMELIST)
+    {
+        if (Entry == 0)
+            return SAVE_LIST_NEW_SAVE;
+        Entry--;
+    }
+    else if (CGenericGameStorage::GetNumberOfSaves() == 0)
+        return Row == 1 ? SAVE_LIST_NO_SAVES : SAVE_LIST_NONE;
+    CSaveSlotInfo *pSave = CGenericGameStorage::GetSaveInList(Entry);
+    return pSave ? pSave->Slot : SAVE_LIST_NONE;
+}
+
+void CMenuManager::UpdateSaveListRows()
+{
+    int32 Length = GetSaveListLength();
+    int32 MaxTop = Length > SAVE_LIST_ROWS ? Length - SAVE_LIST_ROWS : 0;
+    if (m_nSaveListTop > MaxTop)
+        m_nSaveListTop = MaxTop;
+    if (m_nSaveListTop < 0)
+        m_nSaveListTop = 0;
+
+    uint8 RowAction = CurrentScreen == SCR_SAVEGAMELIST ? MENUOPT_SELECTSAVESLOT : MENUOPT_SELECTGAMESLOT;
+    for (Int32 Row = 1; Row <= SAVE_LIST_ROWS && Row < NUM_MENU_ENTRIES; Row++)
+    {
+        sMenuEntry &Entry = aScreens[CurrentScreen].m_aEntries[Row];
+        if (Entry.m_nTextType < TI_SLOT1 || Entry.m_nTextType > TI_SLOT8)
+            continue;
+        Entry.m_nAction = GetSaveListRowSlot(Row) == SAVE_LIST_NONE ? (uint8)MENUOPT_SKIP : RowAction;
+    }
+
+    // a cursor left on a skipped row (the list got shorter: a save deleted) goes up to the last row with one
+    while (CurrentOption > 1 && CurrentOption < NUM_MENU_ENTRIES &&
+           aScreens[CurrentScreen].m_aEntries[CurrentOption].m_nAction == MENUOPT_SKIP)
+        CurrentOption--;
+}
+
+void CMenuManager::SaveListUserInput(bool8 *pGoDownMenu, bool8 *pGoUpMenu)
+{
+    UpdateSaveListRows();
+
+    int32 Length = GetSaveListLength();
+    int32 MaxTop = Length > SAVE_LIST_ROWS ? Length - SAVE_LIST_ROWS : 0;
+    bool8 bOnRow = CurrentOption >= 1 && CurrentOption <= SAVE_LIST_ROWS &&
+                   aScreens[CurrentScreen].m_aEntries[CurrentOption].m_nTextType >= TI_SLOT1 &&
+                   aScreens[CurrentScreen].m_aEntries[CurrentOption].m_nTextType <= TI_SLOT8;
+    int32 Entry = bOnRow ? m_nSaveListTop + CurrentOption - 1 : -1;
+    int32 NewEntry = -1;  // the entry the cursor goes to, the list scrolled to show it
+    CPad *pPad = CPad::GetPad(CurrentPadInUse);
+
+    // the arrows, d-pad or stick: past the last row to the entry below it, past the first to the one above, and from
+    // Back (Cancel) up to the list's last entry, where PC's went to its last row. Down from Back wraps to the first row,
+    // as PC's, at the list's top
+    if (*pGoDownMenu && bOnRow && CurrentOption == SAVE_LIST_ROWS && Entry + 1 < Length)
+        NewEntry = Entry + 1;
+    else if (*pGoDownMenu && !bOnRow)
+        m_nSaveListTop = 0;
+    else if (*pGoUpMenu && bOnRow && CurrentOption == 1 && m_nSaveListTop > 0)
+        NewEntry = Entry - 1;
+    else if (*pGoUpMenu && !bOnRow && Length > 0)
+        NewEntry = Length - 1;
+
+    // a page at a time (Page Down and Page Up, the pad's right and left shoulders), and the list's ends (Home, End)
+    int32 From = bOnRow ? Entry : m_nSaveListTop;
+    if ((CPad::NewKeyState.kPGDN && !CPad::OldKeyState.kPGDN) || pPad->RightShoulder1JustDown())
+        NewEntry = From + SAVE_LIST_ROWS < Length ? From + SAVE_LIST_ROWS : Length - 1;
+    else if ((CPad::NewKeyState.kPGUP && !CPad::OldKeyState.kPGUP) || pPad->LeftShoulder1JustDown())
+        NewEntry = From - SAVE_LIST_ROWS > 0 ? From - SAVE_LIST_ROWS : 0;
+    else if (CPad::NewKeyState.kHOME && !CPad::OldKeyState.kHOME)
+        NewEntry = 0;
+    else if (CPad::NewKeyState.kEND && !CPad::OldKeyState.kEND)
+        NewEntry = Length - 1;
+
+    if (NewEntry >= 0 && Length > 0)
+    {
+        if (NewEntry < m_nSaveListTop)
+            m_nSaveListTop = NewEntry;
+        else if (NewEntry >= m_nSaveListTop + SAVE_LIST_ROWS)
+            m_nSaveListTop = NewEntry - SAVE_LIST_ROWS + 1;
+        if (CurrentOption != NewEntry - m_nSaveListTop + 1 || Entry != NewEntry)
+            AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_HIGHLIGHT, 0.0f, 1.0f);
+        CurrentOption = NewEntry - m_nSaveListTop + 1;
+        *pGoDownMenu = *pGoUpMenu = false;
+        DisplayTheMouse = false;
+    }
+
+    // the mouse wheel scrolls the list three rows a notch, towards its top when turned away, and the cursor stays on
+    // its row, as under the pointer. PC's wheel changed an option's value, which these rows have none of
+    int32 OldTop = m_nSaveListTop;
+    if (pPad->GetMouseWheelForwardJustDown())
+        m_nSaveListTop = m_nSaveListTop > 3 ? m_nSaveListTop - 3 : 0;
+    else if (pPad->GetMouseWheelBackwardJustDown())
+        m_nSaveListTop = m_nSaveListTop + 3 < MaxTop ? m_nSaveListTop + 3 : MaxTop;
+    if (m_nSaveListTop != OldTop)
+        AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_HIGHLIGHT, 0.0f, 1.0f);
+
+    UpdateSaveListRows();
+}
+
+void CMenuManager::DrawSaveListScrollBar()
+{
+    int32 Length = GetSaveListLength();
+    if (Length <= SAVE_LIST_ROWS)
+        return;
+    // halfway between the dates (which end MENU_VALUE_RIGHT_MARGIN from the edge) and the edge, from the first row to
+    // the last one's foot, in the rows' colours: the track as an unlit row, the part shown as the lit one
+    const sMenuEntry &First = aScreens[CurrentScreen].m_aEntries[1];
+    const sMenuEntry &Last = aScreens[CurrentScreen].m_aEntries[SAVE_LIST_ROWS];
+    float Top = StretchY(First.m_nY);
+    float Bottom = StretchY(Last.m_nY + 16);
+    float Right = RsGlobal.screenWidth - StretchX(MENU_VALUE_RIGHT_MARGIN / 2.0f - 2.0f);
+    float Left = Right - StretchX(4.0f);
+    float Height = Bottom - Top;
+    float ThumbTop = Top + Height * m_nSaveListTop / Length;
+    float ThumbBottom = Top + Height * (m_nSaveListTop + SAVE_LIST_ROWS) / Length;
+    if (ThumbBottom - ThumbTop < StretchY(6.0f))
+        ThumbBottom = ThumbTop + StretchY(6.0f);
+    CSprite2d::DrawRect(CRect(Left, Top, Right, Bottom), CRGBA(74, 90, 107, 160));
+    CSprite2d::DrawRect(CRect(Left, ThumbTop, Right, ThumbBottom), CRGBA(172, 203, 241, 255));
 }

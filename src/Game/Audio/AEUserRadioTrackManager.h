@@ -1,6 +1,8 @@
 // PC only: the user track player (AEUserRadioTrackManager.cpp; the asm's userTracksStuff, b6b970), which scans "User
 // Tracks" in My Documents and makes a decoder for one of them. Android has no header for it (libGTASA's
-// AEUserRadioTrackManager.cpp has no code). The class keeps the asm's name: PC's isn't known.
+// AEUserRadioTrackManager.cpp has no code). Real names unknown: the class and its instance are named after that unit,
+// as CAERadioTrackManager and AERadioTrackManager are after theirs (were CUserTracksStuff and userTracksStuff, the
+// asm's labels)
 #pragma once
 
 #include <windows.h>
@@ -20,8 +22,8 @@ enum
     NUM_USER_TRACK_TYPES,
 };
 
-// real name unknown: named from its use in CUserTracksStuff::startUtraxThread and writeUtraxThread, m_nScanState's
-// values (was 0, 1, 2 and 3)
+// real name unknown: named from its use in CAEUserRadioTrackManager::startUtraxThread and writeUtraxThread,
+// m_nScanState's values (was 0, 1, 2 and 3)
 enum
 {
     USER_TRACKS_SCAN_IDLE,
@@ -38,7 +40,7 @@ struct tUserTrackInfo
     Int32 m_nType;
 };
 
-class CUserTracksStuff
+class CAEUserRadioTrackManager
 {
 public:
     tUserTrackInfo *m_pTrackInfo;  // 0x00: sa-utrax.dat
@@ -63,15 +65,17 @@ public:
     // the copies at 4e7f60 and 4e7f70 (AERadioTrackManager.cpp's), the track count and whether there are any; PC only,
     // and nothing names them, so the names follow #3299's rule and need no tag (#2977). The second calling the first is
     // what emits both
-    // real name unknown: named from what it does (CUserTracksStuff is PC only) (was sub_4E7F60)
+    // real name unknown: named from what it does (CAEUserRadioTrackManager is PC only) (was sub_4E7F60)
     Int32 GetNumTracks() { return m_nNumTracks; }
-    // real name unknown: named from what it does (CUserTracksStuff is PC only) (was sub_4E7F70)
+    // real name unknown: named from what it does (CAEUserRadioTrackManager is PC only) (was sub_4E7F70)
     bool HasTracks() { return GetNumTracks() > 0; }
 
-    CUserTracksStuff();
-    ~CUserTracksStuff();
+    CAEUserRadioTrackManager();
+    ~CAEUserRadioTrackManager();
     void SetScanState(Int32 state);
-    void Func4f2fb0();
+    // real name unknown: named from its use in CAudioEngine::Shutdown, which calls it last: frees sa-utrax.dat's tracks
+    // and unloads Windows Media and QuickTime (was Func4f2fb0)
+    void Shutdown();
     bool readSaUtraxDat();
     char *GetTrackPath(Int32 TrackID);
     char *RetrievePathFromShortcutFile(const char *pShortcut);
@@ -94,4 +98,4 @@ public:
 #endif
 };
 
-extern CUserTracksStuff userTracksStuff;
+extern CAEUserRadioTrackManager AEUserRadioTrackManager;

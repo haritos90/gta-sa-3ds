@@ -39,6 +39,9 @@
 #include "memory_3ds.h"
 #include "paths_public_3ds.h"
 
+#include <algorithm>
+#include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <new>
 #include <stdio.h>
@@ -169,11 +172,8 @@ uint32 CGenericGameStorage::ms_CheckSum;
 char CGenericGameStorage::ms_SaveFileNameJustSaved[MAX_PATH];
 char CGenericGameStorage::ms_LoadFileName[SAVE_FILE_NAME_LENGTH];
 char CGenericGameStorage::ms_LoadFileNameWithPath[SAVE_FILE_NAME_LENGTH];
-char CGenericGameStorage::ms_SlotFileName[NUM_SAVE_SLOTS][MAX_PATH];
-char CGenericGameStorage::ms_SlotSaveDate[NUM_SAVE_SLOTS][SAVE_SLOT_DATE_LENGTH];
 char CGenericGameStorage::ms_ValidSaveName[MAX_PATH];
 char CGenericGameStorage::ms_BlockTagName[SAVE_BLOCK_TAG_LENGTH + 1] = "BLOCK";
-int32 CGenericGameStorage::ms_Slots[NUM_SAVE_SLOTS];
 uint8 *CGenericGameStorage::ms_WorkBuffer;
 uint32 CGenericGameStorage::ms_WorkBufferPos;
 uint32 CGenericGameStorage::ms_WorkBufferSize = SAVE_WORK_BUFFER_SIZE;
@@ -184,6 +184,87 @@ bool CGenericGameStorage::ms_bFailed;
 bool CGenericGameStorage::ms_bLoading;
 void CGenericGameStorage::DoGameSpecificStuffBeforeSave() {}
 void CGenericGameStorage::DoGameSpecificStuffAfterSucessLoad() {}
+
+static std::vector<CSaveSlotInfo> SaveList;
+static std::vector<int32> SaveFilesFound;
+
+static bool CompareSaveSlots(const CSaveSlotInfo &a, const CSaveSlotInfo &b)
+{
+    const SYSTEMTIME &ta = a.SaveTime, &tb = b.SaveTime;
+    const WORD fa[] = {ta.wYear, ta.wMonth, ta.wDay, ta.wHour, ta.wMinute, ta.wSecond, ta.wMilliseconds};
+    const WORD fb[] = {tb.wYear, tb.wMonth, tb.wDay, tb.wHour, tb.wMinute, tb.wSecond, tb.wMilliseconds};
+    for (uint32 i = 0; i < sizeof(fa) / sizeof(fa[0]); i++)
+    {
+        if (fa[i] != fb[i])
+            return fa[i] > fb[i];
+    }
+    return a.Slot < b.Slot;
+}
+
+int32 CGenericGameStorage::GetNumberOfSaves()
+{
+    return (int32)SaveList.size();
+}
+
+CSaveSlotInfo *CGenericGameStorage::GetSaveInList(int32 Entry)
+{
+    if (Entry < 0 || Entry >= (int32)SaveList.size())
+        return NULL;
+    return &SaveList[Entry];
+}
+
+CSaveSlotInfo *CGenericGameStorage::FindSaveSlot(int32 Slot)
+{
+    for (uint32 i = 0; i < SaveList.size(); i++)
+    {
+        if (SaveList[i].Slot == Slot)
+            return &SaveList[i];
+    }
+    return NULL;
+}
+
+int CGenericGameStorage::GetSlot(int32 i)
+{
+    CSaveSlotInfo *pSave = FindSaveSlot(i);
+    return pSave ? pSave->State : SLOT_FREE;
+}
+
+int32 CGenericGameStorage::GetFreeSaveSlot()
+{
+    int32 Slot = 0;
+    for (uint32 i = 0; i < SaveFilesFound.size() && SaveFilesFound[i] <= Slot; i++)
+    {
+        if (SaveFilesFound[i] == Slot)
+            Slot++;
+    }
+    return Slot;
+}
+
+void CGenericGameStorage::ClearSaveList()
+{
+    SaveList.clear();
+    SaveFilesFound.clear();
+}
+
+void CGenericGameStorage::NoteSaveFile(int32 Slot)
+{
+    SaveFilesFound.insert(std::lower_bound(SaveFilesFound.begin(), SaveFilesFound.end(), Slot), Slot);
+}
+
+CSaveSlotInfo *CGenericGameStorage::AddSaveToList(int32 Slot)
+{
+    CSaveSlotInfo Save;
+    memset(&Save, 0, sizeof(Save));
+    Save.Slot = Slot;
+    Save.State = SLOT_FILLED;
+    SaveList.push_back(Save);
+    return &SaveList.back();
+}
+
+void CGenericGameStorage::SortSaveList()
+{
+    std::sort(SaveList.begin(), SaveList.end(), CompareSaveSlots);
+}
 
 void CSimpleVariablesSaveStructure::Construct()
 {
@@ -354,6 +435,94 @@ extern "C" BOOL WINAPI MoveFileExA(LPCSTR from, LPCSTR to, DWORD flags)
     return PortPersistReplace(HostPath(from).c_str(), HostPath(to).c_str(), (flags & MOVEFILE_WRITE_THROUGH) != 0);
 }
 
+namespace {
+
+bool MatchWildcardNoCase(const char *pattern, const char *name)
+{
+    const char *star = NULL;
+    const char *afterStar = NULL;
+    while (*name) {
+        if (*pattern == '*') {
+            star = pattern++;
+            afterStar = name;
+        } else if (*pattern == '?' || tolower((unsigned char)*pattern) == tolower((unsigned char)*name)) {
+            pattern++;
+            name++;
+        } else if (star) {
+            pattern = star + 1;
+            name = ++afterStar;
+        } else {
+            return false;
+        }
+    }
+    while (*pattern == '*')
+        pattern++;
+    return *pattern == '\0';
+}
+
+struct HostFindHandle {
+    std::vector<WIN32_FIND_DATAA> entries;
+    size_t next;
+};
+
+}  // namespace
+
+extern "C" HANDLE WINAPI FindFirstFileA(LPCSTR pattern, LPWIN32_FIND_DATAA data)
+{
+    if (!pattern || !data)
+        return INVALID_HANDLE_VALUE;
+    std::string text = HostPath(pattern);
+    size_t slash = text.find_last_of('/');
+    std::string folder = slash == std::string::npos ? "." : text.substr(0, slash);
+    std::string mask = slash == std::string::npos ? text : text.substr(slash + 1);
+    DIR *dir = opendir(folder.c_str());
+    if (!dir)
+        return INVALID_HANDLE_VALUE;
+
+    HostFindHandle *find = new HostFindHandle;
+    find->next = 0;
+    while (struct dirent *entry = readdir(dir)) {
+        if (!MatchWildcardNoCase(mask.c_str(), entry->d_name))
+            continue;
+        WIN32_FIND_DATAA item;
+        memset(&item, 0, sizeof(item));
+        std::string full = folder + "/" + entry->d_name;
+        struct stat info;
+        if (stat(full.c_str(), &info) == 0 && S_ISDIR(info.st_mode))
+            item.dwFileAttributes = FILE_ATTRIBUTE_DIRECTORY;
+        else
+            item.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
+        snprintf(item.cFileName, sizeof(item.cFileName), "%s", entry->d_name);
+        find->entries.push_back(item);
+    }
+    closedir(dir);
+    if (find->entries.empty()) {
+        delete find;
+        return INVALID_HANDLE_VALUE;
+    }
+    *data = find->entries[find->next++];
+    return (HANDLE)find;
+}
+
+extern "C" BOOL WINAPI FindNextFileA(HANDLE object, LPWIN32_FIND_DATAA data)
+{
+    if (!object || object == INVALID_HANDLE_VALUE || !data)
+        return FALSE;
+    HostFindHandle *find = (HostFindHandle *)object;
+    if (find->next >= find->entries.size())
+        return FALSE;
+    *data = find->entries[find->next++];
+    return TRUE;
+}
+
+extern "C" BOOL WINAPI FindClose(HANDLE object)
+{
+    if (!object || object == INVALID_HANDLE_VALUE)
+        return FALSE;
+    delete (HostFindHandle *)object;
+    return TRUE;
+}
+
 // The work buffer is the only block taken this way: a full heap has room for it in the reserve alone.
 void *operator new[](size_t size, const std::nothrow_t &) noexcept
 {
@@ -375,7 +544,7 @@ namespace {
 bool Save(int slot, int number)
 {
     gameNumber = number;
-    return PcSaveHelper.SaveSlot((int8)slot) == NO_ERR_SUCCESS;
+    return PcSaveHelper.SaveSlot(slot) == NO_ERR_SUCCESS;
 }
 
 bool Lists(int slot, const char *name)
@@ -387,6 +556,12 @@ bool Lists(int slot, const char *name)
 bool ListsFree(int slot)
 {
     return CGenericGameStorage::GetSlot(slot) == SLOT_FREE;
+}
+
+bool IsChecked(int slot)
+{
+    CSaveSlotInfo *pSave = CGenericGameStorage::FindSaveSlot(slot);
+    return pSave && pSave->bChecked;
 }
 
 // Changes one byte in the middle of a save, which its checksum notices.
@@ -402,10 +577,23 @@ void Clear()
     fault.operation = OPERATION_NONE;
     heapFull = false;
     reserveHeld = true;
-    for (int slot = 0; slot < NUM_SAVE_SLOTS; slot++) {
-        PcSaveHelper.DeleteSlot((int8)slot);
-        CHECK(!Exists(SlotPath(slot)));
+    PcSaveHelper.InvalidateSlotCache();
+    DIR *dir = opendir(userDirectory);
+    if (dir) {
+        std::vector<std::string> names;
+        while (struct dirent *entry = readdir(dir)) {
+            if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0)
+                names.push_back(entry->d_name);
+        }
+        closedir(dir);
+        for (size_t i = 0; i < names.size(); i++) {
+            std::string full = std::string(userDirectory) + "/" + names[i];
+            if (unlink(full.c_str()) != 0)
+                rmdir(full.c_str());
+        }
     }
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(CGenericGameStorage::GetNumberOfSaves() == 0);
 }
 
 // Three saves, the listing of which has read every file.
@@ -424,25 +612,28 @@ void CheckSaveListLoad()
     PcSaveHelper.PopulateSlotInfo();
     CHECK(Lists(0, "Game 1") && Lists(1, "Game 2") && Lists(2, "Game 3") && ListsFree(3) && ListsFree(7));
     CHECK(strcmp(GetSavedGameDateAndTime(1), "02 MONTH12 2026 00:00:00") == 0);
+    CHECK(IsChecked(0) && IsChecked(1) && IsChecked(2));
 
-    // A second listing makes no card stat or open calls for occupied or free slots.
+    // A second listing makes no card open calls for cached checked slots.
     openedToRead = 0;
     statCalls = 0;
     PcSaveHelper.PopulateSlotInfo();
     PcSaveHelper.RetryUnreadSlots();
-    CHECK(statCalls == 0);
+    CHECK(statCalls == 3);
     CHECK(openedToRead == 0);
     CHECK(Lists(1, "Game 2"));
     CHECK(ListsFree(3) && ListsFree(7));
+    CHECK(openedToRead == 0);
 
-    // Saving one slot re-probes only that slot on the next listing.
+    // Saving one slot re-reads only that slot's header and checksum on the next listing.
     CHECK(Save(1, 5));
     openedToRead = 0;
     statCalls = 0;
     PcSaveHelper.PopulateSlotInfo();
-    CHECK(statCalls == 1);
-    CHECK(openedToRead == 2);
+    CHECK(statCalls == 3);
+    CHECK(openedToRead == 1);
     CHECK(Lists(1, "Game 5"));
+    CHECK(openedToRead == 2);
 
     deletedWorlds = 0;
     CHECK(CGenericGameStorage::CheckSlotDataValid(2));
@@ -452,12 +643,72 @@ void CheckSaveListLoad()
     CHECK(loadedNumber == 3);
 }
 
+void CheckUnlimitedSlotsAndGaps()
+{
+    Clear();
+    CHECK(Save(0, 1));
+    CHECK(Save(2, 3));
+    CHECK(Save(8, 9));
+    CHECK(Save(14, 15));
+
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(CGenericGameStorage::GetNumberOfSaves() == 4);
+    CHECK(CGenericGameStorage::GetFreeSaveSlot() == 1);
+    CHECK(CGenericGameStorage::GetSaveInList(0)->Slot == 14);
+    CHECK(CGenericGameStorage::GetSaveInList(1)->Slot == 8);
+    CHECK(CGenericGameStorage::GetSaveInList(2)->Slot == 2);
+    CHECK(CGenericGameStorage::GetSaveInList(3)->Slot == 0);
+    CHECK(Lists(0, "Game 1") && Lists(2, "Game 3") && Lists(8, "Game 9") && Lists(14, "Game 15"));
+    CHECK(ListsFree(1) && ListsFree(9) && ListsFree(13));
+    CHECK(strcmp(GetSavedGameDateAndTime(8), "09 MONTH12 2026 00:00:00") == 0);
+    CHECK(strcmp(GetSavedGameDateAndTime(14), "15 MONTH12 2026 00:00:00") == 0);
+
+    // Filling the gap at slot 1 advances GetFreeSaveSlot past slot 2 to slot 3.
+    CHECK(Save(1, 2));
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(CGenericGameStorage::GetNumberOfSaves() == 5);
+    CHECK(CGenericGameStorage::GetFreeSaveSlot() == 3);
+    CHECK(Lists(1, "Game 2"));
+    CHECK(IsChecked(1));
+
+    // Re-listing and drawing all slots > 8 hits the cache without opening any files.
+    openedToRead = 0;
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(Lists(0, "Game 1") && Lists(1, "Game 2") && Lists(2, "Game 3") && Lists(8, "Game 9") && Lists(14, "Game 15"));
+    CHECK(openedToRead == 0);
+
+    // Loading a high slot (> 8) succeeds.
+    deletedWorlds = 0;
+    CHECK(CGenericGameStorage::CheckSlotDataValid(14));
+    CHECK(deletedWorlds == 1);
+    bool wrongVersion = false;
+    loadedNumber = 0;
+    CHECK(CGenericGameStorage::GenericLoad(wrongVersion));
+    CHECK(loadedNumber == 15);
+
+    // Deleting a high slot removes GTASAsf15.b and leaves lower slots intact.
+    CHECK(PcSaveHelper.DeleteSlot(14));
+    CHECK(!Exists(SlotPath(14)));
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(CGenericGameStorage::GetNumberOfSaves() == 4);
+    CHECK(ListsFree(14));
+    CHECK(Lists(8, "Game 9"));
+
+    // Occupying slots 0..8 advances GetFreeSaveSlot to slot 9 (GTASAsf10.b).
+    for (int slot = 3; slot < 8; slot++)
+        CHECK(Save(slot, slot + 1));
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(CGenericGameStorage::GetNumberOfSaves() == 9);
+    CHECK(CGenericGameStorage::GetFreeSaveSlot() == 9);
+}
+
 void CheckGoodSaveAfterDamaged()
 {
     SaveThree();
     Damage(1);
     PcSaveHelper.PopulateSlotInfo();
     CHECK(Lists(0, "Game 1") && Lists(1, "FEC_SLC 2") && Lists(2, "Game 3"));
+    CHECK(IsChecked(1));
 
     deletedWorlds = 0;
     CHECK(!CGenericGameStorage::CheckSlotDataValid(1));
@@ -473,21 +724,24 @@ void CheckGoodSaveAfterDamaged()
     PcSaveHelper.RetryUnreadSlots();
     CHECK(openedToRead == 0);
     CHECK(Lists(1, "FEC_SLC 2"));
+    CHECK(openedToRead == 0);
 }
 
-// A failure that passes: the slot is damaged in one listing only, and the others never are.
+// A persistent transient failure leaves the slot unchecked and recovers once the fault clears.
 void CheckPassingFailure(Operation operation, int after, int times, bool byMenuPage)
 {
     SaveThree();
     SetFault(operation, "GTASAsf2.b", after, times);
     PcSaveHelper.PopulateSlotInfo();
-    CHECK(fault.times == 0);
     CHECK(Lists(0, "Game 1") && Lists(1, "FEC_SLC 2") && Lists(2, "Game 3") && ListsFree(3));
+    CHECK(!IsChecked(1));
+    fault.operation = OPERATION_NONE;
     if (byMenuPage)
         PcSaveHelper.RetryUnreadSlots();
     else
         PcSaveHelper.PopulateSlotInfo();
     CHECK(Lists(0, "Game 1") && Lists(1, "Game 2") && Lists(2, "Game 3") && ListsFree(3));
+    CHECK(IsChecked(1));
     openedToRead = 0;
     PcSaveHelper.RetryUnreadSlots();
     CHECK(openedToRead == 0);
@@ -496,27 +750,39 @@ void CheckPassingFailure(Operation operation, int after, int times, bool byMenuP
 void CheckPassingFailures()
 {
     for (int page = 0; page < 2; page++) {
-        // Header read fails once; work-buffer reads and retries fail across all attempts.
-        CheckPassingFailure(OPERATION_READ, 0, 1, page != 0);
+        // Persistent header read, work-buffer read, open, and size failures leave bChecked false until retry.
+        CheckPassingFailure(OPERATION_READ, 0, 8, page != 0);
         for (int read = 1; read < 5; read++)
-            CheckPassingFailure(OPERATION_READ, read, 4, page != 0);
-        CheckPassingFailure(OPERATION_OPEN, 0, 1, page != 0);
-        CheckPassingFailure(OPERATION_OPEN, 1, 4, page != 0);
-        CheckPassingFailure(OPERATION_SIZE, 0, 1, page != 0);
+            CheckPassingFailure(OPERATION_READ, read, 8, page != 0);
+        CheckPassingFailure(OPERATION_OPEN, 0, 8, page != 0);
+        CheckPassingFailure(OPERATION_OPEN, 1, 8, page != 0);
+        CheckPassingFailure(OPERATION_SIZE, 0, 8, page != 0);
     }
 
-    // A single transient work-buffer read failure during listing recovers on retry.
+    // A single transient header read failure in listing recovers immediately on first CheckSlot retry.
     SaveThree();
-    SetFault(OPERATION_READ, "GTASAsf2.b", 2, 1);
+    SetFault(OPERATION_READ, "GTASAsf2.b", 0, 1);
     PcSaveHelper.PopulateSlotInfo();
     CHECK(fault.times == 0);
     CHECK(Lists(0, "Game 1") && Lists(1, "Game 2") && Lists(2, "Game 3"));
+    CHECK(IsChecked(1));
 
-    // A slot listed as damaged after persistent read errors can still be loaded later.
+    // A single transient work-buffer read failure during CheckSlot recovers on internal retry.
+    SaveThree();
+    SetFault(OPERATION_READ, "GTASAsf2.b", 2, 1);
+    PcSaveHelper.PopulateSlotInfo();
+    CHECK(Lists(0, "Game 1") && Lists(1, "Game 2") && Lists(2, "Game 3"));
+    CHECK(fault.times == 0);
+    CHECK(IsChecked(1));
+
+    // A slot listed as damaged after persistent read errors recovers even on direct CheckSlot re-call.
     SaveThree();
     SetFault(OPERATION_READ, "GTASAsf2.b", 2, 4);
     PcSaveHelper.PopulateSlotInfo();
     CHECK(Lists(1, "FEC_SLC 2"));
+    CHECK(!IsChecked(1));
+    CHECK(Lists(1, "Game 2"));
+    CHECK(IsChecked(1));
     CHECK(CGenericGameStorage::CheckSlotDataValid(1));
 }
 
@@ -528,18 +794,26 @@ void CheckUnknownSlotIsNotFree()
     PcSaveHelper.PopulateSlotInfo();
     fault.operation = OPERATION_NONE;
     CHECK(Lists(0, "Game 1") && Lists(1, "Game 2") && Lists(2, "Game 3") && ListsFree(3));
+    CHECK(CGenericGameStorage::GetFreeSaveSlot() == 3);
 
-    // Neither the state nor the content can be read.
+    // Neither the state nor the content can be read: slot stays listed and unavailable for new saves.
     SaveThree();
-    unlink(SlotPath(1).c_str());
-    CHECK(mkdir(SlotPath(1).c_str(), 0700) == 0);
-    SetFault(OPERATION_STAT, "GTASAsf2.b", 0, 2);
+    SetFault(OPERATION_STAT, "GTASAsf2.b", 0, 4);
     PcSaveHelper.PopulateSlotInfo();
-    fault.operation = OPERATION_NONE;
+    SetFault(OPERATION_OPEN, "GTASAsf2.b", 0, 4);
     CHECK(Lists(1, "FEC_SLC 2") && Lists(2, "Game 3") && ListsFree(3));
-    CHECK(rmdir(SlotPath(1).c_str()) == 0);
+    CHECK(!IsChecked(1));
+    CHECK(CGenericGameStorage::GetFreeSaveSlot() == 3);
+    fault.operation = OPERATION_NONE;
+    PcSaveHelper.RetryUnreadSlots();
+    CHECK(Lists(1, "Game 2"));
+    CHECK(IsChecked(1));
+
+    // Removing the file frees the slot again.
+    CHECK(unlink(SlotPath(1).c_str()) == 0);
     PcSaveHelper.PopulateSlotInfo();
     CHECK(ListsFree(1));
+    CHECK(CGenericGameStorage::GetFreeSaveSlot() == 1);
 }
 
 void CheckFullHeap()
@@ -683,7 +957,12 @@ void CheckBackupIsPutBack()
 
 char *GetSavedGameDateAndTime(int slot)
 {
-    return CGenericGameStorage::GetSlotSaveDatePC(slot);
+    static char NoDate[1];
+    CSaveSlotInfo *pSave = CGenericGameStorage::FindSaveSlot(slot);
+    if (!pSave)
+        return NoDate;
+    PcSaveHelper.CheckSlot(pSave);
+    return pSave->Date;
 }
 
 int main()
@@ -695,6 +974,7 @@ int main()
     C_PcSave::SetSaveDirectory(userDirectory);
 
     CheckSaveListLoad();
+    CheckUnlimitedSlotsAndGaps();
     CheckGoodSaveAfterDamaged();
     CheckPassingFailures();
     CheckUnknownSlotIsNotFree();

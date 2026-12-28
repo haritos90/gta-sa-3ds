@@ -1,8 +1,9 @@
 // Partial: declarations are added as decompiled units need them.
 // Android's replay.cpp has no code and no CReplay in its debug info, so everything here is from this binary. Only the
 // names its labels give are used: CReplay's members, CAddressInReplayBuffer, CPacketVehicleUpdate, CPacketNewPed and
-// CPacketPlayerClothes. Members nothing names are field_<offset> here; the other packets' classes are
-// named from their use (#3299). Packets are told apart by their first byte.
+// CPacketPlayerClothes. Their members have no names anywhere, so they're named from their use, marked with the
+// field_<offset> they were; the other packets' classes are named from their use too (#3299). Packets are
+// told apart by their first byte.
 #pragma once
 
 #include "../Core/dma.h"
@@ -24,9 +25,9 @@ class CVehicle;
 class CAddressInReplayBuffer
 {
 public:
-    uint32 field_0;  // 0x0: the offset into the buffer
-    uint8 *field_4;  // 0x4: the buffer
-    uint8 field_8;  // 0x8: the buffer's index
+    uint32 m_nOffset;  // 0x0: the offset into the buffer. real name unknown: named from its use in RecordThisFrame (was field_0)
+    uint8 *m_pBuffer;  // 0x4: the buffer. real name unknown: named from its use in RecordThisFrame (was field_4)
+    uint8 m_nBufferIndex;  // 0x8: the buffer's index (CReplay::Buffers'). real name unknown: named from its use in GoToNextBlock (was field_8)
 };
 
 // 0x34 bytes (CReplay::FindSizeOfPacket's size for type 1, and the derived packets' members start there). What each
@@ -34,26 +35,26 @@ public:
 class CPacketVehicleUpdate
 {
 public:
-    uint8 field_0;  // 0x0: the packet type
-    uint8 field_1;  // 0x1: the vehicle's index in the vehicle pool
-    uint8 field_2;  // 0x2: m_nHealth / 4
-    uint8 field_3;  // 0x3: m_fGasPedal * 100
-    CCompressedMatrixNotAligned field_4;  // 0x4: the vehicle's matrix
-    int8 field_18[2];  // 0x18: an automobile's Door[2] and Door[3]'s m_fAngle
-    Int16 field_1a;  // 0x1a: the model index (StreamAllNecessaryCarsAndPeds)
-    uint32 field_1c;  // 0x1c: an automobile's Damage.m_Panels
-    int8 field_20[3];  // 0x20: m_vecMoveSpeed
-    int8 field_23;  // 0x23: m_fSteerAngle, or GunOrientation for model 432
-    int8 field_24[4];  // 0x24: an automobile's m_aWheelRatios
-    int8 field_28[4];  // 0x28: an automobile's m_aWheelPitchAngles
-    uint8 field_2c;  // 0x2c: an automobile's missing doors, a bit each
-    uint8 field_2d;  // 0x2d: m_colour1
-    uint8 field_2e;  // 0x2e: m_colour2
-    uint8 field_2f_0 : 1;  // 0x2f: bRenderScorched
-    uint8 field_2f_1 : 1;  // bIsVisible
-    uint8 field_2f_2 : 1;  // bTunnel
-    uint8 field_2f_3 : 1;  // bTunnelTransition
-    uint8 field_30;  // 0x30: m_vehicleType
+    uint8 m_nType;  // 0x0: the packet type. real name unknown: named as the other packets' first byte (was field_0)
+    uint8 m_nIndex;  // 0x1: the vehicle's index in the vehicle pool. real name unknown: named from its use in Fill and Extract (was field_1)
+    uint8 m_nHealth;  // 0x2: m_nHealth / 4. real name unknown: named from its use in Fill and Extract (was field_2)
+    uint8 m_nGasPedal;  // 0x3: m_fGasPedal * 100. real name unknown: named from its use in Fill and Extract (was field_3)
+    CCompressedMatrixNotAligned m_Matrix;  // 0x4: the vehicle's matrix. real name unknown: named from its use in Fill and Extract (was field_4)
+    int8 m_aDoorAngles[2];  // 0x18: an automobile's Door[2] and Door[3]'s m_fAngle. real name unknown: named from its use in Fill and Extract (was field_18)
+    Int16 m_nModelIndex;  // 0x1a: the model index (StreamAllNecessaryCarsAndPeds). real name unknown: named from its use in Fill and Extract (was field_1a)
+    uint32 m_nPanels;  // 0x1c: an automobile's Damage.m_Panels. real name unknown: named from its use in Fill and Extract (was field_1c)
+    int8 m_aMoveSpeed[3];  // 0x20: m_vecMoveSpeed. real name unknown: named from its use in Fill and Extract (was field_20)
+    int8 m_nSteerAngle;  // 0x23: m_fSteerAngle, or GunOrientation for model 432. real name unknown: named from its use in Fill and Extract (was field_23)
+    int8 m_aWheelRatios[4];  // 0x24: an automobile's m_aWheelRatios. real name unknown: named from its use in Fill and Extract (was field_24)
+    int8 m_aWheelPitchAngles[4];  // 0x28: an automobile's m_aWheelPitchAngles. real name unknown: named from its use in Fill and Extract (was field_28)
+    uint8 m_nMissingDoors;  // 0x2c: an automobile's missing doors, a bit each. real name unknown: named from its use in Fill and Extract (was field_2c)
+    uint8 m_nColour1;  // 0x2d: m_colour1. real name unknown: named from its use in Fill and Extract (was field_2d)
+    uint8 m_nColour2;  // 0x2e: m_colour2. real name unknown: named from its use in Fill and Extract (was field_2e)
+    uint8 bRenderScorched : 1;  // 0x2f: m_nPhysicalFlags.bRenderScorched. real name unknown: named from its use in Fill and Extract (was field_2f_0)
+    uint8 bIsVisible : 1;  // m_nFlags.bIsVisible. real name unknown: named from its use in Fill and Extract (was field_2f_1)
+    uint8 bTunnel : 1;  // m_nFlags.bTunnel. real name unknown: named from its use in Fill and Extract (was field_2f_2)
+    uint8 bTunnelTransition : 1;  // m_nFlags.bTunnelTransition. real name unknown: named from its use in Fill and Extract (was field_2f_3)
+    uint8 m_nVehicleType;  // 0x30: m_vehicleType. real name unknown: named from its use in Fill and Extract (was field_30)
     uint8 _pad31[0x3];
 
     // real name unknown: named from what it does, after Extract, which puts it back (was sub_45b730)
@@ -275,10 +276,10 @@ public:
 class CPacketNewPed
 {
 public:
-    uint8 field_0;  // 0x0: the packet type
-    uint8 field_1;  // 0x1: the ped's index in the ped pool
-    Int16 field_2;  // 0x2: the model index (StreamAllNecessaryCarsAndPeds)
-    uint8 field_4;  // 0x4: the ped type, 0 for the player
+    uint8 m_nType;  // 0x0: the packet type. real name unknown: named as the other packets' first byte (was field_0)
+    uint8 m_nIndex;  // 0x1: the ped's index in the ped pool. real name unknown: named from its use in RecordThisFrame and DealWithNewPedPacket (was field_1)
+    Int16 m_nModelIndex;  // 0x2: the model index (StreamAllNecessaryCarsAndPeds). real name unknown: named from its use in RecordThisFrame and DealWithNewPedPacket (was field_2)
+    uint8 m_nPedType;  // 0x4: the ped type, 0 for the player. real name unknown: named from its use in RecordThisFrame and DealWithNewPedPacket (was field_4)
     uint8 _pad5[0x3];
 };
 
@@ -286,12 +287,12 @@ public:
 class CPacketPlayerClothes
 {
 public:
-    uint8 field_0;  // 0x0: the packet type
+    uint8 m_nType;  // 0x0: the packet type. real name unknown: named as the other packets' first byte (was field_0)
     uint8 _pad1[0x3];
-    uint32 field_4[10];  // 0x4: the model keys
-    uint32 field_2c[18];  // 0x2c: the texture keys
-    Int16 field_74;  // 0x74: the fat stat
-    Int16 field_76;  // 0x76: the strength stat
+    uint32 m_aModelKeys[10];  // 0x4: the model keys. real name unknown: named from its use in StorePlayerClothes and RestorePlayerClothes (was field_4)
+    uint32 m_aTextureKeys[18];  // 0x2c: the texture keys. real name unknown: named from its use in StorePlayerClothes and RestorePlayerClothes (was field_2c)
+    Int16 m_nFatStat;  // 0x74: the fat stat. real name unknown: named from its use in StorePlayerClothes and RestorePlayerClothes (was field_74)
+    Int16 m_nStrengthStat;  // 0x76: the strength stat. real name unknown: named from its use in StorePlayerClothes and RestorePlayerClothes (was field_76)
 };
 
 // real names unknown: named from their use in CReplay::Update, SaveReplayToHD and GoToNextBlock (were 8, 100000, and
@@ -374,7 +375,7 @@ static_assert(sizeof(CPacketPlayerClothes) == REPLAY_PACKET_PLAYER_CLOTHES_SIZE,
 #define REPLAY_BUFFER_SPARE 16  // real name unknown
 
 // the bits of the ped update packet's m_nFlags, of the misc packet's m_nFlags, and of the vehicle packet's missing
-// doors (field_2c, a bit per door from the bonnet to the rear right door). Real names unknown
+// doors (m_nMissingDoors, a bit per door from the bonnet to the rear right door). Real names unknown
 #define REPLAY_PED_FLAG_VISIBLE 1  // real name unknown: bIsVisible
 #define REPLAY_PED_FLAG_TUNNEL 2  // real name unknown: bTunnel
 #define REPLAY_PED_FLAG_TUNNEL_TRANSITION 4  // real name unknown: bTunnelTransition

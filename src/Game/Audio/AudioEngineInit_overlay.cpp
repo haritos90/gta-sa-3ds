@@ -36,8 +36,8 @@
 #include "../FrontEnd/loadingscreen.h"
 #include "../Maths/Maths.h"
 
-// Not in Android: PC sets the radio mode from the user track player (the asm's userTracksStuff) and its function at
-// 4f3330, which returns a byte of FrontEndMenuManager
+// Not in Android: PC sets the radio mode from the user track player (AEUserRadioTrackManager, the asm's
+// userTracksStuff) and its function at 4f3330, which returns a byte of FrontEndMenuManager
 #include "AEUserRadioTrackManager.h"
 
 #include "PC/ModelToVoice.h"
@@ -186,7 +186,7 @@ Bool8 CAERadioTrackManager::Initialise(int HardwareClientHandle)
     m_nStatsStartedCrash1 = 0;
 
     m_numInvalidTracks = 0;
-    m_lastRadioMode = userTracksStuff.GetPlayMode();
+    m_lastRadioMode = AEUserRadioTrackManager.GetPlayMode();
 
     return true;
 }

@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "pads.h"
+#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 #ifdef _WIN32
 // osw.cpp's: the user folder ("GTA San Andreas User Files"), where sa.ini is
@@ -144,9 +145,9 @@ void LoadUserMappings()
     fclose(file);
     int added = SDL_GameControllerAddMappingsFromFile(path.c_str());
     if (added < 0)
-        fprintf(stderr, "SDL2: %s: %s\n", path.c_str(), SDL_GetError());
+        PortLogInfo("SDL2: %s: %s\n", path.c_str(), SDL_GetError());
     else
-        fprintf(stderr, "SDL2: game controller mappings read from %s (%d new)\n", path.c_str(), added);
+        PortLogInfo("SDL2: game controller mappings read from %s (%d new)\n", path.c_str(), added);
 }
 
 // A joystick's GUID as SDL's mappings name it (32 hex digits)
@@ -174,16 +175,16 @@ bool PortPadsHotplugEvent(const SDL_Event *event)
         if (NotAGameController(event->jdevice.which) ||
             IsPad(SDL_JoystickGetDeviceInstanceID(event->jdevice.which))) {
             if (Trace())
-                fprintf(stderr, "SDL2: joystick %s plugged in, not a new pad\n",
-                        SDL_JoystickNameForIndex(event->jdevice.which));
+                PortLogInfo("SDL2: joystick %s plugged in, not a new pad\n",
+                            SDL_JoystickNameForIndex(event->jdevice.which));
             return false;
         }
-        fprintf(stderr, "SDL2: %s plugged in\n", SDL_JoystickNameForIndex(event->jdevice.which));
+        PortLogInfo("SDL2: %s plugged in\n", SDL_JoystickNameForIndex(event->jdevice.which));
         return true;
     case SDL_JOYDEVICEREMOVED:
         if (!IsPad(event->jdevice.which))
             return false;
-        fprintf(stderr, "SDL2: a pad was unplugged\n");
+        PortLogInfo("SDL2: a pad was unplugged\n");
         return true;
     default:
         return false;
@@ -199,17 +200,17 @@ int PortPadEnumerate()
     int total = SDL_NumJoysticks();
     for (int i = 0; i < total; i++) {
         if (const char *why = NotAGameController(i)) {
-            fprintf(stderr, "SDL2: skipped joystick %d, %s (%04x:%04x, type %s, GUID %s): %s\n", i,
-                    SDL_JoystickNameForIndex(i), SDL_JoystickGetDeviceVendor(i), SDL_JoystickGetDeviceProduct(i),
-                    JoystickTypeName(SDL_JoystickGetDeviceType(i)), GuidText(SDL_JoystickGetDeviceGUID(i)).c_str(),
-                    why);
+            PortLogWarn("SDL2: skipped joystick %d, %s (%04x:%04x, type %s, GUID %s): %s\n", i,
+                        SDL_JoystickNameForIndex(i), SDL_JoystickGetDeviceVendor(i), SDL_JoystickGetDeviceProduct(i),
+                        JoystickTypeName(SDL_JoystickGetDeviceType(i)), GuidText(SDL_JoystickGetDeviceGUID(i)).c_str(),
+                        why);
             continue;
         }
         Pad pad;
         pad.controller = SDL_IsGameController(i) ? SDL_GameControllerOpen(i) : NULL;
         pad.joystick = pad.controller ? SDL_GameControllerGetJoystick(pad.controller) : SDL_JoystickOpen(i);
         if (!pad.joystick) {
-            fprintf(stderr, "SDL2: pad %d: %s\n", i, SDL_GetError());
+            PortLogInfo("SDL2: pad %d: %s\n", i, SDL_GetError());
             continue;
         }
         pad.id = SDL_JoystickInstanceID(pad.joystick);
@@ -218,13 +219,13 @@ int PortPadEnumerate()
         // the name, GUID and mapping, so a player can report a pad or write a mapping for it (#5547): SDL's mapping
         // as it reads it (GUID, name, then SDL's buttons on the device's: "start:b9"), or none
         char *mapping = pad.controller ? SDL_GameControllerMapping(pad.controller) : NULL;
-        fprintf(stderr, "SDL2: pad %d: %s (%04x:%04x, type %s, GUID %s), %s%s\n", (int)pads.size() - 1,
-                SDL_JoystickName(pad.joystick), SDL_JoystickGetVendor(pad.joystick),
-                SDL_JoystickGetProduct(pad.joystick), JoystickTypeName(SDL_JoystickGetType(pad.joystick)),
-                GuidText(SDL_JoystickGetGUID(pad.joystick)).c_str(),
-                pad.controller ? "a game controller, mapping " : "a joystick with no game controller mapping (its "
+        PortLogInfo("SDL2: pad %d: %s (%04x:%04x, type %s, GUID %s), %s%s\n", (int)pads.size() - 1,
+                    SDL_JoystickName(pad.joystick), SDL_JoystickGetVendor(pad.joystick),
+                    SDL_JoystickGetProduct(pad.joystick), JoystickTypeName(SDL_JoystickGetType(pad.joystick)),
+                    GuidText(SDL_JoystickGetGUID(pad.joystick)).c_str(),
+                    pad.controller ? "a game controller, mapping " : "a joystick with no game controller mapping (its "
                                                                  "buttons as SDL numbers them)",
-                mapping ? mapping : "");
+                    mapping ? mapping : "");
         SDL_free(mapping);
     }
     return (int)pads.size();
@@ -400,9 +401,9 @@ void PortPadRumble(int index, unsigned short low, unsigned short high, unsigned 
     if (result < 0)
         pad.rumbleFailed = true;
     if (Trace() || first || firstFailure)
-        fprintf(stderr, "SDL2: pad %d rumble %u/%u for %u ms: %s%s\n", index, low, high, ms,
-                result < 0 ? "failed, " : "done",
-                result < 0 ? SDL_GetError()
+        PortLogInfo("SDL2: pad %d rumble %u/%u for %u ms: %s%s\n", index, low, high, ms,
+                    result < 0 ? "failed, " : "done",
+                    result < 0 ? SDL_GetError()
                            : (first && !(pad.controller ? SDL_GameControllerHasRumble(pad.controller)
                                                         : SDL_JoystickHasRumble(pad.joystick))
                                   ? " (SDL says the pad has no rumble)"
@@ -428,7 +429,7 @@ bool PortPadsStart()
     // says without touching anything newer
     HMODULE library = LoadLibraryA("SDL2.dll");
     if (!library) {
-        fprintf(stderr, "pads: no SDL2.dll (error %lu): PC's DirectInput pads\n", GetLastError());
+        PortLogWarn("pads: no SDL2.dll (error %lu): PC's DirectInput pads\n", GetLastError());
         return false;
     }
     typedef void(SDLCALL * GetVersion)(SDL_version *);
@@ -438,8 +439,8 @@ bool PortPadsStart()
         getVersion(&linked);
     if (!getVersion || linked.major != 2 || SDL_VERSIONNUM(linked.major, linked.minor, linked.patch) <
                                                 SDL_VERSIONNUM(2, 0, 22)) {
-        fprintf(stderr, "pads: SDL2.dll is %d.%d.%d, older than 2.0.22: PC's DirectInput pads\n", linked.major,
-                linked.minor, linked.patch);
+        PortLogInfo("pads: SDL2.dll is %d.%d.%d, older than 2.0.22: PC's DirectInput pads\n", linked.major,
+                    linked.minor, linked.patch);
         return false;
     }
     SDL_SetMainReady();
@@ -447,11 +448,11 @@ bool PortPadsStart()
     // game's message loop
     SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {
-        fprintf(stderr, "pads: SDL_InitSubSystem: %s: PC's DirectInput pads\n", SDL_GetError());
+        PortLogInfo("pads: SDL_InitSubSystem: %s: PC's DirectInput pads\n", SDL_GetError());
         return false;
     }
     active = true;
-    fprintf(stderr, "pads: SDL %d.%d.%d's game controllers\n", linked.major, linked.minor, linked.patch);
+    PortLogInfo("pads: SDL %d.%d.%d's game controllers\n", linked.major, linked.minor, linked.patch);
     return true;
 }
 
@@ -501,7 +502,7 @@ bool PortPadsBackHeld()
         SDL_GameControllerUpdate();
         held = SDL_GameControllerGetButton(controller, SDL_CONTROLLER_BUTTON_BACK) != 0;
         if (held)
-            fprintf(stderr, "SDL2: %s's Back is held\n", SDL_GameControllerName(controller));
+            PortLogInfo("SDL2: %s's Back is held\n", SDL_GameControllerName(controller));
         SDL_GameControllerClose(controller);
     }
     return held;

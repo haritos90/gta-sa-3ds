@@ -32,6 +32,7 @@
 #include <spirv_cross_c.h>
 
 #include "RQMTL.h"
+#include "../../../../../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 // defined in rq/RenderQueue.cpp
 unsigned long long RQ_Nanoseconds();
@@ -173,8 +174,8 @@ void PrecompileThread()
         shaderc_compiler_release(compiler);
     compiler = NULL;
     if (--precompileThreads == 0 && mtl::trace)
-        fprintf(stderr, "renderer: Metal: background compile done, %u shaders of %u flag sets in %.1f s\n",
-                precompileMade.load(), (unsigned)precompileJobs.size(), (RQ_Nanoseconds() - precompileStart) / 1e9);
+        PortLogInfo("renderer: Metal: background compile done, %u shaders of %u flag sets in %.1f s\n",
+                    precompileMade.load(), (unsigned)precompileJobs.size(), (RQ_Nanoseconds() - precompileStart) / 1e9);
 }
 
 // on the main thread, at its first shader (the builder's capabilities set by rqInit)
@@ -206,11 +207,11 @@ void StartPrecompile()
     for (unsigned t = 0; t < threads; t++)
         std::thread(PrecompileThread).detach();
     if (mtl::trace)
-        fprintf(stderr, "renderer: Metal: background compile of %u flag sets on %u threads\n",
-                (unsigned)precompileJobs.size(), threads);
+        PortLogInfo("renderer: Metal: background compile of %u flag sets on %u threads\n",
+                    (unsigned)precompileJobs.size(), threads);
 }
 
-void SpvcError(void *, const char *error) { fprintf(stderr, "renderer: Metal: SPIRV-Cross: %s\n", error); }
+void SpvcError(void *, const char *error) { PortLogInfo("renderer: Metal: SPIRV-Cross: %s\n", error); }
 
 }  // namespace
 
@@ -230,8 +231,8 @@ id<MTLFunction> CompileGLSL(const std::string &source, bool vertex, const char *
     shaderc_compile_options_release(options);
     if (shaderc_result_get_compilation_status(result) != shaderc_compilation_status_success)
     {
-        fprintf(stderr, "renderer: Metal: %s (flags 0x%08x) doesn't compile to SPIR-V: %s\n%s\n", name, flags,
-                shaderc_result_get_error_message(result), source.c_str());
+        PortLogWarn("renderer: Metal: %s (flags 0x%08x) doesn't compile to SPIR-V: %s\n%s\n", name, flags,
+                    shaderc_result_get_error_message(result), source.c_str());
         shaderc_result_release(result);
         return nil;
     }
@@ -276,8 +277,8 @@ id<MTLFunction> CompileGLSL(const std::string &source, bool vertex, const char *
     spvc_context_destroy(context);
     if (!ok)
     {
-        fprintf(stderr, "renderer: Metal: %s (flags 0x%08x) doesn't translate to MSL\n%s\n", name, flags,
-                source.c_str());
+        PortLogWarn("renderer: Metal: %s (flags 0x%08x) doesn't translate to MSL\n%s\n", name, flags,
+                    source.c_str());
         return nil;
     }
 
@@ -293,14 +294,14 @@ id<MTLFunction> CompileGLSL(const std::string &source, bool vertex, const char *
                                                     error:&error];
     id<MTLFunction> function = library ? [library newFunctionWithName:@"main0"] : nil;
     if (!function)
-        fprintf(stderr, "renderer: Metal: %s (flags 0x%08x) doesn't compile: %s\n%s\n", name, flags,
-                error ? error.localizedDescription.UTF8String : "no main0", msl.c_str());
+        PortLogWarn("renderer: Metal: %s (flags 0x%08x) doesn't compile: %s\n%s\n", name, flags,
+                    error ? error.localizedDescription.UTF8String : "no main0", msl.c_str());
     if (inBackground)
         return function;
     compiles++;
     compileNs += RQ_Nanoseconds() - start;
     if (trace && (compiles % 10) == 0)
-        fprintf(stderr, "renderer: Metal: %u shaders compiled, %.1f ms\n", compiles, compileNs / 1e6);
+        PortLogInfo("renderer: Metal: %u shaders compiled, %.1f ms\n", compiles, compileNs / 1e6);
     return function;
 }
 
@@ -525,7 +526,7 @@ void RQ_Command_rqBuildShader(char *&qData)
     unsigned int flags = RQ_PopFromQueue<unsigned int>(qData);
     shad->flags = flags;  // before Build: a function that can't be made names its shader's flags
     if (!shad->Build(p, v))
-        fprintf(stderr, "renderer: Metal: shader of flags 0x%x not built: its draws are skipped\n", flags);
+        PortLogWarn("renderer: Metal: shader of flags 0x%x not built: its draws are skipped\n", flags);
     free((void *)p);
     free((void *)v);
 }

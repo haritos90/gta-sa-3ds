@@ -23,6 +23,5 @@ public:
     static void Init();
     static void Update();
     static bool ShouldLightsBeFlashing();
-    static void FindBridgeEntities();
     static bool ThisIsABridgeObjectMovingUp(UInt32 MI);
 };

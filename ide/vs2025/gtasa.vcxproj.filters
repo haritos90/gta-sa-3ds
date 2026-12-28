@@ -159,6 +159,9 @@
     <ClCompile Include="..\..\port\linux\platform\discord_presence.cpp">
       <Filter>port\linux\platform</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\port\linux\platform\portlog.cpp">
+      <Filter>port\linux\platform</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\port\linux\platform\pads_sdl2.cpp">
       <Filter>port\linux\platform</Filter>
     </ClCompile>
@@ -525,6 +528,9 @@
     <ClCompile Include="..\..\src\Game\Core\ControllerConfig.cpp">
       <Filter>src\Game\Core</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\Game\Core\Screenshot.cpp">
+      <Filter>src\Game\Core</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\Game\Core\UserSettings.cpp">
       <Filter>src\Game\Core</Filter>
     </ClCompile>
@@ -586,6 +592,9 @@
       <Filter>src\Game\Core</Filter>
     </ClCompile>
     <ClCompile Include="..\..\src\Game\Core\Main.cpp">
+      <Filter>src\Game\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\Game\Core\GtasamfUi.cpp">
       <Filter>src\Game\Core</Filter>
     </ClCompile>
     <ClCompile Include="..\..\src\Game\Core\MapStats.cpp">
@@ -1099,6 +1108,12 @@
       <Filter>src\Game\SaveLoad</Filter>
     </ClCompile>
     <ClCompile Include="..\..\src\Game\SaveLoad\PCSave.cpp">
+      <Filter>src\Game\SaveLoad</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\Game\SaveLoad\SaveLayout.cpp">
+      <Filter>src\Game\SaveLoad</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\Game\SaveLoad\SaveRoundTrip.cpp">
       <Filter>src\Game\SaveLoad</Filter>
     </ClCompile>
     <ClCompile Include="..\..\src\Game\SaveLoad\savegame_overlay.cpp">
@@ -1705,6 +1720,9 @@
     <ClInclude Include="..\..\src\Game\Core\controllerconfig.h">
       <Filter>src\Game\Core</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\src\Game\Core\Screenshot.h">
+      <Filter>src\Game\Core</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\src\Game\Core\UserSettings.h">
       <Filter>src\Game\Core</Filter>
     </ClInclude>
@@ -1766,6 +1784,9 @@
       <Filter>src\Game\Core</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Core\Main.h">
+      <Filter>src\Game\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\Core\GtasamfUi.h">
       <Filter>src\Game\Core</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Core\ModelIds.h">

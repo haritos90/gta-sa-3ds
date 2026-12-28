@@ -14,6 +14,8 @@
 #include "RQVK.h"
 #include "../RQVector.h"
 #include "../../../../OSWrapper/OS_BASE/OS/OSSystem.h"
+#include "../../../../glue/renderer_glue.h"
+#include "../../../../../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 // defined in DXTTextureSwizzler.cpp
 void *ConvertDXTToRaw8888(const void *src, RQTextureFormat format, unsigned int w, unsigned int h);
@@ -53,13 +55,15 @@ class VKRenderTarget : public RQRenderTarget
 {
 public:
     VKImage depth;
+    // its images' size: the game's (its texture's), or Render Scale's (#5816) for a copy of the scaled scene
+    unsigned imageWidth, imageHeight;
     VKRenderTarget(unsigned int width, unsigned int height, RQTargetColorType colorType, RQTargetDepthType depthType)
-        : RQRenderTarget(colorType, depthType)
+        : RQRenderTarget(colorType, depthType), imageWidth(width), imageHeight(height)
     {
         targetTexture = new VKTexture(this, width, height);
     }
     VKRenderTarget(unsigned int width, unsigned int height, RQTargetColorType colorType, VKRenderTarget *shared)
-        : RQRenderTarget(colorType, shared->GetDepthType())
+        : RQRenderTarget(colorType, shared->GetDepthType()), imageWidth(width), imageHeight(height)
     {
         sharedDepth = shared;
         targetTexture = new VKTexture(this, width, height);
@@ -533,7 +537,7 @@ void RQ_Command_rqInitTexture(char *&qData)
     VkComponentMapping swizzle;
     VkFormat format = TextureFormat(tex->GetFormat(), tex->conversion, swizzle);
     if (tex->conversion == CONVERT_UNSUPPORTED)
-        fprintf(stderr, "renderer: Vulkan: texture format %d isn't PC's: black\n", (int)tex->GetFormat());
+        PortLogWarn("renderer: Vulkan: texture format %d isn't PC's: black\n", (int)tex->GetFormat());
     vk::CreateImage(tex->image, tex->GetWidth(), tex->GetHeight(),
                     tex->HasMips() ? MipCount(tex->GetWidth(), tex->GetHeight()) : 1, format,
                     VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
@@ -630,7 +634,7 @@ static void MakeTargetColour(VKRenderTarget *target)
                                   VK_COMPONENT_SWIZZLE_IDENTITY,
                                   target->GetColorType() == TCT_RGB_565 ? VK_COMPONENT_SWIZZLE_ONE
                                                                         : VK_COMPONENT_SWIZZLE_IDENTITY};
-    vk::CreateImage(texture->image, texture->GetWidth(), texture->GetHeight(), 1, vk::ColourFormat(),
+    vk::CreateImage(texture->image, target->imageWidth, target->imageHeight, 1, vk::ColourFormat(),
                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                         VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                     VK_IMAGE_ASPECT_COLOR_BIT, &swizzle);
@@ -661,36 +665,88 @@ void vk::TargetsSetFormat(VkFormat format)
                     VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
 }
 
+// a target's depth (its own, unless it shares another's) at its images' size, cleared
+static void MakeTargetDepth(VKRenderTarget *target)
+{
+    if (target->GetSharedDepth() || target->GetDepthType() == TDT_None)
+        return;
+    // cleared below by vkCmdClearDepthStencilImage, a transfer: VK_IMAGE_USAGE_TRANSFER_DST_BIT (#4719)
+    vk::CreateImage(target->depth, target->imageWidth, target->imageHeight, 1, vk::depthFormat,
+                    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                    VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
+    vk::EndRendering();
+    vk::Transition(target->depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkClearDepthStencilValue depth = {1.0f, 0};
+    VkImageSubresourceRange depthRange = {VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0, 1};
+    vkCmdClearDepthStencilImage(vk::Cmd(), target->depth.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &depth, 1,
+                                &depthRange);
+    vk::Transition(target->depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+}
+
+// the colour's (and depth's) clear, before it's drawn to or sampled
+static void TargetMadeBarrier()
+{
+    vk::Barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                    VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                    VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                    VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
+                    VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+}
+
 void RQ_Command_rqTargetCreate(char *&qData)
 {
     VKRenderTarget *target = RQ_PopFromQueue<VKRenderTarget *>(qData);
-    VKTexture *texture = target->Texture();
-    const unsigned int width = texture->GetWidth();
-    const unsigned int height = texture->GetHeight();
     MakeTargetColour(target);
     liveTargets.push_back(target);
-    if (!target->GetSharedDepth() && target->GetDepthType() != TDT_None)
-        // cleared below by vkCmdClearDepthStencilImage, a transfer: VK_IMAGE_USAGE_TRANSFER_DST_BIT (#4719)
-        vk::CreateImage(target->depth, width, height, 1, vk::depthFormat,
-                        VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                        VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
+    MakeTargetDepth(target);
     vk::EndRendering();
-    if (target->depth.image)
-    {
-        vk::Transition(target->depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        VkClearDepthStencilValue depth = {1.0f, 0};
-        VkImageSubresourceRange depthRange = {VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0, 1};
-        vkCmdClearDepthStencilImage(vk::Cmd(), target->depth.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &depth, 1,
-                                    &depthRange);
-        vk::Transition(target->depth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
-    }
-    // the colour's clear, before it's drawn to or sampled
-    vk::Barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
-                    VK_PIPELINE_STAGE_TRANSFER_BIT,
-                VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-                    VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
+    TargetMadeBarrier();
 }
+
+namespace vk {
+
+void TargetScale(VKRenderTarget *target, float &x, float &y)
+{
+    x = y = 1.0f;
+    if (!target)
+    {
+        // the scene back buffer's (#5816); the video mode's is its own size
+        if (SceneActive())
+        {
+            x = (float)BackColor()->width / OS_ScreenGetWidth();
+            y = (float)BackColor()->height / OS_ScreenGetHeight();
+        }
+        return;
+    }
+    if (target->imageWidth != target->GetWidth() || target->imageHeight != target->GetHeight())
+    {
+        x = (float)target->imageWidth / target->GetWidth();
+        y = (float)target->imageHeight / target->GetHeight();
+    }
+}
+
+void RescaleTarget(VKRenderTarget *target, unsigned width, unsigned height)
+{
+    if (target->imageWidth == width && target->imageHeight == height)
+        return;
+    vk::EndRendering();
+    target->imageWidth = width;
+    target->imageHeight = height;
+    VKTexture *texture = target->Texture();
+    vk::DestroyImage(texture->image);
+    MakeTargetColour(target);
+    if (target->depth.image)
+        vk::DestroyImage(target->depth);
+    MakeTargetDepth(target);
+    TargetMadeBarrier();
+    if (target == vk::currentTarget)
+        vk::SetViewport(0, 0, width, height);
+    vk::TargetChanged();
+}
+
+}  // namespace vk
 
 void RQ_Command_rqTargetSelect(char *&qData)
 {
@@ -700,8 +756,11 @@ void RQ_Command_rqTargetSelect(char *&qData)
     vk::currentTarget = target;
     unsigned width, height;
     vk::TargetSize(target, width, height);
-    // RQES2Texture.cpp's: the back buffer's viewport is the video mode's
-    if (!target)
+    // RQES2Texture.cpp's: the back buffer's viewport is the video mode's (Render Scale's scene back buffer's whole,
+    // #5816)
+    if (!target && vk::SceneActive())
+        vk::SetViewport(0, 0, width, height);
+    else if (!target)
         vk::SetViewport(0, 0, OS_ScreenGetWidth(), OS_ScreenGetHeight());
     else
         vk::SetViewport(0, 0, width, height);
@@ -765,21 +824,43 @@ void RQ_Command_rqTextureFromBackBuffer(char *&qData)
         rect[i] = RQ_PopFromQueue<int>(qData);
     if (!texture->image.image || !Samples(texture->image.format, VK_FORMAT_FEATURE_BLIT_DST_BIT))
         return;
+    // Render Scale (#5816): a render target that copies the scene (CPostEffects' front buffer) is made at the
+    // frame's scale (as far as the device's largest image allows), so the post effects keep the scene's pixels; the
+    // copy's rectangles are the game's numbers in each image's own scale
+    if (texture->isTarget)
+    {
+        VKRenderTarget *target = (VKRenderTarget *)texture->GetTarget();
+        float scale = vk::SceneFrameScale();
+        const float largest = (float)vk::properties.limits.maxImageDimension2D;
+        if (target->GetWidth() * scale > largest)
+            scale = largest / target->GetWidth();
+        if (target->GetHeight() * scale > largest)
+            scale = largest / target->GetHeight();
+        unsigned width, height;
+        PortRendererScaledSize(scale < 1.0f ? 1.0f : scale, target->GetWidth(), target->GetHeight(), width, height);
+        if (vk::SceneFrameScale() == 1.0f)
+            width = target->GetWidth(), height = target->GetHeight();
+        vk::RescaleTarget(target, width, height);
+    }
     vk::ResolveBack();
     VKImage *back = vk::BackColor();
+    float srcX, srcY, dstX = (float)texture->image.width / texture->GetWidth(),
+                      dstY = (float)texture->image.height / texture->GetHeight();
+    vk::TargetScale(NULL, srcX, srcY);
     VkImageBlit blit = {};
     blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     blit.srcSubresource.layerCount = 1;
     blit.dstSubresource = blit.srcSubresource;
     for (int corner = 0; corner < 2; corner++)
     {
-        blit.srcOffsets[corner].x = rect[corner * 2];
-        blit.srcOffsets[corner].y = rect[corner * 2 + 1];
+        blit.srcOffsets[corner].x = (int32_t)floorf(rect[corner * 2] * srcX + 0.5f);
+        blit.srcOffsets[corner].y = (int32_t)floorf(rect[corner * 2 + 1] * srcY + 0.5f);
         blit.srcOffsets[corner].z = corner;
-        blit.dstOffsets[corner].x = rect[4 + corner * 2];
-        blit.dstOffsets[corner].y = rect[4 + corner * 2 + 1];
+        blit.dstOffsets[corner].x = (int32_t)floorf(rect[4 + corner * 2] * dstX + 0.5f);
+        blit.dstOffsets[corner].y = (int32_t)floorf(rect[4 + corner * 2 + 1] * dstY + 0.5f);
         blit.dstOffsets[corner].z = corner;
     }
+    const VkFilter filter = srcX == dstX && srcY == dstY ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
     // inside both images, as glBlitFramebuffer clips: a part of one rectangle that is outside its image takes the
     // matching part of the other with it, so the copy keeps its scale (clamping each alone stretched a 640-wide
     // camera's copy, whose rectangles are as wide as the 800-wide one it had before a mode change, #4719)
@@ -799,12 +880,26 @@ void RQ_Command_rqTextureFromBackBuffer(char *&qData)
                 VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
     texture->image.recorded = vkFrameSerial;
     vkCmdBlitImage(vk::Cmd(), back->image, VK_IMAGE_LAYOUT_GENERAL, texture->image.image, texture->image.layout, 1,
-                   &blit, VK_FILTER_NEAREST);
+                   &blit, filter);
     // the copy before the texture is sampled (or drawn to, a target's) and the back buffer drawn to again
     vk::Barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT,
                 VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
                     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                 VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+}
+
+// Render Scale (#5816): a rectangle of the game's numbers in a target of another size (TargetScale's)
+static void ScaleRect(VKRenderTarget *target, int &x, int &y, unsigned &width, unsigned &height)
+{
+    float sx, sy;
+    vk::TargetScale(target, sx, sy);
+    if (sx == 1.0f && sy == 1.0f)
+        return;
+    int x1 = (int)floorf((x + (int)width) * sx + 0.5f), y1 = (int)floorf((y + (int)height) * sy + 0.5f);
+    x = (int)floorf(x * sx + 0.5f);
+    y = (int)floorf(y * sy + 0.5f);
+    width = x1 > x ? (unsigned)(x1 - x) : 0;
+    height = y1 > y ? (unsigned)(y1 - y) : 0;
 }
 
 void RQ_Command_rqTargetViewport(char *&qData)
@@ -813,6 +908,7 @@ void RQ_Command_rqTargetViewport(char *&qData)
     int y = RQ_PopFromQueue<int>(qData);
     unsigned int width = RQ_PopFromQueue<unsigned int>(qData);
     unsigned int height = RQ_PopFromQueue<unsigned int>(qData);
+    ScaleRect(vk::currentTarget, x, y, width, height);
     vk::SetViewport(x, y, width, height);
 }
 
@@ -828,7 +924,9 @@ void RQ_Command_rqTargetScissor(char *&qData)
     else
     {
         int targetHeight = vk::currentTarget ? (int)vk::currentTarget->GetHeight() : (int)OS_ScreenGetHeight();
-        vk::SetScissor(true, x, targetHeight - (int)(y + height), width, height);
+        y = targetHeight - (int)(y + height);
+        ScaleRect(vk::currentTarget, x, y, width, height);
+        vk::SetScissor(true, x, y, width, height);
     }
 }
 

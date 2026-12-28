@@ -389,10 +389,6 @@ void CFileLoader::LoadObjectTypes(const char *pFilename)
     CFileMgr::CloseFile(id);
 }
 
-void CFileLoader::ReloadObjectTypes(const char *pFilename)
-{
-}
-
 void CFileLoader::ReloadPaths(const char *pFilename)
 {
     enum IDELoadingStatus
@@ -1564,10 +1560,6 @@ void MatchAllModelStrings()
     CModelInfo::GetModelInfoUInt16("k_poolballcue", &MI_POOL_CUE_BALL);
     CModelInfo::GetModelInfoUInt16("punchbagnu", &miPunchbagnu);
     CModelInfo::GetModelInfoUInt16("imy_bbox", &miImyBbox);
-}
-
-void MatchModelStringUint16(char *pName, UInt16 ModelIndex)
-{
 }
 
 int32 CFileLoader::LoadVehicleObject(const char *pLine)
@@ -3003,9 +2995,11 @@ void CStreaming::Init2()
     MissingAssetsInit();
 
     // PC set ms_memoryAvailable = STREAMING_DEFAULT_MEMORY (50 MB) and desiredNumVehiclesLoaded =
-    // STREAMING_DEFAULT_VEHICLES_LOADED here, over stream.ini's lines, and ms_rwObjectInstances took
-    // NUM_RW_OBJECT_INSTANCES (1250 then, 6000 now). Now the budget is sa.ini's StreamingMemoryMB (#5708)
+    // STREAMING_DEFAULT_VEHICLES_LOADED (22) here, over stream.ini's lines, and ms_rwObjectInstances took
+    // NUM_RW_OBJECT_INSTANCES (1250 then, 6000 now). Now the budget is sa.ini's StreamingMemoryMB (#5708) and the
+    // vehicle limit sa.ini's StreamingVehicleModels (#5778)
     ChooseMemoryBudget();
+    ChooseVehicleModelLimit();
 
     ms_rwObjectInstances.Init(NUM_RW_OBJECT_INSTANCES);
 

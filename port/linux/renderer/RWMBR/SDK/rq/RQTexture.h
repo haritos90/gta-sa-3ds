@@ -82,6 +82,8 @@ public:
     unsigned int GetHeight() const { return height; }
     bool HasMips() const { return hasMips; }
     RQTextureFormat GetFormat() const { return format; }
+    // PC (#5816, Render Scale's copies): the render target whose texture this is, NULL for a texture
+    RQRenderTarget *GetTarget() const { return target; }
     RQWrapMode GetWrapX() const;
     RQWrapMode GetWrapY() const;
     RQMipMode GetMipMode() const;

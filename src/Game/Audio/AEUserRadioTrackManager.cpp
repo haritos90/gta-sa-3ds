@@ -5,7 +5,8 @@
 // its DWARF, as AEPCBankLoader.cpp's and AEPCTrackLoader.cpp's are (#3751), so all of it is under a PC define. The
 // original's objects sort in plain ASCII order within a folder, and this object's code (4f2ee0), .rdata (860178), EH
 // tables (8934e4), .data (8cbab8), .bss (b6b96c) and initialisers (84cd40) all sit between AETwinLoopSoundManager.cpp's
-// and AEVehicleAudioEntity.cpp's, where that name sorts (#3750, nam). The class keeps the asm's name: PC's isn't known.
+// and AEVehicleAudioEntity.cpp's, where that name sorts (#3750, nam). The class and its instance are named
+// after the unit (AEUserRadioTrackManager.h).
 #include <windows.h>
 // the original's file defines ShlGuid.h's 145 GUIDs (isguids.h's three among them) at 860178-860a88, after the
 // Windows Media ones and before its strings, in its .rdata's run: ShlGuid.h read under INITGUID gives exactly those,
@@ -30,7 +31,7 @@
 #include "../RwStuff/MemoryMgr.h"
 // the original's file works out Camera.h's MIN_HORIZONTAL_ACCEL at startup (84cd40, #383): its 0.005 at 85f43c comes
 // after AETwinLoopSoundManager.cpp's .rdata and before this file's Windows Media GUIDs, and its store, b6b96c, right
-// before userTracksStuff
+// before AEUserRadioTrackManager
 #include "../Core/Camera.h"
 #include "AEUserRadioTrackManager.h"
 #include "AEVorbisDecoder.h"
@@ -95,7 +96,7 @@ tUserTrackFileType audioFileTypes[NUM_USER_TRACK_FILE_TYPES] = {
 #endif
 };
 
-void CUserTracksStuff::SetScanState(Int32 state)
+void CAEUserRadioTrackManager::SetScanState(Int32 state)
 {
     m_nScanState = state;
 }
@@ -161,7 +162,7 @@ static char *UserFilePath(const char *pName)
 // screen, the window closed, a logout's SIGTERM; or the game killed or crashing) left sa-ufiles.dat cut short beside
 // the last scan's sa-utrax.dat, whose tracks past its end were read as garbage paths and never played, until the next
 // scan. Here the scan writes both to files of their own beside them, which replace them only once both are whole, and
-// the game's end stops a scan still running and waits a moment for its thread (Func4f2fb0). A stopped scan leaves the
+// the game's end stops a scan still running and waits a moment for its thread (Shutdown). A stopped scan leaves the
 // last one's files as they were. The files are PC's, byte for byte
 static volatile bool gbStopScan;  // the fix's own
 #define USER_TRACKS_SCAN_STOP_WAIT 5000  // the fix's own: how long the game's end waits for a stopped scan, in ms
@@ -199,7 +200,7 @@ static bool ReplaceScanFiles(bool whole)
     return bReplaced;
 }
 
-CUserTracksStuff::CUserTracksStuff()
+CAEUserRadioTrackManager::CAEUserRadioTrackManager()
 {
     m_pTrackInfo = NULL;
     m_bTracksLoaded = false;
@@ -212,14 +213,14 @@ CUserTracksStuff::CUserTracksStuff()
     m_nScanState = USER_TRACKS_SCAN_IDLE;
 }
 
-CUserTracksStuff userTracksStuff;
+CAEUserRadioTrackManager AEUserRadioTrackManager;
 
-CUserTracksStuff::~CUserTracksStuff()
+CAEUserRadioTrackManager::~CAEUserRadioTrackManager()
 {
 }
 
 // AudioEngine's Shutdown calls it
-void CUserTracksStuff::Func4f2fb0()
+void CAEUserRadioTrackManager::Shutdown()
 {
 #ifdef PLATFORM_3DS
     if (m_hThread)
@@ -257,7 +258,7 @@ void CUserTracksStuff::Func4f2fb0()
 // defined ahead of readSaUtraxDat, which it calls: the forward call holds it to cl 13's second pass, and the original
 // has it there, after the first run of the std copies (4f3360-4f35a0) and with CreateDecoder, not right after
 // SetLastTrackID (#3750, std)
-bool CUserTracksStuff::InitializeUtrax()
+bool CAEUserRadioTrackManager::InitializeUtrax()
 {
     UserFilesFolder();  // taken here, on the game's thread, before the stream thread reads it (see above)
 #ifdef PLATFORM_3DS
@@ -287,7 +288,7 @@ bool CUserTracksStuff::InitializeUtrax()
     return true;
 }
 
-bool CUserTracksStuff::readSaUtraxDat()
+bool CAEUserRadioTrackManager::readSaUtraxDat()
 {
     CFileMgr::SetDirMyDocuments();
     s_native file = CFileMgr::OpenFile("sa-utrax.dat", "rb");
@@ -345,7 +346,7 @@ bool CUserTracksStuff::readSaUtraxDat()
 }
 
 // a new[] copy of the track's path, or NULL
-char *CUserTracksStuff::GetTrackPath(Int32 TrackID)
+char *CAEUserRadioTrackManager::GetTrackPath(Int32 TrackID)
 {
     if (TrackID >= m_nNumTracks)
         return NULL;
@@ -374,7 +375,7 @@ char *CUserTracksStuff::GetTrackPath(Int32 TrackID)
 }
 
 // where a shortcut goes, a new[] copy, or NULL
-char *CUserTracksStuff::RetrievePathFromShortcutFile(const char *pShortcut)
+char *CAEUserRadioTrackManager::RetrievePathFromShortcutFile(const char *pShortcut)
 {
 #if defined(PLATFORM_LINUX)
     // the Linux port has no shell links: a symbolic link in "User Tracks" stands for a shortcut, and the scan follows
@@ -410,7 +411,7 @@ char *CUserTracksStuff::RetrievePathFromShortcutFile(const char *pShortcut)
 #endif
 }
 
-Int32 CUserTracksStuff::getAudioFileTypeByName(const char *pName)
+Int32 CAEUserRadioTrackManager::getAudioFileTypeByName(const char *pName)
 {
     const char *pExtension = strrchr(pName, '.');
 
@@ -425,7 +426,7 @@ Int32 CUserTracksStuff::getAudioFileTypeByName(const char *pName)
 }
 
 // the next track by the play mode, or -1
-Int32 CUserTracksStuff::GetNextTrackID()
+Int32 CAEUserRadioTrackManager::GetNextTrackID()
 {
     if (m_nNumTracks == 0)
         return -1;
@@ -450,7 +451,7 @@ Int32 CUserTracksStuff::GetNextTrackID()
     return -1;
 }
 
-bool CUserTracksStuff::IsShortcutFile(const char *pName)
+bool CAEUserRadioTrackManager::IsShortcutFile(const char *pName)
 {
     const char *pExtension = strrchr(pName, '.');
 
@@ -459,7 +460,7 @@ bool CUserTracksStuff::IsShortcutFile(const char *pName)
     return false;
 }
 
-void CUserTracksStuff::CancelScan()
+void CAEUserRadioTrackManager::CancelScan()
 {
 #ifdef PLATFORM_3DS
     // Keep stop flag and handle live if the worker misses the join timeout.
@@ -493,19 +494,19 @@ void CUserTracksStuff::CancelScan()
     m_nScanState = USER_TRACKS_SCAN_IDLE;
 }
 
-Int8 CUserTracksStuff::GetPlayMode()
+Int8 CAEUserRadioTrackManager::GetPlayMode()
 {
     return FrontEndMenuManager.m_PrefsPlayMode;
 }
 
-void CUserTracksStuff::SetLastTrackID(Int32 TrackID)
+void CAEUserRadioTrackManager::SetLastTrackID(Int32 TrackID)
 {
     if (TrackID != -1)
         FrontEndMenuManager.m_PrefsLastUserTrackID = TrackID;
 }
 
 // a decoder for one of the tracks, or NULL
-CAEStreamingDecoder *CUserTracksStuff::CreateDecoder(Int32 TrackID)
+CAEStreamingDecoder *CAEUserRadioTrackManager::CreateDecoder(Int32 TrackID)
 {
 #ifdef PLATFORM_3DS
     PortUserTrackLockScope trackLock;
@@ -577,7 +578,7 @@ CAEStreamingDecoder *CUserTracksStuff::CreateDecoder(Int32 TrackID)
 
 // writes the paths of the tracks in a folder, and in the folders in it, to sa-ufiles.dat, and adds a
 // tUserTrackInfo for each one to pTracks; the shortcuts in "User Tracks" itself are followed. The number of tracks
-Int32 CUserTracksStuff::writeSaUtraxDat(char *pPath, std::vector<tUserTrackInfo *> *pTracks, s_native file,
+Int32 CAEUserRadioTrackManager::writeSaUtraxDat(char *pPath, std::vector<tUserTrackInfo *> *pTracks, s_native file,
                                         Int32 *pOffset, Int32 depth)
 {
     WIN32_FIND_DATAA FindData;
@@ -685,7 +686,7 @@ Int32 CUserTracksStuff::writeSaUtraxDat(char *pPath, std::vector<tUserTrackInfo 
 // startUtraxThread's thread: the scan of My Documents' "User Tracks"
 DWORD WINAPI writeUtraxThread(LPVOID pParam)
 {
-    CUserTracksStuff *pUserTracks = (CUserTracksStuff *)pParam;
+    CAEUserRadioTrackManager *pUserTracks = (CAEUserRadioTrackManager *)pParam;
     Int32 offset = 0;
 
     CoInitialize(NULL);
@@ -733,7 +734,7 @@ DWORD WINAPI writeUtraxThread(LPVOID pParam)
 }
 
 // true when the scan has finished, either way; the first call starts it
-bool CUserTracksStuff::startUtraxThread()
+bool CAEUserRadioTrackManager::startUtraxThread()
 {
     bool bFinished = false;
 
@@ -816,7 +817,7 @@ bool ReadExistingIndexFile(const char *path, bool *exists, std::string *outData)
     return true;
 }
 
-void CollectUserTracksInMemory(CUserTracksStuff *owner, const char *path, std::string *filesBuf,
+void CollectUserTracksInMemory(CAEUserRadioTrackManager *owner, const char *path, std::string *filesBuf,
                                std::vector<PortUserTrackIndexEntry> *entries, Int32 depth, bool *capped)
 {
     if (*capped || depth >= USER_TRACKS_MAX_FOLDER_DEPTH)
@@ -884,7 +885,7 @@ bool WriteRawIndexFile(const char *path, const std::string &data)
 
 }  // namespace
 
-bool CUserTracksStuff::SyncAutoScanIfChanged()
+bool CAEUserRadioTrackManager::SyncAutoScanIfChanged()
 {
     UserFilesFolder();
 

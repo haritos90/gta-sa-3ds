@@ -21,6 +21,16 @@ inline UInt32 GETTIMEINMILLISECONDS()
 #include "../Renderer/sprite2d.h"
 #include <rwcore.h>
 
+// the Display Mode row's choices (#5808), sa.ini's [Display] WindowMode: fullscreen, borderless, windowed. The window
+// layers' PORT_WINDOW_* (port/linux/platform/platform.h) have the same numbers
+enum
+{
+    WINDOW_MODE_FULL_SCREEN,
+    WINDOW_MODE_BORDERLESS,
+    WINDOW_MODE_WINDOWED,
+    NUM_WINDOW_MODES,
+};
+
 class CRect;
 
 // m_PrefsLanguage: PC's languages, Android's first five
@@ -166,6 +176,7 @@ enum
 #define MENU_SLOT_X 80  // real name unknown
 #define MENU_ARROW_GAP 40.0f  // real name unknown
 #define MENU_VALUE_RIGHT_MARGIN 40.0f  // real name unknown
+#define MENU_VALUE_MIN_GAP 12.0f  // not PC's (#5808): the least room between a row's name and its value
 
 // the mission packs' first entry on the new game screen: MissionPack[entry - MENU_FIRST_MISSION_PACK_ENTRY]
 #define MENU_FIRST_MISSION_PACK_ENTRY 2  // real name unknown
@@ -195,7 +206,7 @@ enum
 #define UNBOUND_WARNING_MIN_TIME 1000  // real name unknown
 #define USER_TRACK_SCAN_MIN_TIME 3000  // real name unknown
 
-// the front end's "none" (as menusystem.h's MENU_NONE, which m_field30 holds with no CMenuSystem menu open): no language
+// the front end's "none" (as menusystem.h's MENU_NONE, which m_nLegendMenu holds with no CMenuSystem menu open): no language
 // yet (m_previousLanguage, so that HasLanguageChanged reports a change), and no screen or option seen yet (the statics
 // that remember the last one)
 #define FRONTEND_NONE (-99)  // real name unknown
@@ -207,12 +218,12 @@ enum
 #define CONTROL_METHOD_MOUSE_KEYBOARD 0  // real name unknown
 #define CONTROL_METHOD_JOYPAD 1  // real name unknown
 
-// m_field24's values, the radar's mode (MENUOPT_RADAR_MODE cycles through them): the map and blips, the blips only, off
+// m_PrefsRadarMode's values, the radar's mode (MENUOPT_RADAR_MODE cycles through them): the map and blips, the blips only, off
 #define RADAR_MODE_MAP_AND_BLIPS 0  // real name unknown
 #define RADAR_MODE_BLIPS_ONLY 1  // real name unknown
 #define RADAR_MODE_OFF 2  // real name unknown
 
-// the settings' ranges. The brightness (m_field3c) runs from 0 to BRIGHTNESS_MAX in steps of BRIGHTNESS_STEP, and the
+// the settings' ranges. The brightness (m_PrefsBrightness) runs from 0 to BRIGHTNESS_MAX in steps of BRIGHTNESS_STEP, and the
 // gamma is it / BRIGHTNESS_GAMMA_SCALE; the volumes from 0 to VOLUME_MAX in steps of VOLUME_STEP; the draw distance
 // (m_PrefsLOD) from LOD_MIN to LOD_MAX in LOD_NUM_STEPS steps; the mouse's speed (CCamera::m_fMouseAccelHorzntl) in
 // MOUSE_ACCEL_SLIDER_POSITIONS places up to MAX_HORIZ_MOUSE_ACCEL, MOUSE_ACCEL_STEPS_PER_DOUBLING of them to each
@@ -252,7 +263,7 @@ float LodSliderPosition(float lod);  // #5729: Frontend.cpp
 #define MOUSE_ACCEL_DEFAULT 0.000625f  // real name unknown (PC's 0.0025f)
 
 // the stats screen (PrintStats): its categories (CStats::ConstructStatLine's; with STATS_COUNT_LINES for its line it
-// returns the category's number of lines), and the scroll: StretchY(STATS_SCROLL_STEP) / the speed (m_field4: the
+// returns the category's number of lines), and the scroll: StretchY(STATS_SCROLL_STEP) / the speed (m_fStatScrollSpeed: the
 // normal speed, the fast one, or 0 stopped) every STATS_SCROLL_TIME ms, from STATS_SCROLL_START
 #define NUM_STATS_CATEGORIES 8  // real name unknown
 #define STATS_COUNT_LINES 99999  // real name unknown
@@ -298,7 +309,7 @@ float LodSliderPosition(float lod);  // #5729: Frontend.cpp
 // the brief screen's arrows blink on and off every this many ms
 #define BRIEF_ARROW_FLASH_TIME 700  // real name unknown
 
-// the map's legend groups (m_field45), which the legend's menu on the map switches on and off
+// the map's legend groups (m_bShowLegendGroup), which the legend's menu on the map switches on and off
 #define NUM_MAP_LEGEND_GROUPS 5  // real name unknown
 // the groups, by what Radar.cpp reads them for: the places' sprite blips (shops, services), the people's and gangs'
 // sprite blips, the arrow blips, the other sprite blips, and the gang areas. Real names unknown: Android has the
@@ -421,13 +432,16 @@ float LodSliderPosition(float lod);  // #5729: Frontend.cpp
 #define FRONTEND3_TXD_SIZE 0x6800  // real name unknown
 
 // Android's members in Android's order, at the offsets PC's code uses (Frontend_PC.cpp). PC has members Android
-// doesn't (m_fieldNN) and lacks some of Android's mobile ones. A gap that is only the next member's alignment
-// (0x01-0x03, 0xb9-0xbb) has no _pad member; the _padNN ones are bytes nothing declares yet.
+// doesn't (named from their use, marked real name unknown) and lacks some of Android's mobile ones. A gap that is
+// only the next member's alignment (0x01-0x03, 0xb9-0xbb) has no _pad member. The offsets in the comments are PC's
+// (the one pad that was here is gone: 0x28-0x2b, #5752).
 class CMenuManager
 {
 public:
-    bool8 m_field0;  // 0x00: the stats' scroll direction (ProcessMenuOptions)
-    float m_field4;  // 0x04: the stats' scroll speed: 150, 20 faster, 0 stopped
+    // real name unknown: named from its use in ProcessMenuOptions and PrintStats (was m_field0)
+    bool8 m_bStatScrollUp;  // 0x00: the stats' scroll direction, set for up the screen (ProcessMenuOptions)
+    // real name unknown: named from its use in ProcessMenuOptions and PrintStats (was m_field4)
+    float m_fStatScrollSpeed;  // 0x04: the stats' scroll speed: 150, 20 faster, 0 stopped
     uint8 BriefDisplay;  // 0x08: Android's name: PrintBrief and AdditionalOptionInput use it as Android's does
     // libGTASA's DWARF members between BriefDisplay and m_PrefsUseVibration, as Android's (Frontend.h; was _pad09)
     int32 CurrentGallerySelected;  // 0x0c
@@ -439,25 +453,37 @@ public:
     // libGTASA's DWARF name (0x19 there), the member after m_PrefsUseVibration as here: MENUOPT_HUD_MODE
     // toggles it and CHud::Draw tests it with CTheScripts::bDisplayHud, as Android's do (was m_field21)
     bool8 m_PrefsDisplayHud;  // 0x21: saved with the settings
-    int32 m_field24;  // 0x24: saved with the settings; MENUOPT_RADAR_MODE cycles it through 0-2
-    uint8 _pad28[0x2c - 0x28];  // 0x28: not declared yet
-    int32 m_field2c;  // 0x2c: a blip, which DoSettingsBeforeStartingAGame clears (Android's gMobileMenu.waypoint_blip)
-    Int8 m_field30;  // 0x30: a CMenuSystem menu, MENU_NONE for none (SwitchMenuOnAndOff)
+    // real name unknown: named from its use in ProcessMenuOptions (MENUOPT_RADAR_MODE) and SaveSettings (was m_field24)
+    int32 m_PrefsRadarMode;  // 0x24: saved with the settings; MENUOPT_RADAR_MODE cycles it through 0-2
+    // PC has 4 bytes here (0x28-0x2b) that nothing reads or writes; the pad that kept them is gone (#5752), so the
+    // offsets below are PC's, 4 more than this layout's. CMenuManager isn't saved whole: the settings file and the
+    // save's simple variables take its members one by one
+    // libGTASA's DWARF name, the member after m_PrefsDisplayHud and before m_DisplayControllerOnFoot as here (Android's
+    // gMobileMenu.waypoint_blip too, which its PlaceRedMarker sets as PC's CheckSliderMovement does; was m_field2c)
+    int32 waypoint_blip;  // 0x2c: the map's waypoint blip, which DoSettingsBeforeStartingAGame clears
+    // real name unknown: named from its use in CheckSliderMovement, the map legend's CMenuSystem menu (was m_field30)
+    Int8 m_nLegendMenu;  // 0x30: a CMenuSystem menu, MENU_NONE for none (SwitchMenuOnAndOff)
     // libGTASA's DWARF name; MENUOPT_ONOFF_CONTDISPLAY toggles it and the constructor clears it, as Android's (was
     // m_field31)
     bool8 m_DisplayControllerOnFoot;  // 0x31
-    bool8 m_field32;  // 0x32: MENUOPT_RESUME sets it
-    bool8 m_field33;  // 0x33: CGame::InitAfterLostFocus sets it
+    // real name unknown: named from its use in SwitchMenuOnAndOff, which closes the menu when it's set (was m_field32)
+    bool8 m_bWantsToCloseMenu;  // 0x32: MENUOPT_RESUME sets it
+    // real name unknown: named from its use in SwitchMenuOnAndOff, which opens the menu when it's set (was m_field33)
+    bool8 m_bWantsToOpenMenu;  // 0x33: CGame::InitAfterLostFocus sets it
     bool8 bPauseWhenInWidescreen;  // 0x34: lets the pause menu open while the camera is in widescreen (SwitchMenuOnAndOff)
-    bool8 m_field35;  // 0x35: with m_field33, SwitchMenuOnAndOff opens the menu without its start sound
+    // real name unknown: named from its use in SwitchMenuOnAndOff (was m_field35)
+    bool8 m_bOpenMenuSilently;  // 0x35: with m_bWantsToOpenMenu, SwitchMenuOnAndOff opens the menu without its sound
     RwInt32 m_KeyPressedCode;  // 0x38
-    int32 m_field3c;  // 0x3c: the brightness, as CTimeCycle::CalcColoursForPoint reads it at ba6784; LoadSettings sets
-                      // the gamma to it / 512
+    // real name unknown: named from its use in SaveSettings and ProcessMenuOptions (was m_field3c)
+    int32 m_PrefsBrightness;  // 0x3c: the brightness, as CTimeCycle::CalcColoursForPoint reads it at ba6784;
+                              // LoadSettings sets the gamma to it / 512
     float m_PrefsLOD;  // 0x40
     bool8 m_PrefsShowSubtitles;  // 0x44
-    bool8 m_field45[NUM_MAP_LEGEND_GROUPS];  // 0x45: the legend's groups, which SetDefaultPreferences sets in a loop (one dword and one
-                         // byte store): CRadar::DisplayThisBlip reads 0, 1 and 3, CRadar::DrawCoordBlip 2 (normal
-                         // blips on the frontend map) and CRadar::DrawRadarGangOverlay 4
+    // real name unknown: named from its use in CheckSliderMovement and CRadar::DisplayThisBlip (was m_field45)
+    // 0x45: the legend's groups, which SetDefaultPreferences sets in a loop (one dword and one byte store):
+    // CRadar::DisplayThisBlip reads 0, 1 and 3, CRadar::DrawCoordBlip 2 (normal blips on the frontend map) and
+    // CRadar::DrawRadarGangOverlay 4
+    bool8 m_bShowLegendGroup[NUM_MAP_LEGEND_GROUPS];
     // libGTASA's DWARF name (0x2d there, between m_PrefsShowSubtitles and m_PrefsUseWideScreen as here, after PC's
     // legend groups): MENUOPT_ONOFF_LEGEND toggles it, SetDefaultPreferences clears it after m_PrefsUseWideScreen, as
     // Android's do (was m_field4a)
@@ -473,18 +499,30 @@ public:
     Int32 CurrentOption;  // 0x54
     bool8 ExitToOS;  // 0x58
     bool8 DisplayingMap;  // 0x59: Android's name
-    bool8 m_field5a;  // 0x5a
-    bool8 m_field5b;  // 0x5b: what Process passes ProcessStreaming
-    bool8 m_field5c;  // 0x5c: CGame::InitAfterLostFocus reads it
+    // real name unknown: named from its use in ProcessStreaming, which streams nothing while it's set, and PrintMap
+    // (was m_field5a)
+    bool8 m_bHoldMapStreaming;  // 0x5a
+    // real name unknown: named from its use in PrintMap, which sets it with the map's wait message, and
+    // ProcessStreaming, which loads all the map's sections and clears it (was m_field5b)
+    bool8 m_bLoadingMap;  // 0x5b: what Process passes ProcessStreaming
+    // real name unknown: named from its use in SwitchMenuOnAndOff, which toggles it as the menu opens and closes
+    // (Android asks gMobileMenu.IsActive() in its place; was m_field5c)
+    bool8 m_bMenuActive;  // 0x5c: CGame::InitAfterLostFocus reads it
     bool8 m_WantsToRestartGame;  // 0x5d
-    int8 m_field5e;  // 0x5e: WinMain's game state after a restart, 1 for the menu
-    bool8 m_field5f;  // 0x5f
+    // real name unknown: named from its use in WinMain's restart (was m_field5e)
+    int8 m_bRestartToMenu;  // 0x5e: WinMain's game state after a restart, 1 for the menu
+    // real name unknown: named from its use in COMMAND_ACTIVATE_SAVE_MENU, which sets it for SwitchMenuOnAndOff to open
+    // the save menu (was m_field5f)
+    bool8 m_bActivateSaveMenu;  // 0x5f
     bool8 WantsToLoad;  // 0x60
     float NEW_MAP_SCALE;  // 0x64: Android's name, as the next two
     float MAP_OFFSET_X;  // 0x68
     float MAP_OFFSET_Y;  // 0x6c
-    float m_field70;  // 0x70: the player's position, set with MAP_OFFSET_X by CRadar::SetMapCentreToPlayerCoords
-    float m_field74;  // 0x74
+    // libGTASA's DWARF names (MobileMenu's, the two after its MAP_OFFSET_Y as here): the map cursor's world position,
+    // which Android's PlaceRedMarker puts the waypoint at and its Menu_MapUpdate reads the place name for, as PC's
+    // CheckSliderMovement and PrintMap do (was m_field70, m_field74)
+    float MAP_AREA_X;  // 0x70: the player's position, set with MAP_OFFSET_X by CRadar::SetMapCentreToPlayerCoords
+    float MAP_AREA_Y;  // 0x74
     // libGTASA's DWARF names, the two members ahead of m_PrefsKeyboardLanguage as here (mobile drops the map members
     // between ExitToOS and them). InOptionsMenu: Initialise sets it between CurrentScreen and oldMousePosX, and
     // DrawStandardMenus tests it with SCR_MAP, the current option and the warning screens, as Android's does (was
@@ -535,11 +573,14 @@ private:
     uint8 CurrentPadInUse;  // 0xea
     bool8 bFrontEnd_ReloadObrTxtGxt;  // 0xeb
 public:
-    void *m_fieldec;  // 0xec: CheckRedefineControlInput tests it with pControlEdit
+    // real name unknown: named from its use in CheckRedefineControlInput (was m_fieldec)
+    void *m_pEditTarget;  // 0xec: CheckRedefineControlInput tests it with pControlEdit
 private:
     RwInt32 *pControlEdit;  // 0xf0
 public:
-    bool8 m_fieldf4;  // 0xf4: Initialise only goes back to the first screen when it's clear
+    // real name unknown: named from its use in SwitchMenuOnAndOff, which sets it as m_bActivateSaveMenu opens the save
+    // menu (was m_fieldf4)
+    bool8 m_bSaveMenuFromScript;  // 0xf4: Initialise only goes back to the first screen when it's clear
 private:
     CSprite2d FrontEndSprites[SPRITEI_MAX_NUM];  // 0xf8
     bool8 TexturesLoaded;  // 0x15c
@@ -549,7 +590,9 @@ public:
 #ifdef PLATFORM_3DS
     Int8 PortCurrentScreen() const { return CurrentScreen; }
 #endif
-    int8 m_field15f;  // 0x15f: the save slot chosen (Android's gMobileMenu.SelectedSlot)
+    // libGTASA's DWARF name (MobileMenu's SelectedSlot, which Android's save and load code uses as PC's
+    // ProcessMenuOptions and ProcessFileActions do; was m_field15f)
+    int8 SelectedSlot;  // 0x15f: the save slot chosen
 private:
     uint8 CurrentSelectedMissionPack;  // 0x160
 
@@ -563,12 +606,15 @@ public:
 private:
     MissionPackStruct MissionPack[NUM_MISSION_PACKS];  // 0x161
 public:
-    bool8 m_field1ade;  // 0x1ade: LoadSettings sets it
+    // real name unknown: named from its use in Initialise, which applies the loaded anti-aliasing and video mode when
+    // it's set (was m_field1ade)
+    bool8 m_bApplyVideoSettings;  // 0x1ade: LoadSettings sets it
 private:
     eMouseButtons MouseButtonJustClicked;  // 0x1ae0
     eJOY_BUTTONS JoyButtonJustClicked;  // 0x1ae4
 public:
-    bool8 m_field1ae8;  // 0x1ae8: set when the action being defined is a button combination
+    // real name unknown: named from its use in CheckCodesForControls (was m_field1ae8)
+    bool8 m_bActionIsCombo;  // 0x1ae8: set when the action being defined is a button combination
 private:
     bool8 MenuIsAbleToQuit;  // 0x1ae9
     int8 DisplayWarningScreenForUnboundControls;  // 0x1aea
@@ -685,10 +731,10 @@ public:
     bool8 CheckHover(Int32 bleft, Int32 bright, Int32 btop, Int32 bbottom);
     void SaveStatsToFile();
     void DrawQuitGameScreen();
-    // the copy at 52d1b0, which ControllerConfig.cpp's tests of m_field5c call; Android's menu is another and nothing
+    // the copy at 52d1b0, which ControllerConfig.cpp's tests of m_bMenuActive call; Android's menu is another and nothing
     // names it, so the name follows #3299's rule and needs no tag (#2977)
-    // real name unknown: named from what it does: m_field5c is unnamed too (was sub_52D1B0)
-    bool IsField5cSet() { return m_field5c ? true : false; }
+    // real name unknown: named from what it does: m_bMenuActive is unnamed too (was sub_52D1B0, then IsField5cSet)
+    bool IsMenuActive() { return m_bMenuActive ? true : false; }
 
     // The PlayStation 2 menu style (#5680, Frontend_PS2.cpp; not PC's): the PS2's pages as tabs. Not in PC's layout:
     // members after PC's, which nothing saves
@@ -720,13 +766,44 @@ public:
 
     // Restore Defaults on one of Display's pages (#5683, Frontend_PC.cpp): that page's settings only
     void SetDisplayPageDefaults(int8 Screen);
+
+    // The save list (#5738, Frontend_PC.cpp; not PC's): Load Game, Delete Game and Save Game keep PC's eight slot rows
+    // (TI_SLOT1-TI_SLOT8), as a window on a list of any length that scrolls. Load and Delete list the saves; Save has a
+    // "New save" row first, then the saves to overwrite. Not in PC's layout: members after PC's, which nothing saves
+    int32 m_nSaveListTop;  // the list's entry in the first row
+    int32 m_nSaveSlotChosen;  // the slot picked (SelectedSlot's job, an int8 for PC's eight): GTASAsf<n + 1>.b
+    int32 m_nSaveListEntryChosen;  // its entry, for the cursor's return to it (SwitchToNewScreen)
+
+    bool8 IsSaveListScreen(int8 Screen);
+    int32 GetSaveListLength();
+    // the slot a row shows (1 for TI_SLOT1...): a save's slot, SAVE_LIST_NEW_SAVE for the Save page's New save row,
+    // SAVE_LIST_NO_SAVES for Load or Delete's one row when there are none, SAVE_LIST_NONE for a row past the end
+    int32 GetSaveListRowSlot(Int32 Row);
+    // each frame, before the input and the drawing: the rows past the list's end skipped, the cursor kept on a row
+    void UpdateSaveListRows();
+    // the list's scrolling: the arrows, d-pad or stick past the first or last row, Page Up/Page Down, Home/End, the
+    // pad's shoulders and the mouse wheel
+    void SaveListUserInput(bool8 *pGoDownMenu, bool8 *pGoUpMenu);
+    // the scroll bar right of the rows, when the list is longer than them
+    void DrawSaveListScrollBar();
 };
+
+// the save list's rows (#5738): GetSaveListRowSlot's values for rows that show no save
+#define SAVE_LIST_NEW_SAVE -1
+#define SAVE_LIST_NO_SAVES -2
+#define SAVE_LIST_NONE -3
+#define SAVE_LIST_ROWS (TI_SLOT8 - TI_SLOT1 + 1)  // PC's eight slot rows
 
 // The menu style (#5680): the PlayStation 2's, the default, or PC's. Kept in sa.ini as [Display] MenuStyle
 bool8 GetMenuStylePS2();
 void SetMenuStylePS2(bool8 bPS2);
 // aScreens set to the style's table (the PS2 one built the first time): whether it's the PS2's
 bool8 UseMenuStyleTable();
+// PS2 Visuals (#5791, Display > Graphics; Frontend_PC.cpp): the PlayStation 2's look where it differs from PC's (the
+// post effects and timecycp.dat's PS2 colours so far). Off, the default, is PC's. Kept in sa.ini as [Display]
+// PS2Visuals; a change is used at once (the time cycle's colours are read again)
+bool8 GetPS2Visuals();
+void SetPS2Visuals(bool8 on);
 
 extern CMenuManager FrontEndMenuManager;
 // sa.ini's resolution (#5664) as its number in RenderWare's mode list, -1 for none (Frontend_PC.cpp; osw.cpp's

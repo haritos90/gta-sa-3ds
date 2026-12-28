@@ -267,7 +267,6 @@ public:
     void AffectControllerStateOn_ButtonDown_VehicleAndThirdPersonOnly(RwInt32 ButtonPress,
                                                                       eControllerType ControllerType,
                                                                       CControllerState &ControllerToUpdate);
-    void AffectControllerStateOn_ButtonDown_DebugStuff(RwInt32 ButtonPress, eControllerType ControllerType);
     void AffectControllerStateOn_ButtonDown_AllStates(RwInt32 ButtonPress, eControllerType ControllerType,
                                                       CControllerState &ControllerToUpdate);
     void ClearSimButtonPressCheckers();
@@ -277,7 +276,6 @@ public:
     void AffectControllerStateOn_ButtonUp(RwInt32 ButtonPress, eControllerType ControllerType);
     void AffectControllerStateOn_ButtonUp_All_Player_States(RwInt32 ButtonPress, eControllerType ControllerType,
                                                             CControllerState &ControllerToUpdate);
-    void AffectControllerStateOn_ButtonUp_DebugStuff(RwInt32 ButtonPress, eControllerType ControllerType);
     void ClearSettingsAssociatedWithAction(e_ControllerAction Action, eControllerType ArrayToEnter);
     void ClearUniquePcButtons();
     void MakeControllerActionsBlank();

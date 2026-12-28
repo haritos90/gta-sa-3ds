@@ -827,7 +827,7 @@ static uint32_t PortVehicleEvaluateHeliPanelBatch(CHeli *pHeli)
 void CHeli::Render()
 {
     CVehicleModelInfo *pModelInfo = (CVehicleModelInfo *)CModelInfo::GetModelInfo(m_nModelIndex);
-    DontUseSmallerRemovalRange = CTimer::GetTimeInMilliseconds() + 3000;
+    CCarCtrl::KeepSeenEntity(DontUseSmallerRemovalRange, VEHICLE_SEEN_KEEP_TIME);  // PC: now + 3000 ("seen in the last 3 s")
 
     pModelInfo->SetVehicleColour(m_colour1, m_colour2, m_colour3, m_colour4);
 
@@ -1011,10 +1011,16 @@ void CHeli::UpdateHelis()
         }
     }
 
+    // A fix of PC's own (#5831, heli1): PC sent every heli over the number wanted away, a shot-down one too. A heli
+    // shot down isn't wrecked yet: BlowUpCar gives it MISSION_HELI_CRASH_AND_BURN, and it blows up when it lands
+    // (CAutomobile::ProcessControl). Cleared while it fell (AEZAKMI, the wanted level lost or lowered), its mission
+    // became MISSION_HELI_FLY_AWAY_FROM_PLAYER: it climbed and flew off on fire, never landing, until it was removed
+    // far away. A falling heli keeps its mission and, like a wrecked one, isn't counted among the helis wanted
     Allowed = ReqNumHelis;
     for (int32 C = 0; C < NUM_RANDOM_HELIS; C++)
     {
-        if (pHelis[C] && pHelis[C]->AutoPilot.Mission != CAutoPilot::MISSION_HELI_FLY_AWAY_FROM_PLAYER)
+        if (pHelis[C] && pHelis[C]->AutoPilot.Mission != CAutoPilot::MISSION_HELI_FLY_AWAY_FROM_PLAYER &&
+            pHelis[C]->AutoPilot.Mission != CAutoPilot::MISSION_HELI_CRASH_AND_BURN)
         {
             if (Allowed > 0)
             {
@@ -1041,13 +1047,6 @@ void CHeli::AddHeliSearchLight(const CVector &vecSource, const CVector &vecDest,
     HeliSearchLights[NumberOfSearchLights].bRenderGroundLight = bRenderGroundLight;
 
     NumberOfSearchLights++;
-}
-
-// PC-only stub with no name or use in any source (was FAKEMATCH #2924; closed as unimprovable, maintainer 2026-11-19)
-// nullsub_428 is written as a free function with its placeholder name: nothing in the
-// exe refers to it, so its class, name and parameters are unknown, and only its address puts it here.
-void nullsub_428()
-{
 }
 
 void CHeli::RenderAllHeliSearchLights()

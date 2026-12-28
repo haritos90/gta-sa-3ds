@@ -44,10 +44,6 @@ void CommonSize::Free(HeapFreeBlockDesc *pData)
     m_free++;
 }
 
-void HeapBlockDesc::InsertHeapBlock(HeapBlockDesc *pBlock)
-{
-}
-
 void HeapFreeBlockDesc::InsertHeapFreeBlock(HeapFreeBlockDesc *pBlock)
 {
     pBlock->m_pNextFreeBlock = m_pNextFreeBlock;

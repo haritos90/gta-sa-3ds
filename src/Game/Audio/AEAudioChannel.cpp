@@ -297,7 +297,7 @@ Bool8 CAEAudioChannel::SetReverbAndDepth(Int8 Reverb, Int32 Depth)
     return bResult;
 }
 
-void CAEAudioChannel::UpdateEnvironmentWithSoundType(Bool8 bSomething)
+void CAEAudioChannel::UpdateEnvironmentWithSoundType(Bool8 bApplyEnvironment)
 {
     IKsPropertySet *pPropertySet;
     Int32 Value;
@@ -309,7 +309,7 @@ void CAEAudioChannel::UpdateEnvironmentWithSoundType(Bool8 bSomething)
         if (m_pDirectSound3DBuffer->QueryInterface(IID_IKsPropertySet, (void **)&pPropertySet) == 0)
         {
             Value = EAXSOURCE_MINROOM;
-            if (bSomething)
+            if (bApplyEnvironment)
                 Value = EAXSOURCE_DEFAULTROOM;
 
             pPropertySet->Set(EAXPROPERTYID_EAX40_Source, EAXSOURCE_ROOM, NULL, 0, &Value, sizeof(Value));

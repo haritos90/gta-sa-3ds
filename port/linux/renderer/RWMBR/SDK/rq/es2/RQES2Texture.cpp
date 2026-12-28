@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "RQES2.h"
@@ -442,47 +443,14 @@ namespace {
 const unsigned kUploadPartSize = 4 * 1024 * 1024;
 const unsigned kUploadParts = 4;
 
-// GL ES 3.0's (gl3.h), which the ES 2 headers don't have; the functions are looked up, as RQES2Shader.cpp's are
-const GLenum kPixelUnpackBuffer = 0x88EC;     // GL_PIXEL_UNPACK_BUFFER
-const GLenum kStreamDraw = 0x88E0;            // GL_STREAM_DRAW
-const GLbitfield kMapWrite = 0x0002;          // GL_MAP_WRITE_BIT
-const GLbitfield kMapInvalidateRange = 0x0004;  // GL_MAP_INVALIDATE_RANGE_BIT
-const GLbitfield kMapUnsynchronized = 0x0020;   // GL_MAP_UNSYNCHRONIZED_BIT
-const GLenum kSyncGpuCommandsComplete = 0x9117;  // GL_SYNC_GPU_COMMANDS_COMPLETE
-const GLbitfield kSyncFlushCommands = 0x00000001;  // GL_SYNC_FLUSH_COMMANDS_BIT
-const GLenum kTimeoutExpired = 0x911B;        // GL_TIMEOUT_EXPIRED
-typedef void *UploadSync;                     // GLsync
-typedef void *(GL_APIENTRYP MapBufferRangeFunction)(GLenum, GLintptr, GLsizeiptr, GLbitfield);
-typedef GLboolean(GL_APIENTRYP UnmapBufferFunction)(GLenum);
-typedef UploadSync(GL_APIENTRYP FenceSyncFunction)(GLenum, GLbitfield);
-typedef GLenum(GL_APIENTRYP ClientWaitSyncFunction)(UploadSync, GLbitfield, unsigned long long);
-typedef void(GL_APIENTRYP DeleteSyncFunction)(UploadSync);
-
 struct UploadRing
 {
     bool checked, on;
     GLuint buffer;
     unsigned part, offset;
-    UploadSync fences[kUploadParts];
-    MapBufferRangeFunction mapBufferRange;
-    UnmapBufferFunction unmapBuffer;
-    FenceSyncFunction fenceSync;
-    ClientWaitSyncFunction clientWaitSync;
-    DeleteSyncFunction deleteSync;
+    GLsync fences[kUploadParts];
 };
 UploadRing uploadRing;
-
-// GL ES 3.0 or later, or desktop GL 3.2 or later (the Windows exe's context)
-bool UploadRingVersionOK()
-{
-    const char *version = (const char *)glGetString(GL_VERSION);
-    if (!version)
-        return false;
-    int major = 0, minor = 0;
-    if (strncmp(version, "OpenGL ES ", 10) == 0)
-        return sscanf(version + 10, "%d.%d", &major, &minor) == 2 && major >= 3;
-    return sscanf(version, "%d.%d", &major, &minor) == 2 && (major > 3 || (major == 3 && minor >= 2));
-}
 
 bool UploadRingOn()
 {
@@ -490,19 +458,13 @@ bool UploadRingOn()
     if (ring.checked)
         return ring.on;
     ring.checked = true;
-    if (!UploadRingVersionOK())
-        return false;
-    ring.mapBufferRange = (MapBufferRangeFunction)eglGetProcAddress("glMapBufferRange");
-    ring.unmapBuffer = (UnmapBufferFunction)eglGetProcAddress("glUnmapBuffer");
-    ring.fenceSync = (FenceSyncFunction)eglGetProcAddress("glFenceSync");
-    ring.clientWaitSync = (ClientWaitSyncFunction)eglGetProcAddress("glClientWaitSync");
-    ring.deleteSync = (DeleteSyncFunction)eglGetProcAddress("glDeleteSync");
-    if (!ring.mapBufferRange || !ring.unmapBuffer || !ring.fenceSync || !ring.clientWaitSync || !ring.deleteSync)
+    if (!(GLAD_GL_ES_VERSION_3_0 || GLAD_GL_VERSION_3_2) || !glMapBufferRange || !glUnmapBuffer ||
+        !glFenceSync || !glClientWaitSync || !glDeleteSync)
         return false;
     glGenBuffers(1, &ring.buffer);
-    glBindBuffer(kPixelUnpackBuffer, ring.buffer);
-    glBufferData(kPixelUnpackBuffer, kUploadPartSize * kUploadParts, NULL, kStreamDraw);
-    glBindBuffer(kPixelUnpackBuffer, 0);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, ring.buffer);
+    glBufferData(GL_PIXEL_UNPACK_BUFFER, kUploadPartSize * kUploadParts, NULL, GL_STREAM_DRAW);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
     ring.on = true;
     return true;
 }
@@ -514,31 +476,31 @@ bool UploadRingCopy(const void *data, unsigned size, const void *&at)
     UploadRing &ring = uploadRing;
     if (size > kUploadPartSize || !UploadRingOn())
         return false;
-    glBindBuffer(kPixelUnpackBuffer, ring.buffer);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, ring.buffer);
     if (ring.offset + size > kUploadPartSize)
     {
         // the part is done with: a fence after its last upload, and the next part waited for if the GPU still reads it
-        ring.fences[ring.part] = ring.fenceSync(kSyncGpuCommandsComplete, 0);
+        ring.fences[ring.part] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         ring.part = (ring.part + 1) % kUploadParts;
         ring.offset = 0;
-        if (UploadSync fence = ring.fences[ring.part])
+        if (GLsync fence = ring.fences[ring.part])
         {
-            while (ring.clientWaitSync(fence, kSyncFlushCommands, 100000000ull) == kTimeoutExpired)
+            while (glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 100000000ull) == GL_TIMEOUT_EXPIRED)
                 ;
-            ring.deleteSync(fence);
+            glDeleteSync(fence);
             ring.fences[ring.part] = NULL;
         }
     }
     unsigned offset = ring.part * kUploadPartSize + ring.offset;
-    void *mapped = ring.mapBufferRange(kPixelUnpackBuffer, offset, size,
-                                       kMapWrite | kMapInvalidateRange | kMapUnsynchronized);
+    void *mapped = glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, offset, size,
+                                       GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
     if (!mapped)
     {
-        glBindBuffer(kPixelUnpackBuffer, 0);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
         return false;
     }
     memcpy(mapped, data, size);
-    ring.unmapBuffer(kPixelUnpackBuffer);
+    glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);
     ring.offset += (size + 255) & ~255u;
     at = (const void *)(size_t)offset;
     return true;
@@ -605,7 +567,7 @@ void RQ_Command_rqTextureMip(char *&qData)
             bool ring = UploadRingCopy(imgData, size, from);
             glCompressedTexImage2D(GL_TEXTURE_2D, level, info.type, physX, physY, 0, size, from);
             if (ring)
-                glBindBuffer(kPixelUnpackBuffer, 0);
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
         }
     }
     else
@@ -614,7 +576,7 @@ void RQ_Command_rqTextureMip(char *&qData)
         bool ring = UploadRingCopy(imgData, size, from);
         glTexImage2D(GL_TEXTURE_2D, level, info.format, physX, physY, 0, info.format, info.type, from);
         if (ring)
-            glBindBuffer(kPixelUnpackBuffer, 0);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
     }
     if (queueData != imgData)
         free((void *)imgData);
@@ -626,13 +588,17 @@ public:
     GLuint colorBuffer;
     GLuint depthBuffer;
     GLuint frameBuffer;
+    // PC (#5816): its storage's size, the game's (its texture's) or Render Scale's for a copy of the scaled scene
+    unsigned int imageWidth, imageHeight;
     static GLuint backBuffer;
 
     ES2RenderTarget(unsigned int width, unsigned int height, RQTargetColorType colorType, RQTargetDepthType depthType)
         : RQRenderTarget(colorType, depthType),
           colorBuffer(0),
           depthBuffer(0),
-          frameBuffer(0)
+          frameBuffer(0),
+          imageWidth(width),
+          imageHeight(height)
     {
         targetTexture = new ES2Texture(this, width, height);
     }
@@ -640,7 +606,9 @@ public:
         : RQRenderTarget(colorType, shared->GetDepthType()),
           colorBuffer(0),
           depthBuffer(0),
-          frameBuffer(0)
+          frameBuffer(0),
+          imageWidth(width),
+          imageHeight(height)
     {
         sharedDepth = shared;
         targetTexture = new ES2Texture(this, width, height);
@@ -781,12 +749,34 @@ void ES2TargetsSetHighPrecision(bool on)
         ES2Texture::BindTexture(texture->texID, 5, true);
         if (!on)
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ALPHA);
-        TargetTextureStorage(target, texture->GetWidth(), texture->GetHeight());
+        TargetTextureStorage(target, target->imageWidth, target->imageHeight);
         // cleared, as a new target is
         glBindFramebuffer(GL_FRAMEBUFFER, target->frameBuffer);
         glClear(GL_COLOR_BUFFER_BIT);
     }
     glBindFramebuffer(GL_FRAMEBUFFER, currentBuffer);
+}
+
+// the target's own depth's storage at a size
+static void TargetDepthStorage(ES2RenderTarget *target, unsigned int width, unsigned int height)
+{
+    glBindRenderbuffer(GL_RENDERBUFFER, target->depthBuffer);
+    switch (target->GetDepthType())
+    {
+    case TDT_LowAcc:
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, width, height);
+        break;
+    case TDT_HighAcc:
+        if (RQHasCap(RQC_NonLinearZ))
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16_NONLINEAR_NV, width, height);
+        else if (RQHasCap(RQC_Depth24))
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24_OES, width, height);
+        else
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, width, height);
+        break;
+    default:
+        break;
+    }
 }
 
 void RQ_Command_rqTargetCreate(char *&qData)
@@ -803,23 +793,7 @@ void RQ_Command_rqTargetCreate(char *&qData)
         if (target->GetDepthType() != TDT_None)
         {
             glGenRenderbuffers(1, &target->depthBuffer);
-            glBindRenderbuffer(GL_RENDERBUFFER, target->depthBuffer);
-            switch (target->GetDepthType())
-            {
-            case TDT_LowAcc:
-                glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, width, height);
-                break;
-            case TDT_HighAcc:
-                if (RQHasCap(RQC_NonLinearZ))
-                    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16_NONLINEAR_NV, width, height);
-                else if (RQHasCap(RQC_Depth24))
-                    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24_OES, width, height);
-                else
-                    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, width, height);
-                break;
-            default:
-                break;
-            }
+            TargetDepthStorage(target, width, height);
         }
     }
     glGenRenderbuffers(1, &target->colorBuffer);
@@ -850,6 +824,60 @@ void RQ_Command_rqTargetCreate(char *&qData)
     glBindFramebuffer(GL_FRAMEBUFFER, currentBuffer);
 }
 
+// Render Scale (#5816, docs/linux-port.md#render-scale): the selected target's size over the size the game gave it
+// (the back buffer's while the scene back buffer is bound, glue/rwmbr_gl.cpp's; a render target's whose storage copies
+// the scene), and a rectangle of the game's numbers at it
+static void TargetScale(ES2RenderTarget *target, float &x, float &y)
+{
+    x = y = 1.0f;
+    if (!target)
+        PortRendererSceneScale(x, y);
+    else if (target->imageWidth != target->GetWidth() || target->imageHeight != target->GetHeight())
+    {
+        x = (float)target->imageWidth / target->GetWidth();
+        y = (float)target->imageHeight / target->GetHeight();
+    }
+}
+
+static void ScaleRect(ES2RenderTarget *target, int &x, int &y, unsigned int &width, unsigned int &height)
+{
+    float sx, sy;
+    TargetScale(target, sx, sy);
+    if (sx == 1.0f && sy == 1.0f)
+        return;
+    int x1 = (int)floorf((x + (int)width) * sx + 0.5f), y1 = (int)floorf((y + (int)height) * sy + 0.5f);
+    x = (int)floorf(x * sx + 0.5f);
+    y = (int)floorf(y * sy + 0.5f);
+    width = x1 > x ? (unsigned int)(x1 - x) : 0;
+    height = y1 > y ? (unsigned int)(y1 - y) : 0;
+}
+
+// a target's storage made again at a size (its texture's, and its own depth's), cleared
+static void RescaleTarget(ES2RenderTarget *target, unsigned int width, unsigned int height)
+{
+    if (target->imageWidth == width && target->imageHeight == height)
+        return;
+    target->imageWidth = width;
+    target->imageHeight = height;
+    GLuint currentBuffer;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, (GLint *)&currentBuffer);
+    ES2Texture *texture = (ES2Texture *)target->GetTexture();
+    ES2Texture::BindTexture(texture->texID, 5, true);
+    TargetTextureStorage(target, width, height);
+    if (target->depthBuffer)
+        TargetDepthStorage(target, width, height);
+    glBindFramebuffer(GL_FRAMEBUFFER, target->frameBuffer);
+    GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    if (scissor)
+        glDisable(GL_SCISSOR_TEST);
+    glClear(GL_COLOR_BUFFER_BIT | (target->depthBuffer ? GL_DEPTH_BUFFER_BIT : 0));
+    if (scissor)
+        glEnable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_FRAMEBUFFER, currentBuffer);
+    if (target == currentTarget)
+        glViewport(0, 0, width, height);
+}
+
 void RQ_Command_rqTargetSelect(char *&qData)
 {
     ES2RenderTarget *target = RQ_PopFromQueue<ES2RenderTarget *>(qData);
@@ -858,12 +886,16 @@ void RQ_Command_rqTargetSelect(char *&qData)
     {
         ES2RenderTarget::ResolveBackBuffer();
         glBindFramebuffer(GL_FRAMEBUFFER, ES2RenderTarget::backBuffer);
-        glViewport(0, 0, OS_ScreenGetWidth(), OS_ScreenGetHeight());
+        // the scene back buffer's whole while Render Scale's is bound (#5816)
+        int x = 0, y = 0;
+        unsigned int width = OS_ScreenGetWidth(), height = OS_ScreenGetHeight();
+        ScaleRect(NULL, x, y, width, height);
+        glViewport(0, 0, width, height);
     }
     else
     {
         glBindFramebuffer(GL_FRAMEBUFFER, target->frameBuffer);
-        glViewport(0, 0, target->GetWidth(), target->GetHeight());
+        glViewport(0, 0, target->imageWidth, target->imageHeight);
     }
 }
 
@@ -908,9 +940,36 @@ void RQ_Command_rqTextureFromBackBuffer(char *&qData)
         rect[i] = RQ_PopFromQueue<int>(qData);
     if (!copyFramebuffer)
         glGenFramebuffers(1, &copyFramebuffer);
+    // Render Scale (#5816): a render target that copies the scene (CPostEffects' front buffer) is made at the frame's
+    // scale (as far as GL's largest texture allows), so the post effects keep the scene's pixels; the copy's
+    // rectangles are the game's numbers in each image's own scale
+    float dstX = 1.0f, dstY = 1.0f;
+    if (texture->GetTarget())
+    {
+        ES2RenderTarget *target = (ES2RenderTarget *)texture->GetTarget();
+        float scale = PortRendererSceneFrameScale();
+        const float largest = (float)PortRendererLargestTexture();
+        if (target->GetWidth() * scale > largest)
+            scale = largest / target->GetWidth();
+        if (target->GetHeight() * scale > largest)
+            scale = largest / target->GetHeight();
+        unsigned int width = target->GetWidth(), height = target->GetHeight();
+        if (PortRendererSceneFrameScale() != 1.0f)
+            PortRendererScaledSize(scale < 1.0f ? 1.0f : scale, target->GetWidth(), target->GetHeight(), width,
+                                   height);
+        RescaleTarget(target, width, height);
+        dstX = (float)target->imageWidth / target->GetWidth();
+        dstY = (float)target->imageHeight / target->GetHeight();
+    }
+    float srcX, srcY;
+    TargetScale(NULL, srcX, srcY);
+    int scaled[8];
+    for (int i = 0; i < 8; i++)
+        scaled[i] = (int)floorf(rect[i] * (i < 4 ? (i & 1 ? srcY : srcX) : (i & 1 ? dstY : dstX)) + 0.5f);
     glBindFramebuffer(GL_FRAMEBUFFER, copyFramebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture->texID, 0);
-    PortRendererBlitFromBackBuffer(rect[0], rect[1], rect[2], rect[3], rect[4], rect[5], rect[6], rect[7]);
+    PortRendererBlitFromBackBuffer(scaled[0], scaled[1], scaled[2], scaled[3], scaled[4], scaled[5], scaled[6],
+                                   scaled[7], srcX != dstX || srcY != dstY);
     // the texture isn't kept attached: it may be deleted, or bound to be read
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
     ES2RenderTarget::ResolveBackBuffer();
@@ -923,6 +982,7 @@ void RQ_Command_rqTargetViewport(char *&qData)
     int y = RQ_PopFromQueue<int>(qData);
     unsigned int width = RQ_PopFromQueue<unsigned int>(qData);
     unsigned int height = RQ_PopFromQueue<unsigned int>(qData);
+    ScaleRect(currentTarget, x, y, width, height);
     glViewport(x, y, width, height);
 }
 
@@ -942,7 +1002,9 @@ void RQ_Command_rqTargetScissor(char *&qData)
             targetHeight = currentTarget->GetHeight();
         else
             targetHeight = OS_ScreenGetHeight();
-        glScissor(x, targetHeight - (y + height), width, height);
+        y = targetHeight - (y + height);
+        ScaleRect(currentTarget, x, y, width, height);
+        glScissor(x, y, width, height);
         glEnable(GL_SCISSOR_TEST);
     }
 }

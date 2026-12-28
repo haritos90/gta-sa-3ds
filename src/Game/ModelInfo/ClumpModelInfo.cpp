@@ -28,10 +28,6 @@ static bool PortClumpGeomHasPedQueue(RpGeometry *pGeom)
 }
 #endif
 
-void CheckBones(RpHAnimHierarchy *pHier)
-{
-}
-
 void CClumpModelInfo::Init()
 {
     CBaseModelInfo::Init();

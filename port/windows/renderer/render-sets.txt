@@ -50,6 +50,8 @@ rename dgGGlobals
 rename GetExtraColorPtr
 rename nvc
 rename nvcClump
+rename PortRenderScaleBeginScene
+rename PortRenderScaleEndScene
 rename RenderHorizon
 rename RpAnisotGetMaxSupportedMaxAnisotropy
 rename RpAnisotPluginAttach
@@ -217,6 +219,8 @@ function ?SetFxSpecTexture@CCustomCarEnvMapPipeline@@SAXPAURpMaterial@@PAURwText
 function ?UpdateAtomicPrelitColours@@YAXPAURpAtomic@@M@Z ?UpdateAtomicPrelitColours@@YAXPEAURpAtomic@@M@Z
 function ?UpdateDNWorkingIndex@@YAXI@Z ?UpdateDNWorkingIndex@@YAXI@Z
 function ?UsesThisPipeline@CCustomBuildingDNPipeline@@SAHPAURpAtomic@@@Z ?UsesThisPipeline@CCustomBuildingDNPipeline@@SAHPEAURpAtomic@@@Z
+function _PortRenderScaleBeginScene PortRenderScaleBeginScene
+function _PortRenderScaleEndScene PortRenderScaleEndScene
 # `shared X86 X64`: data of a renamed class that both sets use and the game sets, kept once, the D3D9 set's (RWMBR's
 # units leave it out under GTASA_RENDER_SET): the plain name and RWMBR's are that copy's (/alternatename)
 shared ?m_fDNBalanceParam@CCustomBuildingDNPipeline@@0MA ?m_fDNBalanceParam@CCustomBuildingDNPipeline@@0MA

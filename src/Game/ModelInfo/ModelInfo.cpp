@@ -94,10 +94,6 @@ void CModelInfo::Initialise()
     pModelInfo8->SetLodDistance(CAR_PART_LOD_DISTANCE);
 }
 
-void CModelInfo::PrintModelInfoStoreUsage()
-{
-}
-
 void CModelInfo::ReInit2dEffects()
 {
     ms_2dEffectStore.Init();

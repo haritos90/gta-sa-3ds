@@ -38,6 +38,7 @@ void TranslateGLSL(const char *pCode, const char *vCode, VKGLSL &out);
 extern const char presentVertex[];
 extern const char presentPixel[];
 extern const char presentFxaaPixel[];  // with the port's FXAA (docs/linux-port.md#antialiasing)
+extern const char scalePixel[];  // Render Scale's filter (#5816)
 extern const char presentSmoothPixel[];  // Smooth Gradients' (#5614, smooth_glsl.h)
 extern const char presentSmoothFxaaPixel[];  // the same with the port's FXAA
 

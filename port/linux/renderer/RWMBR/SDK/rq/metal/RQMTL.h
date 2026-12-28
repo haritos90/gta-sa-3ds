@@ -85,6 +85,22 @@ id<MTLTexture> BackColor();
 id<MTLTexture> BackMultisampled();
 id<MTLTexture> BackDepth();
 unsigned BackSamples();
+// Render Scale (#5816, docs/linux-port.md#render-scale): from SceneBegin (rqSceneBegin's) to SceneEnd the back
+// buffer's textures are the scene back buffer's, of the frame's scale times the video mode's size; SceneEnd filters it
+// into the video mode's. SceneFrameScale is the frame's scale as fitted, 1 for none (also after SceneEnd); the
+// target's size over the size the game gave it (its viewports, scissors and copies are the game's numbers times
+// these); a render target's textures made again at a size (Render Scale's copies of the scene); the device's largest
+// texture side
+void SceneBegin(float scale);
+void SceneEnd();
+// F12's screenshot (#5829): the back buffer as it is (the scene's while it's open) through the swap's pass, to the
+// screenshot's writer
+void Screenshot();
+bool SceneActive();
+float SceneFrameScale();
+void TargetScale(MTLRQRenderTarget *target, float &x, float &y);
+void RescaleTarget(MTLRQRenderTarget *target, unsigned width, unsigned height);
+unsigned LargestTexture();
 // the selected render target: NULL for the back buffer
 extern MTLRQRenderTarget *currentTarget;
 // the target's textures (the back buffer's for NULL) and its size

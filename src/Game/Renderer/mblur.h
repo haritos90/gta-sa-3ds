@@ -35,12 +35,7 @@ public:
                                  RwUInt32 alpha, int BlurType, RwUInt32 AddAlpha);
     static RwBool MotionBlurOpen(RwCamera *camera);
     static RwBool MotionBlurClose();
-    static void OverlayRenderFx(RwCamera *camera, RwRaster *ras);
     static void SetDrunkBlur(float value);
     static void ClearDrunkBlur();
 private:
-    static void OverlayRender(RwCamera *camera, RwRaster *ras, RwRGBA col, int Type, int ExtraAlpha);
-    static void CreateImmediateModeData(RwCamera *camera, RwRect *rect);
-    static void CreateImmediateModeData(RwCamera *camera, RwRect *rect, RwIm2DVertex *vertex, RwRGBA col, float du,
-                                        float dv, float dU, float dV, float ZValue, RwBool Mask);
 };

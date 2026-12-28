@@ -11,6 +11,7 @@
 #include "../RwStuff/TxdStore.h"
 #include "../win/win.h"
 #include "../../../port/linux/platform/pads.h"
+#include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 namespace
 {
@@ -117,7 +118,7 @@ void CPadGlyphs::Initialise()
     RwStream *pStream = RwStreamOpen(rwSTREAMFILENAME, rwSTREAMREAD, "MODELS\\PADBTNS.TXD");
     if (pStream == NULL)
     {
-        fprintf(stderr, "pad glyphs: no models/padbtns.txd (the release's data files have it): the pads' buttons are "
+        PortLogInfo("pad glyphs: no models/padbtns.txd (the release's data files have it): the pads' buttons are "
                         "named as PC names them\n");
         return;
     }
@@ -126,7 +127,7 @@ void CPadGlyphs::Initialise()
     RwStreamClose(pStream, NULL);
     if (!read)
     {
-        fprintf(stderr, "pad glyphs: models/padbtns.txd couldn't be read: the pads' buttons are named as PC names them\n");
+        PortLogWarn("pad glyphs: models/padbtns.txd couldn't be read: the pads' buttons are named as PC names them\n");
         CTxdStore::RemoveTxdSlot(txdSlot);
         txdSlot = -1;
         return;
@@ -140,7 +141,7 @@ void CPadGlyphs::Initialise()
         familySprites[family].SetTexture((char *)familyTextures[family]);
         if (familySprites[family].mpTexture == NULL)
         {
-            fprintf(stderr, "pad glyphs: models/padbtns.txd has no texture %s\n", familyTextures[family]);
+            PortLogInfo("pad glyphs: models/padbtns.txd has no texture %s\n", familyTextures[family]);
             loaded = false;
         }
     }
@@ -204,14 +205,14 @@ void CPadGlyphs::UpdatePromptDevice()
         Int32 family = PortPadFamily(0);
         bool prompts = family != PORT_PAD_FAMILY_NONE;
         if (prompts && (!padPrompts || family != lastFamily))
-            fprintf(stderr, "pad glyphs: prompts for the pad (%s)\n", familyTextures[family]);
+            PortLogInfo("pad glyphs: prompts for the pad (%s)\n", familyTextures[family]);
         if (prompts)
             lastFamily = family;
         padPrompts = prompts;
     }
     else if (keyboardMouse && padPrompts)
     {
-        fprintf(stderr, "pad glyphs: prompts for the keyboard and mouse\n");
+        PortLogInfo("pad glyphs: prompts for the keyboard and mouse\n");
         padPrompts = false;
     }
 }

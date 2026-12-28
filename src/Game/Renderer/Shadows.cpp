@@ -1,4 +1,5 @@
 #include "Shadows.h"
+#include <stdio.h>
 
 #include <rwcore.h>
 
@@ -16,6 +17,7 @@
 // GetNormalY (706c30, 706c50) come between RealTimeShadow.h's (706c10, 706c20) and TimeCycle.h's (706c70, 706c80), in
 // place; parsed earlier, they wait on the precompiled DecompressNormalFloat to the end of the unit
 #include "../Collision/ColModel.h"
+#include "../Collision/ColPoint.h"
 #include "../Collision/ColSphere.h"
 #include "../Collision/ColTriangle.h"
 #include "../Collision/Collision.h"
@@ -43,6 +45,8 @@
 #include "shadow_job_3ds.h"
 #include "sharp_shadow_3ds.h"
 #include "vfx_settings_3ds.h"
+#else
+#include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 #endif
 
 // Android's (its Shadows.cpp:31; libGTASA's DWARF has it): nothing on PC reads it, the first of this file's .data (8d5220)
@@ -187,6 +191,85 @@ static inline int32 QuantizeMaxBound(float val)
         return -32769;
     return (int32)CMaths::Ceil(scaled) + 1;
 }
+
+// Fix: set by CastShadowEntityXY when a static shadow's polygon finds no CPolyBunch left (GeneratePolysForStaticShadow
+// clears it first and gives the whole shadow back if it is set)
+static bool bStaticShadowRanOutOfBunches;
+
+#ifdef PLATFORM_3DS
+static inline void LogStaticShadowShort(const char *what, const CVector &posn)
+{
+    (void)what;
+    (void)posn;
+}
+#else
+// #5764: a static shadow given back for want of bunches, or not stored for want of a slot, is logged on stderr (the
+// first few in full, then a count every 5 s), so the pool's size can be checked: it shouldn't happen
+#define STATIC_SHADOW_SHORT_LOG_FULL 8
+#define STATIC_SHADOW_SHORT_LOG_MS 5000
+static int32 gStaticShadowShortsLogged, gStaticShadowShortsSinceLog;
+static uint32 gStaticShadowShortLogTime;
+static void LogStaticShadowShort(const char *what, const CVector &posn)
+{
+    if (gStaticShadowShortsLogged < STATIC_SHADOW_SHORT_LOG_FULL)
+    {
+        gStaticShadowShortsLogged++;
+        PortLogWarn("shadows: %s for a static shadow at %.0f %.0f %.0f: it's left out this frame%s\n", what, posn.x,
+                    posn.y, posn.z,
+                    gStaticShadowShortsLogged == STATIC_SHADOW_SHORT_LOG_FULL ? "; from now on a count every 5 s" : "");
+        gStaticShadowShortLogTime = CTimer::GetTimeInMilliseconds();
+        return;
+    }
+    gStaticShadowShortsSinceLog++;
+    if (CTimer::GetTimeInMilliseconds() - gStaticShadowShortLogTime >= STATIC_SHADOW_SHORT_LOG_MS)
+    {
+        PortLogWarn("shadows: %d more static shadows left out for want of bunches or slots in the last %d s\n",
+                    (int)gStaticShadowShortsSinceLog, STATIC_SHADOW_SHORT_LOG_MS / 1000);
+        gStaticShadowShortsSinceLog = 0;
+        gStaticShadowShortLogTime = CTimer::GetTimeInMilliseconds();
+    }
+}
+
+// Fix (#5788): PC casts a light's pool on the ground (a static shadow of SHAD_TYPE_ADDITIVE: a street lamp's, a
+// traffic light's) onto every collision triangle in its square from the light's height down to its depth (15 m by
+// default), with nothing between them tested. So a lamp in the park on top of the Queens tunnel (San Fierro) lit the
+// tunnel's road 16 m below it, through the park's ground: sharp-edged pools with no lamp in sight, cut along the
+// road's triangles. Each polygon a pool lands on is now dropped when the line from it to the light meets a building
+// more than 2 m above it (a roof, the ground of a level above) and more than a metre from the light (its own fitting,
+// a lamp on a wall or under a roof); lower things on the way (a kerb, a table) don't count, so pools on open ground and
+// indoors are drawn as PC drew them.
+#define LIGHT_POOL_TEST_RAISE 0.25f  // the test starts this far above the polygon, off the ground it lies on
+#define LIGHT_POOL_OWN_FITTING_SQR (1.0f * 1.0f)  // a hit nearer the light than this is its own fitting
+#define LIGHT_POOL_MIN_COVER 2.0f  // a hit lower than this above the polygon (a kerb, a table) doesn't count
+static void RemoveLightPoolPolysOutOfSight(CStaticShadow &shadow)
+{
+    CPolyBunch **ppLink = &shadow.pFirstBunch;
+    while (*ppLink)
+    {
+        CPolyBunch *pBunch = *ppLink;
+        CVector Centre(0.0f, 0.0f, 0.0f);
+        for (int32 C = 0; C < pBunch->NumPoints; C++)
+            Centre += pBunch->Coors[C];
+        Centre /= (float)MAX(pBunch->NumPoints, 1);
+        Centre.z += LIGHT_POOL_TEST_RAISE;
+
+        CColPoint colPoint;
+        CEntity *pHitEntity = NULL;
+        bool bHidden = CWorld::ProcessLineOfSight(Centre, shadow.Coors, colPoint, pHitEntity, true, false, false, false,
+                                                  false, true, false, false) &&
+                       colPoint.m_vecPosition.z - Centre.z > LIGHT_POOL_MIN_COVER &&
+                       (colPoint.m_vecPosition - shadow.Coors).MagnitudeSqr() > LIGHT_POOL_OWN_FITTING_SQR;
+        if (bHidden)
+        {
+            *ppLink = pBunch->pNext;
+            pBunch->pNext = CShadows::pEmptyBunchList;
+            CShadows::pEmptyBunchList = pBunch;
+        }
+        else
+            ppLink = &pBunch->pNext;
+    }
+}
+#endif
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Shadows.cpp has 79 of their 87 values as literals too, and no name is
@@ -375,7 +458,10 @@ bool CShadows::StoreStaticShadow(u_native ID, UInt8 Type, RwTexture *pTexture, C
                 ShadowNum++;
             }
             if (ShadowNum == MAX_STATIC_SHADOWS)
+            {
+                LogStaticShadowShort("no slot left", *pCoors);  // #5764
                 return true;
+            }
         }
 
         {
@@ -397,6 +483,25 @@ bool CShadows::StoreStaticShadow(u_native ID, UInt8 Type, RwTexture *pTexture, C
             aStaticShadows[ShadowNum].bFromTree = bFromTree;
             aStaticShadows[ShadowNum].TimeAdded = CTimer::GetTimeInMilliseconds();
             GeneratePolysForStaticShadow(ShadowNum);
+            // Fix (#5764): PC keeps a shadow whose polygons ran out of the 360 CPolyBunches part way, and as it is
+            // found again by its ID every frame it is never made again: a traffic light's or street lamp's pool of
+            // light stays cut along the ground's collision triangles for as long as it is in view. It happens when
+            // many are made at once (arriving at a crossing's lights and lamps, about 300 bunches for four poles) or
+            // when a light's entity changes while its shadow is in view (its dummy made an object 80 m from the
+            // player, or back): the new ID's shadow is made while the old one still holds its bunches, which are only
+            // freed later in the frame (UpdateStaticShadows). The shadow is given back whole instead and made again
+            // next frame, as PC already does for one that got no bunch at all; true, so a permanent shadow isn't
+            // ended for it.
+            if (bStaticShadowRanOutOfBunches)
+            {
+                LogStaticShadowShort("no polygon bunch left", *pCoors);
+                aStaticShadows[ShadowNum].Free();
+                return true;
+            }
+#ifndef PLATFORM_3DS
+            if (Type == SHAD_TYPE_ADDITIVE)
+                RemoveLightPoolPolysOutOfSight(aStaticShadows[ShadowNum]);
+#endif
             if (aStaticShadows[ShadowNum].pFirstBunch == NULL)
                 return false;
         }
@@ -1055,10 +1160,6 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical, float ShadowDisplacemen
                                 ShadowStrength, ShadowStrength, 4.0f, false, 1.0f, pRealTimeShadow, false);
     }
 #endif
-}
-
-void CShadows::StoreShadowForTree(CEntity *pTree)
-{
 }
 
 // PC starts with AreStencilShadowsEnabled, which Android doesn't have, and the displacements' bracket closes after the half length
@@ -2110,6 +2211,7 @@ void CShadows::GeneratePolysForStaticShadow(Int16 ShadowNum)
     nTop = MIN((Int32)SECTOR_FROM_COORD(YMax), NUM_SECTORS_Y - 1);
 
     CWorld::AdvanceCurrentScanCode();
+    bStaticShadowRanOutOfBunches = false;
 
     for (LoopY = nBottom; LoopY <= nTop; LoopY++)
     {
@@ -2890,6 +2992,8 @@ void CShadows::CastShadowEntityXY(CEntity *pEntity, float XMin, float YMin, floa
                                                             pOurBunch->nTextureY[C] = pToTexture[C].y * 200.0f;
                                                         }
                                                     }
+                                                    else
+                                                        bStaticShadowRanOutOfBunches = true;
                                                 }
                                                 else
                                                 {
@@ -3372,10 +3476,6 @@ void CStaticShadow::Free()
     }
     pFirstBunch = NULL;
     ID = 0;
-}
-
-void CShadows::PrintDebugPoly(CVector *pVect1, CVector *pVect2, CVector *pVect3)
-{
 }
 
 void CShadows::CalcPedShadowValues(CVector UnitVecToLight, float *pShadowFrontX, float *pShadowFrontY,

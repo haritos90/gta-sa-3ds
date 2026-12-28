@@ -11,6 +11,7 @@
 #include "../../../../platform/platform.h"
 #include "../rq/RQShader.h"
 #include "ImplShaderDefaults.h"
+#include "../../../../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 // rq/RQBackend.cpp's (rq/RQBackend.h's headers clash with the game's, whose flags this unit has)
 bool RQBackendWantsMetalWindow();
@@ -163,8 +164,8 @@ void LoadList()
     std::sort(listFlags.begin(), listFlags.end());
     listFlags.erase(std::unique(listFlags.begin(), listFlags.end()), listFlags.end());
     if (dropped)
-        fprintf(stderr, "renderer: %lu of shader-flags.txt's %lu lines dropped (damaged, unknown or past %u sets)\n",
-                dropped, lines, (unsigned)kListMax);
+        PortLogWarn("renderer: %lu of shader-flags.txt's %lu lines dropped (damaged, unknown or past %u sets)\n",
+                    dropped, lines, (unsigned)kListMax);
     // written again without them, so the next start reads only good lines
     if (!current || dropped)
         WriteList();

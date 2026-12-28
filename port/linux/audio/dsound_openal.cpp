@@ -15,7 +15,7 @@
 // UpdateEnvironmentWithSoundType) and puts them on OpenAL Soft's EFX: FXSlot0's reverb is an EAX reverb effect on one
 // auxiliary slot, loaded with the EAX environment's preset (efx-presets.h, Creative's EAX presets in EFX's units) and
 // its Room level, and a source's Room is its send to that slot. So PC's zone and interior reverbs play as on a card
-// with EAX. GTASA_PORT_EAX=0 leaves it out, as a card without EAX: InitialiseEAX then leaves m_nDA8 at 2. The send
+// with EAX. GTASA_PORT_EAX=0 leaves it out, as a card without EAX: InitialiseEAX then leaves m_nEAXState at 2. The send
 // is at EAX's level against the dry path and the tails are narrowed so that they don't swing between speakers (#4923,
 // at Efx).
 //
@@ -71,6 +71,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 #if defined(_WIN32)
 #ifndef M_PI
@@ -1216,8 +1217,8 @@ public:
         }
         pthread_mutex_unlock(&lock);
         if (traceAudio)
-            fprintf(stderr, "gta_sa: %.2f s: ParamEq %u: %.0f Hz, %.0f semitones, %+.2f dB\n", TraceTime(),
-                    (unsigned)index, params->fCenter, params->fBandwidth, params->fGain);
+            PortLogInfo("gta_sa: %.2f s: ParamEq %u: %.0f Hz, %.0f semitones, %+.2f dB\n", TraceTime(),
+                        (unsigned)index, params->fCenter, params->fBandwidth, params->fGain);
         return DS_OK;
     }
 
@@ -1357,7 +1358,7 @@ public:
             efx.reverb = eaxPresets[environment];
             efx.Apply();
             if (traceAudio)
-                fprintf(stderr, "gta_sa: %.2f s: EAX environment %u\n", TraceTime(), environment);
+                PortLogInfo("gta_sa: %.2f s: EAX environment %u\n", TraceTime(), environment);
             return DS_OK;
         }
         if (set == EAXPROPERTYID_EAX40_FXSlot0 && id == EAXREVERB_ROOM && length >= 4) {
@@ -1367,7 +1368,7 @@ public:
             efx.reverb.flGain = GainFromVolume(room);
             efx.Apply();
             if (traceAudio)
-                fprintf(stderr, "gta_sa: %.2f s: EAX room %ld mB\n", TraceTime(), (long)room);
+                PortLogInfo("gta_sa: %.2f s: EAX room %ld mB\n", TraceTime(), (long)room);
             return DS_OK;
         }
         if (set == EAXPROPERTYID_EAX40_Source && id == EAXSOURCE_ROOM && length >= 4) {
@@ -1532,14 +1533,14 @@ class Device : public IDirectSound8
                 resuming = true;
                 reopenedAt = Seconds();
                 clockAtReopen = MixerClock();
-                fprintf(stderr, "gta_sa: an audio device is there: %s (%d buffers%s)\n",
-                        alcGetString(device, ALC_ALL_DEVICES_SPECIFIER), attached, failed ? ", some failed" : "");
+                PortLogInfo("gta_sa: an audio device is there: %s (%d buffers%s)\n",
+                            alcGetString(device, ALC_ALL_DEVICES_SPECIFIER), attached, failed ? ", some failed" : "");
                 continue;
             }
             LONG defaultChanges = __atomic_add_fetch(&defaultChanged, 0, __ATOMIC_ACQ_REL);
             if (DeviceLost(device)) {
                 if (!lost) {
-                    fprintf(stderr, "gta_sa: the audio device is gone: the sound goes on silently until there is "
+                    PortLogInfo("gta_sa: the audio device is gone: the sound goes on silently until there is "
                                     "one\n");
                     lostAt = lastTry = now;
                 }
@@ -1554,8 +1555,8 @@ class Device : public IDirectSound8
                     resuming = true;
                     reopenedAt = Seconds();
                     clockAtReopen = MixerClock();
-                    fprintf(stderr, "gta_sa: the default audio device changed: now on %s\n",
-                            alcGetString(device, ALC_ALL_DEVICES_SPECIFIER));
+                    PortLogInfo("gta_sa: the default audio device changed: now on %s\n",
+                                alcGetString(device, ALC_ALL_DEVICES_SPECIFIER));
                     ForEachBuffer(PlayAgain, 0.0, scratch);
                 }
             }
@@ -1576,8 +1577,8 @@ class Device : public IDirectSound8
             resuming = true;
             reopenedAt = Seconds();
             clockAtReopen = MixerClock();
-            fprintf(stderr, "gta_sa: the audio device is back after %.1f s: %s\n", reopenedAt - lostAt,
-                    alcGetString(device, ALC_ALL_DEVICES_SPECIFIER));
+            PortLogInfo("gta_sa: the audio device is back after %.1f s: %s\n", reopenedAt - lostAt,
+                        alcGetString(device, ALC_ALL_DEVICES_SPECIFIER));
             ForEachBuffer(PlayAgain, 0.0, scratch);
         }
         free(scratch);
@@ -1616,7 +1617,7 @@ public:
             // the watcher opens one once there is one (Watch)
             if (!withEax || device)
                 return false;
-            fprintf(stderr, "gta_sa: no audio device: the game starts silently and plays on the first output\n");
+            PortLogInfo("gta_sa: no audio device: the game starts silently and plays on the first output\n");
             efx.OpenLater();
             eax = efx.on;
         }
@@ -1637,7 +1638,7 @@ public:
         ALCdevice *opened = alcOpenDevice(NULL);
         if (!opened) {
             if (first)
-                fprintf(stderr, "gta_sa: no OpenAL device: no sound\n");
+                PortLogInfo("gta_sa: no OpenAL device: no sound\n");
             return false;
         }
         // PC's primary buffer: 48000 Hz (InitialisePrimaryBuffer(2, 48000, 16)) and no HRTF (the 3D buffers are panned
@@ -1687,7 +1688,7 @@ public:
             device = opened;
         ALCcontext *made = alcCreateContext(opened, attributes);
         if (!made || !alcMakeContextCurrent(made)) {
-            fprintf(stderr, "gta_sa: no OpenAL context: no sound\n");
+            PortLogInfo("gta_sa: no OpenAL context: no sound\n");
             return CloseLate(opened, made, first);
         }
         if (first)
@@ -1695,12 +1696,12 @@ public:
         directChannelsRemix = alIsExtensionPresent("AL_SOFT_direct_channels_remix") != AL_FALSE;
         if (!alIsExtensionPresent("AL_SOFT_callback_buffer") ||
             !(pAlBufferCallbackSOFT = (LPALBUFFERCALLBACKSOFT)alGetProcAddress("alBufferCallbackSOFT"))) {
-            fprintf(stderr, "gta_sa: OpenAL has no AL_SOFT_callback_buffer (OpenAL Soft 1.21 or later): no sound\n");
+            PortLogInfo("gta_sa: OpenAL has no AL_SOFT_callback_buffer (OpenAL Soft 1.21 or later): no sound\n");
             return CloseLate(opened, made, first);
         }
         // the mono buffers' stereo floats (Buffer::Spread)
         if (!alIsExtensionPresent("AL_EXT_FLOAT32")) {
-            fprintf(stderr, "gta_sa: OpenAL has no AL_EXT_FLOAT32: no sound\n");
+            PortLogInfo("gta_sa: OpenAL has no AL_EXT_FLOAT32: no sound\n");
             return CloseLate(opened, made, first);
         }
         alListenerf(AL_GAIN, 1.0f);
@@ -1721,9 +1722,9 @@ public:
         if (traceAudio) {
             ALCint frequency = 0;
             alcGetIntegerv(device, ALC_FREQUENCY, 1, &frequency);
-            fprintf(stderr, "gta_sa: OpenAL %s on %s, %d Hz, %s speakers, %s\n", alGetString(AL_VERSION),
-                    alcGetString(device, ALC_ALL_DEVICES_SPECIFIER), frequency, speakerLayout->name,
-                    eax ? "EAX on EFX" : "no EAX");
+            PortLogInfo("gta_sa: OpenAL %s on %s, %d Hz, %s speakers, %s\n", alGetString(AL_VERSION),
+                        alcGetString(device, ALC_ALL_DEVICES_SPECIFIER), frequency, speakerLayout->name,
+                        eax ? "EAX on EFX" : "no EAX");
         }
         return true;
     }
@@ -1759,7 +1760,7 @@ public:
         HRESULT result = buffer->Create(desc);
         if (FAILED(result)) {
             if (traceAudio)
-                fprintf(stderr, "gta_sa: CreateSoundBuffer failed (0x%lx)\n", (unsigned long)result);
+                PortLogError("gta_sa: CreateSoundBuffer failed (0x%lx)\n", (unsigned long)result);
             buffer->Release();
             return result;
         }

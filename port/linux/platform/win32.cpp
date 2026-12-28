@@ -21,6 +21,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <vector>
+#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 // the compat header's renames of the CRT's file calls are what this file implements
 #undef fopen
@@ -85,7 +86,7 @@ struct FileHandle : Handle {
 
 // A thread is a detached pthread, so its stack is freed when it ends, as Windows frees a thread's stack when it ends
 // whether or not its handle is closed. Until #4427 (audA) it was joinable and only CloseHandle detached it: a thread
-// whose handle the game never closes (the user track scan's, CUserTracksStuff::startUtraxThread, one per scan) kept its
+// whose handle the game never closes (the user track scan's, CAEUserRadioTrackManager::startUtraxThread, one per scan) kept its
 // 8 MB stack mapped for good. The handle object is the thread's and the handle's, as Windows' thread object is: it's
 // deleted when both have let it go (refs), and WaitForSingleObject waits for `finished`.
 struct ThreadHandle : Handle {
@@ -406,8 +407,8 @@ HANDLE WINAPI CreateFileA(LPCSTR name, DWORD access, DWORD, LPSECURITY_ATTRIBUTE
     if (fd < 0) {
         int error = errno;
         if (getenv("GTASA_PORT_TRACE"))
-            fprintf(stderr, "CreateFileA: no %s (%s): %s\n", name ? name : "(null)", ResolvePath(name).c_str(),
-                    strerror(error));
+            PortLogInfo("CreateFileA: no %s (%s): %s\n", name ? name : "(null)", ResolvePath(name).c_str(),
+                        strerror(error));
         lastError = FromErrno(error);
         return INVALID_HANDLE_VALUE;
     }
@@ -702,7 +703,7 @@ DWORD WINAPI SuspendThread(HANDLE object)
 }
 
 // Win32 stops the thread at once; here it's cancelled at its next cancellation point (a file call). Only
-// CUserTracksStuff::CancelScan calls it, and nothing calls that
+// CAEUserRadioTrackManager::CancelScan calls it, and nothing calls that
 BOOL WINAPI TerminateThread(HANDLE object, DWORD)
 {
     ThreadHandle *thread = static_cast<ThreadHandle *>(object);
@@ -736,7 +737,7 @@ DWORD WINAPI WaitForSingleObject(HANDLE object, DWORD milliseconds)
     if (handle->kind == HANDLE_THREAD) {
         ThreadHandle *thread = static_cast<ThreadHandle *>(handle);
         PortWaitNote("a thread's end (WaitForSingleObject)", thread);
-        // a wait with a time limit (CUserTracksStuff::Func4f2fb0's, for a stopped scan) ends after it, as Win32's does
+        // a wait with a time limit (CAEUserRadioTrackManager::Shutdown's, for a stopped scan) ends after it, as Win32's does
         struct timespec until;
         if (milliseconds != INFINITE) {
             clock_gettime(CLOCK_REALTIME, &until);
@@ -814,7 +815,7 @@ LONG WINAPI InterlockedDecrement(LONG volatile *value) { return __sync_sub_and_f
 LPSTR WINAPI lstrcpyA(LPSTR destination, LPCSTR source) { return strcpy(destination, source); }
 LPSTR WINAPI lstrcatA(LPSTR destination, LPCSTR source) { return strcat(destination, source); }
 int WINAPI lstrlenA(LPCSTR string) { return string ? (int)strlen(string) : 0; }
-void WINAPI OutputDebugStringA(LPCSTR string) { fputs(string, stderr); }
+void WINAPI OutputDebugStringA(LPCSTR string) { PortLogInfo("%s", string); }
 
 // MSVC's CRT opens a file in text mode unless the mode has a 'b': reading, it drops the CR of each CR LF. The game's
 // data files have Windows' line ends, and its parsers test for "\n" alone (Init_overlay.cpp's LoadEventIndices takes
@@ -885,7 +886,7 @@ FILE *gtasa_fopen(const char *name, const char *mode)
 {
     FILE *file = fopen(ResolvePath(name).c_str(), mode);
     if (!file && getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "fopen: no %s (%s)\n", name, ResolvePath(name).c_str());
+        PortLogInfo("fopen: no %s (%s)\n", name, ResolvePath(name).c_str());
     if (!file || strchr(mode, 'b') || strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+'))
         return file;
     TextReader *reader = new TextReader;

@@ -232,6 +232,21 @@ target_compile_options(gtasa_port_flags INTERFACE -Wno-format-security)
 target_include_directories(gtasa_port_flags INTERFACE ${ROOT}/src)
 target_include_directories(gtasa_port_flags SYSTEM INTERFACE ${GTASA_RW_INCLUDE})
 target_link_options(gtasa_port_flags INTERFACE ${GTASA_ARCH_OPTIONS})
+# The ports' log (#5733, platform/portlog.h): lines written by a thread of its own, on fmtlog and {fmt}, header-only
+# (thirdparty/fmtlog-2.3.0, thirdparty/fmt-11.1.3, docs/third-party.md). A library of its own, as it's C++17 (fmtlog's
+# need) where the game's units are gnu++98; whatever links gtasa_port_flags links it
+add_library(gtasa_portlog STATIC platform/portlog.cpp)
+target_compile_options(gtasa_portlog PRIVATE ${GTASA_ARCH_OPTIONS} ${GTASA_ARCH_COMPILE_OPTIONS} -std=gnu++17)
+if(GTASA_PORT_SANITIZE)
+  target_compile_options(gtasa_portlog PRIVATE ${GTASA_SANITIZE_OPTIONS} -fno-omit-frame-pointer)
+endif()
+if(GTASA_PORT_TSAN)
+  target_compile_options(gtasa_portlog PRIVATE -fsanitize=thread -fno-omit-frame-pointer)
+endif()
+target_include_directories(gtasa_portlog SYSTEM PRIVATE ${ROOT}/thirdparty/fmt-11.1.3/include
+                           ${ROOT}/thirdparty/fmtlog-2.3.0)
+target_link_libraries(gtasa_portlog PRIVATE pthread)
+target_link_libraries(gtasa_port_flags INTERFACE gtasa_portlog)
 if(VORBISFILE_FOUND)
   target_link_libraries(gtasa_port_flags INTERFACE PkgConfig::VORBISFILE)
 endif()
@@ -320,20 +335,25 @@ message(STATUS "Linux port: window layer ${WINDOW_SOURCE}")
 # gl2toes2), its world, atomic and Im3D pipelines (world/pipe/p2/mbr, src/pipe/p2/mbr) and its skin2 and matfx
 # pipelines (plugin/skin2/mbr, plugin/matfx/mbr), copied into renderer/ with
 # their relative layout, on PC's RenderWare 3.6 core, through rwmbr_pc.h's shims,
-# and its glue (renderer/glue/: the OS layer it calls, the GL context on the SDL2 window). Needs SDL2 and GLES 2.0;
-# without them the null device (stubs/render_null.cpp) stays.
+# and its glue (renderer/glue/: the OS layer it calls, the GL context on the SDL2 window). Needs SDL2 and a GL ES
+# context at runtime; without SDL2 the null device (stubs/render_null.cpp) stays.
 # The render queue's backends are chosen at start-up (#4685, rq/RQBackend.h): GL ES 2's (rq/es2), always, and Vulkan's
-# (rq/vulkan, #4687, on SDL2's Vulkan surface and the Vulkan loader) when GTASA_PORT_VULKAN finds them; the GL ES headers
-# and library are still needed by the driver's other units (docs/linux-port.md#vulkan). Vulkan's shaders are the
+# (rq/vulkan, #4687, on SDL2's Vulkan surface and the Vulkan loader) when GTASA_PORT_VULKAN finds them. GL's types
+# and functions come from the vendored GLAD loader (#5726). Vulkan's shaders are the
 # precompiled SPIR-V table's (port/windows/renderer/vk_spirv_table.cpp, tools/vkspirv.py's), with shaderc loaded at run
 # time for a source the table lacks (#5663): shaderc is neither needed to build nor linked
-set(GTASA_PORT_RENDERER "auto" CACHE STRING "The renderer: gles2, null, or auto (gles2 if SDL2 and GLES2 are found)")
+set(GTASA_PORT_RENDERER "auto" CACHE STRING "The renderer: gles2, null, or auto (gles2 if SDL2 is found)")
 set_property(CACHE GTASA_PORT_RENDERER PROPERTY STRINGS auto gles2 null)
 set(GTASA_PORT_VULKAN "auto" CACHE STRING "The Vulkan backend beside GL ES 2's: on, off, or auto (on if found)")
 set_property(CACHE GTASA_PORT_VULKAN PROPERTY STRINGS auto on off)
 # macOS has no GL ES: its renderer is RWMBR on the render queue's Metal backend alone (rq/metal, #4680), the driver's
-# other units compiled against the Khronos headers (thirdparty/khronos) with no GL library, and the shaders made with
+# other units use GLAD's types/constants with no GL driver loaded, and the shaders are made with
 # shaderc and SPIRV-Cross (docs/macos-port.md#metal)
+# #5726: the generated loader has no system GL/EGL link dependency. SDL/WGL supplies the current context's functions.
+add_library(gtasa_glad STATIC ${ROOT}/thirdparty/glad/src/gl.c platform/gl_loader.cpp)
+target_include_directories(gtasa_glad PUBLIC ${ROOT}/thirdparty/glad/include)
+target_compile_options(gtasa_glad PRIVATE ${GTASA_ARCH_OPTIONS})
+set(GL_BACKEND_FOUND OFF)
 set(METAL_FOUND OFF)
 if(APPLE)
   if(SDL2_FOUND AND NOT GTASA_PORT_RENDERER STREQUAL "null")
@@ -350,19 +370,19 @@ if(APPLE)
     endif()
   endif()
 elseif(SDL2_FOUND AND NOT GTASA_PORT_RENDERER STREQUAL "null")
-  pkg_check_modules(GLESV2 IMPORTED_TARGET glesv2)
+  set(GL_BACKEND_FOUND ON)
 endif()
-if(GTASA_PORT_RENDERER STREQUAL "gles2" AND NOT GLESV2_FOUND AND NOT METAL_FOUND)
-  message(FATAL_ERROR "GTASA_PORT_RENDERER is gles2, but SDL2 or an (i386) glesv2 isn't found")
+if(GTASA_PORT_RENDERER STREQUAL "gles2" AND NOT GL_BACKEND_FOUND AND NOT METAL_FOUND)
+  message(FATAL_ERROR "GTASA_PORT_RENDERER is gles2, but SDL2 isn't found")
 endif()
 set(VULKAN_FOUND OFF)
-if(GLESV2_FOUND AND NOT GTASA_PORT_VULKAN STREQUAL "off")
+if(GL_BACKEND_FOUND AND NOT GTASA_PORT_VULKAN STREQUAL "off")
   pkg_check_modules(VULKAN IMPORTED_TARGET vulkan)
 endif()
 if(GTASA_PORT_VULKAN STREQUAL "on" AND NOT VULKAN_FOUND)
-  message(FATAL_ERROR "GTASA_PORT_VULKAN is on, but SDL2, glesv2 or vulkan isn't found")
+  message(FATAL_ERROR "GTASA_PORT_VULKAN is on, but SDL2 or vulkan isn't found")
 endif()
-if(GLESV2_FOUND OR METAL_FOUND)
+if(GL_BACKEND_FOUND OR METAL_FOUND)
   set(RENDERER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/renderer)
   set(RQ_DIR ${RENDERER_DIR}/RWMBR/SDK/rq)
   # The render queue's backends (rq/RQBackend.h, #4685): each a set of units written as the only one, compiled with
@@ -423,7 +443,7 @@ if(GLESV2_FOUND OR METAL_FOUND)
       list(GET fields 4 sources)
       string(APPEND RQ_BACKEND_LIST " RQ_BACKEND(\"${name}\", ${prefix})")
       add_library(gtasa_rq_${name} OBJECT ${${sources}} ${RQ_DIR}/RQBackendTable.cpp)
-      target_link_libraries(gtasa_rq_${name} PRIVATE gtasa_port_flags PkgConfig::GLESV2 PkgConfig::SDL2)
+      target_link_libraries(gtasa_rq_${name} PRIVATE gtasa_port_flags gtasa_glad PkgConfig::SDL2)
       if(vulkan_window)
         target_link_libraries(gtasa_rq_${name} PRIVATE PkgConfig::VULKAN)
         target_compile_definitions(gtasa_rq_${name} PRIVATE GTASA_VULKAN_SHADERC_RUNTIME)
@@ -444,11 +464,10 @@ if(GLESV2_FOUND OR METAL_FOUND)
   if(METAL_FOUND)
     # the driver's units' GL ES types and constants; no GL is called outside rq/es2 (DXTTextureSwizzler.cpp's upload
     # is left out: GTASA_PORT_NO_GL)
-    target_link_libraries(gtasa_renderer PRIVATE gtasa_port_flags PkgConfig::SDL2)
-    target_include_directories(gtasa_renderer SYSTEM PRIVATE ${ROOT}/thirdparty/khronos)
+    target_link_libraries(gtasa_renderer PRIVATE gtasa_port_flags gtasa_glad PkgConfig::SDL2)
     target_compile_definitions(gtasa_renderer PRIVATE GTASA_PORT_NO_GL)
   else()
-    target_link_libraries(gtasa_renderer PRIVATE gtasa_port_flags PkgConfig::GLESV2 PkgConfig::SDL2)
+    target_link_libraries(gtasa_renderer PRIVATE gtasa_port_flags gtasa_glad PkgConfig::SDL2)
   endif()
   target_include_directories(gtasa_renderer PRIVATE ${RENDERER_DIR} ${ROOT}/src/Game ${ROOT}/src/RenderWare)
   # RWMBR's C++ is newer than the game's (C++11: sizeof of a member) and warns a lot on PC's headers; as source
@@ -483,7 +502,7 @@ endif()
 # GL ES 2 one; without them stubs/movie_null.cpp's DirectShow makes no graph and the movies are skipped
 set(GTASA_PORT_MOVIES "auto" CACHE STRING "The movies: ffmpeg, null, or auto (ffmpeg if found, with the GL ES 2 renderer)")
 set_property(CACHE GTASA_PORT_MOVIES PROPERTY STRINGS auto ffmpeg null)
-if((GLESV2_FOUND OR METAL_FOUND) AND NOT GTASA_PORT_MOVIES STREQUAL "null")
+if((GL_BACKEND_FOUND OR METAL_FOUND) AND NOT GTASA_PORT_MOVIES STREQUAL "null")
   pkg_check_modules(FFMPEG IMPORTED_TARGET libavformat libavcodec libavutil libswscale libswresample)
 endif()
 if(GTASA_PORT_MOVIES STREQUAL "ffmpeg" AND NOT FFMPEG_FOUND)
@@ -536,7 +555,7 @@ if(NOT GTASA_PORT_BUILD_ID)
 endif()
 set_property(SOURCE platform/crash_report.cpp APPEND PROPERTY COMPILE_DEFINITIONS
              GTASA_PORT_BUILD_ID="${GTASA_PORT_BUILD_ID}")
-target_link_libraries(gtasa_platform PRIVATE gtasa_port_flags)
+target_link_libraries(gtasa_platform PRIVATE gtasa_port_flags gtasa_glad)
 target_include_directories(gtasa_platform PRIVATE ${ROOT}/src/Game ${ROOT}/src/RenderWare)
 foreach(source ${PLATFORM_GAME_SOURCES})
   set_property(SOURCE ${source} APPEND PROPERTY COMPILE_OPTIONS ${GAME_CXX_OPTIONS})
@@ -617,9 +636,11 @@ message(STATUS "gtasamf: ${GTASAMF_REVISION} (thirdparty/gtasamf), embedded")
 set_property(SOURCE platform/osw_linux.cpp APPEND PROPERTY COMPILE_DEFINITIONS
              GTASA_VERSION="${GTASA_PORT_BUILD_ID}" GTASA_REVISION="${GTASA_REVISION}")
 set_property(SOURCE platform/osw_linux.cpp APPEND PROPERTY INCLUDE_DIRECTORIES ${ROOT}/thirdparty/gtasamf/include)
+# its UI (spec 005): the game's menu and pads call it (Core/Main.cpp, Core/Pad.cpp, Core/GtasamfUi.cpp)
+target_include_directories(gtasa_game PRIVATE ${ROOT}/thirdparty/gtasamf/include)
 # dl: diagnostics.cpp opens the GL, EGL and Vulkan libraries it reports on (#4745); rq/vulkan opens shaderc and the
 # movies and user tracks open FFmpeg (#5663)
-target_link_libraries(gta_sa PRIVATE gtasa_port_flags pthread m ${CMAKE_DL_LIBS})
+target_link_libraries(gta_sa PRIVATE gtasa_port_flags gtasa_glad pthread m ${CMAKE_DL_LIBS})
 if(APPLE)
   include(${ROOT}/port/macos/bundle.cmake)
   if(SDL2_FOUND)
@@ -635,9 +656,6 @@ if(NOT APPLE)
 endif()
 if(SDL2_FOUND)
   target_link_libraries(gta_sa PRIVATE PkgConfig::SDL2)
-endif()
-if(GLESV2_FOUND)
-  target_link_libraries(gta_sa PRIVATE PkgConfig::GLESV2)
 endif()
 if(VULKAN_FOUND)
   target_link_libraries(gta_sa PRIVATE PkgConfig::VULKAN)
@@ -728,11 +746,26 @@ add_test(NAME timer_helpers COMMAND timer_helpers_test)
 
 # The skin pipeline's reinstance (#4848): skinmbr.cpp as it is, its calls stubbed in the test, which locks an instanced
 # 4-weight skinned geometry and checks the array drawn after the reinstance holds the same vertex bytes
-if(TARGET gtasa_renderer AND GLESV2_FOUND)
+if(TARGET gtasa_renderer AND GL_BACKEND_FOUND)
   add_executable(skin_reinstance_test tests/skin_reinstance.cpp
                  ${RENDERER_DIR}/RWMBR/SDK/plugin/skin2/mbr/skinmbr.cpp)
   set_property(SOURCE tests/skin_reinstance.cpp PROPERTY COMPILE_OPTIONS "-std=gnu++11;-w")
-  target_link_libraries(skin_reinstance_test PRIVATE gtasa_port_flags PkgConfig::GLESV2)
+  target_link_libraries(skin_reinstance_test PRIVATE gtasa_port_flags gtasa_glad)
   target_include_directories(skin_reinstance_test PRIVATE ${RENDERER_DIR} ${ROOT}/src/Game ${ROOT}/src/RenderWare)
   add_test(NAME skin_reinstance COMMAND skin_reinstance_test)
+endif()
+
+# #5726: context replacement/failure and the desktop GL shader-source compatibility path, without a GPU.
+add_executable(gl_loader_test tests/gl_loader.cpp)
+target_link_libraries(gl_loader_test PRIVATE gtasa_glad)
+# The test's assertions must run in release builds too.
+target_compile_options(gl_loader_test PRIVATE ${GTASA_ARCH_OPTIONS} -UNDEBUG)
+target_link_options(gl_loader_test PRIVATE ${GTASA_ARCH_OPTIONS})
+add_test(NAME gl_loader COMMAND gl_loader_test)
+if(SDL2_FOUND)
+  # Requires a real/software GL driver; run explicitly, not in CTest on machines with no display/driver.
+  add_executable(gl_context_test tests/gl_context.cpp)
+  target_link_libraries(gl_context_test PRIVATE gtasa_glad PkgConfig::SDL2)
+  target_compile_options(gl_context_test PRIVATE ${GTASA_ARCH_OPTIONS})
+  target_link_options(gl_context_test PRIVATE ${GTASA_ARCH_OPTIONS})
 endif()

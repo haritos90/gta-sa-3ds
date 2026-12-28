@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include <string>
+#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 extern char **environ;
 
@@ -68,7 +69,7 @@ void OpenFolder(const char *folder)
     pid_t child;
     int error = posix_spawnp(&child, program, NULL, NULL, argv, environ);
     if (error != 0) {
-        fprintf(stderr, "crash notice: can't run %s: %s\n", program, strerror(error));
+        PortLogInfo("crash notice: can't run %s: %s\n", program, strerror(error));
         return;
     }
     pthread_t reaper;
@@ -125,12 +126,12 @@ bool PortCrashNotice()
              path.c_str(), others);
 
     if (Quiet()) {
-        fprintf(stderr, "crash notice (not shown, so it will be again): %s\n", text);
+        PortLogInfo("crash notice (not shown, so it will be again): %s\n", text);
         return true;
     }
     // once: recorded before the box, so a box closed by ending the game isn't shown again either
     PortSettingsSetString(SETTINGS_SECTION, SHOWN_SETTING, newest.c_str());
-    fprintf(stderr, "crash notice: %s\n", text);
+    PortLogInfo("crash notice: %s\n", text);
     const char *buttons[] = {"Open folder", "OK"};
     if (PortWindowAsk("GTA: San Andreas", text, buttons, 2) == 0)
         OpenFolder(folder);

@@ -45,7 +45,8 @@ struct _rwD3D9FormatInfo
         RwUInt16 rasterFormat; /* its RwRasterFormat, which _rwD3D9RasterPluginAttach writes whole */
         struct
         {
-            RwUInt8 pad02;
+            RwUInt8 pad02; /* rasterFormat's low byte, 0 in every entry (no rwRASTERFORMAT has bits there) and never
+                              read on its own: padding that puts rwFormat on byte 3 */
             RwUInt8 rwFormat; /* its RwRasterFormat >> 8, as RwRaster's cFormat keeps it */
         };
     };

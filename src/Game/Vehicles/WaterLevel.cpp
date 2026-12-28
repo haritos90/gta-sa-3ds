@@ -3634,6 +3634,13 @@ void CWaterLevel::SetUpWaterFog(Int32 minX, Int32 minY, Int32 maxX, Int32 maxY)
 }
 
 // unlike Android's, PC's inner loop has no n > 0 test around the buffer flush
+#ifndef PLATFORM_3DS
+// #5814: the cells the water's fog volumes are cut into, in metres, so each corner takes the scene's fog
+#define WATER_FOG_CELL 64
+#endif
+// #5811: above the fog's top, the layers thin out over this much more height, in metres (below, PC's: every layer)
+#define WATER_FOG_THIN_HEIGHT 100.0f
+
 void CWaterLevel::RenderWaterFog()
 {
     if (!m_bWaterFog || !m_bWaterFogScript)
@@ -3735,23 +3742,56 @@ void CWaterLevel::RenderWaterFog()
     volumeDensity = (1.0f - fWaterFogInsideFader) * volumeDensity;
 #endif
 
-    for (Int32 i = 0; i < numWaterFogVolumes; i++)
+    // #5814: the layers are drawn without the scene's fog (CPostEffects' immediate-mode states), so on PC the mist
+    // stayed white out to the far plane, where the water under it is wholly the fog's colour, and ended there in a
+    // straight line against the sky's bottom (the fog's colour too): the dawn mist over the bay seen from a roof, a
+    // white sheet cut off at the far clip. (#5781's guard cut them at the fog's end in 32 m cells, a stepped edge.)
+    // Each volume is now drawn in cells of WATER_FOG_CELL, each corner's alpha taken down by the fog in front of it as
+    // the scene's linear fog takes it (by depth, from the time cycle's fog start to the far clip, which stays the
+    // fog's end with DrawBeyondFarClip), so the mist goes into the fog with the water, and the cells wholly past the
+    // fog's end are left out. Nearer than the fog's start it's PC's
+    const CVector camPos = TheCamera.GetPosition();
+#ifndef PLATFORM_3DS
+    const CVector camForward = TheCamera.GetForward();
+    const float fogStart = CTimeCycle::GetFogStart();
+    const float fogEnd = CTimeCycle::GetFarClip();
+    const Int32 cellSize = WATER_FOG_CELL;
+#endif
+
+    for (Int32 v = 0; v < numWaterFogVolumes; v++)
     {
-        Int32 minX = ms_WaterFog.minX[i];
-        Int32 minY = ms_WaterFog.minY[i];
-        Int32 maxX = ms_WaterFog.maxX[i];
-        Int32 maxY = ms_WaterFog.maxY[i];
-        float z = ms_WaterFog.z[i];
+        // #5811: PC drew every volume's layers whatever the camera's height. Each is a flat sheet, so from above the fog
+        // every line of sight down to the water crosses all of them, as many as at the horizon: climbing over the bay
+        // at dawn (a jetpack, a plane), the whole bay below turned almost white, where real mist that thin
+        // (m_fWaterFogHeight) is seen through from above. Above the fog's top the layers now thin out with height,
+        // down to none WATER_FOG_THIN_HEIGHT higher; the last one drawn takes the fraction left in its alpha, so the
+        // mist fades smoothly while climbing. In it or below its top, PC's layers
+        float layers = (float)volumeDensity;
+        const float aboveFog = camPos.z - (ms_WaterFog.z[v] + m_fWaterFogHeight);
+        if (aboveFog > 0.0f)
+            layers *= CMaths::Max(1.0f - aboveFog / WATER_FOG_THIN_HEIGHT, 0.0f);
+        if (layers <= 0.0f)
+            continue;
+        const Int32 wholeLayers = (Int32)CMaths::Ceil(layers);
+        const Int32 lastAlpha = (Int32)(alpha * (layers - (wholeLayers - 1)) + 0.5f);
+        // the layers left keep the whole height of PC's: those drawn with the camera above all of them are seen
+        // through together, and a boat or a pier in the fog keeps some of them in front of it
+        const float layerStep = fNextLayerHeightStep * volumeDensity / layers;
 
 #ifdef PLATFORM_3DS
+        const Int32 minX = ms_WaterFog.minX[v];
+        const Int32 minY = ms_WaterFog.minY[v];
+        const Int32 maxX = ms_WaterFog.maxX[v];
+        const Int32 maxY = ms_WaterFog.maxY[v];
+        float z = ms_WaterFog.z[v];
+
         float halfX = (maxX - minX) * 0.5f;
         float halfY = (maxY - minY) * 0.5f;
-        float halfZ = volumeDensity * fNextLayerHeightStep * 0.5f;
+        float halfZ = wholeLayers * layerStep * 0.5f;
         CVector fogCenter((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, z + halfZ);
         float fogRadius = sqrtf(halfX * halfX + halfY * halfY + halfZ * halfZ);
         if (!TheCamera.IsSphereVisible(fogCenter, fogRadius))
             continue;
-#endif
 
         RwReal fx[6];
         RwReal fy[6];
@@ -3774,9 +3814,9 @@ void CWaterLevel::RenderWaterFog()
         fx[5] = minX;
         fy[5] = maxY;
 
-        for (int32 d = 0; d < volumeDensity; d++)
+        for (Int32 d = 0; d < wholeLayers; d++)
         {
-#ifdef PLATFORM_3DS
+            const Int32 layerAlpha = d == wholeLayers - 1 ? lastAlpha : alpha;
             const float cornerX[4] = {fx[0], fx[1], fx[2], fx[5]};
             const float cornerY[4] = {fy[0], fy[1], fy[2], fy[5]};
             float clip[4][4];
@@ -3792,17 +3832,16 @@ void CWaterLevel::RenderWaterFog()
                 PortFxTriangleScreens(clip[0], clip[1], clip[2]) + PortFxTriangleScreens(clip[0], clip[2], clip[3]);
             if (layerScreens <= 0.0f)
             {
-                z += fNextLayerHeightStep;
+                z += layerStep;
                 continue;
             }
             if (!PortFxFillTake(layerScreens, false))
                 break;
-#endif
             for (int32 i = 0; i < 6; i++)
             {
                 RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[n], fx[i], fy[i], z);
                 RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[n], m_WaterFogCol.red, m_WaterFogCol.green,
-                                    m_WaterFogCol.blue, alpha);
+                                    m_WaterFogCol.blue, layerAlpha);
                 n++;
 
                 if (n == maxVertices)
@@ -3816,8 +3855,63 @@ void CWaterLevel::RenderWaterFog()
                 }
             }
 
-            z += fNextLayerHeightStep;
+            z += layerStep;
         }
+#else
+        for (Int32 cellX = ms_WaterFog.minX[v]; cellX < ms_WaterFog.maxX[v]; cellX += cellSize)
+        {
+            for (Int32 cellY = ms_WaterFog.minY[v]; cellY < ms_WaterFog.maxY[v]; cellY += cellSize)
+            {
+                Int32 minX = cellX;
+                Int32 minY = cellY;
+                Int32 maxX = CMaths::Min(cellX + cellSize, ms_WaterFog.maxX[v]);
+                Int32 maxY = CMaths::Min(cellY + cellSize, ms_WaterFog.maxY[v]);
+                float z = ms_WaterFog.z[v];
+
+                RwReal fx[6] = {(RwReal)minX, (RwReal)maxX, (RwReal)maxX, (RwReal)minX, (RwReal)maxX, (RwReal)minX};
+                RwReal fy[6] = {(RwReal)minY, (RwReal)minY, (RwReal)maxY, (RwReal)minY, (RwReal)maxY, (RwReal)maxY};
+                // #5814: what the fog leaves of each corner, 1 nearer than its start to 0 at its end
+                float fogLeft[6];
+                bool bAnyLeft = false;
+                for (int32 i = 0; i < 6; i++)
+                {
+                    float depth = DotProduct(CVector(fx[i], fy[i], z) - camPos, camForward);
+                    float left = 1.0f;
+                    if (depth > fogStart)
+                        left = fogEnd > fogStart ? CMaths::Max(0.0f, (fogEnd - depth) / (fogEnd - fogStart)) : 0.0f;
+                    fogLeft[i] = left;
+                    if (alpha * left >= 0.5f)
+                        bAnyLeft = true;
+                }
+                if (!bAnyLeft)
+                    continue;
+
+                for (int32 d = 0; d < wholeLayers; d++)
+                {
+                    const Int32 layerAlpha = d == wholeLayers - 1 ? lastAlpha : alpha;
+                    for (int32 i = 0; i < 6; i++)
+                    {
+                        RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[n], fx[i], fy[i], z);
+                        RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[n], m_WaterFogCol.red, m_WaterFogCol.green,
+                                            m_WaterFogCol.blue, (Int32)(layerAlpha * fogLeft[i] + 0.5f));  // #5814
+                        n++;
+
+                        if (n == maxVertices)
+                        {
+                            if (RwIm3DTransform(TempVertexBuffer.m_3d, maxVertices, NULL, transformFlags))
+                            {
+                                RwIm3DRenderPrimitive(rwPRIMTYPETRILIST);
+                                RwIm3DEnd();
+                            }
+                            n = 0;
+                        }
+                    }
+
+                    z += layerStep;
+                }
+            }
+        }
+#endif
     }
 
     if (n > 0)
@@ -3830,10 +3924,6 @@ void CWaterLevel::RenderWaterFog()
     }
 
     CPostEffects::ImmediateModeRenderStatesReStore();
-}
-
-void CWaterLevel::RenderShipsOnHorizon()
-{
 }
 
 void CWaterLevel::HandleBeachToysStuff()

@@ -18,38 +18,34 @@
 // the context has 16-bit colour targets (GL ES 3.1's EXT_texture_norm16, desktop GL 3.3), and the swap always runs
 // the ramp's pass, with the ramp read at 16 bits and the output dithered. Without such targets, the pass alone (the
 // dither of the ramp's output). The row is taken at the swap, as a new video mode is.
-#include <GLES2/gl2.h>
+#include "../../platform/gl_loader.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <algorithm>
+#include <vector>
 
 #include "../../platform/platform.h"
 #include "../OSWrapper/OS_BASE/OS/OSSystem.h"
 #include "fxaa_glsl.h"
 #include "renderer_glue.h"
+#include "scale_glsl.h"
 #include "smooth_glsl.h"
-
-// EGL's, which RQES2State asks for an extension's function: SDL's context gives it
-#if defined(_WIN32)
-// the clang-built Windows exe's (#4688): EGL's calling convention there (EGLAPIENTRY), as RQES2State.cpp calls it
-extern "C" void *__stdcall eglGetProcAddress(const char *name) { return PortWindowGLGetProcAddress(name); }
-#else
-extern "C" void *eglGetProcAddress(const char *name) { return PortWindowGLGetProcAddress(name); }
-#endif
+#include "../../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
+#include "../../../../src/Game/Core/Screenshot.h"  // F12's screenshots (#5829): the writer
 
 namespace {
 
 int backWidth = 640, backHeight = 480;
 GLuint backFramebuffer, backColour, backDepth;
 // GL's calling convention: stdcall on Windows (the clang-built Windows exe, #4688)
-typedef void(GL_APIENTRY *BlitFramebufferFunc)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
-BlitFramebufferFunc blitFramebuffer;
+PFNGLBLITFRAMEBUFFERPROC blitFramebuffer;
 bool checkedBlit;
 // GL ES 3.0's, for the multisampled back buffer: its storage, and the counts a format has
-typedef void(GL_APIENTRY *RenderbufferStorageMultisampleFunc)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
-typedef void(GL_APIENTRY *GetInternalformativFunc)(GLenum, GLenum, GLenum, GLsizei, GLint *);
-RenderbufferStorageMultisampleFunc renderbufferStorageMultisample;
+PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC renderbufferStorageMultisample;
 int backSamples = 1;
 GLuint resolveFramebuffer, resolveColour;  // the multisampled back buffer resolved, for what reads it
 // Smooth Gradients (#5614): whether the context has 16-bit colour targets (and why not), the counts of samples their
@@ -88,7 +84,7 @@ bool smooth, highPrecision;
 
 // the sample counts a renderbuffer format has (GL ES 3.0's glGetInternalformativ), as a mask of the counts; GL ES 3.0
 // gives every count up to GL_MAX_SAMPLES for its colour and depth formats, which is taken without the query
-unsigned FormatSampleCounts(GetInternalformativFunc getInternalformativ, GLenum format, GLint maxSamples)
+unsigned FormatSampleCounts(PFNGLGETINTERNALFORMATIVPROC getInternalformativ, GLenum format, GLint maxSamples)
 {
     unsigned counts = 1;
     GLint num = 0, list[16];
@@ -114,9 +110,9 @@ unsigned FormatSampleCounts(GetInternalformativFunc getInternalformativ, GLenum 
 void FindSampleCounts()
 {
     renderbufferStorageMultisample =
-        (RenderbufferStorageMultisampleFunc)PortWindowGLGetProcAddress("glRenderbufferStorageMultisample");
-    GetInternalformativFunc getInternalformativ =
-        (GetInternalformativFunc)PortWindowGLGetProcAddress("glGetInternalformativ");
+        (GLAD_GL_ES_VERSION_3_0 || GLAD_GL_VERSION_3_0) ? glRenderbufferStorageMultisample : NULL;
+    PFNGLGETINTERNALFORMATIVPROC getInternalformativ =
+        (GLAD_GL_ES_VERSION_3_0 || GLAD_GL_VERSION_4_2) ? glGetInternalformativ : NULL;
     GLint maxSamples = 0;
     if (renderbufferStorageMultisample) {
         glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
@@ -143,22 +139,18 @@ void FindSampleCounts()
 // GL 3.3 (the Windows exe's context). Else why not, for the trace and the diagnostics
 void FindHighPrecision(const char *version)
 {
-    int major = 0, minor = 0;
     highPrecisionSupported = false;
     if (!version)
         highPrecisionMissing = "no GL version";
-    else if (strncmp(version, "OpenGL ES ", 10) == 0) {
-        sscanf(version + 10, "%d.%d", &major, &minor);
-        const char *extensions = (const char *)glGetString(GL_EXTENSIONS);
-        if (major < 3 || (major == 3 && minor < 1))
+    else if (GLAD_GL_ES_VERSION_2_0) {
+        if (!GLAD_GL_ES_VERSION_3_1)
             highPrecisionMissing = "GL ES 3.1 needed";
-        else if (!extensions || !strstr(extensions, "GL_EXT_texture_norm16"))
+        else if (!GLAD_GL_EXT_texture_norm16)
             highPrecisionMissing = "no GL_EXT_texture_norm16";
         else
             highPrecisionSupported = true;
     } else {
-        sscanf(version, "%d.%d", &major, &minor);
-        if (major < 3 || (major == 3 && minor < 3))
+        if (!GLAD_GL_VERSION_3_3)
             highPrecisionMissing = "GL 3.3 needed";
         else
             highPrecisionSupported = true;
@@ -219,8 +211,8 @@ void SizeBackBuffer()
     // the count chosen (PC's Antialiasing), where the context has multisampled renderbuffers
     int samples = WantedSamples();
     if (samples > 1 && !MakeResolveFramebuffer()) {
-        fprintf(stderr, "renderer: the back buffer's resolve %dx%d is incomplete: no antialiasing\n", backWidth,
-                backHeight);
+        PortLogInfo("renderer: the back buffer's resolve %dx%d is incomplete: no antialiasing\n", backWidth,
+                    backHeight);
         samples = 1;
     }
     BackBufferStorage(samples);
@@ -230,14 +222,14 @@ void SizeBackBuffer()
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, backDepth);
     GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     if (status != GL_FRAMEBUFFER_COMPLETE && samples > 1) {
-        fprintf(stderr, "renderer: the back buffer with %d samples is incomplete (0x%x): no antialiasing\n", samples,
-                status);
+        PortLogInfo("renderer: the back buffer with %d samples is incomplete (0x%x): no antialiasing\n", samples,
+                    status);
         BackBufferStorage(1);
         status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     }
     if (status != GL_FRAMEBUFFER_COMPLETE && highPrecision) {
         // Smooth Gradients' RGBA16 back buffer (#5614) the driver won't draw to after all: its dither alone from now on
-        fprintf(stderr, "renderer: the RGBA16 back buffer is incomplete (0x%x): smooth gradients without 16-bit "
+        PortLogInfo("renderer: the RGBA16 back buffer is incomplete (0x%x): smooth gradients without 16-bit "
                         "targets\n", status);
         highPrecisionSupported = false;
         highPrecisionMissing = "the RGBA16 back buffer is incomplete";
@@ -248,15 +240,15 @@ void SizeBackBuffer()
         status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
     }
     if (status != GL_FRAMEBUFFER_COMPLETE) {
-        fprintf(stderr, "renderer: back buffer %dx%d incomplete (0x%x), drawing to the window\n", backWidth,
-                backHeight, status);
+        PortLogInfo("renderer: back buffer %dx%d incomplete (0x%x), drawing to the window\n", backWidth,
+                    backHeight, status);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glDeleteFramebuffers(1, &backFramebuffer);
         backFramebuffer = 0;
     }
     if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "renderer: back buffer %dx%d, %d sample%s%s\n", backWidth, backHeight, backSamples,
-                backSamples > 1 ? "s" : "", highPrecision ? ", RGBA16 (smooth gradients)" : "");
+        PortLogInfo("renderer: back buffer %dx%d, %d sample%s%s\n", backWidth, backHeight, backSamples,
+                    backSamples > 1 ? "s" : "", highPrecision ? ", RGBA16 (smooth gradients)" : "");
 }
 
 // Smooth Gradients (#5614): the row's state as the swap takes it (at the first bind, then after each swap): the
@@ -269,12 +261,12 @@ bool TakeSmoothGradients()
     bool changed = wantedHigh != highPrecision;
     if (wanted != smooth && getenv("GTASA_PORT_TRACE")) {
         if (!wanted)
-            fprintf(stderr, "renderer: smooth gradients off: 8-bit targets, no dither\n");
+            PortLogInfo("renderer: smooth gradients off: 8-bit targets, no dither\n");
         else if (wantedHigh)
-            fprintf(stderr, "renderer: smooth gradients on: 16-bit targets (RGBA16), the swap dithered\n");
+            PortLogInfo("renderer: smooth gradients on: 16-bit targets (RGBA16), the swap dithered\n");
         else
-            fprintf(stderr, "renderer: smooth gradients on: dither only, no 16-bit targets (%s)\n",
-                    highPrecisionMissing);
+            PortLogInfo("renderer: smooth gradients on: dither only, no 16-bit targets (%s)\n",
+                        highPrecisionMissing);
     }
     smooth = wanted;
     highPrecision = wantedHigh;
@@ -322,11 +314,11 @@ void PortRendererBindBackBuffer()
     if (!checkedBlit) {
         checkedBlit = true;
         const char *version = (const char *)glGetString(GL_VERSION);
-        if (version && strncmp(version, "OpenGL ES 2", 11) != 0)
-            blitFramebuffer = (BlitFramebufferFunc)PortWindowGLGetProcAddress("glBlitFramebuffer");
+        if (GLAD_GL_ES_VERSION_3_0 || GLAD_GL_VERSION_3_0)
+            blitFramebuffer = glBlitFramebuffer;
         if (getenv("GTASA_PORT_TRACE"))
-            fprintf(stderr, "renderer: %s, %s, %s\n", version ? version : "?", glGetString(GL_RENDERER),
-                    blitFramebuffer ? "back buffer scaled to the window" : "no glBlitFramebuffer: unscaled");
+            PortLogInfo("renderer: %s, %s, %s\n", version ? version : "?", glGetString(GL_RENDERER),
+                        blitFramebuffer ? "back buffer scaled to the window" : "no glBlitFramebuffer: unscaled");
         FindHighPrecision(version);
         if (!blitFramebuffer)
             highPrecisionMissing = "no glBlitFramebuffer: no swap pass";
@@ -346,13 +338,14 @@ void PortRendererBindBackBuffer()
 bool PortRendererCanBlit() { return blitFramebuffer != NULL; }
 
 void PortRendererBlitFromBackBuffer(int srcX0, int srcY0, int srcX1, int srcY1, int dstX0, int dstY0, int dstX1,
-                                    int dstY1)
+                                    int dstY1, bool linear)
 {
     GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
     if (scissor)
         glDisable(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, ReadableBackBuffer());
-    blitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    blitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, GL_COLOR_BUFFER_BIT,
+                    linear ? GL_LINEAR : GL_NEAREST);
     if (scissor)
         glEnable(GL_SCISSOR_TEST);
 }
@@ -364,7 +357,34 @@ void PortRendererReadPixels(int x, int y, int width, int height, void *pixels)
     bool resolve = backSamples > 1 && backFramebuffer && (GLuint)framebuffer == backFramebuffer;
     if (resolve)
         glBindFramebuffer(GL_READ_FRAMEBUFFER, ReadableBackBuffer());
-    glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    float sx, sy;
+    PortRendererSceneScale(sx, sy);
+    if ((GLuint)framebuffer != backFramebuffer || (sx == 1.0f && sy == 1.0f))
+        glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    else {
+        // Render Scale's scene (#5816: the camera's photos, RsGrabScreen in CPostEffects::Render): the rectangle at
+        // the scene's scale, each pixel of the game's taken from the one at its centre
+        int x0 = (int)(x * sx), y0 = (int)(y * sy);
+        int x1 = (int)ceilf((x + width) * sx), y1 = (int)ceilf((y + height) * sy);
+        if (x1 > backWidth)
+            x1 = backWidth;
+        if (y1 > backHeight)
+            y1 = backHeight;
+        if (x1 > x0 && y1 > y0) {
+            std::vector<unsigned char> scaled((size_t)(x1 - x0) * (y1 - y0) * 4);
+            glReadPixels(x0, y0, x1 - x0, y1 - y0, GL_RGBA, GL_UNSIGNED_BYTE, &scaled[0]);
+            for (int row = 0; row < height; row++) {
+                int sourceRow = (int)((y + row + 0.5f) * sy) - y0;
+                sourceRow = sourceRow < 0 ? 0 : sourceRow >= y1 - y0 ? y1 - y0 - 1 : sourceRow;
+                for (int column = 0; column < width; column++) {
+                    int sourceColumn = (int)((x + column + 0.5f) * sx) - x0;
+                    sourceColumn = sourceColumn < 0 ? 0 : sourceColumn >= x1 - x0 ? x1 - x0 - 1 : sourceColumn;
+                    memcpy((unsigned char *)pixels + ((size_t)row * width + column) * 4,
+                           &scaled[((size_t)sourceRow * (x1 - x0) + sourceColumn) * 4], 4);
+                }
+            }
+        }
+    }
     if (resolve)
         glBindFramebuffer(GL_READ_FRAMEBUFFER, backFramebuffer);
 }
@@ -482,14 +502,14 @@ const char smoothFxaaFragmentShader[] = "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
 GLuint CompileRampShader(GLenum type, const char *source)
 {
     GLuint shader = glCreateShader(type);
-    glShaderSource(shader, 1, &source, NULL);
+    PortGLShaderSource(shader, 1, &source, NULL);
     glCompileShader(shader);
     GLint compiled = 0;
     glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
     if (!compiled) {
         char log[1024] = "";
         glGetShaderInfoLog(shader, sizeof(log), NULL, log);
-        fprintf(stderr, "renderer: gamma ramp shader: %s\n", log);
+        PortLogInfo("renderer: gamma ramp shader: %s\n", log);
     }
     return shader;
 }
@@ -509,7 +529,7 @@ GLuint MakeRampProgram(const char *fragmentSource, const char *what)
     GLint linked = 0;
     glGetProgramiv(program, GL_LINK_STATUS, &linked);
     if (!linked) {
-        fprintf(stderr, "renderer: the %s program doesn't link: no %s\n", what, what);
+        PortLogWarn("renderer: the %s program doesn't link: no %s\n", what, what);
         glDeleteProgram(program);
         return 0;
     }
@@ -607,9 +627,70 @@ void UpdateRampTable()
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
 
-// on the GL thread, in place of the swap's blit: the back buffer (source: it or its resolve) into the window's
-// rectangle through the ramp and FXAA, or false if the ramp is the identity and FXAA off (the caller blits)
-bool BlitThroughRamp(GLuint source, int x, int y, int width, int height, GLenum filter)
+// a full-screen pass's (the swap's, Render Scale's filter): the render queue's state that's in its way (blending, the
+// depth and stencil tests, culling, the colour mask, the vertex arrays but the first's), saved and turned off, and put
+// back after it
+struct PassState
+{
+    GLboolean blend, depth, cull, stencil, colourMask[4];
+    GLint numAttributes, enabled[32];
+    GLint size0, type0, normalized0, stride0, buffer0;
+    void *pointer0;
+
+    void Save()
+    {
+        blend = glIsEnabled(GL_BLEND);
+        depth = glIsEnabled(GL_DEPTH_TEST);
+        cull = glIsEnabled(GL_CULL_FACE);
+        stencil = glIsEnabled(GL_STENCIL_TEST);
+        glGetBooleanv(GL_COLOR_WRITEMASK, colourMask);
+        glDisable(GL_BLEND);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_STENCIL_TEST);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        numAttributes = 0;
+        glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &numAttributes);
+        if (numAttributes > 32)
+            numAttributes = 32;
+        for (int i = 0; i < numAttributes; i++) {
+            glGetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &enabled[i]);
+            if (i && enabled[i])
+                glDisableVertexAttribArray(i);
+        }
+        glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_SIZE, &size0);
+        glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_TYPE, &type0);
+        glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &normalized0);
+        glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &stride0);
+        glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &buffer0);
+        glGetVertexAttribPointerv(0, GL_VERTEX_ATTRIB_ARRAY_POINTER, &pointer0);
+    }
+
+    void Restore()
+    {
+        glBindBuffer(GL_ARRAY_BUFFER, buffer0);
+        glVertexAttribPointer(0, size0, type0, normalized0, stride0, pointer0);
+        for (int i = 0; i < numAttributes; i++)
+            if (enabled[i])
+                glEnableVertexAttribArray(i);
+            else if (!i)
+                glDisableVertexAttribArray(i);
+        if (blend)
+            glEnable(GL_BLEND);
+        if (depth)
+            glEnable(GL_DEPTH_TEST);
+        if (cull)
+            glEnable(GL_CULL_FACE);
+        if (stencil)
+            glEnable(GL_STENCIL_TEST);
+        glColorMask(colourMask[0], colourMask[1], colourMask[2], colourMask[3]);
+    }
+};
+
+// on the GL thread, in place of the swap's blit: the back buffer (source: it or its resolve) into the target's
+// rectangle (the window's framebuffer 0, or F12's screenshot's, #5829) through the ramp and FXAA, or false if the
+// ramp is the identity and FXAA off (the caller blits)
+bool BlitThroughRamp(GLuint source, GLuint target, int x, int y, int width, int height, GLenum filter)
 {
     GLint savedActive, savedTextures[2], savedProgram, savedBuffer;
     glGetIntegerv(GL_ACTIVE_TEXTURE, &savedActive);
@@ -651,34 +732,10 @@ bool BlitThroughRamp(GLuint source, int x, int y, int width, int height, GLenum 
     blitFramebuffer(0, 0, backWidth, backHeight, 0, 0, backWidth, backHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
     // drawn into the window's rectangle, with nothing of the render queue's state in the way
-    GLboolean blend = glIsEnabled(GL_BLEND), depth = glIsEnabled(GL_DEPTH_TEST), cull = glIsEnabled(GL_CULL_FACE),
-              stencil = glIsEnabled(GL_STENCIL_TEST), colourMask[4];
-    glGetBooleanv(GL_COLOR_WRITEMASK, colourMask);
-    glDisable(GL_BLEND);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_STENCIL_TEST);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    GLint numAttributes = 0;
-    glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &numAttributes);
-    if (numAttributes > 32)
-        numAttributes = 32;
-    GLint enabled[32];
-    for (int i = 0; i < numAttributes; i++) {
-        glGetVertexAttribiv(i, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &enabled[i]);
-        if (i && enabled[i])
-            glDisableVertexAttribArray(i);
-    }
-    GLint size0, type0, normalized0, stride0, buffer0;
-    void *pointer0;
-    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_SIZE, &size0);
-    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_TYPE, &type0);
-    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &normalized0);
-    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &stride0);
-    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &buffer0);
-    glGetVertexAttribPointerv(0, GL_VERTEX_ATTRIB_ARRAY_POINTER, &pointer0);
+    PassState state;
+    state.Save();
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, target);
     glViewport(x, y, width, height);
     GLuint smoothPass = smooth ? (fxaaOn ? smoothFxaaProgram : smoothProgram) : 0;
     if (smoothPass) {
@@ -700,32 +757,368 @@ bool BlitThroughRamp(GLuint source, int x, int y, int width, int height, GLenum 
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
     // the render queue's state as it was
-    glBindBuffer(GL_ARRAY_BUFFER, buffer0);
-    glVertexAttribPointer(0, size0, type0, normalized0, stride0, pointer0);
-    for (int i = 0; i < numAttributes; i++)
-        if (enabled[i])
-            glEnableVertexAttribArray(i);
-        else if (!i)
-            glDisableVertexAttribArray(i);
+    state.Restore();
     glBindBuffer(GL_ARRAY_BUFFER, savedBuffer);
     glUseProgram(savedProgram);
     glBindTexture(GL_TEXTURE_2D, savedTextures[0]);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, savedTextures[1]);
     glActiveTexture(savedActive);
-    if (blend)
-        glEnable(GL_BLEND);
-    if (depth)
-        glEnable(GL_DEPTH_TEST);
-    if (cull)
-        glEnable(GL_CULL_FACE);
-    if (stencil)
-        glEnable(GL_STENCIL_TEST);
-    glColorMask(colourMask[0], colourMask[1], colourMask[2], colourMask[3]);
     return true;
 }
 
 }  // namespace
+// ---- Render Scale (#5816, docs/linux-port.md#render-scale) ----
+//
+// The scene back buffer: renderbuffers of the scale times the video mode's size (with the back buffer's samples and
+// colour format, and their resolve), attached to the back buffer's framebuffer name (the render queue keeps it) from
+// rqSceneBegin to rqSceneEnd in place of the video mode's, whose names and size are swapped with the scene's, so that
+// whatever draws into, copies or reads the back buffer takes the scene's then. rqSceneEnd copies it (resolved) into a
+// texture and draws that into the video mode's through scale_glsl.h's filter.
+
+namespace {
+
+struct BackSet
+{
+    GLuint colour, depth, resolveFramebuffer, resolveColour;
+    int width, height, samples;
+    bool high;
+};
+BackSet sceneSet;
+bool sceneActive;
+float frameScale = 1.0f;
+GLuint sceneTexture, sceneTextureFramebuffer;
+int sceneTextureWidth, sceneTextureHeight;
+bool sceneTextureHigh;
+GLuint scaleProgram;
+GLint scaleRatio, scaleSize;
+bool scaleFailed;
+GLint largestTexture;
+
+const char scaleFragmentShader[] = "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+                                   "precision highp float;\n"
+                                   "#else\n"
+                                   "precision mediump float;\n"
+                                   "#endif\n"
+                                   "uniform sampler2D u_scene;\n"
+                                   "uniform vec2 u_ratio;\n"
+                                   "uniform vec2 u_size;\n"
+                                   "varying vec2 v_uv;\n"
+                                   "#define SCALE_TEXEL(p) texture2D(u_scene, ((p) + 0.5) / u_size)\n"
+                                   "#define SCALE_BILINEAR(uv) texture2D(u_scene, uv)\n" PORT_SCALE_GLSL
+                                   "void main()\n"
+                                   "{\n"
+                                   "    gl_FragColor = PortScale(gl_FragCoord.xy, u_ratio, u_size);\n"
+                                   "}\n";
+
+// the back buffer's names and size and the scene's swapped, the framebuffer's attachments with them (its binding kept)
+void SwapBackSets()
+{
+    std::swap(backColour, sceneSet.colour);
+    std::swap(backDepth, sceneSet.depth);
+    std::swap(resolveFramebuffer, sceneSet.resolveFramebuffer);
+    std::swap(resolveColour, sceneSet.resolveColour);
+    std::swap(backWidth, sceneSet.width);
+    std::swap(backHeight, sceneSet.height);
+    std::swap(backSamples, sceneSet.samples);
+    GLint bound = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
+    glBindFramebuffer(GL_FRAMEBUFFER, backFramebuffer);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, backColour);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, backDepth);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, backDepth);
+    glBindFramebuffer(GL_FRAMEBUFFER, bound);
+}
+
+void DeleteSceneSet()
+{
+    GLuint renderbuffers[3] = {sceneSet.colour, sceneSet.depth, sceneSet.resolveColour};
+    glDeleteRenderbuffers(3, renderbuffers);
+    if (sceneSet.resolveFramebuffer)
+        glDeleteFramebuffers(1, &sceneSet.resolveFramebuffer);
+    if (sceneTexture) {
+        glDeleteTextures(1, &sceneTexture);
+        glDeleteFramebuffers(1, &sceneTextureFramebuffer);
+    }
+    sceneSet = BackSet();
+    sceneTexture = sceneTextureFramebuffer = 0;
+    sceneTextureWidth = sceneTextureHeight = 0;
+}
+
+// the scene back buffer at a size, with the back buffer's samples and format; false if GL won't draw into it
+bool MakeSceneSet(int width, int height, int samples)
+{
+    DeleteSceneSet();
+    SwapBackSets();
+    glGenRenderbuffers(1, &backColour);
+    glGenRenderbuffers(1, &backDepth);
+    backWidth = width;
+    backHeight = height;
+    bool complete = samples <= 1 || MakeResolveFramebuffer();
+    if (complete) {
+        BackBufferStorage(samples);
+        GLint bound = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
+        glBindFramebuffer(GL_FRAMEBUFFER, backFramebuffer);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, backColour);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, backDepth);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, backDepth);
+        complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glBindFramebuffer(GL_FRAMEBUFFER, bound);
+    }
+    SwapBackSets();
+    sceneSet.high = highPrecision;
+    if (!complete) {
+        PortLogWarn("renderer: GL: the render scale's %dx%d scene isn't complete: the scene at the video mode's size\n",
+                    width, height);
+        DeleteSceneSet();
+    } else if (getenv("GTASA_PORT_TRACE"))
+        PortLogInfo("renderer: GL: the render scale's scene %dx%d, %d sample%s\n", width, height, sceneSet.samples,
+                    sceneSet.samples > 1 ? "s" : "");
+    return complete;
+}
+
+// GL_NVX_gpu_memory_info's dedicated memory, or GL_ATI_meminfo's free texture memory, in bytes; 0 if neither
+double VideoMemory()
+{
+    static double memory = -1.0;
+    if (memory < 0.0) {
+        memory = 0.0;
+        while (glGetError() != GL_NO_ERROR)
+            ;
+        GLint kilobytes[4] = {0, 0, 0, 0};
+        glGetIntegerv(0x9047, kilobytes);  // GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX
+        if (glGetError() == GL_NO_ERROR && kilobytes[0] > 0)
+            memory = kilobytes[0] * 1024.0;
+        else {
+            glGetIntegerv(0x87FC, kilobytes);  // TEXTURE_FREE_MEMORY_ATI
+            if (glGetError() == GL_NO_ERROR && kilobytes[0] > 0)
+                memory = kilobytes[0] * 1024.0;
+        }
+    }
+    return memory;
+}
+
+}  // namespace
+
+int PortRendererLargestTexture()
+{
+    if (!largestTexture) {
+        GLint texture = 0, renderbuffer = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &texture);
+        glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &renderbuffer);
+        largestTexture = texture < renderbuffer || !renderbuffer ? texture : renderbuffer;
+        if (largestTexture <= 0)
+            largestTexture = 2048;
+    }
+    return largestTexture;
+}
+
+float PortRendererSceneFrameScale() { return frameScale; }
+
+void PortRendererSceneScale(float &x, float &y)
+{
+    x = y = 1.0f;
+    if (sceneActive) {
+        x = (float)backWidth / OS_ScreenGetWidth();
+        y = (float)backHeight / OS_ScreenGetHeight();
+    }
+}
+
+void PortRendererSceneBegin(float wanted)
+{
+    if (sceneActive)
+        return;
+    float scale = 1.0f;
+    unsigned samples = backSamples > 1 ? (unsigned)backSamples : 1;
+    if (backFramebuffer && blitFramebuffer && !scaleFailed) {
+        // the scene's samples: the back buffer's, or fewer where they wouldn't fit; its pixels' bytes have the
+        // filter's copy of the scene besides
+        const double colour = highPrecision ? 8.0 : 4.0;
+        scale = PortRendererFitRenderScale(wanted, backWidth, backHeight, PortRendererLargestTexture(), samples,
+                                           colour, 4.0, colour, 0.5 * VideoMemory(), "GL");
+    }
+    if (scale != 1.0f && !scaleProgram && MakeRampResources()) {
+        scaleProgram = MakeRampProgram(scaleFragmentShader, "render scale");
+        scaleFailed = !scaleProgram;
+        if (scaleProgram) {
+            scaleRatio = glGetUniformLocation(scaleProgram, "u_ratio");
+            scaleSize = glGetUniformLocation(scaleProgram, "u_size");
+        }
+    }
+    if (!scaleProgram)
+        scale = 1.0f;
+    unsigned width = 0, height = 0;
+    if (scale != 1.0f) {
+        PortRendererScaledSize(scale, backWidth, backHeight, width, height);
+        if ((!sceneSet.colour || sceneSet.width != (int)width || sceneSet.height != (int)height ||
+             sceneSet.samples != (int)samples || sceneSet.high != highPrecision) &&
+            !MakeSceneSet(width, height, samples))
+            scale = 1.0f;
+    }
+    frameScale = scale;
+    if (scale == 1.0f) {
+        if (sceneSet.colour)
+            DeleteSceneSet();
+        return;
+    }
+    GLint bound = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
+    SwapBackSets();
+    sceneActive = true;
+    if ((GLuint)bound == backFramebuffer)
+        glViewport(0, 0, width, height);
+}
+
+void PortRendererSceneEnd()
+{
+    if (!sceneActive)
+        return;
+    sceneActive = false;
+    GLint bound = 0, viewport[4];
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    if (scissor)
+        glDisable(GL_SCISSOR_TEST);
+    GLint savedActive, savedTexture, savedProgram, savedBuffer;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &savedActive);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &savedTexture);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &savedProgram);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &savedBuffer);
+
+    // the scene (resolved) into a texture of its size
+    GLuint source = ReadableBackBuffer();
+    if (!sceneTexture) {
+        glGenTextures(1, &sceneTexture);
+        glGenFramebuffers(1, &sceneTextureFramebuffer);
+    }
+    glBindTexture(GL_TEXTURE_2D, sceneTexture);
+    if (sceneTextureWidth != backWidth || sceneTextureHeight != backHeight || sceneTextureHigh != highPrecision) {
+        sceneTextureWidth = backWidth;
+        sceneTextureHeight = backHeight;
+        sceneTextureHigh = highPrecision;
+        if (highPrecision)  // Smooth Gradients' (#5614)
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16_EXT, backWidth, backHeight, 0, GL_RGBA, GL_UNSIGNED_SHORT, NULL);
+        else
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, backWidth, backHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        // bilinear: the box's taps are at the texels' centres, where it's the texel itself
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glBindFramebuffer(GL_FRAMEBUFFER, sceneTextureFramebuffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sceneTexture, 0);
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sceneTextureFramebuffer);
+    blitFramebuffer(0, 0, backWidth, backHeight, 0, 0, backWidth, backHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    const float sceneWidth = (float)backWidth, sceneHeight = (float)backHeight;
+
+    // the video mode's back buffer again, the scene drawn into it through the filter
+    SwapBackSets();
+    glBindFramebuffer(GL_FRAMEBUFFER, backFramebuffer);
+    glViewport(0, 0, backWidth, backHeight);
+    PassState state;
+    state.Save();
+    glUseProgram(scaleProgram);
+    glUniform2f(scaleRatio, sceneWidth / backWidth, sceneHeight / backHeight);
+    glUniform2f(scaleSize, sceneWidth, sceneHeight);
+    glBindBuffer(GL_ARRAY_BUFFER, rampBuffer);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, 0);
+    glEnableVertexAttribArray(0);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    state.Restore();
+    // its depth and stencil cleared for the HUD (the frame's clear was the scene's)
+    GLboolean depthMask;
+    GLint stencilMask;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
+    glGetIntegerv(GL_STENCIL_WRITEMASK, &stencilMask);
+    GLfloat clearDepth;
+    GLint clearStencil;
+    glGetFloatv(GL_DEPTH_CLEAR_VALUE, &clearDepth);
+    glGetIntegerv(GL_STENCIL_CLEAR_VALUE, &clearStencil);
+    glDepthMask(GL_TRUE);
+    glStencilMask(0xff);
+    glClearDepthf(1.0f);
+    glClearStencil(0);
+    glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    glClearDepthf(clearDepth);
+    glClearStencil(clearStencil);
+    glDepthMask(depthMask);
+    glStencilMask(stencilMask);
+
+    glBindBuffer(GL_ARRAY_BUFFER, savedBuffer);
+    glUseProgram(savedProgram);
+    glBindTexture(GL_TEXTURE_2D, savedTexture);
+    glActiveTexture(savedActive);
+    if ((GLuint)bound != backFramebuffer) {
+        glBindFramebuffer(GL_FRAMEBUFFER, bound);
+        glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    }
+    if (scissor)
+        glEnable(GL_SCISSOR_TEST);
+}
+
+// ---- F12's screenshot (#5829, src/Game/Core/Screenshot.h) ----
+
+namespace {
+
+GLuint shotFramebuffer, shotColour;
+int shotWidth, shotHeight;
+
+}  // namespace
+
+// on the GL thread, at the swap's rqScreenshot (before Render Scale's scene ends): the back buffer as it is now, the
+// scene's when Render Scale's is open, drawn through the swap's pass (the gamma ramp, FXAA, Smooth Gradients) at its
+// own size into a framebuffer of 8 bits a channel, read and given to the screenshot's writer
+void PortRendererScreenshot()
+{
+    const int width = backWidth, height = backHeight;
+    unsigned char *pixels = (unsigned char *)malloc((size_t)width * height * 4);
+    if (!pixels || !backFramebuffer) {
+        // no back buffer of the port's (no glBlitFramebuffer): the window's own, as it was drawn
+        if (pixels)
+            glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+        PortScreenshotSave(pixels, width, height, PORT_SCREENSHOT_BOTTOM_UP, NULL);
+        return;
+    }
+    GLint bound = 0, viewport[4];
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    if (scissor)
+        glDisable(GL_SCISSOR_TEST);
+    GLuint source = ReadableBackBuffer();
+    if (!shotFramebuffer) {
+        glGenFramebuffers(1, &shotFramebuffer);
+        glGenRenderbuffers(1, &shotColour);
+    }
+    if (shotWidth != width || shotHeight != height) {
+        shotWidth = width;
+        shotHeight = height;
+        glBindRenderbuffer(GL_RENDERBUFFER, shotColour);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8_OES, width, height);
+        glBindFramebuffer(GL_FRAMEBUFFER, shotFramebuffer);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, shotColour);
+    }
+    if (!BlitThroughRamp(source, shotFramebuffer, 0, 0, width, height, GL_NEAREST)) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, shotFramebuffer);
+        blitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, shotFramebuffer);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    // the framebuffer bound again, as the render queue had it
+    glBindFramebuffer(GL_FRAMEBUFFER, bound);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    if (scissor)
+        glEnable(GL_SCISSOR_TEST);
+    PortScreenshotSave(pixels, width, height, PORT_SCREENSHOT_BOTTOM_UP, NULL);
+}
+
 void OS_ScreenSwapBuffers()
 {
     static int frame;
@@ -758,7 +1151,7 @@ void OS_ScreenSwapBuffers()
             height = (int)((long long)windowWidth * backHeight / backWidth);
         int x = (windowWidth - width) / 2, y = (windowHeight - height) / 2;
         GLenum filter = width == backWidth && height == backHeight ? GL_NEAREST : GL_LINEAR;
-        if (!BlitThroughRamp(source, x, y, width, height, filter)) {
+        if (!BlitThroughRamp(source, 0, x, y, width, height, filter)) {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
             blitFramebuffer(0, 0, backWidth, backHeight, x, y, x + width, y + height, GL_COLOR_BUFFER_BIT, filter);
         }

@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""The save format's round trip (#5854, docs/saves.md): saves made by our own builds, loaded and written again, block
+by block, compared with what main's build writes. Every build must keep PC 1.0's format, so that saves move between
+PC's exe, every sa_modern release and every platform.
+
+  codec  (CI, no game files) each save of tests/saves/ through `gta_sa --save-roundtrip`: the blocks that need no
+         game files loaded by their Load and written by their Save; each block's sha256 compared with
+         tests/saves/roundtrip.txt. --write writes that file instead (from main's build only).
+  full   (the game's files and a build with the scene hook, port/linux/tools/scene-hook.patch) each save loaded by the
+         game as the load menu does and saved again at once ($GTASA_SAVE_AFTER_LOAD): every block compared with
+         tests/saves/full.txt (or --write). The blocks with the save's time or that follow the machine's streaming
+         are left out (MASKED below).
+  generate (the game's files and a hooked build) the reference saves, tests/saves/*.b, made by the build from a new
+         game (never a player's save): REFERENCE_SAVES. The expectations are then written again from main's build.
+
+The game runs as the CONTRIBUTING's rules want it: a scratch HOME, XDG folders and GTASA_USER_DIR, in bwrap with no
+input devices (no /dev/input, no /run/udev), the headless build (no GPU, no window). `full` and `generate` need bwrap.
+
+usage:
+  python3 tools/save-roundtrip.py codec build/linux/gta_sa [--write]
+  python3 tools/save-roundtrip.py codec build/windows-x86/gta_sa.exe        # on Windows
+  python3 tools/save-roundtrip.py full <hooked gta_sa> --game <folder> [--write]
+  python3 tools/save-roundtrip.py generate <hooked gta_sa> --game <folder>
+"""
+import argparse
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SAVES = os.path.join(ROOT, "tests", "saves")
+CODEC_EXPECTED = os.path.join(SAVES, "roundtrip.txt")
+FULL_EXPECTED = os.path.join(SAVES, "full.txt")
+
+# eBlocks' names (GenericGameStorage.h), for the reports
+BLOCKS = ["SIMPLE_VARIABLES", "SCRIPTS", "POOLS", "GARAGES", "GAMELOGIC", "PATHS", "PICKUPS", "PHONEINFO", "RESTART",
+          "RADAR", "ZONES", "GANGS", "CARGENERATORS", "PEDGENERATORS", "AUDIOSCRIPTOBJECT", "PLAYERINFO", "STATS",
+          "SETPIECES", "STREAMING", "PEDTYPE", "TAGS", "IPLS", "SHOPPING", "GANGWARS", "STUNTJUMPS", "ENTRYEXIT",
+          "RADIO", "USER_3DMARKERS"]
+TAG = b"BLOCK"
+SAVE_SIZE = 0x31800
+# the last block (C3dMarkers::SaveUser3dMarkers' five 0x1c-byte markers) is followed by the padding to SAVE_SIZE, which
+# is whatever GenericSave's work buffer held
+LAST_BLOCK_SIZE = 5 * 0x1c
+# the codec's blocks that aren't written back as the save had them, as nothing of the game is loaded
+CODEC_NOT_IDENTICAL = {
+    18: "written as with no model loaded (each resource's flags 0xff), so only its size is held",
+}
+
+# the full round trip's bytes that aren't the save's own: (block, offset in the block after its tag, length)
+MASKED = [
+    (0, 0x11e, 0x10),  # CSimpleVariablesSaveStructure::m_SaveTime: the machine's clock when it's saved
+]
+
+
+def split_blocks(data):
+    """the blocks' bytes after their tags, as the game finds them (SaveRoundTrip.cpp's FindBlockTags); the last one
+    without the padding"""
+    starts = []
+    at = 0
+    for _ in BLOCKS:
+        at = data.find(TAG, at)
+        if at < 0:
+            raise ValueError("not a save: %d of %d blocks" % (len(starts), len(BLOCKS)))
+        starts.append(at)
+        at += len(TAG)
+    starts.append(len(data) - 4)
+    blocks = [data[starts[i] + len(TAG):starts[i + 1]] for i in range(len(BLOCKS))]
+    blocks[-1] = blocks[-1][:LAST_BLOCK_SIZE]
+    return blocks
+
+
+def checksum_ok(data):
+    return len(data) > 4 and sum(data[:-4]) & 0xffffffff == int.from_bytes(data[-4:], "little")
+
+
+def reference_saves():
+    return sorted(f for f in os.listdir(SAVES) if f.endswith(".b"))
+
+
+def read_expected(path):
+    expected = {}
+    if os.path.exists(path):
+        for line in open(path):
+            line = line.strip()
+            if line and not line.startswith("#"):
+                save, block, digest = line.split()
+                expected[(save, int(block))] = digest
+    return expected
+
+
+def write_expected(path, results, header):
+    with open(path, "w") as f:
+        f.write(header)
+        for (save, block), digest in sorted(results.items()):
+            f.write("%s %d %s\n" % (save, block, digest))
+    print("wrote %s (%d blocks)" % (os.path.relpath(path, ROOT), len(results)))
+
+
+def compare(results, expected_path, write, header):
+    if write:
+        write_expected(expected_path, results, header)
+        return 0
+    expected = read_expected(expected_path)
+    bad = 0
+    for key in sorted(set(results) | set(expected)):
+        save, block = key
+        got, want = results.get(key), expected.get(key)
+        if got == want:
+            continue
+        bad += 1
+        what = "not written" if got is None else "not expected" if want is None else "differs from main's"
+        print("::error::%s, block %d (%s): %s" % (save, block, BLOCKS[block], what))
+    print("%d blocks of %d saves: %s" % (len(results), len(reference_saves()),
+                                         "the same as main's" if not bad else "%d differ" % bad))
+    return 1 if bad else 0
+
+
+def scratch_env(run):
+    """a run's environment: nothing of the user's (CONTRIBUTING, "Test runs never touch a player's own files")"""
+    env = {k: os.environ[k] for k in ("PATH", "LANG", "TZ") if k in os.environ}
+    for d in ("home", "data", "config", "cache", "user"):
+        os.makedirs(os.path.join(run, d), exist_ok=True)
+    env.update(HOME=os.path.join(run, "home"), XDG_DATA_HOME=os.path.join(run, "data"),
+               XDG_CONFIG_HOME=os.path.join(run, "config"), XDG_CACHE_HOME=os.path.join(run, "cache"),
+               GTASA_USER_DIR=os.path.join(run, "user"), GTASA_PORT_SELECT="skip", ALSOFT_DRIVERS="null",
+               SDL_AUDIODRIVER="dummy")
+    return env
+
+
+def codec(args):
+    exe = os.path.abspath(args.exe)
+    results = {}
+    failed = 0
+    with tempfile.TemporaryDirectory(prefix="save-roundtrip-") as tmp:
+        for save in reference_saves():
+            out = os.path.join(tmp, save)
+            os.makedirs(out)
+            env = scratch_env(os.path.join(tmp, "run-" + save))
+            if sys.platform == "win32":
+                env = dict(os.environ, **env)
+            r = subprocess.run([exe, "--save-roundtrip", os.path.join(SAVES, save), out], env=env, cwd=tmp,
+                               timeout=120, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            report = os.path.join(out, "report.txt")
+            text = open(report).read() if os.path.exists(report) else ""
+            print("--- %s: exit status %d\n%s%s" % (save, r.returncode, r.stdout, text))
+            if r.returncode != 0 or not text.rstrip().endswith("done"):
+                print("::error::%s: the round trip failed (exit status %d)" % (save, r.returncode))
+                failed += 1
+            # each block written back as the save has it (the blocks a round trip can't hold so excepted), and as main's
+            # build wrote it (below)
+            own = split_blocks(open(os.path.join(SAVES, save), "rb").read())
+            for f in sorted(os.listdir(out)):
+                if f.startswith("block-") and f.endswith(".bin"):
+                    block = int(f[6:8])
+                    data = open(os.path.join(out, f), "rb").read()
+                    results[(save, block)] = hashlib.sha256(data).hexdigest()
+                    if block not in CODEC_NOT_IDENTICAL and data != own[block]:
+                        print("::error::%s, block %d (%s): written back otherwise than the save has it" %
+                              (save, block, BLOCKS[block]))
+                        failed += 1
+    header = ("# tools/save-roundtrip.py codec's expectations (#5854): each reference save's blocks, loaded and written\n"
+              "# again by `gta_sa --save-roundtrip` with no game files, as main's build writes them (save, block, sha256)\n")
+    if failed and not args.write:
+        compare(results, CODEC_EXPECTED, False, header)
+        return 1
+    if failed:
+        sys.exit("not written: a round trip failed")
+    return compare(results, CODEC_EXPECTED, args.write, header)
+
+
+def run_game(exe, game, run, env, ready_word, timeout):
+    """the hooked build on the game's files in bwrap (no input devices, no network), until its ready file says
+    ready_word or it exits; its log in <run>/game.log"""
+    ready = os.path.join(run, "ready")
+    env = dict(env, GTASA_SCENE_READY=ready, GTASA_PORT_PLAY="1", GTASA_SCENE_REPEATABLE="1",
+               GTASA_SKIP_CUTSCENES="1", GTASA_HEADLESS_FRAMES="200000")
+    bw = ["bwrap", "--unshare-net", "--die-with-parent", "--dev-bind", "/", "/", "--dev", "/dev", "--tmpfs", "/run/udev",
+          "--ro-bind", game, game, "--"]
+    log = open(os.path.join(run, "game.log"), "w")
+    p = subprocess.Popen(bw + [exe, "--data", game], env=env, cwd=run, stdout=log, stderr=subprocess.STDOUT,
+                         start_new_session=True)
+    end = time.time() + timeout
+    found = False
+    try:
+        while time.time() < end and p.poll() is None:
+            if os.path.exists(ready) and any(l.startswith(ready_word) for l in open(ready).read().splitlines()):
+                found = True
+                break
+            time.sleep(0.5)
+    finally:
+        if p.poll() is None:
+            os.killpg(p.pid, 9)
+            p.wait()
+    if not found and os.path.exists(ready):
+        found = any(l.startswith(ready_word) for l in open(ready).read().splitlines())
+    return found, p.returncode
+
+
+def full(args):
+    exe, game = os.path.abspath(args.exe), os.path.abspath(args.game)
+    results = {}
+    failed = 0
+    work = tempfile.mkdtemp(prefix="save-full-")
+    try:
+        for save in reference_saves():
+            run = os.path.join(work, save)
+            env = scratch_env(run)
+            shutil.copyfile(os.path.join(SAVES, save), os.path.join(run, "user", "GTASAsf1.b"))
+            out = os.path.join(run, "user", "GTASAsf8.b")  # the hook saves in slot 8
+            env.update(GTASA_LOAD_SLOT="0", GTASA_SAVE_AFTER_LOAD="1")
+            found, status = run_game(exe, game, run, env, "saved after load", args.timeout)
+            if not found or not os.path.exists(out):
+                print("::error::%s: not loaded and saved again (exit status %s; %s)" % (save, status, run))
+                failed += 1
+                continue
+            data = open(out, "rb").read()
+            if len(data) != SAVE_SIZE or not checksum_ok(data):
+                print("::error::%s: what was saved after the load isn't a whole save" % save)
+                failed += 1
+                continue
+            blocks = [bytearray(b) for b in split_blocks(data)]
+            for block, at, length in MASKED:
+                blocks[block][at:at + length] = b"\0" * length
+            for i, b in enumerate(blocks):
+                results[(save, i)] = hashlib.sha256(bytes(b)).hexdigest()
+            print("%s: loaded and saved again" % save)
+        header = ("# tools/save-roundtrip.py full's expectations (#5854): each reference save loaded by the game on its files\n"
+                  "# and saved again at once, as main's build writes it (save, block, sha256; MASKED's bytes zeroed)\n")
+        if failed:
+            print("%d saves failed" % failed)
+            return 1
+        return compare(results, FULL_EXPECTED, args.write, header)
+    finally:
+        if not args.keep:
+            shutil.rmtree(work, ignore_errors=True)
+        else:
+            print("runs kept in " + work)
+
+
+# the reference saves (docs/saves.md): a new game with the scene hook's scene ($GTASA_SCENE: camera, look-at, clock,
+# weather, the player, a car), saved by the save menu's code ($GTASA_SAVE_SLOT) with $GTASA_SAVE_STATE's additions
+GROVE = "2445 -1680 22 2490 -1660 14 12 0 1 2475 -1668 13.5 270 411 2482 -1662 13.5 90 1 1"
+SKYLINE = "2330 -1560 60 1550 -1300 50 21 30 8 2475 -1668 13.5 270 0 0 0 0 0 0 0"
+REFERENCE_SAVES = {
+    "grove.b": (GROVE, ""),
+    "grove-garage-gangs-tags-stats.b": (GROVE, "garage,gangs,tags,stats"),
+    "skyline-night-stats.b": (SKYLINE, "stats"),
+}
+
+
+def generate(args):
+    exe, game = os.path.abspath(args.exe), os.path.abspath(args.game)
+    work = tempfile.mkdtemp(prefix="save-generate-")
+    failed = 0
+    try:
+        for save, (scene, state) in sorted(REFERENCE_SAVES.items()):
+            run = os.path.join(work, save)
+            env = scratch_env(run)
+            env.update(GTASA_SCENE=scene, GTASA_SAVE_SLOT="0", GTASA_SCENE_SETTLE_MS="2000", GTASA_SCENE_FRAMES="60")
+            if state:
+                env["GTASA_SAVE_STATE"] = state
+            found, status = run_game(exe, game, run, env, "saved 0", args.timeout)
+            made = os.path.join(run, "user", "GTASAsf1.b")
+            if not found or not os.path.exists(made) or not checksum_ok(open(made, "rb").read()):
+                print("::error::%s: not saved (exit status %s)" % (save, status))
+                failed += 1
+                continue
+            shutil.copyfile(made, os.path.join(args.out or SAVES, save))
+            print("%s: made" % save)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return 1 if failed else 0
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("mode", choices=["codec", "full", "generate"])
+    a.add_argument("exe")
+    a.add_argument("--game", help="the game's folder (full, generate)")
+    a.add_argument("--write", action="store_true", help="write the expectations instead of comparing (main's build)")
+    a.add_argument("--timeout", type=float, default=600, help="seconds a game run may take (full, generate)")
+    a.add_argument("--keep", action="store_true", help="keep the runs' folders (full)")
+    a.add_argument("--out", help="where generate puts the saves (default tests/saves)")
+    args = a.parse_args()
+    if args.mode in ("full", "generate") and not args.game:
+        a.error("--game is needed")
+    sys.exit({"codec": codec, "full": full, "generate": generate}[args.mode](args))
+
+
+if __name__ == "__main__":
+    main()

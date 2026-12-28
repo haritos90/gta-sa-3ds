@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "dialog_font.h"
+#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 namespace {
 
@@ -300,7 +301,7 @@ void WriteShot(State &s, const char *path)
 {
     FILE *file = fopen(path, "wb");
     if (!file) {
-        fprintf(stderr, "selection: can't write %s\n", path);
+        PortLogWarn("selection: can't write %s\n", path);
         return;
     }
     fprintf(file, "P6\n%d %d\n255\n", WIDTH, HEIGHT);
@@ -310,7 +311,7 @@ void WriteShot(State &s, const char *path)
         fwrite(rgb, 1, 3, file);
     }
     fclose(file);
-    fprintf(stderr, "selection: the window written to %s\n", path);
+    PortLogInfo("selection: the window written to %s\n", path);
 }
 
 // the next enabled item from `from` in `step`'s direction, or `from` if there is none
@@ -392,7 +393,7 @@ bool PortWindowSelectionDialog(PortSelectionDialog *dialog)
     const char *openList = getenv("GTASA_PORT_SELECT_OPEN");
     WrapNote(dialog->note);
     if (dialog->note[0])
-        fprintf(stderr, "selection: %s\n", dialog->note);
+        PortLogInfo("selection: %s\n", dialog->note);
 
     SDL_Window *window = SDL_CreateWindow("Device Selection", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, WIDTH,
                                           HEIGHT, SDL_WINDOW_HIDDEN);
@@ -402,7 +403,7 @@ bool PortWindowSelectionDialog(PortSelectionDialog *dialog)
                                     : NULL;
     if (!texture) {
         // no window to draw (no display): the saved choices, as if OK
-        fprintf(stderr, "selection: no window (%s): the saved choices\n", SDL_GetError());
+        PortLogInfo("selection: no window (%s): the saved choices\n", SDL_GetError());
         if (texture)
             SDL_DestroyTexture(texture);
         if (renderer)

@@ -221,7 +221,7 @@ int main()
         WriteUserFile(files[i]);
 
     // The two index files are looked at, no track is
-    CHECK(userTracksStuff.SyncAutoScanIfChanged());
+    CHECK(AEUserRadioTrackManager.SyncAutoScanIfChanged());
     printf("first start: %d requests, %s\n", statCalls, lastEvent);
     CHECK(statCalls <= 2);
     CHECK(strcmp(lastEvent, "auto-scan updated (4 tracks)") == 0);
@@ -233,7 +233,7 @@ int main()
     CHECK(ReadUserFile("sa-utrax.dat").size() == 4 * 12);
 
     statCalls = 0;
-    CHECK(!userTracksStuff.SyncAutoScanIfChanged());
+    CHECK(!AEUserRadioTrackManager.SyncAutoScanIfChanged());
     printf("next start: %d requests, %s\n", statCalls, lastEvent);
     CHECK(statCalls <= 2);
     CHECK(strcmp(lastEvent, "auto-scan up to date (4 tracks)") == 0);

@@ -5,6 +5,9 @@
 
 #include "../skeleton/skeleton.h"
 #include "../Renderer/Draw.h"
+#include "../FrontEnd/Frontend.h"  // WINDOW_MODE_WINDOWED
+
+int8 GetWindowMode();  // Frontend_PC.cpp's Display Mode row (#5808)
 
 void CameraSize(RwCamera *camera, RwRect *rect, RwReal viewWindow, RwReal aspectRatio)
 {
@@ -22,7 +25,11 @@ void CameraSize(RwCamera *camera, RwRect *rect, RwReal viewWindow, RwReal aspect
 
         if (!rect)
         {
-            if (videoMode.flags & rwVIDEOMODEEXCLUSIVE)
+            // (fix, #5808) not in the Display Mode's Windowed, whose camera is the window's client area, as PC's
+            // windowed mode's: PC's per-frame calls (Main.cpp) put the mode's size back over the window's, so the
+            // camera and the post effects' front buffer stopped matching the back buffer, and the colour filter
+            // blended a shifted copy of the frame
+            if ((videoMode.flags & rwVIDEOMODEEXCLUSIVE) && GetWindowMode() != WINDOW_MODE_WINDOWED)
             {
                 r.w = videoMode.width;
                 r.h = videoMode.height;

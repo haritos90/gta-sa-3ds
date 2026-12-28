@@ -218,35 +218,36 @@ public:
     int m_iDoCollisionChecksOnFrameNum;  // 0x14
     int m_iDoCollisionCheckEveryNumOfFrames;  // 0x18
     int m_iFrameNumWereAt;  // 0x1c
-    uint8 _pad20[0x28 - 0x20];  // 0x20: not declared yet (two more than Android's)
+    // m_iFrameNumWereAt to m_fTimeElapsedFloat hold ten more than Android's DWARF, PC-only. Nothing on PC reads any of
+    // them: Init sets the one at 0x2c to 2 degrees and zeroes the others it touches, and 0x20-0x27 and 0x3c nothing touches
+    // PC has 8 bytes here (0x20-0x27) that nothing reads or writes, and Android has nothing there; the pad that kept
+    // them is gone (#5752), so the offsets below are PC's, 8 more than this layout's (12 more after 0x3c)
     Int32 DirectionWasLooking;  // 0x28
-    // PC's floats up to m_fTimeElapsedFloat aren't Android's: eight more, and only those placed by Init are named.
-    // The others are numbered by offset until a function shows which they are.
-    float field_2c;  // 0x2c: Init sets it to 2 degrees
-    float field_30;  // 0x30
-    float field_34;  // 0x34
+    float m_fUnusedAngle;  // 0x2c: real name unknown: named from its use in Init, which sets it to 2 degrees (was field_2c)
+    float m_fUnusedZeroed1;  // 0x30: real name unknown: named from its use in Init, which only zeroes it (was field_30)
+    float m_fUnusedZeroed2;  // 0x34: real name unknown: as m_fUnusedZeroed1 (was field_34)
     float m_fSyphonModeTargetZOffSet;  // 0x38
-    uint8 _pad3c[0x40 - 0x3c];  // 0x3c: not declared yet
+    // PC has 4 more such bytes here (0x3c-0x3f; the pad that kept them is gone, #5752)
     float m_fAlphaSpeedOverOneFrame;  // 0x40: KeepTrackOfTheSpeed
     float m_fBetaSpeedOverOneFrame;  // 0x44
-    float field_48;  // 0x48
-    float field_4c;  // 0x4c
-    float field_50;  // 0x50
+    float m_fUnusedZeroed3;  // 0x48: real name unknown: as m_fUnusedZeroed1 (was field_48)
+    float m_fUnusedZeroed4;  // 0x4c: real name unknown: as m_fUnusedZeroed1 (was field_4c)
+    float m_fUnusedZeroed5;  // 0x50: real name unknown: as m_fUnusedZeroed1 (was field_50)
     float m_fCamBufferedHeight;  // 0x54: CCamera::Init
     float m_fCamBufferedHeightSpeed;  // 0x58
     float m_fCloseInPedHeightOffset;  // 0x5c
     float m_fCloseInPedHeightOffsetSpeed;  // 0x60
     float m_fCloseInCarHeightOffset;  // 0x64
     float m_fCloseInCarHeightOffsetSpeed;  // 0x68
-    float field_6c;  // 0x6c
+    float m_fDimensionOfHighestNearCar;  // 0x6c: the DWARF's, between the two above and the two below (was field_6c)
     float m_fDistanceBeforeChanges;  // 0x70: Process_Cam_TwoPlayer_InCarAndShooting
     float m_fFovSpeedOverOneFrame;  // 0x74: KeepTrackOfTheSpeed
-    uint8 _pad78[0x7c - 0x78];  // 0x78: not declared yet
-    float field_7c;  // 0x7c
+    float m_fMinDistAwayFromCamWhenInterPolating;  // 0x78: the DWARF's, after m_fFovSpeedOverOneFrame (was _pad78)
+    float m_fPedBetweenCameraHeightOffset;  // 0x7c: the DWARF's, ahead of m_fPlayerInFrontSyphonAngleOffSet (was field_7c)
     float m_fPlayerInFrontSyphonAngleOffSet;  // 0x80
     float m_fRadiusForDead;  // 0x84
     float m_fRealGroundDist;  // 0x88
-    float field_8c;  // 0x8c
+    float m_fUnusedZeroed6;  // 0x8c: real name unknown: as m_fUnusedZeroed1 (was field_8c)
     float m_fTimeElapsedFloat;  // 0x90
     // from here on, Android's members at Android's places
     float m_fTilt;  // 0x94
@@ -365,7 +366,6 @@ public:
     bool CheckCollisionAboveVehicle(class CVehicle *, CVector *);
     void ResetFirstPersonUpCastFixer();
     void ClipAlpha();
-    void ProcessBetaForCar(const CVector &, float, float);
     void Process_Rocket(const CVector &ThisCamsTarget, float TargetOrientation, float SpeedVar, float SpeedVarDesired,
                         bool bHeatSeeking);
     void Process_AttachedCam();
@@ -408,29 +408,8 @@ public:
     CEntity *Get_TwoPlayer_AimVector(CVector &vecFront);
     bool Process_DW_DogFightCam(bool bCheckValid);
     bool Process_DW_FishCam(bool bCheckValid);
-    // Was FAKEMATCH #2909; accepted as class ST under the naming rule and ruling 1, maintainer 2026-11-20 on #3296.
-    // PC's empty stubs at 50e290-50e3d0, between CCam's members, as CCam members with their
-    // placeholder names and int32 parameters for their pops: nothing in the exe refers to them, so their names and
-    // parameters are unknown, and some may be the DWARF members above that nothing defines (Process_Circle,
-    // Process_Debug, ...), which would make these declarations a pad of their cost (n + 1 each, 59 in all). 50e3c0, the
-    // only `ret 0Ch` stub, is taken for ProcessBetaForCar, the only three-argument one; 50e330 (`ret 8`, three
-    // candidates) stays a free function. The count is what holds the count-fragile functions (the full list is crU's,
-    // #3697: docs/symptoms/2026-11-21-1049-*) with nullsub_367 and IsThrowWeapon declared
-    // (docs/symptoms/2026-11-17-0300-*)
-    void nullsub_292(int32, int32, int32, int32);
-    void nullsub_293(int32, int32, int32, int32);
-    void nullsub_294();
-    void nullsub_295(int32, int32, int32, int32);
-    void nullsub_296(int32);
-    void nullsub_297(int32, int32, int32, int32);
-    void nullsub_298(int32, int32, int32, int32);
-    void nullsub_299(int32, int32, int32, int32);
-    void nullsub_300(int32, int32, int32, int32);
-    void nullsub_301(int32, int32, int32, int32);
-    void nullsub_303(int32, int32, int32, int32);
-    void nullsub_304(int32, int32, int32, int32);
-    void nullsub_305(int32, int32, int32, int32);
-    void nullsub_307();
+    // PC's empty stubs at 50e290-50e3d0 between CCam's members (EmptyCamFunction1-14 and ProcessBetaForCar, was FAKEMATCH
+    // #2909) are gone, as nothing called them (#5752)
     bool IsTargetInWater(const CVector &CamPos);
     CVector DoAverageOnVector(const CVector &ThingToAverage);
     bool ProcessArrestCamOne();
@@ -483,19 +462,11 @@ public:
     bool m_bCameraJustRestored;  // 0x1c
     bool m_bcutsceneFinished;  // 0x1d
     bool m_bCullZoneChecksOn;  // 0x1e: Init
-    // members only the CamControl draft uses: two more declarations here would move every file's numbers.
-    // PC-only, no Android counterparts: CamControl's first-person-on-foot flags (0x1f keeps the ped in MODE_1STPERSON
-    // until he moves or the input times out; 0x20 is set when he leaves it by targeting). TaskPlayer.cpp reads 0x20 as
-    // _pad1f[1], so the pad stays as the other side of a union
-    union
-    {
-        uint8 _pad1f[0x21 - 0x1f];
-        struct
-        {
-            bool field_1f;  // 0x1f
-            bool field_20;  // 0x20
-        };
-    };
+    // PC-only first-person-on-foot flags (Android has neither): CamControl keeps the ped in MODE_1STPERSON while the
+    // first holds and sets the second when he leaves it by targeting, which ProcessPlayerWeapon reads. Real names
+    // unknown: named from those uses (was _pad1f[0], _pad1f[1])
+    bool m_bInFirstPersonOnFoot;  // 0x1f
+    bool m_bLeftFirstPersonByTargeting;  // 0x20
     bool m_bIdleOn;  // 0x21
     bool m_bInATunnelAndABigVehicle;  // 0x22
     bool m_bInitialNodeFound;  // 0x23: Init
@@ -816,7 +787,6 @@ public:
     void SetCameraDirectlyInFrontForFollowPed_CamOnAString();
     void SetZoomValueFollowPedScript(Int16 ZoomVal);
     int GetFadingDirection();
-    void ProcessObbeCinemaCameraPed();
     void StartTransition(Int16 Mode);
     void StartTransitionWhenNotFinishedInter(Int16 Mode);
     void StartCooperativeCamMode();
@@ -957,7 +927,6 @@ public:
     void Enable1rstPersonCamCntrlsScript();
     void Enable1rstPersonWeaponsCamera();
     bool GetArrPosForVehicleType(int eTypeOfVehicle, int &ArrPosResult);
-    void InitialiseCameraForDebugMode();
     // InitCameraVehicleTweaks' and ApplyVehicleCameraTweaks' settings: one per model, 0x10 bytes. The class and its
     // data are here, ahead of InitCameraVehicleTweaks, where libGTASA's DWARF declares them (Camera.h:1034-1052, after
     // GetGaitSway :758 and GetBlurType :764), so Camera.obj's copy of the destructor comes after theirs (509800)

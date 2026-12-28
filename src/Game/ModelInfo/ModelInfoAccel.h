@@ -29,5 +29,4 @@ public:
     void Begin(char *pFileName);
     void End(char *pFileName);
     uint16 GetNextModelInfoId();
-    void GetEntry(CBaseModelInfo **ppModelInfo, int32 *pIndex, char *pName);
 };

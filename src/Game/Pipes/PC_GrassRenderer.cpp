@@ -18,6 +18,13 @@ static RwTexture *_pPlantTexture;
 float CGrassRenderer::m_closeDist;
 float CGrassRenderer::m_windBending;
 float CGrassRenderer::m_farDist = GRASS_DEFAULT_FAR_ALPHA_DIST;
+// new (#5777): the distance past the far one the plants fade out over, PC's GRASS_FAR_FADE_DIST times
+// CPlantMgr::GetRangeScale
+static float m_farFadeDist = GRASS_FAR_FADE_DIST;
+// new (#5777): past this (halved below the high effects quality, as the far distance), a triangle's plants thin out
+// with its distance; 0 never (PC's). DrawTriPlants has the comment
+static float m_thinDist = 0.0f;
+float gfGrassThinPower = GRASS_THIN_POWER;
 // libGTASA's DWARF has it as this file's static (PC_GrassRenderer.cpp:87, no location: mobile never reads it); the
 // exe's .data has it right after m_farDist (8d1330) with 0xFFFF, so it's defined here
 static uint16 m_currScanCode = 0xFFFF;
@@ -76,6 +83,16 @@ void CGrassRenderer::SetCloseFarAlphaDist(float closeDist, float farDist)
 {
     m_closeDist = closeDist;
     m_farDist = farDist;
+}
+
+void CGrassRenderer::SetFarFadeDist(float fadeDist)
+{
+    m_farFadeDist = fadeDist;
+}
+
+void CGrassRenderer::SetThinDist(float thinDist)
+{
+    m_thinDist = thinDist;
 }
 
 void CGrassRenderer::SetGlobalWindBending(float bending)
@@ -155,7 +172,10 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
         PortGrassReach(&farDist, &fadeLength);
         const float farFadeLimit = farDist + fadeLength;
 #else
-        const float farFadeLimit = farDist + GRASS_FAR_FADE_DIST;
+        // #5777: over a longer fade above PC's 1.8 Draw Distance (CPlantMgr::GetRangeScale), PC's GRASS_FAR_FADE_DIST
+        // at 1.8 and below
+        const float farFadeDist = m_farFadeDist;
+        const float farFadeLimit = farDist + farFadeDist;
 #endif
 
         if (dist > farFadeLimit)
@@ -181,7 +201,7 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
 #ifdef PLATFORM_3DS
             int32 alpha = CMaths::Floor((farFadeLimit - dist) / fadeLength * srcAlpha);
 #else
-            int32 alpha = CMaths::Floor((farFadeLimit - dist) / GRASS_FAR_FADE_DIST * srcAlpha);
+            int32 alpha = CMaths::Floor((farFadeLimit - dist) / farFadeDist * srcAlpha);
 #endif
             // #4452: the alpha and intensity clamp to a byte's 255
             alpha = CMaths::Min(alpha, 255.0f);
@@ -199,8 +219,9 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
 
         SetMaterialColourAndTexture(pAtomic, PCcolour, pCurrTriPlant->texture_ptr);
 
+#ifdef PLATFORM_3DS
         const int32 count = pCurrTriPlant->num_plants;
-#if defined(PLATFORM_3DS) && defined(GTASA_3DS_TEST_HARNESS)
+#ifdef GTASA_3DS_TEST_HARNESS
         // Draw cached grass triangle vertices when available, or build and retain them once:
         // - Building replays the exact RNG sequence; nearby plants are clipped at draw time.
         PortGrassTri tri;
@@ -235,6 +256,16 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
             TriIdx++;
             continue;
         }
+#endif
+#else
+        int32 count = pCurrTriPlant->num_plants;
+        // #5777: with the grass drawn further than PC's (CPlantMgr::GetRangeScale), a triangle past PC's far distance
+        // has its plants thinned out by its distance over that, to the power GRASS_THIN_POWER: each plant is one draw,
+        // and out there a plant is a few pixels, so the full count cost a lot for little. The plants kept are the
+        // first of the triangle's seeded sequence, so the same ones stay as the count goes down
+        const float thinDist = g_fx.GetFxQuality() >= FX_QUALITY_HIGH ? m_thinDist : m_thinDist * 0.5f;
+        if (thinDist > 0.0f && dist > thinDist)
+            count = (int32)(count * CMaths::Pow(thinDist / dist, gfGrassThinPower) + 0.5f);
 #endif
         for (int32 i = 0; i < count; i++)
         {

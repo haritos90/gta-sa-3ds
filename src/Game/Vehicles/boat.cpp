@@ -627,7 +627,7 @@ bool CBoat::IsComponentPresent(int32 component) const
 
 void CBoat::Render()
 {
-    DontUseSmallerRemovalRange = CTimer::GetTimeInMilliseconds() + 3000;  // seen in the last 3 s
+    CCarCtrl::KeepSeenEntity(DontUseSmallerRemovalRange, VEHICLE_SEEN_KEEP_TIME);  // PC: now + 3000 ("seen in the last 3 s")
 
     if (!CCheat::IsCheatActive(CCheat::ONLYRENDERWHEELS_CHEAT))
         CVehicle::Render();

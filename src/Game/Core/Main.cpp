@@ -1,6 +1,9 @@
 #include <stdio.h>
 #include <string.h>
 #include <rwcore.h>
+#ifndef PLATFORM_3DS
+#include "GtasamfUi.h"
+#endif
 #include <rpworld.h>
 #include "Camera.h"
 #include "Game.h"
@@ -137,9 +140,6 @@ class CWorldPeds { public: };
 
 // Android's order (Main.cpp:112-125); under the precompiled header cl writes them last defined first, which is where
 // the original has them (b72c28-b72c88)
-// real name unknown: nothing reads it, and Android has nothing there; named from its place ahead of SkipAllMPEGs (was
-// unk_b72c78)
-uint8 MainUnusedBss[16];
 RwBool SkipAllMPEGs;
 extern "C" bool8 g_bUsingAnimViewer;
 bool8 g_bUsingAnimViewer;
@@ -148,36 +148,17 @@ CRGBA gColourTop;
 CRGBA gColourBottom;
 uint16 version_number;
 char version_name[64];
-// real name unknown: two bytes of 1 nothing reads, with no Android or libGTASA counterpart; named from their place,
-// first in Main.cpp's .data, ahead of NewTileRendererCB's statics (was 8cd4d0). They follow LoadMonitor.cpp's copy of
-// the movie tool's table, so they're Main.cpp's or LoadMonitor.cpp's; nothing says which
-uint8 MainUnusedData[2] = {1, 1};
 #include "../SaveLoad/GenericGameStorage.h"
+#include "UserSettings.h"
+#include <stdlib.h>
 
 bool DoRWStuffStartOfFrame_Horizon(Int16 TopRed, Int16 TopGreen, Int16 TopBlue, Int16 BottomRed, Int16 BottomGreen,
                                    Int16 BottomBlue, Int16 alpha);
-
-// PC-only stubs with no name or use in any source (was FAKEMATCH #2912; closed as unimprovable, maintainer 2026-11-19)
-// EmptyMainFunction2 and EmptyMainFunction3 are written as free functions with
-// invented names:
-// nothing in the exe refers to any of them, so their class, names and parameters are unknown, and only their addresses
-// put them here. The first, 53d480, is Draw.h's CDraw::InitialiseFog (called from somewhere in Main.cpp)
-void EmptyMainFunction2() // real name unknown: an empty function nothing calls (was sub_53D5D0)
-{
-}
-
-void EmptyMainFunction3() // real name unknown: an empty function nothing calls (was sub_53D5E0)
-{
-}
 
 void IdleThread(void *pData)
 {
     while (true)
         ;
-}
-
-void CreateIdleThread()
-{
 }
 
 RwBool RwGrabScreen(RwCamera *camera, RwChar *filename)
@@ -290,10 +271,6 @@ bool DoRWStuffStartOfFrame_Horizon(Int16 TopRed, Int16 TopGreen, Int16 TopBlue, 
     PORT_RENDER(PORT_RENDER_SKY, CClouds::RenderSkyPolys());
 
     return true;
-}
-
-void PrintMetrics()
-{
 }
 
 void DoRWStuffEndOfFrame()
@@ -497,6 +474,7 @@ gColourBottom.alpha = 255;
                                                                CTimeCycle::GetFogBlue(), 255));
 
     PORT_FX_CLASS(PORT_FX_WORLD, CRenderer::RenderEverythingBarRoads());
+    PORT_FX_CLASS(PORT_FX_WORLD, CRenderer::RenderAlphaEdges());
 
 #ifdef PLATFORM_3DS
     PORT_FX_CLASS(PORT_FX_BEAM, CVehicle::FlushDeferredHeadLightBeams());
@@ -589,14 +567,6 @@ void LoadingScreen(const char *pMsg, const char *pMsg2, const char *pSplashName)
     CLoadingScreen::NewChunkLoaded();
 }
 
-void PrintRwUsageInfo()
-{
-}
-
-void MemoryCardVersionCheck()
-{
-}
-
 void TheGame()
 {
     printf("Into TheGame!!!\n");
@@ -607,6 +577,86 @@ void TheGame()
 
     LoadingScreen("Starting Game", NULL, NULL);
 }
+
+#ifndef PLATFORM_3DS
+// Render Scale (#5816): the renderers' (the ports' bawines2.cpp, the D3D9 driver's d3d9device.c), around Idle's 3D scene
+extern "C" void PortRenderScaleBeginScene(void);
+extern "C" void PortRenderScaleEndScene(void);
+#include "Screenshot.h"  // F12's screenshots (#5829): not PC's
+#endif
+
+// New (#5781): with sa.ini's [Display] DrawBeyondFarClip (on by default) the scene's camera reaches just past the
+// farthest thing drawn, when that's beyond the time cycle's far clip, and the fog stays linear from the fog start to
+// the far clip, whole there (the drivers' _rwFogEndOverride). What the far clip used to cut through is drawn whole, in
+// the fog's colour beyond it: the big buildings and LODs drawn out to the far clip and a little past it (CRenderer's
+// SetupMapEntityVisibility: the far clip plus the model's radius, measured to its centre; with DrawDistanceToFog many
+// more reach it), whose far part was sliced off by the far plane, showing the sky through a straight-edged gap that
+// moved as the camera turned (#5781: downtown SF from the Doherty garage at night). PC had the cut too: its far plane
+// is the fog's end. Nothing more is scanned or drawn: the render lists are built from the far clip as before, and the
+// far plane goes as far as the farthest of them reaches (CRenderer::ms_fFarthestDrawn, their distance plus their bound
+// radius; #5814: of those that rise above the camera's eye level, seen against the sky) and FAR_CLIP_BEYOND_FOG_MARGIN
+// more, at most FAR_CLIP_BEYOND_FOG_MOST past the far clip. The effects drawn after the scene (coronas, particles, the
+// water's fog, the glass, the first-person vehicle) keep that far plane, as they depth-test against the scene's depth:
+// drawn with PC's, a lamp's corona came out tens of metres deeper than the scene had it and hid behind the hill or
+// building behind its lamp. CSprite's own depth (its Im2D sprites' screen z) takes the same far plane
+// (CSprite::ms_fDepthFarClipZ). Their fog ends at the far clip too, and the volumetric clouds reach only as far as it
+// (CClouds::VolumetricCloudsGetMaxDistance); the motion blur and the 2D after them have PC's
+#define FAR_CLIP_BEYOND_FOG_MARGIN 10.0f
+// the map's largest bound radius is 331 m (model 4315, the seabed tile sbseabed_CN03, over the building pool), and an
+// entity is drawn while its centre is within the far clip plus its radius, so the farthest drawn reaches at most twice
+// that past it
+#define FAR_CLIP_BEYOND_FOG_MOST 700.0f
+extern "C" {
+// the drivers' fog end when not 0 (D3D9's d3d9rendst.c and RWMBR's barstate.cpp read it); defined here, as the Windows
+// exe links both drivers
+RwReal _rwFogEndOverride = 0.0f;
+}
+#ifndef PLATFORM_3DS
+static int32 ChosenDrawBeyondFarClip = -1;
+
+static bool GetDrawBeyondFarClip()
+{
+    if (ChosenDrawBeyondFarClip < 0)
+    {
+        char value[16];
+        ChosenDrawBeyondFarClip = UserSettingsGetNamed("DrawBeyondFarClip", value, sizeof(value)) ? atoi(value) : 1;
+    }
+    return ChosenDrawBeyondFarClip != 0;
+}
+
+static void BeginFarClipBeyondFog()
+{
+    if (!GetDrawBeyondFarClip())
+        return;
+    float farClip = RwCameraGetFarClipPlane(Scene.camera);
+    float beyond = CRenderer::ms_fFarthestDrawn - farClip;
+    if (beyond <= 0.0f)
+        return;
+    beyond = CMaths::Min(beyond + FAR_CLIP_BEYOND_FOG_MARGIN, FAR_CLIP_BEYOND_FOG_MOST);
+    _rwFogEndOverride = farClip;
+    RwCameraSetFarClipPlane(Scene.camera, farClip + beyond);
+    CSprite::ms_fDepthFarClipZ = farClip + beyond;  // the coronas' and the other sprites' depth
+    // the drivers build the projection when the camera's update begins: again, so the whole scene is drawn with this
+    // far plane (CRenderer::RenderEverythingBarRoads begins it again for the LODs' z shift, and a scene drawn half with
+    // one far plane and half with another doesn't depth-test right: a wall drawn with one and the night windows laid
+    // over it with the other)
+    RwCameraEndUpdate(Scene.camera);
+    RwCameraBeginUpdate(Scene.camera);
+    RwRenderStateSet(rwRENDERSTATEFOGTYPE, (void *)rwFOGTYPELINEAR);  // the drivers take the fog's planes here
+}
+
+static void EndFarClipBeyondFog()
+{
+    if (_rwFogEndOverride <= 0.0f)
+        return;
+    RwCameraSetFarClipPlane(Scene.camera, _rwFogEndOverride);
+    _rwFogEndOverride = 0.0f;
+    CSprite::ms_fDepthFarClipZ = 0.0f;
+    RwCameraEndUpdate(Scene.camera);
+    RwCameraBeginUpdate(Scene.camera);
+    RwRenderStateSet(rwRENDERSTATEFOGTYPE, (void *)rwFOGTYPELINEAR);
+}
+#endif
 
 void RenderScene()
 {
@@ -732,10 +782,6 @@ void RenderScene()
     }
 
     PORT_RENDER(PORT_RENDER_SHADOWS, RenderStencilShadows());
-}
-
-void RenderDebugShit()
-{
 }
 
 void RenderEffects()
@@ -921,7 +967,7 @@ void Render2dStuff()
 
 void drawMenu()
 {
-    if (FrontEndMenuManager.m_field5c)
+    if (FrontEndMenuManager.m_bMenuActive)
     {
         // Widescreen (#5554): the front end is laid out on PC's stretched 640 x 448 screen, and is drawn
         // as a 4:3 screen in the middle, black at the sides (CSprite2d::ScreenX; the mouse is taken back through it in
@@ -944,6 +990,14 @@ void drawMenu()
                                       RsGlobal.screenHeight + 5),
                                 CRGBA(0, 0, 0, 255));
         }
+#ifndef PLATFORM_3DS
+        // not PC's: gtasamf's notice and window (GtasamfUi.h) once the menu is drawn: on retail PC an after-hook on
+        // CMenuManager::DrawFrontEnd (drawMenu is inlined there). They stay in the menu's 4:3 box, which its cursor can't
+        // leave (CMenuManager::UserInput); PC's menu fills the screen, as the whole screen here without the box
+        const int32 menuSide = scale > 1.0f ? (int32)(RsGlobal.screenWidth * (1.0f - 1.0f / scale) * 0.5f) : 0;
+        gtasamf_embed_menu_area(menuSide, 0, RsGlobal.screenWidth - 2 * menuSide, RsGlobal.screenHeight);
+        gtasamf_embed_after_draw_menu(1, gGameState);
+#endif
     }
 }
 
@@ -1063,8 +1117,8 @@ void FrontendIdle()
     CFont::InitPerFrame();
     CPad::UpdatePads();
 
-    if (FrontEndMenuManager.m_field33)
-        FrontEndMenuManager.m_field5c = true;
+    if (FrontEndMenuManager.m_bWantsToOpenMenu)
+        FrontEndMenuManager.m_bMenuActive = true;
 
     FrontEndMenuManager.Process();
 
@@ -1072,6 +1126,13 @@ void FrontendIdle()
         return;
 
     AudioEngine.Service();
+
+#ifndef PLATFORM_3DS
+    // F12's screenshot (#5829): with Render Scale above 1, the menu drawn at the scene's size for it
+    ScreenshotBeginFrame();
+    if (ScreenshotHoldsScene())
+        PortRenderScaleBeginScene();
+#endif
 
     float ViewWindow = CMaths::Tan(CDraw::GetFOV() * (PI / 360.0f));
     CameraSize(Scene.camera, NULL, ViewWindow, CDraw::GetAspectRatio());
@@ -1137,7 +1198,13 @@ void Idle(void *param)
     if (param == NULL)
         return;
 
-    if (!FrontEndMenuManager.m_field5c && TheCamera.GetScreenFadeStatus() != DARK_SCREEN)
+#ifndef PLATFORM_3DS
+    // F12's screenshot (#5829): this frame's, if it was pressed since the last; the help box says when one's saved
+    ScreenshotBeginFrame();
+    ScreenshotShowSaved();
+#endif
+
+    if (!FrontEndMenuManager.m_bMenuActive && TheCamera.GetScreenFadeStatus() != DARK_SCREEN)
     {
         RwV2d pos;
         pos.x = RsGlobal.screenWidth * 0.5f;
@@ -1163,6 +1230,12 @@ void Idle(void *param)
 
         PORT_UPDATE_BEGIN(begin, PORT_UPDATE_OTHER_BEGIN);
         CMirrors::BeforeMainRender();
+
+#ifndef PLATFORM_3DS
+        // Render Scale (#5816, Frontend_PC.cpp's GetRenderScale): the 3D scene from its clear to the motion blur at the
+        // setting's scale times the screen's size, the HUD after it at the screen's (the renderers', not PC's)
+        PortRenderScaleBeginScene();
+#endif
 
         if (CWeather::LightningFlash)
         {
@@ -1202,6 +1275,10 @@ void Idle(void *param)
         PORT_RENDER(PORT_RENDER_GRASS, CPlantMgr::PortKickGrassJob());
 #endif
 
+#ifndef PLATFORM_3DS
+        // #5781: the scene is drawn as far as the farthest thing in it reaches, with the fog still whole at the far clip
+        BeginFarClipBeyondFog();
+#endif
         RenderScene();
 
 #ifdef PLATFORM_3DS
@@ -1217,6 +1294,9 @@ void Idle(void *param)
         RenderEffects();
 #ifdef PLATFORM_3DS
         PORT_FRAME_SPLIT_RESOLVE();
+#else
+        // #5781: after the effects, which depth-test against the scene, so they have the far plane its depth has
+        EndFarClipBeyondFog();
 #endif
 
         if ((TheCamera.GetBlurType() == 0 || TheCamera.GetBlurType() == 2) && TheCamera.m_ScreenReductionPercentage > 0.0f)
@@ -1226,12 +1306,22 @@ void Idle(void *param)
 
 #ifdef PLATFORM_3DS
         PORT_RENDER(PORT_RENDER_PART_TAIL, PortRenderPartTail(PORT_PART_BEFORE_2D));
+#else
+        // #5816: the scene filtered to the screen's size, the HUD drawn over it; with F12's screenshot (#5829) at
+        // Render Scale above 1, the HUD drawn into the scene at its size, and the scene ended at the swap
+        if (!ScreenshotHoldsScene())
+            PortRenderScaleEndScene();
 #endif
 
         PORT_RENDER(PORT_RENDER_HUD, Render2dStuff());
     }
     else
     {
+#ifndef PLATFORM_3DS
+        // F12's screenshot (#5829): with Render Scale above 1, the menu or the dark screen drawn at the scene's size
+        if (ScreenshotHoldsScene())
+            PortRenderScaleBeginScene();
+#endif
         CDraw::CalculateAspectRatio();
         CameraSize(Scene.camera, NULL, CMaths::Tan(CDraw::GetFOV() * (PI / 360.0f)), CDraw::GetAspectRatio());
         CVisibilityPlugins::SetRenderWareCamera(Scene.camera);

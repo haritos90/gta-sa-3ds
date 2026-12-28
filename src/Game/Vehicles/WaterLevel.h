@@ -345,7 +345,6 @@ public:
     static void RenderAndEmptyRenderBuffer();
     static void ChangeWaterConfiguration(Int32 NewWaterConfig);
     static void SyncWater();
-    static void RenderShipsOnHorizon();
     static void HandleBeachToysStuff();
     static CObject *CreateBeachToy(const CVector &pos, eBeachToy beachToy);
     // libGTASA's DWARF declares this (WaterLevel.h:358, Android's text); no libGTASA unit defines it: Camera.cpp's

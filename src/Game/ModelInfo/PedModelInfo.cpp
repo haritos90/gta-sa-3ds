@@ -93,14 +93,6 @@ RwFrame *FindPedFrameFromNameCB(RwFrame *pFrame, void *pData)
     return pFrame;
 }
 
-void CPedModelInfo::AddXtraAtomics(RpClump *pClump)
-{
-}
-
-void CPedModelInfo::SetFaceTexture(RwTexture *pTexture)
-{
-}
-
 RwObject *FindHeadRadiusCB(RwObject *object, void *data)
 {
     float *pFloat = (float *)data;

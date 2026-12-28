@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "crashreport.h"
+#include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 namespace {
 
@@ -459,6 +460,8 @@ void ReportGuarded()
 DWORD WINAPI ReporterMain(void *)
 {
     WaitForSingleObject(requestEvent, INFINITE);
+    // the log's lines logged before the crash, written before the game ends (#5733)
+    PortLogFlush();
     ReportGuarded();
     SetEvent(doneEvent);
     // the crashed thread ends the game

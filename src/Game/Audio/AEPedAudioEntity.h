@@ -66,6 +66,5 @@ private:
     void HandlePedJacked(tAudioEvent AudioEvent);
     void HandleSwimSplash(tAudioEvent AudioEvent);
     void HandleSwimWake(tAudioEvent AudioEvent);
-    void PlayWindRush(float fVolume, float fFrequency);
     void PlayShirtFlap(float fVolume, float fFrequency);
 };

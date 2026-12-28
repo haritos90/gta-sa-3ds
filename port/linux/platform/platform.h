@@ -105,6 +105,8 @@ bool PortTakeScreenshotRequest(char *path, unsigned size);
 // A test pad file's "mode <n>" (window_sdl2.cpp): the video mode to change to, as the menu's resolution does, on the
 // main thread's next turn; -1 for none (#4719)
 int PortTakeTestModeRequest();
+// A test pad file's "savemenu" (window_sdl2.cpp): open the Save page in play, as a save point does (#5738)
+bool PortTakeTestSaveMenuRequest();
 
 // ---- settings (settings.cpp): osw.cpp's registry values, kept in sa.ini (#5664, src/Game/Core/UserSettings.cpp) ----
 
@@ -132,10 +134,11 @@ enum PortEventType
     PORT_EVENT_QUIT,          // the window was closed (WM_CLOSE)
     PORT_EVENT_FOCUS,         // down: gained (WM_ACTIVATE/WM_SETFOCUS), else lost
     PORT_EVENT_MINIMISED,     // down: minimised, else restored
-    PORT_EVENT_RESIZE,        // x, y: the client area's new size (WM_SIZE)
+    PORT_EVENT_RESIZE,        // x, y: the client area's new size in pixels, a window's only (WM_SIZE)
     PORT_EVENT_KEY,           // key: an RsKeyCodes or a character, as gtaTranslateKey gives them
     PORT_EVENT_MOUSE_MOVE,    // x, y: the cursor in the client area (WM_MOUSEMOVE)
     PORT_EVENT_PADS_CHANGED,  // a pad was plugged in or unplugged (no Windows message: PC has no hot-plug, #4641)
+    PORT_EVENT_TOGGLE_WINDOW, // Alt+Enter: a window or full screen again (#5808; its Enter isn't the game's)
 };
 
 struct PortEvent
@@ -161,6 +164,26 @@ int PortWindowGetVideoModes(PortVideoMode *modes, int maxModes);
 bool PortWindowGetDesktopSize(int *width, int *height);
 // Shows the window in one of them, as the D3D9 device's mode change does (RwEngineSetVideoMode, RwD3D9ChangeVideoMode)
 void PortWindowSetVideoMode(const PortVideoMode &mode);
+// The display mode (#5808, sa.ini's [Display] WindowMode), how a full-screen video mode is shown: FULL_SCREEN as
+// before (Windows changes the display's mode; SDL's desktop full screen on Linux and macOS), BORDERLESS a window with
+// no borders over the whole monitor at the desktop's mode (the mode's back buffer scaled to it), WINDOWED a resizable
+// window, first of the mode's size, drawn at its own size. Set before the window is made, or at any time: the shown
+// mode is shown again in the new one at once
+enum
+{
+    PORT_WINDOW_FULL_SCREEN,
+    PORT_WINDOW_BORDERLESS,
+    PORT_WINDOW_WINDOWED,
+};
+void PortWindowSetMode(int mode);
+// the window's place while it's a window (x, y, width, height, in the window system's units: points on macOS and on a
+// scaled Wayland output), for sa.ini's [Port] WindowRect: false when it has none yet. Set before the window is made, a
+// window takes it the first time it's shown (unless its video mode's size changed)
+bool PortWindowGetPlacement(int *x, int *y, int *width, int *height);
+void PortWindowSetPlacement(int x, int y, int width, int height);
+// the renderer's (stubs/render_null.cpp, RWMBR's device): its back buffer drawn at a window's new size in pixels from
+// the next frame (PORT_EVENT_RESIZE, window_win32.cpp's WM_SIZE), the video mode's size being only the window's first
+void PortDeviceSetRenderSize(int width, int height);
 // Opens the game's window (hidden until PortWindowShow); returns an opaque handle, PsGlobal's HWND
 void *PortWindowCreate(const char *title, int width, int height, bool fullScreen);
 void PortWindowShow();

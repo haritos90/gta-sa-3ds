@@ -223,7 +223,6 @@ public:
         }
     }
     static void ClearScanCodes();
-    static void CheckBlockListIntegrity();
     static void ClearForRestart();
     static void Process();
     static void ShutDown();
@@ -301,8 +300,6 @@ public:
     static void CallOffChaseForAreaSectorListPeds(CPtrList &list, float MinX, float MinY, float MaxX, float MaxY,
                                                   float BiggerMinX, float BiggerMinY, float BiggerMaxX,
                                                   float BiggerMaxY);
-    static void HandleCollisionZoneChange(eLevelName OldZone, eLevelName NewZone);
-    static void DoZoneTestForChaser(CPhysical *pPhysical);
     static CPtrListSingleLink ms_aLodPtrLists[NUM_LOD_SECTORS_X * NUM_LOD_SECTORS_Y];
 };
 

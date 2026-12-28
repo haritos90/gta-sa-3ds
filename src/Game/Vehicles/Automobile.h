@@ -396,8 +396,6 @@ public:
                               float LowestFlightHeight);
     void SetHeliOrientation(float Orientation);
     void ClearHeliOrientation();
-    void HideAllComps();
-    void ShowAllComps();
     void ReduceHornCounter();
     void CustomCarPlate_BeforeRenderingStart(CVehicleModelInfo *pModelInfo);
     void CustomCarPlate_AfterRenderingStop(CVehicleModelInfo *pModelInfo);

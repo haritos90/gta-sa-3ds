@@ -115,7 +115,6 @@ public:
 
     void Reorthogonalise();
     void ForceUpVector(CVector NewUp);
-    void CheckIntegrity();
     void ConvertToEulerAngles(float &x, float &y, float &z, int32 order);
     void ConvertFromEulerAngles(float x, float y, float z, int32 order);
 

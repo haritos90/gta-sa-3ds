@@ -38,12 +38,6 @@
 
 CRealTimeShadowManager g_realTimeShadowMan;
 
-// The file's .data (8d5208-8d5218), PC-only: nothing reads any of them, so they keep the file's linkage, or cl would
-// drop them. real names unknown: named from their place (was unk_8d5208, unk_8d520c, unk_8d5210, unk_8d5214)
-RwInt32 gRealTimeShadowUnused1 = 1;
-float fRealTimeShadowUnused2 = 130.0f;
-float fRealTimeShadowUnused3 = 0.8f;
-RwInt32 gRealTimeShadowUnused4 = 1;
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's RealTimeShadow.cpp has 19 of their 21 values as literals too, and no

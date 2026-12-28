@@ -336,7 +336,10 @@ public:
         UInt8 bHasBeenResprayed : 1;
         UInt8 bUseCarCheats : 1;
         UInt8 bDontSetColourWhenRemapping : 1;
-        UInt8 bUnknown59 : 1;  // PC only: CReplay::RestoreStuffFromMem deletes a vehicle that has it
+        // PC only: Android's CVehicleFlags ends at bDontSetColourWhenRemapping. real name unknown: named from its use
+        // in CReplay::PlayBackThisFrameInterpolation, which sets it for the vehicles a replay creates, and
+        // RestoreStuffFromMem, which deletes a vehicle that has it (was bUnknown59)
+        UInt8 bCreatedForReplay : 1;
     };
     CVehicleFlags m_nVehicleFlags;  // 0x428: 60 bits, bEngineBroken being bit 1 of 0x42d (CRemote)
     UInt32 m_TimeOfCreation;  // 0x430
@@ -743,8 +746,6 @@ public:
     static bool s_bPlaneGunsEjectShellCasings;
     bool8 DoTailLightEffect(int32 lightId, CMatrix &matVehicle, bool8 isRight, bool8 forcedOff, uint32 nLightFlags,
                             bool8 lightsOn);
-    void DoReverseLightEffect(int32 lightId, CMatrix &matVehicle, bool8 isRight, bool8 forcedOff, uint32 nLightFlags,
-                              bool8 lightsOn);
     bool8 DoHeadLightEffect(int32 lightId, CMatrix &matVehicle, bool8 isRight, bool8 forcedOff);
     void ApplyBoatWaterResistance(struct tBoatHandlingData *pBoatHandling, float fVolumeUnderWater);
     bool32 AddWheelDirtAndWater(CColPoint &WheelColPoint, bool32 bProduceWheelDrops, bool8 bWheelsSpinning,

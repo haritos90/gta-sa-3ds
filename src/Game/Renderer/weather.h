@@ -141,7 +141,6 @@ public:
     static void ReleaseWeather();
     static Int8 *FindWeatherTypesList();
     static void SetWeatherToAppropriateTypeNow();
-    static void AddStreamAfterRain();
     static void AddSandStormParticles();
     static void AddRain();
     static void AddHeatHaze();

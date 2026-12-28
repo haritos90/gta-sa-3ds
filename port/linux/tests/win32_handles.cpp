@@ -87,7 +87,7 @@ static long MappedKb()
 }
 
 // threads (#4427, audA): a thread's stack is freed when it ends, whether or not its handle is ever closed, as on
-// Windows; the user track scan never closes its thread's handle (CUserTracksStuff::startUtraxThread), and each scan's
+// Windows; the user track scan never closes its thread's handle (CAEUserRadioTrackManager::startUtraxThread), and each scan's
 // 8 MB stack stayed mapped. A handle closed before or after its thread ends, and waited on, works as Windows' does
 static void CheckThreads()
 {

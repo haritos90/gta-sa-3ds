@@ -37,6 +37,7 @@
 #include "../Core/Sector.h"
 #include "../Core/TimeCycle.h"
 #include "../Core/World.h"
+#include "../Collision/ColPoint.h"
 #include "../Maths/Maths.h"
 #include "../ModelInfo/BaseModelInfo.h"
 #include "../ModelInfo/ModelInfo.h"
@@ -92,6 +93,18 @@ public:
     CVector m_vecBuiltForward;
     CVector m_vecBoundCentre;
     float m_fBoundRadius;
+#ifndef PLATFORM_3DS
+    // #5788: a building's volume, how far each point of its shadow mesh is pushed (in light vectors), each to the first
+    // surface on its way (or its floor, m_fExtrudeFloorZ); worked out for the light and position below, from point
+    // m_nNextExtrude on
+    float *m_pExtrudes;
+    Int32 m_nNumExtrudes;
+    Int32 m_nNextExtrude;
+    bool m_bExtrudesReady;
+    float m_fExtrudeFloorZ;
+    CVector m_vecExtrudeLight;
+    CVector m_vecExtrudePos;
+#endif
 
     CStencilShadowObject();
     ~CStencilShadowObject();
@@ -302,16 +315,6 @@ void *__fastcall StencilShadowsReturnThis(void *p)
     return p;
 }
 
-// PC-only stub with no name or use in any source (was FAKEMATCH #2925; closed as unimprovable, maintainer 2026-11-19)
-// nullsub_449 is written as a free function with its placeholder name:
-// nothing in the exe refers to it, so its class, name and parameters are unknown, and only its address puts it here.
-// It's defined ahead of AreStencilShadowsEnabled, as cl writes a function where its body is parsed: the original has
-// that inline's copy (70f9b0) after it (definition order fitted to the original's layout, untagged: maintainer's ruling
-// 2026-11-28 12:43Z, #3750; #3751 wp5)
-void nullsub_449()
-{
-}
-
 // real name unknown: named from what it does (PC only): medium effects quality or better and a 32-bit raster (was sub_70f9b0)
 inline bool AreStencilShadowsEnabled()
 {
@@ -339,7 +342,9 @@ extern bool (*const portAreStencilShadowsEnabled)();
 bool (*const portAreStencilShadowsEnabled)() = AreStencilShadowsEnabled;
 #endif
 
-bool InitUnknownRenderingSubsystem()
+// real name unknown: named from what it does (PC only): clears the stencil and puts every stencil shadow object on
+// the free list, ShutdownStencilShadows' counterpart (was InitUnknownRenderingSubsystem)
+bool InitStencilShadows()
 {
     RwD3D9SetStencilClear(0);
     pFreeStencilShadowObjects = aStencilShadowObjects;
@@ -619,6 +624,164 @@ bool BuildVehicleStencilShadowVolume(CStencilShadowObject *pObject, const CVecto
 }
 
 /* The same for a building or an object, pushed 60 away from the light */
+// Fix (#5788): PC pushes a building's or object's shadow volume 60 times the light vector away from it (about 150 m,
+// 90 m down), and a stencil shadow darkens everything inside its volume, whatever is in between: the fences, lamp
+// posts and trees of the park on top of San Fierro's Queens tunnel put their shadows on the tunnel's walls and road
+// 16 m below, through the park's ground. Each point of the shadow mesh is now pushed only to a little past the first
+// building or ground on its way (a line along the light, the object itself left out), never further than PC pushed
+// it: a shadow lands on the first surface under it, as one would, all the way down a slope and over a roof's edge, and
+// stops there. How far past is measured too: a second line goes on from that surface to the next one, and the point
+// ends halfway between them (1.5 m at most), inside what it hit. So the end never reaches through a thin wall, roof,
+// parapet or slab into the space beyond it, where the volume's end would darken whatever is there. A line that starts
+// inside something (a foot sunk in the ground) meets that thing's far side first, from behind: the point ends just
+// before it. A point never ends short of the object's floor (#5804's end: 2 m under the lowest point of its shadow
+// mesh, or under the ground beneath the mesh's middle if lower), and one whose line meets nothing in that length, or
+// isn't worked out yet, ends there. A line that meets nothing runs under the ground all the way: it starts in the
+// ground (a trunk sunk into a slope, a foot between a path's collision and the ground's under it) or slips in through
+// a seam in the collision at a kerb or a model's edge just after it starts. The lengths are kept per object and
+// worked out again only when the light turns or the object moves, a few hundred lines a frame at most.
+#ifndef PLATFORM_3DS
+#define STENCIL_SHADOW_RAY_MARGIN 1.5f  // the most the volume goes on past the surface it reaches (metres)
+#define STENCIL_SHADOW_RAY_INSIDE 0.05f  // metres short of a surface met from behind a point ends
+#define STENCIL_SHADOW_RAY_BACKUP 1.0f  // metres a line starts back towards the light (a foot sunk in the ground)
+#define STENCIL_SHADOW_RAYS_PER_FRAME 128  // lines a frame, all objects together
+#define STENCIL_SHADOW_RAY_LIGHT_COS 0.9995f  // the light turning more than this (about 1.8 degrees) works them out again
+#define STENCIL_SHADOW_RAY_MOVE_SQR (0.05f * 0.05f)  // the object moving more than this (5 cm) too
+#define STENCIL_SHADOW_FLOOR_MARGIN 2.0f  // how far under the object's floor a point with no surface on its line ends
+static Int32 nStencilShadowRaysLeft;
+
+// how far (in light vectors) a point goes to end at the object's floor, never further than PC's length
+static float FloorBuildingShadowPoint(const CVector &vecPoint, const CVector &vecLight, float fFloorZ)
+{
+    if (vecLight.z >= 0.0f)
+        return STENCIL_SHADOW_BUILDING_EXTRUDE;
+    return MIN(STENCIL_SHADOW_BUILDING_EXTRUDE, MAX(vecPoint.z - fFloorZ, 0.0f) / -vecLight.z);
+}
+
+// the object's floor: STENCIL_SHADOW_FLOOR_MARGIN under the lowest point of its shadow mesh, or under the ground beneath
+// the mesh's middle if lower (wires and signs, which don't reach the ground)
+static float FindBuildingShadowFloor(const CVector *pPoints, Int32 numPoints)
+{
+    if (numPoints <= 0)
+        return 0.0f;
+    float fFloorZ = pPoints[0].z;
+    CVector vecMiddle(0.0f, 0.0f, 0.0f);
+    for (Int32 i = 0; i < numPoints; i++)
+    {
+        fFloorZ = MIN(fFloorZ, pPoints[i].z);
+        vecMiddle += pPoints[i];
+    }
+    vecMiddle /= (float)numPoints;
+    bool bFoundGround = false;
+    float fGroundZ = CWorld::FindGroundZFor3DCoord(vecMiddle.x, vecMiddle.y, fFloorZ + STENCIL_SHADOW_FLOOR_MARGIN,
+                                                   &bFoundGround, NULL);
+    if (bFoundGround)
+        fFloorZ = MIN(fFloorZ, fGroundZ);
+    return fFloorZ - STENCIL_SHADOW_FLOOR_MARGIN;
+}
+
+static float CastBuildingShadowPoint(CEntity *pOwner, const CVector &vecPoint, const CVector &vecLight, float fFloorZ)
+{
+    const float fLightLength = vecLight.Magnitude();
+    if (fLightLength <= 0.0f)
+        return FloorBuildingShadowPoint(vecPoint, vecLight, fFloorZ);
+    const CVector vecUnit = vecLight / fLightLength;
+    const CVector vecStart = vecPoint - vecUnit * STENCIL_SHADOW_RAY_BACKUP;
+    const CVector vecEnd = vecPoint + vecLight * STENCIL_SHADOW_BUILDING_EXTRUDE;
+    CColPoint colPoint;
+    CEntity *pHitEntity = NULL;
+    CEntity *pOldIgnore = CWorld::pIgnoreEntity;
+    CWorld::pIgnoreEntity = pOwner;
+    bool bHit = CWorld::ProcessLineOfSight(vecStart, vecEnd, colPoint, pHitEntity, true, false, false, false, false,
+                                           true, false, false);
+    if (!bHit)
+    {
+        CWorld::pIgnoreEntity = pOldIgnore;
+        return FloorBuildingShadowPoint(vecPoint, vecLight, fFloorZ);
+    }
+    float fDistance = DotProduct(colPoint.GetPosition() - vecPoint, vecUnit);
+    if (DotProduct(colPoint.GetNormal(), vecUnit) > 0.0f)
+        fDistance -= STENCIL_SHADOW_RAY_INSIDE;  // met from behind: the line started inside it
+    else
+    {
+        // halfway to where the line leaves what it hit (the next surface it meets from behind; another one met from
+        // the front on the way, a road laid on the ground, is gone through): inside it, however thin it is
+        CVector vecFrom = colPoint.GetPosition() + vecUnit * 0.02f;
+        const CVector vecLast = colPoint.GetPosition() + vecUnit * (2.0f * STENCIL_SHADOW_RAY_MARGIN);
+        float fMargin = STENCIL_SHADOW_RAY_MARGIN;
+        for (Int32 i = 0; i < 3; i++)
+        {
+            CColPoint nextPoint;
+            CEntity *pNextEntity = NULL;
+            if (!CWorld::ProcessLineOfSight(vecFrom, vecLast, nextPoint, pNextEntity, true, false, false, false, false,
+                                            true, false, false))
+                break;
+            nStencilShadowRaysLeft--;
+            if (DotProduct(nextPoint.GetNormal(), vecUnit) > 0.0f)
+            {
+                fMargin = MIN(fMargin, DotProduct(nextPoint.GetPosition() - colPoint.GetPosition(), vecUnit) * 0.5f);
+                break;
+            }
+            vecFrom = nextPoint.GetPosition() + vecUnit * 0.02f;
+        }
+        nStencilShadowRaysLeft--;
+        fDistance += fMargin;
+    }
+    CWorld::pIgnoreEntity = pOldIgnore;
+    // never shorter than the floor's end: a long thin object's shadow mesh has points only at its ends (an overhead
+    // cable's, at the poles it hangs from, whose lines meet the poles), and the volume between them is a straight
+    // join of those ends, so it has to reach the ground the whole object is over, not just what its ends meet
+    return MAX(MIN(MAX(fDistance, 0.0f) / fLightLength, STENCIL_SHADOW_BUILDING_EXTRUDE),
+               FloorBuildingShadowPoint(vecPoint, vecLight, fFloorZ));
+}
+
+// the object's lengths, one for each point of its shadow mesh: those not worked out yet end at its floor
+static void UpdateBuildingShadowExtrudes(CStencilShadowObject *pObject, const CVector *pPoints, Int32 numPoints,
+                                         const CVector &vecLight)
+{
+    CEntity *pEntity = pObject->m_pOwner;
+    bool bRestart = false;
+    if (pObject->m_nNumExtrudes != numPoints || !pObject->m_pExtrudes)
+    {
+        if (pObject->m_pExtrudes)
+            CMemoryMgr::Free(pObject->m_pExtrudes);
+        pObject->m_pExtrudes = (float *)CMemoryMgr::Malloc(MAX(numPoints, 1) * sizeof(float), 0);
+        pObject->m_nNumExtrudes = numPoints;
+        pObject->m_bExtrudesReady = false;
+        bRestart = true;
+    }
+    else if (pObject->m_nNextExtrude >= numPoints)
+    {
+        CVector vecOld = pObject->m_vecExtrudeLight;
+        CVector vecNew = vecLight;
+        vecOld.Normalise();
+        vecNew.Normalise();
+        bRestart = DotProduct(vecOld, vecNew) < STENCIL_SHADOW_RAY_LIGHT_COS ||
+                   (pEntity->GetPosition() - pObject->m_vecExtrudePos).MagnitudeSqr() > STENCIL_SHADOW_RAY_MOVE_SQR;
+    }
+    if (bRestart)
+    {
+        pObject->m_nNextExtrude = 0;
+        pObject->m_vecExtrudeLight = vecLight;
+        pObject->m_vecExtrudePos = pEntity->GetPosition();
+        pObject->m_fExtrudeFloorZ = FindBuildingShadowFloor(pPoints, numPoints);
+        // a new set: until a point's line is cast it ends at the floor (#5804's look), so the shadow is there from
+        // the start; a set worked out again keeps its old lengths meanwhile
+        if (!pObject->m_bExtrudesReady)
+            for (Int32 i = 0; i < numPoints; i++)
+                pObject->m_pExtrudes[i] = FloorBuildingShadowPoint(pPoints[i], vecLight, pObject->m_fExtrudeFloorZ);
+        pObject->m_bExtrudesReady = true;
+    }
+    while (pObject->m_nNextExtrude < numPoints && nStencilShadowRaysLeft > 0)
+    {
+        pObject->m_pExtrudes[pObject->m_nNextExtrude] = CastBuildingShadowPoint(
+            pEntity, pPoints[pObject->m_nNextExtrude], vecLight, pObject->m_fExtrudeFloorZ);
+        pObject->m_nNextExtrude++;
+        nStencilShadowRaysLeft--;
+    }
+}
+#endif
+
 bool someShittyCrash_afterCarBlownUp(CStencilShadowObject *pObject, const CVector &vecCentre)
 {
     CEntity *pEntity = pObject->m_pOwner;
@@ -662,6 +825,9 @@ bool someShittyCrash_afterCarBlownUp(CStencilShadowObject *pObject, const CVecto
 #ifdef PLATFORM_3DS
     for (Int32 i = 0; i < numPoints; i++)
         aStencilShadowPointExtBuf[i] = pPointsOut[i] + vecExtrude;
+#else
+    UpdateBuildingShadowExtrudes(pObject, pPointsOut, numPoints, vecLight);
+    const float *pExtrudes = pObject->m_pExtrudes;
 #endif
 
     for (Int32 i = 0; i < numTriangles; i++)
@@ -721,17 +887,20 @@ bool someShittyCrash_afterCarBlownUp(CStencilShadowObject *pObject, const CVecto
             *pVertices = aStencilShadowPointExtBuf[b];
             pObject->m_nNumVertices += 3;
 #else
-            CVector vecFarA = vecWorld[0] + vecExtrude;
-            CVector vecFarB = vecWorld[1] + vecExtrude;
-            CVector vecFarC = vecWorld[2] + vecExtrude;
-
+            // Fix (#5788): the same triangle pushed away, turned round, is the volume's far cap. PC pushed the other
+            // triangles (those facing the light) for it, and joined only these triangles' outline to them. That is a
+            // closed volume only when the shadow mesh is closed, and many aren't (trees, lamp posts, fences): the far
+            // cap's open edges had no sides, so the stencil count leaked out of the volume onto whatever was near its
+            // end, as hard-edged dark patches, pale cut-outs where two shadows met (#5804's pale V on the trench's
+            // road) and shadows on a wall or parapet beside the object. These triangles, their outline's sides and
+            // this far cap close the volume whatever the mesh, and for a closed mesh shade the same: the triangles
+            // facing away from the light cover the same outline as those facing it.
             if (pObject->m_nNumVertices + 3 >= pObject->m_nMaxVertices)
                 break;
             CVector *pVertices = &pObject->m_pVertices[pObject->m_nNumVertices];
-
-            *pVertices++ = vecFarA;
-            *pVertices++ = vecFarC;
-            *pVertices = vecFarB;
+            *pVertices++ = vecWorld[0] + vecLight * pExtrudes[a];
+            *pVertices++ = vecWorld[1] + vecLight * pExtrudes[b];
+            *pVertices = vecWorld[2] + vecLight * pExtrudes[c];
             pObject->m_nNumVertices += 3;
 #endif
         }
@@ -764,8 +933,8 @@ bool someShittyCrash_afterCarBlownUp(CStencilShadowObject *pObject, const CVecto
 
         vec[0] = pPointsOut[vertex1];
         vec[1] = pPointsOut[vertex2];
-        vec[2] = vec[0] + vecExtrude;
-        vec[3] = vec[1] + vecExtrude;
+        vec[2] = vec[0] + vecLight * pExtrudes[vertex1];
+        vec[3] = vec[1] + vecLight * pExtrudes[vertex2];
 
         if (pObject->m_nNumVertices + 6 >= pObject->m_nMaxVertices)
             break;
@@ -901,6 +1070,15 @@ void CStencilShadowObject::Shutdown()
         CMemoryMgr::Free(m_pVertices);
         m_pVertices = NULL;
     }
+#ifndef PLATFORM_3DS
+    if (m_pExtrudes)
+    {
+        CMemoryMgr::Free(m_pExtrudes);
+        m_pExtrudes = NULL;
+    }
+    m_nNumExtrudes = 0;
+    m_bExtrudesReady = false;
+#endif
     MoveStencilShadowObject(&pStencilShadowObjects, &pFreeStencilShadowObjects, this);
 }
 
@@ -1466,6 +1644,9 @@ bool CStencilShadows__Process(const CVector &vecCentre)
         return false;
 #endif
 
+#ifndef PLATFORM_3DS
+    nStencilShadowRaysLeft = STENCIL_SHADOW_RAYS_PER_FRAME;  // #5788
+#endif
     nStencilShadowFrame++;
     if ((nStencilShadowFrame & 7) == 0)
         CStencilShadows__ListEntities(vecCentre, false);

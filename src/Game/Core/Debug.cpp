@@ -6,18 +6,10 @@
 
 #include <stddef.h>
 
-// nothing in the original refers to b717d0-b717d3, between gString and the header constants: a placeholder for what's
-// there, defined first so that it comes last
-// real name unknown: nothing refers to it: a placeholder for what the original has there (was unk_b717d0)
-int32 nUnusedB717D0;
 char gString[352];  // #4452: Android's size, for both (Debug.h says why it declares no size)
 char gString2[352];
 
 int16 CDebug::ms_nCurrentTextLine;
-
-void SetupExceptionHandler()
-{
-}
 
 void CDebug::DebugInitTextBuffer()
 {

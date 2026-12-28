@@ -31,6 +31,7 @@
 #include "../RwStuff/MemoryMgr.h"
 #include "../RwStuff/setup.h"
 #include "../SaveLoad/pcsave.h"
+#include "../SaveLoad/GenericGameStorage.h"
 #include "../Text/text.h"
 #include "../Core/FileMgr.h"
 #include "../Core/UserSettings.h"
@@ -39,6 +40,7 @@
 #include "../Audio/AudioEngine.h"
 #include "../Audio/AEAudioHardware.h"
 #include "gtasamf/embed.h"
+#include "../Core/GtasamfUi.h"
 #ifndef GTASA_VERSION
 #define GTASA_VERSION "unknown"
 #endif
@@ -69,6 +71,7 @@
 #include "../Core/Timer.h"
 #include "../Control/script.h"
 #include "crashreport.h"
+#include "../../../port/linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 // The file's constants are win.h's (the dialog, the video modes, DirectX and Windows versions, key bits) and
 // WinUser.h's. Left bare on purpose (#4452): CPUID's registers and leaves; the local text and path buffers; Windows'
@@ -80,13 +83,9 @@
 // they're first touched, so they're defined here, ahead of the code, from the original's last (c92118) to its first
 // (c8cf68); the header constants, gamma and AllValidWinJoys follow them
 RwBool bMultipleMonitors; // real name unknown: named from its use in psSelectDevice (was unk_c92118)
-// real name unknown: nothing refers to them, named from their place (was unk_c9210c)
-RwUInt32 oswUnreferencedWords[3];
 RwUInt32 dwTimeStampLow; // real name unknown: named from its use in psSelectDevice (was unk_c92108)
 RwUInt32 dwTimeStampHigh; // real name unknown: named from its use in psSelectDevice (was unk_c92104)
-RwUInt32 oswUnreferencedWord2; // real name unknown: nothing refers to it, named from its place (was unk_c92100)
 static RwBool multiMonitor;
-RwUInt32 oswUnreferencedWord1; // real name unknown: nothing refers to it, named from its place (was unk_c920f8)
 // Android has these as GsubSysInfo, GnumSubSystems (not a monitor count, in spite of its label) and GcurSel
 RwInt32 uiAdapter;
 RwInt32 monitorCount;
@@ -147,11 +146,11 @@ RwMemoryFunctions memFuncs = {CMemoryMgr::Malloc, CMemoryMgr::Free, CMemoryMgr::
 extern "C" char cpuVendor[16] = "UnknownVendr";
 RwInt32 nVideoModeListSubSystem = -1; // real name unknown: named from its use in FreeVideoModeList (was unk_8d6248)
 
-#define PSDINPUT ((LPDIRECTINPUT8A)PSGLOBAL(m_field18))
+#define PSDINPUT ((LPDIRECTINPUT8A)PSGLOBAL(pDirectInput))
 // The DirectInput the pads come from (#4427, pad1): SDL2's game controllers as DirectInput devices
 // (port/linux/platform/dinput_pads.cpp, the ports' own) while SDL2.dll is loaded, else DirectInput's (PC's)
 #define PADDINPUT (PortPadsActive() ? (LPDIRECTINPUT8A)PortPadDirectInput() : PSDINPUT)
-#define PSMOUSE ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field1c))
+#define PSMOUSE ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(pMouseDevice))
 
 // TxdLoad.cpp's, which the texture loader reads (#4819: under the name it's defined by, as the original's object asked
 // for it)
@@ -518,7 +517,7 @@ char *InitUserDirectories()
 
 void psWindowSetText(const RwChar *text)
 {
-    SetWindowTextA((HWND)PSGLOBAL(m_field0), text);
+    SetWindowTextA((HWND)PSGLOBAL(hWnd), text);
 }
 
 void psErrorMessage(const RwChar *message)
@@ -531,7 +530,7 @@ void psErrorMessage(const RwChar *message)
 // not a crash, so no crash report: the text already names the file
 void psFatalErrorMessage(const RwChar *message)
 {
-    HWND window = RsGlobal.ps ? (HWND)PSGLOBAL(m_field0) : NULL;
+    HWND window = RsGlobal.ps ? (HWND)PSGLOBAL(hWnd) : NULL;
 
     OutputDebugStringA(message);
     OutputDebugStringA("\n");
@@ -539,6 +538,8 @@ void psFatalErrorMessage(const RwChar *message)
         ShowWindow(window, SW_MINIMIZE);
     if (!getenv("GTASA_PORT_NO_MESSAGE_BOX"))
         MessageBoxA(NULL, message, "GTA: San Andreas", MB_OK | MB_ICONERROR | MB_TASKMODAL | MB_TOPMOST | MB_SETFOREGROUND);
+    // the log's lines before the end: ExitProcess runs no atexit (#5733)
+    PortLogFlush();
     ExitProcess(1);
 }
 
@@ -662,7 +663,7 @@ static int DisplayRefreshRate()
         monitor.cbSize = sizeof(monitor);
         memset(&mode, 0, sizeof(mode));
         mode.dmSize = sizeof(mode);
-        if (GetMonitorInfoA(MonitorFromWindow((HWND)PSGLOBAL(m_field0), MONITOR_DEFAULTTOPRIMARY), &monitor) &&
+        if (GetMonitorInfoA(MonitorFromWindow((HWND)PSGLOBAL(hWnd), MONITOR_DEFAULTTOPRIMARY), &monitor) &&
             EnumDisplaySettingsA(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1)
             rate = (int)mode.dmDisplayFrequency;
         readAt = now ? now : 1;
@@ -711,9 +712,9 @@ static RwUInt32 PlayFlipFlags()
     }
     if (flags != traced && getenv("GTASA_PORT_TRACE"))
     {
-        fprintf(stderr, "port: the flip in play, frame limit %d: %s\n", (int)limit,
-                flags & PORT_RASTERFLIPMAILBOX ? "vsync, mailbox"
-                : flags                        ? "vsync"
+        PortLogInfo("port: the flip in play, frame limit %d: %s\n", (int)limit,
+                    flags & PORT_RASTERFLIPMAILBOX ? "vsync, mailbox"
+                    : flags                        ? "vsync"
                                                : "no vsync (Vertical Sync off)");
     }
     traced = flags;
@@ -726,11 +727,11 @@ void psCameraShowRaster(RwCamera *camera)
     // presents as PlayFlipFlags says, never tearing
     if (CLoadingScreen::IsActive())
     {
-        RwCameraShowRaster(camera, PSGLOBAL(m_field0), rwRASTERFLIPWAITVSYNC);
+        RwCameraShowRaster(camera, PSGLOBAL(hWnd), rwRASTERFLIPWAITVSYNC);
     }
     else
     {
-        RwCameraShowRaster(camera, PSGLOBAL(m_field0), PlayFlipFlags());
+        RwCameraShowRaster(camera, PSGLOBAL(hWnd), PlayFlipFlags());
     }
 }
 
@@ -797,7 +798,7 @@ RwImage *psGrabScreen(RwCamera *camera)
 
     if (!PSGLOBAL(fullScreen))
     {
-        GetWindowRect((HWND)PSGLOBAL(m_field0), &rect);
+        GetWindowRect((HWND)PSGLOBAL(hWnd), &rect);
         mode.Width = rect.right - rect.left;
         mode.Height = rect.bottom - rect.top;
         surface->LockRect(&locked, &rect, D3DLOCK_READONLY);
@@ -859,7 +860,7 @@ void psMouseSetPos(RwV2d *pos)
     point.x = (LONG)pos->x;
     point.y = (LONG)pos->y;
 
-    ClientToScreen((HWND)PSGLOBAL(m_field0), &point);
+    ClientToScreen((HWND)PSGLOBAL(hWnd), &point);
     SetCursorPos(point.x, point.y);
 
     lastPos.x = (LONG)pos->x;
@@ -1151,7 +1152,7 @@ void psTerminate()
 RwBool psAlwaysOnTop(RwBool alwaysOnTop)
 {
     RECT winRect;
-    HWND hwnd = (HWND)PSGLOBAL(m_field0);
+    HWND hwnd = (HWND)PSGLOBAL(hWnd);
 
     GetWindowRect(hwnd, &winRect);
 
@@ -1502,6 +1503,240 @@ static void CheckRendererCrash()
     MessageBoxA(NULL, text, "GTA: San Andreas", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
     selectedRenderer = 0;
     rendererCrashed = TRUE;  // and the dialog follows, though its "Don't ask again" is checked (DeviceWindowReason)
+}
+
+// ---- the Display Mode (#5808; Frontend_PC.cpp's row, sa.ini's [Display] WindowMode) ----
+//
+// Full Screen is PC's: RenderWare's D3D9 driver's exclusive mode, or the window layer's display mode change for GL and
+// Vulkan (window_win32.cpp). Borderless: a popup over the whole monitor at the desktop's mode, the Resolution's back
+// buffer scaled to it (D3D9: a device in a window, d3d9device.c's _rwD3D9WindowMode; GL and Vulkan: window_win32.cpp's
+// CoverMonitor without the display's change). Windowed: a window with its borders that can be sized, first of the
+// Resolution's size, the game drawn at its client area (D3D9: PC's windowed device, its back buffer following the
+// window; GL and Vulkan: window_win32.cpp's WM_SIZE). A change from the menu or Alt+Enter is shown at once.
+int8 GetWindowMode();
+void ToggleWindowMode();
+extern "C" RwInt32 _rwD3D9WindowMode;
+extern "C" RwBool _rwD3D9ApplyWindowMode(void);
+#if defined(GTASA_RENDER_SETS)
+void PortWindowSetMode(int mode);
+void PortDeviceSetRenderSize(int width, int height);
+#endif
+
+// the window's place while it's a window (its outer rectangle, in pixels), kept in sa.ini as "x,y,width,height"
+// ([Port] WindowRect) when the player has moved or sized it, and taken when it's a window again
+static RECT lastWindowRect;
+static bool lastWindowRectKnown;
+static bool lastWindowRectRead;
+static bool windowedPlaced;
+
+static void ReadWindowRect()
+{
+    char text[64];
+    DWORD type;
+    int x, y, width, height;
+
+    if (lastWindowRectRead)
+        return;
+    lastWindowRectRead = true;
+    memset(text, 0, sizeof(text));
+    if (ReadRegistryValue("WindowRect", text, &type, sizeof(text) - 1) != ERROR_SUCCESS ||
+        sscanf(text, "%d,%d,%d,%d", &x, &y, &width, &height) != 4 || width < 160 || height < 120)
+        return;
+    RECT rect = {x, y, x + width, y + height};
+    // only where a monitor still is
+    if (!MonitorFromRect(&rect, MONITOR_DEFAULTTONULL))
+        return;
+    lastWindowRect = rect;
+    lastWindowRectKnown = true;
+}
+
+// the window's place, if it's a window now (not minimised, maximised or a popup), kept for the next start
+static void NoteWindowRect(HWND window)
+{
+    if (!window || !windowedPlaced || IsIconic(window) || IsZoomed(window) ||
+        (GetWindowLongA(window, GWL_STYLE) & WS_CAPTION) != WS_CAPTION)
+        return;
+    RECT rect;
+    GetWindowRect(window, &rect);
+    if (lastWindowRectKnown && EqualRect(&rect, &lastWindowRect))
+        return;
+    lastWindowRect = rect;
+    lastWindowRectKnown = true;
+    char text[64];
+    sprintf(text, "%ld,%ld,%ld,%ld", rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+    WriteRegistryString("WindowRect", text);
+}
+
+// A window with its borders (WS_OVERLAPPEDWINDOW), for the D3D9 driver and window_win32.cpp: where it was when it was
+// a window before (this start's, or sa.ini's) unless the mode's size changed, else its client area WIDTH x HEIGHT (no
+// larger than the work area) in the middle of its monitor's work area. A window that is one already stays as it is
+// when its size didn't change (Antialiasing's reset, say)
+static void PlaceWindowed(HWND window, int width, int height, bool sizeChanged, bool wasFullScreen)
+{
+    const DWORD style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
+    const bool isWindow =
+        windowedPlaced && !wasFullScreen && (GetWindowLongA(window, GWL_STYLE) & WS_CAPTION) == WS_CAPTION;
+
+    ReadWindowRect();
+    SetWindowLongA(window, GWL_STYLE, style);
+    if (isWindow && !sizeChanged)
+    {
+        SetWindowPos(window, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+        return;
+    }
+
+    RECT rect;
+    if (lastWindowRectKnown && !sizeChanged)
+        rect = lastWindowRect;
+    else
+    {
+        MONITORINFO monitor;
+        monitor.cbSize = sizeof(monitor);
+        GetMonitorInfoA(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &monitor);
+        const RECT &work = monitor.rcWork;
+        RECT frame = {0, 0, 0, 0};
+        AdjustWindowRect(&frame, style, FALSE);
+        const int frameWidth = frame.right - frame.left, frameHeight = frame.bottom - frame.top;
+        if (width + frameWidth > work.right - work.left)
+            width = work.right - work.left - frameWidth;
+        if (height + frameHeight > work.bottom - work.top)
+            height = work.bottom - work.top - frameHeight;
+        rect.left = work.left + (work.right - work.left - width - frameWidth) / 2;
+        rect.top = work.top + (work.bottom - work.top - height - frameHeight) / 2;
+        rect.right = rect.left + width + frameWidth;
+        rect.bottom = rect.top + height + frameHeight;
+    }
+    SetWindowPos(window, HWND_NOTOPMOST, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+                 SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    windowedPlaced = true;
+}
+
+void PlaceGameWindowed(HWND window, int width, int height, bool sizeChanged)
+{
+    PlaceWindowed(window, width, height, sizeChanged, false);
+}
+
+// Borderless with the D3D9 driver: a popup over the whole monitor (the GL and Vulkan windows are window_win32.cpp's)
+static void PlaceGameBorderless(HWND window)
+{
+    MONITORINFO monitor;
+    monitor.cbSize = sizeof(monitor);
+    GetMonitorInfoA(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &monitor);
+    SetWindowLongA(window, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+    SetWindowPos(window, HWND_TOP, monitor.rcMonitor.left, monitor.rcMonitor.top,
+                 monitor.rcMonitor.right - monitor.rcMonitor.left, monitor.rcMonitor.bottom - monitor.rcMonitor.top,
+                 SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+}
+
+// the game drawn at WIDTH x HEIGHT: the GL and Vulkan back buffer, the camera (rsCAMERASIZE: RsGlobal's screen size)
+// and what's sized from it, as CSettings__SetCurrentVideoMode does after a mode change
+static void ResizeRender(RwInt32 width, RwInt32 height)
+{
+    if (!bRWInitialised || width <= 0 || height <= 0)
+        return;
+#if defined(GTASA_RENDER_SETS)
+    if (activeRenderer != 0)
+        PortDeviceSetRenderSize(width, height);
+#endif
+    RwRect rect = {0, 0, width, height};
+    RsEventHandler(rsCAMERASIZE, &rect);
+    CPostEffects::m_HeatHazeFXTypeLast = -1;
+    CPostEffects::SetupBackBufferVertex();
+    CPostEffects::DoScreenModeDependentInitializations();  // the filters' draw buffer (ms_imf) with it
+}
+
+// the game's size in the display mode: a window's client area, else the mode's
+static void ResizeRenderForMode(int32 Mode)
+{
+    RwVideoMode vm;
+    if (Mode == WINDOW_MODE_WINDOWED)
+    {
+        RECT client;
+        GetClientRect((HWND)PSGLOBAL(hWnd), &client);
+        ResizeRender(client.right, client.bottom);
+    }
+    else if (RwEngineGetVideoModeInfo(&vm, RwEngineGetCurrentVideoMode()))
+        ResizeRender(vm.width, vm.height);
+}
+
+// psSelectDevice, before the mode is set and the device made: the saved display mode, for the renderer's start. A
+// window for the D3D9 driver is placed first, so the device's back buffer (its client area) and the camera, made at
+// RsGlobal's screen size, are its size (window_win32.cpp places GL's and Vulkan's when the mode is set)
+static void SetStartWindowMode(const RwVideoMode &vm)
+{
+    _rwD3D9WindowMode = GetWindowMode();
+#if defined(GTASA_RENDER_SETS)
+    if (activeRenderer != 0)
+        PortWindowSetMode(GetWindowMode());
+#endif
+    if (activeRenderer == 0 && GetWindowMode() == WINDOW_MODE_WINDOWED && (vm.flags & rwVIDEOMODEEXCLUSIVE))
+        PlaceGameWindowed((HWND)PSGLOBAL(hWnd), vm.width, vm.height, false);
+    // Borderless: its popup over the monitor, which the device's back buffer (the mode's) is presented into
+    else if (activeRenderer == 0 && GetWindowMode() == WINDOW_MODE_BORDERLESS && (vm.flags & rwVIDEOMODEEXCLUSIVE))
+        PlaceGameBorderless((HWND)PSGLOBAL(hWnd));
+}
+
+// psSelectDevice, the mode set: a window's game is its client area's size (RsGlobal's screen size, the camera's)
+static void SetStartScreenSize()
+{
+    RECT client;
+
+    if (GetWindowMode() != WINDOW_MODE_WINDOWED || !GetClientRect((HWND)PSGLOBAL(hWnd), &client) || client.right <= 0 ||
+        client.bottom <= 0)
+        return;
+    RsGlobal.screenWidth = client.right;
+    RsGlobal.screenHeight = client.bottom;
+}
+
+// WinMain, RenderWare started: the window for the display mode (PC made it a popup for its exclusive mode)
+static void PlaceStartWindow()
+{
+    HWND window = (HWND)PSGLOBAL(hWnd);
+    RwVideoMode vm;
+
+    if (activeRenderer == 0 && RwEngineGetVideoModeInfo(&vm, RwEngineGetCurrentVideoMode()))
+    {
+        if (GetWindowMode() == WINDOW_MODE_BORDERLESS)
+            PlaceGameBorderless(window);
+        else if (GetWindowMode() == WINDOW_MODE_WINDOWED)
+            PlaceGameWindowed(window, vm.width, vm.height, false);
+    }
+    ResizeRenderForMode(GetWindowMode());
+}
+
+// Frontend_PC.cpp's SetWindowMode (the row, Alt+Enter): the new display mode shown at once
+void ApplyWindowMode(int32 Mode)
+{
+    HWND window = (HWND)PSGLOBAL(hWnd);
+    RwVideoMode vm;
+
+    NoteWindowRect(window);  // a window's place, before it's a window no more
+    if (!bRWInitialised)
+        return;
+#if defined(GTASA_RENDER_SETS)
+    if (activeRenderer != 0)
+    {
+        PortWindowSetMode(Mode);
+        ResizeRenderForMode(Mode);
+        return;
+    }
+#endif
+    _rwD3D9WindowMode = Mode;
+    if (Mode == WINDOW_MODE_FULL_SCREEN)
+    {
+        // PC's popup, which the exclusive device covers the monitor with
+        SetWindowLongA(window, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        SetWindowPos(window, NULL, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+    }
+    _rwD3D9ApplyWindowMode();
+    if (RwEngineGetVideoModeInfo(&vm, RwEngineGetCurrentVideoMode()))
+    {
+        if (Mode == WINDOW_MODE_BORDERLESS)
+            PlaceGameBorderless(window);
+        else if (Mode == WINDOW_MODE_WINDOWED)
+            PlaceWindowed(window, vm.width, vm.height, false, true);  // where it was (the device's reset sized it)
+    }
+    ResizeRenderForMode(Mode);
 }
 
 // From WinMain, before RenderWare starts: the saved renderer's driver
@@ -2083,7 +2318,7 @@ static RwBool SkipDeviceWindow()
     reason = DeviceWindowReason();
     if (reason)
     {
-        fprintf(stderr, "selection: the dialog is shown though SkipDeviceWindow is set: %s\n", reason);
+        PortLogInfo("selection: the dialog is shown though SkipDeviceWindow is set: %s\n", reason);
         // said first in the note, unless the note already says it (the renderer's crash, or why it didn't start)
         if (!rendererCrashed && !strstr(rendererNote, " didn't start: "))
         {
@@ -2096,8 +2331,8 @@ static RwBool SkipDeviceWindow()
         return FALSE;
     }
     GcurSelVM = OfferedSavedMode();
-    fprintf(stderr, "selection: no dialog (sa.ini's SkipDeviceWindow): adapter %d, mode %d, %s\n", uiAdapter, GcurSelVM,
-            rendererOptions[selectedRenderer].label);
+    PortLogInfo("selection: no dialog (sa.ini's SkipDeviceWindow): adapter %d, mode %d, %s\n", uiAdapter, GcurSelVM,
+                rendererOptions[selectedRenderer].label);
     return TRUE;
 }
 
@@ -2112,8 +2347,8 @@ RwBool psSelectDevice()
 
     if (!multiMonitor)
     {
-        hWnd = (HWND)PSGLOBAL(m_field0);
-        hInstance = (HINSTANCE)PSGLOBAL(m_field4);
+        hWnd = (HWND)PSGLOBAL(hWnd);
+        hInstance = (HINSTANCE)PSGLOBAL(hInstance);
 
         monitorCount = RwEngineGetNumSubSystems();
         if (!monitorCount)
@@ -2248,6 +2483,8 @@ RwBool psSelectDevice()
 
     FrontEndMenuManager.CurrentOption = 0;
 
+    SetStartWindowMode(vm);  // the Display Mode (#5808), which the device starts in
+
     if (!RwEngineSetVideoMode(GcurSelVM))
         return FALSE;
 
@@ -2264,6 +2501,7 @@ RwBool psSelectDevice()
         RsGlobal.screenHeight = vm.height;
         PSGLOBAL(fullScreen) = TRUE;
     }
+    SetStartScreenSize();  // a window's (#5808)
 
     RwD3D9EngineSetMultiSamplingLevels(FrontEndMenuManager.m_PrefsAntiAliasing);
 
@@ -2282,7 +2520,7 @@ RwBool noXRef_MultiMonitorRelated(RwInt32 subSystem, RwInt32 videoMode)
     GcurSelVM = videoMode;
     multiMonitor = TRUE;
 
-    if (!RsEventHandler(rsRWINITIALIZE, PSGLOBAL(m_field0)))
+    if (!RsEventHandler(rsRWINITIALIZE, PSGLOBAL(hWnd)))
     {
         return FALSE;
     }
@@ -2449,7 +2687,7 @@ HRESULT videoPlayerShow()
     RECT rect;
     HRESULT hr;
 
-    GetClientRect((HWND)PSGLOBAL(m_field0), &rect);
+    GetClientRect((HWND)PSGLOBAL(hWnd), &rect);
 
     // Widescreen (#5554): the movie keeps its own shape, centred with the window's black at the sides,
     // where PC stretched it over the window (SetWindowPosition takes a left, top, width and height)
@@ -2471,8 +2709,8 @@ HRESULT videoPlayerShow()
 
     if (SUCCEEDED(hr))
     {
-        hr = videoWindow->put_MessageDrain((OAHWND)PSGLOBAL(m_field0));
-        SetFocus((HWND)PSGLOBAL(m_field0));
+        hr = videoWindow->put_MessageDrain((OAHWND)PSGLOBAL(hWnd));
+        SetFocus((HWND)PSGLOBAL(hWnd));
     }
 
     return hr;
@@ -2582,7 +2820,7 @@ void MessageLoop()
 RwBool isAlreadyRunning()
 {
     // A fix of PC's own bug (#4894): the original (below) brings the other instance's window to the front, or, when
-    // it finds the event but no window, PSGLOBAL(m_field0): this process's own window, which doesn't exist yet, read
+    // it finds the event but no window, PSGLOBAL(hWnd): this process's own window, which doesn't exist yet, read
     // through RsGlobal.ps, which is still NULL (RsEventHandler(rsINITIALIZE) sets it after this), so it crashes. That
     // happens when the game starts while another instance is still exiting: its window is gone, its event not yet.
     // Here, the old instance has a few seconds to go (its event ends with it, once this process lets go of its own
@@ -2626,9 +2864,9 @@ HRESULT unused_DiCreate8()
 {
     HRESULT hr;
 
-    if (!PSGLOBAL(m_field18))
+    if (!PSGLOBAL(pDirectInput))
     {
-        hr = DirectInput8Create(GetModuleHandleA(NULL), DIRECTINPUT_VERSION, IID_IDirectInput8A, &PSGLOBAL(m_field18), NULL);
+        hr = DirectInput8Create(GetModuleHandleA(NULL), DIRECTINPUT_VERSION, IID_IDirectInput8A, &PSGLOBAL(pDirectInput), NULL);
 
         if (FAILED(hr))
         {
@@ -2653,7 +2891,7 @@ HRESULT DInput_InitMouseDevice(bool exclusive)
         flags = DISCL_FOREGROUND | DISCL_NONEXCLUSIVE;
     }
 
-    hr = PSDINPUT->CreateDevice(GUID_SysMouse, (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(m_field1c), NULL);
+    hr = PSDINPUT->CreateDevice(GUID_SysMouse, (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pMouseDevice), NULL);
 
     if (FAILED(hr))
     {
@@ -2667,7 +2905,7 @@ HRESULT DInput_InitMouseDevice(bool exclusive)
         return hr;
     }
 
-    hr = PSMOUSE->SetCooperativeLevel((HWND)PSGLOBAL(m_field0), flags);
+    hr = PSMOUSE->SetCooperativeLevel((HWND)PSGLOBAL(hWnd), flags);
 
     if (FAILED(hr))
     {
@@ -2687,11 +2925,11 @@ int CapturePad(unsigned int padID)
 
     if (padID == 0)
     {
-        pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(m_field20);
+        pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pJoy1Device);
     }
     else if (padID == 1)
     {
-        pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(m_field24);
+        pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pJoy2Device);
     }
 
     if (!*pad)
@@ -2941,24 +3179,24 @@ void DIReleaseMouse()
     {
         PSMOUSE->Unacquire();
         PSMOUSE->Release();
-        PSGLOBAL(m_field1c) = NULL;
+        PSGLOBAL(pMouseDevice) = NULL;
     }
 }
 
 void ReleaseInputDevices() // real name unknown: named from what it does (PC only) (was sub_746FA0)
 {
-    if (PSGLOBAL(m_field20))
+    if (PSGLOBAL(pJoy1Device))
     {
-        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field20))->Unacquire();
-        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field20))->Release();
-        PSGLOBAL(m_field20) = NULL;
+        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(pJoy1Device))->Unacquire();
+        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(pJoy1Device))->Release();
+        PSGLOBAL(pJoy1Device) = NULL;
     }
 
-    if (PSGLOBAL(m_field24))
+    if (PSGLOBAL(pJoy2Device))
     {
-        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field24))->Unacquire();
-        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field24))->Release();
-        PSGLOBAL(m_field24) = NULL;
+        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(pJoy2Device))->Unacquire();
+        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(pJoy2Device))->Release();
+        PSGLOBAL(pJoy2Device) = NULL;
     }
 }
 
@@ -2969,7 +3207,7 @@ void diRelease()
     if (PSDINPUT)
     {
         PSDINPUT->Release();
-        PSGLOBAL(m_field18) = NULL;
+        PSGLOBAL(pDirectInput) = NULL;
     }
 }
 
@@ -2983,11 +3221,11 @@ BOOL CALLBACK diPadEnum(LPCDIDEVICEINSTANCEA instance, LPVOID context)
 
     if (nPadsEnumerated == 0)
     {
-        pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(m_field20);
+        pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pJoy1Device);
     }
     else if (nPadsEnumerated == 1)
     {
-        pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(m_field24);
+        pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pJoy2Device);
     }
 
     if (!PADDINPUT->CreateDevice(instance->guidInstance, pad, NULL))
@@ -3000,7 +3238,7 @@ BOOL CALLBACK diPadEnum(LPCDIDEVICEINSTANCEA instance, LPVOID context)
 
         nPadsEnumerated++;
 
-        if ((*pad)->SetCooperativeLevel((HWND)PSGLOBAL(m_field0), DISCL_FOREGROUND | DISCL_NONEXCLUSIVE))
+        if ((*pad)->SetCooperativeLevel((HWND)PSGLOBAL(hWnd), DISCL_FOREGROUND | DISCL_NONEXCLUSIVE))
         {
             (*pad)->Release();
             return DIENUM_CONTINUE;
@@ -3094,10 +3332,10 @@ void CGamma::init()
 {
     D3DCAPS9 caps;
 
-    m_field0 = 1;
-    m_field4 = 0.5f;
-    m_field8 = -1000.0f;
-    m_fieldc = 1000.0f;
+    m_bCanSetGamma = 1;
+    m_fInitialGamma = 0.5f;
+    m_fCurrentGamma = -1000.0f;
+    m_fRequestedGamma = 1000.0f;
 
     IDirect3DDevice9 *device = (IDirect3DDevice9 *)RwD3D9GetCurrentD3DDevice();
     int count = 0;
@@ -3123,7 +3361,7 @@ void CGamma::init()
 
     if (!count)
     {
-        m_field0 = count;
+        m_bCanSetGamma = count;
     }
 }
 
@@ -3131,13 +3369,13 @@ void CGamma::setGamma(float fGamma, bool bApply)
 {
     fGamma *= 0.7f;
 
-    if (m_field0)
+    if (m_bCanSetGamma)
     {
-        m_fieldc = fGamma;
+        m_fRequestedGamma = fGamma;
 
-        if (fGamma != m_field8)
+        if (fGamma != m_fCurrentGamma)
         {
-            m_field8 = fGamma;
+            m_fCurrentGamma = fGamma;
         }
         else if (!bApply)
         {
@@ -3224,7 +3462,7 @@ static void DescribeGameForCrash(char *text, unsigned size)
 {
     int length = _snprintf(text, size - 1, "game state %u, frame %u, game time %u ms%s%s; renderer %s",
                            (unsigned)gGameState, (unsigned)CTimer::m_FrameCounter,
-                           (unsigned)CTimer::m_snTimeInMilliseconds, FrontEndMenuManager.m_field5c ? ", in the menu" : "",
+                           (unsigned)CTimer::m_snTimeInMilliseconds, FrontEndMenuManager.m_bMenuActive ? ", in the menu" : "",
                            CLoadingScreen::IsActive() ? ", loading" : "", rendererOptions[selectedRenderer].name);
     text[size - 1] = '\0';
     if (length < 0 || (unsigned)length >= size - 1)
@@ -3265,10 +3503,10 @@ RwBool psInitialize()
     PsGlobal.lastMousePos.y = 0.0f;
     PsGlobal.lastMousePos.x = 0.0f;
     PsGlobal.fullScreen = FALSE;
-    PsGlobal.m_field18 = NULL;
-    PsGlobal.m_field1c = NULL;
-    PsGlobal.m_field20 = NULL;
-    PsGlobal.m_field24 = NULL;
+    PsGlobal.pDirectInput = NULL;
+    PsGlobal.pMouseDevice = NULL;
+    PsGlobal.pJoy1Device = NULL;
+    PsGlobal.pJoy2Device = NULL;
     RsGlobal.ps = &PsGlobal;
 
     CFileMgr::Initialise();
@@ -3377,7 +3615,7 @@ void CreateVideoPlayer(int cmdShow, const char *file)
     WCHAR wideFile[256];
     HRESULT hr;
 
-    UpdateWindow((HWND)PSGLOBAL(m_field0));
+    UpdateWindow((HWND)PSGLOBAL(hWnd));
 
     MultiByteToWideChar(CP_ACP, 0, file, -1, wideFile, 255);
 
@@ -3430,7 +3668,7 @@ void CreateVideoPlayer(int cmdShow, const char *file)
         return;
     }
 
-    hr = videoWindow->put_Owner((OAHWND)PSGLOBAL(m_field0));
+    hr = videoWindow->put_Owner((OAHWND)PSGLOBAL(hWnd));
 
     if (FAILED(hr))
     {
@@ -3444,7 +3682,7 @@ void CreateVideoPlayer(int cmdShow, const char *file)
         return;
     }
 
-    hr = mediaEvent->SetNotifyWindow((OAHWND)PSGLOBAL(m_field0), WM_USER + 13, 0);
+    hr = mediaEvent->SetNotifyWindow((OAHWND)PSGLOBAL(hWnd), WM_USER + 13, 0);
 
     if (FAILED(hr))
     {
@@ -3460,7 +3698,7 @@ void CreateVideoPlayer(int cmdShow, const char *file)
         return;
     }
 
-    SetFocus((HWND)PSGLOBAL(m_field0));
+    SetFocus((HWND)PSGLOBAL(hWnd));
 }
 
 HRESULT initPads()
@@ -3474,13 +3712,13 @@ HRESULT initPads()
         return hr;
     }
 
-    if (PSGLOBAL(m_field20))
+    if (PSGLOBAL(pJoy1Device))
     {
-        hr = diPadSetRanges((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field20), 0);
+        hr = diPadSetRanges((LPDIRECTINPUTDEVICE8A)PSGLOBAL(pJoy1Device), 0);
 
-        if (PSGLOBAL(m_field24))
+        if (PSGLOBAL(pJoy2Device))
         {
-            hr = diPadSetRanges((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field24), 1);
+            hr = diPadSetRanges((LPDIRECTINPUTDEVICE8A)PSGLOBAL(pJoy2Device), 1);
         }
 
         return 0;
@@ -3798,7 +4036,7 @@ static void ClipCursorToGameWindow(bool clip)
 {
     if (clip && !cursorClipped)
     {
-        HWND window = (HWND)PSGLOBAL(m_field0);
+        HWND window = (HWND)PSGLOBAL(hWnd);
         RECT rect;
 
         GetClientRect(window, &rect);
@@ -3882,6 +4120,15 @@ LRESULT CALLBACK MainWndProc(HWND window, UINT message, WPARAM wParam, LPARAM lP
     {
         RwRect rect;
 
+        // the Display Mode's Borderless with the D3D9 driver (#5808): the popup is the monitor's size, the game the
+        // mode's (window_win32.cpp does the same for GL and Vulkan)
+        if (activeRenderer == 0 && _rwD3D9WindowMode == WINDOW_MODE_BORDERLESS && wParam != SIZE_MINIMIZED)
+        {
+            RwVideoMode vm;
+            if (RwEngineGetVideoModeInfo(&vm, RwEngineGetCurrentVideoMode()) && (vm.flags & rwVIDEOMODEEXCLUSIVE))
+                lParam = MAKELPARAM(vm.width, vm.height);
+        }
+
         rect.x = 0;
         rect.y = 0;
         rect.w = LOWORD(lParam);
@@ -3890,6 +4137,11 @@ LRESULT CALLBACK MainWndProc(HWND window, UINT message, WPARAM wParam, LPARAM lP
         if (bRWInitialised && rect.h > 0 && rect.w > 0)
         {
             RsEventHandler(rsCAMERASIZE, &rect);
+            // a window sized (#5808, the Display Mode's Windowed; maximised, or sized by the system): the post
+            // effects' front buffer at its new size too, as WM_SIZING's drag has it
+            CPostEffects::m_HeatHazeFXTypeLast = -1;
+            CPostEffects::SetupBackBufferVertex();
+            CPostEffects::DoScreenModeDependentInitializations();
 
             if (rect.w == LOWORD(lParam) || rect.h == HIWORD(lParam))
             {
@@ -4002,7 +4254,7 @@ LRESULT CALLBACK MainWndProc(HWND window, UINT message, WPARAM wParam, LPARAM lP
                     else
                     {
                         videoPlayerWaitState(2);
-                        SetFocus((HWND)PSGLOBAL(m_field0));
+                        SetFocus((HWND)PSGLOBAL(hWnd));
                     }
                 }
             }
@@ -4025,6 +4277,14 @@ LRESULT CALLBACK MainWndProc(HWND window, UINT message, WPARAM wParam, LPARAM lP
     {
         RsKeyCodes ck;
 
+        // Alt+Enter (#5808): a window or full screen again (Frontend_PC.cpp's ToggleWindowMode), not the game's Enter
+        if (message == WM_SYSKEYDOWN && wParam == VK_RETURN && (lParam & (1 << 29)))
+        {
+            if (!(lParam & (1 << 30)))
+                ToggleWindowMode();
+            return 0;
+        }
+
         if (gtaTranslateKey(&ck, lParam, (UINT)wParam))
         {
             RsKeyboardEventHandler(rsKEYDOWN, &ck);
@@ -4046,6 +4306,9 @@ LRESULT CALLBACK MainWndProc(HWND window, UINT message, WPARAM wParam, LPARAM lP
     case WM_SYSKEYUP:
     {
         RsKeyCodes ck;
+
+        if (message == WM_SYSKEYUP && wParam == VK_RETURN && (lParam & (1 << 29)))
+            return 0;  // Alt+Enter's (#5808)
 
         if (gtaTranslateKey(&ck, lParam, (UINT)wParam))
         {
@@ -4152,6 +4415,17 @@ LRESULT CALLBACK MainWndProc(HWND window, UINT message, WPARAM wParam, LPARAM lP
         ClipCursorToGameWindow(false);
         break;
 
+    // the Display Mode's Windowed (#5808): where the player put the window, kept for the next start
+    case WM_EXITSIZEMOVE:
+        NoteWindowRect(window);
+        break;
+
+    // Alt+Enter's character: no beep (DefWindowProcA's for a menu key it doesn't know)
+    case WM_SYSCHAR:
+        if (wParam == '\r')
+            return 0;
+        break;
+
     case WM_USER + 13:
         if (gGameState == GS_INTRO_MPEG || gGameState == GS_LOGO_MPEG)
         {
@@ -4198,19 +4472,19 @@ void diPadInit()
 
     initPads();
 
-    if (PSGLOBAL(m_field20))
+    if (PSGLOBAL(pJoy1Device))
     {
         AllValidWinJoys.JoyStickNum[0].bJoyAttachedToPort = true;
 
         caps.dwSize = sizeof(caps);
-        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field20))->GetCapabilities(&caps);
+        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(pJoy1Device))->GetCapabilities(&caps);
 
         property.diph.dwSize = sizeof(DIPROPDWORD);
         property.diph.dwHeaderSize = sizeof(DIPROPHEADER);
         property.diph.dwObj = 0;
         property.diph.dwHow = 0;
 
-        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field20))->GetProperty(DIPROP_VIDPID, &property.diph);
+        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(pJoy1Device))->GetProperty(DIPROP_VIDPID, &property.diph);
 
         AllValidWinJoys.JoyStickNum[0].wVendorID = LOWORD(property.dwData);
         AllValidWinJoys.JoyStickNum[0].wProductID = HIWORD(property.dwData);
@@ -4218,9 +4492,9 @@ void diPadInit()
         ControlsManager.InitDefaultControlConfigJoyPad(32);
     }
 
-    if (PSGLOBAL(m_field24))
+    if (PSGLOBAL(pJoy2Device))
     {
-        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(m_field24))->GetProperty(DIPROP_VIDPID, &property.diph);
+        ((LPDIRECTINPUTDEVICE8A)PSGLOBAL(pJoy2Device))->GetProperty(DIPROP_VIDPID, &property.diph);
 
         AllValidWinJoys.JoyStickNum[1].wVendorID = LOWORD(property.dwData);
         AllValidWinJoys.JoyStickNum[1].wProductID = HIWORD(property.dwData);
@@ -4251,6 +4525,18 @@ static BOOL InitApplication(HANDLE instance)
     return RegisterClassA(&windowClass);
 }
 
+// not PC's: gtasamf's session-log lines also go to the ports' log (gtasamf#4), queued like the game's own lines and
+// written by the log's thread, so they're in gta_sa.log (LogFile=1) and on stderr in their place among the game's.
+// line is session.log's, without its CRLF; gtasamf still writes session.log itself
+static void GTASAMF_CDECL GtasamfLog(void *, gtasamf_i32 level, const char *line)
+{
+    int portLevel = level == GTASAMF_LOG_ERROR ? PORT_LOG_ERROR
+                    : level == GTASAMF_LOG_WARN ? PORT_LOG_WARN
+                    : level == GTASAMF_LOG_DEBUG ? PORT_LOG_DEBUG
+                                                 : PORT_LOG_INFO;
+    PortLog(portLevel, "gtasamf: %s\n", line);
+}
+
 // What isn't the obvious text here (ch2, 2026-11-13): InitApplication takes the instance in esi (see there), which put
 // instance, argc, the loop counters, the constant 1 and SystemParametersInfoA in the original's registers; `rect` is
 // scoped to its block (it shares its slot with GetMouseSetUp's result: the frame was 0x10 bigger); the two early tests
@@ -4278,6 +4564,12 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
     bool8 firstRun = true;
     int i;
 
+    // not PC's: the save format's check (#5854, SaveRoundTrip.cpp), with no game files, no window and nothing else
+    // started: `gta_sa.exe --save-roundtrip <save> <folder>`
+    for (i = 1; i + 2 < __argc; i++)
+        if (strcmp(__argv[i], "--save-roundtrip") == 0)
+            return CGenericGameStorage::RunSaveRoundTrip(__argv[i + 1], __argv[i + 2]);
+
     SystemParametersInfoA(SPI_SETFOREGROUNDLOCKTIMEOUT, 0, 0, SPIF_SENDCHANGE);
 
     // a restart for another renderer (#4688): the old process gone first
@@ -4289,9 +4581,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
     }
 
     // not PC's: gtasamf, the modding framework, is built into the game (no ASI loader): started before the game's
-    // own initialisation, stopped at the end (and by atexit on the early returns). It never stops the game.
+    // own initialisation, stopped at the end (and by atexit on the early returns). It never stops the game. Its log
+    // lines go to the ports' log too (GtasamfLog)
     {
-        gtasamf_embed_host gtasamfHost = {sizeof(gtasamf_embed_host), "sa_modern", GTASA_VERSION, GTASA_REVISION, NULL};
+        gtasamf_embed_host gtasamfHost = {sizeof(gtasamf_embed_host), "sa_modern", GTASA_VERSION, GTASA_REVISION, NULL,
+                                          GtasamfLog, NULL, GtasamfRwTable()};
         gtasamf_embed_start(&gtasamfHost);
     }
 
@@ -4318,14 +4612,14 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
         RsEventHandler(rsPREINITCOMMANDLINE, argv[i]);
     }
 
-    PSGLOBAL(m_field0) = InitInstance(instance);
+    PSGLOBAL(hWnd) = InitInstance(instance);
 
-    if (!PSGLOBAL(m_field0))
+    if (!PSGLOBAL(hWnd))
     {
         return FALSE;
     }
 
-    PSGLOBAL(m_field4) = instance;
+    PSGLOBAL(hInstance) = instance;
 
     ControlsManager.MakeControllerActionsBlank();
     ControlsManager.InitDefaultControlConfiguration();
@@ -4346,9 +4640,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
     // the saved renderer's driver, before RenderWare starts (#4688)
     SelectSavedRenderer();
 
-    if (!RsEventHandler(rsRWINITIALIZE, PSGLOBAL(m_field0)))
+    if (!RsEventHandler(rsRWINITIALIZE, PSGLOBAL(hWnd)))
     {
-        DestroyWindow((HWND)PSGLOBAL(m_field0));
+        DestroyWindow((HWND)PSGLOBAL(hWnd));
         // a renderer that didn't start (no OpenGL 4.1, say): why, now and in the next start's dialog; after the
         // window's gone, which would hide the message
         RendererStartFailed();
@@ -4361,15 +4655,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
     {
         if (PSGLOBAL(fullScreen))
         {
-            SetWindowLongA((HWND)PSGLOBAL(m_field0), GWL_STYLE, WS_POPUP);
-            SetWindowPos((HWND)PSGLOBAL(m_field0), NULL, 0, 0, 0, 0,
+            SetWindowLongA((HWND)PSGLOBAL(hWnd), GWL_STYLE, WS_POPUP);
+            SetWindowPos((HWND)PSGLOBAL(hWnd), NULL, 0, 0, 0, 0,
                          SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
         }
     }
-    else
+    else if (GetWindowMode() == WINDOW_MODE_FULL_SCREEN)  // the Display Mode's others (#5808): PlaceStartWindow
     {
-        SetWindowLongA((HWND)PSGLOBAL(m_field0), GWL_STYLE, WS_POPUP);
-        SetWindowPos((HWND)PSGLOBAL(m_field0), NULL, 0, 0, 0, 0,
+        SetWindowLongA((HWND)PSGLOBAL(hWnd), GWL_STYLE, WS_POPUP);
+        SetWindowPos((HWND)PSGLOBAL(hWnd), NULL, 0, 0, 0, 0,
                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
     }
 
@@ -4389,6 +4683,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
         RsEventHandler(rsCAMERASIZE, &rect);
     }
 
+    // the window in the Display Mode (#5808), and the game drawn at its size
+    if (GetWindowMode() != WINDOW_MODE_FULL_SCREEN)
+        PlaceStartWindow();
+
     SystemParametersInfoA(SPI_SETSCREENSAVEACTIVE, 0, 0, SPIF_SENDCHANGE);
     SystemParametersInfoA(SPI_SETPOWEROFFACTIVE, 0, 0, SPIF_SENDCHANGE);
     SystemParametersInfoA(SPI_SETLOWPOWERACTIVE, 0, 0, SPIF_SENDCHANGE);
@@ -4402,8 +4700,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
 
     SystemParametersInfoA(SPI_SETSTICKYKEYS, sizeof(STICKYKEYS), &stickyKeys, SPIF_SENDCHANGE);
 
-    ShowWindow((HWND)PSGLOBAL(m_field0), cmdShow);
-    UpdateWindow((HWND)PSGLOBAL(m_field0));
+    ShowWindow((HWND)PSGLOBAL(hWnd), cmdShow);
+    UpdateWindow((HWND)PSGLOBAL(hWnd));
 
     // the saved controls (sa.ini's, #5664), over the defaults set above: PC read gta_sa.set's here; then the device
     // selection's resolution, now that the controls in memory are the saved ones (psSelectDevice's resolutionToSave)
@@ -4455,7 +4753,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
                     // each, about 5 s at 60 Hz, with no skip). This build has neither EAX nor Nvidia code, so they're
                     // gone and the start goes straight to the movies. SkipIntro=1 (CLoadingScreen::SkipIntroSetting)
                     // goes straight to the first load instead, with no movie; the movies and the title after the load
-                    // also skip on a key, a mouse button or a pad button (CPad::StartUpSkipJustDown,
+                    // also skip on a key, a mouse button or a pad button (CPad::StartUpSkipJustUp,
                     // CLoadingScreen::TitleSkipped)
                     gGameState = CLoadingScreen::SkipIntroSetting() ? GS_INIT_ONCE : GS_INIT_LOGO_MPEG;
                     break;
@@ -4470,13 +4768,13 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
                     break;
 
                 // #5539: PC had a copy of its skip test in each movie state (a pad button or any pad input, a left
-                // click, Return, space, Alt or Tab). It's CPad::StartUpSkipJustDown's first line now, where any other
-                // key or mouse button skips too
+                // click, Return, space, Alt or Tab). StartUpSkipJustUp now waits for a key, mouse button or pad
+                // button to be released, so holding one cannot skip consecutive start-up screens.
                 case GS_LOGO_MPEG:
                 case GS_INTRO_MPEG:
                     CPad::UpdatePads();
 
-                    if (dontCreateVideoPlayer || CPad::StartUpSkipJustDown())
+                    if (dontCreateVideoPlayer || CPad::StartUpSkipJustUp())
                     {
                         gGameState++;
                     }
@@ -4531,7 +4829,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
                     break;
 
                 case GS_INIT_FRONTEND:
-                    FrontEndMenuManager.m_field33 = true;
+                    FrontEndMenuManager.m_bWantsToOpenMenu = true;
                     FrontEndMenuManager.m_MainMenu = true;
 
                     if (videoModeNotSelected)
@@ -4547,14 +4845,14 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
                     break;
 
                 case GS_FRONTEND:
-                    GetWindowPlacement((HWND)PSGLOBAL(m_field0), &placement);
+                    GetWindowPlacement((HWND)PSGLOBAL(hWnd), &placement);
 
                     if (placement.showCmd != SW_SHOWMINIMIZED)
                     {
                         RsEventHandler(rsFRONTENDIDLE, NULL);
                     }
 
-                    if (FrontEndMenuManager.m_field5c && !FrontEndMenuManager.WantsToLoad)
+                    if (FrontEndMenuManager.m_bMenuActive && !FrontEndMenuManager.WantsToLoad)
                     {
                         break;
                     }
@@ -4588,7 +4886,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
                         WaitForFrameLimit();
                         RsEventHandler(rsIDLE, (void *)TRUE);
                         // SilentPatch's fix: the cursor held in the window, but free in the menu, which has its own
-                        ClipCursorToGameWindow(!FrontEndMenuManager.m_field5c);
+                        ClipCursorToGameWindow(!FrontEndMenuManager.m_bMenuActive);
                     }
 
                     break;
@@ -4633,7 +4931,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
         else if (firstRun)
         {
             CTimer::Stop();
-            gGameState = FrontEndMenuManager.m_field5e == 1 ? GS_INIT_FRONTEND : GS_INIT_PLAYING_GAME;
+            gGameState = FrontEndMenuManager.m_bRestartToMenu == 1 ? GS_INIT_FRONTEND : GS_INIT_PLAYING_GAME;
         }
         else
         {
@@ -4644,7 +4942,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
         }
 
         firstRun = false;
-        FrontEndMenuManager.m_field5e = false;
+        FrontEndMenuManager.m_bRestartToMenu = false;
         FrontEndMenuManager.m_WantsToRestartGame = false;
     }
 
@@ -4656,7 +4954,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
     AudioEngine.Shutdown();
     FreeVideoModeList();
     RsEventHandler(rsRWTERMINATE, NULL);
-    DestroyWindow((HWND)PSGLOBAL(m_field0));
+    DestroyWindow((HWND)PSGLOBAL(hWnd));
     RsEventHandler(rsTERMINATE, NULL);
     gtasamf_embed_stop();
     free(argv);

@@ -348,6 +348,22 @@ void CPopCycle::UpdatePercentages()
     m_NumCops_Peds = LocalPercCops * CurrentMaxNumPeds;
     m_NumOther_Peds = LocalPercOther_Peds * CurrentMaxNumPeds;
 
+    // #5824: the zone's counts of peds by kind for the spawn distances, in the same shares (CPopulation::ScalePedCount:
+    // PC's at 1 and 1). The cars' are scaled where they're compared (CCarCtrl::ScaleCarCount), as their shares only
+    // pick the kind of car
+    {
+        const float TotalPeds = m_NumDealers_Peds + m_NumGangs_Peds + m_NumCops_Peds + m_NumOther_Peds;
+        const float ScaledPeds = CPopulation::ScalePedCount(TotalPeds);
+        if (TotalPeds > 0.0f && ScaledPeds != TotalPeds)
+        {
+            const float Scale = ScaledPeds / TotalPeds;
+            m_NumDealers_Peds *= Scale;
+            m_NumGangs_Peds *= Scale;
+            m_NumCops_Peds *= Scale;
+            m_NumOther_Peds *= Scale;
+        }
+    }
+
     m_NumDealers_Cars = LocalPercDealers * GetCurrentMaxNumCars();
     m_NumGangs_Cars = LocalPercGangs * GetCurrentMaxNumCars();
     m_NumCops_Cars = LocalPercCops * GetCurrentMaxNumCars();

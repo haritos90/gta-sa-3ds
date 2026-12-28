@@ -74,9 +74,10 @@ const float g_VehicleAtRestSqr = 0.015625f;
 
 const float CTaskSimpleGoTo::ms_fTargetRadius = 0.5f;
 
-// a cosine ease from 1 down to 0 over s in [0, 1] (placeholder name), as both CalcBlendRatio functions write it.
+// a cosine ease from 1 down to 0 over s in [0, 1], as both CalcBlendRatio functions write it.
 // Its own parentheses are what they need, as written out once cl factors it into (Cos(s * PI) + 1.0f) * 0.5f (#998)
-#define UNK_MACRO_66E710(s) ((CMaths::Cos((s) * PI) * 0.5f) + 0.5f)
+// real name unknown: named from what it computes, in both CalcBlendRatio functions (was UNK_MACRO_66E710)
+#define COSINE_EASE_DOWN(s) ((CMaths::Cos((s) * PI) * 0.5f) + 0.5f)
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's TaskGoTo.cpp has 23 of their 23 values as literals too, and no name is
@@ -1316,7 +1317,7 @@ float CTaskComplexFollowPointRoute::CalcBlendRatio(CPed *ped, bool slowing)
             s = 0.0f;
         else if (s > 1.0f)
             s = 1.0f;
-        m = UNK_MACRO_66E710(s);
+        m = COSINE_EASE_DOWN(s);
         if (slowing)
             m *= m_SpeedDecreaseAmt;
         else
@@ -1829,7 +1830,7 @@ float CTaskComplexFollowNodeRoute::CalcBlendRatio(CPed *ped, bool slowing)
             s = 0.0f;
         else if (s > 1.0f)
             s = 1.0f;
-        m = UNK_MACRO_66E710(s);
+        m = COSINE_EASE_DOWN(s);
         if (slowing)
             m *= m_SpeedDecreaseAmt;
         else
@@ -3038,10 +3039,6 @@ void CTaskComplexWanderStandard::ScanForStuff(CPed *pPed)
             LookForSexyCars(pPed);
     }
 #endif
-}
-
-void CTaskComplexWanderStandard::ScanForEffects(CPed *pPed)
-{
 }
 
 bool CTaskComplexWanderStandard::LookForChatPartners(CPed *pPed)

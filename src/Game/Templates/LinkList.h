@@ -30,6 +30,7 @@ public:
     void Shutdown();
     void Clear();
     CLink<T> *Insert(const T &item);
+    CLink<T> *InsertBefore(CLink<T> *pNext, const T &item);  // new (#5827): see its body
     CLink<T> *InsertSorted(const T &item);
     void Remove(CLink<T> *pLink);
     CLink<T> *GetFirst() { return &m_firstLink; }
@@ -126,6 +127,22 @@ inline CLink<T> *CLinkList<T>::InsertSorted(const T &item)
         pNewLink->item = item;
         pNewLink->Remove();
         pLink->m_pPrev->Insert(pNewLink);
+        return pNewLink;
+    }
+    return NULL;
+}
+
+// New (#5827): InsertSorted's insertion with the place already found, before pNext (a link of this list or GetLast()),
+// for a caller that finds it faster than the walk from the head (CVisibilityPlugins' sorted entity list)
+template <typename T>
+inline CLink<T> *CLinkList<T>::InsertBefore(CLink<T> *pNext, const T &item)
+{
+    CLink<T> *pNewLink = m_firstFreeLink.m_pNext;
+    if (pNewLink != &m_lastFreeLink)
+    {
+        pNewLink->item = item;
+        pNewLink->Remove();
+        pNext->m_pPrev->Insert(pNewLink);
         return pNewLink;
     }
     return NULL;

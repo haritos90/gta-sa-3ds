@@ -65,6 +65,8 @@ public:
 #define CARGEN_BOAT_RANGE (PortSettingsActiveWorldLimits().parkedBoat)
 #define CARGEN_RANGE (PortSettingsActiveWorldLimits().parkedCar)
 #endif
+// new (#5824): the vehicle pool slots a parked car past PC's range leaves free (CheckIfWithinRangeOfAnyPlayers)
+#define CARGEN_SPAWN_MIN_FREE_SLOTS 30
 // DoInternalProcessing: a tractor or combine by day drives off along the nearest road node within this distance, at
 // this cruise speed; CheckForBlockage looks at this many objects; CreateCarGenerator takes the vehicle models from
 // MODEL_LANDSTAL to this one, past the last (the 630 of VehicleModelInfo.h's VEHICLE_REMAP_SEARCH_LAST_MODEL). Real
@@ -73,10 +75,13 @@ public:
 #define CARGEN_FARM_VEHICLE_CRUISE_SPEED 7  // real name unknown
 #define CARGEN_MAX_BLOCKING_OBJECTS 8  // real name unknown
 #define CARGEN_LAST_VEHICLE_MODEL 630  // real name unknown
+// CheckForBlockage's room around each vehicle's collision box, in units: the fix of #5743's own
+#define CARGEN_BLOCKING_BOX_MARGIN 0.25f
 
 class CCarGenerator
 {
     friend class CTheCarGenerators;
+    friend class CSaveLayoutCheck;  // saved whole: its layout is PC's (SaveLayout.cpp)
 
     Int16 VisibleModel;
     uint8 car_remap1;

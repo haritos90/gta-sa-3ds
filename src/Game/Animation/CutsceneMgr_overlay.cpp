@@ -1182,10 +1182,6 @@ void CCutsceneMgr::SetCutsceneAnimToLoop(const char *pName)
     pAnim->SetFlag(ABA_FLAG_ISLOOPED);
 }
 
-void CCutsceneMgr::SetHeadAnim(const char *pName, CObject *pObject)
-{
-}
-
 void CCutsceneMgr::AttachObjectToBone(CObject *pObject, CObject *pParent, int32 boneId)
 {
     RpClump *pClump = (RpClump *)pParent->GetRwObject();
@@ -1291,7 +1287,7 @@ void CCutsceneMgr::Update_overlay()
 
 #ifdef PLATFORM_3DS
     // Freeze cutscene timers, captions, effects, and skip checks while paused.
-    if (FrontEndMenuManager.m_field5c || TIMER_PAUSED)
+    if (FrontEndMenuManager.m_bMenuActive || TIMER_PAUSED)
         return;
 #endif
 

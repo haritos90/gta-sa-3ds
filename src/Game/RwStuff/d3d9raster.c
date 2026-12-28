@@ -97,6 +97,85 @@ extern RwBool _rwD3D9SmoothGradients;
 LPDIRECT3DSURFACE9 _rwD3D9SmoothReadableSurface(LPDIRECT3DSURFACE9 surface);
 void _rwD3D9SmoothFillAlpha(LPDIRECT3DSURFACE9 surface);
 
+/* Render Scale (#5816, d3d9device.c): while the scene is drawn at the scale, RW's render surface is the scene's,
+   _rwD3D9SceneFrameScale the frame's scale (1 for none). The camera's copies (CPostEffects' front buffer) and locks
+   (the camera's photos) take the game's rectangles at each surface's size: a camera texture the scene is copied into is
+   made again at the scale (D3D9SceneCopyTarget), and a multisampled scene is read from its resolve */
+extern RwReal _rwD3D9SceneFrameScale;
+LPDIRECT3DSURFACE9 _rwD3D9SceneReadableSurface(LPDIRECT3DSURFACE9 surface);
+
+/* a surface's size over a raster's */
+static void
+D3D9SurfaceScale(LPDIRECT3DSURFACE9 surface, const RwRaster *topRaster, RwReal *x, RwReal *y)
+{
+    D3DSURFACE_DESC desc;
+
+    *x = *y = 1.0f;
+    if (surface == NULL || topRaster->width <= 0 || topRaster->height <= 0)
+    {
+        return;
+    }
+
+    IDirect3DSurface9_GetDesc(surface, &desc);
+    *x = (RwReal)desc.Width / topRaster->width;
+    *y = (RwReal)desc.Height / topRaster->height;
+}
+
+/* a camera texture (not a cube's) the scene is copied into, made again at the frame's scale (as far as the device's
+   largest texture allows; its raster's size at 1), its format kept */
+static void
+D3D9SceneCopyTarget(RwRaster *topRaster, _rwD3D9RasterExt *topRasExt)
+{
+    LPDIRECT3DTEXTURE9 texture;
+    LPDIRECT3DSURFACE9 level;
+    D3DSURFACE_DESC desc;
+    RwReal scale = _rwD3D9SceneFrameScale;
+    RwUInt32 width, height;
+
+    if (topRasExt->cube || topRasExt->texture == NULL || topRaster->cType != rwRASTERTYPECAMERATEXTURE)
+    {
+        return;
+    }
+
+    if (topRaster->width * scale > _RwD3D9DeviceCaps.MaxTextureWidth)
+    {
+        scale = (RwReal)_RwD3D9DeviceCaps.MaxTextureWidth / topRaster->width;
+    }
+
+    if (topRaster->height * scale > _RwD3D9DeviceCaps.MaxTextureHeight)
+    {
+        scale = (RwReal)_RwD3D9DeviceCaps.MaxTextureHeight / topRaster->height;
+    }
+
+    if (scale < 1.0f)
+    {
+        scale = 1.0f;
+    }
+
+    width = (RwUInt32)(topRaster->width * scale + 0.5f);
+    height = (RwUInt32)(topRaster->height * scale + 0.5f);
+
+    if (FAILED(IDirect3DTexture9_GetSurfaceLevel((LPDIRECT3DTEXTURE9)topRasExt->texture, 0, &level)))
+    {
+        return;
+    }
+
+    IDirect3DSurface9_GetDesc(level, &desc);
+    IDirect3DSurface9_Release(level);
+
+    if (desc.Width == width && desc.Height == height)
+    {
+        return;
+    }
+
+    if (SUCCEEDED(IDirect3DDevice9_CreateTexture(_RwD3DDevice, width, height, 1, desc.Usage & D3DUSAGE_RENDERTARGET,
+                                                 desc.Format, D3DPOOL_DEFAULT, &texture, NULL)))
+    {
+        IDirect3DTexture9_Release((LPDIRECT3DTEXTURE9)topRasExt->texture);
+        topRasExt->texture = texture;
+    }
+}
+
 /* whether a top raster is a camera texture of PC's X8R8G8B8 made 16-bit, whose alpha has to read as 1 as PC's does
    (d3d9device.c's _rwD3D9SmoothFillAlpha) */
 RwBool
@@ -600,6 +679,7 @@ _rwD3D9RasterLock(void *pixelsIn, void *rasterIn, RwInt32 accessMode)
     {
         LPDIRECT3DSURFACE9 surface;
         D3DSURFACE_DESC desc;
+        RwBool scaledLock = FALSE; /* Render Scale's (#5816) */
 
         if ((raster->cType & rwRASTERTYPEMASK) == rwRASTERTYPECAMERATEXTURE)
         {
@@ -634,6 +714,31 @@ _rwD3D9RasterLock(void *pixelsIn, void *rasterIn, RwInt32 accessMode)
         }
 
         IDirect3DSurface9_GetDesc(surface, &desc);
+
+        /* Render Scale (#5816): a surface of another size than the raster (the scene at the scale, a camera texture
+           made at it) read at the raster's size, through a render target of that size (from the scene's resolve) */
+        if (_rwD3D9SceneFrameScale != 1.0f && (accessMode & rwRASTERLOCKREAD) && mipLevel == 0 &&
+            (desc.Width != (UINT)topRaster->width || desc.Height != (UINT)topRaster->height))
+        {
+            LPDIRECT3DSURFACE9 sized;
+
+            if (SUCCEEDED(IDirect3DDevice9_CreateRenderTarget(_RwD3DDevice, topRaster->width, topRaster->height,
+                                                              desc.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &sized,
+                                                              NULL)))
+            {
+                IDirect3DDevice9_StretchRect(_RwD3DDevice, _rwD3D9SceneReadableSurface(surface), NULL, sized, NULL,
+                                             D3DTEXF_LINEAR);
+                if ((raster->cType & rwRASTERTYPEMASK) == rwRASTERTYPECAMERATEXTURE)
+                {
+                    IDirect3DSurface9_Release(surface);
+                }
+
+                /* released below as a camera texture's surface is; the camera's own isn't (RW's render surface) */
+                surface = sized;
+                scaledLock = TRUE;
+                IDirect3DSurface9_GetDesc(surface, &desc);
+            }
+        }
 
         /* Smooth Gradients' 16-bit surfaces (#5614) are locked as 8-bit ones, converted */
         hr = IDirect3DDevice9_CreateOffscreenPlainSurface(_RwD3DDevice, desc.Width, desc.Height,
@@ -686,7 +791,7 @@ _rwD3D9RasterLock(void *pixelsIn, void *rasterIn, RwInt32 accessMode)
             }
         }
 
-        if ((raster->cType & rwRASTERTYPEMASK) == rwRASTERTYPECAMERATEXTURE)
+        if ((raster->cType & rwRASTERTYPEMASK) == rwRASTERTYPECAMERATEXTURE || scaledLock)
         {
             IDirect3DSurface9_Release(surface);
         }
@@ -1235,6 +1340,13 @@ rwD3D9RasterCopyQuad(RwRaster *raster, const RwRect *rect, RwBool scale)
 
     topRasExt = RASTEREXTFROMRASTER(dstTopRaster);
 
+    /* Render Scale (#5816): a camera texture the scene's copied into at the frame's scale */
+    if (srcTopRaster->cType == rwRASTERTYPECAMERA && srcSurface == _RwD3D9RenderSurface &&
+        dstTopRaster->cType == rwRASTERTYPECAMERATEXTURE)
+    {
+        D3D9SceneCopyTarget(dstTopRaster, topRasExt);
+    }
+
     if (dstTopRaster->cType != rwRASTERTYPECAMERA)
     {
         if (topRasExt->cube)
@@ -1324,7 +1436,38 @@ rwD3D9RasterCopyQuad(RwRaster *raster, const RwRect *rect, RwBool scale)
                 }
             }
 
-            hr = IDirect3DDevice9_StretchRect(_RwD3DDevice, srcSurface, &srcRect, dstSurface, &dstRect, filter);
+            /* Render Scale (#5816): each rectangle at its surface's size, a multisampled scene from its resolve */
+            {
+                RwReal sx, sy, dx, dy;
+
+                sx = sy = dx = dy = 1.0f;
+                if (_rwD3D9SceneFrameScale != 1.0f)
+                {
+                    D3D9SurfaceScale(srcSurface, srcTopRaster, &sx, &sy);
+                    D3D9SurfaceScale(dstSurface, dstTopRaster, &dx, &dy);
+                }
+
+                if (sx != 1.0f || sy != 1.0f || dx != 1.0f || dy != 1.0f)
+                {
+                    srcRect.left = (LONG)(srcRect.left * sx + 0.5f);
+                    srcRect.top = (LONG)(srcRect.top * sy + 0.5f);
+                    srcRect.right = (LONG)(srcRect.right * sx + 0.5f);
+                    srcRect.bottom = (LONG)(srcRect.bottom * sy + 0.5f);
+                    dstRect.left = (LONG)(dstRect.left * dx + 0.5f);
+                    dstRect.top = (LONG)(dstRect.top * dy + 0.5f);
+                    dstRect.right = (LONG)(dstRect.right * dx + 0.5f);
+                    dstRect.bottom = (LONG)(dstRect.bottom * dy + 0.5f);
+                    if ((sx != dx || sy != dy) &&
+                        (_RwD3D9DeviceCaps.StretchRectFilterCaps &
+                         (D3DPTFILTERCAPS_MINFLINEAR | D3DPTFILTERCAPS_MAGFLINEAR)))
+                    {
+                        filter = D3DTEXF_LINEAR;
+                    }
+                }
+            }
+
+            hr = IDirect3DDevice9_StretchRect(_RwD3DDevice, _rwD3D9SceneReadableSurface(srcSurface), &srcRect,
+                                              dstSurface, &dstRect, filter);
         }
     }
 

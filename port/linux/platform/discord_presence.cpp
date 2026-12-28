@@ -52,6 +52,7 @@
 #include "Vehicles/Vehicle.h"
 #include "win/GameState.h"
 #include "win/osw.h"
+#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 LONG ReadRegistryValue(const char *name, void *data, DWORD *type, DWORD size);  // osw.cpp's, osw_linux.cpp's
 LONG WriteRegistryString(const char *name, const char *value);
@@ -404,7 +405,7 @@ static bool SendActivity(Connection c, const char *details, const char *state, l
     }
     sprintf(json + strlen(json), "},\"nonce\":\"%u\"}", nonce);
     if (Traced())
-        fprintf(stderr, "port: discord: %s\n", details ? json : "clearing the activity");
+        PortLogInfo("port: discord: %s\n", details ? json : "clearing the activity");
     return SendFrame(c, OP_FRAME, json, strlen(json));
 }
 
@@ -431,7 +432,7 @@ static bool Service(Connection c, bool *ready)
         else if (opcode == OP_CLOSE)
         {
             if (Traced())
-                fprintf(stderr, "port: discord: closed: %s\n", buffer);
+                PortLogInfo("port: discord: closed: %s\n", buffer);
             return false;
         }
         else if (opcode == OP_FRAME)
@@ -439,7 +440,7 @@ static bool Service(Connection c, bool *ready)
             if (strstr(buffer, "\"READY\""))
                 *ready = true;
             if (Traced() && strstr(buffer, "\"ERROR\""))
-                fprintf(stderr, "port: discord: %s\n", buffer);
+                PortLogInfo("port: discord: %s\n", buffer);
         }
     }
 }
@@ -473,7 +474,7 @@ static void WorkerLoop()
         if (c != NO_CONNECTION && !Service(c, &ready))
         {
             if (Traced())
-                fprintf(stderr, "port: discord: the connection ended\n");
+                PortLogInfo("port: discord: the connection ended\n");
             CloseConnection(c);
             c = NO_CONNECTION;
             activityShown = false;
@@ -490,7 +491,7 @@ static void WorkerLoop()
                 c = NO_CONNECTION;
                 activityShown = false;
                 if (Traced())
-                    fprintf(stderr, "port: discord: %s\n", quit ? "the game's end: disconnected" : "off: disconnected");
+                    PortLogInfo("port: discord: %s\n", quit ? "the game's end: disconnected" : "off: disconnected");
             }
             if (quit)
                 break;
@@ -506,8 +507,8 @@ static void WorkerLoop()
                 {
                     static bool traced = false;
                     if (Traced() && !traced)
-                        fprintf(stderr, "port: discord: no Discord running (trying again every %d s)\n",
-                                DISCORD_RETRY_MS / 1000);
+                        PortLogInfo("port: discord: no Discord running (trying again every %d s)\n",
+                                    DISCORD_RETRY_MS / 1000);
                     traced = true;
                     nextAttempt = now + DISCORD_RETRY_MS;  // silent: Discord isn't running
                 }
@@ -515,7 +516,7 @@ static void WorkerLoop()
                 {
                     static const char handshake[] = "{\"v\":1,\"client_id\":\"" DISCORD_APPLICATION_ID "\"}";
                     if (Traced())
-                        fprintf(stderr, "port: discord: connected to %s\n", where);
+                        PortLogInfo("port: discord: connected to %s\n", where);
                     ready = false;
                     connectedAt = now;
                     sentDetails[0] = sentState[0] = 0;
@@ -533,7 +534,7 @@ static void WorkerLoop()
             if (now - connectedAt > DISCORD_REPLY_MS)
             {
                 if (Traced())
-                    fprintf(stderr, "port: discord: no READY: disconnected\n");
+                    PortLogInfo("port: discord: no READY: disconnected\n");
                 CloseConnection(c);
                 c = NO_CONNECTION;
                 nextAttempt = now + DISCORD_RETRY_MS;
@@ -720,7 +721,7 @@ void DiscordPresenceProcess()
         StartTime = (long long)time(NULL);
         WantedOn = GetDiscordPresence() != 0;
         if (!StartWorker() && Traced())
-            fprintf(stderr, "port: discord: no thread\n");
+            PortLogInfo("port: discord: no thread\n");
     }
 
     if (!CTheScripts::IsPlayerOnAMission())
@@ -737,7 +738,7 @@ void DiscordPresenceProcess()
         strcpy(details, "In the main menu");
     else
     {
-        if (FrontEndMenuManager.m_field5c)  // the pause menu is open
+        if (FrontEndMenuManager.m_bMenuActive)  // the pause menu is open
             strcpy(details, "Paused");
         else if (CTheScripts::IsPlayerOnAMission())
             strcpy(details, MissionTitle[0] ? MissionTitle : "On a mission");

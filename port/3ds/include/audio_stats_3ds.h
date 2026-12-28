@@ -44,7 +44,7 @@ enum PortAudioWaitPlace {
     PORT_AUDIO_WAIT_USER_SKIP,
     // CAEStreamThread::PlayTrack and StopTrack: the request lock, inside the waits above too
     PORT_AUDIO_WAIT_REQUEST_LOCK,
-    // CUserTracksStuff::InitializeUtrax: a track being opened, then the user track lock
+    // CAEUserRadioTrackManager::InitializeUtrax: a track being opened, then the user track lock
     PORT_AUDIO_WAIT_USER_TRACKS,
     PORT_AUDIO_WAIT_PLACES
 };

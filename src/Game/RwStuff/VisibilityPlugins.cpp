@@ -1,4 +1,5 @@
 #include <new>
+#include <string.h>
 #include "VisibilityPlugins.h"
 #include "handy.h"
 #include "lights.h"
@@ -22,6 +23,9 @@
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (8556e0-855780, #383)
 #include "../Vehicles/handlingMgr.h"
 #include "../Core/Renderer.h"
+#include "../Control/carctrl.h"
+#include "../Peds/population.h"
+#include <stdint.h>
 #ifdef PLATFORM_3DS
 #include "flight_vis_3ds.h"
 #include "geocache_3ds.h"
@@ -30,9 +34,6 @@
 #include "vehicle_batch_3ds.h"
 #include "vehicle_lod_3ds.h"
 #include "ps2_dist_3ds.h"
-#endif
-
-#ifdef PLATFORM_3DS
 #define PORT_VEHICLE_PART(part) PortVehiclePartScope portPart(part)
 #else
 #define PORT_VEHICLE_PART(part)
@@ -186,6 +187,45 @@ RwBool CVisibilityPlugins::PluginAttach()
     return (ms_atomicPluginOffset != -1 && ms_clumpPluginOffset != -1);
 }
 
+#ifdef PLATFORM_3DS
+// Keep the sorted alpha entity list compact within console static memory limits.
+#define ALPHA_ENTITY_LIST_SIZE 400
+#else
+#define ALPHA_ENTITY_LIST_SIZE (MAX_VISIBLE_ENTITY_PTRS + MAX_VISIBLE_LOD_PTRS + 200)  // #5741's; the name is ours
+#endif
+
+// New (#5827): the sorted entity list's links in its order, nearest first, so that an entity's place in it is found by
+// bisection. PC's InsertSorted walks the list from its nearest entry to the first as far as or further than the new
+// one, which is fine for the few dozen entities PC put in it; with DrawDistanceToFog (#5729) the draw-last and fading
+// entities in view over a city in clear weather are a thousand or more (1,100 from 250 m over Los Santos at 18:30 in
+// EXTRASUNNY_COUNTRYSIDE), and those walks took 3 ms of every frame. The bisection finds the same link (the first as
+// far or further: the list is in order), so the list and what's drawn are PC's. Real names unknown: new
+static CLink<CVisibilityPlugins::AlphaObjectInfo> *AlphaEntityOrder[ALPHA_ENTITY_LIST_SIZE];
+static int32 NumAlphaEntityOrder;
+
+static CLink<CVisibilityPlugins::AlphaObjectInfo> *InsertIntoAlphaEntityList(
+    CLinkList<CVisibilityPlugins::AlphaObjectInfo> &list, const CVisibilityPlugins::AlphaObjectInfo &info)
+{
+    int32 low = 0, high = NumAlphaEntityOrder;
+    while (low < high)
+    {
+        int32 middle = (low + high) / 2;
+        if (AlphaEntityOrder[middle]->item >= info)
+            high = middle;
+        else
+            low = middle + 1;
+    }
+    CLink<CVisibilityPlugins::AlphaObjectInfo> *pNewLink =
+        list.InsertBefore(low < NumAlphaEntityOrder ? AlphaEntityOrder[low] : list.GetLast(), info);
+    if (pNewLink == NULL)
+        return NULL;
+    memmove(&AlphaEntityOrder[low + 1], &AlphaEntityOrder[low],
+            (NumAlphaEntityOrder - low) * sizeof(AlphaEntityOrder[0]));
+    AlphaEntityOrder[low] = pNewLink;
+    NumAlphaEntityOrder++;
+    return pNewLink;
+}
+
 void CVisibilityPlugins::Initialise()
 {
     m_alphaList.Init(20);
@@ -196,12 +236,12 @@ void CVisibilityPlugins::Initialise()
     m_alphaBoatAtomicList.GetFirst()->item.dist = 0.0f;
     m_alphaBoatAtomicList.GetLast()->item.dist = 100000000.0f;
 
-#ifdef PLATFORM_3DS
-    // Double alpha entity capacity so dense fading forests never spill into opaque passes.
-    m_alphaEntityList.Init(400);
-#else
-    m_alphaEntityList.Init(200);
-#endif
+    // #5741: PC held 200 entities here. With #5729's Draw Distance above 1.8 several hundred fade at once in a street,
+    // and a full list made InsertEntityIntoSortedList fail: a vehicle was then drawn in RenderEverythingBarRoads' loop
+    // at its alpha test reference of 140, not RenderEntity's 100, which took out its windows (and the translucent parts
+    // of whatever else didn't fit). Every entity this list takes comes from the render lists, so it holds as many as
+    // they do, and PC's 200 more for the draw-last ones
+    m_alphaEntityList.Init(ALPHA_ENTITY_LIST_SIZE);
     m_alphaEntityList.GetFirst()->item.dist = 0.0f;
     m_alphaEntityList.GetLast()->item.dist = 100000000.0f;
 
@@ -646,6 +686,8 @@ int32 CVisibilityPlugins::CalculateFadingAtomicAlpha(CBaseModelInfo *pModelInfo,
     // 8 bits (RenderAtomicWithAlpha), so a rock or a hillside drawn over its LOD went from see-through to solid and back
     // as the camera moved, and looked like its lighting changing. Without DrawDistanceToFog it's PC's range
     lodDist = CRenderer::GetMapEntityDrawDistance(pEntity, pModelInfo, lodDist);
+    // #5782: SetupMapEntityVisibility's fade length, FogFadePercent of the range with DrawDistanceToFog
+    fadeDist = CRenderer::GetMapEntityFadeLength(lodDist, fadeDist);
 
 #ifdef PLATFORM_3DS
     const float flightFadeBlend = CRenderer::PortGetFlightFoliageFadeBlend();
@@ -662,8 +704,11 @@ int32 CVisibilityPlugins::CalculateFadingAtomicAlpha(CBaseModelInfo *pModelInfo,
     ratio = (lodDist + 20.0f - dist) / fadeDist;
     if (ratio > 1.0f)
         ratio = 1.0f;
+    if (ratio < 0.0f)  // #5734: never below 0, where the material's 8-bit alpha wrapped round
+        ratio = 0.0f;
 
-    return ratio * pModelInfo->GetAlpha();
+    // #5782: times the entity's fade in (FogFadeInMs), 1 when it has none or it's done
+    return ratio * pModelInfo->GetAlpha() * (CRenderer::GetEntityFadeInAlpha(pEntity) / 255.0f);
 }
 
 void CVisibilityPlugins::SetupRenderFadingAtomic(CBaseModelInfo *pModelInfo, int32 alpha)
@@ -1175,7 +1220,9 @@ void CVisibilityPlugins::SetRenderWareCamera(RwCamera *pCamera)
 
     ms_vehicleLod0RenderMultiPassDist = 2.0f * SQR(TheCamera.GenerationDistMultiplier * 45.0f);
     ms_vehicleLod0Dist = 2.0f * SQR(TheCamera.GenerationDistMultiplier * 70.0f);
-    ms_vehicleLod1Dist = 2.0f * SQR(TheCamera.GenerationDistMultiplier * 150.0f);
+    // #5824: the vehicles' and the peds' drawn distances (past them they aren't drawn) times Car and Pedestrian Spawn
+    // Distance, as the distances they're made and removed at (CCarCtrl, CPopulation): 1 is PC's
+    ms_vehicleLod1Dist = 2.0f * SQR(TheCamera.GenerationDistMultiplier * 150.0f * CCarCtrl::GetCarSpawnDistScale());
     ms_bigVehicleLod0Dist = 2.0f * SQR(TheCamera.GenerationDistMultiplier * 150.0f);
 #ifdef PLATFORM_3DS
     // Scale vehicle LOD thresholds to match PS2 screen-space pixel sizes on 3DS.
@@ -1186,7 +1233,7 @@ void CVisibilityPlugins::SetRenderWareCamera(RwCamera *pCamera)
     gPortCullCompsDist = ms_cullCompsDist;
 #endif
 
-    ms_pedLodDist = 2.0f * SQR(TheCamera.LODDistMultiplier * 60.0f);
+    ms_pedLodDist = 2.0f * SQR(TheCamera.LODDistMultiplier * 60.0f * CPopulation::GetPedSpawnDistScale());
     ms_pedFadeDist = 2.0f * SQR(TheCamera.LODDistMultiplier * 70.0f);
 #ifdef PLATFORM_3DS
     if (PortPs2VisibilityActive())
@@ -1313,6 +1360,7 @@ void CVisibilityPlugins::InitAlphaAtomicList()
 void CVisibilityPlugins::InitAlphaEntityList()
 {
     m_alphaEntityList.Clear();
+    NumAlphaEntityOrder = 0;  // #5827
     m_alphaBoatAtomicList.Clear();
     m_alphaUnderwaterEntityList.Clear();
     m_alphaReallyDrawLastList.Clear();
@@ -1354,7 +1402,7 @@ Bool8 CVisibilityPlugins::InsertEntityIntoSortedList(CEntity *pEntity, float dis
     if (pEntity->m_nFlags.bUnderwater)
         return m_alphaUnderwaterEntityList.InsertSorted(info) != NULL;
 
-    return m_alphaEntityList.InsertSorted(info) != NULL;
+    return InsertIntoAlphaEntityList(m_alphaEntityList, info) != NULL;  // #5827: PC's InsertSorted
 }
 
 Bool8 CVisibilityPlugins::InsertEntityIntoUnderwaterList(CEntity *pEntity, float dist)
@@ -1374,7 +1422,7 @@ Bool8 CVisibilityPlugins::InsertObjectIntoSortedList(void *pObj, float dist, Ren
     info.RenderFn = fn;
     info.dist = dist;
 
-    return m_alphaEntityList.InsertSorted(info) != NULL;
+    return InsertIntoAlphaEntityList(m_alphaEntityList, info) != NULL;  // #5827: PC's InsertSorted
 }
 
 Bool8 CVisibilityPlugins::InsertAtomicIntoReallyDrawLastList(RpAtomic *pAtomic, float dist)
@@ -1474,12 +1522,12 @@ void CVisibilityPlugins::RenderEntity(void *pObj, float dist)
     }
     else
     {
-        if (!CGame::currArea && !pModelInfo->GetDontWriteZBuffer())
-            RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)100);
-        else
-            RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+        uint32 alphaRef = (!CGame::currArea && !pModelInfo->GetDontWriteZBuffer()) ? 100 : 0;
+        RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)(uintptr_t)alphaRef);
 
-        CRenderer::RenderOneNonRoad(pEntity);
+        // #5749: a draw-last entity's translucent texels after the whole list (CRenderer::RenderAlphaEdges)
+        if (!CRenderer::RenderOpaqueTexelsFirst(pEntity, alphaRef, dist))
+            CRenderer::RenderOneNonRoad(pEntity);
     }
 
     if (pModelInfo->GetDontWriteZBuffer())

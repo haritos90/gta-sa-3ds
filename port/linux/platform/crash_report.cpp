@@ -24,6 +24,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <execinfo.h>
+#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 #if defined(__linux__)
 #include <link.h>
@@ -395,6 +396,9 @@ void CrashHandler(int signal, siginfo_t *info, void *context)
         close(fd);
     }
 
+    // the log's lines logged before the crash on stderr ahead of the report (#5733): its thread is waited for, with
+    // atomics and nanosleep only; not if it doesn't come (the crash is in it)
+    PortLogCrashDrain(500);
     // step 2: the watchdog's report, which replaces the short one and goes to stderr; the short one there if it fails
     bool full = fd >= 0 && PortHangWatchdogCrashReport(&crash, 20000);
     if (!full)

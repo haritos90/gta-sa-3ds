@@ -126,6 +126,8 @@
 #define PF_STREAMING_PERIOD_MASK 511  // real name unknown
 #define PF_PLAYER_STREAM_RANGE 350.0f  // real name unknown
 #define PF_EXTRA_STREAM_RANGE 300.0f  // real name unknown
+// new (#5824): how much further than the cars' removal range UpdateStreaming loads the paths
+#define PF_SPAWN_STREAM_MARGIN 30.0f
 
 // Interiors: the cutoff for an interior node's nearest exterior node, the group an interior's nodes get when it has no
 // link outside (its slot added), and the distance a dynamic link is given
@@ -370,16 +372,10 @@ public:
                                   UInt8 Speed, bool bRoadBlock, bool bWaterNode, UInt8 Density, bool bUnderBridge,
                                   UInt8 ArgSpecialFunction);
     void ArrangeOneNodeList(CPathInfoForObject *, Int16);
-    void RegisterMarker(CVector *pCoors);
     bool ThisNodeWillLeadIntoADeadEnd(CPathNode *pToNode, CPathNode *pFromNode);
     void TidyUpNodeSwitchesAfterMission();
-    void SwitchRoadsInAngledArea(float X1, float Y1, float Z1, float X2, float Y2, float Z2, float DistanceFrom1To4,
-                                 Bool8 bCarNodes, Bool8 bOnOrOff);
     bool ThisNodeHasToBeSwitchedOff(CPathNode *pNode);
     void UnMarkAllRoadNodesAsDontWander();
-    void MarkRoadsBetweenLevelsInArea(float MinX, float MaxX, float MinY, float MaxY, float MinZ, float MaxZ);
-    void PedMarkRoadsBetweenLevelsInArea(float MinX, float MaxX, float MinY, float MaxY, float MinZ, float MaxZ);
-    void MarkRoadsBetweenLevelsNodeAndNeighbours(Int32 Node);
     bool TestForPedTrafficLight(CNodeAddress Node1, CNodeAddress Node2);
     bool TestCrossesRoad(CNodeAddress Node1, CNodeAddress Node2);
     void FindNextNodeWandering(UInt8 GraphType, CVector CurrentCoors, CNodeAddress *pCurrentNode,

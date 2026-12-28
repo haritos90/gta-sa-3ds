@@ -214,7 +214,6 @@ public:
     void AddAudioEvent(tAudioEvent AudioEvent, CEntity *pEntity);
     virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime);  // vtable 0
     static void StaticInitialise();
-    static void StaticService();
     static tVehicleAudioSettings *StaticGetPlayerVehicleAudioSettingsForRadio();
     static void DisableHelicoptors();
     static void EnableHelicoptors();
@@ -308,22 +307,16 @@ private:
     void StopGenericEngineSound(Int16 SoundType);
     void ProcessBoatMovingOverWater(cVehicleParams &VehicleParams);
     void ProcessDummyTrainEngine(cVehicleParams &VehicleParams);
-    void ProcessPlayerTrainEngine(cVehicleParams &VehicleParams);
     void UpdateTrainSound(Int16 SoundType, Int16 SlotID, Int16 SoundID, float Frequency, float Volume);
     void ProcessTrainTrackSound(cVehicleParams &VehicleParams);
     void ProcessPlayerTrainBrakes(cVehicleParams &VehicleParams);
     void PlayTrainBrakeSound(Int16 SurfaceSoundID, float Frequency, float VehicleRelativeVolume);
     void ProcessSpecialVehicle(cVehicleParams &VehicleParams);
     void ProcessDummyRCPlane(cVehicleParams &vp);
-    void ProcessPlayerRCPlane(cVehicleParams &vp);
     void ProcessDummyRCHeli(cVehicleParams &vp);
-    void ProcessPlayerRCHeli(cVehicleParams &vp);
     void ProcessDummyRCCar(cVehicleParams &vp);
-    void ProcessPlayerRCCar(cVehicleParams &vp);
     void ProcessDummyHovercraft(cVehicleParams &vp);
-    void ProcessPlayerHovercraft(cVehicleParams &vp);
     void ProcessDummyGolfCart(cVehicleParams &vp);
-    void ProcessPlayerGolfCart(cVehicleParams &vp);
     void ProcessPlayerCombine(cVehicleParams &vp);
     void ProcessEngineDamage(cVehicleParams &vp);
     void UpdateGenericVehicleSound(Int16 SoundType, Int16 SlotID, Int16 BankID, Int16 SoundID, float fFrequency,

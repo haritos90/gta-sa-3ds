@@ -11,6 +11,9 @@
 // WeaponInfo.cpp's initialisers and these; protCheck.cpp, next in link order, reads neither header, as in Android's
 #include "../Vehicles/handlingMgr.h"
 #include "../FrontEnd/Frontend.h"
+#ifndef PLATFORM_3DS
+#include "../Core/Screenshot.h"  // not PC's: F12's screenshots (#5829)
+#endif
 
 // Android's (event.cpp:6); nothing on PC reads it
 RwInt32 LastFiveKeyPresses[5];
@@ -173,6 +176,11 @@ RsEventStatus HandleKeyDown(RsKeyStatus *pKeyStatus)
         case rsF10:
         case rsF11:
         case rsF12:
+#ifndef PLATFORM_3DS
+            // not PC's: F12 saves a screenshot (#5829, Screenshot.h), once when it goes down (not at its repeats)
+            if (c == rsF12 && CPad::TempKeyState.kFunc[c - rsF1] == 0)
+                PortScreenshotRequest();
+#endif
             CPad::TempKeyState.kFunc[c - rsF1] = PAD_BUTTON_DOWN;
             break;
         default:
@@ -645,7 +653,7 @@ static RsEventStatus HandlePadButtonDown(RwInt32 *pPadID)
         if (ControlsManager.m_arrJoyButtonState[ButtonNum] == true)
             JoyButtonPressed = (eJOY_BUTTONS)(ButtonNum + 1);
 
-        if (!FrontEndMenuManager.m_field5c && !UsingDebugPad)
+        if (!FrontEndMenuManager.m_bMenuActive && !UsingDebugPad)
             ControlsManager.AffectControllerStateOn_ButtonDown(JoyButtonPressed, JOY_STICK);
         else
             ControlsManager.UpdateJoyInConfigMenus_ButtonDown(JoyButtonPressed, PadID);
@@ -687,7 +695,7 @@ static RsEventStatus HandlePadButtonUp(RwInt32 *pPadID)
         if (ControlsManager.m_arrJoyButtonState[ButtonNum] == false)
             JoyButtonReleased = (eJOY_BUTTONS)(ButtonNum + 1);
 
-        if (!FrontEndMenuManager.m_field5c && !UsingDebugPad && !InCutScene)
+        if (!FrontEndMenuManager.m_bMenuActive && !UsingDebugPad && !InCutScene)
             ControlsManager.AffectControllerStateOn_ButtonUp(JoyButtonReleased, JOY_STICK);
         else
             ControlsManager.UpdateJoyInConfigMenus_ButtonUp(JoyButtonReleased, PadID);

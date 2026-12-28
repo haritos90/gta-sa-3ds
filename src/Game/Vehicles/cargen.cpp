@@ -12,6 +12,7 @@
 #include "../Core/World.h"
 #include "../Core/player.h"
 #include "../Maths/Maths.h"
+#include "../Maths/Vector2D.h"
 #include "../ModelInfo/ModelInfo.h"
 #include "../ModelInfo/VehicleModelInfo.h"
 #include "../Renderer/occlusion.h"
@@ -195,18 +196,26 @@ void CCarGenerator::DoInternalProcessing()
     }
     else
     {
-        if (CheckForBlockage(VisibleModel))
-        {
-            NextGen += CARGEN_RETRY_TIME;
-            return;
-        }
-
+        // A fix of PC's own (#5743): PC tested for blockage before it asked for the model. A vehicle's collision
+        // comes with its model, so with the model not yet loaded CheckForBlockage had no box for it and took anything
+        // within 2 units (and 1 up or down) as in the way, and the generator waited until the player left: the bike
+        // school's prize bikes stand closer than that. The model is asked for first now, and the test made once it's
+        // in, with the vehicle's own collision box
         CStreaming::RequestModel(VisibleModel, STRFLAG_FORCE_LOAD);
         CarModelToUse = VisibleModel;
 
         if (VisibleModel == MODEL_HOTDOG)
         {
             CStreaming::RequestModel(MODEL_BMOCHIL, STRFLAG_FORCE_LOAD);
+        }
+
+        if (!CStreaming::HasModelLoaded(VisibleModel))
+            return;
+
+        if (CheckForBlockage(VisibleModel))
+        {
+            NextGen += CARGEN_RETRY_TIME;
+            return;
         }
     }
 
@@ -506,6 +515,65 @@ void CCarGenerator::Setup(const float ix, const float iy, const float iz, const 
     m_used = true;
 }
 
+// A fix of PC's own (#5743): whether a vehicle's collision box, seen from above, overlaps the box of the one a
+// generator makes (its model, placed at the generator's place and heading), with Margin units of room around each.
+// Separating axes: two rectangles meet only when no axis of either parts them. Real name unknown: the fix's own
+static bool CarGeneratorBoxesOverlap2D(const CColModel &NewColModel, const CVector &NewPos, float NewHeading,
+                                       CEntity *pOther, const CColModel &OtherColModel, float Margin)
+{
+    CVector2D axes[2][2];  // [rectangle][its right, its forward], unit length
+    CVector2D centres[2];
+    float halves[2][2];  // [rectangle][along right, along forward]
+
+    // the new vehicle's: CPlaceable::SetOrientation(0, 0, heading), as DoInternalProcessing turns it
+    axes[0][0] = CVector2D(CMaths::Cos(NewHeading), CMaths::Sin(NewHeading));
+    axes[0][1] = CVector2D(-CMaths::Sin(NewHeading), CMaths::Cos(NewHeading));
+    // the other's, flattened (a parked bike leans on its stand)
+    CMatrix &OtherMatrix = pOther->GetMatrix();
+    axes[1][0] = CVector2D(OtherMatrix.GetRight().x, OtherMatrix.GetRight().y);
+    axes[1][1] = CVector2D(OtherMatrix.GetForward().x, OtherMatrix.GetForward().y);
+    for (int32 j = 0; j < 2; j++)
+    {
+        float Length = axes[1][j].Magnitude();
+        if (Length < 0.01f)
+            return true;  // standing on its end: take PC's sphere test as it is
+        axes[1][j].x /= Length;
+        axes[1][j].y /= Length;
+    }
+
+    const CColModel *colModels[2] = {&NewColModel, &OtherColModel};
+    const CVector2D positions[2] = {CVector2D(NewPos.x, NewPos.y),
+                                    CVector2D(pOther->GetPosition().x, pOther->GetPosition().y)};
+    for (int32 r = 0; r < 2; r++)
+    {
+        const CVector &Min = colModels[r]->GetBoundBoxMin();
+        const CVector &Max = colModels[r]->GetBoundBoxMax();
+        float cx = (Min.x + Max.x) * 0.5f, cy = (Min.y + Max.y) * 0.5f;
+        centres[r].x = positions[r].x + axes[r][0].x * cx + axes[r][1].x * cy;
+        centres[r].y = positions[r].y + axes[r][0].y * cx + axes[r][1].y * cy;
+        halves[r][0] = (Max.x - Min.x) * 0.5f + Margin;
+        halves[r][1] = (Max.y - Min.y) * 0.5f + Margin;
+    }
+
+    CVector2D Diff(centres[1].x - centres[0].x, centres[1].y - centres[0].y);
+    for (int32 r = 0; r < 2; r++)
+    {
+        for (int32 a = 0; a < 2; a++)
+        {
+            const CVector2D &Axis = axes[r][a];
+            float Reach = 0.0f;
+            for (int32 q = 0; q < 2; q++)
+            {
+                for (int32 b = 0; b < 2; b++)
+                    Reach += halves[q][b] * CMaths::Abs(axes[q][b].x * Axis.x + axes[q][b].y * Axis.y);
+            }
+            if (CMaths::Abs(Diff.x * Axis.x + Diff.y * Axis.y) > Reach)
+                return false;
+        }
+    }
+    return true;
+}
+
 Bool8 CCarGenerator::CheckForBlockage(int32 CarModel)
 {
     float BoundingRadius;
@@ -535,6 +603,17 @@ Bool8 CCarGenerator::CheckForBlockage(int32 CarModel)
         if (pBaseModelInfo->HasColModel())
         {
             CColModel &colModel = CModelInfo::GetColModel(CarModel);
+            // A fix of PC's own (#5743): PC took a vehicle as in the way when the two bounding spheres met, seen from
+            // above. A bike's sphere reaches 1.0-1.4 units out on all sides, so the bike school's three prize bikes,
+            // whose generators (initial.sc) stand 1.6 and 1.9 units apart, side by side, found the one already made in
+            // the way: the generator then waits until the player is out of range (bWaitUntilFarFromPlayer), and back
+            // within it the first to run makes its bike and blocks the next again, so one or two of the three were
+            // ever there. A vehicle found by the spheres now blocks only when its collision box also meets the new
+            // one's, with a quarter unit of room around each; peds keep PC's sphere test
+            if (collidingObjs[i]->GetIsTypeVehicle() &&
+                !CarGeneratorBoxesOverlap2D(colModel, CVector(GetX(), GetY(), GetZ()), GetRot(), collidingObjs[i],
+                                            colModel2, CARGEN_BLOCKING_BOX_MARGIN))
+                continue;
             if (GetZ() + colModel.GetBoundBoxMin().z <
                     collidingObjs[i]->GetPosition().z + colModel2.GetBoundBoxMax().z + 1.0f &&
                 GetZ() + colModel.GetBoundBoxMax().z >
@@ -575,16 +654,24 @@ Bool8 CCarGenerator::CheckIfWithinRangeOfAnyPlayers()
     Distance = XDiff * XDiff + YDiff * YDiff;
     Distance = CMaths::Sqrt(Distance);
 
+    // #5824: the ranges times Car Spawn Distance (1 is PC's), so parked cars appear as far out as the traffic does.
+    // Past PC's range, only while the vehicle pool keeps CARGEN_SPAWN_MIN_FREE_SLOTS free for the traffic (PC's test
+    // is for none, DoInternalProcessing)
+    float SpawnScale = CCarCtrl::GetCarSpawnDistScale();
+    if (SpawnScale > 1.0f && Distance >= CARGEN_RANGE * TheCamera.GenerationDistMultiplier &&
+        CPools::GetVehiclePool().GetNoOfFreeSpaces() < CARGEN_SPAWN_MIN_FREE_SLOTS)
+        SpawnScale = 1.0f;
+
     if (VisibleModel > 0 &&
         ((CVehicleModelInfo *)CModelInfo::GetModelInfo(VisibleModel))->GetVehicleClass() == VEHICLE_TYPE_BOAT &&
-        Distance < CARGEN_BOAT_RANGE * TheCamera.GenerationDistMultiplier &&
+        Distance < CARGEN_BOAT_RANGE * TheCamera.GenerationDistMultiplier * SpawnScale &&
         TheCamera.IsSphereVisible(CVector(GetX(), GetY(), GetZ()), 0.0f) &&
         !COcclusion::IsPositionOccluded(CVector(GetX(), GetY(), GetZ()), 0.0f))
     {
         IsBoatVisible = true;
     }
 
-    if (Distance < CARGEN_RANGE * TheCamera.GenerationDistMultiplier || IsBoatVisible)
+    if (Distance < CARGEN_RANGE * TheCamera.GenerationDistMultiplier * SpawnScale || IsBoatVisible)
     {
         if (CTheCarGenerators::GenerateEvenIfPlayerIsCloseCounter)
             return true;
@@ -599,7 +686,8 @@ Bool8 CCarGenerator::CheckIfWithinRangeOfAnyPlayers()
             GetZ() < WORLD_INTERIOR_MIN_Z && CGame::currArea != AREA_MAIN_MAP)
             return false;
 
-        if (Distance < CARGEN_RANGE * TheCamera.GenerationDistMultiplier - CARGEN_LOW_PRIORITY_MARGIN && !bHighPriority)
+        if (Distance < CARGEN_RANGE * TheCamera.GenerationDistMultiplier * SpawnScale - CARGEN_LOW_PRIORITY_MARGIN &&
+            !bHighPriority)
             return false;
 
         const CVector &PlayerSpeed = FindPlayerSpeed();

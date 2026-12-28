@@ -72,7 +72,11 @@ include(${ROOT}/port/linux/platform-units.cmake)
 list(REMOVE_ITEM GTASA_PLATFORM_UNITS ${GTASA_AUDIO_DEVICE_UNITS} src/Game/Audio/AEUserRadioTrackManager.cpp)
 
 file(GLOB_RECURSE GAME_SOURCES RELATIVE ${ROOT} CONFIGURE_DEPENDS ${ROOT}/src/Game/*.cpp ${ROOT}/src/Game/*.c)
-list(REMOVE_ITEM GAME_SOURCES src/Game/win/PadDevices.cpp)
+list(REMOVE_ITEM GAME_SOURCES
+  src/Game/win/PadDevices.cpp
+  src/Game/Core/GtasamfUi.cpp
+  src/Game/Core/Screenshot.cpp
+  src/Game/SaveLoad/SaveRoundTrip.cpp)
 file(GLOB_RECURSE RW_SOURCES RELATIVE ${ROOT} CONFIGURE_DEPENDS ${ROOT}/src/RenderWare/*.c)
 foreach(list GAME_SOURCES RW_SOURCES)
   set(kept)
@@ -421,6 +425,7 @@ add_library(gtasa_platform OBJECT
   source/startup_3ds.cpp
   source/fs_objects_3ds.cpp
   source/lookup_3ds.cpp
+  source/portlog_3ds.cpp
   source/ctru_abi_3ds.c
   ${LINUX_PORT}/platform/crt.c
   ${LINUX_PORT}/stubs/movie_null.cpp

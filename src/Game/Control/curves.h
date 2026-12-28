@@ -16,7 +16,6 @@ class CVector;
 class CCurves
 {
 public:
-    static void TestCurves();
     static float DistForLineToCrossOtherLine(float LineBaseX, float LineBaseY, float LineDirX, float LineDirY,
                                              float OtherLineBaseX, float OtherLineBaseY, float OtherLineDirX,
                                              float OtherLineDirY);

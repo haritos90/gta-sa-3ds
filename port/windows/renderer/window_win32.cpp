@@ -4,7 +4,7 @@
 // Windows has no GL ES. The GL ES 2 backend (rq/es2, glue/rwmbr_gl.cpp) draws on a desktop GL context instead, of the
 // compatibility profile wglCreateContext gives: GL 4.1 and later take GLSL ES 1.00 shaders (#version 100, the
 // ES2_compatibility of OpenGL 4.1's core) and have every GL ES 2 and 3.0 function the backend calls under the same
-// name, which gl_win32.cpp (written by tools/modernrender.py) loads. Nothing of opengl32.dll or the pixel format
+// name, loaded once by GLAD after the context is made (#5726). Nothing of opengl32.dll or the pixel format
 // functions is imported: they're looked up when the renderer is chosen, so a D3D9 start never loads them.
 //
 // Vulkan (#4724, GTASA_WINDOWS_VULKAN: tools/modernrender.py found its headers and made the SPIR-V table): a
@@ -21,6 +21,7 @@
 // over the desktop; so is every mode when the change fails or $GTASA_PORT_BORDERLESS is set, the back buffer scaled to
 // the monitor (the renderer's swap: rwmbr_gl.cpp's for GL). Vulkan's swapchain disallows exclusive mode and GL's window
 // has a hidden row above the monitor, so that DWM presents it and screen capture sees it (#4766: CoverMonitor).
+#include "../../linux/platform/gl_loader.h"
 #include <windows.h>
 
 #include <stdio.h>
@@ -38,6 +39,7 @@
 #include <string>
 
 #include "../../linux/platform/platform.h"
+#include "../../linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 // ---- what platform.h declares for the Linux layer that the renderer's units read ----
 
@@ -85,6 +87,7 @@ bool displayChanged;      // the display is in that mode's (ChangeDisplaySetting
 int refreshRate;          // RwD3D9EngineSetRefreshRate's (0: the display's choice)
 bool vulkanWindow;        // the selected backend is Vulkan's (PortWindowUseVulkan), not GL's
 int hiddenRows;           // the full-screen GL window's rows above the monitor's top edge (CoverMonitor)
+int windowMode;           // the Display Mode (#5808, PortWindowSetMode): PORT_WINDOW_*
 
 // the display device of the window's monitor (NULL, the primary display's, without a window)
 const char *MonitorDevice(MONITORINFOEXA &monitor)
@@ -115,7 +118,7 @@ void RestoreDisplay()
     ChangeDisplaySettingsExA(MonitorDevice(monitor), NULL, NULL, 0, NULL);
     displayChanged = false;
     if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "renderer: the desktop's display mode restored\n");
+        PortLogInfo("renderer: the desktop's display mode restored\n");
 }
 
 void RestoreDisplayAtExit() { RestoreDisplay(); }
@@ -123,7 +126,7 @@ void RestoreDisplayAtExit() { RestoreDisplay(); }
 // the shown full-screen mode on the display, unless it's the desktop's (or the borderless window is wanted)
 void ChangeDisplay()
 {
-    static const bool borderless = getenv("GTASA_PORT_BORDERLESS") != NULL;
+    const bool borderless = getenv("GTASA_PORT_BORDERLESS") != NULL || windowMode == PORT_WINDOW_BORDERLESS;
     MONITORINFOEXA monitor;
     const char *device = MonitorDevice(monitor);
     DEVMODEA desktop = DesktopMode(device);
@@ -165,9 +168,10 @@ void ChangeDisplay()
         memset(&now, 0, sizeof(now));
         now.dmSize = sizeof(now);
         EnumDisplaySettingsA(device, ENUM_CURRENT_SETTINGS, &now);
-        fprintf(stderr, "renderer: display mode %dx%d at %d Hz: %s (%ld), the display is %lux%lu at %lu Hz\n",
-                shownMode.width, shownMode.height, refreshRate, result == DISP_CHANGE_SUCCESSFUL ? "changed" : "failed",
-                result, now.dmPelsWidth, now.dmPelsHeight, now.dmDisplayFrequency);
+        PortLogInfo("renderer: display mode %dx%d at %d Hz: %s (%ld), the display is %lux%lu at %lu Hz\n",
+                    shownMode.width, shownMode.height, refreshRate,
+                    result == DISP_CHANGE_SUCCESSFUL ? "changed" : "failed", result, now.dmPelsWidth, now.dmPelsHeight,
+                    now.dmDisplayFrequency);
     }
 }
 
@@ -213,9 +217,9 @@ void CoverMonitor()
             how = "GL: a row above it, for DWM";
         else if (vulkanWindow && !Exclusive())
             how = "Vulkan: exclusive disallowed";
-        fprintf(stderr, "renderer: full-screen window %ld,%ld %ldx%ld on a %ldx%ld monitor (%s)\n", rect.left, rect.top,
-                rect.right - rect.left, rect.bottom - rect.top, monitor.rcMonitor.right - monitor.rcMonitor.left,
-                monitor.rcMonitor.bottom - monitor.rcMonitor.top, how);
+        PortLogInfo("renderer: full-screen window %ld,%ld %ldx%ld on a %ldx%ld monitor (%s)\n", rect.left, rect.top,
+                    rect.right - rect.left, rect.bottom - rect.top, monitor.rcMonitor.right - monitor.rcMonitor.left,
+                    monitor.rcMonitor.bottom - monitor.rcMonitor.top, how);
     }
 }
 
@@ -224,7 +228,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
 {
     switch (message) {
     case WM_ACTIVATEAPP:
-        if (fullScreen) {
+        // the Display Mode's Borderless (#5808) stays as it is, behind the other program's window, as a window does
+        if (fullScreen && windowMode == PORT_WINDOW_FULL_SCREEN) {
             if (!wParam) {
                 // alt-tab, another program's window: the desktop's mode, and the game minimised
                 RestoreDisplay();
@@ -242,6 +247,9 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         // is the mode's size, as D3D9's back buffer is, whatever the window's
         if (fullScreen && wParam != SIZE_MINIMIZED)
             lParam = MAKELPARAM(shownMode.width, shownMode.height);
+        // a window's (#5808, the Display Mode's Windowed): the game drawn at its client area, the back buffer too
+        else if (!fullScreen && wParam != SIZE_MINIMIZED && LOWORD(lParam) > 0 && HIWORD(lParam) > 0)
+            PortDeviceSetRenderSize(LOWORD(lParam), HIWORD(lParam));
         break;
     case WM_DESTROY:
         RestoreDisplay();
@@ -406,20 +414,36 @@ int PortWindowGetVideoModes(PortVideoMode *modes, int maxModes)
         count = DisplayVideoModes(modes, maxModes);
     if (getenv("GTASA_PORT_TRACE"))
         for (int i = 0; i < count; i++)
-            fprintf(stderr, "renderer: video mode %d: %dx%dx%d%s at %d Hz\n", i, modes[i].width, modes[i].height,
-                    modes[i].depth, modes[i].fullScreen ? "" : " (window)", modes[i].refreshRate);
+            PortLogInfo("renderer: video mode %d: %dx%dx%d%s at %d Hz\n", i, modes[i].width, modes[i].height,
+                        modes[i].depth, modes[i].fullScreen ? "" : " (window)", modes[i].refreshRate);
     return count;
 }
+
+// osw.cpp's (#5808): a window with its borders for the Display Mode's Windowed, its client area WIDTH x HEIGHT in the
+// middle of its monitor's work area, or where it was (sa.ini's WindowRect) unless the size changed
+void PlaceGameWindowed(HWND window, int width, int height, bool sizeChanged);
 
 void PortWindowSetVideoMode(const PortVideoMode &mode)
 {
     if (!window)
         return;
+    const bool sizeChanged = shownMode.width > 0 && (shownMode.width != mode.width || shownMode.height != mode.height);
     shownMode = mode;
-    fullScreen = mode.fullScreen;
-    if (mode.fullScreen) {
+    fullScreen = mode.fullScreen && windowMode != PORT_WINDOW_WINDOWED;
+    if (fullScreen) {
+        // Full Screen: the display's mode changed to it; Borderless (#5808): the desktop's, the back buffer scaled
         ChangeDisplay();
         CoverMonitor();
+    } else if (mode.fullScreen) {
+        // the Display Mode's Windowed (#5808): a window that can be sized; the game is drawn at its client area
+        RestoreDisplay();
+        hiddenRows = 0;
+        PlaceGameWindowed(window, mode.width, mode.height, sizeChanged);
+        RECT client;
+        GetClientRect(window, &client);
+        if (client.right > 0 && client.bottom > 0)
+            SendMessageA(window, WM_SIZE, SIZE_RESTORED, MAKELPARAM(client.right, client.bottom));
+        return;
     } else {
         RestoreDisplay();
         hiddenRows = 0;
@@ -440,6 +464,22 @@ void PortWindowSetVideoMode(const PortVideoMode &mode)
     SendMessageA(window, WM_SIZE, SIZE_RESTORED, MAKELPARAM(mode.width, mode.height));
 }
 
+// the Display Mode (#5808): the shown mode shown again in it, at once
+void PortWindowSetMode(int mode)
+{
+    if (mode < PORT_WINDOW_FULL_SCREEN || mode > PORT_WINDOW_WINDOWED)
+        mode = PORT_WINDOW_FULL_SCREEN;
+    if (mode == windowMode)
+        return;
+    windowMode = mode;
+    if (window && shownMode.width > 0)
+        PortWindowSetVideoMode(shownMode);
+}
+
+// the window's place is osw.cpp's here (PlaceGameWindowed, sa.ini's WindowRect)
+bool PortWindowGetPlacement(int *, int *, int *, int *) { return false; }
+void PortWindowSetPlacement(int, int, int, int) {}
+
 void PortWindowGetDrawableSize(int *width, int *height)
 {
     RECT rect = {0, 0, 640, 480};
@@ -457,7 +497,7 @@ bool PortWindowCreateGLContext()
     if (context)
         return true;
     if (!window) {
-        fprintf(stderr, "renderer: no window for the GL context\n");
+        PortLogInfo("renderer: no window for the GL context\n");
         return false;
     }
     HMODULE gdi = GetModuleHandleA("gdi32.dll");
@@ -466,7 +506,7 @@ bool PortWindowCreateGLContext()
         !Find(deleteContext, openGL, "wglDeleteContext") || !Find(makeCurrent, openGL, "wglMakeCurrent") ||
         !Find(getProcAddress, openGL, "wglGetProcAddress") || !Find(choosePixelFormat, gdi, "ChoosePixelFormat") ||
         !Find(setPixelFormat, gdi, "SetPixelFormat") || !Find(swapBuffers, gdi, "SwapBuffers")) {
-        fprintf(stderr, "renderer: no opengl32.dll\n");
+        PortLogInfo("renderer: no opengl32.dll\n");
         return false;
     }
     deviceContext = GetDC(window);
@@ -483,34 +523,28 @@ bool PortWindowCreateGLContext()
     format.iLayerType = PFD_MAIN_PLANE;
     int index = choosePixelFormat(deviceContext, &format);
     if (!index || !setPixelFormat(deviceContext, index, &format)) {
-        fprintf(stderr, "renderer: no GL pixel format on the window\n");
+        PortLogInfo("renderer: no GL pixel format on the window\n");
         return false;
     }
     context = createContext(deviceContext);
     if (!context || !makeCurrent(deviceContext, context)) {
-        fprintf(stderr, "renderer: no GL context\n");
+        PortLogInfo("renderer: no GL context\n");
         return false;
     }
-    typedef const unsigned char *(WINAPI * GetStringFunction)(unsigned);
-    GetStringFunction getString = (GetStringFunction)GetProcAddress(openGL, "glGetString");
-    const char *version = getString ? (const char *)getString(0x1F02 /* GL_VERSION */) : NULL;
-    // GLSL ES 1.00 and GL ES 3.0's functions: GL 4.1's ES2_compatibility, or the extension on an older one
-    int major = version ? atoi(version) : 0;
-    const char *dot = version ? strchr(version, '.') : NULL;
-    int minor = dot ? atoi(dot + 1) : 0;
-    if (major < 4 || (major == 4 && minor < 1)) {
-        fprintf(stderr, "renderer: OpenGL %s: the GL ES shaders need OpenGL 4.1\n", version ? version : "?");
+    if (!PortLoadGL(PortWindowGLGetProcAddress, true)) {
+        PortLogInfo("renderer: GLAD could not load desktop OpenGL 4.1 from the WGL context\n");
         makeCurrent(NULL, NULL);
         deleteContext(context);
         context = NULL;
         return false;
     }
+    const char *version = (const char *)glGetString(GL_VERSION);
     swapInterval = (BOOL(WINAPI *)(int))getProcAddress("wglSwapIntervalEXT");
     const char *(WINAPI * extensions)() = (const char *(WINAPI *)())getProcAddress("wglGetExtensionsStringEXT");
     const char *names = extensions ? extensions() : NULL;
     adaptive = names && strstr(names, "WGL_EXT_swap_control_tear") != NULL;
     if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "renderer: WGL context, OpenGL %s\n", version);
+        PortLogInfo("renderer: WGL context, OpenGL %s\n", version);
     return true;
 }
 
@@ -540,7 +574,7 @@ void PortWindowSwap(bool vsync)
         interval = wanted;
         BOOL set = swapInterval(interval);
         if (getenv("GTASA_PORT_TRACE"))
-            fprintf(stderr, "renderer: swap interval %d%s\n", interval, set ? "" : " (failed)");
+            PortLogInfo("renderer: swap interval %d%s\n", interval, set ? "" : " (failed)");
     }
     swapBuffers(deviceContext);
 }
@@ -595,7 +629,7 @@ void *PortVulkanProcAddress(const char *name)
 bool PortWindowVulkanInstanceExtensions(unsigned *count, const char **names)
 {
     if (!window || !PortVulkanProcAddress("vkCreateInstance")) {
-        fprintf(stderr, "renderer: no vulkan-1.dll (the Vulkan loader)\n");
+        PortLogInfo("renderer: no vulkan-1.dll (the Vulkan loader)\n");
         return false;
     }
     // VK_EXT_full_screen_exclusive's instance extension too, when the loader has it (#4766)
@@ -653,7 +687,7 @@ bool PortWindowCreateVulkanSurface(void *instance, void *surface)
     VkResult result = vkCreateWin32SurfaceKHR((VkInstance)instance, &info, NULL, (VkSurfaceKHR *)surface);
     if (result == VK_SUCCESS)
         return true;
-    fprintf(stderr, "renderer: vkCreateWin32SurfaceKHR failed (%d)\n", (int)result);
+    PortLogError("renderer: vkCreateWin32SurfaceKHR failed (%d)\n", (int)result);
     return false;
 }
 #endif

@@ -78,7 +78,6 @@ public:
     ePedType GetDefaultPedType() { return m_defaultPedType; }
     void SetDefaultPedStats(ePedStats nType) { m_defaultPedStats = nType; }
     ePedStats GetDefaultPedStats() { return m_defaultPedStats; }
-    void AddXtraAtomics(RpClump *pClump);
     void SetCanDriveCars(uint32 drives) { m_drivesWhichCars = drives; }
     // A fix of PC's own shift (#4427, ubF; GTA_FIXES: the wiki's Fixes page): ChooseCivilianOccupationForVehicle passes
     // a vehicle's list -1 (a model in no car group) here, and `1 << -1` is undefined. x86's shl takes the count mod 32,
@@ -91,7 +90,6 @@ public:
     bool GetFlag(uint32 type) { return m_flags & (1 << type); }
     // libGTASA's DWARF declares this (PedModelInfo.h:96); no libGTASA unit defines it: a payment (#3499)
     static RwTexture *GetLastFaceTexture();
-    void SetFaceTexture(RwTexture *pTexture);
     CColModel *GetHitColModel() { return m_pHitColModel; }
     void SetRadioStations(int32 radio1, int32 radio2)
     {

@@ -19,6 +19,14 @@
 #define D3DCOLORWRITEENABLE_BLUE (1L << 2)
 #define D3DCOLORWRITEENABLE_ALPHA (1L << 3)
 
+/* #5749's second pass of the translucent edges (Core/Renderer.cpp) draws with the depth test strictly less, through
+   RwD3D9SetRenderState (stubs/render_null.cpp: RWMBR's depth function); D3DCMPFUNC's values */
+#define D3DRS_ZFUNC 23
+#define D3DCMP_LESS 2
+#define D3DCMP_LESSEQUAL 4
+/* and with alpha to coverage, NVIDIA's switch for it: 'ATOC' in D3DRS_ADAPTIVETESS_Y on, D3DFMT_UNKNOWN (0) off */
+#define D3DRS_ADAPTIVETESS_Y 181
+
 typedef struct _D3DGAMMARAMP {
     WORD red[256];
     WORD green[256];

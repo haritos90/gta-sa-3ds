@@ -182,7 +182,6 @@ public:
 #ifdef PLATFORM_3DS
     Int8 PortGetTunedRadioStationID();
 #endif
-    void PlayRadioAnnouncement(UInt32 AnnouncementID);
     Bool8 IsVehicleRadioActive();
 private:
     void StartTrackPlayback();

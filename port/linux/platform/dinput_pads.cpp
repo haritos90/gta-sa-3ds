@@ -26,6 +26,7 @@
 #include <string.h>
 
 #include "pads.h"
+#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 #ifndef DIERR_GENERIC
 #define DIERR_GENERIC E_FAIL
@@ -306,8 +307,8 @@ public:
             snprintf(instance.tszInstanceName, sizeof(instance.tszInstanceName), "%s", info.name);
             snprintf(instance.tszProductName, sizeof(instance.tszProductName), "%s", info.name);
             if (trace())
-                fprintf(stderr, "DirectInput: pad %d: %s, %d buttons, axes %#x, %d POV\n", i, info.name, info.buttons,
-                        info.axes, info.povs);
+                PortLogInfo("DirectInput: pad %d: %s, %d buttons, axes %#x, %d POV\n", i, info.name, info.buttons,
+                            info.axes, info.povs);
             if (callback(&instance, context) == DIENUM_STOP)
                 break;
         }

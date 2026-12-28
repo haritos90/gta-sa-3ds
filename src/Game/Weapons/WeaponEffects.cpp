@@ -30,13 +30,6 @@ RwTexture *gpCrossHairTexFlight[2];
 // Its ints are Android's literals too: the crosshair's colour and alpha, its triangle's 3 points, the 1024 ms spin,
 // the trigger's alpha and size growth (70 plus a quarter of the ms, 512 ms a unit), and the 100 ms clear delay
 
-// PC-only stub with no name or use in any source (was FAKEMATCH #2928; closed as unimprovable, maintainer 2026-11-19)
-// nullsub_479 is written as a free function with its placeholder name:
-// nothing in the exe refers to it, so its class, name and parameters are unknown, and only its address puts it here.
-void nullsub_479()
-{
-}
-
 CWeaponEffects::CWeaponEffects()
 {
 }
@@ -471,6 +464,3 @@ void CWeaponEffects::Render()
         CWorld::Players[C].CrossHair.Render(C);
 }
 
-void CWeaponEffects::DrawCrossHair(uint32, float)
-{
-}

@@ -55,6 +55,7 @@ GENERATOR_UNITS = [GENERATOR, os.path.join(RQ, "es2", "RQES2ShaderBuilder.cpp"),
                    os.path.join(RQ, "vulkan", "RQVKGLSL.cpp")]
 OUTPUT = os.path.join(ROOT, "build", "vkspirv")
 TABLE = os.path.join(ROOT, "port", "windows", "renderer", "vk_spirv_table.cpp")
+GL_INCLUDE = os.path.join(ROOT, "thirdparty", "glad", "include")
 
 # rq/RQShader.h's SHADERFLAG_* that the port can set (reachable()'s, expand()'s)
 ALPHATEST = 0x1
@@ -195,7 +196,7 @@ def host_compilers():
     return out
 
 
-def msvc_generator(gl_include, exe):
+def msvc_generator(gl_include, exe, failures):
     """spirv-sources built by MSVC's cl, on Windows in a Developer Command Prompt (cl on the PATH, as tools/windows.py
     runs it): gives the exe, or None without cl or when it doesn't build."""
     cl = shutil.which("cl")
@@ -206,7 +207,11 @@ def msvc_generator(gl_include, exe):
                "/FI" + os.path.join(ROOT, "port", "windows", "renderer", "win32_compat.h")]
     command += [f"/I{gl_include}"] if gl_include else []
     command += GENERATOR_UNITS + [f"/Fe{exe}", f"/Fo{folder}{os.sep}"]
-    return exe if subprocess.run(command, capture_output=True).returncode == 0 else None
+    result = subprocess.run(command, capture_output=True, text=True, errors="replace")
+    if result.returncode == 0:
+        return exe
+    failures.append(f"{cl}:\n{result.stdout}{result.stderr}")
+    return None
 
 
 def host_command(exe):
@@ -224,8 +229,16 @@ def run(command, what):
 def generator(gl_include, folder):
     """spirv-sources, built for the host (again only when its sources changed), or None with no host compiler that
     builds it."""
-    digest = hashlib.sha256()
-    headers = [os.path.join(RQ, "vulkan", "RQVKGLSL.h"), os.path.join(RQ, "RQShader.h")]
+    gl_include = gl_include or GL_INCLUDE
+    digest = hashlib.sha256(os.path.abspath(gl_include).encode())
+    headers = [__file__, os.path.join(RQ, "vulkan", "RQVKGLSL.h"), os.path.join(RQ, "RQShader.h"),
+               os.path.join(RQ, "es2", "RQES2.h"),
+               os.path.join(ROOT, "port", "linux", "platform", "gl_loader.h"),
+               os.path.join(ROOT, "port", "linux", "platform", "portlog.h")]
+    # Header changes must invalidate old generators, including the migration from system GLES to GLAD.
+    headers += [os.path.join(gl_include, name) for name in
+                ("glad/loader.h", "glad/gl.h", "KHR/khrplatform.h")
+                if os.path.isfile(os.path.join(gl_include, name))]
     for path in GENERATOR_UNITS + headers:
         with open(path, "rb") as f:
             digest.update(f.read())
@@ -242,16 +255,22 @@ def generator(gl_include, folder):
             return True
         return False
 
-    if msvc_generator(gl_include, exe) and runs():
+    failures = []
+    if msvc_generator(gl_include, exe, failures) and runs():
         return exe
     flags = ["-std=c++14", "-O1", "-w", f"-I{RENDERER}"] + ([f"-I{gl_include}"] if gl_include else [])
     for compiler in host_compilers():
         try:
-            built = subprocess.run(compiler + flags + GENERATOR_UNITS + ["-o", exe], capture_output=True)
-        except OSError:
+            built = subprocess.run(compiler + flags + GENERATOR_UNITS + ["-o", exe],
+                                   capture_output=True, text=True, errors="replace")
+        except OSError as error:
+            failures.append(f"{compiler[0]}: {error}")
             continue  # a $GTASA_HOST_CXX that isn't there
         if built.returncode == 0 and runs():
             return exe
+        failures.append(f"{compiler[0]}:\n{built.stdout}{built.stderr}")
+    if failures:
+        print("vkspirv.py: host generator build failed:\n" + "\n".join(failures), file=sys.stderr)
     return None
 
 
@@ -444,8 +463,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", help="the table's C++ file (default port/windows/renderer/vk_spirv_table.cpp)")
-    parser.add_argument("--gl-include", default=os.path.join(ROOT, "thirdparty", "khronos"),
-                        help="a folder with GLES2/gl2.h (RQES2.h's); default thirdparty/khronos, the Khronos registry's")
+    parser.add_argument("--gl-include", default=GL_INCLUDE,
+                        help="a folder with glad/loader.h (RQES2.h's); default thirdparty/glad/include")
     parser.add_argument("--merge", nargs="+", metavar="LOG", help="add the logs' flag sets to the list")
     parser.add_argument("--check", nargs="+", metavar="LOG", help="whether the table covers the logs' flag sets")
     args = parser.parse_args()

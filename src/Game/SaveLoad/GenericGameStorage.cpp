@@ -18,6 +18,16 @@
 #include "../Peds/PopCycle.h"
 #include "../Renderer/Streaming.h"
 #include "../Text/text.h"
+#include "pcsave.h"
+#ifdef PLATFORM_3DS
+#undef rand
+#endif
+#include <algorithm>
+#ifdef PLATFORM_3DS
+#define rand gtasa_rand
+#endif
+#include <string.h>
+#include <vector>
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (851b70-851c10, #383)
 #include "../Vehicles/handlingMgr.h"
 
@@ -34,16 +44,12 @@ UInt32 CGenericGameStorage::ms_CheckSum;
 char CGenericGameStorage::ms_SaveFileNameJustSaved[MAX_PATH];
 char CGenericGameStorage::ms_LoadFileName[SAVE_FILE_NAME_LENGTH];
 char CGenericGameStorage::ms_LoadFileNameWithPath[SAVE_FILE_NAME_LENGTH];
-char CGenericGameStorage::ms_SlotFileName[NUM_SAVE_SLOTS][MAX_PATH];
-char CGenericGameStorage::ms_SlotSaveDate[NUM_SAVE_SLOTS][SAVE_SLOT_DATE_LENGTH];
 // Android's (9 slots there), which nothing reads here either
 char SlotSaveDate[NUM_SAVE_SLOTS][SAVE_SLOT_DATE_LENGTH] = {0};
 char CGenericGameStorage::ms_ValidSaveName[MAX_PATH] = {0};
-int32 CGenericGameStorage::ms_Slots[NUM_SAVE_SLOTS] = {0};
 bool JustLoadedDontFadeInYet = false;
 bool StillToFadeOut = false;
 uint32 TimeStartedCountingForFade = 0;
-int32 genericGameStorageUnreferencedWord = 0; // real name unknown: nothing refers to it, named from its place (was c16ee4)
 uint8 *CGenericGameStorage::ms_WorkBuffer = NULL;
 uint32 CGenericGameStorage::ms_WorkBufferPos = 0;
 s_native CGenericGameStorage::ms_FileHandle = 0;
@@ -52,10 +58,106 @@ UInt32 CGenericGameStorage::ms_FileSize = 0;
 bool CGenericGameStorage::ms_bFailed = false;
 bool CGenericGameStorage::ms_bLoading = false;
 
-// libGTASA's DWARF has the call to GetSlotSaveDatePC here (line 109), where Android's text reads the array
+// #5738: the save list, in place of PC's ms_Slots, ms_SlotFileName and ms_SlotSaveDate (eight rows each): the saves
+// in the list's order, and the number of every GTASAsf<n>.b found, in order, listed or not
+static std::vector<CSaveSlotInfo> SaveList;
+static std::vector<int32> SaveFilesFound;
+
+// The list's order: newest first, by the time each save was made (its own m_SaveTime, which PC's saves have too, so a
+// save copied from another machine keeps its place), then by file number. With dozens of saves the one wanted is
+// nearly always the latest, and the Save page's "New save" row and the saves just made are together at the top. PC's
+// order, by slot, is the file number alone: CompareSaveSlots returning `a.Slot < b.Slot`
+static bool CompareSaveSlots(const CSaveSlotInfo &a, const CSaveSlotInfo &b)
+{
+    const SYSTEMTIME &ta = a.SaveTime, &tb = b.SaveTime;
+    const WORD fa[] = {ta.wYear, ta.wMonth, ta.wDay, ta.wHour, ta.wMinute, ta.wSecond, ta.wMilliseconds};
+    const WORD fb[] = {tb.wYear, tb.wMonth, tb.wDay, tb.wHour, tb.wMinute, tb.wSecond, tb.wMilliseconds};
+    for (uint32 i = 0; i < sizeof(fa) / sizeof(fa[0]); i++)
+    {
+        if (fa[i] != fb[i])
+            return fa[i] > fb[i];
+    }
+    return a.Slot < b.Slot;
+}
+
+int32 CGenericGameStorage::GetNumberOfSaves()
+{
+    return (int32)SaveList.size();
+}
+
+CSaveSlotInfo *CGenericGameStorage::GetSaveInList(int32 Entry)
+{
+    if (Entry < 0 || Entry >= (int32)SaveList.size())
+        return NULL;
+    return &SaveList[Entry];
+}
+
+CSaveSlotInfo *CGenericGameStorage::FindSaveSlot(int32 Slot)
+{
+    for (uint32 i = 0; i < SaveList.size(); i++)
+    {
+        if (SaveList[i].Slot == Slot)
+            return &SaveList[i];
+    }
+    return NULL;
+}
+
+int CGenericGameStorage::GetSlot(int32 i)
+{
+    CSaveSlotInfo *pSave = FindSaveSlot(i);
+    return pSave ? pSave->State : SLOT_FREE;
+}
+
+// the lowest number no file has: someone with fewer than eight saves still writes only GTASAsf1.b-GTASAsf8.b, which
+// PC 1.0's exe reads, and a deleted save's number is taken again
+int32 CGenericGameStorage::GetFreeSaveSlot()
+{
+    int32 Slot = 0;
+    for (uint32 i = 0; i < SaveFilesFound.size() && SaveFilesFound[i] <= Slot; i++)
+    {
+        if (SaveFilesFound[i] == Slot)
+            Slot++;
+    }
+    return Slot;
+}
+
+void CGenericGameStorage::ClearSaveList()
+{
+    SaveList.clear();
+    SaveFilesFound.clear();
+}
+
+void CGenericGameStorage::NoteSaveFile(int32 Slot)
+{
+    SaveFilesFound.insert(std::lower_bound(SaveFilesFound.begin(), SaveFilesFound.end(), Slot), Slot);
+}
+
+CSaveSlotInfo *CGenericGameStorage::AddSaveToList(int32 Slot)
+{
+    CSaveSlotInfo Save;
+    memset(&Save, 0, sizeof(Save));
+    Save.Slot = Slot;
+    Save.State = SLOT_FILLED;
+    SaveList.push_back(Save);
+    return &SaveList.back();
+}
+
+void CGenericGameStorage::SortSaveList()
+{
+    std::sort(SaveList.begin(), SaveList.end(), CompareSaveSlots);
+}
+
+// libGTASA's DWARF has the call to GetSlotSaveDatePC here (line 109), where Android's text reads the array. #5738: the
+// slot's row in the list, checked first if it hasn't been (C_PcSave::CheckSlot: PC checked every slot as the menu
+// opened), so a row is checked when it's first drawn
 char *GetSavedGameDateAndTime(int SlotNumber)
 {
-    return CGenericGameStorage::GetSlotSaveDatePC(SlotNumber);
+    static char NoDate[1];
+    CSaveSlotInfo *pSave = CGenericGameStorage::FindSaveSlot(SlotNumber);
+    if (!pSave)
+        return NoDate;
+    PcSaveHelper.CheckSlot(pSave);
+    return pSave->Date;
 }
 
 CDate::CDate()
@@ -222,10 +324,6 @@ void CGenericGameStorage::DoGameSpecificStuffBeforeSave()
     FindPlayerPed()->ResetSprintEnergy();
     FindPlayerPed()->SetWantedLevel(0);
     CGame::TidyUpMemory(true, false);
-}
-
-void CGenericGameStorage::InitNewSettingsAfterLoad()
-{
 }
 
 bool CGenericGameStorage::RestoreForStartLoad()

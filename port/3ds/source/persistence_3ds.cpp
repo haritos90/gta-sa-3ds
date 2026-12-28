@@ -179,10 +179,39 @@ void PortPersistRecoverUserFiles()
     }
     FolderNames names;
     bool listed = ListFolder(folder, &names);
+    FolderNames recovered;
     for (int i = 0; i < 11; i++) {
         const std::string &base = files[i];
         if (listed && !names.count(base + ".bak") && !names.count(base + ".tmp"))
             continue;
         PortPersistRecover((folder + "/" + base).c_str());
+        recovered.insert(base);
+    }
+    if (!listed)
+        return;
+    // Also recover sidecars for scrolling save slots above 8.
+    for (FolderNames::const_iterator it = names.begin(); it != names.end(); ++it) {
+        const std::string &entry = *it;
+        if (entry.size() <= 13)
+            continue;
+        std::string suffix = entry.substr(entry.size() - 4);
+        if (strcasecmp(suffix.c_str(), ".bak") != 0 && strcasecmp(suffix.c_str(), ".tmp") != 0)
+            continue;
+        std::string base = entry.substr(0, entry.size() - 4);
+        if (base.size() < 10 || strncasecmp(base.c_str(), "GTASAsf", 7) != 0)
+            continue;
+        if (strcasecmp(base.c_str() + base.size() - 2, ".b") != 0)
+            continue;
+        bool digits = true;
+        for (size_t k = 7; k + 2 < base.size(); k++) {
+            if (base[k] < '0' || base[k] > '9') {
+                digits = false;
+                break;
+            }
+        }
+        if (!digits || recovered.count(base))
+            continue;
+        PortPersistRecover((folder + "/" + base).c_str());
+        recovered.insert(base);
     }
 }

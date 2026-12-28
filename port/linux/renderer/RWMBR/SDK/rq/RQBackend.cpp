@@ -5,6 +5,7 @@
 #include <string.h>
 #include "RQBackend.h"
 #include "rq_backends.h"
+#include "../../../../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 RQBackend rqBackend;
 
@@ -61,7 +62,7 @@ bool RQSelectBackend(const char *name)
     backend->fill(&rqBackend);
     selected = backend;
     if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "renderer: render queue backend %s (%s)\n", backend->name, rqBackend.description);
+        PortLogInfo("renderer: render queue backend %s (%s)\n", backend->name, rqBackend.description);
     return true;
 }
 

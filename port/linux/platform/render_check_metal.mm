@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "platform.h"
+#include "portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 namespace {
 
@@ -62,7 +63,7 @@ bool ModesCheck(SDL_Window *window, CAMetalLayer *layer, id<MTLCommandQueue> que
     SDL_DisplayMode desktop;
     if (SDL_GetDesktopDisplayMode(SDL_GetWindowDisplayIndex(window), &desktop) != 0)
     {
-        fprintf(stderr, "render check: modes: no desktop mode: %s\n", SDL_GetError());
+        PortLogInfo("render check: modes: no desktop mode: %s\n", SDL_GetError());
         return false;
     }
     bool ok = true;
@@ -82,10 +83,10 @@ bool ModesCheck(SDL_Window *window, CAMetalLayer *layer, id<MTLCommandQueue> que
         // the drawable: the window in pixels, a whole multiple of its points (1 or 2 on a Retina display)
         int scale = pointWidth > 0 ? width / pointWidth : 0;
         bool pixels = scale >= 1 && width == pointWidth * scale && height == pointHeight * scale;
-        fprintf(stderr, "render check: %s: window %dx%d (desktop %dx%d), drawable %dx%d%s%s%s\n",
-                step == 0 ? "full screen" : "window 800x600", pointWidth, pointHeight, desktop.w, desktop.h, width,
-                height, presented ? "" : ", not presented", sized ? "" : ", wrong window size",
-                pixels ? "" : ", drawable isn't the window's pixels");
+        PortLogInfo("render check: %s: window %dx%d (desktop %dx%d), drawable %dx%d%s%s%s\n",
+                    step == 0 ? "full screen" : "window 800x600", pointWidth, pointHeight, desktop.w, desktop.h, width,
+                    height, presented ? "" : ", not presented", sized ? "" : ", wrong window size",
+                    pixels ? "" : ", drawable isn't the window's pixels");
         ok = ok && presented && sized && pixels;
     }
     return ok;
@@ -108,15 +109,15 @@ int PortWindowMetalRenderCheck()
             id<MTLDevice> device = MTLCreateSystemDefaultDevice();
             if (!device)
             {
-                fprintf(stderr, "render check: no Metal device on this machine\n");
+                PortLogInfo("render check: no Metal device on this machine\n");
                 noDevice = true;
             }
             else if (!layer)
-                fprintf(stderr, "render check: no Metal layer on the window\n");
+                PortLogInfo("render check: no Metal layer on the window\n");
             else
             {
-                fprintf(stderr, "render check: Metal device %s (%s memory)\n", device.name.UTF8String,
-                        device.hasUnifiedMemory ? "unified" : "discrete");
+                PortLogInfo("render check: Metal device %s (%s memory)\n", device.name.UTF8String,
+                            device.hasUnifiedMemory ? "unified" : "discrete");
                 layer.device = device;
                 layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
                 int width, height;
@@ -169,10 +170,10 @@ int PortWindowMetalRenderCheck()
                 [cmd waitUntilCompleted];
                 const unsigned char *pixel = (const unsigned char *)readBack.contents + 5 * 4;
                 bool green = pixel[0] < 0x20 && pixel[1] > 0xe0 && pixel[2] < 0x20;
-                fprintf(stderr, "render check: drawable %dx%d%s, command buffer %s, cleared texture reads %02x%02x%02x\n",
-                        width, height, drawable ? "" : " (none given)",
-                        cmd.status == MTLCommandBufferStatusCompleted ? "completed" : "failed", pixel[0], pixel[1],
-                        pixel[2]);
+                PortLogInfo("render check: drawable %dx%d%s, command buffer %s, cleared texture reads %02x%02x%02x\n",
+                            width, height, drawable ? "" : " (none given)",
+                            cmd.status == MTLCommandBufferStatusCompleted ? "completed" : "failed", pixel[0], pixel[1],
+                            pixel[2]);
                 ok = drawable && green && cmd.status == MTLCommandBufferStatusCompleted;
                 if (ok && getenv("GTASA_PORT_RENDER_CHECK_MODES"))
                     ok = ModesCheck(window, layer, queue);
@@ -181,6 +182,6 @@ int PortWindowMetalRenderCheck()
     }
     PortWindowDestroy();
     PortWindowShutdown();
-    fprintf(stderr, "render check: %s\n", ok ? "ok" : noDevice ? "skipped (no Metal device)" : "failed");
+    PortLogInfo("render check: %s\n", ok ? "ok" : noDevice ? "skipped (no Metal device)" : "failed");
     return ok ? 0 : noDevice ? 2 : 1;
 }

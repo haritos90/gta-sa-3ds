@@ -44,7 +44,7 @@ int trackLoaderInstances = 0;
 // Minimal stubs for CAEAudioHardware linkage
 RsGlobalType RsGlobal;
 CMenuManager FrontEndMenuManager;
-CUserTracksStuff userTracksStuff;
+CAEUserRadioTrackManager AEUserRadioTrackManager;
 float CTimer::ms_fTimeStep = 1.0f;
 float CTimer::ms_fTimeStepNonClipped = 1.0f;
 
@@ -164,11 +164,11 @@ CSprite2d::CSprite2d() {}
 CSprite2d::~CSprite2d() {}
 CMenuManager::CMenuManager() {}
 CMenuManager::~CMenuManager() {}
-CUserTracksStuff::CUserTracksStuff() {}
-CUserTracksStuff::~CUserTracksStuff() {}
-bool CUserTracksStuff::InitializeUtrax() { return true; }
-bool CUserTracksStuff::SyncAutoScanIfChanged() { return false; }
-bool CUserTracksStuff::startUtraxThread() { return true; }
+CAEUserRadioTrackManager::CAEUserRadioTrackManager() {}
+CAEUserRadioTrackManager::~CAEUserRadioTrackManager() {}
+bool CAEUserRadioTrackManager::InitializeUtrax() { return true; }
+bool CAEUserRadioTrackManager::SyncAutoScanIfChanged() { return false; }
+bool CAEUserRadioTrackManager::startUtraxThread() { return true; }
 void CAEAudioEnvironment::GetReverbEnvironmentAndDepth(Int8 *env, Int32 *depth)
 {
     *env = 0;

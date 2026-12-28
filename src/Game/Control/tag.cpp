@@ -4,15 +4,6 @@
 #include "../Core/Camera.h"
 #include "../Core/Entity.h"
 #include "../Maths/Rect.h"
-// PC-only stub with no name or use in any source (was FAKEMATCH #2906; closed as unimprovable, maintainer 2026-11-19)
-// EmptyTagFunction is written as a free function with an invented name: nothing in the
-// exe refers to it, so its class, name and parameters are unknown, and only its address puts it here. The original's
-// layout places it among the include lines: it's tag.obj's first function (49cc10), ahead of AtomicModelInfo.h's
-// GetIsTag/GetIsUpgrade copies (49cc20, 49cc40), and cl writes a function where its body is parsed (untagged:
-// maintainer's ruling 2026-11-28 12:43Z, #3750)
-void EmptyTagFunction() // real name unknown: an empty function nothing calls (was sub_49CC10)
-{
-}
 #include "../ModelInfo/AtomicModelInfo.h"
 #include "../ModelInfo/ModelInfo.h"
 #include "../RwStuff/VisibilityPlugins.h"

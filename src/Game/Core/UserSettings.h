@@ -79,7 +79,7 @@ struct CMenuSettings
     int radioStation;           // m_PrefsRadioStation, eRadioStations
     bool autoRetune;            // m_PrefsAutoRetune
     bool bass;                  // m_PrefsUseBass
-    int brightness;             // m_field3c, 0 to 384
+    int brightness;             // m_PrefsBrightness, 0 to 384
     bool mipMap;                // m_PrefsMipMap
     bool autoMediaScan;         // m_PrefsAutoMediaScan
     int antiAliasing;           // m_PrefsAntiAliasing as gta_sa.set keeps it (1 none; FXAA is its own key)
@@ -90,7 +90,7 @@ struct CMenuSettings
     int controlMethod;          // m_ControlMethod
     int language;               // m_PrefsLanguage, LANGUAGE
     bool hud;                   // m_PrefsDisplayHud
-    int radarMode;              // m_field24
+    int radarMode;              // m_PrefsRadarMode
     int playMode;               // m_PrefsPlayMode
     bool savePhotos;            // m_PrefsSavePhotosToGallery
     bool joyInvert[6];          // m_PrefsJoyLeftXInvert to m_PrefsJoyRightAxisInvert, in that order

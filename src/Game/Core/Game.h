@@ -70,7 +70,6 @@ public:
     static void ReInitGameObjectVariables();
     // libGTASA's DWARF declares this (Game.h:93); no libGTASA unit defines it
     static void GameResetSpecialStuff();
-    static void ReloadIPLs();
     static void Process();
     static void GenerateTempPedAtStartOfNetworkGame();
     static bool CanSeeOutSideFromCurrArea();

@@ -24,7 +24,6 @@ struct HeapBlockDesc
     int16 refId;  // 0x6
     uint32 m_debugInfo;  // 0x8
     HeapBlockDesc *m_pPrevBlock;  // 0xc
-    void InsertHeapBlock(HeapBlockDesc *pBlock);
 };
 
 struct HeapFreeBlockDesc

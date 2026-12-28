@@ -15,8 +15,10 @@
 
 #include "RQVKGLSL.h"
 #include "../../../../glue/fxaa_glsl.h"
+#include "../../../../glue/scale_glsl.h"
 #include "../../../../glue/smooth_glsl.h"
 #include "../RQEnums.h"
+#include "../../../../../platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 namespace vk {
 
@@ -243,7 +245,7 @@ void TranslateGLSL(const char *pCode, const char *vCode, VKGLSL &out)
                     location = a;
             if (location < 0)
             {
-                fprintf(stderr, "renderer: Vulkan: attribute %s has no location\n", d.name.c_str());
+                PortLogInfo("renderer: Vulkan: attribute %s has no location\n", d.name.c_str());
                 location = VAT_MAX;
             }
             else
@@ -353,6 +355,20 @@ extern const char presentSmoothFxaaPixel[] = "#version 450\n"
                                              "    color = vec4(PortSmoothOutput(Fxaa(uv, 1.0 / "
                                              "vec2(textureSize(scene, 0))), gl_FragCoord.xy), 1.0);\n"
                                              "}\n";
+
+// Render Scale's filter (#5816, ../../../../glue/scale_glsl.h): the scene back buffer into the video mode's one, drawn
+// with presentVertex; its block is the scene's size over the output's (xy) and the scene's size in texels (zw)
+extern const char scalePixel[] = "#version 450\n"
+                                 "layout(set = 0, binding = 0) uniform ScaleBlock { vec4 ratioSize; } block;\n"
+                                 "layout(set = 0, binding = 1) uniform sampler2D scene;\n"
+                                 "layout(location = 0) in vec2 uv;\n"
+                                 "layout(location = 0) out vec4 color;\n"
+                                 "#define SCALE_TEXEL(p) texelFetch(scene, ivec2(p), 0)\n"
+                                 "#define SCALE_BILINEAR(p) texture(scene, p)\n" PORT_SCALE_GLSL
+                                 "void main()\n"
+                                 "{\n"
+                                 "    color = PortScale(gl_FragCoord.xy, block.ratioSize.xy, block.ratioSize.zw);\n"
+                                 "}\n";
 
 uint64_t SPIRVKey(const std::string &source, bool vertex)
 {

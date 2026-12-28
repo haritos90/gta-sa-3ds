@@ -208,7 +208,6 @@ public:
     static void SkipToNextAllowedStation(CTrain *pTrain);
     static void FindNextStationPositionInDirection(bool bDir, float PosOnTrack, float *pResultPosOnTrack,
                                                    Int32 *pStation);
-    void OpenTrainDoor(float timeRatio);
     // not declared: libGTASA's GetNearestDoor (its train.h:171), which PC has nothing of (#2746, mvt)
     bool FindMaximumSpeedToStopAtStations(float *pMaxSpeed);
     Int32 FindNumCarriagesPulled();

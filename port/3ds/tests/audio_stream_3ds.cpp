@@ -472,7 +472,7 @@ void TestChannelCountDecrement()
 
 CAEStreamThread::CAEStreamThread() {}
 CAEStreamThread::~CAEStreamThread() {}
-CAEAudioHardware::CAEAudioHardware() : m_nDA8(0) {}
+CAEAudioHardware::CAEAudioHardware() : m_nEAXState(0) {}
 CAESmoothFadeThread::CAESmoothFadeThread() {}
 CAESmoothFadeThread::~CAESmoothFadeThread() {}
 bool CAESmoothFadeThread::RequestFade(IDirectSoundBuffer *, float, Int16, bool) { return false; }

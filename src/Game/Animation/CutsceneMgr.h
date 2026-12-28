@@ -152,7 +152,6 @@ public:
     static CObject *AddCutsceneHead(CObject *pPed, int32 headId);
     static void SetCutsceneAnim(const char *pName, CObject *pObject);
     static void SetCutsceneAnimToLoop(const char *pName);
-    static void SetHeadAnim(const char *pName, CObject *pObject);
     static void SetCutsceneOffset(const CVector &offset) { ms_cutsceneOffset = offset; }
     static CVector &GetCutsceneOffset() { return ms_cutsceneOffset; }
     static void BuildCutscenePlayer();

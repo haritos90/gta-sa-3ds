@@ -69,7 +69,6 @@ public:
     static CClumpModelInfo *AddClumpModel(int32 index);
     static CVehicleModelInfo *AddVehicleModel(int32 index);
     static CPedModelInfo *AddPedModel(int32 index);
-    static void PrintModelInfoStoreUsage();
     // libGTASA's DWARF declares this (ModelInfo.h:75); no libGTASA unit defines it
     static void ConstructMloClumps();
     static void SetModelInfo(int32 index, CBaseModelInfo *pModelInfo) { ms_modelInfoPtrs[index] = pModelInfo; }

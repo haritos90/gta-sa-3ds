@@ -295,10 +295,6 @@ bool CheckVideoCardCaps()
     return true;
 }
 
-void WriteVideoCardCapsFile()
-{
-}
-
 // PC's calls MessageLoop first, and its scales multiply by the screen size over 640 or 448 (Android's divide first and
 // multiply after, which cl folds into one constant)
 void ConvertingTexturesScreen(uint32 num, uint32 total, const char *pMsg)

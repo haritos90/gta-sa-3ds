@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../linux/platform/portlog.h"  // PortLog: the ports' log, written by its own thread (#5733)
 
 // the data of a renamed class that both sets use (render-sets.txt's shared): one copy, the D3D9 set's, which
 // the plain name and RWMBR's (whose units leave it out) are then
@@ -19,7 +20,7 @@
 #pragma comment(linker, "/alternatename:?m_EnvMapLightingMult@mbr_CCustomCarEnvMapPipeline@@2MA=?m_EnvMapLightingMult@d3d9_CCustomCarEnvMapPipeline@@2MA")
 #endif
 
-enum { SLOTS = 147 };
+enum { SLOTS = 149 };
 extern "C" void *PortRenderSetSlots[SLOTS];
 extern "C" void *const PortRenderSet_d3d9[SLOTS];
 extern "C" void *const PortRenderSet_mbr[SLOTS];
@@ -61,6 +62,8 @@ extern "C" int PortRenderSetSelect(const char *name)
     static bool logOpened;
     if (!logOpened && getenv("GTASA_PORT_LOG")) {
         logOpened = true;
+        // the lines logged so far go to the old stderr first: the log's thread writes on stderr too (#5733)
+        PortLogFlush();
         freopen(getenv("GTASA_PORT_LOG"), "a", stderr);
         setvbuf(stderr, NULL, _IONBF, 0);
     }
@@ -75,7 +78,7 @@ extern "C" int PortRenderSetSelect(const char *name)
     memcpy(PortRenderSetSlots, renderer->row, sizeof(PortRenderSetSlots));
     selected = renderer;
     if (getenv("GTASA_PORT_TRACE"))
-        fprintf(stderr, "renderer: %s (147 functions dispatched)\n", name);
+        PortLogInfo("renderer: %s (149 functions dispatched)\n", name);
     return 1;
 }
 

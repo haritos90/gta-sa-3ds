@@ -110,11 +110,11 @@ void GameTurn()
 
 }  // namespace
 
-CUserTracksStuff userTracksStuff;
+CAEUserRadioTrackManager AEUserRadioTrackManager;
 uint32 CTimer::m_snTimeInMilliseconds;
-CUserTracksStuff::CUserTracksStuff() {}
-CUserTracksStuff::~CUserTracksStuff() {}
-CAEStreamingDecoder *CUserTracksStuff::CreateDecoder(int trackId) { return new LongDecoder(trackId); }
+CAEUserRadioTrackManager::CAEUserRadioTrackManager() {}
+CAEUserRadioTrackManager::~CAEUserRadioTrackManager() {}
+CAEStreamingDecoder *CAEUserRadioTrackManager::CreateDecoder(int trackId) { return new LongDecoder(trackId); }
 bool IsForeground() { return true; }
 uint64 CAEAudioUtility::GetCurrentTimeInMilliseconds() { return 0; }
 

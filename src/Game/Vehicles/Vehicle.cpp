@@ -285,12 +285,13 @@ static CColModel TestBladeCol;
 static CCollisionData TestBladeColData;
 static CColSphere TestBladeColSphere;
 
-// a random value from lo to hi in steps of 1/10000, lo added last (placeholder name). libGTASA's rows put all of
+// a random value from lo to hi in steps of 1/10000, lo added last. libGTASA's rows put all of
 // vel.z's right-hand side (Vehicle.cpp:6994, the rand, the modulo, both multiplies and the add of 0) at its first
 // column, 15, a macro's (docs/decompiling.md, macros in the columns); Android has it expanded, `(rand() % 10000) *
 // 0.0001f * 0.8f + 0.0f`. Its own brackets are the two pairs the WS_SPINNING case's stores need (below), as fx.cpp's
 // FxRandomRange's are there
-#define UNK_MACRO_6DE880(lo, hi) (((rand() % 10000) * 0.0001f) * ((hi) - (lo)) + (lo))
+// real name unknown: named from what it computes, in CVehicle::AddSingleWheelParticles (was UNK_MACRO_6DE880)
+#define RANDOM_IN_RANGE(lo, hi) (((rand() % 10000) * 0.0001f) * ((hi) - (lo)) + (lo))
 
 // The float literals left bare in this file are tuning (forces, speeds, distances, times, scales) and arithmetic, most
 // used once with no meaning beyond it. Android's Vehicle.cpp has 422 of their 422 values as literals too, and no name
@@ -391,7 +392,7 @@ CVehicle::CVehicle(UInt8 CreatedBy)
     m_nVehicleFlags.bHasBeenResprayed = false;
     m_nVehicleFlags.bUseCarCheats = false;
     m_nVehicleFlags.bDontSetColourWhenRemapping = false;
-    m_nVehicleFlags.bUnknown59 = false;
+    m_nVehicleFlags.bCreatedForReplay = false;
 
     CCarCtrl::UpdateCarCount(this, false);
     PORT_UPDATE_COUNT(PORT_UPDATE_COUNT_VEH_CREATED);
@@ -5069,7 +5070,7 @@ uint32 CVehicle::AddSingleWheelParticles(tWheelState nWheelState, uint32 nWheelS
             // the macro's inner pair of brackets keeps the two factors apart, and its outer pair leaves the
             // pseudo-instruction that puts the three colour stores below a cycle ahead of the integer instructions they
             // share cycles with
-            vel.z = UNK_MACRO_6DE880(0.0f, 0.8f);
+            vel.z = RANDOM_IN_RANGE(0.0f, 0.8f);
             fxMults.m_blue = CGeneral::GetRandomNumberInRange(0.5f, 1.0f);
             fxMults.m_red = fxMults.m_green = fxMults.m_blue * 0.9f;
             g_fx.m_fxSysSmoke2->AddParticle(pVecPos, &vel, 0.0f, &fxMults, FX_NO_ZROT, m_lightingFromCollision,
@@ -7145,8 +7146,8 @@ void CVehicle::ReactToVehicleDamage(CPed *pInflictor)
     }
 }
 
-// PC's siren toggles on a tap of the horn, read from the pad's horn history (field_111, the frame's slot in
-// field_116): released this frame, held the frame before and not five frames ago. Held for three frames, it's the horn.
+// PC's siren toggles on a tap of the horn, read from the pad's horn history (HornHistory, the frame's slot in
+// HornHistoryIndex): released this frame, held the frame before and not five frames ago. Held for three frames, it's the horn.
 // Android reads the touch interface's horn widget instead
 void CVehicle::ProcessSirenAndHorn(bool bHornAvailable)
 {
@@ -7154,13 +7155,13 @@ void CVehicle::ProcessSirenAndHorn(bool bHornAvailable)
     {
         // ME (#3296): libGTASA's pWidgetHorn is mobile's horn widget, whose tap-hold time switches the siren (Android's
         // text); PC reads pad 0's horn history (rvn2, 2026-11-21)
-        if (!Pads[0].field_111[Pads[0].field_116])
+        if (!Pads[0].HornHistory[Pads[0].HornHistoryIndex])
         {
             // the horn history's slots are 40 ms each (CPad::Update, #4956): the tap is taken on the frame its slot
             // starts, once
             if (CTimer::IsNewStep(PAD_HORN_HISTORY_SLOT_MS) &&
-                Pads[0].field_111[(Pads[0].field_116 + PAD_HORN_HISTORY_SIZE - 1) % PAD_HORN_HISTORY_SIZE] &&
-                !Pads[0].field_111[(Pads[0].field_116 + 1) % PAD_HORN_HISTORY_SIZE])
+                Pads[0].HornHistory[(Pads[0].HornHistoryIndex + PAD_HORN_HISTORY_SIZE - 1) % PAD_HORN_HISTORY_SIZE] &&
+                !Pads[0].HornHistory[(Pads[0].HornHistoryIndex + 1) % PAD_HORN_HISTORY_SIZE])
             {
                 m_cHorn = 0;
                 if (m_nVehicleFlags.bSirenOrAlarm)
@@ -7170,8 +7171,8 @@ void CVehicle::ProcessSirenAndHorn(bool bHornAvailable)
                 return;
             }
         }
-        else if (Pads[0].field_111[(Pads[0].field_116 + PAD_HORN_HISTORY_SIZE - 1) % PAD_HORN_HISTORY_SIZE] &&
-                 Pads[0].field_111[(Pads[0].field_116 + PAD_HORN_HISTORY_SIZE - 2) % PAD_HORN_HISTORY_SIZE])
+        else if (Pads[0].HornHistory[(Pads[0].HornHistoryIndex + PAD_HORN_HISTORY_SIZE - 1) % PAD_HORN_HISTORY_SIZE] &&
+                 Pads[0].HornHistory[(Pads[0].HornHistoryIndex + PAD_HORN_HISTORY_SIZE - 2) % PAD_HORN_HISTORY_SIZE])
         {
             m_cHorn = 1;
             return;
@@ -7692,12 +7693,6 @@ bool8 CVehicle::DoTailLightEffect(int32 lightId, CMatrix &matVehicle, bool8 isRi
                                  CORONA_DEFAULT_FADE_SPEED, false, false);
     }
     return isLightOn && !forcedOff;
-}
-
-// empty, as Android's; nothing calls it (6d56a0)
-void CVehicle::DoReverseLightEffect(int32 lightId, CMatrix &matVehicle, bool8 isRight, bool8 forcedOff,
-                                    uint32 nLightFlags, bool8 lightsOn)
-{
 }
 
 // (hb, 2026-11-17) MATCHES (DoHeadLightEffect's chained colours above, #3027). Read with a logging C2 that also prints

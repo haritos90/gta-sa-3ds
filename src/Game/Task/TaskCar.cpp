@@ -1166,7 +1166,26 @@ CTask *CTaskComplexEnterCar::CreateNextSubTask_AfterSimpleCarAlign(CPed *pPed)
                 pNextSubTask = CreateSubTask(CTaskTypes::TASK_SIMPLE_CAR_OPEN_DOOR_FROM_OUTSIDE, pPed);
         }
         else
+        {
             pNextSubTask = CreateSubTask(CTaskTypes::TASK_SIMPLE_CAR_OPEN_LOCKED_DOOR_FROM_OUTSIDE, pPed);
+            // A fix of PC's own (#5849): CreateFirstSubTask told the leader's group to follow it in
+            // (EVENT_LEADER_ENTERED_CAR_AS_DRIVER) before the lock was known, and PC told it nothing when the lock
+            // turned the leader away, so the followers went in on their own once the leader reached the door. A car
+            // locked to the player only (CanPedOpenLocks lets other peds through, as missions mean for their own
+            // peds) took CJ's homies in, their doors swinging open: Life's a Beach's sound van. The group now hears
+            // that its leader gave up, as when the player walks away from the door (IsPlayerToQuitCarEnter)
+            if (m_bAsDriver && !m_bQuitAfterDraggingPedOut && CPedGroups::IsGroupLeader(pPed))
+            {
+                CPedGroup *pPedGroup = CPedGroups::GetPedsGroup(pPed);
+                if (pPedGroup && pPedGroup->GetGroupMembership()->IsLeader(pPed))
+                {
+                    CEventLeaderQuitEnteringCarAsDriver *pEventLeaderQuitEnteringCarAsDriver =
+                        new CEventLeaderQuitEnteringCarAsDriver();
+                    CEventGroupEvent eventGroupEvent(pPed, pEventLeaderQuitEnteringCarAsDriver);
+                    pPedGroup->GetGroupIntelligence()->AddEvent(eventGroupEvent);
+                }
+            }
+        }
     }
     else if (CCarEnterExit::IsCarSlowJackRequired(*m_pTargetVehicle, m_iTargetDoor, *pPed))
     {

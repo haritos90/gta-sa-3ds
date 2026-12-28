@@ -1423,7 +1423,7 @@ void PortDiagReport(const char *event, const char *detail)
 
 CAEStreamThread::CAEStreamThread() {}
 CAEStreamThread::~CAEStreamThread() {}
-CAEAudioHardware::CAEAudioHardware() : m_nDA8(0) {}
+CAEAudioHardware::CAEAudioHardware() : m_nEAXState(0) {}
 uint64 CAEAudioUtility::GetCurrentTimeInMilliseconds() { return fakeTimeMs; }
 Int32 CAEAudioUtility::ConvertFromBytesToMS(UInt32 bytes, UInt32 rate, UInt16 channels)
 {

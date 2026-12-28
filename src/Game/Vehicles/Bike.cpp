@@ -2601,7 +2601,7 @@ void CBike::Render()
     RwRenderStateGet(rwRENDERSTATEALPHATESTFUNCTIONREF, &alphaTestRef);
     RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)1);
 
-    DontUseSmallerRemovalRange = CTimer::GetTimeInMilliseconds() + 3000;  // seen in the last 3 s
+    CCarCtrl::KeepSeenEntity(DontUseSmallerRemovalRange, VEHICLE_SEEN_KEEP_TIME);  // PC: now + 3000 ("seen in the last 3 s")
 
     CVehicle::Render();
 

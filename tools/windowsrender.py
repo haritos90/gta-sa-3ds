@@ -28,8 +28,6 @@ A name both sets define that the list hasn't got stops the link (a duplicate def
 a set no longer defines, too (an unresolved <prefix>name). The link is the check that the list is complete.
 
 From the committed headers:
-- gl_win32.cpp: each function of GLES2/gl2.h (thirdparty/khronos), looked up in the current WGL context on its first
-  call (window_win32.cpp's PortWindowGLGetProcAddress);
 - vk_win32.cpp: each function of vulkan_core.h and vulkan_win32.h (thirdparty/vulkan-headers-1.4.357), looked up in
   the Vulkan loader on its first call (window_win32.cpp's PortVulkanProcAddress): nothing of vulkan-1.dll is
   imported, so a start on D3D9 or OpenGL never loads it;
@@ -44,7 +42,6 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FOLDER = os.path.join(ROOT, "port", "windows", "renderer")
 LIST = os.path.join(FOLDER, "render-sets.txt")
-GL_HEADER = os.path.join(ROOT, "thirdparty", "khronos", "GLES2", "gl2.h")
 VULKAN_HEADERS = os.path.join(ROOT, "thirdparty", "vulkan-headers-1.4.357", "vulkan")
 SETS = (("d3d9", "d3d9_"), ("mbr", "mbr_"))
 # the renderers as osw.cpp's dialog names them (its rendererOptions), and the render queue backend each selects
@@ -133,7 +130,9 @@ def selection(count, shared, renames):
     cpp = ["// written by tools/windowsrender.py (#4688): the renderer sets the Windows exes link (PC's D3D9 driver and",
            "// RWMBR's, render_sets_x86.asm's and render_sets_x64.asm's tables), and the choice of one, which osw.cpp's",
            "// device selection makes before RenderWare starts",
-           "#include <stdio.h>", "#include <stdlib.h>", "#include <string.h>", ""]
+           "#include <stdio.h>", "#include <stdlib.h>", "#include <string.h>",
+           '#include "../../linux/platform/portlog.h"  // PortLog: the ports\' log, written by its own thread (#5733)',
+           ""]
     # the renamed classes' data both sets use (render-sets.txt's shared): the D3D9 set's copy, under every name
     cpp += ["// the data of a renamed class that both sets use (render-sets.txt's shared): one copy, the D3D9 set's, which",
             "// the plain name and RWMBR's (whose units leave it out) are then",
@@ -167,6 +166,8 @@ def selection(count, shared, renames):
             'extern "C" int PortRenderSetSelect(const char *name)', "{",
             "    // a window program's stderr goes nowhere: $GTASA_PORT_LOG names a file for the renderers' traces",
             "    static bool logOpened;", '    if (!logOpened && getenv("GTASA_PORT_LOG")) {', "        logOpened = true;",
+            "        // the lines logged so far go to the old stderr first: the log's thread writes on stderr too (#5733)",
+            "        PortLogFlush();",
             '        freopen(getenv("GTASA_PORT_LOG"), "a", stderr);', "        setvbuf(stderr, NULL, _IONBF, 0);",
             "    }",
             "    const Renderer *renderer = Find(name);", "    if (!renderer)", "        return 0;",
@@ -175,7 +176,7 @@ def selection(count, shared, renames):
             "    if (renderer->backend)", "        PortWindowUseVulkan(RQBackendWantsVulkanWindow());",
             "    memcpy(PortRenderSetSlots, renderer->row, sizeof(PortRenderSetSlots));",
             "    selected = renderer;", '    if (getenv("GTASA_PORT_TRACE"))',
-            f'        fprintf(stderr, "renderer: %s ({count} functions dispatched)\\n", name);',
+            f'        PortLogInfo("renderer: %s ({count} functions dispatched)\\n", name);',
             "    return 1;", "}", "",
             'extern "C" const char *PortRenderSetSelected() { return selected ? selected->name : "d3d9"; }', "",
             "// why RWMBR's renderer didn't start (glue/rwmbr_os.cpp's, #4745), for osw.cpp's note in the dialog; D3D9 "
@@ -183,44 +184,6 @@ def selection(count, shared, renames):
             'extern "C" const char *PortRenderSetFailure()', "{",
             '    return selected && selected->backend ? PortRendererFailure() : "";', "}", ""]
     return "\n".join(cpp)
-
-
-GL_PROTOTYPE = re.compile(r"^GL_APICALL\s+(.+?)\s*GL_APIENTRY\s+(gl\w+)\s*\((.*?)\);", re.M | re.S)
-
-
-def gl_stubs():
-    """gl_win32.cpp: each function of GLES2/gl2.h, looked up in the current WGL context on its first call.
-    glShaderSource gives a GL ES shader without #version a "#version 100" line, which a desktop GL context needs to read
-    GLSL ES 1.00 (GL 4.1's ES2_compatibility)."""
-    with open(GL_HEADER, encoding="utf-8", errors="replace") as f:
-        text = f.read()
-    lines = ["// written by tools/windowsrender.py from GLES2/gl2.h (#4688): GL ES 2's functions on a desktop GL context",
-             "#include <GLES2/gl2.h>", "#include <stdlib.h>", "#include <string.h>", "",
-             "void *PortWindowGLGetProcAddress(const char *name);", "",
-             "namespace {", "template <typename Function> Function Look(Function &cached, const char *name)", "{",
-             "    if (!cached)", "        cached = (Function)PortWindowGLGetProcAddress(name);", "    return cached;",
-             "}", "}  // namespace", "", 'extern "C" {']
-    for returns, name, params in GL_PROTOTYPE.findall(text):
-        params = " ".join(params.split())
-        args = [] if params in ("", "void") else [re.split(r"[\s*]+", p.strip())[-1] for p in params.split(",")]
-        call = f"Look(function, \"{name}\")({', '.join(args)})"
-        body = f"return {call};" if returns.strip() != "void" else f"{call};"
-        if name == "glShaderSource":
-            body = ("if (count == 1 && string[0] && strncmp(string[0], \"#version\", 8) != 0) {\n"
-                    "        int size = length && length[0] >= 0 ? length[0] : (int)strlen(string[0]);\n"
-                    "        char *source = (char *)malloc(size + 14);\n"
-                    "        memcpy(source, \"#version 100\\n\", 13);\n"
-                    "        memcpy(source + 13, string[0], size);\n"
-                    "        source[13 + size] = '\\0';\n"
-                    "        const GLchar *sources[1] = {source};\n"
-                    "        Look(function, \"glShaderSource\")(shader, 1, sources, NULL);\n"
-                    "        free(source);\n"
-                    "        return;\n"
-                    "    }\n    " + body)
-        lines += [f"{returns} GL_APIENTRY {name}({params})", "{",
-                  f"    static {returns}(GL_APIENTRY * function)({params});", f"    {body}", "}"]
-    lines += ["}", ""]
-    return "\n".join(lines)
 
 
 VK_PROTOTYPE = re.compile(r"^VKAPI_ATTR\s+(.+?)\s+VKAPI_CALL\s+(vk\w+)\s*\((.*?)\);", re.M | re.S)
@@ -270,7 +233,6 @@ def outputs():
         "render_sets_x86.asm": dispatcher(functions, renames, False),
         "render_sets_x64.asm": dispatcher(functions, renames, True),
         "render_sets.cpp": selection(len(functions), shared, renames),
-        "gl_win32.cpp": gl_stubs(),
         "vk_win32.cpp": vk_stubs(),
         "rq_backends.h": backends_header(),
     }

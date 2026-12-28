@@ -65,6 +65,8 @@ enum ePlayerClothesRules
 
 class CPedClothesDesc
 {
+    friend class CSaveLayoutCheck;  // saved whole: its layout is PC's (SaveLayout.cpp)
+
     uint32 modelsKeyArray[CLOTHES_MAX_MODELS];
     uint32 texturesKeyArray[CLOTHES_MAX_TEXTURES];
     float m_fatStat;

@@ -13,14 +13,6 @@ UInt32 g_protCheck_00, g_protCheck_01, g_protCheck_02, g_protCheck_03, g_protChe
     g_protCheck_21, g_protCheck_22, g_protCheck_23, g_protCheck_24, g_protCheck_25, g_protCheck_26, g_protCheck_27,
     g_protCheck_28, g_protCheck_29, g_protCheck_30, g_protCheck_31;
 
-void NotifyTrapFire(UInt32 id)
-{
-}
-
-void NotifyTriggerFail(UInt32 id)
-{
-}
-
 // The SecuROM debug display (#4452): the 32 triggers' and traps' counters, drawn 16 a column at 12-pixel lines from
 // y 140, each shown while it counts down from 1000, one a frame; the positions, colour and scale are Android's
 // literals too

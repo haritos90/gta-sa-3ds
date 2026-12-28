@@ -28,6 +28,7 @@
 #include "../Renderer/Shadows.h"
 #include "../Renderer/Streaming.h"
 #include "../Renderer/occlusion.h"
+#include "../Control/trafficlights.h"
 #include "../Renderer/specialfx.h"
 #include "../Renderer/pointlights.h"
 #include "../Renderer/worldscan.h"
@@ -61,6 +62,8 @@
 #include "visibility_3ds.h"
 #include "update_stage_3ds.h"
 #else
+#include "../Control/tag.h"
+#include "../FrontEnd/Frontend.h"
 #define PORT_UPDATE(stage, statement) statement
 #define PORT_UPDATE_BEGIN(name, stage)
 #define PORT_UPDATE_END(name)
@@ -83,6 +86,13 @@ struct EntityInfo
 // PC_Scratch
 #include "../win/osw.h"
 #include "UserSettings.h"
+#include "Pools.h"
+#include "../Buildings/Building.h"
+#include "Dummy.h"
+#include <stdint.h>
+#include <string.h>
+// Direct3D 9's d3d9.h (the Windows SDK's; the ports' stand-in) for the second pass's depth test (D3DRS_ZFUNC)
+#include <d3d9.h>
 #include <stdlib.h>
 
 // PC_Scratch holds ConstructPtrList's five lists, then the two LOD lists
@@ -154,6 +164,10 @@ CEntity *CRenderer::ms_aVisibleEntityPtrs[MAX_VISIBLE_ENTITY_PTRS];
 CEntity *CRenderer::ms_aVisibleLodPtrs[MAX_VISIBLE_LOD_PTRS];
 CEntity *CRenderer::ms_aVisibleSuperLodPtrs[MAX_VISIBLE_SUPERLOD_PTRS];
 CEntity *CRenderer::ms_aInVisibleEntityPtrs[MAX_INVISIBLE_ENTITY_PTRS];
+#ifndef PLATFORM_3DS
+int32 CRenderer::ms_nNoOfLightOnlyEntities;  // #5777
+CEntity *CRenderer::ms_aLightOnlyEntityPtrs[MAX_LIGHT_ONLY_ENTITY_PTRS];
+#endif
 CEntity *CRenderer::m_pFirstPersonVehicle;
 EntityInfo *CRenderer::ms_pLodRenderList;
 EntityInfo *CRenderer::ms_pLodDontRenderList;
@@ -941,7 +955,8 @@ void CRenderer::Shutdown()
 }
 
 // #5729 (#5705): the Draw Distance setting (ms_lodDistScale) goes to 4.0, where PC's menu stopped at 1.8, and sa.ini's
-// [Display] DrawDistanceToFog has the map drawn to the far clip, so it appears hidden in the fog. Read once
+// [Display] DrawDistanceToFog has the map drawn to the far clip, so it appears hidden in the fog. Read once, and set by
+// Display > Graphics' Draw Into Fog row (#5783), which takes effect at the next frame (SetupDrawDistances reads it)
 #define PC_LOD_DIST_SCALE_MAX 1.8f  // the most PC's menu set (Frontend.h's LOD_PC_MAX)
 // the most SetupDrawDistances loads the map's IPLs further out than PC: the far clip is at most 1500 m (CTimeCycle),
 // and an IPL loads within 200-350 m of its entities' bounds, plus 1200 m covers it
@@ -951,7 +966,7 @@ void CRenderer::Shutdown()
 #define PROC_OBJECT_FADE_DIST 70.0f
 static int32 ChosenDrawToFog = -1;
 
-static bool GetDrawToFog()
+bool CRenderer::GetDrawToFog()
 {
     if (ChosenDrawToFog < 0)
     {
@@ -964,6 +979,47 @@ static bool GetDrawToFog()
 #endif
     }
     return ChosenDrawToFog != 0;
+}
+
+// new (#5783): Display > Graphics' Draw Into Fog row, and its Restore Defaults (on); kept in sa.ini
+void CRenderer::SetDrawToFog(bool on)
+{
+    ChosenDrawToFog = on ? 1 : 0;
+    UserSettingsSetNamed("DrawDistanceToFog", on ? "1" : "0");
+}
+
+// New (#5777): the map's lights had ranges of their own that the Draw Distance setting never touched (PC's too): a
+// street lamp's or a neon's corona its model's (the 2d effect's far clip: 100 m for the street lamps, 30-300 m for
+// most others, 800-900 m for lights on buildings, lit at night; faded in from there to half of it, CCoronas::Render), a
+// traffic light's TRAFFIC_LIGHT_CORONA_RANGE (50 m), and their pools of light on the ground
+// STATIC_SHADOW_DEFAULT_DRAW_DIST (40 m). (What really hid the lights near the camera was the corona pool, full at
+// night: Coronas.h's MAX_NUM_CORONAS.) PC's menu stopped at 1.8, where the lamps themselves were drawn out to
+// a few hundred metres, so the lights came on close by, along a street lit up to there and dark past it; at 4.0
+// (#5729) the street is drawn far further, and the lights' edge looked like them popping in close to the camera.
+// Above PC's 1.8 every such range is scaled by the setting over 1.8 (2.2 at 4.0), as SetupDrawDistances scales the
+// near scan, so they reach as far past the lamps' own range as at 1.8; at 1.8 and below they're PC's. What's lit
+// further out stays in the fog: a corona this scales dims with it (GetFogVisibility, CCoronas::Render), so it doesn't
+// shine through what hides its lamp. The vehicles' lights already had the setting in their ranges on PC (150 m times
+// TheCamera.LODDistMultiplier), as did the traffic lights' lit lenses (CBrightLights), so they're as they were
+float CRenderer::GetLightRangeScale()
+{
+#ifdef PLATFORM_3DS
+    return 1.0f;
+#else
+    return CMaths::Max(1.0f, ms_lodDistScale / PC_LOD_DIST_SCALE_MAX);
+#endif
+}
+
+// New (#5777): how much of a thing at this distance from the camera the time cycle's fog leaves to be seen, from 1
+// nearer than its fog start to 0 at the far clip: the fog is linear between them over the camera's depth (RenderScene:
+// the camera's fogPlane to farPlane, which the renderers' table fog takes per pixel)
+float CRenderer::GetFogVisibility(float dist)
+{
+    float fogStart = CMaths::Max(0.0f, CTimeCycle::GetFogStart());
+    float farClip = CTimeCycle::GetFarClip();
+    if (dist <= fogStart || farClip <= fogStart)
+        return 1.0f;
+    return CMaths::Max(0.0f, (farClip - dist) / (farClip - fogStart));
 }
 
 // New (#5729): the distances ConstructRenderList draws to, from the Draw Distance setting and the far clip.
@@ -984,16 +1040,19 @@ static bool GetDrawToFog()
 // it (its radius in pixels times the fog's 1 - fraction there), or to the far clip if nearer: past that point it would
 // appear as a speck in the haze. A detailed model in place of its LOD (a swap, not an appearance) goes to
 // FOG_DRAW_MIN_PIXELS_DETAIL. Over the same flight: 476 entities, 127 fps
-#define FOG_DRAW_MIN_PIXELS 4.0f
+// #5782: FOG_DRAW_MIN_PIXELS is sa.ini's [Display] FogDrawPixels (FOG_DRAW_PIXELS_DEFAULT; #5729's was 4): a lower one
+// starts to draw things deeper in the fog, where it hides more of them (GetFogDrawPixels has the numbers)
 #define FOG_DRAW_MIN_PIXELS_DETAIL 16.0f
 float CRenderer::GetFogDrawDistance(CEntity *pEntity, float boundRadius)
 {
     if (ms_fFogDrawDist <= 0.0f)
         return 0.0f;
-    float pixels = pEntity->GetLod() ? FOG_DRAW_MIN_PIXELS_DETAIL : FOG_DRAW_MIN_PIXELS;
+    float pixels = pEntity->GetLod() ? FOG_DRAW_MIN_PIXELS_DETAIL : ms_fFogDrawPixels;
+    float farClip = ms_fFogDrawDist;
+    if (pixels <= 0.0f)  // #5782: FogDrawPixels 0, everything out to the far clip
+        return farClip;
     float rk = boundRadius * ms_fFogPixelScale;
     float fogStart = CMaths::Max(0.0f, CTimeCycle::GetFogStart());
-    float farClip = ms_fFogDrawDist;
     // rk / d pixels at d; with the fog, rk / d * (farClip - d) / (farClip - fogStart) past the fog's start
     float dist = rk / pixels;
     if (dist > fogStart && farClip > fogStart)
@@ -1023,9 +1082,333 @@ float CRenderer::GetMapEntityDrawDistance(CEntity *pEntity, CBaseModelInfo *pMod
     return lodDist;
 }
 
+// New (#5782): what's drawn at the fog's edge with DrawDistanceToFog (#5729) looked like it popped in: each thing faded
+// over PC's fixed LOD_FADE_LENGTH (20 m) before the range it's drawn to, crossed in a split second at speed or far
+// out, so it appeared as a faint speck or silhouette. Three sa.ini settings ([Display], on by default) soften it:
+// - FogFadeInMs: an entity of the map fades in over this many milliseconds of the game clock the first time it's
+//   drawn after being out of its range or with its model not loaded (UpdateEntityFadeIn), whatever DrawDistanceToFog
+//   is; 0 is PC's: no fade in time but the model's own (IncreaseAlpha's, a newly loaded model's, 0.64 s)
+// - FogFadePercent: with DrawDistanceToFog, an entity fades out over this percentage of its draw range instead of
+//   LOD_FADE_LENGTH, ending where it ends (GetMapEntityFadeLength); 0 is PC's 20 m
+// - FogDrawPixels: with DrawDistanceToFog, how many pixels a thing is on screen less what the fog takes of it at the
+//   point it starts to be drawn (GetFogDrawDistance)
+#define FOG_FADE_IN_MS_DEFAULT 500
+#define FOG_FADE_IN_MS_MAX 5000
+#define FOG_FADE_PERCENT_DEFAULT 10
+#define FOG_FADE_PERCENT_MAX 50
+// #5729's 4 pixels drew 476 entities over the LS flight. The LS flight at 2560x1440 on an RX 5700 XT (vkft1's route,
+// the user's settings), its first 4 minutes, fps by FogDrawPixels (journal 2026-12-22-fog1):
+// FOG_DRAW_PIXELS_MEASURED
+#define FOG_DRAW_PIXELS_DEFAULT 3
+#define FOG_DRAW_PIXELS_MAX 16
+#ifndef PLATFORM_3DS
+static int32 ChosenFogFadeInMs = -1;
+static int32 ChosenFogFadePercent = -1;
+#endif
+static int32 ChosenFogDrawPixels = -1;
+
+// a NUMBER setting of UserSettings.cpp's NamedKeys, read once (it checks the range and says on stderr when it can't
+// take one)
+static int32 GetFogSetting(int32 &chosen, const char *name, int32 byDefault, int32 highest)
+{
+    if (chosen < 0)
+    {
+        char value[16];
+        chosen = UserSettingsGetNamed(name, value, sizeof(value)) ? atoi(value) : byDefault;
+        chosen = CMaths::Min(CMaths::Max(chosen, (int32)0), highest);
+    }
+    return chosen;
+}
+
+float CRenderer::ms_fFogDrawPixels = FOG_DRAW_PIXELS_DEFAULT;
+float CRenderer::ms_fFarthestDrawn;
+
+// New (#5781): how far from the camera the farthest map entity drawn this frame reaches: its distance plus its bound
+// radius, the furthest any of it can be. Main.cpp's BeginFarClipBeyondFog takes the camera's far plane just past it,
+// so what crosses the far clip is drawn whole, and no further
+void CRenderer::NoteFarthestDrawn(CEntity *pEntity, CBaseModelInfo *pModelInfo)
+{
+#ifdef PLATFORM_3DS
+    (void)pEntity;
+    (void)pModelInfo;
+    return;
+#else
+    // not what's under the water (the seabed's tiles, the largest models there are, 331 m across): the water hides
+    // where the far clip cuts it
+    if (pEntity->m_nFlags.bUnderwater)
+        return;
+    float reach = (pEntity->GetPosition() - ms_vecCameraPosition).Magnitude() +
+                  pModelInfo->GetColModel().GetBoundRadius();
+    if (reach <= ms_fFarthestDrawn || reach <= ms_fFarClipPlane)
+        return;
+    // #5814: nor what stays below the camera's eye level. The cut #5781 mends is a gap in something seen against the
+    // sky, a tower's far part sliced off, which only what rises above the horizon can show. Seen from above, the far
+    // clip cuts the ground in one line, as on PC; drawn whole, the bay's and the far shore's LOD tiles came out as flat
+    // fog-coloured shapes with the map's straight block edges, over the water and the sky's bottom (another colour),
+    // out to some 1300 m from a San Francisco roof at 235 m at dawn: PC's height LOD scale (ms_lowLodDistScale) draws
+    // big LODs well past the far clip plus their radius, and its far plane hid them
+    const CBox &box = pModelInfo->GetColModel().GetBoundBox();
+    float top = 0.0f;
+    for (int32 i = 0; i < 8; i++)
+    {
+        CVector corner((i & 1) ? box.m_vecMax.x : box.m_vecMin.x, (i & 2) ? box.m_vecMax.y : box.m_vecMin.y,
+                       (i & 4) ? box.m_vecMax.z : box.m_vecMin.z);
+        CVector world;
+        pEntity->TransformIntoWorldSpace(world, corner);
+        if (i == 0 || world.z > top)
+            top = world.z;
+    }
+    if (top > ms_vecCameraPosition.z)
+        ms_fFarthestDrawn = reach;
+#endif
+}
+
+// New (#5782): the fade length an entity of the map fades out over before its draw range ends (lodDist, as
+// GetMapEntityDrawDistance gives it; fadeDist, PC's: LOD_FADE_LENGTH, or longer for a model with a long range of its
+// own). SetupMapEntityVisibility and CVisibilityPlugins::CalculateFadingAtomicAlpha both take it, so the alpha never
+// goes below 0 (#5734). With DrawDistanceToFog, FogFadePercent of the range, if longer: the fade still ends where the
+// entity stops being drawn, LOD_FADE_LENGTH past lodDist, so nothing is drawn further out, and it starts further in
+float CRenderer::GetMapEntityFadeLength(float lodDist, float fadeDist)
+{
+#ifdef PLATFORM_3DS
+    (void)lodDist;
+    return fadeDist;
+#else
+    if (ms_fFogDrawDist <= 0.0f)
+        return fadeDist;
+    float percent = (float)GetFogSetting(ChosenFogFadePercent, "FogFadePercent", FOG_FADE_PERCENT_DEFAULT,
+                                         FOG_FADE_PERCENT_MAX);
+    return CMaths::Max(fadeDist, lodDist * percent / 100.0f);
+#endif
+}
+
+// New (#5782): FogFadeInMs's state, one for each slot of the building and object pools (the map's entities: what
+// SetupMapEntityVisibility draws). Peds and vehicles have none. An entity fades in when it's drawn after it was last
+// seen out of its range, or with its model not loaded, within FOG_FADE_IN_RECENT_MS: so whatever comes into range or
+// streams in late fades in, and what was in range all along doesn't, when the camera turns to it, when it comes out
+// from behind something that hid it, or after a cut or a teleport, where everything is new and nothing was seen out of
+// range just before (fading the whole view in there looked like the game catching up; a cut shows the new view at
+// once, and only what streams in after it fades in). A cut is the camera moving more than FOG_FADE_IN_CUT_DIST in a
+// frame: what was seen out of range before it doesn't count, as from the new place it's somewhere else in its range
+// (a cutscene's cut 200 m on would fade in everything the last view had out of range). A slot taken by a new entity
+// (the pool's reference count changed) starts over, and a new entity fades in as one not loaded did: what a map
+// section (IPL) brings in when it loads late, already in range, and what a script makes in view; not for
+// FOG_FADE_IN_RECENT_MS after a cut, where they're all new. An object made from a map dummy isn't new: it takes the
+// dummy's state (TakeEntityFadeIn, #5794), as the dummy was drawn in its place. The map's dummies have state too
+#ifndef PLATFORM_3DS
+#define FOG_FADE_IN_RECENT_MS 1000
+#define FOG_FADE_IN_CUT_DIST 25.0f
+// not drawn for at most this long, a fade goes on where it was (an entity right at its range's edge, drawn one frame
+// and not the next, doesn't start again)
+#define FOG_FADE_IN_GAP_MS 100
+struct EntityFadeIn
+{
+    uint32 drawnFrame;  // CTimer::m_FrameCounter when last drawn: alpha is that frame's
+    uint32 drawnTime;  // the game clock then
+    uint32 outTime;  // the game clock when last seen out of range or not loaded
+    uint32 outFrame;  // CTimer::m_FrameCounter then
+    uint32 startTime;  // the game clock when the fade began
+    uint8 reference;  // the pool slot's reference count when this was set
+    uint8 alpha;
+    bool8 bDrawn, bOut, bFading;
+};
+static EntityFadeIn *gaBuildingFadeIns;
+static EntityFadeIn *gaObjectFadeIns;
+static EntityFadeIn *gaDummyFadeIns;  // #5794: the map's dummies are drawn too, and swap with objects
+static uint32 gnFadeInCutFrame;  // the last cut's frame (CTimer::m_FrameCounter)
+static uint32 gnFadeInCutTime;  // and the game clock then
+
+// a cut this frame (SetupDrawDistances, before the scans)?
+static void CheckFadeInCut()
+{
+    static CVector lastPosition;
+    static bool bHasLast;
+    if (!bHasLast ||
+        (TheCamera.GetPosition() - lastPosition).MagnitudeSqr() > FOG_FADE_IN_CUT_DIST * FOG_FADE_IN_CUT_DIST)
+    {
+        gnFadeInCutFrame = CTimer::m_FrameCounter;
+        gnFadeInCutTime = CTimer::GetTimeInMilliseconds();
+    }
+    lastPosition = TheCamera.GetPosition();
+    bHasLast = true;
+}
+
+static EntityFadeIn *FindEntityFadeIn(CEntity *pEntity)
+{
+    if (GetFogSetting(ChosenFogFadeInMs, "FogFadeInMs", FOG_FADE_IN_MS_DEFAULT, FOG_FADE_IN_MS_MAX) == 0)
+        return NULL;
+    EntityFadeIn *pFadeIn;
+    int32 index, reference;
+    if (pEntity->GetIsTypeBuilding())
+    {
+        CBuildingPool &pool = CPools::GetBuildingPool();
+        if (!pool.IsValidPtr((CBuilding *)pEntity))
+            return NULL;
+        if (gaBuildingFadeIns == NULL)
+            gaBuildingFadeIns = new EntityFadeIn[pool.GetSize()]();
+        index = pool.GetJustIndex((CBuilding *)pEntity);
+        reference = pool.GetReference(index);
+        pFadeIn = &gaBuildingFadeIns[index];
+    }
+    else if (pEntity->GetIsTypeObject())
+    {
+        CObjectPool &pool = CPools::GetObjectPool();
+        if (!pool.IsValidPtr((CObject *)pEntity))
+            return NULL;
+        if (gaObjectFadeIns == NULL)
+            gaObjectFadeIns = new EntityFadeIn[pool.GetSize()]();
+        index = pool.GetJustIndex((CObject *)pEntity);
+        reference = pool.GetReference(index);
+        pFadeIn = &gaObjectFadeIns[index];
+    }
+    else if (pEntity->GetIsTypeDummy())
+    {
+        CDummyPool &pool = CPools::GetDummyPool();
+        if (!pool.IsValidPtr((CDummy *)pEntity))
+            return NULL;
+        if (gaDummyFadeIns == NULL)
+            gaDummyFadeIns = new EntityFadeIn[pool.GetSize()]();
+        index = pool.GetJustIndex((CDummy *)pEntity);
+        reference = pool.GetReference(index);
+        pFadeIn = &gaDummyFadeIns[index];
+    }
+    else
+        return NULL;
+    if (pFadeIn->reference != reference)
+    {
+        memset(pFadeIn, 0, sizeof(*pFadeIn));
+        pFadeIn->reference = (uint8)reference;
+        // a new entity, not just after a cut: as one not loaded
+        int32 sinceCut = CTimer::GetTimeSince(gnFadeInCutTime);
+        if (sinceCut < 0 || sinceCut > FOG_FADE_IN_RECENT_MS)
+        {
+            pFadeIn->outTime = CTimer::GetTimeInMilliseconds();
+            pFadeIn->outFrame = CTimer::m_FrameCounter;
+            pFadeIn->bOut = true;
+        }
+    }
+    return pFadeIn;
+}
+#endif
+
+// New (#5794): one entity takes another's place, the same thing at the same spot: CPopulation's swaps of a map dummy
+// for the object made from it as the player comes within reach (street lamps, traffic lights, bins, benches) and back
+// again as they leave. The new one takes the old one's fade in: drawn just now, it goes on being drawn as it was (no
+// fade in if the old one was whole, the rest of its fade if it was fading in), and not drawn, it has the old one's
+// last sightings, so it fades in if that came into range. #5782 had the new object fade in from nothing as a new
+// entity, while the dummy that was drawn there went away: a traffic light vanished, then faded back in
+void CRenderer::TakeEntityFadeIn(CEntity *pFrom, CEntity *pTo)
+{
+#ifdef PLATFORM_3DS
+    (void)pFrom;
+    (void)pTo;
+#else
+    EntityFadeIn *pFrom_ = FindEntityFadeIn(pFrom);
+    EntityFadeIn *pTo_ = FindEntityFadeIn(pTo);
+    if (pFrom_ == NULL || pTo_ == NULL)
+        return;
+    uint8 reference = pTo_->reference;
+    *pTo_ = *pFrom_;
+    pTo_->reference = reference;
+#endif
+}
+
+// New (#5782): SetupMapEntityVisibility found the entity out of its range, or its model not loaded
+void CRenderer::MarkEntityOutOfRange(CEntity *pEntity)
+{
+#ifdef PLATFORM_3DS
+    (void)pEntity;
+#else
+    EntityFadeIn *pFadeIn = FindEntityFadeIn(pEntity);
+    if (pFadeIn == NULL)
+        return;
+    pFadeIn->outTime = CTimer::GetTimeInMilliseconds();
+    pFadeIn->outFrame = CTimer::m_FrameCounter;
+    pFadeIn->bOut = true;
+#endif
+}
+
+// New (#5782): SetupMapEntityVisibility draws the entity this frame: its fade in's alpha, MI_ALPHA_OPAQUE once done.
+// It goes through PC's own fade, the one a newly loaded model has (the model's alpha, CBaseModelInfo::IncreaseAlpha):
+// an entity less than opaque is drawn in the sorted list (bDistanceFade) at CalculateFadingAtomicAlpha's alpha times
+// this, and isn't counted as drawn in its LOD's place, so the LOD stays drawn, opaque, behind it until it's whole
+int32 CRenderer::UpdateEntityFadeIn(CEntity *pEntity)
+{
+#ifdef PLATFORM_3DS
+    (void)pEntity;
+    return MI_ALPHA_OPAQUE;
+#else
+    EntityFadeIn *pFadeIn = FindEntityFadeIn(pEntity);
+    if (pFadeIn == NULL)
+        return MI_ALPHA_OPAQUE;
+    if (pFadeIn->bDrawn && pFadeIn->drawnFrame == CTimer::m_FrameCounter)
+        return pFadeIn->alpha;
+    uint32 now = CTimer::GetTimeInMilliseconds();
+    // the times are the game clock's, which a replay's start takes back: a time ahead of it is none
+    int32 sinceDrawn = pFadeIn->bDrawn ? CTimer::GetTimeSince(pFadeIn->drawnTime) : -1;
+    int32 sinceOut = pFadeIn->bOut ? CTimer::GetTimeSince(pFadeIn->outTime) : -1;
+    bool bDrawnJustNow = sinceDrawn >= 0 && sinceDrawn <= FOG_FADE_IN_GAP_MS;
+    // seen out of range since it was last drawn, in the last FOG_FADE_IN_RECENT_MS, and not before a cut
+    bool bOutJustNow = sinceOut >= 0 && sinceOut <= FOG_FADE_IN_RECENT_MS &&
+                       (!pFadeIn->bDrawn || CTimer::GetTimeDifference(pFadeIn->outTime, pFadeIn->drawnTime) >= 0) &&
+                       (int32)(pFadeIn->outFrame - gnFadeInCutFrame) >= 0;
+    if (!bDrawnJustNow)
+    {
+        pFadeIn->bFading = bOutJustNow;
+        pFadeIn->startTime = now;
+    }
+    int32 alpha = MI_ALPHA_OPAQUE;
+    if (pFadeIn->bFading)
+    {
+        int32 length = GetFogSetting(ChosenFogFadeInMs, "FogFadeInMs", FOG_FADE_IN_MS_DEFAULT, FOG_FADE_IN_MS_MAX);
+        int32 since = CTimer::GetTimeSince(pFadeIn->startTime);
+        if (since < 0 || since >= length)
+            pFadeIn->bFading = false;
+        else
+            alpha = since * MI_ALPHA_OPAQUE / length;
+    }
+    pFadeIn->drawnFrame = CTimer::m_FrameCounter;
+    pFadeIn->drawnTime = now;
+    pFadeIn->bDrawn = true;
+    pFadeIn->alpha = (uint8)alpha;
+    return alpha;
+#endif
+}
+
+// New (#5782): the fade in's alpha UpdateEntityFadeIn gave the entity this frame; MI_ALPHA_OPAQUE when it has none
+int32 CRenderer::GetEntityFadeInAlpha(CEntity *pEntity)
+{
+#ifdef PLATFORM_3DS
+    (void)pEntity;
+    return MI_ALPHA_OPAQUE;
+#else
+    EntityFadeIn *pFadeIn = FindEntityFadeIn(pEntity);
+    if (pFadeIn == NULL || !pFadeIn->bDrawn || pFadeIn->drawnFrame != CTimer::m_FrameCounter)
+        return MI_ALPHA_OPAQUE;
+    return pFadeIn->alpha;
+#endif
+}
+
+// New (#5782): where PC tests a model's alpha to see whether the entity is drawn whole (its LOD then isn't), the fade
+// in's alpha too
+bool CRenderer::IsMapEntityOpaque(CEntity *pEntity, CBaseModelInfo *pModelInfo)
+{
+#ifdef PLATFORM_3DS
+    (void)pEntity;
+    return pModelInfo->GetAlpha() == MI_ALPHA_OPAQUE;
+#else
+    return pModelInfo->GetAlpha() == MI_ALPHA_OPAQUE && GetEntityFadeInAlpha(pEntity) == MI_ALPHA_OPAQUE;
+#endif
+}
+
 void CRenderer::SetupDrawDistances()
 {
     ms_fFogDrawDist = GetDrawToFog() ? ms_fFarClipPlane : 0.0f;
+#ifndef PLATFORM_3DS
+    CheckFadeInCut();
+#endif
+    ms_fFogDrawPixels =
+        (float)GetFogSetting(ChosenFogDrawPixels, "FogDrawPixels", FOG_DRAW_PIXELS_DEFAULT, FOG_DRAW_PIXELS_MAX);
     // pixels on screen per metre of radius at a metre away: half the screen's height over tan(half the vertical FOV;
     // CDraw's is the horizontal one at 4:3)
     ms_fFogPixelScale = RsGlobal.screenHeight * 0.5f / CMaths::Tan(DEGTORAD(CDraw::GetFOV() * 0.5f) * 0.75f);
@@ -1166,12 +1549,16 @@ void CRenderer::ConstructRenderList()
     ms_nNoOfVisibleLods = 0;
     ms_nNoOfInVisibleEntities = 0;
     gVisibleIsRoadCount = -1;
+#ifndef PLATFORM_3DS
+    ms_nNoOfLightOnlyEntities = 0;  // #5777
+#endif
 
     ms_vecCameraPosition = TheCamera.GetPosition();
     ms_fCameraHeading = TheCamera.GetHeading();
     ms_fFarClipPlane = RwCameraGetFarClipPlane((RwCamera *)TheCamera);
 
     SetupDrawDistances();
+    ms_fFarthestDrawn = 0.0f;  // #5781
 
     ResetLodRenderLists();
 
@@ -1278,6 +1665,12 @@ void CRenderer::PreRender()
         pEntity->PreRender();
 #endif
     }
+
+#ifndef PLATFORM_3DS
+    // #5777: the traffic lights past their poles' draw range show only their lights (AddLightOnlyEntity)
+    for (int32 i = 0; i < ms_nNoOfLightOnlyEntities; i++)
+        CTrafficLights::DisplayActualLight(ms_aLightOnlyEntityPtrs[i]);
+#endif
 
     CLink<CVisibilityPlugins::AlphaObjectInfo> *pLink;
 
@@ -1659,6 +2052,10 @@ void CRenderer::RenderFadingInEntities()
     SetAmbientColours();
 
     CVisibilityPlugins::RenderFadingEntities();
+
+    // #5749: the translucent texels of RenderEverythingBarRoads' entities, over everything they're in front of: the
+    // map, the LODs, the water, the vehicles and the sorted list's entities
+    RenderAlphaEdges();
 }
 
 void CRenderer::RenderFadingInUnderwaterEntities()
@@ -1667,6 +2064,254 @@ void CRenderer::RenderFadingInUnderwaterEntities()
     SetAmbientColours();
 
     CVisibilityPlugins::RenderFadingUnderwaterEntities();
+}
+
+// #5749: the translucent edges of the map's textures drawn after the rest of the scene ([Display] FixAlphaEdges, on by
+// default; 0 is PC's). PC draws a building or object whose textures have alpha but whose model isn't "draw last" (the
+// .ide's flags 4 and 8, which put an entity in the sorted alpha list) in the loop below with everything else, blending
+// as it goes and writing its depth: so the semi-transparent texels at a texture's edges (bilinear filtering's soft
+// edge of a DXT1 mask, DXT3's and DXT5's own partial alpha, and the mip levels' averaged alpha in a bush's gaps) blend
+// with whatever the frame has behind them so far, and their depth then hides what's drawn behind them later:
+// - in an interior the alpha test reference stays at the 2-D default's 2, so every soft edge shows the clear colour:
+//   the blue outline round the cactus of OG Loc's studio (StudioHall_Furn's cactusL, DXT3) in Cut Throat Business's
+//   last cutscene;
+// - on the main map it's 140, which throws the faintest away, but the rest still hide whatever comes after the loop:
+//   the vehicles and the draw-last entities of the sorted list, and other foliage.
+// The sorted list's draw-last entities (CVisibilityPlugins::RenderEntity, at a reference of 100 on the main map, 0 in
+// an interior) do the same among themselves: it's ordered by each entity's centre, so a big one is drawn before what's
+// nearer than its centre. Grove Street's plants and bushes are hubst3_alpha, one model 70 by 90 m whose centre is 55 m
+// from Denise's house: its leaves' mip levels (alpha over 100 in the gaps between them) hid her car behind the
+// bushes, and leaves of its own and of other models behind them.
+// With it each such entity draws its opaque texels (alpha 255) where PC drew it, with the reference at 254, and the
+// rest once the sorted list is drawn too (RenderAlphaEdges), over what's now really behind them. Every texel PC drew
+// is drawn once, in PC's colour; only what it blends with changes. A fading entity (RenderEntity's bDistanceFade) is drawn as PC drew it. On the main map only within
+// ALPHA_EDGES_NEAR_DIST of the camera: every such entity in view was 30 to 130 in a street, and drawing them all twice
+// cost 10 to 20% of the frame rate. Real names unknown: new
+#ifndef PLATFORM_3DS
+#define ALPHA_EDGES_OPAQUE_REF 254  // GREATER than 254: alpha 255 only
+#define ALPHA_EDGES_DEPTH_REF 127  // the second pass writes the depth of texels over half opaque
+#define ALPHA_EDGES_NEAR_DIST 40.0f  // metres from the camera to an entity's bounding sphere, on the main map
+static int32 ChosenFixAlphaEdges = -1;
+
+static bool GetFixAlphaEdges()
+{
+    if (ChosenFixAlphaEdges < 0)
+    {
+        char value[16];
+        ChosenFixAlphaEdges = UserSettingsGetNamed("FixAlphaEdges", value, sizeof(value)) ? atoi(value) : 1;
+    }
+    return ChosenFixAlphaEdges != 0;
+}
+
+// a material that can draw a texel with alpha under 255: its colour's alpha, or a texture whose raster has alpha (the
+// D3D9 driver's raster takes the TXD's format: 1555 for DXT1 with alpha, 4444 for DXT3, 8888; the ports' an 8888 one)
+static RpMaterial *HasTranslucentMaterialCB(RpMaterial *pMaterial, void *pData)
+{
+    RwTexture *pTexture = RpMaterialGetTexture(pMaterial);
+    RwInt32 format = 0;
+    if (pTexture && RwTextureGetRaster(pTexture))
+        format = RwRasterGetFormat(RwTextureGetRaster(pTexture)) & rwRASTERFORMATPIXELFORMATMASK;
+
+    if (RpMaterialGetColor(pMaterial)->alpha != 255 || format == rwRASTERFORMAT1555 || format == rwRASTERFORMAT4444 ||
+        format == rwRASTERFORMAT8888)
+    {
+        *(bool *)pData = true;
+        return NULL;
+    }
+    return pMaterial;
+}
+
+// an entity of the loop below that is drawn in two passes: a building, a dummy or an object drawn as one atomic by
+// CEntity::Render alone (not a tag, a jellyfish, a road sign with its text, an object drawn only for its pre-render or
+// a car's part, which draw more than the atomic), that writes its depth and has a translucent material; on the main
+// map's reference, only near the camera
+static bool DrawsAlphaEdgesLast(CEntity *pEntity, RwUInt32 alphaRef, float dist)
+{
+    // a mirror's frame is the reflection, drawn before the scene (CMirrors::RenderMirrorBuffer): its reflective floor
+    // or wall is a translucent material that lets it show, drawn with its depth before what's below it, so it's drawn
+    // as PC drew it, and so is the rest of that frame (and the reflection's own)
+    if (alphaRef >= ALPHA_EDGES_OPAQUE_REF || !GetFixAlphaEdges() || CMirrors::TypeOfMirror != CMirrors::MIRTYPE_NONE)
+        return false;
+    if (CGame::currArea == AREA_MAIN_MAP && dist - pEntity->GetBoundRadius() > ALPHA_EDGES_NEAR_DIST)
+        return false;
+    if (!(pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy() || pEntity->GetIsTypeObject()))
+        return false;
+    RwObject *pRwObject = pEntity->GetRwObject();
+    if (pRwObject == NULL || RwObjectGetType(pRwObject) != rpATOMIC || pEntity->m_nFlags.bHasRoadsignText ||
+        CTagManager::IsTag(pEntity) || pEntity->GetModelIndex() == MODEL_JELLYFISH ||
+        pEntity->GetModelIndex() == MODEL_JELLYFISH01 ||
+        CModelInfo::GetModelInfo(pEntity->GetModelIndex())->GetDontWriteZBuffer())
+        return false;
+    if (pEntity->GetIsTypeObject())
+    {
+        CObject *pObject = (CObject *)pEntity;
+        if (pObject->m_nObjectFlags.bDoPreRenderButDontRender || pObject->m_nParentModelIndex != -1)
+            return false;
+    }
+
+    bool hasTranslucent = false;
+    RpGeometryForAllMaterials(RpAtomicGetGeometry((RpAtomic *)pRwObject), HasTranslucentMaterialCB, &hasTranslucent);
+    return hasTranslucent;
+}
+
+struct AlphaEdgesEntry
+{
+    CEntity *pEntity;
+    float dist;
+    RwUInt32 alphaRef;  // PC's reference when the loop drew it
+};
+static AlphaEdgesEntry AlphaEdgesList[MAX_VISIBLE_ENTITY_PTRS];
+static int32 NumAlphaEdges;
+
+static int AlphaEdgesFarthestFirst(const void *a, const void *b)
+{
+    float distA = ((const AlphaEdgesEntry *)a)->dist;
+    float distB = ((const AlphaEdgesEntry *)b)->dist;
+    return distA > distB ? -1 : (distA < distB ? 1 : 0);
+}
+#endif
+
+// the first pass, for RenderEverythingBarRoads' loop and the sorted list's draw-last entities
+// (CVisibilityPlugins::RenderEntity): an entity that draws its translucent texels last is drawn here at a reference of
+// 254 and queued for RenderAlphaEdges, at its reference alphaRef; false (nothing drawn) for any other
+bool CRenderer::RenderOpaqueTexelsFirst(CEntity *pEntity, uint32 alphaRef, float dist)
+{
+#ifdef PLATFORM_3DS
+    (void)pEntity;
+    (void)alphaRef;
+    (void)dist;
+    return false;
+#else
+    if (NumAlphaEdges >= MAX_VISIBLE_ENTITY_PTRS || !DrawsAlphaEdgesLast(pEntity, alphaRef, dist))
+        return false;
+
+    AlphaEdgesList[NumAlphaEdges].pEntity = pEntity;
+    AlphaEdgesList[NumAlphaEdges].dist = dist;
+    AlphaEdgesList[NumAlphaEdges].alphaRef = alphaRef;
+    NumAlphaEdges++;
+    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)ALPHA_EDGES_OPAQUE_REF);
+    RenderOneNonRoad(pEntity);
+    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)(uintptr_t)alphaRef);
+    return true;
+#endif
+}
+
+#ifndef PLATFORM_3DS
+// the second pass, for one entity: RenderOneNonRoad's lighting and culling round CEntity::Render's atomic alone
+static void RenderAlphaEdgesEntity(CEntity *pEntity)
+{
+    bool resetColours = pEntity->SetupLighting();
+    if (!pEntity->m_nFlags.bBackfaceCulled)
+        RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);
+
+    pEntity->m_nFlags.bImBeingRendered = true;
+    if (CPostEffects::IsVisionFXActive())
+    {
+        if (CPostEffects::m_bNightVision)
+            CPostEffects::NightVisionSetLights();
+        if (CPostEffects::m_bInfraredVision)
+            CPostEffects::InfraredVisionSetLightsForDefaultObjects();
+        CPostEffects::FilterFX_StoreAndSetDayNightBalance();
+        RpAtomicRender((RpAtomic *)pEntity->GetRwObject());
+        CPostEffects::FilterFX_RestoreDayNightBalance();
+    }
+    else
+    {
+        RpAtomicRender((RpAtomic *)pEntity->GetRwObject());
+    }
+    pEntity->m_nFlags.bImBeingRendered = false;
+
+    if (!pEntity->m_nFlags.bBackfaceCulled)
+        RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+    pEntity->RemoveLighting(resetColours);
+}
+
+#if defined(GTASA_RENDER_SETS)
+extern "C" const char *PortRenderSetSelected();  // port/windows/renderer/render_sets.cpp
+#endif
+
+// whether the second pass can use alpha to coverage: with multisampling (the Antialiasing setting's 2 and up), on the
+// ports' renderers (RWMBR's Vulkan, OpenGL and Metal, which take NVIDIA's D3D9 switch for it through
+// render_null.cpp's RwD3D9SetRenderState). PC's D3D9 driver has no standard one
+static bool AlphaEdgesCoverage()
+{
+#if defined(GTASA_RENDER_SETS)
+    if (strcmp(PortRenderSetSelected(), "d3d9") == 0)
+        return false;
+#elif !defined(PLATFORM_LINUX)
+    return false;
+#endif
+    return FrontEndMenuManager.m_PrefsAntiAliasing > 1;
+}
+#endif
+
+// the second pass, after RenderFadingInEntities (and after RenderEverythingBarRoads where nothing else follows it,
+// Main.cpp's other caller), every queued entity from the farthest to the nearest. With multisampling on the ports'
+// renderers, once, with alpha to coverage: each texel covers as many of a pixel's samples as its alpha says, opaque,
+// with its depth, so overlapping translucent texels hide each other sample by sample, in any order (a leaf card behind
+// another, of the same mesh, shows through its soft edge), and the samples' average is the blend. Otherwise twice:
+// - its texels over ALPHA_EDGES_DEPTH_REF (half opaque and more), writing their depth, so a mostly opaque edge hides
+//   what's behind it whatever the order of the triangles: within one entity (hubst3_alpha's thousands of leaves) or
+//   between entities sorted by their centres it isn't the order of their pixels;
+// - then the fainter ones, down to PC's reference, without their depth: one that wrote it hid the fainter texels
+//   behind it drawn after it, as if nothing were behind.
+// Both with the depth test strictly less (D3D9's D3DRS_ZFUNC, which the ports' renderers take too), so a texel already
+// drawn at that depth, by the first pass or the half before, isn't blended again
+void CRenderer::RenderAlphaEdges()
+{
+#ifdef PLATFORM_3DS
+    return;
+#else
+    if (NumAlphaEdges == 0)
+        return;
+
+    qsort(AlphaEdgesList, NumAlphaEdges, sizeof(AlphaEdgesList[0]), AlphaEdgesFarthestFirst);
+
+    RwUInt32 savedAlphaRef = 0;  // the driver writes a RwUInt32
+    RwRenderStateGet(rwRENDERSTATEALPHATESTFUNCTIONREF, &savedAlphaRef);
+    RwD3D9SetRenderState(D3DRS_ZFUNC, D3DCMP_LESS);
+    if (AlphaEdgesCoverage())
+    {
+        static const RwUInt32 atoc = 'A' | ('T' << 8) | ('O' << 16) | ((RwUInt32)'C' << 24);  // MAKEFOURCC
+        RwD3D9SetRenderState(D3DRS_ADAPTIVETESS_Y, atoc);
+        RwUInt32 srcBlend = rwBLENDSRCALPHA, destBlend = rwBLENDINVSRCALPHA;  // the driver writes RwUInt32s
+        RwRenderStateGet(rwRENDERSTATESRCBLEND, &srcBlend);
+        RwRenderStateGet(rwRENDERSTATEDESTBLEND, &destBlend);
+        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
+        for (int32 i = 0; i < NumAlphaEdges; i++)
+        {
+            RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)(uintptr_t)AlphaEdgesList[i].alphaRef);
+            RenderAlphaEdgesEntity(AlphaEdgesList[i].pEntity);
+        }
+        RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)(uintptr_t)srcBlend);
+        RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)(uintptr_t)destBlend);
+        RwD3D9SetRenderState(D3DRS_ADAPTIVETESS_Y, 0);
+        RwD3D9SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+        RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)(uintptr_t)savedAlphaRef);
+        NumAlphaEdges = 0;
+        return;
+    }
+    for (int32 i = 0; i < NumAlphaEdges; i++)
+    {
+        RwUInt32 alphaRef = AlphaEdgesList[i].alphaRef > ALPHA_EDGES_DEPTH_REF ? AlphaEdgesList[i].alphaRef
+                                                                                : ALPHA_EDGES_DEPTH_REF;
+        RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)(uintptr_t)alphaRef);
+        RenderAlphaEdgesEntity(AlphaEdgesList[i].pEntity);
+    }
+    RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
+    for (int32 i = 0; i < NumAlphaEdges; i++)
+    {
+        if (AlphaEdgesList[i].alphaRef >= ALPHA_EDGES_DEPTH_REF)
+            continue;
+        RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)(uintptr_t)AlphaEdgesList[i].alphaRef);
+        RenderAlphaEdgesEntity(AlphaEdgesList[i].pEntity);
+    }
+    RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
+    RwD3D9SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)(uintptr_t)savedAlphaRef);
+    NumAlphaEdges = 0;
+#endif
 }
 
 void CRenderer::RenderEverythingBarRoads()
@@ -1760,6 +2405,12 @@ void CRenderer::RenderEverythingBarRoads()
                 continue;
             }
         }
+#else
+        // #5749: an entity with translucent texels draws its opaque ones here, the rest in RenderAlphaEdges
+        RwUInt32 alphaRef = 0;  // the driver writes a RwUInt32
+        RwRenderStateGet(rwRENDERSTATEALPHATESTFUNCTIONREF, &alphaRef);
+        if (RenderOpaqueTexelsFirst(pEntity, alphaRef, (ms_vecCameraPosition - pEntity->GetPosition()).Magnitude()))
+            continue;
 #endif
 
         RenderOneNonRoad(pEntity);
@@ -2763,6 +3414,26 @@ CRenderer::VisibilityState CRenderer::PortSetupMapEntityVisibility(CEntity *pEnt
 }
 #endif
 
+// New (#5777): a traffic light's light is only registered while its pole is pre-rendered (CEntity::PreRender's
+// DisplayActualLight), so it went out where the pole's draw range ended: the model's (CJ_TRAFFIC_LIGHT3 to 5's 60 m,
+// trafficlight1's 64 m, MTraffic1 and 2's and vgsstriptlights1's 85 m) times TheCamera.LODDistMultiplier, 240-340 m at
+// Draw Distance 4.0, or with DrawDistanceToFog where the thin pole is a few pixels in the fog (GetFogDrawDistance:
+// 450-730 m on an 800 m far clip), short of its corona's range (CTrafficLights::GetCoronaRange: up to 1000 m). Past its
+// draw range, a traffic light on screen and not occluded within its corona's range, whose model is loaded (for its 2d
+// effects), shows its lights alone: CRenderer::PreRender calls DisplayActualLight for it, which registers its corona
+// (dimmed by the fog, FogDims), its lit lens and its pool of light, each with its own range, without drawing the pole
+#ifndef PLATFORM_3DS
+void CRenderer::AddLightOnlyEntity(CEntity *pEntity, CBaseModelInfo *pModelInfo, float dist)
+{
+    if (!CTrafficLights::IsMITrafficLight(pEntity->GetModelIndex()) || !pEntity->m_nFlags.bIsVisible ||
+        dist >= CTrafficLights::GetCoronaRange() || ms_nNoOfLightOnlyEntities >= MAX_LIGHT_ONLY_ENTITY_PTRS)
+        return;
+    if (pModelInfo->GetNum2dEffects() == 0 || !pEntity->GetIsOnScreen() || pEntity->IsEntityOccluded())
+        return;
+    ms_aLightOnlyEntityPtrs[ms_nNoOfLightOnlyEntities++] = pEntity;
+}
+#endif
+
 CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity, CBaseModelInfo *pModelInfo, float dist,
                                                                bool doStream)
 {
@@ -2814,9 +3485,13 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
     }
 
     lodDist = GetMapEntityDrawDistance(pEntity, pModelInfo, lodDist);
+    // #5782: with DrawDistanceToFog, a fade over FogFadePercent of the range
+    fadeDist = GetMapEntityFadeLength(lodDist, fadeDist);
 
     if (pRwObject == NULL)
     {
+        // #5782: not loaded, so it fades in once it is (FogFadeInMs)
+        MarkEntityOutOfRange(pEntity);
         if (pLod && pLod->GetNumLodChildren() > 1 && dist + fadeDist - LOD_FADE_LENGTH < lodDist)
         {
             AddToLodRenderList(pEntity, dist);
@@ -2835,13 +3510,17 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
             return ENTITY_INVISIBLE;
         if (pEntity->GetIsOnScreen() && !pEntity->IsEntityOccluded())
         {
-            if (pModelInfo->GetAlpha() != MI_ALPHA_OPAQUE)
+            // #5782: fading in (FogFadeInMs), it's drawn as while its model fades in: sorted, and its LOD stays
+            UpdateEntityFadeIn(pEntity);
+            NoteFarthestDrawn(pEntity, pModelInfo);  // #5781
+            bool bOpaque = IsMapEntityOpaque(pEntity, pModelInfo);
+            if (!bOpaque)
                 pEntity->m_nFlags.bDistanceFade = true;
             else
                 pEntity->m_nFlags.bDistanceFade = false;
             if (pLod)
             {
-                if (pModelInfo->GetAlpha() == MI_ALPHA_OPAQUE)
+                if (bOpaque)
                     pLod->AddLodChildRendered();
                 if (pLod->GetNumLodChildren() > 1)
                 {
@@ -2875,6 +3554,8 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
             return ENTITY_INVISIBLE;
         else if (pEntity->GetIsOnScreen() && !pEntity->IsEntityOccluded())
         {
+            UpdateEntityFadeIn(pEntity);  // #5782
+            NoteFarthestDrawn(pEntity, pModelInfo);  // #5781
             pEntity->m_nFlags.bDistanceFade = true;
             if (pEntity->GetLod() && pEntity->GetLod()->GetNumLodChildren() > 1)
             {
@@ -2891,6 +3572,15 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(CEntity *pEntity,
             pModelInfo->SetHasBeenPreRendered(false);
             return ENTITY_INVISIBLE;
         }
+    }
+
+    // #5782: out of its range (or its model not loaded, above), so it fades in when it comes into it (FogFadeInMs)
+    if (pRwObject)
+    {
+        MarkEntityOutOfRange(pEntity);
+#ifndef PLATFORM_3DS
+        AddLightOnlyEntity(pEntity, pModelInfo, dist);  // #5777
+#endif
     }
 
     if (dist - (LOD_FADE_LENGTH + (LOD_FADE_LENGTH + 10.0f)) < lodDist && doStream && pEntity->m_nFlags.bIsVisible)
@@ -3375,7 +4065,7 @@ CRenderer::VisibilityState CRenderer::SetupBigBuildingVisibility(CEntity *pEntit
     VisibilityState rt = SetupMapEntityVisibility(pEntity, pModelInfo, dist, doStream);
     if (rt == ENTITY_VISIBLE && pEntity->GetNumLodChildren() > 1)
     {
-        if (pLod && pModelInfo->GetAlpha() == MI_ALPHA_OPAQUE)
+        if (pLod && IsMapEntityOpaque(pEntity, pModelInfo))  // #5782: its fade in's alpha too
             pLod->AddLodChildRendered();
         AddToLodRenderList(pEntity, dist);
         return ENTITY_INVISIBLE;
@@ -5640,7 +6330,8 @@ void CRenderer::ProcessLodRenderLists()
                 if (pLod)
                 {
                     CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
-                    if (pModelInfo->GetAlpha() < MI_ALPHA_OPAQUE && pLod->CanLodChildRender() &&
+                    // #5782: or fading in (FogFadeInMs)
+                    if (!IsMapEntityOpaque(pEntity, pModelInfo) && pLod->CanLodChildRender() &&
                         pLod->m_nFlags.bDisplayedSuperLowLOD)
                     {
 #ifdef PLATFORM_3DS
@@ -5713,15 +6404,18 @@ void CRenderer::ProcessLodRenderLists()
             {
                 CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
                 pEntity->m_nFlags.bDisplayedSuperLowLOD = true;
+#ifdef PLATFORM_3DS
                 if (pModelInfo->GetAlpha() != MI_ALPHA_OPAQUE)
                 {
-#ifdef PLATFORM_3DS
                     if (!pEntity->m_nFlags.bDistanceFade)
                         pEntity->m_nFlags.bDistanceFade = true;
-#else
-                    pEntity->m_nFlags.bDistanceFade = true;
-#endif
                 }
+#else
+                if (!IsMapEntityOpaque(pEntity, pModelInfo))  // #5782: or fading in (FogFadeInMs)
+                {
+                    pEntity->m_nFlags.bDistanceFade = true;
+                }
+#endif
 #ifdef PLATFORM_3DS
                 PortAddEntityToRenderList(pEntity, pModelInfo, pDoRenderList->dist);
 #else

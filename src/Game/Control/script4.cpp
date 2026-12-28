@@ -1958,13 +1958,13 @@ Int8 CRunningScript::ProcessCommands900To999(Int32 CurrCommand)
     case COMMAND_ACTIVATE_SAVE_MENU:
         if (FindPlayerPed() && !FindPlayerPed()->m_nPedFlags.bInVehicle)
         {
-            FrontEndMenuManager.m_field5f = true;
+            FrontEndMenuManager.m_bActivateSaveMenu = true;
             FindPlayerPed()->SetMoveSpeed(0.0f, 0.0f, 0.0f);
             FindPlayerPed()->SetTurnSpeed(0.0f, 0.0f, 0.0f);
         }
         return 0;
     case COMMAND_HAS_SAVE_GAME_FINISHED:
-        if (FrontEndMenuManager.m_field5c || FrontEndMenuManager.m_field5f)
+        if (FrontEndMenuManager.m_bMenuActive || FrontEndMenuManager.m_bActivateSaveMenu)
             LatestCmpFlagResult = FALSE;
         else
             LatestCmpFlagResult = TRUE;

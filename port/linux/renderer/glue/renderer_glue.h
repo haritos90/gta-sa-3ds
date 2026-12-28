@@ -61,9 +61,21 @@ void PortRendererBindBackBuffer();
 // glBlitFramebuffer (GL ES 3.0), or false without it: known once the render queue has run its first command
 bool PortRendererCanBlit();
 // on the GL thread: the back buffer's rectangle into the colour of the framebuffer bound for drawing, as
-// glBlitFramebuffer takes them (a destination with its y the other way flips it), unscissored and unfiltered
+// glBlitFramebuffer takes them (a destination with its y the other way flips it), unscissored, unfiltered unless
+// linear (rectangles of two sizes: Render Scale's, #5816)
 void PortRendererBlitFromBackBuffer(int srcX0, int srcY0, int srcX1, int srcY1, int dstX0, int dstY0, int dstX1,
-                                    int dstY1);
+                                    int dstY1, bool linear);
+// GL ES 2's Render Scale (#5816, rwmbr_gl.cpp): rqSceneBegin's and rqSceneEnd's; the back buffer's size over the video
+// mode's (the scene back buffer's while it's bound, else 1); the frame's scale as fitted (1 for none); GL's largest
+// texture
+void PortRendererSceneBegin(float scale);
+void PortRendererSceneEnd();
+// F12's screenshot (#5829): the back buffer as it is (the scene's, while Render Scale's is open) through the swap's
+// pass, to the screenshot's writer (rwmbr_gl.cpp)
+void PortRendererScreenshot();
+void PortRendererSceneScale(float &x, float &y);
+float PortRendererSceneFrameScale();
+int PortRendererLargestTexture();
 
 // antialiasing (rwmbr_os.cpp, docs/linux-port.md#antialiasing): the sample counts the backend's back buffer can have,
 // a mask of the counts themselves (1, 2, 4, 8, 16, as VkSampleCountFlags' bits), set by the backend once its device is
@@ -91,6 +103,24 @@ unsigned PortRendererGetGammaRamp16(unsigned char *texels);
 void PortRendererSetSmoothGradientsSupport(bool highPrecision, const char *missing);
 const char *PortRendererSmoothGradientsSupport();
 void ES2TargetsSetHighPrecision(bool on);
+
+// Render Scale (#5816, docs/linux-port.md#render-scale): the 3D scene drawn at the scale times the video mode's size
+// (0.5 to 4), the HUD and the menus at the video mode's. The driver's rqSceneBegin carries the setting's scale; the
+// backend makes a scene back buffer of the size this gives, with the samples it gives: the scale itself and the
+// back buffer's samples when they fit, else fewer samples first (down to none: a scale over 1 is supersampling
+// already), then the largest step of 0.25 below the scale that fits. A scene fits when its sides are at most
+// maxDimension and its bytes at most budget (0 for no limit): a pixel's colour and depth at the samples, the resolve,
+// extraBytes, and the post effects' copy (colour and depth) at frontShare. What it can't have is said once in the log,
+// with why. Returns 1 for a scale of 1 (no scene back buffer)
+float PortRendererFitRenderScale(float scale, unsigned width, unsigned height, unsigned maxDimension,
+                                 unsigned &samples, double colourBytes, double depthBytes, double extraBytes,
+                                 double budget, const char *backend);
+// the scene's size for an output of width x height at the scale: each side rounded, at least 1
+void PortRendererScaledSize(float scale, unsigned width, unsigned height, unsigned &scaledWidth,
+                            unsigned &scaledHeight);
+// the post effects' copy of the scene (CPostEffects' front buffer, the camera's size rounded up past a power of two)
+// for its share of a scene pixel's bytes: its area over the screen's
+double PortRendererFrontBufferShare(unsigned width, unsigned height);
 
 // render_null.cpp's D3D9 device: PC's gamma ramp (CGamma::setGamma's), 256 16-bit entries a channel as D3DGAMMARAMP
 // has them, applied from the next swap on as the back buffer goes to the window (docs/linux-port.md#gamma)

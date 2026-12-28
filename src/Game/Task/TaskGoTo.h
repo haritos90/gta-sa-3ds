@@ -716,7 +716,6 @@ public:
     virtual void ScanForStuff(CPed *pPed);
     void SetNextScanTime(int32 time);
 private:
-    void ScanForEffects(CPed *pPed);
     bool LookForChatPartners(CPed *pPed);
     bool LookForSexyCars(CPed *pPed);
     bool LookForGangMembers(CPed *pPed);

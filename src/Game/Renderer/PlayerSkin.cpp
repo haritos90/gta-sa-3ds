@@ -32,14 +32,6 @@ void CPlayerSkin::Shutdown()
     CTxdStore::RemoveTxdSlot(m_txdSlot);
 }
 
-void CPlayerSkin::BeginFrontendSkinEdit()
-{
-}
-
-void CPlayerSkin::EndFrontendSkinEdit()
-{
-}
-
 void CPlayerSkin::RenderFrontendSkinEdit()
 {
     static float rotation = 0.0f;

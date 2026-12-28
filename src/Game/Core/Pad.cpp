@@ -60,6 +60,9 @@ CPad Pads[MAX_PADS];
 // invented extern pMouseDevice)
 #include "../win/osw.h"
 #include "../Renderer/PadGlyphs.h"
+#ifndef PLATFORM_3DS
+#include "GtasamfUi.h"
+#endif
 
 // The numbers left bare in this file (#4452): the `case`s of the switches on Mode are the pad's four control
 // configurations, 0 to 3 (no names known: Android has the literals); the sticks' 50 and 100 are dead zones taken off
@@ -206,19 +209,19 @@ CMouseControllerState CMousePointerStateHelper::GetMouseSetUp()
 {
     CMouseControllerState MouseSetUp;
 
-    if (!PSGLOBAL(m_field1c))
+    if (!PSGLOBAL(pMouseDevice))
     {
         bool bExclusive = false;
-        if (!FrontEndMenuManager.m_field5c && isCurrentModeFullscreen())
+        if (!FrontEndMenuManager.m_bMenuActive && isCurrentModeFullscreen())
             bExclusive = true;
         DInput_InitMouseDevice(bExclusive);
     }
 
-    if (PSGLOBAL(m_field1c))
+    if (PSGLOBAL(pMouseDevice))
     {
         DIDEVCAPS devCaps;
         devCaps.dwSize = sizeof(DIDEVCAPS);
-        ((IDirectInputDevice8A *)PSGLOBAL(m_field1c))->GetCapabilities(&devCaps);
+        ((IDirectInputDevice8A *)PSGLOBAL(pMouseDevice))->GetCapabilities(&devCaps);
 
         switch (devCaps.dwButtons)
         {
@@ -358,13 +361,13 @@ void CPad::UpdateMouse()
     if (!IsForeground())
         return;
 
-    if (!PsGlobal.m_field1c)
+    if (!PsGlobal.pMouseDevice)
     {
         bool bExclusive = false;
-        if (!FrontEndMenuManager.m_field5c && isCurrentModeFullscreen())
+        if (!FrontEndMenuManager.m_bMenuActive && isCurrentModeFullscreen())
             bExclusive = true;
         DInput_InitMouseDevice(bExclusive);
-        if (!PsGlobal.m_field1c)
+        if (!PsGlobal.pMouseDevice)
             return;
     }
 
@@ -374,7 +377,7 @@ void CPad::UpdateMouse()
 
     int32 xSign = 1;
     int32 ySign = 1;
-    if (!FrontEndMenuManager.m_field5c)
+    if (!FrontEndMenuManager.m_bMenuActive)
     {
         if (MousePointerStateHelper.GetUpAndDownInverted())
             ySign = -1;
@@ -385,7 +388,7 @@ void CPad::UpdateMouse()
     PCTempMouseControllerState.m_AmountMoved.x = state.lX * xSign;
     PCTempMouseControllerState.m_AmountMoved.y = state.lY * ySign;
     SmoothMouseMovement(PCTempMouseControllerState.m_AmountMoved.x, PCTempMouseControllerState.m_AmountMoved.y,
-                        FrontEndMenuManager.m_field5c);
+                        FrontEndMenuManager.m_bMenuActive);
     PCTempMouseControllerState.m_fWheelMoved = state.lZ;
     PCTempMouseControllerState.m_bLeftButton = state.rgbButtons[0] & PAD_DI_BUTTON_DOWN;
     PCTempMouseControllerState.m_bRightButton = state.rgbButtons[1] & PAD_DI_BUTTON_DOWN;
@@ -585,19 +588,6 @@ void CPad::StartShake_Train(float X, float Y)
         ShakeDur = PAD_TRAIN_SHAKE_DURATION;
         ShakeFreq = (UInt8)(fShakeRange - CMaths::Sqrt(fDistSqr) + PAD_TRAIN_SHAKE_MIN_FREQ);
     }
-}
-
-// Was FAKEMATCH #2913; accepted as class ST under the naming rule and ruling 1, maintainer 2026-11-20 on #3296. fm2
-// named both from libGTASA's Pad.o (53fb40 = CPad::ProcessPCSpecificStuff, 541a60 = static
-// CPad::UpdatePadsTillStable). Pad.h declares ProcessPCSpecificStuff since #3795 (a payment); taking the names as CPad
-// members still needs UpdatePadsTillStable's static declaration there (+1 in every unit: crX's cwpredict on main
-// 7d6acca58 has Camera.cpp's 51a740 differ, room -11..+0, and no backed Camera payment fits, blk2) and their
-// config/matched rows renamed, as the decorated names change.
-// nullsub_330 and ReturnTrue are written as free functions with placeholder and invented names: nothing in
-// the exe refers to any of them, so their class, names and parameters are unknown, and only their addresses put them
-// here.
-void nullsub_330()
-{
 }
 
 void CPad::StopShaking(Int16 PadNum)
@@ -2110,14 +2100,19 @@ void CPad::Clear(bool bOkToClearTheDisableFlag, bool bReinit)
         bDisablePlayerCycleWeapon = false;
         bDisablePlayerJump = false;
         bDisablePlayerDisplayVitalStats = false;
+        // PC cleared the script's brakes on every Clear, the pause menu's (opening and closing it), the window's focus
+        // change and a cutscene's end among them: APPLY_BRAKES_TO_PLAYERS_CAR is set once (the lowrider minigames,
+        // LOWGAME's and SWEET6's, hold the car with it while the player bounces it), so after a pause the car could be
+        // driven away in the middle of the dance. It is the script's, as the flags above are: cleared only with them
+        // (a new game, a load) and by a mission's end (CMissionCleanup::Process)
+        bApplyBrakes = false;
     }
 
     JustOutOfFrontEnd = 0;
-    bApplyBrakes = false;
 
     for (Int32 C = 0; C < PAD_HORN_HISTORY_SIZE; C++)
-        field_111[C] = 0;
-    field_116 = 0;
+        HornHistory[C] = 0;
+    HornHistoryIndex = 0;
 
     AverageWeapon = 0;
     AverageEntries = 0;
@@ -2162,14 +2157,14 @@ void CPad::Update(Int16 PadNum)
     // instead). Here a slot is PC's 25 fps frame, 40 ms of the game clock, held if the horn was on in any frame of it
     if (CTimer::IsNewStep(PAD_HORN_HISTORY_SLOT_MS))
     {
-        field_116++;
-        if (field_116 >= PAD_HORN_HISTORY_SIZE)
-            field_116 = 0;
+        HornHistoryIndex++;
+        if (HornHistoryIndex >= PAD_HORN_HISTORY_SIZE)
+            HornHistoryIndex = 0;
 
-        field_111[field_116] = GetHorn();
+        HornHistory[HornHistoryIndex] = GetHorn();
     }
     else if (GetHorn())
-        field_111[field_116] = true;
+        HornHistory[HornHistoryIndex] = true;
 
     // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the wiki's Fixes page). The steering history moves on
     // a slot a frame, and SET_DRUNK_INPUT_DELAY's delay is a count of its slots, so the stoned driving in TRUTH2 (a
@@ -2232,18 +2227,28 @@ void CPad::UpdatePads()
     // the prompts' button names follow the device last used: the pad's glyphs or the keys' names (#5634)
     CPadGlyphs::UpdatePromptDevice();
 
+#ifndef PLATFORM_3DS
+    // not PC's: gtasamf's window (GtasamfUi.h) takes this frame's keyboard and mouse while it's open; it then puts the old
+    // states back itself (on retail PC an after-hook on CPad::UpdatePads does the same). The keyboard reached the pads
+    // above already here (the SilentPatch fix), so their states go back too
+    if (gtasamf_embed_after_update_pads(&NewKeyState, &OldKeyState, &NewMouseControllerState, &OldMouseControllerState,
+                                        RsGlobal.screenWidth, RsGlobal.screenHeight, FrontEndMenuManager.WinMousePosX,
+                                        FrontEndMenuManager.WinMousePosY))
+    {
+        Pads[0].NewState = Pads[0].OldState;
+        Pads[1].NewState = Pads[1].OldState;
+    }
+#endif
+
 }
 
 // #5539: what skips a start-up screen (the Logo and GTAtitles movies, the title after the first load), read after an
-// UpdatePads. PC's movies skipped on its WinMain test, the first line here: a pad button, any pad input (a key or a
-// mouse button bound to a control included), a left click, Return, space, Alt or Tab; its title had no skip. Here
-// every start-up screen skips on that or on any other key or mouse button
-bool CPad::StartUpSkipJustDown()
+// UpdatePads. PC's movies accepted held pad input; #5539 also accepted any key or mouse button on press. Wait for
+// release instead, so holding a skip button cannot dismiss the next screen or activate a control after the intro.
+// Read physical buttons rather than the mapped pad's held state; moving a stick is not a button release.
+bool CPad::StartUpSkipJustUp()
 {
-    CPad *pad = GetPad(0);
-
-    if (ControlsManager.GetJoyButtonJustDown() || pad->NewState.CheckForInput() || pad->GetLeftMouseButtonJustDown() ||
-        pad->GetReturnJustDown() || pad->GetKeyJustDown(' ') || pad->GetAltJustDown() || pad->GetTabJustDown())
+    if (ControlsManager.GetJoyButtonJustUp())
         return true;
 
     // any key: CKeyboardState is int16s only, one per key
@@ -2251,17 +2256,18 @@ bool CPad::StartUpSkipJustDown()
     const int16 *oldKeys = (const int16 *)&OldKeyState;
     for (size_t i = 0; i < sizeof(CKeyboardState) / sizeof(int16); i++)
     {
-        if (newKeys[i] && !oldKeys[i])
+        if (!newKeys[i] && oldKeys[i])
             return true;
     }
 
     // any mouse button (the wheel and moves don't count)
     const CMouseControllerState &newMouse = NewMouseControllerState;
     const CMouseControllerState &oldMouse = OldMouseControllerState;
-    return (newMouse.m_bRightButton && !oldMouse.m_bRightButton) ||
-           (newMouse.m_bMiddleButton && !oldMouse.m_bMiddleButton) ||
-           (newMouse.m_bMsFirstXButton && !oldMouse.m_bMsFirstXButton) ||
-           (newMouse.m_bMsSecondXButton && !oldMouse.m_bMsSecondXButton);
+    return (!newMouse.m_bLeftButton && oldMouse.m_bLeftButton) ||
+           (!newMouse.m_bRightButton && oldMouse.m_bRightButton) ||
+           (!newMouse.m_bMiddleButton && oldMouse.m_bMiddleButton) ||
+           (!newMouse.m_bMsFirstXButton && oldMouse.m_bMsFirstXButton) ||
+           (!newMouse.m_bMsSecondXButton && oldMouse.m_bMsSecondXButton);
 }
 
 void CPad::FixPadsAfterSave()

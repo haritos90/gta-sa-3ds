@@ -3,7 +3,7 @@
 
 usage: vendor-thirdparty.py [--update] <tarball>...
 
-Maintenance only: the build compiles zlib, libpng and libjpeg from the files committed under thirdparty/ and downloads
+Maintenance only: the build compiles zlib, libpng and libjpeg (and the other libraries below) from the files committed under thirdparty/ and downloads
 nothing of them (docs/third-party.md). Each tarball is a release named below, downloaded by hand from its URL: it's
 told apart by its sha256, so any other file is refused. The files the build uses, the headers they include and the
 licence are read out of it as data, by name, and compared with thirdparty/<folder>/ (VENDOR.md aside): a file that
@@ -81,6 +81,15 @@ RELEASES = {
         "lib/codebook.h lib/codec_internal.h lib/envelope.h lib/highlevel.h lib/lookup.h lib/lookup_data.h lib/lpc.h "
         "lib/lsp.h lib/masking.h lib/mdct.h lib/misc.h lib/os.h lib/psy.h lib/registry.h lib/scales.h lib/smallft.h "
         "lib/window.h include/vorbis/codec.h include/vorbis/vorbisfile.h"),
+    # the ports' logging thread (port/linux/platform/portlog.cpp, #5733): fmtlog, header-only, and the {fmt} it's built
+    # on (the version fmtlog 2.3.0's submodule pins), the headers fmtlog's header-only build includes. GitHub's
+    # archives of the release tags (fmtlog 308b2317, fmt 9cf9f38e)
+    "67cd23ea86ccc359693e2ce1ba8d1bab533c02d743c09b15f3131102d0c2fc1c": (
+        "fmt-11.1.3", "https://github.com/fmtlib/fmt/archive/refs/tags/11.1.3.tar.gz",
+        "LICENSE include/fmt/base.h include/fmt/format.h include/fmt/format-inl.h"),
+    "769dee37a6375e2c4784c936c7191aaa755e669ef9ed311c412153305878ba56": (
+        "fmtlog-2.3.0", "https://github.com/MengRao/fmtlog/archive/refs/tags/v2.3.0.tar.gz",
+        "LICENSE fmtlog.h fmtlog-inl.h"),
 }
 
 

@@ -50,8 +50,10 @@ private:
     static float m_fRecipNearClipPlane;
     static bool32 m_bFlushSpriteBufferSwitchZTest;
 public:
+    // #5781: the depth a sprite writes and tests is worked out with the far plane the scene's depth has
+    static float ms_fDepthFarClipZ;
+    static float GetDepthFarClipZ();
     static void Initialise();
-    static void Draw3DSprite(float x, float y, float z, float sizeX, float sizeY, float r, float g, float b, float a);
     static bool CalcScreenCoors(const RwV3d &In, RwV3d *pResult, float *pScaleX, float *pScaleY, bool ClipFarPlane,
                                 bool ClipNearPlane);
     static float CalcHorizonCoors();

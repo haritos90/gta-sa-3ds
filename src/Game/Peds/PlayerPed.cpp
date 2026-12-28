@@ -55,11 +55,6 @@
 #include "Gangs.h"
 
 bool CPlayerPed::bHasDisplayedPlayerQuitEnterCarHelpText;
-// nothing in the original refers to c0bc14, between playerIdlesAnimBlock and bHasDisplayedPlayerQuitEnterCarHelpText in .bss:
-// a placeholder for what's there. These three are in the reverse of the original's order, as the precompiled
-// header lays out the last defined first
-// real name unknown: nothing refers to it: a placeholder for what the original has there (was unk_c0bc14)
-bool bUnusedC0BC14;
 // only written, in the constructor
 int playerIdlesAnimBlock;
 
@@ -141,7 +136,7 @@ CPlayerPed::CPlayerPed(int32 nPlayerInfoIndex, bool bForReplay)
 
     m_PedSpeechAudioEntity.Initialise(this);
     GetPedIntelligence()->SetInformRespectedFriends(30.0f, 2);
-    m_nPedFlags.bUnknown117 = bForReplay;
+    m_nPedFlags.bCreatedForReplay = bForReplay;
 }
 
 CPlayerPed::~CPlayerPed()
@@ -162,7 +157,7 @@ CPlayerPed::~CPlayerPed()
         CAnimManager::RemoveAnimBlockRef(blockIndex);
         GetPlayerData()->m_MeleeWeaponAnimReferencedExtra = ANIM_STD_PED;
     }
-    if (!m_nPedFlags.bUnknown117)
+    if (!m_nPedFlags.bCreatedForReplay)
         CPedGroups::RemoveGroup(GetPlayerData()->m_PlayerGroup);
 }
 
@@ -686,15 +681,12 @@ void CPlayerPed::ReApplyMoveAnims()
 
 
 // PC-only stubs with no name or use in any source (was FAKEMATCH #2887; closed as unimprovable, maintainer 2026-11-19)
-// PlayerPedReturnMinusOne and EmptyPlayerPedFunction are written as free functions with invented names. Nothing in
-// the exe refers to either, so their class, names and parameter are unknown, and only their address puts them here.
+// PlayerPedReturnMinusOne is written as a free function with an invented name. Nothing in the exe refers to it, so its
+// class, name and parameters are unknown, and only its address puts it here (the empty stub after it,
+// EmptyPlayerPedFunction, is gone, as nothing called it: #5752).
 float PlayerPedReturnMinusOne() // real name unknown: named from what it does; nothing calls it (was sub_6096F0)
 {
     return -1.0f;
-}
-
-void __stdcall EmptyPlayerPedFunction(int unused) // real name unknown: an empty function nothing calls (was sub_609700)
-{
 }
 
 void CPlayerPed::SetRealMoveAnim()
@@ -1514,17 +1506,6 @@ bool LOSBlockedBetweenPeds(CEntity *pPed1, CEntity *pPed2)
     return false;
 }
 
-// PC-only stub with no name or use in any source (was FAKEMATCH #2887; closed as unimprovable, maintainer 2026-11-19)
-// nullsub_409 is written as a free function with IDA's placeholder name: nothing in the exe says
-// whose it is, or that it belongs in this file beyond its address.
-void nullsub_409()
-{
-    // FAKEMATCH (#4323): an invented dead call. Its IL holds the function in cl's second pass, after
-    // LOSBlockedBetweenPeds, as the original emits it (60b640); C2 deletes it, so the bytes are the same `ret`
-    if (0)
-        LOSBlockedBetweenPeds(NULL, NULL);
-}
-
 bool CPlayerPed::FindWeaponLockOnTarget()
 {
     float fWeaponRange;
@@ -2170,13 +2151,6 @@ void CPlayerPed::CheatWantedLevel(Int32 NewLevel)
     GetPlayerWanted()->CheatWantedLevel(NewLevel);
 }
 
-// PC-only stub with no name or use in any source (was FAKEMATCH #2887; closed as unimprovable, maintainer 2026-11-19)
-// nullsub_224 is written as a free function with its placeholder name: nothing in the exe refers to
-// it, so its class, name and parameters are unknown, and only its address puts it here.
-void nullsub_224()
-{
-}
-
 bool CPlayerPed::DoesTargetHaveToBeBroken(CEntity *pTargetEnt, CWeapon *pWeapon)
 {
     if (!pTargetEnt->m_nFlags.bIsVisible)
@@ -2244,18 +2218,16 @@ void CPlayerPed::KeepAreaAroundPlayerClear()
                             bHasAddedEvent = true;
                     }
 
-                    if (!bHasAddedEvent)
-                    {
-                        CEvent *pEvent =
-                            pNearbyPed->GetPedIntelligence()->GetEventOfType(CEventTypes::EVENT_SCRIPT_COMMAND);
-                        if (pEvent)
-                        {
-                            CEventScriptCommand *pEventScriptCommand = (CEventScriptCommand *)pEvent;
-                            if (pEventScriptCommand->GetTask() && pEventScriptCommand->GetTask()->GetTaskType() ==
-                                                                      CTaskTypes::TASK_COMPLEX_SMART_FLEE_ENTITY)
-                                bHasAddedEvent = true;
-                        }
-                    }
+                    // A fix of PC's own (#5840): PC looked at the first queued script command only, so with another one
+                    // ahead of it (CWorld::CallOffChaseForAreaSectorListPeds's stand-still, at a Pay 'n' Spray) it
+                    // queued a new flee every frame the controls were off. Script commands stay queued while the
+                    // ped lives and wait while its current event outranks them (a fight with CJ), so they filled
+                    // its event group and every later event was dropped, the damage that killed it among them: it
+                    // fought on at 0 health. Any queued flee counts now
+                    if (!bHasAddedEvent &&
+                        pNearbyPed->GetPedIntelligence()->HasScriptCommandOfTaskType(
+                            CTaskTypes::TASK_COMPLEX_SMART_FLEE_ENTITY))
+                        bHasAddedEvent = true;
 
                     if (!bHasAddedEvent)
                     {

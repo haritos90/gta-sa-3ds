@@ -327,8 +327,9 @@ static void StatsAdd(_rwPalQuantLeafNode *dst, _rwPalQuantLeafNode *a, _rwPalQua
 }
 
 /* dst = a - b, StatsAdd the other way round. Only ever inlined into FindBestCut, so the SDK's object has no symbol
-   for it and the name is a placeholder; written inline there, cl multiplies each mean the other way round */
-static void sub_80ba30_inline(_rwPalQuantLeafNode *dst, _rwPalQuantLeafNode *a, _rwPalQuantLeafNode *b)
+   for it, nor has Android's palquant; written inline there, cl multiplies each mean the other way round. Real name
+   unknown: named from its use in FindBestCut, after StatsAdd (was sub_80ba30_inline) */
+static void StatsSub(_rwPalQuantLeafNode *dst, _rwPalQuantLeafNode *a, _rwPalQuantLeafNode *b)
 {
     RwReal var;
 
@@ -380,7 +381,7 @@ static RwReal FindBestCut(_rwPalQuantOctNode *root, _rwPalQuantRGBABox *cube, Rw
         InitLeaf(&left);
         addvolume(root, origin, QuantDepth, &infcube, &left);
 
-        sub_80ba30_inline(&right, whole, &left);
+        StatsSub(&right, whole, &left);
 
         if (left.weight == 0.0f)
         {
