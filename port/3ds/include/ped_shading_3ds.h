@@ -41,4 +41,58 @@ static inline void PortPedEvaluateMatteShading(const float texRgb[3], const floa
         outRgb[c] = texRgb[c] * PortPedClamp01(light[c]);
 }
 
+// Resolved state for one PICA200 fragment light slot in the pedestrian environment.
+struct PortPedLightSlot {
+    bool enabled;
+    bool clearZero;
+    bool isLocal;
+    int sourceIndex;
+};
+
+// Plan pedestrian light slots; keep slot zero black when no lights are active.
+// Citro3d writes numLights=0 and permutation=0 when every light stays disabled.
+// PICA200 treats numLights=0 as one active light, reusing the previous slot zero.
+static inline void PortPedPlanLightSlots(int maxDirs, int maxLocals, int dirCount, int localCount,
+                                         PortPedLightSlot *slots)
+{
+    if (dirCount < 0)
+        dirCount = 0;
+    else if (dirCount > maxDirs)
+        dirCount = maxDirs;
+    if (localCount < 0)
+        localCount = 0;
+    else if (localCount > maxLocals)
+        localCount = maxLocals;
+    const bool empty = (dirCount == 0 && localCount == 0);
+    for (int i = 0; i < maxDirs; i++) {
+        slots[i].isLocal = false;
+        if (i < dirCount) {
+            slots[i].enabled = true;
+            slots[i].clearZero = false;
+            slots[i].sourceIndex = i;
+        } else if (empty && i == 0) {
+            slots[i].enabled = true;
+            slots[i].clearZero = true;
+            slots[i].sourceIndex = -1;
+        } else {
+            slots[i].enabled = false;
+            slots[i].clearZero = false;
+            slots[i].sourceIndex = -1;
+        }
+    }
+    for (int i = 0; i < maxLocals; i++) {
+        const int slot = maxDirs + i;
+        slots[slot].isLocal = true;
+        if (i < localCount) {
+            slots[slot].enabled = true;
+            slots[slot].clearZero = false;
+            slots[slot].sourceIndex = i;
+        } else {
+            slots[slot].enabled = false;
+            slots[slot].clearZero = false;
+            slots[slot].sourceIndex = -1;
+        }
+    }
+}
+
 #endif

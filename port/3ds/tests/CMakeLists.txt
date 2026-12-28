@@ -1296,6 +1296,15 @@ if(NOT APPLE)
 endif()
 add_test(NAME ped_shading_3ds COMMAND ped_shading_3ds_test)
 
+# Verify per-fragment pedestrian lighting clears slot zero when no lights remain active
+add_executable(ped_light_clear_3ds_test ped_light_clear_3ds.cpp)
+set_property(TARGET ped_light_clear_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(ped_light_clear_3ds_test PRIVATE ../include)
+if(NOT APPLE)
+  target_link_libraries(ped_light_clear_3ds_test PRIVATE m)
+endif()
+add_test(NAME ped_light_clear_3ds COMMAND ped_light_clear_3ds_test)
+
 # Verify hoisted vehicle AI checks, squared speed guards, cadence, and dry rolling wheel skip
 add_executable(car_ai_fast_3ds_test car_ai_fast_3ds.cpp)
 set_property(TARGET car_ai_fast_3ds_test PROPERTY CXX_STANDARD 98)

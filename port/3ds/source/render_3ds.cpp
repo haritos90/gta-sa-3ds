@@ -1186,59 +1186,63 @@ void UpdatePedLightEnv(const RenderContext &c, RwRGBA color, RwReal surfaceAmbie
     C3D_LightEnvAmbient(&pedLightEnv, 0.0f, 0.0f, 0.0f);
 
     const int maxDirs = PED_MAX_LIGHTS - PED_MAX_LOCAL_LIGHTS;
-    int dirCount = totalDirs < maxDirs ? totalDirs : maxDirs;
-    if (dirCount < 0)
-        dirCount = 0;
-    for (int i = 0; i < maxDirs; i++) {
-        if (i >= dirCount) {
-            C3D_LightEnable(&pedLights[i], false);
+    PortPedLightSlot slots[PED_MAX_LIGHTS];
+    PortPedPlanLightSlots(maxDirs, PED_MAX_LOCAL_LIGHTS, totalDirs, lights.locals, slots);
+    for (int s = 0; s < PED_MAX_LIGHTS; s++) {
+        const PortPedLightSlot &slot = slots[s];
+        if (!slot.enabled) {
+            C3D_LightEnable(&pedLights[s], false);
             continue;
         }
-        const RwV3d &d = lights.direction[i];
-        float lx = c.view.rotation[0][0] * d.x + c.view.rotation[0][1] * d.y + c.view.rotation[0][2] * d.z;
-        float ly = c.view.rotation[1][0] * d.x + c.view.rotation[1][1] * d.y + c.view.rotation[1][2] * d.z;
-        float lz = c.view.rotation[2][0] * d.x + c.view.rotation[2][1] * d.y + c.view.rotation[2][2] * d.z;
-        C3D_FVec pos = FVec4_New(lx, ly, -lz, 0.0f);
-        C3D_LightEnable(&pedLights[i], true);
-        C3D_LightPosition(&pedLights[i], &pos);
-        float dr = Clamp01(lights.color[i].red * surfaceDiffuse);
-        float dg = Clamp01(lights.color[i].green * surfaceDiffuse);
-        float db = Clamp01(lights.color[i].blue * surfaceDiffuse);
-        C3D_LightAmbient(&pedLights[i], 0.0f, 0.0f, 0.0f);
-        C3D_LightDiffuse(&pedLights[i], dr, dg, db);
-        C3D_LightSpecular0(&pedLights[i], 0.0f, 0.0f, 0.0f);
-    }
-
-    int localCount = lights.locals < PED_MAX_LOCAL_LIGHTS ? lights.locals : PED_MAX_LOCAL_LIGHTS;
-    if (localCount < 0)
-        localCount = 0;
-    for (int i = 0; i < PED_MAX_LOCAL_LIGHTS; i++) {
-        int slot = maxDirs + i;
-        if (i >= localCount) {
-            C3D_LightEnable(&pedLights[slot], false);
+        if (slot.clearZero) {
+            C3D_FVec pos = FVec4_New(0.0f, 0.0f, 1.0f, 0.0f);
+            C3D_LightEnable(&pedLights[s], true);
+            C3D_LightPosition(&pedLights[s], &pos);
+            C3D_LightDistAttn(&pedLights[s], NULL);
+            C3D_LightAmbient(&pedLights[s], 0.0f, 0.0f, 0.0f);
+            C3D_LightDiffuse(&pedLights[s], 0.0f, 0.0f, 0.0f);
+            C3D_LightSpecular0(&pedLights[s], 0.0f, 0.0f, 0.0f);
             continue;
         }
-        const PortLocalLight &loc = lights.local[i];
-        C3D_FVec pos = FVec4_New(loc.position[0], loc.position[1], -loc.position[2], 1.0f);
-        C3D_LightEnable(&pedLights[slot], true);
-        C3D_LightPosition(&pedLights[slot], &pos);
-        float scale = loc.position[3] > 0.0f ? loc.position[3] : 0.0f;
-        if (scale > 0.0f) {
-            if (scale != pedLocalScale[i] || pedLights[slot].lut_DA != &pedLutDistAttn[i].lut) {
-                pedLutDistAttn[i].bias = 0.0f;
-                pedLutDistAttn[i].scale = scale;
-                pedLocalScale[i] = scale;
-                C3D_LightDistAttn(&pedLights[slot], &pedLutDistAttn[i]);
-            }
+        if (!slot.isLocal) {
+            const int i = slot.sourceIndex;
+            const RwV3d &d = lights.direction[i];
+            float lx = c.view.rotation[0][0] * d.x + c.view.rotation[0][1] * d.y + c.view.rotation[0][2] * d.z;
+            float ly = c.view.rotation[1][0] * d.x + c.view.rotation[1][1] * d.y + c.view.rotation[1][2] * d.z;
+            float lz = c.view.rotation[2][0] * d.x + c.view.rotation[2][1] * d.y + c.view.rotation[2][2] * d.z;
+            C3D_FVec pos = FVec4_New(lx, ly, -lz, 0.0f);
+            C3D_LightEnable(&pedLights[s], true);
+            C3D_LightPosition(&pedLights[s], &pos);
+            float dr = Clamp01(lights.color[i].red * surfaceDiffuse);
+            float dg = Clamp01(lights.color[i].green * surfaceDiffuse);
+            float db = Clamp01(lights.color[i].blue * surfaceDiffuse);
+            C3D_LightAmbient(&pedLights[s], 0.0f, 0.0f, 0.0f);
+            C3D_LightDiffuse(&pedLights[s], dr, dg, db);
+            C3D_LightSpecular0(&pedLights[s], 0.0f, 0.0f, 0.0f);
         } else {
-            C3D_LightDistAttn(&pedLights[slot], NULL);
+            const int i = slot.sourceIndex;
+            const PortLocalLight &loc = lights.local[i];
+            C3D_FVec pos = FVec4_New(loc.position[0], loc.position[1], -loc.position[2], 1.0f);
+            C3D_LightEnable(&pedLights[s], true);
+            C3D_LightPosition(&pedLights[s], &pos);
+            float scale = loc.position[3] > 0.0f ? loc.position[3] : 0.0f;
+            if (scale > 0.0f) {
+                if (scale != pedLocalScale[i] || pedLights[s].lut_DA != &pedLutDistAttn[i].lut) {
+                    pedLutDistAttn[i].bias = 0.0f;
+                    pedLutDistAttn[i].scale = scale;
+                    pedLocalScale[i] = scale;
+                    C3D_LightDistAttn(&pedLights[s], &pedLutDistAttn[i]);
+                }
+            } else {
+                C3D_LightDistAttn(&pedLights[s], NULL);
+            }
+            float lr = Clamp01(loc.color[0] * surfaceDiffuse);
+            float lg = Clamp01(loc.color[1] * surfaceDiffuse);
+            float lb = Clamp01(loc.color[2] * surfaceDiffuse);
+            C3D_LightAmbient(&pedLights[s], 0.0f, 0.0f, 0.0f);
+            C3D_LightDiffuse(&pedLights[s], lr, lg, lb);
+            C3D_LightSpecular0(&pedLights[s], 0.0f, 0.0f, 0.0f);
         }
-        float lr = Clamp01(loc.color[0] * surfaceDiffuse);
-        float lg = Clamp01(loc.color[1] * surfaceDiffuse);
-        float lb = Clamp01(loc.color[2] * surfaceDiffuse);
-        C3D_LightAmbient(&pedLights[slot], 0.0f, 0.0f, 0.0f);
-        C3D_LightDiffuse(&pedLights[slot], lr, lg, lb);
-        C3D_LightSpecular0(&pedLights[slot], 0.0f, 0.0f, 0.0f);
     }
 }
 
@@ -3376,6 +3380,10 @@ void InitPedLightEnv()
     }
     for (int i = 0; i < PED_MAX_LIGHTS; i++) {
         C3D_LightInit(&pedLights[i], &pedLightEnv);
+        C3D_LightAmbient(&pedLights[i], 0.0f, 0.0f, 0.0f);
+        C3D_LightDiffuse(&pedLights[i], 0.0f, 0.0f, 0.0f);
+        C3D_LightSpecular0(&pedLights[i], 0.0f, 0.0f, 0.0f);
+        C3D_LightSpecular1(&pedLights[i], 0.0f, 0.0f, 0.0f);
         C3D_LightEnable(&pedLights[i], false);
     }
     pedLightCache.valid = false;
