@@ -3118,6 +3118,59 @@ class TwoRangeTests(RangeCase):
         self.assertNotIn(".ckB", out)
 
 
+class SecondRootRangeTests(RangeCase):
+    PATH = "/3ds/saps2/models/gta3.img"
+    PART = "/3ds/saps2/models/.gta3.img.part"
+    COPY_A = "/3ds/saps2/models/.gta3.img.ckA.part"
+    COPY_B = "/3ds/saps2/models/.gta3.img.ckB.part"
+
+    def setUp(self):
+        DeployCase.setUp(self)
+        self.data = os.urandom(self.BYTES)
+        self.game = self.make_game({"models/gta3.img": self.data})
+        self.console.dirs |= {"/3ds/saps2", "/3ds/saps2/models"}
+
+    def test_partial_upload_under_second_root_restores_from_checkpoint_after_loss(self):
+        self.console.discard_on_short = True
+        self.console.drops = [3_000_000]
+        options = mock.Mock(timeout=5.0, retries=2, wait_idle=0, algo="sha256", verify="hash",
+                            range_size=self.RANGE / 1e6, rate_floor=0.0, max_rate=0.0)
+        console = console_deploy.Console(console_deploy.Config(self.console.url), options)
+        sender = console_deploy.Sender(console, options)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(sender.put(self.PATH, self.game / "models" / "gta3.img", self.BYTES, False, 0))
+            sender.discard_copies(self.PATH)
+        text = out.getvalue()
+        self.assertIn("restore  the partial file from .gta3.img.ckA.part: 2,000,000 bytes", text)
+        self.assertEqual([(source, target) for source, target, _, _ in self.console.copies],
+                         [(self.PART, self.COPY_A), (self.COPY_A, self.PART), (self.PART, self.COPY_B)])
+        for _, target, _, headers in self.console.copies:
+            self.assertEqual(headers["Overwrite"], "F")
+            self.assertEqual(urllib.parse.unquote(headers["Destination"]), target)
+        self.assertEqual(self.starts(), [0, 2_000_000, 4_000_000])
+        self.assertEqual(bytes(self.console.files[self.PATH]), self.data)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_non_retryable_copy_refusal_under_second_root_stops_retrying(self):
+        local = self.game / "models" / "gta3.img"
+        size = 4_000_000
+        local.write_bytes(self.data[:size])
+        self.console.injected["COPY"] = [(404, "not_found")] * 5
+        options = mock.Mock(timeout=5.0, retries=2, wait_idle=0, algo="sha256", verify="hash",
+                            range_size=self.RANGE / 1e6, rate_floor=0.0, max_rate=0.0)
+        console = console_deploy.Console(console_deploy.Config(self.console.url), options)
+        sender = console_deploy.Sender(console, options)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(sender.put(self.PATH, local, size, False, 0))
+        text = out.getvalue()
+        self.assertEqual(self.console.count("COPY"), 1)
+        self.assertIn(f"COPY {self.PART} -> {self.COPY_A} (Overwrite: F) was refused permanently; not retrying", text)
+        self.assertIn("no copy kept: the upload goes on without it", text)
+        self.assertEqual(bytes(self.console.files[self.PATH]), self.data[:size])
+
+
 class SlowRangeTests(RangeCase):
     RANGE = 16_000_000
     BYTES = 48_000_000

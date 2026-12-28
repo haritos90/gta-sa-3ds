@@ -8,8 +8,10 @@ under the repository and are skipped when no binary exists. Nothing here
 touches a real console: every address is 127.0.0.1 on a port chosen at run time.
 """
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -23,6 +25,7 @@ import threading
 import time
 import unittest
 from unittest import mock
+import urllib.parse
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "port" / "3ds" / "tools" / "console-deploy.py"
@@ -952,6 +955,205 @@ class HostSessionTests(unittest.TestCase):
         self.assertIn("the console was read, nothing was sent", out)
         self.assertEqual(sorted(str(path.relative_to(self.server.card)) for path in self.server.card.rglob("*")), before)
         self.assertFalse(self.out.exists())
+
+
+class PartialCopyProtocolTests(unittest.TestCase):
+    # Exercises ranged checkpoint COPY handling without sockets or a host server binary.
+    PATH = "/3ds/saps2/models/gta3.img"
+    PART = "/3ds/saps2/models/.gta3.img.part"
+    COPY_A = "/3ds/saps2/models/.gta3.img.ckA.part"
+    COPY_B = "/3ds/saps2/models/.gta3.img.ckB.part"
+
+    def setUp(self):
+        self.module = unit.console_deploy
+        self.temporary = tempfile.TemporaryDirectory(prefix="console-deploy-partial-")
+        self.addCleanup(self.temporary.cleanup)
+        self.files = {}
+        self.copies = []
+        self.starts = []
+        self.copy_faults = []
+        self.drop_after = None
+        self.sleeps = []
+        self.free = 100 * 2**30
+        patch_pause = mock.patch.object(self.module, "pause", self.sleeps.append)
+        patch_select = mock.patch.object(self.module.select, "select", return_value=([], [], []))
+        patch_pause.start()
+        patch_select.start()
+        self.addCleanup(patch_pause.stop)
+        self.addCleanup(patch_select.stop)
+
+    def make_client(self, range_bytes=2_000_000):
+        options = mock.Mock(timeout=5.0, retries=2, wait_idle=0, algo="sha256", verify="hash",
+                            range_size=range_bytes / 1e6, rate_floor=0.0, max_rate=0.0)
+        console = self.module.Console(self.module.Config("http://127.0.0.1:9"), options)
+        suite = self
+
+        class FakeSock:
+            def settimeout(self, _):
+                pass
+
+        class FakeReply:
+            def __init__(self, status, body):
+                self.status = status
+                self.body = json.dumps(body).encode() if isinstance(body, (dict, list)) else body
+
+            def getheaders(self):
+                return []
+
+            def read(self):
+                return self.body
+
+        class FakeConnection:
+            def __init__(self):
+                self.sock = FakeSock()
+                self.method = ""
+                self.path = ""
+                self.query = {}
+                self.headers = {}
+                self.part = ""
+                self.start = 0
+                self.total = 0
+                self.range_end = None
+                self.received = 0
+                self.length = 0
+
+            def split_target(self, target):
+                parts = urllib.parse.urlsplit(target)
+                query = {key: values[0] for key, values in urllib.parse.parse_qs(parts.query).items()}
+                return urllib.parse.unquote(parts.path), query
+
+            def request(self, method, target, body=None, headers=None):
+                self.method = method
+                self.path, self.query = self.split_target(target)
+                self.headers = dict(headers or {})
+
+            def putrequest(self, method, target, skip_accept_encoding=True):
+                self.method = method
+                self.path, self.query = self.split_target(target)
+                self.headers = {}
+
+            def putheader(self, name, value):
+                self.headers[name] = value
+
+            def endheaders(self):
+                span = self.headers["Content-Range"]
+                first, rest = span[len("bytes "):].split("-")
+                last, total = rest.split("/")
+                self.start, self.total = int(first), int(total)
+                self.length = int(self.headers["Content-Length"])
+                self.range_end = int(last) + 1 if int(last) + 1 < self.total else None
+                self.part = suite.module.part_name(self.path)
+                if self.start == 0:
+                    suite.files[self.part] = bytearray()
+                elif len(suite.files.get(self.part, b"")) != self.start:
+                    raise AssertionError(f"unexpected partial length for start {self.start}")
+                suite.starts.append(self.start)
+
+            def send(self, data):
+                suite.files[self.part] += data
+                self.received += len(data)
+                if suite.drop_after is not None and len(suite.files[self.part]) >= suite.drop_after:
+                    suite.drop_after = None
+                    suite.files.pop(self.part, None)
+                    raise BrokenPipeError("simulated link drop")
+
+            def getresponse(self):
+                if self.method == "PUT":
+                    if self.range_end is not None:
+                        return FakeReply(202, {"received": self.range_end})
+                    suite.files[self.path] = suite.files.pop(self.part)
+                    return FakeReply(201, b"")
+                if self.path == "/:api/info":
+                    return FakeReply(200, {"sd": {"free": suite.free}})
+                if self.path == "/:api/transfers":
+                    return FakeReply(200, [])
+                if self.path == "/:api/log":
+                    return FakeReply(200, {"seq": 0, "lines": []})
+                if self.path == "/:api/part":
+                    part = suite.module.part_name(self.query["path"])
+                    if self.method == "DELETE":
+                        suite.files.pop(part, None)
+                        return FakeReply(204, b"")
+                    return FakeReply(200, {"received": len(suite.files.get(part, b""))})
+                if self.method == "COPY":
+                    destination = urllib.parse.unquote(urllib.parse.urlsplit(self.headers.get("Destination", "")).path)
+                    suite.copies.append((self.path, destination, self.headers.get("Overwrite")))
+                    if suite.copy_faults:
+                        status, code, message, detail = suite.copy_faults.pop(0)
+                        return FakeReply(status, {"code": code, "error": message, "detail": detail})
+                    if self.path not in suite.files:
+                        return FakeReply(404, {"code": "not_found", "error": "Not found"})
+                    suite.files[destination] = bytearray(suite.files[self.path])
+                    return FakeReply(201, b"")
+                raise AssertionError(f"unexpected request {self.method} {self.path}")
+
+            def close(self):
+                pass
+
+        patch_conn = mock.patch.object(console, "connection", side_effect=lambda _: FakeConnection())
+        patch_wait = mock.patch.object(console, "await_reply", return_value=None)
+        patch_conn.start()
+        patch_wait.start()
+        self.addCleanup(patch_conn.stop)
+        self.addCleanup(patch_wait.stop)
+        return console, options
+
+    def test_second_root_partial_upload_keeps_and_restores_checkpoint(self):
+        data = os.urandom(6_000_000)
+        local = Path(self.temporary.name) / "gta3.img"
+        local.write_bytes(data)
+        self.drop_after = 3_000_000
+        console, options = self.make_client()
+        sender = self.module.Sender(console, options)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(sender.put(self.PATH, local, len(data), False, 0))
+            sender.discard_copies(self.PATH)
+        text = out.getvalue()
+        self.assertIn("restore  the partial file from .gta3.img.ckA.part: 2,000,000 bytes", text)
+        self.assertEqual(self.copies, [
+            (self.PART, self.COPY_A, "F"),
+            (self.COPY_A, self.PART, "F"),
+            (self.PART, self.COPY_B, "F"),
+        ])
+        self.assertEqual(self.starts, [0, 2_000_000, 2_000_000, 4_000_000])
+        self.assertEqual(bytes(self.files[self.PATH]), data)
+        self.assertEqual(sorted(path for path in self.files if path.endswith(".part")), [])
+
+    def test_non_retryable_copy_refusal_stops_retrying_and_names_paths(self):
+        data = os.urandom(4_000_000)
+        local = Path(self.temporary.name) / "gta3.img"
+        local.write_bytes(data)
+        self.copy_faults = [(404, "not_found", "Not found", "C8804478 (fs, not found)")] * 5
+        console, options = self.make_client()
+        sender = self.module.Sender(console, options)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(sender.put(self.PATH, local, len(data), False, 0))
+        text = out.getvalue()
+        self.assertEqual(self.copies, [(self.PART, self.COPY_A, "F")])
+        self.assertEqual(self.sleeps.count(self.module.RECONNECT_PAUSE), 0)
+        self.assertIn(f"COPY {self.PART} -> {self.COPY_A} (Overwrite: F) was refused permanently; not retrying", text)
+        self.assertIn("no copy kept: the upload goes on without it", text)
+        self.assertEqual(bytes(self.files[self.PATH]), data)
+
+    def test_retryable_copy_refusal_retries_and_succeeds(self):
+        data = os.urandom(4_000_000)
+        local = Path(self.temporary.name) / "gta3.img"
+        local.write_bytes(data)
+        self.copy_faults = [(500, "copy_failed", "the copy failed", "")]
+        console, options = self.make_client()
+        sender = self.module.Sender(console, options)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(sender.put(self.PATH, local, len(data), False, 0))
+            sender.discard_copies(self.PATH)
+        text = out.getvalue()
+        self.assertEqual(self.copies, [(self.PART, self.COPY_A, "F"), (self.PART, self.COPY_A, "F")])
+        self.assertEqual(self.sleeps.count(self.module.RECONNECT_PAUSE), 1)
+        self.assertIn("copy 1 of 5 did not arrive: the console refused the request (500 copy_failed)", text)
+        self.assertEqual(bytes(self.files[self.PATH]), data)
+        self.assertEqual(sorted(path for path in self.files if path.endswith(".part")), [])
 
 
 def tearDownModule():

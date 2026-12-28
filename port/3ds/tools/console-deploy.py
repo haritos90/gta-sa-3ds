@@ -1055,6 +1055,7 @@ class Console:
         # Checkpoint range size in bytes, zero disables ranged uploads.
         self.range_bytes = range_bytes_of(options)
         self.copy_error = ""
+        self.copy_retryable = True
 
     def connection(self, timeout):
         config = self.config
@@ -1289,6 +1290,7 @@ class Console:
     def copy_part(self, source, target, size, skip=()):
         # One COPY; the length read back counts
         self.copy_error = ""
+        self.copy_retryable = True
         limit = COPY_REPLY_SECONDS + size / COPY_FLOOR_RATE
         headers = {"Destination": self.target(part_name(target)), "Overwrite": "F"}
 
@@ -1303,8 +1305,11 @@ class Console:
         try:
             self.quiet(lambda: self.call("COPY", part_name(source), headers=headers, reply_timeout=limit,
                                          watching=watching))
-        except (Dropped, Refused) as error:
+        except Dropped as error:
             self.copy_error = str(error)
+        except Refused as error:
+            self.copy_error = str(error)
+            self.copy_retryable = error.retryable
         # The console copies in its own time
         self.patiently(lambda: self.wait_idle(limit, skip))
         return self.patiently(lambda: self.part_length(target)) == size
@@ -1507,6 +1512,11 @@ class Checkpoints:
             say(f"    copy {attempt} of {COPY_TRIES} did not arrive: "
                 f"{console.copy_error or 'the console holds no whole copy'}")
             console.patiently(lambda: console.discard_part(target))
+            # Stop retrying permanent refusals such as 404 or 403.
+            if not getattr(console, "copy_retryable", True):
+                say(f"    COPY {part_name(source)} -> {part_name(target)} (Overwrite: F) "
+                    "was refused permanently; not retrying")
+                break
             pause(RECONNECT_PAUSE)
         return False
 
