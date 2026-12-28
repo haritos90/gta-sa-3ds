@@ -699,6 +699,79 @@ void TestFaultyOutfit()
     refusedLocks = 0;
 }
 
+int FramesWithRebuild(int count, bool canRebuild)
+{
+    int rebuilds = 0;
+    for (int i = 0; i < count; i++) {
+        CTimer::m_FrameCounter++;
+        if (CClothesBuilder::LoadWaitingTextures(playerTxd, canRebuild)) {
+            rebuilds++;
+            Build();
+        }
+    }
+    return rebuilds;
+}
+
+void TestFaultyOutfitRetry()
+{
+    // A faulty uncached outfit waits while the pool lacks room, then rebuilds and caches once room returns.
+    ResetOutfit();
+    poolFree = 0;
+    CHECK(!BuiltAndStored() && !Port3dsRasterWhole(dictionary[0]->raster));
+    roomRequests = 0;
+    CHECK(FramesWithRebuild(3000, true) == 0);
+    CHECK(roomRequests >= 10 && roomRequests <= 11 && !saved);
+
+    // Other texture dictionaries and non-rebuildable states do not trigger or consume attempts.
+    poolFree = POOL_PLENTY;
+    for (int i = 0; i < 600; i++) {
+        CTimer::m_FrameCounter++;
+        CHECK(!CClothesBuilder::LoadWaitingTextures(NULL, true));
+    }
+    CHECK(FramesWithRebuild(600, false) == 0 && !saved);
+
+    // Once room is back and rebuilding is allowed, the outfit is built cleanly and stored once.
+    CHECK(FramesWithRebuild(300, true) == 1);
+    CHECK(saved && Port3dsRasterWhole(dictionary[0]->raster) && AllTexels(dictionary[0], CLOTHES_VALUE));
+    CHECK(FramesWithRebuild(3000, true) == 0);
+
+    // A permanent fault stops after four retry attempts.
+    ResetOutfit();
+    clothes.raster = Filled(STORED_SIDE / 2, STORED_SIDE / 2, CLOTHES_VALUE);
+    CHECK(!BuiltAndStored());
+    CHECK(FramesWithRebuild(10000, true) == 4 && !saved);
+    CHECK(FramesWithRebuild(3000, true) == 0);
+
+    // Fragmented pool room also stops after four retry attempts.
+    ResetOutfit();
+    poolFree = 0;
+    CHECK(!BuiltAndStored());
+    poolFree = POOL_PLENTY;
+    poolInPieces = true;
+    CHECK(FramesWithRebuild(10000, true) == 4 && !saved);
+    poolInPieces = false;
+    CHECK(FramesWithRebuild(3000, true) == 0);
+
+    // Changing to a clean outfit cancels the pending retry.
+    ResetOutfit();
+    poolFree = 0;
+    CHECK(!BuiltAndStored());
+    poolFree = POOL_PLENTY;
+    CHECK(BuiltAndStored());
+    CHECK(FramesWithRebuild(3000, true) == 0);
+
+    // A frame counter reset after starting a new game does not stall the retry.
+    ResetOutfit();
+    CTimer::m_FrameCounter = 100000;
+    poolFree = 0;
+    CHECK(!BuiltAndStored());
+    poolFree = POOL_PLENTY;
+    CTimer::m_FrameCounter = 1;
+    CHECK(CClothesBuilder::LoadWaitingTextures(playerTxd, true));
+    Build();
+    CHECK(saved && Port3dsRasterWhole(dictionary[0]->raster) && AllTexels(dictionary[0], CLOTHES_VALUE));
+}
+
 void TestNothingLeft()
 {
     // The message is final for the process, so this comes last
@@ -724,6 +797,7 @@ int main()
     TestTextures();
     TestTextureRoom();
     TestFaultyOutfit();
+    TestFaultyOutfitRetry();
     TestNothingLeft();
     if (failures) {
         printf("%d checks failed\n", failures);

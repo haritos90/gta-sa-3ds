@@ -940,6 +940,22 @@ static void CheckTexRefuse()
     CHECK(Port3dsParseInputScript("0 texrefuse_warp -1\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 texrefuse_warp 601\n", &script) == 1);
     CHECK(Port3dsParseInputScript("0 texrefuse_warp abc\n", &script) == 1);
+
+    CHECK(Port3dsParseInputScript("0 texpoolfill 4\n10 TEXPOOLFILL 0.5\n20 texpoolfill 0\n"
+                                  "30 texpoolfill 600.000\n",
+                                  &script) == 0);
+    CHECK(script.count == 4);
+    CHECK(script.steps[0].command == PORT3DS_SCRIPT_TEX_POOL_FILL && script.steps[0].args[0] == 4000);
+    CHECK(script.steps[1].command == PORT3DS_SCRIPT_TEX_POOL_FILL && script.steps[1].args[0] == 500);
+    CHECK(script.steps[2].command == PORT3DS_SCRIPT_TEX_POOL_FILL && script.steps[2].args[0] == 0);
+    CHECK(script.steps[3].command == PORT3DS_SCRIPT_TEX_POOL_FILL && script.steps[3].args[0] == 600000);
+    CHECK(Port3dsParseInputScript("0 texpoolfill\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 texpoolfill -1\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 texpoolfill 601\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 texpoolfill 600.001\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 texpoolfill 1.2345\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 texpoolfill 4 1\n", &script) == 1);
+    CHECK(Port3dsParseInputScript("0 texpoolfill abc\n", &script) == 1);
 }
 
 void CheckStereo()

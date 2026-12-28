@@ -22,6 +22,7 @@
 // the original's file works out Camera.h and handlingMgr.h's constants at startup (84fe70-84ff10, #383)
 #include "../Vehicles/handlingMgr.h"
 #ifdef PLATFORM_3DS
+#include "../Animation/CutsceneMgr.h"
 #include "playercache_3ds.h"
 #endif
 
@@ -411,7 +412,7 @@ void CClothes::RebuildCutscenePlayer(CPlayerPed *pPlayer, int32 modelId)
     ConstructPedModel(modelId, *pPlayer->GetPlayerData()->m_pClothes, NULL, true);
 }
 
-void CClothes::RebuildPlayer(CPlayerPed *pPlayer, bool bForReplay)
+static void RebuildPlayerModel(CPlayerPed *pPlayer, bool bForReplay, bool bForce)
 {
     CAnimBlendAssociation *pAnims = RpAnimBlendClumpExtractAssociations((RpClump *)pPlayer->GetRwObject());
 
@@ -443,7 +444,8 @@ void CClothes::RebuildPlayer(CPlayerPed *pPlayer, bool bForReplay)
         pPlayer->GetPlayerData()->m_pClothes->SetStrengthStat(CStats::GetStatValue(STAT_MUSCLE));
     }
 
-    ConstructPedModel(pPlayer->GetModelIndex(), *pPlayer->GetPlayerData()->m_pClothes, &gOldClothesState, false);
+    CClothes::ConstructPedModel(pPlayer->GetModelIndex(), *pPlayer->GetPlayerData()->m_pClothes,
+                                bForce ? NULL : &gOldClothesState, false);
     pPlayer->Dress();
     RpAnimBlendClumpGiveAssociations((RpClump *)pPlayer->GetRwObject(), pAnims);
     gOldClothesState = *pPlayer->GetPlayerData()->m_pClothes;
@@ -455,6 +457,11 @@ void CClothes::RebuildPlayer(CPlayerPed *pPlayer, bool bForReplay)
             memcpy(RpHAnimHierarchyGetMatrixArray(pNewHierarchy), pLastMatrices, numLastMatrices * sizeof(RwMatrix));
         delete[] pLastMatrices;
     }
+}
+
+void CClothes::RebuildPlayer(CPlayerPed *pPlayer, bool bForReplay)
+{
+    RebuildPlayerModel(pPlayer, bForReplay, false);
 }
 
 void CClothes::RebuildPlayerIfNeeded(CPlayerPed *pPlayer)
@@ -484,7 +491,10 @@ void CClothes::LoadWaitingTextures()
     if (!pPlayer)
         return;
     int32 txd = CModelInfo::GetModelInfo(pPlayer->GetModelIndex())->GetTexDictionary();
-    CClothesBuilder::LoadWaitingTextures(CTxdStore::GetTxd(txd));
+    bool canRebuild = pPlayer->GetRwObject() != NULL && !pPlayer->m_nPedFlags.bInVehicle &&
+                      !CCutsceneMgr::IsCutsceneProcessing() && pPlayer->m_nHealth > 0.0f;
+    if (CClothesBuilder::LoadWaitingTextures(CTxdStore::GetTxd(txd), canRebuild))
+        RebuildPlayerModel(pPlayer, false, true);
 }
 #endif
 

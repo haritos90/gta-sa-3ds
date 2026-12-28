@@ -40,6 +40,7 @@
 #include <stdlib.h>
 #include "colcache_3ds.h"
 #include "heap_rescue_3ds.h"
+#include "memory_3ds.h"
 #include "playercache_3ds.h"
 #include "raster_texels_3ds.h"
 #include "texture_retry_3ds.h"
@@ -926,6 +927,46 @@ struct PlayerCacheWaiting
     uint32 readsLeft;
 } gWaitingOutfit;
 
+// An uncached outfit composed with a fault, retried once the texture pool has room
+struct FaultyOutfitRetry
+{
+    enum { MOST_ATTEMPTS = 4 };
+    RwTexDictionary *pTxd;
+    size_t bytes;
+    PortTextureRetry retry;
+    uint32 attemptsLeft;
+    bool retrying;
+} gFaultyOutfit;
+
+struct OutfitPoolMeasure
+{
+    size_t bytes;
+    size_t largest;
+};
+
+RwTexture *OutfitPoolBytesCB(RwTexture *pTexture, void *pData)
+{
+    OutfitPoolMeasure *pMeasure = (OutfitPoolMeasure *)pData;
+    RwRaster *pRaster = RwTextureGetRaster(pTexture);
+    if (pRaster)
+    {
+        size_t texels = (size_t)RwRasterGetWidth(pRaster) * RwRasterGetHeight(pRaster) * 4;
+        pMeasure->bytes += texels + texels / 3;
+        if (texels > pMeasure->largest)
+            pMeasure->largest = texels;
+    }
+    return pTexture;
+}
+
+size_t OutfitPoolBytes(RwTexDictionary *pTxd)
+{
+    OutfitPoolMeasure measure = {0, 0};
+    if (pTxd)
+        RwTexDictionaryForAllTextures(pTxd, OutfitPoolBytesCB, &measure);
+    size_t total = measure.bytes + measure.largest;
+    return total ? total : GTASA_3DS_TEXTURE_POOL_RESERVE;
+}
+
 // Pool room for the textures in 32 bits: their mipmaps, and the largest one twice while it gains them
 size_t PlayerCachePoolBytes(const PortPlayerModel *pModel)
 {
@@ -1222,13 +1263,25 @@ RpClump *CClothesBuilder::CreateSkinnedClump(RpClump *pBones, RwTexDictionary *p
     // No allocation below is checked, so a failed one evicts files, then uses the reserve.
     PortHeapEvictScope evictScope(CStreaming::EvictUnusedFileForRescue);
     PortHeapRequiredScope buildScope(true);
+    bool retryingFaulty = false;
     if (bBuildTextures)
+    {
         gWaitingOutfit.bytes = 0;
+        retryingFaulty = gFaultyOutfit.retrying;
+        gFaultyOutfit.bytes = 0;
+        gFaultyOutfit.retrying = false;
+        if (!retryingFaulty)
+            gFaultyOutfit.attemptsLeft = 0;
+    }
     if (bCacheable)
     {
         RpClump *pCachedClump = PlayerCacheCreateClump(pBones, pTxd, cacheKey, bBuildTextures, cacheStart);
         if (pCachedClump)
+        {
+            if (bBuildTextures)
+                gFaultyOutfit.attemptsLeft = 0;
             return pCachedClump;
+        }
     }
     gOutfitFaulty = false;
     LoadCdDirectory();
@@ -1310,9 +1363,30 @@ RpClump *CClothesBuilder::CreateSkinnedClump(RpClump *pBones, RwTexDictionary *p
     if (bCacheable)
         PlayerCacheSave(cacheKey, pGeometry, pWeights, pIndices, geomArray, materialArray,
                         bBuildTextures ? pTxd : NULL, cacheStart);
-    // A build without a fault needs no stored textures.
-    if (bBuildTextures && !gOutfitFaulty)
-        gWaitingOutfit.bytes = 0;
+    // A build without a fault needs no stored textures or retry.
+    if (bBuildTextures)
+    {
+        if (!gOutfitFaulty)
+        {
+            gWaitingOutfit.bytes = 0;
+            gFaultyOutfit.bytes = 0;
+            gFaultyOutfit.attemptsLeft = 0;
+        }
+        else if (!gWaitingOutfit.bytes)
+        {
+            // Keep remaining retry count across repeated failures of the same outfit.
+            uint32 attempts = retryingFaulty ? gFaultyOutfit.attemptsLeft : FaultyOutfitRetry::MOST_ATTEMPTS;
+            gFaultyOutfit.pTxd = pTxd;
+            gFaultyOutfit.bytes = attempts ? OutfitPoolBytes(pTxd) : 0;
+            gFaultyOutfit.attemptsLeft = attempts;
+            if (attempts)
+                PortTextureRetryHold(gFaultyOutfit.retry, CTimer::m_FrameCounter,
+                                     retryingFaulty ? GTASA_3DS_TEXTURE_RETRY_MOST_FRAMES
+                                                    : GTASA_3DS_TEXTURE_RETRY_FRAMES);
+            else
+                PortPlayerCacheReport("faulty outfit stopped");
+        }
+    }
     DestroySkinArrays(pWeights, pIndices);
 #endif
 
@@ -1327,26 +1401,41 @@ RpClump *CClothesBuilder::CreateSkinnedClump(RpClump *pBones, RwTexDictionary *p
 }
 
 #ifdef PLATFORM_3DS
-void CClothesBuilder::LoadWaitingTextures(RwTexDictionary *pTxd)
+bool CClothesBuilder::LoadWaitingTextures(RwTexDictionary *pTxd, bool canRebuild)
 {
     const uint32 frame = CTimer::m_FrameCounter;
-    if (!gWaitingOutfit.bytes || gWaitingOutfit.pTxd != pTxd ||
-        !PortTextureRetryDue(gWaitingOutfit.retry, frame, 0, 0))
-        return;
-    // An attempt removes unused files and reads the card, so the next one waits long.
-    PortTextureRetryHold(gWaitingOutfit.retry, frame, GTASA_3DS_TEXTURE_RETRY_MOST_FRAMES);
-    CStreaming::MakeTexturePoolRoom(gWaitingOutfit.bytes);
-    if (PortMemoryTexturePoolFree() < gWaitingOutfit.bytes)
-        return;
-    CTimer::Suspend();
-    PortPlayerModel *pModel =
-        PortPlayerCacheLoad(GTASA_3DS_PLAYERCACHE_DIR, &gWaitingOutfit.key, sizeof(gWaitingOutfit.key));
-    bool loaded = pModel && PlayerCacheReplaceTexels(pTxd, pModel);
-    PortPlayerCacheFree(pModel);
-    if (loaded || --gWaitingOutfit.readsLeft == 0)
-        gWaitingOutfit.bytes = 0;
-    PortPlayerCacheReport(loaded ? "textures loaded after a wait" : "textures not loaded after a wait");
-    CTimer::Resume();
+    if (gWaitingOutfit.bytes)
+    {
+        if (gWaitingOutfit.pTxd != pTxd || !PortTextureRetryDue(gWaitingOutfit.retry, frame, 0, 0))
+            return false;
+        // An attempt removes unused files and reads the card, so the next one waits long.
+        PortTextureRetryHold(gWaitingOutfit.retry, frame, GTASA_3DS_TEXTURE_RETRY_MOST_FRAMES);
+        CStreaming::MakeTexturePoolRoom(gWaitingOutfit.bytes);
+        if (PortMemoryTexturePoolFree() < gWaitingOutfit.bytes)
+            return false;
+        CTimer::Suspend();
+        PortPlayerModel *pModel =
+            PortPlayerCacheLoad(GTASA_3DS_PLAYERCACHE_DIR, &gWaitingOutfit.key, sizeof(gWaitingOutfit.key));
+        bool loaded = pModel && PlayerCacheReplaceTexels(pTxd, pModel);
+        PortPlayerCacheFree(pModel);
+        if (loaded || --gWaitingOutfit.readsLeft == 0)
+            gWaitingOutfit.bytes = 0;
+        PortPlayerCacheReport(loaded ? "textures loaded after a wait" : "textures not loaded after a wait");
+        CTimer::Resume();
+        return false;
+    }
+    if (!gFaultyOutfit.bytes || !canRebuild || gFaultyOutfit.pTxd != pTxd ||
+        !PortTextureRetryDue(gFaultyOutfit.retry, frame, 0, 0))
+        return false;
+    PortTextureRetryHold(gFaultyOutfit.retry, frame, GTASA_3DS_TEXTURE_RETRY_MOST_FRAMES);
+    CStreaming::MakeTexturePoolRoom(gFaultyOutfit.bytes);
+    if (PortMemoryTexturePoolFree() < gFaultyOutfit.bytes)
+        return false;
+    gFaultyOutfit.attemptsLeft--;
+    gFaultyOutfit.retrying = true;
+    gFaultyOutfit.bytes = 0;
+    PortPlayerCacheReport("faulty outfit retry");
+    return true;
 }
 #endif
 

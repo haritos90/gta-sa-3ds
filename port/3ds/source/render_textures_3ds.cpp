@@ -647,6 +647,10 @@ bool DegradeTexture(RasterData *data, int maxLevel, bool alpha, size_t bytes)
 // - inside an active frame, deferred storage stays live for in-flight draw commands
 bool TexturePoolFits(size_t bytes)
 {
+#ifdef GTASA_3DS_TEST_HARNESS
+    if (PortMemoryTestPoolHeld())
+        return false;
+#endif
     size_t budget = PortMemoryTextureBudget();
     size_t spare = PortMemoryLinearSpare();
     size_t liveLinear = linearSpaceFree();

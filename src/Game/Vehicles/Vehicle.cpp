@@ -498,6 +498,7 @@ CVehicle::CVehicle(UInt8 CreatedBy)
     m_nPortCachedColLighting = 0u;
     m_fPortCachedColDnBalance = -1.0f;
     m_bPortColLightingValid = false;
+    m_szPortPendingPlateText[0] = '\0';
 #endif
     SetCollisionLighting(COL_LIGHTING_DEFAULT);
 }
@@ -753,7 +754,8 @@ void CVehicle::PreRender()
     m_bLightOnRL = false;
 
 #ifdef PLATFORM_3DS
-    if (pCustomPlateTexture && !RwTextureGetRaster(pCustomPlateTexture))
+    if ((pCustomPlateTexture && !RwTextureGetRaster(pCustomPlateTexture)) ||
+        (!pCustomPlateTexture && m_szPortPendingPlateText[0]))
         RetryPlateText();
 #else
     float envMapCoeff = GetLightingFromCol(false) * 0.4f;
@@ -1237,12 +1239,17 @@ bool8 CVehicle::CustomCarPlate_TextureCreate(CVehicleModelInfo *pModelInfo)
     m_nCustomPlateDesign = pModelInfo->GetCustomCarPlateDesign();  // CARPLATE_DESIGN_DEFAULT: the map region's
     pCustomPlateTexture = CCustomCarPlateMgr::CreatePlateTexture(plateText, m_nCustomPlateDesign);
 #ifdef PLATFORM_3DS
-    // Without texture memory, the name of a texture without a raster keeps the text.
+    typedef char PortPlateTextSizeCheck[sizeof(m_szPortPendingPlateText) == CARPLATE_NUM_CHARS + 1 ? 1 : -1];
+    (void)sizeof(PortPlateTextSizeCheck);
+    m_szPortPendingPlateText[0] = '\0';
+    // Without texture memory, keep the text on a rasterless texture or on the vehicle itself.
     if (!pCustomPlateTexture)
     {
         pCustomPlateTexture = RwTextureCreate(NULL);
         if (pCustomPlateTexture)
             RwTextureSetName(pCustomPlateTexture, plateText);
+        else
+            memcpy(m_szPortPendingPlateText, plateText, CARPLATE_NUM_CHARS + 1);
     }
 #endif
     pModelInfo->SetCustomCarPlateText(NULL);
@@ -1252,6 +1259,9 @@ bool8 CVehicle::CustomCarPlate_TextureCreate(CVehicleModelInfo *pModelInfo)
 
 void CVehicle::CustomCarPlate_TextureDestroy()
 {
+#ifdef PLATFORM_3DS
+    m_szPortPendingPlateText[0] = '\0';
+#endif
     if (pCustomPlateTexture)
     {
         RwTextureDestroy(pCustomPlateTexture);
@@ -1274,13 +1284,15 @@ void CVehicle::RetryPlateText()
     static PortTextureRetry retry;
     if (!PortTextureRetryDue(retry, CTimer::m_FrameCounter, PLATE_BYTES, PortMemoryTexturePoolFree()))
         return;
-    RwTexture *pTexture =
-        CCustomCarPlateMgr::CreatePlateTexture(RwTextureGetName(pCustomPlateTexture), m_nCustomPlateDesign);
+    char *plateText = pCustomPlateTexture ? RwTextureGetName(pCustomPlateTexture) : m_szPortPendingPlateText;
+    RwTexture *pTexture = CCustomCarPlateMgr::CreatePlateTexture(plateText, m_nCustomPlateDesign);
     PortTextureRetryDone(retry, CTimer::m_FrameCounter, pTexture != NULL);
     if (pTexture)
     {
-        RwTextureDestroy(pCustomPlateTexture);
+        if (pCustomPlateTexture)
+            RwTextureDestroy(pCustomPlateTexture);
         pCustomPlateTexture = pTexture;
+        m_szPortPendingPlateText[0] = '\0';
     }
 }
 #endif

@@ -1360,6 +1360,52 @@ void TestRescueHook()
     PortMemoryDecoderLeave();
 }
 
+#ifdef GTASA_3DS_TEST_HARNESS
+uint64_t fakeTick = 1000;
+extern "C" u64 svcGetSystemTick() { return fakeTick; }
+
+void TestTexturePoolHold()
+{
+    PortMemorySetBudgets(1000, 500);
+    PortMemoryTextureAlloc(200, 0);
+    CHECK(PortMemoryTexturePoolFree() == 800);
+    CHECK(!PortMemoryTestPoolHeld());
+    CHECK(!PortMemoryTestPoolPollExpired());
+
+    // Holding pool room zeroes free room and reports the budget as used.
+    fakeTick = 1000;
+    CHECK(PortMemoryTestPoolFillForMs(500) == 1000);
+    CHECK(PortMemoryTestPoolHeld());
+    CHECK(PortMemoryTexturePoolFree() == 0);
+    PortMemoryUsage usage;
+    PortMemoryGetUsage(&usage);
+    CHECK(usage.textureUsed == 1000 && usage.textureBudget == 1000);
+
+    // One tick before expiry keeps the hold active.
+    uint64_t span = (500ULL * SYSCLOCK_ARM11) / 1000ULL;
+    fakeTick = 1000 + span - 1;
+    CHECK(PortMemoryTestPoolHeld() && PortMemoryTexturePoolFree() == 0);
+    CHECK(!PortMemoryTestPoolPollExpired());
+
+    // Reaching the deadline releases room and reports expiry exactly once.
+    fakeTick = 1000 + span;
+    CHECK(PortMemoryTexturePoolFree() == 800);
+    CHECK(!PortMemoryTestPoolHeld());
+    CHECK(PortMemoryTestPoolPollExpired());
+    CHECK(!PortMemoryTestPoolPollExpired());
+
+    // Explicit clear releases immediately without reporting an expiry event.
+    CHECK(PortMemoryTestPoolFillForMs(1000) == 1000);
+    CHECK(PortMemoryTexturePoolFree() == 0);
+    CHECK(PortMemoryTestPoolFillForMs(0) == 0);
+    CHECK(!PortMemoryTestPoolHeld() && PortMemoryTexturePoolFree() == 800);
+    CHECK(!PortMemoryTestPoolPollExpired());
+
+    PortMemoryTextureFree(200, 0);
+    PortMemorySetBudgets(GTASA_3DS_TEXTURE_BUDGET, GTASA_3DS_STREAMING_MEMORY_BUDGET);
+}
+#endif
+
 int main()
 {
     TestLargestBlock();
@@ -1367,6 +1413,9 @@ int main()
     TestReserveEviction();
     TestReservationBudgets();
     TestTexturePool();
+#ifdef GTASA_3DS_TEST_HARNESS
+    TestTexturePoolHold();
+#endif
     TestLinearRoom();
     TestLinearFragmentationRecovery();
     TestHeapHeadroomRecovery();

@@ -187,7 +187,8 @@ const CommandName commandNames[] = {
     {"density", PORT3DS_SCRIPT_DENSITY}, {"fsprobe", PORT3DS_SCRIPT_FS_PROBE},
     {"heapfill", PORT3DS_SCRIPT_HEAP_FILL}, {"heapfree", PORT3DS_SCRIPT_HEAP_FREE},
     {"vfx", PORT3DS_SCRIPT_VFX}, {"top2d", PORT3DS_SCRIPT_TOP_2D}, {"texrefuse", PORT3DS_SCRIPT_TEX_REFUSE},
-    {"texrefuse_warp", PORT3DS_SCRIPT_TEX_REFUSE_WARP}, {"stereo", PORT3DS_SCRIPT_STEREO},
+    {"texrefuse_warp", PORT3DS_SCRIPT_TEX_REFUSE_WARP}, {"texpoolfill", PORT3DS_SCRIPT_TEX_POOL_FILL},
+    {"stereo", PORT3DS_SCRIPT_STEREO},
     {"bottom", PORT3DS_SCRIPT_BOTTOM_SCREEN}, {"tophud", PORT3DS_SCRIPT_TOP_HUD},
     {"vramtex", PORT3DS_SCRIPT_VRAM_TEX}, {"vehbatch", PORT3DS_SCRIPT_VEH_BATCH},
     {"enex", PORT3DS_SCRIPT_ENEX}, {"endmission", PORT3DS_SCRIPT_END_MISSION},
@@ -895,6 +896,7 @@ bool ParseCommand(int command, char **fields, int count, Port3dsScriptStep *step
         break;
     case PORT3DS_SCRIPT_TEX_REFUSE:
     case PORT3DS_SCRIPT_TEX_REFUSE_WARP:
+    case PORT3DS_SCRIPT_TEX_POOL_FILL:
         if (count != 1 || !ParseSecondsMs(fields[0], TEX_REFUSE_MAX_MS, &value[0]))
             return false;
         break;

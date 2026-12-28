@@ -165,6 +165,12 @@ uint32_t PortMemoryFailedCount(size_t *lastBytes);
 size_t PortMemoryTestFill(size_t keepBytes);
 // Give back all that PortMemoryTestFill has taken; returns its bytes.
 size_t PortMemoryTestFree();
+// Hold texture pool free room at zero for durationMs milliseconds (0 clears).
+size_t PortMemoryTestPoolFillForMs(uint32_t durationMs);
+// Return true while a test texture-pool hold is active, clearing it once expired.
+bool PortMemoryTestPoolHeld();
+// Return true once after an active test texture-pool hold expires.
+bool PortMemoryTestPoolPollExpired();
 #endif
 
 // Return true when linear RAM can satisfy a 128-byte-aligned contiguous allocation.

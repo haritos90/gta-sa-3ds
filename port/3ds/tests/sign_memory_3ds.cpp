@@ -428,8 +428,9 @@ void TestPlateRetry()
     CHECK(live.size() == before);
     CHECK(poolFree == MANY);
 
-    // Each allocation of a plate fails in turn.
+    // Each allocation of a plate fails in turn, including the fallback texture object itself.
     allocations = 0;
+    customText = ownText;
     vehicle->CustomCarPlate_TextureCreate(model);
     int count = allocations;
     vehicle->CustomCarPlate_TextureDestroy();
@@ -438,9 +439,17 @@ void TestPlateRetry()
             allocations = 0;
             failOn = on != 0;
             failAt = at;
+            customText = ownText;
             vehicle->CustomCarPlate_TextureCreate(model);
             failAt = 0;
             CHECK(Stored(vehicle->GetCustomPlateTexture()));
+            if (vehicle->GetCustomPlateTexture() == CCustomCarPlateMgr::GetBlankPlateTexture()) {
+                CTimer::m_FrameCounter += GTASA_3DS_TEXTURE_RETRY_FRAMES;
+                vehicle->CVehicle::PreRender();
+                RwTexture *recovered = vehicle->GetCustomPlateTexture();
+                CHECK(Stored(recovered) && recovered != CCustomCarPlateMgr::GetBlankPlateTexture());
+                CHECK(!strcmp(RwTextureGetName(recovered), ownText));
+            }
             vehicle->CustomCarPlate_TextureDestroy();
             CHECK(live.size() == before);
             CHECK(poolFree == MANY);

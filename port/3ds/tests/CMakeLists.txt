@@ -99,6 +99,15 @@ target_compile_definitions(memory_3ds_test PRIVATE
 target_include_directories(memory_3ds_test PRIVATE stubs ../include ../source)
 add_test(NAME memory_3ds COMMAND memory_3ds_test)
 
+add_executable(memory_3ds_harness_test memory_3ds.cpp ../source/memory_3ds.cpp ../source/gpu_release_3ds.cpp)
+target_compile_features(memory_3ds_harness_test PRIVATE cxx_std_98)
+target_compile_definitions(memory_3ds_harness_test PRIVATE
+  GTASA_3DS_TEST_HARNESS=1
+  __real_malloc=hostMalloc __real_calloc=calloc __real_realloc=hostRealloc __real_free=hostFree
+  __real_memalign=hostMemalign __real__free_r=hostFreeR)
+target_include_directories(memory_3ds_harness_test PRIVATE stubs ../include ../source)
+add_test(NAME memory_3ds_harness COMMAND memory_3ds_harness_test)
+
 # Check who gets a retry, a message or NULL after a failed allocation
 add_executable(heap_rescue_3ds_test heap_rescue_3ds.cpp ../source/heap_rescue_3ds.cpp)
 target_compile_features(heap_rescue_3ds_test PRIVATE cxx_std_98)
@@ -681,10 +690,12 @@ add_test(NAME stream_evict_3ds COMMAND stream_evict_3ds_test)
 set(BLEND_TEXTURES "void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc")
 set(BLEND_THREE "${BLEND_TEXTURES}, RwTexture *pSrc2, float r1, float r2, float r3,\n                                    ")
 extract_functions(Clothes/ClothesBuilder.cpp clothes_memory/clothes_memory_source.inc
-  "bool LayerUsable(" "struct PlayerCacheWaiting" "size_t PlayerCachePoolBytes(" "RwRaster *PlayerCacheCreateRaster("
+  "bool LayerUsable(" "struct PlayerCacheWaiting" "struct FaultyOutfitRetry"
+  "struct OutfitPoolMeasure" "RwTexture *OutfitPoolBytesCB(" "size_t OutfitPoolBytes("
+  "size_t PlayerCachePoolBytes(" "RwRaster *PlayerCacheCreateRaster("
   "bool PlayerCacheRestoreTextures(" "bool PlayerCacheReplaceTexels("
   "RpClump *PlayerCacheCreateClump(" "void PlayerCacheSave("
-  "RpClump *CClothesBuilder::CreateSkinnedClump(" "void CClothesBuilder::LoadWaitingTextures("
+  "RpClump *CClothesBuilder::CreateSkinnedClump(" "bool CClothesBuilder::LoadWaitingTextures("
   "RwTexture *CClothesBuilder::CopyTexture("
   "void CClothesBuilder::PlaceTextureOnTopOfTexture("
   "${BLEND_TEXTURES}, float r1" "${BLEND_THREE}int32 numColours)" "${BLEND_THREE}int32 numColours, RwTexture *pTattoos)")

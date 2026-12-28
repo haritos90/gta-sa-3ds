@@ -439,6 +439,7 @@ protected:
     uint32 m_nPortCachedColLighting;
     float m_fPortCachedColDnBalance;
     bool m_bPortColLightingValid;
+    char m_szPortPendingPlateText[9];
 #endif
 
 public:

@@ -1,0 +1,52 @@
+# Test input script: hold the texture pool full and watch outfit, plate, and road sign recover.
+# Use: emulator-run.py --until-control --hold 180 --hold-until 'clean exit'
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
+# Covers a cached outfit, a vehicle number plate, and a road sign:
+# - outfit.base: green outfit built and stored while the pool has room.
+# - outfit.held: cached green outfit put back while texpoolfill holds the pool full.
+# - outfit.after: same outfit once the hold releases and LoadWaitingTextures reloads it.
+# - plate.held: vehicle spawned while texpoolfill holds the pool full (blank plate).
+# - plate.after: same vehicle once the hold releases and RetryPlateText draws its text.
+# - sign.held: warp facing the lae2_roads03 road sign while texpoolfill holds the pool full.
+# - sign.after: same view once the hold releases and RetryRoadsignText draws the text.
+0      name texpool
+5      endmission
+10     time 12:00
+20     weather 1
+30     traffic 0
+40     top2d 0
+50     warp 2490 -1668 0 13
+2500   - 0 -156
+2900   -
+4500   clothes torso hoodyagreen hoodya
+4600   clothes legs denimsgang jeans
+4700   clothes feet sneakerbincgang sneaker
+4800   clothes hat bandgang bandana
+4900   rebuild
+7000   snap outfit.base
+7200   clothes torso tuxedo suit2
+7300   clothes legs suit1trblk2 suit1tr
+7400   clothes feet shoedressblk shoe
+7500   clothes hat - -
+7600   rebuild
+9000   texpoolfill 60
+9400   clothes torso hoodyagreen hoodya
+9500   clothes legs denimsgang jeans
+9600   clothes feet sneakerbincgang sneaker
+9700   clothes hat bandgang bandana
+9800   rebuild
+11000  snap outfit.held
+12500  texpoolfill 0
+26000  snap outfit.after
+26500  texpoolfill 60
+26700  vehicle stallion 2490,-1668 90
+28700  snap plate.held
+30200  texpoolfill 0
+34500  snap plate.after
+35000  foot
+35200  texpoolfill 60
+35400  warp 2255 -1736 90 13
+37600  snap sign.held
+39100  texpoolfill 0
+43500  snap sign.after
+45000  quit

@@ -1076,6 +1076,7 @@ void TestInputLoad()
     TestInputPostFxReset();
     PortRenderRefuseEtcForMs(0);
     PortRenderSetRefuseEtcAfterWarpMs(0);
+    PortMemoryTestPoolFillForMs(0);
     PortRenderSetStereoOverride(false, false, 0.0f);
     PortRenderSetVramTexEnabled(true);
     testTouchHeld = false;
@@ -6148,6 +6149,14 @@ void TestInputCommandUpdate()
             PortDiagEvent("test input", detail);
             break;
         }
+        case PORT3DS_SCRIPT_TEX_POOL_FILL: {
+            uint32_t durationMs = (uint32_t)step.args[0];
+            size_t held = PortMemoryTestPoolFillForMs(durationMs);
+            snprintf(detail, sizeof(detail), "duration=%ums held=%luKiB free=%luKiB", (unsigned int)durationMs,
+                     (unsigned long)(held / 1024), (unsigned long)(PortMemoryTexturePoolFree() / 1024));
+            PortDiagEvent("test input: texpoolfill", detail);
+            break;
+        }
         case PORT3DS_SCRIPT_STEREO: {
             bool enabled = step.args[0] != 0;
             float slider = (float)step.args[1] * 0.01f;
@@ -6883,6 +6892,11 @@ void PortTestHarnessTickPlaying()
     }
     if (testHeapKeepBytes >= 0)
         PortMemoryTestFill((size_t)testHeapKeepBytes);
+    if (PortMemoryTestPoolPollExpired()) {
+        char detail[96];
+        snprintf(detail, sizeof(detail), "expired free=%luKiB", (unsigned long)(PortMemoryTexturePoolFree() / 1024));
+        PortDiagEvent("test input: texpoolfill", detail);
+    }
     if (testSkip)
         TestSkipUpdate();
     TestInputSoundStart();

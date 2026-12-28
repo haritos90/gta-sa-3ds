@@ -857,6 +857,52 @@ size_t PortMemoryTestFree()
     testBlockBytes = 0;
     return freed;
 }
+
+namespace {
+
+uint64_t testPoolHoldUntilTick;
+uint32_t testPoolHoldExpiredPending;
+
+bool TestPoolHoldActive()
+{
+    uint64_t until = __atomic_load_n(&testPoolHoldUntilTick, __ATOMIC_ACQUIRE);
+    if (!until)
+        return false;
+    if (svcGetSystemTick() < until)
+        return true;
+    uint64_t expected = until;
+    if (__atomic_compare_exchange_n(&testPoolHoldUntilTick, &expected, 0, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        __atomic_store_n(&testPoolHoldExpiredPending, 1, __ATOMIC_RELEASE);
+    return false;
+}
+
+}  // namespace
+
+size_t PortMemoryTestPoolFillForMs(uint32_t durationMs)
+{
+    __atomic_store_n(&testPoolHoldExpiredPending, 0, __ATOMIC_RELEASE);
+    if (!durationMs) {
+        __atomic_store_n(&testPoolHoldUntilTick, 0, __ATOMIC_RELEASE);
+        return 0;
+    }
+    uint64_t until = svcGetSystemTick() + ((uint64_t)durationMs * SYSCLOCK_ARM11) / 1000ULL;
+    // Reserve zero as the inactive sentinel even if the tick sum wraps.
+    if (!until)
+        until = 1;
+    __atomic_store_n(&testPoolHoldUntilTick, until, __ATOMIC_RELEASE);
+    return textureBudget;
+}
+
+bool PortMemoryTestPoolHeld()
+{
+    return TestPoolHoldActive();
+}
+
+bool PortMemoryTestPoolPollExpired()
+{
+    TestPoolHoldActive();
+    return __atomic_exchange_n(&testPoolHoldExpiredPending, 0, __ATOMIC_ACQ_REL) != 0;
+}
 #endif
 
 #ifndef __3DS__
@@ -1075,7 +1121,13 @@ void PortMemoryGetUsage(PortMemoryUsage *usage)
     usage->streamingResident = streamingResidentCurrent;
     usage->streamingBuffers = streamingBufferCurrent;
     usage->streamingBudget = streamingBudget;
+#ifdef GTASA_3DS_TEST_HARNESS
+    usage->textureUsed = PortMemoryTestPoolHeld() && textureLinearCurrent < textureBudget
+                             ? textureBudget
+                             : textureLinearCurrent;
+#else
     usage->textureUsed = textureLinearCurrent;
+#endif
     usage->textureQueued = textureQueuedCurrent;
     usage->textureBudget = textureBudget;
     usage->failedAllocations = allocCounters.heapFailed;
@@ -1192,6 +1244,10 @@ void PortMemoryTextureDequeued(size_t bytes)
 
 size_t PortMemoryTexturePoolFree()
 {
+#ifdef GTASA_3DS_TEST_HARNESS
+    if (PortMemoryTestPoolHeld())
+        return 0;
+#endif
     // Queued storage is freed before reuse
     uint32_t used = textureLinearCurrent > textureQueuedCurrent ? textureLinearCurrent - textureQueuedCurrent : 0;
     size_t room = used < textureBudget ? textureBudget - used : 0;
