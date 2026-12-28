@@ -418,6 +418,120 @@ fail:
     return false;
 }
 
+struct ValidatedEntry {
+    GeoCache::EntryView view;
+    int vertexLayout;
+    uint64_t vertBytes;
+    RwUInt32 headerMeshFlags;
+    RwInt32 totalTriangles;
+};
+
+// Shared validation used before queuing a captured entry and before reconstructing an atomic.
+PortGeoCacheBuild ValidateCachedEntry(const uint8_t *buffer, uint32_t nativeBytes, ValidatedEntry *out,
+                                      GeoCache::Group *stackGroups, uint32_t stackCapacity,
+                                      GeoCache::Group **outGroups, GeoCache::Group **outHeapGroups)
+{
+    if (outGroups)
+        *outGroups = NULL;
+    if (outHeapGroups)
+        *outHeapGroups = NULL;
+    memset(out, 0, sizeof(*out));
+    if (GeoCache::ParseEntry(buffer, nativeBytes, &out->view) != GeoCache::REASON_OK)
+        return PORT_GEOCACHE_DAMAGED;
+    const GeoCache::EntryInfo &info = out->view.info;
+    if (info.vertexCount == 0 || info.vertexCount > GeoCache::MAX_VERTICES || info.indexCount == 0 ||
+        out->view.groupCount == 0 || out->view.groupCount > GeoCache::MAX_GROUPS)
+        return PORT_GEOCACHE_DAMAGED;
+
+    int vertexLayout = 0;
+    if (info.flags & GeoCache::ENTRY_PACKED) {
+        if (info.vertexStride == 24)
+            vertexLayout = PORT_WORLD_LAYOUT_PACKED_24;
+        else if (info.vertexStride == 20)
+            vertexLayout = PORT_WORLD_LAYOUT_PACKED_20;
+        else
+            return PORT_GEOCACHE_DAMAGED;
+    } else {
+        if (info.vertexStride == 32)
+            vertexLayout = PORT_WORLD_LAYOUT_FLOAT_5;
+        else
+            return PORT_GEOCACHE_DAMAGED;
+    }
+    uint32_t expectedStride = 0;
+    PortWorldLayoutBuffer(vertexLayout, NULL, NULL, &expectedStride, NULL);
+    if (expectedStride != info.vertexStride)
+        return PORT_GEOCACHE_DAMAGED;
+
+    uint64_t expectedVertBytes = (uint64_t)info.vertexCount * info.vertexStride;
+    uint64_t expectedBlockBytes = expectedVertBytes + (uint64_t)info.indexCount * sizeof(RwUInt16);
+    if (expectedBlockBytes != out->view.blockBytes)
+        return PORT_GEOCACHE_DAMAGED;
+
+    GeoCache::Group *heapGroups = NULL;
+    GeoCache::Group *groups = NULL;
+    if (outGroups) {
+        groups = stackGroups;
+        if (out->view.groupCount > stackCapacity) {
+            heapGroups = (GeoCache::Group *)PortMemoryMalloc((size_t)out->view.groupCount * sizeof(GeoCache::Group),
+                                                             PORT_MEMORY_RETRIED);
+            if (!heapGroups)
+                return PORT_GEOCACHE_NO_MEMORY;
+            groups = heapGroups;
+        }
+    }
+
+    RwInt32 totalTriangles = 0;
+    RwUInt32 headerMeshFlags = 0;
+    for (uint32_t g = 0; g < out->view.groupCount; g++) {
+        GeoCache::Group localGroup;
+        GeoCache::Group *grp = groups ? &groups[g] : &localGroup;
+        GeoCache::ReadGroup(out->view, g, grp);
+        if (grp->indexCount == 0 || (uint64_t)grp->firstIndex + grp->indexCount > info.indexCount ||
+            MissingAssetsIsStandIn(grp->texture)) {
+            free(heapGroups);
+            return PORT_GEOCACHE_DAMAGED;
+        }
+        GPU_Primitive_t gpuPrim = GPU_TRIANGLES;
+        RwUInt32 meshFlag = 0;
+        if (!MapCachedPrimitive(grp->primitive, &gpuPrim, &meshFlag)) {
+            free(heapGroups);
+            return PORT_GEOCACHE_DAMAGED;
+        }
+        if (g == 0)
+            headerMeshFlags = meshFlag;
+        else if (meshFlag != headerMeshFlags) {
+            free(heapGroups);
+            return PORT_GEOCACHE_DAMAGED;
+        }
+        if (gpuPrim == GPU_TRIANGLES)
+            totalTriangles += (RwInt32)(grp->indexCount / 3);
+        else if (grp->indexCount >= 3)
+            totalTriangles += (RwInt32)(grp->indexCount - 2);
+    }
+
+    if (out->view.effectCount > 0 && g2dEffectPluginOffset <= 0) {
+        free(heapGroups);
+        return PORT_GEOCACHE_DAMAGED;
+    }
+    for (uint32_t e = 0; e < out->view.effectCount; e++) {
+        GeoCache::EffectRecord rec;
+        if (GeoCache::ReadEffect(out->view, e, &rec) != GeoCache::REASON_OK || !ValidCachedEffectType(rec.type)) {
+            free(heapGroups);
+            return PORT_GEOCACHE_DAMAGED;
+        }
+    }
+
+    out->vertexLayout = vertexLayout;
+    out->vertBytes = expectedVertBytes;
+    out->headerMeshFlags = headerMeshFlags;
+    out->totalTriangles = totalTriangles;
+    if (outGroups)
+        *outGroups = groups;
+    if (outHeapGroups)
+        *outHeapGroups = heapGroups;
+    return PORT_GEOCACHE_BUILT;
+}
+
 }  // namespace
 
 namespace PortPipeInternal {
@@ -470,7 +584,7 @@ void CaptureAtomicGeoCache(const RxPipelineNode *self, RpAtomic *atomic, RpGeome
     for (RwUInt16 g = 0; g < instance->numMeshes; g++) {
         RpMaterial *mat = meshes[g].material;
         uint8_t encodedPrim = 0;
-        if (!mat || RpMatFXMaterialGetEffects(mat) != rpMATFXEFFECTNULL ||
+        if (!mat || meshes[g].numIndices == 0 || RpMatFXMaterialGetEffects(mat) != rpMATFXEFFECTNULL ||
             (CBMATFX_GET_PASS_CFG(mat) & CBMATFX_PASS_BITS) != 0 || RpMaterialUVAnimExists(mat) ||
             !EncodeCachedPrimitive(meshes[g].primitive, &encodedPrim)) {
             PortGeoCacheExcludeModel(modelIndex);
@@ -480,6 +594,10 @@ void CaptureAtomicGeoCache(const RxPipelineNode *self, RpAtomic *atomic, RpGeome
         if (mat->texture && MissingAssetsIsStandIn(mat->texture->name))
             return;
         totalIndices += meshes[g].numIndices;
+    }
+    if (totalIndices == 0) {
+        PortGeoCacheExcludeModel(modelIndex);
+        return;
     }
     uint32_t effectCount = RpGeometryGetNum2dEffects(geometry);
     if (effectCount > (1u << 16)) {
@@ -621,8 +739,15 @@ void CaptureAtomicGeoCache(const RxPipelineNode *self, RpAtomic *atomic, RpGeome
     TexCache::Buffer *buf = PortGeoCacheAllocBuffer();
     if (buf && GeoCache::BuildEntry(info, groups, groupCount, effectData, effectBytes, effectCount, instance->vertices,
                                     instance->indices, buf) == GeoCache::REASON_OK) {
-        PortGeoCacheEnqueue(modelIndex, buf);
-        buf = NULL;
+        ValidatedEntry validated;
+        PortGeoCacheBuild check =
+            ValidateCachedEntry(buf->Data(), (uint32_t)buf->Size(), &validated, NULL, 0u, NULL, NULL);
+        if (check == PORT_GEOCACHE_BUILT) {
+            PortGeoCacheEnqueue(modelIndex, buf);
+            buf = NULL;
+        } else if (check == PORT_GEOCACHE_DAMAGED) {
+            PortGeoCacheExcludeModel(modelIndex);
+        }
     }
     PortGeoCacheFreeBuffer(buf);
     free(heapEffects);
@@ -655,88 +780,20 @@ PortGeoCacheBuild PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer,
         return PORT_GEOCACHE_DAMAGED;
 
     // Validate header, magic, counts, and bounds on stream-in without per-load CRC32 hashing.
-    GeoCache::EntryView view;
-    if (GeoCache::ParseEntry(buffer, nativeBytes, &view) != GeoCache::REASON_OK)
-        return PORT_GEOCACHE_DAMAGED;
-    const GeoCache::EntryInfo &info = view.info;
-    if (info.vertexCount == 0 || info.vertexCount > GeoCache::MAX_VERTICES || info.indexCount == 0 ||
-        view.groupCount == 0 || view.groupCount > GeoCache::MAX_GROUPS)
-        return PORT_GEOCACHE_DAMAGED;
-
-    int vertexLayout = 0;
-    if (info.flags & GeoCache::ENTRY_PACKED) {
-        if (info.vertexStride == 24)
-            vertexLayout = PORT_WORLD_LAYOUT_PACKED_24;
-        else if (info.vertexStride == 20)
-            vertexLayout = PORT_WORLD_LAYOUT_PACKED_20;
-        else
-            return PORT_GEOCACHE_DAMAGED;
-    } else {
-        if (info.vertexStride == 32)
-            vertexLayout = PORT_WORLD_LAYOUT_FLOAT_5;
-        else
-            return PORT_GEOCACHE_DAMAGED;
-    }
-    uint32_t expectedStride = 0;
-    PortWorldLayoutBuffer(vertexLayout, NULL, NULL, &expectedStride, NULL);
-    if (expectedStride != info.vertexStride)
-        return PORT_GEOCACHE_DAMAGED;
-
-    uint64_t expectedVertBytes = (uint64_t)info.vertexCount * info.vertexStride;
-    uint64_t expectedBlockBytes = expectedVertBytes + (uint64_t)info.indexCount * sizeof(RwUInt16);
-    if (expectedBlockBytes != view.blockBytes)
-        return PORT_GEOCACHE_DAMAGED;
-
     GeoCache::Group stackGroups[32];
     GeoCache::Group *heapGroups = NULL;
-    GeoCache::Group *groups = stackGroups;
-    if (view.groupCount > 32) {
-        heapGroups = (GeoCache::Group *)PortMemoryMalloc((size_t)view.groupCount * sizeof(GeoCache::Group),
-                                                         PORT_MEMORY_RETRIED);
-        if (!heapGroups)
-            return PORT_GEOCACHE_NO_MEMORY;
-        groups = heapGroups;
-    }
-
-    RwInt32 totalTriangles = 0;
-    RwUInt32 headerMeshFlags = 0;
-    for (uint32_t g = 0; g < view.groupCount; g++) {
-        GeoCache::ReadGroup(view, g, &groups[g]);
-        const GeoCache::Group &grp = groups[g];
-        if (grp.indexCount == 0 || (uint64_t)grp.firstIndex + grp.indexCount > info.indexCount ||
-            MissingAssetsIsStandIn(grp.texture)) {
-            free(heapGroups);
-            return PORT_GEOCACHE_DAMAGED;
-        }
-        GPU_Primitive_t gpuPrim = GPU_TRIANGLES;
-        RwUInt32 meshFlag = 0;
-        if (!MapCachedPrimitive(grp.primitive, &gpuPrim, &meshFlag)) {
-            free(heapGroups);
-            return PORT_GEOCACHE_DAMAGED;
-        }
-        if (g == 0)
-            headerMeshFlags = meshFlag;
-        else if (meshFlag != headerMeshFlags) {
-            free(heapGroups);
-            return PORT_GEOCACHE_DAMAGED;
-        }
-        if (gpuPrim == GPU_TRIANGLES)
-            totalTriangles += (RwInt32)(grp.indexCount / 3);
-        else if (grp.indexCount >= 3)
-            totalTriangles += (RwInt32)(grp.indexCount - 2);
-    }
-
-    if (view.effectCount > 0 && g2dEffectPluginOffset <= 0) {
-        free(heapGroups);
-        return PORT_GEOCACHE_DAMAGED;
-    }
-    for (uint32_t e = 0; e < view.effectCount; e++) {
-        GeoCache::EffectRecord rec;
-        if (GeoCache::ReadEffect(view, e, &rec) != GeoCache::REASON_OK || !ValidCachedEffectType(rec.type)) {
-            free(heapGroups);
-            return PORT_GEOCACHE_DAMAGED;
-        }
-    }
+    GeoCache::Group *groups = NULL;
+    ValidatedEntry validated;
+    PortGeoCacheBuild validStatus =
+        ValidateCachedEntry(buffer, nativeBytes, &validated, stackGroups, 32u, &groups, &heapGroups);
+    if (validStatus != PORT_GEOCACHE_BUILT)
+        return validStatus;
+    const GeoCache::EntryView &view = validated.view;
+    const GeoCache::EntryInfo &info = view.info;
+    int vertexLayout = validated.vertexLayout;
+    uint64_t expectedVertBytes = validated.vertBytes;
+    RwUInt32 headerMeshFlags = validated.headerMeshFlags;
+    RwInt32 totalTriangles = validated.totalTriangles;
 
     // The entry is checked by now, so only a lack of memory can stop the build.
     RwUInt8 *storage = (RwUInt8 *)linearAlloc(view.blockBytes);

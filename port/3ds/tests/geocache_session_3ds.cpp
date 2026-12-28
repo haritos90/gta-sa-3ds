@@ -4,6 +4,7 @@
 #include "geocache.h"
 #include "geocache_3ds.h"
 #include "texcache.h"
+#include "texcache_faults.h"
 
 #include <signal.h>
 #include <stdint.h>
@@ -126,6 +127,7 @@ Source Load(int m)
         }
         // A sound entry stays as it is, also when memory for the model is short.
         CHECK(!PortGeoCacheShouldCapture(model));
+        PortGeoCacheRecordCachedAtomicLoad(model, 1u, 1u, 1u);
         return FROM_CACHE;
     }
     int image = -1;
@@ -301,6 +303,7 @@ void DamagedEntry()
     Quit();
     CHECK(SlotOf(2).status == 1);
     CheckAllCached();
+    CHECK(SlotOf(2).status == 0);
 }
 
 void EntryThatNeverHolds()
@@ -308,22 +311,155 @@ void EntryThatNeverHolds()
     Fresh();
     int captured = 0;
     size_t size = 0;
-    for (int session = 0; session < 8; session++) {
+    for (int session = 0; session < 4; session++) {
         DamageEntry(1);
         Start();
         CHECK(Load(1) == AFTER_DAMAGE);
-        if (Capture(1))
+        if (Capture(1)) {
             captured++;
-        else if (!size)
+        } else {
             size = ReadAll().size();
+        }
         Quit();
     }
     CHECK(captured == 3);
     CHECK(size && ReadAll().size() == size);
+    TexCache::PackSlot givenUp = SlotOf(1);
+    CHECK(givenUp.state == TexCache::SLOT_EMPTY && givenUp.status > 3);
+    Bytes settled = ReadAll();
+
+    // Fifth, sixth, and later sessions remember the give-up persistently and load straight from the archive.
+    for (int session = 4; session < 8; session++) {
+        Start();
+        CHECK(Load(1) == FROM_ARCHIVE);
+        CHECK(!Capture(1));
+        for (int m = 0; m < MODELS; m++)
+            CHECK(m == 1 || Load(m) == FROM_CACHE);
+        Quit();
+        CHECK(ReadAll() == settled);
+    }
+}
+
+void RewriteCountResetsAfterGoodLoad()
+{
+    Fresh();
+    // Passing errors separated by healthy sessions reset the rewrite count and never trigger give-up.
+    for (int round = 0; round < 5; round++) {
+        DamageEntry(2);
+        Start();
+        CHECK(Load(2) == AFTER_DAMAGE);
+        CHECK(Capture(2));
+        Quit();
+        CHECK(SlotOf(2).status == 1);
+
+        Start();
+        CHECK(Load(2) == FROM_CACHE);
+        Quit();
+        CHECK(SlotOf(2).status == 0);
+    }
+    CheckAllCached();
+}
+
+unsigned sessionFaultCountdown;
+bool sessionFaultAlways;
+unsigned sessionFaultStartAfter;
+unsigned sessionFaultSeen;
+
+bool SessionFaultHook(size_t)
+{
+    sessionFaultSeen++;
+    if (sessionFaultAlways)
+        return true;
+    if (sessionFaultStartAfter && sessionFaultSeen >= sessionFaultStartAfter)
+        return true;
+    return sessionFaultCountdown && --sessionFaultCountdown == 0;
+}
+
+void ClearSessionFaults()
+{
+    texCacheReadFault = NULL;
+    texCacheMemoryFault = NULL;
+    sessionFaultCountdown = 0;
+    sessionFaultAlways = false;
+    sessionFaultStartAfter = 0;
+    sessionFaultSeen = 0;
+}
+
+void StartReadAndAllocFaultsPreserveCache()
+{
+    Fresh();
+    Bytes original = ReadAll();
+
+    // Persistent read error at open disables the cache for the session without altering the file on disk.
+    ClearSessionFaults();
+    sessionFaultAlways = true;
+    texCacheReadFault = SessionFaultHook;
     Start();
-    for (int m = 0; m < MODELS; m++)
-        CHECK(m == 1 || Load(m) == FROM_CACHE);
+    ClearSessionFaults();
+    CHECK(PortGeoCacheCachedCount() == 0);
+    for (int m = 0; m < MODELS; m++) {
+        CHECK(Load(m) == FROM_ARCHIVE);
+        CHECK(!Capture(m));
+    }
     Quit();
+    CHECK(ReadAll() == original);
+    CheckAllCached();
+
+    // Single transient read fault during ScanCachedSlots retries once and recovers every cached slot.
+    ClearSessionFaults();
+    sessionFaultCountdown = 3;  // header (1), section (2), first slot chunk read (3)
+    texCacheReadFault = SessionFaultHook;
+    Start();
+    ClearSessionFaults();
+    CHECK(PortGeoCacheCachedCount() == (uint32_t)MODELS);
+    for (int m = 0; m < MODELS; m++)
+        CHECK(Load(m) == FROM_CACHE);
+    Quit();
+    CHECK(ReadAll() == original);
+
+    // Persistent read fault during ScanCachedSlots excludes unread models so they are never duplicated.
+    ClearSessionFaults();
+    sessionFaultStartAfter = 3;
+    texCacheReadFault = SessionFaultHook;
+    Start();
+    ClearSessionFaults();
+    CHECK(PortGeoCacheCachedCount() == 0);
+    for (int m = 0; m < MODELS; m++) {
+        CHECK(Load(m) == FROM_ARCHIVE);
+        CHECK(!Capture(m));
+    }
+    Quit();
+    CHECK(ReadAll() == original);
+    CheckAllCached();
+
+    // Archive registration OOM must skip opening the cache so the file is not rebuilt as mismatched.
+    ClearSessionFaults();
+    sessionFaultCountdown = 1;
+    texCacheMemoryFault = SessionFaultHook;
+    Start();
+    ClearSessionFaults();
+    CHECK(PortGeoCacheCachedCount() == 0);
+    for (int m = 0; m < MODELS; m++) {
+        CHECK(Load(m) == FROM_ARCHIVE);
+        CHECK(!Capture(m));
+    }
+    Quit();
+    CHECK(ReadAll() == original);
+    CheckAllCached();
+}
+
+void BatchedSlotClearingAtStart()
+{
+    Fresh();
+    Flip(SlotAt(0) + 5);
+    Flip(SlotAt(1) + 5);
+    Flip(SlotAt(2) + 5);
+    Start();
+    CHECK(Load(0) == FROM_ARCHIVE && Load(1) == FROM_ARCHIVE && Load(2) == FROM_ARCHIVE);
+    CHECK(Load(3) == FROM_CACHE);
+    CHECK(Capture(0) && Capture(1) && Capture(2));
+    Quit();
+    CheckAllCached();
 }
 
 // The file ends inside the last entry, in the middle of a sector.
@@ -515,6 +651,9 @@ int main(int argc, char **argv)
     DamagedSlot();
     DamagedEntry();
     EntryThatNeverHolds();
+    RewriteCountResetsAfterGoodLoad();
+    StartReadAndAllocFaultsPreserveCache();
+    BatchedSlotClearingAtStart();
     FileCutShort();
     PowerCutInRewrite();
     FullCardInRewrite();

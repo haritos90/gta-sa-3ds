@@ -95,6 +95,24 @@ const int MODEL_REWRITES_SHIFT = 3;
 const uint8_t MODEL_FLAG_REMAPPED = 0x80u;
 // An entry still damaged after so many rewrites is given up, and its model loads from the archive.
 const uint8_t MAX_REWRITES = 3;
+const uint8_t GIVEN_UP_STATUS = MAX_REWRITES + 1u;
+const uint32_t SLOT_UPDATE_CAPACITY = 64u;
+const int MAX_SCAN_READ_FAILURES = 4;
+
+enum SlotUpdateOp {
+    SLOT_UPDATE_GIVE_UP = 1,
+    SLOT_UPDATE_RESET_REWRITES = 2,
+};
+
+struct SlotUpdateItem {
+    uint8_t op;
+    int section;
+    uint32_t dirEntryIndex;
+    uint32_t origSector;
+    uint32_t origSectors;
+    uint32_t nativeSector;
+    uint32_t nativeCrc;
+};
 
 uint8_t ModelStateOf(const ModelEntry &entry)
 {
@@ -171,6 +189,17 @@ bool workerBusy;
 bool suspendRequested;
 volatile bool stopRequested;
 volatile bool writeFailed;
+volatile bool spaceLow;
+bool spaceChecked;
+bool spaceLowLogged;
+uint64_t lastFreeBytes;
+uint64_t writtenSinceSpaceCheck;
+bool archiveRegisterFailed;
+
+SlotUpdateItem slotUpdates[SLOT_UPDATE_CAPACITY];
+uint32_t slotUpdateHead;
+uint32_t slotUpdateTail;
+uint32_t slotUpdateCount;
 
 uint32_t writtenCount;
 uint32_t alreadyCachedCount;
@@ -201,8 +230,68 @@ uint32_t activeFrameSerial;
 uint32_t activeFrameUs;
 uint64_t lastProgressMs;
 
+uint64_t AlignedEntryBytes(uint32_t length)
+{
+    return ((uint64_t)length + TexCache::SECTOR_BYTES - 1u) / TexCache::SECTOR_BYTES * TexCache::SECTOR_BYTES;
+}
+
+bool QuerySdFreeBytes(uint64_t *outBytes)
+{
+#ifdef __3DS__
+    FS_ArchiveResource resource;
+    if (R_FAILED(FSUSER_GetSdmcArchiveResource(&resource)))
+        return false;
+    *outBytes = (uint64_t)resource.freeClusters * (uint64_t)resource.clusterSize;
+    return true;
+#else
+    (void)outBytes;
+    return false;
+#endif
+}
+
+void StopForLowSpace(uint64_t freeBytes)
+{
+    __atomic_store_n(&spaceLow, true, __ATOMIC_RELEASE);
+    if (!spaceLowLogged) {
+        spaceLowLogged = true;
+#ifdef __3DS__
+        char detail[96];
+        snprintf(detail, sizeof(detail), "writes stopped freeMiB=%u reserveMiB=%u", (unsigned)(freeBytes >> 20),
+                 (unsigned)(PORT_GEOCACHE_FREE_SPACE_RESERVE >> 20));
+        PortDiagEvent("geometry cache", detail);
+#else
+        (void)freeBytes;
+#endif
+    }
+}
+
+// Check SD free space at writer start, periodically after several MiB, and near the reserve.
+bool HasSpaceForAppend(uint64_t alignedBytes)
+{
+    if (__atomic_load_n(&spaceLow, __ATOMIC_ACQUIRE))
+        return false;
+    bool needQuery = !spaceChecked || writtenSinceSpaceCheck >= PORT_GEOCACHE_SPACE_CHECK_INTERVAL ||
+                     lastFreeBytes < PORT_GEOCACHE_FREE_SPACE_RESERVE + alignedBytes;
+    if (needQuery) {
+        uint64_t freeBytes = 0;
+        spaceChecked = true;
+        writtenSinceSpaceCheck = 0;
+        if (QuerySdFreeBytes(&freeBytes)) {
+            lastFreeBytes = freeBytes;
+        } else {
+            lastFreeBytes = ~0ull;
+            return true;
+        }
+    }
+    if (lastFreeBytes < PORT_GEOCACHE_FREE_SPACE_RESERVE + alignedBytes) {
+        StopForLowSpace(lastFreeBytes);
+        return false;
+    }
+    return true;
+}
+
 // Writes one captured entry; its slot already holds the archive entry's name.
-int StoreEntry(const PortGeoCacheWriteEntry &item, const uint8_t *payload)
+int StoreEntry(const PortGeoCacheWriteEntry &item, const uint8_t *payload, uint64_t alignedBytes)
 {
     TexCache::PackSlot slot;
     int status = GeoCache::ReadSlot(cacheFile, geoCache, item.section, item.dirEntryIndex, &slot);
@@ -213,9 +302,40 @@ int StoreEntry(const PortGeoCacheWriteEntry &item, const uint8_t *payload)
     name[sizeof(name) - 1] = '\0';
     status = GeoCache::AppendEntry(cacheFile, &geoCache, item.section, item.dirEntryIndex, name, item.sector,
                                    item.sectors, payload, item.length, item.rewrites);
-    if (status == GeoCache::REASON_OK)
+    if (status == GeoCache::REASON_OK) {
         __atomic_store_n(&publishedSector, (uint32_t)geoCache.appendSector, __ATOMIC_RELEASE);
+        writtenSinceSpaceCheck += alignedBytes;
+        if (lastFreeBytes != ~0ull)
+            lastFreeBytes = lastFreeBytes > alignedBytes ? lastFreeBytes - alignedBytes : 0ull;
+    }
     return status;
+}
+
+// Applies an in-place slot update without growing the cache file on disk.
+int ApplySlotUpdate(const SlotUpdateItem &upd)
+{
+    if (!cacheFile)
+        return GeoCache::REASON_IO;
+    TexCache::PackSlot slot;
+    int status = GeoCache::ReadSlot(cacheFile, geoCache, upd.section, upd.dirEntryIndex, &slot);
+    if (status != GeoCache::REASON_OK)
+        return status;
+    char name[sizeof(slot.name)];
+    memcpy(name, slot.name, sizeof(name));
+    name[sizeof(name) - 1] = '\0';
+    if (upd.op == SLOT_UPDATE_GIVE_UP) {
+        return GeoCache::ClearSlot(cacheFile, geoCache, upd.section, upd.dirEntryIndex, name, upd.origSector,
+                                   upd.origSectors, GIVEN_UP_STATUS);
+    }
+    if (upd.op == SLOT_UPDATE_RESET_REWRITES) {
+        if (slot.state != TexCache::SLOT_CONVERTED || slot.sourceSector != upd.origSector ||
+            slot.sourceSectors != upd.origSectors || slot.nativeSector != upd.nativeSector ||
+            slot.nativeCrc != upd.nativeCrc || slot.status == 0u)
+            return GeoCache::REASON_OK;
+        slot.status = 0u;
+        return GeoCache::WriteSlotRecords(cacheFile, geoCache, upd.section, upd.dirEntryIndex, 1u, &slot, true);
+    }
+    return GeoCache::REASON_OK;
 }
 
 // Counts the result of a store; only a full or failing card ends the writing.
@@ -229,6 +349,14 @@ void NoteStored(int status, uint32_t bytes)
     failedCount++;
     if (status == GeoCache::REASON_IO || status == GeoCache::REASON_TRUNCATED || status == GeoCache::REASON_RANGE)
         __atomic_store_n(&writeFailed, true, __ATOMIC_RELEASE);
+}
+
+void NoteSlotUpdateStatus(int status)
+{
+    if (status == GeoCache::REASON_IO || status == GeoCache::REASON_TRUNCATED || status == GeoCache::REASON_RANGE) {
+        failedCount++;
+        __atomic_store_n(&writeFailed, true, __ATOMIC_RELEASE);
+    }
 }
 
 #ifdef __3DS__
@@ -262,27 +390,56 @@ void WorkerMain(void *)
     // Wait until the creator stores workerHandle before this thread can exit.
     LightLock_Lock(&workerGate);
     LightLock_Unlock(&workerGate);
+    if (!__atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE))
+        HasSpaceForAppend(0u);
     LightLock_Lock(&queueLock);
     for (;;) {
-        while (writeRing.Count() == 0 && !__atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE))
+        while (writeRing.Count() == 0 && slotUpdateCount == 0 && !__atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE))
             CondVar_Wait(&queueSignal, &queueLock);
         bool stopping = __atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE);
         bool failed = __atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE);
-        if (stopping && (writeRing.Count() == 0 || suspendRequested || failed))
+        if (stopping && ((writeRing.Count() == 0 && slotUpdateCount == 0) || suspendRequested || failed))
             break;
         while (suspendRequested && !__atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE))
             CondVar_Wait(&queueSignal, &queueLock);
         stopping = __atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE);
         failed = __atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE);
-        if (stopping && (writeRing.Count() == 0 || suspendRequested || failed))
+        if (stopping && ((writeRing.Count() == 0 && slotUpdateCount == 0) || suspendRequested || failed))
             break;
+        if (slotUpdateCount > 0) {
+            SlotUpdateItem upd = slotUpdates[slotUpdateHead];
+            slotUpdateHead = (slotUpdateHead + 1u) % SLOT_UPDATE_CAPACITY;
+            slotUpdateCount--;
+            if (__atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE))
+                continue;
+            workerBusy = true;
+            LightLock_Unlock(&queueLock);
+
+            for (int waits = 0; waits < AUDIO_WRITE_YIELD_MAX_WAITS && PortAudioStreamReading() &&
+                                !__atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE) && !PortSuspendActive() &&
+                                !PortSuspendExiting();
+                 waits++)
+                svcSleepThread(AUDIO_WRITE_YIELD_STEP_NS);
+
+            if (sharedFileHandle)
+                LightLock_Lock(&cacheFileLock);
+            int status = ApplySlotUpdate(upd);
+            if (sharedFileHandle)
+                LightLock_Unlock(&cacheFileLock);
+
+            LightLock_Lock(&queueLock);
+            workerBusy = false;
+            NoteSlotUpdateStatus(status);
+            CondVar_Broadcast(&idleSignal);
+            continue;
+        }
         if (writeRing.Count() == 0)
             continue;
         PortGeoCacheWriteEntry item;
         const uint8_t *payload = NULL;
         if (!writeRing.BeginConsume(&item, &payload))
             continue;
-        if (__atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE)) {
+        if (__atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE) || __atomic_load_n(&spaceLow, __ATOMIC_ACQUIRE)) {
             writeRing.FinishConsume();
             continue;
         }
@@ -296,23 +453,53 @@ void WorkerMain(void *)
              waits++)
             svcSleepThread(AUDIO_WRITE_YIELD_STEP_NS);
 
-        // Writer owns cacheFile exclusively unless read handle open fell back to sharing.
-        if (sharedFileHandle)
-            LightLock_Lock(&cacheFileLock);
-        int status = StoreEntry(item, payload);
-        if (sharedFileHandle)
-            LightLock_Unlock(&cacheFileLock);
+        uint64_t alignedBytes = AlignedEntryBytes(item.length);
+        bool allowWrite = HasSpaceForAppend(alignedBytes);
+        int status = GeoCache::REASON_OK;
+        if (allowWrite) {
+            // Writer owns cacheFile exclusively unless read handle open fell back to sharing.
+            if (sharedFileHandle)
+                LightLock_Lock(&cacheFileLock);
+            status = StoreEntry(item, payload, alignedBytes);
+            if (sharedFileHandle)
+                LightLock_Unlock(&cacheFileLock);
+        }
 
         LightLock_Lock(&queueLock);
         writeRing.FinishConsume();
         workerBusy = false;
-        NoteStored(status, item.length);
+        if (allowWrite)
+            NoteStored(status, item.length);
+        else
+            droppedCount++;
         CondVar_Broadcast(&idleSignal);
     }
     LightLock_Unlock(&queueLock);
     PortMemoryWorkerStackLeave(&workerWatermark);
 }
 #endif
+
+void QueueSlotUpdate(const SlotUpdateItem &upd)
+{
+    if (!__atomic_load_n(&cacheReady, __ATOMIC_ACQUIRE) || __atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE))
+        return;
+    if (upd.section < 0 || (uint32_t)upd.section >= geoCache.sectionCount)
+        return;
+#ifdef __3DS__
+    LightLock_Lock(&queueLock);
+    if (!__atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE) && !__atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE) &&
+        !suspendRequested && slotUpdateCount < SLOT_UPDATE_CAPACITY) {
+        slotUpdates[slotUpdateTail] = upd;
+        slotUpdateTail = (slotUpdateTail + 1u) % SLOT_UPDATE_CAPACITY;
+        slotUpdateCount++;
+        CondVar_Signal(&queueSignal);
+    }
+    LightLock_Unlock(&queueLock);
+#else
+    int status = ApplySlotUpdate(upd);
+    NoteSlotUpdateStatus(status);
+#endif
+}
 
 bool EnsureDirectory(const char *path)
 {
@@ -358,10 +545,18 @@ bool AllocateBuffers()
 void ResetQueueAndStats()
 {
     writeRing.Reset();
+    slotUpdateHead = 0u;
+    slotUpdateTail = 0u;
+    slotUpdateCount = 0u;
     workerBusy = false;
     suspendRequested = false;
     __atomic_store_n(&stopRequested, false, __ATOMIC_RELEASE);
     __atomic_store_n(&writeFailed, false, __ATOMIC_RELEASE);
+    __atomic_store_n(&spaceLow, false, __ATOMIC_RELEASE);
+    spaceChecked = false;
+    spaceLowLogged = false;
+    lastFreeBytes = 0u;
+    writtenSinceSpaceCheck = 0u;
     startupSectors = 0;
     __atomic_store_n(&publishedSector, 0u, __ATOMIC_RELEASE);
     geoCacheImageIndex = -1;
@@ -408,7 +603,7 @@ bool SlotRemappable(const TexCache::PackSlot &slot)
 void RecordScannedSlot(int m, const TexCache::PackSlot &slot)
 {
     SetModelRewrites(models[m], slot.status);
-    if (!SlotRemappable(slot)) {
+    if (slot.status > MAX_REWRITES || !SlotRemappable(slot)) {
         SetModelState(models[m], MODEL_EXCLUDED);
         excludedCount++;
         return;
@@ -420,26 +615,47 @@ void RecordScannedSlot(int m, const TexCache::PackSlot &slot)
     alreadyCachedCount++;
 }
 
-// Takes over the slot of one model, or empties a slot that a power cut left without use:
-// - a damaged record would stop its model from being stored again
-// - a record of a lost entry would point into the entries stored after it
-void ScanSlot(int m, const TexCache::PackSlot &slot, int status)
+void BuildEmptySlotRecord(const char *name, uint32_t sector, uint32_t sectors, TexCache::PackSlot *outSlot)
+{
+    memset(outSlot, 0, sizeof(*outSlot));
+    for (size_t i = 0; i + 1 < sizeof(outSlot->name) && name[i]; i++)
+        outSlot->name[i] = name[i];
+    outSlot->sourceSector = sector;
+    outSlot->sourceSectors = sectors;
+    outSlot->state = TexCache::SLOT_EMPTY;
+    outSlot->status = 0u;
+}
+
+// Takes over one model's slot, excludes given-up entries, or prepares an empty slot to clear.
+bool ScanSlot(int m, const TexCache::PackSlot &slot, int status, TexCache::PackSlot *outClearSlot)
 {
     const ModelEntry &entry = models[m];
     char name[24];
     if (!DirectoryEntryName(entry.imgIndex, entry.dirEntryIndex, name))
-        return;
+        return false;
     if (status == GeoCache::REASON_OK) {
         status = GeoCache::CheckSlot(slot, name, entry.origSector, entry.origSectors);
         if (status == GeoCache::REASON_OK && SlotRangeValid(slot)) {
             RecordScannedSlot(m, slot);
-            return;
+            return false;
+        }
+        if (status == GeoCache::REASON_EMPTY && slot.state == TexCache::SLOT_EMPTY && slot.status > MAX_REWRITES) {
+            SetModelRewrites(models[m], MAX_REWRITES);
+            SetModelState(models[m], MODEL_EXCLUDED);
+            excludedCount++;
+            return false;
         }
     }
-    if ((status == GeoCache::REASON_OK || status == GeoCache::REASON_SLOT_CHECKSUM) &&
-        GeoCache::ClearSlot(cacheFile, geoCache, archives[entry.imgIndex].section, entry.dirEntryIndex, name,
-                            entry.origSector, entry.origSectors) == GeoCache::REASON_OK)
-        clearedSlotCount++;
+    if (status == GeoCache::REASON_IO || status == GeoCache::REASON_TRUNCATED) {
+        SetModelState(models[m], MODEL_EXCLUDED);
+        excludedCount++;
+        return false;
+    }
+    if (status == GeoCache::REASON_OK || status == GeoCache::REASON_SLOT_CHECKSUM) {
+        BuildEmptySlotRecord(name, entry.origSector, entry.origSectors, outClearSlot);
+        return true;
+    }
+    return false;
 }
 
 void ScanCachedSlots()
@@ -487,21 +703,66 @@ void ScanCachedSlots()
         TexCache::PackSlot *packSlots = heapSlots ? heapSlots : fallbackSlots;
         int *statuses = heapStatuses ? heapStatuses : fallbackStatuses;
         uint32_t chunkSize = heapSlots ? wantChunk : SCAN_FALLBACK_CHUNK;
+        TexCache::PackSlot clearBatch[SCAN_FALLBACK_CHUNK];
+        int readFailures = 0;
         for (uint32_t s = 0; s < geoCache.sectionCount; s++) {
             const TexCache::PackSection &section = geoCache.sections[s];
             for (uint32_t first = 0; first < section.slotCount; first += chunkSize) {
                 uint32_t n = section.slotCount - first < chunkSize ? section.slotCount - first : chunkSize;
-                if (GeoCache::ReadSlots(cacheFile, geoCache, (int)s, first, n, packSlots, statuses) !=
-                    GeoCache::REASON_OK)
-                    break;
+                int readStatus = GeoCache::REASON_IO;
+                if (readFailures < MAX_SCAN_READ_FAILURES) {
+                    readStatus = GeoCache::ReadSlots(cacheFile, geoCache, (int)s, first, n, packSlots, statuses);
+                    if (readStatus != GeoCache::REASON_OK)
+                        readStatus = GeoCache::ReadSlots(cacheFile, geoCache, (int)s, first, n, packSlots, statuses);
+                }
+                if (readStatus != GeoCache::REASON_OK) {
+                    readFailures++;
+                    // Exclude unread models so later archive loads do not append duplicate entries.
+                    for (uint32_t k = 0; k < n; k++) {
+                        uint32_t globalSlot = section.firstSlot + first + k;
+                        if (globalSlot >= totalSlots)
+                            continue;
+                        int m = slotToModel[globalSlot];
+                        if (m >= 0 && ModelStateOf(models[m]) == MODEL_ELIGIBLE) {
+                            SetModelState(models[m], MODEL_EXCLUDED);
+                            excludedCount++;
+                        }
+                    }
+                    continue;
+                }
+                uint32_t runStart = 0;
+                uint32_t runCount = 0;
+                bool chunkCleared = false;
                 for (uint32_t k = 0; k < n; k++) {
                     uint32_t globalSlot = section.firstSlot + first + k;
                     if (globalSlot >= totalSlots)
                         continue;
                     int m = slotToModel[globalSlot];
-                    if (m >= 0)
-                        ScanSlot(m, packSlots[k], statuses[k]);
+                    if (m < 0)
+                        continue;
+                    TexCache::PackSlot cleared;
+                    if (ScanSlot(m, packSlots[k], statuses[k], &cleared)) {
+                        if (runCount > 0 && (k != runStart + runCount || runCount == SCAN_FALLBACK_CHUNK)) {
+                            if (GeoCache::WriteSlotRecords(cacheFile, geoCache, (int)s, first + runStart, runCount,
+                                                           clearBatch, false) == GeoCache::REASON_OK) {
+                                clearedSlotCount += runCount;
+                                chunkCleared = true;
+                            }
+                            runCount = 0;
+                        }
+                        if (runCount == 0)
+                            runStart = k;
+                        clearBatch[runCount++] = cleared;
+                    }
                 }
+                if (runCount > 0 &&
+                    GeoCache::WriteSlotRecords(cacheFile, geoCache, (int)s, first + runStart, runCount, clearBatch,
+                                               false) == GeoCache::REASON_OK) {
+                    clearedSlotCount += runCount;
+                    chunkCleared = true;
+                }
+                if (chunkCleared)
+                    fflush(cacheFile);
             }
         }
         free(heapSlots);
@@ -510,6 +771,7 @@ void ScanCachedSlots()
         return;
     }
 
+    int readFailures = 0;
     for (int m = 0; m < MAX_MODELS; m++) {
         if (ModelStateOf(models[m]) != MODEL_ELIGIBLE)
             continue;
@@ -517,8 +779,23 @@ void ScanCachedSlots()
         if (sec < 0)
             continue;
         TexCache::PackSlot slot;
-        int status = GeoCache::ReadSlot(cacheFile, geoCache, sec, models[m].dirEntryIndex, &slot);
-        ScanSlot(m, slot, status);
+        int status = GeoCache::REASON_IO;
+        if (readFailures < MAX_SCAN_READ_FAILURES) {
+            status = GeoCache::ReadSlot(cacheFile, geoCache, sec, models[m].dirEntryIndex, &slot);
+            if (status == GeoCache::REASON_IO || status == GeoCache::REASON_TRUNCATED)
+                status = GeoCache::ReadSlot(cacheFile, geoCache, sec, models[m].dirEntryIndex, &slot);
+        }
+        if (status == GeoCache::REASON_IO || status == GeoCache::REASON_TRUNCATED) {
+            readFailures++;
+            SetModelState(models[m], MODEL_EXCLUDED);
+            excludedCount++;
+            continue;
+        }
+        TexCache::PackSlot cleared;
+        if (ScanSlot(m, slot, status, &cleared) &&
+            GeoCache::WriteSlotRecords(cacheFile, geoCache, sec, models[m].dirEntryIndex, 1u, &cleared, true) ==
+                GeoCache::REASON_OK)
+            clearedSlotCount++;
     }
 }
 
@@ -540,6 +817,7 @@ void PortGeoCacheRegisterArchive(const char *path, int imgIndex, const void *dir
         rec.valid = false;
         rec.directoryBytes = 0;
         rec.section = -1;
+        archiveRegisterFailed = true;
         return;
     }
     memcpy(rec.directory, directory, directoryBytes);
@@ -547,6 +825,11 @@ void PortGeoCacheRegisterArchive(const char *path, int imgIndex, const void *dir
     rec.directoryBytes = directoryBytes;
     rec.valid = true;
     rec.section = -1;
+}
+
+void PortGeoCacheNoteArchiveError()
+{
+    archiveRegisterFailed = true;
 }
 
 void PortGeoCacheRegisterModel(int modelIndex, int imgIndex, uint32_t dirEntryIndex, const char *name,
@@ -580,6 +863,14 @@ void PortGeoCacheDirectoriesLoaded()
     __atomic_store_n(&cacheReady, false, __ATOMIC_RELEASE);
     cacheRebuilt = false;
 
+    if (archiveRegisterFailed) {
+        FreeRegisteredArchives();
+        initialized = true;
+#ifdef __3DS__
+        PortDiagFailure("register geometry cache archive", CACHE_PATH, ENOMEM);
+#endif
+        return;
+    }
     GeoCache::Archive archiveList[MAX_ARCHIVES];
     uint32_t archiveCount = 0;
     for (int i = 0; i < MAX_ARCHIVES; i++) {
@@ -729,7 +1020,8 @@ bool PortGeoCacheShouldCapture(int modelIndex)
 {
     if (!PortGeoCacheCaptureAllowed(initialized, __atomic_load_n(&cacheReady, __ATOMIC_ACQUIRE), capturePaused,
                                     __atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE),
-                                    __atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE)))
+                                    __atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE) ||
+                                        __atomic_load_n(&spaceLow, __ATOMIC_ACQUIRE)))
         return false;
     if (modelIndex < 0 || modelIndex >= MAX_MODELS)
         return false;
@@ -784,7 +1076,8 @@ void PortGeoCacheEnqueue(int modelIndex, TexCache::Buffer *buffer)
         return;
     if (!PortGeoCacheCaptureAllowed(initialized, __atomic_load_n(&cacheReady, __ATOMIC_ACQUIRE), capturePaused,
                                     __atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE),
-                                    __atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE)) ||
+                                    __atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE) ||
+                                        __atomic_load_n(&spaceLow, __ATOMIC_ACQUIRE)) ||
         modelIndex < 0 || modelIndex >= MAX_MODELS || ModelStateOf(models[modelIndex]) != MODEL_ELIGIBLE ||
         buffer->Size() == 0) {
         PortGeoCacheFreeBuffer(buffer);
@@ -822,7 +1115,7 @@ void PortGeoCacheEnqueue(int modelIndex, TexCache::Buffer *buffer)
     LightLock_Lock(&queueLock);
     bool pushed = false;
     if (!__atomic_load_n(&stopRequested, __ATOMIC_ACQUIRE) && !__atomic_load_n(&writeFailed, __ATOMIC_ACQUIRE) &&
-        !suspendRequested)
+        !__atomic_load_n(&spaceLow, __ATOMIC_ACQUIRE) && !suspendRequested)
         pushed = writeRing.Push(meta, buffer->Data(), meta.length);
     if (!pushed) {
         LightLock_Unlock(&queueLock);
@@ -836,7 +1129,14 @@ void PortGeoCacheEnqueue(int modelIndex, TexCache::Buffer *buffer)
     LightLock_Unlock(&queueLock);
     PortGeoCacheFreeBuffer(buffer);
 #else
-    int status = StoreEntry(meta, buffer->Data());
+    uint64_t alignedBytes = AlignedEntryBytes(meta.length);
+    if (!HasSpaceForAppend(alignedBytes)) {
+        PortGeoCacheFreeBuffer(buffer);
+        SetModelState(models[modelIndex], MODEL_DROPPED);
+        droppedCount++;
+        return;
+    }
+    int status = StoreEntry(meta, buffer->Data(), alignedBytes);
     PortGeoCacheFreeBuffer(buffer);
     SetModelState(models[modelIndex], status == GeoCache::REASON_OK ? MODEL_CACHED : MODEL_DROPPED);
     NoteStored(status, meta.length);
@@ -992,8 +1292,20 @@ bool PortGeoCacheFallback(int modelIndex, int *outImgIndex, uint32_t *outSector,
     entry.cachedChargeBytes = 0;
     entry.requestUs = 0;
     fallbackCount++;
-    if (!replaced)
+    if (!replaced) {
         excludedCount++;
+        int section = archives[entry.imgIndex].section;
+        if (section >= 0 && (uint32_t)section < geoCache.sectionCount) {
+            SlotUpdateItem upd;
+            memset(&upd, 0, sizeof(upd));
+            upd.op = SLOT_UPDATE_GIVE_UP;
+            upd.section = section;
+            upd.dirEntryIndex = entry.dirEntryIndex;
+            upd.origSector = entry.origSector;
+            upd.origSectors = entry.origSectors;
+            QueueSlotUpdate(upd);
+        }
+    }
 #ifdef __3DS__
     char detail[64];
     snprintf(detail, sizeof(detail), "fallback model=%d rewrites=%u", modelIndex, rewrites);
@@ -1112,6 +1424,23 @@ void PortGeoCacheRecordCachedAtomicLoad(int modelIndex, uint32_t loadUs, uint32_
     loadedCachedHeapBytes += heapBytes;
     loadedCachedBlockBytes += blockBytes;
     ModelEntry &entry = models[modelIndex];
+    if (ModelStateOf(entry) == MODEL_CACHED && ModelRewritesOf(entry) > 0u) {
+        // Clear rewrite history once a cached entry loads cleanly so passing errors do not accumulate.
+        SetModelRewrites(entry, 0u);
+        int section = archives[entry.imgIndex].section;
+        if (section >= 0 && (uint32_t)section < geoCache.sectionCount) {
+            SlotUpdateItem upd;
+            memset(&upd, 0, sizeof(upd));
+            upd.op = SLOT_UPDATE_RESET_REWRITES;
+            upd.section = section;
+            upd.dirEntryIndex = entry.dirEntryIndex;
+            upd.origSector = entry.origSector;
+            upd.origSectors = entry.origSectors;
+            upd.nativeSector = entry.nativeSector;
+            upd.nativeCrc = entry.nativeCrc;
+            QueueSlotUpdate(upd);
+        }
+    }
     if (entry.requestUs > 0) {
 #ifdef __3DS__
         uint32_t now = PortStreamUs();
@@ -1155,6 +1484,7 @@ void PortGeoCacheShutdown()
     if (!initialized) {
         ReleaseBuffers();
         capturePaused = false;
+        archiveRegisterFailed = false;
         memset(archives, 0, sizeof(archives));
         memset(models, 0, sizeof(models));
         return;
@@ -1223,6 +1553,7 @@ void PortGeoCacheShutdown()
     initialized = false;
     cacheRebuilt = false;
     capturePaused = false;
+    archiveRegisterFailed = false;
     ResetQueueAndStats();
 }
 

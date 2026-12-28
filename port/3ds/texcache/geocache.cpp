@@ -1,5 +1,6 @@
 #include "geocache.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -111,7 +112,25 @@ int ReadAt(FILE *file, uint64_t offset, void *data, size_t bytes)
     size_t got = fread(data, 1, bytes, file);
     if (got == bytes)
         return REASON_OK;
-    return ferror(file) ? REASON_IO : REASON_TRUNCATED;
+    return (!ferror(file) && feof(file)) ? REASON_TRUNCATED : REASON_IO;
+}
+
+// Only unusable file content permits rebuilding an existing cache file.
+bool CanRebuildFor(int status)
+{
+    switch (status) {
+    case REASON_MAGIC:
+    case REASON_HEADER_CHECKSUM:
+    case REASON_CONTAINER_VERSION:
+    case REASON_CONVERTER_VERSION:
+    case REASON_LAYOUT:
+    case REASON_RANGE:
+    case REASON_TRUNCATED:
+    case REASON_SECTION_CHECKSUM:
+        return true;
+    default:
+        return false;
+    }
 }
 
 bool FileBytes(FILE *file, uint64_t *bytes)
@@ -350,28 +369,38 @@ int Open(FILE *file, Cache *cache)
     Release(cache);
     if (!file)
         return REASON_MISSING;
-    uint8_t record[TexCache::HEADER_BYTES];
-    int status = ReadAt(file, 0, record, sizeof(record));
-    if (status != REASON_OK)
-        return status;
-    status = ReadFileHeader(record, &cache->header);
-    if (status != REASON_OK)
-        return status;
     uint64_t bytes;
     if (!FileBytes(file, &bytes))
         return REASON_IO;
-    if (bytes < (uint64_t)cache->header.dataSector * TexCache::SECTOR_BYTES)
+    uint8_t record[TexCache::HEADER_BYTES];
+    if (bytes < sizeof(record))
         return REASON_TRUNCATED;
+    int status = ReadAt(file, 0, record, sizeof(record));
+    if (status != REASON_OK)
+        return status == REASON_TRUNCATED ? REASON_IO : status;
+    status = ReadFileHeader(record, &cache->header);
+    if (status != REASON_OK) {
+        Release(cache);
+        return status;
+    }
+    if (bytes < (uint64_t)cache->header.dataSector * TexCache::SECTOR_BYTES) {
+        Release(cache);
+        return REASON_TRUNCATED;
+    }
     uint32_t count = cache->header.sectionCount;
     TexCache::PackSection *sections =
         (TexCache::PackSection *)calloc(count ? count : 1, sizeof(TexCache::PackSection));
-    if (!sections)
+    if (!sections) {
+        Release(cache);
         return REASON_MEMORY;
+    }
     for (uint32_t i = 0; i < count; i++) {
         uint8_t data[TexCache::SECTION_BYTES];
         status = ReadAt(file, (uint64_t)cache->header.sectionTableSector * TexCache::SECTOR_BYTES +
                                   (uint64_t)i * TexCache::SECTION_BYTES,
                         data, sizeof(data));
+        if (status == REASON_TRUNCATED)
+            status = REASON_IO;
         if (status == REASON_OK && TexCache::ReadSection(data, &sections[i]) != TexCache::OK)
             status = REASON_SECTION_CHECKSUM;
         if (status == REASON_OK && ((uint64_t)sections[i].firstSlot + sections[i].slotCount > cache->header.slotCount ||
@@ -379,6 +408,7 @@ int Open(FILE *file, Cache *cache)
             status = REASON_RANGE;
         if (status != REASON_OK) {
             free(sections);
+            Release(cache);
             return status;
         }
     }
@@ -423,14 +453,30 @@ int OpenOrCreate(const char *path, const Archive *archives, uint32_t count, uint
     Release(cache);
     if (!path || !outFile || (count > 0 && !archives))
         return REASON_MISSING;
+    errno = 0;
     FILE *file = fopen(path, "r+b");
+    if (!file && errno != ENOENT) {
+        errno = 0;
+        file = fopen(path, "r+b");
+    }
+    if (!file && errno != ENOENT)
+        return errno == ENOMEM ? REASON_MEMORY : REASON_IO;
     if (file) {
         // Disable stdio buffering so each seek and read issues one raw transfer.
         setvbuf(file, NULL, _IONBF, 0);
         int status = Open(file, cache);
+        if (status == REASON_IO || status == REASON_MEMORY) {
+            Release(cache);
+            status = Open(file, cache);
+        }
         if (status == REASON_OK && MatchesArchives(*cache, archives, count)) {
             *outFile = file;
             return REASON_OK;
+        }
+        if (status != REASON_OK && !CanRebuildFor(status)) {
+            Release(cache);
+            fclose(file);
+            return status;
         }
         Release(cache);
         fclose(file);
@@ -609,8 +655,38 @@ int AppendEntry(FILE *file, Cache *cache, int section, uint32_t index, const cha
     return REASON_OK;
 }
 
+int WriteSlotRecords(FILE *file, const Cache &cache, int section, uint32_t first, uint32_t count,
+                     const TexCache::PackSlot *slots, bool flush)
+{
+    if (!file || (!slots && count > 0))
+        return REASON_IO;
+    if (section < 0 || (uint32_t)section >= cache.sectionCount)
+        return REASON_NO_SECTION;
+    uint32_t slotCount = cache.sections[section].slotCount;
+    if (first > slotCount || count > slotCount - first)
+        return REASON_NO_SLOT;
+    if (count == 0)
+        return REASON_OK;
+    uint8_t fallbackChunk[SLOT_CHUNK * TexCache::SLOT_BYTES];
+    uint32_t wantSlots = count < BULK_SLOT_CHUNK ? count : BULK_SLOT_CHUNK;
+    uint8_t *heapChunk = wantSlots > SLOT_CHUNK ? (uint8_t *)malloc((size_t)wantSlots * TexCache::SLOT_BYTES) : NULL;
+    uint8_t *chunk = heapChunk ? heapChunk : fallbackChunk;
+    uint32_t chunkSlots = heapChunk ? wantSlots : SLOT_CHUNK;
+    bool ok = true;
+    for (uint32_t offset = 0; ok && offset < count; offset += chunkSlots) {
+        uint32_t n = count - offset < chunkSlots ? count - offset : chunkSlots;
+        for (uint32_t k = 0; k < n; k++)
+            TexCache::WriteSlot(slots[offset + k], chunk + (size_t)k * TexCache::SLOT_BYTES);
+        ok = WriteAt(file, SlotOffset(cache, section, first + offset), chunk, (size_t)n * TexCache::SLOT_BYTES);
+    }
+    free(heapChunk);
+    if (ok && flush)
+        ok = fflush(file) == 0;
+    return ok ? REASON_OK : REASON_IO;
+}
+
 int ClearSlot(FILE *file, const Cache &cache, int section, uint32_t index, const char *name, uint32_t sector,
-              uint32_t sectors)
+              uint32_t sectors, uint8_t status)
 {
     if (section < 0 || (uint32_t)section >= cache.sectionCount || index >= cache.sections[section].slotCount)
         return REASON_NO_SLOT;
@@ -620,10 +696,8 @@ int ClearSlot(FILE *file, const Cache &cache, int section, uint32_t index, const
     slot.sourceSector = sector;
     slot.sourceSectors = sectors;
     slot.state = TexCache::SLOT_EMPTY;
-    uint8_t record[TexCache::SLOT_BYTES];
-    TexCache::WriteSlot(slot, record);
-    bool ok = WriteAt(file, SlotOffset(cache, section, index), record, sizeof(record)) && fflush(file) == 0;
-    return ok ? REASON_OK : REASON_IO;
+    slot.status = status;
+    return WriteSlotRecords(file, cache, section, index, 1u, &slot, true);
 }
 
 int Lookup(FILE *file, const Cache &cache, const char *path, uint32_t index, const char *name, uint32_t sector,

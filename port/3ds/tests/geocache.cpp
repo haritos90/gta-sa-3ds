@@ -5,6 +5,7 @@
 #include "geocache.h"
 #include "../include/geocache_3ds.h"
 #include "texcache.h"
+#include "texcache_faults.h"
 
 #include <deque>
 #include <stdio.h>
@@ -1172,6 +1173,150 @@ void TestBulkSlotScanAndUnbufferedOpen()
         fclose(file);
 }
 
+unsigned geoFaultAt;
+unsigned geoFaultCalls;
+bool geoFaultAlways;
+
+bool GeoFaultHook(size_t)
+{
+    geoFaultCalls++;
+    if (geoFaultAlways)
+        return true;
+    return geoFaultAt && geoFaultCalls == geoFaultAt;
+}
+
+void ResetGeoFaults()
+{
+    texCacheReadFault = NULL;
+    texCacheMemoryFault = NULL;
+    geoFaultAt = 0;
+    geoFaultCalls = 0;
+    geoFaultAlways = false;
+}
+
+void TestOpenOrCreatePreservesCacheOnReadAndMemoryFaults()
+{
+    Directory gta3;
+    MakeDirectory(&gta3);
+    GeoCache::Archive archives[1] = {
+        {ARCHIVE, gta3.bytes, gta3.size},
+    };
+    remove(CACHE_PATH);
+
+    FILE *file = NULL;
+    bool rebuilt = false;
+    GeoCache::Cache cache;
+    GeoCache::Init(&cache);
+    CHECK_REASON(GeoCache::OpenOrCreate(CACHE_PATH, archives, 1, TexCache::GENERATOR_CONSOLE, &cache, &file, &rebuilt),
+                 GeoCache::REASON_OK);
+    CHECK(rebuilt && file != NULL);
+    Model road, building;
+    MakeModel(&road, 11);
+    MakeModel(&building, 12);
+    TexCache::Buffer entry;
+    CHECK(Build(road, &entry));
+    CHECK_REASON(GeoCache::AppendEntry(file, &cache, 0, 0, "lae_road01.dff", 100, 12, entry.Data(),
+                                       (uint32_t)entry.Size()),
+                 GeoCache::REASON_OK);
+    CHECK(Build(building, &entry));
+    CHECK_REASON(GeoCache::AppendEntry(file, &cache, 0, 2, "LAEbuild2.dff", 152, 30, entry.Data(),
+                                       (uint32_t)entry.Size()),
+                 GeoCache::REASON_OK);
+    GeoCache::Release(&cache);
+    fclose(file);
+    file = NULL;
+
+    static uint8_t original[64 * 1024];
+    static uint8_t after[64 * 1024];
+    size_t originalBytes = ReadFile(original, sizeof(original));
+    CHECK(originalBytes > 0);
+
+    // A single transient read fault during header or section open recovers via one retry without rebuilding.
+    for (unsigned targetRead = 1; targetRead <= 2; targetRead++) {
+        ResetGeoFaults();
+        geoFaultAt = targetRead;
+        texCacheReadFault = GeoFaultHook;
+        rebuilt = true;
+        CHECK_REASON(
+            GeoCache::OpenOrCreate(CACHE_PATH, archives, 1, TexCache::GENERATOR_CONSOLE, &cache, &file, &rebuilt),
+            GeoCache::REASON_OK);
+        ResetGeoFaults();
+        CHECK(!rebuilt && file != NULL);
+        CHECK_REASON(GeoCache::Lookup(file, cache, ARCHIVE, 0, "lae_road01.dff", 100, 12, &entry), GeoCache::REASON_OK);
+        CHECK_REASON(GeoCache::Lookup(file, cache, ARCHIVE, 2, "LAEbuild2.dff", 152, 30, &entry), GeoCache::REASON_OK);
+        GeoCache::Release(&cache);
+        if (file)
+            fclose(file);
+        file = NULL;
+        CHECK(ReadFile(after, sizeof(after)) == originalBytes && memcmp(original, after, originalBytes) == 0);
+    }
+
+    // Persistent read errors must leave the existing cache file byte-identical on disk.
+    ResetGeoFaults();
+    geoFaultAlways = true;
+    texCacheReadFault = GeoFaultHook;
+    rebuilt = true;
+    CHECK_REASON(GeoCache::OpenOrCreate(CACHE_PATH, archives, 1, TexCache::GENERATOR_CONSOLE, &cache, &file, &rebuilt),
+                 GeoCache::REASON_IO);
+    ResetGeoFaults();
+    CHECK(!rebuilt && file == NULL);
+    CHECK(ReadFile(after, sizeof(after)) == originalBytes && memcmp(original, after, originalBytes) == 0);
+
+    // A single transient allocation fault in Open recovers via retry; persistent OOM preserves the file.
+    ResetGeoFaults();
+    geoFaultAt = 1;
+    texCacheMemoryFault = GeoFaultHook;
+    rebuilt = true;
+    CHECK_REASON(GeoCache::OpenOrCreate(CACHE_PATH, archives, 1, TexCache::GENERATOR_CONSOLE, &cache, &file, &rebuilt),
+                 GeoCache::REASON_OK);
+    ResetGeoFaults();
+    CHECK(!rebuilt && file != NULL);
+    GeoCache::Release(&cache);
+    if (file)
+        fclose(file);
+    file = NULL;
+
+    ResetGeoFaults();
+    geoFaultAlways = true;
+    texCacheMemoryFault = GeoFaultHook;
+    rebuilt = true;
+    CHECK_REASON(GeoCache::OpenOrCreate(CACHE_PATH, archives, 1, TexCache::GENERATOR_CONSOLE, &cache, &file, &rebuilt),
+                 GeoCache::REASON_MEMORY);
+    ResetGeoFaults();
+    CHECK(!rebuilt && file == NULL);
+    CHECK(ReadFile(after, sizeof(after)) == originalBytes && memcmp(original, after, originalBytes) == 0);
+
+    // After transient/persistent failures subside, the preserved cache opens and serves all entries.
+    rebuilt = true;
+    CHECK_REASON(GeoCache::OpenOrCreate(CACHE_PATH, archives, 1, TexCache::GENERATOR_CONSOLE, &cache, &file, &rebuilt),
+                 GeoCache::REASON_OK);
+    CHECK(!rebuilt && file != NULL);
+    CHECK_REASON(GeoCache::Lookup(file, cache, ARCHIVE, 0, "lae_road01.dff", 100, 12, &entry), GeoCache::REASON_OK);
+    CHECK_REASON(GeoCache::Lookup(file, cache, ARCHIVE, 2, "LAEbuild2.dff", 152, 30, &entry), GeoCache::REASON_OK);
+
+    // Batched WriteSlotRecords writes consecutive slots without disturbing neighboring entries.
+    TexCache::PackSlot batch[2];
+    memset(batch, 0, sizeof(batch));
+    strcpy(batch[0].name, "lae_road01.dff");
+    batch[0].sourceSector = 100;
+    batch[0].sourceSectors = 12;
+    batch[0].state = TexCache::SLOT_EMPTY;
+    batch[0].status = 4;
+    strcpy(batch[1].name, "lae_road01.txd");
+    batch[1].sourceSector = 112;
+    batch[1].sourceSectors = 40;
+    batch[1].state = TexCache::SLOT_EMPTY;
+    CHECK_REASON(GeoCache::WriteSlotRecords(file, cache, 0, 0, 2, batch, true), GeoCache::REASON_OK);
+    TexCache::PackSlot checkSlot;
+    CHECK_REASON(GeoCache::ReadSlot(file, cache, 0, 0, &checkSlot), GeoCache::REASON_OK);
+    CHECK(checkSlot.state == TexCache::SLOT_EMPTY && checkSlot.status == 4);
+    CHECK_REASON(GeoCache::Lookup(file, cache, ARCHIVE, 2, "LAEbuild2.dff", 152, 30, &entry), GeoCache::REASON_OK);
+
+    GeoCache::Release(&cache);
+    if (file)
+        fclose(file);
+}
+
 }  // namespace
 
 int main()
@@ -1191,6 +1336,7 @@ int main()
     TestWriteRingWraparoundFullAndInFlight();
     TestCapturePauseGating();
     TestBulkSlotScanAndUnbufferedOpen();
+    TestOpenOrCreatePreservesCacheOnReadAndMemoryFaults();
     remove(CACHE_PATH);
     if (failures) {
         fprintf(stderr, "%d geocache check(s) failed\n", failures);

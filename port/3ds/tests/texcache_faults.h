@@ -14,11 +14,13 @@ extern bool (*texCacheMemoryFault)(size_t bytes);
 
 size_t TexCacheTestRead(void *data, size_t size, size_t count, FILE *file);
 void *TexCacheTestMalloc(size_t bytes);
+void *TexCacheTestCalloc(size_t count, size_t size);
 void *TexCacheTestRealloc(void *memory, size_t bytes);
 
 #ifdef TEXCACHE_FAULTS_REPLACE
 #define fread TexCacheTestRead
 #define malloc TexCacheTestMalloc
+#define calloc TexCacheTestCalloc
 #define realloc TexCacheTestRealloc
 #endif
 

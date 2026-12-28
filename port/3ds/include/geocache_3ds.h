@@ -8,6 +8,9 @@
 const uint32_t PORT_GEOCACHE_RING_BYTES = 1u << 20;
 const uint32_t PORT_GEOCACHE_SCRATCH_BYTES = 256u << 10;
 const uint32_t PORT_GEOCACHE_QUEUE_CAPACITY = 256u;
+// Leave headroom on the SD card for saves, settings, and updates.
+const uint64_t PORT_GEOCACHE_FREE_SPACE_RESERVE = 64ull << 20;
+const uint64_t PORT_GEOCACHE_SPACE_CHECK_INTERVAL = 4ull << 20;
 
 struct PortGeoCacheWriteEntry {
     uint32_t offset;
@@ -142,6 +145,8 @@ const char *PortGeoCachePath();
 
 // Register one streaming IMG directory before opening the geometry cache.
 void PortGeoCacheRegisterArchive(const char *path, int imgIndex, const void *directory, uint32_t directoryBytes);
+// Record an archive registration failure so startup leaves the cache file untouched.
+void PortGeoCacheNoteArchiveError();
 // Register a DFF model identity discovered inside a registered IMG directory.
 void PortGeoCacheRegisterModel(int modelIndex, int imgIndex, uint32_t dirEntryIndex, const char *name,
                                uint32_t sector, uint32_t sectors);
@@ -196,7 +201,7 @@ PortGeoCacheBuild PortGeoCacheBuildAtomic(int modelIndex, const uint8_t *buffer,
 void PortGeoCacheSetLoadedCharge(int modelIndex, uint32_t chargeBytes);
 uint32_t PortGeoCacheTakeLoadedCharge(int modelIndex);
 
-// Restore original IMG location and mark a failing cached model excluded.
+// Restore original IMG location and re-enable capture until the rewrite limit is reached.
 bool PortGeoCacheFallback(int modelIndex, int *outImgIndex, uint32_t *outSector, uint32_t *outSectors);
 
 // Track request-to-converted timing and cached vs uncached model load telemetry.

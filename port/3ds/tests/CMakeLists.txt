@@ -525,16 +525,31 @@ add_test(NAME texcache_generate_3ds
 # Test geometry cache container packing and lookup operations
 add_executable(geocache_test geocache.cpp)
 target_compile_features(geocache_test PRIVATE cxx_std_98)
-target_link_libraries(geocache_test PRIVATE gtasa_texcache)
+target_link_libraries(geocache_test PRIVATE gtasa_texcache_faults)
 add_test(NAME geocache COMMAND geocache_test)
 
-# Test the geometry cache writer over several sessions with damage, power cuts and a full card
-add_executable(geocache_session_3ds_test geocache_session_3ds.cpp ../source/geocache_3ds.cpp)
+# Test the geometry cache writer over several sessions with damage, power cuts, faults, and a full card
+add_library(geocache_3ds_faults_obj OBJECT ../source/geocache_3ds.cpp)
+set_property(TARGET geocache_3ds_faults_obj PROPERTY CXX_STANDARD 98)
+target_compile_options(geocache_3ds_faults_obj PRIVATE "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/texcache_faults.h")
+target_compile_definitions(geocache_3ds_faults_obj PRIVATE TEXCACHE_FAULTS_REPLACE)
+target_include_directories(geocache_3ds_faults_obj PRIVATE ../include ../source ../texcache)
+add_executable(geocache_session_3ds_test geocache_session_3ds.cpp $<TARGET_OBJECTS:geocache_3ds_faults_obj>)
 set_property(TARGET geocache_session_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(geocache_session_3ds_test PRIVATE ../include ../source)
-target_link_libraries(geocache_session_3ds_test PRIVATE gtasa_texcache)
+target_link_libraries(geocache_session_3ds_test PRIVATE gtasa_texcache_faults)
 add_test(NAME geocache_session_3ds
   COMMAND geocache_session_3ds_test ${CMAKE_CURRENT_BINARY_DIR}/geocache-session-work)
+
+# Test the background geometry cache writer thread, SD free-space reserve guard, and slot updates on a libctru model
+add_executable(geocache_worker_3ds_test geocache_worker_3ds.cpp ../source/geocache_3ds.cpp)
+set_property(TARGET geocache_worker_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_definitions(geocache_worker_3ds_test PRIVATE __3DS__ PLATFORM_LINUX NOASM "__int64=long long")
+target_include_directories(geocache_worker_3ds_test PRIVATE stubs ../include ../source ../../linux
+                           ../../../src/RenderWare/include)
+target_link_libraries(geocache_worker_3ds_test PRIVATE gtasa_texcache Threads::Threads)
+add_test(NAME geocache_worker_3ds
+  COMMAND geocache_worker_3ds_test ${CMAKE_CURRENT_BINARY_DIR}/geocache-worker-work)
 
 # Test fast ETC1 block texture encoder output
 add_executable(etc1_fast_test etc1_fast.cpp)

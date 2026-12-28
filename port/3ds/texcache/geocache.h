@@ -117,9 +117,12 @@ int ReadEntry(FILE *file, const Cache &cache, const TexCache::PackSlot &slot, Te
 // - a rewrite is on the card before the slot leaves the old entry
 int AppendEntry(FILE *file, Cache *cache, int section, uint32_t index, const char *name, uint32_t sector,
                 uint32_t sectors, const uint8_t *entry, uint32_t bytes, uint8_t rewrites = 0);
-// Slot written again as empty, in place of a damaged record
+// Slot written again as empty, in place of a damaged record or given-up entry
 int ClearSlot(FILE *file, const Cache &cache, int section, uint32_t index, const char *name, uint32_t sector,
-              uint32_t sectors);
+              uint32_t sectors, uint8_t status = 0);
+// Consecutive slot records written in place without moving payload data
+int WriteSlotRecords(FILE *file, const Cache &cache, int section, uint32_t first, uint32_t count,
+                     const TexCache::PackSlot *slots, bool flush = true);
 
 // Lookup for a model load: entry bytes or the reason
 // - any reason: the model loads from its model file

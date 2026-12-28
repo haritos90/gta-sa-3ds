@@ -480,6 +480,125 @@ void CheckNightColours()
     captured = NULL;
 }
 
+// Verify capture rejects models with an empty mesh or mixed primitive types and loader rejects empty meshes.
+void CheckEmptyMeshRejection()
+{
+    struct MultiMeshDrawn {
+        GeometryWithEffects model;
+        RpMorphTarget morphTarget;
+        RpAtomic atomic;
+        RpMaterial material;
+        RwTexture texture;
+        RpMeshHeader header;
+        RxPipelineNode node;
+        PortPipeInternal::InstanceSource source;
+        RwResEntry *entry;
+        float vertices[6 * 8];
+        RwUInt16 indices[6];
+        char instance[sizeof(RwResEntry) + sizeof(PortPipeInternal::GeometryInstance) +
+                      2 * sizeof(PortPipeInternal::MeshInstance)];
+    };
+    static MultiMeshDrawn drawn;
+    memset(&drawn, 0, sizeof(drawn));
+    drawn.morphTarget.boundingSphere.radius = 1.0f;
+    drawn.model.geometry.morphTarget = &drawn.morphTarget;
+    drawn.model.geometry.numVertices = 6;
+    drawn.material.color.alpha = 255;
+    drawn.material.texture = &drawn.texture;
+    strcpy(drawn.texture.name, "ws_oldbrick");
+    drawn.source.numVertices = 6;
+    drawn.source.meshHeader = &drawn.header;
+    drawn.entry = (RwResEntry *)drawn.instance;
+    PortPipeInternal::GeometryInstance *instance = (PortPipeInternal::GeometryInstance *)(drawn.entry + 1);
+    instance->vertices = drawn.vertices;
+    instance->indices = drawn.indices;
+    instance->numVertices = 6;
+    instance->vertexLayout = PORT_WORLD_LAYOUT_FLOAT_5;
+    PortPipeInternal::MeshInstance *meshes = (PortPipeInternal::MeshInstance *)(instance + 1);
+    for (int i = 0; i < 6; i++)
+        drawn.indices[i] = (RwUInt16)i;
+
+    // Single empty mesh (0 indices) must not be captured and must exclude the model.
+    drawn.header.numMeshes = 1;
+    instance->numMeshes = 1;
+    meshes[0].material = &drawn.material;
+    meshes[0].firstIndex = 0;
+    meshes[0].numIndices = 0;
+    meshes[0].primitive = GPU_TRIANGLES;
+    delete captured;
+    captured = NULL;
+    excluded = 0;
+    wanted = true;
+    PortPipeInternal::CaptureAtomicGeoCache(&drawn.node, &drawn.atomic, &drawn.model.geometry, NULL, 1,
+                                            drawn.source, drawn.entry);
+    CHECK(!captured && excluded == 1);
+
+    // Multi-mesh model containing one populated mesh and one empty mesh must be rejected and excluded.
+    drawn.header.numMeshes = 2;
+    instance->numMeshes = 2;
+    meshes[0].material = &drawn.material;
+    meshes[0].firstIndex = 0;
+    meshes[0].numIndices = 3;
+    meshes[0].primitive = GPU_TRIANGLES;
+    meshes[1].material = &drawn.material;
+    meshes[1].firstIndex = 3;
+    meshes[1].numIndices = 0;
+    meshes[1].primitive = GPU_TRIANGLES;
+    excluded = 0;
+    wanted = true;
+    PortPipeInternal::CaptureAtomicGeoCache(&drawn.node, &drawn.atomic, &drawn.model.geometry, NULL, 1,
+                                            drawn.source, drawn.entry);
+    CHECK(!captured && excluded == 1);
+
+    // Mixed primitive types across meshes are rejected by shared validation before queuing.
+    meshes[1].numIndices = 3;
+    meshes[1].primitive = GPU_TRIANGLE_STRIP;
+    excluded = 0;
+    wanted = true;
+    PortPipeInternal::CaptureAtomicGeoCache(&drawn.node, &drawn.atomic, &drawn.model.geometry, NULL, 1,
+                                            drawn.source, drawn.entry);
+    CHECK(!captured && excluded == 1);
+
+    // Valid two-mesh model captures cleanly and reconstructs through PortGeoCacheBuildAtomic.
+    meshes[1].primitive = GPU_TRIANGLES;
+    excluded = 0;
+    wanted = true;
+    PortPipeInternal::CaptureAtomicGeoCache(&drawn.node, &drawn.atomic, &drawn.model.geometry, NULL, 1,
+                                            drawn.source, drawn.entry);
+    CHECK(captured && excluded == 0);
+    if (captured) {
+        entryBytes = (uint32_t)captured->Size();
+        entryCrc = TexCache::Crc32(0, captured->Data(), entryBytes);
+        CHECK(Build(captured->Data()) == PORT_GEOCACHE_BUILT && builtAtomic);
+        if (builtAtomic)
+            Drop();
+        delete captured;
+        captured = NULL;
+    }
+
+    // Crafted cache entry containing an empty mesh group is rejected by the loader without leaks.
+    GeoCache::EntryInfo emptyInfo;
+    memset(&emptyInfo, 0, sizeof(emptyInfo));
+    emptyInfo.vertexCount = 6;
+    emptyInfo.vertexStride = 32;
+    emptyInfo.indexCount = 3;
+    emptyInfo.sphere[3] = 1.0f;
+    GeoCache::Group emptyGroups[2];
+    memset(emptyGroups, 0, sizeof(emptyGroups));
+    emptyGroups[0].firstIndex = 0;
+    emptyGroups[0].indexCount = 3;
+    emptyGroups[0].color[3] = 255;
+    emptyGroups[1].firstIndex = 3;
+    emptyGroups[1].indexCount = 0;
+    emptyGroups[1].color[3] = 255;
+    TexCache::Buffer crafted;
+    CHECK(GeoCache::BuildEntry(emptyInfo, emptyGroups, 2, NULL, 0, 0, drawn.vertices, drawn.indices, &crafted) ==
+          GeoCache::REASON_OK);
+    entryBytes = (uint32_t)crafted.Size();
+    entryCrc = TexCache::Crc32(0, crafted.Data(), entryBytes);
+    CHECK(Build(crafted.Data()) == PORT_GEOCACHE_DAMAGED && !builtAtomic && liveBlocks == 0);
+}
+
 }  // namespace
 
 int main()
@@ -531,6 +650,7 @@ int main()
     CheckStoredStandIns();
     CheckCapturedTextures();
     CheckNightColours();
+    CheckEmptyMeshRejection();
     CHECK(liveBlocks == 0);
 
     if (failures) {

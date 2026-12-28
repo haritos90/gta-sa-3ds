@@ -2598,6 +2598,8 @@ void CStreaming::LoadCdDirectory(const char *pDirName, int32 imgIndex)
 #ifdef PLATFORM_3DS
         if (geoDirBytes && geoDirEntryIndex == geoTotalEntries)
             PortGeoCacheRegisterArchive(pDirName, imgIndex, geoDirBytes, geoDirSize);
+        else if (geoDirSize > 0)
+            PortGeoCacheNoteArchiveError();
         free(geoDirBytes);
 #endif
 
