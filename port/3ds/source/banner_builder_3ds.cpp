@@ -503,10 +503,10 @@ const char *PortBannerPresetDescLocKey(int preset)
     }
 }
 
-bool PortBannerBuildPayload(const char *gameRootDir, int preset,
-                            const char *shortTitle, const char *longTitle, const char *publisher,
-                            std::vector<uint8_t> *outCbmd, std::vector<uint8_t> *outSmdh,
-                            uint32_t *outHash)
+bool BuildBannerPayloadWithProgress(const char *gameRootDir, int preset,
+                                    const char *shortTitle, const char *longTitle, const char *publisher,
+                                    std::vector<uint8_t> *outCbmd, std::vector<uint8_t> *outSmdh,
+                                    uint32_t *outHash, PortBannerProgressFn progressCb, void *progressCtx)
 {
     if (!outCbmd || !outSmdh)
         return false;
@@ -521,6 +521,9 @@ bool PortBannerBuildPayload(const char *gameRootDir, int preset,
     const char *sTitle = (shortTitle && shortTitle[0]) ? shortTitle : GTASA_CIA_NAME;
     const char *lTitle = (longTitle && longTitle[0]) ? longTitle : GTASA_CIA_LONG_NAME;
     const char *pub = (publisher && publisher[0]) ? publisher : GTASA_CIA_AUTHOR;
+
+    if (progressCb)
+        progressCb(2u, 100u, progressCtx);
 
     if (preset == PORT_BANNER_PRESET_DEFAULT) {
         if (!BuildNeutralPlaquePayload(sTitle, lTitle, pub, outCbmd, outSmdh))
@@ -546,6 +549,9 @@ bool PortBannerBuildPayload(const char *gameRootDir, int preset,
     }
     if (extracted.meshes.empty())
         return false;
+
+    if (progressCb)
+        progressCb(6u, 100u, progressCtx);
 
     PortBannerExtractedIcon icon;
     std::vector<uint8_t> iconRgba;
@@ -573,6 +579,9 @@ bool PortBannerBuildPayload(const char *gameRootDir, int preset,
             audioFrames = PORT_BANNER_MAX_AUDIO_SAMPLES_PER_CH;
         audioRate = jingle.sampleRate ? jingle.sampleRate : PORT_BANNER_AUDIO_SAMPLE_RATE;
     }
+
+    if (progressCb)
+        progressCb(10u, 100u, progressCtx);
 
     // Prepare sanitized power-of-two textures and unique names.
     std::vector<WorkingTexture> textures;
@@ -803,6 +812,15 @@ bool PortBannerBuildPayload(const char *gameRootDir, int preset,
     return true;
 }
 
+bool PortBannerBuildPayload(const char *gameRootDir, int preset,
+                            const char *shortTitle, const char *longTitle, const char *publisher,
+                            std::vector<uint8_t> *outCbmd, std::vector<uint8_t> *outSmdh,
+                            uint32_t *outHash)
+{
+    return BuildBannerPayloadWithProgress(gameRootDir, preset, shortTitle, longTitle, publisher,
+                                          outCbmd, outSmdh, outHash, NULL, NULL);
+}
+
 bool PortBannerLoadState(const char *userDir, PortBannerState *outState)
 {
     if (!outState)
@@ -973,8 +991,9 @@ PortBannerStatus PortBannerApplySelfRepack(uint64_t titleId, const char *gameRoo
     std::vector<uint8_t> cbmd;
     std::vector<uint8_t> smdh;
     uint32_t payloadHash = 0u;
-    if (!PortBannerBuildPayload(gameRootDir, cleanPreset, GTASA_CIA_NAME, GTASA_CIA_LONG_NAME,
-                                GTASA_CIA_AUTHOR, &cbmd, &smdh, &payloadHash)) {
+    if (!BuildBannerPayloadWithProgress(gameRootDir, cleanPreset, GTASA_CIA_NAME, GTASA_CIA_LONG_NAME,
+                                        GTASA_CIA_AUTHOR, &cbmd, &smdh, &payloadHash,
+                                        progressCb, progressCtx)) {
         return PORT_BANNER_ERR_BAD_CIA;
     }
 

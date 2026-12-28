@@ -766,6 +766,7 @@ void DrawBannerChoiceFrame(int selectedPreset)
 struct BannerApplyProgressCtx {
     u64 lastDrawMs;
     int lastPhase;
+    float maxFraction;
     const char *presetName;
 };
 
@@ -774,6 +775,16 @@ void OnBannerApplyProgress(uint64_t done, uint64_t total, void *rawCtx)
     BannerApplyProgressCtx *ctx = (BannerApplyProgressCtx *)rawCtx;
     const int phase = (done < 15u) ? 0 : 1;
     const u64 now = osGetTime();
+    float frac = (total > 0u) ? (float)done / (float)total : 0.0f;
+    if (frac < 0.0f)
+        frac = 0.0f;
+    if (frac > 1.0f)
+        frac = 1.0f;
+    if (frac < ctx->maxFraction)
+        frac = ctx->maxFraction;
+    else
+        ctx->maxFraction = frac;
+
     const bool force = (done == 0u || done >= total || phase != ctx->lastPhase || ctx->lastDrawMs == 0u);
     if (!force && now - ctx->lastDrawMs < LOAD_DRAW_MS)
         return;
@@ -791,7 +802,7 @@ void OnBannerApplyProgress(uint64_t done, uint64_t total, void *rawCtx)
     memset(&state, 0, sizeof(state));
     state.title = PortLocGet("prog.banner.applying_title");
     state.subtitle = subtitleBuf;
-    state.fraction = (phase == 0) ? -1.0f : (total > 0u ? (float)done / (float)total : 0.0f);
+    state.fraction = frac;
     state.rows = NULL;
     state.rowCount = 0;
     state.footer = PortLocGet("prog.banner.applying_footer");
@@ -1162,6 +1173,7 @@ int32_t PortProgressScreenApplyBanner(uint64_t titleId, const char *gameRootDir,
     BannerApplyProgressCtx ctx;
     ctx.lastDrawMs = 0u;
     ctx.lastPhase = -1;
+    ctx.maxFraction = 0.0f;
     ctx.presetName = PortLocGet(PortBannerPresetLocKey(preset));
 
     PortBannerStatus status = PortBannerApplySelfRepack(

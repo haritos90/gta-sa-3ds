@@ -84,6 +84,7 @@ const char *PortUpdateCurrentVersion();
 bool PortUpdateConsumeAutoOpen();
 bool PortUpdateAutoRestartReady();
 void PortUpdateRequestRestart();
+void PortUpdateMarkRestartSkip();
 bool PortUpdateRestartPending();
 bool PortUpdateSkipInitialBanner();
 void PortUpdateFinishRestart(uint64_t titleId);

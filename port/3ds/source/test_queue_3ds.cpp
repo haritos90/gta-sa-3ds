@@ -10,6 +10,7 @@
 #include "old_model_3ds.h"
 #endif
 #include "paths_3ds.h"
+#include "updater_core_3ds.h"
 #ifdef GTASA_3DS_WATCHDOG
 #include "watchdog_3ds.h"
 #endif
@@ -1076,6 +1077,9 @@ void PortTestQueueFinish(const char *exitReason)
         state.index = finishedIdx + 1;
         state.phase = PHASE_STAGED;
         SaveState(state);
+#ifndef GTASA_3DS_HOST_TEST
+        PortUpdateWriteRestartSkipMarker(userRoot);
+#endif
         char armReason[128];
         armReason[0] = '\0';
         int armed = CallArmSelfRestart(armReason, sizeof(armReason));

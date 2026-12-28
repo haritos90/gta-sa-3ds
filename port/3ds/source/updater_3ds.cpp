@@ -1058,6 +1058,11 @@ extern "C" void PortUpdateRequestRestart()
     PortUpdateWriteRestartSkipMarker(PortGameUserDirectory());
 }
 
+extern "C" void PortUpdateMarkRestartSkip()
+{
+    PortUpdateWriteRestartSkipMarker(PortGameUserDirectory());
+}
+
 extern "C" bool PortUpdateRestartPending()
 {
     return restartPending;

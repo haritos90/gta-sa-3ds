@@ -1321,6 +1321,8 @@ int main(int argc, char **argv)
                 UserSettingsSave();
                 if (!queueActive)
                     PortUpdateRequestRestart();
+                else
+                    PortUpdateMarkRestartSkip();
                 RsEventHandler(rsRWTERMINATE, NULL);
                 RsEventHandler(rsTERMINATE, NULL);
                 PortGpuReleaseShutdown();
@@ -1467,36 +1469,66 @@ int main(int argc, char **argv)
                 CPad::UpdatePads();
                 gGameState = GS_INIT_ONCE;
                 break;
-            case GS_INIT_ONCE:
+            case GS_INIT_ONCE: {
                 PortDiagEvent("state", "GS_INIT_ONCE");
                 PortSuspendBeginLoad(EndDuringLoad);
-                if (!PortUpdateSkipInitialBanner()) {
+                const bool skipBanner = PortUpdateSkipInitialBanner();
+                if (!skipBanner) {
                     PortStartupMark("title splashes");
                     CLoadingScreen::Init(true);
                     PortStartupMark("title fade in");
                     CLoadingScreen::DoPCTitleFadeIn();
+                } else {
+                    PortProgressScreenBegin(true);
+                    PortProgressState restartProg;
+                    memset(&restartProg, 0, sizeof(restartProg));
+                    restartProg.title = PortLocGet("prog.load.title");
+                    restartProg.subtitle = PortLocGet("prog.load.init_data");
+                    restartProg.fraction = 0.20f;
+                    PortProgressScreenRender(restartProg);
                 }
                 PortStartupMark("essentials after RW");
                 if (!CGame::InitialiseEssentialsAfterRW()) {
+                    if (skipBanner && PortProgressScreenActive())
+                        PortProgressScreenEnd();
                     PortSuspendEndLoad();
                     RsGlobal.quit = TRUE;
                     break;
+                }
+                if (skipBanner && PortProgressScreenActive()) {
+                    PortProgressState restartProg;
+                    memset(&restartProg, 0, sizeof(restartProg));
+                    restartProg.title = PortLocGet("prog.load.title");
+                    restartProg.subtitle = PortLocGet("prog.load.sub_loading");
+                    restartProg.fraction = 0.55f;
+                    PortProgressScreenRender(restartProg);
                 }
                 PortSuspendPumpLoad();
                 PortStartupMark("core data after RW");
                 // The sound engine reports no reason when one of its files is bad.
                 StopOnBrokenAudioFile();
                 CGame::InitialiseCoreDataAfterRW();
+                if (skipBanner && PortProgressScreenActive()) {
+                    PortProgressState restartProg;
+                    memset(&restartProg, 0, sizeof(restartProg));
+                    restartProg.title = PortLocGet("prog.load.title");
+                    restartProg.subtitle = PortLocGet("prog.load.sub_loading");
+                    restartProg.fraction = 0.95f;
+                    PortProgressScreenRender(restartProg);
+                }
                 PortSuspendEndLoad();
                 PortMemorySnapshot("init");
                 gGameState = GS_INIT_FRONTEND;
                 break;
+            }
             case GS_INIT_FRONTEND:
                 FrontEndMenuManager.m_bWantsToOpenMenu = true;
                 FrontEndMenuManager.m_MainMenu = true;
                 gGameState = GS_FRONTEND;
                 PortDiagEvent("state", "GS_FRONTEND");
                 PortMemorySnapshot("frontend");
+                if (PortProgressScreenActive())
+                    PortProgressScreenEnd();
                 if (CLoadingScreen::IsActive()) {
                     PortStartupMark("title fade out");
                     CLoadingScreen::DoPCTitleFadeOut();
