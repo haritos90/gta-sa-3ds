@@ -46,6 +46,7 @@ int32 AntiAliasingInUse();  // Frontend_PC.cpp's: the Antialiasing row's value i
 #include "bottom_brightness_3ds.h"
 #include "bottom_ui_3ds.h"
 #include "cutscene_pause_3ds.h"
+#include "loc_3ds.h"
 #endif
 // Was FAKEMATCH #2915; accepted as class ST under the naming rule and ruling 1, maintainer 2026-11-20 on #3296. It sits
 // in Frontend.cpp's run of header inline copies (fm7), after Pad.h's GetRightMouseButtonJustDown, so it's most likely a
@@ -431,6 +432,8 @@ void CMenuManager::InitialiseChangedLanguageSettings(bool ReInitControls)
         CTimer::Update();
 #ifdef PLATFORM_3DS
         PcSaveHelper.InvalidateSlotCache();
+        PortLocSyncGameLanguage(m_PrefsLanguage);
+        PortBottomUiMarkDirty();
 #endif
 
         if (m_SystemLanguage != LANGUAGE_FRENCH && m_SystemLanguage != LANGUAGE_GERMAN)

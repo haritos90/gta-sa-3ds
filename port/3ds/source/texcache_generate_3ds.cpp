@@ -21,6 +21,7 @@
 #include <unistd.h>
 
 #include "diagnostics_3ds.h"
+#include "loc_3ds.h"
 #include "memory_3ds.h"
 #include "paths_3ds.h"
 #include "progress_screen_3ds.h"
@@ -475,37 +476,37 @@ void Draw(const Progress &now, const Totals &totals, const Rates &rates, bool co
 {
     char textures[48], dictionaries[48], elapsed[48], eta[48], duration[24];
     if (counting)
-        snprintf(textures, sizeof(textures), "%u found", totals.textures);
+        snprintf(textures, sizeof(textures), PortLocGet("prog.tex.found_fmt"), totals.textures);
     else
         snprintf(textures, sizeof(textures), "%u / %u", now.textures, totals.textures);
     snprintf(dictionaries, sizeof(dictionaries), "%u / %u", now.dictionaries, totals.dictionaries);
     FormatDuration(duration, sizeof(duration), (u64)rates.seconds);
     snprintf(elapsed, sizeof(elapsed), "%s", duration);
     if (counting) {
-        snprintf(eta, sizeof(eta), "Counting...");
+        snprintf(eta, sizeof(eta), "%s", PortLocGet("prog.tex.counting"));
     } else if (rates.remainingSeconds < 0) {
-        snprintf(eta, sizeof(eta), "Estimating...");
+        snprintf(eta, sizeof(eta), "%s", PortLocGet("prog.tex.estimating"));
     } else {
         FormatDuration(duration, sizeof(duration), (u64)rates.remainingSeconds);
-        snprintf(eta, sizeof(eta), "About %s", duration);
+        snprintf(eta, sizeof(eta), PortLocGet("prog.tex.about_fmt"), duration);
     }
 
     const PortProgressRow rows[] = {
-        {"TEXTURES:", textures},
-        {"DICTS:", dictionaries},
-        {"ELAPSED:", elapsed},
-        {"ETA:", eta},
+        {PortLocGet("prog.tex.row_textures"), textures},
+        {PortLocGet("prog.tex.row_dicts"), dictionaries},
+        {PortLocGet("prog.row.elapsed"), elapsed},
+        {PortLocGet("prog.tex.row_eta"), eta},
     };
 
     // Populate top-screen progress card with texture conversion status.
     PortProgressState state;
     memset(&state, 0, sizeof(state));
-    state.title = "Preparing Textures";
-    state.subtitle = "Converting PC textures for 3DS (first launch only).";
+    state.title = PortLocGet("prog.tex.title");
+    state.subtitle = PortLocGet("prog.tex.sub");
     state.fraction = counting ? -1.0f : (float)rates.fraction;
     state.rows = rows;
     state.rowCount = (int)(sizeof(rows) / sizeof(rows[0]));
-    state.footer = "Keep console charged. Progress resumes on next launch.";
+    state.footer = PortLocGet("prog.tex.footer");
     PortProgressScreenRender(state);
 }
 
@@ -724,16 +725,17 @@ uint64_t NeededBytes(const TexCache::CacheGenerator &plan)
 bool ShowNoSpace(uint64_t needed, uint64_t available)
 {
     char line1[64], line2[64];
-    snprintf(line1, sizeof(line1), "Needed: about %llu MB", (unsigned long long)(needed / 1000000));
-    snprintf(line2, sizeof(line2), "Free:   %llu MB", (unsigned long long)(available / 1000000));
-    const char *lines[] = {"Not enough free space on the SD card for the texture cache.",
+    snprintf(line1, sizeof(line1), PortLocGet("prog.tex.no_space_need_fmt"), (unsigned long long)(needed / 1000000));
+    snprintf(line2, sizeof(line2), PortLocGet("prog.tex.no_space_free_fmt"),
+             (unsigned long long)(available / 1000000));
+    const char *lines[] = {PortLocGet("prog.tex.no_space_l1"),
                            "",
                            line1,
                            line2,
                            "",
-                           "You can still play with slower texture loading, or free up space and relaunch."};
-    return PortProgressScreenShowNotice("Not Enough Free Space", lines, (int)(sizeof(lines) / sizeof(lines[0])),
-                                        "Press any button to continue", 0);
+                           PortLocGet("prog.tex.no_space_l2")};
+    return PortProgressScreenShowNotice(PortLocGet("prog.tex.no_space_title"), lines,
+                                        (int)(sizeof(lines) / sizeof(lines[0])), PortLocGet("prog.press_continue"), 0);
 }
 
 // A file of another maker the game cannot use
@@ -743,37 +745,39 @@ bool ShowForeign(const char *path, const char *reason)
     const char *shown = strncmp(path, "sdmc:", 5) == 0 ? path + 5 : path;
     snprintf(line1, sizeof(line1), "%s", shown);
     snprintf(line2, sizeof(line2), "(%s)", reason);
-    const char *lines[] = {"This texture cache was not made on this console "
-                           "and was left untouched:",
+    const char *lines[] = {PortLocGet("prog.tex.foreign_l1"),
                            "",
                            line1,
                            line2,
                            "",
-                           "Copy it again, or delete it so this console creates its own."};
-    return PortProgressScreenShowNotice("Texture Cache Notice", lines, (int)(sizeof(lines) / sizeof(lines[0])),
-                                        "Press any button to start now", FOREIGN_MESSAGE_MS);
+                           PortLocGet("prog.tex.foreign_l2")};
+    return PortProgressScreenShowNotice(PortLocGet("prog.tex.notice_title"), lines,
+                                        (int)(sizeof(lines) / sizeof(lines[0])), PortLocGet("prog.press_start_now"),
+                                        FOREIGN_MESSAGE_MS);
 }
 
 // The start of a cache whose copy stopped; its finished entries are used
 bool ShowIncomplete(const char *path)
 {
-    const char *lines[] = {"The texture cache is incomplete. Copying it to the SD card probably stopped early:",
+    const char *lines[] = {PortLocGet("prog.tex.incomplete_l1"),
                            "",
                            strncmp(path, "sdmc:", 5) == 0 ? path + 5 : path,
                            "",
-                           "Copy the file again. You can still play with slower texture loading."};
-    return PortProgressScreenShowNotice("Texture Cache Notice", lines, (int)(sizeof(lines) / sizeof(lines[0])),
-                                        "Press any button to start now", FOREIGN_MESSAGE_MS);
+                           PortLocGet("prog.tex.incomplete_l2")};
+    return PortProgressScreenShowNotice(PortLocGet("prog.tex.notice_title"), lines,
+                                        (int)(sizeof(lines) / sizeof(lines[0])), PortLocGet("prog.press_start_now"),
+                                        FOREIGN_MESSAGE_MS);
 }
 
 // A game file that has to be copied again; the cache keeps its entries
 bool ShowBadSource(const char *path, const char *reason)
 {
     char line[128];
-    snprintf(line, sizeof(line), "%s is %s. Copy it again.", path, reason);
+    snprintf(line, sizeof(line), PortLocGet("prog.tex.bad_source_fmt"), path, reason);
     const char *lines[] = {line};
-    return PortProgressScreenShowNotice("Texture Cache Notice", lines, (int)(sizeof(lines) / sizeof(lines[0])),
-                                        "Press any button to start now", FOREIGN_MESSAGE_MS);
+    return PortProgressScreenShowNotice(PortLocGet("prog.tex.notice_title"), lines,
+                                        (int)(sizeof(lines) / sizeof(lines[0])), PortLocGet("prog.press_start_now"),
+                                        FOREIGN_MESSAGE_MS);
 }
 
 // Log a file that stays uncached, with a limit for folders full of them.

@@ -1,4 +1,5 @@
 #include "bottom_pickers_3ds.h"
+#include "loc_3ds.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -218,6 +219,22 @@ bool PortBottomIsValidRadioPickerStation(int stationId, bool hasUserTracks)
 
 const PortBottomRadioStationInfo *PortBottomGetRadioStationInfo(int stationId)
 {
+    if (stationId == PORT_RADIO_STATION_MP3) {
+        static PortBottomRadioStationInfo userInfo;
+        userInfo = kRadioStations[11];
+        userInfo.fullName = PortLocGet("picker.radio.user_full");
+        userInfo.line1 = PortLocGet("picker.radio.user_line1");
+        userInfo.line2 = PortLocGet("picker.radio.user_line2");
+        return &userInfo;
+    }
+    if (stationId == PORT_RADIO_STATION_OFF) {
+        static PortBottomRadioStationInfo offInfo;
+        offInfo = kRadioStations[12];
+        offInfo.fullName = PortLocGet("btm.radio.off");
+        offInfo.line1 = PortLocGet("btm.radio.off");
+        offInfo.line2 = "";
+        return &offInfo;
+    }
     for (int i = 0; i < PORT_BOTTOM_RADIO_TILE_COUNT_WITH_USER; i++) {
         if (kRadioStations[i].stationId == stationId)
             return &kRadioStations[i];
@@ -227,111 +244,113 @@ const PortBottomRadioStationInfo *PortBottomGetRadioStationInfo(int stationId)
 
 const char *PortBottomWeaponSlotShortLabel(int slot)
 {
-    static const char *const kSlotLabels[PORT_BOTTOM_WEAPON_SLOT_COUNT] = {
-        "FISTS", "MELEE", "HANDGUN", "SHOTGUN", "SMG",  "RIFLE", "SNIPER",
-        "HEAVY", "THROWN", "SPECIAL", "GIFT",   "CHUTE", "DETON"
+    static const char *const kSlotKeys[PORT_BOTTOM_WEAPON_SLOT_COUNT] = {
+        "picker.slot.fists",  "picker.slot.melee",   "picker.slot.handgun", "picker.slot.shotgun",
+        "picker.slot.smg",    "picker.slot.rifle",   "picker.slot.sniper",  "picker.slot.heavy",
+        "picker.slot.thrown", "picker.slot.special", "picker.slot.gift",    "picker.slot.chute",
+        "picker.slot.deton"
     };
     if (slot < 0 || slot >= PORT_BOTTOM_WEAPON_SLOT_COUNT)
-        return "WEAPON";
-    return kSlotLabels[slot];
+        return PortLocGet("picker.slot.weapon");
+    return PortLocGet(kSlotKeys[slot]);
 }
 
 const char *PortBottomWeaponTypeShortName(int weaponType)
 {
     switch (weaponType) {
     case 0:
-        return "FISTS";
+        return PortLocGet("picker.slot.fists");
     case 1:
-        return "KNUCKLES";
+        return PortLocGet("picker.wpn.knuckles");
     case 2:
-        return "GOLF CLUB";
+        return PortLocGet("picker.wpn.golf");
     case 3:
-        return "NITESTICK";
+        return PortLocGet("picker.wpn.nitestick");
     case 4:
-        return "KNIFE";
+        return PortLocGet("picker.wpn.knife");
     case 5:
-        return "BAT";
+        return PortLocGet("picker.wpn.bat");
     case 6:
-        return "SHOVEL";
+        return PortLocGet("picker.wpn.shovel");
     case 7:
-        return "POOL CUE";
+        return PortLocGet("picker.wpn.cue");
     case 8:
-        return "KATANA";
+        return PortLocGet("picker.wpn.katana");
     case 9:
-        return "CHAINSAW";
+        return PortLocGet("picker.wpn.chainsaw");
     case 10:
     case 11:
-        return "DILDO";
+        return PortLocGet("picker.wpn.dildo");
     case 12:
     case 13:
-        return "VIBRATOR";
+        return PortLocGet("picker.wpn.vibrator");
     case 14:
-        return "FLOWERS";
+        return PortLocGet("picker.wpn.flowers");
     case 15:
-        return "CANE";
+        return PortLocGet("picker.wpn.cane");
     case 16:
-        return "GRENADE";
+        return PortLocGet("picker.wpn.grenade");
     case 17:
-        return "TEAR GAS";
+        return PortLocGet("picker.wpn.teargas");
     case 18:
-        return "MOLOTOV";
+        return PortLocGet("picker.wpn.molotov");
     case 19:
-        return "ROCKET";
+        return PortLocGet("picker.wpn.rocket");
     case 20:
-        return "HS ROCKET";
+        return PortLocGet("picker.wpn.hs_rocket");
     case 21:
-        return "BOMB";
+        return PortLocGet("picker.wpn.bomb");
     case 22:
-        return "9MM";
+        return PortLocGet("picker.wpn.9mm");
     case 23:
-        return "SILENCED";
+        return PortLocGet("picker.wpn.silenced");
     case 24:
-        return "DEAGLE";
+        return PortLocGet("picker.wpn.deagle");
     case 25:
-        return "SHOTGUN";
+        return PortLocGet("picker.slot.shotgun");
     case 26:
-        return "SAWN-OFF";
+        return PortLocGet("picker.wpn.sawnoff");
     case 27:
-        return "SPAS-12";
+        return PortLocGet("picker.wpn.spas12");
     case 28:
-        return "MICRO SMG";
+        return PortLocGet("picker.wpn.micro_smg");
     case 29:
-        return "MP5";
+        return PortLocGet("picker.wpn.mp5");
     case 30:
-        return "AK-47";
+        return PortLocGet("picker.wpn.ak47");
     case 31:
-        return "M4";
+        return PortLocGet("picker.wpn.m4");
     case 32:
-        return "TEC-9";
+        return PortLocGet("picker.wpn.tec9");
     case 33:
-        return "RIFLE";
+        return PortLocGet("picker.slot.rifle");
     case 34:
-        return "SNIPER";
+        return PortLocGet("picker.slot.sniper");
     case 35:
-        return "RPG";
+        return PortLocGet("picker.wpn.rpg");
     case 36:
-        return "HS ROCKET";
+        return PortLocGet("picker.wpn.hs_rocket");
     case 37:
-        return "FLAMER";
+        return PortLocGet("picker.wpn.flamer");
     case 38:
-        return "MINIGUN";
+        return PortLocGet("picker.wpn.minigun");
     case 39:
-        return "SATCHEL";
+        return PortLocGet("picker.wpn.satchel");
     case 40:
-        return "DETONATOR";
+        return PortLocGet("picker.wpn.detonator");
     case 41:
-        return "SPRAY CAN";
+        return PortLocGet("picker.wpn.spray");
     case 42:
-        return "EXTING.";
+        return PortLocGet("picker.wpn.exting");
     case 43:
-        return "CAMERA";
+        return PortLocGet("picker.wpn.camera");
     case 44:
-        return "NV GOGGLES";
+        return PortLocGet("picker.wpn.nv");
     case 45:
-        return "THERMAL";
+        return PortLocGet("picker.wpn.thermal");
     case 46:
-        return "PARACHUTE";
+        return PortLocGet("picker.wpn.parachute");
     default:
-        return "WEAPON";
+        return PortLocGet("picker.slot.weapon");
     }
 }

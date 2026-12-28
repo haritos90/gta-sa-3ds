@@ -1,4 +1,5 @@
 #include "control_map_3ds.h"
+#include "loc_3ds.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -89,30 +90,29 @@ struct FunctionInfo
 };
 
 const FunctionInfo functions[PORT3DS_FUNCTIONS][PORT3DS_SETS] = {
-    {{"FIRE", "Fires the weapon, or strikes without one."}, {"FIRE", "Fires the weapon of the vehicle."}},
-    {{"SPRINT", "Runs faster. Zooms a scope out."}, {"ACCELERATE", "Drives ahead."}},
-    {{"JUMP", "Jumps and climbs. Zooms a scope in."}, {"BRAKE / REVERSE", "Brakes, then drives back."}},
-    {{"ENTER VEHICLE", "Gets into the nearest vehicle."}, {"EXIT VEHICLE", "Gets out of the vehicle."}},
-    {{"PREVIOUS WEAPON", "Previous weapon. Previous target while aiming."},
-     {"LOOK LEFT", "Looks left. Together with Look Right it looks behind."}},
-    {{"NEXT WEAPON", "Next weapon. Next target while aiming."},
-     {"LOOK RIGHT", "Looks right. Together with Look Left it looks behind."}},
-    {{"ALT FIRE / PHONE", "Second way of firing. Answers the phone and centres the camera."},
-     {"ALT FIRE", "Fires the second weapon of the vehicle."}},
-    {{"AIM", "Aims and locks on to a target."}, {"HANDBRAKE", "Pulls the handbrake."}},
-    {{"CAMERA VIEW", "Changes the camera distance."}, {"CAMERA VIEW", "Changes the camera view."}},
-    {{"CROUCH", "Crouches and stands up."}, {"HORN", "Horn or siren. Hydraulics where fitted."}},
-    {{"LOOK BEHIND", "Turns the view back."}, {"SUB-MISSION", "Starts taxi and other vehicle missions. Landing gear."}},
-    {{"GROUP FORWARD", "Sends the group ahead."}, {"NEXT STATION", "Next radio station."}},
-    {{"ANSWER YES", "Friendly answer to a person."},
-     {"YES / SKIP TRIP", "Friendly answer to a person. Skips a trip where offered."}},
-    {{"GROUP BACK", "Calls the group back."}, {"PREVIOUS STATION", "Previous radio station."}},
-    {{"ANSWER NO", "Unfriendly answer to a person."}, {"ANSWER NO", "Unfriendly answer to a person."}},
-    {{"WALK", "Walks slowly while held."}, {NULL, NULL}},
-    {{NULL, NULL}, {"SKIP USER TRACK", "Next track of the user radio."}},
-    {{NULL, NULL}, {"LOOK BACK", "Looks behind, as Look Left and Look Right held together do."}},
-    {{NULL, NULL}, {"SHOOT LEFT", "Fires to the left, as Look Left and Fire held together do."}},
-    {{NULL, NULL}, {"SHOOT RIGHT", "Fires to the right, as Look Right and Fire held together do."}},
+    {{"ctrl.fn.fire.label", "ctrl.fn.fire.foot_text"}, {"ctrl.fn.fire.label", "ctrl.fn.fire.veh_text"}},
+    {{"ctrl.fn.sprint.label", "ctrl.fn.sprint.text"}, {"ctrl.fn.accel.label", "ctrl.fn.accel.text"}},
+    {{"ctrl.fn.jump.label", "ctrl.fn.jump.text"}, {"ctrl.fn.brake.label", "ctrl.fn.brake.text"}},
+    {{"ctrl.fn.enter_veh.label", "ctrl.fn.enter_veh.text"}, {"ctrl.fn.exit_veh.label", "ctrl.fn.exit_veh.text"}},
+    {{"ctrl.fn.prev_wpn.label", "ctrl.fn.prev_wpn.text"}, {"ctrl.fn.look_left.label", "ctrl.fn.look_left.text"}},
+    {{"ctrl.fn.next_wpn.label", "ctrl.fn.next_wpn.text"}, {"ctrl.fn.look_right.label", "ctrl.fn.look_right.text"}},
+    {{"ctrl.fn.alt_fire_phone.label", "ctrl.fn.alt_fire_phone.text"},
+     {"ctrl.fn.alt_fire.label", "ctrl.fn.alt_fire.text"}},
+    {{"ctrl.fn.aim.label", "ctrl.fn.aim.text"}, {"ctrl.fn.handbrake.label", "ctrl.fn.handbrake.text"}},
+    {{"ctrl.fn.cam_view.label", "ctrl.fn.cam_view.foot_text"},
+     {"ctrl.fn.cam_view.label", "ctrl.fn.cam_view.veh_text"}},
+    {{"ctrl.fn.crouch.label", "ctrl.fn.crouch.text"}, {"ctrl.fn.horn.label", "ctrl.fn.horn.text"}},
+    {{"ctrl.fn.look_behind.label", "ctrl.fn.look_behind.text"},
+     {"ctrl.fn.sub_mission.label", "ctrl.fn.sub_mission.text"}},
+    {{"ctrl.fn.grp_fwd.label", "ctrl.fn.grp_fwd.text"}, {"ctrl.fn.next_stn.label", "ctrl.fn.next_stn.text"}},
+    {{"ctrl.fn.ans_yes.label", "ctrl.fn.ans_yes.text"}, {"ctrl.fn.yes_skip.label", "ctrl.fn.yes_skip.text"}},
+    {{"ctrl.fn.grp_back.label", "ctrl.fn.grp_back.text"}, {"ctrl.fn.prev_stn.label", "ctrl.fn.prev_stn.text"}},
+    {{"ctrl.fn.ans_no.label", "ctrl.fn.ans_no.text"}, {"ctrl.fn.ans_no.label", "ctrl.fn.ans_no.text"}},
+    {{"ctrl.fn.walk.label", "ctrl.fn.walk.text"}, {NULL, NULL}},
+    {{NULL, NULL}, {"ctrl.fn.skip_track.label", "ctrl.fn.skip_track.text"}},
+    {{NULL, NULL}, {"ctrl.fn.look_back.label", "ctrl.fn.look_back.text"}},
+    {{NULL, NULL}, {"ctrl.fn.shoot_left.label", "ctrl.fn.shoot_left.text"}},
+    {{NULL, NULL}, {"ctrl.fn.shoot_right.label", "ctrl.fn.shoot_right.text"}},
 };
 
 bool IsPermutation(const unsigned char *values, int count)
@@ -354,12 +354,12 @@ bool Port3dsFunctionListed(int set, int function)
 
 const char *Port3dsFunctionLabel(int set, int function)
 {
-    return Port3dsFunctionListed(set, function) ? functions[function][set].label : "";
+    return Port3dsFunctionListed(set, function) ? PortLocGet(functions[function][set].label) : "";
 }
 
 const char *Port3dsFunctionText(int set, int function)
 {
-    return Port3dsFunctionListed(set, function) ? functions[function][set].text : "";
+    return Port3dsFunctionListed(set, function) ? PortLocGet(functions[function][set].text) : "";
 }
 
 unsigned Port3dsFunctionParts(int function)
@@ -583,22 +583,23 @@ int Port3dsJoyButtonFunction(int joyButton)
 
 const char *Port3dsAxisSourceName(int source)
 {
-    static const char *const names[PORT3DS_AXES] = {"CIRCLE PAD X", "CIRCLE PAD Y", "C-STICK X", "C-STICK Y"};
-    return source >= 0 && source < PORT3DS_AXES ? names[source] : "";
+    static const char *const keys[PORT3DS_AXES] = {"ctrl.axis.cpad_x", "ctrl.axis.cpad_y", "ctrl.axis.cstick_x",
+                                                   "ctrl.axis.cstick_y"};
+    return source >= 0 && source < PORT3DS_AXES ? PortLocGet(keys[source]) : "";
 }
 
 const char *Port3dsAxisDirectionName(const Port3dsControlMap &map, int set, int axis, bool positive)
 {
-    static const char *const names[PORT3DS_AXES][2] = {
-        {"Circle Pad Left", "Circle Pad Right"},
-        {"Circle Pad Up", "Circle Pad Down"},
-        {"C-Stick Left", "C-Stick Right"},
-        {"C-Stick Up", "C-Stick Down"},
+    static const char *const keys[PORT3DS_AXES][2] = {
+        {"ctrl.dir.cpad_left", "ctrl.dir.cpad_right"},
+        {"ctrl.dir.cpad_up", "ctrl.dir.cpad_down"},
+        {"ctrl.dir.cstick_left", "ctrl.dir.cstick_right"},
+        {"ctrl.dir.cstick_up", "ctrl.dir.cstick_down"},
     };
     if (axis < 0 || axis >= PORT3DS_AXES)
         return "";
     const bool physical = Port3dsAxisInverted(map, set, axis) ? !positive : positive;
-    return names[map.axes[axis]][physical ? 1 : 0];
+    return PortLocGet(keys[map.axes[axis]][physical ? 1 : 0]);
 }
 
 void Port3dsCycleInversion(Port3dsControlMap *map, int axis, int step)
@@ -614,9 +615,10 @@ void Port3dsCycleInversion(Port3dsControlMap *map, int axis, int step)
 
 const char *Port3dsInversionName(const Port3dsControlMap &map, int axis)
 {
-    static const char *const names[PORT3DS_ALL_SETS + 1] = {"OFF", "ON FOOT", "IN VEHICLE", "BOTH"};
+    static const char *const keys[PORT3DS_ALL_SETS + 1] = {"common.off", "val.gyro_on_foot", "val.in_vehicle",
+                                                           "val.both"};
     const int inverted = map.inverted[axis] & PORT3DS_ALL_SETS;
-    return axis < PORT3DS_AXIS_CAMERA_X && inverted ? "ON" : names[inverted];
+    return axis < PORT3DS_AXIS_CAMERA_X && inverted ? PortLocGet("common.on") : PortLocGet(keys[inverted]);
 }
 
 unsigned Port3dsRemapButtons(const Port3dsControlMap &map, int setId, unsigned buttons, bool inMenu, bool dpadTaken,

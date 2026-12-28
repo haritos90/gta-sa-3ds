@@ -41,6 +41,9 @@ const int32 SETTINGS_FILE_VERSION = 6;
 #include "../win/osw.h"
 #include "../Core/Renderer.h"
 #include "../Core/UserSettings.h"
+#ifdef PLATFORM_3DS
+#include "loc_3ds.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1528,11 +1531,21 @@ void InitialiseLanguages(int32 SystemLanguage)
         strncpy(Entry.m_szName, Keys[Language], sizeof(Entry.m_szName));
         pEntries[NumEntries++] = Entry;
     }
+#ifdef PLATFORM_3DS
+    {
+        sMenuEntry PortLangEntry = {
+            MENUOPT_3DS_PORT_LANGUAGE, "3DS_LNG", TI_OPTION, SCR_LANGUAGE, 0, 57, 306, {MENU_ALIGN_LEFT, 0}};
+        pEntries[NumEntries++] = PortLangEntry;
+    }
+#endif
     pEntries[NumEntries++] = Back;
     memset(&pEntries[NumEntries], 0, (NUM_MENU_ENTRIES - NumEntries) * sizeof(sMenuEntry));
 
     FrontEndMenuManager.m_PrefsLanguage =
         SystemLanguage != LANGUAGE_ENGLISH && LanguageTextExists(SystemLanguage) ? SystemLanguage : LANGUAGE_ENGLISH;
+#ifdef PLATFORM_3DS
+    PortLocSyncGameLanguage(FrontEndMenuManager.m_PrefsLanguage);
+#endif
 }
 
 // List the mission packs (MPACK//MPACK<n>//MPACK.DAT in the user's documents, n up to 24): each file holds

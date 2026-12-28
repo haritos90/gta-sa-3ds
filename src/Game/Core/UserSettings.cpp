@@ -445,6 +445,7 @@ const UserSettingsKey UserSettingsKeys[] = {
 #undef BINDING
     {"Game", "Language", "English, French, German, Italian or Spanish"},
 #ifdef PLATFORM_3DS
+    {"Game", "PortLanguage", "Port UI language: auto (follows game), en, fr, de, it, es, ru, uk, pt-br, pl, or tr"},
     {"Game", "SkipIntro", "0 (the default) shows the startup title screens, 1 skips straight into loading"},
 #else
     {"Game", "SkipIntro", "1 skips the logos and the intro movie at the start, 0 shows them"},
@@ -1253,6 +1254,7 @@ const NamedKey NamedKeys[] = {
     {"ControlMap", "Controls", "ControlMap", false, NamedKey::TEXT, 0, 0, NULL},
 #endif
 #ifdef PLATFORM_3DS
+    {"PortLanguage", "Game", "PortLanguage", false, NamedKey::TEXT, 0, 0, "auto"},
     {"SkipIntro", "Game", "SkipIntro", false, NamedKey::BOOL, 0, 1, "0"},
 #else
     {"SkipIntro", "Game", "SkipIntro", false, NamedKey::BOOL, 0, 1, "1"},  // on by default since #5683

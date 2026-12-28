@@ -16,6 +16,7 @@
 #include "frontend_3ds.h"
 #include "gyro_3ds.h"
 #include "input_3ds.h"
+#include "loc_3ds.h"
 #include "memory_3ds.h"
 #include "paths_public_3ds.h"
 #include "registry_3ds.h"
@@ -75,6 +76,7 @@ int8 gChosenBottomScreenMode = -1;
 int8 gChosenTopHudMode = -1;
 int8 gChosenTop2DMode = -1;
 int32 gChosenBottomBrightness = -1;
+int8 gChosenPortLanguage = -1;
 
 int32 gChosenCirclePadSensitivity = -1;
 int32 gChosenCStickSensitivity = -1;
@@ -352,14 +354,23 @@ bool gScreensInitialized = false;
 PortCheatKbLayout gCheatKbLayout;
 PortCheatKbState gCheatKbState;
 bool gCheatKbInitialized = false;
+uint32_t gCheatKbLocRevision = 0;
 
 void EnsureCheatKbInitialized()
 {
-    if (gCheatKbInitialized)
-        return;
-    PortCheatKbBuildLayout(&gCheatKbLayout);
-    PortCheatKbInit(&gCheatKbState);
-    gCheatKbInitialized = true;
+    const uint32_t rev = PortLocRevision();
+    if (!gCheatKbInitialized)
+    {
+        PortCheatKbBuildLayout(&gCheatKbLayout);
+        PortCheatKbInit(&gCheatKbState);
+        gCheatKbInitialized = true;
+        gCheatKbLocRevision = rev;
+    }
+    else if (gCheatKbLocRevision != rev)
+    {
+        PortCheatKbBuildLayout(&gCheatKbLayout);
+        gCheatKbLocRevision = rev;
+    }
 }
 
 void DrawTopSolidRect(float x0, float y0, float x1, float y1, const CRGBA &color)
@@ -489,42 +500,42 @@ int PortUpdateActions(const PortUpdateStatus &status, UpdateUiAction actions[3],
     case PORT_UPDATE_VERIFYING:
     case PORT_UPDATE_INSTALLING:
         actions[0] = UPD_ACT_CANCEL;
-        labels[0] = "CANCEL";
+        labels[0] = PortLocGet("common.cancel");
         return 1;
     case PORT_UPDATE_AVAILABLE:
         actions[0] = UPD_ACT_INSTALL;
-        labels[0] = "INSTALL UPDATE";
+        labels[0] = PortLocGet("upd.act.install");
         actions[1] = UPD_ACT_CHECK;
-        labels[1] = "CHECK AGAIN";
+        labels[1] = PortLocGet("upd.act.check_again");
         actions[2] = UPD_ACT_BACK;
-        labels[2] = "BACK";
+        labels[2] = PortLocGet("common.back");
         return 3;
     case PORT_UPDATE_STAGED_CIA:
         actions[0] = UPD_ACT_INSTALL;
-        labels[0] = "TRY AGAIN";
+        labels[0] = PortLocGet("common.try_again");
         actions[1] = UPD_ACT_CHECK;
-        labels[1] = "CHECK AGAIN";
+        labels[1] = PortLocGet("upd.act.check_again");
         actions[2] = UPD_ACT_BACK;
-        labels[2] = "BACK";
+        labels[2] = PortLocGet("common.back");
         return 3;
     case PORT_UPDATE_READY_RESTART:
         actions[0] = UPD_ACT_RESTART;
-        labels[0] = "RESTART NOW";
+        labels[0] = PortLocGet("upd.act.restart_now");
         actions[1] = UPD_ACT_BACK;
-        labels[1] = "BACK";
+        labels[1] = PortLocGet("common.back");
         return 2;
     default:
         actions[0] = UPD_ACT_CHECK;
-        labels[0] = "CHECK FOR UPDATES";
+        labels[0] = PortLocGet("menu.opt.check_updates");
         actions[1] = UPD_ACT_BACK;
-        labels[1] = "BACK";
+        labels[1] = PortLocGet("common.back");
         return 2;
     }
 }
 
 void PrintAsciiLine(float x, float y, const char *ascii)
 {
-    char gxt[160];
+    char gxt[256];
     AsciiToGxtChar(ascii, gxt);
     CFont::PrintString(x, y, gxt);
 }
@@ -779,6 +790,29 @@ void SetBottomBrightness(int32 level)
     sprintf(value, "%d", (int)clamped);
     WriteRegistryString("BottomBrightness", value);
     PortBottomBrightnessSet(clamped, false);
+}
+
+int32 GetPortLanguage()
+{
+    if (gChosenPortLanguage < 0)
+    {
+        char text[32] = "";
+        PortLocPreference pref = PORT_LOC_PREF_AUTO;
+        if (ReadRegistryValue("PortLanguage", text, NULL, sizeof(text)) == 0 && text[0] != '\0')
+            PortLocParsePreference(text, &pref);
+        gChosenPortLanguage = (int8)pref;
+        PortLocSetPreference(pref);
+    }
+    return gChosenPortLanguage;
+}
+
+void SetPortLanguage(int32 pref)
+{
+    PortLocPreference clean = (pref >= 0 && pref < PORT_LOC_PREF_COUNT) ? (PortLocPreference)pref : PORT_LOC_PREF_AUTO;
+    gChosenPortLanguage = (int8)clean;
+    WriteRegistryString("PortLanguage", PortLocPreferenceCode(clean));
+    PortLocSetPreference(clean);
+    PortBottomUiMarkDirty();
 }
 
 int32 GetCirclePadSensitivity()
@@ -1132,17 +1166,18 @@ static int ButtonRowCount(int set)
 
 static const char *ButtonRowLabel(int set, int kind)
 {
-    static const char *const kLabels[BUTTON_ROW_KINDS - PORT3DS_FUNCTIONS][PORT3DS_SETS] = {
-        {"MOVE SIDEWAYS", "STEER"},
-        {"MOVE AHEAD / BACK", "LEAN / PITCH"},
-        {"LOOK SIDEWAYS", "LOOK SIDEWAYS"},
-        {"LOOK UP / DOWN", "LOOK UP / DOWN"},
-        {"PAUSE MENU", "PAUSE MENU"},
-        {"DIAGNOSTIC PAGE", "DIAGNOSTIC PAGE"},
-        {"DIAGNOSTIC LOG", "DIAGNOSTIC LOG"},
-        {"RESTORE DEFAULT BUTTONS", "RESTORE DEFAULT BUTTONS"},
+    static const char *const kLabelKeys[BUTTON_ROW_KINDS - PORT3DS_FUNCTIONS][PORT3DS_SETS] = {
+        {"ctrl.row.move_side", "ctrl.row.steer"},
+        {"ctrl.row.move_fwd", "ctrl.row.lean_pitch"},
+        {"ctrl.row.look_side", "ctrl.row.look_side"},
+        {"ctrl.row.look_vert", "ctrl.row.look_vert"},
+        {"menu.title.pause", "menu.title.pause"},
+        {"ctrl.row.diag_page", "ctrl.row.diag_page"},
+        {"ctrl.row.diag_log", "ctrl.row.diag_log"},
+        {"ctrl.row.restore_btns", "ctrl.row.restore_btns"},
     };
-    return kind < PORT3DS_FUNCTIONS ? Port3dsFunctionLabel(set, kind) : kLabels[kind - PORT3DS_FUNCTIONS][set];
+    return kind < PORT3DS_FUNCTIONS ? Port3dsFunctionLabel(set, kind)
+                                    : PortLocGet(kLabelKeys[kind - PORT3DS_FUNCTIONS][set]);
 }
 
 static void AppendText(char *text, size_t size, const char *format, ...)
@@ -1174,7 +1209,7 @@ static void AppendFunctionInput(char *text, size_t size, const Port3dsControlMap
     }
     // Two inputs of two buttons each are the longest text.
     char name[2 * PORT3DS_INPUT_NAME];
-    AppendText(text, size, "%s", input ? Port3dsInputName(input, name, sizeof(name)) : "NOT SET");
+    AppendText(text, size, "%s", input ? Port3dsInputName(input, name, sizeof(name)) : PortLocGet("common.none_set"));
 }
 
 static void ButtonRowValue(int set, int kind, char *text, size_t size)
@@ -1189,7 +1224,7 @@ static void ButtonRowValue(int set, int kind, char *text, size_t size)
     {
         const int axis = PORT3DS_AXIS_MOVE_X + kind - BUTTON_ROW_MOVE_X;
         AppendText(text, size, "%s%s", Port3dsAxisSourceName(map.axes[axis]),
-                   Port3dsAxisInverted(map, set, axis) ? " INVERTED" : "");
+                   Port3dsAxisInverted(map, set, axis) ? PortLocGet("ctrl.inverted_suffix") : "");
     }
     else if (kind == BUTTON_ROW_PAUSE)
     {
@@ -1226,7 +1261,8 @@ static void AppendCombinationNote(char *text, size_t size, int set, unsigned inp
     char name[PORT3DS_INPUT_NAME];
     if (input & PORT3DS_BUTTON_SELECT)
     {
-        AppendText(text, size, " Hold Select first, then press %s.",
+        AppendText(text, size, " ");
+        AppendText(text, size, PortLocGet("ctrl.pair.hold_select"),
                    Port3dsInputName(input & ~PORT3DS_BUTTON_SELECT, name, sizeof(name)));
         return;
     }
@@ -1239,10 +1275,15 @@ static void AppendCombinationNote(char *text, size_t size, int set, unsigned inp
             stopped[count++] = Port3dsFunctionLabel(set, function);
     }
     if (count == 2)
-        AppendText(text, size, " While held, the pair stops %s and %s. Pressed first, each acts briefly.", stopped[0],
-                   stopped[1]);
+    {
+        AppendText(text, size, " ");
+        AppendText(text, size, PortLocGet("ctrl.pair.two"), stopped[0], stopped[1]);
+    }
     else if (count == 1)
-        AppendText(text, size, " While held, the pair stops %s. Pressed first, it acts briefly.", stopped[0]);
+    {
+        AppendText(text, size, " ");
+        AppendText(text, size, PortLocGet("ctrl.pair.one"), stopped[0]);
+    }
 }
 
 // What the buttons gathered so far would do to a function.
@@ -1256,23 +1297,21 @@ static void AppendCaptureNote(char *text, size_t size, int set, int function)
     if (gathered == 0)
     {
         if (gButtonNews == BUTTON_NEWS_TOO_MANY)
-            AppendText(text, size, "Refused: three buttons are too many. ");
+            AppendText(text, size, "%s", PortLocGet("ctrl.cap.refused_many"));
         else if (gButtonNews == BUTTON_NEWS_RESERVED)
-            AppendText(text, size, "Refused: %s always belongs to the bottom screen. ",
+            AppendText(text, size, PortLocGet("ctrl.cap.refused_reserved"),
                        Port3dsInputName(gButtonRefused, name, sizeof(name)));
-        AppendText(text, size, "Press one button or two together, then release. A free input is taken, "
-                               "a used one exchanges places. Start cancels.");
+        AppendText(text, size, "%s", PortLocGet("ctrl.cap.prompt"));
         return;
     }
     if (Port3dsInputReserved(gathered))
     {
-        AppendText(text, size, "%s always belongs to the bottom screen.",
-                   Port3dsInputName(gathered, name, sizeof(name)));
+        AppendText(text, size, PortLocGet("ctrl.cap.reserved_now"), Port3dsInputName(gathered, name, sizeof(name)));
         return;
     }
     if (!Port3dsInputAssignable(gathered))
     {
-        AppendText(text, size, "Two buttons at most.");
+        AppendText(text, size, "%s", PortLocGet("ctrl.cap.two_max"));
         return;
     }
     const int holder = Port3dsInputHolder(map, set, gathered);
@@ -1282,18 +1321,18 @@ static void AppendCaptureNote(char *text, size_t size, int set, int function)
     Port3dsInputName(gathered, name, sizeof(name));
     if (holder == function)
     {
-        AppendText(text, size, "%s runs %s already.", name, Port3dsFunctionLabel(set, function));
+        AppendText(text, size, PortLocGet("ctrl.cap.already"), name, Port3dsFunctionLabel(set, function));
         return;
     }
     if (holder >= 0 && trial.sets[set].inputs[holder])
-        AppendText(text, size, "%s is used: %s would get %s in exchange.", name, Port3dsFunctionLabel(set, holder),
+        AppendText(text, size, PortLocGet("ctrl.cap.exchange"), name, Port3dsFunctionLabel(set, holder),
                    Port3dsInputName(trial.sets[set].inputs[holder], present, sizeof(present)));
     else if (holder >= 0)
-        AppendText(text, size, "%s is used: %s would lose its button.", name, Port3dsFunctionLabel(set, holder));
+        AppendText(text, size, PortLocGet("ctrl.cap.lose"), name, Port3dsFunctionLabel(set, holder));
     else if (present[0])
-        AppendText(text, size, "%s is free. Taking it makes %s free.", name, present);
+        AppendText(text, size, PortLocGet("ctrl.cap.free_swap"), name, present);
     else
-        AppendText(text, size, "%s is free.", name);
+        AppendText(text, size, PortLocGet("ctrl.cap.free"), name);
     AppendCombinationNote(text, size, set, gathered, function);
 }
 
@@ -1305,33 +1344,43 @@ static void AppendButtonNews(char *text, size_t size, int set, int function)
     char other[PORT3DS_INPUT_NAME];
     Port3dsInputName(inputs[function], name, sizeof(name));
     if (gButtonNews == BUTTON_NEWS_START)
-        AppendText(text, size, "Cancelled. Start always pauses and cannot be assigned.");
+        AppendText(text, size, "%s", PortLocGet("ctrl.news.cancelled"));
     else if (gButtonNews == BUTTON_NEWS_SAME)
-        AppendText(text, size, "Nothing changed: %s was on %s already.", label, name);
+        AppendText(text, size, PortLocGet("ctrl.news.same"), label, name);
     else if (gButtonNews == BUTTON_NEWS_DEFAULT_SAME)
-        AppendText(text, size, "Nothing changed: %s has its default.", label);
+        AppendText(text, size, PortLocGet("ctrl.news.default_same"), label);
     if (gButtonNews != BUTTON_NEWS_ASSIGNED && gButtonNews != BUTTON_NEWS_DEFAULT)
         return;
 
     const int exchanged = gButtonAssigned.exchanged;
     if (gButtonNews == BUTTON_NEWS_DEFAULT && !inputs[function])
-        AppendText(text, size, "Default: %s has no button of its own.", label);
+        AppendText(text, size, PortLocGet("ctrl.news.default_none"), label);
     else if (gButtonNews == BUTTON_NEWS_DEFAULT)
-        AppendText(text, size, "Default: %s is on %s again.", label, name);
+        AppendText(text, size, PortLocGet("ctrl.news.default_set"), label, name);
     else
-        AppendText(text, size, "%s: %s is on %s now.", exchanged >= 0 ? "Exchanged" : "Taken", label, name);
+        AppendText(text, size, PortLocGet(exchanged >= 0 ? "ctrl.news.exchanged" : "ctrl.news.taken"), label, name);
     if (exchanged >= 0 && inputs[exchanged])
-        AppendText(text, size, " %s moved to %s.", Port3dsFunctionLabel(set, exchanged),
+    {
+        AppendText(text, size, " ");
+        AppendText(text, size, PortLocGet("ctrl.news.other_moved"), Port3dsFunctionLabel(set, exchanged),
                    Port3dsInputName(inputs[exchanged], other, sizeof(other)));
+    }
     else if (exchanged >= 0)
-        AppendText(text, size, " %s has no button any more.", Port3dsFunctionLabel(set, exchanged));
+    {
+        AppendText(text, size, " ");
+        AppendText(text, size, PortLocGet("ctrl.news.other_lost"), Port3dsFunctionLabel(set, exchanged));
+    }
     else if (gButtonAssigned.freed)
-        AppendText(text, size, " %s is free.", Port3dsInputName(gButtonAssigned.freed, other, sizeof(other)));
+    {
+        AppendText(text, size, " ");
+        AppendText(text, size, PortLocGet("ctrl.news.freed"),
+                   Port3dsInputName(gButtonAssigned.freed, other, sizeof(other)));
+    }
 }
 
 static void DescribeButtonRow(int position, PortControlMapCard *card)
 {
-    static const char *const kSetNames[PORT3DS_SETS] = {"on foot", "in vehicle"};
+    static const char *const kSetKeys[PORT3DS_SETS] = {"ctrl.set.on_foot_lc", "ctrl.set.in_veh_lc"};
     const Port3dsControlMap &map = PortControlMap();
     const int set = gButtonMapSet;
     const int inForce = PortControlSet();
@@ -1340,27 +1389,28 @@ static void DescribeButtonRow(int position, PortControlMapCard *card)
     card->title = ButtonRowLabel(set, kind);
     if (kind == BUTTON_ROW_RESTORE)
     {
-        AppendText(card->body, size, "Gives every function its default button again, on foot and in vehicle. "
-                                     "Sticks, inversion, sensitivity and gyro aim stay as they are.");
+        AppendText(card->body, size, "%s", PortLocGet("ctrl.card.restore_body"));
         if (gButtonNews == BUTTON_NEWS_RESTORED)
-            AppendText(card->warning, sizeof(card->warning), "Restored: both sets have their default buttons.");
+            AppendText(card->warning, sizeof(card->warning), "%s", PortLocGet("ctrl.card.restored_warn"));
         return;
     }
 
-    AppendText(card->body, size, "Set: %s. In force now: %s.\n", kSetNames[set], kSetNames[inForce]);
+    AppendText(card->body, size, PortLocGet("ctrl.card.set_line"), PortLocGet(kSetKeys[set]),
+               PortLocGet(kSetKeys[inForce]));
     if (kind < PORT3DS_FUNCTIONS)
     {
         char name[PORT3DS_INPUT_NAME];
         char standard[PORT3DS_INPUT_NAME];
         const unsigned input = map.sets[set].inputs[kind];
         const unsigned defaultInput = Port3dsDefaultControlMap().sets[set].inputs[kind];
-        AppendText(card->body, size, "%s\nInput: %s (default: %s).", Port3dsFunctionText(set, kind),
-                   input ? Port3dsInputName(input, name, sizeof(name)) : "none of its own",
-                   defaultInput ? Port3dsInputName(defaultInput, standard, sizeof(standard)) : "none of its own");
+        AppendText(card->body, size, PortLocGet("ctrl.card.input_line"), Port3dsFunctionText(set, kind),
+                   input ? Port3dsInputName(input, name, sizeof(name)) : PortLocGet("ctrl.card.none_own"),
+                   defaultInput ? Port3dsInputName(defaultInput, standard, sizeof(standard))
+                                : PortLocGet("ctrl.card.none_own"));
         const unsigned unused = Port3dsUnusedButtons(map, set);
         if (unused)
         {
-            AppendText(card->body, size, "\nUnused buttons: ");
+            AppendText(card->body, size, "%s", PortLocGet("ctrl.card.unused_line"));
             AppendButtonList(card->body, size, unused);
             AppendText(card->body, size, ".");
         }
@@ -1374,21 +1424,19 @@ static void DescribeButtonRow(int position, PortControlMapCard *card)
         if (gButtonNews == BUTTON_NEWS_START)
             return;
         if (input == PORT3DS_BUTTON_SELECT)
-            AppendText(card->warning, sizeof(card->warning),
-                       " Select acts as a short tap on release, because it also begins combinations.");
+            AppendText(card->warning, sizeof(card->warning), " %s", PortLocGet("ctrl.card.select_tap"));
         else
             AppendCombinationNote(card->warning, sizeof(card->warning), set, input);
         return;
     }
     if (kind <= BUTTON_ROW_CAMERA_Y)
-        AppendText(card->body, size, "%s.\nStick Mapping changes this axis.",
-                   kind <= BUTTON_ROW_MOVE_Y ? "Walks, steers and flies" : "Turns the camera, the aim and turrets");
+        AppendText(card->body, size, PortLocGet("ctrl.card.axis_note"),
+                   PortLocGet(kind <= BUTTON_ROW_MOVE_Y ? "ctrl.card.axis_move" : "ctrl.card.axis_cam"));
     else if (kind == BUTTON_ROW_PAUSE)
-        AppendText(card->body, size, "Start always opens the menu. Start and HOME cannot be assigned.");
+        AppendText(card->body, size, "%s", PortLocGet("ctrl.card.pause_fixed"));
     else
-        AppendText(card->body, size, "%s\nThis combination is fixed.",
-                   kind == BUTTON_ROW_DIAG_PAGE ? "Turns to the next page of the diagnostics on the bottom screen."
-                                                : "Writes all diagnostic pages to the log file.");
+        AppendText(card->body, size, PortLocGet("ctrl.card.combo_fixed"),
+                   PortLocGet(kind == BUTTON_ROW_DIAG_PAGE ? "ctrl.card.diag_page_text" : "ctrl.card.diag_log_text"));
 }
 
 void PortFrontendDescribeControlMap(int selection, PortControlMapCard *card)
@@ -1402,12 +1450,17 @@ void PortFrontendDescribeControlMap(int selection, PortControlMapCard *card)
         return;
     }
     const Port3dsControlMap &map = PortControlMap();
-    static const char *const kAxes[PORT3DS_AXES] = {"Move X", "Move Y", "Camera X", "Camera Y"};
-    static const char *const kInverted[PORT3DS_ALL_SETS + 1] = {"", " inverted on foot", " inverted in vehicle",
-                                                                " inverted"};
+    static const char *const kAxisKeys[PORT3DS_AXES] = {"ctrl.stick_summary.move_x", "ctrl.stick_summary.move_y",
+                                                        "ctrl.stick_summary.cam_x", "ctrl.stick_summary.cam_y"};
+    static const char *const kInvKeys[PORT3DS_ALL_SETS + 1] = {NULL, "ctrl.stick_summary.inv_foot",
+                                                               "ctrl.stick_summary.inv_veh",
+                                                               "ctrl.stick_summary.inv_both"};
     for (int i = 0; i < PORT3DS_AXES; i++)
-        AppendText(card->body, sizeof(card->body), "%s%s: %s%s", i ? ", " : "Active: ", kAxes[i],
-                   Port3dsAxisSourceName(map.axes[i]), kInverted[map.inverted[i]]);
+    {
+        const char *inv = kInvKeys[map.inverted[i]] ? PortLocGet(kInvKeys[map.inverted[i]]) : "";
+        AppendText(card->body, sizeof(card->body), "%s%s: %s%s", i ? ", " : PortLocGet("ctrl.stick_summary.active"),
+                   PortLocGet(kAxisKeys[i]), Port3dsAxisSourceName(map.axes[i]), inv);
+    }
 }
 
 void PortFrontendResetControlsDefaults()
@@ -1501,9 +1554,16 @@ void PortFrontendInitScreens()
 
     aScreensPC[SCR_LANGUAGE].m_nParentScreen = SCR_OPTIONS;
     aScreensPC[SCR_LANGUAGE].m_nParentOption = 4;
-    aScreensPC[SCR_LANGUAGE].m_aEntries[2].m_nX = 320;
-    aScreensPC[SCR_LANGUAGE].m_aEntries[2].m_nY = 382;
-    aScreensPC[SCR_LANGUAGE].m_aEntries[2].m_Unknown10[0] = MENU_ALIGN_CENTRE;
+    for (int i = 0; i < NUM_MENU_ENTRIES; i++)
+    {
+        if (aScreensPC[SCR_LANGUAGE].m_aEntries[i].m_nAction == MENUOPT_BACK)
+        {
+            aScreensPC[SCR_LANGUAGE].m_aEntries[i].m_nX = 320;
+            aScreensPC[SCR_LANGUAGE].m_aEntries[i].m_nY = 382;
+            aScreensPC[SCR_LANGUAGE].m_aEntries[i].m_Unknown10[0] = MENU_ALIGN_CENTRE;
+            break;
+        }
+    }
 
     static const sMenuEntry kMainMenuUpdateEntry = {
         MENUOPT_NONE, "3DS_UAV", TI_ENTER, SCR_UPDATE, 0, 0, 0, {MENU_ALIGN_CENTRE, 0},
@@ -1534,6 +1594,8 @@ void PortFrontendOnLoadSettings(CMenuManager *menu)
     GetTopHudMode();
     GetTop2DMode();
     GetBottomBrightness();
+    GetPortLanguage();
+    PortLocSyncGameLanguage(menu->m_PrefsLanguage);
     GetCirclePadSensitivity();
     GetCStickSensitivity();
     GetCStickDeadzone();
@@ -1698,6 +1760,9 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
             menu->SetHelperText(HELPER_DEFAULTS);
         }
         return true;
+    case MENUOPT_3DS_PORT_LANGUAGE:
+        SetPortLanguage((GetPortLanguage() + (leftRight < 0 ? PORT_LOC_PREF_COUNT - 1 : 1)) % PORT_LOC_PREF_COUNT);
+        return true;
     case MENUOPT_UPDATE_OPEN:
         if (menu->m_MainMenu)
         {
@@ -1751,9 +1816,9 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
     {
         const char *hintAscii = NULL;
         if (strcmp(passedHelper, "FEH_MPB") == 0)
-            hintAscii = "D-PAD: SELECT   A: TOGGLE   B: BACK";
+            hintAscii = PortLocGet("hint.map_brief");
         else if (strcmp(passedHelper, "FEH_MPH") == 0)
-            hintAscii = "C-PAD: PAN  ZL/ZR: ZOOM  B: WP  A/Y: BACK";
+            hintAscii = PortLocGet("hint.map_controls");
         else if (strcmp(passedHelper, "FEH_SSA") == 0 || strcmp(passedHelper, "FET_RIG") == 0 ||
                  strcmp(passedHelper, "FET_CIG") == 0 || strcmp(passedHelper, "FET_EIG") == 0)
             return true;
@@ -1814,7 +1879,7 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
         char *text = TheText.Get("FET_STF");
         if (!text || text[0] == '\0')
         {
-            AsciiToGxtChar("FAILED TO SAVE STATS.", gGxtString);
+            AsciiToGxtChar(PortLocGet("menu.text.stats_save_failed"), gGxtString);
             text = gGxtString;
         }
         CFont::PrintStringFromBottom(footerX, footerY, text);
@@ -1831,43 +1896,42 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
         const bool saveFailed = UserSettingsSaveFailed();
         if (saveFailed)
         {
-            hint = "SETTINGS NOT SAVED: CHECK SD CARD";
+            hint = PortLocGet("hint.save_failed");
         }
         else if (currentScreen == SCR_3DS_EFFECTS)
         {
             if (action == MENUOPT_BACK)
-                hint = "A: SELECT   B: BACK";
+                hint = PortLocGet("hint.select_back");
             else if (action == MENUOPT_3DS_LIGHTING)
-                hint = "A/LEFT/RIGHT: CHANGE   B: BACK";
+                hint = PortLocGet("hint.change_back");
             else
-                hint = "A: TOGGLE   B: BACK";
+                hint = PortLocGet("hint.toggle_back");
         }
         else if (currentScreen == SCR_STATS)
         {
-            hint = (action == MENUOPT_SCROLL_STATS) ? "U/D: CATEGORY   L/R: SCROLL   B: BACK"
-                                                    : "A: SELECT   B: BACK";
+            hint = (action == MENUOPT_SCROLL_STATS) ? PortLocGet("hint.stats_scroll") : PortLocGet("hint.select_back");
         }
         else if (currentScreen == SCR_AUDIO)
         {
             if (action == MENUOPT_CHANNEL)
-                hint = "LEFT/RIGHT: STATION   B: BACK";
+                hint = PortLocGet("hint.station_back");
             else if (action == MENUOPT_SLIDER_MUSICVOLUME || action == MENUOPT_SLIDER_SFXVOLUME)
-                hint = "LEFT/RIGHT: ADJUST   B: BACK";
+                hint = PortLocGet("hint.adjust_back");
             else if (action == MENUOPT_JUMP || action == MENUOPT_BACK)
-                hint = "A: SELECT   B: BACK";
+                hint = PortLocGet("hint.select_back");
             else
-                hint = "A/LEFT/RIGHT: TOGGLE   B: BACK";
+                hint = PortLocGet("hint.toggle_lr_back");
         }
         else if (currentScreen == SCR_AUDIO_MP3)
         {
             if (action == MENUOPT_SCAN)
-                hint = "A: SCAN TRACKS   B: BACK";
+                hint = PortLocGet("hint.scan_back");
             else if (action == MENUOPT_BACK)
-                hint = "A: SELECT   B: BACK";
+                hint = PortLocGet("hint.select_back");
             else if (action == MENUOPT_PLAY_MODE)
-                hint = "A/LEFT/RIGHT: PLAY MODE   B: BACK";
+                hint = PortLocGet("hint.play_mode_back");
             else
-                hint = "A/LEFT/RIGHT: TOGGLE   B: BACK";
+                hint = PortLocGet("hint.toggle_lr_back");
         }
         else
         {
@@ -1882,16 +1946,16 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_SLIDER_CSTICK_DEADZONE:
             case MENUOPT_SLIDER_GYRO_SENS:
             case MENUOPT_CHANNEL:
-                hint = "LEFT/RIGHT: ADJUST   B: BACK";
+                hint = PortLocGet("hint.adjust_back");
                 break;
             case MENUOPT_3DS_BOTTOM_SCREEN:
-                hint = "A/L/R: CYCLE LAYOUT   B: BACK";
+                hint = PortLocGet("hint.cycle_layout_back");
                 break;
             case MENUOPT_3DS_TOP_HUD:
-                hint = "A/L/R: CYCLE TOP HUD   B: BACK";
+                hint = PortLocGet("hint.cycle_top_hud_back");
                 break;
             case MENUOPT_3DS_TOP_2D:
-                hint = "A/L/R: CYCLE 2D MODE   B: BACK";
+                hint = PortLocGet("hint.cycle_2d_mode_back");
                 break;
             case MENUOPT_3DS_VEHICLE_CAMERA:
             case MENUOPT_3DS_FOOT_CAMERA:
@@ -1901,7 +1965,8 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_AXIS_MOVE_Y:
             case MENUOPT_3DS_AXIS_CAMERA_X:
             case MENUOPT_3DS_AXIS_CAMERA_Y:
-                hint = "A/LEFT/RIGHT: CHANGE   B: BACK";
+            case MENUOPT_3DS_PORT_LANGUAGE:
+                hint = PortLocGet("hint.change_back");
                 break;
             case MENUOPT_GYRO_CALIBRATE:
             case MENUOPT_3DS_BUTTON_MAP:
@@ -1910,10 +1975,10 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_JUMP:
             case MENUOPT_JUMP_MOUSEJOYPAD:
             case MENUOPT_BACK:
-                hint = "A: SELECT   B: BACK";
+                hint = PortLocGet("hint.select_back");
                 break;
             default:
-                hint = "A/LEFT/RIGHT: TOGGLE   B: BACK";
+                hint = PortLocGet("hint.toggle_lr_back");
                 break;
             }
         }
@@ -2080,17 +2145,17 @@ char *PortFrontendGetScreenTitle(const char *titleKey)
 {
     // Supply 3DS screen titles directly without modifying original PC GXT archives.
     static const PortTextOverride kScreenTitles[] = {
-        {"3DS_DSH", "Display and HUD"},
-        {"3DS_GFX", "Graphics"},
-        {"3DS_VFX", "Advanced Effects"},
-        {"3DS_STM", "Stick Mapping"},
-        {"3DS_CHT", "Cheats"},
+        {"3DS_DSH", "menu.screen.display_hud"},
+        {"3DS_GFX", "menu.screen.graphics"},
+        {"3DS_VFX", "menu.screen.advanced_effects"},
+        {"3DS_STM", "menu.screen.stick_mapping"},
+        {"3DS_CHT", "menu.screen.cheats"},
     };
     for (size_t i = 0; i < sizeof(kScreenTitles) / sizeof(kScreenTitles[0]); i++)
     {
         if (strcmp(titleKey, kScreenTitles[i].key) == 0)
         {
-            AsciiToGxtChar(kScreenTitles[i].label, gGxtString);
+            AsciiToGxtChar(PortLocGet(kScreenTitles[i].label), gGxtString);
             return gGxtString;
         }
     }
@@ -2103,15 +2168,15 @@ char *PortFrontendGetTextOverride(const char *textKey)
         return NULL;
     // Replace PC-specific User Track prompts and add SD save-read error text.
     static const PortTextOverride kTextOverrides[] = {
-        {"FEA_SUB", "Put OGG, MP3, or WAV files in /3ds/gtasa/user/User Tracks/"},
-        {"FEA_SMP", "SCANNING USER TRACKS - PLEASE WAIT~n~~n~Press B to cancel"},
-        {"3DS_LRD", "Could not read saved game from SD card. Try again."},
+        {"FEA_SUB", "menu.text.user_tracks_sub"},
+        {"FEA_SMP", "menu.text.user_tracks_scan"},
+        {"3DS_LRD", "menu.text.save_read_error"},
     };
     for (size_t i = 0; i < sizeof(kTextOverrides) / sizeof(kTextOverrides[0]); i++)
     {
         if (strcmp(textKey, kTextOverrides[i].key) == 0)
         {
-            AsciiToGxtChar(kTextOverrides[i].label, gGxtString);
+            AsciiToGxtChar(PortLocGet(kTextOverrides[i].label), gGxtString);
             return gGxtString;
         }
     }
@@ -2142,7 +2207,7 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
     const char *name = aScreens[menu->PortCurrentScreen()].m_aEntries[optionIndex].m_szName;
     if (strcmp(name, "3DS_UPD") == 0)
     {
-        AsciiToGxtChar("CHECK FOR UPDATES", gGxtString);
+        AsciiToGxtChar(PortLocGet("menu.opt.check_updates"), gGxtString);
         *outLabel = gGxtString;
         if (!menu->m_MainMenu)
         {
@@ -2153,7 +2218,7 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
     }
     if (strcmp(name, "3DS_UAV") == 0)
     {
-        AsciiToGxtChar("UPDATE AVAILABLE", gGxtString);
+        AsciiToGxtChar(PortLocGet("menu.opt.update_available"), gGxtString);
         *outLabel = gGxtString;
         if (optionIndex != menu->CurrentOption)
             CFont::SetColor(CRGBA(214, 179, 98, 255));
@@ -2161,55 +2226,56 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
     }
 
     static const PortTextOverride kEntryLabels[] = {
-        {"3DS_CHT", "CHEATS"},
-        {"3DS_FPS", "FPS COUNTER"},
-        {"3DS_S3D", "STEREOSCOPIC 3D"},
-        {"3DS_DSH", "DISPLAY & HUD"},
-        {"3DS_GFX", "GRAPHICS"},
-        {"3DS_VFX", "ADVANCED EFFECTS"},
-        {"3DS_LGT", "LIGHTING"},
-        {"3DS_SHD", "SHADOWS"},
-        {"3DS_BLM", "BLOOM / RADIOSITY"},
-        {"3DS_RTS", "PLAYER SHADOW"},
-        {"3DS_FGL", "PED FRAG LIGHTING"},
-        {"3DS_STS", "STENCIL SHADOWS"},
-        {"3DS_MFX", "WORLD REFLECTIONS"},
-        {"3DS_HQT", "HQ VEHICLE / FX TEX"},
-        {"3DS_GSK", "GPU SKINNING"},
-        {"3DS_BOT", "BOTTOM SCREEN"},
-        {"3DS_THU", "TOP HUD"},
-        {"3DS_T2D", "TOP 2D MODE"},
-        {"FED_BRI", "TOP BRIGHTNESS"},
-        {"3DS_BBR", "BOTTOM BRIGHTNESS"},
-        {"3DS_CPS", "CIRCLE PAD SENS"},
-        {"3DS_CSS", "C-STICK SENS"},
-        {"3DS_CSD", "C-STICK DEADZONE"},
-        {"3DS_SCV", "STICK CURVE"},
-        {"3DS_VCM", "VEHICLE CAMERA"},
-        {"3DS_FCM", "ON-FOOT CAMERA"},
-        {"3DS_GYR", "GYRO AIM"},
-        {"3DS_GYS", "GYRO SENSITIVITY"},
-        {"3DS_GYL", "GYRO BREAKS LOCK"},
-        {"3DS_GYC", "CALIBRATE GYRO"},
-        {"3DS_BTM", "BUTTONS"},
-        {"3DS_STM", "STICK MAPPING"},
-        {"3DS_SPR", "STICK LAYOUT"},
-        {"3DS_AMX", "MOVE / STEER X"},
-        {"3DS_AMY", "MOVE / LEAN Y"},
-        {"3DS_ACX", "CAMERA / AIM X"},
-        {"3DS_ACY", "CAMERA / AIM Y"},
-        {"3DS_IMX", "INVERT MOVE X"},
-        {"3DS_IMY", "INVERT MOVE Y"},
-        {"3DS_ICX", "INVERT CAMERA X"},
-        {"3DS_ICY", "INVERT CAMERA Y"},
-        {"3DS_DAL", "ALL CONTROLS"},
-        {"3DS_DBT", "ONLY BUTTONS"},
+        {"3DS_CHT", "menu.title.cheats"},
+        {"3DS_FPS", "menu.opt.fps_counter"},
+        {"3DS_S3D", "menu.opt.stereo_3d"},
+        {"3DS_DSH", "menu.title.display_hud"},
+        {"3DS_GFX", "menu.title.graphics"},
+        {"3DS_VFX", "menu.title.advanced_effects"},
+        {"3DS_LGT", "menu.opt.lighting"},
+        {"3DS_SHD", "menu.opt.shadows"},
+        {"3DS_BLM", "menu.opt.bloom"},
+        {"3DS_RTS", "menu.opt.player_shadow"},
+        {"3DS_FGL", "menu.opt.ped_frag_light"},
+        {"3DS_STS", "menu.opt.stencil_shadows"},
+        {"3DS_MFX", "menu.opt.world_reflections"},
+        {"3DS_HQT", "menu.opt.hq_textures"},
+        {"3DS_GSK", "menu.opt.gpu_skinning"},
+        {"3DS_BOT", "menu.opt.bottom_screen"},
+        {"3DS_THU", "menu.opt.top_hud"},
+        {"3DS_T2D", "menu.opt.top_2d_mode"},
+        {"FED_BRI", "menu.opt.top_brightness"},
+        {"3DS_BBR", "menu.opt.bottom_brightness"},
+        {"3DS_CPS", "menu.opt.cpad_sens"},
+        {"3DS_CSS", "menu.opt.cstick_sens"},
+        {"3DS_CSD", "menu.opt.cstick_deadzone"},
+        {"3DS_SCV", "menu.opt.stick_curve"},
+        {"3DS_VCM", "menu.opt.vehicle_camera"},
+        {"3DS_FCM", "menu.opt.foot_camera"},
+        {"3DS_GYR", "menu.opt.gyro_aim"},
+        {"3DS_GYS", "menu.opt.gyro_sens"},
+        {"3DS_GYL", "menu.opt.gyro_lock_break"},
+        {"3DS_GYC", "menu.title.calibrate_gyro"},
+        {"3DS_BTM", "menu.title.buttons"},
+        {"3DS_STM", "menu.title.stick_mapping"},
+        {"3DS_SPR", "menu.opt.stick_layout"},
+        {"3DS_AMX", "menu.opt.move_steer_x"},
+        {"3DS_AMY", "menu.opt.move_lean_y"},
+        {"3DS_ACX", "menu.opt.camera_aim_x"},
+        {"3DS_ACY", "menu.opt.camera_aim_y"},
+        {"3DS_IMX", "menu.opt.invert_move_x"},
+        {"3DS_IMY", "menu.opt.invert_move_y"},
+        {"3DS_ICX", "menu.opt.invert_camera_x"},
+        {"3DS_ICY", "menu.opt.invert_camera_y"},
+        {"3DS_DAL", "menu.opt.all_controls"},
+        {"3DS_DBT", "menu.opt.only_buttons"},
+        {"3DS_LNG", "menu.opt.port_language"},
     };
     for (size_t i = 0; i < sizeof(kEntryLabels) / sizeof(kEntryLabels[0]); i++)
     {
         if (strcmp(name, kEntryLabels[i].key) == 0)
         {
-            AsciiToGxtChar(kEntryLabels[i].label, gGxtString);
+            AsciiToGxtChar(PortLocGet(kEntryLabels[i].label), gGxtString);
             *outLabel = gGxtString;
             if (!GetVfxShadows() && (strcmp(name, "3DS_RTS") == 0 || strcmp(name, "3DS_STS") == 0))
             {
@@ -2247,34 +2313,35 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     case MENUOPT_ONOFF_GPU_SKIN:
         return TheText.Get(GetVfxGpuSkinning() ? "FEM_ON" : "FEM_OFF");
     case MENUOPT_3DS_LIGHTING:
-        AsciiToGxtChar(GetLighting() == PORT_LIGHTING_PS2 ? "PS2" : "PC", printBuf);
+        AsciiToGxtChar(PortLocGet(GetLighting() == PORT_LIGHTING_PS2 ? "val.ps2" : "val.pc"), printBuf);
         return printBuf;
     case MENUOPT_3DS_BOTTOM_SCREEN:
     {
-        static const char *const kModeLabels[PORT_BOTTOM_MODE_COUNT] = {"FULL MAP", "GROVE SPLIT", "PANORAMA", "OFF",
-                                                                         "TOUCH STICKS"};
+        static const char *const kModeKeys[PORT_BOTTOM_MODE_COUNT] = {
+            "val.bottom_full_map", "val.bottom_grove_split", "val.bottom_panorama", "common.off",
+            "val.bottom_touch_sticks"};
         int32 mode = GetBottomScreenMode();
         if (mode < 0 || mode >= PORT_BOTTOM_MODE_COUNT)
             mode = 0;
-        AsciiToGxtChar(kModeLabels[mode], printBuf);
+        AsciiToGxtChar(PortLocGet(kModeKeys[mode]), printBuf);
         return printBuf;
     }
     case MENUOPT_3DS_TOP_HUD:
     {
-        static const char *const kTopHudLabels[3] = {"AUTO", "FULL", "MINIMAL"};
+        static const char *const kTopHudKeys[3] = {"val.auto", "val.full", "val.minimal"};
         int32 mode = GetTopHudMode();
         if (mode < 0 || mode > 2)
             mode = 0;
-        AsciiToGxtChar(kTopHudLabels[mode], printBuf);
+        AsciiToGxtChar(PortLocGet(kTopHudKeys[mode]), printBuf);
         return printBuf;
     }
     case MENUOPT_3DS_TOP_2D:
     {
-        static const char *const kTop2dLabels[3] = {"400X240", "2X AA", "800X240"};
+        static const char *const kTop2dKeys[3] = {"val.top2d_400", "val.top2d_2xaa", "val.top2d_800"};
         int32 mode = GetTop2DMode();
         if (mode < 0 || mode > 2)
             mode = 0;
-        AsciiToGxtChar(kTop2dLabels[mode], printBuf);
+        AsciiToGxtChar(PortLocGet(kTop2dKeys[mode]), printBuf);
         return printBuf;
     }
     case MENUOPT_SLIDER_CPAD_SENS:
@@ -2300,15 +2367,16 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     }
     case MENUOPT_STICK_CURVE:
     {
-        static const char *const kStickCurveLabels[PORT_3DS_STICK_CURVE_COUNT] = {"LINEAR", "SMOOTH", "FINE"};
+        static const char *const kStickCurveKeys[PORT_3DS_STICK_CURVE_COUNT] = {"val.curve_linear", "val.curve_smooth",
+                                                                                "val.curve_fine"};
         int32 mode = Port3dsClampStickCurve(GetStickCurve());
-        AsciiToGxtChar(kStickCurveLabels[mode], printBuf);
+        AsciiToGxtChar(PortLocGet(kStickCurveKeys[mode]), printBuf);
         return printBuf;
     }
     case MENUOPT_3DS_STICK_PRESET:
     {
-        static const char *const kPresetLabels[3] = {"DEFAULT", "SWAPPED", "CUSTOM"};
-        AsciiToGxtChar(kPresetLabels[Port3dsGetStickPreset(PortControlMap())], printBuf);
+        static const char *const kPresetKeys[3] = {"val.sticks_default", "val.sticks_swapped", "val.sticks_custom"};
+        AsciiToGxtChar(PortLocGet(kPresetKeys[Port3dsGetStickPreset(PortControlMap())]), printBuf);
         return printBuf;
     }
     case MENUOPT_3DS_AXIS_MOVE_X:
@@ -2325,18 +2393,19 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
         return printBuf;
     case MENUOPT_3DS_VEHICLE_CAMERA:
     {
-        static const char *const kVehicleCameraLabels[PORT_VEHICLE_CAMERA_COUNT] = {"AUTO", "FREE", "FREE: TANK"};
-        AsciiToGxtChar(kVehicleCameraLabels[GetVehicleCamera()], printBuf);
+        static const char *const kVehicleCameraKeys[PORT_VEHICLE_CAMERA_COUNT] = {"val.auto", "val.cam_free",
+                                                                                  "val.cam_free_tank"};
+        AsciiToGxtChar(PortLocGet(kVehicleCameraKeys[GetVehicleCamera()]), printBuf);
         return printBuf;
     }
     case MENUOPT_3DS_FOOT_CAMERA:
-        AsciiToGxtChar(GetFootCamera() == PORT_FOOT_CAMERA_FREE ? "FREE" : "AUTO", printBuf);
+        AsciiToGxtChar(PortLocGet(GetFootCamera() == PORT_FOOT_CAMERA_FREE ? "val.cam_free" : "val.auto"), printBuf);
         return printBuf;
     case MENUOPT_GYRO_AIM:
     {
         // Indexed by the stored value.
-        static const char *const kGyroAimLabels[3] = {"OFF", "FOOT + TANK", "ON FOOT"};
-        AsciiToGxtChar(kGyroAimLabels[GetGyroAimMode()], printBuf);
+        static const char *const kGyroAimKeys[3] = {"common.off", "val.gyro_foot_tank", "val.gyro_on_foot"};
+        AsciiToGxtChar(PortLocGet(kGyroAimKeys[GetGyroAimMode()]), printBuf);
         return printBuf;
     }
     case MENUOPT_SLIDER_GYRO_SENS:
@@ -2348,10 +2417,14 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     }
     case MENUOPT_GYRO_LOCK_BREAK:
     {
-        static const char *const kLockBreakLabels[4] = {"OFF", "SMALL", "MEDIUM", "LARGE"};
-        AsciiToGxtChar(kLockBreakLabels[GetGyroLockBreak()], printBuf);
+        static const char *const kLockBreakKeys[4] = {"common.off", "val.lock_small", "val.lock_medium",
+                                                      "val.lock_large"};
+        AsciiToGxtChar(PortLocGet(kLockBreakKeys[GetGyroLockBreak()]), printBuf);
         return printBuf;
     }
+    case MENUOPT_3DS_PORT_LANGUAGE:
+        AsciiToGxtChar(PortLocPreferenceLabel((PortLocPreference)GetPortLanguage()), printBuf);
+        return printBuf;
     default:
         return NULL;
     }
@@ -2616,7 +2689,7 @@ void CMenuManager::DrawUpdateScreen()
     CFont::SetEdge(1);
     CFont::SetColor(HudColour.GetRGBA(HUD_COLOUR_LIGHTBLUE));
     CFont::SetDropColor(HudColour.GetRGBA(HUD_COLOUR_BLACK));
-    PrintAsciiLine(StretchX(MENU_TITLE_X), StretchY(MENU_TITLE_Y), "Updates");
+    PrintAsciiLine(StretchX(MENU_TITLE_X), StretchY(MENU_TITLE_Y), PortLocGet("menu.screen.updates"));
 
     // Centered version and transfer status block in subtitle body tier.
     CFont::SetOrientation(FO_CENTRE);
@@ -2626,16 +2699,17 @@ void CMenuManager::DrawUpdateScreen()
     CFont::SetDropColor(CRGBA(0, 0, 0, 255));
     CFont::SetColor(CRGBA(172, 203, 241, 255));
 
-    char line[160];
-    snprintf(line, sizeof(line), "Current: v%s (CIA)", status.currentVersion[0] ? status.currentVersion : "0.0.0");
+    char line[224];
+    snprintf(line, sizeof(line), PortLocGet("upd.current_fmt"),
+             status.currentVersion[0] ? status.currentVersion : "0.0.0");
     PrintAsciiLine(StretchX(320.0f), StretchY(112.0f), line);
 
     if (status.latestVersion[0])
-        snprintf(line, sizeof(line), "Latest: v%s", status.latestVersion);
+        snprintf(line, sizeof(line), PortLocGet("upd.latest_fmt"), status.latestVersion);
     else if (status.state == PORT_UPDATE_CHECKING)
-        snprintf(line, sizeof(line), "Latest: Checking GitHub...");
+        snprintf(line, sizeof(line), "%s", PortLocGet("upd.latest_checking"));
     else
-        snprintf(line, sizeof(line), "Latest: --");
+        snprintf(line, sizeof(line), "%s", PortLocGet("upd.latest_none"));
     PrintAsciiLine(StretchX(320.0f), StretchY(142.0f), line);
 
     const bool installFailed = status.state == PORT_UPDATE_STAGED_CIA;
@@ -2647,7 +2721,7 @@ void CMenuManager::DrawUpdateScreen()
         CFont::SetColor(CRGBA(225, 225, 225, 255));
 
     const char *detail = status.detail[0] ? status.detail : "github.com/haritos90/gta-sa-3ds";
-    char detailGxt[160];
+    char detailGxt[224];
     AsciiToGxtChar(detail, detailGxt);
     float detailSx = 0.0f;
     float detailSy = 0.0f;
@@ -2681,7 +2755,7 @@ void CMenuManager::DrawUpdateScreen()
         {
             PortSetMenuTierScale(PORT_UI_TIER_HINT_FOOTER, true);
             CFont::SetColor(CRGBA(150, 160, 172, 255));
-            snprintf(line, sizeof(line), "Code 0x%08X", (unsigned)status.installResult);
+            snprintf(line, sizeof(line), PortLocGet("upd.code_fmt"), (unsigned)status.installResult);
             PrintAsciiLine(StretchX(320.0f), StretchY(detailBottom + 4.0f), line);
             detailBottom += 4.0f + CFont::GetHeight() / (RsGlobal.screenHeight / DEFAULT_HUD_HEIGHT);
             PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
@@ -2730,8 +2804,8 @@ void CMenuManager::DrawUpdateScreen()
         CFont::SetEdge(1);
         CFont::SetDropColor(CRGBA(0, 0, 0, 255));
         CFont::SetColor(CRGBA(226, 192, 99, 255));
-        char warnGxt[160];
-        AsciiToGxtChar("Custom build: update replaces custom banner, icon, and tune", warnGxt);
+        char warnGxt[224];
+        AsciiToGxtChar(PortLocGet("upd.custom_warn_short"), warnGxt);
         float warnY = contentBottom + (showBar ? 6.0f : 10.0f);
         Int16 warnLines = CFont::GetNumberLines(StretchX(320.0f), StretchY(warnY), warnGxt);
         if (warnLines < 1)
@@ -2755,7 +2829,7 @@ void CMenuManager::DrawUpdateScreen()
     for (int i = 0; i < actionCount; i++)
     {
         float itemY = baseY + i * 38.0f;
-        char optGxt[64];
+        char optGxt[96];
         AsciiToGxtChar(labels[i], optGxt);
         CFont::SetColor(i == CurrentOption ? CRGBA(172, 203, 241, 255) : CRGBA(74, 90, 107, 255));
         CFont::PrintString(StretchX(320.0f), StretchY(itemY), optGxt);
@@ -2778,8 +2852,8 @@ void CMenuManager::DrawUpdateScreen()
     CFont::SetEdge(1);
     CFont::SetDropColor(CRGBA(0, 0, 0, 255));
     CFont::SetColor(CRGBA(172, 203, 241, 255));
-    char helpGxt[96];
-    AsciiToGxtChar("A: SELECT   B: BACK", helpGxt);
+    char helpGxt[160];
+    AsciiToGxtChar(PortLocGet("hint.select_back"), helpGxt);
     CFont::PrintStringFromBottom(StretchX(HELPER_TEXT_X), RsGlobal.screenHeight - StretchY(HELPER_TEXT_BOTTOM), helpGxt);
 }
 
@@ -2965,7 +3039,7 @@ void CMenuManager::DrawCheatsScreen()
     CFont::SetEdge(1);
     CFont::SetColor(HudColour.GetRGBA(HUD_COLOUR_LIGHTBLUE));
     CFont::SetDropColor(HudColour.GetRGBA(HUD_COLOUR_BLACK));
-    PrintAsciiLine(StretchX(MENU_TITLE_X), StretchY(MENU_TITLE_Y), "Cheats");
+    PrintAsciiLine(StretchX(MENU_TITLE_X), StretchY(MENU_TITLE_Y), PortLocGet("menu.screen.cheats"));
 
     // Concise prompt above the code field.
     CFont::SetOrientation(FO_CENTRE);
@@ -2975,7 +3049,7 @@ void CMenuManager::DrawCheatsScreen()
     CFont::SetEdge(2);
     CFont::SetDropColor(CRGBA(0, 0, 0, 255));
     CFont::SetColor(CRGBA(210, 218, 228, 255));
-    PrintAsciiLine(StretchX(320.0f), StretchY(108.0f), "Enter a PC cheat code below");
+    PrintAsciiLine(StretchX(320.0f), StretchY(108.0f), PortLocGet("cheat.prompt"));
 
     // Recessed code display box showing typed characters and a blinking caret.
     const bool readyToSubmit = state.inputLen >= PORT_CHEAT_KB_MIN_CODE_LEN;
@@ -3017,7 +3091,7 @@ void CMenuManager::DrawCheatsScreen()
         CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
         PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
         CFont::SetColor(CRGBA(130, 140, 152, 255));
-        PrintAsciiLine(StretchX(320.0f), StretchY(165.0f), "TYPE CODE BELOW");
+        PrintAsciiLine(StretchX(320.0f), StretchY(165.0f), PortLocGet("cheat.type_below"));
     }
 
     // PC-authentic activation/deactivation confirmation banner inside the Cheats menu.
@@ -3027,7 +3101,7 @@ void CMenuManager::DrawCheatsScreen()
         CRGBA edge(92, 184, 88, 255);
         CRGBA titleCol(168, 242, 160, 255);
         const char *gxtMessage = TheText.Get("CHEAT1");
-        char fallbackGxt[64];
+        char fallbackGxt[96];
 
         if (state.status == PORT_CHEAT_KB_STATUS_DEACTIVATED)
         {
@@ -3041,7 +3115,7 @@ void CMenuManager::DrawCheatsScreen()
             fill = CRGBA(44, 34, 16, 235);
             edge = CRGBA(226, 192, 99, 255);
             titleCol = CRGBA(255, 228, 152, 255);
-            AsciiToGxtChar("Not possible now", fallbackGxt);
+            AsciiToGxtChar(PortLocGet("cheat.not_possible"), fallbackGxt);
             gxtMessage = fallbackGxt;
         }
         else if (state.status == PORT_CHEAT_KB_STATUS_INVALID)
@@ -3049,12 +3123,12 @@ void CMenuManager::DrawCheatsScreen()
             fill = CRGBA(48, 20, 20, 235);
             edge = CRGBA(215, 92, 92, 255);
             titleCol = CRGBA(255, 168, 168, 255);
-            AsciiToGxtChar("Invalid cheat", fallbackGxt);
+            AsciiToGxtChar(PortLocGet("cheat.invalid"), fallbackGxt);
             gxtMessage = fallbackGxt;
         }
         else if (!gxtMessage || !gxtMessage[0])
         {
-            AsciiToGxtChar("Cheat activated", fallbackGxt);
+            AsciiToGxtChar(PortLocGet("cheat.activated"), fallbackGxt);
             gxtMessage = fallbackGxt;
         }
 
@@ -3074,8 +3148,8 @@ void CMenuManager::DrawCheatsScreen()
             PortSetMenuTierScale(PORT_UI_TIER_HINT_FOOTER, true);
             CFont::SetEdge(1);
             CFont::SetColor(CRGBA(225, 225, 225, 255));
-            char codeLine[64];
-            snprintf(codeLine, sizeof(codeLine), "Code: %s", state.lastCode);
+            char codeLine[96];
+            snprintf(codeLine, sizeof(codeLine), PortLocGet("cheat.code_fmt"), state.lastCode);
             PrintAsciiLine(StretchX(320.0f), StretchY(270.0f), codeLine);
         }
     }
@@ -3089,8 +3163,7 @@ void CMenuManager::DrawCheatsScreen()
     CFont::SetDropColor(CRGBA(0, 0, 0, 255));
     CFont::SetColor(CCheat::m_bHasPlayerCheated ? CRGBA(226, 192, 99, 255) : CRGBA(156, 168, 180, 255));
     PrintAsciiLine(StretchX(320.0f), StretchY(330.0f),
-                   CCheat::m_bHasPlayerCheated ? "Cheats active - saving marks your save file"
-                                               : "Saving after cheating marks your save file");
+                   PortLocGet(CCheat::m_bHasPlayerCheated ? "cheat.warn_active" : "cheat.warn_idle"));
 
     // Bottom helper prompt fitted cleanly on one line.
     float hintSx = 0.0f;
@@ -3103,8 +3176,8 @@ void CMenuManager::DrawCheatsScreen()
     CFont::SetEdge(1);
     CFont::SetDropColor(CRGBA(0, 0, 0, 255));
     CFont::SetColor(CRGBA(172, 203, 241, 255));
-    char helpGxt[128];
-    AsciiToGxtChar("A: KEY  X: DEL  Y: CLEAR  START: ENTER  B: BACK", helpGxt);
+    char helpGxt[160];
+    AsciiToGxtChar(PortLocGet("hint.cheats_footer"), helpGxt);
     PrintHelperFooter(helpGxt, hintSx, hintSy, StretchX(HELPER_TEXT_X - 16.0f), StretchX(HELPER_TEXT_X),
                       RsGlobal.screenHeight - StretchY(HELPER_TEXT_BOTTOM));
 }
@@ -3236,20 +3309,20 @@ void CMenuManager::DrawButtonMapScreen()
     CFont::SetEdge(1);
     CFont::SetColor(HudColour.GetRGBA(HUD_COLOUR_LIGHTBLUE));
     CFont::SetDropColor(HudColour.GetRGBA(HUD_COLOUR_BLACK));
-    PrintAsciiLine(StretchX(MENU_TITLE_X), StretchY(MENU_TITLE_Y), "Buttons");
+    PrintAsciiLine(StretchX(MENU_TITLE_X), StretchY(MENU_TITLE_Y), PortLocGet("menu.screen.buttons"));
 
     CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
     CFont::SetEdge(1);
     CFont::SetDropColor(CRGBA(0, 0, 0, 255));
-    char gxt[64];
-    static const char *const kTabs[PORT3DS_SETS] = {"ON FOOT", "IN VEHICLE"};
+    char gxt[128];
+    static const char *const kTabKeys[PORT3DS_SETS] = {"val.gyro_on_foot", "val.in_vehicle"};
     static const float kTabLeft[PORT3DS_SETS + 1] = {34.0f, 178.0f, 366.0f};
     for (int tab = 0; tab < PORT3DS_SETS; tab++)
     {
         if (tab == set)
             DrawTopSolidRect(StretchX(kTabLeft[tab]), StretchY(kButtonMapTabs - 2.0f), StretchX(kTabLeft[tab + 1] - 6.0f),
                              StretchY(kButtonMapTabs + kButtonMapPitch - 5.0f), CRGBA(49, 101, 148, 255));
-        AsciiToGxtChar(kTabs[tab], gxt);
+        AsciiToGxtChar(PortLocGet(kTabKeys[tab]), gxt);
         CFont::SetOrientation(FO_CENTRE);
         CFont::SetColor(tab == set ? bright : dim);
         PortPrintFitInBox(StretchX((kTabLeft[tab] + kTabLeft[tab + 1] - 6.0f) * 0.5f), StretchY(kButtonMapTabs), gxt,
@@ -3259,7 +3332,8 @@ void CMenuManager::DrawButtonMapScreen()
     if (unused)
     {
         // The card has the whole list, so a long one ends early here.
-        char list[sizeof(gxt)] = "UNUSED: ";
+        char list[sizeof(gxt)];
+        snprintf(list, sizeof(list), "%s", PortLocGet("ctrl.unused_prefix"));
         AppendButtonList(list, sizeof(list), unused);
         AsciiToGxtChar(list, gxt);
         CFont::SetOrientation(FO_RIGHT);
@@ -3285,7 +3359,7 @@ void CMenuManager::DrawButtonMapScreen()
         PortPrintFitInBox(StretchX(42.0f), StretchY(y), gxt, PORT_UI_TIER_MENU_COMPACT,
                           StretchX(kind == BUTTON_ROW_RESTORE ? 540.0f : 260.0f));
 
-        char value[2 * PORT3DS_INPUT_NAME];
+        char value[96];
         ButtonRowValue(set, kind, value, sizeof(value));
         // Gold marks the capture prompt and every binding that differs from the default.
         bool marked = kind < PORT3DS_FUNCTIONS &&
@@ -3299,9 +3373,9 @@ void CMenuManager::DrawButtonMapScreen()
                 Port3dsInputName(gathered, value, sizeof(value));
             else
                 AppendText(value, sizeof(value), "%s",
-                           gathered || gButtonNews == BUTTON_NEWS_TOO_MANY ? "TWO BUTTONS AT MOST"
-                           : gButtonNews == BUTTON_NEWS_RESERVED           ? "RESERVED, TRY ANOTHER"
-                                                                           : "PRESS ONE OR TWO");
+                           PortLocGet(gathered || gButtonNews == BUTTON_NEWS_TOO_MANY ? "ctrl.cap.too_many_val"
+                                      : gButtonNews == BUTTON_NEWS_RESERVED           ? "ctrl.cap.reserved_val"
+                                                                                      : "ctrl.cap.press_val"));
         }
         AsciiToGxtChar(value, gxt);
         CFont::SetOrientation(FO_RIGHT);
@@ -3325,11 +3399,11 @@ void CMenuManager::DrawButtonMapScreen()
     CFont::SetRightJustifyWrap(StretchX(12.0f));
     CFont::SetColor(bright);
     const int kind = ButtonRowAt(set, selection);
-    char help[64];
-    AsciiToGxtChar(gButtonCapture.active         ? "START: CANCEL"
-                   : kind < PORT3DS_FUNCTIONS    ? "LEFT/RIGHT: SET  A: CHANGE  SELECT: DEFAULT"
-                   : kind == BUTTON_ROW_RESTORE  ? "LEFT/RIGHT: SET   A: RESTORE   B: BACK"
-                                                 : "LEFT/RIGHT: SET   B: BACK",
+    char help[128];
+    AsciiToGxtChar(PortLocGet(gButtonCapture.active        ? "hint.btn_capture"
+                              : kind < PORT3DS_FUNCTIONS   ? "hint.btn_row"
+                              : kind == BUTTON_ROW_RESTORE ? "hint.btn_restore"
+                                                           : "hint.btn_fixed"),
                    help);
     PrintHelperFooter(help, hintSx, hintSy, StretchX(HELPER_TEXT_X - 16.0f), StretchX(HELPER_TEXT_X),
                       RsGlobal.screenHeight - StretchY(HELPER_TEXT_BOTTOM));
@@ -3464,29 +3538,17 @@ struct GyroPage
 
 // Indexed by the calibration step.
 const GyroPage kGyroPages[] = {
-    {"", "", {NULL, NULL, NULL}, ""},
-    {"PUT THE CONSOLE ON A TABLE",
-     "Leave the lid open. Press A, then take your hands off.",
-     {"START", NULL, NULL},
-     "A: START   B: BACK"},
-    {"HANDS OFF", "Measuring starts in", {NULL, NULL, NULL}, "B: BACK"},
-    {"DO NOT TOUCH THE CONSOLE", "Measuring. This takes a few seconds.", {NULL, NULL, NULL}, "B: BACK"},
-    {"THE CONSOLE MOVED",
-     "Do not touch it. The measurement starts again by itself.",
-     {NULL, NULL, NULL},
-     "B: BACK"},
-    {"IT KEEPS MOVING",
-     "This works only on a firm table, not in your hands. Put the console down, press A, and let go of it.",
-     {"TRY AGAIN", NULL, NULL},
-     "A: TRY AGAIN   B: BACK"},
-    {"CALIBRATION DONE",
-     "Pick up the console and turn it: the dot follows. Hold it still and the dot rests.",
-     {"FINISH", "CENTRE DOT", "REPEAT"},
-     "U/D: CHOOSE   A: SELECT   B: FINISH"},
-    {"NO SIGNAL FROM THE GYRO",
-     "The motion sensor of this console does not answer. Restart the console, then try again.",
-     {"BACK", NULL, NULL},
-     "A/B: BACK"},
+    {NULL, NULL, {NULL, NULL, NULL}, NULL},
+    {"gyro.prepare.head", "gyro.prepare.body", {"common.start", NULL, NULL}, "gyro.prepare.hint"},
+    {"desc.title.gyro_hands_off", "gyro.ready.body", {NULL, NULL, NULL}, "gyro.back_hint"},
+    {"gyro.measure.head", "gyro.measure.body", {NULL, NULL, NULL}, "gyro.back_hint"},
+    {"gyro.moved.head", "gyro.moved.body", {NULL, NULL, NULL}, "gyro.back_hint"},
+    {"desc.title.gyro_gave_up", "gyro.gave_up.body", {"common.try_again", NULL, NULL}, "gyro.gave_up.hint"},
+    {"gyro.done.head",
+     "gyro.done.body",
+     {"common.finish", "gyro.done.centre", "common.repeat"},
+     "gyro.done.hint"},
+    {"gyro.no_sensor.head", "gyro.no_sensor.body", {"common.back", NULL, NULL}, "gyro.no_sensor.hint"},
 };
 
 enum { GYRO_ROW_FINISH, GYRO_ROW_CENTRE, GYRO_ROW_REPEAT };
@@ -3527,7 +3589,7 @@ void CMenuManager::DrawGyroScreen()
     CFont::SetEdge(1);
     CFont::SetColor(HudColour.GetRGBA(HUD_COLOUR_LIGHTBLUE));
     CFont::SetDropColor(HudColour.GetRGBA(HUD_COLOUR_BLACK));
-    PrintAsciiLine(StretchX(MENU_TITLE_X), StretchY(MENU_TITLE_Y), "Calibrate Gyro");
+    PrintAsciiLine(StretchX(MENU_TITLE_X), StretchY(MENU_TITLE_Y), PortLocGet("menu.screen.calibrate_gyro"));
 
     CFont::SetOrientation(FO_CENTRE);
     CFont::SetDropColor(CRGBA(0, 0, 0, 255));
@@ -3538,13 +3600,13 @@ void CMenuManager::DrawGyroScreen()
                            step == PORT_GYRO_CALIBRATION_NO_SENSOR;
     CFont::SetColor(attention ? CRGBA(226, 192, 99, 255) : CRGBA(172, 203, 241, 255));
     PortSetMenuTierScale(PORT_UI_TIER_MENU_PRIMARY, false);
-    PrintAsciiLine(StretchX(320.0f), StretchY(done ? 92.0f : 112.0f), page.heading);
+    PrintAsciiLine(StretchX(320.0f), StretchY(done ? 92.0f : 112.0f), page.heading ? PortLocGet(page.heading) : "");
 
     CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
     PortSetMenuTierScale(PORT_UI_TIER_SUBTITLE_BODY, true);
     CFont::SetCentreSize(StretchX(500.0f));
     CFont::SetColor(CRGBA(225, 225, 225, 255));
-    PrintAsciiLine(StretchX(320.0f), StretchY(done ? 126.0f : 154.0f), page.body);
+    PrintAsciiLine(StretchX(320.0f), StretchY(done ? 126.0f : 154.0f), page.body ? PortLocGet(page.body) : "");
 
     if (step == PORT_GYRO_CALIBRATION_READY)
     {
@@ -3597,8 +3659,8 @@ void CMenuManager::DrawGyroScreen()
     {
         const float y = rowY + i * 38.0f;
         const bool selected = i == CurrentOption || rows == 1;
-        char gxt[32];
-        AsciiToGxtChar(page.rows[i], gxt);
+        char gxt[64];
+        AsciiToGxtChar(PortLocGet(page.rows[i]), gxt);
         CFont::SetColor(selected ? CRGBA(172, 203, 241, 255) : CRGBA(74, 90, 107, 255));
         CFont::PrintString(StretchX(rowX), StretchY(y), gxt);
         if (!selected)
@@ -3617,8 +3679,8 @@ void CMenuManager::DrawGyroScreen()
     CFont::SetOrientation(FO_RIGHT);
     CFont::SetEdge(1);
     CFont::SetColor(CRGBA(172, 203, 241, 255));
-    char hint[64];
-    AsciiToGxtChar(page.hint, hint);
+    char hint[128];
+    AsciiToGxtChar(page.hint ? PortLocGet(page.hint) : "", hint);
     PrintHelperFooter(hint, hintSx, hintSy, StretchX(HELPER_TEXT_X - 16.0f), StretchX(HELPER_TEXT_X),
                       RsGlobal.screenHeight - StretchY(HELPER_TEXT_BOTTOM));
 }

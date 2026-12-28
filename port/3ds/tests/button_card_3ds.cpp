@@ -1,5 +1,6 @@
 #include "control_map_3ds.h"
 #include "input_3ds.h"
+#include "loc_3ds.h"
 
 #include <stdarg.h>
 #include <stdio.h>

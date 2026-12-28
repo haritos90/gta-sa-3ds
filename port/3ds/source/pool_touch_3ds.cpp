@@ -1,4 +1,5 @@
 #include "pool_touch_3ds.h"
+#include "loc_3ds.h"
 
 #include <math.h>
 #include <string.h>
@@ -138,24 +139,24 @@ const char *PortPoolPhaseTitle(PortPoolPhase phase)
 {
     switch (phase) {
     case PORT_POOL_PHASE_CHALK:
-        return "CHALKING THE CUE";
+        return PortLocGet("pool.phase.chalk");
     case PORT_POOL_PHASE_PLACE:
-        return "PLACE THE CUE BALL";
+        return PortLocGet("pool.phase.place");
     case PORT_POOL_PHASE_AIM:
-        return "AIM";
+        return PortLocGet("pool.phase.aim");
     case PORT_POOL_PHASE_SHOOT:
-        return "SPIN AND SHOT";
+        return PortLocGet("pool.phase.shoot");
     case PORT_POOL_PHASE_WATCH:
-        return "SHOT IN PROGRESS";
+        return PortLocGet("pool.phase.watch");
     case PORT_POOL_PHASE_OPPONENT_CHALK:
     case PORT_POOL_PHASE_OPPONENT:
-        return "OPPONENT'S TURN";
+        return PortLocGet("pool.phase.opponent");
     case PORT_POOL_PHASE_CONTINUE:
-        return "END OF TURN";
+        return PortLocGet("pool.phase.continue");
     case PORT_POOL_PHASE_RESULT:
-        return "GAME OVER";
+        return PortLocGet("pool.phase.result");
     default:
-        return "PLEASE WAIT";
+        return PortLocGet("pool.phase.wait");
     }
 }
 
@@ -165,29 +166,34 @@ void PortPoolGetLayout(PortPoolPhase phase, PortPoolLayout *out)
     switch (phase) {
     case PORT_POOL_PHASE_CHALK:
     case PORT_POOL_PHASE_OPPONENT_CHALK:
-        AddWidget(out, PORT_POOL_WIDGET_SKIP, 8, 36, 312, 180, PORT_POOL_CROSS, "SKIP");
-        AddWidget(out, PORT_POOL_WIDGET_QUIT, 212, 188, 312, 232, PORT_POOL_TRIANGLE, "HOLD TO QUIT");
+        AddWidget(out, PORT_POOL_WIDGET_SKIP, 8, 36, 312, 180, PORT_POOL_CROSS, PortLocGet("common.skip"));
+        AddWidget(out, PORT_POOL_WIDGET_QUIT, 212, 188, 312, 232, PORT_POOL_TRIANGLE,
+                  PortLocGet("pool.btn.hold_quit"));
         break;
     case PORT_POOL_PHASE_PLACE:
-        AddWidget(out, PORT_POOL_WIDGET_MOVE_BALL, 8, 36, 312, 180, 0, "SLIDE TO MOVE BALL");
-        AddWidget(out, PORT_POOL_WIDGET_PLACE_BALL, 8, 188, 112, 232, PORT_POOL_CROSS, "PLACE BALL");
-        AddWidget(out, PORT_POOL_WIDGET_INFO, 120, 188, 204, 232, PORT_POOL_SQUARE, "INFO");
-        AddWidget(out, PORT_POOL_WIDGET_QUIT, 212, 188, 312, 232, PORT_POOL_TRIANGLE, "HOLD TO QUIT");
+        AddWidget(out, PORT_POOL_WIDGET_MOVE_BALL, 8, 36, 312, 180, 0, PortLocGet("pool.btn.move_ball"));
+        AddWidget(out, PORT_POOL_WIDGET_PLACE_BALL, 8, 188, 112, 232, PORT_POOL_CROSS,
+                  PortLocGet("pool.btn.place_ball"));
+        AddWidget(out, PORT_POOL_WIDGET_INFO, 120, 188, 204, 232, PORT_POOL_SQUARE, PortLocGet("common.info"));
+        AddWidget(out, PORT_POOL_WIDGET_QUIT, 212, 188, 312, 232, PORT_POOL_TRIANGLE,
+                  PortLocGet("pool.btn.hold_quit"));
         break;
     case PORT_POOL_PHASE_AIM:
-        AddWidget(out, PORT_POOL_WIDGET_AIM, 8, 36, 312, 124, 0, "SLIDE AND HOLD TO TURN");
-        AddWidget(out, PORT_POOL_WIDGET_VIEW, 8, 132, 156, 180, PORT_POOL_SELECT, "CHANGE VIEW");
-        AddWidget(out, PORT_POOL_WIDGET_INFO, 164, 132, 312, 180, PORT_POOL_SQUARE, "INFO (TOP VIEW)");
-        AddWidget(out, PORT_POOL_WIDGET_TAKE_SHOT, 8, 188, 204, 232, PORT_POOL_CROSS, "TAKE SHOT");
-        AddWidget(out, PORT_POOL_WIDGET_QUIT, 212, 188, 312, 232, PORT_POOL_TRIANGLE, "HOLD TO QUIT");
+        AddWidget(out, PORT_POOL_WIDGET_AIM, 8, 36, 312, 124, 0, PortLocGet("pool.btn.aim_pad"));
+        AddWidget(out, PORT_POOL_WIDGET_VIEW, 8, 132, 156, 180, PORT_POOL_SELECT, PortLocGet("pool.btn.change_view"));
+        AddWidget(out, PORT_POOL_WIDGET_INFO, 164, 132, 312, 180, PORT_POOL_SQUARE, PortLocGet("pool.btn.info_top"));
+        AddWidget(out, PORT_POOL_WIDGET_TAKE_SHOT, 8, 188, 204, 232, PORT_POOL_CROSS,
+                  PortLocGet("pool.btn.take_shot"));
+        AddWidget(out, PORT_POOL_WIDGET_QUIT, 212, 188, 312, 232, PORT_POOL_TRIANGLE,
+                  PortLocGet("pool.btn.hold_quit"));
         break;
     case PORT_POOL_PHASE_SHOOT:
-        AddWidget(out, PORT_POOL_WIDGET_CUE_BALL, 8, 36, 164, 188, 0, "STRIKE POINT");
-        AddWidget(out, PORT_POOL_WIDGET_STROKE, 172, 36, 312, 232, 0, "CUE STROKE");
-        AddWidget(out, PORT_POOL_WIDGET_BACK, 8, 196, 164, 232, PORT_POOL_TRIANGLE, "BACK TO AIM");
+        AddWidget(out, PORT_POOL_WIDGET_CUE_BALL, 8, 36, 164, 188, 0, PortLocGet("pool.btn.strike_point"));
+        AddWidget(out, PORT_POOL_WIDGET_STROKE, 172, 36, 312, 232, 0, PortLocGet("pool.btn.cue_stroke"));
+        AddWidget(out, PORT_POOL_WIDGET_BACK, 8, 196, 164, 232, PORT_POOL_TRIANGLE, PortLocGet("pool.btn.back_aim"));
         break;
     case PORT_POOL_PHASE_CONTINUE:
-        AddWidget(out, PORT_POOL_WIDGET_CONTINUE, 8, 36, 312, 232, PORT_POOL_CROSS, "CONTINUE");
+        AddWidget(out, PORT_POOL_WIDGET_CONTINUE, 8, 36, 312, 232, PORT_POOL_CROSS, PortLocGet("common.continue"));
         break;
     default:
         break;

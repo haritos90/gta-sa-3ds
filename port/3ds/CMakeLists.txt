@@ -406,6 +406,7 @@ add_library(gtasa_platform OBJECT
   source/vehicle_lod_3ds.cpp
   source/grass_reach_3ds.cpp
   source/pixel_font_3ds.cpp
+  source/loc_3ds.cpp
   source/view_aspect_3ds.cpp
   source/vfx_settings_3ds.cpp
   source/fx_fill_3ds.cpp

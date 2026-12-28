@@ -3,6 +3,8 @@
 
 #include <string.h>
 
+#include "loc_3ds.h"
+
 // Longest hint with its terminator, well above the longest shipped text.
 enum { PORT_RHYTHM_HINT_LENGTH = 192 };
 
@@ -14,10 +16,6 @@ enum { PORT_RHYTHM_HINT_LENGTH = 192 };
 // - each hint keeps a buffer of its own, since the briefs hold on to the pointer
 inline char *PortRhythmHint(const char *key, char *text, int language)
 {
-    static const char *const danceLines[] = {
-        "D-Pad to dance.~N~",    "D-Pad pour danser.~N~", "D-Pad zum Tanzen.~N~",
-        "D-Pad per ballare.~N~", "D-Pad para bailar.~N~",
-    };
     // Accented letters are written in the character set of the game's texts.
     static const char *const controls[][2] = {
         {"the suspension controls", "the D-Pad"},
@@ -38,8 +36,9 @@ inline char *PortRhythmHint(const char *key, char *text, int language)
     const char *name = NULL;
     size_t replaced = 0;
     if (dance) {
-        const int count = (int)(sizeof(danceLines) / sizeof(danceLines[0]));
-        name = danceLines[language >= 0 && language < count ? language : 0];
+        const PortLocLanguage locLang =
+            (language >= 0 && language <= 4) ? (PortLocLanguage)language : PORT_LOC_EN;
+        name = PortLocGetForLanguage(locLang, "hint.rhythm.dance");
     }
     for (size_t i = 0; !name && i < sizeof(controls) / sizeof(controls[0]); i++) {
         const char *found = strstr(text, controls[i][0]);

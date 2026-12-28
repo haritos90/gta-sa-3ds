@@ -1,4 +1,5 @@
 #include "cheat_keyboard_3ds.h"
+#include "loc_3ds.h"
 
 #include <string.h>
 
@@ -117,16 +118,16 @@ void PortCheatKbBuildLayout(PortCheatKbLayout *out)
         {PORT_CHEAT_KB_CHAR, 'J', "J", NULL, 4, 0}, {PORT_CHEAT_KB_CHAR, 'K', "K", NULL, 4, 0},
         {PORT_CHEAT_KB_CHAR, 'L', "L", NULL, 4, 0},
     };
-    static const KeySpec kRow3[8] = {
+    const KeySpec kRow3[8] = {
         {PORT_CHEAT_KB_CHAR, 'Z', "Z", NULL, 4, 2},      {PORT_CHEAT_KB_CHAR, 'X', "X", NULL, 4, 0},
         {PORT_CHEAT_KB_CHAR, 'C', "C", NULL, 4, 0},      {PORT_CHEAT_KB_CHAR, 'V', "V", NULL, 4, 0},
         {PORT_CHEAT_KB_CHAR, 'B', "B", NULL, 4, 0},      {PORT_CHEAT_KB_CHAR, 'N', "N", NULL, 4, 0},
-        {PORT_CHEAT_KB_CHAR, 'M', "M", NULL, 4, 0},      {PORT_CHEAT_KB_BACKSPACE, '\0', "DEL", "X", 10, 0},
+        {PORT_CHEAT_KB_CHAR, 'M', "M", NULL, 4, 0},      {PORT_CHEAT_KB_BACKSPACE, '\0', PortLocGet("kbd.del"), "X", 10, 0},
     };
-    static const KeySpec kRow4[3] = {
-        {PORT_CHEAT_KB_BACK, '\0', "BACK", "B", 11, 0},
-        {PORT_CHEAT_KB_CLEAR, '\0', "CLEAR", "Y", 11, 0},
-        {PORT_CHEAT_KB_ENTER, '\0', "ENTER", "START", 18, 0},
+    const KeySpec kRow4[3] = {
+        {PORT_CHEAT_KB_BACK, '\0', PortLocGet("common.back"), "B", 11, 0},
+        {PORT_CHEAT_KB_CLEAR, '\0', PortLocGet("kbd.clear"), "Y", 11, 0},
+        {PORT_CHEAT_KB_ENTER, '\0', PortLocGet("kbd.enter"), "START", 18, 0},
     };
 
     AppendRow(out, 0, 40, kRow0, 10);

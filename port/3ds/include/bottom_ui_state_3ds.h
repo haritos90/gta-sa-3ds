@@ -161,6 +161,7 @@ enum PortBottomMenuItemId {
     PORT_MENU_ITEM_SCREEN_STATS,
     PORT_MENU_ITEM_SCREEN_BRIEF,
     PORT_MENU_ITEM_SCREEN_LANGUAGE,
+    PORT_MENU_ITEM_PORT_LANGUAGE,
     PORT_MENU_ITEM_SCREEN_UPDATE,
     PORT_MENU_ITEM_CONFIRM_DIALOG,
     PORT_MENU_ITEM_BACK_GENERIC
@@ -365,6 +366,7 @@ struct PortBottomRenderFingerprint {
     bool radioTunable;
     bool weaponsLocked;
     uint32_t poolHash;
+    uint32_t locRevision;
 };
 
 struct PortBottomThrottleState {

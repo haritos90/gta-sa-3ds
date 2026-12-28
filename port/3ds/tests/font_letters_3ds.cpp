@@ -134,11 +134,14 @@ void CMessages::InsertNumberInString(char *text, Int32, Int32, Int32, Int32, Int
     strcpy(out, text);
 }
 
+int unicodeBindCalls;
+
 bool PortHudFrontendActive() { return frontend; }
 bool PortRenderIsBottomPass() { return bottomPass; }
 int PortRenderPhysical2DWidth() { return physicalWidth; }
 bool PortPixelFontReady() { return true; }
 void PortPixelFontSetRenderState() {}
+void PortPixelFontUnicodeSetRenderState() { unicodeBindCalls++; }
 void PortPixelFontShutdown() {}
 
 namespace {
@@ -454,6 +457,42 @@ void CheckOutlineAndMonospace()
         CHECK(Near(quads[i].x0, floorf(quads[i].x0 + 0.5f)));
 }
 
+// Verify UTF-8 Extended-Latin and Cyrillic strings measure and emit Unicode atlas quads cleanly.
+void CheckUnicodeUtf8Rendering()
+{
+    frontend = true;
+    bottomPass = false;
+    physicalWidth = 400;
+    FrontEndMenuManager.m_PrefsLanguage = LANGUAGE_ENGLISH;
+
+    char utf8Sample[] = "НАСТРОЙКИ / FRANÇAIS / ŻÓŁĆ / TÜRKÇE / ЇҐ";
+    CFont::InitPerFrame();
+    CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
+    CFont::SetProportional(true);
+    CFont::SetJustify(false);
+    CFont::SetOrientation(FO_LEFT);
+    CFont::SetWrapx(400.0f);
+    CFont::SetSlant(0.0f);
+    CFont::SetDropShadowPosition(0);
+    CFont::SetScale(0.35f, 0.70f);
+    CFont::SetColor(CRGBA(255, 255, 255, 255));
+    CFont::SetEdge(0);
+
+    const float width = CFont::GetStringWidth(utf8Sample, true, false);
+    CHECK(width > 40.0f);
+
+    quads.clear();
+    unicodeBindCalls = 0;
+    CFont::PrintString(10.0f, 40.0f, utf8Sample);
+    CFont::RenderFontBuffer();
+    CHECK(unicodeBindCalls > 0);
+    CHECK(quads.size() >= 30u);
+    for (size_t i = 0; i < quads.size(); i++) {
+        CHECK(quads[i].x1 > quads[i].x0);
+        CHECK(quads[i].height > 0.0f);
+    }
+}
+
 }  // namespace
 
 int main()
@@ -477,6 +516,7 @@ int main()
         }
     }
     CheckOutlineAndMonospace();
+    CheckUnicodeUtf8Rendering();
 
     if (failures)
         return 1;

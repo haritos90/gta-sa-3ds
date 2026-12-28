@@ -10,6 +10,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "loc_3ds.h"
+#include "pixel_font_3ds.h"
 #include "progress_screen_3ds.h"
 #include "repeatable_3ds.h"
 #include "suspend_3ds.h"
@@ -73,7 +75,7 @@ u64 loadLastDrawMs;
 bool loadColCacheSeen;
 char loadLastStage[64];
 
-// Sanitize ASCII for CFont (strip trailing spaces, avoid tokens)
+// Sanitize UTF-8 text for CFont while stripping tokens and invalid control bytes.
 void FormatFontString(const char *src, char *dst, size_t cap)
 {
     if (!cap)
@@ -81,14 +83,33 @@ void FormatFontString(const char *src, char *dst, size_t cap)
     dst[0] = '\0';
     if (!src)
         return;
+    size_t inPos = 0;
     size_t len = 0;
-    while (src[len] && len + 1 < cap) {
-        unsigned char c = (unsigned char)src[len];
-        if (c == '~')
-            c = '-';
-        else if (c < 0x20 || c >= 0x7f)
-            c = ' ';
-        dst[len++] = (char)c;
+    while (src[inPos] && len + 1 < cap) {
+        unsigned char c = (unsigned char)src[inPos];
+        if (c == '~') {
+            dst[len++] = '-';
+            inPos++;
+        } else if (c < 0x20u || c == 0x7Fu) {
+            dst[len++] = ' ';
+            inPos++;
+        } else if (c >= 0x80u) {
+            uint32_t cp = 0;
+            const int step = PortPixelFontDecodeUtf8(src + inPos, &cp);
+            if (step >= 2) {
+                if (len + (size_t)step >= cap)
+                    break;
+                memcpy(dst + len, src + inPos, (size_t)step);
+                len += (size_t)step;
+                inPos += (size_t)step;
+            } else {
+                dst[len++] = ' ';
+                inPos++;
+            }
+        } else {
+            dst[len++] = (char)c;
+            inPos++;
+        }
     }
     while (len > 0 && dst[len - 1] == ' ')
         len--;
@@ -163,6 +184,8 @@ void EllipsizeToWidth(char *text, size_t cap, float maxWidth)
     const char ellipsis[] = "...";
     while (len > 0) {
         len--;
+        while (len > 0 && ((unsigned char)text[len] & 0xC0u) == 0x80u)
+            len--;
         while (len > 0 && text[len - 1] == ' ')
             len--;
         if (len + sizeof(ellipsis) <= cap) {
@@ -306,11 +329,11 @@ void FormatLoadSubtitle(const char *stage, char *out, size_t cap)
     if (!cap)
         return;
     if (!stage || !stage[0] || strcmp(stage, "Loading the Game") == 0 || strcmp(stage, "Starting Game") == 0) {
-        snprintf(out, cap, "Loading San Andreas...");
+        snprintf(out, cap, "%s", PortLocGet("prog.load.sub_loading"));
         return;
     }
     if (strncmp(stage, "Preparing Los Santos", 20) == 0) {
-        snprintf(out, cap, "Preparing San Andreas...");
+        snprintf(out, cap, "%s", PortLocGet("prog.load.sub_preparing"));
         return;
     }
     if (strncmp(stage, "Loading ", 8) == 0 || strncmp(stage, "Initializing ", 13) == 0 ||
@@ -621,21 +644,21 @@ void RenderGameLoad(const char *stage, int done, int total, float fraction, bool
         if (total > 0)
             snprintf(progressBuf, sizeof(progressBuf), "%d / %d", done, total);
         else
-            snprintf(progressBuf, sizeof(progressBuf), "Step %d / %d", loadChunksDone, LOAD_TOTAL_CHUNKS);
+            snprintf(progressBuf, sizeof(progressBuf), PortLocGet("prog.step_fmt"), loadChunksDone, LOAD_TOTAL_CHUNKS);
 
         PortProgressRow rows[3];
-        rows[0].label = "PROGRESS:";
+        rows[0].label = PortLocGet("prog.row.progress");
         rows[0].value = progressBuf;
-        rows[1].label = "ELAPSED:";
+        rows[1].label = PortLocGet("prog.row.elapsed");
         rows[1].value = elapsed;
-        rows[2].label = "STAGE:";
-        rows[2].value = loadLastStage[0] ? loadLastStage : "Indexing world";
+        rows[2].label = PortLocGet("prog.row.stage");
+        rows[2].value = loadLastStage[0] ? loadLastStage : PortLocGet("prog.indexing_world");
 
-        state.title = "First-Run Setup";
-        state.subtitle = "First launch only: indexing world collision data.";
+        state.title = PortLocGet("prog.first_run.title");
+        state.subtitle = PortLocGet("prog.first_run.sub");
         state.rows = rows;
         state.rowCount = 3;
-        state.footer = "One-time cache saved to SD for faster future launches.";
+        state.footer = PortLocGet("prog.first_run.footer");
         PortProgressScreenRender(state);
         return;
     }
@@ -643,7 +666,7 @@ void RenderGameLoad(const char *stage, int done, int total, float fraction, bool
     char loadSubtitle[96];
     FormatLoadSubtitle(loadLastStage, loadSubtitle, sizeof(loadSubtitle));
 
-    state.title = "Loading San Andreas";
+    state.title = PortLocGet("prog.load.title");
     state.subtitle = loadSubtitle;
     state.rows = NULL;
     state.rowCount = 0;
@@ -839,7 +862,7 @@ bool PortProgressScreenShowNotice(const char *title, const char *const *lines, i
                 u64 rem = (timeoutMs - elapsed + 999u) / 1000u;
                 char countdown[128];
                 snprintf(countdown, sizeof(countdown), "%s (%lus)",
-                         prompt && prompt[0] ? prompt : "Press any button to continue", (unsigned long)rem);
+                         prompt && prompt[0] ? prompt : PortLocGet("prog.press_continue"), (unsigned long)rem);
                 DrawNoticeFrame(title, lines, lineCount, countdown);
             } else {
                 DrawNoticeFrame(title, lines, lineCount, prompt);
@@ -863,7 +886,7 @@ void PortLoadProgressBegin()
     loadColCacheSeen = false;
     loadLastStage[0] = '\0';
     PortProgressScreenBegin(true);
-    RenderGameLoad("Initializing game data...", 0, 0, 0.02f, false, true);
+    RenderGameLoad(PortLocGet("prog.load.init_data"), 0, 0, 0.02f, false, true);
 }
 
 void PortLoadProgressEnd()

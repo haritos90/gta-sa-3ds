@@ -54,6 +54,8 @@ int32 GetTop2DMode();
 void SetTop2DMode(int32 mode);
 int32 GetBottomBrightness();
 void SetBottomBrightness(int32 level);
+int32 GetPortLanguage();
+void SetPortLanguage(int32 pref);
 
 // Persisted 3DS Circle Pad, C-Stick response curve, and gyroscope aiming settings.
 int32 GetCirclePadSensitivity();
@@ -77,8 +79,8 @@ void SetGyroSensitivity(int32 level);
 struct PortControlMapCard
 {
     const char *title;
-    char body[320];
-    char warning[256];
+    char body[512];
+    char warning[384];
 };
 
 // Describe one row of the button page, or the active stick axes when selection is negative.

@@ -8,7 +8,15 @@ if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(i[3-6]86|x86)$")
 endif()
 # Tests model development builds, where run statistics are on
 add_compile_definitions(GTASA_3DS_RUN_REPORTS=1)
-add_executable(input_3ds_test input_3ds.cpp ../source/input_3ds.cpp ../source/control_map_3ds.cpp)
+
+# Shared PortLoc object library for host tests that link localized UI helpers
+add_library(loc_3ds_obj OBJECT ../source/loc_3ds.cpp)
+set_property(TARGET loc_3ds_obj PROPERTY CXX_STANDARD 98)
+target_compile_definitions(loc_3ds_obj PRIVATE GTASA_3DS_HOST_TEST=1)
+target_include_directories(loc_3ds_obj PRIVATE ../include ../source)
+
+add_executable(input_3ds_test input_3ds.cpp ../source/input_3ds.cpp ../source/control_map_3ds.cpp
+  $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET input_3ds_test PROPERTY CXX_STANDARD 98)
 # Include port headers for special-vehicle C-Stick axis filter
 target_include_directories(input_3ds_test PRIVATE ../include)
@@ -18,7 +26,7 @@ add_test(NAME input_3ds COMMAND input_3ds_test)
 # Development builds reserve two inputs for the diagnostic pages, which published builds lack
 foreach(build development published)
   add_executable(control_map_3ds_${build}_test control_map_3ds.cpp ../source/control_map_3ds.cpp
-    ../source/input_3ds.cpp ../source/touch_sticks_3ds.cpp)
+    ../source/input_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
   set_property(TARGET control_map_3ds_${build}_test PROPERTY CXX_STANDARD 98)
   target_include_directories(control_map_3ds_${build}_test PRIVATE ../include)
   add_test(NAME control_map_3ds_${build} COMMAND control_map_3ds_${build}_test)
@@ -81,6 +89,7 @@ add_executable(persistence_test
   ../source/control_map_3ds.cpp
   ../source/input_3ds.cpp
   ../source/persistence_3ds.cpp
+  $<TARGET_OBJECTS:loc_3ds_obj>
   ../../linux/platform/settings.cpp
   ../../../src/Game/Core/UserSettings.cpp)
 target_compile_definitions(persistence_test PRIVATE PLATFORM_3DS)
@@ -278,7 +287,8 @@ add_test(NAME txd_parent_3ds COMMAND txd_parent_3ds_test)
 add_executable(text_files_3ds_test
   text_files_3ds.cpp
   ../../../src/Game/Text/text.cpp
-  ../../../src/Game/Core/KeyGen.cpp)
+  ../../../src/Game/Core/KeyGen.cpp
+  $<TARGET_OBJECTS:loc_3ds_obj>)
 target_compile_features(text_files_3ds_test PRIVATE cxx_std_14)
 target_compile_definitions(text_files_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
 target_compile_options(text_files_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
@@ -317,7 +327,7 @@ add_test(NAME updater_3ds COMMAND updater_3ds_test)
 # Test stopping the updater worker, failed installs and reuse of a saved package
 find_package(Threads REQUIRED)
 add_executable(updater_worker_3ds_test updater_worker_3ds.cpp ../source/updater_3ds.cpp ../source/updater_core_3ds.cpp
-  ../source/persistence_3ds.cpp)
+  ../source/persistence_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
 target_compile_features(updater_worker_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(updater_worker_3ds_test PRIVATE PLATFORM_3DS)
 target_include_directories(updater_worker_3ds_test PRIVATE stubs ../include ../source ../../linux)
@@ -502,7 +512,8 @@ target_link_libraries(texcache_test PRIVATE gtasa_texcache_faults)
 add_test(NAME texcache COMMAND texcache_test ${CMAKE_CURRENT_BINARY_DIR}/texcache-work)
 
 # Test the console's conversion threads on a libctru model
-add_executable(texcache_generate_3ds_test texcache_generate_3ds.cpp ../source/texcache_generate_3ds.cpp)
+add_executable(texcache_generate_3ds_test texcache_generate_3ds.cpp ../source/texcache_generate_3ds.cpp
+  $<TARGET_OBJECTS:loc_3ds_obj>)
 target_compile_features(texcache_generate_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(texcache_generate_3ds_test PRIVATE __3DS__)
 target_include_directories(texcache_generate_3ds_test PRIVATE stubs ../include ../source ../../linux)
@@ -919,7 +930,7 @@ add_test(NAME font_letters_3ds COMMAND font_letters_3ds_test)
 
 # Verify bottom screen map and touch HUD layouts, coordinates, and pointer state
 add_executable(bottom_ui_3ds_test bottom_ui_3ds.cpp ../source/bottom_ui_state_3ds.cpp ../source/bottom_pickers_3ds.cpp
-  ../source/touch_sticks_3ds.cpp)
+  ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET bottom_ui_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(bottom_ui_3ds_test PRIVATE ../include)
 add_test(NAME bottom_ui_3ds COMMAND bottom_ui_3ds_test)
@@ -943,7 +954,7 @@ add_test(NAME radar_roads_3ds COMMAND radar_roads_3ds_test)
 
 # Verify bottom screen quick weapon and radio picker grids, hit testing, and auto-dismiss rules
 add_executable(bottom_pickers_3ds_test bottom_pickers_3ds.cpp ../source/bottom_pickers_3ds.cpp
-  ../source/bottom_ui_state_3ds.cpp ../source/touch_sticks_3ds.cpp)
+  ../source/bottom_ui_state_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET bottom_pickers_3ds_test PROPERTY CXX_STANDARD 98)
 target_compile_definitions(bottom_pickers_3ds_test PRIVATE GTASA_3DS_HOST_TEST=1)
 target_include_directories(bottom_pickers_3ds_test PRIVATE ../include)
@@ -951,7 +962,7 @@ add_test(NAME bottom_pickers_3ds COMMAND bottom_pickers_3ds_test)
 
 # Verify pool game detection, touch layouts, cue-tip drive, cue stroke, and pad merging
 add_executable(pool_touch_3ds_test pool_touch_3ds.cpp ../source/pool_touch_3ds.cpp ../source/bottom_ui_state_3ds.cpp
-  ../source/bottom_pickers_3ds.cpp ../source/touch_sticks_3ds.cpp)
+  ../source/bottom_pickers_3ds.cpp ../source/touch_sticks_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET pool_touch_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(pool_touch_3ds_test PRIVATE ../include)
 add_test(NAME pool_touch_3ds COMMAND pool_touch_3ds_test)
@@ -1040,7 +1051,7 @@ endfunction()
 extract_turret_step(../../../src/Game/Vehicles/Automobile.cpp TankControl tank_step)
 extract_turret_step(../../../src/Game/Renderer/watercannon.cpp FireTruckControl water_cannon_step)
 add_executable(turret_3ds_test turret_3ds.cpp ../source/gyro_3ds.cpp ../source/input_3ds.cpp
-  ../source/control_map_3ds.cpp)
+  ../source/control_map_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET turret_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(turret_3ds_test PRIVATE ../include ${CMAKE_CURRENT_BINARY_DIR}/turret)
 add_test(NAME turret_3ds COMMAND turret_3ds_test)
@@ -1080,7 +1091,8 @@ extract_lines(button_card/button_card ../source/frontend_3ds.cpp
               "// Row kind in the order of the button page" "void PortFrontendResetControlsDefaults()")
 extract_lines(button_card/card_struct ../include/frontend_3ds.h
               "struct PortControlMapCard" "// Describe one row of the button page")
-add_executable(button_card_3ds_test button_card_3ds.cpp ../source/control_map_3ds.cpp ../source/input_3ds.cpp)
+add_executable(button_card_3ds_test button_card_3ds.cpp ../source/control_map_3ds.cpp ../source/input_3ds.cpp
+  $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET button_card_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(button_card_3ds_test PRIVATE ../include ../source ${CMAKE_CURRENT_BINARY_DIR}/button_card)
 add_test(NAME button_card_3ds COMMAND button_card_3ds_test)
@@ -1148,7 +1160,8 @@ target_include_directories(usertracks_autoscan_3ds_test PRIVATE stubs ../include
 add_test(NAME usertracks_autoscan_3ds COMMAND usertracks_autoscan_3ds_test)
 
 # Verify Cheats bottom-screen keyboard layout, hit-testing, focus navigation, and JamCRC normalization
-add_executable(cheat_keyboard_3ds_test cheat_keyboard_3ds.cpp ../source/cheat_keyboard_3ds.cpp)
+add_executable(cheat_keyboard_3ds_test cheat_keyboard_3ds.cpp ../source/cheat_keyboard_3ds.cpp
+  $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET cheat_keyboard_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(cheat_keyboard_3ds_test PRIVATE ../include ../../../src/Game)
 add_test(NAME cheat_keyboard_3ds COMMAND cheat_keyboard_3ds_test)
@@ -1190,7 +1203,7 @@ target_include_directories(counter_rows_3ds_test PRIVATE ../include)
 add_test(NAME counter_rows_3ds COMMAND counter_rows_3ds_test)
 
 # Verify that the hints of the rhythm challenges name the D-Pad in every language of the game
-add_executable(rhythm_hint_3ds_test rhythm_hint_3ds.cpp)
+add_executable(rhythm_hint_3ds_test rhythm_hint_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
 set_property(TARGET rhythm_hint_3ds_test PROPERTY CXX_STANDARD 98)
 target_include_directories(rhythm_hint_3ds_test PRIVATE ../include)
 add_test(NAME rhythm_hint_3ds COMMAND rhythm_hint_3ds_test)
@@ -1428,3 +1441,10 @@ if(NOT APPLE)
   target_link_libraries(progress_screen_3ds_test PRIVATE m)
 endif()
 add_test(NAME progress_screen_3ds COMMAND progress_screen_3ds_test)
+
+# Verify PortLoc key coverage, fallback chain, INI override parsing, UTF-8 decoding, and Unicode glyph atlas
+add_executable(loc_3ds_test loc_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj> $<TARGET_OBJECTS:pixel_font_3ds_baker>)
+set_property(TARGET loc_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_definitions(loc_3ds_test PRIVATE GTASA_3DS_HOST_TEST=1)
+target_include_directories(loc_3ds_test PRIVATE ../include ../source)
+add_test(NAME loc_3ds COMMAND loc_3ds_test)

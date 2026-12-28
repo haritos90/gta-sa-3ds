@@ -10,6 +10,8 @@
 #include "cheat_keyboard_3ds.h"
 #include "frontend_3ds.h"
 #include "gyro_3ds.h"
+#include "loc_3ds.h"
+#include "pixel_font_3ds.h"
 #include "pool_ui_3ds.h"
 #include "render_3ds.h"
 #include "render_stage_3ds.h"
@@ -404,6 +406,7 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
     fp.activeWeaponSlot = g_uiState.activeWeaponSlot;
     fp.activeRadioStation = g_uiState.activeRadioStation;
     fp.hasUserTracks = g_uiState.hasUserTracks;
+    fp.locRevision = PortLocRevision();
 
     const PortBottomOverlayMode activeOverlay = PortBottomResolveOverlay(g_uiState);
     fp.overlayMode = (int)activeOverlay;
@@ -686,7 +689,7 @@ void PrintGxtFit(float x, float y, float scaleX, float scaleY, uint8 style, uint
     if (!gxtText || !gxtText[0])
         return;
     ConfigureFont(scaleX, scaleY, style, orientation, proportional, edge, color);
-    char buf[96];
+    char buf[160];
     int i = 0;
     while (gxtText[i] && i < (int)sizeof(buf) - 1) {
         buf[i] = gxtText[i];
@@ -709,8 +712,8 @@ void PrintAsciiFit(float x, float y, float scaleX, float scaleY, uint8 style, ui
 {
     if (!asciiText || !asciiText[0])
         return;
-    char gxtBuf[96];
-    char clipped[96];
+    char gxtBuf[160];
+    char clipped[160];
     int i = 0;
     while (asciiText[i] && i < (int)sizeof(clipped) - 1) {
         clipped[i] = asciiText[i];
@@ -728,13 +731,19 @@ void PrintPickerAscii(int x, int y, float scaleX, float scaleY, uint8 orientatio
     if (!asciiText || !asciiText[0])
         return;
 
-    char clipped[64];
-    char gxtBuf[64];
+    char clipped[96];
+    char gxtBuf[96];
     int len = 0;
     while (asciiText[len] && len < (int)sizeof(clipped) - 1) {
         clipped[len] = asciiText[len];
         len++;
     }
+    clipped[len] = '\0';
+    // Step back if copying hit the buffer edge inside a multibyte UTF-8 sequence.
+    while (len > 0 && ((unsigned char)clipped[len - 1] & 0xC0u) == 0x80u && asciiText[len] != '\0')
+        len--;
+    if (len > 0 && ((unsigned char)clipped[len - 1] & 0x80u) != 0 && asciiText[len] != '\0')
+        len--;
     clipped[len] = '\0';
     AsciiToGxtChar(clipped, gxtBuf);
 
@@ -751,6 +760,8 @@ void PrintPickerAscii(int x, int y, float scaleX, float scaleY, uint8 orientatio
         }
         while (measured > (float)maxWidth && len > 1) {
             len--;
+            while (len > 1 && ((unsigned char)clipped[len] & 0xC0u) == 0x80u)
+                len--;
             clipped[len] = '\0';
             AsciiToGxtChar(clipped, gxtBuf);
             measured = CFont::GetStringWidth(gxtBuf, true, false);
@@ -1016,7 +1027,7 @@ void FormatWeaponAmmoString(CPlayerPed *ped, CWeapon *weapon, char *outBuf, size
     const Int32 nClipSize = skillInfo ? skillInfo->m_nAmmo : 0;
     const Int32 spare = nAmmo - weapon->GetWeaponAmmoInClip();
     if (spare >= HUD_MAX_AMMO_SHOWN || nAmmo >= HUD_MAX_AMMO_SHOWN) {
-        snprintf(outBuf, outSize, "INF");
+        snprintf(outBuf, outSize, "%s", PortLocGet("btm.hud.inf"));
     } else if (nClipSize > 1 && nClipSize < HUD_NO_CLIP_SIZE) {
         if (weaponType == WEAPONTYPE_FLAMETHROWER)
             snprintf(outBuf, outSize, "%d-%d", (int)(spare / HUD_FLAMETHROWER_AMMO_SCALE),
@@ -1215,13 +1226,14 @@ void DrawRadioSlot(const PortBottomLayout &layout)
                 (station == RS_OFF) ? COL_TEXT_MUTED : (IsRadioTuning(station) ? COL_GOLD : COL_TEXT_PRIMARY);
             DrawRadioStationText(layout, stationName, col);
         } else {
-            char gxtBuf[24];
-            AsciiToGxtChar("RADIO OFF", gxtBuf);
+            char gxtBuf[64];
+            AsciiToGxtChar(PortLocGet("btm.radio.off"), gxtBuf);
             DrawRadioStationText(layout, gxtBuf, COL_TEXT_MUTED);
         }
     } else {
-        const char *msg = (settings && settings->RadioType == AE_RADIO_ES) ? "POLICE RADIO" : "NO RADIO";
-        char gxtBuf[24];
+        const char *msg =
+            PortLocGet((settings && settings->RadioType == AE_RADIO_ES) ? "btm.radio.police" : "btm.radio.none");
+        char gxtBuf[64];
         AsciiToGxtChar(msg, gxtBuf);
         DrawRadioStationText(layout, gxtBuf, COL_TEXT_MUTED);
     }
@@ -1279,7 +1291,7 @@ PortBottomRect ComputeFullMapScrimRect(const PortBottomLayout &layout)
 
     float zoneW = (zoneName && zoneName[0])
                       ? MeasureGxtWidth(zoneName, 0.50f, 0.90f, FO_FONT_STYLE_BANK)
-                      : MeasureAsciiWidth("SAN ANDREAS", 0.50f, 0.90f, FO_FONT_STYLE_BANK);
+                      : MeasureAsciiWidth(PortLocGet("btm.loc.san_andreas"), 0.50f, 0.90f, FO_FONT_STYLE_BANK);
     if (zoneW > (float)layout.districtMaxWidth)
         zoneW = (float)layout.districtMaxWidth;
 
@@ -1371,7 +1383,7 @@ void DrawInteriorBadge(const PortBottomLayout &layout, bool inInterior)
     const PortBottomRect r = ComputeInteriorBadgeRect(layout);
     DrawBorderedRect(r.x0, r.y0, r.x1, r.y1, COL_INTERIOR_BADGE_BG, COL_TRACK_DIVIDER);
     PrintAsciiFit(0.5f * (float)(r.x0 + r.x1), (float)(r.y0 + 4), 0.25f, 0.50f, FO_FONT_STYLE_STANDARD, FO_CENTRE,
-                  true, 0, COL_TEXT_MUTED, "INTERIOR", (float)(r.x1 - r.x0 - 8));
+                  true, 0, COL_TEXT_MUTED, PortLocGet("btm.loc.interior"), (float)(r.x1 - r.x0 - 8));
 }
 
 void DrawDistrictAndRange(const PortBottomLayout &layout, const CRGBA &rangeColor, int8 rangeEdge, bool showDistrict)
@@ -1383,7 +1395,7 @@ void DrawDistrictAndRange(const PortBottomLayout &layout, const CRGBA &rangeColo
                         true, 1, COL_GOLD, zoneName, (float)layout.districtMaxWidth);
         } else {
             PrintAsciiFit((float)layout.districtX, (float)layout.districtY, 0.50f, 0.90f, FO_FONT_STYLE_BANK, FO_LEFT,
-                          true, 1, COL_GOLD, "SAN ANDREAS", (float)layout.districtMaxWidth);
+                          true, 1, COL_GOLD, PortLocGet("btm.loc.san_andreas"), (float)layout.districtMaxWidth);
         }
     }
 
@@ -1399,10 +1411,11 @@ void DrawSplitFooter(const PortBottomLayout &layout, bool inInterior)
     const CRGBA &zoomCol = inInterior ? COL_TEXT_MUTED : COL_TEXT_PRIMARY;
     DrawUnboxedButton(layout, PORT_BOTTOM_HIT_ZOOM_OUT, "-", zoomCol, 0.32f, 0.60f, 0, false, false);
     DrawUnboxedButton(layout, PORT_BOTTOM_HIT_ZOOM_IN, "+", zoomCol, 0.32f, 0.60f, 0, false, false);
-    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_CENTER, "CENTER",
+    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_CENTER, PortLocGet("btm.btn.center"),
                       g_uiState.followPlayer ? COL_GOLD : COL_TEXT_PRIMARY, 0.32f, 0.60f, 0, g_uiState.followPlayer,
                       false);
-    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_FULL_TOGGLE, "MAP", COL_TEXT_PRIMARY, 0.32f, 0.60f, 0, false, false);
+    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_FULL_TOGGLE, PortLocGet("menu.opt.map"), COL_TEXT_PRIMARY, 0.32f, 0.60f,
+                      0, false, false);
     DrawRadioSlot(layout);
 }
 
@@ -1519,7 +1532,8 @@ void DrawAltimeterCard(const PortBottomRect &r, const AircraftTelemetry &telemet
     const float maxTextW = (float)(r.x1 - r.x0 - 4);
 
     PrintAsciiFit(cx, (float)(r.y0 + 2), 0.21f, 0.42f, FO_FONT_STYLE_STANDARD, FO_CENTRE, true, 0,
-                  highRange ? COL_GOLD : COL_TEXT_MUTED, highRange ? "HI" : "ALT", maxTextW);
+                  highRange ? COL_GOLD : COL_TEXT_MUTED, PortLocGet(highRange ? "btm.air.hi" : "btm.air.alt"),
+                  maxTextW);
 
     const int trackY0 = r.y0 + 14;
     const int trackY1 = r.y1 - 15;
@@ -1685,24 +1699,24 @@ void DrawHorizonAndFlightCard(const PortBottomRect &r, const AircraftTelemetry &
     PrintAsciiFit((float)(ix0 + 2), (float)spdY, 0.27f, 0.52f, FO_FONT_STYLE_STANDARD, FO_LEFT, true, 0,
                   COL_TEXT_PRIMARY, spdBuf, innerW * 0.52f);
     PrintAsciiFit((float)(ix1 - 2), (float)(spdY + 1), 0.21f, 0.44f, FO_FONT_STYLE_STANDARD, FO_RIGHT, true, 0,
-                  COL_TEXT_MUTED, "KMH", innerW * 0.44f);
+                  COL_TEXT_MUTED, PortLocGet("btm.air.kmh"), innerW * 0.44f);
 
     if (hasGear) {
         const int gearY0 = iy1 - 11;
         CRGBA bg = COL_GEAR_UP_BG;
         CRGBA edge = COL_TRACK_DIVIDER;
         CRGBA txt = COL_TEXT_MUTED;
-        const char *label = "GEAR UP";
+        const char *label = PortLocGet("btm.air.gear_up");
         if (telemetry.landingGearState == PORT_LANDING_GEAR_DOWN) {
             bg = COL_GEAR_DN_BG;
             edge = COL_GEAR_DN_EDGE;
             txt = COL_GEAR_DN_TXT;
-            label = "GEAR DN";
+            label = PortLocGet("btm.air.gear_dn");
         } else if (telemetry.landingGearState == PORT_LANDING_GEAR_TRANSIT) {
             bg = COL_GEAR_TR_BG;
             edge = COL_GOLD;
             txt = COL_GEAR_TR_TXT;
-            label = "GEAR ...";
+            label = PortLocGet("btm.air.gear_mid");
         }
         DrawBorderedRect(ix0, gearY0, ix1, iy1, bg, edge);
         PrintAsciiFit(0.5f * (float)(ix0 + ix1), (float)(gearY0 + 1), 0.21f, 0.42f, FO_FONT_STYLE_STANDARD, FO_CENTRE,
@@ -1748,8 +1762,8 @@ void DrawMapQuickPickerPills(const PortBottomLayout &layout)
         DrawBorderedRect(radRect.x0, radRect.y0, radRect.x1, radRect.y1,
                          pressed ? COL_PRESSED_FILL : COL_MAP_SCRIM_BG, pressed ? COL_GOLD : COL_MAP_SCRIM_BORDER);
         PrintPickerAscii((radRect.x0 + radRect.x1) / 2, radRect.y0 + 8, PORT_PICKER_FONT_PILL_SX,
-                         PORT_PICKER_FONT_PILL_SY, FO_CENTRE, pressed ? COL_GOLD : COL_TEXT_PRIMARY, "RAD",
-                         radRect.x1 - radRect.x0 - 4);
+                         PORT_PICKER_FONT_PILL_SY, FO_CENTRE, pressed ? COL_GOLD : COL_TEXT_PRIMARY,
+                         PortLocGet("btm.btn.rad"), radRect.x1 - radRect.x0 - 4);
     }
 
     PortBottomRect wpnRect;
@@ -1759,8 +1773,8 @@ void DrawMapQuickPickerPills(const PortBottomLayout &layout)
         DrawBorderedRect(wpnRect.x0, wpnRect.y0, wpnRect.x1, wpnRect.y1,
                          pressed ? COL_PRESSED_FILL : COL_MAP_SCRIM_BG, pressed ? COL_GOLD : COL_MAP_SCRIM_BORDER);
         PrintPickerAscii((wpnRect.x0 + wpnRect.x1) / 2, wpnRect.y0 + 8, PORT_PICKER_FONT_PILL_SX,
-                         PORT_PICKER_FONT_PILL_SY, FO_CENTRE, pressed ? COL_GOLD : idleCol, "WPN",
-                         wpnRect.x1 - wpnRect.x0 - 4);
+                         PORT_PICKER_FONT_PILL_SY, FO_CENTRE, pressed ? COL_GOLD : idleCol,
+                         PortLocGet("btm.btn.wpn"), wpnRect.x1 - wpnRect.x0 - 4);
     }
 }
 
@@ -1783,7 +1797,7 @@ void DrawPickerHeader(const PortBottomPickerLayout &picker, const char *title, c
     DrawBorderedRect(c.x0, c.y0, c.x1, c.y1, closePressed ? COL_PRESSED_FILL : COL_MENU_CARD_BG,
                      closePressed ? COL_GOLD : COL_TRACK_DIVIDER);
     PrintPickerAscii((c.x0 + c.x1) / 2, c.y0 + 5, PORT_PICKER_FONT_CLOSE_SX, PORT_PICKER_FONT_CLOSE_SY, FO_CENTRE,
-                     closePressed ? COL_GOLD : COL_TEXT_PRIMARY, "CLOSE", c.x1 - c.x0 - 6);
+                     closePressed ? COL_GOLD : COL_TEXT_PRIMARY, PortLocGet("common.close"), c.x1 - c.x0 - 6);
 }
 
 void DrawWeaponPickerOverlay(CPlayerPed *ped)
@@ -1796,7 +1810,8 @@ void DrawWeaponPickerOverlay(CPlayerPed *ped)
     eWeaponType activeType = WEAPONTYPE_UNARMED;
     if (ped && g_uiState.activeWeaponSlot >= 0 && g_uiState.activeWeaponSlot <= WEAPONSLOP_TYPE_DETONATOR)
         activeType = ped->m_WeaponSlots[g_uiState.activeWeaponSlot].m_eWeaponType;
-    DrawPickerHeader(picker, "WEAPONS", PortBottomWeaponTypeShortName((int)activeType), COL_TEXT_PRIMARY);
+    DrawPickerHeader(picker, PortLocGet("btm.title.weapons"), PortBottomWeaponTypeShortName((int)activeType),
+                     COL_TEXT_PRIMARY);
 
     for (int i = 0; i < picker.tileCount; i++) {
         const PortBottomPickerTile &tile = picker.tiles[i];
@@ -1900,9 +1915,9 @@ void DrawRadioPickerOverlay()
     DrawSolidRect(0, 0, PORT_BOTTOM_SCREEN_WIDTH, PORT_BOTTOM_SCREEN_HEIGHT, COL_BG_WARM_BLACK);
 
     const PortBottomRadioStationInfo *curInfo = PortBottomGetRadioStationInfo(g_uiState.activeRadioStation);
-    const char *curName = curInfo ? curInfo->fullName : "RADIO OFF";
+    const char *curName = curInfo ? curInfo->fullName : PortLocGet("btm.radio.off");
     const CRGBA &curCol = (g_uiState.activeRadioStation == RS_OFF) ? COL_TEXT_MUTED : COL_TEXT_PRIMARY;
-    DrawPickerHeader(picker, "RADIO", curName, curCol);
+    DrawPickerHeader(picker, PortLocGet("btm.title.radio"), curName, curCol);
 
     for (int i = 0; i < picker.tileCount; i++) {
         const PortBottomPickerTile &tile = picker.tiles[i];
@@ -1937,7 +1952,7 @@ void DrawRadioPickerOverlay()
                                  FO_CENTRE, nameCol, info->line1, maxTextW);
                 PrintPickerAscii(textCx, r.y0 + (compact ? 21 : 27), PORT_PICKER_FONT_TILE_COMPACT_SX,
                                  PORT_PICKER_FONT_TILE_COMPACT_SY, FO_CENTRE, COL_GOLD,
-                                 (stationId == RS_OFF) ? "MUTED" : "ON AIR", maxTextW);
+                                 PortLocGet((stationId == RS_OFF) ? "btm.radio.muted" : "btm.radio.on_air"), maxTextW);
             } else {
                 PrintPickerAscii(textCx, r.y0 + (compact ? 11 : 16), PORT_PICKER_FONT_TILE_SX, PORT_PICKER_FONT_TILE_SY,
                                  FO_CENTRE, nameCol, info->line1, maxTextW);
@@ -1949,7 +1964,8 @@ void DrawRadioPickerOverlay()
                 PrintPickerAscii(textCx, r.y0 + (compact ? 13 : 16), PORT_PICKER_FONT_CLOSE_SX,
                                  PORT_PICKER_FONT_CLOSE_SY, FO_CENTRE, nameCol, info->line2, maxTextW);
                 PrintPickerAscii(textCx, r.y0 + (compact ? 24 : 30), PORT_PICKER_FONT_TILE_COMPACT_SX,
-                                 PORT_PICKER_FONT_TILE_COMPACT_SY, FO_CENTRE, COL_GOLD, "ON AIR", maxTextW);
+                                 PORT_PICKER_FONT_TILE_COMPACT_SY, FO_CENTRE, COL_GOLD, PortLocGet("btm.radio.on_air"),
+                                 maxTextW);
             } else {
                 PrintPickerAscii(textCx, r.y0 + (compact ? 6 : 9), PORT_PICKER_FONT_CLOSE_SX, PORT_PICKER_FONT_CLOSE_SY,
                                  FO_CENTRE, nameCol, info->line1, maxTextW);
@@ -1993,11 +2009,12 @@ void DrawFullMapView(const PortBottomLayout &layout, CPlayerPed *ped)
     const CRGBA &zoomCol = inInterior ? COL_TEXT_MUTED : COL_TEXT_PRIMARY;
     DrawUnboxedButton(layout, PORT_BOTTOM_HIT_ZOOM_OUT, "-", zoomCol, 0.32f, 0.60f, 0, false, false);
     DrawUnboxedButton(layout, PORT_BOTTOM_HIT_ZOOM_IN, "+", zoomCol, 0.32f, 0.60f, 0, false, false);
-    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_CENTER, "CENTER",
+    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_CENTER, PortLocGet("btm.btn.center"),
                       g_uiState.followPlayer ? COL_GOLD : COL_TEXT_PRIMARY, 0.32f, 0.60f, 0, g_uiState.followPlayer,
                       false);
     if (g_uiState.waypointActive)
-        DrawUnboxedButton(layout, PORT_BOTTOM_HIT_CLEAR_WP, "CLEAR", COL_TEXT_PRIMARY, 0.32f, 0.60f, 0, false, false);
+        DrawUnboxedButton(layout, PORT_BOTTOM_HIT_CLEAR_WP, PortLocGet("kbd.clear"), COL_TEXT_PRIMARY, 0.32f, 0.60f, 0,
+                          false, false);
     DrawDiagButton(layout, true);
     DrawMapQuickPickerPills(layout);
     DrawInteriorBadge(layout, inInterior);
@@ -2124,13 +2141,14 @@ void DrawExpandedMapView(const PortBottomLayout &layout, CPlayerPed *ped)
     const CRGBA &zoomCol = inInterior ? COL_TEXT_MUTED : COL_TEXT_PRIMARY;
     DrawUnboxedButton(layout, PORT_BOTTOM_HIT_ZOOM_OUT, "-", zoomCol, 0.32f, 0.60f, 0, false, false);
     DrawUnboxedButton(layout, PORT_BOTTOM_HIT_ZOOM_IN, "+", zoomCol, 0.32f, 0.60f, 0, false, false);
-    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_CENTER, "CENTER",
+    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_CENTER, PortLocGet("btm.btn.center"),
                       g_uiState.followPlayer ? COL_GOLD : COL_TEXT_PRIMARY, 0.32f, 0.60f, 0, g_uiState.followPlayer,
                       false);
-    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_CLEAR_WP, "CLEAR",
+    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_CLEAR_WP, PortLocGet("kbd.clear"),
                       g_uiState.waypointActive ? COL_TEXT_PRIMARY : COL_TEXT_MUTED, 0.32f, 0.60f, 0, false,
                       !g_uiState.waypointActive);
-    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_FULL_TOGGLE, "SPLIT", COL_TEXT_PRIMARY, 0.32f, 0.60f, 0, false, false);
+    DrawUnboxedButton(layout, PORT_BOTTOM_HIT_FULL_TOGGLE, PortLocGet("btm.btn.split"), COL_TEXT_PRIMARY, 0.32f, 0.60f,
+                      0, false, false);
 }
 
 void DrawIdleView(const PortBottomLayout &layout)
@@ -2146,9 +2164,9 @@ float DrawWrappedAscii(float x, float y, float maxWidth, float maxY, float scale
         return y;
 
     ConfigureFont(scaleX, scaleY, FO_FONT_STYLE_STANDARD, FO_LEFT, true, 0, color);
-    char lineBuf[128];
-    char testBuf[128];
-    char gxtBuf[128];
+    char lineBuf[192];
+    char testBuf[192];
+    char gxtBuf[192];
 
     const char *p = text;
     float curY = y;
@@ -2241,7 +2259,7 @@ void DrawBadgePill(int x, int y, PortBottomMenuBadge badge, int *outNextX)
 
     const float scaleX = 0.25f;
     const float scaleY = 0.48f;
-    char gxtBuf[48];
+    char gxtBuf[96];
     AsciiToGxtChar(label, gxtBuf);
     ConfigureFont(scaleX, scaleY, FO_FONT_STYLE_STANDARD, FO_LEFT, true, 0, txt);
     int textW = (int)(CFont::GetStringWidth(gxtBuf, true, false) + 0.5f);
@@ -2262,49 +2280,49 @@ const char *ScreenHeaderFallback(int screen)
 {
     switch (screen) {
     case SCR_MAINMENU:
-        return "MAIN MENU";
+        return PortLocGet("menu.title.main");
     case SCR_PAUSEMENU:
-        return "PAUSE MENU";
+        return PortLocGet("menu.title.pause");
     case SCR_OPTIONS:
-        return "OPTIONS";
+        return PortLocGet("menu.title.options");
     case SCR_DISPLAY:
-        return "DISPLAY & HUD";
+        return PortLocGet("menu.title.display_hud");
     case SCR_DISPLAY_ADVANCED:
-        return "GRAPHICS";
+        return PortLocGet("menu.title.graphics");
     case SCR_3DS_EFFECTS:
-        return "ADVANCED EFFECTS";
+        return PortLocGet("menu.title.advanced_effects");
     case SCR_AUDIO:
-        return "AUDIO";
+        return PortLocGet("menu.title.audio");
     case SCR_CONTROLLER_CONFIG_PC:
-        return "CONTROLLER SETUP";
+        return PortLocGet("menu.title.controller_setup");
     case SCR_CONTROLLER_JOYPADSETTINGS:
-        return "JOYPAD SETTINGS";
+        return PortLocGet("menu.title.joypad_settings");
     case SCR_3DS_BUTTON_MAP:
-        return "BUTTONS";
+        return PortLocGet("menu.title.buttons");
     case SCR_3DS_STICK_MAP:
-        return "STICK MAPPING";
+        return PortLocGet("menu.title.stick_mapping");
     case SCR_3DS_GYRO:
-        return "CALIBRATE GYRO";
+        return PortLocGet("menu.title.calibrate_gyro");
     case SCR_GAME:
-        return "GAME";
+        return PortLocGet("menu.title.game");
     case SCR_LOADGAME:
-        return "LOAD GAME";
+        return PortLocGet("menu.title.load_game");
     case SCR_DELETEGAME:
-        return "DELETE GAME";
+        return PortLocGet("menu.title.delete_game");
     case SCR_SAVEGAMELIST:
-        return "SAVE GAME";
+        return PortLocGet("menu.title.save_game");
     case SCR_MAP:
-        return "SAN ANDREAS MAP";
+        return PortLocGet("menu.title.map");
     case SCR_STATS:
-        return "STATS";
+        return PortLocGet("menu.title.stats");
     case SCR_BRIEF:
-        return "BRIEF";
+        return PortLocGet("menu.title.brief");
     case SCR_LANGUAGE:
-        return "LANGUAGE";
+        return PortLocGet("menu.title.language");
     case SCR_UPDATE:
-        return "UPDATES";
+        return PortLocGet("menu.title.updates");
     case SCR_3DS_CHEATS:
-        return "CHEATS";
+        return PortLocGet("menu.title.cheats");
     case SCR_QUITTING_TO_OS:
         return "";
     default:
@@ -2355,6 +2373,8 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
 
     if (screen == SCR_LOADGAME || screen == SCR_DELETEGAME || screen == SCR_SAVEGAMELIST)
         return PORT_MENU_ITEM_GAME_SLOTS;
+    if (action == MENUOPT_3DS_PORT_LANGUAGE)
+        return PORT_MENU_ITEM_PORT_LANGUAGE;
     if (screen == SCR_LANGUAGE)
         return PORT_MENU_ITEM_SCREEN_LANGUAGE;
 
@@ -2545,6 +2565,20 @@ void FormatGothicHeader(const char *src, char *dst, size_t dstSize)
     bool startOfWord = true;
     for (size_t i = 0; src[i] != '\0' && out + 1 < dstSize; i++) {
         const unsigned char ch = (unsigned char)src[i];
+        if (ch >= 0x80u) {
+            uint32_t cp = 0;
+            const int step = PortPixelFontDecodeUtf8(src + i, &cp);
+            if (step > 1 && out + (size_t)step < dstSize) {
+                for (int k = 0; k < step; k++)
+                    dst[out++] = src[i + (size_t)k];
+                i += (size_t)(step - 1);
+                startOfWord = false;
+                continue;
+            }
+            dst[out++] = (char)ch;
+            startOfWord = false;
+            continue;
+        }
         if (ch == '&') {
             static const char kAnd[] = "and";
             for (size_t k = 0; k < 3 && out + 1 < dstSize; k++)
@@ -2605,7 +2639,7 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
         return;
     }
 
-    char headerTitle[64];
+    char headerTitle[128];
     FormatGothicHeader(screenTitle, headerTitle, sizeof(headerTitle));
 
     // Top screen-header strip matching top-screen Gothic blue title styling.
@@ -2672,13 +2706,13 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
                          mapCard.body);
 
     if (isUpdaterItem) {
-        char infoLine[128];
+        char infoLine[160];
         const char *ver = updateStatus.currentVersion[0] ? updateStatus.currentVersion : "0.0.0";
         if (updateStatus.latestVersion[0])
-            snprintf(infoLine, sizeof(infoLine), "Installed: v%s (CIA)  Latest: v%s", ver,
+            snprintf(infoLine, sizeof(infoLine), PortLocGet("upd.panel.installed_latest_fmt"), ver,
                      updateStatus.latestVersion);
         else
-            snprintf(infoLine, sizeof(infoLine), "Installed: v%s (CIA)", ver);
+            snprintf(infoLine, sizeof(infoLine), PortLocGet("upd.panel.installed_fmt"), ver);
 
         if (hasReleaseNotes) {
             const float notesMaxY = hasWarning ? 154.0f : 224.0f;
@@ -2688,7 +2722,7 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
                 DrawSolidRect(22, (int)metaY + 2, 298, (int)metaY + 3, COL_TRACK_DIVIDER);
                 metaY += 6.0f;
                 PrintAsciiFit(22.0f, metaY, 0.27f, 0.52f, FO_FONT_STYLE_SPACEAGE, FO_LEFT, true, 0, COL_GOLD,
-                              "RELEASE NOTES", 276.0f);
+                              PortLocGet("upd.panel.release_notes"), 276.0f);
                 metaY += 13.0f;
                 DrawWrappedAscii(22.0f, metaY, 276.0f, notesMaxY, 0.27f, 0.52f, 12.5f, COL_TEXT_PRIMARY,
                                  updateStatus.releaseNotes);
@@ -2802,10 +2836,10 @@ void DrawCheatsKeyboardView()
 
     if (state.inputLen > 0 && invalidStatus) {
         PrintPickerAscii(bar.x1 - 7, bar.y0 + 11, PORT_PICKER_FONT_TILE_COMPACT_SX, PORT_PICKER_FONT_TILE_COMPACT_SY,
-                         FO_RIGHT, COL_KB_ERR_TXT, "INVALID CHEAT", 92);
+                         FO_RIGHT, COL_KB_ERR_TXT, PortLocGet("cheat.btm.invalid"), 92);
     } else if (state.inputLen > 0 && unavailableStatus) {
         PrintPickerAscii(bar.x1 - 7, bar.y0 + 11, PORT_PICKER_FONT_TILE_COMPACT_SX, PORT_PICKER_FONT_TILE_COMPACT_SY,
-                         FO_RIGHT, COL_WARN_TXT, "NOT NOW", 92);
+                         FO_RIGHT, COL_WARN_TXT, PortLocGet("cheat.btm.not_now"), 92);
     } else {
         char countBuf[16];
         snprintf(countBuf, sizeof(countBuf), "%d/%d", state.inputLen, PORT_CHEAT_KB_MAX_INPUT);
@@ -2838,23 +2872,23 @@ void DrawCheatsKeyboardView()
                 DrawSolidRect(cx, bar.y0 + 9, cx + 2, bar.y0 + 23, COL_GOLD);
         }
     } else if (statusVisible) {
-        const char *msg = "CHEAT ACTIVATED";
+        const char *msg = PortLocGet("cheat.btm.activated");
         CRGBA msgCol = COL_KB_OK_TXT;
         if (state.status == PORT_CHEAT_KB_STATUS_DEACTIVATED) {
-            msg = "CHEAT DEACTIVATED";
+            msg = PortLocGet("cheat.btm.deactivated");
             msgCol = COL_WARN_TXT;
         } else if (state.status == PORT_CHEAT_KB_STATUS_UNAVAILABLE) {
-            msg = "NOT POSSIBLE NOW";
+            msg = PortLocGet("cheat.btm.not_possible");
             msgCol = COL_WARN_TXT;
         } else if (state.status == PORT_CHEAT_KB_STATUS_INVALID) {
-            msg = "INVALID CHEAT";
+            msg = PortLocGet("cheat.btm.invalid");
             msgCol = COL_KB_ERR_TXT;
         }
         PrintPickerAscii(bar.x0 + 10, bar.y0 + 10, PORT_PICKER_FONT_SUBHEADER_SX, PORT_PICKER_FONT_SUBHEADER_SY,
                          FO_LEFT, msgCol, msg, bar.x1 - bar.x0 - 56);
     } else {
         PrintPickerAscii(bar.x0 + 10, bar.y0 + 10, PORT_PICKER_FONT_SUBHEADER_SX, PORT_PICKER_FONT_SUBHEADER_SY,
-                         FO_LEFT, COL_TEXT_MUTED, "ENTER CHEAT CODE", bar.x1 - bar.x0 - 56);
+                         FO_LEFT, COL_TEXT_MUTED, PortLocGet("cheat.btm.enter_code"), bar.x1 - bar.x0 - 56);
     }
 
     // Render five bevelled keycap rows using a 40 px touch pitch.
@@ -2986,12 +3020,12 @@ void DrawPoolStroke(const PortPoolTouchState &pool, const PortBottomRect &r)
     if (cueY > r.y1 - 26)
         cueY = r.y1 - 26;
 
-    PrintPickerAscii(cx, r.y0 + 6, PORT_PICKER_FONT_TILE_SX, PORT_PICKER_FONT_TILE_SY, FO_CENTRE, COL_GOLD, "SHOT",
-                     r.x1 - r.x0 - 8);
+    PrintPickerAscii(cx, r.y0 + 6, PORT_PICKER_FONT_TILE_SX, PORT_PICKER_FONT_TILE_SY, FO_CENTRE, COL_GOLD,
+                     PortLocGet("pool.stroke.title"), r.x1 - r.x0 - 8);
     PrintPickerAscii(cx, r.y0 + 22, PORT_PICKER_FONT_CLOSE_SX, PORT_PICKER_FONT_CLOSE_SY, FO_CENTRE, COL_TEXT_PRIMARY,
-                     "PUSH UP TO SHOOT", r.x1 - r.x0 - 8);
+                     PortLocGet("pool.stroke.push_up"), r.x1 - r.x0 - 8);
     PrintPickerAscii(cx, r.y1 - 18, PORT_PICKER_FONT_CLOSE_SX, PORT_PICKER_FONT_CLOSE_SY, FO_CENTRE, COL_TEXT_PRIMARY,
-                     "PULL DOWN FIRST", r.x1 - r.x0 - 8);
+                     PortLocGet("pool.stroke.pull_down"), r.x1 - r.x0 - 8);
     if (restY > r.y0 + 40 && restY < r.y1 - 22)
         DrawSolidRect(r.x0 + 14, restY, r.x1 - 14, restY + 1, COL_TRACK_DIVIDER);
     // Cue seen from above, with its tip toward the top.
@@ -3031,7 +3065,8 @@ void DrawPoolView()
     DrawSolidRect(0, 0, PORT_BOTTOM_SCREEN_WIDTH, PORT_BOTTOM_SCREEN_HEIGHT, COL_BG_WARM_BLACK);
     DrawSolidRect(0, 0, PORT_BOTTOM_SCREEN_WIDTH, 27, COL_MENU_HEADER_BG);
     DrawSolidRect(0, 27, PORT_BOTTOM_SCREEN_WIDTH, 28, COL_TRACK_DIVIDER);
-    PrintPickerAscii(10, 7, PORT_PICKER_FONT_HEADER_SX, PORT_PICKER_FONT_HEADER_SY, FO_LEFT, COL_GOLD, "POOL", 76);
+    PrintPickerAscii(10, 7, PORT_PICKER_FONT_HEADER_SX, PORT_PICKER_FONT_HEADER_SY, FO_LEFT, COL_GOLD,
+                     PortLocGet("pool.header"), 76);
 
     PortPoolLayout layout;
     PortPoolGetLayout(pool.phase, &layout);

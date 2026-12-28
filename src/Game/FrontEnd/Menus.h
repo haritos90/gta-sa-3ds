@@ -225,6 +225,7 @@ enum
     MENUOPT_3DS_INVERT_CAMERA_Y,
     MENUOPT_3DS_STICK_DEFAULTS,
     MENUOPT_3DS_BUTTON_DEFAULTS,
+    MENUOPT_3DS_PORT_LANGUAGE,
 #endif
     MENUOPT_ONOFF_VSYNC,  // Display Setup's Vertical Sync row (Frontend_PC.cpp's GetVerticalSync), not PC's
     MENUOPT_ONOFF_DISCORD,  // Display Setup > Advanced's Discord Presence row (discord_presence.cpp), not PC's

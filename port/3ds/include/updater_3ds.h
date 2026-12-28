@@ -25,9 +25,9 @@ struct PortUpdateStatus {
     char latestVersion[32];
     char releaseTag[48];
     char assetName[96];
-    char detail[128];
+    char detail[160];
     // What to do after a failed install, and the system's code or 0.
-    char nextStep[128];
+    char nextStep[160];
     uint32_t installResult;
     char releaseNotes[512];
     uint32_t bytesDone;
