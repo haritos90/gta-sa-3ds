@@ -90,6 +90,10 @@ const VertexPathSwitches VERTEX_PATH_START = {5, 0, false, false, 16, false, 0, 
 DVLB_s *im2dDvlb;
 shaderProgram_s im2dProgram;
 shaderProgram_s worldProgram;
+PortDirectShaderDesc im2dDirectDesc;
+bool im2dDirectDescReady;
+PortDirectShaderDesc worldDirectDesc;
+bool worldDirectDescReady;
 // Optional grass vertex shader, ready only when its entry and uniform load
 shaderProgram_s grassProgram;
 bool grassProgramReady;
@@ -101,6 +105,10 @@ bool worldApartRequested;
 // Optional diagnostic world shader variants indexed by WorldVariant
 shaderProgram_s worldApartProgram;
 shaderProgram_s worldShortProgram;
+PortDirectShaderDesc worldApartDirectDesc;
+bool worldApartDirectDescReady;
+PortDirectShaderDesc worldShortDirectDesc;
+bool worldShortDirectDescReady;
 bool worldVariantReady[3];
 #endif
 shaderProgram_s pedProgram;
@@ -165,6 +173,8 @@ namespace {
 const u32 GX_WORDS_PER_VERTEX = 12;
 // World draw: state, uniforms and DrawElements
 const u32 GX_WORDS_PER_WORLD_DRAW = 512;
+// Skin draw: state, lighting, 24-bone palette (72 vec4s), and DrawElements
+const u32 GX_WORDS_PER_SKIN_DRAW = 768;
 const u64 SCENE_REPORT_TICKS = 10ULL * SYSCLOCK_ARM11;
 const int PORT_SKIN_MAX_DIRECTIONALS = 5;
 const int VERTEX_LAYOUT_SKIN = -1;
@@ -190,6 +200,11 @@ const u32 BUFFER_BASE = 0x18000000;
 // World buffer: stride 32, 5 attributes, loaders 0-4
 const u32 WORLD_BUFFER_PERMUTATION = 0x43210;
 const u32 WORLD_BUFFER_CONFIG = (sizeof(PortWorldVertex) << 16) | (5u << 28);
+const u32 IM2D_BUFFER_PERMUTATION = (u32)PORT_IM2D_BUFFER_PERMUTATION;
+const u32 IM2D_BUFFER_CONFIG =
+    ((u32)PORT_IM2D_VERTEX_BYTES << 16) | ((u32)PORT_IM2D_BUFFER_COMPONENTS << 28);
+const u32 SKIN_BUFFER_PERMUTATION = 0x43210u;
+const u32 SKIN_BUFFER_CONFIG = ((u32)sizeof(PortSkinGpuVertex) << 16) | (5u << 28);
 const unsigned TEX_PARAM_CACHE_MASK = 255u;
 const int DEBUG_DRAWS = 96;
 // Mode 9: unfiltered columns from here
@@ -353,7 +368,17 @@ DebugDraw debugDraws[DEBUG_DRAWS];
 PortWorldLights debugLights;
 
 C3D_AttrInfo directComponentLayouts[PORT_WORLD_LAYOUT_COUNT];
+C3D_AttrInfo im2dAttrInfo;
 u32 directFixedNormal[3];
+ShaderProgram directGpuProgram = PROGRAM_WORLD;
+ShaderProgram directC3dProgram = PROGRAM_WORLD;
+bool directProgramSwitched = false;
+const void *cachedTransientVirt;
+u32 cachedTransientPhys;
+const void *cachedIm2DFanVirt;
+u32 cachedIm2DFanPhys;
+const void *cachedIm2DStripVirt;
+u32 cachedIm2DStripPhys;
 
 struct TexParamCacheEntry {
     const RasterData *data;
@@ -370,6 +395,101 @@ unsigned long im3dTypes[rwPRIMTYPEPOINTLIST + 1];
 // Forward declarations for TU-local helpers
 void SetWorldAttributes();
 void WriteDirectComponents(RenderContext &c, int layout);
+
+inline u32 TransientPhysAddr(const void *ptr)
+{
+    if (cachedTransientVirt != transientBuffer) {
+        cachedTransientVirt = transientBuffer;
+        cachedTransientPhys = transientBuffer ? osConvertVirtToPhys(transientBuffer) : 0;
+    }
+    return cachedTransientPhys + (u32)((const RwUInt8 *)ptr - transientBuffer);
+}
+
+inline u32 Im2DFanIndicesPhys()
+{
+    if (cachedIm2DFanVirt != im2dFanIndices) {
+        cachedIm2DFanVirt = im2dFanIndices;
+        cachedIm2DFanPhys = im2dFanIndices ? osConvertVirtToPhys(im2dFanIndices) : 0;
+    }
+    return cachedIm2DFanPhys;
+}
+
+inline u32 Im2DStripIndicesPhys()
+{
+    if (cachedIm2DStripVirt != im2dStripIndices) {
+        cachedIm2DStripVirt = im2dStripIndices;
+        cachedIm2DStripPhys = im2dStripIndices ? osConvertVirtToPhys(im2dStripIndices) : 0;
+    }
+    return cachedIm2DStripPhys;
+}
+
+void EmitDirectAttrInfo(RenderContext &c, const C3D_AttrInfo &attr)
+{
+    EmitWrites(c, GPUREG_ATTRIBBUFFERS_FORMAT_LOW, true, attr.flags, 2);
+    Emit(c, GPUREG_VSH_INPUTBUFFER_CONFIG, 0xB, 0xA0000000u | (u32)(attr.attrCount - 1));
+    Emit(c, GPUREG_VSH_NUM_ATTR, 0xF, (u32)(attr.attrCount - 1));
+    EmitWrites(c, GPUREG_VSH_ATTRIBUTES_PERMUTATION_LOW, true, (const u32 *)&attr.permutation, 2);
+}
+
+// Switch between vertex shaders sharing the loaded DVLP without leaving direct mode.
+void EmitDirectProgramSwitch(RenderContext &c, const shaderProgram_s *prog, const PortDirectShaderDesc &desc,
+                             const C3D_AttrInfo &attr)
+{
+    const shaderInstance_s *si = prog->vertexShader;
+    const u32 outTotal = desc.outmapData[0] - 1;
+    Emit(c, GPUREG_VSH_ENTRYPOINT, 0xF, 0x7FFF0000u | (desc.mainOffset & 0xFFFFu));
+    Emit(c, GPUREG_VSH_OUTMAP_MASK, 0xF, desc.outmapMask);
+    Emit(c, GPUREG_VSH_OUTMAP_TOTAL1, 0xF, outTotal);
+    Emit(c, GPUREG_VSH_OUTMAP_TOTAL2, 0xF, outTotal);
+    Emit(c, GPUREG_PRIMITIVE_CONFIG, 0x1, outTotal);
+    EmitWrites(c, GPUREG_SH_OUTMAP_TOTAL, true, desc.outmapData, 8);
+    Emit(c, GPUREG_SH_OUTATTR_MODE, 0xF, desc.outmapMode);
+    Emit(c, GPUREG_SH_OUTATTR_CLOCK, 0xF, desc.outmapClock);
+    for (u8 i = 0; i < si->numFloat24Uniforms; i++)
+        EmitWrites(c, GPUREG_VSH_FLOATUNIFORM_CONFIG, true, (const u32 *)&si->float24Uniforms[i], 4);
+    if (si->intUniformMask) {
+        for (int i = 0; i < 4; i++) {
+            if (si->intUniformMask & BIT(i)) {
+                c.intUniforms[i] = si->intUniforms[i];
+                Emit(c, GPUREG_VSH_INTUNIFORM_I0 + i, 0xF, si->intUniforms[i]);
+            }
+        }
+    }
+    if (si->boolUniformMask) {
+        *c.boolUniforms = (u16)((*c.boolUniforms & ~si->boolUniformMask) | si->boolUniforms);
+        c.direct.boolsPending = true;
+    }
+    EmitDirectAttrInfo(c, attr);
+    if (c.main)
+        directProgramSwitched = true;
+}
+
+void WriteDirectBools(RenderContext &c)
+{
+    if (!c.direct.boolsPending)
+        return;
+    Emit(c, GPUREG_VSH_BOOLUNIFORM, 0xF, 0x7FFF0000u | *c.boolUniforms);
+    c.direct.boolsPending = false;
+}
+
+void EnterDirectProgram(RenderContext &c, ShaderProgram program)
+{
+    if (c.direct.active)
+        return;
+    C3Di_UpdateContext();
+    c.direct.componentsValid = false;
+    c.direct.bufferValid = false;
+    PortGpuOpen(c.writer);
+    c.direct.active = true;
+    c.direct.drawn = false;
+    c.direct.units = c.boundUnits;
+    if (c.main) {
+        directGpuProgram = program;
+        directC3dProgram = program;
+        directProgramSwitched = false;
+        PortCountersChange(PORT_CHANGE_HANDOVER);
+    }
+}
 
 inline const PortCameraCopyLayout *CameraCopyLayoutData(const RasterData *data)
 {
@@ -775,10 +895,7 @@ bool WriteDirect(RenderContext &c, const PortWorldMesh &mesh, const DirectGeomet
         Emit(c, GPUREG_TEXUNIT_CONFIG, 0x4, BIT(16));
         c.direct.cachePending = false;
     }
-    if (c.direct.boolsPending) {
-        Emit(c, GPUREG_VSH_BOOLUNIFORM, 0xF, 0x7FFF0000u | *c.boolUniforms);
-        c.direct.boolsPending = false;
-    }
+    WriteDirectBools(c);
     // Diagnostic tris override may repeat the draw to measure triangle throughput
     bool triangles = geometry.primitive == GPU_TRIANGLES;
     u32 indexType = geometry.narrow ? C3D_UNSIGNED_BYTE : C3D_UNSIGNED_SHORT;
@@ -1254,6 +1371,22 @@ shaderProgram_s *WorldVariantProgram()
     return &worldProgram;
 }
 
+bool WorldVariantDirectDesc(const PortDirectShaderDesc **outDesc)
+{
+#ifdef GTASA_3DS_TEST_HARNESS
+    if (gpuCost.world == WORLD_APART) {
+        *outDesc = &worldApartDirectDesc;
+        return worldApartDirectDescReady;
+    }
+    if (gpuCost.world == WORLD_SHORT) {
+        *outDesc = &worldShortDirectDesc;
+        return worldShortDirectDescReady;
+    }
+#endif
+    *outDesc = &worldDirectDesc;
+    return worldDirectDescReady;
+}
+
 GPU_BLENDFACTOR BlendFactor(RwBlendFunction blend)
 {
     static const GPU_BLENDFACTOR factors[] = {
@@ -1708,6 +1841,7 @@ bool DrawIm2DBuffer(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *
     RwInt32 listed = triangles * 3;
     RwIm2DVertex *out = NULL;
     const RwUInt16 *drawIndices = NULL;
+    u32 indexPhys = 0;
 
     if (PortIm2DIsExpandedPrimitive(type)) {
         out = (RwIm2DVertex *)PortRenderTransientAlloc((size_t)listed * sizeof(RwIm2DVertex));
@@ -1735,6 +1869,7 @@ bool DrawIm2DBuffer(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *
             return false;
         CopyIm2DVertices(out, vertices, count, uvRemap);
         drawIndices = type == rwPRIMTYPETRIFAN ? im2dFanIndices : im2dStripIndices;
+        indexPhys = type == rwPRIMTYPETRIFAN ? Im2DFanIndicesPhys() : Im2DStripIndicesPhys();
     } else if (indices && type == rwPRIMTYPETRILIST && numVertices > 0 && numVertices <= listed) {
         const size_t vertsBytes = (size_t)numVertices * sizeof(RwIm2DVertex);
         const size_t alignedVerts = (vertsBytes + 15u) & ~(size_t)15u;
@@ -1747,6 +1882,7 @@ bool DrawIm2DBuffer(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *
         CopyIm2DVertices(out, vertices, numVertices, uvRemap);
         memcpy(outIndices, indices, indicesBytes);
         drawIndices = outIndices;
+        indexPhys = TransientPhysAddr(outIndices);
     } else if (indices && (type == rwPRIMTYPETRIFAN || type == rwPRIMTYPETRISTRIP) && im2dFanIndices &&
                im2dStripIndices && count <= MAX_VERTICES) {
         out = (RwIm2DVertex *)PortRenderTransientAlloc((size_t)count * sizeof(RwIm2DVertex));
@@ -1755,6 +1891,7 @@ bool DrawIm2DBuffer(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *
         for (RwInt32 i = 0; i < count; i++)
             CopyIm2DVertex(out[i], vertices[indices[i]], uvRemap);
         drawIndices = type == rwPRIMTYPETRIFAN ? im2dFanIndices : im2dStripIndices;
+        indexPhys = type == rwPRIMTYPETRIFAN ? Im2DFanIndicesPhys() : Im2DStripIndicesPhys();
     } else {
         out = (RwIm2DVertex *)PortRenderTransientAlloc((size_t)listed * sizeof(RwIm2DVertex));
         if (!out)
@@ -1768,6 +1905,78 @@ bool DrawIm2DBuffer(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *
                 CopyIm2DVertex(out[i], vertices[indices ? indices[source] : source], uvRemap);
             }
         }
+    }
+
+    if (c.direct.active) {
+        const u32 vertPhys = TransientPhysAddr(out);
+        if (!c.direct.lost && DirectRoom(c, 96) && vertPhys >= BUFFER_BASE &&
+            (!drawIndices || indexPhys >= BUFFER_BASE)) {
+            if (!c.direct.bufferValid) {
+                u32 buffers[36] = {0};
+                buffers[0] = vertPhys - BUFFER_BASE;
+                buffers[1] = IM2D_BUFFER_PERMUTATION;
+                buffers[2] = IM2D_BUFFER_CONFIG;
+                Emit(c, GPUREG_ATTRIBBUFFERS_LOC, 0xF, BUFFER_BASE >> 3);
+                EmitWrites(c, GPUREG_ATTRIBBUFFER0_OFFSET, true, buffers, 36);
+                c.direct.bufferValid = true;
+                c.direct.vertexBuffer = out;
+                c.direct.bufferStride = PORT_IM2D_VERTEX_BYTES;
+            } else {
+                Emit(c, GPUREG_ATTRIBBUFFER0_OFFSET, 0xF, vertPhys - BUFFER_BASE);
+                c.direct.vertexBuffer = out;
+                if (c.direct.bufferStride != PORT_IM2D_VERTEX_BYTES) {
+                    u32 layout[2] = {IM2D_BUFFER_PERMUTATION, IM2D_BUFFER_CONFIG};
+                    EmitWrites(c, GPUREG_ATTRIBBUFFER0_CONFIG1, true, layout, 2);
+                    c.direct.bufferStride = PORT_IM2D_VERTEX_BYTES;
+                }
+            }
+            c.native.bufferValid = false;
+            if (c.main)
+                PortCountersChange(PORT_CHANGE_BUFFER);
+            u8 units = (u8)(c.boundUnits | BIT(0));
+            if (c.direct.cachePending || c.direct.units != units) {
+                if (c.direct.units != units) {
+                    Emit(c, GPUREG_TEXUNIT_CONFIG, 0x1, units);
+                    c.direct.units = units;
+                }
+                Emit(c, GPUREG_TEXUNIT_CONFIG, 0x4, BIT(16));
+                c.direct.cachePending = false;
+            }
+            WriteDirectBools(c);
+            if (drawIndices) {
+                Emit(c, GPUREG_PRIMITIVE_CONFIG, 0x2, GPU_GEOMETRY_PRIM);
+                Emit(c, GPUREG_RESTART_PRIMITIVE, 0xF, 1);
+                Emit(c, GPUREG_INDEXBUFFER_CONFIG, 0xF,
+                     (indexPhys - BUFFER_BASE) | ((u32)C3D_UNSIGNED_SHORT << 31));
+                Emit(c, GPUREG_NUMVERTICES, 0xF, (u32)listed);
+                Emit(c, GPUREG_VERTEX_OFFSET, 0xF, 0);
+                Emit(c, GPUREG_GEOSTAGE_CONFIG, 0x2, 0x100);
+                Emit(c, GPUREG_GEOSTAGE_CONFIG2, 0x2, 0x100);
+                Emit(c, GPUREG_START_DRAW_FUNC0, 0x1, 0);
+                Emit(c, GPUREG_DRAWELEMENTS, 0xF, 1);
+                Emit(c, GPUREG_START_DRAW_FUNC0, 0x1, 1);
+                Emit(c, GPUREG_GEOSTAGE_CONFIG, 0x2, 0);
+                Emit(c, GPUREG_GEOSTAGE_CONFIG2, 0x2, 0);
+                Emit(c, GPUREG_VTX_FUNC, 0xF, 1);
+                Emit(c, GPUREG_PRIMITIVE_CONFIG, 0x8, 0);
+                Emit(c, GPUREG_PRIMITIVE_CONFIG, 0x8, 0);
+            } else {
+                Emit(c, GPUREG_PRIMITIVE_CONFIG, 0x2, GPU_TRIANGLES);
+                Emit(c, GPUREG_RESTART_PRIMITIVE, 0xF, 1);
+                Emit(c, GPUREG_INDEXBUFFER_CONFIG, 0xF, 0x80000000u);
+                Emit(c, GPUREG_NUMVERTICES, 0xF, (u32)listed);
+                Emit(c, GPUREG_VERTEX_OFFSET, 0xF, 0);
+                Emit(c, GPUREG_GEOSTAGE_CONFIG2, 0x1, 1);
+                Emit(c, GPUREG_START_DRAW_FUNC0, 0x1, 0);
+                Emit(c, GPUREG_DRAWARRAYS, 0xF, 1);
+                Emit(c, GPUREG_START_DRAW_FUNC0, 0x1, 1);
+                Emit(c, GPUREG_GEOSTAGE_CONFIG2, 0x1, 0);
+                Emit(c, GPUREG_VTX_FUNC, 0xF, 1);
+            }
+            c.direct.drawn = true;
+            return true;
+        }
+        ExitDirect(c);
     }
 
     C3D_BufInfo *buffers = C3D_GetBufInfo();
@@ -1793,6 +2002,10 @@ void DrawIm2D(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *vertic
     // Record transient ring exhaustion and fall back to immediate Im2D submission
     if (im2dBuffer)
         im2dRingRefused++;
+    if (c.direct.active)
+        ExitDirect(c);
+    if (!ReserveCommands(c, count))
+        return;
     if (PortIm2DIsExpandedPrimitive(type)) {
         RwInt32 primitives = PortIm2DPrimitiveCount(type, count);
         if (primitives <= 0)
@@ -2227,6 +2440,19 @@ bool ReserveWorldCommands(RenderContext &c)
 {
     u32 size = *c.writer.size, offset = PortGpuWords(c.writer);
     u32 needed = GX_WORDS_PER_WORLD_DRAW + GX_RESERVED_WORDS;
+    if (offset <= size && needed <= size - offset)
+        return true;
+    if (!c.droppedDraws)
+        PortDiagFailure("gx command buffer", NULL, (int)(needed * 4));
+    c.droppedDraws++;
+    return false;
+}
+
+// Skin draw: reserve enough command words for worst-case 24-bone palette uploads.
+bool ReserveSkinCommands(RenderContext &c)
+{
+    u32 size = *c.writer.size, offset = PortGpuWords(c.writer);
+    u32 needed = GX_WORDS_PER_SKIN_DRAW + GX_RESERVED_WORDS;
     if (offset <= size && needed <= size - offset)
         return true;
     if (!c.droppedDraws)
@@ -2863,8 +3089,12 @@ void EnterDirect(RenderContext &c)
     c.direct.drawn = false;
     // citro3d enables each unit holding a texture
     c.direct.units = c.boundUnits;
-    if (c.main)
+    if (c.main) {
+        directGpuProgram = c.activeProgram;
+        directC3dProgram = c.activeProgram;
+        directProgramSwitched = false;
         PortCountersChange(PORT_CHANGE_HANDOVER);
+    }
 }
 
 // Back to citro3d: its context takes the GPU's state
@@ -2876,12 +3106,52 @@ void ExitDirect(RenderContext &c)
     // Flush any active far recording while the direct command writer is still open.
     if (c.main)
         FarBreak(FAR_BREAK_DIRECT);
-    // Restore FLOAT_5 vertex attributes so GPU hardware matches citro3d's expected state
-    if ((!c.direct.componentsValid || c.direct.layout != PORT_WORLD_LAYOUT_FLOAT_5) && DirectRoom(c, 14))
+    // Restore FLOAT_5 vertex attributes only when exiting a world or grass direct pass.
+    if ((!c.main || directGpuProgram == PROGRAM_WORLD || directGpuProgram == PROGRAM_GRASS) &&
+        (!c.direct.componentsValid || c.direct.layout != PORT_WORLD_LAYOUT_FLOAT_5) && DirectRoom(c, 14))
         WriteDirectComponents(c, PORT_WORLD_LAYOUT_FLOAT_5);
     // Publish direct commands to citro3d's offset before citro3d emits further commands
     PortGpuCommit(c.writer);
     c.direct.active = false;
+    // Sync citro3d program and attribute descriptors if direct mode switched within shared DVLP.
+    if (c.main && (directGpuProgram != directC3dProgram || directProgramSwitched)) {
+        if (directGpuProgram == PROGRAM_IM2D) {
+            C3D_BindProgram(&im2dProgram);
+            SetIm2DAttributes();
+            c.native.vertexLayout = VERTEX_LAYOUT_IM2D;
+            C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, projectionUniform, &im2dProjection);
+            if (im2dDepthParamsUniform >= 0)
+                C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, im2dDepthParamsUniform, 1);
+        } else {
+            C3D_BindProgram(WorldVariantProgram());
+            SetWorldAttributes();
+            c.native.vertexLayout = PORT_WORLD_LAYOUT_FLOAT_5;
+            C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, projectionUniform, &c.view.projection[0]);
+        }
+        directC3dProgram = directGpuProgram;
+        InvalidateUniformCache(c);
+        c.native.fixedValid = false;
+        c.native.cullValid = false;
+        C3D_BoolUnifsDirty[GPU_VERTEX_SHADER] = true;
+    }
+    if (c.main)
+        directProgramSwitched = false;
+    // Invalidate uniform and native state caches when dropped direct writes desynced GPU state.
+    if (c.direct.lost) {
+        InvalidateUniformCache(c);
+        c.native.textureValid = false;
+        c.native.cullValid = false;
+        c.native.blendValid = false;
+        c.native.alphaValid = false;
+        c.native.depthValid = false;
+        c.native.stencilValid = false;
+        c.native.fixedValid = false;
+        c.native.pedCombinerValid = false;
+        c.native.bufferValid = false;
+        c.passTextureValid = false;
+        c.stateDirty = STATE_DIRTY_ALL;
+        C3D_BoolUnifsDirty[GPU_VERTEX_SHADER] = true;
+    }
     // As C3D_DrawElements: the target needs a flush
     if (c.direct.drawn)
         __C3D_Context.flags |= BIT(1);
@@ -3113,6 +3383,10 @@ void PrepareDirectComponents()
 {
     for (int i = 0; i < PORT_WORLD_LAYOUT_COUNT; i++)
         BuildWorldAttributes(&directComponentLayouts[i], i, false);
+    AttrInfo_Init(&im2dAttrInfo);
+    AttrInfo_AddLoader(&im2dAttrInfo, 0, GPU_FLOAT, 3);
+    AttrInfo_AddLoader(&im2dAttrInfo, 1, GPU_UNSIGNED_BYTE, 4);
+    AttrInfo_AddLoader(&im2dAttrInfo, 2, GPU_FLOAT, 2);
     const u32 values[4] = {f32tof24(0.0f), f32tof24(0.0f), f32tof24(127.0f), f32tof24(0.0f)};
     PortWorldPackFixed(values, directFixedNormal);
 }
@@ -3425,6 +3699,30 @@ void UseProgram(RenderContext &c, ShaderProgram program)
         return;
     if (c.main)
         FarBreak(FAR_BREAK_PROGRAM);
+    // Switch direct Im2D back to World within the shared DVLP without leaving direct mode.
+    const PortDirectShaderDesc *worldDesc = NULL;
+    if (program == PROGRAM_WORLD && c.main && c.direct.active && !c.direct.lost &&
+        directGpuProgram == PROGRAM_IM2D && !c.pedLightBound && c.native.scissorValid &&
+        c.native.scissorMode == SCISSOR_OFF && DefaultVertexPath() && WorldVariantDirectDesc(&worldDesc) &&
+        DirectRoom(c, 112)) {
+        EmitDirectProgramSwitch(c, WorldVariantProgram(), *worldDesc,
+                                directComponentLayouts[PORT_WORLD_LAYOUT_FLOAT_5]);
+        u32 layout[2];
+        u32 stride;
+        PortWorldLayoutBuffer(PORT_WORLD_LAYOUT_FLOAT_5, &layout[0], &layout[1], &stride, NULL);
+        EmitWrites(c, GPUREG_ATTRIBBUFFER0_CONFIG1, true, layout, 2);
+        c.direct.layout = PORT_WORLD_LAYOUT_FLOAT_5;
+        c.direct.componentsValid = true;
+        c.direct.bufferStride = stride;
+        directGpuProgram = PROGRAM_WORLD;
+        c.activeProgram = PROGRAM_WORLD;
+        InvalidateWorldUniformCache(c);
+        SetMatrixUniform(c, projectionUniform, &c.view.projection[0], 4);
+        c.projectionProgram = PROGRAM_WORLD;
+        PortCountersChange(PORT_CHANGE_PROGRAM);
+        PortCountersUniforms(4);
+        return;
+    }
     // Return GPU control to citro3d before switching shader programs
     ExitDirect(c);
     bool wasPed = c.activeProgram == PROGRAM_PED || c.activeProgram == PROGRAM_SKIN_PED;
@@ -3716,6 +4014,73 @@ void FlushColourFilter(RenderContext &c)
     c.stateDirty = STATE_DIRTY_ALL;
 }
 
+// Enter or stay in direct mono Im2D mode sharing the loaded DVLP; false falls back to citro3d.
+bool PrepareDirectIm2D(RenderContext &c)
+{
+    if (!c.direct.frame || !im2dBuffer || stereoOutputActive || c.view.eyes != 1 || c.view.offscreenTarget ||
+        bottomPassActive || bottomLeftBound || c.colourFilter.pending || RENDER_DEBUG || c.pedLightBound)
+        return false;
+    const bool frontend = PortHudFrontendActive();
+    const int hudLayout = PortHudLayoutMode();
+    const bool infinity = c.infinityDepth;
+    if (c.activeProgram == PROGRAM_IM2D && c.direct.active && !c.direct.lost) {
+        if (c.uniformCache.im2dFastValid && c.projectionProgram == PROGRAM_IM2D && c.native.scissorValid &&
+            c.native.scissorMode == SCISSOR_OFF && c.uniformCache.im2dDepthValid && !c.uniformCache.im2dFastBottom &&
+            !c.uniformCache.im2dFastOffscreen && c.uniformCache.im2dFastFrontend == frontend &&
+            c.uniformCache.im2dFastHudLayout == hudLayout && c.uniformCache.im2dFastInfinity == infinity)
+            return true;
+        UpdateIm2DProjection(c);
+        if (im2dProjectionLeft < 0.0f || im2dProjectionRight > DISPLAY_WIDTH || !c.native.scissorValid ||
+            c.native.scissorMode != SCISSOR_OFF)
+            return false;
+        UpdateIm2DDepthParams(c);
+        c.uniformCache.im2dFastBottom = false;
+        c.uniformCache.im2dFastOffscreen = false;
+        c.uniformCache.im2dFastFrontend = frontend;
+        c.uniformCache.im2dFastHudLayout = hudLayout;
+        c.uniformCache.im2dFastInfinity = infinity;
+        c.uniformCache.im2dFastValid = true;
+        return true;
+    }
+    if (c.activeProgram == PROGRAM_WORLD && c.direct.active && !c.direct.lost && directGpuProgram == PROGRAM_WORLD &&
+        im2dDirectDescReady && c.native.scissorValid && c.native.scissorMode == SCISSOR_OFF) {
+        UpdateIm2DProjection(c);
+        if (im2dProjectionLeft < 0.0f || im2dProjectionRight > DISPLAY_WIDTH || !DirectRoom(c, 128))
+            return false;
+        EmitDirectProgramSwitch(c, &im2dProgram, im2dDirectDesc, im2dAttrInfo);
+        directGpuProgram = PROGRAM_IM2D;
+        c.activeProgram = PROGRAM_IM2D;
+        c.direct.componentsValid = false;
+        c.uniformCache.im2dDepthValid = false;
+        SetMatrixUniform(c, projectionUniform, &im2dProjection, 4);
+        c.projectionProgram = PROGRAM_IM2D;
+        UpdateIm2DDepthParams(c);
+        c.uniformCache.im2dFastBottom = false;
+        c.uniformCache.im2dFastOffscreen = false;
+        c.uniformCache.im2dFastFrontend = frontend;
+        c.uniformCache.im2dFastHudLayout = hudLayout;
+        c.uniformCache.im2dFastInfinity = infinity;
+        c.uniformCache.im2dFastValid = true;
+        if (c.main) {
+            PortCountersChange(PORT_CHANGE_PROGRAM);
+            PortCountersUniforms(4);
+        }
+        return true;
+    }
+    // Enter direct Im2D cleanly after citro3d or non-world passes when no scissor squeeze is active.
+    float left = 0.0f;
+    float right = DISPLAY_WIDTH;
+    PortHudSqueezeRange(DISPLAY_WIDTH, DISPLAY_HEIGHT, frontend, &left, &right);
+    if (left < 0.0f || right > DISPLAY_WIDTH)
+        return false;
+    ExitDirect(c);
+    UseProgram(c, PROGRAM_IM2D);
+    if (!c.native.scissorValid || c.native.scissorMode != SCISSOR_OFF)
+        return false;
+    EnterDirectProgram(c, PROGRAM_IM2D);
+    return c.direct.active;
+}
+
 RwBool SubmitIndexed(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *vertices, RwInt32 numVertices,
                      const RwImVertexIndex *indices, RwInt32 numIndices)
 {
@@ -3757,20 +4122,30 @@ RwBool SubmitIndexed(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex 
         return TRUE;
     }
     FlushColourFilter(c);
-    ExitDirect(c);
-    if (bottomLeftBound)
-        EnsureTopTargetBound();
-    if (!ReserveCommands(c, submitted))
-        return FALSE;
     if (SkipCameraTextureWithData(c, c.state.texture, stateData))
         return TRUE;
-    UseProgram(c, PROGRAM_IM2D);
+    bool directIm2D = PrepareDirectIm2D(c);
+    if (directIm2D) {
+        if (!ReserveWorldCommands(c))
+            return FALSE;
+    } else {
+        ExitDirect(c);
+        if (bottomLeftBound)
+            EnsureTopTargetBound();
+        if (!ReserveCommands(c, submitted))
+            return FALSE;
+        UseProgram(c, PROGRAM_IM2D);
+    }
     DrawTexture texture;
     texture.data = stateData;
     texture.filter = c.state.filter;
     texture.addressU = c.state.addressU;
     texture.addressV = c.state.addressV;
     ApplyRenderState(c, texture, false);
+    if (directIm2D && c.direct.lost) {
+        ExitDirect(c);
+        ApplyRenderState(c, texture, false);
+    }
     DrawIm2D(c, type, vertices, indices, numVertices, numIndices, CameraCopyLayoutData(stateData));
     if (c.main)
         PortCountersDraw(gpuType, (unsigned)submitted, (unsigned)submitted, true);
@@ -3801,20 +4176,30 @@ RwBool SubmitPrimitive(RenderContext &c, RwPrimitiveType type, RwIm2DVertex *ver
     GPU_Primitive_t gpuType = expanded ? GPU_TRIANGLES : PrimitiveType(type);
     RasterData *stateData = GetRasterData(c.state.texture);
     FlushColourFilter(c);
-    ExitDirect(c);
-    if (bottomLeftBound)
-        EnsureTopTargetBound();
-    if (!ReserveCommands(c, submitted))
-        return FALSE;
     if (SkipCameraTextureWithData(c, c.state.texture, stateData))
         return TRUE;
-    UseProgram(c, PROGRAM_IM2D);
+    bool directIm2D = PrepareDirectIm2D(c);
+    if (directIm2D) {
+        if (!ReserveWorldCommands(c))
+            return FALSE;
+    } else {
+        ExitDirect(c);
+        if (bottomLeftBound)
+            EnsureTopTargetBound();
+        if (!ReserveCommands(c, submitted))
+            return FALSE;
+        UseProgram(c, PROGRAM_IM2D);
+    }
     DrawTexture texture;
     texture.data = stateData;
     texture.filter = c.state.filter;
     texture.addressU = c.state.addressU;
     texture.addressV = c.state.addressV;
     ApplyRenderState(c, texture, false);
+    if (directIm2D && c.direct.lost) {
+        ExitDirect(c);
+        ApplyRenderState(c, texture, false);
+    }
     DrawIm2D(c, type, vertices, NULL, numVertices, numVertices, CameraCopyLayoutData(stateData));
     if (c.main)
         PortCountersDraw(gpuType, (unsigned)submitted, (unsigned)submitted, true);
@@ -5363,6 +5748,129 @@ void PortRenderSetSkinLights(const PortWorldLights *lights)
     }
 }
 
+static unsigned UploadSkinUniforms(const PortSkinMesh &mesh, bool pedFrag)
+{
+    // Upload only changed skin uniforms across consecutive submeshes (c5..c93)
+    unsigned uniformCount = 0;
+    u32 materialRgba;
+    memcpy(&materialRgba, &mesh.color, sizeof(materialRgba));
+    if (!skinCache.materialValid || skinCache.materialRgba != materialRgba) {
+        SetFloatUniform(mainContext, skinUniforms.materialColor, BYTE_TO_FLOAT[mesh.color.red],
+                        BYTE_TO_FLOAT[mesh.color.green], BYTE_TO_FLOAT[mesh.color.blue],
+                        BYTE_TO_FLOAT[mesh.color.alpha]);
+        skinCache.materialRgba = materialRgba;
+        skinCache.materialValid = true;
+        uniformCount++;
+    }
+    if (!skinCache.shadingValid ||
+        memcmp(&skinCache.fogScale, &mainContext.view.fogScale, sizeof(float)) != 0 ||
+        memcmp(&skinCache.fogOffset, &mainContext.view.fogOffset, sizeof(float)) != 0) {
+        SetFloatUniform(mainContext, skinUniforms.shading, 0.0f, mainContext.view.fogScale,
+                        mainContext.view.fogOffset, 0.0f);
+        skinCache.fogScale = mainContext.view.fogScale;
+        skinCache.fogOffset = mainContext.view.fogOffset;
+        skinCache.shadingValid = true;
+        uniformCount++;
+    }
+    bool offscreenShadow = mainContext.view.offscreenTarget != NULL;
+    bool fogOn = !offscreenShadow && mainContext.state.fog;
+    if (!skinCache.fogValid || skinCache.fog != fogOn) {
+        SetBoolUniform(mainContext, skinUniforms.fog, fogOn);
+        skinCache.fog = fogOn;
+        skinCache.fogValid = true;
+    }
+    if (!pedFrag) {
+        bool lit = !offscreenShadow && mesh.lit && mainContext.lightsLit && mainContext.currentLightsValid;
+        const PortWorldLights &lights = mainContext.currentLights;
+        int dirCount = lit ? (lights.directionals < PORT_SKIN_MAX_DIRECTIONALS ? lights.directionals
+                                                                               : PORT_SKIN_MAX_DIRECTIONALS)
+                           : 0;
+        int locCount = lit ? (lights.locals < PORT_MAX_LOCALS ? lights.locals : PORT_MAX_LOCALS) : 0;
+        u8 worldBools = (u8)((lit ? 1 : 0) | ((dirCount > 0) ? 2 : 0) | ((locCount > 0) ? 4 : 0));
+        if (!skinCache.worldBoolsValid || skinCache.worldBools != worldBools) {
+            SetBoolUniform(mainContext, skinUniforms.lit, lit);
+            SetBoolUniform(mainContext, skinUniforms.directionals, dirCount > 0);
+            SetBoolUniform(mainContext, skinUniforms.locals, locCount > 0);
+            skinCache.worldBools = worldBools;
+            skinCache.worldBoolsValid = true;
+            uniformCount++;
+        }
+        if (lit) {
+            if (!skinCache.surfaceValid ||
+                memcmp(&skinCache.surfaceAmbient, &mesh.surfaceAmbient, sizeof(float)) != 0 ||
+                memcmp(&skinCache.surfaceDiffuse, &mesh.surfaceDiffuse, sizeof(float)) != 0) {
+                SetFloatUniform(mainContext, skinUniforms.surface, mesh.surfaceAmbient, mesh.surfaceDiffuse, 0.0f,
+                                0.0f);
+                skinCache.surfaceAmbient = mesh.surfaceAmbient;
+                skinCache.surfaceDiffuse = mesh.surfaceDiffuse;
+                skinCache.surfaceValid = true;
+                uniformCount++;
+            }
+            if (!skinCache.lightsValid || skinCache.lightsSerial != mainContext.currentLightsSerial ||
+                skinCache.viewSerial != mainContext.viewSerial) {
+                SetFloatUniform(mainContext, skinUniforms.ambient, lights.ambient.red, lights.ambient.green,
+                                lights.ambient.blue, 0.0f);
+                uniformCount++;
+                if (dirCount > 0) {
+                    C3D_FVec directions[PORT_SKIN_MAX_DIRECTIONALS];
+                    C3D_FVec colors[PORT_SKIN_MAX_DIRECTIONALS];
+                    for (int i = 0; i < dirCount; i++) {
+                        const RwV3d &d = lights.direction[i];
+                        float lx = mainContext.view.rotation[0][0] * d.x + mainContext.view.rotation[0][1] * d.y +
+                                   mainContext.view.rotation[0][2] * d.z;
+                        float ly = mainContext.view.rotation[1][0] * d.x + mainContext.view.rotation[1][1] * d.y +
+                                   mainContext.view.rotation[1][2] * d.z;
+                        float lz = mainContext.view.rotation[2][0] * d.x + mainContext.view.rotation[2][1] * d.y +
+                                   mainContext.view.rotation[2][2] * d.z;
+                        directions[i] = FVec4_New(lx, ly, lz, 0.0f);
+                        colors[i] = FVec4_New(lights.color[i].red, lights.color[i].green, lights.color[i].blue, 0.0f);
+                    }
+                    SetFloatUniforms(mainContext, skinUniforms.lightDirection, directions, dirCount);
+                    SetFloatUniforms(mainContext, skinUniforms.lightColor, colors, dirCount);
+                    SetIntUniform(mainContext, skinUniforms.lightLoop, dirCount - 1, 0, 1, 0);
+                    uniformCount += (unsigned)(2 * dirCount + 1);
+                }
+                if (locCount > 0) {
+                    C3D_FVec positions[PORT_MAX_LOCALS];
+                    C3D_FVec localDirections[PORT_MAX_LOCALS];
+                    C3D_FVec localColors[PORT_MAX_LOCALS];
+                    for (int i = 0; i < locCount; i++) {
+                        positions[i] = FVec4_New(lights.local[i].position[0], lights.local[i].position[1],
+                                                 lights.local[i].position[2], lights.local[i].position[3]);
+                        localDirections[i] = FVec4_New(lights.local[i].direction[0], lights.local[i].direction[1],
+                                                       lights.local[i].direction[2], lights.local[i].direction[3]);
+                        localColors[i] = FVec4_New(lights.local[i].color[0], lights.local[i].color[1],
+                                                   lights.local[i].color[2], lights.local[i].color[3]);
+                    }
+                    SetFloatUniforms(mainContext, skinUniforms.localPosition, positions, locCount);
+                    SetFloatUniforms(mainContext, skinUniforms.localDirection, localDirections, locCount);
+                    SetFloatUniforms(mainContext, skinUniforms.localColor, localColors, locCount);
+                    SetIntUniform(mainContext, skinUniforms.localLoop, locCount - 1, 0, 1, 0);
+                    uniformCount += (unsigned)(3 * locCount + 1);
+                }
+                skinCache.lightsSerial = mainContext.currentLightsSerial;
+                skinCache.viewSerial = mainContext.viewSerial;
+                skinCache.lightsValid = true;
+            }
+        }
+    }
+    if (mesh.boneRows && mesh.boneCount > 0) {
+        int clamped = mesh.boneCount < PORT_SKIN_MAX_PALETTE_BONES ? mesh.boneCount : PORT_SKIN_MAX_PALETTE_BONES;
+        int rows = clamped * 3;
+        uint32_t boneGen = mesh.boneGen ? mesh.boneGen : PortSkinBatchBonesGen();
+        if (!skinCache.bonePaletteValid || skinCache.boneCount != clamped ||
+            skinCache.boneRowsPtr != mesh.boneRows || skinCache.boneGen != boneGen) {
+            SetFloatUniforms(mainContext, skinUniforms.boneMatrices, mesh.boneRows, rows);
+            skinCache.boneRowsPtr = mesh.boneRows;
+            skinCache.boneGen = boneGen;
+            skinCache.boneCount = clamped;
+            skinCache.bonePaletteValid = true;
+            uniformCount += (unsigned)rows;
+        }
+    }
+    return uniformCount;
+}
+
 bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
 {
     FlushColourFilter(mainContext);
@@ -5377,7 +5885,7 @@ bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
         PortRenderRejectMesh("skin draw outside frame");
         return false;
     }
-    if (!ReserveWorldCommands(mainContext)) {
+    if (!ReserveSkinCommands(mainContext)) {
         mainContext.frameStats.rejected++;
         return false;
     }
@@ -5394,10 +5902,28 @@ bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
                    !PortRenderStereoActive() && skinPedProgramReady &&
                    pedLightReady && mesh.lit && mainContext.lightsLit && mainContext.currentLightsValid &&
                    !mainContext.renderPassSet && !RENDER_DEBUG;
-    UseProgram(mainContext, pedFrag ? PROGRAM_SKIN_PED : PROGRAM_SKIN_WORLD);
-    if (!pedFrag)
-        UnbindPedLightEnv(mainContext);
-    ExitDirect(mainContext);
+    const bool wantDirectSkin = !pedFrag && mainContext.direct.frame && !mainContext.direct.lost &&
+                                !stereoOutputActive && mainContext.view.eyes == 1 &&
+                                !mainContext.view.offscreenTarget && !bottomPassActive && !RENDER_DEBUG;
+    if (wantDirectSkin) {
+        if (mainContext.activeProgram != PROGRAM_SKIN_WORLD || !mainContext.direct.active ||
+            mainContext.pedLightBound || !mainContext.native.scissorValid ||
+            mainContext.native.scissorMode != SCISSOR_OFF) {
+            UseProgram(mainContext, PROGRAM_SKIN_WORLD);
+            UnbindPedLightEnv(mainContext);
+            EnterDirectProgram(mainContext, PROGRAM_SKIN_WORLD);
+            if (!ReserveSkinCommands(mainContext)) {
+                ExitDirect(mainContext);
+                mainContext.frameStats.rejected++;
+                return false;
+            }
+        }
+    } else {
+        UseProgram(mainContext, pedFrag ? PROGRAM_SKIN_PED : PROGRAM_SKIN_WORLD);
+        if (!pedFrag)
+            UnbindPedLightEnv(mainContext);
+        ExitDirect(mainContext);
+    }
 
     DrawTexture texture;
     texture.data = sampledData;
@@ -5421,130 +5947,7 @@ bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
     if (timing)
         stage = PortCountersStage(PORT_STAGE_STATE, stage);
 
-    // Upload only changed skin uniforms across consecutive submeshes (c5..c93)
-    unsigned uniformCount = 0;
-    u32 materialRgba;
-    memcpy(&materialRgba, &mesh.color, sizeof(materialRgba));
-    if (!skinCache.materialValid || skinCache.materialRgba != materialRgba) {
-        C3D_FVUnifSet(GPU_VERTEX_SHADER, skinUniforms.materialColor, BYTE_TO_FLOAT[mesh.color.red],
-                      BYTE_TO_FLOAT[mesh.color.green], BYTE_TO_FLOAT[mesh.color.blue],
-                      BYTE_TO_FLOAT[mesh.color.alpha]);
-        skinCache.materialRgba = materialRgba;
-        skinCache.materialValid = true;
-        uniformCount++;
-    }
-    if (!skinCache.shadingValid ||
-        memcmp(&skinCache.fogScale, &mainContext.view.fogScale, sizeof(float)) != 0 ||
-        memcmp(&skinCache.fogOffset, &mainContext.view.fogOffset, sizeof(float)) != 0) {
-        C3D_FVUnifSet(GPU_VERTEX_SHADER, skinUniforms.shading, 0.0f, mainContext.view.fogScale,
-                      mainContext.view.fogOffset, 0.0f);
-        skinCache.fogScale = mainContext.view.fogScale;
-        skinCache.fogOffset = mainContext.view.fogOffset;
-        skinCache.shadingValid = true;
-        uniformCount++;
-    }
-    bool offscreenShadow = mainContext.view.offscreenTarget != NULL;
-    bool fogOn = !offscreenShadow && mainContext.state.fog;
-    if (!skinCache.fogValid || skinCache.fog != fogOn) {
-        C3D_BoolUnifSet(GPU_VERTEX_SHADER, skinUniforms.fog, fogOn);
-        skinCache.fog = fogOn;
-        skinCache.fogValid = true;
-    }
-    if (!pedFrag) {
-        bool lit = !offscreenShadow && mesh.lit && mainContext.lightsLit && mainContext.currentLightsValid;
-        const PortWorldLights &lights = mainContext.currentLights;
-        int dirCount = lit ? (lights.directionals < PORT_SKIN_MAX_DIRECTIONALS ? lights.directionals
-                                                                               : PORT_SKIN_MAX_DIRECTIONALS)
-                           : 0;
-        int locCount = lit ? (lights.locals < PORT_MAX_LOCALS ? lights.locals : PORT_MAX_LOCALS) : 0;
-        u8 worldBools = (u8)((lit ? 1 : 0) | ((dirCount > 0) ? 2 : 0) | ((locCount > 0) ? 4 : 0));
-        if (!skinCache.worldBoolsValid || skinCache.worldBools != worldBools) {
-            C3D_BoolUnifSet(GPU_VERTEX_SHADER, skinUniforms.lit, lit);
-            C3D_BoolUnifSet(GPU_VERTEX_SHADER, skinUniforms.directionals, dirCount > 0);
-            C3D_BoolUnifSet(GPU_VERTEX_SHADER, skinUniforms.locals, locCount > 0);
-            skinCache.worldBools = worldBools;
-            skinCache.worldBoolsValid = true;
-            uniformCount++;
-        }
-        if (lit) {
-            if (!skinCache.surfaceValid ||
-                memcmp(&skinCache.surfaceAmbient, &mesh.surfaceAmbient, sizeof(float)) != 0 ||
-                memcmp(&skinCache.surfaceDiffuse, &mesh.surfaceDiffuse, sizeof(float)) != 0) {
-                C3D_FVUnifSet(GPU_VERTEX_SHADER, skinUniforms.surface, mesh.surfaceAmbient, mesh.surfaceDiffuse, 0.0f,
-                              0.0f);
-                skinCache.surfaceAmbient = mesh.surfaceAmbient;
-                skinCache.surfaceDiffuse = mesh.surfaceDiffuse;
-                skinCache.surfaceValid = true;
-                uniformCount++;
-            }
-            if (!skinCache.lightsValid || skinCache.lightsSerial != mainContext.currentLightsSerial ||
-                skinCache.viewSerial != mainContext.viewSerial) {
-                C3D_FVUnifSet(GPU_VERTEX_SHADER, skinUniforms.ambient, lights.ambient.red, lights.ambient.green,
-                              lights.ambient.blue, 0.0f);
-                uniformCount++;
-                if (dirCount > 0) {
-                    C3D_FVec directions[PORT_SKIN_MAX_DIRECTIONALS];
-                    C3D_FVec colors[PORT_SKIN_MAX_DIRECTIONALS];
-                    for (int i = 0; i < dirCount; i++) {
-                        const RwV3d &d = lights.direction[i];
-                        float lx = mainContext.view.rotation[0][0] * d.x + mainContext.view.rotation[0][1] * d.y +
-                                   mainContext.view.rotation[0][2] * d.z;
-                        float ly = mainContext.view.rotation[1][0] * d.x + mainContext.view.rotation[1][1] * d.y +
-                                   mainContext.view.rotation[1][2] * d.z;
-                        float lz = mainContext.view.rotation[2][0] * d.x + mainContext.view.rotation[2][1] * d.y +
-                                   mainContext.view.rotation[2][2] * d.z;
-                        directions[i] = FVec4_New(lx, ly, lz, 0.0f);
-                        colors[i] = FVec4_New(lights.color[i].red, lights.color[i].green, lights.color[i].blue, 0.0f);
-                    }
-                    memcpy(C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, skinUniforms.lightDirection, dirCount), directions,
-                           (size_t)dirCount * sizeof(C3D_FVec));
-                    memcpy(C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, skinUniforms.lightColor, dirCount), colors,
-                           (size_t)dirCount * sizeof(C3D_FVec));
-                    C3D_IVUnifSet(GPU_VERTEX_SHADER, skinUniforms.lightLoop, dirCount - 1, 0, 1, 0);
-                    uniformCount += (unsigned)(2 * dirCount + 1);
-                }
-                if (locCount > 0) {
-                    C3D_FVec positions[PORT_MAX_LOCALS];
-                    C3D_FVec localDirections[PORT_MAX_LOCALS];
-                    C3D_FVec localColors[PORT_MAX_LOCALS];
-                    for (int i = 0; i < locCount; i++) {
-                        positions[i] = FVec4_New(lights.local[i].position[0], lights.local[i].position[1],
-                                                 lights.local[i].position[2], lights.local[i].position[3]);
-                        localDirections[i] = FVec4_New(lights.local[i].direction[0], lights.local[i].direction[1],
-                                                       lights.local[i].direction[2], lights.local[i].direction[3]);
-                        localColors[i] = FVec4_New(lights.local[i].color[0], lights.local[i].color[1],
-                                                   lights.local[i].color[2], lights.local[i].color[3]);
-                    }
-                    memcpy(C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, skinUniforms.localPosition, locCount), positions,
-                           (size_t)locCount * sizeof(C3D_FVec));
-                    memcpy(C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, skinUniforms.localDirection, locCount), localDirections,
-                           (size_t)locCount * sizeof(C3D_FVec));
-                    memcpy(C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, skinUniforms.localColor, locCount), localColors,
-                           (size_t)locCount * sizeof(C3D_FVec));
-                    C3D_IVUnifSet(GPU_VERTEX_SHADER, skinUniforms.localLoop, locCount - 1, 0, 1, 0);
-                    uniformCount += (unsigned)(3 * locCount + 1);
-                }
-                skinCache.lightsSerial = mainContext.currentLightsSerial;
-                skinCache.viewSerial = mainContext.viewSerial;
-                skinCache.lightsValid = true;
-            }
-        }
-    }
-    if (mesh.boneRows && mesh.boneCount > 0) {
-        int clamped = mesh.boneCount < PORT_SKIN_MAX_PALETTE_BONES ? mesh.boneCount : PORT_SKIN_MAX_PALETTE_BONES;
-        int rows = clamped * 3;
-        size_t bytes = (size_t)rows * sizeof(C3D_FVec);
-        uint32_t boneGen = mesh.boneGen ? mesh.boneGen : PortSkinBatchBonesGen();
-        if (!skinCache.bonePaletteValid || skinCache.boneCount != clamped ||
-            skinCache.boneRowsPtr != mesh.boneRows || skinCache.boneGen != boneGen) {
-            memcpy(C3D_FVUnifWritePtr(GPU_VERTEX_SHADER, skinUniforms.boneMatrices, rows), mesh.boneRows, bytes);
-            skinCache.boneRowsPtr = mesh.boneRows;
-            skinCache.boneGen = boneGen;
-            skinCache.boneCount = clamped;
-            skinCache.bonePaletteValid = true;
-            uniformCount += (unsigned)rows;
-        }
-    }
+    unsigned uniformCount = UploadSkinUniforms(mesh, pedFrag);
     if (mainContext.main && uniformCount > 0)
         PortCountersUniforms(uniformCount);
     if (timing)
@@ -5552,34 +5955,106 @@ bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
     if (timing)
         stage = PortCountersStage(PORT_STAGE_PASS, stage);
 
-    if (mainContext.native.vertexLayout != VERTEX_LAYOUT_SKIN) {
-        SetSkinAttributes();
-        mainContext.native.vertexLayout = VERTEX_LAYOUT_SKIN;
-        mainContext.native.bufferValid = false;
-    }
-    if (!mainContext.native.bufferValid || mainContext.native.vertexBuffer != mesh.vertices) {
-        C3D_BufInfo *buffers = C3D_GetBufInfo();
-        BufInfo_Init(buffers);
-        BufInfo_Add(buffers, mesh.vertices, sizeof(PortSkinGpuVertex), 5, 0x43210);
-        mainContext.native.vertexBuffer = mesh.vertices;
-        mainContext.native.bufferValid = true;
-        mainContext.direct.bufferValid = false;
-        if (mainContext.main)
-            PortCountersChange(PORT_CHANGE_BUFFER);
-    }
-
     mainContext.submitted.primitive = GPU_TRIANGLES;
     mainContext.submitted.indices = mesh.numIndices;
     mainContext.submitted.repeats = 1;
-    for (int eye = 0; eye < mainContext.view.eyes; eye++) {
-        if (mainContext.view.eyes > 1) {
-            C3D_FrameDrawOn(mainContext.view.target[eye]);
-            RecordHardwareScissorReset(mainContext);
-            ApplyViewSide();
-            topBound = false;
-            C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, projectionUniform, &mainContext.view.projection[eye]);
+    bool directDrawn = false;
+    if (mainContext.direct.active) {
+        const u32 indexPhys = osConvertVirtToPhys(mesh.indices);
+        const bool needVert = !mainContext.direct.bufferValid || mainContext.direct.vertexBuffer != mesh.vertices;
+        const u32 vertPhys = needVert ? osConvertVirtToPhys(mesh.vertices) : BUFFER_BASE;
+        if (!mainContext.direct.lost && DirectRoom(mainContext, 96) && indexPhys >= BUFFER_BASE &&
+            vertPhys >= BUFFER_BASE) {
+            if (!mainContext.direct.bufferValid) {
+                u32 buffers[36] = {0};
+                buffers[0] = vertPhys - BUFFER_BASE;
+                buffers[1] = SKIN_BUFFER_PERMUTATION;
+                buffers[2] = SKIN_BUFFER_CONFIG;
+                Emit(mainContext, GPUREG_ATTRIBBUFFERS_LOC, 0xF, BUFFER_BASE >> 3);
+                EmitWrites(mainContext, GPUREG_ATTRIBBUFFER0_OFFSET, true, buffers, 36);
+                mainContext.direct.bufferValid = true;
+                mainContext.direct.vertexBuffer = mesh.vertices;
+                mainContext.direct.bufferStride = sizeof(PortSkinGpuVertex);
+                if (mainContext.main)
+                    PortCountersChange(PORT_CHANGE_BUFFER);
+            } else if (needVert) {
+                Emit(mainContext, GPUREG_ATTRIBBUFFER0_OFFSET, 0xF, vertPhys - BUFFER_BASE);
+                mainContext.direct.vertexBuffer = mesh.vertices;
+                if (mainContext.direct.bufferStride != sizeof(PortSkinGpuVertex)) {
+                    u32 layout[2] = {SKIN_BUFFER_PERMUTATION, SKIN_BUFFER_CONFIG};
+                    EmitWrites(mainContext, GPUREG_ATTRIBBUFFER0_CONFIG1, true, layout, 2);
+                    mainContext.direct.bufferStride = sizeof(PortSkinGpuVertex);
+                }
+                if (mainContext.main)
+                    PortCountersChange(PORT_CHANGE_BUFFER);
+            }
+            mainContext.native.bufferValid = false;
+            u8 units = gpuCost.unitOff ? (u8)(mainContext.boundUnits & ~BIT(1)) : mainContext.boundUnits;
+            if (mainContext.direct.cachePending || mainContext.direct.units != units) {
+                if (mainContext.direct.units != units) {
+                    Emit(mainContext, GPUREG_TEXUNIT_CONFIG, 0x1, units);
+                    mainContext.direct.units = units;
+                }
+                Emit(mainContext, GPUREG_TEXUNIT_CONFIG, 0x4, BIT(16));
+                mainContext.direct.cachePending = false;
+            }
+            WriteDirectBools(mainContext);
+            Emit(mainContext, GPUREG_PRIMITIVE_CONFIG, 0x2, GPU_GEOMETRY_PRIM);
+            Emit(mainContext, GPUREG_RESTART_PRIMITIVE, 0xF, 1);
+            Emit(mainContext, GPUREG_INDEXBUFFER_CONFIG, 0xF,
+                 (indexPhys - BUFFER_BASE) | ((u32)C3D_UNSIGNED_SHORT << 31));
+            Emit(mainContext, GPUREG_NUMVERTICES, 0xF, mesh.numIndices);
+            Emit(mainContext, GPUREG_VERTEX_OFFSET, 0xF, 0);
+            Emit(mainContext, GPUREG_GEOSTAGE_CONFIG, 0x2, 0x100);
+            Emit(mainContext, GPUREG_GEOSTAGE_CONFIG2, 0x2, 0x100);
+            Emit(mainContext, GPUREG_START_DRAW_FUNC0, 0x1, 0);
+            Emit(mainContext, GPUREG_DRAWELEMENTS, 0xF, 1);
+            Emit(mainContext, GPUREG_START_DRAW_FUNC0, 0x1, 1);
+            Emit(mainContext, GPUREG_GEOSTAGE_CONFIG, 0x2, 0);
+            Emit(mainContext, GPUREG_GEOSTAGE_CONFIG2, 0x2, 0);
+            Emit(mainContext, GPUREG_VTX_FUNC, 0xF, 1);
+            Emit(mainContext, GPUREG_PRIMITIVE_CONFIG, 0x8, 0);
+            Emit(mainContext, GPUREG_PRIMITIVE_CONFIG, 0x8, 0);
+            mainContext.direct.drawn = true;
+            if (mainContext.main)
+                PortCountersDirectDraw();
+            directDrawn = true;
+        } else {
+            const bool wasLost = mainContext.direct.lost;
+            ExitDirect(mainContext);
+            if (wasLost) {
+                // Re-apply render state and skin uniforms through citro3d after dropped direct writes.
+                ApplyRenderState(mainContext, texture, true, !pedFrag);
+                UploadSkinUniforms(mesh, pedFrag);
+            }
         }
-        C3D_DrawElements(GPU_TRIANGLES, (int)mesh.numIndices, C3D_UNSIGNED_SHORT, mesh.indices);
+    }
+    if (!directDrawn) {
+        if (mainContext.native.vertexLayout != VERTEX_LAYOUT_SKIN) {
+            SetSkinAttributes();
+            mainContext.native.vertexLayout = VERTEX_LAYOUT_SKIN;
+            mainContext.native.bufferValid = false;
+        }
+        if (!mainContext.native.bufferValid || mainContext.native.vertexBuffer != mesh.vertices) {
+            C3D_BufInfo *buffers = C3D_GetBufInfo();
+            BufInfo_Init(buffers);
+            BufInfo_Add(buffers, mesh.vertices, sizeof(PortSkinGpuVertex), 5, 0x43210);
+            mainContext.native.vertexBuffer = mesh.vertices;
+            mainContext.native.bufferValid = true;
+            mainContext.direct.bufferValid = false;
+            if (mainContext.main)
+                PortCountersChange(PORT_CHANGE_BUFFER);
+        }
+        for (int eye = 0; eye < mainContext.view.eyes; eye++) {
+            if (mainContext.view.eyes > 1) {
+                C3D_FrameDrawOn(mainContext.view.target[eye]);
+                RecordHardwareScissorReset(mainContext);
+                ApplyViewSide();
+                topBound = false;
+                C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, projectionUniform, &mainContext.view.projection[eye]);
+            }
+            C3D_DrawElements(GPU_TRIANGLES, (int)mesh.numIndices, C3D_UNSIGNED_SHORT, mesh.indices);
+        }
     }
 
     // Invalidate cached world uniforms without resetting the active skin shader cache

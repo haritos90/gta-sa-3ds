@@ -19,6 +19,23 @@ DVLE_s *PortShaderEntry(DVLB_s *dvlb, unsigned index)
     return &dvlb->DVLE[index];
 }
 
+// Read vertex shader DVLE register fields under libctru's short-enum ABI.
+bool PortCtruGetDirectShaderDesc(const shaderProgram_s *prog, PortDirectShaderDesc *out)
+{
+    if (!prog || !out || !prog->vertexShader || !prog->vertexShader->dvle)
+        return false;
+    const DVLE_s *dvle = prog->vertexShader->dvle;
+    if (dvle->outmapData[0] == 0u)
+        return false;
+    out->mainOffset = dvle->mainOffset & 0xFFFFu;
+    out->outmapMask = dvle->outmapMask;
+    for (int i = 0; i < 8; i++)
+        out->outmapData[i] = dvle->outmapData[i];
+    out->outmapMode = dvle->outmapMode;
+    out->outmapClock = dvle->outmapClock;
+    return true;
+}
+
 // Create an RGBA8 right-eye render target sharing the primary target's depth buffer.
 C3D_RenderTarget *PortRenderTargetCreateSharedDepth(C3D_RenderTarget *primary)
 {

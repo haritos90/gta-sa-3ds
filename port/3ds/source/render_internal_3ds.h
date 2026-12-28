@@ -12,6 +12,7 @@
 
 #include "camera_copy_3ds.h"
 #include "counters_3ds.h"
+#include "ctru_abi_3ds.h"
 #include "far_records_3ds.h"
 #include "gpu_writer_3ds.h"
 #include "memory_3ds.h"
@@ -861,6 +862,10 @@ extern RenderContext mainContext;
 extern DVLB_s *im2dDvlb;
 extern shaderProgram_s im2dProgram;
 extern shaderProgram_s worldProgram;
+extern PortDirectShaderDesc im2dDirectDesc;
+extern bool im2dDirectDescReady;
+extern PortDirectShaderDesc worldDirectDesc;
+extern bool worldDirectDescReady;
 extern shaderProgram_s grassProgram;
 extern bool grassProgramReady;
 extern int grassBendUniform;
@@ -869,6 +874,10 @@ extern bool worldApartRequested;
 #ifdef GTASA_3DS_TEST_HARNESS
 extern shaderProgram_s worldApartProgram;
 extern shaderProgram_s worldShortProgram;
+extern PortDirectShaderDesc worldApartDirectDesc;
+extern bool worldApartDirectDescReady;
+extern PortDirectShaderDesc worldShortDirectDesc;
+extern bool worldShortDirectDescReady;
 extern bool worldVariantReady[3];
 #endif
 extern shaderProgram_s pedProgram;

@@ -202,6 +202,232 @@ struct EqBand : PortMixBand {
 
 class Buffer;
 
+#ifdef __3DS__
+const int NDSP_HW_FIRST = 1;
+const int NDSP_HW_COUNT = 24;
+const DWORD NDSP_HW_MAX_RATE = 65456u;
+const unsigned int LINEAR_PCM_SLAB_BYTES = 1024u * 1024u;
+const unsigned int LINEAR_PCM_MAX_BUFFER_BYTES = 64u * 1024u;
+const unsigned int LINEAR_PCM_ALIGN = 32u;
+const unsigned int LINEAR_PCM_MAX_SPANS = MAX_BUFFERS * 2u;
+
+struct LinearPcmSpan {
+    unsigned int offset;
+    unsigned int size;
+};
+
+// Capped 1 MiB linear PCM slab for hardware NDSP voices; overflows use heap.
+class LinearPcmPool {
+    LightLock lock;
+    unsigned char *base;
+    LinearPcmSpan freeSpans[LINEAR_PCM_MAX_SPANS];
+    unsigned int freeCount;
+    unsigned int activeCount;
+    bool open;
+
+public:
+    void InitLock() { LightLock_Init(&lock); }
+
+    void Open()
+    {
+        LightLock_Lock(&lock);
+        open = true;
+        if (!base) {
+            base = (unsigned char *)linearAlloc(LINEAR_PCM_SLAB_BYTES);
+            if (base) {
+                freeSpans[0].offset = 0u;
+                freeSpans[0].size = LINEAR_PCM_SLAB_BYTES;
+                freeCount = 1u;
+                activeCount = 0u;
+            } else {
+                freeCount = 0u;
+            }
+        }
+        LightLock_Unlock(&lock);
+    }
+
+    void Close()
+    {
+        unsigned char *toFree = NULL;
+        LightLock_Lock(&lock);
+        open = false;
+        if (base && activeCount == 0u) {
+            toFree = base;
+            base = NULL;
+            freeCount = 0u;
+        }
+        LightLock_Unlock(&lock);
+        if (toFree)
+            linearFree(toFree);
+    }
+
+    unsigned char *Alloc(DWORD bytes, DWORD *allocatedOut)
+    {
+        if (!bytes || bytes > LINEAR_PCM_MAX_BUFFER_BYTES)
+            return NULL;
+        const unsigned int aligned = (bytes + LINEAR_PCM_ALIGN - 1u) & ~(LINEAR_PCM_ALIGN - 1u);
+        LightLock_Lock(&lock);
+        if (!base || !open) {
+            LightLock_Unlock(&lock);
+            return NULL;
+        }
+        unsigned int best = freeCount;
+        for (unsigned int i = 0; i < freeCount; i++) {
+            if (freeSpans[i].size >= aligned && (best == freeCount || freeSpans[i].size < freeSpans[best].size))
+                best = i;
+        }
+        if (best == freeCount) {
+            LightLock_Unlock(&lock);
+            return NULL;
+        }
+        const unsigned int offset = freeSpans[best].offset;
+        if (freeSpans[best].size == aligned) {
+            for (unsigned int i = best + 1u; i < freeCount; i++)
+                freeSpans[i - 1u] = freeSpans[i];
+            freeCount--;
+        } else {
+            freeSpans[best].offset += aligned;
+            freeSpans[best].size -= aligned;
+        }
+        activeCount++;
+        unsigned char *ptr = base + offset;
+        LightLock_Unlock(&lock);
+        if (allocatedOut)
+            *allocatedOut = aligned;
+        return ptr;
+    }
+
+    void Free(unsigned char *ptr, DWORD allocated)
+    {
+        if (!ptr || !allocated)
+            return;
+        unsigned char *toFree = NULL;
+        LightLock_Lock(&lock);
+        if (base && ptr >= base && ptr < base + LINEAR_PCM_SLAB_BYTES) {
+            const unsigned int offset = (unsigned int)(ptr - base);
+            const unsigned int spanSize = (unsigned int)allocated;
+            // Insert in offset order and coalesce adjacent free spans.
+            unsigned int pos = 0u;
+            while (pos < freeCount && freeSpans[pos].offset < offset)
+                pos++;
+            const bool mergedPrev = pos > 0u && freeSpans[pos - 1u].offset + freeSpans[pos - 1u].size == offset;
+            const bool mergedNext = pos < freeCount && offset + spanSize == freeSpans[pos].offset;
+            if (mergedPrev && mergedNext) {
+                freeSpans[pos - 1u].size += spanSize + freeSpans[pos].size;
+                for (unsigned int i = pos + 1u; i < freeCount; i++)
+                    freeSpans[i - 1u] = freeSpans[i];
+                freeCount--;
+            } else if (mergedPrev) {
+                freeSpans[pos - 1u].size += spanSize;
+            } else if (mergedNext) {
+                freeSpans[pos].offset = offset;
+                freeSpans[pos].size += spanSize;
+            } else if (freeCount < LINEAR_PCM_MAX_SPANS) {
+                for (unsigned int i = freeCount; i > pos; i--)
+                    freeSpans[i] = freeSpans[i - 1u];
+                freeSpans[pos].offset = offset;
+                freeSpans[pos].size = spanSize;
+                freeCount++;
+            }
+            if (activeCount > 0u)
+                activeCount--;
+            if (!open && activeCount == 0u) {
+                toFree = base;
+                base = NULL;
+                freeCount = 0u;
+            }
+        }
+        LightLock_Unlock(&lock);
+        if (toFree)
+            linearFree(toFree);
+    }
+};
+
+struct HwChannel {
+    Buffer *owner;
+    ndspWaveBuf bufs[2];
+    DWORD frameCount;
+    DWORD startFrame;
+    DWORD rate;
+    float gainL;
+    float gainR;
+    uint32_t drainFrame;
+    bool active;
+    bool draining;
+    bool looping;
+    bool twoBuf;
+};
+
+LinearPcmPool linearPcmPool;
+HwChannel hwChannels[NDSP_HW_COUNT];
+LightLock hwLock;
+
+void HwReadFrameLocked(const HwChannel &slot, int ch, DWORD *frameOut, bool *finishedOut)
+{
+    if (!slot.twoBuf) {
+        const u8 s0 = __atomic_load_n(&slot.bufs[0].status, __ATOMIC_ACQUIRE);
+        if (!slot.looping && (s0 == NDSP_WBUF_DONE || s0 == NDSP_WBUF_FREE)) {
+            *frameOut = 0u;
+            *finishedOut = true;
+            return;
+        }
+        *finishedOut = false;
+        if (s0 == NDSP_WBUF_QUEUED) {
+            *frameOut = slot.startFrame;
+            return;
+        }
+        DWORD frame = slot.startFrame + (DWORD)ndspChnGetSamplePos(ch);
+        if (slot.looping)
+            frame = slot.frameCount ? (frame % slot.frameCount) : 0u;
+        else if (frame >= slot.frameCount)
+            frame = slot.frameCount - 1u;
+        *frameOut = frame;
+        return;
+    }
+    *finishedOut = false;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        const u8 s0 = __atomic_load_n(&slot.bufs[0].status, __ATOMIC_ACQUIRE);
+        const u8 s1 = __atomic_load_n(&slot.bufs[1].status, __ATOMIC_ACQUIRE);
+        const u16 seq = ndspChnGetWaveBufSeq(ch);
+        const bool inSecond = (s0 == NDSP_WBUF_DONE) || (s1 == NDSP_WBUF_PLAYING) ||
+                              (slot.bufs[1].sequence_id != 0u && seq == slot.bufs[1].sequence_id);
+        if (inSecond) {
+            if (s1 == NDSP_WBUF_QUEUED) {
+                *frameOut = 0u;
+                return;
+            }
+            const u32 pos = ndspChnGetSamplePos(ch);
+            *frameOut = slot.frameCount ? ((DWORD)pos % slot.frameCount) : 0u;
+            return;
+        }
+        if (s0 == NDSP_WBUF_QUEUED) {
+            *frameOut = slot.startFrame;
+            return;
+        }
+        const u32 pos = ndspChnGetSamplePos(ch);
+        if (__atomic_load_n(&slot.bufs[0].status, __ATOMIC_ACQUIRE) == s0) {
+            DWORD frame = slot.startFrame + (DWORD)pos;
+            if (slot.frameCount && frame >= slot.frameCount)
+                frame %= slot.frameCount;
+            *frameOut = frame;
+            return;
+        }
+    }
+    *frameOut = 0u;
+}
+
+void HwClearSlotLocked(int ch)
+{
+    ndspChnWaveBufClear(ch);
+    hwChannels[ch].active = false;
+    hwChannels[ch].draining = true;
+    hwChannels[ch].drainFrame = ndspGetFrameCount();
+}
+
+void ReapDrainingHwChannels();
+void ReleaseAllHwChannelsAfterExit();
+#endif
+
 HRESULT CreateListener(void **object);
 unsigned int SnapshotBuffers(Buffer *snapshot[MAX_BUFFERS]);
 unsigned int GetWaitingFrames(uint32_t mixedBlock);
@@ -219,6 +445,20 @@ public:
     ULONG STDMETHODCALLTYPE AddRef();
     ULONG STDMETHODCALLTYPE Release();
     HRESULT STDMETHODCALLTYPE SetPosition(D3DVALUE x, D3DVALUE y, D3DVALUE z, DWORD apply);
+};
+
+class PropertySet : public IKsPropertySet {
+public:
+    Buffer *owner;
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object)
+    {
+        *object = NULL;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef();
+    ULONG STDMETHODCALLTYPE Release();
+    HRESULT STDMETHODCALLTYPE Set(REFGUID set, ULONG id, LPVOID, ULONG, LPVOID data, ULONG length);
 };
 
 class Buffer : public IDirectSoundBuffer8 {
@@ -243,6 +483,7 @@ class Buffer : public IDirectSoundBuffer8 {
     bool looping;
     bool playing;
     Buffer3D facet;
+    PropertySet propertyFacet;
     float sourcePosition[3];
     float pendingPosition[3];
     uint32_t pendingCommitGen;
@@ -255,6 +496,11 @@ class Buffer : public IDirectSoundBuffer8 {
     LONG mixSnapVolume;
     DWORD fxCount;
     EqBand fx[MAX_EQ_BANDS];
+#ifdef __3DS__
+    bool isLinearPcm;
+    DWORD linearAllocSize;
+    volatile int hwCh;
+#endif
     LONG reverbRoomMb;
     float reverbSendGain;
     LightLock lock;
@@ -264,6 +510,163 @@ class Buffer : public IDirectSoundBuffer8 {
     {
         cursorSeq.Publish((uint32_t)(position >> 16) * blockAlign, mixedBlock, playing, looping);
     }
+
+#ifdef __3DS__
+    bool HwDetachLocked(bool preservePos)
+    {
+        const int ch = hwCh;
+        if (ch <= 0)
+            return false;
+        bool finished = false;
+        DWORD frame = 0u;
+        LightLock_Lock(&hwLock);
+        if (hwChannels[ch].active && hwChannels[ch].owner == this) {
+            if (preservePos)
+                HwReadFrameLocked(hwChannels[ch], ch, &frame, &finished);
+            HwClearSlotLocked(ch);
+        }
+        LightLock_Unlock(&hwLock);
+        __atomic_store_n(&hwCh, 0, __ATOMIC_RELEASE);
+        if (preservePos)
+            position = finished ? 0u : ((uint64_t)frame << 16);
+        return finished;
+    }
+
+    void HwSyncStatusLocked()
+    {
+        const int ch = hwCh;
+        if (ch <= 0)
+            return;
+        DWORD frame = 0u;
+        bool finished = false;
+        LightLock_Lock(&hwLock);
+        if (hwChannels[ch].active && hwChannels[ch].owner == this) {
+            HwReadFrameLocked(hwChannels[ch], ch, &frame, &finished);
+            if (finished)
+                HwClearSlotLocked(ch);
+        } else {
+            finished = !playing;
+        }
+        LightLock_Unlock(&hwLock);
+        if (finished) {
+            __atomic_store_n(&hwCh, 0, __ATOMIC_RELEASE);
+            playing = false;
+            position = 0u;
+        } else {
+            position = (uint64_t)frame << 16;
+        }
+        PublishCursorLocked();
+    }
+
+    bool HwAttachAndStartLocked(float targetLeft, float targetRight)
+    {
+        const DWORD frameCount = size / 2u;
+        if (frameCount < 32u)
+            return false;
+        DWORD startFrame = (DWORD)(position >> 16);
+        if (startFrame >= frameCount) {
+            if (!looping)
+                return false;
+            startFrame %= frameCount;
+        }
+        // Require 32-byte DMA alignment and minimum sample length for hardware DSP playback.
+        if ((frameCount - startFrame) < 16u || (startFrame & 15u) != 0u)
+            return false;
+        LightLock_Lock(&hwLock);
+        int freeCh = 0;
+        for (int ch = NDSP_HW_FIRST; ch < NDSP_HW_COUNT; ch++) {
+            if (!hwChannels[ch].active && !hwChannels[ch].draining) {
+                freeCh = ch;
+                break;
+            }
+        }
+        if (!freeCh) {
+            LightLock_Unlock(&hwLock);
+            return false;
+        }
+        AddRef();
+        HwChannel &slot = hwChannels[freeCh];
+        memset(&slot, 0, sizeof(slot));
+        slot.owner = this;
+        slot.active = true;
+        slot.looping = looping;
+        slot.frameCount = frameCount;
+        slot.startFrame = startFrame;
+        slot.twoBuf = looping && startFrame > 0u;
+        slot.rate = playbackRate;
+        slot.gainL = targetLeft;
+        slot.gainR = targetRight;
+        ndspChnReset(freeCh);
+        // Pause while staging registers so the DSP thread never submits partial config.
+        ndspChnSetPaused(freeCh, true);
+        ndspChnSetInterp(freeCh, NDSP_INTERP_LINEAR);
+        ndspChnSetFormat(freeCh, NDSP_FORMAT_MONO_PCM16);
+        ndspChnSetRate(freeCh, (float)playbackRate);
+        float mix[12];
+        memset(mix, 0, sizeof(mix));
+        mix[0] = targetLeft;
+        mix[1] = targetRight;
+        ndspChnSetMix(freeCh, mix);
+        if (slot.twoBuf) {
+            slot.bufs[0].data_vaddr = data + startFrame * 2u;
+            slot.bufs[0].nsamples = frameCount - startFrame;
+            slot.bufs[0].looping = false;
+            slot.bufs[1].data_vaddr = data;
+            slot.bufs[1].nsamples = frameCount;
+            slot.bufs[1].looping = true;
+            ndspChnWaveBufAdd(freeCh, &slot.bufs[0]);
+            ndspChnWaveBufAdd(freeCh, &slot.bufs[1]);
+        } else {
+            slot.bufs[0].data_vaddr = data + startFrame * 2u;
+            slot.bufs[0].nsamples = frameCount - startFrame;
+            slot.bufs[0].looping = looping;
+            ndspChnWaveBufAdd(freeCh, &slot.bufs[0]);
+        }
+        ndspChnSetPaused(freeCh, false);
+        __atomic_store_n(&hwCh, freeCh, __ATOMIC_RELEASE);
+        LightLock_Unlock(&hwLock);
+        return true;
+    }
+
+    void HwUpdateInMixLocked(float targetLeft, float targetRight)
+    {
+        const int ch = hwCh;
+        DWORD frame = 0u;
+        bool finished = false;
+        LightLock_Lock(&hwLock);
+        HwChannel &slot = hwChannels[ch];
+        if (slot.active && slot.owner == this) {
+            HwReadFrameLocked(slot, ch, &frame, &finished);
+            if (finished) {
+                HwClearSlotLocked(ch);
+            } else {
+                if (slot.rate != playbackRate) {
+                    slot.rate = playbackRate;
+                    ndspChnSetRate(ch, (float)playbackRate);
+                }
+                if (slot.gainL != targetLeft || slot.gainR != targetRight) {
+                    slot.gainL = targetLeft;
+                    slot.gainR = targetRight;
+                    float mix[12];
+                    memset(mix, 0, sizeof(mix));
+                    mix[0] = targetLeft;
+                    mix[1] = targetRight;
+                    ndspChnSetMix(ch, mix);
+                }
+            }
+        } else {
+            finished = true;
+        }
+        LightLock_Unlock(&hwLock);
+        if (finished) {
+            __atomic_store_n(&hwCh, 0, __ATOMIC_RELEASE);
+            playing = false;
+            position = 0u;
+        } else {
+            position = (uint64_t)frame << 16;
+        }
+    }
+#endif
 
     float Sample(DWORD frame, DWORD next, int channel, unsigned int fraction)
     {
@@ -291,18 +694,30 @@ public:
           playbackRate(0), blockAlign(1), channels(1), bits(16), volume(DSBVOLUME_MAX), gain(1.0f), gainDirty(false),
           position(0), mixedBlock(0), looping(false), playing(false), pendingCommitGen(0), positionDeferred(false),
           panLeft(1.0f), panRight(1.0f), panDirty(false), panListenerGen(0), mixLeft(1.0f), mixRight(1.0f),
-          mixSnapPending(false), mixSnapVolume(DSBVOLUME_MAX), fxCount(0), reverbRoomMb(0), reverbSendGain(0.0f),
+          mixSnapPending(false), mixSnapVolume(DSBVOLUME_MAX), fxCount(0),
+#ifdef __3DS__
+          isLinearPcm(false), linearAllocSize(0), hwCh(0),
+#endif
+          reverbRoomMb(0), reverbSendGain(0.0f),
           next(NULL), previous(NULL)
     {
         sourcePosition[0] = sourcePosition[1] = sourcePosition[2] = 0.0f;
         pendingPosition[0] = pendingPosition[1] = pendingPosition[2] = 0.0f;
         facet.owner = this;
+        propertyFacet.owner = this;
         LightLock_Init(&lock);
         cursorSeq.Init();
     }
 
     ~Buffer()
     {
+#ifdef __3DS__
+        if (hwCh > 0) {
+            LightLock_Lock(&lock);
+            HwDetachLocked(false);
+            LightLock_Unlock(&lock);
+        }
+#endif
         if (registered) {
             LightLock_Lock(&buffersLock);
             if (previous)
@@ -315,8 +730,27 @@ public:
             bufferBytes -= capacity;
             LightLock_Unlock(&buffersLock);
         }
+#ifdef __3DS__
+        if (isLinearPcm)
+            linearPcmPool.Free(data, linearAllocSize);
+        else
+            free(data);
+#else
         free(data);
+#endif
     }
+
+    PropertySet *GetPropertySet() { return &propertyFacet; }
+
+#ifdef __3DS__
+    void DetachHwOnShutdown()
+    {
+        LightLock_Lock(&lock);
+        if (hwCh > 0)
+            HwDetachLocked(false);
+        LightLock_Unlock(&lock);
+    }
+#endif
 
     HRESULT Create(LPCDSBUFFERDESC desc)
     {
@@ -340,7 +774,20 @@ public:
         if (!size || size > MAX_BUFFER_BYTES)
             return DSERR_INVALIDPARAM;
         capacity = size;
-        data = (unsigned char *)(caps & GTASA_3DS_DSBCAPS_UNCLEARED ? malloc(size) : calloc(1, size));
+#ifdef __3DS__
+        if (bits == 16 && channels == 1 && !(caps & DSBCAPS_CTRLFX) && size <= LINEAR_PCM_MAX_BUFFER_BYTES) {
+            data = linearPcmPool.Alloc(size, &linearAllocSize);
+            if (data) {
+                isLinearPcm = true;
+                if (!(caps & GTASA_3DS_DSBCAPS_UNCLEARED)) {
+                    memset(data, 0, size);
+                    PortFlushDataCache(data, linearAllocSize, true);
+                }
+            }
+        }
+        if (!data)
+#endif
+            data = (unsigned char *)(caps & GTASA_3DS_DSBCAPS_UNCLEARED ? malloc(size) : calloc(1, size));
         if (!data)
             return DSERR_GENERIC;
         panLeft = panRight = 1.0f;
@@ -371,7 +818,11 @@ public:
 
         LightLock_Lock(&lock);
         // Reuse only when idle and unreferenced by fade or mixer threads.
-        if (playing || __atomic_load_n(&refs, __ATOMIC_ACQUIRE) != expectedRefs) {
+        if (playing || __atomic_load_n(&refs, __ATOMIC_ACQUIRE) != expectedRefs
+#ifdef __3DS__
+            || hwCh > 0
+#endif
+        ) {
             LightLock_Unlock(&lock);
             return false;
         }
@@ -401,10 +852,20 @@ public:
         fxCount = 0;
         reverbRoomMb = 0;
         reverbSendGain = (caps & DSBCAPS_CTRL3D) ? 1.0f : 0.0f;
-        if (!(caps & GTASA_3DS_DSBCAPS_UNCLEARED))
+        const bool clearNow = !(caps & GTASA_3DS_DSBCAPS_UNCLEARED);
+        if (clearNow)
             memset(data, 0, size);
         PublishCursorLocked();
+#ifdef __3DS__
+        const bool flushCleared = clearNow && isLinearPcm;
+        unsigned char *flushPtr = data;
+        const DWORD flushLen = linearAllocSize;
+#endif
         LightLock_Unlock(&lock);
+#ifdef __3DS__
+        if (flushCleared)
+            PortFlushDataCache(flushPtr, flushLen, true);
+#endif
         return true;
     }
 
@@ -450,6 +911,19 @@ public:
 
     HRESULT STDMETHODCALLTYPE GetCurrentPosition(LPDWORD play, LPDWORD write)
     {
+#ifdef __3DS__
+        if (__atomic_load_n(&hwCh, __ATOMIC_ACQUIRE) > 0) {
+            LightLock_Lock(&lock);
+            HwSyncStatusLocked();
+            DWORD cursor = (DWORD)(position >> 16) * blockAlign;
+            LightLock_Unlock(&lock);
+            if (play)
+                *play = cursor;
+            if (write)
+                *write = cursor;
+            return DS_OK;
+        }
+#endif
         PortAudioCursorSnapshot snap;
         DWORD cursor;
         if (cursorSeq.TryRead(&snap)) {
@@ -469,6 +943,16 @@ public:
     // Read the mixer's cursor and the frames in front of it that have not been played.
     void GetPlayCursor(LPDWORD cursor, unsigned int *waitingFrames)
     {
+#ifdef __3DS__
+        if (__atomic_load_n(&hwCh, __ATOMIC_ACQUIRE) > 0) {
+            LightLock_Lock(&lock);
+            HwSyncStatusLocked();
+            *cursor = (DWORD)(position >> 16) * blockAlign;
+            *waitingFrames = 0u;
+            LightLock_Unlock(&lock);
+            return;
+        }
+#endif
         PortAudioCursorSnapshot snap;
         uint32_t seq = 0u;
         for (int attempt = 0; attempt < 4; attempt++) {
@@ -497,6 +981,22 @@ public:
 
     HRESULT STDMETHODCALLTYPE GetStatus(LPDWORD status)
     {
+#ifdef __3DS__
+        if (__atomic_load_n(&hwCh, __ATOMIC_ACQUIRE) > 0) {
+            LightLock_Lock(&lock);
+            HwSyncStatusLocked();
+            bool isPlaying = playing;
+            bool isLooping = looping;
+            LightLock_Unlock(&lock);
+            *status = 0;
+            if (isPlaying) {
+                *status = DSBSTATUS_PLAYING | DSBSTATUS_LOCSOFTWARE;
+                if (isLooping)
+                    *status |= DSBSTATUS_LOOPING;
+            }
+            return DS_OK;
+        }
+#endif
         PortAudioCursorSnapshot snap;
         bool isPlaying;
         bool isLooping;
@@ -545,14 +1045,61 @@ public:
         return DS_OK;
     }
 
-    HRESULT STDMETHODCALLTYPE Unlock(LPVOID, DWORD, LPVOID, DWORD) { return DS_OK; }
+    HRESULT STDMETHODCALLTYPE Unlock(LPVOID audio1, DWORD bytes1, LPVOID audio2, DWORD bytes2)
+    {
+#ifdef __3DS__
+        LightLock_Lock(&lock);
+        const bool linear = isLinearPcm;
+        const unsigned char *base = data;
+        const DWORD total = size;
+        LightLock_Unlock(&lock);
+        if (!linear || !base || !total)
+            return DS_OK;
+        if (audio1) {
+            const unsigned char *p1 = (const unsigned char *)audio1;
+            if (p1 >= base && p1 < base + total) {
+                // Flush to buffer end because static pre-loop refills write past bytes1.
+                const uintptr_t start = (uintptr_t)p1 & ~(uintptr_t)(LINEAR_PCM_ALIGN - 1u);
+                const uintptr_t end =
+                    ((uintptr_t)(base + total) + (LINEAR_PCM_ALIGN - 1u)) & ~(uintptr_t)(LINEAR_PCM_ALIGN - 1u);
+                if (end > start)
+                    PortFlushDataCache((const void *)start, (size_t)(end - start), true);
+            } else if (bytes1 > 0) {
+                PortFlushDataCache(audio1, bytes1, true);
+            }
+        }
+        if (audio2 && bytes2 > 0) {
+            const unsigned char *p2 = (const unsigned char *)audio2;
+            if (p2 >= base && p2 < base + total) {
+                const uintptr_t start = (uintptr_t)p2 & ~(uintptr_t)(LINEAR_PCM_ALIGN - 1u);
+                const uintptr_t rawEnd = (uintptr_t)(p2 + bytes2 <= base + total ? p2 + bytes2 : base + total);
+                const uintptr_t end = (rawEnd + (LINEAR_PCM_ALIGN - 1u)) & ~(uintptr_t)(LINEAR_PCM_ALIGN - 1u);
+                if (end > start)
+                    PortFlushDataCache((const void *)start, (size_t)(end - start), true);
+            } else {
+                PortFlushDataCache(audio2, bytes2, true);
+            }
+        }
+#else
+        (void)audio1;
+        (void)bytes1;
+        (void)audio2;
+        (void)bytes2;
+#endif
+        return DS_OK;
+    }
 
     HRESULT STDMETHODCALLTYPE Play(DWORD, DWORD, DWORD flags)
     {
         if (!data)
             return DSERR_INVALIDPARAM;
         LightLock_Lock(&lock);
-        looping = (flags & DSBPLAY_LOOPING) != 0;
+        const bool newLooping = (flags & DSBPLAY_LOOPING) != 0;
+#ifdef __3DS__
+        if (hwCh > 0 && (!playing || looping != newLooping))
+            HwDetachLocked(true);
+#endif
+        looping = newLooping;
         playing = true;
         mixSnapPending = true;
         mixSnapVolume = volume;
@@ -567,6 +1114,10 @@ public:
         DWORD frame = cursor / blockAlign;
         DWORD frames = size / blockAlign;
         position = (uint64_t)(frame < frames ? frame : 0) << 16;
+#ifdef __3DS__
+        if (hwCh > 0)
+            HwDetachLocked(false);
+#endif
         PublishCursorLocked();
         LightLock_Unlock(&lock);
         return DS_OK;
@@ -593,6 +1144,21 @@ public:
     {
         LightLock_Lock(&lock);
         playbackRate = frequency ? frequency : sampleRate;
+#ifdef __3DS__
+        if (hwCh > 0) {
+            if (playbackRate > 0u && playbackRate <= NDSP_HW_MAX_RATE) {
+                const int ch = hwCh;
+                LightLock_Lock(&hwLock);
+                if (hwChannels[ch].active && hwChannels[ch].owner == this && hwChannels[ch].rate != playbackRate) {
+                    hwChannels[ch].rate = playbackRate;
+                    ndspChnSetRate(ch, (float)playbackRate);
+                }
+                LightLock_Unlock(&hwLock);
+            } else {
+                HwDetachLocked(true);
+            }
+        }
+#endif
         LightLock_Unlock(&lock);
         return DS_OK;
     }
@@ -600,6 +1166,10 @@ public:
     HRESULT STDMETHODCALLTYPE Stop()
     {
         LightLock_Lock(&lock);
+#ifdef __3DS__
+        if (hwCh > 0)
+            HwDetachLocked(true);
+#endif
         playing = false;
         PublishCursorLocked();
         LightLock_Unlock(&lock);
@@ -694,11 +1264,16 @@ public:
         LightLock_Unlock(&lock);
     }
 
-    void Mix(float *output, float *reverbSend, unsigned int outputFrames, const ListenerState &mixListener,
-             uint32_t mixListenerGen, uint32_t mixCommitGen, uint32_t block)
+    void Mix(float *output, bool &swMixed, float *reverbSend, unsigned int outputFrames,
+             const ListenerState &mixListener, uint32_t mixListenerGen, uint32_t mixCommitGen, uint32_t block,
+             bool allowHw)
     {
         LightLock_Lock(&lock);
         if (!playing || !size || !outputFrames) {
+#ifdef __3DS__
+            if (hwCh > 0)
+                HwDetachLocked(false);
+#endif
             LightLock_Unlock(&lock);
             return;
         }
@@ -747,6 +1322,17 @@ public:
         const float targetRight = gain * panRight;
         // Advance playback cursor directly without resampling when left and right gains are zero.
         if (mixLeft == 0.0f && mixRight == 0.0f && targetLeft == 0.0f && targetRight == 0.0f) {
+#ifdef __3DS__
+            if (hwCh > 0 && HwDetachLocked(true)) {
+                mixLeft = targetLeft;
+                mixRight = targetRight;
+                playing = false;
+                position = 0u;
+                PublishCursorLocked();
+                LightLock_Unlock(&lock);
+                return;
+            }
+#endif
             uint64_t advance = step * outputFrames;
             if (looping) {
                 if (position >= end)
@@ -766,14 +1352,51 @@ public:
             LightLock_Unlock(&lock);
             return;
         }
-        const float leftStep = (targetLeft - mixLeft) / outputFrames;
-        const float rightStep = (targetRight - mixRight) / outputFrames;
         const float sendScale =
             (reverbSend && (caps & DSBCAPS_CTRL3D) && reverbSendGain > 0.0f) ? (reverbSendGain * REVERB_MONO_SEND_SCALE)
                                                                              : 0.0f;
+#ifdef __3DS__
+        const bool hwEligible = allowHw && bits == 16 && channels == 1 && isLinearPcm && fxCount == 0u &&
+                                sendScale == 0.0f && playbackRate > 0u && playbackRate <= NDSP_HW_MAX_RATE;
+        if (hwEligible) {
+            if (hwCh > 0) {
+                HwUpdateInMixLocked(targetLeft, targetRight);
+                mixLeft = targetLeft;
+                mixRight = targetRight;
+                PublishCursorLocked();
+                LightLock_Unlock(&lock);
+                return;
+            }
+            if (HwAttachAndStartLocked(targetLeft, targetRight)) {
+                mixLeft = targetLeft;
+                mixRight = targetRight;
+                PublishCursorLocked();
+                LightLock_Unlock(&lock);
+                return;
+            }
+        } else if (hwCh > 0) {
+            if (HwDetachLocked(true)) {
+                mixLeft = targetLeft;
+                mixRight = targetRight;
+                playing = false;
+                position = 0u;
+                PublishCursorLocked();
+                LightLock_Unlock(&lock);
+                return;
+            }
+        }
+#else
+        (void)allowHw;
+#endif
+        const float leftStep = (targetLeft - mixLeft) / outputFrames;
+        const float rightStep = (targetRight - mixRight) / outputFrames;
         float left = mixLeft;
         float right = mixRight;
 
+        if (!swMixed) {
+            memset(output, 0, outputFrames * 2 * sizeof(float));
+            swMixed = true;
+        }
         const PortMixSource source = {data, frameCount, channels, bits, looping, step};
         const PortMixGains gains = {left, right, leftStep, rightStep, sendScale};
         if (PortMixFits(source, outputFrames)) {
@@ -831,76 +1454,94 @@ public:
     }
 };
 
-class PropertySet : public IKsPropertySet {
-    volatile LONG refs;
-    Buffer *owner;
+#ifdef __3DS__
+void ReapDrainingHwChannels()
+{
+    Buffer *toRelease[NDSP_HW_COUNT];
+    unsigned int releaseCount = 0u;
+    const uint32_t nowFrame = ndspGetFrameCount();
+    LightLock_Lock(&hwLock);
+    for (int ch = NDSP_HW_FIRST; ch < NDSP_HW_COUNT; ch++) {
+        if (hwChannels[ch].draining && (uint32_t)(nowFrame - hwChannels[ch].drainFrame) >= 2u) {
+            if (hwChannels[ch].owner)
+                toRelease[releaseCount++] = hwChannels[ch].owner;
+            hwChannels[ch].owner = NULL;
+            hwChannels[ch].draining = false;
+        }
+    }
+    LightLock_Unlock(&hwLock);
+    for (unsigned int i = 0; i < releaseCount; i++)
+        toRelease[i]->Release();
+}
 
-public:
-    explicit PropertySet(Buffer *buffer) : refs(1), owner(buffer) { owner->AddRef(); }
-    ~PropertySet() { owner->Release(); }
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object)
-    {
-        *object = NULL;
-        return E_NOINTERFACE;
+void ReleaseAllHwChannelsAfterExit()
+{
+    Buffer *toRelease[NDSP_HW_COUNT];
+    unsigned int releaseCount = 0u;
+    LightLock_Lock(&hwLock);
+    for (int ch = NDSP_HW_FIRST; ch < NDSP_HW_COUNT; ch++) {
+        if (hwChannels[ch].owner)
+            toRelease[releaseCount++] = hwChannels[ch].owner;
+        memset(&hwChannels[ch], 0, sizeof(hwChannels[ch]));
     }
-    ULONG STDMETHODCALLTYPE AddRef() { return __atomic_add_fetch(&refs, 1, __ATOMIC_ACQ_REL); }
-    ULONG STDMETHODCALLTYPE Release()
-    {
-        ULONG left = __atomic_sub_fetch(&refs, 1, __ATOMIC_ACQ_REL);
-        if (!left)
-            delete this;
-        return left;
+    LightLock_Unlock(&hwLock);
+    for (unsigned int i = 0; i < releaseCount; i++)
+        toRelease[i]->Release();
+}
+#endif
+
+ULONG STDMETHODCALLTYPE PropertySet::AddRef() { return owner->AddRef(); }
+ULONG STDMETHODCALLTYPE PropertySet::Release() { return owner->Release(); }
+HRESULT STDMETHODCALLTYPE PropertySet::Set(REFGUID set, ULONG id, LPVOID, ULONG, LPVOID data, ULONG length)
+{
+    id &= ~EAX_DEFERRED_FLAG;
+    if (!data)
+        return E_INVALIDARG;
+    if (set == EAXPROPERTYID_EAX40_Context && id == EAXCONTEXT_PRIMARYFXSLOTID_ID && length >= sizeof(GUID))
+        return *(const GUID *)data == EAXPROPERTYID_EAX40_FXSlot0 ? DS_OK : E_INVALIDARG;
+    if (set == EAXPROPERTYID_EAX40_FXSlot0 && id == EAXREVERB_ENVIRONMENT_ID && length >= 4) {
+        uint32_t env = *(const uint32_t *)data;
+        LightLock_Lock(&reverbLock);
+        bool ok = PortAudioReverbPendingSetEnvironment(&pendingReverb, env);
+        LightLock_Unlock(&reverbLock);
+        return ok ? DS_OK : E_INVALIDARG;
     }
-    HRESULT STDMETHODCALLTYPE Set(REFGUID set, ULONG id, LPVOID, ULONG, LPVOID data, ULONG length)
-    {
-        id &= ~EAX_DEFERRED_FLAG;
-        if (!data)
+    if (set == EAXPROPERTYID_EAX40_FXSlot0 && id == EAXREVERB_ROOM_ID && length >= 4) {
+        int32_t room = *(const int32_t *)data;
+        uint32_t committedEnv = 0u;
+        bool changed = false;
+        LightLock_Lock(&reverbLock);
+        uint32_t prevEnv = pendingReverb.environment;
+        int32_t prevRoom = pendingReverb.roomMb;
+        bool ok = PortAudioReverbPendingSetRoom(&pendingReverb, room);
+        if (ok) {
+            committedEnv = pendingReverb.environment;
+            changed = (committedEnv != prevEnv || room != prevRoom);
+        }
+        LightLock_Unlock(&reverbLock);
+        if (ok && changed) {
+            char detail[48];
+            snprintf(detail, sizeof(detail), "env=%u room=%d", (unsigned)committedEnv, (int)room);
+            PortDiagEvent("audio reverb", detail);
+        }
+        return ok ? DS_OK : E_INVALIDARG;
+    }
+    if (set == EAXPROPERTYID_EAX40_Source && id == EAXSOURCE_ROOM_ID && length >= 4) {
+        int32_t room = *(const int32_t *)data;
+        if (room < PORT_AUDIO_REVERB_SOURCE_MIN_MB || room > PORT_AUDIO_REVERB_SOURCE_MAX_MB)
             return E_INVALIDARG;
-        if (set == EAXPROPERTYID_EAX40_Context && id == EAXCONTEXT_PRIMARYFXSLOTID_ID && length >= sizeof(GUID))
-            return *(const GUID *)data == EAXPROPERTYID_EAX40_FXSlot0 ? DS_OK : E_INVALIDARG;
-        if (set == EAXPROPERTYID_EAX40_FXSlot0 && id == EAXREVERB_ENVIRONMENT_ID && length >= 4) {
-            uint32_t env = *(const uint32_t *)data;
-            LightLock_Lock(&reverbLock);
-            bool ok = PortAudioReverbPendingSetEnvironment(&pendingReverb, env);
-            LightLock_Unlock(&reverbLock);
-            return ok ? DS_OK : E_INVALIDARG;
-        }
-        if (set == EAXPROPERTYID_EAX40_FXSlot0 && id == EAXREVERB_ROOM_ID && length >= 4) {
-            int32_t room = *(const int32_t *)data;
-            uint32_t committedEnv = 0u;
-            bool changed = false;
-            LightLock_Lock(&reverbLock);
-            uint32_t prevEnv = pendingReverb.environment;
-            int32_t prevRoom = pendingReverb.roomMb;
-            bool ok = PortAudioReverbPendingSetRoom(&pendingReverb, room);
-            if (ok) {
-                committedEnv = pendingReverb.environment;
-                changed = (committedEnv != prevEnv || room != prevRoom);
-            }
-            LightLock_Unlock(&reverbLock);
-            if (ok && changed) {
-                char detail[48];
-                snprintf(detail, sizeof(detail), "env=%u room=%d", (unsigned)committedEnv, (int)room);
-                PortDiagEvent("audio reverb", detail);
-            }
-            return ok ? DS_OK : E_INVALIDARG;
-        }
-        if (set == EAXPROPERTYID_EAX40_Source && id == EAXSOURCE_ROOM_ID && length >= 4) {
-            int32_t room = *(const int32_t *)data;
-            if (room < PORT_AUDIO_REVERB_SOURCE_MIN_MB || room > PORT_AUDIO_REVERB_SOURCE_MAX_MB)
-                return E_INVALIDARG;
-            owner->SetReverbRoom((LONG)room);
-            return DS_OK;
-        }
-        return E_NOTIMPL;
+        owner->SetReverbRoom((LONG)room);
+        return DS_OK;
     }
-};
+    return E_NOTIMPL;
+}
 
 HRESULT STDMETHODCALLTYPE Buffer3D::QueryInterface(REFIID iid, void **object)
 {
     *object = NULL;
     if (iid == IID_IKsPropertySet) {
-        *object = static_cast<IKsPropertySet *>(new PropertySet(owner));
+        owner->AddRef();
+        *object = static_cast<IKsPropertySet *>(owner->GetPropertySet());
         return DS_OK;
     }
     return E_NOINTERFACE;
@@ -1188,7 +1829,7 @@ class Device : public IDirectSound8 {
         if (__atomic_load_n(&device->quit, __ATOMIC_ACQUIRE))
             return;
         for (unsigned int i = 0; i < OUTPUT_BUFFERS; i++) {
-            const u8 status = device->waves[i].status;
+            const u8 status = __atomic_load_n(&device->waves[i].status, __ATOMIC_ACQUIRE);
             if (status == NDSP_WBUF_DONE || status == NDSP_WBUF_FREE) {
                 device->fadeFrameCount = 0u;
                 LightEvent_Signal(&device->wake);
@@ -1237,7 +1878,17 @@ class Device : public IDirectSound8 {
 
     void MixOutput(short *destination, uint32_t block)
     {
-        memset(mixed, 0, sizeof(mixed));
+        bool swMixed = false;
+#ifdef __3DS__
+        ReapDrainingHwChannels();
+        const bool allowHw = destination != NULL && !silentOutput
+#ifdef GTASA_3DS_TEST_HARNESS
+                             && !PortSoundDumpActive()
+#endif
+            ;
+#else
+        const bool allowHw = false;
+#endif
         ListenerState mixListener;
         uint32_t mixListenerGen;
         uint32_t mixCommitGen;
@@ -1266,13 +1917,22 @@ class Device : public IDirectSound8 {
         Buffer *snapshot[MAX_BUFFERS];
         unsigned int count = SnapshotBuffers(snapshot);
         for (unsigned int i = 0; i < count; i++) {
-            snapshot[i]->Mix(mixed, sendPtr, OUTPUT_FRAMES, mixListener, mixListenerGen, mixCommitGen, block);
+            snapshot[i]->Mix(mixed, swMixed, sendPtr, OUTPUT_FRAMES, mixListener, mixListenerGen, mixCommitGen, block,
+                             allowHw);
             snapshot[i]->Release();
         }
         if (!destination)
             return;
-        if (PortAudioReverbIsActive(&mixerReverb))
-            PortAudioReverbProcessBlock(&mixerReverb, sendPtr, mixed, OUTPUT_FRAMES);
+        if (PortAudioReverbIsActive(&mixerReverb)) {
+            if (!swMixed)
+                memset(mixed, 0, sizeof(mixed));
+            if (PortAudioReverbProcessBlock(&mixerReverb, sendPtr, mixed, OUTPUT_FRAMES))
+                swMixed = true;
+        }
+        if (!swMixed) {
+            memset(destination, 0, OUTPUT_FRAMES * 2 * sizeof(short));
+            return;
+        }
         PortMixPack(mixed, destination, OUTPUT_FRAMES * 2);
     }
 
@@ -1282,7 +1942,7 @@ class Device : public IDirectSound8 {
         bool playing = false;
         *oldest = none;
         for (unsigned int i = 0; i < OUTPUT_BUFFERS; i++) {
-            const unsigned int status = waves[i].status;
+            const unsigned int status = __atomic_load_n(&waves[i].status, __ATOMIC_ACQUIRE);
             if (status == NDSP_WBUF_DONE || status == NDSP_WBUF_FREE || (int32_t)(waveBlocks[i] - *oldest) >= 0)
                 continue;
             *oldest = waveBlocks[i];
@@ -1303,7 +1963,8 @@ class Device : public IDirectSound8 {
         unsigned int readyIdx[OUTPUT_BUFFERS];
         unsigned int readyCount = 0;
         for (unsigned int i = 0; i < OUTPUT_BUFFERS; i++) {
-            if (waves[i].status == NDSP_WBUF_DONE || waves[i].status == NDSP_WBUF_FREE)
+            const u8 status = __atomic_load_n(&waves[i].status, __ATOMIC_ACQUIRE);
+            if (status == NDSP_WBUF_DONE || status == NDSP_WBUF_FREE)
                 readyIdx[readyCount++] = i;
         }
         if (readyCount == 0)
@@ -1360,12 +2021,32 @@ public:
             PortMemoryWorkerStackFree(GTASA_3DS_MIXER_STACK_SIZE);
             mixerStackReserved = false;
         }
+#ifdef __3DS__
+        // Detach all surviving buffers before stopping NDSP channels.
+        Buffer *snapshot[MAX_BUFFERS];
+        unsigned int count = SnapshotBuffers(snapshot);
+        for (unsigned int i = 0; i < count; i++) {
+            snapshot[i]->DetachHwOnShutdown();
+            snapshot[i]->Release();
+        }
+#endif
         if (ndspStarted) {
             ndspSetCallback(NULL, NULL);
+#ifdef __3DS__
+            LightLock_Lock(&hwLock);
+            for (int ch = 0; ch < NDSP_HW_COUNT; ch++)
+                ndspChnWaveBufClear(ch);
+            LightLock_Unlock(&hwLock);
+#else
             ndspChnWaveBufClear(0);
+#endif
             ndspExit();
             ndspUseComponent(NULL, 0, 0, 0);
         }
+#ifdef __3DS__
+        ReleaseAllHwChannelsAfterExit();
+        linearPcmPool.Close();
+#endif
         if (output)
             linearFree(output);
         PortAudioStatsReport();
@@ -1419,8 +2100,12 @@ public:
             __atomic_store_n(&reverbResetPending, true, __ATOMIC_RELEASE);
         }
 #ifdef __3DS__
-        if (ndspStarted && !silentOutput && !__atomic_load_n(&quit, __ATOMIC_ACQUIRE))
-            ndspChnSetPaused(0, true);
+        if (ndspStarted && !silentOutput && !__atomic_load_n(&quit, __ATOMIC_ACQUIRE)) {
+            LightLock_Lock(&hwLock);
+            for (int ch = 0; ch < NDSP_HW_COUNT; ch++)
+                ndspChnSetPaused(ch, true);
+            LightLock_Unlock(&hwLock);
+        }
 #endif
     }
 
@@ -1430,8 +2115,12 @@ public:
             return;
         __atomic_store_n(&reverbResetPending, true, __ATOMIC_RELEASE);
 #ifdef __3DS__
-        if (ndspStarted && !silentOutput && !PortSuspendExiting())
-            ndspChnSetPaused(0, false);
+        if (ndspStarted && !silentOutput && !PortSuspendExiting()) {
+            LightLock_Lock(&hwLock);
+            for (int ch = 0; ch < NDSP_HW_COUNT; ch++)
+                ndspChnSetPaused(ch, false);
+            LightLock_Unlock(&hwLock);
+        }
 #endif
         __atomic_store_n(&pauseRequested, false, __ATOMIC_RELEASE);
         LightEvent_Signal(&resumeEvent);
@@ -1447,6 +2136,10 @@ public:
             LightLock_Init(&listenerLock);
             LightLock_Init(&buffersLock);
             LightLock_Init(&reverbLock);
+#ifdef __3DS__
+            LightLock_Init(&hwLock);
+            linearPcmPool.InitLock();
+#endif
             audioLocksInitialized = true;
         }
         LightLock_Lock(&listenerLock);
@@ -1499,6 +2192,9 @@ public:
         PortAudioStatsInit(silentOutput, openDspActive && !silentOutput);
 
         if (!silentOutput) {
+#ifdef __3DS__
+            linearPcmPool.Open();
+#endif
             ndspSetOutputMode(NDSP_OUTPUT_STEREO);
             ndspChnSetInterp(0, NDSP_INTERP_LINEAR);
             ndspChnSetRate(0, (float)NDSP_SAMPLE_RATE);

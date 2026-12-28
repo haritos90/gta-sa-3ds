@@ -133,6 +133,26 @@ Thread threadGetCurrent()
     return current;
 }
 
+s32 svcGetProcessorID()
+{
+    return 0;
+}
+
+void LightEvent_Init(LightEvent *event, ResetType)
+{
+    event->signaled = 0;
+}
+
+void LightEvent_Signal(LightEvent *event)
+{
+    event->signaled = 1;
+}
+
+int LightEvent_WaitTimeout(LightEvent *event, s64)
+{
+    return event->signaled ? 0 : 1;
+}
+
 // libctru: the flag, a detached free, the kernel exit
 void threadExit(int)
 {

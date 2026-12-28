@@ -5,26 +5,32 @@
 
 // Fixed-size lock-free queue coordinating main and worker skinning jobs:
 // - the main thread reserves, publishes, joins, ends
-// - one worker takes queued jobs in slot order
+// - workers claim queued jobs atomically in slot order
 // - a queued job the main thread reaches runs inline
 // - slots are written only while free or claimed
 const int PORT_SKIN_QUEUE_JOBS = 32;
+const int PORT_SKIN_WORKERS = 2;
 
 enum PortSkinJobState {
     PORT_SKIN_JOB_FREE,
     PORT_SKIN_JOB_QUEUED,
-    // Claimed by the worker or the main thread
+    // Claimed by a worker or the main thread
     PORT_SKIN_JOB_RUNNING,
     PORT_SKIN_JOB_DONE
 };
+
+// Cache-line-isolated wakeup event preventing cross-core false sharing.
+struct PortSkinWorkerWake {
+    LightEvent event __attribute__((aligned(32)));
+} __attribute__((aligned(32)));
 
 struct PortSkinQueue {
     volatile int state[PORT_SKIN_QUEUE_JOBS] __attribute__((aligned(32)));
     // Main thread: slots used by this batch, isolated on its own cache line.
     int used __attribute__((aligned(32)));
-    // Main to worker: a job was published.
-    LightEvent work __attribute__((aligned(32)));
-    // Worker to main: a job finished.
+    // Main to workers: dedicated per-worker wakeup events so no signal is lost.
+    PortSkinWorkerWake work[PORT_SKIN_WORKERS];
+    // Workers to main: a job finished.
     LightEvent done __attribute__((aligned(32)));
 } __attribute__((aligned(32)));
 
@@ -33,12 +39,15 @@ void PortSkinQueueInit(PortSkinQueue *queue);
 bool PortSkinQueueFull(const PortSkinQueue *queue);
 // Main: next slot, -1 when full
 int PortSkinQueueReserve(PortSkinQueue *queue);
-// Main: the job is written; wakes the worker
+// Main: the job is written; wakes all workers
 void PortSkinQueuePublish(PortSkinQueue *queue, int job);
+// Main: wakes one worker slot or all worker slots without publishing a job
+void PortSkinQueueWakeWorker(PortSkinQueue *queue, int worker);
+void PortSkinQueueWake(PortSkinQueue *queue);
 // Worker: claims the first queued job, -1 if none
 int PortSkinQueueTake(PortSkinQueue *queue);
-// Worker: sleeps until a publish
-void PortSkinQueueSleep(PortSkinQueue *queue);
+// Worker: sleeps until its dedicated wakeup event is signaled
+void PortSkinQueueSleep(PortSkinQueue *queue, int worker = 0);
 // Worker: output written and flushed
 void PortSkinQueueDone(PortSkinQueue *queue, int job);
 // Main, before the job's draw or submission

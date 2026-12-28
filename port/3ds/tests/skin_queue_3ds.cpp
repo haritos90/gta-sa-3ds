@@ -105,10 +105,12 @@ void Deterministic()
     PortSkinQueuePublish(&q, 0);
     PortSkinQueuePublish(&q, 1);
     PortSkinQueuePublish(&q, 2);
-    CHECK(signals == 3);
-    CHECK(q.work.signaled == 1);
-    PortSkinQueueSleep(&q);
-    CHECK(q.work.signaled == 0);
+    CHECK(signals == 3 * PORT_SKIN_WORKERS);
+    CHECK(q.work[0].event.signaled == 1 && q.work[1].event.signaled == 1);
+    PortSkinQueueSleep(&q, 0);
+    CHECK(q.work[0].event.signaled == 0 && q.work[1].event.signaled == 1);
+    PortSkinQueueSleep(&q, 1);
+    CHECK(q.work[1].event.signaled == 0);
 
     // The worker takes the lowest queued slot
     CHECK(PortSkinQueueTake(&q) == 0);
@@ -238,7 +240,7 @@ void HeldWorker()
             CHECK(queue.state[i] == PORT_SKIN_JOB_FREE);
     }
     stopWorker = 1;
-    LightEvent_Signal(&queue.work);
+    PortSkinQueueWake(&queue);
     pthread_join(worker, NULL);
     CHECK(workerRuns == 2);
 }
@@ -347,7 +349,7 @@ void Threaded(bool atSubmission)
         CHECK(!workerOnly || (inlined == 0 && cancelledTotal == 0));
     }
     stopWorker = 1;
-    LightEvent_Signal(&queue.work);
+    PortSkinQueueWake(&queue);
     pthread_join(worker, NULL);
     CHECK(workerRuns + mainRuns + cancelledTotal == queuedTotal);
     CHECK(joinedDone > 0);
@@ -562,7 +564,7 @@ void TestCameraBoneParityAndScheduling()
         CHECK(!workerOnly || (inlined == 0 && cancelledTotal == 0));
     }
     stopBoneWorker = 1;
-    LightEvent_Signal(&boneQueue.work);
+    PortSkinQueueWake(&boneQueue);
     pthread_join(worker, NULL);
     CHECK(boneWorkerRuns + inlined + cancelledTotal == queuedTotal);
     CHECK(boneWorkerRuns > 0u);
@@ -718,7 +720,7 @@ void TestCameraBoneSnapshotIsolation()
         PortSkinQueueEnd(&snapQueue, &waited);
     }
     __atomic_store_n(&stopSnapWorker, 1, __ATOMIC_RELEASE);
-    LightEvent_Signal(&snapQueue.work);
+    PortSkinQueueWake(&snapQueue);
     pthread_join(worker, NULL);
 }
 

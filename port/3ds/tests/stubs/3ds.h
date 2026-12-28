@@ -76,6 +76,11 @@ extern "C" Handle threadGetHandle(Thread thread);
 extern "C" void threadFree(Thread thread);
 extern "C" void threadExit(int rc);
 extern "C" Result svcWaitSynchronization(Handle handle, s64 nanoseconds);
+extern "C" Result svcCreateThread(Handle *thread, ThreadFunc entrypoint, u32 arg, u32 *stack_top, s32 thread_priority,
+                                  s32 processor_id);
+extern "C" void svcExitThread();
+extern "C" s32 svcGetProcessorID();
+extern "C" Result svcCloseHandle(Handle handle);
 extern "C" Result svcSetThreadPriority(Handle thread, s32 priority);
 extern "C" void CondVar_Init(CondVar *cv);
 extern "C" void CondVar_Wait(CondVar *cv, LightLock *lock);

@@ -23,7 +23,8 @@ void PortSkinQueueInit(PortSkinQueue *queue)
     for (int i = 0; i < PORT_SKIN_QUEUE_JOBS; i++)
         queue->state[i] = PORT_SKIN_JOB_FREE;
     queue->used = 0;
-    LightEvent_Init(&queue->work, RESET_ONESHOT);
+    for (int w = 0; w < PORT_SKIN_WORKERS; w++)
+        LightEvent_Init(&queue->work[w].event, RESET_ONESHOT);
     LightEvent_Init(&queue->done, RESET_ONESHOT);
 }
 
@@ -41,11 +42,23 @@ int PortSkinQueueReserve(PortSkinQueue *queue)
 
 void PortSkinQueuePublish(PortSkinQueue *queue, int job)
 {
-    // Job data before state, and state visible before waking the worker
+    // Job data before state, and state visible before waking workers
     __sync_synchronize();
     queue->state[job] = PORT_SKIN_JOB_QUEUED;
     __sync_synchronize();
-    LightEvent_Signal(&queue->work);
+    PortSkinQueueWake(queue);
+}
+
+void PortSkinQueueWakeWorker(PortSkinQueue *queue, int worker)
+{
+    if ((unsigned)worker < (unsigned)PORT_SKIN_WORKERS)
+        LightEvent_Signal(&queue->work[worker].event);
+}
+
+void PortSkinQueueWake(PortSkinQueue *queue)
+{
+    for (int w = 0; w < PORT_SKIN_WORKERS; w++)
+        LightEvent_Signal(&queue->work[w].event);
 }
 
 int PortSkinQueueTake(PortSkinQueue *queue)
@@ -58,9 +71,10 @@ int PortSkinQueueTake(PortSkinQueue *queue)
     return -1;
 }
 
-void PortSkinQueueSleep(PortSkinQueue *queue)
+void PortSkinQueueSleep(PortSkinQueue *queue, int worker)
 {
-    LightEvent_Wait(&queue->work);
+    int slot = (unsigned)worker < (unsigned)PORT_SKIN_WORKERS ? worker : 0;
+    LightEvent_Wait(&queue->work[slot].event);
 }
 
 void PortSkinQueueDone(PortSkinQueue *queue, int job)

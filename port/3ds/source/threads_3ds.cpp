@@ -17,13 +17,16 @@ const int CORE_1 = 1;
 const u32 CORE_1_CPU_LIMIT = 30;
 // Second application core of a New 3DS
 const int CORE_2 = 2;
+// Fourth core on New 3DS, shared with system services and gated at runtime.
+const int CORE_3 = 3;
+const s64 CORE_3_VERIFY_WAIT_NS = 200000000LL;
 // Core 0 cap: above the polling 0x30 main thread
 const int CORE_0_PRIORITY = 0x2f;
-const char *const NAMES[PORT_THREADS] = {"mixer", "reader", "stream", "skin"};
+const char *const NAMES[PORT_THREADS] = {"mixer", "reader", "stream", "skin", "worker2"};
 // Bottom-screen labels
-const char *const LABELS[PORT_THREADS] = {"mix", "cd", "ogg", "sk"};
+const char *const LABELS[PORT_THREADS] = {"mix", "cd", "ogg", "sk", "w2"};
 
-int cores[PORT_THREADS] = {-1, -1, -1, -1};
+int cores[PORT_THREADS] = {-1, -1, -1, -1, -1};
 // Marker state: 0 unread, 1 absent, 2 present
 int core0Marker;
 // Core 1 time-limit state: 0 unrequested, 1 denied, 2 granted.
@@ -94,7 +97,7 @@ int Core1LimitHeld()
 // Cores row, then the busy row if given
 void Show(const char *busy)
 {
-    char text[96];
+    char text[128];
     size_t used = (size_t)snprintf(text, sizeof(text), "cores:");
     for (int i = 0; i < PORT_THREADS && used < sizeof(text); i++) {
         if (cores[i] < 0)
@@ -105,6 +108,38 @@ void Show(const char *busy)
     if (busy && used < sizeof(text))
         snprintf(text + used, sizeof(text) - used, "\n%s", busy);
     PortDiagScreenThreads(text);
+}
+
+enum { CORE3_VERIFY_WAITS, CORE3_VERIFY_RUNS, CORE3_VERIFY_WRONG_CORE, CORE3_VERIFY_DROPPED };
+
+// Handshake verifying a Core 3 thread wakes and reports processor ID 3 before working.
+struct Core3Verify {
+    ThreadFunc entry;
+    void *argument;
+    volatile int state;
+    LightEvent ran;
+    LightLock exitGate;
+};
+
+Core3Verify core3Verify;
+
+void Core3VerifyEntry(void *parameter)
+{
+    Core3Verify *verify = (Core3Verify *)parameter;
+    if (svcGetProcessorID() != CORE_3) {
+        __sync_bool_compare_and_swap(&verify->state, CORE3_VERIFY_WAITS, CORE3_VERIFY_WRONG_CORE);
+        LightEvent_Signal(&verify->ran);
+        LightLock_Lock(&verify->exitGate);
+        LightLock_Unlock(&verify->exitGate);
+        return;
+    }
+    if (!__sync_bool_compare_and_swap(&verify->state, CORE3_VERIFY_WAITS, CORE3_VERIFY_RUNS)) {
+        LightLock_Lock(&verify->exitGate);
+        LightLock_Unlock(&verify->exitGate);
+        return;
+    }
+    LightEvent_Signal(&verify->ran);
+    verify->entry(verify->argument);
 }
 
 // Try core 1 when requested, fall back to core 2 on New 3DS, then optionally core 0.
@@ -187,6 +222,68 @@ Thread PortThreadCreateCore2Only(PortThread which, ThreadFunc entry, void *argum
                                  bool detached, PortWorkerStackWatermark *watermark)
 {
     return Create(which, entry, argument, stackBytes, priority, detached, watermark, false, false);
+}
+
+Thread PortThreadCreateCore3Only(PortThread which, ThreadFunc entry, void *argument, size_t stackBytes, int priority,
+                                 bool detached, PortWorkerStackWatermark *watermark)
+{
+    if ((unsigned)which >= (unsigned)PORT_THREADS)
+        return NULL;
+
+    const char *reason = NULL;
+    const bool isNew3ds = IsNew3dsHardware();
+    if (Core0Forced())
+        reason = "core0-only test switch";
+    else if (!isNew3ds)
+        reason = "not a New 3DS";
+
+    Thread thread = NULL;
+    if (!reason) {
+        core3Verify.entry = entry;
+        core3Verify.argument = argument;
+        core3Verify.state = CORE3_VERIFY_WAITS;
+        LightEvent_Init(&core3Verify.ran, RESET_ONESHOT);
+        LightLock_Init(&core3Verify.exitGate);
+        // Hold exit gate until creator reads the thread handle for safe retirement.
+        LightLock_Lock(&core3Verify.exitGate);
+        thread = threadCreate(Core3VerifyEntry, &core3Verify, stackBytes, priority, CORE_3, detached);
+        if (thread) {
+            Handle handle = threadGetHandle(thread);
+            LightEvent_WaitTimeout(&core3Verify.ran, CORE_3_VERIFY_WAIT_NS);
+            if (__sync_bool_compare_and_swap(&core3Verify.state, CORE3_VERIFY_WAITS, CORE3_VERIFY_DROPPED)) {
+                if (!detached)
+                    PortThreadRetire(thread);
+                LightLock_Unlock(&core3Verify.exitGate);
+                thread = NULL;
+                reason = "core 3 refused";
+            } else if (core3Verify.state == CORE3_VERIFY_WRONG_CORE) {
+                LightLock_Unlock(&core3Verify.exitGate);
+                if (!detached && !PortThreadFreeEnded(thread, handle))
+                    PortThreadRetire(thread);
+                thread = NULL;
+                reason = "core 3 refused";
+            } else {
+                LightLock_Unlock(&core3Verify.exitGate);
+            }
+        } else {
+            LightLock_Unlock(&core3Verify.exitGate);
+            reason = "core 3 refused";
+        }
+        if (!thread && watermark)
+            PortMemoryWorkerStackPrepare(watermark, stackBytes);
+    }
+
+    char detail[96];
+    if (thread)
+        snprintf(detail, sizeof(detail), "%s on core %d priority 0x%x", NAMES[which], CORE_3, priority);
+    else if (reason)
+        snprintf(detail, sizeof(detail), "%s not started, %s", NAMES[which], reason);
+    else
+        snprintf(detail, sizeof(detail), "%s not started", NAMES[which]);
+    cores[which] = thread ? CORE_3 : -1;
+    PortDiagEvent("thread", detail);
+    Show(NULL);
+    return thread;
 }
 
 int PortThreadCore(PortThread which)
@@ -345,7 +442,7 @@ void PortThreadsBusy(PortThread which, unsigned long long start)
 void PortThreadsInterval(unsigned long long ticks, bool log)
 {
     unsigned long long intervalUs = TicksToUs(ticks);
-    char busy[64];
+    char busy[80];
     size_t used = (size_t)snprintf(busy, sizeof(busy), "busy %%:");
     for (int i = 0; i < PORT_THREADS; i++) {
         unsigned threadUs = __sync_lock_test_and_set(&threadStats[i].busyUs, 0u);
@@ -364,7 +461,7 @@ void PortThreadsInterval(unsigned long long ticks, bool log)
 
     // Per second: core, busy microseconds, wakes
     unsigned long long loggedTotalUs = TicksToUs(loggedTicks);
-    char detail[240];
+    char detail[300];
     used = 0;
     for (int i = 0; i < PORT_THREADS && used < sizeof(detail); i++) {
         unsigned long perSecond = loggedTotalUs ? (unsigned long)(loggedUs[i] * 1000000ULL / loggedTotalUs) : 0;

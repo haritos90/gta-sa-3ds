@@ -15,6 +15,8 @@ enum PortThread {
     PORT_THREAD_STREAM,
     // Skinning worker pinned exclusively to core 2.
     PORT_THREAD_SKIN,
+    // Optional second compute worker pinned to New 3DS core 3.
+    PORT_THREAD_WORKER2,
     PORT_THREADS
 };
 
@@ -30,6 +32,10 @@ struct Thread_tag *PortThreadCreate(PortThread which, void (*entry)(void *), voi
                                     int priority, bool detached, PortWorkerStackWatermark *watermark);
 // Create worker strictly on core 2, returning NULL instead of falling back to core 0.
 struct Thread_tag *PortThreadCreateCore2Only(PortThread which, void (*entry)(void *), void *argument,
+                                             size_t stackBytes, int priority, bool detached,
+                                             PortWorkerStackWatermark *watermark);
+// Create optional worker strictly on New 3DS core 3 after confirming it runs there.
+struct Thread_tag *PortThreadCreateCore3Only(PortThread which, void (*entry)(void *), void *argument,
                                              size_t stackBytes, int priority, bool detached,
                                              PortWorkerStackWatermark *watermark);
 // Core the thread runs on, -1 before creation

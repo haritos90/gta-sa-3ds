@@ -6,6 +6,15 @@
 #include <3ds.h>
 #include <citro3d.h>
 
+// Plain-POD DVLE register summary safe across libctru short-enum and port 32-bit-enum views.
+typedef struct {
+    u32 mainOffset;
+    u32 outmapMask;
+    u32 outmapData[8];
+    u32 outmapMode;
+    u32 outmapClock;
+} PortDirectShaderDesc;
+
 // libctru structs, read with libctru's enum sizes
 // - port code builds with 32-bit enums
 // - DVLE_s holds enums, so its size differs
@@ -14,6 +23,8 @@ extern "C" {
 #endif
 
 DVLE_s *PortShaderEntry(DVLB_s *dvlb, unsigned index);
+// Extract vertex shader DVLE register fields across libctru's short-enum ABI boundary.
+bool PortCtruGetDirectShaderDesc(const shaderProgram_s *prog, PortDirectShaderDesc *out);
 // Create right-eye render target sharing depth buffer across the short-enum ABI boundary.
 C3D_RenderTarget *PortRenderTargetCreateSharedDepth(C3D_RenderTarget *primary);
 // Create offscreen render target backed by a VRAM texture across the short-enum ABI.
@@ -68,6 +79,8 @@ PORT_ABI_CHECK(dvlb_num, offsetof(DVLB_s, numDVLE) == 0);
 PORT_ABI_CHECK(dvlb_entries, offsetof(DVLB_s, DVLE) == 20);
 PORT_ABI_CHECK(program_size, sizeof(shaderProgram_s) == 20);
 PORT_ABI_CHECK(program_vertex, offsetof(shaderProgram_s, vertexShader) == 0);
+PORT_ABI_CHECK(shader_instance_size, sizeof(shaderInstance_s) == 32);
+PORT_ABI_CHECK(direct_shader_desc_size, sizeof(PortDirectShaderDesc) == 48);
 
 // layouts that differ, never dereferenced by port code
 PORT_ABI_CHECK(dvle_size, sizeof(DVLE_s) == PORT_ABI_VIEW(92, 100));

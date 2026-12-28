@@ -83,6 +83,11 @@ void PortSoundDumpStart()
     __atomic_store_n(&active, true, __ATOMIC_SEQ_CST);
 }
 
+bool PortSoundDumpActive()
+{
+    return __atomic_load_n(&active, __ATOMIC_ACQUIRE);
+}
+
 bool PortSoundDumpStop(PortSoundDumpResult *result)
 {
     if (!dumpFile)

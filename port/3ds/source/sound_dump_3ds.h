@@ -98,6 +98,8 @@ struct PortSoundDumpResult
 bool PortSoundDumpOpen(const char *path);
 // Main thread: start copying the mixer's output into the open file.
 void PortSoundDumpStart();
+// Mixer thread: true while sound dump capture requires software mixing.
+bool PortSoundDumpActive();
 // Main thread: stop copying, write what is queued and complete the file.
 bool PortSoundDumpStop(PortSoundDumpResult *result);
 // Mixer thread: queue one finished output block, never waiting or allocating.

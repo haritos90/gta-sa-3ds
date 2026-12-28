@@ -180,10 +180,11 @@ struct FarJobSlot {
 
 // Cross-core worker lifecycle and pause handshake, each flag on its own cache line.
 struct WorkerControl {
-    PortSkinPauseState pause;
+    PortSkinPauseState pause[PORT_SKIN_WORKERS];
     volatile bool quit __attribute__((aligned(32)));
-    LightEvent pausedEvent __attribute__((aligned(32)));
-    LightEvent resumeEvent __attribute__((aligned(32)));
+    volatile bool core3Enabled __attribute__((aligned(32)));
+    PortSkinWorkerWake pausedEvent[PORT_SKIN_WORKERS];
+    PortSkinWorkerWake resumeEvent[PORT_SKIN_WORKERS];
 } __attribute__((aligned(32)));
 
 // Worker-written counters drained once per frame on Core 0.
@@ -216,8 +217,13 @@ JobBoneSlot jobBones[JOB_BONES] __attribute__((aligned(32)));
 int workerState;
 Thread workerThread;
 Handle workerHandle;
-LightLock workerStartGate;
+Thread worker2Thread;
+Handle worker2Handle;
+bool worker2Tried;
+bool core3Wanted = true;
+LightLock workerStartGate[PORT_SKIN_WORKERS];
 PortWorkerStackWatermark workerWatermark;
+PortWorkerStackWatermark worker2Watermark;
 #ifdef GTASA_3DS_TEST_HARNESS
 // skin-verify: each job against inline skinning
 bool verify;
@@ -749,74 +755,102 @@ void PlanBones(SkinPlan &plan, RpAtomic *atomic, RpSkin *skin)
     plan.blend = blend;
 }
 
-// Core 2 worker loop executing far-replay and skinning jobs:
-// - takes jobs in slot order, the frame's draw order
+// Compute worker loop executing far-replay (Worker 0) and shared skinning jobs:
+// - takes jobs atomically in slot order, the frame's draw order
 // - reads only the job's snapshotted matrices and source arrays
 // - leaves GPU cache flushes to Core 0 after completion
-void Worker(void *)
+void Worker(void *arg)
 {
-    // Wait until StartWorker captures the kernel thread handle before exit is possible.
-    LightLock_Lock(&workerStartGate);
-    LightLock_Unlock(&workerStartGate);
+    const int workerIndex = (int)(intptr_t)arg;
+    const PortThread threadId = workerIndex == 0 ? PORT_THREAD_SKIN : PORT_THREAD_WORKER2;
+    // Wait until startup captures the kernel thread handle before exit is possible.
+    LightLock_Lock(&workerStartGate[workerIndex]);
+    LightLock_Unlock(&workerStartGate[workerIndex]);
     for (;;) {
         if (__atomic_load_n(&workerCtrl.quit, __ATOMIC_ACQUIRE))
             break;
-        uint32_t epoch = PortSkinPauseLoadEpoch(workerCtrl.pause);
+        uint32_t epoch = PortSkinPauseLoadEpoch(workerCtrl.pause[workerIndex]);
         if (PortSkinPauseActive(epoch)) {
-            PortSkinPauseAcknowledge(workerCtrl.pause, epoch);
-            LightEvent_Signal(&workerCtrl.pausedEvent);
+            PortSkinPauseAcknowledge(workerCtrl.pause[workerIndex], epoch);
+            LightEvent_Signal(&workerCtrl.pausedEvent[workerIndex].event);
             for (;;) {
                 if (__atomic_load_n(&workerCtrl.quit, __ATOMIC_ACQUIRE))
                     break;
-                uint32_t current = PortSkinPauseLoadEpoch(workerCtrl.pause);
+                uint32_t current = PortSkinPauseLoadEpoch(workerCtrl.pause[workerIndex]);
                 if (!PortSkinPauseActive(current))
                     break;
                 if (current != epoch) {
                     epoch = current;
-                    PortSkinPauseAcknowledge(workerCtrl.pause, epoch);
-                    LightEvent_Signal(&workerCtrl.pausedEvent);
+                    PortSkinPauseAcknowledge(workerCtrl.pause[workerIndex], epoch);
+                    LightEvent_Signal(&workerCtrl.pausedEvent[workerIndex].event);
                     continue;
                 }
-                LightEvent_Wait(&workerCtrl.resumeEvent);
+                LightEvent_Wait(&workerCtrl.resumeEvent[workerIndex].event);
             }
             continue;
         }
-        // Prioritize pending far-replay job ahead of skinning queue.
-        if (__sync_bool_compare_and_swap(&farJob.state, FAR_JOB_QUEUED, FAR_JOB_RUNNING)) {
+        // Keep far-replay on Worker 0 so Core 3 stays free for skinning jobs.
+        if (workerIndex == 0 && __sync_bool_compare_and_swap(&farJob.state, FAR_JOB_QUEUED, FAR_JOB_RUNNING)) {
             u64 start = svcGetSystemTick();
             farJob.entry(farJob.argument);
             __sync_synchronize();
             farJob.state = FAR_JOB_DONE;
             __sync_synchronize();
             LightEvent_Signal(&farJob.done);
-            PortThreadsBusy(PORT_THREAD_SKIN, start);
+            PortThreadsBusy(threadId, start);
             continue;
         }
-        int index = PortSkinQueueTake(&queue);
-        if (index >= 0) {
-            const SkinJob &job = jobs[index];
-            u64 start = svcGetSystemTick();
-            if (job.kind == SKIN_JOB_CAMERA_BONES) {
-                BuildCameraBones(job.cameraBoneSlots, job.skinToBone, job.atomicLtm, job.localSpace, job.boneCount,
-                                 job.origin, job.viewRotation);
-                u64 finished = svcGetSystemTick();
-                __sync_fetch_and_add(&workerPending.ticksPending, (unsigned)(finished - start));
-            } else {
-                SkinVertices(job.out, job.source, job.bones, job.blend);
-                u64 skinned = svcGetSystemTick();
-                __sync_fetch_and_add(&workerPending.ticksPending, (unsigned)(skinned - start));
-                __sync_fetch_and_add(&workerPending.verticesPending, (unsigned)job.source.count);
+        if (workerIndex == 0 || __atomic_load_n(&workerCtrl.core3Enabled, __ATOMIC_ACQUIRE)) {
+            int index = PortSkinQueueTake(&queue);
+            if (index >= 0) {
+                const SkinJob &job = jobs[index];
+                u64 start = svcGetSystemTick();
+                if (job.kind == SKIN_JOB_CAMERA_BONES) {
+                    BuildCameraBones(job.cameraBoneSlots, job.skinToBone, job.atomicLtm, job.localSpace,
+                                     job.boneCount, job.origin, job.viewRotation);
+                    u64 finished = svcGetSystemTick();
+                    __sync_fetch_and_add(&workerPending.ticksPending, (unsigned)(finished - start));
+                } else {
+                    SkinVertices(job.out, job.source, job.bones, job.blend);
+                    u64 skinned = svcGetSystemTick();
+                    __sync_fetch_and_add(&workerPending.ticksPending, (unsigned)(skinned - start));
+                    __sync_fetch_and_add(&workerPending.verticesPending, (unsigned)job.source.count);
+                }
+                PortSkinQueueDone(&queue, index);
+                PortThreadsBusy(threadId, start);
+                continue;
             }
-            PortSkinQueueDone(&queue, index);
-            PortThreadsBusy(PORT_THREAD_SKIN, start);
-            continue;
         }
         if (__atomic_load_n(&workerCtrl.quit, __ATOMIC_ACQUIRE) ||
-            PortSkinPauseActive(PortSkinPauseLoadEpoch(workerCtrl.pause)))
+            PortSkinPauseActive(PortSkinPauseLoadEpoch(workerCtrl.pause[workerIndex])))
             continue;
-        PortSkinQueueSleep(&queue);
+        PortSkinQueueSleep(&queue, workerIndex);
     }
-    PortMemoryWorkerStackLeave(&workerWatermark);
+    PortMemoryWorkerStackLeave(workerIndex == 0 ? &workerWatermark : &worker2Watermark);
+}
+
+// Start optional Core 3 worker sharing the lock-free skinning job queue.
+bool StartWorker2()
+{
+    if (worker2Thread)
+        return true;
+    if (worker2Tried || workerState != WORKER_RUNNING)
+        return false;
+    worker2Tried = true;
+    if (!PortMemoryWorkerStackAlloc(GTASA_3DS_SKIN_STACK_SIZE))
+        return false;
+    PortMemoryWorkerStackPrepare(&worker2Watermark, GTASA_3DS_SKIN_STACK_SIZE);
+    LightLock_Lock(&workerStartGate[1]);
+    worker2Thread = PortThreadCreateCore3Only(PORT_THREAD_WORKER2, Worker, (void *)(intptr_t)1,
+                                              GTASA_3DS_SKIN_STACK_SIZE, WORKER_PRIORITY, false, &worker2Watermark);
+    worker2Handle = worker2Thread ? threadGetHandle(worker2Thread) : 0;
+    LightLock_Unlock(&workerStartGate[1]);
+    if (!worker2Thread) {
+        PortMemoryWorkerStackCancel(&worker2Watermark);
+        PortMemoryWorkerStackFree(GTASA_3DS_SKIN_STACK_SIZE);
+        return false;
+    }
+    return true;
 }
 
 // Starts the worker once; false: inline skinning
@@ -833,26 +867,29 @@ bool StartWorker()
     if (!off) {
         PortSkinQueueInit(&queue);
         LightEvent_Init(&farJob.done, RESET_ONESHOT);
-        LightEvent_Init(&workerCtrl.pausedEvent, RESET_ONESHOT);
-        LightEvent_Init(&workerCtrl.resumeEvent, RESET_ONESHOT);
-        LightLock_Init(&workerStartGate);
+        for (int w = 0; w < PORT_SKIN_WORKERS; w++) {
+            LightEvent_Init(&workerCtrl.pausedEvent[w].event, RESET_ONESHOT);
+            LightEvent_Init(&workerCtrl.resumeEvent[w].event, RESET_ONESHOT);
+            LightLock_Init(&workerStartGate[w]);
+            PortSkinPauseInit(workerCtrl.pause[w]);
+        }
         __atomic_store_n(&workerCtrl.quit, false, __ATOMIC_RELEASE);
-        PortSkinPauseInit(workerCtrl.pause);
+        __atomic_store_n(&workerCtrl.core3Enabled, core3Wanted, __ATOMIC_RELEASE);
         farJob.state = FAR_JOB_FREE;
         PortMemoryWorkerStackPrepare(&workerWatermark, GTASA_3DS_SKIN_STACK_SIZE);
         // Capture the thread handle under the startup gate while the worker is alive.
-        LightLock_Lock(&workerStartGate);
-        workerThread = PortThreadCreateCore2Only(PORT_THREAD_SKIN, Worker, NULL, GTASA_3DS_SKIN_STACK_SIZE,
-                                                 WORKER_PRIORITY, false, &workerWatermark);
+        LightLock_Lock(&workerStartGate[0]);
+        workerThread = PortThreadCreateCore2Only(PORT_THREAD_SKIN, Worker, (void *)(intptr_t)0,
+                                                 GTASA_3DS_SKIN_STACK_SIZE, WORKER_PRIORITY, false, &workerWatermark);
         workerHandle = workerThread ? threadGetHandle(workerThread) : 0;
-        LightLock_Unlock(&workerStartGate);
+        LightLock_Unlock(&workerStartGate[0]);
         if (!workerThread) {
             PortMemoryWorkerStackCancel(&workerWatermark);
             PortMemoryWorkerStackFree(GTASA_3DS_SKIN_STACK_SIZE);
             off = "core 2 unavailable";
         }
     }
-    char text[48];
+    char text[64];
     if (off) {
         snprintf(text, sizeof(text), "skin jobs: inline, %s", off);
         PortDiagEvent("skin jobs", text + 11);
@@ -863,11 +900,14 @@ bool StartWorker()
 #endif
     core0Jobs.joinAtDraw = PortTestSkinJoinDrawRequested();
     workerState = WORKER_RUNNING;
+    if (core3Wanted)
+        StartWorker2();
 #ifdef GTASA_3DS_TEST_HARNESS
-    snprintf(text, sizeof(text), "core 2, joined %s%s", core0Jobs.joinAtDraw ? "per draw" : "at submission",
-             verify ? ", checked" : "");
+    snprintf(text, sizeof(text), "core 2%s, joined %s%s", worker2Thread ? "+3" : "",
+             core0Jobs.joinAtDraw ? "per draw" : "at submission", verify ? ", checked" : "");
 #else
-    snprintf(text, sizeof(text), "core 2, joined %s", core0Jobs.joinAtDraw ? "per draw" : "at submission");
+    snprintf(text, sizeof(text), "core 2%s, joined %s", worker2Thread ? "+3" : "",
+             core0Jobs.joinAtDraw ? "per draw" : "at submission");
 #endif
     PortDiagEvent("skin jobs", text);
     return true;
@@ -1547,8 +1587,28 @@ bool PortSkinJobsFarStart(PortSkinFarJobEntry entry, void *argument)
     __sync_synchronize();
     farJob.state = FAR_JOB_QUEUED;
     __sync_synchronize();
-    LightEvent_Signal(&queue.work);
+    PortSkinQueueWakeWorker(&queue, 0);
     return true;
+}
+
+bool PortSkinSetCore3Enabled(bool enabled)
+{
+    core3Wanted = enabled;
+    __atomic_store_n(&workerCtrl.core3Enabled, enabled, __ATOMIC_SEQ_CST);
+    if (!enabled)
+        return true;
+    if (workerState == WORKER_UNTRIED && !StartWorker())
+        return false;
+    if (workerState == WORKER_RUNNING && !worker2Thread)
+        StartWorker2();
+    if (worker2Thread)
+        PortSkinQueueWakeWorker(&queue, 1);
+    return worker2Thread != NULL;
+}
+
+bool PortSkinCore3Enabled()
+{
+    return worker2Thread != NULL && __atomic_load_n(&workerCtrl.core3Enabled, __ATOMIC_ACQUIRE);
 }
 
 // Wait for the background far-mesh job before reusing its buffers.
@@ -1635,15 +1695,28 @@ void PortSkinSuspend()
 {
     if (workerState != WORKER_RUNNING || __atomic_load_n(&workerCtrl.quit, __ATOMIC_ACQUIRE))
         return;
-    uint32_t target = PortSkinPauseRequest(workerCtrl.pause);
+    const int count = worker2Thread ? PORT_SKIN_WORKERS : 1;
+    uint32_t target[PORT_SKIN_WORKERS];
+    for (int w = 0; w < count; w++)
+        target[w] = PortSkinPauseRequest(workerCtrl.pause[w]);
     const u64 startedMs = osGetTime();
-    while (!PortSkinPauseAcknowledged(workerCtrl.pause, target) &&
-           !__atomic_load_n(&workerCtrl.quit, __ATOMIC_ACQUIRE)) {
-        if (osGetTime() - startedMs >= 500u)
+    for (;;) {
+        if (__atomic_load_n(&workerCtrl.quit, __ATOMIC_ACQUIRE))
             break;
-        LightEvent_Signal(&workerCtrl.resumeEvent);
-        LightEvent_Signal(&queue.work);
-        LightEvent_WaitTimeout(&workerCtrl.pausedEvent, 50000000LL);
+        bool allPaused = true;
+        int waitingWorker = -1;
+        for (int w = 0; w < count; w++) {
+            if (!PortSkinPauseAcknowledged(workerCtrl.pause[w], target[w])) {
+                allPaused = false;
+                if (waitingWorker < 0)
+                    waitingWorker = w;
+                LightEvent_Signal(&workerCtrl.resumeEvent[w].event);
+                PortSkinQueueWakeWorker(&queue, w);
+            }
+        }
+        if (allPaused || osGetTime() - startedMs >= 500u)
+            break;
+        LightEvent_WaitTimeout(&workerCtrl.pausedEvent[waitingWorker].event, 50000000LL);
     }
 }
 
@@ -1651,13 +1724,16 @@ void PortSkinResume()
 {
     if (workerState != WORKER_RUNNING)
         return;
-    PortSkinPauseRelease(workerCtrl.pause);
-    LightEvent_Signal(&workerCtrl.resumeEvent);
+    const int count = worker2Thread ? PORT_SKIN_WORKERS : 1;
+    for (int w = 0; w < count; w++) {
+        PortSkinPauseRelease(workerCtrl.pause[w]);
+        LightEvent_Signal(&workerCtrl.resumeEvent[w].event);
+    }
 }
 
 void PortSkinShutdown(void)
 {
-    if (workerThread)
+    if (workerThread || worker2Thread)
         PortSkinResume();
     if (core0Jobs.batchOpen)
         PortSkinJobsEnd();
@@ -1665,19 +1741,31 @@ void PortSkinShutdown(void)
         unsigned long long waited = 0;
         PortSkinJobsFarJoin(&waited);
     }
-    if (workerThread) {
+    if (workerThread || worker2Thread) {
         __atomic_store_n(&workerCtrl.quit, true, __ATOMIC_SEQ_CST);
-        PortSkinPauseRelease(workerCtrl.pause);
-        LightEvent_Signal(&workerCtrl.resumeEvent);
-        LightEvent_Signal(&queue.work);
-        PortThreadFreeEnded(workerThread, workerHandle);
-        workerThread = NULL;
-        workerHandle = 0;
-        PortMemoryWorkerStackFree(GTASA_3DS_SKIN_STACK_SIZE);
+        for (int w = 0; w < PORT_SKIN_WORKERS; w++) {
+            PortSkinPauseRelease(workerCtrl.pause[w]);
+            LightEvent_Signal(&workerCtrl.resumeEvent[w].event);
+        }
+        PortSkinQueueWake(&queue);
+        if (worker2Thread) {
+            PortThreadFreeEnded(worker2Thread, worker2Handle);
+            worker2Thread = NULL;
+            worker2Handle = 0;
+            PortMemoryWorkerStackFree(GTASA_3DS_SKIN_STACK_SIZE);
+        }
+        if (workerThread) {
+            PortThreadFreeEnded(workerThread, workerHandle);
+            workerThread = NULL;
+            workerHandle = 0;
+            PortMemoryWorkerStackFree(GTASA_3DS_SKIN_STACK_SIZE);
+        }
     }
     workerState = WORKER_UNTRIED;
+    worker2Tried = false;
     __atomic_store_n(&workerCtrl.quit, false, __ATOMIC_RELEASE);
-    PortSkinPauseInit(workerCtrl.pause);
+    for (int w = 0; w < PORT_SKIN_WORKERS; w++)
+        PortSkinPauseInit(workerCtrl.pause[w]);
 #ifdef GTASA_3DS_TEST_HARNESS
     for (int i = 0; i < PORT_SKIN_QUEUE_JOBS; i++) {
         free(verifyBuffer[i]);

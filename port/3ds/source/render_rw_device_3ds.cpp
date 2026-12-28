@@ -476,6 +476,8 @@ bool InitializeGraphics()
         gfxExit();
         return false;
     }
+    im2dDirectDescReady = PortCtruGetDirectShaderDesc(&im2dProgram, &im2dDirectDesc);
+    worldDirectDescReady = PortCtruGetDirectShaderDesc(&worldProgram, &worldDirectDesc);
     // Grass shader is optional; grass falls back to world shader if missing
     grassProgramReady = im2dDvlb->numDVLE > DVLE_GRASS && shaderProgramInit(&grassProgram) == 0 &&
                         shaderProgramSetVsh(&grassProgram, PortShaderEntry(im2dDvlb, DVLE_GRASS)) == 0;
@@ -534,6 +536,10 @@ bool InitializeGraphics()
             PortDiagFailure("renderer init", "world short uniform mismatch", 0);
         }
     }
+    worldApartDirectDescReady =
+        worldVariantReady[WORLD_APART] && PortCtruGetDirectShaderDesc(&worldApartProgram, &worldApartDirectDesc);
+    worldShortDirectDescReady =
+        worldVariantReady[WORLD_SHORT] && PortCtruGetDirectShaderDesc(&worldShortProgram, &worldShortDirectDesc);
 #endif
     if (pedProgramReady) {
         bool match =
@@ -778,11 +784,15 @@ void ShutdownGraphics()
     InvalidateNativeState(mainContext);
     shaderProgramFree(&im2dProgram);
     shaderProgramFree(&worldProgram);
+    im2dDirectDescReady = false;
+    worldDirectDescReady = false;
     shaderProgramFree(&grassProgram);
     // shaderProgramFree safely ignores zero-initialized optional shader programs that failed to load
 #ifdef GTASA_3DS_TEST_HARNESS
     shaderProgramFree(&worldApartProgram);
     shaderProgramFree(&worldShortProgram);
+    worldApartDirectDescReady = false;
+    worldShortDirectDescReady = false;
 #endif
     UnbindPedLightEnv(mainContext);
     shaderProgramFree(&pedProgram);

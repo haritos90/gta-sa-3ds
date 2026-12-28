@@ -23,5 +23,8 @@ void PortSkinJobsJoinDrawn();
 typedef void (*PortSkinFarJobEntry)(void *argument);
 bool PortSkinJobsFarStart(PortSkinFarJobEntry entry, void *argument);
 void PortSkinJobsFarJoin(unsigned long long *waited);
+// Control optional New 3DS core 3 participation in the shared skinning queue.
+bool PortSkinSetCore3Enabled(bool enabled);
+bool PortSkinCore3Enabled();
 
 #endif
