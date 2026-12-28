@@ -3223,16 +3223,27 @@ static void BakeLitVertexColor(const Vec3 &n3ds,
   float wfill = ClampF(Vec3Dot(n3ds, warmFillDir), 0.0f, 1.0f);
   float cfill = ClampF(Vec3Dot(n3ds, coolFillDir), 0.0f, 1.0f);
 
-  float lr = (0.44f + 0.22f * hemi) + 0.48f * ndotk + 0.22f * wfill + 0.18f * cfill;
-  float lg = (0.42f + 0.21f * hemi) + 0.45f * ndotk + 0.19f * wfill + 0.18f * cfill;
-  float lb = (0.40f + 0.20f * hemi) + 0.40f * ndotk + 0.15f * wfill + 0.22f * cfill;
+  float lr, lg, lb;
+  float minFloor, maxCeil;
+  if (glossyPaint) {
+    lr = (0.44f + 0.22f * hemi) + 0.48f * ndotk + 0.22f * wfill + 0.18f * cfill;
+    lg = (0.42f + 0.21f * hemi) + 0.45f * ndotk + 0.19f * wfill + 0.18f * cfill;
+    lb = (0.40f + 0.20f * hemi) + 0.40f * ndotk + 0.15f * wfill + 0.22f * cfill;
+    minFloor = 0.36f;
+    maxCeil = 1.16f;
+  } else {
+    // Bright studio portrait fill keeps character faces and dark jerseys legible on the 3DS LCD.
+    lr = (0.68f + 0.18f * hemi) + 0.44f * ndotk + 0.22f * wfill + 0.20f * cfill;
+    lg = (0.66f + 0.18f * hemi) + 0.42f * ndotk + 0.20f * wfill + 0.20f * cfill;
+    lb = (0.64f + 0.17f * hemi) + 0.38f * ndotk + 0.18f * wfill + 0.22f * cfill;
+    minFloor = 0.68f;
+    maxCeil = 1.38f;
+  }
 
   float br = static_cast<float>(baseR);
   float bg = static_cast<float>(baseG);
   float bb = static_cast<float>(baseB);
   float spec = 0.0f;
-  float minFloor = glossyPaint ? 0.36f : 0.48f;
-  float maxCeil = glossyPaint ? 1.16f : 1.24f;
   if (glossyPaint) {
     // Lift pitch-black paint slightly and keep metallic highlights crisp without washing out hue.
     if (br < 32.0f && bg < 32.0f && bb < 36.0f) {
@@ -3507,49 +3518,70 @@ class DioramaBuilder {
     }
   }
 
-  bool AddBackdropCard(const char *const *preferredNames, size_t count) {
+  int32_t DecodeBackdropTexture(const char *const *preferredNames,
+                                size_t count,
+                                const std::string &avoidName,
+                                std::string *outPickedName) {
     const TxdEntryRef *entry = NULL;
     for (size_t i = 0; i < count; ++i) {
-      entry = loadscsTxd_.FindByName(ToLowerAscii(preferredNames[i]));
+      std::string want = ToLowerAscii(preferredNames[i]);
+      if (!avoidName.empty() && want == avoidName) continue;
+      entry = loadscsTxd_.FindByName(want);
       if (entry) break;
     }
-    // Prefer full-bleed loadsc artwork over the legal-text loadsc0 screen.
-    if (!entry) entry = loadscsTxd_.FindByName("loadsc2");
-    if (!entry) entry = loadscsTxd_.FindByName("loadsc7");
-    if (!entry) entry = loadscsTxd_.FindByName("loadsc1");
-    if (!entry) entry = loadscsTxd_.FindByName("loadsc8");
-    if (!entry) entry = loadscsTxd_.FindByName("loadsc0");
-    if (!entry) entry = loadscsTxd_.FirstEntry();
-
-    int32_t texIdx = whiteTexIdx_;
-    if (entry && scene_->textures.size() < PORT_BANNER_MAX_SCENE_TEXTURES) {
-      PortBannerAssetTexture tex;
-      bool usedPs2 = false;
-      // Crop loadsc0 to the upper cover mosaic (omitting legal disclaimer text),
-      // and crop full-bleed loadsc artwork to clean widescreen framing at 512x256 ETC1.
-      static const uint32_t kLoadsc0MosaicCrop[4] = {46u, 14u, 420u, 254u};
-      static const uint32_t kArtWideCrop[4] = {0u, 10u, 512u, 272u};
-      const uint32_t *cropBox = (entry->lowerName == "loadsc0")
-                                    ? kLoadsc0MosaicCrop
-                                    : kArtWideCrop;
-      if (loadscsTxd_.DecodeEntry(*entry, 512u, 256u, true, cropBox, &tex.width,
-                                  &tex.height, &tex.rgba, &usedPs2)) {
-        if (usedPs2) scene_->usedPs2Fallback = true;
-        // Keep full 512x256 ETC1 (64 KiB) so loading artwork stays sharp on the 3DS LCD.
-        if (tex.width != 512u || tex.height != 256u) {
-          std::vector<uint8_t> resized;
-          AreaScaleRgba(tex.rgba.data(), tex.width, tex.height, 0, 0, tex.width,
-                        tex.height, 512u, 256u, &resized);
-          tex.rgba.swap(resized);
-          tex.width = 512u;
-          tex.height = 256u;
-        }
-        for (size_t i = 3; i < tex.rgba.size(); i += 4) tex.rgba[i] = 255u;
-        tex.name = "backdrop_" + entry->lowerName;
-        tex.formatHint = PORT_BANNER_ASSET_TEX_ETC1;
-        texIdx = static_cast<int32_t>(scene_->textures.size());
-        scene_->textures.push_back(tex);
+    static const char *const kFallbacks[] = {
+        "loadsc2", "loadsc8", "loadsc7", "loadsc1", "loadsc5", "loadsc13", "loadsc0"};
+    if (!entry) {
+      for (size_t i = 0; i < sizeof(kFallbacks) / sizeof(kFallbacks[0]); ++i) {
+        if (!avoidName.empty() && avoidName == kFallbacks[i]) continue;
+        entry = loadscsTxd_.FindByName(kFallbacks[i]);
+        if (entry) break;
       }
+    }
+    if (!entry) entry = loadscsTxd_.FirstEntry();
+    if (!entry) return whiteTexIdx_;
+    if (!avoidName.empty() && entry->lowerName == avoidName) return -1;
+    if (scene_->textures.size() >= PORT_BANNER_MAX_SCENE_TEXTURES) return whiteTexIdx_;
+
+    PortBannerAssetTexture tex;
+    bool usedPs2 = false;
+    static const uint32_t kLoadsc0MosaicCrop[4] = {46u, 14u, 420u, 254u};
+    static const uint32_t kArtWideCrop[4] = {0u, 10u, 512u, 272u};
+    const uint32_t *cropBox =
+        (entry->lowerName == "loadsc0") ? kLoadsc0MosaicCrop : kArtWideCrop;
+    if (!loadscsTxd_.DecodeEntry(*entry, 512u, 256u, true, cropBox, &tex.width,
+                                 &tex.height, &tex.rgba, &usedPs2)) {
+      return whiteTexIdx_;
+    }
+    if (usedPs2) scene_->usedPs2Fallback = true;
+    if (tex.width != 512u || tex.height != 256u) {
+      std::vector<uint8_t> resized;
+      AreaScaleRgba(tex.rgba.data(), tex.width, tex.height, 0, 0, tex.width,
+                    tex.height, 512u, 256u, &resized);
+      tex.rgba.swap(resized);
+      tex.width = 512u;
+      tex.height = 256u;
+    }
+    for (size_t i = 3; i < tex.rgba.size(); i += 4) tex.rgba[i] = 255u;
+    tex.name = "backdrop_" + entry->lowerName;
+    tex.formatHint = PORT_BANNER_ASSET_TEX_ETC1;
+    if (outPickedName) *outPickedName = entry->lowerName;
+    int32_t texIdx = static_cast<int32_t>(scene_->textures.size());
+    scene_->textures.push_back(tex);
+    return texIdx;
+  }
+
+  bool AddBackdropCard(const char *const *frontNames,
+                       size_t frontCount,
+                       const char *const *backNames = NULL,
+                       size_t backCount = 0) {
+    std::string frontPicked;
+    int32_t frontTexIdx =
+        DecodeBackdropTexture(frontNames, frontCount, std::string(), &frontPicked);
+    int32_t backTexIdx = frontTexIdx;
+    if (backNames && backCount > 0) {
+      int32_t cand = DecodeBackdropTexture(backNames, backCount, frontPicked, NULL);
+      if (cand >= 0 && cand != whiteTexIdx_) backTexIdx = cand;
     }
 
     // Center the backdrop divider card at Z=0 so front (+Z) and back (-Z) scenes balance cleanly.
@@ -3559,17 +3591,19 @@ class DioramaBuilder {
     const float zFront = 0.14f;
     const float zBack = -0.14f;
 
-    MatBucketKey artKey = {texIdx, false, false, true};
-    size_t artMesh = GetOrCreateMesh(artKey, "backdrop_art", false);
-    // Front (+Z) and back (-Z, un-mirrored U) full-bleed art card faces.
-    EmitQuad(artMesh,
-             MakeV(-hw, cy - hh, zFront, 242, 240, 236, 255, 0.0f, 0.0f),
-             MakeV(hw, cy - hh, zFront, 242, 240, 236, 255, 1.0f, 0.0f),
+    MatBucketKey frontKey = {frontTexIdx, false, false, true};
+    size_t frontMesh = GetOrCreateMesh(frontKey, "backdrop_front", false);
+    EmitQuad(frontMesh,
+             MakeV(-hw, cy - hh, zFront, 246, 244, 240, 255, 0.0f, 0.0f),
+             MakeV(hw, cy - hh, zFront, 246, 244, 240, 255, 1.0f, 0.0f),
              MakeV(hw, cy + hh, zFront, 255, 254, 250, 255, 1.0f, 1.0f),
              MakeV(-hw, cy + hh, zFront, 255, 254, 250, 255, 0.0f, 1.0f));
-    EmitQuad(artMesh,
-             MakeV(hw, cy - hh, zBack, 242, 240, 236, 255, 0.0f, 0.0f),
-             MakeV(-hw, cy - hh, zBack, 242, 240, 236, 255, 1.0f, 0.0f),
+
+    MatBucketKey backKey = {backTexIdx, false, false, true};
+    size_t backMesh = GetOrCreateMesh(backKey, "backdrop_back", false);
+    EmitQuad(backMesh,
+             MakeV(hw, cy - hh, zBack, 246, 244, 240, 255, 0.0f, 0.0f),
+             MakeV(-hw, cy - hh, zBack, 246, 244, 240, 255, 1.0f, 0.0f),
              MakeV(-hw, cy + hh, zBack, 255, 254, 250, 255, 1.0f, 1.0f),
              MakeV(hw, cy + hh, zBack, 255, 254, 250, 255, 0.0f, 1.0f));
 
@@ -3586,7 +3620,7 @@ class DioramaBuilder {
             62, 56, 48);
     EmitBox(rimMesh, hw, bw, cy - hh, cy + hh, zBack - 0.04f, zFront + 0.05f,
             62, 56, 48);
-    return texIdx != whiteTexIdx_;
+    return frontTexIdx != whiteTexIdx_;
   }
 
   void AddGroundPlinth(bool turntable) {
@@ -4337,7 +4371,7 @@ class DioramaBuilder {
   bool AddBackCrewPortrait(float groundY) {
     bool any = false;
     // Yaw 0 deg maps ped +Y_sa forward to -Z_3ds so the crew faces the back viewer directly.
-    Placement3D cjPl = {-0.55f, groundY, -3.70f, 0.0f, 2.52f};
+    Placement3D cjPl = {-0.45f, groundY, -3.85f, 0.0f, 3.22f};
     any |= AddBuffedCj(cjPl, kPoseCjCrossed);
 
     static const char *const kCesar[] = {"cesar"};
@@ -4347,21 +4381,22 @@ class DioramaBuilder {
     static const char *const kTruth[] = {"truth"};
 
     // Flank CJ symmetrically with Cesar and Sweet, plus Kendl, Woozie, and The Truth.
-    Placement3D cesarPl = {1.95f, groundY, -2.90f, -8.0f, 2.38f};
+    Placement3D cesarPl = {2.35f, groundY, -2.95f, -8.0f, 3.04f};
     any |= AddPosedPedWithWeapon(kCesar, 1, NULL, 0, kPoseRelaxedHip, cesarPl, false, 0.0f);
-    Placement3D sweetPl = {-3.25f, groundY, -2.90f, 8.0f, 2.38f};
+    Placement3D sweetPl = {-3.45f, groundY, -2.95f, 8.0f, 3.08f};
     any |= AddPosedPedWithWeapon(kSweet, 1, NULL, 0, kPoseRelaxedStand, sweetPl, false, 0.0f);
-    Placement3D kendlPl = {4.35f, groundY, -2.25f, -14.0f, 2.32f};
+    Placement3D kendlPl = {5.15f, groundY, -2.20f, -14.0f, 2.98f};
     any |= AddPosedPedWithWeapon(kKendl, 1, NULL, 0, kPoseRelaxedHipL, kendlPl, false, 0.0f);
-    Placement3D wooziePl = {-5.95f, groundY, -2.25f, 14.0f, 2.38f};
+    Placement3D wooziePl = {-6.55f, groundY, -2.20f, 14.0f, 3.04f};
     any |= AddPosedPedWithWeapon(kWoozie, 1, NULL, 0, kPoseRelaxedCalm, wooziePl, false, 0.0f);
-    Placement3D truthPl = {6.75f, groundY, -1.75f, -18.0f, 2.34f};
+    Placement3D truthPl = {7.85f, groundY, -1.65f, -18.0f, 3.02f};
     any |= AddPosedPedWithWeapon(kTruth, 1, NULL, 0, kPoseRelaxedTruth, truthPl, false, 0.0f);
 
     if (any) {
-      // Soft golden-hour portrait key bounce illuminates the back-side cast evenly.
-      AddPointLight(Vec3Make(3.5f, groundY + 3.4f, -6.0f), 1.0f, 0.88f, 0.68f, 10.5f, 0.42f);
-      AddPointLight(Vec3Make(-3.5f, groundY + 3.4f, -6.0f), 0.82f, 0.90f, 1.0f, 10.5f, 0.34f);
+      // Bright dual-key portrait spotlights keep every crew member's face and outfit unmistakable.
+      AddPointLight(Vec3Make(4.0f, groundY + 4.8f, -6.5f), 1.0f, 0.94f, 0.84f, 13.5f, 0.68f);
+      AddPointLight(Vec3Make(-4.0f, groundY + 4.8f, -6.5f), 0.92f, 0.95f, 1.0f, 13.5f, 0.62f);
+      AddPointLight(Vec3Make(0.0f, groundY + 4.2f, -7.2f), 1.0f, 0.96f, 0.88f, 12.0f, 0.45f);
     }
     return any;
   }
@@ -4529,9 +4564,9 @@ class DioramaBuilder {
         if (isCj) {
           score = bytes / 64u;
         } else if (isBackdrop) {
-          score = (t.width > 256u) ? (bytes / 24u) : (bytes / 128u);
+          score = (t.width > 256u || t.height > 128u) ? (bytes / 12u) : (bytes / 128u);
         } else if (isPed) {
-          // Keep crew and shooter faces at 64x64 before dropping backdrop or shrinking further.
+          // Keep crew and shooter faces at 64x64 before shrinking backdrops below 256x128.
           score = (t.width > 64u || t.height > 64u) ? (bytes / 4u) : (bytes / 48u);
         } else if (t.width <= 32u && t.height <= 32u) {
           score = bytes / 16u;
@@ -4548,7 +4583,11 @@ class DioramaBuilder {
       } else {
         uint16_t nw = t.width;
         uint16_t nh = t.height;
-        if (t.width >= t.height && t.width > 16u) {
+        if (StartsWithNoCase(t.name, "backdrop_") && t.width == 512u && t.height == 256u) {
+          // Step widescreen backdrops 512x256 -> 256x128 together to preserve 2:1 pixels.
+          nw = 256u;
+          nh = 128u;
+        } else if (t.width >= t.height && t.width > 16u) {
           nw = static_cast<uint16_t>(t.width / 2u);
         } else if (t.height > 16u) {
           nh = static_cast<uint16_t>(t.height / 2u);
@@ -5272,63 +5311,66 @@ PortBannerExtractStatus PortBannerExtractScene(
   switch (preset) {
     case PORT_BANNER_PRESET_GROVE_DRIVEBY: {
       // Two-sided diorama: front 2-car Grove vs Ballas shootout (+Z) and back CJ + crew portrait (-Z).
-      static const char *const kCards[] = {"loadsc2", "loadsc7", "loadsc1", "loadsc13"};
-      hasBackdrop = builder.AddBackdropCard(kCards, 4);
+      static const char *const kFrontCards[] = {"loadsc2", "loadsc7", "loadsc1", "loadsc13"};
+      static const char *const kBackCards[] = {"loadsc8", "loadsc5", "loadsc7", "loadsc14"};
+      hasBackdrop = builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
       builder.AddGroundPlinth(false);
       RgbColor groveGreen = RgbMake(24, 74, 30);
       RgbColor cream = RgbMake(224, 216, 196);
       RgbColor ballasPurple = RgbMake(88, 26, 134);
       RgbColor silver = RgbMake(196, 192, 206);
-      Placement3D groveCar = {-6.20f, groundY, 2.25f, -102.0f, 1.36f};
+      Placement3D groveCar = {-6.35f, groundY, 2.25f, -102.0f, 1.44f};
       anyActor |= builder.AddVehicle(kDrivebyCars, 3, groveGreen, cream, groveCar);
-      Placement3D ballasCar = {6.20f, groundY, 2.25f, 102.0f, 1.36f};
+      Placement3D ballasCar = {6.35f, groundY, 2.25f, 102.0f, 1.44f};
       anyActor |= builder.AddVehicle(kShootoutCar, 2, ballasPurple, silver, ballasCar);
-      Placement3D g1 = {-2.65f, groundY, 3.85f, -92.0f, 2.02f};
+      Placement3D g1 = {-2.75f, groundY, 3.90f, -92.0f, 2.38f};
       anyActor |= builder.AddPosedPedWithWeapon(kDrivebyPed1, 3, kShootoutRifle,
-                                                3, kPoseRifleAim, g1, true, 3.6f);
-      Placement3D g2 = {-7.65f, groundY, 4.25f, -78.0f, 2.02f};
+                                                3, kPoseRifleAim, g1, true, 3.8f);
+      Placement3D g2 = {-7.85f, groundY, 4.30f, -78.0f, 2.38f};
       anyActor |= builder.AddPosedPedWithWeapon(kDrivebyPed2, 4, kDrivebyWep1,
-                                                3, kPoseDrivebyUzi, g2, true, 4.0f);
-      Placement3D b1 = {2.65f, groundY, 3.85f, 92.0f, 2.02f};
+                                                3, kPoseDrivebyUzi, g2, true, 4.2f);
+      Placement3D b1 = {2.75f, groundY, 3.90f, 92.0f, 2.38f};
       anyActor |= builder.AddPosedPedWithWeapon(kShootoutBallas1, 3, kDrivebyWep2,
-                                                3, kPoseCoverCrouch, b1, true, 3.6f);
-      Placement3D b2 = {7.65f, groundY, 4.25f, 78.0f, 2.02f};
+                                                3, kPoseCoverCrouch, b1, true, 3.8f);
+      Placement3D b2 = {7.85f, groundY, 4.30f, 78.0f, 2.38f};
       anyActor |= builder.AddPosedPedWithWeapon(kShootoutBallas2, 3, kShootoutPistol,
-                                                2, kPoseLspdAim, b2, true, 4.0f);
+                                                2, kPoseLspdAim, b2, true, 4.2f);
       anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
     }
     case PORT_BANNER_PRESET_GROVE_SHOOTOUT: {
-      static const char *const kCards[] = {"loadsc1", "loadsc13", "loadsc7", "loadsc2"};
-      hasBackdrop = builder.AddBackdropCard(kCards, 4);
+      static const char *const kFrontCards[] = {"loadsc1", "loadsc13", "loadsc7", "loadsc2"};
+      static const char *const kBackCards[] = {"loadsc7", "loadsc8", "loadsc5", "loadsc14"};
+      hasBackdrop = builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
       builder.AddGroundPlinth(false);
       RgbColor ballasPurple = RgbMake(88, 26, 134);
       RgbColor silver = RgbMake(196, 192, 206);
-      Placement3D carPl = {0.0f, groundY, 2.20f, -98.0f, 1.56f};
+      Placement3D carPl = {0.0f, groundY, 2.20f, -98.0f, 1.62f};
       anyActor |=
           builder.AddVehicle(kShootoutCar, 2, ballasPurple, silver, carPl);
-      Placement3D g1 = {-8.0f, groundY, 3.65f, -92.0f, 2.10f};
+      Placement3D g1 = {-8.1f, groundY, 3.70f, -92.0f, 2.42f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutGrove1, 3, kShootoutRifle, 3, kPoseRifleAim, g1, true, 3.6f);
-      Placement3D g2 = {-4.1f, groundY, 4.15f, -90.0f, 2.10f};
+          kShootoutGrove1, 3, kShootoutRifle, 3, kPoseRifleAim, g1, true, 3.8f);
+      Placement3D g2 = {-4.1f, groundY, 4.20f, -90.0f, 2.42f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutGrove2, 3, kShootoutShotgun, 3, kPoseCoverCrouch, g2, true, 3.4f);
-      Placement3D b1 = {4.1f, groundY, 4.15f, 90.0f, 2.10f};
+          kShootoutGrove2, 3, kShootoutShotgun, 3, kPoseCoverCrouch, g2, true, 3.6f);
+      Placement3D b1 = {4.1f, groundY, 4.20f, 90.0f, 2.42f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutBallas1, 3, kShootoutUzi, 3, kPoseDrivebyUzi, b1, true, 3.4f);
-      Placement3D b2 = {8.0f, groundY, 3.65f, 92.0f, 2.10f};
+          kShootoutBallas1, 3, kShootoutUzi, 3, kPoseDrivebyUzi, b1, true, 3.6f);
+      Placement3D b2 = {8.1f, groundY, 3.70f, 92.0f, 2.42f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutBallas2, 3, kShootoutPistol, 2, kPoseCoverCrouch, b2, true, 3.6f);
+          kShootoutBallas2, 3, kShootoutPistol, 2, kPoseCoverCrouch, b2, true, 3.8f);
       anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
     }
     case PORT_BANNER_PRESET_LSPD_CHASE: {
-      static const char *const kCards[] = {"loadsc3", "loadsc12", "loadsc7", "loadsc2"};
-      hasBackdrop = builder.AddBackdropCard(kCards, 4);
+      static const char *const kFrontCards[] = {"loadsc3", "loadsc12", "loadsc7", "loadsc2"};
+      static const char *const kBackCards[] = {"loadsc5", "loadsc8", "loadsc7", "loadsc14"};
+      hasBackdrop = builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
       builder.AddGroundPlinth(false);
       RgbColor black = RgbMake(22, 24, 30);
       RgbColor white = RgbMake(236, 236, 238);
-      Placement3D copPl = {-5.4f, groundY, 2.25f, -100.0f, 1.48f};
+      Placement3D copPl = {-5.4f, groundY, 2.25f, -100.0f, 1.54f};
       anyActor |= builder.AddVehicle(kChaseCopCar, 3, black, white, copPl);
       // Red and blue LSPD cruiser lightbar beacons and roof point lights.
       builder.AddPointLight(Vec3Make(-5.7f, groundY + 2.6f, 2.05f), 1.0f, 0.14f, 0.10f, 6.0f, 1.50f);
@@ -5336,22 +5378,23 @@ PortBannerExtractStatus PortBannerExtractScene(
       builder.AddGlowOrb(Vec3Make(-5.7f, groundY + 2.45f, 2.05f), 0.64f, 255, 64, 52, 235);
       builder.AddGlowOrb(Vec3Make(-4.8f, groundY + 2.45f, 2.45f), 0.64f, 64, 148, 255, 235);
       RgbColor suspectCol = RgbMake(88, 26, 134);
-      Placement3D suspPl = {5.4f, groundY, 2.25f, -100.0f, 1.48f};
+      Placement3D suspPl = {5.4f, groundY, 2.25f, -100.0f, 1.54f};
       anyActor |=
           builder.AddVehicle(kChaseSuspectCar, 2, suspectCol, white, suspPl);
-      Placement3D copPed = {-0.8f, groundY, 4.15f, -92.0f, 2.10f};
+      Placement3D copPed = {-0.8f, groundY, 4.15f, -92.0f, 2.42f};
       anyActor |= builder.AddPosedPedWithWeapon(kChaseOfficer, 3, kChaseWeapon,
-                                                2, kPoseLspdAim, copPed, true, 3.6f);
+                                                2, kPoseLspdAim, copPed, true, 3.8f);
       anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
     }
     case PORT_BANNER_PRESET_ICONIC_RIDE: {
-      static const char *const kCards[] = {"loadsc7", "loadsc13", "loadsc5", "loadsc2"};
-      hasBackdrop = builder.AddBackdropCard(kCards, 4);
+      static const char *const kFrontCards[] = {"loadsc7", "loadsc13", "loadsc5", "loadsc2"};
+      static const char *const kBackCards[] = {"loadsc2", "loadsc8", "loadsc5", "loadsc14"};
+      hasBackdrop = builder.AddBackdropCard(kFrontCards, 4, kBackCards, 4);
       builder.AddGroundPlinth(true);
       RgbColor teal = RgbMake(26, 158, 178);
       RgbColor warmCream = RgbMake(244, 230, 190);
-      Placement3D heroPl = {0.0f, -3.75f, 2.65f, -98.0f, 1.88f};
+      Placement3D heroPl = {0.0f, -3.75f, 2.65f, -98.0f, 1.94f};
       anyActor |= builder.AddVehicle(kIconicCars, 3, teal, warmCream, heroPl);
       anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
