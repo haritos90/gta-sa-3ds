@@ -53,10 +53,13 @@ file gets one that holds only that key. The stored file is put back unchanged,
 so nothing the game writes to its settings reaches a later run. summary.json
 holds the mode asked and the mode the game logged at boot under "top_screen",
 and the run fails when they differ; a script step may change the mode later.
---keep-settings is for a session whose settings are to stay: the game plays
-with the stored sa.ini itself and what it writes there is kept, no mode is set
-or checked, and the mode logged at boot is only reported. It serves slot 0,
-whose stored file the other slots take their settings from.
+--default-settings skips the stored sa.ini (and, on slots above 0, skips the
+snapshot of slot 0 and removes stale sa.ini, gta_sa.set and GTASAsf*.b files),
+so the run starts from the build's own defaults unless --sd-file provides a
+file. --keep-settings is for a session whose settings are to stay: the game
+plays with the stored sa.ini itself and what it writes there is kept, no mode
+is set or checked, and the mode logged at boot is only reported. It serves slot
+0, whose stored file the other slots take their settings from.
 
 --repeatable places the repeatable marker (--sd-file repeatable=): the game
 seeds its random numbers with fixed values, again at the first frame of a new
@@ -85,7 +88,13 @@ summary.json holds the captures under "log_captures", the count of lines under
 position of the line among the matched ones, so a missing capture leaves a gap.
 --hold-until REGEX ends the hold at the first such line that
 matches, after the --capture-on capture of that line, so a script that ends in
-a snap does not wait out the longest --hold. A run whose game leaves by itself,
+a snap does not wait out the longest --hold. When --hold-until is given and
+the hold ends before any line matches it (and the game logged no clean exit),
+the run fails. When both --input-script and --capture-on are given, the run
+also compares the matched log lines with the labelled snap, drive, sweep and
+sweepz steps in the script that match --capture-on, up to --hold-until. A run
+fails on any "test input: <command> failed" line unless --allow-step-fail CMD
+allows that command (once per flag). A run whose game leaves by itself,
 such as a script's quit step logging "clean exit:", skips the final capture and
 passes when its marker was seen, no --capture-on capture is missing and no fault
 or other error was found.
@@ -115,8 +124,10 @@ So a slot never gets a file that a run placed in slot 0, nor the settings a
 of slot 1 or 2 waits for slot 0 to be free, as long as --wait-lock allows, and
 fails after that. Azahar binds its
 screenshot RPC server to UDP port 45987 with no setting, so slot N moves it to
-45987+N with rpc-port-shim.c. Without --output a slot above 0 writes its
-artifacts to build/3ds/emulator/latest-slotN.
+45987+N with rpc-port-shim.c. Before launching in a slot above 0, stale
+Gallery/gallery*.jpg files are removed so camera photo probes stay fast.
+Without --output a slot above 0 writes its artifacts to
+build/3ds/emulator/latest-slotN.
 
 Each capture writes screens.png, top.png and bottom.png. In the 400-pixel top
 screen modes they come from Azahar's screenshot: 400x480, 400x240 and 320x240.
@@ -154,6 +165,7 @@ keeps one pixel of each block and so matches other runs.
 import argparse
 import binascii
 import bisect
+from collections import Counter
 import contextlib
 import ctypes
 import datetime
@@ -250,6 +262,7 @@ TOP_MODE_LINE = re.compile(r"^\[\d+\] top2d: mode=(\S+)", re.MULTILINE)
 STAMPED_LINE = re.compile(r"^\[(\d+)\] (.*)$")
 STEP_LINE = re.compile(r"^test input: step: (\d+) t=(\d+) ")
 SNAP_LINE = re.compile(r"^test input: snap: (\S+) ")
+STEP_FAILED_LINE = re.compile(r"^\[\d+\] test input: (\S+) failed(?:: (.*))?$", re.MULTILINE)
 USER_DIRECTORY = Path("3ds/gtasa/user")
 NATIVE_LOG = Path("3ds/gtasa/user/headless.log")
 PREVIOUS_NATIVE_LOG = Path("3ds/gtasa/user/headless.prev.log")
@@ -257,6 +270,8 @@ PREVIOUS_NATIVE_LOG = Path("3ds/gtasa/user/headless.prev.log")
 MEASURE_LOG = Path("3ds/gtasa/user/measure.log")
 # WAV files written by the soundfile script command
 SOUND_DIRECTORY = Path("3ds/gtasa/user/Sound")
+# Camera photos written as gallery1.jpg, gallery2.jpg, and so on
+GALLERY_DIRECTORY = Path("3ds/gtasa/user/Gallery")
 LOG_GAP_LINE = b"[runner] native log gap: rotated more than once between reads\n"
 CONTROL_MARKER = "test switch: player control"
 NEW_GAME_MARKER = Path("3ds/gtasa/user/test-new-game")
@@ -615,11 +630,16 @@ def with_top_mode(data, mode):
     return data + b"[Port]" + ending + line
 
 
-def run_files(profile, sd_files, output, top_mode):
-    # The run's own copy of the game's settings joins the files placed for it
-    # - so the mode a run shows never depends on what an earlier run stored
+def run_files(profile, sd_files, output, top_mode, use_stored_settings=True):
+    # Place the run's own copy of sa.ini with the requested top screen mode.
+    # Starting without stored settings isolates automated checks from earlier sessions.
     files = dict(sd_files)
-    source = files[SETTINGS_FILE] if SETTINGS_FILE in files else sd_file_target(profile, SETTINGS_FILE)
+    if SETTINGS_FILE in files:
+        source = files[SETTINGS_FILE]
+    elif use_stored_settings:
+        source = sd_file_target(profile, SETTINGS_FILE)
+    else:
+        source = None
     data = source.read_bytes() if source is not None and source.is_file() else b""
     files[SETTINGS_FILE] = output / SETTINGS_FILE
     files[SETTINGS_FILE].write_bytes(with_top_mode(data, top_mode))
@@ -1019,6 +1039,39 @@ def missing_captures(matched, missing):
             + "; ".join(f"{', '.join(lines)} ({cause})" for cause, lines in causes.items()))
 
 
+def script_labelled_snaps(path):
+    # Parse non-dash snap labels emitted by snap, drive, sweep, and sweepz steps.
+    labels = []
+    for raw in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+        fields = raw.split("#", 1)[0].split()
+        if len(fields) < 2 or not fields[0].isdigit():
+            continue
+        command = fields[1].lower()
+        if command == "snap" and len(fields) >= 3:
+            label = fields[2]
+        elif command in ("drive", "sweep") and len(fields) >= 6:
+            label = fields[5]
+        elif command == "sweepz" and len(fields) >= 7:
+            label = fields[6]
+        else:
+            continue
+        if label != "-":
+            labels.append(label)
+    return labels
+
+
+def expected_labelled_snaps(path, pattern, stop=None):
+    # Return script snap labels matching pattern, stopping at the first stop match.
+    expected = []
+    for label in script_labelled_snaps(path):
+        sample = f"test input: snap: {label} "
+        if pattern.search(sample):
+            expected.append(label)
+        if stop and stop.search(sample):
+            break
+    return expected
+
+
 def hold_run(pid, emulator_log, seconds, native=None, captures=None, log_captures=None, stop=None, marker=None):
     start = time.monotonic()
     deadline = start + seconds
@@ -1048,13 +1101,13 @@ def hold_run(pid, emulator_log, seconds, native=None, captures=None, log_capture
                     answered = capture_line(native, line, round(time.monotonic() - start, 1), log_captures)
                     # A dead emulator would let every further request time out
                     if not answered and (ended() or time.monotonic() >= deadline):
-                        return
+                        return False
                 # End the hold immediately after capturing the stop-matching line
                 if stop and stop.search(line):
-                    return
+                    return True
             scanned = max(scanned, end)
         if last or ended():
-            return
+            return False
         if next_capture is not None and time.monotonic() - start >= next_capture:
             directory = captures[0] / f"{int(next_capture):04d}s"
             directory.mkdir(parents=True, exist_ok=True)
@@ -1367,6 +1420,25 @@ def script_rejected(native):
     return matches[-1] if matches else None
 
 
+def failed_steps(native, allowed=()):
+    # Collect unexpected failed step lines after subtracting one allowed match per flag.
+    native.poll()
+    remaining = Counter(allowed)
+    unexpected = []
+    for command, detail in STEP_FAILED_LINE.findall(native.text()):
+        if remaining[command] > 0:
+            remaining[command] -= 1
+            continue
+        unexpected.append((command, detail))
+    return unexpected
+
+
+def format_step_failures(failures):
+    noun = "step" if len(failures) == 1 else "steps"
+    items = [f"{command} ({detail})" if detail else command for command, detail in failures]
+    return f"{len(failures)} script {noun} failed: {', '.join(items)}"
+
+
 def find_fault(emulator_log):
     match = FAULT_TYPE.search(emulator_log)
     if not match:
@@ -1439,6 +1511,18 @@ def take_sound_files(profile, output=None):
     return names
 
 
+def clear_gallery_photos(profile):
+    # Remove numbered gallery photos so camera file-name probes stay bounded.
+    removed = []
+    directory = profile / AZAHAR_DATA / "sdmc" / GALLERY_DIRECTORY
+    if directory.is_dir():
+        for source in sorted(directory.glob("gallery*.jpg")):
+            if source.is_file():
+                source.unlink()
+                removed.append(source.name)
+    return removed
+
+
 def run_attempt(options, profile, app, mode):
     output = options.output / mode
     shutil.rmtree(output, ignore_errors=True)
@@ -1490,7 +1574,8 @@ def run_attempt(options, profile, app, mode):
             settings.update(factor_3d=factor_3d, render_3d=render_3d)
         sd_files = getattr(options, "sd_files", ())
         if top_mode is not None:
-            sd_files = run_files(profile, sd_files, output, top_mode)
+            sd_files = run_files(profile, sd_files, output, top_mode,
+                                 use_stored_settings=not getattr(options, "default_settings", False))
         shown = {}
         if presentation:
             settings["presented"] = presentation_settings(presentation, getattr(options, "sound", False))
@@ -1527,13 +1612,15 @@ def run_attempt(options, profile, app, mode):
                     time.sleep(0.1)
                 else:
                     raise RunnerError(f"timed out after {options.timeout:g}s waiting for {options.marker!r}")
+                stop_matched = False
                 if result["marker_seen"] and options.hold and not find_fault(emulator_text):
                     captures = None
                     if getattr(options, "capture_every", 0):
                         result["captures"] = []
                         captures = (output / "captures", options.capture_every, result["captures"],
                                     (RPC_ADDRESS[0], rpc_port))
-                    hold_run(pid, emulator_log, options.hold, native, captures, log_captures, stop, options.marker)
+                    stop_matched = hold_run(pid, emulator_log, options.hold, native, captures, log_captures, stop,
+                                            options.marker)
                     emulator_text = read_log(emulator_log)
                 if asked and result["marker_seen"]:
                     check_top_mode(native.text(), True, asked, bool(presentation))
@@ -1545,6 +1632,8 @@ def run_attempt(options, profile, app, mode):
                     else:
                         capture_with_retries(output, (RPC_ADDRESS[0], rpc_port))
                         result["screenshots"] = True
+                    if stop and options.hold and not stop_matched and left is None and not result["error"]:
+                        result["error"] = "the hold ended before a line matched --hold-until"
             finally:
                 ended = wall_clock()
                 if pid is None:
@@ -1562,6 +1651,11 @@ def run_attempt(options, profile, app, mode):
         rejected = script_rejected(native)
         if rejected and not result["error"]:
             result["error"] = f"the game rejected the input script ({rejected})"
+        step_failures = failed_steps(native, getattr(options, "allow_step_fail", ()))
+        if step_failures:
+            result["step_failures"] = [{"command": command, "detail": detail} for command, detail in step_failures]
+            message = format_step_failures(step_failures)
+            result["error"] = f"{result['error']}; {message}" if result["error"] else message
         if log_captures:
             matched = matched_lines(native.text(), options.marker, log_captures[1], stop)
             missing = result["log_captures_missing"]
@@ -1571,6 +1665,14 @@ def run_attempt(options, profile, app, mode):
             if missing:
                 message = missing_captures(len(matched), missing)
                 result["error"] = f"{result['error']}; {message}" if result["error"] else message
+            script = getattr(options, "input_script", None)
+            if result["marker_seen"] and script is not None and Path(script).is_file() and not find_fault(read_log(emulator_log)):
+                expected = expected_labelled_snaps(script, log_captures[1], stop)
+                if expected:
+                    result["log_captures_expected"] = len(expected)
+                    if len(matched) != len(expected):
+                        message = f"{len(matched)} of {len(expected)} expected labelled snaps matched --capture-on"
+                        result["error"] = f"{result['error']}; {message}" if result["error"] else message
         (output / "native.log").write_bytes(bytes(native.stream))
         result["native_log_gaps"] = native.gaps
         result["top_screen"]["booted"] = next(iter(TOP_MODE_LINE.findall(native.text())), None)
@@ -1822,7 +1924,8 @@ def seed_user_directory(source, target):
     def seeded(name):
         return any(fnmatch.fnmatch(name, pattern) for pattern in SEED_FILES)
 
-    wanted = {entry.name: entry for entry in sorted(source.iterdir()) if entry.is_file() and seeded(entry.name)} if source.is_dir() else {}
+    wanted = ({entry.name: entry for entry in sorted(source.iterdir()) if entry.is_file() and seeded(entry.name)}
+              if source is not None and source.is_dir() else {})
     for entry in sorted(target.iterdir()):
         if entry.is_file() and seeded(entry.name) and entry.name not in wanted:
             entry.unlink()
@@ -1874,7 +1977,7 @@ def take_seed_snapshot(main, slot, wait_seconds=0):
         time.sleep(SEED_POLL_SECONDS)
 
 
-def prepare_slot_profile(main, slot):
+def prepare_slot_profile(main, slot, seed=True):
     # Copy emulator state and symlink game data and texture cache
     main_data = main / AZAHAR_DATA
     slot_data = slot / AZAHAR_DATA
@@ -1902,6 +2005,10 @@ def prepare_slot_profile(main, slot):
     link_entries(main_data / sdmc, slot_data / sdmc, {"3ds"})
     link_entries(main_data / sdmc / "3ds", slot_data / sdmc / "3ds", {"gtasa"})
     link_entries(main_data / sdmc / "3ds" / "gtasa", slot_data / sdmc / "3ds" / "gtasa", {USER_DIRECTORY.name})
+    clear_gallery_photos(slot)
+    if not seed:
+        seed_user_directory(None, slot_data / sdmc / USER_DIRECTORY)
+        return
     with lock_seed_snapshot(main):
         if not (main / SEED_SNAPSHOT).is_dir():
             raise RunnerError(f"no snapshot of the settings and saves of {main} exists yet, and none is taken while "
@@ -1988,6 +2095,11 @@ def parse_args():
     parser.add_argument("--keep-settings", action="store_true",
                         help="play with the profile's stored sa.ini and keep what the game writes to it; no top "
                              "screen mode is set or checked")
+    parser.add_argument("--default-settings", action="store_true",
+                        help="start from the build's default sa.ini instead of the stored file (unless --sd-file "
+                             "names sa.ini=); on slots above 0, skip slot 0's snapshot and clear stale settings and saves")
+    parser.add_argument("--allow-step-fail", action="append", default=[], metavar="CMD",
+                        help="allow one 'test input: CMD failed' log line per flag occurrence")
     parser.add_argument("--present", type=parse_multiple, metavar="N|auto",
                         help="show the run for a screen recording: window in front, both screens at N times their "
                              "pixels without smoothing, muted, and a timeline of wall-clock times in summary.json")
@@ -2000,6 +2112,8 @@ def parse_args():
     for name in ("top_only", "behind", "sound"):
         if getattr(options, name) and options.present is None:
             parser.error(f"--{name.replace('_', '-')} needs --present")
+    if options.keep_settings and options.default_settings:
+        parser.error("--keep-settings cannot be used with --default-settings")
     if options.keep_settings and options.top2d is not None:
         parser.error("--keep-settings leaves the top screen mode to the stored settings, so --top2d cannot be given")
     if options.keep_settings and options.present is not None:
@@ -2081,6 +2195,9 @@ def parse_args():
             parser.error(f"--hold-until is not a valid expression: {error}")
     if not options.marker:
         parser.error("--marker must not be empty")
+    for command in options.allow_step_fail:
+        if not re.fullmatch(r"\S+", command):
+            parser.error(f"--allow-step-fail needs a single command name: {command!r}")
     return options
 
 
@@ -2108,9 +2225,13 @@ def main():
                       f"corner of the window's content, which is {plan['content'][2]}x{plan['content'][3]} points",
                       flush=True)
             recover_slot(profile, sys.stderr)
-            take_seed_snapshot(options.profile, slot, options.wait_lock)
+            if not options.default_settings:
+                take_seed_snapshot(options.profile, slot, options.wait_lock)
             if slot:
-                prepare_slot_profile(options.profile, profile)
+                if options.default_settings:
+                    prepare_slot_profile(options.profile, profile, seed=False)
+                else:
+                    prepare_slot_profile(options.profile, profile)
                 options.rpc_shim = build_rpc_shim()
         except (RunnerError, OSError) as error:
             print(f"FAIL: {error}", file=sys.stderr)

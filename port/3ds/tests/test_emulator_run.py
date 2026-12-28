@@ -665,6 +665,253 @@ sdmc_directory=/private/assets/
                 mock.patch("sys.stderr"), self.assertRaises(SystemExit):
             emulator_run.parse_args()
 
+    def test_hold_that_ends_before_hold_until_fails(self):
+        def snap_only(game):
+            game.write(self.snap("a.0"))
+
+        result, _, _ = self.run_scripted_attempt([self.control_marker, snap_only], hold=3, limit=400,
+                                                 extra={"hold_until": r"clean exit"}, expect_error=True)
+        self.assertEqual(result["error"], "the hold ended before a line matched --hold-until")
+        self.assertFalse(emulator_run.completed(result))
+        options = SimpleNamespace(mode="jit", marker="test switch: player control")
+        self.assertEqual(emulator_run.summarize(options, [result]),
+                         ("fail", "FAIL: the hold ended before a line matched --hold-until"))
+
+    def test_hold_until_clean_exit_within_hold_passes(self):
+        def snap_only(game):
+            game.write(self.snap("a.0"))
+
+        def leave(game):
+            game.write("[2] clean exit: Script")
+
+        with mock.patch("sys.stdout", io.StringIO()):
+            passed, _, _ = self.run_scripted_attempt([self.control_marker, snap_only, leave], hold=3, limit=400,
+                                                     extra={"hold_until": r"clean exit"})
+        self.assertIsNone(passed["error"])
+        self.assertTrue(emulator_run.completed(passed))
+
+    def test_hold_until_other_line_fails_when_deadline_expires(self):
+        def page(game):
+            game.write(self.snap("page"))
+
+        result, _, _ = self.run_scripted_attempt([self.control_marker, page], hold=2, limit=400,
+                                                 extra={"hold_until": r"snap: quit "}, expect_error=True)
+        self.assertEqual(result["error"], "the hold ended before a line matched --hold-until")
+        self.assertFalse(emulator_run.completed(result))
+
+    def test_hold_until_other_line_passes_when_matched(self):
+        def page(game):
+            game.write(self.snap("page"))
+
+        def quit_snap(game):
+            game.write(self.snap("quit"))
+
+        passed, _, _ = self.run_scripted_attempt([self.control_marker, page, quit_snap], hold=5, limit=400,
+                                                 extra={"hold_until": r"snap: quit "})
+        self.assertIsNone(passed["error"])
+        self.assertTrue(emulator_run.completed(passed))
+
+    def test_script_labelled_snaps_counts_all_labelled_commands(self):
+        script = Path(self.temporary.name) / "sample.input"
+        script.write_text(
+            "# comment with snap ignored\n"
+            "0 name sample\n"
+            "10 snap -\n"
+            "20 snap start.noon # inline comment\n"
+            "30 drive 1 2 12\n"
+            "40 drive 1 2 12 -\n"
+            "50 drive 1 2 12 leg.end leg\n"
+            "60 sweep 1 2 10\n"
+            "70 sweep 1 2 10 sweep.mid\n"
+            "80 sweepz 1 2 3 10 fly.end\n"
+            "90 snap last.night\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(emulator_run.script_labelled_snaps(script),
+                         ["start.noon", "leg.end", "sweep.mid", "fly.end", "last.night"])
+        all_snaps = re.compile(r"test input: snap: \S+ ")
+        night_only = re.compile(r"test input: snap: \S+\.night ")
+        self.assertEqual(emulator_run.expected_labelled_snaps(script, all_snaps),
+                         ["start.noon", "leg.end", "sweep.mid", "fly.end", "last.night"])
+        self.assertEqual(emulator_run.expected_labelled_snaps(script, all_snaps, re.compile(r"snap: sweep\.mid ")),
+                         ["start.noon", "leg.end", "sweep.mid"])
+        self.assertEqual(emulator_run.expected_labelled_snaps(script, night_only), ["last.night"])
+
+    def test_capture_on_fails_when_script_labelled_snaps_are_missing(self):
+        script = Path(self.temporary.name) / "snaps.input"
+        script.write_text("0 name two\n10 snap a.0\n20 snap b.0\n30 quit\n", encoding="utf-8")
+
+        def first(game):
+            game.write(self.snap("a.0"))
+
+        def leave(game):
+            game.write("[2] clean exit: Script")
+
+        extra = {"capture_on": r"test input: snap: \S+ ", "hold_until": "clean exit", "input_script": script}
+        with mock.patch("sys.stdout", io.StringIO()):
+            result, _, _ = self.run_scripted_attempt([self.control_marker, first, leave], hold=10, limit=400,
+                                                     extra=extra, expect_error=True)
+        self.assertEqual(result["log_captures_expected"], 2)
+        self.assertEqual(result["log_captures_matched"], 1)
+        self.assertEqual(result["error"], "1 of 2 expected labelled snaps matched --capture-on")
+        self.assertFalse(emulator_run.completed(result))
+
+    def test_capture_on_passes_when_all_script_labelled_snaps_arrive(self):
+        script = Path(self.temporary.name) / "snaps.input"
+        script.write_text("0 name two\n10 snap a.0\n20 snap b.0\n30 quit\n", encoding="utf-8")
+
+        def first(game):
+            game.write(self.snap("a.0"))
+
+        def second(game):
+            game.write(self.snap("b.0"))
+
+        def leave(game):
+            game.write("[2] clean exit: Script")
+
+        extra = {"capture_on": r"test input: snap: \S+ ", "hold_until": "clean exit", "input_script": script}
+        with mock.patch("sys.stdout", io.StringIO()):
+            passed, _, _ = self.run_scripted_attempt([self.control_marker, first, second, leave], hold=10, limit=400,
+                                                     extra=extra)
+        self.assertEqual(passed["log_captures_expected"], 2)
+        self.assertEqual(passed["log_captures_matched"], 2)
+        self.assertIsNone(passed["error"])
+        self.assertTrue(emulator_run.completed(passed))
+
+    def test_failed_step_line_fails_the_run(self):
+        def mission_fail(game):
+            game.write("[1] test input: mission failed: pool full")
+
+        result, _, _ = self.run_scripted_attempt([self.control_marker, mission_fail], hold=1, limit=400,
+                                                 expect_error=True)
+        self.assertEqual(result["step_failures"], [{"command": "mission", "detail": "pool full"}])
+        self.assertEqual(result["error"], "1 script step failed: mission (pool full)")
+        self.assertFalse(emulator_run.completed(result))
+
+    def test_failed_step_line_can_be_allowed_once_per_flag(self):
+        def one_cutscene_fail(game):
+            game.write("[1] test input: cutscene failed: NOSUCH")
+
+        allowed, _, _ = self.run_scripted_attempt([self.control_marker, one_cutscene_fail], hold=1, limit=400,
+                                                  extra={"allow_step_fail": ["cutscene"]})
+        self.assertNotIn("step_failures", allowed)
+        self.assertIsNone(allowed["error"])
+
+    def test_unallowed_or_extra_failed_step_lines_still_fail(self):
+        def two_cutscene_fails(game):
+            game.write("[1] test input: cutscene failed: NOSUCH")
+            game.write("[2] test input: cutscene failed: BAD")
+
+        twice, _, _ = self.run_scripted_attempt([self.control_marker, two_cutscene_fails], hold=1, limit=400,
+                                                extra={"allow_step_fail": ["cutscene"]}, expect_error=True)
+        self.assertEqual(twice["step_failures"], [{"command": "cutscene", "detail": "BAD"}])
+        self.assertEqual(twice["error"], "1 script step failed: cutscene (BAD)")
+
+    def test_repeated_allow_step_fail_allows_matching_count(self):
+        def two_cutscene_fails(game):
+            game.write("[1] test input: cutscene failed: NOSUCH")
+            game.write("[2] test input: cutscene failed: BAD")
+
+        twice_ok, _, _ = self.run_scripted_attempt([self.control_marker, two_cutscene_fails], hold=1, limit=400,
+                                                   extra={"allow_step_fail": ["cutscene", "cutscene"]})
+        self.assertIsNone(twice_ok["error"])
+
+    def test_allow_step_fail_does_not_hide_other_commands(self):
+        def mission_fail(game):
+            game.write("[1] test input: mission failed: pool full")
+
+        wrong_cmd, _, _ = self.run_scripted_attempt([self.control_marker, mission_fail], hold=1, limit=400,
+                                                    extra={"allow_step_fail": ["cutscene"]}, expect_error=True)
+        self.assertEqual(wrong_cmd["error"], "1 script step failed: mission (pool full)")
+
+    def test_default_settings_and_allow_step_fail_options_are_checked(self):
+        given = Path(self.temporary.name) / "given.ini"
+        given.write_text("", encoding="utf-8")
+
+        def parse(*extra):
+            with mock.patch.object(sys, "argv", self.base_argv(*extra)):
+                return emulator_run.parse_args()
+
+        def refused(*extra):
+            with mock.patch("sys.stderr") as stderr, self.assertRaises(SystemExit):
+                parse(*extra)
+            return "".join(call.args[0] for call in stderr.write.call_args_list)
+
+        plain = parse()
+        self.assertFalse(plain.default_settings)
+        self.assertEqual(plain.allow_step_fail, [])
+        both = parse("--default-settings", "--sd-file", f"sa.ini={given}", "--allow-step-fail", "cutscene",
+                     "--allow-step-fail", "mission")
+        self.assertTrue(both.default_settings)
+        self.assertEqual(both.allow_step_fail, ["cutscene", "mission"])
+        self.assertIn("--keep-settings cannot be used with --default-settings",
+                      refused("--keep-settings", "--default-settings"))
+        self.assertIn("single command name", refused("--allow-step-fail", ""))
+        self.assertIn("single command name", refused("--allow-step-fail", "two words"))
+
+    def test_default_settings_ignores_stored_sa_ini_and_keeps_explicit_file(self):
+        profile = Path(self.temporary.name) / "profile"
+        user = profile / emulator_run.AZAHAR_DATA / "sdmc" / emulator_run.USER_DIRECTORY
+        output = Path(self.temporary.name) / "output"
+        user.mkdir(parents=True)
+        output.mkdir()
+        (user / "sa.ini").write_bytes(b"[Port]\nTop2DMode=2\nLighting=1\n")
+        self.assertEqual(emulator_run.run_files(profile, [], output, 0, use_stored_settings=False),
+                         [("sa.ini", output / "sa.ini")])
+        self.assertEqual((output / "sa.ini").read_bytes(), b"[Port]\nTop2DMode=0\n")
+        given = Path(self.temporary.name) / "given.ini"
+        given.write_bytes(b"[Port]\nLighting=1\n")
+        emulator_run.run_files(profile, [("sa.ini", given)], output, 2, use_stored_settings=False)
+        self.assertEqual((output / "sa.ini").read_bytes(), b"[Port]\nTop2DMode=2\nLighting=1\n")
+
+    def test_run_attempt_with_default_settings_ignores_stored_sa_ini(self):
+        result, seen = self.run_with_stored_settings("400x240", extra={"default_settings": True})
+        self.assertEqual(seen["played"], b"[Port]\nTop2DMode=0\n")
+        self.assertEqual(self.game_settings().read_bytes(), self.STORED)
+        self.assertIsNone(result["error"])
+
+    def test_default_settings_slot_skips_seed_and_clears_stale_files_and_gallery(self):
+        main, _ = self.make_main_profile()
+        slot = main.with_name("main.slot1")
+        slot_user = slot / emulator_run.AZAHAR_DATA / "sdmc" / emulator_run.USER_DIRECTORY
+        slot_gallery = slot / emulator_run.AZAHAR_DATA / "sdmc" / emulator_run.GALLERY_DIRECTORY
+        main_gallery = main / emulator_run.AZAHAR_DATA / "sdmc" / emulator_run.GALLERY_DIRECTORY
+        slot_user.mkdir(parents=True)
+        slot_gallery.mkdir(parents=True)
+        main_gallery.mkdir(parents=True)
+        (slot_user / "sa.ini").write_text("stale ini", encoding="utf-8")
+        (slot_user / "gta_sa.set").write_text("stale set", encoding="utf-8")
+        (slot_user / "GTASAsf1.b").write_text("stale save", encoding="utf-8")
+        (slot_user / "headless.log").write_text("kept log", encoding="utf-8")
+        (slot_gallery / "gallery1.jpg").write_bytes(b"old1")
+        (slot_gallery / "gallery300.jpg").write_bytes(b"old300")
+        (slot_gallery / "notes.txt").write_text("keep", encoding="utf-8")
+        (main_gallery / "gallery1.jpg").write_bytes(b"main-photo")
+        # No slot-seed exists, yet seed=False still succeeds and cleans stale files
+        emulator_run.prepare_slot_profile(main, slot, seed=False)
+        self.assertEqual([entry.name for entry in sorted(slot_user.iterdir())], ["Gallery", "headless.log"])
+        self.assertEqual([entry.name for entry in sorted(slot_gallery.iterdir())], ["notes.txt"])
+        self.assertEqual((main_gallery / "gallery1.jpg").read_bytes(), b"main-photo")
+
+        self.lock_directory()
+        with mock.patch.object(emulator_run, "take_seed_snapshot") as snap:
+            code, _, prepare, _, _ = self.run_main("--slot", "1", "--default-settings")
+        self.assertEqual(code, 0)
+        snap.assert_not_called()
+        self.assertEqual(prepare.call_args.kwargs, {"seed": False})
+
+    def test_clear_gallery_photos_removes_only_numbered_photos(self):
+        profile = Path(self.temporary.name) / "profile"
+        self.assertEqual(emulator_run.clear_gallery_photos(profile), [])
+        gallery = profile / emulator_run.AZAHAR_DATA / "sdmc" / emulator_run.GALLERY_DIRECTORY
+        gallery.mkdir(parents=True)
+        (gallery / "gallery1.jpg").write_bytes(b"a")
+        (gallery / "gallery42.jpg").write_bytes(b"b")
+        (gallery / "other.jpg").write_bytes(b"c")
+        (gallery / "notes.txt").write_text("d", encoding="utf-8")
+        self.assertEqual(emulator_run.clear_gallery_photos(profile), ["gallery1.jpg", "gallery42.jpg"])
+        self.assertEqual(sorted(entry.name for entry in gallery.iterdir()), ["notes.txt", "other.jpg"])
+
     def test_clean_exit_skips_final_capture_and_passes(self):
         def marker(game):
             game.write("[4005887140000] test switch: player control")
