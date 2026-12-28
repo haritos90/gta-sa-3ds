@@ -37,6 +37,10 @@ go build -o gta-sa-downgrader .
 
 No separate music downgrade step is required. The `--3ds` output directory contains the restored PC US 1.0 folders and INI files needed by the New Nintendo 3DS (`anim/`, `audio/`, `data/`, `models/`, `text/`, `stream.ini`, and `gta3.ini` when present), ready for [`texcache-convert`](02-texcache-convert.md) and copying to `sdmc:/3ds/gtasa/`.
 
+## Known source-edition limitations
+
+- **Rockstar Games Launcher (RGL) missing K-Rose track:** RGL copies silently omit the K-Rose radio track _One Step Forward_ (removed on or after July 4, 2020). Standard downgrade patches restore the 2014 track removals but do not restore this track; retail PC US 1.0 discs and original PlayStation 2 discs retain it intact.
+
 ## Verifying baseline hashes
 
 Confirm that the downgraded files match the clean PC US 1.0 digests below before proceeding to texture conversion and SD card setup:
