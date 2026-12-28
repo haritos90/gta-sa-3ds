@@ -37,7 +37,7 @@ void CMatrixLinkList::Init(int32 size) {
 
 void CMatrixLinkList::Shutdown() {
   delete[] m_pStore;
-  m_pStore = NULL;
+  m_pStore = nullptr;
 }
 
 CMatrixLink *CMatrixLinkList::AddToList1() {
@@ -47,7 +47,7 @@ CMatrixLink *CMatrixLinkList::AddToList1() {
     m_firstLink1.Insert(pNewLink);
     return pNewLink;
   }
-  return NULL;
+  return nullptr;
 }
 
 CMatrixLink *CMatrixLinkList::AddToList2() {
@@ -57,7 +57,7 @@ CMatrixLink *CMatrixLinkList::AddToList2() {
     m_firstLink2.Insert(pNewLink);
     return pNewLink;
   }
-  return NULL;
+  return nullptr;
 }
 
 void CMatrixLinkList::MoveToList1(CMatrixLink *pLink) {
@@ -284,7 +284,7 @@ void CSimpleTransform::UpdateMatrix(CMatrix *pMatrix) const {
 
 int32 numMatrices;
 
-CPlaceable::CPlaceable() { m_pMat = NULL; }
+CPlaceable::CPlaceable() { m_pMat = nullptr; }
 
 void CSimpleTransform::Invert(const CSimpleTransform &orig) {
   float c = CMaths::Cos(orig.m_heading);
@@ -322,12 +322,6 @@ void CPlaceable::FreeStaticMatrix() {
   gMatrixList.MoveToList1(pLink);
 }
 
-// FAKEMATCH (#4979): the two IsWithinArea and InitMatrixArray are defined here,
-// after FreeStaticMatrix, not ahead of ShutdownMatrixArray: they're held to the
-// end either way, and with their IL out of the way ShutdownMatrixArray and
-// FreeStaticMatrix come out ahead of the precompiled CMatrix(float) (54efd0,
-// 54f010, 54f050) with Timer.h after tag.h in the one precompiled header
-// (#4885)
 Bool8 CPlaceable::IsWithinArea(float x1, float y1, float x2, float y2) const {
   float temp_float;
   CVector posn = GetPosition();
@@ -411,7 +405,7 @@ void CPlaceable::AllocateMatrix() {
 void CPlaceable::RemoveMatrix() {
   CMatrixLink *pLink = (CMatrixLink *)m_pMat;
   m_transform = CSimpleTransform(*m_pMat);
-  m_pMat = NULL;
-  pLink->pPlaceable = NULL;
+  m_pMat = nullptr;
+  pLink->pPlaceable = nullptr;
   gMatrixList.MoveToFreeList(pLink);
 }

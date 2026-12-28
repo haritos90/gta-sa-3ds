@@ -1,8 +1,8 @@
 diff --git a/port/linux/platform/cdstream_linux.cpp b/port/linux/platform/cdstream_linux.cpp
-index a91506a..ae38b6b 100644
+index 5fd3fed5a..d1a228d3f 100644
 --- a/port/linux/platform/cdstream_linux.cpp
 +++ b/port/linux/platform/cdstream_linux.cpp
-@@ -18,6 +18,7 @@
+@@ -19,6 +19,7 @@
  #include <fcntl.h>
  #include <pthread.h>
  #include <stdio.h>
@@ -10,7 +10,7 @@ index a91506a..ae38b6b 100644
  #include <string.h>
  #include <sys/stat.h>
  #include <time.h>
-@@ -269,6 +270,13 @@ int CdStreamRead(int cid, void *pBuffer, unsigned int posn, unsigned int size) {
+@@ -274,6 +275,13 @@ int CdStreamRead(int cid, void *pBuffer, unsigned int posn, unsigned int size) {
    queue[queueLast] = cid;
    queueLast = (queueLast + 1) % (numChannels + 1);
    pthread_cond_signal(&queued);
@@ -25,7 +25,7 @@ index a91506a..ae38b6b 100644
    return 1;
  }
 diff --git a/port/linux/stubs/audio_null.cpp b/port/linux/stubs/audio_null.cpp
-index 865cf31..cacb031 100644
+index 865cf3107..cacb031d5 100644
 --- a/port/linux/stubs/audio_null.cpp
 +++ b/port/linux/stubs/audio_null.cpp
 @@ -13,6 +13,9 @@
@@ -52,7 +52,7 @@ index 865cf31..cacb031 100644
    clock_gettime(CLOCK_MONOTONIC, &now);
    return (long int)(now.tv_sec * 1000 + now.tv_nsec / 1000000);
 diff --git a/src/Game/Animation/CutsceneMgr.cpp b/src/Game/Animation/CutsceneMgr.cpp
-index 0837587..be82d24 100644
+index b8919600a..dc1ac806a 100644
 --- a/src/Game/Animation/CutsceneMgr.cpp
 +++ b/src/Game/Animation/CutsceneMgr.cpp
 @@ -12,6 +12,7 @@
@@ -63,7 +63,7 @@ index 0837587..be82d24 100644
  #include <string.h>
  // the original's file works out Camera.h and handlingMgr.h's constants at
  // startup (84c020-84c0c0, #383)
-@@ -166,6 +167,11 @@ void CCutsceneMgr::Update() {
+@@ -164,6 +165,11 @@ void CCutsceneMgr::Update() {
  }
  
  bool CCutsceneMgr::IsCutsceneSkipButtonBeingPressed() {
@@ -76,7 +76,7 @@ index 0837587..be82d24 100644
        CPad::GetPad(0)->GetLeftMouseButtonJustDown() ||
        CPad::GetPad(0)->GetReturnJustDown() ||
 diff --git a/src/Game/Core/Game.cpp b/src/Game/Core/Game.cpp
-index 9a705b9..be99652 100644
+index d8d218741..c376c7be2 100644
 --- a/src/Game/Core/Game.cpp
 +++ b/src/Game/Core/Game.cpp
 @@ -115,6 +115,8 @@
@@ -88,7 +88,7 @@ index 9a705b9..be99652 100644
  #include <string.h>
  #include <vector>
  
-@@ -500,6 +502,22 @@ void CGame::InitialiseWhenRestarting() {
+@@ -497,6 +499,22 @@ void CGame::InitialiseWhenRestarting() {
  
      if (CGenericGameStorage::GenericLoad(bWrongVersion)) {
        CTrain::InitTrains();
@@ -111,7 +111,7 @@ index 9a705b9..be99652 100644
      } else {
        int i;
        const int WaitLoopNumIterations = 50;
-@@ -539,6 +557,47 @@ void CGame::InitialiseWhenRestarting() {
+@@ -536,6 +554,47 @@ void CGame::InitialiseWhenRestarting() {
    D3DPoolsSetEnabled(1);
  }
  
@@ -159,7 +159,7 @@ index 9a705b9..be99652 100644
  void CGame::Process() {
    uint32 millisecondTimer;
  
-@@ -549,6 +608,13 @@ void CGame::Process() {
+@@ -551,6 +610,13 @@ void CGame::Process() {
    millisecondTimer = CTimer::GetCurrentTimeInMilleseconds();
    CStreaming::Update();
    millisecondTimer = CTimer::GetCurrentTimeInMilleseconds() - millisecondTimer;
@@ -173,7 +173,7 @@ index 9a705b9..be99652 100644
  
    CCutsceneMgr::Update();
  
-@@ -598,6 +664,8 @@ void CGame::Process() {
+@@ -600,6 +666,8 @@ void CGame::Process() {
        CPopulation::Update(true);
        millisecondTimer =
            CTimer::GetCurrentTimeInMilleseconds() - millisecondTimer;
@@ -182,7 +182,7 @@ index 9a705b9..be99652 100644
      } else {
        CPopulation::Update(false);
      }
-@@ -705,6 +773,561 @@ void CGame::Process() {
+@@ -707,6 +775,561 @@ void CGame::Process() {
    }
  
    CWaterLevel::PreRenderWater();
@@ -745,7 +745,7 @@ index 9a705b9..be99652 100644
  
  void CGame::GenerateTempPedAtStartOfNetworkGame() {}
 diff --git a/src/Game/Core/LoadMonitor.cpp b/src/Game/Core/LoadMonitor.cpp
-index fccae18..cb85c48 100644
+index fccae18e8..cb85c4872 100644
 --- a/src/Game/Core/LoadMonitor.cpp
 +++ b/src/Game/Core/LoadMonitor.cpp
 @@ -5,6 +5,7 @@
@@ -771,13 +771,13 @@ index fccae18..cb85c48 100644
      m_eProcLevel = m_eProcLevelToForce;
  }
 diff --git a/src/Game/FrontEnd/Frontend.cpp b/src/Game/FrontEnd/Frontend.cpp
-index f192d9b..f5a9a7e 100644
+index 6a1052e6e..4c7466aa9 100644
 --- a/src/Game/FrontEnd/Frontend.cpp
 +++ b/src/Game/FrontEnd/Frontend.cpp
-@@ -7,7 +7,10 @@
- // parsed them, so Pad.h is read first (#4475)
+@@ -8,7 +8,10 @@
  #include "Frontend.h"
  #include "../Core/Pad.h"
+ #include "../Core/PlayerPads.h"
 +#include "../RwStuff/setup.h"
  #include "../Text/text.h"
 +#include <stdlib.h>
@@ -785,7 +785,7 @@ index f192d9b..f5a9a7e 100644
  // ahead of what brings in handlingMgr.h, as the original's .bss has Camera.h's
  // MIN_HORIZONTAL_ACCEL first
  #include "../Core/Camera.h"
-@@ -2502,6 +2505,53 @@ void CMenuManager::JumpToGenericMessageScreen(int8 NewScreen,
+@@ -2256,6 +2259,53 @@ void CMenuManager::JumpToGenericMessageScreen(int8 NewScreen,
  }
  
  void CMenuManager::Process() {
@@ -840,7 +840,7 @@ index f192d9b..f5a9a7e 100644
      ProcessStreaming(m_bLoadingMap);
      UserInput();
 diff --git a/src/Game/FrontEnd/loadingscreen.cpp b/src/Game/FrontEnd/loadingscreen.cpp
-index 423b050..63adef1 100644
+index 423b050d6..63adef12c 100644
 --- a/src/Game/FrontEnd/loadingscreen.cpp
 +++ b/src/Game/FrontEnd/loadingscreen.cpp
 @@ -191,6 +191,14 @@ void CLoadingScreen::LoadSplashes() {
@@ -872,7 +872,7 @@ index 423b050..63adef1 100644
      int32 value;
  
 diff --git a/src/Game/Renderer/PostEffects.cpp b/src/Game/Renderer/PostEffects.cpp
-index 09bedf2..11677b6 100644
+index c0469f033..552c05e60 100644
 --- a/src/Game/Renderer/PostEffects.cpp
 +++ b/src/Game/Renderer/PostEffects.cpp
 @@ -26,6 +26,7 @@
@@ -883,7 +883,7 @@ index 09bedf2..11677b6 100644
  #include <time.h>
  // the original's file works out Camera.h and handlingMgr.h's constants at
  // startup (854750-8547f0, #383)
-@@ -647,6 +648,30 @@ void CPostEffects::ScriptDarknessFilterSwitch(bool n, Int32 alpha) {
+@@ -648,6 +649,30 @@ void CPostEffects::ScriptDarknessFilterSwitch(bool n, Int32 alpha) {
  void CPostEffects::ScriptCCTVSwitch(bool n) { m_bCCTV = n; }
  
  void CPostEffects::Render() {
@@ -915,7 +915,7 @@ index 09bedf2..11677b6 100644
      return;
  
 diff --git a/src/Game/Renderer/clouds.cpp b/src/Game/Renderer/clouds.cpp
-index 8bcb5b8..e29c223 100644
+index 85156696a..c656ce8a1 100644
 --- a/src/Game/Renderer/clouds.cpp
 +++ b/src/Game/Renderer/clouds.cpp
 @@ -21,6 +21,7 @@
@@ -926,7 +926,7 @@ index 8bcb5b8..e29c223 100644
  #include <string.h>
  
  // Direct3D 9's d3d9.h (the Windows SDK's) for the moon's alpha-only colour
-@@ -1716,6 +1717,9 @@ void CClouds::MovingFog_Update() {
+@@ -1694,6 +1695,9 @@ void CClouds::MovingFog_Update() {
  }
  
  void CClouds::MovingFogRender() {
@@ -937,10 +937,10 @@ index 8bcb5b8..e29c223 100644
      return;
  
 diff --git a/src/Game/win/osw.cpp b/src/Game/win/osw.cpp
-index c2ecbc5..7c2b712 100644
+index 84ea02534..95f6937fc 100644
 --- a/src/Game/win/osw.cpp
 +++ b/src/Game/win/osw.cpp
-@@ -475,6 +475,16 @@ char *InitUserDirectories() {
+@@ -472,6 +472,16 @@ char *InitUserDirectories() {
    static int32 gUserFolderState; // the fix's own: 0 not chosen yet, 1 one that
                                   // can be written, 2 none can
  
@@ -957,7 +957,7 @@ index c2ecbc5..7c2b712 100644
    if (gUserFolderState == 0) {
      // the candidates, in order; [0] is the documents', the one given when none
      // can be written
-@@ -1457,7 +1467,13 @@ static RwInt32 RendererIndex(const char *name) {
+@@ -1454,7 +1464,13 @@ static RwInt32 RendererIndex(const char *name) {
  // renderer in the place of the saved one, which the dialog's OK saves as usual.
  // Any other value is no choice
  static RwBool RendererFromEnvironment(char *name, DWORD size) {
@@ -972,7 +972,7 @@ index c2ecbc5..7c2b712 100644
  
    if (length == 0 || length >= size || RendererIndex(name) < 0) {
      name[0] = '\0';
-@@ -2107,6 +2123,9 @@ INT_PTR CALLBACK DialogFunc(HWND hDlg, UINT message, WPARAM wParam,
+@@ -2104,6 +2120,9 @@ INT_PTR CALLBACK DialogFunc(HWND hDlg, UINT message, WPARAM wParam,
    switch (message) {
    case WM_INITDIALOG:
      DialogInitDialog(hDlg, message, wParam, lParam);
@@ -982,7 +982,7 @@ index c2ecbc5..7c2b712 100644
      return FALSE;
  
    case WM_COMMAND:
-@@ -4745,6 +4764,19 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine,
+@@ -4642,6 +4661,19 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine,
              RsEventHandler(rsFRONTENDIDLE, NULL);
            }
  

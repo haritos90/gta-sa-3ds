@@ -15,11 +15,11 @@ class FxPrim_c;
 class FxPrtMult_c;
 class Particle_c;
 
-typedef void (*particleCB)(Particle_c *, int32, void **);
+using particleCB = void (*)(Particle_c *, int32, void **);
 
-typedef struct {
+struct FxName32_t {
   char txt[32];
-} FxName32_t;
+};
 
 class FxBox_c {
 public:
@@ -47,6 +47,9 @@ public:
   FxSphere_c();
   static void *operator new(size_t nSize, int32 allocMethod);
   static void operator delete(void *pMem);
+  // operator new's own (a constructor that throws; this one never does): the
+  // pool's memory (0) is the pool's, the rest is freed (#5854: MSVC's C4291)
+  static void operator delete(void *pMem, int32 allocMethod);
   bool8 IsCollision(FxSphere_c *sphere);
   float GetDistToPlane(FxPlane_c *plane);
 };
@@ -114,7 +117,7 @@ public:
   static void *operator new(size_t nSize);
 
 private:
-  bool8 Load(char *filename, s_native fileId, int32 version);
+  bool8 Load(const char *filename, s_native fileId, int32 version);
   void Unload();
   int32 Update(float deltaTime);
   void Render(RwCamera *camPtr, float brightness, bool8 doHeatHaze);

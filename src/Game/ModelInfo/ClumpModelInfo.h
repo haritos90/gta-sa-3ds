@@ -4,11 +4,11 @@
 #include "../Collision/ColModel.h"
 #include "BaseModelInfo.h"
 
-typedef struct {
-  char *pName;
+struct RwObjectNameIdAssocation {
+  const char *pName;
   int32 hierId;
   uint32 flags;
-} RwObjectNameIdAssocation;
+};
 
 // RwObjectNameIdAssocation::flags, for the vehicles' frames: not in the DWARF;
 // Android's decompilation's names, not confirmed as the original's, from their
@@ -44,15 +44,15 @@ typedef struct {
   0x200000 // gets a copy of the VEHCOMP_PARENT_CLONE frame's atomic
 #define VEHCOMP_DONTCULL 0x400000 // VEHICLE_ATOMIC_DONTCULL
 
-typedef struct {
+struct RwObjectNameAssoc {
   const char *pName;
   RwObject *pObject;
-} RwObjectNameAssoc;
+};
 
-typedef struct {
+struct RwObjectIdAssoc {
   int32 id;
   RwObject *pObject;
-} RwObjectIdAssoc;
+};
 
 // CBaseModelInfo::m_flags above the base bits, for clumps: not in the DWARF;
 // values from Android's decompilation
@@ -74,21 +74,21 @@ protected:
 
 public:
   CClumpModelInfo() {}
-  virtual void Init();
-  virtual void Shutdown();
+  void Init() override;
+  void Shutdown() override;
   virtual CBoundingBox &GetBoundingBox() { return GetColModel(); }
-  virtual uint8 GetModelType() { return MI_TYPE_CLUMP; }
-  virtual int32 GetRwModelType() { return rpCLUMP; }
-  virtual RwObject *CreateInstance();
-  virtual RwObject *CreateInstance(RwMatrix *pMatrix);
-  virtual void DeleteRwObject();
+  uint8 GetModelType() override { return MI_TYPE_CLUMP; }
+  int32 GetRwModelType() override { return rpCLUMP; }
+  RwObject *CreateInstance() override;
+  RwObject *CreateInstance(RwMatrix *pMatrix) override;
+  void DeleteRwObject() override;
   virtual void SetClump(RpClump *pClump);
   RpClump *GetClump() { return (RpClump *)m_pRwObject; }
-  virtual void SetAnimFile(const char *pName);
-  virtual void ConvertAnimFileIndex();
+  void SetAnimFile(const char *pName) override;
+  void ConvertAnimFileIndex() override;
   // an index again once ConvertAnimFileIndex has run (#4471). Only the port has
   // the cast: an added cast here moves the count-fragile functions (#4439)
-  virtual int32 GetAnimFileIndex() { return (int32)m_animFileIndex; }
+  int32 GetAnimFileIndex() override { return (int32)m_animFileIndex; }
   uint32 GetIsAnimated() const { return m_flags & MI_CLUMP_IS_ANIMATED; }
   void SetIsAnimated(uint32 bIsAnimated) {
     if (bIsAnimated)

@@ -8,12 +8,12 @@
 
 // 0xc bytes here (CPlayerSkin::GetSkinTexture): Android's has its database name
 // and keepCPU after these
-typedef struct {
+struct TxdDef {
   RwTexDictionary *pTxd;
   int16 refCount;
   int16 parentId;
   uint32 m_hashKey;
-} TxdDef;
+};
 
 // the texture dictionary slots (RESOURCE_ID_COL - RESOURCE_ID_TXD); Android's
 // name, which its text marks as its own and not confirmed
@@ -40,7 +40,7 @@ public:
   static int32 AddTxdSlot(const char *pName);
   static void RemoveTxdSlot(int32 index);
   static bool IsValidSlot(int32 index) {
-    return ms_pTxdPool->GetSlot(index) != NULL;
+    return ms_pTxdPool->GetSlot(index) != nullptr;
   }
   static RwTexDictionary *GetTxd(int32 index) {
     return ms_pTxdPool->GetSlot(index)->pTxd;

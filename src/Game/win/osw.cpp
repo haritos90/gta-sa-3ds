@@ -36,6 +36,7 @@
 #include "../Control/cheat.h"
 #include "../Core/FileMgr.h"
 #include "../Core/Game.h"
+#include "../Core/GtasamfGame.h"
 #include "../Core/GtasamfUi.h"
 #include "../Core/UserSettings.h"
 #include "../FrontEnd/Frontend.h"
@@ -217,16 +218,12 @@ struct IGraphBuilderSlots : public IUnknown {
 
 #include "../Core/Main.h"
 
-// PC-only function with no name or use in any source (was FAKEMATCH #2950;
-// closed as unimprovable, maintainer 2026-11-19) GetFirstByte is the copy of a
-// thiscall getter of an unknown class's first byte (`mov al, [ecx]`), among
-// osw.cpp's header inline copies, which nothing in the exe calls. Without the
-// class it's a free function with its invented name, and `__fastcall` passes
-// its object in ecx as `this` would be. Not one of Android's first-byte
-// getters: those of plain classes are all placed elsewhere (506d80, 53ed40,
-// 4102f0, 407320), so it's a PC-only class's (journal 2026-11-18-2144). real
-// name unknown: named from what it does (PC only); nothing calls it (was
-// sub_744DC0)
+// PC-only function with no name or use in any source: GetFirstByte is the copy
+// of a thiscall getter of an unknown class's first byte (`mov al, [ecx]`),
+// among osw.cpp's header inline copies, which nothing in the exe calls. Without
+// the class it's a free function with its invented name, and `__fastcall`
+// passes its object in ecx as `this` would be. real name unknown: named from
+// what it does (PC only); nothing calls it (was sub_744DC0)
 char __fastcall GetFirstByte(const char *p) { return *p; }
 
 // libGTASA defines this in osw.cpp (:315, after CJoySticks' constructor), as
@@ -688,6 +685,42 @@ static void WaitForFrameLimit() {
     LONGLONG ms = left * 1000 / frequency.QuadPart;
     if (ms >= 2)
       Sleep((DWORD)(ms - 1));
+  }
+  next += period;
+}
+
+// The menus' frame limit (#6000, not PC's; osw_linux.cpp's says why): the
+// main menu and the pause menu at 120 fps at most where the player's limit is
+// higher or off, by Sleep alone (no spin), without changing the flip or play's
+// frames
+#define MENU_FRAME_LIMIT 120
+
+static void WaitForMenuFrameLimit() {
+  static LARGE_INTEGER frequency;
+  static LONGLONG next;
+  LARGE_INTEGER now;
+  int32 limit = FrameLimitInUse();
+
+  if (!FrontEndMenuManager.m_bMenuActive ||
+      (limit > 0 && limit <= MENU_FRAME_LIMIT)) {
+    next = 0;
+    return;
+  }
+  if (frequency.QuadPart == 0) {
+    QueryPerformanceFrequency(&frequency);
+    // Sleep to the millisecond, not the scheduler's 15.6 ms. Left on, as
+    // WaitForFrameLimit leaves its own: since Windows 10 2004 the resolution
+    // is the process's alone, and the game sleeps or waits every frame anyway
+    timeBeginPeriod(1);
+  }
+  LONGLONG period = frequency.QuadPart / MENU_FRAME_LIMIT;
+  QueryPerformanceCounter(&now);
+  if (next == 0 || now.QuadPart - next > period)
+    next = now.QuadPart;
+  else if (next > now.QuadPart) {
+    LONGLONG ms = (next - now.QuadPart) * 1000 / frequency.QuadPart;
+    if (ms > 0)
+      Sleep((DWORD)ms);
   }
   next += period;
 }
@@ -2193,7 +2226,7 @@ HRESULT videoPlayerEvent() {
         break;
       }
 
-      mediaEvent->SetNotifyWindow(NULL, 0, 0);
+      mediaEvent->SetNotifyWindow(0, 0, 0);
     }
   }
 
@@ -2647,10 +2680,9 @@ static char **CommandLineToArgv(char *cmdLine, int *argCount) {
 void InitialiseLanguage() {
   int systemLanguage = PRIMARYLANGID(GetSystemDefaultLCID());
   int userLanguage = PRIMARYLANGID(GetUserDefaultLCID());
-  int layoutLanguage = PRIMARYLANGID(GetKeyboardLayout(0));
-  int systemSubLanguage = SUBLANGID(GetSystemDefaultLCID());
+  // the keyboard layout's language: the HKL's low word
+  int layoutLanguage = PRIMARYLANGID((WORD)(uintptr_t)GetKeyboardLayout(0));
   int userSubLanguage = SUBLANGID(GetUserDefaultLCID());
-  int layoutSubLanguage = SUBLANGID(GetKeyboardLayout(0));
   int language;
 
   if (userLanguage == LANG_GERMAN) {
@@ -2798,18 +2830,8 @@ UInt32 SumCodeDwords(UInt32 *start, UInt32 *end) {
 void CheckCodeSum() // real name unknown: named from what it does (PC only) (was
                     // sub_746800)
 {
-  // Accepted as the original's, one of equal forms: class T, maintainer
-  // 2026-11-20 on #3296 (was FAKEMATCH #2869). The frame says the two addresses
-  // are one 8-byte object below the sum: an array, where a struct of two
-  // members gives the same frame and code
-  UInt32 *range[2];
-  UInt32 sum;
-
   // the ports' (#4472): no code-range check, which reads the exe's own code and
   // calls SecuROM's API
-  (void)range;
-  sum = 0;
-  (void)sum;
 }
 
 void MessageLoop() {
@@ -3228,35 +3250,29 @@ bool TranslateShiftKey(RsKeyCodes *ck, WPARAM vk, bool down) {
   return false;
 }
 
-// PC-only function with no name or use in any source (was FAKEMATCH #2929;
-// closed as unimprovable, maintainer 2026-11-19) IsExtendedKey is written as a
-// free function with an invented name, as ClearKeyContextBit is: nothing in the
-// exe refers to it. It tests bit 24 of a dword, a WM_KEY lParam's extended-key
-// flag. Only the ternary gives the original's `and al, 1`: `(n >> 24) & 1` and
-// `(n & 0x1000000) != 0` give `and eax, 1`.
+// PC-only function with no name or use in any source: IsExtendedKey is written
+// as a free function with an invented name, as ClearKeyContextBit is: nothing
+// in the exe refers to it. It tests bit 24 of a dword, a WM_KEY lParam's
+// extended-key flag.
 bool IsExtendedKey(UInt32 n) // real name unknown: named from what it does (PC
                              // only); nothing calls it (was sub_747130)
 {
-  return n & KEY_LPARAM_EXTENDED ? true : false;
+  return (n & KEY_LPARAM_EXTENDED) != 0;
 }
 
-// PC-only function with no name or use in any source (was FAKEMATCH #2929;
-// closed as unimprovable, maintainer 2026-11-19) GetKeyScanCode is written as a
-// free function with an invented name, as ClearKeyContextBit is: nothing in the
-// exe refers to it. It reads byte 2 of what its argument points to, a WM_KEY
-// lParam's scan code, as a signed char (char is unsigned here, /J), and the AND
-// unsigned, as only that keeps the original's `movsx` before `and eax, 0FFh`:
-// an `int` AND, `p[2] & 0xFF`, folds both into a `movzx`. real name unknown:
-// named from what it does (PC only); nothing calls it (was sub_747140)
+// PC-only function with no name or use in any source: GetKeyScanCode is written
+// as a free function with an invented name, as ClearKeyContextBit is: nothing
+// in the exe refers to it. It reads byte 2 of what its argument points to, a
+// WM_KEY lParam's scan code. real name unknown: named from what it does (PC
+// only); nothing calls it (was sub_747140)
 UInt32 GetKeyScanCode(const Int8 *p) { return (UInt32)p[2] & 0xFF; }
 
-// PC-only function with no name or use in any source (was FAKEMATCH #2929;
-// closed as unimprovable, maintainer 2026-11-19) ClearKeyContextBit is written
-// as a free function with an invented name: nothing in the exe refers to it, so
-// its class, name and parameter are unknown, and only its address puts it here.
-// It clears bit 29 of a dword, a WM_KEY lParam's context code, read through a
-// pointer whose type nobody names. real name unknown: named from what it does
-// (PC only); nothing calls it (was sub_747150)
+// PC-only function with no name or use in any source: ClearKeyContextBit is
+// written as a free function with an invented name: nothing in the exe refers
+// to it, so its class, name and parameter are unknown, and only its address
+// puts it here. It clears bit 29 of a dword, a WM_KEY lParam's context code,
+// read through a pointer whose type nobody names. real name unknown: named from
+// what it does (PC only); nothing calls it (was sub_747150)
 UInt32 ClearKeyContextBit(const UInt32 *p) { return *p & ~KEY_LPARAM_CONTEXT; }
 
 // Defined here, ahead of init: the original has them at 747160 and 747170,
@@ -3463,6 +3479,8 @@ RwBool psInitialize() {
   }
 
   version.dwOSVersionInfoSize = sizeof(version);
+  // deprecated (MSVC's C4996): kept, as crashreport.cpp's
+#pragma warning(suppress : 4996)
   GetVersionExA(&version);
 
   windowsVersion = WINDOWS_VERSION_95;
@@ -3944,87 +3962,8 @@ static void ClipCursorToGameWindow(bool clip) {
   }
 }
 
-// (tagacc, 2026-11-15) MATCHES with WM_CLOSE's `return 0` as a goto to a
-// `return 0;` after the last DefWindowProcA: the empty case merges into the
-// latest `return 0` before it in the epilogue's jump list (reverse source
-// order), so WM_CLOSE's has to be written after every other one. PC only, no
-// Steam copy found. That goto was #2660's FAKEMATCH, replaced by the case order
-// below (fm-2660). (small, 2026-11-15) Cases leaving by `break` to one shared
-// `return 0;` at the end, with `default:` and the old `break` cases each
-// returning DefWindowProcA: 1212-1258 bytes off from +5 (all ten `return 0`s,
-// all but WM_CLOSE's, only those after WM_CLOSE with or without WM_TIMER's), as
-// the DefWindowProcA cases then get calls of their own. (idajmp, 2026-11-14)
-// The empty case's copy follows a jmp, so it merges into the first identical
-// `xor eax, eax; jmp` in the epilogue's jump list
-// (docs/symptoms/2026-11-14-2316-*), and that list holds the returns in reverse
-// source order: WM_CLOSE's would have to be written after every other `return
-// 0`, or be threaded there late. WM_CLOSE falling into the empty case keeps one
-// shared copy only while it stays after WM_CLOSE's body, but cl lays the 0x200
-// table's dispatch right in front of it (0x20a's target), so it starts after a
-// table jump and merges anyway (2 bytes, as do both label orders and the case
-// placed before WM_CLOSE; WM_CLOSE last is 43). (solo77, 2026-11-14) 150 -> 2
-// bytes. Every register difference was one step of the eax/ecx/edx rotation,
-// starting in WM_SIZING: with plain int width and height locals (either order,
-// or the call written inline) `window` is loaded into eax, one pick behind the
-// original, and every later case follows (LBUTTONDOWN, MOUSEMOVE, the unit
-// mask's shl/test, the last DefWindowProcA). Any aggregate local for the size,
-// assigned height first, gives the original's registers in WM_SIZING and so in
-// the rest of the function: RwRect, RECT, SIZE and int[2] all do, width first
-// is 15 bytes off, so which type it was isn't decided (RwRect, as WM_SIZE has
-// one). A scratch switch shows the rotation: a case moved ahead shifts the next
-// case's `movsx ecx/edx` to `movsx edx/eax`, the pattern this draft had. What's
-// left is one jump table entry: 0x20a goes to LBUTTONUP's epilogue copy
-// (74833e) where the original's goes to WM_CLOSE's (748048), as WM_TIMER's `je`
-// does here too. The log has `merge tail n=1` of the empty `return 0` into the
-// latest `return 0` before it in the epilogue's jump list, LBUTTONUP's,
-// wherever the case is (first, last, before or after WM_CLOSE, before
-// LBUTTONUP), split or swapped, as a fallthrough from WM_CLOSE, with LBUTTONUP
-// split into its three cases in four orders, with `default: break;` or a result
-// local for the last call. (solo19, 2026-11-14) WM_MOUSEMOVE through 16-bit
-// locals (`short x = LOWORD(lParam); short y = HIWORD(lParam);` in either
-// order, the shifts written out, y alone): the same 150 bytes, so the x and y
-// registers follow the function's eax pattern, not a 16-bit variable. (lines,
-// 2026-11-14) No line table to read: MainWndProc is PC-only, with no function
-// in libGTASA.so. Not in NONMATCHING as InitApplication and WinMain, and
-// through them the register arguments of the static functions, need it.
-// Registers differ in WM_SIZING and WM_MOUSEMOVE, and WM_DEVICECHANGE's returns
-// are laid out differently. The drive letter is unsigned (the original's `jb`).
-// The DVD-inserted path's DefWindowProcA is the function's last one in the
-// original: here cl passes the known message and wParam as constants, so the
-// two calls don't merge; a goto to the last return makes them share it (300 ->
-// 150 bytes) but isn't kept. The width/height locals, the call written inline,
-// and the unit mask test either way round don't change WM_SIZING or the
-// shl/test order. (ch2, 2026-11-13) The DVD loop is a `while (true)` that both
-// outcomes break out of, as the original's two blocks after it each jump to the
-// last DefWindowProcA (300 -> 150 bytes, the same size as the original now).
-// What's left is one pattern: where the original loads `window` or `wParam` it
-// skips eax (WM_SIZING's window in ecx after the height is pushed, SetCapture's
-// in edx, the last DefWindowProcA's wParam and window in ecx and edx,
-// WM_MOUSEMOVE's x and y in ecx and edx with lParam left in eax, `mov eax, ebx
-// / shl eax, cl / test [ebp + 0Ch], eax` for the unit mask), and WM_SIZING
-// keeps top and left in edi and esi where ours has esi and ebp. Not moved by: x
-// and y as int locals or a POINTS,
-// `(short)lParam` and `(short)(lParam >> 16)`, the mask as a local or second
-// operand, top and left as locals. Y stored ahead of X changes the instructions
-// (79 to 69 differing) but not the registers. (ch20, 2026-11-13) Not a merged
-// copy, as far as case bodies go: a SetCapture for each of the three
-// button-down cases makes `window` a register (379 bytes), and the button-up,
-// destroy/close and timer cases split change nothing. The first difference in
-// address order is WM_SIZING (7482ca: top and left in edi and esi, here esi and
-// ebp, and `window` loaded into ecx after the height's push, here into eax
-// ahead of `push 2`); none of those loads is a node of the allocator's log, so
-// there's no priority to compare. One of SetWindowPos's three zeros made a
-// variable (a probe) moves top to edx and puts the load of `window` after the
-// push, in ecx, as the original has it, so the constants counted in that block
-// do reach these registers; two or three made variables don't. Not followed
-// further. (fm-2660, 2026-11-18) WM_DESTROY/WM_CLOSE, WM_KILLFOCUS and
-// WM_SETFOCUS are the switch's last cases. WM_TIMER and 0x20a share WM_CLOSE's
-// `return 0`, and cross-jumping merges the empty case into the `return 0`
-// written last in the source (docs/symptoms/2026-11-14-2316-*), so WM_CLOSE's
-// comes after every other one. The case bodies are laid out grouped by the jump
-// table or compare that reaches them, in source order within each group: with
-// WM_CLOSE last but the focus cases in place, its body went after WM_SETFOCUS's
-// (42 bytes), and the empty case's position doesn't matter.
+// PC only (no Steam copy, no function in libGTASA.so). The drive letter is
+// unsigned (the original's `jb`).
 LRESULT CALLBACK MainWndProc(HWND window, UINT message, WPARAM wParam,
                              LPARAM lParam) {
   // a static of the function's, as the original has it after the file's .bss
@@ -4343,20 +4282,12 @@ LRESULT CALLBACK MainWndProc(HWND window, UINT message, WPARAM wParam,
   return DefWindowProcA(window, message, wParam, lParam);
 }
 
-// The loop is a while: as a for, initPads inlines (weighted=61 against inlT=74,
-// and 84 after a while), where the original calls it
 void diPadInit() {
   DIPROPDWORD property;
   DIDEVCAPS caps;
 
-  // Accepted as the original's: class P1, maintainer 2026-11-20 on #3296 (was
-  // FAKEMATCH #1803). PC-only code (no Android text, rows or DWARF); the while
-  // is plain, and the for inlines initPads, where the original calls it
-  int i = 0;
-  while (i < 2) {
+  for (int i = 0; i < 2; i++)
     AllValidWinJoys.ClearJoyInfo(i);
-    i++;
-  }
 
   initPads();
 
@@ -4428,6 +4359,17 @@ static void GTASAMF_CDECL GtasamfLog(void *, gtasamf_i32 level,
   PortLog(portLevel, "gtasamf: %s\n", line);
 }
 
+// Not PC's: WinMain's end before its loop (the device selection's EXIT, a
+// restart for another renderer, a renderer that didn't start, #5968): gtasamf
+// stopped here, as at the loop's end. Its atexit stop isn't enough: it runs
+// after the statics gtasamf made while it started (its mods' session and its
+// UI) are destroyed, and the stop then deletes the mod manager a second time
+// (the STL's unique_ptr keeps its pointer once destroyed)
+static int EndBeforeLoop(int code) {
+  gtasamf_embed_stop();
+  return code;
+}
+
 // What isn't the obvious text here (ch2, 2026-11-13): InitApplication takes the
 // instance in esi (see there), which put instance, argc, the loop counters, the
 // constant 1 and SystemParametersInfoA in the original's registers; `rect` is
@@ -4481,7 +4423,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine,
 
   // not PC's: gtasamf, the modding framework, is built into the game (no ASI
   // loader): started before the game's own initialisation, stopped at the end
-  // (and by atexit on the early returns). It never stops the game. Its log
+  // (EndBeforeLoop on the early returns). It never stops the game. Its log
   // lines go to the ports' log too (GtasamfLog)
   {
     gtasamf_embed_host gtasamfHost = {sizeof(gtasamf_embed_host),
@@ -4491,12 +4433,13 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine,
                                       NULL,
                                       GtasamfLog,
                                       NULL,
-                                      GtasamfRwTable()};
+                                      GtasamfRwTable(),
+                                      GtasamfGameTable()};
     gtasamf_embed_start(&gtasamfHost);
   }
 
   if (RsEventHandler(rsINITIALIZE, NULL) == rsEVENTERROR) {
-    return FALSE;
+    return EndBeforeLoop(FALSE);
   }
 
   // not PC's: the last start's crash report, said once (#5619), before any
@@ -4504,7 +4447,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine,
   crashReported = CrashReportNotice(InitUserDirectories());
 
   if (!InitApplication(instance)) {
-    return FALSE;
+    return EndBeforeLoop(FALSE);
   }
 
   char *commandLine = GetCommandLineA();
@@ -4518,7 +4461,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine,
   PSGLOBAL(hWnd) = InitInstance(instance);
 
   if (!PSGLOBAL(hWnd)) {
-    return FALSE;
+    return EndBeforeLoop(FALSE);
   }
 
   PSGLOBAL(hInstance) = instance;
@@ -4536,9 +4479,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine,
     diPadInit();
   }
 
+  // both the mouse's and the pad's defaults: the control method is the device
+  // used last (#5954)
   ControlsManager.InitDefaultControlConfigMouse(
-      MousePointerStateHelper.GetMouseSetUp(),
-      FrontEndMenuManager.m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD);
+      MousePointerStateHelper.GetMouseSetUp(), true);
 
   // the saved renderer's driver, before RenderWare starts (#4688)
   SelectSavedRenderer();
@@ -4550,7 +4494,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine,
     // message
     RendererStartFailed();
     RsEventHandler(rsTERMINATE, NULL);
-    return FALSE;
+    return EndBeforeLoop(FALSE);
   }
   RendererStarted();
 
@@ -4742,6 +4686,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine,
           GetWindowPlacement((HWND)PSGLOBAL(hWnd), &placement);
 
           if (placement.showCmd != SW_SHOWMINIMIZED) {
+            WaitForMenuFrameLimit(); // #6000
             RsEventHandler(rsFRONTENDIDLE, NULL);
           }
 
@@ -4775,6 +4720,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine,
           if (bRWInitialised) // the frame limit (#4932)
           {
             WaitForFrameLimit();
+            WaitForMenuFrameLimit(); // the pause menu's (#6000)
             RsEventHandler(rsIDLE, (void *)TRUE);
             // SilentPatch's fix: the cursor held in the window, but free in the
             // menu, which has its own
@@ -4789,7 +4735,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine,
           bWindowActive = TRUE;
         }
       } else {
-        if (bWindowActive == TRUE) {
+        if (bWindowActive) {
           bWindowActive = FALSE;
         }
 

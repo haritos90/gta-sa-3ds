@@ -1,9 +1,5 @@
 #include <rwcore.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/basync.c#1 $";
-
 #ifdef PLATFORM_3DS
 #include "frame_split_3ds.h"
 

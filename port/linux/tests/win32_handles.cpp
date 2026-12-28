@@ -29,22 +29,22 @@ static void CheckBadHandle(HANDLE handle) {
   DWORD done = 1234;
 
   SetLastError(0);
-  CHECK(!ReadFile(handle, buffer, sizeof(buffer), &done, NULL));
+  CHECK(!ReadFile(handle, buffer, sizeof(buffer), &done, nullptr));
   CHECK(done == 0); // Windows zeroes the count before any check
   CHECK(GetLastError() == invalidHandle);
 
   done = 1234;
   SetLastError(0);
-  CHECK(!WriteFile(handle, buffer, sizeof(buffer), &done, NULL));
+  CHECK(!WriteFile(handle, buffer, sizeof(buffer), &done, nullptr));
   CHECK(done == 0);
   CHECK(GetLastError() == invalidHandle);
 
   SetLastError(0);
-  CHECK(SetFilePointer(handle, 0, NULL, FILE_CURRENT) == INVALID_FILE_SIZE);
+  CHECK(SetFilePointer(handle, 0, nullptr, FILE_CURRENT) == INVALID_FILE_SIZE);
   CHECK(GetLastError() == invalidHandle);
 
   SetLastError(0);
-  CHECK(GetFileSize(handle, NULL) == INVALID_FILE_SIZE);
+  CHECK(GetFileSize(handle, nullptr) == INVALID_FILE_SIZE);
   CHECK(GetLastError() == invalidHandle);
 
   SetLastError(0);
@@ -97,8 +97,9 @@ static void CheckThreads() {
   long before = MappedKb();
   for (int i = 0; i < 64; i++) {
     // never waited on or closed, as the scan's
-    HANDLE thread = CreateThread(NULL, 0, ShortThread, (LPVOID)&ran, 0, NULL);
-    CHECK(thread != NULL);
+    HANDLE thread =
+        CreateThread(nullptr, 0, ShortThread, (LPVOID)&ran, 0, nullptr);
+    CHECK(thread != nullptr);
     while (Load(&ran) < i + 1)
       Sleep(1);
   }
@@ -119,12 +120,12 @@ static void CheckThreads() {
 
   // closed while it runs, then it ends; closed once it has ended; a closed
   // handle is no longer one
-  HANDLE early =
-      CreateThread(NULL, 0, ShortThread, (LPVOID)&ran, CREATE_SUSPENDED, NULL);
-  CHECK(early != NULL);
+  HANDLE early = CreateThread(nullptr, 0, ShortThread, (LPVOID)&ran,
+                              CREATE_SUSPENDED, nullptr);
+  CHECK(early != nullptr);
   CHECK(ResumeThread(early) == 1);
   CHECK(CloseHandle(early));
-  HANDLE late = CreateThread(NULL, 0, ShortThread, (LPVOID)&ran, 0, NULL);
+  HANDLE late = CreateThread(nullptr, 0, ShortThread, (LPVOID)&ran, 0, nullptr);
   CHECK(WaitForSingleObject(late, INFINITE) == WAIT_OBJECT_0);
   CHECK(WaitForSingleObject(late, INFINITE) ==
         WAIT_OBJECT_0); // an ended thread stays signalled
@@ -141,7 +142,8 @@ static void CheckThreads() {
   // stopped user track scan) ends after it while the thread runs, and at once
   // when it has ended
   volatile int go = 0;
-  HANDLE waiting = CreateThread(NULL, 0, WaitingThread, (LPVOID)&go, 0, NULL);
+  HANDLE waiting =
+      CreateThread(nullptr, 0, WaitingThread, (LPVOID)&go, 0, nullptr);
   CHECK(WaitForSingleObject(waiting, 50) == WAIT_TIMEOUT);
   __atomic_store_n(&go, 1, __ATOMIC_SEQ_CST);
   CHECK(WaitForSingleObject(waiting, 5000) == WAIT_OBJECT_0);
@@ -157,34 +159,35 @@ int main() {
   }
 
   // a failed open: what CAEDataStream::Initialise leaves in m_File
-  HANDLE missing = CreateFileA("AUDIO\\STREAMS\\NOFILE", GENERIC_READ,
-                               FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+  HANDLE missing =
+      CreateFileA("AUDIO\\STREAMS\\NOFILE", GENERIC_READ, FILE_SHARE_READ,
+                  nullptr, OPEN_EXISTING, 0, nullptr);
   CHECK(missing == INVALID_HANDLE_VALUE);
   CHECK(GetLastError() == 2); // ERROR_FILE_NOT_FOUND
   CheckBadHandle(INVALID_HANDLE_VALUE);
-  CheckBadHandle(NULL);
+  CheckBadHandle(nullptr);
 
   // a real file works, and fails as the others once closed
-  HANDLE file = CreateFileA("Test.DAT", GENERIC_READ | GENERIC_WRITE, 0, NULL,
-                            CREATE_ALWAYS, 0, NULL);
+  HANDLE file = CreateFileA("Test.DAT", GENERIC_READ | GENERIC_WRITE, 0,
+                            nullptr, CREATE_ALWAYS, 0, nullptr);
   CHECK(file != INVALID_HANDLE_VALUE);
   DWORD done = 0;
-  CHECK(WriteFile(file, "abcdef", 6, &done, NULL) && done == 6);
-  CHECK(GetFileSize(file, NULL) == 6);
-  CHECK(SetFilePointer(file, 2, NULL, FILE_BEGIN) == 2);
+  CHECK(WriteFile(file, "abcdef", 6, &done, nullptr) && done == 6);
+  CHECK(GetFileSize(file, nullptr) == 6);
+  CHECK(SetFilePointer(file, 2, nullptr, FILE_BEGIN) == 2);
   char buffer[8] = {0};
-  CHECK(ReadFile(file, buffer, sizeof(buffer), &done, NULL) && done == 4 &&
+  CHECK(ReadFile(file, buffer, sizeof(buffer), &done, nullptr) && done == 4 &&
         buffer[0] == 'c');
   CHECK(CloseHandle(file));
   CheckBadHandle(file);
 
   // another kind of handle isn't a file, and stays open
-  HANDLE semaphore = CreateSemaphoreA(NULL, 0, 1, NULL);
+  HANDLE semaphore = CreateSemaphoreA(nullptr, 0, 1, nullptr);
   DWORD read = 1234;
   SetLastError(0);
-  CHECK(!ReadFile(semaphore, buffer, 1, &read, NULL) && read == 0 &&
+  CHECK(!ReadFile(semaphore, buffer, 1, &read, nullptr) && read == 0 &&
         GetLastError() == invalidHandle);
-  CHECK(GetFileSize(semaphore, NULL) == INVALID_FILE_SIZE);
+  CHECK(GetFileSize(semaphore, nullptr) == INVALID_FILE_SIZE);
   CHECK(CloseHandle(semaphore));
 
   // a search's handle: FindNextFileA and FindClose on a bad one fail too

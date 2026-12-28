@@ -6,10 +6,17 @@ PC's exe, every sa_modern release and every platform.
   codec  (CI, no game files) each save of tests/saves/ through `gta_sa --save-roundtrip`: the blocks that need no
          game files loaded by their Load and written by their Save; each block's sha256 compared with
          tests/saves/roundtrip.txt. --write writes that file instead (from main's build only).
+         And the save's name (#5865): an old save's (its 8-bit text) shows as that text, and a name written now
+         is the GXT key, its terminator and the tag GXTKEY (the list shows the key's text, or the key).
   full   (the game's files and a build with the scene hook, port/linux/tools/scene-hook.patch) each save loaded by the
          game as the load menu does and saved again at once ($GTASA_SAVE_AFTER_LOAD): every block compared with
          tests/saves/full.txt (or --write). The blocks with the save's time or that follow the machine's streaming
-         are left out (MASKED below).
+         are left out (MASKED below). The expectations are written on a folder with the release's data files and
+         scripts: a folder's file that differs from those (tools/data-files.py --stage, build/scm) is warned about
+         first, as blocks that follow it differ for that alone (#5973: ENTRYEXIT with PC 1.0's gen_intb.ipl).
+         --ps2 (#5949): each block read and written as a game with the PS2 asset set does it, PC's form turned into the
+         PS2's (assets/data/pc-map.txt and tests/saves/ps2-map.txt) and back: the same bytes are wanted.
+         full on a game folder with the player's PS2 files copied in (docs/ps2-files.md) runs the PS2 asset set.
   generate (the game's files and a hooked build) the reference saves, tests/saves/*.b, made by the build from a new
          game (never a player's save): REFERENCE_SAVES. The expectations are then written again from main's build.
 
@@ -35,6 +42,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAVES = os.path.join(ROOT, "tests", "saves")
 CODEC_EXPECTED = os.path.join(SAVES, "roundtrip.txt")
 FULL_EXPECTED = os.path.join(SAVES, "full.txt")
+# the PS2 asset set's tables (#5949, tools/ps2-tables.py): PC's map and the disc's, for codec --ps2
+PC_MAP = os.path.join(ROOT, "assets", "data", "pc-map.txt")
+PS2_MAP = os.path.join(SAVES, "ps2-map.txt")
 
 # eBlocks' names (GenericGameStorage.h), for the reports
 BLOCKS = ["SIMPLE_VARIABLES", "SCRIPTS", "POOLS", "GARAGES", "GAMELOGIC", "PATHS", "PICKUPS", "PHONEINFO", "RESTART",
@@ -51,6 +61,10 @@ CODEC_NOT_IDENTICAL = {
     18: "written as with no model loaded (each resource's flags 0xff), so only its size is held",
 }
 
+# the save's name as a GXT key (#5865, GenericGameStorage.h's SAVE_NAME_KEY_TAG): the tag after the key, at this
+# offset of m_MissionName
+SAVE_NAME_KEY_TAG = b"GXTKEY"
+SAVE_NAME_KEY_TAG_OFFSET = 80
 # the full round trip's bytes that aren't the save's own: (block, offset in the block after its tag, length)
 MASKED = [
     (0, 0x11e, 0x10),  # CSimpleVariablesSaveStructure::m_SaveTime: the machine's clock when it's saved
@@ -120,6 +134,42 @@ def compare(results, expected_path, write, header):
     return 1 if bad else 0
 
 
+def expected_old_name(block0):
+    """what the save list shows for a save of PC's (or an earlier build's) name: its 24 characters, PC's 8-bit text with
+    its font codes, as UTF-8 (a code with no character a space)"""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    gxt = __import__("gxt")
+    raw = block0[4:4 + 24].split(b"\0")[0]
+    return "".join(chr(b) if b < 0x80 else gxt.FROM_GXT.get(b, " ") for b in raw)
+
+
+def check_names(save, block0, report):
+    """#5865 (docs/saves.md): an old save's name still shows as its text, and a name written now is the GXT key, its
+    terminator and the tag; with no text table loaded the list shows the key"""
+    lines = dict(l.split(": ", 1) for l in report.splitlines() if l.startswith(("name: ", "new name", "old name shows: ")))
+    bad = 0
+    want = expected_old_name(block0)
+    if lines.get("name") != want:
+        print("::error::%s: the save list shows its name as %r, not %r" % (save, lines.get("name"), want))
+        bad += 1
+    made = bytes.fromhex(lines.get("new name", "").replace(" ", ""))
+    want_made = (b"INTRO1".ljust(SAVE_NAME_KEY_TAG_OFFSET, b"\0") + SAVE_NAME_KEY_TAG + b"\0").ljust(100, b"\0")
+    if made != want_made:
+        print("::error::%s: a name written now isn't the key, its terminator and the tag: %s" % (save, made.hex()))
+        bad += 1
+    if lines.get("new name shows") != "INTRO1":
+        print("::error::%s: a key's name shows as %r with no text loaded, not its key" %
+              (save, lines.get("new name shows")))
+        bad += 1
+    if lines.get("old name shows") != "Peña":
+        print("::error::%s: an older save's name with PC's font codes shows as %r, not 'Peña'" %
+              (save, lines.get("old name shows")))
+        bad += 1
+    if not bad:
+        print("%s: the name shows as %r; a new one is its key" % (save, want))
+    return bad
+
+
 def scratch_env(run):
     """a run's environment: nothing of the user's (CONTRIBUTING, "Test runs never touch a player's own files")"""
     env = {k: os.environ[k] for k in ("PATH", "LANG", "TZ") if k in os.environ}
@@ -143,10 +193,15 @@ def codec(args):
             env = scratch_env(os.path.join(tmp, "run-" + save))
             if sys.platform == "win32":
                 env = dict(os.environ, **env)
+            if args.ps2:
+                # #5949: the blocks as a game with the PS2 asset set reads and writes them: PC's form turned into the
+                # PS2's (tests/saves/ps2-map.txt, the disc's default and generic models and IPL slots) and back, which
+                # must give main's bytes too
+                env["GTASA_SAVE_TRANSLATION_TABLES"] = "%s;%s" % (PC_MAP, PS2_MAP)
             r = subprocess.run([exe, "--save-roundtrip", os.path.join(SAVES, save), out], env=env, cwd=tmp,
                                timeout=120, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             report = os.path.join(out, "report.txt")
-            text = open(report).read() if os.path.exists(report) else ""
+            text = open(report, encoding="utf-8", errors="replace").read() if os.path.exists(report) else ""
             print("--- %s: exit status %d\n%s%s" % (save, r.returncode, r.stdout, text))
             if r.returncode != 0 or not text.rstrip().endswith("done"):
                 print("::error::%s: the round trip failed (exit status %d)" % (save, r.returncode))
@@ -154,6 +209,7 @@ def codec(args):
             # each block written back as the save has it (the blocks a round trip can't hold so excepted), and as main's
             # build wrote it (below)
             own = split_blocks(open(os.path.join(SAVES, save), "rb").read())
+            failed += check_names(save, own[0], text)
             for f in sorted(os.listdir(out)):
                 if f.startswith("block-") and f.endswith(".bin"):
                     block = int(f[6:8])
@@ -201,10 +257,60 @@ def run_game(exe, game, run, env, ready_word, timeout):
     return found, p.returncode
 
 
+def find_in_game(game, rel):
+    """rel in the game's folder, as the game finds it: each name ignoring case where it isn't there as it's spelt"""
+    path = game
+    for part in rel.split(os.sep):
+        there = os.path.join(path, part)
+        if not os.path.exists(there) and os.path.isdir(path):
+            there = next((os.path.join(path, f) for f in sorted(os.listdir(path)) if f.lower() == part.lower()), there)
+        path = there
+    return path
+
+
+def release_files_differing(game):
+    """the game folder's files that full.txt's expectations take from the release, where they differ from it (#5973):
+    the data files with sa_data_files' fixes (tools/data-files.py --stage; the ENTRYEXIT block follows the entry exits'
+    flags in data/maps/interior/gen_intb.ipl) and, when it's been built, build/scm's main.scm and script.img (SCRIPTS).
+    None when the data files' submodule isn't checked out"""
+    if not os.path.isdir(os.path.join(ROOT, "datafiles", "sources", "data")):
+        return None
+    differing = []
+    with tempfile.TemporaryDirectory(prefix="save-full-data-") as staged:
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "data-files.py"), "--stage", staged],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if r.returncode != 0:
+            return None
+        wanted = {}
+        for top, _, files in os.walk(os.path.join(staged, "data")):
+            for f in files:
+                path = os.path.join(top, f)
+                wanted[os.path.relpath(path, staged)] = open(path, "rb").read()
+    wanted.pop(os.path.join("data", "README-data-files.txt"), None)
+    for name in ("main.scm", "script.img"):
+        built = os.path.join(ROOT, "build", "scm", name)
+        if os.path.exists(built):
+            wanted[os.path.join("data", "script", name)] = open(built, "rb").read()
+    for rel, data in sorted(wanted.items()):
+        path = find_in_game(game, rel)
+        if not os.path.exists(path) or open(path, "rb").read() != data:
+            differing.append(rel)
+    return differing
+
+
 def full(args):
     exe, game = os.path.abspath(args.exe), os.path.abspath(args.game)
     results = {}
     failed = 0
+    # the expectations are written on a folder with the release's data files and scripts; with others, some blocks
+    # differ for that alone (ENTRYEXIT with PC 1.0's gen_intb.ipl, #5973)
+    differing = release_files_differing(game)
+    if differing is None:
+        print("::warning::datafiles/sources isn't checked out: the game folder's data files aren't checked against the "
+              "release's")
+    for rel in differing or []:
+        print("::warning::%s isn't the release's (tools/data-files.py --stage, build/scm): blocks that follow it will "
+              "differ from main's" % rel)
     work = tempfile.mkdtemp(prefix="save-full-")
     try:
         for save in reference_saves():
@@ -285,6 +391,8 @@ def main():
     a.add_argument("--write", action="store_true", help="write the expectations instead of comparing (main's build)")
     a.add_argument("--timeout", type=float, default=600, help="seconds a game run may take (full, generate)")
     a.add_argument("--keep", action="store_true", help="keep the runs' folders (full)")
+    a.add_argument("--ps2", action="store_true",
+                   help="codec: as a game with the PS2 asset set (#5949), PC's form turned into the PS2's and back")
     a.add_argument("--out", help="where generate puts the saves (default tests/saves)")
     args = a.parse_args()
     if args.mode in ("full", "generate") and not args.game:

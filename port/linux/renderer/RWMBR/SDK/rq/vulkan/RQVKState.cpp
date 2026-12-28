@@ -339,8 +339,8 @@ VkPipeline MakePipeline(VkShaderModule vertexModule, VkShaderModule pixelModule,
   PipelineParts p;
   FillParts(p, vertexModule, pixelModule, st);
   VkPipeline pipeline = VK_NULL_HANDLE;
-  if (vkCreateGraphicsPipelines(vk::device, vk::pipelineCache, 1, &p.info, NULL,
-                                &pipeline) != VK_SUCCESS) {
+  if (vkCreateGraphicsPipelines(vk::device, vk::pipelineCache, 1, &p.info,
+                                nullptr, &pipeline) != VK_SUCCESS) {
     PortLogWarn("renderer: Vulkan: a pipeline of shader %u doesn't build\n",
                 shaderId);
     pipeline = VK_NULL_HANDLE;
@@ -427,15 +427,15 @@ VkPipeline MakeLibrary(LibraryPart part, VkShaderModule vertexModule,
   p.info.flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
   // each part with its own states only
   p.info.stageCount = 0;
-  p.info.pStages = NULL;
-  p.info.pVertexInputState = NULL;
-  p.info.pInputAssemblyState = NULL;
-  p.info.pViewportState = NULL;
-  p.info.pRasterizationState = NULL;
-  p.info.pMultisampleState = NULL;
-  p.info.pDepthStencilState = NULL;
-  p.info.pColorBlendState = NULL;
-  p.info.pDynamicState = NULL;
+  p.info.pStages = nullptr;
+  p.info.pVertexInputState = nullptr;
+  p.info.pInputAssemblyState = nullptr;
+  p.info.pViewportState = nullptr;
+  p.info.pRasterizationState = nullptr;
+  p.info.pMultisampleState = nullptr;
+  p.info.pDepthStencilState = nullptr;
+  p.info.pColorBlendState = nullptr;
+  p.info.pDynamicState = nullptr;
   p.info.layout = VK_NULL_HANDLE;
   switch (part) {
   case LIBRARY_INPUT:
@@ -476,8 +476,8 @@ VkPipeline MakeLibrary(LibraryPart part, VkShaderModule vertexModule,
     break;
   }
   VkPipeline pipeline = VK_NULL_HANDLE;
-  if (vkCreateGraphicsPipelines(vk::device, vk::pipelineCache, 1, &p.info, NULL,
-                                &pipeline) != VK_SUCCESS)
+  if (vkCreateGraphicsPipelines(vk::device, vk::pipelineCache, 1, &p.info,
+                                nullptr, &pipeline) != VK_SUCCESS)
     pipeline = VK_NULL_HANDLE;
   return pipeline;
 }
@@ -494,8 +494,8 @@ VkPipeline LinkPipeline(const VkPipeline *parts) {
   info.pNext = &libraries;
   info.layout = vk::pipelineLayout;
   VkPipeline pipeline = VK_NULL_HANDLE;
-  if (vkCreateGraphicsPipelines(vk::device, vk::pipelineCache, 1, &info, NULL,
-                                &pipeline) != VK_SUCCESS)
+  if (vkCreateGraphicsPipelines(vk::device, vk::pipelineCache, 1, &info,
+                                nullptr, &pipeline) != VK_SUCCESS)
     pipeline = VK_NULL_HANDLE;
   return pipeline;
 }
@@ -916,9 +916,9 @@ void WarmShaderNow(const WarmShader *shader, bool targetsNow) {
          i != range.second; ++i)
       Warm(shader, i->second, targetsNow, jobs);
   } else {
-    typedef std::multimap<std::pair<unsigned long long, unsigned long long>,
-                          PipelineEntry>
-        ByModules;
+    using ByModules =
+        std::multimap<std::pair<unsigned long long, unsigned long long>,
+                      PipelineEntry>;
     std::pair<ByModules::iterator, ByModules::iterator> range =
         entriesByModules.equal_range(
             std::make_pair(shader->vertexKey, shader->pixelKey));
@@ -1049,10 +1049,11 @@ void WarmDrain() {
       VkPipeline linked = in.first->second;
       in.first->second = made[i].second;
       ClearDrawPipelines(); // #5827: no draw keeps the linked one
-      Defer([linked]() { vkDestroyPipeline(device, linked, NULL); });
+      Defer([linked]() { vkDestroyPipeline(device, linked, nullptr); });
     } else
-      vkDestroyPipeline(device, made[i].second,
-                        NULL); // a draw made it first; this one was never bound
+      vkDestroyPipeline(
+          device, made[i].second,
+          nullptr); // a draw made it first; this one was never bound
   }
   CachePipelineMade();
 }
@@ -1070,7 +1071,7 @@ void WarmStop() {
   }
   warmThread->join();
   delete warmThread;
-  warmThread = NULL;
+  warmThread = nullptr;
   WarmDrain();
   if (statsEnabled)
     PortLogInfo("vkstats: %u pipelines made before their draws (%u queued), "
@@ -1096,7 +1097,7 @@ bool PrepareDraw(VKShader *shader, VkPrimitiveTopology topology,
       state.viewport[2] <= 0 || state.viewport[3] <= 0)
     return false;
   VkCommandBuffer cmd = Cmd();
-  bool hasDepth = TargetDepth(currentTarget) != NULL;
+  bool hasDepth = TargetDepth(currentTarget) != nullptr;
   // the back buffer's samples (PC's Antialiasing), a render target's one
   VkSampleCountFlagBits samples =
       currentTarget ? VK_SAMPLE_COUNT_1_BIT : BackSamples();
@@ -1123,6 +1124,8 @@ bool PrepareDraw(VKShader *shader, VkPrimitiveTopology topology,
   DrawPipelineEntry &cached = DrawPipelineSlot(shader->id, st);
   VkPipeline pipeline;
   if (cached.pipeline && cached.shaderId == shader->id &&
+      // a state cache: the bytes compared on purpose
+      // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
       memcmp(&cached.st, &st, sizeof(st)) == 0)
     pipeline = cached.pipeline;
   else {

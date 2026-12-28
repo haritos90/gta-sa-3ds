@@ -102,13 +102,13 @@ UnpackSaveTime(SYSTEMTIME *pOut,
                const unsigned short In[PORT_SAVE_SLOT_SAVE_TIME_WORDS]) {
   memcpy(pOut, In, sizeof(*pOut));
 }
+#endif
 
 static void FormatCorruptedName(int32 Slot, char *pOutName) {
   char *TempCorruptedMessage = TheText.Get("FEC_SLC");
   CMessages::InsertNumberInString(TempCorruptedMessage, Slot + 1, -1, -1, -1,
                                   -1, -1, pOutName);
 }
-#endif
 
 // The numbers left bare in this file (#4452) are Android's literals too:
 // TopLineEmptyFile's size (its text and NUL), DeleteSlot's unused 300000 (the
@@ -166,9 +166,6 @@ bool C_PcSave::DeleteSlot(int32 SlotNumber) {
 
   char FileToUse[MAX_PATH];
   s_native FileHandle = 0;
-  int AmountWritten = 0; // AmountWritten, AmountToGo unused: libGTASA's DWARF
-                         // (452 const 0, 453 const 300000)
-  int AmountToGo = 300000;
 
   snprintf(FileToUse, sizeof(FileToUse), "%s%i.b", DefaultPCSaveFileName,
            SlotNumber + 1);
@@ -429,7 +426,9 @@ void C_PcSave::PopulateSlotInfo() {
       if (strncmp((char *)slotData.m_MissionName, TopLineEmptyFile,
                   sizeof(TopLineEmptyFile) - 1) != 0) {
         CSaveSlotInfo *pSave = CGenericGameStorage::AddSaveToList(SlotIndex);
-        CopyMissionName(pSave->Name, (char *)slotData.m_MissionName);
+        // its GXT key's text, or an older save's own text (#5865)
+        CGenericGameStorage::SaveMissionNameText(
+            (char *)slotData.m_MissionName, pSave->Name, sizeof(pSave->Name));
         pSave->SaveTime = slotData.m_SaveTime;
       }
       CFileMgr::CloseFile(FileHandle);
@@ -679,9 +678,11 @@ void C_PcSave::CheckSlot(CSaveSlotInfo *pSave) {
     }
     // (fix) a month outside 1-12 (a save whose header is damaged but whose
     // checksum holds) left MonthName NULL for sprintf's %s
-    if (MonthName == NULL)
+    if (MonthName == nullptr)
       MonthName = "???";
-    snprintf(SaveDateTime, SAVE_SLOT_DATE_LENGTH, "%02d %s %04d %02d:%02d:%02d",
+    // (fix) bounded: a month's text, a translation's, may be up to
+    // GxtCharToAsciiForSaveLoad's 255 bytes, more than the row's 70
+    snprintf(SaveDateTime, sizeof(SaveDateTime), "%02d %s %04d %02d:%02d:%02d",
              SaveTime.wDay, MonthName, SaveTime.wYear, SaveTime.wHour,
              SaveTime.wMinute, SaveTime.wSecond);
     AsciiToGxtChar(SaveDateTime, pSave->Date);

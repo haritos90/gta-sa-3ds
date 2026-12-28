@@ -103,8 +103,8 @@ RenderQueue::RenderQueue() : multiThread(true) {
   mainPointer = queueStart;
   mainWorkPointer = queueStart;
   releasePointer = queueStart;
-  pinnedVertex = NULL;
-  pinnedIndex = NULL;
+  pinnedVertex = nullptr;
+  pinnedIndex = nullptr;
   spaceWanted = false;
   spaceAt = queueStart;
   spaceSize = 0;
@@ -121,13 +121,13 @@ RenderQueue::RenderQueue() : multiThread(true) {
 
 RenderQueue::~RenderQueue() {
   free(queueStart);
-  queueStart = queueEnd = NULL;
+  queueStart = queueEnd = nullptr;
 }
 
 char *RenderQueue::ProcessCommand(char *curPointer) {
   unsigned int command = *(unsigned int *)curPointer;
   curPointer += sizeof(unsigned int);
-  unsigned short flags = command >> 16;
+
   RQCommand cmd = (RQCommand)(command & 0xffff);
   commands[cmd](curPointer);
   return curPointer;
@@ -137,8 +137,8 @@ char *RenderQueue::ProcessCommand(char *curPointer) {
 // everything queued has run; the queue starts over
 void RenderQueue::Reset() {
   renderPointer = queueStart;
-  pinnedVertex = NULL;
-  pinnedIndex = NULL;
+  pinnedVertex = nullptr;
+  pinnedIndex = nullptr;
   __atomic_store_n(&releasePointer, queueStart, __ATOMIC_RELEASE);
   mainWorkPointer = queueStart;
   __atomic_store_n(&mainPointer, queueStart, __ATOMIC_RELEASE);
@@ -214,8 +214,8 @@ void RenderQueue::AnswerSpace() {
        RoomAt(at, size, renderPointer, true))) {
     RQIndexBuffer::SetSafe();
     RQVertexBuffer::SetSafe();
-    pinnedVertex = NULL;
-    pinnedIndex = NULL;
+    pinnedVertex = nullptr;
+    pinnedIndex = nullptr;
     ReleaseTo(renderPointer);
     release = renderPointer;
   }
@@ -393,14 +393,14 @@ unsigned int GraphicsThread(void *data) {
 
 void RenderQueue::Initialize() {
   renderQueue = new RenderQueue();
-  rateTrace = getenv("GTASA_PORT_RATE") != NULL;
+  rateTrace = getenv("GTASA_PORT_RATE") != nullptr;
   if (renderQueue->multiThread) {
     OS_ThreadUnmakeCurrent();
     GraphicsFlushSemaphore = OS_SemaphoreCreate();
     GraphicsFinishSemaphore = OS_SemaphoreCreate();
     GraphicsSpaceSemaphore = OS_SemaphoreCreate();
     GraphicsThreadHandle =
-        OS_ThreadLaunch(GraphicsThread, NULL, 2, "RenderQueue", 0, OSTP_MAX);
+        OS_ThreadLaunch(GraphicsThread, nullptr, 2, "RenderQueue", 0, OSTP_MAX);
   }
 }
 
@@ -410,7 +410,7 @@ void RenderQueue::Kill() {
     PortRenderQueueWake(); // PC: #4654
     OS_ThreadWait(GraphicsThreadHandle);
     OS_ThreadClose(GraphicsThreadHandle);
-    GraphicsThreadHandle = NULL;
+    GraphicsThreadHandle = nullptr;
   }
   delete renderQueue;
 }

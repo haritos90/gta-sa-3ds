@@ -2,10 +2,6 @@
 #include <rpcriter.h>
 #include <rwcore.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/plugin/anisot/rpanisot.c#1 $";
-
 /* The SDK's plugin/anisot/rpanisot.c (rpanisot.lib's rpanisot.obj has the
    game's bytes for all of it). Android has no anisotropy plugin, so the bodies
    come from the asm and the static names from the SDK object's symbols. */

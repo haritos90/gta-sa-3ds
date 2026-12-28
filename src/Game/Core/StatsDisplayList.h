@@ -6,7 +6,7 @@
 
 #include "Stats.h"
 
-sStatStruct StatsPlayerList[25] = {
+inline sStatStruct StatsPlayerList[25] = {
     {FAT, NUMBER_IS_CHART, 1, 0},
     {STAMINA, NUMBER_IS_CHART, 1, 0},
     {RESPECT_TOTAL, NUMBER_IS_CHART, 1, 0},
@@ -33,7 +33,7 @@ sStatStruct StatsPlayerList[25] = {
     {LUCK, NUMBER_IS_INT, 1, 0},
     {-99, 0, 0, 0},
 };
-sStatStruct StatsMoneyList[20] = {
+inline sStatStruct StatsMoneyList[20] = {
     {WAGE_BILL, NUMBER_IS_CASH, 0, 0},
     {WEAPON_BUDGET, NUMBER_IS_CASH, 1, 0},
     {FASHION_BUDGET, NUMBER_IS_CASH, 1, 0},
@@ -55,7 +55,7 @@ sStatStruct StatsMoneyList[20] = {
     {LARGEST_BURGLARY_SWAG, NUMBER_IS_CASH, 0, 0},
     {-99, 0, 0, 0},
 };
-sStatStruct StatsWeaponList[6] = {
+inline sStatStruct StatsWeaponList[6] = {
     {CURRENT_WEAPON_SKILL, NUMBER_IS_INT, 1, 1},
     {WEAPON_SKILLS, NUMBER_IS_INT, 1, 1},
     {ROUNDS_FIRED, NUMBER_IS_INT, 1, 0},
@@ -63,7 +63,7 @@ sStatStruct StatsWeaponList[6] = {
     {BULLETS_HIT, NUMBER_IS_INT, 1, 0},
     {-99, 0, 0, 0},
 };
-sStatStruct StatsCriminalList[25] = {
+inline sStatStruct StatsCriminalList[25] = {
     {HOUSES_BURGLED, NUMBER_IS_INT, 0, 0},
     {SAFES_CRACKED, NUMBER_IS_INT, 0, 0},
     {POLICE_BRIBES, NUMBER_IS_INT, 0, 0},
@@ -90,7 +90,7 @@ sStatStruct StatsCriminalList[25] = {
     {TOTAL_LEGITIMATE_KILLS, NUMBER_IS_INT, 1, 0},
     {-99, 0, 0, 0},
 };
-sStatStruct StatsGangList[14] = {
+inline sStatStruct StatsGangList[14] = {
     {LEAST_FAVORITE_GANG, NUMBER_IS_INT, 1, 1},
     {TERRITORIES_TAKEN_OVER, NUMBER_IS_INT, 0, 0},
     {TERRITORIES_LOST, NUMBER_IS_INT, 0, 0},
@@ -106,7 +106,7 @@ sStatStruct StatsGangList[14] = {
     {STRONGEST_GANG_3, NUMBER_IS_INT, 1, 1},
     {-99, 0, 0, 0},
 };
-sStatStruct StatsAchievementList[50] = {
+inline sStatStruct StatsAchievementList[50] = {
     {GIRLFRIEND_DENISE, NUMBER_IS_INT, 0, 1},
     {GIRLFRIEND_MICHELLE, NUMBER_IS_INT, 0, 1},
     {GIRLFRIEND_HELENA, NUMBER_IS_INT, 0, 1},
@@ -158,7 +158,7 @@ sStatStruct StatsAchievementList[50] = {
     {HORSESHOES_COLLECTED, NUMBER_IS_INT, 1, 1},
     {-99, 0, 0, 0},
 };
-sStatStruct StatsMissionList[87] = {
+inline sStatStruct StatsMissionList[87] = {
     {MISSIONS_ATTEMPTED, NUMBER_IS_INT, 1, 0},
     {MISSIONS_PASSED, NUMBER_IS_INT, 1, 0},
     {VIGILANTE_LEVEL, NUMBER_IS_INT, 0, 0},
@@ -247,7 +247,7 @@ sStatStruct StatsMissionList[87] = {
     {RACETOUR_24_BEST_TIME, NUMBER_IS_SECONDS, 0, 0},
     {-99, 0, 0, 0},
 };
-sStatStruct StatsMiscList[13] = {
+inline sStatStruct StatsMiscList[13] = {
     {PROGRESS_MADE, NUMBER_IS_INT, 1, 1},
     {PLAYING_TIME, NUMBER_IS_INT, 1, 1},
     {DAYS_PASSED, NUMBER_IS_INT, 1, 0},

@@ -27,7 +27,7 @@
 // a vector's elements (its data(), which VC7's C++ library, the Windows exe's,
 // #4724, doesn't have), NULL if it's empty
 template <typename T> inline T *Data(std::vector<T> &v) {
-  return v.empty() ? NULL : &v[0];
+  return v.empty() ? nullptr : &v[0];
 }
 template <typename T> inline const T *Data(const std::vector<T> &v) {
   return v.empty() ? NULL : &v[0];
@@ -40,8 +40,8 @@ extern int RQMaxBones;
 struct VKAllocation {
   VkDeviceMemory memory = VK_NULL_HANDLE;
   VkDeviceSize offset = 0, size = 0;
-  void *mapped = NULL; // where it's host-visible
-  void *block = NULL;
+  void *mapped = nullptr; // where it's host-visible
+  void *block = nullptr;
   uint32_t type = 0;
   bool linear = false;
 };
@@ -72,7 +72,7 @@ struct VKImage {
 struct VKBuffer {
   VkBuffer buffer = VK_NULL_HANDLE;
   VKAllocation memory;
-  void *mapped = NULL;
+  void *mapped = nullptr;
   VkDeviceSize size = 0;
 };
 
@@ -142,7 +142,7 @@ struct DeferredBase {
 template <typename Function> struct Deferred : DeferredBase {
   Function function;
   explicit Deferred(const Function &f) : function(f) {}
-  void Run() { function(); }
+  void Run() override { function(); }
 };
 void DeferRun(DeferredBase *deferred);
 template <typename Function> void Defer(const Function &destroy) {
@@ -182,7 +182,7 @@ void FreeBufferNow(VKBuffer &buffer); // once nothing uses it
 bool CreateImage(VKImage &image, unsigned width, unsigned height, unsigned mips,
                  VkFormat format, VkImageUsageFlags usage,
                  VkImageAspectFlags aspect,
-                 const VkComponentMapping *swizzle = NULL,
+                 const VkComponentMapping *swizzle = nullptr,
                  VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT);
 void DestroyImage(VKImage &image); // deferred
 // a module of a source's SPIR-V: from the precompiled table, else (Linux) the
@@ -358,14 +358,15 @@ public:
   unsigned flags = 0;
 
   VKShader();
-  virtual ~VKShader();
+  ~VKShader() override;
   bool Build(const char *pCode, const char *vCode);
-  virtual void SetVectorConstant(RQShaderVectorConstantID id, const float *val,
-                                 int numVals);
-  virtual void SetMatrixConstant(RQShaderMatrixConstantID id, const float *val);
-  virtual void SetBonesConstant(int boneCount, const float *val);
-  virtual void SetColorAttribute(const float *val);
-  virtual void Select();
+  void SetVectorConstant(RQShaderVectorConstantID id, const float *val,
+                         int numVals) override;
+  void SetMatrixConstant(RQShaderMatrixConstantID id,
+                         const float *val) override;
+  void SetBonesConstant(int boneCount, const float *val) override;
+  void SetColorAttribute(const float *val) override;
+  void Select() override;
   static VKShader *activeShader;
 };
 

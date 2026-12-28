@@ -52,7 +52,7 @@ enum EmgSpeechVoices {
   VOICE_EMG_END,
 };
 
-char gEmgSpeechVoiceLookup[46][20] = {
+inline char gEmgSpeechVoiceLookup[46][20] = {
     // clang-format off
     "VOICE_EMG_ARMY1",
     "VOICE_EMG_ARMY2",
@@ -103,7 +103,7 @@ char gEmgSpeechVoiceLookup[46][20] = {
     // clang-format on
 };
 
-short gEmgSpeechVoiceToBankLookup[46] = {
+inline short gEmgSpeechVoiceToBankLookup[46] = {
     // clang-format off
     365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380,
     381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395, 396,
@@ -111,7 +111,7 @@ short gEmgSpeechVoiceToBankLookup[46] = {
     // clang-format on
 };
 
-short gEmgSpeechLookup[34][46][2] = {
+inline short gEmgSpeechLookup[34][46][2] = {
     // clang-format off
     0, 2, 0, 2, 0, 4, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
     -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,

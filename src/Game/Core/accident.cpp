@@ -14,7 +14,7 @@ bool CAccident::IsFree() const {
 
 CAccidentManager::CAccidentManager() {
   for (int i = 0; i < MAX_NUM_ACCIDENTS; i++) {
-    m_accidents[i].m_pInjuredPed = NULL;
+    m_accidents[i].m_pInjuredPed = nullptr;
     m_accidents[i].m_bBeingDealtWith = false;
     m_accidents[i].m_bHealed = false;
   }
@@ -57,7 +57,7 @@ int CAccidentManager::ComputeNoOfFreeAccidents() const {
 }
 
 CAccidentManager *GetAccidentManager() {
-  static CAccidentManager *spAccidentManager = NULL;
+  static CAccidentManager *spAccidentManager = nullptr;
   if (!spAccidentManager)
     spAccidentManager = new CAccidentManager;
   return spAccidentManager;
@@ -65,12 +65,13 @@ CAccidentManager *GetAccidentManager() {
 
 CAccident *CAccidentManager::GetNearestFreeAccident(const CVector &vPos,
                                                     bool bCorpseMustHaveHead) {
-  return GetNearestFreeAccidentExceptThisOne(vPos, NULL, bCorpseMustHaveHead);
+  return GetNearestFreeAccidentExceptThisOne(vPos, nullptr,
+                                             bCorpseMustHaveHead);
 }
 
 CAccident *CAccidentManager::GetNearestFreeAccidentExceptThisOne(
     const CVector &vPos, CAccident *exclude, bool bCorpseMustHaveHead) {
-  CAccident *pNearestAccident = NULL;
+  CAccident *pNearestAccident = nullptr;
   float fMinDistSquared = FLT_MAX;
   int i = 0;
   while (i < MAX_NUM_ACCIDENTS) {

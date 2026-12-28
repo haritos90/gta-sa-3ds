@@ -23,7 +23,7 @@ enum ePedModelInfoFlags {
   PED_MINFO_FLAG_BUYSDRUGS,
 };
 
-typedef struct {
+struct colModelNodeInfo {
   char *pName;
   uint32 boneId;
   int32 nPieceType;
@@ -31,7 +31,7 @@ typedef struct {
   float yOffset;
   float zOffset;
   float fRadius;
-} colModelNodeInfo;
+};
 
 #define NUM_PED_COL_SPHERES 12
 // the hit col model's bounds: CreateHitColModelSkinned's box at the ped's
@@ -64,14 +64,14 @@ protected:
   Int16 m_NextVoice;
 
 public:
-  CPedModelInfo() { m_pHitColModel = NULL; }
-  virtual ~CPedModelInfo() { delete m_pHitColModel; }  // vtable 0
-  virtual uint8 GetModelType() { return MI_TYPE_PED; } // vtable 4
-  virtual void SetClump(RpClump *pClump);              // vtable 16
+  CPedModelInfo() { m_pHitColModel = nullptr; }
+  ~CPedModelInfo() override { delete m_pHitColModel; }  // vtable 0
+  uint8 GetModelType() override { return MI_TYPE_PED; } // vtable 4
+  void SetClump(RpClump *pClump) override;              // vtable 16
   // libGTASA's DWARF declares this (PedModelInfo.h:75); no libGTASA unit
   // defines it: a payment (#3499)
   void SetLowDetailClump(RpClump *);
-  virtual void DeleteRwObject(); // vtable 8
+  void DeleteRwObject() override; // vtable 8
   void SetMotionAnimGroup(AssocGroupId grp) { m_motionAnimGroup = grp; }
   AssocGroupId GetMotionAnimGroup() { return m_motionAnimGroup; }
   void SetDefaultPedType(ePedType type) { m_defaultPedType = type; }

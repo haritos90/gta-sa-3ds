@@ -289,6 +289,7 @@ bool CDamageManager::ApplyDamage(CAutomobile *pAutomobile, tComponent Component,
       break;
     case CG_PANEL:
       SetLightStatus((eLights)ComponentNumber, DT_LIGHT_SMASHED);
+      [[fallthrough]];
     case CG_BUMPER:
       if (ProgressPanelDamage(ComponentNumber)) {
         if (ComponentGroup == CG_BUMPER)
@@ -347,6 +348,8 @@ int32 CDamageManager::GetCarNodeIndexFromPanel(ePanels PanelIndex) {
   case REAR_BUMPER:
     CarNodeIndex = CAR_BUMPREAR;
     break;
+  default:
+    break;
   }
 
   return CarNodeIndex;
@@ -373,6 +376,8 @@ int32 CDamageManager::GetCarNodeIndexFromDoor(eDoors DoorIndex) {
     break;
   case REAR_RIGHT_DOOR:
     CarNodeIndex = CAR_DOOR_RR;
+    break;
+  default:
     break;
   }
 

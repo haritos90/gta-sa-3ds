@@ -61,35 +61,37 @@ void Interior_c::FurnishLounge() {
       g_furnitureMan.GetRandomId(IT_LOUNGE, LOUNGE_SOFAS, m_box->m_status);
 
   int32 startPos;
-  CEntity *pSofaEntity =
-      PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_SOFAS, m_style, 0.0f, 1, -1, -1, 0,
-                           &wallId, &startPos, NULL, NULL, NULL, NULL);
+  CEntity *pSofaEntity = PlaceFurnitureOnWall(
+      IT_LOUNGE, LOUNGE_SOFAS, m_style, 0.0f, 1, -1, -1, 0, &wallId, &startPos,
+      nullptr, nullptr, nullptr, nullptr);
   if (pSofaEntity) {
     Lounge_AddSofaInfo(wallId, startPos, pSofaEntity);
 
     if (!PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_TABLES, -1, 0.0f, 1, wallId,
-                              startPos, 2, NULL, NULL, NULL, NULL, NULL, NULL))
+                              startPos, 2, nullptr, nullptr, nullptr, nullptr,
+                              nullptr, nullptr))
       PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_TABLES, -1, 0.0f, 1, wallId,
-                           startPos, 3, NULL, NULL, NULL, NULL, NULL, NULL);
+                           startPos, 3, nullptr, nullptr, nullptr, nullptr,
+                           nullptr, nullptr);
   }
 
   CEntity *pChairEntity;
-  pChairEntity =
-      PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_CHAIRS, m_style, 0.0f, 1, -1, -1,
-                           0, &wallId, &startPos, NULL, NULL, NULL, NULL);
+  pChairEntity = PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_CHAIRS, m_style, 0.0f,
+                                      1, -1, -1, 0, &wallId, &startPos, nullptr,
+                                      nullptr, nullptr, nullptr);
   if (pChairEntity)
     Lounge_AddChairInfo(wallId, startPos, pChairEntity);
 
-  pChairEntity =
-      PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_CHAIRS, m_style, 0.0f, 1, -1, -1,
-                           0, &wallId, &startPos, NULL, NULL, NULL, NULL);
+  pChairEntity = PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_CHAIRS, m_style, 0.0f,
+                                      1, -1, -1, 0, &wallId, &startPos, nullptr,
+                                      nullptr, nullptr, nullptr);
   if (pChairEntity)
     Lounge_AddChairInfo(wallId, startPos, pChairEntity);
 
   if (space > 28) {
-    pChairEntity =
-        PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_CHAIRS, m_style, 0.0f, 1, -1, -1,
-                             0, &wallId, &startPos, NULL, NULL, NULL, NULL);
+    pChairEntity = PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_CHAIRS, m_style, 0.0f,
+                                        1, -1, -1, 0, &wallId, &startPos,
+                                        nullptr, nullptr, nullptr, nullptr);
     if (pChairEntity)
       Lounge_AddChairInfo(wallId, startPos, pChairEntity);
   }
@@ -105,16 +107,16 @@ void Interior_c::FurnishLounge() {
 
   int32 xPos, yPos;
   if (PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_HIFI_TABLES, -1, 0.0f, 1, -1, -1,
-                           0, &wallId, NULL, &xPos, &yPos, NULL, NULL))
+                           0, &wallId, nullptr, &xPos, &yPos, nullptr, nullptr))
     Lounge_AddHifi(wallId, xPos, yPos, 0);
 
-  PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_LAMPS, -1, 0.0f, 1, -1, -1, 0, NULL,
-                       NULL, NULL, NULL, NULL, NULL);
+  PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_LAMPS, -1, 0.0f, 1, -1, -1, 0, nullptr,
+                       nullptr, nullptr, nullptr, nullptr, nullptr);
 
-  PlaceFurnitureOnWall(IT_MISC, MISC_PLANTS, -1, 0.0f, 1, -1, -1, 0, NULL, NULL,
-                       NULL, NULL, NULL, NULL);
-  PlaceFurnitureOnWall(IT_MISC, MISC_PLANTS, -1, 0.0f, 1, -1, -1, 0, NULL, NULL,
-                       NULL, NULL, NULL, NULL);
+  PlaceFurnitureOnWall(IT_MISC, MISC_PLANTS, -1, 0.0f, 1, -1, -1, 0, nullptr,
+                       nullptr, nullptr, nullptr, nullptr, nullptr);
+  PlaceFurnitureOnWall(IT_MISC, MISC_PLANTS, -1, 0.0f, 1, -1, -1, 0, nullptr,
+                       nullptr, nullptr, nullptr, nullptr, nullptr);
 
   int32 randChance;
   if (m_box->m_status >= 75)
@@ -162,17 +164,16 @@ void Interior_c::FurnishLounge() {
 
   PlaceFurniture(pFurn, lightX, lightY, 0.0f, 0, 0, &w, &d, false);
 
-  int32 numFloorInfos = 0; // unused
   for (int32 i = 0; i < m_box->m_width - 1; i++) {
     int32 timeStatusBottom = GetTileStatus(i, 0);
     int32 timeStatusTop = GetTileStatus(i, m_box->m_depth - 1);
 
     if (timeStatusBottom == TILE_EMPTY || timeStatusBottom == TILE_RESERVED) {
-      AddInteriorInfo(INTINFO_WALL, i, 0.0f, 2, NULL);
+      AddInteriorInfo(INTINFO_WALL, i, 0.0f, 2, nullptr);
     }
 
     if (timeStatusTop == TILE_EMPTY || timeStatusTop == TILE_RESERVED) {
-      AddInteriorInfo(INTINFO_WALL, i, m_box->m_depth - 1, 0, NULL);
+      AddInteriorInfo(INTINFO_WALL, i, m_box->m_depth - 1, 0, nullptr);
     }
   }
 
@@ -181,11 +182,11 @@ void Interior_c::FurnishLounge() {
     int32 timeStatusRight = GetTileStatus(m_box->m_width - 1, i);
 
     if (timeStatusLeft == TILE_EMPTY || timeStatusLeft == TILE_RESERVED) {
-      AddInteriorInfo(INTINFO_WALL, 0.0f, i, 1, NULL);
+      AddInteriorInfo(INTINFO_WALL, 0.0f, i, 1, nullptr);
     }
 
     if (timeStatusRight == TILE_EMPTY || timeStatusRight == TILE_RESERVED) {
-      AddInteriorInfo(INTINFO_WALL, m_box->m_width - 1, i, 3, NULL);
+      AddInteriorInfo(INTINFO_WALL, m_box->m_width - 1, i, 3, nullptr);
     }
   }
 }
@@ -204,7 +205,7 @@ void Interior_c::Lounge_AddTV(int32 wallId, int32 x, int32 y, int32 d) {
     posY = m_box->m_depth - 0.5f;
     posXVid = 1.5f;
     posYVid = posY;
-    AddInteriorInfo(INTINFO_TV, tileX, tileY, -1, NULL);
+    AddInteriorInfo(INTINFO_TV, tileX, tileY, -1, nullptr);
   } else if (wallId == 2) {
     tileX = m_box->m_width - 2.0f;
     tileY = 1.0f;
@@ -212,7 +213,7 @@ void Interior_c::Lounge_AddTV(int32 wallId, int32 x, int32 y, int32 d) {
     posY = 0.5f;
     posXVid = posX - 1.0f;
     posYVid = 0.5f;
-    AddInteriorInfo(INTINFO_TV, tileX, tileY, -1, NULL);
+    AddInteriorInfo(INTINFO_TV, tileX, tileY, -1, nullptr);
   } else if (wallId == 1) {
     posX = 0.5f;
     posXVid = 0.5f;
@@ -220,15 +221,15 @@ void Interior_c::Lounge_AddTV(int32 wallId, int32 x, int32 y, int32 d) {
     posYVid = 1.5f;
     tileX = 1.0f;
     tileY = 1.0f;
-    AddInteriorInfo(INTINFO_TV, tileX, tileY, -1, NULL);
-  } else if (wallId == 3) {
+    AddInteriorInfo(INTINFO_TV, tileX, tileY, -1, nullptr);
+  } else { // wall 3
     tileX = m_box->m_width - 2.0f;
     tileY = m_box->m_depth - 2.0f;
     posX = m_box->m_width - 0.5f;
     posXVid = posX;
     posY = m_box->m_depth - 0.5f;
     posYVid = posY - 1.0f;
-    AddInteriorInfo(INTINFO_TV, tileX, tileY, -1, NULL);
+    AddInteriorInfo(INTINFO_TV, tileX, tileY, -1, nullptr);
   }
 
   Furniture_c *pFurnTV =
@@ -268,9 +269,6 @@ void Interior_c::Lounge_AddChairInfo(int32 wallId, int32 pos,
   // No bracket round the sum: libGTASA's row 430 puts the `+` at 21 and the `&`
   // at 25, as `wallId + 2 & 3` does
   int32 dir = wallId + 2 & 3;
-  int32 tileX = -1; // the DWARF's const -1; unused (each case declares its own)
-  int32 tileY = -1;
-  float offset = 1.0f; // the DWARF's const 1.0f; unused
 
   if (wallId == 0) {
     float tileX = pos + 0.5f;
@@ -296,8 +294,6 @@ void Interior_c::Lounge_AddSofaInfo(int32 wallId, int32 pos,
   // No bracket round the sum: libGTASA's row 468 puts the `+` at 21 and the `&`
   // at 25, as `wallId + 2 & 3` does
   int32 dir = wallId + 2 & 3;
-  int32 tileX = -1; // the DWARF's const -1; unused (each case declares its own)
-  int32 tileY = -1;
   float offset = 1.0f; // the DWARF's 1.0f; the second tile's step (a guess)
 
   if (wallId == 0) {

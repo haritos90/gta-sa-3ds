@@ -1,8 +1,8 @@
 #include <stdlib.h>
 
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned int u32;
+using u8 = unsigned char;
+using u16 = unsigned short;
+using u32 = unsigned int;
 
 struct alphablock {
   u8 alpha0;

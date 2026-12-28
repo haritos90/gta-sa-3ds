@@ -136,8 +136,8 @@ RpAtomic *MissingAssetsCreateAtomic(int32 index) {
   float half[3] = {MISSING_BOX_DEFAULT_HALF, MISSING_BOX_DEFAULT_HALF,
                    MISSING_BOX_DEFAULT_HALF};
 
-  if (gMissingTexture == NULL)
-    return NULL;
+  if (gMissingTexture == nullptr)
+    return nullptr;
   if (pModelInfo && pModelInfo->HasColModel()) {
     const CVector &min = pModelInfo->GetBoundingBox().GetBoundBoxMin();
     const CVector &max = pModelInfo->GetBoundingBox().GetBoundBoxMax();
@@ -156,8 +156,8 @@ RpAtomic *MissingAssetsCreateAtomic(int32 index) {
       RpGeometryCreate(24, 12,
                        rpGEOMETRYPOSITIONS | rpGEOMETRYTEXTURED |
                            rpGEOMETRYPRELIT | rpGEOMETRYMODULATEMATERIALCOLOR);
-  if (pGeometry == NULL)
-    return NULL;
+  if (pGeometry == nullptr)
+    return nullptr;
   RpMaterial *pMaterial = RpMaterialCreate();
   RpMaterialSetTexture(pMaterial, gMissingTexture);
 

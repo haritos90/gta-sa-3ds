@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_MADDOG: letter traced from the Android texture (64x64) at 8x, with an outline that follows it: the same path stroked black 11 wide behind the letter; the letter's openings filled black. PC shows only the D: Android's D, centred.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_MADDOG">
+  <defs>
+    <g id="glyphs">
+      <path id="letter-shape" d="M20.04,12.26 C19.83,12.32 19.51,12.56 19.35,12.79 L19.06,13.19 L18.98,17 C18.89,21.16 18.74,23.19 18.45,24.25 C18.16,25.26 18.16,39.59 18.44,40.62 C18.85,42.14 19,43.72 19,46.62 C19,51.24 17.94,50.75 28.03,50.75 L36.12,50.75 L36.85,50.49 C37.24,50.35 37.91,50.12 38.35,50.01 C41.4,49.14 44.73,45.45 45.12,42.5 C45.2,41.99 45.36,41.21 45.5,40.77 L45.75,39.97 L45.75,32.45 L45.75,24.94 L45.5,23.94 C45.36,23.39 45.25,22.6 45.25,22.2 C45.25,18.42 42.11,14 38.81,13.11 C38.54,13.04 37.81,12.8 37.19,12.57 L36.06,12.19 L28.25,12.16 C23.54,12.15 20.28,12.19 20.04,12.26 Z M34.81,20.01 C37.1,20.59 37.27,21.46 37.23,32 L37.19,40.06 L36.96,40.72 C36.7,41.51 35.96,42.36 35.14,42.85 L34.56,43.19 L31.19,43.15 C29.3,43.12 27.71,43.05 27.59,42.97 C27,42.66 27,42.67 27,31.49 C27,20.1 26.99,20.35 27.66,20.02 C28.05,19.84 34.09,19.84 34.81,20.01 Z"/>
+    </g>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the letters stroked 11, round joins)" style="fill:#000000;stroke:#000000;stroke-width:11;stroke-linejoin:round">
+    <path id="openings" d="M20.04,12.26 C19.12,12.54 19.07,12.74 18.98,16.94 C18.9,20.54 18.66,23.57 18.39,24.5 C18.11,25.39 18.21,39.74 18.49,40.85 C18.86,42.31 19,43.97 19,46.88 C19,49.7 19.07,50.15 19.64,50.55 C20.15,50.9 35.85,50.85 36.85,50.49 C37.24,50.35 37.91,50.12 38.35,50.01 C41.36,49.14 44.73,45.46 45.12,42.56 C45.19,42.08 45.36,41.3 45.5,40.81 C45.83,39.69 45.89,25.56 45.58,24.19 C45.48,23.77 45.36,22.99 45.31,22.44 C44.94,17.86 42.23,14.06 38.62,13.05 C38.25,12.94 37.51,12.7 37,12.52 L36.06,12.19 L28.25,12.16 C23.54,12.15 20.28,12.19 20.04,12.26 Z" style="stroke:none"/>
+    <use xlink:href="#glyphs"/>
+  </g>
+  <g id="letter" inkscape:groupmode="layer" inkscape:label="letter #e6e7e9" style="fill:#e6e7e9">
+    <use xlink:href="#glyphs"/>
+  </g>
+</svg>

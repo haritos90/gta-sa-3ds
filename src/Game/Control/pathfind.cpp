@@ -85,9 +85,9 @@ CPathFind ThePaths;
 
 bool bDontBuildPaths = false;
 
-CPathInfoForObject *DetachedInfoForTileCars = NULL;
-CPathInfoForObject *DetachedInfoForTilePeds = NULL;
-CTempExternalNode *TempExternalNodes = NULL;
+CPathInfoForObject *DetachedInfoForTileCars = nullptr;
+CPathInfoForObject *DetachedInfoForTilePeds = nullptr;
+CTempExternalNode *TempExternalNodes = nullptr;
 
 // Android's. cl folds CNodeAddress's inline constructor into the file's .data
 // (8a5f44), as the original has it
@@ -139,19 +139,19 @@ void CPathFind::Init() {
   bActiveRequestForRegions = false;
 
   for (C = 0; C < NUM_PATH_MAP_AREAS + NUM_PATH_INTERIOR_AREAS; C++) {
-    pNodes[C] = NULL;
-    pLinks[C] = NULL;
-    pAdjacentNodes[C] = NULL;
-    pAdjacentNodesDist[C] = NULL;
-    pAdjacentNodesFlags[C] = NULL;
+    pNodes[C] = nullptr;
+    pLinks[C] = nullptr;
+    pAdjacentNodes[C] = nullptr;
+    pAdjacentNodesDist[C] = nullptr;
+    pAdjacentNodesFlags[C] = nullptr;
     // A fix of PC's own writes (#4427, ubF; GTA_FIXES: the wiki's Fixes page):
     // PC's pAdjacentLinks and pTNodes have 64 entries (Android's 72), so its
     // last 8 rounds write past them, which is undefined and lets an optimiser
     // end the loop at 64. On PC those writes clear pTNodes[0-7] (cleared
     // already) and NumNodes[0-7], so they're cleared by name below
     if (C < NUM_PATH_MAP_AREAS) {
-      pAdjacentLinks[C] = NULL;
-      pTNodes[C] = NULL;
+      pAdjacentLinks[C] = nullptr;
+      pTNodes[C] = nullptr;
     } else
       NumNodes[C - NUM_PATH_MAP_AREAS] = 0;
 #ifdef PLATFORM_3DS
@@ -178,7 +178,7 @@ void CPathFind::LoadPathFindData(Int32 Region) {
 
   LoadPathFindData(pStream, Region);
 
-  RwStreamClose(pStream, NULL);
+  RwStreamClose(pStream, nullptr);
 
   CTimer::Resume();
 }
@@ -230,7 +230,7 @@ void CPathFind::LoadPathFindData(RwStream *pStream, Int32 Region) {
     RwStreamRead(pStream, pLinks[Region],
                  NumCarPathLinks[Region] * sizeof(CCarPathLink));
   } else {
-    pLinks[Region] = NULL;
+    pLinks[Region] = nullptr;
   }
 
   if (NumAdjNodesOnList[Region]) {
@@ -255,10 +255,10 @@ void CPathFind::LoadPathFindData(RwStream *pStream, Int32 Region) {
     RwStreamRead(pStream, pAdjacentNodesFlags[Region],
                  NumAdjNodesOnList[Region] + PF_NUM_SPARE_ADJ_NODES);
   } else {
-    pAdjacentNodes[Region] = NULL;
-    pAdjacentLinks[Region] = NULL;
-    pAdjacentNodesDist[Region] = NULL;
-    pAdjacentNodesFlags[Region] = NULL;
+    pAdjacentNodes[Region] = nullptr;
+    pAdjacentLinks[Region] = nullptr;
+    pAdjacentNodesDist[Region] = nullptr;
+    pAdjacentNodesFlags[Region] = nullptr;
   }
 
 #ifdef PLATFORM_3DS
@@ -302,12 +302,12 @@ void CPathFind::UnLoadPathFindData(Int32 Region) {
   if (pAdjacentNodesFlags[Region])
     CMemoryMgr::Free(pAdjacentNodesFlags[Region]);
 
-  pNodes[Region] = NULL;
-  pLinks[Region] = NULL;
-  pAdjacentNodes[Region] = NULL;
-  pAdjacentLinks[Region] = NULL;
-  pAdjacentNodesDist[Region] = NULL;
-  pAdjacentNodesFlags[Region] = NULL;
+  pNodes[Region] = nullptr;
+  pLinks[Region] = nullptr;
+  pAdjacentNodes[Region] = nullptr;
+  pAdjacentLinks[Region] = nullptr;
+  pAdjacentNodesDist[Region] = nullptr;
+  pAdjacentNodesFlags[Region] = nullptr;
 #ifdef PLATFORM_3DS
   m_bRegionHasWaterNodes[Region] = false;
 #endif
@@ -321,7 +321,7 @@ void CPathFind::ComputeRoute(const UInt8 GraphType, const CVector &StartCoors,
   CNodeAddress pathNodes[PF_ROUTE_MAX_NODES];
 
   DoPathSearch(GraphType, StartCoors, StartNode, TargetCoors, pathNodes,
-               &iPathSize, PF_ROUTE_MAX_NODES, NULL, PF_HUGE_DIST, NULL,
+               &iPathSize, PF_ROUTE_MAX_NODES, nullptr, PF_HUGE_DIST, nullptr,
                PF_HUGE_DIST, false, EmptyNodeAddress, false, false);
 
   int i;
@@ -349,7 +349,6 @@ void CPathFind::DoPathSearch(
   // arm64's zeroing order, follow
   Int32 CurrentRoughDist, CurrentHashValue, C;
   Int32 Neighbours, LanesGoingOurWay;
-  Int32 dbgNodesProcessed;
   bool bStartNodeFound, bDontConsiderThisNeighbour;
   CPathNode *pCurrNode, *pCandidateNode, *pNeighbourNode, *pBacktrackNode;
   CNodeAddress TargetNode, CandidateNode, NeighbourNode;
@@ -357,7 +356,6 @@ void CPathFind::DoPathSearch(
   CCarPathLink *pCandidateLink;
 
   NodesOnListDuringPathfinding = 0;
-  dbgNodesProcessed = 0;
   NumNodesToBeCleared = 0;
 
   if (!pGivenTargetNode || pGivenTargetNode->IsEmpty() ||
@@ -410,7 +408,7 @@ void CPathFind::DoPathSearch(
   // to the same `rep stosd`, and only with it is the AddNodeToList below
   // inlined, as the original has it
   for (C = 0; C < PF_HASH_TABLE_SIZE; C++)
-    apHashTable[C] = NULL;
+    apHashTable[C] = nullptr;
 
   AddNodeToList(pTargetNode, 0);
   aNodesToBeCleared[0] = pTargetNode->Address;
@@ -418,8 +416,6 @@ void CPathFind::DoPathSearch(
 
   CurrentHashValue = 0;
   CurrentRoughDist = 0;
-
-  UInt16 dbgNumberOfLoops = 0;
 
   bStartNodeFound = false;
 
@@ -448,15 +444,6 @@ void CPathFind::DoPathSearch(
 
           if (bDontGoAgainstTraffic) {
             CLinkAddress *pLinkAddress = pAdjacentLinks[iRegionIndex];
-            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH
-            // #3818). libGTASA's rows back Android's form,
-            // pLinkAddress[iNeighbourIndex] passed to IsRegionLoaded and
-            // FindLinkPointer without CandidateLink: the index's load sits on
-            // the if's row 1863:11 (IsRegionLoaded inlined at 1863,
-            // FindLinkPointer at 1865), with no row for an assignment where
-            // CandidateNode's has one (1850:19). The DWARF's CandidateLink
-            // (1714) has no location, but neither has CandidateNode, which is
-            // set. Android's form is 522 bytes off at +1d8
             CandidateLink = pLinkAddress[iNeighbourIndex];
 
             if (IsRegionLoaded(CandidateLink)) {
@@ -611,7 +598,7 @@ void CPathFind::CountFloodFillGroups(UInt8 GraphType) {
       StartNode = 0;
       EndNode = NumNodesCarNodes[Region];
       break;
-    case PFGRAPH_PEDS:
+    default: // PFGRAPH_PEDS, the only other graph
       StartNode = NumNodesCarNodes[Region];
       EndNode = NumNodes[Region];
       break;
@@ -636,7 +623,7 @@ void CPathFind::CountFloodFillGroups(UInt8 GraphType) {
         StartNode = 0;
         EndNode = NumNodesCarNodes[SearchRegion];
         break;
-      case PFGRAPH_PEDS:
+      default: // PFGRAPH_PEDS, the only other graph
         StartNode = NumNodesCarNodes[SearchRegion];
         EndNode = NumNodes[SearchRegion];
         break;
@@ -655,7 +642,7 @@ void CPathFind::CountFloodFillGroups(UInt8 GraphType) {
     }
   FoundNode:
     pToDoList = pSearchNode;
-    pToDoList->SetNext(NULL);
+    pToDoList->SetNext(nullptr);
     pSearchNode->Group = CurrentColour;
 
     while (pToDoList) {
@@ -681,52 +668,8 @@ void CPathFind::CountFloodFillGroups(UInt8 GraphType) {
   }
 }
 
-// libGTASA's DWARF keeps this function's locals at function scope: Region,
-// IsolatedNodes, Node, Neighbours, Node1 and Node2 (Int32, one declaration at
-// line 2210) and bAssertAtEnd (bool, 2211). Region and Node are the loops'
-// counters; IsolatedNodes and bAssertAtEnd are the constant 0 (never changed by
-// code clang kept), and Neighbours, Node1 and Node2 have no value at all.
-// libGTASA keeps only the loops (rows at 2209, 2217, 2219 and the closing brace
-// at 2364; 2220-2363 have none), so the checks in them compiled to nothing, but
-// not as a dead block: r15c compiles an `if (0)` body there to a bare `bx lr`,
-// loops and all. The count below gives libGTASA's two loops and all three of
-// its DWARF facts under r15c, with or without the dead drawing in it. A walk of
-// each node's links with Neighbours as its counter gives the loops too, but
-// leaves Neighbours a constant 0, which libGTASA's lacks, so Neighbours, Node1
-// and Node2 were used, if at all, only in code clang removed whole. Here it all
-// compiles to a bare `ret`
-void CPathFind::CheckGrid() {
-  Int32 Region, IsolatedNodes, Node, Neighbours, Node1, Node2;
-  bool bAssertAtEnd = false;
-
-  IsolatedNodes = 0;
-
-  for (Region = 0; Region < NUM_PATH_MAP_AREAS; Region++) {
-    for (Node = 0; Node < NumNodesCarNodes[Region] + NumNodesPedNodes[Region];
-         Node++) {
-      // FAKEMATCH (#4216): a count that compiles to nothing, with a dead
-      // drawing in it that holds the function in cl's emission order (the bytes
-      // are the same without them), whose text is partly inferred. The
-      // original's copy (44e780) comes out in cl's second pass, between
-      // CountFloodFillGroups and GeneratePedCreationCoors, so the checks used a
-      // header inline the unit's late batch holds: CPathNode::GetCoors does (an
-      // empty body, the loops alone or the counter alone put it in the first
-      // pass, ahead of UnLoadPathFindData). Backed: the locals' names and
-      // types, and the r15c fit above. Inferred: the test for a node with no
-      // links (from IsolatedNodes' name), the drawing and its `if (0)`
-      // (DebugLine3D can't be an empty inline: Debug.h), and whatever used
-      // Neighbours, Node1, Node2 and bAssertAtEnd. Android's #697 stand-in is
-      // this count and drawing behind `if (Node < 0)`, which cl doesn't fold
-      // (its naming pass put the drawing in place of a printf)
-      if (pNodes[Region][Node].NumberAdjNodes == 0) {
-        IsolatedNodes++;
-        if (0)
-          CDebug::DebugLine3D(pNodes[Region][Node].GetCoors(),
-                              pNodes[Region][Node].GetCoors(), 0, 0);
-      }
-    }
-  }
-}
+// A debug check of the path grid, compiled out: nothing is left of it
+void CPathFind::CheckGrid() {}
 
 // Equivalent: differs only in one instruction rewritten after compiling: `cmp
 // word ptr [esi], -1` is `66 83 3E FF` and a `nop` where cl has the 5-byte `66
@@ -748,11 +691,11 @@ void CPathFind::FindNextNodeWandering(UInt8 GraphType, CVector CurrentCoors,
   CPathNode *pStartNode, *pAdjNode;
   CVector vecStart, vecEnd;
 
-  if (pCurrentNode) {
-    OriginalNode = *pCurrentNode;
-  }
+  // pCurrentNode is never NULL (its one caller, CTaskSimpleWander, passes its
+  // last node), and is written below: PC's tests for NULL here are gone
+  OriginalNode = *pCurrentNode;
 
-  if (pCurrentNode && !pCurrentNode->IsEmpty()) {
+  if (!pCurrentNode->IsEmpty()) {
     if (!IsRegionLoaded(*pCurrentNode)) {
       pResultNode->SetEmpty();
       *pDirectionFound = 0;
@@ -765,7 +708,7 @@ void CPathFind::FindNextNodeWandering(UInt8 GraphType, CVector CurrentCoors,
   // at depth 1 (2405) whose ->Width operand starts 32 columns before Width
   // (#1075). The re-tests of pCurrentNode are threaded away, so the near path
   // reaches the IsEmpty test below directly
-  if (!pCurrentNode || pCurrentNode->IsEmpty() ||
+  if (pCurrentNode->IsEmpty() ||
       (CurrentCoors - FindNodePointer(*pCurrentNode)->GetCoors()).Magnitude() >
           CMaths::Max(PF_WANDER_MAX_NODE_DIST,
                       FindNodePointer(*pCurrentNode)->Width / PF_COORS_SCALE))
@@ -887,7 +830,7 @@ UInt8 CPathFind::GeneratePedCreationCoors(
     CMatrix *pInvCam) {
   CNodeAddress TargetNode;
   Int32 Tries, Region, RandomLink, Tries2;
-  float TestDist, TestDistSqr, GroundZ, OuterRingDistSqr;
+  float TestDist, TestDistSqr, GroundZ;
   CVector Coors;
   float DiffX, DiffY;
   float DistNode1, DistNode2, Dist;
@@ -898,29 +841,11 @@ UInt8 CPathFind::GeneratePedCreationCoors(
       CGeneral::GetRandomNumberInRange(0, PF_MAX_DENSITY);
 
   TestDist = MaxRad + PF_PED_CREATION_RANGE_MARGIN;
-  // Accepted as the original's: UB, a bracket libGTASA's columns can't see
-  // (maintainer, 2026-11-20, #3296; was FAKEMATCH #1766).
-  // The brackets give C2 one more temporary ahead of DistNode2's (tv219 and
-  // tv256 for tv223 and tv218), which is what orders its x term's two GetCoors
-  // pointers as the original has them (2 bytes at +211 without them).
-  // libGTASA's row 2665 has its one column, the multiply, at 24. Row 2664 (`+`
-  // at 20) pins the depth at one tab, where Android's spaced `TestDist *
-  // TestDist` puts it at 25: the row's text is one character tighter, and a
-  // tight `TestDist*TestDist` and a tight `=(TestDist*TestDist)` both put it
-  // at 24. (tvapply, 2026-11-15) Those are early temporaries (c0), not late
-  // ones: #2579's log starts the late ones at tv608. Android's operand order
-  // for the two Density tests, its `for (Tries = 0; ...)` and #3818's `while`
-  // don't move them
-  TestDistSqr = (TestDist * TestDist);
+  TestDistSqr = TestDist * TestDist;
 
   Tries = 0;
   Region = FindRegionForCoors(CentreX, CentreY);
 
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-  // libGTASA steps Tries as a statement at the body's end (2777:8), with only
-  // the compare on the header's row (2671:2): `while (Tries < 300) { ...
-  // Tries++; }`. That and a step-less `for` are 2 bytes off at +214 (the
-  // DistNode2 term's temporaries, which the TestDistSqr brackets above order)
   for (; Tries < PF_PED_CREATION_TRIES; Tries++) {
     if (pNodes[Region] && NumNodesPedNodes[Region]) {
       // Fix from SilentPatch (MIT, by Silent): PC's rand() >> 6 is 0 to 511, so
@@ -991,7 +916,7 @@ UInt8 CPathFind::GeneratePedCreationCoors(
                       GroundZ = CWorld::FindGroundZFor3DCoord(
                           Coors.x, Coors.y,
                           Coors.z + PF_PED_CREATION_GROUND_PROBE, &FoundGround,
-                          NULL);
+                          nullptr);
                       if (FoundGround) {
                         if (CMaths::Abs(GroundZ - Coors.z) >
                             PF_PED_CREATION_MAX_GROUND_DIFF) {
@@ -1069,7 +994,7 @@ bool CPathFind::GeneratePedCreationCoors_Interior(float CentreX, float CentreY,
                 GroundZ = CWorld::FindGroundZFor3DCoord(
                     pResult->x, pResult->y,
                     pResult->z + PF_PED_CREATION_GROUND_PROBE, &FoundGround,
-                    NULL);
+                    nullptr);
                 if (FoundGround) {
                   if (CMaths::Abs(GroundZ - pResult->z) <
                       PF_PED_CREATION_MAX_GROUND_DIFF) {
@@ -1093,8 +1018,8 @@ bool CPathFind::TestCoorsCloseness(CVector Coors, UInt8 GraphType,
   float Distance;
   CNodeAddress Empty;
 
-  DoPathSearch(GraphType, PlayerCoors, Empty, Coors, NULL, &DummyResult2, 0,
-               &Distance, PF_CLOSENESS_NODE_CUTOFF, NULL, PF_CLOSENESS_DIST,
+  DoPathSearch(GraphType, PlayerCoors, Empty, Coors, nullptr, &DummyResult2, 0,
+               &Distance, PF_CLOSENESS_NODE_CUTOFF, nullptr, PF_CLOSENESS_DIST,
                false, EmptyNodeAddress, false, false);
 
   if (Distance < PF_CLOSENESS_DIST)
@@ -1106,7 +1031,6 @@ bool CPathFind::TestCoorsCloseness(CVector Coors, UInt8 GraphType,
 float CPathFind::CalcRoadDensity(float TestX, float TestY) {
   float DensityCount = 0.0f;
   Int32 Region, Node, Link;
-  Int32 DbgNodesInArea = 0; // unused: libGTASA's DWARF (2950, const 0)
   float DeltaX, DeltaY, Length;
   CPathNode *pNode, *pOtherNode;
   CNodeAddress OtherNode;
@@ -1231,7 +1155,7 @@ void CPathFind::FindNodeClosestInRegion(
       StartNode = 0;
       EndNode = NumNodesCarNodes[Region];
       break;
-    case PFGRAPH_PEDS:
+    default: // PFGRAPH_PEDS, the only other graph
       StartNode = NumNodesCarNodes[Region];
       EndNode = NumNodes[Region];
       break;
@@ -1348,7 +1272,7 @@ CNodeAddress CPathFind::FindNodeClosestToCoors(
   Int32 Area;
   CNodeAddress ClosestNode;
   float ClosestDist = CutoffDist, DistToBorderOfRegion;
-  UInt16 Region;
+  Int32 Region;
 
   ClosestNode.SetEmpty();
 
@@ -1479,7 +1403,7 @@ CNodeAddress CPathFind::FindNthNodeClosestToCoors(
         StartNode = 0;
         EndNode = NumNodesCarNodes[Region];
         break;
-      case PFGRAPH_PEDS:
+      default: // PFGRAPH_PEDS, the only other graph
         StartNode = NumNodesCarNodes[Region];
         EndNode = NumNodes[Region];
         break;
@@ -1771,7 +1695,7 @@ void CPathFind::RecordNodesClosestToCoors(
         StartNode = 0;
         EndNode = NumNodesCarNodes[Region];
         break;
-      case PFGRAPH_PEDS:
+      default: // PFGRAPH_PEDS, the only other graph
         StartNode = NumNodesCarNodes[Region];
         EndNode = NumNodes[Region];
         break;
@@ -1802,10 +1726,7 @@ Int32 CPathFind::RecordNodesInCircle(
     const CVector &Centre, const float Radius, UInt8 GraphType, Int32 NoOfNodes,
     CNodeAddress *Nodes, bool bIgnoreSwitchedOff, bool bIgnoreBetweenLevels,
     bool bIgnoreAlreadyFound, bool bBoatNodes, bool bIgnoreInteriors) {
-  // ClosestNode and ClosestDist are unused: libGTASA's DWARF (4040 const 0,
-  // 4041 10000.0f)
-  Int32 Region, ClosestNode = 0, Node;
-  float ClosestDist = PF_NODE_SEARCH_START_DIST;
+  Int32 Region, Node;
   Int32 StartNode, EndNode;
   Int32 iNoOfNodes = 0;
 
@@ -1817,7 +1738,7 @@ Int32 CPathFind::RecordNodesInCircle(
         StartNode = 0;
         EndNode = NumNodesCarNodes[Region];
         break;
-      case PFGRAPH_PEDS:
+      default: // PFGRAPH_PEDS, the only other graph
         StartNode = NumNodesCarNodes[Region];
         EndNode = NumNodes[Region];
         break;
@@ -1876,7 +1797,7 @@ CNodeAddress CPathFind::FindNodeClosestToCoorsFavourDirection(
         StartNode = 0;
         EndNode = NumNodesCarNodes[Region];
         break;
-      case PFGRAPH_PEDS:
+      default: // PFGRAPH_PEDS, the only other graph
         StartNode = NumNodesCarNodes[Region];
         EndNode = NumNodes[Region];
         break;
@@ -1937,7 +1858,7 @@ void CPathFind::FindNodePairClosestToCoors(
         StartNode = 0;
         EndNode = NumNodesCarNodes[Region];
         break;
-      case PFGRAPH_PEDS:
+      default: // PFGRAPH_PEDS, the only other graph
         StartNode = NumNodesCarNodes[Region];
         EndNode = NumNodes[Region];
         break;
@@ -2010,9 +1931,6 @@ float CPathFind::FindNodeOrientationForCarPlacement(CNodeAddress CarNode) {
     return 0.0f;
 
   for (NodeToUse = 0; NodeToUse < pNode->NumberAdjNodes - 1; NodeToUse++) {
-    CNodeAddress AdjNode =
-        pAdjacentNodes[CarNode.GetRegion()]
-                      [pNode->IndexAdjacentNodes + NodeToUse];
     CLinkAddress AdjLink =
         pAdjacentLinks[CarNode.GetRegion()]
                       [pNode->IndexAdjacentNodes + NodeToUse];
@@ -2088,11 +2006,11 @@ bool CPathFind::ThisNodeWillLeadIntoADeadEnd(CPathNode *pToNode,
   CPathNode *pSuccessFullCandidate;
 
   while (1) {
-    pSuccessFullCandidate = NULL;
+    pSuccessFullCandidate = nullptr;
 
     for (Int32 Neighbour = 0; Neighbour < pToNode->NumberAdjNodes;
          Neighbour++) {
-      CPathNode *pCandidate = NULL;
+      CPathNode *pCandidate = nullptr;
       CNodeAddress Candidate =
           ThePaths.pAdjacentNodes[pToNode->Address.GetRegion()]
                                  [pToNode->IndexAdjacentNodes + Neighbour];
@@ -2233,7 +2151,7 @@ void CPathFind::SwitchRoadsOffInAreaForOneRegion(
             CPathNode *pNodeToBeSwitchedOff = pNextNodeToBeSwitchedOff1;
             while (pNodeToBeSwitchedOff) {
               SwitchOffNodeAndNeighbours(pNodeToBeSwitchedOff,
-                                         &pNextNodeToBeSwitchedOff1, NULL,
+                                         &pNextNodeToBeSwitchedOff1, nullptr,
                                          SwitchRoadsOff, bBackToOriginal);
               pNodeToBeSwitchedOff = pNextNodeToBeSwitchedOff1;
             }
@@ -2241,7 +2159,7 @@ void CPathFind::SwitchRoadsOffInAreaForOneRegion(
             pNodeToBeSwitchedOff = pNextNodeToBeSwitchedOff2;
             while (pNodeToBeSwitchedOff) {
               SwitchOffNodeAndNeighbours(pNodeToBeSwitchedOff,
-                                         &pNextNodeToBeSwitchedOff2, NULL,
+                                         &pNextNodeToBeSwitchedOff2, nullptr,
                                          SwitchRoadsOff, bBackToOriginal);
               pNodeToBeSwitchedOff = pNextNodeToBeSwitchedOff2;
             }
@@ -2270,9 +2188,9 @@ void CPathFind::SwitchOffNodeAndNeighbours(CPathNode *pNode,
     pNode->SwitchedOff = bWhatToSwitchTo;
   }
 
-  *ppNextNode1 = NULL;
+  *ppNextNode1 = nullptr;
   if (ppNextNode2)
-    *ppNextNode2 = NULL;
+    *ppNextNode2 = nullptr;
 
   if (CountNeighboursToBeSwitchedOff(pNode) < PF_JUNCTION_NUM_NEIGHBOURS) {
     for (Neighbour = 0; Neighbour < pNode->NumberAdjNodes; Neighbour++) {
@@ -2294,9 +2212,10 @@ void CPathFind::SwitchOffNodeAndNeighbours(CPathNode *pNode,
 
           if (bNeedsChanged && CountNeighboursToBeSwitchedOff(pNeighbourNode) <
                                    PF_JUNCTION_NUM_NEIGHBOURS) {
-            if (*ppNextNode1 == NULL)
+            if (*ppNextNode1 == nullptr)
               *ppNextNode1 = pNeighbourNode;
-            else
+            else if (ppNextNode2) // NULL along a road's chain, where a node
+                                  // has one neighbour still to change
               *ppNextNode2 = pNeighbourNode;
           }
         }
@@ -2748,8 +2667,6 @@ void CPathFind::UpdateStreaming(bool bForceLoad) {
         }
       }
     }
-
-    Int32 NumRegionsToBeLoaded = 0; // unused: libGTASA's DWARF (6142, const 0)
 
     if (bActiveRequestForRegions) {
       Int32 MinRegionX = FindXRegionForCoors(RequestMinX);
@@ -3218,7 +3135,8 @@ void CPathFind::RemoveInterior(UInt32 ID) {
                 CNodeAddress TestNode =
                     pAdjacentNodes[Region][pNode->IndexAdjacentNodes + C];
 
-                if (TestNode.GetRegion() == Slot + NUM_PATH_MAP_AREAS) {
+                if (TestNode.GetRegion() ==
+                    (UInt32)(Slot + NUM_PATH_MAP_AREAS)) {
                   // the original shifts the region pointers, not the region's
                   // adjacent nodes
                   for (Int32 Clear = C; Clear < pNode->NumberAdjNodes - 1;
@@ -3256,16 +3174,16 @@ void CPathFind::RemoveInterior(UInt32 ID) {
       }
 
       CMemoryMgr::Free(pNodes[Slot + NUM_PATH_MAP_AREAS]);
-      pNodes[Slot + NUM_PATH_MAP_AREAS] = NULL;
+      pNodes[Slot + NUM_PATH_MAP_AREAS] = nullptr;
 
       CMemoryMgr::Free(pAdjacentNodes[Slot + NUM_PATH_MAP_AREAS]);
-      pAdjacentNodes[Slot + NUM_PATH_MAP_AREAS] = NULL;
+      pAdjacentNodes[Slot + NUM_PATH_MAP_AREAS] = nullptr;
 
       CMemoryMgr::Free(pAdjacentNodesDist[Slot + NUM_PATH_MAP_AREAS]);
-      pAdjacentNodesDist[Slot + NUM_PATH_MAP_AREAS] = NULL;
+      pAdjacentNodesDist[Slot + NUM_PATH_MAP_AREAS] = nullptr;
 
       CMemoryMgr::Free(pAdjacentNodesFlags[Slot + NUM_PATH_MAP_AREAS]);
-      pAdjacentNodesFlags[Slot + NUM_PATH_MAP_AREAS] = NULL;
+      pAdjacentNodesFlags[Slot + NUM_PATH_MAP_AREAS] = nullptr;
 
       NumNodes[Slot + NUM_PATH_MAP_AREAS] = 0;
       NumNodesCarNodes[Slot + NUM_PATH_MAP_AREAS] = 0;
@@ -3281,9 +3199,6 @@ CNodeAddress CPathFind::ReturnInteriorNodeIndex(UInt32 ID, Int32 Index) {
 
   for (Slot = 0; Slot < NUM_PATH_INTERIOR_AREAS; Slot++) {
     if (InteriorID[Slot] == ID) {
-      // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
-      // libGTASA's DWARF has one Node, at function scope (Android's), not one
-      // here and one after the loop; Android's single Node is 77 bytes off
       CNodeAddress Node;
       Node.Set(NUM_PATH_MAP_AREAS + Slot, Index);
       return Node;

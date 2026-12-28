@@ -53,10 +53,16 @@
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Normal|Win32'">
     <ClCompile>
-      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory)\..\..\src;$(MSBuildProjectDirectory)\..\..\src\RenderWare\include;$(MSBuildProjectDirectory)\..\..\thirdparty\libogg-1.3.6\include;$(MSBuildProjectDirectory)\..\..\thirdparty\libvorbis-1.3.7\include;$(MSBuildProjectDirectory)\..\..\thirdparty\prepared\jpeg-6b;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>WIN32;_WINDOWS;GTASA_PORT_AUDIO_OPENAL;GTASA_PORT_USERTRACKS_FFMPEG;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;GTASA_PORT_IJG_JPEGLIB;XMD_H;GTASA_RENDER_SETS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory)\..\..\src;$(MSBuildProjectDirectory)\..\..\src\RenderWare\include;$(MSBuildProjectDirectory)\..\..\thirdparty\libogg-1.3.6\include;$(MSBuildProjectDirectory)\..\..\thirdparty\libvorbis-1.3.7\include;$(MSBuildProjectDirectory)\..\..\thirdparty\prepared\jpeg-6b;$(MSBuildProjectDirectory)\..\..\thirdparty\freetype-config;$(MSBuildProjectDirectory)\..\..\thirdparty\freetype-2.14.3\include;$(MSBuildProjectDirectory)\..\..\thirdparty\lunasvg-3.5.0\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32;_WINDOWS;GTASA_PORT_AUDIO_OPENAL;GTASA_PORT_USERTRACKS_FFMPEG;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;GTASA_PORT_IJG_JPEGLIB;XMD_H;GTASA_RENDER_SETS;FT_CONFIG_OPTIONS_H=&lt;ftoption-sa.h&gt;;FT_CONFIG_MODULES_H=&lt;ftmodule-sa.h&gt;;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <Optimization>MaxSpeed</Optimization>
-      <WarningLevel>Level1</WarningLevel>
+      <!-- the code's warnings (#5854, CONTRIBUTING.md's "Code style"): /W4, but for those that are this code's style
+           (unused parameters, float and int conversions, shadowing, unnamed members, RenderWare's enum mixing) and
+           C4701/C4703 (maybe uninitialised: clang's -Wsometimes-uninitialized and the analyzer check that);
+           the rest of the list are errors -->
+      <WarningLevel>Level4</WarningLevel>
+      <DisableSpecificWarnings>4100;4201;4244;4245;4456;4457;4458;4459;4701;4703;5287;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <TreatSpecificWarningsAsErrors>4005;4018;4057;4101;4146;4189;4267;4291;4302;4305;4306;4309;4312;4334;4389;4463;4554;4702;4805;4838;4996;%(TreatSpecificWarningsAsErrors)</TreatSpecificWarningsAsErrors>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
@@ -84,10 +90,16 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Normal|x64'">
     <ClCompile>
-      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory)\..\..\src;$(MSBuildProjectDirectory)\..\..\src\RenderWare\include;$(MSBuildProjectDirectory)\..\..\thirdparty\libogg-1.3.6\include;$(MSBuildProjectDirectory)\..\..\thirdparty\libvorbis-1.3.7\include;$(MSBuildProjectDirectory)\..\..\thirdparty\prepared\jpeg-6b;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>_WINDOWS;GTASA_PORT_AUDIO_OPENAL;GTASA_PORT_USERTRACKS_FFMPEG;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;GTASA_PORT_IJG_JPEGLIB;XMD_H;GTASA_RENDER_SETS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory)\..\..\src;$(MSBuildProjectDirectory)\..\..\src\RenderWare\include;$(MSBuildProjectDirectory)\..\..\thirdparty\libogg-1.3.6\include;$(MSBuildProjectDirectory)\..\..\thirdparty\libvorbis-1.3.7\include;$(MSBuildProjectDirectory)\..\..\thirdparty\prepared\jpeg-6b;$(MSBuildProjectDirectory)\..\..\thirdparty\freetype-config;$(MSBuildProjectDirectory)\..\..\thirdparty\freetype-2.14.3\include;$(MSBuildProjectDirectory)\..\..\thirdparty\lunasvg-3.5.0\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_WINDOWS;GTASA_PORT_AUDIO_OPENAL;GTASA_PORT_USERTRACKS_FFMPEG;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;GTASA_PORT_IJG_JPEGLIB;XMD_H;GTASA_RENDER_SETS;FT_CONFIG_OPTIONS_H=&lt;ftoption-sa.h&gt;;FT_CONFIG_MODULES_H=&lt;ftmodule-sa.h&gt;;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <Optimization>MaxSpeed</Optimization>
-      <WarningLevel>Level1</WarningLevel>
+      <!-- the code's warnings (#5854, CONTRIBUTING.md's "Code style"): /W4, but for those that are this code's style
+           (unused parameters, float and int conversions, shadowing, unnamed members, RenderWare's enum mixing) and
+           C4701/C4703 (maybe uninitialised: clang's -Wsometimes-uninitialized and the analyzer check that);
+           the rest of the list are errors -->
+      <WarningLevel>Level4</WarningLevel>
+      <DisableSpecificWarnings>4100;4201;4244;4245;4456;4457;4458;4459;4701;4703;5287;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+      <TreatSpecificWarningsAsErrors>4005;4018;4057;4101;4146;4189;4267;4291;4302;4305;4306;4309;4312;4334;4389;4463;4554;4702;4805;4838;4996;%(TreatSpecificWarningsAsErrors)</TreatSpecificWarningsAsErrors>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
@@ -304,11 +316,13 @@
     <ClCompile Include="..\..\src\Game\Core\LoadMonitor.cpp" />
     <ClCompile Include="..\..\src\Game\Core\localisation.cpp" />
     <ClCompile Include="..\..\src\Game\Core\Main.cpp" />
+    <ClCompile Include="..\..\src\Game\Core\GtasamfGame.cpp" />
     <ClCompile Include="..\..\src\Game\Core\GtasamfUi.cpp" />
     <ClCompile Include="..\..\src\Game\Core\MapStats.cpp" />
     <ClCompile Include="..\..\src\Game\Core\ModelIndices.cpp" />
     <ClCompile Include="..\..\src\Game\Core\obrstr.cpp" />
     <ClCompile Include="..\..\src\Game\Core\Pad.cpp" />
+    <ClCompile Include="..\..\src\Game\Core\PlayerPads.cpp" />
     <ClCompile Include="..\..\src\Game\Core\Physical.cpp">
     </ClCompile>
     <ClCompile Include="..\..\src\Game\Core\Placeable.cpp" />
@@ -331,6 +345,10 @@
     <ClCompile Include="..\..\src\Game\Core\user.cpp" />
     <ClCompile Include="..\..\src\Game\Core\Screenshot.cpp" />
     <ClCompile Include="..\..\src\Game\Core\UserSettings.cpp" />
+    <ClCompile Include="..\..\src\Game\Core\PS2Assets.cpp" />
+    <ClCompile Include="..\..\src\Game\SaveLoad\SaveTranslation.cpp" />
+    <ClCompile Include="..\..\src\Game\SaveLoad\SaveTranslationCore.cpp" />
+    <ClCompile Include="..\..\src\Game\Core\PS2Disc.cpp" />
     <ClCompile Include="..\..\src\Game\Core\Wanted.cpp" />
     <ClCompile Include="..\..\src\Game\Core\World.cpp">
     </ClCompile>
@@ -442,6 +460,8 @@
     <ClCompile Include="..\..\src\Game\Pipes\PC_GrassRenderer.cpp" />
     <ClCompile Include="..\..\src\Game\Pipes\PC_PlantsMgr.cpp" />
     <ClCompile Include="..\..\src\Game\Pipes\PC_PlantsMgr_overlay.cpp" />
+    <ClCompile Include="..\..\src\Game\Pipes\BuildingLightingPS2.cpp" />
+    <ClCompile Include="..\..\src\Game\Pipes\VehicleShinePS2.cpp" />
     <ClCompile Include="..\..\src\Game\Ragdoll\BoneNode.cpp" />
     <ClCompile Include="..\..\src\Game\Ragdoll\IKChain.cpp" />
     <ClCompile Include="..\..\src\Game\Renderer\2dEffect.cpp" />
@@ -457,6 +477,8 @@
     <ClCompile Include="..\..\src\Game\Renderer\fluff.cpp" />
     <ClCompile Include="..\..\src\Game\Renderer\font.cpp" />
     <ClCompile Include="..\..\src\Game\Renderer\PadGlyphs.cpp" />
+    <ClCompile Include="..\..\src\Game\Renderer\FontGlyphs.cpp" />
+    <ClCompile Include="..\..\src\Game\Renderer\VectorArt.cpp" />
     <ClCompile Include="..\..\src\Game\Renderer\glass.cpp" />
     <ClCompile Include="..\..\src\Game\Renderer\gridref.cpp" />
     <ClCompile Include="..\..\src\Game\Renderer\lightning.cpp" />
@@ -544,6 +566,7 @@
     <ClCompile Include="..\..\src\Game\Text\messages.cpp" />
     <ClCompile Include="..\..\src\Game\Text\pager.cpp" />
     <ClCompile Include="..\..\src\Game\Text\text.cpp" />
+    <ClCompile Include="..\..\src\Game\Text\Utf8.cpp" />
     <ClCompile Include="..\..\src\Game\Vehicles\Automobile.cpp" />
     <ClCompile Include="..\..\src\Game\Vehicles\Bike.cpp" />
     <ClCompile Include="..\..\src\Game\Vehicles\Bmx.cpp" />
@@ -738,12 +761,14 @@
     <ClInclude Include="..\..\src\Game\Core\LoadMonitor.h" />
     <ClInclude Include="..\..\src\Game\Core\localisation.h" />
     <ClInclude Include="..\..\src\Game\Core\Main.h" />
+    <ClInclude Include="..\..\src\Game\Core\GtasamfGame.h" />
     <ClInclude Include="..\..\src\Game\Core\GtasamfUi.h" />
     <ClInclude Include="..\..\src\Game\Core\ModelIds.h" />
     <ClInclude Include="..\..\src\Game\Core\ModelIndices.h" />
     <ClInclude Include="..\..\src\Game\Core\MovieTool.h" />
     <ClInclude Include="..\..\src\Game\Core\obrstr.h" />
     <ClInclude Include="..\..\src\Game\Core\Pad.h" />
+    <ClInclude Include="..\..\src\Game\Core\PlayerPads.h" />
     <ClInclude Include="..\..\src\Game\Core\Physical.h" />
     <ClInclude Include="..\..\src\Game\Core\Placeable.h" />
     <ClInclude Include="..\..\src\Game\Core\player.h" />
@@ -765,6 +790,11 @@
     <ClInclude Include="..\..\src\Game\Core\Timer.h" />
     <ClInclude Include="..\..\src\Game\Core\Screenshot.h" />
     <ClInclude Include="..\..\src\Game\Core\UserSettings.h" />
+    <ClInclude Include="..\..\src\Game\Core\PS2Assets.h" />
+    <ClInclude Include="..\..\src\Game\Core\PS2DiscFiles.h" />
+    <ClInclude Include="..\..\src\Game\SaveLoad\SaveTranslation.h" />
+    <ClInclude Include="..\..\src\Game\SaveLoad\SaveTranslationCore.h" />
+    <ClInclude Include="..\..\src\Game\Core\PS2Disc.h" />
     <ClInclude Include="..\..\src\Game\Core\user.h" />
     <ClInclude Include="..\..\src\Game\Core\Wanted.h" />
     <ClInclude Include="..\..\src\Game\Core\World.h" />
@@ -849,8 +879,9 @@
     <ClInclude Include="..\..\src\Game\Pipes\MBR\CustomPipelinesCommon.h" />
     <ClInclude Include="..\..\src\Game\Pipes\PC_GrassRenderer.h" />
     <ClInclude Include="..\..\src\Game\Pipes\PC_PlantsMgr.h" />
+    <ClInclude Include="..\..\src\Game\Pipes\BuildingLightingPS2.h" />
+    <ClInclude Include="..\..\src\Game\Pipes\VehicleShinePS2.h" />
     <ClInclude Include="..\..\src\Game\precompiled.h" />
-    <ClInclude Include="..\..\src\Game\precompiled_anim.h" />
     <ClInclude Include="..\..\src\Game\precompiled_empty.h" />
     <ClInclude Include="..\..\src\Game\precompiled_entryexits.h" />
     <ClInclude Include="..\..\src\Game\precompiled_game.h" />
@@ -876,6 +907,8 @@
     <ClInclude Include="..\..\src\Game\Renderer\fluff.h" />
     <ClInclude Include="..\..\src\Game\Renderer\font.h" />
     <ClInclude Include="..\..\src\Game\Renderer\PadGlyphs.h" />
+    <ClInclude Include="..\..\src\Game\Renderer\FontGlyphs.h" />
+    <ClInclude Include="..\..\src\Game\Renderer\VectorArt.h" />
     <ClInclude Include="..\..\src\Game\Renderer\glass.h" />
     <ClInclude Include="..\..\src\Game\Renderer\gridref.h" />
     <ClInclude Include="..\..\src\Game\Renderer\HierarchyIds.h" />
@@ -950,6 +983,7 @@
     <ClInclude Include="..\..\src\Game\Templates\Store.h" />
     <ClInclude Include="..\..\src\Game\Text\messages.h" />
     <ClInclude Include="..\..\src\Game\Text\text.h" />
+    <ClInclude Include="..\..\src\Game\Text\Utf8.h" />
     <ClInclude Include="..\..\src\Game\Vehicles\Automobile.h" />
     <ClInclude Include="..\..\src\Game\Vehicles\Bike.h" />
     <ClInclude Include="..\..\src\Game\Vehicles\Bmx.h" />
@@ -1039,6 +1073,12 @@
     </ProjectReference>
     <ProjectReference Include="libvorbis.vcxproj">
       <Project>{F4FF70D5-D206-5DBB-A115-80AC4C97309B}</Project>
+    </ProjectReference>
+    <ProjectReference Include="freetype.vcxproj">
+      <Project>{A74D4046-A2C2-5D8F-AECF-D0709F708FF8}</Project>
+    </ProjectReference>
+    <ProjectReference Include="lunasvg.vcxproj">
+      <Project>{DA5AF4F7-75B0-5542-8F20-9856839F64BD}</Project>
     </ProjectReference>
     <ProjectReference Include="libjpeg.vcxproj">
       <Project>{EA783AD6-D4F1-5636-8CF7-5270540A6600}</Project>

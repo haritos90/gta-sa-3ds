@@ -6,7 +6,8 @@
 void CBug::AppendData(void *data, unsigned int size) {
   char *tmp = new char[m_buff_size + size];
   memset(tmp, 0, m_buff_size + size);
-  memcpy(tmp, m_buff, m_buff_size);
+  if (m_buff_size) // (an empty bug has no buffer yet)
+    memcpy(tmp, m_buff, m_buff_size);
   memcpy(tmp + m_buff_size, data, size);
 
   delete[] (char *)m_buff;
@@ -32,7 +33,7 @@ void CBug::SetField(int id, void *data, unsigned int size) {
 void CBug::ClearBugBuffer() {
   if (m_buff) {
     delete[] (char *)m_buff;
-    m_buff = NULL;
+    m_buff = nullptr;
     m_buff_size = 0;
   }
 }
@@ -236,7 +237,7 @@ void CBugstarInterface::RecvData(void **data, unsigned int *size) {
     if (tmp_data) {
       // original bug: scalar delete of the new[] buffer
       delete (char *)*data;
-      *data = NULL;
+      *data = nullptr;
       *size = 0;
     }
   }

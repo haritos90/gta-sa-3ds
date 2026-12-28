@@ -177,20 +177,21 @@ public:
   CTrain(int, UInt8);
   // the virtuals are in the order of _ZTV6CTrain: cl puts each overload pair
   // the other way round
-  virtual ~CTrain();                                                // vtable 0
-  virtual void SetModelIndex(uint32 index);                         // vtable 5
-  virtual void ProcessControl();                                    // vtable 10
-  virtual void Teleport(CVector NewCoors, Bool8 bClearOrientation); // vtable 14
-  virtual void PreRender();                                         // vtable 17
-  virtual void Render();                                            // vtable 18
-  virtual void OpenDoor(CPed *pPed, int32 index, eDoors DoorID, float timeRatio,
-                        bool bPlaySoundSample);                    // vtable 27
-  virtual float GetDooorAngleOpenRatio(const eDoors DoorId) const; // vtable 30
-  virtual float GetDooorAngleOpenRatio(uint32 iDoorIndex) const;   // vtable 29
-  virtual bool IsRoomForPedToLeaveCar(uint32 nDoor,
-                                      CVector *pvecCarJackOffset); // vtable 45
+  ~CTrain() override;                        // vtable 0
+  void SetModelIndex(uint32 index) override; // vtable 5
+  void ProcessControl() override;            // vtable 10
+  void Teleport(CVector NewCoors,
+                Bool8 bClearOrientation) override; // vtable 14
+  void PreRender() override;                       // vtable 17
+  void Render() override;                          // vtable 18
+  void OpenDoor(CPed *pPed, int32 index, eDoors DoorID, float timeRatio,
+                bool bPlaySoundSample) override;                    // vtable 27
+  float GetDooorAngleOpenRatio(const eDoors DoorId) const override; // vtable 30
+  float GetDooorAngleOpenRatio(uint32 iDoorIndex) const override;   // vtable 29
+  bool IsRoomForPedToLeaveCar(uint32 nDoor,
+                              CVector *pvecCarJackOffset) override; // vtable 45
   bool IsInTunnel();
-  static void ReadAndInterpretTrackFile(char *pFileName,
+  static void ReadAndInterpretTrackFile(const char *pFileName,
                                         CTrainNode **ppTrackNodes,
                                         Int32 *pNumTrackNodes,
                                         float *pTotalLengthOfTrack,

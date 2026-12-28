@@ -36,19 +36,19 @@ public:
   static float m_fTrailerSuspensionForce;
   static float m_fTrailerDampingForce;
   CTrailer(int, UInt8);
-  virtual ~CTrailer();                            // vtable 0
-  virtual void SetupSuspensionLines();            // vtable 48
-  virtual void ProcessControl();                  // vtable 10
-  virtual bool ProcessAI(uint32 &nProcContFlags); // vtable 66
-  virtual void ProcessSuspension();               // vtable 70
-  virtual void PreRender();                       // vtable 17
-  virtual void ResetSuspension();                 // vtable 67
-  virtual bool GetTowHitchPos(CVector &vecResult, bool bGenericPosOk,
-                              CVehicle *pVeh); // vtable 59
-  virtual bool GetTowBarPos(CVector &vecResult, bool bGenericPosOk,
-                            CVehicle *pVeh);                       // vtable 60
-  virtual bool SetTowLink(CVehicle *pTractor, bool bWarpPosition); // vtable 61
-  virtual bool BreakTowLink();                                     // vtable 62
+  ~CTrailer() override;                            // vtable 0
+  void SetupSuspensionLines() override;            // vtable 48
+  void ProcessControl() override;                  // vtable 10
+  bool ProcessAI(uint32 &nProcContFlags) override; // vtable 66
+  void ProcessSuspension() override;               // vtable 70
+  void PreRender() override;                       // vtable 17
+  void ResetSuspension() override;                 // vtable 67
+  bool GetTowHitchPos(CVector &vecResult, bool bGenericPosOk,
+                      CVehicle *pVeh) override; // vtable 59
+  bool GetTowBarPos(CVector &vecResult, bool bGenericPosOk,
+                    CVehicle *pVeh) override;                       // vtable 60
+  bool SetTowLink(CVehicle *pTractor, bool bWarpPosition) override; // vtable 61
+  bool BreakTowLink() override;                                     // vtable 62
   void ScanForTowLink();
   // out of line here (6d0af0, among CAEVehicleAudioEntity's):
   // CVehicle::UpdateTrailerLink calls it
@@ -59,6 +59,6 @@ public:
   }
 
 protected:
-  virtual int32 ProcessEntityCollision(CEntity *pEntity,
-                                       CColPoint *aColPoints); // vtable 22
+  int32 ProcessEntityCollision(CEntity *pEntity,
+                               CColPoint *aColPoints) override; // vtable 22
 };

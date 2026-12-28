@@ -23,7 +23,7 @@ public:
   int m_matchID;
   bool m_bUsedTask;
   CPedTaskPair()
-      : m_pPed(NULL), m_pTask(NULL), m_iSlot(-1), m_matchID(0),
+      : m_pPed(nullptr), m_pTask(nullptr), m_iSlot(-1), m_matchID(0),
         m_bUsedTask(false) {}
   CPedTaskPair(CPed *pPed, CTask *pTask, const int iSlot)
       : m_pPed(pPed), m_pTask(pTask), m_iSlot(iSlot), m_matchID(0),
@@ -134,8 +134,8 @@ class CPedAtmAttractor : public CPedAttractor {
   static const float ms_fDeltaHeading;
 
 public:
-  virtual ~CPedAtmAttractor() {}
-  virtual int GetType() const { return 0; }
+  ~CPedAtmAttractor() override {}
+  int GetType() const override { return 0; }
 
 private:
   CPedAtmAttractor(C2dEffect *pEffect, CEntity *pEntity, const int iMoveState)
@@ -159,8 +159,8 @@ class CPedSeatAttractor : public CPedAttractor {
   static const float ms_fDeltaHeading;
 
 public:
-  virtual ~CPedSeatAttractor() {}
-  virtual int GetType() const { return 1; }
+  ~CPedSeatAttractor() override {}
+  int GetType() const override { return 1; }
 
 private:
   CPedSeatAttractor(C2dEffect *pEffect, CEntity *pEntity, const int iMoveState)
@@ -184,8 +184,8 @@ class CPedStopAttractor : public CPedAttractor {
   static const float ms_fDeltaHeading;
 
 public:
-  virtual ~CPedStopAttractor() {}
-  virtual int GetType() const { return 2; }
+  ~CPedStopAttractor() override {}
+  int GetType() const override { return 2; }
 
 private:
   CPedStopAttractor(C2dEffect *pEffect, CEntity *pEntity, const int iMoveState)
@@ -210,8 +210,8 @@ class CPedPizzaAttractor : public CPedAttractor {
   static const float ms_fPizzaOrderTime;
 
 public:
-  virtual ~CPedPizzaAttractor() {}
-  virtual int GetType() const { return 3; }
+  ~CPedPizzaAttractor() override {}
+  int GetType() const override { return 3; }
   virtual float GetHeadOfQueueWaitTime() {
     return ms_fPizzaOrderTime;
   } // vtable 6
@@ -239,8 +239,8 @@ class CPedShelterAttractor : public CPedAttractor {
   static std::vector<CVector> ms_displacements;
 
 public:
-  virtual ~CPedShelterAttractor() {}
-  virtual int GetType() const { return 4; }
+  ~CPedShelterAttractor() override {}
+  int GetType() const override { return 4; }
 
 private:
   CPedShelterAttractor(C2dEffect *pEffect, CEntity *pEntity,
@@ -249,12 +249,12 @@ private:
                       ms_fAchieveQueueTime, ms_fAchieveQueueShuffleTime,
                       ms_fArriveRange, ms_fHeadingRange, ms_fDeltaPos,
                       ms_fDeltaHeading) {}
-  virtual void ComputeAttractPos(const int iSlot,
-                                 CVector &vAttractPos) const; // vtable 3
-  virtual void ComputeAttractHeading(const int iSlot,
-                                     float &fAttractHeading) const; // vtable 4
-  virtual bool BroadcastDeparture(CPed *pLeavingPed);               // vtable 5
-  virtual bool IsAtHeadOfQueue(CPed *pPed) const;                   // vtable 2
+  void ComputeAttractPos(const int iSlot,
+                         CVector &vAttractPos) const override; // vtable 3
+  void ComputeAttractHeading(const int iSlot,
+                             float &fAttractHeading) const override; // vtable 4
+  bool BroadcastDeparture(CPed *pLeavingPed) override;               // vtable 5
+  bool IsAtHeadOfQueue(CPed *pPed) const override;                   // vtable 2
   static const CVector &GetDisplacement(const int iSlot);
 };
 
@@ -272,8 +272,8 @@ class CPedTriggerScriptAttractor : public CPedAttractor {
   static const float ms_fDeltaHeading;
 
 public:
-  virtual ~CPedTriggerScriptAttractor() {}
-  virtual int GetType() const { return 5; }
+  ~CPedTriggerScriptAttractor() override {}
+  int GetType() const override { return 5; }
 
 private:
   CPedTriggerScriptAttractor(C2dEffect *pEffect, CEntity *pEntity,
@@ -298,8 +298,8 @@ class CPedLookAtAttractor : public CPedAttractor {
   static const float ms_fDeltaHeading;
 
 public:
-  virtual ~CPedLookAtAttractor() {}
-  virtual int GetType() const { return 6; }
+  ~CPedLookAtAttractor() override {}
+  int GetType() const override { return 6; }
 
 private:
   CPedLookAtAttractor(C2dEffect *pEffect, CEntity *pEntity,
@@ -324,8 +324,8 @@ class CPedScriptedAttractor : public CPedAttractor {
   static const float ms_fDeltaHeading;
 
 public:
-  virtual ~CPedScriptedAttractor() {}
-  virtual int GetType() const { return 7; }
+  ~CPedScriptedAttractor() override {}
+  int GetType() const override { return 7; }
 
 private:
   CPedScriptedAttractor(C2dEffect *pEffect, CEntity *pEntity,
@@ -350,8 +350,8 @@ class CPedParkAttractor : public CPedAttractor {
   static const float ms_fDeltaHeading;
 
 public:
-  virtual ~CPedParkAttractor() {}
-  virtual int GetType() const { return 8; }
+  ~CPedParkAttractor() override {}
+  int GetType() const override { return 8; }
 
 private:
   CPedParkAttractor(C2dEffect *pEffect, CEntity *pEntity, const int iMoveState)
@@ -375,8 +375,8 @@ class CPedStepAttractor : public CPedAttractor {
   static const float ms_fDeltaHeading;
 
 public:
-  virtual ~CPedStepAttractor() {}
-  virtual int GetType() const { return 9; }
+  ~CPedStepAttractor() override {}
+  int GetType() const override { return 9; }
 
 private:
   CPedStepAttractor(C2dEffect *pEffect, CEntity *pEntity, const int iMoveState)

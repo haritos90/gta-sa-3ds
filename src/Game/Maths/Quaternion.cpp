@@ -1,10 +1,4 @@
-// FAKEMATCH (#4918): AEUserRadioTrackManager.h is read here only for its IL.
-// The original's unit parsed more IL of its own ahead of its functions than
-// ours, so the one precompiled header's inlines its functions use were ready
-// for them (their copies and the functions come out in the original's order);
-// which header gave it isn't known (#4885)
 #include "Quaternion.h"
-#include "../../Game/Audio/AEUserRadioTrackManager.h"
 #ifdef PLATFORM_3DS
 #include <math.h>
 #if !defined(__GNU_VISIBLE) || !__GNU_VISIBLE

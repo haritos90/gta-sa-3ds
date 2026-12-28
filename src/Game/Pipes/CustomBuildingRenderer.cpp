@@ -1,8 +1,17 @@
 #include "CustomBuildingRenderer.h"
+#include "../../../port/linux/platform/portlog.h" // PortLog: the ports' log, written by its own thread (#5733)
 #include "../Core/Clock.h"
+#include "../Core/FileLoader.h"
+#include "../Core/FileMgr.h"
+#include "../Core/KeyGen.h"
 #include "../RwStuff/PipelinePlugin.h"
 #include "MBR/CustomBuildingPipeline.h"
+#include <ctype.h>
 #include <rpskin.h>
+#include <string.h>
+#ifndef PLATFORM_3DS
+#include <unordered_set>
+#endif
 
 // The numbers left bare in this file (#4452): none counted. Named since: the
 // day and night balance's times (CustomBuildingRenderer.h)
@@ -12,6 +21,8 @@ CCustomBuildingRenderer::CCustomBuildingRenderer() {}
 CCustomBuildingRenderer::~CCustomBuildingRenderer() {}
 
 RwBool CCustomBuildingRenderer::Initialise() {
+  LoadPrelitOnlyModels();
+
   if (!CCustomBuildingPipeline::CreatePipe())
     return FALSE;
 
@@ -70,6 +81,83 @@ RwBool CCustomBuildingRenderer::IsCBPCPipelineAttached(RpAtomic *pAtomic) {
     return TRUE;
 
   return FALSE;
+}
+
+#ifndef PLATFORM_3DS
+// #5993: the model keys (CKeyGen::GetUppercaseKey of their names) of
+// data\prelit_buildings.dat, read by LoadPrelitOnlyModels. Real name unknown:
+// new
+static std::unordered_set<uint32> prelitOnlyModels;
+#endif
+
+// #5993: data\prelit_buildings.dat (sa_data_files, written by
+// tools/prelit-models.py from PC 1.0's and the PS2's images), one model name a
+// line, '#' or ';' starting a comment: the models SetupPrelitOnlyAtomic gives
+// the building pipeline. Read once, from Initialise, before any model is
+// loaded. Without the file nothing is listed, and every model is drawn as PC
+// had it. Real name unknown: new
+void CCustomBuildingRenderer::LoadPrelitOnlyModels() {
+#ifdef PLATFORM_3DS
+  return;
+#else
+  prelitOnlyModels.clear();
+  CFileMgr::SetDir("DATA");
+  s_native fid = CFileMgr::OpenFile("PRELIT_BUILDINGS.DAT", "rb");
+  CFileMgr::SetDir("");
+  if (!fid) {
+    PortLogWarn("buildings: no data\\prelit_buildings.dat in the game's "
+                "folder: the prelit-only models are lit as PC lit them "
+                "(#5993)\n");
+    return;
+  }
+  for (char *pLine = CFileLoader::LoadLine(fid); pLine != nullptr;
+       pLine = CFileLoader::LoadLine(fid)) {
+    pLine[strcspn(pLine, "#;")] = '\0';
+    char *pEnd = pLine + strlen(pLine);
+    while (pEnd > pLine && isspace((unsigned char)pEnd[-1]))
+      *--pEnd = '\0';
+    while (isspace((unsigned char)*pLine))
+      pLine++;
+    if (*pLine != '\0')
+      prelitOnlyModels.insert(CKeyGen::GetUppercaseKey(pLine));
+  }
+  CFileMgr::CloseFile(fid);
+  PortLogInfo("buildings: %u prelit-only models get the building pipeline "
+              "(data\\prelit_buildings.dat, #5993)\n",
+              (unsigned)prelitOnlyModels.size());
+#endif
+}
+
+// #5993: PC picks a building's pipeline from its DFF (IsCBPCPipelineAttached
+// above): night vertex colours, or the pipeline plugin's id. A few hundred of
+// PC 1.0's world models have prelight, day colours only, and no pipeline
+// plugin, so they got RenderWare's default pipeline, and CEntity's
+// CreateRwObject and CObject's constructor lit them as objects (bLightObject):
+// in sweet2a, Sweet's fake entrance (sweet_faux_ent, black prelight) showed
+// beige where the PS2 shows it black. The PS2's DFFs give those atomics a
+// building pipeline (their right-to-render plugin), so an atomic of one of
+// those models (data\prelit_buildings.dat, LoadPrelitOnlyModels) that has
+// prelight, no night colours and no pipeline id is given the building
+// pipeline's id here, before the model info's IsCBPCPipelineAttached: it's
+// drawn with its prelight as every other building is, not lit as an object.
+// The models the PS2 also lights (a held cigarette, the parachute pack...)
+// aren't listed and stay as PC had them. Real name unknown: new
+void CCustomBuildingRenderer::SetupPrelitOnlyAtomic(RpAtomic *pAtomic,
+                                                    uint32 modelKey) {
+#ifdef PLATFORM_3DS
+  (void)pAtomic;
+  (void)modelKey;
+  return;
+#else
+  RpGeometry *pGeom = RpAtomicGetGeometry(pAtomic);
+  if (GetPipelineID(pAtomic) != 0 ||
+      !(RpGeometryGetFlags(pGeom) & rpGEOMETRYPRELIT) ||
+      CCustomBuildingDNPipeline::GetExtraVertColourPtr(pGeom))
+    return;
+
+  if (prelitOnlyModels.count(modelKey) != 0)
+    SetPipelineID(pAtomic, CUSTOM_BUILDING_PIPE_ID);
+#endif
 }
 
 void CCustomBuildingRenderer::UpdateDayNightBalanceParam() {

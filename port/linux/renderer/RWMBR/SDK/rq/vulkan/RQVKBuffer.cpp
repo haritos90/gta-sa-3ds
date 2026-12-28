@@ -27,7 +27,7 @@ public:
   static void *safeCPUBuffer;
   static unsigned int safeCPUSize;
   static unsigned cpuSerial;
-  ~VKVertexBuffer() {}
+  ~VKVertexBuffer() override {}
 };
 
 const void *VKVertexBuffer::curCPUBuffer;
@@ -45,7 +45,7 @@ public:
   static void *safeCPUBuffer;
   static unsigned int safeCPUSize;
   VKIndexBuffer(RQIndexBufferFormat f) : RQIndexBuffer(f) {}
-  ~VKIndexBuffer() {}
+  ~VKIndexBuffer() override {}
 };
 
 const void *VKIndexBuffer::curCPUBuffer;
@@ -55,7 +55,7 @@ unsigned int VKIndexBuffer::safeCPUSize;
 
 class VKVertexState : public RQVertexState {
 public:
-  ~VKVertexState() {}
+  ~VKVertexState() override {}
 };
 
 VKVertexBuffer *curVertexBuffer;
@@ -221,7 +221,7 @@ RQVertexBuffer *RQVertexBuffer::RQ_BACKEND_MEMBER(Create)(const void *data,
 // RQES2Buffer.cpp's: the client-side vertices, which point into the render
 // queue, copied to storage of their own
 void RQVertexBuffer::RQ_BACKEND_MEMBER(SetSafe)() {
-  if (VKVertexBuffer::curCPUBuffer == NULL)
+  if (VKVertexBuffer::curCPUBuffer == nullptr)
     return;
   if (VKVertexBuffer::safeCPUSize < VKVertexBuffer::curCPUSize) {
     if (VKVertexBuffer::safeCPUBuffer)
@@ -242,7 +242,7 @@ void RQ_Command_rqVertexBufferSelect(char *&qData) {
   VKVertexBuffer *buff = RQ_PopFromQueue<VKVertexBuffer *>(qData);
   curVertexBuffer = buff;
   if (buff)
-    VKVertexBuffer::curCPUBuffer = NULL;
+    VKVertexBuffer::curCPUBuffer = nullptr;
 }
 
 void RQ_Command_rqVertexBufferUpdate(char *&qData) {
@@ -270,10 +270,10 @@ void RQ_Command_rqVertexBufferDelete(char *&qData) {
   vk::DestroyBuffer(buff->buffer);
   for (unsigned i = 0; i < VAT_MAX; i++) {
     if (attributeBuffers[i] == buff)
-      attributeBuffers[i] = NULL;
+      attributeBuffers[i] = nullptr;
   }
   if (curVertexBuffer == buff)
-    curVertexBuffer = NULL;
+    curVertexBuffer = nullptr;
   delete buff;
 }
 
@@ -293,7 +293,7 @@ RQIndexBuffer::RQ_BACKEND_MEMBER(Create)(RQIndexBufferFormat format,
 }
 
 void RQIndexBuffer::RQ_BACKEND_MEMBER(SetSafe)() {
-  if (VKIndexBuffer::curCPUBuffer == NULL)
+  if (VKIndexBuffer::curCPUBuffer == nullptr)
     return;
   if (VKIndexBuffer::safeCPUSize < VKIndexBuffer::curCPUSize) {
     if (VKIndexBuffer::safeCPUBuffer)
@@ -312,7 +312,7 @@ void RQ_Command_rqIndexBufferCreate(char *&qData) {
 
 void RQ_Command_rqIndexBufferSelect(char *&qData) {
   curIndexBuffer = RQ_PopFromQueue<VKIndexBuffer *>(qData);
-  VKIndexBuffer::curCPUBuffer = NULL;
+  VKIndexBuffer::curCPUBuffer = nullptr;
 }
 
 void RQ_Command_rqIndexBufferUpdate(char *&qData) {
@@ -338,7 +338,7 @@ void RQ_Command_rqIndexBufferDelete(char *&qData) {
   VKIndexBuffer *buff = RQ_PopFromQueue<VKIndexBuffer *>(qData);
   vk::DestroyBuffer(buff->buffer);
   if (curIndexBuffer == buff)
-    curIndexBuffer = NULL;
+    curIndexBuffer = nullptr;
   delete buff;
 }
 
@@ -387,7 +387,7 @@ void RQ_Command_rqSetVertexDescription(char *&qData) {
         (activeDesc.attributes[i] != curAttr || force ||
          VKVertexBuffer::curCPUBuffer || !activeDesc.attributes[i].enabled))
       attributeBuffers[i] =
-          VKVertexBuffer::curCPUBuffer ? NULL : curVertexBuffer;
+          VKVertexBuffer::curCPUBuffer ? nullptr : curVertexBuffer;
   }
   activeDesc = desc;
 }

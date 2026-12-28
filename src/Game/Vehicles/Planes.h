@@ -101,30 +101,29 @@ public:
   static float PLANE_ROC_PROP_SPEED;
 
   CPlane(int, UInt8);
-  virtual ~CPlane();                                // vtable 0
-  virtual void ProcessControl();                    // vtable 10
-  virtual void ProcessControlInputs(uint8 CtrlNum); // vtable 24
-  virtual void ProcessFlyingCarStuff();             // vtable 68
-  virtual void PreRender();                         // vtable 17
-  virtual void Render();                            // vtable 18
+  ~CPlane() override;                                // vtable 0
+  void ProcessControl() override;                    // vtable 10
+  void ProcessControlInputs(uint8 CtrlNum) override; // vtable 24
+  void ProcessFlyingCarStuff() override;             // vtable 68
+  void PreRender() override;                         // vtable 17
+  void Render() override;                            // vtable 18
   void IsAlreadyFlying();
-  virtual void VehicleDamage(float fImpulse, uint16 nPieceType,
-                             CEntity *pDamageEntity, CVector *pVecDamagePos,
-                             CVector *pVecDamageNormal,
-                             eWeaponType weaponType); // vtable 56
+  void VehicleDamage(float fImpulse, uint16 nPieceType, CEntity *pDamageEntity,
+                     CVector *pVecDamagePos, CVector *pVecDamageNormal,
+                     eWeaponType weaponType) override; // vtable 56
   void SetGearUp();
   void SetGearDown();
-  virtual bool SetUpWheelColModel(CColModel *pColModel) {
+  bool SetUpWheelColModel(CColModel *pColModel) override {
     return false;
   } // vtable 43
-  virtual bool BurstTyre(uint8 nWheelPieceType, bool bApplyForce) {
+  bool BurstTyre(uint8 nWheelPieceType, bool bApplyForce) override {
     return false;
   } // vtable 44
-  virtual void OpenDoor(CPed *pPed, int32 index, eDoors DoorID, float timeRatio,
-                        bool bPlaySoundSample);                  // vtable 27
-  virtual void BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene); // vtable 41
-  virtual void Fix();                                            // vtable 50
-  virtual void SetupDamageAfterLoad();                           // vtable 51
+  void OpenDoor(CPed *pPed, int32 index, eDoors DoorID, float timeRatio,
+                bool bPlaySoundSample) override;                  // vtable 27
+  void BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene) override; // vtable 41
+  void Fix() override;                                            // vtable 50
+  void SetupDamageAfterLoad() override;                           // vtable 51
   static void FindPlaneCreationCoors(CVector *pCoors, CVector *pTargetCoors,
                                      float *pPlaneOrientation,
                                      float *pFlightHeight, bool bBigPlane);

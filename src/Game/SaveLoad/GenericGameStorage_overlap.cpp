@@ -1,5 +1,6 @@
 // the original's file works out Camera.h and handlingMgr.h's constants at
 // startup (850620-8506c0, #383)
+#include "../../../port/linux/platform/portlog.h" // PortLog: the ports' log, written by its own thread (#5733)
 #include "../Audio/AERadioTrackManager.h"
 #include "../Buildings/IplStore.h"
 #include "../Control/cheat.h"
@@ -30,8 +31,13 @@
 #include "../Peds/PedType.h"
 #include "../Renderer/Streaming.h"
 #include "../Renderer/specialfx.h"
+#include "../Text/Utf8.h"
+#include "../Text/text.h"
 #include "../Vehicles/cargen.h"
 #include "GenericGameStorage.h"
+#ifndef PLATFORM_3DS
+#include "SaveTranslation.h"
+#endif
 #include "pcsave.h"
 #include <new>
 #include <stdio.h>
@@ -104,6 +110,9 @@ bool CGenericGameStorage::GenericSave(int SlotNum) {
     return false;
 
   ms_CheckSum = 0;
+#ifndef PLATFORM_3DS
+  SaveTranslation::BeginSave(); // #5949: the PS2 asset set's saves
+#endif
 
   for (int32 block = 0; block < BLOCK_NUMBLOCKS; block++) {
     if (!SaveDataToWorkBuffer(ms_BlockTagName, SAVE_BLOCK_TAG_LENGTH)) {
@@ -115,6 +124,9 @@ bool CGenericGameStorage::GenericSave(int SlotNum) {
     switch (block) {
     case BLOCK_SIMPLE_VARIABLES:
       simpleVars.Construct();
+#ifndef PLATFORM_3DS
+      SaveTranslation::Stamp(&simpleVars, sizeof(simpleVars)); // #5949
+#endif
       ms_bFailed = !SaveDataToWorkBuffer(&simpleVars, sizeof(simpleVars));
       break;
     case BLOCK_SCRIPTS:
@@ -204,11 +216,27 @@ bool CGenericGameStorage::GenericSave(int SlotNum) {
     }
   }
 
+  int32 paddingEnd = SAVE_FILE_SIZE - SAVE_CHECKSUM_SIZE;
+#ifndef PLATFORM_3DS
+  // #5949: with the PS2 asset set, the record of what PC's form left out goes
+  // at the padding's end, right before the checksum (SaveTranslation.h); PC's
+  // exe and builds with PC's files read no further than the last block
+  std::vector<uint8_t> extension = SaveTranslation::EndSave();
+  if ((int32)(ms_FilePos + ms_WorkBufferPos) + (int32)extension.size() >
+      paddingEnd) {
+    if (!extension.empty())
+      PortLogWarn("saves: the PS2 map's record (%d bytes) doesn't fit the "
+                  "save's padding, and isn't kept (#5949)\n",
+                  (int)extension.size());
+    extension.clear();
+  }
+  paddingEnd -= (int32)extension.size();
+#endif
+
   // PC pads a save to SAVE_FILE_SIZE, writing out whole work buffers until the
   // rest fits in this one
-  while (ms_FilePos + ms_WorkBufferPos < SAVE_FILE_SIZE - SAVE_CHECKSUM_SIZE) {
-    int diff =
-        SAVE_FILE_SIZE - SAVE_CHECKSUM_SIZE - (ms_FilePos + ms_WorkBufferPos);
+  while ((int32)(ms_FilePos + ms_WorkBufferPos) < paddingEnd) {
+    int diff = paddingEnd - (int32)(ms_FilePos + ms_WorkBufferPos);
     if (ms_WorkBufferPos + diff >= SAVE_WORK_BUFFER_SIZE) {
       ms_WorkBufferPos = SAVE_WORK_BUFFER_SIZE;
       if (!SaveWorkBuffer(false)) {
@@ -221,6 +249,15 @@ bool CGenericGameStorage::GenericSave(int SlotNum) {
       break;
     }
   }
+
+#ifndef PLATFORM_3DS
+  if (!extension.empty() &&
+      !SaveDataToWorkBuffer(extension.data(), (int32)extension.size())) {
+    CloseFile();
+    FinishSaveFile(false, ms_ValidSaveName);
+    return false;
+  }
+#endif
 
   if (!SaveWorkBuffer(true)) {
     CloseFile();
@@ -255,8 +292,14 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
 
   CCheat::ResetCheats();
 
-  if (!OpenFileForReading(NULL, 0))
+  if (!OpenFileForReading(nullptr, 0))
     return false;
+
+#ifndef PLATFORM_3DS
+  // #5949: with the PS2 asset set, the record the save kept, if it has one
+  SaveTranslation::BeginLoad(ms_LoadFileName,
+                             sizeof(CSimpleVariablesSaveStructure));
+#endif
 
   ms_bLoading = true;
 
@@ -385,6 +428,9 @@ bool CGenericGameStorage::GenericLoad(bool &bWrongVersion) {
   }
 
   ms_bLoading = false;
+#ifndef PLATFORM_3DS
+  SaveTranslation::EndLoad(); // #5949
+#endif
 
   if (!CloseFile())
     return false;
@@ -493,6 +539,8 @@ void CGenericGameStorage::ReportError(eBlocks block, eSaveLoadError error) {
   case BLOCK_USER_3DMARKERS:
     strcpy(blockName, "USER3DMARKERS");
     break;
+  default:
+    break;
   }
 
   // the message is built but never shown; BLOCK_ENTRYEXIT and BLOCK_RADIO have
@@ -547,7 +595,7 @@ bool CGenericGameStorage::SaveWorkBuffer(bool bWithChecksum) {
   }
 
   if (ms_WorkBufferPos > 0) {
-    for (int32 i = 0; i < ms_WorkBufferPos; i++)
+    for (int32 i = 0; (uint32)i < ms_WorkBufferPos; i++)
       ms_CheckSum += ms_WorkBuffer[i];
 
     if (bWithChecksum) {
@@ -565,7 +613,7 @@ bool CGenericGameStorage::SaveWorkBuffer(bool bWithChecksum) {
         CFileMgr::Write(ms_FileHandle, (char *)ms_WorkBuffer, ms_WorkBufferPos);
 
     if (CFileMgr::GetErrorReadWrite(ms_FileHandle) ||
-        amountWritten != ms_WorkBufferPos) {
+        (uint32)amountWritten != ms_WorkBufferPos) {
       // the load codes, on the save path too
       PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_WRITE_ERR);
       if (!CloseFile())
@@ -669,7 +717,8 @@ bool CGenericGameStorage::LoadWorkBuffer() {
     int32 AmountRead =
         CFileMgr::Read(ms_FileHandle, (char *)ms_WorkBuffer, SizeOfData);
 
-    if (CFileMgr::GetErrorReadWrite(ms_FileHandle) || AmountRead != SizeOfData)
+    if (CFileMgr::GetErrorReadWrite(ms_FileHandle) ||
+        (UInt32)AmountRead != SizeOfData)
 #endif
     {
       PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_READ_ERR);
@@ -724,13 +773,13 @@ bool CGenericGameStorage::OpenFileForReading(char *FileName,
   ms_FilePos = 0;
   ms_WorkBufferPos = ms_WorkBufferSize = SAVE_WORK_BUFFER_SIZE;
 
-  if (ms_WorkBuffer == NULL)
+  if (ms_WorkBuffer == nullptr)
 #ifdef PLATFORM_3DS
     ms_WorkBuffer = NewWorkBuffer();
 #else
     ms_WorkBuffer = new (std::nothrow) uint8[SAVE_WORK_BUFFER_SIZE + 1];
 #endif
-  if (ms_WorkBuffer == NULL) {
+  if (ms_WorkBuffer == nullptr) {
     CloseFile();
     PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_OPEN_ERR);
     return false;
@@ -755,13 +804,13 @@ bool CGenericGameStorage::OpenFileForWriting() {
   ms_FilePos = 0;
   ms_WorkBufferPos = 0;
 
-  if (ms_WorkBuffer == NULL)
+  if (ms_WorkBuffer == nullptr)
 #ifdef PLATFORM_3DS
     ms_WorkBuffer = NewWorkBuffer();
 #else
     ms_WorkBuffer = new (std::nothrow) uint8[SAVE_WORK_BUFFER_SIZE + 1];
 #endif
-  if (ms_WorkBuffer == NULL) {
+  if (ms_WorkBuffer == nullptr) {
     CloseFile();
     DeleteFileA(SaveTempName);
     PcSaveHelper.SetErrorCode(LOAD_NOT_SUCCESS_OPEN_ERR);
@@ -777,7 +826,7 @@ bool CGenericGameStorage::OpenFileForWriting() {
 bool CGenericGameStorage::CloseFile() {
   if (ms_WorkBuffer) {
     delete[] ms_WorkBuffer;
-    ms_WorkBuffer = NULL;
+    ms_WorkBuffer = nullptr;
   }
 #ifdef PLATFORM_3DS
   PortMemoryReserveRefill();
@@ -876,6 +925,64 @@ char *CGenericGameStorage::GetNameOfSavedGame(int SlotNumber) {
   return pSave->Name;
 }
 
+// #5865: a GXT key's characters, as the tables' keys are written (gxt.py)
+static bool IsTextKey(const char *pKey) {
+  int32 n = 0;
+  for (; n < 8 && pKey[n]; n++) {
+    char c = pKey[n];
+    if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+          (c >= '0' && c <= '9') || c == '_'))
+      return false;
+  }
+  return n > 0 && n < 8;
+}
+
+static_assert(
+    sizeof(((CSimpleVariablesSaveStructure *)nullptr)->m_MissionName) ==
+        SAVE_MISSION_NAME_SIZE,
+    "the save's name is m_MissionName's bytes");
+
+void CGenericGameStorage::MakeSaveMissionName(char *pName, const char *pKey) {
+  memset(pName, 0, SAVE_MISSION_NAME_SIZE);
+  strncpy(pName, pKey, 7);
+  memcpy(&pName[SAVE_NAME_KEY_TAG_OFFSET], SAVE_NAME_KEY_TAG,
+         sizeof(SAVE_NAME_KEY_TAG));
+}
+
+void CGenericGameStorage::SaveMissionNameText(const char *pName, char *pOut,
+                                              int32 Size) {
+  if (memcmp(&pName[SAVE_NAME_KEY_TAG_OFFSET], SAVE_NAME_KEY_TAG,
+             sizeof(SAVE_NAME_KEY_TAG)) == 0 &&
+      IsTextKey(pName)) {
+    char key[8];
+    memcpy(key, pName, sizeof(key));
+    const char *pText = TheText.Get(key);
+    if (pText == GxtErrorString || pText[0] == 0) {
+      // no such text (a table that isn't loaded): the key
+      snprintf(pOut, Size, "%s", key);
+      return;
+    }
+    // as PC cut a name for the slot's line: more than 22 characters, 18 and
+    // "..."
+    int32 characters = 0;
+    for (const char *p = pText; *p; Utf8Next(p))
+      characters++;
+    int32 keep = characters > 22 ? 18 : characters;
+    const char *p = pText;
+    for (int32 i = 0; i < keep; i++)
+      Utf8Next(p);
+    int32 bytes = (int32)(p - pText);
+    snprintf(pOut, Size, "%.*s%s", bytes, pText, characters > 22 ? "..." : "");
+    return;
+  }
+  // PC's text, a byte a character: its 24 characters (PC's slot read that
+  // many), as UTF-8
+  char text[SAVE_MISSION_NAME_LENGTH + 1];
+  memcpy(text, pName, SAVE_MISSION_NAME_LENGTH);
+  text[SAVE_MISSION_NAME_LENGTH] = 0;
+  GxtTextToUtf8(text, pOut, Size);
+}
+
 uint32 CGenericGameStorage::GetCurrentVersionNumber() {
   char versionStr[40];
 
@@ -904,7 +1011,7 @@ bool CGenericGameStorage::CheckDataNotCorrupt(int SlotNumber, char *FileName) {
     return false;
 
   while (LoadWorkBuffer()) {
-    for (i = 0; i < ms_WorkBufferSize; i++)
+    for (i = 0; (uint32)i < ms_WorkBufferSize; i++)
       OurCheckSum += ms_WorkBuffer[i];
   }
 

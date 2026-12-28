@@ -25,7 +25,7 @@ enum AnimBlendCallbackType {
   ABCB_DELETE,
 };
 
-typedef void (*CAnimBlendAssocationCallback)(CAnimBlendAssociation *, void *);
+using CAnimBlendAssocationCallback = void (*)(CAnimBlendAssociation *, void *);
 
 class CAnimBlendStaticAssociation {
   friend class CAnimBlendAssociation;
@@ -50,7 +50,7 @@ public:
   uint32 GetAnimHashKey() { return m_pAnimBlendHierarchy->GetHashKey(); }
   int32 GetAnimId() { return m_animId; }
   int32 GetAnimGrp() { return m_animGrp; }
-  bool IsValid() { return m_pAnimBlendSequences != NULL; }
+  bool IsValid() { return m_pAnimBlendSequences != nullptr; }
   void SetFlag(uint32 flag) { m_bitsFlag |= flag; }
   // the DWARF's (AnimBlendAssociation.h:130-132, 136-137), with no use here
   void ClearFlag(uint32);
@@ -209,7 +209,7 @@ public:
   AnimBlendCallbackType GetCallbackType() { return m_cbType; }
   CAnimBlendAssocationCallback GetCallbackFunction();
   bool HasNoFinishCallback();
-  bool HasCallBackDataPtr() const { return m_pCBData != NULL; }
+  bool HasCallBackDataPtr() const { return m_pCBData != nullptr; }
   void *GetCallBackDataPtr();
 };
 

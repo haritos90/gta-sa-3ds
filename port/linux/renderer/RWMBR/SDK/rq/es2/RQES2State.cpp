@@ -212,6 +212,8 @@ void es2SetCull(RQCullMode mode) {
     case RCM_All:
       glCullFace(GL_FRONT_AND_BACK);
       break;
+    default:
+      break;
     }
   }
   curMode = mode;

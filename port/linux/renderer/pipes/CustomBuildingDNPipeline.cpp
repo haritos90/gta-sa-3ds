@@ -6,10 +6,12 @@
 // renderer/glue/custompipes.h. Each such place is marked `PC D3D9:` with what
 // PC's did.
 #include "Pipes/MBR/CustomBuildingDNPipeline.h"
+#include "Pipes/BuildingLightingPS2.h"
 #include "Pipes/MBR/CustomCarEnvMapPipeline.h"
 #include "Pipes/MBR/CustomPipelinesCommon.h"
 #include "RwStuff/MemoryMgr.h"
 #include "RwStuff/PipelinePlugin.h"
+#include "driver/sky2/skygeomread.h" // #5949
 #include "plugin/matfx/effectPipes.h"
 #include <math.h>
 #include <string.h>
@@ -58,7 +60,7 @@ CCustomBuildingDNPipeline::~CCustomBuildingDNPipeline() {}
 void CCustomBuildingDNPipeline::DestroyPipe() {
   if (ObjPipeline) {
     RxPipelineDestroy(ObjPipeline);
-    ObjPipeline = NULL;
+    ObjPipeline = nullptr;
   }
 }
 
@@ -93,18 +95,48 @@ void CCustomBuildingDNPipeline::CustomPipeRenderCB(RwResEntry *repEntry,
     const uint32 matPassMask = CBMATFX_GET_PASS_CFG(material);
     const bool envMap = matPassMask & CBMATFX_ENVMAP_PASS_BIT;
 
+    // PS2 Visuals (#5791): the PS2's colour, UV transform and environment
+    // map pass (src/Game/Pipes/BuildingLightingPS2.h), in place of PC's draw
+    // and env map stage
+    if (CBuildingLightingPS2::IsOn() && (flags & rxGEOMETRY_PRELIT)) {
+      const RwBool textured =
+          (flags & (rxGEOMETRY_TEXTURED | rxGEOMETRY_TEXTURED2)) &&
+          material->texture;
+      BuildingPS2Mesh ps2Mesh;
+      CBuildingLightingPS2::GetMesh(material, textured, &ps2Mesh);
+      PortPipeDrawMeshPS2Building(repEntry, mesh, flags, ps2Mesh.ambient,
+                                  ps2Mesh.matColour, ps2Mesh.limit,
+                                  ps2Mesh.vertexAlpha, ps2Mesh.uvTransform);
+      RpAtomic *atomic = (RpAtomic *)object;
+      VehicleShinePS2Pass pass;
+      if (CBuildingLightingPS2::GetEnvPass(
+              atomic, material,
+              (RpGeometryGetFlags(RpAtomicGetGeometry(atomic)) &
+               rpGEOMETRYNORMALS)
+                  ? TRUE
+                  : FALSE,
+              &pass))
+        PortPipeDrawMeshShinePS2(repEntry, mesh, pass.texture, FALSE, pass.u,
+                                 pass.v, pass.w, pass.colour);
+      continue;
+    }
+
     if (envMap) {
       // PC D3D9: the env map on texture stage 1 at the camera-space normal,
       // untransformed (the texture matrix PC fills is never set:
-      // D3DTTFF_DISABLE), added times the diffuse colour: PC sets the shininess
-      // as TFACTOR but its D3DTOP_MULTIPLYADD reads D3DTA_DIFFUSE, so it's the
-      // vertex colour that scales the map
+      // D3DTTFF_DISABLE), added times the shininess (D3DTA_TFACTOR). Fixed
+      // (#5791: a PC bug): PC's D3DTOP_MULTIPLYADD read D3DTA_DIFFUSE, so the
+      // vertex colour scaled the map and the shininess was never read
       static const RwReal u[4] = {1.0f, 0.0f, 0.0f, 0.0f};
       static const RwReal v[4] = {0.0f, 1.0f, 0.0f, 0.0f};
       static const RwReal w[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
-      PortPipeSetEnvMap(pEnvMatData->pEnvTexture, FALSE, u, v, w, 0.0f, 1.0f,
-                        0.0f);
+      int32 shininess = pEnvMatData->GetfShininess() * ENVMAP_SHININESS_SCALE;
+      if (shininess > 255)
+        shininess = 255;
+
+      PortPipeSetEnvMap(pEnvMatData->pEnvTexture, FALSE, u, v, w,
+                        (RwUInt8)shininess / 255.0f, 0.0f, 0.0f);
     }
 
     PortPipeDrawMesh(repEntry, mesh, flags);
@@ -151,6 +183,11 @@ void UpdateAtomicPrelitColours(RpAtomic *pAtomic, float fBalance) {
     fBalance = 1.0f;
 
   float fInverse = 1.0f - fBalance;
+  // PS2 Visuals (#5791): the alpha by the roads' dryness
+  // (CBuildingLightingPS2::DNAlphaBalance; off, the balance as PC's)
+  const float fAlpha = CBuildingLightingPS2::DNAlphaBalance(fBalance);
+  const float fAlphaInverse = 1.0f - fAlpha;
+  DNGEOMEXTENSION(pGeom)->m_fCurrentAlphaValue = fAlpha;
 
   for (int32 i = 0; i < numVertices; i++) {
     pPrelit[i].red =
@@ -160,7 +197,7 @@ void UpdateAtomicPrelitColours(RpAtomic *pAtomic, float fBalance) {
     pPrelit[i].green =
         (pDayTable[i].green * fInverse) + (pNightTable[i].green * fBalance);
     pPrelit[i].alpha =
-        (pDayTable[i].alpha * fInverse) + (pNightTable[i].alpha * fBalance);
+        (pDayTable[i].alpha * fAlphaInverse) + (pNightTable[i].alpha * fAlpha);
   }
 
   RpGeometryUnlock(pLocked);
@@ -191,13 +228,13 @@ void *CCustomBuildingDNPipeline::pluginExtraVertColourDestructorCB(
   RwRGBA *pTable = DNGEOMNIGHTCOLTABLE(pGeom);
   if (pTable) {
     CMemoryMgr::Free(pTable);
-    DNGEOMNIGHTCOLTABLE(pGeom) = NULL;
+    DNGEOMNIGHTCOLTABLE(pGeom) = nullptr;
   }
 
   pTable = DNGEOMDAYCOLTABLE(pGeom);
   if (pTable) {
     CMemoryMgr::Free(pTable);
-    DNGEOMDAYCOLTABLE(pGeom) = NULL;
+    DNGEOMDAYCOLTABLE(pGeom) = nullptr;
   }
 
   return object;
@@ -225,7 +262,7 @@ RwInt32 CCustomBuildingDNPipeline::pluginExtraVertColourStreamGetSizeCB(
     const void *pData, RwInt32 offset, RwInt32 size) {
   RpGeometry *pGeom = (RpGeometry *)pData;
 
-  if (pGeom == NULL)
+  if (pGeom == nullptr)
     return 0;
 
   const uint32 uiSize =
@@ -238,6 +275,30 @@ RwStream *CCustomBuildingDNPipeline::pluginExtraVertColourStreamReadCB(
   RpGeometry *pGeom = (RpGeometry *)pData;
   CDNGeomExtension *pGeomExtension = DNGEOMEXTENSION(pGeom);
 
+  // #5949: a PS2 geometry (the player's own PS2 gta3.img) got its night
+  // colours with its native data; the PS2's chunk is skipped
+  if (_rpSkyGeometryIsDecoded(pGeom)) {
+    RwRGBA *pNight = _rpSkyGeometryTakeNightColours(pGeom);
+
+    if (!RwStreamSkip(pStream, len))
+      pStream = nullptr;
+    if (pNight != nullptr) {
+      const int32 count = pGeom->numVertices;
+
+      pGeomExtension->m_pNightColTable =
+          (RwRGBA *)CMemoryMgr::Malloc(count * sizeof(RwRGBA), 0);
+      pGeomExtension->m_pDayColTable =
+          (RwRGBA *)CMemoryMgr::Malloc(count * sizeof(RwRGBA), 0);
+      pGeomExtension->m_fCurrentDNValue = 1.0f;
+      memcpy(pGeomExtension->m_pNightColTable, pNight, count * sizeof(RwRGBA));
+      if (pGeom->preLitLum != nullptr)
+        memcpy(pGeomExtension->m_pDayColTable, pGeom->preLitLum,
+               count * sizeof(RwRGBA));
+      RwFree(pNight);
+    }
+    return pStream;
+  }
+
   uint32 trash;
   RwStreamRead(pStream, &trash, sizeof(uint32));
 
@@ -247,6 +308,7 @@ RwStream *CCustomBuildingDNPipeline::pluginExtraVertColourStreamReadCB(
     pGeomExtension->m_pDayColTable =
         (RwRGBA *)CMemoryMgr::Malloc(pGeom->numVertices * sizeof(RwRGBA), 0);
     pGeomExtension->m_fCurrentDNValue = 1.0f;
+    pGeomExtension->m_fCurrentAlphaValue = 1.0f;
 
     RwStreamRead(pStream, pGeomExtension->m_pNightColTable,
                  pGeom->numVertices * sizeof(RwRGBA));
@@ -284,7 +346,7 @@ RwRGBA *GetExtraColorPtr(RpGeometry *pGeom) {
 // the out-of-line copy (0x5D6EB0) its argument in eax
 static RwTexture *GetFXMatEnvTexture(RpMaterial *pMaterial) {
   if (!pMaterial)
-    return NULL;
+    return nullptr;
 
   rpMatFXMaterialData *pMaterialData = *MATFXMATERIALGETDATA(pMaterial);
 
@@ -318,7 +380,7 @@ void CCustomBuildingDNPipeline::SetFxEnvTexture(RpMaterial *pMaterial,
 RwTexture *CCustomBuildingDNPipeline::GetFxEnvTexture(RpMaterial *pMaterial) {
   CustomEnvMapPipeMaterialData *pData = ENVMAPPIPEDATAPTR(pMaterial);
   if (!pData)
-    return NULL;
+    return nullptr;
 
   return pData->pEnvTexture;
 }
@@ -413,7 +475,7 @@ CCustomBuildingDNPipeline::CustomPipeMaterialSetup(RpMaterial *pMaterial,
 
   const RpMatFXMaterialFlags effects = RpMatFXMaterialGetEffects(pMaterial);
   if (effects == rpMATFXEFFECTENVMAP)
-    SetFxEnvTexture(pMaterial, NULL);
+    SetFxEnvTexture(pMaterial, nullptr);
 
   uint32 passMask = 0;
 
@@ -431,7 +493,7 @@ CCustomBuildingDNPipeline::CustomPipeMaterialSetup(RpMaterial *pMaterial,
 RpAtomic *CCustomBuildingDNPipeline::CustomPipeAtomicSetup(RpAtomic *pAtomic) {
   RpGeometry *pGeometry = RpAtomicGetGeometry(pAtomic);
 
-  RpGeometryForAllMaterials(pGeometry, CustomPipeMaterialSetup, NULL);
+  RpGeometryForAllMaterials(pGeometry, CustomPipeMaterialSetup, nullptr);
   // PC D3D9: RpD3D9GeometrySetUsageFlags(pGeometry,
   // rpD3D9GEOMETRYUSAGE_DYNAMICPRELIT), a dynamic vertex buffer for the prelit
   // colours nvc changes; RWMBR's arrays have no such hint
@@ -445,13 +507,28 @@ RpAtomic *CCustomBuildingDNPipeline::CustomPipeAtomicSetup(RpAtomic *pAtomic) {
 // of the atomics each frame, chosen by their address, or them all at once when
 // the balance moved further
 void nvc(RpAtomic *pAtomic, RwBool bForce) {
-  if (pAtomic == NULL ||
+  if (pAtomic == nullptr ||
       CCustomBuildingDNPipeline::ObjPipeline != pAtomic->pipeline)
     return;
 
   // a named single-use float is a paren node (#615 in the scheduler's log),
   // which puts the fsub a cycle later and bForce's load ahead of it, as the
   // original has them (#800)
+  // PS2 Visuals (#5791): the PS2's every-frame mix, made again a step at a
+  // time with no turns (CBuildingLightingPS2::DNUpdate)
+  const CDNGeomExtension *pExtension =
+      DNGEOMEXTENSION(RpAtomicGetGeometry(pAtomic));
+  const RwInt32 ps2Update = CBuildingLightingPS2::DNUpdate(
+      pExtension->m_fCurrentDNValue, pExtension->m_fCurrentAlphaValue,
+      CCustomBuildingDNPipeline::m_fDNBalanceParam);
+  if (ps2Update > 0 || (ps2Update == 0 && bForce)) {
+    UpdateAtomicPrelitColours(pAtomic,
+                              CCustomBuildingDNPipeline::m_fDNBalanceParam);
+    return;
+  }
+  if (ps2Update == 0)
+    return;
+
   float fCurrent =
       DNGEOMEXTENSION(RpAtomicGetGeometry(pAtomic))->m_fCurrentDNValue;
   float fDifference =
@@ -487,7 +564,7 @@ RwBool CCustomBuildingDNPipeline::ExtraVertColourPluginAttach() {
   ms_extraVertColourPluginOffset = RpGeometryRegisterPlugin(
       sizeof(CDNGeomExtension), rwID_EXTRAVERTCOLOURPLUGIN,
       pluginExtraVertColourConstructorCB, pluginExtraVertColourDestructorCB,
-      NULL);
+      nullptr);
   if (ms_extraVertColourPluginOffset != -1) {
     if (RpGeometryRegisterPluginStream(
             rwID_EXTRAVERTCOLOURPLUGIN, pluginExtraVertColourStreamReadCB,

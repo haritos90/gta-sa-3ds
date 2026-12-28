@@ -65,15 +65,15 @@ struct tVehicleAudioSettings {
   float EngineVolumeOffset;     // 0x20
 };
 
-typedef struct {
+struct tEngineSound {
   Int16 EngineSoundType;
   CAESound *SoundPtr;
-} tEngineSound;
+};
 
-typedef struct {
+struct tDummyEngineSlot {
   Int16 BankId;
   Int16 NumberOfUsers;
-} tDummyEngineSlot;
+};
 
 // the dummy engine slots (s_DummyEngineSlots). Real name unknown: Android has
 // the literal
@@ -110,15 +110,15 @@ public:
     nBaseVehicleType = -1;
     bDistanceCalculated = FALSE;
     fDistSqr = 0.0f;
-    pVehicle = NULL;
-    pTransmission = NULL;
+    pVehicle = nullptr;
+    pTransmission = nullptr;
     nModelIndexMinusOffset = 0;
     fSpeed = 0.0f;
     ThisAccel = 0;
     ThisBrake = 0;
     fAbsSpeed = 0.0f;
     fSpeedRatio = 0.0f;
-    p_fGasPedalAudioRevs = NULL;
+    p_fGasPedalAudioRevs = nullptr;
     fPrevSpeed = 0.0f;
     RealGear = 0;
     bHandbrakeOn = FALSE;
@@ -208,7 +208,7 @@ public:
   }
   void AddAudioEvent(tAudioEvent AudioEvent, float fParam1);
   void AddAudioEvent(tAudioEvent AudioEvent, CEntity *pEntity);
-  virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime); // vtable 0
+  void UpdateParameters(CAESound *pSound, Int16 PlayTime) override; // vtable 0
   static void StaticInitialise();
   static tVehicleAudioSettings *StaticGetPlayerVehicleAudioSettingsForRadio();
   static void DisableHelicoptors();

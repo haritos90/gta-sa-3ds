@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_impound: hand-built from shapes (Android 64x64 reference). Impound: blue car (gradient) with window, headlight, two wheels (shared wheel shapes with the bulldozer).
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_impound">
+  <defs>
+    <g id="car">
+      <path id="car-body" d="M14,8 H40 Q45,8 47,14 L49,22 H54 Q58,22 58,26 V40 Q58,43 55,43 H8 Q6,43 6,40 V24 Q6,20 10,19 L11,13 Q12,8 14,8 Z"/>
+      <circle cx="18" cy="46" r="9"/>
+      <circle cx="40" cy="46" r="9"/>
+    </g>
+    <linearGradient id="car-shade" x1="0" y1="8" x2="0" y2="43" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3a82dc"/>
+      <stop offset="0.5" stop-color="#1c5cb8"/>
+      <stop offset="1" stop-color="#103c80"/>
+    </linearGradient>
+    <radialGradient id="tyre-shade" cx="0.45" cy="0.4" r="0.6" >
+      <stop offset="0" stop-color="#6a6a6a"/>
+      <stop offset="1" stop-color="#262626"/>
+    </radialGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the silhouette stroked 11)" style="fill:#000000;stroke:#000000;stroke-width:11;stroke-linejoin:round">
+    <use xlink:href="#car"/>
+  </g>
+  <g id="body" inkscape:groupmode="layer" inkscape:label="body (gradient #car-shade)" style="fill:url(#car-shade)">
+    <path d="M14,8 H40 Q45,8 47,14 L49,22 H54 Q58,22 58,26 V40 Q58,43 55,43 H8 Q6,43 6,40 V24 Q6,20 10,19 L11,13 Q12,8 14,8 Z"/>
+  </g>
+  <g id="window" inkscape:groupmode="layer" inkscape:label="window #dfe6ee" style="fill:#dfe6ee">
+    <path d="M15,12 H39 Q42,12 43,16 L44,21 H13 L14,15 Q14,12 15,12 Z"/>
+  </g>
+  <g id="headlight" inkscape:groupmode="layer" inkscape:label="headlight #f0c818" style="fill:#f0c818">
+    <rect x="52" y="27" width="4" height="6" rx="1"/>
+  </g>
+  <g id="wheels" inkscape:groupmode="layer" inkscape:label="wheels (radial gradient #tyre-shade)" style="fill:url(#tyre-shade)">
+    <circle cx="18" cy="46" r="9"/>
+    <circle cx="40" cy="46" r="9"/>
+  </g>
+  <g id="hubs" inkscape:groupmode="layer" inkscape:label="hubs #c8ccd0" style="fill:#c8ccd0">
+    <circle cx="18" cy="46" r="3.2"/>
+    <circle cx="40" cy="46" r="3.2"/>
+  </g>
+</svg>

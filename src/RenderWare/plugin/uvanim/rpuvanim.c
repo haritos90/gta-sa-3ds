@@ -7,10 +7,6 @@
 #include <rtanim.h>
 #include <rwcore.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/dev/rwsdk/plugin/uvanim/rpuvanim.c#18 $";
-
 /* the material's UV animation extension, at the offset the plugin was
  * registered with */
 #define MATERIALUVANIMEXTFROMMATERIAL(material)                                \
@@ -34,6 +30,15 @@ static RwFreeList *_rpUVAnimCustomDataFreeList;
 const RwV3d rpUVAnimPivot = {-0.5f, -0.5f, 0.0f};
 const RwV3d rpUVAnimInvPivot = {0.5f, 0.5f, 0.0f};
 
+/* RtAnimAnimationStreamWrite as the dictionary's write callback, which returns
+   non-NULL for success */
+static RtDictEntryType UVAnimStreamWrite(RtDictEntryConstType entry,
+                                         RwStream *stream) {
+  return RtAnimAnimationStreamWrite((const RtAnimAnimation *)entry, stream)
+             ? (RtDictEntryType)entry
+             : NULL;
+}
+
 RtDictSchema _rpUVAnimDictSchema = {
     "UVAnim",
     rwID_UVANIMDICT,
@@ -47,7 +52,7 @@ RtDictSchema _rpUVAnimDictSchema = {
     (RtDictEntryStreamGetSizeCallBack *)RtAnimAnimationStreamGetSize,
     (RtDictEntryStreamReadCallBack *)RtAnimAnimationStreamRead,
     NULL,
-    (RtDictEntryStreamWriteCallBack *)RtAnimAnimationStreamWrite,
+    UVAnimStreamWrite,
 };
 
 RtAnimInterpolatorInfo _rpUVAnimLinearInterpolatorInfo = {

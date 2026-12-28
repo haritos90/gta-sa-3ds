@@ -74,10 +74,6 @@ const DDSPixelFormat DDSPF_R5G6B5 = {sizeof(DDSPixelFormat),
                                      0x0000001f,
                                      0x00000000};
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/d3d9/d3d9dxttex.c#5 $";
-
 /* The D3D9 driver's DXT textures (the SDK's driver/d3d9/d3d9dxttex.obj in
    rwcore.lib, stamped 48 build 9044, which has the game's bytes but for
    RwD3D9RasterStreamReadDDS, which Rockstar changed). RwD3D9RasterStreamReadDDS
@@ -217,17 +213,8 @@ static __inline void GetColorBlockColors(const DXTColBlock *pBlock,
 }
 
 /* DXT1's copy of GetColorBlockColors, whose transparent colour is black and
-   which says whether the block is a three-colour one with transparency: the
-   original stores col_3 as four zero bytes where DXT3's is 00 ff ff 00, and
-   tests the colours once, which VC6 gives from the returned constant on each
-   path. The bytes show a call: VC6 refers to an inlined call's arguments right
-   to left, so col_3 is referred to before col_2 and wins their tie for ebx
-   (docs/symptoms/2026-11-24-1430); written out in the caller with a flag set in
-   each arm, the two swap registers and 10 lines are off (solo97, fmc, fmd).
-   Real name unknown: named after GetColorBlockColors, as DXT1's own copy (was
-   sub_81e720_inline, then `static __inline`, FAKEMATCH #2547). A plain static
-   is enough: a static referred to once is always offered to VC6's inliner,
-   whatever its size, and DXT1's budget expands it (vch, 2026-11-25) */
+   which says whether the block is a three-colour one with transparency. Real
+   name unknown: named after GetColorBlockColors (was sub_81e720_inline) */
 static RwBool GetColorBlockColorsDXT1(const DXTColBlock *pBlock,
                                       Color8888 *col_0, Color8888 *col_1,
                                       Color8888 *col_2, Color8888 *col_3,
@@ -291,22 +278,8 @@ static RwBool GetColorBlockColorsDXT1(const DXTColBlock *pBlock,
 }
 
 /* DXT1's three-colour blocks: DecodeColorBlock's loop, saying whether a texel
-   took col_3, the transparent colour. The SDK object's switch labels
-   (rwcore.lib's d3d9dxttex.obj, the original's bytes) say this loop was an
-   inlined function's and not DXT1's own text: VC6 numbers a function's own case
-   labels as it reads it (two apart, ~1000 below the function's later labels),
-   and an inlined copy's as it compiles the caller (one apart). The object's
-   three-colour cases are $L53048-53051, one apart, twenty below
-   DecodeColorBlock's copy (53068-53071), and with this helper defined ahead of
-   DecodeColorBlock every $L of the file is the object's, offset by one constant
-   (cases 0-3, +20, +46 the tables, DXT3's +69 and +104, DXT5's +126 and +143);
-   defined after it, cases 2 and 3 are one further on, and written in DXT1, 974
-   below. Walking its own parameter, it also gives the registers that a copy of
-   the texel pointer in DXT1 had to (rwsdk, 2026-11-18). Real name unknown: an
-   inlined helper leaves no symbol, and libGTASA has no CU for this file, so
-   it's named after DecodeColorBlock, as DXT1's three-colour copy (was
-   sub_81e720_inline2, then `static __inline`, FAKEMATCH #2547). Referred to
-   once, it's expanded as a plain static too (vch, 2026-11-25) */
+   took col_3, the transparent colour. Real name unknown: named after
+   DecodeColorBlock (was sub_81e720_inline2) */
 static RwBool DecodeColorBlockDXT1(RwUInt32 *pImPos,
                                    const DXTColBlock *pColorBlock,
                                    RwInt32 width, const RwUInt32 *col_0,

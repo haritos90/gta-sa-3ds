@@ -33,10 +33,20 @@
 // at sea level. Real name unknown
 #define SPRITE_HORIZON_DIST 3000.0f // real name unknown
 
-typedef struct {
+// PS2 Visuals (#5791): the PS2's sprite programs size a world sprite (a corona,
+// a light's fog) in pixels of its 640 x 448 screen times the depth, as wide as
+// it is high there, so round on its 4:3 picture. CalcScreenCoors' ScaleX and
+// ScaleY are the screen's width and height over the depth: a PS2 half size of
+// n is n / SPRITE_PS2_SCREEN_WIDTH of ScaleX across and n /
+// SPRITE_PS2_SCREEN_HEIGHT of ScaleY down. PC's sprites are as wide as the
+// screen's width and as high as its height, 4:3 ovals
+#define SPRITE_PS2_SCREEN_WIDTH 640.0f
+#define SPRITE_PS2_SCREEN_HEIGHT 448.0f
+
+struct VertexBuffer {
   RwIm3DVertex m_3d[TEMPBUFFERVERTSIZE];
   RwIm2DVertex m_2d[TEMPBUFFER2DVERTSIZE];
-} VertexBuffer;
+};
 
 extern VertexBuffer TempVertexBuffer;
 extern RwImVertexIndex TempBufferRenderIndexList[TEMPBUFFERINDEXSIZE];

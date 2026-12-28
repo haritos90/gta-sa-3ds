@@ -12,7 +12,7 @@ typedef uint32_t u_native;
 
 typedef int32_t s_native;
 #else
-typedef unsigned long long u_native;
+using u_native = unsigned long long;
 
-typedef long long s_native;
+using s_native = long long;
 #endif

@@ -216,7 +216,7 @@ public:
     SlowingDownForCar = false;
     SlowingDownForPed = false;
     NumPathNodes = 0;
-    pTargetEntity = NULL;
+    pTargetEntity = nullptr;
     LastTimeMoving = LastTimeNotStuck = CTimer::GetTimeInMilliseconds();
     bAlwaysInFastLane = false;
     bAlwaysInSlowLane = false;
@@ -240,7 +240,7 @@ public:
     LaneChangeCounter =
         (CGeneral::GetRandomNumber() & AUTOPILOT_LANE_CHANGE_RANDOM_MASK) +
         AUTOPILOT_LANE_CHANGE_MIN;
-    pObstructingEntity = NULL;
+    pObstructingEntity = nullptr;
     MaxSpeedBuffer = 0.0f;
     // A fix of PC's own (#4427, msanA): PC never set FramesFloating, so a car's
     // first CCarCtrl::DragCarToPoint (a car on rails) read the vehicle pool

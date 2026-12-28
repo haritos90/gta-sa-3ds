@@ -228,7 +228,7 @@ static bool ReplaceScanFiles(bool whole) {
 }
 
 CAEUserRadioTrackManager::CAEUserRadioTrackManager() {
-  m_pTrackInfo = NULL;
+  m_pTrackInfo = nullptr;
   m_bTracksLoaded = false;
   m_bInitialised = false;
   m_nNumTracks = 0;
@@ -339,7 +339,7 @@ bool CAEUserRadioTrackManager::readSaUtraxDat() {
   // whole tracks of a scan are all taken, as before
   tUserTrackInfo *pTrackInfo =
       size > 0 ? (tUserTrackInfo *)CMemoryMgr::Malloc(size, MEMORY_MAY_FAIL)
-               : NULL;
+               : nullptr;
   UInt32 numTracks = 0;
 
   if (pTrackInfo && CFileMgr::Read(file, (char *)pTrackInfo, size) == size) {
@@ -373,7 +373,7 @@ bool CAEUserRadioTrackManager::readSaUtraxDat() {
 // a new[] copy of the track's path, or NULL
 char *CAEUserRadioTrackManager::GetTrackPath(Int32 TrackID) {
   if (TrackID >= m_nNumTracks)
-    return NULL;
+    return nullptr;
 
   // the stream thread's: by its full path, without moving the current folder
   // (see UserFilesFolder)
@@ -381,7 +381,7 @@ char *CAEUserRadioTrackManager::GetTrackPath(Int32 TrackID) {
   s_native file = CFileMgr::OpenFile(pFilesPath, "rb");
   delete[] pFilesPath;
   if (!file) // as in readSaUtraxDat
-    return NULL;
+    return nullptr;
 
   char *pPath = new char[m_pTrackInfo[TrackID].m_nPathLength + 1];
 
@@ -393,7 +393,7 @@ char *CAEUserRadioTrackManager::GetTrackPath(Int32 TrackID) {
   // were
   if (read != m_pTrackInfo[TrackID].m_nPathLength) {
     delete[] pPath;
-    return NULL;
+    return nullptr;
   }
   pPath[m_pTrackInfo[TrackID].m_nPathLength] = '\0';
   return pPath;
@@ -406,7 +406,7 @@ CAEUserRadioTrackManager::RetrievePathFromShortcutFile(const char *pShortcut) {
   // the Linux port has no shell links: a symbolic link in "User Tracks" stands
   // for a shortcut, and the scan follows it as a file or folder (the port's
   // FindFirstFileA and GetFileAttributesA see through it)
-  return NULL;
+  return nullptr;
 #else
   IShellLinkA *pShellLink;
   IPersistFile *pPersistFile;
@@ -463,7 +463,7 @@ Int32 CAEUserRadioTrackManager::GetNextTrackID() {
     do
       TrackID = CAEAudioUtility::GetRandomNumberInRange(0, m_nNumTracks - 1);
     while (m_nNumTracks > 1 &&
-           TrackID == FrontEndMenuManager.m_PrefsLastUserTrackID);
+           (uint32)TrackID == FrontEndMenuManager.m_PrefsLastUserTrackID);
     FrontEndMenuManager.m_PrefsLastUserTrackID = TrackID;
     return TrackID;
   }
@@ -528,10 +528,10 @@ CAEStreamingDecoder *CAEUserRadioTrackManager::CreateDecoder(Int32 TrackID) {
 #ifdef PLATFORM_3DS
   PortUserTrackLockScope trackLock;
   if (!m_bTracksLoaded || !m_pTrackInfo)
-    return NULL;
+    return nullptr;
 #else
   if (!m_bTracksLoaded)
-    return NULL;
+    return nullptr;
 #endif
   // PC's media scan at startup (AEAudioHardwarePC.cpp's, with the auto scan on)
   // runs before InitializeUtrax, which is what gives .mp3 to Windows Media when
@@ -551,13 +551,13 @@ CAEStreamingDecoder *CAEUserRadioTrackManager::CreateDecoder(Int32 TrackID) {
   }
   if (TrackID < 0 || TrackID >= m_nNumTracks ||
       !m_bDecoderAvailable[m_pTrackInfo[TrackID].m_nType])
-    return NULL;
+    return nullptr;
 
   char *pPath = GetTrackPath(TrackID);
 
   if (!pPath)
-    return NULL;
-  CAEStreamingDecoder *pDecoder = NULL;
+    return nullptr;
+  CAEStreamingDecoder *pDecoder = nullptr;
 
   if (m_pTrackInfo[TrackID].m_nType == USER_TRACK_QUICKTIME)
     pDecoder = new CAudioFileQT(pPath, TrackID);
@@ -565,7 +565,7 @@ CAEStreamingDecoder *CAEUserRadioTrackManager::CreateDecoder(Int32 TrackID) {
     CAEDataStream *pStream = new CAEDataStream(TrackID, pPath, 0, 0, false);
 
     if (!pStream)
-      return NULL;
+      return nullptr;
 
     // the stream thread's: the scan wrote full paths (from the user's folder,
     // or a shortcut's target), so the open needs no current folder (see
@@ -573,7 +573,7 @@ CAEStreamingDecoder *CAEUserRadioTrackManager::CreateDecoder(Int32 TrackID) {
     bool bInitialised = pStream->Initialise();
     if (!bInitialised) {
       delete pStream;
-      return NULL;
+      return nullptr;
     }
 
     switch (m_pTrackInfo[TrackID].m_nType) {
@@ -704,7 +704,7 @@ DWORD WINAPI writeUtraxThread(LPVOID pParam) {
   CAEUserRadioTrackManager *pUserTracks = (CAEUserRadioTrackManager *)pParam;
   Int32 offset = 0;
 
-  CoInitialize(NULL);
+  CoInitialize(nullptr);
   std::vector<tUserTrackInfo *> tracks;
 
   // this thread's files and folder by their full paths, without moving the
@@ -776,9 +776,10 @@ bool CAEUserRadioTrackManager::startUtraxThread() {
     gbStopScan = false;
 #endif
     m_nScanState = USER_TRACKS_SCAN_RUNNING;
-    m_hThread = CreateThread(NULL, 0, writeUtraxThread, this, 0, &m_ThreadID);
+    m_hThread =
+        CreateThread(nullptr, 0, writeUtraxThread, this, 0, &m_ThreadID);
 #ifdef PLATFORM_3DS
-    if (m_hThread == NULL)
+    if (m_hThread == nullptr)
       m_nScanState = USER_TRACKS_SCAN_IDLE;
 #endif
     return false;

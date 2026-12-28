@@ -4,10 +4,6 @@
 #include "baerr.h"
 #include "bamemory.h"
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/batkreg.c#2 $";
-
 static RwFreeList toolkitRegEntriesSpace;
 static RwFreeList *toolkitRegEntries;
 /* In the order of Android's batkreg.h, and set to 0: the original's .bss has

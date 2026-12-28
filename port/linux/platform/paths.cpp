@@ -63,7 +63,7 @@ namespace {
 const size_t kGamePathLimit = 64;
 
 std::string CurrentDirectory() {
-  char *text = getcwd(NULL, 0); // glibc's: as long as it takes
+  char *text = getcwd(nullptr, 0); // glibc's: as long as it takes
   std::string folder = text ? text : ".";
   free(text);
   return folder;
@@ -201,7 +201,7 @@ const char *PortUserDirectory() {
     const char *home = getenv("HOME");
     if (!home || !*home) {
       struct passwd *user = getpwuid(getuid());
-      home = user && user->pw_dir && *user->pw_dir ? user->pw_dir : NULL;
+      home = user && user->pw_dir && *user->pw_dir ? user->pw_dir : nullptr;
     }
     if (own && *own)
       folder = Absolute(own);
@@ -238,7 +238,7 @@ const char *PortCacheDirectory() {
     const char *home = getenv("HOME");
     if (!home || !*home) {
       struct passwd *user = getpwuid(getuid());
-      home = user && user->pw_dir && *user->pw_dir ? user->pw_dir : NULL;
+      home = user && user->pw_dir && *user->pw_dir ? user->pw_dir : nullptr;
     }
     if (own && *own)
       folder = std::string(PortUserDirectory()) + "/cache";
@@ -286,7 +286,7 @@ bool PortSelectDataDirectory(int *argc, char **argv) {
   // the user folder first: a relative $GTASA_USER_DIR is the starting folder's
   PortUserDirectory();
 
-  const char *given = NULL;
+  const char *given = nullptr;
   int kept = 1;
   for (int i = 1; i < *argc; i++) {
 #if defined(__APPLE__)
@@ -301,7 +301,7 @@ bool PortSelectDataDirectory(int *argc, char **argv) {
     else
       argv[kept++] = argv[i];
   }
-  argv[kept] = NULL;
+  argv[kept] = nullptr;
   *argc = kept;
 
   const char *source = "--data";
@@ -366,7 +366,7 @@ extern "C" char *gtasa_getcwd(char *buffer, size_t size) {
   std::string folder = GamePath(CurrentDirectory());
   if (!buffer || folder.size() + 1 > size) {
     errno = ERANGE;
-    return NULL;
+    return nullptr;
   }
   memcpy(buffer, folder.c_str(), folder.size() + 1);
   return buffer;

@@ -96,7 +96,7 @@ public:
   bool IsPickUpCloseEnoughForObjects();
   bool PickUpShouldBeInvisible();
   static Int32 FindTextIndexForString(char *pString);
-  static char *FindStringForTextIndex(Int32 TextIndex);
+  static const char *FindStringForTextIndex(Int32 TextIndex);
 };
 
 struct CPickupMessage {

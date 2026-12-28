@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Normal|Win32">
+      <Configuration>Normal</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Normal|x64">
+      <Configuration>Normal</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{DA5AF4F7-75B0-5542-8F20-9856839F64BD}</ProjectGuid>
+    <RootNamespace>lunasvg</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Normal|Win32'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+    <CharacterSet>NotSet</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Normal|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+    <CharacterSet>NotSet</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Normal|Win32'">
+    <OutDir>$(MSBuildProjectDirectory)\..\..\build\ide\vs2025\$(Platform)\</OutDir>
+    <IntDir>$(MSBuildProjectDirectory)\..\..\build\ide\vs2025\$(Platform)\lunasvg\</IntDir>
+    <IncludePath>$(IncludePath)</IncludePath>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Normal|x64'">
+    <OutDir>$(MSBuildProjectDirectory)\..\..\build\ide\vs2025\$(Platform)\</OutDir>
+    <IntDir>$(MSBuildProjectDirectory)\..\..\build\ide\vs2025\$(Platform)\lunasvg\</IntDir>
+    <IncludePath>$(IncludePath)</IncludePath>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Normal|Win32'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory)\..\..\thirdparty\lunasvg-3.5.0\include;$(MSBuildProjectDirectory)\..\..\thirdparty\lunasvg-3.5.0\source;$(MSBuildProjectDirectory)\..\..\thirdparty\lunasvg-3.5.0\plutovg\include;$(MSBuildProjectDirectory)\..\..\thirdparty\lunasvg-3.5.0\plutovg\source;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>LUNASVG_BUILD;PLUTOVG_BUILD;LUNASVG_BUILD_STATIC;PLUTOVG_BUILD_STATIC;LUNASVG_DISABLE_LOAD_SYSTEM_FONTS;PLUTOVG_DISABLE_FONT_FACE_CACHE_LOAD;WIN32;_WINDOWS;GTASA_PORT_AUDIO_OPENAL;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <Optimization>MaxSpeed</Optimization>
+      <WarningLevel>Level1</WarningLevel>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <ConformanceMode>false</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Normal|x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory)\..\..\thirdparty\lunasvg-3.5.0\include;$(MSBuildProjectDirectory)\..\..\thirdparty\lunasvg-3.5.0\source;$(MSBuildProjectDirectory)\..\..\thirdparty\lunasvg-3.5.0\plutovg\include;$(MSBuildProjectDirectory)\..\..\thirdparty\lunasvg-3.5.0\plutovg\source;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>LUNASVG_BUILD;PLUTOVG_BUILD;LUNASVG_BUILD_STATIC;PLUTOVG_BUILD_STATIC;LUNASVG_DISABLE_LOAD_SYSTEM_FONTS;PLUTOVG_DISABLE_FONT_FACE_CACHE_LOAD;_WINDOWS;NOASM;RWINT32FROMFLOAT;GTASA_PORT_AUDIO_OPENAL;GTASA_PORT_USERTRACKS_FFMPEG;_CRT_SECURE_NO_WARNINGS;_CRT_NONSTDC_NO_WARNINGS;_WINSOCK_DEPRECATED_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <Optimization>MaxSpeed</Optimization>
+      <WarningLevel>Level1</WarningLevel>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <ConformanceMode>false</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\graphics.cpp" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\lunasvg.cpp" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svgelement.cpp" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svggeometryelement.cpp" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svglayoutstate.cpp" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svgpaintelement.cpp" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svgparser.cpp" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svgproperty.cpp" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svgrenderstate.cpp" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svgtextelement.cpp" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-blend.c" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-canvas.c" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-font.c" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-math.c" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-raster.c" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-stroker.c" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-matrix.c" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-paint.c" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-path.c" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-rasterize.c" />
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-surface.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\include\lunasvg.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\graphics.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svgelement.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svggeometryelement.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svglayoutstate.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svgpaintelement.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svgparserutils.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svgproperty.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svgrenderstate.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svgtextelement.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\include\plutovg.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-math.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-raster.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-stroker.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-types.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-private.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-stb-image-write.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-stb-image.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-stb-truetype.h" />
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-utils.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

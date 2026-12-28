@@ -33,8 +33,8 @@ typedef RwUInt32 RtDictEntryStreamGetSizeCallBack(RtDictEntryConstType);
 
 typedef RtDictEntryType RtDictEntryStreamReadCallBack(RwStream *);
 
-typedef const RtDictEntryType
-RtDictEntryStreamWriteCallBack(RtDictEntryConstType, RwStream *);
+typedef RtDictEntryType RtDictEntryStreamWriteCallBack(RtDictEntryConstType,
+                                                       RwStream *);
 
 typedef RtDict *RtDictStreamReadCompatibilityCallBack(RwStream *);
 

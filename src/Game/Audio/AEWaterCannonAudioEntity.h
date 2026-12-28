@@ -10,9 +10,9 @@ class CAESound;
 class CVector;
 class CWaterCannon;
 
-typedef struct {
+struct tWaterCannonSound {
   CAESound *SoundPtr;
-} tWaterCannonSound;
+};
 
 // The water cannon sound indices, from libGTASA's
 // AEWaterCannonAudioEntity.h:26.
@@ -38,7 +38,7 @@ public:
   void Initialise(CWaterCannon *pWaterCannon);
   void Terminate();
   void AddAudioEvent(tAudioEvent AudioEvent, CVector &vPosition);
-  virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime);
+  void UpdateParameters(CAESound *pSound, Int16 PlayTime) override;
   void Service();
   void SetSplashInfo(CVector vPosition, float fStrength);
   void ClearSplashInfo();

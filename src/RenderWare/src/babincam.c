@@ -5,10 +5,6 @@
 #include "bacamera.h"
 #include "plcore/baerr.h"
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/babincam.c#1 $";
-
 /* rwStreamCamera (RwCameraChunkInfo) and the functions' declarations come from
  * rwcore.h. RwMemRealToFloat32, RwMemLittleEndian32, RwMemNative32 and
  * RwMemFloat32ToReal are empty macros on PC, so they leave nothing in the code

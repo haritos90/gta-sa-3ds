@@ -32,8 +32,8 @@ class FxInterpInfoFloat_c : public FxInterpInfo_c {
 public:
   float **m_keys;
   FxInterpInfoFloat_c();
-  virtual ~FxInterpInfoFloat_c();
-  virtual void Load(s_native fileId);
+  ~FxInterpInfoFloat_c() override;
+  void Load(s_native fileId) override;
   void GetVal(float *values, float t);
   float GetVal(int32 attribId, float t, float dt);
 };
@@ -42,8 +42,8 @@ class FxInterpInfoU255_c : public FxInterpInfo_c {
 public:
   uint16 **m_keys;
   FxInterpInfoU255_c();
-  virtual ~FxInterpInfoU255_c();
-  virtual void Load(s_native fileId);
+  ~FxInterpInfoU255_c() override;
+  void Load(s_native fileId) override;
   void GetVal(float *values, float t);
 };
 
@@ -51,8 +51,8 @@ class FxInterpInfo32_c : public FxInterpInfo_c {
 public:
   int16 **m_keys;
   FxInterpInfo32_c();
-  virtual ~FxInterpInfo32_c();
-  virtual void Load(s_native fileId);
+  ~FxInterpInfo32_c() override;
+  void Load(s_native fileId) override;
   void GetVal(float *values, float t);
 };
 
@@ -60,7 +60,7 @@ class FxInterpInfo255_c : public FxInterpInfo_c {
 public:
   int16 **m_keys;
   FxInterpInfo255_c();
-  virtual ~FxInterpInfo255_c();
-  virtual void Load(s_native fileId);
+  ~FxInterpInfo255_c() override;
+  void Load(s_native fileId) override;
   void GetVal(float *values, float t);
 };

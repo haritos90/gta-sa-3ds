@@ -350,7 +350,7 @@ void BeginFrame() {
     PortWaitNote("the GPU: a frame's fence (vkWaitForFences)");
     Check(vkWaitForFences(device, 1, &frame.fence, VK_TRUE, UINT64_MAX),
           "vkWaitForFences");
-    PortWaitNote(NULL);
+    PortWaitNote(nullptr);
     Check(vkResetFences(device, 1, &frame.fence), "vkResetFences");
     frame.submitted = false;
   }
@@ -369,7 +369,7 @@ VkSampler MakeSampler(VkFilter filter) {
       VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
   info.maxLod = 0.0f;
   VkSampler sampler;
-  Check(vkCreateSampler(device, &info, NULL, &sampler), "vkCreateSampler");
+  Check(vkCreateSampler(device, &info, nullptr, &sampler), "vkCreateSampler");
   return sampler;
 }
 
@@ -421,14 +421,14 @@ void CreateBackImages(VKImage &color, VKImage &depth, VKImage &multisampled,
               VK_IMAGE_ASPECT_COLOR_BIT);
   CreateImage(depth, width, height, 1, depthFormat,
               VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-              VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, NULL,
+              VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, nullptr,
               samples);
   if (samples > VK_SAMPLE_COUNT_1_BIT)
     CreateImage(multisampled, width, height, 1, ColourFormat(),
                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                     VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                     VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                VK_IMAGE_ASPECT_COLOR_BIT, NULL, samples);
+                VK_IMAGE_ASPECT_COLOR_BIT, nullptr, samples);
   Cmd();
   EndRendering();
   Transition(color, VK_IMAGE_LAYOUT_GENERAL);
@@ -556,10 +556,10 @@ void FindSampleCounts() {
 
 void DestroySwapchainViews() {
   for (size_t i = 0; i < swapViews.size(); i++)
-    vkDestroyImageView(device, swapViews[i], NULL);
+    vkDestroyImageView(device, swapViews[i], nullptr);
   swapViews.clear();
   for (size_t i = 0; i < presentSemaphores.size(); i++)
-    vkDestroySemaphore(device, presentSemaphores[i], NULL);
+    vkDestroySemaphore(device, presentSemaphores[i], nullptr);
   presentSemaphores.clear();
 }
 
@@ -592,7 +592,7 @@ bool MakeSwapchain() {
   // mode every driver has)
   uint32_t numModes = 0;
   vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &numModes,
-                                            NULL);
+                                            nullptr);
   std::vector<VkPresentModeKHR> modes(numModes);
   vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &numModes,
                                             Data(modes));
@@ -660,11 +660,11 @@ bool MakeSwapchain() {
   if (windowExtension)
     info.pNext = PortWindowVulkanSwapchainNext();
   VkSwapchainKHR newSwapchain;
-  if (!Check(vkCreateSwapchainKHR(device, &info, NULL, &newSwapchain),
+  if (!Check(vkCreateSwapchainKHR(device, &info, nullptr, &newSwapchain),
              "vkCreateSwapchainKHR"))
     return false;
   if (swapchain)
-    vkDestroySwapchainKHR(device, swapchain, NULL);
+    vkDestroySwapchainKHR(device, swapchain, nullptr);
   swapchain = newSwapchain;
   swapExtent = extent;
   // a new swapchain's presents are waited for again, after waits that didn't
@@ -696,7 +696,7 @@ bool MakeSwapchain() {
   }
 #endif
   DestroySwapchainViews();
-  vkGetSwapchainImagesKHR(device, swapchain, &count, NULL);
+  vkGetSwapchainImagesKHR(device, swapchain, &count, nullptr);
   swapImages.resize(count);
   vkGetSwapchainImagesKHR(device, swapchain, &count, Data(swapImages));
   for (uint32_t i = 0; i < count; i++) {
@@ -708,14 +708,14 @@ bool MakeSwapchain() {
     view.subresourceRange.levelCount = 1;
     view.subresourceRange.layerCount = 1;
     VkImageView imageView;
-    if (!Check(vkCreateImageView(device, &view, NULL, &imageView),
+    if (!Check(vkCreateImageView(device, &view, nullptr, &imageView),
                "swapchain view"))
       return false;
     swapViews.push_back(imageView);
     VkSemaphoreCreateInfo semaphoreInfo = {
         VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     VkSemaphore semaphore;
-    if (!Check(vkCreateSemaphore(device, &semaphoreInfo, NULL, &semaphore),
+    if (!Check(vkCreateSemaphore(device, &semaphoreInfo, nullptr, &semaphore),
                "vkCreateSemaphore"))
       return false;
     presentSemaphores.push_back(semaphore);
@@ -741,9 +741,9 @@ bool MakePresentPipeline(
   VkShaderModule pixel = CompileGLSL(pixelSource, false, name, 0);
   if (!vertex || !pixel) {
     if (vertex)
-      vkDestroyShaderModule(device, vertex, NULL);
+      vkDestroyShaderModule(device, vertex, nullptr);
     if (pixel)
-      vkDestroyShaderModule(device, pixel, NULL);
+      vkDestroyShaderModule(device, pixel, nullptr);
     if (pixelSource == presentPixel && !openFailure[0])
       snprintf(openFailure, sizeof(openFailure),
                "the swap's shaders don't compile to SPIR-V");
@@ -808,15 +808,15 @@ bool MakePresentPipeline(
   info.pRasterizationState = &raster;
   info.pMultisampleState = &multisample;
   info.pDepthStencilState =
-      format != VK_FORMAT_UNDEFINED ? &depthStencil : NULL;
+      format != VK_FORMAT_UNDEFINED ? &depthStencil : nullptr;
   info.pColorBlendState = &blend;
   info.pDynamicState = &dynamic;
   info.layout = pipelineLayout;
   bool made = Check(vkCreateGraphicsPipelines(device, pipelineCache, 1, &info,
-                                              NULL, &pipeline),
+                                              nullptr, &pipeline),
                     name);
-  vkDestroyShaderModule(device, vertex, NULL);
-  vkDestroyShaderModule(device, pixel, NULL);
+  vkDestroyShaderModule(device, vertex, nullptr);
+  vkDestroyShaderModule(device, pixel, nullptr);
   return made;
 }
 
@@ -958,7 +958,7 @@ uint32_t CommandBuffers(Frame &frame, VkCommandBuffer *cmds) {
                          VK_PIPELINE_STAGE_VERTEX_INPUT_BIT |
                              VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
                              VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                         0, 1, &memory, 0, NULL, (uint32_t)images.size(),
+                         0, 1, &memory, 0, nullptr, (uint32_t)images.size(),
                          Data(images));
     Check(vkEndCommandBuffer(frame.upload), "vkEndCommandBuffer (uploads)");
     frame.uploadImages.clear();
@@ -987,7 +987,7 @@ void Present() {
   // with $GTASA_PORT_SCREENSHOT_WINDOW the window's image as it's presented,
   // scaled and through the gamma ramp (rwmbr_gl.cpp's OS_ScreenSwapBuffers')
   static const bool windowShots =
-      getenv("GTASA_PORT_SCREENSHOT_WINDOW") != NULL;
+      getenv("GTASA_PORT_SCREENSHOT_WINDOW") != nullptr;
   char windowShot[1024] = "";
   int shotFrame = frameNumber;
   {
@@ -1056,7 +1056,7 @@ void Present() {
           ? vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, frame.acquire,
                                   VK_NULL_HANDLE, &imageIndex)
           : VK_ERROR_OUT_OF_DATE_KHR;
-  PortWaitNote(NULL);
+  PortWaitNote(nullptr);
   bool present = acquired == VK_SUCCESS || acquired == VK_SUBOPTIMAL_KHR;
   if (acquired == VK_SUBOPTIMAL_KHR || acquired == VK_ERROR_OUT_OF_DATE_KHR)
     swapStale = true;
@@ -1082,7 +1082,7 @@ void Present() {
     toAttachment.subresourceRange.layerCount = 1;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                          VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0,
-                         NULL, 0, NULL, 1, &toAttachment);
+                         nullptr, 0, nullptr, 1, &toAttachment);
 
     VkRenderingAttachmentInfo color = {
         VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -1168,8 +1168,8 @@ void Present() {
       toCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
       toCopy.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
       vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                           VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL,
-                           1, &toCopy);
+                           VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                           nullptr, 1, &toCopy);
       VkBufferImageCopy copy = {};
       copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
       copy.imageSubresource.layerCount = 1;
@@ -1186,8 +1186,8 @@ void Present() {
       presentSrcStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
     }
     vkCmdPipelineBarrier(cmd, presentSrcStage,
-                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &toPresent);
+                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0,
+                         nullptr, 1, &toPresent);
   }
   Check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
   VkPipelineStageFlags waitStage =
@@ -1275,7 +1275,7 @@ void Present() {
 #endif
     PortWaitNote("the present (vkQueuePresentKHR)");
     VkResult presented = vkQueuePresentKHR(queue, &info);
-    PortWaitNote(NULL);
+    PortWaitNote(nullptr);
     if (presented == VK_SUBOPTIMAL_KHR || presented == VK_ERROR_OUT_OF_DATE_KHR)
       swapStale = true;
     else
@@ -1301,7 +1301,7 @@ void Present() {
         (presented == VK_SUCCESS || presented == VK_SUBOPTIMAL_KHR)) {
       PortWaitNote("the frame on screen (vkWaitForPresentKHR)");
       VkResult waited = waitForPresent(device, swapchain, waitId, 100000000ull);
-      PortWaitNote(NULL);
+      PortWaitNote(nullptr);
       seen = waited == VK_SUCCESS || waited == VK_SUBOPTIMAL_KHR;
       seenAt = RQ_Nanoseconds();
       if (waited == VK_SUBOPTIMAL_KHR || waited == VK_ERROR_OUT_OF_DATE_KHR)
@@ -1345,7 +1345,7 @@ void Present() {
     if (wait >= 1000000) {
       PortWaitNote("the next frame's slot (Frame Pacing)");
       OS_ThreadSleep((int)(wait / 1000));
-      PortWaitNote(NULL);
+      PortWaitNote(nullptr);
     }
     timedStart = RQ_Nanoseconds();
   }
@@ -1421,8 +1421,8 @@ void Barrier(VkPipelineStageFlags srcStages, VkAccessFlags srcAccess,
   VkMemoryBarrier barrier = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
   barrier.srcAccessMask = srcAccess;
   barrier.dstAccessMask = dstAccess;
-  vkCmdPipelineBarrier(Cmd(), srcStages, dstStages, 0, 1, &barrier, 0, NULL, 0,
-                       NULL);
+  vkCmdPipelineBarrier(Cmd(), srcStages, dstStages, 0, 1, &barrier, 0, nullptr,
+                       0, nullptr);
 }
 
 void Transition(VKImage &image, VkImageLayout layout, VkCommandBuffer cmd) {
@@ -1445,7 +1445,7 @@ void Transition(VKImage &image, VkImageLayout layout, VkCommandBuffer cmd) {
   barrier.subresourceRange.aspectMask = image.aspect;
   barrier.subresourceRange.levelCount = VK_REMAINING_MIP_LEVELS;
   barrier.subresourceRange.layerCount = 1;
-  vkCmdPipelineBarrier(cmd, srcStages, dstStages, 0, 0, NULL, 0, NULL, 1,
+  vkCmdPipelineBarrier(cmd, srcStages, dstStages, 0, 0, nullptr, 0, nullptr, 1,
                        &barrier);
   image.layout = layout;
   image.drawnTo = false;
@@ -1538,8 +1538,8 @@ void BeginRendering() {
   info.layerCount = 1;
   info.colorAttachmentCount = 1;
   info.pColorAttachments = &colorAttachment;
-  info.pDepthAttachment = depth ? &depthAttachment : NULL;
-  info.pStencilAttachment = depth ? &depthAttachment : NULL;
+  info.pDepthAttachment = depth ? &depthAttachment : nullptr;
+  info.pStencilAttachment = depth ? &depthAttachment : nullptr;
   vkCmdBeginRendering(cmd, &info);
   rendering = true;
   color->drawnTo = true;
@@ -1612,12 +1612,12 @@ bool CreateBuffer(VKBuffer &buffer, VkDeviceSize size, VkBufferUsageFlags usage,
   info.size = size;
   info.usage = usage;
   info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-  if (vkCreateBuffer(device, &info, NULL, &buffer.buffer) != VK_SUCCESS)
+  if (vkCreateBuffer(device, &info, nullptr, &buffer.buffer) != VK_SUCCESS)
     return false;
   VkMemoryRequirements requirements;
   vkGetBufferMemoryRequirements(device, buffer.buffer, &requirements);
   if (!AllocateMemory(requirements, use, true, buffer.memory)) {
-    vkDestroyBuffer(device, buffer.buffer, NULL);
+    vkDestroyBuffer(device, buffer.buffer, nullptr);
     buffer = VKBuffer();
     return false;
   }
@@ -1652,7 +1652,7 @@ void DestroyBuffer(VKBuffer &buffer) {
   VKAllocation memory = buffer.memory;
   if (handle)
     Defer([handle, memory]() mutable {
-      vkDestroyBuffer(device, handle, NULL);
+      vkDestroyBuffer(device, handle, nullptr);
       FreeMemory(memory);
     });
   buffer = VKBuffer();
@@ -1660,7 +1660,7 @@ void DestroyBuffer(VKBuffer &buffer) {
 
 void FreeBufferNow(VKBuffer &buffer) {
   if (buffer.buffer)
-    vkDestroyBuffer(device, buffer.buffer, NULL);
+    vkDestroyBuffer(device, buffer.buffer, nullptr);
   FreeMemory(buffer.memory);
   buffer = VKBuffer();
 }
@@ -1681,7 +1681,7 @@ bool CreateImage(VKImage &image, unsigned width, unsigned height, unsigned mips,
   info.tiling = VK_IMAGE_TILING_OPTIMAL;
   info.usage = usage;
   info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-  Check(vkCreateImage(device, &info, NULL, &image.image), "vkCreateImage");
+  Check(vkCreateImage(device, &info, nullptr, &image.image), "vkCreateImage");
   VkMemoryRequirements requirements;
   vkGetImageMemoryRequirements(device, image.image, &requirements);
   if (!AllocateMemory(requirements, MEMORY_DEVICE, false, image.memory)) {
@@ -1703,7 +1703,7 @@ bool CreateImage(VKImage &image, unsigned width, unsigned height, unsigned mips,
       aspect; // a depth and stencil attachment's view has both
   view.subresourceRange.levelCount = mips;
   view.subresourceRange.layerCount = 1;
-  Check(vkCreateImageView(device, &view, NULL, &image.view),
+  Check(vkCreateImageView(device, &view, nullptr, &image.view),
         "vkCreateImageView");
   // an attachment's view must have the identity swizzle
   // (VUID-VkRenderingInfo-colorAttachmentCount-09479): a render target sampled
@@ -1716,7 +1716,7 @@ bool CreateImage(VKImage &image, unsigned width, unsigned height, unsigned mips,
        swizzle->b != VK_COMPONENT_SWIZZLE_IDENTITY ||
        swizzle->a != VK_COMPONENT_SWIZZLE_IDENTITY)) {
     view.components = VkComponentMapping();
-    Check(vkCreateImageView(device, &view, NULL, &image.attachmentView),
+    Check(vkCreateImageView(device, &view, nullptr, &image.attachmentView),
           "vkCreateImageView");
   }
   image.format = format;
@@ -1738,10 +1738,10 @@ void DestroyImage(VKImage &image) {
   VKAllocation memory = image.memory;
   if (handle)
     Defer([handle, view, attachmentView, memory]() mutable {
-      vkDestroyImageView(device, view, NULL);
+      vkDestroyImageView(device, view, nullptr);
       if (attachmentView)
-        vkDestroyImageView(device, attachmentView, NULL);
-      vkDestroyImage(device, handle, NULL);
+        vkDestroyImageView(device, attachmentView, nullptr);
+      vkDestroyImage(device, handle, nullptr);
       FreeMemory(memory);
     });
   image = VKImage();
@@ -1802,7 +1802,7 @@ VkShaderModule TableModule(uint64_t key) {
   info.codeSize = spirvTable[low].words * 4;
   info.pCode = SPIRVStream() + spirvTable[low].offset;
   VkShaderModule module = VK_NULL_HANDLE;
-  Check(vkCreateShaderModule(device, &info, NULL, &module),
+  Check(vkCreateShaderModule(device, &info, nullptr, &module),
         "vkCreateShaderModule");
   stats.tableLoads++;
   return module;
@@ -1846,10 +1846,10 @@ bool LoadShaderc() {
   loaded = 0;
   static const char *const names[] = {"libshaderc_shared.so.1",
                                       "libshaderc.so.1"};
-  void *library = NULL;
-  const char *name = NULL;
+  void *library = nullptr;
+  const char *name = nullptr;
   for (size_t i = 0; i < sizeof(names) / sizeof(names[0]) && !library; i++)
-    if ((library = dlopen(names[i], RTLD_NOW | RTLD_LOCAL)) != NULL)
+    if ((library = dlopen(names[i], RTLD_NOW | RTLD_LOCAL)) != nullptr)
       name = names[i];
   if (!library) {
     PortLogInfo("renderer: Vulkan: no shaderc (libshaderc_shared.so.1 or "
@@ -1911,7 +1911,7 @@ VkShaderModule CompiledModule(const std::string &source, bool vertex,
     info.codeSize = cached.size() * 4;
     info.pCode = Data(cached);
     VkShaderModule module = VK_NULL_HANDLE;
-    if (vkCreateShaderModule(device, &info, NULL, &module) == VK_SUCCESS) {
+    if (vkCreateShaderModule(device, &info, nullptr, &module) == VK_SUCCESS) {
       stats.spirvLoads++;
       return module;
     }
@@ -1937,7 +1937,7 @@ VkShaderModule CompiledModule(const std::string &source, bool vertex,
         VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     info.codeSize = shaderc.result_get_length(result);
     info.pCode = (const uint32_t *)shaderc.result_get_bytes(result);
-    Check(vkCreateShaderModule(device, &info, NULL, &module),
+    Check(vkCreateShaderModule(device, &info, nullptr, &module),
           "vkCreateShaderModule");
     CacheStoreSPIRV(key, info.pCode, info.codeSize);
   }
@@ -2160,7 +2160,7 @@ void Screenshot() {
                                    : presentPipeline;
   unsigned char *pixels = (unsigned char *)malloc((size_t)width * height * 4);
   if (!pipeline || !pixels || !width || !height) {
-    PortScreenshotSave(pixels, 0, 0, 0, NULL);
+    PortScreenshotSave(pixels, 0, 0, 0, nullptr);
     return;
   }
   if (shotImage.image &&
@@ -2231,7 +2231,7 @@ void Screenshot() {
   const bool bgra = swapFormat == VK_FORMAT_B8G8R8A8_UNORM ||
                     swapFormat == VK_FORMAT_B8G8R8A8_SRGB;
   PortScreenshotSave(pixels, width, height, bgra ? PORT_SCREENSHOT_BGRA : 0,
-                     NULL);
+                     nullptr);
 }
 
 void SceneEnd() {
@@ -2250,7 +2250,7 @@ void SceneEnd() {
           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
   VkPipeline pipeline = ScalePipelineFor(ColourFormat(), backSamples);
   VKRenderTarget *target = currentTarget;
-  currentTarget = NULL;
+  currentTarget = nullptr;
   BeginRendering();
   VkCommandBuffer cmd = Cmd();
   if (pipeline) {
@@ -2319,7 +2319,7 @@ bool Masked(const char *name) {
     size_t size = end ? (size_t)(end - mask) : strlen(mask);
     if (size == length && strncmp(mask, name, length) == 0)
       return true;
-    mask = end ? end + 1 : NULL;
+    mask = end ? end + 1 : nullptr;
   }
   return false;
 }
@@ -2328,11 +2328,11 @@ bool HasDeviceExtension(VkPhysicalDevice candidate, const char *name) {
   if (Masked(name))
     return false;
   uint32_t count = 0;
-  if (vkEnumerateDeviceExtensionProperties(candidate, NULL, &count, NULL) !=
-      VK_SUCCESS)
+  if (vkEnumerateDeviceExtensionProperties(candidate, nullptr, &count,
+                                           nullptr) != VK_SUCCESS)
     return false;
   std::vector<VkExtensionProperties> extensions(count);
-  if (count && vkEnumerateDeviceExtensionProperties(candidate, NULL, &count,
+  if (count && vkEnumerateDeviceExtensionProperties(candidate, nullptr, &count,
                                                     Data(extensions)) < 0)
     return false;
   for (uint32_t i = 0; i < count; i++) {
@@ -2358,13 +2358,13 @@ bool Fail(const char *format, ...) {
     vkDeviceWaitIdle(device);
     DestroySwapchainViews();
     if (swapchain)
-      vkDestroySwapchainKHR(device, swapchain, NULL);
-    vkDestroyDevice(device, NULL);
+      vkDestroySwapchainKHR(device, swapchain, nullptr);
+    vkDestroyDevice(device, nullptr);
   }
   if (surface)
-    vkDestroySurfaceKHR(instance, surface, NULL);
+    vkDestroySurfaceKHR(instance, surface, nullptr);
   if (instance)
-    vkDestroyInstance(instance, NULL);
+    vkDestroyInstance(instance, nullptr);
   device = VK_NULL_HANDLE;
   swapchain = VK_NULL_HANDLE;
   surface = VK_NULL_HANDLE;
@@ -2380,8 +2380,8 @@ bool Fail(const char *format, ...) {
 // and the swap's pass. Every step is checked: a failure says why and returns
 // false, which the game reports (#4745)
 bool Open() {
-  trace = getenv("GTASA_PORT_TRACE") != NULL;
-  statsEnabled = getenv("GTASA_PORT_VULKAN_STATS") != NULL;
+  trace = getenv("GTASA_PORT_TRACE") != nullptr;
+  statsEnabled = getenv("GTASA_PORT_VULKAN_STATS") != nullptr;
   opening = true;
   openFailure[0] = 0;
   uint32_t loaderVersion = VK_API_VERSION_1_0;
@@ -2392,7 +2392,7 @@ bool Open() {
                 VK_API_VERSION_MINOR(loaderVersion),
                 VK_API_VERSION_PATCH(loaderVersion));
   unsigned numExtensions = 0;
-  if (!PortWindowVulkanInstanceExtensions(&numExtensions, NULL))
+  if (!PortWindowVulkanInstanceExtensions(&numExtensions, nullptr))
     return Fail("the window has no Vulkan surface extensions (the window "
                 "system's Vulkan support is missing)");
   std::vector<const char *> extensions(numExtensions);
@@ -2402,10 +2402,10 @@ bool Open() {
   // VK_EXT_present_timing's target times
   {
     uint32_t count = 0;
-    vkEnumerateInstanceExtensionProperties(NULL, &count, NULL);
+    vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
     std::vector<VkExtensionProperties> available(count);
     if (count)
-      vkEnumerateInstanceExtensionProperties(NULL, &count, Data(available));
+      vkEnumerateInstanceExtensionProperties(nullptr, &count, Data(available));
     bool listed = false,
          offered = false; // the window's list has it already; the loader has it
     for (size_t i = 0; i < extensions.size(); i++)
@@ -2425,7 +2425,7 @@ bool Open() {
   instanceInfo.pApplicationInfo = &application;
   instanceInfo.enabledExtensionCount = (uint32_t)extensions.size();
   instanceInfo.ppEnabledExtensionNames = Data(extensions);
-  VkResult result = vkCreateInstance(&instanceInfo, NULL, &instance);
+  VkResult result = vkCreateInstance(&instanceInfo, nullptr, &instance);
   if (result != VK_SUCCESS) {
     instance = VK_NULL_HANDLE;
     if (result == VK_ERROR_INCOMPATIBLE_DRIVER)
@@ -2456,7 +2456,7 @@ bool Open() {
   // extended dynamic state needs nothing more); $GTASA_PORT_VULKAN_DEVICE picks
   // another by its number. Why each other one isn't taken, for the message
   uint32_t numDevices = 0;
-  result = vkEnumeratePhysicalDevices(instance, &numDevices, NULL);
+  result = vkEnumeratePhysicalDevices(instance, &numDevices, nullptr);
   if (result != VK_SUCCESS && result != VK_INCOMPLETE)
     return Fail("vkEnumeratePhysicalDevices failed (%s, %d)",
                 ResultName(result), (int)result);
@@ -2505,7 +2505,8 @@ bool Open() {
     }
     if (!why[0]) {
       uint32_t numFamilies = 0;
-      vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &numFamilies, NULL);
+      vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &numFamilies,
+                                               nullptr);
       std::vector<VkQueueFamilyProperties> families(numFamilies);
       vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &numFamilies,
                                                Data(families));
@@ -2705,7 +2706,7 @@ bool Open() {
   deviceInfo.enabledExtensionCount = numDeviceExtensions;
   deviceInfo.ppEnabledExtensionNames = deviceExtensions;
   deviceInfo.pEnabledFeatures = &enabled;
-  result = vkCreateDevice(physicalDevice, &deviceInfo, NULL, &device);
+  result = vkCreateDevice(physicalDevice, &deviceInfo, nullptr, &device);
   if (result != VK_SUCCESS) {
     device = VK_NULL_HANDLE;
     return Fail("the Vulkan device (%s) doesn't open with dynamic rendering "
@@ -2792,7 +2793,7 @@ bool Open() {
   // no sRGB conversion)
   uint32_t numFormats = 0;
   vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &numFormats,
-                                       NULL);
+                                       nullptr);
   std::vector<VkSurfaceFormatKHR> formats(numFormats);
   vkGetPhysicalDeviceSurfaceFormatsKHR(physicalDevice, surface, &numFormats,
                                        Data(formats));
@@ -2821,20 +2822,20 @@ bool Open() {
   setInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
   setInfo.bindingCount = 4;
   setInfo.pBindings = bindings;
-  Check(vkCreateDescriptorSetLayout(device, &setInfo, NULL, &setLayout),
+  Check(vkCreateDescriptorSetLayout(device, &setInfo, nullptr, &setLayout),
         "vkCreateDescriptorSetLayout");
   VkPipelineLayoutCreateInfo layoutInfo = {
       VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
   layoutInfo.setLayoutCount = 1;
   layoutInfo.pSetLayouts = &setLayout;
-  Check(vkCreatePipelineLayout(device, &layoutInfo, NULL, &pipelineLayout),
+  Check(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &pipelineLayout),
         "vkCreatePipelineLayout");
 
   VkCommandPoolCreateInfo poolInfo = {
       VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
   poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
   poolInfo.queueFamilyIndex = queueFamily;
-  Check(vkCreateCommandPool(device, &poolInfo, NULL, &commandPool),
+  Check(vkCreateCommandPool(device, &poolInfo, nullptr, &commandPool),
         "vkCreateCommandPool");
   for (unsigned i = 0; i < FRAMES; i++) {
     VkCommandBufferAllocateInfo allocate = {
@@ -2848,12 +2849,13 @@ bool Open() {
           "vkAllocateCommandBuffers");
     frames[i].uploading = false;
     VkFenceCreateInfo fenceInfo = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-    Check(vkCreateFence(device, &fenceInfo, NULL, &frames[i].fence),
+    Check(vkCreateFence(device, &fenceInfo, nullptr, &frames[i].fence),
           "vkCreateFence");
     VkSemaphoreCreateInfo semaphoreInfo = {
         VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    Check(vkCreateSemaphore(device, &semaphoreInfo, NULL, &frames[i].acquire),
-          "vkCreateSemaphore");
+    Check(
+        vkCreateSemaphore(device, &semaphoreInfo, nullptr, &frames[i].acquire),
+        "vkCreateSemaphore");
     frames[i].chunk = 0;
     frames[i].used = 0;
     frames[i].submitted = false;

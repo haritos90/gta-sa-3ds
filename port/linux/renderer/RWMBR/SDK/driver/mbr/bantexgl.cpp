@@ -10,18 +10,18 @@
 #include "../../src/plcore/rwstring.h"
 #include "bastdogl.h"
 
-typedef struct {
+using _rwOpenGLNativeTexture = struct {
   RwInt32 id;
   RwUInt32 filterMode;
   RwUInt32 addressModeU;
   RwUInt32 addressModeV;
   RwUInt32 unused[4];
-} _rwOpenGLNativeTexture;
+};
 
-typedef struct {
+using _rwOpenGLNativeTextureNames = struct {
   RwChar name[32];
   RwChar mask[32];
-} _rwOpenGLNativeTextureNames;
+};
 
 // defined in texcreate.cpp
 NativeTextureInfo CreateTextureData(RwPlatformID withType, RwRaster *forRaster);
@@ -67,7 +67,7 @@ RwBool _rwOpenGLNativeTextureGetSize(void *inSize, void *inTexture,
   size = rwCHUNKHEADERSIZE + sizeof(_rwOpenGLNativeTexture) +
          sizeof(_rwOpenGLNativeTextureNames);
 
-  if (raster != NULL) {
+  if (raster != nullptr) {
     *(RwUInt32 *)inSize = size + OpenGLRasterStreamGetSize(raster);
   } else {
     *(RwUInt32 *)inSize = size;
@@ -192,12 +192,12 @@ RwBool _rwOpenGLNativeTextureRead(void *inStream, void *inTexture,
   }
 
   raster = ReadTextureDataRaster(nativeTexture.id, stream, FALSE);
-  if (raster == NULL) {
+  if (raster == nullptr) {
     return FALSE;
   }
 
   texture = RwTextureCreate(raster);
-  if (texture == NULL) {
+  if (texture == nullptr) {
     RwRasterDestroy(raster);
     return FALSE;
   }

@@ -32,12 +32,12 @@
 
 void InteriorGroup_c::Init(CEntity *pEntity, int32 groupId) {
   for (int32 i = 0; i < MAX_GROUP_INTERIORS; i++) {
-    m_pInteriors[i] = NULL;
+    m_pInteriors[i] = nullptr;
   }
 
   for (int32 i = 0; i < MAX_INTERIOR_GROUP_PEDS; i++) {
-    m_pPeds[i] = NULL;
-    m_pPedsToRemove[i] = NULL;
+    m_pPeds[i] = nullptr;
+    m_pPedsToRemove[i] = nullptr;
   }
 
   m_pEntity = pEntity;
@@ -68,7 +68,7 @@ void InteriorGroup_c::Exit() {
       } else
         g_interiorMan.m_pedsAlive[i] = false;
 
-      m_pPeds[i] = NULL;
+      m_pPeds[i] = nullptr;
     }
   }
 
@@ -96,7 +96,7 @@ void InteriorGroup_c::Update() {
 
 void InteriorGroup_c::AddInterior(Interior_c *pInterior) {
   for (int32 i = 0; i < MAX_GROUP_INTERIORS; i++) {
-    if (m_pInteriors[i] == NULL) {
+    if (m_pInteriors[i] == nullptr) {
       m_pInteriors[i] = pInterior;
       m_numInteriors++;
       return;
@@ -108,7 +108,7 @@ bool8 InteriorGroup_c::RemoveInterior(Interior_c *pInterior) {
   int32 i;
   for (i = 0; i < MAX_GROUP_INTERIORS; i++) {
     if (m_pInteriors[i] == pInterior) {
-      m_pInteriors[i] = NULL;
+      m_pInteriors[i] = nullptr;
       m_numInteriors--;
       break;
     }
@@ -138,7 +138,7 @@ Interior_c *InteriorGroup_c::GetRandomInterior() {
     }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 int32 InteriorGroup_c::GetNumInteriorInfos(int32 infoType) {
@@ -183,8 +183,8 @@ bool8 InteriorGroup_c::FindInteriorInfo(int32 infoType,
     return true;
   }
 
-  *ppInteriorInfo = NULL;
-  *ppInterior = NULL;
+  *ppInteriorInfo = nullptr;
+  *ppInterior = nullptr;
   return false;
 }
 
@@ -193,8 +193,8 @@ bool8 InteriorGroup_c::FindClosestInteriorInfo(int32 infoType, CVector pos,
                                                InteriorInfo_t **ppInteriorInfo,
                                                Interior_c **ppInterior,
                                                float *distSq) {
-  InteriorInfo_t *pClosestInfo = NULL;
-  Interior_c *pClosestInterior = NULL;
+  InteriorInfo_t *pClosestInfo = nullptr;
+  Interior_c *pClosestInterior = nullptr;
   float minDistSq = 999999.0f;
   float rangeSq = range * range;
 
@@ -235,7 +235,7 @@ CPed *InteriorGroup_c::GetPed(int32 id) { return m_pPeds[id]; }
 
 void InteriorGroup_c::MarkPedForRemoval(CPed *pPed) {
   for (int32 i = 0; i < MAX_INTERIOR_GROUP_PEDS; i++) {
-    if (m_pPedsToRemove[i] == NULL) {
+    if (m_pPedsToRemove[i] == nullptr) {
       m_pPedsToRemove[i] = pPed;
       return;
     }
@@ -346,9 +346,6 @@ void InteriorGroup_c::SetupPaths() {
       }
     }
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
-    // node isn't in libGTASA's DWARF; Android goes on with nodeOffset (3407
-    // bytes differ)
     int32 node = nodeOffset;
     int32 numNodes = 0;
     int32 nodeIds[16];
@@ -645,14 +642,14 @@ void InteriorGroup_c::SetupPaths() {
       }
     }
 
-    ThePaths.CompleteNewInterior(NULL);
+    ThePaths.CompleteNewInterior(nullptr);
 
     m_pathsSetup = true;
   }
 }
 
 void InteriorGroup_c::SetupPeds() {
-  if (m_pEntryExit == NULL || !g_interiorMan.m_activePeds)
+  if (m_pEntryExit == nullptr || !g_interiorMan.m_activePeds)
     return;
 
   if (m_groupType == 0) {
@@ -812,7 +809,7 @@ void InteriorGroup_c::RemovePed(CPed *pPed) {
   for (int32 i = 0; i < MAX_INTERIOR_GROUP_PEDS; i++) {
     if (m_pPeds[i] && m_pPeds[i] == pPed) {
       CPopulation::RemovePed(pPed);
-      m_pPeds[i] = NULL;
+      m_pPeds[i] = nullptr;
       m_numPeds--;
       return;
     }
@@ -820,7 +817,7 @@ void InteriorGroup_c::RemovePed(CPed *pPed) {
 }
 
 void InteriorGroup_c::UpdatePeds() {
-  if (m_pEntryExit == NULL || !g_interiorMan.m_activePeds)
+  if (m_pEntryExit == nullptr || !g_interiorMan.m_activePeds)
     return;
 
   for (int32 i = 0; i < MAX_INTERIOR_GROUP_PEDS; i++) {
@@ -828,7 +825,7 @@ void InteriorGroup_c::UpdatePeds() {
       if (m_pPedsToRemove[i]->IsPointerValid())
         RemovePed(m_pPedsToRemove[i]);
 
-      m_pPedsToRemove[i] = NULL;
+      m_pPedsToRemove[i] = nullptr;
     }
   }
 
@@ -889,7 +886,7 @@ void InteriorGroup_c::UpdateOfficePeds() {
         if (m_pPeds[i]->IsPointerValid())
           CPopulation::RemovePed(m_pPeds[i]);
 
-        m_pPeds[i] = NULL;
+        m_pPeds[i] = nullptr;
       }
     }
 
@@ -899,11 +896,8 @@ void InteriorGroup_c::UpdateOfficePeds() {
 
 void InteriorGroup_c::UpdateShopPeds() {}
 
-// libGTASA's braced form: its DWARF puts blockIndex and pAnimBlock in a block
-// (1500/1519, block from 1502), the body's rows are one tab deeper (1502:7,
-// 1520:7, 1526:4, 1527:22), and the test's two columns (1498:7 then :6) are a
-// `!` on the member (an r15c splice of this form into Android's file gives the
-// same scopes and rows; `== false` gives one)
+// A group of none of the three types (m_groupType -1) has no animations: PC
+// went on with blockIndex unset there
 void InteriorGroup_c::ReferenceAnims() {
   if (!m_animsReferenced) {
     int32 blockIndex;
@@ -913,6 +907,8 @@ void InteriorGroup_c::ReferenceAnims() {
       blockIndex = CAnimManager::GetAnimationBlockIndex("int_shop");
     else if (m_groupType == 2)
       blockIndex = CAnimManager::GetAnimationBlockIndex("int_office");
+    else
+      return;
 
     CAnimBlock *pAnimBlock = &CAnimManager::ms_aAnimBlocks[blockIndex];
     if (pAnimBlock->m_loaded != true) {
@@ -924,10 +920,6 @@ void InteriorGroup_c::ReferenceAnims() {
   }
 }
 
-// The braced form as ReferenceAnims has it: blockIndex is in a DWARF block
-// (1542, block from 1544), the body's rows are one tab deeper (1544:7, 1561:3,
-// 1562:21), and the test has one column (1540:6: no `!`, and `== true` gives
-// r15c other code)
 void InteriorGroup_c::DereferenceAnims() {
   if (m_animsReferenced) {
     int32 blockIndex;
@@ -937,6 +929,8 @@ void InteriorGroup_c::DereferenceAnims() {
       blockIndex = CAnimManager::GetAnimationBlockIndex("int_shop");
     else if (m_groupType == 2)
       blockIndex = CAnimManager::GetAnimationBlockIndex("int_office");
+    else
+      return; // never referenced (ReferenceAnims)
 
     CAnimManager::RemoveAnimBlockRef(blockIndex);
     m_animsReferenced = false;

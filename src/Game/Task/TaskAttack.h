@@ -274,7 +274,7 @@ class CVehicle;
 // (:1046-1229) ahead of CTaskComplexKillAllThreats :1345. TaskAttack.obj's
 // Clone copies wait for a later pass and come out in this order
 // (622e40-623900), as cl 13 writes held functions in definition order.
-typedef struct {
+struct tMeleeComboSet {
   AssocGroupId nAnimGroup;
   float fGroupRange;
   float aFireTime[MELEE_NUM_ATTACKS];
@@ -288,7 +288,7 @@ typedef struct {
   tAudioEvent aHitSound[MELEE_NUM_ATTACKS];
   tAudioEvent aAltHitSound[MELEE_NUM_ATTACKS];
   uint16 nFlags;
-} tMeleeComboSet;
+};
 
 // tMeleeComboSet::nFlags, read as hex from melee.dat (Android's names)
 #define MCOMBO_FLAG_ATTACK_2 0x1 // the set has a second attack
@@ -393,20 +393,20 @@ public:
   int8 m_nNextCommand; // 0x26
   int8 m_nLastCommand; // 0x27
   CTaskSimpleFight(CEntity *, int, uint32);
-  virtual ~CTaskSimpleFight();
+  ~CTaskSimpleFight() override;
   // libGTASA's DWARF declares this (TaskAttack.h:160); no libGTASA unit defines
   // it. Android's header has this body
   static void Shutdown() {
-    m_sStrikeColData.m_pSphereArray = NULL;
-    m_sStrikeColModel.m_pColData = NULL;
+    m_sStrikeColData.m_pSphereArray = nullptr;
+    m_sStrikeColModel.m_pColData = nullptr;
   }
-  virtual CTask *Clone() const {
+  CTask *Clone() const override {
     return new CTaskSimpleFight(m_pTargetEntity, m_nLastCommand, m_nIdlePeriod);
   }
-  virtual int GetTaskType() const { return CTaskTypes::TASK_SIMPLE_FIGHT; }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual bool ProcessPed(CPed *pPed);
+  int GetTaskType() const override { return CTaskTypes::TASK_SIMPLE_FIGHT; }
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  bool ProcessPed(CPed *pPed) override;
   bool ControlFight(CEntity *pTargetEntity, int8 nCommand);
   // libGTASA's DWARF declares this (TaskAttack.h:173); no libGTASA unit defines
   // it
@@ -501,18 +501,18 @@ class CTaskSimpleFightingControl : public CTaskSimple {
 
 public:
   CTaskSimpleFightingControl(CEntity *, float, float);
-  virtual ~CTaskSimpleFightingControl(); // vtable 0
-  virtual CTask *Clone() const           // vtable 2
+  ~CTaskSimpleFightingControl() override; // vtable 0
+  CTask *Clone() const override           // vtable 2
   {
     return new CTaskSimpleFightingControl(m_pTargetEntity, m_fAttackAngle,
                                           m_fAttackRange);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_FIGHT_CTRL;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   void SetAttackOffset(float fAngle, float fRange) {
     m_fAttackAngle = fAngle;
     m_fAttackRange = fRange;
@@ -571,22 +571,22 @@ private:
   bool8 m_bAimImmediate;          // 0x3b
 public:
   CTaskSimpleUseGun(CEntity *, CVector, int8, int16, bool8);
-  virtual ~CTaskSimpleUseGun();
+  ~CTaskSimpleUseGun() override;
   void Reset(CPed *pPed, CEntity *pTargetEntity, CVector vecTarget,
              int8 nCommand, int16 nBurstLength);
-  virtual CTask *Clone() const {
+  CTask *Clone() const override {
     return new CTaskSimpleUseGun(m_pTargetEntity, m_vecCoords, m_nLastCommand,
                                  m_nBurstLength, m_bAimImmediate);
   }
-  virtual int GetTaskType() const { return CTaskTypes::TASK_SIMPLE_USE_GUN; }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual bool ProcessPed(CPed *pPed);
+  int GetTaskType() const override { return CTaskTypes::TASK_SIMPLE_USE_GUN; }
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  bool ProcessPed(CPed *pPed) override;
   bool ControlGun(CPed *pPed, CEntity *pTargetEntity, int8 nCommand);
   bool PlayerPassiveControlGun();
   bool ControlGunMove(CVector2D *pMoveVec);
   void SetBurstLength(int16 nBurstLength) { m_nBurstLength = nBurstLength; }
-  virtual bool SetPedPosition(CPed *pPed);
+  bool SetPedPosition(CPed *pPed) override;
   // libGTASA's DWARF declares this (TaskAttack.h:332); no libGTASA unit defines
   // it
   CEntity *GetTargetEntity() const;
@@ -647,8 +647,8 @@ class CTaskSimpleGunControl : public CTaskSimple {
 public:
   CTaskSimpleGunControl(CEntity *, const CVector *, const CVector *, int8,
                         int16, int32);
-  virtual ~CTaskSimpleGunControl(); // vtable 0
-  virtual CTask *Clone() const      // vtable 2
+  ~CTaskSimpleGunControl() override; // vtable 0
+  CTask *Clone() const override      // vtable 2
   {
     CTaskSimpleGunControl *p = new CTaskSimpleGunControl(
         m_pTargetEntity, &m_vecTargetPos, &m_vecMoveTarget, m_nFiringTask,
@@ -656,12 +656,12 @@ public:
     p->m_bAimImmediate = m_bAimImmediate;
     return p;
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_GUN_CTRL;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   void SetAimImmediate(const bool b) { m_bAimImmediate = b; }
   // libGTASA's DWARF declares this (TaskAttack.h:446); no libGTASA unit defines
   // it: a payment (#2103)
@@ -683,16 +683,16 @@ class CTaskSimpleThrowProjectile : public CTaskSimple {
 
 public:
   CTaskSimpleThrowProjectile(CEntity *, CVector);
-  virtual ~CTaskSimpleThrowProjectile(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleThrowProjectile() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleThrowProjectile(m_pTargetEntity, m_vecTargetPos);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_THROW;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   bool ControlThrow(bool bButtonReleased, CEntity *pEntity,
                     CVector *pVecCoords);
   static void FinishAnimThrowProjectileCB(CAnimBlendAssociation *pAnim,
@@ -711,16 +711,16 @@ class CTaskSimpleThrowControl : public CTaskSimple {
 
 public:
   CTaskSimpleThrowControl(CEntity *, const CVector *);
-  virtual ~CTaskSimpleThrowControl(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleThrowControl() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleThrowControl(m_pTargetEntity, &m_vecTargetPos);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_THROW_CTRL;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
 };
 
 // 0x10 bytes
@@ -730,16 +730,16 @@ class CTaskSimpleBeKickedOnGround : public CTaskSimple {
 
 public:
   CTaskSimpleBeKickedOnGround();
-  virtual ~CTaskSimpleBeKickedOnGround(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleBeKickedOnGround() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleBeKickedOnGround();
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_BE_KICKED_ON_GROUND;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   static void FinishAnimBeKickedOnGroundCB(CAnimBlendAssociation *pAnim,
                                            void *pData);
 
@@ -756,16 +756,16 @@ class CTaskSimpleBeHitWhileMoving : public CTaskSimple {
 
 public:
   CTaskSimpleBeHitWhileMoving(int, int);
-  virtual ~CTaskSimpleBeHitWhileMoving(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleBeHitWhileMoving() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleBeHitWhileMoving(m_nHitLevel, m_nDirn);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_BE_HIT_WHILE_MOVING;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   static void FinishAnimBeHitWhileMovingCB(CAnimBlendAssociation *pAnim,
                                            void *pData);
 
@@ -784,16 +784,16 @@ class CTaskSimpleChoking : public CTaskSimple {
 
 public:
   CTaskSimpleChoking(CPed *, bool8);
-  virtual ~CTaskSimpleChoking(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleChoking() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleChoking(m_pAttacker, m_bIsTeargas);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CHOKING;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   void UpdateChoke(CPed *pPed, CPed *pAttacker, bool8 isTeargas);
   static void DeleteAnimChokeCB(CAnimBlendAssociation *pAnim, void *pData);
 };
@@ -812,20 +812,20 @@ class CTaskSimpleBeHit : public CTaskSimple {
 
 public:
   CTaskSimpleBeHit(CPed *, const ePedPieceTypes, const int, const int);
-  virtual ~CTaskSimpleBeHit(); // vtable 0
-  virtual CTask *Clone() const // vtable 2
+  ~CTaskSimpleBeHit() override; // vtable 0
+  CTask *Clone() const override // vtable 2
   {
     CTaskSimpleBeHit *pTask =
         new CTaskSimpleBeHit(m_pAttacker, m_eHitZone, m_nDirn, m_nHitPower);
     pTask->AnimAdded(m_nAnimId, m_nAnimGroup, m_bAnimAdded);
     return pTask;
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_BE_HIT;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   void AnimAdded(AnimationId nAnimId, AssocGroupId nAnimGroup,
                  bool bAnimAdded) {
     m_nAnimId = nAnimId;
@@ -851,20 +851,20 @@ class CTaskComplexReactToAttack : public CTaskComplex {
 public:
   CTaskComplexReactToAttack(const eWeaponType, CEntity *, float, const int,
                             const ePedPieceTypes);
-  virtual ~CTaskComplexReactToAttack(); // vtable 0
-  virtual CTask *Clone() const          // vtable 2
+  ~CTaskComplexReactToAttack() override; // vtable 0
+  CTask *Clone() const override          // vtable 2
   {
     return new CTaskComplexReactToAttack(m_eWeaponUsed, m_pInflictor, m_fDamage,
                                          m_iPedHitDir, m_eHitZone);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_REACT_TO_ATTACK;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 12
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 12
   // libGTASA's DWARF declares this (TaskAttack.h:753); no libGTASA unit defines
   // it
   void ContinueFightAttack(uint8);
@@ -909,8 +909,8 @@ protected:
   CTaskTimer m_RoomToLeaveCarTimer; // 0x2c
 public:
   CTaskComplexKillPedOnFoot(CPed *, int32, uint32, uint32, uint32, int32);
-  virtual ~CTaskComplexKillPedOnFoot(); // vtable 0
-  virtual CTask *Clone() const          // vtable 2
+  ~CTaskComplexKillPedOnFoot() override; // vtable 0
+  CTask *Clone() const override          // vtable 2
   {
     CTaskComplexKillPedOnFoot *p = new CTaskComplexKillPedOnFoot(
         m_pTargetPed, m_nDuration, m_nDuckingConditions, m_nTimeToDuck,
@@ -919,14 +919,14 @@ public:
     p->m_bWaitForPlayerToBeSafe = m_bWaitForPlayerToBeSafe;
     return p;
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 12
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 12
   CPed *GetTargetPed() { return m_pTargetPed; }
   void SetShotFiredByPlayerFlag(bool bValue) {
     m_bShotFiredByPlayerFlag = bValue;
@@ -946,16 +946,16 @@ class CTaskComplexKillPedOnFootStealth : public CTaskComplexKillPedOnFoot {
 
 public:
   CTaskComplexKillPedOnFootStealth(CPed *);
-  virtual ~CTaskComplexKillPedOnFootStealth(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexKillPedOnFootStealth() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexKillPedOnFootStealth(m_pTargetPed);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT_STEALTH;
   } // vtable 5
-  virtual CTask *CreateNextSubTask(CPed *pPed);  // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed); // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);     // vtable 12
+  CTask *CreateNextSubTask(CPed *pPed) override;  // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override; // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;     // vtable 12
 };
 
 // 0x38 bytes
@@ -965,26 +965,26 @@ class CTaskComplexKillPedOnFootMelee : public CTaskComplex {
   float m_fArriveRange;
   float m_fAttackRange;
   float m_fAttackAngle;
-  int m_nAttackPointIndex;
-  uint32 m_nLastAttackTime;
+  [[maybe_unused]] int m_nAttackPointIndex;
+  [[maybe_unused]] uint32 m_nLastAttackTime;
   bool m_bShotFiredByPlayerFlag;
   bool m_bNewTarget;
   int32 m_pauseTimer;
 
 public:
   CTaskComplexKillPedOnFootMelee(CPed *);
-  virtual ~CTaskComplexKillPedOnFootMelee(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexKillPedOnFootMelee() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexKillPedOnFootMelee(m_pTargetPed);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT_MELEE;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 12
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 12
   void CalculateSearchPositionAndRanges(CPed *pPed);
   void SetShotFiredByPlayerFlag(bool bValue) {
     m_bShotFiredByPlayerFlag = bValue;
@@ -1026,8 +1026,8 @@ public:
     STRAFEDIR_BACK,
   };
   CTaskComplexKillPedOnFootArmed(CPed *, uint32, uint32, uint32, int32);
-  virtual ~CTaskComplexKillPedOnFootArmed(); // vtable 0
-  virtual CTask *Clone() const               // vtable 2
+  ~CTaskComplexKillPedOnFootArmed() override; // vtable 0
+  CTask *Clone() const override               // vtable 2
   {
     CTaskComplexKillPedOnFootArmed *p = new CTaskComplexKillPedOnFootArmed(
         m_pTargetPed, m_nDuckingConditions, m_nTimeToDuck,
@@ -1035,14 +1035,14 @@ public:
     p->m_bAimImmediate = m_bAimImmediate;
     return p;
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT_ARMED;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 11
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 10
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 12
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 11
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 10
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 12
   void SetAimImmediate(const bool b) { m_bAimImmediate = b; }
   void SetShotFiredByPlayerFlag(bool bValue) {
     m_bShotFiredByPlayerFlag = bValue;
@@ -1064,20 +1064,20 @@ class CTaskComplexDestroyCar : public CTaskComplex {
 
 public:
   CTaskComplexDestroyCar(CVehicle *, uint32, uint32, uint32);
-  virtual ~CTaskComplexDestroyCar(); // vtable 0
-  virtual CTask *Clone() const       // vtable 2
+  ~CTaskComplexDestroyCar() override; // vtable 0
+  CTask *Clone() const override       // vtable 2
   {
     return new CTaskComplexDestroyCar(m_pTargetVehicle, m_nDuckingConditions,
                                       m_nTimeToDuck, m_nPercentageDuckChance);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_DESTROY_CAR;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 12
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 12
   CVehicle *GetTargetVehicle() { return m_pTargetVehicle; }
 
 private:
@@ -1093,23 +1093,23 @@ class CTaskComplexDestroyCarMelee : public CTaskComplex {
   float m_fAttackRange;
   float m_fAttackAngle;
   float m_fArriveRange;
-  uint32 m_nLastAttackTime;
+  [[maybe_unused]] uint32 m_nLastAttackTime;
   int32 m_pauseTimer;
 
 public:
   CTaskComplexDestroyCarMelee(CVehicle *);
-  virtual ~CTaskComplexDestroyCarMelee(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexDestroyCarMelee() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexDestroyCarMelee(m_pTargetVehicle);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_DESTROY_CAR_MELEE;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 11
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 10
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 12
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 11
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 10
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 12
   void CalculateSearchPositionAndRanges(CPed *pPed);
   CVehicle *GetVehicle() { return m_pTargetVehicle; }
 
@@ -1125,34 +1125,34 @@ class CTaskComplexDestroyCarArmed : public CTaskComplex {
   CVector m_vecTargetPos;
   CVector m_vecToTarget;
   float m_fAttackRange;
-  int32 m_nShootTimer;
+  [[maybe_unused]] int32 m_nShootTimer;
   float m_fArriveRange;
-  uint32 m_nLastAttackTime;
+  [[maybe_unused]] uint32 m_nLastAttackTime;
   float m_fDistanceToTarget;
   float m_fDistanceToAttackPoint;
   bool m_bUsingAttackPoint;
-  int m_nAttackPointIndex;
+  [[maybe_unused]] int m_nAttackPointIndex;
   uint32 m_nDuckingConditions;
   uint32 m_nTimeToDuck;
   uint32 m_nPercentageDuckChance;
 
 public:
   CTaskComplexDestroyCarArmed(CVehicle *, uint32, uint32, uint32);
-  virtual ~CTaskComplexDestroyCarArmed(); // vtable 0
-  virtual CTask *Clone() const            // vtable 2
+  ~CTaskComplexDestroyCarArmed() override; // vtable 0
+  CTask *Clone() const override            // vtable 2
   {
     return new CTaskComplexDestroyCarArmed(m_pTargetVehicle,
                                            m_nDuckingConditions, m_nTimeToDuck,
                                            m_nPercentageDuckChance);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_DESTROY_CAR_ARMED;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 12
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 12
   void CalculateSearchPositionAndRanges(CPed *pPed);
 
 private:
@@ -1165,18 +1165,18 @@ class CTaskComplexRoadRage : public CTaskComplex {
 
 public:
   CTaskComplexRoadRage(CPed *);
-  virtual ~CTaskComplexRoadRage(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexRoadRage() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexRoadRage(m_pTargetPed);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_ROAD_RAGE;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 11
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 10
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 12
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 11
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 10
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 12
   void CalculateSearchPositionAndRanges(CPed *);
 
 private:
@@ -1226,8 +1226,8 @@ class CTaskSimpleGangDriveBy : public CTaskSimple {
 
 public:
   CTaskSimpleGangDriveBy(CEntity *, const CVector *, float, int8, int8, bool);
-  virtual ~CTaskSimpleGangDriveBy(); // vtable 0
-  virtual CTask *Clone() const       // vtable 2
+  ~CTaskSimpleGangDriveBy() override; // vtable 0
+  CTask *Clone() const override       // vtable 2
   {
     CTaskSimpleGangDriveBy *p = new CTaskSimpleGangDriveBy(
         m_pTargetEntity, &m_vecCoords, m_fAbortRange, m_nFrequencyPercentage,
@@ -1235,15 +1235,15 @@ public:
     p->m_bFromScriptCommand = m_bFromScriptCommand;
     return p;
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_GANG_DRIVEBY;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
   // libGTASA's DWARF declares this (TaskAttack.h:1250); no libGTASA unit
   // defines it
   int8 GetCurrentCommand() const;
-  virtual bool ProcessPed(CPed *pPed); // vtable 9
+  bool ProcessPed(CPed *pPed) override; // vtable 9
   static void FinishAnimGangDriveByCB(CAnimBlendAssociation *pAnim,
                                       void *pData);
   const CEntity *GetTargetEntity() const { return m_pTargetEntity; }
@@ -1270,18 +1270,18 @@ class CTaskComplexKillAllThreats : public CTaskComplex {
 
 public:
   CTaskComplexKillAllThreats(const uint32, const uint32, const uint32);
-  virtual ~CTaskComplexKillAllThreats(); // vtable 0
-  virtual CTask *Clone() const           // vtable 2
+  ~CTaskComplexKillAllThreats() override; // vtable 0
+  CTask *Clone() const override           // vtable 2
   {
     return new CTaskComplexKillAllThreats(m_nDuckingConditions, m_nTimeToDuck,
                                           m_nPercentageDuckChance);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_KILL_ALL_THREATS;
   } // vtable 5
-  virtual CTask *CreateNextSubTask(CPed *pPed);  // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed); // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);     // vtable 12
+  CTask *CreateNextSubTask(CPed *pPed) override;  // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override; // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;     // vtable 12
 private:
   CPed *GetNextThreatPed(CPed &ped) const;
 };
@@ -1293,16 +1293,16 @@ class CTaskComplexKillPedGroupOnFoot : public CTaskComplex {
 
 public:
   CTaskComplexKillPedGroupOnFoot(const int, CPed *);
-  virtual ~CTaskComplexKillPedGroupOnFoot(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexKillPedGroupOnFoot() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexKillPedGroupOnFoot(m_iGroupID, m_pCurrentPed);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_KILL_PED_GROUP_ON_FOOT;
   } // vtable 5
-  virtual CTask *CreateNextSubTask(CPed *pPed);  // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed); // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);     // vtable 12
+  CTask *CreateNextSubTask(CPed *pPed) override;  // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override; // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;     // vtable 12
 private:
   CTask *CreateSubTask(const int iSubTaskType, CPed *pPed) const;
   CPed *ComputeNearestLivingGroupPed(const CPed &ped, const bool bFlag) const;
@@ -1320,21 +1320,21 @@ class CTaskSimpleStealthKill : public CTaskSimple {
 
 public:
   CTaskSimpleStealthKill(bool, CPed *, AssocGroupId);
-  virtual ~CTaskSimpleStealthKill(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleStealthKill() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleStealthKill(m_bAttacker, m_pOtherPed, m_nAnimGroup);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_STEALTH_KILL;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   static void FinishAnimStealthKillCB(CAnimBlendAssociation *pAnim,
                                       void *pData);
-  const bool GetIsAttacker() const { return m_bAttacker; }
+  bool GetIsAttacker() const { return m_bAttacker; }
   const CPed *GetOtherPed() const;
-  const AssocGroupId GetAnimGroup() const { return m_nAnimGroup; }
+  AssocGroupId GetAnimGroup() const { return m_nAnimGroup; }
   CAnimBlendAssociation *GetCurrentAnim() const;
 
 private:
@@ -1347,16 +1347,16 @@ class CTaskComplexKillPedFromBoat : public CTaskComplex {
 
 public:
   CTaskComplexKillPedFromBoat(CPed *);
-  virtual ~CTaskComplexKillPedFromBoat(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexKillPedFromBoat() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexKillPedFromBoat(m_pTargetPed);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_KILL_PED_FROM_BOAT;
   } // vtable 5
-  virtual CTask *CreateNextSubTask(CPed *pPed);  // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed); // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);     // vtable 12
+  CTask *CreateNextSubTask(CPed *pPed) override;  // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override; // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;     // vtable 12
 };
 
 class CTaskSimpleSetCharIgnoreWeaponRangeFlag : public CTaskSimple {
@@ -1367,18 +1367,18 @@ public:
       : CTaskSimple(), m_bIgnoreRange(bIgnoreRange) {}
   // ~CTaskSimpleSetCharIgnoreWeaponRangeFlag() is the implicit one: its copy
   // (4748f0) doesn't reset the vtable
-  virtual CTask *Clone() const {
+  CTask *Clone() const override {
     return new CTaskSimpleSetCharIgnoreWeaponRangeFlag(m_bIgnoreRange);
   } // vtable 2
-  virtual int GetTaskType() const // vtable 5
+  int GetTaskType() const override // vtable 5
   {
     return CTaskTypes::TASK_SIMPLE_SET_CHAR_IGNORE_WEAPON_RANGE_FLAG;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return false;
   } // vtable 7
-  virtual bool ProcessPed(CPed *pPed); // vtable 9
+  bool ProcessPed(CPed *pPed) override; // vtable 9
 };
 
 // 0x18 bytes
@@ -1390,19 +1390,19 @@ class CTaskComplexSeekCoverUntilTargetDead : public CTaskComplex {
 public:
   CTaskComplexSeekCoverUntilTargetDead(const int);
   CTaskComplexSeekCoverUntilTargetDead(CPed *);
-  virtual ~CTaskComplexSeekCoverUntilTargetDead(); // vtable 0
-  virtual CTask *Clone() const                     // vtable 2
+  ~CTaskComplexSeekCoverUntilTargetDead() override; // vtable 0
+  CTask *Clone() const override                     // vtable 2
   {
     if (m_iGroupId >= 0)
       return new CTaskComplexSeekCoverUntilTargetDead(m_iGroupId);
     return new CTaskComplexSeekCoverUntilTargetDead(m_pTargetPed);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SEEK_COVER_UNTIL_TARGET_DEAD;
   } // vtable 5
-  virtual CTask *CreateNextSubTask(CPed *pPed);  // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed); // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);     // vtable 12
+  CTask *CreateNextSubTask(CPed *pPed) override;  // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override; // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;     // vtable 12
 private:
   CPed *GetTargetPed() const;
   CPed *GetCoverPed(CPed *pPed) const;

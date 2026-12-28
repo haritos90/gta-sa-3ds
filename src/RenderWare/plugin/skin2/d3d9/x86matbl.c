@@ -5,10 +5,6 @@
 
 #include "../skin.h"
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/plugin/skin2/win/x86matbl.c#1 $";
-
 /* The skin plugin's x86 matrix preparation and blending (the SDK's
    plugin/skin2/win/x86matbl.obj in rpskin.lib, stamped 48 build 9044, which has
    the game's bytes). The two _rpSkinPrepareAtomicMatrix functions are Android's

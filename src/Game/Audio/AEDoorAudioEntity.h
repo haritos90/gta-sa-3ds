@@ -37,7 +37,7 @@ public:
   void AddAudioEvent(tAudioEvent AudioEvent, CVector &vPosition,
                      float fVolumeOffsetdB, float fFrequencyScaling);
   void AddAudioEvent(tAudioEvent AudioEvent, CPhysical *pPhysical);
-  virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime);
+  void UpdateParameters(CAESound *pSound, Int16 PlayTime) override;
 
 private:
   void PlayDoorSound(short SoundID, tAudioEvent AudioEvent, CVector &vPosition,

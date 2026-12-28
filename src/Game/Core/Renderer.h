@@ -13,6 +13,8 @@ class CBaseModelInfo;
 class CEntity;
 class CPhysical;
 class CPtrList;
+struct RpAtomic;
+struct RpClump;
 struct EntityInfo;
 
 // the render lists' sizes (ms_aVisibleEntityPtrs, ms_aVisibleLodPtrs,
@@ -164,6 +166,11 @@ public:
   static void RenderAlphaEdges(); // #5749: real names unknown, new
   static bool RenderOpaqueTexelsFirst(CEntity *pEntity, uint32 alphaRef,
                                       float dist);
+  // #5988: PS2 Visuals' alpha test, the PS2's (real names unknown, new)
+  static bool RenderWithPS2AlphaTest(CEntity *pEntity, uint32 alphaRef);
+  static bool IsDrawingPS2AlphaTest();
+  static void RenderAtomicPS2Alpha(RpAtomic *pAtomic);
+  static void RenderClumpOpaqueFirst(RpClump *pClump); // #5988, new
   static void RenderFadingInUnderwaterEntities();
   static void RenderFirstPersonVehicle();
   static void RenderOneRoad(CEntity *pEntity);

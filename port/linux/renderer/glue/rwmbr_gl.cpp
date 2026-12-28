@@ -128,10 +128,10 @@ void FindSampleCounts() {
   renderbufferStorageMultisample =
       (GLAD_GL_ES_VERSION_3_0 || GLAD_GL_VERSION_3_0)
           ? glRenderbufferStorageMultisample
-          : NULL;
+          : nullptr;
   PFNGLGETINTERNALFORMATIVPROC getInternalformativ =
       (GLAD_GL_ES_VERSION_3_0 || GLAD_GL_VERSION_4_2) ? glGetInternalformativ
-                                                      : NULL;
+                                                      : nullptr;
   GLint maxSamples = 0;
   if (renderbufferStorageMultisample) {
     glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
@@ -144,7 +144,7 @@ void FindSampleCounts() {
              FormatSampleCounts(getInternalformativ, GL_DEPTH24_STENCIL8_OES,
                                 maxSamples);
   if (counts == 1)
-    renderbufferStorageMultisample = NULL;
+    renderbufferStorageMultisample = nullptr;
   PortRendererSetSampleCounts(counts);
   // Smooth Gradients' back buffer's (#5614): the menu's counts stay the 8-bit
   // one's, and a count the 16-bit one hasn't steps down to one it has
@@ -385,7 +385,7 @@ void PortRendererBindBackBuffer() {
   glBindFramebuffer(GL_FRAMEBUFFER, backFramebuffer);
 }
 
-bool PortRendererCanBlit() { return blitFramebuffer != NULL; }
+bool PortRendererCanBlit() { return blitFramebuffer != nullptr; }
 
 void PortRendererBlitFromBackBuffer(int srcX0, int srcY0, int srcX1, int srcY1,
                                     int dstX0, int dstY0, int dstX1, int dstY1,
@@ -569,13 +569,13 @@ const char smoothFxaaFragmentShader[] =
 
 GLuint CompileRampShader(GLenum type, const char *source) {
   GLuint shader = glCreateShader(type);
-  PortGLShaderSource(shader, 1, &source, NULL);
+  PortGLShaderSource(shader, 1, &source, nullptr);
   glCompileShader(shader);
   GLint compiled = 0;
   glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
   if (!compiled) {
     char log[1024] = "";
-    glGetShaderInfoLog(shader, sizeof(log), NULL, log);
+    glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
     PortLogInfo("renderer: gamma ramp shader: %s\n", log);
   }
   return shader;
@@ -788,10 +788,10 @@ bool BlitThroughRamp(GLuint source, GLuint target, int x, int y, int width,
     rampSceneHigh = highPrecision;
     if (highPrecision) // Smooth Gradients' (#5614)
       glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16_EXT, backWidth, backHeight, 0,
-                   GL_RGBA, GL_UNSIGNED_SHORT, NULL);
+                   GL_RGBA, GL_UNSIGNED_SHORT, nullptr);
     else
       glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, backWidth, backHeight, 0, GL_RGB,
-                   GL_UNSIGNED_BYTE, NULL);
+                   GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glBindFramebuffer(GL_FRAMEBUFFER, rampFramebuffer);
@@ -830,7 +830,7 @@ bool BlitThroughRamp(GLuint source, GLuint target, int x, int y, int width,
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, rampScene);
   glBindBuffer(GL_ARRAY_BUFFER, rampBuffer);
-  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, 0);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
   glEnableVertexAttribArray(0);
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
@@ -1091,10 +1091,10 @@ void PortRendererSceneEnd() {
     sceneTextureHigh = highPrecision;
     if (highPrecision) // Smooth Gradients' (#5614)
       glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16_EXT, backWidth, backHeight, 0,
-                   GL_RGBA, GL_UNSIGNED_SHORT, NULL);
+                   GL_RGBA, GL_UNSIGNED_SHORT, nullptr);
     else
       glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, backWidth, backHeight, 0, GL_RGBA,
-                   GL_UNSIGNED_BYTE, NULL);
+                   GL_UNSIGNED_BYTE, nullptr);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     // bilinear: the box's taps are at the texels' centres, where it's the texel
@@ -1122,7 +1122,7 @@ void PortRendererSceneEnd() {
   glUniform2f(scaleRatio, sceneWidth / backWidth, sceneHeight / backHeight);
   glUniform2f(scaleSize, sceneWidth, sceneHeight);
   glBindBuffer(GL_ARRAY_BUFFER, rampBuffer);
-  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, 0);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
   glEnableVertexAttribArray(0);
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
   state.Restore();
@@ -1180,7 +1180,8 @@ void PortRendererScreenshot() {
     // it was drawn
     if (pixels)
       glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-    PortScreenshotSave(pixels, width, height, PORT_SCREENSHOT_BOTTOM_UP, NULL);
+    PortScreenshotSave(pixels, width, height, PORT_SCREENSHOT_BOTTOM_UP,
+                       nullptr);
     return;
   }
   GLint bound = 0, viewport[4];
@@ -1218,13 +1219,13 @@ void PortRendererScreenshot() {
   glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
   if (scissor)
     glEnable(GL_SCISSOR_TEST);
-  PortScreenshotSave(pixels, width, height, PORT_SCREENSHOT_BOTTOM_UP, NULL);
+  PortScreenshotSave(pixels, width, height, PORT_SCREENSHOT_BOTTOM_UP, nullptr);
 }
 
 void OS_ScreenSwapBuffers() {
   static int frame;
   static const bool windowShots =
-      getenv("GTASA_PORT_SCREENSHOT_WINDOW") != NULL;
+      getenv("GTASA_PORT_SCREENSHOT_WINDOW") != nullptr;
   // what the swap reads: the back buffer, resolved first if it's multisampled
   GLuint source = ReadableBackBuffer();
   if (source != backFramebuffer)

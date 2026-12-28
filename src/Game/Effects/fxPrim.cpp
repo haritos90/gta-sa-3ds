@@ -23,37 +23,37 @@ RwBlendFunction g_blendFunctions[FX_NUM_BLEND_FUNCTIONS] = {
 #define FX_DIV32767(x) ((x) / FX_MATRIX_SCALE)
 
 FxPrimBP_c::FxPrimBP_c() {
-  m_texturePtr = NULL;
-  m_texturePtr2 = NULL;
-  m_texturePtr3 = NULL;
-  m_texturePtr4 = NULL;
+  m_texturePtr = nullptr;
+  m_texturePtr2 = nullptr;
+  m_texturePtr3 = nullptr;
+  m_texturePtr4 = nullptr;
 }
 
 FxPrimBP_c::~FxPrimBP_c() {
   if (m_texturePtr) {
     RwTextureDestroy(m_texturePtr);
-    m_texturePtr = NULL;
+    m_texturePtr = nullptr;
   }
 
   if (m_texturePtr2) {
     RwTextureDestroy(m_texturePtr2);
-    m_texturePtr2 = NULL;
+    m_texturePtr2 = nullptr;
   }
 
   if (m_texturePtr3) {
     RwTextureDestroy(m_texturePtr3);
-    m_texturePtr3 = NULL;
+    m_texturePtr3 = nullptr;
   }
 
   // this build tests the third one twice, and never the fourth
   if (m_texturePtr3) {
     RwTextureDestroy(m_texturePtr3);
-    m_texturePtr3 = NULL;
+    m_texturePtr3 = nullptr;
   }
 }
 
 void FxPrimBP_c::GetRWMatrix(RwMatrix *mat) {
-  if (m_matVals_i16 == NULL) {
+  if (m_matVals_i16 == nullptr) {
     mat->right.x = 1.0f;
     mat->right.y = 0.0f;
     mat->right.z = 0.0f;
@@ -86,14 +86,14 @@ void FxPrimBP_c::GetRWMatrix(RwMatrix *mat) {
 }
 
 FxPrim_c::FxPrim_c() {
-  m_bpPtr = NULL;
-  m_fxSysPtr = NULL;
+  m_bpPtr = nullptr;
+  m_fxSysPtr = nullptr;
   m_enabled = true;
 }
 
 FxPrim_c::~FxPrim_c() {
-  m_bpPtr = NULL;
-  m_fxSysPtr = NULL;
+  m_bpPtr = nullptr;
+  m_fxSysPtr = nullptr;
 }
 
 void FxPrim_c::Enable(bool8 on) { m_enabled = on; }

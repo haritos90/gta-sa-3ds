@@ -57,8 +57,11 @@ const RQVector &GetAmbientLightColor() { return AmbientLightColor; }
 
 bool &GetAmbientLightDirty() { return AmbientLightDirty; }
 
+// the f forms pass their one value as a vector's first, the rest 0: the fv
+// forms read four for a colour, which here were past the one float
 void emu_glLightModelf(GLenum pname, GLfloat param) {
-  emu_glLightModelfv(pname, &param);
+  const GLfloat params[4] = {param, 0.0f, 0.0f, 0.0f};
+  emu_glLightModelfv(pname, params);
 }
 
 void emu_glLightModelfv(GLenum pname, const GLfloat *params) {
@@ -100,7 +103,9 @@ void emu_glLighti(GLenum light, GLenum pname, GLint param) {
 }
 
 void emu_glLightiv(GLenum light, GLenum pname, const GLint *params) {
-  GLfloat floatParams[4];
+  // the values a parameter doesn't have are 0 (GL_SPOT_DIRECTION's fourth was
+  // left unset, and read)
+  GLfloat floatParams[4] = {0.0f, 0.0f, 0.0f, 0.0f};
   switch (pname) {
   case GL_AMBIENT:
   case GL_DIFFUSE:
@@ -112,9 +117,11 @@ void emu_glLightiv(GLenum light, GLenum pname, const GLint *params) {
     break;
   case GL_POSITION:
     floatParams[3] = (GLfloat)params[3];
+    [[fallthrough]];
   case GL_SPOT_DIRECTION:
     floatParams[2] = (GLfloat)params[2];
     floatParams[1] = (GLfloat)params[1];
+    [[fallthrough]];
   case GL_SPOT_EXPONENT:
   case GL_SPOT_CUTOFF:
   case GL_CONSTANT_ATTENUATION:
@@ -199,7 +206,8 @@ void emu_glLightfv(GLenum lightId, GLenum pname, const GLfloat *params) {
 }
 
 void emu_glMaterialf(GLenum face, GLenum pname, GLfloat param) {
-  emu_glMaterialfv(face, pname, &param);
+  const GLfloat params[4] = {param, 0.0f, 0.0f, 0.0f};
+  emu_glMaterialfv(face, pname, params);
 }
 
 void emu_glMaterialfv(GLenum face, GLenum pname, const GLfloat *params) {

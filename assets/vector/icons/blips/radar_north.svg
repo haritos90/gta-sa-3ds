@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_north: hand-built from shapes (Android 64x64 reference). North: disc r 31.5 + N polygon (stems 8).
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_north">
+  <g id="disc" inkscape:groupmode="layer" inkscape:label="disc #000000" style="fill:#000000">
+    <circle cx="32" cy="32" r="31.5"/>
+  </g>
+  <g id="letter" inkscape:groupmode="layer" inkscape:label="letter #e6e7e9" style="fill:#e6e7e9">
+    <path d="M19,12.5 H27 L37,33.5 V12.5 H45 V51 H36.5 L26.5,27.5 V51 H19 Z"/>
+  </g>
+</svg>

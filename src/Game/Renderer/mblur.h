@@ -4,7 +4,7 @@
 
 #include "../Core/dma.h"
 
-typedef enum {
+enum FxType {
   MB_FX_WATERDROP_1,
   MB_FX_WATERDROP_2,
   MB_FX_BLOODDROP_1,
@@ -14,7 +14,7 @@ typedef enum {
   MB_FX_WATER_HYDRANT_2,
   MB_FX_WATER_HYDRANT_3,
   MB_FX_MAXNUM,
-} FxType;
+};
 
 // BlurOn, ms_bJustInitialised, pBufVertCount and Initialise are declared as
 // libGTASA's DWARF and Android's mblur.h have them (mblur.h:92, 94, 95, 84).

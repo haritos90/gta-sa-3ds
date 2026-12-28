@@ -469,14 +469,21 @@ static std::string ReadFile(const std::string &path) {
     return "<none>";
   char buffer[4096];
   size_t length;
-  while ((length = fread(buffer, 1, sizeof(buffer), file)) > 0)
+  while ((length = fread(buffer, 1, sizeof(buffer), file)) > 0) {
     text.append(buffer, length);
+    if (length < sizeof(buffer)) // the end, or an error
+      break;
+  }
   fclose(file);
   return text;
 }
 
 static void WriteFile(const std::string &path, const std::string &text) {
   FILE *file = fopen(path.c_str(), "wb");
+  if (!file) {
+    fprintf(stderr, "can't write %s\n", path.c_str());
+    exit(1);
+  }
   fwrite(text.data(), 1, text.size(), file);
   fclose(file);
 }
@@ -501,7 +508,7 @@ static void TestFile() {
       SampleSetFile(SampleMenu(), false, 7, 0x1d, -1);
   WriteFile(userFolder + "/gta_sa.set",
             std::string((const char *)&bytes[0], bytes.size()));
-  UserSettingsSetFolder(NULL);
+  UserSettingsSetFolder(nullptr);
   char value[64];
   CHECK(UserSettingsGetNamed("SkipIntro", value, sizeof(value)) &&
         strcmp(value, "1") == 0);
@@ -517,7 +524,7 @@ static void TestFile() {
 
   // the next start reads sa.ini only: the old files' changes aren't seen
   legacySettings[0].value = "0";
-  UserSettingsSetFolder(NULL);
+  UserSettingsSetFolder(nullptr);
   CHECK(UserSettingsGetNamed("SkipIntro", value, sizeof(value)) &&
         strcmp(value, "1") == 0);
 
@@ -527,7 +534,7 @@ static void TestFile() {
       path,
       "; mine\n[Game]\nSkipIntro = "
       "0\nMine=yes\n[Display]\nFXAA=maybe\nVerticalSync=1\ngarbage\x01\x02\n");
-  UserSettingsSetFolder(NULL);
+  UserSettingsSetFolder(nullptr);
   CHECK(UserSettingsGetNamed("SkipIntro", value, sizeof(value)) &&
         strcmp(value, "0") == 0);
   CHECK(!UserSettingsGetNamed(
@@ -542,18 +549,18 @@ static void TestFile() {
 
   // a binary file in sa.ini's place: kept aside as sa.ini.bad, and the defaults
   WriteFile(path, std::string("\x00\xff\xfe[\x01=\n\x7f", 8));
-  UserSettingsSetFolder(NULL);
+  UserSettingsSetFolder(nullptr);
   CHECK(!UserSettingsGetNamed("SkipIntro", value, sizeof(value)));
   CHECK(ReadFile(path + ".bad") == std::string("\x00\xff\xfe[\x01=\n\x7f", 8));
   UserSettingsSetNamed("SkipIntro", "1");
-  UserSettingsSetFolder(NULL);
+  UserSettingsSetFolder(nullptr);
   CHECK(UserSettingsGetNamed("SkipIntro", value, sizeof(value)) &&
         strcmp(value, "1") == 0);
 
   // a folder that can't be written: false, and the old file as it was
   std::string before = ReadFile(path);
   chmod(folder, 0555);
-  UserSettingsSetFolder(NULL);
+  UserSettingsSetFolder(nullptr);
   UserSettingsSet("Game", "SkipIntro", "0");
   bool saved = UserSettingsSave();
   chmod(folder, 0755);

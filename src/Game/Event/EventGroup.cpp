@@ -9,7 +9,7 @@
 
 CEventGroup::CEventGroup(CPed *pPed) : m_pPed(pPed), m_iNoOfEvents(0) {
   for (int i = 0; i < MAX_NUM_EVENTS; i++)
-    m_events[i] = NULL;
+    m_events[i] = nullptr;
 }
 
 CEventGroup::~CEventGroup() { Flush(false); }
@@ -18,7 +18,7 @@ CEventGroup::~CEventGroup() { Flush(false); }
 // script command that tells the ped to join a group (TASK_COMPLEX_BE_IN_GROUP),
 // which ends up alone at slot 0
 void CEventGroup::Flush(const bool bKeepJoinGroupScriptCommands) {
-  CEvent *pEventToKeep = NULL;
+  CEvent *pEventToKeep = nullptr;
   if (bKeepJoinGroupScriptCommands) {
     int i;
     for (i = 0; i < m_iNoOfEvents; i++) {
@@ -28,7 +28,7 @@ void CEventGroup::Flush(const bool bKeepJoinGroupScriptCommands) {
           ((CEventScriptCommand *)pEvent)->GetTask()->GetTaskType() ==
               CTaskTypes::TASK_COMPLEX_BE_IN_GROUP) {
         pEventToKeep = m_events[i];
-        m_events[i] = NULL;
+        m_events[i] = nullptr;
         break;
       }
     }
@@ -39,7 +39,7 @@ void CEventGroup::Flush(const bool bKeepJoinGroupScriptCommands) {
     CEvent *pEvent = m_events[i];
     if (pEvent) {
       delete pEvent;
-      m_events[i] = NULL;
+      m_events[i] = nullptr;
     }
   }
   m_iNoOfEvents = 0;
@@ -76,7 +76,7 @@ CEvent *CEventGroup::Add(CEvent &rEvent, const bool bForcePersistence) {
         bAcceptEvent = false;
     }
     if (!rEvent.AffectsPed(m_pPed))
-      return NULL;
+      return nullptr;
     if (rEvent.HasEditableResponse()) {
       CEventEditableResponse &rEventEditableResponse =
           (CEventEditableResponse &)rEvent;
@@ -93,7 +93,7 @@ CEvent *CEventGroup::Add(CEvent &rEvent, const bool bForcePersistence) {
     m_pPed->GetPedIntelligence()->RecordEventForScript(
         rEvent.GetEventType(), rEvent.GetEventPriority());
     if (!bAcceptEvent)
-      return NULL;
+      return nullptr;
   }
   if (m_iNoOfEvents < MAX_NUM_EVENTS) {
     CEvent *pClone = rEvent.Clone();
@@ -104,20 +104,20 @@ CEvent *CEventGroup::Add(CEvent &rEvent, const bool bForcePersistence) {
     m_iNoOfEvents++;
     return pClone;
   }
-  return NULL;
+  return nullptr;
 }
 
 // Leaves a NULL hole in m_events (m_iNoOfEvents is unchanged); Reorganise packs
 // the list again
 void CEventGroup::Remove(CEvent *pEvent) {
-  if (pEvent == NULL) {
+  if (pEvent == nullptr) {
     return;
   }
 
   int i;
   for (i = 0; i < m_iNoOfEvents; i++) {
     if (m_events[i] == pEvent) {
-      m_events[i] = NULL;
+      m_events[i] = nullptr;
       delete pEvent;
       return;
     }
@@ -136,7 +136,7 @@ bool CEventGroup::HasEventOfType(const CEvent *pEvent) const {
 }
 
 CEvent *CEventGroup::GetEventOfType(const int iEventType) const {
-  CEvent *p = NULL;
+  CEvent *p = nullptr;
   int i;
   for (i = 0; i < m_iNoOfEvents; i++) {
     if (iEventType == m_events[i]->GetEventType()) {
@@ -171,7 +171,7 @@ void CEventGroup::Reorganise() {
   for (i = 0; i < m_iNoOfEvents; i++) {
     if (m_events[i]) {
       events[iNoOfEvents++] = m_events[i];
-      m_events[i] = NULL;
+      m_events[i] = nullptr;
     }
   }
   m_iNoOfEvents = iNoOfEvents;
@@ -188,7 +188,7 @@ void CEventGroup::RemoveInvalidEvents(bool bEverythingButScriptEvents) {
           (bEverythingButScriptEvents &&
            pEvent->GetEventType() != CEventTypes::EVENT_SCRIPT_COMMAND)) {
         delete pEvent;
-        m_events[i] = NULL;
+        m_events[i] = nullptr;
       }
     }
   }
@@ -197,7 +197,7 @@ void CEventGroup::RemoveInvalidEvents(bool bEverythingButScriptEvents) {
 // On equal priorities the later event wins, except that a script command has to
 // be strictly higher to take over
 CEvent *CEventGroup::GetHighestPriorityEvent() const {
-  CEvent *pHighestPriorityEvent = NULL;
+  CEvent *pHighestPriorityEvent = nullptr;
   int iHighestPriority = -1;
   int i;
   for (i = 0; i < m_iNoOfEvents; i++) {
@@ -239,13 +239,13 @@ bool CEventGroup::HasScriptCommandOfTaskType(const int iTaskType) const {
 }
 
 CEventGlobalGroup *GetEventGlobalGroup() {
-  static CEventGlobalGroup *pEventGlobalGroup = NULL;
+  static CEventGlobalGroup *pEventGlobalGroup = nullptr;
   if (!pEventGlobalGroup)
     pEventGlobalGroup = new CEventGlobalGroup;
   return pEventGlobalGroup;
 }
 
-CEventGlobalGroup::CEventGlobalGroup() : CEventGroup(NULL) {}
+CEventGlobalGroup::CEventGlobalGroup() : CEventGroup(nullptr) {}
 
 CEventGlobalGroup::~CEventGlobalGroup() {}
 

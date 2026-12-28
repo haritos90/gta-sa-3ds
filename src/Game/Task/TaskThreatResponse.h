@@ -48,16 +48,16 @@ private:
 
 public:
   CTaskComplexInvestigateDeadPed(CPed *pDeadPed);
-  virtual ~CTaskComplexInvestigateDeadPed();
-  virtual CTask *Clone() const {
+  ~CTaskComplexInvestigateDeadPed() override;
+  CTask *Clone() const override {
     return new CTaskComplexInvestigateDeadPed(m_pDeadPed);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_INVESTIGATE_DEAD_PED;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   // libGTASA's DWARF declares this (TaskThreatResponse.h:43); no libGTASA unit
   // defines it
   static CTask *CreateTask();
@@ -73,16 +73,16 @@ class CTaskComplexReactToGunAimedAt : public CTaskComplex {
 
 public:
   CTaskComplexReactToGunAimedAt(CPed *pAggressorPed);
-  virtual ~CTaskComplexReactToGunAimedAt();
-  virtual CTask *Clone() const {
+  ~CTaskComplexReactToGunAimedAt() override;
+  CTask *Clone() const override {
     return new CTaskComplexReactToGunAimedAt(m_pAggressorPed);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_REACT_TO_GUN_AIMED_AT;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   // libGTASA's DWARF declares this (TaskThreatResponse.h:90); no libGTASA unit
   // defines it
   static CTask *CreateTask();
@@ -104,17 +104,17 @@ private:
 public:
   CTaskComplexWaitForBackup(CPed *pAggressorPed, CPed *pBackupPed,
                             const float fWaitDistance);
-  virtual ~CTaskComplexWaitForBackup();
-  virtual CTask *Clone() const {
+  ~CTaskComplexWaitForBackup() override;
+  CTask *Clone() const override {
     return new CTaskComplexWaitForBackup(m_pAggressorPed, m_pBackupPed,
                                          m_fWaitDistance);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_WAIT_FOR_BACKUP;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 
 private:
   CTask *CreateSubTask(const int iSubTaskType, CPed *pPed);
@@ -125,14 +125,14 @@ class CTaskComplexExtinguishFires : public CTaskComplex {
 
 public:
   CTaskComplexExtinguishFires();
-  virtual ~CTaskComplexExtinguishFires();
-  virtual CTask *Clone() const { return new CTaskComplexExtinguishFires(); }
-  virtual int GetTaskType() const {
+  ~CTaskComplexExtinguishFires() override;
+  CTask *Clone() const override { return new CTaskComplexExtinguishFires(); }
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_EXTINGUISH_FIRES;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   // libGTASA's DWARF declares this (TaskThreatResponse.h:180); no libGTASA unit
   // defines it
   static CTask *CreateTask();

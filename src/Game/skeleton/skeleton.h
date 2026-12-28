@@ -58,7 +58,7 @@ enum RsEvent {
   rsSETMEMORYFUNCS,
 };
 
-typedef RsEventStatus (*RsInputEventHandler)(RsEvent, void *);
+using RsInputEventHandler = RsEventStatus (*)(RsEvent, void *);
 
 struct RsInputDevice {
   RsInputDeviceType inputDeviceType;     // 0x0
@@ -148,8 +148,6 @@ struct RsKeyStatus {
 };
 
 RsEventStatus RsEventHandler(RsEvent event, void *param);
-
-RwUInt8 RsKeyFromScanCode(RwUInt8 scan, RwBool shiftKeyDown);
 
 RwBool RsInputDeviceAttach(RsInputDeviceType inputDevice,
                            RsInputEventHandler inputEventHandler);

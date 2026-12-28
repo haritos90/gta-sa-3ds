@@ -176,13 +176,14 @@ public:
   void InitializeAfterCompile();
   ES2Shader()
       : bonesLocation(-1), pixelShader(0), vertexShader(0), fullProgram(0) {}
-  virtual ~ES2Shader();
+  ~ES2Shader() override;
   bool Build(const char *pCode, const char *vCode);
-  virtual void SetVectorConstant(RQShaderVectorConstantID id, const float *val,
-                                 int numVals);
-  virtual void SetMatrixConstant(RQShaderMatrixConstantID id, const float *val);
-  virtual void SetBonesConstant(int boneCount, const float *val);
-  virtual void SetColorAttribute(const float *val);
-  virtual void Select();
+  void SetVectorConstant(RQShaderVectorConstantID id, const float *val,
+                         int numVals) override;
+  void SetMatrixConstant(RQShaderMatrixConstantID id,
+                         const float *val) override;
+  void SetBonesConstant(int boneCount, const float *val) override;
+  void SetColorAttribute(const float *val) override;
+  void Select() override;
   void SetActive();
 };

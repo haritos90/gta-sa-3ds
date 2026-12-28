@@ -7,10 +7,6 @@
  * folder's rpplugin.h */
 #include <rpdbgerr.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/balight.c#1 $";
-
 #define RWLIGHTGLOBAL(var)                                                     \
   (RWPLUGINOFFSET(rpLightGlobals, RwEngineInstance, lightModule.globalsOffset) \
        ->var)

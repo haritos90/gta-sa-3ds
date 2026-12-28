@@ -230,11 +230,11 @@ static TweakFloat JETPACK_LIMIT_Z_VEC = 0.75f;
 
 CTaskSimpleGetUp::CTaskSimpleGetUp()
     : CTaskSimple(), m_bHasPedGotUp(false), m_bIsFinished(false),
-      m_pAnim(NULL) {}
+      m_pAnim(nullptr) {}
 
 CTaskSimpleGetUp::~CTaskSimpleGetUp() {
   if (m_pAnim)
-    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
 }
 
 bool CTaskSimpleGetUp::MakeAbortable(CPed *pPed, const int iPriority,
@@ -262,8 +262,8 @@ bool CTaskSimpleGetUp::MakeAbortable(CPed *pPed, const int iPriority,
       return false;
 
     if (m_pAnim && !bInvalidDamage) {
-      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
-      m_pAnim = NULL;
+      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
+      m_pAnim = nullptr;
       m_bIsFinished = true;
       m_bHasPedGotUp = true;
       pPed->m_nPedFlags.bStuckUnderCar = false;
@@ -323,7 +323,7 @@ bool CTaskSimpleGetUp::StartAnim(CPed *pPed) {
               pPed->m_pNOCollisionVehicle->GetMatrix(),
               CModelInfo::GetColModel(
                   pPed->m_pNOCollisionVehicle->GetModelIndex()),
-              aTempPedColPts, NULL, NULL, false) > 0)
+              aTempPedColPts, nullptr, nullptr, false) > 0)
         bStuckUnderCar = true;
     } else
       bStuckUnderCar = true;
@@ -356,7 +356,7 @@ bool CTaskSimpleGetUp::StartAnim(CPed *pPed) {
     // branch below then starts a block of its own, so the first SimplifyCFG
     // sinks the two BlendAnimation calls (the clump load after the select on
     // arm64) instead of hoisting the load.
-    pPed->m_pNOCollisionVehicle = NULL;
+    pPed->m_pNOCollisionVehicle = nullptr;
   }
 
   CAnimBlendAssociation *pFallAnim = RpAnimBlendClumpGetFirstAssociation(
@@ -379,7 +379,7 @@ void CTaskSimpleGetUp::FinishAnimGetUpCB(CAnimBlendAssociation *pAnim,
   CTaskSimpleGetUp *p = (CTaskSimpleGetUp *)pData;
   p->m_bIsFinished = true;
   p->m_pAnim->SetBlendDelta(-ANIM_INSTANT_BLEND_DELTA);
-  p->m_pAnim = NULL;
+  p->m_pAnim = nullptr;
   p->m_bHasPedGotUp = true;
 }
 
@@ -389,7 +389,7 @@ CTaskComplexGetUpAndStandStill::CTaskComplexGetUpAndStandStill()
 CTaskComplexGetUpAndStandStill::~CTaskComplexGetUpAndStandStill() {}
 
 CTask *CTaskComplexGetUpAndStandStill::CreateSubTask(const int iSubTaskType) {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   switch (iSubTaskType) {
   case CTaskTypes::TASK_SIMPLE_GET_UP:
     pSubTask = new CTaskSimpleGetUp();
@@ -398,14 +398,14 @@ CTask *CTaskComplexGetUpAndStandStill::CreateSubTask(const int iSubTaskType) {
     pSubTask = new CTaskSimpleStandStill(0, false, false, 8.0f);
     break;
   case CTaskTypes::TASK_FINISHED:
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   }
   return pSubTask;
 }
 
 CTask *CTaskComplexGetUpAndStandStill::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_GET_UP: {
     CTaskSimpleGetUp *p = (CTaskSimpleGetUp *)m_pSubTask;
@@ -433,13 +433,13 @@ CTask *CTaskComplexGetUpAndStandStill::ControlSubTask(CPed *pPed) {
 CTaskSimpleFall::CTaskSimpleFall(const AnimationId animID,
                                  const AssocGroupId animGroup,
                                  uint32 nPauseTime)
-    : CTaskSimple(), m_animID(animID), m_animGroup(animGroup),
-      m_nPauseLength(nPauseTime), m_nPauseCountdown(nPauseTime),
-      m_bIsFinished(false), m_pAnim(NULL) {}
+    : CTaskSimple(), m_bIsFinished(false), m_animID(animID),
+      m_animGroup(animGroup), m_pAnim(nullptr), m_nPauseLength(nPauseTime),
+      m_nPauseCountdown(nPauseTime) {}
 
 CTaskSimpleFall::~CTaskSimpleFall() {
   if (m_pAnim)
-    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
 }
 
 bool CTaskSimpleFall::MakeAbortable(CPed *pPed, const int iPriority,
@@ -477,9 +477,9 @@ bool CTaskSimpleFall::MakeAbortable(CPed *pPed, const int iPriority,
 
     if (m_pAnim) {
       m_pAnim->SetBlendDelta(fBlendOutDelta);
-      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
     }
-    m_pAnim = NULL;
+    m_pAnim = nullptr;
     m_bIsFinished = true;
     m_nPauseCountdown = 0;
     return true;
@@ -619,7 +619,7 @@ bool CTaskSimpleFall::StartAnim(CPed *pPed) {
 void CTaskSimpleFall::FinishAnimFallCB(CAnimBlendAssociation *pAnim,
                                        void *pData) {
   CTaskSimpleFall *p = (CTaskSimpleFall *)pData;
-  p->m_pAnim = NULL;
+  p->m_pAnim = nullptr;
   p->m_bIsFinished = true;
 }
 
@@ -690,7 +690,7 @@ bool CTaskComplexFallAndGetUp::MakeAbortable(CPed *pPed, const int iPriority,
 }
 
 CTask *CTaskComplexFallAndGetUp::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_FALL:
     pNextSubTask = CreateSubTask(CTaskTypes::TASK_SIMPLE_GET_UP);
@@ -711,7 +711,7 @@ CTask *CTaskComplexFallAndGetUp::ControlSubTask(CPed *pPed) {
 }
 
 CTask *CTaskComplexFallAndGetUp::CreateSubTask(const int iSubTaskType) {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   switch (iSubTaskType) {
   case CTaskTypes::TASK_SIMPLE_FALL:
     pSubTask = new CTaskSimpleFall(m_animID, m_animGroup, m_iDownTime);
@@ -720,7 +720,7 @@ CTask *CTaskComplexFallAndGetUp::CreateSubTask(const int iSubTaskType) {
     pSubTask = new CTaskSimpleGetUp();
     break;
   case CTaskTypes::TASK_FINISHED:
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   }
   return pSubTask;
@@ -769,7 +769,7 @@ bool CTaskComplexFallAndStayDown::MakeAbortable(CPed *pPed, const int iPriority,
 }
 
 CTask *CTaskComplexFallAndStayDown::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_FALL:
     // a direct call: the original emits CreateSubTask before CreateFirstSubTask
@@ -788,13 +788,13 @@ CTask *CTaskComplexFallAndStayDown::ControlSubTask(CPed *pPed) {
 }
 
 CTask *CTaskComplexFallAndStayDown::CreateSubTask(const int iSubTaskType) {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   switch (iSubTaskType) {
   case CTaskTypes::TASK_SIMPLE_FALL:
     pSubTask = new CTaskSimpleFall(m_animID, m_animGroup, FALL_STAY_DOWN_TIME);
     break;
   case CTaskTypes::TASK_FINISHED: // PC's: Android has only the fall
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   }
   return pSubTask;
@@ -811,7 +811,7 @@ CTask *CTaskComplexInAirAndLand::CreateFirstSubTask(CPed *pPed) {
 }
 
 CTask *CTaskComplexInAirAndLand::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_IN_AIR:
     if (m_bIsFallingToDeath) {
@@ -819,8 +819,8 @@ CTask *CTaskComplexInAirAndLand::CreateNextSubTask(CPed *pPed) {
       if (anim) {
         anim->SetBlendDelta(-8.0f);
         anim->SetFlag(ABA_FLAG_ISBLENDAUTOREMOVE);
-        anim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
-        ((CTaskSimpleInAir *)m_pSubTask)->m_pAnim = NULL;
+        anim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
+        ((CTaskSimpleInAir *)m_pSubTask)->m_pAnim = nullptr;
       }
 
       if (pPed->m_vecMoveSpeed.z < -IN_AIR_LAND_IMPACT_SPEED)
@@ -838,7 +838,7 @@ CTask *CTaskComplexInAirAndLand::CreateNextSubTask(CPed *pPed) {
         pNextSubTask = new CTaskSimpleLand(ANIM_STD_FALL_COLLAPSE);
 
       pPed->m_PedAudioEntity.AddAudioEvent(AUDIO_EVENT_PED_COLLAPSE_AFTER_FALL,
-                                           0.0f, 1.0f, NULL, 0, 0, 0);
+                                           0.0f, 1.0f, nullptr, 0, 0, 0);
 
       if (pPed->GetPlayerData()) {
         // PC's sets the quieter volume first
@@ -869,7 +869,8 @@ CTask *CTaskComplexInAirAndLand::CreateNextSubTask(CPed *pPed) {
         pNextSubTask = new CTaskSimpleLand(ANIM_STD_FALL_LAND);
 
       pPed->m_PedAudioEntity.AddAudioEvent(
-          AUDIO_EVENT_PED_LAND_ON_FEET_AFTER_FALL, 0.0f, 1.0f, NULL, 0, 0, 0);
+          AUDIO_EVENT_PED_LAND_ON_FEET_AFTER_FALL, 0.0f, 1.0f, nullptr, 0, 0,
+          0);
 
       if (pPed->GetPlayerData()) {
         // PC's sets the quieter volume first
@@ -889,7 +890,7 @@ CTask *CTaskComplexInAirAndLand::CreateNextSubTask(CPed *pPed) {
   case CTaskTypes::TASK_SIMPLE_GET_UP:
   case CTaskTypes::TASK_SIMPLE_LAND:
   case CTaskTypes::TASK_SIMPLE_CLIMB:
-    pNextSubTask = NULL;
+    pNextSubTask = nullptr;
     break;
   }
   return pNextSubTask;
@@ -919,17 +920,17 @@ CTask *CTaskComplexInAirAndLand::ControlSubTask(CPed *pPed) {
 
 CTaskSimpleInAir::CTaskSimpleInAir(bool bJump, bool bFallingToDeath,
                                    bool bTumbleWhilstFalling)
-    : CTaskSimple(), m_pAnim(NULL), m_fFallVel(0.0f), m_bIsJumping(bJump),
+    : CTaskSimple(), m_pAnim(nullptr), m_fFallVel(0.0f), m_bIsJumping(bJump),
       m_bIsFallingToDeath(bFallingToDeath),
       m_bTumbleWhilstFalling(bTumbleWhilstFalling), m_iNumStuckFrames(0),
-      m_pClimbEnt(NULL) {
+      m_pClimbEnt(nullptr) {
   m_FallScreamTimer.Set(CTimer::GetTimeInMilliseconds(),
                         IN_AIR_FALL_SCREAM_DELAY);
 }
 
 CTaskSimpleInAir::~CTaskSimpleInAir() {
   if (m_pAnim)
-    m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+    m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
 
   if (m_pClimbEnt)
     m_pClimbEnt->CleanUpOldReference(&m_pClimbEnt);
@@ -955,8 +956,8 @@ bool CTaskSimpleInAir::MakeAbortable(CPed *pPed, const int iPriority,
     if (m_pAnim) {
       m_pAnim->SetBlendDelta(-8.0f);
       m_pAnim->SetFlag(ABA_FLAG_ISBLENDAUTOREMOVE);
-      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
-      m_pAnim = NULL;
+      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
+      m_pAnim = nullptr;
     }
     pPed->m_nPedFlags.bIsInTheAir = false;
     return true;
@@ -1044,7 +1045,7 @@ bool CTaskSimpleInAir::ProcessPed(CPed *pPed) {
     if (!bHitGround)
       bHitGround =
           CWorld::ProcessVerticalLine(vecStart, vecEnd.z, colPt, pEntity, true,
-                                      true, false, true, false, false, NULL);
+                                      true, false, true, false, false, nullptr);
 
     if (m_bIsFallingToDeath) {
       if (pPed->m_vecMoveSpeed.z <= 0.0f &&
@@ -1062,23 +1063,28 @@ bool CTaskSimpleInAir::ProcessPed(CPed *pPed) {
       if (pPed->GetPedState() != PED_ABSEIL_FROM_HELI) {
         // PC's tests the anim after its ID
         if (pPed->m_vecMoveSpeed.z < -IN_AIR_FALL_ANIM_SPEED &&
-            (m_pAnim == NULL || m_pAnim->GetAnimId() != ANIM_STD_FALL) &&
+            (m_pAnim == nullptr || m_pAnim->GetAnimId() != ANIM_STD_FALL) &&
             m_pAnim) {
-          m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+          m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB,
+                                     nullptr);
           m_pAnim = CAnimManager::BlendAnimation(
               (RpClump *)pPed->m_pRwObject, ANIM_STD_PED, ANIM_STD_FALL, 4.0f);
           m_pAnim->SetDeleteCallback(DeleteInAirAnimCB, this);
         }
       }
     } else {
-      if (pPed->GetMatrix().GetTranslate().z - colPt.GetPosition().z <
+      // the standing test first: a ped that started standing never filled
+      // colPt, which PC read (the result didn't matter then)
+      if (pPed->GetIsStanding() ||
+          pPed->GetMatrix().GetTranslate().z - colPt.GetPosition().z <
               IN_AIR_LAND_HEIGHT ||
-          pPed->GetIsStanding() || pPed->m_pAttachToEntity) {
+          pPed->m_pAttachToEntity) {
         if (m_pAnim && m_bIsFallingToDeath) {
           m_pAnim->SetBlendDelta(-ANIM_INSTANT_BLEND_DELTA);
           m_pAnim->SetFlag(ABA_FLAG_ISBLENDAUTOREMOVE);
-          m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
-          m_pAnim = NULL;
+          m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB,
+                                     nullptr);
+          m_pAnim = nullptr;
         }
 
         pPed->m_nPedFlags.bIsInTheAir = false;
@@ -1111,12 +1117,12 @@ bool CTaskSimpleInAir::ProcessPed(CPed *pPed) {
       CGame::currArea == AREA_MAIN_MAP &&
       pPed->m_vecMoveSpeed.z > -IN_AIR_CLIMB_MAX_FALL_SPEED &&
       pPed->m_vecMoveSpeed.Magnitude2D() > IN_AIR_CLIMB_MIN_SPEED_2D) {
-    CTaskComplexInAirAndLand *pParent = NULL;
+    CTaskComplexInAirAndLand *pParent = nullptr;
     if (GetParent() &&
         GetParent()->GetTaskType() == CTaskTypes::TASK_COMPLEX_IN_AIR_AND_LAND)
       pParent = (CTaskComplexInAirAndLand *)GetParent();
 
-    if (pParent == NULL || !pParent->IsClimbDisabled()) {
+    if (pParent == nullptr || !pParent->IsClimbDisabled()) {
       m_pClimbEnt = CTaskSimpleClimb::TestForClimb(
           pPed, m_vecEdge, m_fEdgeHeading, m_nEdgeSurfaceType, false);
       if (m_pClimbEnt)
@@ -1132,21 +1138,21 @@ void CTaskSimpleInAir::DeleteInAirAnimCB(CAnimBlendAssociation *pAnim,
                                          void *pData) {
   if (pData && pAnim) {
     if (((CTaskSimpleInAir *)pData)->m_pAnim == pAnim)
-      ((CTaskSimpleInAir *)pData)->m_pAnim = NULL;
+      ((CTaskSimpleInAir *)pData)->m_pAnim = nullptr;
   }
 }
 
 void CTaskSimpleInAir::ApplyRollAndPitch(CPed *pPed) {}
 
 CTaskSimpleLand::CTaskSimpleLand(const AnimationId anim)
-    : CTaskSimple(), m_pAnim(NULL), m_animID(anim), m_bIsFinished(false),
+    : CTaskSimple(), m_pAnim(nullptr), m_animID(anim), m_bIsFinished(false),
       m_bFirstTime(true) {
-  m_bDontPlayAnim = (anim == -1);
+  m_bDontPlayAnim = ((int32)anim == -1);
 }
 
 CTaskSimpleLand::~CTaskSimpleLand() {
   if (m_pAnim)
-    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
 }
 
 bool CTaskSimpleLand::MakeAbortable(CPed *pPed, const int iPriority,
@@ -1155,9 +1161,9 @@ bool CTaskSimpleLand::MakeAbortable(CPed *pPed, const int iPriority,
     if (m_pAnim) {
       m_pAnim->SetBlendDelta(-ANIM_INSTANT_BLEND_DELTA);
       m_pAnim->SetFlag(ABA_FLAG_ISBLENDAUTOREMOVE);
-      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
-      m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
-      m_pAnim = NULL;
+      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
+      m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
+      m_pAnim = nullptr;
     }
 
     pPed->m_nPedFlags.bIsLanding = false;
@@ -1180,14 +1186,12 @@ bool CTaskSimpleLand::ProcessPed(CPed *pPed) {
           m_pAnim->SetCurrentTime(0.0f);
       }
 
-      m_pAnim = NULL;
+      m_pAnim = nullptr;
     }
     return true;
   }
 
-  // Line 1387: the m_pAnim test first (its load at column 5, the && at 19:
-  // `m_pAnim==NULL`)
-  if (m_pAnim == NULL && !m_bDontPlayAnim) {
+  if (m_pAnim == nullptr && !m_bDontPlayAnim) {
     m_pAnim = CAnimManager::BlendAnimation((RpClump *)pPed->m_pRwObject,
                                            ANIM_STD_PED, m_animID, 100.0f);
     m_pAnim->SetFinishCallback(FinishAnimLandCB, this);
@@ -1202,7 +1206,9 @@ bool CTaskSimpleLand::ProcessPed(CPed *pPed) {
 
     pPed->m_nPedFlags.bIsLanding = true;
 
-    if (pPed->IsPlayer()) {
+    // with no anim to play (m_bDontPlayAnim) there's no speed to set: PC
+    // dereferenced the NULL m_pAnim
+    if (pPed->IsPlayer() && m_pAnim) {
       CPad *pPad = ((CPlayerPed *)pPed)->GetPadFromPlayer();
       if (pPed->GetMoveState() == PEDMOVE_SPRINT && pPad->GetSprint())
         m_pAnim->SetSpeed(LAND_SPRINT_ANIM_SPEED);
@@ -1224,7 +1230,7 @@ void CTaskSimpleLand::FinishAnimLandCB(CAnimBlendAssociation *pAnim,
                                        void *pData) {
   if (pData) {
     ((CTaskSimpleLand *)pData)->m_bIsFinished = true;
-    ((CTaskSimpleLand *)pData)->m_pAnim = NULL;
+    ((CTaskSimpleLand *)pData)->m_pAnim = nullptr;
   }
 
   if (pAnim && (pAnim->GetAnimId() == ANIM_STD_JUMP_LAND ||
@@ -1253,9 +1259,9 @@ bool8 CTaskSimpleLand::LeftFootLanded() {
 CTaskComplexFallToDeath::CTaskComplexFallToDeath(const int iNudgeDir,
                                                  const CVector &vNudgeVec,
                                                  bool over_railing, bool tumble)
-    : CTaskComplex(), m_KnockedBackAnimID((AnimationId)-1),
-      m_DeathAnimID((AnimationId)-1), m_NudgeDir(iNudgeDir),
-      m_NudgeVec(vNudgeVec), m_bReadyToDie(false), m_bDying(false),
+    : CTaskComplex(), m_NudgeVec(vNudgeVec),
+      m_KnockedBackAnimID((AnimationId)-1), m_DeathAnimID((AnimationId)-1),
+      m_NudgeDir(iNudgeDir), m_bReadyToDie(false), m_bDying(false),
       m_bLandedWithImpact(false), m_bFallingOverRailing(over_railing),
       m_bTumbleWhilstFalling(tumble) {}
 
@@ -1265,14 +1271,14 @@ bool CTaskComplexFallToDeath::MakeAbortable(CPed *pPed, const int iPriority,
                                             const CEvent *pEvent) {
   // PC's: the immediate case in a block, then false
   if (iPriority == ABORT_PRIORITY_IMMEDIATE) {
-    if (m_KnockedBackAnimID != -1) {
+    if ((int32)m_KnockedBackAnimID != -1) {
       CAnimBlendAssociation *pKnockedBackAnim = RpAnimBlendClumpGetAssociation(
           (RpClump *)pPed->m_pRwObject, m_KnockedBackAnimID);
       if (pKnockedBackAnim)
         pKnockedBackAnim->SetBlendDelta(-ANIM_INSTANT_BLEND_DELTA);
     }
 
-    if (m_DeathAnimID != -1) {
+    if ((int32)m_DeathAnimID != -1) {
       CAnimBlendAssociation *pDeathAnim = RpAnimBlendClumpGetAssociation(
           (RpClump *)pPed->m_pRwObject, m_DeathAnimID);
       if (pDeathAnim)
@@ -1320,16 +1326,15 @@ CTask *CTaskComplexFallToDeath::CreateFirstSubTask(CPed *pPed) {
   // `&&`'s column)
   if (m_KnockedBackAnimID >= 0 && m_KnockedBackAnimID < 4) // PC's: < 4
   {
-    CAnimBlendAssociation *pKnockedBackAnim = CAnimManager::BlendAnimation(
-        (RpClump *)pPed->m_pRwObject, ANIM_STD_PED, m_KnockedBackAnimID,
-        ANIM_INSTANT_BLEND_DELTA);
+    CAnimManager::BlendAnimation((RpClump *)pPed->m_pRwObject, ANIM_STD_PED,
+                                 m_KnockedBackAnimID, ANIM_INSTANT_BLEND_DELTA);
   }
 
   return new CTaskSimpleInAir(false, true, false);
 }
 
 CTask *CTaskComplexFallToDeath::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_IN_AIR:
     if (ABS(pPed->m_vecMoveSpeed.z) < FALL_TO_DEATH_IMPACT_SPEED) {
@@ -1348,7 +1353,7 @@ CTask *CTaskComplexFallToDeath::CreateNextSubTask(CPed *pPed) {
         (pPed->m_pEntityStandingOn &&
          pPed->m_pEntityStandingOn->GetType() != ENTITY_TYPE_BUILDING)) {
       if (!m_bLandedWithImpact) {
-        if (m_KnockedBackAnimID != -1) {
+        if ((int32)m_KnockedBackAnimID != -1) {
           CAnimBlendAssociation *pKnockedBackAnim =
               RpAnimBlendClumpGetAssociation((RpClump *)pPed->m_pRwObject,
                                              m_KnockedBackAnimID);
@@ -1356,8 +1361,8 @@ CTask *CTaskComplexFallToDeath::CreateNextSubTask(CPed *pPed) {
             pKnockedBackAnim->SetBlendDelta(-ANIM_INSTANT_BLEND_DELTA);
         }
         m_DeathAnimID = ANIM_STD_HIGHIMPACT_FRONT;
-        CAnimBlendAssociation *pDeathAnim = CAnimManager::BlendAnimation(
-            (RpClump *)pPed->m_pRwObject, ANIM_STD_PED, m_DeathAnimID, 8.0f);
+        CAnimManager::BlendAnimation((RpClump *)pPed->m_pRwObject, ANIM_STD_PED,
+                                     m_DeathAnimID, 8.0f);
       }
       pPed->GetPedIntelligence()->ClearTasks(false, true);
       pNextSubTask =
@@ -1386,14 +1391,14 @@ CTask *CTaskComplexFallToDeath::ControlSubTask(CPed *pPed) {
     m_bDying = true;
     m_bLandedWithImpact = true;
 
-    if (m_KnockedBackAnimID != -1) {
+    if ((int32)m_KnockedBackAnimID != -1) {
       CAnimBlendAssociation *pKnockedBackAnim = RpAnimBlendClumpGetAssociation(
           (RpClump *)pPed->m_pRwObject, m_KnockedBackAnimID);
       if (pKnockedBackAnim)
         pKnockedBackAnim->SetBlendDelta(-ANIM_INSTANT_BLEND_DELTA);
     }
 
-    if (m_DeathAnimID != -1) {
+    if ((int32)m_DeathAnimID != -1) {
       CAnimBlendAssociation *pDeathAnim = RpAnimBlendClumpGetAssociation(
           (RpClump *)pPed->m_pRwObject, m_DeathAnimID);
       if (pDeathAnim)
@@ -1410,7 +1415,6 @@ bool CTaskComplexFallToDeath::CalcFall(CPed *pPed, int &iFallDir,
   if (pPed->m_nPedFlags.bInVehicle || pPed->m_nPhysicalFlags.bIsInWater)
     return false;
 
-  static const bool s_bAlwaysFallToDeath = false;
   CMatrix &mat = pPed->GetMatrix();
   CVector vFallNudgeVec;
 
@@ -1446,7 +1450,6 @@ bool CTaskComplexFallToDeath::CalcFall(CPed *pPed, int &iFallDir,
     }
 
     CColPoint cp;
-    CEntity *ent;
     CVector testpt0 = pPed->GetPosition() +
                       CVector(0.0f, 0.0f, ms_PedChestHeightOffset) +
                       vFallNudgeVec * ms_NearEdgeDist;
@@ -1482,13 +1485,14 @@ bool CTaskComplexFallToDeath::CalcFall(CPed *pPed, int &iFallDir,
 }
 
 CTaskSimpleJump::CTaskSimpleJump(const bool bForceEdgeSearch)
-    : CTaskSimple(), m_bIsFinished(false), m_pAnim(NULL), m_pClimbEnt(NULL),
+    : CTaskSimple(), m_pClimbEnt(nullptr), m_bIsFinished(false),
       m_bHasHitHead(false), m_bFacingWall(false), m_bHasPedJumped(false),
-      m_bForceEdgeSearch(bForceEdgeSearch), m_bUsePlayerLaunchForce(false) {}
+      m_bForceEdgeSearch(bForceEdgeSearch), m_bUsePlayerLaunchForce(false),
+      m_pAnim(nullptr) {}
 
 CTaskSimpleJump::~CTaskSimpleJump() {
   if (m_pAnim)
-    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
 
   if (m_pClimbEnt)
     m_pClimbEnt->CleanUpOldReference(&m_pClimbEnt);
@@ -1545,7 +1549,6 @@ bool CTaskSimpleJump::HasPedHitHead(CPed *pPed) {
                                 CEventTypes::EVENT_STUCK_IN_AIR)
     return false;
 
-  CEntity *pHitHead = NULL;
   CColModel &colModel = CModelInfo::GetColModel(pPed->m_nModelIndex);
   CCollisionData *pColData = colModel.GetCollisionData();
 
@@ -1553,9 +1556,9 @@ bool CTaskSimpleJump::HasPedHitHead(CPed *pPed) {
                     JUMP_WALL_TEST_FWD_OFFSET * pPed->GetMatrix().GetForward();
   vecTemp.z += pColData->m_pSphereArray[PED_COL_SPHERE_HEAD].m_vecCentre.z +
                JUMP_WALL_TEST_HEIGHT_OFFSET;
-  m_bFacingWall =
-      CWorld::TestSphereAgainstWorld(vecTemp, JUMP_WALL_TEST_RADIUS, NULL, true,
-                                     true, false, true, false, false) != NULL;
+  m_bFacingWall = CWorld::TestSphereAgainstWorld(vecTemp, JUMP_WALL_TEST_RADIUS,
+                                                 nullptr, true, true, false,
+                                                 true, false, false) != nullptr;
 
   vecTemp = pPed->GetPosition();
   CVector vecTestPos(0.0f, 0.0f, JUMP_HEAD_TEST_HEIGHT);
@@ -1758,7 +1761,7 @@ void CTaskSimpleJump::Launch(CPed *pPed) {
 void CTaskSimpleJump::FinishAnimLaunchCB(CAnimBlendAssociation *pAnim,
                                          void *pData) {
   CTaskSimpleJump *p = (CTaskSimpleJump *)pData;
-  p->m_pAnim = NULL;
+  p->m_pAnim = nullptr;
   p->m_bIsFinished = true;
 }
 
@@ -1795,7 +1798,7 @@ bool CTaskComplexJump::MakeAbortable(CPed *pPed, const int iPriority,
 }
 
 CTask *CTaskComplexJump::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_JUMP: {
     CTaskSimpleJump *pTaskSimpleJump = (CTaskSimpleJump *)m_pSubTask;
@@ -1839,7 +1842,7 @@ CTask *CTaskComplexJump::CreateFirstSubTask(CPed *pPed) {
 CTask *CTaskComplexJump::ControlSubTask(CPed *pPed) { return m_pSubTask; }
 
 CTask *CTaskComplexJump::CreateSubTask(const int iSubTaskType, CPed *pPed) {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   switch (iSubTaskType) {
   case CTaskTypes::TASK_SIMPLE_JUMP: {
     CTaskSimpleJump *pTaskJump =
@@ -1878,7 +1881,7 @@ CTask *CTaskComplexJump::CreateSubTask(const int iSubTaskType, CPed *pPed) {
     break;
   case CTaskTypes::TASK_FINISHED:
     pPed->m_nPedFlags.bIsInTheAir = false;
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   }
   return pSubTask;
@@ -1887,9 +1890,9 @@ CTask *CTaskComplexJump::CreateSubTask(const int iSubTaskType, CPed *pPed) {
 CTaskSimpleClimb::CTaskSimpleClimb(CEntity *pClimbEnt, const CVector &vecTarget,
                                    float fHeading, uint8 nSurfaceType,
                                    int8 nHeight, const bool bForceClimb)
-    : CTaskSimple(), m_pClimbEnt(pClimbEnt), m_bIsFinished(false),
-      m_bChangeAnimation(false), m_bChangePosition(false),
-      m_bInvalidClimb(false), m_pAnim(NULL) {
+    : CTaskSimple(), m_bIsFinished(false), m_bChangeAnimation(false),
+      m_bChangePosition(false), m_bInvalidClimb(false), m_pClimbEnt(pClimbEnt),
+      m_pAnim(nullptr) {
 
   if (m_pClimbEnt)
     REGREF(m_pClimbEnt, &m_pClimbEnt);
@@ -1911,8 +1914,8 @@ CTaskSimpleClimb::~CTaskSimpleClimb() {
   TIDYREF(m_pClimbEnt, &m_pClimbEnt);
 
   if (m_pAnim) {
-    m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
-    m_pAnim = NULL;
+    m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
+    m_pAnim = nullptr;
   }
 }
 
@@ -1931,8 +1934,8 @@ bool CTaskSimpleClimb::MakeAbortable(CPed *pPed, const int iPriority,
 
   if (m_pAnim) {
     m_pAnim->SetBlendDelta(-4.0f);
-    m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
-    m_pAnim = NULL;
+    m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
+    m_pAnim = nullptr;
   }
 
   pPed->SetMoveSpeed(0.0f, 0.0f, -CLIMB_ABORT_FALL_SPEED);
@@ -1959,9 +1962,9 @@ void CTaskSimpleClimb::StartSpeech(CPed *pPed) const {
 bool CTaskSimpleClimb::ProcessPed(CPed *pPed) {
   if (m_bIsFinished) {
     if (pPed->m_pNOCollisionVehicle == m_pClimbEnt)
-      pPed->m_pNOCollisionVehicle = NULL;
+      pPed->m_pNOCollisionVehicle = nullptr;
     return true;
-  } else if (m_pClimbEnt == NULL ||
+  } else if (m_pClimbEnt == nullptr ||
              (m_pClimbEnt->GetIsTypeObject() && !m_pClimbEnt->GetIsStatic() &&
               !((CPhysical *)m_pClimbEnt)->m_nPhysicalFlags.bInfiniteMass) ||
              (m_pClimbEnt->GetIsTypeVehicle() &&
@@ -1969,13 +1972,13 @@ bool CTaskSimpleClimb::ProcessPed(CPed *pPed) {
                   VEHICLE_TYPE_TRAIN &&
               ((CPhysical *)m_pClimbEnt)->m_vecMoveSpeed.Magnitude() >
                   CLIMB_TRAIN_MAX_SPEED)) {
-    MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL);
+    MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr);
     return true;
   } else if (m_pClimbEnt && m_pClimbEnt->GetIsTypeVehicle()) {
     pPed->m_pNOCollisionVehicle = m_pClimbEnt;
   }
 
-  if (m_pAnim == NULL || m_bChangeAnimation) {
+  if (m_pAnim == nullptr || m_bChangeAnimation) {
     StartAnim(pPed);
     StartSpeech(pPed);
   }
@@ -1998,7 +2001,8 @@ bool CTaskSimpleClimb::ProcessPed(CPed *pPed) {
     // The offsets go through vecDiff: the DWARF has no other locals for them
     // (vecDiff is declared on the line before the switch, 2532); which
     // components the original used is unconfirmed
-    CVector vecDiff;
+    CVector vecDiff(0.0f, 0.0f,
+                    0.0f); // every height past CLIMB_NOT_READY sets it
     switch (m_nHeightForPos) {
     // the original's lookup tables (.data.rel.ro): hanging while grabbing and
     // pulling up, at the edge while standing up or vaulting, the stand-up and
@@ -2080,7 +2084,7 @@ bool CTaskSimpleClimb::ProcessPed(CPed *pPed) {
             (m_pAnim->GetAnimId() == ANIM_STD_CLIMB_IDLE &&
              m_nGetToPosCounter > CLIMB_IDLE_GET_TO_POS_TIMEOUT)) {
           m_bInvalidClimb = true;
-          MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL);
+          MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr);
           pPed->ApplyMoveForce(-CLIMB_INVALID_PUSH_FORCE * pPed->m_fMass *
                                pPed->GetMatrix().GetForward());
         }
@@ -2120,11 +2124,11 @@ bool CTaskSimpleClimb::ProcessPed(CPed *pPed) {
       m_pAnim->SetBlendDelta(-8.0f);
 
     if (pPed->m_pNOCollisionVehicle == m_pClimbEnt)
-      pPed->m_pNOCollisionVehicle = NULL;
+      pPed->m_pNOCollisionVehicle = nullptr;
     return true;
   }
 
-  CPad *pPad = NULL;
+  CPad *pPad = nullptr;
   if (pPed->IsPlayer())
     pPad = ((CPlayerPed *)pPed)->GetPadFromPlayer();
 
@@ -2173,12 +2177,12 @@ bool CTaskSimpleClimb::ProcessPed(CPed *pPed) {
   }
 
   if (pPad && pPad->GetExitVehicle())
-    MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL);
+    MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr);
   else if ((m_nHeightForPos == CLIMB_STANDUP ||
             m_nHeightForPos == CLIMB_VAULT) &&
            m_pAnim && m_pAnim->IsFlagSet(ABA_FLAG_ISPLAYING)) {
     if (!TestForStandUp(pPed, vecTempHoldPos, fTempHoldHeading))
-      MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL);
+      MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr);
   } else if (m_nHeightForAnim == CLIMB_STANDUP &&
              m_nHeightForPos < CLIMB_STANDUP) {
     if (TestForVault(pPed, vecTempHoldPos, fTempHoldHeading))
@@ -2195,7 +2199,7 @@ void CTaskSimpleClimb::StartAnim(CPed *pPed) {
   switch (m_nHeightForAnim) {
   case CLIMB_GRAB:
     if (m_pAnim) {
-      m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+      m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
       m_pAnim =
           CAnimManager::BlendAnimation((RpClump *)pPed->m_pRwObject,
                                        ANIM_STD_PED, ANIM_STD_CLIMB_IDLE, 4.0f);
@@ -2219,7 +2223,8 @@ void CTaskSimpleClimb::StartAnim(CPed *pPed) {
       m_pAnim->ClearFlag(ABA_FLAG_ISPLAYING);
     } else {
       if (m_pAnim)
-        m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+        m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB,
+                                   nullptr);
       m_pAnim = CAnimManager::BlendAnimation(
           (RpClump *)pPed->m_pRwObject, ANIM_STD_PED, ANIM_STD_CLIMB_PULLUP,
           ANIM_INSTANT_BLEND_DELTA);
@@ -2230,7 +2235,7 @@ void CTaskSimpleClimb::StartAnim(CPed *pPed) {
     break;
   case CLIMB_STANDUP:
     if (m_pAnim)
-      m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+      m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
     m_pAnim = CAnimManager::BlendAnimation((RpClump *)pPed->m_pRwObject,
                                            ANIM_STD_PED, ANIM_STD_CLIMB_STANDUP,
                                            ANIM_INSTANT_BLEND_DELTA);
@@ -2239,7 +2244,7 @@ void CTaskSimpleClimb::StartAnim(CPed *pPed) {
     break;
   case CLIMB_VAULT: {
     if (m_pAnim)
-      m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+      m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
     if (m_pAnim && m_pAnim->GetAnimId() == ANIM_STD_CLIMB_STANDUP)
       m_pAnim = CAnimManager::BlendAnimation((RpClump *)pPed->m_pRwObject,
                                              ANIM_STD_PED,
@@ -2263,7 +2268,7 @@ void CTaskSimpleClimb::StartAnim(CPed *pPed) {
       pPed->GetPlayerData()->m_moveBlendRatio = 0.0f;
 
     if (m_pAnim)
-      m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+      m_pAnim->SetDeleteCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
 
     // PC's: two calls, where Android picks the anim with ?:
     if (m_nHeightForAnim == CLIMB_FINISHED_V)
@@ -2296,7 +2301,7 @@ void CTaskSimpleClimb::StartAnim(CPed *pPed) {
 void CTaskSimpleClimb::DeleteAnimClimbCB(CAnimBlendAssociation *pAnim,
                                          void *pData) {
   CTaskSimpleClimb *pTask = (CTaskSimpleClimb *)pData;
-  pTask->m_pAnim = NULL;
+  pTask->m_pAnim = nullptr;
 }
 
 void CTaskSimpleClimb::GetCameraTargetPos(CPed *pPed, CVector &vecTarget) {
@@ -2372,11 +2377,11 @@ void CTaskSimpleClimb::GetCameraStickModifier(CPed *pPed, float &fAlpha,
       vecTargetPos.z += ms_fVaultOffsetVert;
 
       CColPoint colPointStand;
-      CEntity *pStandEnt = NULL;
+      CEntity *pStandEnt = nullptr;
       if (CWorld::ProcessVerticalLine(
               vecTargetPos, vecTargetPos.z - CLIMB_VAULT_FALL_TEST_DEPTH,
               colPointStand, pStandEnt, true, true, false, true, false, false,
-              NULL))
+              nullptr))
         m_nFallAfterVault =
             CMaths::Max(0.0f,
                         vecTargetPos.z - colPointStand.GetPosition().z - 1.0f) *
@@ -2415,7 +2420,7 @@ CEntity *CTaskSimpleClimb::TestForClimb(CPed *pPed, CVector &vecTargetPos,
                                         float &fGrabHeading,
                                         uint8 &nSurfaceType, bool bLaunch) {
   CEntity *pGrabEnt = ScanToGrab(pPed, vecTargetPos, fGrabHeading, nSurfaceType,
-                                 bLaunch, false, false, NULL);
+                                 bLaunch, false, false, nullptr);
   if (pGrabEnt) {
     float fTemp;
     CVector vecTemp;
@@ -2439,7 +2444,7 @@ CEntity *CTaskSimpleClimb::TestForClimb(CPed *pPed, CVector &vecTargetPos,
       // no room to stand up at the edge: a heading below -1000 tells
       // CTaskSimpleInAir to stop trying to climb
       fGrabHeading = -CLIMB_NO_ROOM_HEADING;
-      return NULL;
+      return nullptr;
     }
   }
   return pGrabEnt;
@@ -2508,7 +2513,7 @@ CEntity *CTaskSimpleClimb::ScanToGrab(CPed *pPed, CVector &vecTargetPos,
   vecTargetPos = pPed->GetPosition();
   vecTargetPos += CLIMB_SCAN_TARGET_DIST * pPed->GetMatrix().GetForward();
 
-  CEntity *pColEnt = NULL;
+  CEntity *pColEnt = nullptr;
   CVector vecColCentre =
       pPed->GetMatrix() * ms_ClimbColModel.GetBoundSphere().m_vecCentre;
 
@@ -2543,7 +2548,7 @@ CEntity *CTaskSimpleClimb::ScanToGrab(CPed *pPed, CVector &vecTargetPos,
                                  bLaunch, bTestStandup, bTestDropOtherSide);
 
       if (pTempEnt == (CEntity *)1 || pTempObj == (CEntity *)1)
-        return NULL;
+        return nullptr;
 
       if (pTempObj)
         pTempEnt = pTempObj;
@@ -2576,11 +2581,11 @@ CEntity *CTaskSimpleClimb::ScanToGrabSectorList(CPtrList &list, CPed *pPed,
                                                 bool bLaunch, bool bTestStandup,
                                                 bool bTestDropOtherSide) {
   static CMatrix matTestForEdge;
-  CEntity *pFoundEntity = NULL;
+  CEntity *pFoundEntity = nullptr;
   CVector vecCoords, vecDiff, vecNormal;
   float fRadius, fDistance;
   int32 nNumCols = 0;
-  bool bSwimming = pPed->GetPedIntelligence()->GetTaskSwim() != NULL;
+  bool bSwimming = pPed->GetPedIntelligence()->GetTaskSwim() != nullptr;
 
   int32 nFatPed = 0;
   if (pPed->GetPlayerData() && !pPed->GetPedIntelligence()->GetTaskSwim())
@@ -2591,8 +2596,6 @@ CEntity *CTaskSimpleClimb::ScanToGrabSectorList(CPtrList &list, CPed *pPed,
     pUseColModel = &ms_StandupColModel;
   else if (bTestDropOtherSide)
     pUseColModel = &ms_VaultColModel;
-
-  CCollisionData *pUseColData = pUseColModel->GetCollisionData();
 
   vecCoords = pPed->GetMatrix() * pUseColModel->GetBoundSphere().m_vecCentre;
   fRadius = pUseColModel->GetBoundSphere().m_fRadius;
@@ -2632,7 +2635,8 @@ CEntity *CTaskSimpleClimb::ScanToGrabSectorList(CPtrList &list, CPed *pPed,
 
           nNumCols = CCollision::ProcessColModels(
               pPed->GetMatrix(), *pUseColModel, pEntity->GetMatrix(),
-              pEntity->GetColModel(), CWorld::m_aTempColPts, NULL, NULL, false);
+              pEntity->GetColModel(), CWorld::m_aTempColPts, nullptr, nullptr,
+              false);
           if (nNumCols > 0) {
             if (bTestStandup || bTestDropOtherSide) {
               if (pEntity->GetIsTypeVehicle() && nNoOfSpheres > -1)
@@ -2697,8 +2701,8 @@ CEntity *CTaskSimpleClimb::ScanToGrabSectorList(CPtrList &list, CPed *pPed,
                   CWorld::m_aTempColPts[0].GetPosition());
               nNumCols = CCollision::ProcessColModels(
                   matTestForEdge, ms_FindEdgeColModel, pEntity->GetMatrix(),
-                  pEntity->GetColModel(), CWorld::m_aTempColPts, NULL, NULL,
-                  false);
+                  pEntity->GetColModel(), CWorld::m_aTempColPts, nullptr,
+                  nullptr, false);
               if (nNumCols > 0) {
                 vecNormal = CWorld::m_aTempColPts[0].GetNormal();
                 if (vecNormal.x > CLIMB_EDGE_NORMAL_FLAT_LIMIT ||
@@ -2945,7 +2949,7 @@ CTaskSimpleJetPack::CTaskSimpleJetPack(const CVector *pVecTargetPos,
     : CTaskSimple(), m_bIsFinished(false), m_bAddedIdleAnim(false),
       m_bAnimsReferenced(false), m_bAttackButtonPressed(false),
       m_bSwitchedWeapons(false), m_vecOldSpeed(0.0f, 0.0f, 0.0f),
-      m_fOldHeading(0.0f), m_pJetPackClump(NULL), m_pAnim(NULL),
+      m_fOldHeading(0.0f), m_pJetPackClump(nullptr), m_pAnim(nullptr),
       m_vecTargetPos(0.0f, 0.0f, 0.0f), m_fCruiseHeight(fCruiseHeight),
       m_nHoverTime(nHoverTime), m_nStartHover(0), m_pTargetEnt(pTargetEnt) {
   // libGTASA's rows 3538/3540 sit on m_nThrustStop's and m_fThrustStrafe's
@@ -2971,8 +2975,8 @@ CTaskSimpleJetPack::CTaskSimpleJetPack(const CVector *pVecTargetPos,
   if (pVecTargetPos)
     m_vecTargetPos = *pVecTargetPos;
 
-  m_pFxSysL = NULL;
-  m_pFxSysR = NULL;
+  m_pFxSysL = nullptr;
+  m_pFxSysR = nullptr;
 }
 
 CTaskSimpleJetPack::~CTaskSimpleJetPack() {
@@ -2981,9 +2985,10 @@ CTaskSimpleJetPack::~CTaskSimpleJetPack() {
         CVisibilityPlugins::GetClumpModelInfo(m_pJetPackClump);
     pModelInfo->RemoveRef();
     if (IsClumpSkinned(m_pJetPackClump))
-      RpClumpForAllAtomics(m_pJetPackClump, AtomicRemoveAnimFromSkinCB, NULL);
+      RpClumpForAllAtomics(m_pJetPackClump, AtomicRemoveAnimFromSkinCB,
+                           nullptr);
     RpClumpDestroy(m_pJetPackClump);
-    m_pJetPackClump = NULL;
+    m_pJetPackClump = nullptr;
   }
   StopJetPackEffect();
 
@@ -3106,10 +3111,6 @@ void CTaskSimpleJetPack::ProcessControlInput(CPlayerPed *pPlayerPed) {
   CWeaponInfo *pWeaponInfo = CWeaponInfo::GetWeaponInfo(
       pPlayerPed->GetWeapon()->GetWeaponType(), pPlayerPed->GetWeaponSkill());
 
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2625).
-  // Android tests `m_nFlags & WEAPONINFO_AIMWITHARM` here, and libGTASA's rows
-  // agree (no WeaponInfo.h row), but PC's shr/test needs a bool, and that form
-  // tests the dword
   if (pWeaponInfo->GetWeaponFireType() == FIRETYPE_INSTANT_HIT &&
       pWeaponInfo->IsWeaponFlagSet(WEAPONINFO_AIMWITHARM) &&
       pPlayerPed->GetPedIntelligence()->GetTaskDefault() &&
@@ -3130,7 +3131,7 @@ void CTaskSimpleJetPack::ProcessControlInput(CPlayerPed *pPlayerPed) {
   float moveBlendRatio =
       vec2DStickVector.Magnitude() / PLAYER_STICK_PER_MOVE_BLEND;
 
-  if (CCamera::m_bUseMouse3rdPerson && !pPlayerPed->GetIsStanding()) {
+  if (CCamera::UseMouseForPed(pPlayerPed) && !pPlayerPed->GetIsStanding()) {
     vec2DStickVector = vec2DStickVector / PAD_STICK_RANGE;
 
     CVector vecCamFront = TheCamera.Cams[TheCamera.ActiveCam].Front;
@@ -3210,7 +3211,7 @@ void CTaskSimpleJetPack::ProcessControlInput(CPlayerPed *pPlayerPed) {
   // but with the mouse camera this branch was always taken in the air, so the
   // keyboard had no way to hover. Holding look behind (next and previous
   // weapon, Q and E by default) now hovers there too
-  if (CCamera::m_bUseMouse3rdPerson && !pPlayerPed->GetIsStanding() &&
+  if (CCamera::UseMouseForPed(pPlayerPed) && !pPlayerPed->GetIsStanding() &&
       !pPad->GetLookBehindForCar()) {
     m_nThrustStop = 0;
     if (pPad->GetBrake())
@@ -3273,10 +3274,10 @@ void CTaskSimpleJetPack::DropJetPack(CPed *pPed) {
         pPed->GetPosition().x, pPed->GetPosition().y, pPed->GetPosition().z,
         &vecPickUpPos.x, &vecPickUpPos.y, &vecPickUpPos.z);
     CPickups::GenerateNewOne(vecPickUpPos, MODEL_JETPACK,
-                             PICKUP_ONCE_TIMEOUT_SLOW, 0, 0, true, NULL);
+                             PICKUP_ONCE_TIMEOUT_SLOW, 0, 0, true, nullptr);
   }
 
-  MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL);
+  MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr);
   m_nThrustStop = 0;
   m_nThrustFwd = 0;
   m_fThrustStrafe = 0.0f;
@@ -3581,11 +3582,11 @@ void CTaskSimpleJetPack::DoJetPackEffect(CPed *pPed) {
 void CTaskSimpleJetPack::StopJetPackEffect() {
   if (m_pFxSysL) {
     m_pFxSysL->Kill();
-    m_pFxSysL = NULL;
+    m_pFxSysL = nullptr;
   }
   if (m_pFxSysR) {
     m_pFxSysR->Kill();
-    m_pFxSysR = NULL;
+    m_pFxSysR = nullptr;
   }
 }
 
@@ -3595,7 +3596,7 @@ CTaskComplexStuckInAir::~CTaskComplexStuckInAir() {}
 
 CTask *CTaskComplexStuckInAir::CreateSubTask(const int iSubTaskType,
                                              CPed *pPed) {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   switch (iSubTaskType) {
   case CTaskTypes::TASK_SIMPLE_STAND_STILL:
     pPed->SetIsStanding(true);
@@ -3626,7 +3627,7 @@ CTask *CTaskComplexStuckInAir::CreateSubTask(const int iSubTaskType,
     break;
   }
   case CTaskTypes::TASK_FINISHED: // PC's
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   }
   return pSubTask;
@@ -3637,7 +3638,7 @@ CTask *CTaskComplexStuckInAir::CreateSubTask(const int iSubTaskType,
 CTask *CTaskComplexStuckInAir::CreateNextSubTask(CPed *pPed) {
   // PC's lists the fall-and-get-up case first and the flee case on its own, and
   // tests for the ped unstuck first
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_COMPLEX_FALL_AND_GET_UP:
     if (!pPed->GetPedIntelligence()->IsPedStuckInAir())
@@ -3684,8 +3685,8 @@ CTask *CTaskComplexStuckInAir::ControlSubTask(CPed *pPed) {
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_STAND_STILL:
     if (!pPed->GetPedIntelligence()->IsPedStuckInAir())
-      pNewSubTask = NULL; // PC's: Android asks CreateSubTask for TASK_FINISHED,
-                          // after the stuck case
+      pNewSubTask = nullptr; // PC's: Android asks CreateSubTask for
+                             // TASK_FINISHED, after the stuck case
     else {
       if (pPed->GetPlayerData()) {
         CPad *pPad = ((CPlayerPed *)pPed)->GetPadFromPlayer();
@@ -3747,6 +3748,6 @@ CTask *CTaskComplexStuckInAir::ControlSubTask(CPed *pPed) {
   }
 
   if (pNewSubTask != m_pSubTask)
-    m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL);
+    m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr);
   return pNewSubTask;
 }

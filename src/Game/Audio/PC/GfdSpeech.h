@@ -24,7 +24,7 @@ enum GfdSpeechVoices {
   VOICE_GFD_END,
 };
 
-char gGfdSpeechVoiceLookup[18][20] = {
+inline char gGfdSpeechVoiceLookup[18][20] = {
     // clang-format off
     "VOICE_GFD_BARBARA",
     "VOICE_GFD_BMOBAR",
@@ -47,14 +47,14 @@ char gGfdSpeechVoiceLookup[18][20] = {
     // clang-format on
 };
 
-short gGfdSpeechVoiceToBankLookup[18] = {
+inline short gGfdSpeechVoiceToBankLookup[18] = {
     // clang-format off
     411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425, 426,
     427, 428,
     // clang-format on
 };
 
-short gGfdSpeechLookup[120][18][2] = {
+inline short gGfdSpeechLookup[120][18][2] = {
     // clang-format off
     0, 9, -1, -1, -1, -1, -1, -1, 4, 12, 0, 8, 0, 7, 0, 6,
     0, 7, 0, 5, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,

@@ -277,7 +277,7 @@ enum {
 };
 
 // 0x28 bytes (GetNewUniqueBlipIndex's index * 40)
-typedef struct {
+struct sRadarTrace {
   UInt32 nColour;         // 0x00
   int32 PoolIndex;        // 0x04
   CVector position;       // 0x08
@@ -296,7 +296,7 @@ typedef struct {
   UInt8 nBlipDisplayFlag : 2; // 0x26
   UInt8 BlipType
       : 4; // #4452: eBlipType's values, in 4 bits as Android has them
-} sRadarTrace;
+};
 
 class CRadar {
 public:
@@ -346,13 +346,13 @@ public:
                                     bool8 bFriend);
   static int32 SetCoordBlip(eBlipType BlpType, CVector vecPosition,
                             UInt32 nColour, eBlipDisplay DispFlag,
-                            Char *pScriptName);
+                            const Char *pScriptName);
   static int32 SetShortRangeCoordBlip(eBlipType BlpType, CVector vecPosition,
                                       UInt32 nColour, eBlipDisplay DispFlag,
-                                      Char *pScriptName);
+                                      const Char *pScriptName);
   static int32 SetEntityBlip(eBlipType BlpType, Int32 IndexInPool,
                              UInt32 nColour, eBlipDisplay DispFlag,
-                             Char *pScriptName);
+                             const Char *pScriptName);
   static void ClearBlipForEntity(eBlipType BlpType, Int32 IndexInPool);
   static void ClearBlip(int32 nIndex);
   static void ChangeBlipColour(int32 nIndex, UInt32 nNewColour);
@@ -376,7 +376,7 @@ public:
                              UInt8 G, UInt8 B, UInt8 A);
   static void DrawRotatingRadarSprite(CSprite2d *pSprite, float fXPos,
                                       float fYPos, float angle, UInt32 Width,
-                                      UInt32 Height, CRGBA colour);
+                                      UInt32 Height, const CRGBA &colour);
   static void DrawYouAreHereSprite(float fXPos, float fYPos);
   static void AddBlipToLegendList(bool8 ArrowBlip, int32 BlipIndex);
   static void SetRadarMarkerState(int32 ActualIndex, Bool8 NewState);

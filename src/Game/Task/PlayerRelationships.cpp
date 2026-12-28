@@ -11,7 +11,7 @@
 CPlayerRelationshipRecorder *GetPlayerRelationshipRecorder() {
   static CPlayerRelationshipRecorder *pRecorder;
 
-  if (pRecorder == NULL)
+  if (pRecorder == nullptr)
     pRecorder = new CPlayerRelationshipRecorder;
 
   return pRecorder;
@@ -24,7 +24,7 @@ CPlayerRelationshipRecorder::~CPlayerRelationshipRecorder() { Flush(); }
 void CPlayerRelationshipRecorder::Flush() {
   int i;
   for (i = 0; i < MAX_PLAYER_RELATIONSHIPS; i++) {
-    m_records[i].m_pPed = NULL;
+    m_records[i].m_pPed = nullptr;
     m_records[i].m_iType = 0;
   }
 }
@@ -39,7 +39,7 @@ void CPlayerRelationshipRecorder::ClearRelationshipWithPlayer(
   int i;
   for (i = 0; i < MAX_PLAYER_RELATIONSHIPS; i++) {
     if (m_records[i].m_pPed == pPed) {
-      m_records[i].m_pPed = NULL;
+      m_records[i].m_pPed = nullptr;
       m_records[i].m_iType = 0;
       return;
     }
@@ -83,7 +83,7 @@ void CPlayerRelationshipRecorder::RecordRelationshipWithPlayer(
   ClearRelationshipWithPlayer(pPed);
 
   const CTask *pTaskActive = pPed->GetPedIntelligence()->GetTaskActive();
-  if (pTaskActive == NULL)
+  if (pTaskActive == nullptr)
     return;
 
   bool bIsKillPedTask = false;

@@ -62,7 +62,7 @@ void CMonsterTruck::SetupSuspensionLines() {
 
   m_fWheelRadius = pModelInfo->m_wheelScale * 0.5f;
 
-  if (pColData->m_pDiskArray == NULL) {
+  if (pColData->m_pDiskArray == nullptr) {
     pColData->m_useDisksNotLines = true;
     pColData->m_nNoOfDisks = MAX_WHEELS;
     pColData->m_pDiskArray =
@@ -326,7 +326,7 @@ void CMonsterTruck::ProcessSuspension() {
       }
     }
 
-    m_aGroundPhysicalPtrs[i] = NULL;
+    m_aGroundPhysicalPtrs[i] = nullptr;
   }
 }
 

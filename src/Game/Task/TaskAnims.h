@@ -29,7 +29,8 @@ public:
   CAnimNameDescriptor(const CAnimNameDescriptor &src) { From(src); }
   ~CAnimNameDescriptor() {}
   CAnimNameDescriptor &operator=(const CAnimNameDescriptor &src) {
-    From(src);
+    if (this != &src)
+      From(src);
     return *this;
   }
   bool operator==(const CAnimNameDescriptor &src) const {
@@ -68,22 +69,21 @@ public:
 class CTaskSimpleAnim : public CTaskSimple {
 protected:
   CAnimBlendAssociation *m_pAnim;
-  // Signed, as a plain char bit field reads `and cl, 4 / shr cl, 2` into a bool
-  // and `shl / sar` into a uint8, which is what Clone and CreateSubTask do
-  // here. A uint8 or bool one gives `shr cl, 2`
-  int8 m_bIsFinished : 1;
-  int8 m_bDontInterrupt : 1;
-  int8 m_bHoldLastFrame : 1;
-  int8 m_bDontBlendOut : 1;
-  int8 m_bRunInSequence : 1;
-  int8 m_bOffsetAtEnd : 1;
-  int8 m_bOffsetAvailable : 1;
+  // unsigned, so true reads back as 1 (PC's signed ones read -1, only ever
+  // tested as true or false; #5854)
+  uint8 m_bIsFinished : 1;
+  uint8 m_bDontInterrupt : 1;
+  uint8 m_bHoldLastFrame : 1;
+  uint8 m_bDontBlendOut : 1;
+  uint8 m_bRunInSequence : 1;
+  uint8 m_bOffsetAtEnd : 1;
+  uint8 m_bOffsetAvailable : 1;
 
 public:
   CTaskSimpleAnim(const bool);
-  virtual ~CTaskSimpleAnim();
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
+  ~CTaskSimpleAnim() override;
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
   static void FinishRunAnimCB(CAnimBlendAssociation *pAnim, void *pData);
 };
 
@@ -99,12 +99,12 @@ public:
                      const bool);
   CTaskSimpleRunAnim(const AssocGroupId, const AnimationId, const float,
                      const int, const char *, const bool);
-  virtual CTask *Clone() const {
+  CTask *Clone() const override {
     return new CTaskSimpleRunAnim(m_animGroup, m_animID, m_fBlendDelta,
                                   m_bHoldLastFrame);
   }
-  virtual int GetTaskType() const { return m_iTaskType; }
-  virtual bool ProcessPed(CPed *pPed);
+  int GetTaskType() const override { return m_iTaskType; }
+  bool ProcessPed(CPed *pPed) override;
 
 protected:
   void StartAnim(CPed *pPed);
@@ -128,13 +128,15 @@ public:
   CTaskSimpleRunNamedAnim(const char *, const char *, const int32, const float,
                           const int, const bool, const bool, const bool,
                           const bool);
-  virtual CTask *Clone() const {
+  CTask *Clone() const override {
     return new CTaskSimpleRunNamedAnim(
         m_animName, m_animGroupName, m_flags, m_fBlendDelta, m_iTime,
         m_bDontInterrupt, m_bRunInSequence, m_bOffsetAtEnd, m_bHoldLastFrame);
   }
-  virtual int GetTaskType() const { return CTaskTypes::TASK_SIMPLE_NAMED_ANIM; }
-  virtual bool ProcessPed(CPed *pPed);
+  int GetTaskType() const override {
+    return CTaskTypes::TASK_SIMPLE_NAMED_ANIM;
+  }
+  bool ProcessPed(CPed *pPed) override;
   bool GetIsDontInterrupt() { return m_bDontInterrupt; }
   // Android's TaskAnims.h:144 and the DWARF; no unit defines it
   float GetBlendDelta();
@@ -162,13 +164,13 @@ public:
   CTaskSimpleRunTimedAnim(const AssocGroupId, const AnimationId, const float,
                           const float, const int, const int, const char *,
                           const bool);
-  virtual CTask *Clone() const {
+  CTask *Clone() const override {
     return new CTaskSimpleRunTimedAnim(m_animGroup, m_animID, m_fBlendDelta,
                                        m_fBlendOutDelta, m_iDuration,
                                        m_bHoldLastFrame);
   }
-  virtual int GetTaskType() const { return m_iTaskType; }
-  virtual bool ProcessPed(CPed *pPed);
+  int GetTaskType() const override { return m_iTaskType; }
+  bool ProcessPed(CPed *pPed) override;
   // libGTASA's DWARF declares this (TaskAnims.h:281); no libGTASA unit defines
   // it
   static CTask *CreateTask();
@@ -201,7 +203,7 @@ public:
                                  const float, float, float, int32, const bool);
   CTaskSimpleRunAnimLoopedMiddle(const char *, const char *, const int32,
                                  const float, float, float, int32, const bool);
-  virtual CTask *Clone() const {
+  CTask *Clone() const override {
     if (m_pAnimHierarchy)
       return new CTaskSimpleRunAnimLoopedMiddle(
           m_animName, m_animGroupName, m_flags, m_fBlendDelta, m_loopStartRatio,
@@ -211,8 +213,8 @@ public:
           m_animGroup, m_animID, m_fBlendDelta, m_loopStartRatio,
           m_loopEndRatio, m_loopTime, m_bHoldLastFrame);
   }
-  virtual int GetTaskType() const { return m_iTaskType; }
-  virtual bool ProcessPed(CPed *pPed);
+  int GetTaskType() const override { return m_iTaskType; }
+  bool ProcessPed(CPed *pPed) override;
 
 protected:
   void StartAnim(CPed *pPed);
@@ -233,41 +235,42 @@ class CTaskSimplePlayHandSignalAnim : public CTaskSimpleAnim {
 public:
   CTaskSimplePlayHandSignalAnim(const AnimationId, const float, bool8,
                                 const bool);
-  virtual ~CTaskSimplePlayHandSignalAnim();
-  virtual CTask *Clone() const {
+  ~CTaskSimplePlayHandSignalAnim() override;
+  CTask *Clone() const override {
     return new CTaskSimplePlayHandSignalAnim(m_animId, m_fBlendDelta,
                                              m_useFatHands, m_bHoldLastFrame);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_HANDSIGNAL_ANIM;
   }
-  virtual bool ProcessPed(CPed *pPed);
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
+  bool ProcessPed(CPed *pPed) override;
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
   void StartAnim(CPed *pPed);
 };
 
 class CTaskComplexPlayHandSignalAnim : public CTaskComplex {
   AnimationId m_animId;
   float m_fBlendDelta;
-  int8 m_referencedLeft : 1;
-  int8 m_referencedRight : 1;
-  int8 m_referencedAnims : 1;
-  int8 m_useFatHands : 1;
+  // unsigned, as CTaskSimpleAnim's (#5854)
+  uint8 m_referencedLeft : 1;
+  uint8 m_referencedRight : 1;
+  uint8 m_referencedAnims : 1;
+  uint8 m_useFatHands : 1;
   static int32 ms_animBlock;
 
 public:
   CTaskComplexPlayHandSignalAnim(const AnimationId, const float);
-  virtual ~CTaskComplexPlayHandSignalAnim();
-  virtual CTask *Clone() const {
+  ~CTaskComplexPlayHandSignalAnim() override;
+  CTask *Clone() const override {
     return new CTaskComplexPlayHandSignalAnim(m_animId, m_fBlendDelta);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_HANDSIGNAL_ANIM;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   CTask *CreateSubTask(const int iSubTaskType);
   AnimationId GetAnimIdForPed(CPed *pPed);
   bool8 UseFatHands(CPed *pPed);
@@ -283,7 +286,7 @@ public:
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_HIT_FRONT, 4.0f,
                            CTaskTypes::TASK_SIMPLE_HIT_FRONT, "HitFromFront",
                            false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleHitFromFront(); }
+  CTask *Clone() const override { return new CTaskSimpleHitFromFront(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -295,7 +298,7 @@ public:
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_HIT_BACK, 4.0f,
                            CTaskTypes::TASK_SIMPLE_HIT_BACK, "HitFromBack",
                            false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleHitFromBack(); }
+  CTask *Clone() const override { return new CTaskSimpleHitFromBack(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -310,7 +313,7 @@ public:
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_HIT_BEHIND, 4.0f,
                            CTaskTypes::TASK_SIMPLE_HIT_BEHIND, "HitFromBehind",
                            false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleHitFromBehind(); }
+  CTask *Clone() const override { return new CTaskSimpleHitFromBehind(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -322,7 +325,7 @@ public:
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_HIT_LEFT, 4.0f,
                            CTaskTypes::TASK_SIMPLE_HIT_LEFT, "HitFromLeft",
                            false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleHitFromLeft(); }
+  CTask *Clone() const override { return new CTaskSimpleHitFromLeft(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -334,7 +337,7 @@ public:
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_HIT_RIGHT, 4.0f,
                            CTaskTypes::TASK_SIMPLE_HIT_RIGHT, "HitFromRight",
                            false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleHitFromRight(); }
+  CTask *Clone() const override { return new CTaskSimpleHitFromRight(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -346,7 +349,7 @@ public:
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_HITBYGUN_FRONT, 4.0f,
                            CTaskTypes::TASK_SIMPLE_HIT_BY_GUN_FRONT,
                            "HitByGunFromFront", false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleHitByGunFromFront(); }
+  CTask *Clone() const override { return new CTaskSimpleHitByGunFromFront(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -358,7 +361,7 @@ public:
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_HITBYGUN_BACK, 4.0f,
                            CTaskTypes::TASK_SIMPLE_HIT_BY_GUN_BACK,
                            "HitByGunFromRear", false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleHitByGunFromRear(); }
+  CTask *Clone() const override { return new CTaskSimpleHitByGunFromRear(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -370,7 +373,7 @@ public:
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_HITBYGUN_LEFT, 4.0f,
                            CTaskTypes::TASK_SIMPLE_HIT_BY_GUN_LEFT,
                            "HitByGunFromLeft", false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleHitByGunFromLeft(); }
+  CTask *Clone() const override { return new CTaskSimpleHitByGunFromLeft(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -382,7 +385,7 @@ public:
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_HITBYGUN_RIGHT, 4.0f,
                            CTaskTypes::TASK_SIMPLE_HIT_BY_GUN_RIGHT,
                            "HitByGunFromRight", false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleHitByGunFromRight(); }
+  CTask *Clone() const override { return new CTaskSimpleHitByGunFromRight(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -393,7 +396,7 @@ public:
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_HIT_WALL, 4.0f,
                            CTaskTypes::TASK_SIMPLE_HIT_WALL, "HitWall", false) {
   }
-  virtual CTask *Clone() const { return new CTaskSimpleHitWall(); }
+  CTask *Clone() const override { return new CTaskSimpleHitWall(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -402,7 +405,7 @@ public:
   CTaskSimpleCower()
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_HANDSCOWER, 4.0f,
                            CTaskTypes::TASK_SIMPLE_COWER, "Cower", false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleCower(); }
+  CTask *Clone() const override { return new CTaskSimpleCower(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -413,7 +416,7 @@ public:
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_HAILTAXI, 4.0f,
                            CTaskTypes::TASK_SIMPLE_HAIL_TAXI, "HailTaxi",
                            false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleHailTaxi(); }
+  CTask *Clone() const override { return new CTaskSimpleHailTaxi(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -432,7 +435,7 @@ public:
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_XPRESS_SCRATCH, 4.0f,
                            CTaskTypes::TASK_SIMPLE_SCRATCH_HEAD, "ScratchHead",
                            false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleScratchHead(); }
+  CTask *Clone() const override { return new CTaskSimpleScratchHead(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -443,7 +446,7 @@ public:
   CTaskSimpleUseAtm()
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_ATM, 4.0f,
                            CTaskTypes::TASK_SIMPLE_USE_ATM, "UseAtm", false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleUseAtm(); }
+  CTask *Clone() const override { return new CTaskSimpleUseAtm(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -452,7 +455,7 @@ public:
   CTaskSimpleAbseil()
       : CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_ABSEIL, 4.0f,
                            CTaskTypes::TASK_SIMPLE_ABSEIL, "Abseil", false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleAbseil(); }
+  CTask *Clone() const override { return new CTaskSimpleAbseil(); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -462,7 +465,7 @@ public:
       : CTaskSimpleRunTimedAnim(ANIM_STD_PED, ANIM_STD_HANDSUP, 4.0f, -4.0f,
                                 iDuration, CTaskTypes::TASK_SIMPLE_HANDS_UP,
                                 "HandsUp", false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleHandsUp(m_iDuration); }
+  CTask *Clone() const override { return new CTaskSimpleHandsUp(m_iDuration); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -472,7 +475,7 @@ public:
       : CTaskSimpleRunTimedAnim(ANIM_STD_PED, ANIM_STD_CHAT, 4.0f, -4.0f,
                                 iDuration, CTaskTypes::TASK_SIMPLE_CHAT, "Chat",
                                 false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleChat(m_iDuration); }
+  CTask *Clone() const override { return new CTaskSimpleChat(m_iDuration); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -484,7 +487,7 @@ public:
                                 iDuration,
                                 CTaskTypes::TASK_SIMPLE_HAIL_TAXI_PAUSE,
                                 "HailTaxiAndPause", false) {}
-  virtual CTask *Clone() const {
+  CTask *Clone() const override {
     return new CTaskSimpleHailTaxiAndPause(m_iDuration);
   }
   virtual bool IsInterruptable(const CPed *) const { return false; }
@@ -496,7 +499,9 @@ public:
       : CTaskSimpleRunTimedAnim(ANIM_STD_PED, ANIM_STD_IDLE_HBHB, 4.0f, -4.0f,
                                 iDuration, CTaskTypes::TASK_SIMPLE_LOOK_ABOUT,
                                 "LookAbout", false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleLookAbout(m_iDuration); }
+  CTask *Clone() const override {
+    return new CTaskSimpleLookAbout(m_iDuration);
+  }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };
 
@@ -507,6 +512,6 @@ public:
       : CTaskSimpleRunTimedAnim(ANIM_STD_PED, ANIM_STD_DETONATE, 4.0f, -4.0f,
                                 iDuration, CTaskTypes::TASK_SIMPLE_DETONATE,
                                 "Detonate", false) {}
-  virtual CTask *Clone() const { return new CTaskSimpleDetonate(m_iDuration); }
+  CTask *Clone() const override { return new CTaskSimpleDetonate(m_iDuration); }
   virtual bool IsInterruptable(const CPed *) const { return false; }
 };

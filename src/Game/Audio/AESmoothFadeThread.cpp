@@ -202,7 +202,7 @@ void CAESmoothFadeThread::InitialiseRequestSlots() {
   LockFadeRequests();
   for (int i = 0; i < MAX_SMOOTH_FADE_REQUESTS; i++) {
     m_fadeRequests[i].state = AE_FADE_STATE_IDLE;
-    m_fadeRequests[i].oalSource = NULL;
+    m_fadeRequests[i].oalSource = nullptr;
   }
   sActiveFadeMask = 0;
   sNonIdleFadeMask = 0;
@@ -483,7 +483,7 @@ bool CAESmoothFadeThread::ServiceLocked() {
           if (m_fadeRequests[i].oalSource)
             m_fadeRequests[i].oalSource->Release();
 
-          m_fadeRequests[i].oalSource = NULL;
+          m_fadeRequests[i].oalSource = nullptr;
 #if defined(__GNUC__)
           AE_FADE_RELEASE(); // the NULL source before the IDLE
 #endif
@@ -517,7 +517,7 @@ bool CAESmoothFadeThread::ServiceLocked() {
       if (m_fadeRequests[i].oalSource)
         m_fadeRequests[i].oalSource->Release();
 
-      m_fadeRequests[i].oalSource = NULL;
+      m_fadeRequests[i].oalSource = nullptr;
 #if defined(__GNUC__)
       AE_FADE_RELEASE(); // the NULL source before the IDLE
 #endif
@@ -585,7 +585,7 @@ void CAESmoothFadeThread::PortShiftActiveFadeTimes(UInt32 pauseDelta,
   m_currentTime = resumedAt;
 }
 #else
-DWORD CAESmoothFadeThread::SmoothFadeProc(LPVOID param) {
+DWORD WINAPI CAESmoothFadeThread::SmoothFadeProc(LPVOID param) {
   // the thread's parameter is the object (the DWARF's name for it)
   CAESmoothFadeThread *_this = (CAESmoothFadeThread *)param;
 
@@ -630,7 +630,7 @@ bool CAESmoothFadeThread::Initialise() {
 #else
 #ifdef PLATFORM_LINUX
   if (!m_wakeSemaphore) {
-    m_wakeSemaphore = CreateSemaphoreA(NULL, 0, 1, NULL);
+    m_wakeSemaphore = CreateSemaphoreA(nullptr, 0, 1, nullptr);
     if (!m_wakeSemaphore) {
       m_bInitialised = false;
       return false;
@@ -638,14 +638,14 @@ bool CAESmoothFadeThread::Initialise() {
   }
 #endif
 
-  m_Thread = CreateThread(NULL, 0, (LPTHREAD_START_ROUTINE)SmoothFadeProc, this,
-                          CREATE_SUSPENDED, &m_ThreadID);
+  m_Thread = CreateThread(nullptr, 0, SmoothFadeProc, this, CREATE_SUSPENDED,
+                          &m_ThreadID);
   if (!m_Thread || m_Thread == INVALID_HANDLE_VALUE) {
     m_Thread = INVALID_HANDLE_VALUE;
 #ifdef PLATFORM_LINUX
     if (m_wakeSemaphore) {
       CloseHandle(m_wakeSemaphore);
-      m_wakeSemaphore = NULL;
+      m_wakeSemaphore = nullptr;
     }
 #endif
     m_bInitialised = false;

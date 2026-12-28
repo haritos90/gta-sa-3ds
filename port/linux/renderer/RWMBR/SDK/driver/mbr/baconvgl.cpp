@@ -42,7 +42,7 @@ RwBool _rwOpenGLImageSetRaster(void *inImage, void *inRaster, RwInt32 num) {
   RwInt32 format = RwRasterGetFormat(raster);
   RwInt32 width, height, y;
 
-  if (image->cpPixels == NULL) {
+  if (image->cpPixels == nullptr) {
     return FALSE;
   }
 
@@ -65,7 +65,7 @@ RwBool _rwOpenGLImageSetRaster(void *inImage, void *inRaster, RwInt32 num) {
     RwUInt8 *rgba = OpenGLRasterPixelsToRGBA(raster, raster->cpPixels, width,
                                              height, raster->stride);
 
-    if (rgba != NULL) {
+    if (rgba != nullptr) {
       for (y = 0; y < height; y++) {
         memcpy(image->cpPixels + image->stride * y,
                rgba + (size_t)y * width * 4, (size_t)width * 4);
@@ -202,7 +202,7 @@ RwBool _rwOpenGLRasterSetImage(void *rasterIn, void *imageIn, RwInt32 flags) {
 
   if (raster->width != image->width || raster->height != image->height) {
     image = RwImageCreateResample(image, raster->width, raster->height);
-    if (image == NULL) {
+    if (image == nullptr) {
       return FALSE;
     }
   }
@@ -400,7 +400,7 @@ RwBool _rwOpenGLImageFindRasterFormat(void *pRaster, void *pImage,
   rpRas->height = ipImage->height;
   rpRas->depth = 0;
 
-  if (!_rwOpenGLGetRasterFormat(NULL, rpRas, flags))
+  if (!_rwOpenGLGetRasterFormat(nullptr, rpRas, flags))
     return FALSE;
 
   switch (rpRas->cType) {
@@ -414,8 +414,11 @@ RwBool _rwOpenGLImageFindRasterFormat(void *pRaster, void *pImage,
       rpRas->height = maxTexSize;
 
     // textures are rounded down to powers of two
-    rpRas->width = 1 << OpenGLFindMSB(rpRas->width);
-    rpRas->height = 1 << OpenGLFindMSB(rpRas->height);
+    // (a 0 stays 0, where 1 << -1 was undefined)
+    if (rpRas->width > 0)
+      rpRas->width = 1 << OpenGLFindMSB(rpRas->width);
+    if (rpRas->height > 0)
+      rpRas->height = 1 << OpenGLFindMSB(rpRas->height);
 
     // 8888 if any pixel isn't opaque, else 888; cFormat keeps the format's high
     // byte (RwRasterGetFormat)

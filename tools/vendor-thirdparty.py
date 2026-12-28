@@ -90,6 +90,77 @@ RELEASES = {
     "769dee37a6375e2c4784c936c7191aaa755e669ef9ed311c412153305878ba56": (
         "fmtlog-2.3.0", "https://github.com/MengRao/fmtlog/archive/refs/tags/v2.3.0.tar.gz",
         "LICENSE fmtlog.h fmtlog-inl.h"),
+    # the vector map and icons (#5977): lunasvg's SVG renderer and the plutovg it bundles, their sources and headers
+    # and licences (MIT both; plutovg's ft-* files are FreeType's rasteriser and stroker, FTL.TXT), GitHub's tag archive
+    "1abf1472ee6c4d19797916e8cc3c2e4b628e0d81178ffac60bdb0d457e32c690": (
+        "lunasvg-3.5.0", "https://github.com/sammycage/lunasvg/archive/refs/tags/v3.5.0.tar.gz",
+        "LICENSE include/lunasvg.h source/graphics.cpp source/graphics.h source/lunasvg.cpp source/svgelement.cpp "
+        "source/svgelement.h source/svggeometryelement.cpp source/svggeometryelement.h source/svglayoutstate.cpp "
+        "source/svglayoutstate.h source/svgpaintelement.cpp source/svgpaintelement.h source/svgparser.cpp "
+        "source/svgparserutils.h source/svgproperty.cpp source/svgproperty.h source/svgrenderstate.cpp "
+        "source/svgrenderstate.h source/svgtextelement.cpp source/svgtextelement.h plutovg/LICENSE "
+        "plutovg/include/plutovg.h plutovg/source/FTL.TXT plutovg/source/plutovg-blend.c "
+        "plutovg/source/plutovg-canvas.c plutovg/source/plutovg-font.c plutovg/source/plutovg-ft-math.c "
+        "plutovg/source/plutovg-ft-math.h plutovg/source/plutovg-ft-raster.c plutovg/source/plutovg-ft-raster.h "
+        "plutovg/source/plutovg-ft-stroker.c plutovg/source/plutovg-ft-stroker.h plutovg/source/plutovg-ft-types.h "
+        "plutovg/source/plutovg-matrix.c plutovg/source/plutovg-paint.c plutovg/source/plutovg-path.c "
+        "plutovg/source/plutovg-private.h plutovg/source/plutovg-rasterize.c "
+        "plutovg/source/plutovg-stb-image-write.h plutovg/source/plutovg-stb-image.h "
+        "plutovg/source/plutovg-stb-truetype.h plutovg/source/plutovg-surface.c plutovg/source/plutovg-utils.h"),
+    # the vector fonts (#5865): FreeType's TrueType driver (variable fonts too), its sfnt module and the anti-aliased
+    # renderer, the files they compile and include with thirdparty/freetype-config/'s options and module list, and the
+    # licence (the FreeType Licence, or GPLv2: docs/FTL.TXT, docs/GPLv2.TXT)
+    "36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f": (
+        "freetype-2.14.3", "https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.xz",
+        "LICENSE.TXT docs/FTL.TXT docs/GPLv2.TXT include/freetype/config/ftconfig.h "
+        "include/freetype/config/ftheader.h include/freetype/config/ftoption.h "
+        "include/freetype/config/ftstdlib.h include/freetype/config/integer-types.h "
+        "include/freetype/config/mac-support.h include/freetype/config/public-macros.h "
+        "include/freetype/freetype.h include/freetype/ftadvanc.h include/freetype/ftbdf.h "
+        "include/freetype/ftbitmap.h include/freetype/ftcolor.h include/freetype/ftdriver.h "
+        "include/freetype/fterrdef.h include/freetype/fterrors.h include/freetype/ftfntfmt.h "
+        "include/freetype/ftglyph.h include/freetype/ftgzip.h include/freetype/ftimage.h "
+        "include/freetype/ftlcdfil.h include/freetype/ftlist.h include/freetype/ftlogging.h "
+        "include/freetype/ftmm.h include/freetype/ftmodapi.h include/freetype/ftmoderr.h "
+        "include/freetype/ftoutln.h include/freetype/ftparams.h include/freetype/ftrender.h "
+        "include/freetype/ftsizes.h include/freetype/ftsnames.h include/freetype/ftsystem.h "
+        "include/freetype/fttrigon.h include/freetype/fttypes.h include/freetype/internal/autohint.h "
+        "include/freetype/internal/cffotypes.h include/freetype/internal/cfftypes.h "
+        "include/freetype/internal/compiler-macros.h include/freetype/internal/ftcalc.h "
+        "include/freetype/internal/ftdebug.h include/freetype/internal/ftdrv.h "
+        "include/freetype/internal/ftgloadr.h include/freetype/internal/fthash.h "
+        "include/freetype/internal/ftmemory.h include/freetype/internal/ftmmtypes.h "
+        "include/freetype/internal/ftobjs.h include/freetype/internal/ftpsprop.h "
+        "include/freetype/internal/ftrfork.h include/freetype/internal/ftserv.h "
+        "include/freetype/internal/ftstream.h include/freetype/internal/ftvalid.h "
+        "include/freetype/internal/psaux.h include/freetype/internal/pshints.h "
+        "include/freetype/internal/services/svfntfmt.h include/freetype/internal/services/svgldict.h "
+        "include/freetype/internal/services/svkern.h include/freetype/internal/services/svmetric.h "
+        "include/freetype/internal/services/svmm.h include/freetype/internal/services/svpostnm.h "
+        "include/freetype/internal/services/svprop.h include/freetype/internal/services/svpscmap.h "
+        "include/freetype/internal/services/svsfnt.h include/freetype/internal/services/svttcmap.h "
+        "include/freetype/internal/services/svtteng.h include/freetype/internal/services/svttglyf.h "
+        "include/freetype/internal/sfnt.h include/freetype/internal/svginterface.h "
+        "include/freetype/internal/t1types.h include/freetype/internal/tttypes.h "
+        "include/freetype/internal/wofftypes.h include/freetype/otsvg.h include/freetype/t1tables.h "
+        "include/freetype/ttnameid.h include/freetype/tttables.h include/freetype/tttags.h include/ft2build.h "
+        "src/base/ftadvanc.c src/base/ftbase.c src/base/ftbitmap.c src/base/ftbase.h src/base/ftcalc.c src/base/ftcolor.c "
+        "src/base/ftdbgmem.c src/base/ftdebug.c src/base/fterrors.c src/base/ftfntfmt.c src/base/ftgloadr.c "
+        "src/base/fthash.c src/base/ftinit.c src/base/ftlcdfil.c src/base/ftmac.c src/base/ftmm.c "
+        "src/base/ftobjs.c src/base/ftoutln.c src/base/ftpsprop.c src/base/ftrfork.c src/base/ftsnames.c "
+        "src/base/ftstream.c src/base/ftsystem.c src/base/fttrigon.c src/base/ftutil.c src/sfnt/pngshim.c "
+        "src/sfnt/pngshim.h src/sfnt/sfdriver.c src/sfnt/sfdriver.h src/sfnt/sferrors.h src/sfnt/sfnt.c "
+        "src/sfnt/sfobjs.c src/sfnt/sfobjs.h src/sfnt/sfwoff.c src/sfnt/sfwoff.h src/sfnt/sfwoff2.c "
+        "src/sfnt/sfwoff2.h src/sfnt/ttbdf.c src/sfnt/ttbdf.h src/sfnt/ttcmap.c src/sfnt/ttcmap.h "
+        "src/sfnt/ttcmapc.h src/sfnt/ttcolr.c src/sfnt/ttcpal.c src/sfnt/ttgpos.c src/sfnt/ttgpos.h "
+        "src/sfnt/ttkern.c src/sfnt/ttkern.h src/sfnt/ttload.c src/sfnt/ttload.h src/sfnt/ttmtx.c "
+        "src/sfnt/ttmtx.h src/sfnt/ttpost.c src/sfnt/ttpost.h src/sfnt/ttsbit.c src/sfnt/ttsbit.h "
+        "src/sfnt/ttsvg.c src/sfnt/woff2tags.c src/sfnt/woff2tags.h src/smooth/ftgrays.c src/smooth/ftgrays.h "
+        "src/smooth/ftsmerrs.h src/smooth/ftsmooth.c src/smooth/ftsmooth.h src/smooth/smooth.c "
+        "src/truetype/truetype.c src/truetype/ttdriver.c src/truetype/ttdriver.h src/truetype/tterrors.h "
+        "src/truetype/ttgload.c src/truetype/ttgload.h src/truetype/ttgxvar.c src/truetype/ttgxvar.h "
+        "src/truetype/ttinterp.c src/truetype/ttinterp.h src/truetype/ttobjs.c src/truetype/ttobjs.h "
+        "src/truetype/ttpload.c src/truetype/ttpload.h"),
 }
 
 

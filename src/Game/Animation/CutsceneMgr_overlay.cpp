@@ -63,10 +63,10 @@
 // CUTS_ATTACH_* columns, the "offset" keyword's 6 characters and the space
 // after it, and the cutscene timer's 1000 ms a second
 
-typedef struct {
+struct AudioTrackNameIdAssoc {
   const char *pName;
   int32 id;
-} AudioTrackNameIdAssoc;
+};
 
 // The original's .bss (bc1cf8-bc4040) is the plain globals defined last to
 // first, then the counters and flags with an initialiser, in the order they're
@@ -279,7 +279,7 @@ static AudioTrackNameIdAssoc musicNameIdAssoc[] = {
     {"DATE5b", AUDIO_TRACK_CUTSCENE_DATE_BAD},
     {"DATE6a", AUDIO_TRACK_CUTSCENE_DATE_GOOD},
     {"DATE6b", AUDIO_TRACK_CUTSCENE_DATE_BAD},
-    {NULL, 0},
+    {nullptr, 0},
 };
 
 Int16 FindCutsceneAudioTrackId(const char *pName) {
@@ -303,7 +303,7 @@ const char *GetNextLine(const char *p_cSource, char *p_cTarget, uint32 uMax) {
     p_cSource++;
 
   if (*p_cSource == '\0')
-    return NULL;
+    return nullptr;
 
   for (; *p_cSource != '\n' && *p_cSource != '\r' && *p_cSource != '\0';
        p_cTarget++, p_cSource++)
@@ -330,7 +330,6 @@ void CCutsceneMgr::LoadCutsceneData_preload() {
   char *p_cTempData;
   const char *p_cTempCurr;
   char cTempLine[CUTSCENE_LINE_LENGTH];
-  int32 iSpecialCharIndex = 0;
   int32 iSpecialModelIndex = 0;
   int32 i;
 
@@ -404,7 +403,7 @@ void CCutsceneMgr::LoadCutsceneData_preload() {
 
   RwStreamSkip(pStream, posn);
   RwStreamRead(pStream, p_cTempData, size);
-  RwStreamClose(pStream, NULL);
+  RwStreamClose(pStream, nullptr);
 
   p_cTempCurr = p_cTempData;
 
@@ -426,7 +425,7 @@ void CCutsceneMgr::LoadCutsceneData_preload() {
   bool bFoundExtraCol = false;
 
   while ((p_cTempCurr = GetNextLine(p_cTempCurr, cTempLine,
-                                    CUTSCENE_LINE_LENGTH)) != NULL) {
+                                    CUTSCENE_LINE_LENGTH)) != nullptr) {
     if (CGeneral::faststrcmp(cTempLine, "end") == 0) {
       loadState = LS_NOTHING;
     } else {
@@ -499,10 +498,10 @@ void CCutsceneMgr::LoadCutsceneData_preload() {
         char *p_cToken = strtok(cTempLine, " ,");
         sscanf(p_cToken, "%d", &type);
 
-        p_cToken = strtok(NULL, " ,");
+        p_cToken = strtok(nullptr, " ,");
         strcpy(cName, p_cToken);
 
-        p_cToken = strtok(NULL, " ,");
+        p_cToken = strtok(nullptr, " ,");
 
         strlwr(cName);
 
@@ -528,7 +527,7 @@ void CCutsceneMgr::LoadCutsceneData_preload() {
 
           ms_numLoadObjectNames++;
 
-          p_cToken = strtok(NULL, " ,");
+          p_cToken = strtok(nullptr, " ,");
         }
         break;
       }
@@ -601,29 +600,29 @@ void CCutsceneMgr::LoadCutsceneData_preload() {
 
         char *p_cToken = strtok(cTempLine, ",");
         strncpy(cEffectName, p_cToken, CUTSCENE_ITEM_NAME_LENGTH - 1);
-        p_cToken = strtok(NULL, ",");
+        p_cToken = strtok(nullptr, ",");
         iStartTime = atoi(p_cToken);
-        p_cToken = strtok(NULL, ",");
+        p_cToken = strtok(nullptr, ",");
         iDuration = atoi(p_cToken);
-        p_cToken = strtok(NULL, ",");
+        p_cToken = strtok(nullptr, ",");
         iObjectAttach = atoi(p_cToken);
-        p_cToken = strtok(NULL, ",");
+        p_cToken = strtok(nullptr, ",");
         strncpy(cItemAttach, p_cToken, CUTSCENE_ITEM_NAME_LENGTH - 1);
 
-        p_cToken = strtok(NULL, ",");
+        p_cToken = strtok(nullptr, ",");
         fPosX = atof(p_cToken);
-        p_cToken = strtok(NULL, ",");
+        p_cToken = strtok(nullptr, ",");
         fPosY = atof(p_cToken);
-        p_cToken = strtok(NULL, ",");
+        p_cToken = strtok(nullptr, ",");
         fPosZ = atof(p_cToken);
-        p_cToken = strtok(NULL, ",");
+        p_cToken = strtok(nullptr, ",");
         fDirX = atof(p_cToken);
-        p_cToken = strtok(NULL, ",");
+        p_cToken = strtok(nullptr, ",");
         fDirY = atof(p_cToken);
-        p_cToken = strtok(NULL, ",");
+        p_cToken = strtok(nullptr, ",");
         fDirZ = atof(p_cToken);
 
-        ms_pParticleEffects[ms_iNumParticleEffects].mp_fxSystem = NULL;
+        ms_pParticleEffects[ms_iNumParticleEffects].mp_fxSystem = nullptr;
         ms_pParticleEffects[ms_iNumParticleEffects].m_iStartTime = iStartTime;
         ms_pParticleEffects[ms_iNumParticleEffects].m_iDuration = iDuration;
         ms_pParticleEffects[ms_iNumParticleEffects].m_iObjectAttach =
@@ -774,7 +773,7 @@ void CCutsceneMgr::LoadCutsceneData_postload() {
     ms_animLoaded = false;
   }
 
-  RwStreamClose(pStream, NULL);
+  RwStreamClose(pStream, nullptr);
 #ifdef PLATFORM_3DS
   PortReadBufferedEnd(file);
 #endif
@@ -816,20 +815,20 @@ void CCutsceneMgr::LoadCutsceneData_loading() {
 
   LoadCutsceneData_postload();
 
-  CObject *pCutSceneObject;
+  CObject *pCutSceneObject = nullptr; // a repeat follows the object it repeats
 
   for (i = 0; i < ms_numLoadObjectNames; i++) {
     if (!ms_bRepeatObject[i])
       pCutSceneObject = CreateCutsceneObject(ms_iModelIndex[i]);
 
-    if (ms_cLoadAnimName[i][0] != '\0')
+    if (ms_cLoadAnimName[i][0] != '\0' && pCutSceneObject)
       SetCutsceneAnim(ms_cLoadAnimName[i], pCutSceneObject);
   }
 
   for (i = 0; i < ms_iNumParticleEffects; i++) {
     CutscenePEffect *pEffect = &ms_pParticleEffects[i];
     RwMatrix EffectOrientationMatrix;
-    RwMatrix *pParent = NULL;
+    RwMatrix *pParent = nullptr;
     CVector pos = CVector(pEffect->m_fPosX, pEffect->m_fPosY, pEffect->m_fPosZ);
     CVector dir = CVector(pEffect->m_fDirX, pEffect->m_fDirY, pEffect->m_fDirZ);
 
@@ -930,7 +929,7 @@ void CCutsceneMgr::DeleteCutsceneData_overlay() {
     if (ms_pParticleEffects[i].mp_fxSystem)
       g_fxMan.DestroyFxSystem(ms_pParticleEffects[i].mp_fxSystem);
 
-    ms_pParticleEffects[i].mp_fxSystem = NULL;
+    ms_pParticleEffects[i].mp_fxSystem = nullptr;
   }
 
   ms_iNumParticleEffects = 0;
@@ -947,7 +946,7 @@ void CCutsceneMgr::DeleteCutsceneData_overlay() {
     CWorld::Remove(ms_pCutsceneObjects[ms_numCutsceneObjs]);
     ms_pCutsceneObjects[ms_numCutsceneObjs]->DeleteRwObject();
     delete ms_pCutsceneObjects[ms_numCutsceneObjs];
-    ms_pCutsceneObjects[ms_numCutsceneObjs] = NULL;
+    ms_pCutsceneObjects[ms_numCutsceneObjs] = nullptr;
   }
   ms_numCutsceneObjs = 0;
 
@@ -1114,7 +1113,7 @@ CObject *CCutsceneMgr::CreateCutsceneObject(int32 id) {
 // file's order between CreateCutsceneObject and StartCutscene, each body
 // fitting its signature
 CObject *CCutsceneMgr::AddCutsceneHead(CObject *pPed, int32 headId) {
-  return NULL;
+  return nullptr;
 }
 
 void CCutsceneMgr::SetCutsceneAnim(const char *pName, CObject *pObject) {
@@ -1123,7 +1122,7 @@ void CCutsceneMgr::SetCutsceneAnim(const char *pName, CObject *pObject) {
 
   CAnimBlendStaticAssociation *pAssoc =
       ms_cutsceneAssociations.GetAnimation(pName);
-  if (pAssoc == NULL)
+  if (pAssoc == nullptr)
     return;
 
   if (pAssoc->GetAnimHierarchy()->IsUncompressed() == false)
@@ -1179,7 +1178,7 @@ void CCutsceneMgr::StartCutscene() {
     TheCamera.SetCamCutSceneOffSet(ms_cutsceneOffset);
     TheCamera.TakeControlWithSpline(CCamera::TRANS_JUMP_CUT);
     TheCamera.SetWideScreenOn();
-    CHud::SetHelpMessage(NULL, true, false, false);
+    CHud::SetHelpMessage(nullptr, true, false, false);
     CPlantMgr::PreUpdateOnceForNewCameraPos(TheCamera.GetPosition());
   }
 }
@@ -1200,7 +1199,6 @@ void CCutsceneMgr::SetupCutsceneToStart() {
       else {
         CAnimBlendHierarchy *pAnim = pAssoc->GetAnimHierarchy();
         CAnimBlendSequence *pSeq = pAnim->GetAnimSequence(0);
-        int32 numKeys;
         CVector posn;
 
         if (pAnim->IsUncompressed())
@@ -1287,8 +1285,8 @@ void CCutsceneMgr::Update_overlay() {
       if (ms_pParticleEffects[i].m_bPlaying &&
           (ms_pParticleEffects[i].m_iDuration != -1)) {
         if ((ms_pParticleEffects[i].mp_fxSystem) &&
-            (uTimeMilli > ms_pParticleEffects[i].m_iStartTime +
-                              ms_pParticleEffects[i].m_iDuration)) {
+            (uTimeMilli > (uint32)(ms_pParticleEffects[i].m_iStartTime +
+                                   ms_pParticleEffects[i].m_iDuration))) {
           ms_pParticleEffects[i].mp_fxSystem->Stop();
           ms_pParticleEffects[i].m_bPlaying = false;
           ms_pParticleEffects[i].m_bPlayed = true;
@@ -1297,7 +1295,7 @@ void CCutsceneMgr::Update_overlay() {
 
       if (ms_pParticleEffects[i].mp_fxSystem &&
           !ms_pParticleEffects[i].m_bPlaying) {
-        if ((uTimeMilli >= ms_pParticleEffects[i].m_iStartTime) &&
+        if ((uTimeMilli >= (uint32)ms_pParticleEffects[i].m_iStartTime) &&
             ms_pParticleEffects[i].m_bPlayed == false) {
           ms_pParticleEffects[i].mp_fxSystem->Play();
           ms_pParticleEffects[i].m_bPlaying = true;
@@ -1306,7 +1304,7 @@ void CCutsceneMgr::Update_overlay() {
     }
 
     if (ms_currTextOutput < ms_numTextOutput) {
-      if (uTimeMilli > ms_iTextStartTime[ms_currTextOutput]) {
+      if (uTimeMilli > (uint32)ms_iTextStartTime[ms_currTextOutput]) {
         char *pString = TheText.Get(ms_cTextOutput[ms_currTextOutput]);
 
         CMessages::AddMessageJumpQ(pString, ms_iTextDuration[ms_currTextOutput],

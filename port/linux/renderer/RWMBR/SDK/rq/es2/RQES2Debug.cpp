@@ -1,5 +1,6 @@
 #include "../../../../OSWrapper/OS_BASE/OS/OSDebug.h"
 #include "RQES2.h"
+#include <stdlib.h>
 
 const char *GetGLErrorString(GLenum errorCode) {
   switch (errorCode) {
@@ -22,7 +23,6 @@ void RQ_CheckError(const char *functionName, const char *file, int line) {
   if (errorCode != GL_NO_ERROR) {
     OS_DebugBreak();
     // crash on purpose
-    char *c = NULL;
-    *c = 0;
+    abort();
   }
 }

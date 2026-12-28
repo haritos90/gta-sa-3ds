@@ -1,0 +1,53 @@
+# clang-tidy's checks (#5854, phase 4), run by tools/tidy.py with clang-tidy 21.1.8, the `static-analysis` job of
+# gates: every finding is an error. CONTRIBUTING.md's "Code style" says how to keep code right that a check flags (a
+# NOLINT with the reason). Left out, and why:
+# - bugprone: easily-swappable-parameters, narrowing-conversions (the game's float and int maths, everywhere),
+#   reserved-identifier (RenderWare's real _rw names), switch-missing-default-case, branch-clone (PC's own duplicated
+#   branches), implicit-widening-of-multiplication-result, multi-level-implicit-pointer-conversion,
+#   assignment-in-if-condition, macro-parentheses (RenderWare's macros), signed-char-misuse, integer-division (PC's
+#   int maths: changing it changes the game), suspicious-string-compare (`if (!strcmp(...))`),
+#   suspicious-enum-usage (RenderWare's flags OR enums of different types by design), incorrect-roundings (PC's
+#   `(int)(x + 0.5f)` results are kept), swapped-arguments (it reads DrawBarChart's float position then integer
+#   size as swapped);
+# - cert (aliases of these, or unchecked fclose/atoi), misc-unused-parameters, misc-include-cleaner and the rest of
+#   misc but the four below, modernize but the three below, readability;
+# - performance-enum-size (an enum's size is the saves'), performance-no-int-to-ptr (RenderWare's handles).
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-reserved-identifier,
+  -bugprone-switch-missing-default-case,
+  -bugprone-branch-clone,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-macro-parentheses,
+  -bugprone-signed-char-misuse,
+  -bugprone-integer-division,
+  -bugprone-suspicious-string-compare,
+  -bugprone-suspicious-enum-usage,
+  -bugprone-incorrect-roundings,
+  -bugprone-swapped-arguments,
+  clang-analyzer-core.*,
+  clang-analyzer-cplusplus.*,
+  clang-analyzer-unix.*,
+  clang-analyzer-security.ArrayBound,
+  misc-definitions-in-headers,
+  misc-redundant-expression,
+  misc-unconventional-assign-operator,
+  misc-confusable-identifiers,
+  performance-*,
+  -performance-enum-size,
+  -performance-no-int-to-ptr,
+  modernize-use-nullptr,
+  modernize-use-override,
+  modernize-use-using
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/(src|port)/.*'
+ExcludeHeaderFilterRegex: '.*/thirdparty/.*'
+CheckOptions:
+  # the render queue sends pointers by value (QueueData(&ptr, sizeof(ptr))); sizeof of a pointer by mistake in a
+  # memcpy or memset is clang's -Wsizeof-pointer-memaccess (-Wall)
+  bugprone-sizeof-expression.WarnOnSizeOfPointerToAggregate: false

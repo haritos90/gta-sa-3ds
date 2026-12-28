@@ -21,6 +21,7 @@
 #include "../Collision/ColModel.h"
 #include "../Collision/ColPoint.h"
 #include "../Collision/ColSphere.h"
+#include "../Collision/ColStore.h"
 #include "../Collision/Collision.h"
 #include "../Control/carctrl.h"
 #include "../Control/garages.h"
@@ -140,12 +141,6 @@ CColPoint CWorld::m_aTempColPts[MAX_COLLISION_POINTS];
 int32 CWorld::ms_nAttachedEntities;
 #endif
 
-// Accepted as the original's: class K, maintainer 2026-11-20 on #3296, a zero
-// initialiser the original's .bss layout requires (was FAKEMATCH #3382, which
-// had it defined ahead of World.h). Android defines it here with no
-// initialiser; World.h's inlines touch the CWorld statics first, and the
-// original has this after every one of them, ms_nCurrentScanCode included, as a
-// global set to 0 comes after the plain ones
 int FilledColPointIndex = 0;
 
 float WORLD_PLAYER_SHIFT_DAMPING = 0.707f;
@@ -177,7 +172,7 @@ void CWorld::ResetLineTestOptions() {
   bIncludeDeadPeds = false;
   bIncludeCarTyres = false;
   bIncludeBikers = false;
-  pIgnoreEntity = NULL;
+  pIgnoreEntity = nullptr;
   fWeaponSpreadRate = 0.0f;
 }
 
@@ -190,7 +185,7 @@ void CWorld::Initialise() {
   bForceProcessControl = false;
   bProcessCutsceneOnly = false;
   bSecondShift = false;
-  pIgnoreEntity = NULL;
+  pIgnoreEntity = nullptr;
   fWeaponSpreadRate = 0.0f;
 #ifdef PLATFORM_3DS
   ms_nAttachedEntities = 0;
@@ -375,26 +370,6 @@ void CWorld::Remove(CEntity *pEntity) {
     ((CPhysical *)pEntity)->RemoveFromMovingList();
 }
 
-// The diagonal walk's DiCo is hoisted above the `if (vecEnd.x > vecStart.x)`
-// from both arms, and the original stores that test's status word between the
-// numerator and the denominator (fsub [esi+4]; fnstsw ax; fld [edi]; test ah,
-// 41h; fsub [esi]; fdivp). The denominator's load has to wait for the
-// numerator's result for that: a second bracket pseudo-instruction after the
-// numerator's `fsub` does it (was FAKEMATCH #1766), as does the numerator in a
-// local initialised with brackets (`float dy = (vecEnd.y - vecStart.y);`) or a
-// `(float)` cast of the bracketed numerator. One pair, both in locals, the
-// whole quotient bracketed, a cast of the denominator and DiCo declared and
-// then assigned all leave the load ahead of the fnstsw (9 bytes), and the two
-// arms have to be written alike (135 bytes with only one changed). The column
-// loop's test is written `NextYTile > CurrentYTile`, as the first column's is,
-// where Android has `CurrentYTile < NextYTile`: cl then keeps the descending
-// loop's entry test (cmp ebp, eax; jl), as the original does, where the other
-// spelling drops it, and LoopXTile and LoopYTile get the original's slots and
-// registers
-// (docs/symptoms/2026-11-13-0437-an-if-written-the-other-way-round-keeps-the-else-loops-entry-test.md).
-// GetSector's first call stays a call to its out-of-line copy (407260) on both
-// sides
-//
 // Walks the sectors under the line until one blocks it. A line within a row or
 // a column of sectors is a plain loop; otherwise DiCo, the line's slope, gives
 // the Y at which it leaves each column, and that column's run of Y tiles is
@@ -503,11 +478,7 @@ bool CWorld::GetIsLineOfSightClear(const CVector &vecStart,
     }
   } else {
     if (vecEnd.x > vecStart.x) {
-      // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #1766).
-      // the second pair of brackets round the numerator only changes cl's
-      // scheduling: with it the status word of the `if` above is stored before
-      // the denominator is loaded, as in the original
-      float DiCo = ((vecEnd.y - vecStart.y)) / (vecEnd.x - vecStart.x);
+      float DiCo = (vecEnd.y - vecStart.y) / (vecEnd.x - vecStart.x);
 
       int32 StartTileX = SECTOR_FROM_COORD(vecStart.x);
       int32 EndTileX = SECTOR_FROM_COORD(vecEnd.x);
@@ -601,11 +572,7 @@ bool CWorld::GetIsLineOfSightClear(const CVector &vecStart,
         }
       }
     } else {
-      // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #1766).
-      // the second pair of brackets round the numerator only changes cl's
-      // scheduling: with it the status word of the `if` above is stored before
-      // the denominator is loaded, as in the original
-      float DiCo = ((vecEnd.y - vecStart.y)) / (vecEnd.x - vecStart.x);
+      float DiCo = (vecEnd.y - vecStart.y) / (vecEnd.x - vecStart.x);
 
       int32 StartTileX = SECTOR_FROM_COORD(vecStart.x);
       int32 EndTileX = SECTOR_FROM_COORD(vecEnd.x);
@@ -704,28 +671,6 @@ bool CWorld::GetIsLineOfSightClear(const CVector &vecStart,
   return true;
 }
 
-// The same walk as GetIsLineOfSightClear's, and written the same way but for
-// two `if`s. What the bytes decide here:
-// - The row's `if` is `nStartX < nEndX`, as Android has it: neither loop under
-// it has an entry test (cmp ebp,
-//   [esp+74h]; jge, and both arms go straight into their loop).
-// - Both column loops' `NextYTile > CurrentYTile` and both last columns'
-// `LastYTile > CurrentYTile` are that way
-//   round, as the first columns' are in Android too, where Android has
-//   `CurrentYTile < NextYTile` and `CurrentYTile < LastYTile`: each keeps the
-//   descending loop's entry test (docs/symptoms/2026-11-13-0437-*), and any of
-//   the six written the other way leaves over a hundred instructions different.
-//   GetIsLineOfSightClear's last columns are `CurrentYTile < LastYTile`, so the
-//   two functions differ there.
-// - LoopYTile is declared in each `for`, as Android has it. One LoopYTile per
-// arm has 24 references and takes
-//   refEntityPtr's dead slot ahead of fRatio (21); declared per loop none has
-//   more than fRatio, which then takes that slot, with the tile loops in
-//   vecStart's (docs/symptoms/2026-11-13-1445-a-variable-declared-once-*).
-// - The numerator's second pair of brackets, as in GetIsLineOfSightClear (was
-// FAKEMATCH #1766): without it the
-//   denominator's load comes ahead of the fnstsw (2 instructions).
-//
 // The nearest hit along the line: every sector is searched, as fRatio (the
 // hit's position along the line) keeps the nearest one, and colPoint and
 // refEntityPtr are that hit's.
@@ -740,7 +685,7 @@ bool CWorld::ProcessLineOfSight(const CVector &vecStart, const CVector &vecEnd,
   AdvanceCurrentScanCode();
 
   ms_iProcessLineNumCrossings = 0;
-  refEntityPtr = NULL;
+  refEntityPtr = nullptr;
   // PC's own (#4843): the walk below takes the ends to sector numbers with an
   // int conversion, 0x80000000 for a coordinate that's not a number or beyond
   // the int's range, and then walks some 2^31 sectors from it to the other end,
@@ -1124,11 +1069,7 @@ bool CWorld::ProcessLineOfSight(const CVector &vecStart, const CVector &vecEnd,
     return fRatio < 1.0f;
   } else {
     if (vecEnd.x > vecStart.x) {
-      // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #1766).
-      // the second pair of brackets round the numerator only changes cl's
-      // scheduling: with it the status word of the `if` above is stored before
-      // the denominator is loaded, as in the original
-      float DiCo = ((vecEnd.y - vecStart.y)) / (vecEnd.x - vecStart.x);
+      float DiCo = (vecEnd.y - vecStart.y) / (vecEnd.x - vecStart.x);
 
       int32 StartTileX = SECTOR_FROM_COORD(vecStart.x);
       int32 EndTileX = SECTOR_FROM_COORD(vecEnd.x);
@@ -1220,11 +1161,7 @@ bool CWorld::ProcessLineOfSight(const CVector &vecStart, const CVector &vecEnd,
         }
       }
     } else {
-      // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #1766).
-      // the second pair of brackets round the numerator only changes cl's
-      // scheduling: with it the status word of the `if` above is stored before
-      // the denominator is loaded, as in the original
-      float DiCo = ((vecEnd.y - vecStart.y)) / (vecEnd.x - vecStart.x);
+      float DiCo = (vecEnd.y - vecStart.y) / (vecEnd.x - vecStart.x);
 
       int32 StartTileX = SECTOR_FROM_COORD(vecStart.x);
       int32 EndTileX = SECTOR_FROM_COORD(vecEnd.x);
@@ -1434,7 +1371,7 @@ bool CWorld::ProcessLineOfSightSectorList(
         (pEntity8->GetUsesCollision() || bProcessDeadPeds || bProcessBikers)) {
       if (!(bIgnoreSomeObjectsForCamera &&
             CameraToIgnoreThisObject(pEntity8))) {
-        CColModel *pColModel = NULL;
+        CColModel *pColModel = nullptr;
         float fStoredRatio;
 
         pEntity8->SetScanCode(GetCurrentScanCode());
@@ -1456,7 +1393,8 @@ bool CWorld::ProcessLineOfSightSectorList(
           pColModel = &pEntity8->GetColModel();
 
         CCollisionData *pColData;
-        if (pColModel && (pColData = pColModel->GetCollisionData()) != NULL) {
+        if (pColModel &&
+            (pColData = pColModel->GetCollisionData()) != nullptr) {
           float fConeRadius = 0.0f;
           // Weapon spread makes the shot a cone: the model grows by the cone's
           // radius at the entity's distance while the line is tested, and
@@ -1535,7 +1473,7 @@ bool CWorld::ProcessLineOfSightSectorList(
     }
   }
 
-  TempCol.m_pColData = NULL;
+  TempCol.m_pColData = nullptr;
 
   if (fRatio < fCollisionRatio) {
     fCollisionRatio = fRatio;
@@ -1600,7 +1538,6 @@ bool CWorld::ProcessVerticalLineSector_FillGlobeColPoints(
     CEntity *&refEntityPtr, bool bCheckBuildings, bool bCheckVehicles,
     bool bCheckPeds, bool bCheckObjects, bool bCheckDummies,
     bool bSeeThroughStuff, CStoredCollPoly *pStoredPoly) {
-  float fRatio = 1.0f;
   bool result = false;
   bool collided = false;
 
@@ -1777,7 +1714,6 @@ void CWorld::TriggerExplosionSectorList(
     CPhysical *pPhysical = (CPhysical *)pNode->GetPtr();
     pNode = pNode->GetNextPtr();
 
-    CVector vecPhysicalPosition = pPhysical->GetPosition();
     CVector vecDistance = pPhysical->GetPosition() - vecPosition;
 #ifdef PLATFORM_3DS
     const float fDistSqr = vecDistance.MagnitudeSqr();
@@ -1837,7 +1773,7 @@ void CWorld::TriggerExplosionSectorList(
                 LocalStrength = MIN(
                     2.0f * (fEffectRadius - fDistance) / fEffectRadius, 1.0f);
                 ((CObject *)pPhysical)
-                    ->ObjectDamage(LocalStrength * 300.0f, NULL, NULL,
+                    ->ObjectDamage(LocalStrength * 300.0f, nullptr, nullptr,
                                    pExplosionOwner, WEAPONTYPE_EXPLOSION);
               }
             } else if (pPhysical->GetUsesCollision()) {
@@ -1863,7 +1799,7 @@ void CWorld::TriggerExplosionSectorList(
                   pVehicle->pDriver) {
                 CEventKnockOffBike event(
                     pVehicle, pVehicle->m_vecMoveSpeed, vecForce, 0.0f, 0.0f,
-                    WEAPONTYPE_EXPLOSION, 0, 0, NULL, true, false);
+                    WEAPONTYPE_EXPLOSION, 0, 0, nullptr, true, false);
                 pVehicle->pDriver->GetPedIntelligence()->AddEvent(event, false);
 
                 int32 dir =
@@ -1971,7 +1907,7 @@ void CWorld::TriggerExplosionSectorList(
                   event.m_pedDamageResponse.SetDamageCalculated();
                 pPed->GetPedIntelligence()->AddEvent(event, false);
               } else {
-                if (pPed->m_pAttachToEntity == NULL) {
+                if (pPed->m_pAttachToEntity == nullptr) {
                   if (fForce > pPed->m_fMass * 0.25f)
                     fForce = pPed->m_fMass * 0.25f;
 
@@ -2039,7 +1975,7 @@ void CWorld::TriggerExplosionSectorList(
               }
 
               ((CObject *)pPhysical)
-                  ->ObjectDamage(LocalStrength * 300.0f, NULL, NULL,
+                  ->ObjectDamage(LocalStrength * 300.0f, nullptr, nullptr,
                                  pExplosionOwner, WEAPONTYPE_EXPLOSION);
             }
           }
@@ -3271,19 +3207,10 @@ void CWorld::FindObjectsInRangeSectorList(CPtrList &list, const CVector &Coors,
     if (pEntity11->GetScanCode() != GetCurrentScanCode()) {
       pEntity11->SetScanCode(GetCurrentScanCode());
 
-      // Diff declared at function level, after Distance, as libGTASA's DWARF
-      // has it (World.cpp:2658), and assigned on the row's line (2673) as
-      // Android does. The 2D arm is the sum written out, not Magnitude2DSqr:
-      // the original has CVector::Magnitude2DSqr's copy (61c0f0) among
-      // TaskAttack.cpp's, a later object, so this one didn't use it (#3751;
-      // libGTASA's DWARF has MagnitudeSqr inlined here and no Magnitude2DSqr,
-      // though clang folds its 2D sum into operator-'s rows, so that alone
-      // wouldn't tell). With the inline, Diff had to be built in place for the
-      // 3D arm's squares (was FAKEMATCH #2933, #949)
       Diff = Coors - pEntity11->GetPosition();
 
       if (Dist2D)
-        Distance = Diff.x * Diff.x + Diff.y * Diff.y;
+        Distance = Diff.Magnitude2DSqr();
       else
         Distance = Diff.MagnitudeSqr();
 
@@ -3386,12 +3313,10 @@ void CWorld::FindObjectsOfTypeInRangeSectorList(
       pEntity11->SetScanCode(GetCurrentScanCode());
 
       if (pEntity11->GetModelIndex() == ModelIndx) {
-        // Diff at function level as the DWARF has it (2787), and the 2D sum
-        // written out, as above (was FAKEMATCH #2933)
         Diff = Coors - pEntity11->GetPosition();
 
         if (Dist2D)
-          Distance = Diff.x * Diff.x + Diff.y * Diff.y;
+          Distance = Diff.Magnitude2DSqr();
         else
           Distance = Diff.MagnitudeSqr();
 
@@ -3478,10 +3403,6 @@ void CWorld::FindObjectsKindaCollidingSectorList(CPtrList &list,
       else
         Distance = Diff.Magnitude();
 
-      // unused: the DWARF has Temp with no location in this block, and its line
-      // holds an inlined GetBoundRadius record with no row of its own (the read
-      // is shared with the next line's)
-      float Temp = pEntity11->GetBoundRadius();
       if (Distance < Range + pEntity11->GetBoundRadius()) {
         if (*pNum < MaxNum) {
           if (ppResults)
@@ -3754,7 +3675,7 @@ CEntity *CWorld::FindNearestObjectOfType(Int32 ModelIndex, const CVector &Coors,
 
   AdvanceCurrentScanCode();
 
-  CEntity *pResult = NULL;
+  CEntity *pResult = nullptr;
   float NearestDist = Range;
 
   for (int32 y = nBottom; y <= nTop; y++) {
@@ -3811,16 +3732,9 @@ void CWorld::FindNearestObjectOfTypeSectorList(Int32 ModelIndex, CPtrList &list,
     if (pEntity->GetScanCode() != GetCurrentScanCode()) {
       pEntity->SetScanCode(GetCurrentScanCode());
 
-      if (pEntity->GetModelIndex() == ModelIndex || ModelIndex < 0) {
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2933).
-        // built in place, as in FindObjectsInRangeSectorList; the DWARF has
-        // Diff at function level (3313), and assigned here from there it's 65
-        // bytes off (14 masked instructions)
+      if (pEntity->GetModelIndex() == (uint32)ModelIndex || ModelIndex < 0) {
         CVector Diff = Coors - pEntity->GetPosition();
 
-        // RV (#3296): libGTASA has no Magnitude2D here: a predicated store of
-        // 0.0 at 3329 and one Magnitude (3335), i.e. `if (Dist2D) Diff.z =
-        // 0.0f;` before Magnitude, which gives other bytes (mth, 2026-11-21)
         if (Dist2D)
           Distance = Diff.Magnitude2D();
         else
@@ -3848,7 +3762,7 @@ float CWorld::FindGroundZForCoord(float x, float y) {
 
   ReturnValue = ProcessVerticalLine(TestCoors, WORLD_LINE_TEST_BOTTOM_Z,
                                     TestColPoint, TestEntity, true, false,
-                                    false, false, true, false, NULL);
+                                    false, false, true, false, nullptr);
 
   if (ReturnValue == false)
     return WORLD_DEFAULT_GROUND_Z;
@@ -3870,19 +3784,21 @@ float CWorld::FindGroundZFor3DCoord(float x, float y, float z, bool *pBool,
 
   ReturnValue = ProcessVerticalLine(TestCoors, WORLD_LINE_TEST_BOTTOM_Z,
                                     TestColPoint, TestEntity, true, false,
-                                    false, false, false, false, NULL);
+                                    false, false, false, false, nullptr);
 
   if (ReturnValue == false) {
     if (pBool)
       *pBool = false;
     if (ppEnt)
-      *ppEnt = NULL;
+      *ppEnt = nullptr;
     return 0.0f;
   } else {
     if (pBool)
       *pBool = true;
     if (ppEnt)
       *ppEnt = TestEntity;
+    // set by the line test that hit
+    // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.UndefReturn)
     return TestColPoint.GetPosition().z;
   }
 }
@@ -3902,10 +3818,10 @@ float CWorld::FindRoofZFor3DCoord(float x, float y, float z, bool *pBool) {
 
   ReturnValue = ProcessVerticalLine(TestCoors, WORLD_LINE_TEST_TOP_Z,
                                     TestColPoint, TestEntity, true, false,
-                                    false, false, true, false, NULL);
+                                    false, false, true, false, nullptr);
 
   if (ReturnValue == false) {
-    if (pBool == NULL)
+    if (pBool == nullptr)
       printf("THERE IS NO MAP BELOW THE FOLLOWING COORS:%f %f %f. "
              "(FindGroundZFor3DCoord)\n",
              TestCoors.x, TestCoors.y, TestCoors.z);
@@ -3933,7 +3849,7 @@ float CWorld::FindLowestZForCoord(float x, float y) {
 
   ReturnValue = ProcessVerticalLine(TestCoors, WORLD_LINE_TEST_TOP_Z,
                                     TestColPoint, TestEntity, true, false,
-                                    false, false, true, false, NULL);
+                                    false, false, true, false, nullptr);
 
   if (ReturnValue == false)
     return WORLD_DEFAULT_GROUND_Z;
@@ -3952,7 +3868,7 @@ void CWorld::RemoveReferencesToDeletedObject(CEntity *pToBeDeletedEntity) {
       pPed->RemoveRefsToEntity(pToBeDeletedEntity);
 
       if (pPed->m_pGroundPhysical == pToBeDeletedEntity)
-        pPed->m_pGroundPhysical = NULL;
+        pPed->m_pGroundPhysical = nullptr;
     }
   }
 
@@ -4059,12 +3975,12 @@ void CWorld::SetWorldOnFire(float CenterX, float CenterY, float CenterZ,
                             float Radius, CEntity *pCulprit) {
   CVector pos(CenterX, CenterY, CenterZ);
 
-  CEntity *colEntity = TestSphereAgainstWorld(pos, Radius, NULL, true, false,
+  CEntity *colEntity = TestSphereAgainstWorld(pos, Radius, nullptr, true, false,
                                               false, true, false, false);
 
   if (colEntity) {
     if (gFireManager.GetNumFiresInRange(&pos, 2.0f) == 0) {
-      gFireManager.StartFire(pos, FIRE_DEFAULT_SIZE, true, NULL, 7000,
+      gFireManager.StartFire(pos, FIRE_DEFAULT_SIZE, true, nullptr, 7000,
                              FIRE_DEFAULT_GENERATIONS, true);
     }
   }
@@ -4074,7 +3990,6 @@ void CWorld::SetWorldOnFire(float CenterX, float CenterY, float CenterZ,
 // 0 if there was none, 1 if one was painted, 2 if one finished this frame.
 int CWorld::SprayPaintWorld(CVector &vecPos, CVector &vecHitNormal,
                             float fRadius, bool bFadeUp) {
-  CEntity *pFoundEntity;
   CEntity *ppResults[16];
   int16 nOldAlpha, nAlpha;
   int16 nNum, i;
@@ -4092,10 +4007,12 @@ int CWorld::SprayPaintWorld(CVector &vecPos, CVector &vecHitNormal,
       vecHitNormal = ppResults[i]->GetMatrix().GetForward();
 
       nOldAlpha = CTagManager::GetAlpha(ppResults[i]);
-      // original bug: nAlpha is never set when bFadeUp is false (ShotInfo.cpp,
-      // the only caller here, passes true)
+      // the only caller (ShotInfo.cpp) passes bFadeUp true; PC left nAlpha
+      // unset otherwise, the tag's alpha stays as it is now
       if (bFadeUp)
         nAlpha = MIN(255, nOldAlpha + SPRAY_ALPHA_CHANGE);
+      else
+        nAlpha = nOldAlpha;
 
       if (nOldAlpha < 255 && nAlpha == 255)
         bFinishedTaggingThisFrame = true;
@@ -4125,6 +4042,19 @@ void CWorld::RemoveFallenPeds() {
       // Fell through the world: random peds go, the others are put back
       if (pPed->GetPosition().z < WORLD_FALLEN_Z) {
         if (pPed->GetCharCreatedBy() == RANDOM_CHAR && !pPed->IsPlayer()) {
+          CPopulation::RemovePed(pPed);
+        } else if (pPed->m_nPedFlags.bPartOfAttackWave &&
+                   !pPed->m_nPedFlags.bInVehicle &&
+                   !CColStore::HasCollisionLoaded(pPed->GetPosition(),
+                                                  pPed->GetAreaCode())) {
+          // A fix of PC's own (#5967): a gang war's attacker is a mission
+          // char, so it isn't removed, but the map's collision is only loaded
+          // round the player and the mission's own entities, not round it. One
+          // that ran from the fight past that fell through the world, and was
+          // put back on the nearest path node with no ground there either: it
+          // fell again, over and over, out of reach of the player's weapons,
+          // and kept the wave (AttackWaveOvercome) from ever being beaten. It
+          // goes as a random ped does, its blip with it
           CPopulation::RemovePed(pPed);
         } else {
           CNodeAddress NearestNode = ThePaths.FindNodeClosestToCoors(
@@ -4235,8 +4165,8 @@ void CWorld::RepositionOneObject(CEntity *pEntity) {
 
     pEntity->GetMatrix().tz =
         FindGroundZFor3DCoord(pEntity->GetMatrix().tx, pEntity->GetMatrix().ty,
-                              pEntity->GetMatrix().tz + ObjectHeight, NULL,
-                              NULL) -
+                              pEntity->GetMatrix().tz + ObjectHeight, nullptr,
+                              nullptr) -
         CModelInfo::GetColModel(pEntity->GetModelIndex())
             .GetBoundBox()
             .m_vecMin.z;
@@ -4286,8 +4216,8 @@ void CWorld::RepositionOneObject(CEntity *pEntity) {
 
       pEntity->GetMatrix().tz =
           FindGroundZFor3DCoord(vecBestPos.x, vecBestPos.y,
-                                pEntity->GetMatrix().tz + ObjectHeight, NULL,
-                                NULL) -
+                                pEntity->GetMatrix().tz + ObjectHeight, nullptr,
+                                nullptr) -
           CModelInfo::GetColModel(pEntity->GetModelIndex())
               .GetBoundBox()
               .m_vecMin.z;
@@ -4298,15 +4228,12 @@ void CWorld::RepositionOneObject(CEntity *pEntity) {
 
   if (pEntity->GetModelIndex() == MI_BUOY) {
     // What picked the level isn't in this build: the ground test's results go
-    // unused and the level ends up a constant (the initial values, assignments
-    // and block are the DWARF's: its location lists, cCol's scope)
+    // unused and the level ends up a constant
     bool bOnGround = false;
     float fWaterLevel = 0.0f;
-    float fGroundLevel = -100.0f;
 
-    fGroundLevel =
-        FindGroundZFor3DCoord(pEntity->GetMatrix().tx, pEntity->GetMatrix().ty,
-                              pEntity->GetMatrix().tz + 2.0f, &bOnGround, NULL);
+    FindGroundZFor3DCoord(pEntity->GetMatrix().tx, pEntity->GetMatrix().ty,
+                          pEntity->GetMatrix().tz + 2.0f, &bOnGround, nullptr);
 
     fWaterLevel = 6.0f;
 
@@ -4325,7 +4252,6 @@ void CWorld::UseDetonator(CEntity *pUser) {
   CVehiclePool &VehiclePool = CPools::GetVehiclePool();
   CVehicle *pVeh;
   Int32 i = VehiclePool.GetSize();
-  Int16 Count = 0; // unused: libGTASA's DWARF (4348, const 0)
   while (i--) {
     pVeh = VehiclePool.GetSlot(i);
 
@@ -4353,7 +4279,7 @@ CEntity *CWorld::TestSphereAgainstWorld(CVector Coors, float Radius,
                                         bool bCheckObjects, bool bCheckDummies,
                                         bool bCamIgnoreCertainObjects) {
   PORT_COLL_QUERY();
-  CEntity *pColEnt = NULL;
+  CEntity *pColEnt = nullptr;
   int32 nLeft = SECTOR_FROM_COORD(Coors.x - Radius);
   int32 nBottom = SECTOR_FROM_COORD(Coors.y - Radius);
   int32 nRight = SECTOR_FROM_COORD(Coors.x + Radius);
@@ -4458,7 +4384,7 @@ CEntity *CWorld::TestSphereAgainstSectorList(CPtrList &list, CVector Coors,
         if (Distance < pEntity->GetBoundRadius() + Radius) {
           NumCols = CCollision::ProcessColModels(
               OurMat, OurColModel, pEntity->GetMatrix(), pEntity->GetColModel(),
-              gaTempSphereColPoints, NULL, NULL, false);
+              gaTempSphereColPoints, nullptr, nullptr, false);
           // PC only: the second test is never true, as one member can't be both
           if (NumCols ||
               (pEntity->GetIsTypeVehicle() &&
@@ -4468,7 +4394,7 @@ CEntity *CWorld::TestSphereAgainstSectorList(CPtrList &list, CVector Coors,
                    VEHICLE_TYPE_PLANE &&
                Radius + pEntity->GetColModel().GetBoundBox().m_vecMax.x >
                    Distance)) {
-            OurColModel.m_pColData = NULL;
+            OurColModel.m_pColData = nullptr;
             return pEntity;
           }
         }
@@ -4476,8 +4402,8 @@ CEntity *CWorld::TestSphereAgainstSectorList(CPtrList &list, CVector Coors,
     }
   }
 
-  OurColModel.m_pColData = NULL;
-  return NULL;
+  OurColModel.m_pColData = nullptr;
+  return nullptr;
 }
 
 // The differences of z are in parentheses in all three tests: without them cl
@@ -4491,7 +4417,7 @@ bool CWorld::ProcessVerticalLineSectorList_FillGlobeColPoints(
   CPtrNode *pNode = list.GetHeadPtr();
   CColLine LocalLine = Line;
   bool KeepUsingThisEntity = false;
-  CEntity *pEntity9 = NULL;
+  CEntity *pEntity9 = nullptr;
   int Sign = -1;
 
   if ((LocalLine.m_vecEnd.z - LocalLine.m_vecStart.z) >= 0.0f)
@@ -4513,7 +4439,7 @@ bool CWorld::ProcessVerticalLineSectorList_FillGlobeColPoints(
       fCollisionRatio = 1.0f;
       if (CCollision::ProcessVerticalLine(
               LocalLine, pEntity9->GetMatrix(), pEntity9->GetColModel(),
-              colPoint, fCollisionRatio, bSeeThroughStuff, false, NULL)) {
+              colPoint, fCollisionRatio, bSeeThroughStuff, false, nullptr)) {
         if (FilledColPointIndex < MAX_COLLISION_POINTS) {
           LocalLine.m_vecStart = colPoint.GetPosition();
           if (Sign == 1) {
@@ -4549,7 +4475,6 @@ void CWorld::PrintCarChanges() {
   CVehiclePool &VehiclePool = CPools::GetVehiclePool();
   CVehicle *pVeh;
   Int32 i = VehiclePool.GetSize();
-  Int16 Count = 0; // unused: libGTASA's DWARF (4627, const 0)
   UInt32 MINow;
   while (i--) {
     pVeh = VehiclePool.GetSlot(i);
@@ -4626,50 +4551,8 @@ void CWorld::TestForBuildingsOnTopOfEachOther() {
   }
 }
 
-// The comparison is compiled out: only the walk over the pairs is left
-// A stand-in for code the PC binary proves was there and neither binary's text
-// recovers (was FAKEMATCH #2631), accepted on class K's footing (#3296,
-// 2026-11-20); bDebug and the printf are guesses: the original stores each
-// position (both into one 12-byte slot) and, once per outer entity in the inner
-// loop's preheader, its model index (zero-extended, into `list`'s slot), and
-// never reads them. libGTASA has no rows for World.cpp 4740-4749, between posn2
-// and GetNextPtr, so code that clang compiled out was there, but its text is
-// unknown. bDebug's reader stands in for it: cl only folds the flag after
-// dead-store elimination, and the live code feeding it uses each value twice,
-// so the copies are left as stores (docs/symptoms/2026-11-15-1112-*).
-void CWorld::TestForBuildingsOnTopOfEachOther(CPtrList &list) {
-  CPtrNode *pNode = list.GetHeadPtr();
-  CPtrNode *pCompare;
-  bool bDebug = false;
-
-  while (pNode) {
-    CEntity *pEntity = (CEntity *)pNode->GetPtr();
-    CVector posn = pEntity->GetPosition();
-
-    pCompare = pNode->GetNextPtr();
-    while (pCompare) {
-      CEntity *pEntity2 = (CEntity *)pCompare->GetPtr();
-      CVector posn2 = pEntity2->GetPosition();
-      float fDist;
-      CBaseModelInfo *pModelInfo;
-
-      if (posn.x > posn2.x)
-        fDist = posn.x - posn2.x;
-      else
-        fDist = posn2.x - posn.x;
-      if ((uint16)pEntity->m_nModelIndex)
-        pModelInfo = CModelInfo::GetModelInfo((uint16)pEntity->m_nModelIndex);
-      else
-        pModelInfo = NULL;
-      if (bDebug)
-        printf("%f %p", fDist, pModelInfo);
-
-      pCompare = pCompare->GetNextPtr();
-    }
-
-    pNode = pNode->GetNextPtr();
-  }
-}
+// PC's check is compiled out: nothing is left of it
+void CWorld::TestForBuildingsOnTopOfEachOther(CPtrList &list) {}
 
 // A debug check: nothing reads the counts
 void CWorld::TestForUnusedModels() {
@@ -4744,8 +4627,6 @@ void CWorld::ClearExcitingStuffFromArea(const CVector &Centre, float Radius,
   CPedPool &pPedPool = CPools::GetPedPool();
   CVehicle *pVehicle;
   CVehiclePool &pVehPool = CPools::GetVehiclePool();
-  CDummyPool &pDummyPool = CPools::GetDummyPool();
-  CDummy *pDummy;
 
   nPoolSize = pPedPool.GetSize();
   for (loop = 0; loop < nPoolSize; loop++) {
@@ -4801,7 +4682,7 @@ void CWorld::ClearExcitingStuffFromArea(const CVector &Centre, float Radius,
                 if (pVehicle->pDriver) {
                   CPopulation::RemovePed(pVehicle->pDriver);
                   TIDYREF(pVehicle->pDriver, (CEntity **)&pVehicle->pDriver);
-                  pVehicle->pDriver = NULL;
+                  pVehicle->pDriver = nullptr;
                 }
 
                 for (int i = 0; i < pVehicle->m_nMaxPassengers; i++) {
@@ -4870,7 +4751,7 @@ void CWorld::ClearCarsFromArea(float MinX, float MinY, float MinZ, float MaxX,
             if (pVehicle->pDriver) {
               CPopulation::RemovePed(pVehicle->pDriver);
               TIDYREF(pVehicle->pDriver, (CEntity **)&pVehicle->pDriver);
-              pVehicle->pDriver = NULL;
+              pVehicle->pDriver = nullptr;
             }
 
             for (int i = 0; i < pVehicle->m_nMaxPassengers; i++) {
@@ -4999,7 +4880,6 @@ void CWorld::CallOffChaseForAreaSectorListVehicles(
     CPtrList &list, float MinX, float MinY, float MaxX, float MaxY,
     float BiggerMinX, float BiggerMinY, float BiggerMaxX, float BiggerMaxY) {
   CPtrNode *pNode = list.GetHeadPtr();
-  CEntity *pEntity;
   CVehicle *pVehicle;
   bool bTouching;
   Int32 ColSphere;
@@ -5084,11 +4964,9 @@ void CWorld::CallOffChaseForAreaSectorListPeds(
     CPtrList &list, float MinX, float MinY, float MaxX, float MaxY,
     float BiggerMinX, float BiggerMinY, float BiggerMaxX, float BiggerMaxY) {
   CPtrNode *pNode = list.GetHeadPtr();
-  CEntity *pEntity; // set, never read: libGTASA's DWARF (5417)
   CPed *pPed;
 
   while (pNode) {
-    pEntity = (CEntity *)pNode->GetPtr();
     pPed = (CPed *)pNode->GetPtr();
     pNode = pNode->GetNextPtr();
 
@@ -5097,7 +4975,7 @@ void CWorld::CallOffChaseForAreaSectorListPeds(
 
       CPedGroup *pPedGroup = CPedGroups::GetPedsGroup(pPed);
       CPed *pLeader =
-          pPedGroup ? pPedGroup->GetGroupMembership()->GetLeader() : NULL;
+          pPedGroup ? pPedGroup->GetGroupMembership()->GetLeader() : nullptr;
 
       if (pPed != FindPlayerPed() && pLeader != FindPlayerPed()) {
         if (pPed->GetPosition().x > MinX && pPed->GetPosition().x < MaxX &&
@@ -5107,13 +4985,13 @@ void CWorld::CallOffChaseForAreaSectorListPeds(
               (CTaskComplexKillPedOnFoot *)pPed->GetPedIntelligence()
                   ->FindTaskActiveByType(
                       CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT);
-          CPed *pObjectivePed = pTaskKill ? pTaskKill->GetTargetPed() : NULL;
+          CPed *pObjectivePed = pTaskKill ? pTaskKill->GetTargetPed() : nullptr;
 
           CTaskComplexDestroyCar *pTaskDestroy =
               (CTaskComplexDestroyCar *)pPed->GetPedIntelligence()
                   ->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_DESTROY_CAR);
           CVehicle *pObjectiveVehicle =
-              pTaskDestroy ? pTaskDestroy->GetTargetVehicle() : NULL;
+              pTaskDestroy ? pTaskDestroy->GetTargetVehicle() : nullptr;
 
           if (pObjectivePed == FindPlayerPed() ||
               (pObjectiveVehicle && pObjectiveVehicle == FindPlayerVehicle())) {
@@ -5161,7 +5039,6 @@ void CWorld::StopAllLawEnforcersInTheirTracks() {
 }
 
 bool CWorld::CameraToIgnoreThisObject(CEntity *pObject) {
-  CObject *ObTest;
 
   // libGTASA's DWARF and rows (World.cpp:5697-5734) put flagCollide, bPedMode
   // and the switch in the door test's else block, and the final return after
@@ -5222,7 +5099,7 @@ Int32 CWorld::FindPlayerSlotWithVehiclePointer(CEntity *pVehicle) {
 
 CVehicle *CWorld::FindUnsuspectingTargetCar(CVector Coors,
                                             CVector AimTowardsCoors) {
-  CVehicle *pCar = NULL;
+  CVehicle *pCar = nullptr;
   float ClosestDist = 9999.9f;
 
   CVehiclePool &VehPool = CPools::GetVehiclePool();
@@ -5256,7 +5133,7 @@ CVehicle *CWorld::FindUnsuspectingTargetCar(CVector Coors,
 // wandering
 CPed *CWorld::FindUnsuspectingTargetPed(CVector Coors,
                                         CVector AimTowardsCoors) {
-  CPed *pClosestPed = NULL;
+  CPed *pClosestPed = nullptr;
   float ClosestDist = 9999.9f;
 
   CPedPool &PedPool = CPools::GetPedPool();

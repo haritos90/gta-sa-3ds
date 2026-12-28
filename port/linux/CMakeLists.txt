@@ -15,6 +15,13 @@
 # shared, its Apple-only parts under __APPLE__ (PLATFORM_MACOS), and port/macos/ has the bundle's own files.
 #   cmake -S port/linux -B build/macos && cmake --build build/macos     (build/macos/gtasa-pc.app)
 cmake_minimum_required(VERSION 3.16)
+# An optimised build unless another is asked for: CMake's own default, an empty CMAKE_BUILD_TYPE, compiles with no -O at
+# all, so a build configured without one (the README's line, test and launch scripts) played on unoptimised code. Set before project() so the cache gets it; -DCMAKE_BUILD_TYPE=Debug (or any type) still wins, and a
+# multi-config generator (Xcode, Ninja Multi-Config) picks its configuration at build time
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "The build type: Debug, Release, RelWithDebInfo or MinSizeRel" FORCE)
+  message(STATUS "No CMAKE_BUILD_TYPE given: building RelWithDebInfo (-O2 -g); -DCMAKE_BUILD_TYPE=Debug for an unoptimised build")
+endif()
 project(gtasa-linux C CXX)
 
 get_filename_component(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../.. ABSOLUTE)
@@ -227,6 +234,20 @@ target_compile_options(gtasa_port_flags INTERFACE -Wformat)
 # printf of a string variable (PedIntelligence.cpp's decision maker names) is the game's text; distributions that
 # harden with -Werror=format-security would refuse it
 target_compile_options(gtasa_port_flags INTERFACE -Wno-format-security)
+# The code's warnings (#5854, phase 4; CONTRIBUTING.md's "Code style"): -Wall -Wextra and -Wimplicit-fallthrough, but
+# for three that are this code's style, not its mistakes: -Wmissing-braces (brace elision in the C-style data tables,
+# the speech tables' 34,000), -Wunused-parameter (signatures fixed by their callers: virtual overrides, RenderWare's
+# callbacks, the Win32 and DirectX stand-ins) and -Wmissing-field-initializers (`= {0}` clears the rest by rule).
+# Everything the game's, RenderWare's and the port's units compile (the third-party libraries keep their -w).
+# GTASA_PORT_WERROR makes them errors: gates' static-analysis job (clang 21.1.8 of the nix shell); other compilers and
+# versions find other warnings, so a build elsewhere only shows them
+set(GTASA_WARNINGS -Wall -Wextra -Wimplicit-fallthrough -Wno-missing-braces -Wno-unused-parameter
+    -Wno-missing-field-initializers)
+option(GTASA_PORT_WERROR "Warnings are errors (gates' static-analysis job)" OFF)
+if(GTASA_PORT_WERROR)
+  list(APPEND GTASA_WARNINGS -Werror)
+endif()
+target_compile_options(gtasa_port_flags INTERFACE ${GTASA_WARNINGS})
 target_include_directories(gtasa_port_flags INTERFACE ${ROOT}/src)
 target_include_directories(gtasa_port_flags SYSTEM INTERFACE ${GTASA_RW_INCLUDE})
 target_link_options(gtasa_port_flags INTERFACE ${GTASA_ARCH_OPTIONS})
@@ -248,6 +269,48 @@ target_link_libraries(gtasa_port_flags INTERFACE gtasa_portlog)
 if(VORBISFILE_FOUND)
   target_link_libraries(gtasa_port_flags INTERFACE PkgConfig::VORBISFILE)
 endif()
+# The text's base fonts (#5865, docs/fonts.md): FreeType, vendored (thirdparty/freetype-2.14.3, docs/third-party.md)
+# with our options and modules (thirdparty/freetype-config), a library of its own without the game's forced header and
+# flags; whatever links gtasa_port_flags links it and sees its headers
+set(FREETYPE_DIR ${ROOT}/thirdparty/freetype-2.14.3)
+add_library(gtasa_freetype STATIC
+  ${FREETYPE_DIR}/src/base/ftbase.c ${FREETYPE_DIR}/src/base/ftbitmap.c ${FREETYPE_DIR}/src/base/ftinit.c ${FREETYPE_DIR}/src/base/ftsystem.c
+  ${FREETYPE_DIR}/src/base/ftdebug.c ${FREETYPE_DIR}/src/base/ftmm.c ${FREETYPE_DIR}/src/truetype/truetype.c
+  ${FREETYPE_DIR}/src/sfnt/sfnt.c ${FREETYPE_DIR}/src/smooth/smooth.c)
+target_compile_options(gtasa_freetype PRIVATE ${GTASA_ARCH_OPTIONS} ${GTASA_ARCH_COMPILE_OPTIONS} -std=gnu99)
+if(GTASA_PORT_SANITIZE)
+  target_compile_options(gtasa_freetype PRIVATE ${GTASA_SANITIZE_OPTIONS} -fno-omit-frame-pointer)
+endif()
+if(GTASA_PORT_TSAN)
+  target_compile_options(gtasa_freetype PRIVATE -fsanitize=thread -fno-omit-frame-pointer)
+endif()
+set(FREETYPE_DEFINITIONS "FT_CONFIG_OPTIONS_H=<ftoption-sa.h>" "FT_CONFIG_MODULES_H=<ftmodule-sa.h>")
+target_compile_definitions(gtasa_freetype PRIVATE FT2_BUILD_LIBRARY ${FREETYPE_DEFINITIONS})
+target_include_directories(gtasa_freetype SYSTEM PUBLIC ${ROOT}/thirdparty/freetype-config ${FREETYPE_DIR}/include)
+target_compile_definitions(gtasa_port_flags INTERFACE ${FREETYPE_DEFINITIONS})
+target_include_directories(gtasa_port_flags SYSTEM INTERFACE ${ROOT}/thirdparty/freetype-config ${FREETYPE_DIR}/include)
+target_link_libraries(gtasa_port_flags INTERFACE gtasa_freetype)
+# The vector map and icons (#5977, docs/vector-art.md): lunasvg and its plutovg, vendored (thirdparty/lunasvg-3.5.0,
+# docs/third-party.md), a library of their own without the game's forced header and flags
+set(LUNASVG_DIR ${ROOT}/thirdparty/lunasvg-3.5.0)
+file(GLOB LUNASVG_SOURCES ${LUNASVG_DIR}/source/*.cpp ${LUNASVG_DIR}/plutovg/source/*.c)
+add_library(gtasa_lunasvg STATIC ${LUNASVG_SOURCES})
+target_compile_options(gtasa_lunasvg PRIVATE ${GTASA_ARCH_OPTIONS} ${GTASA_ARCH_COMPILE_OPTIONS}
+                       $<$<COMPILE_LANGUAGE:C>:-std=gnu99> $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17>)
+if(GTASA_PORT_SANITIZE)
+  target_compile_options(gtasa_lunasvg PRIVATE ${GTASA_SANITIZE_OPTIONS} -fno-omit-frame-pointer)
+endif()
+if(GTASA_PORT_TSAN)
+  target_compile_options(gtasa_lunasvg PRIVATE -fsanitize=thread -fno-omit-frame-pointer)
+endif()
+target_compile_definitions(gtasa_lunasvg PRIVATE LUNASVG_BUILD PLUTOVG_BUILD LUNASVG_DISABLE_LOAD_SYSTEM_FONTS
+                           PLUTOVG_DISABLE_FONT_FACE_CACHE_LOAD)
+target_compile_definitions(gtasa_lunasvg PUBLIC LUNASVG_BUILD_STATIC PLUTOVG_BUILD_STATIC)
+target_include_directories(gtasa_lunasvg PRIVATE ${LUNASVG_DIR}/source ${LUNASVG_DIR}/plutovg/source)
+target_include_directories(gtasa_lunasvg SYSTEM PUBLIC ${LUNASVG_DIR}/include ${LUNASVG_DIR}/plutovg/include)
+target_compile_definitions(gtasa_port_flags INTERFACE LUNASVG_BUILD_STATIC)
+target_include_directories(gtasa_port_flags SYSTEM INTERFACE ${LUNASVG_DIR}/include)
+target_link_libraries(gtasa_port_flags INTERFACE gtasa_lunasvg)
 
 # cl looks for a quoted include in the folders of every file open, RenderWare's rpplugin.h among them: here it's the
 # source's own folder
@@ -403,6 +466,7 @@ if(GL_BACKEND_FOUND OR METAL_FOUND)
     # symbol is renamed (RQBackend.h's RQ_SINGLE_BACKEND), so no objcopy is needed for Mach-O
     file(GLOB RQ_METAL_SOURCES ${RQ_DIR}/metal/*.mm)
     list(APPEND RQ_METAL_SOURCES ${RQ_DIR}/vulkan/RQVKGLSL.cpp)
+    # (Metal's units are only built on a Mac, where nothing checks their warnings yet)
     set_source_files_properties(${RQ_METAL_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
     set_property(SOURCE ${RQ_DIR}/metal/RQMTLDevice.mm ${RQ_DIR}/metal/RQMTLShader.mm ${RQ_DIR}/metal/RQMTLState.mm
                  ${RQ_DIR}/metal/RQMTLBuffer.mm ${RQ_DIR}/metal/RQMTLTexture.mm APPEND PROPERTY COMPILE_OPTIONS -fobjc-arc)
@@ -410,7 +474,6 @@ if(GL_BACKEND_FOUND OR METAL_FOUND)
     target_link_libraries(gtasa_rq_dispatch PRIVATE gtasa_port_flags)
     target_include_directories(gtasa_rq_dispatch PRIVATE ${RENDERER_DIR} ${CMAKE_CURRENT_BINARY_DIR}/rq)
     target_compile_definitions(gtasa_rq_dispatch PRIVATE RQ_SINGLE_BACKEND)
-    set_source_files_properties(${RQ_DIR}/RQBackend.cpp ${RQ_DIR}/RQBackendTable.cpp PROPERTIES COMPILE_OPTIONS "-w")
     add_library(gtasa_rq_metal OBJECT ${RQ_METAL_SOURCES} ${RQ_DIR}/RQBackendTable.cpp)
     target_link_libraries(gtasa_rq_metal PRIVATE gtasa_port_flags PkgConfig::SHADERC PkgConfig::SDL2)
     target_include_directories(gtasa_rq_metal PRIVATE ${RENDERER_DIR} ${ROOT}/src/Game ${ROOT}/src/RenderWare)
@@ -428,8 +491,6 @@ if(GL_BACKEND_FOUND OR METAL_FOUND)
     add_library(gtasa_rq_dispatch OBJECT ${RQ_DIR}/RQBackend.cpp)
     target_link_libraries(gtasa_rq_dispatch PRIVATE gtasa_port_flags)
     target_include_directories(gtasa_rq_dispatch PRIVATE ${RENDERER_DIR} ${CMAKE_CURRENT_BINARY_DIR}/rq)
-    set_source_files_properties(${RQ_DIR}/RQBackend.cpp ${RQ_DIR}/RQBackendTable.cpp ${RQ_GLES2_SOURCES}
-                                ${RQ_VULKAN_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
     set(RQ_BACKEND_LIST "")
     set(RQ_BACKEND_OBJECTS)
     foreach(backend ${RQ_BACKENDS})
@@ -468,8 +529,6 @@ if(GL_BACKEND_FOUND OR METAL_FOUND)
     target_link_libraries(gtasa_renderer PRIVATE gtasa_port_flags gtasa_glad PkgConfig::SDL2)
   endif()
   target_include_directories(gtasa_renderer PRIVATE ${RENDERER_DIR} ${ROOT}/src/Game ${ROOT}/src/RenderWare)
-  # RWMBR warns a lot on PC's headers
-  set_source_files_properties(${RENDERER_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
   # the shader cache reads scache.txt through the game's CFileMgr
   set_property(SOURCE ${RENDERER_DIR}/RWMBR/SDK/gl2toes2/ImplShaderCache.cpp APPEND PROPERTY COMPILE_OPTIONS
                ${GAME_CXX_OPTIONS})
@@ -731,6 +790,20 @@ add_executable(user_settings_test tests/user_settings.cpp ${ROOT}/src/Game/Core/
 target_link_libraries(user_settings_test PRIVATE gtasa_port_flags)
 add_test(NAME user_settings COMMAND user_settings_test)
 
+# The PS2's native rasters (#5949): skyrasdecode.c as it is, each case a raster stored with the PS2's own twiddles and
+# palette order, decoded back to its image; with GTASA_PS2_DISC (a disc folder) and TXD names, the disc's are decoded too
+add_executable(ps2_texture_test tests/ps2_texture.cpp ${ROOT}/src/RenderWare/driver/sky2/skyrasdecode.c)
+target_link_libraries(ps2_texture_test PRIVATE gtasa_port_flags)
+target_include_directories(ps2_texture_test PRIVATE ${ROOT}/src ${GTASA_RW_INCLUDE})
+add_test(NAME ps2_texture COMMAND ps2_texture_test)
+
+# The save translation layer's tables and extension record (#5949): models and IPL slots by name, static buildings by
+# model and position, what has no equal, and the record in a save's padding, read back only when it fits the save
+add_executable(save_translation_test tests/save_translation.cpp ${ROOT}/src/Game/SaveLoad/SaveTranslationCore.cpp)
+target_link_libraries(save_translation_test PRIVATE gtasa_port_flags)
+target_include_directories(save_translation_test PRIVATE ${ROOT}/src/Game)
+add_test(NAME save_translation COMMAND save_translation_test)
+
 # CTimer's time helpers (#4427, docs/timers.md): each gives what the written-out comparison it replaced gave, across the
 # game clock's 2^31 and 2^32 ms
 add_executable(timer_helpers_test tests/timer_helpers.cpp)
@@ -743,7 +816,6 @@ add_test(NAME timer_helpers COMMAND timer_helpers_test)
 if(TARGET gtasa_renderer AND GL_BACKEND_FOUND)
   add_executable(skin_reinstance_test tests/skin_reinstance.cpp
                  ${RENDERER_DIR}/RWMBR/SDK/plugin/skin2/mbr/skinmbr.cpp)
-  set_property(SOURCE tests/skin_reinstance.cpp PROPERTY COMPILE_OPTIONS "-w")
   target_link_libraries(skin_reinstance_test PRIVATE gtasa_port_flags gtasa_glad)
   target_include_directories(skin_reinstance_test PRIVATE ${RENDERER_DIR} ${ROOT}/src/Game ${ROOT}/src/RenderWare)
   add_test(NAME skin_reinstance COMMAND skin_reinstance_test)

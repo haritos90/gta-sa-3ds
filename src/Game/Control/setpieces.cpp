@@ -399,7 +399,7 @@ CAutomobile *CSetPiece::TryToGenerateCopCar(CVector2D Coors,
   Int32 MI = CStreaming::GetDefaultCopCarModel(true);
 
   if (MI < 0)
-    return NULL;
+    return nullptr;
 
   pCar = new CAutomobile(MI, RANDOM_VEHICLE, true);
 
@@ -408,7 +408,7 @@ CAutomobile *CSetPiece::TryToGenerateCopCar(CVector2D Coors,
   PlaceCoors.z = SETPIECE_GROUND_PROBE_Z;
   if (CWorld::ProcessVerticalLine(PlaceCoors, -SETPIECE_GROUND_PROBE_Z,
                                   TestColPoint, TestEntity, true, false, false,
-                                  false, true, false, NULL)) {
+                                  false, true, false, nullptr)) {
     PlaceCoors.z = TestColPoint.GetPosition().z + pCar->GetHeightAboveRoad();
   }
 
@@ -430,8 +430,8 @@ CAutomobile *CSetPiece::TryToGenerateCopCar(CVector2D Coors,
 
   Int16 Num;
   CWorld::FindObjectsKindaColliding(PlaceCoors, pCar->GetBoundRadius(), false,
-                                    &Num, SETPIECE_MAX_COLLIDING, NULL, false,
-                                    true, true, false, false);
+                                    &Num, SETPIECE_MAX_COLLIDING, nullptr,
+                                    false, true, true, false, false);
   if (Num == 0) {
     pCar->ChangeLawEnforcerState(true);
     CWorld::Add(pCar);
@@ -439,7 +439,7 @@ CAutomobile *CSetPiece::TryToGenerateCopCar(CVector2D Coors,
   }
 
   delete pCar;
-  return NULL;
+  return nullptr;
 }
 
 CCopPed *CSetPiece::TryToGenerateCopPed(CVector2D Coors) {
@@ -457,14 +457,14 @@ CCopPed *CSetPiece::TryToGenerateCopPed(CVector2D Coors) {
   PlaceCoors.z = SETPIECE_GROUND_PROBE_Z;
   if (CWorld::ProcessVerticalLine(PlaceCoors, -SETPIECE_GROUND_PROBE_Z,
                                   TestColPoint, TestEntity, true, false, false,
-                                  false, true, false, NULL)) {
+                                  false, true, false, nullptr)) {
     PlaceCoors.z = TestColPoint.GetPosition().z + SETPIECE_COP_PED_Z_OFFSET;
   }
 
   Int16 Num;
   CWorld::FindObjectsKindaColliding(PlaceCoors, SETPIECE_COP_PED_RADIUS, false,
-                                    &Num, SETPIECE_MAX_COLLIDING, NULL, false,
-                                    true, true, false, false);
+                                    &Num, SETPIECE_MAX_COLLIDING, nullptr,
+                                    false, true, true, false, false);
   if (Num == 0) {
     pCopPed = new CCopPed(COPTYPE_NORMAL);
     pCopPed->GetMatrix().tx = PlaceCoors.x;
@@ -474,5 +474,5 @@ CCopPed *CSetPiece::TryToGenerateCopPed(CVector2D Coors) {
     return pCopPed;
   }
 
-  return NULL;
+  return nullptr;
 }

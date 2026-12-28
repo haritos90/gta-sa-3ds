@@ -102,7 +102,7 @@ const float CPedGroupMembership::ms_fPlayerGroupMaxSeparation = 120.0f;
 
 CPedGroupMembership::CPedGroupMembership() {
   for (int i = 0; i < MAX_NUM_MEMBERS; i++) {
-    m_pMembers[i] = NULL;
+    m_pMembers[i] = nullptr;
   }
   m_fMaxSeparation = ms_fMaxSeparation;
 }
@@ -198,7 +198,7 @@ void CPedGroupMembership::AddFollower(CPed *pFollower) {
     int iSlot = -1;
     int i;
     for (i = 0; i < LEADER; i++) {
-      if (m_pMembers[i] == NULL) {
+      if (m_pMembers[i] == nullptr) {
         iSlot = i;
         break;
       }
@@ -243,24 +243,13 @@ bool CPedGroupMembership::IsLeader(const CPed *pLeader) const {
 }
 
 bool CPedGroupMembership::IsFollower(const CPed *pFollower) const {
-  // Accepted as the original's: VL, Android's own unused declaration
-  // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
-  // libGTASA's b has no location (declared, unused): Android's early returns,
-  // which are 41 bytes off with cl (and move the three functions that inline
-  // this). Its i is at function scope, as here (fmrn: same bytes). That
-  // mobile's text declares an unused b at all hints that an earlier revision
-  // used it as the result
-  bool b = false;
-  int i;
   if (pFollower) {
-    for (i = 0; i < LEADER; i++) {
-      if (m_pMembers[i] == pFollower) {
-        b = true;
-        break;
-      }
+    for (int i = 0; i < LEADER; i++) {
+      if (m_pMembers[i] == pFollower)
+        return true;
     }
   }
-  return b;
+  return false;
 }
 
 bool CPedGroupMembership::IsMember(const CPed *pMember) const {
@@ -296,7 +285,7 @@ void CPedGroupMembership::Process() {
     }
   }
 
-  if (GetLeader() == NULL) {
+  if (GetLeader() == nullptr) {
     AppointNewLeader();
   }
 
@@ -317,7 +306,7 @@ void CPedGroupMembership::Process() {
 }
 
 void CPedGroupMembership::AppointNewLeader() {
-  if (m_pMembers[LEADER] == NULL) {
+  if (m_pMembers[LEADER] == nullptr) {
     int i;
     int iSlot = -1;
     for (i = 0; i < LEADER; i++) {
@@ -337,8 +326,9 @@ void CPedGroupMembership::AppointNewLeader() {
 
 void CPedGroupMembership::RemoveMember(const int iSlot) {
   CPed *pPed = m_pMembers[iSlot];
-  if (pPed)
-    CLEAN_UP_REFERENCE(pPed, (CEntity **)&m_pMembers[iSlot]);
+  if (pPed == nullptr) // an empty slot: PC went on to dereference it
+    return;
+  CLEAN_UP_REFERENCE(pPed, (CEntity **)&m_pMembers[iSlot]);
 
   if (!m_pMembers[iSlot]->IsPlayer()) {
     if (m_pMembers[iSlot]->m_nPedFlags.bClearRadarBlipOnDeath) {
@@ -352,7 +342,7 @@ void CPedGroupMembership::RemoveMember(const int iSlot) {
       m_pMembers[iSlot]->m_nPedFlags.bDrownsInWater = true;
     }
   }
-  m_pMembers[iSlot] = NULL;
+  m_pMembers[iSlot] = nullptr;
 }
 
 void CPedGroupMembership::AddMember(CPed *pPed, const int iSlot) {
@@ -377,7 +367,7 @@ void CPedGroupDefaultTaskAllocatorFollowAnyMeans::AllocateDefaultTasks(
   int i;
   for (i = 0; i < CPedGroupMembership::LEADER; i++) {
     if (pGroupIntelligence->m_defaultPedTaskPairs[i].m_pPed) {
-      if (pPed == NULL ||
+      if (pPed == nullptr ||
           pGroupIntelligence->m_defaultPedTaskPairs[i].m_pPed == pPed) {
         const CVector2D &vOffset =
             CTaskComplexFollowLeaderInFormation::ms_offsets.GetOffSet(i);
@@ -391,7 +381,7 @@ void CPedGroupDefaultTaskAllocatorFollowAnyMeans::AllocateDefaultTasks(
 
   if (pGroupIntelligence->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
           .m_pPed) {
-    if (pPed == NULL ||
+    if (pPed == nullptr ||
         pGroupIntelligence->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
                 .m_pPed == pPed)
       pGroupIntelligence->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
@@ -408,7 +398,7 @@ void CPedGroupDefaultTaskAllocatorFollowLimited::AllocateDefaultTasks(
   int i;
   for (i = 0; i < CPedGroupMembership::LEADER; i++) {
     if (pGroupIntelligence->m_defaultPedTaskPairs[i].m_pPed) {
-      if (pPed == NULL ||
+      if (pPed == nullptr ||
           pGroupIntelligence->m_defaultPedTaskPairs[i].m_pPed == pPed) {
         const CVector2D &vOffset =
             CTaskComplexFollowLeaderInFormation::ms_offsets.GetOffSet(i);
@@ -422,7 +412,7 @@ void CPedGroupDefaultTaskAllocatorFollowLimited::AllocateDefaultTasks(
 
   if (pGroupIntelligence->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
           .m_pPed) {
-    if (pPed == NULL ||
+    if (pPed == nullptr ||
         pGroupIntelligence->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
                 .m_pPed == pPed)
       pGroupIntelligence->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
@@ -434,12 +424,11 @@ void CPedGroupDefaultTaskAllocatorFollowLimited::AllocateDefaultTasks(
 
 void CPedGroupDefaultTaskAllocatorStandStill::AllocateDefaultTasks(
     CPedGroup *pPedGroup, CPed *pPed) const {
-  const CPedGroupMembership &membership = *pPedGroup->GetGroupMembership();
   CPedGroupIntelligence *pGroupIntelligence = pPedGroup->GetGroupIntelligence();
   int i;
   for (i = 0; i < CPedGroupMembership::LEADER; i++) {
     if (pGroupIntelligence->m_defaultPedTaskPairs[i].m_pPed &&
-        (pPed == NULL ||
+        (pPed == nullptr ||
          pGroupIntelligence->m_defaultPedTaskPairs[i].m_pPed == pPed)) {
       pGroupIntelligence->m_defaultPedTaskPairs[i].m_pTask =
           new CTaskComplexBeStill;
@@ -448,7 +437,7 @@ void CPedGroupDefaultTaskAllocatorStandStill::AllocateDefaultTasks(
 
   if (pGroupIntelligence->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
           .m_pPed &&
-      (pPed == NULL ||
+      (pPed == nullptr ||
        pGroupIntelligence->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
                .m_pPed == pPed)) {
     pGroupIntelligence->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
@@ -508,7 +497,7 @@ void CPedGroupDefaultTaskAllocatorChat::AllocateDefaultTasks(
 
   for (i = 0; i < iNoOfPeds; i++) {
     const int iSlot = pedSlots[i];
-    if (pPed == NULL ||
+    if (pPed == nullptr ||
         pGroupIntelligence->m_defaultPedTaskPairs[iSlot].m_pPed == pPed) {
       pGroupIntelligence->m_defaultPedTaskPairs[iSlot].m_pTask =
           tasks[iSlot].Clone();
@@ -524,7 +513,7 @@ void CPedGroupDefaultTaskAllocatorRandom::AllocateDefaultTasks(
   int i;
   for (i = 0; i < CPedGroupMembership::LEADER; i++) {
     if (pGroupIntelligence->m_defaultPedTaskPairs[i].m_pPed) {
-      if (pPed == NULL ||
+      if (pPed == nullptr ||
           pGroupIntelligence->m_defaultPedTaskPairs[i].m_pPed == pPed) {
         const CVector2D &vOffset =
             CTaskComplexFollowLeaderInFormation::ms_offsets.GetOffSet(i);
@@ -548,7 +537,7 @@ void CPedGroupDefaultTaskAllocatorRandom::AllocateDefaultTasks(
 
   if (pGroupIntelligence->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
           .m_pPed) {
-    if (pPed == NULL ||
+    if (pPed == nullptr ||
         pGroupIntelligence->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
                 .m_pPed == pPed)
       pGroupIntelligence->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
@@ -567,10 +556,10 @@ void CPedGroupDefaultTaskAllocatorSitInLeaderCar::AllocateDefaultTasks(
     if (pVehicle) {
       CTaskComplexSequence *pLeaderTask = new CTaskComplexSequence;
       pLeaderTask->AddTask(new CTaskComplexEnterCarAsDriver(pVehicle));
-      pLeaderTask->AddTask(new CTaskSimpleCarDrive(pVehicle, NULL, false));
+      pLeaderTask->AddTask(new CTaskSimpleCarDrive(pVehicle, nullptr, false));
       if (pGroupIntelligence->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
               .m_pPed &&
-          (pPed == NULL ||
+          (pPed == nullptr ||
            pGroupIntelligence
                    ->m_defaultPedTaskPairs[CPedGroupMembership::LEADER]
                    .m_pPed == pPed)) {
@@ -593,9 +582,9 @@ void CPedGroupDefaultTaskAllocatorSitInLeaderCar::AllocateDefaultTasks(
           pFollowerTask->AddTask(new CTaskComplexEnterCarAsPassenger(
               pVehicle, iTargetDoor, false));
           pFollowerTask->AddTask(
-              new CTaskSimpleCarDrive(pVehicle, NULL, false));
+              new CTaskSimpleCarDrive(pVehicle, nullptr, false));
           if (pGroupIntelligence->m_defaultPedTaskPairs[iMember].m_pPed &&
-              (pPed == NULL ||
+              (pPed == nullptr ||
                pGroupIntelligence->m_defaultPedTaskPairs[iMember].m_pPed ==
                    pPed)) {
             pGroupIntelligence->m_defaultPedTaskPairs[iMember].m_pTask =
@@ -625,7 +614,7 @@ CPedGroupDefaultTaskAllocatorSitInLeaderCar
 
 const CPedGroupDefaultTaskAllocator *
 CPedGroupDefaultTaskAllocators::Get(const int iType) {
-  const CPedGroupDefaultTaskAllocator *p = NULL;
+  const CPedGroupDefaultTaskAllocator *p = nullptr;
   switch (iType) {
   case CPedGroupDefaultTaskAllocatorTypes::
       DEFAULT_TASK_ALLOCATOR_FOLLOW_ANY_MEANS:
@@ -656,22 +645,22 @@ CPedGroupIntelligence::CPedGroupIntelligence()
     : m_iDecisionMaker(CDecisionMakerTypes::DEFAULT_DECISION_MAKER),
       m_iSequenceTaskID(-1) {
   for (int i = 0; i < CPedGroupMembership::MAX_NUM_MEMBERS; i++) {
-    m_pedTaskPairs[i].m_pPed = NULL;
-    m_pedTaskPairs[i].m_pTask = NULL;
+    m_pedTaskPairs[i].m_pPed = nullptr;
+    m_pedTaskPairs[i].m_pTask = nullptr;
 
-    m_secondaryPedTaskPairs[i].m_pPed = NULL;
-    m_secondaryPedTaskPairs[i].m_pTask = NULL;
+    m_secondaryPedTaskPairs[i].m_pPed = nullptr;
+    m_secondaryPedTaskPairs[i].m_pTask = nullptr;
 
-    m_scriptCommandPedTaskPairs[i].m_pPed = NULL;
-    m_scriptCommandPedTaskPairs[i].m_pTask = NULL;
+    m_scriptCommandPedTaskPairs[i].m_pPed = nullptr;
+    m_scriptCommandPedTaskPairs[i].m_pTask = nullptr;
 
-    m_defaultPedTaskPairs[i].m_pPed = NULL;
-    m_defaultPedTaskPairs[i].m_pTask = NULL;
+    m_defaultPedTaskPairs[i].m_pPed = nullptr;
+    m_defaultPedTaskPairs[i].m_pTask = nullptr;
   }
   m_pDefaultTaskAllocator =
       &CPedGroupDefaultTaskAllocators::ms_standStillAllocator;
-  m_pPrimaryTaskAllocator = NULL;
-  m_pEventResponseTaskAllocator = NULL;
+  m_pPrimaryTaskAllocator = nullptr;
+  m_pEventResponseTaskAllocator = nullptr;
 }
 
 CPedGroupIntelligence::~CPedGroupIntelligence() { Flush(); }
@@ -692,18 +681,18 @@ void CPedGroupIntelligence::Flush() {
 
   if (m_pHighestPriorityEvent == m_pCurrentEvent) {
     delete m_pHighestPriorityEvent;
-    m_pCurrentEvent = m_pHighestPriorityEvent = NULL;
+    m_pCurrentEvent = m_pHighestPriorityEvent = nullptr;
   } else {
     delete m_pCurrentEvent;
-    m_pCurrentEvent = NULL;
+    m_pCurrentEvent = nullptr;
     delete m_pHighestPriorityEvent;
-    m_pHighestPriorityEvent = NULL;
+    m_pHighestPriorityEvent = nullptr;
   }
 
   delete m_pPrimaryTaskAllocator;
-  m_pPrimaryTaskAllocator = NULL;
+  m_pPrimaryTaskAllocator = nullptr;
   delete m_pEventResponseTaskAllocator;
-  m_pEventResponseTaskAllocator = NULL;
+  m_pEventResponseTaskAllocator = nullptr;
   m_iDecisionMaker = CDecisionMakerTypes::DEFAULT_DECISION_MAKER;
   m_iSequenceTaskID = -1;
 }
@@ -715,7 +704,7 @@ void CPedGroupIntelligence::SetDefaultTaskAllocatorType(const int iType) {
 void CPedGroupIntelligence::SetDefaultTaskAllocator(
     const CPedGroupDefaultTaskAllocator *p) {
   m_pDefaultTaskAllocator = p;
-  ComputeDefaultTasks(NULL);
+  ComputeDefaultTasks(nullptr);
 }
 
 void CPedGroupIntelligence::SetPrimaryTaskAllocator(CTaskAllocator *p) {
@@ -728,57 +717,43 @@ void CPedGroupIntelligence::SetEventResponseTaskAllocator(CTaskAllocator *p) {
   m_pEventResponseTaskAllocator = p;
 }
 
-// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-// libGTASA has no else here: its DWARF has rEventGroupEvent (868),
-// pSourceEntity (893), pBaseEvent (910) and pReporter (911) at function scope,
-// with no lexical block, and the tests are at depth 1 (rows 862:5, 871:5,
-// 880:5, 894:5, 912:5, an `if(` spelling); an r15c splice of the flat form
-// gives its code and every scope (nst2). The `else` after the first test's
-// `return false` keeps that test's copy of the return, which the tests before
-// the `push ebx` jump back to, as the original has it. Flat, cl keeps the
-// IsMember test's copy instead: 72 bytes off from +12, and four other functions
-// of this file move; `!= true`/`== false` tests, nested pSourceEntity tests, a
-// braced IsMember return, `!(... == ...)`, and Android's one `||` block for the
-// two Clone arms (127 bytes) don't change that
 bool CPedGroupIntelligence::AddEvent(CEvent &rEvent) {
   if (rEvent.GetEventType() != CEventTypes::EVENT_GROUP_EVENT)
     return false;
-  else {
-    CEventGroupEvent &rEventGroupEvent = (CEventGroupEvent &)rEvent;
-    if (!rEventGroupEvent.AffectsPedGroup(m_pPedGroup))
-      return false;
-    if (!rEventGroupEvent.GetBaseEvent()->AffectsPedGroup(m_pPedGroup))
-      return false;
 
-    CEntity *pSourceEntity = rEventGroupEvent.GetBaseEvent()->GetSourceEntity();
-    if (pSourceEntity && pSourceEntity->GetType() == ENTITY_TYPE_PED) {
-      CPed *pSourcePed = (CPed *)pSourceEntity;
-      if (m_pPedGroup->GetGroupMembership()->IsMember(pSourcePed))
-        return false;
-    }
-
-    CEvent *pBaseEvent = rEventGroupEvent.GetBaseEvent();
-    CPed *pReporter;
-    if (pBaseEvent->HasEditableResponse()) {
-      CEventEditableResponse *pEventEditableResponse =
-          (CEventEditableResponse *)pBaseEvent;
-      pEventEditableResponse->ComputeResponseTaskType(m_pPedGroup);
-      if (!pEventEditableResponse->WillRespond())
-        return false;
-    }
-
-    if (m_pHighestPriorityEvent == NULL) {
-      m_pHighestPriorityEvent = (CEventGroupEvent *)rEvent.Clone();
-      return true;
-    }
-    if (rEventGroupEvent.BaseEventTakesPriorityOverBaseEvent(
-            *m_pHighestPriorityEvent)) {
-      delete m_pHighestPriorityEvent;
-      m_pHighestPriorityEvent = (CEventGroupEvent *)rEvent.Clone();
-      return true;
-    }
+  CEventGroupEvent &rEventGroupEvent = (CEventGroupEvent &)rEvent;
+  if (!rEventGroupEvent.AffectsPedGroup(m_pPedGroup))
     return false;
+  if (!rEventGroupEvent.GetBaseEvent()->AffectsPedGroup(m_pPedGroup))
+    return false;
+
+  CEntity *pSourceEntity = rEventGroupEvent.GetBaseEvent()->GetSourceEntity();
+  if (pSourceEntity && pSourceEntity->GetType() == ENTITY_TYPE_PED) {
+    CPed *pSourcePed = (CPed *)pSourceEntity;
+    if (m_pPedGroup->GetGroupMembership()->IsMember(pSourcePed))
+      return false;
   }
+
+  CEvent *pBaseEvent = rEventGroupEvent.GetBaseEvent();
+  if (pBaseEvent->HasEditableResponse()) {
+    CEventEditableResponse *pEventEditableResponse =
+        (CEventEditableResponse *)pBaseEvent;
+    pEventEditableResponse->ComputeResponseTaskType(m_pPedGroup);
+    if (!pEventEditableResponse->WillRespond())
+      return false;
+  }
+
+  if (m_pHighestPriorityEvent == nullptr) {
+    m_pHighestPriorityEvent = (CEventGroupEvent *)rEvent.Clone();
+    return true;
+  }
+  if (rEventGroupEvent.BaseEventTakesPriorityOverBaseEvent(
+          *m_pHighestPriorityEvent)) {
+    delete m_pHighestPriorityEvent;
+    m_pHighestPriorityEvent = (CEventGroupEvent *)rEvent.Clone();
+    return true;
+  }
+  return false;
 }
 
 void CPedGroupIntelligence::SetEventResponseTask(CPed *pPed, const bool bMain,
@@ -815,7 +790,7 @@ void CPedGroupIntelligence::SetTask(CPed *pPed, const CTask &Task,
         p[i].m_pTask = Task.Clone();
         p[i].m_iSlot = iSlot;
         delete pTask;
-      } else if (p[i].m_pTask == NULL) {
+      } else if (p[i].m_pTask == nullptr) {
         p[i].m_pTask = Task.Clone();
         p[i].m_iSlot = iSlot;
       }
@@ -833,7 +808,7 @@ void CPedGroupIntelligence::SetTask(Int32 Index, const CTask &Task,
     p[Index].m_pTask = Task.Clone();
     p[Index].m_iSlot = iSlot;
     delete pTask;
-  } else if (p[Index].m_pTask == NULL) {
+  } else if (p[Index].m_pTask == nullptr) {
     p[Index].m_pTask = Task.Clone();
     p[Index].m_iSlot = iSlot;
   }
@@ -841,9 +816,9 @@ void CPedGroupIntelligence::SetTask(Int32 Index, const CTask &Task,
 
 const CTask *CPedGroupIntelligence::GetTaskMain(CPed *pPed) const {
   CTask *pTask = GetTask(pPed, m_scriptCommandPedTaskPairs);
-  if (pTask == NULL)
+  if (pTask == nullptr)
     pTask = GetTask(pPed, m_pedTaskPairs);
-  if (pTask == NULL)
+  if (pTask == nullptr)
     pTask = GetTask(pPed, m_defaultPedTaskPairs);
   return pTask;
 }
@@ -869,7 +844,7 @@ const CTask *CPedGroupIntelligence::GetTaskDefault(CPed *pPed) const {
 }
 
 CTask *CPedGroupIntelligence::GetTask(CPed *pPed, const CPedTaskPair *p) const {
-  CTask *pTask = NULL;
+  CTask *pTask = nullptr;
   int i;
   for (i = 0; i < CPedGroupMembership::MAX_NUM_MEMBERS; i++) {
     if (p[i].m_pPed == pPed) {
@@ -916,7 +891,7 @@ bool CPedGroupIntelligence::ReportFinishedTask(const CPed *pPed,
     if (pPedTaskPairs[i].m_pPed == pPed && pPedTaskPairs[i].m_pTask &&
         finishedTask.GetTaskType() == pPedTaskPairs[i].m_pTask->GetTaskType()) {
       delete pPedTaskPairs[i].m_pTask;
-      pPedTaskPairs[i].m_pTask = NULL;
+      pPedTaskPairs[i].m_pTask = nullptr;
       bFoundTask = true;
       break;
     }
@@ -940,7 +915,7 @@ void CPedGroupIntelligence::ReportAllTasksFinished(
   for (Int32 i = 0; i < CPedGroupMembership::MAX_NUM_MEMBERS; i++) {
     if (pPedTaskPairs[i].m_pTask) {
       delete pPedTaskPairs[i].m_pTask;
-      pPedTaskPairs[i].m_pTask = NULL;
+      pPedTaskPairs[i].m_pTask = nullptr;
     }
   }
 }
@@ -998,10 +973,10 @@ void CPedGroupIntelligence::ComputeScriptCommandTasks() {
   for (i = 0; i < CPedGroupMembership::MAX_NUM_MEMBERS; i++) {
     if (m_scriptCommandPedTaskPairs[i].m_pTask) {
       if (GetTask(m_scriptCommandPedTaskPairs[i].m_pPed,
-                  scriptCommandPedTaskPairs) == NULL) {
+                  scriptCommandPedTaskPairs) == nullptr) {
         delete m_scriptCommandPedTaskPairs[i].m_pTask;
-        m_scriptCommandPedTaskPairs[i].m_pPed = NULL;
-        m_scriptCommandPedTaskPairs[i].m_pTask = NULL;
+        m_scriptCommandPedTaskPairs[i].m_pPed = nullptr;
+        m_scriptCommandPedTaskPairs[i].m_pTask = nullptr;
       }
     }
   }
@@ -1046,11 +1021,11 @@ void CPedGroupIntelligence::ProcessIgnorePlayerGroup() {
 
     if (bInvolvesPlayer && m_pCurrentEvent) {
       delete m_pCurrentEvent;
-      m_pCurrentEvent = NULL;
+      m_pCurrentEvent = nullptr;
       delete m_pEventResponseTaskAllocator;
-      m_pEventResponseTaskAllocator = NULL;
-      FlushTasks(m_pedTaskPairs, NULL);
-      FlushTasks(m_secondaryPedTaskPairs, NULL);
+      m_pEventResponseTaskAllocator = nullptr;
+      FlushTasks(m_pedTaskPairs, nullptr);
+      FlushTasks(m_secondaryPedTaskPairs, nullptr);
     }
   }
 }
@@ -1066,79 +1041,33 @@ void CPedGroupIntelligence::Process() {
 
   const CPedGroupMembership &membership = *m_pPedGroup->GetGroupMembership();
 
-  if (m_pCurrentEvent && m_pPrimaryTaskAllocator == NULL &&
+  if (m_pCurrentEvent && m_pPrimaryTaskAllocator == nullptr &&
       (!IsGroupResponding() || !IsCurrentEventValid())) {
     delete m_pCurrentEvent;
-    m_pCurrentEvent = NULL;
+    m_pCurrentEvent = nullptr;
     delete m_pEventResponseTaskAllocator;
-    m_pEventResponseTaskAllocator = NULL;
+    m_pEventResponseTaskAllocator = nullptr;
   }
 
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
-  // libGTASA's DWARF has a loop counter i here and bResync constant 1 where
-  // it's live: Android's for (i = 0; i < CPedGroupMembership::MAX_NUM_MEMBERS;
-  // i++) loop. cl unrolls that loop into these same eight tests, but after the
-  // last store it tests bResync again (mov al, 1; cmp al, bl) where the
-  // original jumps past the test: 11 bytes at +164
   bool bResync = false;
-  if (membership.GetMember(0) != m_pedTaskPairs[0].m_pPed) {
-    m_pedTaskPairs[0].m_pPed = membership.GetMember(0);
-    m_secondaryPedTaskPairs[0].m_pPed = membership.GetMember(0);
-    m_defaultPedTaskPairs[0].m_pPed = membership.GetMember(0);
-    bResync = true;
-  }
-  if (membership.GetMember(1) != m_pedTaskPairs[1].m_pPed) {
-    m_pedTaskPairs[1].m_pPed = membership.GetMember(1);
-    m_secondaryPedTaskPairs[1].m_pPed = membership.GetMember(1);
-    m_defaultPedTaskPairs[1].m_pPed = membership.GetMember(1);
-    bResync = true;
-  }
-  if (membership.GetMember(2) != m_pedTaskPairs[2].m_pPed) {
-    m_pedTaskPairs[2].m_pPed = membership.GetMember(2);
-    m_secondaryPedTaskPairs[2].m_pPed = membership.GetMember(2);
-    m_defaultPedTaskPairs[2].m_pPed = membership.GetMember(2);
-    bResync = true;
-  }
-  if (membership.GetMember(3) != m_pedTaskPairs[3].m_pPed) {
-    m_pedTaskPairs[3].m_pPed = membership.GetMember(3);
-    m_secondaryPedTaskPairs[3].m_pPed = membership.GetMember(3);
-    m_defaultPedTaskPairs[3].m_pPed = membership.GetMember(3);
-    bResync = true;
-  }
-  if (membership.GetMember(4) != m_pedTaskPairs[4].m_pPed) {
-    m_pedTaskPairs[4].m_pPed = membership.GetMember(4);
-    m_secondaryPedTaskPairs[4].m_pPed = membership.GetMember(4);
-    m_defaultPedTaskPairs[4].m_pPed = membership.GetMember(4);
-    bResync = true;
-  }
-  if (membership.GetMember(5) != m_pedTaskPairs[5].m_pPed) {
-    m_pedTaskPairs[5].m_pPed = membership.GetMember(5);
-    m_secondaryPedTaskPairs[5].m_pPed = membership.GetMember(5);
-    m_defaultPedTaskPairs[5].m_pPed = membership.GetMember(5);
-    bResync = true;
-  }
-  if (membership.GetMember(6) != m_pedTaskPairs[6].m_pPed) {
-    m_pedTaskPairs[6].m_pPed = membership.GetMember(6);
-    m_secondaryPedTaskPairs[6].m_pPed = membership.GetMember(6);
-    m_defaultPedTaskPairs[6].m_pPed = membership.GetMember(6);
-    bResync = true;
-  }
-  if (membership.GetMember(7) != m_pedTaskPairs[7].m_pPed) {
-    m_pedTaskPairs[7].m_pPed = membership.GetMember(7);
-    m_secondaryPedTaskPairs[7].m_pPed = membership.GetMember(7);
-    m_defaultPedTaskPairs[7].m_pPed = membership.GetMember(7);
-    bResync = true;
+  for (int i = 0; i < CPedGroupMembership::MAX_NUM_MEMBERS; i++) {
+    if (membership.GetMember(i) != m_pedTaskPairs[i].m_pPed) {
+      m_pedTaskPairs[i].m_pPed = membership.GetMember(i);
+      m_secondaryPedTaskPairs[i].m_pPed = membership.GetMember(i);
+      m_defaultPedTaskPairs[i].m_pPed = membership.GetMember(i);
+      bResync = true;
+    }
   }
 
   if (bResync) {
     if (m_pPrimaryTaskAllocator) {
       m_pPrimaryTaskAllocator->AllocateTasks(this);
     } else {
-      ComputeDefaultTasks(NULL);
+      ComputeDefaultTasks(nullptr);
       ComputeScriptCommandTasks();
       if (m_pCurrentEvent) {
         if (m_pEventResponseTaskAllocator) {
-          FlushTasks(m_pedTaskPairs, NULL);
+          FlushTasks(m_pedTaskPairs, nullptr);
           m_pEventResponseTaskAllocator->AllocateTasks(this);
         } else {
           m_pEventResponseTaskAllocator = ComputeEventResponseTasks();
@@ -1147,9 +1076,9 @@ void CPedGroupIntelligence::Process() {
     }
   }
 
-  CEvent *pNewEvent = NULL;
+  CEvent *pNewEvent = nullptr;
   if (m_pHighestPriorityEvent) {
-    if (m_pCurrentEvent == NULL ||
+    if (m_pCurrentEvent == nullptr ||
         ((m_pHighestPriorityEvent->GetBaseEvent()->GetEventType() !=
               m_pCurrentEvent->GetBaseEvent()->GetEventType() ||
           m_pHighestPriorityEvent->GetBaseEvent()
@@ -1158,9 +1087,9 @@ void CPedGroupIntelligence::Process() {
              *m_pCurrentEvent))) {
       delete m_pCurrentEvent;
       m_pCurrentEvent = m_pHighestPriorityEvent;
-      m_pHighestPriorityEvent = NULL;
+      m_pHighestPriorityEvent = nullptr;
       delete m_pEventResponseTaskAllocator;
-      m_pEventResponseTaskAllocator = NULL;
+      m_pEventResponseTaskAllocator = nullptr;
       m_pEventResponseTaskAllocator = ComputeEventResponseTasks();
     } else if (m_pHighestPriorityEvent->GetBaseEvent()->GetEventType() ==
                    m_pCurrentEvent->GetBaseEvent()->GetEventType() &&
@@ -1171,17 +1100,17 @@ void CPedGroupIntelligence::Process() {
   }
 
   if (m_pPrimaryTaskAllocator &&
-      m_pPrimaryTaskAllocator->ProcessGroup(this) == NULL) {
+      m_pPrimaryTaskAllocator->ProcessGroup(this) == nullptr) {
     delete m_pPrimaryTaskAllocator;
-    m_pPrimaryTaskAllocator = NULL;
+    m_pPrimaryTaskAllocator = nullptr;
   }
 
   if (m_pHighestPriorityEvent && m_pCurrentEvent != m_pHighestPriorityEvent) {
     delete m_pHighestPriorityEvent;
-    m_pHighestPriorityEvent = NULL;
+    m_pHighestPriorityEvent = nullptr;
   }
 
-  if (m_pPrimaryTaskAllocator == NULL && m_pCurrentEvent &&
+  if (m_pPrimaryTaskAllocator == nullptr && m_pCurrentEvent &&
       m_pEventResponseTaskAllocator) {
     m_pEventResponseTaskAllocator->ProcessGroup(this);
   }
@@ -1193,8 +1122,8 @@ void CPedGroupIntelligence::Process() {
 }
 
 CTaskAllocator *CPedGroupIntelligence::ComputeEventResponseTasks() {
-  FlushTasks(m_pedTaskPairs, NULL);
-  FlushTasks(m_secondaryPedTaskPairs, NULL);
+  FlushTasks(m_pedTaskPairs, nullptr);
+  FlushTasks(m_secondaryPedTaskPairs, nullptr);
 
   return CGroupEventHandler::ComputeEventResponseTasks(*m_pCurrentEvent,
                                                        m_pPedGroup);
@@ -1208,18 +1137,18 @@ void CPedGroupIntelligence::ComputeDefaultTasks(CPed *pPed) {
 void CPedGroupIntelligence::FlushTasks(CPedTaskPair *a, CPed *pPed) {
   int i;
   for (i = 0; i < CPedGroupMembership::MAX_NUM_MEMBERS; i++) {
-    if (pPed == NULL || a[i].m_pPed == pPed) {
+    if (pPed == nullptr || a[i].m_pPed == pPed) {
       if (a[i].m_pTask) {
         delete a[i].m_pTask;
       }
-      a[i].m_pTask = NULL;
+      a[i].m_pTask = nullptr;
     }
   }
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeEventResponseTasks(
     const CEventGroupEvent &rEventGroupEvent, CPedGroup *pPedGroup) {
-  CTaskAllocator *pAllocator = NULL;
+  CTaskAllocator *pAllocator = nullptr;
   const CEvent &rEvent = *rEventGroupEvent.GetBaseEvent();
   CPed *pOriginatorPed = rEventGroupEvent.GetDistressedPed();
   switch (rEvent.GetEventType()) {
@@ -1293,19 +1222,6 @@ CTaskAllocator *CGroupEventHandler::ComputeEventResponseTasks(
   return pAllocator;
 }
 
-// (cfirst, 2026-11-17) Matches with the first loop's bound written
-// constant-first (was FAKEMATCH #2707, below), which numbers the inlined
-// SetTask's temporaries so its compare calls Task.GetTaskType() first, as the
-// original does, where the out-of-line copy (5f7540) calls m_pTask's first; the
-// dead debug-flag block wl12b had there is gone. (wl12b, 2026-11-15) Matched
-// with a dead debug-flag block ahead of the followers' SetDefaultTask. KeepIt
-// round either call or m_pTask, the `!=` written the other way round, a task
-// pointer local and 1-48 unused locals didn't; the other notes are in #2707
-// (closed). (frm, 2026-11-13) Both bForceFront locals are set to true in an
-// `if`, not as `a && b` (whose false-path store of 0 counts a fifth frame
-// reference), which gives the original's stack slots. The matching build also
-// compiles it for CPedGroupIntelligence::GetGroupSequenceTaskID's out-of-line
-// copy (5f6580), which only it emits.
 CTaskAllocator *CGroupEventHandler::ComputeResponseLeaderEnteredCar(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
   const CEventLeaderEnteredCarAsDriver &rEventLeaderEnteredCar =
@@ -1317,15 +1233,14 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseLeaderEnteredCar(
   const int iGroupTaskType = rEventLeaderEnteredCar.GetResponseTaskType();
   const int iSequenceTaskID = pIntelligence->GetGroupSequenceTaskID();
 
-  const int iNoOfMembers = membership.CountMembersExcludingLeader();
   CPed *pLeader = membership.GetLeader();
-  if (pLeader == NULL) {
-    return NULL;
+  if (pLeader == nullptr) {
+    return nullptr;
   }
 
   CVehicle *pVehicle = rEventLeaderEnteredCar.GetVehicle();
-  if (pVehicle == NULL) {
-    return NULL;
+  if (pVehicle == nullptr) {
+    return nullptr;
   }
 
   const int iNoOfSeats = pVehicle->m_nMaxPassengers;
@@ -1334,18 +1249,8 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseLeaderEnteredCar(
   CPed *orderedMembership[CPedGroupMembership::LEADER];
   int i;
   int iNumPeds = 0;
-  // Accepted as the original's under class U (#3296, 2026-11-20; was FAKEMATCH
-  // #2707): libGTASA's rows have nothing for any of the three loop headers
-  // (each loop is unrolled: 1765's stores, 1770/1772's tests), so the bound's
-  // spelling can't be seen, and cl rejects Android's in all three. The bound
-  // constant-first, where Android has `i < CPedGroupMembership::LEADER`
-  // (libGTASA unrolls the loop, so no row decides): no code of its own, it
-  // numbers the inlined SetTask's temporaries so its compare calls
-  // Task.GetTaskType() first, as the original does. One or two of the three
-  // loops written so match; all three or none don't (an invented dead
-  // debug-flag block stood in for it before)
-  for (i = 0; CPedGroupMembership::LEADER > i; i++) {
-    orderedMembership[i] = NULL;
+  for (i = 0; i < CPedGroupMembership::LEADER; i++) {
+    orderedMembership[i] = nullptr;
   }
   for (i = 0; i < CPedGroupMembership::LEADER; i++) {
     CPed *pFollower = membership.GetMember(i);
@@ -1428,7 +1333,8 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseLeaderEnteredCar(
             pFollower->m_nPedFlags.bHasGroupDriveTask = true;
 
             CTaskComplexSequence taskSequence;
-            taskSequence.AddTask(new CTaskSimpleCarDrive(pVehicle, NULL, true));
+            taskSequence.AddTask(
+                new CTaskSimpleCarDrive(pVehicle, nullptr, true));
             const CTask *pTaskDefault =
                 pIntelligence->GetTaskDefault(pFollower);
             if (pTaskDefault) {
@@ -1451,7 +1357,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseLeaderEnteredCar(
     pLeader->m_nPedFlags.bHasGroupDriveTask = true;
 
     CTaskComplexSequence taskSequence;
-    taskSequence.AddTask(new CTaskSimpleCarDrive(pVehicle, NULL, true));
+    taskSequence.AddTask(new CTaskSimpleCarDrive(pVehicle, nullptr, true));
     const CTask *pTaskDefault = pIntelligence->GetTaskDefault(pLeader);
     if (pTaskDefault) {
       taskSequence.AddTask(pTaskDefault->Clone());
@@ -1459,7 +1365,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseLeaderEnteredCar(
     pIntelligence->SetDefaultTask(pLeader, taskSequence);
   }
 
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeResponseLeaderExitedCar(
@@ -1472,18 +1378,18 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseLeaderExitedCar(
     CPed *pFollower = membership.GetMember(i);
     if (pFollower) {
       CVehicle *pVeh = pFollower->m_pMyVehicle;
-      if (pVeh == NULL || !pFollower->m_nPedFlags.bInVehicle ||
+      if (pVeh == nullptr || !pFollower->m_nPedFlags.bInVehicle ||
           pVeh != membership.GetLeader()->m_pMyVehicle) {
         CTaskComplexEnterCarAsPassengerWait *pEnterTask =
             (CTaskComplexEnterCarAsPassengerWait *)pFollower
                 ->GetPedIntelligence()
                 ->FindTaskByType(
                     CTaskTypes::TASK_COMPLEX_ENTER_CAR_AS_PASSENGER_WAIT);
-        pVeh = NULL;
+        pVeh = nullptr;
         if (pEnterTask) {
           pVeh = pEnterTask->GetTargetVehicle();
         }
-        if (pVeh == NULL) {
+        if (pVeh == nullptr) {
           CTaskComplexEnterCarAsPassenger *pEnterCarTask =
               (CTaskComplexEnterCarAsPassenger *)pFollower->GetPedIntelligence()
                   ->FindTaskByType(
@@ -1542,7 +1448,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseLeaderExitedCar(
       }
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeResponsLeaderQuitEnteringCar(
@@ -1560,7 +1466,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponsLeaderQuitEnteringCar(
         pIntelligence->SetEventResponseTask(pFollower, true, task, false,
                                             CTaskSimpleNone(), -1);
       } else {
-        CVehicle *pVeh = NULL;
+        CVehicle *pVeh = nullptr;
         CTaskComplexEnterCarAsPassengerWait *pEnterTask =
             (CTaskComplexEnterCarAsPassengerWait *)pFollower
                 ->GetPedIntelligence()
@@ -1570,7 +1476,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponsLeaderQuitEnteringCar(
           pVeh = pEnterTask->GetTargetVehicle();
         }
 
-        if (pVeh == NULL) {
+        if (pVeh == nullptr) {
           CTaskComplexEnterCarAsPassenger *pEnterCarTask =
               (CTaskComplexEnterCarAsPassenger *)pFollower->GetPedIntelligence()
                   ->FindTaskByType(
@@ -1590,16 +1496,14 @@ CTaskAllocator *CGroupEventHandler::ComputeResponsLeaderQuitEnteringCar(
       }
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeResponseLeaderEnterExit(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
-  CTaskAllocator *pAllocator = NULL;
+  CTaskAllocator *pAllocator = nullptr;
   CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
   const CPedGroupMembership &membership = *pPedGroup->GetGroupMembership();
-  const CEventLeaderEntryExit &rEventAreaCode =
-      (const CEventLeaderEntryExit &)rEvent;
 
   CPed *pLeader = membership.GetLeader();
   if (!pLeader)
@@ -1623,8 +1527,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseLeaderEnterExit(
 
 CTaskAllocator *CGroupEventHandler::ComputeResponsePedThreat(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
-  CTaskAllocator *pAllocator = NULL;
-  CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
+  CTaskAllocator *pAllocator = nullptr;
 
   const CEventAcquaintancePed &rEventPedThreat =
       (const CEventAcquaintancePed &)rEvent;
@@ -1632,7 +1535,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponsePedThreat(
   CPed *pThreatPed = rEventPedThreat.GetAcquaintancePed();
   if (pThreatPed) {
     if (pPedGroup->GetGroupMembership()->IsMember(pThreatPed))
-      return NULL;
+      return nullptr;
     switch (iGroupTaskType) {
     case CTaskTypes::TASK_GROUP_KILL_THREATS_BASIC:
       pAllocator = ComputeKillThreatsBasicResponse(pPedGroup, pThreatPed,
@@ -1670,8 +1573,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponsePedThreat(
 
 CTaskAllocator *CGroupEventHandler::ComputeResponsePedFriend(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
-  CTaskAllocator *pAllocator = NULL;
-  CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
+  CTaskAllocator *pAllocator = nullptr;
 
   const CEventAcquaintancePed &rEventPedFriend =
       (const CEventAcquaintancePed &)rEvent;
@@ -1680,15 +1582,15 @@ CTaskAllocator *CGroupEventHandler::ComputeResponsePedFriend(
   if (pFriendPed) {
     if (pPedGroup ==
         &CPedGroups::ms_groups[FindPlayerPed()->GetPlayerData()->m_PlayerGroup])
-      return NULL;
+      return nullptr;
     if (CPedGroups::ms_groups[FindPlayerPed()->GetPlayerData()->m_PlayerGroup]
             .GetGroupMembership()
             ->IsMember(pFriendPed))
-      return NULL;
+      return nullptr;
     if (pFriendPed == pPedGroup->m_lastPedRespondedTo)
-      return NULL;
+      return nullptr;
     if (pPedGroup->GetGroupMembership()->IsMember(pFriendPed))
-      return NULL;
+      return nullptr;
     switch (iGroupTaskType) {
     case CTaskTypes::TASK_GROUP_PARTNER_DEAL:
       pAllocator = ComputeDoDealResponse(pPedGroup, pFriendPed, pOriginatorPed);
@@ -1705,8 +1607,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponsePedFriend(
 
 CTaskAllocator *CGroupEventHandler::ComputeResponseSeenCop(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
-  CTaskAllocator *pAllocator = NULL;
-  CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
+  CTaskAllocator *pAllocator = nullptr;
 
   const CEventSeenCop &rEventSeenCop = (const CEventSeenCop &)rEvent;
   const int iGroupTaskType = rEventSeenCop.GetResponseTaskType();
@@ -1733,8 +1634,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseSeenCop(
 
 CTaskAllocator *CGroupEventHandler::ComputeResponseSexyPed(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
-  CTaskAllocator *pAllocator = NULL;
-  CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
+  CTaskAllocator *pAllocator = nullptr;
 
   const CEventSexyPed &rEventSexyPed = (const CEventSexyPed &)rEvent;
   const int iGroupTaskType = rEventSexyPed.GetResponseTaskType();
@@ -1746,7 +1646,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseSexyPed(
         CPedGroups::ms_groups[FindPlayerPed()->GetPlayerData()->m_PlayerGroup]
             .GetGroupMembership()
             ->IsMember(pSexyPed))
-      return NULL;
+      return nullptr;
     switch (iGroupTaskType) {
     case CTaskTypes::TASK_GROUP_STARE_AT_PED: {
       int32 timeout = CGeneral::GetRandomNumberInRange(3000, 5000);
@@ -1767,8 +1667,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseSexyPed(
 
 CTaskAllocator *CGroupEventHandler::ComputeResponseGunAimedAt(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
-  CTaskAllocator *pAllocator = NULL;
-  CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
+  CTaskAllocator *pAllocator = nullptr;
 
   CEventGunAimedAt &rEventGunAimedAt = (CEventGunAimedAt &)rEvent;
   CEntity *pInflictor = rEventGunAimedAt.GetSourceEntity();
@@ -1808,8 +1707,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseGunAimedAt(
 
 CTaskAllocator *CGroupEventHandler::ComputeResponseShotFired(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
-  CTaskAllocator *pAllocator = NULL;
-  CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
+  CTaskAllocator *pAllocator = nullptr;
 
   const CEventGunShot &rEventGunShot = (const CEventGunShot &)rEvent;
   const int iGroupTaskType = rEventGunShot.GetResponseTaskType();
@@ -1837,8 +1735,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseShotFired(
 
 CTaskAllocator *CGroupEventHandler::ComputeResponseDraggedOutCar(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
-  CTaskAllocator *pAllocator = NULL;
-  CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
+  CTaskAllocator *pAllocator = nullptr;
 
   const CEventDraggedOutCar &rEventDragged =
       (const CEventDraggedOutCar &)rEvent;
@@ -1878,8 +1775,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseDraggedOutCar(
 
 CTaskAllocator *CGroupEventHandler::ComputeResponseDamage(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
-  CTaskAllocator *pAllocator = NULL;
-  CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
+  CTaskAllocator *pAllocator = nullptr;
 
   CEventDamage &rEventDamage = (CEventDamage &)rEvent;
   const int iGroupTaskType = rEventDamage.GetResponseTaskType();
@@ -1923,8 +1819,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseDamage(
 
 CTaskAllocator *CGroupEventHandler::ComputeResponseVehicleDamage(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
-  CTaskAllocator *pAllocator = NULL;
-  CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
+  CTaskAllocator *pAllocator = nullptr;
 
   const CEventVehicleDamage &rEventDamage = (const CEventVehicleDamage &)rEvent;
   const int iGroupTaskType = rEventDamage.GetResponseTaskType();
@@ -1979,18 +1874,17 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseNewGangMember(
     pIntelligence->SetEventResponseTask(pNewPed, true, taskSeq, false,
                                         CTaskSimpleNone(), -1);
   }
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeResponsePlayerCommand(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
   const CEventPlayerCommandToGroup &rEventPlyrCommand =
       (const CEventPlayerCommandToGroup &)rEvent;
-  const int iGroupTaskType = rEventPlyrCommand.GetResponseTaskType();
   CPed *pSourcePed = rEventPlyrCommand.GetSourcePed();
   const int iCommandType = rEventPlyrCommand.GetCommandType();
 
-  CTaskAllocator *p = NULL;
+  CTaskAllocator *p = nullptr;
   switch (iCommandType) {
   case CEventPlayerCommandToGroup::GROUP_COMMAND_ATTACK:
     if (pSourcePed) {
@@ -2014,7 +1908,7 @@ CTaskAllocator *CGroupEventHandler::ComputeResponsePlayerCommand(
 
 CTaskAllocator *CGroupEventHandler::ComputeResponseGather(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
-  CTaskAllocator *p = NULL;
+  CTaskAllocator *p = nullptr;
 
   const CPedGroupMembership &membership = *pPedGroup->GetGroupMembership();
   CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
@@ -2038,15 +1932,13 @@ CTaskAllocator *CGroupEventHandler::ComputeResponseGather(
 CTaskAllocator *CGroupEventHandler::ComputeResponseDanger(
     const CEvent &rEvent, CPedGroup *pPedGroup, CPed *pOriginatorPed) {
   const CEventDanger &eventDanger = (const CEventDanger &)rEvent;
-  const int iGroupTaskType =
-      eventDanger.GetResponseTaskType(); // unused: the switch reads it again
   CEntity *pSourceEntity = eventDanger.GetSourceEntity();
 
   if (!pSourceEntity || !pSourceEntity->GetIsTypePed()) {
-    return NULL;
+    return nullptr;
   }
 
-  CTaskAllocator *p = NULL;
+  CTaskAllocator *p = nullptr;
 
   const int iTaskType = eventDanger.GetResponseTaskType();
   switch (iTaskType) {
@@ -2073,13 +1965,13 @@ CTaskAllocator *CGroupEventHandler::ComputeLeanOnVehicleResponse(
     pIntelligence->SetEventResponseTask(pLeader, true, task, false,
                                         CTaskSimpleNone(), -1);
   }
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeKillThreatsBasicResponse(
     CPedGroup *pPedGroup, CPed *pThreatPed, CPed *pOriginatorPed,
     bool8 bDamageOriginator) {
-  CTaskAllocator *pAllocator = NULL;
+  CTaskAllocator *pAllocator = nullptr;
   if (IsKillTaskAppropriate(pPedGroup, pThreatPed)) {
     if (pPedGroup->GetGroupCreatedBy() == CPedGroup::RANDOM_GROUP) {
       pAllocator = new CTaskAllocatorKillThreatsBasicRandomGroup(pThreatPed);
@@ -2104,7 +1996,7 @@ CTaskAllocator *CGroupEventHandler::ComputeKillPlayerBasicResponse(
     CPedGroup *pPedGroup, CPed *pThreatPed, CPed *pOriginatorPed,
     bool8 bDamageOriginator) {
   if (!pThreatPed)
-    return NULL;
+    return nullptr;
 
   if (!IsKillTaskAppropriate(pPedGroup, pThreatPed)) {
     // Class RV (#3296, 2026-11-20): PC returns the flee response's allocator.
@@ -2124,7 +2016,7 @@ CTaskAllocator *CGroupEventHandler::ComputeKillPlayerBasicResponse(
                                           CTaskSimpleNone(), -1);
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeStareResponse(CPedGroup *pPedGroup,
@@ -2132,17 +2024,17 @@ CTaskAllocator *CGroupEventHandler::ComputeStareResponse(CPedGroup *pPedGroup,
                                                          CPed *pOriginatorPed,
                                                          int32 timeout,
                                                          int32 timeoutBias) {
-  if (pPedToStareAt == NULL) {
-    return NULL;
+  if (pPedToStareAt == nullptr) {
+    return nullptr;
   }
 
   const CPedGroupMembership &membership = *pPedGroup->GetGroupMembership();
   CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
 
-  if (membership.GetLeader() == NULL ||
+  if (membership.GetLeader() == nullptr ||
       (pPedToStareAt->GetPosition() - membership.GetLeader()->GetPosition())
               .MagnitudeSqr() > 64.0f) {
-    return NULL;
+    return nullptr;
   }
 
   for (int32 i = 0; i < CPedGroupMembership::MAX_NUM_MEMBERS; i++) {
@@ -2155,23 +2047,23 @@ CTaskAllocator *CGroupEventHandler::ComputeStareResponse(CPedGroup *pPedGroup,
                                           CTaskSimpleNone(), -1);
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeHassleThreatResponse(
     CPedGroup *pPedGroup, CPed *pThreatPed, CPed *pOriginatorPed,
     const bool bBeAggressive) {
-  if (pThreatPed == NULL) {
-    return NULL;
+  if (pThreatPed == nullptr) {
+    return nullptr;
   }
 
   const CPedGroupMembership &membership = *pPedGroup->GetGroupMembership();
   CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
 
-  if (membership.GetLeader() == NULL ||
+  if (membership.GetLeader() == nullptr ||
       (pThreatPed->GetPosition() - membership.GetLeader()->GetPosition())
               .MagnitudeSqr() > 144.0f) {
-    return NULL;
+    return nullptr;
   }
 
   if (pThreatPed->m_nPedFlags.bInVehicle && pThreatPed->m_pMyVehicle &&
@@ -2205,13 +2097,13 @@ CTaskAllocator *CGroupEventHandler::ComputeHassleThreatResponse(
       }
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeHassleSexyPedResponse(
     CPedGroup *pPedGroup, CPed *pSexyPed, CPed *pOriginatorPed) {
   if (!pSexyPed)
-    return NULL;
+    return nullptr;
 
   const CPedGroupMembership &membership = *pPedGroup->GetGroupMembership();
   CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
@@ -2227,30 +2119,30 @@ CTaskAllocator *CGroupEventHandler::ComputeHassleSexyPedResponse(
       }
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeFleePedResponse(
     CPedGroup *pPedGroup, CPed *pThreatPed, CPed *pOriginatorPed,
     bool8 bDamageOriginator) {
-  if (pThreatPed == NULL) {
-    return NULL;
+  if (pThreatPed == nullptr) {
+    return nullptr;
   }
 
   const CPedGroupMembership &membership = *pPedGroup->GetGroupMembership();
   CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
 
-  if (membership.GetLeader() == NULL ||
+  if (membership.GetLeader() == nullptr ||
       (pThreatPed->GetPosition() - membership.GetLeader()->GetPosition())
               .MagnitudeSqr() > 64.0f) {
-    return NULL;
+    return nullptr;
   } else {
     int i;
     for (i = 0; i < CPedGroupMembership::MAX_NUM_MEMBERS; i++) {
       CPed *pMember = membership.GetMember(i);
       if (pMember) {
-        // the result isn't used (the DWARF gives the range: 3000, 6000)
-        const int32 time = CGeneral::GetRandomNumberInRange(3000, 6000);
+        // PC draws a random number here and doesn't use it
+        CGeneral::GetRandomNumberInRange(3000, 6000);
         CTaskComplexSmartFleeEntity task(
             pThreatPed, false, 60.0f, 10000,
             CTaskComplexSmartFleeEntity::ms_iEntityPosCheckPeriod,
@@ -2260,29 +2152,29 @@ CTaskAllocator *CGroupEventHandler::ComputeFleePedResponse(
       }
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeDoDealResponse(
     CPedGroup *pPedGroup, CPed *pFriendPed, CPed *pOriginatorPed) {
-  if (pFriendPed == NULL) {
-    return NULL;
+  if (pFriendPed == nullptr) {
+    return nullptr;
   }
 
   if (pFriendPed->GetPedIntelligence()->FindTaskActiveByType(
-          CTaskTypes::TASK_COMPLEX_WANDER) == NULL) {
-    return NULL;
+          CTaskTypes::TASK_COMPLEX_WANDER) == nullptr) {
+    return nullptr;
   }
 
-  if (pPedGroup->GetGroupMembership()->GetLeader() == NULL ||
+  if (pPedGroup->GetGroupMembership()->GetLeader() == nullptr ||
       pPedGroup->GetGroupMembership()->GetLeader()->GetMoveState() !=
           PEDMOVE_STILL) {
-    return NULL;
+    return nullptr;
   }
 
   if (pFriendPed->GetPedType() == PEDTYPE_PLAYER1 ||
       pFriendPed->GetPedType() == PEDTYPE_PLAYER2) {
-    return NULL;
+    return nullptr;
   }
 
   const CPedGroupMembership &membership = *pPedGroup->GetGroupMembership();
@@ -2290,7 +2182,7 @@ CTaskAllocator *CGroupEventHandler::ComputeDoDealResponse(
 
   int i;
   float smallestDistSq = 999999.0f;
-  CPed *pMemberClosest = NULL;
+  CPed *pMemberClosest = nullptr;
   for (i = 0; i < CPedGroupMembership::LEADER; i++) {
     CPed *pMember = membership.GetMember(i);
     if (pMember) {
@@ -2303,12 +2195,12 @@ CTaskAllocator *CGroupEventHandler::ComputeDoDealResponse(
     }
   }
 
-  if (pMemberClosest == NULL) {
-    return NULL;
+  if (pMemberClosest == nullptr) {
+    return nullptr;
   }
 
   if (smallestDistSq < 4.0f * 4.0f || smallestDistSq > 10.0f * 10.0f) {
-    return NULL;
+    return nullptr;
   }
 
   // the value is unconfirmed: it's only seen as the task's and the event's 0.0f
@@ -2327,7 +2219,7 @@ CTaskAllocator *CGroupEventHandler::ComputeDoDealResponse(
     if (pMember && pMember != pMemberClosest) {
       const int32 time = CGeneral::GetRandomNumberInRange(3000, 6000);
       g_ikChainMan.LookAt("CompDoDealResp", pMember, pMemberClosest, time,
-                          BONETAG_HEAD, NULL, true, LOOK_AT_DEFAULT_SPEED,
+                          BONETAG_HEAD, nullptr, true, LOOK_AT_DEFAULT_SPEED,
                           LOOK_AT_DEFAULT_BLEND_TIME, LOOK_AT_DEFAULT_PRIORITY,
                           false);
     }
@@ -2335,30 +2227,30 @@ CTaskAllocator *CGroupEventHandler::ComputeDoDealResponse(
 
   pPedGroup->m_lastPedRespondedTo = pFriendPed;
 
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeGreetResponse(CPedGroup *pPedGroup,
                                                          CPed *pFriendPed,
                                                          CPed *pOriginatorPed) {
-  if (pFriendPed == NULL) {
-    return NULL;
+  if (pFriendPed == nullptr) {
+    return nullptr;
   }
 
   if (pFriendPed->GetPedIntelligence()->FindTaskActiveByType(
-          CTaskTypes::TASK_COMPLEX_WANDER) == NULL) {
-    return NULL;
+          CTaskTypes::TASK_COMPLEX_WANDER) == nullptr) {
+    return nullptr;
   }
 
-  if (pPedGroup->GetGroupMembership()->GetLeader() == NULL ||
+  if (pPedGroup->GetGroupMembership()->GetLeader() == nullptr ||
       pPedGroup->GetGroupMembership()->GetLeader()->GetMoveState() !=
           PEDMOVE_STILL) {
-    return NULL;
+    return nullptr;
   }
 
   if (pFriendPed->GetPedType() == PEDTYPE_PLAYER1 ||
       pFriendPed->GetPedType() == PEDTYPE_PLAYER2) {
-    return NULL;
+    return nullptr;
   }
 
   const CPedGroupMembership &membership = *pPedGroup->GetGroupMembership();
@@ -2366,7 +2258,7 @@ CTaskAllocator *CGroupEventHandler::ComputeGreetResponse(CPedGroup *pPedGroup,
 
   int i;
   float smallestDistSq = 999999.0f;
-  CPed *pMemberClosest = NULL;
+  CPed *pMemberClosest = nullptr;
   for (i = 0; i < CPedGroupMembership::LEADER; i++) {
     CPed *pMember = membership.GetMember(i);
     if (pMember) {
@@ -2379,12 +2271,12 @@ CTaskAllocator *CGroupEventHandler::ComputeGreetResponse(CPedGroup *pPedGroup,
     }
   }
 
-  if (pMemberClosest == NULL) {
-    return NULL;
+  if (pMemberClosest == nullptr) {
+    return nullptr;
   }
 
   if (smallestDistSq < 4.0f * 4.0f || smallestDistSq > 10.0f * 10.0f) {
-    return NULL;
+    return nullptr;
   }
 
   int32 greetType = CGeneral::GetRandomNumberInRange(
@@ -2405,7 +2297,7 @@ CTaskAllocator *CGroupEventHandler::ComputeGreetResponse(CPedGroup *pPedGroup,
     if (pMember && pMember != pMemberClosest) {
       const int32 time = CGeneral::GetRandomNumberInRange(3000, 6000);
       g_ikChainMan.LookAt("CompGreetResp", pMember, pMemberClosest, time,
-                          BONETAG_HEAD, NULL, true, LOOK_AT_DEFAULT_SPEED,
+                          BONETAG_HEAD, nullptr, true, LOOK_AT_DEFAULT_SPEED,
                           LOOK_AT_DEFAULT_BLEND_TIME, LOOK_AT_DEFAULT_PRIORITY,
                           false);
     }
@@ -2413,13 +2305,13 @@ CTaskAllocator *CGroupEventHandler::ComputeGreetResponse(CPedGroup *pPedGroup,
 
   pPedGroup->m_lastPedRespondedTo = pFriendPed;
 
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeHandSignalResponse(
     CPedGroup *pPedGroup, CPed *pThreatPed, CPed *pOriginatorPed) {
   if (!pThreatPed)
-    return NULL;
+    return nullptr;
 
   const CPedGroupMembership &membership = *pPedGroup->GetGroupMembership();
   CPedGroupIntelligence *pIntelligence = pPedGroup->GetGroupIntelligence();
@@ -2433,13 +2325,13 @@ CTaskAllocator *CGroupEventHandler::ComputeHandSignalResponse(
                                           CTaskSimpleNone(), -1);
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeWalkAlongsideResponse(
     CPedGroup *pPedGroup, CPed *pFriendPed, CPed *pOriginatorPed) {
-  if (pFriendPed == NULL) {
-    return NULL;
+  if (pFriendPed == nullptr) {
+    return nullptr;
   }
 
   const CPedGroupMembership &membership = *pPedGroup->GetGroupMembership();
@@ -2447,7 +2339,7 @@ CTaskAllocator *CGroupEventHandler::ComputeWalkAlongsideResponse(
 
   int i;
   float smallestDistSq = 999999.0f;
-  CPed *pMemberClosest = NULL;
+  CPed *pMemberClosest = nullptr;
   for (i = 0; i < CPedGroupMembership::LEADER; i++) {
     CPed *pMember = membership.GetMember(i);
     if (pMember) {
@@ -2460,8 +2352,8 @@ CTaskAllocator *CGroupEventHandler::ComputeWalkAlongsideResponse(
     }
   }
 
-  if (pMemberClosest == NULL) {
-    return NULL;
+  if (pMemberClosest == nullptr) {
+    return nullptr;
   }
 
   CTaskComplexWalkAlongsidePed task(pFriendPed, 10.0f);
@@ -2470,7 +2362,7 @@ CTaskAllocator *CGroupEventHandler::ComputeWalkAlongsideResponse(
 
   pPedGroup->m_lastPedRespondedTo = pFriendPed;
 
-  return NULL;
+  return nullptr;
 }
 
 CTaskAllocator *CGroupEventHandler::ComputeMemberResponses(
@@ -2501,7 +2393,7 @@ CTaskAllocator *CGroupEventHandler::ComputeMemberResponses(
   }
 
   delete pClone;
-  return NULL;
+  return nullptr;
 }
 
 bool CGroupEventHandler::IsKillTaskAppropriate(CPedGroup *pPedGroup,
@@ -2529,7 +2421,7 @@ CPedGroup::CPedGroup() : m_iGroupCreatedBy(RANDOM_GROUP) {
   m_membership.SetPedGroup(this);
   m_intelligence.SetPedGroup(this);
 
-  m_lastPedRespondedTo = NULL;
+  m_lastPedRespondedTo = nullptr;
   m_followLeader = true;
 }
 
@@ -2593,7 +2485,7 @@ void CPedGroup::Teleport(const CVector &vNewPos) {
       pFollower->PositionAnyPedOutOfCollision();
       if (pFollower->GetPedIntelligence()->GetTaskEventResponse()) {
         pFollower->GetPedIntelligence()->GetTaskEventResponse()->MakeAbortable(
-            pFollower, CTask::ABORT_PRIORITY_LEISURE, NULL);
+            pFollower, CTask::ABORT_PRIORITY_LEISURE, nullptr);
       }
     }
   }
@@ -2648,7 +2540,7 @@ void CPedGroup::PlayerGaveCommand_Gather(CPed *pOriginatorPed) {
 }
 
 CPed *CPedGroup::GetClosestGroupPed(CPed *pPed, float *retDistSqr) {
-  CPed *pClosestPed = NULL;
+  CPed *pClosestPed = nullptr;
   float closestDistSqr = 100000000.0f;
   for (int32 i = 0; i < CPedGroupMembership::MAX_NUM_MEMBERS; i++) {
     CPed *pPedThis = m_membership.GetMember(i);
@@ -2874,7 +2766,7 @@ CPedGroup *CPedGroups::GetPedsGroup(const CPed *pPed) {
       }
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 int32 CPedGroups::GetGroupId(CPedGroup *pPedGroup) {
@@ -2899,7 +2791,7 @@ bool CPedGroups::IsInPlayersGroup(const CPed *pPed) {
 }
 
 bool CPedGroups::AreInSameGroup(const CPed *pPed1, const CPed *pPed2) {
-  if (pPed1 == NULL || pPed2 == NULL) {
+  if (pPed1 == nullptr || pPed2 == nullptr) {
     return false;
   }
 
@@ -2923,8 +2815,7 @@ bool CPedGroupPlacer::PlaceGroup(const ePedType eGroupType,
                                  const int iGroupSize,
                                  const CVector &vLeaderPos,
                                  const int iDefaultTaskAllocatorType) const {
-  bool b; // uninitialised: the original returns whatever its slot holds for an
-          // unknown type
+  bool b = false; // PC returned whatever its slot held for an unknown type
   switch (iDefaultTaskAllocatorType) {
   case CPedGroupDefaultTaskAllocatorTypes::
       DEFAULT_TASK_ALLOCATOR_FOLLOW_ANY_MEANS:
@@ -2966,16 +2857,16 @@ bool CPedGroupPlacer::PlaceFormationGroup(
     }
   }
 
-  if (!CPedPlacement::IsPositionClearForPed(vLeaderPos, fRadius, -1, NULL, true,
-                                            true, true)) {
+  if (!CPedPlacement::IsPositionClearForPed(vLeaderPos, fRadius, -1, nullptr,
+                                            true, true, true)) {
     return false;
   }
 
   bool bFoundGround;
-  const float fGroundZ =
-      CWorld::FindGroundZFor3DCoord(vLeaderPos.x, vLeaderPos.y,
-                                    vLeaderPos.z + 1.0f, &bFoundGround, NULL) +
-      1.0f;
+  const float fGroundZ = CWorld::FindGroundZFor3DCoord(
+                             vLeaderPos.x, vLeaderPos.y, vLeaderPos.z + 1.0f,
+                             &bFoundGround, nullptr) +
+                         1.0f;
   if (!bFoundGround) {
     return false;
   }
@@ -2984,14 +2875,14 @@ bool CPedGroupPlacer::PlaceFormationGroup(
 
   const int iLeaderOccupation =
       CPopulation::ChooseGangOccupation(eGroupType - PEDTYPE_GANG1);
-  if (CModelInfo::GetModelInfo(iLeaderOccupation)->GetRwObject() == NULL) {
+  if (CModelInfo::GetModelInfo(iLeaderOccupation)->GetRwObject() == nullptr) {
     return false;
   }
 
   CPed *pLeaderPed =
       CPopulation::AddPed(eGroupType, iLeaderOccupation,
                           CVector(vLeaderPos.x, vLeaderPos.y, z), false);
-  if (pLeaderPed == NULL) {
+  if (pLeaderPed == nullptr) {
     return false;
   }
 
@@ -3015,10 +2906,10 @@ bool CPedGroupPlacer::PlaceFormationGroup(
 
         CVector vPedPos = pNewPed->GetPosition();
         bool bFoundGround;
-        const float fGroundZ =
-            CWorld::FindGroundZFor3DCoord(
-                vPedPos.x, vPedPos.y, vPedPos.z + 1.0f, &bFoundGround, NULL) +
-            1.0f;
+        const float fGroundZ = CWorld::FindGroundZFor3DCoord(
+                                   vPedPos.x, vPedPos.y, vPedPos.z + 1.0f,
+                                   &bFoundGround, nullptr) +
+                               1.0f;
         const float fNewPedZ = MAX(vPedPos.z, fGroundZ);
         if (!bFoundGround) {
           CPopulation::RemovePed(pNewPed);
@@ -3097,8 +2988,8 @@ bool CPedGroupPlacer::PlaceChatGroup(
     }
   }
 
-  if (!CPedPlacement::IsPositionClearForPed(vCentrePos, fRadius, -1, NULL, true,
-                                            true, true)) {
+  if (!CPedPlacement::IsPositionClearForPed(vCentrePos, fRadius, -1, nullptr,
+                                            true, true, true)) {
     return false;
   }
 
@@ -3119,7 +3010,7 @@ bool CPedGroupPlacer::PlaceChatGroup(
     bool bFoundGround;
     const float fGroundZ = CWorld::FindGroundZFor3DCoord(
                                vCentrePos.x + dx, vCentrePos.y + dy,
-                               vCentrePos.z + 1.0f, &bFoundGround, NULL) +
+                               vCentrePos.z + 1.0f, &bFoundGround, nullptr) +
                            1.0f;
     if (bFoundGround) {
       const float z = MAX(vCentrePos.z, fGroundZ);
@@ -3134,7 +3025,7 @@ bool CPedGroupPlacer::PlaceChatGroup(
         CEntity *pHitObjects[PEDGROUP_PLACER_MAX_HIT_ENTITIES];
         int l;
         for (l = 0; l < PEDGROUP_PLACER_MAX_HIT_ENTITIES; l++) {
-          pHitObjects[l] = NULL;
+          pHitObjects[l] = nullptr;
         }
         CPedPlacement::IsPositionClearForPed(
             vPedPos, CModelInfo::GetColModel(iOccupation).GetBoundRadius(),
@@ -3247,8 +3138,8 @@ bool CPedGroupPlacer::PlaceRandomGroup(
     }
   }
 
-  if (!CPedPlacement::IsPositionClearForPed(vCentrePos, fRadius, -1, NULL, true,
-                                            true, true)) {
+  if (!CPedPlacement::IsPositionClearForPed(vCentrePos, fRadius, -1, nullptr,
+                                            true, true, true)) {
     return false;
   }
 
@@ -3269,7 +3160,7 @@ bool CPedGroupPlacer::PlaceRandomGroup(
     bool bFoundGround;
     const float fGroundZ = CWorld::FindGroundZFor3DCoord(
                                vCentrePos.x + dx, vCentrePos.y + dy,
-                               vCentrePos.z + 1.0f, &bFoundGround, NULL) +
+                               vCentrePos.z + 1.0f, &bFoundGround, nullptr) +
                            1.0f;
     if (bFoundGround) {
       const float z = MAX(vCentrePos.z, fGroundZ);
@@ -3284,7 +3175,7 @@ bool CPedGroupPlacer::PlaceRandomGroup(
         CEntity *pHitObjects[PEDGROUP_PLACER_MAX_HIT_ENTITIES];
         int l;
         for (l = 0; l < PEDGROUP_PLACER_MAX_HIT_ENTITIES; l++) {
-          pHitObjects[l] = NULL;
+          pHitObjects[l] = nullptr;
         }
         CPedPlacement::IsPositionClearForPed(
             vPedPos, CModelInfo::GetColModel(iOccupation).GetBoundRadius(),

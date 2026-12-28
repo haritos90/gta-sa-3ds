@@ -17,7 +17,7 @@ enum eCollisionSoundStatus {
   COLLISION_SOUND_LOOPING,
 };
 
-typedef struct {
+struct tCollisionSound {
   CEntity *pEntityA;
   CEntity *pEntityB;
   CAESound *pSound;
@@ -25,7 +25,7 @@ typedef struct {
   Int8 SoundStatus;
   UInt8 SurfaceA;
   UInt8 SurfaceB;
-} tCollisionSound;
+};
 
 // the collision sounds playing at once (m_CollisionSoundList). Real name
 // unknown: Android has the literal
@@ -56,7 +56,7 @@ public:
   void ReportWaterSplash(CVector vPosition, float fForcedVolumeOffsetdB);
   void Service();
   void Reset();
-  virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime);
+  void UpdateParameters(CAESound *pSound, Int16 PlayTime) override;
   static float GetSurfaceHardnessVolumeOffset(UInt8 Surface);
 
 private:

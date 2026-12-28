@@ -140,7 +140,7 @@ void CTheScripts::AddToBuildingSwapArray(CBuilding *pBildng, Int32 OldModIndx,
 
   if (Found) {
     if (NewModIndx == BuildingSwapArray[loop].OldModelIndex) {
-      BuildingSwapArray[loop].pBuilding = NULL;
+      BuildingSwapArray[loop].pBuilding = nullptr;
       BuildingSwapArray[loop].NewModelIndex = -1;
       BuildingSwapArray[loop].OldModelIndex = -1;
     } else {
@@ -149,7 +149,7 @@ void CTheScripts::AddToBuildingSwapArray(CBuilding *pBildng, Int32 OldModIndx,
   } else {
     loop = 0;
     while (loop < NUM_BUILDING_SWAPS && !Found) {
-      if (BuildingSwapArray[loop].pBuilding == NULL)
+      if (BuildingSwapArray[loop].pBuilding == nullptr)
         Found = TRUE;
       else
         loop++;
@@ -183,12 +183,12 @@ void CTheScripts::AddToInvisibilitySwapArray(CEntity *pEnt, bool bVisible) {
 
   if (Found) {
     if (bVisible)
-      InvisibilitySettingArray[loop].pEntity = NULL;
+      InvisibilitySettingArray[loop].pEntity = nullptr;
   } else {
     if (bVisible == false) {
       loop = 0;
       while (loop < NUM_INVISIBILITY_SETTINGS && !Found) {
-        if (InvisibilitySettingArray[loop].pEntity == NULL)
+        if (InvisibilitySettingArray[loop].pEntity == nullptr)
           Found = TRUE;
         else
           loop++;
@@ -202,13 +202,12 @@ void CTheScripts::AddToInvisibilitySwapArray(CEntity *pEnt, bool bVisible) {
 
 void CTheScripts::UndoBuildingSwaps() {
   UInt16 loop;
-  uint32 CurrentModelIndex;
 
   for (loop = 0; loop < NUM_BUILDING_SWAPS; loop++) {
     if (BuildingSwapArray[loop].pBuilding) {
       BuildingSwapArray[loop].pBuilding->ReplaceWithNewModel(
           BuildingSwapArray[loop].OldModelIndex);
-      BuildingSwapArray[loop].pBuilding = NULL;
+      BuildingSwapArray[loop].pBuilding = nullptr;
       BuildingSwapArray[loop].NewModelIndex = -1;
       BuildingSwapArray[loop].OldModelIndex = -1;
     }
@@ -226,7 +225,7 @@ void CTheScripts::UndoEntityInvisibilitySettings() {
       if (InvisibilitySettingArray[loop].pEntity->GetIsTypeBuilding())
         CPhysical::PortInvalidateBuildingCollCache();
 #endif
-      InvisibilitySettingArray[loop].pEntity = NULL;
+      InvisibilitySettingArray[loop].pEntity = nullptr;
     }
   }
 }
@@ -251,7 +250,7 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand) {
   float MaxX, MaxY, MaxZ;
   float temp_float;
   Int16 NumberOfEnts;
-  Int32 PickupIndex, ActualIndex;
+  Int32 PickupIndex;
   Int16 GarageIndex;
   Char GarageName[10];
   char *pString;
@@ -269,7 +268,6 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand) {
   float XDest, YDest, ZDest;
   float XDiff, YDiff, ZDiff;
   float XIncrement, YIncrement, ZIncrement;
-  float XComponent, YComponent, ZComponent;
   Int32 ModelIndex, ArrayIndex;
   Bool8 ObjectHasCollided;
   CVector BBoxVMin, BBoxVMax;
@@ -282,8 +280,8 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand) {
     pPed = CPools::GetPedPool().GetAt(ScriptParams[0]);
     {
       CPedDamageResponseCalculator damageResponseCalculator(
-          NULL, 1000.0f, WEAPONTYPE_SNIPERRIFLE, PED_SPHERE_HEAD, false);
-      CEventDamage event(NULL, CTimer::GetTimeInMilliseconds(),
+          nullptr, 1000.0f, WEAPONTYPE_SNIPERRIFLE, PED_SPHERE_HEAD, false);
+      CEventDamage event(nullptr, CTimer::GetTimeInMilliseconds(),
                          WEAPONTYPE_SNIPERRIFLE, PED_SPHERE_HEAD, 0, false,
                          pPed->m_nPedFlags.bInVehicle);
       if (event.AffectsPed(pPed))
@@ -328,7 +326,7 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand) {
         if (pVehicle->GetVehicleAppearance() == APR_CAR ||
             pVehicle->GetVehicleAppearance() == APR_BIKE) {
           if (!pVehicle->GetIsLawEnforcer()) {
-            if ((pVehicle->GetModelIndex() == ScriptParams[4] ||
+            if ((pVehicle->GetModelIndex() == (uint32)ScriptParams[4] ||
                  ScriptParams[4] < 0) &&
                 pVehicle->CanBeDeleted()) {
               if (pVehicle->IsWithinArea(
@@ -374,7 +372,7 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand) {
         CollectNextParameterWithoutIncreasingPC());
     PickupIndex = CPickups::GenerateNewOne(CVector(NewX, NewY, NewZ),
                                            ModelIndex, ScriptParams[1],
-                                           ScriptParams[2], 0, false, NULL);
+                                           ScriptParams[2], 0, false, nullptr);
     ScriptParams[0] = PickupIndex;
     StoreParameters(1);
     return 0;
@@ -455,7 +453,7 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand) {
     LatestCmpFlagResult = FALSE;
     CWorld::FindObjectsIntersectingCube(
         CVector(MinX, MinY, MinZ), CVector(MaxX, MaxY, MaxZ), &NumberOfEnts, 2,
-        NULL, ScriptParams[6], ScriptParams[7], ScriptParams[8],
+        nullptr, ScriptParams[6], ScriptParams[7], ScriptParams[8],
         ScriptParams[9], ScriptParams[10]);
     if (NumberOfEnts > 0)
       LatestCmpFlagResult = TRUE;
@@ -607,8 +605,8 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand) {
         MaxY = MAX(Point4.y, MAX(Point3.y, MAX(Point2.y, Point1.y)));
         CWorld::FindObjectsIntersectingAngledCollisionBox(
             CModelInfo::GetColModel(pObj->GetModelIndex()).GetBoundBox(),
-            temp_mat, TempCoors, MinX, MinY, MaxX, MaxY, &NumberOfEnts, 2, NULL,
-            false, true, true, false, false);
+            temp_mat, TempCoors, MinX, MinY, MaxX, MaxY, &NumberOfEnts, 2,
+            nullptr, false, true, true, false, false);
         if (NumberOfEnts > 0)
           ObjectHasCollided = TRUE;
       }
@@ -716,8 +714,8 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand) {
         MaxY = MAX(Point4.y, MAX(Point3.y, MAX(Point2.y, Point1.y)));
         CWorld::FindObjectsIntersectingAngledCollisionBox(
             CModelInfo::GetColModel(pObj->GetModelIndex()).GetBoundBox(),
-            temp_mat, TempCoors, MinX, MinY, MaxX, MaxY, &NumberOfEnts, 2, NULL,
-            false, true, true, false, false);
+            temp_mat, TempCoors, MinX, MinY, MaxX, MaxY, &NumberOfEnts, 2,
+            nullptr, false, true, true, false, false);
         if (NumberOfEnts > 0)
           ObjectHasCollided = TRUE;
       }
@@ -812,7 +810,7 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand) {
       } else {
         pObj->SetObjectTargettable(FALSE);
         if (pObj == pPlayerPed->GetWeaponLockOnTarget())
-          pPlayerPed->SetWeaponLockOnTarget(NULL);
+          pPlayerPed->SetWeaponLockOnTarget(nullptr);
       }
     }
     return 0;
@@ -874,7 +872,7 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand) {
       Radius = *(float *)&ScriptParams[3];
       ModelIndex = ScriptParams[4];
       ClosestDist = Radius * 2.0f;
-      pClosestObj = NULL;
+      pClosestObj = nullptr;
       if (ModelIndex < 0) {
         ArrayIndex = -ModelIndex;
         ModelIndex = CTheScripts::UsedObjectArray[ArrayIndex].Index;
@@ -938,7 +936,7 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand) {
       pPed = CPools::GetPedPool().GetAt(iPedID);
       pVehicle = CPools::GetVehiclePool().GetAt(iVehicleID);
       pPed->GetPedIntelligence()->FlushImmediately(false);
-      CTaskSimpleCarSetPedInAsDriver task(pVehicle, NULL);
+      CTaskSimpleCarSetPedInAsDriver task(pVehicle, nullptr);
       task.SetIsWarpingPedIntoCar();
       task.ProcessPed(pPed);
     }
@@ -961,7 +959,7 @@ Int8 CRunningScript::ProcessCommands800To899(Int32 CurrCommand) {
     while ((NewPedType != PEDTYPE_CIVMALE) &&
            (NewPedType != PEDTYPE_CIVFEMALE) && (Tries < 5)) {
       NewPedOccupation = CPopulation::ChooseCivilianOccupation(
-          false, false, -1, -1, -1, false, false, false, NULL);
+          false, false, -1, -1, -1, false, false, false, nullptr);
       if (CModelInfo::GetModelInfo(NewPedOccupation)->GetRwObject())
         NewPedType =
             ((CPedModelInfo *)CModelInfo::GetModelInfo(NewPedOccupation))
@@ -1284,7 +1282,7 @@ Int8 CRunningScript::ProcessCommands900To999(Int32 CurrCommand) {
   float XComponent, YComponent, ZComponent;
   Int32 ModelIndex, ArrayIndex;
   Int32 NewModelIndex, NewArrayIndex;
-  Int32 SphereIndex, ActualIndex;
+  Int32 SphereIndex;
   Int32 BlipIndex;
   Int32 txdIndex;
 
@@ -1332,7 +1330,7 @@ Int8 CRunningScript::ProcessCommands900To999(Int32 CurrCommand) {
     LatestCmpFlagResult = FALSE;
     CWorld::FindMissionEntitiesIntersectingCube(
         CVector(MinX, MinY, MinZ), CVector(MaxX, MaxY, MaxZ), &NumberOfEnts, 2,
-        NULL, true, true, true);
+        nullptr, true, true, true);
     if (NumberOfEnts > 0)
       LatestCmpFlagResult = TRUE;
     UpdateCompareFlag(LatestCmpFlagResult);
@@ -1677,7 +1675,7 @@ Int8 CRunningScript::ProcessCommands900To999(Int32 CurrCommand) {
       Radius = *(float *)&ScriptParams[3];
       ModelIndex = ScriptParams[4];
       ClosestDist = Radius * 2.0f;
-      pClosestObj = NULL;
+      pClosestObj = nullptr;
       if (ModelIndex < 0) {
         ArrayIndex = -ModelIndex;
         ModelIndex = CTheScripts::UsedObjectArray[ArrayIndex].Index;
@@ -1775,7 +1773,7 @@ Int8 CRunningScript::ProcessCommands900To999(Int32 CurrCommand) {
     if (pPed->m_nPedFlags.bInVehicle)
       pVehicle = pPed->m_pMyVehicle;
     else
-      pVehicle = NULL;
+      pVehicle = nullptr;
     ScriptParams[0] = CPools::GetVehiclePool().GetIndex(pVehicle);
     StoreParameters(1);
     return 0;
@@ -2011,7 +2009,6 @@ Int8 CRunningScript::ProcessCommands900To999(Int32 CurrCommand) {
     return 0;
   case COMMAND_ADD_BLIP_FOR_PICKUP:
     CollectParameters(1);
-    ActualIndex = CPickups::GetActualPickupIndex(ScriptParams[0]);
     BlipIndex = CRadar::GetActualBlipArrayIndex(
         CollectNextParameterWithoutIncreasingPC());
     BlipIndex = CRadar::SetEntityBlip(BLIPTYPE_PICKUP, ScriptParams[0],
@@ -2066,7 +2063,7 @@ Int8 CRunningScript::ProcessCommands900To999(Int32 CurrCommand) {
       CHud::SetHelpMessage(pString, false, false, false);
       if (CTheScripts::bAddNextMessageToPreviousBriefs)
         CMessages::AddToPreviousBriefArray(pString, -1, -1, -1, -1, -1, -1,
-                                           NULL);
+                                           nullptr);
     }
     CTheScripts::bAddNextMessageToPreviousBriefs = TRUE;
     return 0;
@@ -2074,7 +2071,7 @@ Int8 CRunningScript::ProcessCommands900To999(Int32 CurrCommand) {
     // ME (#3296): libGTASA's pHelpText is mobile's help-widget hook here
     // (strap3 and heist9, Android's text); PC clears the help message at once
     // (rvn2, 2026-11-21)
-    CHud::SetHelpMessage(NULL, true, false, false);
+    CHud::SetHelpMessage(nullptr, true, false, false);
     return 0;
   case COMMAND_FLASH_HUD_OBJECT:
     CollectParameters(1);

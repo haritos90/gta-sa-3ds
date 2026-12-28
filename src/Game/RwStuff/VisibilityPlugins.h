@@ -19,7 +19,7 @@ class CVisibilityPlugins {
   friend class CRenderer;
 
 public:
-  typedef void (*RenderFunction)(void *, float);
+  using RenderFunction = void (*)(void *, float);
   struct AlphaObjectInfo {
     void *pObj;
     CVisibilityPlugins::RenderFunction RenderFn;

@@ -11,11 +11,6 @@
    0.577350259 is 1 / sqrt(3), each component of a unit vector along the
    diagonal (#4452) */
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: "
-    "//RenderWare/dev/rwsdk/world/pipe/p2/d3d9/d3d9vertexshaderutils.c#1 $";
-
 /* The matrices the D3D9 vertex shaders are given (the SDK's
    world/pipe/p2/d3d9/d3d9vertexshaderutils.c, rpworld.lib's
    d3d9vertexshaderutils.obj, which has the game's bytes). Android's driver is

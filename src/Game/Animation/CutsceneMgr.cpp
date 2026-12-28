@@ -67,8 +67,6 @@ void CCutsceneMgr::LoadAnimationUncompressed(const char *pAnimName) {
 }
 
 void CCutsceneMgr::LoadCutsceneData(const char *pName) {
-  static int32 cutsceneImageId; // unused: its DIE comes before pName's, a
-                                // removed function-local static (#3549)
 
   BuildCutscenePlayer();
 

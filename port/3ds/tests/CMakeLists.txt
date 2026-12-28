@@ -628,11 +628,26 @@ function(extract_functions source output)
       message(FATAL_ERROR "${definition} was not found in ${path}")
     endif()
     string(SUBSTRING "${text}" ${start} -1 function)
-    string(FIND "${function}" "\n}" stop)
-    math(EXPR stop "${stop} + 2")
-    string(SUBSTRING "${function}" ${stop} -1 rest)
-    string(FIND "${rest}" "\n" ending)
-    math(EXPR stop "${stop} + ${ending} + 1")
+    string(FIND "${function}" "{" open_brace)
+    set(stop -1)
+    if(NOT open_brace EQUAL -1)
+      string(SUBSTRING "${function}" ${open_brace} -1 from_brace)
+      string(FIND "${from_brace}" "\n" brace_eol)
+      if(NOT brace_eol EQUAL -1)
+        string(SUBSTRING "${from_brace}" 0 ${brace_eol} brace_line)
+        string(FIND "${brace_line}" "}" close_inline)
+        if(NOT close_inline EQUAL -1)
+          math(EXPR stop "${open_brace} + ${brace_eol} + 1")
+        endif()
+      endif()
+    endif()
+    if(stop EQUAL -1)
+      string(FIND "${function}" "\n}" stop)
+      math(EXPR stop "${stop} + 2")
+      string(SUBSTRING "${function}" ${stop} -1 rest)
+      string(FIND "${rest}" "\n" ending)
+      math(EXPR stop "${stop} + ${ending} + 1")
+    endif()
     string(SUBSTRING "${function}" 0 ${stop} function)
     string(APPEND functions "${function}")
   endforeach()
@@ -712,10 +727,10 @@ add_test(NAME stream_memory_3ds COMMAND stream_memory_3ds_test)
 extract_functions(Renderer/streaming.cpp stream_evict/stream_evict_source.inc
   "void CStreamingInfo::Init(" "void CStreamingInfo::AddToList(" "void CStreamingInfo::RemoveFromList("
   "CStreamingInfo *CStreamingInfo::GetNext(" "CStreamingInfo *CStreamingInfo::GetPrev("
-  "struct PortTxdEvictScope" "static void MakeTexturePoolSpaceFor(size_t bytes)\n"
+  "struct PortTxdEvictScope" "static void MakeTexturePoolSpaceFor(size_t bytes) {"
   "void CStreaming::MakeTexturePoolRoom(" "static bool EvictLeastUsedModelForMemory("
   "static bool EvictLeastUsedModelForHeap(" "bool CStreaming::EvictUnusedFileForRescue("
-  "static void MakeLinearSpaceFor(size_t bytes, size_t probeBytes)\n" "void CStreaming::MakeSpaceFor("
+  "static void MakeLinearSpaceFor(size_t bytes, size_t probeBytes) {" "void CStreaming::MakeSpaceFor("
   "bool CStreaming::RemoveLeastUsedModel(")
 extract_functions(../../port/3ds/source/frontend_3ds.cpp stream_evict/frontend_evict_source.inc
   "bool EvictFrontendModel(" "void ReserveFrontendTextureSpace(")
@@ -726,7 +741,7 @@ add_test(NAME stream_evict_3ds COMMAND stream_evict_3ds_test)
 
 # Test the clothes builder's own functions while memory is short
 set(BLEND_TEXTURES "void CClothesBuilder::BlendTextures(RwTexture *pDest, RwTexture *pSrc")
-set(BLEND_THREE "${BLEND_TEXTURES}, RwTexture *pSrc2, float r1, float r2, float r3,\n                                    ")
+set(BLEND_THREE "${BLEND_TEXTURES},\n                                    RwTexture *pSrc2, float r1, float r2,\n                                    float r3, int32 numColours")
 extract_functions(Clothes/ClothesBuilder.cpp clothes_memory/clothes_memory_source.inc
   "bool LayerUsable(" "struct PlayerCacheWaiting" "struct FaultyOutfitRetry"
   "struct OutfitPoolMeasure" "RwTexture *OutfitPoolBytesCB(" "size_t OutfitPoolBytes("
@@ -736,7 +751,7 @@ extract_functions(Clothes/ClothesBuilder.cpp clothes_memory/clothes_memory_sourc
   "RpClump *CClothesBuilder::CreateSkinnedClump(" "bool CClothesBuilder::LoadWaitingTextures("
   "RwTexture *CClothesBuilder::CopyTexture("
   "void CClothesBuilder::PlaceTextureOnTopOfTexture("
-  "${BLEND_TEXTURES}, float r1" "${BLEND_THREE}int32 numColours)" "${BLEND_THREE}int32 numColours, RwTexture *pTattoos)")
+  "${BLEND_TEXTURES}, float r1" "${BLEND_THREE})" "${BLEND_THREE},\n                                    RwTexture *pTattoos)")
 extract_functions(../../port/3ds/source/render_textures_3ds.cpp clothes_memory/raster_source.inc
   "bool Port3dsRasterWhole(")
 add_executable(clothes_memory_3ds_test clothes_memory_3ds.cpp $<TARGET_OBJECTS:heap_model_3ds>)
@@ -751,7 +766,8 @@ foreach(unit world/baclump world/bageomet world/balight world/bamateri world/bam
         src/baraster src/baresamp src/basync src/batextur src/batypehf src/plcore/babinary src/plcore/bacolor
         src/plcore/baerr src/plcore/balist src/plcore/bamatrix src/plcore/bamemory src/plcore/baresour
         src/plcore/bastream src/plcore/batkbin src/plcore/batkreg src/plcore/bavector src/plcore/resmem
-        src/plcore/rwstring driver/common/palquant)
+        src/plcore/rwstring driver/common/palquant driver/sky2/skygeomread driver/sky2/skyrasdecode
+        driver/sky2/skytexread)
   list(APPEND RW_OBJECT_SOURCES ../../../src/RenderWare/${unit}.c)
 endforeach()
 add_library(rw_objects_3ds OBJECT ${RW_OBJECT_SOURCES})
@@ -826,7 +842,8 @@ add_executable(save_slots_3ds_test
   save_slots_3ds.cpp
   ../source/persistence_3ds.cpp
   ../../../src/Game/SaveLoad/GenericGameStorage_overlap.cpp
-  ../../../src/Game/SaveLoad/PCSave.cpp)
+  ../../../src/Game/SaveLoad/PCSave.cpp
+  ../../../src/Game/Text/Utf8.cpp)
 target_compile_features(save_slots_3ds_test PRIVATE cxx_std_17)
 target_compile_definitions(save_slots_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
 target_compile_options(save_slots_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
@@ -1070,7 +1087,7 @@ extract_turret_step(../../../src/Game/Vehicles/Automobile.cpp TankControl tank_s
 extract_turret_step(../../../src/Game/Renderer/watercannon.cpp FireTruckControl water_cannon_step)
 add_executable(turret_3ds_test turret_3ds.cpp ../source/gyro_3ds.cpp ../source/input_3ds.cpp
   ../source/control_map_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
-set_property(TARGET turret_3ds_test PROPERTY CXX_STANDARD 98)
+set_property(TARGET turret_3ds_test PROPERTY CXX_STANDARD 17)
 target_include_directories(turret_3ds_test PRIVATE ../include ${CMAKE_CURRENT_BINARY_DIR}/turret)
 add_test(NAME turret_3ds COMMAND turret_3ds_test)
 
@@ -1088,7 +1105,7 @@ endfunction()
 # Verify that a weapon tapped during an aim is taken after it, with the game's own lines
 extract_lines(weapon_touch/pad_queue ../../../src/Game/Core/Pad.cpp "static int s_touchWeaponPending = 0" "#endif")
 extract_lines(weapon_touch/pad_update ../../../src/Game/Core/Pad.cpp
-              "        s_touchWeaponPulse = s_touchWeaponPending" "    }\n#endif")
+              "    s_touchWeaponPulse = s_touchWeaponPending" "  }\n#endif")
 extract_lines(weapon_touch/pad_cycle ../../../src/Game/Core/Pad.cpp
               "bool CPad::CycleWeaponLeftJustDown()" "Bool8 CPad::GetTarget()")
 extract_lines(weapon_touch/weapon_switch ../../../src/Game/Peds/PlayerPed.cpp
@@ -1098,7 +1115,7 @@ extract_lines(weapon_touch/weapon_lock ../source/bottom_ui_3ds.cpp
 extract_lines(weapon_touch/weapon_lock_sync ../source/bottom_ui_3ds.cpp
               "    g_uiState.weaponsLocked = " "    const bool tunable")
 add_executable(weapon_touch_3ds_test weapon_touch_3ds.cpp)
-set_property(TARGET weapon_touch_3ds_test PROPERTY CXX_STANDARD 98)
+set_property(TARGET weapon_touch_3ds_test PROPERTY CXX_STANDARD 17)
 target_include_directories(weapon_touch_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/weapon_touch)
 add_test(NAME weapon_touch_3ds COMMAND weapon_touch_3ds_test)
 
@@ -1130,13 +1147,13 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/free_camera/vehicle_view.inc C
 file(READ ${camera_source} text)
 string(FIND "${text}" "void CCam::Process_FollowCar_SA(" start)
 string(SUBSTRING "${text}" ${start} -1 text)
-string(FIND "${text}" "    if (ResetStatics || TheCamera.m_bCamDirectlyBehind" start)
+string(FIND "${text}" "  if (ResetStatics || TheCamera.m_bCamDirectlyBehind" start)
 string(SUBSTRING "${text}" ${start} -1 text)
-string(FIND "${text}" "    float fTempLength =" stop)
+string(FIND "${text}" "  float fTempLength =" stop)
 string(SUBSTRING "${text}" 0 ${stop} text)
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/free_camera/vehicle_start.inc CONTENT "@text@" @ONLY)
 add_executable(free_camera_3ds_test free_camera_3ds.cpp ../source/free_camera_3ds.cpp)
-set_property(TARGET free_camera_3ds_test PROPERTY CXX_STANDARD 98)
+set_property(TARGET free_camera_3ds_test PROPERTY CXX_STANDARD 17)
 target_include_directories(free_camera_3ds_test PRIVATE ../include ../../../src/Game/Core
                            ${CMAKE_CURRENT_BINARY_DIR}/free_camera)
 add_test(NAME free_camera_3ds COMMAND free_camera_3ds_test)
@@ -1389,7 +1406,7 @@ add_test(NAME anim_blend_3ds COMMAND anim_blend_3ds_test)
 extract_functions(Control/cheat.cpp cheat_submit/cheat_submit_source.inc
   "CCheat::eCheatSubmitResult CCheat::SubmitCheatCode(")
 add_executable(cheat_submit_3ds_test cheat_submit_3ds.cpp)
-set_property(TARGET cheat_submit_3ds_test PROPERTY CXX_STANDARD 98)
+set_property(TARGET cheat_submit_3ds_test PROPERTY CXX_STANDARD 17)
 target_include_directories(cheat_submit_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/cheat_submit)
 add_test(NAME cheat_submit_3ds COMMAND cheat_submit_3ds_test)
 
@@ -1408,22 +1425,22 @@ extract_parts(jpeg/jpeg.cpp photo_save/photo_save_source.inc
   "void JPegCompressScreenToFile(RwCamera *pCamera, const char *pFilename)"
   "#if defined(PLATFORM_3DS) && defined(GTASA_PORT_IJG_JPEGLIB)")
 add_executable(photo_save_3ds_test photo_save_3ds.cpp)
-set_property(TARGET photo_save_3ds_test PROPERTY CXX_STANDARD 98)
+set_property(TARGET photo_save_3ds_test PROPERTY CXX_STANDARD 17)
 target_include_directories(photo_save_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/photo_save)
 add_test(NAME photo_save_3ds COMMAND photo_save_3ds_test)
 
 # Verify wheel ratio, wheel height, and child script start order match the PC code
 extract_parts(Vehicles/Automobile.cpp sim_parity/wheel_ratio.inc
-  "        if (GetModelIndex() == MODEL_RCBARON)" "        CVector aWheelSpeeds[MAX_WHEELS];")
+  "    if (GetModelIndex() == MODEL_RCBARON)" "    CVector aWheelSpeeds[MAX_WHEELS];")
 extract_parts(Vehicles/Automobile.cpp sim_parity/wheel_height.inc
-  "        DoBurstAndSoftGroundRatios();" "            // a literal 1.0f:")
+  "    DoBurstAndSoftGroundRatios();" "      // a literal 1.0f:")
 extract_parts(Control/script.cpp sim_parity/script_list.inc
   "void CRunningScript::RemoveScriptFromList(CRunningScript **ppList)" "// A fix of PC's own crash"
   "CRunningScript *CTheScripts::StartNewScript(UInt8 *pStartPC)" "// Equivalent: the protection rewrote the original: the 3-byte padding")
 extract_parts(Control/script.cpp sim_parity/script_start_cmd.inc
-  "    case COMMAND_START_NEW_SCRIPT:" "    case COMMAND_GOSUB:")
+  "  case COMMAND_START_NEW_SCRIPT:" "  case COMMAND_GOSUB:")
 add_executable(sim_parity_3ds_test sim_parity_3ds.cpp)
-set_property(TARGET sim_parity_3ds_test PROPERTY CXX_STANDARD 98)
+set_property(TARGET sim_parity_3ds_test PROPERTY CXX_STANDARD 17)
 target_compile_options(sim_parity_3ds_test PRIVATE -ffp-contract=off -Wall -Wextra)
 target_include_directories(sim_parity_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/sim_parity)
 add_test(NAME sim_parity_3ds COMMAND sim_parity_3ds_test)

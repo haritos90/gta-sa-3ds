@@ -7,7 +7,7 @@
 // lastRenderTime only (win.h:152-154, the struct at :140): PC's two members
 // ahead of them and the four DirectInput objects after them have no name in any
 // source this project may use, so their names are invented
-typedef struct {
+struct psGlobalType {
   // real name unknown: named from its use in osw.cpp, the game's window (was
   // m_field0)
   void *hWnd; // 0x0
@@ -30,7 +30,7 @@ typedef struct {
   // real name unknown: named from its use in CapturePad: the second pad's
   // IDirectInputDevice8 (was m_field24)
   void *pJoy2Device; // 0x24
-} psGlobalType;
+};
 
 #define PSGLOBAL(var) (((psGlobalType *)(RsGlobal.ps))->var)
 

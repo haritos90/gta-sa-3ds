@@ -178,6 +178,10 @@ public:
   };
   static void Init();
   static void Init2();
+  // a file stream at a resource's start in its image, for reading one outside
+  // the streaming (CTxdStore's rotor blur texture, #5791); nullptr when it has
+  // no place in an image
+  static RwStream *OpenResourceStream(int32 index);
   static void ReadIniFile();
   static void ReInit();
   static void Update();
@@ -273,20 +277,12 @@ public:
   static void RemoveCarModel(Int32 modelId);
   static void SetLoadVehiclesInLoadScene(bool bLoad);
   static void LoadInitialWeapons();
-  // The txd pair. libGTASA's Streaming.h has eight lines with no declaration
-  // between LoadInitialWeapons (:363) and RequestCollisionModels (:372), just
-  // where the groups' resource-id order (COL, IPL, DAT, IFP, SCM below) puts
-  // the txds' group, which mobile, streaming no txds, has no use for. PC has
-  // both copies (407100, 40c180), each ahead of its IFP sibling's (407120,
-  // 40c1a0). RequestTxd's body is streaming.cpp's: cl inlines a precompiled
-  // body into RequestModel, which calls the copy, and streaming.cpp's .bss
-  // needs Streaming.h precompiled (pch2, #3258)
-  static void RequestTxd(
-      int32 index,
-      int32 flags); // real name unknown: named as the groups below (was 407100)
-  static void RemoveTxd(int32 index) {
-    RemoveModel(index + RESOURCE_ID_TXD);
-  } // real name unknown: as RequestTxd
+  // The txd pair, PC's: mobile streams no txds. Real names unknown: named as
+  // the groups below (RequestTxd was 407100)
+  static void RequestTxd(int32 index, int32 flags) {
+    RequestModel(index + RESOURCE_ID_TXD, flags);
+  }
+  static void RemoveTxd(int32 index) { RemoveModel(index + RESOURCE_ID_TXD); }
   static void RequestCollisionModels(int32 index, int32 flags) {
     RequestModel(index + RESOURCE_ID_COL, flags);
   }
@@ -306,17 +302,8 @@ public:
   static void RequestPathRegion(int32 index, int32 flags) {
     RequestModel(index + RESOURCE_ID_DAT, flags);
   }
-  // FAKEMATCH (#4382): the `0 ?` arm is an invented reference that only holds
-  // the wrapper in cl's emission order (the bytes are the same without it, and
-  // it adds no symbol). The original's pathfind.obj writes this copy a round
-  // late (44e4c0, after CVector2D::Normalise), and CPathFind::Shutdown, which
-  // inlines it, in that round (450950). cl holds a precompiled wrapper only by
-  // its own IL, and libGTASA's and Android's body is the plain RemoveModel
-  // call. RemoveScript is a later body whose copy streaming.obj keeps (40c1c0),
-  // and pathfind is the wrapper's only user. It replaces #4216's dead block in
-  // Shutdown
   static void RemovePathRegion(int32 index) {
-    0 ? RemoveScript(index) : RemoveModel(index + RESOURCE_ID_DAT);
+    RemoveModel(index + RESOURCE_ID_DAT);
   }
   static void RequestAnimations(int32 index, int32 flags) {
     RequestModel(index + RESOURCE_ID_IFP, flags);

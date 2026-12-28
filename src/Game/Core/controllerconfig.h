@@ -293,6 +293,11 @@ public:
   char *GetControllerSettingTextMouse(e_ControllerAction Action);
   char *GetControllerSettingTextJoystick(e_ControllerAction Action);
   void UpdateJoyButtonState(int PadID);
+  // Not PC's (#5954): the second player's pad's buttons, mapped with the
+  // joypad's bindings into CPad 1's state (win/PadDevices.cpp's
+  // CapturePlayerTwoPad)
+  void AffectPadTwoFromJoyButtons(const DIJOYSTATE2 &JoyState,
+                                  CControllerState &ControllerToUpdate);
   UInt32 GetNumOfSettingsForAction(e_ControllerAction Action);
   void GetGxtStringOfCommandKeys(UInt16 KeyIndex, char *pStringToFill,
                                  UInt16 MaximumLength);

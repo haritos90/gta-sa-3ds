@@ -3,10 +3,6 @@
 
 #include <math.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/bavector.c#1 $";
-
 #define RWVECTORGLOBAL(var)                                                    \
   (RWPLUGINOFFSET(rwVectorGlobals, RwEngineInstance,                           \
                   vectorModule.globalsOffset)                                  \

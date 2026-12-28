@@ -30,8 +30,8 @@ cTransmission::cTransmission() {}
 
 void cTransmission::InitGearRatios() {
   float fIntermediate = 0.0f;
-  static tGearRatio *pGearRatio1 = NULL;
-  static tGearRatio *pGearRatio0 = NULL;
+  static tGearRatio *pGearRatio1 = nullptr;
+  static tGearRatio *pGearRatio0 = nullptr;
 
   memset(m_GearRatio, 0, sizeof(m_GearRatio));
 
@@ -147,16 +147,16 @@ float cTransmission::CalculateDriveAcceleration(
     if (nCurrentGear != 0 || fThrottleSetting > 0.0f) {
       nCurrentGear++;
       return CalculateDriveAcceleration(fThrottleSetting, nCurrentGear,
-                                        fGearChangeCount, fVelocity, NULL, NULL,
-                                        0, 0);
+                                        fGearChangeCount, fVelocity, nullptr,
+                                        nullptr, 0, 0);
     }
   } else if (fVelocity < m_GearRatio[nCurrentGear].fChangeDownVelocity &&
              nCurrentGear > 0) {
     if (nCurrentGear != 1 || fThrottleSetting < 0.0f) {
       nCurrentGear--;
       return CalculateDriveAcceleration(fThrottleSetting, nCurrentGear,
-                                        fGearChangeCount, fVelocity, NULL, NULL,
-                                        0, 0);
+                                        fGearChangeCount, fVelocity, nullptr,
+                                        nullptr, 0, 0);
     }
   }
 

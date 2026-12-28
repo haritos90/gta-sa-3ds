@@ -150,7 +150,7 @@ void CClothes::LoadClothesFile() {
   ms_numRuleTags = 0;
   fd = CFileMgr::OpenFile("DATA\\CLOTHES.DAT", "r");
 
-  while ((pLine = CFileLoader::LoadLine(fd)) != NULL) {
+  while ((pLine = CFileLoader::LoadLine(fd)) != nullptr) {
     if (*pLine == '#' || *pLine == '\0')
       continue;
 
@@ -178,11 +178,16 @@ void CClothes::LoadClothesFile() {
           rule = EXCLUSIVE_ADD;
         else if (!_stricmp(pToken1, "endexclusive"))
           rule = EXCLUSIVE_REMOVE;
+        else
+          // a line of no known rule is skipped: PC stored the previous line's
+          // rule again (on a first line, an unset one) and read this line's
+          // tokens as its arguments. clothes.dat has none
+          continue;
 
         ms_clothesRules[ms_numRuleTags++] = rule;
 
-        pToken1 = strtok(NULL, whitespace);
-        pToken2 = strtok(NULL, whitespace);
+        pToken1 = strtok(nullptr, whitespace);
+        pToken2 = strtok(nullptr, whitespace);
 
         switch (rule) {
         case CUTSCENE_REPLACE:
@@ -190,8 +195,8 @@ void CClothes::LoadClothesFile() {
           ms_clothesRules[ms_numRuleTags++] = CKeyGen::GetUppercaseKey(pToken2);
           break;
         case CLOTHES_REPLACE:
-          pToken3 = strtok(NULL, whitespace);
-          pToken4 = strtok(NULL, whitespace);
+          pToken3 = strtok(nullptr, whitespace);
+          pToken4 = strtok(nullptr, whitespace);
           ms_clothesRules[ms_numRuleTags++] = CKeyGen::GetUppercaseKey(pToken1);
           ms_clothesRules[ms_numRuleTags++] = GetClothesModelFromName(pToken2);
           if (strcmp("-", pToken3))
@@ -351,7 +356,7 @@ void CClothes::RequestMotionGroupAnims() {
 AssocGroupId CClothes::GetDefaultPlayerMotionGroup() {
   AssocGroupId groupId = GetPlayerMotionGroupToLoad();
   if (groupId == ANIM_PLAYER_PED ||
-      CAnimManager::GetAnimBlendAssoc(groupId)->GetAnimBlock() == NULL ||
+      CAnimManager::GetAnimBlendAssoc(groupId)->GetAnimBlock() == nullptr ||
       !CAnimManager::GetAnimBlendAssoc(groupId)->GetAnimBlock()->m_loaded)
     groupId = ANIM_PLAYER_PED;
   return groupId;
@@ -388,7 +393,8 @@ void CClothes::RebuildCutscenePlayer(CPlayerPed *pPlayer, int32 modelId) {
       CStats::GetStatValue(STAT_FAT));
   pPlayer->GetPlayerData()->m_pClothes->SetStrengthStat(
       CStats::GetStatValue(STAT_MUSCLE));
-  ConstructPedModel(modelId, *pPlayer->GetPlayerData()->m_pClothes, NULL, true);
+  ConstructPedModel(modelId, *pPlayer->GetPlayerData()->m_pClothes, nullptr,
+                    true);
 }
 
 static void RebuildPlayerModel(CPlayerPed *pPlayer, bool bForReplay,
@@ -398,7 +404,7 @@ static void RebuildPlayerModel(CPlayerPed *pPlayer, bool bForReplay,
 
   CTask *pTask = pPlayer->GetPedIntelligence()->GetTaskSecondaryIK();
   if (pTask)
-    pTask->MakeAbortable(pPlayer, CTask::ABORT_PRIORITY_IMMEDIATE, NULL);
+    pTask->MakeAbortable(pPlayer, CTask::ABORT_PRIORITY_IMMEDIATE, nullptr);
 
   // A fix of PC's own (#4427, camA): the new clump's bone matrices aren't
   // computed until the player's PreRender, after this frame's camera, and
@@ -412,7 +418,7 @@ static void RebuildPlayerModel(CPlayerPed *pPlayer, bool bForReplay,
   RpHAnimHierarchy *pOldHierarchy =
       GetAnimHierarchyFromSkinClump((RpClump *)pPlayer->GetRwObject());
   int32 numLastMatrices = pOldHierarchy ? pOldHierarchy->numNodes : 0;
-  RwMatrix *pLastMatrices = NULL;
+  RwMatrix *pLastMatrices = nullptr;
   if (numLastMatrices > 0) {
     pLastMatrices = new RwMatrix[numLastMatrices];
     memcpy(pLastMatrices, RpHAnimHierarchyGetMatrixArray(pOldHierarchy),
@@ -500,9 +506,9 @@ void TryClothes(const char *pTex, const char *pModel, const char *pSection) {
   CPlayerPedData *pData = CWorld::Players[0].pPed->GetPlayerData();
 
   if (!strcmp(pTex, "-"))
-    pTex = NULL;
+    pTex = nullptr;
   if (!strcmp(pModel, "-"))
-    pModel = NULL;
+    pModel = nullptr;
   if (!strcmp(pSection, "torso"))
     pData->m_pClothes->SetTextureAndModel(pTex, pModel, CLOTHES_TEX_SHIRT);
   if (!strcmp(pSection, "legs"))
@@ -528,12 +534,12 @@ void TryTattoo(const char *pTex, const char *pTattoo) {
   CPlayerPedData *pData = CWorld::Players[0].pPed->GetPlayerData();
 
   if (!strcmp(pTex, "-"))
-    pTex = NULL;
+    pTex = nullptr;
   int32 tattoo = atoi(pTattoo);
   if (tattoo < 1 || tattoo > 8)
     return;
 
-  pData->m_pClothes->SetTextureAndModel(pTex, NULL,
+  pData->m_pClothes->SetTextureAndModel(pTex, nullptr,
                                         tattoo + CLOTHES_TEX_TATTOOS1 - 1);
   CClothes::RebuildPlayer(CWorld::Players[0].pPed, false);
 }

@@ -25,7 +25,7 @@
 #include "../ModelInfo/ModelInfo.h"
 
 // Android's: constants the original could tune
-typedef const float TweakFloat;
+using TweakFloat = const float;
 
 class C2dEffect;
 class CColModel;
@@ -137,7 +137,7 @@ protected:
   CEntity::CEntityInfo m_info; // 0x36
 public:
   CEntity();
-  virtual ~CEntity();                           // vtable 0
+  ~CEntity() override;                          // vtable 0
   virtual void Add();                           // vtable 2
   virtual void Add(const CRect &unclippedRect); // vtable 1
   virtual void Remove();                        // vtable 3
@@ -237,7 +237,7 @@ public:
   RwMatrix *GetRwMatrix() {
     if (m_pRwObject)
       return &((RwFrame *)m_pRwObject->parent)->modelling;
-    return NULL;
+    return nullptr;
   }
   void UpdateRwMatrix() {
     if (m_pRwObject) {

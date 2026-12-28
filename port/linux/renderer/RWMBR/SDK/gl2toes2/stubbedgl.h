@@ -1,30 +1,30 @@
 #pragma once
 
-typedef unsigned int GLenum;
+using GLenum = unsigned int;
 
-typedef unsigned char GLboolean;
+using GLboolean = unsigned char;
 
-typedef unsigned int GLbitfield;
+using GLbitfield = unsigned int;
 
-typedef signed char GLbyte;
+using GLbyte = signed char;
 
-typedef short GLshort;
+using GLshort = short;
 
-typedef int GLint;
+using GLint = int;
 
-typedef int GLsizei;
+using GLsizei = int;
 
-typedef unsigned char GLubyte;
+using GLubyte = unsigned char;
 
-typedef unsigned short GLushort;
+using GLushort = unsigned short;
 
-typedef unsigned int GLuint;
+using GLuint = unsigned int;
 
-typedef float GLfloat;
+using GLfloat = float;
 
-typedef float GLclampf;
+using GLclampf = float;
 
-typedef void GLvoid;
+using GLvoid = void;
 
 // OpenGL's constants (macros, not in the DWARF; the values are OpenGL's)
 #define GL_FALSE 0
@@ -40,7 +40,7 @@ typedef void GLvoid;
 #define GL_ALPHA_TEST 0x0BC0
 #define GL_COLOR_MATERIAL 0x0B57
 #define GL_NORMALIZE 0x0BA1
-#define GL_FRONT_AND_BACK 0x0404
+#define GL_FRONT_AND_BACK 0x0408
 #define GL_AMBIENT 0x1200
 #define GL_DIFFUSE 0x1201
 #define GL_POSITION 0x1203

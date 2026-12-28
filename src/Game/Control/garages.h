@@ -396,7 +396,7 @@ public:
                                UInt32 ModelIndexToBeCollected);
   static void PrintMessages();
   static bool IsCarSprayable(CVehicle *pCar);
-  static void TriggerMessage(char *pMessageID, Int16 NumberInString,
+  static void TriggerMessage(const char *pMessageID, Int16 NumberInString,
                              UInt16 Duration, Int16 NumberInString2);
   static void SetTargetCarForMissionGarage(Int16 NumGarage, CAutomobile *pCar);
   static bool HasCarBeenDroppedOffYet(Int16 NumGarage);

@@ -25,7 +25,18 @@
 // PC: _rpSkinPrepareAtomicMatrix and _rpSkinGenericMatrixBlend are declared in
 // skinmbr.h
 
-typedef struct skinData skinData;
+static void SetBones(const RpHAnimHierarchy *hierarchy,
+                     const RwMatrix *matrixArray);
+
+static RwBool openglSkinAllInOneAtomicInstanceCB(
+    void *object, RxOpenGLMeshInstanceData *instanceData,
+    const RwBool instanceDLandVA, const RwBool reinstance);
+
+static RwBool openglSkinAllInOneAtomicReinstanceCB(
+    void *object, RwResEntry *resEntry, const RpMeshHeader *meshHeader,
+    const RwBool instanceDLandVA, RxOpenGLAllInOneInstanceCallBack instanceCB);
+
+using skinData = struct skinData;
 
 struct skinData {
   RwUInt16 w[4];
@@ -70,7 +81,7 @@ RwBool _rpSkinPipelinesDestroy() {
          pipeline++) {
       if (_rpSkinGlobals.platform.pipelines[pipeline - 1]) {
         _rxPipelineDestroy(_rpSkinGlobals.platform.pipelines[pipeline - 1]);
-        _rpSkinGlobals.platform.pipelines[pipeline - 1] = NULL;
+        _rpSkinGlobals.platform.pipelines[pipeline - 1] = nullptr;
       }
     }
   }
@@ -191,20 +202,20 @@ RwStream *_rpSkinGeometryNativeWrite(RwStream *stream,
   // PC: PC's RenderWare 3.6 has no build number to write, so a plain chunk
   // header, as PC's skind3d9.c writes
   if (!RwStreamWriteChunkHeader(stream, rwID_STRUCT, size))
-    return NULL;
+    return nullptr;
 
   if (!RwStreamWriteInt32(stream, (RwInt32 *)&id, sizeof(RwPlatformID)))
-    return NULL;
+    return nullptr;
 
   skin = *RPSKINGEOMETRYGETCONSTDATA(geometry);
 
   if (!RwStreamWriteInt32(stream, (const RwInt32 *)&skin->boneData.numBones,
                           sizeof(RwUInt32)))
-    return NULL;
+    return nullptr;
 
   if (!RwStreamWrite(stream, skin->boneData.invBoneToSkinMat,
                      sizeof(RwMatrix) * skin->boneData.numBones))
-    return NULL;
+    return nullptr;
 
   return stream;
 }
@@ -216,35 +227,35 @@ RwStream *_rpSkinGeometryNativeRead(RwStream *stream, RpGeometry *geometry) {
   RpSkin *skin;
 
   if (!RwStreamFindChunk(stream, rwID_STRUCT, &size, &version))
-    return NULL;
+    return nullptr;
 
   if (version < rwLIBRARYBASEVERSION || version > rwLIBRARYCURRENTVERSION) {
     RWERROR((E_RW_BADVERSION));
-    return NULL;
+    return nullptr;
   }
 
   if (!RwStreamReadInt32(stream, (RwInt32 *)&id, sizeof(RwPlatformID)))
-    return NULL;
+    return nullptr;
 
   if (id != rwID_PCD3D9 /* PC: was rwID_PCOGL */)
-    return NULL;
+    return nullptr;
 
   skin = (RpSkin *)RwFreeListAlloc(_rpSkinGlobals.freeList, 0);
   memset(skin, 0, sizeof(RpSkin));
 
   if (!RwStreamReadInt32(stream, (RwInt32 *)&skin->boneData.numBones,
                          sizeof(RwUInt32)))
-    return NULL;
+    return nullptr;
 
   skin->boneData.invBoneToSkinMat =
       (RwMatrix *)malloc(sizeof(RwMatrix) * skin->boneData.numBones);
 
   if (!RwStreamRead(stream, skin->boneData.invBoneToSkinMat,
                     sizeof(RwMatrix) * skin->boneData.numBones))
-    return NULL;
+    return nullptr;
 
-  RwMemNative32(skin->boneData.invBoneToSkinMat,
-                sizeof(RwMatrix) * skin->boneData.numBones);
+  (void)RwMemNative32(skin->boneData.invBoneToSkinMat,
+                      sizeof(RwMatrix) * skin->boneData.numBones);
 
   RpSkinGeometrySetSkin(geometry, skin);
 
@@ -272,14 +283,14 @@ _rpSkinOpenGLPipelineCreate(const RpSkinType type,
       allinoneNodeDef = RxNodeDefinitionGetOpenGLAtomicAllInOne();
 
       lockedPipe =
-          RxLockedPipeAddFragment(lockedPipe, NULL, allinoneNodeDef, NULL);
+          RxLockedPipeAddFragment(lockedPipe, nullptr, allinoneNodeDef, NULL);
       lockedPipe = RxLockedPipeUnlock(lockedPipe);
 
       if (lockedPipe) {
         RxPipelineNode *pipeNode;
 
-        pipeNode =
-            RxPipelineFindNodeByName(pipe, allinoneNodeDef->name, NULL, NULL);
+        pipeNode = RxPipelineFindNodeByName(pipe, allinoneNodeDef->name,
+                                            nullptr, nullptr);
 
         RxOpenGLAllInOneSetInstanceCallBack(pipeNode,
                                             openglSkinAllInOneAtomicInstanceCB);
@@ -297,7 +308,7 @@ _rpSkinOpenGLPipelineCreate(const RpSkinType type,
     }
 
     _rxPipelineDestroy(pipe);
-    pipe = NULL;
+    pipe = nullptr;
   }
 
   return pipe;
@@ -364,10 +375,6 @@ static RwBool openglSkinAllInOneAtomicInstanceCB(
   const RpGeometry *geometry;
   RwInt32 numTexCoords;
   RpGeometryFlag geomFlags;
-  RwInt32 numMorphTargets;
-  RwInt32 startMT;
-  RwInt32 endMT;
-  RwReal morphScale;
 
   atomic = (const RpAtomic *)object;
   geometry = RpAtomicGetGeometry(atomic);
@@ -375,24 +382,6 @@ static RwBool openglSkinAllInOneAtomicInstanceCB(
   geomFlags = (RpGeometryFlag)RpGeometryGetFlags(geometry);
 
   instanceData->vertexDesc = (RwUInt32)geomFlags;
-
-  // The DWARF lists these four locals (lines 760-766, no location) and the line
-  // table has no code on lines 789-819: dead morph target code. Its shape is a
-  // reconstruction (unconfirmed), but it has to assign each of the four in more
-  // than one block: mem2reg then can't take its quick path for them, and that
-  // sets the order of the largest-weight loop's phis below
-  // (docs/symptoms/mem2reg-phi-order.md).
-  if (RpGeometryGetNumMorphTargets(geometry) != 1) {
-    numMorphTargets = RpGeometryGetNumMorphTargets(geometry);
-    startMT = atomic->interpolator.startMorphTarget;
-    endMT = atomic->interpolator.endMorphTarget;
-    morphScale = atomic->interpolator.recipTime * atomic->interpolator.position;
-  } else {
-    numMorphTargets = 1;
-    startMT = 0;
-    endMT = 0;
-    morphScale = 0.0f;
-  }
 
   if (geomFlags & rpGEOMETRYNATIVE) {
     instanceData->emuArrayRef = 0;
@@ -512,7 +501,7 @@ static RwBool openglSkinAllInOneAtomicInstanceCB(
 
     _rxOpenGLAllInOneAtomicInstanceVertexArray(
         instanceData, atomic, geometry, geomFlags, numTexCoords, !rebuild,
-        baseVertexMem, NULL, NULL);
+        baseVertexMem, nullptr, nullptr);
 
     if (UseSkinning(geometry)) {
       RwUInt32 numVertices = instanceData->numVertices;
@@ -609,7 +598,6 @@ static RwBool openglSkinAllInOneAtomicReinstanceCB(
     const RwBool instanceDLandVA, RxOpenGLAllInOneInstanceCallBack instanceCB) {
   const RpAtomic *atomic;
   const RpGeometry *geometry;
-  RwInt32 geomNumVerts; // unused, as in the original (its DWARF lists it)
   RxOpenGLResEntryHeader *resEntryHdr;
   RxOpenGLMeshInstanceData *instanceData;
   const RpSkin *skin;
@@ -622,9 +610,11 @@ static RwBool openglSkinAllInOneAtomicReinstanceCB(
   atomic = (const RpAtomic *)object;
   geometry = RpAtomicGetGeometry(atomic);
 
-  instanceData = NULL;
+  instanceData = nullptr;
+  // asked once: the copy below takes instanceData only when it was set here
+  const bool skinning = UseSkinning(geometry);
 
-  if (!UseSkinning(geometry)) {
+  if (!skinning) {
     resEntryHdr = (RxOpenGLResEntryHeader *)(resEntry + 1);
     instanceData = (RxOpenGLMeshInstanceData *)(resEntryHdr + 1);
   }
@@ -641,7 +631,7 @@ static RwBool openglSkinAllInOneAtomicReinstanceCB(
       matrixArray = _rpSkinOpenGLPrepareAtomicMatrix(
           (RpAtomic *)atomic, (RpSkin *)skin, (RpHAnimHierarchy *)hierarchy);
 
-      if (UseSkinning(geometry)) {
+      if (skinning) {
         SetBones(hierarchy, matrixArray);
       } else {
         boneWeights = RpSkinGetVertexBoneWeights((RpSkin *)skin);
@@ -656,12 +646,13 @@ static RwBool openglSkinAllInOneAtomicReinstanceCB(
               geometry->morphTarget[0].normals
                   ? geometry->morphTarget[0].normals +
                         instanceData->minVertexIdx
-                  : NULL;
+                  : nullptr;
           RwUInt8 *baseVertexMem =
               (RwUInt8 *)emu_ArraysLock(instanceData->emuArrayRef);
           RwUInt8 *vertices = baseVertexMem;
-          RwUInt8 *normals =
-              originalNormals == NULL ? NULL : baseVertexMem + sizeof(RwV3d);
+          RwUInt8 *normals = originalNormals == nullptr
+                                 ? nullptr
+                                 : baseVertexMem + sizeof(RwV3d);
           const RwMatrixWeights *meshBoneWeights =
               boneWeights + instanceData->minVertexIdx;
           const RwUInt32 *meshBoneIndices =

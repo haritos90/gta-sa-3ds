@@ -11,6 +11,9 @@
 #include "../Core/Debug.h"
 #include "../Core/Game.h"
 #include "../Core/Pad.h"
+#ifndef PLATFORM_3DS
+#include "../Core/PlayerPads.h"
+#endif
 #include "../Core/Stats.h"
 #include "../Core/Timer.h"
 #include "../Core/Wanted.h"
@@ -23,17 +26,10 @@
 #include "Radar.h"
 #include "menusystem.h"
 
-// Was FAKEMATCH #2917; accepted as class ST under the naming rule and ruling 1,
-// maintainer 2026-11-20 on #3296. IsInRange10To15 is written as a free function
-// with an invented name: nothing in the exe refers to it, so its class, name
-// and parameters are unknown. Its copy heads hud.cpp's run of inline copies
-// (fm7), so it's most likely a header inline that hud.cpp used, not a function
-// of this file. It's defined here, ahead of user.h, as cl writes a function
-// where its body is parsed: the original's run has onsctime.h's
-// COnscreenCounterEntry::GetColourID (588820), CWeapon::GetWeaponAmmoInClip and
-// CTaskSimpleUseGun::GetSkipAim after it (definition order fitted to the
-// original's layout, untagged: maintainer's ruling 2026-11-28 12:43Z, #3750;
-// #3751 wp5)
+// IsInRange10To15 is written as a free function with an invented name: nothing
+// in the exe refers to it, so its class, name and parameters are unknown. Its
+// copy heads hud.cpp's run of inline copies, so it's most likely a header
+// inline that hud.cpp used, not a function of this file.
 int IsInRange10To15(int n) // real name unknown: named from what it does;
                            // nothing calls it (was sub_588800)
 {
@@ -71,6 +67,9 @@ int IsInRange10To15(int n) // real name unknown: named from what it does;
 #include "../ModelInfo/ModelInfo.h"
 #include "../Peds/PedGroup.h"
 #include "../Renderer/Sprite.h"
+#ifndef PLATFORM_3DS
+#include "../Renderer/VectorArt.h"
+#endif
 #include "../Renderer/sprite2d.h"
 #include "../RwStuff/TxdStore.h"
 #include "../RwStuff/handy.h"
@@ -192,8 +191,8 @@ void CHud::ReInitialise() {
   m_Wants_To_Draw_3dMarkers = true;
 
   m_ZoneNameTimer = 0;
-  m_pZoneName = NULL;
-  m_pLastZoneName = NULL;
+  m_pZoneName = nullptr;
+  m_pLastZoneName = nullptr;
   m_ZoneState = ZONE_OFF;
 
   memset(m_HelpMessageToPrint, 0, sizeof(m_HelpMessageToPrint));
@@ -210,9 +209,9 @@ void CHud::ReInitialise() {
   CHud__HelpMessageDisplayTime = 1.0f;
   textBoxWidth = HUD_HELP_BOX_WIDTH;
 
-  m_pVehicleName = NULL;
-  m_pLastVehicleName = NULL;
-  m_pVehicleNameToPrint = NULL;
+  m_pVehicleName = nullptr;
+  m_pLastVehicleName = nullptr;
+  m_pVehicleNameToPrint = nullptr;
 
   m_VehicleNameTimer = 0;
   m_VehicleFadeTimer = 0;
@@ -269,7 +268,7 @@ void CHud::GetRidOfAllHudMessages(bool8 bIgnoreMissionTitle) {
   Int32 Counter, Counter2;
 
   m_ZoneNameTimer = 0;
-  m_pZoneName = NULL;
+  m_pZoneName = nullptr;
   m_ZoneState = ZONE_OFF;
 
   memset(m_HelpMessageToPrint, 0, sizeof(m_HelpMessageToPrint));
@@ -285,8 +284,8 @@ void CHud::GetRidOfAllHudMessages(bool8 bIgnoreMissionTitle) {
   CHud__HelpMessagePermanence = false;
   CHud__HelpMessageDisplayTime = 1.0f;
 
-  m_pVehicleName = NULL;
-  m_pVehicleNameToPrint = NULL;
+  m_pVehicleName = nullptr;
+  m_pVehicleNameToPrint = nullptr;
 
   m_VehicleNameTimer = 0;
   m_VehicleFadeTimer = 0;
@@ -401,7 +400,18 @@ void CHud::SetHelpMessage(const char *pString, bool bQuick, bool bPermanent,
   memset(m_LastHelpMessage, 0, sizeof(m_LastHelpMessage));
   memset(m_HelpMessage, 0, sizeof(m_HelpMessage));
   CMessages::GxtStringCopy(m_HelpMessage, (char *)pString, MAX_MESSAGE_LENGTH);
+#ifndef PLATFORM_3DS
+  // the texts for the second player (#5954): his pad's buttons. The 2 PLAYER
+  // pickup's, which asks for his start on the pad he'll use, and the
+  // run-arounds' character choice, which he makes
+  CPlayerPads::ms_bPromptsForPlayerTwo =
+      pString != nullptr &&
+      (pString == TheText.Get("PU_2PLN") || pString == TheText.Get("RUN_XX"));
+#endif
   CMessages::InsertPlayerControlKeysInString(m_HelpMessage);
+#ifndef PLATFORM_3DS
+  CPlayerPads::ms_bPromptsForPlayerTwo = false;
+#endif
 
   if (m_HelpMessageState != ZONE_OFF &&
       CMessages::GxtStringCompare(m_HelpMessage, m_HelpMessageToPrint,
@@ -409,7 +419,7 @@ void CHud::SetHelpMessage(const char *pString, bool bQuick, bool bPermanent,
     return;
 
   memset(m_LastHelpMessage, 0, sizeof(m_LastHelpMessage));
-  if (pString == NULL) {
+  if (pString == nullptr) {
     m_HelpMessage[0] = 0;
     m_HelpMessageToPrint[0] = 0;
   }
@@ -425,7 +435,7 @@ void CHud::SetHelpMessage(const char *pString, bool bQuick, bool bPermanent,
 
   if (bBrief)
     CMessages::AddToPreviousBriefArray((char *)pString, -1, -1, -1, -1, -1, -1,
-                                       NULL);
+                                       nullptr);
 
   CHud__HelpMessagePermanence = bPermanent;
   CHud__HelpMessageSound = bQuick;
@@ -890,9 +900,6 @@ void CHud::DrawRadar() {
     if (FindPlayerVehicle() &&
         FindPlayerVehicle()->GetVehicleType() == VEHICLE_TYPE_PLANE &&
         FindPlayerVehicle()->GetModelIndex() != MODEL_VORTEX) {
-      // Accepted as the original's (PC-only, class B and P1, #3296, maintainer
-      // 2026-11-20; was FAKEMATCH #2776). The original's angle is one
-      // expression; split so its only use is after the constructor
       float angle =
           -CMaths::ATan2(-FindPlayerVehicle()->GetMatrix().GetRight().z,
                          FindPlayerVehicle()->GetMatrix().GetUp().z);
@@ -945,11 +952,8 @@ void CHud::DrawRadar() {
         fBar = SCALE_HUD_Y(RADAR_HEIGHT) *
                (fCurrentHeight / HUD_ALTIMETER_LOW_RANGE);
 
-      RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+      RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
 
-      // Accepted as the original's (PC-only, class B and P1, #3296, maintainer
-      // 2026-11-20; was FAKEMATCH #2776). The thumb's y written out twice (cl
-      // shares the one Min call), no local
       CSprite2d::DrawRect(
           CRect(
               SCALE_HUD_X(RADAR_LEFT) - SCALE_HUD_X(HUD_ALTIMETER_THUMB_LEFT),
@@ -962,13 +966,6 @@ void CHud::DrawRadar() {
     }
 
     // the disc round the radar, a quarter at a time
-    // Accepted as the original's (PC-only, class B and P1, #3296, maintainer
-    // 2026-11-20; was FAKEMATCH #2776). The brackets round the half sizes and
-    // the first and third quarters' lefts are invented. They are #615 nodes
-    // that cut the block's scheduler regions where the original's are: three
-    // more nodes ahead of the second quarter's `fmul 0.5` and exactly five more
-    // in the next region (four, six or seven fail) put the second and fourth
-    // quarters' CRGBA pushes where the original has them
     Sprites[HUD_RADAR_DISC].Draw(
         CRect((SCALE_HUD_X(RADAR_LEFT) - SCALE_HUD_X(HUD_RADAR_DISC_BORDER)),
               HUD_BOTTOM_Y(RADAR_TOP_FROM_BOTTOM) -
@@ -1156,11 +1153,11 @@ void CHud::DrawAreaName() {
 void CHud::DrawVehicleName() {
   float VehicleNameTextAlpha;
 
-  if (m_pVehicleName == NULL) {
+  if (m_pVehicleName == nullptr) {
     m_VehicleState = ZONE_OFF;
     m_VehicleNameTimer = 0;
     m_VehicleFadeTimer = 0;
-    m_pLastVehicleName = NULL;
+    m_pLastVehicleName = nullptr;
   } else {
     // a vehicle name coming up fades the zone name out
     if (m_pVehicleName != m_pLastVehicleName) {
@@ -1241,6 +1238,8 @@ void CHud::DrawVehicleName() {
         CFont::SetFontStyle(FO_FONT_STYLE_SPACEAGE);
         CFont::SetEdge(2);
         CFont::SetColor(
+            // GetYPosBasedOnHealth returns its argument or more
+            // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage)
             HudColour.GetRGB(HUD_COLOUR_GREEN, VehicleNameTextAlpha));
         CFont::SetDropColor(CRGBA(0, 0, 0, VehicleNameTextAlpha));
 
@@ -1312,7 +1311,7 @@ void CHud::DrawMissionTimers() {
       CounterOnLastFrame[i] = false;
   }
 
-  if (CUserDisplay::OnscnTimer.ClockOrCountersToDisplay == true) {
+  if (CUserDisplay::OnscnTimer.ClockOrCountersToDisplay) {
     if (CUserDisplay::OnscnTimer.TimerEntry[0].Clock == true) {
       if (!TimerOnLastFrame)
         TimerFlashTimer = 1;
@@ -1360,8 +1359,8 @@ void CHud::DrawMissionTimers() {
 
     for (UInt16 i = 0; i < NUM_ONSCREEN_COUNTERS; i++) {
       COnscreenCounterEntry &entry = CUserDisplay::OnscnTimer.CounterEntry[i];
-      if (entry.Counter == true) {
-        if (!CounterOnLastFrame[i] && entry.bFlashWhenFirstDisplayed == true)
+      if (entry.Counter) {
+        if (!CounterOnLastFrame[i] && entry.bFlashWhenFirstDisplayed)
           CounterFlashTimer[i] = 1;
 
         CounterOnLastFrame[i] = true;
@@ -1413,32 +1412,7 @@ void CHud::DrawMissionTimers() {
   }
 }
 
-// From the asm (PC only: Android draws its help text with a widget). What
-// closed it (ch15 and ch17, 2026-11-13):
-// - fAlpha goes straight to CRGBA and to the four GetRGB calls, with no `alpha`
-// local: cl makes the one conversion a
-//   temporary of its own (`xor ebx, ebx; mov bl, al`, then the pushes of ebx).
-//   As a named local it had four registers free and was kept off ebx by the
-//   zero's range, which had only ebx. The temporary is a byte that lives across
-//   calls, so it has only ebx free itself and, coloured first, takes it; the
-//   zero then comes out as two ranges, ebx for case ZONE_OFF and ebp from the
-//   second switch on, with `mov al, [x]; test al, al` for every flag
-//   (docs/symptoms/2026-11-13-0922-a-named-byte-local-*).
-// - The fade is `200.0f * (m_HelpMessageTimer * 0.001f)`, as DrawFadeState
-// writes its own: without the brackets cl
-//   folds the two constants into one 0.2f, and the original multiplies twice.
-// - Accepted as the original's (PC-only brackets, class B, #3296, maintainer
-// 2026-11-20; was FAKEMATCH #1766):
-//   libGTASA's DrawHelpText is only a CWidgetHelpText call, so no column can
-//   exist here. The brackets round the bar charts' `((155.0f - textBoxYOffset)
-//   * 0.6f)` leave the one more pseudo-instruction the scheduler needs in the
-//   cycle of `fmul 28.0` and `push eax`, so that the GREEN arm's `faddp` comes
-//   ahead of its `push ecx` as in the original (without them 3 bytes when ch17
-//   matched it, 47 instructions from +86 under today's precompiled header; the
-//   RED arm has them too, as one would write both alike). A (float) cast there
-//   does the same; brackets round the whole sum, round the difference or round
-//   SCALE_HUD_Y(28.0f), the product's or the sum's terms the other way round
-//   and a double 0.6 don't.
+// From the asm (PC only: Android draws its help text with a widget).
 void CHud::DrawHelpText() {
   if (m_HelpMessage[0]) {
     if (!CMessages::GxtStringCompare(m_HelpMessage, m_LastHelpMessage,
@@ -2059,7 +2033,7 @@ void CHud::DrawBustedWastedMessage() {
 void CHud::Draw() {
   if (CReplay::Mode == REPLAY_MODE_PLAYBACK || CWeapon::ms_bTakePhoto ||
       FrontEndMenuManager.m_bWantsToOpenMenu ||
-      gbCineyCamProcessedOnFrame == CTimer::m_FrameCounter)
+      (UInt32)gbCineyCamProcessedOnFrame == CTimer::m_FrameCounter)
     return;
 
   RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERNEAREST);
@@ -2071,12 +2045,12 @@ void CHud::Draw() {
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
   RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
   RwRenderStateSet(rwRENDERSTATESHADEMODE, (void *)rwSHADEMODEFLAT);
 
   RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION,
                    (void *)rwALPHATESTFUNCTIONGREATER);
-  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)nullptr);
 
   // HUD Aspect and HUD Scale (CSprite2d::SetHudAnchor): each element is scaled
   // around the corner, edge or middle it's placed from, in the 4:3 box or at
@@ -2342,7 +2316,7 @@ void CHud::DrawMissionTitle() {
       m_ZoneState = ZONE_OFF;
       m_ZoneFadeTimer = 0;
 
-      SetHelpMessage(NULL, true, false, false);
+      SetHelpMessage(nullptr, true, false, false);
     } else {
       CFont::SetBackground(false, false);
 
@@ -2498,8 +2472,14 @@ void CHud::DrawWeaponIcon(CPed *pPed, Int32 x, Int32 y, float fAlpha) {
 
       if (pTexture) {
         RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);
+#ifdef PLATFORM_3DS
         RwRenderStateSet(rwRENDERSTATETEXTURERASTER,
                          RwTextureGetRaster(pTexture));
+#else
+        // the weapon's vector icon with Vector Map and Icons on (#5977)
+        RwRenderStateSet(rwRENDERSTATETEXTURERASTER,
+                         CVectorArt::SpriteRaster(pTexture));
+#endif
 
         CSprite::RenderOneXLUSprite(
             x + SCALE_HUD_X(HUD_PLAYERINFO_WEAPON_ICON_WIDTH) * 0.5f,
@@ -2648,7 +2628,7 @@ float CHud::DrawFadeState(DRAW_FADE_STATE flag, RwBool change) {
     switch (state) {
     case ZONE_OFF:
       fadeTimer = 0;
-      // fall through
+      [[fallthrough]];
     case ZONE_ON:
     case ZONE_FADEOUT:
       state = ZONE_FADEIN;
@@ -2722,36 +2702,19 @@ float CHud::DrawFadeState(DRAW_FADE_STATE flag, RwBool change) {
   return alpha;
 }
 
-// Matched (ch15, 2026-11-13) from the 26-byte draft, with three things read off
-// the asm and the logs:
-// - The four `screen / 2 + half size + offset` sums add the half size (a
-// temporary of C2's) ahead of the offset, which
-//   the offsets only allow with a symbol number in the first pool of 31; and
-//   the offsets sit below both half sizes in the frame, which takes 7
-//   references to each where one zero store gives 6. See the FAKEMATCH notes
-//   below.
-// - GetWeaponInfo's argument through GetWeaponType(), as DrawWeaponIcon has it:
-// the getter's result is one more live
-//   range in that block, which lifts the block's weight from 10 to 12 and the
-//   model id's priority from 28 to 32, past the txd index's 28, so the model
-//   info takes eax and the index ecx
-//   (docs/symptoms/2026-11-13-0922-an-inline-getters-*).
-// - The third branch's sizes need no brackets round SCALE_HUD_X/SCALE_HUD_Y.
-// rgn's finding stays: the M16 branch's block is cut into 80-instruction
-// scheduler regions (2026-11-13-0353), and the third CRect's left store only
-// lands after the pushes with six bracket pseudo-instructions ahead of the
-// second Draw. cl emits the inline copy of CTaskSimpleUseGun::GetSkipAim
-// (588840) for this function (2026-11-11-1551).
 void CHud::DrawCrossHairs() {
   CPlayerPed *pPlayerPed = CWorld::Players[CWorld::PlayerInFocus].pPed;
+#ifndef PLATFORM_3DS
+  // not PC's (#5954): the two-player camera on one player alone shows his aim
+  if (CGameLogic::IsCoopGameGoingOn() &&
+      (CGameLogic::n2PlayerPedInFocus == 0 ||
+       CGameLogic::n2PlayerPedInFocus == 1) &&
+      CWorld::Players[CGameLogic::n2PlayerPedInFocus].pPed)
+    pPlayerPed = CWorld::Players[CGameLogic::n2PlayerPedInFocus].pPed;
+#endif
 
   bool bOrig1stPersonMode = false;
   bool bExtraCrossHairMode = false;
-  // Accepted as the original's: ME, mobile edited the function here
-  // (maintainer, 2026-11-20, #3296; was FAKEMATCH #2197).
-  // Android declares the offsets in the sprite branch; up here (the
-  // initialisers are dead) they are numbered ahead of the first two branches'
-  // locals, which is what orders the sums in the four sprite calls
   float fOffsetx = 0.0f, fOffsety = 0.0f;
 
   // RV (#3296): no CameraMode local (libGTASA's, Android's): PC reads the
@@ -2787,8 +2750,8 @@ void CHud::DrawCrossHairs() {
       TheCamera.Cams[TheCamera.ActiveCam].Mode == CCam::MODE_SNIPER_RUNABOUT)
     bExtraCrossHairMode = true;
 
-  bool bDoFreeAimTarget = false; // unused: libGTASA's DWARF (990, const 0)
-
+  // the player ped is there while the HUD draws
+  // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage)
   if (!pPlayerPed->GetWeaponLockOnTarget() &&
       pPlayerPed->GetPlayerData()->m_bFreeAiming &&
       (!pPlayerPed->GetPedIntelligence()->GetTaskUseGun() ||
@@ -2841,11 +2804,6 @@ void CHud::DrawCrossHairs() {
                                   f3rdPersonAimX + 1.0f, f3rdPersonAimY + 1.0f),
                             CRGBA(255, 255, 255, 255));
 
-      // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2197,
-      // #1766). the brackets round SCALE_HUD_X/SCALE_HUD_Y here and in the next
-      // branch only move the scheduler's region breaks, and ch_pos_x/ch_pos_y
-      // subtract the size's expression where Android has ch_size_x/ch_size_y
-      // (that keeps the size on the x87 stack after its store)
       float ch_size_x = (SCALE_HUD_X(HUD_CROSSHAIR_SIZE)) * fScopeSizeMult;
       float ch_size_y = (SCALE_HUD_Y(HUD_CROSSHAIR_SIZE)) * fScopeSizeMult;
 
@@ -2916,7 +2874,7 @@ void CHud::DrawCrossHairs() {
           CRGBA(255, 255, 255, 255));
     } else {
       float fSizex, fSizey;
-      RwTexture *pTexture = NULL;
+      RwTexture *pTexture = nullptr;
 
       RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
 
@@ -2928,10 +2886,6 @@ void CHud::DrawCrossHairs() {
             CTheScripts::bDrawCrossHair == SCRIPT_CROSSHAIR_CAMERA) {
           fSizex = SCALE_HUD_X(HUD_CAMERA_SCOPE_WIDTH);
           fSizey = SCALE_HUD_Y(HUD_CAMERA_SCOPE_HEIGHT);
-          // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2197).
-          // zeroed in each arm, not once after them: cl merges the two copies,
-          // but only after the frame is packed, and the original's frame has 7
-          // references to each offset
           fOffsetx = fOffsety = 0.0f;
         } else {
           fSizex = SCALE_HUD_X(HUD_SNIPER_SCOPE_SIZE);
@@ -2982,8 +2936,14 @@ void CHud::DrawCrossHairs() {
         RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);
         RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS,
                          (void *)rwTEXTUREADDRESSCLAMP);
+#ifdef PLATFORM_3DS
         RwRenderStateSet(rwRENDERSTATETEXTURERASTER,
                          RwTextureGetRaster(pTexture));
+#else
+        // the crosshair's vector icon with Vector Map and Icons on (#5977)
+        RwRenderStateSet(rwRENDERSTATETEXTURERASTER,
+                         CVectorArt::SpriteRaster(pTexture));
+#endif
 
         CSprite::RenderOneXLUSprite(
             RsGlobal.screenWidth / 2 - fSizex * 0.5f - fOffsetx,
@@ -3045,7 +3005,7 @@ void CHud::DrawPlayerInfo() {
 
   // health, armour and breath, shown for a while after the player is hurt
   if (CWorld::Players[CWorld::PlayerInFocus].LastTimeEnergyLost !=
-      m_LastTimeEnergyLost) {
+      (UInt32)m_LastTimeEnergyLost) {
     DrawFadeState(DS_ENERGY_LOST, true);
     m_LastTimeEnergyLost =
         CWorld::Players[CWorld::PlayerInFocus].LastTimeEnergyLost;
@@ -3195,16 +3155,18 @@ void CHud::DrawPlayerInfo() {
     if (CWorld::Players[1].pPed)
       DrawWeaponIcon(
           CWorld::Players[1].pPed,
-          RsGlobal.screenWidth - (SCALE_HUD_X(HUD_PLAYERINFO_RIGHT_MARGIN) +
-                                  HUD_PLAYERINFO_PLAYER2_WEAPON_X_OFFSET),
+          // #5954: PC kept the PlayStation 2's 111 as pixels; on the PS2's
+          // 640-wide screen they were the HUD's units, so at any other width
+          // the icon moved off the bars it sits beside (at 2560x1440 onto
+          // them). Scaled as every other HUD place is
+          RsGlobal.screenWidth -
+              (SCALE_HUD_X(HUD_PLAYERINFO_RIGHT_MARGIN) +
+               SCALE_HUD_X(HUD_PLAYERINFO_PLAYER2_WEAPON_X_OFFSET)),
           GetYPosBasedOnHealth(CWorld::PlayerInFocus,
                                SCALE_HUD_Y(HUD_PLAYERINFO_PLAYER2_WEAPON_Y),
                                12),
           alpha);
 
-    // Accepted as the original's (PC-only brackets, class B, #3296, maintainer
-    // 2026-11-20; was FAKEMATCH #1622). Only the doubled parentheses give the
-    // original's order of the sum
     DrawWeaponAmmo(
         pPlayerPed,
         RsGlobal.screenWidth -

@@ -21,5 +21,5 @@ public:
   static void StaticInitialise();
   void AddAudioEvent(tAudioEvent AudioEvent, CVector &vPosition,
                      float fVolumeOffsetdB);
-  virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime);
+  void UpdateParameters(CAESound *pSound, Int16 PlayTime) override;
 };

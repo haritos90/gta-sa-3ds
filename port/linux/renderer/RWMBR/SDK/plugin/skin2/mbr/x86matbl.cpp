@@ -11,7 +11,7 @@
 
 RwMatrix *_rpSkinPrepareAtomicMatrix(RpAtomic *atomic, RpSkin *skin,
                                      RpHAnimHierarchy *hierarchy) {
-  RwMatrix *matrixArray = NULL;
+  RwMatrix *matrixArray = nullptr;
 
   if (hierarchy) {
     RwInt32 i;
@@ -62,7 +62,7 @@ RwMatrix *_rpSkinPrepareAtomicMatrix(RpAtomic *atomic, RpSkin *skin,
 
 RwMatrix *_rpSkinPrepareAtomicMatrixWorldSpace(RpAtomic *atomic, RpSkin *skin,
                                                RpHAnimHierarchy *hierarchy) {
-  RwMatrix *matrixArray = NULL;
+  RwMatrix *matrixArray = nullptr;
 
   if (hierarchy) {
     RwInt32 i;

@@ -24,8 +24,6 @@ float CCurves::CalcSpeedVariationInBend(const CVector &startCoors,
                                         const CVector &endCoors,
                                         float StartDirX, float StartDirY,
                                         float EndDirX, float EndDirY) {
-  float ReturnVal; // unused: libGTASA's DWARF declares it (curves.cpp:245) with
-                   // no location; the arms return
 
   float DotProduct = StartDirX * EndDirX + StartDirY * EndDirY;
 
@@ -95,7 +93,7 @@ void CCurves::CalcCurvePoint(const CVector &startCoors, const CVector &endCoors,
   Time = MIN(Time, 1.0f);
 
   float StraightDist1, StraightDist2, BendDist, BendDist_Time, CurrentDist_Time,
-      Interpol, TotalDist_Time, OurTime;
+      Interpol, TotalDist_Time;
   float BendDistOneSegment;
   CVector CoorsOnLine1, CoorsOnLine2;
 

@@ -30,7 +30,7 @@ CScriptedEffectPairs
 bool CScripted2dEffects::ms_useAgainFlags[MAX_NUM_SCRIPTED_EFFECTS];
 float CScripted2dEffects::ms_radii[MAX_NUM_SCRIPTED_EFFECTS];
 
-typedef struct {
+using OldLightAttrFileStructure = struct {
   RwRGBA m_colour;
   float m_lodDistance;
   float m_size;
@@ -45,9 +45,9 @@ typedef struct {
   char m_shadowTex[EFFECT_TEXTURE_NAME_LENGTH];
   uint8 m_shadowDepth;
   uint8 m_extraFlags;
-} OldLightAttrFileStructure;
+};
 
-typedef struct {
+using LightAttrFileStructure = struct {
   RwRGBA m_colour;
   float m_lodDistance;
   float m_size;
@@ -65,13 +65,13 @@ typedef struct {
   int8 m_lightDirX;
   int8 m_lightDirY;
   int8 m_lightDirZ;
-} LightAttrFileStructure;
+};
 
-typedef struct {
+using ParticleAttrFileStructure = struct {
   char m_name[EFFECT_PARTICLE_NAME_LENGTH];
-} ParticleAttrFileStructure;
+};
 
-typedef struct {
+using PedQueueAttrFileStructure = struct {
   int32 type;
   float dx;
   float dy;
@@ -86,7 +86,7 @@ typedef struct {
   int32 interest;
   int16 lookAt;
   int16 flags;
-} PedQueueAttrFileStructure;
+};
 
 struct RoadsignAttrFileStructure {
   float width;
@@ -155,13 +155,13 @@ int CScripted2dEffects::GetIndex(const C2dEffect *pEffect) {
 
 static void *RpGeometry2dEffectConstructor(void *pGeometry, RwInt32 offset,
                                            RwInt32 size) {
-  *RWPLUGINOFFSET(void *, pGeometry, g2dEffectPluginOffset) = NULL;
+  *RWPLUGINOFFSET(void *, pGeometry, g2dEffectPluginOffset) = nullptr;
   return pGeometry;
 }
 
 static void *RpGeometry2dEffectCopy(void *pGeometry, const void *pOtherGeometry,
                                     RwInt32 offset, RwInt32 size) {
-  *RWPLUGINOFFSET(void *, pGeometry, g2dEffectPluginOffset) = NULL;
+  *RWPLUGINOFFSET(void *, pGeometry, g2dEffectPluginOffset) = nullptr;
   return pGeometry;
 }
 
@@ -185,7 +185,7 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len,
         CMemoryMgr::Malloc(num * sizeof(C2dEffect) + sizeof(uint32), 0);
     C2dEffect *pEffects = (C2dEffect *)((uint8 *)pBuffer + sizeof(uint32));
 
-    for (int32 i = 0; i < num; i++) {
+    for (int32 i = 0; (uint32)i < num; i++) {
       bool bFail = false;
 
       RwStreamRead(pStream, &pEffects[i].m_posn, sizeof(CVector));
@@ -218,9 +218,9 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len,
           CTxdStore::PushCurrentTxd();
           CTxdStore::SetCurrentTxd(particleTxdSlot);
           pEffects[i].attr.l.m_pCoronaTex =
-              RwTextureRead(light.m_coronaTex, NULL);
+              RwTextureRead(light.m_coronaTex, nullptr);
           pEffects[i].attr.l.m_pShadowTex =
-              RwTextureRead(light.m_shadowTex, NULL);
+              RwTextureRead(light.m_shadowTex, nullptr);
           CTxdStore::PopCurrentTxd();
         } else if (effectFileSize == sizeof(OldLightAttrFileStructure)) {
           // the old format has no light direction: it defaults to (0, 0, 100)
@@ -244,9 +244,9 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len,
           CTxdStore::PushCurrentTxd();
           CTxdStore::SetCurrentTxd(particleTxdSlot);
           pEffects[i].attr.l.m_pCoronaTex =
-              RwTextureRead(light.m_coronaTex, NULL);
+              RwTextureRead(light.m_coronaTex, nullptr);
           pEffects[i].attr.l.m_pShadowTex =
-              RwTextureRead(light.m_shadowTex, NULL);
+              RwTextureRead(light.m_shadowTex, nullptr);
           CTxdStore::PopCurrentTxd();
         } else {
           bFail = true;
@@ -273,7 +273,7 @@ static RwStream *RpGeometry2dEffectStreamRead(RwStream *pStream, RwInt32 len,
           attrRoadsign->rotY = fsRoadsign.rotY;
           attrRoadsign->rotZ = fsRoadsign.rotZ;
           attrRoadsign->flags = fsRoadsign.flags;
-          attrRoadsign->m_rsAtomic = NULL;
+          attrRoadsign->m_rsAtomic = nullptr;
 
           char *dstTextTabPtr =
               (char *)CMemoryMgr::Malloc(sizeof(fsRoadsign.textTabPtr), 0);
@@ -481,11 +481,6 @@ uint16 C2dEffect::Roadsign_GetPaletteIDFromFlags(CRoadsignAttrFlags rsFlags) {
   return palID;
 }
 
-// FAKEMATCH (#4399): libGTASA has this constructor in class in 2DEffect.h.
-// Defined here, it comes out where the original's 2dEffect.obj has it (6fa6d0,
-// ahead of Init); in class it inlines the later Flush and waits until last.
-inline CEffectUserList::CEffectUserList() { Flush(); }
-
 void CScripted2dEffects::Init() {
   int i;
 
@@ -534,7 +529,8 @@ CScripted2dEffects::GetEffectPairs(const C2dEffect *pEffect) {
 
 static void *RpGeometry2dEffectDestructor(void *pGeometry, RwInt32 offset,
                                           RwInt32 size) {
-  for (int32 i = 0; i < RpGeometryGetNum2dEffects((RpGeometry *)pGeometry); i++)
+  for (int32 i = 0;
+       (uint32)i < RpGeometryGetNum2dEffects((RpGeometry *)pGeometry); i++)
     RpGeometryGet2dEffect((RpGeometry *)pGeometry, i)->Shutdown();
 
   if (*RWPLUGINOFFSET(void *, pGeometry, g2dEffectPluginOffset))

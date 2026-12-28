@@ -164,7 +164,7 @@ int CurrentTid() {
 // calendar's (H. Hinnant's algorithm)
 void LocalTime(int *year, int *month, int *day, int *hour, int *minute,
                int *second) {
-  long long t = (long long)time(NULL) + utcOffset;
+  long long t = (long long)time(nullptr) + utcOffset;
   long long days = t / 86400, rest = t % 86400;
   if (rest < 0) {
     rest += 86400;
@@ -230,7 +230,7 @@ void AppendThreadName(Text &out, int tid) {
 // the crash's program counter and stack pointer, from its context (Linux's;
 // NULL where unknown)
 void ContextRegisters(void *context, void **pc, void **sp) {
-  *pc = *sp = NULL;
+  *pc = *sp = nullptr;
 #if defined(__linux__)
   ucontext_t *uc = (ucontext_t *)context;
   if (!uc)
@@ -349,7 +349,7 @@ void CrashHandler(int signal, siginfo_t *info, void *context) {
     // another thread's: it waits for the first report, then the game ends
     for (int i = 0; i < 300; i++) {
       struct timespec wait = {0, 100000000};
-      nanosleep(&wait, NULL);
+      nanosleep(&wait, nullptr);
     }
     _exit(128 + crash.signal);
   }
@@ -357,7 +357,7 @@ void CrashHandler(int signal, siginfo_t *info, void *context) {
   crash.signal = signal;
   crash.code = info ? info->si_code : 0;
   crash.what = CodeName(signal, crash.code);
-  crash.address = info ? info->si_addr : NULL;
+  crash.address = info ? info->si_addr : nullptr;
   crash.tid = self;
   void *sp;
   ContextRegisters(context, &crash.pc, &sp);
@@ -457,12 +457,12 @@ void PortCrashReportInstall(void (*describe)(char *text, unsigned size)) {
   crash.watchdogTid = -1;
   const char *folder = PortUserDirectory();
   strncpy(userFolder, folder ? folder : "", sizeof(userFolder) - 1);
-  time_t now = time(NULL);
+  time_t now = time(nullptr);
   struct tm local;
   localtime_r(&now, &local);
   utcOffset = local.tm_gmtoff;
 #if defined(__linux__)
-  dl_iterate_phdr(FindExe, NULL);
+  dl_iterate_phdr(FindExe, nullptr);
 #endif
   // backtrace() loads libgcc's unwinder on its first call: done here, not in
   // the handler
@@ -475,7 +475,7 @@ void PortCrashReportInstall(void (*describe)(char *text, unsigned size)) {
   alternate.ss_sp = crashStack;
   alternate.ss_size = sizeof(crashStack);
   alternate.ss_flags = 0;
-  sigaltstack(&alternate, NULL);
+  sigaltstack(&alternate, nullptr);
   struct sigaction action;
   memset(&action, 0, sizeof(action));
   action.sa_sigaction = CrashHandler;
@@ -484,7 +484,7 @@ void PortCrashReportInstall(void (*describe)(char *text, unsigned size)) {
   sigemptyset(&action.sa_mask);
   const int signals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT};
   for (unsigned i = 0; i < sizeof(signals) / sizeof(signals[0]); i++)
-    sigaction(signals[i], &action, NULL);
+    sigaction(signals[i], &action, nullptr);
 }
 
 // on the watchdog's thread as it starts, read by a crashing thread's handler:

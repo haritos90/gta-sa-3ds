@@ -241,7 +241,7 @@ enum {
 #define VEHICLE_SUN_GLARE_CORONA_ID_OFFSET 27 // real name unknown
 #define VEHICLE_ROPE_ID_OFFSET 29             // real name unknown
 
-typedef struct {
+struct tHydraulicData {
   float fStdUpper;
   float fStdLower;
   float fJackedUpper;
@@ -249,7 +249,7 @@ typedef struct {
   float fStoppedUpper;
   float fStoppedLower;
   float aScriptControl[4]; // #4452: one a wheel, as Android has it
-} tHydraulicData;
+};
 
 // Each run of member functions is in libGTASA's DWARF declaration order, the
 // order of the original's copies of the inline bodies (cl 13 writes them out in
@@ -460,22 +460,21 @@ public:
   // in-class bodies: the door overloads (:517-527; cl gathers each overload set
   // at its first declaration's slot, the later declaration first) and
   // FlagToDestroyWhenNextProcessed (:645, CEntity's slot)
-  virtual ~CVehicle();                      // vtable 0
-  virtual void SetModelIndex(uint32 index); // vtable 5
-  virtual void DeleteRwObject();            // vtable 8
-  virtual void SpecialEntityPreCollisionStuff(CPhysical *pPhysical,
-                                              bool bDoingShift,
-                                              bool &bSkipTestEntirely,
-                                              bool &bSkipCol,
-                                              bool &bForceBuildingCol,
-                                              bool &bForceSoftCol); // vtable 15
-  virtual uint8
-  SpecialEntityCalcCollisionSteps(bool &bDoPreCheckAtFullSpeed,
-                                  bool &bDoPreCheckAtHalfSpeed); // vtable 16
-  virtual void PreRender();                                      // vtable 17
-  virtual void Render();                                         // vtable 18
-  virtual bool SetupLighting();                                  // vtable 19
-  virtual void RemoveLighting(bool reset);                       // vtable 20
+  ~CVehicle() override;                      // vtable 0
+  void SetModelIndex(uint32 index) override; // vtable 5
+  void DeleteRwObject() override;            // vtable 8
+  void
+  SpecialEntityPreCollisionStuff(CPhysical *pPhysical, bool bDoingShift,
+                                 bool &bSkipTestEntirely, bool &bSkipCol,
+                                 bool &bForceBuildingCol,
+                                 bool &bForceSoftCol) override; // vtable 15
+  uint8 SpecialEntityCalcCollisionSteps(
+      bool &bDoPreCheckAtFullSpeed,
+      bool &bDoPreCheckAtHalfSpeed) override;                    // vtable 16
+  void PreRender() override;                                     // vtable 17
+  void Render() override;                                        // vtable 18
+  bool SetupLighting() override;                                 // vtable 19
+  void RemoveLighting(bool reset) override;                      // vtable 20
   virtual void ProcessControlCollisionCheck(bool bDoMovement) {} // vtable 23
   virtual void ProcessControlInputs(uint8 CtrlNum) {}            // vtable 24
   virtual void GetComponentWorldPosition(int32 component, CVector &posn) {
@@ -524,9 +523,9 @@ public:
     return false;
   } // vtable 45
   virtual void ProcessDrivingAnims(CPed *pPed,
-                                   bool8 playRadioAnim);    // vtable 46
-  virtual CRideAnimData *GetRideAnimData() { return NULL; } // vtable 47
-  virtual void SetupSuspensionLines() {}                    // vtable 48
+                                   bool8 playRadioAnim);       // vtable 46
+  virtual CRideAnimData *GetRideAnimData() { return nullptr; } // vtable 47
+  virtual void SetupSuspensionLines() {}                       // vtable 48
   virtual CVector AddMovingCollisionSpeed(CVector &vecOffset) {
     return CVector(0.0f, 0.0f, 0.0f);
   } // vtable 49
@@ -550,7 +549,7 @@ public:
                              eWeaponType weaponType) {}        // vtable 56
   virtual bool CanPedStepOutCar(bool bIgnoreSpeedCheck) const; // vtable 57
   virtual bool CanPedJumpOutCar(CPed *pPed) const;             // vtable 58
-  virtual void FlagToDestroyWhenNextProcessed() {}             // vtable 21
+  void FlagToDestroyWhenNextProcessed() override {}            // vtable 21
   virtual bool GetTowHitchPos(CVector &vecResult, bool bGenericPosOk,
                               CVehicle *pVeh); // vtable 59
   virtual bool GetTowBarPos(CVector &vecResult, bool bGenericPosOk,
@@ -812,6 +811,13 @@ public:
   void SetRopeHeightForHeli(float RopeHeight);
   int GetPlaneNumGuns();
   static void SetComponentAtomicAlpha(RpAtomic *pAtomic, int32 nAlpha);
+  // PS2 Visuals (#5791): whether a component's textures carry alpha, as the
+  // blurred rotor and propeller discs' must to fade in (Vehicle.cpp)
+  static bool8 ComponentAtomicHasTextureAlpha(RpAtomic *pAtomic);
+  // PS2 Visuals (#5791): no alpha test for this vehicle's draw, its alpha
+  // atomics included, while its rotor or propeller crossfades;
+  // ResetAfterRender puts the reference back (Vehicle.cpp)
+  static void BlurCrossfadeRenderStates();
   // libGTASA's DWARF declares this (Vehicle.h:671); no libGTASA unit defines
   // it: a payment (#3499)
   static void HeliDustGenerate(CEntity *, float, float, int32);

@@ -60,15 +60,15 @@ enum {
   DT_PANEL_MISSING,
 };
 
-typedef enum {
+enum eWheels {
   FRONT_LEFT_WHEEL,
   REAR_LEFT_WHEEL,
   FRONT_RIGHT_WHEEL,
   REAR_RIGHT_WHEEL,
   MAX_WHEELS,
-} eWheels;
+};
 
-typedef enum {
+enum eDoors {
   BONNET,
   BOOT,
   FRONT_LEFT_DOOR,
@@ -76,9 +76,9 @@ typedef enum {
   REAR_LEFT_DOOR,
   REAR_RIGHT_DOOR,
   MAX_DOORS,
-} eDoors;
+};
 
-typedef enum {
+enum ePanels {
   FRONT_LEFT_PANEL,
   FRONT_RIGHT_PANEL,
   REAR_LEFT_PANEL,
@@ -87,15 +87,15 @@ typedef enum {
   FRONT_BUMPER,
   REAR_BUMPER,
   MAX_PANELS,
-} ePanels;
+};
 
-typedef enum {
+enum eLights {
   LEFT_HEADLIGHT,
   RIGHT_HEADLIGHT,
   LEFT_TAIL_LIGHT,
   RIGHT_TAIL_LIGHT,
   MAX_LIGHTS,
-} eLights;
+};
 
 // how m_Lights and m_Panels pack their statuses: 2 bits a light, 4 bits a
 // panel, and an aeroplane's components (from PLANE_STATIC_PROP) in m_Panels at

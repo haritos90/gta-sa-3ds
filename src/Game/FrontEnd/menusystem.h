@@ -92,7 +92,7 @@ private:
   static uint8 num_menus_in_use;
 
 public:
-  static uint8 CreateNewMenu(uint8 type, char *Header, float x, float y,
+  static uint8 CreateNewMenu(uint8 type, const char *Header, float x, float y,
                              float column_size, uint8 num_columns, bool8 input,
                              bool8 border, uint8 orientation);
   static void SwitchOffMenu(uint8 id);
@@ -115,10 +115,13 @@ public:
                                           UInt8 RowIndex, char *String,
                                           Int32 FirstNumber,
                                           Int32 SecondNumber);
-  static void InsertMenu(uint8 id, uint8 column, char *Header, char *Item1,
-                         char *Item2, char *Item3, char *Item4, char *Item5,
-                         char *Item6, char *Item7, char *Item8, char *Item9,
-                         char *Item10, char *Item11, char *Item12);
+  static void InsertMenu(uint8 id, uint8 column, const char *Header,
+                         const char *Item1, const char *Item2,
+                         const char *Item3, const char *Item4,
+                         const char *Item5, const char *Item6,
+                         const char *Item7, const char *Item8,
+                         const char *Item9, const char *Item10,
+                         const char *Item11, const char *Item12);
   static void SetColumnWidth(uint8 id, uint8 column, uint16 size);
   static void SetColumnOrientation(uint8 id, uint8 column, uint8 orientation);
   static void SetHeaderOrientation(uint8 id, uint8 column, uint8 orientation);

@@ -17,7 +17,7 @@ template <typename T> struct TDBArray {
   unsigned int numEntries; // 0x4
   T *dataPtr;              // 0x8
 
-  TDBArray() : numAlloced(0), numEntries(0), dataPtr(NULL) {}
+  TDBArray() : numAlloced(0), numEntries(0), dataPtr(nullptr) {}
   TDBArray(int allocate) : numAlloced(0), numEntries(0), dataPtr(NULL) {
     Preallocate(allocate);
   }
@@ -108,7 +108,7 @@ template <typename T> struct TDBArray {
 
     if (dataPtr) {
       free(dataPtr);
-      dataPtr = NULL;
+      dataPtr = nullptr;
     }
 
     numAlloced = 0;

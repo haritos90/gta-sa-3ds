@@ -33,7 +33,7 @@ public:
   // out-of-line copy
   ~CPedScriptedTaskRecordData() {}
   bool IsVacant() const {
-    return m_pEvent == NULL && m_pTask == NULL && m_pPed == NULL;
+    return m_pEvent == nullptr && m_pTask == nullptr && m_pPed == nullptr;
   }
   void Flush();
   void Set(CPed *pPed, const int iCommandType,

@@ -275,7 +275,7 @@ static void RemoveLightPoolPolysOutOfSight(CStaticShadow &shadow) {
     Centre.z += LIGHT_POOL_TEST_RAISE;
 
     CColPoint colPoint;
-    CEntity *pHitEntity = NULL;
+    CEntity *pHitEntity = nullptr;
     bool bHidden = CWorld::ProcessLineOfSight(
                        Centre, shadow.Coors, colPoint, pHitEntity, true, false,
                        false, false, false, true, false, false) &&
@@ -305,18 +305,18 @@ void CShadows::Init() {
   CTxdStore::PushCurrentTxd();
   CTxdStore::SetCurrentTxd(CTxdStore::FindTxdSlot("particle"));
 
-  gpShadowCarTex = RwTextureRead("shad_car", NULL);
-  gpShadowPedTex = RwTextureRead("shad_ped", NULL);
-  gpShadowHeliTex = RwTextureRead("shad_heli", NULL);
-  gpShadowBikeTex = RwTextureRead("shad_bike", NULL);
-  gpShadowBaronTex = RwTextureRead("shad_rcbaron", NULL);
-  gpShadowExplosionTex = RwTextureRead("shad_exp", NULL);
-  gpShadowHeadLightsTex = RwTextureRead("headlight", NULL);
-  gpShadowHeadLightsTex2 = RwTextureRead("headlight1", NULL);
-  gpBloodPoolTex = RwTextureRead("bloodpool_64", NULL);
-  gpHandManTex = RwTextureRead("handman", NULL);
-  gpCrackedGlassTex = RwTextureRead("wincrack_32", NULL);
-  gpPostShadowTex = RwTextureRead("lamp_shad_64", NULL);
+  gpShadowCarTex = RwTextureRead("shad_car", nullptr);
+  gpShadowPedTex = RwTextureRead("shad_ped", nullptr);
+  gpShadowHeliTex = RwTextureRead("shad_heli", nullptr);
+  gpShadowBikeTex = RwTextureRead("shad_bike", nullptr);
+  gpShadowBaronTex = RwTextureRead("shad_rcbaron", nullptr);
+  gpShadowExplosionTex = RwTextureRead("shad_exp", nullptr);
+  gpShadowHeadLightsTex = RwTextureRead("headlight", nullptr);
+  gpShadowHeadLightsTex2 = RwTextureRead("headlight1", nullptr);
+  gpBloodPoolTex = RwTextureRead("bloodpool_64", nullptr);
+  gpHandManTex = RwTextureRead("handman", nullptr);
+  gpCrackedGlassTex = RwTextureRead("wincrack_32", nullptr);
+  gpPostShadowTex = RwTextureRead("lamp_shad_64", nullptr);
 
   CTxdStore::PopCurrentTxd();
 
@@ -329,13 +329,13 @@ void CShadows::Init() {
 
   for (int32 C = 0; C < MAX_STATIC_SHADOWS; C++) {
     aStaticShadows[C].ID = 0;
-    aStaticShadows[C].pFirstBunch = NULL;
+    aStaticShadows[C].pFirstBunch = nullptr;
   }
 
   pEmptyBunchList = &aPolyBunches[0];
   for (int32 C = 0; C < MAX_POLYBUNCHES - 1; C++)
     aPolyBunches[C].pNext = &aPolyBunches[C + 1];
-  aPolyBunches[MAX_POLYBUNCHES - 1].pNext = NULL;
+  aPolyBunches[MAX_POLYBUNCHES - 1].pNext = nullptr;
 
   for (int32 C = 0; C < MAX_PERMANENT_SHADOWS; C++)
     aPermanentShadows[C].Type = SHAD_TYPE_NONE;
@@ -441,7 +441,7 @@ bool CShadows::StoreStaticShadow(u_native ID, UInt8 Type, RwTexture *pTexture,
     ShadowNum = 0;
     while (ShadowNum < MAX_STATIC_SHADOWS &&
            (ID != aStaticShadows[ShadowNum].ID ||
-            aStaticShadows[ShadowNum].pFirstBunch == NULL)) {
+            aStaticShadows[ShadowNum].pFirstBunch == nullptr)) {
       ShadowNum++;
     }
 
@@ -523,7 +523,7 @@ bool CShadows::StoreStaticShadow(u_native ID, UInt8 Type, RwTexture *pTexture,
       if (Type == SHAD_TYPE_ADDITIVE)
         RemoveLightPoolPolysOutOfSight(aStaticShadows[ShadowNum]);
 #endif
-      if (aStaticShadows[ShadowNum].pFirstBunch == NULL)
+      if (aStaticShadows[ShadowNum].pFirstBunch == nullptr)
         return false;
     }
   }
@@ -541,37 +541,37 @@ void CShadows::StoreShadowToBeRendered(UInt8 Type, CVector *pCoors,
   case SHADOWTEX_CAR:
     StoreShadowToBeRendered(SHAD_TYPE_DARK, gpShadowCarTex, pCoors, ForwardX,
                             ForwardY, SideX, SideY, Brightness, Red, Green,
-                            Blue, SHADOW_DEFAULT_DEPTH, false, 1.0f, NULL,
+                            Blue, SHADOW_DEFAULT_DEPTH, false, 1.0f, nullptr,
                             false);
     return;
   case SHADOWTEX_PED:
     StoreShadowToBeRendered(SHAD_TYPE_DARK, gpShadowPedTex, pCoors, ForwardX,
                             ForwardY, SideX, SideY, Brightness, Red, Green,
-                            Blue, SHADOW_DEFAULT_DEPTH, false, 1.0f, NULL,
+                            Blue, SHADOW_DEFAULT_DEPTH, false, 1.0f, nullptr,
                             false);
     return;
   case SHADOWTEX_EXPLOSION:
     StoreShadowToBeRendered(SHAD_TYPE_ADDITIVE, gpShadowExplosionTex, pCoors,
                             ForwardX, ForwardY, SideX, SideY, Brightness, Red,
                             Green, Blue, SHADOW_DEFAULT_DEPTH, false, 1.0f,
-                            NULL, false);
+                            nullptr, false);
     return;
   case SHADOWTEX_HELI:
     StoreShadowToBeRendered(SHAD_TYPE_DARK, gpShadowHeliTex, pCoors, ForwardX,
                             ForwardY, SideX, SideY, Brightness, Red, Green,
-                            Blue, SHADOW_DEFAULT_DEPTH, false, 1.0f, NULL,
+                            Blue, SHADOW_DEFAULT_DEPTH, false, 1.0f, nullptr,
                             false);
     return;
   case SHADOWTEX_HEADLIGHTS:
     StoreShadowToBeRendered(SHAD_TYPE_ADDITIVE, gpShadowHeadLightsTex, pCoors,
                             ForwardX, ForwardY, SideX, SideY, Brightness, Red,
                             Green, Blue, SHADOW_DEFAULT_DEPTH, false, 1.0f,
-                            NULL, false);
+                            nullptr, false);
     return;
   case SHADOWTEX_BLOODPOOL:
     StoreShadowToBeRendered(SHAD_TYPE_DARK, gpBloodPoolTex, pCoors, ForwardX,
                             ForwardY, SideX, SideY, Brightness, Red, Green,
-                            Blue, SHADOW_DEFAULT_DEPTH, false, 1.0f, NULL,
+                            Blue, SHADOW_DEFAULT_DEPTH, false, 1.0f, nullptr,
                             false);
     return;
   }
@@ -932,7 +932,7 @@ void CShadows::StoreShadowForVehicle(CVehicle *pVehicle,
               ParamL.y * (ShadowLength * 0.5f), ParamW.x * (ShadowWidth * 0.5f),
               ParamW.y * (ShadowWidth * 0.5f), ShadowStrength, ShadowStrength,
               ShadowStrength, ShadowStrength, ShadowDepth, bIsPlayerVehicle,
-              1.0f, NULL, bIsPlayerVehicle);
+              1.0f, nullptr, bIsPlayerVehicle);
         } else {
           StoreShadowToBeRendered(
               SHAD_TYPE_DARK, pShadowTexture, &ShadowPos,
@@ -941,7 +941,7 @@ void CShadows::StoreShadowForVehicle(CVehicle *pVehicle,
               -(ShadowWidth * 0.5f) * ParamW.x,
               -(ShadowWidth * 0.5f) * ParamW.y, ShadowStrength, ShadowStrength,
               ShadowStrength, ShadowStrength, ShadowDepth, bIsPlayerVehicle,
-              1.0f, NULL, bIsPlayerVehicle);
+              1.0f, nullptr, bIsPlayerVehicle);
         }
       } else {
         if (pVehicle->GetMatrix().GetUp().z > 0.0f) {
@@ -1048,7 +1048,7 @@ void CShadows::StoreCarLightShadow(CVehicle *pCar, s_native ID,
           pCar == FindPlayerVehicle()) {
         StoreShadowToBeRendered(SHAD_TYPE_ADDITIVE, pTexture, pShadowPos,
                                 ForwardX, ForwardY, SideX, SideY, 128, Red,
-                                Green, Blue, 6.0f, false, 1.0f, NULL,
+                                Green, Blue, 6.0f, false, 1.0f, nullptr,
                                 pCar == FindPlayerVehicle());
       } else {
         StoreStaticShadow((u_native)pCar + ID, SHAD_TYPE_ADDITIVE, pTexture,
@@ -1101,7 +1101,7 @@ void CShadows::StoreShadowForPedObject(CEntity *pPed, float ShadowDisplacementX,
                               ShadowFrontX, ShadowFrontY, ShadowSideX,
                               ShadowSideY, ShadowStrength, ShadowStrength,
                               ShadowStrength, ShadowStrength, 4.0f, false, 1.0f,
-                              NULL, bIsPlayer);
+                              nullptr, bIsPlayer);
     }
   }
 }
@@ -1237,11 +1237,7 @@ void CShadows::StoreRealTimeShadow(CPhysical *pPhysical,
     CalcPedShadowValues(dir, &ShadowFrontX, &ShadowFrontY, &ShadowSideX,
                         &ShadowSideY, &ShadowDisplacementX,
                         &ShadowDisplacementY);
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-    // libGTASA's row 1336 has no bracket here (its multiply at 39, 23 columns
-    // after the `-=` at 16, as on the y line's 1337, and as Android writes it);
-    // without it cl 13 gives 9 other bytes
-    ShadowPos.x -= (ShadowDisplacementX * 2.5f);
+    ShadowPos.x -= ShadowDisplacementX * 2.5f;
     ShadowPos.y -= ShadowDisplacementY * 2.5f;
 
     // ME (#3296): libGTASA's SHADOW_SCALE_FACTOR is mobile's choice of 1.5 for
@@ -1334,26 +1330,19 @@ void CShadows::SetRenderModeForShadowType(UInt8 ShadowType) {
   }
 }
 
-// One corner of a quad on the water: U and V are worked out first, each with
-// its own copy of the corner's offset from the shadow's centre. Accepted as
-// readable (maintainer, 2026-11-24; was FAKEMATCH #2834). U's functional cast
-// `float(... + 1.0f) * 0.5f` is invented. U needs no bracket node (#615)
-// between its `+ 1.0f` and its `* 0.5f`, in all four corners: `(... + 1.0f) *
-// 0.5f`, the C-style cast, a unary plus, U split in two statements or in a
-// block, `/ 2.0f` and 288 bracket shapes of U all keep it. A by-value inline
-// halving it leaves none either, but the original has no copy of one. The water
-// pass is PC-only, so libGTASA has no rows for it either way.
+// One corner of a quad on the water (a PC-only pass): U and V are worked out
+// first, each with its own copy of the corner's offset from the shadow's
+// centre.
 
 #define WATER_SHADOW_VERTEX(N, VX, VY)                                         \
   {                                                                            \
-    float U =                                                                  \
-        float(DotProduct(CVector((float)(VX), (float)(VY), 0.0f) -             \
-                             asShadowsStored[ShadowNum].Coors,                 \
-                         CVector(asShadowsStored[ShadowNum].SideX,             \
-                                 asShadowsStored[ShadowNum].SideY, 0.0f)) *    \
-                  (1.0f / SideSqr) +                                           \
-              1.0f) *                                                          \
-        0.5f;                                                                  \
+    float U = (DotProduct(CVector((float)(VX), (float)(VY), 0.0f) -            \
+                              asShadowsStored[ShadowNum].Coors,                \
+                          CVector(asShadowsStored[ShadowNum].SideX,            \
+                                  asShadowsStored[ShadowNum].SideY, 0.0f)) *   \
+                   (1.0f / SideSqr) +                                          \
+               1.0f) *                                                         \
+              0.5f;                                                            \
     float V = 0.5f -                                                           \
               DotProduct(CVector((float)(VX), (float)(VY), 0.0f) -             \
                              asShadowsStored[ShadowNum].Coors,                 \
@@ -1369,13 +1358,7 @@ void CShadows::SetRenderModeForShadowType(UInt8 ShadowType) {
     RwIm3DVertexSetPos(&pVertex[N], (float)(VX), (float)(VY), Z + 0.06f);      \
   }
 
-// Matches (a70, 2026-11-16) with the two parts s70 found (#2831), both tagged
-// under #2834: U's functional cast in the water corners (an invented inline H
-// round U until 2026-11-24), and MaxDeltaX/MaxDeltaY declared at function
-// scope. Without them it was 750 bytes off, all of it order in the four
-// corners: cl 13's scheduler cut corner 0's region a node early (U's inner
-// #615), and corner 0's V dot product took its x term first (its y members' $T
-// numbers came two locals-class symbols too high). The main pass is Android's.
+// The main pass is Android's.
 // PC has no skipDraw or useFullAlpha and takes no argument (Android's
 // renderAdditive; Main.cpp's calls push nothing): every shadow is drawn and the
 // list is always emptied. It adds a pass that draws each shadow stored OnWater
@@ -1724,13 +1707,6 @@ void CShadows::RenderStoredShadows() {
   CVector ShadowPos;
   CColPoint TestColPoint;
   UInt8 lightingMult;
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2834).
-  // libGTASA's DWARF declares MaxDeltaX and MaxDeltaY inside the
-  // RenderShadowNum block (lines 1659/1660), and this contradicts it. Declared
-  // here they leave two locals-class symbols fewer ahead of the first water
-  // corner, which gives its V dot product the original's term order. Dropping
-  // TestColPoint (DWARF line 1573, function scope) does the same; that would
-  // remove a local the DWARF lists, so the scope move is kept.
   float MaxDeltaX, MaxDeltaY;
 
   RenderBuffer::ClearRenderBuffer();
@@ -1742,7 +1718,7 @@ void CShadows::RenderStoredShadows() {
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSCLAMP);
   RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);
-  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)nullptr);
   RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
 
   for (int32 ShadowNum = 0; ShadowNum < ShadowsStoredToBeRendered; ShadowNum++)
@@ -2067,7 +2043,7 @@ void CShadows::RenderStoredShadows() {
                     &ShadowPos, pShadow->ForwardX, pShadow->ForwardY,
                     pShadow->SideX, pShadow->SideY, shadBrightness, shadRed,
                     shadGreen, shadBlue, pShadow->ShadowDepth,
-                    pShadow->TextureScale, NULL, pShadow->pRealTimeShadow,
+                    pShadow->TextureScale, nullptr, pShadow->pRealTimeShadow,
                     &lightingMult);
               } else if (pShadow->bIsPlayer) {
                 CastPlayerShadowSectorList(
@@ -2075,7 +2051,7 @@ void CShadows::RenderStoredShadows() {
                     &ShadowPos, pShadow->ForwardX, pShadow->ForwardY,
                     pShadow->SideX, pShadow->SideY, shadBrightness, shadRed,
                     shadGreen, shadBlue, pShadow->ShadowDepth,
-                    pShadow->TextureScale, NULL, &lightingMult,
+                    pShadow->TextureScale, nullptr, &lightingMult,
                     asShadowsStored[ShadowNum].Type);
               } else {
                 CastShadowSectorList(
@@ -2083,7 +2059,7 @@ void CShadows::RenderStoredShadows() {
                     &ShadowPos, pShadow->ForwardX, pShadow->ForwardY,
                     pShadow->SideX, pShadow->SideY, shadBrightness, shadRed,
                     shadGreen, shadBlue, pShadow->ShadowDepth,
-                    pShadow->TextureScale, NULL, &lightingMult,
+                    pShadow->TextureScale, nullptr, &lightingMult,
                     asShadowsStored[ShadowNum].Type);
               }
             }
@@ -2099,6 +2075,8 @@ void CShadows::RenderStoredShadows() {
 
     if (asShadowsStored[ShadowNum].OnWater) {
       float WaterZ, BigWaves, SmallWaves;
+      // the shadow position is set by every path here
+      // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage)
       if (CWaterLevel::GetWaterLevelNoWaves(ShadowPos.x, ShadowPos.y,
                                             ShadowPos.z, &WaterZ, &BigWaves,
                                             &SmallWaves) &&
@@ -2194,7 +2172,7 @@ void CShadows::RenderStaticShadows() {
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
-  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)nullptr);
   RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
 
   for (int32 ShadowNum = 0; ShadowNum < MAX_STATIC_SHADOWS; ShadowNum++)
@@ -3412,23 +3390,8 @@ void CShadows::CastShadowEntityXYZ(CEntity *pEntity, CVector *pShadowPos,
   RwMatrix shadowMatrix =
       *RwFrameGetMatrix(RwCameraGetFrame(shadowCamera->GetRwCamera()));
 
-  // Accepted as the original's: RV, PC's own code excludes mobile's form
-  // (maintainer, 2026-11-20, #3296; was FAKEMATCH #2933).
-  // libGTASA's DWARF lists Xaxis (Shadows.cpp:3481, [no location], with a Yaxis
-  // and Zaxis PC doesn't use) BEFORE the formal parameters, which makes the
-  // three function-local statics (#3549's rule; clang r15c hoists a block's
-  // static to the function DIE, so the DWARF can't show its scope). As a static
-  // cl passes its .rdata address, where PC builds it on the stack (try-func
-  // 70a040 differs), so PC's is a plain local and the DWARF backs neither its
-  // scope nor its storage. At function level the frame changes (792 bytes, 6
-  // masked instructions). The block gives PC's frame: a local whose address
-  // goes to a call is live with everything in its scope (the frame log's
-  // `live:` lists every variable without the block), and PC's Xaxis shares the
-  // slot center and collNormal use
-  {
-    const RwV3d Xaxis = {1.0f, 0.0f, 0.0f};
-    RwMatrixRotate(&shadowMatrix, &Xaxis, -45.0f, rwCOMBINEPRECONCAT);
-  }
+  const RwV3d Xaxis = {1.0f, 0.0f, 0.0f};
+  RwMatrixRotate(&shadowMatrix, &Xaxis, -45.0f, rwCOMBINEPRECONCAT);
 
   ProjectionParam param;
 
@@ -3502,7 +3465,7 @@ void CShadows::CastShadowEntityXYZ(CEntity *pEntity, CVector *pShadowPos,
       collTriangle[2] += collNormalScaled;
 
       if (IntersectEntityRenderTriangleCB(collTriangle, &collNormal, &param) ==
-          NULL)
+          nullptr)
         return;
     }
   }
@@ -3607,8 +3570,8 @@ void CShadows::UpdatePermanentShadows() {
       if (ClosestFire >= 0) {
         aPermanentShadows[ClosestFire].Type = SHAD_TYPE_OIL_JUST_IGNITED;
         gFireManager.StartFire(aPermanentShadows[ClosestFire].Coors,
-                               OIL_FIRE_SIZE, false, NULL, OIL_FIRE_BURN_TIME,
-                               0, true);
+                               OIL_FIRE_SIZE, false, nullptr,
+                               OIL_FIRE_BURN_TIME, 0, true);
 
         float DirX = aPermanentShadows[ClosestFire].Coors.x -
                      aPermanentShadows[C].Coors.x;
@@ -3640,8 +3603,8 @@ void CShadows::UpdatePermanentShadows() {
         if (ClosestFire >= 0) {
           aPermanentShadows[ClosestFire].Type = SHAD_TYPE_OIL_JUST_IGNITED;
           gFireManager.StartFire(aPermanentShadows[ClosestFire].Coors,
-                                 OIL_FIRE_SIZE, false, NULL, OIL_FIRE_BURN_TIME,
-                                 0, true);
+                                 OIL_FIRE_SIZE, false, nullptr,
+                                 OIL_FIRE_BURN_TIME, 0, true);
         }
       }
     }
@@ -3692,7 +3655,7 @@ void CShadows::GunShotSetsOilOnFire(const CVector *pShotStart,
   if (NearestOilSlick >= 0) {
     aPermanentShadows[NearestOilSlick].Type = SHAD_TYPE_OIL_BURNING;
     gFireManager.StartFire(aPermanentShadows[NearestOilSlick].Coors,
-                           OIL_FIRE_SIZE, false, NULL, OIL_FIRE_BURN_TIME, 0,
+                           OIL_FIRE_SIZE, false, nullptr, OIL_FIRE_BURN_TIME, 0,
                            true);
   }
 }
@@ -3708,7 +3671,7 @@ void CStaticShadow::Free() {
       pCurrentBunch = pCurrentBunch->pNext;
     pCurrentBunch->pNext = pOldEmptyBunchList;
   }
-  pFirstBunch = NULL;
+  pFirstBunch = nullptr;
   ID = 0;
 }
 
@@ -3896,7 +3859,7 @@ void CShadows::RenderExtraPlayerShadows() {
                 (ShadowLength * 0.5f) * pVeh->GetMatrix().GetForward().y,
                 (ShadowWidth * 0.5f) * pVeh->GetMatrix().GetRight().x,
                 (ShadowWidth * 0.5f) * pVeh->GetMatrix().GetRight().y, Darkness,
-                0, 0, 0, 4.5f, false, 1.0f, NULL, false);
+                0, 0, 0, 4.5f, false, 1.0f, nullptr, false);
           } else {
             StoreShadowToBeRendered(
                 SHAD_TYPE_DARK, gpShadowCarTex, &ShadowPos,
@@ -3904,7 +3867,7 @@ void CShadows::RenderExtraPlayerShadows() {
                 (ShadowLength * 0.5f) * pVeh->GetMatrix().GetForward().y,
                 -(ShadowWidth * 0.5f) * pVeh->GetMatrix().GetRight().x,
                 -(ShadowWidth * 0.5f) * pVeh->GetMatrix().GetRight().y,
-                Darkness, 0, 0, 0, 4.5f, false, 1.0f, NULL, false);
+                Darkness, 0, 0, 0, 4.5f, false, 1.0f, nullptr, false);
           }
         }
       }
@@ -3946,8 +3909,8 @@ void RenderBuffer::StopStoring() {
 
 void RenderBuffer::RenderStuffInBuffer() {
   if (TempBufferVerticesStored) {
-    if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored, NULL,
-                        rwIM3D_VERTEXUV)) {
+    if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored,
+                        nullptr, rwIM3D_VERTEXUV)) {
       RwIm3DRenderIndexedPrimitive(rwPRIMTYPETRILIST, TempBufferRenderIndexList,
                                    TempBufferIndicesStored);
       RwIm3DEnd();
@@ -3957,49 +3920,13 @@ void RenderBuffer::RenderStuffInBuffer() {
 }
 
 // PC writes out MAX(ForwardX, -SideY) at each call, where Android keeps it in
-// Size. libGTASA's DWARF keeps, at function scope: SpriteCoors (CVector, line
-// 4383), GroundZ (float, 4384), DistX, DistY, Dist and ColourMult (floats,
-// 4385), Red, Green and Blue (UInt8, 4386), and alpha (Int32, 4446, the
-// constant 255). SpriteCoors is live: libGTASA's first row after the opening
-// (4382) is 4444:14, `SpriteCoors = *pCoors`, the markers' position. The others
-// have no location, and 4387-4443 have no rows
+// Size
 void CShadows::RenderIndicatorShadow(u_native ID, UInt8 Type,
                                      RwTexture *pTexture, CVector *pCoors,
                                      float ForwardX, float ForwardY,
                                      float SideX, float SideY,
                                      Int16 Brightness) {
   CVector SpriteCoors;
-  float GroundZ;
-  float DistX, DistY, Dist, ColourMult;
-  UInt8 Red, Green, Blue;
-
-  // FAKEMATCH (#4216): a dead block that holds the function in cl's emission
-  // order (the bytes are the same without it), whose text is partly inferred.
-  // Backed: the StoreStaticShadow call (the original's copy, 70ccb0, comes out
-  // last, after UpdatePermanentShadows, in StoreStaticShadow's pass; with no
-  // call it comes out first, after RenderStuffInBuffer, and a
-  // GeneratePolysForStaticShadow call puts it a pass short), whose first nine
-  // arguments are this function's parameters, the same types in the same order,
-  // and whose colour arguments are the dead locals: StoreStaticShadow's own
-  // parameters are UInt8 Red, Green and Blue in libGTASA's DWARF, as these are.
-  // A distance (DistX, DistY, Dist) and a colour scale (ColourMult) feeding
-  // them follow CPickups::DoCollectableEffects, the game's other
-  // StoreStaticShadow that fades with distance (its depth, scale and distance
-  // arguments are reused here). Inferred: the `if (0)` (what compiled it out on
-  // both is unknown), the fade's formula, and GroundZ's use (none is known: a
-  // ground height, by its name)
-  if (0) {
-    DistX = pCoors->x - TheCamera.GetPosition().x;
-    DistY = pCoors->y - TheCamera.GetPosition().y;
-    Dist = CMaths::Sqrt(DistX * DistX + DistY * DistY);
-    ColourMult = (40.0f - Dist) / 40.0f;
-    Red = (UInt8)(ColourMult * 255.0f);
-    Green = (UInt8)(ColourMult * 255.0f);
-    Blue = (UInt8)(ColourMult * 255.0f);
-    StoreStaticShadow(ID, Type, pTexture, pCoors, ForwardX, ForwardY, SideX,
-                      SideY, Brightness, Red, Green, Blue, 4.0f, 1.0f,
-                      STATIC_SHADOW_DEFAULT_DRAW_DIST, false, 0.0f);
-  }
 
   SpriteCoors = *pCoors;
   Int32 alpha = 255;

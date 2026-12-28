@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_light: hand-built from shapes (Android 64x64 reference). Light: an orange ball (radial gradient, highlight right of centre) in a black ring.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_light">
+  <defs>
+    <radialGradient id="light-shade" cx="35" cy="31" r="18" fx="36" fy="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff07a"/>
+      <stop offset="0.45" stop-color="#ffba34"/>
+      <stop offset="1" stop-color="#ff9e08"/>
+    </radialGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000" style="fill:#000000">
+    <circle cx="32" cy="32" r="23.5"/>
+  </g>
+  <g id="light" inkscape:groupmode="layer" inkscape:label="light (radial gradient #light-shade)" style="fill:url(#light-shade)">
+    <circle cx="32" cy="32" r="17.5"/>
+  </g>
+</svg>

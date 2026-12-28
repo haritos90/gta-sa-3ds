@@ -34,9 +34,9 @@
 #include "../../rq/RenderQueue.h"
 #include "DXTTextureSwizzler.h"
 
-typedef unsigned char u1;
-typedef unsigned short u2;
-typedef unsigned int u4;
+using u1 = unsigned char;
+using u2 = unsigned short;
+using u4 = unsigned int;
 
 // #5726: use the context's GLAD table for the legacy GL upload overload too.
 #include <glad/loader.h>
@@ -418,12 +418,14 @@ u1 *dxtSwizzler_CreateUncompressedTexture16(GLenum format, unsigned int width,
   // Sizes that aren't multiples of 4 (mips under 4 pixels a side) decode into a
   // scratch image at least 4x4 first
   if (width % 4 != 0 || height % 4 != 0) {
-    pitch = Max<unsigned int>(width, 4);
-    startPixel = (u2 *)malloc(Max<unsigned int>(height, 4) * pitch * 2);
+    // whole blocks: the width and height rounded up to 4 (4 for a mip under
+    // 4, as before; a size like 6 overran the scratch image)
+    pitch = (width + 3) & ~3u;
+    startPixel = (u2 *)malloc(((height + 3) & ~3u) * pitch * 2);
     newPixel = startPixel;
   } else {
     pitch = width;
-    startPixel = NULL;
+    startPixel = nullptr;
     newPixel = newData;
   }
 
@@ -532,7 +534,7 @@ u1 *dxtSwizzler_CreateUncompressedTexture16(GLenum format, unsigned int width,
 
   case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
     newFormat = GL_UNSIGNED_SHORT_5_5_5_1;
-    // fall through
+    [[fallthrough]];
   case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
     for (u4 i = 0; i < numBlocks; i++) {
       dxtSwizzler_DecodeDXTColorBlock(curBlock, newPixel, pitch, true,
@@ -547,12 +549,17 @@ u1 *dxtSwizzler_CreateUncompressedTexture16(GLenum format, unsigned int width,
     break;
 
   default:
-    return NULL;
+    // (an unknown format: the buffers were leaked)
+    free(startPixel);
+    free(newData);
+    return nullptr;
   }
 
   if (width % 4 != 0 || height % 4 != 0) {
     for (u4 y = 0; y < height; y++) {
       for (u4 x = 0; x < width; x++) {
+        // the blocks wrote all of the scratch image
+        // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
         newData[y * width + x] = startPixel[y * pitch + x];
       }
     }
@@ -579,12 +586,14 @@ u1 *dxtSwizzler_CreateUncompressedTexture32(GLenum format, unsigned int width,
   u4 numBlocks = ((width + 3) / 4) * ((height + 3) / 4);
 
   if (width % 4 != 0 || height % 4 != 0) {
-    pitch = Max<unsigned int>(width, 4);
-    startPixel = (u4 *)malloc(Max<unsigned int>(height, 4) * pitch * 4);
+    // whole blocks: the width and height rounded up to 4 (4 for a mip under
+    // 4, as before; a size like 6 overran the scratch image)
+    pitch = (width + 3) & ~3u;
+    startPixel = (u4 *)malloc(((height + 3) & ~3u) * pitch * 4);
     newPixel = startPixel;
   } else {
     pitch = width;
-    startPixel = NULL;
+    startPixel = nullptr;
     newPixel = newData;
   }
 
@@ -704,12 +713,17 @@ u1 *dxtSwizzler_CreateUncompressedTexture32(GLenum format, unsigned int width,
     break;
 
   default:
-    return NULL;
+    // (an unknown format: the buffers were leaked)
+    free(startPixel);
+    free(newData);
+    return nullptr;
   }
 
   if (width % 4 != 0 || height % 4 != 0) {
     for (u4 y = 0; y < height; y++) {
       for (u4 x = 0; x < width; x++) {
+        // the blocks wrote all of the scratch image
+        // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
         newData[y * width + x] = startPixel[y * pitch + x];
       }
     }
@@ -728,7 +742,7 @@ void wrapped_glCompressedTexImage2D(RQTexture *&target, GLint level,
     dxtSwizzler_GetNativeFormat();
   }
 
-  if (target == NULL) {
+  if (target == nullptr) {
     RQTextureFormat format = TF_RGB_565;
 
     switch (NativeFormat) {
@@ -776,8 +790,7 @@ void wrapped_glCompressedTexImage2D(RQTexture *&target, GLint level,
         format = TF_PVR_4BPP_RGB;
         break;
       }
-      // fall through: PVR only takes square DXT1, the rest is decompressed
-
+      [[fallthrough]]; // PVR only takes square DXT1, the rest is decompressed
     case STF_UNC:
       switch (internalformat) {
       case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
@@ -817,8 +830,7 @@ void wrapped_glCompressedTexImage2D(RQTexture *&target, GLint level,
       target->UploadMip(level, data);
       break;
     }
-    // fall through
-
+    [[fallthrough]];
   case STF_UNC: {
     GLenum newFormat;
     u1 *newData = dxtSwizzler_CreateUncompressedTexture16(
@@ -853,7 +865,9 @@ void wrapped_glCompressedTexImage2D(GLenum target, GLint level,
     break;
 
   case STF_ATC: {
-    GLenum newFormat;
+    // (a format the swizzler doesn't know is uploaded as it is: newFormat was
+    // left unset)
+    GLenum newFormat = internalformat;
 
     dxtSwizzler_InlineSwizzleATC(internalformat, width, height, data,
                                  newFormat);
@@ -902,6 +916,8 @@ void *ConvertDXTToRaw8888(const void *data, RQTextureFormat format,
     break;
   case TF_DXT3:
     internalformat = GL_COMPRESSED_RGBA_S3TC_DXT3_EXT;
+    break;
+  default:
     break;
   }
 

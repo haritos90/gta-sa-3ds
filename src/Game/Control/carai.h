@@ -26,7 +26,7 @@ class CVehicle;
 #define CARAI_PREDATOR_GUNNER_OFFSET_Y 3.0f // real name unknown
 #define CARAI_PREDATOR_GUNNER_OFFSET_Z 2.0f // real name unknown
 
-// TellOccupantsToLeaveCar's staggered delays (worked out and never used)
+// TellOccupantsToLeaveCar's staggered delays for the passengers, in ms
 #define CARAI_LEAVE_CAR_FIRST_DELAY 100 // real name unknown
 #define CARAI_LEAVE_CAR_DELAY_MIN 200   // real name unknown
 #define CARAI_LEAVE_CAR_DELAY_MAX 400   // real name unknown

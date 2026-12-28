@@ -6,7 +6,7 @@
 #include "../../../balight.h"
 #include "../../../bamateri.h"
 
-typedef struct RpOpenGLLightAttentuation RpOpenGLLightAttentuation;
+using RpOpenGLLightAttentuation = struct RpOpenGLLightAttentuation;
 
 struct RpOpenGLLightAttentuation {
   RwReal constant;

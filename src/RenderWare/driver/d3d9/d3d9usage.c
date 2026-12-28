@@ -1,10 +1,6 @@
 #include <rpworld.h>
 #include <rwcore.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/dev/rwsdk/world/pipe/p2/d3d9/d3d9usage.c#8 $";
-
 /* The D3D9 geometry and world sector usage flags (the SDK's
    world/pipe/p2/d3d9/d3d9usage.c, rpworld.lib's d3d9usage.obj, which has the
    game's bytes). Android's driver is OpenGL, so only RenderWare's names carry

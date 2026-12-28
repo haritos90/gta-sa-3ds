@@ -101,6 +101,7 @@ class Options:
         self.forced = []
         self.unsigned_char = False
         self.warnings = True
+        self.warning_level = "/W1"
         self.extra = []
 
 
@@ -126,7 +127,7 @@ class Toolchain:
 
     def command(self, source, target, options):
         line = [self.tools["cl"], "/nologo", "/c", "/O2", "/MT", "/Z7", "/EHsc", "/Gy", "/GF", "/fp:precise",
-                "/W1" if options.warnings else "/w", "/TP" if options.cpp else "/TC"]
+                options.warning_level if options.warnings else "/w", "/TP" if options.cpp else "/TC"]
         if options.unsigned_char:
             line.append("/J")
         line += [f"/D{define}" for define in options.defines]
@@ -192,8 +193,17 @@ def unit_options(toolchain, unit, extra_includes):
     options.includes = [path_of(folder) for folder in project.split_list(settings.get("AdditionalIncludeDirectories",
                                                                                          ""))] + extra_includes
     options.forced = [path_of(path) for path in project.split_list(settings.get("ForcedIncludeFiles", ""))]
-    if settings.get("WarningLevel") == "TurnOffAllWarnings":
+    # the project's warnings (#5854): its level (Level4: /W4), the ones it turns off (/wd) and the ones that are
+    # errors (/we), as MSBuild passes them
+    level = settings.get("WarningLevel", "Level1")
+    if level == "TurnOffAllWarnings":
         options.warnings = False
+    elif level.startswith("Level"):
+        options.warning_level = "/W" + level[len("Level"):]
+    for number in project.split_list(settings.get("DisableSpecificWarnings", "")):
+        options.extra.append(f"/wd{number}")
+    for number in project.split_list(settings.get("TreatSpecificWarningsAsErrors", "")):
+        options.extra.append(f"/we{number}")
     # the project's LanguageStandard (stdcpp17: /std:c++17) and ConformanceMode (false: /permissive), as MSBuild's
     if cpp and settings.get("LanguageStandard", "").startswith("stdcpp"):
         options.extra.append("/std:c++" + settings["LanguageStandard"][len("stdcpp"):])
@@ -253,9 +263,12 @@ def build(args):
         source = os.path.join(ROOT, *unit.path.split("/"))
         # by project too: rq_gles2's and rq_vulkan's RQBackendTable.cpp are two objects
         options = unit_options(toolchain, unit, extra_includes)
-        # the units that call gtasamf: its header (osw.cpp starts it; the menu and the pads call its UI, spec 005)
+        # the units that call gtasamf: its header (osw.cpp starts it; the menu and the pads call its UI, spec 005;
+        # the game loop and the game table serve its mods, spec 006)
         if unit.path.endswith(("src/Game/win/osw.cpp", "src/Game/Core/Main.cpp", "src/Game/Core/Pad.cpp",
-                               "src/Game/Core/GtasamfUi.cpp")):
+                               "src/Game/Core/GtasamfUi.cpp", "src/Game/Core/Game.cpp",
+                               "src/Game/Core/GtasamfGame.cpp", "src/Game/Control/gangwars.cpp",
+                               "src/Game/Core/zones.cpp")):
             options.includes.append(os.path.join(ROOT, "thirdparty", "gtasamf", "include"))
         # and the build's version and commit for its declared identity
         if unit.path.endswith("src/Game/win/osw.cpp"):

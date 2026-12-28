@@ -43,9 +43,9 @@ void *Lookup(const char *name) {
     return (void *)ShaderSource;
   if (!strcmp(name, "glGetInternalformativ"))
     return (void *)Internalformativ;
-  return NULL;
+  return nullptr;
 }
-void *Missing(const char *) { return NULL; }
+void *Missing(const char *) { return nullptr; }
 void Load(const char *text, const char *extensions, bool desktop) {
   version = text;
   extension = extensions;
@@ -72,10 +72,10 @@ int main() {
   PortGLShaderSource(1, 1, &source, &length);
   assert(shaderSource == "#version 100\nvoid main() {}" && shaderCount == 1);
   source = "#version 100\nvoid main() {}";
-  PortGLShaderSource(1, 1, &source, NULL);
+  PortGLShaderSource(1, 1, &source, nullptr);
   assert(shaderSource == source);
   const char *parts[] = {"#version 100\n", "void main() {}"};
-  PortGLShaderSource(1, 2, parts, NULL);
+  PortGLShaderSource(1, 2, parts, nullptr);
   assert(shaderSource == source && shaderCount == 2);
 
   assert(!PortLoadGL(Missing, false));

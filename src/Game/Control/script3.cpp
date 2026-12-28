@@ -74,7 +74,6 @@ Int8 CRunningScript::ProcessCommands500To599(Int32 CurrCommand) {
   CVector vCarUp;
   CVector FirstPedCoors, SecondPedCoors;
   CVector Diff;
-  Int32 ActualIndex, PickupIndex;
   Int16 GarageIndex;
   Char GarageName[10];
   float NumberToSquareRoot, FloatResult;
@@ -123,7 +122,7 @@ Int8 CRunningScript::ProcessCommands500To599(Int32 CurrCommand) {
   case COMMAND_START_KILL_FRENZY:
     ReadTextLabelFromScript(TextLabel, SCRIPT_TEXT_LABEL_LENGTH);
     if (!strcasecmp(TextLabel, "DUMMY"))
-      pString = NULL;
+      pString = nullptr;
     else
       pString = TheText.Get(TextLabel);
     CollectParameters(8);
@@ -174,14 +173,14 @@ Int8 CRunningScript::ProcessCommands500To599(Int32 CurrCommand) {
   case COMMAND_EXPLODE_CAR:
     CollectParameters(1);
     pVehicle = CPools::GetVehiclePool().GetAt(ScriptParams[0]);
-    pVehicle->BlowUpCar(NULL, false);
+    pVehicle->BlowUpCar(nullptr, false);
     return 0;
   case COMMAND_ADD_EXPLOSION:
     CollectParameters(4);
     NewX = *(float *)&ScriptParams[0];
     NewY = *(float *)&ScriptParams[1];
     NewZ = *(float *)&ScriptParams[2];
-    CExplosion::AddExplosion(NULL, NULL, (eExplosionType)ScriptParams[3],
+    CExplosion::AddExplosion(nullptr, nullptr, (eExplosionType)ScriptParams[3],
                              CVector(NewX, NewY, NewZ), 0, true, -1.0f, false);
     return 0;
   case COMMAND_IS_CAR_UPRIGHT:
@@ -206,11 +205,9 @@ Int8 CRunningScript::ProcessCommands500To599(Int32 CurrCommand) {
     NewZ = *(float *)&ScriptParams[4];
     if (NewZ <= SCRIPT_FIND_GROUND_Z)
       NewZ = CWorld::FindGroundZForCoord(NewX, NewY) + 0.5f;
-    PickupIndex = CollectNextParameterWithoutIncreasingPC();
-    ActualIndex = CPickups::GetActualPickupIndex(PickupIndex);
     ScriptParams[0] =
         CPickups::GenerateNewOne(CVector(NewX, NewY, NewZ), ModelIndex,
-                                 ScriptParams[1], 0, 0, false, NULL);
+                                 ScriptParams[1], 0, 0, false, nullptr);
     StoreParameters(1);
     return 0;
   case COMMAND_HAS_PICKUP_BEEN_COLLECTED:
@@ -245,7 +242,7 @@ Int8 CRunningScript::ProcessCommands500To599(Int32 CurrCommand) {
     CollectParameters(1);
     if (GarageIndex >= 0) {
       if (ScriptParams[0] < 0) {
-        CGarages::SetTargetCarForMissionGarage(GarageIndex, NULL);
+        CGarages::SetTargetCarForMissionGarage(GarageIndex, nullptr);
       } else {
         pVehicle = CPools::GetVehiclePool().GetAt(ScriptParams[0]);
         CGarages::SetTargetCarForMissionGarage(GarageIndex,
@@ -484,8 +481,8 @@ Int8 CRunningScript::ProcessCommands500To599(Int32 CurrCommand) {
     UniqueID = (UInt32)(Int64)(UniqueID + (NewX - -WORLD_HALF_SIZE));
     UniqueID += (u_native)this + (u_native)PCPointer;
     CCoronas::RegisterCorona(
-        UniqueID, NULL, ScriptParams[6], ScriptParams[7], ScriptParams[8], 255,
-        CVector(NewX, NewY, NewZ), *(float *)&ScriptParams[3], 450.0f,
+        UniqueID, nullptr, ScriptParams[6], ScriptParams[7], ScriptParams[8],
+        255, CVector(NewX, NewY, NewZ), *(float *)&ScriptParams[3], 450.0f,
         ScriptParams[4], ScriptParams[5], CCoronas::CORREFL_SIMPLE,
         CCoronas::LOSCHECK_OFF, CCoronas::TRAIL_OFF, 0.0f, false,
         CORONA_DEFAULT_PULL_TOWARDS_CAM, false, CORONA_DEFAULT_FADE_SPEED,
@@ -517,7 +514,7 @@ Int8 CRunningScript::ProcessCommands600To699(Int32 CurrCommand) {
   CPed *pPed;
   Int32 GarageIndex;
   float NewX, NewY, NewZ;
-  Int32 BlipIndex, ActualIndex;
+  Int32 BlipIndex;
   Int16 TotalKills;
   Char GarageName[10];
   Int32 ArrayIndex;
@@ -626,7 +623,6 @@ Int8 CRunningScript::ProcessCommands600To699(Int32 CurrCommand) {
     if (NewZ <= SCRIPT_FIND_GROUND_Z)
       NewZ = CWorld::FindGroundZForCoord(NewX, NewY);
     BlipIndex = CollectNextParameterWithoutIncreasingPC();
-    ActualIndex = CRadar::GetActualBlipArrayIndex(BlipIndex);
     BlipIndex =
         CRadar::SetCoordBlip(BLIPTYPE_CONTACT, CVector(NewX, NewY, NewZ),
                              BLIP_COLOUR_BLUE, BLIPDISPLAY_BOTH, ScriptName);
@@ -642,7 +638,6 @@ Int8 CRunningScript::ProcessCommands600To699(Int32 CurrCommand) {
     if (NewZ <= SCRIPT_FIND_GROUND_Z)
       NewZ = CWorld::FindGroundZForCoord(NewX, NewY);
     BlipIndex = CollectNextParameterWithoutIncreasingPC();
-    ActualIndex = CRadar::GetActualBlipArrayIndex(BlipIndex);
     BlipIndex =
         CRadar::SetCoordBlip(BLIPTYPE_COORDS, CVector(NewX, NewY, NewZ),
                              BLIP_COLOUR_RED_ALT, BLIPDISPLAY_BOTH, ScriptName);
@@ -890,7 +885,7 @@ Int8 CRunningScript::ProcessCommands700To799(Int32 CurrCommand) {
     NewY = *(float *)&ScriptParams[1];
     NewZ = *(float *)&ScriptParams[2];
     GroundZ =
-        CWorld::FindGroundZFor3DCoord(NewX, NewY, NewZ, &FoundGround, NULL);
+        CWorld::FindGroundZFor3DCoord(NewX, NewY, NewZ, &FoundGround, nullptr);
     *(float *)&ScriptParams[0] = GroundZ;
     StoreParameters(1);
     return 0;
@@ -902,7 +897,7 @@ Int8 CRunningScript::ProcessCommands700To799(Int32 CurrCommand) {
     if (NewZ <= SCRIPT_FIND_GROUND_Z)
       NewZ = CWorld::FindGroundZForCoord(NewX, NewY);
     ScriptParams[0] = gFireManager.StartScriptFire(
-        CVector(NewX, NewY, NewZ), NULL, FIRE_DEFAULT_SIZE, true,
+        CVector(NewX, NewY, NewZ), nullptr, FIRE_DEFAULT_SIZE, true,
         ScriptParams[3], ScriptParams[4]);
     StoreParameters(1);
     return 0;
@@ -931,7 +926,7 @@ Int8 CRunningScript::ProcessCommands700To799(Int32 CurrCommand) {
     NewY = *(float *)&ScriptParams[2];
     NewZ = *(float *)&ScriptParams[3];
     if (NewZ <= SCRIPT_FIND_GROUND_Z)
-      CWaterLevel::GetWaterLevel(NewX, NewY, NewZ, &WaterHeight, true, NULL);
+      CWaterLevel::GetWaterLevel(NewX, NewY, NewZ, &WaterHeight, true, nullptr);
     NewZ = WaterHeight;
     pVehicle->AutoPilot.SetMission(
         CAutoPilot::MISSION_GOTOCOORDINATES_ASTHECROWSWIMS);
@@ -1003,19 +998,19 @@ Int8 CRunningScript::ProcessCommands700To799(Int32 CurrCommand) {
             CTheScripts::LastRandomPedId) {
           if (pPed->GetCharCreatedBy() == RANDOM_CHAR &&
               !pPed->m_nFlags.bRemoveFromWorld && !pPed->m_nPedFlags.bFadeOut &&
-              !IsPedDead(pPed) && pPed->m_pMyVehicle == NULL &&
+              !IsPedDead(pPed) && pPed->m_pMyVehicle == nullptr &&
               !pPed->m_nPedFlags.bInVehicle) {
             if (ThisIsAValidRandomPed(pPed->GetPedType(), ScriptParams[0],
                                       ScriptParams[1], ScriptParams[2])) {
-              if (CPedGroups::GetPedsGroup(pPed) == NULL) {
+              if (CPedGroups::GetPedsGroup(pPed) == nullptr) {
                 TempCoors = pPed->GetPosition();
                 PedZ = TempCoors.z;
                 if (CTheZones::DoesPointLieWithinZoneWithGivenName(
                         &TempCoors, FindZoneInt, ZONE_NAVIGATION) &&
                     PedZ >= PlayerZ - 5.0f && PedZ <= PlayerZ + 5.0f) {
                   bool RoofFound = false;
-                  float RoofPosZ = CWorld::FindRoofZFor3DCoord(
-                      TempCoors.x, TempCoors.y, TempCoors.z, &RoofFound);
+                  CWorld::FindRoofZFor3DCoord(TempCoors.x, TempCoors.y,
+                                              TempCoors.z, &RoofFound);
                   if (!RoofFound) {
                     RandomPedIndex = CPools::GetPedPool().GetIndex(pPed);
                     CTheScripts::LastRandomPedId = RandomPedIndex;
@@ -1055,11 +1050,11 @@ Int8 CRunningScript::ProcessCommands700To799(Int32 CurrCommand) {
     if (ScriptParams[4])
       ScriptParams[0] = CPickups::GenerateNewOne(
           CVector(NewX, NewY, NewZ), MI_MONEY, PICKUP_MONEY_DOESNTDISAPPEAR,
-          ScriptParams[3], 0, false, NULL);
+          ScriptParams[3], 0, false, nullptr);
     else
       ScriptParams[0] = CPickups::GenerateNewOne(
           CVector(NewX, NewY, NewZ), MI_MONEY, PICKUP_MONEY, ScriptParams[3], 0,
-          false, NULL);
+          false, nullptr);
     StoreParameters(1);
     return 0;
   case COMMAND_SET_CHAR_ACCURACY:
@@ -1144,7 +1139,7 @@ Int8 CRunningScript::ProcessCommands700To799(Int32 CurrCommand) {
     CollectParameters(2);
     pPed = CPools::GetPedPool().GetAt(ScriptParams[0]);
     LatestCmpFlagResult = false;
-    if (pPed->GetModelIndex() == ScriptParams[1])
+    if (pPed->GetModelIndex() == (uint32)ScriptParams[1])
       LatestCmpFlagResult = true;
     UpdateCompareFlag(LatestCmpFlagResult);
     return 0;

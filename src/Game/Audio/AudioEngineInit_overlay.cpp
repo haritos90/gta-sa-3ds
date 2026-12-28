@@ -221,7 +221,7 @@ Bool8 CAEAmbienceTrackManager::Initialise(int HardwareClientHandle) {
 
 Bool8 CAESoundManager::Initialise() {
   UInt16 AvailableChannels;
-  Int16 i;
+  Int32 i;
 
   AvailableChannels = AEAudioHardware.GetNumAvailableChannels();
   if (AvailableChannels <= 10)
@@ -307,11 +307,11 @@ void CAEPedSpeechAudioEntity::StaticInitialise() {
         CTimer::GetTimeInMilliseconds() +
         CAEAudioUtility::GetRandomNumberInRange(3000, 7000);
 
-  s_pConversationPed1 = NULL;
-  s_pConversationPed2 = NULL;
+  s_pConversationPed1 = nullptr;
+  s_pConversationPed2 = nullptr;
   s_pConversationPedSlot1 = -1;
   s_pConversationPedSlot2 = -1;
-  s_pPlayerConversationPed = NULL;
+  s_pPlayerConversationPed = nullptr;
   s_bPedConversationHappening = false;
   s_bPlayerConversationHappening = false;
   for (i = 0; i < PED_CONVERSATION_MAX_LENGTH; i++) {
@@ -345,9 +345,9 @@ void CAEVehicleAudioEntity::StaticInitialise() {
   AEAudioHardware.LoadSoundBank(SND_BANK_GENRL_HORN,
                                 SND_BANK_SLOT_HORN_AND_SIREN);
 
-  s_pVehicleAudioSettingsForRadio = NULL;
-  s_pPlayerAttachedForRadio = NULL;
-  s_pPlayerDriver = NULL;
+  s_pVehicleAudioSettingsForRadio = nullptr;
+  s_pPlayerAttachedForRadio = nullptr;
+  s_pPlayerDriver = nullptr;
   s_NextDummyEngineSlot = 0;
   s_HelicoptorsDisabled = false;
 }
@@ -382,7 +382,7 @@ void CAEFrontendAudioEntity::Initialise() {
   m_nResprayStartTimeMs = 0;
   m_nLastFrontendTimerCountTimeMs = 0;
   m_bWakeupAmplifierEventTriggered = false;
-  m_pWakeupAmplifierSound = NULL;
+  m_pWakeupAmplifierSound = nullptr;
 
   AEAudioHardware.LoadSoundBank(SND_BANK_GENRL_FRONTEND_MENU,
                                 SND_BANK_SLOT_FRONTEND_MENU);
@@ -407,8 +407,8 @@ void CAEScriptAudioEntity::Initialise() {
     m_MissionSlotSettings[i].SoundID = -1;
     m_MissionSlotSettings[i].vAudioPosition = CVector(
         AE_NO_AUDIO_POSITION, AE_NO_AUDIO_POSITION, AE_NO_AUDIO_POSITION);
-    m_MissionSlotSettings[i].pAttachedPhysical = NULL;
-    m_MissionSlotSettings[i].pSound = NULL;
+    m_MissionSlotSettings[i].pAttachedPhysical = nullptr;
+    m_MissionSlotSettings[i].pSound = nullptr;
   }
 }
 
@@ -417,11 +417,11 @@ void CAECollisionAudioEntity::Initialise() {
 
   m_nActiveCollisionSounds = 0;
   for (i = 0; i < COLLISION_SOUND_LIST_SIZE; i++) {
-    m_CollisionSoundList[i].pEntityA = NULL;
-    m_CollisionSoundList[i].pEntityB = NULL;
+    m_CollisionSoundList[i].pEntityA = nullptr;
+    m_CollisionSoundList[i].pEntityB = nullptr;
     m_CollisionSoundList[i].SurfaceA = AE_SURFACE_TYPE_LAST;
     m_CollisionSoundList[i].SurfaceB = AE_SURFACE_TYPE_LAST;
-    m_CollisionSoundList[i].pSound = NULL;
+    m_CollisionSoundList[i].pSound = nullptr;
     m_CollisionSoundList[i].SoundStatus = COLLISION_SOUND_INACTIVE;
     m_CollisionSoundList[i].LoopStopTimeMs = 0;
   }
@@ -435,8 +435,8 @@ void CAEPoliceScannerAudioEntity::StaticInitialise() {
   s_NextNewScannerDialogueTime = 0;
   s_bScannerDisabled = false;
   s_nScannerPlaybackState = 0;
-  s_pPSControlling = NULL;
-  s_pCurrentSlots = NULL;
+  s_pPSControlling = nullptr;
+  s_pCurrentSlots = nullptr;
   s_fVolumeOffset = 0.0f;
 }
 

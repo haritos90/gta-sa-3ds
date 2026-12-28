@@ -8,7 +8,7 @@ class CAEDataStream;
 
 // #4452: the chunk tags' 4 characters ("RIFF", "WAVE", "fmt ", "data")
 
-typedef struct {
+struct WaveHeader {
   BYTE RIFF[4];
   DWORD dwRiffSize;
   BYTE WAVE[4];
@@ -22,7 +22,7 @@ typedef struct {
   WORD BitsPerSample;
   BYTE DATA[4];
   DWORD dwDataSize;
-} WaveHeader;
+};
 
 class CAEWaveDecoder : public CAEStreamingDecoder {
   bool m_bInitialised;
@@ -35,13 +35,13 @@ class CAEWaveDecoder : public CAEStreamingDecoder {
 
 public:
   CAEWaveDecoder(CAEDataStream *);
-  virtual ~CAEWaveDecoder();
-  virtual long int FillBuffer(void *dest, long unsigned int destSize);
-  virtual long int GetStreamLengthMs();
-  virtual long int GetStreamPlayTimeMs();
-  virtual void SetCursor(long unsigned int ms);
-  virtual long int GetSampleRate();
-  virtual bool Initialise();
+  ~CAEWaveDecoder() override;
+  long int FillBuffer(void *dest, long unsigned int destSize) override;
+  long int GetStreamLengthMs() override;
+  long int GetStreamPlayTimeMs() override;
+  void SetCursor(long unsigned int ms) override;
+  long int GetSampleRate() override;
+  bool Initialise() override;
   static bool IsAvailable();
-  virtual int GetStreamID() { return m_pStream->m_ID; }
+  int GetStreamID() override { return m_pStream->m_ID; }
 };

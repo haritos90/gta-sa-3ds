@@ -7,9 +7,10 @@
 #include "../Vehicles/handlingMgr.h"
 
 uint8 CTaskCategories::ComputeTaskCategory(const CTask *pTask) {
-  uint8 iTaskCategory = 0;
-  if (pTask)
-    iTaskCategory = TASK_CATEGORY_ANY;
+  // no task has no category (PC went on to dereference it)
+  if (pTask == nullptr)
+    return 0;
+  uint8 iTaskCategory = TASK_CATEGORY_ANY;
 
   bool bIsKillPedTask;
   bool bIsKillPlayerTask;
@@ -56,8 +57,7 @@ void CTaskCategories::IsFollowPedTask(const CTask *pTask,
 
 void CTaskCategories::IsFleePedTask(const CTask *pTask, bool &bIsFleePedTask,
                                     bool &bIsFleePlayerTask) {
-  const CEntity *pFleeEntity = NULL;
-  bool bReturnValue = false; // unused: libGTASA's DWARF (112, const 0)
+  const CEntity *pFleeEntity = nullptr;
   bIsFleePedTask = false;
   bIsFleePlayerTask = false;
 

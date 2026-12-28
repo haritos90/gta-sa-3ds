@@ -1,8 +1,8 @@
 #pragma once
 
-typedef int tAudioEvent;
+using tAudioEvent = int;
 
-typedef short tSoundReference;
+using tSoundReference = short;
 
 // a volume (in dB) that is silence: CAEAudioUtility::AudioLog10's floor, and
 // what the engine sets a sound or channel to for none. Real name unknown:

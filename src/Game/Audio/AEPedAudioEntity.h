@@ -36,18 +36,18 @@ public:
   // columns 37, 60 and 91 are the `=`s of m_pParentPed, m_bInitialised and
   // m_pJetPackThrustSound (arm64 keeps the order in CPed's constructor)
   CAEPedAudioEntity() {
-    m_pParentPed = NULL;
+    m_pParentPed = nullptr;
     m_bInitialised = false;
-    m_pJetPackThrustSound = NULL;
-    m_pJetPackGasSound = NULL;
-    m_pJetPackRoarSound = NULL;
+    m_pJetPackThrustSound = nullptr;
+    m_pJetPackGasSound = nullptr;
+    m_pJetPackRoarSound = nullptr;
   }
   ~CAEPedAudioEntity() {}
   void AddAudioEvent(tAudioEvent AudioEvent, float fVolumeOffsetdB,
                      float fRelativeFrequency, CPhysical *pTargetPhysical,
                      UInt8 TargetSurfaceType, tAudioEvent SecondaryAudioEvent,
                      UInt32 PlayDelayMs);
-  virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime); // vtable 0
+  void UpdateParameters(CAESound *pSound, Int16 PlayTime) override; // vtable 0
   void Service();
   void TurnOnJetPack();
   void TurnOffJetPack();

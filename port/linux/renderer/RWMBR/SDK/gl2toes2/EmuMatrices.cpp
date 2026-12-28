@@ -138,7 +138,6 @@ void emu_glFrustum(GLdouble dleft, GLdouble dright, GLdouble dbottom,
   float zNear = dzNear;
   float zFar = dzFar;
   float zDiff = 1.0 / (dzFar - dzNear);
-  float zDiffInv;
 
   // clang-format off
     *curStack->GetCurMatrix() *= RQMatrix(

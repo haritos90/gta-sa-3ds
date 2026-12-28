@@ -24,6 +24,7 @@
 #include "../Core/ropes.h"
 #include "../Effects/fxManager.h"
 #include "../Effects/fxSystem.h"
+#include "../FrontEnd/Frontend.h"
 #include "../Maths/Maths.h"
 #include "../ModelInfo/ModelInfo.h"
 #include "../ModelInfo/VehicleModelInfo.h"
@@ -131,7 +132,7 @@ CHeli::CHeli(int nModelIndex, UInt8 CreatedBy)
 
   AutoPilot.TargetReachedDist = 10;
 
-  m_GunflashFxPtrs = NULL;
+  m_GunflashFxPtrs = nullptr;
   m_FiringRateMultiplier = 16;
 
   m_bStopFlyingForAWhile = false;
@@ -151,33 +152,20 @@ CHeli::~CHeli() {
     }
 
     delete[] m_GunflashFxPtrs;
-    m_GunflashFxPtrs = NULL;
+    m_GunflashFxPtrs = nullptr;
   }
 
   m_VehicleAudioEntity.Terminate();
 }
 
 // The original's case 0 to 2 and no default are from its jump table.
-// TWEAK_HELI_FIRE_PAUSE is Android's static: the original compares with a
-// writable 0.15f in .data (8d33a4). bWanted holds the wanted-level test ahead
-// of the police-helicopter speech: with the test written in place, the search
-// light's m_SearchLightY sums its two products the other way round. It replaces
-// FAKEMATCH #2518's five incremented unused locals (pad2, 2026-11-24). The
-// search light's two sums are written as libGTASA's columns have them (277/278:
-// `=` 19, `*` 42, `+` 51, `*` 74, `-` 82, which is `m_OldSearchLightX[1] *
-// Interp + m_OldSearchLightX[2] * (1.0f - Interp)`); cl gives the same bytes
-// for either operand order. The DWARF's locals are all the text's (TargetSpeed
-// has no location; `num` is GetRandomNumberInRange's). (tagm, 2026-11-16)
-// pSearchLightTarget is declared in the search light's block, as the DWARF
-// scopes it (210); same bytes. The flags' const-0 ranges start at +0x70, ahead
-// of the block, so they keep their `= false` initialisers.
 void CHeli::ProcessControl() {
   CAutomobile::ProcessControl();
 
   if (!m_nVehicleFlags.bEngineOn) {
     if (m_fxSysHeliDust) {
       m_fxSysHeliDust->Kill();
-      m_fxSysHeliDust = NULL;
+      m_fxSysHeliDust = nullptr;
       m_heliDustRatio = 0.0f;
     }
   }
@@ -214,7 +202,7 @@ void CHeli::ProcessControl() {
                GetModelIndex() == MODEL_POLMAV && m_bSearchLightOn) {
       bDoSearchLight = true;
       bFireSearchLightGun = false;
-      pSearchLightTarget = NULL;
+      pSearchLightTarget = nullptr;
     }
 
     if (m_nPhysicalFlags.bIsInWater)
@@ -288,6 +276,7 @@ void CHeli::ProcessControl() {
 
       if (bFireSearchLightGun) {
         switch (FindPlayerPed()->GetWantedLevel()) {
+        default: // the wanted level is 0 to 6 (PC had no default)
         case 0:
         case 1:
         case 2:
@@ -307,8 +296,7 @@ void CHeli::ProcessControl() {
           break;
         }
 
-        bool bWanted = FindPlayerPed()->GetWantedLevel() != 0;
-        if (bWanted)
+        if (FindPlayerPed()->GetWantedLevel() != 0)
           AudioEngine.SayPedless(AUDIO_EVENT_SPEECH_PED,
                                  CONTEXT_GLOBAL_POLICE_HELICOPTER, this, 0,
                                  1.0f, 0, 0, 0);
@@ -403,7 +391,7 @@ void CHeli::ProcessControl() {
       m_SwatRopeActive[Rope]--;
       CRopes::RegisterRope((u_native)this + Rope, ROPETYPE_OTHER,
                            GetMatrix() * FindSwatPositionRelativeToHeli(Rope),
-                           false, 0, false, NULL, HELI_SWAT_ROPE_LIFE_TIME);
+                           false, 0, false, nullptr, HELI_SWAT_ROPE_LIFE_TIME);
       if (!m_SwatRopeActive[Rope]) {
         CVector Temp = Multiply3x3(
             GetMatrix(), FindSwatPositionRelativeToHeli(Rope) * 0.05f);
@@ -447,7 +435,8 @@ void CHeli::ProcessControlInputs(uint8 CtrlNum) {
 
   m_fThrottleControl = (pPad->GetAccelerate() - pPad->GetBrake()) / 255.0f;
 
-  if (CCamera::m_bUseMouse3rdPerson && CVehicle::m_bEnableMouseFlying) {
+  if (CCamera::UseMouseFor(CPad::GetPad(CtrlNum)) &&
+      CVehicle::m_bEnableMouseFlying) {
     if (CPad::GetPad(CtrlNum)->GetAmountMouseMoved().x != 0.0f ||
         CPad::GetPad(CtrlNum)->GetAmountMouseMoved().y != 0.0f ||
         ((CMaths::Abs(m_fRollControl) > 0.0f ||
@@ -597,7 +586,7 @@ void CHeli::ProcessFlyingCarStuff() {
       CMatrix matRotor;
       matRotor.Attach(RwFrameGetMatrix(m_aCarNodes[HELI_STATIC_ROTOR]), false);
 
-      RpAtomic *pRotorAtomic = NULL;
+      RpAtomic *pRotorAtomic = nullptr;
       RpAtomic **ppAtomicData = &pRotorAtomic;
       RwFrameForAllObjects(m_aCarNodes[HELI_STATIC_ROTOR],
                            GetCurrentAtomicObjectCB, ppAtomicData);
@@ -683,6 +672,8 @@ void CHeli::ProcessFlyingCarStuff() {
 }
 
 void CHeli::PreRender() {
+  // CAutomobile's own is skipped, as PC's
+  // NOLINTNEXTLINE(bugprone-parent-virtual-call)
   CVehicle::PreRender();
 
   CVehicleModelInfo *pModelInfo =
@@ -701,8 +692,6 @@ void CHeli::PreRender() {
           true);
     }
   }
-
-  CColModel &colModel = GetColModel();
 
   if (m_nVehicleFlags.bVehicleColProcessed) {
     DoBurstAndSoftGroundRatios();
@@ -860,11 +849,39 @@ void CHeli::Render() {
   // bytes: cl 13 loads it (sta, rvn, 2026-11-21)
   int ROTOR_MOVING_MAX_ALPHA = 255;
 
+#ifndef PLATFORM_3DS
+  bool8 bBlurDisc = false;
+#endif
   {
     int32 alpha1 = ROTOR_MOVING_MAX_ALPHA, alpha2 = 0;
-    RpAtomic *pRotorAtomic = NULL;
+    RpAtomic *pRotorAtomic = nullptr;
     RpAtomic **ppAtomicData = &pRotorAtomic;
 
+#ifndef PLATFORM_3DS
+    // PS2 Visuals (#5791): the PS2's crossfade from the still blades to the
+    // blurred disc as the rotor spins up (gtasa-ps2-matching Heli.cpp,
+    // CHeli::Render), where PC keeps the blades whole and the disc hidden. Only
+    // where the disc's texture has alpha (ComponentAtomicHasTextureAlpha)
+    if (GetPS2Visuals() && m_aCarNodes[HELI_MOVING_ROTOR]) {
+      RwFrameForAllObjects(m_aCarNodes[HELI_MOVING_ROTOR],
+                           GetCurrentAtomicObjectCB, ppAtomicData);
+      if (pRotorAtomic && ComponentAtomicHasTextureAlpha(pRotorAtomic)) {
+        const int32 movingMaxAlphaPS2 = 250; // the PS2's ROTOR_MOVING_MAX_ALPHA
+        const float fRotorSpeed = m_aWheelAngularVelocity[1];
+        alpha1 =
+            MIN(255, (int32)(255.0f *
+                             (1.5f - MIN(1.5f, 1.7f * MAX(0.0f, fRotorSpeed) /
+                                                   HELI_ROTOR_MAX_SPEED))));
+        alpha2 =
+            MIN(movingMaxAlphaPS2,
+                (int32)(movingMaxAlphaPS2 *
+                        MAX(0.0f,
+                            1.5f * fRotorSpeed / HELI_ROTOR_MAX_SPEED - 0.4f)));
+      }
+    }
+#endif
+
+    pRotorAtomic = nullptr;
     if (m_aCarNodes[HELI_STATIC_ROTOR]) {
       RwFrameForAllObjects(m_aCarNodes[HELI_STATIC_ROTOR],
                            GetCurrentAtomicObjectCB, ppAtomicData);
@@ -872,7 +889,7 @@ void CHeli::Render() {
         SetComponentAtomicAlpha(pRotorAtomic, alpha1);
     }
 
-    pRotorAtomic = NULL;
+    pRotorAtomic = nullptr;
     if (m_aCarNodes[HELI_STATIC_ROTOR2]) {
       RwFrameForAllObjects(m_aCarNodes[HELI_STATIC_ROTOR2],
                            GetCurrentAtomicObjectCB, ppAtomicData);
@@ -880,7 +897,7 @@ void CHeli::Render() {
         SetComponentAtomicAlpha(pRotorAtomic, alpha1);
     }
 
-    pRotorAtomic = NULL;
+    pRotorAtomic = nullptr;
     if (m_aCarNodes[HELI_MOVING_ROTOR]) {
       RwFrameForAllObjects(m_aCarNodes[HELI_MOVING_ROTOR],
                            GetCurrentAtomicObjectCB, ppAtomicData);
@@ -888,20 +905,28 @@ void CHeli::Render() {
         SetComponentAtomicAlpha(pRotorAtomic, alpha2);
     }
 
-    pRotorAtomic = NULL;
+    pRotorAtomic = nullptr;
     if (m_aCarNodes[HELI_MOVING_ROTOR2]) {
       RwFrameForAllObjects(m_aCarNodes[HELI_MOVING_ROTOR2],
                            GetCurrentAtomicObjectCB, ppAtomicData);
       if (pRotorAtomic)
         SetComponentAtomicAlpha(pRotorAtomic, alpha2);
     }
+#ifndef PLATFORM_3DS
+    bBlurDisc = alpha1 < 255 || alpha2 > 0;
+#endif
   }
 
 #ifdef PLATFORM_3DS
   RpClump *pClump = (RpClump *)GetRwObject();
   PortVehiclePanelBatchPrepare(pClump, PortVehicleEvaluateHeliPanelBatch(this));
   PortVehiclePanelBatchActivatePrepared(pClump);
+#else
+  // CAutomobile's own is skipped, as PC's
+  if (bBlurDisc)
+    BlurCrossfadeRenderStates();
 #endif
+  // NOLINTNEXTLINE(bugprone-parent-virtual-call)
   CEntity::Render();
 }
 
@@ -921,7 +946,7 @@ void CHeli::InitHelis() {
   // gives that zero; in one loop the stores take the lights' zero (same
   // constants and allocator lines either way)
   for (C = 0; C < NUM_RANDOM_HELIS; C++)
-    pHelis[C] = NULL;
+    pHelis[C] = nullptr;
 
   for (C = 0; C < 2; C++) {
     HeliSearchLights[C].vecSourcePosition.Set(0.0f, 0.0f, 0.0f);
@@ -1001,10 +1026,10 @@ void CHeli::UpdateHelis() {
     if (NumRandomHelis < ReqNumHelis) {
       pNewHeli = GenerateHeli(FindPlayerPed(), bCreateNewsHeli);
 
-      if (pHelis[0] == NULL) {
+      if (pHelis[0] == nullptr) {
         pHelis[0] = pNewHeli;
         REGREF(pHelis[0], (CEntity **)&pHelis[0]);
-      } else if (pHelis[1] == NULL) {
+      } else if (pHelis[1] == nullptr) {
         pHelis[1] = pNewHeli;
         REGREF(pHelis[1], (CEntity **)&pHelis[1]);
       }
@@ -1017,14 +1042,14 @@ void CHeli::UpdateHelis() {
           pHelis[C]->m_nVehicleFlags.bIsDrowning) {
         pHelis[C]->AutoPilot.Mission =
             CAutoPilot::MISSION_HELI_FLY_AWAY_FROM_PLAYER;
-        pHelis[C] = NULL;
+        pHelis[C] = nullptr;
       } else if (pHelis[C]->AutoPilot.Mission ==
                      CAutoPilot::MISSION_HELI_FLY_AWAY_FROM_PLAYER &&
                  CMaths::Abs((FindPlayerCoors() - pHelis[C]->GetPosition())
                                  .Magnitude()) > HELI_REMOVE_DISTANCE) {
         CWorld::Remove(pHelis[C]);
         delete pHelis[C];
-        pHelis[C] = NULL;
+        pHelis[C] = nullptr;
       }
     }
   }
@@ -1075,7 +1100,7 @@ void CHeli::AddHeliSearchLight(const CVector &vecSource, const CVector &vecDest,
 }
 
 void CHeli::RenderAllHeliSearchLights() {
-  UInt8 loop;
+  UInt32 loop;
 
   for (loop = 0; loop < NumberOfSearchLights; loop++) {
     SearchLightCone(
@@ -1140,7 +1165,7 @@ void CHeli::SearchLightCone(Int32 UniqueID, CVector position, CVector targetPos,
     // PC's corona is at the light itself, where Android's is 15 towards the
     // camera
     CCoronas::RegisterCorona(
-        UniqueID, NULL, 200, 200, 255, (UInt8)(dotBrightness * 255.0f),
+        UniqueID, nullptr, 200, 200, 255, (UInt8)(dotBrightness * 255.0f),
         position, dotBrightness * 20.0f, 100.0f, CCoronas::CORONATYPE_SHINYSTAR,
         CCoronas::FLARETYPE_NONE, CCoronas::CORREFL_SIMPLE,
         CCoronas::LOSCHECK_OFF, CCoronas::TRAIL_OFF, 0.0f, false,
@@ -1255,8 +1280,8 @@ void CHeli::SearchLightCone(Int32 UniqueID, CVector position, CVector targetPos,
     }
 
     if (TempBufferIndicesStored > 0) {
-      if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored, NULL,
-                          rwIM3D_VERTEXXYZ | rwIM3D_VERTEXRGBA)) {
+      if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored,
+                          nullptr, rwIM3D_VERTEXXYZ | rwIM3D_VERTEXRGBA)) {
         RwIm3DRenderIndexedPrimitive(rwPRIMTYPETRILIST,
                                      TempBufferRenderIndexList,
                                      TempBufferIndicesStored);
@@ -1292,7 +1317,7 @@ void CHeli::SearchLightCone(Int32 UniqueID, CVector position, CVector targetPos,
               forward.y, side.x, side.y, (Int16)(brightness * 128.0f),
               (UInt8)(brightness * 200.0f), (UInt8)(brightness * 200.0f),
               (UInt8)(brightness * 255.0f), SHADOW_DEFAULT_DEPTH, true, 1.0f,
-              NULL, false);
+              nullptr, false);
         }
       }
     }
@@ -1347,7 +1372,7 @@ CHeli *CHeli::GenerateHeli(CPed *pTargetPed, bool bNewsHeli) {
 
   for (PotentialHeliNumber = 0; PotentialHeliNumber < NUM_RANDOM_HELIS;
        PotentialHeliNumber++) {
-    if (pHelis[PotentialHeliNumber] == NULL)
+    if (pHelis[PotentialHeliNumber] == nullptr)
       break;
   }
 
@@ -1414,14 +1439,14 @@ void CHeli::Pre_SearchLightCone() {
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
 
   RwRenderStateSet(rwRENDERSTATESHADEMODE, (void *)rwSHADEMODEGOURAUD);
 
   RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION,
                    (void *)rwALPHATESTFUNCTIONGREATEREQUAL);
-  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)nullptr);
 }
 
 void CHeli::Post_SearchLightCone() {
@@ -1476,20 +1501,21 @@ bool CHeli::SendDownSwat() {
       Multiply3x3(Matrix, FindSwatPositionRelativeToHeli(m_nSwatOnBoard - 1));
   vecHeliPosition += GetPosition();
 
-  float TempZ = CWorld::FindGroundZFor3DCoord(
-      vecHeliPosition.x, vecHeliPosition.y, vecHeliPosition.z, NULL, NULL);
+  float TempZ =
+      CWorld::FindGroundZFor3DCoord(vecHeliPosition.x, vecHeliPosition.y,
+                                    vecHeliPosition.z, nullptr, nullptr);
 
   if (ABS(TargetPedCoors.z - TempZ) < 2.5f) {
     float WaterZ;
 
     if (!CWaterLevel::GetWaterLevelNoWaves(vecHeliPosition.x, vecHeliPosition.y,
-                                           vecHeliPosition.z, &WaterZ, NULL,
-                                           NULL) ||
+                                           vecHeliPosition.z, &WaterZ, nullptr,
+                                           nullptr) ||
         WaterZ < TempZ) {
       // RegisterRope gives true or false (#4427, see there)
       if (CRopes::RegisterRope((u_native)this + m_nSwatOnBoard - 1,
                                ROPETYPE_OTHER, vecHeliPosition, false, 0, false,
-                               NULL, HELI_SWAT_ROPE_LIFE_TIME)) {
+                               nullptr, HELI_SWAT_ROPE_LIFE_TIME)) {
         pPed = CPopulation::AddPed(PEDTYPE_COP, COPTYPE_HELI_SWAT,
                                    vecHeliPosition, true);
 

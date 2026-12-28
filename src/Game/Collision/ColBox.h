@@ -20,5 +20,7 @@ public:
   ColData m_data;
   void Set(const CVector &vecMin, const CVector &vecMax, uint8 nSurfaceType,
            uint8 nPieceType, uint8 nLighting);
+  CColBox() = default;
+  CColBox(const CColBox &) = default;
   CColBox &operator=(const CColBox &s);
 };

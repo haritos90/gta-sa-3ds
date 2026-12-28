@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_LocoSyndicate: hand-built from shapes (Android 64x64 reference). Loco Syndicate: cyan skull (radial gradient) with slanted eyes, nose and teeth.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_LocoSyndicate">
+  <defs>
+    <path id="skull" d="M32,5 A21,20 0 0 1 53,25 Q53,35 45,39 V48 Q45,53 40,53 H24 Q19,53 19,48 V39 Q11,35 11,25 A21,20 0 0 1 32,5 Z"/>
+    <radialGradient id="skull-shade" cx="30" cy="20" r="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5ff6f2"/>
+      <stop offset="0.6" stop-color="#20d0d0"/>
+      <stop offset="1" stop-color="#0a8890"/>
+    </radialGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the silhouette stroked 12)" style="fill:#000000;stroke:#000000;stroke-width:12;stroke-linejoin:round">
+    <use xlink:href="#skull"/>
+  </g>
+  <g id="skull" inkscape:groupmode="layer" inkscape:label="skull (radial gradient #skull-shade)" style="fill:url(#skull-shade)">
+    <use xlink:href="#skull"/>
+  </g>
+  <g id="features" inkscape:groupmode="layer" inkscape:label="eyes, nose, teeth #0b3a3c" style="fill:#0b3a3c">
+    <ellipse cx="22.5" cy="30" rx="7" ry="4.5" transform="rotate(22 22.5 30)"/>
+    <ellipse cx="41.5" cy="30" rx="7" ry="4.5" transform="rotate(-22 41.5 30)"/>
+    <path d="M32,36 L35.5,43 H28.5 Z"/>
+    <path d="M26,47 H38 V49 H26 Z"/>
+  </g>
+</svg>

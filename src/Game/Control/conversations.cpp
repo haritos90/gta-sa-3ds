@@ -110,7 +110,7 @@ void CConversationForPed::Clear(bool bDontClearNodes) {
 
   m_FirstNode = -1;
   m_CurrentNode = -1;
-  m_pPed = NULL;
+  m_pPed = nullptr;
   m_LastChange = m_LastTimeWeWereCloseEnough = 0;
 }
 
@@ -278,14 +278,7 @@ void CConversations::AwkwardSay(Int32 WhatToSay, CPed *pSpeakingPed) {
   m_AwkwardSayStatus = AWKWARDSAY_LOADING;
 }
 
-// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-// libGTASA has no else here: DotPr is at function scope in its DWARF (282) and
-// the tests after the distance test are at depth 1 (rows 282:28, 283:6, 287:6,
-// 290:6). Without the else the function is 133 bytes off from +59, and its
-// three inlined copies differ. The else after the distance test's return keeps
-// its copy of return false there, which the next three tests jump back to, as
-// the original has it. PC tests bRandomConversation without
-// == true and the group size with >= 1
+// PC tests bRandomConversation without == true and the group size with >= 1
 bool CConversationForPed::IsPlayerInPositionForConversation(
     bool bRandomConversation) {
   float Dist = (FindPlayerCoors() - m_pPed->GetPosition()).Magnitude();
@@ -356,7 +349,7 @@ void CConversations::DoneSettingUpConversation(bool bSuppressSubtitles) {
   // followed without end when either conversation was removed. Now a
   // conversation that doesn't fit isn't set up (the nodes it took are given
   // back): the script's queries find none
-  bool bFits = pConv != NULL;
+  bool bFits = pConv != nullptr;
   for (Int32 Node = 0; Node < m_SettingUpConversationNumNodes; Node++) {
     m_aTempNodes[Node].m_FinalSlot = bFits ? FindFreeNodeSlot() : -1;
     if (m_aTempNodes[Node].m_FinalSlot < 0)
@@ -455,7 +448,7 @@ bool CConversations::IsConversationAtNode(char *pName, CPed *pPed) {
   CConversationForPed *pConv = FindConversationForPed(pPed);
 
   // none when it didn't fit (#4427, see DoneSettingUpConversation)
-  if (pConv == NULL)
+  if (pConv == nullptr)
     return false;
   if (pConv->m_CurrentNode < 0)
     return false;
@@ -476,10 +469,10 @@ void CConversations::RemoveConversationForPed(CPed *pPed) {
 
 CConversationForPed *CConversations::FindFreeConversationSlot() {
   for (Int32 C = 0; C < NUM_CONVERSATIONS; C++) {
-    if (m_aConversations[C].m_pPed == NULL)
+    if (m_aConversations[C].m_pPed == nullptr)
       return &m_aConversations[C];
   }
-  return NULL;
+  return nullptr;
 }
 
 CConversationForPed *CConversations::FindConversationForPed(CPed *pPed) {
@@ -487,7 +480,7 @@ CConversationForPed *CConversations::FindConversationForPed(CPed *pPed) {
     if (m_aConversations[C].m_pPed == pPed)
       return &m_aConversations[C];
   }
-  return NULL;
+  return nullptr;
 }
 
 Int32 CConversations::FindFreeNodeSlot() {
@@ -509,7 +502,7 @@ bool CConversations::IsPlayerInPositionForConversation(
     CPed *pPed, bool bRandomConversation) {
   CConversationForPed *pConv = FindConversationForPed(pPed);
   // none when it didn't fit (#4427, see DoneSettingUpConversation)
-  if (pConv == NULL)
+  if (pConv == nullptr)
     return false;
   return pConv->IsPlayerInPositionForConversation(bRandomConversation);
 }
@@ -517,14 +510,14 @@ bool CConversations::IsPlayerInPositionForConversation(
 void CConversations::EnableConversation(CPed *pPed, bool bEnable) {
   CConversationForPed *pConv = FindConversationForPed(pPed);
   // none when it didn't fit (#4427, see DoneSettingUpConversation)
-  if (pConv != NULL)
+  if (pConv != nullptr)
     pConv->m_bEnabled = bEnable;
 }
 
 Int32 CConversations::GetConversationStatus(CPed *pPed) {
   CConversationForPed *pConv = FindConversationForPed(pPed);
   // none when it didn't fit (#4427, see DoneSettingUpConversation)
-  if (pConv == NULL)
+  if (pConv == nullptr)
     return CConversationForPed::STATUS_INACTIVE;
   return pConv->m_Status;
 }
@@ -542,7 +535,7 @@ void CPedToPlayerConversations::Clear() {
     CAEPedSpeechAudioEntity::ReleasePlayerConversation();
     m_State = P2PSTATE_INACTIVE;
   }
-  m_pPed = NULL;
+  m_pPed = nullptr;
   m_TimeOfLastPlayerConversation = 0;
 }
 
@@ -843,11 +836,11 @@ void CPedToPlayerConversations::Update() {
                 pPed->DisablePedSpeech(false);
                 g_ikChainMan.LookAt(
                     "Ped2Pl_Conversation", pPed, pPlayerPed, P2P_LOOK_AT_TIME,
-                    BONETAG_HEAD, NULL, false, LOOK_AT_DEFAULT_SPEED,
+                    BONETAG_HEAD, nullptr, false, LOOK_AT_DEFAULT_SPEED,
                     LOOK_AT_DEFAULT_BLEND_TIME, P2P_LOOK_AT_PRIORITY, false);
                 g_ikChainMan.LookAt(
                     "Ped2Pl_ConversationP", pPlayerPed, pPed, P2P_LOOK_AT_TIME,
-                    BONETAG_HEAD, NULL, false, LOOK_AT_DEFAULT_SPEED,
+                    BONETAG_HEAD, nullptr, false, LOOK_AT_DEFAULT_SPEED,
                     LOOK_AT_DEFAULT_BLEND_TIME, P2P_LOOK_AT_PRIORITY, false);
                 return;
               }
@@ -865,7 +858,7 @@ void CPedToPlayerConversations::Update() {
     }
     break;
   case P2PSTATE_PEDHASOPENED:
-    if (m_pPed == NULL) {
+    if (m_pPed == nullptr) {
       m_State = P2PSTATE_INACTIVE;
       CAEPedSpeechAudioEntity::ReleasePlayerConversation();
       if (g_ikChainMan.IsLooking(pPlayerPed)) {
@@ -1021,7 +1014,7 @@ void CPedToPlayerConversations::Update() {
     }
     break;
   case P2PSTATE_WAITINGFORFINALWORD:
-    if (m_pPed == NULL) {
+    if (m_pPed == nullptr) {
       m_State = P2PSTATE_INACTIVE;
       CAEPedSpeechAudioEntity::ReleasePlayerConversation();
       if (g_ikChainMan.IsLooking(pPlayerPed)) {
@@ -1048,7 +1041,7 @@ void CPedToPlayerConversations::Update() {
   case P2PSTATE_WAITINGTOFINISH:
     // PC: now > start + time
     if (CTimer::GetTimeInMilliseconds() - m_StartTime > P2P_FINISH_TIME ||
-        m_pPed == NULL) {
+        m_pPed == nullptr) {
       EndConversation();
     }
     break;

@@ -12,8 +12,10 @@ void CBugstarPC::ReadConfigData() {
 
   FILE *file;
   file = fopen(dir, "r");
-  if (!file)
-    return; // original bug: buff leaks when the file doesn't open
+  if (!file) {
+    delete[] buff; // (PC leaked it)
+    return;
+  }
 
   char c;
 

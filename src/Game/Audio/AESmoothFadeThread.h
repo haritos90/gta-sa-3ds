@@ -25,7 +25,7 @@ enum AE_FADE_STATE {
   AE_FADE_STATE_CANCELLED,
 };
 
-typedef struct {
+struct FadeRequest {
   IDirectSoundBuffer *oalSource;
   float startVol;
   float finishVol;
@@ -35,7 +35,7 @@ typedef struct {
   uint16 duration;
   AE_FADE_STATE state;
   uint32 timeRequested;
-} FadeRequest;
+};
 
 class CAESmoothFadeThread {
   HANDLE m_Thread;
@@ -81,7 +81,7 @@ public:
 private:
   void InitialiseRequestSlots();
 #ifndef PLATFORM_3DS
-  static DWORD SmoothFadeProc(LPVOID param);
+  static DWORD WINAPI SmoothFadeProc(LPVOID param);
 #endif
   bool Service();
   bool ServiceLocked();

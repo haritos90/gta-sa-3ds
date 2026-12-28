@@ -36,7 +36,7 @@ const Linked *Find(const char *name) {
   for (unsigned i = 0; i < sizeof(linked) / sizeof(linked[0]); i++)
     if (strcmp(linked[i].name, name) == 0)
       return &linked[i];
-  return NULL;
+  return nullptr;
 }
 
 // the first linked if none was selected (a start that skipped the selection,
@@ -48,7 +48,7 @@ void Need() {
 
 } // namespace
 
-bool RQHasBackend(const char *name) { return Find(name) != NULL; }
+bool RQHasBackend(const char *name) { return Find(name) != nullptr; }
 
 bool RQSelectBackend(const char *name) {
   const Linked *backend = Find(name);

@@ -11,7 +11,7 @@
 #define GL_STENCIL_BUFFER_BIT 0x00000400
 #define GL_COLOR_BUFFER_BIT 0x00004000
 
-typedef double GLclampd;
+using GLclampd = double;
 
 // defined in rq/es2/RQES2ShaderBuilder.cpp
 extern const char *contrastVShader;
@@ -88,7 +88,7 @@ void emu_glClearStencil(GLint s) { curClearStencil = s; }
 
 void emu_glScissor(GLint x, GLint y, GLsizei width, GLsizei height) {}
 
-int emu_IsAltRenderTarget() { return !NoRenderTarget && backTarget != NULL; }
+int emu_IsAltRenderTarget() { return !NoRenderTarget && backTarget != nullptr; }
 
 GLboolean emu_IsAltDrawing() {
   return emu_IsAltRenderTarget() && !flushedSinceSwap;
@@ -103,16 +103,16 @@ void emu_SetAltRenderTarget(GLsizei width, GLsizei height) {
     if (width == 0 || height == 0) {
       if (shadowTarget) {
         RQRenderTarget::Delete(shadowTarget);
-        shadowTarget = NULL;
+        shadowTarget = nullptr;
       }
-      backTarget = NULL;
+      backTarget = nullptr;
       renderWidth = 0;
       renderHeight = 0;
       return;
     }
     if (shadowTarget) {
       RQRenderTarget::Delete(shadowTarget);
-      shadowTarget = NULL;
+      shadowTarget = nullptr;
     }
   } else {
     if (!contrastShader) {
@@ -208,7 +208,7 @@ void emu_ResolveShadowTarget(float alpha) {
   SetTargetCoords(false);
   emu_glEnd();
 
-  emu_CustomShaderSet(NULL);
+  emu_CustomShaderSet(nullptr);
 
   if (wasDepthEnabled) {
     renderQueue->QueueCommand(rqEnableDepthRead);
@@ -233,7 +233,7 @@ void emu_FlushAltRenderTarget() {
   if (flushedSinceSwap || !backTarget)
     return;
 
-  RQRenderTarget::Select(NULL, true);
+  RQRenderTarget::Select(nullptr, true);
 
   bool wasDepthEnabled = (curEmulatorStateFlags & EMUFLAG_DEPTHTEST) != 0;
   GLboolean wasBlendEnabled = emu_InternalGetBlend();
@@ -273,7 +273,7 @@ void emu_FlushAltRenderTarget() {
   SetTargetCoords(false);
   emu_glEnd();
 
-  emu_CustomShaderSet(NULL);
+  emu_CustomShaderSet(nullptr);
 
   if (wasDepthEnabled) {
     renderQueue->QueueCommand(rqEnableDepthRead);
@@ -314,7 +314,7 @@ void emu_SetAltBlurAmt(float amt) { gradeBlur = amt; }
 
 void emu_DropAltRenderTarget() {
   flushedSinceSwap = true;
-  RQRenderTarget::Select(NULL, true);
+  RQRenderTarget::Select(nullptr, true);
   float color[4] = {0.0f, 0.0f, 0.0f, 0.0f};
   RQRenderTarget::Clear(CC_Depth, color, 1.0f, 0);
 }
@@ -348,31 +348,31 @@ void emu_BindShadowRenderTarget() {
 }
 
 void emu_ShutdownAltRenderTarget() {
-  RQRenderTarget::Select(NULL, false);
+  RQRenderTarget::Select(nullptr, false);
   if (hackTarget) {
     RQRenderTarget::Delete(hackTarget);
-    hackTarget = NULL;
+    hackTarget = nullptr;
   }
   if (backTarget) {
     RQRenderTarget::Delete(backTarget);
-    backTarget = NULL;
+    backTarget = nullptr;
   }
   if (shadowTarget) {
     RQRenderTarget::Delete(shadowTarget);
-    shadowTarget = NULL;
+    shadowTarget = nullptr;
   }
   if (contrastShader) {
     emu_CustomShaderDelete(contrastShader);
-    contrastShader = NULL;
+    contrastShader = nullptr;
   }
   if (gradingShader) {
     emu_CustomShaderDelete(gradingShader);
-    gradingShader = NULL;
+    gradingShader = nullptr;
   }
   // original bug: blurShader isn't deleted (emu_SetAltRenderTarget creates a
   // new one, as contrastShader is NULL)
   if (shadowResolveShader) {
     emu_CustomShaderDelete(shadowResolveShader);
-    shadowResolveShader = NULL;
+    shadowResolveShader = nullptr;
   }
 }

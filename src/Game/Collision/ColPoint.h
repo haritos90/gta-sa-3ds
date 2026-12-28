@@ -95,5 +95,7 @@ public:
   uint8 GetLightingB() { return m_dataB.m_lighting; }
   void SetDepth(float fDepth) { m_fDepth = fDepth; }
   float GetDepth() { return m_fDepth; }
+  CColPoint() = default;
+  CColPoint(const CColPoint &) = default;
   CColPoint &operator=(const CColPoint &p);
 };

@@ -145,7 +145,7 @@ unsigned int RQTexture::GetMipOffset(unsigned int w, unsigned int h,
   int curSize = 0;
   int curW = w;
   int curH = h;
-  while (curMip < forMip && curW * curH > 1) {
+  while ((unsigned int)curMip < forMip && curW * curH > 1) {
     curW = RQMax((int)(w >> curMip), 1);
     curH = RQMax((int)(h >> curMip), 1);
     curSize += GetTextureSize(curW, curH, format);

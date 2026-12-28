@@ -174,7 +174,7 @@ int main() {
   std::string folder;
   for (int i = 0; i < 100 && access(opened.c_str(), F_OK) != 0; i++) {
     struct timespec wait = {0, 50000000};
-    nanosleep(&wait, NULL);
+    nanosleep(&wait, nullptr);
   }
   if (FILE *file = fopen(opened.c_str(), "r")) {
     char line[1024] = "";

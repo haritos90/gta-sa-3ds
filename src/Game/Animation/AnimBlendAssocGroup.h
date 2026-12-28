@@ -36,7 +36,7 @@ public:
   // The inline bodies aren't in the DWARF; from their uses (CAnimManager)
   void SetGroupId(int32 grpId) { m_grpId = grpId; }
   void SetIdOffset(int32 offset) { m_idOffset = offset; }
-  bool IsCreated() { return m_aAssociationArray != NULL; }
+  bool IsCreated() { return m_aAssociationArray != nullptr; }
   int32 GetNumAnimations() { return m_numAssociations; }
   CAnimBlock *GetAnimBlock() { return m_pAnimBlock; }
 };

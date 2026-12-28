@@ -13,7 +13,7 @@ class CVector;
 // IPLDEF_NAME_LENGTH's 18 too
 #define COLDEF_NAME_LENGTH 18 // real name unknown
 
-typedef struct {
+struct ColDef {
   CRect bb;
   char name[COLDEF_NAME_LENGTH];
   int16 firstModel;
@@ -23,7 +23,7 @@ typedef struct {
   bool required;
   bool inMemoryAlways;
   bool interior;
-} ColDef;
+};
 
 #define NUM_COL_SLOTS                                                          \
   255 // the collision file pool's size; Android's name, not the original's
@@ -54,7 +54,7 @@ public:
   static int32 AddColSlot(const char *pName);
   static void RemoveColSlot(int32 index);
   static bool IsValidSlot(int32 index) {
-    return ms_pColPool->GetSlot(index) != NULL;
+    return ms_pColPool->GetSlot(index) != nullptr;
   }
   static int32 FindColSlot(const char *pName);
   static void AddRef(int32 index);

@@ -6,10 +6,6 @@
  * folder's rpplugin.h */
 #include <rpdbgerr.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/baworobj.c#1 $";
-
 #include "baclump.h"
 
 /* rwCAMERANUMFRUSTUMPLANES */
@@ -23,6 +19,8 @@ static const char rcsid[] =
 /* The material's rights callbacks (names from the asm's labels; Android has no
  * material rights), shaped as the atomic's are */
 #include "bamateri.h"
+/* #5949: the PS2's native geometry */
+#include "../driver/sky2/skygeomread.h"
 
 /* RenderWare's (not in the DWARF) */
 /* a camera's list of world sectors in its frustum grows by this many when full
@@ -176,6 +174,8 @@ static void WorldAttachAtomicSphere(RpWorld *world, RpAtomic *atomic) {
   RwInt32 nStack;
   const RwSphere *worldSphere;
   RpSector *spSect;
+  /* the walk pops the bottom entry as it ends, unused: set, not read */
+  spaStack[0] = NULL;
   RwV3d inf, sup;
 
   nStack = 0;
@@ -336,6 +336,8 @@ static RpWorld *WorldSyncCamera(RpWorld *world, RwCamera *camera) {
   RpSector *spaStack[rpWORLDMAXBSPDEPTH];
   RpSector *spSect;
   RwV3d vViewPoint;
+  /* the walk pops the bottom entry as it ends, unused: set, not read */
+  spaStack[0] = NULL;
   RwV3d inf, sup;
   const RwFrustumPlane *plpPlanes;
   RpWorldCameraExt *cameraExt;
@@ -610,6 +612,8 @@ static RwObjectHasFrame *WorldLightSync(RwObjectHasFrame *object) {
         RpSector *sect;
         RpSector *spaStack[rpWORLDMAXBSPDEPTH];
         RwInt32 nStack = 0;
+        /* the walk pops the bottom entry as it ends, unused: set, not read */
+        spaStack[0] = NULL;
         RwV3d inf, sup;
         RwReal radius;
 
@@ -739,7 +743,11 @@ static RwStream *readGeometryNative(RwStream *stream, RwInt32 binaryLength,
                                     RwInt32 sizeInObject) {
   RpGeometry *geometry = (RpGeometry *)object;
 
-  if (!_rpGeometryNativeRead(stream, geometry)) {
+  /* #5949: a PS2 geometry (the player's own PS2 gta3.img) is decoded here for
+     every renderer; the others are the renderer's own */
+  if (_rpSkyGeometryNativeIsNext(stream)
+          ? !_rpSkyGeometryNativeRead(stream, geometry)
+          : !_rpGeometryNativeRead(stream, geometry)) {
     return NULL;
   }
 

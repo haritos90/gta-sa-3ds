@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_gangN: hand-built from shapes (Android 64x64 reference). Gang member drawn from PC's sprite: small head, arms hanging straight with a gap to the body, narrow legs; Android's colours and shading.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_gangN">
+  <defs>
+    <g id="figure">
+      <path id="figure-head" d="M34,4.5 C37,4.5 39.2,6.9 39.2,10.4 C39.2,13.7 37,16.2 34,16.2 C31,16.2 28.8,13.7 28.8,10.4 C28.8,6.9 31,4.5 34,4.5 Z"/>
+      <path id="figure-shirt" d="M29,16 H39 L40,20 L46,22.5 Q51.5,25 52,30 V38 H44.5 V44 H23.5 V38 H16 V30 Q16.5,25 22,22.5 L28,20 Z"/>
+      <path id="figure-hands" d="M44.5,38 H52 V42 Q52,44.5 49.5,44.5 H47 Q44.5,44.5 44.5,42 Z M16,38 H23.5 V42 Q23.5,44.5 21,44.5 H18.5 Q16,44.5 16,42 Z"/>
+      <path id="figure-pants" d="M28,44 H40 V48 H44 V56.5 Q44,58.5 42,58.5 H26 Q24,58.5 24,56.5 V48 H28 Z"/>
+    </g>
+    <linearGradient id="skin-shade" x1="0" y1="4" x2="0" y2="44.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ce9a63"/>
+      <stop offset="1" stop-color="#b28454"/>
+    </linearGradient>
+    <linearGradient id="shirt-shade" x1="0" y1="16" x2="0" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0078b4"/>
+      <stop offset="0.6" stop-color="#0078b4"/>
+      <stop offset="1" stop-color="#004f80"/>
+    </linearGradient>
+    <linearGradient id="pants-shade" x1="0" y1="44" x2="0" y2="58.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#003f68"/>
+      <stop offset="1" stop-color="#00304f"/>
+    </linearGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the figure stroked 8: PC's 1-texel outline)" style="fill:#000000;stroke:#000000;stroke-width:8;stroke-linejoin:round">
+    <use xlink:href="#figure"/>
+  </g>
+  <g id="pants" inkscape:groupmode="layer" inkscape:label="pants (gradient #pants-shade)" style="fill:url(#pants-shade)">
+    <path d="M28,44 H40 V48 H44 V56.5 Q44,58.5 42,58.5 H26 Q24,58.5 24,56.5 V48 H28 Z"/>
+  </g>
+  <g id="shirt" inkscape:groupmode="layer" inkscape:label="shirt (gradient #shirt-shade)" style="fill:url(#shirt-shade)">
+    <path d="M29,16 H39 L40,20 L46,22.5 Q51.5,25 52,30 V38 H44.5 V44 H23.5 V38 H16 V30 Q16.5,25 22,22.5 L28,20 Z"/>
+  </g>
+  <g id="skin" inkscape:groupmode="layer" inkscape:label="head and hands (gradient #skin-shade)" style="fill:url(#skin-shade)">
+    <path d="M34,4.5 C37,4.5 39.2,6.9 39.2,10.4 C39.2,13.7 37,16.2 34,16.2 C31,16.2 28.8,13.7 28.8,10.4 C28.8,6.9 31,4.5 34,4.5 Z"/>
+    <path d="M44.5,38 H52 V42 Q52,44.5 49.5,44.5 H47 Q44.5,44.5 44.5,42 Z M16,38 H23.5 V42 Q23.5,44.5 21,44.5 H18.5 Q16,44.5 16,42 Z"/>
+  </g>
+  <g id="arm-gaps" inkscape:groupmode="layer" inkscape:label="gaps between arms and body #000000" style="fill:#000000">
+    <path d="M24.5,28.5 H27.5 V44 H24.5 Z M40.5,28.5 H43.5 V44 H40.5 Z"/>
+  </g>
+</svg>

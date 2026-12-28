@@ -135,7 +135,7 @@ public:
   CEscalator() {
     bActive = false;
     for (Int32 C = 0; C < MAX_NUM_ESCALATOR_STEPS; C++)
-      pSteps[C] = NULL;
+      pSteps[C] = nullptr;
   }
   ~CEscalator() {}
   void AddThisOne(const CVector &ArgPoint1, const CVector &ArgPoint2,

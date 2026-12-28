@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_SWEET: letter traced from the Android texture (64x64) at 8x, with an outline that follows it: the same path stroked black 11 wide behind the letter; the letter's openings filled black.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_SWEET">
+  <defs>
+    <g id="glyphs">
+      <path id="letter-shape" d="M27.98,12 C20.09,12.92 16.69,24.19 22.49,30.17 C24.15,31.88 25.48,32.72 30.25,35.14 C35.55,37.8 36.08,38.27 36.05,40.38 C36.05,41.85 35.33,42.83 33.68,43.59 L32.94,43.94 L31.05,43.94 L29.16,43.94 L28.56,43.56 C27.96,43.19 27.41,42.58 26.44,41.19 C25.65,40.06 24.93,39.85 23.9,40.45 C23.6,40.62 23,40.88 22.58,41 C21.78,41.22 19.96,42.26 19.35,42.84 C18.12,44 18.86,45.8 21.56,48.3 L23.09,49.7 L24.41,50.29 C25.6,50.83 25.88,50.9 27.09,51 C35.9,51.74 39.93,50.61 42.62,46.62 C46.93,40.3 43.43,30.86 35.76,28.12 C35.38,27.99 34.7,27.69 34.25,27.45 C33.8,27.23 33.21,26.96 32.94,26.88 C27.74,25.25 26.28,21.29 30.19,19.44 C32.2,18.49 33.9,19.06 35.65,21.27 C37.04,23.04 37.46,23.17 39.06,22.38 C39.61,22.11 40.74,21.57 41.56,21.19 C44.68,19.74 44.71,18.77 41.8,15.54 C38.98,12.4 34.48,11.25 27.98,12 Z"/>
+    </g>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the letters stroked 11, round joins)" style="fill:#000000;stroke:#000000;stroke-width:11;stroke-linejoin:round">
+    <path id="openings" d="M27.98,12 C25.93,12.25 23.05,14.07 21.69,16.01 C18.53,20.52 18.76,26.25 22.25,29.94 C26.09,33.97 25.65,38.64 21.16,41.58 C20.35,42.1 19.54,42.67 19.35,42.85 C17.11,44.91 22.53,50.61 27.09,51 C34.1,51.59 37.25,51.12 40.26,49.04 C45.25,45.59 46,36.94 41.69,32.38 C37.96,28.44 38.21,23.66 42.28,20.95 C44.25,19.64 44.41,19 43.19,17.25 C39.96,12.66 35.51,11.12 27.98,12 Z" style="stroke:none"/>
+    <use xlink:href="#glyphs"/>
+  </g>
+  <g id="letter" inkscape:groupmode="layer" inkscape:label="letter #e6e7e9" style="fill:#e6e7e9">
+    <use xlink:href="#glyphs"/>
+  </g>
+</svg>

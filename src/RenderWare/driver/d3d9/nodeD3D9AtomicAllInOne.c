@@ -2,11 +2,6 @@
 #include "d3d9vertexshader.h"
 #include <rpcriter.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] = "@@@@(#)$Id: "
-                            "//RenderWare/RW36Active/rwsdk/world/pipe/p2/d3d9/"
-                            "nodeD3D9AtomicAllInOne.c#2 $";
-
 /* The D3D9 driver's atomic all-in-one pipeline node (the SDK's
    world/pipe/p2/d3d9/nodeD3D9AtomicAllInOne.c, rpworld.lib's
    nodeD3D9AtomicAllInOne.obj, which has the game's bytes). Android's driver is
@@ -323,95 +318,11 @@ static RwBool D3D9AtomicAllInOnePipelineInit(RxPipelineNode *node) {
   return TRUE;
 }
 
-/* (asm22, 2026-11-16) MATCHES, with three FAKEMATCH forms (#2805). A greedy
-   search over volatile reads, compiled against the exe, found the geometry
-   reload for _rpD3D9AddDynamicGeometry (rwcol2's requirement: numStreams then
-   takes ebx) and then the lock loop's lockedSinceLastInst, whose store the SDK
-   object makes to lockedSinceLastInst's own slot: written as
-   `lockedSinceLastInst |= ...` (no tag) that leaves two hunks, the clamp's zero
-   order and the stream count's lea after the first test. The notes below are
-   the history. */
-/* (fm-b5, 2026-11-18) Two of the three forms are gone: the stream count written
-   as skind3d9instance.c's matched copy of the same "Count the streams" loop (`i
-   = 0; while (declaration[i].Type != D3DDECLTYPE_UNUSED) ... i++;`) gives the
-   SDK object's lea after the first test (VC6's strength-reduced pointer starts
-   in the rotated loop's preheader), and with it geometry's plain argument to
-   _rpD3D9AddDynamicGeometry matches too (no volatile reload). Left: the clamp's
-   zero order (`startMorphTarget = 0; endMorphTarget = 0;` still differs). (fm6,
-   2026-11-19) The clamp's end-first order is the bytes', written as RW's
-   chained zero, with no tag left. */
-/* (rwsdk3, 2026-11-13) rpworld.lib's object equals the exe (sdk-vs-exe 1 is a
-   relocation operand). The managed buffer's creation now comes first, as in the
-   SDK object, with the stream's kind worked out into a managed flag first and
-   the flag tested again to pick the call (#2294's tested-twice form; a chain of
-   else-ifs setting it is the same): 264 -> 253 lines off the SDK object, 103 ->
-   90 with registers masked, and its call list is the SDK object's. Every form
-   that tests the condition once (either arm first, the condition inverted, a
-   return FALSE in each arm, the member set first and tested) keeps the dynamic
-   arm first. What's left is the allocator note below (numStreams' pieces and
-   the frame order) */
-/* VC6 log (rwl2): allocator (the function inlines nothing). VC6 splits
-   numStreams into pieces of low priority (31, 20, 10, 9, 1 and -8): the first
-   two take edx and esi (ebx costs them 400), one of weight 18 gets ebx late,
-   and the rest stay in memory, where the original holds numStreams in ebx from
-   where it's set; the frame's order follows from which variables stay in
-   memory. */
-/* Instances an atomic's geometry into one vertex stream, or two when some of it
-   is dynamic (morphing, or the usage flags say so): the dynamic data goes in
-   stream 0, in a dynamic vertex buffer, and the rest in the last stream.
-   Written from the asm (the SDK's nodeD3D9AtomicAllInOne.obj has the game's
-   bytes). Draft, 0x994 bytes against the original's 0x980, with the same frame
-   and the same code but for these: the original keeps numStreams in ebx from
-   where it's set (as well as in its slot), and lays its locals out as i,
-   dynamic/scale/numMeshes, geometry, numStreams, lockedSinceLastInst,
-   usageFlags, flags, where VC6 gives i, numStreams, dynamic, usageFlags,
-   geometry, lockedSinceLastInst, flags. The destroy loop reads managed through
-   resEntryHeader and the rest through vertexStream, and the declarations go
-   through vertexStreams, as those are the forms that give the original's
-   addressing there */
 static int D3D9VertexElementSortCB(const void *pA, const void *pB);
 
-/* (rwsweep, 2026-11-15) FRAME LAYOUT, then BLOCK LAYOUT: 253 lines off
-   nodeD3D9AtomicAllInOne.obj (90 masked). The first difference is the frame:
-   the SDK object stores geometry 8 bytes lower ([esp+18h] against our
-   [esp+20h]) and the usage flags 8 bytes higher ([esp+24h] against [esp+1ch]);
-   from there most masked lines are slot offsets (0x14->0x10 x9, 0x20->0x1c x7,
-   0x1c->0x14 x7). The first branch target differs by 4 instructions (jne @332
-   here,
-   @328 there), the block layout of the managed-buffer path. Registers are not
-   the gap. Requirement: the SDK's slot order for geometry and usageFlags (our
-   frame: geometry -196, usageFlags -200), which no VC6 kit covers yet */
-/* (vc6frame2, 2026-11-15, VC6 frame log hook ida/vc6frame2/kit/hk6.py) The
-   slots' members are the SDK object's already ({scale, dynamic, numMeshes, tv},
-   {flags, tv}, {startVerts, color}, {endVerts, tv}); only their ORDER differs,
-   and the frame (212 bytes) is sorted by references per byte. The SDK's order
-   (i, the scale slot, geometry, numStreams, lockedSinceLastInst, usageFlags,
-   flags, ...) is exactly what numStreams 19 -> 9 references, usageFlags 11 -> 8
-   and numTexCoords 5 -> 6 give (fsim.py; nothing with fewer changes does). The
-   frame counts MEMORY references, after register allocation, so numStreams' ten
-   are the ones the original reads from ebx (the colouring note above): the
-   frame follows the colouring, and there's no source lever for it on its own */
-/* (rwcol2, 2026-11-15) Where numStreams' ebx goes: in the SDK object geometry's
-   ebx piece ends at the numMorphTargets tests (`mov ecx, [ebx+18h]`), and the
-   dynamic arm reloads geometry from its slot for the _rpD3D9AddDynamicGeometry
-   argument (`mov ecx, [esp+14h]; push ecx`). That leaves ebx free for
-   numStreams from its two defs (`mov ebx, 2` / `mov ebx, 1`, each also stored
-   to its slot). Here geometry keeps ebx up to that call
-   (`push ebx`), which is the 400 cost rwl2's note gives numStreams' pieces on
-   ebx. Requirement: geometry's first piece ends before the dynamic/static if.
-   Calling _rpD3D9AddDynamicGeometry first in the arm, ahead of `dynamic = TRUE;
-   numStreams = 2;`, gives numStreams ebx (`mov ebx, 2` / `mov ebx, 1`; 253 ->
-   224 lines off). But the call then still pushes geometry from ebx, and the two
-   stores come after the call where the SDK object has them before it, so it
-   isn't kept */
-/* (rwcol3, 2026-11-15) The requirement above checked with a probe: passing
-   RpAtomicGetGeometry(atomic) to _rpD3D9AddDynamicGeometry ends geometry's
-   first piece at the numMorphTargets tests, and numStreams then takes ebx from
-   its two defs as in the SDK object (`mov ebx, 2` / `mov ebx, 1`; 90 -> 75
-   masked), but the argument is then atomic->geometry, not the SDK's reload of
-   geometry from its slot (253 -> 263 unmasked), so it isn't kept.
-   RpGeometryGetNumMorphTargets for the two tests and the empty-stream loop
-   through vertexStreams change nothing */
+/* Instances an atomic's geometry into one vertex stream, or two when some of it
+   is dynamic (morphing, or the usage flags say so): the dynamic data goes in
+   stream 0, in a dynamic vertex buffer, and the rest in the last stream */
 static RwBool D3D9AtomicDefaultInstanceCallback(
     void *object, RxD3D9ResEntryHeader *resEntryHeader, RwBool reinstance) {
   RpAtomic *atomic = (RpAtomic *)object;

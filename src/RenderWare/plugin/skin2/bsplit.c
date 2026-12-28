@@ -3,10 +3,6 @@
 #include "bsplit.h"
 #include "skin.h"
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/plugin/skin2/bsplit.c#1 $";
-
 RwUInt8 *_rpSkinGetMeshBoneRemapIndices(RpSkin *skin) {
   return skin->skinSplitData.matrixRemapIndices;
 }

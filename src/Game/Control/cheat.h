@@ -4,7 +4,7 @@
 
 class CVehicle;
 
-typedef void (*CheatFunction)();
+using CheatFunction = void (*)();
 
 // the typed keys AddToCheatString keeps (newest first) and the shortest text it
 // hashes. Real names unknown: Android has the literals

@@ -24,28 +24,32 @@ RwObjectNameIdAssocation CPedModelInfo::m_pPedIds[] = {
     {"Sfootr", PED_FOOTR, 0},
     {"Slowerlegl", PED_KNEEL, 0},
     {"Slowerlegr", PED_KNEER, 0},
-    {NULL, 0, 0},
+    {nullptr, 0, 0},
 };
 
 colModelNodeInfo CPedModelInfo::m_pColNodeInfos[] = {
-    {NULL, BONETAG_HEAD, PED_SPHERE_HEAD, 0.05f, 0.0f, 0.0f, 0.15f},
-    {NULL, BONETAG_SPINE1, PED_SPHERE_CHEST, 0.2f, 0.0f, 0.0f, 0.2f},
-    {NULL, BONETAG_SPINE1, PED_SPHERE_CHEST, 0.0f, 0.0f, 0.0f, 0.2f},
-    {NULL, BONETAG_SPINE, PED_SPHERE_MIDSECTION, -0.1f, 0.0f, 0.0f, 0.2f},
-    {NULL, BONETAG_L_UPPERARM, PED_SPHERE_UPPERARM_L, 0.06f, 0.0f, 0.0f, 0.14f},
-    {NULL, BONETAG_R_UPPERARM, PED_SPHERE_UPPERARM_R, 0.06f, 0.0f, 0.0f, 0.14f},
-    {NULL, BONETAG_L_FOREARM, PED_SPHERE_UPPERARM_L, 0.05f, 0.0f, 0.0f, 0.14f},
-    {NULL, BONETAG_R_FOREARM, PED_SPHERE_UPPERARM_R, 0.05f, 0.0f, 0.0f, 0.14f},
-    {NULL, BONETAG_L_CALF, PED_SPHERE_LEG_L, -0.1f, 0.0f, 0.0f, 0.18f},
-    {NULL, BONETAG_R_CALF, PED_SPHERE_LEG_R, -0.1f, 0.0f, 0.0f, 0.18f},
-    {NULL, BONETAG_L_FOOT, PED_SPHERE_LEG_L, -0.18f, 0.0f, 0.0f, 0.16f},
-    {NULL, BONETAG_R_FOOT, PED_SPHERE_LEG_R, -0.18f, 0.0f, 0.0f, 0.16f},
+    {nullptr, BONETAG_HEAD, PED_SPHERE_HEAD, 0.05f, 0.0f, 0.0f, 0.15f},
+    {nullptr, BONETAG_SPINE1, PED_SPHERE_CHEST, 0.2f, 0.0f, 0.0f, 0.2f},
+    {nullptr, BONETAG_SPINE1, PED_SPHERE_CHEST, 0.0f, 0.0f, 0.0f, 0.2f},
+    {nullptr, BONETAG_SPINE, PED_SPHERE_MIDSECTION, -0.1f, 0.0f, 0.0f, 0.2f},
+    {nullptr, BONETAG_L_UPPERARM, PED_SPHERE_UPPERARM_L, 0.06f, 0.0f, 0.0f,
+     0.14f},
+    {nullptr, BONETAG_R_UPPERARM, PED_SPHERE_UPPERARM_R, 0.06f, 0.0f, 0.0f,
+     0.14f},
+    {nullptr, BONETAG_L_FOREARM, PED_SPHERE_UPPERARM_L, 0.05f, 0.0f, 0.0f,
+     0.14f},
+    {nullptr, BONETAG_R_FOREARM, PED_SPHERE_UPPERARM_R, 0.05f, 0.0f, 0.0f,
+     0.14f},
+    {nullptr, BONETAG_L_CALF, PED_SPHERE_LEG_L, -0.1f, 0.0f, 0.0f, 0.18f},
+    {nullptr, BONETAG_R_CALF, PED_SPHERE_LEG_R, -0.1f, 0.0f, 0.0f, 0.18f},
+    {nullptr, BONETAG_L_FOOT, PED_SPHERE_LEG_L, -0.18f, 0.0f, 0.0f, 0.16f},
+    {nullptr, BONETAG_R_FOOT, PED_SPHERE_LEG_R, -0.18f, 0.0f, 0.0f, 0.16f},
 };
 
 void CPedModelInfo::DeleteRwObject() {
   CClumpModelInfo::DeleteRwObject();
   delete m_pHitColModel;
-  m_pHitColModel = NULL;
+  m_pHitColModel = nullptr;
 }
 
 RpAtomic *GetAtomicListCB(RpAtomic *pAtomic, void *pData) {
@@ -78,13 +82,13 @@ RwFrame *FindPedFrameFromNameCB(RwFrame *pFrame, void *pData) {
   if (CGeneral::faststricmp(((RwObjectNameAssoc *)pData)->pName + 1,
                             GetFrameNodeName(pFrame) + 1) == 0) {
     ((RwObjectNameAssoc *)pData)->pObject = (RwObject *)pFrame;
-    return NULL;
+    return nullptr;
   }
 
   RwFrameForAllChildren(pFrame, FindPedFrameFromNameCB, pData);
   // the rows can't tell `!= NULL` from a bare pointer test here (sel2)
-  if (((RwObjectNameAssoc *)pData)->pObject != NULL)
-    return NULL;
+  if (((RwObjectNameAssoc *)pData)->pObject != nullptr)
+    return nullptr;
   return pFrame;
 }
 
@@ -93,7 +97,7 @@ RwObject *FindHeadRadiusCB(RwObject *object, void *data) {
 
   *pFloat = RpAtomicGetBoundingSphere((RpAtomic *)object)->radius;
 
-  return NULL;
+  return nullptr;
 }
 
 void CPedModelInfo::CreateHitColModelSkinned(RpClump *pClump) {
@@ -103,7 +107,6 @@ void CPedModelInfo::CreateHitColModelSkinned(RpClump *pClump) {
   CColSphere *pColSpheres;
   CVector zero;
   CVector posn;
-  int32 nBone = -1; // unused
 
   RwMatrix *pInvertMatrix = CGame::m_pWorkingMatrix1;
   RwMatrix *pResultantMatrix = CGame::m_pWorkingMatrix2;
@@ -147,7 +150,7 @@ void CPedModelInfo::CreateHitColModelSkinned(RpClump *pClump) {
 }
 
 CColModel *CPedModelInfo::AnimatePedColModelSkinned(RpClump *pClump) {
-  if (m_pHitColModel == NULL) {
+  if (m_pHitColModel == nullptr) {
     CreateHitColModelSkinned(pClump);
     return m_pHitColModel;
   }
@@ -200,7 +203,7 @@ CColModel *CPedModelInfo::AnimatePedColModelSkinned(RpClump *pClump) {
 }
 
 CColModel *CPedModelInfo::AnimatePedColModelSkinnedWorld(RpClump *pClump) {
-  if (m_pHitColModel == NULL) {
+  if (m_pHitColModel == nullptr) {
     CreateHitColModelSkinned(pClump);
   }
 
@@ -254,11 +257,9 @@ void CPedModelInfo::IncrementVoice() {
 void CPedModelInfo::SetClump(RpClump *pClump) {
   CClumpModelInfo::SetClump(pClump);
   SetFrameIds(m_pPedIds);
-  if (m_pHitColModel == NULL)
+  if (m_pHitColModel == nullptr)
     CreateHitColModelSkinned(pClump);
 
   RpClumpForAllAtomics((RpClump *)m_pRwObject, SetAtomicRendererCB,
                        (void *)CVisibilityPlugins::RenderPedCB);
-
-  RpHAnimHierarchy *pHierarchy = GETANIMHIERARCHYFROMCLUMP(pClump);
 }

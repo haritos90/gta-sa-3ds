@@ -1,26 +1,15 @@
-// FAKEMATCH (#4918): Route.h is read here only for its IL. The original's unit
-// parsed more IL of its own ahead of its functions than ours, so the one
-// precompiled header's inlines its functions use were ready for them (their
-// copies and the functions come out in the original's order); which header gave
-// it isn't known (#4885)
 #include "AnimBlendSequence.h"
-#include "../../Game/Control/Route.h"
 #include "../Core/KeyGen.h"
 #include "../RwStuff/MemoryMgr.h"
 
 CAnimBlendSequence::CAnimBlendSequence() {
   m_bitsFlag = 0;
   m_iNumKeyFrames = 0;
-  m_pKeyFrames = NULL;
+  m_pKeyFrames = nullptr;
   m_boneTag = -1;
 }
 
 CAnimBlendSequence::~CAnimBlendSequence() {
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3258).
-  // a bitfield libGTASA's class doesn't have (its m_bitsFlag is a plain uint16,
-  // and this destructor inlines no IsFlagSet: rows 25:6 and 25:5 only); Android
-  // writes IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM). The bytes need a bitfield's
-  // read (AnimBlendSequence.h)
   if (!m_bKeyFramesInBlock) {
     if (m_pKeyFrames)
       CMemoryMgr::Free(m_pKeyFrames);
@@ -57,7 +46,7 @@ void CAnimBlendSequence::SetNumFrames(int32 iNumKeyFrames, bool bHasTranslation,
   if (bHasTranslation) {
     SetFlag(ABS_FLAG_HASROTATION | ABS_FLAG_HASTRANSLATION);
 
-    if (pKeyMem == NULL) {
+    if (pKeyMem == nullptr) {
       if (bCompressed)
         pKeyMem = (uint8 *)CMemoryMgr::Malloc(
             iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrame), 0);
@@ -68,7 +57,7 @@ void CAnimBlendSequence::SetNumFrames(int32 iNumKeyFrames, bool bHasTranslation,
   } else {
     SetFlag(ABS_FLAG_HASROTATION);
 
-    if (pKeyMem == NULL) {
+    if (pKeyMem == nullptr) {
       if (bCompressed)
         pKeyMem = (uint8 *)CMemoryMgr::Malloc(
             iNumKeyFrames * sizeof(CCompressedAnimBlendKeyFrameNoTrans), 0);

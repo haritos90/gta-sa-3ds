@@ -28,17 +28,17 @@ enum {
 };
 
 // a sprite's texture and mask names (the DWARF's, hud.h:10)
-typedef struct sFilename {
-  char *pBitmapFileName;
-  char *pMaskFileName;
-} sFilename;
+using sFilename = struct sFilename {
+  const char *pBitmapFileName;
+  const char *pMaskFileName;
+};
 
-typedef enum {
+enum DRAW_FADE_STATE {
   DS_WANTED,
   DS_ENERGY_LOST,
   DS_DISPLAY_SCORE,
   DS_WEAPON,
-} DRAW_FADE_STATE;
+};
 
 // CHud::m_ItemToFlash's items: names Android's, which says they're ours, not
 // the original's (the DWARF has none)

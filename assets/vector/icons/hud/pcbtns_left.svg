@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- pcbtns_left: hand-built from shapes (PC 32x32 reference (no Android texture)). PC menu arrow button (no Android counterpart): one triangle in defs, rotated per direction; grey gradient, 1.2 black outline.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="32" height="32" viewBox="0 0 32 32" version="1.1" id="pcbtns_left">
+  <defs>
+    <path id="pcbtn-triangle" d="M15,2.5 L29.5,28 H0.5 Z"/>
+    <linearGradient id="button-shade" x1="0" y1="2" x2="0" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6c6b6c"/>
+      <stop offset="1" stop-color="#565856"/>
+    </linearGradient>
+  </defs>
+  <g id="button" inkscape:groupmode="layer" inkscape:label="button (gradient #button-shade), outline #000000" style="fill:url(#button-shade);stroke:#000400;stroke-width:1.2;stroke-linejoin:miter">
+    <use xlink:href="#pcbtn-triangle" transform="rotate(270 15.5 16)"/>
+  </g>
+</svg>

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_saveGame: hand-built from shapes (Android 64x64 reference). Save game: floppy disk (body, blue top strip, label with lines, shutter and slot).
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_saveGame">
+  <defs>
+    <linearGradient id="disk-top" x1="0" y1="1" x2="0" y2="10" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6a84c8"/>
+      <stop offset="1" stop-color="#3a4a80"/>
+    </linearGradient>
+    <linearGradient id="label-metal" x1="0" y1="10" x2="0" y2="37" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f0f2f4"/>
+      <stop offset="0.55" stop-color="#d4d8dc"/>
+      <stop offset="1" stop-color="#b0b6bc"/>
+    </linearGradient>
+  </defs>
+  <g id="disk" inkscape:groupmode="layer" inkscape:label="disk #3c3e44" style="fill:#3c3e44">
+    <path d="M3,1 H55 L62,8 V60 Q62,63 59,63 H5 Q2,63 2,60 V3 Q2,1 3,1 Z"/>
+  </g>
+  <g id="top" inkscape:groupmode="layer" inkscape:label="top (gradient #disk-top)" style="fill:url(#disk-top)">
+    <rect x="9" y="1" width="45" height="9"/>
+  </g>
+  <g id="label" inkscape:groupmode="layer" inkscape:label="label (gradient #label-metal)" style="fill:url(#label-metal)">
+    <rect x="9" y="10" width="45" height="27" rx="1"/>
+  </g>
+  <g id="lines" inkscape:groupmode="layer" inkscape:label="label lines #4a4e56" style="fill:#4a4e56">
+    <rect x="13" y="15" width="37" height="2"/>
+    <rect x="13" y="21" width="37" height="2"/>
+    <rect x="13" y="27" width="37" height="2"/>
+  </g>
+  <g id="shutter" inkscape:groupmode="layer" inkscape:label="shutter #c8ccd2" style="fill:#c8ccd2">
+    <rect x="9" y="42" width="43" height="21"/>
+  </g>
+  <g id="slot" inkscape:groupmode="layer" inkscape:label="slot #3c3e44" style="fill:#3c3e44">
+    <rect x="17" y="47" width="6" height="12" rx="1.5"/>
+  </g>
+</svg>

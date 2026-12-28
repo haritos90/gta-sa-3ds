@@ -8,7 +8,7 @@
 
 #include <string.h>
 
-typedef void (*rwOpenGLColorXFn)(const GLubyte *);
+using rwOpenGLColorXFn = void (*)(const GLubyte *);
 
 static rwIm3DPool *openGLImmPool;
 
@@ -35,8 +35,9 @@ RxNodeDefinition *RxNodeDefinitionGetOpenGLImmInstance() {
 
   static RxNodeDefinition nodeOpenGLImmInstanceCSL = {
       openglImmInstance_csl,
-      {openGLImmInstanceNode, NULL, NULL, NULL, NULL, NULL, NULL},
-      {0, NULL, NULL, 0, NULL},
+      {openGLImmInstanceNode, nullptr, nullptr, nullptr, nullptr, nullptr,
+       nullptr},
+      {0, nullptr, nullptr, 0, nullptr},
       0,
       rxNODEDEFCONST,
       0,
@@ -50,9 +51,9 @@ RxNodeDefinition *RxNodeDefinitionGetOpenGLSubmitNoLight() {
 
   static RxNodeDefinition nodeOpenGLSubmitNoLight = {
       openglSubmitNoLight_csl,
-      {openGLSubmitNoLightNode, openGLSubmitNoLightNodeInit, NULL, NULL, NULL,
-       NULL, NULL},
-      {0, NULL, NULL, 0, NULL},
+      {openGLSubmitNoLightNode, openGLSubmitNoLightNodeInit, nullptr, nullptr,
+       nullptr, nullptr, nullptr},
+      {0, nullptr, nullptr, 0, nullptr},
       0,
       rxNODEDEFCONST,
       0,
@@ -110,7 +111,7 @@ static RwBool openGLSubmitNoLightNode(RxPipelineNodeInstance *self,
   glColorXFn =
       openGLColorFromD3D; // PC: PC's colour order (was emu_glColor4ubv)
 
-  if (stash->ltm != NULL) {
+  if (stash->ltm != nullptr) {
     popModelMatrix = !(stash->ltm->flags & rwMATRIXINTERNALIDENTITY);
 
     if (popModelMatrix) {
@@ -118,7 +119,7 @@ static RwBool openGLSubmitNoLightNode(RxPipelineNodeInstance *self,
     }
   }
 
-  if (stash->indices != NULL) {
+  if (stash->indices != nullptr) {
     RwImVertexIndex *indices = stash->indices;
 
     emu_glBegin(openGLPrimConvTbl[stash->primType]);

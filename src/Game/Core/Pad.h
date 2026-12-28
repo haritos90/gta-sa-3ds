@@ -109,16 +109,7 @@ public:
   bool m_bLeftAndRightInverted;
   bool m_bUpAndDownInverted;
   uint8 _pad2[2]; // 0x2: UpdateMouse reads all four bytes
-  // Android's in-class constructor (Frontend.cpp emits its copy, 574330). The
-  // Init call is #4262's: the original's copy comes out among Frontend.obj's
-  // held functions, ahead of GETTIMEINMILLISECONDS's (574340), and an empty
-  // body is held only by a call to a body defined after it, as Init is here (cl
-  // 13, scratch fea/t/u4.cpp). Neither Android's text nor libGTASA's DWARF has
-  // the call; it was in SetDefaultPreferences before (#3751 fea)
-  CMousePointerStateHelper() { Init(); } // FAKEMATCH (#4262)
-  // empty: Frontend.obj's `ret` at 572d90, between text.h's copies and
-  // SetUpAndDownInverted's, is its copy. libGTASA's DWARF declares it here
-  // (Pad.h:72) and has no code for it; no source says where it was called
+  CMousePointerStateHelper() {}
   void Init() {}
   CMouseControllerState GetMouseSetUp();
   // Android's declarations (it also has SetLeftAndRightInverted, which nothing
@@ -325,9 +316,6 @@ public:
   // 516, 547) are given back for the bodies of LeftShoulder1Down to
   // ButtonSquareJustDown below (#3750)
   void StopShaking(Int16 PadNum);
-  // real name unknown: named from what it does: Phase has reached
-  // PAD_PHASE_END; nothing calls it (was sub_53FB60)
-  bool IsPhaseEnded();
   void SetDrunkInputDelay(Int32 FrameDelay);
   void StartShake(Int16 Duration, UInt8 Frequency, UInt32 DelayAfterThisOne);
   void StartShake_Distance(Int16 Duration, UInt8 Frequency, float X, float Y,
@@ -502,9 +490,6 @@ public:
   void UpdateMouse();
   Int32 GetWeapon(CPlayerPed *pPed);
   void ResetAverageWeapon();
-  // real name unknown: named from what it does: AverageWeapon over
-  // AverageEntries; nothing calls it (was sub_541320)
-  Int32 GetAverageWeapon();
   bool WeaponJustDown(CPlayerPed *pPed);
   Int16 GetAccelerate();
   bool GetAccelerateJustDown();

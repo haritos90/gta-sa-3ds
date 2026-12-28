@@ -89,22 +89,6 @@ public:
   static uint32 GetPreviousTimeInMillisecondsNonClipped() {
     return m_snPreviousTimeInMillisecondsNonClipped;
   }
-  // the member, ahead of GetTimeStep as libGTASA's DWARF has them (Timer.h:83,
-  // GetTimeStep :90; none of its 90 inlined instances nests GetTimeStep):
-  // carai.cpp's run has this copy (41bd30) ahead of GetTimeStep's (41bd50),
-  // which a call to GetTimeStep turns round (#4475).
-  // The explicit cast is libGTASA's (was FAKEMATCH #4823): in its inlined
-  // instances (CGangWars::Update's three, rows Timer.h:83) the conversion is at
-  // column 65, the multiply at 74, ms_fTimeStep at 77 and the divide at 90.
-  // clang puts a conversion at its operand's first column, so the converted
-  // value is a bracketed `(1000.0f * (ms_fTimeStep / 50.0f))` starting 9
-  // columns past where `return ` ends (GetTimeInMilliseconds' member, :76,
-  // starts 1 past it), room for `(uint32) `.
-  // GetTimeElapsedInMillisecondsNonClipped's rows (:87, CTheScripts::Process)
-  // have the same shape 10 columns on, its name's extra length. Android's text
-  // has no cast. The cast is one compiler temporary, which
-  // CTaskSimpleGunControl::ProcessPed (625270) needs for its MagnitudeSqr's
-  // z,x,y operand order (op's T512 on #4475); without it that order is x,y,z.
   // A fix of PC's own frame-rate dependence (#4943, GTA_FIXES:
   // docs/decompiling.md). PC's value is the time step truncated to whole
   // milliseconds, so every per-frame countdown and counter that adds or takes

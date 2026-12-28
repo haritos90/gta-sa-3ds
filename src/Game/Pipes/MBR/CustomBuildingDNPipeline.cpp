@@ -1,14 +1,10 @@
-// FAKEMATCH (#4918): TaskAnims.h is read here only for its IL. The original's
-// unit parsed more IL of its own ahead of its functions than ours, so the one
-// precompiled header's inlines its functions use were ready for them (their
-// copies and the functions come out in the original's order); which header gave
-// it isn't known (#4885)
 #include "CustomBuildingDNPipeline.h"
-#include "../../../Game/Task/TaskAnims.h"
+#include "../../../RenderWare/driver/sky2/skygeomread.h" // #5949
 #include "../../../RenderWare/plugin/matfx/effectPipes.h"
 #include "../../RwStuff/MemoryMgr.h"
 #include "../../RwStuff/PipelinePlugin.h"
 #include "../../RwStuff/lights.h"
+#include "../BuildingLightingPS2.h"
 #include "CustomCarEnvMapPipeline.h"
 #include "CustomPipelinesCommon.h"
 #include <math.h>
@@ -443,7 +439,11 @@ void CCustomBuildingDNPipeline::CustomPipeRenderCB(RwResEntry *repEntry,
       RwD3D9SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_MULTIPLYADD);
       RwD3D9SetTextureStageState(1, D3DTSS_COLORARG0, D3DTA_CURRENT);
       RwD3D9SetTextureStageState(1, D3DTSS_COLORARG1, D3DTA_TEXTURE);
-      RwD3D9SetTextureStageState(1, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+      // Fixed (#5791: a PC bug): PC's took D3DTA_DIFFUSE here, so the map was
+      // added times the vertex colour and the shininess set as TFACTOR above
+      // was never read; the plain pipeline's, and the PS2's day and night
+      // pipeline's (BuildingEnvMapPipelinePS2.dsm), are times the shininess
+      RwD3D9SetTextureStageState(1, D3DTSS_COLORARG2, D3DTA_TFACTOR);
       RwD3D9SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_SELECTARG2);
       RwD3D9SetTextureStageState(1, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
       RwD3D9SetTextureStageState(1, D3DTSS_ALPHAARG2, D3DTA_CURRENT);
@@ -459,6 +459,14 @@ void CCustomBuildingDNPipeline::CustomPipeRenderCB(RwResEntry *repEntry,
       _rwD3D9RenderStateVertexAlphaEnable(TRUE);
     else
       _rwD3D9RenderStateVertexAlphaEnable(FALSE);
+
+    // PS2 Visuals (#5791): the PS2's colour, UV transform and environment
+    // map pass, in place of PC's draw and env map stage
+    if (!noLighting &&
+        D3D9RenderBuildingPS2(resEntryHeader, instancedData, atomic, flags)) {
+      instancedData++;
+      continue;
+    }
 
     if (!noLighting) {
       if (lighting)
@@ -545,6 +553,11 @@ void UpdateAtomicPrelitColours(RpAtomic *pAtomic, float fBalance) {
     fBalance = 1.0f;
 
   float fInverse = 1.0f - fBalance;
+  // PS2 Visuals (#5791): the alpha by the roads' dryness
+  // (CBuildingLightingPS2::DNAlphaBalance; off, the balance as PC's)
+  const float fAlpha = CBuildingLightingPS2::DNAlphaBalance(fBalance);
+  const float fAlphaInverse = 1.0f - fAlpha;
+  DNGEOMEXTENSION(pGeom)->m_fCurrentAlphaValue = fAlpha;
 
   for (int32 i = 0; i < numVertices; i++) {
     pPrelit[i].red =
@@ -554,7 +567,7 @@ void UpdateAtomicPrelitColours(RpAtomic *pAtomic, float fBalance) {
     pPrelit[i].green =
         (pDayTable[i].green * fInverse) + (pNightTable[i].green * fBalance);
     pPrelit[i].alpha =
-        (pDayTable[i].alpha * fInverse) + (pNightTable[i].alpha * fBalance);
+        (pDayTable[i].alpha * fAlphaInverse) + (pNightTable[i].alpha * fAlpha);
   }
 
   RpGeometryUnlock(pLocked);
@@ -632,6 +645,30 @@ RwStream *CCustomBuildingDNPipeline::pluginExtraVertColourStreamReadCB(
   RpGeometry *pGeom = (RpGeometry *)pData;
   CDNGeomExtension *pGeomExtension = DNGEOMEXTENSION(pGeom);
 
+  // #5949: a PS2 geometry (the player's own PS2 gta3.img) got its night
+  // colours with its native data; the PS2's chunk is skipped
+  if (_rpSkyGeometryIsDecoded(pGeom)) {
+    RwRGBA *pNight = _rpSkyGeometryTakeNightColours(pGeom);
+
+    if (!RwStreamSkip(pStream, len))
+      pStream = nullptr;
+    if (pNight != nullptr) {
+      const int32 count = pGeom->numVertices;
+
+      pGeomExtension->m_pNightColTable =
+          (RwRGBA *)CMemoryMgr::Malloc(count * sizeof(RwRGBA), 0);
+      pGeomExtension->m_pDayColTable =
+          (RwRGBA *)CMemoryMgr::Malloc(count * sizeof(RwRGBA), 0);
+      pGeomExtension->m_fCurrentDNValue = 1.0f;
+      memcpy(pGeomExtension->m_pNightColTable, pNight, count * sizeof(RwRGBA));
+      if (pGeom->preLitLum != nullptr)
+        memcpy(pGeomExtension->m_pDayColTable, pGeom->preLitLum,
+               count * sizeof(RwRGBA));
+      RwFree(pNight);
+    }
+    return pStream;
+  }
+
   uint32 trash;
   RwStreamRead(pStream, &trash, sizeof(uint32));
 
@@ -641,6 +678,7 @@ RwStream *CCustomBuildingDNPipeline::pluginExtraVertColourStreamReadCB(
     pGeomExtension->m_pDayColTable =
         (RwRGBA *)CMemoryMgr::Malloc(pGeom->numVertices * sizeof(RwRGBA), 0);
     pGeomExtension->m_fCurrentDNValue = 1.0f;
+    pGeomExtension->m_fCurrentAlphaValue = 1.0f;
 
     RwStreamRead(pStream, pGeomExtension->m_pNightColTable,
                  pGeom->numVertices * sizeof(RwRGBA));
@@ -844,6 +882,21 @@ void nvc(RpAtomic *pAtomic, RwBool bForce) {
   // a named single-use float is a paren node (#615 in the scheduler's log),
   // which puts the fsub a cycle later and bForce's load ahead of it, as the
   // original has them (#800)
+  // PS2 Visuals (#5791): the PS2's every-frame mix, made again a step at a
+  // time with no turns (CBuildingLightingPS2::DNUpdate)
+  const CDNGeomExtension *pExtension =
+      DNGEOMEXTENSION(RpAtomicGetGeometry(pAtomic));
+  const RwInt32 ps2Update = CBuildingLightingPS2::DNUpdate(
+      pExtension->m_fCurrentDNValue, pExtension->m_fCurrentAlphaValue,
+      CCustomBuildingDNPipeline::m_fDNBalanceParam);
+  if (ps2Update > 0 || (ps2Update == 0 && bForce)) {
+    UpdateAtomicPrelitColours(pAtomic,
+                              CCustomBuildingDNPipeline::m_fDNBalanceParam);
+    return;
+  }
+  if (ps2Update == 0)
+    return;
+
   float fCurrent =
       DNGEOMEXTENSION(RpAtomicGetGeometry(pAtomic))->m_fCurrentDNValue;
   float fDifference =
@@ -854,7 +907,7 @@ void nvc(RpAtomic *pAtomic, RwBool bForce) {
     // 32 bits as PC's, as the Linux port's form has it
     // (port/linux/renderer/pipes)
     if ((((uint32)(uintptr_t)pAtomic / sizeof(RpAtomic)) & 0xF) ==
-            CCustomBuildingDNPipeline::m_bCameraChange ||
+            (size_t)CCustomBuildingDNPipeline::m_bCameraChange ||
         CCustomBuildingDNPipeline::m_AtmDNWorkingIndex || bForce ||
         fDifference > 0.3f)
       UpdateAtomicPrelitColours(pAtomic,

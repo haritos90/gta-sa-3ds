@@ -105,7 +105,7 @@ void COctTree::ReduceTree() {
     return;
   }
 
-  if (children < octNumber || octReducible == NULL) {
+  if (children < octNumber || octReducible == nullptr) {
     octNumber = children;
     octReducible = this;
   }
@@ -136,7 +136,7 @@ bool COctTree::InsertTree(UInt8 r, UInt8 g, UInt8 b) {
 
     if (nextIndex[branch] < 0) {
       pNext = new COctTree;
-      if (pNext == NULL) {
+      if (pNext == nullptr) {
         ms_bFailed = true;
         return false;
       }
@@ -212,7 +212,7 @@ bool COctTreeBase::Insert(UInt8 r, UInt8 g, UInt8 b) {
     ms_bFailed = false;
     if (InsertTree(r, g, b)) {
       if (noOfColsLeft <= 0) {
-        octReducible = NULL;
+        octReducible = nullptr;
         ReduceTree();
         noOfColsLeft += octReducible->NoOfChildren() - 1;
         octReducible->Chop();
@@ -223,8 +223,12 @@ bool COctTreeBase::Insert(UInt8 r, UInt8 g, UInt8 b) {
     if (!ms_bFailed)
       return false;
 
-    octReducible = NULL;
+    octReducible = nullptr;
     ReduceTree();
+    // nothing left to reduce (the tree is as small as it gets): it was a NULL
+    // call
+    if (!octReducible)
+      break;
     noOfColsLeft += octReducible->NoOfChildren() - 1;
     octReducible->Chop();
   } while (ms_bFailed);
@@ -237,8 +241,12 @@ void COctTreeBase::ReduceBranches(int32 num) {
     num++;
 
   while (noOfColsLeft < num) {
-    octReducible = NULL;
+    octReducible = nullptr;
     ReduceTree();
+    // nothing left to reduce (the tree is as small as it gets): it was a NULL
+    // call
+    if (!octReducible)
+      break;
     noOfColsLeft += octReducible->NoOfChildren() - 1;
     octReducible->Chop();
   }

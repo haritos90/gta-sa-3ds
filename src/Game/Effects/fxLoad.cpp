@@ -79,7 +79,7 @@ static bool IsPlayerSprayBlueprint(uint32 hashName) {
 // m_texturePtr4, the last three from version 102), and its matrix the
 // FX_NUM_MATRIX_VALUES values read in order into matTemp; both are written by
 // position, as Android's fxLoad.cpp writes them (#4452)
-bool8 FxSystemBP_c::Load(char *filename, s_native fileId, int32 version) {
+bool8 FxSystemBP_c::Load(const char *filename, s_native fileId, int32 version) {
   char lineBuff[FX_LINE_LENGTH];
   char charBuff[32];
   char nameBuff[128];
@@ -127,7 +127,7 @@ bool8 FxSystemBP_c::Load(char *filename, s_native fileId, int32 version) {
     sscanf(lineBuff, "%31s %f %f %f %f", charBuff, &center.x, &center.y,
            &center.z, &radius);
 
-    m_boundingSphere = NULL;
+    m_boundingSphere = nullptr;
     SetBoundingSphere(&center, radius);
   }
 
@@ -205,29 +205,29 @@ bool8 FxEmitterBP_c::LoadTextures(FxName32_t *textureInfo, int32 version) {
 
   sprintf(maskName, "%sm", textureInfo[0].txt);
   m_texturePtr = RwTextureRead(textureInfo[0].txt, maskName);
-  if (m_texturePtr == NULL)
-    m_texturePtr = RwTextureRead(textureInfo[0].txt, NULL);
+  if (m_texturePtr == nullptr)
+    m_texturePtr = RwTextureRead(textureInfo[0].txt, nullptr);
 
   if (version > 101) {
     if (strcmp(textureInfo[1].txt, "NULL") != 0) {
       sprintf(maskName, "%sm", textureInfo[1].txt);
       m_texturePtr2 = RwTextureRead(textureInfo[1].txt, maskName);
-      if (m_texturePtr2 == NULL)
-        m_texturePtr2 = RwTextureRead(textureInfo[1].txt, NULL);
+      if (m_texturePtr2 == nullptr)
+        m_texturePtr2 = RwTextureRead(textureInfo[1].txt, nullptr);
     }
 
     if (strcmp(textureInfo[2].txt, "NULL") != 0) {
       sprintf(maskName, "%sm", textureInfo[2].txt);
       m_texturePtr3 = RwTextureRead(textureInfo[2].txt, maskName);
-      if (m_texturePtr3 == NULL)
-        m_texturePtr3 = RwTextureRead(textureInfo[2].txt, NULL);
+      if (m_texturePtr3 == nullptr)
+        m_texturePtr3 = RwTextureRead(textureInfo[2].txt, nullptr);
     }
 
     if (strcmp(textureInfo[3].txt, "NULL") != 0) {
       sprintf(maskName, "%sm", textureInfo[3].txt);
       m_texturePtr4 = RwTextureRead(textureInfo[3].txt, maskName);
-      if (m_texturePtr4 == NULL)
-        m_texturePtr4 = RwTextureRead(textureInfo[3].txt, NULL);
+      if (m_texturePtr4 == nullptr)
+        m_texturePtr4 = RwTextureRead(textureInfo[3].txt, nullptr);
     }
   }
 
@@ -690,7 +690,8 @@ void FxInterpInfo255_c::Load(s_native fileId) {
   }
 }
 
-FxSystemBP_c *FxManager_c::LoadFxSystemBP(char *filename, s_native fileId) {
+FxSystemBP_c *FxManager_c::LoadFxSystemBP(const char *filename,
+                                          s_native fileId) {
   FxSystemBP_c *fxSysBPPtr;
   int32 version;
   char lineBuff[FX_LINE_LENGTH];
@@ -731,7 +732,7 @@ bool8 FxPrimBP_c::Load(s_native fileId, int32 version,
       matTemp[3] == 0.0f && matTemp[4] == 1.0f && matTemp[5] == 0.0f &&
       matTemp[6] == 0.0f && matTemp[7] == 0.0f && matTemp[8] == 1.0f &&
       matTemp[9] == 0.0f && matTemp[10] == 0.0f && matTemp[11] == 0.0f) {
-    m_matVals_i16 = NULL;
+    m_matVals_i16 = nullptr;
   } else {
     m_matVals_i16 = (int16 *)g_fxMan.m_fxMemPool.GetMem(
         FX_NUM_MATRIX_VALUES * sizeof(int16), 2);
@@ -771,7 +772,7 @@ bool8 FxPrimBP_c::Load(s_native fileId, int32 version,
   return true;
 }
 
-bool8 FxManager_c::LoadFxProject(char *filename) {
+bool8 FxManager_c::LoadFxProject(const char *filename) {
   char txdFilename[128];
 
   strcpy(txdFilename, filename);

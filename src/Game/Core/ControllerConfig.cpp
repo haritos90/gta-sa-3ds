@@ -1,35 +1,20 @@
-// The functions are defined in the order of their decl_lines in Android's
-// DWARF, the original's (the exe's order is the compiler's, callees first).
-// GetControllerSettingTextKeyBoard (52fe10) keeps its symbol numbers mod 64 in
-// this order (its literals move by 256): it matched while they moved between 8
-// fewer and 10 more (docs/symptoms/2026-11-14-1955-*); its room is -7..+11 with
-// AnimBlendAssociation.h read first (#4405, #4885, count-windows; its TheText
-// key and its literals move apart only with text.h's place or this file's own
-// text) FAKEMATCH (#4405): AnimBlendAssociation.h is read here only for its
-// symbols. Ped.h stopped including it, as Android's and libGTASA's DWARF Ped.h
-// don't, which took 299 symbols from ahead of
-// GetControllerSettingTextKeyBoard's (52fe10) keys; read first, its symbols
-// come where the precompiled header's end would put them
 #include "controllerconfig.h"
-#include "../Animation/AnimBlendAssociation.h"
 #include "../FrontEnd/Frontend.h"
 #include "../Renderer/font.h"
+#include "../Text/Utf8.h"
 #include "../Text/messages.h"
+#include "../Text/text.h"
 #include "../skeleton/skeleton.h"
 #include "../win/win.h"
 #include "Camera.h"
 #include "FileMgr.h"
 #include "Pad.h"
-// text.h after Camera.h, where Android's file has it before: with Camera.h's
-// GetViewMatrix body (#3962) that keeps GetControllerSettingTextKeyBoard's
-// (52fe10) symbol numbers in its window
-#include "../Text/text.h"
 
 #include "../Peds/PlayerPed.h"
+#ifndef PLATFORM_3DS
+#include "PlayerPads.h"
+#endif
 #include "player.h"
-// for handling.cfg's units: the original's file works them out at startup after
-// MIN_HORIZONTAL_ACCEL (84d880)
-#include "../Vehicles/handlingMgr.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -196,15 +181,19 @@ bool CControllerConfigManager::LoadSettings(s_native FileHandle) {
 void CControllerConfigManager::ReinitControls() {
   ControlsManager.MakeControllerActionsBlank();
   ControlsManager.InitDefaultControlConfiguration();
+  // both the mouse's and the pad's defaults (#5954: no control method)
   ControlsManager.InitDefaultControlConfigMouse(
-      MousePointerStateHelper.GetMouseSetUp(),
-      FrontEndMenuManager.m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD);
+      MousePointerStateHelper.GetMouseSetUp(), true);
 
   if (AllValidWinJoys.JoyStickNum[0].bJoyAttachedToPort) {
     DIDEVCAPS devCaps;
     devCaps.dwSize = sizeof(DIDEVCAPS);
     ((IDirectInputDevice8 *)PSGLOBAL(pJoy1Device))->GetCapabilities(&devCaps);
     ControlsManager.InitDefaultControlConfigJoyPad(devCaps.dwButtons);
+  } else {
+    // the pad's defaults with no pad plugged in too (#5954): PC set none, so a
+    // pad plugged in later had no controls
+    ControlsManager.InitDefaultControlConfigJoyPad(JOYBUTTON_SIXTEEN);
   }
 }
 
@@ -396,37 +385,45 @@ void CControllerConfigManager::InitDefaultControlConfigJoyPad(
     case JOYBUTTON_SIXTEEN:
       SetControllerKeyAssociatedWithAction(CONVERSATION_NO, JOYBUTTON_SIXTEEN,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_FIFTHTEEN:
       SetControllerKeyAssociatedWithAction(GROUP_CONTROL_BWD,
                                            JOYBUTTON_FIFTHTEEN, JOY_STICK);
       SetControllerKeyAssociatedWithAction(VEHICLE_RADIO_STATION_DOWN,
                                            JOYBUTTON_FIFTHTEEN, JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_FOURTEEN:
       SetControllerKeyAssociatedWithAction(CONVERSATION_YES, JOYBUTTON_FOURTEEN,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_THIRTEEN:
       SetControllerKeyAssociatedWithAction(GROUP_CONTROL_FWD,
                                            JOYBUTTON_THIRTEEN, JOY_STICK);
       SetControllerKeyAssociatedWithAction(VEHICLE_RADIO_STATION_UP,
                                            JOYBUTTON_THIRTEEN, JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_TWELVE:
     case JOYBUTTON_ELEVEN:
       SetControllerKeyAssociatedWithAction(PED_LOOKBEHIND, JOYBUTTON_ELEVEN,
                                            JOY_STICK);
       SetControllerKeyAssociatedWithAction(TOGGLE_SUBMISSIONS, JOYBUTTON_ELEVEN,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_TEN:
       SetControllerKeyAssociatedWithAction(VEHICLE_HORN, JOYBUTTON_TEN,
                                            JOY_STICK);
       SetControllerKeyAssociatedWithAction(PED_DUCK, JOYBUTTON_TEN, JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_NINE:
       SetControllerKeyAssociatedWithAction(CAMERA_CHANGE_VIEW_ALL_SITUATIONS,
                                            JOYBUTTON_NINE, JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_EIGHT:
       SetControllerKeyAssociatedWithAction(VEHICLE_HANDBRAKE, JOYBUTTON_EIGHT,
                                            JOY_STICK);
       SetControllerKeyAssociatedWithAction(PED_LOCK_TARGET, JOYBUTTON_EIGHT,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_SEVEN:
       SetControllerKeyAssociatedWithAction(PED_ANSWER_PHONE, JOYBUTTON_SEVEN,
                                            JOY_STICK);
@@ -434,16 +431,19 @@ void CControllerConfigManager::InitDefaultControlConfigJoyPad(
                                            JOY_STICK);
       SetControllerKeyAssociatedWithAction(VEHICLE_FIREWEAPON_ALT,
                                            JOYBUTTON_SEVEN, JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_SIX:
       SetControllerKeyAssociatedWithAction(PED_CYCLE_WEAPON_RIGHT,
                                            JOYBUTTON_SIX, JOY_STICK);
       SetControllerKeyAssociatedWithAction(VEHICLE_LOOKRIGHT, JOYBUTTON_SIX,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_FIVE:
       SetControllerKeyAssociatedWithAction(PED_CYCLE_WEAPON_LEFT,
                                            JOYBUTTON_FIVE, JOY_STICK);
       SetControllerKeyAssociatedWithAction(VEHICLE_LOOKLEFT, JOYBUTTON_FIVE,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_FOUR:
       SetControllerKeyAssociatedWithAction(VEHICLE_BRAKE, JOYBUTTON_FOUR,
                                            JOY_STICK);
@@ -451,6 +451,7 @@ void CControllerConfigManager::InitDefaultControlConfigJoyPad(
                                            JOY_STICK);
       SetControllerKeyAssociatedWithAction(PED_SNIPER_ZOOM_IN, JOYBUTTON_FOUR,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_THREE:
       SetControllerKeyAssociatedWithAction(VEHICLE_ACCELERATE, JOYBUTTON_THREE,
                                            JOY_STICK);
@@ -458,11 +459,13 @@ void CControllerConfigManager::InitDefaultControlConfigJoyPad(
                                            JOY_STICK);
       SetControllerKeyAssociatedWithAction(PED_SNIPER_ZOOM_OUT, JOYBUTTON_THREE,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_TWO:
       SetControllerKeyAssociatedWithAction(PED_FIREWEAPON, JOYBUTTON_TWO,
                                            JOY_STICK);
       SetControllerKeyAssociatedWithAction(VEHICLE_FIREWEAPON, JOYBUTTON_TWO,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_ONE:
       SetControllerKeyAssociatedWithAction(VEHICLE_ENTER_EXIT, JOYBUTTON_ONE,
                                            JOY_STICK);
@@ -472,57 +475,74 @@ void CControllerConfigManager::InitDefaultControlConfigJoyPad(
     case JOYBUTTON_SIXTEEN:
       SetControllerKeyAssociatedWithAction(CONVERSATION_NO, JOYBUTTON_SIXTEEN,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_FIFTHTEEN:
       SetControllerKeyAssociatedWithAction(GROUP_CONTROL_BWD,
                                            JOYBUTTON_FIFTHTEEN, JOY_STICK);
       SetControllerKeyAssociatedWithAction(VEHICLE_RADIO_STATION_DOWN,
                                            JOYBUTTON_FIFTHTEEN, JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_FOURTEEN:
       SetControllerKeyAssociatedWithAction(CONVERSATION_YES, JOYBUTTON_FOURTEEN,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_THIRTEEN:
       SetControllerKeyAssociatedWithAction(GROUP_CONTROL_FWD,
                                            JOYBUTTON_THIRTEEN, JOY_STICK);
       SetControllerKeyAssociatedWithAction(VEHICLE_RADIO_STATION_UP,
                                            JOYBUTTON_THIRTEEN, JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_TWELVE:
     case JOYBUTTON_ELEVEN:
       SetControllerKeyAssociatedWithAction(PED_LOOKBEHIND, JOYBUTTON_ELEVEN,
                                            JOY_STICK);
       SetControllerKeyAssociatedWithAction(TOGGLE_SUBMISSIONS, JOYBUTTON_ELEVEN,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_TEN:
       SetControllerKeyAssociatedWithAction(VEHICLE_HORN, JOYBUTTON_TEN,
                                            JOY_STICK);
       SetControllerKeyAssociatedWithAction(PED_DUCK, JOYBUTTON_TEN, JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_NINE:
       SetControllerKeyAssociatedWithAction(CAMERA_CHANGE_VIEW_ALL_SITUATIONS,
                                            JOYBUTTON_NINE, JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_EIGHT:
       SetControllerKeyAssociatedWithAction(VEHICLE_HANDBRAKE, JOYBUTTON_EIGHT,
                                            JOY_STICK);
       SetControllerKeyAssociatedWithAction(PED_LOCK_TARGET, JOYBUTTON_EIGHT,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_SEVEN:
       SetControllerKeyAssociatedWithAction(PED_ANSWER_PHONE, JOYBUTTON_SEVEN,
                                            JOY_STICK);
+      // the PlayStation 2's L1 centres the camera behind the player too
+      // (CPad::GetForceCameraBehindPlayer, both fields LeftShoulder1): shown
+      // on it, as on the PS2 (#5954). PC left the action unbound on the pad
+      SetControllerKeyAssociatedWithAction(PED_CENTER_CAMERA_BEHIND_PLAYER,
+                                           JOYBUTTON_SEVEN, JOY_STICK);
       SetControllerKeyAssociatedWithAction(PED_FIREWEAPON_ALT, JOYBUTTON_SEVEN,
                                            JOY_STICK);
       SetControllerKeyAssociatedWithAction(VEHICLE_FIREWEAPON_ALT,
                                            JOYBUTTON_SEVEN, JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_SIX:
       SetControllerKeyAssociatedWithAction(PED_CYCLE_WEAPON_RIGHT,
                                            JOYBUTTON_SIX, JOY_STICK);
       SetControllerKeyAssociatedWithAction(VEHICLE_LOOKRIGHT, JOYBUTTON_SIX,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_FIVE:
       SetControllerKeyAssociatedWithAction(PED_CYCLE_WEAPON_LEFT,
                                            JOYBUTTON_FIVE, JOY_STICK);
       SetControllerKeyAssociatedWithAction(VEHICLE_LOOKLEFT, JOYBUTTON_FIVE,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_FOUR:
       SetControllerKeyAssociatedWithAction(VEHICLE_ENTER_EXIT, JOYBUTTON_FOUR,
                                            JOY_STICK);
+      [[fallthrough]];
     case JOYBUTTON_THREE:
       SetControllerKeyAssociatedWithAction(VEHICLE_BRAKE, JOYBUTTON_THREE,
                                            JOY_STICK);
@@ -530,6 +550,7 @@ void CControllerConfigManager::InitDefaultControlConfigJoyPad(
                                            JOY_STICK);
       SetControllerKeyAssociatedWithAction(PED_SNIPER_ZOOM_IN, JOYBUTTON_THREE,
                                            JOY_STICK);
+      [[fallthrough]];
     case 2:
       SetControllerKeyAssociatedWithAction(VEHICLE_ACCELERATE, JOYBUTTON_TWO,
                                            JOY_STICK);
@@ -537,6 +558,7 @@ void CControllerConfigManager::InitDefaultControlConfigJoyPad(
                                            JOY_STICK);
       SetControllerKeyAssociatedWithAction(PED_SNIPER_ZOOM_OUT, JOYBUTTON_TWO,
                                            JOY_STICK);
+      [[fallthrough]];
     case 1:
       SetControllerKeyAssociatedWithAction(PED_FIREWEAPON, JOYBUTTON_ONE,
                                            JOY_STICK);
@@ -948,8 +970,6 @@ void CControllerConfigManager::AffectControllerStateOn_ButtonDown(
     }
 
     if (pPad0) {
-      eWhatThePedIsDoing CurrentPedState =
-          NO_STATE_YET; // unused: libGTASA's DWARF (1087, const 0)
       if (PlayerDriving) {
         AffectControllerStateOn_ButtonDown_Driving(ButtonPress, ControllerType,
                                                    *ControllerToUpdate);
@@ -972,6 +992,66 @@ void CControllerConfigManager::AffectControllerStateOn_ButtonDown(
                                                    *ControllerToUpdate);
     }
   }
+}
+
+// Not PC's (#5954): what AffectControllerStateOn_ButtonDown does for the
+// joypad's buttons (HandlePadButtonDown's loop over the first 16), for the
+// second player's pad, with his own bindings: his own ped's state picks the
+// driving or on-foot bindings, the camera's mode the first-person ones, and the
+// state written is CPad 1's. PC read no second pad: CPad 1 was never given any
+// input, so the PlayStation 2's two-player games couldn't be played (their
+// pickup waits for a press on it, and player 2 couldn't move)
+void CControllerConfigManager::AffectPadTwoFromJoyButtons(
+    const DIJOYSTATE2 &JoyState, CControllerState &ControllerToUpdate) {
+  bool PlayerDriving = false;
+  CPlayerPed *pPlayerPed = FindPlayerPed(1);
+  if (pPlayerPed && FindPlayerVehicle(1) &&
+      pPlayerPed->GetPedState() == PED_DRIVING &&
+      CPad::GetPad(1)->DisablePlayerControls == 0)
+    PlayerDriving = true;
+
+  Int16 Mode = TheCamera.Cams[TheCamera.ActiveCam].Mode;
+  bool InFirstPersonMode =
+      Mode == CCam::MODE_1STPERSON || Mode == CCam::MODE_SNIPER ||
+      Mode == CCam::MODE_ROCKETLAUNCHER ||
+      Mode == CCam::MODE_ROCKETLAUNCHER_HS ||
+      Mode == CCam::MODE_M16_1STPERSON || Mode == CCam::MODE_CAMERA;
+
+#ifndef PLATFORM_3DS
+  // his own bindings (CPlayerPads), in ControlsManager's place meanwhile
+  CPlayerPads::SwapBindings();
+  for (Int32 ButtonNum = 0; ButtonNum < JOYBUTTON_SIXTEEN; ButtonNum++) {
+    if (!(JoyState.rgbButtons[ButtonNum] & 0x80))
+      continue;
+    RwInt32 ButtonPress = ButtonNum + 1;
+    if (PlayerDriving) {
+      AffectControllerStateOn_ButtonDown_Driving(ButtonPress, JOY_STICK,
+                                                 ControllerToUpdate);
+      AffectControllerStateOn_ButtonDown_VehicleAndThirdPersonOnly(
+          ButtonPress, JOY_STICK, ControllerToUpdate);
+    } else {
+      AffectControllerStateOn_ButtonDown_FirstAndThirdPersonOnly(
+          ButtonPress, JOY_STICK, ControllerToUpdate);
+      if (InFirstPersonMode) {
+        AffectControllerStateOn_ButtonDown_FirstPersonOnly(
+            ButtonPress, JOY_STICK, ControllerToUpdate);
+      } else {
+        AffectControllerStateOn_ButtonDown_ThirdPersonOnly(
+            ButtonPress, JOY_STICK, ControllerToUpdate);
+        AffectControllerStateOn_ButtonDown_VehicleAndThirdPersonOnly(
+            ButtonPress, JOY_STICK, ControllerToUpdate);
+      }
+    }
+    AffectControllerStateOn_ButtonDown_AllStates(ButtonPress, JOY_STICK,
+                                                 ControllerToUpdate);
+  }
+  CPlayerPads::SwapBindings();
+#else
+  (void)JoyState;
+  (void)ControllerToUpdate;
+  (void)PlayerDriving;
+  (void)InFirstPersonMode;
+#endif
 }
 
 void CControllerConfigManager::AffectControllerStateOn_ButtonDown_Driving(
@@ -1139,7 +1219,9 @@ void CControllerConfigManager::
   if (GetControllerKeyAssociatedWithAction(PED_DUCK, ControllerType) ==
       ButtonPress)
     ControllerToUpdate.ShockButtonL = PAD_BUTTON_DOWN;
-  if (FrontEndMenuManager.m_ControlMethod == CONTROL_METHOD_JOYPAD) {
+  // the pad's own (#5954: whenever a pad's button is pressed; PC took them
+  // only with Configuration's joypad method, which is gone)
+  if (ControllerType == JOY_STICK) {
     if (GetControllerKeyAssociatedWithAction(PED_CENTER_CAMERA_BEHIND_PLAYER,
                                              ControllerType) == ButtonPress)
       ControllerToUpdate.LeftShoulder1 = PAD_BUTTON_DOWN;
@@ -1150,8 +1232,6 @@ void CControllerConfigManager::
     AffectControllerStateOn_ButtonDown_FirstAndThirdPersonOnly(
         RwInt32 ButtonPress, eControllerType ControllerType,
         CControllerState &ControllerToUpdate) {
-  CPad *pPad0 = CPad::GetPad(0);
-
   if (GetControllerKeyAssociatedWithAction(PED_FIREWEAPON, ControllerType) ==
       ButtonPress)
     ControllerToUpdate.ButtonCircle = PAD_BUTTON_DOWN;
@@ -1238,7 +1318,8 @@ void CControllerConfigManager::
       ControllerToUpdate.RightStickX = PAD_STICK_MAX;
     }
   }
-  if (FrontEndMenuManager.m_ControlMethod == CONTROL_METHOD_JOYPAD) {
+  // the pad's own (#5954), as above
+  if (ControllerType == JOY_STICK) {
     if (GetControllerKeyAssociatedWithAction(PED_1RST_PERSON_LOOK_UP,
                                              ControllerType) == ButtonPress) {
       if (ControllerToUpdate.RightStickY == -PAD_STICK_MAX ||
@@ -1732,6 +1813,8 @@ bool CControllerConfigManager::GetIsKeyboardKeyDown(
     if (CPad::GetPad(0)->NewKeyState.kWINDOW_RIGHT_CLICK_KEY)
       return true;
     break;
+  default:
+    break;
   }
   return false;
 }
@@ -1967,6 +2050,8 @@ bool CControllerConfigManager::GetIsKeyboardKeyJustDown(
         !CPad::GetPad(0)->OldKeyState.kWINDOW_RIGHT_CLICK_KEY)
       return true;
     break;
+  default:
+    break;
   }
   return false;
 }
@@ -2167,15 +2252,15 @@ void CControllerConfigManager::DeleteMatching3rdPersonControls(
     if (KeyToBeChecked == GetControllerKeyAssociatedWithAction(
                               PED_ANSWER_PHONE, ControllerTypeToBeChecked)) {
       if ((Action != PED_FIREWEAPON_ALT &&
-           FrontEndMenuManager.m_ControlMethod == CONTROL_METHOD_JOYPAD) ||
-          FrontEndMenuManager.m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD)
+           ControllerTypeToBeChecked == JOY_STICK) ||
+          ControllerTypeToBeChecked != JOY_STICK)
         ClearSettingsAssociatedWithAction(PED_ANSWER_PHONE,
                                           ControllerTypeToBeChecked);
     }
     if (KeyToBeChecked == GetControllerKeyAssociatedWithAction(
                               PED_WALK, ControllerTypeToBeChecked))
       ClearSettingsAssociatedWithAction(PED_WALK, ControllerTypeToBeChecked);
-    if (FrontEndMenuManager.m_ControlMethod == CONTROL_METHOD_JOYPAD) {
+    if (ControllerTypeToBeChecked == JOY_STICK) {
       if (KeyToBeChecked ==
           GetControllerKeyAssociatedWithAction(PED_CENTER_CAMERA_BEHIND_PLAYER,
                                                ControllerTypeToBeChecked))
@@ -2192,8 +2277,8 @@ void CControllerConfigManager::DeleteMatching1rst3rdPersonControls(
     if (KeyToBeChecked == GetControllerKeyAssociatedWithAction(
                               PED_FIREWEAPON_ALT, ControllerTypeToBeChecked)) {
       if ((Action != PED_ANSWER_PHONE &&
-           FrontEndMenuManager.m_ControlMethod == CONTROL_METHOD_JOYPAD) ||
-          FrontEndMenuManager.m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD)
+           ControllerTypeToBeChecked == JOY_STICK) ||
+          ControllerTypeToBeChecked != JOY_STICK)
         ClearSettingsAssociatedWithAction(PED_FIREWEAPON_ALT,
                                           ControllerTypeToBeChecked);
     }
@@ -2211,7 +2296,7 @@ void CControllerConfigManager::DeleteMatching1rst3rdPersonControls(
     if (KeyToBeChecked == GetControllerKeyAssociatedWithAction(
                               GO_BACK, ControllerTypeToBeChecked))
       ClearSettingsAssociatedWithAction(GO_BACK, ControllerTypeToBeChecked);
-    if (FrontEndMenuManager.m_ControlMethod == CONTROL_METHOD_JOYPAD) {
+    if (ControllerTypeToBeChecked == JOY_STICK) {
       if (KeyToBeChecked ==
           GetControllerKeyAssociatedWithAction(PED_1RST_PERSON_LOOK_LEFT,
                                                ControllerTypeToBeChecked))
@@ -2428,6 +2513,8 @@ void CControllerConfigManager::DeleteMatchingActionInitiators(
       DeleteMatchingVehicle_3rdPersonControls(Action, KeyToBeChecked,
                                               ControllerTypeToBeChecked);
       break;
+    default:
+      break;
     }
   }
 }
@@ -2578,7 +2665,7 @@ char *CControllerConfigManager::GetControllerSettingTextWithOrderNumber(
       }
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 char *CControllerConfigManager::GetFirstKeyboardControllerText(
@@ -2596,7 +2683,7 @@ char *CControllerConfigManager::GetFirstKeyboardControllerText(
                                               (eControllerType)ControllerTypes);
     ControllerTypes++;
   }
-  return NULL;
+  return nullptr;
 }
 
 // (solo41, 2026-11-14) The original's DWARF has no local for the key: it reads
@@ -2647,10 +2734,12 @@ char *CControllerConfigManager::GetControllerSettingTextKeyBoard(
         }
       }
 
-      ActionText[0] = CFont::character_code(AsciiText[0]);
-      if (ActionText[0] == 0)
-        ActionText[0] = CFont::character_code('#');
-      ActionText[1] = 0;
+      // the key's character (Latin-1) as UTF-8 (#5865): '#' for one PC's font
+      // hadn't, as PC drew it
+      UInt8 Key = (UInt8)AsciiText[0];
+      if (CFont::character_code(Key) == 0)
+        Key = '#';
+      ActionText[Utf8Encode(Key, ActionText)] = 0;
       return ActionText;
     } else {
       static char NewStringWithNumber[CONTROLLER_NUMBER_TEXT_SIZE];
@@ -2782,7 +2871,7 @@ char *CControllerConfigManager::GetControllerSettingTextKeyBoard(
       }
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 char *CControllerConfigManager::GetControllerSettingTextMouse(
@@ -2803,7 +2892,7 @@ char *CControllerConfigManager::GetControllerSettingTextMouse(
   case SECOND_MS_X_BUTTON:
     return TheText.Get("FEC_MXT");
   }
-  return NULL;
+  return nullptr;
 }
 
 char *CControllerConfigManager::GetControllerSettingTextJoystick(
@@ -2823,7 +2912,7 @@ char *CControllerConfigManager::GetControllerSettingTextJoystick(
 #endif
   if (ConfigurationForAction[Action][JOY_STICK].m_uiActionInitiator ==
       NO_JOYBUTTONS)
-    return NULL;
+    return nullptr;
   CMessages::InsertNumberInString(
       TheText.Get("FEC_JBO"),
       ConfigurationForAction[Action][JOY_STICK].m_uiActionInitiator, -1, -1, -1,
@@ -2851,7 +2940,7 @@ CControllerConfigManager::GetNumOfSettingsForAction(e_ControllerAction Action) {
 void CControllerConfigManager::GetGxtStringOfCommandKeys(UInt16 KeyIndex,
                                                          char *pStringToFill,
                                                          UInt16 MaximumLength) {
-  char *pRetString = NULL;
+  char *pRetString = nullptr;
 
   // A pad used last (#5634): its own button's glyph, or the stick's for a move,
   // whatever the control method. PC named the keyboard's keys (or "JOYn" with
@@ -2862,23 +2951,44 @@ void CControllerConfigManager::GetGxtStringOfCommandKeys(UInt16 KeyIndex,
     return;
   }
 
-  if (FrontEndMenuManager.m_ControlMethod)
+#ifndef PLATFORM_3DS
+  // the second player's prompt (#5954) with no glyph: his pad's button as PC
+  // names a joypad's, from his bindings
+  if (CPlayerPads::ms_bPromptsForPlayerTwo) {
+    CPlayerPads::SwapBindings();
+    pRetString = GetControllerSettingTextJoystick((e_ControllerAction)KeyIndex);
+    CPlayerPads::SwapBindings();
+    if (pRetString == nullptr)
+      pStringToFill[0] = 0;
+    else
+      CMessages::GxtStringCopy(pStringToFill, pRetString, MaximumLength);
+    return;
+  }
+#endif
+
+  // The device the first player used last (#5954, the user's choice: every
+  // device is his, with no keyboard-or-controller choice): a pad with no glyph
+  // (no padbtns.txd, or a joystick SDL has no mapping for) is named as PC
+  // names a joypad's buttons, the keys and the mouse as theirs. PC chose by
+  // Configuration's control method, so with the joypad method a key's prompt
+  // said "JOY7"
+  if (CPadGlyphs::PadUsedLast())
     pRetString = GetControllerSettingTextJoystick((e_ControllerAction)KeyIndex);
   else
     pRetString = GetControllerSettingTextMouse((e_ControllerAction)KeyIndex);
 
-  if (pRetString == NULL)
+  if (pRetString == nullptr)
     pRetString = GetControllerSettingTextKeyBoard((e_ControllerAction)KeyIndex,
                                                   KEYBOARD);
 
-  if (pRetString == NULL)
+  if (pRetString == nullptr)
     pRetString = GetControllerSettingTextKeyBoard((e_ControllerAction)KeyIndex,
                                                   OPTIONAL_EXTRA_KEY);
 
-  if (pRetString == NULL)
+  if (pRetString == nullptr)
     pRetString = GetControllerSettingTextJoystick((e_ControllerAction)KeyIndex);
 
-  if (pRetString == NULL)
+  if (pRetString == nullptr)
     pRetString = GetControllerSettingTextMouse((e_ControllerAction)KeyIndex);
 
   UInt16 BigStringLength = CMessages::GetGxtStringLength(pRetString);
@@ -2913,7 +3023,7 @@ char *CControllerConfigManager::GetButtonComboText(e_ControllerAction Action) {
   case VEHICLE_LOOKBEHIND:
     return TheText.Get("FEC_LBC");
   default:
-    return NULL;
+    return nullptr;
   }
 }
 
@@ -3064,7 +3174,51 @@ int ReadBindingsFromUserSettings(
 // the controls (a first start, one made from the old files, a line taken out by
 // hand) is written whole, with the defaults in their place
 void LoadSavedControls() {
+  // The pad's defaults, the PlayStation 2's layout (#5954): kept when sa.ini
+  // has no pad control at all (saved with no pad plugged in, or made from a
+  // gta_sa.set without them), which PC's would have left with none. A pad's
+  // custom controls (any Pad: entry) are the player's and stay
+  static CControllerConfig Defaults[NUM_OF_CONTROLLER_ACTIONS];
+  if (!PSGLOBAL(pJoy1Device))
+    ControlsManager.InitDefaultControlConfigJoyPad(JOYBUTTON_SIXTEEN);
+  for (int Action = 0; Action < NUM_OF_CONTROLLER_ACTIONS; Action++)
+    Defaults[Action] =
+        ControlsManager.ConfigurationForAction[Action][JOY_STICK];
   ReadBindingsFromUserSettings(ControlsManager.ConfigurationForAction);
+  int SavedPad = 0;
+  for (int Action = 0; Action < NUM_OF_CONTROLLER_ACTIONS; Action++)
+    if (ControlsManager.ConfigurationForAction[Action][JOY_STICK]
+            .m_uiActionInitiator != NO_JOYBUTTONS)
+      SavedPad++;
+  if (SavedPad == 0) {
+    for (int Action = 0; Action < NUM_OF_CONTROLLER_ACTIONS; Action++)
+      ControlsManager.ConfigurationForAction[Action][JOY_STICK] =
+          Defaults[Action];
+    PortLogInfo("pads: no pad controls saved: the PlayStation 2's layout\n");
+  } else {
+    // PC's untouched defaults (every pad control as PC's InitDefaultControl-
+    // ConfigJoyPad sets it, the centring of the camera unbound, as PC left it):
+    // that one too, as the PlayStation 2 has it. Any other difference is the
+    // player's own setup, kept as it is
+    bool Untouched =
+        ControlsManager
+            .ConfigurationForAction[PED_CENTER_CAMERA_BEHIND_PLAYER][JOY_STICK]
+            .m_uiActionInitiator == NO_JOYBUTTONS;
+    for (int Action = 0; Action < NUM_OF_CONTROLLER_ACTIONS && Untouched;
+         Action++)
+      if (Action != PED_CENTER_CAMERA_BEHIND_PLAYER &&
+          ControlsManager.ConfigurationForAction[Action][JOY_STICK]
+                  .m_uiActionInitiator != Defaults[Action].m_uiActionInitiator)
+        Untouched = false;
+    if (Untouched)
+      ControlsManager
+          .ConfigurationForAction[PED_CENTER_CAMERA_BEHIND_PLAYER][JOY_STICK] =
+          Defaults[PED_CENTER_CAMERA_BEHIND_PLAYER];
+  }
+#ifndef PLATFORM_3DS
+  // the second player's (#5954): his bindings start from PC's joypad defaults
+  CPlayerPads::Load();
+#endif
   if (!UserSettingsHasMenuAndControls())
     FrontEndMenuManager.SaveSettings();
 }

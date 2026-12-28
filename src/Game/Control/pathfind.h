@@ -567,10 +567,10 @@ public:
   void RemoveInterior(UInt32 ID);
   bool AreNodesLoadedForArea(float MinX, float MaxX, float MinY, float MaxY);
   bool IsRegionLoaded(CNodeAddress Node) {
-    return pNodes[Node.GetRegion()] != NULL;
+    return pNodes[Node.GetRegion()] != nullptr;
   }
   bool IsRegionLoaded(CLinkAddress Link) {
-    return pNodes[Link.GetRegion()] != NULL;
+    return pNodes[Link.GetRegion()] != nullptr;
   }
   CPathNode *FindNodePointer(CNodeAddress Node) {
     return &pNodes[Node.GetRegion()][Node.GetIndex()];

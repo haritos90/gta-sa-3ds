@@ -4,16 +4,16 @@
 // defined in OS_AND/ANDMain.cpp; this header declaring it is unconfirmed
 void OS_SystemSetEmulatorTitle(const char *title);
 
-typedef enum {
+using OSDeviceForm = enum {
   OSDF_Tablet,
   OSDF_Phone,
   OSDF_MAX,
-} OSDeviceForm;
+};
 
 // defined in OS_AND/ANDSystem.cpp; this header declaring it is unconfirmed
 OSDeviceForm OS_SystemForm();
 
-typedef enum {
+using OSDeviceChip = enum {
   OSDC_A3,
   OSDC_A4,
   OSDC_A5,
@@ -34,9 +34,9 @@ typedef enum {
   OSDC_AmazonFire,
   OSDC_UnknownApple,
   OSDC_UnknownAndroid,
-} OSDeviceChip;
+};
 
-typedef enum {
+using OSDefinedDevice = enum {
   OSDD_iPhone3GS,
   OSDD_iPhone4,
   OSDD_iPhone4S,
@@ -65,7 +65,7 @@ typedef enum {
   OSDD_FirePhone,
   OSDD_UndefinedIOS,
   OSDD_UndefinedAndroid,
-} OSDefinedDevice;
+};
 
 // defined in OS_AND/ANDSystem.cpp; this header declaring them is unconfirmed
 OSDeviceChip OS_SystemChip();

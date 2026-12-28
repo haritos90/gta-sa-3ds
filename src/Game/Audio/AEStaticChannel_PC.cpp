@@ -134,11 +134,11 @@ CAEStaticChannel::~CAEStaticChannel() {
 
   if (m_pDirectSoundBuffer)
     m_pDirectSoundBuffer->Release();
-  m_pDirectSoundBuffer = NULL;
+  m_pDirectSoundBuffer = nullptr;
 
   if (m_pDirectSound3DBuffer)
     m_pDirectSound3DBuffer->Release();
-  m_pDirectSound3DBuffer = NULL;
+  m_pDirectSound3DBuffer = nullptr;
 #ifdef PLATFORM_3DS
   if (m_channelID < MAX_STATIC_CACHE_CHANNELS)
     ClearStaticTag(sActiveStaticTags[m_channelID]);
@@ -183,11 +183,11 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
 #else
   if (m_pDirectSoundBuffer)
     m_pDirectSoundBuffer->Release();
-  m_pDirectSoundBuffer = NULL;
+  m_pDirectSoundBuffer = nullptr;
 
   if (m_pDirectSound3DBuffer)
     m_pDirectSound3DBuffer->Release();
-  m_pDirectSound3DBuffer = NULL;
+  m_pDirectSound3DBuffer = nullptr;
 #endif
 
   m_dwLoopStart = 0;
@@ -257,9 +257,9 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
         StaticTagsMatch(sParkedStaticBuffers[m_channelID].tag, SoundID,
                         BankSlotID, buffer, numBytes, loopStartOffset,
                         SampleRate, bankSlotGen);
-    if (PortAudioReuseStaticBuffer(cachedBuf, &desc, cached3D != NULL)) {
-      sParkedStaticBuffers[m_channelID].buffer = NULL;
-      sParkedStaticBuffers[m_channelID].buffer3D = NULL;
+    if (PortAudioReuseStaticBuffer(cachedBuf, &desc, cached3D != nullptr)) {
+      sParkedStaticBuffers[m_channelID].buffer = nullptr;
+      sParkedStaticBuffers[m_channelID].buffer3D = nullptr;
       ClearStaticTag(sParkedStaticBuffers[m_channelID].tag);
       m_pDirectSoundBuffer = cachedBuf;
       m_pDirectSound3DBuffer = cached3D;
@@ -270,18 +270,19 @@ Bool8 CAEStaticChannel::SetAudioData(void *buffer, UInt32 numBytes,
     }
   }
   if (!reused) {
-    if (m_pDirectSound->CreateSoundBuffer(&desc, &m_pDirectSoundBuffer, NULL) <
-        0) {
+    if (m_pDirectSound->CreateSoundBuffer(&desc, &m_pDirectSoundBuffer,
+                                          nullptr) < 0) {
       // Evict idle parked buffers across channels if slot or PCM limits were
       // reached.
       EvictAllParkedBuffers();
       if (m_pDirectSound->CreateSoundBuffer(&desc, &m_pDirectSoundBuffer,
-                                            NULL) < 0)
+                                            nullptr) < 0)
         return false;
     }
   }
 #else
-  if (m_pDirectSound->CreateSoundBuffer(&desc, &m_pDirectSoundBuffer, NULL) < 0)
+  if (m_pDirectSound->CreateSoundBuffer(&desc, &m_pDirectSoundBuffer, nullptr) <
+      0)
     return false;
 #endif
 
@@ -417,11 +418,11 @@ void CAEStaticChannel::Stop() {
 
   if (m_pDirectSoundBuffer)
     m_pDirectSoundBuffer->Release();
-  m_pDirectSoundBuffer = NULL;
+  m_pDirectSoundBuffer = nullptr;
 
   if (m_pDirectSound3DBuffer)
     m_pDirectSound3DBuffer->Release();
-  m_pDirectSound3DBuffer = NULL;
+  m_pDirectSound3DBuffer = nullptr;
 #endif
 
   m_bPaused = false;
@@ -451,14 +452,14 @@ void CAEStaticChannel::Service() {
       if (CTimer::GetTimeInMilliseconds() - m_dwPlayStartTime >
           m_dwPreLoopTime) {
         m_pDirectSoundBuffer->Lock(m_plOffset, m_dwLoopLength, &pAudioPtr,
-                                   &dwAudioBytes, NULL, NULL, 0);
+                                   &dwAudioBytes, nullptr, nullptr, 0);
 
         for (int c = 0; c < m_preLoopSlots; c++)
           memcpy((void *)((u_native)pAudioPtr + c * m_dwLoopLength),
                  (void *)((u_native)m_pAudioData + m_dwLoopStart),
                  m_dwLoopLength);
 
-        m_pDirectSoundBuffer->Unlock(pAudioPtr, dwAudioBytes, NULL, 0);
+        m_pDirectSoundBuffer->Unlock(pAudioPtr, dwAudioBytes, nullptr, 0);
         m_bNeedData = false;
       }
     }
@@ -475,7 +476,7 @@ void CAEStaticChannel::Service() {
 #else
       if (m_pDirectSoundBuffer)
         m_pDirectSoundBuffer->Release();
-      m_pDirectSoundBuffer = NULL;
+      m_pDirectSoundBuffer = nullptr;
 #endif
     }
   } else

@@ -5,9 +5,9 @@
 #include <rtquat.h>
 #include <rwplcore.h>
 
-typedef struct {
+struct QuaternionData {
   float v[4];
-} QuaternionData;
+};
 
 class CQuaternion {
 public:

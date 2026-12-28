@@ -2,14 +2,16 @@
 """Decompiles the game's GXT texts (text/*.gxt) into editable text sources, and compiles them back.
 
 usage: gxt.py decompile FILE.gxt OUTDIR [--names DIR ...]
-       gxt.py compile SRCDIR OUT.gxt
+       gxt.py compile SRCDIR OUT.gxt [--utf8]
        gxt.py build TEXTDIR OUTDIR
        gxt.py hash NAME ...
 
 The format is our own src/Game/Text/text.cpp's (CText::Load, LoadMissionText, CKeyArray, CData,
 CMissionTextOffsets) and src/Game/Core/KeyGen.cpp's (CKeyGen::GetUppercaseKey):
 
-- a header of two UInt16s, 4 and 8 (PC's text is a byte a character; CText::Load skips them);
+- a header of two UInt16s, 4 and 8 (PC's text is a byte a character); or 4 and 0x5538 ("8U", text.h's
+  GXT_CHARACTER_BITS_UTF8, #5865) for a table whose text is UTF-8, which sa_modern's CText takes as it is (PC's
+  tables it converts to UTF-8 as it loads them, docs/fonts.md);
 - a TABL chunk: the tables, each an 8-byte name (7 characters and the 0) and the offset of its block in the file,
   MAIN first and the mission tables after it in name order;
 - MAIN's block, right after TABL: a TKEY chunk, the keys, 8 bytes each (the text's offset in TDAT and the key's hash),
@@ -34,6 +36,10 @@ character (Spanish ñ, ¿, á; French ç, é, à; German ä, ö, ü, ß; Italian
 written `\\xNN`, a backslash `\\\\`. The game's own Spanish texts write ¡ as `^`, which the font draws as ¡ (new texts do
 the same). Lines starting with # are comments.
 
+A UTF-8 table (--utf8, or a language folder with a file named UTF8 for `build`) takes any character: the text is
+written as UTF-8, and sa_modern draws what fonts.txd hasn't from its base fonts (Cyrillic, Greek, Polish...). Its
+sources are written the same way (decompile reads either kind).
+
 The languages are PC's five, in the game's LANGUAGE order and with CText::Load's file names: american, french, german,
 italian, spanish. `build` compiles TEXTDIR/<language>/ into OUTDIR/<language>.gxt for each language whose MAIN.txt is
 there; a language with only texts to add (TEXTDIR/<language>/additions.txt, kept until its base sources exist) is
@@ -50,6 +56,8 @@ LANGUAGES = ("american", "french", "german", "italian", "spanish")
 MAIN = "MAIN"
 TABLE_NAME_LENGTH = 8  # MISSION_TEXT_NAME_LENGTH: 7 characters and the 0
 HEADER = struct.pack("<HH", 4, 8)  # the version, and 8 bits a character
+HEADER_UTF8 = struct.pack("<HH", 4, 0x5538)  # the version, and UTF-8 (text.h's GXT_CHARACTER_BITS_UTF8, #5865)
+UTF8_MARKER = "UTF8"  # build: a language folder with this file is compiled as UTF-8
 ADDITIONS = "additions.txt"
 
 # CFont's foreign_table (src/Game/Renderer/font.cpp): Latin-1 0x80 + i -> the font's code (0 for none)
@@ -91,10 +99,15 @@ def chunk(data, pos, kind):
     return data[pos + 8:pos + 8 + size], pos + 8 + size
 
 
+def is_utf8(data):
+    """whether a .gxt's text is UTF-8 (its header's second UInt16)"""
+    return data[:4] == HEADER_UTF8
+
+
 def read_gxt(data):
     """{table: [(hash, text bytes)] in TDAT's order}, MAIN first and the rest in the file's order."""
-    if data[:4] != HEADER:
-        raise GxtError(f"not a PC GXT (header {data[:4].hex()}, expected {HEADER.hex()})")
+    if data[:4] not in (HEADER, HEADER_UTF8):
+        raise GxtError(f"not a PC GXT (header {data[:4].hex()}, expected {HEADER.hex()} or {HEADER_UTF8.hex()})")
     tabl, _ = chunk(data, 4, b"TABL")
     tables = {}
     for i in range(len(tabl) // 12):
@@ -117,8 +130,9 @@ def read_gxt(data):
     return tables
 
 
-def write_gxt(tables):
-    """tables: {table: [(hash, text bytes)] in TDAT's order}; MAIN goes first, the rest in name order."""
+def write_gxt(tables, utf8=False):
+    """tables: {table: [(hash, text bytes)] in TDAT's order}; MAIN goes first, the rest in name order. utf8: the
+    header that says the text is UTF-8"""
     if MAIN not in tables:
         raise GxtError("no MAIN table")
     names = [MAIN] + sorted((n for n in tables if n != MAIN), key=lambda n: n.encode("ascii"))
@@ -143,7 +157,7 @@ def write_gxt(tables):
         block = b"" if name == MAIN else name.encode("ascii").ljust(TABLE_NAME_LENGTH, b"\0")
         block += b"TKEY" + struct.pack("<I", len(tkey)) + tkey + b"TDAT" + struct.pack("<I", len(tdat)) + tdat
         blocks.append(block)
-    out = bytearray(HEADER)
+    out = bytearray(HEADER_UTF8 if utf8 else HEADER)
     out += b"TABL" + struct.pack("<I", 12 * len(names))
     start = len(out) + 12 * len(names)
     offsets = []
@@ -162,7 +176,26 @@ def write_gxt(tables):
 # --- the sources ---------------------------------------------------------------------------------------------------
 
 
-def decode_text(raw):
+def decode_text(raw, utf8=False):
+    if utf8:
+        try:
+            chars = raw.decode("utf-8")
+        except UnicodeDecodeError as e:
+            raise GxtError(f"not UTF-8: {raw!r} ({e})")
+        out = []
+        for ch in chars:
+            if ch == "\\":
+                out.append("\\\\")
+            elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+                out.append(f"\\x{ord(ch):02X}")
+            else:
+                out.append(ch)
+        text = "".join(out)
+        if text.startswith(" "):
+            text = "\\x20" + text[1:]
+        if text.endswith(" "):
+            text = text[:-1] + "\\x20"
+        return text
     out = []
     for b in raw:
         if b == 0x5C:
@@ -182,7 +215,7 @@ def decode_text(raw):
     return text
 
 
-def encode_text(text, where):
+def encode_text(text, where, utf8=False):
     out = bytearray()
     i = 0
     while i < len(text):
@@ -200,15 +233,18 @@ def encode_text(text, where):
             continue
         if 0x20 <= ord(ch) < 0x7F:
             out.append(ord(ch))
+        elif utf8:
+            out += ch.encode("utf-8")
         elif ch in TO_GXT:
             out.append(TO_GXT[ch])
         else:
-            raise GxtError(f"{where}: {ch!r} (U+{ord(ch):04X}) isn't in the GXT font (CFont's foreign_table)")
+            raise GxtError(f"{where}: {ch!r} (U+{ord(ch):04X}) isn't in the GXT font (CFont's foreign_table): "
+                           "compile the language as UTF-8 (--utf8, or a UTF8 file in its folder)")
         i += 1
     return bytes(out)
 
 
-def format_table(language, table, entries, names):
+def format_table(language, table, entries, names, utf8=False):
     lines = [
         f"# {language}.gxt, table {table}: {len(entries)} texts, in the file's order (TDAT)",
         "# each line: 0x<key hash> <key name, where known> = <text>; tools/gxt.py (sa_modern) compiles these back",
@@ -216,11 +252,11 @@ def format_table(language, table, entries, names):
     ]
     for hash_, text in entries:
         name = names.get(hash_, "")
-        lines.append(f"0x{hash_:08X} {name:<7} = {decode_text(text)}")
+        lines.append(f"0x{hash_:08X} {name:<7} = {decode_text(text, utf8)}")
     return "\n".join(lines) + "\n"
 
 
-def parse_table(path):
+def parse_table(path, utf8=False):
     """[(hash, text bytes, name or None)] of a table's source."""
     entries = []
     with open(path, encoding="utf-8") as f:
@@ -241,11 +277,11 @@ def parse_table(path):
                 hash_ = int(hash_text, 16)
                 if name is not None and key_hash(name) != hash_:
                     raise GxtError(f"{where}: {name}'s hash is {key_hash(name):#010x}, not {hash_:#010x}")
-            entries.append((hash_, encode_text(text, where), name))
+            entries.append((hash_, encode_text(text, where, utf8), name))
     return entries
 
 
-def read_sources(srcdir):
+def read_sources(srcdir, utf8=False):
     tables = {}
     for entry in sorted(os.listdir(srcdir)):
         if not entry.endswith(".txt") or entry == ADDITIONS:
@@ -253,12 +289,12 @@ def read_sources(srcdir):
         table = entry[:-4]
         if not NAME.match(table):
             raise GxtError(f"{os.path.join(srcdir, entry)}: a table's name is 1 to 7 letters, digits or _")
-        tables[table] = [(h, t) for h, t, _ in parse_table(os.path.join(srcdir, entry))]
+        tables[table] = [(h, t) for h, t, _ in parse_table(os.path.join(srcdir, entry), utf8)]
     return tables
 
 
-def compile_dir(srcdir):
-    return write_gxt(read_sources(srcdir))
+def compile_dir(srcdir, utf8=False):
+    return write_gxt(read_sources(srcdir, utf8), utf8)
 
 
 def collect_names(roots, hashes):
@@ -285,14 +321,16 @@ def collect_names(roots, hashes):
 
 def decompile(path, outdir, roots):
     with open(path, "rb") as f:
-        tables = read_gxt(f.read())
+        data = f.read()
+    tables = read_gxt(data)
+    utf8 = is_utf8(data)
     language = os.path.splitext(os.path.basename(path))[0].lower()
     hashes = {h for entries in tables.values() for h, _ in entries}
     names = collect_names(roots, hashes)
     os.makedirs(outdir, exist_ok=True)
     for table, entries in tables.items():
         with open(os.path.join(outdir, f"{table}.txt"), "w", encoding="utf-8", newline="\n") as f:
-            f.write(format_table(language, table, entries, names))
+            f.write(format_table(language, table, entries, names, utf8))
     known = sum(1 for h in hashes if h in names)
     print(f"{path}: {len(tables)} tables, {len(hashes)} texts ({known} keys named) in {outdir}")
 
@@ -310,7 +348,7 @@ def build(textdir, outdir, log=print, languages=LANGUAGES):
             continue
         out = os.path.join(outdir, f"{language}.gxt")
         with open(out, "wb") as f:
-            f.write(compile_dir(srcdir))
+            f.write(compile_dir(srcdir, os.path.exists(os.path.join(srcdir, UTF8_MARKER))))
         built.append(out)
         log(f"{language}: {out}")
     return built
@@ -327,6 +365,7 @@ def main():
     p = sub.add_parser("compile", help="a language's sources into a .gxt")
     p.add_argument("srcdir")
     p.add_argument("out")
+    p.add_argument("--utf8", action="store_true", help="the text as UTF-8 (any character; sa_modern only, #5865)")
     p = sub.add_parser("build", help="every language with base sources: TEXTDIR/<language>/ -> OUTDIR/<language>.gxt")
     p.add_argument("textdir")
     p.add_argument("outdir")
@@ -337,7 +376,7 @@ def main():
         if args.command == "decompile":
             decompile(args.gxt, args.outdir, args.names)
         elif args.command == "compile":
-            data = compile_dir(args.srcdir)
+            data = compile_dir(args.srcdir, args.utf8)
             with open(args.out, "wb") as f:
                 f.write(data)
         elif args.command == "build":

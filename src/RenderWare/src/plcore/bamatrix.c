@@ -15,10 +15,6 @@ extern void sincosf(float, float *, float *);
    3 the position), the degrees in a half turn (180), and the free list's 256 is
    its block size (#4452) */
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/bamatrix.c#1 $";
-
 /* The SDK's own bamatrix.obj (rwcore.lib, stamped 48 build 9044) has the game's
  * bytes for every function here, so where a draft below differs, it's that
  * compiler's code generation against cl 13's, as noted at each one. */
@@ -790,6 +786,9 @@ RwMatrix *RwMatrixScale(RwMatrix *matrix, const RwV3d *scale,
     break;
   }
 
+  if (matrix == NULL) /* an unknown combine op (PC set the flags of NULL) */
+    return NULL;
+
   rwMatrixSetFlags(matrix,
                    rwMatrixGetFlags(matrix) &
                        ~(rwMATRIXTYPEORTHONORMAL | rwMATRIXINTERNALIDENTITY));
@@ -828,6 +827,9 @@ RwMatrix *RwMatrixTranslate(RwMatrix *matrix, const RwV3d *translation,
     matrix = NULL;
     break;
   }
+
+  if (matrix == NULL) /* an unknown combine op (PC set the flags of NULL) */
+    return NULL;
 
   rwMatrixSetFlags(matrix,
                    rwMatrixGetFlags(matrix) & ~rwMATRIXINTERNALIDENTITY);

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_runway: hand-built from shapes (Android 64x64 reference). Runway: three lamps (r 9) with one shared radial gradient (bounding-box units).
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_runway">
+  <defs>
+    <g id="lights">
+      <circle cx="32" cy="16" r="9"/>
+      <circle cx="32" cy="32" r="9"/>
+      <circle cx="32" cy="48" r="9"/>
+    </g>
+    <radialGradient id="lamp-shade" cx="0.5" cy="0.45" r="0.55">
+      <stop offset="0" stop-color="#fff78c"/>
+      <stop offset="0.5" stop-color="#ffbe30"/>
+      <stop offset="1" stop-color="#ff9e08"/>
+    </radialGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the lights stroked 11)" style="fill:#000000;stroke:#000000;stroke-width:11">
+    <use xlink:href="#lights"/>
+  </g>
+  <g id="lights" inkscape:groupmode="layer" inkscape:label="lights (radial gradient #lamp-shade, per circle)" style="fill:url(#lamp-shade)">
+    <use xlink:href="#lights"/>
+  </g>
+</svg>

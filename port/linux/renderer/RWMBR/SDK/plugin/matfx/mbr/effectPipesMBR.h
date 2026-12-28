@@ -12,21 +12,21 @@
 // calls (_rpMatFXPipelinesCreate ... _rpMatFXSetupDualRenderState), declared C
 // there
 
-typedef void (*_rpMatFXOpenGLEnvMapRenderCB)(RxOpenGLMeshInstanceData *,
-                                             RwTexture *, const RwUInt32,
-                                             const void *);
-
-typedef void (*_rpMatFXOpenGLBumpMapRenderCB)(RxOpenGLMeshInstanceData *,
+using _rpMatFXOpenGLEnvMapRenderCB = void (*)(RxOpenGLMeshInstanceData *,
                                               RwTexture *, const RwUInt32,
-                                              const void *, const void *);
+                                              const void *);
 
-typedef void (*_rpMatFXOpenGLDualRenderCB)(RxOpenGLMeshInstanceData *,
-                                           RwTexture *, const RwUInt32,
-                                           const void *);
+using _rpMatFXOpenGLBumpMapRenderCB = void (*)(RxOpenGLMeshInstanceData *,
+                                               RwTexture *, const RwUInt32,
+                                               const void *, const void *);
 
-typedef void (*_rpMatFXOpenGLUVAnimRenderCB)(RxOpenGLMeshInstanceData *,
-                                             RwTexture *, const RwUInt32,
-                                             const void *);
+using _rpMatFXOpenGLDualRenderCB = void (*)(RxOpenGLMeshInstanceData *,
+                                            RwTexture *, const RwUInt32,
+                                            const void *);
+
+using _rpMatFXOpenGLUVAnimRenderCB = void (*)(RxOpenGLMeshInstanceData *,
+                                              RwTexture *, const RwUInt32,
+                                              const void *);
 
 // defined in effectPipesMBR.cpp
 extern "C" _rpMatFXOpenGLEnvMapRenderCB _rpMatFXOpenGLEnvMapRender;

@@ -4,6 +4,7 @@
 // D3D9:` with what PC's did. PC's D3D9 instance and reinstance callbacks have
 // no use here: RWMBR's node instances the vertices itself.
 #include "Pipes/MBR/CustomBuildingPipeline.h"
+#include "Pipes/BuildingLightingPS2.h"
 #include "Pipes/MBR/CustomCarEnvMapPipeline.h"
 #include "Pipes/MBR/CustomPipelinesCommon.h"
 #include "RwStuff/PipelinePlugin.h"
@@ -28,7 +29,7 @@ RwBool CCustomBuildingPipeline::CreatePipe() {
 void CCustomBuildingPipeline::DestroyPipe() {
   if (ObjPipeline) {
     RxPipelineDestroy(ObjPipeline);
-    ObjPipeline = NULL;
+    ObjPipeline = nullptr;
   }
 }
 
@@ -39,7 +40,7 @@ CCustomBuildingPipeline::CustomPipeMaterialSetup(RpMaterial *pMaterial,
 
   const RpMatFXMaterialFlags effects = RpMatFXMaterialGetEffects(pMaterial);
   if (effects == rpMATFXEFFECTENVMAP)
-    SetFxEnvTexture(pMaterial, NULL);
+    SetFxEnvTexture(pMaterial, nullptr);
 
   uint32 passMask = 0;
 
@@ -57,7 +58,7 @@ CCustomBuildingPipeline::CustomPipeMaterialSetup(RpMaterial *pMaterial,
 RpAtomic *CCustomBuildingPipeline::CustomPipeAtomicSetup(RpAtomic *pAtomic) {
   RpGeometry *pGeometry = RpAtomicGetGeometry(pAtomic);
 
-  RpGeometryForAllMaterials(pGeometry, CustomPipeMaterialSetup, NULL);
+  RpGeometryForAllMaterials(pGeometry, CustomPipeMaterialSetup, nullptr);
   pAtomic->pipeline = ObjPipeline;
   SetPipelineID(pAtomic, CUSTOM_BUILDING_PIPE_ID);
 
@@ -76,6 +77,32 @@ void CCustomBuildingPipeline::CustomPipeRenderCB(RwResEntry *repEntry,
     CustomEnvMapPipeMaterialData *pData = ENVMAPPIPEDATAPTR(material);
     const uint32 matPassMask = CBMATFX_GET_PASS_CFG(material);
     const bool envMap = matPassMask & CBMATFX_ENVMAP_PASS_BIT;
+
+    // PS2 Visuals (#5791): the PS2's colour, UV transform and environment
+    // map pass (src/Game/Pipes/BuildingLightingPS2.h), in place of PC's draw
+    // and env map stage
+    if (CBuildingLightingPS2::IsOn() && (flags & rxGEOMETRY_PRELIT)) {
+      const RwBool textured =
+          (flags & (rxGEOMETRY_TEXTURED | rxGEOMETRY_TEXTURED2)) &&
+          material->texture;
+      BuildingPS2Mesh ps2Mesh;
+      CBuildingLightingPS2::GetMesh(material, textured, &ps2Mesh);
+      PortPipeDrawMeshPS2Building(repEntry, mesh, flags, ps2Mesh.ambient,
+                                  ps2Mesh.matColour, ps2Mesh.limit,
+                                  ps2Mesh.vertexAlpha, ps2Mesh.uvTransform);
+      RpAtomic *atomic = (RpAtomic *)object;
+      VehicleShinePS2Pass pass;
+      if (CBuildingLightingPS2::GetEnvPass(
+              atomic, material,
+              (RpGeometryGetFlags(RpAtomicGetGeometry(atomic)) &
+               rpGEOMETRYNORMALS)
+                  ? TRUE
+                  : FALSE,
+              &pass))
+        PortPipeDrawMeshShinePS2(repEntry, mesh, pass.texture, FALSE, pass.u,
+                                 pass.v, pass.w, pass.colour);
+      continue;
+    }
 
     if (envMap) {
       // PC D3D9: the env map on texture stage 1 at the camera-space normal,
@@ -112,7 +139,7 @@ RxPipeline *CCustomBuildingPipeline::CreateCustomObjPipe() {
 // the material's MatFX environment map texture (its second pass's)
 static RwTexture *GetFXMatEnvTexture(RpMaterial *pMaterial) {
   if (!pMaterial)
-    return NULL;
+    return nullptr;
 
   rpMatFXMaterialData *pMaterialData = *MATFXMATERIALGETDATA(pMaterial);
 
@@ -143,7 +170,7 @@ void CCustomBuildingPipeline::SetFxEnvTexture(RpMaterial *pMaterial,
 RwTexture *CCustomBuildingPipeline::GetFxEnvTexture(RpMaterial *pMaterial) {
   CustomEnvMapPipeMaterialData *pData = ENVMAPPIPEDATAPTR(pMaterial);
   if (!pData)
-    return NULL;
+    return nullptr;
 
   return pData->pEnvTexture;
 }

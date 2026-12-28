@@ -43,6 +43,12 @@ extern uint32 TimeStartedCountingForFade;
 // the mission name a slot shows (CSimpleVariablesSaveStructure's m_MissionName
 // is cut to it), the 0 included
 #define SAVE_MISSION_NAME_LENGTH 24 // real name unknown
+// #5865: CSimpleVariablesSaveStructure::m_MissionName's size, and the tag its
+// bytes hold when they're a GXT key (CGenericGameStorage::MakeSaveMissionName),
+// with its terminator, past PC's 24 characters
+#define SAVE_MISSION_NAME_SIZE 100
+#define SAVE_NAME_KEY_TAG "GXTKEY"
+#define SAVE_NAME_KEY_TAG_OFFSET 80
 // the tag ahead of each block ("BLOCK", ms_BlockTagName without its 0), and the
 // checksum at the file's end
 #define SAVE_BLOCK_TAG_LENGTH 5 // real name unknown
@@ -137,6 +143,16 @@ public:
   static bool LoadDataFromWorkBuffer(void *pData, int32 SizeOfData);
   static bool CheckDataNotCorrupt(int SlotNumber, char *FileName);
   static char *GetNameOfSavedGame(int SlotNumber);
+  // Not PC's (#5865, docs/saves.md): the save's name (m_MissionName's
+  // SAVE_MISSION_NAME_SIZE bytes) is its text's GXT key, the key's terminator
+  // and SAVE_NAME_KEY_TAG at SAVE_NAME_KEY_TAG_OFFSET, so that the list shows
+  // it in the language in use and in any script (PC's exe and older builds show
+  // the key). MakeSaveMissionName writes it; SaveMissionNameText gives the name
+  // a save's bytes hold as the list's text (UTF-8): the key's text when the tag
+  // is there and the key a text of the table, else (PC's save, an older
+  // build's) the text it holds, PC's 8-bit text
+  static void MakeSaveMissionName(char *pName, const char *pKey);
+  static void SaveMissionNameText(const char *pName, char *pOut, int32 Size);
   // inline (GenericGameStorage.h:140): by value, as Android's; Frontend.cpp's
   // out-of-line copy is 572eb0 (PCSave.cpp's 619020 returns &ms_Slots[i] and is
   // another accessor, not this one). #5738: the slot's state in the list,

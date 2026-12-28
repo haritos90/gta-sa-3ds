@@ -143,16 +143,19 @@ PortVideoMode modes[MAX_MODES];
 int numModes = -1;
 int currentMode;
 
-// each raster's pixels. Made on first use and never destroyed: when the game
-// ends by exit() with RenderWare still open (Xlib's exit(1) when the X server
-// goes), static destructors that run after this unit's destroy rasters through
-// here (CRealTimeShadowManager's cameras), and a destroyed map crashed them
+#ifndef GTASA_PORT_GLES2
+// the null device's: each raster's pixels. Made on first use and never
+// destroyed: when the game ends by exit() with RenderWare still open (Xlib's
+// exit(1) when the X server goes), static destructors that run after this
+// unit's destroy rasters through here (CRealTimeShadowManager's cameras), and a
+// destroyed map crashed them
 // (#4427)
 std::map<RwRaster *, RwUInt8 *> &RasterMemory() {
   static std::map<RwRaster *, RwUInt8 *> *memory =
       new std::map<RwRaster *, RwUInt8 *>;
   return *memory;
 }
+#endif
 
 void ListModes() {
   if (numModes < 0)
@@ -590,11 +593,13 @@ struct PortD3D9Device : IDirect3DDevice9 {
   // D3DSGR_CALIBRATE asks for the driver's calibrator, if there is one: there
   // isn't
   void STDMETHODCALLTYPE SetGammaRamp(UINT, DWORD,
-                                      const D3DGAMMARAMP *newRamp) {
+                                      const D3DGAMMARAMP *newRamp) override {
     ramp = *newRamp;
     PortRendererSetGammaRamp(ramp.red, ramp.green, ramp.blue);
   }
-  void STDMETHODCALLTYPE GetGammaRamp(UINT, D3DGAMMARAMP *out) { *out = ramp; }
+  void STDMETHODCALLTYPE GetGammaRamp(UINT, D3DGAMMARAMP *out) override {
+    *out = ramp;
+  }
 };
 
 PortD3D9Device d3d9Device;
@@ -855,6 +860,27 @@ void CCustomCarEnvMapPipeline::DestroyPipe() {}
 RpAtomic *CCustomCarEnvMapPipeline::CustomPipeAtomicSetup(RpAtomic *pAtomic) {
   pAtomic->pipeline = ObjPipeline;
   return pAtomic;
+}
+// what PS2 Visuals' car shine reads (src/Game/Pipes/VehicleShinePS2.cpp,
+// #5791): the null device registers no env map or specular map plugin, so no
+// material has either, and nothing draws the passes
+RwTexture *CCustomCarEnvMapPipeline::GetFxEnvTexture(RpMaterial *) {
+  return NULL;
+}
+float CCustomCarEnvMapPipeline::GetFxEnvShininess(RpMaterial *) { return 0.0f; }
+float CCustomCarEnvMapPipeline::GetFxEnvScaleX(RpMaterial *) { return 0.0f; }
+float CCustomCarEnvMapPipeline::GetFxEnvScaleY(RpMaterial *) { return 0.0f; }
+float CCustomCarEnvMapPipeline::GetFxEnvTransSclX(RpMaterial *) { return 0.0f; }
+float CCustomCarEnvMapPipeline::GetFxEnvTransSclY(RpMaterial *) { return 0.0f; }
+RwTexture *CCustomCarEnvMapPipeline::GetFxSpecTexture(RpMaterial *) {
+  return NULL;
+}
+float CCustomCarEnvMapPipeline::GetFxSpecSpecularity(RpMaterial *) {
+  return 0.0f;
+}
+CustomEnvMapPipeAtomicData *
+CCustomCarEnvMapPipeline::AllocEnvMapPipeAtomicData(RpAtomic *) {
+  return NULL;
 }
 
 // CustomCarEnvMapPipeline.cpp is where PC's file has it (docs/linux-port.md):

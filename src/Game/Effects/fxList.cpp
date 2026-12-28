@@ -3,15 +3,15 @@
 #include <stddef.h>
 
 ListItem_c::ListItem_c() {
-  m_prev = NULL;
-  m_next = NULL;
+  m_prev = nullptr;
+  m_next = nullptr;
 }
 
 ListItem_c::~ListItem_c() {}
 
 List_c::List_c() {
-  m_head = NULL;
-  m_tail = NULL;
+  m_head = nullptr;
+  m_tail = nullptr;
   m_numItems = 0;
 }
 
@@ -21,7 +21,7 @@ int32 List_c::AddItem(ListItem_c *item) {
   ListItem_c *headItem = m_head;
 
   m_head = item;
-  item->m_prev = NULL;
+  item->m_prev = nullptr;
   item->m_next = headItem;
 
   if (headItem)
@@ -50,18 +50,18 @@ int32 List_c::RemoveItem(ListItem_c *item) {
 }
 
 ListItem_c *List_c::RemoveHead() {
-  ListItem_c *returnPtr = NULL;
+  ListItem_c *returnPtr = nullptr;
 
   if (m_head) {
     returnPtr = m_head;
 
     if (m_head == m_tail) {
-      m_head = m_tail = NULL;
+      m_head = m_tail = nullptr;
     } else {
       m_head = m_head->m_next;
 
       if (m_head)
-        m_head->m_prev = NULL;
+        m_head->m_prev = nullptr;
     }
 
     m_numItems--;
@@ -69,12 +69,12 @@ ListItem_c *List_c::RemoveHead() {
     return returnPtr;
   }
 
-  return NULL;
+  return nullptr;
 }
 
 int32 List_c::RemoveAll() {
-  m_head = NULL;
-  m_tail = NULL;
+  m_head = nullptr;
+  m_tail = nullptr;
   m_numItems = 0;
 
   return 0;
@@ -87,7 +87,7 @@ int32 List_c::AppendItem(ListItem_c *item) {
 
   m_tail = item;
   item->m_prev = tailItem;
-  item->m_next = NULL;
+  item->m_next = nullptr;
 
   if (tailItem)
     tailItem->m_next = item;
@@ -100,7 +100,7 @@ int32 List_c::AppendItem(ListItem_c *item) {
 int32 List_c::InsertAfterItem(ListItem_c *item, ListItem_c *here) {
   ListItem_c *itemPtr = m_head;
 
-  while (itemPtr != NULL && here != itemPtr)
+  while (itemPtr != nullptr && here != itemPtr)
     itemPtr = itemPtr->m_next;
 
   if (itemPtr) {
@@ -122,7 +122,7 @@ int32 List_c::InsertAfterItem(ListItem_c *item, ListItem_c *here) {
 int32 List_c::InsertBeforeItem(ListItem_c *item, ListItem_c *here) {
   ListItem_c *itemPtr = m_head;
 
-  while (itemPtr != NULL && here != itemPtr)
+  while (itemPtr != nullptr && here != itemPtr)
     itemPtr = itemPtr->m_next;
 
   if (itemPtr) {
@@ -148,13 +148,13 @@ ListItem_c *List_c::RemoveTail() {
     // With one item left, m_tail becomes NULL and is written through
     // (RemoveHead checks, this doesn't).
     m_tail = returnPtr->m_prev;
-    m_tail->m_next = NULL;
+    m_tail->m_next = nullptr;
     m_numItems--;
 
     return returnPtr;
   }
 
-  return NULL;
+  return nullptr;
 }
 
 ListItem_c *List_c::GetTail() { return m_tail; }
@@ -165,16 +165,16 @@ ListItem_c *List_c::GetItemOffset(bool8 head, int32 offset) {
   if (head) {
     ListItem_c *itemPtr = m_head;
     for (int32 i = 0; i < offset; i++) {
-      if (itemPtr == NULL)
-        return NULL;
+      if (itemPtr == nullptr)
+        return nullptr;
       itemPtr = itemPtr->m_next;
     }
     return itemPtr;
   } else {
     ListItem_c *itemPtr = m_tail;
     for (int32 i = 0; i < offset; i++) {
-      if (itemPtr == NULL)
-        return NULL;
+      if (itemPtr == nullptr)
+        return nullptr;
       itemPtr = itemPtr->m_prev;
     }
     return itemPtr;

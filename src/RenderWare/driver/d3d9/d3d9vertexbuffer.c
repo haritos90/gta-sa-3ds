@@ -3,10 +3,6 @@
 /* The numbers left in this file: the default vertex buffer's 128 KB and the
  * free lists' 4-byte alignment (#4452) */
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/dev/rwsdk/driver/d3d9/d3d9vertexbuffer.c#3 $";
-
 /* The D3D9 driver's vertex buffer manager (the SDK's
    driver/d3d9/d3d9vertexbuffer.obj in rwcore.lib, stamped 48 build 9044, which
    has the game's bytes). Android's driver is OpenGL, so only RenderWare's names

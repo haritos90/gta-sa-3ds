@@ -8,4 +8,4 @@ enum RpMatFXOpenGLPipeline {
   rpMATFXOPENGLPIPELINEFORCEENUMSIZEINT = 2147483647,
 };
 
-typedef RpMatFXOpenGLPipeline RpMatFXOpenGLPipeline;
+using RpMatFXOpenGLPipeline = RpMatFXOpenGLPipeline;

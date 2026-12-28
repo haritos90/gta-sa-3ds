@@ -5,7 +5,7 @@ float CProfile::ms_afStartTime[PROFILE_LAST_PROFILE];
 float CProfile::ms_afEndTime[PROFILE_LAST_PROFILE];
 float CProfile::ms_afCumulativeTime[PROFILE_LAST_PROFILE];
 uint32 CProfile::ms_aBarColours[PROFILE_LAST_PROFILE];
-char *CProfile::ms_pProfileString[PROFILE_LAST_PROFILE];
+const char *CProfile::ms_pProfileString[PROFILE_LAST_PROFILE];
 float CProfile::ms_afMaxEndTime[PROFILE_LAST_PROFILE];
 float CProfile::ms_afMaxCumulativeTime[PROFILE_LAST_PROFILE];
 
@@ -17,9 +17,6 @@ void CProfile::ShowResults() {
     ms_afMaxCumulativeTime[i] =
         MAX(ms_afCumulativeTime[i], ms_afMaxCumulativeTime[i]);
   }
-
-  float fTime;
-  int32 nYPos = 0;
 }
 
 // The numbers left bare in this file (#4452): the bars' colours, as 0xAARRGGBB

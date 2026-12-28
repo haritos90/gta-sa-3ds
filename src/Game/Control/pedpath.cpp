@@ -222,7 +222,7 @@ UInt8 CPedPath::CalcPedRoute(UInt8 Flag, CVector StartCoors,
   CPedPathNode aNodes[PEDPATH_GRID_SIZE][PEDPATH_GRID_SIZE];
   Int16 CountX, CountY, StartX, StartY, TargetX, TargetY;
   CVector TopLeftPoint, BottomRightPoint;
-  CVector Diff, NodeCoors;
+  CVector Diff;
   Int16 CurrentDist, C;
   CPedPathNode aDistList[PEDPATH_NUM_DIST_BUCKETS];
   CPedPathNode *pStartNode, *pTargetNode, *pCurrentNode, *pNextNode;
@@ -273,17 +273,6 @@ UInt8 CPedPath::CalcPedRoute(UInt8 Flag, CVector StartCoors,
   nBottom =
       MIN((Int32)SECTOR_FROM_COORD(BottomRightPoint.y), NUM_SECTORS_Y - 1);
 
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2181).
-  // `while` loops here and for aDistList below, where Android has `for`s: C2
-  // takes a `for` with an increment for an irreducible loop, so code after it
-  // gets 5x the flow ahead of it, and the eight calls' blocks go from 1.46
-  // (weighted 74) to 22 (56). Android's line table says the original has
-  // Android's three `for`s (each increment or test on its header line), and
-  // with them no form of the search gets the calls under 1.48 without four more
-  // tests ahead of them (docs/symptoms/2026-11-14-*-cl-13s-block-frequency-*),
-  // so something else kept its eight calls out of line. No `for` with an
-  // increment avoids the leak: the front end always lays it out increment first
-  // (docs/symptoms/2026-11-14-1150-*)
   if (Flag != PPFLG_CANJUMPCARS) {
     LoopY = nTop;
     while (LoopY <= nBottom) {
@@ -302,8 +291,8 @@ UInt8 CPedPath::CalcPedRoute(UInt8 Flag, CVector StartCoors,
 
   C = 0;
   while (C < PEDPATH_NUM_DIST_BUCKETS) {
-    aDistList[C].pNext = NULL;
-    aDistList[C].pPrevious = NULL;
+    aDistList[C].pNext = nullptr;
+    aDistList[C].pPrevious = nullptr;
     C++;
   }
 
@@ -314,7 +303,7 @@ UInt8 CPedPath::CalcPedRoute(UInt8 Flag, CVector StartCoors,
 
   aDistList[0].pNext = pTargetNode;
   aNodes[TargetX][TargetY].DistanceToTarget = 0;
-  aNodes[TargetX][TargetY].pNext = NULL;
+  aNodes[TargetX][TargetY].pNext = nullptr;
   aNodes[TargetX][TargetY].pPrevious = &aDistList[0];
 
   CurrentDist = 0;
@@ -361,14 +350,9 @@ UInt8 CPedPath::CalcPedRoute(UInt8 Flag, CVector StartCoors,
   if (Done) {
     pCurrentNode = pStartNode;
     *pNumNodesGiven = 0;
-    // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was
-    // FAKEMATCH #2182). A store nothing reads, to Android's unused NodeCoors.
-    // The original adds the two z coordinates as Target + Start, which needs
-    // StartCoors.z referred to by name somewhere in the function
-    NodeCoors.z = StartCoors.z;
 
     while (pCurrentNode != pTargetNode && *pNumNodesGiven < NumNodesRequested) {
-      pNextNode = NULL;
+      pNextNode = nullptr;
       if (pCurrentNode->X > 0 &&
           (pCurrentNode - PEDPATH_GRID_SIZE)->DistanceToTarget +
                   PEDPATH_STEP_DIST ==

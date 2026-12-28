@@ -350,11 +350,11 @@ void CAECollisionAudioEntity::Service() {
       if (m_CollisionSoundList[CollisionIndex].pSound)
         m_CollisionSoundList[CollisionIndex].pSound->StopSoundAndForget();
 
-      m_CollisionSoundList[CollisionIndex].pEntityA = NULL;
-      m_CollisionSoundList[CollisionIndex].pEntityB = NULL;
+      m_CollisionSoundList[CollisionIndex].pEntityA = nullptr;
+      m_CollisionSoundList[CollisionIndex].pEntityB = nullptr;
       m_CollisionSoundList[CollisionIndex].SurfaceA = AE_SURFACE_TYPE_LAST;
       m_CollisionSoundList[CollisionIndex].SurfaceB = AE_SURFACE_TYPE_LAST;
-      m_CollisionSoundList[CollisionIndex].pSound = NULL;
+      m_CollisionSoundList[CollisionIndex].pSound = nullptr;
 
       m_CollisionSoundList[CollisionIndex].SoundStatus =
           COLLISION_SOUND_INACTIVE;
@@ -372,11 +372,11 @@ void CAECollisionAudioEntity::Reset() {
       if (m_CollisionSoundList[CollisionIndex].pSound)
         m_CollisionSoundList[CollisionIndex].pSound->StopSoundAndForget();
 
-      m_CollisionSoundList[CollisionIndex].pEntityA = NULL;
-      m_CollisionSoundList[CollisionIndex].pEntityB = NULL;
+      m_CollisionSoundList[CollisionIndex].pEntityA = nullptr;
+      m_CollisionSoundList[CollisionIndex].pEntityB = nullptr;
       m_CollisionSoundList[CollisionIndex].SurfaceA = AE_SURFACE_TYPE_LAST;
       m_CollisionSoundList[CollisionIndex].SurfaceB = AE_SURFACE_TYPE_LAST;
-      m_CollisionSoundList[CollisionIndex].pSound = NULL;
+      m_CollisionSoundList[CollisionIndex].pSound = nullptr;
 
       m_CollisionSoundList[CollisionIndex].SoundStatus =
           COLLISION_SOUND_INACTIVE;
@@ -419,11 +419,11 @@ void CAECollisionAudioEntity::UpdateParameters(CAESound *pSound,
       for (int CollisionIndex = 0; CollisionIndex < COLLISION_SOUND_LIST_SIZE;
            CollisionIndex++) {
         if (m_CollisionSoundList[CollisionIndex].pSound == pSound) {
-          m_CollisionSoundList[CollisionIndex].pEntityA = NULL;
-          m_CollisionSoundList[CollisionIndex].pEntityB = NULL;
+          m_CollisionSoundList[CollisionIndex].pEntityA = nullptr;
+          m_CollisionSoundList[CollisionIndex].pEntityB = nullptr;
           m_CollisionSoundList[CollisionIndex].SurfaceA = AE_SURFACE_TYPE_LAST;
           m_CollisionSoundList[CollisionIndex].SurfaceB = AE_SURFACE_TYPE_LAST;
-          m_CollisionSoundList[CollisionIndex].pSound = NULL;
+          m_CollisionSoundList[CollisionIndex].pSound = nullptr;
 
           m_CollisionSoundList[CollisionIndex].SoundStatus =
               COLLISION_SOUND_INACTIVE;
@@ -549,7 +549,7 @@ void CAECollisionAudioEntity::AddCollisionSoundToList(
     CAESound *pSound, int SoundStatus) {
   for (int CollisionIndex = 0; CollisionIndex < COLLISION_SOUND_LIST_SIZE;
        CollisionIndex++) {
-    if (m_CollisionSoundList[CollisionIndex].pSound == NULL) {
+    if (m_CollisionSoundList[CollisionIndex].pSound == nullptr) {
       m_CollisionSoundList[CollisionIndex].pEntityA = pEntityA;
       m_CollisionSoundList[CollisionIndex].pEntityB = pEntityB;
       m_CollisionSoundList[CollisionIndex].SurfaceA = SurfaceA;
@@ -764,9 +764,12 @@ void CAECollisionAudioEntity::PlayOneShotCollisionSound(
     if (SoundID == -1)
       continue;
 
-    fSurfaceImpulseMagnitude =
-        fImpulseMagnitude *
-        gCollisionLookup[OtherSurface][AE_COLLISION_SURFACE_HARDNESS] / 100.0f;
+    // every surface type is below AE_SURFACE_TYPE_LAST, the table's size
+    // NOLINTBEGIN(clang-analyzer-security.ArrayBound)
+    int OtherHardness =
+        gCollisionLookup[OtherSurface][AE_COLLISION_SURFACE_HARDNESS];
+    // NOLINTEND(clang-analyzer-security.ArrayBound)
+    fSurfaceImpulseMagnitude = fImpulseMagnitude * OtherHardness / 100.0f;
     if (Surface == AE_SURFACE_TYPE_BMX && OtherSurface == SURFACE_TYPE_PED)
       fSurfaceImpulseMagnitude *= 10.0f;
 
@@ -960,10 +963,13 @@ void CAECollisionAudioEntity::ReportCollision(
     CEntity *pEntityA, CEntity *pEntityB, UInt8 SurfaceA, UInt8 SurfaceB,
     CVector &vPosition, CVector *pvNormal, float fImpulseMagnitude,
     float fRelVelSqr, Bool8 bForceOneShot, Bool8 bForceLooping) {
-  Bool8 bBottomedOut;
   int CollisionIndex;
   CVector vEntityPositions[2];
   CEntity *pEntity, *pOtherEntity;
+
+  // both entities are read below (PC crashed on a missing one)
+  if (!pEntityA || !pEntityB)
+    return;
 
   if (!AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_COLLISIONS,
                                          SND_BANK_SLOT_COLLISIONS))
@@ -984,25 +990,9 @@ void CAECollisionAudioEntity::ReportCollision(
     if (pEntity->GetIsTypeVehicle()) {
       CVehicle *pVehicle = (CVehicle *)pEntity;
 
-      // The bBottomedOut stores are dead, but the original has them: libGTASA's
-      // location list gives it 0 from the test on (119) and 1 later, whose
-      // values an r15c splice of these two stores into Android's file
-      // reproduces (the FALSE store's range start too). DotProduct's arguments
-      // are in the DWARF's order (v1 = the normal, in r8, inlined at 120); cl
-      // 13 needs the stores too, as the bBottomedOut symbol puts GetUp()'s
-      // reference temporary one number on
-      bBottomedOut = FALSE;
       if (pOtherEntity && pOtherEntity->GetIsTypeBuilding() && pvNormal &&
           DotProduct(*pvNormal, pVehicle->GetMatrix().GetUp()) > 0.6f &&
           pVehicle->GetVehicleType() != VEHICLE_TYPE_BMX) {
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3547).
-        // the original has a dead TRUE store (location list =1), but not here:
-        // libGTASA's rows leave no line between the block's brace (122) and the
-        // inner if (123), and its =1 starts at 0x3938f0 (row 135, after the
-        // inner tests), where this place starts it at the block's top under
-        // r15c. Where the original has it is unknown (after the block starts it
-        // 6 bytes late); the place is ours
-        bBottomedOut = TRUE;
         if ((i == 0) && (g_surfaceInfos.GetFrictionEffect(SurfaceB) !=
                          FRICTION_FX_SPARKS)) {
           SurfaceA = SURFACE_TYPE_RUBBER;

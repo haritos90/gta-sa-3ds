@@ -1387,16 +1387,6 @@ void CSprite::RenderOneXLUSprite2D_Rotate_Dimension(
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
 }
 
-// Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was
-// FAKEMATCH #2826). pv is set again for each vertex where Android steps it with
-// `pv++;`, and libGTASA can't tell them apart: clang folds the step into the
-// store offsets, so the step lines have no rows, and an r15c splice of this
-// text into Android's Sprite.cpp gives libGTASA's code, location lists and
-// scopes, as Android's does (fmrn). Under cl, `pv++` (and ++pv, pv += 1, pv =
-// &pv[1]) gives an `add eax, 1Ch` between the vertices that the original lacks,
-// and `&maVertices[n]` with one pv leaves the stores in another order; with the
-// pointer set again, cl's scheduler keeps each vertex's stores ahead of the
-// next vertex's, as the original does.
 void CSprite::Set4Vertices2D(RwIm2DVertex *maVertices, const CRect &Rectangle,
                              const CRGBA &TopLeftrgba,
                              const CRGBA &TopRightrgba,
@@ -1415,7 +1405,7 @@ void CSprite::Set4Vertices2D(RwIm2DVertex *maVertices, const CRect &Rectangle,
   RwIm2DVertexSetV(pv, 0.0f, fRecipCameraZ);
   RwIm2DVertexSetIntRGBA(pv, BottomLeftrgba.red, BottomLeftrgba.green,
                          BottomLeftrgba.blue, BottomLeftrgba.alpha);
-  pv = &maVertices[1];
+  pv++;
 
   RwIm2DVertexSetScreenX(pv, Rectangle.right);
   RwIm2DVertexSetScreenY(pv, Rectangle.bottom);
@@ -1425,7 +1415,7 @@ void CSprite::Set4Vertices2D(RwIm2DVertex *maVertices, const CRect &Rectangle,
   RwIm2DVertexSetV(pv, 0.0f, fRecipCameraZ);
   RwIm2DVertexSetIntRGBA(pv, BottomRightrgba.red, BottomRightrgba.green,
                          BottomRightrgba.blue, BottomRightrgba.alpha);
-  pv = &maVertices[2];
+  pv++;
 
   RwIm2DVertexSetScreenX(pv, Rectangle.right);
   RwIm2DVertexSetScreenY(pv, Rectangle.top);
@@ -1435,7 +1425,7 @@ void CSprite::Set4Vertices2D(RwIm2DVertex *maVertices, const CRect &Rectangle,
   RwIm2DVertexSetV(pv, 1.0f, fRecipCameraZ);
   RwIm2DVertexSetIntRGBA(pv, TopRightrgba.red, TopRightrgba.green,
                          TopRightrgba.blue, TopRightrgba.alpha);
-  pv = &maVertices[3];
+  pv++;
 
   RwIm2DVertexSetScreenX(pv, Rectangle.left);
   RwIm2DVertexSetScreenY(pv, Rectangle.top);
@@ -1447,9 +1437,6 @@ void CSprite::Set4Vertices2D(RwIm2DVertex *maVertices, const CRect &Rectangle,
                          TopLeftrgba.blue, TopLeftrgba.alpha);
 }
 
-// Accepted as the original's: class U, as above (was FAKEMATCH #2826): pv is
-// set again for each vertex where Android has pv++, and the same splice test
-// can't tell them apart.
 void CSprite::Set4Vertices2D(RwIm2DVertex *maVertices, float x1, float y1,
                              float x2, float y2, float x3, float y3, float x4,
                              float y4, const CRGBA &TopLeftrgba,
@@ -1469,7 +1456,7 @@ void CSprite::Set4Vertices2D(RwIm2DVertex *maVertices, float x1, float y1,
   RwIm2DVertexSetV(pv, 0.0f, fRecipCameraZ);
   RwIm2DVertexSetIntRGBA(pv, BottomLeftrgba.red, BottomLeftrgba.green,
                          BottomLeftrgba.blue, BottomLeftrgba.alpha);
-  pv = &maVertices[1];
+  pv++;
 
   RwIm2DVertexSetScreenX(pv, x4);
   RwIm2DVertexSetScreenY(pv, y4);
@@ -1479,7 +1466,7 @@ void CSprite::Set4Vertices2D(RwIm2DVertex *maVertices, float x1, float y1,
   RwIm2DVertexSetV(pv, 0.0f, fRecipCameraZ);
   RwIm2DVertexSetIntRGBA(pv, BottomRightrgba.red, BottomRightrgba.green,
                          BottomRightrgba.blue, BottomRightrgba.alpha);
-  pv = &maVertices[2];
+  pv++;
 
   RwIm2DVertexSetScreenX(pv, x2);
   RwIm2DVertexSetScreenY(pv, y2);
@@ -1489,7 +1476,7 @@ void CSprite::Set4Vertices2D(RwIm2DVertex *maVertices, float x1, float y1,
   RwIm2DVertexSetV(pv, 1.0f, fRecipCameraZ);
   RwIm2DVertexSetIntRGBA(pv, TopRightrgba.red, TopRightrgba.green,
                          TopRightrgba.blue, TopRightrgba.alpha);
-  pv = &maVertices[3];
+  pv++;
 
   RwIm2DVertexSetScreenX(pv, x1);
   RwIm2DVertexSetScreenY(pv, y1);

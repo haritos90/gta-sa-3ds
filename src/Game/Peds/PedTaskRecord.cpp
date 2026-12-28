@@ -8,7 +8,7 @@
 #include "../Vehicles/handlingMgr.h"
 
 CPedScriptedTaskRecordData::CPedScriptedTaskRecordData()
-    : m_iCommandType(-1), m_pEvent(NULL), m_pTask(NULL), m_pPed(NULL),
+    : m_iCommandType(-1), m_pEvent(nullptr), m_pTask(nullptr), m_pPed(nullptr),
       m_iStage(VACANT_STAGE) {}
 
 CPedScriptedTaskRecordData
@@ -17,9 +17,9 @@ CPedScriptedTaskRecordData
 void CPedScriptedTaskRecordData::Flush() {
   TIDYREF(m_pPed, (CEntity **)&m_pPed);
 
-  m_pPed = NULL;
-  m_pEvent = NULL;
-  m_pTask = NULL;
+  m_pPed = nullptr;
+  m_pEvent = nullptr;
+  m_pTask = nullptr;
   m_iStage = VACANT_STAGE;
   m_iCommandType = -1;
 }
@@ -32,7 +32,7 @@ void CPedScriptedTaskRecordData::Set(CPed *pPed, const int iCommandType,
   REGREF(m_pPed, (CEntity **)&m_pPed);
   m_iCommandType = iCommandType;
   m_pEvent = pEvent;
-  m_pTask = NULL;
+  m_pTask = nullptr;
   m_iStage = EVENT_STAGE;
 }
 
@@ -43,7 +43,7 @@ void CPedScriptedTaskRecordData::Set(CPed *pPed, const int iCommandType,
   m_pPed = pPed;
   REGREF(m_pPed, (CEntity **)&m_pPed);
   m_iCommandType = iCommandType;
-  m_pEvent = NULL;
+  m_pEvent = nullptr;
   m_pTask = pTask;
   m_iStage = ACTIVE_TASK_STAGE;
 }
@@ -55,7 +55,7 @@ void CPedScriptedTaskRecordData::SetAsAttractorScriptTask(
   m_pPed = pPed;
   REGREF(m_pPed, (CEntity **)&m_pPed);
   m_iCommandType = iCommandType;
-  m_pEvent = NULL;
+  m_pEvent = nullptr;
   m_pTask = pTask;
   m_iStage = ATTRACTOR_SCRIPT_TASK_STAGE;
 }
@@ -68,7 +68,7 @@ void CPedScriptedTaskRecordData::SetAsGroupTask(CPed *pPed,
   m_pPed = pPed;
   REGREF(m_pPed, (CEntity **)&m_pPed);
   m_iCommandType = iCommandType;
-  m_pEvent = NULL;
+  m_pEvent = nullptr;
   m_pTask = pTask;
   m_iStage = GROUP_TASK_STAGE;
 }
@@ -79,7 +79,7 @@ void CPedScriptedTaskRecordData::AssociateWithEvent(CEventScriptCommand *p) {
 }
 
 void CPedScriptedTaskRecordData::AssociateWithTask(CTask *p) {
-  m_pEvent = NULL;
+  m_pEvent = nullptr;
   m_pTask = p;
   m_iStage = ACTIVE_TASK_STAGE;
 }
@@ -110,7 +110,7 @@ int CPedScriptedTaskRecord::GetVacantSlot() {
 
 CPedScriptedTaskRecordData *
 CPedScriptedTaskRecord::GetRecordAssociatedWithEvent(CEventScriptCommand *p) {
-  CPedScriptedTaskRecordData *pRecord = NULL;
+  CPedScriptedTaskRecordData *pRecord = nullptr;
 
   int i;
   for (i = 0; i < MAX_NUM_SCRIPTED_TASKS; i++) {
@@ -125,7 +125,7 @@ CPedScriptedTaskRecord::GetRecordAssociatedWithEvent(CEventScriptCommand *p) {
 
 CPedScriptedTaskRecordData *
 CPedScriptedTaskRecord::GetRecordAssociatedWithTask(CTask *p) {
-  CPedScriptedTaskRecordData *pRecord = NULL;
+  CPedScriptedTaskRecordData *pRecord = nullptr;
 
   int i;
   for (i = 0; i < MAX_NUM_SCRIPTED_TASKS; i++) {
@@ -146,7 +146,7 @@ void CPedScriptedTaskRecord::Process() {
     if (r.IsVacant())
       continue;
 
-    if (NULL == r.m_pPed) {
+    if (nullptr == r.m_pPed) {
       r.Flush();
     } else if (r.m_pEvent) {
       CPedIntelligence *pPedIntelligence = r.m_pPed->GetPedIntelligence();
@@ -160,7 +160,7 @@ void CPedScriptedTaskRecord::Process() {
           r.Flush();
       } else if (r.m_iStage == CPedScriptedTaskRecordData::GROUP_TASK_STAGE) {
         CPedGroup *pPedGroup = CPedGroups::GetPedsGroup(r.m_pPed);
-        if (pPedGroup == NULL ||
+        if (pPedGroup == nullptr ||
             pPedGroup->GetGroupIntelligence()->GetTaskScriptCommand(r.m_pPed) !=
                 r.m_pTask)
           r.Flush();

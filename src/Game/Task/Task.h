@@ -39,9 +39,9 @@ public:
 class CTaskSimple : public CTask {
 public:
   CTaskSimple();
-  virtual ~CTaskSimple();
-  virtual CTask *GetSubTask() const { return NULL; }
-  virtual bool IsSimpleTask() const { return true; }
+  ~CTaskSimple() override;
+  CTask *GetSubTask() const override { return nullptr; }
+  bool IsSimpleTask() const override { return true; }
   virtual bool ProcessPed(CPed *) = 0;
   virtual bool SetPedPosition(CPed *pPed) { return false; }
 };
@@ -52,12 +52,12 @@ protected:
 
 public:
   CTaskComplex();
-  virtual ~CTaskComplex();
+  ~CTaskComplex() override;
   virtual void SetSubTask(CTask *pSubTask);
-  virtual CTask *GetSubTask() const { return m_pSubTask; }
-  virtual bool IsSimpleTask() const { return false; }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  CTask *GetSubTask() const override { return m_pSubTask; }
+  bool IsSimpleTask() const override { return false; }
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return m_pSubTask->MakeAbortable(pPed, iPriority, pEvent);
   }
   virtual CTask *CreateNextSubTask(CPed *) = 0;

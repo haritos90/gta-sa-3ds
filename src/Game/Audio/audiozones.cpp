@@ -93,19 +93,15 @@ void CAudioZones::RegisterAudioBox(char *pName, Int32 Sound, bool bActive,
 }
 
 void CAudioZones::SwitchAudioZone(char *pName, bool bNewActive) {
-  bool bChangeMade = false;
-
   for (Int32 s = 0; s < m_NumSpheres; s++) {
     if (!_stricmp(pName, m_aSpheres[s].m_Name)) {
       m_aSpheres[s].m_bActive = bNewActive;
-      bChangeMade = true;
     }
   }
 
   for (Int32 b = 0; b < m_NumBoxes; b++) {
     if (!_stricmp(pName, m_aBoxes[b].m_Name)) {
       m_aBoxes[b].m_bActive = bNewActive;
-      bChangeMade = true;
     }
   }
 }

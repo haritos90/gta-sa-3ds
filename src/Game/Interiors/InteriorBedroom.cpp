@@ -15,12 +15,12 @@ void Interior_c::FurnishBedroom() {
   int32 wallId, pos, w, d;
   CEntity *pBedEntity =
       PlaceFurnitureOnWall(IT_BEDROOM, BEDROOM_BEDS, -1, 0.0f, 1, -1, -1, 0,
-                           &wallId, &pos, NULL, NULL, NULL, NULL);
+                           &wallId, &pos, nullptr, nullptr, nullptr, nullptr);
 
   if (pos > 0) {
     if (PlaceFurnitureOnWall(IT_BEDROOM, BEDROOM_TABLES, m_style, 0.0f, 1,
-                             wallId, pos - 1, 0, NULL, NULL, NULL, NULL, NULL,
-                             NULL)) {
+                             wallId, pos - 1, 0, nullptr, nullptr, nullptr,
+                             nullptr, nullptr, nullptr)) {
       int32 infoType, infoPosX, infoPosY, infoDir;
       int32 tileX, tileY;
       if (wallId == 1) {
@@ -44,7 +44,7 @@ void Interior_c::FurnishBedroom() {
         infoDir = 1;
         tileX = pos - 1;
         tileY = m_box->m_depth - 3;
-      } else if (wallId == 2) {
+      } else { // wall 2
         infoType = INTINFO_BED_RIGHT;
         infoPosX = pos - 1;
         infoPosY = 1;
@@ -59,7 +59,8 @@ void Interior_c::FurnishBedroom() {
   }
 
   if (PlaceFurnitureOnWall(IT_BEDROOM, BEDROOM_TABLES, m_style, 0.0f, 1, wallId,
-                           pos + 2, 0, NULL, NULL, NULL, NULL, NULL, NULL)) {
+                           pos + 2, 0, nullptr, nullptr, nullptr, nullptr,
+                           nullptr, nullptr)) {
     int32 infoType, infoPosX, infoPosY, infoDir;
     int32 tileX, tileY;
     if (wallId == 1) {
@@ -83,7 +84,7 @@ void Interior_c::FurnishBedroom() {
       infoDir = 3;
       tileX = pos + 2;
       tileY = m_box->m_depth - 3;
-    } else if (wallId == 2) {
+    } else { // wall 2
       infoType = INTINFO_BED_LEFT;
       infoPosX = pos + 2;
       infoPosY = 1;
@@ -97,27 +98,31 @@ void Interior_c::FurnishBedroom() {
   }
 
   PlaceFurnitureOnWall(IT_BEDROOM, BEDROOM_WARDROBES, m_style, 0.0f, 1, -1, -1,
-                       0, NULL, NULL, NULL, NULL, NULL, NULL);
+                       0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
   PlaceFurnitureOnWall(IT_BEDROOM, BEDROOM_DRAWERS, m_style, 0.0f, 1, -1, -1, 0,
-                       NULL, NULL, NULL, NULL, NULL, NULL);
+                       nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 
   int32 randNum, xPos, yPos;
   randNum = CGeneral::GetRandomNumberInRange(0, 100);
   if (randNum < 25) {
     if (PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_HIFI_TABLES, -1, 0.0f, 1, -1, -1,
-                             0, &wallId, NULL, &xPos, &yPos, NULL, NULL))
+                             0, &wallId, nullptr, &xPos, &yPos, nullptr,
+                             nullptr))
       Bedroom_AddTableItem(IT_LOUNGE, LOUNGE_HIFIS, wallId, xPos, yPos, wallId);
   } else if (randNum < 50) {
     if (PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_HIFI_TABLES, -1, 0.0f, 1, -1, -1,
-                             0, &wallId, NULL, &xPos, &yPos, NULL, NULL))
+                             0, &wallId, nullptr, &xPos, &yPos, nullptr,
+                             nullptr))
       Bedroom_AddTableItem(IT_LOUNGE, LOUNGE_TVS, wallId, xPos, yPos, wallId);
   } else if (randNum < 75) {
     if (PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_HIFI_TABLES, -1, 0.0f, 1, -1, -1,
-                             0, &wallId, NULL, &xPos, &yPos, NULL, NULL))
+                             0, &wallId, nullptr, &xPos, &yPos, nullptr,
+                             nullptr))
       Bedroom_AddTableItem(IT_LOUNGE, LOUNGE_HIFIS, wallId, xPos, yPos, wallId);
     if (PlaceFurnitureOnWall(IT_LOUNGE, LOUNGE_HIFI_TABLES, -1, 0.0f, 1, -1, -1,
-                             0, &wallId, NULL, &xPos, &yPos, NULL, NULL))
+                             0, &wallId, nullptr, &xPos, &yPos, nullptr,
+                             nullptr))
       Bedroom_AddTableItem(IT_LOUNGE, LOUNGE_TVS, wallId, xPos, yPos, wallId);
   }
 
@@ -126,11 +131,7 @@ void Interior_c::FurnishBedroom() {
     randChance = CGeneral::GetRandomNumberInRange(0, 20);
   else if (m_box->m_status >= 50)
     randChance = CGeneral::GetRandomNumberInRange(20, 50);
-  // Each arm states its range (#524): the original tests again here, as the
-  // logging compiler's inline scores show. This arm's call is out of line at
-  // weighted=86 against inlT=74, which needs a third level of test on its path;
-  // a plain else gives the second arm's 61, and the call inlines
-  else if (m_box->m_status < 50)
+  else
     randChance = CGeneral::GetRandomNumberInRange(50, 100);
 
   if (CGeneral::GetRandomNumberInRange(0, 60) < randChance) {

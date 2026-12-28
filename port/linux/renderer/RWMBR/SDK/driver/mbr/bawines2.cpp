@@ -59,18 +59,14 @@ static RwBool OpenGLLoadExtensions() {
 
 static void *_rwGLRasterContextCtor(void *object, RwInt32 offsetInObject,
                                     RwInt32 sizeInObject) {
-  // unused: the DWARF lists rasExt with no location, and the function is a bare
-  // return (the line table puts it nine lines further down, so the extension's
-  // initialisation was compiled out)
-  _rwGlRasterExt *rasExt = RASTEREXTFROMRASTER(object);
-
+  // a bare return: the extension's initialisation was compiled out
   return object;
 }
 
 RwBool _rwDeviceRegisterPlugin() {
   RasterExtOffset =
       RwRasterRegisterPlugin(sizeof(_rwGlRasterExt), rwID_DEVICEMODULE,
-                             _rwGLRasterContextCtor, NULL, NULL);
+                             _rwGLRasterContextCtor, nullptr, nullptr);
 
   if (RasterExtOffset < 0) {
     return FALSE;
@@ -237,7 +233,7 @@ RwBool _rwOpenGLRasterShowRaster(void *raster, void *dev, RwInt32 in) {
   if (emu_IsAltRenderTarget()) {
     emu_BindAltRenderTarget();
   } else {
-    RQRenderTarget::Select(NULL, true);
+    RQRenderTarget::Select(nullptr, true);
   }
 
   return TRUE;

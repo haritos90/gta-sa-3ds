@@ -8,12 +8,12 @@ class BreakObject_c;
 class CObject;
 
 // #4452: a name's 32 bytes and a triangle's 3 corners, as Android has them
-typedef struct {
+struct Name32_t {
   char name[32];
-} Name32_t;
+};
 
 // 0x34 bytes: what BreakableStreamRead reads and copies
-typedef struct {
+struct BreakInfo_t {
   uint32 version;
   uint16 numVerts;
   float *verts;
@@ -27,17 +27,17 @@ typedef struct {
   Name32_t *texNames;
   Name32_t *texMaskNames;
   float *matCols;
-} BreakInfo_t;
+};
 
 // 0x48 bytes
-typedef struct {
+struct BreakTri_t {
   RwV3d m_verts[3];
   RwTexCoords m_texCoords[3];
   RwRGBA m_col[3];
-} BreakTri_t;
+};
 
 // 0x74 bytes
-typedef struct {
+struct BreakGroup_t {
   RwMatrix m_mat;
   RwV3d m_vel;           // 0x40
   bool8 m_atRest;        // 0x4c
@@ -49,7 +49,7 @@ typedef struct {
   float m_spinSpeed;     // 0x60
   RwV3d m_spinAxis;      // 0x64
   int32 m_timer;         // 0x70
-} BreakGroup_t;
+};
 
 // 0x20 bytes
 class BreakObject_c {

@@ -22,24 +22,21 @@ public:
   float m_fMidWheelFracY;   // 0x830
   bool m_bIsFreewheeling;   // 0x834
   CBmx(int, UInt8);
-  virtual ~CBmx();                                // vtable 0
-  virtual void ProcessControl();                  // vtable 10
-  virtual bool ProcessAI(uint32 &nProcContFlags); // vtable 66
-  virtual void ProcessDrivingAnims(CPed *pPed,
-                                   bool8 playRadioAnim); // vtable 46
+  ~CBmx() override;                                // vtable 0
+  void ProcessControl() override;                  // vtable 10
+  bool ProcessAI(uint32 &nProcContFlags) override; // vtable 66
+  void ProcessDrivingAnims(CPed *pPed,
+                           bool8 playRadioAnim) override; // vtable 46
   void ProcessBunnyHop();
   static void LaunchBunnyHopCB(CAnimBlendAssociation *pAnim, void *pData);
   void GetFrameOffset(float &fZOffset, float &fAngleOffset);
-  virtual void PreRender(); // vtable 17
-  virtual float
-  FindWheelWidth(bool bRear); // vtable 63: end of Bmx.cpp, FAKEMATCH (#4396)
-  virtual bool SetUpWheelColModel(CColModel *pColModel) {
+  void PreRender() override;                                  // vtable 17
+  float FindWheelWidth(bool bRear) override { return 0.07f; } // vtable 63
+  bool SetUpWheelColModel(CColModel *pColModel) override {
     return false;
   } // vtable 43
-  virtual bool BurstTyre(uint8 nWheelPieceType, bool bApplyForce) {
+  bool BurstTyre(uint8 nWheelPieceType, bool bApplyForce) override {
     return false;
   } // vtable 44
-  virtual void
-  BlowUpCar(CEntity *pCulprit,
-            Bool8 bInACutscene); // vtable 41: end of Bmx.cpp, FAKEMATCH (#4396)
+  void BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene) override {} // vtable 41
 };

@@ -23,14 +23,14 @@ Int8 CAEFireAudioEntity::m_snLastFireFrequencyIndex;
 void CAEFireAudioEntity::Initialise(FxSystem_c *pParent) {
   m_pParentEffectSystem = pParent;
 
-  m_pFireSound = NULL;
-  m_pFireSound2 = NULL;
+  m_pFireSound = nullptr;
+  m_pFireSound2 = nullptr;
 }
 
 void CAEFireAudioEntity::Terminate() {
   AESoundManager.CancelSoundsOwnedByAudioEntity(this, true);
 
-  m_pParentEffectSystem = NULL;
+  m_pParentEffectSystem = nullptr;
 }
 
 void CAEFireAudioEntity::AddAudioEvent(tAudioEvent AudioEvent,
@@ -99,9 +99,9 @@ void CAEFireAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime) {
     }
   } else if (PlayTime == -1) {
     if (pSound == m_pFireSound)
-      m_pFireSound = NULL;
+      m_pFireSound = nullptr;
     else if (pSound == m_pFireSound2)
-      m_pFireSound2 = NULL;
+      m_pFireSound2 = nullptr;
   }
 }
 

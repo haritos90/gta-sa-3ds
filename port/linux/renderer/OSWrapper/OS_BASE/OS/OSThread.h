@@ -1,7 +1,7 @@
 // Partial: declarations are added as decompiled units need them.
 #pragma once
 
-typedef void *OSThreadHandle;
+using OSThreadHandle = void *;
 
 enum OSThreadPriority {
   OSTP_LOW,
@@ -10,7 +10,7 @@ enum OSThreadPriority {
   OSTP_MAX,
 };
 
-typedef unsigned int (*OSThreadFunction)(void *);
+using OSThreadFunction = unsigned int (*)(void *);
 
 // defined in OS_AND/ANDThread.cpp; this header declaring them is unconfirmed
 OSThreadHandle OS_ThreadLaunch(OSThreadFunction function, void *functionData,

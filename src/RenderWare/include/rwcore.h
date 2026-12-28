@@ -147,7 +147,7 @@
   MACRO_START {                                                                \
     if (_rwD3D9LastFVFUsed != (_fvf)) {                                        \
       _rwD3D9LastFVFUsed = (_fvf);                                             \
-      _rwD3D9LastVertexDeclarationUsed = (void *)0xffffffff;                   \
+      _rwD3D9LastVertexDeclarationUsed = (void *)(uintptr_t)0xffffffff;        \
       IDirect3DDevice9_SetFVF(_RwD3DDevice, (_fvf));                           \
     }                                                                          \
   }                                                                            \

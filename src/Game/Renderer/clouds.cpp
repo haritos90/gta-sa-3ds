@@ -136,8 +136,8 @@ static float fgMovingFogAlphaFader = 1.0f;
 void CClouds::Init() {
   CTxdStore::PushCurrentTxd();
   CTxdStore::SetCurrentTxd(CTxdStore::FindTxdSlot("particle"));
-  gpCloudTex[0] = RwTextureRead("cloud1", NULL);
-  gpCloudTex[1] = RwTextureRead("cloudmasked", NULL);
+  gpCloudTex[0] = RwTextureRead("cloud1", nullptr);
+  gpCloudTex[1] = RwTextureRead("cloudmasked", nullptr);
   gpMoonMask = RwTextureRead("lunar", "lunarm");
   ms_vc.pTexture[V_CLOUD_TEXTURE_1] = RwTextureRead("cloudhigh", "cloudhighm");
   CTxdStore::PopCurrentTxd();
@@ -148,11 +148,11 @@ void CClouds::Init() {
 
 void CClouds::Shutdown() {
   RwTextureDestroy(gpCloudTex[0]);
-  gpCloudTex[0] = NULL;
+  gpCloudTex[0] = nullptr;
   RwTextureDestroy(gpCloudTex[1]);
-  gpCloudTex[1] = NULL;
+  gpCloudTex[1] = nullptr;
   RwTextureDestroy(ms_vc.pTexture[V_CLOUD_TEXTURE_1]);
-  ms_vc.pTexture[V_CLOUD_TEXTURE_1] = NULL;
+  ms_vc.pTexture[V_CLOUD_TEXTURE_1] = nullptr;
 }
 
 void CClouds::Update() {
@@ -203,10 +203,9 @@ void CClouds::Render() {
 #ifdef PLATFORM_3DS
         PortRenderSetInfinityDepth(true);
 #endif
-        const float RecipZ = 1.0f / CDraw::GetFarClipZ();
         float LunarCycle = CClock::GetGameClockDays() / MOON_CYCLE_DAYS;
 
-        RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+        RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
         RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
         RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
 
@@ -512,11 +511,11 @@ void CClouds::Render() {
       // rainbow's or the coronas'), and with no UVs on the line's vertices the
       // texture's corner came out black, so the shooting star was a black
       // streak
-      RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+      RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
 #ifdef PLATFORM_3DS
       PortRenderSetInfinityDepth(true);
 #endif
-      if (RwIm3DTransform(TempVertexBuffer.m_3d, 2, NULL,
+      if (RwIm3DTransform(TempVertexBuffer.m_3d, 2, nullptr,
                           rwIM3D_VERTEXXYZ | rwIM3D_VERTEXRGBA)) {
         RwIm3DRenderIndexedPrimitive(rwPRIMTYPEPOLYLINE, LTrailIndices, 2);
         RwIm3DEnd();
@@ -577,22 +576,9 @@ void CClouds::SetUpOneSkyPoly(CVector Coors1, CVector Coors2, CVector Coors3,
   TempBufferVerticesStored += 4;
 }
 
-// Matches with CMaths::MultNorm's product bracketed in Maths.h (was FAKEMATCH
-// #2818, w16a 2026-11-16). From the grey colour on, the function is one block,
-// scheduled in regions of 82 nodes, and each bracket leaves one more node at
-// each of the six inlined MultNorm calls. Those six nodes, all ahead of the
-// first cut, put every region edge where the original's is; without them the
-// first poly's cut fell 6 nodes early. The two vectors the original keeps on
-// the x87 stack are the expressions they are, written at each use (ch5,
-// 2026-11-13): Right * 1.4f (Right = Right * 1.4f gives Right new slots and a
-// 0x84 frame) and -Forward (-Forward + Right * 1.4f where Android has Right -
-// Forward: the original negates Forward once, three fchs, and adds). cl keeps
-// both across the calls because SetUpOneSkyPoly is defined above and uses no
-// x87 register. The clamp is Min(1.0f, ...) and Max(0.0f, ...), Android's
-// arguments the other way round: the original stores the height ratio and
-// compares the constant with it (fld 1.0; fcomp [esp+10]), as cl does for this
-// order, and it reads the camera's position again for it where Android reads
-// Center.z.
+// The clamp is Min(1.0f, ...) and Max(0.0f, ...), Android's arguments the
+// other way round, and it reads the camera's position again where Android
+// reads Center.z.
 void CClouds::RenderSkyPolys() {
   // this build's: no downConst, and no test of the player's height, vehicle or
   // jetpack for the last poly, which it always draws; and the bands are 0.1 and
@@ -623,7 +609,7 @@ void CClouds::RenderSkyPolys() {
       CMaths::MultNorm(CTimeCycle::GetBelowHorizonGreyBlue(), (1.0f - I)) +
       CMaths::MultNorm(CTimeCycle::GetFogBlue(), I);
 
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
@@ -864,9 +850,9 @@ void CClouds::RenderBottomFromHeight() {
     }
 
     if (TempBufferIndicesStored != 0) {
-      if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored, NULL,
-                          rwIM3D_VERTEXUV | rwIM3D_VERTEXXYZ |
-                              rwIM3D_VERTEXRGBA)) {
+      if (RwIm3DTransform(
+              TempVertexBuffer.m_3d, TempBufferVerticesStored, nullptr,
+              rwIM3D_VERTEXUV | rwIM3D_VERTEXXYZ | rwIM3D_VERTEXRGBA)) {
         RwIm3DRenderIndexedPrimitive(rwPRIMTYPETRILIST,
                                      TempBufferRenderIndexList,
                                      TempBufferIndicesStored);
@@ -938,7 +924,7 @@ void CClouds::RenderBottomFromHeight() {
   }
   CSprite::FlushSpriteBuffer();
 
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
@@ -1164,12 +1150,7 @@ Int32 CClouds::VolumetricClouds_Create(CVector *pPos) {
       ms_vc.pos[i].z = pos.z + CGeneral::GetRandomNumberInRange(
                                    -randomPositionShift, randomPositionShift);
 
-      // Accepted as the original's: class U, maintainer 2026-11-20 on #3296
-      // (was FAKEMATCH #798). Android copies the whole vector, which here keeps
-      // &ms_vc.pos[i] in a register and spills n
-      pos.x = ms_vc.pos[i].x;
-      pos.y = ms_vc.pos[i].y;
-      pos.z = ms_vc.pos[i].z;
+      pos = ms_vc.pos[i];
     }
   } else {
     float maxRandomDistanceX = m_fVolumetricCloudMaxDistance;
@@ -1699,18 +1680,15 @@ void CClouds::VolumetricCloudsRender() {
       }
 #endif
 
-      // Accepted as the original's: RV, PC's own code excludes mobile's form
-      // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
-      // libGTASA's DWARF declares color as a CRGBA[3] (2096, as Android's
-      // CRGBA color[3] = {CRGBA(r, g, b, alpha[0]), ...}); with that form cl
-      // calls PC's out-of-line CRGBA::CRGBA and differs (1013 bytes, and
-      // MovingFogRender with it), where the asm stores the bytes
 #if NUM_VOLUMETRIC_CLOUD_QUADS > 2
       RwRGBA color[NUM_VOLUMETRIC_CLOUD_QUADS] = {
-          {r, g, b, alpha[0]}, {r, g, b, alpha[1]}, {r, g, b, alpha[2]}};
+          {(RwUInt8)r, (RwUInt8)g, (RwUInt8)b, (RwUInt8)alpha[0]},
+          {(RwUInt8)r, (RwUInt8)g, (RwUInt8)b, (RwUInt8)alpha[1]},
+          {(RwUInt8)r, (RwUInt8)g, (RwUInt8)b, (RwUInt8)alpha[2]}};
 #else
-      RwRGBA color[NUM_VOLUMETRIC_CLOUD_QUADS] = {{r, g, b, alpha[0]},
-                                                  {r, g, b, alpha[1]}};
+      RwRGBA color[NUM_VOLUMETRIC_CLOUD_QUADS] = {
+          {(RwUInt8)r, (RwUInt8)g, (RwUInt8)b, (RwUInt8)alpha[0]},
+          {(RwUInt8)r, (RwUInt8)g, (RwUInt8)b, (RwUInt8)alpha[1]}};
 #endif
 
       for (Int32 i = 0; i < NUM_VOLUMETRIC_CLOUD_VERTICES; i++) {
@@ -1745,7 +1723,8 @@ void CClouds::VolumetricCloudsRender() {
         n++;
 
         if (n == maxImmediateModeVerticesAvailable) {
-          if (RwIm3DTransform(TempVertexBuffer.m_3d, n, NULL, transformFlags)) {
+          if (RwIm3DTransform(TempVertexBuffer.m_3d, n, nullptr,
+                              transformFlags)) {
             RwIm3DRenderPrimitive(rwPRIMTYPETRILIST);
             RwIm3DEnd();
           }
@@ -1756,7 +1735,8 @@ void CClouds::VolumetricCloudsRender() {
   }
 
   if (n <= 0) {
-  } else if (RwIm3DTransform(TempVertexBuffer.m_3d, n, NULL, transformFlags)) {
+  } else if (RwIm3DTransform(TempVertexBuffer.m_3d, n, nullptr,
+                             transformFlags)) {
     RwIm3DRenderPrimitive(rwPRIMTYPETRILIST);
     RwIm3DEnd();
   }
@@ -1830,7 +1810,6 @@ void CClouds::MovingFog_Update() {
 
   CVector posCamera = TheCamera.GetPosition();
 
-  float fNearClip;
   float fDistanceMax = 60.0f;
 
   CVector wind = MovingFog_GetWind();
@@ -1894,11 +1873,10 @@ void CClouds::MovingFogRender() {
   if (fgMovingFogAlphaFader == 0.0f)
     return;
 
-  CVector posCamera = TheCamera.GetPosition();
-
   CVector camUp = TheCamera.GetUp();
   CVector camRight = TheCamera.GetRight();
 #ifdef PLATFORM_3DS
+  CVector posCamera = TheCamera.GetPosition();
   CVector camForward = TheCamera.GetForward();
   const RwV2d *viewWindow = RwCameraGetViewWindow(Scene.camera);
 #endif
@@ -2081,7 +2059,7 @@ void CClouds::MovingFogRender() {
           vz = z - right.z - up.z;
           u = 1.0f;
           v = 1.0f;
-        } else if (ms_mf.quadVT[i] == 3) {
+        } else { // 3: MovingFogInit's are 0 to 3
           vx = x - right.x + up.x;
           vy = y - right.y + up.y;
           vz = z - right.z + up.z;
@@ -2097,7 +2075,8 @@ void CClouds::MovingFogRender() {
         n++;
 
         if (n == maxImmediateModeVerticesAvailable) {
-          if (RwIm3DTransform(TempVertexBuffer.m_3d, n, NULL, transformFlags)) {
+          if (RwIm3DTransform(TempVertexBuffer.m_3d, n, nullptr,
+                              transformFlags)) {
             RwIm3DRenderPrimitive(rwPRIMTYPETRILIST);
             RwIm3DEnd();
           }
@@ -2108,7 +2087,7 @@ void CClouds::MovingFogRender() {
   }
 
   if (n > 0) {
-    if (RwIm3DTransform(TempVertexBuffer.m_3d, n, NULL, transformFlags)) {
+    if (RwIm3DTransform(TempVertexBuffer.m_3d, n, nullptr, transformFlags)) {
       RwIm3DRenderPrimitive(rwPRIMTYPETRILIST);
       RwIm3DEnd();
     }

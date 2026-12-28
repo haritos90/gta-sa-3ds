@@ -28,12 +28,12 @@
 int32 CTaskComplexPlayHandSignalAnim::ms_animBlock = -1;
 
 CTaskSimpleAnim::CTaskSimpleAnim(bool bHoldLastFrame)
-    : m_bIsFinished(false), m_bDontInterrupt(false),
-      m_bHoldLastFrame(bHoldLastFrame), m_pAnim(NULL) {}
+    : m_pAnim(nullptr), m_bIsFinished(false), m_bDontInterrupt(false),
+      m_bHoldLastFrame(bHoldLastFrame) {}
 
 CTaskSimpleAnim::~CTaskSimpleAnim() {
   if (m_pAnim) {
-    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
     m_pAnim->SetFlag(ABA_FLAG_ISBLENDAUTOREMOVE);
 
     if (!m_bHoldLastFrame) {
@@ -41,7 +41,7 @@ CTaskSimpleAnim::~CTaskSimpleAnim() {
         m_pAnim->SetBlendDelta(-4.0f);
     }
 
-    m_pAnim = NULL;
+    m_pAnim = nullptr;
   }
 }
 
@@ -79,9 +79,9 @@ bool CTaskSimpleAnim::MakeAbortable(CPed *pPed, const int iPriority,
   if (iPriority == ABORT_PRIORITY_URGENT ||
       iPriority == ABORT_PRIORITY_IMMEDIATE || m_bHoldLastFrame) {
     if (m_pAnim) {
-      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
       m_bIsFinished = true;
-      m_pAnim = NULL;
+      m_pAnim = nullptr;
     }
     return true;
   }
@@ -94,7 +94,7 @@ void CTaskSimpleAnim::FinishRunAnimCB(CAnimBlendAssociation *pAnim,
   CTaskSimpleAnim *p = (CTaskSimpleAnim *)pData;
 
   p->m_bIsFinished = true;
-  p->m_pAnim = NULL;
+  p->m_pAnim = nullptr;
 }
 
 CTaskSimpleRunAnim::CTaskSimpleRunAnim(const AssocGroupId animGroup,
@@ -117,8 +117,9 @@ bool CTaskSimpleRunAnim::ProcessPed(CPed *pPed) {
   if (m_bIsFinished)
     return true;
 
-  if (m_pAnim == NULL && RpAnimBlendClumpGetAssociation(
-                             (RpClump *)pPed->m_pRwObject, m_animID) == NULL)
+  if (m_pAnim == nullptr &&
+      RpAnimBlendClumpGetAssociation((RpClump *)pPed->m_pRwObject, m_animID) ==
+          nullptr)
     StartAnim(pPed);
 
   return m_bIsFinished;
@@ -147,7 +148,7 @@ CTaskSimpleRunNamedAnim::CTaskSimpleRunNamedAnim(
   if (pAnimBlock)
     m_pAnimHierarchy = CAnimManager::GetAnimation(m_animName, pAnimBlock);
   else
-    m_pAnimHierarchy = NULL;
+    m_pAnimHierarchy = nullptr;
 }
 
 bool CTaskSimpleRunNamedAnim::ProcessPed(CPed *pPed) {
@@ -169,7 +170,8 @@ bool CTaskSimpleRunNamedAnim::ProcessPed(CPed *pPed) {
     return true;
   }
 
-  if (m_pAnimHierarchy == NULL || m_pAnimHierarchy->GetAnimSequences() == NULL)
+  if (m_pAnimHierarchy == nullptr ||
+      m_pAnimHierarchy->GetAnimSequences() == nullptr)
     return true;
 
   if (m_bDontInterrupt && (!(m_flags & ABA_FLAG_ISFINISHAUTOREMOVE) ||
@@ -180,17 +182,18 @@ bool CTaskSimpleRunNamedAnim::ProcessPed(CPed *pPed) {
 
   if (m_timer.IsSet() && m_timer.IsOutOfTime()) {
     if (m_flags & ABA_FLAG_ISFINISHAUTOREMOVE) {
-      MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+      MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
     } else {
       if (m_pAnim)
-        m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+        m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB,
+                                   nullptr);
       m_bIsFinished = true;
-      m_pAnim = NULL;
+      m_pAnim = nullptr;
       return true;
     }
   }
 
-  if (m_pAnim == NULL) {
+  if (m_pAnim == nullptr) {
     CAnimBlendAssociation *pAnim = RpAnimBlendClumpGetAssociation(
         (RpClump *)pPed->m_pRwObject, true, m_pAnimHierarchy);
     if (pAnim && pAnim->HasCallBackDataPtr())
@@ -235,7 +238,7 @@ void CTaskSimpleRunNamedAnim::FinishRunAnimMovePedCB(
   if (pAnim->IsFlagSet(ABA_FLAG_ISFINISHAUTOREMOVE) ||
       pAnim->GetCallbackType() == ABCB_DELETE) {
     p->m_bIsFinished = true;
-    p->m_pAnim = NULL;
+    p->m_pAnim = nullptr;
   } else {
     pAnim->SetDeleteCallback(CTaskSimpleAnim::FinishRunAnimCB, p);
   }
@@ -272,10 +275,11 @@ bool CTaskSimpleRunTimedAnim::ProcessPed(CPed *pPed) {
     return true;
 
   if (m_timer.IsOutOfTime())
-    MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+    MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
 
-  if (m_pAnim == NULL && RpAnimBlendClumpGetAssociation(
-                             (RpClump *)pPed->m_pRwObject, m_animID) == NULL) {
+  if (m_pAnim == nullptr &&
+      RpAnimBlendClumpGetAssociation((RpClump *)pPed->m_pRwObject, m_animID) ==
+          nullptr) {
     m_timer.Set(CTimer::GetTimeInMilliseconds(), m_iDuration);
     StartAnim(pPed);
   }
@@ -299,7 +303,7 @@ CTaskSimpleRunAnimLoopedMiddle::CTaskSimpleRunAnimLoopedMiddle(
   m_loopStartRatio = loopStartRatio;
   m_loopEndRatio = loopEndRatio;
   m_loopTime = loopTime;
-  m_pAnimHierarchy = NULL;
+  m_pAnimHierarchy = nullptr;
   m_flags = 0;
 }
 
@@ -307,8 +311,9 @@ CTaskSimpleRunAnimLoopedMiddle::CTaskSimpleRunAnimLoopedMiddle(
     const char *pAnimName, const char *pAnimGroupName, const int32 flags,
     const float fBlendDelta, float loopStartRatio, float loopEndRatio,
     int32 loopTime, const bool bHoldLastFrame)
-    : CTaskSimpleAnim(bHoldLastFrame), m_fBlendDelta(fBlendDelta),
-      m_flags(flags), m_iTaskType(CTaskTypes::TASK_SIMPLE_ANIM_LOOPED_MIDDLE) {
+    : CTaskSimpleAnim(bHoldLastFrame), m_flags(flags),
+      m_fBlendDelta(fBlendDelta),
+      m_iTaskType(CTaskTypes::TASK_SIMPLE_ANIM_LOOPED_MIDDLE) {
   m_loopStartRatio = loopStartRatio;
   m_loopEndRatio = loopEndRatio;
   m_loopTime = loopTime;
@@ -326,7 +331,7 @@ bool CTaskSimpleRunAnimLoopedMiddle::ProcessPed(CPed *pPed) {
   if (m_bIsFinished)
     return true;
 
-  if (m_pAnim == NULL ||
+  if (m_pAnim == nullptr ||
       RpAnimBlendClumpGetAssociation((RpClump *)pPed->m_pRwObject, !m_animID)) {
     StartAnim(pPed);
     m_loopStartTime = m_loopStartRatio * m_pAnim->GetTotalTime();
@@ -365,8 +370,8 @@ CTaskSimplePlayHandSignalAnim::CTaskSimplePlayHandSignalAnim(
   m_animId = animId;
   m_fBlendDelta = fBlendDelta;
   m_useFatHands = useFatHands;
-  m_pLeftHand = NULL;
-  m_pRightHand = NULL;
+  m_pLeftHand = nullptr;
+  m_pRightHand = nullptr;
 }
 
 CTaskSimplePlayHandSignalAnim::~CTaskSimplePlayHandSignalAnim() {
@@ -390,7 +395,7 @@ bool CTaskSimplePlayHandSignalAnim::ProcessPed(CPed *pPed) {
   if (m_bIsFinished)
     return true;
 
-  if (m_pAnim == NULL) {
+  if (m_pAnim == nullptr) {
     if (CObject::nNoTempObjects + 1 >= MAX_TEMP_OBJECTS)
       return true;
 
@@ -522,13 +527,6 @@ CTaskComplexPlayHandSignalAnim::CTaskComplexPlayHandSignalAnim(
 }
 
 CTaskComplexPlayHandSignalAnim::~CTaskComplexPlayHandSignalAnim() {
-  // FAKEMATCH (#4374): an invented dead forward call. It holds the destructor
-  // one round, to the original's 61bdf0 (after
-  // CTaskSimplePlayHandSignalAnim::ProcessPed), and emits no code. The
-  // original's hold likely came from CStreaming::RemoveAnimations waiting, as
-  // pathfind's RemovePathRegion did
-  if (0)
-    UseFatHands(NULL);
   if (m_referencedLeft) {
     if (m_useFatHands)
       CModelInfo::GetModelInfo(MODEL_FHANDL)->RemoveRef();
@@ -587,7 +585,7 @@ CTask *CTaskComplexPlayHandSignalAnim::CreateSubTask(const int iSubTaskType) {
   }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 AnimationId CTaskComplexPlayHandSignalAnim::GetAnimIdForPed(CPed *pPed) {
@@ -618,12 +616,12 @@ bool8 CTaskComplexPlayHandSignalAnim::UseFatHands(CPed *pPed) {
 
 CTask *CTaskComplexPlayHandSignalAnim::CreateFirstSubTask(CPed *pPed) {
   if (g_ikChainMan.IsArmPointing(1, pPed))
-    return NULL;
+    return nullptr;
 
   if (m_animId == (AnimationId)-1)
     m_animId = GetAnimIdForPed(pPed);
   if (m_animId == (AnimationId)-1)
-    return NULL;
+    return nullptr;
 
   if (UseFatHands(pPed))
     m_useFatHands = true;
@@ -634,7 +632,7 @@ CTask *CTaskComplexPlayHandSignalAnim::CreateFirstSubTask(CPed *pPed) {
 }
 
 CTask *CTaskComplexPlayHandSignalAnim::CreateNextSubTask(CPed *pPed) {
-  return NULL;
+  return nullptr;
 }
 
 CTask *CTaskComplexPlayHandSignalAnim::ControlSubTask(CPed *pPed) {

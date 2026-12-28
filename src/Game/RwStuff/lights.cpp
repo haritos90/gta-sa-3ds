@@ -1,8 +1,4 @@
-// FAKEMATCH (#4979): TaskCollisionResponse.h is read here only for its IL: with
-// Timer.h after tag.h in the one precompiled header (#4885) this unit's callers
-// of CTimer's inlines would otherwise wait on them to the end of the unit
 #include "lights.h"
-#include "../Task/TaskCollisionResponse.h"
 
 #include "../Core/Game.h"
 #include "../Core/TimeCycle.h"
@@ -135,14 +131,14 @@ RpWorld *LightsDestroy(RpWorld *world) {
     if (pAmbient) {
       RpWorldRemoveLight(world, pAmbient);
       RpLightDestroy(pAmbient);
-      pAmbient = NULL;
+      pAmbient = nullptr;
     }
 
     if (pDirect) {
       RpWorldRemoveLight(world, pDirect);
       RwFrameDestroy(RpLightGetFrame(pDirect));
       RpLightDestroy(pDirect);
-      pDirect = NULL;
+      pDirect = nullptr;
     }
 
     for (ExtraDirNum = 0; ExtraDirNum < NUM_EXTRA_DIRECTIONALS; ExtraDirNum++) {
@@ -150,7 +146,7 @@ RpWorld *LightsDestroy(RpWorld *world) {
         RpWorldRemoveLight(world, pExtraDirectionals[ExtraDirNum]);
         RwFrameDestroy(RpLightGetFrame(pExtraDirectionals[ExtraDirNum]));
         RpLightDestroy(pExtraDirectionals[ExtraDirNum]);
-        pExtraDirectionals[ExtraDirNum] = NULL;
+        pExtraDirectionals[ExtraDirNum] = nullptr;
       }
     }
 #ifdef PLATFORM_3DS

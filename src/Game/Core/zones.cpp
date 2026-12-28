@@ -14,6 +14,10 @@
 
 #include "../Peds/Gangs.h"
 #include "../Text/text.h"
+#ifndef PLATFORM_3DS
+// not PC's: gtasamf's gang-war functions (on retail PC, a replace hook)
+#include "gtasamf/embed.h"
+#endif
 
 // The numbers left bare in this file (#4452) are Android's literals too: the
 // whole map's zone (-3000 to 3000, its floor 1000 above the bottom), the gang
@@ -185,7 +189,12 @@ CZoneInfo *CTheZones::GetZoneInfo(const CVector *pPoint, CZone **ppZoneReturn) {
 }
 
 void CTheZones::FillZonesWithGangColours(bool bSwitchOff) {
-  CZone *pSmallestZone;
+#ifndef PLATFORM_3DS
+  // not PC's: gtasamf's version while a mod's gang-war policy differs (on
+  // retail PC a replace hook on this function)
+  if (gtasamf_embed_fill_zones_with_gang_colours(bSwitchOff))
+    return;
+#endif
   Int32 I;
 
   for (I = 0; I < TotalNumberOfZoneInfos; I++) {
@@ -357,7 +366,7 @@ void CTheZones::CreateZone(Char *pNewInfoLabel, eZoneType NewZoneType,
     NewZ2 = temp_float;
   }
 
-  NameLength = strlen(pNewInfoLabel);
+  NameLength = (UInt16)strlen(pNewInfoLabel);
 
   for (loop = 0; loop < NameLength; loop++) {
     if (pNewInfoLabel[loop] >= 'a' && pNewInfoLabel[loop] <= 'z')
@@ -367,7 +376,7 @@ void CTheZones::CreateZone(Char *pNewInfoLabel, eZoneType NewZoneType,
   strncpy(InfoLabel, pNewInfoLabel, 7);
   InfoLabel[7] = 0;
 
-  NameLength = strlen(pTextLabel);
+  NameLength = (UInt16)strlen(pTextLabel);
 
   for (loop = 0; loop < NameLength; loop++) {
     if (pTextLabel[loop] >= 'a' && pTextLabel[loop] <= 'z')
@@ -419,6 +428,8 @@ void CTheZones::CreateZone(Char *pNewInfoLabel, eZoneType NewZoneType,
 
     TotalNumberOfMapZones++;
     break;
+  default:
+    break;
   }
 }
 
@@ -463,6 +474,8 @@ Bool8 CTheZones::DoesPointLieWithinZoneWithGivenName(const CVector *pPoint,
       }
     }
     break;
+  default:
+    break;
   }
 
   return false;
@@ -483,6 +496,8 @@ Int16 CTheZones::FindZoneByLabelAndReturnIndex(Char *FindLabel,
       if (CurrZone->InfoLabel == FindInt)
         return FindIndex;
     }
+    break;
+  default:
     break;
   }
 

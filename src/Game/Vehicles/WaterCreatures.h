@@ -21,7 +21,7 @@ enum {
 };
 
 // 0x2c bytes
-typedef struct {
+struct WaterCreatureInfo_t {
   uint16 *pModelIndex;
   uint8 minNum;
   uint8 maxNum;
@@ -34,7 +34,7 @@ typedef struct {
   float maxTurnAngle;
   float turnFreq;
   float collCheckDist;
-} WaterCreatureInfo_t;
+};
 
 // 0x34 bytes
 class WaterCreature_c : private ListItem_c {

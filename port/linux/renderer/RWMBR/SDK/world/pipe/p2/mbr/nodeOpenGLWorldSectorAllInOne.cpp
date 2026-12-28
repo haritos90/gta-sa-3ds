@@ -28,19 +28,19 @@ RxNodeDefinition *RxNodeDefinitionGetOpenGLWorldSectorAllInOne() {
       openglWorldSectorAllInOne_csl,
       {
           openglWorldSectorAllInOneNode,
-          NULL,
-          NULL,
+          nullptr,
+          nullptr,
           openglWorldSectorAllInOnePipelineInit,
           _rxOpenGLAllInOnePipelineTerm,
-          NULL,
-          NULL,
+          nullptr,
+          nullptr,
       },
       {
           0,
-          NULL,
-          NULL,
+          nullptr,
+          nullptr,
           0,
-          NULL,
+          nullptr,
       },
       sizeof(_rxOpenGLAllInOnePrivateData),
       rxNODEDEFCONST,
@@ -62,7 +62,7 @@ static RwBool openglWorldSectorAllInOnePipelineInit(RxPipelineNode *node) {
   privateData->instanceDLandVA = TRUE;
 
   privateData->instanceCB = openglDefaultWorldSectorInstanceCB;
-  privateData->reinstanceCB = NULL;
+  privateData->reinstanceCB = nullptr;
   privateData->lightingCB = openglDefaultWorldSectorLightingCB;
   privateData->renderCB = _rxOpenGLDefaultAllInOneRenderCB;
 
@@ -92,7 +92,7 @@ static RwBool openglWorldSectorAllInOneNode(RxPipelineNode *self,
   }
 
   resEntry = sector->repEntry;
-  if (NULL != resEntry) {
+  if (nullptr != resEntry) {
     RxOpenGLResEntryHeader *resEntryHeader;
 
     resEntryHeader = (RxOpenGLResEntryHeader *)(resEntry + 1);
@@ -100,24 +100,24 @@ static RwBool openglWorldSectorAllInOneNode(RxPipelineNode *self,
     if (resEntryHeader->serialNumber != meshHeader->serialNum) {
       RwResourcesFreeResEntry(resEntry);
 
-      resEntry = NULL;
+      resEntry = nullptr;
     }
   }
 
   privateData = (_rxOpenGLAllInOnePrivateData *)self->privateData;
 
-  if (NULL != resEntry) {
+  if (nullptr != resEntry) {
     RwResourcesUseResEntry(resEntry);
   } else {
     resEntry = _rxOpenGLInstance(
         (void *)sector, (void *)sector, &(sector->repEntry), meshHeader,
         privateData->instanceDLandVA, privateData->instanceCB);
-    if (NULL == resEntry) {
+    if (nullptr == resEntry) {
       return FALSE;
     }
   }
 
-  if (NULL != privateData->lightingCB) {
+  if (nullptr != privateData->lightingCB) {
     privateData->lightingCB((void *)sector);
   }
 
@@ -126,7 +126,7 @@ static RwBool openglWorldSectorAllInOneNode(RxPipelineNode *self,
     _rwOpenGLNormalizeEnabled = FALSE;
   }
 
-  if (NULL != privateData->renderCB) {
+  if (nullptr != privateData->renderCB) {
     RwUInt32 worldFlags;
 
     worldFlags = RpWorldGetFlags((RpWorld *)RWSRCGLOBAL(curWorld));
@@ -207,7 +207,7 @@ static RwBool openglDefaultWorldSectorInstanceCB(
                                                (RpWorldFlag)worldFlags,
                                                numTexCoords, baseVertexMem);
 
-  if (NULL != instanceData->indexData) {
+  if (nullptr != instanceData->indexData) {
     emu_ArraysIndices(instanceData->indexData, GL_UNSIGNED_SHORT,
                       instanceData->numIndices);
   }
@@ -247,7 +247,7 @@ static void openglDefaultWorldSectorLightingCB(void *object) {
 
       lightTie = rwLLLinkGetData(curLight, RpLightTie, lightInWorldSector);
 
-      if ((NULL != lightTie->light) &&
+      if ((nullptr != lightTie->light) &&
           rwObjectTestFlags(lightTie->light, rpLIGHTLIGHTWORLD)) {
         lightingEnabled |= _rwOpenGLLightsLocalLightEnable(lightTie->light);
       }
@@ -305,6 +305,8 @@ static void openglAllInOneWorldSectorInstanceVertexArray(
     numVertices = instanceData->numVertices;
 
     while (numVertices--) {
+      // inside the buffer, numVertices * vertexStride
+      // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
       ((RwV3d *)vertexData)->x = normal->x * (1.0f / 128.0f);
       ((RwV3d *)vertexData)->y = normal->y * (1.0f / 128.0f);
       ((RwV3d *)vertexData)->z = normal->z * (1.0f / 128.0f);
@@ -339,6 +341,8 @@ static void openglAllInOneWorldSectorInstanceVertexArray(
       materialColor = &instanceData->material->color;
 
       while (numVertices--) {
+        // inside the buffer, numVertices * vertexStride
+        // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
         *((RwUInt32 *)vertexData) =
             (((color->alpha * (materialColor->alpha + 1)) & 0xFF00) << 16) |
             (((color->blue * (materialColor->blue + 1)) & 0xFF00) << 8) |
@@ -353,6 +357,8 @@ static void openglAllInOneWorldSectorInstanceVertexArray(
       }
     } else {
       while (numVertices--) {
+        // inside the buffer, numVertices * vertexStride
+        // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
         *((RwUInt32 *)vertexData) = *((const RwUInt32 *)color);
 
         alpha &= color->alpha;

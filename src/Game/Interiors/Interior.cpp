@@ -119,17 +119,13 @@ FurnitureEntity_c *Interior_c::GetFurnitureEntity(CEntity *pEntity) {
         (FurnitureEntity_c *)m_furnitureEntityList.GetNext(pFurnEntity);
   }
 
-  return NULL;
+  return nullptr;
 }
 
 bool8 Interior_c::GetBoundingBox(FurnitureEntity_c *pFurnitureEntity,
                                  CVector *pCorner) {
   if (m_box->m_type == IT_SHOP || m_box->m_type == IT_OFFICE ||
       m_box->m_type == IT_OFFLICENSE) {
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
-    // tileX and tileY aren't in libGTASA's DWARF; Android starts
-    // minX/minY/maxX/maxY from m_tileX/m_tileY and passes minX, minY (229 bytes
-    // differ)
     int32 tileX = pFurnitureEntity->m_tileX;
     int32 tileY = pFurnitureEntity->m_tileY;
 
@@ -450,7 +446,7 @@ void Interior_c::Unfurnish() {
       delete pFurnEntity->m_pData;
     }
 
-    pFurnEntity->m_pData = NULL;
+    pFurnEntity->m_pData = nullptr;
 
     m_furnitureEntityList.RemoveItem(pFurnEntity);
     g_furnitureMan.m_furnitureEntityPool.AddItem(pFurnEntity);
@@ -561,7 +557,7 @@ CEntity *Interior_c::PlaceFurniture(Furniture_c *pFurn, int32 x, int32 y,
   *w = 0;
   *d = 0;
 
-  return NULL;
+  return nullptr;
 }
 
 CEntity *Interior_c::PlaceFurnitureOnWall(int32 interior, int32 subGroup,
@@ -644,7 +640,7 @@ CEntity *Interior_c::PlaceFurnitureOnWall(int32 interior, int32 subGroup,
     }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 CEntity *Interior_c::PlaceFurnitureInCorner(int32 interior, int32 subGroup,
@@ -681,7 +677,7 @@ CEntity *Interior_c::PlaceFurnitureInCorner(int32 interior, int32 subGroup,
       } else if (wallId == 2) {
         xPos = m_box->m_width - pFurn->m_width;
         yPos = offset;
-      } else if (wallId == 0) {
+      } else { // wall 0
         xPos = 0;
         yPos = m_box->m_depth - offset - pFurn->m_depth;
       }
@@ -711,14 +707,13 @@ CEntity *Interior_c::PlaceFurnitureInCorner(int32 interior, int32 subGroup,
     }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 CEntity *Interior_c::PlaceObject(bool8 isStealable, Furniture_c *pFurn, float x,
                                  float y, float z, float rot) {
   CColModel &colModel = CModelInfo::GetColModel(pFurn->m_modelIndex);
   CVector bbMin = colModel.GetBoundBox().m_vecMin;
-  CVector bbMax = colModel.GetBoundBox().m_vecMax;
 
   CVector pos;
   pos.x = (-m_box->m_width * 0.5f) + x;
@@ -761,10 +756,10 @@ CEntity *Interior_c::PlaceObject(bool8 isStealable, Furniture_c *pFurn, float x,
           if (id >= 0 && g_interiorMan.m_stealableInfos[id].isStolen) {
             CWorld::Remove(pFurnEntity->m_pData);
             delete pFurnEntity->m_pData;
-            pFurnEntity->m_pData = NULL;
+            pFurnEntity->m_pData = nullptr;
             m_furnitureEntityList.RemoveItem(pFurnEntity);
             g_furnitureMan.m_furnitureEntityPool.AddItem(pFurnEntity);
-            return NULL;
+            return nullptr;
           }
         }
 
@@ -800,7 +795,7 @@ CEntity *Interior_c::PlaceObject(bool8 isStealable, Furniture_c *pFurn, float x,
     }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 void Interior_c::ResetTiles() {
@@ -921,11 +916,10 @@ void Interior_c::SetCornerTiles(int32 wallId, int32 size, int32 status,
   }
 }
 
-// Equivalent, and not in #ifdef NONMATCHING, as other functions here inline it.
-// Right but for one byte: this has [eax + ecx + 0x68], and the original [ecx +
-// eax + 0x68].
+// a box is at most MAX_INTERIOR_TILES wide and deep (m_tiles' size)
 int32 Interior_c::GetTileStatus(int32 x, int32 y) {
-  if (x >= m_box->m_width || y >= m_box->m_depth || x < 0 || y < 0)
+  if (x >= m_box->m_width || y >= m_box->m_depth || x < 0 || y < 0 ||
+      x >= MAX_INTERIOR_TILES || y >= MAX_INTERIOR_TILES)
     return 1;
 
   return m_tiles[x][y];
@@ -1120,7 +1114,7 @@ void Interior_c::AddPickups() {
       if (randNum < 75) {
         CPickups::GenerateNewOne(pos, MI_MONEY, 8,
                                  CGeneral::GetRandomNumberInRange(10, 50), 0,
-                                 false, NULL);
+                                 false, nullptr);
       } else {
         pos.z += 0.5f;
 
@@ -1138,7 +1132,7 @@ void Interior_c::AddPickups() {
 
         CPickups::GenerateNewOne_WeaponType(
             pos, weaponType, 3, CGeneral::GetRandomNumberInRange(3, 18), false,
-            NULL);
+            nullptr);
       }
 
       numPickups++;

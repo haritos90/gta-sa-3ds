@@ -1,7 +1,9 @@
 #include "fxEmitter.h"
 #include "../Core/Camera.h"
 #include "../Core/General.h"
+#include "../Core/TimeCycle.h"
 #include "../Core/Timer.h"
+#include "../FrontEnd/Frontend.h"
 #include "../Maths/Maths.h"
 #include "../Maths/Vector.h"
 #include "../Renderer/Sprite.h"
@@ -599,16 +601,34 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey,
   }
 #endif
 
-  static RwImVertexIndex axisVertexIndices[4];
   RwV3d prtUp, prtRight, prtAt;
   RwRaster *pRaster = RwTextureGetRaster(m_texturePtr);
-  RwRaster *pNewRaster;
+  // an animated texture id out of 1-4 keeps the raster: unset on the first
+  // particle on PC
+  RwRaster *pNewRaster = pRaster;
 
   const bool8 alphaOn = m_alphaOn != 0;
   const RwBlendFunction srcBlend =
       alphaOn ? g_blendFunctions[m_srcBlendId] : g_blendFunctions[1];
   const RwBlendFunction dstBlend =
       alphaOn ? g_blendFunctions[m_dstBlendId] : g_blendFunctions[0];
+
+#ifndef PLATFORM_3DS
+  // #5791, PS2 Visuals: the PS2's Render fogs a particle only when its blend
+  // isn't additive (SRCALPHA, ONE), the particle isn't flat (a flat one goes
+  // to the sprite buffer's corner mode, which takes the global fog, off here)
+  // and the time cycle's fog starts before the camera (a negative fog start:
+  // the foggy weathers): AddPS2SpriteCorners' useFog and its fog start test
+  // (0x3C49A0). PC draws every particle here unfogged: the fog is off since
+  // RenderReallyDrawLastObjects.
+  const bool8 ps2Fog = GetPS2Visuals() && CTimeCycle::GetFogStart() < 0.0f &&
+                       !(g_blendFunctions[m_srcBlendId] == rwBLENDSRCALPHA &&
+                         g_blendFunctions[m_dstBlendId] == rwBLENDONE);
+  RwUInt32 savedFog = FALSE; // the driver writes a RwUInt32
+  bool8 ps2FogOn = false;
+  if (ps2Fog)
+    RwRenderStateGet(rwRENDERSTATEFOGENABLE, &savedFog);
+#endif
 
   RwMatrix *camMat = RwFrameGetMatrix(RwCameraGetFrame(camPtr));
   const RwV3d camRight = camMat->right;
@@ -691,6 +711,16 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey,
     m_fxInfoMan.ProcessRenderInfo(
         prtPtr->m_fxSysPtr->m_currTime, prtPtr->m_currLife / prtPtr->m_life,
         0.0f, prtPtr->m_fxSysPtr->m_bpPtr->m_length, false, &renderInfo);
+
+#ifndef PLATFORM_3DS
+    if (ps2Fog && ps2FogOn != !renderInfo.isFlat) {
+      RenderEndQuads();
+      g_quadStateValid = false;
+      ps2FogOn = !renderInfo.isFlat;
+      RwRenderStateSet(rwRENDERSTATEFOGENABLE,
+                       (void *)(uintptr_t)(ps2FogOn ? TRUE : savedFog));
+    }
+#endif
 
     // A fix of PC's own frame-rate dependence (#4956): a particle with a smoke
     // trail (an explosion's debris) leaves one smoke particle each frame it's
@@ -788,12 +818,6 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey,
       if (renderInfo.trailId == FX_TRAIL_CAMERA_RELATIVE) {
         CVector vecCurrOffset =
             CVector(prtPtr->m_pos) - *(CVector *)&camMat->pos;
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2387).
-        // vecPos isn't in the DWARF; CVector(prtPtr->m_pos) in place differs
-        // (81 bytes: the velocity's address isn't shared). The product is
-        // Android's `CVector(m_vel) * step`: libGTASA inlines operator*(const
-        // CVector &, float) on this declaration's line (732), and it's exact
-        // either way
         CVector vecPos = prtPtr->m_pos;
         CVector vecPrevOffset =
             vecPos - CVector(prtPtr->m_vel) * CTimer::GetTimeStepInSeconds();
@@ -1272,6 +1296,15 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey,
     RenderEndQuads();
     g_quadStateValid = false;
   }
+#ifndef PLATFORM_3DS
+  if (ps2Fog) {
+    if (g_quadBatchOpen) {
+      RenderEndQuads();
+      g_quadStateValid = false;
+    }
+    RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)(uintptr_t)savedFog);
+  }
+#endif
 }
 
 // The size update is Android's with brackets round the product. Each bracket is
@@ -1292,11 +1325,11 @@ void FxEmitterBP_c::RenderHeatHaze(RwCamera *camPtr, uint32 txdHashKey,
     return;
   }
 #endif
-
-  static RwImVertexIndex axisVertexIndices[4];
   RwV3d prtUp, prtRight, prtAt;
   RwRaster *pRaster = RwTextureGetRaster(m_texturePtr);
-  RwRaster *pNewRaster;
+  // an animated texture id out of 1-4 keeps the raster: unset on the first
+  // particle on PC
+  RwRaster *pNewRaster = pRaster;
 
   if (m_particleList.GetNumItems() == 0) {
     return;
@@ -1760,7 +1793,7 @@ bool8 FxEmitterBP_c::UpdateParticle(float deltaTime, FxEmitterPrt_c *prtPtr) {
     float waterLevel;
     bool8 waterFound =
         CWaterLevel::GetWaterLevel(prtPtr->m_pos.x, prtPtr->m_pos.y,
-                                   prtPtr->m_pos.z, &waterLevel, true, NULL);
+                                   prtPtr->m_pos.z, &waterLevel, true, nullptr);
 
     if (movementInfo.hasFloatInfo && waterFound) {
       if (prtPtr->m_pos.z < waterLevel) {
@@ -1918,7 +1951,7 @@ void FxEmitter_c::AddParticle(RwV3d *pos, RwV3d *vel, float timeSince,
   pOffsetMat->pos.z = pos->z;
   RwMatrixUpdate(pOffsetMat);
 
-  if (m_fxSysPtr->m_parentMat == NULL) {
+  if (m_fxSysPtr->m_parentMat == nullptr) {
     *pCompositeMat = *pOffsetMat;
   } else {
     RwMatrixMultiply(pCompositeMat, pOffsetMat, m_fxSysPtr->m_parentMat);
@@ -1956,7 +1989,7 @@ void FxEmitter_c::AddParticle(RwMatrix *mat, RwV3d *vel, float timeSince,
   *pOffsetMat = *mat;
   RwMatrixUpdate(pOffsetMat);
 
-  if (m_fxSysPtr->m_parentMat == NULL) {
+  if (m_fxSysPtr->m_parentMat == nullptr) {
     *pCompositeMat = *pOffsetMat;
   } else {
     RwMatrixMultiply(pCompositeMat, pOffsetMat, m_fxSysPtr->m_parentMat);
@@ -2030,7 +2063,7 @@ void FxEmitter_c::CreateParticles(float currTime, float deltaTime) {
 
   RwMatrixUpdate(&m_fxSysPtr->m_offsetMat);
 
-  if (m_fxSysPtr->m_parentMat == NULL) {
+  if (m_fxSysPtr->m_parentMat == nullptr) {
     *pCompositeMat = m_fxSysPtr->m_offsetMat;
   } else {
     RwMatrixMultiply(pCompositeMat, &m_fxSysPtr->m_offsetMat,
@@ -2044,7 +2077,7 @@ void FxEmitter_c::CreateParticles(float currTime, float deltaTime) {
 
   for (int32 i = 0; i < (int32)m_particleCount; i++) {
     FxPrtMult_c fxMult;
-    CreateParticle(&emissionInfo, pWldMat, NULL,
+    CreateParticle(&emissionInfo, pWldMat, nullptr,
                    (i / m_particleCount) * deltaTime, &fxMult, 1.2f,
                    m_fxSysPtr->m_createLocal);
   }
@@ -2064,7 +2097,7 @@ FxEmitterPrt_c *FxEmitter_c::CreateParticle(EmissionInfo_t *emissionInfo,
   FxEmitterPrt_c *prtPtr =
       (FxEmitterPrt_c *)g_fxMan.GetParticle(FX_PRIM_EMITTER);
 
-  if (prtPtr == NULL && m_fxSysPtr->m_mustCreatePrts) {
+  if (prtPtr == nullptr && m_fxSysPtr->m_mustCreatePrts) {
     g_fxMan.FreeUpParticle();
     prtPtr = (FxEmitterPrt_c *)g_fxMan.GetParticle(FX_PRIM_EMITTER);
   }

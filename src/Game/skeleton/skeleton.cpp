@@ -10,72 +10,6 @@
 // path and name buffers (1024, 16, 64) and the camera angles' radians to
 // degrees (180.0f / rwPI) and elevation from the vertical (90.0f)
 
-// PC's tables are bytes (the code indexes them a byte at a time), each key code
-// cut to its low byte
-static RwUInt8 KeysNormal[256] = {
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, 13,     rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, ' ',    '!',     '"',     '#',
-    '$',    '%',    '&',    '\'',   '(',    ')',    '*',     '+',     ',',
-    '-',    '.',    '/',    '0',    '1',    '2',    '3',     '4',     '5',
-    '6',    '7',    '8',    '9',    ':',    ';',    '<',     '=',     '>',
-    '?',    '@',    'A',    'B',    'C',    'D',    'E',     'F',     'G',
-    'H',    'I',    'J',    'K',    'L',    'M',    'N',     'O',     'P',
-    'Q',    'R',    'S',    'T',    'U',    'V',    'W',     'X',     'Y',
-    'Z',    '[',    '\\',   ']',    '^',    '_',    '`',     'a',     'b',
-    'c',    'd',    'e',    'f',    'g',    'h',    'i',     'j',     'k',
-    'l',    'm',    'n',    'o',    'p',    'q',    'r',     's',     't',
-    'u',    'v',    'w',    'x',    'y',    'z',    '{',     '|',     '}',
-    '~',    127,    27,     rsF1,   rsF2,   rsF3,   rsF4,    rsF5,    rsF6,
-    rsF7,   rsF8,   rsF9,   rsF10,  rsF11,  rsF12,  rsINS,   127,     rsHOME,
-    rsEND,  rsPGUP, rsPGDN, rsUP,   rsDOWN, rsLEFT, rsRIGHT, rsINS,   127,
-    rsHOME, rsEND,  rsPGUP, rsPGDN, rsUP,   rsDOWN, rsLEFT,  rsRIGHT, rsNUMLOCK,
-    '/',    '*',    '-',    '+',    13,     ' ',    8,       9,       rsCAPSLK,
-    13,     rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL,
-};
-
-static RwUInt8 KeysShifted[256] = {
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, 13,     rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, ' ',    '!',     '"',     '#',
-    '$',    '%',    '&',    '"',    '(',    ')',    '*',     '+',     '<',
-    '_',    '>',    '?',    ')',    '!',    '@',    '#',     '$',     '%',
-    '^',    '&',    '*',    '(',    ':',    ':',    '<',     '+',     '>',
-    '?',    '@',    'A',    'B',    'C',    'D',    'E',     'F',     'G',
-    'H',    'I',    'J',    'K',    'L',    'M',    'N',     'O',     'P',
-    'Q',    'R',    'S',    'T',    'U',    'V',    'W',     'X',     'Y',
-    'Z',    '{',    '|',    '}',    '^',    '_',    '~',     'A',     'B',
-    'C',    'D',    'E',    'F',    'G',    'H',    'I',     'J',     'K',
-    'L',    'M',    'N',    'O',    'P',    'Q',    'R',     'S',     'T',
-    'U',    'V',    'W',    'X',    'Y',    'Z',    '{',     '|',     '}',
-    '~',    127,    27,     rsF1,   rsF2,   rsF3,   rsF4,    rsF5,    rsF6,
-    rsF7,   rsF8,   rsF9,   rsF10,  rsF11,  rsF12,  rsINS,   127,     rsHOME,
-    rsEND,  rsPGUP, rsPGDN, rsUP,   rsDOWN, rsLEFT, rsRIGHT, rsINS,   127,
-    rsHOME, rsEND,  rsPGUP, rsPGDN, rsUP,   rsDOWN, rsLEFT,  rsRIGHT, rsNUMLOCK,
-    '/',    '*',    '-',    '+',    13,     ' ',    8,       9,       rsCAPSLK,
-    13,     rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL, rsNULL,  rsNULL,  rsNULL,
-    rsNULL, rsNULL, rsNULL, rsNULL,
-};
-
 // RsInitialize's window size and frame limit, before psInitialize and the video
 // mode change them
 #define RS_DEFAULT_MAX_FPS 30 // real name unknown
@@ -93,7 +27,7 @@ static RwUInt8 KeysShifted[256] = {
 #define PRESET_VIEW_LINE_LENGTH 1024 // real name unknown
 #define PRESET_VIEW_NUM_VALUES 7     // real name unknown
 
-typedef struct PresetView PresetView;
+using PresetView = struct PresetView;
 
 struct PresetView {
   RwV3d pos;           // 0x0
@@ -111,7 +45,7 @@ static RwV3d Zaxis = {0.0f, 0.0f, 1.0f};
 
 static RwChar ViewsFileName[] = "./views.txt";
 
-static PresetView *PresetViews = NULL;
+static PresetView *PresetViews = nullptr;
 static RwInt32 NumPresetViews = 0;
 static RwInt32 CurrentPresetView = -1;
 
@@ -123,10 +57,6 @@ RsGlobalType RsGlobal;
 // globals come out last defined first, so Scene (c17038) is ahead of RsGlobal
 // (c17040) in the file's .bss, as the original has it
 GlobalScene Scene;
-
-RwUInt8 RsKeyFromScanCode(RwUInt8 scan, RwBool shiftKeyDown) {
-  return shiftKeyDown ? KeysShifted[scan] : KeysNormal[scan];
-}
 
 RwUInt32 RsTimer() { return psTimer(); }
 
@@ -235,15 +165,15 @@ RwBool RsInitialize() {
   RsGlobal.quit = FALSE;
 
   RsGlobal.keyboard.inputDeviceType = rsKEYBOARD;
-  RsGlobal.keyboard.inputEventHandler = NULL;
+  RsGlobal.keyboard.inputEventHandler = nullptr;
   RsGlobal.keyboard.used = FALSE;
 
   RsGlobal.mouse.inputDeviceType = rsMOUSE;
-  RsGlobal.mouse.inputEventHandler = NULL;
+  RsGlobal.mouse.inputEventHandler = nullptr;
   RsGlobal.mouse.used = FALSE;
 
   RsGlobal.pad.inputDeviceType = rsPAD;
-  RsGlobal.pad.inputEventHandler = NULL;
+  RsGlobal.pad.inputEventHandler = nullptr;
   RsGlobal.pad.used = FALSE;
 
   result = psInitialize();
@@ -295,8 +225,6 @@ RwBool RsSetModelTexturePath(const RwChar *objectPathName) {
 
 RwBool RsSetPresetView(RwCamera *camera, RwInt32 viewNum) {
   RwFrame *frame;
-  RwMatrix *matrix;
-  RwV3d *pos;
   PresetView *view;
   RwInt32 count;
 
@@ -313,6 +241,8 @@ RwBool RsSetPresetView(RwCamera *camera, RwInt32 viewNum) {
   while (--count > 0 && view)
     view = view->next;
 
+  if (!view) // (NumPresetViews counts the list: not reached)
+    return FALSE;
   RwFrameSetIdentity(frame);
   RwFrameRotate(frame, &Xaxis, -view->el, rwCOMBINEREPLACE);
   RwFrameRotate(frame, &Yaxis, view->az, rwCOMBINEPOSTCONCAT);
@@ -375,7 +305,7 @@ RwBool RsDestroyPresetViews() {
     }
   }
 
-  PresetViews = NULL;
+  PresetViews = nullptr;
   NumPresetViews = 0;
 
   return TRUE;
@@ -425,7 +355,7 @@ RwChar *RsGetPresetViewDescription() {
   RwInt32 count;
 
   if (!NumPresetViews || CurrentPresetView == -1) {
-    return NULL;
+    return nullptr;
   }
 
   view = PresetViews;
@@ -435,7 +365,7 @@ RwChar *RsGetPresetViewDescription() {
     view = view->next;
   }
 
-  return view->description;
+  return view ? view->description : nullptr;
 }
 
 RwImage *RsGrabScreen(RwCamera *camera) { return psGrabScreen(camera); }
@@ -516,14 +446,14 @@ RwBool RsRwInitialize(void *displayID) {
   if (!RwEngineInit(psGetMemoryFunctions(), 0, RS_RESOURCE_ARENA_SIZE))
     return FALSE;
 
-  RsEventHandler(rsINITDEBUG, NULL);
+  RsEventHandler(rsINITDEBUG, nullptr);
 
   psInstallFileSystem();
 
-  if (RsEventHandler(rsPLUGINATTACH, NULL) == rsEVENTERROR)
+  if (RsEventHandler(rsPLUGINATTACH, nullptr) == rsEVENTERROR)
     return FALSE;
 
-  if (RsEventHandler(rsINPUTDEVICEATTACH, NULL) == rsEVENTERROR)
+  if (RsEventHandler(rsINPUTDEVICEATTACH, nullptr) == rsEVENTERROR)
     return FALSE;
 
   openParams.displayID = displayID;
@@ -545,7 +475,7 @@ RwBool RsRwInitialize(void *displayID) {
     return FALSE;
   }
 
-  RsEventHandler(rsREGISTERIMAGELOADER, NULL);
+  RsEventHandler(rsREGISTERIMAGELOADER, nullptr);
 
   psNativeTextureSupport();
 
@@ -567,7 +497,6 @@ RwBool RsLoadPresetViews() {
   PresetView *view;
   RwChar description[64];
   RwInt32 result;
-  RwInt32 length;
 
   RsDestroyPresetViews();
 
@@ -582,8 +511,6 @@ RwBool RsLoadPresetViews() {
     if (fp) {
       while (fileFuncs->rwfgets(line, PRESET_VIEW_LINE_LENGTH - 1, fp)) {
         RwChar *dst, *src;
-
-        length = (RwInt32)rwstrlen(line);
 
         src = dst = line;
         while (*src) {
@@ -641,7 +568,6 @@ RwBool RsSavePresetView(RwCamera *camera) {
   void *fp;
   RwReal el, az;
   RwV3d pos;
-  RwUInt32 length;
   RwBool result = FALSE;
 
   fileFuncs = RwOsGetFileInterface();
@@ -656,8 +582,6 @@ RwBool RsSavePresetView(RwCamera *camera) {
       rwsprintf(line, "%0.6f %0.6f %0.6f  %0.6f %0.6f  %0.6f %0.6f %s%d\n",
                 pos.x, pos.y, pos.z, el, az, RwCameraGetNearClipPlane(camera),
                 RwCameraGetFarClipPlane(camera), "View", NumPresetViews);
-
-      length = (RwUInt32)rwstrlen(line);
 
       if (fileFuncs->rwfputs(line, fp) > 0) {
         result = RsLoadPresetViews();

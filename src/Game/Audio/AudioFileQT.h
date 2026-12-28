@@ -19,14 +19,14 @@ class CAudioFileQT : public CAEStreamingDecoder {
 
 public:
   CAudioFileQT(char *pPath, int TrackID);
-  virtual bool Initialise();
-  virtual long FillBuffer(void *, unsigned long);
-  virtual long GetStreamLengthMs();
-  virtual long GetStreamPlayTimeMs();
-  virtual void SetCursor(unsigned long);
-  virtual long GetSampleRate();
-  virtual ~CAudioFileQT();
-  virtual int GetStreamID();
+  bool Initialise() override;
+  long FillBuffer(void *, unsigned long) override;
+  long GetStreamLengthMs() override;
+  long GetStreamPlayTimeMs() override;
+  void SetCursor(unsigned long) override;
+  long GetSampleRate() override;
+  ~CAudioFileQT() override;
+  int GetStreamID() override;
 };
 
 // whether the decoder is there (PC loads QuickTime's DLLs for the user track

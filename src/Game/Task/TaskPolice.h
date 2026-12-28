@@ -87,14 +87,16 @@ class CTaskSimpleArrestPed : public CTaskSimple {
 
 public:
   CTaskSimpleArrestPed(CPed *pPed);
-  virtual ~CTaskSimpleArrestPed();
-  virtual CTask *Clone() const {
+  ~CTaskSimpleArrestPed() override;
+  CTask *Clone() const override {
     return new CTaskSimpleArrestPed(m_pArrestedPed);
   }
-  virtual int GetTaskType() const { return CTaskTypes::TASK_SIMPLE_ARREST_PED; }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual bool ProcessPed(CPed *pPed);
+  int GetTaskType() const override {
+    return CTaskTypes::TASK_SIMPLE_ARREST_PED;
+  }
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  bool ProcessPed(CPed *pPed) override;
   static void FinishAnimArrestPedCB(CAnimBlendAssociation *pAnim, void *pData);
   CPed *GetTargetPed() { return m_pArrestedPed; }
 
@@ -110,25 +112,25 @@ public:
 private:
   bool m_bNewTarget;
   CPed *m_pTargetPed;
-  float m_fDistanceToTarget;
-  float m_fAttackRange;
-  float m_fArriveRange;
+  [[maybe_unused]] float m_fDistanceToTarget;
+  [[maybe_unused]] float m_fAttackRange;
+  [[maybe_unused]] float m_fArriveRange;
   const CVehicle *m_pVehicleAttemptedWithLockedDoor;
 
 public:
   CTaskComplexArrestPed(CPed *pTargetPed);
-  virtual ~CTaskComplexArrestPed();
-  virtual CTask *Clone() const {
+  ~CTaskComplexArrestPed() override;
+  CTask *Clone() const override {
     return new CTaskComplexArrestPed(m_pTargetPed);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_ARREST_PED;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   CPed *GetTargetPed() { return m_pTargetPed; }
 
 private:
@@ -144,16 +146,16 @@ class CTaskComplexPolicePursuit : public CTaskComplex {
 
 public:
   CTaskComplexPolicePursuit();
-  virtual ~CTaskComplexPolicePursuit();
-  virtual CTask *Clone() const { return new CTaskComplexPolicePursuit(); }
-  virtual int GetTaskType() const {
+  ~CTaskComplexPolicePursuit() override;
+  CTask *Clone() const override { return new CTaskComplexPolicePursuit(); }
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_POLICE_PURSUIT;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   bool CouldJoinPursuit() { return m_bCouldJoinPursuit; }
 
 private:
@@ -170,10 +172,10 @@ public:
       : CTaskComplexWanderCop(iMoveState, iDir) {
     m_pTaskToPerform = pTask;
   }
-  virtual ~CTaskComplexBeCop() {}
-  virtual int GetTaskType() const { return CTaskTypes::TASK_COMPLEX_BE_COP; }
-  virtual CTask *Clone() const {
-    CTask *pClone = NULL;
+  ~CTaskComplexBeCop() override {}
+  int GetTaskType() const override { return CTaskTypes::TASK_COMPLEX_BE_COP; }
+  CTask *Clone() const override {
+    CTask *pClone = nullptr;
     if (m_pTaskToPerform)
       pClone = m_pTaskToPerform->Clone();
     return new CTaskComplexBeCop(m_iMoveState, m_iDir, pClone);
@@ -194,18 +196,18 @@ class CTaskComplexKillCriminal : public CTaskComplex {
 
 public:
   CTaskComplexKillCriminal(CPed *pCriminal, bool bRandomise);
-  virtual ~CTaskComplexKillCriminal();
-  virtual CTask *Clone() const {
+  ~CTaskComplexKillCriminal() override;
+  CTask *Clone() const override {
     return new CTaskComplexKillCriminal(m_pCriminal, false);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_KILL_CRIMINAL;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   CPed *GetCriminal() { return m_pCriminal; }
   // libGTASA's DWARF declares this (TaskPolice.h:180); no libGTASA unit defines
   // it: a payment (#2103)
@@ -231,19 +233,19 @@ class CTaskComplexCopInCar : public CTaskComplex {
 public:
   CTaskComplexCopInCar(CVehicle *pCopVehicle, CPed *pColleague,
                        CPed *pTargetPed, bool bIsDriver);
-  virtual ~CTaskComplexCopInCar();
-  virtual CTask *Clone() const {
+  ~CTaskComplexCopInCar() override;
+  CTask *Clone() const override {
     return new CTaskComplexCopInCar(m_pCopVehicle, m_pColleague, m_pTargetPed,
                                     m_bIsDriver);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_COP_IN_CAR;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   // the DWARF's declarations; nothing here calls them
   CPed *GetTargetPed();
   CVehicle *GetCopVehicle();

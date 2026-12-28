@@ -14,22 +14,22 @@ public:
   float m_fWheelRadius;                    // 0x998
   static float DUMPER_COL_ANGLEMULT;
   CMonsterTruck(int, UInt8);
-  virtual ~CMonsterTruck();                                    // vtable 0
-  virtual void SetupSuspensionLines();                         // vtable 48
-  virtual void ResetSuspension();                              // vtable 67
-  virtual void ProcessControl();                               // vtable 10
-  virtual void ProcessControlCollisionCheck(bool bDoMovement); // vtable 23
-  virtual void ProcessSuspension();                            // vtable 70
-  virtual void PreRender();                                    // vtable 17
-  virtual bool SetUpWheelColModel(CColModel *pColModel) {
+  ~CMonsterTruck() override;                                    // vtable 0
+  void SetupSuspensionLines() override;                         // vtable 48
+  void ResetSuspension() override;                              // vtable 67
+  void ProcessControl() override;                               // vtable 10
+  void ProcessControlCollisionCheck(bool bDoMovement) override; // vtable 23
+  void ProcessSuspension() override;                            // vtable 70
+  void PreRender() override;                                    // vtable 17
+  bool SetUpWheelColModel(CColModel *pColModel) override {
     return false;
   } // vtable 43
-  virtual bool BurstTyre(uint8 nWheelPieceType, bool bApplyForce) {
+  bool BurstTyre(uint8 nWheelPieceType, bool bApplyForce) override {
     return false;
   } // vtable 44
   void ExtendSuspension();
 
 protected:
-  virtual int32 ProcessEntityCollision(CEntity *pEntity,
-                                       CColPoint *aColPoints); // vtable 22
+  int32 ProcessEntityCollision(CEntity *pEntity,
+                               CColPoint *aColPoints) override; // vtable 22
 };

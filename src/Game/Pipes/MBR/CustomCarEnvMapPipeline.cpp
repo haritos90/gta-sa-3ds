@@ -22,6 +22,7 @@
 #include "../../../RenderWare/driver/d3d9/d3d9rendst.h"
 
 #include "../../RwStuff/VisibilityPlugins.h"
+#include "../VehicleShinePS2.h"
 
 // The numbers left bare in this file (#4452) are Android's literals too, or
 // PC's own Direct3D values: the specular light's colours and range, the
@@ -534,15 +535,6 @@ static bool CalculateEnvMapTransScale(RpAtomic *pAtomic,
                                   (1.0f / DEPTH_OF_SECTOR));
     float fPrevDist = fV + fU;
 
-    // One of equal forms (was FAKEMATCH #2659), accepted as the original's:
-    // class T, maintainer 2026-11-20
-
-    // on #3296.
-    // vecMove by its constructor and the test through an inline, so its fields
-    // are numbered after vecForward's (the dot product's x term); the
-    // written-out sum is 2 bytes off. MagnitudeSqr, not Magnitude2DSqr (the
-    // same bytes): the original's copy of CVector::Magnitude2DSqr (61c0f0) is
-    // among TaskAttack.cpp's, so this earlier object didn't use it (#3751)
     CVector vecMove(MapPos.x - fPrevX, MapPos.y - fPrevY, 0.0f);
 
     bool bBackwards = false;
@@ -586,6 +578,275 @@ static bool CalculateEnvMapTransScale(RpAtomic *pAtomic,
   return true;
 }
 
+// PS2 Visuals (#5791): the PS2's car shine, a mesh's environment map and
+// specular map each an additive pass after it (VehicleShinePS2.h), drawn here
+// through a vertex shader that works their texture coordinates out as the PS2's
+// VU1 does: D3D9's fixed function can't add the second texture coordinates to
+// the normal's, nor reflect the light. The pixels are fixed function: the
+// texture times the vertex colour, doubled (D3DTOP_MODULATE2X: the PS2's
+// colour goes to almost 2), added to the frame.
+
+/* fxc 10.1 (the Windows 10 SDK's) /T vs_2_0 /O3 of:
+     float4x4 transform : register(c0);
+     float4 rowU : register(c4);
+     float4 rowV : register(c5);
+     float4 rowW : register(c6);
+     float4 shine : register(c7);
+     float4 fog : register(c8);
+     struct Out {
+       float4 position : POSITION;
+       float4 colour : COLOR0;
+       float2 st : TEXCOORD0;
+       float fog : FOG;
+     };
+     Out main(float4 position : POSITION, float3 normal : NORMAL) {
+       Out o;
+       o.position = mul(position, transform);
+       float3 N = float3(dot(normal, rowU.xyz), dot(normal, rowV.xyz),
+   dot(normal, rowW.xyz)); float3 L = float3(rowU.w, rowV.w, rowW.w); float3 R =
+   L - 2.0 * dot(N, L) * N; float2 env = float2(dot(float4(normal, 1.0), rowU),
+   dot(float4(normal, 1.0), rowV)); o.st = lerp(env, 0.5 + 0.5 * R.xy, shine.y);
+       float lit = lerp(1.0, R.z < 0.0 ? 1.0 : 0.0, shine.y);
+       o.colour = float4(shine.xxx * lit, 1.0);
+       o.fog = saturate((fog.x - o.position.w) * fog.y);
+       return o;
+     }
+   for the environment map from the normal alone, and the specular map: c0-c3
+   the world, view and projection matrix's columns, c4-c6 the pass's u, v and w
+   (VehicleShinePS2Pass), c7 its colour / 2 and 1 for the specular map, c8 the
+   fog's end and 1 / (end - start), for D3D9's vertex fog (table fog takes the
+   depth itself) */
+static const RwUInt32 ShineVertexShaderCode[] = {
+    0xfffe0200, 0x0043fffe, 0x42415443, 0x0000001c, 0x000000df, 0xfffe0200,
+    0x00000006, 0x0000001c, 0x00008100, 0x000000d8, 0x00000094, 0x00080002,
+    0x00220001, 0x00000098, 0x00000000, 0x000000a8, 0x00040002, 0x00120001,
+    0x00000098, 0x00000000, 0x000000ad, 0x00050002, 0x00160001, 0x00000098,
+    0x00000000, 0x000000b2, 0x00060002, 0x001a0001, 0x00000098, 0x00000000,
+    0x000000b7, 0x00070002, 0x001e0001, 0x00000098, 0x00000000, 0x000000bd,
+    0x00000002, 0x00020004, 0x000000c8, 0x00000000, 0x00676f66, 0x00030001,
+    0x00040001, 0x00000001, 0x00000000, 0x55776f72, 0x776f7200, 0x6f720056,
+    0x73005777, 0x656e6968, 0x61727400, 0x6f66736e, 0xab006d72, 0x00030003,
+    0x00040004, 0x00000001, 0x00000000, 0x325f7376, 0x4d00305f, 0x6f726369,
+    0x74666f73, 0x29522820, 0x534c4820, 0x6853204c, 0x72656461, 0x6d6f4320,
+    0x656c6970, 0x30312072, 0xab00312e, 0x05000051, 0xa00f0009, 0x3f800000,
+    0x00000000, 0x3f000000, 0xbf800000, 0x0200001f, 0x80000000, 0x900f0000,
+    0x0200001f, 0x80000003, 0x900f0001, 0x03000009, 0xc0010000, 0x90e40000,
+    0xa0e40000, 0x03000009, 0xc0020000, 0x90e40000, 0xa0e40001, 0x03000009,
+    0xc0040000, 0x90e40000, 0xa0e40002, 0x03000008, 0x80010000, 0x90e40001,
+    0xa0e40004, 0x03000008, 0x80020000, 0x90e40001, 0xa0e40005, 0x03000008,
+    0x80040000, 0x90e40001, 0xa0e40006, 0x02000001, 0x80010001, 0xa0ff0004,
+    0x02000001, 0x80020001, 0xa0ff0005, 0x02000001, 0x80040001, 0xa0ff0006,
+    0x03000008, 0x80080000, 0x80e40000, 0x80e40001, 0x03000002, 0x80080000,
+    0x80ff0000, 0x80ff0000, 0x04000004, 0x80070000, 0x80ff0000, 0x81e40000,
+    0x80e40001, 0x04000004, 0x80030000, 0x80e40000, 0xa0aa0009, 0xa0aa0009,
+    0x0300000c, 0x80040000, 0x80aa0000, 0xa0550009, 0x03000002, 0x80040000,
+    0x80aa0000, 0xa0ff0009, 0x02000001, 0x80010001, 0xa0000009, 0x04000004,
+    0x80040000, 0xa0550007, 0x80aa0000, 0x80000001, 0x03000005, 0xd0070000,
+    0x80aa0000, 0xa0000007, 0x04000004, 0x800f0001, 0x90240001, 0xa0400009,
+    0xa0150009, 0x03000009, 0x80010002, 0x80e40001, 0xa0e40004, 0x03000009,
+    0x80020002, 0x80e40001, 0xa0e40005, 0x03000002, 0x80030000, 0x80e40000,
+    0x81e40002, 0x04000004, 0xe0030000, 0xa0550007, 0x80e40000, 0x80e40002,
+    0x03000009, 0x80010000, 0x90e40000, 0xa0e40003, 0x03000002, 0x80020000,
+    0x81000000, 0xa0000008, 0x02000001, 0xc0080000, 0x80000000, 0x03000005,
+    0x80010000, 0x80550000, 0xa0550008, 0x0300000b, 0x80010000, 0x80000000,
+    0xa0550009, 0x0300000a, 0xc00f0001, 0x80000000, 0xa0000009, 0x02000001,
+    0xd0080000, 0xa0000009, 0x0000ffff,
+};
+
+/* fxc 10.1 /T vs_2_0 /O3 of:
+     float4x4 transform : register(c0);
+     float4 rowU : register(c4);
+     float4 rowV : register(c5);
+     float4 rowW : register(c6);
+     float4 shine : register(c7);
+     float4 fog : register(c8);
+     struct Out {
+       float4 position : POSITION;
+       float4 colour : COLOR0;
+       float2 st : TEXCOORD0;
+       float fog : FOG;
+     };
+     Out main(float4 position : POSITION, float3 normal : NORMAL, float2 uv2 :
+   TEXCOORD1) { Out o; o.position = mul(position, transform); o.st =
+   float2(dot(float4(normal, 1.0), rowU) + dot(uv2, rowW.xy),
+                     dot(float4(normal, 1.0), rowV) + dot(uv2, rowW.zw));
+       o.colour = float4(shine.xxx, 1.0);
+       o.fog = saturate((fog.x - o.position.w) * fog.y);
+       return o;
+     }
+   for the second environment map, from the normal and the second texture
+   coordinates (the vertex declaration has them: rpGEOMETRYTEXTURED2) */
+static const RwUInt32 Shine2VertexShaderCode[] = {
+    0xfffe0200, 0x0043fffe, 0x42415443, 0x0000001c, 0x000000df, 0xfffe0200,
+    0x00000006, 0x0000001c, 0x00008100, 0x000000d8, 0x00000094, 0x00080002,
+    0x00220001, 0x00000098, 0x00000000, 0x000000a8, 0x00040002, 0x00120001,
+    0x00000098, 0x00000000, 0x000000ad, 0x00050002, 0x00160001, 0x00000098,
+    0x00000000, 0x000000b2, 0x00060002, 0x001a0001, 0x00000098, 0x00000000,
+    0x000000b7, 0x00070002, 0x001e0001, 0x00000098, 0x00000000, 0x000000bd,
+    0x00000002, 0x00020004, 0x000000c8, 0x00000000, 0x00676f66, 0x00030001,
+    0x00040001, 0x00000001, 0x00000000, 0x55776f72, 0x776f7200, 0x6f720056,
+    0x73005777, 0x656e6968, 0x61727400, 0x6f66736e, 0xab006d72, 0x00030003,
+    0x00040004, 0x00000001, 0x00000000, 0x325f7376, 0x4d00305f, 0x6f726369,
+    0x74666f73, 0x29522820, 0x534c4820, 0x6853204c, 0x72656461, 0x6d6f4320,
+    0x656c6970, 0x30312072, 0xab00312e, 0x05000051, 0xa00f0009, 0x3f800000,
+    0x00000000, 0x00000000, 0x00000000, 0x0200001f, 0x80000000, 0x900f0000,
+    0x0200001f, 0x80000003, 0x900f0001, 0x0200001f, 0x80010005, 0x900f0002,
+    0x03000009, 0xc0010000, 0x90e40000, 0xa0e40000, 0x03000009, 0xc0020000,
+    0x90e40000, 0xa0e40001, 0x03000009, 0xc0040000, 0x90e40000, 0xa0e40002,
+    0x04000004, 0x800f0000, 0x90240001, 0xa0400009, 0xa0150009, 0x03000009,
+    0x80010001, 0x80e40000, 0xa0e40004, 0x03000009, 0x80010000, 0x80e40000,
+    0xa0e40005, 0x03000005, 0x800f0002, 0x90440002, 0xa0e40006, 0x03000002,
+    0x80060000, 0x80f40002, 0x80e00002, 0x03000002, 0xe0010000, 0x80550000,
+    0x80000001, 0x03000002, 0xe0020000, 0x80aa0000, 0x80000000, 0x03000009,
+    0x80010000, 0x90e40000, 0xa0e40003, 0x03000002, 0x80020000, 0x81000000,
+    0xa0000008, 0x02000001, 0xc0080000, 0x80000000, 0x03000005, 0x80010000,
+    0x80550000, 0xa0550008, 0x0300000b, 0x80010000, 0x80000000, 0xa0550009,
+    0x0300000a, 0xc00f0001, 0x80000000, 0xa0000009, 0x02000001, 0x80030000,
+    0xa0e40009, 0x04000004, 0xd00f0000, 0xa0000007, 0x80400000, 0x80150000,
+    0x0000ffff,
+};
+
+static void *ShineVertexShader = NULL;
+static void *Shine2VertexShader = NULL;
+static RwBool ShineVertexShadersFailed = FALSE; /* the device takes no vs_2_0 */
+
+static void DestroyShineVertexShaders() {
+  if (ShineVertexShader)
+    RwD3D9DeleteVertexShader(ShineVertexShader);
+  if (Shine2VertexShader)
+    RwD3D9DeleteVertexShader(Shine2VertexShader);
+  ShineVertexShader = NULL;
+  Shine2VertexShader = NULL;
+  ShineVertexShadersFailed = FALSE;
+}
+
+// the passes' draw, also the buildings' PS2 environment map pass
+// (CustomBuildingPipeline.cpp's D3D9RenderBuildingPS2, #5791)
+void D3D9DrawShinePassesPS2(RxD3D9ResEntryHeader *resEntryHeader,
+                            RxD3D9InstanceData *instancedData,
+                            const VehicleShinePS2Pass *passes,
+                            RwInt32 numPasses) {
+  if (numPasses == 0)
+    return;
+
+  if (!ShineVertexShader && !ShineVertexShadersFailed) {
+    if (!RwD3D9CreateVertexShader(ShineVertexShaderCode, &ShineVertexShader) ||
+        !RwD3D9CreateVertexShader(Shine2VertexShaderCode,
+                                  &Shine2VertexShader)) {
+      DestroyShineVertexShaders();
+      ShineVertexShadersFailed = TRUE;
+    }
+  }
+  if (ShineVertexShadersFailed)
+    return;
+
+  // the vertices as the fixed function places them: world, view, projection
+  D3DMATRIX world, view, projection, worldView, transform;
+  RwD3D9GetTransform(D3DTS_WORLD, &world);
+  RwD3D9GetTransform(D3DTS_VIEW, &view);
+  RwD3D9GetTransform(D3DTS_PROJECTION, &projection);
+  for (RwInt32 r = 0; r < 4; r++) {
+    for (RwInt32 c = 0; c < 4; c++) {
+      worldView.m[r][c] =
+          world.m[r][0] * view.m[0][c] + world.m[r][1] * view.m[1][c] +
+          world.m[r][2] * view.m[2][c] + world.m[r][3] * view.m[3][c];
+    }
+  }
+  for (RwInt32 r = 0; r < 4; r++) {
+    for (RwInt32 c = 0; c < 4; c++) {
+      transform.m[r][c] = worldView.m[r][0] * projection.m[0][c] +
+                          worldView.m[r][1] * projection.m[1][c] +
+                          worldView.m[r][2] * projection.m[2][c] +
+                          worldView.m[r][3] * projection.m[3][c];
+    }
+  }
+  float constants[9][4];
+  for (RwInt32 c = 0; c < 4; c++) {
+    for (RwInt32 r = 0; r < 4; r++)
+      constants[c][r] = transform.m[r][c];
+  }
+  RwUInt32 fogStart, fogEnd;
+  RwD3D9GetRenderState(D3DRS_FOGSTART, &fogStart);
+  RwD3D9GetRenderState(D3DRS_FOGEND, &fogEnd);
+  float start, end;
+  memcpy(&start, &fogStart, sizeof(start));
+  memcpy(&end, &fogEnd, sizeof(end));
+  constants[8][0] = end;
+  constants[8][1] = end > start ? 1.0f / (end - start) : 0.0f;
+  constants[8][2] = 0.0f;
+  constants[8][3] = 0.0f;
+
+  // added (ALPHA_2's Cs * FIX + Cd), fogged to black (the pass's FOGCOL 0),
+  // depth tested where the mesh is (ZTST GEQUAL: the PS2's z grows nearer) and
+  // not written
+  void *vertexAlpha, *srcBlend, *destBlend, *zWrite, *fogColour;
+  RwRenderStateGet(rwRENDERSTATEVERTEXALPHAENABLE, &vertexAlpha);
+  RwRenderStateGet(rwRENDERSTATESRCBLEND, &srcBlend);
+  RwRenderStateGet(rwRENDERSTATEDESTBLEND, &destBlend);
+  RwRenderStateGet(rwRENDERSTATEZWRITEENABLE, &zWrite);
+  RwRenderStateGet(rwRENDERSTATEFOGCOLOR, &fogColour);
+  RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
+  RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+  RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+  RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
+  RwRenderStateSet(rwRENDERSTATEFOGCOLOR, nullptr);
+
+  RwD3D9SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE2X);
+  RwD3D9SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+  RwD3D9SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+  RwD3D9SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG2);
+  RwD3D9SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+  RwD3D9SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+  _rwD3D9SetPixelShader(NULL);
+
+  for (RwInt32 i = 0; i < numPasses; i++) {
+    const VehicleShinePS2Pass &pass = passes[i];
+    for (RwInt32 c = 0; c < 4; c++) {
+      constants[4][c] = pass.u[c];
+      constants[5][c] = pass.v[c];
+      constants[6][c] = pass.w[c];
+    }
+    constants[7][0] = pass.colour * 0.5f;
+    constants[7][1] = pass.specular ? 1.0f : 0.0f;
+    constants[7][2] = 0.0f;
+    constants[7][3] = 0.0f;
+
+    RwD3D9SetTexture(pass.texture, 0);
+    _rwD3D9SetVertexShader(pass.texCoords1 ? Shine2VertexShader
+                                           : ShineVertexShader);
+    RwD3D9SetVertexShaderConstant(0, constants, 9);
+
+    if (resEntryHeader->indexBuffer != NULL)
+      _rwD3D9DrawIndexedPrimitive(
+          resEntryHeader->primType, instancedData->baseIndex, 0,
+          instancedData->numVertices, instancedData->startIndex,
+          instancedData->numPrimitives);
+    else
+      _rwD3D9DrawPrimitive(resEntryHeader->primType, instancedData->baseIndex,
+                           instancedData->numPrimitives);
+  }
+
+  _rwD3D9SetVertexShader(NULL);
+  RwD3D9SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
+  RwD3D9SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_MODULATE);
+  RwD3D9SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
+  RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, vertexAlpha);
+  RwRenderStateSet(rwRENDERSTATESRCBLEND, srcBlend);
+  RwRenderStateSet(rwRENDERSTATEDESTBLEND, destBlend);
+  RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, zWrite);
+  RwRenderStateSet(rwRENDERSTATEFOGCOLOR, fogColour);
+}
+
+static void DrawShinePS2(RxD3D9ResEntryHeader *resEntryHeader,
+                         RxD3D9InstanceData *instancedData, RpAtomic *atomic,
+                         RwUInt32 geometryFlags) {
+  VehicleShinePS2Pass passes[2];
+  RwInt32 numPasses = CVehicleShinePS2::GetPasses(
+      atomic, instancedData->material,
+      (geometryFlags & rpGEOMETRYTEXTURED2) ? TRUE : FALSE, passes);
+  D3D9DrawShinePassesPS2(resEntryHeader, instancedData, passes, numPasses);
+}
+
 // Fix from SilentPatch (MIT, by Silent): CustomPipeRenderCB's specular light is
 // device light 8, past every light RenderWare numbers for the world (the sun
 // and the six extra directionals, 0-6). PC used 1, the index RenderWare had
@@ -594,124 +855,6 @@ static bool CalculateEnvMapTransScale(RpAtomic *pAtomic,
 // vehicles came and went with their materials
 #define SPECULAR_LIGHT_INDEX 8
 
-// inl2 (2026-11-12, inline cost): D3D9RenderNotLit (early 77, weighted 57) and
-// RestoreSurfaceProperties (early 20, weighted 20) probably aren't in this file
-// in the original: cl emits a caller after every callee it can see, wherever
-// the callee is defined (moving the four helpers below CustomPipeAtomicSetup
-// still puts their sections ahead of this function), yet the original has
-// 5da640-5daac0 after CustomPipeAtomicSetup (5da610), and the building
-// pipelines call the same two render helpers. Out of line (auto_inline off
-// round them) this function goes from 117 normalised instructions off to 88,
-// all of it the frame and bSpecMap's slot. So the natural fix is a separate
-// source file for D3D9RenderNotLit, D3D9RenderPreLit,
-// SetSurfacePropertiesWithSpecular and RestoreSurfaceProperties; its name isn't
-// known. (Was a draft, kept out of NONMATCHING's #ifdef as it's what makes cl
-// emit D3D9GetTransScaleVector; it matches now.) The code lines up with a
-// different frame: fSpecular and fPower are in slots 4 higher, and the original
-// keeps bEnvMap1 and bSpecMap in the argument slots of repEntry and type ([esp
-// + 50h] and [esp + 58h] once ebp is pushed), dead by then. Besides the frame
-// (0x69b bytes against 0x680): cl inlines D3D9RenderNotLit (weighted 57 against
-// inlT 74) and RestoreSurfaceProperties (weighted 20) here, where the original
-// calls both (5da640, 5daac0), and the original copies the material's colour
-// byte by byte (mov al, [ecx + 4]; mov [esp + 14h], al ... then mov eax, [esp +
-// 14h]) where this copies the dword; and this keeps bSpecMap in bl. noLighting
-// set before the if, and moving the loop's declarations, didn't change any of
-// it (zcmp, 2026-11-14) The zero-compare hunk in the bEnvMap2 block: the
-// original loads *ppData of the inlined AllocEnvMapPipeAtomicData straight into
-// edi (the register CalculateEnvMapTransScale takes pAtomicData in) and
-// compares it with a fresh zero (`xor ebx, ebx; cmp edi, ebx`, then `cmp eax,
-// ebx` after New and the three zero stores through edi); this loads it into eax
-// and tests it. A single-exit Alloc (`if (!pData) { ...; if (!pData) return
-// NULL; ... } return pData;`, so both assignments reach one use) keeps 5d96f0
-// matching but leaves this copy as it was (994 bytes either way), so it's the
-// register pData is loaded into, not the admission. PC's D3D9 render callback:
-// Android's is OpenGL's, so only the name and signature carry over and the body
-// is the asm's (w16a, 2026-11-16) 128 -> 93 lines off (rank-drafts): the colour
-// copied member by member (the original's four byte moves; `RwRGBA color = { r,
-// g, b, a };` gives the same), which also gives the original's 0x3c frame, and
-// the shininess's 254.0f as a literal (its pool entry is 86be90, as
-// CustomRoadsignMgr's alias row says), which gives the original's fild, *
-// 1/255, * fLightingMult, * 254 where the const global put the 254 before
-// fLightingMult. With the four helpers kept out of line as well (a `#pragma
-// auto_inline(off)` probe round them, standing for their own source file) it's
-// 67 lines (43 with the stack masked). The frame log then shows the rest is ONE
-// register pick: the original keeps bSpecMap in memory, so it is listed ahead
-// of bEnvMap1 (size 1, refs >= 3) and takes type's dead slot ([esp + 58h]),
-// bEnvMap1 takes repEntry's ([esp + 50h]) and bEnvMap2 a new byte ([esp +
-// 13h]), as the original has; here bSpecMap gets bl, bEnvMap1 type's slot and
-// bEnvMap2 repEntry's. ebx goes in the original to the bEnvMap2 block's zero
-// (`xor ebx, ebx; cmp edi, ebx`, live across New and stored three times by the
-// inlined defaults), here to bSpecMap. Requirement: the zero must outrank
-// bSpecMap for ebx. Alloc as `!= NULL`/`== NULL` tests, as one `if (pData ==
-// NULL) { ... }`, through
-// `*ppData`, and the Alloc call ahead of transScale's stores leave it as it is.
-// Last: the tail's PreLit/NotLit arms. Also tried (nslot, 2026-11-12):
-// class-type locals declared at the function's top or declared and then
-// assigned, each function-scope local moved into the innermost block that holds
-// its uses or into a block of its own, and chained assignments split: no
-// change. (ch25, 2026-11-13) ch23's variant with `transScale.y = 0.0f;` ahead
-// of `transScale.x = 0.0f;` in either block (154 to 153 differing instructions)
-// is not the form: the original stores x and then y in both (mov [esp+44h], 0;
-// mov [esp+48h], 0 at 5d9b67 and 5d9cdb), as this does. (asm27, 2026-11-16)
-// Masked (registers and esp slots as one token each): 53 lines, of which 31 are
-// the inlined D3D9RenderNotLit and RestoreSurfaceProperties; with w16a's
-// auto_inline probe round the four helpers, 22, and none of them a statement:
-// bSpecMap in memory (its three byte stores), the bEnvMap2 block's ebx zero,
-// and the reloads and colour-byte load order that follow from those two picks.
-// The constants, masks, calls and their arguments all agree. A ?: for bSpecMap
-// gives the same 22. (x2, 2026-11-16) With the auto_inline probe (67, 11 with
-// registers and slots masked), the constant split log (relhook's cval lines and
-// splithook's pieces) shows ebx isn't lost on priority but on WEIGHT. In the
-// second colouring pass the loop's zero is one piece over 42 blocks (the else
-// arm's fSpecular/fPower stores, the bEnvMap2 block's two compares and three
-// default stores, the tail's pushes and tests) with prio -152, ABOVE bSpecMap's
-// -196, and ebx free, but weight -4, so it stays in memory and bSpecMap (weight
-// 20) takes ebx at its turn. Only in the third pass does the piece of the three
-// default stores (the New arm, weight 2) come off, with ebx gone, and take ecx
-// (`xor ecx, ecx`). EXACT REQUIREMENT: by bSpecMap's turn in the second pass, a
-// zero piece holding the bEnvMap2 block from its first compare to the three
-// stores must have weight > 0; the original's `xor ebx, ebx` piece is exactly
-// that (one load, three stores: 2 * (3 - 1) = 4). A probe store of 0 in the
-// block raises the loop piece by 2 (-4 to -2); three of them recolour the whole
-// function (149). Android's Alloc form (`if (pData)
-// SetCustomEnvMapPipeAtomicDataDefaults(pData);`) leaves this at 67 and takes
-// 5d96f0 off (3), and `if (pAtomicData != NULL)` changes nothing. (w5d,
-// 2026-11-17) 93 -> 36 lines off (67 -> 3 with the auto_inline probe, masked 11
-// -> 1): AllocEnvMapPipeAtomicData now stores New()'s result only into *ppData
-// (libGTASA's rows; the early return is theirs too, #2981). The cause was
-// upstream of the zero's weight: the inlined pData preferred both eax (New's
-// result) and edi (CalculateEnvMapTransScale's argument), tied, and took eax.
-// Preferring edi alone, it takes edi in the first pass, the hole it leaves in
-// edi's ranges cuts the zero's second split down to the three allocation blocks
-// (piece weight 2, prio 12), that piece takes ebx, and bSpecMap (free: ebx
-// only) is dropped to memory: the original's picks, slots and reloads all
-// follow. `pData = *ppData = New()` gets this far too (5 with the probe; the
-// copy into edi then comes ahead of the compare). LEFT (with the probe): the
-// colour's byte copy is scheduled load, load, store... where the original
-// stores each byte before the next load. In the scheduler log the second load
-// is ready at cycle 1 and outranks the first store (48128 vs 14336), so the
-// original's loads must each depend on the store before them; all 24 member
-// orders, a pointer to the colour or to the material's colour, an inlined copy
-// helper (by reference or pointer), function or loop scope for the colour,
-// brackets, casts, a comma chain and an initialiser list leave it as it is. Not
-// eligible or no change: #2833's case return (code follows the switch), #2829's
-// shared return (no early return here), #2896's function scope for bEnvMap1/2,
-// bSpecMap, fSpecular, fPower or transScale, the zero named in the defaults or
-// the transScale stores, chained zero stores. (d99, 2026-11-17) MATCHES
-// (FAKEMATCH #3021, two probes standing for one fact: the four render helpers
-// are in another source file in the original). The auto_inline probe round them
-// keeps D3D9RenderNotLit and RestoreSurfaceProperties calls (36 -> 3); the last
-// 3 were the colour's byte copy, and they come from the same cause: when cl 13
-// has compiled SetSurfacePropertiesWithSpecular in this unit it knows `&color`
-// doesn't escape, so the scheduler gives the four stores no edge to the loads
-// through the material and hoists each load above the store before it. A
-// declaration-only callee (or a dead `if (0)` call to one, which is what was
-// tagged) makes `color` escaped, and each byte is stored before the next is
-// loaded, as the original has. (fm9, 2026-11-19) The four helpers are
-// CustomPipelinesCommon.cpp's: libGTASA has a code-less CU of that name in
-// Pipes/MBR between CustomCarEnvMapPipeline.cpp and PC_GrassRenderer.cpp, where
-// the original has their code and data. With them there, this file sees only
-// their declarations, and both probes are gone.
 void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry,
                                                   void *object, RwUInt8 type,
                                                   RwUInt32 flags) {
@@ -740,6 +883,8 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry,
   const bool bScorched = (CVisibilityPlugins::GetAtomicId(atomic) &
                           VEHICLE_ATOMIC_PIPE_NO_EXTRA_PASSES) &&
                          !(RpLightGetFlags(pDirect) & rpLIGHTLIGHTATOMICS);
+
+  const bool bShinePS2 = CVehicleShinePS2::IsOn() != FALSE;
 
   _rwD3D9EnableClippingIfNeeded(atomic, type);
 
@@ -789,6 +934,13 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry,
       bSpecMap = (passMask & CARFX_SPECMAP_PASS_BIT) && !bNoExtraPasses;
     if (bScorched)
       bSpecMap = false;
+    // PS2 Visuals (#5791): the mesh is drawn with neither, and the PS2's
+    // passes follow it (DrawShinePS2)
+    if (bShinePS2) {
+      bEnvMap1 = false;
+      bEnvMap2 = false;
+      bSpecMap = false;
+    }
 
     if (bSpecMap && lighting) {
       CustomSpecMapPipeMaterialData *pSpecMatData =
@@ -936,6 +1088,8 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry,
 
       D3D9RenderPreLit(resEntryHeader, instancedData, flags,
                        instancedData->material->texture);
+      if (bShinePS2 && lighting)
+        DrawShinePS2(resEntryHeader, instancedData, atomic, geometryFlags);
     } else {
       D3D9RenderNotLit(resEntryHeader, instancedData);
     }
@@ -1008,6 +1162,8 @@ RwBool CCustomCarEnvMapPipeline::CreatePipe() {
 }
 
 void CCustomCarEnvMapPipeline::DestroyPipe() {
+  DestroyShineVertexShaders();
+
   delete m_gEnvMapPipeMatDataPool;
   m_gEnvMapPipeMatDataPool = NULL;
 
@@ -1066,52 +1222,21 @@ void CClouds::RenderHorizon() {
   specularLight.Attenuation2 = 0.0f;
 }
 
-// The original works out the three tests of the caps into byte registers before
-// testing any of them (cmp, sbb, inc for the texture count). Plain bool8 locals
-// get folded into the tests; the made-up struct stops that and gives the
-// original's first 0x33 bytes. The blend test sets a flag the count test reads
-// (`ok`), so cl threads its failure straight to the count test's `return FALSE`
-// (`retarget known`), laid out in place as in the original; with the last
-// return in an `else`, cross-jumping keeps that copy and the other two jump
-// back to it. Every other layout tried (84 shapes, see the git history of this
-// comment) keeps a different copy. A stand-in for text neither binary can
-// recover (was FAKEMATCH #2637), accepted on class K's footing (#3296,
-// 2026-11-20): the original returns the shade bit as `movzx eax, al; and eax,
-// 1`. C2's demanded-bits pass (1072C8AB, #2636) folds a byte widening whose one
-// narrow use is in the same block or an earlier one, so the original's mask sat
-// in a later block or the value had two uses. Android has no such function
-// (it's PC only, no libGTASA rows), so nothing says what that was. bDebug's
-// dead second def stands in: the join it makes keeps the mask in a later block
-// until the flag folds, after that pass. Every byte-level spelling of the last
-// line folds the movzx (about 30 tried).
+// The device takes the environment map's passes: more than one blend stage, two
+// textures at a time and the two texture ops, and its shade caps' bit 9
 RwBool IsEnvirinmentMappingSupprted() {
   const D3DCAPS9 *pCaps = (const D3DCAPS9 *)RwD3D9GetCaps();
 
-  struct {
-    UInt8 a, b, c;
-  } f;
-  UInt8 ok = FALSE;
   // d3d9caps.h's MaxTextureBlendStages is a DWORD, and this test is signed
-  // (`cmp [eax+94h], 1; jle`)
-  if ((Int32)pCaps->MaxTextureBlendStages > 1) {
-    f.a = pCaps->MaxSimultaneousTextures >= 2;
-    f.b = (pCaps->TextureOpCaps >> 24) & 1;
-    f.c = (pCaps->TextureOpCaps >> 13) & 1;
-    ok = f.a;
-  }
-  if (!ok)
+  if ((Int32)pCaps->MaxTextureBlendStages <= 1)
     return FALSE;
-  if (!f.c)
+  if (pCaps->MaxSimultaneousTextures < 2)
     return FALSE;
-  if (!f.b)
+  if (!((pCaps->TextureOpCaps >> 13) & 1))
     return FALSE;
-  else {
-    RwBool r = (bool8)(pCaps->ShadeCaps >> 9);
-    bool bDebug = false;
-    if (bDebug)
-      r = FALSE;
-    return r & 1;
-  }
+  if (!((pCaps->TextureOpCaps >> 24) & 1))
+    return FALSE;
+  return (pCaps->ShadeCaps >> 9) & 1;
 }
 
 // the material's MatFX environment map texture (its second pass's)
@@ -1134,22 +1259,10 @@ void CCustomCarEnvMapPipeline::SetFxEnvTexture(RpMaterial *pMaterial,
   if (!pData)
     return;
 
-  // The arm order is the original's: libGTASA's rows have the test on 809, the
-  // GetFXMatEnvTexture arm straight after it (810-820) and `pData->pEnvTexture
-  // = fxTexture;` on 825. (spl3, 2026-11-19) r15c gives the same code and DWARF
-  // for either arm order, with or without the `== true`, so only that line
-  // order tells (Android's `if (fxTexture)` first came from its own text,
-  // before wave 23 copied ours). Accepted as readable (maintainer, 2026-11-24;
-  // was FAKEMATCH #1691). the `== true` on the Delete test. With the test
-  // plain, the logging compiler weighs Delete at 69 against inlT 74 and cl
-  // inlines it; compared `== true` it's 86 and stays a call, as in the
-  // original. libGTASA's 812 has its two columns 27 apart (6 and 33), as the
-  // plain test gives; the bracket this needs makes them 28
   if (!fxTexture) {
     pData->pEnvTexture = GetFXMatEnvTexture(pMaterial);
 
-    if ((pData->pEnvTexture == NULL || pData->GetfShininess() == 0.0f) ==
-        true) {
+    if (pData->pEnvTexture == NULL || pData->GetfShininess() == 0.0f) {
       m_gEnvMapPipeMatDataPool->Delete(pData);
       CustomEnvMapPipeMaterialData **ppData = ENVMAPPIPEDATAPTRPTR(pMaterial);
       *ppData = &fakeEnvMapPipeMatData;
@@ -1412,16 +1525,12 @@ void *CCustomCarEnvMapPipeline::pluginEnvMatCopyConstructorCB(
     return dstObject;
 
   if (!pDstData) {
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2387).
-    // pNew isn't in the original's DWARF (Android assigns New() to pDstData);
-    // it only keeps pDstData's colouring priority down (see above)
-    CustomEnvMapPipeMaterialData *pNew = m_gEnvMapPipeMatDataPool->New();
-    *ppDstData = pNew;
-    if (!pNew) {
+    pDstData = m_gEnvMapPipeMatDataPool->New();
+    *ppDstData = pDstData;
+    if (!pDstData) {
       *ppDstData = &fakeEnvMapPipeMatData;
       return dstObject;
     }
-    pDstData = pNew;
   }
 
   // original bug: sizeInObject is the plugin's slot, a pointer, so only the
@@ -1515,15 +1624,6 @@ RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamReadCB(
   return stream;
 }
 
-// (solo19, 2026-11-14) Two copies of the write, the second reached only when
-// pData is NULL: cl knows pData is 0 there, pushes the 0 itself, and
-// cross-jumps the two copies from the call on, which is the original's `push
-// eax; jmp; push 0` round one call and one `add esp, 14h`. The original's line
-// table says the same: RwStreamWrite (1229:3) and the `return stream;` (1232:3)
-// are two tabs deep, inside the `if`, with tempData's block round the copy and
-// the write; the copy after the `if` has no rows, as clang drops a path that
-// passes NULL to the inlined copy. Every select form tried before (see the
-// history of this comment) was one call with a `?:` argument, which cl folds.
 RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamWriteCB(
     RwStream *stream, RwInt32 binaryLength, const void *object,
     RwInt32 offsetInObject, RwInt32 sizeInObject) {
@@ -1532,23 +1632,6 @@ RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamWriteCB(
   CustomEnvMapPipeMaterialData *pData = *ppData;
   CustomEnvMapPipeMaterialDiskData diskData;
 
-  if (pData) {
-    CustomEnvMapPipeMaterialData tempData;
-    CopyCustomEnvMapPipeMaterialDataMemToDisk(pData, &diskData);
-#if defined(_WIN64)
-    PutPcEnvTexture(&diskData);
-#endif
-    RwStreamWrite(stream, &diskData, binaryLength);
-    return stream;
-  }
-
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2390).
-  // the bytes need a second copy of the write on the NULL path, but not its
-  // spelling (an `else`, or NULL for pData, compile the same). (spl3,
-  // 2026-11-19) Mobile's revision has one copy. Under r15c, every two-copy
-  // spelling gives libGTASA's code, but the copies merge, so the arm's block
-  // has no code left, and tempData goes with it. libGTASA declares tempData
-  // (1225) in a lexical block, which only a single copy keeps
   CopyCustomEnvMapPipeMaterialDataMemToDisk(pData, &diskData);
 #if defined(_WIN64)
   PutPcEnvTexture(&diskData);
@@ -1654,15 +1737,10 @@ void *CCustomCarEnvMapPipeline::pluginEnvAtmCopyConstructorCB(
     return dstObject;
 
   if (!pDstData) {
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2387).
-    // pNew isn't in the original's DWARF (Android assigns New() to pDstData);
-    // as in pluginEnvMatCopyConstructorCB, it only keeps pDstData's colouring
-    // priority down
-    CustomEnvMapPipeAtomicData *pNew = m_gEnvMapPipeAtmDataPool->New();
-    *ppDstData = pNew;
-    if (!pNew)
+    pDstData = m_gEnvMapPipeAtmDataPool->New();
+    *ppDstData = pDstData;
+    if (!pDstData)
       return dstObject;
-    pDstData = pNew;
   }
 
   // original bug: sizeInObject is the plugin's slot, a pointer, so only the
@@ -1769,11 +1847,6 @@ RwStream *CCustomCarEnvMapPipeline::pluginSpecMatStreamWriteCB(
 
 RwInt32 CCustomCarEnvMapPipeline::pluginSpecMatStreamGetSizeCB(
     const void *pData, RwInt32 offset, RwInt32 size) {
-  // unused, as in the original: libGTASA's DWARF has it on a line of its own,
-  // and the offset's load (the test's) has that line's row, so it comes before
-  // the test. The -1 goes last, as cl's select adds the value written second
-  CustomSpecMapPipeMaterialData *pExtData = SPECMAPPIPEDATAPTR(pData);
-
   if (ms_specularMapPluginOffset != -1)
     return sizeof(CustomSpecMapPipeMaterialDiskData);
   else

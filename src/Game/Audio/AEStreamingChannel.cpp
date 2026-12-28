@@ -174,16 +174,17 @@ static void MarkStreamSamplesInPlace(void *dst, unsigned long filledBytes,
 // Android's, with PC's DirectSound and no numBuffered
 CAEStreamingChannel::CAEStreamingChannel(IDirectSound *pDirectSound,
                                          UInt16 channelID)
-    : CAEAudioChannel(pDirectSound, channelID, 48000, 16), m_bLoopTrack(false),
-      m_pReadBuffer(NULL), m_pNextStream(NULL), m_pCurrentStream(NULL),
-      m_bNeedSwitch(false), m_trackStatus(STREAM_STATUS_STOPPED),
-      m_bInitialised(false), m_bSilenced(false), m_bNeedToFinish(false),
-      m_bEQEnabled(false), m_lStreamTime(0), m_lastSlot(0),
-      m_fEQScaleFactor(1.0f), m_lStoppingFrameCount(0), m_lastWrittenSlot(0) {
+    : CAEAudioChannel(pDirectSound, channelID, 48000, 16),
+      m_bInitialised(false), m_bLoopTrack(false), m_bNeedSwitch(false),
+      m_bSilenced(false), m_bNeedToFinish(false), m_bEQEnabled(false),
+      m_lastSlot(0), m_lastWrittenSlot(0), m_pReadBuffer(nullptr),
+      m_pCurrentStream(nullptr), m_pNextStream(nullptr),
+      m_trackStatus(STREAM_STATUS_STOPPED), m_lStreamTime(0),
+      m_lStoppingFrameCount(0), m_fEQScaleFactor(1.0f) {
 #ifdef PLATFORM_3DS
   m_lWaitingTime = 0;
   m_lHeardTime = 0;
-  m_pSilenceBuffer = NULL;
+  m_pSilenceBuffer = nullptr;
 #ifdef __3DS__
   LightLock_Init(&m_stateLock);
 #endif
@@ -207,23 +208,23 @@ CAEStreamingChannel::~CAEStreamingChannel() {
   Stop();
 
   if (m_pDirectSoundBuffer)
-    ((IDirectSoundBuffer8 *)m_pDirectSoundBuffer)->SetFX(0, NULL, NULL);
+    ((IDirectSoundBuffer8 *)m_pDirectSoundBuffer)->SetFX(0, nullptr, nullptr);
 
   if (m_pSilenceBuffer)
     m_pSilenceBuffer->Release();
-  m_pSilenceBuffer = NULL;
+  m_pSilenceBuffer = nullptr;
 
   if (m_pDirectSoundBuffer)
     m_pDirectSoundBuffer->Release();
-  m_pDirectSoundBuffer = NULL;
+  m_pDirectSoundBuffer = nullptr;
 
   if (m_pCurrentStream) {
     delete m_pCurrentStream;
-    m_pCurrentStream = NULL;
+    m_pCurrentStream = nullptr;
   }
   if (m_pNextStream) {
     delete m_pNextStream;
-    m_pNextStream = NULL;
+    m_pNextStream = nullptr;
   }
 }
 
@@ -257,7 +258,7 @@ long CAEStreamingChannel::UpdatePlayTimeLocked() {
   PortAudioGetPlayCursor(m_pDirectSoundBuffer, &playPos, &waitingMs);
   m_lWaitingTime = (long)waitingMs;
 #else
-  m_pDirectSoundBuffer->GetCurrentPosition(&playPos, NULL);
+  m_pDirectSoundBuffer->GetCurrentPosition(&playPos, nullptr);
 #endif
 
   float streamTime = (float)m_lStreamTime;
@@ -464,7 +465,7 @@ void CAEStreamingChannel::RemoveEQLocked() {
     bWasPlaying = true;
   }
 
-  ((IDirectSoundBuffer8 *)m_pDirectSoundBuffer)->SetFX(0, NULL, NULL);
+  ((IDirectSoundBuffer8 *)m_pDirectSoundBuffer)->SetFX(0, nullptr, nullptr);
 
   if (bWasPlaying)
     m_pDirectSoundBuffer->Play(0, 0, DSBPLAY_LOOPING);
@@ -481,7 +482,7 @@ void CAEStreamingChannel::RemoveEQ() {
 bool CAEStreamingChannel::Initialise() {
   bool ret = false;
 
-  CoInitialize(NULL);
+  CoInitialize(nullptr);
 
   DSBUFFERDESC desc;
   memset(&desc, 0, sizeof(desc));
@@ -502,8 +503,8 @@ bool CAEStreamingChannel::Initialise() {
   m_WaveFormat.nAvgBytesPerSec = 192000;
   m_WaveFormat.nBlockAlign = 4;
 
-  if (m_pDirectSound->CreateSoundBuffer(&desc, &m_pDirectSoundBuffer, NULL) >=
-      0) {
+  if (m_pDirectSound->CreateSoundBuffer(&desc, &m_pDirectSoundBuffer,
+                                        nullptr) >= 0) {
     ret = true;
     m_bInitialised = true;
     SetOriginalFrequency(m_WaveFormat.nSamplesPerSec);
@@ -530,13 +531,14 @@ void CAEStreamingChannel::InitialiseSilence() {
   desc.dwSize = sizeof(DSBUFFERDESC);
   desc.dwFlags = DSBCAPS_LOCSOFTWARE | DSBCAPS_GLOBALFOCUS;
 
-  if (m_pDirectSound->CreateSoundBuffer(&desc, &m_pSilenceBuffer, NULL) >= 0) {
+  if (m_pDirectSound->CreateSoundBuffer(&desc, &m_pSilenceBuffer, nullptr) >=
+      0) {
     void *pAudio;
     DWORD dwBytes;
-    m_pSilenceBuffer->Lock(0, 0, &pAudio, &dwBytes, NULL, NULL,
+    m_pSilenceBuffer->Lock(0, 0, &pAudio, &dwBytes, nullptr, nullptr,
                            DSBLOCK_ENTIREBUFFER);
     memset(pAudio, 0, dwBytes);
-    m_pSilenceBuffer->Unlock(pAudio, dwBytes, NULL, 0);
+    m_pSilenceBuffer->Unlock(pAudio, dwBytes, nullptr, 0);
     m_pSilenceBuffer->Play(0, 0, DSBPLAY_LOOPING);
   }
 #endif
@@ -544,7 +546,7 @@ void CAEStreamingChannel::InitialiseSilence() {
 
 int CAEStreamingChannel::PrepareStream(CAEStreamingDecoder *stream,
                                        Int8 SoundFlags, bool bNeedStop) {
-  if (stream == NULL || m_pDirectSoundBuffer == NULL)
+  if (stream == nullptr || m_pDirectSoundBuffer == nullptr)
     return -1;
 
   CAEStreamingDecoder *oldStream = NULL;
@@ -564,7 +566,7 @@ int CAEStreamingChannel::PrepareStream(CAEStreamingDecoder *stream,
 
   void *pAudio;
   DWORD dwBytes;
-  if (m_pDirectSoundBuffer->Lock(0, 0, &pAudio, &dwBytes, NULL, NULL,
+  if (m_pDirectSoundBuffer->Lock(0, 0, &pAudio, &dwBytes, nullptr, nullptr,
                                  DSBLOCK_ENTIREBUFFER) >= 0) {
     unsigned long read = FillBuffer(pAudio, dwBytes);
     LockState();
@@ -572,8 +574,9 @@ int CAEStreamingChannel::PrepareStream(CAEStreamingDecoder *stream,
     // the whole buffer from its start) change together for UpdatePlayTime
     // (PlayTimeLock)
     EnterCriticalSection(&PlayTimeLock);
-    if (m_pCurrentStream)
-      m_lStreamTime = m_pCurrentStream->GetStreamPlayTimeMs();
+    // never NULL here: stream (checked above), or the next one FillBuffer
+    // moved on to
+    m_lStreamTime = m_pCurrentStream->GetStreamPlayTimeMs();
     m_lastWrittenSlot = 0;
     LeaveCriticalSection(&PlayTimeLock);
     if (read != dwBytes)
@@ -583,7 +586,7 @@ int CAEStreamingChannel::PrepareStream(CAEStreamingDecoder *stream,
 
     MarkStreamSamplesInPlace(pAudio, read, dwBytes);
 
-    m_pDirectSoundBuffer->Unlock(pAudio, dwBytes, NULL, 0);
+    m_pDirectSoundBuffer->Unlock(pAudio, dwBytes, nullptr, 0);
   } else {
     LockState();
   }
@@ -785,7 +788,7 @@ unsigned long CAEStreamingChannel::FillBuffer(void *pBuf,
         LockState();
         CAEStreamingDecoder *oldStream = m_pCurrentStream;
         m_pCurrentStream = m_pNextStream;
-        m_pNextStream = NULL;
+        m_pNextStream = nullptr;
         currentStream = m_pCurrentStream;
         UnlockState();
         delete oldStream;
@@ -962,11 +965,11 @@ void CAEStreamingChannel::Service() {
     return;
   }
 
-  if (m_pCurrentStream->GetSampleRate() != m_originalFrequency)
+  if ((UInt32)m_pCurrentStream->GetSampleRate() != m_originalFrequency)
     SetOriginalFrequency(m_pCurrentStream->GetSampleRate());
 
   DWORD playPos;
-  m_pDirectSoundBuffer->GetCurrentPosition(&playPos, NULL);
+  m_pDirectSoundBuffer->GetCurrentPosition(&playPos, nullptr);
   UInt8 playSlot = (UInt8)(playPos / STREAM_SLOT_SIZE);
 
   if (playSlot == m_lastSlot) {
@@ -998,7 +1001,7 @@ void CAEStreamingChannel::Service() {
       m_bNeedSwitch = true;
     } else if (m_bNeedSwitch) {
       CAEStreamingDecoder *tempStream = m_pNextStream;
-      m_pNextStream = NULL;
+      m_pNextStream = nullptr;
 #ifdef PLATFORM_3DS
       // The game restarts a paused stream every frame, which would play the
       // buffer while it is filled.
@@ -1049,10 +1052,10 @@ void CAEStreamingChannel::Service() {
   void *pAudio;
   DWORD dwBytes;
   if (m_pDirectSoundBuffer->Lock(m_lastSlot * STREAM_SLOT_SIZE,
-                                 STREAM_SLOT_SIZE, &pAudio, &dwBytes, NULL,
-                                 NULL, 0) >= 0) {
+                                 STREAM_SLOT_SIZE, &pAudio, &dwBytes, nullptr,
+                                 nullptr, 0) >= 0) {
     CopyAndMarkStreamSamples(pAudio, m_pReadBuffer, read, dwBytes);
-    m_pDirectSoundBuffer->Unlock(pAudio, dwBytes, NULL, 0);
+    m_pDirectSoundBuffer->Unlock(pAudio, dwBytes, nullptr, 0);
   }
 
 #if defined(PLATFORM_3DS) && defined(GTASA_3DS_RUN_REPORTS)

@@ -15,7 +15,7 @@ public:
   // eh vector constructor iterator (56ce30), so the default constructor is
   // 56cde0 and the empty destructor nullsub_31 (56cdf0)
   CAccident()
-      : m_pInjuredPed(NULL), m_bBeingDealtWith(false), m_bHealed(false) {}
+      : m_pInjuredPed(nullptr), m_bBeingDealtWith(false), m_bHealed(false) {}
   ~CAccident() {}
   CAccident(CPed *pInjuredPed)
       : m_pInjuredPed(pInjuredPed), m_bBeingDealtWith(false), m_bHealed(false) {

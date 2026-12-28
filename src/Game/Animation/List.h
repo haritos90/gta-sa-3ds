@@ -7,13 +7,13 @@ struct ListLink {
   ListLink *pNext;
   ListLink *pPrev;
 };
-typedef struct ListLink ListLink;
+using ListLink = struct ListLink;
 
 // The bodies are from their inlined copies (CAnimBlendClumpData,
 // CCutsceneMgr::SetCutsceneAnim)
 inline void ClearListLink(ListLink *pLink) {
-  pLink->pNext = NULL;
-  pLink->pPrev = NULL;
+  pLink->pNext = nullptr;
+  pLink->pPrev = nullptr;
 }
 
 inline void AddListLink(ListLink *pLink, ListLink *pNewLink) {

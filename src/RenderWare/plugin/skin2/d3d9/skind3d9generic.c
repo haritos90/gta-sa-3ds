@@ -27,33 +27,20 @@ void _rwD3D9MatrixMultiplyTranspose(D3DMATRIX *dstMat, const RwMatrix *matA,
    symbol */
 static const RwReal One = (RwReal)1.0;
 
-/* A point and a normal through a transposed bone matrix (a bracket round a
-   whole sum is a paren node to VC6's scheduler; the brackets are accepted as
-   readable). The SDK writes these blends as macros: libGTASA's MBR twin
-   (x86matbl.cpp's _rpSkinGenericMatrixBlend) puts all the float code of each
-   three-statement blend on one row, the macro's call, so its columns can't show
-   the sums' text. VC6 orders each sum's terms and each product's operands by
-   its address temporaries' ranks (their numbers mod 4, its commute log), not by
-   the source, and the brackets renumber them: these texts, the same at all five
-   places the general blend uses them, give rpskin.lib's object
-   (= the exe). The point z's and the normals' first two terms summed first are
-   what make the normals load as the object does, with no volatile read (was
-   FAKEMATCH #2762; r4e, 2026-11-25) */
+/* A point and a normal through a transposed bone matrix */
 #define D3D9SKINPOINTX(_in, _m)                                                \
-  ((_m)->_11 * (_in)->x) + (_m)->_12 *(_in)->y + ((_m)->_13 * (_in)->z) +      \
-      (_m)->_14
+  (_m)->_11 *(_in)->x + (_m)->_12 *(_in)->y + (_m)->_13 *(_in)->z + (_m)->_14
 #define D3D9SKINPOINTY(_in, _m)                                                \
-  ((_m)->_21 * (_in)->x) + (_m)->_22 *(_in)->y + (_m)->_23 *(_in)->z + (_m)->_24
+  (_m)->_21 *(_in)->x + (_m)->_22 *(_in)->y + (_m)->_23 *(_in)->z + (_m)->_24
 #define D3D9SKINPOINTZ(_in, _m)                                                \
-  ((_m)->_31 * (_in)->x + ((_m)->_32) * ((_in)->y)) + (_m)->_33 *((_in)->z) +  \
-      (_m)->_34
+  (_m)->_31 *(_in)->x + (_m)->_32 *(_in)->y + (_m)->_33 *(_in)->z + (_m)->_34
 
 #define D3D9SKINNORMALX(_in, _m)                                               \
-  (((_m)->_11 * (_in)->x) + ((_m)->_12 * ((_in)->y))) + (_m)->_13 *((_in)->z)
+  (_m)->_11 *(_in)->x + (_m)->_12 *(_in)->y + (_m)->_13 *(_in)->z
 #define D3D9SKINNORMALY(_in, _m)                                               \
-  (_m)->_21 *(_in)->x + (_m)->_22 *((_in)->y) + (_m)->_23 *((_in)->z)
+  (_m)->_21 *(_in)->x + (_m)->_22 *(_in)->y + (_m)->_23 *(_in)->z
 #define D3D9SKINNORMALZ(_in, _m)                                               \
-  ((_m)->_31 * (_in)->x + (_m)->_32 * ((_in)->y)) + (_m)->_33 *((_in)->z)
+  (_m)->_31 *(_in)->x + (_m)->_32 *(_in)->y + (_m)->_33 *(_in)->z
 
 #define D3D9SKINBLENDPOINT(_out, _in, _m)                                      \
   (_out)->x = D3D9SKINPOINTX(_in, _m);                                         \
@@ -88,9 +75,7 @@ static const RwReal One = (RwReal)1.0;
    weights are over 0. As in Android's x86matbl.cpp, the weights are read
    through &matrixWeightsMap[i] and the weighted arm tests originalNormals (the
    SDK object's tests read the register its products read through); the one-bone
-   arm and the last store test normals, as the object's do. The sums' text is
-   the macros' (brackets, above). Earlier notes (rword, tri4): the term and
-   operand orders don't follow the source */
+   arm and the last store test normals, as the object's do */
 void _rpD3D9SkinGenericMatrixBlend(
     RwInt32 numVertices, const RwMatrixWeights *matrixWeightsMap,
     const RwUInt32 *matrixIndexMap, const D3DMATRIX *matrixArray,
@@ -187,31 +172,25 @@ void _rpD3D9SkinGenericMatrixBlend1Weight(
     const RwUInt32 matrixIndices = *matrixIndexMap++;
     const D3DMATRIX *matrix = &matrixArray[matrixIndices & 0xff];
 
-    /* The brackets set VC6's operand order: a product loads its higher-ranked
-       operand (its commute log), and a bracket renumbers the address
-       temporaries, whose rank is their number mod 4. The point y's first two
-       terms summed first give matrix->_21's temporary the rank under
-       originalNormals->x's that the normal y needs, so it loads the normal (was
-       a volatile read, FAKEMATCH #2715; r4e, 2026-11-25) */
     ((RwV3d *)vertices)->x = matrix->_11 * originalVertices->x +
-                             (matrix->_12 * originalVertices->y) +
-                             (matrix->_13 * originalVertices->z) + matrix->_14;
+                             matrix->_12 * originalVertices->y +
+                             matrix->_13 * originalVertices->z + matrix->_14;
     ((RwV3d *)vertices)->y = (matrix->_21 * originalVertices->x +
-                              (matrix->_22) * (originalVertices->y)) +
-                             (matrix->_23 * originalVertices->z) + matrix->_24;
+                              matrix->_22 * originalVertices->y) +
+                             matrix->_23 * originalVertices->z + matrix->_24;
     ((RwV3d *)vertices)->z = matrix->_31 * originalVertices->x +
-                             (matrix->_32 * originalVertices->y) +
-                             matrix->_33 * (originalVertices->z) + matrix->_34;
+                             matrix->_32 * originalVertices->y +
+                             matrix->_33 * originalVertices->z + matrix->_34;
     vertices += stride;
     originalVertices++;
 
     if (normals) {
       ((RwV3d *)normals)->x = matrix->_11 * originalNormals->x +
-                              ((matrix->_12 * originalNormals->y)) +
+                              matrix->_12 * originalNormals->y +
                               matrix->_13 * originalNormals->z;
       ((RwV3d *)normals)->y = (matrix->_21 * originalNormals->x +
                                matrix->_22 * originalNormals->y) +
-                              matrix->_23 * (originalNormals->z);
+                              matrix->_23 * originalNormals->z;
       ((RwV3d *)normals)->z = matrix->_31 * originalNormals->x +
                               matrix->_32 * originalNormals->y +
                               matrix->_33 * originalNormals->z;
@@ -221,45 +200,32 @@ void _rpD3D9SkinGenericMatrixBlend1Weight(
   } while (--numVertices);
 }
 
-/* Each sum written out here with brackets that change nothing in C: VC6 sorts a
-   sum's terms and a product's operands by its address temporaries' ranks
-   ([tv<n>+0], n mod 4, VC6's commute log), and the brackets only move which
-   temporary each read gets. The form was found by compiling every bracketing
-   and order of each line against rpskin.lib's skind3d9generic.obj (= the exe)
-   and keeping the fewest brackets that give its bytes; Android's x86matbl.cpp
-   writes the same sums bare. Earlier notes: the term orders don't follow the
-   source, volatile first operands (rwtag) give the operand order but not the
-   term order, and local copies of the pointers (rwheld) renumber the
-   temporaries but reach no exact form */
 void _rpD3D9SkinGenericMatrixBlend1Matrix(
     RwInt32 numVertices, const D3DMATRIX *matrix, RwUInt8 *vertices,
     const RwV3d *originalVertices, RwUInt8 *normals,
     const RwV3d *originalNormals, RwUInt32 stride) {
   do {
-    /* The brackets in these six sums set VC6's operand order (was FAKEMATCH
-     * #2715, accepted as readable) */
-    ((RwV3d *)vertices)->x = (matrix->_11 * originalVertices->x) +
-                             matrix->_12 * (originalVertices->y) +
-                             matrix->_13 * (originalVertices->z) + matrix->_14;
-    ((RwV3d *)vertices)->y = ((matrix->_21 * originalVertices->x)) +
-                             matrix->_22 * (originalVertices->y) +
-                             (matrix->_23) * (originalVertices->z) +
-                             matrix->_24;
-    ((RwV3d *)vertices)->z = (matrix->_31 * originalVertices->x) +
-                             ((matrix->_32 * originalVertices->y)) +
-                             matrix->_33 * (originalVertices->z) + matrix->_34;
+    ((RwV3d *)vertices)->x = matrix->_11 * originalVertices->x +
+                             matrix->_12 * originalVertices->y +
+                             matrix->_13 * originalVertices->z + matrix->_14;
+    ((RwV3d *)vertices)->y = matrix->_21 * originalVertices->x +
+                             matrix->_22 * originalVertices->y +
+                             matrix->_23 * originalVertices->z + matrix->_24;
+    ((RwV3d *)vertices)->z = matrix->_31 * originalVertices->x +
+                             matrix->_32 * originalVertices->y +
+                             matrix->_33 * originalVertices->z + matrix->_34;
     vertices += stride;
     originalVertices++;
 
     if (normals) {
       ((RwV3d *)normals)->x = matrix->_11 * originalNormals->x +
-                              (matrix->_12) * (originalNormals->y) +
+                              matrix->_12 * originalNormals->y +
                               matrix->_13 * originalNormals->z;
       ((RwV3d *)normals)->y = matrix->_21 * originalNormals->x +
                               matrix->_22 * originalNormals->y +
-                              (matrix->_23) * originalNormals->z;
-      ((RwV3d *)normals)->z = (matrix->_31 * originalNormals->x) +
-                              (matrix->_32) * originalNormals->y +
+                              matrix->_23 * originalNormals->z;
+      ((RwV3d *)normals)->z = matrix->_31 * originalNormals->x +
+                              matrix->_32 * originalNormals->y +
                               matrix->_33 * originalNormals->z;
       normals += stride;
       originalNormals++;
@@ -267,22 +233,7 @@ void _rpD3D9SkinGenericMatrixBlend1Matrix(
   } while (--numVertices);
 }
 
-/* The flow and the integer code are asm6's (the weighted arm tests
-   originalNormals, as the SDK object's tests read the register its products
-   read through and Android's x86matbl.cpp tests `if (originalNormals)`). Each
-   sum is written out in the natural term order with brackets that change
-   nothing in C: VC6 sorts a sum's terms and a product's operands by their
-   ranks, the brackets renumber its address temporaries (rank class = number mod
-   4) and add paren nodes the scheduler counts. The vertex's normal is read
-   through its own pointer, inNormal: VC6 numbers locals by first use, so it
-   outranks matrix0 in the early pass, and the one-bone normal x's y-product, an
-   exact tie of two class-3 temporaries, then loads the normal as the exe does
-   (b2s, 2026-11-26; was a volatile read, FAKEMATCH #2799). The brackets were
-   found by compiling every bracketing of each line against rpskin.lib's object
-   (= the exe). Matrix0's point x is the same text in both arms, as VC6 hoists
-   it above the weight test. Earlier notes: rw25 (a plain for loop gives the
-   prologue), tri4 and rwsdk3 (only float order was left), rword (#2285,
-   function order), asm18, b2w */
+/* The weighted arm tests originalNormals, as Android's x86matbl.cpp does */
 void _rpD3D9SkinGenericMatrixBlend2Weights(
     RwInt32 numVertices, const RwMatrixWeights *matrixWeightsMap,
     const RwUInt32 *matrixIndexMap, const D3DMATRIX *matrixArray,
@@ -297,31 +248,31 @@ void _rpD3D9SkinGenericMatrixBlend2Weights(
     const RwV3d *inNormal = originalNormals;
 
     if (WEIGHTBITS(matrixWeightsMap->w0) >= WEIGHTONEBITS) {
-      ((RwV3d *)vertices)->x = (matrix0->_11 * originalVertices->x) +
-                               matrix0->_12 * (originalVertices->y) +
-                               matrix0->_13 * (originalVertices->z) +
+      ((RwV3d *)vertices)->x = matrix0->_11 * originalVertices->x +
+                               matrix0->_12 * originalVertices->y +
+                               matrix0->_13 * originalVertices->z +
                                matrix0->_14;
-      ((RwV3d *)vertices)->y = ((matrix0->_21) * originalVertices->x) +
+      ((RwV3d *)vertices)->y = matrix0->_21 * originalVertices->x +
                                matrix0->_22 * originalVertices->y +
-                               (matrix0->_23 * originalVertices->z) +
+                               matrix0->_23 * originalVertices->z +
                                matrix0->_24;
       ((RwV3d *)vertices)->z = (matrix0->_31 * originalVertices->x +
-                                (matrix0->_32) * originalVertices->y) +
-                               (matrix0->_33 * originalVertices->z) +
+                                matrix0->_32 * originalVertices->y) +
+                               matrix0->_33 * originalVertices->z +
                                matrix0->_34;
       vertices += stride;
       originalVertices++;
 
       if (normals) {
-        ((RwV3d *)normals)->x = (matrix0->_11 * inNormal->x) +
+        ((RwV3d *)normals)->x = matrix0->_11 * inNormal->x +
                                 matrix0->_12 * inNormal->y +
-                                (matrix0->_13) * inNormal->z;
-        ((RwV3d *)normals)->y = (matrix0->_21 * inNormal->x) +
+                                matrix0->_13 * inNormal->z;
+        ((RwV3d *)normals)->y = matrix0->_21 * inNormal->x +
                                 matrix0->_22 * inNormal->y +
-                                matrix0->_23 * (inNormal->z);
+                                matrix0->_23 * inNormal->z;
         ((RwV3d *)normals)->z =
             matrix0->_31 * inNormal->x +
-            ((matrix0->_32 * inNormal->y) + ((matrix0->_33) * inNormal->z));
+            (matrix0->_32 * inNormal->y + matrix0->_33 * inNormal->z);
         normals += stride;
         originalNormals++;
       }
@@ -329,46 +280,45 @@ void _rpD3D9SkinGenericMatrixBlend2Weights(
       RwV3d vertex;
       RwV3d normal;
 
-      vertex.x = ((matrix0->_11 * originalVertices->x) +
-                  matrix0->_12 * (originalVertices->y) +
-                  matrix0->_13 * (originalVertices->z) + matrix0->_14) *
+      vertex.x = (matrix0->_11 * originalVertices->x +
+                  matrix0->_12 * originalVertices->y +
+                  matrix0->_13 * originalVertices->z + matrix0->_14) *
                  matrixWeightsMap->w0;
-      vertex.y = (((matrix0->_21) * originalVertices->x) +
+      vertex.y = (matrix0->_21 * originalVertices->x +
                   matrix0->_22 * originalVertices->y +
-                  (matrix0->_23 * originalVertices->z) + matrix0->_24) *
+                  matrix0->_23 * originalVertices->z + matrix0->_24) *
                  matrixWeightsMap->w0;
       vertex.z = ((matrix0->_31 * originalVertices->x +
-                   (matrix0->_32) * originalVertices->y) +
-                  (matrix0->_33 * originalVertices->z) + matrix0->_34) *
+                   matrix0->_32 * originalVertices->y) +
+                  matrix0->_33 * originalVertices->z + matrix0->_34) *
                  matrixWeightsMap->w0;
 
       if (originalNormals) {
-        normal.x = ((matrix0->_11 * inNormal->x) + matrix0->_12 * inNormal->y +
-                    (matrix0->_13) * inNormal->z) *
+        normal.x = (matrix0->_11 * inNormal->x + matrix0->_12 * inNormal->y +
+                    matrix0->_13 * inNormal->z) *
                    matrixWeightsMap->w0;
-        normal.y = ((matrix0->_21 * inNormal->x) + matrix0->_22 * inNormal->y +
-                    matrix0->_23 * (inNormal->z)) *
+        normal.y = (matrix0->_21 * inNormal->x + matrix0->_22 * inNormal->y +
+                    matrix0->_23 * inNormal->z) *
                    matrixWeightsMap->w0;
-        normal.z =
-            (matrix0->_31 * inNormal->x +
-             ((matrix0->_32 * inNormal->y) + ((matrix0->_33) * inNormal->z))) *
-            matrixWeightsMap->w0;
+        normal.z = (matrix0->_31 * inNormal->x +
+                    (matrix0->_32 * inNormal->y + matrix0->_33 * inNormal->z)) *
+                   matrixWeightsMap->w0;
       }
 
       ((RwV3d *)vertices)->x =
           ((matrix1->_11 * originalVertices->x +
-            (matrix1->_12) * originalVertices->y) +
-           (matrix1->_13) * originalVertices->z + matrix1->_14) *
+            matrix1->_12 * originalVertices->y) +
+           matrix1->_13 * originalVertices->z + matrix1->_14) *
               matrixWeightsMap->w1 +
           vertex.x;
       ((RwV3d *)vertices)->y = ((matrix1->_21 * originalVertices->x +
-                                 ((matrix1->_22) * originalVertices->y) +
-                                 (matrix1->_23) * originalVertices->z) +
-                                (matrix1->_24)) *
+                                 matrix1->_22 * originalVertices->y +
+                                 matrix1->_23 * originalVertices->z) +
+                                matrix1->_24) *
                                    matrixWeightsMap->w1 +
                                vertex.y;
       ((RwV3d *)vertices)->z =
-          ((matrix1->_31) * originalVertices->x +
+          (matrix1->_31 * originalVertices->x +
            matrix1->_32 * originalVertices->y +
            matrix1->_33 * originalVertices->z + matrix1->_34) *
               matrixWeightsMap->w1 +
@@ -378,18 +328,18 @@ void _rpD3D9SkinGenericMatrixBlend2Weights(
 
       if (originalNormals) {
         ((RwV3d *)normals)->x =
-            ((matrix1->_11 * inNormal->x + (matrix1->_12) * inNormal->y) +
-             (matrix1->_13) * inNormal->z) *
+            ((matrix1->_11 * inNormal->x + matrix1->_12 * inNormal->y) +
+             matrix1->_13 * inNormal->z) *
                 matrixWeightsMap->w1 +
             normal.x;
         ((RwV3d *)normals)->y =
-            (((matrix1->_21) * inNormal->x + ((matrix1->_22) * inNormal->y)) +
-             ((matrix1->_23) * inNormal->z)) *
+            ((matrix1->_21 * inNormal->x + matrix1->_22 * inNormal->y) +
+             matrix1->_23 * inNormal->z) *
                 matrixWeightsMap->w1 +
             normal.y;
         ((RwV3d *)normals)->z =
-            ((matrix1->_31) * inNormal->x + matrix1->_32 * inNormal->y +
-             matrix1->_33 * (inNormal->z)) *
+            (matrix1->_31 * inNormal->x + matrix1->_32 * inNormal->y +
+             matrix1->_33 * inNormal->z) *
                 matrixWeightsMap->w1 +
             normal.z;
         normals += stride;
@@ -399,37 +349,35 @@ void _rpD3D9SkinGenericMatrixBlend2Weights(
   }
 }
 
-/* Each product bracketed: VC6 orders the terms of the sums as the original does
- * only then */
 void _rwD3D9MatrixMultiplyTranspose(D3DMATRIX *dstMat, const RwMatrix *matA,
                                     const RwMatrix *matB) {
-  dstMat->_11 = (matA->right.x * matB->right.x) + (matA->right.y * matB->up.x) +
-                (matA->right.z * matB->at.x);
-  dstMat->_21 = (matA->right.x * matB->right.y) + (matA->right.y * matB->up.y) +
-                (matA->right.z * matB->at.y);
-  dstMat->_31 = (matA->right.x * matB->right.z) + (matA->right.y * matB->up.z) +
-                (matA->right.z * matB->at.z);
+  dstMat->_11 = matA->right.x * matB->right.x + matA->right.y * matB->up.x +
+                matA->right.z * matB->at.x;
+  dstMat->_21 = matA->right.x * matB->right.y + matA->right.y * matB->up.y +
+                matA->right.z * matB->at.y;
+  dstMat->_31 = matA->right.x * matB->right.z + matA->right.y * matB->up.z +
+                matA->right.z * matB->at.z;
 
-  dstMat->_12 = (matA->up.x * matB->right.x) + (matA->up.y * matB->up.x) +
-                (matA->up.z * matB->at.x);
-  dstMat->_22 = (matA->up.x * matB->right.y) + (matA->up.y * matB->up.y) +
-                (matA->up.z * matB->at.y);
-  dstMat->_32 = (matA->up.x * matB->right.z) + (matA->up.y * matB->up.z) +
-                (matA->up.z * matB->at.z);
+  dstMat->_12 = matA->up.x * matB->right.x + matA->up.y * matB->up.x +
+                matA->up.z * matB->at.x;
+  dstMat->_22 = matA->up.x * matB->right.y + matA->up.y * matB->up.y +
+                matA->up.z * matB->at.y;
+  dstMat->_32 = matA->up.x * matB->right.z + matA->up.y * matB->up.z +
+                matA->up.z * matB->at.z;
 
-  dstMat->_13 = (matA->at.x * matB->right.x) + (matA->at.y * matB->up.x) +
-                (matA->at.z * matB->at.x);
-  dstMat->_23 = (matA->at.x * matB->right.y) + (matA->at.y * matB->up.y) +
-                (matA->at.z * matB->at.y);
-  dstMat->_33 = (matA->at.x * matB->right.z) + (matA->at.y * matB->up.z) +
-                (matA->at.z * matB->at.z);
+  dstMat->_13 = matA->at.x * matB->right.x + matA->at.y * matB->up.x +
+                matA->at.z * matB->at.x;
+  dstMat->_23 = matA->at.x * matB->right.y + matA->at.y * matB->up.y +
+                matA->at.z * matB->at.y;
+  dstMat->_33 = matA->at.x * matB->right.z + matA->at.y * matB->up.z +
+                matA->at.z * matB->at.z;
 
-  dstMat->_14 = (matA->pos.x * matB->right.x) + (matA->pos.y * matB->up.x) +
-                (matA->pos.z * matB->at.x) + matB->pos.x;
-  dstMat->_24 = (matA->pos.x * matB->right.y) + (matA->pos.y * matB->up.y) +
-                (matA->pos.z * matB->at.y) + matB->pos.y;
-  dstMat->_34 = (matA->pos.x * matB->right.z) + (matA->pos.y * matB->up.z) +
-                (matA->pos.z * matB->at.z) + matB->pos.z;
+  dstMat->_14 = matA->pos.x * matB->right.x + matA->pos.y * matB->up.x +
+                matA->pos.z * matB->at.x + matB->pos.x;
+  dstMat->_24 = matA->pos.x * matB->right.y + matA->pos.y * matB->up.y +
+                matA->pos.z * matB->at.y + matB->pos.y;
+  dstMat->_34 = matA->pos.x * matB->right.z + matA->pos.y * matB->up.z +
+                matA->pos.z * matB->at.z + matB->pos.z;
 }
 
 void _rwD3D9MatrixCopyTranspose(D3DMATRIX *dstMat, const RwMatrix *mat) {

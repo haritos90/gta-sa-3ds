@@ -21,26 +21,26 @@ class CCutsceneObject : public CObject {
   CVector m_vecAddPos;     // 0x190
 public:
   CCutsceneObject();
-  virtual ~CCutsceneObject();               // vtable 0
-  virtual void SetModelIndex(uint32 index); // vtable 5
-  virtual void ProcessControl();            // vtable 10
+  ~CCutsceneObject() override;               // vtable 0
+  void SetModelIndex(uint32 index) override; // vtable 5
+  void ProcessControl() override;            // vtable 10
   // the bodies are from their inlined copies
   // (CCutsceneMgr::AttachObjectToFrame, AttachObjectToBone,
   // SetupCutsceneToStart)
   // PC clears m_pObj first, where Android sets m_pFrame first
   void AttachToFrame(RwFrame *pFrame) {
-    m_pObj = NULL;
+    m_pObj = nullptr;
     m_pFrame = pFrame;
   }
   void AttachToBone(CCutsceneObject *pObj, uint32 boneIndex) {
     m_pObj = pObj;
-    m_pFrame = NULL; // 64-bit: the whole union, so m_pFrame reads the bone's
-                     // index as PC's 32-bit union does
+    m_pFrame = nullptr; // 64-bit: the whole union, so m_pFrame reads the bone's
+                        // index as PC's 32-bit union does
     m_boneIndex = boneIndex;
   }
-  bool IsAttachedToMatrix() { return m_pFrame != NULL; }
-  virtual void PreRender(); // vtable 17
+  bool IsAttachedToMatrix() { return m_pFrame != nullptr; }
+  void PreRender() override; // vtable 17
   void SetInitialPos(CVector &r_vecPos) { m_vecInitialPos = r_vecPos; }
-  virtual bool SetupLighting();            // vtable 19
-  virtual void RemoveLighting(bool reset); // vtable 20
+  bool SetupLighting() override;            // vtable 19
+  void RemoveLighting(bool reset) override; // vtable 20
 };

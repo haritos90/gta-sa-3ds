@@ -30,7 +30,7 @@ public:
     m_nLastFlameThrowerFireTimeMs = 0;
     m_nLastSprayCanFireTimeMs = 0;
     m_nLastFireExtFireTimeMs = 0;
-    m_pFlameThrowerIdleGasLoopSound = NULL;
+    m_pFlameThrowerIdleGasLoopSound = nullptr;
     m_nLastWeaponPlaneFrequencyIndex = 0;
     m_nLastMiniGunFireTimeMs = 0;
     m_bMiniGunSpinActive = false;
@@ -45,7 +45,7 @@ public:
   // imp), and so do the ??_G and AudioEngine.cpp's Shutdown, which came out
   // last; the original has the ??_G at 506dc0, right after Restart
   ~CAEWeaponAudioEntity() {}
-  virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime); // vtable 0
+  void UpdateParameters(CAESound *pSound, Int16 PlayTime) override; // vtable 0
   void Initialise();
   void Terminate();
   void Reset();

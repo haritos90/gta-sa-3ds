@@ -4,10 +4,6 @@
 
 /* The numbers left in this file are OpaqueWhite's channels (#4452) */
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/pipe/p2/p2renderstate.c#1 $";
-
 /* The pipelines' render state vectors (the SDK's src/pipe/p2/p2renderstate.c,
    rwcore.lib's p2renderstate.obj, which has the game's bytes). Android's
    p2renderstate.cpp has all five functions; PC's

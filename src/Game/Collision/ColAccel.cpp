@@ -23,11 +23,11 @@
 // that: under /Yu, a zero-initialised global comes after the plain ones
 // (docs/symptoms/2026-11-20-1342-*). Android's have no initialisers (K, #3296).
 CColAccel::CacheState CColAccel::m_iCacheState = STATE_NONE;
-char *CColAccel::mp_cCacheName = "MODELS\\CINFO.BIN";
-CColAccelItem *CColAccel::mp_caccColItems = NULL;
+const char *CColAccel::mp_cCacheName = "MODELS\\CINFO.BIN";
+CColAccelItem *CColAccel::mp_caccColItems = nullptr;
 int32 CColAccel::m_iNumColItems = 0;
 int32 CColAccel::m_iCachingColSize;
-CIplAccelItem *CColAccel::mp_caccIPLItems = NULL;
+CIplAccelItem *CColAccel::mp_caccIPLItems = nullptr;
 int32 CColAccel::m_iNumIPLItems = 0;
 int32 CColAccel::m_iCachingIPLSize =
     20000; // #4452: the IPL cache's starting room, Android's literal
@@ -411,17 +411,6 @@ void CColAccel::startCache() {
   m_iSectionSize = new int32[MAX_IPL_SECTIONS];
   m_iplDefs = new IplDef[MAX_IPLDEFS];
   m_colBounds = new CColDefAccelItem[MAX_COL_DEFS];
-
-  // Accepted as the original's: class K, maintainer 2026-11-20 on #3296 (was
-  // FAKEMATCH #3017). A stand-in for the dead use the PC binary proves was
-  // there: cl emits CColAccelItem's implicit constructor (5b2ab0) only for a
-  // use, and PC's startCache (5b31a0) has none live. It's Android's own `new
-  // CColAccelItem[...]` from the cache-file code PC compiled out (libGTASA's
-  // DWARF inlines the constructor here, at line 63); the `if (0)` stands in for
-  // what removed it. It puts no object in .bss, where the original has none
-  // (dat8 placed bc4090-bc40d8, #3603).
-  if (0)
-    mp_caccColItems = new CColAccelItem[m_iCachingColSize];
 }
 #endif
 
@@ -464,42 +453,42 @@ void CColAccel::endCache() {
 
     CFileMgr::Write(fd, (char *)&m_iNumColItems, sizeof(int32));
     int32 writeSize = m_iNumColItems * sizeof(CColAccelItem);
-    int32 outputSize = CFileMgr::Write(fd, (char *)mp_caccColItems, writeSize);
+    CFileMgr::Write(fd, (char *)mp_caccColItems, writeSize);
 
     CFileMgr::Write(fd, (char *)&m_iNumSections, sizeof(int32));
     writeSize = m_iNumSections * sizeof(int32);
-    outputSize = CFileMgr::Write(fd, (char *)m_iSectionSize, writeSize);
+    CFileMgr::Write(fd, (char *)m_iSectionSize, writeSize);
 
     writeSize = MAX_IPLDEFS * sizeof(IplDef);
-    outputSize = CFileMgr::Write(fd, (char *)m_iplDefs, writeSize);
+    CFileMgr::Write(fd, (char *)m_iplDefs, writeSize);
 
     CFileMgr::Write(fd, (char *)&m_iNumColBounds, sizeof(int32));
     writeSize = m_iNumColBounds * sizeof(CColDefAccelItem);
-    outputSize = CFileMgr::Write(fd, (char *)m_colBounds, writeSize);
+    CFileMgr::Write(fd, (char *)m_colBounds, writeSize);
 
     CFileMgr::Write(fd, (char *)&m_iNumIPLItems, sizeof(int32));
     writeSize = m_iNumIPLItems * sizeof(CIplAccelItem);
-    outputSize = CFileMgr::Write(fd, (char *)mp_caccIPLItems, writeSize);
+    CFileMgr::Write(fd, (char *)mp_caccIPLItems, writeSize);
 
     CFileMgr::CloseFile(fd);
   }
 
   if (mp_caccIPLItems) {
     delete[] mp_caccIPLItems;
-    mp_caccIPLItems = NULL;
+    mp_caccIPLItems = nullptr;
   }
 
   if (mp_caccColItems) {
     delete[] mp_caccColItems;
-    mp_caccColItems = NULL;
+    mp_caccColItems = nullptr;
   }
 
   delete[] m_iSectionSize;
-  m_iSectionSize = NULL;
+  m_iSectionSize = nullptr;
   delete[] m_iplDefs;
-  m_iplDefs = NULL;
+  m_iplDefs = nullptr;
   delete[] m_colBounds;
-  m_colBounds = NULL;
+  m_colBounds = nullptr;
 
   m_iCacheState = STATE_NONE;
 }

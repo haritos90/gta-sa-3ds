@@ -1,0 +1,5 @@
+# Commits `git blame` looks past: git config blame.ignoreRevsFile .git-blame-ignore-revs (GitHub's blame view reads
+# this file by itself). Each is a mechanical change of no line's meaning.
+
+# #5854 (mod2, #5863): src/ and port/ formatted, clang-format 21.1.8 with LLVM's style
+69c7848da071c2bd77d53ac474b991f6f8b099e1

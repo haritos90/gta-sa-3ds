@@ -16,7 +16,7 @@
 #include <string.h>
 
 // a pointer as PC's save stores it
-typedef uint32 fakePtr;
+using fakePtr = uint32;
 
 // The numbers left bare in this header (#4452): the bit-fields' widths, as the
 // original structures have them; CRunningScriptSerialize's 8, 8 and 34, which
@@ -51,7 +51,7 @@ public:
 
 // sRadarTrace as saved: pEntryExit holds the entry-exit's pool index + 1 when
 // it's saved
-typedef struct {
+struct sRadarTraceSerialize {
   UInt32 nColour;
   int32 PoolIndex;
   CVector position;
@@ -69,7 +69,7 @@ typedef struct {
   UInt8 nCoordBlipAppearance : 2;
   UInt8 nBlipDisplayFlag : 2;
   UInt8 BlipType : 4;
-} sRadarTraceSerialize;
+};
 
 // CPickup as saved: the object pointer only says whether there was one
 // (CPickups::Load makes it again)
@@ -135,7 +135,7 @@ static_assert(sizeof(CRunningScriptSerialize) == 0xe0,
               "CRunningScript is 0xe0 bytes in PC's saves");
 
 inline void CopyToMatrixSerialize(CMatrixSerialize *pTo, const CMatrix &From) {
-  memcpy(pTo, &From, offsetof(CMatrixSerialize, m_pRwMat));
+  memcpy(pTo, (const void *)&From, offsetof(CMatrixSerialize, m_pRwMat));
   pTo->m_pRwMat = 0;
   pTo->m_owner = 0;
 }
@@ -161,6 +161,6 @@ inline UInt8 *ScriptPointerFromPC(fakePtr Pointer, UInt8 *pScriptSpace,
                                   u_native SizeOfScriptSpace) {
   if (Pointer < PC_SCRIPT_SPACE ||
       Pointer - PC_SCRIPT_SPACE >= SizeOfScriptSpace)
-    return NULL;
+    return nullptr;
   return pScriptSpace + (Pointer - PC_SCRIPT_SPACE);
 }

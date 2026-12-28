@@ -72,8 +72,8 @@ public:
   ~CAEPedSpeechSlot() {}
   void Initialise() {
     m_InUse = SPEECH_SLOT_FREE;
-    m_pAudioEntity = NULL;
-    m_pSound = NULL;
+    m_pAudioEntity = nullptr;
+    m_pSound = nullptr;
     m_SoundID = -1;
     m_BankID = -1;
     m_StartPlaybackTime = 0;
@@ -163,8 +163,8 @@ public:
                     Bool8 OverideSilence, Bool8 bForceAudible, Bool8 bFrontEnd);
   virtual void AddScriptSayEvent(tAudioEvent AudioEvent, tAudioEvent ScriptID,
                                  Bool8 OverideSilence, Bool8 bForceAudible,
-                                 Bool8 bFrontEnd);                 // vtable 1
-  virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime); // vtable 0
+                                 Bool8 bFrontEnd);                  // vtable 1
+  void UpdateParameters(CAESound *pSound, Int16 PlayTime) override; // vtable 0
   static void StaticInitialise();
   static void
   FixSpeechLookups(); // GTA_FIXES only (SilentPatch's speech table fixes)
@@ -233,7 +233,7 @@ public:
 // 0x118 bytes: CAudioEngine has it at 0x1e38 and m_GlobalDoorAudioEntity at
 // 0x1f50
 class CAEPedlessSpeechAudioEntity : public CAEPedSpeechAudioEntity {
-  CAESound *SoundPtrs[5]; // #4452: likewise
+  [[maybe_unused]] CAESound *SoundPtrs[5]; // #4452: likewise
   CEntity *m_pEntityAttachedTo;
 
 public:
@@ -243,19 +243,19 @@ public:
                     CEntity *pEntityAttachedTo, UInt32 StartTimeDelay,
                     float Probability, Bool8 OverideSilence,
                     Bool8 bForceAudible, Bool8 bFrontEnd);
-  virtual void AddScriptSayEvent(tAudioEvent AudioEvent, tAudioEvent ScriptID,
-                                 Bool8 OverideSilence, Bool8 bForceAudible,
-                                 Bool8 bFrontEnd) {}               // vtable 1
-  virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime); // vtable 0
+  void AddScriptSayEvent(tAudioEvent AudioEvent, tAudioEvent ScriptID,
+                         Bool8 OverideSilence, Bool8 bForceAudible,
+                         Bool8 bFrontEnd) override {}               // vtable 1
+  void UpdateParameters(CAESound *pSound, Int16 PlayTime) override; // vtable 0
   void Initialise();
-  virtual void Terminate();                        // vtable 2
-  virtual void PlayLoadedSound();                  // vtable 3
-  virtual Int16 GetAllocatedVoice() { return -1; } // vtable 4
-  virtual Bool8 WillPedChatAboutTopic(Int16 ConversationTopic) {
+  void Terminate() override;                        // vtable 2
+  void PlayLoadedSound() override;                  // vtable 3
+  Int16 GetAllocatedVoice() override { return -1; } // vtable 4
+  Bool8 WillPedChatAboutTopic(Int16 ConversationTopic) override {
     return false;
   } // vtable 5
-  virtual Int16 GetPedType() { return -1; }             // vtable 6
-  virtual Bool8 IsPedFemaleForAudio() { return false; } // vtable 7
+  Int16 GetPedType() override { return -1; }             // vtable 6
+  Bool8 IsPedFemaleForAudio() override { return false; } // vtable 7
 private:
   void StopCurrentSpeech();
 };

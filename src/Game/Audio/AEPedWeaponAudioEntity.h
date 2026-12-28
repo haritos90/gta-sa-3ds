@@ -13,7 +13,7 @@ class CAEPedWeaponAudioEntity : public CAEWeaponAudioEntity {
   CPed *m_pParentPed;   // 0xa4
 public:
   CAEPedWeaponAudioEntity() {
-    m_pParentPed = NULL;
+    m_pParentPed = nullptr;
     m_bInitialised = false;
   }
   // libGTASA's DWARF declares it here (AEPedWeaponAudioEntity.h:46, not

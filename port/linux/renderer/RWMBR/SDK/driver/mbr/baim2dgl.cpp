@@ -24,9 +24,13 @@ static RwInt32 glVerticesSize;
 static RwIm2DVertex *ToGLVertices(const RwIm2DVertex *vertices,
                                   RwInt32 numVertices) {
   if (numVertices > glVerticesSize) {
+    RwIm2DVertex *grown = (RwIm2DVertex *)realloc(
+        glVertices, (numVertices + 256) * sizeof(RwIm2DVertex));
+    // out of memory: the old buffer is kept, and the call draws nothing
+    if (!grown)
+      return nullptr;
+    glVertices = grown;
     glVerticesSize = numVertices + 256;
-    glVertices = (RwIm2DVertex *)realloc(glVertices,
-                                         glVerticesSize * sizeof(RwIm2DVertex));
   }
   for (RwInt32 i = 0; i < numVertices; i++) {
     RwUInt32 colour = vertices[i].emissiveColor;
@@ -150,12 +154,14 @@ inline void CleanUpScreenSpaceProjection() {
 static RwBool OpenGLIm2DRenderPrimitive(RwPrimitiveType primType,
                                         RwIm2DVertex *vertices,
                                         RwInt32 numVertices) {
-  RwInt32 index = 0;
-  RwOpenGLVertex *vert = vertices;
 
   SetupScreenSpaceProjection();
 
   vertices = ToGLVertices(vertices, numVertices);
+  if (!vertices) {
+    CleanUpScreenSpaceProjection();
+    return FALSE;
+  }
   emu_ArraysReset();
   emu_ArraysVertex(vertices, numVertices * sizeof(RwIm2DVertex), numVertices,
                    sizeof(RwIm2DVertex));
@@ -178,6 +184,10 @@ static RwBool OpenGLIm2DRenderIndexedPrimitive(RwPrimitiveType primType,
   SetupScreenSpaceProjection();
 
   vertices = ToGLVertices(vertices, numVertices);
+  if (!vertices) {
+    CleanUpScreenSpaceProjection();
+    return FALSE;
+  }
   emu_ArraysReset();
   emu_ArraysIndices(indices, GL_UNSIGNED_SHORT, numIndices);
   emu_ArraysVertex(vertices, numVertices * sizeof(RwIm2DVertex), numVertices,

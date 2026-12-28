@@ -96,7 +96,7 @@ s_native CFileMgr::OpenFile(const char *path, const char *mode)
     return (s_native)PortOpenPath(path, mode);
 }
 int32 CFileMgr::Read(s_native id, char *data, int32 size) { return (int32)fread(data, 1, size, (FILE *)id); }
-int32 CFileMgr::Write(s_native id, char *data, int32 size) { return (int32)fwrite(data, 1, size, (FILE *)id); }
+int32 CFileMgr::Write(s_native id, const char *data, int32 size) { return (int32)fwrite(data, 1, size, (FILE *)id); }
 bool CFileMgr::Seek(s_native id, int32 offset, int32 origin) { return fseek((FILE *)id, offset, origin) != 0; }
 int32 CFileMgr::CloseFile(s_native id) { return fclose((FILE *)id); }
 int32 CFileMgr::GetTotalSize(s_native id)

@@ -27,8 +27,8 @@ class CAETwinLoopSoundEntity : private CAEAudioEntity {
 public:
   CAETwinLoopSoundEntity() {
     m_bCurrentlyInUse = false;
-    m_pFirstSoundPtr = NULL;
-    m_pSecondSoundPtr = NULL;
+    m_pFirstSoundPtr = nullptr;
+    m_pSecondSoundPtr = nullptr;
   }
   CAETwinLoopSoundEntity(Int16, Int16, Int16, CAEAudioEntity *, UInt16, UInt16,
                          Int16, Int16);
@@ -53,8 +53,8 @@ public:
   void SetRelativeFrequency(float);
   void SetEnvironment(UInt16);
   void SetIndividualEnvironment(UInt16, Bool16);
-  virtual void UpdateParameters(CAESound *pSound,
-                                Int16 PlayPosition); // vtable 0
+  void UpdateParameters(CAESound *pSound,
+                        Int16 PlayPosition) override; // vtable 0
   void PlayTwinLoopSound(CVector Position, float Volume,
                          float RelativeFrequency, float RollOffFactor,
                          float Doppler, UInt16 Environment);

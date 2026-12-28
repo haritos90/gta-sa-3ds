@@ -75,9 +75,8 @@ const char kListHeader[] = "gtasa-pc shader flags 2";
 // MAX_REGISTERED_SHADERS above. A play of the whole game meets a few hundred
 const size_t kListMax = MAX_REGISTERED_SHADERS;
 // the bits no PC draw sets (RQES2ShaderBuilder.cpp: no detail textures, no
-// water shader, no 2D gamma boost)
-const unsigned int kNeverSet =
-    SHADERFLAG_DETAILTEXTURE | SHADERFLAG_WATER | SHADERFLAG_GAMMA;
+// water shader; GAMMA's bit is PS2 Visuals' SHADERFLAG_PS2BUILDING, #5791)
+const unsigned int kNeverSet = SHADERFLAG_DETAILTEXTURE | SHADERFLAG_WATER;
 bool listLoaded;
 std::vector<unsigned int>
     listFlags; // sorted: the compiled-in sets and the file's
@@ -116,9 +115,9 @@ bool ParseLine(const char *line, unsigned int &flags) {
   for (const char *at = line + 17; *at; at++)
     if (*at != '\n' && *at != '\r')
       return false;
-  flags = (unsigned int)strtoul(std::string(line, 8).c_str(), NULL, 16);
+  flags = (unsigned int)strtoul(std::string(line, 8).c_str(), nullptr, 16);
   unsigned int check =
-      (unsigned int)strtoul(std::string(line + 9, 8).c_str(), NULL, 16);
+      (unsigned int)strtoul(std::string(line + 9, 8).c_str(), nullptr, 16);
   return check == Check(flags) && Buildable(flags);
 }
 
@@ -205,7 +204,7 @@ void RegisterShader(unsigned int flags) {
 const unsigned int *GetPrebuildShaders(unsigned int *count) {
   LoadList();
   *count = (unsigned int)listFlags.size();
-  return listFlags.empty() ? NULL : &listFlags[0];
+  return listFlags.empty() ? nullptr : &listFlags[0];
 }
 
 unsigned int *GetRegisteredShaders() { return regShaders; }

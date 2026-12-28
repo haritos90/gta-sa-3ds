@@ -128,15 +128,15 @@ public:
   CRealTimeShadow *m_pRealTimeShadow; // 0x134
 
   CPhysical();
-  virtual ~CPhysical(); // vtable 0
+  ~CPhysical() override; // vtable 0
   void RemoveAndAdd();
-  virtual void Add();                           // vtable 2
-  virtual void Remove();                        // vtable 3
-  virtual CRect GetBoundRect() const;           // vtable 9
-  virtual void ProcessControl();                // vtable 10
-  virtual void ProcessCollision();              // vtable 11
-  virtual void ProcessShift();                  // vtable 12
-  virtual bool TestCollision(bool bApplySpeed); // vtable 13
+  void Add() override;                           // vtable 2
+  void Remove() override;                        // vtable 3
+  CRect GetBoundRect() const override;           // vtable 9
+  void ProcessControl() override;                // vtable 10
+  void ProcessCollision() override;              // vtable 11
+  void ProcessShift() override;                  // vtable 12
+  bool TestCollision(bool bApplySpeed) override; // vtable 13
   virtual int32 ProcessEntityCollision(CEntity *pEntity,
                                        CColPoint *aColPoints); // vtable 22
   void AddToMovingList();
@@ -205,7 +205,7 @@ public:
     m_nDamagedPieceType = 0;
     m_fDamageImpulseMagnitude = 0.0f;
     TIDYREF(m_pDamageEntity, &m_pDamageEntity);
-    m_pDamageEntity = NULL;
+    m_pDamageEntity = nullptr;
   }
   void SetDamagedPieceRecord(float fImpulseMagnitude, CEntity *pEntity,
                              CColPoint &colPoint, float fReverseNormal);

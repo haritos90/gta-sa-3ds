@@ -197,16 +197,7 @@ bool CPedIK::PointGunInDirection(float yaw, float pitch, bool bRollPitch,
 
   float fHipYaw;
 
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
-  // fHipY and fHipX are invented: libGTASA's DWARF has no such locals (only
-  // fHipYaw, 297), and Android passes -pMatrix->at.y and -pMatrix->at.x to
-  // ATan2 directly. cl evaluates an inline's arguments right to left (x first,
-  // as a constructor's, PR #2090), but the original computes y first, so
-  // Android's form gives other bytes (PointGunInDirection differs); the locals
-  // give y its own statement first
-  float fHipY = -pMatrix->at.y;
-  float fHipX = -pMatrix->at.x;
-  fHipYaw = CMaths::ATan2(fHipY, fHipX);
+  fHipYaw = CMaths::ATan2(-pMatrix->at.y, -pMatrix->at.x);
   fHipYaw = fHipYaw - m_pPed->GetCurrentHeading();
   fHipYaw = CGeneral::LimitRadianAngle(fHipYaw);
   fHipYaw = -fHipYaw;

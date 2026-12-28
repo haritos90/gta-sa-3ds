@@ -31,11 +31,11 @@ void CAEGlobalWeaponAudioEntity::UpdateParameters(CAESound *pSound,
                                                   Int16 PlayTime) {
   if (PlayTime == -1) {
     if (pSound == pFogHorn) {
-      pFogHorn = NULL;
+      pFogHorn = nullptr;
     } else {
       for (int i = 0; i < 3; i++) {
         if (pSound == pWaterfall[i]) {
-          pWaterfall[i] = NULL;
+          pWaterfall[i] = nullptr;
           break;
         }
       }
@@ -103,6 +103,8 @@ void CAEGlobalWeaponAudioEntity::ProjectileFire(eWeaponType WeaponType,
         0x80, 0.02f, 0);
     ScratchSound.RegisterWithPhysicalEntity(pParentPhysical);
     AESoundManager.RequestNewSound(&ScratchSound);
+    break;
+  default:
     break;
   }
 }
@@ -280,19 +282,21 @@ void CAEGlobalWeaponAudioEntity::ServiceAmbientGunFire() {
     }
     break;
   case 2:
-    if (CTimer::GetTimeInMilliseconds() - LastTime > AE_FOG_HORN_LENGTH) {
+    if (CTimer::GetTimeInMilliseconds() - LastTime >
+        (UInt32)AE_FOG_HORN_LENGTH) {
       if (pFogHorn)
         pFogHorn->StopSound();
       State = 3;
     } else if (CTimer::GetTimeInMilliseconds() - LastTime >
-               AE_FOG_HORN_FULL_VOLUME_LENGTH) {
+               (UInt32)AE_FOG_HORN_FULL_VOLUME_LENGTH) {
       if (pFogHorn)
         pFogHorn->SetEmittedVolume(pFogHorn->GetEmittedVolume() -
                                    AE_FOG_HORN_VOLUME_DEC);
     }
     break;
   case 3:
-    if (CTimer::GetTimeInMilliseconds() - LastTime > AE_SECOND_FOG_HORN_DELAY) {
+    if (CTimer::GetTimeInMilliseconds() - LastTime >
+        (UInt32)AE_SECOND_FOG_HORN_DELAY) {
       if (AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_FRONTEND_GAME,
                                             SND_BANK_SLOT_FRONTEND_GAME) &&
           !pFogHorn) {
@@ -311,12 +315,13 @@ void CAEGlobalWeaponAudioEntity::ServiceAmbientGunFire() {
     }
     break;
   case 4:
-    if (CTimer::GetTimeInMilliseconds() - LastTime > AE_FOG_HORN_LENGTH) {
+    if (CTimer::GetTimeInMilliseconds() - LastTime >
+        (UInt32)AE_FOG_HORN_LENGTH) {
       if (pFogHorn)
         pFogHorn->StopSound();
       State = 0;
     } else if (CTimer::GetTimeInMilliseconds() - LastTime >
-               AE_FOG_HORN_FULL_VOLUME_LENGTH) {
+               (UInt32)AE_FOG_HORN_FULL_VOLUME_LENGTH) {
       if (pFogHorn)
         pFogHorn->SetEmittedVolume(pFogHorn->GetEmittedVolume() -
                                    AE_FOG_HORN_VOLUME_DEC);

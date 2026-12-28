@@ -1,4 +1,7 @@
 #include "FileMgr.h"
+#ifndef PLATFORM_3DS
+#include "PS2Disc.h"
+#endif
 #include <direct.h>
 #include <rwcore.h>
 #include <stdio.h>
@@ -110,7 +113,7 @@ bool CFileMgr::SetDirMyDocuments() {
 int32 CFileMgr::LoadFile(const char *pFilename, uint8 *pBuffer,
                          int32 bufferSize, const char *pReadString) {
   FILE *fp = fopen(pFilename, pReadString);
-  if (fp == NULL)
+  if (fp == nullptr)
     return -1;
 
   int32 total = 0;
@@ -143,7 +146,10 @@ s_native CFileMgr::OpenFile(const char *pFilename, const char *pReadString) {
     PortReadBuffered(fp);
   return FILE_HANDLE(fp);
 #else
-  return FILE_HANDLE(fopen(pFilename, pReadString));
+  // #5949: a file of the player's PS2 disc ("PS2:" names, PS2Disc.h)
+  char path[1024];
+  return FILE_HANDLE(
+      fopen(PS2DiscPath(pFilename, path, sizeof(path)), pReadString));
 #endif
 }
 
@@ -168,7 +174,7 @@ int32 CFileMgr::Read(s_native id, char *pData, int32 size) {
 #endif
 }
 
-int32 CFileMgr::Write(s_native id, char *pData, int32 size) {
+int32 CFileMgr::Write(s_native id, const char *pData, int32 size) {
 #ifdef PLATFORM_3DS
   if (PortUnopened(id, "file write without open"))
     return 0;
@@ -251,7 +257,7 @@ int CFileMgr::GetErrorReadWrite(s_native FileHandle) {
 
 int32 CFileMgr::GetCdError() { return 0; }
 
-const char *CFileMgr::GetCdErrorString(int32 err) { return NULL; }
+const char *CFileMgr::GetCdErrorString(int32 err) { return nullptr; }
 
 bool CFileMgr::GetCdFile(const char *pFilename, uint32 &posn, uint32 &size) {
   return false;

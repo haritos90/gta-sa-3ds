@@ -13,13 +13,13 @@ class CVector;
 #define GRIDREF_NUM_SQUARES 10     // real name unknown
 #define GRIDREF_NAME_LENGTH 32     // real name unknown
 
-typedef struct {
+struct sgrid {
   char Name[GRIDREF_NAME_LENGTH];
-} sgrid;
+};
 
-typedef struct {
+struct sGridRefList {
   sgrid grid[GRIDREF_NUM_SQUARES];
-} sGridRefList;
+};
 
 class CGridRef {
 public:
@@ -30,6 +30,6 @@ public:
   static void Init();
   static void GetGridRefPositions(CVector Coors, uint8 *pGridX, uint8 *pGridY);
   static void GetGridRefPositions(uint8 *pGridX, uint8 *pGridY);
-  static char *GetAreaName(uint8 grid_pos_x, uint8 grid_pos_y);
+  static const char *GetAreaName(uint8 grid_pos_x, uint8 grid_pos_y);
   static int GetArtistBugstarID(uint8 grid_pos_x, uint8 grid_pos_y);
 };

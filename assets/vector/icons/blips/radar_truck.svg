@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_truck: hand-built from shapes (Android 64x64 reference). Truck: box van (grey gradients), cab with window and headlight, two wheels.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_truck">
+  <defs>
+    <g id="truck">
+      <path id="box" d="M24,6 H56 Q58,6 58,8 V42 H24 Z"/>
+      <path id="cab" d="M14,16 H30 V44 H7 V27 Q7,22 10,19 Z"/>
+      <circle cx="20" cy="47" r="9"/>
+      <circle cx="43" cy="47" r="9"/>
+    </g>
+    <linearGradient id="box-metal" x1="0" y1="6" x2="0" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a8acb2"/>
+      <stop offset="0.55" stop-color="#7c8086"/>
+      <stop offset="1" stop-color="#55595e"/>
+    </linearGradient>
+    <linearGradient id="cab-metal" x1="7" y1="0" x2="30" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c0c4ca"/>
+      <stop offset="0.55" stop-color="#8c9096"/>
+      <stop offset="1" stop-color="#5c6066"/>
+    </linearGradient>
+    <radialGradient id="tyre-shade" cx="0.45" cy="0.4" r="0.6" >
+      <stop offset="0" stop-color="#6a6a6a"/>
+      <stop offset="1" stop-color="#262626"/>
+    </radialGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the silhouette stroked 11)" style="fill:#000000;stroke:#000000;stroke-width:11;stroke-linejoin:round">
+    <use xlink:href="#truck"/>
+  </g>
+  <g id="box" inkscape:groupmode="layer" inkscape:label="box (gradient #box-metal)" style="fill:url(#box-metal)">
+    <path d="M24,6 H56 Q58,6 58,8 V42 H24 Z"/>
+  </g>
+  <g id="cab" inkscape:groupmode="layer" inkscape:label="cab (gradient #cab-metal)" style="fill:url(#cab-metal)">
+    <path d="M14,16 H30 V44 H7 V27 Q7,22 10,19 Z"/>
+  </g>
+  <g id="window" inkscape:groupmode="layer" inkscape:label="window #f4f6f8" style="fill:#f4f6f8">
+    <path d="M15,19 H27 V30 H10 V27 Q10,23 15,19 Z"/>
+  </g>
+  <g id="headlight" inkscape:groupmode="layer" inkscape:label="headlight #e0a010" style="fill:#e0a010">
+    <rect x="7" y="34" width="4" height="5"/>
+  </g>
+  <g id="wheels" inkscape:groupmode="layer" inkscape:label="wheels (radial gradient #tyre-shade)" style="fill:url(#tyre-shade)">
+    <circle cx="20" cy="47" r="9"/>
+    <circle cx="43" cy="47" r="9"/>
+  </g>
+  <g id="hubs" inkscape:groupmode="layer" inkscape:label="hubs #c8ccd0" style="fill:#c8ccd0">
+    <circle cx="20" cy="47" r="3.2"/>
+    <circle cx="43" cy="47" r="3.2"/>
+  </g>
+</svg>

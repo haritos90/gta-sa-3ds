@@ -50,12 +50,12 @@ class CTaskSimpleGiveCPR : public CTaskSimple {
   float m_nMedicInitialHealth;
 
 public:
-  virtual ~CTaskSimpleGiveCPR();
-  virtual CTask *Clone() const { return new CTaskSimpleGiveCPR(m_pAccident); }
-  virtual int GetTaskType() const { return CTaskTypes::TASK_SIMPLE_GIVE_CPR; }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual bool ProcessPed(CPed *pPed);
+  ~CTaskSimpleGiveCPR() override;
+  CTask *Clone() const override { return new CTaskSimpleGiveCPR(m_pAccident); }
+  int GetTaskType() const override { return CTaskTypes::TASK_SIMPLE_GIVE_CPR; }
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  bool ProcessPed(CPed *pPed) override;
   static void FinishGiveCPRAnimCB(CAnimBlendAssociation *pAnim, void *pData);
 
 private:
@@ -70,16 +70,16 @@ class CTaskComplexTreatAccident : public CTaskComplex {
   CAccident *m_pAccident;
 
 public:
-  virtual ~CTaskComplexTreatAccident();
-  virtual CTask *Clone() const {
+  ~CTaskComplexTreatAccident() override;
+  CTask *Clone() const override {
     return new CTaskComplexTreatAccident(m_pAccident);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_TREAT_ACCIDENT;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 
 private:
   CTaskComplexTreatAccident(CAccident *);
@@ -102,17 +102,17 @@ private:
   bool m_bLeftAmbulance;  // 0x28
 public:
   CTaskComplexMedicTreatInjuredPed(CVehicle *, CPed *, const bool);
-  virtual ~CTaskComplexMedicTreatInjuredPed();
-  virtual CTask *Clone() const {
+  ~CTaskComplexMedicTreatInjuredPed() override;
+  CTask *Clone() const override {
     return new CTaskComplexMedicTreatInjuredPed(m_pAmbulance, m_pColleague,
                                                 m_bIsDriver);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_MEDIC_TREAT_INJURED_PED;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 
 private:
   CTask *CreateSubTask(const int iSubTaskType);
@@ -127,16 +127,16 @@ class CTaskComplexPresentIDToCop : public CTaskComplex {
 
 public:
   CTaskComplexPresentIDToCop(CPed *);
-  virtual ~CTaskComplexPresentIDToCop();
-  virtual CTask *Clone() const {
+  ~CTaskComplexPresentIDToCop() override;
+  CTask *Clone() const override {
     return new CTaskComplexPresentIDToCop(m_pHassleCop);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_PRESENT_ID_TO_COP;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   // libGTASA's DWARF declares this (TaskEmergencyServices.h:283); no libGTASA
   // unit defines it
   CPed *GetHassleCop() const;
@@ -153,17 +153,17 @@ class CTaskComplexDriveFireTruck : public CTaskComplex {
   CFire *m_pNearestFire; // 0x18
 public:
   CTaskComplexDriveFireTruck(CVehicle *, CPed *, const bool);
-  virtual ~CTaskComplexDriveFireTruck();
-  virtual CTask *Clone() const {
+  ~CTaskComplexDriveFireTruck() override;
+  CTask *Clone() const override {
     return new CTaskComplexDriveFireTruck(m_pVehicle, m_pColleague,
                                           m_bIsDriver);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_DRIVE_FIRE_TRUCK;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 
 private:
   CTask *CreateSubTask(const int iSubTaskType, CPed *pPed) const;
@@ -184,21 +184,21 @@ private:
 public:
   CTaskComplexUseSwatRope(const s_native);
   CTaskComplexUseSwatRope(const s_native, CHeli *);
-  virtual ~CTaskComplexUseSwatRope();
-  virtual CTask *Clone() const {
+  ~CTaskComplexUseSwatRope() override;
+  CTask *Clone() const override {
     if (m_bAbseilingFromHeli)
       return new CTaskComplexUseSwatRope(m_iRopeID, m_pHeli);
     else
       return new CTaskComplexUseSwatRope(m_iRopeID);
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual int GetTaskType() const {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_USE_SWAT_ROPE;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   virtual bool IsInterruptable(const CPed *pPed) const { return false; }
   virtual bool AbortUrgently(CPed *pPed) { return false; }
 
@@ -211,16 +211,16 @@ class CTaskComplexUseWaterCannon : public CTaskComplex {
 
 public:
   CTaskComplexUseWaterCannon(CFire *);
-  virtual ~CTaskComplexUseWaterCannon();
-  virtual CTask *Clone() const {
+  ~CTaskComplexUseWaterCannon() override;
+  CTask *Clone() const override {
     return new CTaskComplexUseWaterCannon(m_pFire);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_USE_WATER_CANNON;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 
 private:
   bool ExtinguishFire(CPed *pPed);
@@ -231,16 +231,16 @@ class CTaskComplexExtinguishFireOnFoot : public CTaskComplex {
 
 public:
   CTaskComplexExtinguishFireOnFoot(const CVector &);
-  virtual ~CTaskComplexExtinguishFireOnFoot();
-  virtual CTask *Clone() const {
+  ~CTaskComplexExtinguishFireOnFoot() override;
+  CTask *Clone() const override {
     return new CTaskComplexExtinguishFireOnFoot(m_vFirePos);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_EXTINGUISH_FIRE_ON_FOOT;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   // libGTASA's DWARF declares this (TaskEmergencyServices.h:449); no libGTASA
   // unit defines it
   static CTask *CreateTask();

@@ -26,7 +26,7 @@ void CRemote::GivePlayerRemoteControlledCar(float CoorX, float CoorY,
 
   CoorZ = CWorld::FindGroundZFor3DCoord(CoorX, CoorY,
                                         CoorZ + REMOTE_CAR_GROUND_PROBE_HEIGHT,
-                                        &bFoundGround, NULL);
+                                        &bFoundGround, nullptr);
 
   CoorZ += pNewCar->GetDistanceFromCentreOfMassToBaseOfModel();
 

@@ -9,7 +9,7 @@ enum PainVoices {
   VOICE_PAIN_END,
 };
 
-char gPainVoiceLookup[3][20] = {
+inline char gPainVoiceLookup[3][20] = {
     // clang-format off
     "VOICE_PAIN_CARL",
     "VOICE_PAIN_FEMALE",
@@ -17,13 +17,13 @@ char gPainVoiceLookup[3][20] = {
     // clang-format on
 };
 
-short gPainVoiceToBankLookup[3] = {
+inline short gPainVoiceToBankLookup[3] = {
     // clang-format off
     144, 145, 146,
     // clang-format on
 };
 
-short gPainLookup[22][3][2] = {
+inline short gPainLookup[22][3][2] = {
     // clang-format off
     0, 13, -1, -1, -1, -1,
     14, 24, -1, -1, -1, -1,

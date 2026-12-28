@@ -51,7 +51,8 @@ int32 Interior_c::Office_PlaceEdgeFillers(int32 type, int32 x, int32 y,
       pFurn = g_furnitureMan.GetFurniture(IT_OFFICE, OFFICE_WATERCOOLERS, -1,
                                           m_box->m_status);
       if (pFurn) {
-        AddInteriorInfo(INTINFO_OFFICE_UNIT, attX, attY, (dir + 2) & 3, NULL);
+        AddInteriorInfo(INTINFO_OFFICE_UNIT, attX, attY, (dir + 2) & 3,
+                        nullptr);
       }
       placedWater = true;
     } else if (rand > 75) {
@@ -62,7 +63,8 @@ int32 Interior_c::Office_PlaceEdgeFillers(int32 type, int32 x, int32 y,
       pFurn = g_furnitureMan.GetFurniture(IT_OFFICE, OFFICE_FILINGCABS, -1,
                                           m_box->m_status);
       if (pFurn) {
-        AddInteriorInfo(INTINFO_OFFICE_UNIT, attX, attY, (dir + 2) & 3, NULL);
+        AddInteriorInfo(INTINFO_OFFICE_UNIT, attX, attY, (dir + 2) & 3,
+                        nullptr);
       }
     } else {
       return 1;
@@ -100,7 +102,7 @@ int32 Interior_c::Office_PlaceDesk(int32 tileX, int32 tileY, int32 dir,
   CEntity *pDeskEntity =
       PlaceFurniture(pFurn, deskX, deskY, 0.0f, 1, furnDir, &w, &d, false);
 
-  if (pDeskEntity != NULL) {
+  if (pDeskEntity != nullptr) {
     int32 chairX = tileX;
     int32 chairY = tileY;
 
@@ -177,9 +179,6 @@ int32 Interior_c::Office_PlaceEdgeDesks(int32 type, int32 x, int32 y, int32 dir,
 
   for (int32 i = 0; i < numDesks; i++) {
     int32 deskDir = (dir + 2) & 3;
-    bool8 check1 =
-        false; // check1, check2 unused: libGTASA's DWARF (109, 110, const 0)
-    bool8 check2 = false;
 
     if (wall == 0) {
       len +=

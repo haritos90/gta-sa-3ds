@@ -27,14 +27,14 @@
 #define BANK_READ_SCRATCH_BYTES (256u * 1024u)
 #endif
 
-typedef struct {
+struct tSound {
   int BankOffset;
   int LoopStartOffset;
   unsigned short Frequency;
   short Headroom;
-} tSound;
+};
 
-typedef struct {
+struct tBankSlot {
   unsigned int SRAMAddress;
   unsigned int NumBytes;
   int LoadSemaID;
@@ -42,22 +42,22 @@ typedef struct {
   short Bank;
   short NumSounds;
   tSound Sounds[SFX_BANK_MAX_SOUNDS];
-} tBankSlot;
+};
 
-typedef struct {
+struct tBankLookup {
   unsigned char PackFile;
   unsigned int FileOffset;
   unsigned int NumBytes;
-} tBankLookup;
+};
 
-typedef struct {
+struct tSfxPackFile {
   char BaseFilename[9]; // #4452: 8 characters and the terminator, as Android
                         // has it
   unsigned int
       FileCopyLSNs[10]; // #4452: the copies' disc sectors, as Android has them
-} tSfxPackFile;
+};
 
-typedef struct {
+struct tBankRequest {
   tBankSlot *pBankSlot;
   UInt32 Offset;
   UInt32 NumBytes;
@@ -68,12 +68,12 @@ typedef struct {
   Int16 BankSlot;
   Int16 Sound;
   UInt8 PackFile;
-} tBankRequest;
+};
 
-typedef struct {
+struct tBankHeader {
   Int16 NumSounds;
   tSound Sounds[SFX_BANK_MAX_SOUNDS];
-} tBankHeader;
+};
 
 // Android's loader reads its banks another way, so what's past m_bInitialised
 // comes from this binary, with invented names.

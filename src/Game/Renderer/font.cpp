@@ -487,8 +487,10 @@ static void PrintCharCached3ds(float x, float y, uint8 Character,
                                CSprite2d *ps2Sprites,
                                const CFontRenderState &state,
                                float (*getWidth)(uint8)) {
-  if (y < 0.0f || RsGlobal.screenHeight < y || x < 0.0f ||
-      RsGlobal.screenWidth < x)
+  const float screenX = CSprite2d::ScreenX(x);
+  const float screenY = CSprite2d::ScreenY(y);
+  if (screenY < 0.0f || RsGlobal.screenHeight < screenY || screenX < 0.0f ||
+      RsGlobal.screenWidth < screenX)
     return;
 
   if (ps2Symbol >= FO_PAD_GLYPH_FIRST) {
@@ -609,8 +611,10 @@ void CFont::PrintChar(float x, float y, uint8 Character) {
                      PS2Sprite, RenderState, GetRenderedCharacterWidth);
   return;
 #else
-  if (y < 0.0f || RsGlobal.screenHeight < y || x < 0.0f ||
-      RsGlobal.screenWidth < x)
+  const float screenX = CSprite2d::ScreenX(x);
+  const float screenY = CSprite2d::ScreenY(y);
+  if (screenY < 0.0f || RsGlobal.screenHeight < screenY || screenX < 0.0f ||
+      RsGlobal.screenWidth < screenX)
     return;
 
   // a pad's button glyph (#5634): square, in the box PC gives its PS2 symbols

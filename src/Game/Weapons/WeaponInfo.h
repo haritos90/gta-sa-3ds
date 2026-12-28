@@ -117,7 +117,7 @@ enum eFireType {
   FIRETYPE_LAST_FIRETYPE,
 };
 
-typedef struct {
+struct tAnimAimOffsets {
   float fAimFromX;
   float fAimFromZ;
   float fDuckAimX;
@@ -126,7 +126,7 @@ typedef struct {
   uint16 nReloadSampleB;
   uint16 nReloadSampleCrouchedA;
   uint16 nReloadSampleCrouchedB;
-} tAnimAimOffsets;
+};
 
 // m_nFlags bits
 #define WEAPONINFO_CANAIM 0x1
@@ -203,7 +203,7 @@ public:
   int16 m_nAimOffsetIndex;
   int8 m_defaultCombo;
   int8 m_nCombosAvailable;
-  static char *ms_aWeaponNames[];
+  static const char *ms_aWeaponNames[];
   static tAnimAimOffsets ms_aWeaponAimOffsets[NUM_WEAPON_AIM_OFFSETS];
   // the member functions in libGTASA's DWARF declaration order, which cl writes
   // the copies out in: the original's runs of them follow it (PlayerPed.cpp's
@@ -227,12 +227,7 @@ public:
   int32 GetModelId() { return m_modelId; }
   int32 GetModelId2() { return m_modelId2; }
   int32 GetWeaponFlags() { return m_nFlags; }
-  // ?: rather than != 0: pickups.cpp's copy (454910) tests and setne's, where
-  // != 0 gives neg/sbb. PC's callers read the flags through it (a bool) even
-  // where Android's text has `m_nFlags & ...` (Camera.cpp, PlayerPed.cpp,
-  // TaskJumpFall.cpp): that form tests the dword and doesn't match there (was
-  // FAKEMATCH #2625)
-  bool IsWeaponFlagSet(uint32 flag) { return (m_nFlags & flag) ? true : false; }
+  bool IsWeaponFlagSet(uint32 flag) { return (m_nFlags & flag) != 0; }
   AssocGroupId GetAnimGroup() { return m_animGroup; }
   int16 GetWeaponAmmo() { return m_nAmmo; }
   int16 GetWeaponDamage() { return m_nDamage; }

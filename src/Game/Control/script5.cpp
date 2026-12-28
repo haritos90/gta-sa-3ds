@@ -170,7 +170,7 @@ void CTheScripts::ScriptDebugCircle2D(float x, float y, float radiusX,
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
   RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
 
   DarkLine = (CTimer::GetTimeInMilliseconds() / 64) % 16;
 
@@ -213,7 +213,7 @@ void CTheScripts::ScriptDebugLine3D(float x1, float y1, float z1, float x2,
                                     float y2, float z2, UInt32 Colour1,
                                     UInt32 Colour2) {}
 
-void CTheScripts::RenderTheScriptDebugLines() { Int16 C; }
+void CTheScripts::RenderTheScriptDebugLines() {}
 
 void CTheScripts::HighlightImportantArea(u_native AreaID, float X1, float Y1,
                                          float X2, float Y2, float CentreZ) {
@@ -244,7 +244,7 @@ void CTheScripts::HighlightImportantArea(u_native AreaID, float X1, float Y1,
   else
     Temp.z = CentreZ;
 
-  CShadows::RenderIndicatorShadow(AreaID, SHAD_TYPE_ADDITIVE, NULL, &Temp,
+  CShadows::RenderIndicatorShadow(AreaID, SHAD_TYPE_ADDITIVE, nullptr, &Temp,
                                   MaxX - Temp.x, 0.0f, 0.0f, Temp.y - MaxY, 0);
 }
 
@@ -327,7 +327,7 @@ void CTheScripts::HighlightImportantAngledArea(u_native AreaID, float X1,
   else
     Temp.z = CentreZ;
 
-  CShadows::RenderIndicatorShadow(AreaID, SHAD_TYPE_ADDITIVE, NULL, &Temp,
+  CShadows::RenderIndicatorShadow(AreaID, SHAD_TYPE_ADDITIVE, nullptr, &Temp,
                                   MaxX - Temp.x, 0.0f, 0.0f, Temp.y - MaxY, 0);
 }
 
@@ -572,9 +572,6 @@ void CTheScripts::CleanUpThisObject(CObject *pObj) {
 // it's recorded dual: cl 13 is equivalent and VC10 matches Steam's 48bc30.
 void CTheScripts::ReadObjectNamesFromScript() {
   UInt8 *pCurrentProgramCounter;
-  Int16 CurrentCommand;
-  Int8 CurrentInt8;
-  Int16 CurrentInt16;
   Int32 JumpTo;
   UInt16 ObjectLoop, CharLoop;
 
@@ -583,24 +580,21 @@ void CTheScripts::ReadObjectNamesFromScript() {
   // follow the second GOTO and a segment byte
   pCurrentProgramCounter = ScriptSpace;
 
-  CurrentCommand = ReadInt16FromScript(pCurrentProgramCounter);
-  CurrentInt8 = ReadInt8FromScript(pCurrentProgramCounter);
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3473).
-  // libGTASA's DWARF inlines ReadInt32FromScript for this read (7130); with it
-  // cl differs from +0
+  ReadInt16FromScript(pCurrentProgramCounter);
+  ReadInt8FromScript(pCurrentProgramCounter);
   JumpTo = *(Int32 *)pCurrentProgramCounter;
   pCurrentProgramCounter += 4;
 
   pCurrentProgramCounter = &ScriptSpace[JumpTo];
 
-  CurrentCommand = ReadInt16FromScript(pCurrentProgramCounter);
-  CurrentInt8 = ReadInt8FromScript(pCurrentProgramCounter);
+  ReadInt16FromScript(pCurrentProgramCounter);
+  ReadInt8FromScript(pCurrentProgramCounter);
   JumpTo = *(Int32 *)pCurrentProgramCounter;
   pCurrentProgramCounter += 4;
-  CurrentInt8 = ReadInt8FromScript(pCurrentProgramCounter);
+  ReadInt8FromScript(pCurrentProgramCounter);
 
   NumberOfUsedObjects = ReadInt16FromScript(pCurrentProgramCounter);
-  CurrentInt16 = ReadInt16FromScript(pCurrentProgramCounter);
+  ReadInt16FromScript(pCurrentProgramCounter);
 
   for (ObjectLoop = 0; ObjectLoop < NumberOfUsedObjects; ObjectLoop++) {
     for (CharLoop = 0; CharLoop < USED_OBJECT_NAME_LENGTH; CharLoop++)
@@ -612,10 +606,7 @@ void CTheScripts::ReadObjectNamesFromScript() {
 }
 
 void CTheScripts::UpdateObjectIndices() {
-  UInt16 ObjectLoop,
-      ModelLoop =
-          0; // ModelLoop, Found unused: libGTASA's DWARF (7175, 7176, const 0)
-  Bool8 Found = FALSE;
+  UInt16 ObjectLoop;
 
   for (ObjectLoop = 1; ObjectLoop < NumberOfUsedObjects; ObjectLoop++) {
     UsedObjectArray[ObjectLoop].Index = -1;
@@ -629,8 +620,6 @@ void CTheScripts::UpdateObjectIndices() {
 // CStreamedScripts::ReadStreamedScriptData)
 void CTheScripts::ReadMultiScriptFileOffsetsFromScript() {
   UInt8 *pCurrentProgramCounter;
-  Int16 CurrentCommand;
-  Int8 CurrentInt8;
   Int32 JumpTo;
   UInt16 loop;
 
@@ -638,22 +627,22 @@ void CTheScripts::ReadMultiScriptFileOffsetsFromScript() {
   // the mission scripts' segment
   pCurrentProgramCounter = ScriptSpace;
 
-  CurrentCommand = ReadInt16FromScript(pCurrentProgramCounter);
-  CurrentInt8 = ReadInt8FromScript(pCurrentProgramCounter);
+  ReadInt16FromScript(pCurrentProgramCounter);
+  ReadInt8FromScript(pCurrentProgramCounter);
   JumpTo = ReadInt32FromScript(pCurrentProgramCounter);
 
   pCurrentProgramCounter = &ScriptSpace[JumpTo];
 
-  CurrentCommand = ReadInt16FromScript(pCurrentProgramCounter);
-  CurrentInt8 = ReadInt8FromScript(pCurrentProgramCounter);
+  ReadInt16FromScript(pCurrentProgramCounter);
+  ReadInt8FromScript(pCurrentProgramCounter);
   JumpTo = ReadInt32FromScript(pCurrentProgramCounter);
 
   pCurrentProgramCounter = &ScriptSpace[JumpTo];
 
-  CurrentCommand = ReadInt16FromScript(pCurrentProgramCounter);
-  CurrentInt8 = ReadInt8FromScript(pCurrentProgramCounter);
+  ReadInt16FromScript(pCurrentProgramCounter);
+  ReadInt8FromScript(pCurrentProgramCounter);
   JumpTo = ReadInt32FromScript(pCurrentProgramCounter);
-  CurrentInt8 = ReadInt8FromScript(pCurrentProgramCounter);
+  ReadInt8FromScript(pCurrentProgramCounter);
 
   MainScriptSize = ReadInt32FromScript(pCurrentProgramCounter);
   LargestMissionScriptSize = ReadInt32FromScript(pCurrentProgramCounter);
@@ -689,8 +678,6 @@ void CTheScripts::ClearSpaceForMissionEntity(const CVector &Coors,
   CVehicle *pVehicle;
   UInt16 loop;
 
-  CBaseModelInfo *pModelInfo; // unused
-
   Range = pEnt->GetBoundRadius();
 
   NumberOfCollisions = 0;
@@ -713,7 +700,7 @@ void CTheScripts::ClearSpaceForMissionEntity(const CVector &Coors,
           pPed = (CPed *)pCurrentEnt;
 
           if (pPed->m_nPedFlags.bInVehicle)
-            pCollidingEnts[loop] = NULL;
+            pCollidingEnts[loop] = nullptr;
           break;
         }
       }
@@ -722,7 +709,7 @@ void CTheScripts::ClearSpaceForMissionEntity(const CVector &Coors,
     for (loop = 0; loop < NumberOfCollisions; loop++) {
       pCurrentEnt = pCollidingEnts[loop];
 
-      if (pCurrentEnt != pEnt && pCurrentEnt != NULL) {
+      if (pCurrentEnt != pEnt && pCurrentEnt != nullptr) {
         CColModel &colModel = pEnt->GetColModel();
         CCollisionData *pColData = colModel.GetCollisionData();
 
@@ -733,7 +720,8 @@ void CTheScripts::ClearSpaceForMissionEntity(const CVector &Coors,
 
           NumOfCollisionsForCurrentEnt = CCollision::ProcessColModels(
               pEnt->GetMatrix(), colModel, pCurrentEnt->GetMatrix(),
-              pCurrentEnt->GetColModel(), aTempColPoints, NULL, NULL, false);
+              pCurrentEnt->GetColModel(), aTempColPoints, nullptr, nullptr,
+              false);
 
           if (nStoreLines > 0)
             pColData->m_nNoOfLines = nStoreLines;
@@ -748,7 +736,7 @@ void CTheScripts::ClearSpaceForMissionEntity(const CVector &Coors,
                 if (pVehicle->pDriver) {
                   CPopulation::RemovePed(pVehicle->pDriver);
                   TIDYREF(pVehicle->pDriver, (CEntity **)&pVehicle->pDriver);
-                  pVehicle->pDriver = NULL;
+                  pVehicle->pDriver = nullptr;
                 }
 
                 for (int i = 0; i < pVehicle->m_nMaxPassengers; i++) {
@@ -793,28 +781,28 @@ void CTheScripts::DrawDebugSquare(float X1, float Y1, float X2, float Y2) {
   LinePoint1.y = Y1;
   LinePoint1.z = -1000.0f;
   CWorld::ProcessVerticalLine(LinePoint1, 1000.0f, TestColPoint, TestEntity,
-                              true, false, false, false, true, false, NULL);
+                              true, false, false, false, true, false, nullptr);
   LinePoint1.z = TestColPoint.GetPosition().z + 2.0f;
 
   LinePoint2.x = X2;
   LinePoint2.y = Y1;
   LinePoint2.z = -1000.0f;
   CWorld::ProcessVerticalLine(LinePoint2, 1000.0f, TestColPoint, TestEntity,
-                              true, false, false, false, true, false, NULL);
+                              true, false, false, false, true, false, nullptr);
   LinePoint2.z = TestColPoint.GetPosition().z + 2.0f;
 
   LinePoint3.x = X2;
   LinePoint3.y = Y2;
   LinePoint3.z = -1000.0f;
   CWorld::ProcessVerticalLine(LinePoint3, 1000.0f, TestColPoint, TestEntity,
-                              true, false, false, false, true, false, NULL);
+                              true, false, false, false, true, false, nullptr);
   LinePoint3.z = TestColPoint.GetPosition().z + 2.0f;
 
   LinePoint4.x = X1;
   LinePoint4.y = Y2;
   LinePoint4.z = -1000.0f;
   CWorld::ProcessVerticalLine(LinePoint4, 1000.0f, TestColPoint, TestEntity,
-                              true, false, false, false, true, false, NULL);
+                              true, false, false, false, true, false, nullptr);
   LinePoint4.z = TestColPoint.GetPosition().z + 2.0f;
 
   ScriptDebugLine3D(LinePoint1.x, LinePoint1.y, LinePoint1.z, LinePoint2.x,
@@ -841,28 +829,28 @@ void CTheScripts::DrawDebugAngledSquare(float X1, float Y1, float X2, float Y2,
   LinePoint1.y = Y1;
   LinePoint1.z = -1000.0f;
   CWorld::ProcessVerticalLine(LinePoint1, 1000.0f, TestColPoint, TestEntity,
-                              true, false, false, false, true, false, NULL);
+                              true, false, false, false, true, false, nullptr);
   LinePoint1.z = TestColPoint.GetPosition().z + 2.0f;
 
   LinePoint2.x = X2;
   LinePoint2.y = Y2;
   LinePoint2.z = -1000.0f;
   CWorld::ProcessVerticalLine(LinePoint2, 1000.0f, TestColPoint, TestEntity,
-                              true, false, false, false, true, false, NULL);
+                              true, false, false, false, true, false, nullptr);
   LinePoint2.z = TestColPoint.GetPosition().z + 2.0f;
 
   LinePoint3.x = X3;
   LinePoint3.y = Y3;
   LinePoint3.z = -1000.0f;
   CWorld::ProcessVerticalLine(LinePoint3, 1000.0f, TestColPoint, TestEntity,
-                              true, false, false, false, true, false, NULL);
+                              true, false, false, false, true, false, nullptr);
   LinePoint3.z = TestColPoint.GetPosition().z + 2.0f;
 
   LinePoint4.x = X4;
   LinePoint4.y = Y4;
   LinePoint4.z = -1000.0f;
   CWorld::ProcessVerticalLine(LinePoint4, 1000.0f, TestColPoint, TestEntity,
-                              true, false, false, false, true, false, NULL);
+                              true, false, false, false, true, false, nullptr);
   LinePoint4.z = TestColPoint.GetPosition().z + 2.0f;
 
   ScriptDebugLine3D(LinePoint1.x, LinePoint1.y, LinePoint1.z, LinePoint2.x,
@@ -1649,7 +1637,7 @@ void CRunningScript::CharInAngledAreaCheckCommand(Int32 CurrCommand) {
 
   CVector2D vec1To2, vec1To4, vec1ToPed;
 
-  float DistanceFrom1To2, DistanceFrom1To4Test, DistanceFrom1ToPed;
+  float DistanceFrom1To2, DistanceFrom1To4Test;
 
   switch (CurrCommand) {
   case COMMAND_IS_CHAR_IN_ANGLED_AREA_3D:
@@ -1841,7 +1829,7 @@ void CRunningScript::ObjectInAngledAreaCheckCommand(Int32 CurrCommand) {
 
   CVector2D vec1To2, vec1To4, vec1ToObject;
 
-  float DistanceFrom1To2, DistanceFrom1To4Test, DistanceFrom1ToObject;
+  float DistanceFrom1To2, DistanceFrom1To4Test;
 
   switch (CurrCommand) {
   case COMMAND_IS_OBJECT_IN_ANGLED_AREA_3D:
@@ -1981,7 +1969,7 @@ void CRunningScript::FlameInAngledAreaCheckCommand(Int32 CurrCommand) {
 
   CVector2D vec1To2, vec1To4, vec1ToFlame;
 
-  float DistanceFrom1To2, DistanceFrom1To4Test, DistanceFrom1ToFlame;
+  float DistanceFrom1To2, DistanceFrom1To4Test;
 
   switch (CurrCommand) {
   case COMMAND_IS_FLAME_IN_ANGLED_AREA_3D:

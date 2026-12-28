@@ -6,8 +6,8 @@
 class CEmergencyPed : public CPed {
 public:
   CEmergencyPed(uint32, uint32);
-  virtual ~CEmergencyPed();      // vtable 0
-  virtual void ProcessControl(); // vtable 10
+  ~CEmergencyPed() override;      // vtable 0
+  void ProcessControl() override; // vtable 10
   void MedicAI();
   void FiremanAI();
   bool InRange(CPed *pInjuredPed);

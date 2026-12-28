@@ -24,6 +24,7 @@
 #include <rwcore.h>
 #include <rwplcore.h>
 
+#include <errno.h>
 #include <execinfo.h>
 #include <math.h>
 #include <pthread.h>
@@ -41,6 +42,7 @@
 #include "Core/Clock.h"
 #include "Core/FileMgr.h"
 #include "Core/Game.h"
+#include "Core/GtasamfGame.h"
 #include "Core/GtasamfUi.h"
 #include "Core/Main.h"
 #include "Core/Pad.h"
@@ -127,7 +129,7 @@ void CGamma::init() {
   // PC D3D9: GetDeviceCaps' D3DCAPS2_FULLSCREENGAMMA and
   // D3DCAPS2_CANCALIBRATEGAMMA, and RwD3D9GetCaps' DeclTypes without
   // D3DDTCAPS_DEC3N: RWMBR has no packed normals to drop
-  int count = RwD3D9GetCurrentD3DDevice() != NULL ? 1 : 0;
+  int count = RwD3D9GetCurrentD3DDevice() != nullptr ? 1 : 0;
 
   if (!count) {
     m_bCanSetGamma = count;
@@ -212,7 +214,7 @@ bool ReadRegistryNumber(const char *name, int32 *value) {
   char data[16] = "";
 
   *value = 0;
-  if (ReadRegistryValue(name, data, NULL, sizeof(data) - 1) != 0)
+  if (ReadRegistryValue(name, data, nullptr, sizeof(data) - 1) != 0)
     return false;
   *value = atoi(data);
   return true;
@@ -330,6 +332,39 @@ static void WaitForFrameLimit() {
   next += period;
 }
 
+// The menus' frame limit (#6000, not PC's): the main menu (GS_FRONTEND, which
+// WaitForFrameLimit never held) and the pause menu at 120 fps at most, so a
+// static screen doesn't keep the GPU at full load. The player's own limit
+// stays where it's lower (WaitForFrameLimit keeps it). Only a sleep, never a
+// spin: a menu frame a little late costs nothing. It changes neither the flip
+// (PlayFlipFlags follows FrameLimitInUse alone, so opening the menu never makes
+// Vulkan's swapchain again) nor play's frames: out of the menu it waits for
+// nothing, and its count starts again at the menu's next frame
+#define MENU_FRAME_LIMIT 120
+
+static void WaitForMenuFrameLimit() {
+  static unsigned long long next;
+  int32 limit = FrameLimitInUse();
+
+  if (!FrontEndMenuManager.m_bMenuActive ||
+      (limit > 0 && limit <= MENU_FRAME_LIMIT)) {
+    next = 0;
+    return;
+  }
+  unsigned long long period = 1000000000ull / MENU_FRAME_LIMIT;
+  unsigned long long now = PortNanoseconds();
+  if (next == 0 || (long long)(now - next) > (long long)period)
+    next = now;
+  else if (next > now) {
+    struct timespec wait;
+    wait.tv_sec = (time_t)((next - now) / 1000000000ull);
+    wait.tv_nsec = (long)((next - now) % 1000000000ull);
+    while (nanosleep(&wait, &wait) == -1 && errno == EINTR) {
+    }
+  }
+  next += period;
+}
+
 bool8 GetVerticalSync(); // Frontend_PC.cpp's: Display Setup's Vertical Sync row
                          // (sa.ini's VerticalSync)
 
@@ -405,20 +440,20 @@ RwUInt32 psTimer() { return GetTickCount(); }
 // buffer, as D3D9's X8R8G8B8, #4579); the null renderer has none (NULL, as
 // before: the gallery's JPegCompressScreen and RwGrabScreen need an image)
 RwImage *psGrabScreen(RwCamera *camera) {
-  RwRaster *raster = camera ? RwCameraGetRaster(camera) : NULL;
+  RwRaster *raster = camera ? RwCameraGetRaster(camera) : nullptr;
   RwImage *image;
 
-  if (raster == NULL || RwRasterGetWidth(raster) <= 0 ||
+  if (raster == nullptr || RwRasterGetWidth(raster) <= 0 ||
       RwRasterGetHeight(raster) <= 0)
-    return NULL;
+    return nullptr;
   image =
       RwImageCreate(RwRasterGetWidth(raster), RwRasterGetHeight(raster), 32);
-  if (image == NULL)
-    return NULL;
+  if (image == nullptr)
+    return nullptr;
   RwImageAllocatePixels(image);
   if (!RwImageSetFromRaster(image, raster)) {
     RwImageDestroy(image);
-    return NULL;
+    return nullptr;
   }
   return image;
 }
@@ -524,10 +559,10 @@ RwBool psInitialize() {
   PsGlobal.lastMousePos.y = 0.0f;
   PsGlobal.lastMousePos.x = 0.0f;
   PsGlobal.fullScreen = FALSE;
-  PsGlobal.pDirectInput = NULL;
-  PsGlobal.pMouseDevice = NULL;
-  PsGlobal.pJoy1Device = NULL;
-  PsGlobal.pJoy2Device = NULL;
+  PsGlobal.pDirectInput = nullptr;
+  PsGlobal.pMouseDevice = nullptr;
+  PsGlobal.pJoy1Device = nullptr;
+  PsGlobal.pJoy2Device = nullptr;
   RsGlobal.ps = &PsGlobal;
 
   CFileMgr::Initialise();
@@ -551,7 +586,7 @@ static RwBool FreeVideoModeList() {
     for (RwInt32 i = 0; i < numModes; i++)
       RwFree(arrayOfVideomode[i]);
     RwFree(arrayOfVideomode);
-    arrayOfVideomode = NULL;
+    arrayOfVideomode = nullptr;
   }
   return TRUE;
 }
@@ -577,7 +612,7 @@ extern "C" char **GetVideoModeStringArray_() {
       rwsprintf(text, "%lu X %lu X %lu", (unsigned long)vm.width,
                 (unsigned long)vm.height, (unsigned long)vm.depth);
     } else
-      arrayOfVideomode[i] = NULL;
+      arrayOfVideomode[i] = nullptr;
   }
   return arrayOfVideomode;
 }
@@ -831,7 +866,7 @@ const char *DeviceWindowReason(const PortSelectionDialog &dialog,
     return "Shown as $GTASA_PORT_SELECT=show asked.";
   if (PortWindowStartWindowRequested())
     return "Shown as Shift or a pad's Back was held at the start.";
-  return NULL;
+  return nullptr;
 }
 
 } // namespace
@@ -902,7 +937,7 @@ bool PortSelectDevice() {
   // Frontend_PC.cpp): the saved choices without the window, unless
   // DeviceWindowReason has a reason to show it
   dialog.skipNextTime = GetSkipDeviceWindow() != 0;
-  const char *reason = NULL;
+  const char *reason = nullptr;
   if (dialog.skipNextTime && dialog.numRenderers > 1)
     reason = DeviceWindowReason(dialog, display, saved, rendererCrashed,
                                 crashReported);
@@ -1112,7 +1147,7 @@ HRESULT videoPlayerEvent() {
         break;
       }
 
-      mediaEvent->SetNotifyWindow(NULL, 0, 0);
+      mediaEvent->SetNotifyWindow(0, 0, 0);
     }
   }
 
@@ -1141,31 +1176,31 @@ void ReleaseVideoPlayer() {
     mediaEvent->Release();
   }
 
-  mediaEvent = NULL;
+  mediaEvent = nullptr;
 
   if (videoFilter) {
     videoFilter->Release();
   }
 
-  videoFilter = NULL;
+  videoFilter = nullptr;
 
   if (mediaControl) {
     mediaControl->Release();
   }
 
-  mediaControl = NULL;
+  mediaControl = nullptr;
 
   if (videoWindow) {
     videoWindow->Release();
   }
 
-  videoWindow = NULL;
+  videoWindow = nullptr;
 
   if (graphBuilder) {
     graphBuilder->Release();
   }
 
-  graphBuilder = NULL;
+  graphBuilder = nullptr;
 }
 
 void StopVideoPlayer() {
@@ -1194,13 +1229,13 @@ void CreateVideoPlayer(int cmdShow, const char *file) {
 
   MultiByteToWideChar(CP_ACP, 0, file, -1, wideFile, 255);
 
-  hr = CoInitialize(NULL);
+  hr = CoInitialize(nullptr);
 
   if (FAILED(hr)) {
     return;
   }
 
-  hr = CoCreateInstance(CLSID_FilterGraph, NULL, CLSCTX_INPROC,
+  hr = CoCreateInstance(CLSID_FilterGraph, nullptr, CLSCTX_INPROC,
                         IID_IGraphBuilder, (void **)&graphBuilder);
 
   if (FAILED(hr)) {
@@ -1209,7 +1244,7 @@ void CreateVideoPlayer(int cmdShow, const char *file) {
 
   // osw.cpp calls RenderFile through a slot table of its own
   // (IGraphBuilderSlots), for the original's vtable offset
-  hr = ((IGraphBuilder *)graphBuilder)->RenderFile(wideFile, NULL);
+  hr = ((IGraphBuilder *)graphBuilder)->RenderFile(wideFile, nullptr);
 
   if (FAILED(hr)) {
     return;
@@ -1343,8 +1378,8 @@ HRESULT unused_DiCreate8() {
   HRESULT hr;
 
   if (!PSGLOBAL(pDirectInput)) {
-    hr = DirectInput8Create(NULL, DIRECTINPUT_VERSION, IID_IDirectInput8A,
-                            &PSGLOBAL(pDirectInput), NULL);
+    hr = DirectInput8Create(nullptr, DIRECTINPUT_VERSION, IID_IDirectInput8A,
+                            &PSGLOBAL(pDirectInput), nullptr);
 
     if (FAILED(hr)) {
       return hr;
@@ -1365,7 +1400,7 @@ long DInput_InitMouseDevice(bool exclusive) {
   }
 
   hr = PSDINPUT->CreateDevice(
-      GUID_SysMouse, (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pMouseDevice), NULL);
+      GUID_SysMouse, (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pMouseDevice), nullptr);
 
   if (FAILED(hr)) {
     return hr;
@@ -1390,7 +1425,7 @@ long DInput_InitMouseDevice(bool exclusive) {
 
 int CapturePad(unsigned int padID) {
   DIJOYSTATE2 state;
-  LPDIRECTINPUTDEVICE8A *pad = NULL;
+  LPDIRECTINPUTDEVICE8A *pad = nullptr;
   HRESULT hr;
 
   if (padID == 0) {
@@ -1399,7 +1434,8 @@ int CapturePad(unsigned int padID) {
     pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pJoy2Device);
   }
 
-  if (!*pad) {
+  // (PC's callers ask for pads 0 and 1 only)
+  if (!pad || !*pad) {
     return 0;
   }
 
@@ -1604,7 +1640,7 @@ void DIReleaseMouse() {
   if (PSMOUSE) {
     PSMOUSE->Unacquire();
     PSMOUSE->Release();
-    PSGLOBAL(pMouseDevice) = NULL;
+    PSGLOBAL(pMouseDevice) = nullptr;
   }
 }
 
@@ -1614,15 +1650,18 @@ RwInt32 nPadsEnumerated; // real name unknown: named from its use in diPadEnum
                          // (was unk_c92468)
 
 BOOL CALLBACK diPadEnum(LPCDIDEVICEINSTANCEA instance, LPVOID context) {
-  LPDIRECTINPUTDEVICE8A *pad = NULL;
+  LPDIRECTINPUTDEVICE8A *pad = nullptr;
 
   if (nPadsEnumerated == 0) {
     pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pJoy1Device);
   } else if (nPadsEnumerated == 1) {
     pad = (LPDIRECTINPUTDEVICE8A *)&PSGLOBAL(pJoy2Device);
   }
+  // (the enumeration stops at the second pad, below)
+  if (!pad)
+    return DIENUM_STOP;
 
-  if (!PSDINPUT->CreateDevice(instance->guidInstance, pad, NULL)) {
+  if (!PSDINPUT->CreateDevice(instance->guidInstance, pad, nullptr)) {
     if ((*pad)->SetDataFormat(&c_dfDIJoystick2)) {
       (*pad)->Release();
       return DIENUM_CONTINUE;
@@ -1645,7 +1684,7 @@ BOOL CALLBACK diPadEnum(LPCDIDEVICEINSTANCEA instance, LPVOID context) {
 HRESULT initPads() {
   HRESULT hr;
 
-  hr = PSDINPUT->EnumDevices(DI8DEVCLASS_GAMECTRL, diPadEnum, NULL,
+  hr = PSDINPUT->EnumDevices(DI8DEVCLASS_GAMECTRL, diPadEnum, nullptr,
                              DIEDFL_ATTACHEDONLY);
 
   if (hr) {
@@ -1710,7 +1749,7 @@ void diPadInit() {
 // ---- hot-plug: ReenumeratePads (win/PadDevices.cpp, shared with the Windows
 // exes) ----
 
-char *getDvdGamePath() { return NULL; }
+char *getDvdGamePath() { return nullptr; }
 
 extern "C" void gtaTranslateShiftKey(RsKeyCodes *ck, int down) {
   (void)down;
@@ -1994,7 +2033,7 @@ static __attribute__((noinline)) void *CrashTestWorker(void *) {
   PortLogInfo(
       "crash test: writing through a null pointer on a worker thread\n");
   *crashTestNull = 1;
-  return NULL;
+  return nullptr;
 }
 
 static void CrashTest(const char *which) {
@@ -2002,7 +2041,7 @@ static void CrashTest(const char *which) {
     CrashTestOnMainThread();
   else if (strcmp(which, "worker") == 0) {
     pthread_t thread;
-    if (pthread_create(&thread, NULL, CrashTestWorker, NULL) == 0)
+    if (pthread_create(&thread, nullptr, CrashTestWorker, nullptr) == 0)
       pthread_detach(thread);
   } else
     PortLogInfo(
@@ -2041,12 +2080,27 @@ static void GTASAMF_CDECL GtasamfLog(void *, gtasamf_i32 level,
   PortLog(portLevel, "gtasamf: %s\n", line);
 }
 
+// The game's end before its loop (EXIT or the close button in the selection
+// window, no window or renderer for the chosen one, #5968): gtasamf and SDL
+// stopped here, as at the loop's end. gtasamf's atexit stop isn't enough: exit
+// destroys the statics gtasamf made while it started (its mods' session, its
+// UI) before it runs that stop, and the stop then stops and deletes the freed
+// mod manager again. clang 23 drops the destructor's store of null into the
+// unique_ptr (the object's life is over), so the stop finds it still set:
+// glibc's double free, a SIGABRT on every EXIT. SDL_Quit (PortWindowShutdown)
+// after it, as at the end
+static int EndBeforeLoop(int code) {
+  gtasamf_embed_stop();
+  PortWindowShutdown();
+  return code;
+}
+
 int main(int argc, char **argv) {
   bool8 firstRun = true;
   RwV2d pos;
   uint32 lastState = ~0u;
-  bool trace = getenv("GTASA_PORT_TRACE") != NULL;
-  bool rateTrace = portRateTrace = getenv("GTASA_PORT_RATE") != NULL;
+  bool trace = getenv("GTASA_PORT_TRACE") != nullptr;
+  bool rateTrace = portRateTrace = getenv("GTASA_PORT_RATE") != nullptr;
   int cmdShow = 1; // WinMain's (SW_SHOWNORMAL): CreateVideoPlayer takes it and
                    // doesn't use it
 
@@ -2071,9 +2125,10 @@ int main(int argc, char **argv) {
     return 1;
 
   // gtasamf, the modding framework, built into the game: started before the
-  // game's own initialisation, stopped at the end (and by atexit on the early
-  // returns). Its log goes in the user folder, and its lines to the ports' log
-  // too (GtasamfLog). It never stops the game.
+  // game's own initialisation, stopped at the end (EndBeforeLoop on the early
+  // returns; its atexit stop then has nothing left to do). Its log goes in the
+  // user folder, and its lines to the ports' log too (GtasamfLog). It never
+  // stops the game.
   {
     gtasamf_embed_host gtasamfHost = {sizeof(gtasamf_embed_host),
                                       "sa_modern",
@@ -2081,8 +2136,9 @@ int main(int argc, char **argv) {
                                       GTASA_REVISION,
                                       PortUserDirectory(),
                                       GtasamfLog,
-                                      NULL,
-                                      GtasamfRwTable()};
+                                      nullptr,
+                                      GtasamfRwTable(),
+                                      GtasamfGameTable()};
     gtasamf_embed_start(&gtasamfHost);
   }
 
@@ -2093,14 +2149,16 @@ int main(int argc, char **argv) {
   PortHangWatchdogStart(DescribeGameForHang);
   const char *crashTest = getenv("GTASA_PORT_CRASH_TEST");
 
-  if (!PortWindowInitialise())
+  if (!PortWindowInitialise()) {
+    gtasamf_embed_stop(); // as EndBeforeLoop, with no SDL to quit
     return 1;
+  }
   // the last start's crash report, said once (#5619), before any window; and
   // the selection window shown after it (DeviceWindowReason)
   crashReported = PortCrashNotice();
 
-  if (RsEventHandler(rsINITIALIZE, NULL) == rsEVENTERROR)
-    return 1;
+  if (RsEventHandler(rsINITIALIZE, nullptr) == rsEVENTERROR)
+    return EndBeforeLoop(1);
 
   for (int i = 1; i < argc; i++)
     RsEventHandler(rsPREINITCOMMANDLINE, argv[i]);
@@ -2109,8 +2167,8 @@ int main(int argc, char **argv) {
   // macOS, which has one renderer): EXIT ends the game here, as PC's dialog's
   // does in psSelectDevice
   if (!PortSelectDevice()) {
-    RsEventHandler(rsTERMINATE, NULL);
-    return 0;
+    RsEventHandler(rsTERMINATE, nullptr);
+    return EndBeforeLoop(0);
   }
 
   // the Display Mode (#5808) and the window's place from before, which the
@@ -2123,8 +2181,8 @@ int main(int argc, char **argv) {
   // window): said, and out (#4745)
   if (!PSGLOBAL(hWnd)) {
     PortRendererStartFailed(PortWindowLastError());
-    RsEventHandler(rsTERMINATE, NULL);
-    return 1;
+    RsEventHandler(rsTERMINATE, nullptr);
+    return EndBeforeLoop(1);
   }
   // the window class's WM_SETCURSOR: no system cursor over the window (the
   // menus draw their own)
@@ -2136,15 +2194,16 @@ int main(int argc, char **argv) {
     DInput_InitMouseDevice(false);
     diPadInit();
   }
+  // both the mouse's and the pad's defaults: the control method is the device
+  // used last (#5954)
   ControlsManager.InitDefaultControlConfigMouse(
-      MousePointerStateHelper.GetMouseSetUp(),
-      FrontEndMenuManager.m_ControlMethod == 0);
+      MousePointerStateHelper.GetMouseSetUp(), true);
 
   if (!RsEventHandler(rsRWINITIALIZE, PSGLOBAL(hWnd))) {
     PortWindowDestroy();
     PortRendererStartFailed(PortRenderFailure());
-    RsEventHandler(rsTERMINATE, NULL);
-    return 1;
+    RsEventHandler(rsTERMINATE, nullptr);
+    return EndBeforeLoop(1);
   }
   PortRendererStarted();
 
@@ -2200,7 +2259,7 @@ int main(int argc, char **argv) {
         PortLogInfo("game state %u\n", (unsigned)(lastState = gGameState));
       if (crashTest && gGameState == GS_PLAYING_GAME) {
         CrashTest(crashTest);
-        crashTest = NULL;
+        crashTest = nullptr;
       }
       switch (gGameState) {
       case GS_START_UP:
@@ -2279,8 +2338,10 @@ int main(int argc, char **argv) {
         CLoadingScreen::DoPCTitleFadeOut();
         break;
       case GS_FRONTEND:
-        if (!windowMinimised)
-          RsEventHandler(rsFRONTENDIDLE, NULL);
+        if (!windowMinimised) {
+          WaitForMenuFrameLimit(); // #6000
+          RsEventHandler(rsFRONTENDIDLE, nullptr);
+        }
         // a test run (no input): $GTASA_PORT_PLAY leaves the menu at once, as
         // "start game" does. The menu also ends the user pause its opening
         // started (CMenuManager's exit, Frontend.cpp), or the game's timer
@@ -2299,7 +2360,7 @@ int main(int argc, char **argv) {
         gGameState = GS_INIT_PLAYING_GAME;
         if (!FrontEndMenuManager.WantsToLoad)
           break;
-        // fall through, as osw.cpp's does
+        [[fallthrough]]; // as osw.cpp's does
       case GS_INIT_PLAYING_GAME:
         AudioEngine.StartLoadingTune();
         InitialiseGame();
@@ -2314,6 +2375,7 @@ int main(int argc, char **argv) {
       case GS_PLAYING_GAME: {
         if (bRWInitialised) { // the frame limit (#4932)
           WaitForFrameLimit();
+          WaitForMenuFrameLimit(); // the pause menu's (#6000)
           RsEventHandler(rsIDLE, (void *)TRUE);
         }
         if (rateTrace)
@@ -2380,9 +2442,9 @@ int main(int argc, char **argv) {
     AudioEngine.Shutdown();
   FreeVideoModeList();
   SaveWindowRect();
-  RsEventHandler(rsRWTERMINATE, NULL);
+  RsEventHandler(rsRWTERMINATE, nullptr);
   PortWindowDestroy();
-  RsEventHandler(rsTERMINATE, NULL);
+  RsEventHandler(rsTERMINATE, nullptr);
   gtasamf_embed_stop();
   PortWindowShutdown();
   CMemoryMgr::Shutdown();

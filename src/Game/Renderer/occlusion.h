@@ -26,8 +26,8 @@ class COccluder {
   UInt8 iRotX;    // 0xe
 
 public:
-  Int16 NextInList : 15; // 0x10
-  Int16 bDontStream : 1;
+  Int16 NextInList : 15;  // 0x10
+  UInt16 bDontStream : 1; // unsigned, so true reads back as 1 (#5854)
 
   bool ProcessOneOccluder(CActiveOccluder *pActive);
   bool ProcessLineSegment(Int32 Pnt1, Int32 Pnt2, CActiveOccluder *pActive);

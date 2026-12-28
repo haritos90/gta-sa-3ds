@@ -57,7 +57,7 @@ static bool IsMaterialTranslucent(const RpMaterial *pMaterial) {
 // first, each group keeping its order
 static void DrawTranslucentMeshesLast(RpGeometry *pGeom) {
   RpMeshHeader *pHeader = pGeom->mesh;
-  if (pHeader == NULL || pHeader->numMeshes < 2 ||
+  if (pHeader == nullptr || pHeader->numMeshes < 2 ||
       (RpGeometryGetFlags(pGeom) & rpGEOMETRYNATIVE))
     return;
 
@@ -105,10 +105,13 @@ void CAtomicModelInfo::SetAtomic(RpAtomic *pAtomic) {
   if (GetAnimFileIndex() != -1)
     CAnimManager::AddAnimBlockRef(GetAnimFileIndex());
 
+  // #5993: a prelit-only atomic the PS2 draws with a building pipeline gets its
+  // id first (PC had none and lit it as an object)
+  CCustomBuildingRenderer::SetupPrelitOnlyAtomic(pAtomic, GetHashKey());
   if (CCustomBuildingRenderer::IsCBPCPipelineAttached(pAtomic)) {
     CCustomBuildingRenderer::AtomicSetup(pAtomic);
   } else if (CCarFXRenderer::IsCCPCPipelineAttached(pAtomic)) {
-    CCarFXRenderer::SetCustomFXAtomicRenderPipelinesVMICB(pAtomic, NULL);
+    CCarFXRenderer::SetCustomFXAtomicRenderPipelinesVMICB(pAtomic, nullptr);
   }
 
   if (!GetIsUpgrade() && GetIsTag())
@@ -132,7 +135,7 @@ void CAtomicModelInfo::DeleteRwObject() {
     RwFrame *pFrame = RpAtomicGetFrame((RpAtomic *)m_pRwObject);
     RpAtomicDestroy((RpAtomic *)m_pRwObject);
     RwFrameDestroy(pFrame);
-    m_pRwObject = NULL;
+    m_pRwObject = nullptr;
 
     RemoveTexDictionaryRef();
     if (GetAnimFileIndex() != -1)
@@ -144,12 +147,12 @@ RpAtomic *CAtomicModelInfo::GetAtomicFromDistance(float dist) {
   if (IsVisibleFromDistance(dist))
     return (RpAtomic *)m_pRwObject;
 
-  return NULL;
+  return nullptr;
 }
 
 RwObject *CAtomicModelInfo::CreateInstance(RwMatrix *pMatrix) {
-  if (m_pRwObject == NULL)
-    return NULL;
+  if (m_pRwObject == nullptr)
+    return nullptr;
 
   AddRef();
 
@@ -167,8 +170,8 @@ RwObject *CAtomicModelInfo::CreateInstance(RwMatrix *pMatrix) {
 }
 
 RwObject *CAtomicModelInfo::CreateInstance() {
-  if (m_pRwObject == NULL)
-    return NULL;
+  if (m_pRwObject == nullptr)
+    return nullptr;
 
   AddRef();
 
@@ -193,11 +196,11 @@ void CAtomicModelInfo::SetupVehicleUpgradeFlags(const char *pName) {
     return;
 
   // declared here, as libGTASA's DWARF has it (AtomicModelInfo.cpp:266-269: an
-  // unnamed struct, a char * prefix)
-  typedef struct {
-    char *pPrefix;
+  // unnamed struct, a char * prefix, const here for the literals)
+  struct UpgradePrefix {
+    const char *pPrefix;
     int32 id;
-  } UpgradePrefix;
+  };
 
   // RV (#3296): libGTASA's two prefix tables are function-local statics
   // (DW_OP_addr, 272/288), but PC builds them on the stack, and `static const`
@@ -216,7 +219,7 @@ void CAtomicModelInfo::SetupVehicleUpgradeFlags(const char *pName) {
       {"nto_", VEH_UPGRADE_NITRO},
       {"hydralics", VEH_UPGRADE_HYDRAULICS},
       {"stereo", VEH_UPGRADE_STEREO},
-      {NULL},
+      {nullptr},
   };
   const UpgradePrefix pReplacementPrefixes[NUM_REPLACEMENT_PREFIXES + 1] = {
       {"chss_", CAR_CHASSIS},
@@ -227,13 +230,13 @@ void CAtomicModelInfo::SetupVehicleUpgradeFlags(const char *pName) {
       {"misc_a_", CAR_MISC_A},
       {"misc_b_", CAR_MISC_B},
       {"misc_c_", CAR_MISC_C},
-      {NULL},
+      {nullptr},
   };
 
   m_flags &= MI_BASE_FLAGS_MASK;
 
   int32 i;
-  for (i = 0; pUpgradePrefixes[i].pPrefix != NULL; i++) {
+  for (i = 0; pUpgradePrefixes[i].pPrefix != nullptr; i++) {
     if (!strncmp(pUpgradePrefixes[i].pPrefix, pName,
                  strlen(pUpgradePrefixes[i].pPrefix))) {
       m_flags |=
@@ -242,7 +245,7 @@ void CAtomicModelInfo::SetupVehicleUpgradeFlags(const char *pName) {
     }
   }
 
-  for (i = 0; pReplacementPrefixes[i].pPrefix != NULL; i++) {
+  for (i = 0; pReplacementPrefixes[i].pPrefix != nullptr; i++) {
     if (!strncmp(pReplacementPrefixes[i].pPrefix, pName,
                  strlen(pReplacementPrefixes[i].pPrefix))) {
       m_flags |= MI_IS_UPGRADE | MI_REPLACEMENT_UPGRADE |
@@ -254,7 +257,6 @@ void CAtomicModelInfo::SetupVehicleUpgradeFlags(const char *pName) {
 
 CTimeInfo *CTimeInfo::FindOtherTimeModel(const char *pName) {
   char otherName[24];
-  bool isNightTimeObj = false; // unused: libGTASA's DWARF (399, const 0)
   char *pIdentifier;
   int32 i;
   CBaseModelInfo *pModelInfo;
@@ -262,12 +264,12 @@ CTimeInfo *CTimeInfo::FindOtherTimeModel(const char *pName) {
 
   strcpy(otherName, pName);
 
-  if ((pIdentifier = strstr(otherName, "_nt")) != NULL) {
+  if ((pIdentifier = strstr(otherName, "_nt")) != nullptr) {
     strncpy(pIdentifier, "_dy", 4);
-  } else if ((pIdentifier = strstr(otherName, "_dy")) != NULL) {
+  } else if ((pIdentifier = strstr(otherName, "_dy")) != nullptr) {
     strncpy(pIdentifier, "_nt", 4);
   } else {
-    return NULL;
+    return nullptr;
   }
 
   uint32 key = CKeyGen::GetUppercaseKey(otherName);
@@ -284,7 +286,7 @@ CTimeInfo *CTimeInfo::FindOtherTimeModel(const char *pName) {
   }
 
   if (i == NUM_MODEL_INFOS)
-    return NULL;
+    return nullptr;
 
   m_otherModel = i;
   return pTimeInfo;
@@ -292,23 +294,25 @@ CTimeInfo *CTimeInfo::FindOtherTimeModel(const char *pName) {
 
 void CDamageAtomicModelInfo::Init() {
   CAtomicModelInfo::Init();
-  m_pDamageAtomic = NULL;
+  m_pDamageAtomic = nullptr;
 }
 
 void CDamageAtomicModelInfo::SetDamagedAtomic(RpAtomic *pAtomic) {
   m_pDamageAtomic = pAtomic;
 
+  // #5993: as SetAtomic
+  CCustomBuildingRenderer::SetupPrelitOnlyAtomic(pAtomic, GetHashKey());
   if (CCustomBuildingRenderer::IsCBPCPipelineAttached(pAtomic)) {
     CCustomBuildingRenderer::AtomicSetup(pAtomic);
   } else if (CCarFXRenderer::IsCCPCPipelineAttached(pAtomic)) {
-    CCarFXRenderer::SetCustomFXAtomicRenderPipelinesVMICB(pAtomic, NULL);
+    CCarFXRenderer::SetCustomFXAtomicRenderPipelinesVMICB(pAtomic, nullptr);
   }
 }
 
 RwObject *CDamageAtomicModelInfo::CreateInstance(RwMatrix *pMatrix) {
   if (m_bCreateDamagedVersion) {
-    if (m_pDamageAtomic == NULL)
-      return NULL;
+    if (m_pDamageAtomic == nullptr)
+      return nullptr;
 
 #ifdef PLATFORM_3DS
     PortHeapRequiredScope cloneScope;
@@ -325,8 +329,8 @@ RwObject *CDamageAtomicModelInfo::CreateInstance(RwMatrix *pMatrix) {
 
 RwObject *CDamageAtomicModelInfo::CreateInstance() {
   if (m_bCreateDamagedVersion) {
-    if (m_pDamageAtomic == NULL)
-      return NULL;
+    if (m_pDamageAtomic == nullptr)
+      return nullptr;
 
 #ifdef PLATFORM_3DS
     PortHeapRequiredScope cloneScope;
@@ -345,7 +349,7 @@ void CDamageAtomicModelInfo::DeleteRwObject() {
     RwFrame *pFrame = RpAtomicGetFrame(m_pDamageAtomic);
     RpAtomicDestroy(m_pDamageAtomic);
     RwFrameDestroy(pFrame);
-    m_pDamageAtomic = NULL;
+    m_pDamageAtomic = nullptr;
   }
 
   CAtomicModelInfo::DeleteRwObject();

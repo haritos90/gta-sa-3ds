@@ -2,4 +2,4 @@
 // them.
 #pragma once
 
-typedef double GLdouble;
+using GLdouble = double;

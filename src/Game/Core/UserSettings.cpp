@@ -64,7 +64,7 @@ int KeyIndex(const std::string &section, const std::string &key) {
 
 const UserSettingsKey *FindSchemaKey(const char *section, const char *key) {
   int i = KeyIndex(section, key);
-  return i < NUM_USER_SETTINGS_KEYS ? &UserSettingsKeys[i] : NULL;
+  return i < NUM_USER_SETTINGS_KEYS ? &UserSettingsKeys[i] : nullptr;
 }
 
 } // namespace
@@ -227,19 +227,28 @@ void CIniDocument::Remove(const char *section, const char *key) {
 
 // ---- the keys ----
 
-const char *const UserSettingsSections[] = {"Display",  "Audio", "Controls",
-                                            "Bindings", "Game",  "Port"};
+const char *const UserSettingsSections[] = {
+    "Display",
+    "Audio",
+    "Controls",
+    "Bindings",
+#ifndef PLATFORM_3DS
+    "Player2",
+    "Player2Bindings",
+#endif
+    "Game",
+    "Port"};
 const int NUM_USER_SETTINGS_SECTIONS =
     sizeof(UserSettingsSections) / sizeof(UserSettingsSections[0]);
 
 // each section's description, above its header in a new file
 static const char *const SectionDescriptions[] = {
     // Display
-    NULL,
+    nullptr,
     // Audio
-    NULL,
+    nullptr,
     // Controls
-    NULL,
+    nullptr,
     // Bindings
     "; Each action's controls, in the order the menu lists them, separated by "
     "commas: Key:<key> and Key2:<key> (the\n"
@@ -257,8 +266,16 @@ static const char *const SectionDescriptions[] = {
     "LT, RT, LB, RB, Back, LS, RS, Start,\n"
     "; DpadUp, DpadRight, DpadDown, DpadLeft, or 1 to 16 (another joypad's "
     "button numbers, PC's JOY1 to JOY16).",
+#ifndef PLATFORM_3DS
+    // Player2
+    "; The second player's pad in the two-player games (#5954): the pad that "
+    "starts a game at its 2 PLAYER pickup.",
+    // Player2Bindings
+    "; The second player's pad's controls: Pad:<button> only, as in "
+    "[Bindings]; nothing after the = for none.",
+#endif
     // Game
-    NULL,
+    nullptr,
 // Port
 #ifdef PLATFORM_3DS
     "; New Nintendo 3DS display, visual effect, and bottom-screen settings.",
@@ -395,6 +412,10 @@ const UserSettingsKey UserSettingsKeys[] = {
      "Display > Graphics' PS2 Visuals: 1 takes the PlayStation 2's look (its "
      "post effects and timecycp.dat's colours"
      " so far), 0 (the default) is PC's"},
+    {"Display", "VectorArt",
+     "Display > Graphics' Vector Map and Icons: 1 (the default) draws the "
+     "radar "
+     "map and the icons from vector/'s SVG files, 0 is PC's textures"},
     {"Display", "RenderScale",
      "The 3D scene's resolution over the screen's, 0.5 to 4 (1 the default): "
      "above 1 supersampled, below 1 upscaled;"
@@ -487,6 +508,10 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Controls", "ControlMap",
      "Button and stick mapping, written by the Controls menu (none: the "
      "default layout)"},
+#else
+    {"Controls", "StickSensitivity",
+     "Joypad Settings' Stick Sensitivity: the right stick's camera and aim, 50 "
+     "to 200 (percent; 100 the default, PC's)"},
 #endif
 #define BINDING(name) {"Bindings", #name, NULL}
     BINDING(PED_FIREWEAPON),
@@ -548,6 +573,80 @@ const UserSettingsKey UserSettingsKeys[] = {
     BINDING(TAKE_SCREEN_SHOT),
     BINDING(SHOW_MOUSE_POINTER_TOGGLE),
     BINDING(SWITCH_CAM_DEBUG_MENU),
+#ifndef PLATFORM_3DS
+    // the second player's pad (#5954): Controller Setup with Player 2
+    // chosen. The keyboard and the mouse are always the first player's
+    {"Player2", "InvertPadLeftX", "0 or 1"},
+    {"Player2", "InvertPadLeftY", "0 or 1"},
+    {"Player2", "InvertPadRightX", "0 or 1"},
+    {"Player2", "InvertPadRightY", "0 or 1"},
+    {"Player2", "InvertPadLeftAxis", "0 or 1"},
+    {"Player2", "InvertPadRightAxis", "0 or 1"},
+    {"Player2", "Vibration", "1 the pad shakes, 0 it doesn't"},
+    {"Player2", "StickSensitivity",
+     "The right stick's camera and aim, 50 to 200 (percent; 100 the default)"},
+#define PLAYER2_BINDING(name) {"Player2Bindings", #name, NULL}
+    PLAYER2_BINDING(PED_FIREWEAPON),
+    PLAYER2_BINDING(PED_FIREWEAPON_ALT),
+    PLAYER2_BINDING(PED_CYCLE_WEAPON_RIGHT),
+    PLAYER2_BINDING(PED_CYCLE_WEAPON_LEFT),
+    PLAYER2_BINDING(GO_FORWARD),
+    PLAYER2_BINDING(GO_BACK),
+    PLAYER2_BINDING(GO_LEFT),
+    PLAYER2_BINDING(GO_RIGHT),
+    PLAYER2_BINDING(PED_SNIPER_ZOOM_IN),
+    PLAYER2_BINDING(PED_SNIPER_ZOOM_OUT),
+    PLAYER2_BINDING(VEHICLE_ENTER_EXIT),
+    PLAYER2_BINDING(CAMERA_CHANGE_VIEW_ALL_SITUATIONS),
+    PLAYER2_BINDING(PED_JUMPING),
+    PLAYER2_BINDING(PED_SPRINT),
+    PLAYER2_BINDING(PED_LOOKBEHIND),
+    PLAYER2_BINDING(PED_DUCK),
+    PLAYER2_BINDING(PED_ANSWER_PHONE),
+    PLAYER2_BINDING(PED_WALK),
+    PLAYER2_BINDING(VEHICLE_FIREWEAPON),
+    PLAYER2_BINDING(VEHICLE_FIREWEAPON_ALT),
+    PLAYER2_BINDING(VEHICLE_STEER_LEFT),
+    PLAYER2_BINDING(VEHICLE_STEER_RIGHT),
+    PLAYER2_BINDING(VEHICLE_STEER_UP),
+    PLAYER2_BINDING(VEHICLE_STEER_DOWN),
+    PLAYER2_BINDING(VEHICLE_ACCELERATE),
+    PLAYER2_BINDING(VEHICLE_BRAKE),
+    PLAYER2_BINDING(VEHICLE_RADIO_STATION_UP),
+    PLAYER2_BINDING(VEHICLE_RADIO_STATION_DOWN),
+    PLAYER2_BINDING(VEHICLE_RADIO_TRACK_SKIP),
+    PLAYER2_BINDING(VEHICLE_HORN),
+    PLAYER2_BINDING(TOGGLE_SUBMISSIONS),
+    PLAYER2_BINDING(VEHICLE_HANDBRAKE),
+    PLAYER2_BINDING(PED_1RST_PERSON_LOOK_LEFT),
+    PLAYER2_BINDING(PED_1RST_PERSON_LOOK_RIGHT),
+    PLAYER2_BINDING(VEHICLE_LOOKLEFT),
+    PLAYER2_BINDING(VEHICLE_LOOKRIGHT),
+    PLAYER2_BINDING(VEHICLE_LOOKBEHIND),
+    PLAYER2_BINDING(VEHICLE_MOUSELOOK),
+    PLAYER2_BINDING(VEHICLE_TURRETLEFT),
+    PLAYER2_BINDING(VEHICLE_TURRETRIGHT),
+    PLAYER2_BINDING(VEHICLE_TURRETUP),
+    PLAYER2_BINDING(VEHICLE_TURRETDOWN),
+    PLAYER2_BINDING(PED_CYCLE_TARGET_LEFT),
+    PLAYER2_BINDING(PED_CYCLE_TARGET_RIGHT),
+    PLAYER2_BINDING(PED_CENTER_CAMERA_BEHIND_PLAYER),
+    PLAYER2_BINDING(PED_LOCK_TARGET),
+    PLAYER2_BINDING(NETWORK_TALK),
+    PLAYER2_BINDING(CONVERSATION_YES),
+    PLAYER2_BINDING(CONVERSATION_NO),
+    PLAYER2_BINDING(GROUP_CONTROL_FWD),
+    PLAYER2_BINDING(GROUP_CONTROL_BWD),
+    PLAYER2_BINDING(PED_1RST_PERSON_LOOK_UP),
+    PLAYER2_BINDING(PED_1RST_PERSON_LOOK_DOWN),
+    PLAYER2_BINDING(NUM_OF_1STPERSON_ACTIONS),
+    PLAYER2_BINDING(TOGGLE_DPAD),
+    PLAYER2_BINDING(SWITCH_DEBUG_CAM_ON),
+    PLAYER2_BINDING(TAKE_SCREEN_SHOT),
+    PLAYER2_BINDING(SHOW_MOUSE_POINTER_TOGGLE),
+    PLAYER2_BINDING(SWITCH_CAM_DEBUG_MENU),
+#undef PLAYER2_BINDING
+#endif
 #undef BINDING
     {"Game", "Language", "English, French, German, Italian or Spanish"},
 #ifdef PLATFORM_3DS
@@ -669,23 +768,23 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Port", "FpsCounter",
      "0 hides the frame counter (the default), 1 shows it"},
 #endif
-    {"Port", "RendererNote", NULL},
-    {"Port", "RendererStarting", NULL},
-    {"Port", "CrashReportShown", NULL},
-    {"Port", "ImportedVideoMode", NULL},
+    {"Port", "RendererNote", nullptr},
+    {"Port", "RendererStarting", nullptr},
+    {"Port", "CrashReportShown", nullptr},
+    {"Port", "ImportedVideoMode", nullptr},
 #ifdef PLATFORM_3DS
-    {"Port", "WorldShadows", NULL},
-    {"Port", "HeatHaze", NULL},
-    {"Port", "SkyCut", NULL},
-    {"Port", "MipFilter", NULL},
-    {"Port", "BottomMapRate", NULL},
-    {"Port", "FontOutline", NULL},
-    {"Port", "WorldLimits", NULL},
-    {"Port", "PedDensity", NULL},
-    {"Port", "VehicleDensity", NULL},
-    {"Port", "FarStagger", NULL},
+    {"Port", "WorldShadows", nullptr},
+    {"Port", "HeatHaze", nullptr},
+    {"Port", "SkyCut", nullptr},
+    {"Port", "MipFilter", nullptr},
+    {"Port", "BottomMapRate", nullptr},
+    {"Port", "FontOutline", nullptr},
+    {"Port", "WorldLimits", nullptr},
+    {"Port", "PedDensity", nullptr},
+    {"Port", "VehicleDensity", nullptr},
+    {"Port", "FarStagger", nullptr},
 #else
-    {"Port", "WindowRect", NULL},
+    {"Port", "WindowRect", nullptr},
 #endif
 };
 const int NUM_USER_SETTINGS_KEYS =
@@ -788,7 +887,7 @@ std::string FloatText(float value) {
   char text[64];
   for (int digits = 6; digits <= 9; digits++) {
     sprintf(text, "%.*g", digits, (double)value);
-    if ((float)strtod(text, NULL) == value)
+    if ((float)strtod(text, nullptr) == value)
       break;
   }
   return text;
@@ -812,7 +911,7 @@ bool ParseFloat(const std::string &text, float *value) {
   char *end;
   double number = strtod(text.c_str(), &end);
   // a number, not NaN or an infinity
-  if (*end != '\0' || number - number != 0.0)
+  if (*end != '\0' || !isfinite(number))
     return false;
   *value = (float)number;
   return true;
@@ -1304,7 +1403,7 @@ const int SET_FILE_VERSION = 6;
 // PCSave.cpp's TopLineEmptyFile
 const char SET_FILE_EMPTY[] = "THIS FILE IS NOT VALID YET";
 
-bool IsFiniteNumber(float value) { return value - value == 0.0f; }
+bool IsFiniteNumber(float value) { return isfinite(value); }
 
 } // namespace
 
@@ -1435,12 +1534,13 @@ struct NamedKey {
 };
 
 const NamedKey NamedKeys[] = {
-    {"Renderer", "Display", "Renderer", false, NamedKey::TEXT, 0, 0, NULL},
+    {"Renderer", "Display", "Renderer", false, NamedKey::TEXT, 0, 0, nullptr},
     {"Adapter", "Display", "Display", false, NamedKey::NUMBER, 0, 63,
-     NULL}, // the Windows exes'
+     nullptr}, // the Windows exes'
     {"Display", "Display", "Display", false, NamedKey::NUMBER, 0, 63,
-     NULL}, // the ports'
-    {"VideoMode", "Display", "Resolution", false, NamedKey::TEXT, 0, 0, NULL},
+     nullptr}, // the ports'
+    {"VideoMode", "Display", "Resolution", false, NamedKey::TEXT, 0, 0,
+     nullptr},
 #ifndef PLATFORM_3DS
     {"WindowMode", "Display", "WindowMode", false, NamedKey::TEXT, 0, 0,
      "fullscreen"}, // #5808
@@ -1448,7 +1548,7 @@ const NamedKey NamedKeys[] = {
     {"SkipDeviceWindow", "Display", "SkipDeviceWindow", false, NamedKey::BOOL,
      0, 1, "0"},
     {"FrameLimit", "Display", "FrameLimit", false, NamedKey::NUMBER, 0, 1000,
-     NULL},
+     nullptr},
     {"AllowTearing", "Display", "VerticalSync", true, NamedKey::BOOL, 0, 1,
      "1"},
     {"FramePacing", "Display", "FramePacing", false, NamedKey::BOOL, 0, 1, "0"},
@@ -1461,6 +1561,8 @@ const NamedKey NamedKeys[] = {
 #else
     {"PS2Visuals", "Display", "PS2Visuals", false, NamedKey::BOOL, 0, 1,
      "0"}, // #5791
+    {"VectorArt", "Display", "VectorArt", false, NamedKey::BOOL, 0, 1,
+     "1"}, // #5977
     {"RenderScale", "Display", "RenderScale", false, NamedKey::TEXT, 0, 0,
      "1.00"}, // #5816
     {"CarSpawnDistance", "Display", "CarSpawnDistance", false, NamedKey::TEXT,
@@ -1519,14 +1621,32 @@ const NamedKey NamedKeys[] = {
      NamedKey::CLAMPED, 10, 300, "50"},
     {"GyroLockBreak", "Controls", "GyroLockBreak", false, NamedKey::CLAMPED, 0,
      3, "2"},
-    {"GyroBias", "Controls", "GyroBias", false, NamedKey::TEXT, 0, 0, NULL},
-    {"ControlMap", "Controls", "ControlMap", false, NamedKey::TEXT, 0, 0, NULL},
-#endif
-#ifdef PLATFORM_3DS
+    {"GyroBias", "Controls", "GyroBias", false, NamedKey::TEXT, 0, 0, nullptr},
+    {"ControlMap", "Controls", "ControlMap", false, NamedKey::TEXT, 0, 0,
+     nullptr},
     {"PortLanguage", "Game", "PortLanguage", false, NamedKey::TEXT, 0, 0,
      "auto"},
     {"SkipIntro", "Game", "SkipIntro", false, NamedKey::BOOL, 0, 1, "0"},
 #else
+    // #5954: each player's right stick, and the second player's pad
+    {"StickSensitivity", "Controls", "StickSensitivity", false,
+     NamedKey::NUMBER, 50, 200, "100"},
+    {"Player2InvertPadLeftX", "Player2", "InvertPadLeftX", false,
+     NamedKey::BOOL, 0, 1, "0"},
+    {"Player2InvertPadLeftY", "Player2", "InvertPadLeftY", false,
+     NamedKey::BOOL, 0, 1, "0"},
+    {"Player2InvertPadRightX", "Player2", "InvertPadRightX", false,
+     NamedKey::BOOL, 0, 1, "0"},
+    {"Player2InvertPadRightY", "Player2", "InvertPadRightY", false,
+     NamedKey::BOOL, 0, 1, "0"},
+    {"Player2InvertPadLeftAxis", "Player2", "InvertPadLeftAxis", false,
+     NamedKey::BOOL, 0, 1, "0"},
+    {"Player2InvertPadRightAxis", "Player2", "InvertPadRightAxis", false,
+     NamedKey::BOOL, 0, 1, "0"},
+    {"Player2Vibration", "Player2", "Vibration", false, NamedKey::BOOL, 0, 1,
+     "1"},
+    {"Player2StickSensitivity", "Player2", "StickSensitivity", false,
+     NamedKey::NUMBER, 50, 200, "100"},
     {"SkipIntro", "Game", "SkipIntro", false, NamedKey::BOOL, 0, 1,
      "1"}, // on by default since #5683
     {"DiscordPresence", "Game", "DiscordPresence", false, NamedKey::BOOL, 0, 1,
@@ -1594,14 +1714,15 @@ const NamedKey NamedKeys[] = {
      0, 16, "16"},
     {"FpsCounter", "Port", "FpsCounter", false, NamedKey::BOOL, 0, 1, "0"},
 #endif
-    {"RendererNote", "Port", "RendererNote", false, NamedKey::TEXT, 0, 0, NULL},
+    {"RendererNote", "Port", "RendererNote", false, NamedKey::TEXT, 0, 0,
+     nullptr},
     {"RendererStarting", "Port", "RendererStarting", false, NamedKey::TEXT, 0,
-     0, NULL},
+     0, nullptr},
     {"CrashReportShown", "Port", "CrashReportShown", false, NamedKey::TEXT, 0,
-     0, NULL},
+     0, nullptr},
 #ifndef PLATFORM_3DS
     {"WindowRect", "Port", "WindowRect", false, NamedKey::TEXT, 0, 0,
-     NULL}, // #5808: the window's place
+     nullptr}, // #5808: the window's place
 #endif
 };
 
@@ -1610,7 +1731,7 @@ const NamedKey *FindNamed(const char *name) {
     if (strcmp(NamedKeys[i].name, name) == 0)
       return &NamedKeys[i];
   }
-  return NULL;
+  return nullptr;
 }
 
 // a 0/1 value's opposite, as the registry's AllowTearing is VerticalSync's: "1"
@@ -1741,8 +1862,11 @@ bool ReadWholeFile(const std::string &path, std::string *text, bool *missing) {
   long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
   bool whole = size >= 0 && fseek(file, 0, SEEK_SET) == 0;
 #endif
-  while ((length = fread(buffer, 1, sizeof(buffer), file)) > 0)
+  // a short read is the end (or an error): stop there
+  do {
+    length = fread(buffer, 1, sizeof(buffer), file);
     text->append(buffer, length);
+  } while (length == sizeof(buffer));
 #ifdef PLATFORM_3DS
   whole = whole && !ferror(file) && text->size() == (size_t)size;
 #endif
@@ -1824,12 +1948,11 @@ void LoadDocument() {
   std::string text;
   bool missing;
 #ifdef PLATFORM_3DS
-  if (ReadSettingsFile(path, &text, &missing))
+  if (ReadSettingsFile(path, &text, &missing)) {
 #else
-  if (ReadWholeFile(path, &text, &missing))
+  if (ReadWholeFile(path, &text, &missing)) {
 #endif
-  {
-    if (memchr(text.data(), 0, text.size())) {
+    if (text.find('\0') != std::string::npos) {
       // not a text file (a disk's damage, another program's file): kept aside
       // as sa.ini.bad, and the defaults
 #ifdef PLATFORM_3DS
@@ -1918,7 +2041,7 @@ void Load() {
   std::string logFile;
   bool logged =
       TheDocument().Get("Game", "LogFile", &logFile) && logFile == "1";
-  PortLogSetFile(logged ? FolderPath("gta_sa.log").c_str() : NULL);
+  PortLogSetFile(logged ? FolderPath("gta_sa.log").c_str() : nullptr);
 #endif
 }
 

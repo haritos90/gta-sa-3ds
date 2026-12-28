@@ -7,7 +7,7 @@ GladGLContext gtasa_gl = {};
 
 namespace {
 GLADapiproc Load(void *user, const char *name) {
-  typedef void *(*GetProcAddressFunction)(const char *);
+  using GetProcAddressFunction = void *(*)(const char *);
   GetProcAddressFunction getProcAddress = *(GetProcAddressFunction *)user;
   return (GLADapiproc)getProcAddress(name);
 }
@@ -42,7 +42,7 @@ void PortGLShaderSource(GLuint shader, GLsizei count,
       memcpy(source + 13, strings[0], size);
       source[13 + size] = '\0';
       const GLchar *sources[] = {source};
-      glShaderSource(shader, 1, sources, NULL);
+      glShaderSource(shader, 1, sources, nullptr);
       free(source);
       return;
     }

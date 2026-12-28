@@ -260,10 +260,6 @@ static float sfWindOffset;
 static bool sbWindOffset = true;
 static float sfWindFreq;
 static float sfOldFreqLeft = 1.0f;
-// 1.0 too, which nothing reads (Android has nothing here)
-// real name unknown: nothing reads it; a gap in the DWARF's order after
-// sfOldFreqLeft, named after it (was unk_8cc2c8)
-static float sfOldFreqRight = 1.0f;
 static float AE_SWITCH_PROBABILITY = 0.07f;
 static float fWindRatioLowerRange[3][2] = {
     {0.0f, 0.0f}, {0.3f, 0.4f}, {1.0001f, 0.5f}};
@@ -313,10 +309,9 @@ void CAEWeatherAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime) {
   CVector vPlayerMoveSpeed(0.0f, 0.0f, 0.0f);
   CVector vEntityMoveSpeed(0.0f, 0.0f, 0.0f);
   CVector vRelativeMoveSpeed;
-  static CEntity *pLastEntityLeft = NULL;
-  static CEntity *pLastEntityRight = NULL;
-  float fHeightRatio, fWindRatioLower, fWindRatioUpper, fWind, fWindRatio,
-      fWindFreq;
+  static CEntity *pLastEntityLeft = nullptr;
+  static CEntity *pLastEntityRight = nullptr;
+  float fHeightRatio, fWindRatioLower, fWindRatioUpper, fWind, fWindRatio;
 
   if (PlayTime <= 0)
     return;
@@ -328,10 +323,10 @@ void CAEWeatherAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime) {
             20.0f;
     FadeInMs = (1 - CWeather::LightningDuration / 20) * 500 + 100;
 
-    if (PlayTime <= FadeInMs)
+    if ((UInt32)PlayTime <= FadeInMs)
       pSound->SetEmittedVolume(
           fEventVolume + CMaths::Log10((float)PlayTime / FadeInMs) * 20.0f);
-    else if (PlayTime <= FadeInMs + 200 && fEventVolume > 0.0f) {
+    else if ((UInt32)PlayTime <= FadeInMs + 200 && fEventVolume > 0.0f) {
       fLinearVolume = CMaths::Pow(10.0f, fEventVolume / 20.0f);
       pSound->SetEmittedVolume(
           CMaths::Log10(fLinearVolume + (1.0f - fLinearVolume) *
@@ -417,7 +412,7 @@ void CAEWeatherAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime) {
       vLeftStartOffset.Normalise();
       CVector vLeftEndOffset = vLeftStartOffset * 4.0f;
 
-      CEntity *pEntity = NULL;
+      CEntity *pEntity = nullptr;
       CColPoint CamColPoint;
 
       if (*pSound->GetpPosition() == vLeft65) {

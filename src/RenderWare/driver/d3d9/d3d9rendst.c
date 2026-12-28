@@ -8,15 +8,11 @@
 /* The numbers left in this file: the colour bytes' 1/255 to a unit float and
    the border colour's opaque black (0xff000000) (#4452) */
 
-/* The file's RCS id, which the exe holds with these bytes */
 /* New (sa_modern #5781): where linear fog is whole, when not 0: the game draws
  * past the far clip it fogs to (Main.cpp's BeginFarClipBeyondFog, which defines
  * it: the Windows exe links this driver and RWMBR's together), so what crosses
  * it isn't cut off there. 0 is RenderWare's: the camera's far plane */
 extern RwReal _rwFogEndOverride;
-
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/d3d9/d3d9rendst.c#1 $";
 
 /* The D3D9 driver's render state cache (the SDK's driver/d3d9/d3d9rendst.obj in
    rwcore.lib, stamped 48 build 9044, which has the game's bytes). Android's
@@ -433,26 +429,8 @@ RwBool RwD3D9SetSurfaceProperties(const RwSurfaceProperties *surfaceProps,
 /* The caches' clearing, which _rwD3D9RenderStateOpen and
    _rwD3D9RenderStateReset both start with, one function per cache, as
    d3d9device.c clears its own (D3D9ClearCacheShaders, D3D9ClearCacheMatrix).
-   VC6 expands all four into both callers, so the SDK object has no copy of
-   them: real names unknown, named after d3d9device.c's (was inlined_7fcac0, one
-   __inline function). As plain statics under 175 they're offered for expansion
-   at each call, and their sizes are what leaves Open the original's sixteen
-   RwD3D9SetRenderState expansions: 100, 100, 24 (40 or less, so free) and 58,
-   which take Open's budget from 1548 to 1290, inside the 1287 to 1291 the
-   original's verdicts need (each RwD3D9SetRenderState is 76). The same split
-   returning nothing is 1295 (1292 with a closing `return;`), one expansion too
-   many (vch, 2026-11-25; docs/journal/2026-11-18-2151). Accepted as readable
-   (maintainer, 2026-11-26, #3296 round 4; was FAKEMATCH #2167): how many
-   functions the start was and what they return are chosen by that budget, not
-   read from the original. The bytes show no boundary between the four (Open
-   schedules them together, sharing ebx = -1 and edx = 0), and libGTASA has no
-   D3D9 driver. The `return TRUE;`s are there only for their 3 nodes each: no
-   caller reads them, and d3d9device.c's D3D9ClearCacheShaders (7f6b00) and
-   D3D9ClearCacheMatrix (7f6b40), which the SDK object keeps, are void. Other
-   mixes fit the same budget, e.g. only the render and texture stage states
-   returning TRUE with Open's test bare (whole file 0 failed, aud58, 2026-11-25)
- */
-static RwBool D3D9ClearCacheRenderStates(void) {
+   Real names unknown, named after d3d9device.c's (was inlined_7fcac0) */
+static void D3D9ClearCacheRenderStates(void) {
   RwUInt32 i;
 
   memset(RenderStateD3D, 0xffffffff, sizeof(RenderStateD3D));
@@ -467,11 +445,9 @@ static RwBool D3D9ClearCacheRenderStates(void) {
   }
 
   NumRenderStateChanges = 0;
-
-  return TRUE;
 }
 
-static RwBool D3D9ClearCacheTextureStageStates(void) {
+static void D3D9ClearCacheTextureStageStates(void) {
   RwUInt32 i, stage;
 
   memset(TextureStageStateD3D, 0xffffffff, sizeof(TextureStageStateD3D));
@@ -484,17 +460,13 @@ static RwBool D3D9ClearCacheTextureStageStates(void) {
   }
 
   NumTextureStageStateChanges = 0;
-
-  return TRUE;
 }
 
-static RwBool D3D9ClearCacheSamplerStates(void) {
+static void D3D9ClearCacheSamplerStates(void) {
   memset(SamplerStageStateD3D, 0xffffffff, sizeof(SamplerStageStateD3D));
-
-  return TRUE;
 }
 
-static RwBool D3D9ClearCacheMaterial(void) {
+static void D3D9ClearCacheMaterial(void) {
   memset(&LastMaterial, 0, sizeof(D3DMATERIAL9));
   LastMaterialDiffuse = 0.0f;
   LastMaterialAmbient = 0.0f;
@@ -503,8 +475,6 @@ static RwBool D3D9ClearCacheMaterial(void) {
   LastMaterialAmbientSaturated.blue = 0.0f;
   LastMaterialFlags = 0;
   LastMaterialColor = 0;
-
-  return TRUE;
 }
 
 void _rwD3D9RenderStateOpen(void) {
@@ -592,15 +562,7 @@ void _rwD3D9RenderStateOpen(void) {
     _RwD3D9StateCache.stage[stage].maxAnisotropy = 1;
     RwD3D9SetSamplerState(stage, D3DSAMP_MAXANISOTROPY, 1);
 
-    /* Accepted as the original's: classes O and T, maintainer 2026-11-20 on
-       #3296 (was FAKEMATCH #2167): a plain part of the D3D9 driver read off the
-       SDK object, with no SDK text or libGTASA rows for it. `!= 0` for the two
-       units of inline budget it costs, one of several forms that do: with the
-       bare test, Open's budget after the caches' clearing is 1286, one short of
-       expanding the first sampler set (71) after its sixteen render state sets
-       (vch). Reset's own test is bare: it keeps its 19 expansions at 865 (crH)
-     */
-    if (stage != 0) {
+    if (stage) {
       RwD3D9SetTextureStageState(stage, D3DTSS_COLOROP, D3DTOP_DISABLE);
       RwD3D9SetTextureStageState(stage, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
     }
@@ -1375,23 +1337,6 @@ static RwBool rwD3D9RenderStateCullMode(RwCullMode cullMode) {
    from GetRenderState's first case to this function's switch, ours 322 against
    the SDK's 313, and between the two functions' jump tables (numbered when the
    back end compiles each) 209 against 177. */
-/* FAKEMATCH (#2462): an invented __forceinline copy of RwD3D9SetRenderState's
-   body, used only by the fog type setter, whose callees get 178 / 23 of VC6's
-   budget: only one of 40 nodes or less is free (the smallest split is 47/48),
-   and as a static or static __inline it's 872 bytes off from +4 (pfv, #2462
-   comment 7206564598). The name is ours */
-static __forceinline void rwD3D9SetRenderStateInline(RwUInt32 state,
-                                                     RwUInt32 value) {
-  if (RenderStateCache[state].value != value) {
-    RenderStateCache[state].value = value;
-
-    if (!RenderStateCache[state].changed) {
-      RenderStateCache[state].changed = TRUE;
-      RenderStateChanges[NumRenderStateChanges++] = state;
-    }
-  }
-}
-
 static RwBool rwD3D9RenderStateFogEnable(RwBool enable) {
   if (enable) {
     if (!_RwD3D9StateCache.fogEnable &&
@@ -1427,9 +1372,9 @@ static RwBool rwD3D9RenderStateFogType(RwFogType fogType) {
     if ((_RwD3D9DeviceCaps.RasterCaps & D3DPRASTERCAPS_FOGTABLE) &&
         (_RwD3D9DeviceCaps.RasterCaps & D3DPRASTERCAPS_WFOG)) {
       RENDERSTATESETCHANGED(D3DRS_FOGTABLEMODE, _RwD3D9FogConvTable[fogType]);
-      rwD3D9SetRenderStateInline(D3DRS_FOGVERTEXMODE, D3DFOG_NONE);
+      RwD3D9SetRenderState(D3DRS_FOGVERTEXMODE, D3DFOG_NONE);
     } else {
-      rwD3D9SetRenderStateInline(D3DRS_FOGTABLEMODE, D3DFOG_NONE);
+      RwD3D9SetRenderState(D3DRS_FOGTABLEMODE, D3DFOG_NONE);
       RENDERSTATESETCHANGED(D3DRS_FOGVERTEXMODE, _RwD3D9FogConvTable[fogType]);
     }
 
@@ -1442,8 +1387,8 @@ static RwBool rwD3D9RenderStateFogType(RwFogType fogType) {
                               ? _rwFogEndOverride
                               : dgGGlobals.curCamera->farPlane;
 
-    rwD3D9SetRenderStateInline(D3DRS_FOGSTART, FLOATASDWORD(fogStart));
-    rwD3D9SetRenderStateInline(D3DRS_FOGEND, FLOATASDWORD(fogEnd));
+    RwD3D9SetRenderState(D3DRS_FOGSTART, FLOATASDWORD(fogStart));
+    RwD3D9SetRenderState(D3DRS_FOGEND, FLOATASDWORD(fogEnd));
   }
 
   return TRUE;
@@ -1575,7 +1520,7 @@ RwBool _rwD3D9RWSetRenderState(RwRenderState state, void *param) {
     break;
 
   case rwRENDERSTATEALPHATESTFUNCTION:
-    if (value != _RwD3D9StateCache.alphaTestFunction) {
+    if (value != (RwUInt32)_RwD3D9StateCache.alphaTestFunction) {
       _RwD3D9StateCache.alphaTestFunction = value;
       _RwD3D9StateCache.alphaTestEnable = (value != rwALPHATESTFUNCTIONALWAYS);
 

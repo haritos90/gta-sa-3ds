@@ -143,7 +143,7 @@ CBoat::CBoat(int nModelIndex, UInt8 CreatedBy) : CVehicle(CreatedBy) {
 
   m_nPhysicalFlags.bIsInWater = true;
   m_BlowUpTimer = 0.0f;
-  pEntityThatSetUsOnFire = NULL;
+  pEntityThatSetUsOnFire = nullptr;
 
   m_nNumWakeCoords = 0;
   for (uint16 i = 0; i < NUM_BOAT_WAKE_POINTS; i++)
@@ -158,19 +158,19 @@ CBoat::CBoat(int nModelIndex, UInt8 CreatedBy) : CVehicle(CreatedBy) {
 
   m_VehicleAudioEntity.Initialise(this);
 
-  m_fxSysProp[0] = m_fxSysProp[1] = NULL;
+  m_fxSysProp[0] = m_fxSysProp[1] = nullptr;
 }
 
 CBoat::~CBoat() {
   if (m_fxSysEngFire) {
     m_fxSysEngFire->Kill();
-    m_fxSysEngFire = NULL;
+    m_fxSysEngFire = nullptr;
   }
 
   for (int32 i = 0; i < 2; i++) {
     if (m_fxSysProp[i]) {
       m_fxSysProp[i]->Kill();
-      m_fxSysProp[i] = NULL;
+      m_fxSysProp[i] = nullptr;
     }
   }
 
@@ -189,7 +189,7 @@ void CBoat::PreRender() {
 
   CMatrix matrix;
   CVector posn;
-  RpAtomic *pRotorAtomic = NULL;
+  RpAtomic *pRotorAtomic = nullptr;
   RpAtomic **ppAtomicData = &pRotorAtomic;
 
   SetComponentRotation(m_aBoatNodes[BOAT_RUDDER], ROT_AXIS_Z, -m_fSteerAngle,
@@ -218,7 +218,7 @@ void CBoat::PreRender() {
       SetComponentRotation(m_aBoatNodes[nCompStatic], ROT_AXIS_Y,
                            2.0f * fRotationDirn * m_fPropellerAngle, true);
 
-      pRotorAtomic = NULL;
+      pRotorAtomic = nullptr;
       RwFrameForAllObjects(m_aBoatNodes[nCompStatic], GetCurrentAtomicObjectCB,
                            ppAtomicData);
       if (pRotorAtomic)
@@ -229,7 +229,7 @@ void CBoat::PreRender() {
       SetComponentRotation(m_aBoatNodes[nCompMoving], ROT_AXIS_Y,
                            -fRotationDirn * m_fPropellerAngle, true);
 
-      pRotorAtomic = NULL;
+      pRotorAtomic = nullptr;
       RwFrameForAllObjects(m_aBoatNodes[nCompMoving], GetCurrentAtomicObjectCB,
                            ppAtomicData);
       if (pRotorAtomic)
@@ -286,7 +286,7 @@ void CBoat::PreRender() {
     RwV3d propPos;
     RwMatrix *pParentMat = GetRwMatrix();
 
-    if (m_fxSysProp[i] == NULL && pParentMat) {
+    if (m_fxSysProp[i] == nullptr && pParentMat) {
       if (m_aBoatNodes[i * 2 + BOAT_STATIC_PROP]) {
         CVector offset(0.0f, 0.0f, 0.0f);
 
@@ -332,10 +332,9 @@ void CBoat::PreRender() {
 }
 
 void CBoat::SetupModelNodes() {
-  CVehicleModelInfo *pModelInfo;
 
   for (int32 i = 0; i < MAX_BOAT_NODES; i++)
-    m_aBoatNodes[i] = NULL;
+    m_aBoatNodes[i] = nullptr;
   CClumpModelInfo::FillFrameArray((RpClump *)m_pRwObject, m_aBoatNodes);
 }
 
@@ -537,7 +536,7 @@ void CBoat::ProcessControl() {
       DamagePosition.z += 1.0f;
 
       if (m_nHealth < VEHICLE_HEALTH_ON_FIRE) {
-        if (m_fxSysEngFire == NULL) {
+        if (m_fxSysEngFire == nullptr) {
           RwMatrix *pParentMat = GetRwMatrix();
           if (pParentMat) {
             m_fxSysEngFire = g_fxMan.CreateFxSystem("fire_car", &DamagePosition,
@@ -562,7 +561,7 @@ void CBoat::ProcessControl() {
 
     if (m_fxSysEngFire) {
       m_fxSysEngFire->Kill();
-      m_fxSysEngFire = NULL;
+      m_fxSysEngFire = nullptr;
     }
   }
 
@@ -716,7 +715,6 @@ void CBoat::Render() {
     }
   }
 
-  bool bDoSecondPoly = false; // unused
   // A switch with one case, as libGTASA's row 694 shows: the compare at the
   // keyword (:2) and the member's load in the main file 7 further right (:9),
   // as the switch above has them (595:2/595:9); no GetModelIndex record at 694
@@ -802,7 +800,8 @@ void CBoat::ProcessControlInputs(uint8 CtrlNum) {
     m_fGasPedal = -0.3f * m_fBrakePedal;
   }
 
-  if (CCamera::m_bUseMouse3rdPerson && CVehicle::m_bEnableMouseSteering) {
+  if (CCamera::UseMouseFor(CPad::GetPad(CtrlNum)) &&
+      CVehicle::m_bEnableMouseSteering) {
     if (CPad::GetPad(CtrlNum)->GetAmountMouseMoved().x != 0.0f ||
         (CMaths::Abs(fSteer) > 0.0f && CVehicle::m_nLastControlInput == 2 &&
          CPad::GetPad(CtrlNum)->GetSteeringLeftRight() == 0)) {
@@ -864,8 +863,6 @@ void CBoat::Teleport(CVector NewCoors, Bool8 bClearOrientation) {
 
 void CBoat::DisplayHandlingData() {
   char szBuffer[64];
-  int x = 1, y = 3; // unused: libGTASA's DWARF (1282; x const 1, y's location
-                    // list starts at 3)
 
   sprintf(szBuffer, "Thrust %3.2f",
           pHandling->Transmission.m_fEngineAcceleration * pHandling->fMass);
@@ -875,7 +872,6 @@ void CBoat::DisplayHandlingData() {
 
 void CBoat::ModifyHandlingValue(const bool &bPlus) {
   float fSign = -1.0f;
-  int nSign = 1; // unused: libGTASA's DWARF (1321, const 1)
 
   if (bPlus)
     fSign = 1.0f;
@@ -918,17 +914,17 @@ void CBoat::BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene) {
   CDarkel::RegisterCarBlownUpByPlayer(this, 0);
 
   if (m_aBoatNodes[BOAT_MOVING]) {
-    RpAtomic *pCurrentAtomic = NULL;
+    RpAtomic *pCurrentAtomic = nullptr;
     RpAtomic **ppAtomicData = &pCurrentAtomic;
 
     RwFrameForAllObjects(m_aBoatNodes[BOAT_MOVING], GetBoatAtomicObjectCB,
                          ppAtomicData);
-    if (pCurrentAtomic == NULL)
+    if (pCurrentAtomic == nullptr)
       return;
 
     CObject *pComponent = new CObject();
 
-    if (pComponent == NULL)
+    if (pComponent == nullptr)
       return;
 
     pComponent->SetModelIndexNoCreate(MODELID_CAR_WHEEL);
@@ -945,7 +941,7 @@ void CBoat::BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene) {
     *RwFrameGetMatrix(pFrame) = *pMatrix;
     RpAtomicSetFrame(pCurrentAtomic, pFrame);
 
-    CVisibilityPlugins::SetAtomicRenderCallback(pCurrentAtomic, NULL);
+    CVisibilityPlugins::SetAtomicRenderCallback(pCurrentAtomic, nullptr);
 
     pComponent->AttachToRwObject((RwObject *)pCurrentAtomic, true);
     pComponent->m_nFlags.bDontStream = true;
@@ -954,10 +950,7 @@ void CBoat::BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene) {
     pComponent->SetTurnMass(25.0f);
     pComponent->SetAirResistance(0.99f);
     pComponent->SetElasticity(0.1f);
-    // A stand-in for text neither binary can recover (was FAKEMATCH #1075),
-    // accepted as class K by the maintainer (#3296, 2026-11-20). Android's
-    // 0.008f * 10.0f / 0.75f, which cl folds one bit lower, as in
-    // SpawnFlyingComponent
+    // 0.008f * 10.0f / 0.75f, rounded down a bit
     pComponent->SetBuoyancyConstant(0.10666668f);
 
     CObject::nNoTempObjects++;
@@ -984,7 +977,7 @@ void CBoat::BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene) {
 
     CWorld::Add(pComponent);
 
-    pCurrentAtomic = NULL;
+    pCurrentAtomic = nullptr;
     RwFrameForAllObjects(m_aBoatNodes[BOAT_MOVING], GetBoatAtomicObjectCB,
                          ppAtomicData);
     if (pCurrentAtomic)
@@ -1011,23 +1004,19 @@ void CBoat::PruneWakeTrail() {
 
 bool CBoat::IsSectorAffectedByWake(CVector2D CentreCoords, float SemiSize,
                                    CBoat **apBoatList) {
-  // Accepted as the original's: RV, PC's own code excludes mobile's form
-  // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3324).
-  // libGTASA's DWARF declares nFoundBoats an int (line 1609); the original
-  // keeps it in bl, and an int is 11 bytes off
   UInt8 nFoundBoats = 0;
   CBoat *pBoat;
   float fRadius;
 
-  if (apFrameWakeGeneratingBoats[0] == NULL)
+  if (apFrameWakeGeneratingBoats[0] == nullptr)
     return false;
 
   for (int16 i = 0; i < MAX_WAKE_GENERATING_BOATS; i++) {
     pBoat = apFrameWakeGeneratingBoats[i];
-    if (pBoat == NULL)
+    if (pBoat == nullptr)
       break;
 
-    for (int16 j = 0; j < pBoat->m_nNumWakeCoords; j++) {
+    for (int32 j = 0; j < pBoat->m_nNumWakeCoords; j++) {
       fRadius = fShapeLength * j +
                 fShapeTime * (WAKE_LIFETIME - pBoat->m_fWakePtCounters[j]);
       if (CMaths::Abs(pBoat->m_vecWakeCoords[j].x - CentreCoords.x) <
@@ -1179,7 +1168,7 @@ float CBoat::IsVertexAffectedByWake(CVector Coords, CBoat *pBoat,
     return 0.0f;
   }
 
-  for (int16 j = 0; j < pBoat->m_nNumWakeCoords; j++) {
+  for (int32 j = 0; j < pBoat->m_nNumWakeCoords; j++) {
     fRadius = fShapeLength * j +
               fShapeTime * (WAKE_LIFETIME - pBoat->m_fWakePtCounters[j]);
     fRadiusSqr = fRadius * fRadius;

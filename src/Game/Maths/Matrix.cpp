@@ -1,10 +1,4 @@
-// FAKEMATCH (#4918): AEUserRadioTrackManager.h is read here only for its IL.
-// The original's unit parsed more IL of its own ahead of its functions than
-// ours, so the one precompiled header's inlines its functions use were ready
-// for them (their copies and the functions come out in the original's order);
-// which header gave it isn't known (#4885)
 #include "matrix.h"
-#include "../../Game/Audio/AEUserRadioTrackManager.h"
 #include "Maths.h"
 #include "Quaternion.h"
 #include <string.h>
@@ -19,12 +13,12 @@ extern "C" void sincosf(float, float *, float *);
 // subscripts of the rotations' temporaries (tmp and mat, each explained where
 // it's declared), and 0 and 1 for the unit matrix
 
-CMatrix::CMatrix(const CMatrix &m) : m_pRwMat(NULL), m_owner(false) {
+CMatrix::CMatrix(const CMatrix &m) : m_pRwMat(nullptr), m_owner(false) {
   *this = m;
 }
 
 CMatrix::CMatrix(RwMatrix *pRwMat, bool owner) {
-  m_pRwMat = NULL;
+  m_pRwMat = nullptr;
   Attach(pRwMat, owner);
 }
 
@@ -52,7 +46,7 @@ void CMatrix::AttachRW(RwMatrix *pRwMat, bool owner) {
 void CMatrix::Detach() {
   if (m_pRwMat && m_owner)
     RwMatrixDestroy(m_pRwMat);
-  m_pRwMat = NULL;
+  m_pRwMat = nullptr;
 }
 
 void CMatrix::UpdateMatrix(RwMatrix *pMatrix) {
@@ -87,7 +81,7 @@ void CMatrix::UpdateRwMatrix(RwMatrix *pRwMatrix) const {
 }
 
 void CMatrix::CopyOnlyMatrix(const CMatrix &m) {
-  memcpy(this, &m, sizeof(RwMatrix));
+  memcpy((void *)this, (const void *)&m, sizeof(RwMatrix));
 }
 
 CMatrix &CMatrix::operator+=(const CMatrix &m) {
@@ -525,15 +519,6 @@ void CMatrix::ForceUpVector(CVector NewUp) {
   zz = NewUp.z;
 }
 
-// PC-only function with no name or use in any source (was FAKEMATCH #3016;
-// closed as unimprovable, maintainer 2026-11-19) MatrixReturnThis is the copy
-// of a thiscall function of an unknown class that returns its object
-// (`mov eax, ecx`), which nothing in the exe calls. Without the class it's a
-// free function with an invented name, and `__fastcall` passes its object in
-// ecx as `this` would be. real name unknown: named from what it does; nothing
-// calls it (was sub_59B890)
-void *__fastcall MatrixReturnThis(void *p) { return p; }
-
 CMatrix Invert(const CMatrix &m) {
   CMatrix mat;
   return Invert(m, mat);
@@ -692,7 +677,8 @@ void CMatrix::UpdateRW() const {
 CMatrix &CMatrix::operator=(const CMatrix &m) {
   // the 16 floats, keeping this matrix's own RwMatrix pointer and owner flag
   // (UpdateRW copies them into it)
-  memcpy(this, &m, sizeof(RwMatrix));
+  if (this != &m)
+    memcpy((void *)this, (const void *)&m, sizeof(RwMatrix));
   UpdateRW();
   return *this;
 }

@@ -9,7 +9,7 @@ class CDummyObject : public CDummy {
 public:
   CDummyObject();
   CDummyObject(CObject *pObject);
-  virtual ~CDummyObject(); // vtable 0
+  ~CDummyObject() override; // vtable 0
   CObject *CreateObject();
   void UpdateFromObject(CObject *pObject);
 };

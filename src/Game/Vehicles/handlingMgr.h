@@ -31,7 +31,7 @@ static const float GAME_AIR_RESISTANCE_MASS =
 // the game's scale with 1 / mass. Real name unknown: Android has the literal
 #define HANDLING_COLLISION_DAMAGE_MASS 2000.0f // real name unknown
 
-typedef enum {
+enum tVehicleType {
   VT_LANDSTAL,
   VT_BRAVURA,
   VT_BUFFALO,
@@ -243,7 +243,7 @@ typedef enum {
   VT_RCGOBLIN,
   VT_RCRAIDER,
   VT_MAX,
-} tVehicleType;
+};
 
 // handlingMgr.cpp's: handling.cfg's vehicle names
 extern char VehicleNames[VT_MAX][MAX_KEYWORD_LENGTH];
@@ -257,12 +257,12 @@ enum {
   RT_MAX,
 };
 
-typedef enum {
+enum tWheelState {
   WS_ROLLING,
   WS_SPINNING,
   WS_SKIDDING,
   WS_LOCKED,
-} tWheelState;
+};
 
 enum VehHandlingFlags {
   HF_1GEAR_BOOST = 1,
@@ -293,7 +293,7 @@ enum VehHandlingFlags {
   HF_LOW_RIDER = 33554432,
   HF_STREET_RACER = 67108864,
   HF_SWINGING_CHASSIS = 268435456,
-  HF_LAST_AVAILABLE_FLAG = -2147483648,
+  HF_LAST_AVAILABLE_FLAG = -2147483647 - 1, // 0x80000000, as an int (#5854)
 };
 
 enum VehModelFlags {
@@ -328,7 +328,7 @@ enum VehModelFlags {
   MF_NO_PANEL_BOUNCING = 268435456,
   MF_DOUBLE_REAR_WHEELS = 536870912,
   MF_FORCE_GRND_CLEARANCE = 1073741824,
-  MF_IS_HATCHBACK = -2147483648,
+  MF_IS_HATCHBACK = -2147483647 - 1, // 0x80000000, as an int (#5854)
 };
 
 // Sizes and offsets checked against the PC code: 0xe0 bytes, the transmission

@@ -56,3 +56,19 @@ void D3D9RenderNotLit(RxD3D9ResEntryHeader *resEntryHeader,
 void D3D9RenderPreLit(RxD3D9ResEntryHeader *resEntryHeader,
                       RxD3D9InstanceData *instancedData, RwUInt32 flags,
                       RwTexture *texture);
+
+// PS2 Visuals (#5791), D3D9's: the PS2's car effect passes and the buildings'
+// environment map pass (CustomCarEnvMapPipeline.cpp), and a building mesh drawn
+// with the PS2's colour, UV transform and environment map pass
+// (CustomBuildingPipeline.cpp, src/Game/Pipes/BuildingLightingPS2.h): FALSE
+// when it isn't (PS2 Visuals off, the mesh not prelit, or no vs_2_0), and PC's
+// draw follows
+struct VehicleShinePS2Pass;
+void D3D9DrawShinePassesPS2(RxD3D9ResEntryHeader *resEntryHeader,
+                            RxD3D9InstanceData *instancedData,
+                            const VehicleShinePS2Pass *passes,
+                            RwInt32 numPasses);
+RwBool D3D9RenderBuildingPS2(RxD3D9ResEntryHeader *resEntryHeader,
+                             RxD3D9InstanceData *instancedData,
+                             RpAtomic *atomic, RwUInt32 flags);
+void D3D9DestroyBuildingPS2();

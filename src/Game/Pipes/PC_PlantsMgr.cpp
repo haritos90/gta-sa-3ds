@@ -41,6 +41,12 @@
 #include "../RwStuff/TxdStore.h"
 #include "../RwStuff/handy.h"
 #include "../VU/CustomGrassPipe/PlantSurfPropMgr.h"
+#ifndef PLATFORM_3DS
+// Direct3D 9's d3d9.h (the Windows SDK's; the ports' stand-in) for PS2 Visuals'
+// depth test (D3DRS_ZFUNC, Render)
+#include <d3d9.h>
+#endif
+#include <stdint.h>
 #include <stdio.h>
 #ifdef PLATFORM_3DS
 #include "../Renderer/Draw.h"
@@ -67,22 +73,26 @@
 uint16 CPlantMgr::m_scanCode = 0;
 CRGBA CPlantMgr::m_AmbientColor(255, 255, 255, 255);
 float CPlantMgr::ms_fLocTriRange = PLANTMGR_LOCTRI_RANGE;
-CPlantLocTri *CPlantMgr::m_UnusedLocTriListHead = NULL;
-CPlantLocTri *CPlantMgr::m_CloseLocTriListHead[NUM_PLANT_SLOTS] = {NULL};
+CPlantLocTri *CPlantMgr::m_UnusedLocTriListHead = nullptr;
+CPlantLocTri *CPlantMgr::m_CloseLocTriListHead[NUM_PLANT_SLOTS] = {nullptr};
 CPlantLocTri CPlantMgr::m_LocTrisTab[MAX_NUM_PLANT_LOCTRIS];
-CPlantColEntEntry *CPlantMgr::m_UnusedColEntListHead = NULL;
-CPlantColEntEntry *CPlantMgr::m_CloseColEntListHead = NULL;
+CPlantColEntEntry *CPlantMgr::m_UnusedColEntListHead = nullptr;
+CPlantColEntEntry *CPlantMgr::m_CloseColEntListHead = nullptr;
 CPlantColEntEntry CPlantMgr::m_ColEntCacheTab[MAX_NUM_PLANT_COLENTRIES];
-RwTexture *CPlantMgr::PC_PlantTextureTab0[NUM_PLANT_TEXTURES_PER_SET] = {NULL};
-RwTexture *CPlantMgr::PC_PlantTextureTab1[NUM_PLANT_TEXTURES_PER_SET] = {NULL};
-RwTexture *CPlantMgr::PC_PlantTextureTab2[NUM_PLANT_TEXTURES_PER_SET] = {NULL};
-RwTexture *CPlantMgr::PC_PlantTextureTab3[NUM_PLANT_TEXTURES_PER_SET] = {NULL};
-RwTexture **CPlantMgr::PC_PlantSlotTextureTab[NUM_PLANT_SLOTS] = {NULL};
-RpAtomic *CPlantMgr::PC_PlantModelsTab0[NUM_PLANT_MODELS_PER_SET] = {NULL};
-RpAtomic *CPlantMgr::PC_PlantModelsTab1[NUM_PLANT_MODELS_PER_SET] = {NULL};
-RpAtomic *CPlantMgr::PC_PlantModelsTab2[NUM_PLANT_MODELS_PER_SET] = {NULL};
-RpAtomic *CPlantMgr::PC_PlantModelsTab3[NUM_PLANT_MODELS_PER_SET] = {NULL};
-RpAtomic **CPlantMgr::PC_PlantModelSlotTab[NUM_PLANT_SLOTS] = {NULL};
+RwTexture *CPlantMgr::PC_PlantTextureTab0[NUM_PLANT_TEXTURES_PER_SET] = {
+    nullptr};
+RwTexture *CPlantMgr::PC_PlantTextureTab1[NUM_PLANT_TEXTURES_PER_SET] = {
+    nullptr};
+RwTexture *CPlantMgr::PC_PlantTextureTab2[NUM_PLANT_TEXTURES_PER_SET] = {
+    nullptr};
+RwTexture *CPlantMgr::PC_PlantTextureTab3[NUM_PLANT_TEXTURES_PER_SET] = {
+    nullptr};
+RwTexture **CPlantMgr::PC_PlantSlotTextureTab[NUM_PLANT_SLOTS] = {nullptr};
+RpAtomic *CPlantMgr::PC_PlantModelsTab0[NUM_PLANT_MODELS_PER_SET] = {nullptr};
+RpAtomic *CPlantMgr::PC_PlantModelsTab1[NUM_PLANT_MODELS_PER_SET] = {nullptr};
+RpAtomic *CPlantMgr::PC_PlantModelsTab2[NUM_PLANT_MODELS_PER_SET] = {nullptr};
+RpAtomic *CPlantMgr::PC_PlantModelsTab3[NUM_PLANT_MODELS_PER_SET] = {nullptr};
+RpAtomic **CPlantMgr::PC_PlantModelSlotTab[NUM_PLANT_SLOTS] = {nullptr};
 
 #define SAFE_DESTROY_ATOMIC(a)                                                 \
   if (a) {                                                                     \
@@ -157,7 +167,7 @@ void CPlantMgr::Shutdown() {
   }
 
   UInt32 grassTxdId = CTxdStore::FindTxdSlot("grass_pc");
-  if (grassTxdId != -1)
+  if (grassTxdId != (UInt32)-1)
     CTxdStore::RemoveTxdSlot(grassTxdId);
 }
 
@@ -249,8 +259,14 @@ static void SetupRanges() {
   CPlantMgr::ms_fColEntityRange = CMaths::Max(
       PLANTMGR_COLENTITY_RANGE,
       CPlantMgr::ms_fLocTriRange + PLANTMGR_COLENTITY_MARGIN); // #5824
-  CGrassRenderer::SetCloseFarAlphaDist(GRASS_CLOSE_ALPHA_DIST,
-                                       GRASS_FAR_ALPHA_DIST * scale);
+#ifndef PLATFORM_3DS
+  if (GetPS2Visuals()) // #5791: the PS2's 5 m and 78 m (DrawTriPlants)
+    CGrassRenderer::SetCloseFarAlphaDist(GRASS_PS2_CLOSE_ALPHA_DIST,
+                                         GRASS_PS2_FAR_ALPHA_DIST * scale);
+  else
+#endif
+    CGrassRenderer::SetCloseFarAlphaDist(GRASS_CLOSE_ALPHA_DIST,
+                                         GRASS_FAR_ALPHA_DIST * scale);
   CGrassRenderer::SetFarFadeDist(GRASS_FAR_FADE_DIST * scale);
   CGrassRenderer::SetThinDist(scale > 1.0f ? GRASS_FAR_ALPHA_DIST : 0.0f);
 }
@@ -366,6 +382,21 @@ void CPlantMgr::UpdateAmbientColor() {
   vecAmbientColor.x = CTimeCycle::GetAmbientRed();
   vecAmbientColor.y = CTimeCycle::GetAmbientGreen();
   vecAmbientColor.z = CTimeCycle::GetAmbientBlue();
+
+#ifndef PLATFORM_3DS
+  // PS2 Visuals (#5791): the PS2's, the time cycle's ambient times 1.0 with no
+  // floor (its UpdateAmbientColor), which Render adds to the plants' colour.
+  // PC's below (2.5 times, + 64) is never used
+  if (GetPS2Visuals()) {
+    m_AmbientColor.red = (uint8)CMaths::Min(vecAmbientColor.x * 255.0f, 255.0f);
+    m_AmbientColor.green =
+        (uint8)CMaths::Min(vecAmbientColor.y * 255.0f, 255.0f);
+    m_AmbientColor.blue =
+        (uint8)CMaths::Min(vecAmbientColor.z * 255.0f, 255.0f);
+    return;
+  }
+#endif
+
   vecAmbientColor *= 2.5f;
 
   // Android's sums: cl 13 compiles each `(uint16)(c * 255.0f) + 64` to the
@@ -389,6 +420,15 @@ void CPlantMgr::UpdateAmbientColor() {
 float CPlantMgr::CalculateWindBending() {
   static uint32 RandomSeed = CGeneral::GetRandomNumber();
   float bending = 0.0f;
+
+#ifndef PLATFORM_3DS
+  // PS2 Visuals (#5791): the PS2's, a sine wave whose size grows with the
+  // wind, with none of PC's steps and gusts (its CalculateWindBending)
+  if (GetPS2Visuals())
+    return (0.005f + 0.01f * CWeather::Wind) *
+           CMaths::Sin((CTimer::GetTimeInMilliseconds() & 4095) *
+                       (6.28f / 4096.0f));
+#endif
 
   if (CWeather::Wind < 0.5f) {
     if (CWeather::Wind < 0.2f)
@@ -558,6 +598,38 @@ void CPlantMgr::PortKickGrassJob() {
   buf->input.numTris = count;
   PortGrassJobSubmit(buf);
 }
+#else
+// PS2 Visuals (#5791): a colour channel plus the ambient's, at most 255
+static uint8 AddClamped(uint8 a, uint8 b) {
+  const int32 sum = a + b;
+  return (uint8)(sum > 255 ? 255 : sum);
+}
+
+// PS2 Visuals (#5791): the model sets the PS2 draws. Its CPlantMgr::Initialise
+// loads grass0_ to grass3_ into two tables, grass2_ over grass0_ and grass3_
+// over grass1_ (slots 2 and 3 share slots 0 and 1's), and gives the renderer
+// slots 0, 1, 3 and one past the table's end: so sets 0 to 2 draw grass2_,
+// grass3_ and grass3_ (set 3 isn't used by plants.dat). PC's models of those
+// are all the same 8 blades, which the PS2 draws as 8 quads
+// (CPlantMgr::Initialise has them, PC_PlantModelsTab2 and 3). PC gives every
+// set grass0_, whose 32 vertices are one strip of 15 blades
+static void SelectPlantModels(bool8 bPS2Visuals) {
+  RpAtomic **pPCModels = CPlantMgr::PC_PlantModelSlotTab[0];
+  const bool8 bPS2Models = bPS2Visuals && CPlantMgr::PC_PlantModelsTab2[0] &&
+                           CPlantMgr::PC_PlantModelsTab3[0];
+  CGrassRenderer::SetPlantModelsTab(PPPLANTBUF_MODEL_SET0,
+                                    bPS2Models ? CPlantMgr::PC_PlantModelsTab2
+                                               : pPCModels);
+  CGrassRenderer::SetPlantModelsTab(PPPLANTBUF_MODEL_SET1,
+                                    bPS2Models ? CPlantMgr::PC_PlantModelsTab3
+                                               : pPCModels);
+  CGrassRenderer::SetPlantModelsTab(PPPLANTBUF_MODEL_SET2,
+                                    bPS2Models ? CPlantMgr::PC_PlantModelsTab3
+                                               : pPCModels);
+  CGrassRenderer::SetPlantModelsTab(PPPLANTBUF_MODEL_SET3,
+                                    bPS2Models ? CPlantMgr::PC_PlantModelsTab3
+                                               : pPCModels);
+}
 #endif
 
 // The light is scaled by 255 in each term, which cl factors out: written as one
@@ -571,13 +643,28 @@ void CPlantMgr::Render() {
     return;
   }
 
+#ifndef PLATFORM_3DS
+  const bool8 bPS2Visuals = GetPS2Visuals(); // #5791
+  SelectPlantModels(bPS2Visuals);
+  RwUInt32 cullMode = rwCULLMODECULLBACK; // the driver writes a RwUInt32
+  if (bPS2Visuals) {
+    // PS2 Visuals: the GS draws every triangle, whichever way it faces, so
+    // the PS2's plants show both sides of their blades; and the depth test
+    // strictly less, for the two draws of CGrassRenderer::DrawTriPlants' alpha
+    // test
+    RwRenderStateGet(rwRENDERSTATECULLMODE, &cullMode);
+    RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);
+    RwD3D9SetRenderState(D3DRS_ZFUNC, D3DCMP_LESS);
+  }
+#endif
+
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)TRUE);
-  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)nullptr);
   RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION,
                    (void *)rwALPHATESTFUNCTIONALWAYS);
 #ifdef PLATFORM_3DS
@@ -703,6 +790,15 @@ void CPlantMgr::Render() {
             plant.color.red = (uint32)plant.color.red * light >> 8;
             plant.color.green = (uint32)plant.color.green * light >> 8;
             plant.color.blue = (uint32)plant.color.blue * light >> 8;
+            // PS2 Visuals (#5791): plus the ambient colour, at most 255
+            // (UpdateAmbientColor), as the PS2's
+            if (bPS2Visuals) {
+              plant.color.red = AddClamped(plant.color.red, m_AmbientColor.red);
+              plant.color.green =
+                  AddClamped(plant.color.green, m_AmbientColor.green);
+              plant.color.blue =
+                  AddClamped(plant.color.blue, m_AmbientColor.blue);
+            }
 
             plant.intensity = pPlantData->m_nIntensity;
             plant.intensity_var = pPlantData->m_nIntensityVar;
@@ -732,7 +828,13 @@ void CPlantMgr::Render() {
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION,
                    (void *)rwALPHATESTFUNCTIONGREATEREQUAL);
-  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)nullptr);
+#ifndef PLATFORM_3DS
+  if (bPS2Visuals) {
+    RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)(uintptr_t)cullMode);
+    RwD3D9SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+  }
+#endif
 }
 
 static float _CalcDistanceSqrToEntity(CEntity *pEntity, const CVector &pos) {
@@ -877,7 +979,7 @@ bool8 CPlantMgr::_ColEntityCache_Update(const CVector &camPos,
               if (pBaseModelInfo->GetModelType() == MI_TYPE_ATOMIC)
                 pAtomicModelInfo = (CAtomicModelInfo *)pBaseModelInfo;
               else
-                pAtomicModelInfo = NULL;
+                pAtomicModelInfo = nullptr;
 
               if (pAtomicModelInfo && pAtomicModelInfo->GetIsPlantFriendly()) {
                 CPlantColEntEntry *pEntry =
@@ -916,7 +1018,7 @@ CPlantColEntEntry *CPlantMgr::_ColEntityCache_FindInCache(CEntity *pEntity) {
       return pEntry;
   }
 
-  return NULL;
+  return nullptr;
 }
 
 CPlantColEntEntry *CPlantMgr::_ColEntityCache_Add(CEntity *pEntity,
@@ -942,7 +1044,7 @@ CPlantColEntEntry *CPlantMgr::_ColEntityCache_Add(CEntity *pEntity,
     }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 void CPlantMgr::_ColEntityCache_Remove(CEntity *pEntity) {
@@ -1052,9 +1154,6 @@ static bool _IsLocTriInObjectRange(const CVector &camPos,
 void CPlantMgr::_ProcessEntryCollisionDataSections_RemoveLocTris(
     CPlantColEntEntry *pEntry, const CVector &camPos, int32 iTriProcessSkipMask,
     int32 colStartIndex, int32 colEndIndex) {
-  CEntity *pEntity = pEntry->m_pEntity;
-  CColModel *pColModel = &pEntity->GetColModel();
-
   for (int32 i = colStartIndex; i <= colEndIndex; i++) {
     {
       CPlantLocTri *pLocTri = pEntry->m_LocTriArray[i];
@@ -1066,7 +1165,7 @@ void CPlantMgr::_ProcessEntryCollisionDataSections_RemoveLocTris(
       }
     }
 
-    if (iTriProcessSkipMask != PLANTMGR_PROCESS_ALL_TRIS) {
+    if ((unsigned int)iTriProcessSkipMask != PLANTMGR_PROCESS_ALL_TRIS) {
       if (iTriProcessSkipMask != (i & PLANTMGR_TRI_SKIP_MASK))
         continue;
     }
@@ -1104,13 +1203,13 @@ void CPlantMgr::_ProcessEntryCollisionDataSections_RemoveLocTris(
                             pLocTri->m_Center,
                             ms_fLocTriRange * ms_fLocTriRange)) {
         pLocTri->Release();
-        pEntry->m_LocTriArray[i] = NULL;
+        pEntry->m_LocTriArray[i] = nullptr;
       } else if (!_IsLocTriInObjectRange(camPos, pLocTri)) {
         // #5777: out of PC's range, its procedural objects go as on PC, and it
         // stays for its plants only
         if (!pLocTri->m_createsPlants) {
           pLocTri->Release();
-          pEntry->m_LocTriArray[i] = NULL;
+          pEntry->m_LocTriArray[i] = nullptr;
         } else if (pLocTri->m_createdObjects) {
           g_procObjMan.ProcessTriangleRemoved(pLocTri);
           pLocTri->m_createdObjects = false;
@@ -1270,7 +1369,7 @@ void CPlantMgr::_ProcessEntryCollisionDataSections_AddLocTris(
   }
 #else
   for (int32 i = colStartIndex; i <= colEndIndex; i++) {
-    if (iTriProcessSkipMask != PLANTMGR_PROCESS_ALL_TRIS) {
+    if ((unsigned int)iTriProcessSkipMask != PLANTMGR_PROCESS_ALL_TRIS) {
       if (iTriProcessSkipMask != (i & PLANTMGR_TRI_SKIP_MASK))
         continue;
     }
@@ -1319,13 +1418,13 @@ void CPlantMgr::_ProcessEntryCollisionDataSections_AddLocTris(
             // #5777: no plants on it after all (Add found none), so nothing to
             // have it for yet
             pLocTri->Release();
-            pEntry->m_LocTriArray[i] = NULL;
+            pEntry->m_LocTriArray[i] = nullptr;
           } else if (pLocTri->m_createsObjects && inObjectRange) {
             if (g_procObjMan.ProcessTriangleAdded(pLocTri)) {
               pLocTri->m_createdObjects = true;
             } else if (!pLocTri->m_createsPlants) {
               pLocTri->Release();
-              pEntry->m_LocTriArray[i] = NULL;
+              pEntry->m_LocTriArray[i] = nullptr;
             }
           }
         }
@@ -1364,16 +1463,16 @@ CPlantLocTri *CPlantMgr::MoveLocTriToList(CPlantLocTri **ppCurrentList,
   if (!pTri->m_pPrevTri) {
     *ppCurrentList = pTri->m_pNextTri;
     if (*ppCurrentList)
-      (*ppCurrentList)->m_pPrevTri = NULL;
+      (*ppCurrentList)->m_pPrevTri = nullptr;
   } else if (!pTri->m_pNextTri) {
-    pTri->m_pPrevTri->m_pNextTri = NULL;
+    pTri->m_pPrevTri->m_pNextTri = nullptr;
   } else {
     pTri->m_pNextTri->m_pPrevTri = pTri->m_pPrevTri;
     pTri->m_pPrevTri->m_pNextTri = pTri->m_pNextTri;
   }
 
   pTri->m_pNextTri = *ppNewList;
-  pTri->m_pPrevTri = NULL;
+  pTri->m_pPrevTri = nullptr;
   *ppNewList = pTri;
 
   if (pTri->m_pNextTri)
@@ -1389,16 +1488,16 @@ CPlantMgr::MoveColEntToList(CPlantColEntEntry **ppCurrentList,
   if (!pEntry->m_pPrevEntry) {
     *ppCurrentList = pEntry->m_pNextEntry;
     if (*ppCurrentList)
-      (*ppCurrentList)->m_pPrevEntry = NULL;
+      (*ppCurrentList)->m_pPrevEntry = nullptr;
   } else if (!pEntry->m_pNextEntry) {
-    pEntry->m_pPrevEntry->m_pNextEntry = NULL;
+    pEntry->m_pPrevEntry->m_pNextEntry = nullptr;
   } else {
     pEntry->m_pNextEntry->m_pPrevEntry = pEntry->m_pPrevEntry;
     pEntry->m_pPrevEntry->m_pNextEntry = pEntry->m_pNextEntry;
   }
 
   pEntry->m_pNextEntry = *ppNewList;
-  pEntry->m_pPrevEntry = NULL;
+  pEntry->m_pPrevEntry = nullptr;
   *ppNewList = pEntry;
 
   if (pEntry->m_pNextEntry)
@@ -1416,12 +1515,7 @@ bool8 CPlantMgr::SetPlantFriendlyFlagInAtomicMI(CAtomicModelInfo *pModelInfo) {
   if (!pColData)
     return false;
 
-  // libGTASA's count, with no local of ours (fmrn, 2026-11-20; was FAKEMATCH
-  // #3489's numTris). The zero test is a statement the asm executes (class S1,
-  // maintainer 2026-11-20 on #3296; docs/decompiling.md, "Statements the asm
-  // shows"): PC tests the count before the loop, and without the test it's 72
-  // bytes off. Mobile's revision has none (libGTASA's row for the for, 1853, is
-  // the one Android's text gives without it)
+  // PC tests the count before the loop, where Android doesn't
   if (pColData->m_nNoOfTriangles == 0)
     return false;
 
@@ -1509,7 +1603,7 @@ CPlantLocTri *CPlantLocTri::Add(const RwV3d &v1, const RwV3d &v2,
       return this;
     }
 
-    return NULL;
+    return nullptr;
   }
 }
 
@@ -1563,7 +1657,7 @@ CPlantColEntEntry *CPlantColEntEntry::AddEntry(CEntity *pEntity) {
           numTris * sizeof(CPlantLocTri *), 0);
 
       for (int32 i = 0; i < numTris; i++)
-        m_LocTriArray[i] = NULL;
+        m_LocTriArray[i] = nullptr;
 
       CPlantMgr::MoveColEntToList(&CPlantMgr::m_UnusedColEntListHead,
                                   &CPlantMgr::m_CloseColEntListHead, this);
@@ -1571,7 +1665,7 @@ CPlantColEntEntry *CPlantColEntEntry::AddEntry(CEntity *pEntity) {
     }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 void CPlantColEntEntry::ReleaseEntry() {
@@ -1583,7 +1677,7 @@ void CPlantColEntEntry::ReleaseEntry() {
     }
 
     CMemoryMgr::Free(m_LocTriArray);
-    m_LocTriArray = NULL;
+    m_LocTriArray = nullptr;
     m_nNumTris = 0;
 #ifdef PLATFORM_3DS
     m_nNumLocTris = 0;
@@ -1592,7 +1686,7 @@ void CPlantColEntEntry::ReleaseEntry() {
 
   if (m_pEntity) {
     CLEAN_UP_REFERENCE(m_pEntity, &m_pEntity);
-    m_pEntity = NULL;
+    m_pEntity = nullptr;
   }
 
   CPlantMgr::MoveColEntToList(&CPlantMgr::m_CloseColEntListHead,

@@ -86,9 +86,6 @@ void BuildPixelSource(unsigned int flags) {
   // through RenderWare's Im3D, with no emu_SetWater (Android's WaterLevel.cpp
   // calls it), so SHADERFLAG_WATER is never set
 
-  // Unused (the DWARF has it, a constant 0 from here on)
-  float doAlphaDisacrd = 0.0f;
-
   PXL("void main()");
   PXL("{");
   PXL("lowp vec4 fcolor;");
@@ -115,6 +112,10 @@ void BuildPixelSource(unsigned int flags) {
     if (flags & SHADERFLAG_ENVMAP)
       PXL("fcolor.xyz += texture2D(EnvMap, Out_Tex1).xyz * EnvMapCoefficient;");
   }
+  // PS2 Visuals (#5791): the PS2's building colour comes halved (it goes to 2,
+  // the GS's 255 over its 128)
+  if (flags & SHADERFLAG_PS2BUILDING)
+    PXL("fcolor.xyz *= 2.0;");
   // PC: D3D9pipe.c's unlit path modulates by D3DTA_TFACTOR after the texture
   // and the diffuse colour (stage 0 without a texture, stage 1 with one)
   if (flags & SHADERFLAG_PCMATERIALCOLOR)
@@ -136,7 +137,14 @@ void BuildPixelSource(unsigned int flags) {
   // pipeline's other stage forms and ps_1_1 pixel shaders combine the map
   // (effectPipesD3D9.c, plugin/matfx/mbr/effectPipesMBR.cpp): a uniform's
   // branches, not shader flags, which are all taken
-  if (flags & SHADERFLAG_PCENVMAPS) {
+  // PS2 Visuals (#5791): one of the PS2's car effect passes
+  // (SHADERFLAG_PS2SHINE): the texture times the pass's colour, PCEnvCombine.x,
+  // and the vertex's, Out_PCEnv.z (the specular map's black where the light
+  // reflects away from the camera), in place of whatever the draw had
+  if ((flags & SHADERFLAG_PS2SHINE) == SHADERFLAG_PS2SHINE) {
+    PXL("lowp vec4 pcEnv = texture2D(EnvMap, Out_PCEnv.xy);");
+    PXL("fcolor = vec4(pcEnv.xyz * (PCEnvCombine.x * Out_PCEnv.z), 1.0);");
+  } else if (flags & SHADERFLAG_PCENVMAPS) {
     const char *diffuse =
         ((flags & SHADERFLAG_VERTEXCOLOR) || (flags & SHADERFLAG_LIGHTING))
             ? "Out_Color"
@@ -177,6 +185,7 @@ void BuildPixelSource(unsigned int flags) {
   // PC: no 2D "gamma" boost (item 1): Android's game brightened the HUD, fonts
   // and messages by half (emu_GammaSet around them in its Main.cpp and
   // hud.cpp); PC's draws them as they are, and SHADERFLAG_GAMMA is never set
+  // (its bit is PS2 Visuals' SHADERFLAG_PS2BUILDING, #5791)
   PXL("gl_FragColor = fcolor;");
 
   if (flags & SHADERFLAG_ALPHATEST) {
@@ -275,6 +284,16 @@ void BuildVertexSource(unsigned int flags) {
     VTX("varying mediump vec3 Out_PCEnv;");
     if (flags & SHADERFLAG_PCENVMAP2)
       VTX("attribute vec2 TexCoord1;");
+    // PS2 Visuals (#5791): the pass's colour (x) and kind (y: 1 the specular
+    // map), the pixel shader's uniform too
+    if ((flags & SHADERFLAG_PS2SHINE) == SHADERFLAG_PS2SHINE)
+      VTX("uniform lowp vec4 PCEnvCombine;");
+  }
+  // PS2 Visuals (#5791): the building colour's ambient term and largest value
+  // (PCEnvU) and the material's colour (PCEnvV), never with an env map
+  if ((flags & SHADERFLAG_PS2BUILDING) && !(flags & SHADERFLAG_PCENVMAPS)) {
+    VTX("uniform vec4 PCEnvU;");
+    VTX("uniform vec4 PCEnvV;");
   }
   if (flags & SHADERFLAG_PCSPECULAR) {
     VTX("uniform vec3 PCSpecDirection;");
@@ -340,7 +359,26 @@ void BuildVertexSource(unsigned int flags) {
     // (D3DTSS_TCI_CAMERASPACENORMAL, as _rwD3D9CameraBeginUpdate's view
     // matrix), or the second texture coordinates as (u, v, 1), through the
     // transform's rows
-    if (flags & SHADERFLAG_PCENVMAPS) {
+    // PS2 Visuals (#5791): the PS2's VU1 program's texture coordinates
+    // (VehicleShinePS2Pass): an environment map's from the object-space normal
+    // through PCEnvU and PCEnvV plus the second texture coordinates through
+    // PCEnvW; the specular map's from the normal taken into the camera's space
+    // by the three rows' xyz and the light's direction there (their w),
+    // reflected, with Out_PCEnv.z 0 where the reflection goes away from the
+    // camera
+    if ((flags & SHADERFLAG_PS2SHINE) == SHADERFLAG_PS2SHINE) {
+      VTX("if (PCEnvCombine.y < 0.5) {");
+      VTX("vec4 ps2In = vec4(Normal, 1.0);");
+      VTX("Out_PCEnv = vec3(dot(ps2In, PCEnvU) + dot(TexCoord1, PCEnvW.xy), "
+          "dot(ps2In, PCEnvV) + dot(TexCoord1, PCEnvW.zw), 1.0);");
+      VTX("} else {");
+      VTX("vec3 ps2N = vec3(dot(Normal, PCEnvU.xyz), dot(Normal, PCEnvV.xyz), "
+          "dot(Normal, PCEnvW.xyz));");
+      VTX("vec3 ps2L = vec3(PCEnvU.w, PCEnvV.w, PCEnvW.w);");
+      VTX("vec3 ps2R = ps2L - 2.0 * dot(ps2N, ps2L) * ps2N;");
+      VTX("Out_PCEnv = vec3(ps2R.xy * 0.5 + 0.5, ps2R.z < 0.0 ? 1.0 : 0.0);");
+      VTX("}");
+    } else if (flags & SHADERFLAG_PCENVMAPS) {
       if (flags & SHADERFLAG_PCENVMAP2)
         VTX("vec4 pcEnvIn = vec4(TexCoord1, 1.0, 1.0);")
       else
@@ -449,6 +487,17 @@ void BuildVertexSource(unsigned int flags) {
             "PCSpecLight.y * MaterialDiffuse.xyz;");
       VTX("Out_Color = vec4(clamp(Out_LightingColor, 0.0, 1.0), "
           "MaterialDiffuse.w);");
+    } else if ((flags & SHADERFLAG_PS2BUILDING) &&
+               (flags & SHADERFLAG_VERTEXCOLOR)) {
+      // PS2 Visuals (#5791): the PS2's building colour
+      // (src/Game/Pipes/BuildingLightingPS2.h): the prelit colour kept under
+      // 230/255, times the material's, plus the ambient term, at most
+      // PCEnvU.w, halved for the varying (the pixel doubles it)
+      VTX("vec3 ps2Colour = min(%s.xyz, vec3(%.6f)) * PCEnvV.xyz + PCEnvU.xyz;",
+          colorSource, 230.0 / 255.0);
+      VTX("Out_Color = vec4(min(ps2Colour, vec3(PCEnvU.w)) * 0.5, %s.w * "
+          "PCEnvV.w);",
+          colorSource);
     } else if (flags & SHADERFLAG_VERTEXCOLOR)
       VTX("Out_Color = %s;", colorSource)
   }

@@ -363,22 +363,22 @@ public:
   CVehicleModelInfo();
   static void SetupCommonData();
   static void ShutdownLightTexture();
-  virtual void Init() {
+  void Init() override {
     CClumpModelInfo::Init();
     m_vehicleType = -1;
     m_wheelId = -1;
     m_steerAngle = VEHICLE_STEER_ANGLE_NOT_SET;
   }
-  virtual uint8 GetModelType() { return MI_TYPE_VEHICLE; }
-  virtual void SetClump(RpClump *pClump);
-  virtual void DeleteRwObject();
-  virtual RwObject *CreateInstance();
+  uint8 GetModelType() override { return MI_TYPE_VEHICLE; }
+  void SetClump(RpClump *pClump) override;
+  void DeleteRwObject() override;
+  RwObject *CreateInstance() override;
   static void LoadVehicleColours();
   static void LoadVehicleUpgrades();
   using CClumpModelInfo::CreateInstance;
-  virtual void SetAnimFile(const char *pName);
-  virtual void ConvertAnimFileIndex();
-  virtual int32 GetAnimFileIndex() {
+  void SetAnimFile(const char *pName) override;
+  void ConvertAnimFileIndex() override;
+  int32 GetAnimFileIndex() override {
     // an index in a pointer's slot (ConvertAnimFileIndex): a 64-bit port takes
     // it through a pointer-wide integer. The matching builds keep the one cast,
     // as an added one in a header moves the count-fragile functions

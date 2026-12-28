@@ -8,10 +8,6 @@
    palettised, 32 true colour), the free lists' block sizes (128 textures, 5
    dictionaries) and the mip level name's 3 characters (#4452) */
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/batextur.c#2 $";
-
 /* Reversed from this binary, with the RW36 SDK's headers for the types; names
  * of statics from the SDK's batextur.obj. What isn't in the headers keeps a
  * plain name of ours. */
@@ -140,13 +136,20 @@ RwTexDictionary *RwTexDictionaryCreate(void) {
   return dict;
 }
 
+/* RwTextureDestroy as a RwTextureCallBack: the dictionary's walk goes on while
+   it returns non-NULL, as RwTextureDestroy's TRUE did when the walk called it
+   through a cast */
+static RwTexture *TexDictionaryDestroyTexture(RwTexture *texture, void *data) {
+  (void)data;
+  return RwTextureDestroy(texture) ? texture : NULL;
+}
+
 RwBool RwTexDictionaryDestroy(RwTexDictionary *dict) {
   if (RWTEXTUREGLOBAL(currentTexDict) == dict) {
     RWTEXTUREGLOBAL(currentTexDict) = NULL;
   }
 
-  RwTexDictionaryForAllTextures(dict, (RwTextureCallBack)RwTextureDestroy,
-                                NULL);
+  RwTexDictionaryForAllTextures(dict, TexDictionaryDestroyTexture, NULL);
 
   _rwPluginRegistryDeInitObject(&texDictTKList, dict);
 
@@ -270,6 +273,8 @@ RwTexture *RwTextureSetName(RwTexture *texture, const RwChar *name) {
 }
 
 RwTexture *RwTextureSetMaskName(RwTexture *texture, const RwChar *maskName) {
+  /* rwstrncpyChecked stops at the source's end */
+  // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
   rwstrncpyChecked(texture->mask, maskName, rwTEXTUREBASENAMELENGTH);
 
   return texture;
@@ -342,8 +347,8 @@ RwTexture *RwTexDictionaryFindNamedTexture(RwTexDictionary *dict,
        gives VC6's lea ecx, [ebx + 8] (#1875) */
     RwTexture *texture = rwLLLinkGetData(cur, RwTexture, lInDictionary);
 
-    /* PC tests the name's address (Android doesn't) */
-    if (texture->name && StringCompare(texture->name, name)) {
+    /* (PC also tested the name's address, an array's: always true) */
+    if (StringCompare(texture->name, name)) {
       return texture;
     }
 
@@ -752,7 +757,9 @@ RwBool PalettizeMipmaps(RwRGBA *MipPalette, RwImage *sourceImage,
 
     if (mipLevel == totalMipLevels) {
       memcpy(MipPalette, mipArray[0]->palette,
-             (1 << mipArray[0]->depth) * sizeof(RwRGBA));
+             /* a palette is a 4- or 8-bit image's */
+             // NOLINTNEXTLINE(clang-analyzer-core.BitwiseShift)
+             ((size_t)1 << mipArray[0]->depth) * sizeof(RwRGBA));
 
       return TRUE;
     }
@@ -813,7 +820,7 @@ static RwBool PalettizeImage(RwImage **image, RwInt32 depth) {
   RwImageAllocatePixels(palImage);
   RwPalQuantMatchImage(palImage->cpPixels, palImage->stride, palImage->depth,
                        FALSE, &palQuant, *image);
-  memcpy(palImage->palette, palette, sizeof(RwRGBA) * (1UL << depth));
+  memcpy(palImage->palette, palette, sizeof(RwRGBA) * ((size_t)1 << depth));
 
   RwImageDestroy(*image);
   *image = palImage;

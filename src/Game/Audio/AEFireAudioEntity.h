@@ -28,13 +28,13 @@ class CAEFireAudioEntity : public CAEAudioEntity {
   FxSystem_c *m_pParentEffectSystem;
 
 public:
-  CAEFireAudioEntity() { m_pParentEffectSystem = NULL; }
+  CAEFireAudioEntity() { m_pParentEffectSystem = nullptr; }
   ~CAEFireAudioEntity() {}
   static void StaticInitialise();
   void Initialise(FxSystem_c *pParent);
   void Terminate();
   void AddAudioEvent(tAudioEvent AudioEvent, CVector &vPosition);
-  virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime);
+  void UpdateParameters(CAESound *pSound, Int16 PlayTime) override;
 
 private:
   void PlayFireSounds(tAudioEvent AudioEvent, CVector &vPosition);

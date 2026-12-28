@@ -208,7 +208,7 @@ void OS_ThreadSleep(int uS) { Sleep(uS / 1000); }
 
 OSMutex OS_MutexCreate(const char *) {
   pthread_mutex_t *mutex = new pthread_mutex_t;
-  pthread_mutex_init(mutex, NULL);
+  pthread_mutex_init(mutex, nullptr);
   return mutex;
 }
 
@@ -223,7 +223,7 @@ void OS_MutexObtain(OSMutex onMutex) {
     return;
   PortWaitNote("a render queue mutex (OS_MutexObtain)", onMutex);
   pthread_mutex_lock((pthread_mutex_t *)onMutex);
-  PortWaitNote(NULL);
+  PortWaitNote(nullptr);
 }
 void OS_MutexRelease(OSMutex fromMutex) {
   pthread_mutex_unlock((pthread_mutex_t *)fromMutex);
@@ -247,7 +247,7 @@ void OS_SemaphoreWait(OSSemaphore forSem) {
       forSem);
   while (!((PortSemaphore *)forSem)->WaitFor(100))
     PortWindowKeepAlive("a wait on the render queue");
-  PortWaitNote(NULL);
+  PortWaitNote(nullptr);
 }
 
 // PC: the render queue's thread sleeps until the main thread has work for it
@@ -274,7 +274,7 @@ void PortRenderQueueSleep(bool (*hasWork)()) {
     pthread_cond_wait(&queueWakeCondition, &queueWakeMutex);
   __atomic_store_n(&queueSleeping, 0, __ATOMIC_SEQ_CST);
   pthread_mutex_unlock(&queueWakeMutex);
-  PortWaitNote(NULL);
+  PortWaitNote(nullptr);
 }
 
 void PortRenderQueueWake() {
@@ -318,10 +318,10 @@ OSThreadHandle OS_ThreadLaunch(OSThreadFunction function, void *functionData,
   if (threadName)
     snprintf(start->name, sizeof(start->name), "%s", threadName);
   pthread_t *thread = new pthread_t;
-  if (pthread_create(thread, NULL, ThreadMain, start) != 0) {
+  if (pthread_create(thread, nullptr, ThreadMain, start) != 0) {
     delete start;
     delete thread;
-    return NULL;
+    return nullptr;
   }
 #if !defined(__APPLE__)
   if (threadName)
@@ -332,7 +332,7 @@ OSThreadHandle OS_ThreadLaunch(OSThreadFunction function, void *functionData,
 
 void OS_ThreadClose(OSThreadHandle thread) { delete (pthread_t *)thread; }
 void OS_ThreadWait(OSThreadHandle untilFinished) {
-  pthread_join(*(pthread_t *)untilFinished, NULL);
+  pthread_join(*(pthread_t *)untilFinished, nullptr);
 }
 void OS_ThreadSetValue(void *value) { threadValue = value; }
 void OS_ThreadSleep(int uS) { usleep(uS); }
@@ -779,7 +779,8 @@ void ReadAntialiasingSettings() {
   const char *msaa = getenv("GTASA_PORT_MSAA");
   if (msaa && *msaa)
     samplesOverride = atoi(msaa) > 1 ? atoi(msaa) : 1;
-  fxaa = getenv("GTASA_PORT_FXAA") && atoi(getenv("GTASA_PORT_FXAA")) != 0;
+  const char *fxaaSetting = getenv("GTASA_PORT_FXAA");
+  fxaa = fxaaSetting && atoi(fxaaSetting) != 0;
 }
 
 } // namespace
@@ -876,7 +877,7 @@ float PortRendererFitRenderScale(float scale, unsigned width, unsigned height,
       PortRendererFrontBufferShare(width, height) * (colourBytes + depthBytes);
   float fitted = scale;
   unsigned fittedSamples = wantedSamples;
-  const char *why = NULL;
+  const char *why = nullptr;
   while (fitted > 1.0f) {
     unsigned w, h;
     PortRendererScaledSize(fitted, width, height, w, h);
@@ -1026,7 +1027,7 @@ void PortRendererClose() {
   PortRenderQueueWake();
   OS_ThreadWait(GraphicsThreadHandle);
   OS_ThreadClose(GraphicsThreadHandle);
-  GraphicsThreadHandle = NULL;
+  GraphicsThreadHandle = nullptr;
   renderQueue->multiThread = false;
   OS_ThreadMakeCurrent();
 }

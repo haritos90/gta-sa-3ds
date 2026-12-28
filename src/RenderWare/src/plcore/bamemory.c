@@ -8,10 +8,6 @@
    one bit an entry, 8 to a byte (`+ 7`,
    `>> 3`), the first entry in the top bit (0x80) (#4452) */
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/bamemory.c#2 $";
-
 /* The name of _freeListModuleOpen, which Android doesn't have, comes from the
  * SDK's bamemory.obj */
 static RwBool FreeListsEnabled = TRUE;

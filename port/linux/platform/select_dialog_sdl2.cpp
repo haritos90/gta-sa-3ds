@@ -416,11 +416,11 @@ bool PortWindowSelectionDialog(PortSelectionDialog *dialog) {
       "Device Selection", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, WIDTH,
       HEIGHT, SDL_WINDOW_HIDDEN);
   SDL_Renderer *renderer =
-      window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE) : NULL;
+      window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE) : nullptr;
   SDL_Texture *texture =
       renderer ? SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB888,
                                    SDL_TEXTUREACCESS_STREAMING, WIDTH, HEIGHT)
-               : NULL;
+               : nullptr;
   if (!texture) {
     // no window to draw (no display): the saved choices, as if OK
     PortLogInfo("selection: no window (%s): the saved choices\n",
@@ -445,9 +445,9 @@ bool PortWindowSelectionDialog(PortSelectionDialog *dialog) {
   bool drawn = false;
   while (result < 0) {
     Draw(s);
-    SDL_UpdateTexture(texture, NULL, s.pixels, WIDTH * sizeof(Uint32));
+    SDL_UpdateTexture(texture, nullptr, s.pixels, WIDTH * sizeof(Uint32));
     SDL_RenderClear(renderer);
-    SDL_RenderCopy(renderer, texture, NULL, NULL);
+    SDL_RenderCopy(renderer, texture, nullptr, nullptr);
     SDL_RenderPresent(renderer);
     if (!drawn && (automatic || shot)) {
       drawn = true;

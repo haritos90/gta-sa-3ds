@@ -36,7 +36,7 @@ bool8 CCustomRoadsignMgr::Initialise() {
 
   {
     RwTexture *texture;
-    texture = RwTextureRead("roadsignfont", NULL);
+    texture = RwTextureRead("roadsignfont", nullptr);
     RwTextureSetFilterMode(texture, rwFILTERNEAREST);
     RwTextureSetAddressing(texture, rwTEXTUREADDRESSCLAMP);
     pCharsetTex = texture;
@@ -56,17 +56,17 @@ void CCustomRoadsignMgr::Shutdown() {
     RwRaster *pCharsetRaster = RwTextureGetRaster(pCharsetTex);
 
     if (pLockedCharsetPalette) {
-      pLockedCharsetPalette = NULL;
+      pLockedCharsetPalette = nullptr;
       RwRasterUnlockPalette(pCharsetRaster);
     }
 
     if (pLockedCharsetRaster) {
-      pLockedCharsetRaster = NULL;
+      pLockedCharsetRaster = nullptr;
       RwRasterUnlock(pCharsetRaster);
     }
 
     RwTextureDestroy(pCharsetTex);
-    pCharsetTex = NULL;
+    pCharsetTex = nullptr;
   }
 }
 
@@ -86,7 +86,7 @@ RpAtomic *CCustomRoadsignMgr::SetupRoadsignAtomic(RpAtomic *pAtomic,
 
   RwTexture *pTexture = CreateRoadsignTexture(RoadsignText, nNumLetters);
   if (!pTexture)
-    return NULL;
+    return nullptr;
 
   RpGeometryForAllMaterials(pGeometry, SetTextureMatCB, pTexture);
 
@@ -107,7 +107,7 @@ RpAtomic *CCustomRoadsignMgr::SetAtomicAlpha(RpAtomic *pAtomic, uint8 alpha) {
   RpGeometry *pGeometry = RpAtomicGetGeometry(pAtomic);
 
   RpGeometryForAllMaterials(pGeometry, SetMaterialAlphaCB,
-                            (void *)(uint32)alpha);
+                            (void *)(uintptr_t)(uint32)alpha);
 
   return pAtomic;
 }
@@ -161,20 +161,20 @@ RpAtomic *CCustomRoadsignMgr::CreateRoadsignAtomicA(
     float fRsWidth, float fRsHeight, int32 nNumLines, char *RoadsignText1,
     char *RoadsignText2, char *RoadsignText3, char *RoadsignText4,
     int32 nNumLettersInLine, uint8 nPalID) {
-  RpAtomic *pAtomic = NULL;
+  RpAtomic *pAtomic = nullptr;
   RwFrame *pFrame;
 
   char *pTextsTab[ROADSIGN_MAX_LINES] = {RoadsignText1, RoadsignText2,
                                          RoadsignText3, RoadsignText4};
-  RpMaterial *pMaterials[ROADSIGN_MAX_LINES] = {NULL};
-  RpGeometry *pGeometry = NULL;
+  RpMaterial *pMaterials[ROADSIGN_MAX_LINES] = {nullptr};
+  RpGeometry *pGeometry = nullptr;
 
   for (int32 i = 0; i < nNumLines; i++) {
     RwTexture *pTexture;
     RpMaterial *pMaterial = RpMaterialCreate();
     if (!pMaterial) {
       DESTROY_ROADSIGN_PARTS();
-      return NULL;
+      return nullptr;
     }
 
     // the text's colour: 1 black, 2 grey, 3 red, anything else white
@@ -215,7 +215,7 @@ RpAtomic *CCustomRoadsignMgr::CreateRoadsignAtomicA(
       RpMaterialDestroy(pMaterial);
 #endif
       DESTROY_ROADSIGN_PARTS();
-      return NULL;
+      return nullptr;
     }
 
     RpMaterialSetTexture(pMaterial, pTexture);
@@ -238,7 +238,7 @@ RpAtomic *CCustomRoadsignMgr::CreateRoadsignAtomicA(
                            rpGEOMETRYPRELIT | rpGEOMETRYMODULATEMATERIALCOLOR);
   if (!pGeometry) {
     DESTROY_ROADSIGN_PARTS();
-    return NULL;
+    return nullptr;
   }
 
   RpMorphTarget *pMorphTarget = RpGeometryGetMorphTarget(pGeometry, 0);
@@ -385,7 +385,7 @@ RpAtomic *CCustomRoadsignMgr::CreateRoadsignAtomicA(
         pGeometry, &tlist[i * ROADSIGN_LINE_TRIANGLES + 1], pMaterials[i]);
 
     RpMaterialDestroy(pMaterials[i]);
-    pMaterials[i] = NULL;
+    pMaterials[i] = nullptr;
   }
 
   RwSphere boundingSphere;
@@ -404,12 +404,12 @@ RpAtomic *CCustomRoadsignMgr::CreateRoadsignAtomicA(
   pAtomic = RpAtomicCreate();
   if (!pAtomic) {
     DESTROY_ROADSIGN_PARTS();
-    return NULL;
+    return nullptr;
   }
 
   if (!RpAtomicSetGeometry(pAtomic, pGeometry, 0)) {
     DESTROY_ROADSIGN_PARTS();
-    return NULL;
+    return nullptr;
   }
 
   RpGeometryDestroy(pGeometry);
@@ -437,8 +437,6 @@ RpAtomic *CCustomRoadsignMgr::CreateRoadsignAtomic(
     char *text3, char *text4, int32 nNumLettersInLine, uint8 nPalID) {
   char dummyLine[16] = {' '};
 
-  RpAtomic *pClump;
-  RwFrame *clFrame;
   RpAtomic *pAtomic1;
 
   if (!text1)
@@ -911,24 +909,24 @@ RwTexture *CCustomRoadsignMgr::CreateRoadsignTexture(char *PlateText,
                                ROADSIGN_CHAR_HEIGHT, BPP, flags);
 #endif
   if (!plateRaster)
-    return NULL;
+    return nullptr;
 
   RwRaster *pCharsetRaster = RwTextureGetRaster(pCharsetTex);
   if (!pCharsetRaster) {
     RwRasterDestroy(plateRaster);
-    return NULL;
+    return nullptr;
   }
 
-  if (!drawPlateTextEE(PlateText, numLettersInLine, pCharsetRaster, NULL,
+  if (!drawPlateTextEE(PlateText, numLettersInLine, pCharsetRaster, nullptr,
                        plateRaster)) {
     RwRasterDestroy(plateRaster);
-    return NULL;
+    return nullptr;
   }
 
   RwTexture *pTex = RwTextureCreate(plateRaster);
   if (!pTex) {
     RwRasterDestroy(plateRaster);
-    return NULL;
+    return nullptr;
   }
 
   // the texture's name: the sign text's first 10 characters and a terminator

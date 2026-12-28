@@ -37,12 +37,6 @@ enum {
 
 float MAX_CUTJUMP_TIME = 32.0f;
 
-// FAKEMATCH (#4966): setpieces.h is read here only for its IL: it puts
-// FindSplinePathPositionVector past the precompiled CVector::operator+= it
-// inlines, so it comes out in place (5b2090) under the one precompiled header
-// (#4885)
-#include "../Control/setpieces.h"
-
 void FindSplinePathPositionVector(CVector *pResult, float *pPath, float Timer,
                                   UInt32 &ArrayMarker) {
   float TimerFraction = 0.0f;
@@ -186,8 +180,6 @@ void FindSplinePathPositionFloat(float *pResult, float *pPath, float Timer,
   else if (TimerFraction < 0.0f)
     TimerFraction = 0.0f;
 
-  int NoOfPoints;
-
   if (Timer > TotalFinishTime || PastLastPoint)
     TimerFraction = 1.0f;
 
@@ -230,36 +222,23 @@ void CCamera::DeleteCutSceneCamDataMemory() {
   for (SplineType = 0; SplineType < NUM_CAM_PATH_SPLINES; SplineType++) {
     if (m_arrPathArray[SplineType].m_arr_PathData) {
       delete[] m_arrPathArray[SplineType].m_arr_PathData;
-      m_arrPathArray[SplineType].m_arr_PathData = NULL;
+      m_arrPathArray[SplineType].m_arr_PathData = nullptr;
     }
   }
 }
 
 void CCamera::LoadPathSplines(s_native fid) {
-  // libGTASA's DWARF declares these, unused (constant values or no location,
-  // lines 31-41), as Android's text has them
-  bool isLoading = true;
-  int32 filePosn = 0;
-  int32 fileSize = 0;
-  int32 PathPosn = 0;
-  char FloatHolder[15];
-  char ExponentialHolder[15];
-  float ExponentialAsFloat = 0.0f;
-  int ExponentialPosition = 0;
-  int FloatPosition = 0;
-  int SplineType = 0;
 
   DeleteCutSceneCamDataMemory();
 
   int32 loading = -1;
   bool finished = true;
   int32 num = 0;
-  int32 numTokens; // unused (DWARF line 49, no location)
   float *pData;
   char *pLine;
   char *pToken;
 
-  while ((pLine = CFileLoader::LoadLine(fid)) != NULL) {
+  while ((pLine = CFileLoader::LoadLine(fid)) != nullptr) {
     if (*pLine == '#' || *pLine == '\0')
       continue;
 
@@ -291,7 +270,7 @@ void CCamera::LoadPathSplines(s_native fid) {
       while (pToken) {
         *pData = atof(pToken);
         pData++;
-        pToken = strtok(NULL, ", \t");
+        pToken = strtok(nullptr, ", \t");
       }
     }
   }

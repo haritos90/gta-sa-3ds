@@ -3,10 +3,6 @@
 /* The number left in this file is the 32 bits a pixel of the images it
  * resamples in (#4452) */
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/baresamp.c#1 $";
-
 /* The SDK's baresamp.obj (rwcore.lib, stamped 48 build 9044) has the same bytes
  * as the game. Android's (baresamp.cpp) */
 

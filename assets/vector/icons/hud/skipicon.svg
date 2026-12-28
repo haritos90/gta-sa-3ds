@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- skipicon: hand-built from shapes (Android 128x128 reference). Skip icon: grey arrow (shaft + head, gradient, 3 black outline) with a car silhouette.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="128" height="128" viewBox="0 0 128 128" version="1.1" id="skipicon">
+  <defs>
+    <linearGradient id="arrow-shade" x1="2" y1="0" x2="125" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6e686e"/>
+      <stop offset="1" stop-color="#424542"/>
+    </linearGradient>
+  </defs>
+  <g id="arrow" inkscape:groupmode="layer" inkscape:label="arrow (gradient #arrow-shade), outline #000000" style="fill:url(#arrow-shade);stroke:#000000;stroke-width:3;stroke-linejoin:miter">
+    <path d="M2,28 L70,28 L70,4 L125,56 L70,108 L70,82 L2,82 Z"/>
+  </g>
+  <g id="car" inkscape:groupmode="layer" inkscape:label="car #c6c7c6, outline #000000" style="fill:#c6c7c6;stroke:#000000;stroke-width:2.4;stroke-linejoin:round">
+    <path d="M14,60 Q14,50 22,49 H44 L52,38 H88 L94,48 H104 Q111,48 111,54 V61 Q111,64 108,64 H17 Q14,64 14,60 Z"/>
+  </g>
+  <g id="windows" inkscape:groupmode="layer" inkscape:label="windows #5d5b5d" style="fill:#5d5b5d;stroke:#000000;stroke-width:1.5">
+    <path d="M50,49 L56,41 H70 V49 Z"/>
+    <path d="M74,41 H86 L91,49 H74 Z"/>
+  </g>
+  <g id="wheels" inkscape:groupmode="layer" inkscape:label="wheels #e8e8e8, outline #000000" style="fill:#e8e8e8;stroke:#000000;stroke-width:3">
+    <circle cx="33" cy="63" r="7"/>
+    <circle cx="88" cy="63" r="7"/>
+  </g>
+</svg>

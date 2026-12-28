@@ -80,14 +80,18 @@ public:
 #ifdef PLATFORM_3DS
   CVector m_CachedRelPos;
   UInt32 m_CachedRelPosFrame;
-  CAESound() : m_CachedRelPosFrame(0xFFFFFFFFu) { m_pPhysicalEntity = NULL; }
+  CAESound() : m_CachedRelPosFrame(0xFFFFFFFFu) {
+    m_pPhysicalEntity = nullptr;
+  }
 #else
-  CAESound() { m_pPhysicalEntity = NULL; }
+  CAESound() { m_pPhysicalEntity = nullptr; }
 #endif
   CAESound(Int16, Int16, CAEAudioEntity *, CVector, float, float, float, float,
            UInt8, UInt16, float);
   CAESound(CAESound &);
   ~CAESound();
+  // PC's signature (a non-const source)
+  // NOLINTNEXTLINE(misc-unconventional-assign-operator)
   CAESound &operator=(CAESound &CS);
   void Initialise(Int16 BankSlotID, Int16 SoundID, CAEAudioEntity *pAudioEntity,
                   CVector Position, float Volume, float RollOffFactor,

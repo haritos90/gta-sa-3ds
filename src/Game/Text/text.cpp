@@ -323,9 +323,9 @@ char *GxtCharToAsciiForSaveLoad(char *pInString) {
   static char aStr[GXT_ASCII_STRING_LENGTH];
   Int32 I = 0;
 
-  while (pU && I <= GXT_ASCII_STRING_LENGTH - 1 && *pU != 0) {
-    if (*pU >= 127 || *pU == '/' || *pU == '*' ||
-        *pU == '?') // DEL and above, and what a file name can't hold
+  while (pU && I < GXT_ASCII_STRING_LENGTH - 1 && *pU != 0) {
+    if (*pU == 127 || *pU == '/' || *pU == '*' ||
+        *pU == '?') // DEL and what a file name can't hold
       aStr[I] = ' ';
     else
       aStr[I] = *pU;

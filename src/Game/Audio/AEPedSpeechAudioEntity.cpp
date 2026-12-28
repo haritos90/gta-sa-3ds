@@ -301,7 +301,7 @@ void CAEPedSpeechAudioEntity::UpdateParameters(CAESound *pSound,
       s_bAPlayerSpeaking = false;
     s_PedSpeechSlots[m_PedSpeechSlotID].Initialise();
 
-    m_pSound = NULL;
+    m_pSound = nullptr;
     m_SoundID = -1;
     m_BankID = -1;
 
@@ -488,7 +488,6 @@ Bool8 CAEPedSpeechAudioEntity::RequestPlayerConversation(CPed *pPed) {
 }
 
 void CAEPedSpeechAudioEntity::ReleasePlayerConversation() {
-  Int16 i = 0; // unused, as in the original
 
   if (!s_bPlayerConversationHappening)
     return;
@@ -509,7 +508,7 @@ void CAEPedSpeechAudioEntity::ReleasePlayerConversation() {
       false);
 
   s_bPlayerConversationHappening = false;
-  s_pPlayerConversationPed = NULL;
+  s_pPlayerConversationPed = nullptr;
   s_pConversationPedSlot1 = -1;
 }
 
@@ -841,7 +840,7 @@ void CAEPedSpeechAudioEntity::Initialise(CEntity *pPed) {
   Int16 i;
 
   m_pGameEntity = pPed;
-  m_pSound = NULL;
+  m_pSound = nullptr;
   m_fEventVolume = AE_VOLUME_SILENT;
   m_LastUsedGlobalSpeechContext = -1;
   m_bFemale = false;
@@ -909,7 +908,7 @@ void CAEPedSpeechAudioEntity::StopCurrentSpeech() {
   case SPEECH_SLOT_PLAYING:
     if (m_pSound)
       m_pSound->StopSoundAndForget();
-    m_pSound = NULL;
+    m_pSound = nullptr;
     break;
   }
 
@@ -979,7 +978,6 @@ Bool8 CAEPedSpeechAudioEntity::GetVoiceAndTypeForSpecialPed(uint32 HashKey) {
 
 Bool8 CAEPedSpeechAudioEntity::GetSexFromModel(Int32 iModel) {
   CPedModelInfo *pModelInfo = (CPedModelInfo *)CModelInfo::GetModelInfo(iModel);
-  Int16 nOrigPedType; // unused, as in the original
 
   if (pModelInfo->GetAudioPedType() < 0 ||
       pModelInfo->GetAudioPedType() >= PED_TYPE_END)
@@ -1419,7 +1417,7 @@ void CAEPedlessSpeechAudioEntity::UpdateParameters(CAESound *pSound,
   if (PlayTime == -1) {
     m_bPlayingSpeech = false;
     s_PedSpeechSlots[m_PedSpeechSlotID].Initialise();
-    m_pSound = NULL;
+    m_pSound = nullptr;
     m_SoundID = -1;
     m_BankID = -1;
     m_PedSpeechSlotID = -1;
@@ -1438,9 +1436,9 @@ void CAEPedlessSpeechAudioEntity::UpdateParameters(CAESound *pSound,
 void CAEPedlessSpeechAudioEntity::Initialise() {
   Int16 i;
 
-  m_pGameEntity = NULL;
-  m_pEntityAttachedTo = NULL;
-  m_pSound = NULL;
+  m_pGameEntity = nullptr;
+  m_pEntityAttachedTo = nullptr;
+  m_pSound = nullptr;
   m_fEventVolume = AE_VOLUME_SILENT;
   m_LastUsedGlobalSpeechContext = -1;
 
@@ -1474,7 +1472,7 @@ void CAEPedlessSpeechAudioEntity::StopCurrentSpeech() {
   case SPEECH_SLOT_PLAYING:
     if (m_pSound)
       m_pSound->StopSoundAndForget();
-    m_pSound = NULL;
+    m_pSound = nullptr;
     break;
   }
 
@@ -1489,9 +1487,9 @@ CAEPedSpeechAudioEntity::CAEPedSpeechAudioEntity() {
   m_bPlayingSpeech = false;
   m_bSpeechDisabled = false;
   m_bSpeechDisabledForScriptSpeech = false;
-  m_pGameEntity = NULL;
+  m_pGameEntity = nullptr;
 
-  m_pSound = NULL;
+  m_pSound = nullptr;
   m_SoundID = -1;
   m_BankID = -1;
   m_PedSpeechSlotID = -1;
@@ -1591,14 +1589,7 @@ Bool8 CAEPedSpeechAudioEntity::RequestPedConversation(CPed *pPed1,
   if (s_bPlayerConversationHappening)
     return false;
 
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2335).
-  // a reference to pPed1's speech entity makes cl call its GetAllocatedVoice
-  // before pPed2's, as the original does (written straight into the ==, either
-  // side round, cl calls pPed2's first). A pointer local declared after one to
-  // pPed2's also matches; both declared pPed1's first, or one at the top of the
-  // function, don't.
-  CAEPedSpeechAudioEntity &PedSpeech1 = pPed1->m_PedSpeechAudioEntity;
-  if (PedSpeech1.GetAllocatedVoice() ==
+  if (pPed1->m_PedSpeechAudioEntity.GetAllocatedVoice() ==
       pPed2->m_PedSpeechAudioEntity.GetAllocatedVoice())
     return false;
 
@@ -1627,7 +1618,6 @@ Bool8 CAEPedSpeechAudioEntity::RequestPedConversation(CPed *pPed1,
 }
 
 void CAEPedSpeechAudioEntity::ReleasePedConversation() {
-  Int16 i = 0; // unused, as in the original
 
   if (!s_bPedConversationHappening)
     return;
@@ -1662,8 +1652,8 @@ void CAEPedSpeechAudioEntity::ReleasePedConversation() {
   s_PedSpeechSlots[s_pConversationPedSlot2].Initialise();
 
   s_bPedConversationHappening = false;
-  s_pConversationPed1 = NULL;
-  s_pConversationPed2 = NULL;
+  s_pConversationPed1 = nullptr;
+  s_pConversationPed2 = nullptr;
   s_pConversationPedSlot1 = -1;
   s_pConversationPedSlot2 = -1;
 }
@@ -1832,7 +1822,7 @@ Int16 CAEPedSpeechAudioEntity::GetCurrentCJMood() {
 void CAEPedSpeechAudioEntity::Terminate() {
   StopCurrentSpeech();
 
-  m_pGameEntity = NULL;
+  m_pGameEntity = nullptr;
 
   b_Initialised = false;
   m_PedType = -1;
@@ -1842,7 +1832,7 @@ void CAEPedSpeechAudioEntity::Terminate() {
   m_bSpeechDisabled = false;
   m_bSpeechDisabledForScriptSpeech = false;
 
-  m_pSound = NULL;
+  m_pSound = nullptr;
   m_SoundID = -1;
   m_BankID = -1;
   m_PedSpeechSlotID = -1;
@@ -1868,7 +1858,6 @@ void CAEPedSpeechAudioEntity::DisablePedSpeechForScriptSpeech(Int16 Curtail) {
 }
 
 Bool8 CAEPedSpeechAudioEntity::CanPedSayGlobalContext(Int16 GlobalContext) {
-  Int16 BankID; // unused, as in the original
   Int16 PedTypeSpecificSpeechContext;
 
   if (!b_Initialised)
@@ -1969,7 +1958,6 @@ Int16 CAEPedSpeechAudioEntity::GetSoundAndBankIDs(
   Int16 Try;
   Int16 PedTypeSpecificSpeechContext;
   Int16 PainVoice;
-  Int16 BankID; // unused, as in the original
   Int16 MoodToUse, VoiceToUse;
 
   if (GlobalSpeechContext < 0 || GlobalSpeechContext >= CONTEXT_GLOBAL_END)
@@ -2062,7 +2050,9 @@ Int16 CAEPedSpeechAudioEntity::GetSoundAndBankIDs(
     }
   }
 
-  Int16 RandomSoundID[PED_SPEECH_MAX_PHRASE_TRIES][2];
+  // zeroed: the loop below fills the entries the choice reads (the lookups'
+  // ranges are never empty), which the analyzer can't follow through Int16
+  Int16 RandomSoundID[PED_SPEECH_MAX_PHRASE_TRIES][2] = {};
   Int16 nFirstTry =
       CAEAudioUtility::GetRandomNumberInRange(0, LastID - FirstID);
   Int16 nMaxTries = MIN(LastID + 1 - FirstID, PED_SPEECH_MAX_PHRASE_TRIES);
@@ -2302,7 +2292,7 @@ Int16 CAEPedlessSpeechAudioEntity::AddSayEvent(
 
   if (m_pEntityAttachedTo) {
     m_pEntityAttachedTo->CleanUpOldReference(&m_pEntityAttachedTo);
-    m_pEntityAttachedTo = NULL;
+    m_pEntityAttachedTo = nullptr;
   }
 
   m_pEntityAttachedTo = pEntityAttachedTo;
@@ -2325,7 +2315,7 @@ Int16 CAEPedlessSpeechAudioEntity::AddSayEvent(
 void CAEPedlessSpeechAudioEntity::Terminate() {
   StopCurrentSpeech();
 
-  m_pGameEntity = NULL;
+  m_pGameEntity = nullptr;
 
   b_Initialised = false;
   m_PedType = -1;
@@ -2334,7 +2324,7 @@ void CAEPedlessSpeechAudioEntity::Terminate() {
   m_bSpeechDisabled = false;
   m_bSpeechDisabledForScriptSpeech = false;
 
-  m_pSound = NULL;
+  m_pSound = nullptr;
   m_SoundID = -1;
   m_BankID = -1;
   m_PedSpeechSlotID = -1;
@@ -2342,7 +2332,7 @@ void CAEPedlessSpeechAudioEntity::Terminate() {
 
   if (m_pEntityAttachedTo) {
     m_pEntityAttachedTo->CleanUpOldReference(&m_pEntityAttachedTo);
-    m_pEntityAttachedTo = NULL;
+    m_pEntityAttachedTo = nullptr;
   }
 }
 
@@ -2387,7 +2377,7 @@ void CAEPedlessSpeechAudioEntity::PlayLoadedSound() {
   if (m_pEntityAttachedTo) {
     ScratchSound.RegisterWithPhysicalEntity(m_pEntityAttachedTo);
     m_pEntityAttachedTo->CleanUpOldReference(&m_pEntityAttachedTo);
-    m_pEntityAttachedTo = NULL;
+    m_pEntityAttachedTo = nullptr;
   }
 
   m_pSound = AESoundManager.RequestNewSound(&ScratchSound);

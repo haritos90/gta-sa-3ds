@@ -5,24 +5,24 @@
 #include "../Maths/Quaternion.h"
 #include "../Maths/Vector.h"
 
-typedef struct {
+struct CAnimBlendKeyFrame {
   QuaternionData m_quatRotation;
   float m_fDeltaTime;
   CVector m_vecTranslation;
-} CAnimBlendKeyFrame;
+};
 
-typedef struct {
+struct CAnimBlendKeyFrameNoTrans {
   QuaternionData m_quatRotation;
   float m_fDeltaTime;
-} CAnimBlendKeyFrameNoTrans;
+};
 
-typedef struct {
+struct CCompressedAnimBlendKeyFrame {
   CompressedQuat m_quatRotation;
   CompressedFloat m_fDeltaTime;
   CompressedVector m_vecTranslation;
-} CCompressedAnimBlendKeyFrame;
+};
 
-typedef struct {
+struct CCompressedAnimBlendKeyFrameNoTrans {
   CompressedQuat m_quatRotation;
   CompressedFloat m_fDeltaTime;
-} CCompressedAnimBlendKeyFrameNoTrans;
+};

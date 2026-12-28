@@ -83,7 +83,7 @@ void ProcSurfaceInfo_c::Exit() {
     pEntityItem->pData->DeleteRwObject();
     CWorld::Remove(pEntityItem->pData);
     delete pEntityItem->pData;
-    pEntityItem->pData = NULL;
+    pEntityItem->pData = nullptr;
 
     pEntityItem = pNextEntityItem;
   }
@@ -97,19 +97,19 @@ EntityItem_c *ProcSurfaceInfo_c::AddObject(CVector pos, CVector normal,
     // matrices left" here; PC has no call
     if (m_alignObj && normal.z < 0.95f) {
       if (g_procObjMan.m_numAllocatedMatrices >= MAX_PROC_ALIGNED_OBJECTS)
-        return NULL;
+        return nullptr;
     }
 
     bool8 isDynamic = CModelInfo::GetModelInfo(m_modelIndex)->IsDynamic();
     if (isDynamic) {
       if (CObject::nNoTempObjects >= MAX_TEMP_OBJECTS)
-        return NULL;
+        return nullptr;
 
       CPools::GetObjectPool().SetCanDealWithNoMemory(true);
       pEntityItem->pData = new CObject(m_modelIndex, false);
-      if (pEntityItem->pData == NULL) {
+      if (pEntityItem->pData == nullptr) {
         CPools::GetObjectPool().SetCanDealWithNoMemory(false);
-        return NULL;
+        return nullptr;
       }
 
       ((CObject *)pEntityItem->pData)->ObjectCreatedBy = GAME_OBJECT;
@@ -120,9 +120,9 @@ EntityItem_c *ProcSurfaceInfo_c::AddObject(CVector pos, CVector normal,
     } else {
       CPools::GetBuildingPool().SetCanDealWithNoMemory(true);
       pEntityItem->pData = new CBuilding;
-      if (pEntityItem->pData == NULL) {
+      if (pEntityItem->pData == nullptr) {
         CPools::GetBuildingPool().SetCanDealWithNoMemory(false);
-        return NULL;
+        return nullptr;
       }
 
       pEntityItem->pData->SetModelIndexNoCreate(m_modelIndex);
@@ -212,7 +212,7 @@ EntityItem_c *ProcSurfaceInfo_c::AddObject(CVector pos, CVector normal,
     return pEntityItem;
   }
 
-  return NULL;
+  return nullptr;
 }
 
 bool8 ProcSurfaceInfo_c::IsPtInTriangle2D(float x, float y, CVector v1,
@@ -384,7 +384,7 @@ void ProcObjectMan_c::ProcessTriangleRemoved(CPlantLocTri *pLocTri) {
           pEntityItem->pData->DeleteRwObject();
           CWorld::Remove(pEntityItem->pData);
           delete pEntityItem->pData;
-          pEntityItem->pData = NULL;
+          pEntityItem->pData = nullptr;
 
           if (pEntityItem->m_allocatedMatrix) {
             m_numAllocatedMatrices--;
@@ -410,7 +410,7 @@ void ProcObjectMan_c::LoadDataFile() {
   s_native fileId = CFileMgr::OpenFile("data\\procobj.dat", "r");
 
   char *pLine;
-  while ((pLine = CFileLoader::LoadLine(fileId)) != NULL) {
+  while ((pLine = CFileLoader::LoadLine(fileId)) != nullptr) {
     if (*pLine == '#' || *pLine == '\0')
       continue;
 

@@ -11,11 +11,6 @@
    normal, then the texture coordinates, and end in declaration[3] and [2]
    (#4452) */
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: "
-    "//RenderWare/dev/rwsdk/src/pipe/p2/d3d9/nodeD3D9SubmitNoLight.c#28 $";
-
 /* The D3D9 driver's Im3D submit node (the SDK's
    driver/d3d9/nodeD3D9SubmitNoLight.obj in rwcore.lib, stamped 48 build 9044,
    which has the same bytes as the game). Android's driver is OpenGL, so only

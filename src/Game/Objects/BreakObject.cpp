@@ -23,7 +23,7 @@
 // BreakInfo_t as a breakable geometry's plugin data stores it (#4421; Android's
 // Arch64Serialize.h has it, the arm64 DWARF's): PC's 0x34 bytes, the array
 // pointers as plain 32-bit values
-typedef struct {
+struct BreakInfo_tSerialize {
   uint32 version;
   uint16 numVerts;
   fakePtr verts;
@@ -37,7 +37,7 @@ typedef struct {
   fakePtr texNames;
   fakePtr texMaskNames;
   fakePtr matCols;
-} BreakInfo_tSerialize;
+};
 static_assert(sizeof(BreakInfo_tSerialize) == 0x34,
               "the breakable plugin's header is 0x34 bytes");
 
@@ -62,7 +62,7 @@ static int32 s_numActiveBreakObjects[2] = {0, 0};
 
 void *BreakableConstructor(void *geom, RwInt32 offset, RwInt32 size) {
   if (g_BreakablePlugin > 0) {
-    *RWPLUGINOFFSET(BreakInfo_t *, geom, g_BreakablePlugin) = NULL;
+    *RWPLUGINOFFSET(BreakInfo_t *, geom, g_BreakablePlugin) = nullptr;
   }
 
   return geom;
@@ -98,7 +98,7 @@ RwStream *BreakableStreamWrite(RwStream *pStream, RwInt32 len,
       RWPLUGINOFFSET(BreakInfo_t *, pData, g_BreakablePlugin);
 
   // the ports' (#4421): the pointer as PC's 32-bit presence value
-  fakePtr Present = *ppInfo != NULL;
+  fakePtr Present = *ppInfo != nullptr;
   RwStreamWrite(pStream, &Present, sizeof(Present));
 
   BreakInfo_t *pInfo = *ppInfo;
@@ -139,7 +139,7 @@ RwStream *BreakableStreamRead(RwStream *pStream, RwInt32 len, void *pData,
   RwStreamRead(pStream, &Present, sizeof(Present));
   *ppInfo = (BreakInfo_t *)(u_native)Present;
 
-  if (*ppInfo == NULL)
+  if (*ppInfo == nullptr)
     return pStream;
 
   BreakInfo_tSerialize Header;
@@ -210,14 +210,14 @@ RwStream *BreakableStreamRead(RwStream *pStream, RwInt32 len, void *pData,
   for (int32 groupId = 0; groupId < pInfo->numGroups; groupId++) {
     RwTexture *pTexture;
     if (pInfo->texMaskNames[groupId].name[0] == 0)
-      pTexture = RwTextureRead(pInfo->texNames[groupId].name, NULL);
+      pTexture = RwTextureRead(pInfo->texNames[groupId].name, nullptr);
     else
       pTexture = RwTextureRead(pInfo->texNames[groupId].name,
                                pInfo->texMaskNames[groupId].name);
     if (pTexture)
       pInfo->pTexture[groupId] = pTexture;
     else
-      pInfo->pTexture[groupId] = NULL;
+      pInfo->pTexture[groupId] = nullptr;
   }
 
   return pStream;
@@ -229,11 +229,10 @@ RwInt32 BreakableStreamGetSize(const void *pData, RwInt32 offset,
 }
 
 RwBool BreakablePluginAttach() {
-  int iSize = 52; // unused: libGTASA's DWARF (550, const 52)
 
-  g_BreakablePlugin =
-      RpGeometryRegisterPlugin(sizeof(BreakInfo_t *), rwID_BREAKABLEPLUGIN,
-                               BreakableConstructor, BreakableDestructor, NULL);
+  g_BreakablePlugin = RpGeometryRegisterPlugin(
+      sizeof(BreakInfo_t *), rwID_BREAKABLEPLUGIN, BreakableConstructor,
+      BreakableDestructor, nullptr);
 
   if (g_BreakablePlugin != -1) {
     if (RpGeometryRegisterPluginStream(
@@ -249,7 +248,7 @@ RwBool BreakablePluginAttach() {
 BreakObject_c::BreakObject_c() {
   m_smashed = false;
   m_active = false;
-  m_groups = NULL;
+  m_groups = nullptr;
 }
 
 BreakObject_c::~BreakObject_c() {}
@@ -331,7 +330,7 @@ void BreakObject_c::SetGroupData(RwMatrix *objMat, RwV3d *vel, float error) {
 
     CalcGroupCenter(&m_groups[j]);
 
-    if (vel == NULL) {
+    if (vel == nullptr) {
       m_groups[j].m_vel.x = CGeneral::GetRandomNumberInRange(-error, error);
       m_groups[j].m_vel.y = CGeneral::GetRandomNumberInRange(-error, error);
       m_groups[j].m_vel.z = CGeneral::GetRandomNumberInRange(-error, error);
@@ -365,7 +364,7 @@ void BreakObject_c::SetBreakInfo(BreakInfo_t *pInfo, int32 breakStyle) {
 
   for (int32 j = 0; j < m_numGroups; j++) {
     m_groups[j].m_numTris = 0;
-    m_groups[j].m_pTexture = NULL;
+    m_groups[j].m_pTexture = nullptr;
 
     int32 numSpaceReqd = 0;
 
@@ -392,8 +391,6 @@ void BreakObject_c::SetBreakInfo(BreakInfo_t *pInfo, int32 breakStyle) {
       groupId = pInfo->groupId[i];
     }
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2012).
-    // Android has int32, which turns the first loop's base and index round
     uint32 triId = m_groups[groupId].m_numTris;
 
     int32 v1 = pInfo->vtxIndices[i * 3 + 0];
@@ -493,7 +490,7 @@ void BreakObject_c::Exit() {
     for (int32 j = 0; j < m_numGroups; j++) {
       if (m_groups[j].m_pTexture) {
         RwTextureDestroy(m_groups[j].m_pTexture);
-        m_groups[j].m_pTexture = NULL;
+        m_groups[j].m_pTexture = nullptr;
       }
 
       if (m_groups[j].m_tris) {
@@ -622,7 +619,7 @@ void BreakObject_c::Update(float timeStep) {
           objVec = &m_groups[j].m_mat.right;
         else if (m_groups[j].m_restAxisId == BREAK_REST_AXIS_UP)
           objVec = &m_groups[j].m_mat.up;
-        else if (m_groups[j].m_restAxisId == BREAK_REST_AXIS_AT)
+        else // BREAK_REST_AXIS_AT
           objVec = &m_groups[j].m_mat.at;
 
         RwV3d upAlignVec = m_groundNormal;
@@ -672,7 +669,7 @@ struct BreakRenderBatch {
 
 static inline void BreakBatchFlush(BreakRenderBatch &batch) {
   if (batch.numVerts > 0) {
-    if (RwIm3DTransform(TempVertexBuffer.m_3d, batch.numVerts, NULL,
+    if (RwIm3DTransform(TempVertexBuffer.m_3d, batch.numVerts, nullptr,
                         rwIM3D_VERTEXUV)) {
       RwIm3DRenderPrimitive(rwPRIMTYPETRILIST);
       RwIm3DEnd();
@@ -840,7 +837,7 @@ BreakObject_c *BreakManager_c::GetFirstFreeSlot() {
       return &m_breakObjects[i];
   }
 
-  return NULL;
+  return nullptr;
 }
 
 void BreakManager_c::ResetAll() {
@@ -858,7 +855,7 @@ void BreakManager_c::ResetAll() {
 
 bool8 BreakObject_c::Init(CObject *pObj, RwV3d *vel, float error,
                           int32 breakStyle) {
-  if (pObj->m_pRwObject == NULL)
+  if (pObj->m_pRwObject == nullptr)
     return false;
 
   if (RwObjectGetType(pObj->m_pRwObject) == rpATOMIC) {
@@ -868,7 +865,7 @@ bool8 BreakObject_c::Init(CObject *pObj, RwV3d *vel, float error,
     BreakInfo_t **ppBreakInfo =
         RWPLUGINOFFSET(BreakInfo_t *, pGeometry, g_BreakablePlugin);
 
-    if (*ppBreakInfo == NULL)
+    if (*ppBreakInfo == nullptr)
       return false;
 
     SetBreakInfo(*ppBreakInfo, breakStyle);
@@ -909,7 +906,7 @@ bool8 BreakObject_c::Init(CObject *pObj, RwV3d *vel, float error,
 
     if (CWorld::ProcessVerticalLine(objPos, -1000.0f, testColPoint, testEntity,
                                     true, false, false, false, false, false,
-                                    NULL)) {
+                                    nullptr)) {
       m_groundZ = testColPoint.GetPosition().z;
       m_groundNormal = testColPoint.GetNormal();
 

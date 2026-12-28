@@ -1,7 +1,3 @@
-// FAKEMATCH (#4979): PedIntelligence.h is read here only for its IL: with
-// Timer.h after tag.h in the one precompiled header (#4885) this unit's callers
-// of CTimer's inlines would otherwise wait on them to the end of the unit
-#include "../Peds/PedIntelligence.h"
 // Pad.h ahead of Frontend.h, against Android's order: with Frontend.h first,
 // GETTIMEINMILLISECONDS's body (Frontend.h) sits below the precompiled
 // CTimer::GetCurrentTimeInPauseMode in the file's own IL, so it waits to the
@@ -11,19 +7,15 @@
 // (CPad), is read there for its IL: its CPad bodies ahead of Frontend.h are
 // enough (#3751 fea). Which header gave the original's unit that IL isn't known
 #include "../Core/Pad.h"
+#ifndef PLATFORM_3DS
+#include "../Core/PlayerPads.h"
+#endif
 #include "Frontend.h"
 
 #include "../../../port/linux/platform/portlog.h" // PortLog: the ports' log, written by its own thread (#5733)
 #include "Menus.h"
 #include "loadingscreen.h" // Display > Other's Skip Intro row (#5683)
-// the settings file's version (6), a const with no name. Defined before
-// Camera.h, as the original's .rdata has it right before Camera.h's
-// MAX_HORIZ_MOUSE_ACCEL, which comes before handlingMgr.h's constants
-// (AudioEngine.h brings that): any other order leaves padding after the last of
-// them before ControllerActionsAvailableOnFoot, and the data check of 84ee60 or
-// 84eea0 (#383) fails real name unknown: named from its use: the first thing
-// CMenuManager::SaveSettings writes (was unk_865588)
-const int32 SETTINGS_FILE_VERSION = 6;
+
 #include "../Audio/AudioEngine.h"
 #include "../Audio/PC/GameAudioEvents.h"
 #include "../Audio/RadioStations.h" // LoadSettings's check of the radio station
@@ -42,6 +34,9 @@ const int32 SETTINGS_FILE_VERSION = 6;
 #include "../Peds/population.h"
 #include "../Pipes/PC_PlantsMgr.h"
 #include "../Renderer/PostEffects.h"
+#ifndef PLATFORM_3DS
+#include "../Renderer/VectorArt.h"
+#endif
 #include "../Renderer/font.h"
 #include "../Renderer/sprite2d.h"
 #include "../SaveLoad/GenericGameStorage.h"
@@ -162,7 +157,7 @@ const char *GetControllerActionTextKey(Int32 Action, bool8 bOnFoot) {
       "FEC_RSP", "FEC_RTS", "FEC_HRN", "FEC_SUB", "FEC_CMR", "FEC_JMP",
       "FEC_SPN", "FEC_HND", "FEC_TAR", "FEC_CRO", "FEC_ANS", "FEC_PDW",
       "FEC_TFL", "FEC_TFR", "FEC_TFU", "FEC_TFD", "FEC_LBA", "FEC_VML",
-      "FEC_LOL", "FEC_LOR", "FEC_LDU", "FEC_LUD", NULL,      NULL,
+      "FEC_LOL", "FEC_LOR", "FEC_LDU", "FEC_LUD", nullptr,   nullptr,
       "FEC_CEN",
   };
   if (!bOnFoot) {
@@ -175,7 +170,8 @@ const char *GetControllerActionTextKey(Int32 Action, bool8 bOnFoot) {
       return "FEC_TSK";
     }
   }
-  return Action >= 0 && Action < NUM_OF_CLASSIC_ACTIONS ? Keys[Action] : NULL;
+  return Action >= 0 && Action < NUM_OF_CLASSIC_ACTIONS ? Keys[Action]
+                                                        : nullptr;
 }
 
 // The binding behind a row of Controller Setup's lists (a CONT_* row, not an
@@ -374,7 +370,7 @@ void CMenuManager::DisplayNoCDScreen() {
 
     if (CPad::GetPad(0)->GetEscapeJustDown()) {
       ExitToOS = true;
-      RsEventHandler(rsQUITAPP, NULL);
+      RsEventHandler(rsQUITAPP, nullptr);
     }
   }
 }
@@ -400,6 +396,13 @@ void CMenuManager::SaveSettings() {
   if (!bUserFolder)
     return;
 
+#ifndef PLATFORM_3DS
+  // the first player's settings in their places while the menu shows the
+  // second player's (#5954), and his kept as his
+  Int32 ShownPlayer = CPlayerPads::MenuPlayer();
+  CPlayerPads::ShowInMenu(0);
+#endif
+
   CMenuSettings Settings;
   Settings.mouseAccel = CCamera::m_fMouseAccelHorzntl;
   Settings.upAndDownInverted = MousePointerStateHelper.m_bUpAndDownInverted;
@@ -423,6 +426,7 @@ void CMenuManager::SaveSettings() {
   // PC's Widescreen row: kept, as PC's file has it, and ignored (#5554:
   // widescreen is always on)
   Settings.wideScreen = m_PrefsUseWideScreen != 0;
+  // the device in use (#5954): written in PC's place, read and not used
   Settings.controlMethod = m_ControlMethod;
   Settings.language = m_PrefsLanguage;
   Settings.hud = m_PrefsDisplayHud != 0;
@@ -460,12 +464,18 @@ void CMenuManager::SaveSettings() {
   }
 
   WriteBindingsToUserSettings();
+#ifndef PLATFORM_3DS
+  CPlayerPads::Save(); // the second player's, and Stick Sensitivity (#5954)
+#endif
   UserSettingsFillDefaults();
 #ifdef PLATFORM_3DS
   if (UserSettingsHeld())
     return;
 #endif
   UserSettingsSave();
+#ifndef PLATFORM_3DS
+  CPlayerPads::ShowInMenu(ShownPlayer);
+#endif
 }
 
 // psSelectDevice's (osw.cpp), once RenderWare's mode list is there: sa.ini's
@@ -550,6 +560,7 @@ void CMenuManager::LoadSettings() {
   Settings.lod = m_PrefsLOD;
   Settings.subtitles = m_PrefsShowSubtitles != 0;
   Settings.wideScreen = m_PrefsUseWideScreen != 0;
+  // the device in use (#5954): written in PC's place, read and not used
   Settings.controlMethod = m_ControlMethod;
   Settings.language = m_PrefsLanguage;
   Settings.hud = m_PrefsDisplayHud != 0;
@@ -582,7 +593,11 @@ void CMenuManager::LoadSettings() {
   m_PrefsLOD = Settings.lod;
   m_PrefsShowSubtitles = Settings.subtitles;
   m_PrefsUseWideScreen = Settings.wideScreen;
-  m_ControlMethod = (Int8)Settings.controlMethod;
+  // Configuration's control method is read and not used (#5954, the user's
+  // choice): the method is the device the first player used last
+  // (CPlayerPads::UpdatePlayerOneControlMethod), the mouse and keys' until a
+  // pad is used. The file keeps its place for it
+  (void)Settings.controlMethod;
   m_PrefsLanguage = (int8)Settings.language;
   m_PrefsDisplayHud = Settings.hud;
   m_PrefsRadarMode = Settings.radarMode;
@@ -624,7 +639,8 @@ void CMenuManager::LoadSettings() {
   if (bSaved) {
     // what PC's LoadSettings did with gta_sa.set's settings
     CCamera::m_bUseMouse3rdPerson =
-        m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD;
+        m_ControlMethod ==
+        CONTROL_METHOD_MOUSE_KEYBOARD; // (#5954: the live one)
     CRenderer::SetLodDistanceScale(m_PrefsLOD);
 #ifdef PLATFORM_3DS
     PortSettingsSetLiveDrawDistance(m_PrefsLOD);
@@ -1052,6 +1068,43 @@ void SetPS2Visuals(bool8 on) {
 }
 #endif
 
+// Display > Graphics' "Vector Map and Icons" row (#5977, the user's choice,
+// 2026-12-27: one setting for the map and all the icons): not PC's. On, the
+// radar map, the frontend map, the blips, the HUD's sprites, the weapon icons
+// and the radio logos are drawn from vector/'s SVG files (CVectorArt,
+// VectorArt.h), the default (the user's choice, 2026-12-28); off, PC's
+// textures. Without vector/'s files (or with a broken one) each is drawn from
+// PC's texture as before. Read where each is drawn, so a change shows at once;
+// turning it off frees what it made. Kept in sa.ini ([Display] VectorArt), 0
+// off, anything else or none on; a sa.ini without it gets "1" written
+#ifdef PLATFORM_3DS
+bool8 GetVectorArt() { return false; }
+void SetVectorArt(bool8) {}
+#else
+static int8 ChosenVectorArt = -1; // sa.ini's, read once
+
+bool8 GetVectorArt() {
+  if (ChosenVectorArt < 0) {
+    int32 value;
+    ChosenVectorArt = 1;
+    if (!ReadRegistryNumber("VectorArt", &value))
+      WriteRegistryString("VectorArt", "1");
+    else if (value == 0)
+      ChosenVectorArt = 0;
+  }
+  return ChosenVectorArt != 0;
+}
+
+// the row's toggle, and Graphics' defaults (on)
+void SetVectorArt(bool8 on) {
+  bool8 was = GetVectorArt();
+  ChosenVectorArt = on ? 1 : 0;
+  WriteRegistryString("VectorArt", on ? "1" : "0");
+  if (was && !on)
+    CVectorArt::Shutdown(); // the worker stopped, the rasters freed
+}
+#endif
+
 // Display's HUD page (the user's request, 2026-12-14): HUD Aspect, 4:3 (0, the
 // default: the HUD in the 4:3 box in the middle, #5554) or Widescreen (1: each
 // element at the screen's own edge, at its 4:3 shape), and HUD Scale, 50% to
@@ -1305,7 +1358,7 @@ static const struct {
   const char
       *pText; // the same in every language, so written as it is; Off is FEM_OFF
 } AntiAliasingEntries[] = {
-    {1, false, NULL},      {1, true, "FXAA"},     {2, false, "MSAA 2X"},
+    {1, false, nullptr},   {1, true, "FXAA"},     {2, false, "MSAA 2X"},
     {4, false, "MSAA 4X"}, {8, false, "MSAA 8X"}, {4, true, "MSAA 4X + FXAA"},
 };
 #define NUM_ANTIALIASING_ENTRIES                                               \
@@ -1406,6 +1459,7 @@ void CMenuManager::SetDisplayPageDefaults(int8 Screen) {
     SetSmoothGradients(true);
 #ifndef PLATFORM_3DS
     SetPS2Visuals(false);          // #5791: PC's
+    SetVectorArt(true);            // #5977: on, the default
     CRenderer::SetDrawToFog(true); // #5783
     SetRenderScale(1.0f); // #5816 (no row leads here since #5817; kept with the
                           // page's others)
@@ -1486,16 +1540,14 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight,
     SaveSettings();
     break;
   case MENUOPT_MOUSE_STEERING:
-    if (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD) {
-      CVehicle::m_bEnableMouseSteering = !CVehicle::m_bEnableMouseSteering;
-      SaveSettings();
-    }
+    // whatever device was used last (#5954): it acts when the mouse is in use
+    CVehicle::m_bEnableMouseSteering = !CVehicle::m_bEnableMouseSteering;
+    SaveSettings();
     break;
   case MENUOPT_MOUSE_FLYING:
-    if (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD) {
-      CVehicle::m_bEnableMouseFlying = !CVehicle::m_bEnableMouseFlying;
-      SaveSettings();
-    }
+    // whatever device was used last (#5954): it acts when the mouse is in use
+    CVehicle::m_bEnableMouseFlying = !CVehicle::m_bEnableMouseFlying;
+    SaveSettings();
     break;
   case MENUOPT_ONOFF_FRAME:
 #ifdef PLATFORM_3DS
@@ -1517,6 +1569,9 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight,
 #ifndef PLATFORM_3DS
   case MENUOPT_ONOFF_PS2_VISUALS:
     SetPS2Visuals(!GetPS2Visuals()); // #5791: kept in sa.ini, used at once
+    break;
+  case MENUOPT_ONOFF_VECTOR_ART:
+    SetVectorArt(!GetVectorArt()); // #5977: kept in sa.ini, used at once
     break;
   case MENUOPT_ONOFF_DRAW_TO_FOG:
     CRenderer::SetDrawToFog(
@@ -1624,6 +1679,15 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight,
     ChangeSubtitleSetting(SUBTITLE_SETTING_OPACITY, LeftRight < 0 ? -1 : 1);
     break;
   case MENUOPT_ONOFF_VIBRATION:
+#ifndef PLATFORM_3DS
+    // the second player's (#5954), in the first player's place while the page
+    // shows his: SaveSettings keeps it as his
+    if (CPlayerPads::MenuPlayer() == 1) {
+      m_PrefsUseVibration = !m_PrefsUseVibration;
+      SaveSettings();
+      break;
+    }
+#endif
     SetVibration(
         !m_PrefsUseVibration); // the pad's vibration (#5638), kept in sa.ini
     break;
@@ -1642,7 +1706,35 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight,
     m_PrefsSavePhotosToGallery = !m_PrefsSavePhotosToGallery;
     SaveSettings();
     break;
+#ifndef PLATFORM_3DS
+  // Controller Setup's Player (#5954): the page shows the other player's
+  // settings
+  case MENUOPT_PLAYER_SELECT:
+    CPlayerPads::ShowInMenu(CPlayerPads::MenuPlayer() == 1 ? 0 : 1);
+    break;
+  // Joypad Settings' Stick Sensitivity (#5954): the player shown's, kept at
+  // once
+  case MENUOPT_STICK_SENSITIVITY: {
+    Int32 &Sensitivity = CPlayerPads::PlayerOneStickSensitivity;
+    Sensitivity +=
+        LeftRight < 0 ? -STICK_SENSITIVITY_STEP : STICK_SENSITIVITY_STEP;
+    if (Sensitivity < STICK_SENSITIVITY_LOWEST)
+      Sensitivity = STICK_SENSITIVITY_LOWEST;
+    if (Sensitivity > STICK_SENSITIVITY_HIGHEST)
+      Sensitivity = STICK_SENSITIVITY_HIGHEST;
+    SaveSettings();
+    break;
+  }
+#endif
   case MENUOPT_CONTROLMETHOD:
+#ifndef PLATFORM_3DS
+    // the second player's is always the joypad (#5954)
+    if (CPlayerPads::MenuPlayer() == 1) {
+      AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f,
+                                           1.0f);
+      break;
+    }
+#endif
     if (m_ControlMethod == CONTROL_METHOD_JOYPAD) {
       m_ControlMethod = CONTROL_METHOD_MOUSE_KEYBOARD;
       CCamera::m_bUseMouse3rdPerson = true;
@@ -1792,17 +1884,33 @@ bool8 CMenuManager::ProcessPCMenuOptions(int8 LeftRight,
       SetDisplayPageDefaults(DefaultsScreen);
       break;
     default:
-      SetDefaultPreferences(DefaultsScreen);
+#ifndef PLATFORM_3DS
+      // not the first player's mouse and keys when the page shows the second
+      // player's settings (#5954, below)
+      if (DefaultsScreen != SCR_CONTROLLER_CONFIG_PC ||
+          CPlayerPads::MenuPlayer() != 1)
+#endif
+        SetDefaultPreferences(DefaultsScreen);
       break;
     }
 
     switch (DefaultsScreen) {
     case SCR_CONTROLLER_CONFIG_PC:
+#ifndef PLATFORM_3DS
+      // the second player's, when the page shows his (#5954): the rest of the
+      // first player's stay as they are
+      if (CPlayerPads::MenuPlayer() == 1) {
+        CPlayerPads::SetDefaultsOfMenuPlayer();
+        break;
+      }
+#endif
       ControlsManager.ReinitControls();
       SetVibration(true); // Controller Setup's Vibration row (#5638): its
                           // default, on, as PC's constructor sets it
 #ifdef PLATFORM_3DS
       PortFrontendResetControlsDefaults();
+#else
+      CPlayerPads::SetDefaultsOfMenuPlayer(); // Stick Sensitivity (#5954)
 #endif
       break;
     }
@@ -2128,11 +2236,11 @@ void CMenuManager::DrawQuitGameScreen() {
 
   SaveSettings();
 
-  RsEventHandler(rsQUITAPP, NULL);
+  RsEventHandler(rsQUITAPP, nullptr);
 }
 
 void CMenuManager::DrawContollerScreenExtraText(int StartingYPos) {
-  int x_pos;
+  int x_pos = 0; // (set by each column below)
   uint32 NumOptions = 0;
   int OptionToDisplay;
   int CurrentYPos = StartingYPos;
@@ -2142,10 +2250,9 @@ void CMenuManager::DrawContollerScreenExtraText(int StartingYPos) {
 
   switch (RedefiningControls) {
   case REDEFINE_FOOT:
-    if (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD)
-      NewLineSize = REDEFINE_LINE_SIZE_FOOT;
-    else
-      NewLineSize = REDEFINE_LINE_SIZE_FOOT_JOYPAD;
+    // every action, the joypad's look ones too (#5954: PC left them out with
+    // the mouse and keys' control method, which is gone)
+    NewLineSize = REDEFINE_LINE_SIZE_FOOT_JOYPAD;
     break;
   case REDEFINE_CAR:
     NewLineSize = REDEFINE_LINE_SIZE_CAR;
@@ -2154,19 +2261,16 @@ void CMenuManager::DrawContollerScreenExtraText(int StartingYPos) {
 
   switch (RedefiningControls) {
   case REDEFINE_FOOT:
-    if (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD)
-      NumOptions = NUM_REDEFINE_FOOT_ACTIONS_MOUSE;
-    else
-      NumOptions = NUM_REDEFINE_FOOT_ACTIONS;
+    NumOptions = NUM_REDEFINE_FOOT_ACTIONS; // every one (#5954)
     break;
   case REDEFINE_CAR:
     NumOptions = NUM_REDEFINE_CAR_ACTIONS;
     break;
   }
 
-  for (OptionToDisplay = 0; OptionToDisplay < NumOptions; OptionToDisplay++) {
+  for (OptionToDisplay = 0; (uint32)OptionToDisplay < NumOptions;
+       OptionToDisplay++) {
     x_pos = StretchX(REDEFINE_EXTRA_BINDINGS_X);
-    UInt32 TimeForFlash = 1500; // unused: libGTASA's DWARF (944, const 1500)
     int8 OptionOrderToDisplay;
 
     for (OptionOrderToDisplay = FIRST;
@@ -2228,13 +2332,6 @@ void CMenuManager::DrawContollerScreenExtraText(int StartingYPos) {
 }
 
 void CMenuManager::CheckCodesForControls(int WhereInputHasCameFrom) {
-  // unused: libGTASA's DWARF declares the three counts (const 0) and
-  // EnterSettingPart (const 1: set, never cleared or read, so no initialiser).
-  // Where it's set is Android's reading; the DWARF shows only its value
-  int NumOfKeyBoardSettingsAlreadyFound = 0;
-  int NumOfMouseSettingsAlreadyFound = 0;
-  int NumOfJoySettingsAlreadyFound = 0;
-  bool EnterSettingPart;
   bool EscapeKeyPressed = false;
   bool RestrictedKeyPressed = false;
 
@@ -2250,6 +2347,15 @@ void CMenuManager::CheckCodesForControls(int WhereInputHasCameFrom) {
                                            1.0f);
       EscapeKeyPressed = true;
     }
+#ifndef PLATFORM_3DS
+    // the second player's controls are his pad's only (#5954): the keyboard
+    // is the first player's
+    else if (CPlayerPads::MenuPlayer() == 1) {
+      AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f,
+                                           1.0f);
+      RestrictedKeyPressed = true;
+    }
+#endif
     // Fix from SilentPatch (MIT, by Silent): Num5 can be bound, as the 1.01
     // patch allows. The 1.0 exe refused it here, though the key is read and
     // named like the other numpad keys (CControllerConfigManager,
@@ -2264,7 +2370,6 @@ void CMenuManager::CheckCodesForControls(int WhereInputHasCameFrom) {
     } else {
       AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f,
                                            1.0f);
-      EnterSettingPart = true;
       ArrayToEnter = KEYBOARD;
 
       if (ControlsManager.GetControllerKeyAssociatedWithAction(
@@ -2274,15 +2379,22 @@ void CMenuManager::CheckCodesForControls(int WhereInputHasCameFrom) {
           ArrayToEnter = OPTIONAL_EXTRA_KEY;
       }
     }
-  } else if (WhereInputHasCameFrom == MOUSE) {
+  }
+#ifndef PLATFORM_3DS
+  else if (WhereInputHasCameFrom == MOUSE && CPlayerPads::MenuPlayer() == 1) {
+    // and the mouse too (#5954)
+    AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_ERROR, 0.0f,
+                                         1.0f);
+    RestrictedKeyPressed = true;
+  }
+#endif
+  else if (WhereInputHasCameFrom == MOUSE) {
     AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f,
                                          1.0f);
-    EnterSettingPart = true;
     ArrayToEnter = MOUSE;
   } else if (WhereInputHasCameFrom == JOY_STICK) {
     AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT, 0.0f,
                                          1.0f);
-    EnterSettingPart = true;
     ArrayToEnter = JOY_STICK;
 
     if (ControlsManager.GetIsActionAButtonCombo((e_ControllerAction)Action))
@@ -2326,7 +2438,7 @@ void CMenuManager::CheckCodesForControls(int WhereInputHasCameFrom) {
       ControlsManager.SetControllerKeyAssociatedWithAction(
           (e_ControllerAction)Action, JoyButtonJustClicked, ArrayToEnter);
 
-    pControlEdit = NULL;
+    pControlEdit = nullptr;
     m_EditingControlOptions = false;
     m_KeyPressedCode = -1;
     m_bJustEnteredOption = false;
@@ -2334,7 +2446,7 @@ void CMenuManager::CheckCodesForControls(int WhereInputHasCameFrom) {
     SaveSettings();
   } else if (EscapeKeyPressed) {
     m_DeleteAllNextDefine = false;
-    pControlEdit = NULL;
+    pControlEdit = nullptr;
     m_EditingControlOptions = false;
     m_KeyPressedCode = -1;
     m_bJustEnteredOption = false;
@@ -2360,9 +2472,11 @@ void CMenuManager::SaveStatsToFile() {
   else
     MissionName = TheText.Get("ITBEG");
 
-  fid = InUserFolder ? fopen("stats.html", "w") : NULL;
+  fid = InUserFolder ? fopen("stats.html", "w") : nullptr;
 
   if (fid) {
+    // the text is UTF-8 (#5865)
+    fprintf(fid, "<meta charset=\"utf-8\">\n");
     fprintf(fid, "<title>Grand Theft Auto San Andreas Stats</title>\n");
     fprintf(fid, "<body bgcolor=\"#000000\" leftmargin=\"10\" topmargin=\"10\" "
                  "marginwidth=\"10\" marginheight=\"10\">\n");
@@ -2545,14 +2659,13 @@ void CMenuManager::SaveStatsToFile() {
   SetHelperText(Saved ? HELPER_SAVED_STATS : HELPER_SAVE_STATS_FAILED);
 }
 
-void CMenuManager::DisplayHelperText(char *passedHelper) {
+void CMenuManager::DisplayHelperText(const char *passedHelper) {
 #ifdef PLATFORM_3DS
-  if (PortFrontendDrawHelperText(this, passedHelper))
+  if (PortFrontendDrawHelperText(this, const_cast<char *>(passedHelper)))
     return;
 #endif
   char *pHelperString;
-  static bool ColourSwitch =
-      false; // unused: libGTASA's DWARF lists it with the statics (line 1727)
+
   static UInt32 LastFlash = 0;
   int fade_value = 255;
 
@@ -2766,9 +2879,6 @@ bool8 CMenuManager::CheckRedefineControlInput() {
           AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_SELECT,
                                                0.0f, 1.0f);
 
-          int ArraytoClear = 0; // libGTASA's DWARF (const 0, in this block):
-                                // its use isn't in the code
-
           CanBeDefined = false;
           m_DeleteAllNextDefine = true;
           m_DeleteAllBoundControls = false;
@@ -2780,7 +2890,7 @@ bool8 CMenuManager::CheckRedefineControlInput() {
           JustExitedRedefine = true;
         }
       } else {
-        pControlEdit = NULL;
+        pControlEdit = nullptr;
         m_EditingControlOptions = false;
         m_KeyPressedCode = -1;
         m_bJustEnteredOption = false;
@@ -2799,10 +2909,9 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos,
 
   switch (RedefiningControls) {
   case REDEFINE_FOOT:
-    if (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD)
-      NewLineSize = REDEFINE_LINE_SIZE_FOOT;
-    else
-      NewLineSize = REDEFINE_LINE_SIZE_FOOT_JOYPAD;
+    // every action, the joypad's look ones too (#5954: PC left them out with
+    // the mouse and keys' control method, which is gone)
+    NewLineSize = REDEFINE_LINE_SIZE_FOOT_JOYPAD;
     break;
   case REDEFINE_CAR:
     NewLineSize = REDEFINE_LINE_SIZE_CAR;
@@ -2814,17 +2923,14 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos,
   int OptionProcessing = 0;
   int CurrentYPos = StretchY(StartingYPos);
   char *ControllerActionText;
-  uint8 NumOptions;
+  uint8 NumOptions = 0; // (0 for a screen of no actions: it was unset)
 
   // rows of ControllerActionsAvailableOnFoot/InCar to list: with mouse and
   // keyboard (m_ControlMethod 0) the on-foot screen stops before the last six
   // (the look actions, CONT_CAM_CENTRE and CONT_FIRE_ALT: the mouse does those)
   switch (RedefiningControls) {
   case REDEFINE_FOOT:
-    if (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD)
-      NumOptions = NUM_REDEFINE_FOOT_ACTIONS_MOUSE;
-    else
-      NumOptions = NUM_REDEFINE_FOOT_ACTIONS;
+    NumOptions = NUM_REDEFINE_FOOT_ACTIONS; // every one (#5954)
     break;
   case REDEFINE_CAR:
     NumOptions = NUM_REDEFINE_CAR_ACTIONS;
@@ -2838,7 +2944,6 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos,
   while (OptionProcessing < NumOptions) {
     x_pos = StretchX(REDEFINE_BINDINGS_X);
     char *NoOptionSetText;
-    UInt32 TimeForFlash = 1500; // unused: libGTASA's DWARF (1073, const 1500)
     int OptionOrderToDisplay = FIRST;
     int NumOfOptionsFoundWithOrder = 0;
 
@@ -2938,16 +3043,10 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos,
         OptionToDisplay = REDEFINE_NO_ACTION;
         break;
       case CONT_LOOKLEFT:
-        if (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD)
-          OptionToDisplay = REDEFINE_NO_ACTION;
-        else
-          OptionToDisplay = PED_1RST_PERSON_LOOK_LEFT;
+        OptionToDisplay = PED_1RST_PERSON_LOOK_LEFT; // (#5954)
         break;
       case CONT_LOOKRIGHT:
-        if (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD)
-          OptionToDisplay = REDEFINE_NO_ACTION;
-        else
-          OptionToDisplay = PED_1RST_PERSON_LOOK_RIGHT;
+        OptionToDisplay = PED_1RST_PERSON_LOOK_RIGHT; // (#5954)
         break;
       case CONT_TURRETLEFT:
         OptionToDisplay = REDEFINE_NO_ACTION;
@@ -3102,6 +3201,8 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos,
     }
 
     if (ListSelection == OptionProcessing && !bOppositeScreen) {
+      // the menu's sizes are set by every screen's switch above
+      // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
       Int16 TopBox = StartingYPos + ListSelection * NewLineSize + 1;
 
       CSprite2d::DrawRect(CRect(StretchX(260.0f), StretchY(TopBox),
@@ -3145,7 +3246,13 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos,
         if (!bOppositeScreen)
           CFont::PrintString(x_pos, CurrentYPos, TheText.Get("FEC_CMP"));
       } else if (NumOfOptionsFoundWithOrder == 0) {
-        MenuIsAbleToQuit = false;
+        // the second player's pad has the moves on its sticks, unbound as
+        // PC's joypad defaults leave them, and no keys to fall back on
+        // (#5954): his page can be left with them unbound
+#ifndef PLATFORM_3DS
+        if (CPlayerPads::MenuPlayer() != 1)
+#endif
+          MenuIsAbleToQuit = false;
 
         if (ListSelection != OptionProcessing) {
           CFont::SetColor(CRGBA(200, 50, 50, 255));
@@ -3199,6 +3306,8 @@ void CMenuManager::DrawControllerBound(uint16 StartingYPos,
 
     OptionProcessing++;
 
+    // the menu's sizes are set by every screen's switch above
+    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
     CurrentYPos = StretchY(StartingYPos + OptionProcessing * NewLineSize);
   }
 }
@@ -3217,10 +3326,7 @@ void CMenuManager::RedefineScreenUserInput(bool8 *EnterMenuOption,
   if (CurrentScreen == SCR_CONTROLLER_REDEFINE) {
     switch (RedefiningControls) {
     case REDEFINE_FOOT:
-      if (!m_ControlMethod)
-        max_list_items = NUM_REDEFINE_FOOT_ACTIONS_MOUSE;
-      else
-        max_list_items = NUM_REDEFINE_FOOT_ACTIONS;
+      max_list_items = NUM_REDEFINE_FOOT_ACTIONS; // every one (#5954)
       break;
     case REDEFINE_CAR:
       max_list_items = NUM_REDEFINE_CAR_ACTIONS;
@@ -3270,6 +3376,8 @@ void CMenuManager::RedefineScreenUserInput(bool8 *EnterMenuOption,
       LastPressed = GETTIMEINMILLISECONDS();
 
       if (ListSelection == 0)
+        // the menu's sizes are set by every screen's switch above
+        // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
         ListSelection = max_list_items - 1;
       else if (ListSelection > 0)
         ListSelection--;
@@ -3294,6 +3402,8 @@ void CMenuManager::RedefineScreenUserInput(bool8 *EnterMenuOption,
       key_pressed[MENU_KEY_DOWN] = true;
       LastPressed = GETTIMEINMILLISECONDS();
 
+      // the menu's sizes are set by every screen's switch above
+      // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
       if (ListSelection == max_list_items - 1)
         ListSelection = 0;
       else if (ListSelection < max_list_items - 1)
@@ -3393,7 +3503,7 @@ void CMenuManager::DrawControllerSetupScreen() {
   ControllerList[CONT_1RST_PERSON_LOOK_DN] = TheText.Get("FEC_LUD");
   ControllerList[CONT_1RST_PERSON_LOOK_UP] = TheText.Get("FEC_LDU");
   ControllerList[CONT_CAM_CENTRE] = TheText.Get("FEC_CEN");
-  ControllerList[NUM_OF_CLASSIC_ACTIONS] = NULL;
+  ControllerList[NUM_OF_CLASSIC_ACTIONS] = nullptr;
 
   CFont::SetFontStyle(FO_FONT_STYLE_BANK);
   CFont::SetScale(StretchX(0.9f), StretchY(1.7f));
@@ -3401,12 +3511,8 @@ void CMenuManager::DrawControllerSetupScreen() {
   CFont::SetColor(HudColour.GetRGBA(HUD_COLOUR_LIGHTBLUE));
   CFont::SetOrientation(FO_RIGHT);
 
-  if (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD)
-    CFont::PrintString(RsGlobal.screenWidth - StretchX(48.0f), StretchY(11.0f),
-                       TheText.Get("FET_SCN"));
-  else
-    CFont::PrintString(RsGlobal.screenWidth - StretchX(48.0f), StretchY(11.0f),
-                       TheText.Get("FET_CCN"));
+  // PC named the control method at the top right (Mouse + Keys or Joypad):
+  // there is none now, the list has every device's controls (#5954)
 
   CFont::SetOrientation(FO_LEFT);
 
@@ -3417,10 +3523,9 @@ void CMenuManager::DrawControllerSetupScreen() {
     CFont::PrintString(StretchX(48.0f), StretchY(11.0f),
                        TheText.Get("FET_CFT"));
 
-    if (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD)
-      NewLineSize = REDEFINE_LINE_SIZE_FOOT;
-    else
-      NewLineSize = REDEFINE_LINE_SIZE_FOOT_JOYPAD;
+    // every action, the joypad's look ones too (#5954: PC left them out with
+    // the mouse and keys' control method, which is gone)
+    NewLineSize = REDEFINE_LINE_SIZE_FOOT_JOYPAD;
     break;
   case REDEFINE_CAR:
     CFont::PrintString(StretchX(48.0f), StretchY(11.0f),
@@ -3440,19 +3545,20 @@ void CMenuManager::DrawControllerSetupScreen() {
 
   switch (RedefiningControls) {
   case REDEFINE_FOOT:
-    if (m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD)
-      max_action = NUM_REDEFINE_FOOT_ACTIONS_MOUSE;
-    else
-      max_action = NUM_REDEFINE_FOOT_ACTIONS;
+    max_action = NUM_REDEFINE_FOOT_ACTIONS; // every one (#5954)
     break;
   case REDEFINE_CAR:
     max_action = NUM_REDEFINE_CAR_ACTIONS;
     break;
   }
 
-  for (uint8 i = 0; i < max_action; i++) {
+  // the menu's sizes are set by every screen's switch above
+  // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
+  for (int i = 0; i < max_action; i++) {
     if (!m_EditingControlOptions && MousePosX > StretchX(20.0f) &&
         MousePosX < StretchX(600.0f) &&
+        // the menu's sizes are set by every screen's switch above
+        // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
         MousePosY > StretchY(ypos * NewLineSize + REDEFINE_LIST_Y) &&
         MousePosY <
             StretchY(ypos * NewLineSize + NewLineSize + REDEFINE_LIST_Y)) {
@@ -3484,14 +3590,20 @@ void CMenuManager::DrawControllerSetupScreen() {
 
     switch (RedefiningControls) {
     case REDEFINE_FOOT:
-      CFont::PrintString(StretchX(40.0f),
-                         StretchY(ypos * NewLineSize + REDEFINE_LIST_Y),
-                         ControllerList[ControllerActionsAvailableOnFoot[i]]);
+      CFont::PrintString(
+          StretchX(40.0f),
+          // the menu's sizes are set by every screen's switch above
+          // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
+          StretchY(ypos * NewLineSize + REDEFINE_LIST_Y),
+          ControllerList[ControllerActionsAvailableOnFoot[i]]);
       break;
     case REDEFINE_CAR:
-      CFont::PrintString(StretchX(40.0f),
-                         StretchY(ypos * NewLineSize + REDEFINE_LIST_Y),
-                         ControllerList[ControllerActionsAvailableInCar[i]]);
+      CFont::PrintString(
+          StretchX(40.0f),
+          // the menu's sizes are set by every screen's switch above
+          // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
+          StretchY(ypos * NewLineSize + REDEFINE_LIST_Y),
+          ControllerList[ControllerActionsAvailableInCar[i]]);
       break;
     }
 
@@ -3551,7 +3663,6 @@ void CMenuManager::UserInput() {
   }
 
   static Int8 oldOption = FRONTEND_NONE;
-  static Int8 oldMouseOption = FRONTEND_NONE;
 
   oldOption = CurrentOption;
 
@@ -3569,18 +3680,13 @@ void CMenuManager::UserInput() {
             MENU_SUBTITLE &&
         aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nAction !=
             MENUOPT_SKIP) {
-      Int32 text_size = CFont::GetStringWidth(
-          TheText.Get(aScreens[CurrentScreen].m_aEntries[OptionLoop].m_szName),
-          true, false);
 
       if (MousePosY >
               StretchY(aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nY) &&
           MousePosY <
               StretchY(aScreens[CurrentScreen].m_aEntries[OptionLoop].m_nY +
                        MENU_OPTION_HOVER_HEIGHT)) {
-        static Int32 oldScreen = CurrentScreen;
 
-        oldMouseOption = CurrentMouseOption;
         CurrentMouseOption = OptionLoop;
 
         if (oldMousePosX && oldMousePosY &&

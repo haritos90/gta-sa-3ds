@@ -33,13 +33,13 @@
 static RwTexture *tex_gras07Si;
 
 static RpClump *ReadGrassClump(const char *pPath) {
-  RpClump *pClump = NULL;
+  RpClump *pClump = nullptr;
   RwStream *pStream = RwStreamOpen(rwSTREAMFILENAME, rwSTREAMREAD, pPath);
 
-  if (pStream && RwStreamFindChunk(pStream, rwID_CLUMP, NULL, NULL))
+  if (pStream && RwStreamFindChunk(pStream, rwID_CLUMP, nullptr, nullptr))
     pClump = RpClumpStreamRead(pStream);
 
-  RwStreamClose(pStream, NULL);
+  RwStreamClose(pStream, nullptr);
 
   return pClump;
 }
@@ -108,15 +108,62 @@ static RpAtomic *copyAtomicGeometry(RpAtomic *pAtomic) {
   return pAtomic;
 }
 
-// FAKEMATCH (#4966): cover.h is read here only for its IL: it puts
-// setGeometryPreLitLum and loadGrassModelSet past the precompiled CRGBA::~CRGBA
-// they reach, so they come out in place (5dd1e0, 5dd220) under the one
-// precompiled header (#4885)
-#include "../Task/cover.h"
+#ifndef PLATFORM_3DS
+// PS2 Visuals (#5791): the PS2's grass meshes (its InstanceGrassMesh) take the
+// first 32 indices of the model's first mesh, a strip in the file, as 8 strips
+// of 4 vertices each: 8 quads, apart from each other. grass1_ to grass3_ are
+// laid out for that (as one strip, they'd join the quads with triangles of
+// their own). Here as 16 triangles, each quad's two in the strip's facing; the
+// copy is prelit and textured, as copyAtomicGeometry's
+#define GRASS_PS2_MESH_VERTICES 32 // the PS2's numGrassModelVertices
+#define GRASS_PS2_QUAD_VERTICES 4
 
-// The colour is a CRGBA by value: a parameter of a class with a destructor
-// keeps cl from inlining this into loadGrassModelSet, which calls it as the
-// original does (with an RwRGBA it inlines it)
+static bool8 copyAtomicGeometryPS2Quads(RpAtomic *pAtomic) {
+  RpGeometry *pGeometry = RpAtomicGetGeometry(pAtomic);
+  const RpMeshHeader *pHeader = pGeometry->mesh;
+  if (!pHeader || pHeader->numMeshes == 0)
+    return false;
+  const RpMesh *pMesh = (const RpMesh *)(pHeader + 1);
+  if (pMesh->numIndices < GRASS_PS2_MESH_VERTICES)
+    return false;
+
+  const int32 numVertices = pGeometry->numVertices;
+  const int32 numQuads = GRASS_PS2_MESH_VERTICES / GRASS_PS2_QUAD_VERTICES;
+  for (int32 i = 0; i < GRASS_PS2_MESH_VERTICES; i++)
+    if (pMesh->indices[i] >= numVertices)
+      return false;
+
+  RpGeometry *pNewGeometry = RpGeometryCreate(
+      numVertices, numQuads * 2, rpGEOMETRYTEXTURED | rpGEOMETRYPRELIT);
+  if (!pNewGeometry)
+    return false;
+  memcpy(pNewGeometry->morphTarget->verts, pGeometry->morphTarget->verts,
+         numVertices * sizeof(RwV3d));
+  memcpy(pNewGeometry->texCoords[0], pGeometry->texCoords[0],
+         numVertices * sizeof(RwTexCoords));
+
+  RpTriangle *pNewTri = pNewGeometry->triangles;
+  for (int32 q = 0; q < numQuads; q++) {
+    const RxVertexIndex *pQuad = pMesh->indices + q * GRASS_PS2_QUAD_VERTICES;
+    RpGeometryTriangleSetVertexIndices(pNewGeometry, pNewTri, pQuad[0],
+                                       pQuad[1], pQuad[2]);
+    RpGeometryTriangleSetMaterial(pNewGeometry, pNewTri, pMesh->material);
+    pNewTri++;
+    RpGeometryTriangleSetVertexIndices(pNewGeometry, pNewTri, pQuad[1],
+                                       pQuad[3], pQuad[2]);
+    RpGeometryTriangleSetMaterial(pNewGeometry, pNewTri, pMesh->material);
+    pNewTri++;
+  }
+
+  RpGeometryUnlock(pNewGeometry);
+  pNewGeometry->flags |= rpGEOMETRYPOSITIONS;
+  RpAtomicSetGeometry(pAtomic, pNewGeometry, rpATOMICSAMEBOUNDINGSPHERE);
+  RpGeometryDestroy(pNewGeometry); // the atomic's reference keeps it
+
+  return true;
+}
+#endif
+
 static bool8 setGeometryPreLitLum(RpGeometry *pGeometry, CRGBA color) {
   if (!(RpGeometryGetFlags(pGeometry) & rpGEOMETRYPRELIT))
     return false;
@@ -139,9 +186,15 @@ static bool8 setGeometryPreLitLum(RpGeometry *pGeometry, CRGBA color) {
 // CPlantMgr::Initialise passes ppAtomics and ppNames in ecx and eax. The
 // geometry keeps its prelit colours (set to white here) and drops its normals
 // and lighting, as the mask the original clears (0x30) says.
-static bool8 loadGrassModelSet(RpAtomic **ppAtomics, const char **ppNames) {
 #ifdef PLATFORM_3DS
+static bool8 loadGrassModelSet(RpAtomic **ppAtomics, const char **ppNames) {
   PortHeapRequiredScope cloneScope;
+#else
+// PS2 Visuals (#5791): bPS2Quads makes the PS2's 8 quads of each model
+// (copyAtomicGeometryPS2Quads), and a model that doesn't load or doesn't fit
+// fails the set, where PC's would crash
+static bool8 loadGrassModelSet(RpAtomic **ppAtomics, const char **ppNames,
+                               bool8 bPS2Quads = false) {
 #endif
   char path[128];
   RwRGBA color = {0, 0, 0, 50};
@@ -150,10 +203,29 @@ static bool8 loadGrassModelSet(RpAtomic **ppAtomics, const char **ppNames) {
     sprintf(path, "models\\grass\\%s", ppNames[i]);
 
     RpClump *pClump = ReadGrassClump(path);
+#ifndef PLATFORM_3DS
+    if (bPS2Quads && !pClump)
+      return false;
+#endif
     RpAtomic *pAtomic = GetFirstAtomic(pClump);
+#ifndef PLATFORM_3DS
+    if (bPS2Quads && !pAtomic) {
+      RpClumpDestroy(pClump);
+      return false;
+    }
+#endif
 
     SetFilterModeOnAtomicsTextures(pAtomic, rwFILTERMIPLINEAR);
+#ifdef PLATFORM_3DS
     copyAtomicGeometry(pAtomic);
+#else
+    if (!bPS2Quads)
+      copyAtomicGeometry(pAtomic);
+    else if (!copyAtomicGeometryPS2Quads(pAtomic)) {
+      RpClumpDestroy(pClump);
+      return false;
+    }
+#endif
 
     RpGeometry *pGeometry = RpAtomicGetGeometry(pAtomic);
     RpGeometryLock(pGeometry, rpGEOMETRYLOCKALL);
@@ -182,11 +254,11 @@ CPlantSurfProp *CPlantSurfPropMgr::AllocSurfProperties(uint16 nSurfaceType,
                                                        bool8 restartAlloc) {
   if (restartAlloc) {
     m_countSurfPropsAllocated = 0;
-    return NULL;
+    return nullptr;
   }
 
   if (m_countSurfPropsAllocated >= PLANTSURFPROP_MAX_PROPS) {
-    return NULL;
+    return nullptr;
   }
 
   CPlantSurfProp *pSurfProp = &m_SurfPropTab[m_countSurfPropsAllocated];
@@ -206,7 +278,7 @@ bool8 CPlantSurfPropMgr::LoadPlantsDat(const char *pFilename) {
 
   int32 lineNum = 0;
   char *pLine;
-  while ((pLine = CFileLoader::LoadLine(fd)) != NULL) {
+  while ((pLine = CFileLoader::LoadLine(fd)) != nullptr) {
     lineNum++;
 
     if (!strcmp(pLine, ";the end"))
@@ -218,8 +290,8 @@ bool8 CPlantSurfPropMgr::LoadPlantsDat(const char *pFilename) {
     uint32 field = 0;
     char delimiters[] = " \t";
     char *pToken = strtok(pLine, delimiters);
-    CPlantSurfProp *pSurfProp = NULL;
-    CPlantSurfPropPlantData *pPlantData = NULL;
+    CPlantSurfProp *pSurfProp = nullptr;
+    CPlantSurfPropPlantData *pPlantData = nullptr;
     do {
       switch (field) {
       case 0: {
@@ -234,9 +306,9 @@ bool8 CPlantSurfPropMgr::LoadPlantsDat(const char *pFilename) {
         }
 
         pSurfProp = GetSurfProperties(nSurfaceType);
-        if (pSurfProp == NULL) {
+        if (pSurfProp == nullptr) {
           pSurfProp = AllocSurfProperties(nSurfaceType, false);
-          if (pSurfProp == NULL)
+          if (pSurfProp == nullptr)
             return false;
         }
         break;
@@ -298,7 +370,7 @@ bool8 CPlantSurfPropMgr::LoadPlantsDat(const char *pFilename) {
         break;
       }
 
-      pToken = strtok(NULL, delimiters);
+      pToken = strtok(nullptr, delimiters);
       field++;
     } while (pToken);
 
@@ -316,7 +388,7 @@ bool8 CPlantSurfPropMgr::Initialise() {
   AllocSurfProperties(0, true);
 
   for (int32 i = 0; i < PLANTSURFPROP_NUM_SURFACE_TYPES; i++)
-    m_SurfPropPtrTab[i] = NULL;
+    m_SurfPropPtrTab[i] = nullptr;
 
   for (int32 i = 0; i < PLANTSURFPROP_MAX_PROPS; i++) {
     CPlantSurfProp *pSurfProp = &m_SurfPropTab[i];
@@ -353,7 +425,7 @@ bool8 CPlantMgr::ReloadConfig() {
     return false;
 
   for (int32 i = 0; i < NUM_PLANT_SLOTS; i++)
-    m_CloseLocTriListHead[i] = NULL;
+    m_CloseLocTriListHead[i] = nullptr;
 
   m_UnusedLocTriListHead = &m_LocTrisTab[0];
 
@@ -378,24 +450,24 @@ bool8 CPlantMgr::ReloadConfig() {
     // m_LocTrisTab[0].m_pPrevTri, which only a store of its own in that arm,
     // written through the array, gives (cl folds the index there)
     if (i == 0)
-      m_LocTrisTab[i].m_pPrevTri = NULL;
+      m_LocTrisTab[i].m_pPrevTri = nullptr;
     else
       m_LocTrisTab[i].m_pPrevTri = &m_LocTrisTab[i - 1];
 
     if (i == MAX_NUM_PLANT_LOCTRIS - 1)
-      m_LocTrisTab[i].m_pNextTri = NULL;
+      m_LocTrisTab[i].m_pNextTri = nullptr;
     else
       m_LocTrisTab[i].m_pNextTri = &m_LocTrisTab[i + 1];
   }
 
-  m_CloseColEntListHead = NULL;
+  m_CloseColEntListHead = nullptr;
   m_UnusedColEntListHead = &m_ColEntCacheTab[0];
 
   for (int32 i = 0; i < MAX_NUM_PLANT_COLENTRIES; i++) {
     CPlantColEntEntry *pEntry = &m_ColEntCacheTab[i];
 
-    pEntry->m_pEntity = NULL;
-    pEntry->m_LocTriArray = NULL;
+    pEntry->m_pEntity = nullptr;
+    pEntry->m_LocTriArray = nullptr;
     pEntry->m_nNumTris = 0;
 #ifdef PLATFORM_3DS
     pEntry->m_nNumLocTris = 0;
@@ -404,12 +476,12 @@ bool8 CPlantMgr::ReloadConfig() {
     // the links through the array with an if each, as above: the i == 0 arm
     // stores straight to m_ColEntCacheTab[0]
     if (i == 0)
-      m_ColEntCacheTab[i].m_pPrevEntry = NULL;
+      m_ColEntCacheTab[i].m_pPrevEntry = nullptr;
     else
       m_ColEntCacheTab[i].m_pPrevEntry = &m_ColEntCacheTab[i - 1];
 
     if (i == MAX_NUM_PLANT_COLENTRIES - 1)
-      m_ColEntCacheTab[i].m_pNextEntry = NULL;
+      m_ColEntCacheTab[i].m_pNextEntry = nullptr;
     else
       m_ColEntCacheTab[i].m_pNextEntry = &m_ColEntCacheTab[i + 1];
   }
@@ -433,15 +505,15 @@ bool8 CPlantMgr::Initialise() {
   CTxdStore::AddRef(txdSlot);
   CTxdStore::SetCurrentTxd(txdSlot);
 
-  PC_PlantTextureTab0[0] = ReadGrassTexture("txgrass0_0", NULL);
-  PC_PlantTextureTab0[1] = ReadGrassTexture("txgrass0_1", NULL);
-  PC_PlantTextureTab0[2] = ReadGrassTexture("txgrass0_2", NULL);
-  PC_PlantTextureTab0[3] = ReadGrassTexture("txgrass0_3", NULL);
-  PC_PlantTextureTab1[0] = ReadGrassTexture("txgrass1_0", NULL);
-  PC_PlantTextureTab1[1] = ReadGrassTexture("txgrass1_1", NULL);
-  PC_PlantTextureTab1[2] = ReadGrassTexture("txgrass1_2", NULL);
-  PC_PlantTextureTab1[3] = ReadGrassTexture("txgrass1_3", NULL);
-  tex_gras07Si = ReadGrassTexture("gras07Si", NULL);
+  PC_PlantTextureTab0[0] = ReadGrassTexture("txgrass0_0", nullptr);
+  PC_PlantTextureTab0[1] = ReadGrassTexture("txgrass0_1", nullptr);
+  PC_PlantTextureTab0[2] = ReadGrassTexture("txgrass0_2", nullptr);
+  PC_PlantTextureTab0[3] = ReadGrassTexture("txgrass0_3", nullptr);
+  PC_PlantTextureTab1[0] = ReadGrassTexture("txgrass1_0", nullptr);
+  PC_PlantTextureTab1[1] = ReadGrassTexture("txgrass1_1", nullptr);
+  PC_PlantTextureTab1[2] = ReadGrassTexture("txgrass1_2", nullptr);
+  PC_PlantTextureTab1[3] = ReadGrassTexture("txgrass1_3", nullptr);
+  tex_gras07Si = ReadGrassTexture("gras07Si", nullptr);
 
   CTxdStore::PopCurrentTxd();
   CStreaming::IHaveUsedStreamingMemory();
@@ -465,6 +537,32 @@ bool8 CPlantMgr::Initialise() {
   PC_PlantModelSlotTab[1] = PC_PlantModelsTab1;
   PC_PlantModelSlotTab[2] = PC_PlantModelsTab0;
   PC_PlantModelSlotTab[3] = PC_PlantModelsTab1;
+
+#ifndef PLATFORM_3DS
+  // PS2 Visuals (#5791): the sets the PS2 draws, grass2_ and grass3_ as its 8
+  // quads (CPlantMgr::Render's SelectPlantModels). If they don't load, PC's
+  // sets stay
+  const char *grass2[NUM_PLANT_MODELS_PER_SET] = {
+      "grass2_1.dff", "grass2_2.dff", "grass2_3.dff", "grass2_4.dff"};
+  const char *grass3[NUM_PLANT_MODELS_PER_SET] = {
+      "grass3_1.dff", "grass3_2.dff", "grass3_3.dff", "grass3_4.dff"};
+  if (!loadGrassModelSet(PC_PlantModelsTab2, grass2, true) ||
+      !loadGrassModelSet(PC_PlantModelsTab3, grass3, true)) {
+    for (int32 i = 0; i < NUM_PLANT_MODELS_PER_SET * 2; i++) {
+      RpAtomic *&pAtomic =
+          i < NUM_PLANT_MODELS_PER_SET
+              ? PC_PlantModelsTab2[i]
+              : PC_PlantModelsTab3[i - NUM_PLANT_MODELS_PER_SET];
+      if (!pAtomic)
+        continue;
+      RwFrame *pFrame = RpAtomicGetFrame(pAtomic);
+      RpAtomicSetFrame(pAtomic, nullptr);
+      RwFrameDestroy(pFrame);
+      RpAtomicDestroy(pAtomic);
+      pAtomic = nullptr;
+    }
+  }
+#endif
 
   CGrassRenderer::SetPlantModelsTab(0, PC_PlantModelSlotTab[0]);
   CGrassRenderer::SetPlantModelsTab(1, PC_PlantModelSlotTab[0]);

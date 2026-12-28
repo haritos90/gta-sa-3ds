@@ -36,7 +36,7 @@ CHandObject::CHandObject(int32 modelId, CPed *pPed, bool bLeft) {
       CModelInfo::GetModelInfo(pPed->GetModelIndex())->GetTexDictionary());
   m_pTexture = RwTexDictionaryFindHashNamedTexture(
       pTxd, CModelInfo::GetModelInfo(pPed->GetModelIndex())->GetHashKey());
-  if (m_pTexture == NULL)
+  if (m_pTexture == nullptr)
     m_pTexture = GetFirstTexture(pTxd);
 
   SetStatus(STATUS_SIMPLE);

@@ -6,10 +6,6 @@
  * core sets it */
 #include "../../src/plcore/baerr.h"
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/d3d9/d3d9convrt.c#1 $";
-
 /* The D3D9 driver's pixel, image and raster conversions (the SDK's
    driver/d3d9/d3d9convrt.obj in rwcore.lib, stamped 48 build 9044, which has
    the game's bytes). Android's driver is OpenGL, so only RenderWare's names
@@ -807,86 +803,8 @@ static void D3D9Image32GetFromD3D9Raster(RwImage *image, RwRaster *raster) {
   }
 }
 
-/* (rwsdk3, 2026-11-13) Against rwcore.lib's object (= the exe): 109 lines off,
-   50 with registers masked, 176 against 198 instructions. The true-colour arm
-   is the SDK object's but for registers (image in ebx and the depth in ebp
-   there, y in the image argument's slot). The palette arm is where the length
-   goes: the SDK object reads width, palette and height into a 12-byte frame
-   (they stay variables) and pixels into edi, walks the row with its own pointer
-   in eax, reloads the image from its argument slot for the stride, returns
-   0x4600 straight from the 16-entry search and keeps two returns at the end
-   (cmp ebp, 4; jne). Here VC6 propagates image->height into the loop test and
-   keeps no frame. Unchanged: every block local hoisted to the function's top,
-   height also set in the true-colour arm (as a loop bound or not); width/height
-   initialised at their declarations is worse (119) */
-/* (rw27, VC6) alphaBits is unsigned: the original tests it with `cmp ebp, 8;
-   jae`. The registers are unchanged (image in ebp here, ebx in the original,
-   the depth in ebp there); the last return as `if (depth == 4)` changes nothing
- */
-/* Draft, 84 instructions off under VC6 (from 135; rw3b): the true-colour
-   images' arm written first (`depth != 4 && depth != 8`) gives the original's
-   layout, with the palette arm at the end, and the true-colour arm's code; the
-   palette arm's last return as an if gives its two returns. Left: the original
-   keeps the image in ebx and the depth in ebp (alphaBits in the true-colour
-   arm), and in the palette arm width, palette and height in a 12-byte frame and
-   the pixel pointer in eax, where VC6 keeps the image in ebp, the depth in its
-   argument's slot and indexes the row; the original also returns 0x4600
-   straight from the 16-entry search. A switch on depth (either order), a local
-   for the pixel's index and the pointer's step in the for statement don't
-   change it. Older notes (cl 13): with the palette search setting a flag (i
-   isn't used after the loops), cl no longer unrolls the 16-entry loop by 8 */
-/* (solo93, 2026-11-15) The palette images' arm as an inlined helper (a
-   placeholder name: the SDK object has no symbol for it), with the true-colour
-   arm assigning width before pixels and the last return as `depth == 4`: 77
-   lines off to 1, 198 instructions as the original, its frame and both arms'
-   registers. The helper's width, palette and height stay variables in the
-   12-byte frame, as the original's do, where written in the function VC6
-   propagated image->height into the loop test and kept no frame. Left: at the
-   pixel row loop's exit the original reloads height (edx) before the image
-   (ebx), VC6 the image first; the assignments' order (all 24), the parameters'
-   order, the true-colour arm as a helper too, while loops, the found return as
-   an if and the declarations initialised don't change it */
-/* (solo98, 2026-11-15) The two reloads are a scheduler region of their own at
-   equal priority, issued as inserted (image first). Unchanged: 1 to 67 unused
-   declarations in the function, in the helper (bare or initialised) or at file
-   scope (the count that moves the same swap in _rwD3D9RasterSetFromImage), the
-   helper's image const or passed as a void *, depth read inside the helper, the
-   outer function's unused height dropped */
-/* (rwtag, 2026-11-15) MATCHES (0 against rwcore.lib's d3d9convrt.obj) with
-   `(void)height;` at the top and height passed into the helper (then FAKEMATCH
-   #2667): height's first reference now comes before the true-colour arm's
-   locals,
-   so its range number is below the image's and its reload comes first. (rwnat,
-   2026-11-15) Tag removed: the true-colour arm reading height first into the
-   outer variable (its loop bound) gives the same numbering with code only, 0
-   against the SDK object. (tagaudit, 2026-11-16) Tagged again: that order is
-   chosen for the numbering too, and nothing but the bytes backs it
-   (docs/decompiling.md#workarounds). */
-/* (vc6sched, 2026-11-15) The same mechanism as RpClumpClone's: the two reloads'
-   order is the split pass's, ascending by range number (image's range is
-   created before height's: image is the first tracked symbol and takes the top
-   of the freed-constant list, height the 11th, a fresh number), so image always
-   loads first here. Height first needs height's range number below image's,
-   which only a different set of freed constants or tracked symbols ahead of
-   height gives. */
-/* (rwext, 2026-11-15) No declaration order reaches this pair. Every constant
-   the function frees is an integer literal (9728, 17920, 17664, -8192, 1024,
-   512, 1280, 21, 22 and 26; their bucket is the value mod 64), none is a
-   symbol, so file-scope declarations can't reorder them. The range log has
-   image (C2 symbol 1) take the last one freed, range 10, and height (symbol 14,
-   the eleventh tracked) the fresh 19 after the ten freed numbers. Height loads
-   first only with a range below 10, i.e. as the third or fourth tracked symbol
-   (8 or 9). The helper's locals reordered (height first, the pointers first, i
-   and the flag first, x and y first) leave the same 2. */
-/* _rwD3D9ImageFindFormat's palettised images. The bytes show a function: its
-   width, palette and height stay variables in the 12-byte frame, as an inlined
-   function's locals and parameters do (solo93, above), where written in the
-   caller VC6 propagates image->height into the loop test and keeps no frame.
-   Real name unknown: an inlined function leaves no symbol in the SDK object,
-   and libGTASA's driver is OpenGL, with no CU for this file (was
-   sub_7ffff0_inline, then `static __inline`, FAKEMATCH #2547). A plain static
-   is enough: referred to once, it's always offered to VC6's inliner, whatever
-   its size, and its caller's budget expands it (vch, 2026-11-25) */
+/* _rwD3D9ImageFindFormat's palettised images. Real name unknown (was
+ * sub_7ffff0) */
 static RwInt32 D3D9ImageFindPaletteFormat(RwImage *image, RwInt32 depth,
                                           RwInt32 height) {
   RwInt32 width, x, y;
@@ -1100,14 +1018,6 @@ RwInt32 _rwD3D9ImageFindFormat(RwImage *image) {
     RwUInt32 alphaBits;
     RwUInt8 *pixels;
 
-    /* Accepted as the original's (class O, #3296, maintainer 2026-11-20; was
-     * FAKEMATCH #2667). */
-    /* This order (height read first, alphaBits zeroed after the reads) only
-       sets VC6's numbering; nothing but the bytes backs it. (rwnat, 2026-11-15)
-       height read first, so it is the third symbol VC6 numbers (after image and
-       depth), its range number is below the image's and the pixel row loop's
-       exit reloads height first (#2606); alphaBits initialised where declared,
-       or width read first, leaves that swap */
     height = image->height;
     width = image->width;
     pixels = image->cpPixels;
@@ -1466,7 +1376,7 @@ static void D3D9RasterPalletizedSetFromImage(RwRaster *raster, RwImage *image) {
 
       if (!rasExt->lockedMipLevel && raster->palette) {
         memcpy(raster->palette, image->palette,
-               (1 << image->depth) * sizeof(RwRGBA));
+               ((size_t)1 << image->depth) * sizeof(RwRGBA));
       }
     }
   } else {

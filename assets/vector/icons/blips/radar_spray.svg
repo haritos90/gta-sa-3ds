@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_spray: hand-built from shapes (Android 64x64 reference). Pay 'n' Spray: one outline path; can, cap and nozzle with horizontal cylinder gradients, the spray cone with a 2-stop gradient (as Android).
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_spray">
+  <defs>
+    <linearGradient id="cone-shade" x1="24.5" y1="0" x2="56" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1c6a40"/>
+      <stop offset="0.75" stop-color="#3aa86c"/>
+    </linearGradient>
+    <linearGradient id="can-shade" x1="7" y1="0" x2="27" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1c6a40"/>
+      <stop offset="0.45" stop-color="#248550"/>
+      <stop offset="0.7" stop-color="#29915a"/>
+      <stop offset="0.72" stop-color="#78cc9a"/>
+      <stop offset="0.8" stop-color="#78cc9a"/>
+      <stop offset="0.83" stop-color="#2f9c62"/>
+      <stop offset="1" stop-color="#1f7046"/>
+    </linearGradient>
+    <linearGradient id="cap-shade" x1="7" y1="0" x2="27" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5a5d63"/>
+      <stop offset="0.65" stop-color="#e7e7e7"/>
+      <stop offset="1" stop-color="#9ca2a5"/>
+    </linearGradient>
+    <linearGradient id="nozzle-shade" x1="14" y1="0" x2="21" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#bd1c21"/>
+      <stop offset="0.6" stop-color="#f73031"/>
+      <stop offset="1" stop-color="#c41f22"/>
+    </linearGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000" style="fill:#000000">
+    <path d="M8,4 Q8,1.5 10.5,1.5 H59.5 Q62,1.5 62,4 V34 Q62,38.5 57,38.5 L34,30.5 V58 Q34,62 30,62 H5 Q1,62 1,58 V19 Q1,12.5 8,9.5 Z"/>
+  </g>
+  <g id="spray" inkscape:groupmode="layer" inkscape:label="spray (gradient #cone-shade: PC's green)" style="fill:url(#cone-shade)">
+    <path d="M24.5,8 H56 V30 Q56,32.5 53.5,31.5 L37,24.5 Z"/>
+  </g>
+  <g id="can" inkscape:groupmode="layer" inkscape:label="can (gradient #can-shade: PC's green #29915a, cylinder shading with a highlight)" style="fill:url(#can-shade)">
+    <rect x="7" y="24" width="20" height="32"/>
+  </g>
+  <g id="rims" inkscape:groupmode="layer" inkscape:label="rims #3b474d" style="fill:#3b474d">
+    <rect x="7" y="24" width="20" height="2"/>
+    <rect x="7" y="54" width="20" height="2"/>
+  </g>
+  <g id="cap" inkscape:groupmode="layer" inkscape:label="cap (gradient #cap-shade)" style="fill:url(#cap-shade)">
+    <path d="M7,24 V22 C7,18 10,16 14,16 H20 C24,16 27,18 27,22 V24 Z"/>
+  </g>
+  <g id="nozzle" inkscape:groupmode="layer" inkscape:label="nozzle (gradient #nozzle-shade)" style="fill:url(#nozzle-shade)">
+    <rect x="14" y="8" width="7" height="8"/>
+  </g>
+</svg>

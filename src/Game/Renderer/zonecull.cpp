@@ -95,7 +95,7 @@ CCullZones::FindMirrorAttributesForCoors(CVector TestCoors) {
     }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 CAttributeZone *CCullZones::FindZoneWithStairsAttributeForPlayer() {
@@ -109,7 +109,7 @@ CAttributeZone *CCullZones::FindZoneWithStairsAttributeForPlayer() {
     }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 void CCullZones::AddTunnelAttributeZone(const CVector &posn, float ArgVec1X,

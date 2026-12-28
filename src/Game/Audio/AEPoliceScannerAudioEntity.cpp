@@ -107,7 +107,7 @@ void CAEPoliceScannerAudioEntity::Reset() {
 void CAEPoliceScannerAudioEntity::UpdateParameters(CAESound *pSound,
                                                    Int16 PlayTime) {
   if (PlayTime == -1) {
-    s_pSound = NULL;
+    s_pSound = nullptr;
 
     if (s_bStoppingScanner)
       StopScanner(true);
@@ -127,7 +127,7 @@ void CAEPoliceScannerAudioEntity::UpdateParameters(CAESound *pSound,
            PlayTime > pSound->GetLength() - AE_PS_OVERLAP &&
            pSound->GetBankSlotID() != SND_BANK_SLOT_SCANNER_AREA) {
     pSound->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, false);
-    s_pSound = NULL;
+    s_pSound = nullptr;
     PlayLoadedDialogue();
   }
 }
@@ -251,7 +251,7 @@ Bool8 CAEPoliceScannerAudioEntity::CanWePlayNewScannerDialogue() {
   // answer below the wrap however long ago it was
   if (CTimer::GetTimeInMilliseconds() -
           (s_NextNewScannerDialogueTime - AE_PS_GAP_BETWEEN_SCANNER_DIALOGUE) <
-      AE_PS_GAP_BETWEEN_SCANNER_DIALOGUE)
+      (UInt32)AE_PS_GAP_BETWEEN_SCANNER_DIALOGUE)
     return false;
 
   if (TheCamera.m_WideScreenOn)
@@ -327,8 +327,8 @@ void CAEPoliceScannerAudioEntity::FinishedPlayingScannerDialogue() {
   s_NextNewScannerDialogueTime =
       CTimer::GetTimeInMilliseconds() + AE_PS_GAP_BETWEEN_SCANNER_DIALOGUE;
   s_nScannerPlaybackState = AE_PS_IDLE;
-  s_pPSControlling = NULL;
-  s_pCurrentSlots = NULL;
+  s_pPSControlling = nullptr;
+  s_pCurrentSlots = nullptr;
   s_bStoppingScanner = false;
   s_fVolumeOffset = 0.0f;
 
@@ -396,7 +396,7 @@ void CAEPoliceScannerAudioEntity::StopScanner(Bool8 bInstantStop) {
     if (bInstantStop) {
       if (s_pSound) {
         s_pSound->StopSoundAndForget();
-        s_pSound = NULL;
+        s_pSound = nullptr;
       }
 
       FinishedPlayingScannerDialogue();
@@ -685,7 +685,7 @@ void CAEPoliceScannerAudioEntity::AddAudioEvent(tAudioEvent AudioEvent,
   float fNorthSouthSize, fEastWestSize, fNorthSouthSegmentSize, fCentreY,
       fEastWestSegmentSize, fCentreX;
   CZone *pZone;
-  CPlayerPed *pPlayerPed = NULL;
+  CPlayerPed *pPlayerPed = nullptr;
   CVehicle *pPlayerVehicle;
 
   tScannerSlot CrimeSlots[AE_PS_NUM_SLOTS] = {

@@ -46,7 +46,7 @@ public:
 
 class CEventGlobalGroup : public CEventGroup {
 public:
-  virtual ~CEventGlobalGroup(); // vtable 0
+  ~CEventGlobalGroup() override; // vtable 0
   void AddEventsToPed(CPed *pPed);
   void AddEventsToGroup(CPedGroup *pPedGroup);
   float GetSoundLevel(CEntity *pCause, CVector &vecPos);

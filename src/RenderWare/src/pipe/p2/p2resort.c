@@ -2,10 +2,6 @@
 
 #include <stddef.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/pipe/p2/p2resort.c#1 $";
-
 #define KEY(_p) (*(RwUInt32 *)((_p) + elementKeyOffset))
 
 /* the radix sort's stack of deferred partitions (one per key bit at most), and
@@ -172,6 +168,8 @@ void _rx_rxRadixExchangeSort(void *elements, RwUInt32 numElements,
     if (numElements > RXRADIXSORTMINPARTITION) {
       _repartition((RwUInt8 *)elements,
                    (RwUInt8 *)elements + (numElements - 1) * elementSize,
+                   /* keyHi > keyLo >= 0 here, so its top bit is 0 or more */
+                   // NOLINTNEXTLINE(clang-analyzer-core.BitwiseShift)
                    elementSize, elementKeyOffset, 1 << _msbitpos(keyHi));
     }
 

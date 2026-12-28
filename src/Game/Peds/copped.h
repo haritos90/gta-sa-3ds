@@ -33,8 +33,8 @@ protected:
 
 public:
   CCopPed(eCopType);
-  virtual ~CCopPed();            // vtable 0
-  virtual void ProcessControl(); // vtable 10
+  ~CCopPed() override;            // vtable 0
+  void ProcessControl() override; // vtable 10
   void SetIAmDriver(bool b) { m_bIAmDriver = b; }
   bool IAmDriver() { return m_bIAmDriver; }
   void SetPartner(CCopPed *pPed);

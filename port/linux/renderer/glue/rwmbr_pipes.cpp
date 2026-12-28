@@ -57,7 +57,7 @@ RwBool _rwD3D9LightsOpen(void) { return _rwOpenGLLightsOpen(); }
 void _rwD3D9LightsClose(void) { _rwOpenGLLightsClose(); }
 
 RxPipeline *_rpSkinD3D9CreatePlainPipe(void) {
-  return _rpSkinOpenGLPipelineCreate(rpSKINTYPEGENERIC, NULL);
+  return _rpSkinOpenGLPipelineCreate(rpSKINTYPEGENERIC, nullptr);
 }
 
 } // extern "C"

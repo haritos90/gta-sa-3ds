@@ -13,6 +13,9 @@
     <Filter Include="src\RenderWare\driver\common">
       <UniqueIdentifier>{83FC19B4-E033-57DE-B9AC-DBD1D76B15F2}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\RenderWare\driver\sky2">
+      <UniqueIdentifier>{AD24AA44-721D-5344-81D1-DC3C98476FA3}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\RenderWare\driver\d3d9">
       <UniqueIdentifier>{7BCD435A-426E-505E-BB23-A8E9CC004C14}</UniqueIdentifier>
     </Filter>
@@ -104,6 +107,15 @@
     </ClCompile>
     <ClCompile Include="..\..\src\RenderWare\driver\common\ssematml.c">
       <Filter>src\RenderWare\driver\common</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\RenderWare\driver\sky2\skygeomread.c">
+      <Filter>src\RenderWare\driver\sky2</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\RenderWare\driver\sky2\skyrasdecode.c">
+      <Filter>src\RenderWare\driver\sky2</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\RenderWare\driver\sky2\skytexread.c">
+      <Filter>src\RenderWare\driver\sky2</Filter>
     </ClCompile>
     <ClCompile Include="..\..\src\RenderWare\driver\d3d9\d3d92drend.c">
       <Filter>src\RenderWare\driver\d3d9</Filter>
@@ -406,6 +418,12 @@
     </ClInclude>
     <ClInclude Include="..\..\src\RenderWare\driver\common\x86matvc.h">
       <Filter>src\RenderWare\driver\common</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\RenderWare\driver\sky2\skygeomread.h">
+      <Filter>src\RenderWare\driver\sky2</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\RenderWare\driver\sky2\skytexread.h">
+      <Filter>src\RenderWare\driver\sky2</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\RenderWare\driver\d3d9\d3d92drend.h">
       <Filter>src\RenderWare\driver\d3d9</Filter>

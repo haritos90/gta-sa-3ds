@@ -55,13 +55,13 @@ void CStuntJumpManager::Init() {
 
 void CStuntJumpManager::Shutdown() {
   delete mp_poolStuntJumps;
-  mp_poolStuntJumps = NULL;
+  mp_poolStuntJumps = nullptr;
 }
 
 void CStuntJumpManager::ShutdownForRestart() {
   mp_poolStuntJumps->Empty();
 
-  mp_Active = NULL;
+  mp_Active = nullptr;
   m_bHitReward = false;
   m_iTimer = 0;
   m_jumpState = JUMP_INACTIVE;
@@ -70,7 +70,7 @@ void CStuntJumpManager::ShutdownForRestart() {
 }
 
 void CStuntJumpManager::Update() {
-  if (mp_poolStuntJumps == NULL || CReplay::Mode == REPLAY_MODE_PLAYBACK)
+  if (mp_poolStuntJumps == nullptr || CReplay::Mode == REPLAY_MODE_PLAYBACK)
     return;
 
   CPed *pPlayerPed = FindPlayerPed();
@@ -85,7 +85,7 @@ void CStuntJumpManager::Update() {
     if (pPlayerInfo->PlayerState != CPlayerInfo::PLAYERSTATE_PLAYING)
       return;
 
-    if (!pPlayerPed->m_nPedFlags.bInVehicle || pVehicle == NULL)
+    if (!pPlayerPed->m_nPedFlags.bInVehicle || pVehicle == nullptr)
       return;
 
     if (pVehicle->GetVehicleAppearance() == APR_BOAT)
@@ -144,7 +144,7 @@ void CStuntJumpManager::Update() {
     break;
   }
   case JUMP_JUMPING: {
-    if (mp_Active == NULL) {
+    if (mp_Active == nullptr) {
       m_jumpState = JUMP_INACTIVE;
       return;
     }
@@ -242,7 +242,7 @@ void CStuntJumpManager::Update() {
     }
 
     m_jumpState = JUMP_INACTIVE;
-    mp_Active = NULL;
+    mp_Active = nullptr;
     break;
   }
   }

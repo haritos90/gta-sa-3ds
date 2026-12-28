@@ -26,7 +26,7 @@ public:
   bool m_bFound;
 };
 
-typedef class CPool<CStuntJump, CStuntJump> CStuntJumpPool;
+using CStuntJumpPool = CPool<CStuntJump, CStuntJump>;
 
 #define NUM_STUNT_JUMPS (256)
 

@@ -237,9 +237,7 @@ Int32
 
 void CAERadioTrackManager::Service(int TrackPlayTime) {
   Int8 TrackIndex;
-  static int OldPlayTime = -1; // written and never read
 
-  OldPlayTime = m_ActiveSettings.PlayTime;
   m_ActiveSettings.PlayTime = TrackPlayTime;
   m_ActiveSettings.TrackLengthMs = AEAudioHardware.GetTrackLengthMs();
   m_ActiveSettings.PlayingTrackID = AEAudioHardware.GetPlayingTrackID();
@@ -379,7 +377,7 @@ void CAERadioTrackManager::Service(int TrackPlayTime) {
         (m_ActiveSettings.TrackTypes[0] == RADIO_TRACK_TYPE_USER ||
          AEUserRadioTrackManager.GetPlayMode() == AE_PLAY_MODE_RADIO) &&
         CPad::GetPad(0)->UserTrackSkipButtonJustPressed()) {
-      StopRadio(NULL, true);
+      StopRadio(nullptr, true);
       PORT_AUDIO_WAIT_BEGIN(wait);
       while (IsRadioOn()) {
 #ifdef PLATFORM_3DS
@@ -619,7 +617,7 @@ void CAERadioTrackManager::StartRadio(Int8 Station, Int8 BassSetting,
 }
 
 void CAERadioTrackManager::StartRadio(tVehicleAudioSettings *pSettings) {
-  Int8 TrackIndex = 0, LastMonth;
+  Int8 LastMonth;
   Int32 GameClockDaysPassed, GameClockHoursPassed;
   UInt32 CurrentTimeMs;
 
@@ -892,7 +890,7 @@ GxtChar *CAERadioTrackManager::GetRadioStationName(Int8 Station) {
     GetRadioStationNameKey(Station, KeyName);
     return (GxtChar *)TheText.Get(KeyName);
   }
-  return NULL;
+  return nullptr;
 }
 
 void CAERadioTrackManager::GetRadioStationNameKey(Int8 Station, char *KeyName) {
@@ -1016,12 +1014,8 @@ void CAERadioTrackManager::StartTrackPlayback() {
 }
 
 void CAERadioTrackManager::UpdateRadioVolumes() {
-  Bool8 bDialogueActive = FALSE, bInvertBass = TRUE;
-  // fBassVolume: libGTASA's DWARF declares it here (1391). Its location list's
-  // only entry is empty ([3a19ca,3a19ca) in D9, fRadioVolume's register), which
-  // r15c reproduces neither with Android's `fBassVolume = fRadioVolume;` nor
-  // without it, so leaving the store out is undetermined
-  float fRadioVolume = -4.0f, fBassVolume;
+  Bool8 bDialogueActive = FALSE;
+  float fRadioVolume = -4.0f;
   CVector *pvMissionAudioPosition, vRelativeMissionAudioPosition;
 
   // paused with the radio playing on, it keeps the plain volume
@@ -1096,13 +1090,6 @@ void CAERadioTrackManager::UpdateRadioVolumes() {
   if (m_bUseBassEnhance) {
     switch (m_ActiveSettings.BassSetting) {
     case BASS_NORMAL:
-      // the original tests case 0 on its own, so it held a statement C2 deleted
-      // as dead only after lowering the switch (an empty case's label is joined
-      // to the end's before then: no `L@1349` block in the logging compiler's
-      // `order regs`); bInvertBass, which the DWARF has and nothing reads, is
-      // left over from a bass channel this build doesn't have. The value stored
-      // is a guess
-      bInvertBass = FALSE;
       break;
     case BASS_BOOST:
       fRadioVolume -= 2.0f;
@@ -1427,7 +1414,7 @@ void CAERadioTrackManager::CheckForStationRetune() {
     // where Android skips it
     if (NewStationID == RS_OFF ||
         (NewStationID == RS_MP3 && !AEUserRadioTrackManager.HasTracks())) {
-      StopRadio(NULL, false);
+      StopRadio(nullptr, false);
       AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_RADIO_CLICK_OFF,
                                            0.0f, 1.0f);
       AudioEngine.ReportFrontendAudioEvent(
@@ -1442,7 +1429,7 @@ void CAERadioTrackManager::CheckForStationRetune() {
             AUDIO_EVENT_FRONTEND_RADIO_CLICK_ON, 0.0f, 1.0f);
         m_ActiveSettings.StationID = -1;
       } else
-        StopRadio(NULL, false);
+        StopRadio(nullptr, false);
       AudioEngine.ReportFrontendAudioEvent(
           AUDIO_EVENT_FRONTEND_RADIO_RETUNE_START, 0.0f, 1.0f);
       // the new station starts 1.5 s after the last press, and no sooner than 2
@@ -1486,7 +1473,7 @@ void CAERadioTrackManager::CheckForStationRetuneDuringPause() {
                                            0.0f, 1.0f);
       m_ActiveSettings.StationID = -1;
     } else
-      AudioEngine.StopRadio(NULL, true);
+      AudioEngine.StopRadio(nullptr, true);
     AudioEngine.ReportFrontendAudioEvent(
         AUDIO_EVENT_FRONTEND_RADIO_RETUNE_START, 0.0f, 1.0f);
     if (CTimer::GetCurrentTimeInPauseMode() - m_nRetuneTimeMs >
@@ -1967,7 +1954,8 @@ void CAERadioTrackManager::CheckForTrackConcatenation() {
 
 Int8 CAERadioTrackManager::ChooseMusicTrackIndex(Int8 Station) {
   Bool8 bDuplicateTrack;
-  Int8 i, MusicTrackIndex;
+  Int32 i;
+  Int8 MusicTrackIndex;
 
   if (Station == RS_TALK)
     return ChooseTalkRadioShow();
@@ -2309,8 +2297,9 @@ Int32 CAERadioTrackManager::ChooseDJBanterIndex(Int8 Station) {
 
 Int32 CAERadioTrackManager::ChooseDJBanterIndexFromList(
     Int8 Station, int (*DJBanterList)[2]) {
-  Bool8 bDuplicateTrack; // not initialised: with no variations the original
-                         // reads whatever is in its slot
+  // FALSE for a list with no variations, where PC read it uninitialised: the
+  // index stays -1 either way
+  Bool8 bDuplicateTrack = FALSE;
   Int32 DJBanterIndex = -1, DJBanterOffsetIndex, DJBanterStartOffset,
         NumDJBanterVariations, i;
 
@@ -2402,7 +2391,7 @@ void CAERadioTrackManager::CheckForPause() {
     fFrequencyScalingFactor = 1.0f;
     m_bPausedLastFrame = false;
   } else {
-    StopRadio(NULL, false);
+    StopRadio(nullptr, false);
     AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_RADIO_RETUNE_STOP,
                                          0.0f, 1.0f);
     m_bPausedLastFrame = false;

@@ -4,14 +4,14 @@
 
 // RenderWare's own, from world/baclump.h, which isn't among the SDK's public
 // headers
-typedef struct rpGeometryList rpGeometryList;
+using rpGeometryList = struct rpGeometryList;
 
 struct rpGeometryList {
   RpGeometry **geometries;
   RwInt32 numGeoms;
 };
 
-typedef struct rpAtomicBinary304 _rpAtomicBinary304;
+using _rpAtomicBinary304 = struct rpAtomicBinary304;
 
 struct rpAtomicBinary304 {
   RwInt32 frameIndex; // 0x0
@@ -38,11 +38,11 @@ static rpGeometryList *GeometryListStreamRead(RwStream *pStream,
   RwUInt32 size, version;
 
   if (!RwStreamFindChunk(pStream, rwID_STRUCT, &size, &version)) {
-    return NULL;
+    return nullptr;
   }
 
   if (RwStreamRead(pStream, &gl, sizeof(gl)) != sizeof(gl)) {
-    return NULL;
+    return nullptr;
   }
 
   geomList->numGeoms = gl;
@@ -51,19 +51,19 @@ static rpGeometryList *GeometryListStreamRead(RwStream *pStream,
     geomList->geometries =
         (RpGeometry **)CMemoryMgr::Malloc(sizeof(RpGeometry *) * gl, 0);
     if (!geomList->geometries) {
-      return NULL;
+      return nullptr;
     }
   } else {
-    geomList->geometries = NULL;
+    geomList->geometries = nullptr;
   }
 
   for (i = 0; i < gl; i++) {
-    if (!RwStreamFindChunk(pStream, rwID_GEOMETRY, NULL, &version)) {
-      return NULL;
+    if (!RwStreamFindChunk(pStream, rwID_GEOMETRY, nullptr, &version)) {
+      return nullptr;
     }
 
     if (!(geomList->geometries[i] = RpGeometryStreamRead(pStream))) {
-      return NULL;
+      return nullptr;
     }
   }
 
@@ -77,11 +77,11 @@ static rpGeometryList *GeometryListStreamRead1(RwStream *pStream,
 
   numberGeometrys = 0;
   if (!RwStreamFindChunk(pStream, rwID_STRUCT, &size, &version)) {
-    return NULL;
+    return nullptr;
   }
 
   if (RwStreamRead(pStream, &gl, sizeof(gl)) != sizeof(gl)) {
-    return NULL;
+    return nullptr;
   }
 
   numberGeometrys = gl / 2;
@@ -92,21 +92,23 @@ static rpGeometryList *GeometryListStreamRead1(RwStream *pStream,
     geomList->geometries =
         (RpGeometry **)CMemoryMgr::Malloc(sizeof(RpGeometry *) * gl, 0);
     if (!geomList->geometries) {
-      return NULL;
+      return nullptr;
     }
 
     memset(geomList->geometries, 0, sizeof(RpGeometry *) * gl);
   } else {
-    geomList->geometries = NULL;
+    geomList->geometries = nullptr;
   }
 
   for (i = 0; i < numberGeometrys; i++) {
-    if (!RwStreamFindChunk(pStream, rwID_GEOMETRY, NULL, &version)) {
-      return NULL;
+    if (!RwStreamFindChunk(pStream, rwID_GEOMETRY, nullptr, &version)) {
+      return nullptr;
     }
 
+    // the list was allocated for numGeometries above
+    // NOLINTNEXTLINE(clang-analyzer-core.NullDereference)
     if (!(geomList->geometries[i] = RpGeometryStreamRead(pStream))) {
-      return NULL;
+      return nullptr;
     }
   }
 
@@ -119,12 +121,12 @@ static rpGeometryList *GeometryListStreamRead2(RwStream *pStream,
   RwUInt32 version;
 
   for (i = numberGeometrys; i < geomList->numGeoms; i++) {
-    if (!RwStreamFindChunk(pStream, rwID_GEOMETRY, NULL, &version)) {
-      return NULL;
+    if (!RwStreamFindChunk(pStream, rwID_GEOMETRY, nullptr, &version)) {
+      return nullptr;
     }
 
     if (!(geomList->geometries[i] = RpGeometryStreamRead(pStream))) {
-      return NULL;
+      return nullptr;
     }
   }
 
@@ -138,7 +140,7 @@ static RpAtomic *ClumpAtomicGtaStreamRead(RwStream *pStream, rwFrameList *fl,
   RpAtomic *pAtomic;
 
   if (!RwStreamFindChunk(pStream, rwID_STRUCT, &size, &version)) {
-    return NULL;
+    return nullptr;
   }
 
   {
@@ -146,12 +148,12 @@ static RpAtomic *ClumpAtomicGtaStreamRead(RwStream *pStream, rwFrameList *fl,
     RpGeometry *geom;
 
     if (size != RwStreamRead(pStream, &a304, size)) {
-      return NULL;
+      return nullptr;
     }
 
     pAtomic = RpAtomicCreate();
     if (!pAtomic) {
-      return NULL;
+      return nullptr;
     }
 
     rwObjectSetFlags(pAtomic, a304.flags);
@@ -161,17 +163,19 @@ static RpAtomic *ClumpAtomicGtaStreamRead(RwStream *pStream, rwFrameList *fl,
     }
 
     if (gl->numGeoms) {
+      // the list was allocated for numGeometries above
+      // NOLINTNEXTLINE(clang-analyzer-core.NullDereference)
       RpAtomicSetGeometry(pAtomic, gl->geometries[a304.geomIndex], 0);
     } else {
-      if (!RwStreamFindChunk(pStream, rwID_GEOMETRY, NULL, &version)) {
+      if (!RwStreamFindChunk(pStream, rwID_GEOMETRY, nullptr, &version)) {
         RpAtomicDestroy(pAtomic);
-        return NULL;
+        return nullptr;
       }
 
       geom = RpGeometryStreamRead(pStream);
       if (!geom) {
         RpAtomicDestroy(pAtomic);
-        return NULL;
+        return nullptr;
       }
 
       RpAtomicSetGeometry(pAtomic, geom, 0);
@@ -206,7 +210,7 @@ RpClump *RpClumpGtaStreamRead(RwStream *pStream) {
   RwUInt32 version;
 
   if (!RwStreamFindChunk(pStream, rwID_STRUCT, &size, &version)) {
-    return NULL;
+    return nullptr;
   }
 
   {
@@ -219,43 +223,44 @@ RpClump *RpClumpGtaStreamRead(RwStream *pStream) {
     RwUInt32 chunkversion;
 
     if (RwStreamRead(pStream, &cl, sizeof(cl)) != sizeof(cl)) {
-      return NULL;
+      return nullptr;
     }
 
     pClump = RpClumpCreate();
     if (!pClump) {
-      return NULL;
+      return nullptr;
     }
 
-    if (!RwStreamFindChunk(pStream, rwID_FRAMELIST, NULL, &chunkversion)) {
-      return NULL;
+    if (!RwStreamFindChunk(pStream, rwID_FRAMELIST, nullptr, &chunkversion)) {
+      return nullptr;
     }
 
     if (!_rwFrameListStreamRead(pStream, &fl)) {
       RpClumpDestroy(pClump);
-      return NULL;
+      return nullptr;
     }
 
-    if (!RwStreamFindChunk(pStream, rwID_GEOMETRYLIST, NULL, &chunkversion)) {
+    if (!RwStreamFindChunk(pStream, rwID_GEOMETRYLIST, nullptr,
+                           &chunkversion)) {
       _rwFrameListDeinitialize(&fl);
       RpClumpDestroy(pClump);
-      return NULL;
+      return nullptr;
     }
 
     if (!GeometryListStreamRead(pStream, &gl)) {
       _rwFrameListDeinitialize(&fl);
       RpClumpDestroy(pClump);
-      return NULL;
+      return nullptr;
     }
 
     RpClumpSetFrame(pClump, fl.frames[0]);
 
     for (i = 0; i < cl.numAtomics; i++) {
-      if (!RwStreamFindChunk(pStream, rwID_ATOMIC, NULL, &version)) {
+      if (!RwStreamFindChunk(pStream, rwID_ATOMIC, nullptr, &version)) {
         GeometryListDeinitialize(&gl);
         _rwFrameListDeinitialize(&fl);
         RpClumpDestroy(pClump);
-        return NULL;
+        return nullptr;
       }
 
       pAtomic = ClumpAtomicGtaStreamRead(pStream, &fl, &gl);
@@ -263,7 +268,7 @@ RpClump *RpClumpGtaStreamRead(RwStream *pStream) {
         GeometryListDeinitialize(&gl);
         _rwFrameListDeinitialize(&fl);
         RpClumpDestroy(pClump);
-        return NULL;
+        return nullptr;
       }
 
       RpClumpAddAtomic(pClump, pAtomic);
@@ -292,7 +297,7 @@ bool RpClumpGtaStreamRead1(RwStream *pStream) {
       return false;
     }
 
-    if (!RwStreamFindChunk(pStream, rwID_FRAMELIST, NULL, &chunkversion)) {
+    if (!RwStreamFindChunk(pStream, rwID_FRAMELIST, nullptr, &chunkversion)) {
       return false;
     }
 
@@ -300,7 +305,8 @@ bool RpClumpGtaStreamRead1(RwStream *pStream) {
       return false;
     }
 
-    if (!RwStreamFindChunk(pStream, rwID_GEOMETRYLIST, NULL, &chunkversion)) {
+    if (!RwStreamFindChunk(pStream, rwID_GEOMETRYLIST, nullptr,
+                           &chunkversion)) {
       _rwFrameListDeinitialize(&gFrameList);
       return false;
     }
@@ -324,7 +330,7 @@ RpClump *RpClumpGtaStreamRead2(RwStream *pStream) {
 
   pClump = RpClumpCreate();
   if (!pClump) {
-    return NULL;
+    return nullptr;
   }
 
   RwStreamSkip(pStream, streamPosition - pStream->Type.memory.position);
@@ -333,17 +339,17 @@ RpClump *RpClumpGtaStreamRead2(RwStream *pStream) {
     GeometryListDeinitialize(&gGeomList);
     _rwFrameListDeinitialize(&gFrameList);
     RpClumpDestroy(pClump);
-    return NULL;
+    return nullptr;
   }
 
   RpClumpSetFrame(pClump, gFrameList.frames[0]);
 
   for (i = 0; i < gClumpInfo.numAtomics; i++) {
-    if (!RwStreamFindChunk(pStream, rwID_ATOMIC, NULL, &version)) {
+    if (!RwStreamFindChunk(pStream, rwID_ATOMIC, nullptr, &version)) {
       GeometryListDeinitialize(&gGeomList);
       _rwFrameListDeinitialize(&gFrameList);
       RpClumpDestroy(pClump);
-      return NULL;
+      return nullptr;
     }
 
     pAtomic = ClumpAtomicGtaStreamRead(pStream, &gFrameList, &gGeomList);
@@ -351,7 +357,7 @@ RpClump *RpClumpGtaStreamRead2(RwStream *pStream) {
       GeometryListDeinitialize(&gGeomList);
       _rwFrameListDeinitialize(&gFrameList);
       RpClumpDestroy(pClump);
-      return NULL;
+      return nullptr;
     }
 
     RpClumpAddAtomic(pClump, pAtomic);

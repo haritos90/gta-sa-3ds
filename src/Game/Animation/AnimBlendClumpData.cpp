@@ -3,8 +3,8 @@
 
 CAnimBlendClumpData::CAnimBlendClumpData() throw() {
   m_numFrames = 0;
-  m_pExtractedVelocity = NULL;
-  m_pFrameDataArray = NULL;
+  m_pExtractedVelocity = nullptr;
+  m_pFrameDataArray = nullptr;
   ClearListLink(&m_list);
 }
 

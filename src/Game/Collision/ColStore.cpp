@@ -106,7 +106,7 @@ void CColStore::Initialise() {
   memset(gColPinnedMask, 0, sizeof(gColPinnedMask));
   InvalidateColHysteresis();
 #endif
-  if (ms_pColPool == NULL)
+  if (ms_pColPool == nullptr)
     ms_pColPool = new CPool<ColDef, ColDef>(NUM_COL_SLOTS, "CollisionFiles");
 
   AddColSlot("generic");
@@ -121,10 +121,10 @@ void CColStore::Shutdown() {
   }
 
   delete ms_pColPool;
-  ms_pColPool = NULL;
+  ms_pColPool = nullptr;
 
   delete ms_pQuadTree;
-  ms_pQuadTree = NULL;
+  ms_pQuadTree = nullptr;
 #ifdef PLATFORM_3DS
   memset(gColLoadedMask, 0, sizeof(gColLoadedMask));
   memset(gColRequiredMask, 0, sizeof(gColRequiredMask));
@@ -424,7 +424,7 @@ void CColStore::LoadCollision(CVector posn, bool bLoadScene) {
 
   for (int32 j = 0; j < NUM_MISSION_CLEANUP_ENTITIES; j++) {
     cleanup_entity_struct *pMissionEntity = &pMissionEntities[j];
-    CPhysical *pEntity = NULL;
+    CPhysical *pEntity = nullptr;
     if (pMissionEntity->Type == CLEANUP_CAR) {
       pEntity = CPools::GetVehiclePool().GetAt(pMissionEntity->Id);
       if (pEntity && pEntity->GetStatus() == STATUS_WRECKED)

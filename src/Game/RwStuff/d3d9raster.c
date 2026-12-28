@@ -1090,8 +1090,9 @@ static void rwD3D9RasterRenderQuad(RwRaster *raster, const RwRect *rect,
     }
 
     _rwD3D9RWSetRenderState(rwRENDERSTATEFOGENABLE, (void *)FALSE);
-    _rwD3D9RWSetRenderState(rwRENDERSTATETEXTUREFILTER,
-                            (void *)(scale ? rwFILTERLINEAR : rwFILTERNEAREST));
+    _rwD3D9RWSetRenderState(
+        rwRENDERSTATETEXTUREFILTER,
+        (void *)(intptr_t)(scale ? rwFILTERLINEAR : rwFILTERNEAREST));
     _rwD3D9RWSetRenderState(rwRENDERSTATETEXTUREADDRESS,
                             (void *)rwTEXTUREADDRESSCLAMP);
     RwD3D9SetRenderState(D3DRS_ZENABLE, FALSE);
@@ -1102,15 +1103,19 @@ static void rwD3D9RasterRenderQuad(RwRaster *raster, const RwRect *rect,
     RwD3D9SetRenderState(D3DRS_ZENABLE, zEnable);
     RwD3D9SetRenderState(D3DRS_CULLMODE, cullMode);
 
-    _rwD3D9RWSetRenderState(rwRENDERSTATESRCBLEND, (void *)srcBlend);
-    _rwD3D9RWSetRenderState(rwRENDERSTATEDESTBLEND, (void *)destBlend);
+    _rwD3D9RWSetRenderState(rwRENDERSTATESRCBLEND, (void *)(intptr_t)srcBlend);
+    _rwD3D9RWSetRenderState(rwRENDERSTATEDESTBLEND,
+                            (void *)(intptr_t)destBlend);
     _rwD3D9RWSetRenderState(rwRENDERSTATEVERTEXALPHAENABLE,
-                            (void *)vertexAlpha);
-    _rwD3D9RWSetRenderState(rwRENDERSTATEFOGENABLE, (void *)fog);
-    _rwD3D9RWSetRenderState(rwRENDERSTATETEXTUREFILTER, (void *)textureFilter);
+                            (void *)(intptr_t)vertexAlpha);
+    _rwD3D9RWSetRenderState(rwRENDERSTATEFOGENABLE, (void *)(intptr_t)fog);
+    _rwD3D9RWSetRenderState(rwRENDERSTATETEXTUREFILTER,
+                            (void *)(intptr_t)textureFilter);
     _rwD3D9RWSetRasterStage(textureRaster, 0);
-    _rwD3D9RWSetRenderState(rwRENDERSTATETEXTUREADDRESSU, (void *)addressU);
-    _rwD3D9RWSetRenderState(rwRENDERSTATETEXTUREADDRESSV, (void *)addressV);
+    _rwD3D9RWSetRenderState(rwRENDERSTATETEXTUREADDRESSU,
+                            (void *)(intptr_t)addressU);
+    _rwD3D9RWSetRenderState(rwRENDERSTATETEXTUREADDRESSV,
+                            (void *)(intptr_t)addressV);
   }
 
   if (_RwD3D9CurrentRasterTarget->cType != rwRASTERTYPECAMERA) {
@@ -1211,31 +1216,10 @@ static RwBool rwD3D9RasterCopyQuad(RwRaster *raster, const RwRect *rect,
     srcSurface = _RwD3D9RenderSurface;
   }
 
-  /* The target's surface. FAKEMATCH (#2892), a probe in place of an invented
-     inline helper (cl 13 writes out every inline a unit calls, and the original
-     has no copy of one): the `if` repeats the loop's test and the arm stores
-     dstTopRaster again. The original reads the target's parent through the
-     global's register ahead of the copy to ebp (`mov ecx, [ebx]; cmp ecx, ebx;
-     mov ebp, ebx`): a CSE'd parent read that seeds the loop's first step, so
-     the global carries all three references (colouring priority 33, ahead of
-     the cube/face byte's 32 that takes ecx) and dstTopRaster only its stores
-     (36, ebp), as an inlined parameter would. cl 13 folds a local copy of G
-     away unless it's used outside its block; the one later use (dstRect's
-     offsets) spills it over the surface calls, 141. Closest readable: the plain
-     walk, 25; `dst = G; if (G->parent != G) do`, 24 (rgx, #2892 comment
-     7207970920) */
-  {
-    /* real name unknown: a name for the global's value in the walk */
-    RwRaster *targetRaster;
-
-    targetRaster = _RwD3D9CurrentRasterTarget;
-    dstTopRaster = _RwD3D9CurrentRasterTarget;
-    if (targetRaster->parent != targetRaster) {
-      dstTopRaster = targetRaster;
-      while (dstTopRaster->parent != dstTopRaster) {
-        dstTopRaster = dstTopRaster->parent;
-      }
-    }
+  /* The target's surface */
+  dstTopRaster = _RwD3D9CurrentRasterTarget;
+  while (dstTopRaster->parent != dstTopRaster) {
+    dstTopRaster = dstTopRaster->parent;
   }
 
   topRasExt = RASTEREXTFROMRASTER(dstTopRaster);
@@ -1545,16 +1529,7 @@ static RwBool D3D9RasterClearGeneric(const RwRect *rect, RwInt32 packedColor) {
                           rwRASTERLOCKWRITE)) {
       raster = _RwD3D9CurrentRasterTarget;
 
-      /* The depth is read through the global, as the code above reads the
-         target, and the fills go through raster. The bytes need it: cl 13
-         charges a read to the range it names (same code, as raster is loaded
-         from the global with nothing in between). Through the global, raster's
-         colour priority is 33, below the 8-bit row counter's 36, so the counter
-         takes edi and raster ebp, as in 1.0. Through raster, the tests lift
-         raster to 41: it takes edi, and a zero is held in ebx from the case
-         start, 353 bytes off (rgc, 2026-11-26; this replaced a volatile read of
-         pixels at the unlock, was FAKEMATCH #2726) */
-      if (_RwD3D9CurrentRasterTarget->depth == 32) {
+      if (raster->depth == 32) {
         RwInt32 x, y;
 
         for (y = 0; y < rect->h; y++) {
@@ -1567,7 +1542,7 @@ static RwBool D3D9RasterClearGeneric(const RwRect *rect, RwInt32 packedColor) {
         }
 
         result = TRUE;
-      } else if (_RwD3D9CurrentRasterTarget->depth == 16) {
+      } else if (raster->depth == 16) {
         RwInt32 x, y;
 
         for (y = 0; y < rect->h; y++) {
@@ -1580,7 +1555,7 @@ static RwBool D3D9RasterClearGeneric(const RwRect *rect, RwInt32 packedColor) {
         }
 
         result = TRUE;
-      } else if (_RwD3D9CurrentRasterTarget->depth == 8) {
+      } else if (raster->depth == 8) {
         RwRaster *topRaster;
         const RwRGBA *palette;
         const RwRGBA *packed = (const RwRGBA *)&packedColor;
@@ -1601,8 +1576,6 @@ static RwBool D3D9RasterClearGeneric(const RwRect *rect, RwInt32 packedColor) {
         palette =
             (const RwRGBA *)RASTEREXTFROMRASTER(topRaster)->palette->entries;
 
-        /* Set after the walk, where the original sets them: class P1 (was
-         * FAKEMATCH #2726), see above */
         minDistance = 0xFFFFFFFF;
         index = 0;
 
@@ -1624,10 +1597,6 @@ static RwBool D3D9RasterClearGeneric(const RwRect *rect, RwInt32 packedColor) {
             }
           }
         }
-
-        /* Read again, so raster isn't kept across the palette search: class P1
-         * (was FAKEMATCH #2726) */
-        raster = _RwD3D9CurrentRasterTarget;
 
         for (y = 0; y < rect->h; y++) {
           RwUInt8 *pixel = pixels + (rect->y + y) * raster->stride + rect->x;
@@ -2757,55 +2726,6 @@ static RwBool rwD3D9SetRasterFormat(RwRaster *raster, RwInt32 flags) {
   return TRUE;
 }
 
-/* (solo3, 2026-11-13) The palette test as two tests (`(f & PAL4) || (f &
-   PAL8)`) takes it into a register, but as the unshifted byte (`movzx eax, [esi
-   + 23h]; test al, 60h`), not the original's shifted `mov ah`; a 32-bit local
-   for the format, or `raster->cFormat << 8` without the macro's mask, is
-   substituted back into the memory test. In a scratch VC6 file a static helper
-   taking the format (`IsPal(RwRasterGetFormat(r))`, inlined at /Ob2) folds the
-   same. A draft. One spot is left (ch16, 2026-11-13): the original widens
-   cFormat into a register for the palette test
-   (`xor eax, eax; mov ah, cFormat; test ah, 060h`, as the SDK's own object
-   does), where cl tests the byte in memory. The mip level's test did the same
-   until the format was cast to RwInt16 (`mov dh, cFormat ... shr edi, 0Fh`),
-   which wants a cleanup issue if this ever matches: the mipmap flag is the sign
-   bit of a 16-bit format. The same cast, a 16-bit local, == 0 and unsigned
-   casts leave the palette test in memory. Earlier: next read after the raster
-   and its extension (swp), statement-level batches (gp3a). It's in
-   tools/securom/rewritten.csv (SecuROM patched 4cc973-4cc978), and
-   tools/securom/steam.csv maps it to 4d6a60 (certain). Steam's witness (steamw,
-   2026-11-14, dual.py --nonmatching --diff): Steam's VC10 build keeps the
-   shifted format in a register for BOTH tests too (`movzx; shl eax, 8; test
-   eax, 6000h`, and `movzx; shl edi, 8; shr edi, 0Fh`), where VC10 folds this
-   source's into `test byte ptr [esi + 23h], 60h` and `shr edi, 7` (the RwInt16
-   cast gives `shl di, 8`). With `raster->cFormat * 256` in both tests VC10
-   gives Steam's 4d6a60 exactly, every other byte included, so this is the
-   source but for those two expressions. cl 13 compiles the multiply as `movzx;
-   shl` where 1.0 has its shift idiom `xor eax, eax; mov ah`, though (palette
-   test 2 masked off, mip test 70), so the original shifted and neither compiler
-   folded it. Not folded by: a local per case or one before the switch
-   (hoisted), an inlined static helper returning the format,
-   RwInt32/RwInt8/RwUInt16/RwInt16 casts, `>> 8` on both sides, == 0, two
-   single-bit tests. (asm2, 2026-11-15) Matches with the palette test's format
-   in a local and an invented debug flag's join between the shift and the test,
-   so the demanded-bits pass (symptoms/2026-11-15-1257) never sees the test with
-   the shift and keeps `xor eax, eax; mov ah` (a volatile byte read still
-   folds). Tagged with the RwInt16 cast under #2670. (r6, 2026-11-18) The SDK's
-   rwcore.lib d3d9raster.obj numbers its case labels $L52749, 52758, 52781: by
-   the front end's counter (each declaration, cast and `if` costs one, symptom
-   2026-11-18-1436) the palette case's text costs 9, ours 12, and the camera
-   texture case's 23, ours 23. The mip test without the RwInt16 conversion
-   counts 22 and VC6 gives `mov dl; not dl; and edx, 80h; shr edx, 7`; with it
-   (or a `const RwInt16` local, the same count) VC6 gives the SDK's `xor edx,
-   edx; mov dh; not edi; shr edi, 0Fh`; RwUInt16, RwInt32 and RwUInt32 casts the
-   former. (rt2670, 2026-11-18) These are hints, not evidence: that object is a
-   different revision of this file built with VC6 (it calls RWERROR twice where
-   the game's copy never calls RwErrorSet, has a 0x48 frame and a rectClear per
-   case; r6b), while the game's copy is cl 13. Its counts and code describe that
-   revision's text, so both #2670 parts below stayed tagged. (fmb, 2026-11-24)
-   With the format in a local, the two palette flags tested one at a time
-   (`!(format & rwRASTERFORMATPAL4) && !(format & rwRASTERFORMATPAL8)`) give the
-   same bytes as the debug-flag join. */
 /* Gives every raster in video memory back what
  * _rxD3D9VideoMemoryRasterListRelease took, after a device reset */
 RwBool _rxD3D9VideoMemoryRasterListRestore(void) {
@@ -2823,11 +2743,8 @@ RwBool _rxD3D9VideoMemoryRasterListRestore(void) {
       switch (raster->cType) {
       case rwRASTERTYPENORMAL:
       case rwRASTERTYPETEXTURE: {
-        /* The format in a local, and the palette flags tested one at a time,
-           keep the shifted format in a register (fmb, 2026-11-24; was FAKEMATCH
-           #2670's invented debug-flag join) */
-        RwInt32 format = RwRasterGetFormat(raster);
-        if (!(format & rwRASTERFORMATPAL4) && !(format & rwRASTERFORMATPAL8)) {
+        if (!(RwRasterGetFormat(raster) &
+              (rwRASTERFORMATPAL4 | rwRASTERFORMATPAL8))) {
           /* Only depth textures were released */
           if (rasExt->d3dFormat >= D3DFMT_D16_LOCKABLE &&
               rasExt->d3dFormat <= D3DFMT_D16) {
@@ -2845,14 +2762,8 @@ RwBool _rxD3D9VideoMemoryRasterListRestore(void) {
 
       case rwRASTERTYPECAMERATEXTURE:
         if (rasExt->texture == NULL) {
-          /* Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2670).
-           */
-          /* the RwInt16 cast keeps the mipmap flag as the shifted format's sign
-             bit (the SDK revision's count and VC6 code fit it: a hint, not
-             evidence, see above) */
           const RwUInt32 levels =
-              ((RwInt16)RwRasterGetFormat(raster) & rwRASTERFORMATMIPMAP) ? 0
-                                                                          : 1;
+              (RwRasterGetFormat(raster) & rwRASTERFORMATMIPMAP) ? 0 : 1;
 
           /* Smooth Gradients' 16 bits a channel (#5614) while its target is in
              use, and back to the RenderWare format's when it no longer is: the
@@ -2977,13 +2888,13 @@ RwBool _rxD3D9VideoMemoryRasterListRestore(void) {
         } else {
           /* The back buffer: scaled with the display mode */
           if (_RwD3D9AdapterInformation.mode.Width != 0 &&
-              raster->width != Present.BackBufferWidth) {
+              (UINT)raster->width != Present.BackBufferWidth) {
             raster->width = (raster->width * Present.BackBufferWidth) /
                             _RwD3D9AdapterInformation.mode.Width;
           }
 
           if (_RwD3D9AdapterInformation.mode.Height != 0 &&
-              raster->height != Present.BackBufferHeight) {
+              (UINT)raster->height != Present.BackBufferHeight) {
             raster->height = (raster->height * Present.BackBufferHeight) /
                              _RwD3D9AdapterInformation.mode.Height;
           }

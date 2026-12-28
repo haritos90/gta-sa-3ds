@@ -7,14 +7,14 @@
 #include "../../src/plcore/badevice.h"
 #include "../../src/plcore/bamemory.h"
 
-typedef struct RwRwDeviceGlobals RwRwDeviceGlobals;
+using RwRwDeviceGlobals = struct RwRwDeviceGlobals;
 
 struct RwRwDeviceGlobals {
   RwCamera *curCamera;
   RwMemoryFunctions *memFuncs;
 };
 
-typedef struct RwStandard RwStandard;
+using RwStandard = struct RwStandard;
 
 struct RwStandard {
   RwInt32 nStandard;

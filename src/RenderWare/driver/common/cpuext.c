@@ -6,10 +6,6 @@
 
 #include "portcpu.h"
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/common/cpuext.c#1 $";
-
 /* CPU feature queries (the SDK's driver/common/cpuext.obj in rwcore.lib,
    stamped 48 build 9044, which has the same bytes as the game). Android's
    cpuext.cpp has the names and signatures, with no x86 to ask; the bodies are
@@ -384,8 +380,12 @@ RwBool _rwCPUGetOSName(RwChar *osName) {
   memset(&osvi, 0, sizeof(OSVERSIONINFOEX));
   osvi.dwOSVersionInfoSize = sizeof(OSVERSIONINFOEX);
 
+  /* GetVersionEx is deprecated (MSVC's C4996): RenderWare's call is kept, as
+   * crashreport.cpp's */
+#pragma warning(suppress : 4996)
   if (!(bOsVersionInfoEx = GetVersionEx((OSVERSIONINFO *)&osvi))) {
     osvi.dwOSVersionInfoSize = sizeof(OSVERSIONINFO);
+#pragma warning(suppress : 4996)
     if (!GetVersionEx((OSVERSIONINFO *)&osvi)) {
       return FALSE;
     }

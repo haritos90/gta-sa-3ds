@@ -127,9 +127,9 @@ const char *NotAGameController(int index) {
   if (virtualOnly && !SDL_JoystickIsVirtual(index))
     return "not a virtual pad ($GTASA_PORT_TEST_PAD)";
   if (SDL_IsGameController(index))
-    return NULL;
+    return nullptr;
   if (SDL_JoystickGetDeviceType(index) != SDL_JOYSTICK_TYPE_UNKNOWN)
-    return NULL;
+    return nullptr;
   return "not a game controller and of unknown type (a keyboard's or mouse's "
          "control interface?)";
 }
@@ -188,7 +188,7 @@ std::string GuidText(SDL_JoystickGUID guid) {
   return text;
 }
 
-bool Trace() { return getenv("GTASA_PORT_TRACE") != NULL; }
+bool Trace() { return getenv("GTASA_PORT_TRACE") != nullptr; }
 
 } // namespace
 
@@ -239,7 +239,8 @@ int PortPadEnumerate() {
       continue;
     }
     Pad pad;
-    pad.controller = SDL_IsGameController(i) ? SDL_GameControllerOpen(i) : NULL;
+    pad.controller =
+        SDL_IsGameController(i) ? SDL_GameControllerOpen(i) : nullptr;
     pad.joystick = pad.controller
                        ? SDL_GameControllerGetJoystick(pad.controller)
                        : SDL_JoystickOpen(i);
@@ -254,7 +255,7 @@ int PortPadEnumerate() {
     // mapping for it (#5547): SDL's mapping as it reads it (GUID, name, then
     // SDL's buttons on the device's: "start:b9"), or none
     char *mapping =
-        pad.controller ? SDL_GameControllerMapping(pad.controller) : NULL;
+        pad.controller ? SDL_GameControllerMapping(pad.controller) : nullptr;
     PortLogInfo("SDL2: pad %d: %s (%04x:%04x, type %s, GUID %s), %s%s\n",
                 (int)pads.size() - 1, SDL_JoystickName(pad.joystick),
                 SDL_JoystickGetVendor(pad.joystick),
@@ -359,7 +360,7 @@ int PortPadFamily(int index) {
   // type as unknown, whatever ids it's given
   static const char *testFamily = getenv("GTASA_PORT_TEST_PAD")
                                       ? getenv("GTASA_PORT_TEST_PAD_FAMILY")
-                                      : NULL;
+                                      : nullptr;
   if (testFamily) {
     static const char *const names[] = {"xbox360", "xboxone", "ps3",   "ps4",
                                         "ps5",     "switch",  "joycon"};

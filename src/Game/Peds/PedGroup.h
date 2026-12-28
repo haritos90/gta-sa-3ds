@@ -95,9 +95,9 @@ public:
   CPedGroupDefaultTaskAllocatorFollowAnyMeans() {}
   // the DWARF declares it; PC's (16 bytes, a ret) is in this file's run
   ~CPedGroupDefaultTaskAllocatorFollowAnyMeans() {}
-  virtual void AllocateDefaultTasks(CPedGroup *pPedGroup,
-                                    CPed *pPed) const; // vtable 0
-  virtual int GetType() const {
+  void AllocateDefaultTasks(CPedGroup *pPedGroup,
+                            CPed *pPed) const override; // vtable 0
+  int GetType() const override {
     return CPedGroupDefaultTaskAllocatorTypes::
         DEFAULT_TASK_ALLOCATOR_FOLLOW_ANY_MEANS;
   } // vtable 1
@@ -109,9 +109,9 @@ public:
   CPedGroupDefaultTaskAllocatorFollowLimited() {}
   // the DWARF declares it; PC's (16 bytes, a ret) is in this file's run
   ~CPedGroupDefaultTaskAllocatorFollowLimited() {}
-  virtual void AllocateDefaultTasks(CPedGroup *pPedGroup,
-                                    CPed *pPed) const; // vtable 0
-  virtual int GetType() const {
+  void AllocateDefaultTasks(CPedGroup *pPedGroup,
+                            CPed *pPed) const override; // vtable 0
+  int GetType() const override {
     return CPedGroupDefaultTaskAllocatorTypes::
         DEFAULT_TASK_ALLOCATOR_FOLLOW_LIMITED;
   } // vtable 1
@@ -123,9 +123,9 @@ public:
   CPedGroupDefaultTaskAllocatorStandStill() {}
   // the DWARF declares it; PC's (16 bytes, a ret) is in this file's run
   ~CPedGroupDefaultTaskAllocatorStandStill() {}
-  virtual void AllocateDefaultTasks(CPedGroup *pPedGroup,
-                                    CPed *pPed) const; // vtable 0
-  virtual int GetType() const {
+  void AllocateDefaultTasks(CPedGroup *pPedGroup,
+                            CPed *pPed) const override; // vtable 0
+  int GetType() const override {
     return CPedGroupDefaultTaskAllocatorTypes::
         DEFAULT_TASK_ALLOCATOR_STAND_STILL;
   } // vtable 1
@@ -136,9 +136,9 @@ public:
   CPedGroupDefaultTaskAllocatorChat() {}
   // the DWARF declares it; PC's (16 bytes, a ret) is in this file's run
   ~CPedGroupDefaultTaskAllocatorChat() {}
-  virtual void AllocateDefaultTasks(CPedGroup *pPedGroup,
-                                    CPed *pPed) const; // vtable 0
-  virtual int GetType() const {
+  void AllocateDefaultTasks(CPedGroup *pPedGroup,
+                            CPed *pPed) const override; // vtable 0
+  int GetType() const override {
     return CPedGroupDefaultTaskAllocatorTypes::DEFAULT_TASK_ALLOCATOR_CHAT;
   } // vtable 1
 };
@@ -149,9 +149,9 @@ public:
   CPedGroupDefaultTaskAllocatorRandom() {}
   // the DWARF declares it; PC's (16 bytes, a ret) is in this file's run
   ~CPedGroupDefaultTaskAllocatorRandom() {}
-  virtual void AllocateDefaultTasks(CPedGroup *pPedGroup,
-                                    CPed *pPed) const; // vtable 0
-  virtual int GetType() const {
+  void AllocateDefaultTasks(CPedGroup *pPedGroup,
+                            CPed *pPed) const override; // vtable 0
+  int GetType() const override {
     return CPedGroupDefaultTaskAllocatorTypes::DEFAULT_TASK_ALLOCATOR_RANDOM;
   } // vtable 1
 };
@@ -162,9 +162,9 @@ public:
   CPedGroupDefaultTaskAllocatorSitInLeaderCar() {}
   // the DWARF declares it; PC's (16 bytes, a ret) is in this file's run
   ~CPedGroupDefaultTaskAllocatorSitInLeaderCar() {}
-  virtual void AllocateDefaultTasks(CPedGroup *pPedGroup,
-                                    CPed *pPed) const; // vtable 0
-  virtual int GetType() const {
+  void AllocateDefaultTasks(CPedGroup *pPedGroup,
+                            CPed *pPed) const override; // vtable 0
+  int GetType() const override {
     return CPedGroupDefaultTaskAllocatorTypes::
         DEFAULT_TASK_ALLOCATOR_SIT_IN_LEADER_CAR;
   } // vtable 1

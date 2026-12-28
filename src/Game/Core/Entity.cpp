@@ -1,7 +1,3 @@
-// CustomBuildingDNPipeline.h (nvc, nvcClump) and the two inlines that call them
-// come first: the original's layout places them. Their copies (5327c0, 5327d0)
-// are the original's first two, ahead of Entity.h's (Placeable.h's
-// HasFullTransform)
 #include "../Pipes/MBR/CustomBuildingDNPipeline.h"
 
 // The float literals left bare in this file are tuning (forces, speeds,
@@ -9,26 +5,6 @@
 // beyond it. Android's Entity.cpp has 88 of their 88 values as literals too,
 // and no name is known for them, so they stay numbers (#4452).
 
-// PC-only, with no name anywhere: this file's first two copies (5327c0, 5327d0)
-// are bare jumps to nvc and nvcClump, so the original called those through
-// inlines taking the same arguments The inlines are written from their copies;
-// their real names, owner, header and which calls went through them aren't
-// known (was FAKEMATCH #2870; accepted as class ST under the naming rule and
-// ruling 1, maintainer 2026-11-20 on #3296) real name unknown: named from what
-// it does: an invented inline that calls nvc (was sub_5327C0)
-inline void UpdateAtomicDNColours(RpAtomic *pAtomic, RwBool bForce) {
-  nvc(pAtomic, bForce);
-}
-
-// real name unknown: named from what it does: an invented inline that calls
-// nvcClump (was sub_5327D0)
-inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce) {
-  nvcClump(pClump, bForce);
-}
-
-// Placeable.h and Rect.h ahead of Entity.h: the original's layout places them.
-// Its copy run has Placeable.h's HasFullTransform (5327e0), then CRect::Add
-// (5327f0), then ColModel.h's GetBoundOffset (532850), which Entity.h brings
 #include "Placeable.h"
 
 #include "../Maths/Rect.h"
@@ -79,6 +55,7 @@ inline void UpdateClumpDNColours(RpClump *pClump, RwBool bForce) {
 #include "ModelIndices.h"
 #include "Physical.h"
 #include "PtrList.h"
+#include "Renderer.h"
 #include "TimeCycle.h"
 #include "Timer.h"
 #include "World.h"
@@ -162,15 +139,15 @@ CEntity::CEntity() {
 
   m_nScanCode = 0;
   m_nModelIndex = -1;
-  m_pRwObject = NULL;
+  m_pRwObject = nullptr;
   m_areaCode = 0;
   m_iplIndex = 0;
   RandomSeed = CGeneral::GetRandomNumber();
-  pReferences = NULL;
-  m_pLastRenderedLink = NULL;
+  pReferences = nullptr;
+  m_pLastRenderedLink = nullptr;
   numLodChildren = 0;
   numLodChildrenRendered = 0;
-  m_pLod = NULL;
+  m_pLod = nullptr;
 }
 
 CEntity::~CEntity() {
@@ -314,7 +291,6 @@ void CEntity::CreateEffects() {
             pEffect->attr.q.m_scriptName);
       break;
     case ET_PARTICLE: {
-      FxSystem_c *fxSysPtr;
       g_fx.CreateEntityFx(this, pEffect->attr.p.m_name, &pEffect->m_posn,
                           GetRwMatrix());
       break;
@@ -384,18 +360,15 @@ void CEntity::CreateEffects() {
         CGeneral::SetRandomSeed(day + ENTITY_KEY(this));
       }
 
-      int32 eeIndex = CEntryExitManager::AddOne(
+      CEntryExitManager::AddOne(
           posn.x, posn.y, posn.z, ee.prot + RADTODEG(GetHeading()), ee.wx,
           ee.wy, 0.0f, spawn.x, spawn.y, spawn.z,
           ee.spawnrot + RADTODEG(GetHeading()), ee.areacode,
           ee.flags + (ee.extraFlags << 8), ee.extracol, ee.openTime,
           ee.shutTime, 0, ee.cTitle);
-
-      if (eeIndex != -1) {
-        CEntryExit *pEE = CEntryExitManager::GetEntryExit(eeIndex);
-        if (pEE->pLink && !(pEE->pLink->flags & EEFLAG_ENABLED))
-          pEE->flags &= ~EEFLAG_ENABLED;
-      }
+      // PC then switched the new door off if the pair it had linked to was
+      // off. A door links only to an enabled pair now (LinkEntryExit, #5900),
+      // so that test could no longer pass
       break;
     }
     case ET_ESCALATOR: {
@@ -439,7 +412,7 @@ void CEntity::DestroyEffects() {
       RpAtomic *pAtomic = pEffect->attr.rs.m_rsAtomic;
       if (pAtomic) {
         DESTROYATOMIC(pAtomic);
-        pEffect->attr.rs.m_rsAtomic = NULL;
+        pEffect->attr.rs.m_rsAtomic = nullptr;
       }
     } else if (pEffect->m_type == ET_ENTRYEXIT) {
       CVector posn;
@@ -484,7 +457,7 @@ void CEntity::CreateRwObject() {
       if (CTagManager::IsTag(this))
         CTagManager::ResetAlpha(this);
       if (m_pRwObject)
-        UpdateAtomicDNColours((RpAtomic *)m_pRwObject, true);
+        nvc((RpAtomic *)m_pRwObject, true);
     } else if (RwObjectGetType(m_pRwObject) == rpCLUMP) {
       if (((CClumpModelInfo *)pModel)->GetIsAnimated()) {
         if (GetIsTypeObject()) {
@@ -575,7 +548,7 @@ void CEntity::DetachFromRwObject() {
     CModelInfo::GetModelInfo(m_nModelIndex)->RemoveRef();
 
     CStreaming::RemoveEntity(m_pLastRenderedLink);
-    m_pLastRenderedLink = NULL;
+    m_pLastRenderedLink = nullptr;
 
     CBaseModelInfo *pModel = CModelInfo::GetModelInfo(m_nModelIndex);
     if (pModel->GetModelType() == MI_TYPE_CLUMP &&
@@ -588,7 +561,7 @@ void CEntity::DetachFromRwObject() {
       gPortVisWorldGen++;
 #endif
   }
-  m_pRwObject = NULL;
+  m_pRwObject = nullptr;
 }
 
 void CEntity::DeleteRwObject() {
@@ -616,15 +589,15 @@ void CEntity::DeleteRwObject() {
                                      pHierarchy->numNodes);
       }
       if (IsClumpSkinned(pClump))
-        RpClumpForAllAtomics(pClump, AtomicRemoveAnimFromSkinCB, NULL);
+        RpClumpForAllAtomics(pClump, AtomicRemoveAnimFromSkinCB, nullptr);
       RpClumpDestroy(pClump);
     }
 
-    m_pRwObject = NULL;
+    m_pRwObject = nullptr;
     CModelInfo::GetModelInfo(m_nModelIndex)->RemoveRef();
 
     CStreaming::RemoveEntity(m_pLastRenderedLink);
-    m_pLastRenderedLink = NULL;
+    m_pLastRenderedLink = nullptr;
 
     if (GetIsTypeBuilding())
       gBuildings--;
@@ -896,7 +869,7 @@ void CEntity::PreRender() {
       if (pAtomic && RpMatFXAtomicQueryEffects(pAtomic)) {
         RpGeometry *pGeom = RpAtomicGetGeometry(pAtomic);
         if (pGeom)
-          RpGeometryForAllMaterials(pGeom, MaterialUpdateUVAnimCB, NULL);
+          RpGeometryForAllMaterials(pGeom, MaterialUpdateUVAnimCB, nullptr);
       }
     }
 
@@ -924,9 +897,9 @@ void CEntity::PreRender() {
     }
 
     if (pAtomicModel)
-      UpdateAtomicDNColours(pAtomicModel->GetAtomic(), false);
+      nvc(pAtomicModel->GetAtomic(), false);
     else if (pBaseModel->GetModelType() == MI_TYPE_CLUMP)
-      UpdateClumpDNColours((RpClump *)pBaseModel->GetRwObject(), false);
+      nvcClump((RpClump *)pBaseModel->GetRwObject(), false);
   }
 
   if (!m_nFlags.bHasPreRenderEffects)
@@ -981,12 +954,13 @@ void CEntity::PreRender() {
         CShadows::StoreShadowToBeRendered(
             SHAD_TYPE_ADDITIVE, gpShadowExplosionTex, &TempCoors, 8.0f, 0.0f,
             0.0f, -8.0f, 255, I * 200.0f, I * 160.0f, I * 120.0f, 20.0f, false,
-            1.0f, NULL, false);
+            1.0f, nullptr, false);
         CPointLights::AddLight(CPointLights::PLTYPE_POINTLIGHT, TempCoors,
                                CVector(0.0f, 0.0f, 0.0f), 8.0f, I, I * 0.8f,
-                               I * 0.6f, CPointLights::FOGEFF_OFF, true, NULL);
+                               I * 0.6f, CPointLights::FOGEFF_OFF, true,
+                               nullptr);
         CCoronas::RegisterCorona(
-            (s_native)this, NULL, I * 255.0f, I * 220.0f, I * 190.0f, 255,
+            (s_native)this, nullptr, I * 255.0f, I * 220.0f, I * 190.0f, 255,
             TempCoors, I * 6.0f, 300.0f,
             gpCoronaTexture[CCoronas::CORONATYPE_SHINYSTAR],
             CCoronas::FLARETYPE_NONE, CCoronas::CORREFL_SIMPLE,
@@ -1001,11 +975,11 @@ void CEntity::PreRender() {
       CShadows::StoreShadowToBeRendered(
           SHAD_TYPE_ADDITIVE, gpShadowExplosionTex, &TempCoors, 8.0f, 0.0f,
           0.0f, -8.0f, 255, I * 200.0f, I * 200.0f, I * 200.0f, 20.0f, false,
-          1.0f, NULL, false);
+          1.0f, nullptr, false);
       CPointLights::AddLight(CPointLights::PLTYPE_POINTLIGHT, TempCoors,
                              CVector(0.0f, 0.0f, 0.0f), 32.0f, I, I, I,
-                             CPointLights::FOGEFF_OFF, true, NULL);
-      CCoronas::RegisterCorona((s_native)this, NULL, I * 255.0f, I * 255.0f,
+                             CPointLights::FOGEFF_OFF, true, nullptr);
+      CCoronas::RegisterCorona((s_native)this, nullptr, I * 255.0f, I * 255.0f,
                                I * 255.0f, 255, TempCoors, I * 6.0f, 300.0f,
                                gpCoronaTexture[CCoronas::CORONATYPE_SHINYSTAR],
                                CCoronas::FLARETYPE_NONE,
@@ -1038,7 +1012,7 @@ void CEntity::PreRender() {
           float waterLevel;
           if (CWaterLevel::GetWaterLevelNoWaves(
                   GetPosition().x, GetPosition().y, GetPosition().z,
-                  &waterLevel, NULL, NULL)) {
+                  &waterLevel, nullptr, nullptr)) {
             if (GetPosition().z <= waterLevel)
               doStreak = false;
           }
@@ -1053,7 +1027,7 @@ void CEntity::PreRender() {
               SHAD_TYPE_DARK, gpShadowPedTex, &Temp, 0.4f, 0.0f, 0.0f, -0.4f,
               CTimeCycle::GetShadowStrength(), CTimeCycle::GetShadowStrength(),
               CTimeCycle::GetShadowStrength(), CTimeCycle::GetShadowStrength(),
-              20.0f, false, 1.0f, NULL, false);
+              20.0f, false, 1.0f, nullptr, false);
         }
       } else if (m_nModelIndex == miMagnocrane5SFS ||
                  m_nModelIndex == MI_WRECKING_BALL ||
@@ -1064,14 +1038,13 @@ void CEntity::PreRender() {
           CVector Temp = GetPosition();
           CShadows::StoreShadowToBeRendered(
               SHAD_TYPE_DARK, gpShadowPedTex, &Temp, 2.0f, 0.0f, 0.0f, -2.0f,
-              128, 128, 128, 128, 50.0f, false, 1.0f, NULL, false);
+              128, 128, 128, 128, 50.0f, false, 1.0f, nullptr, false);
         }
       } else if (m_nModelIndex == miBonyrdwindsock) {
         BuildWindSockMatrix();
       }
     }
-    // fall through: objects can be traffic lights and street lights too
-
+    [[fallthrough]]; // objects can be traffic lights and street lights too
   case ENTITY_TYPE_DUMMY:
     if (m_nModelIndex == MI_TRAFFICLIGHTS) {
       CTrafficLights::DisplayActualLight(this);
@@ -1169,7 +1142,7 @@ void CEntity::Render() {
   uint32 currAlphaRef = 0;
   if (GetModelIndex() == MI_JELLYFISH || GetModelIndex() == MI_JELLYFISH01) {
     RwRenderStateGet(rwRENDERSTATEALPHATESTFUNCTIONREF, &currAlphaRef);
-    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)nullptr);
   }
 #ifdef PLATFORM_3DS
   PortEntityScope outerEntity = PortEnterEntity(this);
@@ -1179,8 +1152,16 @@ void CEntity::Render() {
 #ifdef PLATFORM_3DS
   unsigned long long renderSpan = PortVisibilitySpanBegin(PORT_SPAN_RENDER);
 #endif
-  if (RwObjectGetType(m_pRwObject) == rpATOMIC)
-    RpAtomicRender((RpAtomic *)m_pRwObject);
+  // #5988: with PS2 Visuals, an atomic with the PS2's alpha test when
+  // CRenderer::RenderWithPS2AlphaTest draws this entity; a building's, dummy's
+  // or object's clump with its translucent atomics last
+  if (RwObjectGetType(m_pRwObject) == rpATOMIC) {
+    if (CRenderer::IsDrawingPS2AlphaTest())
+      CRenderer::RenderAtomicPS2Alpha((RpAtomic *)m_pRwObject);
+    else
+      RpAtomicRender((RpAtomic *)m_pRwObject);
+  } else if (GetIsTypeBuilding() || GetIsTypeDummy() || GetIsTypeObject())
+    CRenderer::RenderClumpOpaqueFirst((RpClump *)m_pRwObject);
   else
     RpClumpRender((RpClump *)m_pRwObject);
 #ifdef PLATFORM_3DS
@@ -1192,7 +1173,8 @@ void CEntity::Render() {
   RenderEffects();
 
   if (GetModelIndex() == MI_JELLYFISH || GetModelIndex() == MI_JELLYFISH01)
-    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)currAlphaRef);
+    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF,
+                     (void *)(uintptr_t)currAlphaRef);
 
   m_nFlags.bImBeingRendered = false;
 #ifdef PLATFORM_3DS
@@ -1481,6 +1463,8 @@ void CEntity::Add(const CRect &unclippedRect) {
           CRenderer::PortInvalidateDummySector(x, y);
 #endif
           break;
+        default: // an entity of no type is in no list (PC used pList unset)
+          continue;
         }
 
         pList->Add(this);
@@ -1554,6 +1538,8 @@ void CEntity::Remove() {
           CRenderer::PortInvalidateDummySector(x, y);
 #endif
           break;
+        default: // an entity of no type is in no list (PC used pList unset)
+          continue;
         }
 
         pList->Remove(this);
@@ -1565,13 +1551,6 @@ void CEntity::Remove() {
 bool CEntity::LivesInThisNonOverlapSector(Int32 x, Int32 y) {
   CRect rect = GetBoundRect();
 
-  int32 nLeft = SECTOR_FROM_COORD(rect.left);
-  int32 nBottom = SECTOR_FROM_COORD(rect.bottom);
-  int32 nRight = SECTOR_FROM_COORD(rect.right);
-  int32 nTop = SECTOR_FROM_COORD(rect.top);
-
-  // the macro's bracket round each midpoint is what cl needs (57 bytes off
-  // without)
   int32 nMiddleX = SECTOR_FROM_COORD((rect.left + rect.right) * 0.5f);
   int32 nMiddleY = SECTOR_FROM_COORD((rect.bottom + rect.top) * 0.5f);
 
@@ -1726,7 +1705,7 @@ static RpAtomic *SetAtomicAlpha(RpAtomic *pAtomic, void *data) {
   RpGeometry *pGeom = RpAtomicGetGeometry(pAtomic);
   uint32 flags = RpGeometryGetFlags(pGeom);
   RpGeometrySetFlags(pGeom, flags | rpGEOMETRYMODULATEMATERIALCOLOR);
-  RpGeometryForAllMaterials(pGeom, SetCompAlphaCB, (void *)nAlpha);
+  RpGeometryForAllMaterials(pGeom, SetCompAlphaCB, (void *)(intptr_t)nAlpha);
   return pAtomic;
 }
 
@@ -1735,18 +1714,18 @@ void CEntity::SetRwObjectAlpha(int32 nAlpha) {
   if (pRwObject) {
     switch (RwObjectGetType(pRwObject)) {
     case rpATOMIC:
-      SetAtomicAlpha((RpAtomic *)pRwObject, (void *)nAlpha);
+      SetAtomicAlpha((RpAtomic *)pRwObject, (void *)(intptr_t)nAlpha);
       break;
     case rpCLUMP:
       RpClumpForAllAtomics((RpClump *)pRwObject, SetAtomicAlpha,
-                           (void *)nAlpha);
+                           (void *)(intptr_t)nAlpha);
       break;
     }
   }
 }
 
 bool IsEntityPointerValid(CEntity *pEntity) {
-  if (pEntity == NULL)
+  if (pEntity == nullptr)
     return false;
 
   switch (pEntity->GetType()) {
@@ -1913,5 +1892,5 @@ C2dEffect *CEntity::GetRandom2dEffect(int32 effectType, bool8 mustBeFree) {
   if (numCandidates)
     return pCandidates[CGeneral::GetRandomNumberInRange(0, numCandidates)];
 
-  return NULL;
+  return nullptr;
 }

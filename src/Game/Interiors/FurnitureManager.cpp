@@ -20,8 +20,10 @@ Furniture_c *FurnitureSubGroup_c::GetFurniture(int16 refId, uint8 rating) {
   } else {
     int32 itemReqd;
 
-    // PC compares the byte with -1, which is never true (Android has 255)
-    if (rating == -1) {
+    // #5895: PC compares the byte with -1 (Android: 255), which is never
+    // true, so this "any rating" branch never runs. PC's behaviour is kept
+    const bool bAnyRating = false;
+    if (bAnyRating) {
       int32 numItems = m_furnitureList.GetNumItems();
       return (Furniture_c *)m_furnitureList.GetItemOffset(
           true, CGeneral::GetRandomNumberInRange(0, numItems));
@@ -49,12 +51,14 @@ Furniture_c *FurnitureSubGroup_c::GetFurniture(int16 refId, uint8 rating) {
     }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 int32 FurnitureSubGroup_c::GetRandomId(uint8 rating) {
-  // PC compares the byte with -1, which is never true (Android has 255)
-  if (rating == -1) {
+  // #5895: PC compares the byte with -1 (Android: 255), which is never true,
+  // so this "any rating" branch never runs. PC's behaviour is kept
+  const bool bAnyRating = false;
+  if (bAnyRating) {
     int32 numItems = m_furnitureList.GetNumItems();
     int32 itemReqd = CGeneral::GetRandomNumberInRange(0, numItems);
     return ((Furniture_c *)m_furnitureList.GetItemOffset(true, itemReqd))
@@ -127,7 +131,7 @@ Furniture_c *FurnitureGroup_c::GetFurniture(int32 subGroupId, int16 refId,
     pSubGroup = (FurnitureSubGroup_c *)m_subGroupList.GetNext(pSubGroup);
   }
 
-  return NULL;
+  return nullptr;
 }
 
 int32 FurnitureGroup_c::GetRandomId(int32 subGroupId, uint8 rating) {

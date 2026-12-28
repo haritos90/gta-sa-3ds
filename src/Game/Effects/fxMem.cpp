@@ -14,7 +14,7 @@ bool8 FxMemoryPool_c::Init() {
 
   m_pMem = (uint8 *)CMemoryMgr::Malloc(m_size, 0);
 
-  if (m_pMem == NULL)
+  if (m_pMem == nullptr)
     return false;
 
   memset(m_pMem, 0, m_size);

@@ -54,6 +54,9 @@ struct CRegisteredPointLight {
 #define POINTLIGHT_FOG_GRID 2                   // real name unknown
 #define POINTLIGHT_FOG_CAMERA_DIST 15.0f        // real name unknown
 #define POINTLIGHT_FOG_FULL_CAMERA_DIST 7.5f    // real name unknown
+// PS2 Visuals (#5791): what the PS2 adds to the colour of an always foggy
+// light's round fog sprites (RenderFogEffect's decreaseFogTexBanding)
+#define POINTLIGHT_FOG_PS2_BANDING 16
 // ProcessVerticalLineUsingCache: how far below the point the ground is looked
 // for. Real name unknown
 #define POINTLIGHT_GROUND_TEST_DEPTH 20.0f // real name unknown

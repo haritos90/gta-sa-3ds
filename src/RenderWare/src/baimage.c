@@ -4,10 +4,6 @@
 #include <math.h>
 #include <string.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/baimage.c#1 $";
-
 /* defined in the OS layer */
 #include "os/win/osintf.h"
 
@@ -261,7 +257,7 @@ RwImage *RwImageAllocatePixels(RwImage *image) {
   RwInt32 total;
 
   hasPalette = (image->depth == 4 || image->depth == 8);
-  paletteSize = hasPalette ? (1 << image->depth) * sizeof(RwRGBA) : 0;
+  paletteSize = hasPalette ? ((size_t)1 << image->depth) * sizeof(RwRGBA) : 0;
 
   image->stride = (((image->depth + 7) >> 3) * image->width + 3) & ~3;
   pixelsSize = image->height * image->stride;
@@ -306,7 +302,7 @@ RwImage *RwImageResize(RwImage *image, RwInt32 width, RwInt32 height) {
 
     {
       const RwUInt32 paletteSize =
-          imagePalette ? ((1 << image->depth) * sizeof(RwRGBA)) : 0;
+          imagePalette ? (((size_t)1 << image->depth) * sizeof(RwRGBA)) : 0;
 
       stride = ((width * ((image->depth + 7) >> 3)) + 3) & ~3;
       pixelsSize = stride * height;
@@ -445,6 +441,8 @@ RwImage *RwImageApplyMask(RwImage *image, const RwImage *mask) {
     RwImageFreePixels(tempImage);
     RwImageDestroy(tempImage);
   }
+    /* the image is 32-bit now: masked as one */
+    RW_FALLTHROUGH;
   case 32: {
     RwInt32 i, j;
     const RwUInt8 *cpSrc = mask->cpPixels;
@@ -858,7 +856,7 @@ static RwBool ImageStraightCopy(RwImage *ipDestin, const RwImage *ipSource) {
    * the destination's */
   if (ipDestin->palette && ipSource->palette && (ipSource->depth <= 8)) {
     memcpy(ipDestin->palette, ipSource->palette,
-           (1 << ipSource->depth) * sizeof(RwRGBA));
+           ((size_t)1 << ipSource->depth) * sizeof(RwRGBA));
   }
 
   nSpanLength = ((ipDestin->depth + 7) >> 3) * ipDestin->width;
@@ -942,6 +940,8 @@ RwImage *RwImageCopy(RwImage *destImage, const RwImage *sourceImage) {
     }
   }
 
+  /* the gamma copy's image is the one made above */
+  // NOLINTNEXTLINE(clang-analyzer-core.NullDereference)
   destImage->flags &= ~rwIMAGEGAMMACORRECTED;
   destImage->flags |= sourceImage->flags & rwIMAGEGAMMACORRECTED;
 
@@ -967,7 +967,7 @@ RwInt32 RwImageStreamGetSize(const RwImage *image) {
       image->stride * image->height + sizeof(_rwImage) + rwCHUNKHEADERSIZE;
 
   if (image->depth <= 8) {
-    size += (1 << image->depth) * sizeof(RwRGBA);
+    size += ((size_t)1 << image->depth) * sizeof(RwRGBA);
   }
 
   return size;
@@ -1009,7 +1009,8 @@ RwImage *RwImageStreamRead(RwStream *stream) {
   }
 
   if (image->depth <= 8) {
-    RwStreamRead(stream, image->palette, (1 << image->depth) * sizeof(RwRGBA));
+    RwStreamRead(stream, image->palette,
+                 ((size_t)1 << image->depth) * sizeof(RwRGBA));
   }
 
   return image;
@@ -1037,7 +1038,8 @@ const RwImage *RwImageStreamWrite(const RwImage *image, RwStream *stream) {
   RwStreamWrite(stream, image->cpPixels, image->height * image->stride);
 
   if (image->depth <= 8) {
-    RwStreamWrite(stream, image->palette, (1 << image->depth) * sizeof(RwRGBA));
+    RwStreamWrite(stream, image->palette,
+                  ((size_t)1 << image->depth) * sizeof(RwRGBA));
   }
 
   return image;

@@ -5,12 +5,11 @@
 
 #include <string.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/babintex.c#1 $";
-
 /* defined in batextur.c */
 #include "batextur.h"
+
+/* #5949: the PS2's native textures, from a player's own PS2 gta3.img */
+#include "../driver/sky2/skytexread.h"
 
 /* rwStreamTexture's word: the U and V addressing modes' places, under
    rwTEXTUREADDRESSINGUMASK and rwTEXTUREADDRESSINGVMASK (rwcore.h, whose
@@ -448,8 +447,11 @@ RwTexDictionary *RwTexDictionaryStreamRead(RwStream *stream) {
     deviceId = 0;
     _rwDeviceSystemRequest(device, rwDEVICESYSTEMGETID, &deviceId, NULL, 0);
     deviceId &= 0xFF;
+    /* #5949: or the PS2's (the Sky driver's), whose native textures every
+       renderer reads (_rwSkyNativeTextureRead) */
     if ((RwUInt16)deviceId && binTexDict.deviceId &&
-        (RwUInt16)deviceId != binTexDict.deviceId) {
+        (RwUInt16)deviceId != binTexDict.deviceId &&
+        binTexDict.deviceId != rwDEVICE_SKY2) {
       return NULL;
     }
 
@@ -475,8 +477,12 @@ RwTexDictionary *RwTexDictionaryStreamRead(RwStream *stream) {
         return NULL;
       }
 
-      if (!RWSRCGLOBAL(stdFunc[rwSTANDARDNATIVETEXTUREREAD])(
-              (void *)stream, (void *)&newTex, size)) {
+      /* #5949: a PS2 texture is read here for every renderer; the others are
+         the renderer's own */
+      if (_rwSkyNativeTextureIsNext(stream)
+              ? !_rwSkyNativeTextureRead(stream, &newTex)
+              : !RWSRCGLOBAL(stdFunc[rwSTANDARDNATIVETEXTUREREAD])(
+                    (void *)stream, (void *)&newTex, size)) {
         RwTexDictionaryForAllTextures(texDict, destroyTexture, NULL);
         RwTexDictionaryDestroy(texDict);
         return NULL;

@@ -33,17 +33,6 @@ RwMatrix *_rpSkinOpenGLPrepareAtomicMatrix(RpAtomic *atomic, RpSkin *skin,
 
 RwUInt32 _rpSkinOpenGLSkinPlatformGetMaxWeights(const RpSkin *skin);
 
-static void SetBones(const RpHAnimHierarchy *hierarchy,
-                     const RwMatrix *matrixArray);
-
-static RwBool openglSkinAllInOneAtomicInstanceCB(
-    void *object, RxOpenGLMeshInstanceData *instanceData,
-    const RwBool instanceDLandVA, const RwBool reinstance);
-
-static RwBool openglSkinAllInOneAtomicReinstanceCB(
-    void *object, RwResEntry *resEntry, const RpMeshHeader *meshHeader,
-    const RwBool instanceDLandVA, RxOpenGLAllInOneInstanceCallBack instanceCB);
-
 // PC: x86matbl.cpp's (Android's), declared for skinmbr.cpp
 RwMatrix *_rpSkinPrepareAtomicMatrix(RpAtomic *atomic, RpSkin *skin,
                                      RpHAnimHierarchy *hierarchy);

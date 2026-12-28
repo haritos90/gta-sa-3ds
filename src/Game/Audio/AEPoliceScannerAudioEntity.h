@@ -8,10 +8,10 @@ class CAEPoliceScannerAudioEntity;
 class CAESound;
 class CVector;
 
-typedef struct {
+struct tScannerSlot {
   short BankID;
   short SoundID;
-} tScannerSlot;
+};
 
 // a report's slots, each sound in a scanner bank slot of its own
 // (SND_BANK_SLOT_SCANNER_INSTRUCTION on). Real name unknown: Android has the
@@ -45,7 +45,7 @@ public:
   static void StopScanner(Bool8 bInstantStop);
   void AddAudioEvent(tAudioEvent AudioEvent, int CrimeType,
                      const CVector &vPosition);
-  virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime); // vtable 0
+  void UpdateParameters(CAESound *pSound, Int16 PlayTime) override; // vtable 0
 private:
   static void PopulateScannerDialogueLists(tScannerSlot *pScannerSlotFirst,
                                            tScannerSlot *pScannerSlotSecond);

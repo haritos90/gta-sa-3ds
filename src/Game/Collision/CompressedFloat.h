@@ -4,8 +4,8 @@
 #include "../Maths/Quaternion.h"
 #include "../Maths/Vector.h"
 
-typedef int16 CompressedFloat;
-typedef int8 CompressedFloat8;
+using CompressedFloat = int16;
+using CompressedFloat8 = int8;
 
 // the compressed floats' units: a collision vector's (and a triangle plane's
 // offset's) 1/128, a normal's 1/4096 and a CompressedFloat8 translation's 1/8.
@@ -41,8 +41,8 @@ struct CompressedQuat {
 // its out-of-line copy (536e90, emitted with FileLoader.cpp's functions), and
 // only with the body in sight does cl know the call leaves its CVector alone
 // (the original compares the vertex's z without reading it back).
-typedef CompressedVector CollisionVector;
-typedef CompressedFloat CollisionFloat;
+using CollisionVector = CompressedVector;
+using CollisionFloat = CompressedFloat;
 
 // PC compresses collision vectors, 1/128 to a unit, and these are a
 // CollisionFloat's pair. Android's CollisionFloat is a float, so neither text

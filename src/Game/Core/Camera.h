@@ -17,7 +17,7 @@ class CVector;
 class CCamPathSplines {
 public:
   float *m_arr_PathData;
-  CCamPathSplines() { m_arr_PathData = NULL; }
+  CCamPathSplines() { m_arr_PathData = nullptr; }
   ~CCamPathSplines() {}
 };
 // CCamera::m_arrPathArray's splines: the field of view, the roll (up), the
@@ -449,9 +449,6 @@ public:
   CEntity *Get_TwoPlayer_AimVector(CVector &vecFront);
   bool Process_DW_DogFightCam(bool bCheckValid);
   bool Process_DW_FishCam(bool bCheckValid);
-  // PC's empty stubs at 50e290-50e3d0 between CCam's members
-  // (EmptyCamFunction1-14 and ProcessBetaForCar, was FAKEMATCH #2909) are gone,
-  // as nothing called them (#5752)
   bool IsTargetInWater(const CVector &CamPos);
   CVector DoAverageOnVector(const CVector &ThingToAverage);
   bool ProcessArrestCamOne();
@@ -501,6 +498,17 @@ public:
   static float
       m_f3rdPersonCHairMultY; // a static here, where Android's is a member
   static bool m_bUseMouse3rdPerson;
+  // Not PC's (#5954): m_bUseMouse3rdPerson for a pad or a ped. The mouse's
+  // camera, aim and steering are the first player's only: the second player
+  // (CPad 1, PEDTYPE_PLAYER2) has a pad and no mouse, so his take the pad's
+  // path whatever device the first player used last, as on the PlayStation 2
+  static bool UseMouseFor(const class CPad *pPad);
+  static bool UseMouseForPed(const class CPed *pPed);
+  static bool UseMouseForTarget(const class CEntity *pTarget);
+  // Not PC's (#5954): the aim's own camera in a two-player game, for the
+  // player the camera follows alone (Camera.cpp)
+  static bool AimCameraIsPeds(const class CPed *pPed);
+  class CPlayerPed *TwoPlayerAimingPed();
   bool m_bAboveGroundTrainNodesLoaded; // 0x18: Init
   bool m_bBelowGroundTrainNodesLoaded; // 0x19
   bool m_bCamDirectlyBehind;           // 0x1a
@@ -1076,7 +1084,7 @@ public:
   void CalculateMirroredMatrix(CVector MirrorNormal, float MirrorV,
                                CMatrix *pMat, CMatrix *pResult);
   CCamera();
-  ~CCamera();
+  ~CCamera() override;
   // From the DWARF (Camera.h:744-1071): declared in the original, with no PC
   // function known to be them. Not SetToSphereMap, as PC's CCamera has no
   // m_sphereMapRadius

@@ -40,14 +40,14 @@ static void *AnimBlendClumpDestroy(void *object, RwInt32 offset, RwInt32 size) {
   if (pAnimBlendClump) {
     RpAnimBlendClumpRemoveAllAssociations((RpClump *)object);
     delete pAnimBlendClump;
-    RPANIMBLENDCLUMPDATAPTR(object) = NULL;
+    RPANIMBLENDCLUMPDATAPTR(object) = nullptr;
   }
 
   return object;
 }
 
 static void *AnimBlendClumpCreate(void *object, RwInt32 offset, RwInt32 size) {
-  *RWPLUGINOFFSET(CAnimBlendClumpData *, object, offset) = NULL;
+  *RWPLUGINOFFSET(CAnimBlendClumpData *, object, offset) = nullptr;
   return object;
 }
 
@@ -57,7 +57,7 @@ void RpAnimBlendAllocateData(RpClump *pClump) {
 
 static void *AnimBlendClumpCopy(void *dst, const void *src, RwInt32 offset,
                                 RwInt32 size) {
-  return NULL;
+  return nullptr;
 }
 
 void RtAnimBlendKeyFrameApply(void *result, void *voidIFrame) {
@@ -117,15 +117,15 @@ RpHAnimAnimation *
 RpAnimBlendCreateAnimationForHierarchy(RpHAnimHierarchy *pHierarchy) {
   RtAnimAnimation *pAnimation;
 
-  if (pHierarchy == NULL)
-    return NULL;
+  if (pHierarchy == nullptr)
+    return nullptr;
 
   const int32 numNodes = pHierarchy->numNodes;
 
   pAnimation = RtAnimAnimationCreate(rwID_ANIMBLENDPLUGIN, 0, 0, 0.0f);
 
-  if (pAnimation == NULL)
-    return NULL;
+  if (pAnimation == nullptr)
+    return nullptr;
 
   pAnimation->numFrames = numNodes * 2;
 

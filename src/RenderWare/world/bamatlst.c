@@ -4,10 +4,6 @@
  * folder's rpplugin.h */
 #include <rpdbgerr.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/bamatlst.c#1 $";
-
 /* how many entries a full material list grows by: name ours, not the original's
  * (unconfirmed) */
 #define rpMATERIALLISTGRANULARITY 20

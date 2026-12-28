@@ -112,9 +112,9 @@ Int8 CRunningScript::ProcessCommands300To399(Int32 CurrCommand) {
     VarIndex = GetIndexOfGlobalVariable();
     CollectParameters(1);
     if (ScriptParams[0])
-      CUserDisplay::OnscnTimer.AddClock(VarIndex, NULL, true);
+      CUserDisplay::OnscnTimer.AddClock(VarIndex, nullptr, true);
     else
-      CUserDisplay::OnscnTimer.AddClock(VarIndex, NULL, false);
+      CUserDisplay::OnscnTimer.AddClock(VarIndex, nullptr, false);
     return 0;
   }
   case COMMAND_CLEAR_ONSCREEN_TIMER: {
@@ -164,7 +164,7 @@ Int8 CRunningScript::ProcessCommands300To399(Int32 CurrCommand) {
     pPed = CPools::GetPedPool().GetAt(ScriptParams[0]);
     if (pPed) {
       if (pPed->IsPlayer())
-        TheCamera.TakeControl(NULL, ScriptParams[1], ScriptParams[2], 1);
+        TheCamera.TakeControl(nullptr, ScriptParams[1], ScriptParams[2], 1);
       else
         TheCamera.TakeControl(pPed, ScriptParams[1], ScriptParams[2], 1);
     }
@@ -318,7 +318,7 @@ Int8 CRunningScript::ProcessCommands300To399(Int32 CurrCommand) {
     if (pPed->m_nPedFlags.bInVehicle)
       pVehicle = pPed->m_pMyVehicle;
     else
-      pVehicle = NULL;
+      pVehicle = nullptr;
     if (pVehicle)
       fHeading = pVehicle->GetHeading() * 180.0f / PI;
     else
@@ -341,7 +341,7 @@ Int8 CRunningScript::ProcessCommands300To399(Int32 CurrCommand) {
     if (pPed->m_nPedFlags.bInVehicle)
       pVehicle = pPed->m_pMyVehicle;
     else
-      pVehicle = NULL;
+      pVehicle = nullptr;
     if (!pVehicle) {
       pPed->m_fCurrentHeading = DEGTORAD(fHeading);
       pPed->m_fDesiredHeading = DEGTORAD(fHeading);
@@ -406,7 +406,7 @@ Int8 CRunningScript::ProcessCommands300To399(Int32 CurrCommand) {
     if (pPed->m_nPedFlags.bInVehicle)
       pVehicle = pPed->m_pMyVehicle;
     else
-      pVehicle = NULL;
+      pVehicle = nullptr;
     if (pVehicle) {
       if (pVehicle->GetHasCollidedWith(pObj))
         LatestCmpFlagResult = TRUE;
@@ -420,10 +420,9 @@ Int8 CRunningScript::ProcessCommands300To399(Int32 CurrCommand) {
     pPed->SetAmmo((eWeaponType)ScriptParams[1], ScriptParams[2]);
     return 0;
   case COMMAND_DECLARE_MISSION_FLAG: {
-    Int8 ArgType;
     UInt16 VarIndex;
 
-    ArgType = CTheScripts::ReadInt8FromScript(PCPointer);
+    CTheScripts::ReadInt8FromScript(PCPointer);
     VarIndex = CTheScripts::ReadUInt16FromScript(PCPointer);
     CTheScripts::OnAMissionFlag = VarIndex;
     return 0;
@@ -543,7 +542,6 @@ Int8 CRunningScript::ProcessCommands400To499(Int32 CurrCommand) {
   float temp_float;
   UInt32 loop;
   UInt32 CurrentTime;
-  Bool8 WeaponAlreadyAdded;
   Int32 WeaponSlot;
 
   switch (CurrCommand) {
@@ -729,7 +727,7 @@ Int8 CRunningScript::ProcessCommands400To499(Int32 CurrCommand) {
       if (iSeat >= 0)
         iTargetDoor = CCarEnterExit::ComputeTargetDoorToEnterAsPassenger(
             *pVehicle, iSeat);
-      CTaskSimpleCarSetPedInAsPassenger task(pVehicle, iTargetDoor, NULL);
+      CTaskSimpleCarSetPedInAsPassenger task(pVehicle, iTargetDoor, nullptr);
       task.SetIsWarpingPedIntoCar();
       task.ProcessPed(pPed);
     }

@@ -24,7 +24,9 @@ squash merges, each subject its pull request's title ending in "(#N)"), grouped:
   those since the previous release (the commit its tag pinned the submodule at) are listed, with the count of all.
 - **Data fixes**: the fixes in the shipped text data files (README, "The data files"): every commit of the
   `datafiles/sources` submodule (Almamu/sa_data_files) after `datafiles/base-commit` (its tag `pc-1.0`), each linked,
-  when the submodule is checked out, but `datafiles/text-base-commit`'s (tags `pc-1.0-text` and `pc-1.0-text-eu`, the texts' sources, bases);
+  when the submodule is checked out, as `tools/data-files.py --fixes` lists them: not `datafiles/text-base-commit`'s
+  (tags `pc-1.0-text` and `pc-1.0-text-eu`, the texts' sources, bases), the "base: " commits of "base, then fix" pull
+  requests, or the commits that change no shipped file (#5955's, which removed the unchanged ones);
   as with the script fixes, those since the previous release, with the count of all. With no previous release (or
   --since), every one is listed.
 
@@ -68,7 +70,6 @@ SCM_FIX_PREFIX = re.compile(r"^Fix:\s*")
 # the text data files (submodule) and their base, for the data fixes
 DATA_SOURCES = os.path.join(ROOT, "datafiles", "sources")
 DATA_BASE = os.path.join(ROOT, "datafiles", "base-commit")
-DATA_TEXT_BASE = os.path.join(ROOT, "datafiles", "text-base-commit")  # the texts' sources: a base, not a fix
 # a GitHub release's body is at most 125,000 characters
 MAX_BODY = 120000
 
@@ -194,20 +195,16 @@ def script_fixes():
 
 
 def data_fixes():
-    """[(sha, subject)] of the datafiles/sources commits after datafiles/base-commit, oldest first; None if the
-    submodule isn't checked out."""
+    """[(sha, subject)] of the datafiles/sources commits after datafiles/base-commit, oldest first, as
+    tools/data-files.py --fixes lists them (not the texts' bases, the "base: " commits of "base, then fix" pull requests,
+    or the commits that change no shipped file); None if the submodule isn't checked out."""
     if not os.path.exists(os.path.join(DATA_SOURCES, ".git")) or not os.path.exists(DATA_BASE):
         return None
-    base = next((line.strip() for line in open(DATA_BASE, encoding="utf-8")
-                 if line.strip() and not line.startswith("#")), None)
-    result = subprocess.run(["git", "-C", DATA_SOURCES, "log", "--reverse", "--format=%H%x00%s", f"{base}..HEAD"],
+    result = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "data-files.py"), "--fixes"],
                             capture_output=True, text=True)
-    if not base or result.returncode:
+    if result.returncode:
         return None
-    text_bases = {line.split()[0] for line in open(DATA_TEXT_BASE, encoding="utf-8")
-                  if line.strip() and not line.startswith("#")} if os.path.exists(DATA_TEXT_BASE) else set()
-    return [tuple(line.split("\0")) for line in result.stdout.splitlines()
-            if line and line.split("\0")[0] not in text_bases]
+    return [tuple(line.split(" ", 1)) for line in result.stdout.splitlines() if line]
 
 
 def pinned_at(ref, path):

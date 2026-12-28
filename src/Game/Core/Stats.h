@@ -358,7 +358,7 @@ enum {
   MAX_BLANK_STATS,
 };
 
-typedef struct {
+struct sStatMessageStruct {
   uint16 stat_num; // 0x0
   bool8 processed; // 0x2
   uint8 condition; // 0x3
@@ -366,14 +366,14 @@ typedef struct {
   // the GXT key's 8 characters (#4452), as LastMissionPassedName's below:
   // script.h's SCRIPT_TEXT_LABEL_LENGTH, which this header doesn't include
   char TextLabel[8]; // 0x8
-} sStatMessageStruct;
+};
 
-typedef struct {
+struct sStatStruct {
   int16 stat_num; // 0x0
   uint8 type;     // 0x2
   bool8 show;     // 0x3
   bool8 details;  // 0x4
-} sStatStruct;
+};
 
 // sStatStruct's type: how ConstructStatLine and BuildStatLine show the value,
 // as Android has it

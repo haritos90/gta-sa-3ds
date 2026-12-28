@@ -85,7 +85,7 @@ std::string ResolvePath(const char *path) {
 bool Trace() {
   static int trace = -1;
   if (trace < 0)
-    trace = getenv("GTASA_PORT_TRACE") != NULL;
+    trace = getenv("GTASA_PORT_TRACE") != nullptr;
   return trace != 0;
 }
 
@@ -144,9 +144,10 @@ struct tPortAudioFile {
                         // exactly
 
   tPortAudioFile()
-      : format(NULL), io(NULL), decoder(NULL), resampler(NULL), packet(NULL),
-        frame(NULL), stream(-1), sampleRate(0), lengthMs(-1), ended(false),
-        flushing(false), pcmRead(0), position(0), baseMs(0), skipFrames(0) {}
+      : format(nullptr), io(nullptr), decoder(nullptr), resampler(nullptr),
+        packet(nullptr), frame(nullptr), stream(-1), sampleRate(0),
+        lengthMs(-1), ended(false), flushing(false), pcmRead(0), position(0),
+        baseMs(0), skipFrames(0) {}
 
   ~tPortAudioFile() {
     av_frame_free(&frame);
@@ -171,7 +172,7 @@ struct tPortAudioFile {
     if (dataStream) {
       unsigned char *buffer = (unsigned char *)av_malloc(IO_BUFFER_SIZE);
       io = avio_alloc_context(buffer, IO_BUFFER_SIZE, 0, dataStream, StreamRead,
-                              NULL, StreamSeek);
+                              nullptr, StreamSeek);
       if (!io) {
         av_free(buffer);
         return false;
@@ -181,10 +182,10 @@ struct tPortAudioFile {
     } else {
       name = ResolvePath(path);
     }
-    int result = avformat_open_input(&format, dataStream ? NULL : name.c_str(),
-                                     NULL, NULL);
+    int result = avformat_open_input(
+        &format, dataStream ? nullptr : name.c_str(), nullptr, nullptr);
     if (result < 0) {
-      format = NULL; // freed by the failed open
+      format = nullptr; // freed by the failed open
       if (Trace()) {
         char error[AV_ERROR_MAX_STRING_SIZE];
         av_strerror(result, error, sizeof(error));
@@ -193,9 +194,9 @@ struct tPortAudioFile {
       }
       return false;
     }
-    if (avformat_find_stream_info(format, NULL) < 0)
+    if (avformat_find_stream_info(format, nullptr) < 0)
       return false;
-    const AVCodec *codec = NULL;
+    const AVCodec *codec = nullptr;
     stream = av_find_best_stream(format, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
     if (stream < 0 || !codec)
       return false;
@@ -206,7 +207,7 @@ struct tPortAudioFile {
     if (!decoder ||
         avcodec_parameters_to_context(decoder,
                                       format->streams[stream]->codecpar) < 0 ||
-        avcodec_open2(decoder, codec, NULL) < 0)
+        avcodec_open2(decoder, codec, nullptr) < 0)
       return false;
     sampleRate = outputRate ? outputRate : decoder->sample_rate;
     if (sampleRate <= 0)
@@ -215,7 +216,7 @@ struct tPortAudioFile {
     av_channel_layout_default(&stereo, 2);
     if (swr_alloc_set_opts2(&resampler, &stereo, AV_SAMPLE_FMT_S16, sampleRate,
                             &decoder->ch_layout, decoder->sample_fmt,
-                            decoder->sample_rate, 0, NULL) < 0 ||
+                            decoder->sample_rate, 0, nullptr) < 0 ||
         swr_init(resampler) < 0)
       return false;
     packet = av_packet_alloc();
@@ -247,9 +248,10 @@ struct tPortAudioFile {
     size_t start = pcm.size();
     pcm.resize(start + (size_t)outSamples * BYTES_PER_FRAME);
     uint8_t *out = &pcm[start];
-    int got = swr_convert(
-        resampler, &out, outSamples,
-        decoded ? (const uint8_t **)decoded->extended_data : NULL, inSamples);
+    int got = swr_convert(resampler, &out, outSamples,
+                          decoded ? (const uint8_t **)decoded->extended_data
+                                  : nullptr,
+                          inSamples);
     pcm.resize(start + (size_t)(got > 0 ? got : 0) * BYTES_PER_FRAME);
     // after a seek, the frames before its time
     if (skipFrames > 0) {
@@ -271,7 +273,7 @@ struct tPortAudioFile {
         return true;
       }
       if (result == AVERROR_EOF) {
-        Convert(NULL);
+        Convert(nullptr);
         ended = true;
         return true;
       }
@@ -283,7 +285,7 @@ struct tPortAudioFile {
       if (result < 0) {
         // the end of the file (or an error in it): drain the decoder
         flushing = true;
-        avcodec_send_packet(decoder, NULL);
+        avcodec_send_packet(decoder, nullptr);
         continue;
       }
       if (packet->stream_index == stream)
@@ -304,12 +306,14 @@ struct tPortAudioFile {
           break;
         continue;
       }
-      unsigned long count = pcm.size() - pcmRead;
+      // what's left, as a size_t (Windows' unsigned long is 32 bits), cut to
+      // what the buffer has room for
+      size_t count = pcm.size() - pcmRead;
       if (count > size - total)
         count = size - total;
       memcpy((unsigned char *)buffer + total, &pcm[pcmRead], count);
       pcmRead += count;
-      total += count;
+      total += (unsigned long)count;
     }
     // whole frames only: the streaming channel's buffer is 16-bit stereo
     unsigned long whole = total - total % BYTES_PER_FRAME;
@@ -375,10 +379,10 @@ bool loadQuickTime() { return PortFFmpegLoad(); }
 void unloadQuickTime() {}
 
 CAudioFileQT::CAudioFileQT(char *pPath, int TrackID)
-    : CAEStreamingDecoder(NULL) {
+    : CAEStreamingDecoder(nullptr) {
   m_pPath = pPath;
   m_bInitialised = false;
-  m_pFile = NULL;
+  m_pFile = nullptr;
   m_nTrackID = TrackID;
 }
 
@@ -393,9 +397,9 @@ CAudioFileQT::~CAudioFileQT() {
 bool CAudioFileQT::Initialise() {
   m_pFile = new tPortAudioFile;
   // the sound converter's output on PC: 16-bit stereo at 44100 Hz
-  if (!m_pFile->Open(m_pPath, NULL, 44100)) {
+  if (!m_pFile->Open(m_pPath, nullptr, 44100)) {
     delete m_pFile;
-    m_pFile = NULL;
+    m_pFile = nullptr;
     return false;
   }
   m_nSampleRate = 44100;
@@ -445,7 +449,7 @@ void unloadWmvcore() {}
 CAEWMADecoder::CAEWMADecoder(CAEDataStream *dataStream)
     : CAEStreamingDecoder(dataStream) {
   m_bInitialised = false;
-  m_pFile = NULL;
+  m_pFile = nullptr;
 }
 
 int CAEWMADecoder::GetStreamID() { return m_pStream->m_ID; }
@@ -455,9 +459,9 @@ CAEWMADecoder::~CAEWMADecoder() { delete m_pFile; }
 
 bool CAEWMADecoder::Initialise() {
   m_pFile = new tPortAudioFile;
-  if (!m_pFile->Open(NULL, m_pStream, 0)) {
+  if (!m_pFile->Open(nullptr, m_pStream, 0)) {
     delete m_pFile;
-    m_pFile = NULL;
+    m_pFile = nullptr;
     return false;
   }
   m_bInitialised = m_pFile->lengthMs >= MIN_TRACK_LENGTH_MS;

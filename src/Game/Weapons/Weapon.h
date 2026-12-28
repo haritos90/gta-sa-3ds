@@ -101,7 +101,7 @@ public:
   CWeapon() {
     SetFirstPersonWeaponMode(false);
     m_bDontPlaceInHand = false;
-    m_pWeaponFxSys = NULL;
+    m_pWeaponFxSys = nullptr;
   }
   CWeapon(eWeaponType, int32);
   ~CWeapon() {}

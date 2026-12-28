@@ -7,11 +7,12 @@
 CPCKeyboard PS2Keyboard;
 
 bool8 CPCKeyboard::GetKeyJustDown(uint16 key_code, uint8 use_mode,
-                                  char *usage) {
+                                  const char *usage) {
   return false;
 }
 
-bool8 CPCKeyboard::GetKeyDown(uint16 key_code, uint8 use_mode, char *usage) {
+bool8 CPCKeyboard::GetKeyDown(uint16 key_code, uint8 use_mode,
+                              const char *usage) {
 #if defined(PLATFORM_3DS) && defined(GTASA_3DS_TEST_HARNESS)
   if (PortTestMissionKeyDown(key_code))
     return true;

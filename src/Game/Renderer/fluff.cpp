@@ -202,9 +202,9 @@ void CPlaneTrail::Render(float WeatherAlpha) {
       RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
       RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
       RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
-      RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+      RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
 
-      if (RwIm3DTransform(TempVertexBuffer.m_3d, PointsOnLine, NULL,
+      if (RwIm3DTransform(TempVertexBuffer.m_3d, PointsOnLine, nullptr,
                           rwIM3D_VERTEXXYZ | rwIM3D_VERTEXRGBA)) {
         RwIm3DRenderIndexedPrimitive(rwPRIMTYPELINELIST, TrailIndices,
                                      PointsOnLine * 2 - 2);
@@ -331,7 +331,7 @@ void CPlaneTrails::Update() {
   if (CClock::ms_nGameClockHours > 22 || CClock::ms_nGameClockHours < 7) {
     if (timeMs & 0x200)
       CCoronas::RegisterCorona(
-          PLANE_TRAIL_CORONA_ID, NULL, 255, 0, 0, 255, Coors, 5.0f, 2000.0f,
+          PLANE_TRAIL_CORONA_ID, nullptr, 255, 0, 0, 255, Coors, 5.0f, 2000.0f,
           CCoronas::CORONATYPE_HEADLIGHT, CCoronas::FLARETYPE_NONE,
           CCoronas::CORREFL_NONE, CCoronas::LOSCHECK_OFF, CCoronas::TRAIL_OFF,
           0.0f, false, CORONA_DEFAULT_PULL_TOWARDS_CAM, false,
@@ -345,7 +345,7 @@ void CPlaneTrails::Update() {
   if (CClock::ms_nGameClockHours > 21 || CClock::ms_nGameClockHours < 7) {
     if ((timeMs + 350) & 0x200)
       CCoronas::RegisterCorona(
-          PLANE_TRAIL_CORONA_ID + 1, NULL, 255, 255, 128, 255, Coors, 5.0f,
+          PLANE_TRAIL_CORONA_ID + 1, nullptr, 255, 255, 128, 255, Coors, 5.0f,
           2000.0f, CCoronas::CORONATYPE_HEADLIGHT, CCoronas::FLARETYPE_NONE,
           CCoronas::CORREFL_NONE, CCoronas::LOSCHECK_OFF, CCoronas::TRAIL_OFF,
           0.0f, false, CORONA_DEFAULT_PULL_TOWARDS_CAM, false,
@@ -360,7 +360,7 @@ void CPlaneTrails::Update() {
   if (CClock::ms_nGameClockHours > 20 || CClock::ms_nGameClockHours < 6) {
     if ((timeMs + 200) & 0x200)
       CCoronas::RegisterCorona(
-          PLANE_TRAIL_CORONA_ID + 2, NULL, 255, 255, 255, 255, Coors, 5.0f,
+          PLANE_TRAIL_CORONA_ID + 2, nullptr, 255, 255, 255, 255, Coors, 5.0f,
           2000.0f, CCoronas::CORONATYPE_HEADLIGHT, CCoronas::FLARETYPE_NONE,
           CCoronas::CORREFL_NONE, CCoronas::LOSCHECK_OFF, CCoronas::TRAIL_OFF,
           0.0f, false, CORONA_DEFAULT_PULL_TOWARDS_CAM, false,
@@ -536,9 +536,6 @@ void CEscalator::Update() {
     float StepShiftChange = CTimer::GetTimeStep() * StepShiftSpeed;
 
     if (bGoingDown) {
-      // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
-      // NewStepShift (both) isn't in libGTASA's DWARF; Android updates
-      // StepShift in place (1300 bytes differ)
       float NewStepShift = StepShift - StepShiftChange + 1.0f;
       StepShift = NewStepShift - (Int32)NewStepShift;
     } else {
@@ -634,7 +631,7 @@ void CEscalator::SwitchOff() {
         deletingEscalator = true;
         delete pSteps[C];
         deletingEscalator = false;
-        pSteps[C] = NULL;
+        pSteps[C] = nullptr;
       }
     }
     bActive = false;

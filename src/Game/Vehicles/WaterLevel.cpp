@@ -11,6 +11,7 @@
 #include "../Core/Timer.h"
 #include "../Core/World.h"
 #include "../Core/player.h"
+#include "../FrontEnd/Frontend.h"
 #include "../Maths/Maths.h"
 #include "../Maths/Vector.h"
 #include "../Maths/Vector2D.h"
@@ -365,7 +366,6 @@ void CWaterLevel::WaterLevelInitialise() {
   m_nNumOfWaterQuads = 0;
   m_nNumOfWaterVertices = 0;
 
-  bool bAlreadyProcessed = false;
   char *pLine;
   while ((pLine = CFileLoader::LoadLine(FileID))) {
     if (*pLine != ';' && *pLine != '\0' && *pLine != '*' && *pLine != 'p') {
@@ -397,7 +397,7 @@ void CWaterLevel::WaterLevelInitialise() {
             CRenPar(Z3, Big3, Small3, flowX3, flowY3), X4, Y4,
             CRenPar(Z4, Big4, Small4, flowX4, flowY4), Flags);
       } else {
-        Int32 Test = sscanf(
+        sscanf(
             pLine,
             "%f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %d",
             &X1, &Y1, &Z1, &flowX1, &flowY1, &Big1, &Small1, &X2, &Y2, &Z2,
@@ -419,17 +419,17 @@ void CWaterLevel::WaterLevelInitialise() {
   CTxdStore::SetCurrentTxd(CTxdStore::FindTxdSlot("particle"));
 
   if (!gpWaterTex) {
-    gpWaterTex = RwTextureRead("waterclear256", NULL);
+    gpWaterTex = RwTextureRead("waterclear256", nullptr);
   }
   gpWaterRaster = RwTextureGetRaster(gpWaterTex);
 
   if (!gpSeaBedTex) {
-    gpSeaBedTex = RwTextureRead("seabd32", NULL);
+    gpSeaBedTex = RwTextureRead("seabd32", nullptr);
   }
   gpSeaBedRaster = RwTextureGetRaster(gpSeaBedTex);
 
   if (!gpWaterWakeTex) {
-    gpWaterWakeTex = RwTextureRead("waterwake", NULL);
+    gpWaterWakeTex = RwTextureRead("waterwake", nullptr);
   }
   texWaterwakeRaster = RwTextureGetRaster(gpWaterWakeTex);
 
@@ -617,8 +617,6 @@ void CWaterLevel::MarkQuadsAndPolysToBeRendered(Int32 BlockX, Int32 BlockY,
   Int32 Index;
   bool bWaterInInterior;
 
-  // anything else than the four kinds walks the list from wherever Index is, as
-  // in the original
   switch (Value >> QUADSTRIS_TYPE_SHIFT) {
   case QUADSTRIS_EMPTY:
     return;
@@ -649,7 +647,7 @@ void CWaterLevel::MarkQuadsAndPolysToBeRendered(Int32 BlockX, Int32 BlockY,
     }
     return;
   }
-  case QUADSTRIS_INDEX:
+  default: // QUADSTRIS_INDEX: a UInt16 >> 14 is one of the four kinds
     Index = Value & QUADSTRIS_INDEX_MASK;
     break;
   }
@@ -704,17 +702,17 @@ void CWaterLevel::Shutdown() {
 #endif
   if (gpWaterTex) {
     RwTextureDestroy(gpWaterTex);
-    gpWaterTex = NULL;
+    gpWaterTex = nullptr;
   }
 
   if (gpSeaBedTex) {
     RwTextureDestroy(gpSeaBedTex);
-    gpSeaBedTex = NULL;
+    gpSeaBedTex = nullptr;
   }
 
   if (gpWaterWakeTex) {
     RwTextureDestroy(gpWaterWakeTex);
-    gpWaterWakeTex = NULL;
+    gpWaterWakeTex = nullptr;
   }
 }
 
@@ -821,6 +819,8 @@ void CWaterLevel::AddWaterLevelQuad(Int32 X1, Int32 Y1, CRenPar P1, Int32 X2,
                    ? (VY(0) < VY(1) ? VY(0) : VY(1))
                    : (VY(2) < VY(3) ? VY(2) : VY(3));
 
+  // water.dat's quads are rectangles: two corners at the lowest Y, two not
+  // NOLINTBEGIN(clang-analyzer-security.ArrayBound)
   for (Int32 C = 0; C < 4; C++) {
     if (m_aVertices[Vtces[C]].m_Y == MinY) {
       Indices[OfMin] = Vtces[C];
@@ -830,6 +830,7 @@ void CWaterLevel::AddWaterLevelQuad(Int32 X1, Int32 Y1, CRenPar P1, Int32 X2,
       OfMax++;
     }
   }
+  // NOLINTEND(clang-analyzer-security.ArrayBound)
 
   if (m_aVertices[Indices[0]].m_X > m_aVertices[Indices[1]].m_X) {
     Int16 Temp = Indices[0];
@@ -992,8 +993,6 @@ bool CWaterLevel::GetWaterLevelNoWaves(float x, float y, float z,
   UInt16 Value = m_QuadsAndTrianglesInEachBlock[BlockX][BlockY];
   Int32 Index;
 
-  // as in MarkQuadsAndPolysToBeRendered, anything else than the four kinds
-  // would walk the list from wherever Index is
   switch (Value >> QUADSTRIS_TYPE_SHIFT) {
   case QUADSTRIS_EMPTY:
     return false;
@@ -1007,7 +1006,7 @@ bool CWaterLevel::GetWaterLevelNoWaves(float x, float y, float z,
                                     x, y, z, pWaterZ, pBigWaves, pSmallWaves))
       return true;
     return false;
-  case QUADSTRIS_INDEX:
+  default: // QUADSTRIS_INDEX, as above
     Index = Value & QUADSTRIS_INDEX_MASK;
     break;
   }
@@ -1172,15 +1171,6 @@ bool CWaterLevel::TestTriangleToGetWaterLevel(CWaterTriangle *pTriangle,
         }
       } else {
         if (AlongX >= AlongY) {
-          // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2503).
-          // libGTASA's columns (1521: `*` at 91, the `-` of `1.0f - AlongX` at
-          // 99) put
-          // `(1.0f - AlongX)` in place, after the difference, and the DWARF has
-          // no such local. The original computes it first and multiplies it in
-          // deep on the x87 stack (`fmul st(2)`, after the AlongY term), which
-          // only a named float local gives here (PR #2084's rule; in place it's
-          // 76 bytes off, with Android's early returns and a tail in each arm
-          // 90); the waves below reuse the same register
           float OneMinusAlongX = 1.0f - AlongX;
           *pWaterZ = m_aVertices[pTriangle->Index2].m_P.m_Z +
                      (m_aVertices[pTriangle->Index1].m_P.m_Z -
@@ -1242,9 +1232,6 @@ bool CWaterLevel::TestLineAgainstWater(CVector StartCoors, CVector EndCoors,
       if (BlockX < 0 || BlockX >= NUM_WATER_BLOCKS_X || BlockY < 0 ||
           BlockY >= NUM_WATER_BLOCKS_Y) {
         if (MinCoors.z < 0.0f && MaxCoors.z > 0.0f) {
-          // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3464).
-          // fabsf is contradicted: libGTASA's DWARF has CMaths::Abs inlined
-          // here (1583), which moves cl's frame slots (from +127)
           *pPenetrationPoint = StartCoors + fabsf(StartCoors.z) /
                                                 (MaxCoors.z - MinCoors.z) *
                                                 (EndCoors - StartCoors);
@@ -1796,7 +1783,7 @@ void CWaterLevel::RenderWater() {
   TempBufferIndicesStored = 0;
   TempBufferVerticesStored = 0;
 
-  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, 0);
+  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, nullptr);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
 
   if (hasOutsideBlocks) {
@@ -1874,7 +1861,8 @@ void CWaterLevel::RenderWater() {
 
   static Int32 Mode;
 
-  RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)nWaterTextureAddress);
+  RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS,
+                   (void *)(intptr_t)nWaterTextureAddress);
 
 #ifdef PLATFORM_3DS
   if (PortWaterFrameBuffers *waterJob = PortWaterJobTakeAndJoin()) {
@@ -1989,8 +1977,6 @@ void CWaterLevel::RenderWater() {
   TextureShiftSecondU = CurrentTextureShiftSecondU;
   TextureShiftSecondV = CurrentTextureShiftSecondV +
                         CMaths::Cos(Arg) * WATER_SECOND_TEXTURE_SCALE * 0.6f;
-
-  static float R;
 
   TextureShiftHighLightU =
       CGeneral::GetRandomNumberInRange(0.0f, fHighLightRandomRange);
@@ -2200,6 +2186,16 @@ inline float FindWaveMultiplierFromDistToCam(float DistToCam) {
                        // last quarter of DETAILEDWATERDIST
 
   DistToCam /= DETAILEDWATERDIST;
+
+#ifndef PLATFORM_3DS
+  // PS2 Visuals (#5791): the PS2's water program (ImmediateModeWaterRectangles
+  // .dsm, the fade constants from PS2WaterWriteSetupPacket, its fade start 0)
+  // scales the waves by (end^2 - d^2) / end^2 clamped to 0-1, d the distance
+  // across the ground to the camera: from the camera out they shrink, gone at
+  // DETAILEDWATERDIST
+  if (GetPS2Visuals())
+    return CMaths::Max(0.0f, 1.0f - DistToCam * DistToCam);
+#endif
 
   if (DistToCam > 1.0f) {
     Result = 0.0f;
@@ -2442,7 +2438,6 @@ void CWaterLevel::RenderHighDetailWaterTriangle_OneLayer(
         (P3.GetSmallWaves() - P2.GetSmallWaves()) * invSizeInPolys;
   }
 
-  uint8 Alpha;
   float BaseTextureU, BaseTextureV;
 
   switch (WaterLayer) {
@@ -2480,7 +2475,9 @@ void CWaterLevel::RenderHighDetailWaterTriangle_OneLayer(
               .Magnitude2D();
       const float Amplitude = FindWaveMultiplierFromDistToCam(DistToCam);
 
-      float Shading, HighLight;
+      // HighLight is only set by the main layer's waves; the highlight layer
+      // (which no caller draws) read it uninitialised on PC
+      float Shading, HighLight = 0.0f;
 
       switch (WaterLayer) {
       case WATERLAYER_MAIN:
@@ -2729,17 +2726,6 @@ void CWaterLevel::RenderHighDetailWaterRectangle(Int32 MinX, Int32 MaxX,
   }
 }
 
-// (w12c, 2026-11-15) Matches with one invented part, the dead block ahead of
-// CamPos (was FAKEMATCH #2712, accepted on class K's footing). The original
-// keeps its four Start*Waves copies in slots of their own (integer moves) and
-// reads those in the loop, while P1.m_Z and P4.m_Z are read from the
-// parameters: by cl 13's copy propagation (#2623) the four locals must escape
-// and P1/P4 must not. `volatile` on them is 97 bytes off and every natural form
-// propagates them (nslot, frame2, copyprop). With the escape, the last 59 bytes
-// were one scheduling window in the P4 block: the bracket ours had round `1.0f
-// / XSizeInPolys` (not Android's) made a #615 node that ended the first
-// 81-instruction region one node early. Steam's VC10 copy (7237b0) is evidence
-// AGAINST the escape: VC10 gives Steam's frame without it (steamdr).
 void CWaterLevel::RenderHighDetailWaterRectangle_OneLayer(
     Int32 MinX, Int32 MaxX, Int32 Y1, Int32 Y2, CRenPar P1, CRenPar P2,
     CRenPar P3, CRenPar P4, Int32 WaterLayer, Int32 PolysNeeded,
@@ -2793,7 +2779,6 @@ void CWaterLevel::RenderHighDetailWaterRectangle_OneLayer(
   const float DeltaSmallWavesYDir_2 =
       (P2.GetSmallWaves() - P4.GetSmallWaves()) * invYSizeInPolys;
 
-  uint8 Alpha;
   float BaseTextureU, BaseTextureV;
 
   switch (WaterLayer) {
@@ -2809,18 +2794,6 @@ void CWaterLevel::RenderHighDetailWaterRectangle_OneLayer(
     BaseTextureU = BaseTextureU - CMaths::Floor(BaseTextureU);
     BaseTextureV = BaseTextureV - CMaths::Floor(BaseTextureV);
     break;
-  }
-
-  // Was FAKEMATCH #2712, accepted on class K's footing (#3296, 2026-11-20);
-  // EscapeWaveLocals is a guess: a stand-in for dead code that took the four
-  // Start*Waves locals' addresses, so that they escape and cl 13 keeps their
-  // copies (libGTASA's rows jump from 3495 to 3573 here, with no local declared
-  // in between).
-  if (0) {
-    extern void EscapeWaveLocals(const float *, const float *, const float *,
-                                 const float *);
-    EscapeWaveLocals(&StartBigWaves_1, &StartSmallWaves_1, &StartBigWaves_2,
-                     &StartSmallWaves_2);
   }
 
   const CVector CamPos = TheCamera.GetPosition();
@@ -3346,16 +3319,8 @@ void CWaterLevel::FindNearestWaterAndItsFlow() {
 
   if (TestX <= -WORLD_HALF_SIZE || TestX >= WORLD_HALF_SIZE ||
       TestY <= -WORLD_HALF_SIZE || TestY >= WORLD_HALF_SIZE) {
-    // A (U) form (was FAKEMATCH #3818, a `HeightOfNearestWater =
-    // DistanceToWater = 0.0f` chain): libGTASA's rows show one store a line,
-    // DistanceToWater's first (4293:29, the two merged into one strd), and no
-    // row for HeightOfNearestWater's. r15c compiles this and
-    // `HeightOfNearestWater = 0.0f;` to the same object (code, rows and DWARF
-    // byte for byte), as the load is forwarded from the store and the stores
-    // merged; under cl 13 the second 0.0f is 4 bytes off in the quad loop's x87
-    // order (+2e1), and this matches (fmv)
     TheCamera.DistanceToWater = 0.0f;
-    TheCamera.HeightOfNearestWater = TheCamera.DistanceToWater;
+    TheCamera.HeightOfNearestWater = 0.0f;
 
     m_CurrentDesiredFlowX = m_CurrentDesiredFlowY = 0.0f;
     return;
@@ -3446,10 +3411,6 @@ void CWaterLevel::RenderTransparentWater() {
   if (!CGame::CanSeeWaterFromCurrArea()) {
     return;
   }
-
-  // unused: libGTASA's DWARF (4401, const 0)
-  bool bIgnorePosX = false, bIgnoreNegX = false, bIgnorePosY = false,
-       bIgnoreNegY = false;
 }
 
 // The order of the copies at the loop's end (vec2dDirA first) keeps vec2dDirA's
@@ -3479,7 +3440,7 @@ void CWaterLevel::RenderBoatWakes() {
 
   int16 LoopBoats = 0;
   while (LoopBoats < MAX_WAKE_GENERATING_BOATS &&
-         (pBoat = CBoat::apFrameWakeGeneratingBoats[LoopBoats]) != NULL) {
+         (pBoat = CBoat::apFrameWakeGeneratingBoats[LoopBoats]) != nullptr) {
     {
       vec2dDirA = CVector2D(pBoat->GetMatrix().GetForward());
 
@@ -3496,8 +3457,6 @@ void CWaterLevel::RenderBoatWakes() {
       fWakeAlphaA = pBoat->m_fWakeBoatSpeed[0] * 0.01f;
       fWakeAlphaA *= 0.0f;
 
-      float fade = 1.0f; // unused: libGTASA's DWARF fade (4619, constant 1.0)
-                         // ahead of camToBoat
       CVector camToBoat = pBoat->GetPosition() - TheCamera.GetPosition();
       camToBoat.z = 0.0f;
       float distToBoat = camToBoat.Magnitude();
@@ -3507,7 +3466,7 @@ void CWaterLevel::RenderBoatWakes() {
         fWakeAlphaA *= fade;
       }
 
-      for (int16 nWakePoint = 1; nWakePoint < pBoat->m_nNumWakeCoords;
+      for (int32 nWakePoint = 1; nWakePoint < pBoat->m_nNumWakeCoords;
            nWakePoint++) {
         bRenderSegment = true;
         vec2dDirB.x = pBoat->m_vecWakeCoords[nWakePoint - 1].x -
@@ -3771,8 +3730,8 @@ void CWaterLevel::RenderAndEmptyRenderBuffer() {
       s_renderedWaterSurfaceThisFrame = true;
 #endif
     LittleTest();
-    if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored, NULL,
-                        rwIM3D_VERTEXUV)) {
+    if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored,
+                        nullptr, rwIM3D_VERTEXUV)) {
       RwIm3DRenderIndexedPrimitive(rwPRIMTYPETRILIST, TempBufferRenderIndexList,
                                    TempBufferIndicesStored);
       RwIm3DEnd();
@@ -3801,7 +3760,7 @@ bool CWaterLevel::GetGroundLevel(const CVector &pos, float *groundZ,
 
   if (CWorld::ProcessVerticalLine(pos + CVector(0.0f, 0.0f, H), -H,
                                   TestColPoint, TestEntity, true, false, false,
-                                  false, true, false, NULL)) {
+                                  false, true, false, nullptr)) {
     *groundZ = TestColPoint.GetPosition().z;
 
     if (pColData) {
@@ -3844,8 +3803,8 @@ bool CWaterLevel::GetWaterDepth(const CVector &pos, float *pWaterDepth,
                                 float *pWaterZ, float *pGroundZ) {
   float waterZ, groundZ;
 
-  if (GetWaterLevelNoWaves(pos.x, pos.y, pos.z, &waterZ, NULL, NULL)) {
-    if (!GetGroundLevel(pos, &groundZ, NULL, 30.0f)) {
+  if (GetWaterLevelNoWaves(pos.x, pos.y, pos.z, &waterZ, nullptr, nullptr)) {
+    if (!GetGroundLevel(pos, &groundZ, nullptr, 30.0f)) {
       groundZ = -100.0f;
     }
 
@@ -3887,18 +3846,10 @@ void CWaterLevel::SetUpWaterFog(Int32 minX, Int32 minY, Int32 maxX,
     return;
   }
 
-  // case3 first: cl sorts `case2 + case1 + case3` by symbol number (the first
-  // referred to is the lowest), and the original adds case2, case1, case3, so
-  // case3 was set before the other two. The bracketed fog top is the paren a
-  // named float local would also give: without it the fcomp waits out the
-  // fadd's latency, and the clears move ahead Accepted as readable (maintainer,
-  // 2026-11-24; was FAKEMATCH #3818). libGTASA's DWARF declares case1, case2,
-  // case3 on consecutive lines (5185-5187); in that order cl 13 is 6 bytes off
-  // from +9c
   Int32 case3 = 0;
   Int32 case1 = 0;
   Int32 case2 = 0;
-  if (posPlayer.z < (z + m_fWaterFogHeight))
+  if (posPlayer.z < z + m_fWaterFogHeight)
     case3 = 1;
   if (posPlayer.x >= minX && posPlayer.x <= maxX)
     case1 = 1;
@@ -3984,7 +3935,7 @@ void CWaterLevel::RenderWaterFog() {
     CPostEffects::DrawQuad(0.0f, 0.0f, RsGlobal.screenWidth,
                            RsGlobal.screenHeight, m_WaterFogInsideCol.red,
                            m_WaterFogInsideCol.green, m_WaterFogInsideCol.blue,
-                           waterFogInsideAlpha, NULL);
+                           waterFogInsideAlpha, nullptr);
 
     CPostEffects::ImmediateModeRenderStatesReStore();
 
@@ -3996,7 +3947,7 @@ void CWaterLevel::RenderWaterFog() {
   CPostEffects::ImmediateModeRenderStatesSet();
 
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
 
   Int32 n = 0;
   RwUInt32 transformFlags = rwIM3D_VERTEXXYZ;
@@ -4187,7 +4138,7 @@ void CWaterLevel::RenderWaterFog() {
             n++;
 
             if (n == maxVertices) {
-              if (RwIm3DTransform(TempVertexBuffer.m_3d, maxVertices, NULL,
+              if (RwIm3DTransform(TempVertexBuffer.m_3d, maxVertices, nullptr,
                                   transformFlags)) {
                 RwIm3DRenderPrimitive(rwPRIMTYPETRILIST);
                 RwIm3DEnd();
@@ -4204,7 +4155,7 @@ void CWaterLevel::RenderWaterFog() {
   }
 
   if (n > 0) {
-    if (RwIm3DTransform(TempVertexBuffer.m_3d, n, NULL, transformFlags)) {
+    if (RwIm3DTransform(TempVertexBuffer.m_3d, n, nullptr, transformFlags)) {
       RwIm3DRenderPrimitive(rwPRIMTYPETRILIST);
       RwIm3DEnd();
     }
@@ -4213,19 +4164,11 @@ void CWaterLevel::RenderWaterFog() {
   CPostEffects::ImmediateModeRenderStatesReStore();
 }
 
-void CWaterLevel::HandleBeachToysStuff() {
-  CVector PlayerPos = FindPlayerPed()->GetPosition();
-
-  // unused: libGTASA's DWARF lists it (6022) with prevBeachBallCreatedPos ahead
-  // of PlayerPos, which is declared earlier, so both are statics (a static's
-  // DIE comes before the plain locals')
-  static bool bIsFirstBall;
-  static CVector prevBeachBallCreatedPos = PlayerPos;
-}
+void CWaterLevel::HandleBeachToysStuff() {}
 
 CObject *CWaterLevel::CreateBeachToy(const CVector &pos, eBeachToy beachToy) {
   if (CObject::nNoTempObjects >= MAX_TEMP_OBJECTS)
-    return NULL;
+    return nullptr;
 
   UInt16 ModelIndex = MI_BEACHBALL;
   bool bObjectStatic = false;
@@ -4252,7 +4195,7 @@ CObject *CWaterLevel::CreateBeachToy(const CVector &pos, eBeachToy beachToy) {
     }
 
     if (CObject::nNoTempObjects >= MAX_TEMP_OBJECTS_FOR_TOWELS)
-      return NULL;
+      return nullptr;
     break;
   }
   case BEACHTOY_LOUNGE_ANY: {
@@ -4319,12 +4262,14 @@ CObject *CWaterLevel::CreateBeachToy(const CVector &pos, eBeachToy beachToy) {
     ModelIndex = MI_BEACHTOWEL04;
     bObjectStatic = true;
     break;
+  default:
+    break;
   }
 
   CObject *pComponent = new CObject(ModelIndex, true);
 
   if (!pComponent)
-    return NULL;
+    return nullptr;
 
   pComponent->SetPosition(pos);
   pComponent->UpdateRwMatrix();

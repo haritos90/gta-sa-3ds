@@ -41,8 +41,8 @@ bool CPedPlacement::IsPositionClearForPed(const CVector &vPos, float fRange,
 
 CEntity *CPedPlacement::IsPositionClearOfCars(const CVector *pCoors) {
   return CWorld::TestSphereAgainstWorld(*pCoors, PED_PLACEMENT_CAR_TEST_RADIUS,
-                                        NULL, false, true, false, false, false,
-                                        false);
+                                        nullptr, false, true, false, false,
+                                        false, false);
 }
 
 bool CPedPlacement::FindZCoorForPed(CVector *pCoors) {
@@ -57,7 +57,7 @@ bool CPedPlacement::FindZCoorForPed(CVector *pCoors) {
 
   if (CWorld::ProcessVerticalLine(
           vecLineStart, pCoors->z - PED_PLACEMENT_PROBE_DEPTH, TestColPoint,
-          TestEntity, true, true, false, false, true, false, NULL))
+          TestEntity, true, true, false, false, true, false, nullptr))
     Z1 = TestColPoint.GetPosition().z;
 
   // a second probe just beside the first; the ped stands on the higher hit
@@ -66,7 +66,7 @@ bool CPedPlacement::FindZCoorForPed(CVector *pCoors) {
 
   if (CWorld::ProcessVerticalLine(
           vecLineStart, pCoors->z - PED_PLACEMENT_PROBE_DEPTH, TestColPoint,
-          TestEntity, true, true, false, false, true, false, NULL))
+          TestEntity, true, true, false, false, true, false, nullptr))
     Z2 = TestColPoint.GetPosition().z;
 
   // MAX, not CMaths::Max: libGTASA's DWARF has no inlined call here, and row
@@ -83,7 +83,7 @@ bool CPedPlacement::FindZCoorForPed(CVector *pCoors) {
 
 CEntity *CPedPlacement::IsPositionClearOfCars(const CPed *pPed) {
   CEntity *p = CWorld::TestSphereAgainstWorld(
-      pPed->GetPosition(), PED_PLACEMENT_CAR_TEST_RADIUS, NULL, false, true,
+      pPed->GetPosition(), PED_PLACEMENT_CAR_TEST_RADIUS, nullptr, false, true,
       false, false, false, false);
   if (p) {
     CVehicle *pVehicle = (CVehicle *)p;
@@ -95,8 +95,8 @@ CEntity *CPedPlacement::IsPositionClearOfCars(const CPed *pPed) {
               pPed->GetMatrix(), CModelInfo::GetColModel(pPed->GetModelIndex()),
               pVehicle->GetMatrix(),
               CModelInfo::GetColModel(pVehicle->GetModelIndex()),
-              aTempPedColPts, NULL, NULL, false) == 0)
-        return NULL;
+              aTempPedColPts, nullptr, nullptr, false) == 0)
+        return nullptr;
       else
         return p;
     } else if (pVehicle->m_nVehicleFlags.bIsBig) {
@@ -104,13 +104,13 @@ CEntity *CPedPlacement::IsPositionClearOfCars(const CPed *pPed) {
               pPed->GetMatrix(), CModelInfo::GetColModel(pPed->GetModelIndex()),
               pVehicle->GetMatrix(),
               CModelInfo::GetColModel(pVehicle->GetModelIndex()),
-              aTempPedColPts, NULL, NULL, false) == 0)
-        return NULL;
+              aTempPedColPts, nullptr, nullptr, false) == 0)
+        return nullptr;
       else
         return p;
     }
     return p;
   }
 
-  return NULL;
+  return nullptr;
 }

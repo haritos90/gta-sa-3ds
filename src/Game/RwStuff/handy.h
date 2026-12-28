@@ -58,7 +58,7 @@ inline void DESTROYATOMIC(RpAtomic *pAtomic) {
   if (pAtomic) {
     RwFrame *pFrame = RpAtomicGetFrame(pAtomic);
     if (pFrame) {
-      RpAtomicSetFrame(pAtomic, NULL);
+      RpAtomicSetFrame(pAtomic, nullptr);
       RwFrameDestroy(pFrame);
     }
     RpAtomicDestroy(pAtomic);
@@ -89,7 +89,7 @@ inline bool IsClumpSkinned(RpClump *pClump) {
   RpAtomic *pAtomic = GetFirstAtomic(pClump);
   if (pAtomic) {
     RpSkin *pSkin = RpSkinGeometryGetSkin(RpAtomicGetGeometry(pAtomic));
-    return pSkin != NULL;
+    return pSkin != nullptr;
   }
   return false;
 }

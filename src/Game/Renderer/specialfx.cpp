@@ -205,7 +205,6 @@ void C3dMarkers::User3dMarkerDeleteAll() {
 }
 
 void C3dMarkers::User3dMarkersDraw() {
-  float fSize = 0.8f; // Android's DWARF: 0.8f, unused
 
   bool bRenderStatesWereChanged = false;
 
@@ -240,7 +239,7 @@ void C3dMarkers::User3dMarkersDraw() {
       m_user3dMarkerColor.blue = ms_user3dMarkers[i].b;
       m_user3dMarkerColor.alpha = 255;
 
-      RpClumpForAllAtomics(pClump, User3dMarkerAtomicCB, NULL);
+      RpClumpForAllAtomics(pClump, User3dMarkerAtomicCB, nullptr);
 
       RpClumpRender(pClump);
     }
@@ -250,9 +249,9 @@ void C3dMarkers::User3dMarkersDraw() {
     RwRenderStateSet(rwRENDERSTATECULLMODE,
                      (void *)CPostEffects::ms_imf.cullMode);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE,
-                     (void *)CPostEffects::ms_imf.bZTest);
+                     (void *)(intptr_t)CPostEffects::ms_imf.bZTest);
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE,
-                     (void *)CPostEffects::ms_imf.bZWrite);
+                     (void *)(intptr_t)CPostEffects::ms_imf.bZWrite);
   }
 }
 
@@ -263,7 +262,7 @@ RpAtomic *C3dMarkers::User3dMarkerAtomicCB(RpAtomic *pAtomic, void *pData) {
 
   RpMaterialSetColor(pMaterial, &m_user3dMarkerColor);
 
-  return NULL;
+  return nullptr;
 }
 
 // Ahead of DirectionArrowsInit, as Android defines it (its specialfx.cpp:194):
@@ -407,7 +406,7 @@ void C3dMarkers::DirectionArrowsDraw() {
       m_user3dMarkerColor.blue = 0;
       m_user3dMarkerColor.alpha = 255;
 
-      RpClumpForAllAtomics(pClump, User3dMarkerAtomicCB, NULL);
+      RpClumpForAllAtomics(pClump, User3dMarkerAtomicCB, nullptr);
 
       // Fix from SilentPatch (MIT, by Silent): the arrow's geometry modulates
       // by its material colour. PC sets the material colours but leaves the
@@ -415,10 +414,9 @@ void C3dMarkers::DirectionArrowsDraw() {
       // geometry (shared with its clones) only once a cone or arrow marker (an
       // entry/exit's) has been made, so until then the race checkpoints' arrows
       // didn't take their colours
-      RpClumpForAllAtomics(pClump, DirectionArrowModulateCB, NULL);
+      RpClumpForAllAtomics(pClump, DirectionArrowModulateCB, nullptr);
       RpClumpRender(pClump);
 
-      RwV3d scale;
       matrix.Scale(0.8f);
 
       matrix.UpdateRW();
@@ -429,7 +427,7 @@ void C3dMarkers::DirectionArrowsDraw() {
       m_user3dMarkerColor.blue = ms_directionArrows[i].b;
       m_user3dMarkerColor.alpha = ms_directionArrows[i].a;
 
-      RpClumpForAllAtomics(pClump, User3dMarkerAtomicCB, NULL);
+      RpClumpForAllAtomics(pClump, User3dMarkerAtomicCB, nullptr);
 
       RpClumpRender(pClump);
 
@@ -443,11 +441,11 @@ void C3dMarkers::DirectionArrowsDraw() {
     RwRenderStateSet(rwRENDERSTATECULLMODE,
                      (void *)CPostEffects::ms_imf.cullMode);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE,
-                     (void *)CPostEffects::ms_imf.bZTest);
+                     (void *)(intptr_t)CPostEffects::ms_imf.bZTest);
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE,
-                     (void *)CPostEffects::ms_imf.bZWrite);
+                     (void *)(intptr_t)CPostEffects::ms_imf.bZWrite);
     RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE,
-                     (void *)CPostEffects::ms_imf.bVertexAlpha);
+                     (void *)(intptr_t)CPostEffects::ms_imf.bVertexAlpha);
   }
 }
 
@@ -497,7 +495,7 @@ void CSpecialFX::Init() {
   CTxdStore::SetCurrentTxd(CTxdStore::FindTxdSlot("particle"));
 
   if (!gpFinishFlagTex) {
-    gpFinishFlagTex = RwTextureRead("finishFlag", NULL);
+    gpFinishFlagTex = RwTextureRead("finishFlag", nullptr);
   }
   CTxdStore::PopCurrentTxd();
 
@@ -509,7 +507,7 @@ void CSpecialFX::Shutdown() {
 
   if (gpFinishFlagTex) {
     RwTextureDestroy(gpFinishFlagTex);
-    gpFinishFlagTex = NULL;
+    gpFinishFlagTex = nullptr;
   }
 
   CMirrors::ShutDown();
@@ -782,107 +780,6 @@ void CBulletTraces::AddTrace(CVector *pStart, CVector *pEnd, Int32 WeaponType,
   AddTrace(&newStart, &newEnd, fShotSize, 300, iShotOpacity);
 }
 
-// (fm-2733, 2026-11-18) Matches with the camera rows read through
-// TheCamera.GetMatrix() (CCamera's inline getter of m_cameraMatrix, which
-// Android's Camera.h has and ten of its units call as TheCamera.GetMatrix())
-// and no dead blocks: the getter's inlined level is what moved the rows'
-// numbers the notes below measure, so the two dead debug blocks (FAKEMATCH
-// #2733) went. Android's AddTrace names m_cameraMatrix, but its rows are y
-// forward and z up where this one's are y up and z forward, so the PC text was
-// written differently here anyway. (asm8, 2026-11-15) Matched with two dead
-// debug blocks (FAKEMATCH #2733), folded away with no code. The commute log
-// shows what they do: reading the right row's z then y in the first one numbers
-// right.y $46 against z's $44 (it was $54 against $55), which gives Point2's x
-// sum y, z, x; its six statements, copied 16 times by the unroller, each open
-// one pool of late temporaries ahead of the up and forward rows' overflow pool
-// (rows 677 -> 837, the $T members unmoved); the second block's 60 statements
-// move the rows to 965 and the y/z members up a pool, and Point1's up and
-// forward sums come out x, z, y with Point2's z, y, x. The probe script swept
-// them (in a loop body, at the top, at the end). It was a draft outside #ifdef
-// NONMATCHING, as the other AddTrace (sub_726af0) only matches with its body in
-// the file. (asm3, 2026-11-15) A pad of 50 to 350 `float fDummyN = 0.0f;
-// fDummyN++;` locals ahead of the camera-space points leaves 36-39 bytes:
-// locals don't open the globals' overflow pool, as ch22's requirement needs.
-// (wl11, 2026-11-15) Not a late-temp (#2579/#2589) case: by #2513's pool rule
-// none of the six dot products' operands is a tv. They are the camera rows
-// (globals class: right $40/$54/$55 in the first pool, up and forward $674-$682
-// in the overflow pool, the 22nd) and each DotProduct's `*pStart - pos` $T
-// members (locals class, x $272-$428, y/z $418-$526), so tvhook has nothing to
-// count. ch22's requirement still holds, shifted: the overflow pool has to open
-// 16 to 24 pools later (the up row's x at $1204-$1493 where it is $677), i.e.
-// 500+ more symbols ahead of it. (y2m, 2026-11-14) Header members can't give
-// the numbers below: 1 to 32 declarations at file scope ahead of the unit
-// (structs with a static data member and a method, through /FI) leave this
-// function's code exactly as it is, as the camera rows' and temporaries'
-// numbers are per function. (solo63, 2026-11-14) line-diff.py: the two dB lines
-// are `20.0f * CMaths::Log10(...)` in the original (its multiply's row is 31
-// characters after the indentation, `fVolumeScalingFactorDB = 20.0f * `;
-// Android's text has the constant last too), so they're written so here: same
-// code, still 36 bytes. Every other line's rows are the original's but for
-// spacing (the Dist line's columns, one character fewer per term) and the
-// ReportFrontendAudioEvent lines' indentation, both Android's too. The DWARF's
-// locals and blocks are these (the block from Point1InCamSpace on, its seven
-// locals in this order and lines), so what's left is the dot products' term
-// order, a matter of symbol numbers (ch22's note). (ch8, 2026-11-13) The
-// camera-space points have y up and z forward here, where Android's have y
-// forward and z up: the original's frame has each point's three floats in the
-// order right, up, forward (Point2 at esp+4, 8 and 0xc, Point1 at 0x10, 0x14
-// and a slot it never writes, as it keeps the forward one on the x87 stack),
-// which is also the order it works them out in, so a CVector's x, y and z. With
-// that every stack slot is the original's (19 normalised instructions to 13, in
-// place). What's left is the order of the three products in three of the six
-// dot products: Point1's up and forward ones sum x, z, y and Point2's right one
-// y, z, x, where this sums z, y, x in all six (as the original does in the
-// other three). The commute log has the terms as (mul TheCamera+N$706..714
-// $T+8$446), ranked by 32 times the higher number plus 64 times the lower, in
-// 16 bits: x, z, y comes out if Point1's y and z temporaries are numbered from
-// about 672 (the sum then wraps) or after its x, and y, z, x if Point2's y is
-// numbered after its z. Here the first difference's y and z get the numbers 418
-// and 442, the rest 444, 446, 512, 514... in order. Not moved by: DotProduct's
-// arguments the other way round, 1 to 32 float locals copied from and to
-// SizeArg ahead. (tiny4, 2026-11-12) fLinearVolumeScalingFactor is worked out
-// in each arm of the IntersectionPoint.x test, after it, as the original does
-// (it keeps Dist in a stack slot for that), not before it as Android's is. Not
-// moved by: every order of each point's three dot products (36), every
-// declaration order of the three CVectors and the float locals, brackets round
-// every assignment's right side, comparison side and product (pg2.py, greedy).
-// Also tried (nslot, 2026-11-12): every block-scope local declared at the
-// function's top (all at once and one at a time), each function-scope local
-// moved into the innermost block that holds its uses or into a block of its
-// own, class-type locals declared and then assigned, and chained assignments
-// split: no change. (ch17, 2026-11-13) 38 bytes to 36: the two
-// Point1InCamSpace.z tests ahead of the audio events compare with a double zero
-// (fcomp qword ptr [859ef8]) where Android's and the function's other tests
-// have 0.0f (858b50), so they're written > 0.0 here. try-func said so above the
-// byte count: "data at 0 of .rdata is at both 858b50 and 859ef8". (ch22,
-// 2026-11-13) It's the camera rows' numbers more than the temporaries'. The
-// right row's members are $40, $54 and $55, in the globals' first pool, below
-// every temporary, so the temporary is loaded and the row is the memory
-// operand, as in the original. The up and forward rows' don't fit that pool,
-// which the two loops' unrolled
-// `&aTraces + n` addresses fill ($58 to $63), and are numbered z, y, x in the
-// pool made when it overflows: $706 to $714 here, above every temporary, so the
-// row is loaded first, as in the original. A term ranks 32 times the row
-// member's number plus 64 times the temporary's, in 16 bits, so with the
-// temporaries as they are (x 277, 283, 422 and 428, y and z 444 to 526)
-// Point1's x, z, y and Point2's z, y, x both come out if the up row's x is
-// numbered 1204 to 1493 and the forward row's 1192 to 1481: y and z's terms
-// wrap for both points, x's only for Point2. So the overflow pool wants to be
-// the 38th to 46th where it's the 22nd. Point2's right product (y, z, x) wants
-// the right row's y numbered two or more above its z. Measured (the six sums'
-// orders read off the commute log, nothing else compiled): without the two
-// CVector copies into aTraces[C] the pool is the 37th (up $1185 to $1188,
-// forward $1190 to $1193) and Point1's up and forward and Point2's forward are
-// the original's, Point2's up isn't (x first). With aTraces[C] named by a
-// reference or a pointer the address symbols go, the up row is $61, $63 and
-// $1024, and the orders are z y x, x y z, x z y twice over. No change in any of
-// the six: the timer's member for its getter, the second loop as a for with a
-// break, 0.0f for the two double zeros, Android's one
-// fLinearVolumeScalingFactor, the multiply written `LifeTimeArg = LifeTimeArg *
-// 0.25f`, Magnitude2D() for Dist, IntersectionPoint's x and y worked out by
-// component, the copies member by member, two CVector locals copied from
-// *pStart and *pEnd, one or two ints copied from NumUsed. Android's y forward
-// and z up with this statement order: 49 bytes, a slot moves.
 void CBulletTraces::AddTrace(CVector *pStart, CVector *pEnd, float SizeArg,
                              UInt32 LifeTimeArg, UInt8 OpaquenessArg) {
   Int32 C;
@@ -950,7 +847,7 @@ void CBulletTraces::AddTrace(CVector *pStart, CVector *pEnd, float SizeArg,
             fVolumeScalingFactorDB =
                 20.0f * CMaths::Log10(fLinearVolumeScalingFactor);
 
-          if (Point1InCamSpace.z > 0.0)
+          if (Point1InCamSpace.z > 0.0f)
             AudioEngine.ReportFrontendAudioEvent(
                 AUDIO_EVENT_FRONTEND_BULLET_PASS_RIGHT_FRONT,
                 fVolumeScalingFactorDB, 1.0f);
@@ -966,7 +863,7 @@ void CBulletTraces::AddTrace(CVector *pStart, CVector *pEnd, float SizeArg,
             fVolumeScalingFactorDB =
                 20.0f * CMaths::Log10(fLinearVolumeScalingFactor);
 
-          if (Point1InCamSpace.z > 0.0)
+          if (Point1InCamSpace.z > 0.0f)
             AudioEngine.ReportFrontendAudioEvent(
                 AUDIO_EVENT_FRONTEND_BULLET_PASS_LEFT_FRONT,
                 fVolumeScalingFactorDB, 1.0f);
@@ -1000,7 +897,7 @@ void CBulletTraces::Render() {
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
   RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
 
   const CVector camPos = TheCamera.GetPosition();
   uint32 timeNow = CTimer::GetTimeInMilliseconds();
@@ -1087,7 +984,7 @@ void CBulletTraces::Render() {
   }
 
   if (indicesStored > 0) {
-    if (RwIm3DTransform(TempVertexBuffer.m_3d, vertsStored, NULL,
+    if (RwIm3DTransform(TempVertexBuffer.m_3d, vertsStored, nullptr,
                         rwIM3D_VERTEXRGBA)) {
       RwIm3DRenderIndexedPrimitive(rwPRIMTYPETRILIST, TempBufferRenderIndexList,
                                    indicesStored);
@@ -1180,15 +1077,15 @@ void CMotionBlurStreaks::Render() {
         RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
         RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
         RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)TRUE);
-        RwRenderStateSet(
-            rwRENDERSTATEFOGCOLOR,
-            (void *)RWRGBALONG(CTimeCycle::m_CurrentColours.m_nSkyBottomRed,
-                               CTimeCycle::m_CurrentColours.m_nSkyBottomGreen,
-                               CTimeCycle::m_CurrentColours.m_nSkyBottomBlue,
-                               255));
+        RwRenderStateSet(rwRENDERSTATEFOGCOLOR,
+                         (void *)(uintptr_t)RWRGBALONG(
+                             CTimeCycle::m_CurrentColours.m_nSkyBottomRed,
+                             CTimeCycle::m_CurrentColours.m_nSkyBottomGreen,
+                             CTimeCycle::m_CurrentColours.m_nSkyBottomBlue,
+                             255));
         RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
         RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
-        RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+        RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
 
         bModeSetAllready = true;
       }
@@ -1345,7 +1242,7 @@ void CRegisteredMotionBlurStreak::Render() {
                          SecondPoints[i + 1].y, SecondPoints[i + 1].z);
 
       LittleTest();
-      if (RwIm3DTransform(StreakVertices, STREAK_NUM_VERTICES, NULL,
+      if (RwIm3DTransform(StreakVertices, STREAK_NUM_VERTICES, nullptr,
                           rwIM3D_VERTEXUV)) {
         RwIm3DRenderIndexedPrimitive(rwPRIMTYPETRILIST, StreakIndexList,
                                      STREAK_NUM_INDICES);
@@ -1373,7 +1270,7 @@ void CBrightLights::Render() {
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
   RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);
 
   TempBufferIndicesStored = 0;
@@ -1461,17 +1358,7 @@ void CBrightLights::Render() {
       static float Size = 0.1f;
 
       for (Vertex = 0; Vertex < TRAFFICLIGHT_SMALL_NUM_VERTICES; Vertex++) {
-        // Size first in both, where Android has it last: libGTASA's 2035 has
-        // the multiply at 23, Vertex's conversion at 37 and the angle's
-        // multiply at 44 (`\tfloat X = Size * CMaths::Sin(Vertex * (PI /` at
-        // the loop body's depth, 7 tabs), and 2036 its one row at 23. Accepted
-        // as readable (maintainer, 2026-11-24; was FAKEMATCH #2206). the
-        // bracket round X's Sin call, which puts those two columns one further
-        // on. Its paren node is one more of C2's late temporaries, which the
-        // big light's member pointers above are ranked by (number mod 4), so
-        // they load Up or Side first as the original does (#2579); without it
-        // (and with Size first) the function differs
-        float X = Size * (CMaths::Sin(Vertex * (PI / 4.0f)));
+        float X = Size * CMaths::Sin(Vertex * (PI / 4.0f));
         float Z = Size * CMaths::Cos(Vertex * (PI / 4.0f));
         RwIm3DVertexSetRGBA(
             &TempVertexBuffer.m_3d[TempBufferVerticesStored + Vertex], Red,
@@ -1514,8 +1401,8 @@ void CBrightLights::Render() {
 void CBrightLights::RenderOutGeometryBuffer() {
   if (TempBufferIndicesStored) {
     LittleTest();
-    if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored, NULL,
-                        rwIM3D_VERTEXUV)) {
+    if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored,
+                        nullptr, rwIM3D_VERTEXUV)) {
       RwIm3DRenderIndexedPrimitive(rwPRIMTYPETRILIST, TempBufferRenderIndexList,
                                    TempBufferIndicesStored);
       RwIm3DEnd();
@@ -1560,7 +1447,7 @@ void CShinyTexts::Render() {
 #endif
   UInt8 Red, Green, Blue; // at function level, as libGTASA's DWARF (2247)
   Int32 CurrentText;
-  RwTexture *pCurrentTex = NULL;
+  RwTexture *pCurrentTex = nullptr;
 
   if (NumShinyTexts == 0)
     return;
@@ -1666,8 +1553,8 @@ void CShinyTexts::Render() {
 void CShinyTexts::RenderOutGeometryBuffer() {
   if (TempBufferIndicesStored) {
     LittleTest();
-    if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored, NULL,
-                        rwIM3D_VERTEXUV)) {
+    if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored,
+                        nullptr, rwIM3D_VERTEXUV)) {
       RwIm3DRenderIndexedPrimitive(rwPRIMTYPETRILIST, TempBufferRenderIndexList,
                                    TempBufferIndicesStored);
       RwIm3DEnd();
@@ -1732,7 +1619,7 @@ bool8 C3dMarker::AddMarker(u_native nIdentifier, uint16 nType, float fSize,
 
   m_mat.SetUnity();
 
-  RpAtomic *pLoadedAtomic = NULL;
+  RpAtomic *pLoadedAtomic = nullptr;
   if (nType == MARKER3D_TUBE)
     RpClumpForAllAtomics(C3dMarkers::m_pRpClumpArray[MARKER3D_CYLINDER2],
                          MarkerAtomicCB, &pLoadedAtomic);
@@ -1750,7 +1637,7 @@ bool8 C3dMarker::AddMarker(u_native nIdentifier, uint16 nType, float fSize,
   RwFrame *pFrame = RwFrameCreate();
 
   RpAtomicSetFrame(pCurrentAtomic, pFrame);
-  CVisibilityPlugins::SetAtomicRenderCallback(pCurrentAtomic, NULL);
+  CVisibilityPlugins::SetAtomicRenderCallback(pCurrentAtomic, nullptr);
 
   RpGeometry *pGeom = RpAtomicGetGeometry(pCurrentAtomic);
 
@@ -1777,7 +1664,7 @@ bool8 C3dMarker::AddMarker(u_native nIdentifier, uint16 nType, float fSize,
   m_lastPosition = CVector(0.0f, 0.0f, 0.0f);
   m_OnScreenTestTime = CTimer::GetTimeInMilliseconds();
 
-  return m_pRwObject != NULL;
+  return m_pRwObject != nullptr;
 }
 
 void C3dMarker::DeleteMarkerObject() {
@@ -1797,7 +1684,7 @@ void C3dMarker::DeleteMarkerObject() {
   RwFrame *pFrame = RpAtomicGetFrame((RpAtomic *)m_pRwObject);
   RpAtomicDestroy((RpAtomic *)m_pRwObject);
   RwFrameDestroy(pFrame);
-  m_pRwObject = NULL;
+  m_pRwObject = nullptr;
 }
 
 void C3dMarker::Render() {
@@ -1806,7 +1693,7 @@ void C3dMarker::Render() {
   static UInt8 nLastMarkerAlpha = 255; // real name unknown: named from its use
                                        // in C3dMarker::Render (was unk_8d5e44)
 
-  if (m_pRwObject == NULL)
+  if (m_pRwObject == nullptr)
     return;
 
   if (m_nType == MARKER3D_CYLINDER2) {
@@ -1898,7 +1785,7 @@ void C3dMarker::UpdateZCoordinate(CVector vecTempPlayerPos, float fSize) {
       CColStore::HasCollisionLoaded(m_mat.GetTranslate(), 0)) {
     bool bFoundGround;
     float GroundZ = CWorld::FindGroundZFor3DCoord(
-        m_mat.tx, m_mat.ty, m_mat.tz + 1.0f, &bFoundGround, NULL);
+        m_mat.tx, m_mat.ty, m_mat.tz + 1.0f, &bFoundGround, nullptr);
 
     if (bFoundGround)
       m_mat.tz = GroundZ - fSize * 0.05f;
@@ -1922,7 +1809,7 @@ bool C3dMarker::IsZCoordinateUpToDate() {
 
 void C3dMarkers::Init() {
   for (int32 i = 0; i < MAX_NUM_3DMARKERS; i++) {
-    m_aMarkerArray[i].m_pRwObject = NULL;
+    m_aMarkerArray[i].m_pRwObject = nullptr;
     m_aMarkerArray[i].m_nType = MARKER3D_FREE;
     m_aMarkerArray[i].m_bIsUsed = false;
     m_aMarkerArray[i].m_bIsActive = false;
@@ -1950,7 +1837,7 @@ void C3dMarkers::Init() {
   }
 
   for (int32 i = 0; i < MARKER3D_NUM; i++)
-    m_pRpClumpArray[i] = NULL;
+    m_pRpClumpArray[i] = nullptr;
 
   NumActiveMarkers = 0;
   s_numUsed3dMarkers = 0;
@@ -1982,7 +1869,7 @@ RpAtomic *RemoveRefsCB(RpAtomic *pAtomic, void *data) {
 }
 
 void RemoveRefsForAtomic(RpClump *pClump) {
-  RpClumpForAllAtomics(pClump, RemoveRefsCB, NULL);
+  RpClumpForAllAtomics(pClump, RemoveRefsCB, nullptr);
 }
 
 void C3dMarkers::Shutdown() {
@@ -2002,10 +1889,10 @@ void C3dMarkers::Shutdown() {
 
       for (int32 j = 0; j < MARKER3D_NUM; j++) {
         if (i != j && m_pRpClumpArray[j] == m_pRpClumpArray[i])
-          m_pRpClumpArray[j] = NULL;
+          m_pRpClumpArray[j] = nullptr;
       }
 
-      m_pRpClumpArray[i] = NULL;
+      m_pRpClumpArray[i] = nullptr;
     }
   }
 }
@@ -2171,7 +2058,7 @@ C3dMarker *C3dMarkers::PlaceMarker(u_native nIdentifier, uint16 nType,
                                    bool zCheck) {
   const CVector vecTempPlayerPos = FindPlayerCentreOfWorld(0);
   float fSizeMult = 0.0f;
-  C3dMarker *pMarker = NULL;
+  C3dMarker *pMarker = nullptr;
 
   float fWaterLevel;
   Bool8 bFoundWaterHeight = false;
@@ -2189,7 +2076,7 @@ C3dMarker *C3dMarkers::PlaceMarker(u_native nIdentifier, uint16 nType,
       nType != MARKER3D_TUBE && nType != MARKER3D_ARROW2 &&
       nType != MARKER3D_TORUS && nType != MARKER3D_CONE &&
       nType != MARKER3D_CONE_NO_COLLISION)
-    return NULL;
+    return nullptr;
 
   for (int32 i = 0; i < MAX_NUM_3DMARKERS; i++) {
     if (!m_aMarkerArray[i].m_bIsUsed &&
@@ -2199,7 +2086,7 @@ C3dMarker *C3dMarkers::PlaceMarker(u_native nIdentifier, uint16 nType,
     }
   }
 
-  if (pMarker == NULL) {
+  if (pMarker == nullptr) {
     for (int32 i = 0; i < MAX_NUM_3DMARKERS; i++) {
       if (m_aMarkerArray[i].m_nType == MARKER3D_FREE) {
         pMarker = &m_aMarkerArray[i];
@@ -2208,7 +2095,7 @@ C3dMarker *C3dMarkers::PlaceMarker(u_native nIdentifier, uint16 nType,
     }
   }
 
-  if (pMarker == NULL &&
+  if (pMarker == nullptr &&
       (nType == MARKER3D_ARROW || nType == MARKER3D_ARROW2 ||
        nType == MARKER3D_CONE || nType == MARKER3D_CONE_NO_COLLISION)) {
     for (int32 i = 0; i < MAX_NUM_3DMARKERS; i++) {
@@ -2227,7 +2114,7 @@ C3dMarker *C3dMarkers::PlaceMarker(u_native nIdentifier, uint16 nType,
       pMarker->m_nType = MARKER3D_FREE;
   }
 
-  if (pMarker == NULL)
+  if (pMarker == nullptr)
     return pMarker;
 
   pMarker->m_fCameraRange = fCamRange;
@@ -2332,7 +2219,7 @@ C3dMarker *C3dMarkers::PlaceMarker(u_native nIdentifier, uint16 nType,
       bFoundWaterHeight = false;
       if (CWaterLevel::GetWaterLevelNoWaves(
               pMarker->m_mat.tx, pMarker->m_mat.ty, pMarker->m_mat.tz,
-              &fWaterLevel, NULL, NULL)) {
+              &fWaterLevel, nullptr, nullptr)) {
         if (fWaterLevel >= pMarker->m_mat.tz) {
           pMarker->m_mat.tz = fWaterLevel;
           bFoundWaterHeight = true;
@@ -2367,7 +2254,7 @@ C3dMarker *C3dMarkers::PlaceMarker(u_native nIdentifier, uint16 nType,
       bFoundWaterHeight = false;
       if (CWaterLevel::GetWaterLevelNoWaves(
               pMarker->m_mat.tx, pMarker->m_mat.ty, pMarker->m_mat.tz,
-              &fWaterLevel, NULL, NULL)) {
+              &fWaterLevel, nullptr, nullptr)) {
         if (fWaterLevel >= pMarker->m_mat.tz) {
           pMarker->m_mat.tz = fWaterLevel;
           bFoundWaterHeight = true;
@@ -2441,7 +2328,7 @@ void CCheckpoint::Render() {
     bool zCheck = true;
 
     if (CWaterLevel::GetWaterLevelNoWaves(m_pos.x, m_pos.y, m_pos.z,
-                                          &fWaterLevel, NULL, NULL)) {
+                                          &fWaterLevel, nullptr, nullptr)) {
       if (fWaterLevel >= m_pos.z) {
         m_pos.z = fWaterLevel;
         zCheck = false;
@@ -2483,7 +2370,7 @@ void CCheckpoint::Render() {
                                     1.0f / ScreenCoors.z, rwColour.alpha, 0, 0);
       }
 
-      RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+      RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
       RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
       RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
       RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
@@ -2525,6 +2412,7 @@ void CCheckpoint::Render() {
                               m_pointDir.y, m_pointDir.z, false);
     }
   }
+    [[fallthrough]];
   case CHECKPOINT_TORUS_NOFADE:
   case CHECKPOINT_TORUSROT:
   case CHECKPOINT_TORUS_UPDOWN:
@@ -2703,8 +2591,6 @@ void CCheckpoints::Render() {
   if (s_numActiveCheckpoints <= 0)
     return;
 
-  CCheckpoint *pCP;
-
   for (int32 i = 0; i < MAX_NUM_CHECKPOINTS; i++) {
     if (m_aCheckPtArray[i].m_bIsUsed) {
       m_aCheckPtArray[i].Render();
@@ -2723,7 +2609,7 @@ CCheckpoint *CCheckpoints::PlaceMarker(uint32 nIdentifier, uint16 nType,
                                        uint8 a, uint16 nPeriod,
                                        float fPulseFrac, int16 nRotRate) {
   const CVector vecTempPlayerPos = FindPlayerCentreOfWorld(0);
-  CCheckpoint *pCP = NULL;
+  CCheckpoint *pCP = nullptr;
   float dist;
   int32 i;
 
@@ -2757,7 +2643,7 @@ CCheckpoint *CCheckpoints::PlaceMarker(uint32 nIdentifier, uint16 nType,
     }
   }
 
-  if (pCP == NULL) {
+  if (pCP == nullptr) {
     for (i = 0; i < MAX_NUM_CHECKPOINTS; i++) {
       if (m_aCheckPtArray[i].m_nType == CHECKPOINT_FREE) {
         pCP = &m_aCheckPtArray[i];
@@ -2765,7 +2651,7 @@ CCheckpoint *CCheckpoints::PlaceMarker(uint32 nIdentifier, uint16 nType,
       }
     }
 
-    if (pCP == NULL) {
+    if (pCP == nullptr) {
       for (i = 0; i < MAX_NUM_CHECKPOINTS; i++) {
         if (fCamRange < m_aCheckPtArray[i].m_fCameraRange) {
           if (!pCP || m_aCheckPtArray[i].m_fCameraRange > pCP->m_fCameraRange)
@@ -2773,12 +2659,12 @@ CCheckpoint *CCheckpoints::PlaceMarker(uint32 nIdentifier, uint16 nType,
         }
       }
 
-      if (pCP != NULL)
+      if (pCP != nullptr)
         pCP->m_nType = CHECKPOINT_FREE;
     }
   }
 
-  if (pCP != NULL) {
+  if (pCP != nullptr) {
     pCP->m_fCameraRange = fCamRange;
     pCP->m_fSize = fSize;
     pCP->rwColour.red = r;
@@ -2825,11 +2711,11 @@ CVector CMirrors::MirrorNormal;
 void CMirrors::ShutDown() {
   if (pBuffer) {
     RwRasterDestroy(pBuffer);
-    pBuffer = NULL;
+    pBuffer = nullptr;
   }
   if (pZBuffer) {
     RwRasterDestroy(pZBuffer);
-    pZBuffer = NULL;
+    pZBuffer = nullptr;
   }
 
   TypeOfMirror = MIRTYPE_NONE;
@@ -2866,7 +2752,7 @@ void CMirrors::BeforeConstructRenderList() {
   if (pPlayerVehicle &&
       (pPlayerVehicle->GetVehicleType() == VEHICLE_TYPE_HELI ||
        pPlayerVehicle->GetVehicleType() == VEHICLE_TYPE_PLANE)) {
-    pMirrorZone = NULL;
+    pMirrorZone = nullptr;
   } else {
     pMirrorZone =
         CCullZones::FindMirrorAttributesForCoors(TheCamera.GetPosition());
@@ -2920,7 +2806,7 @@ void CMirrors::BeforeConstructRenderList() {
         bMirrorsGoingOn, MirrorNormal, MirrorV, &CamMatrix);
   } else {
     TheCamera.DealWithMirrorBeforeConstructRenderList(
-        bMirrorsGoingOn, MirrorNormal, MirrorV, NULL);
+        bMirrorsGoingOn, MirrorNormal, MirrorV, nullptr);
   }
 }
 
@@ -2991,7 +2877,7 @@ void CMirrors::BeforeMainRender() {
 #define MIRROR_BUFFER_LOW_WIDTH 512  // real name unknown
 #define MIRROR_BUFFER_LOW_HEIGHT 256 // real name unknown
 void CMirrors::CreateBuffer() {
-  if (pBuffer == NULL) {
+  if (pBuffer == nullptr) {
     Int32 depth = RwRasterGetDepth(RwCameraGetRaster(Scene.camera));
 
     bool bBuffersAllocated = false;
@@ -3006,7 +2892,7 @@ void CMirrors::CreateBuffer() {
           bBuffersAllocated = true;
         } else {
           RwRasterDestroy(pBuffer);
-          pBuffer = NULL;
+          pBuffer = nullptr;
         }
       }
     }
@@ -3082,7 +2968,7 @@ void CMirrors::RenderMirrorBuffer() {
       }
       TempBufferIndicesStored = MIRROR_NUM_INDICES;
       TempBufferVerticesStored = MIRROR_NUM_VERTICES;
-      if (RwIm3DTransform(TempVertexBuffer.m_3d, MIRROR_NUM_VERTICES, NULL,
+      if (RwIm3DTransform(TempVertexBuffer.m_3d, MIRROR_NUM_VERTICES, nullptr,
                           rwIM3D_VERTEXUV)) {
         RwIm3DRenderIndexedPrimitive(rwPRIMTYPETRILIST,
                                      TempBufferRenderIndexList,
@@ -3172,7 +3058,7 @@ void CMirrors::RenderMirrorBuffer() {
     }
     TempBufferIndicesStored = MIRROR_NUM_INDICES;
     TempBufferVerticesStored = MIRROR_NUM_VERTICES;
-    if (RwIm3DTransform(TempVertexBuffer.m_3d, MIRROR_NUM_VERTICES, NULL,
+    if (RwIm3DTransform(TempVertexBuffer.m_3d, MIRROR_NUM_VERTICES, nullptr,
                         rwIM3D_VERTEXUV)) {
       RwIm3DRenderIndexedPrimitive(rwPRIMTYPETRILIST, TempBufferRenderIndexList,
                                    TempBufferIndicesStored);
@@ -3183,7 +3069,7 @@ void CMirrors::RenderMirrorBuffer() {
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);

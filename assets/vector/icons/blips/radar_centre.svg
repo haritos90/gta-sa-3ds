@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_centre: hand-built from shapes (Android 64x64 reference). Player arrow: two teardrops (tip + tangent lines + circle), outline 6; the white is lit from the left (horizontal 4-stop gradient, as Android).
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_centre">
+  <defs>
+    <linearGradient id="arrow-shade" x1="14" y1="0" x2="50" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f9fcf9"/>
+      <stop offset="0.45" stop-color="#f1f3f1"/>
+      <stop offset="0.75" stop-color="#cfd3cf"/>
+      <stop offset="1" stop-color="#a5a6a5"/>
+    </linearGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000" style="fill:#000000">
+    <path d="M32,0.5 L50.75,25.34 A23.5,23.5 0 1 1 13.25,25.34 Z"/>
+  </g>
+  <g id="fill" inkscape:groupmode="layer" inkscape:label="fill (gradient #arrow-shade)" style="fill:url(#arrow-shade)">
+    <path d="M32,10.46 L45.97,28.96 A17.5,17.5 0 1 1 18.03,28.96 Z"/>
+  </g>
+</svg>

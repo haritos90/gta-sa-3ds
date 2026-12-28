@@ -25,7 +25,7 @@ void CLines::RenderLineNoClipping(float StartX, float StartY, float StartZ,
 
   LittleTest();
 
-  if (RwIm3DTransform(v, 2, NULL, 0)) {
+  if (RwIm3DTransform(v, 2, nullptr, 0)) {
     RwIm3DRenderLine(0, 1);
     RwIm3DEnd();
   }
@@ -55,14 +55,8 @@ void CLines::RenderLineWithClipping(float StartX, float StartY, float StartZ,
   Int16 Segment, NumSegments;
   Int32 StartRed, StartGreen, StartBlue, StartAlpha;
   Int32 EndRed, EndGreen, EndBlue, EndAlpha;
-  // Accepted as the original's: RV, PC's own code excludes mobile's form
-  // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3324).
-  // libGTASA's DWARF declares the eight interpolated colours Int32 (lines
-  // 64/65), but mobile's RwIm3DVertexSetRGBA truncates through an RwRGBA
-  // temporary (its tempRGBA blocks at 110/113). The original keeps only the low
-  // byte of each ftol (`mov bh, al`, `mov bl, al`, `movzx`), and with PC's SDK
-  // macro, which shifts its arguments unmasked, Int32 locals pack 32-bit
-  // values: 253 bytes off from the first ftol
+  // the interpolated colours as PC keeps them: each one's low byte, as
+  // RwIm3DVertexSetRGBA shifts its arguments unmasked
   UInt8 StartRedI, StartGreenI, StartBlueI, StartAlphaI;
   UInt8 EndRedI, EndGreenI, EndBlueI, EndAlphaI;
 
@@ -116,7 +110,7 @@ void CLines::RenderLineWithClipping(float StartX, float StartY, float StartZ,
 
   LittleTest();
 
-  if (RwIm3DTransform(TempVertexBuffer.m_3d, 2 * NumSegments, NULL, 0)) {
+  if (RwIm3DTransform(TempVertexBuffer.m_3d, 2 * NumSegments, nullptr, 0)) {
     RwIm3DRenderIndexedPrimitive(rwPRIMTYPELINELIST, LIndices, 2 * NumSegments);
     RwIm3DEnd();
   }
@@ -134,7 +128,7 @@ void CLines::ImmediateLine2D(Int32 StartX, Int32 StartY, Int32 EndX, Int32 EndY,
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
   RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
 
   RwIm2DVertexSetScreenX(&LinesVertexBuffer[0], StartX);
   RwIm2DVertexSetScreenY(&LinesVertexBuffer[0], StartY);

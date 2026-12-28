@@ -16,6 +16,9 @@
 // too small
 #include <stdio.h> // FILE, which libjpeg's jpeglib.h uses without including it
 
+// libjpeg's jmorecfg.h defines FAR (empty, as windows.h's is): windows.h's goes
+// first, so it isn't a redefinition (#5854: MSVC's C4005)
+#undef FAR
 #if defined(PLATFORM_3DS) && defined(__cplusplus)
 extern "C" {
 #include <jpeglib.h>

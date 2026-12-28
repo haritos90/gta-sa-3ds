@@ -9,6 +9,7 @@
 
 #define rwID_TXDPARENTPLUGIN 0x0253F2F5
 
+#include "../FrontEnd/Frontend.h"
 #include "../Renderer/MissingAssets.h"
 #include "../skeleton/platform.h" // psFatalErrorMessage (#5711)
 #include "TxdLoad.h"
@@ -44,7 +45,7 @@ static bool HoldsParent(int32 index) {
 #endif
 
 void *TxdParentConstructor(void *pTxd, RwInt32 offset, RwInt32 size) {
-  *(RwTexDictionary **)((RwUInt8 *)pTxd + ms_txdPluginOffset) = NULL;
+  *(RwTexDictionary **)((RwUInt8 *)pTxd + ms_txdPluginOffset) = nullptr;
   return pTxd;
 }
 
@@ -62,7 +63,7 @@ void *TxdParentCopyConstructor(void *pDestTxd, const void *pSrcTxd,
 RwTexture *TxdStoreLoadCB(const char *pTexname, const char *pMaskName);
 
 void CTxdStore::Initialise() {
-  if (ms_pTxdPool == NULL)
+  if (ms_pTxdPool == nullptr)
     ms_pTxdPool = new CPool<TxdDef, TxdDef>(TXDSTORE_SIZE, "TexDictionary");
 
   for (int32 i = 0; i < NUM_TXD_SPECIAL_SLOTS; i++)
@@ -100,7 +101,7 @@ void CTxdStore::GameShutdown() {
 int32 CTxdStore::AddTxdSlot(const char *pName) {
   TxdDef *pTxdDef = ms_pTxdPool->New();
 
-  pTxdDef->pTxd = NULL;
+  pTxdDef->pTxd = nullptr;
   pTxdDef->refCount = 0;
   pTxdDef->parentId = -1;
 
@@ -182,7 +183,7 @@ int32 CTxdStore::FindTxdSlotFromHashKey(const int32 hashKey) {
   for (int32 i = 0; i < ms_pTxdPool->GetSize(); i++) {
     pTxdDef = ms_pTxdPool->GetSlot(i);
 
-    if (pTxdDef && pTxdDef->m_hashKey == hashKey)
+    if (pTxdDef && pTxdDef->m_hashKey == (uint32)hashKey)
       return i;
   }
 
@@ -227,7 +228,7 @@ bool CTxdStore::LoadTxd(int32 index, const char *pFilename) {
   // can't go on without
   pStream = RwStreamOpen(rwSTREAMFILENAME, rwSTREAMREAD, path);
 #endif
-  if (pStream == NULL) {
+  if (pStream == nullptr) {
     char text[512];
     snprintf(text, sizeof(text),
              "The game's texture file %s can't be opened (is it "
@@ -240,10 +241,72 @@ bool CTxdStore::LoadTxd(int32 index, const char *pFilename) {
 
   bool bResult = LoadTxd(index, pStream);
 
-  RwStreamClose(pStream, NULL);
+  RwStreamClose(pStream, nullptr);
 
   return bResult;
 }
+
+#ifndef PLATFORM_3DS
+// PS2 Visuals (#5791): PC's maverick.txd and skimmer.txd hold the blurred
+// rotor's cargobobrotorblack128 as DXT1 with no alpha, where PC's 9 other
+// copies (polmav.txd's among them, the same picture) and the PS2's have it. PC
+// never shows that disc, but the PS2 Visuals crossfade (CHeli::Render,
+// CPlane::PreRender) would draw it as a grey square. With PS2 Visuals on when
+// either loads, its copy is swapped for polmav.txd's, read from the image (PC's
+// own file, nothing shipped). A copy that has alpha (the PS2's files) is kept
+static const char *const aRotorBlurTxds[] = {"maverick", "skimmer"};
+#define ROTOR_BLUR_TEXTURE "cargobobrotorblack128"
+#define ROTOR_BLUR_DONOR_TXD "polmav"
+
+static bool RasterHasAlpha(RwRaster *pRaster) {
+  const RwInt32 format =
+      RwRasterGetFormat(pRaster) & rwRASTERFORMATPIXELFORMATMASK;
+  return format == rwRASTERFORMAT1555 || format == rwRASTERFORMAT4444 ||
+         format == rwRASTERFORMAT8888;
+}
+
+static void GiveRotorBlurAlpha(int32 index, RwTexDictionary *pTxd) {
+  if (!GetPS2Visuals() || pTxd == nullptr)
+    return;
+  bool bRotorTxd = false;
+  for (const char *pName : aRotorBlurTxds)
+    if (CTxdStore::FindTxdSlot(pName) == index)
+      bRotorTxd = true;
+  if (!bRotorTxd)
+    return;
+
+  RwTexture *pTexture =
+      RwTexDictionaryFindNamedTexture(pTxd, ROTOR_BLUR_TEXTURE);
+  if (pTexture == nullptr || RwTextureGetRaster(pTexture) == nullptr ||
+      RasterHasAlpha(RwTextureGetRaster(pTexture)))
+    return;
+
+  const int32 donorSlot = CTxdStore::FindTxdSlot(ROTOR_BLUR_DONOR_TXD);
+  if (donorSlot == -1)
+    return;
+  RwStream *pStream =
+      CStreaming::OpenResourceStream(donorSlot + RESOURCE_ID_TXD);
+  if (pStream == nullptr)
+    return;
+  RwTexDictionary *pDonorTxd = nullptr;
+  if (RwStreamFindChunk(pStream, rwID_TEXDICTIONARY, nullptr, nullptr))
+    pDonorTxd = RwTexDictionaryGtaStreamRead(pStream);
+  RwStreamClose(pStream, nullptr);
+  if (pDonorTxd == nullptr)
+    return;
+
+  RwTexture *pDonor =
+      RwTexDictionaryFindNamedTexture(pDonorTxd, ROTOR_BLUR_TEXTURE);
+  if (pDonor && RwTextureGetRaster(pDonor) &&
+      RasterHasAlpha(RwTextureGetRaster(pDonor))) {
+    RwTexDictionaryRemoveTexture(pDonor);
+    RwTexDictionaryRemoveTexture(pTexture);
+    RwTextureDestroy(pTexture);
+    RwTexDictionaryAddTexture(pTxd, pDonor);
+  }
+  RwTexDictionaryDestroy(pDonorTxd);
+}
+#endif
 
 void CTxdStore::SetupTxdParent(int32 index) {
   TxdDef *pTxdDef = ms_pTxdPool->GetSlot(index);
@@ -262,13 +325,17 @@ void CTxdStore::SetupTxdParent(int32 index) {
 bool CTxdStore::LoadTxd(int32 index, RwStream *pStream) {
   TxdDef *pTxdDef = ms_pTxdPool->GetSlot(index);
 
-  if (RwStreamFindChunk(pStream, rwID_TEXDICTIONARY, NULL, NULL)) {
+  if (RwStreamFindChunk(pStream, rwID_TEXDICTIONARY, nullptr, nullptr)) {
     pTxdDef->pTxd = RwTexDictionaryGtaStreamRead(pStream);
 
-    if (pTxdDef->pTxd)
+    if (pTxdDef->pTxd) {
+#ifndef PLATFORM_3DS
+      GiveRotorBlurAlpha(index, pTxdDef->pTxd); // #5791
+#endif
       SetupTxdParent(index);
+    }
 
-    return pTxdDef->pTxd != NULL;
+    return pTxdDef->pTxd != nullptr;
   }
 
   return false;
@@ -277,10 +344,10 @@ bool CTxdStore::LoadTxd(int32 index, RwStream *pStream) {
 bool CTxdStore::StartLoadTxd(int32 index, RwStream *pStream) {
   TxdDef *pTxdDef = ms_pTxdPool->GetSlot(index);
 
-  if (RwStreamFindChunk(pStream, rwID_TEXDICTIONARY, NULL, NULL)) {
+  if (RwStreamFindChunk(pStream, rwID_TEXDICTIONARY, nullptr, nullptr)) {
     pTxdDef->pTxd = RwTexDictionaryGtaStreamRead1(pStream);
 
-    return pTxdDef->pTxd != NULL;
+    return pTxdDef->pTxd != nullptr;
   }
 
   return false;
@@ -291,10 +358,14 @@ bool CTxdStore::FinishLoadTxd(int32 index, RwStream *pStream) {
 
   pTxdDef->pTxd = RwTexDictionaryGtaStreamRead2(pStream, pTxdDef->pTxd);
 
-  if (pTxdDef->pTxd)
+  if (pTxdDef->pTxd) {
+#ifndef PLATFORM_3DS
+    GiveRotorBlurAlpha(index, pTxdDef->pTxd); // #5791
+#endif
     SetupTxdParent(index);
+  }
 
-  return pTxdDef->pTxd != NULL;
+  return pTxdDef->pTxd != nullptr;
 }
 
 #ifdef PLATFORM_3DS
@@ -354,7 +425,7 @@ void CTxdStore::RemoveTxd(int32 index) {
 
   if (pTxdDef->pTxd) {
     RwTexDictionaryForAllTextures(pTxdDef->pTxd,
-                                  RemoveIfRefCountIsGreaterThanOne, NULL);
+                                  RemoveIfRefCountIsGreaterThanOne, nullptr);
     RwTexDictionaryDestroy(pTxdDef->pTxd);
   }
 
@@ -369,7 +440,7 @@ void CTxdStore::RemoveTxd(int32 index) {
     RemoveRef(pTxdDef->parentId);
 #endif
 
-  pTxdDef->pTxd = NULL;
+  pTxdDef->pTxd = nullptr;
 }
 
 void CTxdStore::SetCurrentTxd(int32 index) {
@@ -384,7 +455,7 @@ void CTxdStore::PushCurrentTxd() {
 
 void CTxdStore::PopCurrentTxd() {
   RwTexDictionarySetCurrent(ms_pStoredTxd);
-  ms_pStoredTxd = NULL;
+  ms_pStoredTxd = nullptr;
 }
 
 void CTxdStore::AddRef(int32 index) {
@@ -430,7 +501,7 @@ RwTexDictionary *CTxdStore::GetTxdParent(RwTexDictionary *pTxd) {
 }
 
 RwTexture *TxdStoreLoadCB(const char *pTexname, const char *pMaskName) {
-  return NULL;
+  return nullptr;
 }
 
 RwTexture *CTxdStore::TxdStoreFindCB(const char *pTexname) {
@@ -452,5 +523,5 @@ RwTexture *CTxdStore::TxdStoreFindCB(const char *pTexname) {
     pCurrent = GetTxdParent(pCurrent);
   }
 
-  return NULL;
+  return nullptr;
 }

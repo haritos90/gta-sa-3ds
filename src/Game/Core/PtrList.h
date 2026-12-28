@@ -57,7 +57,7 @@ protected:
   friend class CPtrNodeSingleLink;
   friend class CPtrNodeDoubleLink;
   CPtrNode *m_pHead;
-  CPtrList() { m_pHead = NULL; }
+  CPtrList() { m_pHead = nullptr; }
 
 public:
   CPtrNode *GetHeadPtr() { return m_pHead; }
@@ -108,7 +108,7 @@ inline CPtrNodeSingleLink *CPtrListSingleLink::Add(void *pPtr) {
 // (CEntity::Remove, CEntity::DeleteRwObject)
 inline void CPtrListSingleLink::Remove(void *pPtr) {
   CPtrNodeSingleLink *pNode = GetHeadPtr();
-  CPtrNodeSingleLink *pPrev = NULL;
+  CPtrNodeSingleLink *pPrev = nullptr;
   while (pNode) {
     if (pNode->GetPtr() == pPtr) {
       CPtrNodeSingleLink *pOldNode = pNode;
@@ -168,7 +168,7 @@ inline void CPtrNodeSingleLink::Remove(CPtrListSingleLink &list,
 }
 
 inline void CPtrNodeDoubleLink::Add(CPtrListDoubleLink &list) {
-  m_pPrevious = NULL;
+  m_pPrevious = nullptr;
   m_pNext = list.m_pHead;
   if (list.m_pHead)
     ((CPtrNodeDoubleLink *)list.m_pHead)->m_pPrevious = this;

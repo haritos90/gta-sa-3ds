@@ -174,7 +174,7 @@ void CBirds::Update() {
       CClock::ms_nGameClockHours < BIRDS_CREATION_END_HOUR &&
       CClock::ms_nGameClockHours > BIRDS_CREATION_START_HOUR &&
       CTimer::IsNewStep(BIRDS_CREATION_INTERVAL_MS)) {
-    Int32 NumBirdsToBeCreated, Random, Random2;
+    Int32 NumBirdsToBeCreated;
     float Range, HeightOffset, Angle;
     CVector FlightDir;
 
@@ -196,8 +196,8 @@ void CBirds::Update() {
           MIN(NumBirdsToBeCreated, MAX_NUM_VULTURES - NumberOfBirds);
 
     if (NumBirdsToBeCreated > 0) {
-      Random = CGeneral::GetRandomNumber();
-      Random2 = CGeneral::GetRandomNumber();
+      CGeneral::GetRandomNumber();
+      CGeneral::GetRandomNumber();
 
       switch (Type) {
       case SEAGULL:
@@ -244,8 +244,8 @@ void CBirds::Update() {
         float WaterZ;
 
         if (!CWaterLevel::GetWaterLevelNoWaves(CreationCoors.x, CreationCoors.y,
-                                               CreationCoors.z, &WaterZ, NULL,
-                                               NULL) ||
+                                               CreationCoors.z, &WaterZ,
+                                               nullptr, nullptr) ||
             WaterZ + 4.0f < CreationZ) {
           CVector FlightTarget = CamPosn;
           CVector InFront = TheCamera.GetMatrix().GetForward();

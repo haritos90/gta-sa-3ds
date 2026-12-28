@@ -18,10 +18,10 @@ void CReferences::Init() {
 
   for (C = 0; C < NUM_REFERENCES; C++) {
     aRefs[C].pNext = &aRefs[C] + 1;
-    aRefs[C].ppReferenceAddress = NULL;
+    aRefs[C].ppReferenceAddress = nullptr;
   }
 
-  aRefs[NUM_REFERENCES - 1].pNext = NULL;
+  aRefs[NUM_REFERENCES - 1].pNext = nullptr;
 }
 
 Int32 CReferences::ListSize(CReference *pListHead) {
@@ -52,7 +52,7 @@ void CEntity::RegisterReference(CEntity **ppAddress) {
 
   CEntity *pEntity;
 
-  if (CReferences::pEmptyList == NULL) {
+  if (CReferences::pEmptyList == nullptr) {
     CPedPool &pedPool = CPools::GetPedPool();
     int32 i = pedPool.GetSize();
     while (i--) {
@@ -65,7 +65,7 @@ void CEntity::RegisterReference(CEntity **ppAddress) {
     }
   }
 
-  if (CReferences::pEmptyList == NULL) {
+  if (CReferences::pEmptyList == nullptr) {
     CVehiclePool &vehiclePool = CPools::GetVehiclePool();
     int32 i = vehiclePool.GetSize();
     while (i--) {
@@ -78,7 +78,7 @@ void CEntity::RegisterReference(CEntity **ppAddress) {
     }
   }
 
-  if (CReferences::pEmptyList == NULL) {
+  if (CReferences::pEmptyList == nullptr) {
     CObjectPool &objectPool = CPools::GetObjectPool();
     int32 i = objectPool.GetSize();
     while (i--) {
@@ -117,7 +117,7 @@ void CEntity::CleanUpOldReference(CEntity **ppAddress) {
         *ppOldRef = pRef->pNext;
         pRef->pNext = CReferences::pEmptyList;
         CReferences::pEmptyList = pRef;
-        pRef->ppReferenceAddress = NULL;
+        pRef->ppReferenceAddress = nullptr;
         return;
       }
       ppOldRef = &pRef->pNext;
@@ -131,20 +131,20 @@ void CEntity::ResolveReferences() {
 
   for (pRef = pReferences; pRef; pRef = pRef->pNext) {
     if (*pRef->ppReferenceAddress == this)
-      *pRef->ppReferenceAddress = NULL;
+      *pRef->ppReferenceAddress = nullptr;
   }
 
   pRef = pReferences;
   if (pRef) {
     pLastRef = pRef;
-    pLastRef->ppReferenceAddress = NULL;
+    pLastRef->ppReferenceAddress = nullptr;
     while (pLastRef->pNext) {
       pLastRef = pLastRef->pNext;
-      pLastRef->ppReferenceAddress = NULL;
+      pLastRef->ppReferenceAddress = nullptr;
     }
     pLastRef->pNext = CReferences::pEmptyList;
     CReferences::pEmptyList = pReferences;
-    pReferences = NULL;
+    pReferences = nullptr;
   }
 }
 
@@ -153,16 +153,14 @@ void CEntity::PruneReferences() {
 
   pRef = pReferences;
   ppRef = &pReferences;
-  int count = 0;
   while (pRef) {
     if (*pRef->ppReferenceAddress != this) {
       pNextRef = pRef->pNext;
       *ppRef = pNextRef;
       pRef->pNext = CReferences::pEmptyList;
       CReferences::pEmptyList = pRef;
-      pRef->ppReferenceAddress = NULL;
+      pRef->ppReferenceAddress = nullptr;
       pRef = pNextRef;
-      count++;
     } else {
       ppRef = &pRef->pNext;
       pRef = pRef->pNext;

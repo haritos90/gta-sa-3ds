@@ -220,7 +220,7 @@ bool DoRWStuffStartOfFrame(Int16 TopRed, Int16 TopGreen, Int16 TopBlue,
 
   float ViewWindow = CMaths::Tan(CDraw::GetFOV() * (PI / 360.0f));
 
-  CameraSize(Scene.camera, NULL, ViewWindow, CDraw::GetAspectRatio());
+  CameraSize(Scene.camera, nullptr, ViewWindow, CDraw::GetAspectRatio());
 
   CVisibilityPlugins::SetRenderWareCamera(Scene.camera);
 
@@ -240,27 +240,14 @@ bool DoRWStuffStartOfFrame(Int16 TopRed, Int16 TopGreen, Int16 TopBlue,
   return true;
 }
 
-// ViewWindow's product is bracketed whole: without, cl loads the aspect ratio
-// ahead of the fld and pushes it before the fptan (7 bytes). With it, Android's
-// and the DWARF's form (the tangent in ViewWindow's initialiser, inlined at
-// 1169) matches: cl folds the one-use float into CameraSize's argument past
-// CalculateAspectRatio (fm-b5, #2808). libGTASA has one column on the line
-// (1169:51, the multiply), which a bracket shifts like any other character
 bool DoRWStuffStartOfFrame_Horizon(Int16 TopRed, Int16 TopGreen, Int16 TopBlue,
                                    Int16 BottomRed, Int16 BottomGreen,
                                    Int16 BottomBlue, Int16 alpha) {
-  // Accepted as the original's: UB, a bracket libGTASA's columns can't see
-  // (maintainer, 2026-11-20, #3296; was FAKEMATCH #2808).
-  // The whole-product bracket. libGTASA's one column on 1169 is the multiply at
-  // 51; with the original's tab, Android's unbracketed text puts it at 49 and
-  // this bracket at 50, so nothing backs it. Without it (or with
-  // `(CDraw::GetFOV()) *`, which would put the multiply at 51) it's 7 bytes off
-  // at +18
-  float ViewWindow = CMaths::Tan((CDraw::GetFOV() * (PI / 360.0f)));
+  float ViewWindow = CMaths::Tan(CDraw::GetFOV() * (PI / 360.0f));
 
   CDraw::CalculateAspectRatio();
 
-  CameraSize(Scene.camera, NULL, ViewWindow, CDraw::GetAspectRatio());
+  CameraSize(Scene.camera, nullptr, ViewWindow, CDraw::GetAspectRatio());
 
   CVisibilityPlugins::SetRenderWareCamera(Scene.camera);
 
@@ -383,9 +370,8 @@ RwCamera *NewTileRendererCB(RwCamera *camera, RwInt32 x, RwInt32 y,
   Scene.camera = camera;
   CDraw::CalculateAspectRatio();
 
-  RpWorld *CamTileWorld = RpWorldAddCamera(Scene.world, Scene.camera);
+  RpWorldAddCamera(Scene.world, Scene.camera);
 
-  UInt8 alpha;
   CVisibilityPlugins::SetRenderWareCamera(Scene.camera);
 
   RwCameraClear(Scene.camera, (RwRGBA *)&gColourTop,
@@ -482,9 +468,9 @@ RwCamera *NewTileRendererCB(RwCamera *camera, RwInt32 x, RwInt32 y,
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEFOGTYPE, (void *)rwFOGTYPELINEAR);
   RwRenderStateSet(rwRENDERSTATEFOGCOLOR,
-                   (void *)RWRGBALONG(CTimeCycle::GetFogRed(),
-                                      CTimeCycle::GetFogGreen(),
-                                      CTimeCycle::GetFogBlue(), 255));
+                   (void *)(uintptr_t)RWRGBALONG(
+                       CTimeCycle::GetFogRed(), CTimeCycle::GetFogGreen(),
+                       CTimeCycle::GetFogBlue(), 255));
 
   PORT_FX_CLASS(PORT_FX_WORLD, CRenderer::RenderEverythingBarRoads());
   PORT_FX_CLASS(PORT_FX_WORLD, CRenderer::RenderAlphaEdges());
@@ -559,8 +545,9 @@ RwCamera *NewTileRendererCB(RwCamera *camera, RwInt32 x, RwInt32 y,
   return camera;
 }
 
-char *GetLevelSplashScreen(int32 level) {
-  static char *splashScreens[4] = {NULL, "splash1", "splash2", "splash3"};
+const char *GetLevelSplashScreen(int32 level) {
+  static const char *splashScreens[4] = {nullptr, "splash1", "splash2",
+                                         "splash3"};
 
   return splashScreens[level];
 }
@@ -587,7 +574,7 @@ void TheGame() {
 
   CGame::Initialise("DATA\\GTA.DAT");
 
-  LoadingScreen("Starting Game", NULL, NULL);
+  LoadingScreen("Starting Game", nullptr, nullptr);
 }
 
 #ifndef PLATFORM_3DS
@@ -695,7 +682,7 @@ void RenderScene() {
   static float gBufferFixAmount = 2.0f;
   static float smallestZUnit = 1.0f / 16777216.0f;
 
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
@@ -903,6 +890,8 @@ void Render2dStuff() {
   // the slant...) as they stand here. It's printed below now, after the HUD, so
   // it gets them as they stand here, not as the HUD's last text left them (a
   // dark, outlined, opaque price over a property for sale, from #5573 on)
+  // a copy: the settings change before it's used
+  // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
   const CFontDetails PickUpTextFont = CFont::GetDetails();
 
   // the cutscene borders: PC left them out with its Widescreen row on, whose
@@ -912,7 +901,8 @@ void Render2dStuff() {
     TheCamera.DrawBordersForWideScreen();
   }
 
-  eWeaponType weaponType;
+  // unarmed with no player ped, where PC read it uninitialised
+  eWeaponType weaponType = WEAPONTYPE_UNARMED;
   CPed *pPed = FindPlayerPed();
   if (pPed)
     weaponType = pPed->GetWeapon()->m_eWeaponType;
@@ -982,6 +972,11 @@ void Render2dStuff() {
   PORT_RENDER_END(messages);
 
   CHud::Draw();
+#ifndef PLATFORM_3DS
+  // not PC's: gtasamf's mods' notifications (thirdparty/gtasamf), right after
+  // CHud::Draw returns: on retail PC the same call is an after-hook on it
+  gtasamf_embed_after_hud_draw(RsGlobal.screenWidth, RsGlobal.screenHeight);
+#endif
 
   CSprite2d::ClearHudAnchor();
   PORT_RENDER_BEGIN(messages2, PORT_RENDER_MESSAGES);
@@ -1004,6 +999,8 @@ void Render2dStuff() {
   // this function's text, all drawn here at the end; it's now over that text.
   // It gets the font settings PC printed it with (above), and the settings the
   // HUD left are back for what follows
+  // a copy: the settings change before it's used
+  // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
   const CFontDetails HudFont = CFont::GetDetails();
   CFont::SetDetails(PickUpTextFont);
   CPickups::RenderPickUpText();
@@ -1081,7 +1078,6 @@ void Render2dStuffAfterFade() {
 // initialised static would leave (an uninitialised one cl drops too), so it's
 // written as Android's unused local
 void InitialiseGame() {
-  char *MultiPlayerMapDatFiles[8];
 
   version_number = 78;
 
@@ -1184,7 +1180,7 @@ void FrontendIdle() {
 #endif
 
   float ViewWindow = CMaths::Tan(CDraw::GetFOV() * (PI / 360.0f));
-  CameraSize(Scene.camera, NULL, ViewWindow, CDraw::GetAspectRatio());
+  CameraSize(Scene.camera, nullptr, ViewWindow, CDraw::GetAspectRatio());
   CVisibilityPlugins::SetRenderWareCamera(Scene.camera);
   RwCameraClear(Scene.camera, (RwRGBA *)&gColourTop, rwCAMERACLEARZ);
   if (!RsCameraBeginUpdate(Scene.camera))
@@ -1255,7 +1251,7 @@ void Idle(void *param) {
   PORT_UPDATE(PORT_UPDATE_OTHER_LIGHTS,
               SetLightsWithTimeOfDayColour(Scene.world));
 
-  if (param == NULL)
+  if (param == nullptr)
     return;
 
 #ifndef PLATFORM_3DS
@@ -1394,7 +1390,8 @@ void Idle(void *param) {
       PortRenderScaleBeginScene();
 #endif
     CDraw::CalculateAspectRatio();
-    CameraSize(Scene.camera, NULL, CMaths::Tan(CDraw::GetFOV() * (PI / 360.0f)),
+    CameraSize(Scene.camera, nullptr,
+               CMaths::Tan(CDraw::GetFOV() * (PI / 360.0f)),
                CDraw::GetAspectRatio());
     CVisibilityPlugins::SetRenderWareCamera(Scene.camera);
     RwCameraClear(Scene.camera, (RwRGBA *)&gColourTop, rwCAMERACLEARZ);
@@ -1417,7 +1414,7 @@ void Idle(void *param) {
   PORT_RENDER_BEGIN(hud, PORT_RENDER_HUD);
   PORT_FX_CLASS(PORT_FX_HUD, drawMenu());
 
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
   DoFade();
 
   Render2dStuffAfterFade();

@@ -4,10 +4,6 @@
 
 #include "baerr.h"
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/balist.c#1 $";
-
 /* RwSList and the _rwSList functions' declarations come from rwplcore.h */
 
 /* a new list's room, in entries, and its growth when full: by its size over

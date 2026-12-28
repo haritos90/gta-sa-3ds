@@ -22,7 +22,7 @@ COnscreenTimer CUserDisplay::OnscnTimer;
 CCurrentVehicle CUserDisplay::CurrentVehicle;
 
 void CPlaceName::Init() {
-  pNavZone = NULL;
+  pNavZone = nullptr;
   Timer = 0;
 }
 
@@ -56,7 +56,7 @@ GxtChar *CPlaceName::GetCurrentName() {
 
 void CPlaceName::ProcessAfterFrontEndShutDown() {
   CHud::m_ZoneState = CHud::ZONE_OFF;
-  CHud::m_pLastZoneName = NULL;
+  CHud::m_pLastZoneName = nullptr;
   Timer = PLACE_NAME_TIMER_FRAMES;
 }
 
@@ -71,11 +71,11 @@ void CPlaceName::Display() {
   if (pNavZone)
     DisplayName = pNavZone->GetTranslatedName();
   else
-    DisplayName = NULL;
+    DisplayName = nullptr;
   CHud::SetZoneName((char *)DisplayName, false);
 }
 
-void CCurrentVehicle::Init() { pCurrentVehicle = NULL; }
+void CCurrentVehicle::Init() { pCurrentVehicle = nullptr; }
 
 // libGTASA's DWARF declares AsciiDisplayName, DisplayName and pModelInfo at
 // function scope (250, 251, 253; pModelInfo has no location), ahead of the test
@@ -97,7 +97,7 @@ void CCurrentVehicle::Display() {
     DisplayName = (GxtChar *)TheText.Get(AsciiDisplayName);
     CHud::SetVehicleName((char *)DisplayName);
   } else
-    CHud::SetVehicleName(NULL);
+    CHud::SetVehicleName(nullptr);
 }
 
 void CUserDisplay::Init() {
@@ -112,8 +112,6 @@ void CPlaceName::Process() {
   CPed *pPlayerPed;
   CVector PlayerPos;
   CZone *CurrNavZone;
-  Bool8 bNewZone; // only ever stored: libGTASA's DWARF declares it, its
-                  // location list 0 then 1 (the stores below)
 
   pPlayerPed = CWorld::Players[CWorld::PlayerInFocus].pPed;
   if (pPlayerPed->m_nPedFlags.bInVehicle)
@@ -128,7 +126,6 @@ void CPlaceName::Process() {
   if (!CurrNavZone)
     Init();
 
-  bNewZone = FALSE;
   if (((CurrNavZone == pNavZone || CGame::currArea != AREA_MAIN_MAP) &&
        pNavZone) ||
       (CurrNavZone && pNavZone &&
@@ -138,7 +135,6 @@ void CPlaceName::Process() {
   } else {
     pNavZone = CurrNavZone;
     Timer = PLACE_NAME_TIMER_FRAMES;
-    bNewZone = TRUE;
   }
 
   Display();
@@ -151,7 +147,7 @@ void CCurrentVehicle::Process() {
   if (pLocalPlayer->pPed->m_nPedFlags.bInVehicle)
     pCurrentVehicle = pLocalPlayer->pPed->m_pMyVehicle;
   else
-    pCurrentVehicle = NULL;
+    pCurrentVehicle = nullptr;
   Display();
 }
 

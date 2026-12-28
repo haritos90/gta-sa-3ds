@@ -4,10 +4,6 @@
 /* The numbers left in this file: the free list's block size and the 32-bit
  * images the mask is blended in (#4452) */
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/plugin/matfx/rpmatfx.c#1 $";
-
 /* The rest of rpmatfx.c is still in asm (#382) */
 
 static RwInt32 _rpMatFXMaterialDataFreeListBlockSize =
@@ -428,7 +424,7 @@ static void *MatFXMaterialDestructor(void *object, RwInt32 offset,
 
 static rpMatFXMaterialData *
 MatFXMaterialDataClean(rpMatFXMaterialData *materialData) {
-  RwUInt8 pass;
+  RwInt32 pass;
 
   for (pass = rpSECONDPASS; pass < rpMAXPASS; pass++) {
     switch (materialData->data[pass].flag) {
@@ -507,8 +503,7 @@ static void *MatFXMaterialCopy(void *dstObject, const void *srcObject,
   const rpMatFXMaterialData *srcMaterialData;
   RpMaterial *dstMaterial;
   rpMatFXMaterialData *dstMaterialData;
-  RpMaterial *ret;
-  RwUInt8 pass;
+  RwInt32 pass;
 
   srcMaterial = (const RpMaterial *)srcObject;
   srcMaterialData = *MATFXMATERIALGETCONSTDATA(srcMaterial);
@@ -522,7 +517,7 @@ static void *MatFXMaterialCopy(void *dstObject, const void *srcObject,
   if (dstMaterialData == NULL)
     return NULL;
 
-  ret = RpMatFXMaterialSetEffects(dstMaterial, srcMaterialData->flags);
+  RpMatFXMaterialSetEffects(dstMaterial, srcMaterialData->flags);
 
   for (pass = rpSECONDPASS; pass < rpMAXPASS; pass++) {
     RpMatFXMaterialFlags effect;
@@ -610,7 +605,7 @@ static void *MatFXMaterialCopy(void *dstObject, const void *srcObject,
 static MatFXEffectUnion *MatFXGetData(RpMaterial *material,
                                       RpMatFXMaterialFlags flags) {
   rpMatFXMaterialData *materialData;
-  RwUInt8 pass;
+  RwInt32 pass;
 
   materialData = *MATFXMATERIALGETDATA(material);
 
@@ -626,7 +621,7 @@ static MatFXEffectUnion *MatFXGetData(RpMaterial *material,
 static const MatFXEffectUnion *MatFXGetConstData(const RpMaterial *material,
                                                  RpMatFXMaterialFlags flags) {
   const rpMatFXMaterialData *materialData;
-  RwUInt8 pass;
+  RwInt32 pass;
 
   materialData = *MATFXMATERIALGETCONSTDATA(material);
 
@@ -646,7 +641,7 @@ static RwStream *MatFXMaterialStreamWrite(RwStream *stream,
                                           RwInt32 sizeInObject) {
   const RpMaterial *material;
   const rpMatFXMaterialData *materialData;
-  RwUInt8 pass;
+  RwInt32 pass;
   RwInt32 temp;
 
   material = (const RpMaterial *)object;
@@ -720,48 +715,13 @@ static RwStream *MatFXMaterialStreamWrite(RwStream *stream,
   return stream;
 }
 
-/* Accepted as the original's: classes U and T, maintainer 2026-11-20 on #3296
-   (was FAKEMATCH #2316). libGTASA's rows can't tell `if (texture)` from
-   `texture != NULL` (rwnull, below), and VC6 rejects Android's bare form; any 3
-   to 8 explicit comparisons give the same bytes (idavc6, below), so which tests
-   are spelled out is open. The five texture tests are written `!= NULL`
-   (Android: `if (texture)`) for VC6's inline budget. rpmatfx.lib's rpmatfx.obj
-   (the same VC6, the original's code) inlines both MatFXGetData calls of the
-   env map arm and calls RpMatFXMaterialSetDualBlendModes, which needs this
-   function's inliner size to be 515 to 527 (sim.py over the logged inliner):
-   Android's form is 488, with braces round every single-statement `if` body
-   (here and in MatFXGetData/MatFXGetConstData) 510, and with the comparisons
-   520. The PC revision takes bumpMapData at the top of the bump map case (the
-   SDK object computes it before reading the coefficient), which made the rest
-   match. (rwnull) libGTASA's rows back the braces: the bump map arm's `if
-   (texture)` is on 1085 and its RwTextureDestroy on 1088, and MatFXGetData
-   returns two lines under its test. Each texture is NULL where it's declared
-   (the zero stores sit at the declarations, 1065:37, 1142:37 and 1183:37), as
-   here, which changes nothing under VC6. The texture tests' rows load the
-   texture at the condition's first column (1097:21, 1117:26, 1164:21, 1199:21),
-   which rules out `NULL != texture` (r15c gives that load the right operand's
-   column) but can't tell `if (texture)` from `texture != NULL`. RWRETURN's
-   bracketed, cast returns add nothing to the size (510). (idavc6) The exact
-   replay of VC6's inliner (docs/symptoms/2026-11-14-1107-*) gives the same
-   window, 515 to 527. A bare test has no node and `!= NULL` adds the comparison
-   and the constant, 2 each, so the five tests take 510 to 520; but
-   `== NULL` on the six RwStreamRead* results instead gives 522, and any 3 to 8
-   explicit comparisons fit. The budget proves 5 to 17 nodes more than Android's
-   text with braces, not which spelling: Android's `if (texture)` is a
-   decompilation of ARM code, which is the same for both.
-   (fm8) raster, nWidth and width are declared at the top of the bump map arm's
-   `if (texture)` body, ahead of the two stores, as libGTASA's DWARF has them
-   (declared 1099-1101, the stores' rows 1104 and 1105, and the block's range
-   starting at the first store), not in a nested block after the stores. That
-   changes no size: with one of the tests bare it still matches, with four bare
-   it doesn't, as before. */
 static RwStream *MatFXMaterialStreamRead(RwStream *stream, RwInt32 binaryLength,
                                          void *object, RwInt32 offsetInObject,
                                          RwInt32 sizeInObject) {
   RpMaterial *material;
   rpMatFXMaterialData *materialData;
   RpMatFXMaterialFlags flags;
-  RwUInt8 pass;
+  RwInt32 pass;
 
   material = (RpMaterial *)object;
 
@@ -891,7 +851,7 @@ static RwInt32 MatFXMaterialStreamGetSize(const void *object,
   const RpMaterial *material;
   const rpMatFXMaterialData *materialData;
   RwInt32 size;
-  RwUInt8 pass;
+  RwInt32 pass;
 
   material = (const RpMaterial *)object;
   materialData = *MATFXMATERIALGETCONSTDATA(material);

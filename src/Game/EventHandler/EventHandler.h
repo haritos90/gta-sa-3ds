@@ -22,8 +22,8 @@ class CEventHandlerHistory {
 
 public:
   CEventHandlerHistory()
-      : m_pAbortedTask(NULL), m_pCurrentEventActive(NULL),
-        m_pCurrentEventPassive(NULL), m_pStoredEventActive(NULL) {}
+      : m_pAbortedTask(nullptr), m_pCurrentEventActive(nullptr),
+        m_pCurrentEventPassive(nullptr), m_pStoredEventActive(nullptr) {}
   ~CEventHandlerHistory();
   void Flush();
   CTask *GetAbortedTask() const { return m_pAbortedTask; }
@@ -74,11 +74,11 @@ public:
   }
   static bool IsTemporaryEvent(const CEvent &event);
   void ResetResponse() {
-    m_pTaskPhysResponse = NULL;
-    m_pTaskEventResponse = NULL;
-    m_pTaskSecondaryAim = NULL;
-    m_pTaskSecondarySay = NULL;
-    m_pTaskSecondaryPartialAnim = NULL;
+    m_pTaskPhysResponse = nullptr;
+    m_pTaskEventResponse = nullptr;
+    m_pTaskSecondaryAim = nullptr;
+    m_pTaskSecondarySay = nullptr;
+    m_pTaskSecondaryPartialAnim = nullptr;
   }
   void ResetHistory() { m_history.ClearAllEvents(); }
   int CountTasks(SArray<CTask *> &) const;

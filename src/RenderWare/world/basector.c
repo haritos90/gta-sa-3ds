@@ -1,10 +1,6 @@
 #include <rpworld.h>
 #include <rwcore.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/basector.c#1 $";
-
 /* Reversed from this binary, with the RW36 SDK's headers for the types; names
  * from the SDK's basector.obj */
 

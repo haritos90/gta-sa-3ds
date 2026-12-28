@@ -32,7 +32,7 @@ void SurfaceInfos_c::LoadAdhesiveLimits() {
   fid = CFileMgr::OpenFile("data\\surface.dat", "rb");
 
   int32 j = 0;
-  while ((pLine = CFileLoader::LoadLine(fid)) != NULL) {
+  while ((pLine = CFileLoader::LoadLine(fid)) != nullptr) {
     if (*pLine == ';' || *pLine == '\0')
       continue;
 
@@ -63,12 +63,11 @@ void SurfaceInfos_c::LoadAdhesiveLimits() {
 }
 
 void SurfaceInfos_c::LoadSurfaceInfos() {
-  int32 numSurfacesProcessed = 0;
 
   s_native fileId = CFileMgr::OpenFile("data\\surfinfo.dat", "r");
 
   char *pLine;
-  while ((pLine = CFileLoader::LoadLine(fileId)) != NULL) {
+  while ((pLine = CFileLoader::LoadLine(fileId)) != nullptr) {
     if (*pLine == '#' || *pLine == '\0')
       continue;
 
@@ -172,20 +171,17 @@ void SurfaceInfos_c::LoadSurfaceInfos() {
     m_surfaceInfos[surfaceId].createsPlants = createsPlants;
     m_surfaceInfos[surfaceId].createsObjects = createsObjects;
     m_surfaceInfos[surfaceId].canClimb = canClimb;
-
-    numSurfacesProcessed++;
   }
 
   CFileMgr::CloseFile(fileId);
 }
 
 void SurfaceInfos_c::LoadSurfaceAudioInfos() {
-  int32 numSurfacesProcessed = 0;
 
   s_native fileId = CFileMgr::OpenFile("data\\surfaud.dat", "r");
 
   char *pLine;
-  while ((pLine = CFileLoader::LoadLine(fileId)) != NULL) {
+  while ((pLine = CFileLoader::LoadLine(fileId)) != nullptr) {
     if (*pLine == '#' || *pLine == '\0')
       continue;
 
@@ -208,8 +204,6 @@ void SurfaceInfos_c::LoadSurfaceAudioInfos() {
     m_surfaceInfos[surfaceId].isAudioMetal = isMetal;
     m_surfaceInfos[surfaceId].isAudioLongGrass = isLongGrass;
     m_surfaceInfos[surfaceId].isAudioTile = isTile;
-
-    numSurfacesProcessed++;
   }
 
   CFileMgr::CloseFile(fileId);

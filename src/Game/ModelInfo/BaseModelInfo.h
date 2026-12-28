@@ -72,9 +72,11 @@ protected:
 public:
   CBaseModelInfo();
   virtual ~CBaseModelInfo() {}
-  virtual CAtomicModelInfo *AsAtomicModelInfoPtr() { return NULL; }
-  virtual CDamageAtomicModelInfo *AsDamageAtomicModelInfoPtr() { return NULL; }
-  virtual CLodAtomicModelInfo *AsLodAtomicModelInfoPtr() { return NULL; }
+  virtual CAtomicModelInfo *AsAtomicModelInfoPtr() { return nullptr; }
+  virtual CDamageAtomicModelInfo *AsDamageAtomicModelInfoPtr() {
+    return nullptr;
+  }
+  virtual CLodAtomicModelInfo *AsLodAtomicModelInfoPtr() { return nullptr; }
   virtual uint8 GetModelType() = 0;
   uint32 GetHashKey() { return m_hashKey; }
   // libGTASA's DWARF declares this (BaseModelInfo.h:87); no libGTASA unit
@@ -146,7 +148,7 @@ public:
     else
       m_flags &= ~MI_OWNS_COLMODEL;
   }
-  bool HasColModel() { return m_pColModel != NULL; }
+  bool HasColModel() { return m_pColModel != nullptr; }
   bool DoesItOwnTheColModel() {
     return (m_flags & MI_OWNS_COLMODEL) ? true : false;
   }
@@ -174,7 +176,7 @@ public:
   void ClearTexDictionary();
   void AddTexDictionaryRef();
   void RemoveTexDictionaryRef();
-  virtual CTimeInfo *GetTimeInfo() { return NULL; }
+  virtual CTimeInfo *GetTimeInfo() { return nullptr; }
   virtual void Init();
   virtual void Shutdown();
   virtual void DeleteRwObject() = 0;

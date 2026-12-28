@@ -12,10 +12,10 @@
 CTaskManager::CTaskManager(CPed *pPed) : m_pPed(pPed) {
   int i;
   for (i = 0; i < TASK_PRIORITY_MAX; i++) {
-    m_tasks[i] = NULL;
+    m_tasks[i] = nullptr;
   }
   for (i = 0; i < TASK_SECONDARY_MAX; i++) {
-    m_tasksSecondary[i] = NULL;
+    m_tasksSecondary[i] = nullptr;
   }
 #ifdef PLATFORM_3DS
   m_nPrimaryMask = 0;
@@ -27,11 +27,11 @@ CTaskManager::~CTaskManager() {
   int i;
   for (i = 0; i < TASK_PRIORITY_MAX; i++) {
     delete m_tasks[i];
-    m_tasks[i] = NULL;
+    m_tasks[i] = nullptr;
   }
   for (i = 0; i < TASK_SECONDARY_MAX; i++) {
     delete m_tasksSecondary[i];
-    m_tasksSecondary[i] = NULL;
+    m_tasksSecondary[i] = nullptr;
   }
 #ifdef PLATFORM_3DS
   m_nPrimaryMask = 0;
@@ -43,7 +43,7 @@ void CTaskManager::SetTask(CTask *pTask, const int iPriority,
                            const bool bForceNewTask) {
   if (!pTask && m_tasks[iPriority]) {
     delete m_tasks[iPriority];
-    m_tasks[iPriority] = NULL;
+    m_tasks[iPriority] = nullptr;
 #ifdef PLATFORM_3DS
     m_nPrimaryMask =
         PortPedSecondaryUpdateMask(m_nPrimaryMask, iPriority, false);
@@ -57,7 +57,7 @@ void CTaskManager::SetTask(CTask *pTask, const int iPriority,
       CTask *pSimplestTask = GetSimplestTask(m_tasks[iPriority]);
       if (!pSimplestTask->IsSimpleTask()) {
         delete m_tasks[iPriority];
-        m_tasks[iPriority] = NULL;
+        m_tasks[iPriority] = nullptr;
       }
     }
 #ifdef PLATFORM_3DS
@@ -79,7 +79,7 @@ CTask *CTaskManager::GetActiveTask() const {
       return m_tasks[i];
     }
   }
-  return NULL;
+  return nullptr;
 #endif
 }
 
@@ -92,7 +92,7 @@ CTask *CTaskManager::GetSimplestTask(const int iPriority) const {
 }
 
 CTask *CTaskManager::FindActiveTaskByType(const int iTaskType) const {
-  CTask *pTaskOfType = NULL;
+  CTask *pTaskOfType = nullptr;
   CTask *pTask;
   pTask = GetActiveTask();
 
@@ -122,7 +122,7 @@ CTask *CTaskManager::FindActiveTaskByType(const int iTaskType) const {
 
 CTask *CTaskManager::FindTaskByType(const int iPriority,
                                     const int iTaskType) const {
-  CTask *pTaskOfType = NULL;
+  CTask *pTaskOfType = nullptr;
   CTask *pTask;
 
   pTask = m_tasks[iPriority];
@@ -146,7 +146,7 @@ void CTaskManager::SetTaskSecondary(CTask *pTaskSecondary, const int iType) {
       CTask *pSimplestTask = GetSimplestTask(m_tasksSecondary[iType]);
       if (!pSimplestTask->IsSimpleTask()) {
         delete m_tasksSecondary[iType];
-        m_tasksSecondary[iType] = NULL;
+        m_tasksSecondary[iType] = nullptr;
       }
     }
 #ifdef PLATFORM_3DS
@@ -174,9 +174,9 @@ bool CTaskManager::HasTaskSecondary(const CTask *pTaskSecondary) const {
 
 void CTaskManager::ClearTaskEventResponse() {
   if (m_tasks[TASK_PRIORITY_EVENT_RESPONSE_TEMP]) {
-    SetTask(NULL, TASK_PRIORITY_EVENT_RESPONSE_TEMP, false);
+    SetTask(nullptr, TASK_PRIORITY_EVENT_RESPONSE_TEMP, false);
   } else if (m_tasks[TASK_PRIORITY_EVENT_RESPONSE_NONTEMP]) {
-    SetTask(NULL, TASK_PRIORITY_EVENT_RESPONSE_NONTEMP, false);
+    SetTask(nullptr, TASK_PRIORITY_EVENT_RESPONSE_NONTEMP, false);
   }
 }
 
@@ -241,7 +241,7 @@ void CTaskManager::ManageTasks() {
 #endif
       if (!pSimplestTask->IsSimpleTask()) {
         delete m_tasks[iPriority];
-        m_tasks[iPriority] = NULL;
+        m_tasks[iPriority] = nullptr;
         m_nPrimaryMask =
             PortPedSecondaryUpdateMask(m_nPrimaryMask, iPriority, false);
         return;
@@ -313,7 +313,7 @@ void CTaskManager::ManageTasks() {
       pSimplestTask = GetSimplestTask(m_tasks[iPriority]);
       if (!pSimplestTask->IsSimpleTask()) {
         delete m_tasks[iPriority];
-        m_tasks[iPriority] = NULL;
+        m_tasks[iPriority] = nullptr;
 #ifdef PLATFORM_3DS
         m_nPrimaryMask =
             PortPedSecondaryUpdateMask(m_nPrimaryMask, iPriority, false);
@@ -337,7 +337,7 @@ void CTaskManager::ManageTasks() {
           pSimplestTask = GetSimplestTask(m_tasks[iPriority]);
           if (!pSimplestTask->IsSimpleTask()) {
             delete m_tasks[iPriority];
-            m_tasks[iPriority] = NULL;
+            m_tasks[iPriority] = nullptr;
 #ifdef PLATFORM_3DS
             m_nPrimaryMask =
                 PortPedSecondaryUpdateMask(m_nPrimaryMask, iPriority, false);
@@ -351,7 +351,7 @@ void CTaskManager::ManageTasks() {
           SetNextSubTask(pSimplestTask->GetParent());
           if (!m_tasks[iPriority]->GetSubTask()) {
             delete m_tasks[iPriority];
-            m_tasks[iPriority] = NULL;
+            m_tasks[iPriority] = nullptr;
 #ifdef PLATFORM_3DS
             m_nPrimaryMask =
                 PortPedSecondaryUpdateMask(m_nPrimaryMask, iPriority, false);
@@ -439,7 +439,7 @@ void CTaskManager::ManageTasks() {
         pSimplestTask = GetSimplestTask(pTaskSecondary);
         if (!pSimplestTask->IsSimpleTask()) {
           delete pTaskSecondary;
-          m_tasksSecondary[i] = NULL;
+          m_tasksSecondary[i] = nullptr;
 #ifdef PLATFORM_3DS
           m_nSecondaryMask =
               PortPedSecondaryUpdateMask(m_nSecondaryMask, i, false);
@@ -451,7 +451,7 @@ void CTaskManager::ManageTasks() {
             SetNextSubTask(pSimplestTask->GetParent());
             if (!pTaskSecondary->GetSubTask()) {
               delete pTaskSecondary;
-              m_tasksSecondary[i] = NULL;
+              m_tasksSecondary[i] = nullptr;
 #ifdef PLATFORM_3DS
               m_nSecondaryMask =
                   PortPedSecondaryUpdateMask(m_nSecondaryMask, i, false);
@@ -471,11 +471,11 @@ void CTaskManager::Flush() {
   int i;
   for (i = 0; i < TASK_PRIORITY_MAX; i++) {
     delete m_tasks[i];
-    m_tasks[i] = NULL;
+    m_tasks[i] = nullptr;
   }
   for (i = 0; i < TASK_SECONDARY_MAX; i++) {
     delete m_tasksSecondary[i];
-    m_tasksSecondary[i] = NULL;
+    m_tasksSecondary[i] = nullptr;
   }
 #ifdef PLATFORM_3DS
   m_nPrimaryMask = 0;
@@ -488,9 +488,9 @@ void CTaskManager::FlushImmediately() {
   for (i = 0; i < TASK_PRIORITY_MAX; i++) {
     if (m_tasks[i]) {
       if (m_tasks[i]->MakeAbortable(m_pPed, CTask::ABORT_PRIORITY_IMMEDIATE,
-                                    NULL)) {
+                                    nullptr)) {
         delete m_tasks[i];
-        m_tasks[i] = NULL;
+        m_tasks[i] = nullptr;
 #ifdef PLATFORM_3DS
         m_nPrimaryMask = PortPedSecondaryUpdateMask(m_nPrimaryMask, i, false);
 #endif
@@ -500,9 +500,9 @@ void CTaskManager::FlushImmediately() {
   for (i = 0; i < TASK_SECONDARY_MAX; i++) {
     if (m_tasksSecondary[i]) {
       if (m_tasksSecondary[i]->MakeAbortable(
-              m_pPed, CTask::ABORT_PRIORITY_IMMEDIATE, NULL)) {
+              m_pPed, CTask::ABORT_PRIORITY_IMMEDIATE, nullptr)) {
         delete m_tasksSecondary[i];
-        m_tasksSecondary[i] = NULL;
+        m_tasksSecondary[i] = nullptr;
 #ifdef PLATFORM_3DS
         m_nSecondaryMask =
             PortPedSecondaryUpdateMask(m_nSecondaryMask, i, false);
@@ -513,7 +513,7 @@ void CTaskManager::FlushImmediately() {
 }
 
 void CTaskManager::SetNextSubTask(CTask *pTask) {
-  if (pTask == NULL)
+  if (pTask == nullptr)
     return;
 
   CTaskComplex *pComplexTask = (CTaskComplex *)pTask;
@@ -523,13 +523,13 @@ void CTaskManager::SetNextSubTask(CTask *pTask) {
     pComplexTask->SetSubTask(pSubTask);
     AddSubTasks(pSubTask);
   } else {
-    pComplexTask->SetSubTask(NULL);
+    pComplexTask->SetSubTask(nullptr);
     SetNextSubTask(pComplexTask->GetParent());
   }
 }
 
 CTask *CTaskManager::GetSimplestTask(CTask *pTask) {
-  CTask *pSimplestTask = NULL;
+  CTask *pSimplestTask = nullptr;
   while (pTask) {
     pSimplestTask = pTask;
     pTask = pTask->GetSubTask();
@@ -538,7 +538,7 @@ CTask *CTaskManager::GetSimplestTask(CTask *pTask) {
 }
 
 void CTaskManager::ParentsControlChildren(CTask *pTask) {
-  if (pTask == NULL)
+  if (pTask == nullptr)
     return;
 
   if (pTask->IsSimpleTask())
@@ -549,7 +549,7 @@ void CTaskManager::ParentsControlChildren(CTask *pTask) {
   CTask *pNewSubTask = pComplexTask->ControlSubTask(m_pPed);
 
   if (pOldSubTask != pNewSubTask) {
-    pOldSubTask->MakeAbortable(m_pPed, CTask::ABORT_PRIORITY_URGENT, NULL);
+    pOldSubTask->MakeAbortable(m_pPed, CTask::ABORT_PRIORITY_URGENT, nullptr);
     pComplexTask->SetSubTask(pNewSubTask);
     AddSubTasks(pNewSubTask);
   } else {

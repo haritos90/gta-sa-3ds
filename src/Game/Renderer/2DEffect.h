@@ -284,9 +284,8 @@ public:
   };
   int m_userTypes[MAX_NUM_USER_TYPES];
   int m_userTypesByPedType[MAX_NUM_USER_TYPES];
-  bool m_bUseList;   // 0x20
-  CEffectUserList(); // defined in 2dEffect.cpp, ahead of
-                     // CScripted2dEffects::Init: FAKEMATCH (#4399)
+  bool m_bUseList; // 0x20
+  CEffectUserList() { Flush(); }
   ~CEffectUserList() {}
   void Flush();
   // libGTASA's DWARF declares this (2DEffect.h:571); no libGTASA unit defines
@@ -408,22 +407,22 @@ inline void C2dEffect::Shutdown() {
   if (m_type == ET_LIGHT) {
     if (attr.l.m_pCoronaTex) {
       RwTextureDestroy(attr.l.m_pCoronaTex);
-      attr.l.m_pCoronaTex = NULL;
+      attr.l.m_pCoronaTex = nullptr;
     }
 
     if (attr.l.m_pShadowTex) {
       RwTextureDestroy(attr.l.m_pShadowTex);
-      attr.l.m_pShadowTex = NULL;
+      attr.l.m_pShadowTex = nullptr;
     }
   } else if (m_type == ET_ROADSIGN) {
     if (attr.rs.textTabPtr) {
       CMemoryMgr::Free(attr.rs.textTabPtr);
-      attr.rs.textTabPtr = NULL;
+      attr.rs.textTabPtr = nullptr;
     }
 
     if (attr.rs.m_rsAtomic) {
       DESTROYATOMIC(attr.rs.m_rsAtomic);
-      attr.rs.m_rsAtomic = NULL;
+      attr.rs.m_rsAtomic = nullptr;
     }
   }
 }
@@ -448,7 +447,11 @@ inline uint32 RpGeometryGetNum2dEffects(RpGeometry *pGeom) {
 inline C2dEffect *RpGeometryGet2dEffect(RpGeometry *pGeom, uint32 index) {
   // #4452: the effects follow the plugin data's 4-byte count
   // (RpGeometryGet2dEffectCount's word)
+  // CBaseModelInfo::Get2dEffect calls this only with a geometry: with none, its
+  // callers' index stays under m_num2dEffects, so the store's effects are read
+  // NOLINTBEGIN(clang-analyzer-core.NullDereference)
   C2dEffect *pEffects =
       (C2dEffect *)(*RWPLUGINOFFSET(uint8 *, pGeom, g2dEffectPluginOffset) + 4);
+  // NOLINTEND(clang-analyzer-core.NullDereference)
   return &pEffects[index];
 }

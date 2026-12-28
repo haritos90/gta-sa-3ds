@@ -9,6 +9,9 @@
 #include "../RwStuff/setup.h"
 #include "../skeleton/skeleton.h"
 #include "Sprite.h"
+#ifndef PLATFORM_3DS
+#include "VectorArt.h"
+#endif
 #include "font.h"
 // the original's file works out Camera.h's constants at startup (855340, #383)
 #include "../Core/Camera.h"
@@ -24,7 +27,7 @@ float CSprite2d::NearScreenZ;
 int32 CSprite2d::nextBufferVertex;
 int32 CSprite2d::nextBufferIndex;
 
-CSprite2d::CSprite2d() { mpTexture = NULL; }
+CSprite2d::CSprite2d() { mpTexture = nullptr; }
 
 CSprite2d::~CSprite2d() { Delete(); }
 
@@ -92,21 +95,21 @@ void CSprite2d::ClearHudAnchor() {
 void CSprite2d::Delete() {
   if (mpTexture) {
     RwTextureDestroy(mpTexture);
-    mpTexture = NULL;
+    mpTexture = nullptr;
   }
 }
 
 void CSprite2d::SetRecipNearClip() {}
 
-void CSprite2d::SetTexture(char *pFilename) {
+void CSprite2d::SetTexture(const char *pFilename) {
   Delete();
 
   if (pFilename) {
-    mpTexture = RwTextureRead(pFilename, NULL);
+    mpTexture = RwTextureRead(pFilename, nullptr);
   }
 }
 
-void CSprite2d::SetTexture(char *pFilename, char *pMaskFilename) {
+void CSprite2d::SetTexture(const char *pFilename, const char *pMaskFilename) {
   if (pFilename && pMaskFilename)
     mpTexture = RwTextureRead(pFilename, pMaskFilename);
 }
@@ -115,12 +118,12 @@ RwTexture *CSprite2d::SetAddressingUV(RwTextureAddressMode addressU,
                                       RwTextureAddressMode addressV) {
   if (mpTexture) {
     RwTexture *tex1 = RwTextureSetAddressingU(mpTexture, addressU);
-    RwTexture *tex2 = RwTextureSetAddressingV(mpTexture, addressV);
+    RwTextureSetAddressingV(mpTexture, addressV);
 
     return tex1;
   }
 
-  return NULL;
+  return nullptr;
 }
 
 RwTexture *CSprite2d::SetAddressing(RwTextureAddressMode address) {
@@ -130,7 +133,7 @@ RwTexture *CSprite2d::SetAddressing(RwTextureAddressMode address) {
     return mpTexture;
   }
 
-  return NULL;
+  return nullptr;
 }
 
 void CSprite2d::InitPerFrame() {
@@ -180,14 +183,14 @@ void CSprite2d::Draw(float x, float y, float Width, float Height,
   SetVertices(CRect(x, y, x + Width, y + Height), rgba, rgba, rgba, rgba);
   SetRenderState();
   RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, maVertices, 4);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
 }
 
 void CSprite2d::Draw(const CRect &Rectangle, const CRGBA &rgba) {
   SetVertices(Rectangle, rgba, rgba, rgba, rgba);
   SetRenderState();
   RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, maVertices, 4);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
 }
 
 void CSprite2d::DrawWithBilinearOffset(const CRect &Rectangle,
@@ -208,7 +211,7 @@ void CSprite2d::Draw(const CRect &Rectangle, const CRGBA &rgba, float tu1,
               tu4, tv4);
   SetRenderState();
   RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, maVertices, 4);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
 }
 
 void CSprite2d::Draw(const CRect &Rectangle, const CRGBA &TopLeftrgba,
@@ -218,7 +221,7 @@ void CSprite2d::Draw(const CRect &Rectangle, const CRGBA &TopLeftrgba,
               BottomRightrgba);
   SetRenderState();
   RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, maVertices, 4);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
 }
 
 void CSprite2d::Draw(float x1, float y1, float x2, float y2, float x3, float y3,
@@ -226,14 +229,14 @@ void CSprite2d::Draw(float x1, float y1, float x2, float y2, float x3, float y3,
   SetVertices(x1, y1, x2, y2, x3, y3, x4, y4, rgba, rgba, rgba, rgba);
   SetRenderState();
   RwIm2DRenderPrimitive_BUGFIX(rwPRIMTYPETRIFAN, maVertices, 4);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
 }
 
 void CSprite2d::Draw2DPolygon(float x1, float y1, float x2, float y2, float x3,
                               float y3, float x4, float y4, const CRGBA &rgba) {
   SetVertices(x1, y1, x2, y2, x3, y3, x4, y4, rgba, rgba, rgba, rgba);
 
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
   RwRenderStateSet(rwRENDERSTATESHADEMODE, (void *)rwSHADEMODEFLAT);
 
   if (rgba.alpha == 255)
@@ -253,9 +256,9 @@ void CSprite2d::Draw2DPolygon(float x1, float y1, float x2, float y2, float x3,
 #define BORDER_WIDTH (2.0f * HUD_MULT_X)
 
 void CSprite2d::DrawBarChart(float x, float y, uint16 w, uint8 h, float value,
-                             int8 increase, bool legend, bool border, CRGBA c,
-                             CRGBA c2) {
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+                             int8 increase, bool legend, bool border,
+                             const CRGBA &c, const CRGBA &c2) {
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
   RwRenderStateSet(rwRENDERSTATESHADEMODE, (void *)rwSHADEMODEFLAT);
 
   if (value < 0.0f)
@@ -609,14 +612,21 @@ void CSprite2d::SetVertices(RwIm2DVertex *pVerts, const CRect &Rectangle,
 }
 
 void CSprite2d::SetRenderState() {
-  if (mpTexture == NULL)
-    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  if (mpTexture == nullptr)
+    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
   else
+    // the sprite's vector icon with Vector Map and Icons on (#5977), else its
+    // texture's raster, as PC
+#ifdef PLATFORM_3DS
     RwRenderStateSet(rwRENDERSTATETEXTURERASTER, RwTextureGetRaster(mpTexture));
+#else
+    RwRenderStateSet(rwRENDERSTATETEXTURERASTER,
+                     CVectorArt::SpriteRaster(mpTexture));
+#endif
 }
 
 void CSprite2d::DrawRect(const CRect &Rectangle, const CRGBA &rgba) {
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
 
   SetVertices(Rectangle, rgba, rgba, rgba, rgba);
 
@@ -638,7 +648,7 @@ void CSprite2d::DrawTxRect(const CRect &Rectangle, const CRGBA &rgba) {
 void CSprite2d::DrawRect(const CRect &Rectangle, const CRGBA &topleftrgba,
                          const CRGBA &toprightrgba, const CRGBA &bottomleftrgba,
                          const CRGBA &bottomrightrgba) {
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
 
   SetVertices(Rectangle, topleftrgba, toprightrgba, bottomleftrgba,
               bottomrightrgba);
@@ -653,7 +663,7 @@ void CSprite2d::DrawRectXLU(const CRect &Rectangle, const CRGBA &topleftrgba,
   SetVertices(Rectangle, topleftrgba, toprightrgba, bottomleftrgba,
               bottomrightrgba);
 
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
@@ -704,7 +714,7 @@ void CSprite2d::DrawCircleAtNearClip(const CVector2D &CenterOfCircle,
 
   NumDegreesEachSection = 360 / NumOfSectionsToCircle;
 
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
 
   for (counter = 0; counter < NumOfSectionsToCircle; counter++) {

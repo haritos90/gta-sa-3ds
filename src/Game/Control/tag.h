@@ -17,10 +17,10 @@ class CVector;
 
 class CTagManager {
 public:
-  typedef struct {
+  struct TagDesc {
     CEntity *m_pEntity;
     uint8 m_alpha;
-  } TagDesc;
+  };
 
 private:
   static CTagManager::TagDesc ms_tagDesc[MAX_NUM_TAGS];

@@ -34,6 +34,14 @@ typedef char RwChar;
 #define MACRO_STOP while (0)
 
 /* an enum's force-to-32-bits member's value */
+/* a switch case that falls into the next on purpose, in C ([[fallthrough]] is
+   C++'s and C23's): clang's and gcc's attribute, nothing elsewhere */
+#if defined(__clang__) || defined(__GNUC__)
+#define RW_FALLTHROUGH __attribute__((fallthrough))
+#else
+#define RW_FALLTHROUGH ((void)0)
+#endif
+
 #define RWFORCEENUMSIZEINT ((RwInt32)((~((RwUInt32)0)) >> 1))
 
 /* the library's build number, after its version */
@@ -85,13 +93,14 @@ typedef char RwChar;
 #define RwFixedToReal(a) ((RwReal)(((RwReal)(a)) * ((RwReal)(1.0f / 65536.0f))))
 
 /* data streamed in RenderWare's own byte order, which is PC's: nothing to
- * convert */
-#define RwMemLittleEndian16(mem, size) (mem)
-#define RwMemLittleEndian32(mem, size) (mem)
-#define RwMemNative16(mem, size) (mem)
-#define RwMemNative32(mem, size) (mem)
-#define RwMemRealToFloat32(mem, size) (mem)
-#define RwMemFloat32ToReal(mem, size) (mem)
+ * convert (void expressions: every call is a statement, so none is an unused
+ * value) */
+#define RwMemLittleEndian16(mem, size) ((void)(mem), (void)(size))
+#define RwMemLittleEndian32(mem, size) ((void)(mem), (void)(size))
+#define RwMemNative16(mem, size) ((void)(mem), (void)(size))
+#define RwMemNative32(mem, size) ((void)(mem), (void)(size))
+#define RwMemRealToFloat32(mem, size) ((void)(mem), (void)(size))
+#define RwMemFloat32ToReal(mem, size) ((void)(mem), (void)(size))
 
 /* memory hints: the duration in the low bits, the flags above it, a module id
  * in the rest */
@@ -554,6 +563,9 @@ RW_3DS_INLINE void _rwSqrtInvSqrtInline3ds(RwReal *root, RwReal *recip,
     (o)->y = (((a)->y) - ((b)->y));                                            \
     (o)->z = (((a)->z) - ((b)->z));                                            \
   }
+/* RenderWare's TRUE replaces one defined before it (windows.h's is 1), as it
+ * always has: said out loud, not as a redefinition (#5854: MSVC's C4005) */
+#undef TRUE
 #define TRUE !FALSE
 #define _RW_GET_FLOAT_WORD(i, d)                                               \
   do {                                                                         \
@@ -712,7 +724,8 @@ typedef struct RwRGBA RwRGBA;
 typedef struct RwChunkGroup RwChunkGroup;
 
 enum RwErrorCodeCommon {
-  E_RW_NOERROR = -2147483648,
+  /* INT_MIN: -2147483648 negates an unsigned constant in C (MSVC's C4146) */
+  E_RW_NOERROR = -2147483647 - 1,
   E_RW_BADENGINESTATE,
   E_RW_BADOPEN,
   E_RW_BADPARAM,

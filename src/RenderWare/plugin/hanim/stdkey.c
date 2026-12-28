@@ -4,10 +4,6 @@
 #include <rwcore.h>
 #include <stdint.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/plugin/hanim/stdkey.c#1 $";
-
 /* The standard key frame scheme of the animation plugin: the SDK's
    plugin/hanim/stdkey.obj in rphanim.lib, which has the game's bytes for all
    eight functions (filed under rphanim.cpp's chunk, #349). */

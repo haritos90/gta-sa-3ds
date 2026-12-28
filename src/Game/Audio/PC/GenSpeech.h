@@ -215,7 +215,7 @@ enum GenSpeechVoices {
   VOICE_GEN_END,
 };
 
-char gGenSpeechVoiceLookup[209][20] = {
+inline char gGenSpeechVoiceLookup[209][20] = {
     // clang-format off
     "VOICE_GEN_BBDYG1",
     "VOICE_GEN_BBDYG2",
@@ -429,7 +429,7 @@ char gGenSpeechVoiceLookup[209][20] = {
     // clang-format on
 };
 
-short gGenSpeechVoiceToBankLookup[209] = {
+inline short gGenSpeechVoiceToBankLookup[209] = {
     // clang-format off
     429, 430, 431, 432, 433, 434, 435, 436, 437, 438, 439, 440, 441, 442, 443, 444,
     445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456, 457, 458, 459, 460,
@@ -448,7 +448,7 @@ short gGenSpeechVoiceToBankLookup[209] = {
     // clang-format on
 };
 
-unsigned char gGenSpeechLookup[103][209][2] = {
+inline unsigned char gGenSpeechLookup[103][209][2] = {
     // clang-format off
     0, 2, 0, 2, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
     255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,

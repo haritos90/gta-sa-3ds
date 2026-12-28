@@ -29,17 +29,18 @@ CObject *CDummyObject::CreateObject() {
   CObject *pObject = CObject::Create(this);
   m_nFlags.bImBeingRendered = false;
 
-  if (pObject == NULL)
-    return NULL;
+  if (pObject == nullptr)
+    return nullptr;
 
   // brain type 1: an object's script brain
-  CTheScripts::ScriptsForBrains.CheckIfNewEntityNeedsScript(pObject, 1, NULL);
+  CTheScripts::ScriptsForBrains.CheckIfNewEntityNeedsScript(pObject, 1,
+                                                            nullptr);
 
   m_nFlags.bIsVisible = false;
   m_nFlags.bUsesCollision = false;
 
   pObject->SetLod(GetLod());
-  SetLod(NULL);
+  SetLod(nullptr);
 
   return pObject;
 }
@@ -64,5 +65,5 @@ void CDummyObject::UpdateFromObject(CObject *pObject) {
   }
 
   SetLod(pObject->GetLod());
-  pObject->SetLod(NULL);
+  pObject->SetLod(nullptr);
 }

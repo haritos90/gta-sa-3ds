@@ -73,7 +73,7 @@ void PortHangWaitForUser(bool waiting);
 // What the calling thread is about to wait on, for the report (a constant
 // string; `object` the semaphore, mutex or channel), and NULL once the wait is
 // over
-void PortWaitNote(const char *what, const void *object = 0);
+void PortWaitNote(const char *what, const void *object = nullptr);
 // A code address as "<address> <function>+<offset>", named from the exe's
 // symbols file or the library's (for a trace's caller)
 void PortDescribeAddress(const void *address, char *text, unsigned size);

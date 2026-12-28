@@ -30,7 +30,7 @@ protected:
   RQTargetDepthType depthType;
   RQRenderTarget *sharedDepth;
   RQRenderTarget(RQTargetColorType cType, RQTargetDepthType dType)
-      : colorType(cType), depthType(dType), sharedDepth(NULL) {}
+      : colorType(cType), depthType(dType), sharedDepth(nullptr) {}
 
 public:
   unsigned int GetWidth() const { return targetTexture->GetWidth(); }

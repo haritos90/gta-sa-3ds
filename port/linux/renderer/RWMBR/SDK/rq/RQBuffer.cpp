@@ -23,7 +23,7 @@ void RQVertexBuffer::Update(const void *data, unsigned int size) {
 
 void RQVertexBuffer::Set(RQVertexBuffer *buffer) {
   if (RQVertexState::curState)
-    RQVertexState::Apply(NULL);
+    RQVertexState::Apply(nullptr);
   if (curBuffer != buffer) {
     bufferChanged = true;
     curBuffer = buffer;
@@ -39,12 +39,12 @@ void RQVertexBuffer::Set(RQVertexBuffer *buffer) {
 void RQVertexBuffer::Set(const void *data, unsigned int size,
                          void (*QueueCPUData)()) {
   if (RQVertexState::curState)
-    RQVertexState::Apply(NULL);
+    RQVertexState::Apply(nullptr);
   if (curBuffer) {
-    curBuffer = NULL;
+    curBuffer = nullptr;
     renderQueue->QueueCommand(rqVertexBufferSelect);
     {
-      const RQVertexBuffer *send = NULL;
+      const RQVertexBuffer *send = nullptr;
       renderQueue->QueueData(&send, sizeof(send));
     }
     renderQueue->ApplyQueued();
@@ -62,10 +62,10 @@ void RQVertexBuffer::Set(const void *data, unsigned int size,
 
 void RQVertexBuffer::Delete(RQVertexBuffer *toDelete) {
   if (curBuffer == toDelete) {
-    curBuffer = NULL;
+    curBuffer = nullptr;
     renderQueue->QueueCommand(rqVertexBufferSelect);
     {
-      const RQVertexBuffer *send = NULL;
+      const RQVertexBuffer *send = nullptr;
       renderQueue->QueueData(&send, sizeof(send));
     }
     renderQueue->ApplyQueued();
@@ -98,7 +98,7 @@ void RQIndexBuffer::Update(const void *data, unsigned int size) {
 
 void RQIndexBuffer::Set(RQIndexBuffer *buffer) {
   if (RQVertexState::curState)
-    RQVertexState::Apply(NULL);
+    RQVertexState::Apply(nullptr);
   if (curBuffer != buffer) {
     curBuffer = buffer;
     renderQueue->QueueCommand(rqIndexBufferSelect);
@@ -115,12 +115,12 @@ void RQIndexBuffer::Set(const void *data, unsigned int size) {
   if (size & 3)
     newSize = (size + 3) & ~3;
   if (RQVertexState::curState)
-    RQVertexState::Apply(NULL);
+    RQVertexState::Apply(nullptr);
   if (curBuffer) {
-    curBuffer = NULL;
+    curBuffer = nullptr;
     renderQueue->QueueCommand(rqIndexBufferSelect);
     {
-      const RQIndexBuffer *send = NULL;
+      const RQIndexBuffer *send = nullptr;
       renderQueue->QueueData(&send, sizeof(send));
     }
     renderQueue->ApplyQueued();
@@ -134,10 +134,10 @@ void RQIndexBuffer::Set(const void *data, unsigned int size) {
 
 void RQIndexBuffer::Delete(RQIndexBuffer *toDelete) {
   if (curBuffer == toDelete) {
-    curBuffer = NULL;
+    curBuffer = nullptr;
     renderQueue->QueueCommand(rqIndexBufferSelect);
     {
-      const RQIndexBuffer *send = NULL;
+      const RQIndexBuffer *send = nullptr;
       renderQueue->QueueData(&send, sizeof(send));
     }
     renderQueue->ApplyQueued();
@@ -152,7 +152,7 @@ void RQIndexBuffer::Delete(RQIndexBuffer *toDelete) {
 
 void RQSetDescription(const RQVertexBufferDescription &desc) {
   if (RQVertexState::curState)
-    RQVertexState::Apply(NULL);
+    RQVertexState::Apply(nullptr);
   if (desc != cachedDescription || bufferChanged) {
     cachedDescription = desc;
     renderQueue->QueueCommand(rqSetVertexDescription);
@@ -168,7 +168,7 @@ void RQSetDescription(const RQVertexBufferDescription &desc) {
 
 void RQVertexState::Delete(RQVertexState *state) {
   if (curState == state)
-    Apply(NULL);
+    Apply(nullptr);
   renderQueue->QueueCommand(rqVertexStateDelete);
   {
     const RQVertexState *send = state;

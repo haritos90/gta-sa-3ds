@@ -17,7 +17,7 @@ public:
   uint32 m_owner;         // 0x44
 
   CMatrix() {
-    m_pRwMat = NULL;
+    m_pRwMat = nullptr;
     m_owner = false;
   }
   CMatrix(const CMatrix &);
@@ -27,7 +27,7 @@ public:
   // constructor's eax
   CMatrix(RwMatrix *, bool = false);
   explicit CMatrix(float s) {
-    m_pRwMat = NULL;
+    m_pRwMat = nullptr;
     m_owner = false;
     SetScale(s);
   }
@@ -78,6 +78,8 @@ public:
   void Scale(float s) {
     for (int32 i = 0; i < 12; i += 4) {
       (&xx)[i + 0] *= s;
+      // xx, yy, zz are consecutive members, as written
+      // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
       (&xx)[i + 1] *= s;
       (&xx)[i + 2] *= s;
     }
@@ -87,6 +89,8 @@ public:
   void Scale(float sx, float sy, float sz) {
     for (int32 i = 0; i < 12; i += 4) {
       (&xx)[i + 0] *= sx;
+      // the rows are consecutive members, as written
+      // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
       (&xx)[i + 1] *= sy;
       (&xx)[i + 2] *= sz;
     }
@@ -97,6 +101,8 @@ public:
   void ScaleAll(float s) {
     for (int32 i = 0; i < 4; i++) {
       for (int32 j = 0; j < 3; j++)
+        // the rows are consecutive members, as written
+        // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
         (&xx)[i * 4 + j] *= s;
     }
   }

@@ -80,12 +80,12 @@ RwBool _rpMatFXPipelinesCreate() {
 RwBool _rpMatFXPipelinesDestroy() {
   if (openglMatFXWorldSectorPipeline) {
     _rxPipelineDestroy(openglMatFXWorldSectorPipeline);
-    openglMatFXWorldSectorPipeline = NULL;
+    openglMatFXWorldSectorPipeline = nullptr;
   }
 
   if (openglMatFXAtomicPipeline) {
     _rxPipelineDestroy(openglMatFXAtomicPipeline);
-    openglMatFXAtomicPipeline = NULL;
+    openglMatFXAtomicPipeline = nullptr;
   }
 
   return TRUE;
@@ -130,7 +130,7 @@ RxPipeline *RpMatFXGetOpenGLPipeline(RpMatFXOpenGLPipeline openglPipeline) {
     break;
 
   default:
-    pipeline = NULL;
+    pipeline = nullptr;
     break;
   }
 
@@ -164,7 +164,7 @@ void _rpMatFXOpenGLAllInOneRenderCB(RwResEntry *repEntry, void *object,
     // PC D3D9: a material alpha of 0 is drawn (D3D9's blending and alpha test
     // take it away; Android's skipped the mesh), and matfx takes no material
     // colour unlit (no TFACTOR in its stages, unlike D3D9pipe.c's)
-    emu_PCSetMaterialColor(NULL);
+    emu_PCSetMaterialColor(nullptr);
     if (instanceData->vertexAlpha || 0xFF != matColor->alpha) {
       _rwOpenGLSetRenderState(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
     } else {
@@ -187,7 +187,7 @@ void _rpMatFXOpenGLAllInOneRenderCB(RwResEntry *repEntry, void *object,
     }
 
     if (forceBlack) {
-      _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, NULL);
+      _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, nullptr);
       instanceData->DrawStored();
       instanceData++;
       continue;
@@ -209,7 +209,7 @@ void _rpMatFXOpenGLAllInOneRenderCB(RwResEntry *repEntry, void *object,
                .data.bumpMap;
 
       _rpMatFXOpenGLBumpMapRender(instanceData, instanceData->material->texture,
-                                  flags, bumpMapData, NULL);
+                                  flags, bumpMapData, nullptr);
       break;
     }
 
@@ -273,7 +273,7 @@ void _rpMatFXOpenGLAllInOneRenderCB(RwResEntry *repEntry, void *object,
       _rpMatFXOpenGLDualRender(instanceData, instanceData->material->texture,
                                flags, dualData);
       if (baseTransform) {
-        emu_SetTextureMatrixEnabled(NULL, FALSE);
+        emu_SetTextureMatrixEnabled(nullptr, FALSE);
       }
       break;
     }
@@ -357,11 +357,11 @@ RxPipeline *_rpMatFXOpenGLAtomicPipelineCreate() {
       RxPipelineNode *allinonePipeNode;
 
       lockedPipe =
-          RxLockedPipeAddFragment(lockedPipe, NULL, allinoneNodeDef, NULL);
+          RxLockedPipeAddFragment(lockedPipe, nullptr, allinoneNodeDef, NULL);
       lockedPipe = RxLockedPipeUnlock(lockedPipe);
 
-      allinonePipeNode =
-          RxPipelineFindNodeByName(pipe, allinoneNodeDef->name, NULL, NULL);
+      allinonePipeNode = RxPipelineFindNodeByName(pipe, allinoneNodeDef->name,
+                                                  nullptr, nullptr);
 
       RxOpenGLAllInOneSetRenderCallBack(allinonePipeNode,
                                         _rpMatFXOpenGLAllInOneRenderCB);
@@ -380,7 +380,7 @@ RxPipeline *_rpMatFXOpenGLAtomicPipelineCreate() {
     _rxPipelineDestroy(pipe);
   }
 
-  return NULL;
+  return nullptr;
 }
 
 void _rpMatFXOpenGLDefaultRender(RxOpenGLMeshInstanceData *instanceData,
@@ -394,10 +394,10 @@ void _rpMatFXOpenGLDefaultRender(RxOpenGLMeshInstanceData *instanceData,
       _rwOpenGLSetRenderState(rwRENDERSTATETEXTUREFILTER,
                               (void *)RwTextureGetFilterMode(baseTexture));
     } else {
-      _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, NULL);
+      _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, nullptr);
     }
   } else {
-    _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, NULL);
+    _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, nullptr);
   }
 
   instanceData->DrawStored();
@@ -420,13 +420,13 @@ static RxPipeline *openglMatFXWorldSectorPipelineCreate() {
       RxPipelineNode *allinonePipeNode;
 
       lockedPipe = RxLockedPipeAddFragment(
-          lockedPipe, NULL, RxNodeDefinitionGetOpenGLWorldSectorAllInOne(),
+          lockedPipe, nullptr, RxNodeDefinitionGetOpenGLWorldSectorAllInOne(),
           NULL);
       lockedPipe = RxLockedPipeUnlock(lockedPipe);
 
       allinoneNodeDef = RxNodeDefinitionGetOpenGLWorldSectorAllInOne();
-      allinonePipeNode =
-          RxPipelineFindNodeByName(pipe, allinoneNodeDef->name, NULL, NULL);
+      allinonePipeNode = RxPipelineFindNodeByName(pipe, allinoneNodeDef->name,
+                                                  nullptr, nullptr);
 
       RxOpenGLAllInOneSetRenderCallBack(allinonePipeNode,
                                         _rpMatFXOpenGLAllInOneRenderCB);
@@ -438,14 +438,14 @@ static RxPipeline *openglMatFXWorldSectorPipelineCreate() {
     _rxPipelineDestroy(pipe);
   }
 
-  return NULL;
+  return nullptr;
 }
 
 // PC D3D9: what _rwD3D9TextureHasAlpha (d3d9raster.c) answers: the raster's
 // alpha as D3D9's raster extension has it (rasExt->alpha, as barstate.cpp's
 // _rwGLHandleBlend reads it)
 static RwBool openglMatFXTextureHasAlpha(RwTexture *texture) {
-  RwRaster *raster = texture ? RwTextureGetRaster(texture) : NULL;
+  RwRaster *raster = texture ? RwTextureGetRaster(texture) : nullptr;
 
   return raster && RASTEREXTFROMRASTER(raster)->alpha;
 }
@@ -470,7 +470,7 @@ static RwBool openglMatFXApplyEnvMapPC(const MatFXEnvMapData *envMapData,
   RwMatrix result;
   const RwMatrix *transform = &texMat;
 
-  if (tex == NULL) {
+  if (tex == nullptr) {
     return FALSE;
   }
 
@@ -520,13 +520,13 @@ static RwBool openglMatFXApplyEnvMapPC(const MatFXEnvMapData *envMapData,
 static RwBool openglMatFXSetStage1(RwTexture *texture,
                                    const RwMatrix *transform, int op,
                                    float diffuseWeight) {
-  RwRaster *raster = texture ? RwTextureGetRaster(texture) : NULL;
-  RQTexture *tex = raster ? RASTEREXTFROMRASTER(raster)->tex : NULL;
+  RwRaster *raster = texture ? RwTextureGetRaster(texture) : nullptr;
+  RQTexture *tex = raster ? RASTEREXTFROMRASTER(raster)->tex : nullptr;
   float u[4] = {1.0f, 0.0f, 0.0f, 0.0f};
   float v[4] = {0.0f, 1.0f, 0.0f, 0.0f};
   const float w[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
-  if (tex == NULL) {
+  if (tex == nullptr) {
     return FALSE;
   }
 
@@ -576,13 +576,13 @@ static void openglMatFXEnvMapBlendedPass(RxOpenGLMeshInstanceData *instanceData,
   _rwOpenGLGetRenderState(rwRENDERSTATEFOGENABLE, (void *)&fogEnabled);
   _rwOpenGLGetRenderState(rwRENDERSTATEFOGCOLOR, (void *)&fogColor);
 
-  _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, NULL);
+  _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, nullptr);
   _rwOpenGLSetRenderState(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
   _rwOpenGLSetRenderState(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   _rwOpenGLSetRenderState(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
   _rwOpenGLSetRenderState(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
   if (fogEnabled) {
-    _rwOpenGLSetRenderState(rwRENDERSTATEFOGCOLOR, (void *)0);
+    _rwOpenGLSetRenderState(rwRENDERSTATEFOGCOLOR, (void *)nullptr);
   }
 
   instanceData->DrawStored();
@@ -593,9 +593,10 @@ static void openglMatFXEnvMapBlendedPass(RxOpenGLMeshInstanceData *instanceData,
         (void *)(u_native)RWRGBALONG(fogColor.red, fogColor.green,
                                      fogColor.blue, fogColor.alpha));
   }
-  _rwOpenGLSetRenderState(rwRENDERSTATEZWRITEENABLE, (void *)zWriteEnabled);
+  _rwOpenGLSetRenderState(rwRENDERSTATEZWRITEENABLE,
+                          (void *)(intptr_t)zWriteEnabled);
   _rwOpenGLSetRenderState(rwRENDERSTATEVERTEXALPHAENABLE,
-                          (void *)vertexAlphaEnabled);
+                          (void *)(intptr_t)vertexAlphaEnabled);
   _rwOpenGLSetRenderState(rwRENDERSTATESRCBLEND, (void *)srcBlend);
   _rwOpenGLSetRenderState(rwRENDERSTATEDESTBLEND, (void *)destBlend);
 
@@ -653,10 +654,10 @@ static void openglMatFXEnvMapRenderMP(RxOpenGLMeshInstanceData *instanceData,
           _rwOpenGLSetRenderState(rwRENDERSTATETEXTUREFILTER,
                                   (void *)RwTextureGetFilterMode(baseTexture));
         } else {
-          _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, NULL);
+          _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, nullptr);
         }
       } else {
-        _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, NULL);
+        _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, nullptr);
       }
 
       instanceData->DrawStored();
@@ -679,11 +680,11 @@ static void openglMatFXBumpLight(const MatFXBumpMapData *bumpMapData,
                                  RwBool *directional) {
   RwFrame *frame = bumpMapData->frame;
   RwMatrix invWorldMatrix;
-  RpLight *light = NULL;
+  RpLight *light = nullptr;
   const RwLLLink *cur;
   const RwLLLink *end;
 
-  if (frame == NULL) {
+  if (frame == nullptr) {
     frame = RwCameraGetFrame(RwCameraGetCurrentCamera());
   }
 
@@ -704,9 +705,9 @@ static void openglMatFXBumpLight(const MatFXBumpMapData *bumpMapData,
   }
 
   *directional =
-      light != NULL && (RpLightGetType(light) == rpLIGHTDIRECTIONAL ||
-                        RpLightGetType(light) == rpLIGHTSPOT ||
-                        RpLightGetType(light) == rpLIGHTSPOTSOFT);
+      light != nullptr && (RpLightGetType(light) == rpLIGHTDIRECTIONAL ||
+                           RpLightGetType(light) == rpLIGHTSPOT ||
+                           RpLightGetType(light) == rpLIGHTSPOTSOFT);
   if (*directional) {
     RwV3d direction;
 
@@ -738,7 +739,7 @@ static openglMatFXBumpVertex *
 openglMatFXCalcBumpUVs(RxOpenGLMeshInstanceData *instanceData,
                        const RpAtomic *atomic,
                        const MatFXBumpMapData *bumpMapData) {
-  static openglMatFXBumpVertex *vertices = NULL;
+  static openglMatFXBumpVertex *vertices = nullptr;
   static RwUInt32 numAllocated = 0;
   const RpGeometry *geometry = RpAtomicGetGeometry(atomic);
   const RwUInt32 numVerts = instanceData->numVertices;
@@ -754,7 +755,7 @@ openglMatFXCalcBumpUVs(RxOpenGLMeshInstanceData *instanceData,
   RwUInt32 i;
 
   if (!positions || !texCoords || !instanceData->indexData) {
-    return NULL;
+    return nullptr;
   }
 
   if (numVerts > numAllocated) {
@@ -763,7 +764,7 @@ openglMatFXCalcBumpUVs(RxOpenGLMeshInstanceData *instanceData,
                                                sizeof(openglMatFXBumpVertex));
     numAllocated = vertices ? numVerts : 0;
     if (!vertices) {
-      return NULL;
+      return nullptr;
     }
   }
 
@@ -876,7 +877,7 @@ static void openglMatFXBumpMapRenderMP(RxOpenGLMeshInstanceData *instanceData,
       (const MatFXBumpMapData *)bumpMapDataVoid;
   const MatFXEnvMapData *envMapData = (const MatFXEnvMapData *)envMapDataVoid;
   RwTexture *bumpTexture = bumpMapData->texture;
-  openglMatFXBumpVertex *vertices = NULL;
+  openglMatFXBumpVertex *vertices = nullptr;
 
   // PC: without a bump texture, a base texture with alpha is the bump map
   // (_rpMatFXD3D9AtomicMatFXBumpMapRender)
@@ -894,7 +895,7 @@ static void openglMatFXBumpMapRenderMP(RxOpenGLMeshInstanceData *instanceData,
   }
 
   if (vertices &&
-      openglMatFXSetStage1(bumpTexture, NULL, EMU_PCSTAGE_BUMPMAP, 0.0f)) {
+      openglMatFXSetStage1(bumpTexture, nullptr, EMU_PCSTAGE_BUMPMAP, 0.0f)) {
     const RpGeometry *geometry =
         RpAtomicGetGeometry((const RpAtomic *)openglMatFXObject);
     const RwUInt32 geomFlags = RpGeometryGetFlags(geometry);
@@ -955,7 +956,7 @@ static void openglMatFXBumpMapRenderMP(RxOpenGLMeshInstanceData *instanceData,
       emu_glEnable(GL_BLEND);
     }
     _rwOpenGLSetRenderState(rwRENDERSTATEVERTEXALPHAENABLE,
-                            (void *)vertexAlphaEnabled);
+                            (void *)(intptr_t)vertexAlphaEnabled);
 
     emu_PCResetEnvMap();
 
@@ -981,7 +982,7 @@ static void openglMatFXDualRenderMP(RxOpenGLMeshInstanceData *instanceData,
   const rpMatFXMaterialData *matFXData =
       *MATFXMATERIALGETDATA(instanceData->material);
   RwTexture *dualTexture = dualData->texture;
-  const RwMatrix *dualTransform = NULL;
+  const RwMatrix *dualTransform = nullptr;
   const RwBlendFunction srcBlendMode = dualData->srcBlendMode;
   const RwBlendFunction dstBlendMode = dualData->dstBlendMode;
   const RwBool modulate =
@@ -1074,8 +1075,8 @@ static void openglMatFXDualRenderMP(RxOpenGLMeshInstanceData *instanceData,
     }
 
     if (stage1) {
-      emu_SetTextureMatrixEnabled(NULL, FALSE);
-      _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, NULL);
+      emu_SetTextureMatrixEnabled(nullptr, FALSE);
+      _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, nullptr);
     } else if (flags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) {
       RwRaster *dualRaster = RwTextureGetRaster(dualTexture);
 
@@ -1084,7 +1085,7 @@ static void openglMatFXDualRenderMP(RxOpenGLMeshInstanceData *instanceData,
       _rwOpenGLSetRenderState(rwRENDERSTATETEXTUREFILTER,
                               (void *)RwTextureGetFilterMode(dualTexture));
     } else {
-      _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, NULL);
+      _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, nullptr);
     }
 
     _rwOpenGLSetRenderState(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
@@ -1099,7 +1100,7 @@ static void openglMatFXDualRenderMP(RxOpenGLMeshInstanceData *instanceData,
 
     if (fogEnabled) {
       if (dstBlendMode == rwBLENDONE) {
-        _rwOpenGLSetRenderState(rwRENDERSTATEFOGCOLOR, (void *)0);
+        _rwOpenGLSetRenderState(rwRENDERSTATEFOGCOLOR, (void *)nullptr);
       } else if (srcBlendMode == rwBLENDDESTCOLOR ||
                  dstBlendMode == rwBLENDSRCCOLOR) {
         _rwOpenGLSetRenderState(rwRENDERSTATEFOGCOLOR,
@@ -1123,10 +1124,11 @@ static void openglMatFXDualRenderMP(RxOpenGLMeshInstanceData *instanceData,
     }
 
     _rwOpenGLSetRenderState(rwRENDERSTATEVERTEXALPHAENABLE,
-                            (void *)vertexAlphaEnabled);
+                            (void *)(intptr_t)vertexAlphaEnabled);
     _rwOpenGLSetRenderState(rwRENDERSTATESRCBLEND, (void *)srcBlend);
     _rwOpenGLSetRenderState(rwRENDERSTATEDESTBLEND, (void *)destBlend);
-    _rwOpenGLSetRenderState(rwRENDERSTATEZWRITEENABLE, (void *)zWriteEnabled);
+    _rwOpenGLSetRenderState(rwRENDERSTATEZWRITEENABLE,
+                            (void *)(intptr_t)zWriteEnabled);
   }
 }
 
@@ -1139,7 +1141,7 @@ static void openglUVAnimRender(RxOpenGLMeshInstanceData *instanceData,
       !rwMatrixTestFlags(uvanimData->baseTransform, rwMATRIXINTERNALIDENTITY)) {
     emu_SetTextureMatrixEnabled((float *)uvanimData->baseTransform, TRUE);
     _rpMatFXOpenGLDefaultRender(instanceData, baseTexture, flags);
-    emu_SetTextureMatrixEnabled(NULL, FALSE);
+    emu_SetTextureMatrixEnabled(nullptr, FALSE);
   } else {
     _rpMatFXOpenGLDefaultRender(instanceData, baseTexture, flags);
   }

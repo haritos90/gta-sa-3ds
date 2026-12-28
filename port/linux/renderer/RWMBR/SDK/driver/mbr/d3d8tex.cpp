@@ -12,12 +12,12 @@
 #include "../../src/plcore/batype.h"
 #include "baintogl.h"
 
-typedef struct {
+using _rwD3D8NativeTexture = struct {
   RwInt32 id;
   RwInt32 filterAndAddress;
   RwChar name[32];
   RwChar mask[32];
-} _rwD3D8NativeTexture;
+};
 
 struct _rwD3D8NativeRaster {
   RwInt32 format;
@@ -199,7 +199,6 @@ RwBool _rwD3D8PixelToRGB(void *rgbOut, void *pixel, RwInt32 format) {
 }
 
 RwBool _rwOpenGLNativeTextureReadD3D8(void *inStream, void *inTexture) {
-  const RwChar *__dbFunctionName = "_rwOpenGLNativeTextureReadD3D8";
 
   RwStream *stream = (RwStream *)inStream;
   _rwD3D8NativeTexture nativeTexture;
@@ -237,7 +236,7 @@ RwBool _rwOpenGLNativeTextureReadD3D8(void *inStream, void *inTexture) {
             rwRASTERFORMATAUTOMIPMAP);
   }
 
-  if (raster == NULL) {
+  if (raster == nullptr) {
     return FALSE;
   }
 
@@ -246,12 +245,9 @@ RwBool _rwOpenGLNativeTextureReadD3D8(void *inStream, void *inTexture) {
       (nativeRaster.width == raster->width) &&
       (nativeRaster.height == raster->height)) {
     RwUInt32 autoMipmap;
-    _rwGlRasterExt *ext;
 
     autoMipmap = raster->cFormat & (rwRASTERFORMATAUTOMIPMAP >> 8);
     raster->cFormat &= ~autoMipmap;
-
-    ext = RASTEREXTFROMRASTER(raster);
 
     for (RwInt32 i = 0; i < nativeRaster.numMipLevels; i++) {
       RwUInt8 *pixels;
@@ -340,7 +336,7 @@ RwBool _rwOpenGLNativeTextureReadD3D8(void *inStream, void *inTexture) {
                     (rwRASTERFORMATPAL4 | rwRASTERFORMATPAL8)) == 0
                        ? 32
                        : 8));
-        if (image == NULL) {
+        if (image == nullptr) {
           RwRasterDestroy(raster);
           return FALSE;
         }
@@ -355,7 +351,7 @@ RwBool _rwOpenGLNativeTextureReadD3D8(void *inStream, void *inTexture) {
 
           pixels = (RwUInt8 *)RwMalloc(size, rwID_NAOBJECT);
 
-          if ((pixels == NULL) ||
+          if ((pixels == nullptr) ||
               (RwStreamRead(stream, pixels, size) != size)) {
             RwFree(pixels);
             RwImageDestroy(image);
@@ -441,7 +437,7 @@ RwBool _rwOpenGLNativeTextureReadD3D8(void *inStream, void *inTexture) {
   }
 
   RwTexture *texture = RwTextureCreate(raster);
-  if (texture == NULL) {
+  if (texture == nullptr) {
     RwRasterDestroy(raster);
     return FALSE;
   }

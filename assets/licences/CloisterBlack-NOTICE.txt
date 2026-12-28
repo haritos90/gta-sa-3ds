@@ -1,0 +1,10 @@
+Cloister Black (CloisterBlack.ttf, version 2.50, 2001)
+
+Author: Dieter Steffmann (Typographer Mediengestaltung).
+Source: https://www.dafont.com/cloister-black.font (the file CloisterBlack.ttf, byte for byte), where it is
+listed as "100% Free".
+
+The font's own notice (its name table): "Copyright (c) Typographer Mediengestaltung, 2001. All rights reserved.
+Full character set added by Dieter Steffmann."
+
+The download has no licence file; sa_modern ships the font as the freeware it is published as, unmodified.

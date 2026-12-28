@@ -203,12 +203,7 @@ bool CRoadBlocks::GenerateRoadBlockPedsForCar(CVehicle *pVehicle,
       CVector(0.0f, 3.2f, 0.0f),  CVector(-1.5f, -1.8f, 0.0f),
       CVector(-1.5f, 0.0f, 0.0f), CVector(1.5f, 0.0f, 0.0f)};
 
-  CEntity *pPlayer;
   CVector vecPositionForPed;
-
-  if (FindPlayerVehicle()) {
-    pPlayer = FindPlayerVehicle();
-  }
 
   if (pedType == PEDTYPE_COP) {
     switch (pVehicle->GetModelIndex()) {
@@ -332,6 +327,8 @@ bool CRoadBlocks::GenerateRoadBlockPedsForCar(CVehicle *pVehicle,
       Int32 RandomInt = CGeneral::GetRandomNumberInRange(0, 100);
       eWeaponType weaponType = WEAPONTYPE_UNARMED;
 
+      // pedType is PEDTYPE_GANG1 here (CCarCtrl's only other call)
+      // NOLINTBEGIN(clang-analyzer-security.ArrayBound)
       if (CGangs::Gang[pedType - PEDTYPE_GANG1].ThirdWeapon) {
         if (RandomInt < ROADBLOCK_GANG_WEAPON1_PERCENT) {
           weaponType = CGangs::Gang[pedType - PEDTYPE_GANG1].FirstWeapon;
@@ -349,6 +346,7 @@ bool CRoadBlocks::GenerateRoadBlockPedsForCar(CVehicle *pVehicle,
       } else {
         weaponType = CGangs::Gang[pedType - PEDTYPE_GANG1].FirstWeapon;
       }
+      // NOLINTEND(clang-analyzer-security.ArrayBound)
 
       if (weaponType) {
         pNewPed->GiveDelayedWeapon(weaponType, ROADBLOCK_GANG_AMMO);
@@ -394,8 +392,7 @@ bool CRoadBlocks::GenerateRoadBlockPedsForCar(CVehicle *pVehicle,
 // (460c50) for this function.
 void CRoadBlocks::CreateRoadBlockBetween2Points(CVector Point1, CVector Point2,
                                                 Bool bGangRoadBlock) {
-  float Width, Gap, CarLength, CarWidth, AlongLine, RandomRot, BarrierLength,
-      BarrierWidth;
+  float Width, Gap, CarLength, CarWidth, AlongLine, RandomRot, BarrierLength;
   CVector DiffUnit, TowardPlayerUnit, Diff, Center;
   Int32 Num, NumCars, NumObjects;
   CMatrix OurMat;
@@ -424,7 +421,7 @@ void CRoadBlocks::CreateRoadBlockBetween2Points(CVector Point1, CVector Point2,
   if (bGangRoadBlock) {
     ModelIndex = CPopulation::PickRiotRoadBlockCar();
 
-    if (ModelIndex == -1) {
+    if (ModelIndex == (UInt32)-1) {
       return;
     }
   } else {
@@ -600,7 +597,7 @@ void CRoadBlocks::CreateRoadBlockBetween2Points(CVector Point1, CVector Point2,
 
         CWorld::Add(pNewObj);
 
-        gFireManager.StartFire(pNewObj, NULL, ROADBLOCK_FIRE_SIZE, true,
+        gFireManager.StartFire(pNewObj, nullptr, ROADBLOCK_FIRE_SIZE, true,
                                ROADBLOCK_FIRE_BURN_TIME,
                                ROADBLOCK_FIRE_GENERATIONS);
 
@@ -677,7 +674,7 @@ void CRoadBlocks::CreateRoadBlockBetween2Points(CVector Point1, CVector Point2,
                 CDamageManager::GetCarNodeIndexFromDoor(FRONT_LEFT_DOOR);
 
             if (pNewCar->m_aCarNodes[PanelId]) {
-              pNewCar->OpenDoor(NULL, PanelId, FRONT_LEFT_DOOR, 1.0f, true);
+              pNewCar->OpenDoor(nullptr, PanelId, FRONT_LEFT_DOOR, 1.0f, true);
             }
 
             if (pNewCar->NumPedsForRoadBlock > 1) {
@@ -685,7 +682,8 @@ void CRoadBlocks::CreateRoadBlockBetween2Points(CVector Point1, CVector Point2,
                   CDamageManager::GetCarNodeIndexFromDoor(FRONT_RIGHT_DOOR);
 
               if (pNewCar->m_aCarNodes[PanelId]) {
-                pNewCar->OpenDoor(NULL, PanelId, FRONT_RIGHT_DOOR, 1.0f, true);
+                pNewCar->OpenDoor(nullptr, PanelId, FRONT_RIGHT_DOOR, 1.0f,
+                                  true);
               }
             }
           } else {
@@ -699,7 +697,7 @@ void CRoadBlocks::CreateRoadBlockBetween2Points(CVector Point1, CVector Point2,
           }
 
           if (bStartFire) {
-            gFireManager.StartFire(pNewCar, NULL, ROADBLOCK_FIRE_SIZE, true,
+            gFireManager.StartFire(pNewCar, nullptr, ROADBLOCK_FIRE_SIZE, true,
                                    ROADBLOCK_FIRE_BURN_TIME,
                                    ROADBLOCK_FIRE_GENERATIONS);
 
@@ -763,7 +761,7 @@ void CRoadBlocks::CreateRoadBlockBetween2Points(CVector Point1, CVector Point2,
       OurMat.tz = CWorld::FindGroundZFor3DCoord(
           OurMat.tx, OurMat.ty,
           OurMat.tz + ROADBLOCK_BARRIER_GROUND_PROBE_HEIGHT, &bGroundFound,
-          NULL);
+          nullptr);
 
       if (bGroundFound) {
         OurMat.tz -= BoundBoxMin.z;
@@ -804,9 +802,6 @@ void CRoadBlocks::GenerateRoadBlocks() {
   Int32 Batch;
   float Width, DiffX, DiffY, Width2, Distance;
   CMatrix OurMat, OurMat2;
-  // unused; libGTASA's DWARF has it as a function-local static (its DIE before
-  // the located locals, no location)
-  static Int16 NumCarsGenerated;
   Int32 ListNode, ListNode2;
   CNodeAddress Node, Node2;
   CVector VecAlongRoadBlock, VecAlongRoadBlock2, v1, v2;

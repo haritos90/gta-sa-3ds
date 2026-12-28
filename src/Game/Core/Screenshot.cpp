@@ -125,7 +125,7 @@ FILE *OpenNewFile(Shot *shot) {
   snprintf(folder, sizeof(folder), "%s%sScreenshots", user, Separator());
   MakeFolder(folder);
 
-  time_t now = time(NULL);
+  time_t now = time(nullptr);
   struct tm local;
 #ifdef _WIN32
   localtime_s(&local, &now);
@@ -150,12 +150,12 @@ FILE *OpenNewFile(Shot *shot) {
     if (errno != EEXIST) {
       PortLogWarn("screenshot: %s can't be written (%s)\n", shot->path,
                   strerror(errno));
-      return NULL;
+      return nullptr;
     }
   }
   PortLogWarn("screenshot: %s already has 99 screenshots of this second\n",
               folder);
-  return NULL;
+  return nullptr;
 }
 
 // ---- the PNG: zlib's deflate of the rows, each with the Paeth or no filter,
@@ -231,7 +231,7 @@ bool WritePng(Shot *shot) {
   unsigned char *rows[2];
   rows[0] = (unsigned char *)calloc(rowBytes,
                                     1); // the row above, black above the first
-  rows[1] = (unsigned char *)malloc(rowBytes);
+  rows[1] = (unsigned char *)calloc(rowBytes, 1); // zeroed: ConvertRow fills it
   unsigned char *filtered = (unsigned char *)malloc(rowBytes + 1);
   const unsigned long outSize = 1 << 20;
   unsigned char *out = (unsigned char *)malloc(outSize);
@@ -277,7 +277,7 @@ bool WritePng(Shot *shot) {
   free(rows[1]);
   free(filtered);
   free(out);
-  return ok && WriteChunk(shot->file, "IEND", NULL, 0);
+  return ok && WriteChunk(shot->file, "IEND", nullptr, 0);
 }
 
 #ifdef _WIN32
@@ -304,7 +304,8 @@ void *WriterThread(void *data)
     remove(shot->path);
   }
   delete shot;
-  return 0;
+  // a DWORD on Windows, a void * elsewhere
+  return 0; // NOLINT(modernize-use-nullptr)
 }
 
 } // namespace
@@ -334,7 +335,7 @@ extern "C" int PortScreenshotTake(void) {
 
 extern "C" void PortScreenshotSave(unsigned char *pixels, int width, int height,
                                    int flags, const unsigned char *ramp) {
-  if (pixels == NULL || width <= 0 || height <= 0) {
+  if (pixels == nullptr || width <= 0 || height <= 0) {
     free(pixels);
     PortLogWarn("screenshot: the renderer couldn't read the frame\n");
     return;
@@ -344,11 +345,11 @@ extern "C" void PortScreenshotSave(unsigned char *pixels, int width, int height,
   shot->width = width;
   shot->height = height;
   shot->flags = flags;
-  shot->hasRamp = ramp != NULL;
+  shot->hasRamp = ramp != nullptr;
   if (ramp)
     memcpy(shot->ramp, ramp, sizeof(shot->ramp));
   shot->file = OpenNewFile(shot);
-  if (shot->file == NULL) {
+  if (shot->file == nullptr) {
     free(pixels);
     delete shot;
     return;
@@ -391,6 +392,13 @@ void ScreenshotShowSaved() {
   // the menu)
   if (!show || FrontEndMenuManager.m_bMenuActive || CHud::HelpMessageShown())
     return;
+  // the font has no '_' (it draws as a space), but CFont only wraps at a real
+  // space, so the whole name was one word, wider than the help box, and ran
+  // past its right edge (#5995). The shown copy has spaces, which look the
+  // same and wrap; the file keeps its name
+  for (char *p = name; *p != '\0'; p++)
+    if (*p == '_')
+      *p = ' ';
   char text[256], gxtName[64];
   AsciiToGxtChar(name, gxtName);
   snprintf(text, sizeof(text), "%s %s", TheText.Get("FEC_SSV"), gxtName);

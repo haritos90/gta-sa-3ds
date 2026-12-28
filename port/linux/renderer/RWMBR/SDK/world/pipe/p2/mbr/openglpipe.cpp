@@ -44,8 +44,8 @@ RwResEntry *_rxOpenGLInstance(void *object, void *owner,
 
   resEntry = RwResourcesAllocateResEntry(owner, resEntryPtr, size,
                                          openglResEntryDestructor);
-  if (NULL == resEntry) {
-    return NULL;
+  if (nullptr == resEntry) {
+    return nullptr;
   }
 
   resEntryHeader = (RxOpenGLResEntryHeader *)(resEntry + 1);
@@ -73,13 +73,13 @@ RwResEntry *_rxOpenGLInstance(void *object, void *owner,
     instanceData->indexBufferRef = 0;
     instanceData->indexOffset = 0;
     instanceData->numIndices = 0;
-    instanceData->indexData = NULL;
+    instanceData->indexData = nullptr;
     instanceData->material = currentMesh->material;
     instanceData->vertexAlpha = FALSE;
 
     if (meshHeader->flags & rpMESHHEADERUNINDEXED) {
       instanceData->numIndices = 0;
-      instanceData->indexData = NULL;
+      instanceData->indexData = nullptr;
 
       instanceData->numVertices = currentMesh->numIndices;
       instanceData->minVertexIdx = unindexedFirstVertex;
@@ -121,11 +121,11 @@ RwResEntry *_rxOpenGLInstance(void *object, void *owner,
       // RpMesh::indexOffset), which PC's mesh has neither of
     }
 
-    if (NULL != instanceCB) {
+    if (nullptr != instanceCB) {
       if (FALSE == instanceCB(object, instanceData, instanceDLandVA, FALSE)) {
         RwResourcesFreeResEntry(resEntry);
 
-        return NULL;
+        return nullptr;
       }
     }
 
@@ -169,7 +169,7 @@ RwBool _rxOpenGLReinstance(void *object, const RpMeshHeader *meshHeader,
                            RxOpenGLMeshInstanceData *instanceData,
                            const RwBool instanceDLandVA,
                            RxOpenGLAllInOneInstanceCallBack instanceCB) {
-  if (NULL != instanceCB) {
+  if (nullptr != instanceCB) {
     RwUInt16 numMeshes;
 
     numMeshes = meshHeader->numMeshes;
@@ -208,7 +208,7 @@ void _rxOpenGLRenderMeshPC(RxOpenGLMeshInstanceData *instanceData,
 
   RwBool vertexAlphaEnabled;
 
-  if (NULL == instanceData->material) {
+  if (nullptr == instanceData->material) {
     return;
   }
 
@@ -222,9 +222,9 @@ void _rxOpenGLRenderMeshPC(RxOpenGLMeshInstanceData *instanceData,
   }
 
   _rwOpenGLSetRenderState(rwRENDERSTATEVERTEXALPHAENABLE,
-                          (void *)vertexAlphaEnabled);
+                          (void *)(intptr_t)vertexAlphaEnabled);
 
-  emu_PCSetMaterialColor(NULL);
+  emu_PCSetMaterialColor(nullptr);
 
   if (FALSE != _rwOpenGLLightingEnabled) {
     _rwOpenGLLightsSetMaterialProperties(instanceData->material, flags);
@@ -252,13 +252,13 @@ void _rxOpenGLRenderMeshPC(RxOpenGLMeshInstanceData *instanceData,
     RwTexture *matTexture;
 
     matTexture = instanceData->material->texture;
-    if (NULL != matTexture) {
+    if (nullptr != matTexture) {
       RwRaster *matRaster;
 
       matRaster = RwTextureGetRaster(matTexture);
 
       if (matRaster->privateFlags & rwRASTERSKIPRENDER) {
-        emu_PCSetMaterialColor(NULL);
+        emu_PCSetMaterialColor(nullptr);
         return;
       }
 
@@ -268,15 +268,15 @@ void _rxOpenGLRenderMeshPC(RxOpenGLMeshInstanceData *instanceData,
       _rwOpenGLSetRenderState(rwRENDERSTATETEXTUREFILTER,
                               (void *)RwTextureGetFilterMode(matTexture));
     } else {
-      _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+      _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
     }
   } else {
-    _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, (void *)NULL);
+    _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
   }
 
   instanceData->DrawStored();
 
-  emu_PCSetMaterialColor(NULL);
+  emu_PCSetMaterialColor(nullptr);
 }
 
 void _rxOpenGLDefaultAllInOneRenderCB(RwResEntry *repEntry, void *object,
@@ -417,7 +417,7 @@ void _rxOpenGLAllInOnePipelineTerm(RxPipelineNode *node) {
     _rwOpenGLSetActiveTextureUnit(0);
 
     RwFree(_rwOpenGLTexCoordArrayEnabled);
-    _rwOpenGLTexCoordArrayEnabled = NULL;
+    _rwOpenGLTexCoordArrayEnabled = nullptr;
   }
 }
 
@@ -536,8 +536,8 @@ openglInstanceDataDestructor(RxOpenGLMeshInstanceData *instanceData) {
     emu_ArraysDelete(instanceData->emuArrayRef);
   }
 
-  if (NULL != instanceData->indexData) {
+  if (nullptr != instanceData->indexData) {
     RwFree(instanceData->indexData);
-    instanceData->indexData = NULL;
+    instanceData->indexData = nullptr;
   }
 }

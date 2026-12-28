@@ -94,22 +94,22 @@ public:
       const int iTargetSeat, const float fTargetRadius,
       const float fSlowDownDistance, const float fMaxSeekDistance,
       const int iMaxSeekTime);
-  virtual ~CTaskComplexGoToCarDoorAndStandStill(); // vtable 0
-  virtual CTask *Clone() const                     // vtable 1
+  ~CTaskComplexGoToCarDoorAndStandStill() override; // vtable 0
+  CTask *Clone() const override                     // vtable 1
   {
     return new CTaskComplexGoToCarDoorAndStandStill(
         m_pTargetVehicle, m_iMoveState, m_bIsDriver, m_iTargetSeat,
         m_fTargetRadius, m_fSlowDownDistance, m_fMaxSeekDistance,
         m_iMaxSeekTime);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_GO_TO_CAR_DOOR_AND_STAND_STILL;
   } // vtable 4
-  virtual CTask *CreateNextSubTask(CPed *pPed);  // vtable 8
-  virtual CTask *CreateFirstSubTask(CPed *pPed); // vtable 9
-  virtual CTask *ControlSubTask(CPed *pPed);     // vtable 10
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
+  CTask *CreateNextSubTask(CPed *pPed) override;  // vtable 8
+  CTask *CreateFirstSubTask(CPed *pPed) override; // vtable 9
+  CTask *ControlSubTask(CPed *pPed) override;     // vtable 10
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
   int GetTargetDoor() const { return m_iTargetDoor; }
   void SetTargetDoor(int iTargetDoor) { m_iTargetDoor = iTargetDoor; }
   void SetTargetDoorPos(CVector &vecTarget) { m_vTarget = vecTarget; }
@@ -141,19 +141,19 @@ public:
   CTaskSimpleCarAlign(CVehicle *pTargetVehicle, const CVector &vTargetDoorPos,
                       const int iTargetDoor,
                       CTaskUtilityLineUpPedWithCar *pUtility);
-  virtual ~CTaskSimpleCarAlign(); // vtable 0
-  virtual CTask *Clone() const    // vtable 1
+  ~CTaskSimpleCarAlign() override; // vtable 0
+  CTask *Clone() const override    // vtable 1
   {
     return new CTaskSimpleCarAlign(m_pTargetVehicle, m_vTargetDoorPos,
                                    m_iTargetDoor, m_pUtility);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_ALIGN;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
   static void FinishAnimCarAlignCB(CAnimBlendAssociation *pAnim, void *pData);
 
 private:
@@ -176,19 +176,19 @@ public:
                                     const int iTargetDoor,
                                     CTaskUtilityLineUpPedWithCar *pUtility,
                                     const bool bQuitAfterOpeningDoor);
-  virtual ~CTaskSimpleCarOpenDoorFromOutside(); // vtable 0
-  virtual CTask *Clone() const                  // vtable 1
+  ~CTaskSimpleCarOpenDoorFromOutside() override; // vtable 0
+  CTask *Clone() const override                  // vtable 1
   {
     return new CTaskSimpleCarOpenDoorFromOutside(
         m_pTargetVehicle, m_iTargetDoor, m_pUtility, m_bQuitAfterOpeningDoor);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_OPEN_DOOR_FROM_OUTSIDE;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
   static void FinishAnimCarOpenDoorFromOutsideCB(CAnimBlendAssociation *pAnim,
                                                  void *pData);
 
@@ -207,19 +207,19 @@ public:
   CTaskSimpleCarOpenLockedDoorFromOutside(
       CVehicle *pTargetVehicle, const int iTargetDoor,
       CTaskUtilityLineUpPedWithCar *pUtility);
-  virtual ~CTaskSimpleCarOpenLockedDoorFromOutside(); // vtable 0
-  virtual CTask *Clone() const                        // vtable 1
+  ~CTaskSimpleCarOpenLockedDoorFromOutside() override; // vtable 0
+  CTask *Clone() const override                        // vtable 1
   {
     return new CTaskSimpleCarOpenLockedDoorFromOutside(
         m_pTargetVehicle, m_iTargetDoor, m_pUtility);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_OPEN_LOCKED_DOOR_FROM_OUTSIDE;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
   static void
   FinishAnimCarOpenLockedDoorFromOutsideCB(CAnimBlendAssociation *pAnim,
                                            void *pData);
@@ -237,18 +237,18 @@ class CTaskSimplePickUpBike : public CTaskSimple {
 public:
   CTaskSimplePickUpBike(CVehicle *pTargetVehicle, const int iTargetDoor,
                         CTaskUtilityLineUpPedWithCar *pUtility);
-  virtual ~CTaskSimplePickUpBike(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimplePickUpBike() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimplePickUpBike(m_pTargetVehicle, m_iTargetDoor,
                                      m_pUtility);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_BIKE_PICK_UP;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
   static void FinishAnimPickUpBikeCB(CAnimBlendAssociation *pAnim, void *pData);
 
 private:
@@ -265,19 +265,19 @@ public:
   CTaskSimpleCarCloseDoorFromInside(CVehicle *pTargetVehicle,
                                     const int iTargetDoor,
                                     CTaskUtilityLineUpPedWithCar *pUtility);
-  virtual ~CTaskSimpleCarCloseDoorFromInside(); // vtable 0
-  virtual CTask *Clone() const                  // vtable 1
+  ~CTaskSimpleCarCloseDoorFromInside() override; // vtable 0
+  CTask *Clone() const override                  // vtable 1
   {
     return new CTaskSimpleCarCloseDoorFromInside(m_pTargetVehicle,
                                                  m_iTargetDoor, m_pUtility);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_CLOSE_DOOR_FROM_INSIDE;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
   static void FinishAnimCarCloseDoorFromInsideCB(CAnimBlendAssociation *pAnim,
                                                  void *pData);
 
@@ -296,19 +296,19 @@ public:
   CTaskSimpleCarCloseDoorFromOutside(CVehicle *pTargetVehicle,
                                      const int iTargetDoor,
                                      CTaskUtilityLineUpPedWithCar *pUtility);
-  virtual ~CTaskSimpleCarCloseDoorFromOutside(); // vtable 0
-  virtual CTask *Clone() const                   // vtable 1
+  ~CTaskSimpleCarCloseDoorFromOutside() override; // vtable 0
+  CTask *Clone() const override                   // vtable 1
   {
     return new CTaskSimpleCarCloseDoorFromOutside(m_pTargetVehicle,
                                                   m_iTargetDoor, m_pUtility);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_CLOSE_DOOR_FROM_OUTSIDE;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
   static void FinishAnimCarCloseDoorFromOutsideCB(CAnimBlendAssociation *pAnim,
                                                   void *pData);
 
@@ -329,17 +329,17 @@ class CTaskSimpleCarGetIn : public CTaskSimple {
 public:
   CTaskSimpleCarGetIn(CVehicle *pTargetVehicle, const int iTargetDoor,
                       CTaskUtilityLineUpPedWithCar *pUtility);
-  virtual ~CTaskSimpleCarGetIn(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleCarGetIn() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleCarGetIn(m_pTargetVehicle, m_iTargetDoor, m_pUtility);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_GET_IN;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
   CVehicle *GetTargetVehicle();
   float GetPositionInAnim();
   static void FinishAnimCarGetInCB(CAnimBlendAssociation *pAnim, void *pData);
@@ -358,18 +358,18 @@ class CTaskSimpleCarShuffle : public CTaskSimple {
 public:
   CTaskSimpleCarShuffle(CVehicle *pTargetVehicle, const int iTargetDoor,
                         CTaskUtilityLineUpPedWithCar *pUtility);
-  virtual ~CTaskSimpleCarShuffle();
-  virtual CTask *Clone() const {
+  ~CTaskSimpleCarShuffle() override;
+  CTask *Clone() const override {
     return new CTaskSimpleCarShuffle(m_pTargetVehicle, m_iTargetDoor,
                                      m_pUtility);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_SHUFFLE;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual bool ProcessPed(CPed *pPed);
-  virtual bool SetPedPosition(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  bool ProcessPed(CPed *pPed) override;
+  bool SetPedPosition(CPed *pPed) override;
   static void FinishAnimCarShuffleCB(CAnimBlendAssociation *pAnim, void *pData);
 
 private:
@@ -378,9 +378,9 @@ private:
 
 // 0x14 bytes
 class CTaskSimpleCarWaitToSlowDown : public CTaskSimple {
-  CVehicle *m_pTargetVehicle; // 0x08
-  int m_iTargetDoor;          // 0x0c
-  int m_iSlowType;            // 0x10
+  CVehicle *m_pTargetVehicle;         // 0x08
+  [[maybe_unused]] int m_iTargetDoor; // 0x0c
+  int m_iSlowType;                    // 0x10
 public:
   CTaskSimpleCarWaitToSlowDown(CVehicle *pTargetVehicle, const int iSlowType);
   // m_iSlowType's values (the DWARF's anonymous enum, TaskCarAccessories.h:513)
@@ -389,17 +389,17 @@ public:
     SLOW_ENOUGH_TO_STEP,
     DONT_WAIT,
   };
-  virtual ~CTaskSimpleCarWaitToSlowDown(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleCarWaitToSlowDown() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleCarWaitToSlowDown(m_pTargetVehicle, m_iSlowType);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_WAIT_TO_SLOW_DOWN;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
 };
 
 // 0x14 bytes
@@ -415,21 +415,21 @@ public:
   CTaskSimpleCarWaitForDoorNotToBeInUse(CVehicle *pTargetVehicle,
                                         const int iTargetDoor,
                                         const int iTargetDoorOpposite);
-  virtual ~CTaskSimpleCarWaitForDoorNotToBeInUse(); // vtable 0
-  virtual CTask *Clone() const                      // vtable 1
+  ~CTaskSimpleCarWaitForDoorNotToBeInUse() override; // vtable 0
+  CTask *Clone() const override                      // vtable 1
   {
     return new CTaskSimpleCarWaitForDoorNotToBeInUse(
         m_pTargetVehicle, m_iTargetDoor, m_iTargetDoorOpposite);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_WAIT_FOR_DOOR_NOT_TO_BE_IN_USE;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return true;
   } // vtable 6
-  virtual bool ProcessPed(CPed *pPed);     // vtable 7
-  virtual bool SetPedPosition(CPed *pPed); // vtable 8
+  bool ProcessPed(CPed *pPed) override;     // vtable 7
+  bool SetPedPosition(CPed *pPed) override; // vtable 8
   static void CheckDoorsFreeOfPeds(const CVehicle &vehicle,
                                    const int iTargetDoor, bool &bQuit,
                                    bool &bWait);
@@ -450,18 +450,18 @@ public:
                                                    const int iTargetDoor,
                                                    const CVector &vTarget,
                                                    const int iMoveState);
-  virtual ~CTaskSimpleCarGoToPointNearDoorUntilDoorNotInUse(); // vtable 0
-  virtual CTask *Clone() const;                                // vtable 1
-  virtual int GetTaskType() const                              // vtable 4
+  ~CTaskSimpleCarGoToPointNearDoorUntilDoorNotInUse() override; // vtable 0
+  CTask *Clone() const override;                                // vtable 1
+  int GetTaskType() const override                              // vtable 4
   {
     return CTaskTypes::
         TASK_SIMPLE_GO_TO_POINT_NEAR_CAR_DOOR_UNTIL_DOOR_NOT_IN_USE;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return true;
   } // vtable 6
-  virtual bool ProcessPed(CPed *pPed); // vtable 7
+  bool ProcessPed(CPed *pPed) override; // vtable 7
 private:
   void ComputeTarget(CVector &vTarget) const;
 };
@@ -491,8 +491,8 @@ private:
   void StartAnim(const CPed *);
 
 public:
-  virtual ~CTaskSimpleCarSetPedInAsPassenger(); // vtable 0
-  virtual CTask *Clone() const                  // vtable 1
+  ~CTaskSimpleCarSetPedInAsPassenger() override; // vtable 0
+  CTask *Clone() const override                  // vtable 1
   {
     CTaskSimpleCarSetPedInAsPassenger *p =
         new CTaskSimpleCarSetPedInAsPassenger(m_pTargetVehicle, m_iTargetDoor,
@@ -502,14 +502,14 @@ public:
     p->m_nNumGettingInToClear = m_nNumGettingInToClear;
     return p;
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_SET_PED_IN_AS_PASSENGER;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return false;
   } // vtable 6
-  virtual bool ProcessPed(CPed *pPed); // vtable 7
+  bool ProcessPed(CPed *pPed) override; // vtable 7
   void SetIsWarpingPedIntoCar() { m_bWarpingInToCar = true; }
   // libGTASA's DWARF declares these (TaskCarAccessories.h:757, :758); no
   // libGTASA unit defines them
@@ -535,8 +535,8 @@ private:
   void StartAnim(const CPed *);
 
 public:
-  virtual ~CTaskSimpleCarSetPedInAsDriver(); // vtable 0
-  virtual CTask *Clone() const               // vtable 1
+  ~CTaskSimpleCarSetPedInAsDriver() override; // vtable 0
+  CTask *Clone() const override               // vtable 1
   {
     CTaskSimpleCarSetPedInAsDriver *p =
         new CTaskSimpleCarSetPedInAsDriver(m_pTargetVehicle, m_pUtility);
@@ -545,11 +545,11 @@ public:
     p->m_nNumGettingInToClear = m_nNumGettingInToClear;
     return p;
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_SET_PED_IN_AS_DRIVER;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return false;
   } // vtable 6
   void SetIsWarpingPedIntoCar() { m_bWarpingInToCar = true; }
@@ -557,7 +557,7 @@ public:
   // libGTASA unit defines them
   void SetDoorFlagsToClear(const uint8);
   void SetNumGettingInToClear(const uint8);
-  virtual bool ProcessPed(CPed *pPed); // vtable 7
+  bool ProcessPed(CPed *pPed) override; // vtable 7
 };
 
 // 0x20 bytes
@@ -572,18 +572,18 @@ class CTaskSimpleCarGetOut : public CTaskSimple {
 public:
   CTaskSimpleCarGetOut(CVehicle *pTargetVehicle, const int iTargetDoor,
                        CTaskUtilityLineUpPedWithCar *pUtility);
-  virtual ~CTaskSimpleCarGetOut(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleCarGetOut() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleCarGetOut(m_pTargetVehicle, m_iTargetDoor,
                                     m_pUtility);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_GET_OUT;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
   static void FinishAnimCarGetOutCB(CAnimBlendAssociation *pAnim, void *pData);
 
 private:
@@ -604,18 +604,18 @@ class CTaskSimpleCarJumpOut : public CTaskSimple {
 public:
   CTaskSimpleCarJumpOut(CVehicle *pTargetVehicle, const int iTargetDoor,
                         CTaskUtilityLineUpPedWithCar *pUtility);
-  virtual ~CTaskSimpleCarJumpOut(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleCarJumpOut() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleCarJumpOut(m_pTargetVehicle, m_iTargetDoor,
                                      m_pUtility);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_JUMP_OUT;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
   // libGTASA's DWARF declares these (TaskCarAccessories.h:917, :918); no
   // libGTASA unit defines them
   void SetDoorFlagsToClear(const uint8);
@@ -633,18 +633,18 @@ class CTaskSimpleCarForcePedOut : public CTaskSimple {
   int m_iTargetDoor;          // 0x0c
 public:
   CTaskSimpleCarForcePedOut(CVehicle *pTargetVehicle, const int iTargetDoor);
-  virtual ~CTaskSimpleCarForcePedOut(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleCarForcePedOut() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleCarForcePedOut(m_pTargetVehicle, m_iTargetDoor);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_FORCE_PED_OUT;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return false;
   } // vtable 6
-  virtual bool ProcessPed(CPed *pPed); // vtable 7
+  bool ProcessPed(CPed *pPed) override; // vtable 7
 };
 
 // 0x18 bytes
@@ -660,8 +660,8 @@ class CTaskSimpleCarSetPedOut : public CTaskSimple {
 public:
   CTaskSimpleCarSetPedOut(CVehicle *pTargetVehicle, const int iTargetDoor,
                           const bool bSwitchOffEngine);
-  virtual ~CTaskSimpleCarSetPedOut(); // vtable 0
-  virtual CTask *Clone() const        // vtable 1
+  ~CTaskSimpleCarSetPedOut() override; // vtable 0
+  CTask *Clone() const override        // vtable 1
   {
     CTaskSimpleCarSetPedOut *p = new CTaskSimpleCarSetPedOut(
         m_pTargetVehicle, m_iTargetDoor, m_bSwitchOffEngine);
@@ -672,14 +672,14 @@ public:
     p->m_nNumGettingInToClear = m_nNumGettingInToClear;
     return p;
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_SET_PED_OUT;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return false;
   } // vtable 6
-  virtual bool ProcessPed(CPed *pPed); // vtable 7
+  bool ProcessPed(CPed *pPed) override; // vtable 7
   // the body is from its inlined copy (CCutsceneMgr::LoadCutsceneData_preload)
   void SetIsWarpingPedOutOfCar() { m_bWarpingOutOfCar = true; }
   void SetIsFallingOutOfCar() { m_bFallingOutOfCar = true; }
@@ -709,20 +709,20 @@ public:
   CTaskSimpleCarSlowDragPedOut(CVehicle *pTargetVehicle, const int iTargetDoor,
                                CTaskUtilityLineUpPedWithCar *pUtility,
                                const bool bQuitAfterDraggingPedOut);
-  virtual ~CTaskSimpleCarSlowDragPedOut(); // vtable 0
-  virtual CTask *Clone() const             // vtable 1
+  ~CTaskSimpleCarSlowDragPedOut() override; // vtable 0
+  CTask *Clone() const override             // vtable 1
   {
     return new CTaskSimpleCarSlowDragPedOut(m_pTargetVehicle, m_iTargetDoor,
                                             m_pUtility,
                                             m_bQuitAfterDraggingPedOut);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_SLOW_DRAG_PED_OUT;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
   static void FinishAnimCarSlowDragPedOutCB(CAnimBlendAssociation *pAnim,
                                             void *pData);
 
@@ -745,19 +745,19 @@ public:
                                  const int iTargetDoor,
                                  CTaskUtilityLineUpPedWithCar *pUtility,
                                  const bool bDraggedBySelf);
-  virtual ~CTaskSimpleCarSlowBeDraggedOut(); // vtable 0
-  virtual CTask *Clone() const               // vtable 1
+  ~CTaskSimpleCarSlowBeDraggedOut() override; // vtable 0
+  CTask *Clone() const override               // vtable 1
   {
     return new CTaskSimpleCarSlowBeDraggedOut(m_pTargetVehicle, m_iTargetDoor,
                                               m_pUtility, false);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_SLOW_BE_DRAGGED_OUT;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
   static void FinishAnimCarSlowBeDraggedOutCB(CAnimBlendAssociation *pAnim,
                                               void *pData);
   // libGTASA's DWARF declares this (TaskCarAccessories.h:1240); no libGTASA
@@ -776,19 +776,19 @@ class CTaskSimpleCarSetPedSlowDraggedOut : public CTaskSimple {
 public:
   CTaskSimpleCarSetPedSlowDraggedOut(CVehicle *pTargetVehicle,
                                      const int iTargetDoor);
-  virtual ~CTaskSimpleCarSetPedSlowDraggedOut(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleCarSetPedSlowDraggedOut() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleCarSetPedSlowDraggedOut(m_pTargetVehicle,
                                                   m_iTargetDoor);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_SET_PED_SLOW_DRAGGED_OUT;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return false;
   } // vtable 6
-  virtual bool ProcessPed(CPed *pPed); // vtable 7
+  bool ProcessPed(CPed *pPed) override; // vtable 7
 };
 
 // 0x1c bytes
@@ -801,20 +801,20 @@ public:
   CTaskComplexCarSlowBeDraggedOut(CVehicle *pTargetVehicle,
                                   const int iTargetDoor,
                                   const bool bDraggedBySelf);
-  virtual ~CTaskComplexCarSlowBeDraggedOut(); // vtable 0
-  virtual CTask *Clone() const                // vtable 1
+  ~CTaskComplexCarSlowBeDraggedOut() override; // vtable 0
+  CTask *Clone() const override                // vtable 1
   {
     return new CTaskComplexCarSlowBeDraggedOut(m_pTargetVehicle, m_iTargetDoor,
                                                m_bDraggedBySelf);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 8
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 9
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 10
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 8
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 9
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 10
 private:
   CTask *CreateSubTask(const int iSubTaskType);
   // libGTASA's DWARF declares this (TaskCarAccessories.h:1335 private); no
@@ -832,21 +832,21 @@ class CTaskComplexCarSlowBeDraggedOutAndStandUp : public CTaskComplex {
 public:
   CTaskComplexCarSlowBeDraggedOutAndStandUp(CVehicle *pTargetVehicle,
                                             const int iTargetDoor);
-  virtual ~CTaskComplexCarSlowBeDraggedOutAndStandUp(); // vtable 0
-  virtual CTask *Clone() const                          // vtable 1
+  ~CTaskComplexCarSlowBeDraggedOutAndStandUp() override; // vtable 0
+  CTask *Clone() const override                          // vtable 1
   {
     return new CTaskComplexCarSlowBeDraggedOutAndStandUp(m_pTargetVehicle,
                                                          m_iTargetDoor);
   }
-  virtual int GetTaskType() const // vtable 4
+  int GetTaskType() const override // vtable 4
   {
     return CTaskTypes::TASK_COMPLEX_CAR_SLOW_BE_DRAGGED_OUT_AND_STAND_UP;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 8
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 9
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 10
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 8
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 9
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 10
 private:
   CTask *CreateSubTask(const int iSubTaskType, CPed *pPed);
 };
@@ -866,19 +866,19 @@ public:
   CTaskSimpleBikeJacked(CVehicle *pTargetVehicle, const int iTargetDoor,
                         const int iDownTime, CPed *pDraggingPed,
                         const bool bWasDriver);
-  virtual ~CTaskSimpleBikeJacked(); // vtable 0
-  virtual CTask *Clone() const      // vtable 1
+  ~CTaskSimpleBikeJacked() override; // vtable 0
+  CTask *Clone() const override      // vtable 1
   {
     return new CTaskSimpleBikeJacked(m_pTargetVehicle, m_iTargetDoor,
                                      m_iDownTime, m_pDraggingPed, m_bWasDriver);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_BIKE_JACKED;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
   static void FinishAnimBikeHitCB(CAnimBlendAssociation *pAnim, void *pData);
 };
 
@@ -892,18 +892,18 @@ class CTaskSimpleCarFallOut : public CTaskSimple {
 public:
   CTaskSimpleCarFallOut(CVehicle *pTargetVehicle, const int iTargetDoor,
                         CTaskUtilityLineUpPedWithCar *pUtility);
-  virtual ~CTaskSimpleCarFallOut(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleCarFallOut() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleCarFallOut(m_pTargetVehicle, m_iTargetDoor,
                                      m_pUtility);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CAR_FALL_OUT;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual bool ProcessPed(CPed *pPed);              // vtable 7
-  virtual bool SetPedPosition(CPed *pPed);          // vtable 8
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  bool ProcessPed(CPed *pPed) override;              // vtable 7
+  bool SetPedPosition(CPed *pPed) override;          // vtable 8
   static void FinishAnimFallOutCB(CAnimBlendAssociation *pAnim, void *pData);
 
 private:
@@ -916,18 +916,18 @@ class CTaskSimpleSetPedAsAutoDriver : public CTaskSimple {
   CVehicle *m_pTargetVehicle; // 0x08
 public:
   CTaskSimpleSetPedAsAutoDriver(CVehicle *pTargetVehicle);
-  virtual ~CTaskSimpleSetPedAsAutoDriver(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleSetPedAsAutoDriver() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleSetPedAsAutoDriver(m_pTargetVehicle);
   } // vtable 1
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_SET_PED_AS_AUTO_DRIVER;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return false;
   } // vtable 6
-  virtual bool ProcessPed(CPed *pPed); // vtable 7
+  bool ProcessPed(CPed *pPed) override; // vtable 7
 };
 
 // 0x24 bytes
@@ -938,16 +938,16 @@ class CTaskComplexGoToBoatSteeringWheel : public CTaskComplex {
   int m_iStartTime;           // 0x20
 public:
   CTaskComplexGoToBoatSteeringWheel(CVehicle *pTargetVehicle);
-  virtual ~CTaskComplexGoToBoatSteeringWheel(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexGoToBoatSteeringWheel() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexGoToBoatSteeringWheel(m_pTargetVehicle);
   } // vtable 1
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_GO_TO_BOAT_STEERING_WHEEL;
   } // vtable 4
-  virtual CTask *CreateNextSubTask(CPed *pPed);  // vtable 8
-  virtual CTask *CreateFirstSubTask(CPed *pPed); // vtable 9
-  virtual CTask *ControlSubTask(CPed *pPed);     // vtable 10
+  CTask *CreateNextSubTask(CPed *pPed) override;  // vtable 8
+  CTask *CreateFirstSubTask(CPed *pPed) override; // vtable 9
+  CTask *ControlSubTask(CPed *pPed) override;     // vtable 10
   bool GetAchievedSteeringWheel() const { return m_bAchievedPoint; }
 
 private:
@@ -960,18 +960,18 @@ class CTaskComplexGetOnBoatSeat : public CTaskComplex {
   CVehicle *m_pTargetVehicle; // 0x0c
 public:
   CTaskComplexGetOnBoatSeat(CVehicle *pTargetVehicle);
-  virtual ~CTaskComplexGetOnBoatSeat(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexGetOnBoatSeat() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexGetOnBoatSeat(m_pTargetVehicle);
   } // vtable 1
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_GET_ON_BOAT_SEAT;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 6
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 8
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 9
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 10
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 6
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 8
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 9
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 10
 };
 
 // 0x34 bytes
@@ -984,18 +984,18 @@ class CTaskSimpleCreateCarAndGetIn : public CTaskSimple {
 public:
   CTaskSimpleCreateCarAndGetIn(const CVector &vPedPos,
                                const int iDesiredCarModel);
-  virtual ~CTaskSimpleCreateCarAndGetIn();
-  virtual CTask *Clone() const {
+  ~CTaskSimpleCreateCarAndGetIn() override;
+  CTask *Clone() const override {
     return new CTaskSimpleCreateCarAndGetIn(m_vPedPos, m_iDesiredCarModel);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CREATE_CAR_AND_GET_IN;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return true;
   }
-  virtual bool ProcessPed(CPed *pPed);
+  bool ProcessPed(CPed *pPed) override;
 };
 
 // 0x1c bytes
@@ -1005,18 +1005,18 @@ class CTaskSimpleWaitUntilPedIsOutCar : public CTaskSimple {
   CVector m_vDir;     // 0x10
 public:
   CTaskSimpleWaitUntilPedIsOutCar(CPed *pTargetPed, const CVector &vDir);
-  virtual ~CTaskSimpleWaitUntilPedIsOutCar(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleWaitUntilPedIsOutCar() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleWaitUntilPedIsOutCar(m_pTargetPed, m_vDir);
   } // vtable 1
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_WAIT_UNTIL_PED_OUT_CAR;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return true;
   } // vtable 6
-  virtual bool ProcessPed(CPed *pPed); // vtable 7
+  bool ProcessPed(CPed *pPed) override; // vtable 7
 };
 
 // 0x10 bytes
@@ -1025,18 +1025,18 @@ class CTaskSimpleWaitUntilPedIsInCar : public CTaskSimple {
   bool m_bIsWalkingToDoor; // 0x0c
 public:
   CTaskSimpleWaitUntilPedIsInCar(CPed *pTargetPed);
-  virtual ~CTaskSimpleWaitUntilPedIsInCar(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleWaitUntilPedIsInCar() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleWaitUntilPedIsInCar(m_pTargetPed);
   } // vtable 1
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_WAIT_UNTIL_PED_IN_CAR;
   } // vtable 4
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return true;
   } // vtable 6
-  virtual bool ProcessPed(CPed *pPed); // vtable 7
+  bool ProcessPed(CPed *pPed) override; // vtable 7
 private:
   // libGTASA's DWARF declares this (TaskCarAccessories.h:1715 private); no
   // libGTASA unit defines it

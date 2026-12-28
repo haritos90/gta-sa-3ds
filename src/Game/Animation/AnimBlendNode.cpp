@@ -5,8 +5,8 @@
 #include "AnimBlendSequence.h"
 
 void CAnimBlendNode::Init() {
-  m_pAssociation = NULL;
-  m_pSequence = NULL;
+  m_pAssociation = nullptr;
+  m_pSequence = nullptr;
   m_fTimeRemaining = 0.0f;
   m_iPreviousFrame = -1;
   m_iCurrentFrame = -1;

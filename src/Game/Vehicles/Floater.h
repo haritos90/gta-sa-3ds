@@ -8,11 +8,11 @@
 class CPhysical;
 class CVehicle;
 
-typedef enum {
+enum tWaterLevel {
   HIGH_N_DRY,
   IN_WATER,
   SUBMERGED,
-} tWaterLevel;
+};
 
 class cBuoyancy {
   CVector Pos;

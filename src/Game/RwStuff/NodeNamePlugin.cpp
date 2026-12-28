@@ -90,5 +90,5 @@ const char *GetFrameNodeName(RwFrame *pFrame) {
 
   if (gPluginOffset > 0)
     return pExtData;
-  return NULL;
+  return nullptr;
 }

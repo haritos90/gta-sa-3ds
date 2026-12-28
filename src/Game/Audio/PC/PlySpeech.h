@@ -26,7 +26,7 @@ enum PlySpeechVoices {
   VOICE_PLY_END,
 };
 
-char gPlySpeechVoiceLookup[20][20] = {
+inline char gPlySpeechVoiceLookup[20][20] = {
     // clang-format off
     "VOICE_PLY_AG",
     "VOICE_PLY_AG2",
@@ -51,14 +51,14 @@ char gPlySpeechVoiceLookup[20][20] = {
     // clang-format on
 };
 
-short gPlySpeechVoiceToBankLookup[20] = {
+inline short gPlySpeechVoiceToBankLookup[20] = {
     // clang-format off
     690, 691, 692, 693, 694, 695, 696, 697, 698, 699, 700, 701, 702, 703, 704, 705,
     706, 707, 708, 709,
     // clang-format on
 };
 
-short gPlySpeechLookup[111][20][2] = {
+inline short gPlySpeechLookup[111][20][2] = {
     // clang-format off
     0, 2, 0, 1, 0, 1, 0, 1, 7, 9, 6, 9, 8, 12, 8, 11,
     8, 11, 10, 13, 8, 11, 9, 14, -1, -1, -1, -1, -1, -1, -1, -1,

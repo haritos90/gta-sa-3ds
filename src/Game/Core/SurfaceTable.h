@@ -213,7 +213,7 @@ enum {
 #define SURFACE_WET_MULT_SCALE 100.0f // real name unknown
 
 // #4452: the bit-fields' widths, as Android has them
-typedef struct {
+struct SurfaceInfo_t {
   int8 tyreGrip;
   int8 wetMult;
   uint32 adhesionGroup : 3;
@@ -258,7 +258,7 @@ typedef struct {
   uint32 isAudioMetal : 1;
   uint32 isAudioLongGrass : 1;
   uint32 isAudioTile : 1;
-} SurfaceInfo_t;
+};
 
 // The surfaces' bullet effects (GetBulletFx), from the DWARF: an anonymous enum
 // in the original's SurfaceTable.h:259

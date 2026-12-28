@@ -15,10 +15,10 @@
 // startup (84c1b0-84c250, #383)
 #include "../Vehicles/handlingMgr.h"
 
-typedef struct {
+using tReverbEnvironmentAndDepth = struct {
   Int8 Environment;
   Int32 Depth;
-} tReverbEnvironmentAndDepth;
+};
 
 static float AE_COS_CONE_ANGLE = 0.707f;
 static float AE_COS_REAR_CONE_ANGLE = -0.707f;

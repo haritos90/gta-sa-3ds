@@ -3,10 +3,6 @@
 #include "pipe/p2/bapipe.h"
 #include "plcore/baerr.h"
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/bacamera.c#2 $";
-
 #define RWCAMERAGLOBAL(var)                                                    \
   (RWPLUGINOFFSET(rwCameraGlobals, RwEngineInstance,                           \
                   cameraModule.globalsOffset)                                  \
@@ -162,18 +158,7 @@ static void CameraBuildPerspClipPlanes(RwCamera *camera) {
 
     RwV3dSub(&vTmp, &frustumVerts[i], &vCOP);
     RwV3dAdd(&frustumVerts[i], &vCOP, &cameraLTM->pos);
-    /* Accepted as the original's: RW, libGTASA's RenderWare build isn't PC's
-       SDK objects (maintainer, 2026-11-20, #3296; was FAKEMATCH #2486). The
-       near plane through the SDK's getter and the far one read directly. The
-       getter's bracket is one more VC6 float temporary, which the corners'
-       operand order needs (camera->nearPlane: 9 instructions off); nothing in
-       the bytes or libGTASA's rows says which the original wrote. (batch3) The
-       mirror, the near plane direct and the far one through
-       RwCameraGetFarClipPlane, matches too; both direct is 19 bytes off, both
-       getters 32; libGTASA's const-0 i initialised at its declaration changes
-       nothing */
-    RwV3dIncrementScaled(&frustumVerts[i], &vTmp,
-                         RwCameraGetNearClipPlane(camera));
+    RwV3dIncrementScaled(&frustumVerts[i], &vTmp, camera->nearPlane);
     RwV3dAdd(target, &vCOP, &cameraLTM->pos);
     RwV3dIncrementScaled(target, &vTmp, camera->farPlane);
   }

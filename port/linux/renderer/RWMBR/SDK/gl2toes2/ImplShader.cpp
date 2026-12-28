@@ -70,7 +70,7 @@ bool ShaderClosetInitialized;
 
 void InitializeShaderCloset() {
   memset(EmuShader::ShaderCloset, 0, sizeof(EmuShader::ShaderCloset));
-  curAssignedShader = NULL;
+  curAssignedShader = nullptr;
   ShaderClosetInitialized = true;
   InitShaderCache();
 }
@@ -219,12 +219,14 @@ void EmuShader::ReevaluateLightingFlags(bool hasNormals) {
 
 EmuShader::EmuShader(unsigned int flags) {
   programFlags = flags;
-  nextShader = NULL;
+  nextShader = nullptr;
   const char *pixelSource;
   const char *vertexSource;
   RQShader::BuildSource(flags, &pixelSource, &vertexSource);
   pCodeHash = HashString(pixelSource);
   vCodeHash = HashString(vertexSource);
+  // the build command takes the copies (RQ_Command_rqBuildShader frees them)
+  // NOLINTNEXTLINE(clang-analyzer-unix.Malloc)
   shader = RQCreateShader(strdup(pixelSource), strdup(vertexSource), flags);
   ownsShader = true;
   RegisterShader(flags);
@@ -232,7 +234,9 @@ EmuShader::EmuShader(unsigned int flags) {
 
 EmuShader::EmuShader(const char *pCode, const char *vCode) {
   programFlags = 0;
-  nextShader = NULL;
+  nextShader = nullptr;
+  // the build command takes the copies (RQ_Command_rqBuildShader frees them)
+  // NOLINTNEXTLINE(clang-analyzer-unix.Malloc)
   shader = RQCreateShader(strdup(pCode), strdup(vCode), 0xffffffff);
   ownsShader = true;
 }
@@ -284,7 +288,8 @@ void EmuShader::Select(bool isNewSelection) {
   }
 
   // PC: PC's custom pipelines' (ImplPCPipes.cpp)
-  if (programFlags & (SHADERFLAG_PCENVMAPS | SHADERFLAG_PCSPECULAR))
+  if (programFlags &
+      (SHADERFLAG_PCENVMAPS | SHADERFLAG_PCSPECULAR | SHADERFLAG_PS2BUILDING))
     emu_PCApplyShaderConstants(shader, programFlags);
 
   if (programFlags & SHADERFLAG_ALPHAMODULATE) {
@@ -453,7 +458,7 @@ void emu_ShaderListCompile(GLuint *buffer, GLuint count) {
         break;
       shader = shader->nextShader;
     }
-    if (shader == NULL) {
+    if (shader == nullptr) {
       shader = new EmuShader(flags);
       shader->nextShader = EmuShader::ShaderCloset[bucket];
       EmuShader::ShaderCloset[bucket] = shader;
@@ -527,6 +532,6 @@ void emu_ShutdownShaders() {
       delete curShader;
       curShader = nextShader;
     }
-    EmuShader::ShaderCloset[i] = NULL;
+    EmuShader::ShaderCloset[i] = nullptr;
   }
 }

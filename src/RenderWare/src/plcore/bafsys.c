@@ -2,10 +2,6 @@
 
 #include <stdio.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/bafsys.c#1 $";
-
 RwFileFunctions *RwOsGetFileInterface(void) { return &RWSRCGLOBAL(fileFuncs); }
 
 static RwBool rwfexist(const RwChar *name) {
@@ -21,6 +17,9 @@ static RwBool rwfexist(const RwChar *name) {
   return fileExists;
 }
 
+/* ftell as RenderWare's rwFnFtell, which returns an int */
+static int rwftellInt(void *fp) { return (int)ftell((FILE *)fp); }
+
 RwBool _rwFileSystemOpen(void) {
   RWSRCGLOBAL(fileFuncs).rwfexist = rwfexist;
   RWSRCGLOBAL(fileFuncs).rwfopen = (rwFnFopen)fopen;
@@ -32,7 +31,7 @@ RwBool _rwFileSystemOpen(void) {
   RWSRCGLOBAL(fileFuncs).rwfeof = (rwFnFeof)feof;
   RWSRCGLOBAL(fileFuncs).rwfseek = (rwFnFseek)fseek;
   RWSRCGLOBAL(fileFuncs).rwfflush = (rwFnFflush)fflush;
-  RWSRCGLOBAL(fileFuncs).rwftell = (rwFnFtell)ftell;
+  RWSRCGLOBAL(fileFuncs).rwftell = rwftellInt;
 
   return TRUE;
 }

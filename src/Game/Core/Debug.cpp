@@ -22,6 +22,6 @@ void CDebug::DebugDisplayTextBuffer() {}
 
 // No callers. Android's Debug.cpp has GetReturnAddress and GetStackPointer
 // next, in that order, both returning NULL.
-uint32 *GetReturnAddress() { return NULL; }
+uint32 *GetReturnAddress() { return nullptr; }
 
-uint32 *GetStackPointer() { return NULL; }
+uint32 *GetStackPointer() { return nullptr; }

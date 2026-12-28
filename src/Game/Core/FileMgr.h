@@ -34,7 +34,7 @@ public:
   static s_native OpenFileForAppending(const char *pFilename);
   // Android's ReadBytes, which the label here calls Read
   static int32 Read(s_native id, char *pData, int32 size);
-  static int32 Write(s_native id, char *pData, int32 size);
+  static int32 Write(s_native id, const char *pData, int32 size);
   static bool Seek(s_native id, int32 offset, int32 origin);
   static bool ReadLine(s_native id, char *pLine, int32 maxLen);
   static int32 CloseFile(s_native id);

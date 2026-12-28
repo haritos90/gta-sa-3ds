@@ -81,9 +81,9 @@
 CEntryExit *CEntryExit::ms_spawnPoint;
 CEntity *CEntryExit::ms_pDoor;
 bool CEntryExit::ms_bWarping;
-CQuadTreeNode *CEntryExitManager::mp_QuadTree = NULL;
-CEntryExit *CEntryExitManager::mp_Active = NULL;
-CEntryExitPool *CEntryExitManager::mp_poolEntryExits = NULL;
+CQuadTreeNode *CEntryExitManager::mp_QuadTree = nullptr;
+CEntryExit *CEntryExitManager::mp_Active = nullptr;
+CEntryExitPool *CEntryExitManager::mp_poolEntryExits = nullptr;
 CEntity
     *CEntryExitManager::ms_visibleEntityList[ENTRYEXIT_MAX_VISIBLE_ENTITIES];
 int32 CEntryExitManager::ms_numVisibleEntities = 0;
@@ -121,10 +121,10 @@ void CEntryExitManager::Shutdown() {
   }
 
   delete mp_poolEntryExits;
-  mp_poolEntryExits = NULL;
+  mp_poolEntryExits = nullptr;
 
   delete mp_QuadTree;
-  mp_QuadTree = NULL;
+  mp_QuadTree = nullptr;
 
   ms_entryExitStackPosn = 0;
 }
@@ -148,7 +148,7 @@ void CEntryExitManager::ShutdownForRestart() {
   if (mp_Active) {
     ResetAreaCodeForVisibleObjects();
     ms_exitEnterState = EE_DOING_NOTHING;
-    mp_Active = NULL;
+    mp_Active = nullptr;
   }
   ms_bDisabled = false;
 
@@ -171,13 +171,12 @@ void CEntryExitManager::Update() {
 
     CPtrNode *pLinkNode = Found.GetHeadPtr();
     CEntryExit *pEntryExit;
-    bool bInEntryExit;
 
     while (pLinkNode) {
       pEntryExit = (CEntryExit *)pLinkNode->GetPtr();
       if ((pEntryExit->flags & EEFLAG_ENABLED) &&
           ((pEntryExit->pLink && pEntryExit->areacode == CGame::currArea) ||
-           (pEntryExit->pLink == NULL &&
+           (pEntryExit->pLink == nullptr &&
             pEntryExit->areacode != CGame::currArea))) {
         CVector posn;
         pEntryExit->rect.GetCentre(posn.x, posn.y);
@@ -207,7 +206,7 @@ void CEntryExitManager::Update() {
 
   if (mp_Active) {
     if (mp_Active->TransitionFinished(pPlayerPed))
-      mp_Active = NULL;
+      mp_Active = nullptr;
   } else {
     CPtrListSingleLink Found;
     CVector Pos3D;
@@ -257,9 +256,9 @@ void CEntryExitManager::SetEntryExitFlag(const char *pName, uint32 flag,
   int32 iSize = mp_poolEntryExits->GetSize();
 
   for (int32 i = 0; i < iSize; i++) {
-    if (!mp_poolEntryExits->GetIsFree(i)) {
-      CEntryExit *p_newEntryExit = mp_poolEntryExits->GetSlot(i);
-
+    // GetSlot is null for a free slot (the analyzer couldn't tie a GetIsFree
+    // test to it)
+    if (CEntryExit *p_newEntryExit = mp_poolEntryExits->GetSlot(i)) {
       if (strnicmp(p_newEntryExit->cTitle, pName, ENTRYEXIT_TITLE_LENGTH) ==
           0) {
         if (bSet)
@@ -275,16 +274,8 @@ void CEntryExitManager::SetEnabled(int32 index, bool enabled) {
   SetEntryExitFlagWithIndex(index, EEFLAG_ENABLED, enabled);
 }
 
-// Equivalent: the original has this one read of the flags as [base + index] the
-// other way round, in the SIB byte only.
 void CEntryExitManager::SetEntryExitFlagWithIndex(const int32 index,
                                                   uint32 flag, bool bSet) {
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3464).
-  // contradicted: libGTASA's DWARF inlines CPool::GetSlot straight into this
-  // function (call_line 473, Android's mp_poolEntryExits->GetSlot(index)) with
-  // no GetEntryExit frame. The call is here because it is what makes cl emit
-  // GetEntryExit's out-of-line copy (43ef00, called from script11) in this
-  // object
   CEntryExit *p_newEntryExit = GetEntryExit(index);
 
   if (bSet)
@@ -313,7 +304,7 @@ int32 CEntryExitManager::AddOne(float px, float py, float pz, float prot,
   // name, so that never happened in play; with only the inside switched off,
   // the next refusal left the front door closed, in saves too. A full pool
   // gives no index now, and the callers skip their work on -1
-  if (p_newEntryExit == NULL)
+  if (p_newEntryExit == nullptr)
     return -1;
 
   if (flags & EEFLAG_BURGLARY_HOUSE) {
@@ -346,7 +337,7 @@ int32 CEntryExitManager::AddOne(float px, float py, float pz, float prot,
   p_newEntryExit->openTime = openTime;
   p_newEntryExit->shutTime = shutTime;
   p_newEntryExit->flags = flags;
-  p_newEntryExit->pLink = NULL;
+  p_newEntryExit->pLink = nullptr;
 
   p_newEntryExit->NumRandomPedsToCreate = ArgNumRandomPedsToCreate;
 
@@ -411,8 +402,10 @@ void CEntryExitManager::DeleteOne(int32 index) {
   mp_poolEntryExits->Delete(pEntryExit);
 }
 
-int32 CEntryExitManager::GetEntryExitIndex(const char *pName, uint8 flagsSet,
-                                           uint8 flagsClear) {
+// the flag masks are 16 bits, as Android's: PC's were bytes, which cut
+// EEFLAG_ENABLED (0x4000) to 0 (#5900)
+int32 CEntryExitManager::GetEntryExitIndex(const char *pName, uint16 flagsSet,
+                                           uint16 flagsClear) {
   int32 i = mp_poolEntryExits->GetSize();
 
   while (i--) {
@@ -427,6 +420,8 @@ int32 CEntryExitManager::GetEntryExitIndex(const char *pName, uint8 flagsSet,
 }
 
 void CEntryExitManager::LinkEntryExit(CEntryExit *pEntryExit) {
+  // an enabled entry exit of that name. PC's byte mask cut EEFLAG_ENABLED to 0,
+  // so it took the first of that name, enabled or not (#5900)
   int32 index = GetEntryExitIndex(pEntryExit->cTitle, EEFLAG_ENABLED,
                                   EEFLAG_LINK_TO_PAIR);
   CEntryExit *pOtherEE;
@@ -435,7 +430,7 @@ void CEntryExitManager::LinkEntryExit(CEntryExit *pEntryExit) {
     pOtherEE = mp_poolEntryExits->GetSlot(index);
     pEntryExit->pLink = pOtherEE;
 
-    if (pOtherEE->pLink == NULL)
+    if (pOtherEE->pLink == nullptr)
       pOtherEE->pLink = pEntryExit;
 
     pOtherEE->openTime = 0;
@@ -451,7 +446,7 @@ void CEntryExitManager::PostEntryExitsCreation() {
 
   while (i--) {
     CEntryExit *pEE = mp_poolEntryExits->GetSlot(i);
-    if (pEE && (pEE->flags & EEFLAG_LINK_TO_PAIR) && pEE->pLink == NULL)
+    if (pEE && (pEE->flags & EEFLAG_LINK_TO_PAIR) && pEE->pLink == nullptr)
       LinkEntryExit(pEE);
   }
 }
@@ -459,14 +454,14 @@ void CEntryExitManager::PostEntryExitsCreation() {
 void CEntryExitManager::GotoEntryExit(CEntryExit *pEE) {
   static CEntryExit gDummyEE;
 
-  if (mp_Active != NULL)
+  if (mp_Active != nullptr)
     return;
 
   ms_entryExitStackPosn = 0;
 
   CVector posn = FindPlayerCoors(0);
   CEntryExit::ms_spawnPoint = pEE;
-  CEntryExit::ms_pDoor = NULL;
+  CEntryExit::ms_pDoor = nullptr;
   CEntryExit::ms_bWarping = true;
 
   gDummyEE.areacode = CGame::currArea;
@@ -489,19 +484,20 @@ void CEntryExitManager::GotoEntryExit(CEntryExit *pEE) {
 void CEntryExitManager::GotoEntryExitVC(const char *pName) {
   int32 index = GetEntryExitIndex(pName, 0, EEFLAG_LINK_TO_PAIR);
 
-  if (index != -1) {
-    GotoEntryExit(mp_poolEntryExits->GetSlot(index));
-  }
+  // GetEntryExitIndex returns only a used slot's index
+  CEntryExit *pEE = index != -1 ? mp_poolEntryExits->GetSlot(index) : nullptr;
+  if (pEE)
+    GotoEntryExit(pEE);
 }
 
 // initialised as the .bss needs (fitted, see the definitions at the top)
-static CEntryExit *gpEntryExitCycle = NULL;
+static CEntryExit *gpEntryExitCycle = nullptr;
 
 void CEntryExitManager::GotoNextEntryExit() {
   CEntryExit *pNext;
   int32 index;
 
-  if (gpEntryExitCycle == NULL)
+  if (gpEntryExitCycle == nullptr)
     index = 0;
   else
     index = mp_poolEntryExits->GetJustIndex(gpEntryExitCycle);
@@ -511,8 +507,8 @@ void CEntryExitManager::GotoNextEntryExit() {
     if (index == mp_poolEntryExits->GetSize())
       index = 0;
     pNext = mp_poolEntryExits->GetSlot(index);
-  } while (pNext == NULL || !(pNext->flags & EEFLAG_LINK_TO_PAIR) ||
-           pNext->pLink == NULL);
+  } while (pNext == nullptr || !(pNext->flags & EEFLAG_LINK_TO_PAIR) ||
+           pNext->pLink == nullptr);
 
   GotoEntryExit(pNext->pLink);
 
@@ -523,7 +519,7 @@ void CEntryExitManager::GotoPreviousEntryExit() {
   CEntryExit *pNext;
   int32 index;
 
-  if (gpEntryExitCycle == NULL)
+  if (gpEntryExitCycle == nullptr)
     index = 0;
   else
     index = mp_poolEntryExits->GetJustIndex(gpEntryExitCycle);
@@ -533,8 +529,8 @@ void CEntryExitManager::GotoPreviousEntryExit() {
     if (index == -1)
       index = mp_poolEntryExits->GetSize() - 1;
     pNext = mp_poolEntryExits->GetSlot(index);
-  } while (pNext == NULL || !(pNext->flags & EEFLAG_LINK_TO_PAIR) ||
-           pNext->pLink == NULL);
+  } while (pNext == nullptr || !(pNext->flags & EEFLAG_LINK_TO_PAIR) ||
+           pNext->pLink == nullptr);
 
   GotoEntryExit(pNext->pLink);
 
@@ -662,7 +658,7 @@ bool CEntryExit::TransitionStarted(CPed *pPed) {
     return false;
 
   flags |= EEFLAG_IN_USE;
-  ms_pDoor = NULL;
+  ms_pDoor = nullptr;
   pPed->m_nPedFlags.bCanExitCar = false;
 
   if (!(flags & (EEFLAG_SKIP_WALK_IN | EEFLAG_NO_TELEPORT)) &&
@@ -744,8 +740,7 @@ bool CEntryExit::TransitionFinished(CPed *pPed) {
       if (pPedGroup) {
         CEvent *pEventAreaCode = new CEventLeaderEntryExit(pPed);
         CEventGroupEvent eventGroupEvent(pPed, pEventAreaCode);
-        const bool bAccepted =
-            pPedGroup->GetGroupIntelligence()->AddEvent(eventGroupEvent);
+        pPedGroup->GetGroupIntelligence()->AddEvent(eventGroupEvent);
       }
 
       CEntryExit *pNameEE = GetEntryExitToDisplayNameOf();
@@ -784,13 +779,12 @@ bool CEntryExit::TransitionFinished(CPed *pPed) {
       if (pPedGroup) {
         CEvent *pEventAreaCode = new CEventLeaderEntryExit(pPed);
         CEventGroupEvent eventGroupEvent(pPed, pEventAreaCode);
-        const bool bAccepted =
-            pPedGroup->GetGroupIntelligence()->AddEvent(eventGroupEvent);
+        pPedGroup->GetGroupIntelligence()->AddEvent(eventGroupEvent);
       }
       return false;
     }
     case EE_ENTERING: {
-      if (pPed->GetPedIntelligence()->GetTaskPrimary() == NULL ||
+      if (pPed->GetPedIntelligence()->GetTaskPrimary() == nullptr ||
           pPed->GetPedIntelligence()->GetTaskPrimary()->GetTaskType() !=
               CTaskTypes::TASK_COMPLEX_GOTO_DOOR_AND_OPEN) {
         TheCamera.SetFadeColour(0, 0, 0);
@@ -818,7 +812,7 @@ bool CEntryExit::TransitionFinished(CPed *pPed) {
     pPed->m_pMyVehicle->SetAreaCode(CGame::currArea);
 
   if (CGame::currArea == AREA_MAIN_MAP)
-    pPed->m_pLastEntryExit = NULL;
+    pPed->m_pLastEntryExit = nullptr;
   else
     pPed->m_pLastEntryExit = this;
 
@@ -949,7 +943,7 @@ CEntryExit *CEntryExit::GetEntryExitToDisplayNameOf() {
     return this;
   }
 
-  return NULL;
+  return nullptr;
 }
 
 void CEntryExit::RequestObjectsInFrustum() {
@@ -1053,7 +1047,7 @@ void CEntryExit::GetPositionRelativeToOutsideWorld(CVector &posn) {
 
 bool IsTeleportPointValid(const CVector &initPosn, const CVector &posn) {
   if (!CWorld::TestSphereAgainstWorld(posn, ENTRYEXIT_TELEPORT_TEST_RADIUS,
-                                      NULL, true, true, true, true, true,
+                                      nullptr, true, true, true, true, true,
                                       false) &&
       CWorld::GetIsLineOfSightClear(initPosn, posn, true, true, false, true,
                                     true, false, false))
@@ -1066,7 +1060,7 @@ void CEntryExit::FindValidTeleportPoint(CVector &posn) {
                  ms_spawnPoint->spawnz);
 
   if (!CWorld::TestSphereAgainstWorld(posn, ENTRYEXIT_TELEPORT_TEST_RADIUS,
-                                      NULL, true, true, true, true, true,
+                                      nullptr, true, true, true, true, true,
                                       false))
     return;
 
@@ -1177,7 +1171,7 @@ int32 CEntryExitManager::FindNearestEntryExit(const CVector2D &pos, float range,
 
   CPtrNode *pLinkNode = Found.GetHeadPtr();
   CEntryExit *pEntryExit;
-  CEntryExit *pClosest = NULL;
+  CEntryExit *pClosest = nullptr;
 
   while (pLinkNode) {
     pEntryExit = (CEntryExit *)pLinkNode->GetPtr();
@@ -1208,7 +1202,7 @@ int32 CEntryExitManager::FindNearestEntryExit(const CVector2D &pos, float range,
 CEntity *CEntryExitManager::FindNearestDoor(const CEntryExit &entryExit,
                                             float range) {
   CEntity *pNearEntities[ENTRYEXIT_DOOR_SEARCH_SIZE];
-  CEntity *pResult = NULL;
+  CEntity *pResult = nullptr;
   int16 numNearEntities;
   float nearestDist = range;
 
@@ -1241,7 +1235,7 @@ void CEntryExitManager::SetAreaCodeForVisibleObjects() {
   // 256 bytes in on PC (c8e1c8), where Android's text has &PC_Scratch[256]
   CEntity **pSprEntities = (CEntity **)&PC_Scratch[64];
   int32 num = CRenderer::GetObjectsInFrustum(
-      pSprEntities, ENTRYEXIT_VISIBLE_OBJECTS_RANGE, NULL);
+      pSprEntities, ENTRYEXIT_VISIBLE_OBJECTS_RANGE, nullptr);
   CEntity *pPlayer = FindPlayerPed();
 
   ms_numVisibleEntities = 0;

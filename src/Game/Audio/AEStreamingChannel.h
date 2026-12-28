@@ -79,20 +79,20 @@ class CAEStreamingChannel : public CAEAudioChannel {
 
 public:
   CAEStreamingChannel(IDirectSound *pDirectSound, UInt16 channelID);
-  virtual ~CAEStreamingChannel();
-  virtual void Service();
-  virtual void Play(Int16 StartOffsetMs, Int8 SoundFlags, float freqFac);
-  virtual void SetFrequencyScalingFactor(float fScalingFactor);
-  virtual long GetLength();
-  virtual long GetPlayTime();
+  ~CAEStreamingChannel() override;
+  void Service() override;
+  void Play(Int16 StartOffsetMs, Int8 SoundFlags, float freqFac) override;
+  void SetFrequencyScalingFactor(float fScalingFactor) override;
+  long GetLength() override;
+  long GetPlayTime() override;
 #ifdef PLATFORM_3DS
   long GetHeardTime();
 #endif
   long UpdatePlayTime();
-  virtual Bool8 IsSoundPlaying();
+  Bool8 IsSoundPlaying() override;
   void Stop(bool bUpdateState);
-  virtual void Stop() { Stop(true); }
-  virtual void SynchPlayback() {}
+  void Stop() override { Stop(true); }
+  void SynchPlayback() override {}
   int GetActiveTrackID();
   int GetPlayingTrackID();
   void SetBassEQ(Int8 mode, float fScalingFactor);

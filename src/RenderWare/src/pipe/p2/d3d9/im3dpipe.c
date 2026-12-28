@@ -1,9 +1,5 @@
 #include "im3dpipe.h"
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/dev/rwsdk/src/pipe/p2/d3d9/im3dpipe.c#13 $";
-
 /* D3D9's counterparts of Android's OpenGL nodes and Im3D render setup. The
  * names are the ones the SDK's own im3dpipe.obj (rwcore.lib) calls at these
  * places: they're still placeholders in asm (sub_80e990, sub_80e9a0,

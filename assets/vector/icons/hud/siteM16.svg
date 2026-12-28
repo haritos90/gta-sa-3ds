@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- siteM16: hand-built from shapes (Android 64x64 reference). Assault-rifle crosshair quarter: arc r 58 stroke 4 at 53% black, white ticks.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="siteM16">
+  <g id="ring" inkscape:groupmode="layer" inkscape:label="ring #000000 53% (stroke 4)" style="fill:none;stroke:#000000;stroke-width:4;stroke-opacity:0.533">
+    <path d="M6,66 V64 A58,58 0 0 1 64,6 H66"/>
+  </g>
+  <g id="ticks" inkscape:groupmode="layer" inkscape:label="ticks #ffffff" style="fill:#ffffff">
+    <rect x="61" y="0" width="3" height="13"/>
+    <rect x="0" y="61" width="13" height="3"/>
+    <rect x="61" y="61" width="3" height="3"/>
+  </g>
+</svg>

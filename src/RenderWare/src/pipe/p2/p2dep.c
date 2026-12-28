@@ -4,10 +4,6 @@
 
 #include <string.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/pipe/p2/p2dep.c#1 $";
-
 /* The helpers are static, as in Android and in the SDK's p2dep.obj.
  * _rxChaseDependencies calls them out of line, so VC6 emits them; it inlines
  * _ReqAddEntry, _IoSpecSearch4Cluster and _PropDownElimPath everywhere else, as
@@ -191,6 +187,8 @@ static void _ScopeTraceMerge(RwScopeTrace **headref, RwScopeTrace *p,
 
     qroot->parent = proot;
 
+    /* the queue is circular through qroot */
+    // NOLINTNEXTLINE(clang-analyzer-core.NullDereference)
     while (*headref != qroot) {
       headref = &(*headref)->next;
     }

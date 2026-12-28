@@ -179,7 +179,7 @@ static bool ReadAll(Connection c, void *data, size_t size) {
   return true;
 }
 #else
-typedef int Connection;
+using Connection = int;
 #define NO_CONNECTION (-1)
 
 static unsigned long long NowMs() {
@@ -198,7 +198,7 @@ static void Release() { pthread_mutex_unlock(&Lock); }
 static void *WorkerEntry(void *);
 static bool StartWorker() {
   pthread_t thread;
-  if (pthread_create(&thread, NULL, WorkerEntry, NULL) != 0)
+  if (pthread_create(&thread, nullptr, WorkerEntry, nullptr) != 0)
     return false;
   pthread_detach(thread);
   return true;
@@ -482,7 +482,7 @@ static void WorkerLoop() {
       if (c != NO_CONNECTION) {
         if (activityShown)
           SendActivity(
-              c, NULL, NULL, 0,
+              c, nullptr, nullptr, 0,
               ++nonce); // cleared at once: the switch, or the game's end
         CloseConnection(c);
         c = NO_CONNECTION;
@@ -558,7 +558,7 @@ static DWORD WINAPI WorkerEntry(LPVOID) {
 #else
 static void *WorkerEntry(void *) {
   WorkerLoop();
-  return NULL;
+  return nullptr;
 }
 #endif
 
@@ -603,8 +603,10 @@ static char MissionTitle[DISCORD_TEXT_SIZE *
 // its ~x~ formatting
 static void GxtToUtf8(const char *text, char *out, size_t outSize) {
   size_t used = 0;
-  if (!text)
-    text = "";
+  if (!text) {
+    out[0] = 0;
+    return;
+  }
   for (const unsigned char *p = (const unsigned char *)text;
        *p && used + 4 < outSize; p++) {
     unsigned code = 0;
@@ -668,7 +670,7 @@ static void PlaceName(char *out, size_t outSize) {
   CZone *pZone = CTheZones::FindSmallestZoneForPosition(&position, false);
   if (!pZone)
     return;
-  CZone *pLargest = NULL;
+  CZone *pLargest = nullptr;
   float largestArea = 0.0f;
   // from 1: CTheZones::Init's zone 0 is SAN_AND, the whole map's ("San
   // Andreas")
@@ -701,7 +703,7 @@ void DiscordPresenceProcess() {
   if (!Started) {
     Started = true;
     InitLock();
-    StartTime = (long long)time(NULL);
+    StartTime = (long long)time(nullptr);
     WantedOn = GetDiscordPresence() != 0;
     if (!StartWorker() && Traced())
       PortLogInfo("port: discord: no thread\n");
@@ -732,7 +734,7 @@ void DiscordPresenceProcess() {
   // cut at a character's start
   if (strlen(state) < 2)
     state[0] = 0;
-  for (char *text = details; text; text = text == details ? state : NULL) {
+  for (char *text = details; text; text = text == details ? state : nullptr) {
     size_t characters = 0, i = 0;
     for (; text[i]; i++) {
       if (((unsigned char)text[i] & 0xC0) != 0x80 &&

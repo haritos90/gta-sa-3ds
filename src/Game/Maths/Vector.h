@@ -35,6 +35,8 @@ public:
   // text matches in LiesInsideBoundingBox, ComputeRouteRoundSmallCar and
   // CAutomobile::ProcessControl (docs/symptoms, "a bracketed DotProduct")
   friend float DotProduct(const CVector &v1, const CVector &v2) {
+    // reported for callers' vectors the analyzer can't follow
+    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
     return (v1.x * v2.x + v1.y * v2.y + v1.z * v2.z);
   }
 
@@ -104,9 +106,13 @@ public:
 // operator*=(float) after the operators (40fef0)
 inline CVector operator-(const CVector &v) { return CVector(-v.x, -v.y, -v.z); }
 inline CVector operator+(const CVector &v1, const CVector &v2) {
+  // reported for callers' vectors the analyzer can't follow
+  // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
   return CVector(v1.x + v2.x, v1.y + v2.y, v1.z + v2.z);
 }
 inline CVector operator-(const CVector &v1, const CVector &v2) {
+  // reported for callers' vectors the analyzer can't follow
+  // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
   return CVector(v1.x - v2.x, v1.y - v2.y, v1.z - v2.z);
 }
 inline CVector operator*(float f, const CVector &v) {

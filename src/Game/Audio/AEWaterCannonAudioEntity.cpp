@@ -58,7 +58,7 @@ void CAEWaterCannonAudioEntity::UpdateParameters(CAESound *pSound,
   if (PlayTime == -1) {
     for (i = 0; i < AE_WATER_CANNON_MAX; i++) {
       if (m_WaterCannonSounds[i].SoundPtr == pSound)
-        m_WaterCannonSounds[i].SoundPtr = NULL;
+        m_WaterCannonSounds[i].SoundPtr = nullptr;
     }
   }
 }
@@ -124,7 +124,7 @@ void CAEWaterCannonAudioEntity::UpdateGenericWaterCannonSound(
     Bool8 bPlaying, Int16 SoundType, Int16 SlotID, Int16 SoundID,
     float fFrequency, float fVolume, CVector vPosition, float fRollOff) {
   if (bPlaying) {
-    if (m_WaterCannonSounds[SoundType].SoundPtr == NULL) {
+    if (m_WaterCannonSounds[SoundType].SoundPtr == nullptr) {
       ScratchSound.Initialise(SlotID, SoundID, this, vPosition, fVolume, 1.0f,
                               1.0f, 1.0f, 0, 0, 0.0f, 0);
       ScratchSound.SetRollOffFactor(fRollOff);

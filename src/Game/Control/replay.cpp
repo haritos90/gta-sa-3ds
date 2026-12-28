@@ -74,10 +74,8 @@
 #include "../Network/NetMessages.h"
 
 // The numbers left bare in this file (#4452): the anim blend deltas (100.0f,
-// 1000.0f for an instant blend), the replay text's CRGBA colour, the camera
-// matrix's rows taken 4 floats apart (explained at the loops) and the debug sum
-// of a packet's bytes (explained at its FAKEMATCH); the unused arrays are sized
-// as the original's bytes are
+// 1000.0f for an instant blend) and the replay text's CRGBA colour; the unused
+// arrays are sized as the original's bytes are
 
 // The file's .bss in the reverse of the original's order (97f668-a430b0), as
 // the precompiled header lays out what has no initialiser last defined first
@@ -250,7 +248,7 @@ void RestorePlayerClothes(CPedClothesDesc *pClothes,
 bool HasAnimGroupLoaded(AssocGroupId groupId) {
   CAnimBlock *pAnimBlock =
       CAnimManager::GetAnimBlendAssoc(groupId)->GetAnimBlock();
-  if (pAnimBlock == NULL)
+  if (pAnimBlock == nullptr)
     return false;
   return pAnimBlock->m_loaded;
 }
@@ -359,8 +357,8 @@ void RestorePedAnimations(CPed *pPed, CStoredAnimationState *pState) {
           (RpClump *)pPed->m_pRwObject, (AssocGroupId)pState->m_nSecondGroupId,
           (AnimationId)pState->m_nSecondAnimId, 100.0f);
     else
-      pAnim = NULL; // what the `if (pAnim)` below tests for; cl threads it into
-                    // the test (no code)
+      pAnim = nullptr; // what the `if (pAnim)` below tests for; cl threads it
+                       // into the test (no code)
     if (pAnim) {
       pAnim->SetCurrentTime(CurrentTime);
       pAnim->SetSpeed(Speed);
@@ -489,7 +487,7 @@ void CPacketVehicleUpdate::Fill(CVehicle *pVehicle, uint8 Index) {
 }
 
 void CPacketVehicleUpdate::Extract(CVehicle *pVehicle, float Interpolation) {
-  if (pVehicle == NULL)
+  if (pVehicle == nullptr)
     return;
 
   CMatrix NewMatrix;
@@ -771,7 +769,7 @@ void CReplay::ProcessPedUpdate(CPed *pPed, float Interpolation,
     } else {
       pPed->m_nPedFlags.bInVehicle = false;
       TIDYREF(pPed->m_pMyVehicle, (CEntity **)&pPed->m_pMyVehicle);
-      pPed->m_pMyVehicle = NULL;
+      pPed->m_pMyVehicle = nullptr;
     }
     if (pPacket->m_nMotionAnimGroup != pPed->m_motionAnimGroup) {
       pPed->m_motionAnimGroup = (AssocGroupId)pPacket->m_nMotionAnimGroup;
@@ -856,7 +854,7 @@ CPed *CReplay::DealWithNewPedPacket(CPacketNewPed *pPacket, bool bPlayer,
                                     CPacketPlayerClothes *pClothes) {
   CPed *pPed =
       CPools::GetPedPool().GetSlot(m_PedPoolConversion[pPacket->m_nIndex]);
-  if (pPed == NULL) {
+  if (pPed == nullptr) {
     if (pPacket->m_nPedType == PEDTYPE_PLAYER1 && bPlayer) {
       CStreaming::RequestModel(pPacket->m_nModelIndex, 0);
       CStreaming::LoadAllRequestedModels(false);
@@ -866,7 +864,9 @@ CPed *CReplay::DealWithNewPedPacket(CPacketNewPed *pPacket, bool bPlayer,
       if (pPacket->m_nPedType == PEDTYPE_PLAYER1) {
         int32 PedIndex = m_PedPoolConversion[pPacket->m_nIndex];
         pPed = new (PedIndex << POOL_INDEX_SHIFT) CPlayerPed(0, true);
-        RestorePlayerClothes(pPed->GetPlayerData()->m_pClothes, pClothes);
+        // the per-frame packets pass no clothes (PC read them from NULL)
+        if (pClothes)
+          RestorePlayerClothes(pPed->GetPlayerData()->m_pClothes, pClothes);
         CClothes::RebuildPlayer((CPlayerPed *)pPed, true);
         // Fix from SilentPatch (MIT, by Silent): a replay of CJ with another
         // body type crashed. The replay's CJ moves with the motion group it
@@ -884,7 +884,7 @@ CPed *CReplay::DealWithNewPedPacket(CPacketNewPed *pPacket, bool bPlayer,
         CStreaming::LoadAllRequestedModels(true);
       } else {
         if (bPlayer)
-          return NULL;
+          return nullptr;
         int32 PedRef = m_PedPoolConversion[pPacket->m_nIndex]
                        << POOL_INDEX_SHIFT;
         pPed = new (PedRef)
@@ -900,38 +900,16 @@ CPed *CReplay::DealWithNewPedPacket(CPacketNewPed *pPacket, bool bPlayer,
     }
     CStreaming::RequestModel(pPacket->m_nModelIndex, 0);
   }
-  return NULL;
+  return nullptr;
 }
 
-// (lines, 2026-11-14) No line table to read: Android's replay.cpp has no code
-// in libGTASA.so (DWARF only). Sets the camera for TriggerPlayback's camera
-// modes: 1 looks down on the point at PlaybackCamTargetX, 2 looks at it from
-// TriggerPlayback's coordinates. Not moved in the cracked exe, so it's the
-// source. Matched (a45, 2026-11-16) with Forward, Up and Right declared at the
-// function's top. Mode 2's copy into the RwMatrix needs Right.z's load ahead of
-// m_cameraMatrix.tx's (45d1d8), and both are the first loads of the block's
-// second scheduler region. A function-scope local's loads depend on every later
-// store through a pointer (pMatrix), a block-scope one's don't (even with its
-// address stored in a static pointer), so Right.z's load gets the twelve
-// pMatrix stores as successors (38 + 14 against tx's 37 + 13) and goes first.
-// Right alone at the top matches too. The draft's earlier notes (regions, block
-// ends, brackets, copy orders) are in this file's history. (fm-2895,
-// 2026-11-18) The rule is the pointer's scope, not the function's: Right needs
-// to be declared in the scope that declares pMatrix (or an outer one). The
-// whole body inside one extra block, Right with pFrame and pMatrix, matches;
-// Right in a block round the switch only, in the switch body (case 2 without
-// braces) or in case 2's block beside a block-local copy of pMatrix (propagated
-// away) is the same 5 bytes off. ProcessLookAroundCam's CamPos fits it:
-// declared in pMatrix's block, its loads wait for the stores. pMatrix is used
-// after the switch, so with this switch Right can't go into case 2's block.
-// (fmb, 2026-11-20) Was FAKEMATCH #2895, now a note: this is PC-only code with
-// no row or DWARF anywhere, the declaration at the top is plain C, and every
-// other placement measured differs, so it's taken as PC's own source.
+// Sets the camera for TriggerPlayback's camera modes: 1 looks down on the
+// point at PlaybackCamTargetX, 2 looks at it from TriggerPlayback's
+// coordinates
 void SetUpReplayCamera() // real name unknown: named from what it does (PC only)
                          // (was sub_45d060)
 {
-  CVector Forward, Up,
-      Right; // in pMatrix's scope, for Right.z's load order (see above)
+  CVector Forward, Up, Right;
   RwFrame *pFrame = RwCameraGetFrame(TheCamera.m_pRwCamera);
   RwMatrix *pMatrix = RwFrameGetMatrix(pFrame);
   switch (PlaybackCamMode) {
@@ -1089,7 +1067,7 @@ void CReplay::StreamAllNecessaryCarsAndPeds() {
 // Offset is declared first, and the two stores of Address are scheduled after
 // the second GetSlot unless DealWithNewPedPacket is compiled above.
 CPed *CReplay::CreatePlayerPed() {
-  CPed *pPlayerPed = NULL;
+  CPed *pPlayerPed = nullptr;
   for (int32 i = 0; i < REPLAY_NUM_BUFFERS; i++) {
     int32 Slot = (PlaybackAddress.m_nBufferIndex + i) % REPLAY_NUM_BUFFERS;
     if (aBufferStates[Slot]) {
@@ -1098,7 +1076,7 @@ CPed *CReplay::CreatePlayerPed() {
       while (pBuffer[Offset] != REPLAY_PACKET_END) {
         switch (pBuffer[Offset]) {
         case REPLAY_PACKET_NEW_PED:
-          if (pPlayerPed == NULL)
+          if (pPlayerPed == nullptr)
             pPlayerPed = DealWithNewPedPacket(
                 (CPacketNewPed *)&pBuffer[Offset], true,
                 (CPacketPlayerClothes
@@ -1124,7 +1102,7 @@ CPed *CReplay::CreatePlayerPed() {
       }
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 int32 CReplay::NumberFramesAvailableToPlay() {
@@ -1167,158 +1145,8 @@ void CReplay::FindFirstFocusCoordinate(CVector *pCoors) {
   }
 }
 
-// (fm-2748b, 2026-11-18) Still both FAKEMATCHes. The logging compiler's commute
-// lines show what the dead read does: it gives CamPos.y and .z the locals
-// pool's freed numbers $24 and $26, under the target's $556 and $558, so the
-// target's members rank first; without it they're $559 and $561 (CamPos.x is
-// $491 against the target's $489 either way, which is the original's order
-// already). So the original referred to CamPos.y and .z, but not x, ahead of
-// the `+=`, or split them earlier. Not it, without the dead read (masked count,
-// 6 without it): CamPos copied member by member in either order (85, 91),
-// `CVector CamPos(Offset.x, Offset.y, Offset.z)` (74), the sums member by
-// member from Offset (55), the target built first and Offset added (96),
-// `CamPos.c += unk_...` in x,y,z (8), y,z,x (11) or z,y,x (10) order, `+=
-// CVector(...) * 1.0f` (6). The declarations: Dir declared with the other three
-// at the top and `CamPos += Dir * 0.25f` (66, the frame), Dir at the top with
-// `Dir *= 0.25f` (37), Up at its first use (59), Dir initialised in its
-// declaration (115). Matched (asm13, 2026-11-16) with asm11's second reading,
-// `Dir *= 0.25f; CamPos += Dir;`, and Forward, Up and Right declared at the top
-// of the block (FAKEMATCH #2748, with asm8's dead CamPos read). Dir's 9
-// references put its slot ahead of Forward's and Right's, and the first block's
-// FindPlayerCoors temporary ($T88036 in that log) then fell into Right's slot,
-// the newest it could share; Forward and Right are address-taken, so declared
-// at the top they're live from the start of that block, turn the temporary
-// down, and it joins Offset's and Dir's slot as in the original. (asm11,
-// 2026-11-16) The last slot, worked through with frame-model.py: the frame is
-// sorted (132 bytes), and the original's -104 slot (Offset, Dir, $T88055 and
-// the product's z) has 17 references in the listing, so its key stays under
-// MouseY's (6/4) only if the product has at most 2 in the log: it can't move
-// ahead of Dir's `- CamPos` temporary ($T88059, 6) in the list, so in the
-// original the busiest slot ($T88059's, made after Offset's) must have turned
-// the product down, i.e. something there was live across it. Every member of
-// that slot is a front-end temporary dead at that point in ours. The other
-// reading, z stored into Dir itself (`Dir *= 0.25f; CamPos += Dir;`, Dir 9
-// references), gives the original's frame only with Forward 1 and Right 2
-// references more (a search of whatif over Up, Forward, Right and Offset: no
-// other change does), which nothing in their statements gives. (asm8,
-// 2026-11-16) 8 masked instructions to 2, 2 bytes: a dead flag block after
-// `CVector CamPos = Offset;` that reads CamPos.y and then CamPos.z (z then y
-// gives the same) numbers those two members ahead of the target's `$T` members,
-// so `CamPos += CVector(...)`'s y and z sums load the target first as the
-// original does (y or z alone: 5). It's a probe (no evidence backs it), kept so
-// the next try starts from 2. Left: `Dir * 0.25f`'s z, stored to and read back
-// from [esp+10h] ($T88060, the product's temporary, packed with Dir's
-// `CVector(...) - CamPos` temporary $T88059 in the frame's busiest slot) where
-// the original uses Dir's own z ([esp+2Ch]). frame-model.py `original` puts
-// every other local in the original's slot. `Dir *= 0.25f; CamPos += Dir;`
-// stores z into Dir but swaps Forward and Right (18 masked; whatif: Dir 2
-// references fewer would give the original's frame); `Dir = Dir * 0.25f`,
-// `0.25f * Dir`, a `CVector Step` local: 2; `CamPos = CamPos + ...`: 9; Dir
-// built by `-=` (52), its constructor or an initialiser (115) or member by
-// member (116). (pull, 2026-11-15) The 15.0 arm's place SOLVED: the clamp is
-// two statements, `LookAroundCamDist = CMaths::Min(LookAroundCamDist, 15.0f);
-// LookAroundCamDist = CMaths::Max(LookAroundCamDist, 3.0f);`, and the stretch
-// from the Magnitude store to the GetPosition() ternary's arms is now the
-// original's byte for byte (219 -> 209 differing lines, the rest being the
-// CamPos/Dir items below). Why: Max's test reads the global, which Min's 15.0
-// path has just stored, so the optimiser threads that path past the test
-// (`retarget known`) and Min's 15.0 store is dead under Max's. The 15.0 arm
-// then ends in its own `jmp` to the join, with Max's test between it and the
-// join, so the late layout pass (10761e35) pulls the test and the join up
-// behind Min's other arm's `jmp`, and the 15.0 arm goes down behind the
-// ternary's `jmp` (docs/symptoms/2026-11-15-0711-the-late-layout-pass-pulls-*).
-// Every one-if form keeps the 15.0 arm right before the join. The notes below
-// are from before this change; the clamp forms they list are superseded.
-// (shape, 2026-11-15) The 15.0 arm in block terms (dump.py's `regs` dump with
-// the logging compiler): ours is [the `< 15.0` test jp L85749][the `> 3.0` test
-// je L85751][`fstp st(0); fld 3.0` jmp L85751][L85749: `fld 15.0`] [L85751: the
-// join, `LookAroundCamDist = f` with the next statement's GetPosition()
-// ternary], which is reverse postorder
-// (#2564: the jcc's target arm is walked first, so it lands right before the
-// join and falls into it). The layout pass then pulls only the ternary's own
-// block. The original's order is what `pull L85751 after` the 3.0 arm's jmp
-// gives (the join up to the ternary's `jmp` moves up, the 15.0 arm goes down
-// behind that jmp and jumps back), and the pass pulls a block only when nothing
-// falls into it, so in the original the 15.0 arm didn't fall into the join at
-// that point (457410's ammo arm is the same pull, blocked there by a register
-// edge block). No missing loop, helper or inline: the function is PC-only, so
-// no rows, columns or DWARF. Not it (592 bytes as now unless said): a static
-// helper with returns or with a local (not inlined: 942), `float f =
-// LookAroundCamDist` then the tests on f (929), `f = 15.0f` by an `if` ahead of
-// `if (!(f > 3.0f))` (958), a ternary-like if/else then a second if on the
-// global (606) or on f (928), a `bFar` flag tested in a second if (threaded
-// back to this draft's code exactly). Next: what keeps a target arm from
-// falling into its join at `order regs` (succ.py found 6 of 4463 jccs with the
-// fall-through first), or the pull/move conditions in 10761e35.
-// (solo63, 2026-11-14) PC-only (no definition in libGTASA), so line-diff and
-// the DWARF have nothing on it. The 15.0 arm: the block log (`order il` against
-// `final`) shows ours keeps it between the then arm's `jmp` and the join, where
-// the original's layout pulled the join up after the then arm and left the 15.0
-// arm after the next statement's GetPosition() `jmp`, which needs the join not
-// fallen into at that point. Not it (count against 10): the clamp as
-// `CMaths::Max(CMaths::Min(x, 15.0f), 3.0f)` into the global (16, immediates
-// stored), MAX(MIN(...)) into the global or into f (both store immediates or
-// keep the arm in line), two ifs `f = x < 15 ? x : 15; if (!(f > 3)) f = 3;`
-// (13: the 15 path is threaded past the second test, but the global's store and
-// reloads go), the arms the other way round (`if (!(x < 15.0f)) f = 15.0f; else
-// {...}`), f starting at 15.0f with no else (12). The CamPos sum: the commute
-// log ranks CamPos+4 $559 over $T+4 $555 (z $561/$557), which puts CamPos's
-// member in the register; `CVector CamPos = Offset + CVector(...)` (93) and a
-// named target CVector used for all four `CVector(PlaybackCamTargetX, ...)`
-// (130, the frame back to 0x90) are far worse. (t34, 2026-11-13) 592 bytes off
-// now, and 17 instructions of a sequence diff where there were 193 (6 of the 17
-// are only unlinked relocations). CamPos starts as a copy of Offset and the
-// target is added after (`CVector CamPos = Offset; CamPos += CVector(...)`):
-// the original copies Offset's three stores into CamPos's slot and adds the
-// target's x straight from the global, and that gives its 0x84 frame and every
-// slot but one. The sine is multiplied by CosPitch before the distance:
-// `(CMaths::Sin(h) * CosPitch) * dist`. Left: (1) the 15.0 arm's place (ch12's
-// note below); (2) in `CamPos += target` the y and z sums take CamPos's member
-// as the fld operand where the original takes the target's: a symbol-number tie
-// in the commute log (CamPos+4 $559 against $T+4 $555, z $561/$557, while x's
-// $486/$484 already go the original's way); CamPos(Offset), CamPos declared at
-// the top or assigned, and pEntity's NULL moved changed nothing; (3) `Dir *
-// 0.25f`'s z: the original stores it into Dir.z ([esp+2c]) and reads it back,
-// where ours uses the temporaries' slot. `Dir *= 0.25f; CamPos += Dir;` stores
-// it there, but Dir's two more references then pack Dir's slot before Right's,
-// so the first block's FindPlayerCoors temporary moves to Right's slot and
-// Forward and Right swap (33 instructions). `frame-model.py whatif` gives the
-// original's whole frame with Dir at 2 references fewer (or 1 fewer and Right 1
-// more); Offset reused for the direction, `Dir = Dir * 0.25f`, `0.25f * Dir`
-// and `CamPos = CamPos + Dir * 0.25f` don't. The function has no arguments, so
-// T3's dead argument slots don't come into it. Draft, 759 bytes off: the frame
-// is 12 bytes bigger than the original's (0x90 against 0x84) and its slots are
-// laid out differently (the original has the two mouse amounts at 0x28 and
-// 0x18, the CColPoint at the top, three vectors under it and a temporary at the
-// bottom), and the camera offset's three products go through temporaries in
-// another order (the original multiplies the sine by CosPitch, then by the
-// distance, and builds the line's start point between them). Declaring the
-// locals up front in either order didn't get there. Not moved in the cracked
-// exe. Left outside NONMATCHING so that cl emits CPad's three mouse inlines
-// (45af70 to 45af90), which match. (u45, 2026-11-13) The fourth pass's U2 (two
-// loads swapped at a region start) isn't what's left: besides ch12's 15.0 arm
-// (also as `!(x < 15.0f)` first, nested if/else, an else-if chain or a ternary
-// into f: no better), `CamPos += CVector(...)` adds y and z as `fxch; fadd
-// [CamPos.y]` (the globals loaded first) where cl loads CamPos.y and adds
-// st(2), then pops twice. 1 to 7 `int zzN = 0;` ahead of it and the components
-// added one at a time don't move it. (ch12, 2026-11-13) The first clamp is a
-// select kept on the x87 stack and stored once (`fld x`, then `fld x; fcomp
-// 3.0`, `fstp st(0); fld 3.0`, and `fld 15.0` for the other arm): a float local
-// set in each arm and assigned after gives those instructions, where every
-// ternary on the global (and CMaths::Max, Min and Clamp) stores immediates in
-// each arm. Its 15.0 arm is still laid out in line here and after the next
-// block's jump in the original; the arms the other way round, an else-if chain
-// and a ternary into the local didn't move it. The second clamp's lower test is
-// `!(x > 3.0f)` (the original's `je`), not `x <= 3.0f`. Offset assigned from a
-// CVector or member by member, and Cos written out at each use, changed nothing
-// that's left. (asm2, 2026-11-15) `CVector CamPos = CVector(PlaybackCamTargetX,
-// PlaybackCamTargetY, PlaybackCamTargetZ) + Offset;` (the target first) is 91
-// masked instructions against 8.
 void CReplay::ProcessLookAroundCam() {
   if (bAllowLookAroundCam) {
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2748).
-    // declared here for the frame, as address-taken locals are live from their
-    // block's start
     CVector Forward;
     CVector Up;
     CVector Right;
@@ -1382,19 +1210,12 @@ void CReplay::ProcessLookAroundCam() {
       float CosPitch = CMaths::Cos(LookAroundCamPitch);
       RwFrame *pFrame = RwCameraGetFrame(TheCamera.m_pRwCamera);
       RwMatrix *pMatrix = RwFrameGetMatrix(pFrame);
-      CEntity *pEntity = NULL;
+      CEntity *pEntity = nullptr;
       CVector Offset(
           (CMaths::Sin(LookAroundCamHeading) * CosPitch) * LookAroundCamDist,
           (CMaths::Cos(LookAroundCamHeading) * CosPitch) * LookAroundCamDist,
           CMaths::Sin(LookAroundCamPitch) * LookAroundCamDist);
       CVector CamPos = Offset;
-      // FAKEMATCH (#2748): asm8's dead read, which orders the target's sums
-      // below; not backed
-      bool bDebug = false;
-      if (bDebug) {
-        MouseX = CamPos.y;
-        MouseX = CamPos.z;
-      }
       CamPos +=
           CVector(PlaybackCamTargetX, PlaybackCamTargetY, PlaybackCamTargetZ);
       CColPoint ColPoint;
@@ -1409,8 +1230,7 @@ void CReplay::ProcessLookAroundCam() {
                       PlaybackCamTargetZ) -
               CamPos;
         Dir.Normalise();
-        Dir *= REPLAY_WALL_STEP; // the product's z in Dir.z, with the
-                                 // declarations above (was FAKEMATCH #2748)
+        Dir *= REPLAY_WALL_STEP;
         CamPos += Dir;
       }
       Forward =
@@ -1546,10 +1366,10 @@ bool CReplay::IsThisVehicleUsedInRecording(int32 Index) {
 // FastForwardToTime) were written last.
 void CReplay::StorePlayerInfoVariables() {
   PlayerInfo = CWorld::Players[0];
-  CWorld::Players[0].PlayerPedData.m_Wanted = NULL;
-  CWorld::Players[0].PlayerPedData.m_pClothes = NULL;
-  CWorld::Players[0].PlayerPedData.m_ArrestingOfficer = NULL;
-  CWorld::Players[0].m_pSkinTexture = NULL;
+  CWorld::Players[0].PlayerPedData.m_Wanted = nullptr;
+  CWorld::Players[0].PlayerPedData.m_pClothes = nullptr;
+  CWorld::Players[0].PlayerPedData.m_ArrestingOfficer = nullptr;
+  CWorld::Players[0].m_pSkinTexture = nullptr;
   CWorld::Players[0].PlayerPedData.m_MeleeWeaponAnimReferenced = ANIM_STD_PED;
   CWorld::Players[0].PlayerPedData.m_MeleeWeaponAnimReferencedExtra =
       ANIM_STD_PED;
@@ -1631,23 +1451,23 @@ uint32 CReplay::FindSizeOfPacket(uint8 Type) {
 
 void CReplay::RestorePlayerInfoVariables() {
   CWorld::Players[0] = PlayerInfo;
-  PlayerInfo.PlayerPedData.m_Wanted = NULL;
-  PlayerInfo.PlayerPedData.m_pClothes = NULL;
-  PlayerInfo.PlayerPedData.m_ArrestingOfficer = NULL;
-  PlayerInfo.m_pSkinTexture = NULL;
+  PlayerInfo.PlayerPedData.m_Wanted = nullptr;
+  PlayerInfo.PlayerPedData.m_pClothes = nullptr;
+  PlayerInfo.PlayerPedData.m_ArrestingOfficer = nullptr;
+  PlayerInfo.m_pSkinTexture = nullptr;
 }
 
 void CReplay::Init() {
   Record.m_nOffset = 0;
   PlaybackAddress.m_nOffset = 0;
-  PlaybackAddress.m_pBuffer = NULL;
+  PlaybackAddress.m_pBuffer = nullptr;
   PlaybackAddress.m_nBufferIndex = 0;
   Mode = REPLAY_MODE_RECORD;
   nReplayClearedByInit1 = 0;
   nReplayClearedByInit2 = 0;
   nReplayClearedByInit3 = 0;
   nReplayClearedByInit4 = 0;
-  pStoredCam = NULL;
+  pStoredCam = nullptr;
   nReplayClearedByInit5 = 0;
   for (int32 i = 0; i < REPLAY_NUM_BUFFERS; i++)
     aBufferStates[i] = REPLAY_BUFFER_UNUSED;
@@ -1686,12 +1506,6 @@ void CReplay::RecordThisFrame() {
   CPedPool &PedPool = CPools::GetPedPool();
   uint32 MemoryNeeded = REPLAY_FRAME_BASE_SIZE;
   int32 i;
-  // Accepted as the original's: class P1, maintainer 2026-11-20 on #3296 (was
-  // FAKEMATCH #1803). PC-only code: Android's replay.cpp and libGTASA's DWARF
-  // have no RecordThisFrame, so there's no text, row or DWARF for it. Any two
-  // of the three size loops as whiles keep FillBmx and FillBike out of line in
-  // the second vehicle loop, as the original has them (weighted 93 against inlT
-  // 74); with three fors they weigh 52 and inline. Which two loops is open (T)
   i = 0;
   while (i < VehiclePool.GetSize()) {
     CVehicle *pVehicle = VehiclePool.GetSlot(i);
@@ -1761,7 +1575,7 @@ void CReplay::RecordThisFrame() {
   pCamera->m_vecPlayerCoors.y = FindPlayerCoors().y;
   pCamera->m_vecPlayerCoors.z = FindPlayerCoors().z;
   pCamera->m_bInRemoteVehicle =
-      CWorld::Players[CWorld::PlayerInFocus].pRemoteVehicle != NULL;
+      CWorld::Players[CWorld::PlayerInFocus].pRemoteVehicle != nullptr;
   Record.m_nOffset += REPLAY_PACKET_CAMERA_SIZE;
 
   CPacketClock *pClock = (CPacketClock *)&Record.m_pBuffer[Record.m_nOffset];
@@ -2017,7 +1831,7 @@ void CReplay::TriggerPlayback(uint8 CamMode, float CamX, float CamY, float CamZ,
   LookAroundCamCounter = 0;
   if (FindPlayerVehicle()) {
     StoredRadioStation = AERadioTrackManager.GetCurrentRadioStationID();
-    AudioEngine.StopRadio(NULL, false);
+    AudioEngine.StopRadio(nullptr, false);
   } else
     StoredRadioStation = 0;
   StoredCurrArea = CGame::currArea;
@@ -2110,7 +1924,7 @@ void CReplay::FinishPlayback() {
 
 void CReplay::StoreStuffInMem() {
   pStoredCam = new uint8[sizeof(CCamera)];
-  memcpy(pStoredCam, &TheCamera, sizeof(CCamera));
+  memcpy(pStoredCam, (void *)&TheCamera, sizeof(CCamera));
   StorePlayerInfoVariables();
 
   StoredTimeInMilliseconds = CTimer::m_snTimeInMilliseconds;
@@ -2174,13 +1988,13 @@ void CReplay::RestoreStuffFromMem() {
     }
   }
 
-  memcpy(&TheCamera, pStoredCam, sizeof(CCamera));
+  memcpy((void *)&TheCamera, pStoredCam, sizeof(CCamera));
   // A fix of PC's own (#4427): PC freed the copy with a plain delete, but
   // StoreStuffInMem allocates it as an array (new uint8[]), which only delete[]
   // may free (undefined behaviour; AddressSanitizer stops on it at the end of
   // every replay)
   delete[] pStoredCam;
-  pStoredCam = NULL;
+  pStoredCam = nullptr;
   RestorePlayerInfoVariables();
 
   CTimer::m_snTimeInMilliseconds = StoredTimeInMilliseconds;
@@ -2227,7 +2041,7 @@ void CReplay::InitialisePedPoolConversionTable() {
 #endif
   {
     CPed *pPed = PedPool.GetSlot(i);
-    if (pPed == NULL) {
+    if (pPed == nullptr) {
       while (!IsThisPedUsedInRecording(Recorded)) {
         if (++Recorded >= NUM_PEDS)
           return;
@@ -2253,7 +2067,7 @@ void CReplay::InitialiseVehiclePoolConversionTable() {
 #endif
   {
     CVehicle *pVehicle = VehiclePool.GetSlot(i);
-    if (pVehicle == NULL) {
+    if (pVehicle == nullptr) {
       while (!IsThisVehicleUsedInRecording(Recorded)) {
         if (++Recorded == NUM_VEHICLES)
           return;
@@ -2347,7 +2161,7 @@ void PlayReplayFromHD() {
 }
 
 void CReplay::PlayBackThisFrame() {
-  if (PlayBackThisFrameInterpolation(&PlaybackAddress, 1.0f, NULL)) {
+  if (PlayBackThisFrameInterpolation(&PlaybackAddress, 1.0f, nullptr)) {
     AudioEngine.SetEffectsMasterVolume(FrontEndMenuManager.m_PrefsSfxVolume);
     AudioEngine.SetMusicMasterVolume(FrontEndMenuManager.m_PrefsMusicVolume);
   } else {
@@ -2457,46 +2271,8 @@ void CReplay::Update() {
 #include "../Vehicles/QuadBike.h"
 #include "../Vehicles/Trailer.h"
 
-// Reversed from the asm (Android's replay.cpp is empty), with every case in the
-// original's order and the same calls. The placement news take the pool handle
-// from a variable, as DealWithNewPedPacket's PedRef does: the front end saves a
-// placement argument for the unwind funclet only when it's a variable or has a
-// call in it, and works a plain expression out again inside the funclet
-// (docs/symptoms/2026-11-15-2035-eh-state-numbers-stores-and-funclet-order.md).
-// The camera's RwMatrix stores through `RwFrameGetMatrix(pFrame)` each time
-// fold every offset into [frame + k] as the original does, where a `RwMatrix *`
-// local is worked out with `add eax, 10h`. cl 13 can't inline ScaleAll in case
-// 5 by its own scores: with the inliner's loop term (s45, inl_score_site
-// 10771671) it weighs 111 there against inlT 74, and its other callers
-// (Extract, ProcessPedUpdate) call 45af40 from hotter blocks, so the original's
-// copies were forced or written out; with them inlined, Interpolation is only
-// read by the x87 and the -1 takes edi. Its history (s45, t45f, f45, g45) is in
-// docs/journal. The packet's type is read once into Type, in the loop test, and
-// the switch is on it (cfb, 2026-11-25; it was read three times, which was
-// tagged). FAKEMATCH (#2781): three invented parts, each a measurement more
-// than a form (no row backs any of this PC-only code):
-// - the loop test's self-comparison `pAddress == pAddress`: a `while` whose
-// body ends in a switch is always rotated,
-//   and rotation copies only the header block, here the self-comparison, which
-//   global optimisation then removes, so the 8 test stays the one test at the
-//   top as in the original (t45f). Why nothing readable does it (cfb): the
-//   folded first test has to read through pAddress, or pAddress's home slot
-//   stays live through the loop (its first reference is then inside it) and
-//   VehicleRef, pVehicle and the placement $Ts lose that slot (frame +4); and
-//   it has to be an exit of its own, as the loop's frequency splits its one
-//   exit flow evenly over its exits (this test, the 8 test and case 0's
-//   return), and with two exits case 17's CPacketPlaneUpdate::Extract weighs 74
-//   (inlT 74) and isn't inlined. A real `bFinished` flag set in case 0 gives
-//   the one top test, but as two exits, and a frame 4 bigger unless pAddress is
-//   read before the loop; only a test that's always true reads through pAddress
-//   and folds;
-// - the dead `if (bDebug)` block in case 5 (a probe of 29 terms in one local
-// and a GetSlot call): every late
-//   temporary has to be 160 higher, and case 18's argument $T in a later pool,
-//   for the GetSlot flag tests' and the three `unk * (1 - Interpolation)`
-//   products' operand orders (f45);
-// - case 5's camera matrix scaled row by row through CVector's operator*=
-// (below).
+// PC-only (Android's replay.cpp is empty): plays one frame's packets, each
+// blended with the state the previous frame left by Interpolation
 bool CReplay::PlayBackThisFrameInterpolation(CAddressInReplayBuffer *pAddress,
                                              float Interpolation,
                                              uint32 *pTimeAdvanced) {
@@ -2505,15 +2281,14 @@ bool CReplay::PlayBackThisFrameInterpolation(CAddressInReplayBuffer *pAddress,
   CBulletTraces::Init();
   uint8 *pPacket;
   uint8 Type;
-  while (pAddress == pAddress &&
-         (Type = pAddress->m_pBuffer[pAddress->m_nOffset]) !=
-             REPLAY_PACKET_END_OF_FRAME) {
+  while ((Type = pAddress->m_pBuffer[pAddress->m_nOffset]) !=
+         REPLAY_PACKET_END_OF_FRAME) {
     pPacket = &pAddress->m_pBuffer[pAddress->m_nOffset];
     switch (Type) {
     case REPLAY_PACKET_VEHICLE: {
       CPacketVehicleUpdate *pUpdate = (CPacketVehicleUpdate *)pPacket;
       if (CPools::GetVehiclePool().GetSlot(
-              m_VehiclePoolConversion[pUpdate->m_nIndex]) == NULL) {
+              m_VehiclePoolConversion[pUpdate->m_nIndex]) == nullptr) {
         if (CStreaming::HasModelLoaded(pUpdate->m_nModelIndex)) {
           switch (pUpdate->m_nVehicleType) {
           case VEHICLE_TYPE_TRAIN:
@@ -2529,6 +2304,8 @@ bool CReplay::PlayBackThisFrameInterpolation(CAddressInReplayBuffer *pAddress,
                 new (VehicleRef) CBoat(pUpdate->m_nModelIndex, MISSION_VEHICLE);
             break;
           case VEHICLE_TYPE_CAR:
+          default: // the plane, heli, bike and BMX packets are other types:
+                   // PC left pVehicle unset for a type it doesn't list here
             VehicleRef = m_VehiclePoolConversion[pUpdate->m_nIndex]
                          << POOL_INDEX_SHIFT;
             pVehicle = new (VehicleRef)
@@ -2576,7 +2353,7 @@ bool CReplay::PlayBackThisFrameInterpolation(CAddressInReplayBuffer *pAddress,
     case REPLAY_PACKET_HELI: {
       CPacketHeliUpdate *pUpdate = (CPacketHeliUpdate *)pPacket;
       if (CPools::GetVehiclePool().GetSlot(
-              m_VehiclePoolConversion[pUpdate->m_nIndex]) == NULL) {
+              m_VehiclePoolConversion[pUpdate->m_nIndex]) == nullptr) {
         if (CStreaming::HasModelLoaded(pUpdate->m_nModelIndex)) {
           VehicleRef = m_VehiclePoolConversion[pUpdate->m_nIndex]
                        << POOL_INDEX_SHIFT;
@@ -2603,7 +2380,7 @@ bool CReplay::PlayBackThisFrameInterpolation(CAddressInReplayBuffer *pAddress,
     case REPLAY_PACKET_BIKE: {
       CPacketBikeUpdate *pUpdate = (CPacketBikeUpdate *)pPacket;
       if (CPools::GetVehiclePool().GetSlot(
-              m_VehiclePoolConversion[pUpdate->m_nIndex]) == NULL) {
+              m_VehiclePoolConversion[pUpdate->m_nIndex]) == nullptr) {
         if (CStreaming::HasModelLoaded(pUpdate->m_nModelIndex)) {
           VehicleRef = m_VehiclePoolConversion[pUpdate->m_nIndex]
                        << POOL_INDEX_SHIFT;
@@ -2630,7 +2407,7 @@ bool CReplay::PlayBackThisFrameInterpolation(CAddressInReplayBuffer *pAddress,
     case REPLAY_PACKET_BMX: {
       CPacketBmxUpdate *pUpdate = (CPacketBmxUpdate *)pPacket;
       if (CPools::GetVehiclePool().GetSlot(
-              m_VehiclePoolConversion[pUpdate->m_nIndex]) == NULL) {
+              m_VehiclePoolConversion[pUpdate->m_nIndex]) == nullptr) {
         if (CStreaming::HasModelLoaded(pUpdate->m_nModelIndex)) {
           VehicleRef = m_VehiclePoolConversion[pUpdate->m_nIndex]
                        << POOL_INDEX_SHIFT;
@@ -2657,7 +2434,7 @@ bool CReplay::PlayBackThisFrameInterpolation(CAddressInReplayBuffer *pAddress,
     case REPLAY_PACKET_PLANE: {
       CPacketPlaneUpdate *pUpdate = (CPacketPlaneUpdate *)pPacket;
       if (CPools::GetVehiclePool().GetSlot(
-              m_VehiclePoolConversion[pUpdate->m_nIndex]) == NULL) {
+              m_VehiclePoolConversion[pUpdate->m_nIndex]) == nullptr) {
         if (CStreaming::HasModelLoaded(pUpdate->m_nModelIndex)) {
           VehicleRef = m_VehiclePoolConversion[pUpdate->m_nIndex]
                        << POOL_INDEX_SHIFT;
@@ -2684,7 +2461,7 @@ bool CReplay::PlayBackThisFrameInterpolation(CAddressInReplayBuffer *pAddress,
     case REPLAY_PACKET_TRAIN: {
       CPacketTrainUpdate *pUpdate = (CPacketTrainUpdate *)pPacket;
       if (CPools::GetVehiclePool().GetSlot(
-              m_VehiclePoolConversion[pUpdate->m_nIndex]) == NULL) {
+              m_VehiclePoolConversion[pUpdate->m_nIndex]) == nullptr) {
         if (CStreaming::HasModelLoaded(pUpdate->m_nModelIndex)) {
           VehicleRef = m_VehiclePoolConversion[pUpdate->m_nIndex]
                        << POOL_INDEX_SHIFT;
@@ -2709,7 +2486,7 @@ bool CReplay::PlayBackThisFrameInterpolation(CAddressInReplayBuffer *pAddress,
       break;
     }
     case REPLAY_PACKET_NEW_PED:
-      DealWithNewPedPacket((CPacketNewPed *)pPacket, false, NULL);
+      DealWithNewPedPacket((CPacketNewPed *)pPacket, false, nullptr);
       pAddress->m_nOffset += REPLAY_PACKET_NEW_PED_SIZE;
       break;
     case REPLAY_PACKET_PED_UPDATE:
@@ -2719,57 +2496,12 @@ bool CReplay::PlayBackThisFrameInterpolation(CAddressInReplayBuffer *pAddress,
           Interpolation, pAddress);
       break;
     case REPLAY_PACKET_CAMERA: {
-      // FAKEMATCH (#2781): a probe, a dead block folded away with no code. Its
-      // terms open more pools of early temporaries, so every late temporary is
-      // 160 higher (the GetSlot flag pointer -> tv1621, 1 - Interpolation
-      // -> tv2058), and its local and the GetSlot call's inlined body (numbered
-      // after case 2's GetSlot opens the locals' third pool, where the probe's
-      // terms come before it) keep the $Ts the original's: the second pool at
-      // 1152, and only case 18's Extract test in the third (1312). (cpy5,
-      // 2026-11-24) 29 terms match; 30 to 32 put the second pool at 1184 (cases
-      // 15 to 18 test the other way round), and without the call no term count
-      // gives both
-      bool bDebug = false;
-      if (bDebug) {
-        int32 Pad0 = pPacket[1] + pPacket[2] + pPacket[3] + pPacket[4] +
-                     pPacket[5] + pPacket[6] + pPacket[7] + pPacket[8] +
-                     pPacket[9] + pPacket[10] + pPacket[11] + pPacket[12] +
-                     pPacket[13] + pPacket[14] + pPacket[15] + pPacket[16] +
-                     pPacket[17] + pPacket[18] + pPacket[19] + pPacket[20] +
-                     pPacket[21] + pPacket[22] + pPacket[23] + pPacket[24] +
-                     pPacket[25] + pPacket[26] + pPacket[27] + pPacket[28] +
-                     pPacket[29];
-        pVehicle = CPools::GetVehiclePool().GetSlot(VehicleRef);
-      }
-      // CMatrix::ScaleAll's loop written out, rows 0 to 12 inclusive as the
-      // original's `cmp eax, 0Ch; jle`
-      // (`i < 16` gives `cmp eax, 10h; jl`); cl 13 can't inline ScaleAll here
-      // by its own scores (see above), and the original has no copy of a helper
-      // with this body, so the loops were written here. FAKEMATCH (#2781): the
-      // camera matrix's rows scaled through CVector's operator*= (an inline
-      // whose copy the unit has anyway): its body is numbered with the inlined
-      // calls, after case 2's GetSlot, as a forced helper's was, where the same
-      // loop written out element by element is numbered ahead of it and puts
-      // the second $T pool at 1184 for any probe; it also gives the original's
-      // walking pointer. NewMatrix's loop stays element by element, which keeps
-      // the original's indexed `[esp + eax * 4 + 4]`
-      float OldScale = 1.0f - Interpolation;
-      int32 i = 0;
-      while (i <= 12) {
-        *(CVector *)&(&TheCamera.m_cameraMatrix.xx)[i] *= OldScale;
-        i += 4;
-      }
+      TheCamera.m_cameraMatrix.ScaleAll(1.0f - Interpolation);
       CMatrix NewMatrix;
       CopyFromMatrixSerialize(&NewMatrix,
                               ((CPacketCamera *)pPacket)
                                   ->m_Matrix); // PC's 32-bit CMatrix (replay.h)
-      i = 0;
-      while (i <= 12) {
-        (&NewMatrix.xx)[i + 0] *= Interpolation;
-        (&NewMatrix.xx)[i + 1] *= Interpolation;
-        (&NewMatrix.xx)[i + 2] *= Interpolation;
-        i += 4;
-      }
+      NewMatrix.ScaleAll(Interpolation);
       TheCamera.m_cameraMatrix += NewMatrix;
       RwFrame *pFrame = RwCameraGetFrame(TheCamera.m_pRwCamera);
       RwFrameGetMatrix(pFrame)->pos.x = TheCamera.m_cameraMatrix.tx;

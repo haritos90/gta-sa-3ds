@@ -6,10 +6,6 @@
 #include <stdio.h>
 #include <string.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/rwstring.c#1 $";
-
 /* the string readers' buffers: a streamed string is read and converted this
  * many characters at a time */
 #define rwSTRINGSTREAMBUFFERLENGTH 64 /* real name unknown */

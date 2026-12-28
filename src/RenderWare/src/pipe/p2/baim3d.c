@@ -7,10 +7,6 @@
 
 /* The number left in this file is a triangle's 3 indices (#4452) */
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/pipe/p2/baim3d.c#1 $";
-
 /* The SDK's own baim3d.obj (rwcore.lib) has the game's bytes for every function
  * here, and the same members */
 
@@ -110,7 +106,6 @@ RwBool RwIm3DRenderIndexedPrimitive(RwPrimitiveType primType,
 
 RwBool RwIm3DRenderPrimitive(RwPrimitiveType primType) {
   RwBool im3dactive = (RWIM3DGLOBAL(curPool).elements != NULL);
-  RxHeap *heap = RxHeapGetGlobalHeap();
 
   if (im3dactive) {
     _rwIm3DPoolStash *stash = &RWIM3DGLOBAL(curPool).stash;

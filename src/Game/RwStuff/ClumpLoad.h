@@ -3,7 +3,7 @@
 #include <rpworld.h>
 #include <rwcore.h>
 
-typedef RpAtomic *(*LoadAtomicCallback)(RpAtomic *);
+using LoadAtomicCallback = RpAtomic *(*)(RpAtomic *);
 
 bool RpClumpStreamReadAtomics(RwStream *pStream, LoadAtomicCallback atomCB);
 RpClump *RpClumpGtaStreamRead(RwStream *pStream);

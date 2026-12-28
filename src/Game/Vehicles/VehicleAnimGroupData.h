@@ -108,7 +108,8 @@ public:
   }
   ~CVehicleAnimGroup() {}
   CVehicleAnimGroup &operator=(const CVehicleAnimGroup &src) {
-    From(src);
+    if (this != &src)
+      From(src);
     return *this;
   }
   void From(const CVehicleAnimGroup &src) {
@@ -193,9 +194,6 @@ public:
   }
   static float ComputeCriticalBlendTime(const int groupIndex,
                                         const int animIndex) {
-    // the DWARF's const int local (VehicleAnimGroupData.h:215), Android's form;
-    // nothing reads it
-    const int animGroup = GetAnimGroup(groupIndex, animIndex);
     return m_vehicleAnimGroups[groupIndex].ComputeCriticalBlendTime(animIndex);
   }
   static CVector ComputeAnimDoorOffsets(const int groupIndex,

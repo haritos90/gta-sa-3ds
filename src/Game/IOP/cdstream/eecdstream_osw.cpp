@@ -2,6 +2,7 @@
 // Win32 directly: a reader thread and semaphores, and overlapped file reads
 // that CdStreamInit turns off when a test read fails. MemoryMgr.h before
 // windows.h, whose MoveMemory macro would rename CMemoryMgr::MoveMemory
+#include "../../Core/PS2Disc.h" // #5949
 #include "../../Core/dma.h"
 #include "../../RwStuff/MemoryMgr.h"
 #include "../../skeleton/platform.h" // psFatalErrorMessage (#5711)
@@ -150,7 +151,7 @@ int CdStreamSync(int cid) {
     DWORD BytesRead;
 
     return GetOverlappedResult(pReadInfo->hImgFile, &gpReadInfo[cid].overlapped,
-                               &BytesRead, TRUE) == TRUE
+                               &BytesRead, TRUE) != FALSE
                ? 0
                : CDSTREAM_STATUS_READ_ERROR;
   }
@@ -328,12 +329,12 @@ DWORD WINAPI CdStreamThread(LPVOID data) {
         // it as read, and the conversion was given the buffer's stale data. A
         // read that ended at once has its count from GetOverlappedResult too
         if (ReadFile(pReadInfo->hImgFile, pReadInfo->pBuffer, bytes, NULL,
-                     (LPOVERLAPPED)&pReadInfo->overlapped) == TRUE ||
+                     (LPOVERLAPPED)&pReadInfo->overlapped) != FALSE ||
             GetLastError() == ERROR_IO_PENDING)
           pReadInfo->error =
               GetOverlappedResult(pReadInfo->hImgFile,
                                   (LPOVERLAPPED)&pReadInfo->overlapped,
-                                  &BytesTransferred, TRUE) == TRUE &&
+                                  &BytesTransferred, TRUE) != FALSE &&
                       FullRead(pReadInfo->pBuffer, BytesTransferred, bytes)
                   ? 0
                   : CDSTREAM_STATUS_READ_ERROR;
@@ -406,11 +407,14 @@ void CdStreamResume() {
 
   for (i = 0; i < openStreamCount; i++) {
     SetLastError(0);
-    if (gCdImageNames[i][0])
+    if (gCdImageNames[i][0]) {
+      char path[1024]; // #5949: PS2Disc.h
       gImgHandleArray[i] = CreateFileA(
-          gCdImageNames[i], GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+          PS2DiscPath(gCdImageNames[i], path, sizeof(path)), GENERIC_READ,
+          FILE_SHARE_READ, NULL, OPEN_EXISTING,
           streamCreateFlags | FILE_FLAG_RANDOM_ACCESS | FILE_ATTRIBUTE_READONLY,
           NULL);
+    }
   }
 }
 
@@ -436,8 +440,11 @@ int CdStreamOpen(const char *pFilename, bool bUseHardDrive) {
     return -1;
 
   SetLastError(0);
+  // #5949: an image of the player's PS2 disc ("PS2:" names, PS2Disc.h)
+  char path[1024];
   gImgHandleArray[i] = CreateFileA(
-      pFilename, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+      PS2DiscPath(pFilename, path, sizeof(path)), GENERIC_READ, FILE_SHARE_READ,
+      NULL, OPEN_EXISTING,
       streamCreateFlags | FILE_FLAG_RANDOM_ACCESS | FILE_ATTRIBUTE_READONLY,
       NULL);
 

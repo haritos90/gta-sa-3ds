@@ -30,11 +30,11 @@ public:
   CPed *m_pMouseLockOnRecruitPed; // 0x79c
   int m_iMouseLockOnRecruitTimer; // 0x7a0
   CPlayerPed(int32 nPlayerInfoIndex, bool bForReplay);
-  virtual ~CPlayerPed();         // vtable 0
-  virtual void ProcessControl(); // vtable 10
-  virtual void SetMoveAnim() {}  // vtable 23
-  virtual bool Save();           // vtable 24
-  virtual bool Load();           // vtable 25
+  ~CPlayerPed() override;         // vtable 0
+  void ProcessControl() override; // vtable 10
+  void SetMoveAnim() override {}  // vtable 23
+  bool Save() override;           // vtable 24
+  bool Load() override;           // vtable 25
   static void SetupPlayerPed(int32 nPlayerNum);
   static void RemovePlayerPed(int32 nPlayerNum);
   static void DeactivatePlayerPed(int32 nPlayerNum);

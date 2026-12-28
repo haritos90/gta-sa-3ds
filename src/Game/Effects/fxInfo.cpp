@@ -170,7 +170,7 @@ FxInfo_c *FxInfoManager_c::AddFxInfo(int32 type) {
   }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 void FxInfoManager_c::ProcessEmissionInfo(float st, float dt, float len,
@@ -765,7 +765,8 @@ void FxInfoGroundCollide_c::GetValue(float st, float pt, float dt, float len,
 
   isCollision = CWorld::ProcessVerticalLine(
       testCoords, testCoords.z - ((MovementInfo_t *)settings)->vel.z,
-      testColPoint, testEntity, true, false, false, false, false, false, NULL);
+      testColPoint, testEntity, true, false, false, false, false, false,
+      nullptr);
 
   if (isCollision) {
     groundLevel = testColPoint.GetPosition().z;

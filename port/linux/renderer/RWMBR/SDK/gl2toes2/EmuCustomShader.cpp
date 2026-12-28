@@ -5,7 +5,7 @@
 #include "emushader.h"
 #include "stubbedgl.h"
 
-EmuShader *EmuShader::curCustomShader = NULL;
+EmuShader *EmuShader::curCustomShader = nullptr;
 
 GLvoid *emu_CustomShaderCreate(const char *pixelCode, const char *vertexCode) {
   EmuShader *newShader = new EmuShader(pixelCode, vertexCode);
@@ -16,7 +16,7 @@ void emu_CustomShaderDelete(GLvoid *toDelete) { delete (EmuShader *)toDelete; }
 
 void emu_CustomShaderSet(GLvoid *withShader) {
   EmuShader::SetCustomShader((EmuShader *)withShader);
-  curAssignedShader = NULL;
+  curAssignedShader = nullptr;
   if (withShader)
     EmuShader::curSelectedShader = ((EmuShader *)withShader)->GetShader();
 }

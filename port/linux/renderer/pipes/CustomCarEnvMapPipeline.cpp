@@ -10,6 +10,7 @@
 #include "Maths/Vector.h"
 #include "ModelInfo/VehicleModelInfo.h"
 #include "Pipes/MBR/CustomPipelinesCommon.h"
+#include "Pipes/VehicleShinePS2.h"
 #include "Renderer/clouds.h"
 #include "RwStuff/PipelinePlugin.h"
 #include "RwStuff/VisibilityPlugins.h"
@@ -70,7 +71,7 @@ CCustomCarEnvMapPipeline::CustomPipeMaterialSetup(RpMaterial *pMaterial,
 
   const RpMatFXMaterialFlags effects = RpMatFXMaterialGetEffects(pMaterial);
   if (effects == rpMATFXEFFECTENVMAP)
-    SetFxEnvTexture(pMaterial, NULL);
+    SetFxEnvTexture(pMaterial, nullptr);
 
   uint32 passMask = 0;
 
@@ -98,7 +99,7 @@ CCustomCarEnvMapPipeline::CustomPipeMaterialSetup(RpMaterial *pMaterial,
 RpAtomic *CCustomCarEnvMapPipeline::CustomPipeAtomicSetup(RpAtomic *pAtomic) {
   RpGeometry *pGeometry = RpAtomicGetGeometry(pAtomic);
 
-  RpGeometryForAllMaterials(pGeometry, CustomPipeMaterialSetup, NULL);
+  RpGeometryForAllMaterials(pGeometry, CustomPipeMaterialSetup, nullptr);
   pAtomic->pipeline = ObjPipeline;
   SetPipelineID(pAtomic, CUSTOM_CAR_ENVMAP_PIPE_ID);
 
@@ -195,15 +196,6 @@ static bool CalculateEnvMapTransScale(RpAtomic *pAtomic,
                                   (1.0f / DEPTH_OF_SECTOR));
     float fPrevDist = fV + fU;
 
-    // One of equal forms (was FAKEMATCH #2659), accepted as the original's:
-    // class T, maintainer 2026-11-20
-
-    // on #3296.
-    // vecMove by its constructor and the test through an inline, so its fields
-    // are numbered after vecForward's (the dot product's x term); the
-    // written-out sum is 2 bytes off. MagnitudeSqr, not Magnitude2DSqr (the
-    // same bytes): the original's copy of CVector::Magnitude2DSqr (61c0f0) is
-    // among TaskAttack.cpp's, so this earlier object didn't use it (#3751)
     CVector vecMove(MapPos.x - fPrevX, MapPos.y - fPrevY, 0.0f);
 
     bool bBackwards = false;
@@ -267,6 +259,10 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry,
   // not prelit, the meshes drew black (TFACTOR 0xFF000000): RWMBR's mesh draw
   // does the same
   const RwBool lighting = PortPipeLightingEnabled();
+  // PS2 Visuals (#5791): the meshes drawn with no env map or specular light,
+  // each followed by the PS2's passes (src/Game/Pipes/VehicleShinePS2.h), as
+  // PC's pipeline (src/Game/Pipes/MBR/CustomCarEnvMapPipeline.cpp) does
+  const bool bShinePS2 = CVehicleShinePS2::IsOn() != FALSE;
 
   RwInt32 numMeshes = PortPipeGetNumMeshes(repEntry);
   for (RwInt32 mesh = 0; mesh < numMeshes; mesh++) {
@@ -286,6 +282,11 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry,
       bSpecMap = (passMask & CARFX_SPECMAP_PASS_BIT) && !bNoExtraPasses;
     if (bScorched)
       bSpecMap = false;
+    if (bShinePS2) {
+      bEnvMap1 = false;
+      bEnvMap2 = false;
+      bSpecMap = false;
+    }
 
     if (bSpecMap && lighting) {
       CustomSpecMapPipeMaterialData *pSpecMatData =
@@ -399,6 +400,17 @@ void CCustomCarEnvMapPipeline::CustomPipeRenderCB(RwResEntry *repEntry,
 
     pMaterial->color = savedColor;
 
+    if (bShinePS2 && lighting) {
+      VehicleShinePS2Pass passes[2];
+      RwInt32 numPasses = CVehicleShinePS2::GetPasses(
+          atomic, pMaterial,
+          (geometryFlags & rpGEOMETRYTEXTURED2) ? TRUE : FALSE, passes);
+      for (RwInt32 i = 0; i < numPasses; i++)
+        PortPipeDrawMeshShinePS2(repEntry, mesh, passes[i].texture,
+                                 passes[i].specular, passes[i].u, passes[i].v,
+                                 passes[i].w, passes[i].colour);
+    }
+
     if (bEnvMap1 || bEnvMap2)
       PortPipeResetEnvMap();
 
@@ -439,17 +451,17 @@ RwBool CCustomCarEnvMapPipeline::CreatePipe() {
 
 void CCustomCarEnvMapPipeline::DestroyPipe() {
   delete m_gEnvMapPipeMatDataPool;
-  m_gEnvMapPipeMatDataPool = NULL;
+  m_gEnvMapPipeMatDataPool = nullptr;
 
   delete m_gEnvMapPipeAtmDataPool;
-  m_gEnvMapPipeAtmDataPool = NULL;
+  m_gEnvMapPipeAtmDataPool = nullptr;
 
   delete m_gSpecMapPipeMatDataPool;
-  m_gSpecMapPipeMatDataPool = NULL;
+  m_gSpecMapPipeMatDataPool = nullptr;
 
   if (ObjPipeline) {
     RxPipelineDestroy(ObjPipeline);
-    ObjPipeline = NULL;
+    ObjPipeline = nullptr;
   }
 }
 
@@ -487,7 +499,7 @@ void CClouds::RenderHorizon() {
 // the material's MatFX environment map texture (its second pass's)
 static RwTexture *GetFXMatEnvTexture(RpMaterial *pMaterial) {
   if (!pMaterial)
-    return NULL;
+    return nullptr;
 
   rpMatFXMaterialData *pMaterialData = *MATFXMATERIALGETDATA(pMaterial);
 
@@ -504,22 +516,10 @@ void CCustomCarEnvMapPipeline::SetFxEnvTexture(RpMaterial *pMaterial,
   if (!pData)
     return;
 
-  // The arm order is the original's: libGTASA's rows have the test on 809, the
-  // GetFXMatEnvTexture arm straight after it (810-820) and `pData->pEnvTexture
-  // = fxTexture;` on 825. (spl3, 2026-11-19) r15c gives the same code and DWARF
-  // for either arm order, with or without the `== true`, so only that line
-  // order tells (Android's `if (fxTexture)` first came from its own text,
-  // before wave 23 copied ours). Accepted as readable (maintainer, 2026-11-24;
-  // was FAKEMATCH #1691). the `== true` on the Delete test. With the test
-  // plain, the logging compiler weighs Delete at 69 against inlT 74 and cl
-  // inlines it; compared `== true` it's 86 and stays a call, as in the
-  // original. libGTASA's 812 has its two columns 27 apart (6 and 33), as the
-  // plain test gives; the bracket this needs makes them 28
   if (!fxTexture) {
     pData->pEnvTexture = GetFXMatEnvTexture(pMaterial);
 
-    if ((pData->pEnvTexture == NULL || pData->GetfShininess() == 0.0f) ==
-        true) {
+    if (pData->pEnvTexture == nullptr || pData->GetfShininess() == 0.0f) {
       m_gEnvMapPipeMatDataPool->Delete(pData);
       CustomEnvMapPipeMaterialData **ppData = ENVMAPPIPEDATAPTRPTR(pMaterial);
       *ppData = &fakeEnvMapPipeMatData;
@@ -539,7 +539,7 @@ void CCustomCarEnvMapPipeline::SetFxEnvTexture(RpMaterial *pMaterial,
 RwTexture *CCustomCarEnvMapPipeline::GetFxEnvTexture(RpMaterial *pMaterial) {
   CustomEnvMapPipeMaterialData *pData = ENVMAPPIPEDATAPTR(pMaterial);
   if (!pData)
-    return NULL;
+    return nullptr;
 
   return pData->pEnvTexture;
 }
@@ -621,7 +621,7 @@ CCustomCarEnvMapPipeline::DuplicateCustomEnvMapPipeMaterialData(
     *ppData = m_gEnvMapPipeMatDataPool->New();
     // PC returns early here, where Android's copies only if (pData)
     if (!*ppData)
-      return NULL;
+      return nullptr;
     pData = *ppData;
     *pData = fakeEnvMapPipeMatData;
   }
@@ -646,7 +646,7 @@ void CCustomCarEnvMapPipeline::SetFxSpecTexture(RpMaterial *pMaterial,
   if (customTexture) {
     if (pData->pSpecularTexture) {
       RwTextureDestroy(pData->pSpecularTexture);
-      pData->pSpecularTexture = NULL;
+      pData->pSpecularTexture = nullptr;
     }
 
     pData->pSpecularTexture = customTexture;
@@ -663,7 +663,7 @@ void CCustomCarEnvMapPipeline::SetFxSpecTexture(RpMaterial *pMaterial,
 RwTexture *CCustomCarEnvMapPipeline::GetFxSpecTexture(RpMaterial *pMaterial) {
   CustomSpecMapPipeMaterialData *pData = SPECMAPPIPEDATAPTR(pMaterial);
   if (!pData)
-    return NULL;
+    return nullptr;
 
   return pData->pSpecularTexture;
 }
@@ -731,7 +731,7 @@ void CCustomCarEnvMapPipeline::SetCustomEnvMapPipeMaterialDataDefaults(
   pData->SetfEnvTransSclX(1.0f);
   pData->SetfEnvTransSclY(1.0f);
   pData->SetfShininess(1.0f);
-  pData->pEnvTexture = NULL;
+  pData->pEnvTexture = nullptr;
   pData->nCurrentRenderFrame = 0;
 }
 
@@ -752,7 +752,7 @@ void *CCustomCarEnvMapPipeline::pluginEnvMatDestructorCB(void *object,
 
   if (pData != &fakeEnvMapPipeMatData && pData) {
     m_gEnvMapPipeMatDataPool->Delete(pData);
-    *ppData = NULL;
+    *ppData = nullptr;
     return object;
   }
 
@@ -782,16 +782,12 @@ void *CCustomCarEnvMapPipeline::pluginEnvMatCopyConstructorCB(
     return dstObject;
 
   if (!pDstData) {
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2387).
-    // pNew isn't in the original's DWARF (Android assigns New() to pDstData);
-    // it only keeps pDstData's colouring priority down (see above)
-    CustomEnvMapPipeMaterialData *pNew = m_gEnvMapPipeMatDataPool->New();
-    *ppDstData = pNew;
-    if (!pNew) {
+    pDstData = m_gEnvMapPipeMatDataPool->New();
+    *ppDstData = pDstData;
+    if (!pDstData) {
       *ppDstData = &fakeEnvMapPipeMatData;
       return dstObject;
     }
-    pDstData = pNew;
   }
 
   // original bug: sizeInObject is the plugin's slot, a pointer, so only the
@@ -855,7 +851,7 @@ RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamReadCB(
   CustomEnvMapPipeMaterialDiskData tempDiskData;
 
 #if defined(__LP64__) || defined(_WIN64)
-  tempDiskData.pEnvTexture = NULL;
+  tempDiskData.pEnvTexture = nullptr;
 #endif
   RwStreamRead(stream, &tempDiskData, binaryLength);
 
@@ -870,7 +866,7 @@ RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamReadCB(
   } else {
     CustomEnvMapPipeMaterialData *pData = m_gEnvMapPipeMatDataPool->New();
     *ppData = pData;
-    if (pData == NULL) {
+    if (pData == nullptr) {
       *ppData = &fakeEnvMapPipeMatData;
       return stream;
     }
@@ -880,15 +876,6 @@ RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamReadCB(
   return stream;
 }
 
-// (solo19, 2026-11-14) Two copies of the write, the second reached only when
-// pData is NULL: cl knows pData is 0 there, pushes the 0 itself, and
-// cross-jumps the two copies from the call on, which is the original's `push
-// eax; jmp; push 0` round one call and one `add esp, 14h`. The original's line
-// table says the same: RwStreamWrite (1229:3) and the `return stream;` (1232:3)
-// are two tabs deep, inside the `if`, with tempData's block round the copy and
-// the write; the copy after the `if` has no rows, as clang drops a path that
-// passes NULL to the inlined copy. Every select form tried before (see the
-// history of this comment) was one call with a `?:` argument, which cl folds.
 RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamWriteCB(
     RwStream *stream, RwInt32 binaryLength, const void *object,
     RwInt32 offsetInObject, RwInt32 sizeInObject) {
@@ -897,23 +884,6 @@ RwStream *CCustomCarEnvMapPipeline::pluginEnvMatStreamWriteCB(
   CustomEnvMapPipeMaterialData *pData = *ppData;
   CustomEnvMapPipeMaterialDiskData diskData;
 
-  if (pData) {
-    CustomEnvMapPipeMaterialData tempData;
-    CopyCustomEnvMapPipeMaterialDataMemToDisk(pData, &diskData);
-#if defined(__LP64__) || defined(_WIN64)
-    PutPcEnvTexture(&diskData);
-#endif
-    RwStreamWrite(stream, &diskData, binaryLength);
-    return stream;
-  }
-
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2390).
-  // the bytes need a second copy of the write on the NULL path, but not its
-  // spelling (an `else`, or NULL for pData, compile the same). (spl3,
-  // 2026-11-19) Mobile's revision has one copy. Under r15c, every two-copy
-  // spelling gives libGTASA's code, but the copies merge, so the arm's block
-  // has no code left, and tempData goes with it. libGTASA declares tempData
-  // (1225) in a lexical block, which only a single copy keeps
   CopyCustomEnvMapPipeMaterialDataMemToDisk(pData, &diskData);
 #if defined(__LP64__) || defined(_WIN64)
   PutPcEnvTexture(&diskData);
@@ -948,7 +918,7 @@ CCustomCarEnvMapPipeline::AllocEnvMapPipeAtomicData(RpAtomic *pAtomic) {
   // block, then the test (1260-1261); the store going only into *ppData keeps
   // the inlined pData off New()'s eax, which CustomPipeRenderCB's ebx zero
   // needs
-  if (pData == NULL) {
+  if (pData == nullptr) {
     *ppData = m_gEnvMapPipeAtmDataPool->New();
     // The early return and the copy into pData are libGTASA's (#2981). Every
     // return row is the closing brace's (1271:1), which r15c gives only for a
@@ -963,8 +933,8 @@ CCustomCarEnvMapPipeline::AllocEnvMapPipeAtomicData(RpAtomic *pAtomic) {
     // with the stores at the branch target. Every single-exit form puts the
     // stores in the fall-through with `je` over them to one epilogue (0x3b
     // bytes against 0x40)
-    if (*ppData == NULL)
-      return NULL;
+    if (*ppData == nullptr)
+      return nullptr;
     pData = *ppData;
     SetCustomEnvMapPipeAtomicDataDefaults(pData);
   }
@@ -976,7 +946,7 @@ void *CCustomCarEnvMapPipeline::pluginEnvAtmConstructorCB(
     void *object, RwInt32 offsetInObject, RwInt32 sizeInObject) {
   CustomEnvMapPipeAtomicData **ppData =
       (CustomEnvMapPipeAtomicData **)((uint8 *)object + offsetInObject);
-  *ppData = NULL;
+  *ppData = nullptr;
   return object;
 }
 
@@ -989,7 +959,7 @@ void *CCustomCarEnvMapPipeline::pluginEnvAtmDestructorCB(void *object,
 
   if (pData) {
     m_gEnvMapPipeAtmDataPool->Delete(pData);
-    *ppData = NULL;
+    *ppData = nullptr;
   }
 
   return object;
@@ -1015,15 +985,10 @@ void *CCustomCarEnvMapPipeline::pluginEnvAtmCopyConstructorCB(
     return dstObject;
 
   if (!pDstData) {
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2387).
-    // pNew isn't in the original's DWARF (Android assigns New() to pDstData);
-    // as in pluginEnvMatCopyConstructorCB, it only keeps pDstData's colouring
-    // priority down
-    CustomEnvMapPipeAtomicData *pNew = m_gEnvMapPipeAtmDataPool->New();
-    *ppDstData = pNew;
-    if (!pNew)
+    pDstData = m_gEnvMapPipeAtmDataPool->New();
+    *ppDstData = pDstData;
+    if (!pDstData)
       return dstObject;
-    pDstData = pNew;
   }
 
   // original bug: sizeInObject is the plugin's slot, a pointer, so only the
@@ -1036,7 +1001,7 @@ void *CCustomCarEnvMapPipeline::pluginSpecMatConstructorCB(void *object,
                                                            int offsetInObject,
                                                            int sizeInObject) {
   CustomSpecMapPipeMaterialData **ppExtData = SPECMAPPIPEDATAPTRPTR(object);
-  *ppExtData = NULL;
+  *ppExtData = nullptr;
   return object;
 }
 
@@ -1049,11 +1014,11 @@ void *CCustomCarEnvMapPipeline::pluginSpecMatDestructorCB(void *object,
   if (pExtData) {
     if (pExtData->pSpecularTexture) {
       RwTextureDestroy(pExtData->pSpecularTexture);
-      pExtData->pSpecularTexture = NULL;
+      pExtData->pSpecularTexture = nullptr;
     }
 
     m_gSpecMapPipeMatDataPool->Delete(pExtData);
-    *ppExtData = NULL;
+    *ppExtData = nullptr;
   }
 
   return object;
@@ -1094,7 +1059,7 @@ RwStream *CCustomCarEnvMapPipeline::pluginSpecMatStreamReadCB(
   RwStreamRead(pStream, &diskData, len);
 
   if (diskData.fSpecularity != 0.0f) {
-    RwTexture *specTex = RwTextureRead(diskData.cName, NULL);
+    RwTexture *specTex = RwTextureRead(diskData.cName, nullptr);
     if (specTex) {
       pExtData = m_gSpecMapPipeMatDataPool->New();
       *ppExtData = pExtData;
@@ -1130,11 +1095,6 @@ RwStream *CCustomCarEnvMapPipeline::pluginSpecMatStreamWriteCB(
 
 RwInt32 CCustomCarEnvMapPipeline::pluginSpecMatStreamGetSizeCB(
     const void *pData, RwInt32 offset, RwInt32 size) {
-  // unused, as in the original: libGTASA's DWARF has it on a line of its own,
-  // and the offset's load (the test's) has that line's row, so it comes before
-  // the test. The -1 goes last, as cl's select adds the value written second
-  CustomSpecMapPipeMaterialData *pExtData = SPECMAPPIPEDATAPTR(pData);
-
   if (ms_specularMapPluginOffset != -1)
     return sizeof(CustomSpecMapPipeMaterialDiskData);
   else

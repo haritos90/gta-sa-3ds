@@ -10,7 +10,7 @@
 CDirectory::CDirectory() {
   m_number = 0;
   m_size = 0;
-  m_pDirInfo = NULL;
+  m_pDirInfo = nullptr;
 }
 
 CDirectory::CDirectory(int32 size) {
@@ -73,7 +73,7 @@ bool CDirectory::WriteDirFile(const char *pFilename) {
   size = CFileMgr::Write(fid, (char *)m_pDirInfo,
                          sizeof(DirectoryInfo) * m_number);
   CFileMgr::CloseFile(fid);
-  if (size == sizeof(DirectoryInfo) * m_number)
+  if ((size_t)size == sizeof(DirectoryInfo) * m_number)
     return true;
   return false;
 }
@@ -84,7 +84,7 @@ CDirectory::DirectoryInfo *CDirectory::FindItem(const char *pFilename) {
     if (!_stricmp(m_pDirInfo[i].name, pFilename))
       return &m_pDirInfo[i];
   }
-  return NULL;
+  return nullptr;
 }
 
 bool CDirectory::FindItem(const char *pFilename, uint32 &posn, uint32 &size) {

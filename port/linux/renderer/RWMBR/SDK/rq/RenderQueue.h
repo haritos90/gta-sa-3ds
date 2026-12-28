@@ -100,7 +100,7 @@ enum RQCommand {
   RQC_MAX,
 };
 
-typedef void (*RQCommandFunction)(char *&);
+using RQCommandFunction = void (*)(char *&);
 
 // PC (#5786): the queue is a ring. Android's was a 1 MB buffer the main thread
 // filled from the start: when it was full (Flush, from PrepareFor or

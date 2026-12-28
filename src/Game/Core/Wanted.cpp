@@ -78,7 +78,7 @@ void CWanted::Update() {
 
     if ((GetWantedLevel() <= WANTED_LEVEL1 ||
          (bInCountrySide && CGame::currArea == AREA_MAIN_MAP)) &&
-        (FindPlayerVehicle() == NULL ||
+        (FindPlayerVehicle() == nullptr ||
          (!FindPlayerVehicle()->IsLawEnforcementVehicle() &&
           FindPlayerVehicle()->GetVehicleType() != VEHICLE_TYPE_PLANE &&
           FindPlayerVehicle()->GetVehicleType() != VEHICLE_TYPE_HELI))) {
@@ -123,16 +123,13 @@ void CWanted::Update() {
 
     if (bHoleInList) {
       printf("CopPursuit pointer list messed up: re-sorting\n");
-      // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
-      // bNothingMoved isn't in libGTASA's DWARF (Android reuses bHoleInList,
-      // 476 bytes off; see above)
       bool bNothingMoved = true;
       for (i = 0; i < MAX_COPS_IN_PURSUIT; i++) {
-        if (m_pCopsInPursuit[i] == NULL) {
+        if (m_pCopsInPursuit[i] == nullptr) {
           for (uint8 j = i; j < MAX_COPS_IN_PURSUIT; j++) {
             if (m_pCopsInPursuit[j]) {
               m_pCopsInPursuit[i] = m_pCopsInPursuit[j];
-              m_pCopsInPursuit[j] = NULL;
+              m_pCopsInPursuit[j] = nullptr;
               bNothingMoved = false;
               break;
             }
@@ -410,7 +407,7 @@ bool CWanted::CanCopJoinPursuit(CCopPed *pCopPed, const uint8 nMaxCopsInPursuit,
     // cl's block order
     CCopPed *pCopToBeDisplaced =
         ComputePursuitCopToDisplace(pCopPed, ppCopsInPursuit);
-    if (pCopToBeDisplaced == NULL)
+    if (pCopToBeDisplaced == nullptr)
       return false;
     RemovePursuitCop(pCopToBeDisplaced, ppCopsInPursuit, nCopsInPursuit);
     return CanCopJoinPursuit(pCopPed, nMaxCopsInPursuit, ppCopsInPursuit,
@@ -432,7 +429,7 @@ bool CWanted::IsClosestCop(CPed *pPed, const int iClosest) const {
   CCopPed *pOrderedCops[MAX_COPS_IN_PURSUIT];
   float fDist2[MAX_COPS_IN_PURSUIT];
   for (i = 0; i < MAX_COPS_IN_PURSUIT; i++) {
-    pOrderedCops[i] = NULL;
+    pOrderedCops[i] = nullptr;
     fDist2[i] = FLT_MAX;
   }
 
@@ -456,7 +453,7 @@ bool CWanted::IsClosestCop(CPed *pPed, const int iClosest) const {
 
     if (index != -1) {
       pOrderedCops[j] = pCopsInPursuit[index];
-      pCopsInPursuit[index] = NULL;
+      pCopsInPursuit[index] = nullptr;
       fDist2[index] = FLT_MAX;
     }
   }
@@ -473,7 +470,7 @@ bool CWanted::IsClosestCop(CPed *pPed, const int iClosest) const {
 
 CCopPed *CWanted::ComputePursuitCopToDisplace(CCopPed *pCopPed,
                                               CCopPed **ppCopsInPursuit) {
-  CCopPed *pFurthestCop = NULL;
+  CCopPed *pFurthestCop = nullptr;
   float fDist2 = 1.0f;
 
   if (pCopPed) {
@@ -617,7 +614,7 @@ void CWanted::RemovePursuitCop(CCopPed *pCopPed, CCopPed **ppCopsInPursuit,
   for (i = 0; i < MAX_COPS_IN_PURSUIT; i++) {
     CCopPed *p = ppCopsInPursuit[i];
     if (p == pCopPed) {
-      ppCopsInPursuit[i] = NULL;
+      ppCopsInPursuit[i] = nullptr;
       nCopsInPursuit--;
       break;
     }
@@ -665,7 +662,7 @@ void CWanted::Initialise() {
   m_nCopsBeatingSuspect = 0;
 
   for (int i = 0; i < MAX_COPS_IN_PURSUIT; i++) {
-    m_pCopsInPursuit[i] = NULL;
+    m_pCopsInPursuit[i] = nullptr;
   }
 
   ClearQdCrimes();
@@ -761,7 +758,7 @@ bool CWanted::SetPursuitCop(CCopPed *pCopPed) {
 
     int i;
     for (i = 0; i < MAX_COPS_IN_PURSUIT; i++) {
-      if (m_pCopsInPursuit[i] == NULL) {
+      if (m_pCopsInPursuit[i] == nullptr) {
         m_nCopsInPursuit++;
         m_pCopsInPursuit[i] = pCopPed;
         break;
@@ -775,7 +772,7 @@ bool CWanted::SetPursuitCop(CCopPed *pCopPed) {
 void CWanted::RemoveExcessPursuitCops() {
   while (m_nCopsInPursuit > m_nMaxCopsInPursuit) {
     CCopPed *pCopToBeDisplaced =
-        ComputePursuitCopToDisplace(NULL, m_pCopsInPursuit);
+        ComputePursuitCopToDisplace(nullptr, m_pCopsInPursuit);
     RemovePursuitCop(pCopToBeDisplaced, m_pCopsInPursuit, m_nCopsInPursuit);
   }
 }

@@ -61,41 +61,41 @@ public:
 
 class CAnimManager {
 public:
-  typedef struct {
+  struct CIFFAnimData {
     char NodeName[ANIM_NAME_LENGTH];
     int32 AnimFlags;
     int32 NFrames;
     int32 LoopStart;
     int32 LoopEnd;
     int32 BoneTag;
-  } CIFFAnimData;
-  typedef struct {
+  };
+  struct CIFFRKey {
     QuaternionData quatRotation;
     float time;
-  } CIFFRKey;
-  typedef struct {
+  };
+  struct CIFFRTKey {
     QuaternionData quatRotation;
     CVector vecTranslation;
     float time;
-  } CIFFRTKey;
-  typedef struct {
+  };
+  struct CIFFRTSKey {
     QuaternionData quatRotation;
     CVector vecTranslation;
     CVector vecScale;
     float time;
-  } CIFFRTSKey;
-  typedef struct {
+  };
+  struct AnimDescriptor {
     AnimationId id;
     uint32 defaultFlags;
-  } AnimDescriptor;
-  typedef struct {
+  };
+  struct AnimAssocDefinition {
     char pName[ANIM_GROUP_NAME_LENGTH];
     char pBlockName[ANIM_BLOCK_NAME_LENGTH];
     int32 associatedClumpId;
     int32 numReqAnims;
     const char **aReqAnims;
     CAnimManager::AnimDescriptor *aAnimDesc;
-  } AnimAssocDefinition;
+  };
   static void Initialise();
   static void Shutdown();
   static void LoadAnimFiles();

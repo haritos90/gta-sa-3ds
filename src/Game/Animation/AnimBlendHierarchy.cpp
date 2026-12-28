@@ -1,18 +1,12 @@
-// FAKEMATCH (#4918): Route.h is read here only for its IL. The original's unit
-// parsed more IL of its own ahead of its functions than ours, so the one
-// precompiled header's inlines its functions use were ready for them (their
-// copies and the functions come out in the original's order); which header gave
-// it isn't known (#4885)
 #include "AnimBlendHierarchy.h"
-#include "../../Game/Control/Route.h"
 #include "../Core/KeyGen.h"
 #include "../RwStuff/MemoryMgr.h"
 #include "AnimManager.h"
 
 CAnimBlendHierarchy::CAnimBlendHierarchy()
-    : m_NumSequences(0), m_pSequences(NULL), m_bIsCompressed(false),
-      m_animBlock(-1), m_bRunCompressed(false), m_fTotalTime(0.0f),
-      m_pLink(NULL) {}
+    : m_pSequences(nullptr), m_NumSequences(0), m_bIsCompressed(false),
+      m_bRunCompressed(false), m_animBlock(-1), m_fTotalTime(0.0f),
+      m_pLink(nullptr) {}
 
 // Android's order (AnimBlendHierarchy.cpp:17-22, 110): the destructor and
 // Shutdown call RemoveAnimSequences, defined later and held itself by its
@@ -34,7 +28,7 @@ CAnimBlendSequence *CAnimBlendHierarchy::FindSequence(char *pName) {
       return &m_pSequences[j];
   }
 
-  return NULL;
+  return nullptr;
 }
 
 void CAnimBlendHierarchy::SetName(const char *pName) {
@@ -105,11 +99,11 @@ uint8 *CAnimBlendHierarchy::GetSequenceBlock() {
       return (uint8 *)&m_pSequences[0].GetKeyFrame(0);
   }
 
-  return NULL;
+  return nullptr;
 }
 
 void CAnimBlendHierarchy::RemoveAnimSequences() {
-  uint8 *pHeader = NULL;
+  uint8 *pHeader = nullptr;
   if (m_pSequences)
     pHeader = GetSequenceBlock();
 
@@ -118,7 +112,7 @@ void CAnimBlendHierarchy::RemoveAnimSequences() {
   if (m_pSequences)
     delete[] m_pSequences;
 
-  m_pSequences = NULL;
+  m_pSequences = nullptr;
   m_NumSequences = 0;
   m_fTotalTime = 0.0f;
 
@@ -178,7 +172,7 @@ bool CAnimBlendHierarchy::MoveMemory() {
   bool bMoved = false;
   int32 i;
 
-  if (m_pSequences == NULL)
+  if (m_pSequences == nullptr)
     return false;
 
   if (GetAnimSequence(0)->IsFlagSet(ABS_FLAG_DOESNT_OWN_KEYMEM)) {

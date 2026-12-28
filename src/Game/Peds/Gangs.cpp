@@ -5,10 +5,6 @@
 #include "population.h"
 // the original's file works out Camera.h's constants at startup (850cc0, #383)
 #include "../Core/Camera.h"
-// FAKEMATCH (#4331): the original's unit parsed at least about 0x4264 more IL
-// of its own ahead of ChooseGangPedModel (IplStore.obj's and Gangs.obj's copy
-// order); Ped.h is one of several headers that give it
-#include "Ped.h"
 
 // The numbers left bare in this file (#4452): Initialise's gang numbers
 // (PEDTYPE_GANG1 + n; gangwars.h names the first five, and this file doesn't

@@ -11,11 +11,6 @@
 #include "../RwStuff/PipelinePlugin.h"
 #include "../RwStuff/TxdStore.h"
 #include "MBR/CustomCarEnvMapPipeline.h"
-// FAKEMATCH (#4966): fxManager.h is read here only for its IL: the unit's
-// functions then come after the precompiled
-// CCustomCarEnvMapPipeline::SetEnvMapLightingMult and GetEnvMapLightingMult
-// (5d5aa0, 5d5ab0), as the original's do
-#include "../Effects/fxManager.h"
 #ifdef PLATFORM_3DS
 #include <stdlib.h>
 #include <string.h>
@@ -39,7 +34,7 @@ void CCarFXRenderer::Shutdown() {
   for (int32 i = 0; i < NUM_DIRT_TEXTURES; i++) {
     if (ms_aDirtTextures[i]) {
       RwTextureDestroy(ms_aDirtTextures[i]);
-      ms_aDirtTextures[i] = NULL;
+      ms_aDirtTextures[i] = nullptr;
     }
   }
 
@@ -64,7 +59,7 @@ static RpAtomic *customCarPipelineSetupAtomicCB(RpAtomic *pAtomic, void *data) {
 }
 
 RpClump *CCarFXRenderer::CustomCarPipeClumpSetup(RpClump *pClump) {
-  RpClumpForAllAtomics(pClump, customCarPipelineSetupAtomicCB, NULL);
+  RpClumpForAllAtomics(pClump, customCarPipelineSetupAtomicCB, nullptr);
 
   return pClump;
 }
@@ -100,7 +95,7 @@ RwBool CCarFXRenderer::InitialiseDirtTexture() {
   CTxdStore::SetCurrentTxd(vehicleTxdId);
 
   RwTexture *pDirtTex;
-  pDirtTex = RwTextureRead("vehiclegrunge256", NULL);
+  pDirtTex = RwTextureRead("vehiclegrunge256", nullptr);
   if (!pDirtTex) {
     CTxdStore::PopCurrentTxd();
     return FALSE;
@@ -208,7 +203,6 @@ RwBool CCarFXRenderer::InitialiseDirtTexture() {
       continue;
 
     UInt32 pixelIndex = 0;
-    float scale, invScale;
 
     // texture i fades the grunge from white (i = 0, clean) towards the full
     // texture: each colour is i/16 of the grunge's and (NUM_DIRT_TEXTURES -
@@ -277,7 +271,7 @@ void CCarFXRenderer::RemapDirt(CVehicleModelInfo *pModelInfo,
     return;
   for (int32 i = 0; i < 32; i++) {
     RpMaterial *pMaterial = pModelInfo->GetDirtMaterial(i);
-    if (pMaterial == NULL)
+    if (pMaterial == nullptr)
       break;
 
     if (RpMaterialGetTexture(pMaterial) != pDirtTex)

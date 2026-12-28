@@ -23,21 +23,21 @@ struct Library {
 
 // in the order they depend on each other
 Library avutil = {"libavutil.so." PORT_FFMPEG_STRING(LIBAVUTIL_VERSION_MAJOR),
-                  LIBAVUTIL_VERSION_INT, NULL};
+                  LIBAVUTIL_VERSION_INT, nullptr};
 Library swresample = {
     "libswresample.so." PORT_FFMPEG_STRING(LIBSWRESAMPLE_VERSION_MAJOR),
-    LIBSWRESAMPLE_VERSION_INT, NULL};
+    LIBSWRESAMPLE_VERSION_INT, nullptr};
 #if defined(GTASA_PORT_FFMPEG_SWSCALE)
 Library swscale = {
     "libswscale.so." PORT_FFMPEG_STRING(LIBSWSCALE_VERSION_MAJOR),
-    LIBSWSCALE_VERSION_INT, NULL};
+    LIBSWSCALE_VERSION_INT, nullptr};
 #endif
 Library avcodec = {
     "libavcodec.so." PORT_FFMPEG_STRING(LIBAVCODEC_VERSION_MAJOR),
-    LIBAVCODEC_VERSION_INT, NULL};
+    LIBAVCODEC_VERSION_INT, nullptr};
 Library avformat = {
     "libavformat.so." PORT_FFMPEG_STRING(LIBAVFORMAT_VERSION_MAJOR),
-    LIBAVFORMAT_VERSION_INT, NULL};
+    LIBAVFORMAT_VERSION_INT, nullptr};
 
 Library *const libraries[] = {&avutil, &swresample,
 #if defined(GTASA_PORT_FFMPEG_SWSCALE)

@@ -58,7 +58,7 @@ protected:
   RQRenderTarget *target;
   static RQTexture *selected[4];
   RQTexture(RQTextureFormat f, unsigned int w, unsigned int h, bool mips)
-      : width(w), height(h), hasMips(mips), format(f), target(NULL) {
+      : width(w), height(h), hasMips(mips), format(f), target(nullptr) {
     // assigned in the body: the original's line table has the initialisers on
     // the constructor's line (65) and these from line 67 (arm64 stores the four
     // as one 16-byte constant)

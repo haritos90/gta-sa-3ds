@@ -216,7 +216,7 @@ void CAEWeaponAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime) {
     }
   } else if (PlayTime == -1) {
     if (pSound == m_pFlameThrowerIdleGasLoopSound)
-      m_pFlameThrowerIdleGasLoopSound = NULL;
+      m_pFlameThrowerIdleGasLoopSound = nullptr;
     else if (pSound->GetAudioEvent() == AE_WEAPON_SOUND_CAT_MINIGUN_STOP &&
              m_nMiniGunState == AE_WEAPON_MINIGUN_STATE_STOPPING)
       m_nMiniGunState = AE_WEAPON_MINIGUN_STATE_STOPPED;
@@ -241,7 +241,7 @@ void CAEWeaponAudioEntity::Reset() {
   m_nLastFlameThrowerFireTimeMs = 0;
   m_nLastSprayCanFireTimeMs = 0;
   m_nLastFireExtFireTimeMs = 0;
-  m_pFlameThrowerIdleGasLoopSound = NULL;
+  m_pFlameThrowerIdleGasLoopSound = nullptr;
   m_nLastWeaponPlaneFrequencyIndex = 0;
   m_nLastMiniGunFireTimeMs = 0;
   m_bMiniGunSpinActive = false;
@@ -376,7 +376,7 @@ void CAEWeaponAudioEntity::WeaponReload(eWeaponType WeaponType,
   short SoundID;
   float fVolumeOffsetdB = 0.0f, fEventVolume;
 
-  if (pParentPhysical == NULL)
+  if (pParentPhysical == nullptr)
     return;
 
   if (!AEAudioHardware.IsSoundBankLoaded(SND_BANK_GENRL_WEAPONS,
@@ -458,7 +458,7 @@ void CAEWeaponAudioEntity::WeaponReload(eWeaponType WeaponType,
 
 void CAEWeaponAudioEntity::PlayFlameThrowerIdleGasLoop(
     CPhysical *pParentPhysical) {
-  if (m_pFlameThrowerIdleGasLoopSound == NULL) {
+  if (m_pFlameThrowerIdleGasLoopSound == nullptr) {
     ScratchSound.Initialise(SND_BANK_SLOT_WEAPON_GEN,
                             SND_GENRL_WEAPONS_GAS_LOOP, this,
                             pParentPhysical->GetPosition(),
@@ -473,7 +473,7 @@ void CAEWeaponAudioEntity::PlayFlameThrowerIdleGasLoop(
 void CAEWeaponAudioEntity::StopFlameThrowerIdleGasLoop() {
   if (m_pFlameThrowerIdleGasLoopSound) {
     m_pFlameThrowerIdleGasLoopSound->StopSoundAndForget();
-    m_pFlameThrowerIdleGasLoopSound = NULL;
+    m_pFlameThrowerIdleGasLoopSound = nullptr;
   }
 }
 
@@ -594,7 +594,7 @@ void CAEWeaponAudioEntity::PlayGunSounds(CPhysical *pParentPhysical,
   Int8 WeaponPlaneFrequencyIndex;
   float fEventVolume, fDistance, fNormalisedDistance, fDistanceRatio,
       fStereoVolumeRatio;
-  float fMonoVolumeRatio, fStereoShotVolume, fMonoShotVolume;
+  float fStereoShotVolume, fMonoShotVolume;
   float fShotFrequencyScalingFactor, fFrequencyScalingFactorL,
       fFrequencyScalingFactorR;
   float fRolloffFactor = 1.0f, fTailVolume;
@@ -660,11 +660,6 @@ void CAEWeaponAudioEntity::PlayGunSounds(CPhysical *pParentPhysical,
     fDistance = vRelativePosition.Magnitude();
     fNormalisedDistance = fDistance / (1.25f * fRolloffFactor);
 
-    // Accepted as the original's: RV, PC's own code excludes mobile's form
-    // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
-    // fInverseRolloff, fNearDistance, fNearVolume and fFarDistance aren't in
-    // libGTASA's DWARF; Android divides by fRolloffFactor in place (979 bytes
-    // differ with cl)
     float fInverseRolloff = 1.0f / fRolloffFactor;
     float fNearDistance = 5.0f * fInverseRolloff;
 
@@ -762,9 +757,6 @@ void CAEWeaponAudioEntity::PlayGunSounds(CPhysical *pParentPhysical,
 
     CAEAudioEnvironment::GetPositionRelativeToCamera(&vRelativePosition,
                                                      pParentPhysical);
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
-    // fTailRolloffFactor isn't in libGTASA's DWARF; Android writes 3.5f *
-    // fRolloffFactor at each use
     float fTailRolloffFactor = fRolloffFactor * 3.5f;
     fNormalisedDistance = vRelativePosition.Magnitude() / fTailRolloffFactor;
     fTailVolume =
@@ -946,7 +938,7 @@ void CAEWeaponAudioEntity::PlayMiniGunFireSounds(CPhysical *pParentPhysical,
 void CAEWeaponAudioEntity::PlayMiniGunStopSound(CPhysical *pParentPhysical) {
   float fRolloffFactor = 1.0f, fFrequencyScalingFactor = 1.0f, fEventVolume;
 
-  if (pParentPhysical == NULL) {
+  if (pParentPhysical == nullptr) {
     m_nMiniGunState = AE_WEAPON_MINIGUN_STATE_STOPPED;
     return;
   }
@@ -985,7 +977,7 @@ void CAEWeaponAudioEntity::PlayMiniGunStopSound(CPhysical *pParentPhysical) {
 void CAEWeaponAudioEntity::PlayChainsawStopSound(CPhysical *pParentPhysical) {
   float fEventVolume;
 
-  if (pParentPhysical == NULL) {
+  if (pParentPhysical == nullptr) {
     m_nChainsawState = AE_WEAPON_CHAINSAW_STATE_STOPPED;
     return;
   }

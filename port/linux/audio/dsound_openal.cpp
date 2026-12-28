@@ -170,20 +170,20 @@ static inline LONG __atomic_sub_fetch(volatile LONG *value, LONG sub, int) {
 }
 #endif
 #else
-typedef pthread_t WatchThread;
+using WatchThread = pthread_t;
 static inline void StartWatchThread(WatchThread *thread,
                                     void *(*function)(void *), void *argument) {
-  pthread_create(thread, NULL, function, argument);
+  pthread_create(thread, nullptr, function, argument);
 }
 static inline void JoinWatchThread(WatchThread thread) {
-  pthread_join(thread, NULL);
+  pthread_join(thread, nullptr);
 }
 static inline void LeaveWatchThread(WatchThread thread) {
   pthread_detach(thread);
 }
 static inline void SleepMs(int ms) {
   struct timespec wait = {0, ms * 1000000L};
-  nanosleep(&wait, NULL);
+  nanosleep(&wait, nullptr);
 }
 #endif
 
@@ -467,11 +467,20 @@ void SurroundGains(const float position[3], const SpeakerLayout &layout,
         b = i;
       }
     }
-    float spread = fromA + toB;
-    float t = tanf((fromA - spread * 0.5f) * (float)(M_PI / 360.0)) /
-              tanf(spread * (float)(M_PI / 720.0));
-    power[a] += width * (1.0f - t) * 0.5f;
-    power[b] += width * (1.0f + t) * 0.5f;
+    // a layout with one directional speaker, the sound right on it, has no b
+    // (nothing strictly clockwise): the speaker takes it all. Before, power[-1]
+    // was written, outside the array
+    if (b < 0) {
+      b = a;
+      toB = 360.0f - fromA;
+    }
+    if (a >= 0) {
+      float spread = fromA + toB;
+      float t = tanf((fromA - spread * 0.5f) * (float)(M_PI / 360.0)) /
+                tanf(spread * (float)(M_PI / 720.0));
+      power[a] += width * (1.0f - t) * 0.5f;
+      power[b] += width * (1.0f + t) * 0.5f;
+    }
   }
   for (int i = 0; i < layout.channels; i++)
     if (layout.azimuth[i] != LFE)
@@ -560,7 +569,7 @@ struct Efx {
 
   template <typename T> bool Get(T &function, const char *name) {
     function = (T)alGetProcAddress(name);
-    return function != NULL;
+    return function != nullptr;
   }
 
   // EAX isn't turned off (GTASA_PORT_EAX=0)
@@ -731,19 +740,19 @@ enum {
   DSFXR_UNKNOWN = 5,
 };
 
-class Listener : public IDirectSound3DListener {
+class Listener final : public IDirectSound3DListener {
   volatile LONG refs;
 
 public:
   Listener() : refs(1) {}
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) {
-    *object = NULL;
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) override {
+    *object = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() {
+  ULONG STDMETHODCALLTYPE AddRef() override {
     return __atomic_add_fetch(&refs, 1, __ATOMIC_ACQ_REL);
   }
-  ULONG STDMETHODCALLTYPE Release() {
+  ULONG STDMETHODCALLTYPE Release() override {
     ULONG left = __atomic_sub_fetch(&refs, 1, __ATOMIC_ACQ_REL);
     if (left == 0)
       delete this;
@@ -752,7 +761,7 @@ public:
   // the listener's place, orientation and roll-off are kept for the 3D buffers'
   // pan (PanGains), which the port does itself: OpenAL's listener isn't used
   HRESULT STDMETHODCALLTYPE SetPosition(D3DVALUE x, D3DVALUE y, D3DVALUE z,
-                                        DWORD) {
+                                        DWORD) override {
     pthread_mutex_lock(&listenerLock);
     listenerState.position[0] = x;
     listenerState.position[1] = y;
@@ -763,7 +772,7 @@ public:
   HRESULT STDMETHODCALLTYPE SetOrientation(D3DVALUE frontX, D3DVALUE frontY,
                                            D3DVALUE frontZ, D3DVALUE topX,
                                            D3DVALUE topY, D3DVALUE topZ,
-                                           DWORD) {
+                                           DWORD) override {
     pthread_mutex_lock(&listenerLock);
     listenerState.front[0] = frontX;
     listenerState.front[1] = frontY;
@@ -776,13 +785,13 @@ public:
   }
   // PC sets 0: the game rolls the sounds off itself (CAESound's volumes), so
   // the sources keep their gain at any distance
-  HRESULT STDMETHODCALLTYPE SetRolloffFactor(D3DVALUE factor, DWORD) {
+  HRESULT STDMETHODCALLTYPE SetRolloffFactor(D3DVALUE factor, DWORD) override {
     pthread_mutex_lock(&listenerLock);
     listenerState.rolloff = factor;
     pthread_mutex_unlock(&listenerLock);
     return DS_OK;
   }
-  HRESULT STDMETHODCALLTYPE SetDopplerFactor(D3DVALUE factor, DWORD) {
+  HRESULT STDMETHODCALLTYPE SetDopplerFactor(D3DVALUE factor, DWORD) override {
     pthread_mutex_lock(&listenerLock);
     dopplerFactor = factor;
     pthread_mutex_unlock(&listenerLock);
@@ -791,7 +800,7 @@ public:
   }
   // the settings were applied as they came: deferring them would only hold back
   // a frame's positions
-  HRESULT STDMETHODCALLTYPE CommitDeferredSettings() { return DS_OK; }
+  HRESULT STDMETHODCALLTYPE CommitDeferredSettings() override { return DS_OK; }
 #if defined(_WIN32)
   // the SDK's interface's others, which PC doesn't call
   HRESULT STDMETHODCALLTYPE GetAllParameters(LPDS3DLISTENER) {
@@ -838,21 +847,21 @@ Buffer *firstBuffer;
 // OpenAL Soft's ALC_SOFT_reopen_device (1.22) and ALC_SOFT_HRTF's reset (which
 // tries to reconnect a lost device since 1.20), declared here as the headers
 // of 1.21 have no reopen
-typedef ALCboolean(ALC_APIENTRY *ReopenDeviceFunction)(ALCdevice *,
-                                                       const ALCchar *,
+using ReopenDeviceFunction = ALCboolean(ALC_APIENTRY *)(ALCdevice *,
+                                                        const ALCchar *,
+                                                        const ALCint *);
+using ResetDeviceFunction = ALCboolean(ALC_APIENTRY *)(ALCdevice *,
                                                        const ALCint *);
-typedef ALCboolean(ALC_APIENTRY *ResetDeviceFunction)(ALCdevice *,
-                                                      const ALCint *);
 
 // ALC_SOFT_system_events (1.24), declared here as older headers have none
 // (and 1.24's are noexcept in C++17)
-typedef void(ALC_APIENTRY *SystemEventFunction)(ALCenum, ALCenum, ALCdevice *,
-                                                ALCsizei, const ALCchar *,
-                                                void *);
-typedef ALCboolean(ALC_APIENTRY *EventControlFunction)(ALCsizei,
-                                                       const ALCenum *,
-                                                       ALCboolean);
-typedef void(ALC_APIENTRY *EventCallbackFunction)(SystemEventFunction, void *);
+using SystemEventFunction = void(ALC_APIENTRY *)(ALCenum, ALCenum, ALCdevice *,
+                                                 ALCsizei, const ALCchar *,
+                                                 void *);
+using EventControlFunction = ALCboolean(ALC_APIENTRY *)(ALCsizei,
+                                                        const ALCenum *,
+                                                        ALCboolean);
+using EventCallbackFunction = void(ALC_APIENTRY *)(SystemEventFunction, void *);
 const ALCenum EVENT_DEFAULT_DEVICE_CHANGED =
     0x19D6; // ALC_EVENT_TYPE_DEFAULT_DEVICE_CHANGED_SOFT
 const ALCenum EVENT_PLAYBACK_DEVICE = 0x19D4; // ALC_PLAYBACK_DEVICE_SOFT
@@ -871,11 +880,11 @@ bool DeviceLost(ALCdevice *device) {
 class Buffer3D : public IDirectSound3DBuffer {
 public:
   Buffer *owner;
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **object);
-  ULONG STDMETHODCALLTYPE AddRef();
-  ULONG STDMETHODCALLTYPE Release();
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **object) override;
+  ULONG STDMETHODCALLTYPE AddRef() override;
+  ULONG STDMETHODCALLTYPE Release() override;
   HRESULT STDMETHODCALLTYPE SetPosition(D3DVALUE x, D3DVALUE y, D3DVALUE z,
-                                        DWORD apply);
+                                        DWORD apply) override;
 #if defined(_WIN32)
   // the SDK's interface's others, which PC doesn't call
   HRESULT STDMETHODCALLTYPE GetAllParameters(LPDS3DBUFFER) {
@@ -929,7 +938,7 @@ public:
 #endif
 };
 
-class Buffer : public IDirectSoundBuffer8 {
+class Buffer final : public IDirectSoundBuffer8 {
   volatile LONG refs;
   bool primary;
   DWORD caps;
@@ -1077,16 +1086,16 @@ class Buffer : public IDirectSoundBuffer8 {
 
 public:
   Buffer()
-      : refs(1), primary(false), caps(0), source(0), alBuffer(0), data(NULL),
+      : refs(1), primary(false), caps(0), source(0), alBuffer(0), data(nullptr),
         size(0), sampleRate(0), blockAlign(1), volume(DSBVOLUME_MAX), cursor(0),
         looping(false), ended(false), channels(1), bits(16), fxCount(0),
         spread(false), layout(speakerLayout), wantPlaying(false), pitch(1.0f),
-        room(0), silentFrames(0.0), alDevice(NULL), alFormatGiven(0),
-        listed(false), next(NULL), previous(NULL) {
+        room(0), silentFrames(0.0), alDevice(nullptr), alFormatGiven(0),
+        listed(false), next(nullptr), previous(nullptr) {
     position[0] = position[1] = position[2] = 0.0f;
     for (int c = 0; c < 8; c++)
       pan[c] = 0.0f;
-    pthread_mutex_init(&lock, NULL);
+    pthread_mutex_init(&lock, nullptr);
     facet.owner = this;
   }
 
@@ -1219,8 +1228,8 @@ public:
     efx.SetSend(source, room);
   }
 
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **object) {
-    *object = NULL;
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **object) override {
+    *object = nullptr;
     if (primary && iid == IID_IDirectSound3DListener) {
       *object = static_cast<IDirectSound3DListener *>(new Listener);
       return DS_OK;
@@ -1233,17 +1242,18 @@ public:
     }
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() {
+  ULONG STDMETHODCALLTYPE AddRef() override {
     return __atomic_add_fetch(&refs, 1, __ATOMIC_ACQ_REL);
   }
-  ULONG STDMETHODCALLTYPE Release() {
+  ULONG STDMETHODCALLTYPE Release() override {
     ULONG left = __atomic_sub_fetch(&refs, 1, __ATOMIC_ACQ_REL);
     if (left == 0)
       delete this;
     return left;
   }
 
-  HRESULT STDMETHODCALLTYPE GetCurrentPosition(LPDWORD play, LPDWORD write) {
+  HRESULT STDMETHODCALLTYPE GetCurrentPosition(LPDWORD play,
+                                               LPDWORD write) override {
     pthread_mutex_lock(&lock);
     DWORD position = cursor;
     pthread_mutex_unlock(&lock);
@@ -1253,11 +1263,11 @@ public:
       *write = position;
     return DS_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetVolume(LPLONG out) {
+  HRESULT STDMETHODCALLTYPE GetVolume(LPLONG out) override {
     *out = volume;
     return DS_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetStatus(LPDWORD status) {
+  HRESULT STDMETHODCALLTYPE GetStatus(LPDWORD status) override {
     *status = 0;
     if (primary)
       return DS_OK;
@@ -1282,7 +1292,7 @@ public:
   }
   HRESULT STDMETHODCALLTYPE Lock(DWORD offset, DWORD bytes, LPVOID *audio1,
                                  LPDWORD bytes1, LPVOID *audio2, LPDWORD bytes2,
-                                 DWORD flags) {
+                                 DWORD flags) override {
     if (!data)
       return DSERR_INVALIDPARAM;
     if (flags & DSBLOCK_ENTIREBUFFER) {
@@ -1295,18 +1305,18 @@ public:
     *audio1 = data + offset;
     *bytes1 = first;
     if (audio2) {
-      *audio2 = first < bytes ? data : NULL;
+      *audio2 = first < bytes ? data : nullptr;
       if (bytes2)
         *bytes2 = bytes - first;
     }
     return DS_OK;
   }
-  HRESULT STDMETHODCALLTYPE Unlock(LPVOID, DWORD, LPVOID, DWORD) {
+  HRESULT STDMETHODCALLTYPE Unlock(LPVOID, DWORD, LPVOID, DWORD) override {
     return DS_OK;
   }
   // plays on from the cursor (a stopped buffer keeps its place, as
   // DirectSound's does)
-  HRESULT STDMETHODCALLTYPE Play(DWORD, DWORD, DWORD flags) {
+  HRESULT STDMETHODCALLTYPE Play(DWORD, DWORD, DWORD flags) override {
     if (primary)
       return DSERR_INVALIDPARAM;
     ALint state = AL_STOPPED;
@@ -1329,7 +1339,7 @@ public:
       alSourcePlay(source);
     return DS_OK;
   }
-  HRESULT STDMETHODCALLTYPE SetCurrentPosition(DWORD position) {
+  HRESULT STDMETHODCALLTYPE SetCurrentPosition(DWORD position) override {
     pthread_mutex_lock(&lock);
     cursor = position < size ? position / blockAlign * blockAlign : 0;
     ended = false;
@@ -1338,10 +1348,10 @@ public:
   }
   // the primary buffer's format: the device mixes at InitialisePrimaryBuffer's
   // 48000 Hz from the start
-  HRESULT STDMETHODCALLTYPE SetFormat(LPCWAVEFORMATEX) {
+  HRESULT STDMETHODCALLTYPE SetFormat(LPCWAVEFORMATEX) override {
     return primary ? DS_OK : DSERR_INVALIDPARAM;
   }
-  HRESULT STDMETHODCALLTYPE SetVolume(LONG value) {
+  HRESULT STDMETHODCALLTYPE SetVolume(LONG value) override {
     if (value < DSBVOLUME_MIN)
       value = DSBVOLUME_MIN;
     if (value > DSBVOLUME_MAX)
@@ -1351,7 +1361,7 @@ public:
       alSourcef(source, AL_GAIN, GainFromVolume(value));
     return DS_OK;
   }
-  HRESULT STDMETHODCALLTYPE SetFrequency(DWORD frequency) {
+  HRESULT STDMETHODCALLTYPE SetFrequency(DWORD frequency) override {
     if (sampleRate) {
       pthread_mutex_lock(&lock);
       pitch = frequency ? (float)frequency / (float)sampleRate : 1.0f;
@@ -1362,7 +1372,7 @@ public:
     return DS_OK;
   }
   // DirectSound's Stop keeps the cursor where it is: a pause
-  HRESULT STDMETHODCALLTYPE Stop() {
+  HRESULT STDMETHODCALLTYPE Stop() override {
     pthread_mutex_lock(&lock);
     wantPlaying = false;
     pthread_mutex_unlock(&lock);
@@ -1374,12 +1384,12 @@ public:
     }
     return DS_OK;
   }
-  HRESULT STDMETHODCALLTYPE Restore() { return DS_OK; }
+  HRESULT STDMETHODCALLTYPE Restore() override { return DS_OK; }
   // DirectSound's effects on a buffer made with DSBCAPS_CTRLFX, set while it
   // isn't playing; only the ParamEq (CAEStreamingChannel's), each starting at
   // the DMO's defaults (8000 Hz, 12 semitones, 0 dB: flat)
   HRESULT STDMETHODCALLTYPE SetFX(DWORD count, LPDSEFFECTDESC effects,
-                                  LPDWORD results) {
+                                  LPDWORD results) override {
     if (primary || !(caps & DSBCAPS_CTRLFX) || count > MAX_FX ||
         (count && !effects) || bits != 16)
       return DSERR_INVALIDPARAM;
@@ -1407,7 +1417,7 @@ public:
     return DS_OK;
   }
   HRESULT STDMETHODCALLTYPE GetObjectInPath(REFGUID object, DWORD index,
-                                            REFGUID iid, LPVOID *out);
+                                            REFGUID iid, LPVOID *out) override;
 #if defined(_WIN32)
   // the SDK's interface's others, which PC doesn't call
   HRESULT STDMETHODCALLTYPE GetCaps(LPDSBCAPS) { return DSERR_UNSUPPORTED; }
@@ -1501,7 +1511,7 @@ public:
 };
 
 // a band of SetFX's ParamEq (GetObjectInPath): its references are the buffer's
-class ParamEq : public IDirectSoundFXParamEq {
+class ParamEq final : public IDirectSoundFXParamEq {
   volatile LONG refs;
   Buffer *owner;
   DWORD index;
@@ -1511,20 +1521,20 @@ public:
     owner->AddRef();
   }
   ~ParamEq() { owner->Release(); }
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) {
-    *object = NULL;
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) override {
+    *object = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() {
+  ULONG STDMETHODCALLTYPE AddRef() override {
     return __atomic_add_fetch(&refs, 1, __ATOMIC_ACQ_REL);
   }
-  ULONG STDMETHODCALLTYPE Release() {
+  ULONG STDMETHODCALLTYPE Release() override {
     ULONG left = __atomic_sub_fetch(&refs, 1, __ATOMIC_ACQ_REL);
     if (left == 0)
       delete this;
     return left;
   }
-  HRESULT STDMETHODCALLTYPE SetAllParameters(LPCDSFXParamEq params) {
+  HRESULT STDMETHODCALLTYPE SetAllParameters(LPCDSFXParamEq params) override {
     return owner->SetEq(index, params);
   }
 #if defined(_WIN32)
@@ -1536,7 +1546,7 @@ public:
 
 HRESULT STDMETHODCALLTYPE Buffer::GetObjectInPath(REFGUID object, DWORD index,
                                                   REFGUID iid, LPVOID *out) {
-  *out = NULL;
+  *out = nullptr;
   if (object != GUID_All_Objects && object != GUID_DSFX_STANDARD_PARAMEQ)
     return DSERR_OBJECTNOTFOUND;
   if (iid != IID_IDirectSoundFXParamEq)
@@ -1553,7 +1563,7 @@ HRESULT STDMETHODCALLTYPE Buffer::GetObjectInPath(REFGUID object, DWORD index,
 // EAX 4.0 through a 3D buffer (eax.h's property sets): the context's primary
 // slot, FXSlot0's reverb environment and Room, and the source's Room; anything
 // else PC doesn't set and is refused
-class PropertySet : public IKsPropertySet {
+class PropertySet final : public IKsPropertySet {
   volatile LONG refs;
   Buffer *owner;
 
@@ -1562,21 +1572,21 @@ public:
     owner->AddRef();
   }
   ~PropertySet() { owner->Release(); }
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) {
-    *object = NULL;
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) override {
+    *object = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() {
+  ULONG STDMETHODCALLTYPE AddRef() override {
     return __atomic_add_fetch(&refs, 1, __ATOMIC_ACQ_REL);
   }
-  ULONG STDMETHODCALLTYPE Release() {
+  ULONG STDMETHODCALLTYPE Release() override {
     ULONG left = __atomic_sub_fetch(&refs, 1, __ATOMIC_ACQ_REL);
     if (left == 0)
       delete this;
     return left;
   }
   HRESULT STDMETHODCALLTYPE Set(REFGUID set, ULONG id, LPVOID, ULONG,
-                                LPVOID data, ULONG length) {
+                                LPVOID data, ULONG length) override {
     // EAX's deferred flag: the settings are applied as they come, as the
     // listener's are
     id &= ~0x80000000u;
@@ -1636,7 +1646,7 @@ public:
 
 // a 3D buffer's IKsPropertySet: EAX, when there is EFX to put it on
 HRESULT STDMETHODCALLTYPE Buffer3D::QueryInterface(REFIID iid, void **object) {
-  *object = NULL;
+  *object = nullptr;
   if (iid == IID_IKsPropertySet && efx.on) {
     *object = static_cast<IKsPropertySet *>(new PropertySet(owner));
     return DS_OK;
@@ -1651,7 +1661,7 @@ HRESULT STDMETHODCALLTYPE Buffer3D::SetPosition(D3DVALUE x, D3DVALUE y,
   return DS_OK;
 }
 
-class Device : public IDirectSound8 {
+class Device final : public IDirectSound8 {
   volatile LONG refs;
   ALCdevice *device;
   ALCcontext *context;
@@ -1700,7 +1710,7 @@ class Device : public IDirectSound8 {
       EventCallback(SystemEvent, this);
     EventControl(1, &EVENT_DEFAULT_DEVICE_CHANGED, on ? ALC_TRUE : ALC_FALSE);
     if (!on)
-      EventCallback(NULL, NULL);
+      EventCallback(nullptr, nullptr);
   }
 
   enum {
@@ -1722,7 +1732,7 @@ class Device : public IDirectSound8 {
   static void *WatchMain(void *device) {
     ((Device *)device)->Watch();
     __atomic_add_fetch(&((Device *)device)->watchEnded, 1, __ATOMIC_ACQ_REL);
-    return NULL;
+    return nullptr;
   }
 
   bool Quitting() {
@@ -1845,7 +1855,7 @@ class Device : public IDirectSound8 {
         // the default output changed: the device goes to it, its sources
         // playing on
         __atomic_sub_fetch(&defaultChanged, defaultChanges, __ATOMIC_ACQ_REL);
-        if (ReopenDevice(device, NULL, attributes) != ALC_FALSE &&
+        if (ReopenDevice(device, nullptr, attributes) != ALC_FALSE &&
             !Quitting() && !DeviceLost(device)) {
           resuming = true;
           reopenedAt = Seconds();
@@ -1868,7 +1878,7 @@ class Device : public IDirectSound8 {
       // speakers, no HRTF, EFX's send)
       bool back =
           ReopenDevice
-              ? ReopenDevice(device, NULL, attributes) != ALC_FALSE
+              ? ReopenDevice(device, nullptr, attributes) != ALC_FALSE
               : ResetDevice && ResetDevice(device, attributes) != ALC_FALSE;
       if (!back || Quitting() || DeviceLost(device))
         continue;
@@ -1886,16 +1896,16 @@ class Device : public IDirectSound8 {
 
 public:
   Device()
-      : refs(1), device(NULL), context(NULL), eax(false), withEax(false),
-        watching(false), quit(0), watchEnded(0), ReopenDevice(NULL),
-        ResetDevice(NULL), GetInteger64(NULL), EventControl(NULL),
-        EventCallback(NULL), defaultChanged(0) {}
+      : refs(1), device(nullptr), context(nullptr), eax(false), withEax(false),
+        watching(false), quit(0), watchEnded(0), ReopenDevice(nullptr),
+        ResetDevice(nullptr), GetInteger64(nullptr), EventControl(nullptr),
+        EventCallback(nullptr), defaultChanged(0) {}
   // after StopWatching (Release)
   ~Device() {
     WatchDefault(false);
     if (eax)
       efx.Close();
-    alcMakeContextCurrent(NULL);
+    alcMakeContextCurrent(nullptr);
     if (context)
       alcDestroyContext(context);
     if (device)
@@ -1903,7 +1913,7 @@ public:
   }
 
   bool Open(bool withEax) {
-    traceAudio = getenv("GTASA_PORT_TRACE") != NULL;
+    traceAudio = getenv("GTASA_PORT_TRACE") != nullptr;
     clock_gettime(CLOCK_MONOTONIC, &deviceOpened);
     this->withEax = withEax;
     if (!OpenOutput(true)) {
@@ -1919,11 +1929,11 @@ public:
     // the game's device follows the default output where the backend doesn't
     // (FollowDefault)
     if (withEax && FollowDefault() &&
-        alcIsExtensionPresent(NULL, "ALC_SOFT_system_events")) {
-      EventControl =
-          (EventControlFunction)alcGetProcAddress(NULL, "alcEventControlSOFT");
+        alcIsExtensionPresent(nullptr, "ALC_SOFT_system_events")) {
+      EventControl = (EventControlFunction)alcGetProcAddress(
+          nullptr, "alcEventControlSOFT");
       EventCallback = (EventCallbackFunction)alcGetProcAddress(
-          NULL, "alcEventCallbackSOFT");
+          nullptr, "alcEventCallbackSOFT");
       WatchDefault(true);
     }
     StartWatchThread(&watcher, WatchMain, this);
@@ -1934,7 +1944,7 @@ public:
   // the default output and the device's context, current; `first`: the game's
   // start, which reports a failure
   bool OpenOutput(bool first) {
-    ALCdevice *opened = alcOpenDevice(NULL);
+    ALCdevice *opened = alcOpenDevice(nullptr);
     // a late one opened after the watcher was left behind at the exit
     // (StopWatching) stays as it is
     if (!first && Quitting())
@@ -1984,7 +1994,7 @@ public:
             if (speakerLayouts[i].mode == output)
               speakerLayout = &speakerLayouts[i];
         }
-        alcMakeContextCurrent(NULL);
+        alcMakeContextCurrent(nullptr);
         if (probe)
           alcDestroyContext(probe);
       }
@@ -2047,7 +2057,7 @@ public:
 
   static bool CloseLate(ALCdevice *opened, ALCcontext *made, bool first) {
     if (!first) {
-      alcMakeContextCurrent(NULL);
+      alcMakeContextCurrent(nullptr);
       if (made)
         alcDestroyContext(made);
       alcCloseDevice(opened);
@@ -2055,14 +2065,14 @@ public:
     return false;
   }
 
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) {
-    *object = NULL;
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) override {
+    *object = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() {
+  ULONG STDMETHODCALLTYPE AddRef() override {
     return __atomic_add_fetch(&refs, 1, __ATOMIC_ACQ_REL);
   }
-  ULONG STDMETHODCALLTYPE Release() {
+  ULONG STDMETHODCALLTYPE Release() override {
     ULONG left = __atomic_sub_fetch(&refs, 1, __ATOMIC_ACQ_REL);
     // a watcher left behind in the backend keeps the device: it's never freed
     // (StopWatching)
@@ -2072,8 +2082,8 @@ public:
   }
   HRESULT STDMETHODCALLTYPE CreateSoundBuffer(LPCDSBUFFERDESC desc,
                                               IDirectSoundBuffer **out,
-                                              LPUNKNOWN) {
-    *out = NULL;
+                                              LPUNKNOWN) override {
+    *out = nullptr;
     Buffer *buffer = new Buffer;
     HRESULT result = buffer->Create(desc);
     if (FAILED(result)) {
@@ -2087,7 +2097,7 @@ public:
     return DS_OK;
   }
   // no free hardware 3D buffers: PC's software mixing (48 channels)
-  HRESULT STDMETHODCALLTYPE GetCaps(LPDSCAPS caps) {
+  HRESULT STDMETHODCALLTYPE GetCaps(LPDSCAPS caps) override {
     DWORD size = caps->dwSize;
     memset(caps, 0, sizeof(*caps));
     caps->dwSize = size;
@@ -2096,8 +2106,10 @@ public:
     caps->dwPrimaryBuffers = 1;
     return DS_OK;
   }
-  HRESULT STDMETHODCALLTYPE SetCooperativeLevel(HWND, DWORD) { return DS_OK; }
-  HRESULT STDMETHODCALLTYPE GetSpeakerConfig(LPDWORD config) {
+  HRESULT STDMETHODCALLTYPE SetCooperativeLevel(HWND, DWORD) override {
+    return DS_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetSpeakerConfig(LPDWORD config) override {
     *config = speakerLayout->speakerConfig;
     return DS_OK;
   }
@@ -2125,7 +2137,7 @@ HRESULT CreateDevice(LPDIRECTSOUND8 *out, bool withEax) {
   Device *device = new Device;
   if (!device->Open(withEax)) {
     device->Release();
-    *out = NULL;
+    *out = nullptr;
     return DSERR_GENERIC;
   }
   *out = device;

@@ -42,8 +42,7 @@
 
 class CMaths {
 public:
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2968).
-  // public, where Android's is private, only so that sprite2d.cpp's and
+  // public, where Android's is private, so that sprite2d.cpp's and
   // WaterLevel.cpp's own table lookups can read it (see SinTabel below)
   static float ms_SinTable[SIN_TABLE_SIZE];
 
@@ -73,14 +72,7 @@ public:
   static float Clamp(float val, const float minval, const float maxval);
   static bool Eq(const float val1, const float val2, const float epsilon);
 
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2818).
-  // the brackets round the product are invented (Android's is `return a * b;`).
-  // Each one leaves CClouds::RenderSkyPolys (714650) one more scheduler node
-  // per inlined call, which puts its 82-node region edges where the original's
-  // are; its other users compile the same either way.
-  static float MultNorm(float a, float b) { return (a * b); }
-  // Android's and libGTASA's NormalizeMultErr declaration is left out: no file
-  // defines it and PC has no copy (a count payment for LinkList.h, #3750)
+  static float MultNorm(float a, float b) { return a * b; }
 
   // a table lookup, with the angle (radians) turned into 256ths of a turn; the
   // cosine is the sine a quarter turn on, its product bracketed as libGTASA's

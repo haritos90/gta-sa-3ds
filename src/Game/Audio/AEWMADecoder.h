@@ -14,14 +14,14 @@ class CAEWMADecoder : public CAEStreamingDecoder {
 
 public:
   CAEWMADecoder(CAEDataStream *dataStream);
-  virtual bool Initialise();
-  virtual long FillBuffer(void *, unsigned long);
-  virtual long GetStreamLengthMs();
-  virtual long GetStreamPlayTimeMs();
-  virtual void SetCursor(unsigned long);
-  virtual long GetSampleRate();
-  virtual ~CAEWMADecoder();
-  virtual int GetStreamID();
+  bool Initialise() override;
+  long FillBuffer(void *, unsigned long) override;
+  long GetStreamLengthMs() override;
+  long GetStreamPlayTimeMs() override;
+  void SetCursor(unsigned long) override;
+  long GetSampleRate() override;
+  ~CAEWMADecoder() override;
+  int GetStreamID() override;
 };
 
 bool loadWmvcore();

@@ -160,7 +160,7 @@ void CRope::CreateHookObjectForRope() {
   m_pWinchHookObject->SetIsStatic(false);
   m_pWinchHookObject->SetNeverGoStatic(true);
   CWorld::Add(m_pWinchHookObject);
-  m_pWinchCarriedObject = NULL;
+  m_pWinchCarriedObject = nullptr;
   m_WinchDisabled = 0;
 }
 
@@ -196,7 +196,6 @@ bool CRope::UpdateWeightInRope(CVector WeightCoors, float RelativeWeight,
       }
       for (Int32 Point = FixedAtNode + 1; Point < ROPE_NUM_POINTS - 1;
            Point++) {
-        CVector OldCoors = aCoors[Point];
         float DistBetweenLinks;
         if ((aCoors[Point] - aCoors[Point - 1]).Magnitude() > m_SegmentLength) {
           DistBetweenLinks = (aCoors[Point] - aCoors[Point - 1]).Magnitude();
@@ -207,7 +206,6 @@ bool CRope::UpdateWeightInRope(CVector WeightCoors, float RelativeWeight,
       }
     }
     for (Int32 Point = ROPE_NUM_POINTS - 1; Point > FixedAtNode + 1; Point--) {
-      CVector OldCoors = aCoors[Point - 1];
       float DistBetweenLinks;
       if ((aCoors[Point] - aCoors[Point - 1]).Magnitude() > m_SegmentLength) {
         DistBetweenLinks = (aCoors[Point] - aCoors[Point - 1]).Magnitude();
@@ -244,7 +242,7 @@ void CRope::Remove() {
   if (m_pWinchHookObject) {
     CWorld::Remove(m_pWinchHookObject);
     delete m_pWinchHookObject;
-    m_pWinchHookObject = NULL;
+    m_pWinchHookObject = nullptr;
   }
 }
 
@@ -252,7 +250,7 @@ void CRope::ReleasePickedUpObject() {
   if (m_pWinchCarriedObject) {
     m_pWinchCarriedObject->SetNeverGoStatic(false);
     m_pWinchCarriedObject->m_nPhysicalFlags.bCarriedByRope = false;
-    m_pWinchCarriedObject = NULL;
+    m_pWinchCarriedObject = nullptr;
   }
   m_pWinchHookObject->SetUsesCollision(true);
   m_WinchDisabled = 60;
@@ -265,12 +263,6 @@ void CRope::Render() {
     float Dist = (TheCamera.GetPosition() - aCoors[0]).Magnitude2D();
     if (Dist < 120.0f) {
       DefinedState();
-      // Android's DWARF has this Alpha with the value 120, declared after
-      // DefinedState, while every vertex gets alpha 128 (0x80000000), so the
-      // colours are the constant 128 and Alpha is unused. With a variable
-      // colour (Android's text, Alpha = 128) cl unrolls the loop eight times,
-      // which the original doesn't
-      UInt32 Alpha = 120;
       for (C = 0; C < ROPE_NUM_POINTS; C++) {
         RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[C], 0, 0, 0, 128);
         RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[C], aCoors[C].x, aCoors[C].y,
@@ -281,8 +273,8 @@ void CRope::Render() {
       RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
       RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
       RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
-      RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)NULL);
-      if (RwIm3DTransform(TempVertexBuffer.m_3d, ROPE_NUM_POINTS, NULL, 0)) {
+      RwRenderStateSet(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
+      if (RwIm3DTransform(TempVertexBuffer.m_3d, ROPE_NUM_POINTS, nullptr, 0)) {
         RwIm3DRenderIndexedPrimitive(rwPRIMTYPELINELIST, RopeIndices,
                                      2 * (ROPE_NUM_POINTS - 1));
         RwIm3DEnd();
@@ -293,7 +285,7 @@ void CRope::Render() {
                            aCoors[0].z);
         RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[1], 0, 0, 0, 128);
         RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[1], 709.32f, 916.2f, 53.0f);
-        if (RwIm3DTransform(TempVertexBuffer.m_3d, 2, NULL, 0)) {
+        if (RwIm3DTransform(TempVertexBuffer.m_3d, 2, nullptr, 0)) {
           RwIm3DRenderIndexedPrimitive(rwPRIMTYPELINELIST, RopeIndices, 2);
           RwIm3DEnd();
         }
@@ -391,8 +383,8 @@ Int32 CRopes::RegisterRope(u_native ID, UInt32 ArgRopeType, CVector Coors,
       aRopes[C].bWeightInRope = false;
       aRopes[C].bSitOnGround = bArgSitOnGround;
       aRopes[C].GroundHeight = 0.0f;
-      aRopes[C].m_pWinchHookObject = NULL;
-      aRopes[C].m_pWinchCarriedObject = NULL;
+      aRopes[C].m_pWinchHookObject = nullptr;
+      aRopes[C].m_pWinchCarriedObject = nullptr;
       if (pArgConnectedTo && pArgConnectedTo->GetIsTypeVehicle())
         aRopes[C].m_fWinchHeight = 0.9f;
       else
@@ -456,120 +448,6 @@ Int32 CRopes::RegisterRope(u_native ID, UInt32 ArgRopeType, CVector Coors,
   return false;
 }
 
-// (rd3, 2026-11-27) MATCHES with libGTASA's statements and no probe (closes
-// #2739). DotPr's site needs WeightSpeed's and Diff's split members numbered in
-// other C2 pool slots: 3 to 14 never-freed C2 temporaries more ahead of
-// `WeightSpeed -= RopeBaseSpeed` and no more local symbols. DoControlsApply's
-// crane-test local adds them in its inlined copy in the controls block. A local
-// symbol fewer fixes DotPr too, but moves the ped search's (PickUpCoors -
-// EndOfRopeCoors).x into the previous pool (13 bytes at +110c). The other forms
-// tried are on #2739. (rope557, 2026-11-15) MATCHES. The blend's lea: the
-// scheduler cuts regions at 81 nodes, and the original's second region starts
-// at the Forward.z faddp, which needs 12 more nodes ahead of it: the #615 nodes
-// of bracketed products, which libGTASA's columns confirm. GapZ's slot: the ped
-// path reads RoofCoors.z (RV, was FAKEMATCH #2739). (wl12a, 2026-11-15) 10 -> 2
-// masked instructions with two dead flag blocks (invented: they would need a
-// FAKEMATCH tag). The first, after Diff.Normalise(), reads WeightSpeed.y, .x,
-// Diff.y, WeightSpeed.z, Diff.z: split members are numbered at their first read
-// (#2643), so Diff.z/y and WeightSpeed.z/y now come below DotPr and Diff.x
-// above it, which gives `DotPr * Diff`'s loads and keeps the DotPr sum's z, x,
-// y order (the mul rank is 2*first + 4*second operand, in units of 16). The
-// second, eight dead SetMoveSpeed calls just before the `Remove()` test, raises
-// RopeBaseSpeed.y/z's late numbers past the 2048 wrap ($2441 -> $2473: they
-// must be at least 2048 + WeightSpeed.y/z + 1) while the pickup distance's x
-// member stays below 2048 (8 to 11 calls work; 12 or more, or the calls ahead
-// of the matrix blend or of `WeightSpeed += RopeBaseSpeed`, break that or the
-// DotPr sum). Left: the blend's `lea ecx, [esp + 0xa4]` one line early (dead
-// calls or reads inside the blend at any of its ten lines don't move it) and
-// GapZ's slot (esp+2ch, WeightSpeed.z's, in the original; 70h here), a
-// frame-packing question. Variants: build/w12/rope*.py. (wl11, 2026-11-15) Not
-// #2579's rank rule: the commute lines of `WeightSpeed -= DotPr * Diff` (and of
-// `WeightSpeed += RopeBaseSpeed`) have no `[tvN+0]` address temporary, only
-// front-end symbols (DotPr $396, Diff's split members y $400, x $402, z $406),
-// so no late-temp shift turns one component; the gap stays the split members'
-// numbering (Diff.y and Diff.z below DotPr's rank, Diff.x above it).
-// (solo47, 2026-11-14) The winch's `m_fWinchHeight -= CTimer::GetTimeStep() *
-// PadPosition * 0.00001f`: libGTASA's columns put the time step ahead of
-// PadPosition (as Android's text has it), and the bytes are the same either
-// way; the `fsubr` and the positive 0.00001f (858c14) say `-=`, where Android
-// has `+= ... * -0.00001f`. (solo41, 2026-11-14) VC10 against Steam's 56da80
-// (certain), stack offsets masked: 62 instructions off. One is Maths.h: VC10
-// calls CMaths::Max out of line at the ped branch's `m_fWinchHeight =
-// CMaths::Max(...)` where Steam inlines it, and with Min and Max written as `if
-// (v1 < v2) return v1; return v2;` (the 2026-11-14-0755 shape) VC10 inlines it
-// and is 33 off; cl 13 stays at 58 bytes either way. Of the rest, one is
-// Vector.h's bracketed Magnitude (2026-11-14-0815), one a loop-alignment `lea
-// ebx, [ebx]`, and three are x-term-only operand orders (the blend's
-// `* DampingFactor`, a subtraction and the weight's `GetMoveSpeed() + ...`),
-// each only the x member of a vector expression, so symbol numbering, not a
-// source order. Nothing in this file's text left for VC10 to point at.
-// (clangcol, 2026-11-14) The original's DWARF and columns leave Diff's
-// construction no other shape: line 690 is `CVector Diff =
-// pWeightPhys->GetPosition() - aCoors[0];` (operator- inlined there with v1 the
-// position and v2 aCoors[0], Normalise at 691), so its members' numbering comes
-// from elsewhere. They also settle #454's form: DotPr at 692 is
-// `DotProduct(Diff, WeightSpeed)` (the inline's v1 has a location, r0 = &Diff
-// at sp+276, and Diff's loads sit at v1's columns 77/91/105), and 695 is
-// `WeightSpeed -= DotPr * Diff;` (operator*(float, const CVector &) inlined).
-// That call is 74 bytes off here (either order), the written-out sum 58.
-// (dlocals, 2026-11-14) The original's DWARF has no local this lacks but `bool
-// bCheckController` (line 591), which belongs to Android's touch-screen crane
-// controls (CTouchInterface::IsTouched), not PC code; DotPr is an inlined
-// DotProduct(WeightSpeed, Diff) at 692 with no named result. So nothing there
-// numbers Diff.z before Diff.x. (swaps, 2026-11-14) Not a count: in `DotPr *
-// Diff` the original loads DotPr first for y and z and Diff first for x, so it
-// needs Diff.y and Diff.z ranked below DotPr ($396) and Diff.x above it, while
-// Diff's members are numbered y $400, x $402, z $406: z would have to be
-// numbered before x. A reference local for the weight's position (`const
-// CVector &WeightPos`) or a const DotPr shift every number by one and stay at
-// 58 bytes. (s24, 2026-11-13) S4 (macro vs CMaths::Min/Max) doesn't reach the
-// gap: none of the Min/Max sites is near the two swapped products. Diff built
-// member by member in all six orders, or declared then assigned whole:
-// 3338-3368 bytes (the function's size changes). Unchanged. (mtx, 2026-11-13)
-// Unchanged at 58 bytes: m_vecMoveSpeed for the weight's speed (its copy,
-// SpeedChange or both), and DotPr as DotProduct(Diff, WeightSpeed) or
-// (WeightSpeed, Diff) (with the bracketed DotProduct now in Vector.h) or
-// written out in the other eleven term/operand orders (62 to 71 bytes).
-// (opx, 2026-11-13) The commute log: in DotPr * Diff the original needs
-// Diff.x's number above DotPr's ($396) and Diff.y's and Diff.z's below, but
-// this numbers Diff y $400, x $402, z $406, so the original split Diff's
-// members in another order. In WeightSpeed += RopeBaseSpeed, RopeBaseSpeed.x is
-// $1672 but its y and z are numbered in a later pass, $2419 and $2421, whose
-// ranks wrap past 2048 (2e61, 2ea1) below WeightSpeed's ($398, $404); the
-// original's needed $405-$2045 or $2451 up. Brackets don't move them, code
-// anywhere in the function does (without the matrix blend they are
-// $2234/$2236). Brackets round the blend's 0.9 products move the matrices' lea
-// (58 -> 33 bytes), a count of brackets (one per line in 7 of the 9 lines works
-// as well), so not kept. (ddiff, 2026-11-13) 58 bytes off (2 normalised
-// instructions, was 12): Android's declarations, with its never-used
-// EndOfRopeSpeed, EndOfRopeCoorsLittleHigher and ObjUp CVectors, and the ped
-// branch's GapZ reading CarriedObjectCoors as Android's does (nothing sets it
-// there; it was RoofCoors). Left: the DotPr * Diff and WeightSpeed +=
-// RopeBaseSpeed operand orders, the matrices' lea, and GapZ's slot ([esp +
-// 0x2c] in the original). Android's Dist local and the valued-locals probes (1
-// to 8) change nothing more. 70 bytes off (2026-11-11 p2e; was 635): brackets
-// round FindPickUpHeight's return fixed the hook's SetPosition loads,
-// Vector.h's bracketed sum inside Magnitude fixed where the loop steps its
-// point pointer, and the hook branch's RelHookWeight before SetUsesCollision
-// fixed a store order. Left: DotPr * Diff and WeightSpeed += RopeBaseSpeed load
-// their operands the other way round (tried Diff * DotPr, the subtraction
-// written out per member or as `a = a - b`, `a = a + b` / `b + a`, DotPr
-// declared before Diff, Android's DotProduct either way round); the blend's
-// `lea ecx` for the matrices is scheduled a line earlier in the original (only
-// double brackets moved it); the ped search squares its distance z, y, x
-// keeping the three differences on the stack (tried Android's Dist local, a
-// Diff local, the vector the other way round, brackets round it, PickUpCoors
-// assigned apart). pg2.py over the whole function found nothing else. Android's
-// flags and pickup code otherwise carry over. (steam3, 2026-11-14) Steam's
-// 56da80 (certain): VC10 is 28 instructions off, all x87 operand orders (the
-// damped speed blend, the move-speed sum in SetMoveSpeed) and slot names;
-// writing those statements' operands the other way round leaves VC10 at 26-28
-// and cl 13 at 10, so they're Steam's CVector operators, not this text. No
-// lead. (na13, 2026-11-12) Not the function-wide count of
-// docs/symptoms/2026-11-12-1543: one or two stores to distinct globals after
-// the loop leave all four spots as they are (88 and 89 bytes, the stores' own),
-// and three or four move the frame. In `DotPr * Diff` the original loads DotPr
-// first for z and y but Diff first for x, so it isn't one operand order.
 void CRope::Update() {
   Int32 Point;
   CVector OldCoors;
@@ -594,8 +472,8 @@ void CRope::Update() {
       aCoors[0] += aSpeeds[0] * CTimer::GetTimeStep();
     }
     if (bSitOnGround && (CTimer::m_FrameCounter & 7) == 2)
-      GroundHeight = CWorld::FindGroundZFor3DCoord(aCoors[0].x, aCoors[0].y,
-                                                   aCoors[0].z, NULL, NULL);
+      GroundHeight = CWorld::FindGroundZFor3DCoord(
+          aCoors[0].x, aCoors[0].y, aCoors[0].z, nullptr, nullptr);
     if (bSitOnGround && m_pWinchCarriedObject &&
         (m_pWinchCarriedObject->GetIsTypeVehicle() ||
          m_pWinchCarriedObject->GetModelIndex() == MI_OBJECTFORMAGNOCRANE1 ||
@@ -916,18 +794,10 @@ void CRope::Update() {
                       m_pWinchCarriedObject->GetMatrix() *
                       CVector(0.0f, 0.0f, CRopes::FindPickUpHeight(pPed)));
                   m_pWinchHookObject->SetUsesCollision(false);
-                  // original bug: GapZ reads a vector that nothing sets on this
-                  // path. Accepted as the original's: class RV, maintainer
-                  // 2026-11-20 on #3296 (was FAKEMATCH #2739). RoofCoors in
-                  // place of Android's CarriedObjectCoors: PC's frame excludes
-                  // Android's form, as the read is at RoofCoors's slot
-                  // (esp+2ch), and an unset CarriedObjectCoors (one reference,
-                  // no live range) is packed into the newest slot of its size;
-                  // reaching RoofCoors's would take 16+ references, which move
-                  // the frame (frame-model.py whatif). libGTASA can't tell the
-                  // two apart (both undefined on this path, and the DWARF gives
-                  // neither a location)
-                  GapZ = EndOfRopeCoors.z - RoofCoors.z;
+                  // PC read RoofCoors here, which nothing sets on this path
+                  // (a car's from the search above, or garbage): the ped's
+                  // position now
+                  GapZ = EndOfRopeCoors.z - PickUpCoors.z;
                   if (GapZ > 0.0f) {
                     m_fWinchHeight -= GapZ / m_RopeLength;
                     m_fWinchHeight -= m_SegmentLength / m_RopeLength;
@@ -1055,7 +925,7 @@ int CRopes::CreateRopeForSwatPed(const CVector &Coors) {
   int iRopeID = RopeNum + 100;
 
   // RegisterRope gives true or false (#4427, see there)
-  if (RegisterRope(iRopeID, ROPETYPE_OTHER, Coors, true, 0, false, NULL,
+  if (RegisterRope(iRopeID, ROPETYPE_OTHER, Coors, true, 0, false, nullptr,
                    4000)) {
     RopeNum = (RopeNum + 1) % 256;
   } else {

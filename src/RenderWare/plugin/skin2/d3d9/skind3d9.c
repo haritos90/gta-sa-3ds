@@ -20,10 +20,7 @@
    the weight sort's swaps of the packed bone indices by their byte (indices[2]
    and [3]) (#4452) */
 
-/* The file's RCS id and two constants nothing reads, as the SDK's skind3d9.obj
-   has them (its rcsid is one zero byte): the file's .rdata at 882cd4, right
-   after rpskin.c's, where LINK puts the member it pulls after rpskin.obj */
-static const char rcsid[] = "";
+/* Two constants nothing reads, as the SDK's skind3d9.obj has them */
 static const RwReal One = 1.0f;
 static const RwReal Zero = 0.0f;
 
@@ -49,76 +46,8 @@ static const RwReal Zero = 0.0f;
    definition with an initialiser; without one, it's a common (symptom
    2026-11-19-2241) */
 SkinGlobals _rpSkinGlobals = {0};
-
-/* (solo98, 2026-11-15) 76 lines off to 5 (355 bytes to 33) with the no-matrices
-   loop's `RwFrame *node` and `RwMatrix *ltm` locals, as libGTASA's sibling has
-   them (below; since the bone-row helper, node alone gives the same): the
-   scratch registers are now the original's in all three loops. Left, in each
-   loop, the order of two pairs of the bone rows' stores and where the calls'
-   `add esp` goes: VC6's scheduler issues [esi-0ch] (eax, height 11) ahead of
-   [esi-10h] (edx, height 10), as the eax store has the loop counter's reload
-   into eax after it, where the original stores them in address order; `ltm`
-   alone is 76 */
-/* (solo73, 2026-11-14) libGTASA's sibling _rpSkinPrepareAtomicMatrix
-   (x86matbl.cpp) has `RwFrame *node` and `RwMatrix *ltm` locals in its
-   no-matrices loop (DWARF lines 168-169); the same two locals here are 110,
-   worse */
-/* (rw4) Under VC6: 185 of 219 instructions off, same 0xc4 frame. The original
-   keeps skinToBone in ebx without storing it, reads hierarchy->pNodeInfo into
-   esi before _rwD3D9VSGetInverseWorldMatrix and uses ebp for the zero; VC6 here
-   stores skinToBone to a slot and uses ebx for the zero */
-/* Not matching: the SDK's skind3d9.obj (48 build 9044) has the game's bytes,
-   which push all four registers on entry, keep the hierarchy test's zero in ebp
-   and give each of the three loops its own epilogue; cl 13 pushes ebp and esi
-   after the first test, uses ebx for the zero and lays the locals out in
-   another order
-   (`*renderwares-compiler-saves-registers-and-returns-differently*`). The flow
-   is the same */
-/* (free3, 2026-11-13) 218 -> 78 sequence-diff instructions (504 -> 502 bytes),
-   four forms read off the original: hierarchy->pMatrixArray is read into a slot
-   after the no-matrices test fails and BEFORE the local-space test (mov edx,
-   [edi+8] ahead of `test ah, 40h`), so it is a local of the else, with the
-   local-space test nested in it; the no-matrices arm reads pNodeInfo into esi
-   ahead of _rwD3D9VSGetInverseWorldMatrix (a local) and stores a zero to
-   temmatrix's flags word (mov [esp+60h], ebp, temmatrix at 54h as the
-   multiplies' leas put it), so `temmatrix.flags = 0;`; and the shader constants
-   are written through one biased induction pointer with i kept in memory, which
-   `&shaderConstantPtr[i * 3]` gives and `shaderConstantPtr += 3;` doesn't.
-   Left: the bias (VC6 picks +8 for ours, the original +28h, so its stores are
-   [esi-28h]..[esi+4] in order), and ours spills nodeInfo to a slot (frame 0xc8
-   against 0xc4) where the original walks &nodeInfo[0].pFrame in ebx straight
-   from esi. Per-row
-   `(_dst)++` in the macro gives the order but steps the pointer each row (149).
-   The bias is the offset of the second or third store the macro writes (+28h
-   with the rows reversed, 143), but no order tried gives both +28h and the
-   original's ascending stores (symptom 2026-11-13-1821-vc6-a-biased-*). */
-/* (solo93, 2026-11-15) With the rows written through an inlined helper's own
-   pointer (above), the bias and the stores' order are the original's: 229
-   instructions as the original, 8 lines off with registers masked (78 before),
-   355 bytes (502). Left: the scratch registers are one turn off in each loop
-   (ecx, edx, eax where the original starts at eax), and the local-space and
-   inverse loops add the matrices' difference into its own register (add eax,
-   ebx) where the original takes a new one (lea ecx, [ebx + eax]); matrixArray +
-   i or i first in either sum don't move it */
-/* Each bone matrix is written as the vertex shader takes it: transposed, three
-   rows of four, through a float pointer of its own stepped one constant at a
-   time, in a block of its own at each of the three sites. (solo93, 2026-11-15)
-   Stepping its own copy of the pointer a row at a time made VC6 bias the loops'
-   induction pointer by the third row's offset (+28h, the original's
-   [esi-28h]..[esi+4] stores in order), where a macro indexing the caller's
-   pointer gave +8, and one stepping it moved the caller's pointer. (rwext,
-   2026-11-15) The last 10 lines were SCHEDULING, not rotation or range
-   numbering: VC6 tells stores through one pointer apart by their member
-   offsets, and only a stepped pointer starts a new alias class, so stepping a
-   row at a time left the four stores of a row unordered. Stepping a float
-   pointer one constant at a time chains all twelve stores in address order,
-   which is the original's order in all three loops and puts each call's `add
-   esp` where the original has it: 0 against rpskin.lib's skind3d9.obj. (fmc,
-   2026-11-24) This used to be an inlined helper with a placeholder name
-   (sub_7c78a0_inline, FAKEMATCH #2547). What it gave VC6 is the pointer's own
-   scope (zsrv's rwt, 2026-11-22), so the stores are written out in a block at
-   each site: the same bytes. The pointer declared with the function's other
-   locals, or at the top of each loop body, differs */
+/* The skinned atomic's bone matrices, as three rows each, into the vertex
+   shader's constants */
 void _rpD3D9SkinVertexShaderMatrixUpdate(RwV4d *shaderConstantPtr,
                                          RpAtomic *atomic, RpSkin *skin) {
   RpHAnimHierarchy *hierarchy = RPSKINATOMICGETDATA(atomic)->hierarchy;

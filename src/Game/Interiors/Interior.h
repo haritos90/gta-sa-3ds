@@ -55,13 +55,13 @@ class InteriorGroup_c;
 #define INTINFO_SHOP_COUNTER 9 // the customers' side of the counter: pay
 #define INTINFO_SHOPKEEPER 10  // behind the counter
 
-typedef struct {
+struct GotoPt_t {
   int8 tileX;
   int8 tileY;
   int8 link1;
   int8 link2;
   RwV3d pos;
-} GotoPt_t;
+};
 
 struct InteriorInfo_t {
   int8 type;

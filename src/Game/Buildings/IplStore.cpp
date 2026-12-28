@@ -1,16 +1,6 @@
 #include "IplStore.h"
-#include <new>
-// FAKEMATCH (#4829): Pad.h is read here only for its IL (Android's IplStore.cpp
-// doesn't include it). With it, the unit first parses Placeable.h (through
-// CutsceneObject.h) past CVector2D(CVector)'s offset in the maths .pch
-// (build.MATHS_PCH_UNITS), so CSimpleTransform::GetTranslate (404380) comes
-// after it and ahead of CMatrix::GetTranslate (404390), and
-// CPlaceable::GetPosition (4043a0) ahead of GetLodDistanceUnscaled (4043b0), as
-// the original's run has them. None of Android's own include lines does it from
-// here (lk1, #4475), and libGTASA's IplStore.cpp has no Pad.h in its line
-// table's files, so the tag stays: readable, accepted (fm1, 2026-12-03)
-#include "../Core/Pad.h"
 #include "../Objects/CutsceneObject.h"
+#include <new>
 
 #include "../Collision/ColAccel.h"
 #include "../Control/script.h"
@@ -86,24 +76,26 @@
 // CIPLFileBinaryHeader has pointers, so it's read into one field by field, as
 // Android's arm64 build does (its CIPLFileBinaryHeaderSerialize)
 static void ReadBinaryIplHeader(CIPLFileBinaryHeader *pTo, const UInt8 *pFile) {
-  void **ppOffsets = &pTo->pMultiBuildings;
-  UInt32 Offset;
-  Int32 i;
-
   memcpy(pTo, pFile, 12 * sizeof(int16));
   pFile += 12 * sizeof(int16);
-  memcpy(&Offset, pFile, sizeof(Offset));
-  pTo->pObjectInstances = (CFileObjectInstance *)(u_native)Offset;
-  for (i = 0; i < 7; i++) {
-    memcpy(&Offset, pFile + (1 + i) * sizeof(Offset), sizeof(Offset));
-    ppOffsets[i] = (void *)(u_native)Offset;
-  }
-  memcpy(&Offset, pFile + 8 * sizeof(Offset), sizeof(Offset));
-  pTo->pCarGenerators = (CFileCarGenerator *)(u_native)Offset;
-  for (i = 0; i < 3; i++) {
-    memcpy(&Offset, pFile + (9 + i) * sizeof(Offset), sizeof(Offset));
-    (&pTo->pStuntJumps)[i] = (void *)(u_native)Offset;
-  }
+  // the twelve offsets, in the header's order
+  auto OffsetAt = [pFile](Int32 i) {
+    UInt32 Offset;
+    memcpy(&Offset, pFile + i * sizeof(Offset), sizeof(Offset));
+    return (u_native)Offset;
+  };
+  pTo->pObjectInstances = (CFileObjectInstance *)OffsetAt(0);
+  pTo->pMultiBuildings = (void *)OffsetAt(1);
+  pTo->pZones = (void *)OffsetAt(2);
+  pTo->pCullZones = (void *)OffsetAt(3);
+  pTo->pOcclusionVolumes = (void *)OffsetAt(4);
+  pTo->pEntryExits = (void *)OffsetAt(5);
+  pTo->pGarages = (void *)OffsetAt(6);
+  pTo->pPickups = (void *)OffsetAt(7);
+  pTo->pCarGenerators = (CFileCarGenerator *)OffsetAt(8);
+  pTo->pStuntJumps = (void *)OffsetAt(9);
+  pTo->pTimeCyclesMods = (void *)OffsetAt(10);
+  pTo->pPaths = (void *)OffsetAt(11);
 }
 
 // Android's definitions, with ppEntityIndexArray ahead of numEntityIndexArrays:
@@ -191,7 +183,7 @@ void CIplStore::Initialise() {
   memset(gIplWaitMask, 0, sizeof(gIplWaitMask));
   InvalidateIplHysteresis();
 #endif
-  if (ms_pPool == NULL)
+  if (ms_pPool == nullptr)
     ms_pPool = new CPool<IplDef, IplDef>(MAX_IPLDEFS, "IPL Files");
 
   AddIplSlot("generic");
@@ -199,7 +191,7 @@ void CIplStore::Initialise() {
   ms_pQuadTree = new CQuadTreeNode(worldBB, 3);
 
   numEntityIndexArrays = 0;
-  ppEntityArrayToUpdate = NULL;
+  ppEntityArrayToUpdate = nullptr;
 }
 
 // Equivalent: one byte off, base and index swapped in the read of m_aFlags
@@ -362,7 +354,7 @@ void CIplStore::Shutdown() {
   }
 
   delete ms_pPool;
-  ms_pPool = NULL;
+  ms_pPool = nullptr;
 
   for (int32 i = 0; i < numEntityIndexArrays; i++)
     delete[] ppEntityIndexArray[i];
@@ -370,7 +362,7 @@ void CIplStore::Shutdown() {
   numEntityIndexArrays = 0;
 
   delete ms_pQuadTree;
-  ms_pQuadTree = NULL;
+  ms_pQuadTree = nullptr;
 #ifdef PLATFORM_3DS
   memset(gIplLoadedMask, 0, sizeof(gIplLoadedMask));
   memset(gIplRequiredMask, 0, sizeof(gIplRequiredMask));
@@ -493,7 +485,7 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size) {
 
   char *pLine;
   IPLLoadingStatus status = LOADING_NOTHING;
-  CEntity **pEntityArray = NULL;
+  CEntity **pEntityArray = nullptr;
   CEntity *pEntity;
 
   if (pIplDef->staticIplIndex != -1)
@@ -542,12 +534,12 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size) {
       }
 #endif
 
-      for (UInt32 i = 0; i < p_Header->iNumObjectInstance; i++) {
+      for (UInt32 i = 0; i < (UInt32)p_Header->iNumObjectInstance; i++) {
         pEntity = CFileLoader::LoadObjectInstance(
-            &p_Header->pObjectInstances[i], NULL);
+            &p_Header->pObjectInstances[i], nullptr);
         pEntity->SetIplIndex(index);
 
-        if (pEntity->GetLodIndex() != -1) {
+        if (pEntity->GetLodIndex() != -1 && pEntityArray) {
           CEntity *pLod = pEntityArray[pEntity->GetLodIndex()];
           pEntity->SetLod(pLod);
 #ifdef PLATFORM_3DS
@@ -558,7 +550,7 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size) {
           pLod->AddLodChild();
 #endif
         } else {
-          pEntity->SetLod(NULL);
+          pEntity->SetLod(nullptr);
         }
 
         pEntity->Add();
@@ -570,11 +562,11 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size) {
       p_Header->pCarGenerators =
           (CFileCarGenerator *)(pData + (u_native)p_Header->pCarGenerators);
 
-      for (UInt32 i = 0; i < p_Header->iNumCarGenerator; i++)
+      for (UInt32 i = 0; i < (UInt32)p_Header->iNumCarGenerator; i++)
         CFileLoader::LoadCarGenerator(&p_Header->pCarGenerators[i], index);
     }
   } else {
-    while ((pLine = CFileLoader::LoadLine(&pData, size)) != NULL) {
+    while ((pLine = CFileLoader::LoadLine(&pData, size)) != nullptr) {
       if (LINE_IS_EMPTY_OR_COMMENT(pLine))
         continue;
 
@@ -591,7 +583,7 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size) {
             pEntity = CFileLoader::LoadObjectInstance(pLine);
             pEntity->SetIplIndex(index);
 
-            if (pEntity->GetLodIndex() != -1) {
+            if (pEntity->GetLodIndex() != -1 && pEntityArray) {
               CEntity *pLod = pEntityArray[pEntity->GetLodIndex()];
               pEntity->SetLod(pLod);
 #ifdef PLATFORM_3DS
@@ -602,11 +594,13 @@ bool CIplStore::LoadIpl(int32 index, uint8 *pData, int32 size) {
               pLod->AddLodChild();
 #endif
             } else {
-              pEntity->SetLod(NULL);
+              pEntity->SetLod(nullptr);
             }
 
             pEntity->Add();
             IncludeEntity(index, pEntity);
+            break;
+          default:
             break;
           }
         }
@@ -645,7 +639,7 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size) {
   };
 
   char *pLine;
-  CEntity **pEntityArray = NULL;
+  CEntity **pEntityArray = nullptr;
   IPLLoadingStatus status = LOADING_NOTHING;
   CBaseModelInfo *pModelInfo;
 
@@ -661,12 +655,12 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size) {
       p_Header->pObjectInstances =
           (CFileObjectInstance *)(pData + (u_native)p_Header->pObjectInstances);
 
-      for (UInt32 i = 0; i < p_Header->iNumObjectInstance; i++) {
+      for (UInt32 i = 0; i < (UInt32)p_Header->iNumObjectInstance; i++) {
         pEntity = CFileLoader::LoadObjectInstance(
-            &p_Header->pObjectInstances[i], NULL);
+            &p_Header->pObjectInstances[i], nullptr);
         pEntity->SetIplIndex(index);
 
-        if (pEntity->GetLodIndex() != -1) {
+        if (pEntity->GetLodIndex() != -1 && pEntityArray) {
           CEntity *pLod = pEntityArray[pEntity->GetLodIndex()];
           pEntity->SetLod(pLod);
 #ifdef PLATFORM_3DS
@@ -682,7 +676,7 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size) {
             ppEntityArrayToUpdate++;
           }
         } else {
-          pEntity->SetLod(NULL);
+          pEntity->SetLod(nullptr);
         }
 
         pModelInfo = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
@@ -696,7 +690,7 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size) {
       }
     }
   } else {
-    while ((pLine = CFileLoader::LoadLine(&pData, size)) != NULL) {
+    while ((pLine = CFileLoader::LoadLine(&pData, size)) != nullptr) {
       if (LINE_IS_EMPTY_OR_COMMENT(pLine))
         continue;
 
@@ -713,7 +707,7 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size) {
             pEntity = CFileLoader::LoadObjectInstance(pLine);
             pEntity->SetIplIndex(index);
 
-            if (pEntity->GetLodIndex() != -1) {
+            if (pEntity->GetLodIndex() != -1 && pEntityArray) {
               CEntity *pLod = pEntityArray[pEntity->GetLodIndex()];
               pEntity->SetLod(pLod);
 #ifdef PLATFORM_3DS
@@ -729,7 +723,7 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size) {
                 ppEntityArrayToUpdate++;
               }
             } else {
-              pEntity->SetLod(NULL);
+              pEntity->SetLod(nullptr);
             }
 
             pModelInfo = CModelInfo::GetModelInfo(pEntity->GetModelIndex());
@@ -740,6 +734,8 @@ bool CIplStore::LoadIplBoundingBox(int32 index, uint8 *pData, int32 size) {
             IncludeEntity(index, pEntity);
 
             pIplDef->bb += pEntity->GetBoundRect();
+            break;
+          default:
             break;
           }
         }
@@ -877,11 +873,11 @@ int32 CIplStore::FindRelatedIplSlot(const char *pFilename) {
   const char *pName = strrchr(pFilename, '\\');
   char name[32];
 
-  if (pName == NULL)
+  if (pName == nullptr)
     return -1;
 
   const char *pDot = strchr(pName, '.');
-  if (pDot == NULL)
+  if (pDot == nullptr)
     return -1;
 
   pName++;
@@ -898,11 +894,11 @@ int32 CIplStore::SetupRelatedIpls(const char *pFilename, int32 index,
   const char *pName = strrchr(pFilename, '\\');
   char name[32];
 
-  if (pName == NULL)
+  if (pName == nullptr)
     return 0;
 
   const char *pDot = strchr(pName, '.');
-  if (pDot == NULL)
+  if (pDot == nullptr)
     return 0;
 
   pName++;
@@ -980,7 +976,7 @@ int32 CIplStore::SetupRelatedIpls(const char *pFilename, int32 index,
   }
 
   int32 num = (int32)(ppEntityArrayToUpdate - ppLoadedBuildingsArray);
-  ppEntityArrayToUpdate = NULL;
+  ppEntityArrayToUpdate = nullptr;
 
   return num;
 }
@@ -1322,7 +1318,7 @@ void CIplStore::LoadIpls(CVector posn, bool bLoadScene) {
 
   for (int32 j = 0; j < 75; j++) {
     cleanup_entity_struct *pMissionEntity = &pMissionEntities[j];
-    CPhysical *pEntity = NULL;
+    CPhysical *pEntity = nullptr;
 
     if (pMissionEntity->Type == CLEANUP_CAR) {
       pEntity = CPools::GetVehiclePool().GetAt(pMissionEntity->Id);
@@ -1511,7 +1507,7 @@ void CIplStore::EnsureIplsAreInMemory(const CVector &posn) {
   for (int32 i = 1; i < MAX_IPLDEFS; i++) {
     IplDef *pIplDef = ms_pPool->GetSlot(i);
 
-    if (pIplDef == NULL || pIplDef->ignore)
+    if (pIplDef == nullptr || pIplDef->ignore)
       continue;
 
     if (pIplDef->required) {

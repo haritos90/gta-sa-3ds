@@ -208,27 +208,28 @@ public:
   // virtuals in libGTASA's DWARF order (:180, :194, :234-354) and in the
   // original's copies of their in-class bodies (6a62a0-6a6500); both override
   // CVehicle's, so their slots don't move
-  virtual ~CAutomobile();                                           // vtable 0
-  virtual void SetModelIndex(uint32 index);                         // vtable 5
-  virtual void ProcessControl();                                    // vtable 10
-  virtual void Teleport(CVector NewCoors, Bool8 bClearOrientation); // vtable 14
-  virtual void PreRender();                                         // vtable 17
-  virtual void Render();                                            // vtable 18
-  virtual int32 ProcessEntityCollision(CEntity *pEntity,
-                                       CColPoint *aColPoints); // vtable 22
-  virtual void ProcessControlCollisionCheck(bool bDoMovement); // vtable 23
-  virtual void ProcessControlInputs(uint8 CtrlNum);            // vtable 24
-  virtual void GetComponentWorldPosition(int32 component,
-                                         CVector &posn);           // vtable 25
-  virtual bool IsComponentPresent(int32 component) const;          // vtable 26
-  virtual int GetNumContactWheels() { return nNoOfContactWheels; } // vtable 55
-  virtual float GetHeightAboveRoad() const {
+  ~CAutomobile() override;                   // vtable 0
+  void SetModelIndex(uint32 index) override; // vtable 5
+  void ProcessControl() override;            // vtable 10
+  void Teleport(CVector NewCoors,
+                Bool8 bClearOrientation) override; // vtable 14
+  void PreRender() override;                       // vtable 17
+  void Render() override;                          // vtable 18
+  int32 ProcessEntityCollision(CEntity *pEntity,
+                               CColPoint *aColPoints) override; // vtable 22
+  void ProcessControlCollisionCheck(bool bDoMovement) override; // vtable 23
+  void ProcessControlInputs(uint8 CtrlNum) override;            // vtable 24
+  void GetComponentWorldPosition(int32 component,
+                                 CVector &posn) override;           // vtable 25
+  bool IsComponentPresent(int32 component) const override;          // vtable 26
+  int GetNumContactWheels() override { return nNoOfContactWheels; } // vtable 55
+  float GetHeightAboveRoad() const override {
     return m_fHeightAboveRoad;
   } // vtable 53
-  virtual void OpenDoor(CPed *pPed, int32 index, eDoors DoorID, float timeRatio,
-                        bool bPlaySoundSample);                    // vtable 27
-  virtual float GetDooorAngleOpenRatio(const eDoors DoorId) const; // vtable 30
-  virtual float GetDooorAngleOpenRatio(uint32 iDoorIndex) const {
+  void OpenDoor(CPed *pPed, int32 index, eDoors DoorID, float timeRatio,
+                bool bPlaySoundSample) override;                    // vtable 27
+  float GetDooorAngleOpenRatio(const eDoors DoorId) const override; // vtable 30
+  float GetDooorAngleOpenRatio(uint32 iDoorIndex) const override {
     float f = 0.0f;
     switch (iDoorIndex) {
     case CAR_DOOR_LF:
@@ -249,8 +250,8 @@ public:
     }
     return f;
   } // vtable 29
-  virtual bool IsDoorReady(eDoors DoorID) const; // vtable 32
-  virtual bool IsDoorReady(uint32 iDoorIndex) const {
+  bool IsDoorReady(eDoors DoorID) const override; // vtable 32
+  bool IsDoorReady(uint32 iDoorIndex) const override {
     // one return, as libGTASA's inline has it (its epilogue on Automobile.h
     // 297's `return b;`, at the switch's depth): the door cases assign b and
     // break, as in IsDoorFullyOpen and IsDoorClosed
@@ -274,8 +275,8 @@ public:
     }
     return b;
   } // vtable 31
-  virtual bool IsDoorFullyOpen(eDoors DoorID) const; // vtable 34
-  virtual bool IsDoorFullyOpen(uint32 iDoorIndex) const {
+  bool IsDoorFullyOpen(eDoors DoorID) const override; // vtable 34
+  bool IsDoorFullyOpen(uint32 iDoorIndex) const override {
     bool b = false;
     switch (iDoorIndex) {
     case CAR_DOOR_LF:
@@ -296,8 +297,8 @@ public:
     }
     return b;
   } // vtable 33
-  virtual bool IsDoorClosed(eDoors DoorID) const; // vtable 36
-  virtual bool IsDoorClosed(uint32 iDoorIndex) const {
+  bool IsDoorClosed(eDoors DoorID) const override; // vtable 36
+  bool IsDoorClosed(uint32 iDoorIndex) const override {
     bool b = false;
     switch (iDoorIndex) {
     case CAR_DOOR_LF:
@@ -318,8 +319,8 @@ public:
     }
     return b;
   } // vtable 35
-  virtual bool IsDoorMissing(eDoors DoorID) const; // vtable 38
-  virtual bool IsDoorMissing(uint32 iDoorIndex) const {
+  bool IsDoorMissing(eDoors DoorID) const override; // vtable 38
+  bool IsDoorMissing(uint32 iDoorIndex) const override {
     // one return, as libGTASA's inline has it (its epilogue on Automobile.h
     // 378's `return b;`, at the switch's depth): the door cases assign b and
     // break, as in IsDoorFullyOpen and IsDoorClosed
@@ -343,41 +344,39 @@ public:
     }
     return b;
   } // vtable 37
-  virtual bool IsOpenTopCar() const;                             // vtable 39
-  virtual void RemoveRefsToVehicle(CEntity *pEntity);            // vtable 40
-  virtual void BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene); // vtable 41
-  virtual void BlowUpCarCutSceneNoExtras(bool bDontShakeCam,
-                                         bool bDontSpawnStuff,
-                                         bool bNoExplosion,
-                                         bool bMakeSound);         // vtable 42
-  virtual bool SetUpWheelColModel(CColModel *pColModel);           // vtable 43
-  virtual bool BurstTyre(uint8 nWheelPieceType, bool bApplyForce); // vtable 44
-  virtual bool IsRoomForPedToLeaveCar(uint32 nDoor,
-                                      CVector *pvecCarJackOffset); // vtable 45
-  virtual void SetupSuspensionLines();                             // vtable 48
-  virtual CVector AddMovingCollisionSpeed(CVector &vecOffset);     // vtable 49
-  virtual void Fix();                                              // vtable 50
-  virtual void SetupDamageAfterLoad();                             // vtable 51
-  virtual void DoBurstAndSoftGroundRatios();                       // vtable 52
-  virtual void PlayCarHorn();                                      // vtable 54
-  virtual void VehicleDamage(float fImpulse, uint16 nPieceType,
-                             CEntity *pDamageEntity, CVector *pVecDamagePos,
-                             CVector *pVecDamageNormal,
-                             eWeaponType weaponType); // vtable 56
-  virtual bool GetTowHitchPos(CVector &vecResult, bool bGenericPosOk,
-                              CVehicle *pVeh); // vtable 59
-  virtual bool GetTowBarPos(CVector &vecResult, bool bGenericPosOk,
-                            CVehicle *pVeh);                       // vtable 60
-  virtual bool SetTowLink(CVehicle *pTractor, bool bWarpPosition); // vtable 61
-  virtual bool BreakTowLink();                                     // vtable 62
-  virtual float FindWheelWidth(bool bRear);                        // vtable 63
-  virtual bool Save();                                             // vtable 64
-  virtual bool Load();                                             // vtable 65
-  virtual bool ProcessAI(uint32 &nProcContFlags);                  // vtable 66
-  virtual void ResetSuspension();                                  // vtable 67
-  virtual void ProcessFlyingCarStuff();                            // vtable 68
-  virtual void DoHoverSuspensionRatios();                          // vtable 69
-  virtual void ProcessSuspension();                                // vtable 70
+  bool IsOpenTopCar() const override;                             // vtable 39
+  void RemoveRefsToVehicle(CEntity *pEntity) override;            // vtable 40
+  void BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene) override; // vtable 41
+  void BlowUpCarCutSceneNoExtras(bool bDontShakeCam, bool bDontSpawnStuff,
+                                 bool bNoExplosion,
+                                 bool bMakeSound) override;         // vtable 42
+  bool SetUpWheelColModel(CColModel *pColModel) override;           // vtable 43
+  bool BurstTyre(uint8 nWheelPieceType, bool bApplyForce) override; // vtable 44
+  bool IsRoomForPedToLeaveCar(uint32 nDoor,
+                              CVector *pvecCarJackOffset) override; // vtable 45
+  void SetupSuspensionLines() override;                             // vtable 48
+  CVector AddMovingCollisionSpeed(CVector &vecOffset) override;     // vtable 49
+  void Fix() override;                                              // vtable 50
+  void SetupDamageAfterLoad() override;                             // vtable 51
+  void DoBurstAndSoftGroundRatios() override;                       // vtable 52
+  void PlayCarHorn() override;                                      // vtable 54
+  void VehicleDamage(float fImpulse, uint16 nPieceType, CEntity *pDamageEntity,
+                     CVector *pVecDamagePos, CVector *pVecDamageNormal,
+                     eWeaponType weaponType) override; // vtable 56
+  bool GetTowHitchPos(CVector &vecResult, bool bGenericPosOk,
+                      CVehicle *pVeh) override; // vtable 59
+  bool GetTowBarPos(CVector &vecResult, bool bGenericPosOk,
+                    CVehicle *pVeh) override;                       // vtable 60
+  bool SetTowLink(CVehicle *pTractor, bool bWarpPosition) override; // vtable 61
+  bool BreakTowLink() override;                                     // vtable 62
+  float FindWheelWidth(bool bRear) override;                        // vtable 63
+  bool Save() override;                                             // vtable 64
+  bool Load() override;                                             // vtable 65
+  virtual bool ProcessAI(uint32 &nProcContFlags);                   // vtable 66
+  virtual void ResetSuspension();                                   // vtable 67
+  virtual void ProcessFlyingCarStuff();                             // vtable 68
+  virtual void DoHoverSuspensionRatios();                           // vtable 69
+  virtual void ProcessSuspension();                                 // vtable 70
   void PlaceOnRoadProperly();
   void ProcessCarWheelPair(int32 nWheel1, int32 nWheel2, float fSteerAngle,
                            CVector *aWheelSpeeds, CVector *aWheelOffsets,

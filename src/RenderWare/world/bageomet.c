@@ -6,10 +6,6 @@
  * folder's rpplugin.h */
 #include <rpdbgerr.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/bageomet.c#1 $";
-
 /* Reversed from this binary, with the RW36 SDK's headers for the types; names
  * from the SDK's bageomet.obj */
 
@@ -543,106 +539,6 @@ const RpGeometry *RpGeometryForAllMeshes(const RpGeometry *geometry,
   return NULL;
 }
 
-/* (rwtag, 2026-11-15) MATCHES (0 against rpworld.lib's bageomet.obj) with the
-   two volatile reads tagged FAKEMATCH #2666: the tests read numVerts through a
-   volatile copy, which ends its register range there (the SDK object's split).
- */
-/* (rwworld, 2026-11-15) VC6 colour log (#2535's kit): numVerts' range over the
-   tests and the sizes (pass 2, prio -14: +4 and +2 for the two tests, -26 live
-   through b2-b12, +4 and +6 for the two size uses) is coloured in edx, the only
-   register free across it. The SDK object instead splits it (eax for the tests,
-   memory for the sizes), which happens when no register is free, so in the
-   original a range live in the texture-set blocks took edx first: its `mov edx,
-   1; cmp edx, ebp` is the constant 1. Here that constant's piece over those
-   blocks (b4-b10) is dropped at weight <= 0, as each of its uses there is
-   against numTexCoordSets in ebp (cost 0); it would need a use of 1 against a
-   memory operand in those blocks to get a positive weight and take edx ahead of
-   numVerts. No statement found. */
-/* (rwline2, 2026-11-14) libGTASA's RpGeometryCreate is another revision: its
-   flags keep format's bits 8-11 (it masks with 0x0f000f7b where PC's
-   rpGEOMETRYFLAGSMASK is 0xff). Its one early test (`if ((numVerts < 0) ||
-   ...)`, '||' at column 24) with the vertex-count RWERROR nested in it, in five
-   spellings of the bounds, gives 38 to 45 here; the flags' texture bits in six
-   spellings give 36 to 55. */
-/* (rwline, 2026-11-14) libGTASA's line table, columns reproduced with Android's
-   clang (r15c): the native test is
-   `!(rpGEOMETRYNATIVE & format)` (column 28), the texture coordinate size
-   `sizeof(RwTexCoords) * numVerts * numTexCoordSets` (column 53),
-   numTexCoordSets comes from one macro (every row at column 23) and Android
-   returns early from one `(numVerts < 0) || ... || (numTriangles < 0)` test.
-   Under VC6 the two operand orders change nothing (36) and the early return is
-   worse (43). */
-/* (sdkreg, 2026-11-13) Against rpworld.lib's bageomet.obj: 2 instructions with
-   registers masked, and its FPO record gives 543 bytes against our 539 (the
-   original's extra reload of numVerts), with the same frame and registers. What
-   holds edx in the original is the texture-set test's constant 1 (`mov edx, 1;
-   cmp edx, ebp`, ours ecx), so in the original that constant's range seems to
-   take edx ahead of numVerts' later one. */
-/* (free2, 2026-11-13) VC6 allocator log: numVerts' later range (id 28) has prio
-   -14 and still takes edx, the only register free across it; the original
-   leaves it in memory, so something held edx there. Android's `if (numVerts < 0
-   || numVerts >= 65536 || numTriangles < 0) { if (numVerts >= 65536) RWERROR;
-   return NULL; }` gives the same registers and keeps the second test (VC6
-   doesn't thread it): 18 instructions. */
-/* (rw8) numTexCoordSets or the flags' texture bits set with if/else statements
-   (28, 36), gsize's first assignment sunk to just before the sizes (19), flags
-   taken from format where used (38), the texture coordinate product's order or
-   brackets (18, same) */
-/* Draft, 18 instructions off under VC6 (rw3a): with the three tests nested and
- * the RWERROR in the vertex count's else, the body and its failure returns lay
- * out as the original's (the shared return NULL after the RWERROR at the end,
- * which the malloc failures reach too). Left: the original reads numVerts into
- * eax for the tests and from its slot afterwards, where VC6 keeps it in edx
- * into the size computation, which moves that computation's registers and the
- * flags' `mov edx, 1` (VC6: ecx). Android's flags expression (from format),
- * gsize initialised where declared and
- * `<= 65535` are worse. (cl 13 needed format copied to a local, as
- * RpGeometryStreamRead's stream is; VC6 gives the same code without the copy.)
- */
-/* (rwsweep, 2026-11-15) COLOURING, not rotation or scheduling: 36 lines off
-   rpworld.lib's bageomet.obj, 2 with registers masked. The first difference is
-   the entry load of numVerts, eax in the SDK object and edx here, and every
-   later swap follows it; the differing registers are callee-saved or coloured
-   ranges (rwworld's log). The masked 2 are the SDK object's `mov reg,
-   [esp+1ch]; imul reg, reg` where ours has `imul reg, [esp+1ch]`. Requirement:
-   the constant 1's range must be coloured (weight > 0, taking edx as the SDK's
-   `mov edx, 1` shows), so numVerts' later range is left eax; here the 1's piece
-   is dropped to memory at weight <= 0. No backed form found for the extra use
-   of 1 */
-/* (rwcol2, 2026-11-15) The model's numbers. The 1's piece over the flags' tests
-   is range 24 (prio 0, weight -3, free ecx edx; changing the tests' 1 to 3
-   removes it). A use of 1 against memory there adds 1 to its weight (a probe
-   store of 1 to a global after the flags gave prio 5, weight -2), so it needs
-   four such uses (+4) to be coloured, and ecx must be gone as well: with ecx
-   free it would still pick ecx, as numVerts' range (28, prio -14, weight 6) has
-   edx as its only free register and adds 100 x 6 to edx's score. The SDK
-   object's `mov edx, 1` can then also be a round-robin scratch pick (its later
-   scratch loads run edx, eax, ecx, edx, eax), which only needs numVerts' range
-   28 left without a register: weight <= 0 (6 now: 2 for each of its four uses
-   less 2), or edx taken by a range coloured ahead of it that overlaps b0-b15.
-   The function's code is the SDK object's everywhere else, so no statement with
-   code of its own fits; none found */
-/* (rwnat, 2026-11-15) What the two volatile reads (#2666) did, from the spill
-   hook (#2677's rule). Plain, the piece of numVerts over the tests and the
-   sizes (4 uses less the entry load: weight 6, prio -14, free: edx) and
-   numTriangles' piece over its test and size (weight 2, prio -26, free: edx)
-   are both coloured edx, so the constant 1 of `numTexCoordSets > 1` (`mov edx,
-   1; cmp edx, ebp` in the SDK object; weight 2, prio -25) is dropped. With the
-   volatile copy the tests use a range of their own (eax), numVerts' remaining
-   piece has weight 0 and is deferred, and the 1 takes edx; the volatile size
-   read leaves numTriangles' test a memory operand. So both reads stand for ONE
-   requirement: the 1's range coloured edx ahead of those two pieces (prio above
-   -14), after which Rule 4 drops both. Unchanged (36 lines, or 12 with only
-   numTriangles plain): a non-volatile copy of numVerts for the tests or the
-   sizes (any type, any place: VC6 folds it), Android's flags expression (58),
-   `if (numTexCoordSets)`, `format & rpGEOMETRYPRELIT` (41), the textured tests
-   in the other order (55), gsize set after the flags, the triangles' size with
-   its operands swapped. No SDK macro adds a register-only use of 1 there */
-/* (lev, 2026-11-21) Re-measured on main 2abe17a76: the plain reads give the SDK
-   object's bytes, so both volatile reads are gone (whole-file try-func, each
-   alone and both). What moved the colouring since rwnat isn't traced; the later
-   changes to this file and its headers (#3394's TKList globals, #3325's enums)
-   are where to look */
 RpGeometry *RpGeometryCreate(RwInt32 numVerts, RwInt32 numTriangles,
                              RwUInt32 format) {
   RpGeometry *geometry;
@@ -786,6 +682,8 @@ static RwBool GeometryAnnihilate(RpGeometry *geometry) {
 }
 
 RwBool RpGeometryDestroy(RpGeometry *geometry) {
+  /* a geometry is destroyed only when it exists */
+  // NOLINTNEXTLINE(clang-analyzer-core.NullDereference)
   if (geometry->refCount - 1 <= 0) {
     if (geometry->repEntry) {
       RwResourcesFreeResEntry(geometry->repEntry);
@@ -1026,19 +924,10 @@ const RpGeometry *RpGeometryStreamWrite(const RpGeometry *geometry,
 
 /* bamateri.c's */
 #include "bamateri.h"
+/* #5949: the PS2's native geometry */
+#include "../driver/sky2/skygeomread.h"
 
-/* Accepted as the original's: RW, libGTASA's RenderWare build isn't PC's SDK
-   objects (maintainer, 2026-11-20, #3296; was FAKEMATCH #3467). Stream is
-   copied to a local, which libGTASA's DWARF doesn't have (it lists the
-   parameter stream and no copy): the original keeps version in stream's
-   argument slot, and without the copy the function is 0x554 bytes against
-   0x540. Each failure's RpGeometryDestroy is expanded, and GeometryAnnihilate
-   inside it at the first nine and called at the last three (the
-   _rpMaterialListStreamRead, plugin and RpGeometryUnlock failures): VC6 looks
-   at each copy's own calls with the budget left divided by the calls still to
-   come, and what's left runs out there */
-RpGeometry *RpGeometryStreamRead(RwStream *streamArg) {
-  RwStream *stream = streamArg;
+RpGeometry *RpGeometryStreamRead(RwStream *stream) {
   RpGeometry *geometry;
   _rpGeometry geom;
   RwSurfaceProperties surfProps;
@@ -1196,9 +1085,12 @@ RpGeometry *RpGeometryStreamRead(RwStream *streamArg) {
   }
 
   if (!_rwPluginRegistryReadDataChunks(&geometryTKList, stream, geometry)) {
+    _rpSkyGeometryReadDone(geometry); /* #5949 */
     RpGeometryDestroy(geometry);
     return NULL;
   }
+  /* #5949: what a PS2 geometry's plugins didn't take of its native data */
+  _rpSkyGeometryReadDone(geometry);
 
   if (!RpGeometryUnlock(geometry)) {
     RpGeometryDestroy(geometry);

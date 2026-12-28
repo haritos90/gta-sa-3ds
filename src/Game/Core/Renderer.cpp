@@ -97,7 +97,9 @@ struct EntityInfo {
 #include <string.h>
 // Direct3D 9's d3d9.h (the Windows SDK's; the ports' stand-in) for the second
 // pass's depth test (D3DRS_ZFUNC)
+#ifndef PLATFORM_3DS
 #include <d3d9.h>
+#endif
 #include <stdlib.h>
 
 // PC_Scratch holds ConstructPtrList's five lists, then the two LOD lists
@@ -1294,14 +1296,14 @@ static void CheckFadeInCut() {
 static EntityFadeIn *FindEntityFadeIn(CEntity *pEntity) {
   if (GetFogSetting(ChosenFogFadeInMs, "FogFadeInMs", FOG_FADE_IN_MS_DEFAULT,
                     FOG_FADE_IN_MS_MAX) == 0)
-    return NULL;
+    return nullptr;
   EntityFadeIn *pFadeIn;
   int32 index, reference;
   if (pEntity->GetIsTypeBuilding()) {
     CBuildingPool &pool = CPools::GetBuildingPool();
     if (!pool.IsValidPtr((CBuilding *)pEntity))
-      return NULL;
-    if (gaBuildingFadeIns == NULL)
+      return nullptr;
+    if (gaBuildingFadeIns == nullptr)
       gaBuildingFadeIns = new EntityFadeIn[pool.GetSize()]();
     index = pool.GetJustIndex((CBuilding *)pEntity);
     reference = pool.GetReference(index);
@@ -1309,8 +1311,8 @@ static EntityFadeIn *FindEntityFadeIn(CEntity *pEntity) {
   } else if (pEntity->GetIsTypeObject()) {
     CObjectPool &pool = CPools::GetObjectPool();
     if (!pool.IsValidPtr((CObject *)pEntity))
-      return NULL;
-    if (gaObjectFadeIns == NULL)
+      return nullptr;
+    if (gaObjectFadeIns == nullptr)
       gaObjectFadeIns = new EntityFadeIn[pool.GetSize()]();
     index = pool.GetJustIndex((CObject *)pEntity);
     reference = pool.GetReference(index);
@@ -1318,14 +1320,14 @@ static EntityFadeIn *FindEntityFadeIn(CEntity *pEntity) {
   } else if (pEntity->GetIsTypeDummy()) {
     CDummyPool &pool = CPools::GetDummyPool();
     if (!pool.IsValidPtr((CDummy *)pEntity))
-      return NULL;
-    if (gaDummyFadeIns == NULL)
+      return nullptr;
+    if (gaDummyFadeIns == nullptr)
       gaDummyFadeIns = new EntityFadeIn[pool.GetSize()]();
     index = pool.GetJustIndex((CDummy *)pEntity);
     reference = pool.GetReference(index);
     pFadeIn = &gaDummyFadeIns[index];
   } else
-    return NULL;
+    return nullptr;
   if (pFadeIn->reference != reference) {
     memset(pFadeIn, 0, sizeof(*pFadeIn));
     pFadeIn->reference = (uint8)reference;
@@ -1357,7 +1359,7 @@ void CRenderer::TakeEntityFadeIn(CEntity *pFrom, CEntity *pTo) {
 #else
   EntityFadeIn *pFrom_ = FindEntityFadeIn(pFrom);
   EntityFadeIn *pTo_ = FindEntityFadeIn(pTo);
-  if (pFrom_ == NULL || pTo_ == NULL)
+  if (pFrom_ == nullptr || pTo_ == nullptr)
     return;
   uint8 reference = pTo_->reference;
   *pTo_ = *pFrom_;
@@ -1372,7 +1374,7 @@ void CRenderer::MarkEntityOutOfRange(CEntity *pEntity) {
   (void)pEntity;
 #else
   EntityFadeIn *pFadeIn = FindEntityFadeIn(pEntity);
-  if (pFadeIn == NULL)
+  if (pFadeIn == nullptr)
     return;
   pFadeIn->outTime = CTimer::GetTimeInMilliseconds();
   pFadeIn->outFrame = CTimer::m_FrameCounter;
@@ -1392,7 +1394,7 @@ int32 CRenderer::UpdateEntityFadeIn(CEntity *pEntity) {
   return MI_ALPHA_OPAQUE;
 #else
   EntityFadeIn *pFadeIn = FindEntityFadeIn(pEntity);
-  if (pFadeIn == NULL)
+  if (pFadeIn == nullptr)
     return MI_ALPHA_OPAQUE;
   if (pFadeIn->bDrawn && pFadeIn->drawnFrame == CTimer::m_FrameCounter)
     return pFadeIn->alpha;
@@ -1440,7 +1442,7 @@ int32 CRenderer::GetEntityFadeInAlpha(CEntity *pEntity) {
   return MI_ALPHA_OPAQUE;
 #else
   EntityFadeIn *pFadeIn = FindEntityFadeIn(pEntity);
-  if (pFadeIn == NULL || !pFadeIn->bDrawn ||
+  if (pFadeIn == nullptr || !pFadeIn->bDrawn ||
       pFadeIn->drawnFrame != CTimer::m_FrameCounter)
     return MI_ALPHA_OPAQUE;
   return pFadeIn->alpha;
@@ -2209,7 +2211,7 @@ static RpMaterial *HasTranslucentMaterialCB(RpMaterial *pMaterial,
       format == rwRASTERFORMAT1555 || format == rwRASTERFORMAT4444 ||
       format == rwRASTERFORMAT8888) {
     *(bool *)pData = true;
-    return NULL;
+    return nullptr;
   }
   return pMaterial;
 }
@@ -2236,7 +2238,7 @@ static bool DrawsAlphaEdgesLast(CEntity *pEntity, RwUInt32 alphaRef,
         pEntity->GetIsTypeObject()))
     return false;
   RwObject *pRwObject = pEntity->GetRwObject();
-  if (pRwObject == NULL || RwObjectGetType(pRwObject) != rpATOMIC ||
+  if (pRwObject == nullptr || RwObjectGetType(pRwObject) != rpATOMIC ||
       pEntity->m_nFlags.bHasRoadsignText || CTagManager::IsTag(pEntity) ||
       pEntity->GetModelIndex() == MODEL_JELLYFISH ||
       pEntity->GetModelIndex() == MODEL_JELLYFISH01 ||
@@ -2427,6 +2429,187 @@ void CRenderer::RenderAlphaEdges() {
 #endif
 }
 
+// #5988: PS2 Visuals' alpha test, the PS2's. Its RenderWare driver sets the
+// GS's TEST_1 once (basky.c: 0x140B, alpha GEQUAL 0x40 with AFAIL FB_ONLY) and
+// the game never changes it: a texel of half alpha and more (0x40 of the GS's
+// 0x80) is drawn with its depth, a fainter one is still drawn, blended, but
+// without its depth. PC's has one reference for both, so with the PS2's
+// reference kept (no 140 in RenderEverythingBarRoads, #5943) a faint texel
+// wrote its depth too, and what was drawn after it behind it was cut out:
+// CsSweetHall's soft shadow (sweetshadows, andydark3), drawn before the walls
+// in its clump, cut holes in them in sweet2a, Drive-Thru's first shot. So an
+// entity with a translucent material draws each of its atomics twice, as the
+// GS does in one: its texels over PS2_ALPHA_DEPTH_REF with their depth, then
+// the fainter ones, down to PC's reference, without it, with the depth test
+// strictly less, so a texel the first pass drew isn't blended again (as
+// RenderAlphaEdges' passes). Real names unknown: new
+#ifdef PLATFORM_3DS
+bool CRenderer::RenderWithPS2AlphaTest(CEntity *pEntity, uint32 alphaRef) {
+  (void)pEntity;
+  (void)alphaRef;
+  return false;
+}
+
+bool CRenderer::IsDrawingPS2AlphaTest() { return false; }
+
+void CRenderer::RenderAtomicPS2Alpha(RpAtomic *pAtomic) {
+  RpAtomicRender(pAtomic);
+}
+
+void CRenderer::RenderClumpOpaqueFirst(RpClump *pClump) {
+  RpClumpRender(pClump);
+}
+#else
+#define PS2_ALPHA_DEPTH_REF 127 // GREATER than 127: the GS's GEQUAL 0x40
+static bool bDrawingPS2AlphaTest;
+static RwUInt32 PS2AlphaFaintRef; // PC's reference, for the fainter texels
+
+static bool AtomicHasTranslucentMaterial(RpAtomic *pAtomic) {
+  bool hasTranslucent = false;
+  RpGeometryForAllMaterials(RpAtomicGetGeometry(pAtomic),
+                            HasTranslucentMaterialCB, &hasTranslucent);
+  return hasTranslucent;
+}
+
+static RpAtomic *ClumpHasTranslucentMaterialCB(RpAtomic *pAtomic, void *pData) {
+  if (AtomicHasTranslucentMaterial(pAtomic)) {
+    *(bool *)pData = true;
+    return nullptr;
+  }
+  return pAtomic;
+}
+
+// an entity of RenderEverythingBarRoads' loops drawn so: with PS2 Visuals, a
+// building, a dummy or an object (an atomic, or a clump as a cutscene's
+// objects are) that writes its depth and has a translucent material. Not a
+// tag, a road sign with its text or a jellyfish, which set their own alpha
+// test, nor while a mirror is drawn (DrawsAlphaEdgesLast's reason)
+static bool DrawsPS2AlphaTest(CEntity *pEntity, RwUInt32 alphaRef) {
+  if (!GetPS2Visuals() || alphaRef >= PS2_ALPHA_DEPTH_REF ||
+      CMirrors::TypeOfMirror != CMirrors::MIRTYPE_NONE)
+    return false;
+  if (!(pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy() ||
+        pEntity->GetIsTypeObject()))
+    return false;
+  RwObject *pRwObject = pEntity->GetRwObject();
+  if (pRwObject == nullptr || pEntity->m_nFlags.bHasRoadsignText ||
+      CTagManager::IsTag(pEntity) ||
+      pEntity->GetModelIndex() == MODEL_JELLYFISH ||
+      pEntity->GetModelIndex() == MODEL_JELLYFISH01 ||
+      CModelInfo::GetModelInfo(pEntity->GetModelIndex())->GetDontWriteZBuffer())
+    return false;
+
+  if (RwObjectGetType(pRwObject) == rpATOMIC)
+    return AtomicHasTranslucentMaterial((RpAtomic *)pRwObject);
+  bool hasTranslucent = false;
+  RpClumpForAllAtomics((RpClump *)pRwObject, ClumpHasTranslucentMaterialCB,
+                       &hasTranslucent);
+  return hasTranslucent;
+}
+
+// for RenderEverythingBarRoads' loops: an entity drawn with the PS2's alpha
+// test (CEntity::Render then draws each atomic through RenderAtomicPS2Alpha);
+// false (nothing drawn) for any other
+bool CRenderer::RenderWithPS2AlphaTest(CEntity *pEntity, uint32 alphaRef) {
+  if (!DrawsPS2AlphaTest(pEntity, alphaRef))
+    return false;
+
+  bDrawingPS2AlphaTest = true;
+  PS2AlphaFaintRef = alphaRef;
+  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF,
+                   (void *)PS2_ALPHA_DEPTH_REF);
+  RenderOneNonRoad(pEntity);
+  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF,
+                   (void *)(uintptr_t)alphaRef);
+  bDrawingPS2AlphaTest = false;
+  return true;
+}
+
+bool CRenderer::IsDrawingPS2AlphaTest() { return bDrawingPS2AlphaTest; }
+
+// an atomic drawn as the GS draws it: its texels over depthRef with their
+// depth, then (with a translucent material) the fainter ones down to faintRef
+// without it, with the depth test strictly less, so a texel the first draw left
+// isn't blended again
+static void RenderAtomicTwoAlphaPasses(RpAtomic *pAtomic, RwUInt32 depthRef,
+                                       RwUInt32 faintRef) {
+  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF,
+                   (void *)(uintptr_t)depthRef);
+  RpAtomicRender(pAtomic);
+  if (!AtomicHasTranslucentMaterial(pAtomic))
+    return;
+
+  RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
+  RwD3D9SetRenderState(D3DRS_ZFUNC, D3DCMP_LESS);
+  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF,
+                   (void *)(uintptr_t)faintRef);
+  RpAtomicRender(pAtomic);
+  RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF,
+                   (void *)(uintptr_t)depthRef);
+  RwD3D9SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+  RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
+}
+
+// one atomic with the PS2's alpha test, one after the other, so in a clump an
+// atomic's faint texels are drawn before the next atomic, as on the PS2
+void CRenderer::RenderAtomicPS2Alpha(RpAtomic *pAtomic) {
+  RenderAtomicTwoAlphaPasses(pAtomic, PS2_ALPHA_DEPTH_REF, PS2AlphaFaintRef);
+}
+
+// #5988: a building's, dummy's or object's clump (CEntity::Render):
+// RpClumpRender's loop twice, the atomics with no translucent material first,
+// then the others. In the file's order, a clump's translucent atomic drawn
+// before an opaque one behind it blended with what was behind both and, from
+// its depth, hid the opaque one: CsSweetHall draws its soft shadow
+// (sweetshadows) before its walls, and from the porch, after sweet2a's camera
+// change, the shadow's dark texels (over the alpha test's reference, so
+// written with their depth on PC and on the PS2 alike) showed the sky through
+// the hallway's wall, with PS2 Visuals off too. A vehicle's own alpha atomics
+// already wait for its opaque ones (CVisibilityPlugins' alpha list).
+//
+// Drawn last, a translucent atomic's faint texels have nothing of their clump
+// left to hide, so they're drawn too, without their depth: PC's main-map
+// reference of 140 cut the shadow's soft edge into hard, speckled dark
+// patches round the hallway's lamp (with PS2 Visuals, RenderAtomicPS2Alpha's
+// two draws already do that). Not when the clump writes no depth, whose first
+// draw leaves no depth to keep the second from blending its texels again, nor
+// while a mirror is drawn (DrawsAlphaEdgesLast's reason). Real names unknown:
+// new
+#define CLUMP_FAINT_REF 2 // DefinedState's reference
+struct ClumpPassInfo {
+  bool translucent; // the pass: the atomics with a translucent material
+  bool faintTexels; // the second pass draws the faint texels after the others
+  RwUInt32 alphaRef;
+};
+
+static RpAtomic *RenderClumpAtomicPassCB(RpAtomic *pAtomic, void *pData) {
+  ClumpPassInfo *pPass = (ClumpPassInfo *)pData;
+  if ((RpAtomicGetFlags(pAtomic) & rpATOMICRENDER) &&
+      AtomicHasTranslucentMaterial(pAtomic) == pPass->translucent) {
+    RwFrameGetLTM(RpAtomicGetFrame(pAtomic));
+    if (bDrawingPS2AlphaTest)
+      CRenderer::RenderAtomicPS2Alpha(pAtomic);
+    else if (pPass->faintTexels)
+      RenderAtomicTwoAlphaPasses(pAtomic, pPass->alphaRef, CLUMP_FAINT_REF);
+    else
+      RpAtomicRender(pAtomic);
+  }
+  return pAtomic;
+}
+
+void CRenderer::RenderClumpOpaqueFirst(RpClump *pClump) {
+  RwUInt32 alphaRef = 0, zWrite = TRUE; // the driver writes RwUInt32s
+  RwRenderStateGet(rwRENDERSTATEALPHATESTFUNCTIONREF, &alphaRef);
+  RwRenderStateGet(rwRENDERSTATEZWRITEENABLE, &zWrite);
+  ClumpPassInfo pass = {false, false, alphaRef};
+  RpClumpForAllAtomics(pClump, RenderClumpAtomicPassCB, &pass);
+  pass.translucent = true;
+  pass.faintTexels = zWrite && alphaRef > CLUMP_FAINT_REF &&
+                     CMirrors::TypeOfMirror == CMirrors::MIRTYPE_NONE;
+  RpClumpForAllAtomics(pClump, RenderClumpAtomicPassCB, &pass);
+}
+#endif
+
 void CRenderer::RenderEverythingBarRoads() {
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
@@ -2434,7 +2617,13 @@ void CRenderer::RenderEverythingBarRoads() {
 
   // a stricter alpha test outdoors, and a looser one below with the micro uzi
   // (one-off references, no names known)
+  // PS2 Visuals (#5791): the PS2 keeps the alpha test as it was outdoors too,
+  // softer edges on cut-out foliage and fences
+#ifdef PLATFORM_3DS
   if (CGame::currArea == AREA_MAIN_MAP)
+#else
+  if (CGame::currArea == AREA_MAIN_MAP && !GetPS2Visuals())
+#endif
     RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)140);
 
 #ifdef PLATFORM_3DS
@@ -2530,6 +2719,8 @@ void CRenderer::RenderEverythingBarRoads() {
             pEntity, alphaRef,
             (ms_vecCameraPosition - pEntity->GetPosition()).Magnitude()))
       continue;
+    if (RenderWithPS2AlphaTest(pEntity, alphaRef))
+      continue;
 #endif
 
     RenderOneNonRoad(pEntity);
@@ -2574,8 +2765,11 @@ void CRenderer::RenderEverythingBarRoads() {
   RwCameraEndUpdate(Scene.camera);
   Scene.camera->zShift += gfLodZShift;
   RwCameraBeginUpdate(Scene.camera);
+  RwUInt32 lodAlphaRef = 0; // the driver writes a RwUInt32
+  RwRenderStateGet(rwRENDERSTATEALPHATESTFUNCTIONREF, &lodAlphaRef);
   for (int32 i = 0; i < ms_nNoOfVisibleLods; i++) {
-    RenderOneNonRoad(ms_aVisibleLodPtrs[i]);
+    if (!RenderWithPS2AlphaTest(ms_aVisibleLodPtrs[i], lodAlphaRef))
+      RenderOneNonRoad(ms_aVisibleLodPtrs[i]);
   }
 #endif
 
@@ -2628,7 +2822,7 @@ void CRenderer::RenderFirstPersonVehicle() {
     RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
 
     if (bDontDrawWindows == true)
-      RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+      RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)nullptr);
   }
 }
 
@@ -2766,8 +2960,8 @@ bool CEntity::SetupLighting() {
     ActivateDirectional();
     // libGTASA's rows put the call alone on LightMult's line (1028:24) and the
     // product in the argument (1029:49)
-    float LightMult =
-        CPointLights::GenerateLightsAffectingObject(&GetPosition(), NULL, this);
+    float LightMult = CPointLights::GenerateLightsAffectingObject(
+        &GetPosition(), nullptr, this);
     SetLightColoursForPedsCarsAndObjects(LightMult * 0.5f);
     return true;
   }
@@ -2882,109 +3076,11 @@ void LimitFrustumVector(CVector &vec, const CVector &origin, float minZ) {
   vec = origin + (vec - origin) * ratio;
 }
 
-// (tagacc, 2026-11-15) MATCHES with the gbCameraStill dot product written out
-// as `(x + z) + y` (cl evaluates the bracketed pair first, z ahead of x by
-// rank, then y), cast to float. Was FAKEMATCH #2661 (accepted, class B on
-// #3296): PC-only code, and Steam goes
-// against it: VC10 gives Steam's bytes from DotProduct's x, y, z text, and from
-// this one only with the cast (the inline's float store and reload) and then
-// still in this term order. Every other order or bracket placement differs.
-// (cl2661, 2026-11-18) The logging compiler on DotProduct's text:
-// oldCameraView's .y and .z are $62 and $61, the globals' first pool's last
-// free numbers, so their products tie (8fb0) and keep y, z; the forward row's
-// y, z and x are $1024, $1026 and $1027, the globals' overflow pool. With one
-// data global fewer anywhere in the function (probes: `m_loadingPriority =
-// false;` or `m_pFirstPersonVehicle = NULL;` left out, before or after the
-// test) forward.y takes $63, z and x $1025 and $1026, and DotProduct sums z, x,
-// y, the original's order; two fewer would too, three wouldn't. So the
-// original's text has one or two fewer globals-class symbols with the same
-// code. Constants and called functions aren't in that class (15.0f merged
-// into 16.0f, ScanBigBuildingList into ScanSectorList: no change). Same count:
-// farPlane and pFrame through TheCamera.m_pRwCamera, pVw through the operator,
-// a CCamera &, CMatrix & or forward reference, the position by reference, a
-// copy constructor in the view's store, the statics in one declaration, later
-// or in the test's block; value locals for the position or forward row, and
-// statics with constructor arguments, change the code. (steamdr, 2026-11-15)
-// Steam's VC10 copy is 56b1d0 (by hand: the only close Steam function). VC10
-// compiles this text to it byte for byte, so Steam backs the text as it is; the
-// DotProduct's term order left is cl 13's symbol numbering only, which VC10
-// doesn't share. (fresh3, 2026-11-15) The text now follows libGTASA's rows
-// everywhere (line-diff: no hunk of ours alone, same code): pVw is
-// `RwCameraGetViewWindow(TheCamera.m_pRwCamera)`, as row 1275's one column (a
-// macro, W3) and the missing Camera.h row (no RwCamera * operator) show, and
-// each frustumTri block with its ScanWorld call is in braces (one tab deeper,
-// as lscan read). The gap is still only the gbCameraStill DotProduct's term
-// order, which is PC-only code (no rows, no Android text), so nothing backs a
-// form there. Exact requirement from the commute log: each product (mul
-// TheCamera.forward.c oldCameraView.c) ranks 32a + 64b + 30h (a the camera
-// member's number, b oldCameraView's), so in units of 32 ours has y 1024 + 2*62
-// = z 1026 + 2*61 > x 1027 + 2*48 and keeps y, z, x; the original's z, x, y
-// needs b.y <= 49 < b.z (or a.x 28 above a.y). oldCameraView.x is 48 because
-// the whole static is numbered in pass 1; its .y and .z are split later from
-// the globals pool's free list (62, 61). Tried, no change: a reference or
-// CVector local for the forward vector, the two old-camera stores turned round,
-// the test as one assignment, the statics declared the other way round;
-// TheCamera.GetForward() and `gbCameraStill = false; if (...) = true;` are far
-// worse. (sched, 2026-11-15) Every code byte is the original's now: libGTASA's
-// columns put each frustumTri line's whole right-hand side at one column
-// (1362-1371, 1389-1398; GetObjectsInFrustum's 2641-2646 too), so the original
-// used a macro there, and WORLD_TO_SECTOR/WORLD_TO_LOD_SECTOR in
-// LOD_SECTOR_TO_WORLD's bracket style give the last block the 24 #615 nodes the
-// scheduler regions below needed (single brackets: 52 bytes; double for 50
-// only: 22). Left: the gbCameraStill DotProduct's terms, z x y in the original
-// and y z x here (+13f, +152, +160; the static's .bss lines follow from them),
-// unchanged by the macros; swapped arguments, GetMatrix().GetForward() and a
-// swapped subtraction don't turn them. (t34, 2026-11-13) Not a case for
-// comparisons turned round over loops (missed-techniques T2): this function has
-// no loop, and its only comparisons are gbCameraStill's two float tests, which
-// already compile to the original's `fcomp; test ah, 5; jp` and `test ah, 41h;
-// je`. The sector walks are CWorldScan::ScanWorld's. Unchanged. Everything
-// matches up to the second CWorldScan::ScanWorld, whose three pushes the
-// original schedules among the first few frustumTri stores, as it does before
-// the first one. Here they stay after all ten, for the same statements. Also
-// tried: parenthesis searches, valued-locals probes (no change), each block in
-// its own scope with its own array, two arrays, * 0.005f, casts. Only extra IL
-// nodes move the pushes: the product terms of the second block's first six
-// lines in parentheses give 76 bytes, nested 3-6 deep 36, so the pushes follow
-// the node count of those lines, not a natural form (solo47, 2026-11-14) The
-// four `frustumPoints[n] = CVector(...)` lines are without the `*(CVector *)&`
-// cast now, as libGTASA's columns have them (13 characters fewer ahead of the
-// code); the same 147 bytes. (na13, 2026-11-12) Android's `frustumPoints[5] =
-// CVector(...)` without the cast (any of the four) is the same code, and 1 to 5
-// stores to distinct globals after m_pFirstPersonVehicle leave the pushes after
-// the seventh store (the original: the second). In a scratch copy of this
-// function the pushes' place in the last block moved with statements well
-// before the first call (the `*= 0.2f` lines, the copies of points 5, 6, 9 and
-// 10), and not with 0 to 15 declarations ahead of the callback, so it isn't a
-// symbol number (docs/symptoms/2026-11-12-1637) (rgn, 2026-11-13) The pushes'
-// place is a scheduler region (symptom 2026-11-13-0353): the block from
-// oldCameraPosn to the end is one block of 82+82+82+23 sched nodes, and the
-// pushes can't issue before the last region, which starts at the second block's
-// frustumTri[3].y here. The original's last region starts at frustumTri[0].y,
-// so the block needs exactly 24 more nodes ahead of that point: 20 bracket
-// pairs (each first-block line as `((p.x / 50.0f) + 60.0f)`) give 22 bytes, 22
-// give 15, 24 give the original's code throughout, but the extra temporaries'
-// numbers turn two TheCamera operands round in the gbCameraStill test (+13f,
-// +152). No natural source of 24 nodes found (Android's text has none). (rgn2,
-// 2026-11-13) The 24 aren't in the four 300-unit lines' form: Android's plain
-// assignment, the source through
-// *(CVector *)&, built from its components, 300.0f * v, (v * 300.0f) /
-// farPlane, * (1.0f / farPlane), a CVector(...) round the whole value, and
-// Vector.h's operator*(v, f) written out (either operand order) or taking its
-// vector by value all keep the 16 #615s these lines have. Nor in the 0.2f
-// lines: points 7, 8, 11 and 12 copied through CVector(...) or *(CVector *)&
-// change nothing, and built from the scaled members change the code (1112
-// bytes). (lscan, 2026-11-14) Android's line table: both frustumTri blocks and
-// their CWorldScan::ScanWorld calls are one indent deeper than
-// m_loadingPriority (frustumTri[0].x's `=` at column 19, the calls at 3), so
-// each block is in braces of its own (no condition row). Braces round each
-// block, with the function's array or one of its own: the same 147 bytes.
 #ifdef PLATFORM_3DS
 static bool GetSkyStreaming();
 static bool GetBigBuildingsInView();
 static bool PortTryReplayStaticView(const PortStaticViewKey &nowKey);
 #endif
-
 void CRenderer::ScanWorld() {
   static CVector oldCameraPosn;
   static CVector oldCameraView;
@@ -3001,17 +3097,14 @@ void CRenderer::ScanWorld() {
   RwFrame *pFrame = RwCameraGetFrame((RwCamera *)TheCamera);
   RwMatrix *pMatrix = RwFrameGetMatrix(pFrame);
 
-  m_pFirstPersonVehicle = NULL;
+  m_pFirstPersonVehicle = nullptr;
 
   CVisibilityPlugins::InitAlphaEntityList();
 
   CWorld::AdvanceCurrentScanCode();
 
   if ((TheCamera.GetPosition() - oldCameraPosn).MagnitudeSqr() < 16.0f &&
-      // Accepted as the original's (PC-only brackets, class B, #3296,
-      // maintainer 2026-11-20; was FAKEMATCH #2661).
-      // DotProduct(TheCamera.m_cameraMatrix.GetForward(), oldCameraView) gives
-      // y, z, x; the original has z, x, y
+      // PC's sum, in its order: (x + z) + y
       (float)((TheCamera.m_cameraMatrix.GetForward().x * oldCameraView.x +
                TheCamera.m_cameraMatrix.GetForward().z * oldCameraView.z) +
               TheCamera.m_cameraMatrix.GetForward().y * oldCameraView.y) >
@@ -3582,7 +3675,7 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(
     lodDist = CMaths::Min(
         lodDist, ms_fFarClipPlane + pModelInfo->GetColModel().GetBoundRadius());
 
-  if (pLod == NULL) {
+  if (pLod == nullptr) {
     float lodDistUnscaled =
         CMaths::Min(pModelInfo->GetLodDistanceUnscaled(), lodDist);
     if (lodDistUnscaled > 150.0f)
@@ -3595,7 +3688,7 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(
   // #5782: with DrawDistanceToFog, a fade over FogFadePercent of the range
   fadeDist = GetMapEntityFadeLength(lodDist, fadeDist);
 
-  if (pRwObject == NULL) {
+  if (pRwObject == nullptr) {
     // #5782: not loaded, so it fades in once it is (FogFadeInMs)
     MarkEntityOutOfRange(pEntity);
     if (pLod && pLod->GetNumLodChildren() > 1 &&
@@ -3604,9 +3697,9 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(
       return ENTITY_STREAM_MODEL;
     }
   } else if (dist + fadeDist - LOD_FADE_LENGTH < lodDist) {
-    if (pEntity->GetRwObject() == NULL) {
+    if (pEntity->GetRwObject() == nullptr) {
       pEntity->CreateRwObject();
-      if (pEntity->GetRwObject() == NULL)
+      if (pEntity->GetRwObject() == nullptr)
         return ENTITY_INVISIBLE;
     }
     if (!pEntity->m_nFlags.bIsVisible)
@@ -3642,9 +3735,9 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(
     return ENTITY_INVISIBLE;
 
   if (pRwObject && dist - LOD_FADE_LENGTH < lodDist) {
-    if (pEntity->GetRwObject() == NULL) {
+    if (pEntity->GetRwObject() == nullptr) {
       pEntity->CreateRwObject();
-      if (pEntity->GetRwObject() == NULL)
+      if (pEntity->GetRwObject() == nullptr)
         return ENTITY_INVISIBLE;
     }
     if (!pEntity->m_nFlags.bIsVisible)
@@ -3678,7 +3771,7 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(
 
   if (dist - (LOD_FADE_LENGTH + (LOD_FADE_LENGTH + 10.0f)) < lodDist &&
       doStream && pEntity->m_nFlags.bIsVisible) {
-    if (pEntity->GetRwObject() == NULL)
+    if (pEntity->GetRwObject() == nullptr)
       pEntity->CreateRwObject();
     return ENTITY_STREAM_MODEL;
   }
@@ -3689,6 +3782,11 @@ CRenderer::VisibilityState CRenderer::SetupMapEntityVisibility(
 
 CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity,
                                                             float &dist) {
+  // the early returns of ENTITY_VISIBLE below (the vehicles, the peds, the
+  // draw-last ones) set no distance, and AddEntityToRenderList sorts a fading
+  // entity by it: PC left the caller's last value there. The camera distance
+  // for those now; the rest set their own below
+  dist = (pEntity->GetPosition() - ms_vecCameraPosition).Magnitude();
   CBaseModelInfo *pModelInfo =
       CModelInfo::GetModelInfo(pEntity->GetModelIndex());
   CAtomicModelInfo *pAtomicModelInfo = pModelInfo->AsAtomicModelInfoPtr();
@@ -3709,7 +3807,7 @@ CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity,
     }
   }
 
-  if (pAtomicModelInfo == NULL) {
+  if (pAtomicModelInfo == nullptr) {
     if (pModelInfo->GetModelType() != MI_TYPE_CLUMP &&
         pModelInfo->GetModelType() != MI_TYPE_WEAPON) {
       if (FindPlayerVehicle() == pEntity) {
@@ -3743,7 +3841,7 @@ CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity,
         }
       }
 
-      if (pEntity->GetRwObject() == NULL)
+      if (pEntity->GetRwObject() == nullptr)
         return ENTITY_INVISIBLE;
       if (!pEntity->m_nFlags.bIsVisible &&
           !(CMirrors::TypeOfMirror != CMirrors::MIRTYPE_NONE &&
@@ -3803,7 +3901,7 @@ CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity,
         pModelInfo->SetAlpha(MI_ALPHA_OPAQUE);
     }
   } else if (pEntity->m_nFlags.bDontStream) {
-    if (pEntity->GetRwObject() == NULL) {
+    if (pEntity->GetRwObject() == nullptr) {
 #ifdef PLATFORM_3DS
       if (gPortStaticCapturing &&
           (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy()))
@@ -3961,6 +4059,8 @@ CRenderer::VisibilityState CRenderer::SetupEntityVisibility(CEntity *pEntity,
 
 CRenderer::VisibilityState
 CRenderer::SetupBigBuildingVisibility(CEntity *pEntity, float &dist) {
+  // as SetupEntityVisibility: the camera distance for the early returns
+  dist = (pEntity->GetPosition() - ms_vecCameraPosition).Magnitude();
   CLodAtomicModelInfo *pModelInfo =
       (CLodAtomicModelInfo *)CModelInfo::GetModelInfo(pEntity->GetModelIndex());
   int32 otherModel;
@@ -4091,15 +4191,15 @@ CRenderer::SetupBigBuildingVisibility(CEntity *pEntity, float &dist) {
 #ifdef PLATFORM_3DS
   const bool bOnScreen = PortEntityOnScreen(pEntity);
   if (!bOnScreen) {
-    if (pModelInfo->GetRwObject() == NULL &&
+    if (pModelInfo->GetRwObject() == nullptr &&
         !(pLod && pLod->GetNumLodChildren() > 1)) {
       if (pEntity->m_nFlags.bDontStream || !doStream ||
           !pEntity->m_nFlags.bIsVisible) {
         PORT_VIS_SCAN_COUNT(PORT_VIS_SCAN_FRUSTUM_REJECT);
         return ENTITY_INVISIBLE;
       }
-    } else if (pModelInfo->GetRwObject() != NULL &&
-               pEntity->GetRwObject() != NULL &&
+    } else if (pModelInfo->GetRwObject() != nullptr &&
+               pEntity->GetRwObject() != nullptr &&
                pModelInfo->GetAlpha() == MI_ALPHA_OPAQUE &&
                !pModelInfo->GetHasBeenPreRendered()) {
       float fadeRange = maxLodDist + LOD_FADE_LENGTH;
@@ -4164,11 +4264,11 @@ void CRenderer::ConstructPtrList(Int32 BlockX, Int32 BlockY) {
     ppPtrList[3] = &pRSector->GetOverlapPedPtrList();
     ppPtrList[4] = &pSector->GetOverlapDummyPtrList();
   } else {
-    ppPtrList[0] = NULL;
+    ppPtrList[0] = nullptr;
     ppPtrList[1] = &pRSector->GetOverlapObjectPtrList();
     ppPtrList[2] = &pRSector->GetOverlapVehiclePtrList();
     ppPtrList[3] = &pRSector->GetOverlapPedPtrList();
-    ppPtrList[4] = NULL;
+    ppPtrList[4] = nullptr;
   }
 }
 
@@ -5645,14 +5745,14 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY) {
   const UInt16 nScanCode = CWorld::GetCurrentScanCode();
 #endif
   while (i--) {
-    if (*ppPtrListArray != NULL) {
+    if (*ppPtrListArray != nullptr) {
 #ifdef PLATFORM_3DS
       if (i == NUM_SCAN_LISTS - 1) {
-        const PortVisSectorSlot *pSlot = NULL;
-        const PortVisHotDist *pHotDist = NULL;
-        const PortVisHotSphere *pHotSphere = NULL;
-        const PortVisMeta *pMeta = NULL;
-        const uint8_t *pOrigIdx = NULL;
+        const PortVisSectorSlot *pSlot = nullptr;
+        const PortVisHotDist *pHotDist = nullptr;
+        const PortVisHotSphere *pHotSphere = nullptr;
+        const PortVisMeta *pMeta = nullptr;
+        const uint8_t *pOrigIdx = nullptr;
         if (PortGetVisCacheEnabled() &&
             PortGetNearVisSector(BlockX, BlockY, **ppPtrListArray, pSlot,
                                  pHotDist, pHotSphere, pMeta, pOrigIdx)) {
@@ -5663,11 +5763,11 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY) {
           continue;
         }
       } else if (i == 0) {
-        const PortVisSectorSlot *pSlot = NULL;
-        const PortVisHotDist *pHotDist = NULL;
-        const PortVisHotSphere *pHotSphere = NULL;
-        const PortVisMeta *pMeta = NULL;
-        const uint8_t *pOrigIdx = NULL;
+        const PortVisSectorSlot *pSlot = nullptr;
+        const PortVisHotDist *pHotDist = nullptr;
+        const PortVisHotSphere *pHotSphere = nullptr;
+        const PortVisMeta *pMeta = nullptr;
+        const uint8_t *pOrigIdx = nullptr;
         if (PortGetVisCacheEnabled() &&
             PortGetDummyVisSector(BlockX, BlockY, **ppPtrListArray, pSlot,
                                   pHotDist, pHotSphere, pMeta, pOrigIdx)) {
@@ -5798,6 +5898,7 @@ void CRenderer::ScanSectorList(Int32 BlockX, Int32 BlockY) {
         case ENTITY_INVISIBLE:
           if (!CGlass::IsObjectGlass(pEntity))
             break;
+          [[fallthrough]];
         case ENTITY_OFFSCREEN:
 #ifdef PLATFORM_3DS
           if (!pEntity->m_nFlags.bOffscreen)
@@ -5881,7 +5982,6 @@ void CRenderer::ScanBigBuildingList(Int32 BlockX, Int32 BlockY) {
     CPtrList *pList = &CWorld::GetLodPtrList(BlockX, BlockY);
     VisibilityState visState;
     CPtrNode *pNode = pList->GetHeadPtr();
-    int32 time; // unused: libGTASA's DWARF declares it here, with no location
     float distance;
     bool bPrioritySector = false;
 
@@ -5963,8 +6063,6 @@ void CRenderer::ScanBigBuildingList(Int32 BlockX, Int32 BlockY) {
         if (!CStreaming::IsStreamingDisabled() &&
             (bPrioritySector ||
              (GetBigBuildingsInView() && pEntity->GetIsOnScreen()))) {
-          bool bPriorityEntity; // unused: libGTASA's DWARF declares it here,
-                                // with no location
 #ifdef PLATFORM_3DS
           if (gPortStaticCapturing &&
               (pEntity->GetIsTypeBuilding() || pEntity->GetIsTypeDummy())) {
@@ -5972,7 +6070,7 @@ void CRenderer::ScanBigBuildingList(Int32 BlockX, Int32 BlockY) {
                 CModelInfo::GetModelInfo(pEntity->GetModelIndex());
             const bool bWasUnloaded =
                 !CStreaming::HasModelLoaded(pEntity->GetModelIndex()) ||
-                pModelInfo->GetRwObject() == NULL;
+                pModelInfo->GetRwObject() == nullptr;
             PortRecordStaticStream(
                 pEntity, pModelInfo, distance,
                 (uint8_t)(PORT_STATIC_STREAM_IS_LOD |
@@ -5995,6 +6093,8 @@ void CRenderer::ScanBigBuildingList(Int32 BlockX, Int32 BlockY) {
 #else
         pEntity->m_nFlags.bOffscreen = false;
 #endif
+        break;
+      default:
         break;
       }
       PORT_VIS_DECISION_END();
@@ -6068,7 +6168,7 @@ void CRenderer::RequestObjectsInFrustum(RwMatrix *pMatrix, int32 flags) {
 
   CWorld::AdvanceCurrentScanCode();
 
-  if (pMatrix == NULL) {
+  if (pMatrix == nullptr) {
     RwFrame *pFrame = RwCameraGetFrame(TheCamera.m_pRwCamera);
     pMatrix = RwFrameGetMatrix(pFrame);
   }
@@ -6091,9 +6191,6 @@ void CRenderer::RequestObjectsInFrustum(RwMatrix *pMatrix, int32 flags) {
 
   RwV3dTransformPoints(frustumPoints, frustumPoints, NUM_FRUSTUM_POINTS,
                        pMatrix);
-
-  uint32 camMode; // unused: libGTASA's DWARF declares it here (2513) with no
-                  // location
 
   frustumTri[0].x = WORLD_TO_SECTOR(frustumPoints[0].x);
   frustumTri[0].y = WORLD_TO_SECTOR(frustumPoints[0].y);
@@ -6179,7 +6276,7 @@ int32 CRenderer::GetObjectsInFrustum(CEntity **pEntityList, float farPlane,
   // arm; Android's `RwMatrix *pMatrix2 = pMatrix;` adds [+a,+d0)
   RwMatrix *pMatrix2;
 
-  if (pMatrix == NULL) {
+  if (pMatrix == nullptr) {
     RwFrame *pFrame = RwCameraGetFrame(TheCamera.m_pRwCamera);
     pMatrix2 = RwFrameGetMatrix(pFrame);
   } else
@@ -6304,7 +6401,7 @@ void CRenderer::ProcessLodRenderLists() {
 #else
         pEntity->ResetLodRenderedCounter();
 #endif
-        pDoRenderList->pEntity = NULL;
+        pDoRenderList->pEntity = nullptr;
       }
     }
     pDoRenderList++;
@@ -6324,7 +6421,7 @@ void CRenderer::ProcessLodRenderLists() {
 #else
           pEntity->ResetLodRenderedCounter();
 #endif
-          pDoRenderList->pEntity = NULL;
+          pDoRenderList->pEntity = nullptr;
           bAction = true;
           pDoRenderList++;
           continue;
@@ -6346,7 +6443,7 @@ void CRenderer::ProcessLodRenderLists() {
             pLod->ResetLodRenderedCounter();
 #endif
           }
-          if (pEntity->GetRwObject() == NULL) {
+          if (pEntity->GetRwObject() == nullptr) {
 #ifdef PLATFORM_3DS
             if (gPortStaticCapturing)
               gPortStaticCaptureDirty = true;
@@ -6358,7 +6455,7 @@ void CRenderer::ProcessLodRenderLists() {
               pLod->SetLodChildCannotRender();
 #endif
             }
-            pDoRenderList->pEntity = NULL;
+            pDoRenderList->pEntity = nullptr;
 #ifdef PLATFORM_3DS
             PortResetLodRenderedCounter(pEntity);
 #else
@@ -6388,7 +6485,7 @@ void CRenderer::ProcessLodRenderLists() {
 #else
         pEntity->ResetLodRenderedCounter();
 #endif
-        pDoRenderList->pEntity = NULL;
+        pDoRenderList->pEntity = nullptr;
       }
     }
     pDoRenderList++;

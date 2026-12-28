@@ -69,6 +69,12 @@
 #define SHADERFLAG_TEXMATRIX                                                   \
   0x2000000 // texture coordinates through the texture matrix
 #define SHADERFLAG_GAMMA 0x4000000 // brighten the output by half (emu_GammaSet)
+// PS2 Visuals (#5791): GAMMA's bit, which nothing on PC sets, for the PS2's
+// building colour (src/Game/Pipes/BuildingLightingPS2.h,
+// gl2toes2/ImplPCPipes.cpp's emu_PS2SetBuilding): unlit, the vertex colour kept
+// under 230/255, times the material's colour (PCEnvV), plus the ambient term
+// (PCEnvU.xyz), at most PCEnvU.w, and the texture times it (up to 2)
+#define SHADERFLAG_PS2BUILDING SHADERFLAG_GAMMA
 // PC: PC's custom pipelines' D3D9 texture stage 1 and their specular light
 // (#4451, gl2toes2/ImplPCPipes.cpp)
 #define SHADERFLAG_PCENVMAP                                                    \
@@ -79,6 +85,13 @@
 #define SHADERFLAG_PCSPECULAR                                                  \
   0x20000000 // a directional light's D3D9 specular, ambient and diffuse
 #define SHADERFLAG_PCENVMAPS (SHADERFLAG_PCENVMAP | SHADERFLAG_PCENVMAP2)
+// PS2 Visuals (#5791): both bits together, one of the PS2's car effect passes
+// (src/Game/Pipes/VehicleShinePS2.h, gl2toes2/ImplPCPipes.cpp's
+// emu_PS2SetShinePass): the texture at coordinates worked out from the
+// object-space normal (and the second texture coordinates), or the specular
+// map's from the light's reflection, times a colour, and nothing else (the pass
+// is added to the frame)
+#define SHADERFLAG_PS2SHINE SHADERFLAG_PCENVMAPS
 // PC: D3D9's default render callback's rules (#4602,
 // world/pipe/p2/mbr/openglpipe.cpp)
 #define SHADERFLAG_PCMATERIALCOLOR                                             \

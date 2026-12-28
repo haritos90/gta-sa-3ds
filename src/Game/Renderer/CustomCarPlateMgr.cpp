@@ -40,22 +40,22 @@ bool8 CCustomCarPlateMgr::Initialise() {
 
   {
     RwTexture *texture;
-    texture = RwTextureRead("platecharset", NULL);
+    texture = RwTextureRead("platecharset", nullptr);
     RwTextureSetFilterMode(texture, rwFILTERNEAREST);
     RwTextureSetAddressing(texture, rwTEXTUREADDRESSCLAMP);
     pCharsetTex = texture;
 
-    texture = RwTextureRead("plateback1", NULL);
+    texture = RwTextureRead("plateback1", nullptr);
     RwTextureSetFilterMode(texture, rwFILTERLINEAR);
     RwTextureSetAddressing(texture, rwTEXTUREADDRESSCLAMP);
     pPlatebackTexTab[CARPLATE_DESIGN_SF] = texture;
 
-    texture = RwTextureRead("plateback2", NULL);
+    texture = RwTextureRead("plateback2", nullptr);
     RwTextureSetFilterMode(texture, rwFILTERLINEAR);
     RwTextureSetAddressing(texture, rwTEXTUREADDRESSCLAMP);
     pPlatebackTexTab[CARPLATE_DESIGN_VEGAS] = texture;
 
-    texture = RwTextureRead("plateback3", NULL);
+    texture = RwTextureRead("plateback3", nullptr);
     RwTextureSetFilterMode(texture, rwFILTERLINEAR);
     RwTextureSetAddressing(texture, rwTEXTUREADDRESSCLAMP);
     pPlatebackTexTab[CARPLATE_DESIGN_LA] = texture;
@@ -71,7 +71,7 @@ bool8 CCustomCarPlateMgr::Initialise() {
   char blankText[CARPLATE_NUM_CHARS + 1] = "        ";
   pBlankPlateTex = CreatePlateTexture(blankText, CARPLATE_DESIGN_SF);
 #endif
-  return pLockedCharsetRaster != NULL;
+  return pLockedCharsetRaster != nullptr;
 }
 
 // a plate's text: two letters and two digits (its first 4 characters), then
@@ -105,16 +105,16 @@ void CCustomCarPlateMgr::Shutdown() {
   if (pCharsetTex) {
     RwRaster *pCharsetRaster = RwTextureGetRaster(pCharsetTex);
     RwRasterUnlock(pCharsetRaster);
-    pLockedCharsetRaster = NULL;
+    pLockedCharsetRaster = nullptr;
 
     RwTextureDestroy(pCharsetTex);
-    pCharsetTex = NULL;
+    pCharsetTex = nullptr;
   }
 
   for (int32 i = 0; i < CARPLATEMGR_PLATEDESIGN_NUM; i++) {
     if (pPlatebackTexTab[i]) {
       RwTextureDestroy(pPlatebackTexTab[i]);
-      pPlatebackTexTab[i] = NULL;
+      pPlatebackTexTab[i] = nullptr;
     }
   }
 
@@ -124,7 +124,6 @@ void CCustomCarPlateMgr::Shutdown() {
 }
 
 uint8 CCustomCarPlateMgr::GetMapRegionPlateDesign() {
-  uint8 plateDesign = 0; // unused: libGTASA's DWARF (610, const 0)
   // no case for SF here, which the default covers: with it, cl makes a jump
   // table where the original compares
   switch (CWeather::WeatherRegion) {
@@ -339,15 +338,13 @@ bool8 CCustomCarPlateMgr::LoadPlatecharsetDat(const char *pFilename,
   s_native fid = CFileMgr::OpenFile(pFilename, "r");
   CFileMgr::SetDir("");
 
-  const uint32 maxDestPalCount = maxNumPalettes * maxNumPalColors;
   uint32 *pDestPal = (uint32 *)pDstPal;
   uint32 pDestPalCount = 0;
 
   char *pLine;
   uint32 tokenCount = 0;
-  int32 lineCount = 0;
 
-  while ((pLine = CFileLoader::LoadLine(fid)) != NULL) {
+  while ((pLine = CFileLoader::LoadLine(fid)) != nullptr) {
     if (!strcmp(pLine, ";the end"))
       break;
 
@@ -380,7 +377,7 @@ bool8 CCustomCarPlateMgr::LoadPlatecharsetDat(const char *pFilename,
       }
       }
 
-      token = strtok(NULL, seps);
+      token = strtok(nullptr, seps);
       tokenCount++;
     } while (token);
 
@@ -394,7 +391,6 @@ bool8 CCustomCarPlateMgr::LoadPlatecharsetDat(const char *pFilename,
     const uint32 elem =
         (rgba.alpha << 24) | (rgba.blue << 16) | (rgba.green << 8) | rgba.red;
     pDestPal[pDestPalCount++] = elem;
-    lineCount++;
   }
 
   CFileMgr::CloseFile(fid);
@@ -483,18 +479,18 @@ RwTexture *CCustomCarPlateMgr::CreatePlateTexture(char *PlateText,
                                CARPLATE_CHAR_HEIGHT, BPP, flags);
 #endif
   if (!plateRaster)
-    return NULL;
+    return nullptr;
 
   RwRaster *pCharsetRaster = RwTextureGetRaster(pCharsetTex);
   if (!pCharsetRaster) {
     RwRasterDestroy(plateRaster);
-    return NULL;
+    return nullptr;
   }
 
   if (!drawPlateTextEE(PlateText, pCharsetRaster, pPalette1555Tab[plateDesign],
                        plateRaster)) {
     RwRasterDestroy(plateRaster);
-    return NULL;
+    return nullptr;
   }
 
   RwTexture *pTex = RwTextureCreate(plateRaster);
@@ -503,7 +499,7 @@ RwTexture *CCustomCarPlateMgr::CreatePlateTexture(char *PlateText,
     RwRasterDestroy(plateRaster);
 #endif
   if (!pTex)
-    return NULL;
+    return nullptr;
 
   RwTextureSetName(pTex, PlateText);
   RwTextureSetFilterMode(pTex, rwFILTERNEAREST);
@@ -515,7 +511,7 @@ static RpMaterial *SetCarPlateMatAfterUpgradeCB(RpMaterial *pMaterial,
                                                 void *pData) {
   RwTexture *pTexture = RpMaterialGetTexture(pMaterial);
   char *pName;
-  if (pTexture && (pName = RwTextureGetName(pTexture)) != NULL) {
+  if (pTexture && (pName = RwTextureGetName(pTexture)) != nullptr) {
 
     if (!_stricmp("carplate", pName)) {
       RpGeometryReplaceOldMaterialWithNewMaterial((RpGeometry *)pData,
@@ -545,7 +541,7 @@ bool8 CCustomCarPlateMgr::SetupClumpAfterVehicleUpgrade(
   currentCarPlateDesign = plateDesign;
   pPlateMaterial = pCarPlateMaterial;
 
-  RpClumpForAllAtomics(pClump, SetCustomCarPlateAfterUpgradeCB, NULL);
+  RpClumpForAllAtomics(pClump, SetCustomCarPlateAfterUpgradeCB, nullptr);
 
   return TRUE;
 }
@@ -554,11 +550,11 @@ RpMaterial *CCustomCarPlateMgr::SetupMaterialPlateTexture(RpMaterial *pMaterial,
                                                           char *PlateText,
                                                           uint8 plateDesign) {
   if (!pMaterial)
-    return NULL;
+    return nullptr;
 
   RwTexture *newPlateTex = CreatePlateTexture(PlateText, plateDesign);
   if (!newPlateTex)
-    return NULL;
+    return nullptr;
 
   RpMaterialSetTexture(pMaterial, newPlateTex);
   RwTextureDestroy(newPlateTex);
@@ -571,7 +567,7 @@ static RpMaterial *SetCarPlateMatCB(RpMaterial *pMaterial, void *pData) {
 
   RwTexture *pTexture = RpMaterialGetTexture(pMaterial);
   char *pName;
-  if (pTexture && (pName = RwTextureGetName(pTexture)) != NULL) {
+  if (pTexture && (pName = RwTextureGetName(pTexture)) != nullptr) {
 
     if (!_stricmp("carplate", pName)) {
       pPlateMaterial = pMaterial;
@@ -596,7 +592,7 @@ static RpAtomic *SetCustomCarPlateCB(RpAtomic *pAtomic, void *pData) {
 RpMaterial *CCustomCarPlateMgr::SetupClump(RpClump *pClump, char *pText,
                                            uint8 plateDesign) {
   currentCarPlateDesign = plateDesign;
-  pPlateMaterial = NULL;
+  pPlateMaterial = nullptr;
 
   RpClumpForAllAtomics(pClump, SetCustomCarPlateCB, pText);
 

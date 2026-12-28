@@ -10,7 +10,7 @@
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
-char *aPedTypeNames[PEDTYPE_LAST_PEDTYPE] = {
+const char *aPedTypeNames[PEDTYPE_LAST_PEDTYPE] = {
     "PLAYER1",   "PLAYER2",  "PLAYER_NETWORK", "PLAYER_UNUSED", "CIVMALE",
     "CIVFEMALE", "COP",      "GANG1",          "GANG2",         "GANG3",
     "GANG4",     "GANG5",    "GANG6",          "GANG7",         "GANG8",
@@ -48,7 +48,7 @@ void CPedType::LoadPedData() {
 
   fid = CFileMgr::OpenFile("DATA\\PED.DAT", "r");
 
-  while ((pLine = CFileLoader::LoadLine(fid)) != NULL) {
+  while ((pLine = CFileLoader::LoadLine(fid)) != nullptr) {
     if (*pLine == '#' || *pLine == '\0')
       continue;
 
@@ -57,28 +57,28 @@ void CPedType::LoadPedData() {
     if (!strcmp(aString, "Hate")) {
       nHates = 0;
       pToken = strtok(pLine, seps);
-      while ((pToken = strtok(NULL, seps)) != NULL)
+      while ((pToken = strtok(nullptr, seps)) != nullptr)
         nHates |= FindPedFlag(pToken);
       ms_apPedTypes[currentPed].m_acquaintances.SetAcquaintances(
           ACQUAINTANCE_TYPE_PED_HATE, nHates);
     } else if (!strcmp(aString, "Dislike")) {
       nDislikes = 0;
       pToken = strtok(pLine, seps);
-      while ((pToken = strtok(NULL, seps)) != NULL)
+      while ((pToken = strtok(nullptr, seps)) != nullptr)
         nDislikes |= FindPedFlag(pToken);
       ms_apPedTypes[currentPed].m_acquaintances.SetAcquaintances(
           ACQUAINTANCE_TYPE_PED_DISLIKE, nDislikes);
     } else if (!strcmp(aString, "Like")) {
       nLikes = 0;
       pToken = strtok(pLine, seps);
-      while ((pToken = strtok(NULL, seps)) != NULL)
+      while ((pToken = strtok(nullptr, seps)) != nullptr)
         nLikes |= FindPedFlag(pToken);
       ms_apPedTypes[currentPed].m_acquaintances.SetAcquaintances(
           ACQUAINTANCE_TYPE_PED_LIKE, nLikes);
     } else if (!strcmp(aString, "Respect")) {
       nRespects = 0;
       pToken = strtok(pLine, seps);
-      while ((pToken = strtok(NULL, seps)) != NULL)
+      while ((pToken = strtok(nullptr, seps)) != nullptr)
         nRespects |= FindPedFlag(pToken);
       ms_apPedTypes[currentPed].m_acquaintances.SetAcquaintances(
           ACQUAINTANCE_TYPE_PED_RESPECT, nRespects);
@@ -118,7 +118,7 @@ CPedStats *CPedStats::GetPedStatInfo(char *pString) {
       return &ms_apPedStats[i];
   }
 
-  return NULL;
+  return nullptr;
 }
 
 ePedStats CPedStats::GetPedStatType(char *pString) {

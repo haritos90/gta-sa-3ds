@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- crosshair: hand-built from shapes (Android 32x32 reference). Map cursor: white diamond with four square windows (evenodd), 1.2 black outline.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="32" height="32" viewBox="0 0 32 32" version="1.1" id="crosshair">
+  <g id="cursor" inkscape:groupmode="layer" inkscape:label="cursor #ffffff, outline #000000" style="fill:#ffffff;fill-rule:evenodd;stroke:#000000;stroke-width:1.2;stroke-linejoin:miter">
+    <path d="M14.5,1 L28,14.5 L14.5,28 L1,14.5 Z M8,8 h5.5 v5.5 h-5.5 Z M8,16.5 h5.5 v5.5 h-5.5 Z M16.5,8 h5.5 v5.5 h-5.5 Z M16.5,16.5 h5.5 v5.5 h-5.5 Z"/>
+  </g>
+</svg>

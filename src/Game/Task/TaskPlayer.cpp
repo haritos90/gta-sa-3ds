@@ -132,7 +132,7 @@ CTaskSimplePlayerOnFoot::CTaskSimplePlayerOnFoot()
       m_fControlSprint(0.0f) {
   m_nLastFrameProcessed = CTimer::m_FrameCounter;
   m_nFightIdleMoveCount = 0;
-  m_lastLookAtEntity = NULL;
+  m_lastLookAtEntity = nullptr;
 }
 
 CTaskSimplePlayerOnFoot::~CTaskSimplePlayerOnFoot() {}
@@ -183,7 +183,7 @@ bool CTaskSimplePlayerOnFoot::MakeAbortable(CPed *pPed, const int iPriority,
                pDamageEvent->GetWeaponUsed() != WEAPONTYPE_UZI_DRIVEBY)))) {
           TheCamera.ClearPlayerWeaponMode();
           CWeaponEffects::ClearCrossHair(pPed->GetPedType());
-          pPed->SetWeaponLockOnTarget(NULL);
+          pPed->SetWeaponLockOnTarget(nullptr);
         }
       }
     }
@@ -229,7 +229,8 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
 
   if (pPad->WeaponJustDown(pPlayerPed) &&
       (pPlayerPed->GetWeaponLockOnTarget() ||
-       (CCamera::m_bUseMouse3rdPerson && pPlayerPed->m_pMouseLockOnRecruitPed)))
+       (CCamera::UseMouseForPed(pPlayerPed) &&
+        pPlayerPed->m_pMouseLockOnRecruitPed)))
     pPlayerPed->PlayerHasJustAttackedSomeone();
 
   if (!pPlayerPed->m_pFire &&
@@ -244,7 +245,7 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
         CPlayerPedData *pPlayerPedData = pPlayerPed->GetPlayerData();
         pPlayerPedData->m_FireHSMissilePressedTime =
             CTimer::GetTimeInMilliseconds();
-        pPlayerPedData->m_LastHSMissileTarget = NULL;
+        pPlayerPedData->m_LastHSMissileTarget = nullptr;
         TheCamera.SetNewPlayerWeaponMode(CCam::MODE_ROCKETLAUNCHER_HS, 0, 0);
       } else if (pPlayerPed->GetWeapon()->GetWeaponType() ==
                  WEAPONTYPE_SNIPERRIFLE)
@@ -275,13 +276,13 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
                                        WEAPONTYPE_ROCKETLAUNCHER_HS) {
     CPlayerPedData *pPlayerPedData = pPlayerPed->GetPlayerData();
     pPlayerPedData->m_FireHSMissilePressedTime = 0;
-    pPlayerPedData->m_LastHSMissileTarget = NULL;
+    pPlayerPedData->m_LastHSMissileTarget = nullptr;
   }
 
   if (pWeaponInfo->GetWeaponFireType() == FIRETYPE_MELEE) {
     int8 nAttackCombo = 0;
     bool bTargeting = false;
-    CPed *pTargetPed = NULL;
+    CPed *pTargetPed = nullptr;
     CAnimBlendAssociation *pStealthReadyAnim;
 
     if (pPlayerPed->GetWeaponLockOnTarget() || pPad->GetTarget() ||
@@ -290,7 +291,8 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
           pPlayerPed->GetWeaponLockOnTarget()->GetIsTypePed())
         pTargetPed = (CPed *)pPlayerPed->GetWeaponLockOnTarget();
       if (!pPlayerPed->GetWeaponLockOnTarget() &&
-          CCamera::m_bUseMouse3rdPerson && pPlayerPed->m_pMouseLockOnRecruitPed)
+          CCamera::UseMouseForPed(pPlayerPed) &&
+          pPlayerPed->m_pMouseLockOnRecruitPed)
         pTargetPed = pPlayerPed->m_pMouseLockOnRecruitPed;
 
       if (pTargetPed && pPad->GetTarget() &&
@@ -414,12 +416,12 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
                                  MCOMMAND_IDLE);
     }
   } else if (pWeaponInfo->GetWeaponFireType() == FIRETYPE_USE) {
-    if (pPad->WeaponJustDown(NULL)) {
+    if (pPad->WeaponJustDown(nullptr)) {
       switch (pPlayerPed->GetWeapon()->GetWeaponType()) {
       case WEAPONTYPE_DETONATOR:
         pPlayerPed->GetWeapon()->Fire(pPlayerPed, &pPlayerPed->GetPosition(),
-                                      &pPlayerPed->GetPosition(), NULL, NULL,
-                                      NULL);
+                                      &pPlayerPed->GetPosition(), nullptr,
+                                      nullptr, nullptr);
         break;
       case WEAPONTYPE_NIGHTVISION:
       case WEAPONTYPE_INFRARED:
@@ -463,7 +465,7 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
                        ->GetTaskType() != CTaskTypes::TASK_SIMPLE_USE_GUN)
           pPlayerPed->GetPedIntelligence()
               ->GetTaskSecondaryAttack()
-              ->MakeAbortable(pPlayerPed, ABORT_PRIORITY_URGENT, NULL);
+              ->MakeAbortable(pPlayerPed, ABORT_PRIORITY_URGENT, nullptr);
         else if (pPlayerPed->GetPedIntelligence()->GetTaskUseGun())
           ((CTaskSimpleUseGun *)pPlayerPed->GetPedIntelligence()
                ->GetTaskSecondaryAttack())
@@ -499,7 +501,7 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
                        ->GetTaskType() != CTaskTypes::TASK_SIMPLE_USE_GUN)
             pPlayerPed->GetPedIntelligence()
                 ->GetTaskSecondaryAttack()
-                ->MakeAbortable(pPlayerPed, ABORT_PRIORITY_URGENT, NULL);
+                ->MakeAbortable(pPlayerPed, ABORT_PRIORITY_URGENT, nullptr);
           else if (pPlayerPed->GetPedIntelligence()->GetTaskUseGun())
             ((CTaskSimpleUseGun *)pPlayerPed->GetPedIntelligence()
                  ->GetTaskSecondaryAttack())
@@ -509,18 +511,20 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
                         ->GetTaskSecondaryAttack() &&
                    pPad->WeaponJustDown(pPlayerPed))
           pPlayerPed->GetPedIntelligence()->AddTaskSecondaryAttack(
-              new CTaskSimpleThrowProjectile(NULL, CVector(0.0f, 0.0f, 0.0f)));
+              new CTaskSimpleThrowProjectile(nullptr,
+                                             CVector(0.0f, 0.0f, 0.0f)));
         else if (pPlayerPed->GetPedIntelligence()->GetTaskSecondaryAttack() &&
                  pPlayerPed->GetPedIntelligence()
                          ->GetTaskSecondaryAttack()
                          ->GetTaskType() != CTaskTypes::TASK_SIMPLE_THROW)
           pPlayerPed->GetPedIntelligence()
               ->GetTaskSecondaryAttack()
-              ->MakeAbortable(pPlayerPed, ABORT_PRIORITY_URGENT, NULL);
+              ->MakeAbortable(pPlayerPed, ABORT_PRIORITY_URGENT, nullptr);
         else if (pPlayerPed->GetPedIntelligence()->GetTaskThrow())
           ((CTaskSimpleThrowProjectile *)pPlayerPed->GetPedIntelligence()
                ->GetTaskSecondaryAttack())
-              ->ControlThrow(pPad->WeaponJustDown(pPlayerPed), NULL, NULL);
+              ->ControlThrow(pPad->WeaponJustDown(pPlayerPed), nullptr,
+                             nullptr);
         break;
       case FIRETYPE_CAMERA:
         if (TheCamera.Cams[TheCamera.ActiveCam].Mode == CCam::MODE_CAMERA &&
@@ -530,8 +534,8 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
             CTimer::HasPassedOrUnset(pPlayerPed->GetWeapon()->m_nTimer)) {
           CVector offset(0.0f, 0.0f, PLAYER_CAMERA_SHOT_HEIGHT);
           offset = pPlayerPed->GetMatrix() * offset;
-          pPlayerPed->GetWeapon()->Fire(pPlayerPed, &offset, NULL, NULL, NULL,
-                                        NULL);
+          pPlayerPed->GetWeapon()->Fire(pPlayerPed, &offset, nullptr, nullptr,
+                                        nullptr, nullptr);
         }
         break;
       default:
@@ -541,7 +545,7 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
   } else if (pPlayerPed->GetPedIntelligence()->GetTaskThrow())
     ((CTaskSimpleThrowProjectile *)pPlayerPed->GetPedIntelligence()
          ->GetTaskSecondaryAttack())
-        ->ControlThrow(true, NULL, NULL);
+        ->ControlThrow(true, nullptr, nullptr);
 
   if (pPlayerPed->GetWeapon()->GetWeaponState() == WEAPONSTATE_RELOADING &&
       pWeaponInfo->IsWeaponFlagSet(WEAPONINFO_RELOAD)) {
@@ -584,7 +588,7 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
     if (pWeaponInfo->IsWeaponFlagSet(WEAPONINFO_CANAIM) &&
         !pPlayerPed->GetPlayerData()->m_bFreeAiming) {
       if (!pPlayerPed->GetWeaponLockOnTarget()) {
-        if (!CCamera::m_bUseMouse3rdPerson) {
+        if (!CCamera::UseMouseForPed(pPlayerPed)) {
           // ME (#3296): libGTASA's nTargeting holds mobile's
           // CPad::GetEnterTargeting() (touch and joypad lock-on widgets); PC
           // tests the target press and the camera's byte here (lds9,
@@ -610,9 +614,11 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
 #endif
               CMaths::Abs(pPad->AimWeaponUpDown(pPlayerPed)) >
                   PLAYER_LOCKON_BREAK_AIM_STICK) &&
-             !CGameLogic::IsCoopGameGoingOn()) ||
+             // not PC's (#5954): PC's test is no two-player game; the camera
+             // on this player alone breaks the lock as with one player
+             CCamera::AimCameraIsPeds(pPlayerPed)) ||
             !pPlayerPed->GetWeaponLockOnTarget() ||
-            CCamera::m_bUseMouse3rdPerson == true ||
+            CCamera::UseMouseForPed(pPlayerPed) ||
             (pPlayerPed->GetWeaponLockOnTarget() &&
              pPlayerPed->GetWeaponLockOnTarget()->GetIsTypePed() &&
              (!CPlayerPed::PedCanBeTargettedVehicleWise(
@@ -681,7 +687,7 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
                pWeaponInfo->IsWeaponFlagSet(WEAPONINFO_CANAIM) &&
                (pPad->ShiftTargetLeftJustDown() ||
                 pPad->ShiftTargetRightJustDown()) &&
-               !CCamera::m_bUseMouse3rdPerson) {
+               !CCamera::UseMouseForPed(pPlayerPed)) {
       if (pPlayerPed->GetWeaponLockOnTarget()) {
         if (pPad->ShiftTargetLeftJustDown())
           pPlayerPed->FindNextWeaponLockOnTarget(
@@ -690,12 +696,12 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
           pPlayerPed->FindNextWeaponLockOnTarget(
               pPlayerPed->GetWeaponLockOnTarget(), false);
       } else
-        pPlayerPed->FindNextWeaponLockOnTarget(NULL,
+        pPlayerPed->FindNextWeaponLockOnTarget(nullptr,
                                                pPad->ShiftTargetLeftJustDown());
     } else if (!pWeaponInfo->IsWeaponFlagSet(WEAPONINFO_ONLYFREEAIM) ||
                pPlayerPed->GetWeaponLockOnTarget() ||
                pPlayerPed->GetPlayerData()->m_bFreeAiming) {
-      if (CCamera::m_bUseMouse3rdPerson &&
+      if (CCamera::UseMouseForPed(pPlayerPed) &&
           pPlayerPed->GetPlayerData()->m_bFreeAiming) {
         bool bUseCrosshair = true;
         if (pWeaponInfo->GetWeaponFireType() == FIRETYPE_MELEE)
@@ -760,14 +766,14 @@ void CTaskSimplePlayerOnFoot::ProcessPlayerWeapon(CPlayerPed *pPlayerPed) {
       if (pPlayerPed->GetPlayerData()->m_vecFightMovement.y <
           -FIGHTER_RUNAWAY_STICK)
         pPlayerPed->GetPedIntelligence()->GetTaskFighting()->ControlFight(
-            NULL, MCOMMAND_END_RUNAWAY);
+            nullptr, MCOMMAND_END_RUNAWAY);
       else
         pPlayerPed->GetPedIntelligence()->GetTaskFighting()->ControlFight(
-            NULL, MCOMMAND_END_QUICK);
+            nullptr, MCOMMAND_END_QUICK);
     }
 
     if (pPlayerPed->GetPedIntelligence()->GetTaskUseGun()) {
-      if (!pPad->GetWeapon(NULL) &&
+      if (!pPad->GetWeapon(nullptr) &&
           (pPad->GetPedWalkUpDown() > PLAYER_GUN_END_WALK_STICK ||
            pPad->GetPedWalkUpDown() < -PLAYER_GUN_END_WALK_STICK ||
            pPad->GetPedWalkLeftRight() > PLAYER_GUN_END_WALK_STICK ||
@@ -806,7 +812,6 @@ LOOK_AT:
     targetOnGround = ((CPed *)currTarget)->m_nPedFlags.bFallenDown ||
                      ((CPed *)currTarget)->GetPedState() == PED_DEAD;
 
-  bool8 abortIK = false; // unused: libGTASA's DWARF (853, const 0)
   if (currTarget && ((pWeaponInfo->GetWeaponFireType() == FIRETYPE_MELEE &&
                       (!pPlayerPed->GetPedIntelligence()->GetTaskFighting() ||
                        targetOnGround)) ||
@@ -822,7 +827,7 @@ LOOK_AT:
         if (currTarget->GetIsTypePed())
           boneTag = BONETAG_HEAD;
         g_ikChainMan.LookAt("ProcPlyrWeapon", pPlayerPed, currTarget,
-                            PLAYER_WEAPON_LOOK_TIME, boneTag, NULL, false,
+                            PLAYER_WEAPON_LOOK_TIME, boneTag, nullptr, false,
                             LOOK_AT_DEFAULT_SPEED, LOOK_AT_DEFAULT_BLEND_TIME,
                             LOOK_AT_DEFAULT_PRIORITY, false);
       }
@@ -928,39 +933,10 @@ void CTaskSimplePlayerOnFoot::PlayIdleAnimations(CPlayerPed *pPlayerPed) {
   }
 }
 
-// This file's copy of CTaskSimpleFight::GetCurrentCommand (685740) is emitted
-// for this function. Accepted as readable (maintainer, 2026-11-24; was
-// FAKEMATCH #2193). public members read directly (m_pPedIntelligence,
-// m_pEntLockOnTarget) where Android has GetPedIntelligence() and
-// GetWeaponLockOnTarget(): each inline getter's result is one more symbol in
-// C2's tables, and those numbers order the terms of the three-term sums here
-// (the dot products and the break-fight distance's MagnitudeSqr), so with the
-// getters the sums come out in other orders. m_pPlayerData is protected, and
-// keeps its getter. With that, Android's constructors and DotProduct operand
-// orders are the original's. (s24, 2026-11-13) Of the 128 getter/member subsets
-// of the seven reads, two match: all seven members, and the same with the
-// getter for the break-fight test's `->GetPosition()` read. (fmw) Android's
-// line table puts every load of the three members on Ped.h's getter lines, none
-// on TaskPlayer.cpp's. (tagm, 2026-11-16) So that read is Android's
-// GetWeaponLockOnTarget() (libGTASA's 1118 keeps one inlined getter for the
-// line's two reads, the second CSE'd away); the tag covers the other six reads.
-// (gpd, 2026-11-16) libGTASA has an inlined getter entry at each of the six:
-// GetPedIntelligence at 1022 (the fight task) and 1219 (the duck),
-// GetWeaponLockOnTarget at 1072, 1093, 1118 (the break-fight test's first read)
-// and 1203 (the idle count's test). So the original called the getters there
-// too. Not exact: a getter at either of the first two is 1100+ bytes off (from
-// +20), and with those direct any getter among the other four is 6 bytes off
-// (+56c); Android's ternary steps, its LimitRadianAngle(fStickAngle -
-// Orientation), MIN and idle-test order don't help.
 void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed) {
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-  // libGTASA reads this through GetPedIntelligence() (inlined record at 1022;
-  // its only row is GetTaskFighting's, 1022:67, where an r15c splice of the
-  // member adds the load at 45; its DWARF declares CPed::m_pPedIntelligence
-  // protected, Ped.h:670); with the getter cl 13 is 1131 bytes off from +20
   CTaskSimpleFight *pFightTask =
-      pPlayerPed->m_pPedIntelligence->GetTaskFighting();
-  if (pFightTask == NULL)
+      pPlayerPed->GetPedIntelligence()->GetTaskFighting();
+  if (pFightTask == nullptr)
     return;
 
   bool bForceEndFight = false;
@@ -1001,12 +977,8 @@ void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed) {
     }
   }
   // PC's mouse aiming where Android tests for a keyboard
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-  // libGTASA calls GetWeaponLockOnTarget() here (inlined record at 1072, no
-  // main-file row at the member's column; an r15c splice of the member adds
-  // one); with the getter cl 13 is 1151 bytes off from +20
-  else if (pPlayerPed->m_pEntLockOnTarget ||
-           (CCamera::m_bUseMouse3rdPerson && pPad->GetTarget())) {
+  else if (pPlayerPed->GetWeaponLockOnTarget() ||
+           (CCamera::UseMouseForPed(pPlayerPed) && pPad->GetTarget())) {
     moveBlendRatio = vec2dStickVector.Magnitude();
     if (moveBlendRatio > 0.0f) {
       if (moveBlendRatio > 1.0f)
@@ -1027,14 +999,8 @@ void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed) {
     }
   }
 
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-  // libGTASA calls GetWeaponLockOnTarget() here (inlined record at 1093, no
-  // main-file row at the member's column; an r15c splice of the member adds
-  // one); with the getter here, or at any one, any pair or all of the three
-  // tagged reads below, cl 13 is 6 bytes off at +56c: the break-fight
-  // MagnitudeSqr sum loads its terms in another order
-  if (pPlayerPed->m_pEntLockOnTarget ||
-      (CCamera::m_bUseMouse3rdPerson && pPad->GetTarget())) {
+  if (pPlayerPed->GetWeaponLockOnTarget() ||
+      (CCamera::UseMouseForPed(pPlayerPed) && pPad->GetTarget())) {
     diff =
         vec2dStickVector.y - pPlayerPed->GetPlayerData()->m_vecFightMovement.y;
     if (CMaths::Abs(diff) > maxAccel) {
@@ -1054,12 +1020,7 @@ void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed) {
     } else
       pPlayerPed->GetPlayerData()->m_vecFightMovement.x = vec2dStickVector.x;
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-    // libGTASA calls GetWeaponLockOnTarget() for the first test (inlined record
-    // at 1118; our text's r15c compile has none, as clang folds the second call
-    // into this read; no row at the member's column); see the tag on the first
-    // lock-on test
-    if ((pPlayerPed->m_pEntLockOnTarget &&
+    if ((pPlayerPed->GetWeaponLockOnTarget() &&
          (pPlayerPed->GetWeaponLockOnTarget()->GetPosition() -
           pPlayerPed->GetPosition())
                  .MagnitudeSqr() > FIGHTER_LOCKON_BREAKFIGHT_DISTSQR &&
@@ -1097,11 +1058,7 @@ void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed) {
       pPlayerPed->m_fDesiredHeading = CGeneral::LimitRadianAngle(fStickAngle);
     }
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-    // libGTASA calls GetWeaponLockOnTarget() here (inlined record at 1203, rows
-    // 1203:6/43 as a splice of the getter gives them; the member adds a row at
-    // its column); see the tag on the first lock-on test
-    if (!pPlayerPed->m_pEntLockOnTarget && vec2dStickVector.y <= 0.0f &&
+    if (!pPlayerPed->GetWeaponLockOnTarget() && vec2dStickVector.y <= 0.0f &&
         pFightTask->GetCurrentCommand() < MCOMMAND_ATTACK_1)
       m_nFightIdleMoveCount += CTimer::GetTimeElapsedInMilliseconds();
     else
@@ -1110,47 +1067,34 @@ void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed) {
     if (pPad->GetSprint() || pPad->GetDuck() || bForceEndFight ||
         vec2dStickVector.y > 0.0f ||
         m_nFightIdleMoveCount >= FIGHTER_NOLOCK_BREAKFIGHT_COUNTER) {
-      // libGTASA's rows: an `if(` calls GetSprint (1210:13) and the select sits
-      // on the next if's condition (1212:7). A splice gives that only with a
-      // store in the first if (an empty one moves the select to the arm), which
-      // the second overwrites. Accepted as readable (maintainer, 2026-11-24;
-      // was FAKEMATCH #3759). the stored value is in neither binary (both
-      // compilers drop the dead store, and any value gives the same rows and
-      // bytes); SPRINTAWAY is invented, from the lock-on block's sprint test
-      if (pPad->GetSprint())
-        nBreakOutCommand = MCOMMAND_END_SPRINTAWAY;
       if (moveBlendRatio > FIGHTER_RUNAWAY_STICK)
         nBreakOutCommand = MCOMMAND_END_RUNAWAY;
       else
         nBreakOutCommand = MCOMMAND_END_QUICK;
       if (pPad->DuckJustDown() && CTaskSimpleDuck::CanPedDuck(pPlayerPed)) {
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-        // libGTASA reads this through GetPedIntelligence() (inlined record at
-        // 1219, only SetTaskDuckSecondary's row 1219:39; the member adds a load
-        // row at 17); see the tag on the first lock-on test
-        pPlayerPed->m_pPedIntelligence->SetTaskDuckSecondary(0);
+        pPlayerPed->GetPedIntelligence()->SetTaskDuckSecondary(0);
         nBreakOutCommand = MCOMMAND_END_DUCK;
       }
     }
   }
 
   if (nBreakOutCommand > 0)
-    pFightTask->ControlFight(NULL, nBreakOutCommand);
+    pFightTask->ControlFight(nullptr, nBreakOutCommand);
   // PC tests the absolute value against 0
   else if (CMaths::Abs(pPlayerPed->GetPlayerData()->m_vecFightMovement.y) >
                0.0f &&
            CMaths::Abs(pPlayerPed->GetPlayerData()->m_vecFightMovement.y) >
                CMaths::Abs(pPlayerPed->GetPlayerData()->m_vecFightMovement.x)) {
     if (pPlayerPed->GetPlayerData()->m_vecFightMovement.y < 0.0f)
-      pFightTask->ControlFight(NULL, MCOMMAND_MOVE_FWD);
+      pFightTask->ControlFight(nullptr, MCOMMAND_MOVE_FWD);
     else
-      pFightTask->ControlFight(NULL, MCOMMAND_MOVE_BACK);
+      pFightTask->ControlFight(nullptr, MCOMMAND_MOVE_BACK);
   } else if (CMaths::Abs(pPlayerPed->GetPlayerData()->m_vecFightMovement.x) >
              0.0f) {
     if (pPlayerPed->GetPlayerData()->m_vecFightMovement.x > 0.0f)
-      pFightTask->ControlFight(NULL, MCOMMAND_MOVE_RIGHT);
+      pFightTask->ControlFight(nullptr, MCOMMAND_MOVE_RIGHT);
     else
-      pFightTask->ControlFight(NULL, MCOMMAND_MOVE_LEFT);
+      pFightTask->ControlFight(nullptr, MCOMMAND_MOVE_LEFT);
   }
 }
 
@@ -1161,7 +1105,7 @@ void CTaskSimplePlayerOnFoot::PlayerControlFighter(CPlayerPed *pPlayerPed) {
 void CTaskSimplePlayerOnFoot::PlayerControlZeldaWeapon(CPlayerPed *pPlayerPed) {
   CTaskSimpleUseGun *pGunTask =
       pPlayerPed->GetPedIntelligence()->GetTaskUseGun();
-  if (pGunTask == NULL)
+  if (pGunTask == nullptr)
     return;
   if (pPlayerPed->m_pAttachToEntity)
     return;
@@ -1239,7 +1183,7 @@ void CTaskSimplePlayerOnFoot::PlayerControlDucked(CPlayerPed *pPlayerPed) {
   CTaskSimpleDuck *pDuckTask =
       (CTaskSimpleDuck *)pPlayerPed->GetPedIntelligence()
           ->GetTaskSecondaryDuck();
-  if (pDuckTask == NULL)
+  if (pDuckTask == nullptr)
     return;
 
   CPad *pPad = pPlayerPed->GetPadFromPlayer();
@@ -1354,26 +1298,12 @@ void CTaskSimplePlayerOnFoot::PlayerControlDucked(CPlayerPed *pPlayerPed) {
 void CTaskSimplePlayerOnFoot::PlayerControlZelda(CPlayerPed *pPlayerPed,
                                                  const bool bMoveOnly) {
   // PC reads the camera's orientation before anything else.
-  // Accepted as the original's: ME, mobile edited the function here
-  // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
-  // libGTASA's DWARF has no fCamOrientation (Android subtracts
-  // TheCamera.Orientation in place, as libGTASA's code does); read there, cl's
-  // code differs from +1f7. libGTASA's version of this function was edited for
-  // mobile (its phone test, bUsingPhone and pTaskPrimary), so PC's text may
-  // differ here
   float fCamOrientation = TheCamera.Orientation;
   pPlayerPed->GetPlayerData()->m_vecFightMovement = CVector2D(0.0f, 0.0f);
   CPad *pPad = pPlayerPed->GetPadFromPlayer();
   float moveBlendRatio;
   float fStickX = pPad->GetPedWalkLeftRight();
   float fStickY = pPad->GetPedWalkUpDown();
-  // Accepted as the original's, one of equal forms: class T, maintainer
-  // 2026-11-20 on #3296 (was FAKEMATCH #2933). The bare braces give
-  // vec2DStickVector libGTASA's block scope (DWARF 1450); there the block is
-  // the attach test's else arm (rows 1446-1451, two tabs in), but PC reads the
-  // stick and its magnitude before it tests the attachment, so no arm can hold
-  // it. The alternative, vec2DStickVector at function level, gives the same
-  // bytes.
   {
     CVector2D vec2DStickVector(fStickX, fStickY);
     moveBlendRatio = vec2DStickVector.Magnitude() / PLAYER_STICK_PER_MOVE_BLEND;
@@ -1432,11 +1362,6 @@ void CTaskSimplePlayerOnFoot::PlayerControlZelda(CPlayerPed *pPlayerPed,
   }
 
   pPlayerPed->SetRealMoveAnim();
-  // The DWARF's names, both unused: leftovers of a skating move
-  CAnimBlendAssociation *pSkateLeft = RpAnimBlendClumpGetAssociation(
-      (RpClump *)pPlayerPed->GetRwObject(), PLAYER_SKATE_LEFT_ANIM);
-  CAnimBlendAssociation *pSkateRight = RpAnimBlendClumpGetAssociation(
-      (RpClump *)pPlayerPed->GetRwObject(), PLAYER_SKATE_RIGHT_ANIM);
 
   if (pPad->DuckJustDown() && CTaskSimpleDuck::CanPedDuck(pPlayerPed) &&
       !bMoveOnly)
@@ -1506,17 +1431,17 @@ bool CTaskSimplePlayerOnFoot::ProcessPed(CPed *pPed) {
 
 CTaskSimpleSwim::CTaskSimpleSwim(const CVector *pTargetPos, CPed *pTargetPed)
     : CTaskSimple(), m_bAddedIdleAnim(false), m_bAnimsReferenced(false),
-      m_fControlSpeed(-1.0f), m_fDiveAngle(0.0f), m_fRollAngle(0.0f),
-      m_vecTargetPos(0.0f, 0.0f, 0.0f), m_fPitchTorso(0.0f), m_fRollTorso(0.0f),
-      m_fStopTimer(0.0f), m_fDiveSurfaceSpeed(0.0f), m_pClimbEnt(NULL),
-      m_pTargetPed(pTargetPed), m_nSwimTimer(0) {
+      m_fControlSpeed(-1.0f), m_vecTargetPos(0.0f, 0.0f, 0.0f),
+      m_pTargetPed(pTargetPed), m_fDiveAngle(0.0f), m_fRollAngle(0.0f),
+      m_fPitchTorso(0.0f), m_fRollTorso(0.0f), m_fDiveSurfaceSpeed(0.0f),
+      m_pClimbEnt(nullptr), m_fStopTimer(0.0f), m_nSwimTimer(0) {
   m_nSwimState = SWIM_IDLE;
   m_nSwimAnim = ANIM_STD_NUM;
   if (pTargetPos)
     m_vecTargetPos = *pTargetPos;
   if (m_pTargetPed)
     REGREF(m_pTargetPed, (CEntity **)&m_pTargetPed);
-  m_pFxSys = NULL;
+  m_pFxSys = nullptr;
   m_playedDiveSplash = false;
   fDistanceOffset = 0.0f;
 }
@@ -1583,7 +1508,7 @@ bool CTaskSimpleSwim::ProcessPed(CPed *pPed) {
   }
 
   if (m_fStopTimer > SWIM_STOP_TIME || pPed->m_nPedFlags.bInVehicle) {
-    CAnimBlendAssociation *pAnim = NULL;
+    CAnimBlendAssociation *pAnim = nullptr;
     if (m_nSwimAnim != ANIM_STD_NUM)
       pAnim = RpAnimBlendClumpGetAssociation((RpClump *)pPed->m_pRwObject,
                                              m_nSwimAnim);
@@ -1663,9 +1588,9 @@ bool CTaskSimpleSwim::ProcessPed(CPed *pPed) {
     ProcessControlAI(pPed);
     if (m_nSwimState == SWIM_UNDERWATER) {
       CPedDamageResponseCalculator damageResponseCalculator(
-          NULL, CTimer::GetTimeStep(), WEAPONTYPE_DROWNING, PED_SPHERE_CHEST,
+          nullptr, CTimer::GetTimeStep(), WEAPONTYPE_DROWNING, PED_SPHERE_CHEST,
           false);
-      CEventDamage event(NULL, CTimer::GetTimeInMilliseconds(),
+      CEventDamage event(nullptr, CTimer::GetTimeInMilliseconds(),
                          WEAPONTYPE_DROWNING, PED_SPHERE_CHEST, 0, false,
                          pPed->m_nPedFlags.bInVehicle);
       if (event.AffectsPed(pPed))
@@ -1733,7 +1658,7 @@ void CTaskSimpleSwim::ProcessControlInput(CPlayerPed *pPlayerPed) {
       m_fDiveSurfaceSpeed = 0.0f;
     break;
   case SWIM_UNDERWATER:
-    if (CCamera::m_bUseMouse3rdPerson) {
+    if (CCamera::UseMouseForPed(pPlayerPed)) {
       CVector vecCamFront = TheCamera.Cams[TheCamera.ActiveCam].Front;
       if (TheCamera.GetLookDirection() != LOOKING_FORWARD) {
         vecCamFront *= -1.0f;
@@ -1865,7 +1790,7 @@ void CTaskSimpleSwim::ProcessControlInput(CPlayerPed *pPlayerPed) {
       }
     }
 
-    if (CCamera::m_bUseMouse3rdPerson) {
+    if (CCamera::UseMouseForPed(pPlayerPed)) {
       pPlayerPed->m_fDesiredHeading =
           CMaths::ATan2(-TheCamera.Cams[TheCamera.ActiveCam].Front.x,
                         TheCamera.Cams[TheCamera.ActiveCam].Front.y);
@@ -1941,9 +1866,9 @@ void CTaskSimpleSwim::ProcessControlInput(CPlayerPed *pPlayerPed) {
       CVector vec2 =
           pPlayerPed->GetPosition() - pPlayerPed->GetMatrix().GetForward();
       if (CWaterLevel::GetWaterLevel(vec1.x, vec1.y, vec1.z, &fWaterZ1, true,
-                                     NULL) &&
+                                     nullptr) &&
           CWaterLevel::GetWaterLevel(vec2.x, vec2.y, vec2.z, &fWaterZ2, true,
-                                     NULL))
+                                     nullptr))
         m_fDiveAngle =
             CMaths::ATan2(fWaterZ1 - fWaterZ2, 2.0f) * SURFACE_DIVE_ANGLE_MULT;
     }
@@ -2051,7 +1976,7 @@ void CTaskSimpleSwim::ProcessControlAI(CPed *pPed) {
         CTaskSimpleClimb::TestForClimb(pPed, m_vecEdge, m_fEdgeHeading,
                                        m_nEdgeSurfaceType, true))
       m_nSwimState = SWIM_JUMP;
-  } else if (pPed->m_nPedFlags.bCanClimbOntoBoat &&
+  } else if (pPed->m_nPedFlags.bCanClimbOntoBoat && m_pTargetPed &&
              !m_pTargetPed->m_nPhysicalFlags.bIsInWater &&
              (m_vecTargetPos - pPed->GetPosition()).Magnitude2D() <
                  SWIM_CLIMB_ONTO_BOAT_DIST) {
@@ -2078,7 +2003,7 @@ void CTaskSimpleSwim::ProcessSwimAnims(CPed *pPed) {
   CAnimBlendAssociation *pIdle = RpAnimBlendClumpGetAssociation(
       (RpClump *)pPed->m_pRwObject, ANIM_STD_IDLE_SWIM);
   if (!m_bAddedIdleAnim) {
-    if (pIdle == NULL)
+    if (pIdle == nullptr)
       pIdle = CAnimManager::BlendAnimation(
           (RpClump *)pPed->m_pRwObject, ANIM_STD_PED, ANIM_STD_IDLE_SWIM, 8.0f);
     if (pIdle && pIdle->GetBlendAmount() >= 1.0f)
@@ -2087,13 +2012,13 @@ void CTaskSimpleSwim::ProcessSwimAnims(CPed *pPed) {
                                    ABA_FLAG_ISPARTIAL, -8.0f);
     if (pPed->GetWeapon()->m_pWeaponFxSys) {
       pPed->GetWeapon()->m_pWeaponFxSys->Kill();
-      pPed->GetWeapon()->m_pWeaponFxSys = NULL;
+      pPed->GetWeapon()->m_pWeaponFxSys = nullptr;
     }
     float fWaterZPos = 0.0f;
     if (pPed->IsPlayer() && m_nSwimState == SWIM_IDLE &&
         CWaterLevel::GetWaterLevel(pPed->GetPosition().x, pPed->GetPosition().y,
                                    pPed->GetPosition().z, &fWaterZPos, true,
-                                   NULL)) {
+                                   nullptr)) {
       if (pPed->GetPosition().z < fWaterZPos - SWIM_START_UWATER_DEPTH)
         m_nSwimState = SWIM_UNDERWATER;
     }
@@ -2105,7 +2030,7 @@ void CTaskSimpleSwim::ProcessSwimAnims(CPed *pPed) {
   if (!m_bAnimsReferenced) {
     CAnimBlock *pAnimBlock =
         CAnimManager::GetAnimBlendAssoc(ANIM_SWIM_PED)->GetAnimBlock();
-    if (pAnimBlock == NULL)
+    if (pAnimBlock == nullptr)
       pAnimBlock = CAnimManager::GetAnimationBlock(
           CAnimManager::GetAnimBlockName(ANIM_SWIM_PED));
     int32 blockIndex = (int32)(pAnimBlock - CAnimManager::ms_aAnimBlocks);
@@ -2144,7 +2069,7 @@ void CTaskSimpleSwim::ProcessSwimAnims(CPed *pPed) {
         float fWaterZPos = 0.0f;
         if (CWaterLevel::GetWaterLevel(
                 pPed->GetPosition().x, pPed->GetPosition().y,
-                pPed->GetPosition().z, &fWaterZPos, true, NULL) &&
+                pPed->GetPosition().z, &fWaterZPos, true, nullptr) &&
             fWaterZPos > pPed->GetPosition().z + SWIM_CLIMB_GRAB_MAX_DEPTH)
           m_nSwimState = SWIM_IDLE;
       } else
@@ -2182,7 +2107,7 @@ void CTaskSimpleSwim::ProcessSwimAnims(CPed *pPed) {
         m_fDiveSurfaceSpeed < 0.0f) {
       pAnim = RpAnimBlendClumpGetAssociation((RpClump *)pPed->m_pRwObject,
                                              ANIM_SWIM_UWATER);
-      if (pAnim == NULL) {
+      if (pAnim == nullptr) {
         CAnimManager::BlendAnimation((RpClump *)pPed->m_pRwObject,
                                      ANIM_SWIM_PED, ANIM_SWIM_UWATER, 1000.0f);
         // PC tests the idle first
@@ -2205,7 +2130,7 @@ void CTaskSimpleSwim::ProcessSwimAnims(CPed *pPed) {
               1.0f) {
         pAnim = RpAnimBlendClumpGetAssociation((RpClump *)pPed->m_pRwObject,
                                                ANIM_SWIM_UWATER);
-        if (pAnim == NULL || pAnim->GetBlendDelta() < 0.0f ||
+        if (pAnim == nullptr || pAnim->GetBlendDelta() < 0.0f ||
             pAnim->GetBlendAmount() == 0.0f)
           pAnim = CAnimManager::BlendAnimation((RpClump *)pPed->m_pRwObject,
                                                ANIM_SWIM_PED, ANIM_SWIM_UWATER,
@@ -2221,7 +2146,7 @@ void CTaskSimpleSwim::ProcessSwimAnims(CPed *pPed) {
       } else {
         pAnim = RpAnimBlendClumpGetAssociation((RpClump *)pPed->m_pRwObject,
                                                ANIM_SWIM_UWATER_IDLE);
-        if (pAnim == NULL || pAnim->GetBlendDelta() < 0.0f ||
+        if (pAnim == nullptr || pAnim->GetBlendDelta() < 0.0f ||
             pAnim->GetBlendAmount() == 0.0f)
           CAnimManager::BlendAnimation((RpClump *)pPed->m_pRwObject,
                                        ANIM_SWIM_PED, ANIM_SWIM_UWATER_IDLE,
@@ -2354,7 +2279,7 @@ void CTaskSimpleSwim::ProcessSwimmingResistance(CPed *pPed) {
   case SWIM_JUMP:
     pAnim = RpAnimBlendClumpGetAssociation((RpClump *)pPed->m_pRwObject,
                                            ANIM_STD_CLIMB_GRAB);
-    if (pAnim == NULL)
+    if (pAnim == nullptr)
       pAnim = RpAnimBlendClumpGetAssociation((RpClump *)pPed->m_pRwObject,
                                              ANIM_SWIM_JUMP);
     if (pAnim && pAnim->GetCurrentTime() < pAnim->GetTotalTime() &&
@@ -2396,7 +2321,7 @@ void CTaskSimpleSwim::ProcessSwimmingResistance(CPed *pPed) {
   float fWaterZPos = 0.0f;
   if (CWaterLevel::GetWaterLevel(vecNewPos.x, vecNewPos.y,
                                  pPed->GetPosition().z, &fWaterZPos, true,
-                                 NULL)) {
+                                 nullptr)) {
     if (m_nSwimState == SWIM_UNDERWATER && !(m_fDiveSurfaceSpeed < 0.0f)) {
       if (fWaterZPos < pPed->GetPosition().z + SWIM_SURFACE_UWATER_HEIGHT &&
           m_fDiveAngle > PI / 4.0f) {
@@ -2484,7 +2409,7 @@ void CTaskSimpleSwim::CreateFxSystem(CPed *pPed, RwMatrix *pMat) {
 void CTaskSimpleSwim::DestroyFxSystem() {
   if (m_pFxSys) {
     m_pFxSys->Kill();
-    m_pFxSys = NULL;
+    m_pFxSys = nullptr;
   }
 }
 
@@ -2509,7 +2434,7 @@ void CTaskSimpleSwim::ProcessEffects(CPed *pPed) {
     pMat->pos.y = ripplePos.y;
     pMat->pos.z = ripplePos.z;
     RwMatrixUpdate(pMat);
-    if (m_pFxSys == NULL)
+    if (m_pFxSys == nullptr)
       CreateFxSystem(pPed, pMat);
     if (m_pFxSys) {
       m_pFxSys->SetMatrix(pMat);
@@ -2542,7 +2467,7 @@ void CTaskSimpleSwim::ProcessEffects(CPed *pPed) {
                                       FX_LIGHT_MULT_FULL, FX_LIGHT_MULT_LIMIT,
                                       false);
       pPed->m_PedAudioEntity.AddAudioEvent(AUDIO_EVENT_PED_SWIM_WAKE, 0.0f,
-                                           1.0f, NULL, 0, 0, 0);
+                                           1.0f, nullptr, 0, 0, 0);
 
       if (m_nSwimState == SWIM_CRAWL && strokeFrames > 0) {
         RpHAnimHierarchy *pHierarchy =
@@ -2563,38 +2488,42 @@ void CTaskSimpleSwim::ProcessEffects(CPed *pPed) {
         float pedZ = pPed->GetPosition().z;
         if (CMaths::Abs(pRHandPos->z - pedZ) < SWIM_STROKE_SPLASH_HEIGHT) {
           FxSystem_c *fxSysPtr =
-              g_fxMan.CreateFxSystem("water_swim", pRHandPos, NULL, false);
+              g_fxMan.CreateFxSystem("water_swim", pRHandPos, nullptr, false);
           if (fxSysPtr) {
             fxSysPtr->PlayAndKill();
             pPed->m_PedAudioEntity.AddAudioEvent(
-                AUDIO_EVENT_PED_SWIM_STROKE_SPLASH, 0.0f, 1.0f, NULL, 0, 0, 0);
+                AUDIO_EVENT_PED_SWIM_STROKE_SPLASH, 0.0f, 1.0f, nullptr, 0, 0,
+                0);
           }
         }
         if (CMaths::Abs(pLHandPos->z - pedZ) < SWIM_STROKE_SPLASH_HEIGHT) {
           FxSystem_c *fxSysPtr =
-              g_fxMan.CreateFxSystem("water_swim", pLHandPos, NULL, false);
+              g_fxMan.CreateFxSystem("water_swim", pLHandPos, nullptr, false);
           if (fxSysPtr) {
             fxSysPtr->PlayAndKill();
             pPed->m_PedAudioEntity.AddAudioEvent(
-                AUDIO_EVENT_PED_SWIM_STROKE_SPLASH, 0.0f, 1.0f, NULL, 0, 0, 0);
+                AUDIO_EVENT_PED_SWIM_STROKE_SPLASH, 0.0f, 1.0f, nullptr, 0, 0,
+                0);
           }
         }
         if (CMaths::Abs(pRFootPos->z - pedZ) < SWIM_STROKE_SPLASH_HEIGHT) {
           FxSystem_c *fxSysPtr =
-              g_fxMan.CreateFxSystem("water_swim", pRFootPos, NULL, false);
+              g_fxMan.CreateFxSystem("water_swim", pRFootPos, nullptr, false);
           if (fxSysPtr) {
             fxSysPtr->PlayAndKill();
             pPed->m_PedAudioEntity.AddAudioEvent(
-                AUDIO_EVENT_PED_SWIM_STROKE_SPLASH, 0.0f, 1.0f, NULL, 0, 0, 0);
+                AUDIO_EVENT_PED_SWIM_STROKE_SPLASH, 0.0f, 1.0f, nullptr, 0, 0,
+                0);
           }
         }
         if (CMaths::Abs(pLFootPos->z - pedZ) < SWIM_STROKE_SPLASH_HEIGHT) {
           FxSystem_c *fxSysPtr =
-              g_fxMan.CreateFxSystem("water_swim", pLFootPos, NULL, false);
+              g_fxMan.CreateFxSystem("water_swim", pLFootPos, nullptr, false);
           if (fxSysPtr) {
             fxSysPtr->PlayAndKill();
             pPed->m_PedAudioEntity.AddAudioEvent(
-                AUDIO_EVENT_PED_SWIM_STROKE_SPLASH, 0.0f, 1.0f, NULL, 0, 0, 0);
+                AUDIO_EVENT_PED_SWIM_STROKE_SPLASH, 0.0f, 1.0f, nullptr, 0, 0,
+                0);
           }
         }
       }
@@ -2604,7 +2533,7 @@ void CTaskSimpleSwim::ProcessEffects(CPed *pPed) {
         g_fx.TriggerWaterSplash(splashPos);
         m_playedDiveSplash = true;
         pPed->m_PedAudioEntity.AddAudioEvent(AUDIO_EVENT_PED_SWIM_DIVE_SPLASH,
-                                             0.0f, 1.0f, NULL, 0, 0, 0);
+                                             0.0f, 1.0f, nullptr, 0, 0, 0);
       }
     } else if (m_nSwimState == SWIM_UNDERWATER) {
       int32 chance = SWIM_AI_BUBBLE_CHANCE;

@@ -65,7 +65,8 @@ public:
   CAcquaintance(const CAcquaintance &);
   ~CAcquaintance() {}
   CAcquaintance &operator=(const CAcquaintance &src) {
-    From(src);
+    if (this != &src)
+      From(src);
     return *this;
   }
   void Initialise() {
@@ -94,7 +95,7 @@ private:
   }
 };
 
-extern char *aPedTypeNames[PEDTYPE_LAST_PEDTYPE];
+extern const char *aPedTypeNames[PEDTYPE_LAST_PEDTYPE];
 
 class CPedType {
   CAcquaintance m_acquaintances;

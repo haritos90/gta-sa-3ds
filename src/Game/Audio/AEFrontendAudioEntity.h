@@ -32,6 +32,6 @@ public:
   Bool8 IsLoadingTuneActive();
   void AddAudioEvent(tAudioEvent AudioEvent, float fVolumeOffsetdB,
                      float fFrequencyScaling);
-  virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime);
+  void UpdateParameters(CAESound *pSound, Int16 PlayTime) override;
   Bool8 IsRadioTuneSoundActive();
 };

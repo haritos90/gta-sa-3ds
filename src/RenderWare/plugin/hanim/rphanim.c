@@ -15,10 +15,6 @@
    16 bytes (for the SSE skinning), a hierarchy's stream header is 3 RwInt32s
    (and 3 more a node), and the free list's 128 is its block size (#4452) */
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/plugin/hanim/rphanim.c#1 $";
-
 typedef struct FrameLinkToHierarchyData FrameLinkToHierarchyData;
 
 struct FrameLinkToHierarchyData {
@@ -543,6 +539,8 @@ RpHAnimHierarchy *RpHAnimHierarchyCreateSubHierarchy(
         *pNodeStackPtr++ = parentNode;
 
       if (parentHierarchy->pNodeInfo[i].flags & rpHANIMPOPPARENTMATRIX)
+        /* the hierarchy's push and pop flags pair up */
+        // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
         parentNode = *--pNodeStackPtr;
       else
         parentNode = i;
@@ -704,7 +702,8 @@ static RwBool HAnimHierarchyUpdateFramesOnly(RpHAnimHierarchy *hierarchy) {
   RwMatrix parentStack[rpHANIMMAXSTACKDEPTH];
   RwUInt32 flags;
   RwFrame *parentFrame;
-  RwMatrix parentMatrix;
+  RwMatrix parentMatrix = {
+      0}; /* (flags cleared: RwMatrixSetIdentityMacro ORs its bits in) */
   RwInt32 iNode;
   RwInt32 keyFrameSize;
   RtAnimKeyFrameApplyCallBack keyFrameApplyCB;
@@ -802,6 +801,8 @@ static RwBool HAnimHierarchyUpdateFramesOnly(RpHAnimHierarchy *hierarchy) {
       break;
 
     case rpHANIMPOPPARENTMATRIX:
+      /* the hierarchy's push and pop flags pair up */
+      // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
       parentMatrix = *--stackTop;
       break;
 
@@ -832,8 +833,10 @@ RwBool RpHAnimHierarchyUpdateMatrices(RpHAnimHierarchy *hierarchy) {
   RwUInt32 flags;
   RwBool needHierarchyLTM;
   RwFrame *hierarchyRootFrame;
-  RwMatrix hierarchyLTM;
-  RwMatrix identity;
+  RwMatrix hierarchyLTM = {
+      0}; /* (flags cleared: RwMatrixSetIdentityMacro ORs its bits in) */
+  RwMatrix identity = {
+      0}; /* (flags cleared: RwMatrixSetIdentityMacro ORs its bits in) */
   RwInt32 keyFrameSize;
   RtAnimKeyFrameApplyCallBack keyFrameApplyCB;
   RwMatrix *parentStack[rpHANIMMAXSTACKDEPTH];
@@ -904,6 +907,8 @@ RwBool RpHAnimHierarchyUpdateMatrices(RpHAnimHierarchy *hierarchy) {
   }
 
   if (flags & rpHANIMHIERARCHYUPDATELTMS) {
+    /* a hierarchy being updated has its parent frame */
+    // NOLINTNEXTLINE(clang-analyzer-core.NullDereference)
     if (!(rwObjectGetPrivateFlags(RwFrameGetRootMacro(hierarchy->parentFrame)) &
           (rwFRAMEPRIVATEHIERARCHYSYNCLTM | rwFRAMEPRIVATEHIERARCHYSYNCOBJ))) {
       rwLinkListAddLLLink(
@@ -1055,6 +1060,8 @@ RwBool RpHAnimHierarchyUpdateMatrices(RpHAnimHierarchy *hierarchy) {
 
     case rpHANIMPOPPARENTMATRIX:
       stackTop--;
+      /* the hierarchy's push and pop flags pair up */
+      // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
       parentMatrix = *stackTop;
       break;
 

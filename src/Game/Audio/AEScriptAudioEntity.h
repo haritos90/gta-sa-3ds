@@ -12,14 +12,14 @@ class CAESound;
 class CPhysical;
 class CVector;
 
-typedef struct {
+struct tMissionSlotSettings {
   CVector vAudioPosition;
   CPhysical *pAttachedPhysical;
   CAESound *pSound;
   tAudioEvent AudioEvent;
   int BankID;
   int SoundID;
-} tMissionSlotSettings;
+};
 
 // the mission audio slots the scripts load sounds into (m_MissionSlotSettings).
 // Real name unknown: Android has the literal
@@ -52,7 +52,7 @@ public:
     m_bMiniGameOneShotTriggered = false;
     m_fCraneVolume = 0.0f;
     m_fCraneFrequencyScaling = 1.0f;
-    m_pCrane = NULL;
+    m_pCrane = nullptr;
     m_bInACrane = false;
     m_fMissionSoundEnvelopePhase = 0.0f;
   }
@@ -61,7 +61,7 @@ public:
   void Reset();
   void Service();
   void AddAudioEvent(tAudioEvent AudioEvent);
-  virtual void UpdateParameters(CAESound *pSound, Int16 PlayTime);
+  void UpdateParameters(CAESound *pSound, Int16 PlayTime) override;
   void PreloadMissionAudio(UInt8 Slot, tAudioEvent ScriptSlotAudioEvent);
   UInt8 GetMissionAudioLoadingStatus(UInt8 Slot);
   void PlayLoadedMissionAudio(UInt8 Slot);

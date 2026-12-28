@@ -37,9 +37,11 @@ struct CWaterTriangle {
   Int16 Index1;
   Int16 Index2;
   Int16 Index3;
-  Int16 bToBeRendered : 1;
-  Int16 bInvisible : 1;
-  Int16 bLimitedDepth : 1;
+  // unsigned, so true reads back as 1 (PC's signed ones read -1, only ever
+  // tested as true or false; #5854)
+  UInt16 bToBeRendered : 1;
+  UInt16 bInvisible : 1;
+  UInt16 bLimitedDepth : 1;
 };
 
 struct CWaterQuad {
@@ -47,9 +49,11 @@ struct CWaterQuad {
   Int16 Index2;
   Int16 Index3;
   Int16 Index4;
-  Int16 bToBeRendered : 1;
-  Int16 bInvisible : 1;
-  Int16 bLimitedDepth : 1;
+  // unsigned, so true reads back as 1 (PC's signed ones read -1, only ever
+  // tested as true or false; #5854)
+  UInt16 bToBeRendered : 1;
+  UInt16 bInvisible : 1;
+  UInt16 bLimitedDepth : 1;
 };
 
 class CRenPar {

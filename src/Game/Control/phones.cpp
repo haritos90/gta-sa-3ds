@@ -69,7 +69,7 @@ void PhonePickUpCB(CAnimBlendAssociation *pAnim, void *pData) {
     CAnimManager::BlendAnimation((RpClump *)pCallBackPed->m_pRwObject,
                                  ANIM_STD_PED, ANIM_STD_PHONE_TALK, 8.0f);
 
-  pCallBackPed = NULL;
+  pCallBackPed = nullptr;
 }
 
 void PhonePutDownCB(CAnimBlendAssociation *pAnim, void *pData) {
@@ -98,7 +98,7 @@ void CPhoneInfo::Shutdown() {
 }
 
 bool CPhoneInfo::PhoneAtThisPosition(CVector vecPos) {
-  Int32 i, nNearestPhoneIndex = -1; // nNearestPhoneIndex unused
+  Int32 i;
   CVector vecOffset;
 
   for (i = 0; i < nNumPhones; i++) {
@@ -134,6 +134,11 @@ Int32 CPhoneInfo::GrabPhone(float CoorX, float CoorY) {
       nNearestPhoneIndex = i;
     }
   }
+
+  // no phone in range: PC went on with index -1 and wrote before ms_aPhone
+  // (nothing calls this)
+  if (nNearestPhoneIndex < 0)
+    return -1;
 
   ms_aPhone[nNearestPhoneIndex].nState = SCRIPT_DISABLED;
 
@@ -205,9 +210,9 @@ void CPhoneInfo::Initialise() {
   Int32 i;
 
   bDisplayingPhoneMessage = false;
-  pPhoneDisplayingMessages = NULL;
+  pPhoneDisplayingMessages = nullptr;
   bPickingUpPhone = false;
-  pCallBackPed = NULL;
+  pCallBackPed = nullptr;
 
   nNumPhones = 0;
   nNumScriptPhones = 0;
@@ -254,8 +259,8 @@ void CPhoneInfo::Update() {
   float PlayerX, PlayerY, NewHeading, DistSqr;
   CVector2D vecDiff;
   bool bPlayerOnFoot;
-  bool bIsRinging, bWasRinging;
-  UInt32 NewVal, OldVal;
+  bool bIsRinging;
+  UInt32 NewVal;
   CAnimBlendAssociation *pAnim;
   CPlayerPed *pPlayerPed = FindPlayerPed();
   CPlayerInfo *pPlayer = &CWorld::Players[CWorld::PlayerInFocus];
@@ -271,7 +276,7 @@ void CPhoneInfo::Update() {
     TheCamera.SetWideScreenOff();
 
     bDisplayingPhoneMessage = false;
-    pPhoneDisplayingMessages = NULL;
+    pPhoneDisplayingMessages = nullptr;
 
     pAnim = RpAnimBlendClumpGetAssociation((RpClump *)pPlayerPed->m_pRwObject,
                                            ANIM_STD_PHONE_TALK);
@@ -368,6 +373,8 @@ void CPhoneInfo::Update() {
           ms_aPhone[i].pEntity->GetMatrix().zz = 1.0f;
         ms_aPhone[i].pEntity->UpdateRwMatrix();
         ms_aPhone[i].pEntity->UpdateRwFrame();
+        break;
+      default:
         break;
       }
 

@@ -109,7 +109,7 @@ void CTheScripts::RemoveScriptEffectSystem(int32 ScriptEffectSystemIndex) {
 
   if (ActualIndex != -1) {
     ScriptEffectSystemArray[ActualIndex].bUsed = FALSE;
-    ScriptEffectSystemArray[ActualIndex].pFXSystem = NULL;
+    ScriptEffectSystemArray[ActualIndex].pFXSystem = nullptr;
   }
 }
 
@@ -148,7 +148,7 @@ int32 CTheScripts::AddScriptSearchLight(float NewSourceX, float NewSourceY,
 
   TIDYREF(ScriptSearchLightArray[Index].pSearchLightTargetEntity,
           (CEntity **)&ScriptSearchLightArray[Index].pSearchLightTargetEntity);
-  ScriptSearchLightArray[Index].pSearchLightTargetEntity = NULL;
+  ScriptSearchLightArray[Index].pSearchLightTargetEntity = nullptr;
 
   TIDYREF(ScriptSearchLightArray[Index].pSearchLightSourceEntity,
           (CEntity **)&ScriptSearchLightArray[Index].pSearchLightSourceEntity);
@@ -160,13 +160,13 @@ int32 CTheScripts::AddScriptSearchLight(float NewSourceX, float NewSourceY,
 
   TIDYREF(ScriptSearchLightArray[Index].pSearchLightBase,
           (CEntity **)&ScriptSearchLightArray[Index].pSearchLightBase);
-  ScriptSearchLightArray[Index].pSearchLightBase = NULL;
+  ScriptSearchLightArray[Index].pSearchLightBase = nullptr;
   TIDYREF(ScriptSearchLightArray[Index].pSearchLightHousing,
           (CEntity **)&ScriptSearchLightArray[Index].pSearchLightHousing);
-  ScriptSearchLightArray[Index].pSearchLightHousing = NULL;
+  ScriptSearchLightArray[Index].pSearchLightHousing = nullptr;
   TIDYREF(ScriptSearchLightArray[Index].pSearchLightBulb,
           (CEntity **)&ScriptSearchLightArray[Index].pSearchLightBulb);
-  ScriptSearchLightArray[Index].pSearchLightBulb = NULL;
+  ScriptSearchLightArray[Index].pSearchLightBulb = nullptr;
 
   NumberOfScriptSearchLights++;
 
@@ -196,21 +196,21 @@ void CTheScripts::RemoveScriptSearchLight(int32 ScriptSearchLightIndex) {
     TIDYREF(ScriptSearchLightArray[ActualIndex].pSearchLightTargetEntity,
             (CEntity **)&ScriptSearchLightArray[ActualIndex]
                 .pSearchLightTargetEntity);
-    ScriptSearchLightArray[ActualIndex].pSearchLightTargetEntity = NULL;
+    ScriptSearchLightArray[ActualIndex].pSearchLightTargetEntity = nullptr;
     TIDYREF(ScriptSearchLightArray[ActualIndex].pSearchLightSourceEntity,
             (CEntity **)&ScriptSearchLightArray[ActualIndex]
                 .pSearchLightSourceEntity);
-    ScriptSearchLightArray[ActualIndex].pSearchLightSourceEntity = NULL;
+    ScriptSearchLightArray[ActualIndex].pSearchLightSourceEntity = nullptr;
     TIDYREF(ScriptSearchLightArray[ActualIndex].pSearchLightBase,
             (CEntity **)&ScriptSearchLightArray[ActualIndex].pSearchLightBase);
-    ScriptSearchLightArray[ActualIndex].pSearchLightBase = NULL;
+    ScriptSearchLightArray[ActualIndex].pSearchLightBase = nullptr;
     TIDYREF(
         ScriptSearchLightArray[ActualIndex].pSearchLightHousing,
         (CEntity **)&ScriptSearchLightArray[ActualIndex].pSearchLightHousing);
-    ScriptSearchLightArray[ActualIndex].pSearchLightHousing = NULL;
+    ScriptSearchLightArray[ActualIndex].pSearchLightHousing = nullptr;
     TIDYREF(ScriptSearchLightArray[ActualIndex].pSearchLightBulb,
             (CEntity **)&ScriptSearchLightArray[ActualIndex].pSearchLightBulb);
-    ScriptSearchLightArray[ActualIndex].pSearchLightBulb = NULL;
+    ScriptSearchLightArray[ActualIndex].pSearchLightBulb = nullptr;
 
     NumberOfScriptSearchLights--;
   }
@@ -341,7 +341,7 @@ void CTheScripts::MoveSearchLightBetweenTwoPoints(int32 ScriptSearchLightIndex,
 
     TIDYREF(pSearchLight->pSearchLightTargetEntity,
             (CEntity **)&pSearchLight->pSearchLightTargetEntity);
-    pSearchLight->pSearchLightTargetEntity = NULL;
+    pSearchLight->pSearchLightTargetEntity = nullptr;
   }
 }
 
@@ -391,7 +391,7 @@ void CTheScripts::MoveSearchLightToPointAndStop(int32 ScriptSearchLightIndex,
 
     TIDYREF(pSearchLight->pSearchLightTargetEntity,
             (CEntity **)&pSearchLight->pSearchLightTargetEntity);
-    pSearchLight->pSearchLightTargetEntity = NULL;
+    pSearchLight->pSearchLightTargetEntity = nullptr;
   }
 }
 
@@ -411,7 +411,7 @@ void CTheScripts::AttachSearchlightToSearchlightObject(
 
     TIDYREF(pSearchLight->pSearchLightSourceEntity,
             (CEntity **)&pSearchLight->pSearchLightSourceEntity);
-    pSearchLight->pSearchLightSourceEntity = NULL;
+    pSearchLight->pSearchLightSourceEntity = nullptr;
 
     TIDYREF(pSearchLight->pSearchLightBase,
             (CEntity **)&pSearchLight->pSearchLightBase);
@@ -547,14 +547,6 @@ void CTheScripts::ProcessAllSearchLights() {
   }
 }
 
-// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2933).
-// vecSearchLightSource is declared with the function's other locals, where
-// libGTASA's DWARF has it in the pLightSource arm's block (script9.cpp:734,
-// with the row's initialiser). Declared in that block, either with the
-// initialiser or declared and then assigned, cl stores its z before reading
-// pLightSource's matrix pointer and x and y after it (15 bytes, 5 masked
-// instructions). The arms' order is the bytes' (libGTASA's rows put the
-// pLightSource arm first; written that way it's 335 bytes off)
 void CTheScripts::RenderAllSearchLights() {
   UInt8 loop;
   CEntity *pLightSource;
@@ -563,11 +555,11 @@ void CTheScripts::RenderAllSearchLights() {
   for (loop = 0; loop < NUM_SCRIPT_SEARCHLIGHTS; loop++) {
     if (ScriptSearchLightArray[loop].bUsed) {
       pLightSource = ScriptSearchLightArray[loop].pSearchLightSourceEntity;
-      if (pLightSource == NULL) {
+      if (pLightSource == nullptr) {
         pLightSource = ScriptSearchLightArray[loop].pSearchLightBulb;
       }
 
-      if (pLightSource == NULL) {
+      if (pLightSource == nullptr) {
         CHeli::SearchLightCone(SCRIPT_SEARCHLIGHT_ID_OFFSET + loop,
                                ScriptSearchLightArray[loop].SearchLightSource,
                                ScriptSearchLightArray[loop].SearchLightPointAt,
@@ -626,25 +618,13 @@ int32 CTheScripts::AddScriptCheckpoint(float NewX, float NewY, float NewZ,
   // types 0-2 are tubes, 3-8 tori (drawn more transparent). PC's tube is (255,
   // 0, 0, 32), where Android's COLMISSIONTUBE has an alpha of 100
   switch (CheckpointType) {
+  default: // the scripts use types 0-8; PC left the colour unset past them
   case CHECKPOINT_TUBE:
   case CHECKPOINT_ENDTUBE:
   case CHECKPOINT_EMPTYTUBE:
-    // FAKEMATCH (#4010): the tube's red, green and blue read from
-    // COLMISSIONTORUS (the same 255, 0, 0), where Android reads
-    // COLMISSIONTUBE's (its script9.cpp:652-665). cl 13 emits a precompiled
-    // header's static const copies after the unit's own, in the reverse of
-    // their first IL reads, so this puts the tube's first in this file's
-    // .rdata, as the original's 85a32c has them; Android's text gives the same
-    // code with the torus copy first (85a32f/85a333, 1 byte each). That text is
-    // the original's: libGTASA's rows 870-872 sit at columns 25, 27 and 26, the
-    // member names after `COLMISSIONTUBE.` (r4g: 24 of 24 rows). The original's
-    // script9.cpp parsed the four COLMISSION definitions itself, outside its
-    // precompiled text, while specialfx.h stayed precompiled (s9p, #4010
-    // comment 7194916483). Nothing backs that split, so these reads stand in
-    // for it
-    red = COLMISSIONTORUS.red;
-    green = COLMISSIONTORUS.green;
-    blue = COLMISSIONTORUS.blue;
+    red = COLMISSIONTUBE.red;
+    green = COLMISSIONTUBE.green;
+    blue = COLMISSIONTUBE.blue;
     alpha = COLMISSIONTUBE.alpha;
     break;
   case CHECKPOINT_TORUS:
@@ -686,7 +666,7 @@ void CTheScripts::RemoveScriptCheckpoint(int32 ScriptCheckpointIndex) {
           ScriptCheckpointArray[ActualIndex].pCheckpoint->m_nIdentifier,
           ScriptCheckpointArray[ActualIndex].pCheckpoint->m_nType);
     }
-    ScriptCheckpointArray[ActualIndex].pCheckpoint = NULL;
+    ScriptCheckpointArray[ActualIndex].pCheckpoint = nullptr;
 
     NumberOfScriptCheckpoints--;
   }
@@ -706,7 +686,6 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
   Bool8 LatestCmpFlagResult;
 
   CPed *pPed;
-  CPed *pSecondPed;
   CVehicle *pVehicle;
   CVehicle *pSecondVehicle;
 
@@ -725,7 +704,6 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
 
   float temp_float;
 
-  UInt16 GlobalVarIndex;
   Char ScriptDebugLabel[40];
 
   float NewX, NewY, NewZ;
@@ -754,9 +732,9 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
       const C2dEffect &effect = CScripted2dEffects::ms_effects[iEffectID];
 
       CPed *pPedUsingEffect =
-          GetPedAttractorManager()->GetPedUsingEffect(&effect, NULL);
+          GetPedAttractorManager()->GetPedUsingEffect(&effect, nullptr);
       if (-1 == iPedID) {
-        LatestCmpFlagResult = (pPedUsingEffect != NULL);
+        LatestCmpFlagResult = (pPedUsingEffect != nullptr);
       } else {
         pPed = CPools::GetPedPool().GetAt(iPedID);
         LatestCmpFlagResult = (pPed == pPedUsingEffect);
@@ -789,12 +767,6 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     const int iPedID = ScriptParams[0];
     pPed = CPools::GetPedPool().GetAt(iPedID);
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-    // libGTASA's location list starts iProgress at a constant -1 right after
-    // its declaration (1634, +0x16b6), which Android's `int iProgress = -1;`
-    // with a single `iStage !=` test reproduces under r15c; this if/else gives
-    // no constant range there. That form (without mobile's null test) is 4848
-    // bytes off from +0x33 under cl 13
     int iProgress;
     const int iStage =
         CPedScriptedTaskRecord::GetStatus(pPed, COMMAND_PERFORM_SEQUENCE_TASK);
@@ -881,9 +853,10 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     FXPosition.z = NewZ;
 
     if (ScriptParams[3])
-      pNewFxSystem = g_fxMan.CreateFxSystem(FXName, &FXPosition, NULL, true);
+      pNewFxSystem = g_fxMan.CreateFxSystem(FXName, &FXPosition, nullptr, true);
     else
-      pNewFxSystem = g_fxMan.CreateFxSystem(FXName, &FXPosition, NULL, false);
+      pNewFxSystem =
+          g_fxMan.CreateFxSystem(FXName, &FXPosition, nullptr, false);
 
     if (pNewFxSystem) {
       ScriptParams[0] = CTheScripts::AddScriptEffectSystem(pNewFxSystem);
@@ -1008,7 +981,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     if (-1 != iPedID) {
       pPed = CPools::GetPedPool().GetAt(iPedID);
       g_ikChainMan.LookAt("COMMAND_TASK_LOOK_AT_OBJECT", pPed, pObj, iLookTime,
-                          -1, NULL, false, LOOK_AT_DEFAULT_SPEED,
+                          -1, nullptr, false, LOOK_AT_DEFAULT_SPEED,
                           LOOK_AT_DEFAULT_BLEND_TIME, 6, true);
     } else {
       RwV3d offset = {0.0f, 0.0f, 0.0f};
@@ -1054,7 +1027,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
 
       if (!pVehicle->IsDoorMissing(DoorId)) {
         if (((CAutomobile *)pVehicle)->m_aCarNodes[PanelId]) {
-          pVehicle->OpenDoor(NULL, PanelId, DoorId, 1.0f, true);
+          pVehicle->OpenDoor(nullptr, PanelId, DoorId, 1.0f, true);
         }
       }
     }
@@ -1103,19 +1076,19 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
   }
     return 0;
   case COMMAND_VIEW_INTEGER_VARIABLE:
-    GlobalVarIndex = GetIndexOfGlobalVariable();
+    GetIndexOfGlobalVariable();
     ReadTextLabelFromScript(ScriptDebugLabel, sizeof(ScriptDebugLabel));
     return 0;
   case COMMAND_VIEW_FLOAT_VARIABLE:
-    GlobalVarIndex = GetIndexOfGlobalVariable();
+    GetIndexOfGlobalVariable();
     ReadTextLabelFromScript(ScriptDebugLabel, sizeof(ScriptDebugLabel));
     return 0;
   case COMMAND_WATCH_INTEGER_VARIABLE:
-    GlobalVarIndex = GetIndexOfGlobalVariable();
+    GetIndexOfGlobalVariable();
     ReadTextLabelFromScript(ScriptDebugLabel, sizeof(ScriptDebugLabel));
     return 0;
   case COMMAND_WATCH_FLOAT_VARIABLE:
-    GlobalVarIndex = GetIndexOfGlobalVariable();
+    GetIndexOfGlobalVariable();
     ReadTextLabelFromScript(ScriptDebugLabel, sizeof(ScriptDebugLabel));
     return 0;
   case COMMAND_BREAKPOINT:
@@ -1148,8 +1121,8 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     NewZ = *(float *)&ScriptParams[3];
 
     CVector vecAimTarget(NewX, NewY, NewZ);
-    pTask = new CTaskSimpleGunControl(NULL, &vecAimTarget, NULL, FTASK_AIM, 500,
-                                      ScriptParams[4]);
+    pTask = new CTaskSimpleGunControl(nullptr, &vecAimTarget, nullptr,
+                                      FTASK_AIM, 500, ScriptParams[4]);
 
     GivePedScriptedTask(iPedID, pTask, CurrCommand);
   }
@@ -1162,27 +1135,28 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     TempCoors.y = *(float *)&ScriptParams[2];
     TempCoors.z = *(float *)&ScriptParams[3];
 
-    pTask = NULL;
+    pTask = nullptr;
 
     if (-1 != iPedID) {
       pPed = CPools::GetPedPool().GetAt(iPedID);
       if (CWeaponInfo::GetWeaponInfo(pPed->GetWeapon()->GetWeaponType(),
                                      WEAPONSKILL_STD)
               ->IsThrowWeapon()) {
-        pTask = new CTaskSimpleThrowControl(NULL, &TempCoors);
+        pTask = new CTaskSimpleThrowControl(nullptr, &TempCoors);
       }
     }
 
     if (!pTask) {
-      pTask = new CTaskSimpleGunControl(
-          NULL, &TempCoors, NULL, FTASK_FIRE_RANDOM_BURSTS, 5, ScriptParams[4]);
+      pTask = new CTaskSimpleGunControl(nullptr, &TempCoors, nullptr,
+                                        FTASK_FIRE_RANDOM_BURSTS, 5,
+                                        ScriptParams[4]);
     }
     GivePedScriptedTask(iPedID, pTask, CurrCommand);
   }
     return 0;
   case COMMAND_CREATE_FX_SYSTEM_ON_CHAR: {
     Char FXName[32];
-    FxSystem_c *pNewFxSystem = NULL;
+    FxSystem_c *pNewFxSystem = nullptr;
 
     ReadTextLabelFromScript(FXName, sizeof(FXName));
 
@@ -1235,7 +1209,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     return 0;
   case COMMAND_CREATE_FX_SYSTEM_ON_CHAR_WITH_DIRECTION: {
     Char FXName[32];
-    FxSystem_c *pNewFxSystem = NULL;
+    FxSystem_c *pNewFxSystem = nullptr;
     RwMatrix EffectOrientationMatrix;
 
     ReadTextLabelFromScript(FXName, sizeof(FXName));
@@ -1266,7 +1240,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     g_fx.CreateMatFromVec(&EffectOrientationMatrix, &PositionVector,
                           &DirectionVector);
 
-    if (pPed->GetRwObject() == NULL) {
+    if (pPed->GetRwObject() == nullptr) {
       pPed->CreateRwObject();
     }
     RwMatrix *pParentMat = pPed->GetRwMatrix();
@@ -1294,7 +1268,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     return 0;
   case COMMAND_CREATE_FX_SYSTEM_ON_CAR: {
     Char FXName[32];
-    FxSystem_c *pNewFxSystem = NULL;
+    FxSystem_c *pNewFxSystem = nullptr;
 
     ReadTextLabelFromScript(FXName, sizeof(FXName));
 
@@ -1347,7 +1321,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     return 0;
   case COMMAND_CREATE_FX_SYSTEM_ON_CAR_WITH_DIRECTION: {
     Char FXName[32];
-    FxSystem_c *pNewFxSystem = NULL;
+    FxSystem_c *pNewFxSystem = nullptr;
     RwMatrix EffectOrientationMatrix;
 
     ReadTextLabelFromScript(FXName, sizeof(FXName));
@@ -1378,7 +1352,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     g_fx.CreateMatFromVec(&EffectOrientationMatrix, &PositionVector,
                           &DirectionVector);
 
-    if (pVehicle->GetRwObject() == NULL) {
+    if (pVehicle->GetRwObject() == nullptr) {
       pVehicle->CreateRwObject();
     }
     RwMatrix *pParentMat = pVehicle->GetRwMatrix();
@@ -1406,7 +1380,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     return 0;
   case COMMAND_CREATE_FX_SYSTEM_ON_OBJECT: {
     Char FXName[32];
-    FxSystem_c *pNewFxSystem = NULL;
+    FxSystem_c *pNewFxSystem = nullptr;
 
     ReadTextLabelFromScript(FXName, sizeof(FXName));
 
@@ -1459,7 +1433,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     return 0;
   case COMMAND_CREATE_FX_SYSTEM_ON_OBJECT_WITH_DIRECTION: {
     Char FXName[32];
-    FxSystem_c *pNewFxSystem = NULL;
+    FxSystem_c *pNewFxSystem = nullptr;
     RwMatrix EffectOrientationMatrix;
 
     ReadTextLabelFromScript(FXName, sizeof(FXName));
@@ -1490,7 +1464,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     g_fx.CreateMatFromVec(&EffectOrientationMatrix, &PositionVector,
                           &DirectionVector);
 
-    if (pObj->GetRwObject() == NULL) {
+    if (pObj->GetRwObject() == nullptr) {
       pObj->CreateRwObject();
     }
     RwMatrix *pParentMat = pObj->GetRwMatrix();
@@ -1541,7 +1515,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
       NewY = *(float *)&ScriptParams[2];
       CVector vecDive(NewX, NewY, 0.0f);
       vecDive.Normalise();
-      pTask = new CTaskComplexEvasiveDiveAndGetUp(NULL, ScriptParams[3],
+      pTask = new CTaskComplexEvasiveDiveAndGetUp(nullptr, ScriptParams[3],
                                                   vecDive, true);
       GivePedScriptedTask(iPedID, pTask, CurrCommand);
     }
@@ -1623,7 +1597,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
       Tilt = *(float *)&ScriptParams[7];
 
       TheCamera.TakeControlAttachToEntity(
-          NULL, CPools::GetVehiclePool().GetAt(iVehicleID), Offset, LookAt,
+          nullptr, CPools::GetVehiclePool().GetAt(iVehicleID), Offset, LookAt,
           Tilt, iSwitchMode, 1);
     }
     return 0;
@@ -1682,7 +1656,7 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
                        *(float *)&ScriptParams[6]);
       Tilt = *(float *)&ScriptParams[7];
 
-      TheCamera.TakeControlAttachToEntity(NULL,
+      TheCamera.TakeControlAttachToEntity(nullptr,
                                           CPools::GetPedPool().GetAt(iCharID),
                                           Offset, LookAt, Tilt, iSwitchMode, 1);
     }
@@ -1788,8 +1762,8 @@ Int8 CRunningScript::ProcessCommands1600To1699(Int32 CurrCommand) {
     // an x offset of -1000: attach where the car already is (no offset or
     // rotation)
     if (TempCoors.x <= -999.9f) {
-      pSecondVehicle->AttachEntityToEntity(pVehicle, (CVector *)NULL,
-                                           (RtQuat *)NULL);
+      pSecondVehicle->AttachEntityToEntity(pVehicle, (CVector *)nullptr,
+                                           (RtQuat *)nullptr);
     } else {
       pSecondVehicle->AttachEntityToEntity(pVehicle, TempCoors, TempVec);
     }
@@ -2077,7 +2051,6 @@ Int8 CRunningScript::ProcessCommands1700To1799(Int32 CurrCommand) {
 
   float NewX, NewY, NewZ;
 
-  float NewHeading;
   Int32 PedPoolIndex;
 
   Int32 *pGlobalVar;
@@ -2192,12 +2165,12 @@ Int8 CRunningScript::ProcessCommands1700To1799(Int32 CurrCommand) {
       pPed = CPools::GetPedPool().GetAt(iPedID);
 
       RwV3d offset = {NewX, NewY, NewZ};
-      g_ikChainMan.LookAt("COMMAND_TASK_LOOK_AT_COORD", pPed, NULL, iLookTime,
-                          -1, &offset, false, LOOK_AT_DEFAULT_SPEED,
+      g_ikChainMan.LookAt("COMMAND_TASK_LOOK_AT_COORD", pPed, nullptr,
+                          iLookTime, -1, &offset, false, LOOK_AT_DEFAULT_SPEED,
                           LOOK_AT_DEFAULT_BLEND_TIME, 6, true);
     } else {
       RwV3d offset = {NewX, NewY, NewZ};
-      pTask = new CTaskSimpleTriggerLookAt(NULL, iLookTime, -1, offset, true,
+      pTask = new CTaskSimpleTriggerLookAt(nullptr, iLookTime, -1, offset, true,
                                            LOOK_AT_DEFAULT_SPEED, 1000,
                                            LOOK_AT_DEFAULT_PRIORITY);
       // A fix of PC's own out-of-bounds write (#4427, GTA_FIXES): see
@@ -2238,7 +2211,7 @@ Int8 CRunningScript::ProcessCommands1700To1799(Int32 CurrCommand) {
     if (pPed->m_nPedFlags.bInVehicle) {
       pVehicle = pPed->m_pMyVehicle;
     } else {
-      pVehicle = NULL;
+      pVehicle = nullptr;
     }
 
     float CharSpeed;
@@ -2350,8 +2323,8 @@ Int8 CRunningScript::ProcessCommands1700To1799(Int32 CurrCommand) {
     SourceRadius = *(float *)&ScriptParams[7];
 
     ScriptParams[0] = CTheScripts::AddScriptSearchLight(
-        SourceX, SourceY, SourceZ, NULL, PointAtX, PointAtY, PointAtZ, Radius,
-        SourceRadius);
+        SourceX, SourceY, SourceZ, nullptr, PointAtX, PointAtY, PointAtZ,
+        Radius, SourceRadius);
     if (IsThisAMissionScript) {
       CTheScripts::MissionCleanUp.AddEntityToList(ScriptParams[0],
                                                   CLEANUP_SEARCHLIGHT);
@@ -2446,7 +2419,7 @@ Int8 CRunningScript::ProcessCommands1700To1799(Int32 CurrCommand) {
     const int iPedID = ScriptParams[0];
     const int iVehicleID = ScriptParams[1];
 
-    pVehicle = NULL;
+    pVehicle = nullptr;
     if (iVehicleID >= 0)
       pVehicle = CPools::GetVehiclePool().GetAt(iVehicleID);
 
@@ -2558,7 +2531,7 @@ Int8 CRunningScript::ProcessCommands1700To1799(Int32 CurrCommand) {
     const float SlowDistance = *(float *)&ScriptParams[6];
     const int iOtherPedID = ScriptParams[7];
     if (iOtherPedID < 0)
-      pSecondPed = NULL;
+      pSecondPed = nullptr;
     else
       pSecondPed = CPools::GetPedPool().GetAt(iOtherPedID);
 
@@ -2590,11 +2563,6 @@ Int8 CRunningScript::ProcessCommands1700To1799(Int32 CurrCommand) {
     return 0;
   case COMMAND_ADD_BLIP_FOR_SEARCHLIGHT: {
     CollectParameters(1);
-    int32 ActualSearchlightIndex;
-
-    ActualSearchlightIndex = CTheScripts::GetActualScriptThingIndex(
-        ScriptParams[0], SCRIPT_THING_SEARCHLIGHT);
-
     TempID = CollectNextParameterWithoutIncreasingPC();
 
     BlipIndex = CRadar::GetActualBlipArrayIndex(TempID);
@@ -2622,7 +2590,7 @@ Int8 CRunningScript::ProcessCommands1700To1799(Int32 CurrCommand) {
     const int iPedID = ScriptParams[0];
     const int iVehicleID = ScriptParams[1];
 
-    pVehicle = NULL;
+    pVehicle = nullptr;
     if (iVehicleID != -1) {
       pVehicle = CPools::GetVehiclePool().GetAt(iVehicleID);
     }
@@ -2756,7 +2724,7 @@ Int8 CRunningScript::ProcessCommands1700To1799(Int32 CurrCommand) {
     NewZ = *(float *)&ScriptParams[3];
 
     CTrain::CreateMissionTrain(CVector(NewX, NewY, NewZ), ScriptParams[4],
-                               ScriptParams[0], &pTrainEngine, NULL, -1, -1,
+                               ScriptParams[0], &pTrainEngine, nullptr, -1, -1,
                                true);
 
     ScriptParams[0] = CPools::GetVehiclePool().GetIndex(pTrainEngine);
@@ -2815,14 +2783,14 @@ Int8 CRunningScript::ProcessCommands1700To1799(Int32 CurrCommand) {
       const int iPedID = ScriptParams[0];
       const int iVehicleID = ScriptParams[1];
 
-      pVehicle = NULL;
+      pVehicle = nullptr;
       if (iVehicleID >= 0) {
         pVehicle = CPools::GetVehiclePool().GetAt(iVehicleID);
       }
 
       const int iTargetVehicleID = ScriptParams[2];
 
-      CVehicle *pTargetVehicle = NULL;
+      CVehicle *pTargetVehicle = nullptr;
       if (iTargetVehicleID >= 0) {
         pTargetVehicle = CPools::GetVehiclePool().GetAt(iTargetVehicleID);
       }
@@ -3177,7 +3145,7 @@ Int8 CRunningScript::ProcessCommands1700To1799(Int32 CurrCommand) {
     // the script counts the nodes from 1
     ResultNode = ThePaths.FindNthNodeClosestToCoors(
         CVector(NewX, NewY, NewZ), 0, PF_HUGE_DIST, false, true,
-        ScriptParams[3] - 1, false, false, NULL);
+        ScriptParams[3] - 1, false, false, nullptr);
     {
       bool bSuccess;
       CVector Temp = ThePaths.FindNodeCoorsForScript(ResultNode, &bSuccess);

@@ -5,11 +5,6 @@
  * folder's rpplugin.h */
 #include <rpdbgerr.h>
 
-/* The file's RCS id, which the exe holds with these bytes (a path but no
- * revision) */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/dev/rwsdk/plugin/uvanim/dict.c";
-
 /* The dictionary toolkit (the SDK's tool/dict/rtdict.obj in rtdict.lib, which
    has the game's bytes). Its functions were filed under rtbmp's chunk (#355),
    as they follow rtbmp.obj in the game. */

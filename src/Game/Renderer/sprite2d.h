@@ -115,8 +115,8 @@ public:
   static bool IsVertexBufferFull();
   static void RenderVertexBuffer();
   void Delete();
-  void SetTexture(char *pFilename);
-  void SetTexture(char *pFilename, char *pMaskFilename);
+  void SetTexture(const char *pFilename);
+  void SetTexture(const char *pFilename, const char *pMaskFilename);
   RwTexture *SetAddressingUV(RwTextureAddressMode addressU,
                              RwTextureAddressMode addressV);
   RwTexture *SetAddressing(RwTextureAddressMode address);
@@ -161,8 +161,8 @@ public:
   static void Draw2DPolygon(float x1, float y1, float x2, float y2, float x3,
                             float y3, float x4, float y4, const CRGBA &rgba);
   static void DrawBarChart(float x, float y, uint16 w, uint8 h, float value,
-                           int8 increase, bool legend, bool border, CRGBA c,
-                           CRGBA c2);
+                           int8 increase, bool legend, bool border,
+                           const CRGBA &c, const CRGBA &c2);
   static void DrawRect(const CRect &Rectangle, const CRGBA &topleftrgba,
                        const CRGBA &toprightrgba, const CRGBA &bottomleftrgba,
                        const CRGBA &bottomrightrgba);

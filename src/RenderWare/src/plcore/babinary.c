@@ -4,10 +4,6 @@
 
 #include <string.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/plcore/babinary.c#1 $";
-
 /* The SDK's babinary.obj (rwcore.lib, stamped 48 build 9044) has the game's
    bytes for the drafts below, so what differs in them is that compiler's
    against cl 13.00.9466 */
@@ -94,9 +90,6 @@ RwBool _rwStreamReadChunkHeader(RwStream *stream, RwUInt32 *type,
    atomic and geometry list. Each case returns on its own, as the original's
    jump table has an entry for every type from rwID_STRUCT to rwID_GEOMETRYLIST;
    listed together, they give a table of bytes into a table of two */
-/* auto_inline(off) is only for the drafts that call it: cl inlines it into
- * them, where the original calls it */
-#pragma auto_inline(off)
 static RwBool ChunkIsComplex(RwChunkHeaderInfo *chunkHeaderInfo) {
   switch (chunkHeaderInfo->type) {
   case rwID_STRUCT:
@@ -151,7 +144,6 @@ static RwBool ChunkIsComplex(RwChunkHeaderInfo *chunkHeaderInfo) {
 
   return FALSE;
 }
-#pragma auto_inline(on)
 
 RwStream *_rwStreamWriteVersionedChunkHeader(RwStream *stream, RwInt32 type,
                                              RwInt32 size, RwUInt32 version,

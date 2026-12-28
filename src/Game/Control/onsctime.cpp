@@ -75,7 +75,7 @@ void COnscreenTimerEntry::Process() {
       ClockIndex = 0;
       ClockTextKey[0] = 0;
       Clock = false;
-    } else if (OldTimeInSeconds < SecsToStartBeeping) {
+    } else if ((UInt32)OldTimeInSeconds < SecsToStartBeeping) {
       if (TheCamera.m_WideScreenOn == false)
         AudioEngine.ReportFrontendAudioEvent(AUDIO_EVENT_FRONTEND_TIMER_COUNT,
                                              0.0f, 1.0f);
@@ -196,7 +196,6 @@ void COnscreenTimer::AddClock(UInt32 NewClockIndex, Char *pTextKey,
 // docs/symptoms/2026-11-06-2358-some-of-the-original-isnt-what-cl-emits.md
 void COnscreenTimer::AddCounter(UInt32 NewCounterIndex, UInt16 DisplayMethod,
                                 Char *pTextKey, UInt16 CounterSlot) {
-  UInt16 loop = 0; // unused (libGTASA's DWARF: const 0)
   COnscreenCounterEntry *pTempEntry = &CounterEntry[CounterSlot];
 
   if (pTempEntry->CounterIndex == 0) {
@@ -215,7 +214,6 @@ void COnscreenTimer::AddCounter(UInt32 NewCounterIndex, UInt16 DisplayMethod,
 void COnscreenTimer::AddCounterCounter(UInt32 NewCounterIndex1,
                                        UInt32 NewCounterIndex2, Char *pTextKey,
                                        UInt16 CounterSlot) {
-  UInt16 loop = 0; // unused (libGTASA's DWARF: const 0)
   COnscreenCounterEntry *pTempEntry = &CounterEntry[CounterSlot];
 
   if (pTempEntry->CounterIndex == 0) {

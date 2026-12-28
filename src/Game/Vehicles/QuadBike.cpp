@@ -164,7 +164,8 @@ static const float QUAD_MOUSE_STEER_RETURN_RATE = 0.98f;
 void CQuadBike::ProcessControlInputs(uint8 CtrlNum) {
   CAutomobile::ProcessControlInputs(CtrlNum);
 
-  if (CCamera::m_bUseMouse3rdPerson && CVehicle::m_bEnableMouseSteering) {
+  if (CCamera::UseMouseFor(CPad::GetPad(CtrlNum)) &&
+      CVehicle::m_bEnableMouseSteering) {
     if (CPad::GetPad(CtrlNum)->GetAmountMouseMoved().x != 0.0f ||
         CPad::GetPad(CtrlNum)->GetAmountMouseMoved().y != 0.0f ||
         (CMaths::Abs(fSteer) > 0.0f && CVehicle::m_nLastControlInput == 2 &&
@@ -226,8 +227,6 @@ bool CQuadBike::ProcessAI(uint32 &nProcContFlags) {
     return CAutomobile::ProcessAI(nProcContFlags);
   }
 
-  CColModel *pColModel = &GetColModel();
-
   AutoPilot.SlowingDownForCar = false;
   AutoPilot.SlowingDownForPed = false;
 
@@ -252,7 +251,7 @@ bool CQuadBike::ProcessAI(uint32 &nProcContFlags) {
       SetBrakePedal(1.0f);
       SetGasPedal(0.0f);
     } else {
-      CPad *pPad = NULL;
+      CPad *pPad = nullptr;
 
       if (pDriver && pDriver->IsPlayer()) {
         ProcessControlInputs(((CPlayerPed *)pDriver)->m_nPedType);
@@ -298,7 +297,9 @@ bool CQuadBike::ProcessAI(uint32 &nProcContFlags) {
 
         // Fix from SilentPatch (MIT, by Silent): only with Steer with Mouse on,
         // as in CAutomobile::ProcessAI
-        if (CVehicle::m_bEnableMouseSteering && CMaths::Abs(fStickX) < 0.05f) {
+        // not PC's (#5954): the mouse is the first player's, never the second's
+        if (CVehicle::m_bEnableMouseSteering && pPad == CPad::GetPad(0) &&
+            CMaths::Abs(fStickX) < 0.05f) {
           // A fix of PC's own frame-rate dependence (#4956, GTA_FIXES: the
           // wiki's Fixes page). The mouse's movement this frame stands in for
           // the stick, and the torque below is the stick times the time step: a

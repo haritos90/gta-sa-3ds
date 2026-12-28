@@ -4,7 +4,7 @@
 
 #include "../../os/mbr/ostypes.h"
 
-typedef struct {
+using NativeTextureInfo = struct {
   RwUInt8 numLevels;
   RwUInt8 cube;
   RwUInt8 alpha;
@@ -13,4 +13,4 @@ typedef struct {
   RwUInt32 format;
   RwUInt32 allPixelSize;
   RwUInt8 *allPixelData;
-} NativeTextureInfo;
+};

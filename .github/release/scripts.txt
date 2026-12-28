@@ -6,7 +6,15 @@ the scripts' own bugs (the release notes list them). Without the fixes they are 
 from padding the game never reads.
 
 Install: copy main.scm and script.img into your game's data/script folder, after keeping a copy of
-your own two files. They work with this release's builds and with the original 1.0 gta_sa.exe.
+your own two files. They are made for this release's builds.
+
+The PlayStation 2's two-player games: these scripts bring back the "2 PLAYER" pickups and their 16
+missions, which PC 1.0 left out (a second pad is player 2: sa.ini's [Controls] Player2Pad). The
+missions make main.scm's header 64 bytes longer, so every script position in it moves. This
+release's builds keep saves in 1.0's positions and move them as they load and save: every save,
+older or newer, loads with them. The original 1.0 gta_sa.exe doesn't: with these scripts it can't
+load saves made before them, and saves it makes with them don't load elsewhere. Use the 1.0 files
+with the original exe.
 
 Saves: a save stores where each running script is in main.scm. Your saves load as before, but a fix
 that changes main.scm's main part can make a save made with other scripts misbehave; keep your own

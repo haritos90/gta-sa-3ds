@@ -182,6 +182,8 @@ bool8 CStats::GetStatType(UInt16 index) {
 float CStats::GetStatValue(UInt16 index) {
   if (index < MAX_FLOAT_STATS)
     return StatTypesFloat[index];
+  // the int stats' IDs start at FIRST_INT_STAT, past the float ones
+  // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
   return (float)StatTypesInt[index - FIRST_INT_STAT];
 }
 
@@ -735,7 +737,7 @@ Int32 CStats::ConstructStatLine(Int32 LineID, uint8 CurrentCategory) {
             Int32 LeastFavoriteGang = 0;
             Int32 LeastFavoriteGangCount = 0;
             for (int32 C = PEDTYPE_GANG1; C < PEDTYPE_GANG9; C++) {
-              if (PedsKilledOfThisType[C] > LeastFavoriteGangCount) {
+              if (PedsKilledOfThisType[C] > (UInt32)LeastFavoriteGangCount) {
                 LeastFavoriteGang = C;
                 LeastFavoriteGangCount = PedsKilledOfThisType[C];
               }
@@ -1032,7 +1034,7 @@ void CStats::BuildStatLine(char *TEXT, void *NumberPtr, Int32 bNumberIsFloat,
   int32 inum1, inum2;
   float fnum1, fnum2;
 
-  if (TEXT == NULL)
+  if (TEXT == nullptr)
     return;
 
   gString2[0] = '\0';
@@ -1048,7 +1050,7 @@ void CStats::BuildStatLine(char *TEXT, void *NumberPtr, Int32 bNumberIsFloat,
     break;
   }
   default:
-    if (NumberPtr2 != NULL) {
+    if (NumberPtr2 != nullptr) {
       switch (bNumberIsFloat) {
       case NUMBER_IS_INT:
         inum1 = *(Int32 *)NumberPtr;
@@ -1069,7 +1071,7 @@ void CStats::BuildStatLine(char *TEXT, void *NumberPtr, Int32 bNumberIsFloat,
                 GxtCharToAscii(TheText.Get("FEST_OO"), 0), fnum2);
         break;
       }
-    } else if (NumberPtr != NULL) {
+    } else if (NumberPtr != nullptr) {
       switch (bNumberIsFloat) {
       case NUMBER_IS_INT:
         inum1 = *(Int32 *)NumberPtr;
@@ -1381,7 +1383,7 @@ void CStats::LoadStatUpdateConditions() {
   TotalNumStatMessages = 0;
   c = 0;
 
-  while ((pLine = CFileLoader::LoadLine(fid)) != NULL) {
+  while ((pLine = CFileLoader::LoadLine(fid)) != nullptr) {
     if (*pLine != '#' && *pLine != '\0') {
       sscanf(pLine, "%d %79s %8s %f %7s", &num, name, cond, &value, textid);
 
@@ -1415,7 +1417,7 @@ void CStats::LoadActionReactionStats() {
   CFileMgr::SetDir("");
   fid = CFileMgr::OpenFile("DATA\\AR_STATS.DAT", "rb");
 
-  while ((pLine = CFileLoader::LoadLine(fid)) != NULL) {
+  while ((pLine = CFileLoader::LoadLine(fid)) != nullptr) {
     if (*pLine == '#' || *pLine == '\0')
       continue;
     sscanf(pLine, "%d %79s %f", &num, name, &value);
@@ -1764,7 +1766,7 @@ static TweakFloat DRIVING_FAST_STAT_SPEED = 0.8f;
 static TweakFloat DRIVING_FAST_STAT_RATE = 1.5f;
 
 void CStats::UpdateStatsWhenDriving(CVehicle *pVehicle) {
-  CAutomobile *pCar = NULL;
+  CAutomobile *pCar = nullptr;
   if (pVehicle->GetBaseVehicleType() == VEHICLE_TYPE_CAR)
     pCar = (CAutomobile *)pVehicle;
 
@@ -1859,6 +1861,8 @@ void CStats::UpdateStatsWhenOnMotorBike(CBike *pBike) {
 }
 
 void CStats::UpdateStatsWhenWeaponHit(int32 nWeaponType) {
+  // a skill weapon's (CWeapon::FireInstantHit tests the range first)
+  // NOLINTBEGIN(clang-analyzer-security.ArrayBound)
   int32 nStatIndex = CWeaponInfo::GetSkillStatIndex((eWeaponType)nWeaponType);
   int32 nWeaponIndex = nStatIndex - WEAPONTYPE_PISTOL_SKILL;
   float fOldSkill = GetStatValue(nStatIndex);
@@ -1883,6 +1887,7 @@ void CStats::UpdateStatsWhenWeaponHit(int32 nWeaponType) {
     } else
       m_WeaponCounter++;
   }
+  // NOLINTEND(clang-analyzer-security.ArrayBound)
 }
 
 void CStats::UpdateStatsWhenFighting() {
@@ -1980,10 +1985,6 @@ float CStats::GetFatAndMuscleModifier(eStatModAbilities nAbility) {
                  FIGHT_MUSCLE_MULT / (STAT_CAPPED_MAX - BASE_MUSCLE_LEVEL);
     if (fModifier < 0.8f)
       fModifier = 0.8f;
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-    // libGTASA puts every epilogue on 3042:2, a one-tab `return fModifier;`, so
-    // the original returns once; `break;` here is 46 bytes off from +10b (this
-    // case's tail lands after the next case's code)
     return fModifier;
   }
   case STAT_MODIFIER_FIGHT_DAMAGE: {

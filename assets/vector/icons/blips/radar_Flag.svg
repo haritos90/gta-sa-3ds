@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_Flag: hand-built from shapes (Android 64x64 reference). Race flag: waving chequered cloth (2x2, light/dark) on a pole.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_Flag">
+  <defs>
+    <g id="flag">
+      <rect id="pole" x="8" y="8" width="7" height="51" rx="2"/>
+      <path id="cloth" d="M15,10 Q27,6 35,11 Q44,16 55,12 V44 Q44,48 35,43 Q27,38 15,42 Z"/>
+    </g>
+    <linearGradient id="cloth-light" x1="0" y1="8" x2="0" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#d8dce0"/>
+      <stop offset="1" stop-color="#a0a6ae"/>
+    </linearGradient>
+    <linearGradient id="pole-metal" x1="8" y1="0" x2="15" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f4f6f8"/>
+      <stop offset="0.55" stop-color="#c3c8cf"/>
+      <stop offset="1" stop-color="#7f868f"/>
+    </linearGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the silhouette stroked 11)" style="fill:#000000;stroke:#000000;stroke-width:11;stroke-linejoin:round">
+    <use xlink:href="#flag"/>
+  </g>
+  <g id="pole" inkscape:groupmode="layer" inkscape:label="pole (gradient #pole-metal)" style="fill:url(#pole-metal)">
+    <rect x="8" y="8" width="7" height="51" rx="2"/>
+  </g>
+  <g id="cloth" inkscape:groupmode="layer" inkscape:label="cloth (gradient #cloth-light)" style="fill:url(#cloth-light)">
+    <path d="M15,10 Q27,6 35,11 Q44,16 55,12 V44 Q44,48 35,43 Q27,38 15,42 Z"/>
+  </g>
+  <g id="checks" inkscape:groupmode="layer" inkscape:label="checks #6a7078" style="fill:#6a7078">
+    <path d="M35,11 Q44,16 55,12 V28 Q44,32 35,27 Z"/>
+    <path d="M15,26 Q27,22 35,27 V43 Q27,38 15,42 Z"/>
+  </g>
+</svg>

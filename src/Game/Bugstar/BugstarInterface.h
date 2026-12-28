@@ -50,7 +50,7 @@ protected:
 
 public:
   CBug() {
-    m_buff = NULL;
+    m_buff = nullptr;
     m_buff_size = 0;
   }
   ~CBug() { ClearBugBuffer(); }

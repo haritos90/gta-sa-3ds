@@ -48,7 +48,7 @@ GetCompiledShaderWithCode(const char *code,
     if (fromArray[i].codeHash == hash)
       return &fromArray[i];
   }
-  return NULL;
+  return nullptr;
 }
 
 void OutputShaderCode(const char *source) {
@@ -213,7 +213,7 @@ void StoreProgramBinary(GLuint program, unsigned long long key) {
   FILE *file = fopen(partial.c_str(), "wb");
   if (!file)
     return;
-  bool ok = fwrite(&data[0], 1, 4 + written, file) == (size_t)(4 + written);
+  bool ok = fwrite(&data[0], 1, 4 + written, file) == 4 + (size_t)written;
   ok = fclose(file) == 0 && ok;
   if (!ok || rename(partial.c_str(), path.c_str()) != 0)
     unlink(partial.c_str());
@@ -305,7 +305,7 @@ void ES2Shader::InitializeAfterCompile() {
 
 ES2Shader::~ES2Shader() {
   if (activeShader == this) {
-    activeShader = NULL;
+    activeShader = nullptr;
     glUseProgram(0);
   }
   glDeleteProgram(fullProgram);
@@ -523,7 +523,9 @@ void RQDeleteShader(RQShader *toDelete) {
 void strreplace(char *str, const char *find, const char *with) {
   char *result = str;
   unsigned int length = strlen(with);
-  while ((result = strstr(result, find)) != NULL)
+  while ((result = strstr(result, find)) != nullptr)
+    // in place, inside the string
+    // NOLINTNEXTLINE(bugprone-not-null-terminated-result)
     memcpy(result, with, length);
 }
 
@@ -541,8 +543,7 @@ void RQ_Command_rqBuildShader(char *&qData) {
     strreplace(pTemp, "/*ATEND*/", "  ATEND*/");
     if (!shad->Build(pTemp, v)) {
       // crash on purpose
-      char *c = NULL;
-      *c = 0;
+      abort();
     }
   }
 
@@ -634,6 +635,8 @@ void RQ_Command_rqSelectShader(char *&qData) {
         glVertexAttrib4fv(VAT_Color, (const GLfloat *)RQ_GetDataQueue(
                                          qData, sizeof(float) * 4));
         break;
+      default:
+        break;
       }
     } else {
       switch (ct) {
@@ -662,6 +665,8 @@ void RQ_Command_rqSelectShader(char *&qData) {
         RQ_GetDataQueue(qData, boneCount * 4 * sizeof(float));
         break;
       }
+      default:
+        break;
       }
     }
     ct = (RQConstantType)RQ_PopFromQueue<unsigned int>(qData);

@@ -39,9 +39,11 @@
 #include "../Renderer/specialfx.h"
 #include "../Vehicles/cargen.h"
 #include "GenericGameStorage.h"
+#include "SaveTranslation.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <string>
 
 // the blocks loaded and saved with no game files (eBlocks): the others need the
 // world's pools and models, main.scm, the streaming's files or the IPLs' data
@@ -168,16 +170,52 @@ int CGenericGameStorage::RunSaveRoundTrip(const char *pSaveFile,
   char path[SAVE_FILE_NAME_LENGTH + 32];
   snprintf(path, sizeof(path), "%s/report.txt", pOutFolder);
   FILE *report = fopen(path, "w");
-  if (report == NULL) {
+  if (report == nullptr) {
     fprintf(stderr, "save round trip: can't write %s\n", path);
     return 2;
   }
-  setvbuf(report, NULL, _IONBF, 0); // what was done before a crash stays in it
+  setvbuf(report, nullptr, _IONBF,
+          0); // what was done before a crash stays in it
   int failed = 0;
 
   // the world's pools, empty: blocks that test an index against a pool's size
   // (CTheCarGenerators::Load, the radar's blips) have one to test
   CPools::Initialise();
+
+  // #5949: $GTASA_SAVE_TRANSLATION_TABLES "<pc-map.txt>;<ps2-map.txt>": the
+  // blocks read and written as a game with the PS2 asset set reads and writes
+  // them (SaveTranslation.h), PC's form turned into the PS2's and back, which
+  // must give the save's bytes again (tools/save-roundtrip.py codec --ps2)
+  if (const char *pTables = getenv("GTASA_SAVE_TRANSLATION_TABLES")) {
+    std::string pcFile = pTables, ps2File;
+    size_t split = pcFile.find(';');
+    if (split != std::string::npos) {
+      ps2File = pcFile.substr(split + 1);
+      pcFile.resize(split);
+    }
+    auto readAll = [](const std::string &name) {
+      std::string text;
+      FILE *tableFile = fopen(name.c_str(), "rb");
+      if (tableFile != nullptr) {
+        char block[16384];
+        for (;;) {
+          size_t got = fread(block, 1, sizeof(block), tableFile);
+          text.append(block, got);
+          if (got < sizeof(block))
+            break;
+        }
+        fclose(tableFile);
+      }
+      return text;
+    };
+    std::string pcText = readAll(pcFile), ps2Text = readAll(ps2File);
+    bool used = SaveTranslation::UseTestTables(pcText.c_str(), pcText.size(),
+                                               ps2Text.c_str(), ps2Text.size());
+    fprintf(report, "translation: %s\n",
+            used ? "PC's form as the PS2's and back" : "tables not read");
+    if (!used)
+      failed++;
+  }
 
   int misplaced = CSaveLayoutCheck::CheckBits();
   fprintf(report, "bit-fields: %s\n", misplaced ? "misplaced" : "ok");
@@ -188,7 +226,7 @@ int CGenericGameStorage::RunSaveRoundTrip(const char *pSaveFile,
   // (stdio, not CFileMgr: its sizes go through RenderWare's file interface,
   // which isn't started)
   FILE *file = fopen(pSaveFile, "rb");
-  if (file == NULL) {
+  if (file == nullptr) {
     fprintf(report, "can't open %s\n", pSaveFile);
     fclose(report);
     return 2;
@@ -197,7 +235,7 @@ int CGenericGameStorage::RunSaveRoundTrip(const char *pSaveFile,
   int32 size = (int32)ftell(file);
   fseek(file, 0, SEEK_SET);
   uint8 *pSave = new uint8[size > 0 ? size : 1];
-  int32 got = (int32)fread(pSave, 1, size, file);
+  int32 got = size > 0 ? (int32)fread(pSave, 1, size, file) : 0;
   fclose(file);
   UInt32 sum = 0;
   for (int32 i = 0; i < size - SAVE_CHECKSUM_SIZE; i++)
@@ -238,7 +276,7 @@ int CGenericGameStorage::RunSaveRoundTrip(const char *pSaveFile,
     bool readFailed = ms_bFailed;
     UInt32 read = ms_WorkBufferPos;
     delete[] ms_WorkBuffer;
-    ms_WorkBuffer = NULL;
+    ms_WorkBuffer = nullptr;
     // the last block is followed by the padding to the file's size, not by a
     // tag: whatever GenericSave's work buffer held (PC's save loop), which
     // nothing reads
@@ -267,6 +305,31 @@ int CGenericGameStorage::RunSaveRoundTrip(const char *pSaveFile,
             writeFailed ? " (failed)" : "");
     if (readFailed || !whole || writeFailed)
       failed++;
+  }
+
+  // #5865 (docs/saves.md): the save's name as the save list shows it (its
+  // CSimpleVariablesSaveStructure's m_MissionName, at 4 in its block), and a
+  // name written now, its bytes and what the list shows for it with no text
+  // table loaded (the key)
+  {
+    const char *pName = (const char *)&pSave[starts[BLOCK_SIMPLE_VARIABLES] +
+                                             SAVE_BLOCK_TAG_LENGTH + 4];
+    char text[256];
+    SaveMissionNameText(pName, text, sizeof(text));
+    fprintf(report, "name: %s\n", text);
+    char made[SAVE_MISSION_NAME_SIZE];
+    MakeSaveMissionName(made, "INTRO1");
+    fprintf(report, "new name:");
+    for (int32 i = 0; i < SAVE_MISSION_NAME_SIZE; i++)
+      fprintf(report, " %02x", (uint8)made[i]);
+    fprintf(report, "\n");
+    SaveMissionNameText(made, text, sizeof(text));
+    fprintf(report, "new name shows: %s\n", text);
+    // an older save's name with PC's font codes: Spanish's "Peña" (ñ 0xae)
+    char old[SAVE_MISSION_NAME_SIZE] = "Pe\xae"
+                                       "a";
+    SaveMissionNameText(old, text, sizeof(text));
+    fprintf(report, "old name shows: %s\n", text);
   }
 
   fprintf(report, "%s\n", failed ? "failed" : "done");

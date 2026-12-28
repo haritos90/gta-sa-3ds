@@ -73,7 +73,7 @@ void CCover::Update() {
     case COVTYPE_NONE:
       break;
     case COVTYPE_VEHICLE:
-      if (m_aPoints[C].m_pEntity == NULL) {
+      if (m_aPoints[C].m_pEntity == nullptr) {
         m_aPoints[C].m_Type = COVTYPE_NONE;
         m_NumPoints--;
       } else if (((CPhysical *)m_aPoints[C].m_pEntity)
@@ -84,7 +84,7 @@ void CCover::Update() {
       }
       break;
     case COVTYPE_OBJECT:
-      if (m_aPoints[C].m_pEntity == NULL) {
+      if (m_aPoints[C].m_pEntity == nullptr) {
         m_aPoints[C].m_Type = COVTYPE_NONE;
         m_NumPoints--;
       } else if (m_aPoints[C].m_pEntity->GetMatrix().GetUp().z <
@@ -94,7 +94,7 @@ void CCover::Update() {
       }
       break;
     case COVTYPE_POINTONMAP:
-      if (m_aPoints[C].m_pEntity == NULL) {
+      if (m_aPoints[C].m_pEntity == nullptr) {
         m_aPoints[C].m_Type = COVTYPE_NONE;
         m_NumPoints--;
       }
@@ -120,7 +120,7 @@ void CCover::Update() {
           pVeh->m_nVehicleFlags.bDoesProvideCover) {
         if ((FindPlayerCoors() - pVeh->GetPosition()).Magnitude2D() <
             COVER_ADD_RANGE) {
-          AddCoverPoint(COVTYPE_VEHICLE, pVeh, NULL,
+          AddCoverPoint(COVTYPE_VEHICLE, pVeh, nullptr,
                         CCoverPoint::COVUSE_LOWCOVER, COVER_DIR_NONE);
         }
       }
@@ -138,7 +138,7 @@ void CCover::Update() {
         if (pObj->CanBeUsedToTakeCoverBehind()) {
           if ((FindPlayerCoors() - pObj->GetPosition()).Magnitude2D() <
               COVER_ADD_RANGE) {
-            AddCoverPoint(COVTYPE_OBJECT, pObj, NULL,
+            AddCoverPoint(COVTYPE_OBJECT, pObj, nullptr,
                           CCoverPoint::COVUSE_LOWCOVER, COVER_DIR_NONE);
           }
         }
@@ -258,7 +258,7 @@ void CCover::AddCoverPoint(Int32 Type, CEntity *pEntity, CVector *pCoors,
   m_NumPoints++;
 
   for (Int32 C = 0; C < 2; C++) {
-    m_aPoints[NewSlot].m_pPedsUsingThisCover[C] = NULL;
+    m_aPoints[NewSlot].m_pPedsUsingThisCover[C] = nullptr;
   }
 
   m_aPoints[NewSlot].m_pEntity = pEntity;
@@ -280,7 +280,7 @@ void CCover::RemoveCoverPointsForThisEntity(CEntity *pEntity) {
       if (pEntity == m_aPoints[C].m_pEntity) {
         TIDYREF(m_aPoints[C].m_pEntity, &m_aPoints[C].m_pEntity);
         m_aPoints[C].m_Type = COVTYPE_NONE;
-        m_aPoints[C].m_pEntity = NULL;
+        m_aPoints[C].m_pEntity = nullptr;
         m_NumPoints--;
       }
     }
@@ -423,7 +423,9 @@ bool CCover::ShouldThisBuildingHaveItsCoverPointsCreated(CBuilding *pBuilding) {
 // 884
 CCoverPoint *CCover::FindAndReserveCoverPoint(CPed *pPed, CVector &TargetCoors,
                                               bool bForAttack) {
-  CVector PointCoors;
+  // a point of another type keeps the previous point's coordinates, as PC's
+  // does (unset before the first)
+  CVector PointCoors(0.0f, 0.0f, 0.0f);
   Int32 BestCoverPoint = -1;
   float ClosestDist = 99999.9f;
   float Distance_PointToPed;
@@ -479,7 +481,7 @@ CCoverPoint *CCover::FindAndReserveCoverPoint(CPed *pPed, CVector &TargetCoors,
     return &m_aPoints[BestCoverPoint];
   }
 
-  return NULL;
+  return nullptr;
 }
 
 bool CCover::FindCoordinatesCoverPoint(CCoverPoint *pCoverPoint, CPed *pPed,
@@ -576,7 +578,7 @@ void CCover::RemoveCoverPointIfEntityLost(CCoverPoint *pPoint) {
 
 bool CCover::DoesCoverPointStillProvideCover(CCoverPoint *pPoint,
                                              CVector TargetCoors) {
-  if (pPoint == NULL)
+  if (pPoint == nullptr)
     return false;
 
   RemoveCoverPointIfEntityLost(pPoint);
@@ -599,9 +601,9 @@ bool CCoverPoint::CanAccomodateAnotherPed() {
   case COVTYPE_NONE:
     return false;
   case COVTYPE_VEHICLE:
-    return m_pPedsUsingThisCover[0] == NULL || m_pPedsUsingThisCover[1];
+    return m_pPedsUsingThisCover[0] == nullptr || m_pPedsUsingThisCover[1];
   default:
-    return m_pPedsUsingThisCover[0] == NULL;
+    return m_pPedsUsingThisCover[0] == nullptr;
   }
 }
 
@@ -609,7 +611,7 @@ void CCoverPoint::ReserveCoverPointForPed(CPed *pPed) {
   for (Int32 C = 0; C < 2; C++) {
     if (m_pPedsUsingThisCover[C] == pPed)
       return;
-    if (m_pPedsUsingThisCover[C] == NULL) {
+    if (m_pPedsUsingThisCover[C] == nullptr) {
       m_pPedsUsingThisCover[C] = pPed;
       REGREF(pPed, (CEntity **)&m_pPedsUsingThisCover[C]);
       return;
@@ -621,7 +623,7 @@ void CCoverPoint::ReleaseCoverPointForPed(CPed *pPed) {
   for (Int32 C = 0; C < 2; C++) {
     if (m_pPedsUsingThisCover[C] == pPed) {
       TIDYREF(m_pPedsUsingThisCover[C], (CEntity **)&m_pPedsUsingThisCover[C]);
-      m_pPedsUsingThisCover[C] = NULL;
+      m_pPedsUsingThisCover[C] = nullptr;
     }
   }
 }

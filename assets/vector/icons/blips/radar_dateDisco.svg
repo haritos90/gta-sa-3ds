@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_dateDisco: hand-built from shapes (Android 64x64 reference). Disco: a vinyl record (radial-gradient grooves, two shine wedges) with a blue label.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_dateDisco">
+  <defs>
+    <radialGradient id="vinyl-shade" cx="32" cy="32" r="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4a4a4a"/>
+      <stop offset="0.5" stop-color="#1c1c1c"/>
+      <stop offset="0.8" stop-color="#303030"/>
+      <stop offset="1" stop-color="#0c0c0c"/>
+    </radialGradient>
+    <radialGradient id="label-shade" cx="30" cy="28" r="14" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9ccaf4"/>
+      <stop offset="1" stop-color="#3a78c8"/>
+    </radialGradient>
+  </defs>
+  <g id="disc" inkscape:groupmode="layer" inkscape:label="disc #000000" style="fill:#000000">
+    <circle cx="32" cy="32" r="30.5"/>
+  </g>
+  <g id="grooves" inkscape:groupmode="layer" inkscape:label="grooves (radial gradient #vinyl-shade)" style="fill:url(#vinyl-shade)">
+    <circle cx="32" cy="32" r="26"/>
+  </g>
+  <g id="shine" inkscape:groupmode="layer" inkscape:label="shine #ffffff 30%" style="fill:#ffffff;fill-opacity:0.3">
+    <path d="M32,6 A26,26 0 0 1 56,20 L44,26 A13,13 0 0 0 32,19 Z"/>
+    <path d="M32,58 A26,26 0 0 1 8,44 L20,38 A13,13 0 0 0 32,45 Z"/>
+  </g>
+  <g id="label" inkscape:groupmode="layer" inkscape:label="label (radial gradient #label-shade)" style="fill:url(#label-shade)">
+    <circle cx="32" cy="32" r="12.5"/>
+  </g>
+  <g id="hole" inkscape:groupmode="layer" inkscape:label="hole #000000" style="fill:#000000">
+    <circle cx="32" cy="32" r="2.8"/>
+  </g>
+</svg>

@@ -18,7 +18,7 @@ private:
 
 public:
   CHandObject(int32, CPed *, bool);
-  virtual void ProcessControl(); // vtable 10
-  virtual void PreRender();      // vtable 17
-  virtual void Render();         // vtable 18
+  void ProcessControl() override; // vtable 10
+  void PreRender() override;      // vtable 17
+  void Render() override;         // vtable 18
 };

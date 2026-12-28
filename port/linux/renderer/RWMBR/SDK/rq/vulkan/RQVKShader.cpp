@@ -98,7 +98,7 @@ VKShader::VKShader() {
 
 VKShader::~VKShader() {
   if (activeShader == this)
-    activeShader = NULL;
+    activeShader = nullptr;
 }
 
 bool VKShader::Build(const char *pCode, const char *vCode) {
@@ -180,6 +180,8 @@ void VKShader::SetVectorConstant(RQShaderVectorConstantID id, const float *val,
 void VKShader::SetMatrixConstant(RQShaderMatrixConstantID id,
                                  const float *val) {
   VKMatrixBinding &binding = mBindings[id];
+  // a state cache: the bytes compared on purpose
+  // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
   if (memcmp(binding.value, val, sizeof(binding.value)) != 0) {
     memcpy(binding.value, val, sizeof(binding.value));
     binding.isDirty = true;

@@ -8,6 +8,7 @@
 #include "../Core/Renderer.h"
 #include "../Core/Timer.h"
 #include "../Core/World.h"
+#include "../FrontEnd/Frontend.h"
 #include "../Maths/Maths.h"
 #include "../RwStuff/setup.h"
 #include "Sprite.h"
@@ -134,7 +135,7 @@ float CPointLights::GenerateLightsAffectingObject(const CVector *pCoors,
                                                   CEntity *pEntity) {
   float Range, DeltaX, DeltaY, DeltaZ, Distance, Multiplier;
   float LightMult, DistScaled, RDistance, DirX, DirY, DirZ, DotPr;
-  Int16 Light;
+  Int32 Light;
 
   LightMult = 1.0f;
 
@@ -364,7 +365,7 @@ float CPointLights::GetLightMultiplier(const CVector *pCoors) {
   float Distance, DistScaled;
   float lightMult = 1.0f;
   float lightTotal = 0.0f;
-  Int16 Light;
+  Int32 Light;
 
   for (Light = 0; Light < NumLights; Light++) {
     if (aLights[Light].Type != PLTYPE_ONLYFOGEFFECT_ALWAYS &&
@@ -449,8 +450,9 @@ void CPointLights::RenderFogEffect() {
 #ifndef PLATFORM_3DS
   CColPoint TestColPoint;
   CEntity *TestEntity;
-#endif
   uint32 decreaseFogTexBanding = 0;
+  const bool8 bPS2Visuals = GetPS2Visuals();
+#endif
   float EFFECTSIZERADIUS;
 
   if (CCutsceneMgr::IsCutsceneRunning() || NumLights <= 0)
@@ -493,9 +495,15 @@ void CPointLights::RenderFogEffect() {
       if (aLights[Light].FogEffect == FOGEFF_ON) {
         OurFoggyness = CWeather::Foggyness;
         EFFECTSIZERADIUS = POINTLIGHT_FOG_RADIUS;
+#ifndef PLATFORM_3DS
+        decreaseFogTexBanding = 0;
+#endif
       } else {
         OurFoggyness = POINTLIGHT_FOG_ALWAYS_FOGGYNESS;
         EFFECTSIZERADIUS = POINTLIGHT_FOG_ALWAYS_RADIUS;
+#ifndef PLATFORM_3DS
+        decreaseFogTexBanding = POINTLIGHT_FOG_PS2_BANDING;
+#endif
       }
 
       if (OurFoggyness != 0.0f) {
@@ -701,7 +709,7 @@ void CPointLights::RenderFogEffect() {
                           WorldCoors,
                           WorldCoors.z - POINTLIGHT_GROUND_TEST_DEPTH,
                           TestColPoint, TestEntity, true, false, false, false,
-                          true, false, NULL)) {
+                          true, false, nullptr)) {
                     WorldCoors.z = TestColPoint.GetPosition().z + 1.3f;
 
                     RelX = LoopX - aLights[Light].Coors.x;
@@ -851,15 +859,37 @@ void CPointLights::RenderFogEffect() {
 #else
                         BeginFogEffectRender(bRenderStateSet);
                         const float RecipZ = 1.0f / ScreenCoors.z;
-                        CSprite::RenderBufferedOneXLUSprite_Rotate_Aspect(
-                            ScreenCoors.x, ScreenCoors.y, ScreenCoors.z,
-                            FogSizes[RandomKey] * ScaleX,
-                            FogSizes[RandomKey] * ScaleY * 0.7f,
-                            I * aLights[Light].Red, I * aLights[Light].Green,
-                            I * aLights[Light].Blue, I, RecipZ,
-                            ((timeMs + RandomKey * 2300) & 32767) *
-                                (6.28f / 32768.0f),
-                            255);
+                        const float Angle = ((CTimer::GetTimeInMilliseconds() +
+                                              RandomKey * 2300) &
+                                             32767) *
+                                            (6.28 / 32768.0);
+                        if (bPS2Visuals) {
+                          // PS2 Visuals (#5791), the PS2's round fog sprite:
+                          // its half size is FogSizes times 448 * 70 / FOV in
+                          // its screen's pixels, as high as it is wide
+                          // (SPRITE_PS2_SCREEN_WIDTH), where PC squashes its
+                          // height by 0.7. Its colour is linear in I (the
+                          // sprite's intensity is 255), plus 16 for an always
+                          // foggy light; PC's is I * colour at intensity I, so
+                          // quadratic in I and much darker
+                          CSprite::RenderBufferedOneXLUSprite_Rotate_Aspect(
+                              ScreenCoors.x, ScreenCoors.y, ScreenCoors.z,
+                              FogSizes[RandomKey] * ScaleX *
+                                  SPRITE_PS2_SCREEN_HEIGHT /
+                                  SPRITE_PS2_SCREEN_WIDTH,
+                              FogSizes[RandomKey] * ScaleY,
+                              decreaseFogTexBanding + I * aLights[Light].Red,
+                              decreaseFogTexBanding + I * aLights[Light].Green,
+                              decreaseFogTexBanding + I * aLights[Light].Blue,
+                              255, RecipZ, Angle, 255);
+                        } else {
+                          CSprite::RenderBufferedOneXLUSprite_Rotate_Aspect(
+                              ScreenCoors.x, ScreenCoors.y, ScreenCoors.z,
+                              FogSizes[RandomKey] * ScaleX,
+                              FogSizes[RandomKey] * ScaleY * 0.7f,
+                              I * aLights[Light].Red, I * aLights[Light].Green,
+                              I * aLights[Light].Blue, I, RecipZ, Angle, 255);
+                        }
 #endif
                       }
                     }
@@ -891,7 +921,7 @@ bool CPointLights::ProcessVerticalLineUsingCache(CVector Coors,
 
   if (CWorld::ProcessVerticalLine(Coors, Coors.z - POINTLIGHT_GROUND_TEST_DEPTH,
                                   TestColPoint, TestEntity, true, false, false,
-                                  false, true, false, NULL)) {
+                                  false, true, false, nullptr)) {
     aCachedMapReads[NextCachedValue] = Coors;
     aCachedMapReadResults[NextCachedValue] = TestColPoint.GetPosition().z;
     NextCachedValue = (NextCachedValue + 1) % NUM_CACHED_MAP_READS;

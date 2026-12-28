@@ -1,21 +1,4 @@
 #include "TimeCycle.h"
-// PC-only stub with no name or use in any source (was FAKEMATCH #2914; closed
-// as unimprovable, maintainer 2026-11-19) ReturnFloat is written as a free
-// function with an invented name: nothing in the exe refers to it, so its
-// class, name and parameters are unknown, and only its address puts it here.
-// libGTASA's DWARF declares no float(float) at its place (#3751, wpi). 55f450:
-// the original's run has it after TimeCycle.h's CColourSet() (55f440) and ahead
-// of Clock.h's GetGameClockSeconds (55f460) and GetMinutesSinceMidnight
-// (55f470). cl writes a function where its body is parsed, so right after
-// TimeCycle.h is where a definition takes that place (definition order fitted
-// to the original's layout, untagged: maintainer's ruling 2026-11-28 12:43Z,
-// #3750), with Clock.h parsed by this unit under the maths .pch (build.py's
-// MATHS_PCH_UNITS)
-float ReturnFloat(float f) // real name unknown: named from what it does;
-                           // nothing calls it (was sub_55F450)
-{
-  return f;
-}
 #include "../Animation/CutsceneMgr.h"
 #include "../FrontEnd/Frontend.h"
 #include "../Maths/Maths.h"
@@ -116,6 +99,7 @@ float CTimeCycle::m_fShadowSideY[TIMECYCLE_NUM_STORED_VALUES];
 float CTimeCycle::m_fShadowDisplacementX[TIMECYCLE_NUM_STORED_VALUES];
 float CTimeCycle::m_fShadowDisplacementY[TIMECYCLE_NUM_STORED_VALUES];
 Int32 CTimeCycle::m_FogReduction;
+float CTimeCycle::m_fPS2FarClipRatio = 1.0f;
 Int32 CTimeCycle::m_ExtraColour;
 Int32 CTimeCycle::m_ExtraColourWeatherType;
 float CTimeCycle::m_ExtraColourInter;
@@ -404,14 +388,14 @@ void CTimeCycle::AddOne(CBox &bBox, Int16 farClip, Int32 index,
 void CTimeCycle::FindTimeCycleBox(CVector vec, CTimeCycleBox **ppCurrentTCB,
                                   float *pBoxStrength, bool bLOD, bool bFarClip,
                                   CTimeCycleBox *pAlreadyFoundBox) {
-  *ppCurrentTCB = NULL;
+  *ppCurrentTCB = nullptr;
   *pBoxStrength = 0.0f;
 
   for (Int32 i = 0; i < m_NumBoxes; i++) {
     CTimeCycleBox *pTestTCBox = &m_aBoxes[i];
 
     // the original tests the box's address (cmp r0, #0 at the top of the loop)
-    if (pTestTCBox == NULL)
+    if (pTestTCBox == nullptr)
       continue;
     if (bLOD && pTestTCBox->m_lodMult == 32.0f)
       continue;
@@ -552,6 +536,99 @@ float CTimeCycle::GetAmbientBlue_BeforeBrightness() {
   return m_CurrentColours.m_fAmbientBlue_BeforeBrightness * gfLaRiotsLightMult;
 }
 
+#ifndef PLATFORM_3DS
+// PS2 Visuals (#5791): the far clip boxes only the PS2 has, its PAL v1.03
+// DATA/MAPS/LEVELDES/SEABED.IPL's tcyc section (PC 1.0's seabed.ipl has none;
+// every other tcyc line of the two games is the same). Its far clips are the
+// PS2's speed cut, 450 m over Los Santos, so they don't change the draw
+// distance here: they only give the far clip the PS2 would have, for the sun's
+// size (m_fPS2FarClipRatio). The lines' extra colour, percentage and LOD
+// multiplier don't change anything else either (0, 0, 1 or 0.9)
+struct CPS2FarClipBox {
+  float m_fMinX, m_fMinY, m_fMinZ, m_fMaxX, m_fMaxY, m_fMaxZ;
+  float m_fFarClip;
+  float m_fRange;
+};
+static const CPS2FarClipBox PS2FarClipBoxes[] = {
+    {6.2478f, -2892.36f, -158.185f, 2997.18f, -766.354f, 141.815f, 450.0f,
+     350.0f},
+    {532.768f, 742.559f, -39.3255f, 2932.84f, 2803.39f, 260.674f, 550.0f,
+     350.0f},
+    {-2969.91f, -980.713f, -133.391f, -1675.44f, 1555.12f, 140.909f, 550.0f,
+     250.0f},
+    {2103.31f, -12.2417f, 0.0f, 2583.41f, 309.758f, 100.0f, 850.0f, 250.0f},
+    {1029.24f, -23.6125f, 0.0f, 1509.34f, 298.388f, 100.0f, 850.0f, 250.0f},
+    {-2110.79f, -84.827f, -96.3997f, -1910.79f, 675.173f, 52.6743f, 450.0f,
+     150.0f},
+    {-2836.4f, 860.261f, -92.9883f, -2636.4f, 1342.18f, 56.0855f, 450.0f,
+     150.0f},
+    {-1451.74f, -1842.4f, -11.5075f, -811.741f, -760.216f, 180.992f, 1000.0f,
+     100.0f},
+};
+
+// A far clip box's strength at a point, as FindTimeCycleBox works it out: 1
+// inside, falling to 0 at its range outside (a third of it up and down)
+static float FarClipBoxStrength(const CVector &vec, float minX, float minY,
+                                float minZ, float maxX, float maxY, float maxZ,
+                                float range) {
+  if (vec.x < minX - range || vec.y < minY - range ||
+      vec.z < minZ - range / 3.0f || vec.x > maxX + range ||
+      vec.y > maxY + range || vec.z > maxZ + range / 3.0f)
+    return 0.0f;
+  const float distX =
+      vec.x > maxX ? vec.x - maxX : (vec.x < minX ? minX - vec.x : 0.0f);
+  const float distY =
+      vec.y > maxY ? vec.y - maxY : (vec.y < minY ? minY - vec.y : 0.0f);
+  const float distZ =
+      3.0f *
+      (vec.z > maxZ ? vec.z - maxZ : (vec.z < minZ ? minZ - vec.z : 0.0f));
+  const float distance =
+      CMaths::Sqrt(distX * distX + distY * distY + distZ * distZ);
+  return distance <= 0.0f ? 1.0f : MAX(0.0f, 1.0f - distance / range);
+}
+
+// The far clip the PS2 would have at the point, from the one before the boxes:
+// its two strongest far clip boxes among PC's (the two CalcColoursForPoint
+// found) and PS2FarClipBoxes, the wider one first, each drawing the far clip
+// down to its own by its strength, as CalcColoursForPoint does
+static float PS2FarClipAt(const CVector &vec, float farClip,
+                          CTimeCycleBox *const pcBoxes[2],
+                          const float pcStrengths[2]) {
+  struct Candidate {
+    float strength, width, farClip;
+  } best[2] = {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+  auto consider = [&best](const Candidate &c) {
+    if (c.strength <= best[0].strength) {
+      if (c.strength > best[1].strength)
+        best[1] = c;
+      return;
+    }
+    best[1] = best[0];
+    best[0] = c;
+  };
+  for (Int32 i = 0; i < 2; i++)
+    if (pcBoxes[i])
+      consider({pcStrengths[i],
+                pcBoxes[i]->m_bBox.m_vecMax.x - pcBoxes[i]->m_bBox.m_vecMin.x,
+                (float)pcBoxes[i]->m_farClip});
+  for (const CPS2FarClipBox &box : PS2FarClipBoxes)
+    consider({FarClipBoxStrength(vec, box.m_fMinX, box.m_fMinY, box.m_fMinZ,
+                                 box.m_fMaxX, box.m_fMaxY, box.m_fMaxZ,
+                                 box.m_fRange),
+              box.m_fMaxX - box.m_fMinX, box.m_fFarClip});
+  if (best[0].width < best[1].width) {
+    const Candidate temp = best[0];
+    best[0] = best[1];
+    best[1] = temp;
+  }
+  for (const Candidate &c : best)
+    if (c.strength > 0.0f)
+      farClip = InterpValFloat(farClip, 1.0f - c.strength,
+                               MIN(farClip, c.farClip), c.strength);
+  return farClip;
+}
+#endif
+
 // CalcColoursForPoint steps m_FogReduction once a 25 fps frame (#4956): this
 // many times a time step
 #define FOG_REDUCTION_FRAMES_PER_TIME_STEP 0.5f
@@ -601,13 +678,13 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
 #ifdef PLATFORM_3DS
   // Resolve LOD, top-two far-clip, and main timecycle boxes in one pass over
   // m_aBoxes.
-  currentTCBLOD = NULL;
+  currentTCBLOD = nullptr;
   BoxStrengthLOD = 0.0f;
-  currentTCBFarClip[0] = NULL;
-  currentTCBFarClip[1] = NULL;
+  currentTCBFarClip[0] = nullptr;
+  currentTCBFarClip[1] = nullptr;
   BoxStrengthFarClip[0] = 0.0f;
   BoxStrengthFarClip[1] = 0.0f;
-  currentTCB = NULL;
+  currentTCB = nullptr;
   BoxStrength = 0.0f;
 
   for (Int32 i = 0; i < m_NumBoxes; i++) {
@@ -681,9 +758,10 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
     }
   }
 #else
-  FindTimeCycleBox(Coors, &currentTCBLOD, &BoxStrengthLOD, true, false, NULL);
+  FindTimeCycleBox(Coors, &currentTCBLOD, &BoxStrengthLOD, true, false,
+                   nullptr);
   FindTimeCycleBox(Coors, &currentTCBFarClip[0], &BoxStrengthFarClip[0], false,
-                   true, NULL);
+                   true, nullptr);
   if (currentTCBFarClip[0]) {
     FindTimeCycleBox(Coors, &currentTCBFarClip[1], &BoxStrengthFarClip[1],
                      false, true, currentTCBFarClip[0]);
@@ -701,9 +779,9 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
       }
     }
   } else
-    currentTCBFarClip[1] = NULL;
+    currentTCBFarClip[1] = nullptr;
 
-  FindTimeCycleBox(Coors, &currentTCB, &BoxStrength, false, false, NULL);
+  FindTimeCycleBox(Coors, &currentTCB, &BoxStrength, false, false, nullptr);
 #endif
 
   // the hours first, as libGTASA's line 732 has them (the hours' convert at :26
@@ -840,7 +918,9 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
     // each group's first channel interpolates the table's value first and the
     // others the result's: the original's vadd operand order (table + result
     // for red, result + table for green and blue)
-    if (m_nSkyTopRed[extraSample][extraWeather] != -1) {
+    // PC tests each colour group's red against -1 here, which a uint8 never
+    // is: every group always takes the extra colour
+    {
       pResult->m_nSkyTopRed =
           InterpColorInt(pResult->m_nSkyTopRed, InterOld,
                          m_nSkyTopRed[extraSample][extraWeather], Inter);
@@ -851,7 +931,7 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
           InterpColorInt(pResult->m_nSkyTopBlue, InterOld,
                          m_nSkyTopBlue[extraSample][extraWeather], Inter);
     }
-    if (m_nSkyBottomRed[extraSample][extraWeather] != -1) {
+    {
       pResult->m_nSkyBottomRed =
           InterpColorInt(m_nSkyBottomRed[extraSample][extraWeather], Inter,
                          pResult->m_nSkyBottomRed, InterOld);
@@ -862,7 +942,7 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
           InterpColorInt(pResult->m_nSkyBottomBlue, InterOld,
                          m_nSkyBottomBlue[extraSample][extraWeather], Inter);
     }
-    if (m_fWaterRed[extraSample][extraWeather] != -1) {
+    {
       pResult->m_fWaterRed =
           InterpColorFloat(m_fWaterRed[extraSample][extraWeather], Inter,
                            pResult->m_fWaterRed, InterOld);
@@ -876,7 +956,7 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
           InterpColorFloat(pResult->m_fWaterAlpha, InterOld,
                            m_fWaterAlpha[extraSample][extraWeather], Inter);
     }
-    if (m_nAmbientRed[extraSample][extraWeather] != -1) {
+    {
       pResult->m_fAmbientRed =
           InterpColorFloat(m_nAmbientRed[extraSample][extraWeather], Inter,
                            pResult->m_fAmbientRed, InterOld);
@@ -887,7 +967,7 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
           InterpColorFloat(pResult->m_fAmbientBlue, InterOld,
                            m_nAmbientBlue[extraSample][extraWeather], Inter);
     }
-    if (m_nAmbientRed_Obj[extraSample][extraWeather] != -1) {
+    {
       pResult->m_fAmbientRed_Obj =
           InterpColorFloat(m_nAmbientRed_Obj[extraSample][extraWeather], Inter,
                            pResult->m_fAmbientRed_Obj, InterOld);
@@ -910,7 +990,7 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
           InterpValFloat(m_fFogStart[extraSample][extraWeather], Inter,
                          pResult->m_fFogStart, InterOld);
     }
-    if (m_fPostFx1Red[extraSample][extraWeather] != -1) {
+    {
       pResult->m_fPostFx1Red =
           InterpColorFloat(m_fPostFx1Red[extraSample][extraWeather], Inter,
                            pResult->m_fPostFx1Red, InterOld);
@@ -924,7 +1004,7 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
           InterpColorFloat(pResult->m_fPostFx1Alpha, InterOld,
                            m_fPostFx1Alpha[extraSample][extraWeather], Inter);
     }
-    if (m_fPostFx2Red[extraSample][extraWeather] != -1) {
+    {
       pResult->m_fPostFx2Red =
           InterpColorFloat(m_fPostFx2Red[extraSample][extraWeather], Inter,
                            pResult->m_fPostFx2Red, InterOld);
@@ -947,6 +1027,13 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
                        1.0f - BoxStrengthLOD);
   }
 
+#ifndef PLATFORM_3DS
+  // PS2 Visuals (#5791): the PS2's far clip here, from its own boxes too, for
+  // the sun's size; the camera's colours only (FindFarClipForCoors' own points
+  // leave it)
+  const float farClipBeforeBoxes = pResult->m_fFarClip;
+#endif
+
   for (Int32 Box = 0; Box < 2; Box++) {
     if (currentTCBFarClip[Box])
       pResult->m_fFarClip =
@@ -960,6 +1047,14 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult) {
   if (PortPs2FarClipActive()) {
     PortPs2ApplyFarClipBoxes(Coors.x, Coors.y, Coors.z, PortPs2LoadedBoxMask(),
                              &pResult->m_fFarClip, &pResult->m_fLODMultiplier);
+  }
+#else
+  if (pResult == &m_CurrentColours) {
+    const float ps2FarClip = PS2FarClipAt(
+        Coors, farClipBeforeBoxes, currentTCBFarClip, BoxStrengthFarClip);
+    m_fPS2FarClipRatio = pResult->m_fFarClip > 0.0f
+                             ? MIN(1.0f, ps2FarClip / pResult->m_fFarClip)
+                             : 1.0f;
   }
 #endif
 

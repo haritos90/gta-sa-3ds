@@ -75,16 +75,16 @@ class FxEmitterBP_c : public FxPrimBP_c {
 #endif
 public:
   FxEmitterBP_c();
-  virtual ~FxEmitterBP_c();
+  ~FxEmitterBP_c() override;
   static void *operator new(size_t nSize);
-  virtual bool8 Load(s_native fileId, int32 version, FxName32_t *textureInfo);
-  virtual bool8 LoadTextures(FxName32_t *textureInfo, int32 version);
-  virtual FxPrim_c *CreateInstance();
-  virtual int32 Update(float deltaTime);
-  virtual void Render(RwCamera *camPtr, uint32 txdHashKey, float brightness,
-                      bool8 doHeatHaze);
+  bool8 Load(s_native fileId, int32 version, FxName32_t *textureInfo) override;
+  bool8 LoadTextures(FxName32_t *textureInfo, int32 version) override;
+  FxPrim_c *CreateInstance() override;
+  int32 Update(float deltaTime) override;
+  void Render(RwCamera *camPtr, uint32 txdHashKey, float brightness,
+              bool8 doHeatHaze) override;
   void RenderHeatHaze(RwCamera *camPtr, uint32 txdHashKey, float brightness);
-  virtual bool8 FreePrtFromPrim(FxSystem_c *pFxSys);
+  bool8 FreePrtFromPrim(FxSystem_c *pFxSys) override;
   bool8 UpdateParticle(float deltaTime, FxEmitterPrt_c *prtPtr);
   bool8 IsFxInfoPresent(int32 type);
 };
@@ -96,15 +96,15 @@ class FxEmitter_c : public FxPrim_c {
   float m_particleCount;
 
 private:
-  virtual bool8 Init(FxPrimBP_c *fxPrimBPPtr, FxSystem_c *fxSysPtr);
-  virtual void Update(float currTime, float deltaTime);
-  virtual void Reset();
-  virtual void AddParticle(RwV3d *pos, RwV3d *vel, float timeSince,
-                           FxPrtMult_c *fxMults, float zRot, float brightness,
-                           bool8 createLocal);
-  virtual void AddParticle(RwMatrix *mat, RwV3d *vel, float timeSince,
-                           FxPrtMult_c *fxMults, float zRot, float brightness,
-                           bool8 createLocal);
+  bool8 Init(FxPrimBP_c *fxPrimBPPtr, FxSystem_c *fxSysPtr) override;
+  void Update(float currTime, float deltaTime) override;
+  void Reset() override;
+  void AddParticle(RwV3d *pos, RwV3d *vel, float timeSince,
+                   FxPrtMult_c *fxMults, float zRot, float brightness,
+                   bool8 createLocal) override;
+  void AddParticle(RwMatrix *mat, RwV3d *vel, float timeSince,
+                   FxPrtMult_c *fxMults, float zRot, float brightness,
+                   bool8 createLocal) override;
   void CreateParticles(float currTime, float deltaTime);
   FxEmitterPrt_c *CreateParticle(EmissionInfo_t *emissionInfo, RwMatrix *wldMat,
                                  RwV3d *velOverride, float timeSince,

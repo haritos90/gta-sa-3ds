@@ -31,12 +31,6 @@ static CStore<CPedModelInfo, NUM_PED_MODEL_INFOS> ms_pedModelStore;
 CStore<C2dEffect, NUM_2DEFFECTS> ms_2dEffectStore;
 
 CBaseModelInfo *CModelInfo::ms_modelInfoPtrs[NUM_MODEL_INFOS];
-// Accepted as the original's: class K, maintainer 2026-11-20 on #3296, a zero
-// initialiser the original's .bss layout requires (was FAKEMATCH #3382).
-// Android defines it with no initialiser. ModelInfo.h's GetModelInfo and
-// ResetModelInfoSearch touch ms_modelInfoPtrs and then this first, which under
-// the empty precompiled header puts this ahead of it; the original has it after
-// (aae948, a9b0c8), as a static set to 0 comes after the plain globals
 int32 CModelInfo::ms_lastPositionSearched = 0;
 
 // Android's
@@ -44,7 +38,7 @@ void CModelInfo::Initialise() {
   int32 i;
 
   for (i = 0; i < NUM_MODEL_INFOS; i++)
-    ms_modelInfoPtrs[i] = NULL;
+    ms_modelInfoPtrs[i] = nullptr;
 
   ms_atomicModelStore.Init();
   ms_damageAtomicModelStore.Init();
@@ -173,7 +167,9 @@ CBaseModelInfo *CModelInfo::GetModelInfo(const char *pName, int32 *pIndex) {
     }
   }
 
-  for (int32 i = ms_lastPositionSearched; i >= 0; i--) {
+  // ms_lastPositionSearched is always an index the loop above returned
+  for (int32 i = MIN(ms_lastPositionSearched, NUM_MODEL_INFOS - 1); i >= 0;
+       i--) {
     pModel = ms_modelInfoPtrs[i];
 
     if (pModel && pModel->GetHashKey() == hashKey) {
@@ -185,7 +181,7 @@ CBaseModelInfo *CModelInfo::GetModelInfo(const char *pName, int32 *pIndex) {
     }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 CBaseModelInfo *CModelInfo::GetModelInfoFromHashKey(uint32 key, int32 *pIndex) {
@@ -202,7 +198,7 @@ CBaseModelInfo *CModelInfo::GetModelInfoFromHashKey(uint32 key, int32 *pIndex) {
     }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 CBaseModelInfo *CModelInfo::GetModelInfoUInt16(const char *pName,
@@ -228,7 +224,7 @@ CBaseModelInfo *CModelInfo::GetModelInfo(const char *pName, int32 start,
       return pModel;
   }
 
-  return NULL;
+  return nullptr;
 }
 
 CStore<C2dEffect, NUM_2DEFFECTS> &CModelInfo::Get2dEffectStore() {
@@ -239,7 +235,7 @@ Bool8 CModelInfo::IsBoatModel(int32 index) {
   CVehicleModelInfo *pVehicleInfo;
   CBaseModelInfo *pBaseInfo = GetModelInfo(index);
 
-  if (pBaseInfo == NULL)
+  if (pBaseInfo == nullptr)
     return false;
 
   if (pBaseInfo->GetModelType() == MI_TYPE_VEHICLE) {
@@ -255,7 +251,7 @@ Bool8 CModelInfo::IsCarModel(int32 index) {
   CVehicleModelInfo *pVehicleInfo;
   CBaseModelInfo *pBaseInfo = GetModelInfo(index);
 
-  if (pBaseInfo == NULL)
+  if (pBaseInfo == nullptr)
     return false;
 
   if (pBaseInfo->GetModelType() == MI_TYPE_VEHICLE) {
@@ -271,7 +267,7 @@ Bool8 CModelInfo::IsTrainModel(int32 index) {
   CVehicleModelInfo *pVehicleInfo;
   CBaseModelInfo *pBaseInfo = GetModelInfo(index);
 
-  if (pBaseInfo == NULL)
+  if (pBaseInfo == nullptr)
     return false;
 
   if (pBaseInfo->GetModelType() == MI_TYPE_VEHICLE) {
@@ -287,7 +283,7 @@ Bool8 CModelInfo::IsHeliModel(int32 index) {
   CVehicleModelInfo *pVehicleInfo;
   CBaseModelInfo *pBaseInfo = GetModelInfo(index);
 
-  if (pBaseInfo == NULL)
+  if (pBaseInfo == nullptr)
     return false;
 
   if (pBaseInfo->GetModelType() == MI_TYPE_VEHICLE) {
@@ -303,7 +299,7 @@ Bool8 CModelInfo::IsPlaneModel(int32 index) {
   CVehicleModelInfo *pVehicleInfo;
   CBaseModelInfo *pBaseInfo = GetModelInfo(index);
 
-  if (pBaseInfo == NULL)
+  if (pBaseInfo == nullptr)
     return false;
 
   if (pBaseInfo->GetModelType() == MI_TYPE_VEHICLE) {
@@ -319,7 +315,7 @@ Bool8 CModelInfo::IsBikeModel(int32 index) {
   CVehicleModelInfo *pVehicleInfo;
   CBaseModelInfo *pBaseInfo = GetModelInfo(index);
 
-  if (pBaseInfo == NULL)
+  if (pBaseInfo == nullptr)
     return false;
 
   if (pBaseInfo->GetModelType() == MI_TYPE_VEHICLE) {
@@ -335,7 +331,7 @@ Bool8 CModelInfo::IsFakePlaneModel(int32 index) {
   CVehicleModelInfo *pVehicleInfo;
   CBaseModelInfo *pBaseInfo = GetModelInfo(index);
 
-  if (pBaseInfo == NULL)
+  if (pBaseInfo == nullptr)
     return false;
 
   if (pBaseInfo->GetModelType() == MI_TYPE_VEHICLE) {
@@ -351,7 +347,7 @@ Bool8 CModelInfo::IsMonsterTruckModel(int32 index) {
   CVehicleModelInfo *pVehicleInfo;
   CBaseModelInfo *pBaseInfo = GetModelInfo(index);
 
-  if (pBaseInfo == NULL)
+  if (pBaseInfo == nullptr)
     return false;
 
   if (pBaseInfo->GetModelType() == MI_TYPE_VEHICLE) {
@@ -367,7 +363,7 @@ Bool8 CModelInfo::IsQuadBikeModel(int32 index) {
   CVehicleModelInfo *pVehicleInfo;
   CBaseModelInfo *pBaseInfo = GetModelInfo(index);
 
-  if (pBaseInfo == NULL)
+  if (pBaseInfo == nullptr)
     return false;
 
   if (pBaseInfo->GetModelType() == MI_TYPE_VEHICLE) {
@@ -383,7 +379,7 @@ Bool8 CModelInfo::IsBmxModel(int32 index) {
   CVehicleModelInfo *pVehicleInfo;
   CBaseModelInfo *pBaseInfo = GetModelInfo(index);
 
-  if (pBaseInfo == NULL)
+  if (pBaseInfo == nullptr)
     return false;
 
   if (pBaseInfo->GetModelType() == MI_TYPE_VEHICLE) {
@@ -399,7 +395,7 @@ Bool8 CModelInfo::IsTrailerModel(int32 index) {
   CVehicleModelInfo *pVehicleInfo;
   CBaseModelInfo *pBaseInfo = GetModelInfo(index);
 
-  if (pBaseInfo == NULL)
+  if (pBaseInfo == nullptr)
     return false;
 
   if (pBaseInfo->GetModelType() == MI_TYPE_VEHICLE) {
@@ -415,11 +411,9 @@ int32 CModelInfo::IsVehicleModelType(int32 index) {
   if (index >= NUM_MODEL_INFOS)
     return -1;
 
-  CVehicleModelInfo
-      *pVehicleInfo; // unused: libGTASA's DWARF has it with no location
   CBaseModelInfo *pBaseInfo = GetModelInfo(index);
 
-  if (pBaseInfo == NULL)
+  if (pBaseInfo == nullptr)
     return -1;
 
   if (pBaseInfo->GetModelType() == MI_TYPE_VEHICLE)

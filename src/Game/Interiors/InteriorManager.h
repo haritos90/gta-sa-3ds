@@ -38,22 +38,22 @@ class Interior_c;
 // literal
 #define INTERIOR_PICKUPS_INTERVAL 180000 // real name unknown
 
-typedef struct {
+struct InteriorEffectInfo_t {
   CEntity *pEntity;
   int32 numEffects;
   C2dEffect *pEffects[MAX_INTERIOR_EFFECT_PARTS];
   int32 effectIds[MAX_INTERIOR_EFFECT_PARTS];
   float distSq;
   bool8 culled;
-} InteriorEffectInfo_t;
+};
 
-typedef struct {
+struct StealableInfo_t {
   CEntity *pEntity;
   int32 modelIndex;
   int32 interiorId;
   CVector pos;
   bool8 isStolen;
-} StealableInfo_t;
+};
 
 class InteriorManager_c {
   // not in the DWARF (friends never are): the groups read the ped lists

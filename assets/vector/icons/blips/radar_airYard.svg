@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_airYard: hand-built from shapes (Android 64x64 reference). Airfield: a plane (fuselage, wings, tail) drawn upright and rotated 45 degrees; metal gradient.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_airYard">
+  <defs>
+    <path id="plane" d="M32,6 Q37,8 37,16 V50 L45,55 V58 H19 V55 L27,50 V16 Q27,8 32,6 Z M27,24 L5,38 V43 L27,36 Z M37,24 L59,38 V43 L37,36 Z" transform="translate(32 32) rotate(45) scale(0.86) translate(-32 -32)"/>
+    <linearGradient id="plane-metal" x1="0" y1="6" x2="0" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f4f6f8"/>
+      <stop offset="0.55" stop-color="#c3c8cf"/>
+      <stop offset="1" stop-color="#7f868f"/>
+    </linearGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the plane stroked 10)" style="fill:#000000;stroke:#000000;stroke-width:10;stroke-linejoin:round">
+    <use xlink:href="#plane"/>
+  </g>
+  <g id="plane" inkscape:groupmode="layer" inkscape:label="plane (gradient #plane-metal)" style="fill:url(#plane-metal)">
+    <use xlink:href="#plane"/>
+  </g>
+</svg>

@@ -23,11 +23,11 @@ enum eAmbienceStatus {
   AMBIENCE_STOPPED,
 };
 
-typedef struct {
+struct tAmbienceSettings {
   Int32 TrackID;
   Int32 PlayingTrackID;
   UInt8 TrackFlags;
-} tAmbienceSettings;
+};
 
 class CAEAmbienceTrackManager {
   Bool8 m_bOverrideRadio;

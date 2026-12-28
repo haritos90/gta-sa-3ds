@@ -27,23 +27,23 @@
 // Pools.h's inlines, which read them all, would decide it. Android has none on
 // them; the `= NULL`s stand for what the PC binary shows and neither binary can
 // spell out.
-CPtrNodeSingleLinkPool *CPools::ms_pPtrNodeSingleLinkPool = NULL;
-CPtrNodeDoubleLinkPool *CPools::ms_pPtrNodeDoubleLinkPool = NULL;
-CEntryInfoNodePool *CPools::ms_pEntryInfoNodePool = NULL;
-CPedPool *CPools::ms_pPedPool = NULL;
-CVehiclePool *CPools::ms_pVehiclePool = NULL;
-CBuildingPool *CPools::ms_pBuildingPool = NULL;
-CObjectPool *CPools::ms_pObjectPool = NULL;
-CDummyPool *CPools::ms_pDummyPool = NULL;
-CColModelPool *CPools::ms_pColModelPool = NULL;
-CTaskPool *CPools::ms_pTaskPool = NULL;
-CEventPool *CPools::ms_pEventPool = NULL;
-CPointRoutePool *CPools::ms_pPointRoutePool = NULL;
-CPatrolRoutePool *CPools::ms_pPatrolRoutePool = NULL;
-CNodeRoutePool *CPools::ms_pNodeRoutePool = NULL;
-CTaskAllocatorPool *CPools::ms_pTaskAllocatorPool = NULL;
-CPedIntelligencePool *CPools::ms_pPedIntelligencePool = NULL;
-CPedAttractorPool *CPools::ms_pPedAttractorPool = NULL;
+CPtrNodeSingleLinkPool *CPools::ms_pPtrNodeSingleLinkPool = nullptr;
+CPtrNodeDoubleLinkPool *CPools::ms_pPtrNodeDoubleLinkPool = nullptr;
+CEntryInfoNodePool *CPools::ms_pEntryInfoNodePool = nullptr;
+CPedPool *CPools::ms_pPedPool = nullptr;
+CVehiclePool *CPools::ms_pVehiclePool = nullptr;
+CBuildingPool *CPools::ms_pBuildingPool = nullptr;
+CObjectPool *CPools::ms_pObjectPool = nullptr;
+CDummyPool *CPools::ms_pDummyPool = nullptr;
+CColModelPool *CPools::ms_pColModelPool = nullptr;
+CTaskPool *CPools::ms_pTaskPool = nullptr;
+CEventPool *CPools::ms_pEventPool = nullptr;
+CPointRoutePool *CPools::ms_pPointRoutePool = nullptr;
+CPatrolRoutePool *CPools::ms_pPatrolRoutePool = nullptr;
+CNodeRoutePool *CPools::ms_pNodeRoutePool = nullptr;
+CTaskAllocatorPool *CPools::ms_pTaskAllocatorPool = nullptr;
+CPedIntelligencePool *CPools::ms_pPedIntelligencePool = nullptr;
+CPedAttractorPool *CPools::ms_pPedAttractorPool = nullptr;
 
 // In Android's order: with Initialise first, cl writes the CPool copies class
 // by class in Initialise's order, as the original's object has them
@@ -86,8 +86,6 @@ void CPools::Initialise() {
 }
 
 void CPools::ShutDown() {
-  int32 spaces = ms_pPtrNodeSingleLinkPool->GetNoOfUsedSpaces();
-
   printf("Shutdown pool started\n");
 
   delete ms_pPtrNodeSingleLinkPool;
@@ -111,33 +109,7 @@ void CPools::ShutDown() {
   printf("Shutdown pool done\n");
 }
 
-// Each pool's count is read into a local nothing reads, the idiom of ShutDown's
-// `spaces` line (Android has it too): the release build keeps no check on them,
-// but the original's object still emits every pool's GetNoOfUsedSpaces right
-// after its constructor and destructor (550300-550ef0), and writes this
-// function after the pools' deleting destructors, both of which cl does only
-// when this function uses them (#2018)
 void CPools::CheckPoolsEmpty() {
-  int32 spaces;
-
-  spaces = ms_pPtrNodeSingleLinkPool->GetNoOfUsedSpaces();
-  spaces = ms_pPtrNodeDoubleLinkPool->GetNoOfUsedSpaces();
-  spaces = ms_pEntryInfoNodePool->GetNoOfUsedSpaces();
-  spaces = ms_pPedPool->GetNoOfUsedSpaces();
-  spaces = ms_pVehiclePool->GetNoOfUsedSpaces();
-  spaces = ms_pBuildingPool->GetNoOfUsedSpaces();
-  spaces = ms_pObjectPool->GetNoOfUsedSpaces();
-  spaces = ms_pDummyPool->GetNoOfUsedSpaces();
-  spaces = ms_pColModelPool->GetNoOfUsedSpaces();
-  spaces = ms_pTaskPool->GetNoOfUsedSpaces();
-  spaces = ms_pEventPool->GetNoOfUsedSpaces();
-  spaces = ms_pPointRoutePool->GetNoOfUsedSpaces();
-  spaces = ms_pPatrolRoutePool->GetNoOfUsedSpaces();
-  spaces = ms_pNodeRoutePool->GetNoOfUsedSpaces();
-  spaces = ms_pTaskAllocatorPool->GetNoOfUsedSpaces();
-  spaces = ms_pPedIntelligencePool->GetNoOfUsedSpaces();
-  spaces = ms_pPedAttractorPool->GetNoOfUsedSpaces();
-
   CObjectPool &pool = GetObjectPool();
   CObject *pObject;
   int32 i = pool.GetSize();
@@ -187,25 +159,15 @@ void CPools::MakeSureSlotInObjectPoolIsEmpty(Int32 Slot) {
       memcpy((void *)pNewObject, (void *)pOldObject,
              CObjectPool::GetStorageSize());
       CWorld::Add(pNewObject);
-      pOldObject->m_pRwObject = NULL;
+      pOldObject->m_pRwObject = nullptr;
       delete pOldObject;
-      pNewObject->pReferences = NULL;
+      pNewObject->pReferences = nullptr;
     }
   }
 }
 
 Int32 CPools::CheckBuildingAtomics() {
-  CBuildingPool &pool = GetBuildingPool();
-  CEntity *pEntity;
-
-  UInt32 i;
-
-  // Android's loop (Pools.cpp:147): it folds away, and as
-  // CPool<CBuilding>::GetSlot's copy comes at the end of the unit, the function
-  // waits for it, as the original's order has it
-  for (i = 0; i < pool.GetSize(); i++)
-    pEntity = pool.GetSlot(i);
-
+  // PC walks the building pool here and checks nothing
   return -1;
 }
 

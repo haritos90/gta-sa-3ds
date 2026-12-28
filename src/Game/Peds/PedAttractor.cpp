@@ -36,9 +36,9 @@ std::vector<const CTask *> CPedAttractor::ms_tasks;
 // AbortPedTasks has its body, and its out-of-line copy is with Ped.cpp's
 // (5e95b0)
 void CPedTaskPair::Flush() {
-  m_pPed = NULL;
+  m_pPed = nullptr;
   delete m_pTask;
-  m_pTask = NULL;
+  m_pTask = nullptr;
   m_iSlot = -1;
 }
 
@@ -47,12 +47,12 @@ CPedAttractor::CPedAttractor(
     const int iMaxNoOfPeds, const float fSpacing, const float fAchieveQueueTime,
     const float fAchieveQueueShuffleTime, const float fArriveRange,
     const float fHeadingRange, const float fDeltaPos, const float fDeltaHeading)
-    : m_pEffect(pEffect), m_pEntity(pEntity), m_iMoveState(iMoveState),
-      m_iMaxNoOfPeds(iMaxNoOfPeds), m_fSpacing(fSpacing),
-      m_fAchieveQueueTime(fAchieveQueueTime),
+    : m_pEffect(pEffect), m_pEntity(pEntity), m_iMaxNoOfPeds(iMaxNoOfPeds),
+      m_fSpacing(fSpacing), m_fAchieveQueueTime(fAchieveQueueTime),
       m_fAchieveQueueShuffleTime(fAchieveQueueShuffleTime),
       m_fArriveRange(fArriveRange), m_fHeadingRange(fHeadingRange),
-      m_fDeltaPos(fDeltaPos), m_fDeltaHeading(fDeltaHeading) {
+      m_fDeltaPos(fDeltaPos), m_fDeltaHeading(fDeltaHeading),
+      m_iMoveState(iMoveState) {
   if (m_pEntity)
     REGREF(m_pEntity, &m_pEntity);
 
@@ -81,7 +81,7 @@ int CPedAttractor::GetNoOfRegisteredPeds() const {
 }
 
 CTask *CPedAttractor::GetTaskForPed(CPed *pPed) const {
-  CTask *pReturnTask = NULL;
+  CTask *pReturnTask = nullptr;
   int i;
   const int N = (int)m_pedTaskPairs.size();
   for (i = 0; i < N; i++) {
@@ -208,6 +208,8 @@ void CPedAttractor::ComputeAttractHeading(const int iSlot,
         CGeneral::GetRadianAngleBetweenPoints(vDir.x, vDir.y, 0.0f, 0.0f);
     if (iSlot != 0)
       fAttractHeading += ComputeDeltaHeading();
+  } else {
+    fAttractHeading = 0.0f; // no effect (an attractor always has one)
   }
 }
 
@@ -302,13 +304,13 @@ int CPedAttractor::GetQueueSlot(const CPed *pPed) const {
 
 CPed *CPedAttractor::GetHeadOfQueue() const {
   if (m_arrivedPeds.size() == 0)
-    return NULL;
+    return nullptr;
   return m_arrivedPeds[0];
 }
 
 CPed *CPedAttractor::GetTailOfQueue() const {
   if (m_arrivedPeds.size() == 0)
-    return NULL;
+    return nullptr;
   return m_arrivedPeds[m_arrivedPeds.size() - 1];
 }
 
@@ -606,7 +608,7 @@ const float CPedAttractorManager::ms_fInfluenceDistance = 10.0f;
 const float CPedAttractorManager::ms_fInfluenceCosTheta = 0.25f;
 
 CPedAttractorManager *GetPedAttractorManager() {
-  static CPedAttractorManager *p = NULL;
+  static CPedAttractorManager *p = nullptr;
   if (!p) {
     p = new CPedAttractorManager;
   }
@@ -677,13 +679,13 @@ CPedAttractor *CPedAttractorManager::RegisterPedWithAttractor(
     CPed *pPed, C2dEffect *pEffect, CEntity *pEntity, const int iMoveState) {
   if (CScripted2dEffects::GetIndex(pEffect) < 0 &&
       !CEventAttractor::IsEffectActive(pEntity, pEffect))
-    return NULL;
+    return nullptr;
 
   if (IsPedRegisteredWithEffect(pPed, pEffect, pEntity))
-    return NULL;
+    return nullptr;
 
   if (pEffect->m_type != ET_PEDQUEUE)
-    return NULL;
+    return nullptr;
 
   switch (pEffect->attr.q.m_type) {
   case QT_SEAT:
@@ -707,7 +709,7 @@ CPedAttractor *CPedAttractorManager::RegisterPedWithAttractor(
   case QT_STEP:
     return RegisterPed(pPed, pEffect, pEntity, iMoveState, m_steps);
   }
-  return NULL;
+  return nullptr;
 }
 
 bool CPedAttractorManager::BroadcastArrival(CPed *pPed,
@@ -750,7 +752,7 @@ bool CPedAttractorManager::BroadcastArrival(
   if (!pInputAttractor)
     return false;
 
-  CPedAttractor *pAttractor = NULL;
+  CPedAttractor *pAttractor = nullptr;
   int i;
   const int N = (int)attractors.size();
   for (i = 0; i < N; i++) {
@@ -836,7 +838,7 @@ bool CPedAttractorManager::HasEmptySlot(const C2dEffect *pEffect,
   if (pEffect->m_type != ET_PEDQUEUE)
     return false;
 
-  CPedAttractor *pAttractor = NULL;
+  CPedAttractor *pAttractor = nullptr;
   switch (pEffect->attr.q.m_type) {
   case QT_ATM:
     pAttractor = FindAssociatedAttractor(pEffect, pEntity, m_atms);
@@ -885,7 +887,7 @@ bool CPedAttractorManager::HasQueueTailArrivedAtSlot(const C2dEffect *pEffect,
   if (pEffect->m_type != ET_PEDQUEUE)
     return false;
 
-  CPedAttractor *pAttractor = NULL;
+  CPedAttractor *pAttractor = nullptr;
   switch (pEffect->attr.q.m_type) {
   case QT_ATM:
     pAttractor = FindAssociatedAttractor(pEffect, pEntity, m_atms);
@@ -980,7 +982,7 @@ bool CPedAttractorManager::BroadcastDeparture(
   if (!pInputAttractor)
     return false;
 
-  CPedAttractor *pAttractor = NULL;
+  CPedAttractor *pAttractor = nullptr;
   int i;
   const int N = (int)attractors.size();
   for (i = 0; i < N; i++) {
@@ -1016,7 +1018,7 @@ bool CPedAttractorManager::DeRegisterPed(
   if (!pInputAttractor)
     return false;
 
-  CPedAttractor *pAttractor = NULL;
+  CPedAttractor *pAttractor = nullptr;
   int i;
   const int N = (int)attractors.size();
   for (i = 0; i < N; i++) {
@@ -1144,14 +1146,14 @@ CPedAttractor *CPedAttractorManager::FindAssociatedAttractor(
     if (p->GetEffect() == pEffect && p->GetEntity() == pEntity)
       return p;
   }
-  return NULL;
+  return nullptr;
 }
 
 CPedAttractor *
 CPedAttractorManager::RegisterPed(CPed *pPed, C2dEffect *pEffect,
                                   CEntity *pEntity, const int iMoveState,
                                   std::vector<CPedAttractor *> &attractors) {
-  CPedAttractor *pAttractor = NULL;
+  CPedAttractor *pAttractor = nullptr;
   int i;
   const int N = (int)attractors.size();
   for (i = 0; i < N; i++) {
@@ -1162,7 +1164,7 @@ CPedAttractorManager::RegisterPed(CPed *pPed, C2dEffect *pEffect,
     }
   }
 
-  if (pAttractor == NULL) {
+  if (pAttractor == nullptr) {
     switch (pEffect->attr.q.m_type) {
     case QT_ATM:
       pAttractor = new CPedAtmAttractor(pEffect, pEntity, iMoveState);
@@ -1239,7 +1241,7 @@ CPed *CPedAttractorManager::GetPedUsingEffect(const C2dEffect *pEffect,
   case QT_STEP:
     return GetPedUsingEffect(pEffect, pEntity, m_steps);
   }
-  return NULL;
+  return nullptr;
 }
 
 const CPedAttractor *CPedAttractorManager::GetRelevantAttractor(
@@ -1286,7 +1288,7 @@ const CPedAttractor *CPedAttractorManager::GetRelevantAttractor(
   if (p)
     return p;
 
-  return NULL;
+  return nullptr;
 }
 
 CPed *CPedAttractorManager::GetPedUsingEffect(
@@ -1299,7 +1301,7 @@ CPed *CPedAttractorManager::GetPedUsingEffect(
     if (p->GetEffect() == pEffect && p->GetEntity() == pEntity)
       return p->GetHeadOfQueue();
   }
-  return NULL;
+  return nullptr;
 }
 
 const CPedAttractor *CPedAttractorManager::GetRelevantAttractor(
@@ -1313,7 +1315,7 @@ const CPedAttractor *CPedAttractorManager::GetRelevantAttractor(
         p->IsRegisteredWithPed(pPed))
       return p;
   }
-  return NULL;
+  return nullptr;
 }
 
 // the attractor's constructor has their bodies (PedAttractor.cpp:1721-1733,

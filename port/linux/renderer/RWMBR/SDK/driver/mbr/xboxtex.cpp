@@ -15,7 +15,7 @@
 #include "DXTTextureSwizzler.h"
 #include "baintogl.h"
 
-typedef struct _rwXbNativeTexture _rwXbNativeTexture;
+using _rwXbNativeTexture = struct _rwXbNativeTexture;
 
 struct _rwXbNativeTexture {
   RwInt32 id;
@@ -24,7 +24,7 @@ struct _rwXbNativeTexture {
   RwChar mask[32];
 };
 
-typedef struct _rwXbNativeRaster _rwXbNativeRaster;
+using _rwXbNativeRaster = struct _rwXbNativeRaster;
 
 struct _rwXbNativeRaster {
   RwInt32 format;
@@ -173,8 +173,6 @@ RwUInt32 *CreateUncompressedImage(RwUInt8 *data, RwUInt8 dxtFormat,
   }
 
   const RwUInt8 *curBlock = data;
-  RwUInt32 curWidth = width;
-  RwUInt32 curHeight = height;
   RwUInt32 pitch, pitch2, pitch3;
   RwUInt32 *newPixel = ret;
   RwUInt32 numBlocks = ((width + 3) / 4) * ((height + 3) / 4);
@@ -336,7 +334,7 @@ RwBool _rwOpenGLNativeTextureReadXBOX(void *streamIn, void *textureIn) {
                             nativeRaster.depth,
                             nativeRaster.type | nativeRaster.format);
 
-    if (raster == NULL) {
+    if (raster == nullptr) {
       return FALSE;
     }
   }
@@ -429,7 +427,7 @@ RwBool _rwOpenGLNativeTextureReadXBOX(void *streamIn, void *textureIn) {
   }
 
   texture = RwTextureCreate(raster);
-  if (texture == NULL) {
+  if (texture == nullptr) {
     RwRasterDestroy(raster);
     return FALSE;
   }

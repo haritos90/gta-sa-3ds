@@ -1,8 +1,4 @@
-// FAKEMATCH (#4955): handy.h is read after RpClumpGetBoundingSphere, not first
-// as Android has it, so that its inline bodies are the unit's own IL there and
-// GETANIMHIERARCHYFROMATOMIC's copy comes ahead of GetSkinHierarchy (734a10),
-// as the original's does under the one precompiled header (#4885). Its own
-// includes come first in its place.
+#include "handy.h"
 #include "../Core/dma.h"
 #include <rphanim.h>
 #include <rpskin.h>
@@ -15,10 +11,7 @@
 #include "../Core/KeyGen.h"
 #include "../Core/TimeCycle.h"
 #include "../Maths/Vector.h"
-
-// FAKEMATCH (#4955): declared here for Get2DEffectAtomicCallback, which comes
-// ahead of 2DEffect.h
-extern RwInt32 g2dEffectPluginOffset;
+#include "../Renderer/2DEffect.h"
 
 // The numbers left bare in this file (#4452): the render states' colours as
 // RWRGBALONG literals (opaque black, the sky's bottom colour at full alpha) and
@@ -40,13 +33,14 @@ void DefinedState() {
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
-  RwRenderStateSet(rwRENDERSTATEBORDERCOLOR, (void *)RWRGBALONG(0, 0, 0, 255));
+  RwRenderStateSet(rwRENDERSTATEBORDERCOLOR,
+                   (void *)(uintptr_t)RWRGBALONG(0, 0, 0, 255));
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
-  RwRenderStateSet(
-      rwRENDERSTATEFOGCOLOR,
-      (void *)RWRGBALONG(CTimeCycle::m_CurrentColours.m_nSkyBottomRed,
-                         CTimeCycle::m_CurrentColours.m_nSkyBottomGreen,
-                         CTimeCycle::m_CurrentColours.m_nSkyBottomBlue, 255));
+  RwRenderStateSet(rwRENDERSTATEFOGCOLOR,
+                   (void *)(uintptr_t)RWRGBALONG(
+                       CTimeCycle::m_CurrentColours.m_nSkyBottomRed,
+                       CTimeCycle::m_CurrentColours.m_nSkyBottomGreen,
+                       CTimeCycle::m_CurrentColours.m_nSkyBottomBlue, 255));
   RwRenderStateSet(rwRENDERSTATEFOGTYPE, (void *)rwFOGTYPELINEAR);
 
   RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);
@@ -66,7 +60,8 @@ void DefinedState2d() {
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
-  RwRenderStateSet(rwRENDERSTATEBORDERCOLOR, (void *)RWRGBALONG(0, 0, 0, 255));
+  RwRenderStateSet(rwRENDERSTATEBORDERCOLOR,
+                   (void *)(uintptr_t)RWRGBALONG(0, 0, 0, 255));
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
 
   RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);
@@ -78,33 +73,27 @@ void DefinedState2d() {
 
 RpAtomic *GetFirstAtomicCallback(RpAtomic *pAtomic, void *pData) {
   *(RpAtomic **)pData = pAtomic;
-  return NULL;
+  return nullptr;
 }
 
 RpAtomic *GetFirstAtomic(RpClump *pClump) {
-  RpAtomic *pAtomic = NULL;
+  RpAtomic *pAtomic = nullptr;
 
   RpClumpForAllAtomics(pClump, GetFirstAtomicCallback, &pAtomic);
   return pAtomic;
 }
 
 RpAtomic *Get2DEffectAtomicCallback(RpAtomic *pAtomic, void *pData) {
-  // FAKEMATCH (#4955): RpGeometryGetNum2dEffects (2DEffect.h) written out:
-  // 2DEffect.h is read later in the unit, and an inline whose body comes after
-  // its caller holds the caller to the end of the unit
-  RpGeometry *pGeom = RpAtomicGetGeometry(pAtomic);
-  if ((*RWPLUGINOFFSET(uint32 *, pGeom, g2dEffectPluginOffset)
-           ? **RWPLUGINOFFSET(uint32 *, pGeom, g2dEffectPluginOffset)
-           : 0) > 0) {
+  if (RpGeometryGetNum2dEffects(RpAtomicGetGeometry(pAtomic)) > 0) {
     *(RpAtomic **)pData = pAtomic;
-    return NULL;
+    return nullptr;
   }
 
   return pAtomic;
 }
 
 RpAtomic *Get2DEffectAtomic(RpClump *pClump) {
-  RpAtomic *pAtomic = NULL;
+  RpAtomic *pAtomic = nullptr;
 
   RpClumpForAllAtomics(pClump, Get2DEffectAtomicCallback, &pAtomic);
   return pAtomic;
@@ -112,11 +101,11 @@ RpAtomic *Get2DEffectAtomic(RpClump *pClump) {
 
 RwObject *GetFirstObjectCallback(RwObject *pObject, void *pData) {
   *(RwObject **)pData = pObject;
-  return NULL;
+  return nullptr;
 }
 
 RwObject *GetFirstObject(RwFrame *pFrame) {
-  RwObject *pObject = NULL;
+  RwObject *pObject = nullptr;
 
   RwFrameForAllObjects(pFrame, GetFirstObjectCallback, &pObject);
   return pObject;
@@ -124,11 +113,11 @@ RwObject *GetFirstObject(RwFrame *pFrame) {
 
 RwFrame *GetFirstFrameCallback(RwFrame *pFrame, void *pData) {
   *(RwFrame **)pData = pFrame;
-  return NULL;
+  return nullptr;
 }
 
 RwFrame *GetFirstChild(RwFrame *pFrame) {
-  RwFrame *pChild = NULL;
+  RwFrame *pChild = nullptr;
 
   RwFrameForAllChildren(pFrame, GetFirstFrameCallback, &pChild);
   return pChild;
@@ -136,24 +125,17 @@ RwFrame *GetFirstChild(RwFrame *pFrame) {
 
 RwTexture *GetFirstTextureCallback(RwTexture *pTexture, void *pData) {
   *(RwTexture **)pData = pTexture;
-  return NULL;
+  return nullptr;
 }
 
 RwTexture *GetFirstTexture(RwTexDictionary *pTxd) {
-  RwTexture *pTexture = NULL;
+  RwTexture *pTexture = nullptr;
 
   RwTexDictionaryForAllTextures(pTxd, GetFirstTextureCallback, &pTexture);
   return pTexture;
 }
 
 static bool b_cbsUseLTM = true;
-
-// FAKEMATCH (#4955): autopilot.h is read here only for its IL: it puts
-// cbsCalcMeanBSphereCenterCB past the precompiled CVector::operator+= it
-// inlines (in place, 734970) and keeps cbsCalcMeanBSphereRadiusCB and
-// RpClumpGetBoundingSphere before MagnitudeSqr and operator/= (held to the end,
-// 734ed0 and 734fc0), as the original has them
-#include "../Control/autopilot.h"
 
 static RpAtomic *cbsCalcMeanBSphereCenterCB(RpAtomic *pAtomic, void *data) {
   CVector *pCenter = (CVector *)data;
@@ -209,15 +191,15 @@ RpClump *RpClumpGetBoundingSphere(RpClump *pClump, RwSphere *pSphere,
                                   bool bUseLTM) {
   b_cbsUseLTM = bUseLTM;
 
-  if (pClump == NULL || pSphere == NULL)
-    return NULL;
+  if (pClump == nullptr || pSphere == nullptr)
+    return nullptr;
 
   pSphere->radius = 0.0f;
   pSphere->center = CVector(0.0f, 0.0f, 0.0f);
 
   float NumAtomics = RpClumpGetNumAtomics(pClump);
   if (NumAtomics < 1.0f)
-    return NULL;
+    return nullptr;
 
   CVector CenterOfSphere(0.0f, 0.0f, 0.0f);
   RpClumpForAllAtomics(pClump, cbsCalcMeanBSphereCenterCB, &CenterOfSphere);
@@ -242,21 +224,15 @@ RpClump *RpClumpGetBoundingSphere(RpClump *pClump, RwSphere *pSphere,
   return pClump;
 }
 
-// FAKEMATCH (#4955): handy.h (and 2DEffect.h, which includes it) read here, see
-// the top of the file
-#include "handy.h"
-
-#include "../Renderer/2DEffect.h"
-
 // libGTASA DWARF: handy.cpp:433 (was skinAtomicGetHAnimHierarchCB, the label's
 // name)
 static RpAtomic *GetSkinHierarchy(RpAtomic *pAtomic, void *data) {
   *(RpHAnimHierarchy **)data = RpSkinAtomicGetHAnimHierarchy(pAtomic);
-  return NULL;
+  return nullptr;
 }
 
 RpHAnimHierarchy *GetAnimHierarchyFromSkinClump(RpClump *pClump) {
-  RpHAnimHierarchy *pHierarchy = NULL;
+  RpHAnimHierarchy *pHierarchy = nullptr;
 
   RpClumpForAllAtomics(pClump, GetSkinHierarchy, &pHierarchy);
   return pHierarchy;
@@ -267,18 +243,18 @@ RpHAnimHierarchy *GetAnimHierarchyFromSkinClump(RpClump *pClump) {
 static RwFrame *GetChildFrameHierarchy(RwFrame *pFrame, void *data) {
   RpHAnimHierarchy *hierarchy = RpHAnimFrameGetHierarchy(pFrame);
 
-  if (hierarchy == NULL) {
+  if (hierarchy == nullptr) {
     RwFrameForAllChildren(pFrame, GetChildFrameHierarchy, data);
   } else {
     *(RpHAnimHierarchy **)data = hierarchy;
-    pFrame = NULL;
+    pFrame = nullptr;
   }
 
   return pFrame;
 }
 
 RpHAnimHierarchy *GetAnimHierarchyFromFrame(RwFrame *pFrame) {
-  RpHAnimHierarchy *pHierarchy = NULL;
+  RpHAnimHierarchy *pHierarchy = nullptr;
 
   GetChildFrameHierarchy(pFrame, &pHierarchy);
 
@@ -365,6 +341,8 @@ void SkinGetBonePositions(RpClump *pClump) {
       stack[++nStack] = parentIndex;
 
     if (flags & rpHANIMPOPPARENTMATRIX)
+      // the hierarchy's push and pop flags pair up
+      // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
       parentIndex = stack[nStack--];
     else
       parentIndex = currentIndex;
@@ -387,7 +365,7 @@ void SkinSetBonePositions(RpClump *pClump) {
 }
 
 void SkinGetBonePositionsToTable(RpClump *pClump, RwV3d *TransTable) {
-  if (TransTable == NULL)
+  if (TransTable == nullptr)
     return;
 
   RpAtomic *pAtomic = GETATOMICFROMCLUMP(pClump);
@@ -420,6 +398,8 @@ void SkinGetBonePositionsToTable(RpClump *pClump, RwV3d *TransTable) {
       stack[++nStack] = parentIndex;
 
     if (flags & rpHANIMPOPPARENTMATRIX)
+      // the hierarchy's push and pop flags pair up
+      // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
       parentIndex = stack[nStack--];
     else
       parentIndex = currentIndex;
@@ -435,7 +415,7 @@ RpAtomic *AtomicRemoveAnimFromSkinCB(RpAtomic *pAtomic, void *data) {
     if (pHierarchy) {
       if (pHierarchy->currentAnim->pCurrentAnim)
         RtAnimAnimationDestroy(pHierarchy->currentAnim->pCurrentAnim);
-      pHierarchy->currentAnim->pCurrentAnim = NULL;
+      pHierarchy->currentAnim->pCurrentAnim = nullptr;
     }
   }
 
@@ -595,7 +575,7 @@ RwTexture *RwTexDictionaryFindHashNamedTexture(RwTexDictionary *pTxd,
     cur = rwLLLinkGetNext(cur);
   }
 
-  return NULL;
+  return nullptr;
 }
 
 RwBool RwIm2DRenderPrimitive_BUGFIX(RwPrimitiveType primType,

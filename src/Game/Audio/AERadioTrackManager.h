@@ -49,7 +49,7 @@ enum eBassSetting {
 #define RADIO_NUM_LINED_UP_TRACKS 5 // real name unknown
 #define RADIO_NUM_TRACKED_TRACKS 3  // real name unknown
 
-typedef struct {
+struct tRadioSettings {
   Int32 TrackIDs[RADIO_NUM_LINED_UP_TRACKS];
   Int32 PlayingTrackID;
   Int32 PreviousTrackID;
@@ -65,9 +65,9 @@ typedef struct {
   Int8 MusicTrackIndices[RADIO_NUM_LINED_UP_TRACKS];
   Int8 PlayingTrackMusicTrackIndex;
   Int8 PreviousMusicTrackIndex;
-} tRadioSettings;
+};
 
-typedef struct {
+struct tRadioStationTracking {
   Int32 TrackingPeriodsMs[RADIO_NUM_TRACKED_TRACKS];
   Int32 GameTimeWhenStartedMs;
   Int32 GameTimeWhenStoppedMs;
@@ -76,7 +76,7 @@ typedef struct {
   Int8 OldTrackTypes[RADIO_NUM_TRACKED_TRACKS];
   Int8 GameClockDaysWhenStopped;
   Int8 GameClockHoursWhenStopped;
-} tRadioStationTracking;
+};
 
 // how many of a station's last music tracks, idents, adverts and DJ banter
 // lines CAERadioTrackManager remembers, so as not to play them again too soon

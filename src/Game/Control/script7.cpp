@@ -111,7 +111,6 @@ Int8 CRunningScript::ProcessCommands1200To1299(Int32 CurrCommand) {
   float HeadingLimit;
   float CarSpeed;
   Char AnimBlockName[16];
-  CBaseModelInfo *pBaseInfo;
   Int32 *pGlobalVar, *pLocalVar;
   Int32 BlipIndex, ActualIndex;
   CNodeAddress Node1, Node2;
@@ -121,10 +120,6 @@ Int8 CRunningScript::ProcessCommands1200To1299(Int32 CurrCommand) {
   CAnimBlock *pAnimBlock;
   int32 AnimBlockIndex;
   float fMinHeightAboveTerrain, fLowestFlightHeight;
-  // Named constants (fmb, 2026-11-24; was FAKEMATCH #2351's eight unused
-  // locals): eight more symbols here turn 1289's two squares round (y's first,
-  // as in the original); 8 to 10 match. There were nine until case 1208 set and
-  // read AmmoTotal, which libGTASA's location list backs (r1 at the ammo load)
   const float NoGroundZ = SCRIPT_FIND_GROUND_Z;
   const Int32 AnimBlockNameLength = 16;
   const Int32 TextLabelLength = SCRIPT_TEXT_LABEL_LENGTH;
@@ -202,7 +197,7 @@ Int8 CRunningScript::ProcessCommands1200To1299(Int32 CurrCommand) {
       ScriptParams[6] = *(Int32 *)&NewX;
       LatestCmpFlagResult = false;
     } else {
-      CVector Temp = ThePaths.FindNodeCoorsForScript(Node1, NULL);
+      CVector Temp = ThePaths.FindNodeCoorsForScript(Node1, nullptr);
       ScriptParams[0] = *(Int32 *)&Temp.x;
       ScriptParams[1] = *(Int32 *)&Temp.y;
       ScriptParams[2] = *(Int32 *)&Temp.z;
@@ -371,7 +366,7 @@ Int8 CRunningScript::ProcessCommands1200To1299(Int32 CurrCommand) {
       NewZ = CWorld::FindGroundZForCoord(NewX, NewY);
     ResultNode = ThePaths.FindNthNodeClosestToCoors(
         CVector(NewX, NewY, NewZ), 0, NodeSearchDist, false, true,
-        ScriptParams[3] - 1, false, false, NULL);
+        ScriptParams[3] - 1, false, false, nullptr);
     bool bSuccess;
     CVector Temp = ThePaths.FindNodeCoorsForScript(ResultNode, &bSuccess);
     if (bSuccess) {
@@ -398,7 +393,7 @@ Int8 CRunningScript::ProcessCommands1200To1299(Int32 CurrCommand) {
     if (NewZ <= NoGroundZ)
       NewZ = CWorld::FindGroundZForCoord(NewX, NewY);
     CCoronas::RegisterCorona(
-        (u_native)this + (u_native)PCPointer, NULL, ScriptParams[6],
+        (u_native)this + (u_native)PCPointer, nullptr, ScriptParams[6],
         ScriptParams[7], ScriptParams[8], 255, CVector(NewX, NewY, NewZ),
         *(float *)&ScriptParams[3], CoronaRange, ScriptParams[4],
         ScriptParams[5], CCoronas::CORREFL_SIMPLE, CCoronas::LOSCHECK_OFF,
@@ -754,7 +749,7 @@ Int8 CRunningScript::ProcessCommands1200To1299(Int32 CurrCommand) {
       CHud::SetHelpMessage(pString, false, true, false);
       if (CTheScripts::bAddNextMessageToPreviousBriefs)
         CMessages::AddToPreviousBriefArray(pString, -1, -1, -1, -1, -1, -1,
-                                           NULL);
+                                           nullptr);
     }
     CTheScripts::bAddNextMessageToPreviousBriefs = true;
     return 0;
@@ -780,7 +775,6 @@ Int8 CRunningScript::ProcessCommands1300To1399(Int32 CurrCommand) {
   Char TextLabel[10];
   Int32 PickupIndex, BlipIndex, ActualIndex;
   CVector TempCoors;
-  char *pString;
   Int32 CarPoolIndex, RandomCarIndex;
   CVector PlayerPos;
 
@@ -795,7 +789,6 @@ Int8 CRunningScript::ProcessCommands1300To1399(Int32 CurrCommand) {
     if (NewZ <= SCRIPT_FIND_GROUND_Z)
       NewZ = CWorld::FindGroundZForCoord(NewX, NewY) + 0.5f;
     ReadTextLabelFromScript(TextLabel, SCRIPT_TEXT_LABEL_LENGTH);
-    pString = TheText.Get(TextLabel);
     PickupIndex = CollectNextParameterWithoutIncreasingPC();
     ActualIndex = CPickups::GetActualPickupIndex(PickupIndex);
     PickupIndex = CPickups::GenerateNewOne(
@@ -812,7 +805,6 @@ Int8 CRunningScript::ProcessCommands1300To1399(Int32 CurrCommand) {
     if (NewZ <= SCRIPT_FIND_GROUND_Z)
       NewZ = CWorld::FindGroundZForCoord(NewX, NewY) + 0.5f;
     ReadTextLabelFromScript(TextLabel, SCRIPT_TEXT_LABEL_LENGTH);
-    pString = TheText.Get(TextLabel);
     PickupIndex = CollectNextParameterWithoutIncreasingPC();
     ActualIndex = CPickups::GetActualPickupIndex(PickupIndex);
     ScriptParams[0] = CPickups::GenerateNewOne(
@@ -944,7 +936,7 @@ Int8 CRunningScript::ProcessCommands1300To1399(Int32 CurrCommand) {
       if (pVehicle) {
         if (pVehicle->GetVehicleAppearance() == APR_CAR ||
             pVehicle->GetVehicleAppearance() == APR_BIKE) {
-          if ((pVehicle->GetModelIndex() == ScriptParams[4] ||
+          if ((pVehicle->GetModelIndex() == (uint32)ScriptParams[4] ||
                ScriptParams[4] < 0) &&
               pVehicle->CanBeDeleted()) {
             if (pVehicle->IsWithinArea(
@@ -985,8 +977,8 @@ Int8 CRunningScript::ProcessCommands1300To1399(Int32 CurrCommand) {
       CVector vecFirePos = CAutomobile::vecHunterGunPos;
       vecFirePos = pVehicle->GetMatrix() * vecFirePos +
                    pVehicle->m_vecMoveSpeed * CTimer::GetTimeStep();
-      tempWeapon.FireInstantHit(pVehicle, &vecFirePos, &vecFirePos, NULL, NULL,
-                                NULL, false, true);
+      tempWeapon.FireInstantHit(pVehicle, &vecFirePos, &vecFirePos, nullptr,
+                                nullptr, nullptr, false, true);
       tempWeapon.AddGunshell(pVehicle, vecFirePos, CVector2D(0.0f, 0.1f),
                              0.025f);
       AudioEngine.ReportWeaponEvent(AUDIO_EVENT_WEAPON_FIRE_PLANE,
@@ -1032,13 +1024,13 @@ Int8 CRunningScript::ProcessCommands1300To1399(Int32 CurrCommand) {
     CollectParameters(1);
     pPed = CPools::GetPedPool().GetAt(ScriptParams[0]);
     if (pPed)
-      pPed->pLastDamageEntity = NULL;
+      pPed->pLastDamageEntity = nullptr;
     return 0;
   case COMMAND_CLEAR_CAR_LAST_DAMAGE_ENTITY:
     CollectParameters(1);
     pVehicle = CPools::GetVehiclePool().GetAt(ScriptParams[0]);
     if (pVehicle)
-      pVehicle->pLastDamageEntity = NULL;
+      pVehicle->pLastDamageEntity = nullptr;
     return 0;
   case COMMAND_FREEZE_OBJECT_POSITION:
     CollectParameters(2);
@@ -1089,7 +1081,7 @@ Int8 CRunningScript::ProcessCommands1300To1399(Int32 CurrCommand) {
     pVehicle = CPools::GetVehiclePool().GetAt(ScriptParams[0]);
     pPed = CPopulation::AddPedInCar(pVehicle, true, -1, 0, false, false);
     pPed->SetCharCreatedBy(MISSION_CHAR);
-    pPed->GetPedIntelligence()->AddTaskPrimary(NULL, false);
+    pPed->GetPedIntelligence()->AddTaskPrimary(nullptr, false);
     pPed->m_nPedFlags.bAllowMedicsToReviveMe = false;
     CPopulation::ms_nTotalMissionPeds++;
     ScriptParams[0] = CPools::GetPedPool().GetIndex(pPed);
@@ -1141,7 +1133,7 @@ Int8 CRunningScript::ProcessCommands1300To1399(Int32 CurrCommand) {
     NewX = *(float *)&ScriptParams[0];
     NewY = *(float *)&ScriptParams[1];
     NewZ = *(float *)&ScriptParams[2];
-    CExplosion::AddExplosion(NULL, NULL, (eExplosionType)ScriptParams[3],
+    CExplosion::AddExplosion(nullptr, nullptr, (eExplosionType)ScriptParams[3],
                              CVector(NewX, NewY, NewZ), 0, false, -1.0f, false);
     return 0;
   case COMMAND_SET_OBJECT_AREA_VISIBLE:

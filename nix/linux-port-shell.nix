@@ -10,6 +10,9 @@
 # --arg withXvfb true adds a virtual X display and the X tools port/linux/tools/xvfb-check.py runs the SDL2 build with
 # (Xvfb, xdotool, xwininfo, xprop): for testing only, the game doesn't use them.
 #
+# --arg tidy true adds clang-tools (clang-tidy 21.1.8, the compiler's LLVM) for tools/tidy.py, gates' static-analysis
+# job (#5854).
+#
 # --arg x64 true is the x86-64 build instead (#4659, the macOS port's first step: docs/linux-port.md#x86-64): the same
 # packages in their 64-bit builds, and CMake configured with -DGTASA_PORT_ARCH=x86_64 in a build folder of its own
 #   nix-shell nix/linux-port-shell.nix --arg x64 true --run 'cmake -S port/linux -B build/linux64 -DGTASA_PORT_ARCH=x86_64 && cmake --build build/linux64'
@@ -23,7 +26,7 @@
 { pkgs ? import (builtins.fetchTarball {
     url = "https://github.com/cachix/devenv-nixpkgs/archive/760b85220489f69855e6df78a6d1dad5873f8bf6.tar.gz";
     sha256 = "sha256-4AdYH2HoD21mys5lk9NoDcM2Z7iPeEUjxJeGE3Pw278=";
-  }) { }, withXvfb ? false, x64 ? false, arm64 ? false }:
+  }) { }, withXvfb ? false, x64 ? false, arm64 ? false, tidy ? false }:
 
 let
   # the target's package set: i686 (the default), or the build machine's own x86-64 one
@@ -94,7 +97,9 @@ if arm64 then arm64Shell else
 # clang, as the port's compiler (gcc refuses TaskSeekEntity.h's templates: docs/linux-port.md)
 target.mkShell.override { stdenv = target.clangStdenv; } {
   # the tools run on the build machine
-  nativeBuildInputs = with pkgs; [ cmake pkg-config python3 ];
+  nativeBuildInputs = with pkgs; [ cmake pkg-config python3 ]
+    # clang-tidy for tools/tidy.py (#5854): this pin's clang-tools, the same LLVM 21.1.8 as the compiler
+    ++ pkgs.lib.optional tidy pkgs.clang-tools;
   # the target's (i686 or x86-64) libraries
   buildInputs = approved target ++ vulkan target;
   # lavapipe, Mesa's software Vulkan, as the Vulkan renderer's driver in tests (GTASA_PORT_RENDERER=vulkan). On a GPU,

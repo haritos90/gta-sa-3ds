@@ -44,7 +44,7 @@ protected:
 template <typename Type> OSArray<Type>::OSArray() {
   numAlloced = 0;
   numEntries = 0;
-  dataPtr = NULL;
+  dataPtr = nullptr;
 }
 
 template <typename Type> OSArray<Type>::OSArray(const OSArray<Type> &other) {
@@ -141,7 +141,7 @@ template <typename Type> void OSArray<Type>::Dealloc() {
   Clear();
   if (dataPtr) {
     free(dataPtr);
-    dataPtr = NULL;
+    dataPtr = nullptr;
   }
   numAlloced = 0;
 }
@@ -182,6 +182,8 @@ template <typename Type> void OSArray<Type>::Realloc(unsigned int newSize) {
   Type *newPtr = (Type *)malloc(newSize * sizeof(Type));
 
   if (dataPtr) {
+    // an array of pointers copied, not a cast
+    // NOLINTNEXTLINE(bugprone-bitwise-pointer-cast)
     memcpy(newPtr, dataPtr, numEntries * sizeof(Type));
     free(dataPtr);
   }

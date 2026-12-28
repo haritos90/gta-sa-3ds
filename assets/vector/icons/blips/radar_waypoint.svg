@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_waypoint: hand-built from shapes (Android 64x64 reference). Waypoint as PC draws it: a thick red plus (arms 16 wide, narrowing to 8 at the tips) with a diamond core and a round hole, on a black disc.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_waypoint">
+  <g id="disc" inkscape:groupmode="layer" inkscape:label="disc #000000" style="fill:#000000">
+    <circle cx="32" cy="32" r="31.5"/>
+  </g>
+  <g id="cross" inkscape:groupmode="layer" inkscape:label="cross #b41818" style="fill:#b41818">
+    <path d="M28,4 H36 L40,8 V56 L36,60 H28 L24,56 V8 Z M8,24 H56 L60,28 V36 L56,40 H8 L4,36 V28 Z M32,10 L54,32 L32,54 L10,32 Z"/>
+  </g>
+  <g id="hole" inkscape:groupmode="layer" inkscape:label="hole #000000" style="fill:#000000">
+    <circle cx="32" cy="32" r="8"/>
+  </g>
+</svg>

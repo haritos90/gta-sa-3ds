@@ -19,7 +19,7 @@
 #define NUM_CB_FUNCTIONS 45 // name ours, not the original's (unconfirmed)
 
 CAnimBlendAssocationCallback CBArray[NUM_CB_FUNCTIONS] = {
-    NULL,
+    nullptr,
     PhonePutDownCB,
     PhonePickUpCB,
     CPed::FinishJumpCB,
@@ -63,8 +63,8 @@ CAnimBlendAssocationCallback CBArray[NUM_CB_FUNCTIONS] = {
     CTaskSimpleFight::FinishMeleeAnimCB,
     CTaskSimpleHoldEntity::FinishAnimHoldEntityCB,
     CTaskSimpleUseGun::FinishGunAnimCB,
-    NULL,
-    NULL,
+    nullptr,
+    nullptr,
 };
 
 UInt8 FindCBFunctionID(CAnimBlendAssocationCallback F) {

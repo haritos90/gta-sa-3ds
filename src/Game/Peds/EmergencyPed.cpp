@@ -18,10 +18,10 @@ void CEmergencyPed::ProcessControl() {
     return;
   if (GetPedState() == PED_DEAD)
     return;
-  GetWeapon()->Update(NULL);
+  GetWeapon()->Update(nullptr);
   if (GetPedState() == PED_DIE)
     return;
-  GetWeapon()->Update(NULL);
+  GetWeapon()->Update(nullptr);
   // PC keeps a switch on the ped type that Android doesn't have: a medic does
   // nothing, and a fireman calls IsPedInControl and drops the result
   switch (m_nPedType) {

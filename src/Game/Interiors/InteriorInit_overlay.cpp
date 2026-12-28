@@ -33,7 +33,7 @@ bool8 InteriorManager_c::Init() {
 
   g_furnitureMan.Init();
 
-  m_pEntryExit = NULL;
+  m_pEntryExit = nullptr;
 
   m_numStealInfosIds = 0;
   m_numStealableObjects = 0;
@@ -71,7 +71,7 @@ void FurnitureManager_c::LoadFurniture() {
   int32 groupId = -1;
   int32 subGroupId = -1;
 
-  while ((pLine = CFileLoader::LoadLine(fileId)) != NULL) {
+  while ((pLine = CFileLoader::LoadLine(fileId)) != nullptr) {
     if (*pLine == '#' || *pLine == '\0')
       continue;
 
@@ -88,6 +88,8 @@ void FurnitureManager_c::LoadFurniture() {
       sscanf(pLine, "%31s %63s %d %d %d %d %d %d %d", tag, subGroupString,
              &minW, &minD, &maxW, &maxD, &onWindow, &isTall, &isStealable);
       subGroupId = GetSubGroupId(subGroupString);
+      if (groupId < 0) // before any known GROUP: PC wrote before m_groups
+        continue;
       m_groups[groupId].AddSubGroup(subGroupId, minW, minD, maxW, maxD,
                                     onWindow, isTall, isStealable);
     } else if (strcmp(tag, "ITEM:") == 0) {
@@ -98,7 +100,7 @@ void FurnitureManager_c::LoadFurniture() {
              &statusMax, &maxAngle);
 
       int32 modelIndex;
-      if (CModelInfo::GetModelInfo(filename, &modelIndex)) {
+      if (groupId >= 0 && CModelInfo::GetModelInfo(filename, &modelIndex)) {
         m_groups[groupId].AddFurniture(subGroupId, modelIndex, id, statusMin,
                                        statusMax, maxAngle);
       } else {
@@ -298,7 +300,6 @@ bool8 FurnitureSubGroup_c::AddFurniture(uint16 modelIndex, int16 refId,
         pFurn->m_depth = castDepthF + 1;
     } else {
       CColModel &colModel = CModelInfo::GetColModel(modelIndex);
-      CVector bbMin = colModel.GetBoundBoxMin();
       CVector bbMax = colModel.GetBoundBoxMax();
 
       float objWidthF = bbMax.x + 0.5f;

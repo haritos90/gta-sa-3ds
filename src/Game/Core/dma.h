@@ -1,32 +1,32 @@
 // The game's basic types.
 #pragma once
 
-typedef signed char Int8;
-typedef signed char int8;
-typedef short Int16;
-typedef short int16;
-typedef unsigned short Char16;
-typedef unsigned short char16;
-typedef int Int32;
-typedef int int32;
-typedef __int64 Int64;
-typedef unsigned char UInt8;
-typedef unsigned char uint8;
-typedef unsigned char UINT8;
-typedef unsigned short UInt16;
-typedef unsigned short uint16;
-typedef unsigned int UInt32;
-typedef unsigned int uint32;
-typedef unsigned __int64 UInt64;
-typedef unsigned __int64 uint64;
-typedef char Char;
-typedef unsigned char Bool8;
-typedef unsigned char bool8;
-typedef unsigned short Bool16;
-typedef unsigned short bool16;
-typedef unsigned int bool32;
-typedef uint32 Bool;
-typedef Char16 GxtChar;
+using Int8 = signed char;
+using int8 = signed char;
+using Int16 = short;
+using int16 = short;
+using Char16 = unsigned short;
+using char16 = unsigned short;
+using Int32 = int;
+using int32 = int;
+using Int64 = __int64;
+using UInt8 = unsigned char;
+using uint8 = unsigned char;
+using UINT8 = unsigned char;
+using UInt16 = unsigned short;
+using uint16 = unsigned short;
+using UInt32 = unsigned int;
+using uint32 = unsigned int;
+using UInt64 = unsigned __int64;
+using uint64 = unsigned __int64;
+using Char = char;
+using Bool8 = unsigned char;
+using bool8 = unsigned char;
+using Bool16 = unsigned short;
+using bool16 = unsigned short;
+using bool32 = unsigned int;
+using Bool = uint32;
+using GxtChar = Char16;
 
 // An integer as wide as a pointer, for the game's integers that hold one (an id
 // made from an address, a file handle): Android's arch64define.h's u_native and
@@ -36,8 +36,8 @@ typedef Char16 GxtChar;
 // (docs/decompiling.md#count-fragile-functions). The macros give cl the types
 // the game had, so the same bytes and names
 #include <stdint.h>
-typedef uintptr_t u_native;
-typedef intptr_t s_native;
+using u_native = uintptr_t;
+using s_native = intptr_t;
 
 // cl converts a float to an integer through __ftol2: the x87's fistp to a
 // 64-bit integer, of which a narrower type keeps the low bits (so 500 makes a
@@ -204,7 +204,8 @@ float HudWideScreenScale(); // Draw.cpp: the screen's width over a 4:3 one's, at
 #define HUD_PLAYERINFO_PLAYER2_HEALTH_Y                                        \
   (HUD_PLAYERINFO_PLAYER2_BREATH_Y + HUD_PLAYERINFO_BAR_HEIGHT + 6.0f)
 #define HUD_PLAYERINFO_PLAYER2_WEAPON_Y 138.0f
-#define HUD_PLAYERINFO_PLAYER2_WEAPON_X_OFFSET 111.0f // in pixels, unscaled
+#define HUD_PLAYERINFO_PLAYER2_WEAPON_X_OFFSET                                 \
+  111.0f // in the HUD's 640-wide units (PC used it as pixels, #5954)
 // the wanted stars, right to left from HUD_PLAYERINFO_WANTED_X
 #define HUD_PLAYERINFO_WANTED_X 29.0f
 #define HUD_PLAYERINFO_WANTED_Y 114.0f

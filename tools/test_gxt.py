@@ -212,5 +212,36 @@ class GameFiles(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(gxt.compile_dir(tmp)).hexdigest(), digest, name)
 
 
+class Utf8Tables(unittest.TestCase):
+    """#5865: a table written as UTF-8 takes any character, and decompiles to the same sources"""
+
+    def test_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "src")
+            os.makedirs(src)
+            with open(os.path.join(src, "MAIN.txt"), "w", encoding="utf-8") as f:
+                f.write("CDERROR = Ошибка чтения диска ~n~Łódź, Ελλάδα, ¡señor!\n")
+                f.write("ITBEG = In the beginning \\\\ \\x01\n")
+            data = gxt.compile_dir(src, utf8=True)
+            self.assertEqual(data[:4], struct.pack("<HH", 4, 0x5538))
+            self.assertTrue(gxt.is_utf8(data))
+            tables = gxt.read_gxt(data)
+            texts = {h: t for h, t in tables["MAIN"]}
+            self.assertEqual(texts[gxt.key_hash("CDERROR")].decode("utf-8"),
+                             "Ошибка чтения диска ~n~Łódź, Ελλάδα, ¡señor!")
+            self.assertEqual(texts[gxt.key_hash("ITBEG")], b"In the beginning \\ \x01")
+            out = os.path.join(tmp, "out")
+            gxt_path = os.path.join(tmp, "russian.gxt")
+            with open(gxt_path, "wb") as f:
+                f.write(data)
+            gxt.decompile(gxt_path, out, [])
+            again = gxt.compile_dir(out, utf8=True)
+            self.assertEqual(again, data)
+
+    def test_8bit_refuses_cyrillic(self):
+        with self.assertRaises(gxt.GxtError):
+            gxt.encode_text("Привет", "test")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,14 +9,14 @@
 #include "../../../bamateri.h"
 #include "../../../bamesh.h"
 
-typedef struct RxOpenGLResEntryHeader RxOpenGLResEntryHeader;
+using RxOpenGLResEntryHeader = struct RxOpenGLResEntryHeader;
 
 struct RxOpenGLResEntryHeader {
   RwUInt16 serialNumber;
   RwUInt16 numMeshes;
 };
 
-typedef struct RxOpenGLMeshInstanceData RxOpenGLMeshInstanceData;
+using RxOpenGLMeshInstanceData = struct RxOpenGLMeshInstanceData;
 
 struct RxOpenGLMeshInstanceData {
   RwUInt32 primType;
@@ -36,20 +36,20 @@ struct RxOpenGLMeshInstanceData {
   void DrawStored();
 };
 
-typedef RwBool (*RxOpenGLAllInOneInstanceCallBack)(void *,
-                                                   RxOpenGLMeshInstanceData *,
-                                                   const RwBool, const RwBool);
+using RxOpenGLAllInOneInstanceCallBack = RwBool (*)(void *,
+                                                    RxOpenGLMeshInstanceData *,
+                                                    const RwBool, const RwBool);
 
-typedef RwBool (*RxOpenGLAllInOneReinstanceCallBack)(
-    void *, RwResEntry *, const RpMeshHeader *, const RwBool,
-    RxOpenGLAllInOneInstanceCallBack);
+using RxOpenGLAllInOneReinstanceCallBack =
+    RwBool (*)(void *, RwResEntry *, const RpMeshHeader *, const RwBool,
+               RxOpenGLAllInOneInstanceCallBack);
 
-typedef void (*RxOpenGLAllInOneLightingCallBack)(void *);
+using RxOpenGLAllInOneLightingCallBack = void (*)(void *);
 
-typedef void (*RxOpenGLAllInOneRenderCallBack)(RwResEntry *, void *,
-                                               const RwUInt8, const RwUInt32);
+using RxOpenGLAllInOneRenderCallBack = void (*)(RwResEntry *, void *,
+                                                const RwUInt8, const RwUInt32);
 
-typedef struct _rxOpenGLAllInOnePrivateData _rxOpenGLAllInOnePrivateData;
+using _rxOpenGLAllInOnePrivateData = struct _rxOpenGLAllInOnePrivateData;
 
 struct _rxOpenGLAllInOnePrivateData {
   RwBool instanceDLandVA;
@@ -136,8 +136,3 @@ void RxOpenGLAllInOneSetInstanceDLandVA(RxPipelineNode *node,
                                         const RwBool instanceDLandVA);
 
 RwBool RxOpenGLAllInOneGetInstanceDLandVA(RxPipelineNode *node);
-
-static void openglResEntryDestructor(RwResEntry *resEntry);
-
-static void
-openglInstanceDataDestructor(RxOpenGLMeshInstanceData *instanceData);

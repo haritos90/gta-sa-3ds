@@ -24,15 +24,9 @@ float CBouncingPanel::BOUNCE_VEL_CHANGE_LIMIT = 0.1f;
 float CBouncingPanel::BOUNCE_HANGING_DAMP_MULT = 0.98f;
 float CBouncingPanel::BOUNCE_HANGING_RETURN_MULT = 0.02f;
 
-// Each is read by one function and they sit together in .rdata, with 0.97 and
-// 0.98 there twice and a mov for some, so they aren't literals: the names are
-// ours, from their addresses
+// Each is read by one function (real names unknown)
 static const float DOOR_SPEED_MIN_LIMIT = 0.001f;
 static const float DOOR_SPEED_MIN_LIMIT_TRAIN = 0.002f;
-static const float DOOR_DAMP_RATE = 0.97f;
-static const float DOOR_DAMP_RATE_BOAT = 0.98f;
-static const float DOOR_DAMP_RATE_FIRETRUCK = 0.92f;
-static const float DOOR_DAMP_RATE_BONNET = 0.97f;
 static const float DOOR_DAMP_RATE_CHASSIS = 0.98f;
 static const float DOOR_DAMP_RATE_CHASSIS_CUTSCENE = 0.95f;
 static const float DOOR_SPRING_RATE_CHASSIS = 0.06f;
@@ -110,13 +104,21 @@ bool CDoor::Process(CVehicle *pVehicle, CVector &vecOldMoveSpeed,
 
   float fSin = CMaths::Sin(m_fAngle);
   float fCos = CMaths::Cos(m_fAngle);
-  float fAngVel;
+  float fAngVel = 0.0f;
 
+  // PC had no DOOR_AXIS_Y case, so a door on Y (the Hunter's, Hydra's,
+  // Rustler's, Cropduster's and Shamal's canopies) read fAngVel uninitialised
+  // (#5917): it turns about Y as CMatrix::RotateY does, like the other two
   switch (m_nAxis) {
   case DOOR_AXIS_Z:
     vecDirn = CVector(fCos * vecDirn.x - fSin * vecDirn.y,
                       fSin * vecDirn.x + fCos * vecDirn.y, vecDirn.z);
     fAngVel = CrossProduct(vecAcceleration, vecDirn).z;
+    break;
+  case DOOR_AXIS_Y:
+    vecDirn = CVector(fCos * vecDirn.x + fSin * vecDirn.z, vecDirn.y,
+                      fCos * vecDirn.z - fSin * vecDirn.x);
+    fAngVel = CrossProduct(vecAcceleration, vecDirn).y;
     break;
   case DOOR_AXIS_X:
     vecDirn = CVector(vecDirn.x, fCos * vecDirn.y - fSin * vecDirn.z,
@@ -194,10 +196,6 @@ bool CDoor::Process(CVehicle *pVehicle, CVector &vecOldMoveSpeed,
   else if (m_fAngVel < -fCapSpeed)
     m_fAngVel = -fCapSpeed;
 
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2396).
-  // fAngle isn't in the DWARF. Android has m_fAngle += m_fAngVel and compares
-  // m_fAngle below; the original keeps the new angle on the x87 stack for the
-  // comparisons, as cl does only for a named float local
   float fAngle =
       m_fAngle + m_fAngVel * DOOR_ANG_VEL_PER_TIME_STEP * CTimer::GetTimeStep();
   m_fAngle = fAngle;
@@ -267,10 +265,14 @@ bool CDoor::ProcessImpact(CVehicle *pVehicle, CVector &vecOldMoveSpeed,
     break;
   }
 
-  float fAngVel;
+  // PC had no DOOR_AXIS_Y case here either (#5917): see Process
+  float fAngVel = 0.0f;
   switch (m_nAxis) {
   case DOOR_AXIS_Z:
     fAngVel = CrossProduct(vecAcceleration, vecDirection).z;
+    break;
+  case DOOR_AXIS_Y:
+    fAngVel = CrossProduct(vecAcceleration, vecDirection).y;
     break;
   case DOOR_AXIS_X:
     fAngVel = CrossProduct(vecAcceleration, vecDirection).x;

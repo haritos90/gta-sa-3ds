@@ -444,35 +444,35 @@ public:
 
   UInt8 GetCharCreatedBy() const { return CharCreatedBy; }
   explicit CPed(uint32);
-  virtual ~CPed(); // vtable 0
+  ~CPed() override; // vtable 0
   static void *operator new(size_t nSize);
   static void *operator new(size_t nSize, int32 index);
   static void operator delete(void *pVoid);
   static void operator delete(void *pVoid, int32 index);
-  virtual void SetModelIndex(uint32 index);                         // vtable 5
-  virtual void DeleteRwObject();                                    // vtable 8
-  virtual void ProcessControl();                                    // vtable 10
-  virtual void Teleport(CVector NewCoors, Bool8 bClearOrientation); // vtable 14
-  virtual void SpecialEntityPreCollisionStuff(CPhysical *pPhysical,
-                                              bool bDoingShift,
-                                              bool &bSkipTestEntirely,
-                                              bool &bSkipCol,
-                                              bool &bForceBuildingCol,
-                                              bool &bForceSoftCol); // vtable 15
-  virtual uint8
-  SpecialEntityCalcCollisionSteps(bool &bDoPreCheckAtFullSpeed,
-                                  bool &bDoPreCheckAtHalfSpeed); // vtable 16
-  virtual void PreRender();                                      // vtable 17
-  virtual void Render();                                         // vtable 18
-  virtual bool SetupLighting();                                  // vtable 19
-  virtual void RemoveLighting(bool reset);                       // vtable 20
-  virtual void FlagToDestroyWhenNextProcessed();                 // vtable 21
+  void SetModelIndex(uint32 index) override; // vtable 5
+  void DeleteRwObject() override;            // vtable 8
+  void ProcessControl() override;            // vtable 10
+  void Teleport(CVector NewCoors,
+                Bool8 bClearOrientation) override; // vtable 14
+  void
+  SpecialEntityPreCollisionStuff(CPhysical *pPhysical, bool bDoingShift,
+                                 bool &bSkipTestEntirely, bool &bSkipCol,
+                                 bool &bForceBuildingCol,
+                                 bool &bForceSoftCol) override; // vtable 15
+  uint8 SpecialEntityCalcCollisionSteps(
+      bool &bDoPreCheckAtFullSpeed,
+      bool &bDoPreCheckAtHalfSpeed) override;     // vtable 16
+  void PreRender() override;                      // vtable 17
+  void Render() override;                         // vtable 18
+  bool SetupLighting() override;                  // vtable 19
+  void RemoveLighting(bool reset) override;       // vtable 20
+  void FlagToDestroyWhenNextProcessed() override; // vtable 21
   void SetJump();
-  virtual int32 ProcessEntityCollision(CEntity *pEntity,
-                                       CColPoint *aColPoints); // vtable 22
-  virtual void SetMoveAnim();                                  // vtable 23
-  virtual bool Save();                                         // vtable 24
-  virtual bool Load();                                         // vtable 25
+  int32 ProcessEntityCollision(CEntity *pEntity,
+                               CColPoint *aColPoints) override; // vtable 22
+  virtual void SetMoveAnim();                                   // vtable 23
+  virtual bool Save();                                          // vtable 24
+  virtual bool Load();                                          // vtable 25
   void SetRadioStation();
   void SetCharCreatedBy(const UInt8 a);
   Bool8 GetPedTalking();
@@ -527,7 +527,7 @@ public:
   // name follows #3299's rule (#2977). Its out-of-line copy is 5098e0, and
   // Camera.cpp's Process_Rocket inlines it (511b86) real name unknown: named
   // from what it does, after Android's GetWeaponLockOnTarget (was sub_5098E0)
-  bool HasWeaponLockOnTarget() { return m_pEntLockOnTarget != NULL; }
+  bool HasWeaponLockOnTarget() { return m_pEntLockOnTarget != nullptr; }
   void GetHeadAndFootPositions(CVector &vecPedHead, CVector &vecPedFeet,
                                bool bOffset);
   void AddWeaponModel(int32 weaponId);
@@ -536,7 +536,7 @@ public:
   void RemoveGogglesModel();
   void PutOnGoggles();
   void TakeOffGoggles();
-  bool IsWearingGoggles() { return m_pGogglesClump != NULL; }
+  bool IsWearingGoggles() { return m_pGogglesClump != nullptr; }
   void SetCurrentWeapon(eWeaponType weaponType);
   void SetCurrentWeapon(int weaponSlot);
   int32 GiveWeapon(eWeaponType weaponType, UInt32 ammoQuantity,
@@ -710,7 +710,7 @@ bool IsPedPointerValid_NotInWorld(CPed *pPed);
 #include "../Core/player.h"
 
 inline CWanted *CPed::GetPlayerWanted() const {
-  return m_pPlayerData ? m_pPlayerData->m_Wanted : NULL;
+  return m_pPlayerData ? m_pPlayerData->m_Wanted : nullptr;
 }
 
 // an out-of-line copy lands where its address is taken (NetMessages.cpp's

@@ -22,6 +22,12 @@
 // (ActualFileSize, which it doesn't read)
 #define GXT_MAIN_FILE_SIZE 0x58000 // real name unknown
 
+// Not PC's (#5865, docs/fonts.md): a GXT's header's second UInt16, its
+// characters' size: PC's tables have 8 (a byte a character, PC's font codes),
+// tools/gxt.py's --utf8 writes this ("8U") for UTF-8 text, which CText takes
+// as it is; PC's text is converted to UTF-8 as it's loaded
+#define GXT_CHARACTER_BITS_UTF8 0x5538
+
 // the text strings the game builds GXT text in (gGxtString, gGxtString2),
 // CText::Get's empty answer (GxtErrorString), and GxtCharToAscii's and
 // GxtCharToAsciiForSaveLoad's results
@@ -43,7 +49,7 @@ public:
   UInt32 Count;
 
   CKeyArray() {
-    pBuffer = NULL;
+    pBuffer = nullptr;
     Count = 0;
   }
   ~CKeyArray() { Unload(); }
@@ -62,7 +68,7 @@ public:
   Int32 Count;
 
   CData() {
-    pBuffer = NULL;
+    pBuffer = nullptr;
     Count = 0;
   }
   ~CData() { Unload(); }
@@ -100,6 +106,7 @@ class CText {
   Bool8 bUsesMultipleTextChunks;
   Bool8 bTextIsLoaded;
   Bool8 bMissionTextIsLoaded;
+  Bool8 bTextIsUtf8; // #5865: the language's GXT is UTF-8 already
   Char LoadedMissionTextName[MISSION_TEXT_NAME_LENGTH];
   Char LoadedCDErrorText[CD_ERROR_TEXT_LENGTH];
   CMissionTextOffsets MissionTextOffsets;

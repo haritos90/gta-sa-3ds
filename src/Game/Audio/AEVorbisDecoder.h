@@ -22,12 +22,12 @@ class CAEVorbisDecoder : public CAEStreamingDecoder {
 
 public:
   CAEVorbisDecoder(CAEDataStream *dataStream, bool bStream);
-  virtual bool Initialise();
-  virtual long FillBuffer(void *, unsigned long);
-  virtual long GetStreamLengthMs();
-  virtual long GetStreamPlayTimeMs();
-  virtual void SetCursor(unsigned long);
-  virtual long GetSampleRate();
-  virtual ~CAEVorbisDecoder();
-  virtual int GetStreamID();
+  bool Initialise() override;
+  long FillBuffer(void *, unsigned long) override;
+  long GetStreamLengthMs() override;
+  long GetStreamPlayTimeMs() override;
+  void SetCursor(unsigned long) override;
+  long GetSampleRate() override;
+  ~CAEVorbisDecoder() override;
+  int GetStreamID() override;
 };

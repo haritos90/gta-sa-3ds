@@ -9,6 +9,6 @@ CAEStreamingDecoder::CAEStreamingDecoder(CAEDataStream *stream) {
 CAEStreamingDecoder::~CAEStreamingDecoder() {
   if (m_pStream) {
     delete m_pStream;
-    m_pStream = NULL;
+    m_pStream = nullptr;
   }
 }

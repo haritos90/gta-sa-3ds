@@ -1,10 +1,4 @@
-// FAKEMATCH (#4918): AEUserRadioTrackManager.h is read here only for its IL.
-// The original's unit parsed more IL of its own ahead of its functions than
-// ours, so the one precompiled header's inlines its functions use were ready
-// for them (their copies and the functions come out in the original's order);
-// which header gave it isn't known (#4885)
 #include "AEFrontendAudioEntity.h"
-#include "../../Game/Audio/AEUserRadioTrackManager.h"
 #include "../Core/Timer.h"
 #include "../Maths/Vector.h"
 #include "AEAudioHardware.h"
@@ -498,7 +492,7 @@ void CAEFrontendAudioEntity::AddAudioEvent(tAudioEvent AudioEvent,
                                 SOUND_REQUEST_UPDATES | SOUND_PLAY_PHYSICALLY |
                                 SOUND_UNPAUSABLE | SOUND_UNDUCKABLE);
         m_pWakeupAmplifierSound = AESoundManager.RequestNewSound(&newSound);
-        m_bWakeupAmplifierEventTriggered = m_pWakeupAmplifierSound != NULL;
+        m_bWakeupAmplifierEventTriggered = m_pWakeupAmplifierSound != nullptr;
       }
     }
     break;
@@ -771,11 +765,7 @@ void CAEFrontendAudioEntity::AddAudioEvent(tAudioEvent AudioEvent,
         AESoundManager.RequestNewSound(&newSound);
       }
     }
-    // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was
-    // FAKEMATCH #2830). Android has `break;`. With it the zero loses ebx to
-    // this case's constant (32h) and is pushed as immediates everywhere; with
-    // the return, its piece cut away from the 10h/21h/32h cases keeps ebx.
-    return;
+    break;
   case AUDIO_EVENT_FRONTEND_LOADING_TUNE_STOP:
     AESoundManager.CancelSoundsOfThisEventPlayingForThisEntity(
         AUDIO_EVENT_FRONTEND_LOADING_TUNE_START, this);
@@ -846,7 +836,7 @@ void CAEFrontendAudioEntity::UpdateParameters(CAESound *pSound,
     }
 
     if (pSound == m_pWakeupAmplifierSound && PlayTime == -1) {
-      m_pWakeupAmplifierSound = NULL;
+      m_pWakeupAmplifierSound = nullptr;
       m_bWakeupAmplifierEventTriggered = false;
     }
   }

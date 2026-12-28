@@ -5,7 +5,8 @@
 
 // PC's is an IStream, for the DirectShow decoders, with a Win32 file: 0x28
 // bytes, with what Android has at m_pHeader not here
-class CAEDataStream : public IStream {
+// final: deleted as itself (its destructor isn't virtual)
+class CAEDataStream final : public IStream {
   HANDLE m_File;        // 0x04
   char *m_pFileName;    // 0x08
   bool m_bInitialised;  // 0x0c
@@ -42,33 +43,41 @@ public:
   // stores, where out-of-line definitions would come at their own place, ahead
   // of ISequentialStream() (fitted from the original's copy run, as this is
   // PC-only)
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppvObject);
-  ULONG STDMETHODCALLTYPE AddRef();
-  ULONG STDMETHODCALLTYPE Release();
-  HRESULT STDMETHODCALLTYPE Read(void *pv, ULONG cb, ULONG *pcbRead);
-  HRESULT STDMETHODCALLTYPE Write(const void *pv, ULONG cb, ULONG *pcbWritten) {
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid,
+                                           void **ppvObject) override;
+  ULONG STDMETHODCALLTYPE AddRef() override;
+  ULONG STDMETHODCALLTYPE Release() override;
+  HRESULT STDMETHODCALLTYPE Read(void *pv, ULONG cb, ULONG *pcbRead) override;
+  HRESULT STDMETHODCALLTYPE Write(const void *pv, ULONG cb,
+                                  ULONG *pcbWritten) override {
     return E_NOTIMPL;
   }
   HRESULT STDMETHODCALLTYPE Seek(LARGE_INTEGER dlibMove, DWORD dwOrigin,
-                                 ULARGE_INTEGER *plibNewPosition);
-  HRESULT STDMETHODCALLTYPE SetSize(ULARGE_INTEGER libNewSize) {
+                                 ULARGE_INTEGER *plibNewPosition) override;
+  HRESULT STDMETHODCALLTYPE SetSize(ULARGE_INTEGER libNewSize) override {
     return E_NOTIMPL;
   }
   HRESULT STDMETHODCALLTYPE CopyTo(IStream *pstm, ULARGE_INTEGER cb,
                                    ULARGE_INTEGER *pcbRead,
-                                   ULARGE_INTEGER *pcbWritten) {
+                                   ULARGE_INTEGER *pcbWritten) override {
     return E_NOTIMPL;
   }
-  HRESULT STDMETHODCALLTYPE Commit(DWORD grfCommitFlags) { return E_NOTIMPL; }
-  HRESULT STDMETHODCALLTYPE Revert() { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE Commit(DWORD grfCommitFlags) override {
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE Revert() override { return E_NOTIMPL; }
   HRESULT STDMETHODCALLTYPE LockRegion(ULARGE_INTEGER libOffset,
-                                       ULARGE_INTEGER cb, DWORD dwLockType) {
+                                       ULARGE_INTEGER cb,
+                                       DWORD dwLockType) override {
     return E_NOTIMPL;
   }
   HRESULT STDMETHODCALLTYPE UnlockRegion(ULARGE_INTEGER libOffset,
-                                         ULARGE_INTEGER cb, DWORD dwLockType) {
+                                         ULARGE_INTEGER cb,
+                                         DWORD dwLockType) override {
     return E_NOTIMPL;
   }
-  HRESULT STDMETHODCALLTYPE Stat(STATSTG *pstatstg, DWORD grfStatFlag);
-  HRESULT STDMETHODCALLTYPE Clone(IStream **ppstm) { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE Stat(STATSTG *pstatstg, DWORD grfStatFlag) override;
+  HRESULT STDMETHODCALLTYPE Clone(IStream **ppstm) override {
+    return E_NOTIMPL;
+  }
 };

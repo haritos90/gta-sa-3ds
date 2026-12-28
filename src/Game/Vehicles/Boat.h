@@ -83,19 +83,20 @@ public:
   static float WAKE_LIFETIME;
   CBoat(int, UInt8);
   // the virtuals are in the order of _ZTV5CBoat
-  virtual ~CBoat();                                                 // vtable 0
-  virtual void SetModelIndex(uint32 index);                         // vtable 5
-  virtual void ProcessControl();                                    // vtable 10
-  virtual void Teleport(CVector NewCoors, Bool8 bClearOrientation); // vtable 14
-  virtual void PreRender();                                         // vtable 17
-  virtual void Render();                                            // vtable 18
-  virtual void ProcessControlInputs(uint8 CtrlNum);                 // vtable 24
-  virtual void GetComponentWorldPosition(int32 component,
-                                         CVector &posn);  // vtable 25
-  virtual bool IsComponentPresent(int32 component) const; // vtable 26
-  virtual void ProcessOpenDoor(CPed *pPed, uint32 nDoor, uint32 nimGroupId,
-                               uint32 nAnimId, float fCurrTime) {} // vtable 28
-  virtual void BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene);   // vtable 41
+  ~CBoat() override;                         // vtable 0
+  void SetModelIndex(uint32 index) override; // vtable 5
+  void ProcessControl() override;            // vtable 10
+  void Teleport(CVector NewCoors,
+                Bool8 bClearOrientation) override;   // vtable 14
+  void PreRender() override;                         // vtable 17
+  void Render() override;                            // vtable 18
+  void ProcessControlInputs(uint8 CtrlNum) override; // vtable 24
+  void GetComponentWorldPosition(int32 component,
+                                 CVector &posn) override;  // vtable 25
+  bool IsComponentPresent(int32 component) const override; // vtable 26
+  void ProcessOpenDoor(CPed *pPed, uint32 nDoor, uint32 nimGroupId,
+                       uint32 nAnimId, float fCurrTime) override {} // vtable 28
+  void BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene) override;   // vtable 41
   void SetupModelNodes();
   void DisplayHandlingData();
   void ModifyHandlingValue(const bool &bPlus);

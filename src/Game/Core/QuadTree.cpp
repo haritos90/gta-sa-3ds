@@ -1,15 +1,9 @@
 #include "QuadTree.h"
-// FAKEMATCH (#4415): the original's unit parsed more IL of its own ahead of its
-// functions than QuadTree.h gives ours, so CRect::DoesIntersect's precompiled
-// copy came first (5524e0) and InSector wasn't held on it. Route.h is the
-// smallest of the headers that give it without adding data to the object
-// (Physical.h and the others bring Camera.h's constants)
-#include "../Control/Route.h"
 
 CPool<CQuadTreeNode, CQuadTreeNode> *CQuadTreeNode::ms_pQuadTreeNodePool;
 
 void CQuadTreeNode::InitPool() {
-  if (ms_pQuadTreeNodePool == NULL)
+  if (ms_pQuadTreeNodePool == nullptr)
     ms_pQuadTreeNodePool = new CPool<CQuadTreeNode, CQuadTreeNode>(
         NUM_QUADTREE_NODES, "QuadTreeNodes");
 }
@@ -25,7 +19,7 @@ void CQuadTreeNode::operator delete(void *pVoid) {
 CQuadTreeNode::CQuadTreeNode(const CRect &bb, Int32 Depth)
     : m_rect(bb), m_Depth(Depth) {
   for (Int32 i = 0; i < NUM_CHILDREN; i++)
-    mp_Children[i] = NULL;
+    mp_Children[i] = nullptr;
 }
 
 CQuadTreeNode::~CQuadTreeNode() {
@@ -120,8 +114,6 @@ Int32 CQuadTreeNode::FindSector(const CRect &bb) {
   float centreX = (m_rect.left + m_rect.right) * 0.5f;
   float centreY = (m_rect.bottom + m_rect.top) * 0.5f;
   bool bTop;
-  Int32 ChildIndex =
-      -1; // the DWARF's const -1 (QuadTree.cpp:250): it never holds a sector
 
   if (m_Depth == 0)
     return -1;

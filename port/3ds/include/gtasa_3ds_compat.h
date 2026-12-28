@@ -1,6 +1,13 @@
 #ifndef GTASA_3DS_COMPAT_H
 #define GTASA_3DS_COMPAT_H
 
+#ifdef __cplusplus
+/* Include C++ stdio and stdlib headers before macro remapping so later
+   standard headers cannot undefine fopen, rand, or srand. */
+#include <cstdio>
+#include <cstdlib>
+#endif
+
 #include <gtasa_linux_compat.h>
 
 #if !defined(__arm__) || defined(__aarch64__)

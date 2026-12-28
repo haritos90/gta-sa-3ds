@@ -4,7 +4,7 @@
 
 #include "../../os/mbr/ostypes.h"
 
-typedef RwPalQuant rwPalQuant;
+using rwPalQuant = RwPalQuant;
 
 #define _rwPalQuantInit RwPalQuantInit
 #define _rwPalQuantAddImage RwPalQuantAddImage

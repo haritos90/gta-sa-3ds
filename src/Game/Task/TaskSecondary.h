@@ -85,16 +85,16 @@ class CTaskSimpleSay : public CTaskSimple {
 public:
   CTaskSimpleSay(const int iSayID, const int iSayDuration)
       : m_iSayID(iSayID), m_iSayDuration(iSayDuration) {}
-  virtual ~CTaskSimpleSay() {}
-  virtual CTask *Clone() const {
+  ~CTaskSimpleSay() override {}
+  CTask *Clone() const override {
     return new CTaskSimpleSay(m_iSayID, m_iSayDuration);
   }
-  virtual int GetTaskType() const { return CTaskTypes::TASK_SIMPLE_SAY; }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  int GetTaskType() const override { return CTaskTypes::TASK_SIMPLE_SAY; }
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return true;
   }
-  virtual bool ProcessPed(CPed *pPed) {
+  bool ProcessPed(CPed *pPed) override {
     if (!m_timer.IsSet())
       m_timer.Set(CTimer::GetTimeInMilliseconds(), m_iSayDuration);
     pPed->Say(m_iSayID, 0, 1.0f, false, false, false);
@@ -108,12 +108,14 @@ class CTaskSimpleShakeFist : public CTaskSimple {
 
 public:
   CTaskSimpleShakeFist();
-  virtual ~CTaskSimpleShakeFist();
-  virtual CTask *Clone() const { return new CTaskSimpleShakeFist(); }
-  virtual int GetTaskType() const { return CTaskTypes::TASK_SIMPLE_SHAKE_FIST; }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual bool ProcessPed(CPed *pPed);
+  ~CTaskSimpleShakeFist() override;
+  CTask *Clone() const override { return new CTaskSimpleShakeFist(); }
+  int GetTaskType() const override {
+    return CTaskTypes::TASK_SIMPLE_SHAKE_FIST;
+  }
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  bool ProcessPed(CPed *pPed) override;
   static void FinishAnimShakeFistCB(CAnimBlendAssociation *pAnim, void *pData);
   // libGTASA's DWARF declares this (TaskSecondary.h:171); no libGTASA unit
   // defines it
@@ -145,14 +147,14 @@ private:
 
 public:
   CTaskSimpleFacial(int32, int32);
-  virtual ~CTaskSimpleFacial();
-  virtual CTask *Clone() const {
+  ~CTaskSimpleFacial() override;
+  CTask *Clone() const override {
     return new CTaskSimpleFacial(m_type, m_duration);
   }
-  virtual int GetTaskType() const { return CTaskTypes::TASK_SIMPLE_FACIAL; }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual bool ProcessPed(CPed *pPed);
+  int GetTaskType() const override { return CTaskTypes::TASK_SIMPLE_FACIAL; }
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  bool ProcessPed(CPed *pPed) override;
   static AnimationId GetAnimId(int32 type);
   int GetFacialType() { return m_type; }
 };
@@ -169,14 +171,14 @@ protected:
 
 public:
   CTaskComplexFacial();
-  virtual ~CTaskComplexFacial();
-  virtual CTask *Clone() const { return new CTaskComplexFacial(); }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual int GetTaskType() const { return CTaskTypes::TASK_COMPLEX_FACIAL; }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  ~CTaskComplexFacial() override;
+  CTask *Clone() const override { return new CTaskComplexFacial(); }
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  int GetTaskType() const override { return CTaskTypes::TASK_COMPLEX_FACIAL; }
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   void SetRequest(int32 type, int32 time, int32 type2, int32 time2);
   void StopAll();
   // libGTASA's DWARF declares this (TaskSecondary.h:278); no libGTASA unit
@@ -194,21 +196,21 @@ class CTaskSimpleAffectSecondaryBehaviour : public CTaskSimple {
 
 public:
   CTaskSimpleAffectSecondaryBehaviour(const bool, const int, CTask *);
-  virtual ~CTaskSimpleAffectSecondaryBehaviour();
-  virtual CTask *Clone() const {
-    CTask *pClone = NULL;
+  ~CTaskSimpleAffectSecondaryBehaviour() override;
+  CTask *Clone() const override {
+    CTask *pClone = nullptr;
     if (m_pTask)
       pClone = m_pTask->Clone();
     return new CTaskSimpleAffectSecondaryBehaviour(m_bAdd, m_iType, pClone);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_AFFECT_SECONDARY_BEHAVIOUR;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent) {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override {
     return false;
   }
-  virtual bool ProcessPed(CPed *pPed);
+  bool ProcessPed(CPed *pPed) override;
 };
 
 // The entity tasks after CTaskSimpleAffectSecondaryBehaviour, as libGTASA's
@@ -243,8 +245,8 @@ public:
                         const char *, int32);
   CTaskSimpleHoldEntity(CEntity *, const CVector *, uint8, uint8, CAnimBlock *,
                         CAnimBlendHierarchy *, int32);
-  virtual ~CTaskSimpleHoldEntity();
-  virtual CTask *Clone() const {
+  ~CTaskSimpleHoldEntity() override;
+  CTask *Clone() const override {
     CTaskSimpleHoldEntity *pClone;
     if (m_pAnimHierarchy)
       pClone = new CTaskSimpleHoldEntity(
@@ -256,13 +258,13 @@ public:
                                          m_nAnimId, m_nAnimGroup, false);
     return pClone;
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_HOLD_ENTITY;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual bool ProcessPed(CPed *pPed);
-  virtual bool SetPedPosition(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  bool ProcessPed(CPed *pPed) override;
+  bool SetPedPosition(CPed *pPed) override;
   void ReleaseEntity();
   void DropEntity(CPed *pPed, bool bAtSpeed);
   void PlayAnim(AnimationId nAnimId, AssocGroupId nAnimGroup);
@@ -271,7 +273,7 @@ public:
   // an if, not Android's return m_pAnim != NULL: its copy (667990) is a bare
   // setne with no xor eax, eax first
   bool GetIsAnimPlaying() {
-    if (m_pAnim != NULL)
+    if (m_pAnim != nullptr)
       return true;
     return false;
   }
@@ -296,7 +298,7 @@ public:
                           const char *, const char *, int32, float);
   CTaskSimplePickUpEntity(CEntity *, const CVector *, uint8, uint8,
                           CAnimBlock *, CAnimBlendHierarchy *, int32, float);
-  virtual CTask *Clone() const {
+  CTask *Clone() const override {
     if (m_pAnimHierarchy)
       return new CTaskSimplePickUpEntity(
           m_pHoldEntity, &m_vecAttachOffset, m_nBoneId, m_nOrientateFlags,
@@ -306,7 +308,7 @@ public:
           m_pHoldEntity, &m_vecAttachOffset, m_nBoneId, m_nOrientateFlags,
           m_nAnimId, m_nAnimGroup, m_fTimeToAttach);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_PICKUP_ENTITY;
   }
   float GetTimeToAttach() { return m_fTimeToAttach; }
@@ -328,7 +330,7 @@ public:
   CTaskSimplePutDownEntity(CEntity *, const CVector *, uint8, uint8,
                            CAnimBlock *, CAnimBlendHierarchy *, int32, float);
   CTaskSimplePutDownEntity();
-  virtual CTask *Clone() const {
+  CTask *Clone() const override {
     if (m_pAnimHierarchy)
       return new CTaskSimplePutDownEntity(
           m_pHoldEntity, &m_vecAttachOffset, m_nBoneId, m_nOrientateFlags,
@@ -338,7 +340,7 @@ public:
           m_pHoldEntity, &m_vecAttachOffset, m_nBoneId, m_nOrientateFlags,
           m_nAnimId, m_nAnimGroup, m_fTimeToDrop);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_PUTDOWN_ENTITY;
   }
   float GetTimeToDrop() { return m_fTimeToDrop; }
@@ -357,16 +359,16 @@ class CTaskComplexGoPickUpEntity : public CTaskComplex {
 
 public:
   CTaskComplexGoPickUpEntity(CEntity *, AssocGroupId);
-  virtual ~CTaskComplexGoPickUpEntity(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexGoPickUpEntity() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexGoPickUpEntity(m_pHoldEntity, m_nAnimGroup);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_GO_PICKUP_ENTITY;
   } // vtable 5
-  virtual CTask *CreateFirstSubTask(CPed *pPed); // vtable 11
-  virtual CTask *CreateNextSubTask(CPed *pPed);  // vtable 10
-  virtual CTask *ControlSubTask(CPed *pPed);     // vtable 12
+  CTask *CreateFirstSubTask(CPed *pPed) override; // vtable 11
+  CTask *CreateNextSubTask(CPed *pPed) override;  // vtable 10
+  CTask *ControlSubTask(CPed *pPed) override;     // vtable 12
   CEntity *GetEntityBeingHeld() { return m_pHoldEntity; }
 };
 
@@ -400,19 +402,19 @@ private:
 
 public:
   CTaskSimpleDuck(uint8, uint16, int16);
-  virtual ~CTaskSimpleDuck();
-  virtual CTask *Clone() const {
+  ~CTaskSimpleDuck() override;
+  CTask *Clone() const override {
     return new CTaskSimpleDuck(m_nDuckControlType, m_nLengthOfDuck,
                                m_nShotWhizzingCounter);
   }
-  virtual int GetTaskType() const { return CTaskTypes::TASK_SIMPLE_DUCK; }
+  int GetTaskType() const override { return CTaskTypes::TASK_SIMPLE_DUCK; }
   uint8 GetControlType() const { return m_nDuckControlType; }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
   CTask *RestartTask(CPed *pPed);
   bool AcceptShotsWhizzing() { return m_nShotWhizzingCounter > -1; }
   bool AbortBecauseOfOtherDuck(CPed *pPed);
-  virtual bool ProcessPed(CPed *pPed);
+  bool ProcessPed(CPed *pPed) override;
   bool ControlDuckMove(CVector2D vecMove);
   // next to ControlDuckMove, as in libGTASA's DWARF (TaskSecondary.h:583,
   // :584), so its copy comes ahead of StopAimGun's and StopFireGun's (:587,
@@ -432,11 +434,11 @@ public:
   // (CTaskSimpleUseGun::StartAnim)
   bool StopAimGun() {
     return m_vecMoveCommand.x != 0.0f || m_vecMoveCommand.y != 0.0f ||
-           m_pDuckAnim == NULL || m_pDuckAnim->GetBlendAmount() < 1.0f ||
+           m_pDuckAnim == nullptr || m_pDuckAnim->GetBlendAmount() < 1.0f ||
            m_bIsAborting || m_nShotWhizzingCounter > 0;
   }
   bool StopFireGun() {
-    return m_vecMoveCommand.x != 0.0f || m_pDuckAnim == NULL ||
+    return m_vecMoveCommand.x != 0.0f || m_pDuckAnim == nullptr ||
            m_pDuckAnim->GetBlendAmount() < 1.0f || m_bIsAborting ||
            m_nShotWhizzingCounter > 0;
   }
@@ -455,16 +457,16 @@ private:
 class CTaskSimpleDuckWhileShotsWhizzing : public CTaskSimpleDuck {
 public:
   CTaskSimpleDuckWhileShotsWhizzing(const uint16);
-  virtual ~CTaskSimpleDuckWhileShotsWhizzing();
-  virtual CTask *Clone() const {
+  ~CTaskSimpleDuckWhileShotsWhizzing() override;
+  CTask *Clone() const override {
     return new CTaskSimpleDuckWhileShotsWhizzing(m_nLengthOfDuck);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_DUCK_WHILE_SHOTS_WHIZZING;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual bool ProcessPed(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  bool ProcessPed(CPed *pPed) override;
   // libGTASA's DWARF declares this (TaskSecondary.h:660); no libGTASA unit
   // defines it
   static CTask *CreateTask();

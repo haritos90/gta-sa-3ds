@@ -113,11 +113,11 @@ class Graph;
 Graph *running; // the graph PortDirectShowPump advances: the last one made (the
                 // game has one at a time)
 
-class Graph : public IGraphBuilder,
-              public IMediaControl,
-              public IMediaEventEx,
-              public IVideoWindow,
-              public IMediaSeeking {
+class Graph final : public IGraphBuilder,
+                    public IMediaControl,
+                    public IMediaEventEx,
+                    public IVideoWindow,
+                    public IMediaSeeking {
   LONG refs;
   OAFilterState state;
 
@@ -166,21 +166,21 @@ class Graph : public IGraphBuilder,
 public:
   Graph()
       : refs(1), state(State_Stopped), notifyWindow(0), notifyMessage(0),
-        notifyPending(false), completed(false), format(NULL),
-        videoDecoder(NULL), audioDecoder(NULL), videoStream(-1),
+        notifyPending(false), completed(false), format(nullptr),
+        videoDecoder(nullptr), audioDecoder(nullptr), videoStream(-1),
         audioStream(-1), demuxEnded(false), videoFlushed(false),
         videoEnded(false), decoded(av_frame_alloc()), shown(av_frame_alloc()),
         haveDecoded(false), startTime(0.0), lastFrameEnd(0.0), owner(0),
-        scaler(NULL), raster(NULL), frameToDraw(false), resampler(NULL),
-        pcmRead(0), sampleRate(0), sound(NULL), buffer(NULL), bufferSize(0),
-        written(0), played(0), soundEnd(0), lastCursor(0), wallStart(0.0),
-        wallPausedAt(0.0), wallPaused(0.0) {
+        scaler(nullptr), raster(nullptr), frameToDraw(false),
+        resampler(nullptr), pcmRead(0), sampleRate(0), sound(nullptr),
+        buffer(nullptr), bufferSize(0), written(0), played(0), soundEnd(0),
+        lastCursor(0), wallStart(0.0), wallPausedAt(0.0), wallPaused(0.0) {
     running = this;
   }
 
   ~Graph() {
     if (running == this)
-      running = NULL;
+      running = nullptr;
     if (buffer) {
       buffer->Stop();
       buffer->Release();
@@ -205,7 +205,7 @@ public:
 
   // ---- IUnknown: one object for all the interfaces ----
 
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **object) {
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **object) override {
     if (iid == IID_IUnknown || iid == IID_IGraphBuilder)
       *object = static_cast<IGraphBuilder *>(this);
     else if (iid == IID_IMediaControl)
@@ -217,14 +217,14 @@ public:
     else if (iid == IID_IMediaSeeking)
       *object = static_cast<IMediaSeeking *>(this);
     else {
-      *object = NULL;
+      *object = nullptr;
       return E_NOINTERFACE;
     }
     AddRef();
     return S_OK;
   }
-  ULONG STDMETHODCALLTYPE AddRef() { return ++refs; }
-  ULONG STDMETHODCALLTYPE Release() {
+  ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
+  ULONG STDMETHODCALLTYPE Release() override {
     ULONG left = --refs;
     if (!left)
       delete this;
@@ -233,20 +233,20 @@ public:
 
   // ---- IGraphBuilder ----
 
-  HRESULT STDMETHODCALLTYPE RenderFile(LPCWSTR wideFile, LPCWSTR) {
+  HRESULT STDMETHODCALLTYPE RenderFile(LPCWSTR wideFile, LPCWSTR) override {
     if (format)
       return E_FAIL;
     std::string name;
     for (const WCHAR *c = wideFile; *c; c++)
       name += (char)*c;
     std::string path = ResolvePath(name.c_str());
-    if (avformat_open_input(&format, path.c_str(), NULL, NULL) < 0) {
+    if (avformat_open_input(&format, path.c_str(), nullptr, nullptr) < 0) {
       PortLogWarn("gta_sa: movie %s: can't open %s\n", name.c_str(),
                   path.c_str());
-      format = NULL;
+      format = nullptr;
       return VFW_E_NOT_FOUND;
     }
-    if (avformat_find_stream_info(format, NULL) < 0)
+    if (avformat_find_stream_info(format, nullptr) < 0)
       return E_FAIL;
     videoStream = OpenDecoder(AVMEDIA_TYPE_VIDEO, &videoDecoder);
     audioStream = OpenDecoder(AVMEDIA_TYPE_AUDIO, &audioDecoder);
@@ -263,7 +263,7 @@ public:
       if (swr_alloc_set_opts2(&resampler, &stereo, AV_SAMPLE_FMT_S16,
                               sampleRate, &audioDecoder->ch_layout,
                               audioDecoder->sample_fmt, sampleRate, 0,
-                              NULL) < 0 ||
+                              nullptr) < 0 ||
           swr_init(resampler) < 0) {
         swr_free(&resampler);
         audioStream = -1;
@@ -279,7 +279,7 @@ public:
 
   // ---- IMediaControl ----
 
-  HRESULT STDMETHODCALLTYPE Run() {
+  HRESULT STDMETHODCALLTYPE Run() override {
     if (!format)
       return E_FAIL;
     if (state == State_Running)
@@ -297,7 +297,7 @@ public:
     state = State_Running;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE Pause() {
+  HRESULT STDMETHODCALLTYPE Pause() override {
     if (state == State_Running) {
       if (buffer)
         buffer->Stop();
@@ -308,12 +308,12 @@ public:
     return S_OK;
   }
   // stops where it is (the game releases the graph next)
-  HRESULT STDMETHODCALLTYPE Stop() {
+  HRESULT STDMETHODCALLTYPE Stop() override {
     Pause();
     state = State_Stopped;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetState(LONG, OAFilterState *out) {
+  HRESULT STDMETHODCALLTYPE GetState(LONG, OAFilterState *out) override {
     *out = state;
     return S_OK;
   }
@@ -321,7 +321,7 @@ public:
   // ---- IMediaEventEx ----
 
   HRESULT STDMETHODCALLTYPE GetEvent(long *code, LONG_PTR *param1,
-                                     LONG_PTR *param2, long) {
+                                     LONG_PTR *param2, long) override {
     if (events.empty())
       return E_ABORT_;
     *code = events.front();
@@ -330,11 +330,11 @@ public:
     *param2 = 0;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE FreeEventParams(long, LONG_PTR, LONG_PTR) {
+  HRESULT STDMETHODCALLTYPE FreeEventParams(long, LONG_PTR, LONG_PTR) override {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetNotifyWindow(OAHWND window, long message,
-                                            LONG_PTR) {
+                                            LONG_PTR) override {
     notifyWindow = window;
     notifyMessage = message;
     notifyPending = window && !events.empty();
@@ -344,13 +344,13 @@ public:
   // ---- IVideoWindow: the frames go to the owner's client area, whatever its
   // size ----
 
-  HRESULT STDMETHODCALLTYPE put_WindowStyle(long) { return S_OK; }
-  HRESULT STDMETHODCALLTYPE put_Owner(OAHWND window) {
+  HRESULT STDMETHODCALLTYPE put_WindowStyle(long) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE put_Owner(OAHWND window) override {
     owner = window;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE put_MessageDrain(OAHWND) { return S_OK; }
-  HRESULT STDMETHODCALLTYPE SetWindowPosition(long, long, long, long) {
+  HRESULT STDMETHODCALLTYPE put_MessageDrain(OAHWND) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE SetWindowPosition(long, long, long, long) override {
     return S_OK;
   }
 
@@ -390,7 +390,7 @@ public:
 
 private:
   int OpenDecoder(AVMediaType type, AVCodecContext **out) {
-    const AVCodec *codec = NULL;
+    const AVCodec *codec = nullptr;
     int stream = av_find_best_stream(format, type, -1, -1, &codec, 0);
     if (stream < 0 || !codec)
       return -1;
@@ -398,7 +398,7 @@ private:
     if (!context ||
         avcodec_parameters_to_context(context,
                                       format->streams[stream]->codecpar) < 0 ||
-        avcodec_open2(context, codec, NULL) < 0) {
+        avcodec_open2(context, codec, nullptr) < 0) {
       avcodec_free_context(&context);
       return -1;
     }
@@ -417,7 +417,7 @@ private:
       av_packet_free(&packet);
       demuxEnded = true;
       if (audioDecoder && audioStream >= 0) {
-        avcodec_send_packet(audioDecoder, NULL);
+        avcodec_send_packet(audioDecoder, nullptr);
         ReceiveSound();
       }
       return false;
@@ -463,7 +463,7 @@ private:
       if (videoPackets.empty()) {
         if (videoFlushed)
           return false;
-        avcodec_send_packet(videoDecoder, NULL);
+        avcodec_send_packet(videoDecoder, nullptr);
         videoFlushed = true;
         continue;
       }
@@ -500,7 +500,7 @@ private:
       if (time > now)
         break;
       AVRational rate =
-          av_guess_frame_rate(format, format->streams[videoStream], NULL);
+          av_guess_frame_rate(format, format->streams[videoStream], nullptr);
       lastFrameEnd = time + (rate.num ? av_q2d(av_inv_q(rate)) : 1.0 / 30.0);
       av_frame_unref(shown);
       av_frame_move_ref(shown, decoded);
@@ -525,8 +525,8 @@ private:
 
   void OpenSoundRenderer() {
 #ifdef GTASA_PORT_MOVIE_SOUND
-    if (FAILED(DirectSoundCreate8(NULL, &sound, NULL))) {
-      sound = NULL;
+    if (FAILED(DirectSoundCreate8(nullptr, &sound, nullptr))) {
+      sound = nullptr;
       return;
     }
 #else
@@ -546,10 +546,10 @@ private:
     desc.dwFlags = DSBCAPS_GETCURRENTPOSITION2 | DSBCAPS_GLOBALFOCUS;
     desc.dwBufferBytes = bufferSize = sampleRate * 4 * 2;
     desc.lpwfxFormat = &wave;
-    if (FAILED(sound->CreateSoundBuffer(&desc, &buffer, NULL))) {
-      buffer = NULL;
+    if (FAILED(sound->CreateSoundBuffer(&desc, &buffer, nullptr))) {
+      buffer = nullptr;
       sound->Release();
-      sound = NULL;
+      sound = nullptr;
     }
   }
 
@@ -557,7 +557,7 @@ private:
   // behind its play cursor: the movie's sound while there is some, then silence
   void FillSoundBuffer() {
     DWORD cursor;
-    buffer->GetCurrentPosition(&cursor, NULL);
+    buffer->GetCurrentPosition(&cursor, nullptr);
     played += (cursor + bufferSize - lastCursor) % bufferSize;
     lastCursor = cursor;
     if (played > written) // it caught up with what it was given (the decoder
@@ -588,7 +588,7 @@ private:
         }
       } else
         memset(audio1, 0, bytes1);
-      buffer->Unlock(audio1, bytes1, NULL, 0);
+      buffer->Unlock(audio1, bytes1, nullptr, 0);
       written += bytes1;
       room -= bytes1;
     }
@@ -617,8 +617,8 @@ private:
       // and blue swapped on every renderer
       scaler = sws_getCachedContext(
           scaler, width, height, (AVPixelFormat)shown->format, width, height,
-          AV_PIX_FMT_BGRA, SWS_BILINEAR, NULL, NULL, NULL);
-      uint8_t *planes[4] = {pixels, NULL, NULL, NULL};
+          AV_PIX_FMT_BGRA, SWS_BILINEAR, nullptr, nullptr, nullptr);
+      uint8_t *planes[4] = {pixels, nullptr, nullptr, nullptr};
       int strides[4] = {RwRasterGetStride(raster), 0, 0, 0};
       sws_scale(scaler, shown->data, shown->linesize, 0, height, planes,
                 strides);
@@ -675,7 +675,7 @@ private:
       RwIm2DVertexSetIntRGBA(&quad[i], 255, 255, 255, 255);
     }
     RwIm2DRenderPrimitive(rwPRIMTYPETRIFAN, quad, 4);
-    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+    RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
     RwCameraEndUpdate(camera);
@@ -691,10 +691,10 @@ private:
 // COM's object creation: the filter graph manager is the one class there is
 extern "C" HRESULT WINAPI CoCreateInstance(REFCLSID clsid, IUnknown *, DWORD,
                                            REFIID iid, LPVOID *object) {
-  *object = NULL;
+  *object = nullptr;
   if (clsid != CLSID_FilterGraph || !PortFFmpegLoad())
     return REGDB_E_CLASSNOTREG;
-  traceMovie = getenv("GTASA_PORT_TRACE") != NULL;
+  traceMovie = getenv("GTASA_PORT_TRACE") != nullptr;
   Graph *graph = new Graph;
   HRESULT result = graph->QueryInterface(iid, object);
   graph->Release();

@@ -44,7 +44,7 @@ WaterCreatureInfo_t
          20.0f},
 };
 
-WaterCreature_c::WaterCreature_c() { m_pObject = NULL; }
+WaterCreature_c::WaterCreature_c() { m_pObject = nullptr; }
 
 WaterCreature_c::~WaterCreature_c() {}
 
@@ -56,7 +56,7 @@ bool8 WaterCreature_c::Init(int32 id, CVector *pos, WaterCreature_c *pLeader,
   WaterCreatureInfo_t creatureInfo =
       WaterCreatureManager_c::ms_waterCreatureInfos[id];
 
-  if (pLeader == NULL) {
+  if (pLeader == nullptr) {
     float topZ = waterLevel - creatureInfo.minDepth;
     float bottomZ = MAX(waterLevel - waterDepth + 2.0f, waterLevel - 50.0f);
 
@@ -129,7 +129,7 @@ void WaterCreature_c::Exit() {
 
   CWorld::Remove(m_pObject);
   delete m_pObject;
-  m_pObject = NULL;
+  m_pObject = nullptr;
 
   CObject::nNoTempObjects--;
 }
@@ -168,7 +168,7 @@ void WaterCreature_c::Update(float deltaTime) {
     m_pObject->SetPosition(pos);
 
     if (dist > creatureInfo.maxGrouping * 5.0f)
-      m_pLeader = NULL;
+      m_pLeader = nullptr;
   } else {
     bool8 changedDir = false;
     if (!m_processingCollision && !m_speedBurstMult &&
@@ -270,7 +270,7 @@ void WaterCreature_c::Update(float deltaTime) {
     float waterLevel;
     CVector pos = m_pObject->GetPosition();
     if (CWaterLevel::GetWaterLevel(pos.x, pos.y, pos.z, &waterLevel, true,
-                                   NULL)) {
+                                   nullptr)) {
       pos.z = waterLevel - 0.2f;
       m_pObject->SetPosition(pos);
     }
@@ -336,7 +336,7 @@ void WaterCreatureManager_c::Update(float deltaTime) {
         float waterDepth, waterZ;
 
         if (CWaterLevel::GetWaterDepth(creaturePos, &waterDepth, &waterZ,
-                                       NULL)) {
+                                       nullptr)) {
           if (waterDepth > WATER_CREATURE_MIN_DEPTH) {
             int32 id = GetRandomWaterCreatureId();
 
@@ -346,7 +346,7 @@ void WaterCreatureManager_c::Update(float deltaTime) {
                   creatureInfo.minNum, creatureInfo.maxNum);
               int32 numToCreate =
                   MIN(m_waterCreaturePool.GetNumItems(), randNumToCreate);
-              WaterCreature_c *pLeader = NULL;
+              WaterCreature_c *pLeader = nullptr;
 
               for (int32 i = 0; i < numToCreate; i++) {
                 WaterCreature_c *pCreature =
@@ -360,7 +360,7 @@ void WaterCreatureManager_c::Update(float deltaTime) {
                   m_waterCreaturePool.AddItem(pCreature);
                 }
 
-                if (pLeader == NULL)
+                if (pLeader == nullptr)
                   pLeader = pCreature;
               }
             }
@@ -413,7 +413,7 @@ bool8 WaterCreatureManager_c::CanAddWaterCreatureAtPos(int32 id, CVector pos) {
     WaterCreature_c *pNextCreature =
         (WaterCreature_c *)m_waterCreatureList.GetNext(pCreature);
 
-    if (pCreature->m_id == id && pCreature->m_pLeader == NULL) {
+    if (pCreature->m_id == id && pCreature->m_pLeader == nullptr) {
       CVector vec = pos - pCreature->m_pObject->GetPosition();
       vec.z = 0.0f;
       float distSqr = vec.MagnitudeSqr();
@@ -434,7 +434,7 @@ void WaterCreatureManager_c::TryToExitGroup(WaterCreature_c *pWaterCreature) {
   WaterCreature_c *pLeader;
   // libGTASA's select row (709:2) is the closing brace of the NULL test's arm,
   // four lines after the test (705:22)
-  if (pWaterCreature->m_pLeader == NULL) {
+  if (pWaterCreature->m_pLeader == nullptr) {
     pLeader = pWaterCreature;
   } else {
     pLeader = pWaterCreature->m_pLeader;

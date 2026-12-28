@@ -12,6 +12,7 @@
 // under a mutex and the wait is on a condition, so it can't miss the end.
 #include "platform.h"
 
+#include "Core/PS2Disc.h"
 #include "IOP/cdstream/CdStream.h"
 
 #include <errno.h>
@@ -107,7 +108,7 @@ void *PrefetchMain(void *) {
     pthread_cond_broadcast(&prefetchIdle);
   }
   pthread_mutex_unlock(&prefetchLock);
-  return NULL;
+  return nullptr;
 }
 
 void *ReaderMain(void *) {
@@ -116,7 +117,7 @@ void *ReaderMain(void *) {
     PortWaitNote("a CD stream request");
     while (queueFirst == queueLast && !readerStopping)
       pthread_cond_wait(&queued, &lock);
-    PortWaitNote(NULL);
+    PortWaitNote(nullptr);
     if (readerStopping)
       break;
     Channel &channel = channels[queue[queueFirst]];
@@ -159,7 +160,7 @@ void *ReaderMain(void *) {
     pthread_cond_broadcast(&done);
   }
   pthread_mutex_unlock(&lock);
-  return NULL;
+  return nullptr;
 }
 
 } // namespace
@@ -193,14 +194,14 @@ void CdStreamInit(int count) {
   pthread_condattr_destroy(&attributes);
 #endif
   readerStopping = false;
-  readerRunning = pthread_create(&reader, NULL, ReaderMain, NULL) == 0;
+  readerRunning = pthread_create(&reader, nullptr, ReaderMain, nullptr) == 0;
   if (!readerRunning)
     printf("%s: failed to create streaming thread\n", "cdvd_stream");
   prefetchFirst = prefetchLast = 0;
   memset(prefetchSeen, 0, sizeof(prefetchSeen));
   prefetcherStopping = false;
   prefetcherRunning =
-      pthread_create(&prefetcher, NULL, PrefetchMain, NULL) == 0;
+      pthread_create(&prefetcher, nullptr, PrefetchMain, nullptr) == 0;
 }
 
 void CdStreamShutdown() {
@@ -209,7 +210,7 @@ void CdStreamShutdown() {
     readerStopping = true;
     pthread_cond_broadcast(&queued);
     pthread_mutex_unlock(&lock);
-    pthread_join(reader, NULL);
+    pthread_join(reader, nullptr);
     readerRunning = false;
   }
   if (prefetcherRunning) {
@@ -217,13 +218,13 @@ void CdStreamShutdown() {
     prefetcherStopping = true;
     pthread_cond_broadcast(&prefetchQueued);
     pthread_mutex_unlock(&prefetchLock);
-    pthread_join(prefetcher, NULL);
+    pthread_join(prefetcher, nullptr);
     prefetcherRunning = false;
   }
   delete[] queue;
   delete[] channels;
-  queue = NULL;
-  channels = NULL;
+  queue = nullptr;
+  channels = nullptr;
 }
 
 int CdStreamOpen(const char *pFilename, bool) {
@@ -238,7 +239,11 @@ int CdStreamOpen(const char *pFilename, bool) {
   // failed with EOVERFLOW
   if (i == MAX_CDIMAGES)
     return -1;
-  imageFiles[i] = open(ResolvePath(pFilename).c_str(), O_RDONLY);
+  // #5949: an image of the player's PS2 disc ("PS2:" names, PS2Disc.h)
+  char path[1024];
+  imageFiles[i] =
+      open(ResolvePath(PS2DiscPath(pFilename, path, sizeof(path))).c_str(),
+           O_RDONLY);
   if (imageFiles[i] < 0)
     return -1;
   strncpy(gCdImageNames[i], pFilename, sizeof(gCdImageNames[i]) - 1);
@@ -324,7 +329,7 @@ int CdStreamSync(int cid) {
     PortWaitNote("the CD stream's read of a channel (CdStreamSync)", &channel);
   while (channel.size)
     pthread_cond_wait(&done, &lock);
-  PortWaitNote(NULL);
+  PortWaitNote(nullptr);
   channel.loading = false;
   int error = channel.error;
   pthread_mutex_unlock(&lock);
@@ -368,7 +373,7 @@ int CdStreamWait(int cid, unsigned int microseconds) {
       if (pthread_cond_timedwait(&done, &lock, &until) == ETIMEDOUT)
         break;
 #endif
-    PortWaitNote(NULL);
+    PortWaitNote(nullptr);
   }
   int ended = channel.size == 0;
   pthread_mutex_unlock(&lock);

@@ -53,6 +53,12 @@ struct RwStream;
          // Init
 #define SIZE_MISSION_SCRIPT                                                    \
   69000 // real name unknown: the mission's part, after the main script's
+// Not PC's (#5954): where 1.0's main.scm's main section code starts, after
+// its header's six segments (the globals, the models, the missions, the
+// streamed scripts and two more): the layout saves keep
+// (FindMainScriptCodeDelta)
+#define MAIN_SCRIPT_CODE_START_1_0 0xdaa8
+#define NUM_MAIN_SCRIPT_HEADER_SEGMENTS 6
 #define SIZE_SCRIPT_SPACE                                                      \
   (SIZE_MAIN_SCRIPT + SIZE_MISSION_SCRIPT) // real name unknown
 #define NUM_MISSION_LOCAL_VARIABLES                                            \
@@ -922,6 +928,20 @@ public:
   static void ReadObjectNamesFromScript();
   static void UpdateObjectIndices();
   static void ReadMultiScriptFileOffsetsFromScript();
+  // Not PC's (#5954): saves hold the main section's script addresses as 1.0's
+  // main.scm has them. The main section's code starts after main.scm's header,
+  // whose mission table grows by 4 bytes a mission: sa_scm_sources' two-player
+  // games add 16 missions after 1.0's 135, so every main-section address moves
+  // by 64 bytes, and a saved thread's PC, GOSUB returns and cutscene skip would
+  // point 64 bytes off. Load and Save shift the addresses between the loaded
+  // main.scm's layout and 1.0's by MainScriptCodeDelta (0 with 1.0's main.scm,
+  // which keeps PC's path as it was), so a save from PC 1.0 or any release
+  // loads with the new script, and a save made with it loads in them
+  static void FindMainScriptCodeDelta();
+  static UInt32 SavedScriptOffsetToLoaded(UInt32 Offset);
+  static UInt32 LoadedScriptOffsetToSaved(UInt32 Offset);
+  static UInt8 *LoadedScriptPointerToSaved(UInt8 *pPointer);
+  static Int32 MainScriptCodeDelta; // the loaded main.scm's code start - 1.0's
   static int32 GetUniqueScriptThingIndex(int32 ArrayIndex, UInt8 ArrayToUse);
   static int32 GetNewUniqueScriptThingIndex(int32 ArrayIndex, UInt8 ArrayToUse);
   static int32 GetActualScriptThingIndex(int32 Index, UInt8 ArrayToUse);
@@ -1001,7 +1021,8 @@ public:
   static void AddToSwitchJumpTable(Int32 NewValue, Int32 NewAddress);
   static void UseSwitchJumpTable(Int32 *pJumpAddress);
   static bool CheckScriptVersion(int32 nFileID, char *strFileName);
-  static bool CheckStreamedScriptVersion(RwStream *pStream, char *strFileName);
+  static bool CheckStreamedScriptVersion(RwStream *pStream,
+                                         const char *strFileName);
   static void AddToWaitingForScriptBrainArray(CEntity *pEntity,
                                               Int16 ScriptBrainToLoad);
   static void RemoveFromWaitingForScriptBrainArray(CEntity *pEntity,

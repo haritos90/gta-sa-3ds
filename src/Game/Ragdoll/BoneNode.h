@@ -15,14 +15,14 @@ struct RpHAnimBlendInterpFrame;
 #define NUM_BONE_NODES 128 // real name unknown
 #define NUM_BONE_INFOS 32  // real name unknown
 
-typedef struct {
+struct BoneInfo_t {
   int16 boneTag;
   int16 parentBoneTag;
   float poseRots[3];
   float xLimits[2];
   float yLimits[2];
   float zLimits[2];
-} BoneInfo_t;
+};
 
 class BoneNode_c : public ListItem_c {
   int32 m_boneTag;

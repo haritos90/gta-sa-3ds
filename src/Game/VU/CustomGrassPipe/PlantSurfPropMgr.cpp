@@ -29,5 +29,5 @@ CPlantSurfProp *CPlantSurfPropMgr::GetSurfProperties(uint16 nSurfaceType) {
   if (nSurfaceType < PLANTSURFPROP_NUM_SURFACE_TYPES)
     return m_SurfPropPtrTab[nSurfaceType];
 
-  return NULL;
+  return nullptr;
 }

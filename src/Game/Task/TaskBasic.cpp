@@ -200,21 +200,21 @@ bool CTaskSimpleDuckToggle::ProcessPed(CPed *pPed) {
   if ((m_nToggleType == TOGGLE_DUCK_OFF || m_nToggleType == TOGGLE_DUCK_AUTO) &&
       pPed->GetPedIntelligence()->GetTaskDuck(false)) {
     pPed->GetPedIntelligence()->GetTaskDuck(false)->MakeAbortable(
-        pPed, ABORT_PRIORITY_LEISURE, NULL);
+        pPed, ABORT_PRIORITY_LEISURE, nullptr);
     if (pPed->GetPedIntelligence()->GetTaskUseGun())
       pPed->GetPedIntelligence()->GetTaskUseGun()->ClearAnim(pPed);
   } else if (m_nToggleType == TOGGLE_DUCK_ON ||
              m_nToggleType == TOGGLE_DUCK_AUTO) {
-    CTaskSimpleDuck *pUncontrolledDuck = NULL;
+    CTaskSimpleDuck *pUncontrolledDuck = nullptr;
     if (pPed->GetPedIntelligence()->GetTaskActiveSimplest() &&
         pPed->GetPedIntelligence()->GetTaskActiveSimplest()->GetTaskType() ==
             CTaskTypes::TASK_SIMPLE_DUCK)
       pUncontrolledDuck = (CTaskSimpleDuck *)pPed->GetPedIntelligence()
                               ->GetTaskActiveSimplest();
 
-    if (pPed->GetPedIntelligence()->GetTaskDuck(true) == NULL) {
+    if (pPed->GetPedIntelligence()->GetTaskDuck(true) == nullptr) {
       if (pUncontrolledDuck)
-        pUncontrolledDuck->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL);
+        pUncontrolledDuck->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr);
       pPed->GetPedIntelligence()->AddTaskSecondaryDuck(
           new CTaskSimpleDuck(DUCK_SCRIPT_CONTROLLED, 0, -1));
       if (pPed->GetPedIntelligence()->GetTaskUseGun())
@@ -241,7 +241,7 @@ bool CTaskSimpleDuckToggle::ProcessPed(CPed *pPed) {
 }
 
 CTask *CTaskComplexBeStill::CreateNextSubTask(CPed *pPed) {
-  CTask *p = NULL;
+  CTask *p = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_CAR_DRIVE:
   case CTaskTypes::TASK_SIMPLE_STAND_STILL:
@@ -253,7 +253,7 @@ CTask *CTaskComplexBeStill::CreateNextSubTask(CPed *pPed) {
 
 CTask *CTaskComplexBeStill::CreateFirstSubTask(CPed *pPed) {
   if (pPed->m_nPedFlags.bInVehicle)
-    return new CTaskSimpleCarDrive(pPed->m_pMyVehicle, NULL, false);
+    return new CTaskSimpleCarDrive(pPed->m_pMyVehicle, nullptr, false);
   return new CTaskSimpleStandStill(0, true, false, 8.0f);
 }
 
@@ -263,17 +263,17 @@ CTaskSimpleDie::CTaskSimpleDie(const AssocGroupId animGroup,
                                const AnimationId animID,
                                const float fBlendDelta, const float fAnimSpeed)
     : CTaskSimple(), m_animGroup(animGroup), m_animID(animID),
-      m_pAnimHierarchy(NULL), m_flags(0), m_fBlendDelta(fBlendDelta),
-      m_fAnimSpeed(fAnimSpeed), m_pAnim(NULL), m_bIsFinished(false),
-      m_bSentDeathEvent(false) {}
+      m_pAnimHierarchy(nullptr), m_flags(0), m_fBlendDelta(fBlendDelta),
+      m_fAnimSpeed(fAnimSpeed), m_bIsFinished(false), m_bSentDeathEvent(false),
+      m_pAnim(nullptr) {}
 
 CTaskSimpleDie::CTaskSimpleDie(const char *pAnimName,
                                const char *pAnimGroupName, const int32 flags,
                                const float fBlendDelta, const float fAnimSpeed)
     : CTaskSimple(), m_animGroup(ANIM_STD_PED), m_animID(ANIM_STD_KO_FRONT),
-      m_pAnimHierarchy(NULL), m_flags(flags), m_fBlendDelta(fBlendDelta),
-      m_fAnimSpeed(fAnimSpeed), m_pAnim(NULL), m_bIsFinished(false),
-      m_bSentDeathEvent(false) {
+      m_pAnimHierarchy(nullptr), m_flags(flags), m_fBlendDelta(fBlendDelta),
+      m_fAnimSpeed(fAnimSpeed), m_bIsFinished(false), m_bSentDeathEvent(false),
+      m_pAnim(nullptr) {
   CAnimBlock *pAnimBlock = CAnimManager::GetAnimationBlock(pAnimGroupName);
   m_pAnimHierarchy = CAnimManager::GetAnimation(pAnimName, pAnimBlock);
 }
@@ -283,12 +283,12 @@ CTaskSimpleDie::CTaskSimpleDie(CAnimBlendHierarchy *pAnimHierarchy,
                                const float fAnimSpeed)
     : CTaskSimple(), m_animGroup(ANIM_STD_PED), m_animID(ANIM_STD_KO_FRONT),
       m_pAnimHierarchy(pAnimHierarchy), m_flags(flags),
-      m_fBlendDelta(fBlendDelta), m_fAnimSpeed(fAnimSpeed), m_pAnim(NULL),
-      m_bIsFinished(false), m_bSentDeathEvent(false) {}
+      m_fBlendDelta(fBlendDelta), m_fAnimSpeed(fAnimSpeed),
+      m_bIsFinished(false), m_bSentDeathEvent(false), m_pAnim(nullptr) {}
 
 CTaskSimpleDie::~CTaskSimpleDie() {
   if (m_pAnim)
-    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
 }
 
 bool CTaskSimpleDie::MakeAbortable(CPed *pPed, const int iPriority,
@@ -316,7 +316,7 @@ bool CTaskSimpleDie::ProcessPed(CPed *pPed) {
         (pPed->m_nPhysicalFlags.bIsInWater || !pPed->GetUsesCollision() ||
          pPed->m_nPhysicalFlags.bCoorsFrozenByScript ||
          (pPed->GetIsStanding() &&
-          (pPed->m_pGroundPhysical == NULL || pPed->IsPlayer() ||
+          (pPed->m_pGroundPhysical == nullptr || pPed->IsPlayer() ||
            pPed->m_pGroundPhysical->m_nPhysicalFlags.bInfiniteMass)))) {
       CEventDeath event(m_animID == ANIM_STD_DROWN);
       pPed->GetPedIntelligence()->AddEvent(event, false);
@@ -351,7 +351,7 @@ void CTaskSimpleDie::FinishAnimDieCB(CAnimBlendAssociation *pAnim,
                                      void *pData) {
   CTaskSimpleDie *p = (CTaskSimpleDie *)pData;
   p->m_bIsFinished = true;
-  p->m_pAnim = NULL;
+  p->m_pAnim = nullptr;
 }
 
 CTaskSimpleDieInCar::CTaskSimpleDieInCar(const AssocGroupId group,
@@ -442,7 +442,7 @@ CTask *CTaskComplexDieInCar::ControlSubTask(CPed *pPed) {
 }
 
 CTask *CTaskComplexDieInCar::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_COMPLEX_LEAVE_CAR_AND_DIE:
     if (pPed->m_pMyVehicle && pPed->m_nPedFlags.bInVehicle)
@@ -459,10 +459,10 @@ CTask *CTaskComplexDieInCar::CreateNextSubTask(CPed *pPed) {
 
 CTask *CTaskComplexDieInCar::CreateSubTask(const int iSubTaskType,
                                            CPed *pPed) const {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   switch (iSubTaskType) {
   case CTaskTypes::TASK_SIMPLE_CAR_DRIVE:
-    pSubTask = new CTaskSimpleCarDrive(pPed->m_pMyVehicle, NULL, false);
+    pSubTask = new CTaskSimpleCarDrive(pPed->m_pMyVehicle, nullptr, false);
     break;
   case CTaskTypes::TASK_COMPLEX_LEAVE_CAR_AND_DIE:
     pSubTask = new CTaskComplexLeaveCarAndDie(pPed->m_pMyVehicle, 0, 0);
@@ -476,7 +476,7 @@ CTask *CTaskComplexDieInCar::CreateSubTask(const int iSubTaskType,
           new CTaskSimpleDieInCar(ANIM_STD_PED, ANIM_STD_DEAD_IN_CAR_RHS);
     break;
   case CTaskTypes::TASK_FINISHED:
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   }
   return pSubTask;
@@ -523,8 +523,9 @@ CTaskComplexDie::CTaskComplexDie(
     : CTaskComplex(), m_eMeansOfDeath(eMeansOfDeath), m_animGroup(animGroup),
       m_animID(animID), m_fBlendDelta(fBlendDelta), m_fAnimSpeed(fAnimSpeed),
       m_bBeingKilledByStealth(bBeingKilledByStealth),
-      m_bFallingToDeath(bFallingToDeath), m_iFallToDeathDir(iFallToDeathDir),
-      m_bFallToDeathOverRailing(bFallToDeathOverRailing) {}
+      m_bFallingToDeath(bFallingToDeath),
+      m_bFallToDeathOverRailing(bFallToDeathOverRailing),
+      m_iFallToDeathDir(iFallToDeathDir) {}
 
 CTaskComplexDie::~CTaskComplexDie() {}
 
@@ -561,7 +562,7 @@ void CTaskComplexDie::SayDeathSample(CPed *pPed) const {
 }
 
 CTask *CTaskComplexDie::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_DIE:
   case CTaskTypes::TASK_SIMPLE_DROWN:
@@ -571,7 +572,7 @@ CTask *CTaskComplexDie::CreateNextSubTask(CPed *pPed) {
     // Android only breaks. The original returns this case's NULL with its own
     // `xor eax, eax` (shared with the failed new's), not the initialiser's
     // register, so it stored NULL here (#2097's rule)
-    pNextSubTask = NULL;
+    pNextSubTask = nullptr;
     break;
   case CTaskTypes::TASK_COMPLEX_LEAVE_CAR:
     if (pPed->m_nPedFlags.bInVehicle)
@@ -584,7 +585,7 @@ CTask *CTaskComplexDie::CreateNextSubTask(CPed *pPed) {
 }
 
 CTask *CTaskComplexDie::CreateFirstSubTask(CPed *pPed) {
-  CTask *pFirstSubTask = NULL;
+  CTask *pFirstSubTask = nullptr;
   SayDeathSample(pPed);
   if (WEAPONTYPE_DROWNING == m_eMeansOfDeath && pPed->m_nPedFlags.bInVehicle &&
       !pPed->m_nPedFlags.bForceDieInCar &&
@@ -631,8 +632,8 @@ CTask *CTaskComplexDie::CreateFirstSubTask(CPed *pPed) {
 CTask *CTaskComplexDie::ControlSubTask(CPed *pPed) { return m_pSubTask; }
 
 CTaskSimpleDead::CTaskSimpleDead(const int iTimeOfDeath, const bool bHasDrowned)
-    : m_iTimeOfDeath(iTimeOfDeath), m_bHasDrowned(bHasDrowned),
-      m_bFirstTime(true), m_bBloodPuddleCreated(false) {}
+    : m_iTimeOfDeath(iTimeOfDeath), m_bFirstTime(true),
+      m_bHasDrowned(bHasDrowned), m_bBloodPuddleCreated(false) {}
 
 CTaskSimpleDead::~CTaskSimpleDead() {}
 
@@ -683,7 +684,7 @@ bool CTaskSimpleDead::ProcessPed(CPed *pPed) {
     pAnim->ClearFlag(ABA_FLAG_ISFINISHAUTOREMOVE);
     bSetSlopeAngles = true;
   } else if (pPed->GetUsesCollision() && !m_bHasDrowned &&
-             pPed->GetIsStanding() && pPed->m_pGroundPhysical == NULL) {
+             pPed->GetIsStanding() && pPed->m_pGroundPhysical == nullptr) {
     if (FindPlayerPed(0)->GetWeaponLockOnTarget() == pPed ||
         (FindPlayerPed(1) && FindPlayerPed(1)->GetWeaponLockOnTarget() == pPed))
       bTargetedByPlayer = true;
@@ -739,7 +740,7 @@ bool CTaskSimpleDead::ProcessPed(CPed *pPed) {
         float WaterZ;
         if (CWaterLevel::GetWaterLevelNoWaves(
                 pPed->GetPosition().x, pPed->GetPosition().y,
-                pPed->GetPosition().z, &WaterZ, NULL, NULL)) {
+                pPed->GetPosition().z, &WaterZ, nullptr, nullptr)) {
           if (pPed->GetPosition().z <= WaterZ)
             m_bBloodPuddleCreated = true;
         }
@@ -774,7 +775,7 @@ bool CTaskSimpleDead::ProcessPed(CPed *pPed) {
 }
 
 CTaskSimpleTired::CTaskSimpleTired(const int iDuration)
-    : CTaskSimple(), m_iDuration(iDuration), m_pAnim(NULL) {}
+    : CTaskSimple(), m_iDuration(iDuration), m_pAnim(nullptr) {}
 
 CTaskSimpleTired::~CTaskSimpleTired() {}
 
@@ -782,7 +783,7 @@ bool CTaskSimpleTired::ProcessPed(CPed *pPed) {
   if (!m_pAnim)
     StartAnim(pPed);
   if (m_timer.IsOutOfTime()) {
-    MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+    MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
     return true;
   }
   return false;
@@ -812,12 +813,12 @@ bool CTaskSimpleTired::MakeAbortable(CPed *pPed, const int iPriority,
 }
 
 CTaskSimpleSitDown::CTaskSimpleSitDown(bool8 sitOnStep)
-    : CTaskSimple(), m_bIsFinished(false), m_pAnim(NULL),
-      m_sitOnStep(sitOnStep) {}
+    : CTaskSimple(), m_sitOnStep(sitOnStep), m_bIsFinished(false),
+      m_pAnim(nullptr) {}
 
 CTaskSimpleSitDown::~CTaskSimpleSitDown() {
   if (m_pAnim)
-    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
 }
 
 bool CTaskSimpleSitDown::MakeAbortable(CPed *pPed, const int iPriority,
@@ -825,14 +826,14 @@ bool CTaskSimpleSitDown::MakeAbortable(CPed *pPed, const int iPriority,
   if (iPriority == ABORT_PRIORITY_IMMEDIATE) {
     if (m_pAnim) {
       m_pAnim->SetBlendDelta(-1000.0f);
-      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
-      m_pAnim = NULL;
+      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
+      m_pAnim = nullptr;
     }
     return true;
   } else if (iPriority == ABORT_PRIORITY_URGENT) {
     if (m_pAnim) {
-      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
-      m_pAnim = NULL;
+      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
+      m_pAnim = nullptr;
     }
     return true;
   }
@@ -865,13 +866,13 @@ void CTaskSimpleSitDown::StartAnim(CPed *pPed) {
 void CTaskSimpleSitDown::FinishAnimSitDownCB(CAnimBlendAssociation *pAnim,
                                              void *pData) {
   CTaskSimpleSitDown *p = (CTaskSimpleSitDown *)pData;
-  p->m_pAnim = NULL;
+  p->m_pAnim = nullptr;
   p->m_bIsFinished = true;
 }
 
 CTaskSimpleSitIdle::CTaskSimpleSitIdle(const int iDuration, bool8 sitOnStep)
-    : CTaskSimple(), m_iDuration(iDuration), m_pAnim(NULL),
-      m_sitOnStep(sitOnStep) {}
+    : CTaskSimple(), m_sitOnStep(sitOnStep), m_iDuration(iDuration),
+      m_pAnim(nullptr) {}
 
 CTaskSimpleSitIdle::~CTaskSimpleSitIdle() {}
 
@@ -885,8 +886,8 @@ bool CTaskSimpleSitIdle::MakeAbortable(CPed *pPed, const int iPriority,
   if (iPriority == ABORT_PRIORITY_IMMEDIATE) {
     if (m_pAnim) {
       m_pAnim->SetBlendDelta(-1000.0f);
-      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
-      m_pAnim = NULL;
+      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
+      m_pAnim = nullptr;
     }
     if (g_ikChainMan.IsLooking(pPed))
       g_ikChainMan.AbortLookAt(pPed, 750);
@@ -914,7 +915,7 @@ bool CTaskSimpleSitIdle::ProcessPed(CPed *pPed) {
                 SIT_IDLE_LOOK_PED_PERCENT) {
           triggeredLookAt = true;
           g_ikChainMan.LookAt("TaskSitIdle", pPed, pClosestPed,
-                              (int32)timeToLook, BONETAG_HEAD, NULL, false,
+                              (int32)timeToLook, BONETAG_HEAD, nullptr, false,
                               LOOK_AT_DEFAULT_SPEED, 750,
                               LOOK_AT_DEFAULT_PRIORITY, false);
         }
@@ -926,7 +927,7 @@ bool CTaskSimpleSitIdle::ProcessPed(CPed *pPed) {
         lookAtPos += pPed->GetRight() *
                      CGeneral::GetRandomNumberInRange(-SIT_IDLE_LOOK_MAX_SIDE,
                                                       SIT_IDLE_LOOK_MAX_SIDE);
-        g_ikChainMan.LookAt("TaskSitIdle", pPed, NULL, (int32)timeToLook, -1,
+        g_ikChainMan.LookAt("TaskSitIdle", pPed, nullptr, (int32)timeToLook, -1,
                             &lookAtPos, false, LOOK_AT_DEFAULT_SPEED, 750,
                             LOOK_AT_DEFAULT_PRIORITY, false);
       }
@@ -956,12 +957,12 @@ void CTaskSimpleSitIdle::StartAnim(CPed *pPed) {
 }
 
 CTaskSimpleStandUp::CTaskSimpleStandUp(bool8 sitOnStep)
-    : CTaskSimple(), m_bIsFinished(false), m_pAnim(NULL),
-      m_sitOnStep(sitOnStep) {}
+    : CTaskSimple(), m_sitOnStep(sitOnStep), m_bIsFinished(false),
+      m_pAnim(nullptr) {}
 
 CTaskSimpleStandUp::~CTaskSimpleStandUp() {
   if (m_pAnim)
-    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
 }
 
 bool CTaskSimpleStandUp::MakeAbortable(CPed *pPed, const int iPriority,
@@ -969,14 +970,14 @@ bool CTaskSimpleStandUp::MakeAbortable(CPed *pPed, const int iPriority,
   if (iPriority == ABORT_PRIORITY_IMMEDIATE) {
     if (m_pAnim) {
       m_pAnim->SetBlendDelta(-1000.0f);
-      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
-      m_pAnim = NULL;
+      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
+      m_pAnim = nullptr;
     }
     return true;
   } else if (iPriority == ABORT_PRIORITY_URGENT) {
     if (m_pAnim) {
-      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
-      m_pAnim = NULL;
+      m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
+      m_pAnim = nullptr;
     }
     return true;
   }
@@ -998,7 +999,7 @@ bool CTaskSimpleStandUp::ProcessPed(CPed *pPed) {
 void CTaskSimpleStandUp::FinishAnimStandUpCB(CAnimBlendAssociation *pAnim,
                                              void *pData) {
   CTaskSimpleStandUp *p = (CTaskSimpleStandUp *)pData;
-  p->m_pAnim = NULL;
+  p->m_pAnim = nullptr;
   p->m_bIsFinished = true;
 }
 
@@ -1039,7 +1040,7 @@ bool CTaskComplexSitDownThenIdleThenStandUp::MakeAbortable(
 }
 
 CTask *CTaskComplexSitDownThenIdleThenStandUp::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_STAND_STILL:
     if (m_sitOnStep) {
@@ -1073,7 +1074,7 @@ CTask *CTaskComplexSitDownThenIdleThenStandUp::CreateNextSubTask(CPed *pPed) {
 
 CTask *
 CTaskComplexSitDownThenIdleThenStandUp::CreateSubTask(const int iSubTaskType) {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   switch (iSubTaskType) {
   case CTaskTypes::TASK_SIMPLE_SIT_DOWN:
     pSubTask = new CTaskSimpleSitDown(m_sitOnStep);
@@ -1085,7 +1086,7 @@ CTaskComplexSitDownThenIdleThenStandUp::CreateSubTask(const int iSubTaskType) {
     pSubTask = new CTaskSimpleStandUp(m_sitOnStep);
     break;
   case CTaskTypes::TASK_FINISHED:
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   }
   return pSubTask;
@@ -1130,7 +1131,7 @@ CTask *CTaskComplexObserveTrafficLights::CreateNextSubTask(CPed *pPed) {
                                                   TRAFFIC_LIGHTS_WAIT_MAX_TIME);
     return new CTaskSimpleStandStill(time, false, false, 8.0f);
   }
-  return NULL;
+  return nullptr;
 }
 
 CTask *CTaskComplexObserveTrafficLights::CreateFirstSubTask(CPed *pPed) {
@@ -1139,8 +1140,8 @@ CTask *CTaskComplexObserveTrafficLights::CreateFirstSubTask(CPed *pPed) {
 
 CTask *CTaskComplexObserveTrafficLights::ControlSubTask(CPed *pPed) {
   if (CTrafficLights::LightForPeds() == 0 &&
-      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL))
-    return NULL;
+      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr))
+    return nullptr;
   return m_pSubTask;
 }
 
@@ -1155,7 +1156,7 @@ CTaskComplexObserveTrafficLightsAndAchieveHeading::
 
 CTask *CTaskComplexObserveTrafficLightsAndAchieveHeading::CreateSubTask(
     const int iSubTaskType) const {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   switch (iSubTaskType) {
   case CTaskTypes::TASK_SIMPLE_ACHIEVE_HEADING:
     pSubTask = new CTaskSimpleAchieveHeading(
@@ -1166,7 +1167,7 @@ CTask *CTaskComplexObserveTrafficLightsAndAchieveHeading::CreateSubTask(
     pSubTask = new CTaskComplexObserveTrafficLights();
     break;
   case CTaskTypes::TASK_FINISHED:
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   }
   return pSubTask;
@@ -1174,7 +1175,7 @@ CTask *CTaskComplexObserveTrafficLightsAndAchieveHeading::CreateSubTask(
 
 CTask *CTaskComplexObserveTrafficLightsAndAchieveHeading::CreateNextSubTask(
     CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_ACHIEVE_HEADING:
     pNextSubTask =
@@ -1208,7 +1209,7 @@ CTaskComplexCrossRoadLookAndAchieveHeading::
 
 CTask *CTaskComplexCrossRoadLookAndAchieveHeading::CreateSubTask(
     const int iSubTaskType, CPed *pPed) const {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   switch (iSubTaskType) {
   case CTaskTypes::TASK_SIMPLE_ACHIEVE_HEADING:
     pSubTask = new CTaskSimpleAchieveHeading(
@@ -1220,7 +1221,7 @@ CTask *CTaskComplexCrossRoadLookAndAchieveHeading::CreateSubTask(
                                       ANIM_STD_ROADCROSS, 4.0f, false);
     break;
   case CTaskTypes::TASK_FINISHED:
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   }
   return pSubTask;
@@ -1228,7 +1229,7 @@ CTask *CTaskComplexCrossRoadLookAndAchieveHeading::CreateSubTask(
 
 CTask *
 CTaskComplexCrossRoadLookAndAchieveHeading::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_ACHIEVE_HEADING:
     pNextSubTask = CreateSubTask(CTaskTypes::TASK_SIMPLE_ANIM, pPed);
@@ -1250,11 +1251,11 @@ CTask *CTaskComplexCrossRoadLookAndAchieveHeading::ControlSubTask(CPed *pPed) {
 }
 
 CTaskSimpleTurn180::CTaskSimpleTurn180()
-    : CTaskSimple(), m_pAnim(NULL), m_bIsFinished(false) {}
+    : CTaskSimple(), m_bIsFinished(false), m_pAnim(nullptr) {}
 
 CTaskSimpleTurn180::~CTaskSimpleTurn180() {
   if (m_pAnim)
-    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, NULL);
+    m_pAnim->SetFinishCallback(CDefaultAnimCallback::DefaultAnimCB, nullptr);
 }
 
 bool CTaskSimpleTurn180::ProcessPed(CPed *pPed) {
@@ -1279,7 +1280,7 @@ void CTaskSimpleTurn180::FinishAnimTurn180CB(CAnimBlendAssociation *pAnim,
                                              void *pData) {
   CTaskSimpleTurn180 *p = (CTaskSimpleTurn180 *)pData;
   p->m_bIsFinished = true;
-  p->m_pAnim = NULL;
+  p->m_pAnim = nullptr;
 }
 
 CTaskComplexHitResponse::CTaskComplexHitResponse(const int iHitSide)
@@ -1287,10 +1288,12 @@ CTaskComplexHitResponse::CTaskComplexHitResponse(const int iHitSide)
 
 CTaskComplexHitResponse::~CTaskComplexHitResponse() {}
 
-CTask *CTaskComplexHitResponse::CreateNextSubTask(CPed *pPed) { return NULL; }
+CTask *CTaskComplexHitResponse::CreateNextSubTask(CPed *pPed) {
+  return nullptr;
+}
 
 CTask *CTaskComplexHitResponse::CreateFirstSubTask(CPed *pPed) {
-  CTask *pFirstSubTask = NULL;
+  CTask *pFirstSubTask = nullptr;
   // m_iHitSide: 0 front, 1 left, 2 back, 3 right
   switch (m_iHitSide) {
   case PED_LOCAL_DIR_LEFT:
@@ -1319,11 +1322,11 @@ CTaskComplexHitByGunResponse::CTaskComplexHitByGunResponse(const int iHitSide)
 CTaskComplexHitByGunResponse::~CTaskComplexHitByGunResponse() {}
 
 CTask *CTaskComplexHitByGunResponse::CreateNextSubTask(CPed *pPed) {
-  return NULL;
+  return nullptr;
 }
 
 CTask *CTaskComplexHitByGunResponse::CreateFirstSubTask(CPed *pPed) {
-  CTask *pFirstSubTask = NULL;
+  CTask *pFirstSubTask = nullptr;
   // m_iHitSide: 0 front, 1 left, 2 back, 3 right
   switch (m_iHitSide) {
   case PED_LOCAL_DIR_LEFT:
@@ -1395,7 +1398,7 @@ CTask *CTaskComplexSunbathe::CreateNextSubTask(CPed *pPed) {
     g_InterestingEvents.Add(CInterestingEvents::EPedSunbathing, pPed);
   }
 
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
 
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_PAUSE:
@@ -1452,7 +1455,8 @@ CTask *CTaskComplexSunbathe::CreateNextSubTask(CPed *pPed) {
 }
 
 CTask *CTaskComplexSunbathe::CreateFirstSubTask(CPed *pPed) {
-  int32 rand = CGeneral::GetRandomNumber();
+  // PC draws a random number here and doesn't use it
+  CGeneral::GetRandomNumber();
 
   if (pPed->GetPedType() == PEDTYPE_CIVFEMALE)
     m_SunbatherType = (eSunbatherType)(SUNBATHER_FEMALE_1 +
@@ -1481,11 +1485,11 @@ CTask *CTaskComplexSunbathe::CreateFirstSubTask(CPed *pPed) {
   }
 
   if (!bShouldLoadSunbatheAnims && !m_pBeachAnimBlock->m_loaded)
-    return NULL;
+    return nullptr;
 
   if (!m_pBeachAnimBlock->m_loaded) {
     if (!bShouldLoadSunbatheAnims)
-      return NULL;
+      return nullptr;
     return CreateSubTask(CTaskTypes::TASK_SIMPLE_PAUSE, pPed);
   }
 
@@ -1499,7 +1503,7 @@ CTask *CTaskComplexSunbathe::CreateFirstSubTask(CPed *pPed) {
 
 CTask *CTaskComplexSunbathe::ControlSubTask(CPed *pPed) {
   if (m_bAborted)
-    return NULL;
+    return nullptr;
 
   if (!m_bBeachAnimsReferenced) {
     if (m_pBeachAnimBlock->m_loaded) {
@@ -1525,13 +1529,13 @@ CTask *CTaskComplexSunbathe::ControlSubTask(CPed *pPed) {
   if (!CanSunbathe()) {
     m_BathingTimer.Stop();
     if (m_pSubTask->GetTaskType() == CTaskTypes::TASK_SIMPLE_SUNBATHE)
-      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
   }
   return m_pSubTask;
 }
 
 CTask *CTaskComplexSunbathe::CreateSubTask(const int iSubTaskType, CPed *pPed) {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   AnimationId animId;
 
   if (m_pSubTask && m_pSubTask->GetTaskType() == iSubTaskType)
@@ -1574,7 +1578,7 @@ CTask *CTaskComplexSunbathe::CreateSubTask(const int iSubTaskType, CPed *pPed) {
       animId = (AnimationId)(ANIM_SUNBATHE_IDLEA_MALE_1 +
                              CGeneral::GetRandomNumberInRange(
                                  0, SUNBATHE_NUM_IDLE_ANIMS));
-    else if (m_SunbatherType == SUNBATHER_FEMALE_1)
+    else // SUNBATHER_FEMALE_1: only these two idle (CreateNextSubTask)
       animId = (AnimationId)(ANIM_SUNBATHE_IDLEA_FEMALE_1 +
                              CGeneral::GetRandomNumberInRange(
                                  0, SUNBATHE_NUM_IDLE_ANIMS));
@@ -1589,7 +1593,7 @@ CTask *CTaskComplexSunbathe::CreateSubTask(const int iSubTaskType, CPed *pPed) {
                                       "stop sunbathing", false);
     break;
   case CTaskTypes::TASK_FINISHED:
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   }
 
@@ -1619,7 +1623,7 @@ bool CTaskComplexSunbathe::ShouldLoadSunbatheAnims() {
 CTaskComplexUseEffect::CTaskComplexUseEffect(C2dEffect *pEffect,
                                              CEntity *pEntity)
     : CTaskComplex(), m_pEffect(pEffect), m_pEntity(pEntity),
-      m_pAttractor(NULL), m_pPed(NULL), m_iMoveState(PEDMOVE_WALK),
+      m_pAttractor(nullptr), m_pPed(nullptr), m_iMoveState(PEDMOVE_WALK),
       m_bAbort(false) {
   if (m_pEntity)
     REGREF(m_pEntity, &m_pEntity);
@@ -1636,8 +1640,8 @@ bool CTaskComplexUseEffect::MakeAbortable(CPed *pPed, const int iPriority,
                                           const CEvent *pEvent) {
   if (m_pSubTask->MakeAbortable(pPed, iPriority, pEvent)) {
     GetPedAttractorManager()->DeRegisterPed(pPed, m_pAttractor);
-    m_pAttractor = NULL;
-    m_pPed = NULL;
+    m_pAttractor = nullptr;
+    m_pPed = nullptr;
     if (pEvent &&
         m_pSubTask->GetTaskType() == CTaskTypes::TASK_COMPLEX_GO_TO_ATTRACTOR) {
       CTaskComplexGoToAttractor *pTaskGoto =
@@ -1646,10 +1650,6 @@ bool CTaskComplexUseEffect::MakeAbortable(CPed *pPed, const int iPriority,
       const int eventType = pEvent->GetEventType();
       if (eventType == CEventTypes::EVENT_PED_COLLISION_WITH_PED ||
           eventType == CEventTypes::EVENT_PED_COLLISION_WITH_PLAYER) {
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3473).
-        // contradicted: libGTASA's DWARF has CVector::FromSubtract inlined here
-        // (3059), no operator-; `vDiff.FromSubtract(pPed->GetPosition(),
-        // vAttractPos);` is 4 bytes off (+a4)
         CVector vDiff = pPed->GetPosition() - vAttractPos;
         vDiff.z = 0.0f;
         float f2 = vDiff.MagnitudeSqr();
@@ -1678,7 +1678,7 @@ CTask *CTaskComplexUseEffect::CreateNextSubTask(CPed *pPed) {
   if (m_pAttractor && GetPedAttractorManager()->GetRelevantAttractor(
                           pPed, m_pEffect, m_pEntity) == m_pAttractor)
     return m_pAttractor->GetTaskForPed(pPed);
-  return NULL;
+  return nullptr;
 }
 
 CTask *CTaskComplexUseEffect::CreateFirstSubTask(CPed *pPed) {
@@ -1687,17 +1687,17 @@ CTask *CTaskComplexUseEffect::CreateFirstSubTask(CPed *pPed) {
   if (pPed)
     REGREF(pPed, (CEntity **)&m_pPed);
   if (m_bAbort) {
-    m_pAttractor = NULL;
+    m_pAttractor = nullptr;
   } else if (m_pEntity || CScripted2dEffects::GetIndex(m_pEffect) >= 0) {
     if (m_pEntity) {
       m_pAttractor = GetPedAttractorManager()->RegisterPedWithAttractor(
           pPed, m_pEffect, m_pEntity, m_iMoveState);
     } else {
       m_pAttractor = GetPedAttractorManager()->RegisterPedWithAttractor(
-          pPed, m_pEffect, NULL, m_iMoveState);
+          pPed, m_pEffect, nullptr, m_iMoveState);
     }
   } else {
-    m_pAttractor = NULL;
+    m_pAttractor = nullptr;
   }
   if (m_pAttractor)
     return m_pAttractor->GetTaskForPed(pPed);
@@ -1708,9 +1708,9 @@ CTask *CTaskComplexUseEffect::ControlSubTask(CPed *pPed) {
   if (pPed->GetPedType() == PEDTYPE_COP &&
       FindPlayerWanted()->GetWantedLevel() &&
       FindPlayerWanted()->CanCopJoinPursuit((CCopPed *)pPed) &&
-      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL)) {
+      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr)) {
     GetPedAttractorManager()->DeRegisterPed(pPed, m_pAttractor);
-    return NULL;
+    return nullptr;
   }
   if (m_pAttractor)
     return m_pAttractor->GetTaskForPed(pPed);
@@ -1724,7 +1724,7 @@ CTaskComplexWaitAtAttractor::CTaskComplexWaitAtAttractor(
 CTaskComplexWaitAtAttractor::~CTaskComplexWaitAtAttractor() {}
 
 CTask *CTaskComplexWaitAtAttractor::CreateNextSubTask(CPed *pPed) {
-  return NULL;
+  return nullptr;
 }
 
 CTask *CTaskComplexWaitAtAttractor::CreateFirstSubTask(CPed *pPed) {
@@ -1759,13 +1759,13 @@ CTask *CTaskComplexUseAttractor::CreateNextSubTask(CPed *pPed) {
     break;
   }
   GetPedAttractorManager()->BroadcastDeparture(pPed, m_pAttractor);
-  return NULL;
+  return nullptr;
 }
 
 CTask *CTaskComplexUseAttractor::CreateFirstSubTask(CPed *pPed) {
   g_InterestingEvents.Add(CInterestingEvents::EPedUsingAttractor, pPed);
 
-  CTask *pFirstSubTask = NULL;
+  CTask *pFirstSubTask = nullptr;
   int32 timeToDo = 0;
 
   switch (m_pAttractor->GetType()) {
@@ -1824,7 +1824,7 @@ CTask *CTaskComplexUseAttractor::CreateFirstSubTask(CPed *pPed) {
     pFirstSubTask = new CTaskComplexUseScriptedAttractor(m_pAttractor);
     break;
   case QT_PARK:
-    pFirstSubTask = new CTaskComplexSunbathe(NULL, true);
+    pFirstSubTask = new CTaskComplexSunbathe(nullptr, true);
     break;
   }
 
@@ -1840,7 +1840,7 @@ CTask *CTaskComplexUseAttractor::ControlSubTask(CPed *pPed) {
   if (m_pAttractor && m_pAttractor->GetEntity() &&
       m_pAttractor->GetEntity()->GetType() == ENTITY_TYPE_OBJECT &&
       ((CObject *)m_pAttractor->GetEntity())->m_nObjectFlags.bHasBeenShattered)
-    m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+    m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
   return m_pSubTask;
 }
 
@@ -1850,7 +1850,7 @@ CTaskComplexWaitForDryWeather::~CTaskComplexWaitForDryWeather() {}
 
 CTask *CTaskComplexWaitForDryWeather::CreateNextSubTask(CPed *pPed) {
   if (!CWeather::IsRaining())
-    return NULL;
+    return nullptr;
   return CreateFirstSubTask(pPed);
 }
 
@@ -1863,7 +1863,7 @@ CTask *CTaskComplexWaitForDryWeather::ControlSubTask(CPed *pPed) {
 }
 
 CTaskComplexWaitForBus::CTaskComplexWaitForBus()
-    : CTaskComplex(), m_pBus(NULL) {}
+    : CTaskComplex(), m_pBus(nullptr) {}
 
 CTaskComplexWaitForBus::~CTaskComplexWaitForBus() {}
 
@@ -1875,7 +1875,7 @@ CTask *CTaskComplexWaitForBus::CreateFirstSubTask(CPed *pPed) {
 // fare's test is `(pPlayerPed && IsPassenger) || IsDriver`: the original calls
 // IsDriver when there is no player ped.
 CTask *CTaskComplexWaitForBus::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_WAIT_FOR_BUS: {
     CTaskSimpleWaitForBus *pTaskSimpleWaitForBus =
@@ -1890,13 +1890,14 @@ CTask *CTaskComplexWaitForBus::CreateNextSubTask(CPed *pPed) {
     pPed->m_nPedFlags.bDontDragMeOutCar = true;
     pPed->m_nFlags.bRemoveFromWorld = true;
     CPlayerPed *pPlayerPed = FindPlayerPed();
-    if (pPlayerPed && m_pBus->IsPassenger(pPlayerPed) ||
-        m_pBus->IsDriver(pPlayerPed))
+    // IsDriver(NULL) is false
+    if (pPlayerPed &&
+        (m_pBus->IsPassenger(pPlayerPed) || m_pBus->IsDriver(pPlayerPed)))
       pPlayerPed->CollectBusFare();
     // Android only breaks. The original returns this case's NULL with its own
     // `xor eax, eax` (shared with the failed new's), not the initialiser's
     // register, so it stored NULL here (#2097's rule)
-    pNextSubTask = NULL;
+    pNextSubTask = nullptr;
     break;
   }
   }
@@ -1905,7 +1906,8 @@ CTask *CTaskComplexWaitForBus::CreateNextSubTask(CPed *pPed) {
 
 CTask *CTaskComplexWaitForBus::ControlSubTask(CPed *pPed) { return m_pSubTask; }
 
-CTaskSimpleWaitForBus::CTaskSimpleWaitForBus() : CTaskSimple(), m_pBus(NULL) {}
+CTaskSimpleWaitForBus::CTaskSimpleWaitForBus()
+    : CTaskSimple(), m_pBus(nullptr) {}
 
 CTaskSimpleWaitForBus::~CTaskSimpleWaitForBus() {}
 
@@ -1947,7 +1949,7 @@ CTaskComplexSequence::CTaskComplexSequence()
       m_iRepeatProgress(0), m_bCanBeEmptied(false), m_iRefCount(0) {
   int i;
   for (i = 0; i < MAX_SEQUENCE_SIZE; i++)
-    m_tasks[i] = NULL;
+    m_tasks[i] = nullptr;
 }
 
 CTaskComplexSequence::~CTaskComplexSequence() { Flush(); }
@@ -1957,7 +1959,7 @@ void CTaskComplexSequence::Flush() {
   for (i = 0; i < MAX_SEQUENCE_SIZE; i++) {
     if (m_tasks[i])
       delete m_tasks[i];
-    m_tasks[i] = NULL;
+    m_tasks[i] = nullptr;
   }
   m_iProgress = 0;
   m_iRepeatMode = REPEAT_NOT;
@@ -1982,13 +1984,13 @@ CTask *CTaskComplexSequence::CreateNextSubTask(CPed *pPed, int &iProgress,
   // ruling on #3418's arms). The repeat count's test with its NULL arm first is
   // what cl needs too, where Android has `!=` with the Clone first (the splice
   // is the same either way, so the evidence can't choose)
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   iProgress++;
   if (m_iRepeatMode == REPEAT_NOT) {
     if (iProgress != MAX_SEQUENCE_SIZE && m_tasks[iProgress])
       pNextSubTask = m_tasks[iProgress]->Clone();
     else
-      pNextSubTask = NULL;
+      pNextSubTask = nullptr;
   } else {
     // past the last task: back to the first, one more time through
     if (iProgress == MAX_SEQUENCE_SIZE || !m_tasks[iProgress]) {
@@ -2000,7 +2002,7 @@ CTask *CTaskComplexSequence::CreateNextSubTask(CPed *pPed, int &iProgress,
     else {
       // a repeat count: done once it has gone through that many times
       if (iRepeatProgress == m_iRepeatMode)
-        pNextSubTask = NULL;
+        pNextSubTask = nullptr;
       else
         pNextSubTask = m_tasks[iProgress]->Clone();
     }
@@ -2014,8 +2016,8 @@ CTask *CTaskComplexSequence::CreateFirstSubTask(CPed *pPed) {
 
 CTask *CTaskComplexSequence::CreateFirstSubTask(CPed *pPed, int &iProgress,
                                                 int &iRepeatProgress) {
-  if (0 == m_tasks[iProgress]) {
-    return NULL;
+  if (nullptr == m_tasks[iProgress]) {
+    return nullptr;
   } else {
     return m_tasks[iProgress]->Clone();
   }
@@ -2091,9 +2093,9 @@ int32 CTaskSequences::GetAvailableSlot(Bool8 bSequenceForMission) {
 CTaskComplexBeInGroup::CTaskComplexBeInGroup(const int iGroupID,
                                              const bool bIsLeader)
     : CTaskComplex(), m_iGroupID(iGroupID), m_bIsLeader(bIsLeader),
-      m_pPed(NULL), m_pTaskMainGroup(NULL),
-      m_iTaskMainGroupType(CTaskTypes::TASK_NONE), m_pTaskSecondaryGroup(NULL),
-      m_iTaskSecondaryGroupSlot(-1) {}
+      m_pPed(nullptr), m_pTaskMainGroup(nullptr),
+      m_iTaskMainGroupType(CTaskTypes::TASK_NONE),
+      m_pTaskSecondaryGroup(nullptr), m_iTaskSecondaryGroupSlot(-1) {}
 
 CTaskComplexBeInGroup::~CTaskComplexBeInGroup() {}
 
@@ -2105,12 +2107,12 @@ bool CTaskComplexBeInGroup::MakeAbortable(CPed *pPed, const int iPriority,
     if (m_pTaskMainGroup) {
       if (CTask::IsTaskPtr((void *)m_pTaskMainGroup))
         pGroupIntelligence->ReportFinishedTask(pPed, *m_pTaskMainGroup);
-      m_pTaskMainGroup = NULL;
+      m_pTaskMainGroup = nullptr;
     }
     if (m_pTaskSecondaryGroup) {
       if (CTask::IsTaskPtr((void *)m_pTaskSecondaryGroup))
         pGroupIntelligence->ReportFinishedTask(pPed, *m_pTaskSecondaryGroup);
-      m_pTaskSecondaryGroup = NULL;
+      m_pTaskSecondaryGroup = nullptr;
     }
   }
   return m_pSubTask->MakeAbortable(pPed, iPriority, pEvent);
@@ -2126,9 +2128,9 @@ CTask *CTaskComplexBeInGroup::CreateNextSubTask(CPed *pPed) {
     m_iTaskMainGroupType = pTask->GetTaskType();
     return pTask->Clone();
   }
-  m_pTaskMainGroup = NULL;
+  m_pTaskMainGroup = nullptr;
   m_iTaskMainGroupType = CTaskTypes::TASK_NONE;
-  return NULL;
+  return nullptr;
 }
 
 CTask *CTaskComplexBeInGroup::CreateFirstSubTask(CPed *pPed) {
@@ -2142,9 +2144,9 @@ CTask *CTaskComplexBeInGroup::CreateFirstSubTask(CPed *pPed) {
     m_iTaskMainGroupType = pTask->GetTaskType();
     return pTask->Clone();
   }
-  m_pTaskMainGroup = NULL;
+  m_pTaskMainGroup = nullptr;
   m_iTaskMainGroupType = CTaskTypes::TASK_NONE;
-  return NULL;
+  return nullptr;
 }
 
 CTask *CTaskComplexBeInGroup::ControlSubTask(CPed *pPed) {
@@ -2160,16 +2162,16 @@ CTask *CTaskComplexBeInGroup::MonitorMainGroupTask(CPed *pPed) {
       CPedGroups::ms_groups[m_iGroupID].GetGroupIntelligence();
 
   const CTask *pTask = pGroupIntelligence->GetTaskMain(pPed);
-  if (0 == pTask) {
-    if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL)) {
-      m_pTaskMainGroup = NULL;
+  if (nullptr == pTask) {
+    if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr)) {
+      m_pTaskMainGroup = nullptr;
       m_iTaskMainGroupType = CTaskTypes::TASK_NONE;
-      pReturnTask = NULL;
+      pReturnTask = nullptr;
     }
   } else {
     if (pTask != m_pTaskMainGroup ||
         pTask->GetTaskType() != m_iTaskMainGroupType) {
-      if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL)) {
+      if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr)) {
         m_pTaskMainGroup = pTask;
         m_iTaskMainGroupType = pTask->GetTaskType();
         pReturnTask = pTask->Clone();
@@ -2202,19 +2204,19 @@ void CTaskComplexBeInGroup::MonitorSecondaryGroupTask(CPed *pPed) {
             TASK_PRIORITY_DEFAULT);
 
   if (m_pTaskSecondaryGroup && m_pTaskSecondaryGroup == pTaskSecondaryGroup &&
-      0 == pTaskSecondaryPerformed) {
+      nullptr == pTaskSecondaryPerformed) {
     pGroupIntelligence->ReportFinishedTask(pPed, *m_pTaskSecondaryGroup);
-    m_pTaskSecondaryGroup = NULL;
+    m_pTaskSecondaryGroup = nullptr;
     m_iTaskSecondaryGroupSlot = -1;
   } else if (pTaskSecondaryGroup != m_pTaskSecondaryGroup) {
     if (pPed->GetPedIntelligence()->GetTaskSecondary(m_iTaskSecondaryGroupSlot))
       pPed->GetPedIntelligence()
           ->GetTaskSecondary(m_iTaskSecondaryGroupSlot)
-          ->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+          ->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
 
-    if (0 == pTaskSecondaryPerformed ||
+    if (nullptr == pTaskSecondaryPerformed ||
         pTaskSecondaryPerformed->MakeAbortable(pPed, ABORT_PRIORITY_URGENT,
-                                               NULL)) {
+                                               nullptr)) {
       m_pTaskSecondaryGroup = pTaskSecondaryGroup;
       m_iTaskSecondaryGroupSlot = iSecondarySlot;
       if (pTaskSecondaryGroup)
@@ -2226,8 +2228,9 @@ void CTaskComplexBeInGroup::MonitorSecondaryGroupTask(CPed *pPed) {
 
 CTaskComplexUsePairedAttractor::CTaskComplexUsePairedAttractor(
     CPedAttractor *pPedAttractor)
-    : m_pPedAttractor(pPedAttractor), m_pPartnerPed(NULL), m_bIsLeader(false),
-      m_pCurrentEffectPair(NULL), m_iPartnerProgress(0), m_iSoloProgress(0) {}
+    : m_pPedAttractor(pPedAttractor), m_pPartnerPed(nullptr),
+      m_bIsLeader(false), m_pCurrentEffectPair(nullptr), m_iPartnerProgress(0),
+      m_iSoloProgress(0) {}
 
 CTaskComplexUsePairedAttractor::~CTaskComplexUsePairedAttractor() {}
 
@@ -2244,8 +2247,8 @@ void CTaskComplexUsePairedAttractor::SeekPartnership(CPed *pPed) {
       if (effectPair.m_iEffect1 != -1 && effectPair.m_iEffect2 != -1) {
         const C2dEffect *pPartnerEffect =
             &CScripted2dEffects::ms_effects[effectPair.m_iEffect2];
-        CPed *pPartnerPed =
-            GetPedAttractorManager()->GetPedUsingEffect(pPartnerEffect, NULL);
+        CPed *pPartnerPed = GetPedAttractorManager()->GetPedUsingEffect(
+            pPartnerEffect, nullptr);
         if (pPartnerPed) {
           CTask *pPartnerTask =
               pPartnerPed->GetPedIntelligence()->FindTaskActiveByType(
@@ -2253,8 +2256,8 @@ void CTaskComplexUsePairedAttractor::SeekPartnership(CPed *pPed) {
           if (pPartnerTask) {
             CTaskComplexUsePairedAttractor *pPartnerTaskUsePairedAttractor =
                 (CTaskComplexUsePairedAttractor *)pPartnerTask;
-            if (0 == pPartnerTaskUsePairedAttractor->m_pPartnerPed &&
-                0 == m_pPartnerPed) {
+            if (nullptr == pPartnerTaskUsePairedAttractor->m_pPartnerPed &&
+                nullptr == m_pPartnerPed) {
               m_iPartnerProgress = index;
               SetPartnership(pPartnerPed, true, &effectPair);
               pPartnerTaskUsePairedAttractor->SetPartnership(pPed, false,
@@ -2279,14 +2282,14 @@ void CTaskComplexUsePairedAttractor::SetPartnership(
 void CTaskComplexUsePairedAttractor::ClearPartnership() {
   if (m_pPartnerPed) {
     CLEAN_UP_REFERENCE(m_pPartnerPed, (CEntity **)&m_pPartnerPed);
-    m_pPartnerPed = NULL;
+    m_pPartnerPed = nullptr;
   }
   m_bIsLeader = false;
-  m_pCurrentEffectPair = NULL;
+  m_pCurrentEffectPair = nullptr;
 }
 
 CTask *CTaskComplexUsePairedAttractor::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_COMPLEX_USE_SCRIPTED_ATTRACTOR:
     m_iSoloProgress++;
@@ -2339,49 +2342,51 @@ CTask *CTaskComplexUsePairedAttractor::ControlSubTask(CPed *pPed) {
   CTask *pReturnTask = m_pSubTask;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_COMPLEX_USE_SCRIPTED_ATTRACTOR:
-    if (0 == m_pPartnerPed)
+    if (nullptr == m_pPartnerPed)
       SeekPartnership(pPed);
     if (m_pPartnerPed) {
       if (m_pCurrentEffectPair->m_bUsePartnerImmediately)
-        m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+        m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
     }
     break;
   case CTaskTypes::TASK_COMPLEX_ATTRACTOR_PARTNER_WAIT:
-    if (0 == m_pPartnerPed) {
+    if (nullptr == m_pPartnerPed) {
       ClearPartnership();
-      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
     } else {
       CTask *pPartnerTask =
           m_pPartnerPed->GetPedIntelligence()->FindTaskActiveByType(
               CTaskTypes::TASK_COMPLEX_USE_PAIRED_ATTRACTOR);
-      if (0 == pPartnerTask) {
+      if (nullptr == pPartnerTask) {
         ClearPartnership();
-        m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+        m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
       } else if (m_bIsLeader) {
         if (m_pPartnerPed->GetPedIntelligence()->FindTaskActiveByType(
                 CTaskTypes::TASK_COMPLEX_ATTRACTOR_PARTNER_WAIT))
-          m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+          m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
       } else {
         if (m_pPartnerPed->GetPedIntelligence()->FindTaskActiveByType(
                 CTaskTypes::TASK_COMPLEX_USE_ATTRACTOR_PARTNER))
-          m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+          m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
       }
     }
     break;
   case CTaskTypes::TASK_COMPLEX_USE_ATTRACTOR_PARTNER:
-    if (0 == m_pPartnerPed) {
-      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+    if (nullptr == m_pPartnerPed) {
+      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
     } else {
       CTask *pPartnerTask =
           m_pPartnerPed->GetPedIntelligence()->FindTaskActiveByType(
               CTaskTypes::TASK_COMPLEX_USE_PAIRED_ATTRACTOR);
-      if (0 == pPartnerTask) {
-        m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
-      } else if (0 == m_pPartnerPed->GetPedIntelligence()->FindTaskActiveByType(
-                          CTaskTypes::TASK_COMPLEX_USE_ATTRACTOR_PARTNER) &&
-                 0 == m_pPartnerPed->GetPedIntelligence()->FindTaskActiveByType(
-                          CTaskTypes::TASK_COMPLEX_ATTRACTOR_PARTNER_WAIT)) {
-        m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+      if (nullptr == pPartnerTask) {
+        m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
+      } else if (nullptr ==
+                     m_pPartnerPed->GetPedIntelligence()->FindTaskActiveByType(
+                         CTaskTypes::TASK_COMPLEX_USE_ATTRACTOR_PARTNER) &&
+                 nullptr ==
+                     m_pPartnerPed->GetPedIntelligence()->FindTaskActiveByType(
+                         CTaskTypes::TASK_COMPLEX_ATTRACTOR_PARTNER_WAIT)) {
+        m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
       }
     }
     break;
@@ -2391,49 +2396,25 @@ CTask *CTaskComplexUsePairedAttractor::ControlSubTask(CPed *pPed) {
 
 CTask *CTaskComplexUsePairedAttractor::CreateSubTask(const int iSubTaskType,
                                                      CPed *pPed) {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   switch (iSubTaskType) {
   case CTaskTypes::TASK_COMPLEX_USE_SCRIPTED_ATTRACTOR:
     ClearPartnership();
     pSubTask = new CTaskComplexUseScriptedAttractor(m_pPedAttractor);
     break;
   case CTaskTypes::TASK_COMPLEX_ATTRACTOR_PARTNER_WAIT: {
-    if (m_bIsLeader)
-      pSubTask = new CTaskComplexAttractorPartnerWait(m_bIsLeader,
-                                                      m_pCurrentEffectPair);
-    else {
-      CTask *pPartnerTask =
-          m_pPartnerPed->GetPedIntelligence()->FindTaskActiveByType(
-              CTaskTypes::TASK_COMPLEX_USE_PAIRED_ATTRACTOR);
-      CTaskComplexUsePairedAttractor *pPartnerTaskWaitForAttractorPartner =
-          (CTaskComplexUsePairedAttractor *)pPartnerTask;
-      pSubTask = new CTaskComplexAttractorPartnerWait(m_bIsLeader,
-                                                      m_pCurrentEffectPair);
-    }
+    pSubTask =
+        new CTaskComplexAttractorPartnerWait(m_bIsLeader, m_pCurrentEffectPair);
     break;
   }
   case CTaskTypes::TASK_COMPLEX_USE_ATTRACTOR_PARTNER: {
-    if (m_bIsLeader)
-      pSubTask = new CTaskComplexUseAttractorPartner(m_bIsLeader,
-                                                     m_pCurrentEffectPair);
-    else {
-      CTask *pPartnerTask =
-          m_pPartnerPed->GetPedIntelligence()->FindTaskActiveByType(
-              CTaskTypes::TASK_COMPLEX_USE_PAIRED_ATTRACTOR);
-      CTaskComplexUsePairedAttractor *pPartnerTaskWaitForAttractorPartner =
-          (CTaskComplexUsePairedAttractor *)pPartnerTask;
-      pSubTask = new CTaskComplexUseAttractorPartner(m_bIsLeader,
-                                                     m_pCurrentEffectPair);
-    }
+    pSubTask =
+        new CTaskComplexUseAttractorPartner(m_bIsLeader, m_pCurrentEffectPair);
     break;
   }
   case CTaskTypes::TASK_FINISHED:
     GetPedAttractorManager()->BroadcastDeparture(pPed, m_pPedAttractor);
-    // Accepted as the original's: class U, maintainer 2026-11-20 on #3296 (was
-    // FAKEMATCH #1751). Android only breaks; the store keeps the NULL in eax
-    // from before the switch (the DWARF's pPartnerTaskWaitForAttractorPartner
-    // locals, restored above, don't take it away)
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   }
   return pSubTask;
@@ -2446,7 +2427,7 @@ CTaskComplexAttractorPartnerWait::CTaskComplexAttractorPartnerWait(
 CTaskComplexAttractorPartnerWait::~CTaskComplexAttractorPartnerWait() {}
 
 CTask *CTaskComplexAttractorPartnerWait::CreateNextSubTask(CPed *pPed) {
-  return NULL;
+  return nullptr;
 }
 
 CTask *CTaskComplexAttractorPartnerWait::CreateFirstSubTask(CPed *pPed) {
@@ -2469,7 +2450,7 @@ CTaskComplexUseAttractorPartner::CTaskComplexUseAttractorPartner(
 CTaskComplexUseAttractorPartner::~CTaskComplexUseAttractorPartner() {}
 
 CTask *CTaskComplexUseAttractorPartner::CreateNextSubTask(CPed *pPed) {
-  return NULL;
+  return nullptr;
 }
 
 CTask *CTaskComplexUseAttractorPartner::CreateFirstSubTask(CPed *pPed) {
@@ -2492,11 +2473,11 @@ CTaskComplexUseScriptedAttractor::CTaskComplexUseScriptedAttractor(
 CTaskComplexUseScriptedAttractor::~CTaskComplexUseScriptedAttractor() {}
 
 CTask *CTaskComplexUseScriptedAttractor::CreateNextSubTask(CPed *pPed) {
-  return NULL;
+  return nullptr;
 }
 
 CTask *CTaskComplexUseScriptedAttractor::CreateFirstSubTask(CPed *pPed) {
-  CTask *pFirstSubTask = NULL;
+  CTask *pFirstSubTask = nullptr;
   int i;
   for (i = 0; i < CScripted2dEffects::MAX_NUM_SCRIPTED_EFFECTS; i++) {
     if (&CScripted2dEffects::ms_effects[i] == m_pPedAttractor->GetEffect()) {
@@ -2518,7 +2499,7 @@ CTaskComplexOnFire::CTaskComplexOnFire() : CTaskComplex() {}
 CTaskComplexOnFire::~CTaskComplexOnFire() {}
 
 CTask *CTaskComplexOnFire::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_COMPLEX_SMART_FLEE_ENTITY:
   case CTaskTypes::TASK_COMPLEX_DIE:
@@ -2540,8 +2521,8 @@ CTask *CTaskComplexOnFire::ControlSubTask(CPed *pPed) {
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_COMPLEX_SMART_FLEE_ENTITY:
     if (!pPed->m_pFire) {
-      if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL))
-        pReturnTask = NULL;
+      if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr))
+        pReturnTask = nullptr;
     } else {
       if (CLocalisation::PedsOnFire())
         pPed->Say(CONTEXT_GLOBAL_PAIN_ON_FIRE, 0, ON_FIRE_SCREAM_PROBABILITY,
@@ -2549,7 +2530,7 @@ CTask *CTaskComplexOnFire::ControlSubTask(CPed *pPed) {
       CPedDamageResponse damageResponse;
       ComputeFireDamage(pPed, damageResponse);
       if (damageResponse.m_bKilled &&
-          m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL)) {
+          m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr)) {
         pReturnTask = CreateSubTask(CTaskTypes::TASK_COMPLEX_DIE);
         CEventHandler::RegisterKill(pPed, pPed->m_pFire->m_pEntityStartedFire,
                                     WEAPONTYPE_MOLOTOV, false);
@@ -2569,7 +2550,7 @@ CTask *CTaskComplexOnFire::ControlSubTask(CPed *pPed) {
 void CTaskComplexOnFire::ComputeFireDamage(CPed *pPed,
                                            CPedDamageResponse &damageResponse) {
   if (!pPed->m_nPhysicalFlags.bNotDamagedByFlames) {
-    CEntity *pInflictor = NULL;
+    CEntity *pInflictor = nullptr;
     if (pPed->m_pFire)
       pInflictor = pPed->m_pFire->m_pEntityStartedFire;
     const float fDamage = CTimer::GetTimeStep() * pPed->FireDamageMultiplier *
@@ -2581,7 +2562,7 @@ void CTaskComplexOnFire::ComputeFireDamage(CPed *pPed,
 }
 
 CTask *CTaskComplexOnFire::CreateSubTask(const int iSubTaskType) const {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   switch (iSubTaskType) {
   case CTaskTypes::TASK_COMPLEX_SMART_FLEE_ENTITY:
     pSubTask = new CTaskComplexSmartFleeEntity(
@@ -2595,7 +2576,7 @@ CTask *CTaskComplexOnFire::CreateSubTask(const int iSubTaskType) const {
                             4.0f, 0.0f, false, false, 0, false);
     break;
   case CTaskTypes::TASK_FINISHED:
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   }
   return pSubTask;
@@ -2628,7 +2609,7 @@ bool CTaskSimplePlayerOnFire::ProcessPed(CPed *pPed) {
         if (CLocalisation::PedsOnFire())
           pPed->Say(CONTEXT_GLOBAL_PAIN_ON_FIRE, 0, ON_FIRE_SCREAM_PROBABILITY,
                     false, false, false);
-        CEventDamage event(NULL, CTimer::GetTimeInMilliseconds(),
+        CEventDamage event(nullptr, CTimer::GetTimeInMilliseconds(),
                            WEAPONTYPE_FLAMETHROWER, PED_SPHERE_CHEST, 0, false,
                            pPed->m_nPedFlags.bInVehicle);
         event.m_pedDamageResponse = damageResponse;
@@ -2660,7 +2641,7 @@ bool CTaskSimpleTriggerEvent::ProcessPed(CPed *pPed) {
 
 CTaskSimpleIKManager::CTaskSimpleIKManager() {
   for (int32 i = 0; i < IK_MANAGER_NUM_SLOTS; i++)
-    m_pIKChainTasks[i] = NULL;
+    m_pIKChainTasks[i] = nullptr;
   m_aborting = false;
 }
 
@@ -2691,7 +2672,7 @@ bool CTaskSimpleIKManager::MakeAbortable(CPed *pPed, const int iPriority,
     for (i = 0; i < IK_MANAGER_NUM_SLOTS; i++) {
       if (m_pIKChainTasks[i]) {
         delete m_pIKChainTasks[i];
-        m_pIKChainTasks[i] = NULL;
+        m_pIKChainTasks[i] = nullptr;
       }
     }
     return true;
@@ -2710,7 +2691,7 @@ bool CTaskSimpleIKManager::ProcessPed(CPed *pPed) {
     if (m_pIKChainTasks[i]) {
       if (m_pIKChainTasks[i]->ProcessPed(pPed)) {
         delete m_pIKChainTasks[i];
-        m_pIKChainTasks[i] = NULL;
+        m_pIKChainTasks[i] = nullptr;
       } else
         endTask = false;
     }
@@ -2725,7 +2706,7 @@ int32 CTaskSimpleIKManager::AddIKChainTask(CTaskSimpleIKChain *pIKChainTask,
                                            int32 slotID) {
   if (slotID < 0) {
     for (int32 i = 0; i < IK_MANAGER_NUM_SLOTS; i++) {
-      if (m_pIKChainTasks[i] == NULL) {
+      if (m_pIKChainTasks[i] == nullptr) {
         m_pIKChainTasks[i] = pIKChainTask;
         return i;
       }
@@ -2740,7 +2721,7 @@ int32 CTaskSimpleIKManager::AddIKChainTask(CTaskSimpleIKChain *pIKChainTask,
 
 void CTaskSimpleIKManager::RemoveIKChainTask(int32 slotID) {
   delete m_pIKChainTasks[slotID];
-  m_pIKChainTasks[slotID] = NULL;
+  m_pIKChainTasks[slotID] = nullptr;
 }
 
 void CTaskSimpleIKManager::BlendOut(int32 slotID, int32 blendOutTime) {
@@ -2748,19 +2729,20 @@ void CTaskSimpleIKManager::BlendOut(int32 slotID, int32 blendOutTime) {
 }
 
 bool8 CTaskSimpleIKManager::IsSlotEmpty(int32 slotID) {
-  return m_pIKChainTasks[slotID] == NULL;
+  return m_pIKChainTasks[slotID] == nullptr;
 }
 
 CTaskSimpleIKChain *CTaskSimpleIKManager::GetTaskAtSlot(int32 slotID) {
   return m_pIKChainTasks[slotID];
 }
 
-CTaskSimpleIKChain::CTaskSimpleIKChain(char *idString, int32 effectorBoneTag,
-                                       RwV3d effectorVec, int32 pivotBoneTag,
-                                       CEntity *pEntity, int32 offsetBoneTag,
-                                       RwV3d offsetPos, float speed, int32 time,
+CTaskSimpleIKChain::CTaskSimpleIKChain(const char *idString,
+                                       int32 effectorBoneTag, RwV3d effectorVec,
+                                       int32 pivotBoneTag, CEntity *pEntity,
+                                       int32 offsetBoneTag, RwV3d offsetPos,
+                                       float speed, int32 time,
                                        int32 blendTime) {
-  m_pIKChain = NULL;
+  m_pIKChain = nullptr;
   m_time = time;
   m_blendTime = blendTime;
   m_effectorBoneTag = effectorBoneTag;
@@ -2810,7 +2792,7 @@ bool8 CTaskSimpleIKChain::CreateIKChain(CPed *pPed) {
   m_pIKChain = g_ikChainMan.AddIKChain(
       "", 3, pPed, m_effectorBoneTag, m_effectorVec, m_pivotBoneTag, m_pEntity,
       m_offsetBoneTag, m_offsetPos, m_speed, 3);
-  if (m_pIKChain == NULL)
+  if (m_pIKChain == nullptr)
     return false;
   return true;
 }
@@ -2833,8 +2815,8 @@ bool CTaskSimpleIKChain::ProcessPed(CPed *pPed) {
   // towards its target time on the game clock lagged at high frame rates
   int32 timeStep = CTimer::GetTimeElapsedInMilliseconds();
 
-  if (m_pIKChain == NULL) {
-    if (m_nonNullEntity && m_pEntity == NULL)
+  if (m_pIKChain == nullptr) {
+    if (m_nonNullEntity && m_pEntity == nullptr)
       return true;
     if (!CreateIKChain(pPed))
       return true;
@@ -2865,10 +2847,10 @@ bool CTaskSimpleIKChain::ProcessPed(CPed *pPed) {
     if (m_time != -1 &&
         CTimer::GetTimeDifference((uint32)currTime, (uint32)m_endTime) > 0) {
       g_ikChainMan.RemoveIKChain(m_pIKChain);
-      m_pIKChain = NULL;
+      m_pIKChain = nullptr;
       return true;
     }
-    if (m_nonNullEntity && m_pEntity == NULL) {
+    if (m_nonNullEntity && m_pEntity == nullptr) {
       m_nonNullEntity = false;
       m_pIKChain->UpdateTarget(false);
       BlendOut(250);
@@ -2895,13 +2877,13 @@ bool CTaskSimpleIKChain::ProcessPed(CPed *pPed) {
   return false;
 }
 
-CTaskSimpleIKLookAt::CTaskSimpleIKLookAt(char *idString, CEntity *pEntity,
+CTaskSimpleIKLookAt::CTaskSimpleIKLookAt(const char *idString, CEntity *pEntity,
                                          int32 time, int32 offsetBoneTag,
                                          RwV3d offsetPos, bool8 useTorso,
                                          float speed, int32 blendTime,
                                          int32 priority) {
   RwV3d dir = {0.0f, 0.05f, 0.0f};
-  m_pIKChain = NULL;
+  m_pIKChain = nullptr;
   m_time = time;
   m_blendTime = blendTime;
   m_effectorBoneTag = BONETAG_HEAD;
@@ -2949,7 +2931,7 @@ bool8 CTaskSimpleIKLookAt::CreateIKChain(CPed *pPed) {
   return true;
 }
 
-void CTaskSimpleIKLookAt::UpdateLookAtInfo(char *idString, CPed *pPed,
+void CTaskSimpleIKLookAt::UpdateLookAtInfo(const char *idString, CPed *pPed,
                                            CEntity *pEntity, int32 time,
                                            int32 offsetBoneTag, RwV3d offsetPos,
                                            bool8 useTorso, float speed,
@@ -2985,7 +2967,7 @@ CEntity *CTaskSimpleIKLookAt::GetLookAtEntity() { return m_pEntity; }
 
 CVector CTaskSimpleIKLookAt::GetLookAtOffset() { return CVector(m_offsetPos); }
 
-CTaskSimpleIKPointArm::CTaskSimpleIKPointArm(char *idString, int32 armId,
+CTaskSimpleIKPointArm::CTaskSimpleIKPointArm(const char *idString, int32 armId,
                                              CEntity *pEntity,
                                              int32 offsetBoneTag,
                                              RwV3d offsetPos, float speed,
@@ -2994,7 +2976,7 @@ CTaskSimpleIKPointArm::CTaskSimpleIKPointArm(char *idString, int32 armId,
 
   m_armId = armId;
 
-  m_pIKChain = NULL;
+  m_pIKChain = nullptr;
   m_blendTime = blendTime;
   if (m_armId == 0)
     m_effectorBoneTag = BONETAG_R_HAND;
@@ -3032,7 +3014,6 @@ CTask *CTaskSimpleIKPointArm::Clone() const {
 
 bool8 CTaskSimpleIKPointArm::CreateIKChain(CPed *pPed) {
   m_pivotBoneTag = BONETAG_NECK;
-  RwV3d dir; // unused: libGTASA's DWARF declares it here, with no location
   int32 slotId;
   if (m_armId == 0)
     slotId = 1;
@@ -3041,12 +3022,13 @@ bool8 CTaskSimpleIKPointArm::CreateIKChain(CPed *pPed) {
   m_pIKChain = g_ikChainMan.AddIKChain(
       "", slotId, pPed, m_effectorBoneTag, m_effectorVec, m_pivotBoneTag,
       m_pEntity, m_offsetBoneTag, m_offsetPos, m_speed, 3);
-  if (m_pIKChain == NULL)
+  if (m_pIKChain == nullptr)
     return false;
   return true;
 }
 
-void CTaskSimpleIKPointArm::UpdatePointArmInfo(char *idString, CEntity *pEntity,
+void CTaskSimpleIKPointArm::UpdatePointArmInfo(const char *idString,
+                                               CEntity *pEntity,
                                                int32 offsetBoneTag,
                                                RwV3d offsetPos, float speed,
                                                int32 blendTime) {
@@ -3103,7 +3085,7 @@ CTask *CTaskSimpleTriggerLookAt::Clone() const {
   int32 time = m_time;
 
   if (offsetBoneTag > -1) {
-    if (m_pEntity == NULL) {
+    if (m_pEntity == nullptr) {
       offsetBoneTag = -1;
       time = 100;
     }
@@ -3151,7 +3133,7 @@ CTaskComplexUseClosestFreeScriptedAttractor::
 
 CTask *
 CTaskComplexUseClosestFreeScriptedAttractor::CreateNextSubTask(CPed *pPed) {
-  return NULL;
+  return nullptr;
 }
 
 CTask *
@@ -3162,24 +3144,25 @@ CTaskComplexUseClosestFreeScriptedAttractor::CreateFirstSubTask(CPed *pPed) {
     g_InterestingEvents.Add(CInterestingEvents::EPedUsingAttractor, pPed);
     switch (m_iMoveState) {
     case PEDMOVE_WALK:
-      return new CTaskComplexUseEffect(pClosestFreeScriptedEffect, NULL);
+      return new CTaskComplexUseEffect(pClosestFreeScriptedEffect, nullptr);
     case PEDMOVE_RUN:
-      return new CTaskComplexUseEffectRunning(pClosestFreeScriptedEffect, NULL);
+      return new CTaskComplexUseEffectRunning(pClosestFreeScriptedEffect,
+                                              nullptr);
     case PEDMOVE_SPRINT:
       return new CTaskComplexUseEffectSprinting(pClosestFreeScriptedEffect,
-                                                NULL);
+                                                nullptr);
     default:
-      return new CTaskComplexUseEffect(pClosestFreeScriptedEffect, NULL);
+      return new CTaskComplexUseEffect(pClosestFreeScriptedEffect, nullptr);
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 C2dEffect *
 CTaskComplexUseClosestFreeScriptedAttractor::ComputeClosestFreeScriptedEffect(
     const CPed &ped) const {
   int i;
-  C2dEffect *pClosest = NULL;
+  C2dEffect *pClosest = nullptr;
   float fMin2 = FLT_MAX;
   for (i = 0; i < CScripted2dEffects::MAX_NUM_SCRIPTED_EFFECTS; i++) {
     if (CScripted2dEffects::ms_activated[i] &&
@@ -3192,7 +3175,7 @@ CTaskComplexUseClosestFreeScriptedAttractor::ComputeClosestFreeScriptedEffect(
       if (f2 < fMin2) {
         CMatrix identity;
         identity.SetScale(1.0f);
-        if (GetPedAttractorManager()->HasEmptySlot(pEffect, NULL)) {
+        if (GetPedAttractorManager()->HasEmptySlot(pEffect, nullptr)) {
           // the original stores fMin2 first, and zeroes i after pClosest and
           // fMin2
           fMin2 = f2;
@@ -3223,16 +3206,6 @@ void CTaskComplexUseMobilePhone::RemovePhoneModel(CPed *pPed) {
 
 bool CTaskComplexUseMobilePhone::MakeAbortable(CPed *pPed, const int iPriority,
                                                const CEvent *pEvent) {
-  // libGTASA's form, which Android's text doesn't quite have (fmt, 2026-11-23;
-  // was FAKEMATCH #3818): rt at function scope (5947), `rt =
-  // ...MakeAbortable(...)` (5950:20) and the immediate block's own `return
-  // rt;`, as the pause test is a plain `if` at depth 1 (5961:5, the keyword's
-  // column, where an `else if` puts it five on). The pause block returns true
-  // itself: rt's DIE is DW_AT_const_value 0, which an r15c compile of this text
-  // gives too, where Android's `rt = true;` gives a location list with a const
-  // 1 range. The flags are cleared in libGTASA's order (bUsingMobilePhone on
-  // 5953, bDontAcceptIKLookAts on 5954), the other way round from Android's
-  // text
   bool rt = false;
   if (iPriority == ABORT_PRIORITY_IMMEDIATE) {
     rt = m_pSubTask->MakeAbortable(pPed, iPriority, pEvent);
@@ -3266,11 +3239,11 @@ void CTaskComplexUseMobilePhone::Stop(CPed *pPed) {
   if (m_bQuit)
     return;
   m_bQuit = true;
-  MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+  MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
 }
 
 CTask *CTaskComplexUseMobilePhone::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_PHONE_IN:
     if (m_iDuration >= 0)
@@ -3294,7 +3267,7 @@ CTask *CTaskComplexUseMobilePhone::CreateNextSubTask(CPed *pPed) {
     // pNextSubTask is NULL already, but the original zeroes edi again after the
     // two flags, which cl does only for an assignment (without one it keeps the
     // register it zeroed at the top)
-    pNextSubTask = NULL;
+    pNextSubTask = nullptr;
     break;
   case CTaskTypes::TASK_SIMPLE_PAUSE:
     m_bIsAborting = false;
@@ -3302,7 +3275,7 @@ CTask *CTaskComplexUseMobilePhone::CreateNextSubTask(CPed *pPed) {
     if (m_bQuit) {
       pPed->m_nPedFlags.bUsingMobilePhone = false;
       pPed->m_nPedFlags.bDontAcceptIKLookAts = false;
-      pNextSubTask = NULL; // as above, where this block joins it
+      pNextSubTask = nullptr; // as above, where this block joins it
     } else
       pNextSubTask = CreateFirstSubTask(pPed);
     break;
@@ -3376,7 +3349,7 @@ bool CTaskComplexUseGoggles::MakeAbortable(CPed *pPed, const int iPriority,
 }
 
 CTask *CTaskComplexUseGoggles::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_SIMPLE_GOGGLES_ON:
     pPed->PutOnGoggles();
@@ -3425,7 +3398,7 @@ CTaskComplexInWater::CTaskComplexInWater() : CTaskComplex() {}
 CTaskComplexInWater::~CTaskComplexInWater() {}
 
 CTask *CTaskComplexInWater::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   // An if, as libGTASA's row 6248 shows: the subtask's load and the compare
   // together at the condition's start (:5, `if(`) and the GetTaskType call at
   // :17, pTaskSwim two lines down; a switch puts the compare at the keyword
@@ -3448,7 +3421,7 @@ CTask *CTaskComplexInWater::CreateNextSubTask(CPed *pPed) {
 
 CTask *CTaskComplexInWater::CreateFirstSubTask(CPed *pPed) {
   if (pPed->IsPlayer() || CPopulation::IsSunbather(pPed->GetModelIndex()))
-    return new CTaskSimpleSwim(NULL, NULL);
+    return new CTaskSimpleSwim(nullptr, nullptr);
   if (pPed->m_nPedFlags.bDrownsInWater)
     return new CTaskComplexDie(WEAPONTYPE_DROWNING, ANIM_STD_PED,
                                ANIM_STD_DROWN, 4.0f, 0.0f, false, false, 0,
@@ -3458,7 +3431,7 @@ CTask *CTaskComplexInWater::CreateFirstSubTask(CPed *pPed) {
     if (pThisPedsGroup && pThisPedsGroup->GetGroupMembership()->GetLeader() &&
         pThisPedsGroup->GetGroupMembership()->GetLeader()->GetPlayerData())
       return new CTaskSimpleSwim(
-          NULL, pThisPedsGroup->GetGroupMembership()->GetLeader());
+          nullptr, pThisPedsGroup->GetGroupMembership()->GetLeader());
     if (pPed->GetCharCreatedBy() == MISSION_CHAR &&
         pPed->GetPedIntelligence()->FindTaskByType(
             CTaskTypes::TASK_SIMPLE_GO_TO_POINT)) {
@@ -3466,7 +3439,7 @@ CTask *CTaskComplexInWater::CreateFirstSubTask(CPed *pPed) {
           ((CTaskSimpleGoToPoint *)pPed->GetPedIntelligence()->FindTaskByType(
                CTaskTypes::TASK_SIMPLE_GO_TO_POINT))
               ->GetTarget();
-      return new CTaskSimpleSwim(&vecTargetPos, NULL);
+      return new CTaskSimpleSwim(&vecTargetPos, nullptr);
     }
     return new CTaskSimpleRunAnim(ANIM_STD_PED, ANIM_STD_IDLE_SWIM, 8.0f,
                                   false);
@@ -3512,14 +3485,14 @@ bool CTaskComplexUseSequence::MakeAbortable(CPed *pPed, const int iPriority,
 
 CTask *CTaskComplexUseSequence::CreateNextSubTask(CPed *pPed) {
   if (m_id == -1)
-    return NULL;
+    return nullptr;
   return CTaskSequences::ms_taskSequence[m_id].CreateNextSubTask(
       pPed, m_iProgress1, m_iRepeatProgress);
 }
 
 CTask *CTaskComplexUseSequence::CreateFirstSubTask(CPed *pPed) {
   if (m_id == -1)
-    return NULL;
+    return nullptr;
 
   CTask *p = CTaskSequences::ms_taskSequence[m_id].CreateFirstSubTask(
       pPed, m_iProgress1, m_iRepeatProgress);
@@ -3593,7 +3566,6 @@ bool CTaskSimpleWaitUntilLeaderAreaCodesMatch::ProcessPed(CPed *pPed) {
 }
 
 CTask *CScriptedBrainTaskStore::SetTask(CPed *pPed, CTask *pTask) {
-  bool bFound = false;
   int iFreeSlot = -1;
   int i;
   for (i = 0; i < MAX_SCRIPTED_BRAIN_STORE_SIZE; i++) {
@@ -3620,11 +3592,11 @@ CTask *CScriptedBrainTaskStore::SetTask(CPed *pPed, CTask *pTask) {
       delete pTask;
   }
 
-  return NULL;
+  return nullptr;
 }
 
 CTask *CScriptedBrainTaskStore::GetTask(const CPed *pPed) {
-  CTask *p = NULL;
+  CTask *p = nullptr;
   int i;
   for (i = 0; i < MAX_SCRIPTED_BRAIN_STORE_SIZE; i++) {
     if (ms_entries[i].m_pPed == pPed) {
@@ -3640,11 +3612,11 @@ void CScriptedBrainTaskStore::Clear(CTask *pTask) {
   for (i = 0; i < MAX_SCRIPTED_BRAIN_STORE_SIZE; i++) {
     if (pTask == ms_entries[i].m_pTask) {
       delete ms_entries[i].m_pTask;
-      ms_entries[i].m_pTask = NULL;
+      ms_entries[i].m_pTask = nullptr;
       if (ms_entries[i].m_pPed) {
         CLEAN_UP_REFERENCE(ms_entries[i].m_pPed,
                            (CEntity **)&ms_entries[i].m_pPed);
-        ms_entries[i].m_pPed = NULL;
+        ms_entries[i].m_pPed = nullptr;
       }
       return;
     }
@@ -3657,11 +3629,11 @@ void CScriptedBrainTaskStore::Clear(CPed *pPed) {
     if (pPed == ms_entries[i].m_pPed) {
       if (ms_entries[i].m_pTask)
         delete ms_entries[i].m_pTask;
-      ms_entries[i].m_pTask = NULL;
+      ms_entries[i].m_pTask = nullptr;
       if (ms_entries[i].m_pPed) {
         CLEAN_UP_REFERENCE(ms_entries[i].m_pPed,
                            (CEntity **)&ms_entries[i].m_pPed);
-        ms_entries[i].m_pPed = NULL;
+        ms_entries[i].m_pPed = nullptr;
       }
       return;
     }
@@ -3669,14 +3641,14 @@ void CScriptedBrainTaskStore::Clear(CPed *pPed) {
 }
 
 CTaskComplexUseScriptedBrain::CTaskComplexUseScriptedBrain(const char *pName)
-    : CTaskComplex(), m_bIsAborting(false), m_pTaskBeingPerformed(NULL) {
+    : CTaskComplex(), m_bIsAborting(false), m_pTaskBeingPerformed(nullptr) {
   strcpy(m_name, pName);
 }
 
 CTaskComplexUseScriptedBrain::~CTaskComplexUseScriptedBrain() {
   if (m_pTaskBeingPerformed) {
     CScriptedBrainTaskStore::Clear(m_pTaskBeingPerformed);
-    m_pTaskBeingPerformed = NULL;
+    m_pTaskBeingPerformed = nullptr;
   }
 }
 
@@ -3697,10 +3669,10 @@ bool CTaskComplexUseScriptedBrain::MakeAbortable(CPed *pPed,
 CTask *CTaskComplexUseScriptedBrain::CreateNextSubTask(CPed *pPed) {
   if (m_pTaskBeingPerformed) {
     CScriptedBrainTaskStore::Clear(m_pTaskBeingPerformed);
-    m_pTaskBeingPerformed = NULL;
+    m_pTaskBeingPerformed = nullptr;
   }
   if (m_pSubTask->GetTaskType() == CTaskTypes::TASK_SIMPLE_FINISH_BRAIN)
-    return NULL;
+    return nullptr;
   else {
     CTask *pTask = CScriptedBrainTaskStore::GetTask(pPed);
     m_pTaskBeingPerformed = pTask;
@@ -3715,7 +3687,7 @@ CTask *CTaskComplexUseScriptedBrain::CreateFirstSubTask(CPed *pPed) {
   CTask *pTask = CScriptedBrainTaskStore::GetTask(pPed);
   // PC stores m_pTaskBeingPerformed in each branch, NULL first
   if (!pTask) {
-    m_pTaskBeingPerformed = NULL;
+    m_pTaskBeingPerformed = nullptr;
     return new CTaskSimplePause(2000);
   } else {
     m_pTaskBeingPerformed = pTask;
@@ -3727,10 +3699,10 @@ CTask *CTaskComplexUseScriptedBrain::ControlSubTask(CPed *pPed) {
   CTask *pTask = CScriptedBrainTaskStore::GetTask(pPed);
   if (pTask == m_pTaskBeingPerformed)
     return m_pSubTask;
-  if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL)) {
+  if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr)) {
     m_pTaskBeingPerformed = pTask;
     if (!pTask)
-      return NULL;
+      return nullptr;
     return pTask->Clone();
   }
   return m_pSubTask;

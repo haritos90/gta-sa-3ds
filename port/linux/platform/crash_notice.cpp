@@ -58,8 +58,8 @@ std::string Shortened(const std::string &path) {
 }
 
 void *Reap(void *child) {
-  waitpid((pid_t)(intptr_t)child, NULL, 0);
-  return NULL;
+  waitpid((pid_t)(intptr_t)child, nullptr, 0);
+  return nullptr;
 }
 
 // the folder in the system's file manager; not waited for (a file manager may
@@ -70,15 +70,15 @@ void OpenFolder(const char *folder) {
 #else
   const char *program = "xdg-open";
 #endif
-  char *const argv[] = {(char *)program, (char *)folder, NULL};
+  char *const argv[] = {(char *)program, (char *)folder, nullptr};
   pid_t child;
-  int error = posix_spawnp(&child, program, NULL, NULL, argv, environ);
+  int error = posix_spawnp(&child, program, nullptr, nullptr, argv, environ);
   if (error != 0) {
     PortLogInfo("crash notice: can't run %s: %s\n", program, strerror(error));
     return;
   }
   pthread_t reaper;
-  if (pthread_create(&reaper, NULL, Reap, (void *)(intptr_t)child) == 0)
+  if (pthread_create(&reaper, nullptr, Reap, (void *)(intptr_t)child) == 0)
     pthread_detach(reaper);
 }
 

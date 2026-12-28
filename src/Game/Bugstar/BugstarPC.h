@@ -10,6 +10,6 @@ class CBugstarNetwork;
 class CBugstarPC : public CBugstarInterface {
 public:
   CBugstarPC(CBugstarNetwork *);
-  virtual void Init();
-  virtual void ReadConfigData();
+  void Init() override;
+  void ReadConfigData() override;
 };

@@ -37,7 +37,7 @@ class CShopping {
   static int32 ms_numPrices;
 
 public:
-  typedef struct {
+  struct ItemPrice {
     uint32 key;
     uint32 price;
     union {
@@ -58,17 +58,17 @@ public:
       } general;
     };
     char nameTag[SHOPPING_NAME_TAG_SIZE];
-  } ItemPrice;
+  };
 
 private:
   static CShopping::ItemPrice ms_prices[SHOPPING_MAX_PRICES];
   static int32 ms_numPriceModifiers;
 
 public:
-  typedef struct {
+  struct PriceModifier {
     uint32 key;
     uint32 price;
-  } PriceModifier;
+  };
 
 private:
   static CShopping::PriceModifier
@@ -82,12 +82,12 @@ private:
   static uint32 ms_keys[SHOPPING_MAX_BUYABLE_ITEMS];
 
 public:
-  typedef struct {
+  struct StatModifier {
     int8 stat1;
     int8 stat1Change;
     int8 stat2;
     int8 stat2Change;
-  } StatModifier;
+  };
 
 private:
   static CShopping::StatModifier ms_statModifiers[SHOPPING_MAX_BUYABLE_ITEMS];

@@ -235,12 +235,8 @@ std::vector<unsigned char> BuildWav(uint16_t formatTag, uint16_t channels, uint3
     return wav;
 }
 
-class MemoryDataStream : public CAEDataStream {
-public:
-    explicit MemoryDataStream(const std::vector<unsigned char> &bytes)
-        : CAEDataStream(7, NULL, 0, (int)bytes.size(), false), data_(bytes), pos_(0)
-    {
-    }
+struct MemoryBuffer {
+    explicit MemoryBuffer(const std::vector<unsigned char> &bytes) : data_(bytes), pos_(0) {}
 
     size_t FillBuffer(void *dest, size_t destSize)
     {
@@ -272,10 +268,15 @@ public:
         return (int)pos_;
     }
 
-private:
     std::vector<unsigned char> data_;
     size_t pos_;
 };
+
+CAEDataStream *NewMemoryStream(const std::vector<unsigned char> &bytes)
+{
+    MemoryBuffer *buf = new MemoryBuffer(bytes);
+    return new CAEDataStream(7, reinterpret_cast<char *>(buf), 0, (int)bytes.size(), false);
+}
 
 }  // namespace
 
@@ -290,13 +291,13 @@ CAEDataStream::CAEDataStream(int ID, char *file, int start, int size, bool encry
       m_bEncrypted(encrypted)
 {
 }
-CAEDataStream::~CAEDataStream() { delete[] m_pFileName; }
+CAEDataStream::~CAEDataStream() { delete reinterpret_cast<MemoryBuffer *>(m_pFileName); }
 size_t CAEDataStream::FillBuffer(void *dest, size_t destSize)
 {
-    return static_cast<MemoryDataStream *>(this)->FillBuffer(dest, destSize);
+    return reinterpret_cast<MemoryBuffer *>(m_pFileName)->FillBuffer(dest, destSize);
 }
-long CAEDataStream::GetCurrentPosition() { return static_cast<MemoryDataStream *>(this)->GetCurrentPosition(); }
-int CAEDataStream::Seek(long pos, int whence) { return static_cast<MemoryDataStream *>(this)->Seek(pos, whence); }
+long CAEDataStream::GetCurrentPosition() { return reinterpret_cast<MemoryBuffer *>(m_pFileName)->GetCurrentPosition(); }
+int CAEDataStream::Seek(long pos, int whence) { return reinterpret_cast<MemoryBuffer *>(m_pFileName)->Seek(pos, whence); }
 void CAEDataStream::Close() {}
 bool CAEDataStream::Initialise() { return true; }
 HRESULT CAEDataStream::Read(void *, ULONG, ULONG *) { return E_NOTIMPL; }
@@ -557,7 +558,7 @@ void CheckMp3Decoder()
 
     // 5. WMA decoder stub reports unavailable safely.
     {
-        MemoryDataStream *wmaStream = new MemoryDataStream(std::vector<unsigned char>(64, 0));
+        CAEDataStream *wmaStream = NewMemoryStream(std::vector<unsigned char>(64, 0));
         CAEWMADecoder wma(wmaStream);
         CHECK(!wma.Initialise());
         CHECK(wma.GetSampleRate() == -1);
@@ -623,7 +624,7 @@ void CheckWaveDecoder()
     // 1. Stereo PCM WAV with JUNK/LIST chunks before data and trailing LIST chunk after data.
     {
         std::vector<unsigned char> wav = BuildWav(1, 2, 44100, 16, 8000, true);
-        MemoryDataStream *stream = new MemoryDataStream(wav);
+        CAEDataStream *stream = NewMemoryStream(wav);
         CAEWaveDecoder dec(stream);
         CHECK(dec.Initialise());
         CHECK(dec.GetSampleRate() == 44100);
@@ -655,7 +656,7 @@ void CheckWaveDecoder()
     // 2. Mono 22.05 kHz 16-bit PCM WAV upmixes cleanly to stereo and seeks accurately.
     {
         std::vector<unsigned char> wav = BuildWav(1, 1, 22050, 16, 8000, true);
-        MemoryDataStream *stream = new MemoryDataStream(wav);
+        CAEDataStream *stream = NewMemoryStream(wav);
         CAEWaveDecoder dec(stream);
         CHECK(dec.Initialise());
         CHECK(dec.GetSampleRate() == 22050);
@@ -681,13 +682,13 @@ void CheckWaveDecoder()
 
     // 3. Reject < 7 s WAV, non-PCM WAV, and 8-bit WAV cleanly.
     {
-        CAEWaveDecoder shortDec(new MemoryDataStream(BuildWav(1, 2, 44100, 16, 3000, false)));
+        CAEWaveDecoder shortDec(NewMemoryStream(BuildWav(1, 2, 44100, 16, 3000, false)));
         CHECK(!shortDec.Initialise());
 
-        CAEWaveDecoder adpcmDec(new MemoryDataStream(BuildWav(2, 2, 44100, 16, 8000, false)));
+        CAEWaveDecoder adpcmDec(NewMemoryStream(BuildWav(2, 2, 44100, 16, 8000, false)));
         CHECK(!adpcmDec.Initialise());
 
-        CAEWaveDecoder eightBitDec(new MemoryDataStream(BuildWav(1, 2, 44100, 8, 8000, false)));
+        CAEWaveDecoder eightBitDec(NewMemoryStream(BuildWav(1, 2, 44100, 8, 8000, false)));
         CHECK(!eightBitDec.Initialise());
     }
 
@@ -709,7 +710,7 @@ void CheckWaveDecoder()
         AppendTag(wav, "WAVE");
         wav.insert(wav.end(), body.begin(), body.end());
 
-        CAEWaveDecoder dec(new MemoryDataStream(wav));
+        CAEWaveDecoder dec(NewMemoryStream(wav));
         CHECK(dec.Initialise());
         CHECK(dec.GetSampleRate() == 44100);
         CHECK(dec.GetStreamLengthMs() == 8000);
@@ -735,7 +736,7 @@ void CheckWaveDecoder()
             AppendTag(badWav, "WAVE");
             badWav.insert(badWav.end(), badBody.begin(), badBody.end());
 
-            CAEWaveDecoder badDec(new MemoryDataStream(badWav));
+            CAEWaveDecoder badDec(NewMemoryStream(badWav));
             CHECK(!badDec.Initialise());
         }
 
@@ -745,7 +746,7 @@ void CheckWaveDecoder()
         badFmt[17] = 0xFF;
         badFmt[18] = 0xFF;
         badFmt[19] = 0x7F;
-        CAEWaveDecoder badFmtDec(new MemoryDataStream(badFmt));
+        CAEWaveDecoder badFmtDec(NewMemoryStream(badFmt));
         CHECK(!badFmtDec.Initialise());
 
         // Streaming data chunk carrying 0xFFFFFFFF clamps to available PCM bytes cleanly.
@@ -754,20 +755,20 @@ void CheckWaveDecoder()
         streamWav[41] = 0xFF;
         streamWav[42] = 0xFF;
         streamWav[43] = 0xFF;
-        CAEWaveDecoder streamDec(new MemoryDataStream(streamWav));
+        CAEWaveDecoder streamDec(NewMemoryStream(streamWav));
         CHECK(streamDec.Initialise());
         CHECK(streamDec.GetStreamLengthMs() == 8000);
     }
 
     // 6. Reject sample rates above 65535 Hz so SetOriginalFrequency(UInt16) never wraps.
     {
-        CAEWaveDecoder over65kDec(new MemoryDataStream(BuildWav(1, 2, 65536, 16, 8000, false)));
+        CAEWaveDecoder over65kDec(NewMemoryStream(BuildWav(1, 2, 65536, 16, 8000, false)));
         CHECK(!over65kDec.Initialise());
 
-        CAEWaveDecoder hiResDec(new MemoryDataStream(BuildWav(1, 2, 96000, 16, 8000, false)));
+        CAEWaveDecoder hiResDec(NewMemoryStream(BuildWav(1, 2, 96000, 16, 8000, false)));
         CHECK(!hiResDec.Initialise());
 
-        CAEWaveDecoder ok48kDec(new MemoryDataStream(BuildWav(1, 2, 48000, 16, 8000, false)));
+        CAEWaveDecoder ok48kDec(NewMemoryStream(BuildWav(1, 2, 48000, 16, 8000, false)));
         CHECK(ok48kDec.Initialise());
         CHECK(ok48kDec.GetSampleRate() == 48000);
         CHECK(ok48kDec.GetStreamLengthMs() == 8000);

@@ -83,7 +83,7 @@ void CBuilding::ReplaceWithNewModel(int32 index) {
 // push of esi, and the pool test jumps to false with true falling through: only
 // an early return for NULL and an if returning true give both
 bool IsBuildingPointerValid(CBuilding *pBuilding) {
-  if (pBuilding == NULL)
+  if (pBuilding == nullptr)
     return false;
   if (CPools::GetBuildingPool().IsValidPtr(pBuilding))
     return true;

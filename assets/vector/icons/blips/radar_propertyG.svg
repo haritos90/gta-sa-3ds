@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_propertyG: hand-built from shapes (Android 64x64 reference). Property: the shared house (chimney, roof, walls) in defs, window and door cut in black; the roof darkens towards its apex (gradient).
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_propertyG">
+  <defs>
+    <g id="house">
+      <path id="house-chimney" d="M15,10 H24 V26 H15 Z"/>
+      <path id="house-roof" d="M32,9 L56,33 Q57,36 54,36 H50 L32,18 L14,36 H10 Q7,36 8,33 Z"/>
+      <path id="house-walls" d="M15,31 L32,14 L48,31 V57 H15 Z"/>
+    </g>
+    <linearGradient id="roof-shade" x1="0" y1="9" x2="0" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4e8418"/>
+      <stop offset="1" stop-color="#5a9221"/>
+    </linearGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the house stroked 12)" style="fill:#000000;stroke:#000000;stroke-width:12;stroke-linejoin:round">
+    <use xlink:href="#house"/>
+  </g>
+  <g id="walls" inkscape:groupmode="layer" inkscape:label="walls #6da331" style="fill:#6da331">
+    <path d="M15,31 L32,14 L48,31 V57 H15 Z"/>
+    <path d="M15,10 H24 V26 H15 Z"/>
+  </g>
+  <g id="roof" inkscape:groupmode="layer" inkscape:label="roof (gradient #roof-shade)" style="fill:url(#roof-shade)">
+    <path d="M32,9 L56,33 Q57,36 54,36 H50 L32,18 L14,36 H10 Q7,36 8,33 Z"/>
+  </g>
+  <g id="openings" inkscape:groupmode="layer" inkscape:label="window and door #000000" style="fill:#000000">
+    <path d="M19,37 H28 V46 H19 Z"/>
+    <path d="M33,43 H42 V57 H33 Z"/>
+  </g>
+</svg>

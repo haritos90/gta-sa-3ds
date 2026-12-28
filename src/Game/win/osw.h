@@ -67,3 +67,11 @@ void diPadInit();
 void ReenumeratePads();
 // CPad's shake on the pads' motors, once a frame (CPad::UpdatePads)
 void ProcessPadShake();
+// The two players' pads (#5954, PadDevices.cpp): the pad (diPadEnum's 0 or 1)
+// CPad 0 reads for the first player, -1 for none (the keyboard and the mouse
+// alone: the second player has the only pad), and the second player's, -1
+// outside a two-player game; and the second player's start and pad, read into
+// CPad 1 once a frame
+int PlayerOnePad();
+int PlayerTwoPad();
+void CapturePlayerTwoPad();

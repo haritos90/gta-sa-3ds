@@ -63,7 +63,7 @@ Bool8 CAEScriptAudioEntity::IsMissionAudioSampleFinished(UInt8 Slot) {
     return !AESoundManager.AreSoundsPlayingInBankSlot(Slot +
                                                       SND_BANK_SLOT_MISSION1);
 
-  return m_MissionSlotSettings[Slot].pSound == NULL;
+  return m_MissionSlotSettings[Slot].pSound == nullptr;
 }
 
 tAudioEvent CAEScriptAudioEntity::GetMissionAudioEvent(UInt8 Slot) {
@@ -73,8 +73,8 @@ tAudioEvent CAEScriptAudioEntity::GetMissionAudioEvent(UInt8 Slot) {
 void CAEScriptAudioEntity::ClearMissionAudio(UInt8 Slot) {
   if (Slot < NUM_MISSION_AUDIO_SLOTS) {
     AESoundManager.CancelSoundsInBankSlot(Slot + SND_BANK_SLOT_MISSION1, true);
-    m_MissionSlotSettings[Slot].pSound = NULL;
-    m_MissionSlotSettings[Slot].pAttachedPhysical = NULL;
+    m_MissionSlotSettings[Slot].pSound = nullptr;
+    m_MissionSlotSettings[Slot].pAttachedPhysical = nullptr;
     m_MissionSlotSettings[Slot].vAudioPosition = CVector(
         AE_NO_AUDIO_POSITION, AE_NO_AUDIO_POSITION, AE_NO_AUDIO_POSITION);
   }
@@ -83,7 +83,7 @@ void CAEScriptAudioEntity::ClearMissionAudio(UInt8 Slot) {
 void CAEScriptAudioEntity::SetMissionAudioPosition(UInt8 Slot,
                                                    CVector &vPosition) {
   m_MissionSlotSettings[Slot].vAudioPosition = vPosition;
-  m_MissionSlotSettings[Slot].pAttachedPhysical = NULL;
+  m_MissionSlotSettings[Slot].pAttachedPhysical = nullptr;
 }
 
 void CAEScriptAudioEntity::AttachMissionAudioToPhysical(UInt8 Slot,
@@ -98,7 +98,7 @@ void CAEScriptAudioEntity::Reset() {
     ClearMissionAudio(i);
 
   m_bMiniGameOneShotTriggered = false;
-  m_pCrane = NULL;
+  m_pCrane = nullptr;
   m_bInACrane = false;
   m_fMissionSoundEnvelopePhase = 2.0f;
 }
@@ -126,7 +126,7 @@ void CAEScriptAudioEntity::PreloadMissionAudio(
                                       Slot + SND_BANK_SLOT_MISSION1);
 
       m_MissionSlotSettings[Slot].AudioEvent = ScriptSlotAudioEvent;
-      m_MissionSlotSettings[Slot].pAttachedPhysical = NULL;
+      m_MissionSlotSettings[Slot].pAttachedPhysical = nullptr;
       m_MissionSlotSettings[Slot].vAudioPosition = CVector(
           AE_NO_AUDIO_POSITION, AE_NO_AUDIO_POSITION, AE_NO_AUDIO_POSITION);
     }
@@ -202,7 +202,7 @@ CVector *CAEScriptAudioEntity::GetMissionAudioPosition(UInt8 Slot) {
         CVector(0.0f, 0.0f, 0.0f)))
     return &m_MissionSlotSettings[Slot].vAudioPosition;
 
-  return NULL;
+  return nullptr;
 }
 
 void CAEScriptAudioEntity::PlayResidentSoundEvent(
@@ -321,7 +321,7 @@ void CAEScriptAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime) {
   for (int i = 0; i < NUM_MISSION_AUDIO_SLOTS; i++) {
     if (pSound == m_MissionSlotSettings[i].pSound) {
       if (PlayTime == -1) {
-        m_MissionSlotSettings[i].pSound = NULL;
+        m_MissionSlotSettings[i].pSound = nullptr;
         return;
       }
 
@@ -366,7 +366,7 @@ void CAEScriptAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime) {
 
         if ((UInt32)CurrentTimeMs - m_nLastMiniGameLoopTriggerTimeMs > 4800 &&
             !m_bMiniGameOneShotTriggered) {
-          PlayMissionBankSound(SOUND_ROULETTE_BALL_BOUNCING, vNull, NULL,
+          PlayMissionBankSound(SOUND_ROULETTE_BALL_BOUNCING, vNull, nullptr,
                                CAEAudioUtility::GetRandomNumberInRange(
                                    SND_SCRIPT_ROULETTE__ROULETTE_BALL_BOUNCE1,
                                    SND_SCRIPT_ROULETTE__ROULETTE_BALL_BOUNCE3),
@@ -734,8 +734,8 @@ void CAEScriptAudioEntity::ProcessMissionAudioEvent(UInt16 Event,
                                     pPhysical);
     else
       PlayResidentSoundEvent(SND_BANK_SLOT_WEAPON_GEN, SND_BANK_GENRL_WEAPONS,
-                             SND_GENRL_WEAPONS_CAMERA, Event, vPosition, NULL,
-                             0.0f, 1.0f, 0, 1.0f);
+                             SND_GENRL_WEAPONS_CAMERA, Event, vPosition,
+                             nullptr, 0.0f, 1.0f, 0, 1.0f);
     break;
   case SOUND_EXPLOSION:
     if (pPhysical)
@@ -991,11 +991,11 @@ void CAEScriptAudioEntity::ProcessMissionAudioEvent(UInt16 Event,
     break;
   case SOUND_AIR_HORN:
     vSoundPosition = CVector(-1.0f, 0.0f, 0.0f);
-    PlayMissionBankSound(Event, vSoundPosition, NULL,
+    PlayMissionBankSound(Event, vSoundPosition, nullptr,
                          SND_SCRIPT_AIR_HORN__AIR_HORN_L,
                          MISSION_AUDIO_BANK_SLOT_2, false, 0.0f, 2.0f, 1.0f);
     vSoundPosition = CVector(1.0f, 0.0f, 0.0f);
-    PlayMissionBankSound(Event, vSoundPosition, NULL,
+    PlayMissionBankSound(Event, vSoundPosition, nullptr,
                          SND_SCRIPT_AIR_HORN__AIR_HORN_R,
                          MISSION_AUDIO_BANK_SLOT_2, false, 0.0f, 2.0f, 1.0f);
     break;
@@ -1047,7 +1047,7 @@ void CAEScriptAudioEntity::ProcessMissionAudioEvent(UInt16 Event,
                              SND_BANK_GENRL_CRANE_P,
                              SND_GENRL_CRANE_P_CRANE_OFF, Event, vPosition,
                              pPhysical, 0.0f, 1.0f, 0, 2.5f);
-      m_pCrane = NULL;
+      m_pCrane = nullptr;
       m_bInACrane = false;
     }
     break;
@@ -1402,7 +1402,7 @@ void CAEScriptAudioEntity::ProcessMissionAudioEvent(UInt16 Event,
 
 void CAEScriptAudioEntity::ReportMissionAudioEvent(UInt16 Event,
                                                    CVector &vPosition) {
-  ProcessMissionAudioEvent(Event, vPosition, NULL, 0.0f, 1.0f);
+  ProcessMissionAudioEvent(Event, vPosition, nullptr, 0.0f, 1.0f);
 }
 
 void CAEScriptAudioEntity::ReportMissionAudioEvent(UInt16 Event,

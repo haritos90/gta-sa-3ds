@@ -315,7 +315,7 @@ void CTrafficLights::DisplayActualLight(CEntity *pEntity) {
       if (bFacingCam ^ bObjectOrientationToCam) {
         if (ThisLight == LightState) {
           CCoronas::RegisterCorona(
-              (u_native)pEntity + C, NULL,
+              (u_native)pEntity + C, nullptr,
               aTrafficLightColoursR[ThisLight] *
                   (CTimeCycle::GetSpriteBrightness() *
                    TRAFFIC_LIGHT_CORONA_BRIGHTNESS),
@@ -357,7 +357,7 @@ void CTrafficLights::DisplayActualLight(CEntity *pEntity) {
                             aTrafficLightColoursG[LightState]),
             lightMult * MAX(TRAFFIC_LIGHT_POINTLIGHT_MIN_COLOUR,
                             aTrafficLightColoursB[LightState]),
-            CPointLights::FOGEFF_ON, true, NULL);
+            CPointLights::FOGEFF_ON, true, nullptr);
       }
 
       if (CWeather::TrafficLightsBrightness >

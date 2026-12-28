@@ -30,8 +30,8 @@ protected:
 
 public:
   CTimeModelInfo() {}
-  virtual uint8 GetModelType() { return MI_TYPE_TIME; } // vtable 5
-  virtual CTimeInfo *GetTimeInfo() { return &m_time; }  // vtable 6
+  uint8 GetModelType() override { return MI_TYPE_TIME; } // vtable 5
+  CTimeInfo *GetTimeInfo() override { return &m_time; }  // vtable 6
 };
 
 class CLodTimeModelInfo : public CLodAtomicModelInfo {
@@ -40,6 +40,6 @@ protected:
 
 public:
   CLodTimeModelInfo() {}
-  virtual uint8 GetModelType() { return MI_TYPE_TIME; } // vtable 5
-  virtual CTimeInfo *GetTimeInfo() { return &m_time; }  // vtable 6
+  uint8 GetModelType() override { return MI_TYPE_TIME; } // vtable 5
+  CTimeInfo *GetTimeInfo() override { return &m_time; }  // vtable 6
 };

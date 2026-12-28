@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- arrow: hand-built from shapes (Android 64x64 reference). HUD arrow (Android arrow_hud): four kite petals (slightly concave sides) from one centre, white with a black outline; the top petal is the long one.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="arrow">
+  <defs>
+    <g id="petals">
+      <path d="M32,41 Q33.38,34.35 37.5,27.7 Q33.38,15.35 32,3 Q30.62,15.35 26.5,27.7 Q30.62,34.35 32,41 Z"/>
+      <path d="M32,41 Q30.62,45.73 26.5,50.45 Q30.62,56.23 32,62 Q33.38,56.23 37.5,50.45 Q33.38,45.73 32,41 Z"/>
+      <path d="M32,41 Q26.77,39.85 21.41,35.96 Q15.27,40.35 9,42 Q15.38,43.1 21.89,46.94 Q26.88,42.6 32,41 Z"/>
+      <path d="M32,41 Q37.12,42.6 42.11,46.94 Q48.62,43.1 55,42 Q48.73,40.35 42.59,35.96 Q37.23,39.85 32,41 Z"/>
+    </g>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the petals stroked 4.4)" style="fill:#000000;stroke:#000000;stroke-width:4.4;stroke-linejoin:round">
+    <use xlink:href="#petals"/>
+  </g>
+  <g id="petals" inkscape:groupmode="layer" inkscape:label="petals #ffffff" style="fill:#ffffff">
+    <use xlink:href="#petals"/>
+  </g>
+</svg>

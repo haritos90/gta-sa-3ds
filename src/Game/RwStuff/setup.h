@@ -9,7 +9,7 @@ struct GlobalSceneTag {
   RwCamera *camera;
 };
 
-typedef struct GlobalSceneTag GlobalScene;
+using GlobalScene = struct GlobalSceneTag;
 
 // defined in skeleton/skeleton.cpp
 extern GlobalScene Scene;

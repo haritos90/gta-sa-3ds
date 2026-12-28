@@ -84,7 +84,7 @@ bool PortSettingsGetInt(const char *section, const char *name, int *value) {
   char text[32];
   if (!PortSettingsGetString(section, name, text, sizeof(text)))
     return false;
-  *value = (int)strtol(text, NULL, 0);
+  *value = (int)strtol(text, nullptr, 0);
   return true;
 }
 

@@ -25,7 +25,9 @@ protected:
 
 public:
   COctTree();
-  ~COctTree();
+  // virtual: the tree deletes its children through COctTree pointers, and
+  // COctTreeBase derives from it (the children are all plain COctTrees)
+  virtual ~COctTree();
   static void *operator new(size_t nSize);
   static void operator delete(void *pMem);
   Int32 ColourCount();
@@ -52,8 +54,8 @@ public:
   COctTreeBase();
   void Init(int32 numColours);
   void IncludeAlpha() { includeAlpha = true; }
-  virtual bool InsertTree(UInt8 r, UInt8 g, UInt8 b);
+  bool InsertTree(UInt8 r, UInt8 g, UInt8 b) override;
   bool Insert(UInt8 r, UInt8 g, UInt8 b);
-  virtual void FillPalette(UInt8 *pPalette);
+  void FillPalette(UInt8 *pPalette) override;
   void ReduceBranches(Int32 num);
 };

@@ -40,9 +40,9 @@ const GUID GUID_SysMouse = {0x6F1D2B60,
 // DIDF_RELAXIS (2) and DIDF_ABSAXIS (1); the objects' lists aren't needed: each
 // device knows its own state's layout
 const DIDATAFORMAT c_dfDIMouse2 = {sizeof(DIDATAFORMAT),  16, 2,
-                                   sizeof(DIMOUSESTATE2), 0,  NULL};
+                                   sizeof(DIMOUSESTATE2), 0,  nullptr};
 const DIDATAFORMAT c_dfDIJoystick2 = {sizeof(DIDATAFORMAT), 16, 1,
-                                      sizeof(DIJOYSTATE2),  0,  NULL};
+                                      sizeof(DIJOYSTATE2),  0,  nullptr};
 }
 // the property ids (prerelease/dinput.h: objects of their own, where
 // DirectInput casts 4, 5 and 24 to a GUID reference; only their addresses are
@@ -60,12 +60,12 @@ public:
         cooperativeFlags(DISCL_NONEXCLUSIVE | DISCL_FOREGROUND) {}
   virtual ~Device() {}
 
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) {
-    *object = NULL;
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) override {
+    *object = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() { return ++references; }
-  ULONG STDMETHODCALLTYPE Release() {
+  ULONG STDMETHODCALLTYPE AddRef() override { return ++references; }
+  ULONG STDMETHODCALLTYPE Release() override {
     ULONG left = --references;
     if (!left) {
       Unacquire();
@@ -73,14 +73,14 @@ public:
     }
     return left;
   }
-  HRESULT STDMETHODCALLTYPE SetDataFormat(LPCDIDATAFORMAT format) {
+  HRESULT STDMETHODCALLTYPE SetDataFormat(LPCDIDATAFORMAT format) override {
     return format ? DI_OK : DIERR_INVALIDPARAM;
   }
-  HRESULT STDMETHODCALLTYPE SetCooperativeLevel(HWND, DWORD flags) {
+  HRESULT STDMETHODCALLTYPE SetCooperativeLevel(HWND, DWORD flags) override {
     cooperativeFlags = flags;
     return DI_OK;
   }
-  HRESULT STDMETHODCALLTYPE Unacquire() {
+  HRESULT STDMETHODCALLTYPE Unacquire() override {
     if (!acquired)
       return DI_NOEFFECT;
     acquired = false;
@@ -101,7 +101,7 @@ protected:
 
 class MouseDevice : public Device {
 public:
-  HRESULT STDMETHODCALLTYPE GetCapabilities(LPDIDEVCAPS caps) {
+  HRESULT STDMETHODCALLTYPE GetCapabilities(LPDIDEVCAPS caps) override {
     // a wheel mouse with five buttons, as a Windows one reports itself (X, Y
     // and the wheel)
     caps->dwFlags = 1;      // DIDC_ATTACHED
@@ -111,20 +111,20 @@ public:
     caps->dwPOVs = 0;
     return DI_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetProperty(REFGUID, LPDIPROPHEADER) {
+  HRESULT STDMETHODCALLTYPE GetProperty(REFGUID, LPDIPROPHEADER) override {
     return DIERR_UNSUPPORTED;
   }
-  HRESULT STDMETHODCALLTYPE SetProperty(REFGUID, LPCDIPROPHEADER) {
+  HRESULT STDMETHODCALLTYPE SetProperty(REFGUID, LPCDIPROPHEADER) override {
     return DIERR_UNSUPPORTED;
   }
   HRESULT STDMETHODCALLTYPE GetObjectInfo(LPDIDEVICEOBJECTINSTANCEA, DWORD,
-                                          DWORD) {
+                                          DWORD) override {
     return DIERR_OBJECTNOTFOUND;
   }
-  HRESULT STDMETHODCALLTYPE Poll() {
+  HRESULT STDMETHODCALLTYPE Poll() override {
     return acquired ? DI_NOEFFECT : DIERR_NOTACQUIRED;
   }
-  HRESULT STDMETHODCALLTYPE Acquire() {
+  HRESULT STDMETHODCALLTYPE Acquire() override {
     if (acquired)
       return DI_NOEFFECT;
     acquired = true;
@@ -133,7 +133,7 @@ public:
       PortWindowSetRelativeMouse(true);
     return DI_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetDeviceState(DWORD size, LPVOID data) {
+  HRESULT STDMETHODCALLTYPE GetDeviceState(DWORD size, LPVOID data) override {
     if (!acquired)
       return DIERR_NOTACQUIRED;
     PortMouseState mouse;
@@ -149,7 +149,7 @@ public:
   }
 
 protected:
-  void Released() {
+  void Released() override {
     if (exclusive)
       PortWindowSetRelativeMouse(false);
     exclusive = false;
@@ -163,18 +163,18 @@ private:
 
 class DirectInput : public IDirectInput8A {
 public:
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) {
-    *object = NULL;
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) override {
+    *object = nullptr;
     return E_NOINTERFACE;
   }
   // one for the process, as osw.cpp keeps one in PsGlobal
-  ULONG STDMETHODCALLTYPE AddRef() { return 1; }
-  ULONG STDMETHODCALLTYPE Release() { return 0; }
+  ULONG STDMETHODCALLTYPE AddRef() override { return 1; }
+  ULONG STDMETHODCALLTYPE Release() override { return 0; }
 
   HRESULT STDMETHODCALLTYPE CreateDevice(REFGUID instance,
                                          LPDIRECTINPUTDEVICE8A *device,
-                                         IUnknown *outer) {
-    *device = NULL;
+                                         IUnknown *outer) override {
+    *device = nullptr;
     if (instance == GUID_SysMouse) {
       *device = new MouseDevice;
       return DI_OK;
@@ -185,7 +185,7 @@ public:
 
   HRESULT STDMETHODCALLTYPE EnumDevices(DWORD devType,
                                         LPDIENUMDEVICESCALLBACKA callback,
-                                        LPVOID context, DWORD flags) {
+                                        LPVOID context, DWORD flags) override {
     // the pads (dinput_pads.cpp's, all attached); the mouse and keyboard aren't
     // asked for
     return PortPadDirectInput()->EnumDevices(devType, callback, context, flags);

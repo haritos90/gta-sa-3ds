@@ -398,14 +398,14 @@ static CColPoint aTempPedColPts[MAX_COLLISION_POINTS];
 // PC has no m_pEntMagnetizeTarget, and gives the fist with
 // GenerateOldWeaponPickup set
 CPed::CPed(uint32 pedType)
-    : m_nPedType(pedType), m_nMaxHealth(100.0f), m_nHealth(100.0f),
-      m_nArmour(0.0f), m_extractedVelocity(0.0f, 0.0f), m_ik(this) {
+    : m_extractedVelocity(0.0f, 0.0f), m_ik(this), m_nHealth(100.0f),
+      m_nMaxHealth(100.0f), m_nArmour(0.0f), m_nPedType(pedType) {
   SetTypePed();
   m_nPhysicalFlags.bPedPhysics = true;
   SetUsesCollisionRecords(true);
 
   CharCreatedBy = RANDOM_CHAR;
-  m_pMyVehicle = NULL;
+  m_pMyVehicle = nullptr;
   m_nAntiSpazTimer = 0;
   // libGTASA's row 221:22 is on m_nUnconsciousTimer's `=` at the start of its
   // own line, with the next rows 5 and 6 lines on: one store a line (r15c
@@ -423,21 +423,21 @@ CPed::CPed(uint32 pedType)
   m_fHeadingAtStep = 0.0f;
   m_fHeadingShown = 0.0f;
   m_fDesiredHeading = 0.0f;
-  m_pGroundPhysical = NULL;
+  m_pGroundPhysical = nullptr;
   m_vecGroundOffset = CVector(0.0f, 0.0f, 0.0f);
   m_vecGroundNormal = CVector(0.0f, 0.0f, 1.0f);
   m_nShootRate = 40;
-  m_pAccident = NULL;
-  m_pNOCollisionVehicle = NULL;
+  m_pAccident = nullptr;
+  m_pNOCollisionVehicle = nullptr;
   m_nPedState = PED_IDLE;
   m_eMoveState = PEDMOVE_STILL;
   m_eMoveStateAnim = PEDMOVE_NONE;
-  m_pFire = NULL;
+  m_pFire = nullptr;
   FireDamageMultiplier = 1.0f;
-  m_pEntLockOnTarget = NULL;
-  m_pEntLookEntity = NULL;
+  m_pEntLockOnTarget = nullptr;
+  m_pEntLookEntity = nullptr;
   m_fLookHeading = 0.0f;
-  m_pEntityStandingOn = NULL;
+  m_pEntityStandingOn = nullptr;
   m_fHitHeadHeight = PED_NO_HIT_HEAD_HEIGHT;
   m_fMass = 70.0f;
   m_fTurnMass = 100.0f;
@@ -587,9 +587,9 @@ CPed::CPed(uint32 pedType)
   SetShootingAccuracy(60);
 
   LastDamagedWeaponType = -1;
-  pLastDamageEntity = NULL;
+  pLastDamageEntity = nullptr;
   LastDamagedTime = 0;
-  m_pAttachToEntity = NULL;
+  m_pAttachToEntity = nullptr;
   m_nOriginalWeaponAmmo = 0;
 
   m_storedCollPoly.bValidPolyStored = false;
@@ -602,24 +602,24 @@ CPed::CPed(uint32 pedType)
 
   DontUseSmallerRemovalRange = 0;
 
-  m_pMyAccidentVehicle = NULL;
+  m_pMyAccidentVehicle = nullptr;
 
-  m_pWeaponClump = NULL;
-  m_pWeaponFlashFrame = NULL;
-  m_pGogglesClump = NULL;
-  m_pbGogglesEffect = NULL;
+  m_pWeaponClump = nullptr;
+  m_pWeaponFlashFrame = nullptr;
+  m_pGogglesClump = nullptr;
+  m_pbGogglesEffect = nullptr;
   m_nGunFlashBlendAmount = 0;
   m_nGunFlashBlendOutRate = 0;
   m_nGunFlashBlendAmount2 = 0;
   m_nGunFlashBlendOutRate2 = 0;
 
-  m_pCoverPoint = NULL;
-  m_pLastEntryExit = NULL;
+  m_pCoverPoint = nullptr;
+  m_pLastEntryExit = nullptr;
 
   LastTalkSfx = -1;
 
   m_pPedIntelligence = new CPedIntelligence(this);
-  m_pPlayerData = NULL;
+  m_pPlayerData = nullptr;
 
   if (!IsPlayer())
     GetPedIntelligence()->AddTaskSecondaryFacialComplex(new CTaskComplexFacial);
@@ -674,7 +674,7 @@ CPed::~CPed() {
   CConversations::RemoveConversationForPed(this);
 
   TIDYREF(m_pMyVehicle, (CEntity **)&m_pMyVehicle);
-  m_pMyVehicle = NULL;
+  m_pMyVehicle = nullptr;
 
   if (m_pFire)
     m_pFire->Extinguish();
@@ -772,7 +772,7 @@ void CPed::SetModelIndex(uint32 index) {
 
   RPANIMBLENDCLUMPDATAPTR(m_pRwObject)->SetVelocityPtr(&m_extractedVelocity.x);
 
-  if (pModelInfo->GetHitColModel() == NULL)
+  if (pModelInfo->GetHitColModel() == nullptr)
     pModelInfo->CreateHitColModelSkinned((RpClump *)m_pRwObject);
 
   UpdateRpHAnim();
@@ -832,17 +832,7 @@ bool CPed::CanSeeEntity(CEntity *pEntity, float viewAngle) {
 
 // PC lowers a bike's speed by 0.05 where Android sets it, and raises the
 // vehicle's by 0.02 when it falls back on the nodes; it returns true and false
-// where Android returns bDone. bUsesCollision is declared first and set where
-// Android sets it: that is what keeps it on the stack and gives ebx to nDoor
-// and ebp to the col model, as the original has them; bNearestCoors is set
-// before the ped node's GetCoors for the same reason (the original keeps it in
-// bl across it). The original calls operator-(const CVector &, const CVector &)
-// out of line (40fe60) for the car node's `GetCoors() - vecCarPosition`, which
-// the inliner scores early=14, weighted=29 here against the 74 that keeps it
-// out: the block has to look about 3.3 times colder (ch13, from the weight
-// formula). One more level round it (`if (bUseNodes)`, `!bNearestCoors ||`,
-// ...) only gives 47, and the `for` above leaks its loop onto it; two nested
-// tests that fold away do it (free1, 2026-11-13; FAKEMATCH #2303).
+// where Android returns bDone.
 bool CPed::PositionPedOutOfCollision(int nDoor, CVehicle *pVehicle,
                                      bool bUseNodes) {
   CVehicle *pTestVehicle;
@@ -852,7 +842,7 @@ bool CPed::PositionPedOutOfCollision(int nDoor, CVehicle *pVehicle,
   else
     pTestVehicle = m_pMyVehicle;
 
-  if (pTestVehicle == NULL)
+  if (pTestVehicle == nullptr)
     return false;
   if (m_nPedFlags.bDonePositionOutOfCollision)
     return true;
@@ -998,7 +988,7 @@ bool CPed::PositionPedOutOfCollision(int nDoor, CVehicle *pVehicle,
       bDone = true;
   }
 
-  CWorld::pIgnoreEntity = NULL;
+  CWorld::pIgnoreEntity = nullptr;
   SetUsesCollision(bUsesCollision);
   m_nPhysicalFlags.bForceHitReturnFalse = false;
 
@@ -1029,19 +1019,8 @@ bool CPed::PositionPedOutOfCollision(int nDoor, CVehicle *pVehicle,
 
     if (!ResultCarNode.IsEmpty()) {
       bNearestCoors = true;
-      // FAKEMATCH (#2303): bUseNodes and !ResultCarNode.IsEmpty() are always
-      // true here and fold away. Each halves the inliner's raw-IL frequency of
-      // the comparison (cfa, cfl: code-less tests change no layout, numbering
-      // or registers), so operator- (early 14) gets f 0.0283, under the 0.0323
-      // that keeps it out of line as the original has it; without them it's
-      // inlined, 305 bytes off. No loop or test ahead of the arm works:
-      // Get/SetHeading share its frequency and need the opposite (c13, #2303
-      // 7206764862). libGTASA's rows put two folded operands here (1247;
-      // bNearestCoors first, at 1246) but can't show what they were
-      if (bUseNodes && !ResultCarNode.IsEmpty() &&
-          (ThePaths.FindNodePointer(ResultCarNode)->GetCoors() - vecCarPosition)
-                  .Magnitude2D() <
-              (vecTestPedPos - vecCarPosition).Magnitude2D()) {
+      if ((ThePaths.FindNodePointer(ResultCarNode)->GetCoors() - vecCarPosition)
+              .Magnitude2D() < (vecTestPedPos - vecCarPosition).Magnitude2D()) {
         vecTestPedPos = ThePaths.FindNodePointer(ResultCarNode)->GetCoors();
       }
     }
@@ -1095,7 +1074,7 @@ bool CPed::PositionAnyPedOutOfCollision() {
         fDistance = (vecPosition - GetPosition()).MagnitudeSqr();
         pCar = CWorld::TestSphereAgainstWorld(vecPosition, 0.6f, this, false,
                                               true, false, false, false, false);
-        if (pCar == NULL) {
+        if (pCar == nullptr) {
           if (fDistance < fBestDistance) {
             fBestDistance = (int)fDistance;
             vecBestPosition = vecPosition;
@@ -1142,7 +1121,7 @@ bool CPed::OurPedCanSeeThisEntity(CEntity *pEntity,
                 vec2DTargetEntity.y * m_pMat->GetForward().y;
 
   if (bForTargetingPurposes ||
-      (fDotProduct >= 0.0f) && vec2DTargetEntity.Magnitude() < 40.0f) {
+      (fDotProduct >= 0.0f && vec2DTargetEntity.Magnitude() < 40.0f)) {
     CColPoint colPoint;
     CEntity *pHitEntity;
 
@@ -1205,7 +1184,7 @@ void CPed::SortPeds(CPed **apPeds, int32 nStartIndex, int32 nEndIndex) {
 void CPed::SetMoveState(eMoveState MoveState) { m_eMoveState = MoveState; }
 
 void CPed::SetMoveAnim() {
-  CAnimBlendAssociation *pAnim = NULL;
+  CAnimBlendAssociation *pAnim = nullptr;
 
   if (m_nPedState == PED_DIE || m_nPedState == PED_DEAD)
     return;
@@ -1353,7 +1332,7 @@ void CPed::SetLookFlag(float fLookHeading, bool isPersistant, bool bOverride) {
     m_nPedFlags.bIsRestoringLook = false;
     m_fLookHeading = fLookHeading;
     TIDYREF(m_pEntLookEntity, (CEntity **)&m_pEntLookEntity);
-    m_pEntLookEntity = NULL;
+    m_pEntLookEntity = nullptr;
     m_nLookTimer = 0;
 
     if (CanUseTorsoWhenLooking())
@@ -1413,7 +1392,7 @@ void CPed::SetAimFlag(float fLookHeading) {
   m_fLookHeading = fLookHeading;
   m_nLookTimer = 0;
   TIDYREF(m_pEntLookEntity, (CEntity **)&m_pEntLookEntity);
-  m_pEntLookEntity = NULL;
+  m_pEntLookEntity = nullptr;
 
   if (m_nPedFlags.bIsDucking)
     m_ik.ClearFlag(PEDIK_USE_ARM);
@@ -1613,8 +1592,8 @@ void CPed::CalculateNewVelocity() {
 
     if (!IsPlayer() &&
         (GetMoveState() == PEDMOVE_STILL || GetMoveState() == PEDMOVE_NONE) &&
-        bTurningAFAP && GetPedIntelligence()->GetTaskUseGun() == NULL &&
-        GetPedIntelligence()->GetTaskFighting() == NULL) {
+        bTurningAFAP && GetPedIntelligence()->GetTaskUseGun() == nullptr &&
+        GetPedIntelligence()->GetTaskFighting() == nullptr) {
       if (fHeadingDiff > 0.0f)
         SetMoveState(PEDMOVE_TURN_L);
       else
@@ -1738,13 +1717,9 @@ void CPed::CalculateNewVelocity() {
 }
 
 float CPed::WorkOutHeadingForMovingFirstPerson(float CurrentHeading) {
-  bool WalkingForwards = false;  // unused
-  bool WalkingBackWards = false; // unused
 
   if (!IsPlayer() || !GetPlayerData())
     return 0.0f;
-
-  CPlayerPed *pPlayerPed = (CPlayerPed *)this;
 
   float fStickX, fStickY;
   fStickX = CPad::GetPad(0)->GetPedWalkLeftRight();
@@ -1914,17 +1889,13 @@ void CPed::ClearAll() {
   m_nPedFlags.bRenderPedInCar = true;
   m_nPedFlags.bKnockedUpIntoAir = false;
   m_nPedFlags.bKnockedOffBike = false;
-  m_pNOCollisionVehicle = NULL;
+  m_pNOCollisionVehicle = nullptr;
 }
 
 void CPed::ProcessBuoyancy() {
   float fBuoyancyConstant = 1.1f;
   CVector CentreOfBuoyancy;
   CVector BuoyancyForce;
-
-  static uint32 nGenerateRaindrops = 0;
-
-  static uint32 nGenerateWaterCircles = 0;
 
   if (m_nPedFlags.bInVehicle)
     return;
@@ -2046,7 +2017,8 @@ void CPed::ProcessBuoyancy() {
       CEntity *pEntity;
 
       if (CWorld::ProcessVerticalLine(vecStart, fEndZ, colPt, pEntity, false,
-                                      true, false, false, false, false, NULL)) {
+                                      true, false, false, false, false,
+                                      nullptr)) {
         if (pEntity->GetIsTypeVehicle() &&
             ((CVehicle *)pEntity)->GetBaseVehicleType() == VEHICLE_TYPE_BOAT &&
             !((CVehicle *)pEntity)->m_nPhysicalFlags.bRenderScorched &&
@@ -2057,20 +2029,8 @@ void CPed::ProcessBuoyancy() {
       }
     }
 
-    const float COLOR_SCALE = 0.5f;
-    uint8 Red = (int32)((CTimeCycle::GetAmbientRed() +
-                         CTimeCycle::GetDirectionalRed() * COLOR_SCALE) *
-                        127.5f);
-    uint8 Green = (int32)((CTimeCycle::GetAmbientGreen() +
-                           CTimeCycle::GetDirectionalGreen() * COLOR_SCALE) *
-                          127.5f);
-    uint8 Blue = (int32)((CTimeCycle::GetAmbientBlue() +
-                          CTimeCycle::GetDirectionalBlue() * COLOR_SCALE) *
-                         127.5f);
-    uint8 Alpha = CGeneral::GetRandomNumberInRange(48, 96);
-    // RV: libGTASA declares unused CRGBA dummyColor (DWARF line 2728);
-    // declared, it calls PC's out-of-line CRGBA::CRGBA(r, g, b, a) (7170c0),
-    // and PC's code here makes no such call, so PC's source didn't have it
+    // PC draws a random number here and doesn't use it
+    CGeneral::GetRandomNumberInRange(48, 96);
 
     if (!m_nPhysicalFlags.bForceFullWaterCheck && m_vecMoveSpeed.z < -0.01f) {
       float waterLevel;
@@ -2078,7 +2038,7 @@ void CPed::ProcessBuoyancy() {
           GetPosition() + m_vecMoveSpeed * CTimer::GetTimeStep() * 4.0f;
 
       if (CWaterLevel::GetWaterLevel(splashPos.x, splashPos.y, splashPos.z,
-                                     &waterLevel, true, NULL)) {
+                                     &waterLevel, true, nullptr)) {
         splashPos.z = waterLevel;
         g_fx.TriggerWaterSplash(splashPos);
 
@@ -2190,7 +2150,7 @@ void CPed::ProcessControl() {
           (!m_nPhysicalFlags.bIsInWater ||
            !GetPedIntelligence()->GetTaskSwim()) &&
           m_pWeaponClump) {
-        if (pWeapon->m_pWeaponFxSys == NULL) {
+        if (pWeapon->m_pWeaponFxSys == nullptr) {
           RpHAnimHierarchy *pHierarchy =
               GetAnimHierarchyFromSkinClump((RpClump *)GetRwObject());
           int32 boneId = RpHAnimIDGetIndex(pHierarchy, BONETAG_R_HAND);
@@ -2210,7 +2170,7 @@ void CPed::ProcessControl() {
         }
       } else if (pWeapon->m_pWeaponFxSys) {
         g_fxMan.DestroyFxSystem(pWeapon->m_pWeaponFxSys);
-        pWeapon->m_pWeaponFxSys = NULL;
+        pWeapon->m_pWeaponFxSys = nullptr;
       }
     }
   }
@@ -2262,9 +2222,9 @@ void CPed::ProcessControl() {
                 GetMatrix(), CModelInfo::GetColModel(GetModelIndex()),
                 m_pMyVehicle->GetMatrix(),
                 CModelInfo::GetColModel(m_pMyVehicle->GetModelIndex()),
-                aTempPedColPts, NULL, NULL, false)) {
+                aTempPedColPts, nullptr, nullptr, false)) {
           m_nPedFlags.bKnockedOffBike = false;
-          m_pNOCollisionVehicle = NULL;
+          m_pNOCollisionVehicle = nullptr;
         }
       } else
         m_nPedFlags.bKnockedOffBike = false;
@@ -2288,7 +2248,7 @@ void CPed::ProcessControl() {
   m_fHitHeadHeight = PED_NO_HIT_HEAD_HEIGHT;
 
   if (m_nGunFlashBlendAmount > 0) {
-    if (m_nGunFlashBlendAmount >
+    if ((uint32)m_nGunFlashBlendAmount >
         m_nGunFlashBlendOutRate * CTimer::GetTimeElapsedInMilliseconds())
       m_nGunFlashBlendAmount -=
           m_nGunFlashBlendOutRate * CTimer::GetTimeElapsedInMilliseconds();
@@ -2297,7 +2257,7 @@ void CPed::ProcessControl() {
   }
 
   if (m_nGunFlashBlendAmount2 > 0) {
-    if (m_nGunFlashBlendAmount2 >
+    if ((uint32)m_nGunFlashBlendAmount2 >
         m_nGunFlashBlendOutRate2 * CTimer::GetTimeElapsedInMilliseconds())
       m_nGunFlashBlendAmount2 -=
           m_nGunFlashBlendOutRate2 * CTimer::GetTimeElapsedInMilliseconds();
@@ -2353,7 +2313,7 @@ void CPed::ProcessControl() {
       (GetMoveState() == PEDMOVE_STILL || GetMoveState() == PEDMOVE_NONE) &&
       m_extractedVelocity.x == 0.0f && m_extractedVelocity.y == 0.0f &&
       GetPedState() != PED_JUMP && !m_nPedFlags.bIsInTheAir &&
-      m_pGroundPhysical == NULL) {
+      m_pGroundPhysical == nullptr) {
     PORT_PED_SPLIT_PART(PORT_PED_PART_PHYSICS, CPhysical::SkipPhysics());
   } else
     PORT_PED_SPLIT_PART(
@@ -2416,7 +2376,7 @@ void CPed::ProcessControl() {
   }
 
   if (m_nPedFlags.bInVehicle) {
-    if (m_pMyVehicle == NULL) {
+    if (m_pMyVehicle == nullptr) {
       m_nPedFlags.bInVehicle = false;
     } else {
       CPopulation::UpdatePedCount(this, 1);
@@ -2662,11 +2622,6 @@ int32 CPed::ProcessEntityCollision(CEntity *pEntity, CColPoint *aColPoints) {
                   0.0f)) &&
             !bDownwardCollision) {
           if (m_fHitHeadHeight < PED_NO_HIT_HEAD_HEIGHT) {
-            // the DWARF declares fOldZ here (Ped.cpp:3814, no location),
-            // unused; it matches with Android's m_vecPosition reads below (with
-            // GetPosition() there, two float slots of the slope branch's x * x
-            // + y * y swap, 4 bytes)
-            float fOldZ = GetMatrix().GetTranslate().z;
             if (aLegColPoints[0].m_vecPosition.z + fTopOfCol + 1.0f >
                 m_fHitHeadHeight) {
               vecHitHead_LegNormal = aLegColPoints[0].GetNormal();
@@ -2730,11 +2685,11 @@ int32 CPed::ProcessEntityCollision(CEntity *pEntity, CColPoint *aColPoints) {
       // can slide off and touch down again while it plays (0.6-1.3 s in), which
       // PC never counts as the fall anim is gone by then. At 25 fps nothing
       // changes
-      if (pAnim == NULL) {
+      if (pAnim == nullptr) {
         pAnim = RpAnimBlendClumpGetAssociation((RpClump *)m_pRwObject,
                                                ANIM_STD_FALL_COLLAPSE);
         if (pAnim && pAnim->GetCurrentTime() > FALL_COLLAPSE_LANDING_TIME)
-          pAnim = NULL;
+          pAnim = nullptr;
       }
 #endif
 
@@ -2742,14 +2697,11 @@ int32 CPed::ProcessEntityCollision(CEntity *pEntity, CColPoint *aColPoints) {
       if (pEntity->GetIsPhysical())
         vecLandSpeed -= ((CPhysical *)pEntity)->m_vecMoveSpeed;
 
-      // libGTASA's 3865 has its `>` 14 columns right of Android's text (at 71,
-      // the `&&` and the flag at 86 and 90), the width of this assignment with
-      // the `&&` unbracketed inside the `||`, and its 3877 subtracts the value
-      // the `>` compared; the original's slot holds both values, which only one
-      // variable gives (#2603)
+      // fHitGround takes the horizontal landing speed in the test, and is read
+      // below
       if (!GetWasStanding() &&
-          ((fHitGround = vecLandSpeed.Magnitude2D()) > fHurtSpdHorz &&
-               !m_nPedFlags.bPushedAlongByCar ||
+          (((fHitGround = vecLandSpeed.Magnitude2D()) > fHurtSpdHorz &&
+            !m_nPedFlags.bPushedAlongByCar) ||
            vecLandSpeed.z < fHurtSpdVert) &&
           m_pNOCollisionVehicle != pEntity && m_pMyVehicle != pEntity) {
         float fHorzThreshHold = 0.25f;
@@ -2799,7 +2751,7 @@ int32 CPed::ProcessEntityCollision(CEntity *pEntity, CColPoint *aColPoints) {
       else if (!GetWasStanding() && pAnim &&
                vecLandSpeed.z < -0.016f * CTimer::GetTimeStep() &&
                m_pMyVehicle != pEntity &&
-               GetPedIntelligence()->GetTaskClimb() == NULL) {
+               GetPedIntelligence()->GetTaskClimb() == nullptr) {
         CEventDamage event(pEntity, CTimer::GetTimeInMilliseconds(),
                            WEAPONTYPE_FALL, PED_SPHERE_CHEST, 2, false, false);
         if (event.AffectsPed(this)) {
@@ -2818,7 +2770,7 @@ int32 CPed::ProcessEntityCollision(CEntity *pEntity, CColPoint *aColPoints) {
           pColData->m_nNoOfLines == 0 && IsPlayer())
         nNoOfCollisions = CCollision::ProcessColModels(
             GetMatrix(), *pPedCol, pEntity->GetMatrix(), pEntity->GetColModel(),
-            aColPoints, NULL, NULL, false);
+            aColPoints, nullptr, nullptr, false);
     } else {
       if (m_nPedFlags.bCheckColAboveHead && aLegLineRatios[1] < 1.0f) {
         if (aLegColPoints[1].GetPosition().z < m_fHitHeadHeight &&
@@ -3081,8 +3033,8 @@ void CPed::DoFootLanded(bool left, bool8 doWobble) {
   if (m_nPhysicalFlags.bIsInWater) {
     CVector pedPos = GetPosition();
     float waterHeight;
-    bool bWaterFound = CWaterLevel::GetWaterLevel(
-        pedPos.x, pedPos.y, pedPos.z + 1.5f, &waterHeight, true, NULL);
+    CWaterLevel::GetWaterLevel(pedPos.x, pedPos.y, pedPos.z + 1.5f,
+                               &waterHeight, true, nullptr);
     CVector ripplePos = pedPos + m_vecMoveSpeed * CTimer::GetTimeStep() * 2.0f;
     ripplePos.z = waterHeight;
 
@@ -3090,7 +3042,7 @@ void CPed::DoFootLanded(bool left, bool8 doWobble) {
       g_fx.TriggerFootSplash(ripplePos);
 
       m_PedAudioEntity.AddAudioEvent(AUDIO_EVENT_PED_FOOTSTEP_LEFT, 0.0f, 1.0f,
-                                     NULL, SURFACE_TYPE_WATER_SHALLOW, 0, 0);
+                                     nullptr, SURFACE_TYPE_WATER_SHALLOW, 0, 0);
     }
   } else if (g_surfaceInfos.IsShallowWater(
                  m_LastMaterialToHaveBeenStandingOn)) {
@@ -3102,7 +3054,7 @@ void CPed::DoFootLanded(bool left, bool8 doWobble) {
     g_fx.TriggerFootSplash(footPos);
 
     m_PedAudioEntity.AddAudioEvent(AUDIO_EVENT_PED_FOOTSTEP_LEFT, 0.0f, 1.0f,
-                                   NULL, SURFACE_TYPE_WATER_SHALLOW, 0, 0);
+                                   nullptr, SURFACE_TYPE_WATER_SHALLOW, 0, 0);
   }
 }
 
@@ -3127,8 +3079,7 @@ void CPed::PlayFootSteps() {
 
   CAnimBlendAssociation *pAnim =
       RpAnimBlendClumpGetFirstAssociation((RpClump *)m_pRwObject);
-  CAnimBlendAssociation *pWalk = NULL;
-  CAnimBlendAssociation *pSkid = NULL;
+  CAnimBlendAssociation *pWalk = nullptr;
   float partialBlend = 0.0f;
   float walkcycleBlend = 0.0f;
 
@@ -3177,7 +3128,7 @@ void CPed::PlayFootSteps() {
     pAnim = RpAnimBlendGetNextAssociation(pAnim);
   }
 
-  if (pWalk != NULL && walkcycleBlend > 0.5f && partialBlend < 1.0f) {
+  if (pWalk != nullptr && walkcycleBlend > 0.5f && partialBlend < 1.0f) {
     float leftFootLanded = pWalk->GetTotalTime() * (1.0f / 15.0f);
     float rightFootLanded = pWalk->GetTotalTime() * 0.5f + leftFootLanded;
 
@@ -3186,19 +3137,9 @@ void CPed::PlayFootSteps() {
       rightFootLanded += 0.2f;
     }
 
-    float rightFootDown;
-
     if (bThisPedIsSkater) {
-      // RV: libGTASA declares unused CRGBA colSand (DWARF line 4877); declared,
-      // it calls PC's out-of-line CRGBA::CRGBA(r, g, b, a) (7170c0), and PC's
-      // code here makes no such call, so PC's source didn't have it
       CVector vec;
       float leftFootDown;
-      // unused: the DWARF lists them (lines 4880 and 4881, static locals at the
-      // function's scope, LLVM 5's place for a block's statics) with no
-      // location and no value
-      static float fWalkLeft;
-      static float fWalkRight;
 
       if (pWalk->GetAnimId() == ANIM_STD_WALK)
         leftFootDown = 8.0f / 15.0f;
@@ -3236,7 +3177,7 @@ void CPed::PlayFootSteps() {
               fFrequencyScaling = 0.75f;
             m_PedAudioEntity.AddAudioEvent(AUDIO_EVENT_PED_SKATE_LEFT,
                                            20.0f * CMaths::Log10(fVolume),
-                                           fFrequencyScaling, NULL, 0, 0, 0);
+                                           fFrequencyScaling, nullptr, 0, 0, 0);
           }
         } else if (fVolume > 0.2f && pWalk->GetCurrentTime() > leftFootDown &&
                    pWalk->GetCurrentTime() - pWalk->GetTimeStep() <=
@@ -3247,7 +3188,7 @@ void CPed::PlayFootSteps() {
               fFrequencyScaling = 0.75f;
             m_PedAudioEntity.AddAudioEvent(AUDIO_EVENT_PED_SKATE_RIGHT,
                                            20.0f * CMaths::Log10(fVolume),
-                                           fFrequencyScaling, NULL, 0, 0, 0);
+                                           fFrequencyScaling, nullptr, 0, 0, 0);
           }
         }
       }
@@ -3277,6 +3218,8 @@ void CPed::PlayFootSteps() {
                     (GetPlayerData()->m_moveBlendRatio - 1.0f) * 15.0f + 30.0f;
             } else
               vol = bDoingRobbery ? 55.0f : 45.0f;
+            break;
+          default:
             break;
           }
 
@@ -3315,7 +3258,7 @@ void CPed::PlayFootSteps() {
         if (m_PedAudioEntity.IsInitialised())
           m_PedAudioEntity.AddAudioEvent(AUDIO_EVENT_PED_FOOTSTEP_LEFT,
                                          fVolumeOffsetdB, fRelativeFrequency,
-                                         NULL, 0, 0, 0);
+                                         nullptr, 0, 0, 0);
 
         DoFootLanded(true, doWobble);
       } else if (pWalk->GetCurrentTime() >= rightFootLanded &&
@@ -3349,7 +3292,7 @@ void CPed::PlayFootSteps() {
         if (m_PedAudioEntity.IsInitialised())
           m_PedAudioEntity.AddAudioEvent(AUDIO_EVENT_PED_FOOTSTEP_RIGHT,
                                          fVolumeOffsetdB, fRelativeFrequency,
-                                         NULL, 0, 0, 0);
+                                         nullptr, 0, 0, 0);
 
         DoFootLanded(false, doWobble);
       }
@@ -3514,7 +3457,7 @@ void CPed::AddWeaponModel(int32 weaponId) {
     m_pWeaponFlashFrame =
         CClumpModelInfo::GetFrameFromName(m_pWeaponClump, "gunflash");
   else
-    m_pWeaponFlashFrame = NULL;
+    m_pWeaponFlashFrame = nullptr;
 
   pModelInfo->AddRef();
 
@@ -3530,7 +3473,7 @@ void CPed::AddWeaponModel(int32 weaponId) {
     // reuse a cheap value from a block that isn't an immediate predecessor).
     if (pWeapon->GetWeaponType() == WEAPONTYPE_MOLOTOV &&
         weaponId == MODEL_MOLOTOV) {
-      if (pWeapon->m_pWeaponFxSys == NULL) {
+      if (pWeapon->m_pWeaponFxSys == nullptr) {
         RpHAnimHierarchy *pHierarchy =
             GetAnimHierarchyFromSkinClump((RpClump *)GetRwObject());
         int32 boneId = RpHAnimIDGetIndex(pHierarchy, BONETAG_R_HAND);
@@ -3557,7 +3500,7 @@ void CPed::RemoveWeaponModel(int32 weaponId) {
     CWeapon *pWeapon = GetWeapon();
     if (pWeapon->m_pWeaponFxSys) {
       g_fxMan.DestroyFxSystem(pWeapon->m_pWeaponFxSys);
-      pWeapon->m_pWeaponFxSys = NULL;
+      pWeapon->m_pWeaponFxSys = nullptr;
     }
   }
 
@@ -3570,11 +3513,12 @@ void CPed::RemoveWeaponModel(int32 weaponId) {
       pModelInfo->RemoveRef();
 
       if (IsClumpSkinned(m_pWeaponClump))
-        RpClumpForAllAtomics(m_pWeaponClump, AtomicRemoveAnimFromSkinCB, NULL);
+        RpClumpForAllAtomics(m_pWeaponClump, AtomicRemoveAnimFromSkinCB,
+                             nullptr);
 
       RpClumpDestroy(m_pWeaponClump);
-      m_pWeaponClump = NULL;
-      m_pWeaponFlashFrame = NULL;
+      m_pWeaponClump = nullptr;
+      m_pWeaponFlashFrame = nullptr;
     }
   }
 
@@ -3606,14 +3550,15 @@ void CPed::RemoveGogglesModel() {
     pModelInfo->RemoveRef();
 
     if (IsClumpSkinned(m_pGogglesClump))
-      RpClumpForAllAtomics(m_pGogglesClump, AtomicRemoveAnimFromSkinCB, NULL);
+      RpClumpForAllAtomics(m_pGogglesClump, AtomicRemoveAnimFromSkinCB,
+                           nullptr);
 
     RpClumpDestroy(m_pGogglesClump);
-    m_pGogglesClump = NULL;
+    m_pGogglesClump = nullptr;
 
     if (m_pbGogglesEffect) {
       *m_pbGogglesEffect = false;
-      m_pbGogglesEffect = NULL;
+      m_pbGogglesEffect = nullptr;
     }
   }
 }
@@ -3957,7 +3902,6 @@ bool CPed::DoGunFlash(int32 nDuration, bool bLHand) {
   {
     float fAngle = CGeneral::GetRandomNumberInRange(-360.0f, 360.0f);
     RwMatrix *pFlashMatrix = RwFrameGetMatrix(m_pWeaponFlashFrame);
-    RwV3d vPos;
 
     RwMatrixRotate(pFlashMatrix, &CPedIK::XaxisIK, fAngle, rwCOMBINEPRECONCAT);
   }
@@ -4336,17 +4280,9 @@ void CPed::PreRenderAfterTest() {
   {
     bool8 enteringCar = false;
     bool8 leavingCar = false;
-    CTaskComplexEnterCarAsDriver *pTaskEnterCar = NULL;
+    CTaskComplexEnterCarAsDriver *pTaskEnterCar = nullptr;
 
     if (m_nPedFlags.bInVehicle) {
-      // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-      // DWARF locals pTaskLeaveCar (line 7173) and pTaskDragPedFromCar (7180,
-      // in an else block), Android's `CTaskComplexLeaveCar *pTaskLeaveCar =
-      // ...; if (pTaskLeaveCar) leavingCar = true; else {
-      // CTaskComplexDragPedFromCar *pTaskDragPedFromCar = ...; if
-      // (pTaskDragPedFromCar) leavingCar = true; }` (rows 7174:9, 7181:10 one
-      // tab deeper); declared there, or pTaskLeaveCar alone, it is 2 bytes off
-      // at +233 (eax/esi swap in the earlier fsub pair)
       if (GetPedIntelligence()->FindTaskActiveByType(
               CTaskTypes::TASK_COMPLEX_LEAVE_CAR))
         leavingCar = true;
@@ -4433,7 +4369,7 @@ void CPed::PreRenderAfterTest() {
 
           if (shadowAllowed) {
             g_realTimeShadowMan.DoShadowThisFrame(this);
-            if (m_pRealTimeShadow == NULL)
+            if (m_pRealTimeShadow == nullptr)
               realTimeShadowFailed = true;
           }
         }
@@ -4681,11 +4617,8 @@ void CPed::PreRenderAfterTest() {
       !m_nPedFlags.bInVehicle && CGame::currArea == AREA_MAIN_MAP &&
       GetPosition().z < 900.0f && !CCullZones::CamNoRain()) {
     const float CAM_DISTANCE_NOT_VISIBLE = 25.0f;
-    const float CAM_DISTANCE_NOT_VISIBLE_SNIPER = 50.0f;
 
     float fCamDistance = (TheCamera.GetPosition() - GetPosition()).Magnitude();
-
-    bool32 bVisibleForCamera = FALSE;
 
     if (fCamDistance < CAM_DISTANCE_NOT_VISIBLE) {
       CPedModelInfo *pModelInfo =
@@ -4913,7 +4846,8 @@ void CPed::Render() {
   m_nPedFlags.bHasBeenRendered = true;
 
   if (IsPlayer())
-    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)alphaTestRef);
+    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF,
+                     (void *)(u_native)alphaTestRef);
 }
 
 void CPed::SpecialEntityPreCollisionStuff(
@@ -4993,7 +4927,7 @@ uint8 CPed::SpecialEntityCalcCollisionSteps(bool &bDoPreCheckAtFullSpeed,
                                             bool &bDoPreCheckAtHalfSpeed) {
   uint8 nNumChecks = 1;
 
-  if (m_pAttachToEntity == NULL &&
+  if (m_pAttachToEntity == nullptr &&
       (GetPlayerData() || m_vecMoveSpeed.MagnitudeSqr() *
                                   CTimer::GetTimeStep() *
                                   CTimer::GetTimeStep() >=
@@ -5118,7 +5052,7 @@ void CPed::Teleport(CVector NewCoors, Bool8 bClearOrientation) {
   SetPosition(NewCoors);
   SetIsStanding(false);
   TIDYREF(m_pDamageEntity, (CEntity **)&m_pDamageEntity);
-  m_pDamageEntity = NULL;
+  m_pDamageEntity = nullptr;
   CWorld::Add(this);
 
   SetMoveSpeed(0.0f, 0.0f, 0.0f);
@@ -5154,7 +5088,7 @@ bool CPed::IsPointerValid() {
   if (Index < 0 || Index >= NUM_PEDS)
     return false;
 
-  if (m_listEntryInfo.GetHeadPtr() == NULL && this != FindPlayerPed())
+  if (m_listEntryInfo.GetHeadPtr() == nullptr && this != FindPlayerPed())
     return false;
 
   return true;
@@ -5170,7 +5104,6 @@ void CPed::SetPedPositionInCar() {
   CVector vecFinalPosition;
   CVehicleModelInfo *pModelInfo = (CVehicleModelInfo *)CModelInfo::GetModelInfo(
       m_pMyVehicle->GetModelIndex());
-  bool bFoundOldAnim = false; // unused: libGTASA's DWARF (8535, const 0)
 
   CMatrix Matrix(m_pMyVehicle->GetMatrix());
   CMatrix Matrix2;
@@ -5282,7 +5215,7 @@ void CPed::FlagToDestroyWhenNextProcessed() {
   if (m_nPedFlags.bInVehicle && m_pMyVehicle) {
     if (m_pMyVehicle->pDriver == this) {
       TIDYREF(m_pMyVehicle->pDriver, (CEntity **)&m_pMyVehicle->pDriver);
-      m_pMyVehicle->pDriver = NULL;
+      m_pMyVehicle->pDriver = nullptr;
 
       if (IsPlayer() && m_pMyVehicle->GetStatus() != STATUS_WRECKED)
         m_pMyVehicle->SetStatus(STATUS_ABANDONED);
@@ -5295,7 +5228,7 @@ void CPed::FlagToDestroyWhenNextProcessed() {
     if (IsVehiclePointerValid(m_pMyVehicle)) {
       TIDYREF(m_pMyVehicle, (CEntity **)&m_pMyVehicle);
     }
-    m_pMyVehicle = NULL;
+    m_pMyVehicle = nullptr;
 
     if (CharCreatedBy == MISSION_CHAR)
       SetPedState(PED_DEAD);
@@ -5322,10 +5255,10 @@ void CPed::SetRadioStation() {
 CEntity *CPed::AttachPedToEntity(CEntity *pEnt, CVector vecPos, uint16 nHeading,
                                  float fHeadingLimit, eWeaponType nWeaponType) {
   if (!pEnt)
-    return NULL;
+    return nullptr;
 
   if (m_nPedFlags.bInVehicle)
-    return NULL;
+    return nullptr;
 
   m_pAttachToEntity = pEnt;
   REGREF(m_pAttachToEntity, &m_pAttachToEntity);
@@ -5378,7 +5311,7 @@ CEntity *CPed::AttachPedToBike(CEntity *pEnt, CVector vecPos, uint16 nHeading,
                                float fHeadingLimit, float fVerticalLimit,
                                eWeaponType nWeaponType) {
   if (!AttachPedToEntity(pEnt, vecPos, nHeading, fHeadingLimit, nWeaponType))
-    return NULL;
+    return nullptr;
 
   m_fAttachVerticalLimit = fVerticalLimit;
 
@@ -5388,7 +5321,7 @@ CEntity *CPed::AttachPedToBike(CEntity *pEnt, CVector vecPos, uint16 nHeading,
 // PC tests PED_DIE before PED_DEAD
 void CPed::DettachPedFromEntity() {
   CEntity *pTempEnt = m_pAttachToEntity;
-  m_pAttachToEntity = NULL;
+  m_pAttachToEntity = nullptr;
 
   if (GetPedState() == PED_DIE) {
     m_pNOCollisionVehicle = pTempEnt;
@@ -5492,7 +5425,7 @@ void CPed::PositionAttachedPed() {
     m_vecTurnSpeed = ((CPhysical *)m_pAttachToEntity)->m_vecTurnSpeed;
   }
 
-  m_pGroundPhysical = NULL;
+  m_pGroundPhysical = nullptr;
   SetIsStanding(true);
 }
 
@@ -5553,7 +5486,7 @@ void CPed::GetBonePosition(RwV3d &posn, uint32 boneTag,
   }
 
   pHierarchy = GetAnimHierarchyFromSkinClump((RpClump *)m_pRwObject);
-  if (pHierarchy == NULL) {
+  if (pHierarchy == nullptr) {
     *(CVector *)&posn = GetPosition();
     return;
   }
@@ -5593,7 +5526,7 @@ void CPed::GetTransformedBonePosition(RwV3d &posn, uint32 boneTag,
 void CPed::ReleaseCoverPoint() {
   if (m_pCoverPoint) {
     m_pCoverPoint->ReleaseCoverPointForPed(this);
-    m_pCoverPoint = NULL;
+    m_pCoverPoint = nullptr;
   }
 }
 
@@ -5601,10 +5534,10 @@ CTaskSimpleHoldEntity *CPed::GetHoldingTask() {
   CTaskSimpleHoldEntity *pTask =
       (CTaskSimpleHoldEntity *)GetPedIntelligence()->FindTaskActiveByType(
           CTaskTypes::TASK_SIMPLE_HOLD_ENTITY);
-  if (pTask == NULL) {
+  if (pTask == nullptr) {
     pTask = (CTaskSimpleHoldEntity *)GetPedIntelligence()->FindTaskActiveByType(
         CTaskTypes::TASK_SIMPLE_PICKUP_ENTITY);
-    if (pTask == NULL)
+    if (pTask == nullptr)
       pTask =
           (CTaskSimpleHoldEntity *)GetPedIntelligence()->FindTaskActiveByType(
               CTaskTypes::TASK_SIMPLE_PUTDOWN_ENTITY);
@@ -5614,7 +5547,7 @@ CTaskSimpleHoldEntity *CPed::GetHoldingTask() {
 
 CEntity *CPed::GetEntityThatThisPedIsHolding() {
   CTask *pTask = GetHoldingTask();
-  CEntity *pEntityBeingHeld = NULL;
+  CEntity *pEntityBeingHeld = nullptr;
 
   if (pTask) {
     pEntityBeingHeld = ((CTaskSimpleHoldEntity *)pTask)->GetEntityBeingHeld();
@@ -5685,7 +5618,7 @@ CEntity *CPed::GiveObjectToPedToHold(int32 modelIndex, bool8 dropCurrentObj) {
   }
 
   if (pTask && !giveObject)
-    return NULL;
+    return nullptr;
   else {
     CEntity *pEntity = new CObject(modelIndex, false);
     pEntity->SetPosition(GetPosition());
@@ -5790,7 +5723,7 @@ void CPed::StopPlayingHandSignal() {
       (CTaskComplexPlayHandSignalAnim *)GetPedIntelligence()
           ->FindTaskActiveByType(CTaskTypes::TASK_COMPLEX_HANDSIGNAL_ANIM);
   if (pTask)
-    pTask->MakeAbortable(this, CTask::ABORT_PRIORITY_URGENT, NULL);
+    pTask->MakeAbortable(this, CTask::ABORT_PRIORITY_URGENT, nullptr);
 }
 
 void CPed::SetPedState(const ePedState pedState) {

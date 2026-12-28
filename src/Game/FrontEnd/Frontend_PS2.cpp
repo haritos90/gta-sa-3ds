@@ -202,8 +202,9 @@ static const PS2Page PS2Pages[] = {
           {MENUOPT_JUMP, "FED_BL4", TI_ENTER, SCR_DISPLAY_OTHER, 57, 250,
            MENU_ALIGN_LEFT},
       }}},
-    // the PS2's 24: controller display (on foot or in a vehicle), Vibration and
-    // Invert Look, and PC's Controller Setup
+    // the PS2's 24: controller display (on foot or in a vehicle) and Invert
+    // Look (its Vibration is Controller Setup's, each player's: #5954), and
+    // PC's Controller Setup
     // below the controller's texts (PS2PrintController)
     {SCR_PS2_CONTROLS,
      {"FEH_CON",
@@ -212,8 +213,6 @@ static const PS2Page PS2Pages[] = {
       {
           {MENUOPT_ONOFF_CONTDISPLAY, "FEC_CDP", TI_OPTION, SCR_PS2_CONTROLS,
            57, 95, MENU_ALIGN_LEFT},
-          {MENUOPT_ONOFF_VIBRATION, "FEC_VIB", TI_OPTION, SCR_PS2_CONTROLS, 0,
-           0, MENU_ALIGN_LEFT},
           {MENUOPT_ONOFF_INVERT_CONTROLS, "FEC_ILU", TI_OPTION,
            SCR_PS2_CONTROLS, 0, 0, MENU_ALIGN_LEFT},
           {MENUOPT_JUMP, "FEO_CON", TI_ENTER, SCR_CONTROLLER_CONFIG_PC, 57, 352,
@@ -279,30 +278,19 @@ static void BuildScreensPS2() {
   SetParent(SCR_DELETEGAME, SCR_GAME, 2);
   SetParent(SCR_QUIT, SCR_GAME, 3);
   SetParent(SCR_AUDIO_MP3, SCR_AUDIO, 4);
-  SetParent(SCR_CONTROLLER_CONFIG_PC, SCR_PS2_CONTROLS, 3);
+  // the Controller page's third row since Vibration left it (#5954)
+  SetParent(SCR_CONTROLLER_CONFIG_PC, SCR_PS2_CONTROLS, 2);
   // Display's pages (#5683) go back to the Display page's rows, as PC's go back
   // to Display Setup's
   for (Int32 i = 0; i < (Int32)(sizeof(PS2SubPages) / sizeof(PS2SubPages[0]));
        i++)
     PS2Respace(PS2SubPages[i]);
 
-  // Vibration is the Controller page's own row here (the PS2's, the same
-  // switch: m_PrefsUseVibration and the registry's "Vibration"), so Controller
-  // Setup has none, as PC's before #5638: its row is taken out and Restore
-  // Defaults goes back to PC's place (the user's choice, 2026-12-14: one
-  // Vibration row in each style)
-  sMenuEntry *pEntries = aScreensPS2[SCR_CONTROLLER_CONFIG_PC].m_aEntries;
-  for (Int32 i = 0; i < NUM_MENU_ENTRIES; i++) {
-    if (pEntries[i].m_nAction != MENUOPT_ONOFF_VIBRATION)
-      continue;
-    memmove(&pEntries[i], &pEntries[i + 1],
-            (NUM_MENU_ENTRIES - 1 - i) * sizeof(sMenuEntry));
-    memset(&pEntries[NUM_MENU_ENTRIES - 1], 0, sizeof(sMenuEntry));
-    if (pEntries[i].m_nAction == MENUOPT_JUMP &&
-        pEntries[i].m_nTargetMenu == SCR_DEFAULT_CONTROLS)
-      pEntries[i].m_nY = 275;
-    break;
-  }
+  // Vibration is each player's (#5954), so it's Controller Setup's row in this
+  // style too, under its Player row: the Controller page's (the PS2's, which
+  // #5680 kept there and #5638's Controller Setup row then left out) went,
+  // so there's still one Vibration row in each style (the user's choice,
+  // 2026-12-14)
   bScreensPS2Built = true;
 }
 
@@ -685,19 +673,19 @@ static const struct {
   const char *pKeyName; // with the keyboard, or NULL
 } PS2Buttons[] = {
     {'x', JOYBUTTON_TWO, PAD_GLYPH_FACE_A, "ENTER"},
-    {'o', JOYBUTTON_ONE, PAD_GLYPH_FACE_B, NULL},
-    {'q', JOYBUTTON_THREE, PAD_GLYPH_FACE_X, NULL},
+    {'o', JOYBUTTON_ONE, PAD_GLYPH_FACE_B, nullptr},
+    {'q', JOYBUTTON_THREE, PAD_GLYPH_FACE_X, nullptr},
     {'t', JOYBUTTON_FOUR, PAD_GLYPH_FACE_Y, "ESC"},
-    {'m', JOYBUTTON_FIVE, PAD_GLYPH_LTRIGGER, NULL},
-    {'v', JOYBUTTON_SIX, PAD_GLYPH_RTRIGGER, NULL},
-    {'k', JOYBUTTON_SEVEN, PAD_GLYPH_LSHOULDER, NULL},
-    {'j', JOYBUTTON_EIGHT, PAD_GLYPH_RSHOULDER, NULL},
-    {'a', JOYBUTTON_TEN, PAD_GLYPH_LSTICK_PRESS, NULL},
-    {'c', JOYBUTTON_ELEVEN, PAD_GLYPH_RSTICK_PRESS, NULL},
-    {'u', JOYBUTTON_THIRTEEN, PAD_GLYPH_DPAD_UP, NULL},
-    {'>', JOYBUTTON_FOURTEEN, PAD_GLYPH_DPAD_RIGHT, NULL},
-    {'d', JOYBUTTON_FIFTHTEEN, PAD_GLYPH_DPAD_DOWN, NULL},
-    {'<', JOYBUTTON_SIXTEEN, PAD_GLYPH_DPAD_LEFT, NULL},
+    {'m', JOYBUTTON_FIVE, PAD_GLYPH_LTRIGGER, nullptr},
+    {'v', JOYBUTTON_SIX, PAD_GLYPH_RTRIGGER, nullptr},
+    {'k', JOYBUTTON_SEVEN, PAD_GLYPH_LSHOULDER, nullptr},
+    {'j', JOYBUTTON_EIGHT, PAD_GLYPH_RSHOULDER, nullptr},
+    {'a', JOYBUTTON_TEN, PAD_GLYPH_LSTICK_PRESS, nullptr},
+    {'c', JOYBUTTON_ELEVEN, PAD_GLYPH_RSTICK_PRESS, nullptr},
+    {'u', JOYBUTTON_THIRTEEN, PAD_GLYPH_DPAD_UP, nullptr},
+    {'>', JOYBUTTON_FOURTEEN, PAD_GLYPH_DPAD_RIGHT, nullptr},
+    {'d', JOYBUTTON_FIFTHTEEN, PAD_GLYPH_DPAD_DOWN, nullptr},
+    {'<', JOYBUTTON_SIXTEEN, PAD_GLYPH_DPAD_LEFT, nullptr},
 };
 
 // the glyph token for a PS2 button on the pad in use, false when the glyphs
@@ -874,7 +862,7 @@ static char *PS2HelperString(const char *pKey, bool bPad = false) {
   CMessages::InsertPlayerControlKeysInString(buffer);
   // $GTASA_PS2_MENU_TRACE: each prompt as it's made, when it changes, with its
   // mode and the bytes past ASCII
-  static const bool trace = getenv("GTASA_PS2_MENU_TRACE") != NULL;
+  static const bool trace = getenv("GTASA_PS2_MENU_TRACE") != nullptr;
   if (trace) {
     static char last[16][512];
     const Int32 slot = (Int32)(((uintptr_t)pKey >> 3) % 16);
@@ -1079,7 +1067,7 @@ void CMenuManager::PS2PrintController() {
       {"FEC_ATT", "FEC_FWE", "FEC_DUW", "FEC_FWE"},
       {"FEC_RUN", "FEC_RN2", "FEC_SWF", "FEC_RN2"},
       {"FEC_PAU"},
-      {NULL},
+      {nullptr},
   };
   static const char *const InVehicle[19][4] = {
       {"FEC_LL", "FEC_RL"},
@@ -1141,7 +1129,7 @@ void CMenuManager::PS2PrintController() {
   const float scaleY = StretchY(0.7f);
   const float glyphWidth = CPadGlyphs::Width(scaleY);
   for (Int32 i = 0; i < 18; i++) {
-    const char *pKey = NULL;
+    const char *pKey = nullptr;
     if (Texts[i].glyph == PAD_GLYPH_LSTICK ||
         Texts[i].glyph == PAD_GLYPH_RSTICK) {
       uint8 page = ControllerPage % 4;

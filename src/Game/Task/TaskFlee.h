@@ -20,13 +20,13 @@ class CVehicle;
 class CTaskComplexWanderFlee : public CTaskComplexWander {
 public:
   CTaskComplexWanderFlee(const int iMoveState, const UINT8 iDir);
-  virtual ~CTaskComplexWanderFlee();
-  virtual CTask *Clone() const {
+  ~CTaskComplexWanderFlee() override;
+  CTask *Clone() const override {
     return new CTaskComplexWanderFlee(m_iMoveState, m_iDir);
   }
-  virtual int GetWanderType() const { return WANDER_TYPE_FLEE; }
-  virtual void ScanForStuff(CPed *pPed) {}
-  virtual CTask *ControlSubTask(CPed *pPed);
+  int GetWanderType() const override { return WANDER_TYPE_FLEE; }
+  void ScanForStuff(CPed *pPed) override {}
+  CTask *ControlSubTask(CPed *pPed) override;
 };
 
 // the fleeing tasks' looks: a 5 in 100 chance of looking back at the point fled
@@ -64,19 +64,19 @@ private:
 public:
   CTaskComplexFleePoint(const CVector &vFleePos, const bool bScream,
                         const float fSafeDistance, const int iFleeTime);
-  virtual ~CTaskComplexFleePoint();
-  virtual CTask *Clone() const {
+  ~CTaskComplexFleePoint() override;
+  CTask *Clone() const override {
     return new CTaskComplexFleePoint(m_vFleePos, m_bScream, m_fSafeDistance,
                                      m_iFleeTime);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_FLEE_POINT;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   void SetFleePosition(const CVector &vFleePos, const float fSafeDistance,
                        const bool bScream);
 
@@ -107,18 +107,18 @@ public:
                          const float fSafeDistance, const int iFleeTime,
                          const int iEntityPosCheckPeriod,
                          const float fEntityPosChangeThreshold);
-  virtual ~CTaskComplexFleeEntity();
-  virtual CTask *Clone() const {
+  ~CTaskComplexFleeEntity() override;
+  CTask *Clone() const override {
     return new CTaskComplexFleeEntity(m_pFleeEntity, m_bScream, m_fSafeDistance,
                                       m_iFleeTime, m_iEntityPosCheckPeriod,
                                       m_fEntityPosChangeThreshold);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_FLEE_ENTITY;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   const CEntity *GetFleeEntity() const { return m_pFleeEntity; }
 
 private:
@@ -145,19 +145,19 @@ private:
 public:
   CTaskComplexSmartFleePoint(const CVector &vFleePos, const bool bScream,
                              const float fSafeDistance, const int iFleeTime);
-  virtual ~CTaskComplexSmartFleePoint();
-  virtual CTask *Clone() const {
+  ~CTaskComplexSmartFleePoint() override;
+  CTask *Clone() const override {
     return new CTaskComplexSmartFleePoint(m_vFleePos, m_bScream,
                                           m_fSafeDistance, m_iFleeTime);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_SMART_FLEE_POINT;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   void SetFleePosition(const CVector &vFleePos, const float fSafeDistance,
                        const bool bScream);
   void SetMoveState(const int iMoveState) { m_iMoveState = iMoveState; }
@@ -193,20 +193,20 @@ public:
                               const float fSafeDistance, const int iFleeTime,
                               const int iEntityPosCheckPeriod,
                               const float fEntityPosChangeThreshold);
-  virtual ~CTaskComplexSmartFleeEntity();
-  virtual CTask *Clone() const {
+  ~CTaskComplexSmartFleeEntity() override;
+  CTask *Clone() const override {
     CTaskComplexSmartFleeEntity *p = new CTaskComplexSmartFleeEntity(
         m_pFleeEntity, m_bScream, m_fSafeDistance, m_iFleeTime,
         m_iEntityPosCheckPeriod, m_fEntityPosChangeThreshold);
     p->SetMoveState(m_iMoveState);
     return p;
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_SMART_FLEE_ENTITY;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   const CEntity *GetFleeEntity() const { return m_pFleeEntity; }
   void SetMoveState(const int iMoveState) { m_iMoveState = iMoveState; }
 
@@ -230,21 +230,21 @@ public:
                            const int iShootTime, const int iShootRecoverTime,
                            const int iEntityPosCheckPeriod,
                            const float fEntityPosChangeThreshold);
-  virtual ~CTaskComplexFleeShooting();
-  virtual CTask *Clone() const {
+  ~CTaskComplexFleeShooting() override;
+  CTask *Clone() const override {
     return new CTaskComplexFleeShooting(
         m_pFleeEntity, m_bScream, m_fSafeDistance, m_iFleeTime, m_iShootTime,
         m_iShootRecoverTime, m_iEntityPosCheckPeriod,
         m_fEntityPosChangeThreshold);
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual int GetTaskType() const {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_FLEE_SHOOTING;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 };
 
 class CTaskComplexFleeAnyMeans : public CTaskComplexSmartFleeEntity {
@@ -268,19 +268,19 @@ public:
       const int iEntityPosCheckPeriod,
       const float fEntityPosChangeThreshold =
           CTaskComplexSmartFleeEntity::ms_fEntityPosChangeThreshold);
-  virtual ~CTaskComplexFleeAnyMeans();
-  virtual CTask *Clone() const {
+  ~CTaskComplexFleeAnyMeans() override;
+  CTask *Clone() const override {
     return new CTaskComplexFleeAnyMeans(
         m_pFleeEntity, m_bAttackWhileFleeing, m_fSafeDistance, m_iFleeTime,
         m_iShootTime, m_iShootRecoverTime, m_fStealCarDist,
         m_iEntityPosCheckPeriod, m_fEntityPosChangeThreshold);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_FLEE_ANY_MEANS;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 
 private:
   CTask *CreateSubTask(const int iSubTaskType, CPed *pPed) const;

@@ -73,14 +73,14 @@ class CTaskInteriorBeInHouse : public CTaskComplex {
 
 public:
   CTaskInteriorBeInHouse(InteriorGroup_c *pInteriorGroup);
-  virtual ~CTaskInteriorBeInHouse();
-  virtual CTask *Clone() const;
-  virtual int GetTaskType() const {
+  ~CTaskInteriorBeInHouse() override;
+  CTask *Clone() const override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_INTERIOR_BE_IN_HOUSE;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 
 private:
   void GetInfoForPedToUse(CPed *pPed, int32 *pTime);
@@ -93,14 +93,14 @@ class CTaskInteriorBeInOffice : public CTaskComplex {
 
 public:
   CTaskInteriorBeInOffice(InteriorGroup_c *pInteriorGroup);
-  virtual ~CTaskInteriorBeInOffice();
-  virtual CTask *Clone() const;
-  virtual int GetTaskType() const {
+  ~CTaskInteriorBeInOffice() override;
+  CTask *Clone() const override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_INTERIOR_BE_IN_OFFICE;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 
 private:
   void GetInfoForPedToUse(int32 *pTime);
@@ -113,13 +113,13 @@ class CTaskInteriorBeInShop : public CTaskComplexWander {
 
 public:
   CTaskInteriorBeInShop(InteriorGroup_c *pInteriorGroup);
-  virtual ~CTaskInteriorBeInShop();
-  virtual CTask *Clone() const;
-  virtual int GetWanderType() const { return WANDER_TYPE_SHOP; }
-  virtual int GetTaskType() const {
+  ~CTaskInteriorBeInShop() override;
+  CTask *Clone() const override;
+  int GetWanderType() const override { return WANDER_TYPE_SHOP; }
+  int GetTaskType() const override {
     return CTaskTypes::TASK_INTERIOR_BE_IN_SHOP;
   }
-  virtual void ScanForStuff(CPed *pPed);
+  void ScanForStuff(CPed *pPed) override;
 };
 
 class CTaskInteriorShopKeeper : public CTaskComplex {
@@ -134,14 +134,14 @@ private:
 
 public:
   CTaskInteriorShopKeeper(InteriorGroup_c *pInteriorGroup, bool8 isSetup);
-  virtual ~CTaskInteriorShopKeeper();
-  virtual CTask *Clone() const;
-  virtual int GetTaskType() const {
+  ~CTaskInteriorShopKeeper() override;
+  CTask *Clone() const override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_INTERIOR_SHOPKEEPER;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 };
 
 class CTaskInteriorGoToInfo : public CTaskComplex {
@@ -152,14 +152,14 @@ class CTaskInteriorGoToInfo : public CTaskComplex {
 public:
   CTaskInteriorGoToInfo(InteriorInfo_t *pInteriorInfo, Interior_c *pInterior,
                         bool8 doInstantly);
-  virtual ~CTaskInteriorGoToInfo();
-  virtual CTask *Clone() const;
-  virtual int GetTaskType() const {
+  ~CTaskInteriorGoToInfo() override;
+  CTask *Clone() const override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_INTERIOR_GOTO_INFO;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 };
 
 class CTaskInteriorUseInfo : public CTaskComplex {
@@ -171,14 +171,16 @@ class CTaskInteriorUseInfo : public CTaskComplex {
 public:
   CTaskInteriorUseInfo(InteriorInfo_t *pInteriorInfo, Interior_c *pInterior,
                        int32 duration, bool8 doInstantly);
-  virtual ~CTaskInteriorUseInfo();
-  virtual CTask *Clone() const;
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual int GetTaskType() const { return CTaskTypes::TASK_INTERIOR_USE_INFO; }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  ~CTaskInteriorUseInfo() override;
+  CTask *Clone() const override;
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  int GetTaskType() const override {
+    return CTaskTypes::TASK_INTERIOR_USE_INFO;
+  }
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 };
 
 class CTaskInteriorSitInChair : public CTaskSimple {
@@ -195,14 +197,14 @@ class CTaskInteriorSitInChair : public CTaskSimple {
 public:
   CTaskInteriorSitInChair(int32 duration, InteriorInfo_t *pInteriorInfo,
                           bool8 doInstantly);
-  virtual ~CTaskInteriorSitInChair();
-  virtual CTask *Clone() const;
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual int GetTaskType() const {
+  ~CTaskInteriorSitInChair() override;
+  CTask *Clone() const override;
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_INTERIOR_SIT_ON_CHAIR;
   }
-  virtual bool ProcessPed(CPed *pPed);
+  bool ProcessPed(CPed *pPed) override;
 
 private:
   static void FinishAnimCB(CAnimBlendAssociation *pAnim, void *pData);
@@ -224,14 +226,14 @@ class CTaskInteriorLieInBed : public CTaskSimple {
 public:
   CTaskInteriorLieInBed(int32 duration, InteriorInfo_t *pInteriorInfo,
                         bool8 rightHandSide, bool8 doInstantly);
-  virtual ~CTaskInteriorLieInBed();
-  virtual CTask *Clone() const;
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual int GetTaskType() const {
+  ~CTaskInteriorLieInBed() override;
+  CTask *Clone() const override;
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_INTERIOR_LIE_IN_BED;
   }
-  virtual bool ProcessPed(CPed *pPed);
+  bool ProcessPed(CPed *pPed) override;
 
 private:
   static void FinishAnimCB(CAnimBlendAssociation *pAnim, void *pData);
@@ -252,14 +254,14 @@ class CTaskInteriorSitAtDesk : public CTaskSimple {
 public:
   CTaskInteriorSitAtDesk(int32 duration, InteriorInfo_t *pInteriorInfo,
                          bool8 doInstantly);
-  virtual ~CTaskInteriorSitAtDesk();
-  virtual CTask *Clone() const;
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual int GetTaskType() const {
+  ~CTaskInteriorSitAtDesk() override;
+  CTask *Clone() const override;
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_INTERIOR_SIT_AT_DESK;
   }
-  virtual bool ProcessPed(CPed *pPed);
+  bool ProcessPed(CPed *pPed) override;
 
 private:
   void StartRandomLoopAnim(CPed *pPed, float blendSpeed);

@@ -32,7 +32,7 @@ Int32 CFormation::m_aFinalPedLinkToDestinations[FORMATION_MAX_PEDS];
 void CPedList::Empty() {
   m_nMembers = 0;
   for (Int32 i = 0; i < CPedList::MAX_NUM_PEDS; i++)
-    m_aMembers[i] = NULL;
+    m_aMembers[i] = nullptr;
 }
 
 void CPedList::BuildListFromGroup_NoLeader(
@@ -49,7 +49,7 @@ void CPedList::BuildListFromGroup_NoLeader(
   }
 
   for (i = m_nMembers; i < CPedList::MAX_NUM_PEDS; i++) {
-    m_aMembers[i] = NULL;
+    m_aMembers[i] = nullptr;
   }
 }
 
@@ -67,7 +67,7 @@ void CPedList::BuildListFromGroup_NotInCar_NoLeader(
   }
 
   for (i = m_nMembers; i < CPedList::MAX_NUM_PEDS; i++) {
-    m_aMembers[i] = NULL;
+    m_aMembers[i] = nullptr;
   }
 }
 
@@ -86,7 +86,7 @@ void CPedList::BuildListOfPedsOfPedType(Int32 PedType) {
   }
 
   for (i = m_nMembers; i < CPedList::MAX_NUM_PEDS; i++) {
-    m_aMembers[i] = NULL;
+    m_aMembers[i] = nullptr;
   }
 }
 
@@ -95,7 +95,7 @@ void CPedList::RemovePedsThatDontListenToPlayer() {
 
   for (i = 0; i < Num; i++) {
     if (m_aMembers[i]->m_nPedFlags.bDoesntListenToPlayerGroupCommands) {
-      m_aMembers[i] = NULL;
+      m_aMembers[i] = nullptr;
       m_nMembers--;
     }
   }
@@ -111,9 +111,9 @@ void CPedList::RemovePedsAttackingPedType(Int32 PedType) {
         (CTaskComplexKillPedOnFoot *)m_aMembers[i]
             ->GetPedIntelligence()
             ->FindTaskByType(CTaskTypes::TASK_COMPLEX_KILL_PED_ON_FOOT);
-    if (pCurrentTask == NULL || pCurrentTask->GetTargetPed() == NULL ||
+    if (pCurrentTask == nullptr || pCurrentTask->GetTargetPed() == nullptr ||
         pCurrentTask->GetTargetPed()->GetPedType() != PedType) {
-      m_aMembers[i] = NULL;
+      m_aMembers[i] = nullptr;
       m_nMembers--;
     }
   }
@@ -125,7 +125,7 @@ void CPedList::ExtractPedsWithGuns(CPedList &SourcePedList) {
   for (Int32 i = 0; i < SourcePedList.m_nMembers; i++) {
     if (!SourcePedList.m_aMembers[i]->GetWeapon()->IsTypeMelee()) {
       AddMember(SourcePedList.m_aMembers[i]);
-      SourcePedList.m_aMembers[i] = NULL;
+      SourcePedList.m_aMembers[i] = nullptr;
       SourcePedList.m_nMembers--;
     }
   }
@@ -143,7 +143,7 @@ void CPedList::FillUpHoles() {
   }
 
   for (ReadPos = WritePos; ReadPos < CPedList::MAX_NUM_PEDS; ReadPos++) {
-    m_aMembers[ReadPos] = NULL;
+    m_aMembers[ReadPos] = nullptr;
   }
 }
 

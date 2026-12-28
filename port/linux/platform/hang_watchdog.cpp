@@ -73,7 +73,6 @@ int CurrentTid() { return (int)syscall(SYS_gettid); }
 // ---- the main thread's progress, and the watchdog ----
 
 volatile unsigned long long lastBeat;
-volatile unsigned beats;
 volatile int userWaits; // PortHangWaitForUser's: the main thread waits for the
                         // user, which isn't a hang
 int mainTid;
@@ -160,11 +159,13 @@ void LoadSymbolsLocked() {
   if (!file)
     return;
   char line[4096];
+  // (read once, under symbolsLock: a report waits for the symbols)
+  // NOLINTNEXTLINE(clang-analyzer-unix.BlockInCriticalSection)
   while (fgets(line, sizeof(line), file)) {
     if (line[0] == '#') {
       const char *base = strstr(line, ", base ");
       if (base)
-        symbolsBase = strtoul(base + 7, NULL, 16);
+        symbolsBase = strtoul(base + 7, nullptr, 16);
       continue;
     }
     char *end;
@@ -324,7 +325,7 @@ std::string ThreadSyscall(int tid) {
     }
     return said;
   }
-  const char *name = NULL;
+  const char *name = nullptr;
   switch (number) {
 #if defined(SYS_poll)
   case SYS_poll:
@@ -392,7 +393,7 @@ WaitRecord *RecordOf(int tid) {
        record = record->next)
     if (record->tid == tid)
       return record;
-  return NULL;
+  return nullptr;
 }
 
 // ---- the report ----
@@ -438,15 +439,15 @@ const char *SignalName(int signal) {
 
 // A hang's report (crash NULL), or a crash's: the crashing thread's backtrace
 // is the one its handler took
-void Report(const char *why, const PortCrash *crash = NULL) {
+void Report(const char *why, const PortCrash *crash = nullptr) {
   LoadSymbols();
   const char *prefix = crash ? "crash" : "hang watchdog";
-  char *text = NULL;
+  char *text = nullptr;
   size_t length = 0;
   FILE *out = open_memstream(&text, &length);
   if (!out)
     return;
-  time_t wall = time(NULL);
+  time_t wall = time(nullptr);
   struct tm local;
   localtime_r(&wall, &local);
   char stamp[32];
@@ -507,7 +508,7 @@ void Report(const char *why, const PortCrash *crash = NULL) {
     char line[512];
     WaitRecord *record = RecordOf(tid);
     const char *what =
-        record ? __atomic_load_n(&record->what, __ATOMIC_ACQUIRE) : NULL;
+        record ? __atomic_load_n(&record->what, __ATOMIC_ACQUIRE) : nullptr;
     if (what) {
       snprintf(line, sizeof(line), "  waiting on %s", what);
       body += line;
@@ -625,7 +626,7 @@ pthread_mutex_t reportLock = PTHREAD_MUTEX_INITIALIZER;
 volatile int exiting;
 
 // a report, unless the game is exiting; false if none was made
-bool ReportUnlessExiting(const char *why, const PortCrash *crash = NULL) {
+bool ReportUnlessExiting(const char *why, const PortCrash *crash = nullptr) {
   pthread_mutex_lock(&reportLock);
   bool report = !__atomic_load_n(&exiting, __ATOMIC_ACQUIRE);
   if (report)
@@ -700,7 +701,7 @@ void *WatchdogMain(void *) {
                   (beat - stallStart) / 1e9);
     }
   }
-  return NULL;
+  return nullptr;
 }
 
 } // namespace
@@ -724,10 +725,10 @@ void PortHangWatchdogStart(void (*describe)(char *text, unsigned size)) {
   memset(&action, 0, sizeof(action));
   action.sa_handler = CaptureHandler;
   action.sa_flags = SA_RESTART;
-  sigaction(captureSignal, &action, NULL);
+  sigaction(captureSignal, &action, nullptr);
   action.sa_handler = DemandHandler;
-  sigaction(SIGQUIT, &action, NULL);
-  sigaction(SIGUSR1, &action, NULL);
+  sigaction(SIGQUIT, &action, nullptr);
+  sigaction(SIGUSR1, &action, nullptr);
   PortHangBeat();
   atexit(StopReports);
   // the watchdog's own thread takes neither signal: they're for the others, and
@@ -739,11 +740,11 @@ void PortHangWatchdogStart(void (*describe)(char *text, unsigned size)) {
   sigaddset(&blocked, SIGUSR1);
   pthread_sigmask(SIG_BLOCK, &blocked, &previous);
   pthread_t thread;
-  if (pthread_create(&thread, NULL, WatchdogMain, NULL) == 0) {
+  if (pthread_create(&thread, nullptr, WatchdogMain, nullptr) == 0) {
     pthread_setname_np(thread, "HangWatchdog");
     pthread_detach(thread);
   }
-  pthread_sigmask(SIG_SETMASK, &previous, NULL);
+  pthread_sigmask(SIG_SETMASK, &previous, nullptr);
 }
 
 bool PortHangWatchdogCrashReport(const PortCrash *crash, unsigned timeoutMs) {
@@ -759,7 +760,7 @@ bool PortHangWatchdogCrashReport(const PortCrash *crash, unsigned timeoutMs) {
     if (__atomic_load_n(&crashDone, __ATOMIC_ACQUIRE))
       return true;
     struct timespec wait = {0, 10000000};
-    nanosleep(&wait, NULL);
+    nanosleep(&wait, nullptr);
   }
   return false;
 }

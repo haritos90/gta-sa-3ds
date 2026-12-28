@@ -38,24 +38,6 @@ CStack<int32, 16> CMemoryMgr::m_idStack;
 int32 CMemoryMgr::m_id;
 int32 *CMemoryMgr::m_pMemUsedArray;
 int32 *CMemoryMgr::m_pBlockArray;
-// real name unknown: nothing in the original refers to c87b10-c87b13, ahead of
-// m_pBlockArray, so it's defined last (was the end of MemoryHeap.cpp's row);
-// the section is 8-aligned for gMainHeap (c87b40)
-int32 memoryMgrUnreferencedWord;
-
-// CreateSemaphoreA, for fuckoff below: nothing else in this file uses the
-// Windows API. winbase.h's MoveMemory macro (RtlMoveMemory) would rename
-// CMemoryMgr::MoveMemory below, so it goes.
-#include <windows.h>
-#undef MoveMemory
-
-// A PC-only function with no name or use in any source (was FAKEMATCH #2926;
-// closed as unimprovable, maintainer 2026-11-19) fuckoff is written as a free
-// function: nothing in the exe refers to it, so its class, name and parameters
-// are unknown, and only its address puts it here, ahead of the file's other
-// functions (72f380). The two empty stubs after it (EmptyMemoryMgrFunction1 and
-// 2) are gone, as nothing called them (#5752).
-HANDLE fuckoff() { return CreateSemaphoreA(NULL, 1, 1, NULL); }
 
 void CMemoryMgr::Init() {}
 
@@ -221,7 +203,7 @@ void CMemoryMgr::RegisterMalloc(void *pMem) {
 }
 
 void CMemoryMgr::RegisterFree(void *pMem) {
-  if (pMem == NULL)
+  if (pMem == nullptr)
     return;
 
   int32 size = CMemoryHeap::GetBlockSize(pMem);

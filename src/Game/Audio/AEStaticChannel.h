@@ -25,15 +25,15 @@ public:
   CAEStaticChannel(IDirectSound *pDirectSound, UInt16 channelID,
                    Bool8 bHardwareMixing, UInt32 frequency,
                    UInt16 bitsPerSample);
-  virtual ~CAEStaticChannel();
+  ~CAEStaticChannel() override;
   Bool8 SetAudioData(void *buffer, UInt32 numBytes, UInt16 SoundID,
                      Int16 BankSlotID, Int16 loopStartOffset,
                      UInt16 SampleRate);
-  virtual void Service();
-  virtual Bool8 IsSoundPlaying();
-  virtual long int GetPlayTime();
-  virtual long int GetLength();
-  virtual void Play(Int16 StartOffsetMs, Int8 SoundFlags, float freqFac);
-  virtual void SynchPlayback();
-  virtual void Stop();
+  void Service() override;
+  Bool8 IsSoundPlaying() override;
+  long int GetPlayTime() override;
+  long int GetLength() override;
+  void Play(Int16 StartOffsetMs, Int8 SoundFlags, float freqFac) override;
+  void SynchPlayback() override;
+  void Stop() override;
 };

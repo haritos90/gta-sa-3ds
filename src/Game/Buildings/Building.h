@@ -18,9 +18,9 @@ public:
 class CAnimatedBuilding : public CBuilding {
 public:
   CAnimatedBuilding() {}
-  virtual void ProcessControl() {}                               // vtable 10
-  virtual void ProcessCollision() { SetIsInSafePosition(true); } // vtable 11
-  virtual void PreRender();                                      // vtable 17
+  void ProcessControl() override {}                               // vtable 10
+  void ProcessCollision() override { SetIsInSafePosition(true); } // vtable 11
+  void PreRender() override;                                      // vtable 17
 };
 
 // Building.cpp's: whether a building pointer points at a live building in its

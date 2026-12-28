@@ -9,7 +9,7 @@
 struct RpHAnimBlendInterpFrame;
 struct AnimBlendFrameData;
 
-typedef void (*AnimBlendFrameCallback)(AnimBlendFrameData *, void *);
+using AnimBlendFrameCallback = void (*)(AnimBlendFrameData *, void *);
 
 // AnimBlendFrameData::Flags bits: not in the DWARF (macros?); names ours, not
 // the original's (unconfirmed), as Android has them. On frame 0,

@@ -49,7 +49,7 @@ static GLuint currentSize;
 static int liveArrays;
 
 void emu_ArraysReset() {
-  currentVertices = NULL;
+  currentVertices = nullptr;
   currentSize = 0;
 }
 
@@ -140,10 +140,10 @@ RwBool RwStreamFindChunk(RwStream *, RwUInt32, RwUInt32 *, RwUInt32 *) {
   return FALSE;
 }
 RwUInt32 RwStreamRead(RwStream *, void *, RwUInt32) { return 0; }
-RwStream *RwStreamReadInt32(RwStream *, RwInt32 *, RwUInt32) { return NULL; }
-RwStream *RwStreamWrite(RwStream *, const void *, RwUInt32) { return NULL; }
+RwStream *RwStreamReadInt32(RwStream *, RwInt32 *, RwUInt32) { return nullptr; }
+RwStream *RwStreamWrite(RwStream *, const void *, RwUInt32) { return nullptr; }
 RwStream *RwStreamWriteInt32(RwStream *, const RwInt32 *, RwUInt32) {
-  return NULL;
+  return nullptr;
 }
 
 // the pipeline: one node, whose callbacks _rpSkinOpenGLPipelineCreate sets are
@@ -319,8 +319,8 @@ int main() {
   _rpSkinGlobals.matrixCache.aligned = cache;
   engine.memoryFuncs.rwmalloc = TestMalloc;
 
-  CHECK(_rpSkinOpenGLPipelineCreate(rpSKINTYPEGENERIC, NULL) != NULL);
-  CHECK(skinInstanceCB != NULL && skinReinstanceCB != NULL);
+  CHECK(_rpSkinOpenGLPipelineCreate(rpSKINTYPEGENERIC, nullptr) != nullptr);
+  CHECK(skinInstanceCB != nullptr && skinReinstanceCB != nullptr);
   if (!skinInstanceCB || !skinReinstanceCB)
     return 1;
 

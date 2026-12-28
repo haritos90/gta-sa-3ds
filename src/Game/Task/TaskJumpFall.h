@@ -47,14 +47,14 @@ class CTaskSimpleGetUp : public CTaskSimple {
 
 public:
   CTaskSimpleGetUp();
-  virtual ~CTaskSimpleGetUp();                                    // vtable 0
-  virtual CTask *Clone() const { return new CTaskSimpleGetUp(); } // vtable 2
-  virtual int GetTaskType() const {
+  ~CTaskSimpleGetUp() override;                                    // vtable 0
+  CTask *Clone() const override { return new CTaskSimpleGetUp(); } // vtable 2
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_GET_UP;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   bool HasPedGotUp() const { return m_bHasPedGotUp; }
   CAnimBlendAssociation *GetAnim() { return m_pAnim; }
   static void FinishAnimGetUpCB(CAnimBlendAssociation *pAnim, void *pData);
@@ -69,16 +69,16 @@ private:
 class CTaskComplexGetUpAndStandStill : public CTaskComplex {
 public:
   CTaskComplexGetUpAndStandStill();
-  virtual ~CTaskComplexGetUpAndStandStill(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexGetUpAndStandStill() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexGetUpAndStandStill();
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_GET_UP_AND_STAND_STILL;
   } // vtable 5
-  virtual CTask *CreateNextSubTask(CPed *pPed);  // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed); // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);     // vtable 12
+  CTask *CreateNextSubTask(CPed *pPed) override;  // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override; // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;     // vtable 12
   // libGTASA's DWARF declares this (TaskJumpFall.h:91); no libGTASA unit
   // defines it
   static CTask *CreateTask();
@@ -110,16 +110,16 @@ private:
 
 public:
   CTaskSimpleFall(const AnimationId, const AssocGroupId, uint32);
-  virtual ~CTaskSimpleFall(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleFall() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleFall(m_animID, m_animGroup, m_nPauseLength);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_FALL;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   CAnimBlendAssociation *GetAnim() { return m_pAnim; }
   bool GetIsFinished() { return m_bIsFinished; }
   static void FinishAnimFallCB(CAnimBlendAssociation *pAnim, void *pData);
@@ -141,18 +141,18 @@ class CTaskComplexFallAndGetUp : public CTaskComplex {
 public:
   CTaskComplexFallAndGetUp(const AnimationId, const AssocGroupId, const int);
   CTaskComplexFallAndGetUp(const int, const int);
-  virtual ~CTaskComplexFallAndGetUp(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexFallAndGetUp() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexFallAndGetUp(m_animID, m_animGroup, m_iDownTime);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_FALL_AND_GET_UP;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 12
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 12
   void SetDownTime(const int iDownTime);
   bool IsFalling() const;
 
@@ -171,18 +171,18 @@ class CTaskComplexFallAndStayDown : public CTaskComplex {
 public:
   CTaskComplexFallAndStayDown(const AnimationId, const AssocGroupId);
   CTaskComplexFallAndStayDown(const int);
-  virtual ~CTaskComplexFallAndStayDown(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexFallAndStayDown() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexFallAndStayDown(m_animID, m_animGroup);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_FALL_AND_STAY_DOWN;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 12
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 12
 private:
   CTask *CreateSubTask(const int iSubTaskType);
 };
@@ -210,16 +210,16 @@ class CTaskComplexInAirAndLand : public CTaskComplex {
 
 public:
   CTaskComplexInAirAndLand(bool, bool);
-  virtual ~CTaskComplexInAirAndLand(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexInAirAndLand() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexInAirAndLand(m_bIsJumping, m_bIsFallingToDeath);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_IN_AIR_AND_LAND;
   } // vtable 5
-  virtual CTask *CreateFirstSubTask(CPed *pPed); // vtable 11
-  virtual CTask *CreateNextSubTask(CPed *pPed);  // vtable 10
-  virtual CTask *ControlSubTask(CPed *pPed);     // vtable 12
+  CTask *CreateFirstSubTask(CPed *pPed) override; // vtable 11
+  CTask *CreateNextSubTask(CPed *pPed) override;  // vtable 10
+  CTask *ControlSubTask(CPed *pPed) override;     // vtable 12
   void DisableClimb() { m_bDisableClimb = true; }
   bool IsClimbDisabled() { return m_bDisableClimb; }
 };
@@ -262,17 +262,17 @@ private:
 
 public:
   CTaskSimpleInAir(bool, bool, bool);
-  virtual ~CTaskSimpleInAir(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleInAir() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleInAir(m_bIsJumping, m_bIsFallingToDeath,
                                 m_bTumbleWhilstFalling);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_IN_AIR;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   CEntity *HasPedFoundEdge() const { return m_pClimbEnt; }
   float GetFallVelocity() { return m_fFallVel; }
   static void DeleteInAirAnimCB(CAnimBlendAssociation *pAnim, void *pData);
@@ -299,16 +299,16 @@ class CTaskSimpleLand : public CTaskSimple {
 
 public:
   CTaskSimpleLand(const AnimationId);
-  virtual ~CTaskSimpleLand(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleLand() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleLand(m_animID);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_LAND;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   static void FinishAnimLandCB(CAnimBlendAssociation *pAnim, void *pData);
   bool8 LeftFootLanded();
   bool8 RightFootLanded();
@@ -344,20 +344,20 @@ private:
 
 public:
   CTaskComplexFallToDeath(const int, const CVector &, bool, bool);
-  virtual ~CTaskComplexFallToDeath(); // vtable 0
+  ~CTaskComplexFallToDeath() override; // vtable 0
   static bool CalcFall(CPed *pPed, int &iFallDir, bool &bOverRailing);
-  virtual CTask *Clone() const {
+  CTask *Clone() const override {
     return new CTaskComplexFallToDeath(
         m_NudgeDir, m_NudgeVec, m_bFallingOverRailing, m_bTumbleWhilstFalling);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_FALL_TO_DEATH;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual CTask *CreateNextSubTask(CPed *pPed);     // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed);    // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);        // vtable 12
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  CTask *CreateNextSubTask(CPed *pPed) override;     // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override;    // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;        // vtable 12
 private:
   CTask *CreateSubTask(const int);
 };
@@ -404,19 +404,19 @@ private:
 
 public:
   CTaskSimpleJump(const bool);
-  virtual ~CTaskSimpleJump(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleJump() override; // vtable 0
+  CTask *Clone() const override {
     CTaskSimpleJump *p = new CTaskSimpleJump(m_bForceEdgeSearch);
     p->m_bUsePlayerLaunchForce = m_bUsePlayerLaunchForce;
     return p;
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_JUMP;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
   void SetUsePlayerLaunchForce(const bool b) { m_bUsePlayerLaunchForce = b; }
-  virtual bool ProcessPed(CPed *pPed); // vtable 9
+  bool ProcessPed(CPed *pPed) override; // vtable 9
   static void FinishAnimLaunchCB(CAnimBlendAssociation *pAnim, void *pData);
   bool HasPedJumped() const { return m_bHasPedJumped; }
   bool HasPedHitHead() const { return m_bHasHitHead; }
@@ -445,20 +445,20 @@ public:
   };
 
   CTaskComplexJump(int32);
-  virtual ~CTaskComplexJump(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexJump() override; // vtable 0
+  CTask *Clone() const override {
     CTaskComplexJump *p = new CTaskComplexJump(m_nForceClimb);
     p->m_bUsePlayerLaunchForce = m_bUsePlayerLaunchForce;
     return p;
   } // vtable 2
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual int GetTaskType() const {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_JUMP;
   } // vtable 5
-  virtual CTask *CreateNextSubTask(CPed *pPed);  // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed); // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);     // vtable 12
+  CTask *CreateNextSubTask(CPed *pPed) override;  // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override; // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;     // vtable 12
   void SetUsePlayerLaunchForce(const bool b) { m_bUsePlayerLaunchForce = b; }
   // libGTASA's DWARF declares this (TaskJumpFall.h:632); no libGTASA unit
   // defines it
@@ -475,9 +475,9 @@ public:
   CTaskComplexClimb() : CTaskComplexJump(1) {}
   // inline virtuals: the original emits the vtable and these with script10.o
   // (no key function)
-  virtual ~CTaskComplexClimb() {}                                  // vtable 0
-  virtual CTask *Clone() const { return new CTaskComplexClimb(); } // vtable 2
-  virtual int GetTaskType() const {
+  ~CTaskComplexClimb() override {}                                  // vtable 0
+  CTask *Clone() const override { return new CTaskComplexClimb(); } // vtable 2
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_CLIMB;
   } // vtable 5
   // libGTASA's DWARF declares this (TaskJumpFall.h:669); no libGTASA unit
@@ -574,19 +574,19 @@ private:
 
 public:
   CTaskSimpleClimb(CEntity *, const CVector &, float, uint8, int8, const bool);
-  virtual ~CTaskSimpleClimb(); // vtable 0
+  ~CTaskSimpleClimb() override; // vtable 0
   static void Shutdown();
-  virtual CTask *Clone() const {
+  CTask *Clone() const override {
     return new CTaskSimpleClimb(m_pClimbEnt, m_vecHandholdPos,
                                 m_fHandholdHeading, m_nSurfaceType,
                                 m_nHeightForAnim, m_bForceClimb);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_CLIMB;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   static void DeleteAnimClimbCB(CAnimBlendAssociation *pAnim, void *pData);
   void GetCameraTargetPos(CPed *pPed, CVector &vecTarget);
   void GetCameraStickModifier(CPed *pPed, float &fAlpha, float &fBeta,
@@ -690,17 +690,17 @@ class CTaskSimpleJetPack : public CTaskSimple {
 
 public:
   CTaskSimpleJetPack(const CVector *, float, int32, CEntity *);
-  virtual ~CTaskSimpleJetPack(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskSimpleJetPack() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskSimpleJetPack(&m_vecTargetPos, m_fCruiseHeight,
                                   m_nHoverTime, m_pTargetEnt);
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_JETPACK;
   } // vtable 5
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent); // vtable 7
-  virtual bool ProcessPed(CPed *pPed);              // vtable 9
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override; // vtable 7
+  bool ProcessPed(CPed *pPed) override;              // vtable 9
   static void DeleteAnimJetPackCB(CAnimBlendAssociation *, void *);
   void ApplyRollAndPitch(CPed *pPed);
   void RenderJetPack(CPed *pPed);
@@ -730,16 +730,16 @@ private:
 class CTaskComplexStuckInAir : public CTaskComplex {
 public:
   CTaskComplexStuckInAir();
-  virtual ~CTaskComplexStuckInAir(); // vtable 0
-  virtual CTask *Clone() const {
+  ~CTaskComplexStuckInAir() override; // vtable 0
+  CTask *Clone() const override {
     return new CTaskComplexStuckInAir();
   } // vtable 2
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_STUCK_IN_AIR;
   } // vtable 5
-  virtual CTask *CreateNextSubTask(CPed *pPed);  // vtable 10
-  virtual CTask *CreateFirstSubTask(CPed *pPed); // vtable 11
-  virtual CTask *ControlSubTask(CPed *pPed);     // vtable 12
+  CTask *CreateNextSubTask(CPed *pPed) override;  // vtable 10
+  CTask *CreateFirstSubTask(CPed *pPed) override; // vtable 11
+  CTask *ControlSubTask(CPed *pPed) override;     // vtable 12
   // libGTASA's DWARF declares this (TaskJumpFall.h:916); no libGTASA unit
   // defines it
   static CTask *CreateTask();

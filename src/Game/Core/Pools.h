@@ -105,15 +105,13 @@ class CVehicle;
 // the 64-bit port's vehicle slot (#4421): CPlane's size on x86-64
 #define VEHICLE_POOL_SLOT_SIZE_64 3136 // real name unknown
 
-typedef class CPool<CPtrNodeSingleLink, CPtrNodeSingleLink>
-    CPtrNodeSingleLinkPool;
+using CPtrNodeSingleLinkPool = CPool<CPtrNodeSingleLink, CPtrNodeSingleLink>;
 
-typedef class CPool<CPtrNodeDoubleLink, CPtrNodeDoubleLink>
-    CPtrNodeDoubleLinkPool;
+using CPtrNodeDoubleLinkPool = CPool<CPtrNodeDoubleLink, CPtrNodeDoubleLink>;
 
-typedef class CPool<CEntryInfoNode, CEntryInfoNode> CEntryInfoNodePool;
+using CEntryInfoNodePool = CPool<CEntryInfoNode, CEntryInfoNode>;
 
-typedef class CPool<CPed, CCopPed> CPedPool;
+using CPedPool = CPool<CPed, CCopPed>;
 
 // Each pool's second argument is its largest class, which the arm64 build's
 // 8-byte pointers change. The original has these typedefs on the same lines in
@@ -127,34 +125,34 @@ typedef class CPool<CPed, CCopPed> CPedPool;
 #if !defined(__aarch64__) && !defined(_WIN64) && !defined(__LP64__)
 typedef class CPool<CVehicle, CHeli> CVehiclePool;
 #else
-typedef class CPool<CVehicle, char[VEHICLE_POOL_SLOT_SIZE_64]> CVehiclePool;
+using CVehiclePool = CPool<CVehicle, char[VEHICLE_POOL_SLOT_SIZE_64]>;
 #endif
 
-typedef class CPool<CBuilding, CBuilding> CBuildingPool;
+using CBuildingPool = CPool<CBuilding, CBuilding>;
 
-typedef class CPool<CObject, CCutsceneObject> CObjectPool;
+using CObjectPool = CPool<CObject, CCutsceneObject>;
 
-typedef class CPool<CDummy, CDummy> CDummyPool;
+using CDummyPool = CPool<CDummy, CDummy>;
 
-typedef class CPool<CColModel, CColModel> CColModelPool;
+using CColModelPool = CPool<CColModel, CColModel>;
 
-typedef class CPool<CTask, char[TASK_POOL_SLOT_SIZE]> CTaskPool;
+using CTaskPool = CPool<CTask, char[TASK_POOL_SLOT_SIZE]>;
 
-typedef class CPool<CEvent, char[EVENT_POOL_SLOT_SIZE]> CEventPool;
+using CEventPool = CPool<CEvent, char[EVENT_POOL_SLOT_SIZE]>;
 
-typedef class CPool<CPointRoute, CPointRoute> CPointRoutePool;
+using CPointRoutePool = CPool<CPointRoute, CPointRoute>;
 
-typedef class CPool<CPatrolRoute, CPatrolRoute> CPatrolRoutePool;
+using CPatrolRoutePool = CPool<CPatrolRoute, CPatrolRoute>;
 
-typedef class CPool<CNodeRoute, CNodeRoute> CNodeRoutePool;
+using CNodeRoutePool = CPool<CNodeRoute, CNodeRoute>;
 
-typedef class CPool<CTaskAllocator, CTaskAllocatorPlayerCommandAttack>
-    CTaskAllocatorPool;
+using CTaskAllocatorPool =
+    CPool<CTaskAllocator, CTaskAllocatorPlayerCommandAttack>;
 
-typedef class CPool<CPedIntelligence, CPedIntelligence> CPedIntelligencePool;
+using CPedIntelligencePool = CPool<CPedIntelligence, CPedIntelligence>;
 
-typedef class CPool<CPedAttractor, char[PEDATTRACTOR_POOL_SLOT_SIZE]>
-    CPedAttractorPool;
+using CPedAttractorPool =
+    CPool<CPedAttractor, char[PEDATTRACTOR_POOL_SLOT_SIZE]>;
 
 class CPools {
 public:

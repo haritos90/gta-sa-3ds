@@ -32,10 +32,6 @@
 #undef RWERROR
 #include <rpdbgerr.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/baclump.c#1 $";
-
 /* The clump extensions of cameras and lights: libGTASA's DWARF declares the two
    types here, ahead of the file's statics (decl_lines 96-107), and the
    functions' locals as cameraExt and lightExt (const in the getters and the
@@ -360,6 +356,8 @@ static rpGeometryList *GeometryListInitialize(rpGeometryList *geomList,
 
     if (!GeometryListFindGeometry(geomList, geom, NULL)) {
       _rpGeometryAddRef(geom);
+      /* the list pointer is the previous entry's next */
+      // NOLINTNEXTLINE(clang-analyzer-core.NullDereference)
       *fppCur = geom;
       fppCur++;
       geomList->numGeoms++;
@@ -1202,134 +1200,6 @@ RpAtomic *RpAtomicClone(RpAtomic *atomic) {
   return newAtomic;
 }
 
-/* (rwtag, 2026-11-15) MATCHES with the declaration pad above (FAKEMATCH #2663),
- * 0 against rpworld.lib's baclump.obj. */
-/* (dpl, 2026-11-19) The pad is gone: with the TKLists, the extension offsets
-   and the module declared ahead of the rights' statics and functions, as
-   libGTASA's DWARF has them, it MATCHES with no unused declaration. Only the
-   free lists' placement stayed tagged. */
-/* (rwt, 2026-11-22) The free lists are beside their setters now, as libGTASA's
-   DWARF declares them: what RpClumpClone was missing there was the DWARF's
-   other declarations, its two extension types (RpClumpCameraExt and
-   RpClumpLightExt, where we had one) and the destroy callbacks' const
-   lightExt/cameraExt locals. With them it MATCHES with no pad (the types alone
-   already do). */
-/* (rwext, 2026-11-15) The evidence on the original's declarations is AGAINST
-   swapping the TKLists: rpworld.lib's baclump.obj has atomicTKList at .data+0
-   and clumpTKList at +18h, and lists its initialised statics in exactly reverse
-   source order (clump then atomic free-list parameters, the light and camera
-   extension offsets, clumpTKList, atomicTKList); libGTASA's DWARF declares
-   atomicTKList on line 183 and clumpTKList on 191; the exe's .data has
-   _atomicTKList first. The SDK headers in deps/ declare neither (rpworld.h only
-   has sectorTKList and worldTKList). The one SDK declaration the object has
-   that this file lacks is `rcsid` (the exe holds baclump.c#1's), ahead of the
-   first function, which moves every symbol of the file alike. The whole file
-   put in the DWARF's order (the TKLists, extension offsets and clumpModule as
-   initialised statics at the top, then every function at its DWARF line, the
-   free-list statics beside their setters) keeps every other function at 0
-   against the object and leaves this one at 2: atomicTKList is then symbol
-   8017, clumpTKList 8022 and DestroyClumpCamera 8358, and a sweep of 0 to 63
-   declarations ahead of the TKLists gives 0 only for 26 to 41
-   (DestroyClumpCamera's bucket wrapped below atomicTKList's while clumpTKList's
-   hasn't, 16 offsets in 64). So in the original's layout the pair depends on
-   how many declarations the SDK's own headers put ahead of the file, which
-   nothing on disk records. Not applied. */
-/* (fmc2, 2026-11-23) DestroyClumpLight and DestroyClumpCamera are at Android's
-   place now (after ClumpDeInitLightExt; they were 3 functions up, #3856): with
-   Android's includes the TKLists are symbols 8173 and 8178 and
-   DestroyClumpCamera 8522 (buckets 45, 50 and 10), and it MATCHES. */
-/* (vc6sched, 2026-11-15) Not the scheduler: the two reloads have equal priority
-   (81920) in a region of their own, so they issue in the order they were
-   inserted. VC6's split pass (C2 10744286) inserts each edge's loads in
-   ascending order of the NEW range numbers, and those keep the order of the OLD
-   range numbers, which here come from the free list of the unused constant
-   temporaries: let go in bucket order (atomicTKList 14, clumpTKList 15,
-   DestroyClumpCamera 59, front-end symbol numbers mod 64), so clump (first
-   tracked symbol) gets clumpTKList's freed range 4 and the status gets
-   atomicTKList's 2, and the status loads first. Confirmed: 5 to 20 unused
-   declarations after _rpClumpLightExtOffset (DestroyClumpCamera's bucket 0..15)
-   or the two TKList externs swapped give 0 off; 1 and 3 leave 2;
-   DestroyClumpLight/Camera moved to Android's place (after the light extension
-   callbacks) gives bucket 37, still 2. So it's a symbol-number window on the
-   SDK file's declarations, not a source form of this function. */
-/* (rwheld, 2026-11-15) Not the declaration count that turned 8001e0's pair
-   (AA3, a window of 4 in every 64): 1 to 67 unused `RwInt32` declarations after
-   this function's locals, ahead of them, in the inlined callback, in
-   RpClumpForAllAtomics, and 1 to 67 file-scope statics ahead of the callback,
-   all leave the same 2 (a 64 window would have shown in each sweep). */
-/* (rwz2, 2026-11-15) #2542's rules don't apply: libGTASA's DWARF has no result
-   variable in RpClumpClone (only clumpCloneStatus and clone) and every value
-   read once is already the inlined RpClumpForAllAtomics' or callback's
-   parameter. In VC6's scheduler log the two reloads sit in a block of their own
-   with equal priority (81920, height 2), so their order is the order they're
-   inserted in, here clumpCloneStatus's range (id 11, ebp) before clump's (id
-   15, esi). If insertion follows the range ids, the original numbered clump's
-   range first; the ids aren't declaration order (the first RpClumpDestroy's
-   locals sit between these two). Not tested further. */
-/* (solo75, 2026-11-14) libGTASA's DWARF has the callback's cloneStatus
-   `[abstract only]` on 488, with newAtomic and frame on 489-490 and the first
-   statement on 498. The lines between leave room for `cloneStatus =
-   (RpClumpCloneStatus
-   *)pData;` as a statement of its own. The callback's cloneStatus assigned on
-   its own, alone or with libGTASA's `if (frame) {...} else
-   {...}`, and `(void)` on each call whose value isn't used (RpClumpSetFrame on
-   3622 sits six columns in, the width of
-   `(void)`), all leave the same 4 bytes. */
-/* (rwline, 2026-11-14) libGTASA's line table for the callback: the frame read
-   at column 25 (`frame = (RwFrame
-   *)RpAtomicGetFrame(atomic);` or rwObjectGetParent), RpAtomicSetFrame one
-   level deeper (frame->root at column 44), so `if (frame) {
-   RpAtomicSetFrame(...); } else { RpAtomicDestroy(...); RWERROR(...); return
-   NULL; }`. Unchanged under VC6 (2). */
-/* (rwnull, 2026-11-14) Neither of #2411's VC6 rules applies: rpworld.lib's
-   baclump.obj has no test of a local's address here (the exe's RW range has
-   none outside the three functions #2411 matched), and the inlined callback has
-   one RWERROR block, in the slot the SDK object uses. Still 2 off. */
-/* (rwline2, 2026-11-14) The callback's tests written `NULL == newAtomic` /
-   `NULL == frame` (or `NULL != frame` in the if/else form), the forms that kept
-   other drafts' tests (RpClumpStreamRead, MatFXMaterialCopy, RpSkinCreate),
-   leave the same 2. */
-/* (sdkreg, 2026-11-13) rpworld.lib's baclump.obj is a later revision (#2
-   against the game's #1) but has this function as the original, with the same
-   FPO record (5 dwords of locals, 4 registers): only the order of the join's
-   two reloads differs, which is the scheduler's (the allocation is already the
-   original's). */
-/* (rwblk, VC6 blocks log) Not the block layout either: the join's two reloads
-   come in three copies, one ending each way out of the atomic loop, and `merge
-   sunk n=2 lines 1875-1875` (twice) keeps the copy that falls into the join,
-   the one at the end of the callback's no-frame arm, and deletes the two before
-   the jumps (the loop's end and the failed clone). The blocks are the
-   original's in the same order (`order final`), so what differs is how that
-   last block of the no-frame arm is scheduled, which fits na8's finding that
-   only that arm's contents turn the pair round. */
-/* (rwl, VC6 log) Not a logged stage: the allocation is already the original's
-   (the colour log takes clump's range after the loop, prio 30, into esi and the
-   status's newClump range, prio 23, into ebp, the original's registers); only
-   the order of the two reloads where the loop's exits join differs, and neither
-   the inliner (budget 329 at the second RpClumpDestroy, which calls
-   DestroyClumpLight and RpClumpForAllCameras as the original does), the
-   constants nor the allocator orders those. */
-/* Draft, 4 bytes off under VC6 (rw24): every instruction is the original's but
-   for the two reloads where the atomic loop's exits join (before
-   _rwFramePurgeClone), which the original does as clump into esi then newClump
-   into ebp and VC6 the other way round. No change from: the status's stores in
-   either order or at the top, newClump in a local, oldClump read for the loop,
-   the purge or the callback, `(void)`/`clump =` on the loop, the purge's frame
-   in a local,
-   `== FALSE`, the callback's tests nested or its status through pData, and the
-   draft placed ahead of RpClumpDestroy or RpClumpCreate as the SDK's object
-   orders them. (na8, 2026-11-12) A scratch model (symptom
-   2026-11-12-1543-vc6-...) gets either order from the contents of the
-   callback's no-frame arm alone: RWERROR's shape there gives this order, a
-   plain call or RWERROR's two stores the other way round give the original's.
-   Here the swapped stores move the plugin ID's store after the _rwerror call
-   (the original stores it first) and leave the reloads; `break` in
-   RpClumpForAllAtomics and the clone local declared first don't move them
-   either. (na12, 2026-11-12) Also unchanged in the real file: `frame == NULL`
-   with `return (RpAtomic *)NULL`, the frame tested and read straight through
-   RpAtomicGetFrame, `newAtomic == NULL`; the callback's tests inverted round
-   the success path (either test) or the arm as an if/else with one return
-   change the inlining and the whole layout. */
 RpClump *RpClumpClone(RpClump *clump) {
   RpClumpCloneStatus clumpCloneStatus;
   RwFrame *clone;

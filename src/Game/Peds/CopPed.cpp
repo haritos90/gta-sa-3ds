@@ -94,13 +94,13 @@ CCopPed::CCopPed(eCopType CopType) : CPed(PEDTYPE_COP) {
   m_nAttackTimer = 0;
   m_bRemoveIfNonVisible = false;
   m_nStuckCounter = 0;
-  SetWeaponLockOnTarget(NULL);
+  SetWeaponLockOnTarget(nullptr);
   m_PedSpeechAudioEntity.Initialise(this);
   GetPedIntelligence()->SetInformRespectedFriends(60.0f, 8);
   // Android clears m_pPartner after the criminals; here it's stored first
-  m_pPartner = NULL;
+  m_pPartner = nullptr;
   for (int32 i = 0; i < NUM_COP_CRIMINALS; i++)
-    m_aCriminalsImAfter[i] = NULL;
+    m_aCriminalsImAfter[i] = nullptr;
   m_bIAmDriver = false;
 }
 
@@ -141,7 +141,7 @@ void CCopPed::ProcessControl() {
     else {
       if ((CTimer::m_FrameCounter + RandomSeed) % 32 == 17) {
         CColPoint cColPoint;
-        CEntity *pHitEntity = NULL;
+        CEntity *pHitEntity = nullptr;
         CWorld::ProcessLineOfSight(*TheCamera.GetGameCamPosition(),
                                    GetPosition() + CVector(0.0f, 0.0f, 0.7f),
                                    cColPoint, pHitEntity, true, false, false,
@@ -181,7 +181,7 @@ int32 CCopPed::AddCriminalToKill(CPed *pCriminal) {
     if (m_aCriminalsImAfter[i] && m_aCriminalsImAfter[i]->m_nHealth <= 0.0f) {
       CLEAN_UP_REFERENCE(m_aCriminalsImAfter[i],
                          (CEntity **)&m_aCriminalsImAfter[i]);
-      m_aCriminalsImAfter[i] = NULL;
+      m_aCriminalsImAfter[i] = nullptr;
     }
   }
   // libGTASA's row 603 has the health load at column 31, 25 after the
@@ -224,7 +224,7 @@ void CCopPed::RemoveCriminalToKill(CPed *pCriminal, int32 i) {
   if (m_aCriminalsImAfter[i]) {
     CLEAN_UP_REFERENCE(m_aCriminalsImAfter[i],
                        (CEntity **)&m_aCriminalsImAfter[i]);
-    m_aCriminalsImAfter[i] = NULL;
+    m_aCriminalsImAfter[i] = nullptr;
   }
 }
 
@@ -236,7 +236,7 @@ void CCopPed::ClearCriminalsToKill() {
       m_aCriminalsImAfter[i]->m_nPedFlags.bCullExtraFarAway = false;
       m_aCriminalsImAfter[i]->fRemoveRangeMultiplier = 1.0f;
       TIDYREF(m_aCriminalsImAfter[i], (CEntity **)&m_aCriminalsImAfter[i]);
-      m_aCriminalsImAfter[i] = NULL;
+      m_aCriminalsImAfter[i] = nullptr;
     }
   }
 }

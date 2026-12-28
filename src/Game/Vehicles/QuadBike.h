@@ -17,19 +17,19 @@ public:
   float m_fSteerAngleTan;           // 0x9b4
   UInt8 bWheelieForCamera : 1;      // 0x9b8
   CQuadBike(int, UInt8);
-  virtual ~CQuadBike();                             // vtable 0
-  virtual void SetupSuspensionLines();              // vtable 48
-  virtual void ResetSuspension();                   // vtable 67
-  virtual void ProcessControl();                    // vtable 10
-  virtual bool ProcessAI(uint32 &nProcContFlags);   // vtable 66
-  virtual void ProcessControlInputs(uint8 CtrlNum); // vtable 24
-  virtual void ProcessSuspension();                 // vtable 70
-  virtual void ProcessDrivingAnims(CPed *pPed,
-                                   bool8 playRadioAnim); // vtable 46
-  virtual CRideAnimData *GetRideAnimData() {
+  ~CQuadBike() override;                             // vtable 0
+  void SetupSuspensionLines() override;              // vtable 48
+  void ResetSuspension() override;                   // vtable 67
+  void ProcessControl() override;                    // vtable 10
+  bool ProcessAI(uint32 &nProcContFlags) override;   // vtable 66
+  void ProcessControlInputs(uint8 CtrlNum) override; // vtable 24
+  void ProcessSuspension() override;                 // vtable 70
+  void ProcessDrivingAnims(CPed *pPed,
+                           bool8 playRadioAnim) override; // vtable 46
+  CRideAnimData *GetRideAnimData() override {
     return &RideAnimData;
   } // vtable 47
-  virtual void PreRender();            // vtable 17
-  virtual void Fix();                  // vtable 50
-  virtual void SetupDamageAfterLoad(); // vtable 51
+  void PreRender() override;            // vtable 17
+  void Fix() override;                  // vtable 50
+  void SetupDamageAfterLoad() override; // vtable 51
 };

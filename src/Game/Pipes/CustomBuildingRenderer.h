@@ -20,6 +20,7 @@ public:
   ~CCustomBuildingRenderer();
   static RwBool IsCBPCPipelineAttached(RpAtomic *pAtomic);
   static RpAtomic *AtomicSetup(RpAtomic *pAtomic);
+  static void SetupPrelitOnlyAtomic(RpAtomic *pAtomic, uint32 modelKey);
   static RwBool Initialise();
   static RwBool PluginAttach();
   static void Shutdown();
@@ -33,6 +34,7 @@ public:
 
 private:
   static void UpdateDayNightBalanceParam();
+  static void LoadPrelitOnlyModels();
 };
 
 inline float cbrGetDayNightBalanceParam() {

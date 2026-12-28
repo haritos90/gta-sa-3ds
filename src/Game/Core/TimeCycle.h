@@ -165,6 +165,12 @@ public:
   static float GetWaterBlue() { return m_CurrentColours.m_fWaterBlue; }
   static float GetWaterAlpha() { return m_CurrentColours.m_fWaterAlpha; }
   static CTimeCycleBox m_aBoxes[TIMECYCLE_MAX_BOXES];
+  // PS2 Visuals (#5791): the PS2's far clip at the camera over the time
+  // cycle's, at most 1. The PS2's LEVELDES/SEABED.IPL has far clip boxes that
+  // PC's doesn't (CalcColoursForPoint's PS2FarClipBoxes); the sun sits at the
+  // far clip, so CCoronas::DoSunAndMoon scales its size by this to keep the
+  // PS2's size on screen
+  static float m_fPS2FarClipRatio;
   static Int32 m_NumBoxes;
   static Int32 m_FogReduction;
   static Int32 m_ExtraColour;

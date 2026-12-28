@@ -1,8 +1,3 @@
-#pragma hdrstop
-// the game's "Create Precompiled Header" file: /Yc with no name makes the
-// precompiled header (the forced include) at the pragma above and compiles the
-// rest of this file without it, which gives its .bss the original's order
-// (tools/build.py's PCH_CREATOR, docs/decompiling.md#linking-with-link-70)
 #include "../skeleton/skeleton.h"
 
 #include "../Core/Camera.h"
@@ -31,7 +26,6 @@ RwInt32 LastFiveKeyPresses[5];
 // PCTempKeyState. Not static, as KeyboardHandler calls them with the standard
 // convention.
 RsEventStatus HandleKeyDown(RsKeyStatus *pKeyStatus) {
-  CPad *pad0 = CPad::GetPad(0);
   CPad *pad1 = CPad::GetPad(1);
   RwInt32 c = pKeyStatus->keyCharCode;
 
@@ -299,7 +293,6 @@ RsEventStatus HandleKeyDown(RsKeyStatus *pKeyStatus) {
 }
 
 RsEventStatus HandleKeyUp(RsKeyStatus *pKeyStatus) {
-  CPad *pad0 = CPad::GetPad(0);
   CPad *pad1 = CPad::GetPad(1);
   RwInt32 c = pKeyStatus->keyCharCode;
 

@@ -11,8 +11,8 @@
 #include <rpworld.h>
 #include <rwcore.h>
 
-typedef void (*PortPipeRenderCallBack)(RwResEntry *repEntry, void *object,
-                                       RwUInt8 type, RwUInt32 flags);
+using PortPipeRenderCallBack = void (*)(RwResEntry *repEntry, void *object,
+                                        RwUInt8 type, RwUInt32 flags);
 
 // a pipeline of RWMBR's atomic all-in-one node with this render callback, PC's
 // pluginId and pluginData. With texCoords1, the instanced vertices give the
@@ -55,3 +55,24 @@ void PortPipeSetSpecular(const RwV3d *direction,
                          RwReal materialSpecular, RwReal power,
                          RwReal lightAmbient, RwReal lightDiffuse);
 void PortPipeResetSpecular();
+
+// PS2 Visuals (#5791): one of the PS2's car effect passes after the mesh
+// (src/Game/Pipes/VehicleShinePS2.h's VehicleShinePS2Pass: its texture, kind,
+// rows and colour), unlit and untextured but for the pass's texture, added to
+// the frame (blend ONE, ONE), fogged to black and not writing depth; the
+// render states and the lighting are put back after it
+void PortPipeDrawMeshShinePS2(RwResEntry *repEntry, RwInt32 mesh,
+                              RwTexture *texture, RwBool specular,
+                              const RwReal *u, const RwReal *v, const RwReal *w,
+                              RwReal colour);
+
+// PS2 Visuals (#5791): one mesh with the PS2's building colour
+// (src/Game/Pipes/BuildingLightingPS2.h's BuildingPS2Mesh: the ambient term,
+// the material's colour, the colour's largest value), unlit, with its texture,
+// the PS2's blending (vertexAlpha) and the MatFX UV transform (uvTransform,
+// NULL for none)
+void PortPipeDrawMeshPS2Building(RwResEntry *repEntry, RwInt32 mesh,
+                                 RwUInt32 flags, const RwReal *ambient,
+                                 const RwReal *matColour, RwReal limit,
+                                 RwBool vertexAlpha,
+                                 const RwMatrix *uvTransform);

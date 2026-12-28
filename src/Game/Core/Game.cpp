@@ -102,6 +102,9 @@
 #include "../Renderer/RealTimeShadow.h"
 #include "../Renderer/Shadows.h"
 #include "../Renderer/Streaming.h"
+#ifndef PLATFORM_3DS
+#include "../Renderer/VectorArt.h"
+#endif
 #include "../Renderer/birds.h"
 #include "../Renderer/clouds.h"
 #include "../Renderer/fluff.h"
@@ -148,6 +151,8 @@
 #ifdef PLATFORM_3DS
 #include "settings_presets_3ds.h"
 #include "startup_3ds.h"
+#else
+#include "gtasamf/embed.h"
 #endif
 #if defined(PLATFORM_3DS) && defined(GTASA_3DS_TEST_HARNESS)
 // Test harness camera moves, placed from this frame's positions of their
@@ -176,12 +181,12 @@ int32 CGame::currArea = 0;
 char
     CGame::aDatFile[32]; // #4452: the level's .dat file name, as Android has it
 extern "C" CAutomobile *gpCar;
-CAutomobile *gpCar = NULL;
+CAutomobile *gpCar = nullptr;
 extern "C" CBoat *gpBoat;
-CBoat *gpBoat = NULL;
+CBoat *gpBoat = nullptr;
 int32 gameTxdSlot;
-RwMatrix *CGame::m_pWorkingMatrix1 = NULL;
-RwMatrix *CGame::m_pWorkingMatrix2 = NULL;
+RwMatrix *CGame::m_pWorkingMatrix1 = nullptr;
+RwMatrix *CGame::m_pWorkingMatrix2 = nullptr;
 
 static int32 gNumMemMoved;
 
@@ -203,6 +208,9 @@ void CGame::ShutdownRenderWare() {
   CLoadingScreen::Shutdown(false);
   CHud::Shutdown();
   CFont::Shutdown();
+#ifndef PLATFORM_3DS
+  CVectorArt::Shutdown(); // #5977: its worker joined, its rasters freed
+#endif
 
   for (i = 0; i < WORLD_MAX_PLAYERS; i++)
     CWorld::Players[i].DeletePlayerSkin();
@@ -217,8 +225,8 @@ void CGame::ShutdownRenderWare() {
 
   RpWorldDestroy(Scene.world);
   CameraDestroy(Scene.camera);
-  Scene.world = NULL;
-  Scene.camera = NULL;
+  Scene.world = nullptr;
+  Scene.camera = nullptr;
 
   D3DPoolsShutdown();
 
@@ -274,7 +282,7 @@ bool CGame::Initialise(const char *pDatFile) {
 
   InitStencilShadows();
 
-  LoadingScreen("Loading the Game", "Start script", NULL);
+  LoadingScreen("Loading the Game", "Start script", nullptr);
 
   CTheScripts::StartTestScript();
   CTheScripts::Process();
@@ -441,13 +449,11 @@ void CGame::ReInitGameObjectVariables() {
   CPad::GetPad(1)->Clear(true, true);
 }
 
-// FAKEMATCH (#4398): from here to CanSeeWaterFromCurrArea the definitions are
-// in Android's order (Game.cpp:461-1057), with invented dead references (in
-// TidyUpMemory and DrasticTidyUpMemory; a third was in EmptyGameFunction, gone
-// with it) that hold them the rounds the original's Game.obj shows
-// (53c500..53c830, around the std::vector<const CTask *> instances; tpl, #3750
-// 7258887293). PC's bodies have nothing of their own that could hold them.
 void CGame::ShutDownForRestart() {
+#ifndef PLATFORM_3DS
+  // not PC's: gtasamf's mods' on_game_end (on retail PC a hook here)
+  gtasamf_embed_game_end();
+#endif
   D3DPoolsSetEnabled(0);
 
 #ifdef PLATFORM_3DS
@@ -614,6 +620,13 @@ void CGame::InitialiseWhenRestarting() {
 void CGame::Process() {
   uint32 millisecondTimer;
   PORT_UPDATE_PART_SCOPE(PORT_UPDATE_GAME_MISC);
+
+#ifndef PLATFORM_3DS
+  // not PC's: gtasamf's mods get each frame of a game (thirdparty/gtasamf); the
+  // first of a game is their on_game_start. On retail PC a hook on
+  // CGame::Process
+  gtasamf_embed_frame();
+#endif
 
   PORT_UPDATE(PORT_UPDATE_OTHER_INPUT, CPad::UpdatePads());
 
@@ -887,7 +900,7 @@ bool MoveMem(void **ppMem) {
 bool MoveColModelMemory(CColModel &colModel, bool bQuit) {
   CCollisionData *pColData = colModel.GetCollisionData();
 
-  if (pColData == NULL)
+  if (pColData == nullptr)
     return false;
 
   if (colModel.m_useSingleAlloc) {
@@ -963,14 +976,14 @@ RpGeometry *MoveGeometryMemory(RpGeometry *pGeom) {
     pNewGeom->morphTarget->parentGeom = pNewGeom;
     return pNewGeom;
   }
-  return NULL;
+  return nullptr;
 }
 
 bool TidyUpModelInfo2(CEntity *pEntity, bool bQuit) {
   CAtomicModelInfo *pModelInfo =
       CModelInfo::GetModelInfo(pEntity->GetModelIndex())
           ->AsAtomicModelInfoPtr();
-  if (pModelInfo == NULL)
+  if (pModelInfo == nullptr)
     return false;
 
   RpAtomic *pLodAtomic;
@@ -991,15 +1004,11 @@ bool TidyUpModelInfo2(CEntity *pEntity, bool bQuit) {
 }
 
 void CGame::DrasticTidyUpMemory(bool bWait) {
-  if (0)
-    TidyUpMemory(false, false); // FAKEMATCH (#4398)
   D3DPoolsReleaseTextures(GAME_TIDY_UP_NUM_TEXTURES);
   D3DPoolsReleaseIndexBuffers(GAME_TIDY_UP_NUM_INDEX_BUFFERS);
 }
 
 void CGame::TidyUpMemory(bool bMoveTextures, bool bWait) {
-  if (0)
-    CanSeeOutSideFromCurrArea(); // FAKEMATCH (#4398)
   if (FindPlayerPed(0) && bWait) {
     D3DPoolsReleaseTextures(GAME_TIDY_UP_NUM_TEXTURES);
     D3DPoolsReleaseIndexBuffers(GAME_TIDY_UP_NUM_INDEX_BUFFERS);
@@ -1013,6 +1022,10 @@ bool CGame::CanSeeWaterFromCurrArea() {
 }
 
 bool CGame::Shutdown() {
+#ifndef PLATFORM_3DS
+  // not PC's: gtasamf's mods' on_game_end (on retail PC a hook here)
+  gtasamf_embed_game_end();
+#endif
   g_breakMan.Exit();
   g_interiorMan.Exit();
   g_procObjMan.Exit();
@@ -1047,7 +1060,7 @@ bool CGame::Shutdown() {
     if (CWorld::Players[C].pPed) {
       CWorld::Remove(CWorld::Players[C].pPed);
       delete CWorld::Players[C].pPed;
-      CWorld::Players[C].pPed = NULL;
+      CWorld::Players[C].pPed = nullptr;
     }
     CWorld::Players[C].Clear();
   }

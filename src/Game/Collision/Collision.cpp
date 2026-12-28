@@ -198,7 +198,7 @@ void CCollision::CalculateTrianglePlanes(CCollisionData *pColData) {
     }
   } else {
     pLink = ms_colModelCache.Insert(pColData);
-    if (pLink == NULL) {
+    if (pLink == nullptr) {
       CLink<CCollisionData *> *pOldLink =
           ms_colModelCache.GetLast()->GetPrevious();
       pOldLink->item->RemoveTrianglePlanes();
@@ -220,7 +220,7 @@ void CCollision::RemoveTrianglePlanes(CColModel *pModel) {
 }
 
 void CCollision::RemoveTrianglePlanes(CCollisionData *pColData) {
-  if (pColData->m_pTrianglePlaneArray == NULL)
+  if (pColData->m_pTrianglePlaneArray == nullptr)
     return;
   CLink<CCollisionData *> *pLink = pColData->GetLinkPtr();
   ms_colModelCache.Remove(pLink);
@@ -299,6 +299,8 @@ void CalculateColPointInsideBox(const CBox &box, const CVector &vec,
 // order in the y test (radius first); without them cl loads y first whichever
 // way round the sum is written
 bool CCollision::TestSphereBox(const CSphere &sphere, const CBox &box) {
+  // callers pass spheres they set
+  // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
   if ((sphere.m_vecCentre.x + sphere.m_fRadius) < box.m_vecMin.x ||
       (sphere.m_vecCentre.x - sphere.m_fRadius) > box.m_vecMax.x)
     return false;
@@ -490,46 +492,9 @@ bool CCollision::PointInTriangle(const CVector &testPoint,
   return true;
 }
 
-// (wl12a, 2026-11-15) MATCHED (equivalent: the crack patched 4165b0-4165b6)
-// with the two dead debug blocks below (FAKEMATCH #2721): the gap was C2
-// numbering only, the split y/z members (solo60's note) and, in the last edge,
-// the fOnAxis/fToLineDist subtractions' late temporaries, which must rank above
-// fDeltaA/fDeltaB (tv number mod 1024 > 117). (wl11, 2026-11-15) Not #2579's
-// rank rule: the first dot products' commute lines (fCoorVec2A/B) have no
-// `[tvN+0]` address temporary, only vec's $T31176 members (x $460, y $614, z
-// $616) and the axes' split members, so no late-temp shift reaches them; it
-// stays the split members' numbering (solo60's note below). (gz1, 2026-11-15)
-// Z1's return forms (#2531) don't move it (30 masked): `return fFinalDistance <
-// sphere.m_fRadius;` 38, the test turned round 41, a bool result 43, an else on
-// the last return 30, `default:` for case 0 150, the plane test as two ifs 157.
-// (steam3, 2026-11-14) Steam's 414c50 is this function (`likely` pair: same
-// calls and shape) and shows the code after the switch's tests that no DWARF
-// has: its three line-distance sums square fDistanceToPlane as a plain product
-// (`fmul st(0), st(0)`), not through CMaths::Sqr, which takes VC10 from 53 to
-// 23 instructions off Steam with the same instruction count (606); the term
-// order doesn't matter to VC10. cl 13 is unchanged by it (30 masked, the split
-// members' numbers below). VC10's other 23 are x87 load orders in the axis dot
-// products and edge tests. (solo60, 2026-11-14) The first difference is the
-// split members' numbers: the commute log has vec.y/z and vecAxisA.y/z at
-// $478/$608 and $474/$476 here, and $712/$714 and $704/$706 in
-// ProcessSphereTriangle, whose same text matches. Split members are numbered by
-// the whole function (docs/decompiling.md#operand-order), so what moves them is
-// the code after the switch, and libGTASA's TestSphereTriangle is another
-// algorithm, so no DWARF says what that code was. ProcessSphereTriangle's own
-// switch, vecFinalPoint and its copies included, in place of this one: 796
-// bytes. Anything else would be a count chosen to fit. (tri2, 2026-11-13)
-// Triage, first difference by the stage that decides it: commute. first
-// difference is the first dot product's term order (`fld [esp+44h]; fmul st(1)`
-// against `fld st(1); fmul [esp+40h]`): the commute lines of its sums [46/782]
 // Android's TestSphereTriangle is another algorithm: this is
-// ProcessSphereTriangle's (Android's), with no colpoint, which is what the asm
-// does (835 bytes differ). The original pushes CrossProduct's arguments before
-// the square root of the magnitude, and sums the dot products with the axes y,
-// x, z; writing them that way got from 908 to 884 bytes before
-// DecompressTranslationVector's parentheses, and parentheses round any one
-// assignment don't help now (free3, 2026-11-13) Vector.h's bracket round
-// operator/='s reciprocal was kept for this draft, but it is 782 bytes either
-// way now; it's gone, as ProcessSphereTriangle matches without it.
+// ProcessSphereTriangle's, with no colpoint, as PC's is. Its three
+// line-distance sums square fDistanceToPlane as a plain product.
 #ifdef PLATFORM_3DS
 static inline void SpanOf(float a, float b, float c, float &low, float &high) {
   low = a < b ? a : b;
@@ -1350,7 +1315,6 @@ bool CCollision::TestSphereTriangle(const CColSphere &sphere,
   int32 nNoOfEdgesWithin = 0;
   bool bWithin1 = false;
   bool bWithin2 = false;
-  bool bWithin3 = false;
 
   if ((fCoorVec1A * fCoorPointB - fCoorPointA * fCoorVec1B) >= 0.0f) {
     nNoOfEdgesWithin++;
@@ -1363,7 +1327,6 @@ bool CCollision::TestSphereTriangle(const CColSphere &sphere,
   if (((fCoorVec2A - fCoorVec1A) * (fCoorPointB - fCoorVec1B) -
        (fCoorVec2B - fCoorVec1B) * (fCoorPointA - fCoorVec1A)) >= 0.0f) {
     nNoOfEdgesWithin++;
-    bWithin3 = true;
   }
 
   float fFinalDistance;
@@ -1408,18 +1371,6 @@ bool CCollision::TestSphereTriangle(const CColSphere &sphere,
     } else {
       float fDeltaA = fCoorVec2A - fCoorVec1A;
       float fDeltaB = fCoorVec2B - fCoorVec1B;
-      // FAKEMATCH (#2721): a dead debug block, folded away with no code; its
-      // nodes only raise the numbers of the temporaries C2 makes after it (the
-      // fOnAxis/fToLineDist subtractions' tv numbers, which set their products'
-      // operand order) and of the split members after the switch
-      bool bDebugEdges = false;
-      if (bDebugEdges) {
-        fFinalDistance = (vec1 - vec2).Magnitude();
-        fFinalDistance = (vec1 - vec3).Magnitude();
-        fFinalDistance = (vec2 - vec3).Magnitude();
-        fFinalDistance = (vec2 - vec1).Magnitude();
-        fFinalDistance = (vec3 - vec1).Magnitude();
-      }
       float fLengthSqr = fDeltaA * fDeltaA + fDeltaB * fDeltaB;
       float fOnAxis = (fDeltaA * (fCoorPointA - fCoorVec1A) +
                        fDeltaB * (fCoorPointB - fCoorVec1B)) /
@@ -1450,13 +1401,6 @@ bool CCollision::TestSphereTriangle(const CColSphere &sphere,
     return false;
   }
 
-  // FAKEMATCH (#2721): with the block above, a dead debug block that numbers
-  // vec's and the axes' split y/z members late enough for their dot products to
-  // sum x, z, y as ProcessSphereTriangle's do; no code
-  bool bDebug = false;
-  if (bDebug) {
-    fFinalDistance = (vec1 - vec2).Magnitude();
-  }
 #ifdef GTASA_3DS_COLL_CHECK
   if (bApart && fFinalDistance < sphere.m_fRadius) {
     float aValues[] = {sphere.m_vecCentre.x,
@@ -1565,7 +1509,6 @@ bool CCollision::ProcessSphereTriangle(const CColSphere &sphere,
   int32 nNoOfEdgesWithin = 0;
   bool bWithin1 = false;
   bool bWithin2 = false;
-  bool bWithin3 = false;
 
   if ((fCoorVec1A * fCoorPointB - fCoorVec1B * fCoorPointA) >= 0.0f) {
     nNoOfEdgesWithin++;
@@ -1578,7 +1521,6 @@ bool CCollision::ProcessSphereTriangle(const CColSphere &sphere,
   if (((fCoorVec2A - fCoorVec1A) * (fCoorPointB - fCoorVec1B) -
        (fCoorVec2B - fCoorVec1B) * (fCoorPointA - fCoorVec1A)) >= 0.0f) {
     nNoOfEdgesWithin++;
-    bWithin3 = true;
   }
 
   float fFinalDistance;
@@ -1666,6 +1608,8 @@ bool CCollision::ProcessSphereTriangle(const CColSphere &sphere,
     break;
   }
 
+  // the switch covers every edge case the tests above leave
+  // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage)
   float fFinalDistanceSqr = CMaths::Sqr(fFinalDistance);
 
 #ifdef GTASA_3DS_COLL_CHECK
@@ -1728,9 +1672,6 @@ bool CCollision::TestLineSphere(const CColLine &line,
   float fDistance = DotProduct(vecDirection, vec);
 
   float b = -2.0f * fDistance;
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
-  // fMagSqr isn't in libGTASA's DWARF; Android squares fMagnitude in d's
-  // expression (171 bytes differ)
   float fMagSqr = CMaths::Sqr(fMagnitude);
   float c = sphere.m_vecCentre.MagnitudeSqr() + line.m_vecStart.MagnitudeSqr() -
             2.0f * DotProduct(sphere.m_vecCentre, line.m_vecStart) -
@@ -1883,20 +1824,21 @@ bool CCollision::TestLineBox_DW(const CColLine &line, const CBox &box) {
   // there masked out of the next difference (each mask clears the high bits the
   // earlier signs are shifted into; p[] is d's floats in order)
   uint32 *p = (uint32 *)d;
-  int32 s = (((((p[0] & 0xBFFFFFFF | p[3] >> 1) >> 1 | p[4] & 0x9FFFFFFF) >> 1 |
-               p[1] & 0x8FFFFFFF) >>
-                  1 |
-              p[5] & 0x87FFFFFF) >>
-                 1 |
-             p[2] & 0x83FFFFFF) >>
-            26;
-  int32 e =
-      (((((p[6] & 0xBFFFFFFF | p[9] >> 1) >> 1 | p[10] & 0x9FFFFFFF) >> 1 |
-         p[7] & 0x8FFFFFFF) >>
+  int32 s =
+      ((((((p[0] & 0xBFFFFFFF) | p[3] >> 1) >> 1 | (p[4] & 0x9FFFFFFF)) >> 1 |
+         (p[1] & 0x8FFFFFFF)) >>
             1 |
-        p[11] & 0x87FFFFFF) >>
+        (p[5] & 0x87FFFFFF)) >>
            1 |
-       p[8] & 0x83FFFFFF) >>
+       (p[2] & 0x83FFFFFF)) >>
+      26;
+  int32 e =
+      ((((((p[6] & 0xBFFFFFFF) | p[9] >> 1) >> 1 | (p[10] & 0x9FFFFFFF)) >> 1 |
+         (p[7] & 0x8FFFFFFF)) >>
+            1 |
+        (p[11] & 0x87FFFFFF)) >>
+           1 |
+       (p[8] & 0x83FFFFFF)) >>
       26;
   if (e & s)
     return false;
@@ -2470,6 +2412,8 @@ bool CCollision::TestLineTriangle(const CColLine &line,
       break;
     }
 
+    // the plane's axis is one of the switch's six
+    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
     if (((fVertex3A - fVertex1A) * (fInterB - fVertex1B) -
          (fVertex3B - fVertex1B) * (fInterA - fVertex1A)) < 0.0f)
       return false;
@@ -2612,6 +2556,8 @@ bool CCollision::ProcessLineTriangle(
       break;
     }
 
+    // the plane's axis is one of the switch's six
+    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
     if (((fVertex3A - fVertex1A) * (fInterB - fVertex1B) -
          (fVertex3B - fVertex1B) * (fInterA - fVertex1A)) < 0.0f)
       return false;
@@ -2867,7 +2813,7 @@ bool CCollision::TestLineOfSight(const CColLine &line, const CMatrix &mat,
   PORT_COLL_SCOPE(PORT_UPDATE_COLL_LINE_TEST);
   PORT_COLL_TALLY(PORT_COLL_TALLY_LINE_TESTS);
   CCollisionData *pColData = colModel.GetCollisionData();
-  if (pColData == NULL)
+  if (pColData == nullptr)
     return false;
 
 #ifdef PLATFORM_3DS
@@ -2994,8 +2940,15 @@ bool CCollision::ProcessLineOfSight(const CColLine &line, const CMatrix &mat,
   static CMatrix matTransform;
 #endif
   CCollisionData *pColData = colModel.GetCollisionData();
-  if (pColData == NULL)
+  if (pColData == nullptr)
     return false;
+
+  // Fix (#5791): PC never cleared the count here, so it grew all session and
+  // CWorld::ProcessLineOfSight added the running total for each model it hit
+  // instead of that model's own crossings. The parity test of
+  // CPedGeometryAnalyser::ComputeClearTarget ("is the target inside a
+  // building?") then gave random answers. The PS2 clears it here.
+  ms_iProcessLineNumCrossings = 0;
 
 #ifdef PLATFORM_3DS
   CColLine lineTransform(PortInvTransformPoint(mat, line.m_vecStart),
@@ -3104,7 +3057,7 @@ bool CCollision::ProcessLineOfSight(const CColLine &line, const CMatrix &mat,
     if (ProcessLineTriangle(
             lineTransform, pColData->m_pTriCompressedVectorArray,
             pColData->m_pTriangleArray[i], pColData->m_pTrianglePlaneArray[i],
-            colPoint, fRatio, NULL))
+            colPoint, fRatio, nullptr))
       ms_iProcessLineNumCrossings++;
   }
 #endif
@@ -3236,6 +3189,8 @@ bool CCollision::ProcessVerticalLineTriangle(
       break;
     }
 
+    // the plane's axis is one of the switch's six
+    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
     if (((fVertex2A - fVertex1A) * (fInterB - fVertex1B) -
          (fVertex2B - fVertex1B) * (fInterA - fVertex1A)) < 0.0f)
       return false;
@@ -3280,7 +3235,7 @@ bool CCollision::ProcessVerticalLine(const CColLine &Line, const CMatrix &mat,
   PORT_COLL_SCOPE(PORT_UPDATE_COLL_LINE_TEST);
   PORT_COLL_TALLY(PORT_COLL_TALLY_LINE_TESTS);
   CCollisionData *pColData = colModel.GetCollisionData();
-  if (pColData == NULL)
+  if (pColData == nullptr)
     return false;
 
   static CStoredCollPoly TempStoredPoly;
@@ -3587,52 +3542,9 @@ bool CCollision::IsStoredPolyStillValidVerticalLine(
   return false;
 }
 
-// Defined after TestLineOfSight, ProcessLineOfSight and ProcessVerticalLine, in
-// libGTASA's DWARF order (since #3924; until then it was ahead of
-// TestLineOfSight, for its statics' guard and atexit thunks' numbers, $S6, $E7
-// and $E8). Android's, with PC's tests: the triangle caps are >= 599, the disk
-// test is m_nNoOfDisks != 0, the early exit tests the sphere, box and triangle
-// counts in that order, bCollided is set in an else and cleared before pSphere,
-// and the sections' and the second model's triangle tests read
-// m_pTrianglePlaneArray, not pPlanesB. The first disk loop has a counter of its
-// own (with `i` the disk loops address pDiskArray[i] as [base + index] where
-// the original has [index + base]), the wheel test reads its 0.35 from a
-// constant (a literal loads the radius first), and the wheel offsets bracket
-// their products (was FAKEMATCH #2344). The parentheses round TestSphereBox's
-// sums give the inlined copies' load order; the B-spheres copy's z sum also
-// depends on how many C2 temporaries come before it (the order of its two
-// pointer temporaries goes by their numbers mod 4): the three in GetNormal's
-// DecompressNormalFloat calls, plus the products' and the wheel test's
-// brackets, give the original's. Whether the callees' bodies are compiled
-// matters too: without ProcessSphereTriangle's the first disk loop's y and z
-// flip, and without TestSphereTriangle's the frame is 12 bytes bigger (the line
-// and final loops' temporaries get a slot of their own). The guard's bits 1, 2
-// and 4 are the two sphere arrays and the line array, which is why CColSphere
-// has a constructor here. (tvapply, 2026-11-15) #2579's late-temp log gives
-// both tags' conditions: the B-spheres z sum needs the radius pointer P (an
-// unroller induction expression, tv3371) at 3 mod 4, its members being P+49,
-// P+50 and P+55; the second disk loop's `[base + index]` needs 64 * (T mod
-// 1024) above X's (X mod 4) * 4000h, X = tv2428 (made by the function walk at
-// the matAB line) and T = tv3844 (an induction expression). Android's text (no
-// brackets, `i` for k) gives P = 3357, X = 2395, T = 3830, so it needs +2 (mod
-// 4) late temps ahead of P with T at least 11 higher, or a shift ahead of X
-// that takes it off 3 mod 4 plus one between X and P that puts P back on 3.
-// Android's two dead locals, its nested `nNoOfCollisions < 31` test and `> 598`
-// caps move nothing; pPlanesB moves T only (+4) (brsweep, 2026-11-16)
-// libGTASA's rows refute every bracket on the wheel statements: both sites read
-// 54 and 64 (the radius load and the `*`) on the first line, 8, 42 and 59 (`-`,
-// `-`, `*`) on the second and 42 (`+`) on the Sqrt line, which is exactly
-// `fWheelOffsetCalc = pColDataA->m_pDiskArray[i].m_fRadius *
-// pColDataA->m_pDiskArray[i].m_fRadius` / `- vecTempColPt.y * vecTempColPt.y -
-// vecTempColPt.x * vecTempColPt.x;` / `fWheelOffsetCalc = vecTempColPt.z +
-// CMaths::Sqrt(...)` at 7 tabs (the continuation line starts at the statement's
-// own depth), with no bracket anywhere. Measured with #2579's tvhook: X is the
-// k (or i) loop's address add, so only code ahead of that loop can move X, and
-// ProcessColModels has no float arithmetic of its own there.
-// Whole-right-hand-side brackets on the two Sqrt lines give P 3359 (3 mod 4)
-// but leave X on 3 mod 4 with T 3832, so the disk loops' [base + index] stay (4
-// bytes); two of them open an early pool (X +32). So no backed bracket gives
-// these conditions; both tags stay.
+// Android's, with PC's tests: the triangle caps are >= 599, the disk test is
+// m_nNoOfDisks != 0, and the early exit tests the sphere, box and triangle
+// counts in that order.
 
 #ifdef PLATFORM_3DS
 // Compute Invert(invSrc) * mulSrc directly in registers without temporary
@@ -3833,7 +3745,7 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA,
   bool bCollided = false;
   int32 i, j;
 
-  if (pColDataA == NULL || pColDataB == NULL)
+  if (pColDataA == nullptr || pColDataB == nullptr)
     return 0;
 
   CColSphere sphereBoundA;
@@ -4543,9 +4455,6 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA,
     CVector vecTempColPt, vecTempColNorm;
     float fWheelOffsetCalc;
 
-    // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2443).
-    // the DWARF has no k, and the line's columns are `i = 0`'s; with i, an
-    // earlier fadd takes its operands the other way round
     for (int32 k = 0; k < pColDataA->m_nNoOfDisks; k++)
       pColDataA->m_pDiskArray[k].m_vecCentre.z = aLineRatios[k];
 
@@ -4611,9 +4520,6 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA,
       }
     }
 #endif
-
-    int32 nNoOfSphereIndicesA =
-        0; // unused, as in Android and the DWARF (6387, no location)
     for (i = 0; i < pColDataA->m_nNoOfDisks; i++) {
       aCollided[i] = false;
       aColPoints[nNoOfCollisions].SetDepth(-1.0f);
@@ -4629,8 +4535,7 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA,
         pSphere = &pColDataA->m_pDiskArray[i];
         bCollided = false;
         float fDistanceSqr = 1.0e24f;
-        float fSuspensionDistSqr =
-            1.0e24f; // unused, as in Android (the DWARF's 6398)
+
         float fCollisionDistSqr = 1.0e24f;
 
         for (j = 0; j < nNoOfSphereIndicesB; j++) {
@@ -4643,17 +4548,10 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA,
 
             vecTempColPt.y -= pColDataA->m_pDiskArray[i].m_vecCentre.y;
             vecTempColPt.x -= pColDataA->m_pDiskArray[i].m_vecCentre.x;
-            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH
-            // #2344). Android has no brackets on these products, and libGTASA's
-            // columns rule them out; they only renumber C2 temporaries. (pads3,
-            // 2026-11-19) Two are the fewest now (it had these two and all
-            // three in the second copy): any two of the six but the same
-            // product in both copies match, as do some sets of three and five;
-            // none, one or the same pair differ
             fWheelOffsetCalc = pColDataA->m_pDiskArray[i].m_fRadius *
                                    pColDataA->m_pDiskArray[i].m_fRadius -
-                               (vecTempColPt.y * vecTempColPt.y) -
-                               (vecTempColPt.x * vecTempColPt.x);
+                               vecTempColPt.y * vecTempColPt.y -
+                               vecTempColPt.x * vecTempColPt.x;
             fWheelOffsetCalc = vecTempColPt.z + CMaths::Sqrt(fWheelOffsetCalc);
 
             if (fWheelOffsetCalc >= aLineRatios[i]) {
@@ -4908,7 +4806,7 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA,
                 pColDataB->m_pTriangleArray[aTriangleIndicesB[i]],
                 pColDataB->m_pTrianglePlaneArray[aTriangleIndicesB[i]],
                 aLineColPoints[aLineIndicesA[j]], aLineRatios[aLineIndicesA[j]],
-                NULL)) {
+                nullptr)) {
           aCollided[j] = true;
 #ifdef PLATFORM_3DS
           if (pGroundRec) {
@@ -4947,7 +4845,6 @@ int32 CCollision::ProcessColModels(const CMatrix &matA, CColModel &colModelA,
 
     // the DWARF's (6666, no location); Android reads the planes through it,
     // which is off here
-    CColTrianglePlane *pPlanesA = NULL;
     if (pColDataA->m_nNoOfTriangles) {
       CalculateTrianglePlanes(&colModelA);
 
@@ -5521,11 +5418,9 @@ bool CCollision::CheckCameraCollisionVehicles(int32 X, int32 Y, CColBox *pBox,
   CColSphere sph;
   bool bCollided = false;
 
-  static CEntity *gpLastSittingOnEntity = NULL;
+  static CEntity *gpLastSittingOnEntity = nullptr;
   static int32 gFramesSittingOnTimeOut = 0;
   static int32 gFramesToConsiderSittingOnStillTrue = 30;
-
-  CEntity *pLastSittingOnEntity = gpLastSittingOnEntity;
 
   for (; pNode; pNode = pNode->GetNextPtr()) {
     CEntity *pEntity = (CEntity *)pNode->GetPtr();
@@ -5563,7 +5458,7 @@ bool CCollision::CheckCameraCollisionVehicles(int32 X, int32 Y, CColBox *pBox,
             }
           } else {
             if (gFramesSittingOnTimeOut-- == 0)
-              gpLastSittingOnEntity = NULL;
+              gpLastSittingOnEntity = nullptr;
           }
         } else {
           gpLastSittingOnEntity = pEntity;
@@ -5613,17 +5508,11 @@ bool CCollision::CheckCameraCollisionPeds(int32 X, int32 Y, CVector *pPos,
   CPtrNode *pNode = List.GetHeadPtr();
   bool bCollided = false;
 
-  float pedHeight = 2.0f;
   float pedCylWidthSqr = CMaths::Sqr(gPedCylinderWidth);
 
   CVector norm = *pNorm;
   norm.z = 0.0f;
   norm.Normalise();
-  CVector planePos = *pPos;
-  float normalOffset = DotProduct(planePos, norm);
-  // unused; libGTASA's DWARF has it as a function-local static (its DIE before
-  // the parameters, no location)
-  static float nomul = 1.0f;
 
   for (; pNode; pNode = pNode->GetNextPtr()) {
     CEntity *pEntity = (CEntity *)pNode->GetPtr();
@@ -5709,12 +5598,12 @@ bool CCollision::BuildCacheOfCameraCollision(CColSphere *pA, CColSphere *pB) {
 
   CEntity *pOldIgnore = CWorld::pIgnoreEntity;
 
-  if (pOldIgnore == NULL) {
+  if (pOldIgnore == nullptr) {
     CPed *pPlayer = FindPlayerPed(0);
 
     CTask *pTask = pPlayer->GetPedIntelligence()->FindTaskActiveByType(
         CTaskTypes::TASK_COMPLEX_ENTER_CAR_AS_DRIVER);
-    if (pTask == NULL)
+    if (pTask == nullptr)
       pTask = pPlayer->GetPedIntelligence()->FindTaskActiveByType(
           CTaskTypes::TASK_COMPLEX_ENTER_CAR_AS_PASSENGER);
     if (pTask) {
@@ -5723,13 +5612,11 @@ bool CCollision::BuildCacheOfCameraCollision(CColSphere *pA, CColSphere *pB) {
     }
   }
 
-  bool bUseRelVel = false;
   CVector playerVel;
-  CVector *pPlayerVel = NULL;
+  CVector *pPlayerVel = nullptr;
   if (FindPlayerVehicle(0)) {
     playerVel = FindPlayerSpeed(0);
     pPlayerVel = &playerVel;
-    bUseRelVel = true;
   }
 
   for (int32 Y = nBottom; Y <= nTop; Y++) {
@@ -5788,7 +5675,7 @@ void ResetMadeInvisibleObjects() {
       gpMadeInvisibleEntities[i]->SetIsVisible(true);
       TIDYREF(gpMadeInvisibleEntities[i],
               (CEntity **)&gpMadeInvisibleEntities[i]);
-      gpMadeInvisibleEntities[i] = NULL;
+      gpMadeInvisibleEntities[i] = nullptr;
     }
   }
   gNumEntitiesSetInvisible = 0;
@@ -6130,7 +6017,7 @@ bool CCollision::SphereCastVsEntity(CColSphere *pA, CColSphere *pB,
   CColModel &colModel = pEntity->GetColModel();
   CCollisionData *pColData = colModel.GetCollisionData();
 
-  if (pColData == NULL)
+  if (pColData == nullptr)
     return false;
 
   {
@@ -6153,7 +6040,7 @@ bool CCollision::SphereCastVsEntity(CColSphere *pA, CColSphere *pB,
         pCache[*pNumCacheEntries].AddNewEnt(pEntity);
         bCollided = true;
       } else
-        pCache[*pNumCacheEntries].AddNewEnt(NULL);
+        pCache[*pNumCacheEntries].AddNewEnt(nullptr);
       pCache[(*pNumCacheEntries)++].AddNewSph(i);
     }
   }
@@ -6186,7 +6073,7 @@ bool CCollision::SphereCastVsEntity(CColSphere *pA, CColSphere *pB,
                   pCache[*pNumCacheEntries].AddNewEnt(pEntity);
                   bCollided = true;
                 } else
-                  pCache[*pNumCacheEntries].AddNewEnt(NULL);
+                  pCache[*pNumCacheEntries].AddNewEnt(nullptr);
                 pCache[(*pNumCacheEntries)++].AddNewTri(i);
               }
               if (bTryDoubleSided &&
@@ -6199,7 +6086,7 @@ bool CCollision::SphereCastVsEntity(CColSphere *pA, CColSphere *pB,
                   pCache[*pNumCacheEntries].AddNewEnt(pEntity);
                   bCollided = true;
                 } else
-                  pCache[*pNumCacheEntries].AddNewEnt(NULL);
+                  pCache[*pNumCacheEntries].AddNewEnt(nullptr);
                 pCache[(*pNumCacheEntries)++].AddNewTri(COL_CACHE_TRI_BACK - i);
               }
             }
@@ -6217,7 +6104,7 @@ bool CCollision::SphereCastVsEntity(CColSphere *pA, CColSphere *pB,
               pCache[*pNumCacheEntries].AddNewEnt(pEntity);
               bCollided = true;
             } else
-              pCache[*pNumCacheEntries].AddNewEnt(NULL);
+              pCache[*pNumCacheEntries].AddNewEnt(nullptr);
             pCache[(*pNumCacheEntries)++].AddNewTri(i);
           }
           if (bTryDoubleSided &&
@@ -6230,7 +6117,7 @@ bool CCollision::SphereCastVsEntity(CColSphere *pA, CColSphere *pB,
               pCache[*pNumCacheEntries].AddNewEnt(pEntity);
               bCollided = true;
             } else
-              pCache[*pNumCacheEntries].AddNewEnt(NULL);
+              pCache[*pNumCacheEntries].AddNewEnt(nullptr);
             pCache[(*pNumCacheEntries)++].AddNewTri(COL_CACHE_TRI_BACK - i);
           }
         }
@@ -6247,7 +6134,7 @@ bool CCollision::SphereCastVsEntity(CColSphere *pA, CColSphere *pB,
         pCache[*pNumCacheEntries].AddNewEnt(pEntity);
         bCollided = true;
       } else
-        pCache[*pNumCacheEntries].AddNewEnt(NULL);
+        pCache[*pNumCacheEntries].AddNewEnt(nullptr);
       pCache[(*pNumCacheEntries)++].AddNewBox(i);
     }
   }
@@ -6274,7 +6161,7 @@ bool CCollision::SphereVsEntity(CColSphere *pA, CEntity *pEntity) {
   CColModel &colModel = pEntity->GetColModel();
   CCollisionData *pColData = colModel.GetCollisionData();
 
-  if (pColData == NULL)
+  if (pColData == nullptr)
     return false;
 
   for (int32 i = pColData->GetNoOfSpheres() - 1; i >= 0; i--) {
@@ -6357,7 +6244,7 @@ bool CCollision::SphereCastVsCaches(CColSphere *pA, CVector *pVel,
       pMat = &pNewEntity->GetMatrix();
       pColModel = &pNewEntity->GetColModel();
       pColData = pColModel->GetCollisionData();
-      if (pColData == NULL)
+      if (pColData == nullptr)
         continue;
 
       pVertices = pColData->m_pTriCompressedVectorArray;
@@ -6382,40 +6269,48 @@ bool CCollision::SphereCastVsCaches(CColSphere *pA, CVector *pVel,
       // a triangle hit from behind (SphereCastVsEntity's double-sided test) is
       // stored as 0xffff - its index, and tested from behind again
       if (triId < COL_CACHE_TRI_FRONT_END) {
+        // the cache list starts with an entity's entry, which sets these
+        // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
         CColTriangle *pTriangle = &pTriangles[triId];
         CColTrianglePlane *pPlane = &pPlanes[triId];
         if (SphereCastVersusVsPoly(&sphA, &sphB, pTriangle, pPlane,
                                    pVertices)) {
           pWrite[(*pNumWrite)++].AddNewTri(triId);
-          pWrite[*pNumWrite].AddNewEnt(NULL);
+          pWrite[*pNumWrite].AddNewEnt(nullptr);
         }
       } else {
         triId = COL_CACHE_TRI_BACK - triId;
+        // the cache list starts with an entity's entry, which sets these
+        // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
         CColTriangle *pTriangle = &pTriangles[triId];
         CColTrianglePlane *pPlane = &pPlanes[triId];
         if (SphereCastVersusVsPoly(&sphB, &sphA, pTriangle, pPlane,
                                    pVertices)) {
           pWrite[(*pNumWrite)++].AddNewTri(COL_CACHE_TRI_BACK - triId);
-          pWrite[*pNumWrite].AddNewEnt(NULL);
+          pWrite[*pNumWrite].AddNewEnt(nullptr);
         }
       }
       break;
     }
     case COL_CACHE_TYPE_SPHERE: {
       uint16 sphId = pT->sphId;
+      // the cache list starts with an entity's entry, which sets these
+      // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage)
       CColSphere &colSphere = pColData->GetSphere(sphId);
       if (SphereCastVsSphere(&sphA, &sphB, &colSphere)) {
         pWrite[(*pNumWrite)++].AddNewSph(sphId);
-        pWrite[*pNumWrite].AddNewEnt(NULL);
+        pWrite[*pNumWrite].AddNewEnt(nullptr);
       }
       break;
     }
     case COL_CACHE_TYPE_BOX: {
       uint16 boxId = pT->boxId;
+      // the cache list starts with an entity's entry, which sets these
+      // NOLINTNEXTLINE(clang-analyzer-core.NullDereference)
       CColBox *pBox = &pColData->m_pBoxArray[boxId];
       if (SphereCastVsBBox(&sphA, &sphB, pBox)) {
         pWrite[(*pNumWrite)++].AddNewBox(boxId);
-        pWrite[*pNumWrite].AddNewEnt(NULL);
+        pWrite[*pNumWrite].AddNewEnt(nullptr);
       }
       break;
     }

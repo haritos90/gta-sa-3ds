@@ -1,7 +1,7 @@
 // Partial: declarations are added as decompiled units need them.
 #pragma once
 
-typedef void *OSSemaphore;
+using OSSemaphore = void *;
 
 // defined in OS_AND/ANDThread.cpp; this header declaring them is unconfirmed
 OSSemaphore OS_SemaphoreCreate();

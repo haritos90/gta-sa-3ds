@@ -23,6 +23,9 @@
 #include "KeyGen.h"
 #include "ModelIds.h"
 #include "ModelIndices.h"
+#ifndef PLATFORM_3DS
+#include "PS2Assets.h"
+#endif
 #include "TimeCycle.h"
 #include "World.h"
 #include "zones.h"
@@ -76,10 +79,10 @@
 // names (each function's own, as Android writes them); and
 // LoadOcclusionVolume's test for "int" seven characters from the file name's
 // end
-typedef struct {
+using ColTag = struct {
   char tag[4];
   int32 size;
-} ColTag;
+};
 
 #include "../IOP/cdstream/CdStream.h"
 #include "../RwStuff/NodeNamePlugin.h"
@@ -109,7 +112,7 @@ const char *GetFilename(const char *pPath) {
 
 void LoadingScreenLoadingFile(const char *pFilename) {
   sprintf(gString, "Loading %s", GetFilename(pFilename));
-  LoadingScreen("Loading the Game", gString, NULL);
+  LoadingScreen("Loading the Game", gString, nullptr);
 }
 
 void PrintGapsInModelInfoArray() {
@@ -118,15 +121,15 @@ void PrintGapsInModelInfoArray() {
 
   for (i = 0; i < NUM_MODEL_INFOS; i++) {
     if (start == -1) {
-      if (CModelInfo::GetModelInfo(i) == NULL)
+      if (CModelInfo::GetModelInfo(i) == nullptr)
         start = i;
-    } else if (CModelInfo::GetModelInfo(i) != NULL)
+    } else if (CModelInfo::GetModelInfo(i) != nullptr)
       start = -1;
   }
 }
 
 RwTexDictionary *CFileLoader::LoadTexDictionary(const char *pFilename) {
-  RwTexDictionary *pTxd = NULL;
+  RwTexDictionary *pTxd = nullptr;
 #ifdef PLATFORM_3DS
   // Read pre-converted texture dictionaries from the 3DS texture cache when
   // available.
@@ -136,12 +139,12 @@ RwTexDictionary *CFileLoader::LoadTexDictionary(const char *pFilename) {
 #endif
 
   if (pStream) {
-    if (RwStreamFindChunk(pStream, rwID_TEXDICTIONARY, NULL, NULL))
+    if (RwStreamFindChunk(pStream, rwID_TEXDICTIONARY, nullptr, nullptr))
       pTxd = RwTexDictionaryGtaStreamRead(pStream);
-    RwStreamClose(pStream, NULL);
+    RwStreamClose(pStream, nullptr);
   }
 
-  if (pTxd == NULL)
+  if (pTxd == nullptr)
     pTxd = RwTexDictionaryCreate();
   return pTxd;
 }
@@ -152,7 +155,7 @@ void CFileLoader::SaveTexDictionary(RwTexDictionary *pTxd,
 
   if (pStream) {
     RwTexDictionaryStreamWrite(pTxd, pStream);
-    RwStreamClose(pStream, NULL);
+    RwStreamClose(pStream, nullptr);
   }
 }
 
@@ -181,16 +184,13 @@ RpAtomic *CFileLoader::FindRelatedModelInfoCB(RpAtomic *pAtomic, void *data) {
   pModel = CModelInfo::GetModelInfo(objName, &index);
   if (pModel) {
     CAtomicModelInfo *pAtomicModel = pModel->AsAtomicModelInfoPtr();
-    CVisibilityPlugins::SetAtomicRenderCallback(pAtomic, NULL);
+    CVisibilityPlugins::SetAtomicRenderCallback(pAtomic, nullptr);
     if (bDamage) {
       CDamageAtomicModelInfo *pDamageModel =
           pAtomicModel->AsDamageAtomicModelInfoPtr();
       pDamageModel->SetDamagedAtomic(pAtomic);
     } else
       pAtomicModel->SetAtomic(pAtomic);
-
-    RpGeometry
-        *pGeom; // unused: libGTASA's DWARF declares it here, with no location
 
     RpClumpRemoveAtomic(pClump, pAtomic);
     pNewFrame = RwFrameCreate();
@@ -206,14 +206,14 @@ void CFileLoader::LoadAtomicFile(const char *pFilename) {
 
   pStream = RwStreamOpen(rwSTREAMFILENAME, rwSTREAMREAD, pFilename);
 
-  if (RwStreamFindChunk(pStream, rwID_CLUMP, NULL, NULL)) {
+  if (RwStreamFindChunk(pStream, rwID_CLUMP, nullptr, nullptr)) {
     pClump = RpClumpStreamRead(pStream);
     if (pClump) {
       RpClumpForAllAtomics(pClump, FindRelatedModelInfoCB, pClump);
       RpClumpDestroy(pClump);
     }
   }
-  RwStreamClose(pStream, NULL);
+  RwStreamClose(pStream, nullptr);
 }
 
 void CFileLoader::LoadClumpFile(const char *pFilename) {
@@ -221,19 +221,19 @@ void CFileLoader::LoadClumpFile(const char *pFilename) {
   RpClump *pClump;
 
   pStream = RwStreamOpen(rwSTREAMFILENAME, rwSTREAMREAD, pFilename);
-  while (RwStreamFindChunk(pStream, rwID_CLUMP, NULL, NULL)) {
+  while (RwStreamFindChunk(pStream, rwID_CLUMP, nullptr, nullptr)) {
     pClump = RpClumpStreamRead(pStream);
     if (pClump) {
       RwFrame *pFrame = RpClumpGetFrame(pClump);
       CClumpModelInfo *pModel = (CClumpModelInfo *)CModelInfo::GetModelInfo(
-          GetFrameNodeName(pFrame), NULL);
+          GetFrameNodeName(pFrame), nullptr);
       if (pModel)
         pModel->SetClump(pClump);
       else
         RpClumpDestroy(pClump);
     }
   }
-  RwStreamClose(pStream, NULL);
+  RwStreamClose(pStream, nullptr);
 }
 
 // LoadObjectTypes and LoadScene are defined in libGTASA's order
@@ -260,9 +260,7 @@ void CFileLoader::LoadObjectTypes(const char *pFilename) {
   };
 
   char *pLine;
-  int32 lineNum = 0;
   IDELoadingStatus status = LOADING_NOTHING;
-  int32 currentMlo = 0;
   int32 pathNode = -1, pathId;
   int32 pathType;
   enum PathTypeEnum {
@@ -280,7 +278,7 @@ void CFileLoader::LoadObjectTypes(const char *pFilename) {
   char strFilename[255];
   strcpy(strFilename, pFilename);
 
-  while ((pLine = LoadLine(id)) != NULL) {
+  while ((pLine = LoadLine(id)) != nullptr) {
     if (LINE_IS_EMPTY_OR_COMMENT(pLine))
       continue;
 
@@ -364,6 +362,8 @@ void CFileLoader::LoadObjectTypes(const char *pFilename) {
       case LOADING_TXDPARENTS:
         LoadTXDParent(pLine);
         break;
+      default:
+        break;
       }
       if (index != -1) {
         if (index > maxIndex)
@@ -384,9 +384,7 @@ void CFileLoader::ReloadPaths(const char *pFilename) {
   };
 
   char *pLine;
-  int32 lineNum = 0; // libGTASA's DWARF declares it here (858), a constant 0
   IDELoadingStatus status = LOADING_NOTHING;
-  int32 currentMlo = 0;
   int32 pathNode = -1, pathId;
   int32 pathType;
   enum PathTypeEnum {
@@ -398,7 +396,7 @@ void CFileLoader::ReloadPaths(const char *pFilename) {
   s_native id;
   id = CFileMgr::OpenFile(pFilename, "r");
 
-  while ((pLine = LoadLine(id)) != NULL) {
+  while ((pLine = LoadLine(id)) != nullptr) {
     if (LINE_IS_EMPTY_OR_COMMENT(pLine))
       continue;
 
@@ -428,6 +426,8 @@ void CFileLoader::ReloadPaths(const char *pFilename) {
             if (pathNode == PATH_FILE_NODES_PER_PATH)
               pathNode = -1;
           }
+          break;
+        default:
           break;
         }
       }
@@ -591,8 +591,6 @@ int32 CFileLoader::LoadClumpObject(const char *pLine) {
   char name[24];
   char txdname[24];
   CClumpModelInfo *pModel;
-  float lodDistance = 2000.0f; // unused: libGTASA's DWARF (1367, its location
-                               // list holds 2000.0f)
 
   if (sscanf(pLine, "%d %23s %23s", &id, name, txdname) != 3)
     return -1;
@@ -643,14 +641,13 @@ void CFileLoader::LoadPedPathNode(const char *pLine, int32 pathId,
                                   int32 nodeId) {
   int32 type, linkedTo, linkType, lanesIn, lanesOut, speed, flags, special;
   float x, y, z, width, density;
-  int32 numArgs;
 
   density = 1.0f;
   special = 0;
 
-  numArgs = sscanf(pLine, "%d %d %d %f %f %f %f %d %d %d %d %f %d", &type,
-                   &linkedTo, &linkType, &x, &y, &z, &width, &lanesIn,
-                   &lanesOut, &speed, &flags, &density, &special);
+  sscanf(pLine, "%d %d %d %f %f %f %f %d %d %d %d %f %d", &type, &linkedTo,
+         &linkType, &x, &y, &z, &width, &lanesIn, &lanesOut, &speed, &flags,
+         &density, &special);
 
   if (pathId == -1)
     ThePaths.StoreDetachedNodeInfoPed(
@@ -667,14 +664,13 @@ void CFileLoader::LoadCarPathNode(const char *pLine, int32 pathId, int32 nodeId,
                                   bool bOnWater) {
   int32 type, linkedTo, linkType, lanesIn, lanesOut, speed, flags, special;
   float x, y, z, islandWidth, density;
-  int32 numArgs;
 
   density = 1.0f;
   special = 0;
 
-  numArgs = sscanf(pLine, "%d %d %d %f %f %f %f %d %d %d %d %f %d", &type,
-                   &linkedTo, &linkType, &x, &y, &z, &islandWidth, &lanesIn,
-                   &lanesOut, &speed, &flags, &density, &special);
+  sscanf(pLine, "%d %d %d %f %f %f %f %d %d %d %d %f %d", &type, &linkedTo,
+         &linkType, &x, &y, &z, &islandWidth, &lanesIn, &lanesOut, &speed,
+         &flags, &density, &special);
 
   if (pathId == -1)
     ThePaths.StoreDetachedNodeInfoCar(
@@ -901,7 +897,7 @@ void CFileLoader::LoadPickup(const char *pLine) {
 
   if (iModeID != -1)
     CPickups::GenerateNewOne(vecSetPos, iModeID, PICKUP_ON_STREET, 0, 0, false,
-                             NULL);
+                             nullptr);
 }
 
 void CFileLoader::LoadZone(const char *pLine) {
@@ -1019,15 +1015,16 @@ void CFileLoader::LoadCollisionFile(const char *pFilename, uint8 level) {
     CFileMgr::Read(fileId, colModelName, COL_FILE_HEADER_SIZE);
     CFileMgr::Read(fileId, (char *)tempBuffer, tag.size - COL_FILE_HEADER_SIZE);
 
-    pModel = CModelInfo::GetModelInfo(colModelName, NULL);
+    pModel = CModelInfo::GetModelInfo(colModelName, nullptr);
     if (pModel) {
       if (pModel->DoesItOwnTheColModel()) {
-        // the new CColModel goes into an inner pColModel, so the outer one
-        // keeps what it had (as in Android)
+        // PC (as Android) put the new CColModel in an inner pColModel that hid
+        // this one, then loaded into the outer one: uninitialised, or the last
+        // model's. It's the new model's now
         if (pModel->HasColModel())
           pColModel = &pModel->GetColModel();
         else {
-          CColModel *pColModel = new CColModel;
+          pColModel = new CColModel;
           pModel->SetColModel(pColModel, true);
         }
 
@@ -1064,7 +1061,7 @@ static int32 gNumLoadedBuildings;
 bool CFileLoader::LoadCollisionFileFirstTime(uint8 *pBuffer, uint32 size,
                                              uint8 level) {
   ColTag tag;
-  CBaseModelInfo *pModel = NULL;
+  CBaseModelInfo *pModel = nullptr;
   char colModelName[COL_FILE_HEADER_SIZE];
   int32 index;
   int32 iCollType;
@@ -1098,7 +1095,7 @@ bool CFileLoader::LoadCollisionFileFirstTime(uint8 *pBuffer, uint32 size,
     if (index < NUM_MODEL_INFOS)
       pModel = CModelInfo::GetModelInfo(index);
 
-    if (pModel == NULL ||
+    if (pModel == nullptr ||
         pModel->GetHashKey() != CKeyGen::GetUppercaseKey(colModelName))
       pModel = CModelInfo::GetModelInfo(colModelName, &index);
 
@@ -1147,7 +1144,7 @@ static void AddBuildingInstancesToWorld(uint32 extra) {
       pEntity->SetLod(gpLoadedBuildings[pEntity->GetLodIndex()]);
       pEntity->GetLod()->AddLodChild();
     } else
-      pEntity->SetLod(NULL);
+      pEntity->SetLod(nullptr);
   }
 
 #ifdef PLATFORM_3DS
@@ -1157,7 +1154,7 @@ static void AddBuildingInstancesToWorld(uint32 extra) {
 #endif
 
   // extra: the related IPLs' instances SetupRelatedIpls put after this file's
-  for (i = 0; i < gNumLoadedBuildings + extra; i++) {
+  for (i = 0; (uint32)i < gNumLoadedBuildings + extra; i++) {
     if (!CColAccel::isCacheLoading() || i < gNumLoadedBuildings) {
       if (i >= gNumLoadedBuildings)
         CColAccel::addIPLEntity(gpLoadedBuildings, gNumLoadedBuildings, i);
@@ -1191,7 +1188,7 @@ static void AddBuildingInstancesToWorld(uint32 extra) {
           pModelInfo->SetLodDistance(400.0f);
         else {
           pLod->RemoveLodChild();
-          pEntity->SetLod(NULL);
+          pEntity->SetLod(nullptr);
         }
       }
     }
@@ -1207,7 +1204,7 @@ static void AddBuildingInstancesToWorld(uint32 extra) {
 
 // Android has it here too, between AddBuildingInstancesToWorld and
 // MatchAllModelStrings, as the exe does (5b5360)
-void CObjectData::Initialise(char *pFilename, bool bReload) {
+void CObjectData::Initialise(const char *pFilename, bool bReload) {
   UInt32 loop;
   Bool8 bFound;
 
@@ -1293,7 +1290,7 @@ void CObjectData::Initialise(char *pFilename, bool bReload) {
            &ms_aObjectInfo[nObjectIndex].m_gunBreakMode, &produceSparks);
     ms_aObjectInfo[nObjectIndex].m_produceSparks = produceSparks;
 
-    ms_aObjectInfo[nObjectIndex].m_pFxSysBP = NULL;
+    ms_aObjectInfo[nObjectIndex].m_pFxSysBP = nullptr;
     ms_aObjectInfo[nObjectIndex].m_fxMode = fxMode;
     if (fxMode > 0)
       ms_aObjectInfo[nObjectIndex].m_pFxSysBP = g_fxMan.FindFxSystemBP(fxName);
@@ -1306,7 +1303,7 @@ void CObjectData::Initialise(char *pFilename, bool bReload) {
     ms_aObjectInfo[nObjectIndex].m_CamAvoidThis = CamAvoid;
     ms_aObjectInfo[nObjectIndex].m_causesExplosion = causesExplosion;
 
-    CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(name, NULL);
+    CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(name, nullptr);
     if (pModelInfo) {
       if (ms_aObjectInfo[nObjectIndex].m_fMass ==
               ms_aObjectInfo[OBJECT_INFO_DEFAULT].m_fMass &&
@@ -1336,7 +1333,7 @@ void CObjectData::Initialise(char *pFilename, bool bReload) {
       } else {
         bFound = false;
         loop = 0;
-        while (loop < nObjectIndex && !bFound) {
+        while (loop < (UInt32)nObjectIndex && !bFound) {
           if ((ms_aObjectInfo[nObjectIndex].m_fMass ==
                ms_aObjectInfo[loop].m_fMass) &&
               (ms_aObjectInfo[nObjectIndex].m_fTurnMass ==
@@ -1828,7 +1825,7 @@ void CFileLoader::Load2dEffect(const char *pLine) {
     memcpy(dstText3, text3, ROADSIGN_LINE_LENGTH);
     memcpy(dstText4, text4, ROADSIGN_LINE_LENGTH);
 
-    pEffect->attr.rs.m_rsAtomic = NULL;
+    pEffect->attr.rs.m_rsAtomic = nullptr;
     break;
   }
   case ET_LIGHT: {
@@ -1876,8 +1873,8 @@ void CFileLoader::Load2dEffect(const char *pLine) {
     pEffect->attr.l.m_lightDirY = lightDirY;
     pEffect->attr.l.m_lightDirZ = lightDirZ;
 
-    pEffect->attr.l.m_pCoronaTex = RwTextureRead(coronaName, NULL);
-    pEffect->attr.l.m_pShadowTex = RwTextureRead(shadowName, NULL);
+    pEffect->attr.l.m_pCoronaTex = RwTextureRead(coronaName, nullptr);
+    pEffect->attr.l.m_pShadowTex = RwTextureRead(shadowName, nullptr);
 
     if (flags & LIGHT_FLAG_FOG_ALWAYS)
       pEffect->attr.l.m_flags &= ~LIGHT_FLAG_FOG_ON;
@@ -2103,7 +2100,7 @@ void CFileLoader::LoadScene(const char *pFilename) {
 
   id = CFileMgr::OpenFile(pFilename, "rb");
 
-  while ((pLine = LoadLine(id)) != NULL) {
+  while ((pLine = LoadLine(id)) != nullptr) {
     if (LINE_IS_EMPTY_OR_COMMENT(pLine))
       continue;
 
@@ -2206,7 +2203,15 @@ void CFileLoader::LoadScene(const char *pFilename) {
           gTextIplStuntJumpLines.push_back(pLine);
           break;
         case LOADING_TIMECYCLEMODS:
-          LoadTimeCyclesModifier(pLine);
+#ifndef PLATFORM_3DS
+          // #5949: the PS2's seabed.ipl has eight boxes PC's hasn't, shorter
+          // draw distances over the sea bed, which the PS2 asset set leaves
+          // out (PS2Assets.h)
+          if (!PS2AssetsSkipTimeCycleBoxes(pFilename))
+#endif
+            LoadTimeCyclesModifier(pLine);
+          break;
+        default:
           break;
         }
 
@@ -2256,21 +2261,13 @@ void CFileLoader::LoadEntryExit(const char *pLine) {
   int32 areacode, flags, extracol;
   char cTemp[32];
   char *p_cIndex;
-  float posX, posY, posZ;
-  float normX, normY, normZ;
   int32 numRandomPeds = 2;
   int32 openTime = 0;
   int32 shutTime = ENTRYEXIT_OPEN_ALL_DAY_SHUT_TIME;
-  // dead stores, but the original has them: libGTASA's location lists give all
-  // six 0 from here on (an r15c splice of this line into Android's file gives
-  // the same lists and the line-0 row)
-  posX = posY = posZ = normX = normY = normZ = 0.0f;
-
-  int32 iNumVals =
-      sscanf(pLine, "%f %f %f %f %f %f %f %f %f %f %f %d %d %31s %d %d %d %d",
-             &px, &py, &pz, &prot, &wx, &wy, &wz, &spawnx, &spawny, &spawnz,
-             &spawnrot, &areacode, &flags, cTemp, &extracol, &numRandomPeds,
-             &openTime, &shutTime);
+  sscanf(pLine, "%f %f %f %f %f %f %f %f %f %f %f %d %d %31s %d %d %d %d", &px,
+         &py, &pz, &prot, &wx, &wy, &wz, &spawnx, &spawny, &spawnz, &spawnrot,
+         &areacode, &flags, cTemp, &extracol, &numRandomPeds, &openTime,
+         &shutTime);
 
   p_cIndex = strrchr(cTemp, '"');
   if (p_cIndex) {
@@ -2333,7 +2330,6 @@ void CFileLoader::LoadTimeCyclesModifier(const char *pLine) {
 }
 
 void CStreaming::LoadCdDirectory() {
-  int32 prevModel = -1; // unused: libGTASA's DWARF (4652, const -1)
   int32 i;
 
   ms_imageOffsets[0] = 0;
@@ -2486,7 +2482,7 @@ void CStreaming::LoadCdDirectory(const char *pDirName, int32 imgIndex) {
 
       // a model's name is 20 characters at most (the 21-character buffers the
       // IDE loaders read into)
-      if (pDot == NULL || pDot - info.name > 20) {
+      if (pDot == nullptr || pDot - info.name > 20) {
         info.name[sizeof(info.name) - 1] = '\0';
         prevModel = -1;
         continue;
@@ -2499,7 +2495,7 @@ void CStreaming::LoadCdDirectory(const char *pDirName, int32 imgIndex) {
 #ifdef PLATFORM_3DS
         geoIsDff = true;
 #endif
-        if (CModelInfo::GetModelInfo(info.name, &index) == NULL) {
+        if (CModelInfo::GetModelInfo(info.name, &index) == nullptr) {
           info.posn |= imgIndex
                        << 24; // the image's index in the position's top byte
           ms_pExtraObjectsDir->AddItem(info);
@@ -2668,8 +2664,8 @@ void CVehicleModelInfo::LoadVehicleUpgrades() {
           CBaseModelInfo *pModelInfo = CModelInfo::GetModelInfo(pToken, &index);
 
           i = 0;
-          for (pToken = strtok(NULL, whitespace); pToken;
-               pToken = strtok(NULL, whitespace)) {
+          for (pToken = strtok(nullptr, whitespace); pToken;
+               pToken = strtok(nullptr, whitespace)) {
             CAtomicModelInfo *pUpgradeInfo =
                 (CAtomicModelInfo *)CModelInfo::GetModelInfo(pToken, &index);
             pUpgradeInfo->SetupVehicleUpgradeFlags(pToken);
@@ -2695,7 +2691,7 @@ void CVehicleModelInfo::LoadVehicleUpgrades() {
           CAtomicModelInfo *pUpgradeInfo =
               (CAtomicModelInfo *)CModelInfo::GetModelInfo(pToken, &id1);
           pUpgradeInfo->SetupVehicleUpgradeFlags(pToken);
-          pToken = strtok(NULL, whitespace);
+          pToken = strtok(nullptr, whitespace);
           pUpgradeInfo =
               (CAtomicModelInfo *)CModelInfo::GetModelInfo(pToken, &id2);
           pUpgradeInfo->SetupVehicleUpgradeFlags(pToken);
@@ -2708,8 +2704,8 @@ void CVehicleModelInfo::LoadVehicleUpgrades() {
         int32 index = -1;
         sscanf(pLine, "%d", &wheelClass);
         strtok(pLine, whitespace);
-        for (pToken = strtok(NULL, whitespace); pToken;
-             pToken = strtok(NULL, whitespace)) {
+        for (pToken = strtok(nullptr, whitespace); pToken;
+             pToken = strtok(nullptr, whitespace)) {
           CAtomicModelInfo *pWheelInfo =
               (CAtomicModelInfo *)CModelInfo::GetModelInfo(pToken, &index);
           pWheelInfo->SetupVehicleUpgradeFlags(pToken);
@@ -2717,6 +2713,8 @@ void CVehicleModelInfo::LoadVehicleUpgrades() {
         }
         break;
       }
+      default:
+        break;
       }
     }
   }
@@ -2743,7 +2741,6 @@ void CVehicleModelInfo::LoadVehicleColours() {
   CVehicleModelInfo *pModelInfo;
   int32 num;
   int32 i;
-  char *tempStr;
 
   fd = CFileMgr::OpenFile("DATA\\CARCOLS.DAT", "r");
 
@@ -2798,7 +2795,8 @@ void CVehicleModelInfo::LoadVehicleColours() {
                    &index[5][1], &index[6][0], &index[6][1], &index[7][0],
                    &index[7][1]);
 
-      pModelInfo = (CVehicleModelInfo *)CModelInfo::GetModelInfo(carName, NULL);
+      pModelInfo =
+          (CVehicleModelInfo *)CModelInfo::GetModelInfo(carName, nullptr);
 
       num = num - 1; // the values after the name, two colours per variation
       pModelInfo->m_numPossibleColours = num / 2;
@@ -2822,7 +2820,8 @@ void CVehicleModelInfo::LoadVehicleColours() {
           &index[6][0], &index[6][1], &index[6][2], &index[6][3], &index[7][0],
           &index[7][1], &index[7][2], &index[7][3]);
 
-      pModelInfo = (CVehicleModelInfo *)CModelInfo::GetModelInfo(carName, NULL);
+      pModelInfo =
+          (CVehicleModelInfo *)CModelInfo::GetModelInfo(carName, nullptr);
 
       num = num - 1; // the values after the name, four colours per variation
       pModelInfo->m_numPossibleColours = num / NUM_VEHICLE_COLOUR_SLOTS;
@@ -3033,12 +3032,15 @@ void CFileLoader::LoadLevel(const char *pDatFilename) {
   s_native fd;
   char *pLine;
   char filename[64];
+#ifndef PLATFORM_3DS
+  char ps2Name[64]; // #5949: a file's name in the PS2 asset set
+#endif
   char *pFilename;
   RwTexDictionary *pCurrentTxd = RwTexDictionaryGetCurrent();
   RwTexDictionary *pTxd;
   bool startedLoadingIPLs = false;
 
-  if (pCurrentTxd == NULL) {
+  if (pCurrentTxd == nullptr) {
     pCurrentTxd = RwTexDictionaryCreate();
     RwTexDictionarySetCurrent(pCurrentTxd);
   }
@@ -3049,7 +3051,7 @@ void CFileLoader::LoadLevel(const char *pDatFilename) {
 #endif
   fd = CFileMgr::OpenFile(pDatFilename, "r");
 
-  while ((pLine = LoadLine(fd)) != NULL) {
+  while ((pLine = LoadLine(fd)) != nullptr) {
     if (*pLine == '#')
       continue;
 
@@ -3081,18 +3083,31 @@ void CFileLoader::LoadLevel(const char *pDatFilename) {
     } else if (!strncmp("IDE", pLine, 3)) {
       pFilename = pLine + 4;
       LoadingScreenLoadingFile(pFilename);
+#ifdef PLATFORM_3DS
       LoadObjectTypes(pFilename);
+#else
+      // #5949: the PS2 asset set's map file (PS2Assets.h)
+      LoadObjectTypes(PS2AssetsName(pFilename, ps2Name, sizeof(ps2Name)));
+#endif
     } else if (!strncmp("IPL", pLine, 3)) {
 #ifdef PLATFORM_3DS
       // Enable hash-indexed model lookups while model definitions remain
       // immutable during IPL loading.
-      if (!startedLoadingIPLs)
+      if (!startedLoadingIPLs) {
         PortLookupOpen(PORT_LOOKUP_MODELS);
-#endif
-      if (!startedLoadingIPLs)
         MatchAllModelStrings();
-
+      }
       strcpy(filename, pLine + 4);
+#else
+      strcpy(filename,
+             PS2AssetsName(pLine + 4, ps2Name, sizeof(ps2Name))); // #5949
+
+      if (!startedLoadingIPLs) {
+        // #5949: PC's draw distances where the PS2's are shorter
+        PS2AssetsApplyPcDrawDistances();
+        MatchAllModelStrings();
+      }
+#endif
 
       if (!startedLoadingIPLs) {
         LoadingScreenLoadingFile("Object Data");

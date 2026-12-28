@@ -7,7 +7,7 @@
 class RQRenderTarget;
 class RQTexture;
 
-typedef struct {
+using _rwGlRasterExt = struct {
   RQTexture *tex;
   RwTextureAddressMode addressModeU;
   RwTextureAddressMode addressModeV;
@@ -22,7 +22,7 @@ typedef struct {
   // another level is locked (_rwOpenGLRasterLock)
   RwUInt8 lockedMipLevel;
   RwUInt8 *keptPixels;
-} _rwGlRasterExt;
+};
 
 // defined in baintogl.cpp
 extern "C" RwInt32 RasterExtOffset;

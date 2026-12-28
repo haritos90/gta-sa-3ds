@@ -7,7 +7,7 @@
 class CDummyPed : public CDummy {
 public:
   CDummyPed();
-  virtual ~CDummyPed(); // vtable 0
+  ~CDummyPed() override; // vtable 0
   // libGTASA's DWARF declares these (DummyPed.h:24, :25); no libGTASA unit
   // defines them
   void SetPedType(ePedType);

@@ -36,13 +36,13 @@
 class CAtomicModelInfo : public CBaseModelInfo {
 public:
   CAtomicModelInfo() {}
-  virtual CAtomicModelInfo *AsAtomicModelInfoPtr() { return this; }
-  virtual void Init();
-  virtual RwObject *CreateInstance();
-  virtual RwObject *CreateInstance(RwMatrix *pMatrix);
-  virtual void DeleteRwObject();
-  virtual uint8 GetModelType() { return MI_TYPE_ATOMIC; }
-  virtual int32 GetRwModelType() { return rpATOMIC; }
+  CAtomicModelInfo *AsAtomicModelInfoPtr() override { return this; }
+  void Init() override;
+  RwObject *CreateInstance() override;
+  RwObject *CreateInstance(RwMatrix *pMatrix) override;
+  void DeleteRwObject() override;
+  uint8 GetModelType() override { return MI_TYPE_ATOMIC; }
+  int32 GetRwModelType() override { return rpATOMIC; }
   virtual void SetAtomic(RpAtomic *pAtomic);
   RpAtomic *GetAtomic() { return (RpAtomic *)m_pRwObject; }
   RpAtomic *GetAtomicFromDistance(float dist);
@@ -171,13 +171,13 @@ public:
     m_bCreateDamagedVersion = bDamaged;
   }
   CDamageAtomicModelInfo() {}
-  virtual CDamageAtomicModelInfo *AsDamageAtomicModelInfoPtr() { return this; }
-  virtual void Init();
+  CDamageAtomicModelInfo *AsDamageAtomicModelInfoPtr() override { return this; }
+  void Init() override;
   void SetDamagedAtomic(RpAtomic *pAtomic);
   // libGTASA's DWARF declares this (AtomicModelInfo.h:136); no libGTASA unit
   // defines it
   RpAtomic *GetDamagedAtomic();
-  virtual RwObject *CreateInstance();
-  virtual RwObject *CreateInstance(RwMatrix *pMatrix);
-  virtual void DeleteRwObject();
+  RwObject *CreateInstance() override;
+  RwObject *CreateInstance(RwMatrix *pMatrix) override;
+  void DeleteRwObject() override;
 };

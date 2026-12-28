@@ -14,6 +14,9 @@ struct CDNGeomExtension {
   RwRGBA *m_pNightColTable;
   RwRGBA *m_pDayColTable;
   float m_fCurrentDNValue;
+  // not PC's: the alpha balance the prelit colours were made at (PS2 Visuals,
+  // #5791: CBuildingLightingPS2::DNAlphaBalance)
+  float m_fCurrentAlphaValue;
 };
 
 class CCustomBuildingDNPipeline {

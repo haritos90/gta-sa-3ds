@@ -67,10 +67,14 @@ CMenuManager FrontEndMenuManager;
 intro_text_line CTheScripts::IntroTextLines[NUM_INTRO_TEXT_LINES];
 UInt16 CTheScripts::NumberOfIntroTextLinesThisFrame;
 void *RwEngineInstance;
+float CSprite2d::ms_fScreenXScale = 1.0f;
+float CSprite2d::ms_fScreenXOffset = 0.0f;
+float CSprite2d::ms_fScreenYScale = 1.0f;
+float CSprite2d::ms_fScreenYOffset = 0.0f;
 
 CMenuManager::CMenuManager() {}
 CMenuManager::~CMenuManager() {}
-void CMenuManager::DrawWindow(const CRect &, char *, uint8, CRGBA, uint8, uint8) {}
+void CMenuManager::DrawWindow(const CRect &, const char *, uint8, const CRGBA &, uint8, bool8) {}
 CHudColours::CHudColours() {}
 CRGBA CHudColours::GetRGB(uint8, uint8 alpha) { return CRGBA(255, 255, 255, alpha); }
 CRGBA::CRGBA(UInt8 r, UInt8 g, UInt8 b, UInt8 a) { red = r, green = g, blue = b, alpha = a; }

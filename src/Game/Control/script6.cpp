@@ -140,7 +140,6 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
   float MinX, MinY, MinZ;
   float MaxX, MaxY, MaxZ;
   float temp_float;
-  float NewX, NewY, NewZ;
   int loop;
   float NewTraction;
   float Distance;
@@ -484,7 +483,7 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
       iTargetDoor =
           CCarEnterExit::ComputeTargetDoorToEnterAsPassenger(*pVehicle, iSeat);
     pPed->GetPedIntelligence()->FlushImmediately(false);
-    CTaskSimpleCarSetPedInAsPassenger task(pVehicle, iTargetDoor, NULL);
+    CTaskSimpleCarSetPedInAsPassenger task(pVehicle, iTargetDoor, nullptr);
     task.SetIsWarpingPedIntoCar();
     task.ProcessPed(pPed);
     return 0;
@@ -494,7 +493,7 @@ Int8 CRunningScript::ProcessCommands1000To1099(Int32 CurrCommand) {
     pVehicle = CPools::GetVehiclePool().GetAt(ScriptParams[0]);
     LatestCmpFlagResult = FALSE;
     if (ScriptParams[1] < pVehicle->m_nMaxPassengers) {
-      if (pVehicle->pPassengers[ScriptParams[1]] == NULL)
+      if (pVehicle->pPassengers[ScriptParams[1]] == nullptr)
         LatestCmpFlagResult = TRUE;
     }
     UpdateCompareFlag(LatestCmpFlagResult);
@@ -620,11 +619,9 @@ Int8 CRunningScript::ProcessCommands1100To1199(Int32 CurrCommand) {
   CPlayerInfo *pPlayer;
   CVector TempCoors;
   CVector TempVec;
-  float temp_float;
   float NewX, NewY, NewZ;
   Char FileName[50];
   UInt8 CharLoop;
-  char *pString;
   Char TextLabel[10];
   UInt32 loop;
   float HeadingLimit;
@@ -635,7 +632,6 @@ Int8 CRunningScript::ProcessCommands1100To1199(Int32 CurrCommand) {
   Bool8 bPickupFound;
   CPad *pPad;
   Int32 *pGlobalVar, *pLocalVar;
-  Int32 ActualIndex, PickupIndex;
   float fLowestFlightHeight, fMinHeightAboveTerrain;
 
   switch (CurrCommand) {
@@ -673,7 +669,7 @@ Int8 CRunningScript::ProcessCommands1100To1199(Int32 CurrCommand) {
           LatestCmpFlagResult = TRUE;
       }
     }
-    if (TheCamera.m_bUseMouse3rdPerson &&
+    if (CCamera::UseMouseForPed(pPlayer->pPed) &&
         pPlayer->pPed->GetPadFromPlayer()->GetTarget()) {
       if (pPlayer->pPed->m_pMouseLockOnRecruitPed &&
           pPlayer->pPed->m_pMouseLockOnRecruitPed == pPed)
@@ -714,7 +710,6 @@ Int8 CRunningScript::ProcessCommands1100To1199(Int32 CurrCommand) {
   case COMMAND_DISPLAY_TEXT_WITH_NUMBER:
     CollectParameters(2);
     ReadTextLabelFromScript(TextLabel, SCRIPT_TEXT_LABEL_LENGTH);
-    pString = TheText.Get(TextLabel);
     CTheScripts::IntroTextLines[CTheScripts::NumberOfIntroTextLinesThisFrame]
         .ScriptTextAtX = *(float *)&ScriptParams[0];
     CTheScripts::IntroTextLines[CTheScripts::NumberOfIntroTextLinesThisFrame]
@@ -733,7 +728,6 @@ Int8 CRunningScript::ProcessCommands1100To1199(Int32 CurrCommand) {
   case COMMAND_DISPLAY_TEXT_WITH_2_NUMBERS:
     CollectParameters(2);
     ReadTextLabelFromScript(TextLabel, SCRIPT_TEXT_LABEL_LENGTH);
-    pString = TheText.Get(TextLabel);
     CTheScripts::IntroTextLines[CTheScripts::NumberOfIntroTextLinesThisFrame]
         .ScriptTextAtX = *(float *)&ScriptParams[0];
     CTheScripts::IntroTextLines[CTheScripts::NumberOfIntroTextLinesThisFrame]
@@ -876,17 +870,17 @@ Int8 CRunningScript::ProcessCommands1100To1199(Int32 CurrCommand) {
     UpdateCompareFlag(LatestCmpFlagResult);
     return 0;
   case COMMAND_CAN_CHAR_SEE_DEAD_CHAR: {
-    ePedType PedType;
+    // the second parameter, a ped type, is ignored (PC's and Android's): any
+    // dead ped counts
     CollectParameters(2);
     pPed = CPools::GetPedPool().GetAt(ScriptParams[0]);
-    PedType = (ePedType)ScriptParams[1];
     // Android has CEntityScanner::MAX_NUM_ENTITIES here; the getter
     // (PedIntelligence.cpp's form) brings out this file's copy of it (4893f0),
     // right after GetNearbyPeds' as in the header
     const int N = pPed->GetPedIntelligence()->GetMaxNumPedsInRange();
     CEntity **ppNearbyEntities = pPed->GetPedIntelligence()->GetNearbyPeds();
     LatestCmpFlagResult = FALSE;
-    for (loop = 0; loop < N; loop++) {
+    for (loop = 0; loop < (UInt32)N; loop++) {
       CEntity *pNearbyEntity = ppNearbyEntities[loop];
       if (pNearbyEntity) {
         CPed *pNearbyPed = (CPed *)pNearbyEntity;
@@ -1114,11 +1108,9 @@ Int8 CRunningScript::ProcessCommands1100To1199(Int32 CurrCommand) {
       NewZ = CWorld::FindGroundZForCoord(NewX, NewY);
       NewZ += 0.5f;
     }
-    PickupIndex = CollectNextParameterWithoutIncreasingPC();
-    ActualIndex = CPickups::GetActualPickupIndex(PickupIndex);
     ScriptParams[0] = CPickups::GenerateNewOne(
         CVector(NewX, NewY, NewZ), MI_PICKUP_REVENUE, PICKUP_ASSET_REVENUE,
-        ScriptParams[3], ScriptParams[4], false, NULL);
+        ScriptParams[3], ScriptParams[4], false, nullptr);
     StoreParameters(1);
     return 0;
   case COMMAND_IS_CHAR_IN_ANY_BOAT:

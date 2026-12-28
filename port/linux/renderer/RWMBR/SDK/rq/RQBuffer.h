@@ -15,6 +15,8 @@ struct RQVertexAttributeDescription {
   RQVertexAttributeFormat format;
   RQVertexAttributeDescription() : enabled(false) {}
   bool operator!=(const RQVertexAttributeDescription &other) const {
+    // a state cache: the bytes compared on purpose
+    // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
     return memcmp(this, &other, sizeof(RQVertexAttributeDescription)) != 0;
   }
 };
@@ -36,6 +38,8 @@ struct RQVertexBufferDescription {
     attributes[type].enabled = false;
   }
   bool operator!=(const RQVertexBufferDescription &other) const {
+    // a state cache: the bytes compared on purpose
+    // NOLINTNEXTLINE(bugprone-suspicious-memory-comparison)
     return memcmp(this, &other, sizeof(RQVertexBufferDescription)) != 0;
   }
 };

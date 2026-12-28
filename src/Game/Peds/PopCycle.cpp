@@ -108,16 +108,15 @@ void CPopCycle::Update() {
 
   m_nCurrentTimeIndex = CClock::GetGameClockHours() / 2;
 
-  CPlayerInfo *pPlayer;
   CVector PlayerPos = FindPlayerCentreOfWorld(CWorld::PlayerInFocus);
 
-  if (PlayerPos.z < WORLD_INTERIOR_MIN_Z || m_pCurrZoneInfo == NULL) {
+  if (PlayerPos.z < WORLD_INTERIOR_MIN_Z || m_pCurrZoneInfo == nullptr) {
 #ifdef PLATFORM_3DS
     // Reuse the cached smallest zone lookup until player travel reaches 2 m.
     static bool sZoneCacheValid = false;
     static CVector sZoneCachePos;
     static int32 sZoneCacheArea = -1;
-    if (!sZoneCacheValid || m_pCurrZoneInfo == NULL ||
+    if (!sZoneCacheValid || m_pCurrZoneInfo == nullptr ||
         sZoneCacheArea != CGame::currArea ||
         (PlayerPos - sZoneCachePos).MagnitudeSqr() >= 4.0f) {
       m_pCurrZoneInfo = CTheZones::GetZoneInfo(&PlayerPos, &m_pCurrZone);
@@ -255,7 +254,7 @@ TryAgain:
     *pNewPedMI = CPopulation::ChoosePolicePedOccupation();
   } else if (HighestShortage == OtherShortage) {
     *pNewPedMI = CPopulation::ChooseCivilianOccupation(
-        false, false, -1, -1, -1, false, true, false, NULL);
+        false, false, -1, -1, -1, false, true, false, nullptr);
     if (*pNewPedMI < 0 || *pNewPedMI == 7)
       return false;
     *pNewPedType = ((CPedModelInfo *)CModelInfo::GetModelInfo(*pNewPedMI))

@@ -4,7 +4,11 @@
 #include "../Core/Entity.h"
 #include "../Core/Game.h"
 #include "../Core/ModelIndices.h"
+#ifndef PLATFORM_3DS
+#include "../Core/PS2Assets.h"
+#endif
 #include "../Core/World.h"
+#include "../FrontEnd/Frontend.h"
 #include "../Maths/Maths.h"
 #include "../ModelInfo/BaseModelInfo.h"
 #include "../ModelInfo/ClumpModelInfo.h"
@@ -51,7 +55,7 @@
 #define rwID_VISIBILITYCLUMP 0x0253F201
 #define rwID_VISIBILITYFRAME 0x0253F202
 
-typedef RwBool (*ClumpVisibilityCallback)(RpClump *);
+using ClumpVisibilityCallback = RwBool (*)(RpClump *);
 
 struct AtomicVisibilityPlugin {
   int16 m_modelId;
@@ -236,8 +240,8 @@ InsertIntoAlphaEntityList(CLinkList<CVisibilityPlugins::AlphaObjectInfo> &list,
   }
   CLink<CVisibilityPlugins::AlphaObjectInfo> *pNewLink = list.InsertBefore(
       low < NumAlphaEntityOrder ? AlphaEntityOrder[low] : list.GetLast(), info);
-  if (pNewLink == NULL)
-    return NULL;
+  if (pNewLink == nullptr)
+    return nullptr;
   memmove(&AlphaEntityOrder[low + 1], &AlphaEntityOrder[low],
           (NumAlphaEntityOrder - low) * sizeof(AlphaEntityOrder[0]));
   AlphaEntityOrder[low] = pNewLink;
@@ -501,15 +505,9 @@ int32 CVisibilityPlugins::GetModelInfoIndex(RpAtomic *pAtomic) {
 }
 
 CBaseModelInfo *CVisibilityPlugins::GetModelInfo(RpAtomic *pAtomic) {
-  // Accepted as the original's: RV, PC's own code excludes mobile's form
-  // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3324).
-  // libGTASA's DWARF declares index int32 (line 651); the original reads the
-  // word and compares it as 16 bits
-  // (`cmp ax, 0xffff`), sign-extending only for the array index, and an int32
-  // is 13 bytes off (cl extends at the load)
   int16 index = ATOMICPLG(pAtomic, m_modelId);
   if (index == -1)
-    return NULL;
+    return nullptr;
 
   return CModelInfo::GetModelInfo(index);
 }
@@ -530,7 +528,8 @@ static RpAtomic *setClumpForAllAtomicsFlagCB(RpAtomic *pAtomic, void *data) {
 }
 
 void CVisibilityPlugins::SetClumpForAllAtomicsFlag(RpClump *pClump, int32 id) {
-  RpClumpForAllAtomics(pClump, setClumpForAllAtomicsFlagCB, (void *)id);
+  RpClumpForAllAtomics(pClump, setClumpForAllAtomicsFlagCB,
+                       (void *)(intptr_t)id);
 }
 
 void CVisibilityPlugins::ClearAtomicFlag(RpAtomic *pAtomic, uint16 flag) {
@@ -546,7 +545,8 @@ static RpAtomic *clearClumpForAllAtomicsFlagCB(RpAtomic *pAtomic, void *data) {
 
 void CVisibilityPlugins::ClearClumpForAllAtomicsFlag(RpClump *pClump,
                                                      int32 id) {
-  RpClumpForAllAtomics(pClump, clearClumpForAllAtomicsFlagCB, (void *)id);
+  RpClumpForAllAtomics(pClump, clearClumpForAllAtomicsFlagCB,
+                       (void *)(intptr_t)id);
 }
 
 int32 CVisibilityPlugins::GetAtomicId(RpAtomic *pAtomic) {
@@ -831,9 +831,13 @@ float CVisibilityPlugins::GetDotProductWithCameraVector(RwMatrix *pMatrix,
     else if (atomicId & VEHICLE_ATOMIC_FRONTDOOR)
       dotProduct2 = RwV3dDotProduct(&result, RwMatrixGetUp(pCarMatrix));
 
+    // both products are set before the tests
+    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
     if (dotProduct < 0.0f && dotProduct2 < 0.0f)
       dotProduct += dotProduct2;
 
+    // both products are set before the tests
+    // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult)
     if (dotProduct > 0.0f && dotProduct2 > 0.0f)
       dotProduct += dotProduct2;
   }
@@ -1223,7 +1227,7 @@ RpAtomic *CVisibilityPlugins::RenderWeaponCB(RpAtomic *pAtomic) {
 
 void CVisibilityPlugins::SetAtomicRenderCallback(
     RpAtomic *pAtomic, RpAtomicCallBackRender renderCB) {
-  if (renderCB == NULL)
+  if (renderCB == nullptr)
     renderCB = AtomicDefaultRenderCallBack;
 
   RpAtomicSetRenderCallBack(pAtomic, renderCB);
@@ -1382,7 +1386,7 @@ Bool8 CVisibilityPlugins::InsertAtomicIntoSortedList(RpAtomic *pAtomic,
   info.RenderFn = RenderAtomic;
   info.dist = dist;
 
-  return m_alphaList.InsertSorted(info) != NULL;
+  return m_alphaList.InsertSorted(info) != nullptr;
 }
 
 Bool8 CVisibilityPlugins::InsertAtomicIntoBoatSortedList(RpAtomic *pAtomic,
@@ -1392,7 +1396,7 @@ Bool8 CVisibilityPlugins::InsertAtomicIntoBoatSortedList(RpAtomic *pAtomic,
   info.RenderFn = RenderAtomic;
   info.dist = dist;
 
-  return m_alphaBoatAtomicList.InsertSorted(info) != NULL;
+  return m_alphaBoatAtomicList.InsertSorted(info) != nullptr;
 }
 
 Bool8 CVisibilityPlugins::InsertEntityIntoSortedList(CEntity *pEntity,
@@ -1408,10 +1412,10 @@ Bool8 CVisibilityPlugins::InsertEntityIntoSortedList(CEntity *pEntity,
   }
 
   if (pEntity->m_nFlags.bUnderwater)
-    return m_alphaUnderwaterEntityList.InsertSorted(info) != NULL;
+    return m_alphaUnderwaterEntityList.InsertSorted(info) != nullptr;
 
   return InsertIntoAlphaEntityList(m_alphaEntityList, info) !=
-         NULL; // #5827: PC's InsertSorted
+         nullptr; // #5827: PC's InsertSorted
 }
 
 Bool8 CVisibilityPlugins::InsertEntityIntoUnderwaterList(CEntity *pEntity,
@@ -1421,7 +1425,7 @@ Bool8 CVisibilityPlugins::InsertEntityIntoUnderwaterList(CEntity *pEntity,
   info.RenderFn = RenderEntity;
   info.dist = dist;
 
-  return m_alphaUnderwaterEntityList.InsertSorted(info) != NULL;
+  return m_alphaUnderwaterEntityList.InsertSorted(info) != nullptr;
 }
 
 Bool8 CVisibilityPlugins::InsertObjectIntoSortedList(void *pObj, float dist,
@@ -1432,7 +1436,7 @@ Bool8 CVisibilityPlugins::InsertObjectIntoSortedList(void *pObj, float dist,
   info.dist = dist;
 
   return InsertIntoAlphaEntityList(m_alphaEntityList, info) !=
-         NULL; // #5827: PC's InsertSorted
+         nullptr; // #5827: PC's InsertSorted
 }
 
 Bool8 CVisibilityPlugins::InsertAtomicIntoReallyDrawLastList(RpAtomic *pAtomic,
@@ -1442,7 +1446,7 @@ Bool8 CVisibilityPlugins::InsertAtomicIntoReallyDrawLastList(RpAtomic *pAtomic,
   info.RenderFn = RenderAtomic;
   info.dist = dist;
 
-  return m_alphaReallyDrawLastList.InsertSorted(info) != NULL;
+  return m_alphaReallyDrawLastList.InsertSorted(info) != nullptr;
 }
 
 Bool8 CVisibilityPlugins::InsertEntityIntoReallyDrawLastList(CEntity *pEntity,
@@ -1452,7 +1456,7 @@ Bool8 CVisibilityPlugins::InsertEntityIntoReallyDrawLastList(CEntity *pEntity,
   info.RenderFn = RenderEntity;
   info.dist = dist;
 
-  return m_alphaReallyDrawLastList.InsertSorted(info) != NULL;
+  return m_alphaReallyDrawLastList.InsertSorted(info) != nullptr;
 }
 
 void CVisibilityPlugins::RenderAlphaAtomics() {
@@ -1490,7 +1494,7 @@ void CVisibilityPlugins::RenderEntity(void *pObj, float dist) {
 #ifdef PLATFORM_3DS
     PortEntityScope outerEntity = PortEnterEntity(pEntity);
 #endif
-    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+    RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)nullptr);
 
     bool bResetColours;
     int32 alpha = CalculateFadingAtomicAlpha(pModelInfo, pEntity, dist);
@@ -1525,15 +1529,35 @@ void CVisibilityPlugins::RenderEntity(void *pObj, float dist) {
     PortVisibilityLeave(outerEntity);
 #endif
   } else {
+#ifdef PLATFORM_3DS
     uint32 alphaRef =
         (!CGame::currArea && !pModelInfo->GetDontWriteZBuffer()) ? 100 : 0;
+#else
+    // #5949: PC's reference of 100 for a draw-last entity in the main map
+    // isn't the PS2's, whose RenderEntity keeps the one in use. The PS2's own
+    // models were made for that: Grove Street's dirt decals (hubst4alpha's
+    // roucghstonebrtb, alpha up to 40%) vanished under PC's. With the PS2 asset
+    // set (PS2Assets.h) it's the PS2's
+    uint32 alphaRef = (!CGame::currArea && !pModelInfo->GetDontWriteZBuffer() &&
+                       !PS2AssetsInUse())
+                          ? 100
+                          : 0;
+#endif
     RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF,
                      (void *)(uintptr_t)alphaRef);
 
     // #5749: a draw-last entity's translucent texels after the whole list
     // (CRenderer::RenderAlphaEdges)
+#ifdef PLATFORM_3DS
     if (!CRenderer::RenderOpaqueTexelsFirst(pEntity, alphaRef, dist))
       CRenderer::RenderOneNonRoad(pEntity);
+#else
+    // #5988: with PS2 Visuals, the PS2's alpha test (half alpha and more with
+    // its depth, the fainter texels without)
+    if (!CRenderer::RenderOpaqueTexelsFirst(pEntity, alphaRef, dist) &&
+        !CRenderer::RenderWithPS2AlphaTest(pEntity, alphaRef))
+      CRenderer::RenderOneNonRoad(pEntity);
+#endif
   }
 
   if (pModelInfo->GetDontWriteZBuffer())
@@ -1559,13 +1583,20 @@ void CVisibilityPlugins::RenderFadingUnderwaterEntities() {
 }
 
 void CVisibilityPlugins::RenderReallyDrawLastObjects() {
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+#ifdef PLATFORM_3DS
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)TRUE);
+#else
+  // #5791, PS2 Visuals: the PS2's (0x292910) draws this list (the greenhouse,
+  // MI_GRASSHOUSE) with the fog off
+  RwRenderStateSet(rwRENDERSTATEFOGENABLE,
+                   (void *)(uintptr_t)(GetPS2Visuals() ? FALSE : TRUE));
+#endif
   RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLNONE);
 
   SetAmbientColours();
@@ -1573,16 +1604,18 @@ void CVisibilityPlugins::RenderReallyDrawLastObjects() {
 
   RenderOrderedList(m_alphaReallyDrawLastList);
 
+  // #5749: this list's translucent texels (RenderEntity defers them as the
+  // sorted list's) in this frame, under this list's fog. Left for the next
+  // frame's RenderAlphaEdges, they were drawn a frame late, through pointers to
+  // entities that may have gone by then
+  CRenderer::RenderAlphaEdges();
+
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
 }
 
 float CVisibilityPlugins::GetDistanceSquaredFromCamera(RwFrame *pFrame) {
   RwMatrix *pMatrix = RwFrameGetLTM(pFrame);
   RwV3d *pAtomPosn = RwMatrixGetPos(pMatrix);
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
-  // dx, dy and dz aren't in libGTASA's DWARF, which has `RwV3d result`
-  // (Android's RwV3dSub into it and RwV3dDotProduct(&result, &result)); that
-  // form is 6 bytes off with cl, here and where this is inlined
   float dx = pAtomPosn->x - ms_pCameraPosn->x;
   float dy = pAtomPosn->y - ms_pCameraPosn->y;
   float dz = pAtomPosn->z - ms_pCameraPosn->z;
@@ -1591,9 +1624,6 @@ float CVisibilityPlugins::GetDistanceSquaredFromCamera(RwFrame *pFrame) {
 }
 
 float CVisibilityPlugins::GetDistanceSquaredFromCamera(RwV3d *pVec) {
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3489).
-  // as above, libGTASA's DWARF has `RwV3d result`, not dx/dy/dz (Android's form
-  // is 6 bytes off)
   float dx = pVec->x - ms_pCameraPosn->x;
   float dy = pVec->y - ms_pCameraPosn->y;
   float dz = pVec->z - ms_pCameraPosn->z;

@@ -74,9 +74,19 @@ list(REMOVE_ITEM GTASA_PLATFORM_UNITS ${GTASA_AUDIO_DEVICE_UNITS} src/Game/Audio
 file(GLOB_RECURSE GAME_SOURCES RELATIVE ${ROOT} CONFIGURE_DEPENDS ${ROOT}/src/Game/*.cpp ${ROOT}/src/Game/*.c)
 list(REMOVE_ITEM GAME_SOURCES
   src/Game/win/PadDevices.cpp
+  src/Game/Core/GtasamfGame.cpp
   src/Game/Core/GtasamfUi.cpp
+  src/Game/Core/PlayerPads.cpp
+  src/Game/Core/PS2Assets.cpp
+  src/Game/Core/PS2Disc.cpp
   src/Game/Core/Screenshot.cpp
-  src/Game/SaveLoad/SaveRoundTrip.cpp)
+  src/Game/Pipes/BuildingLightingPS2.cpp
+  src/Game/Pipes/VehicleShinePS2.cpp
+  src/Game/Renderer/FontGlyphs.cpp
+  src/Game/Renderer/VectorArt.cpp
+  src/Game/SaveLoad/SaveRoundTrip.cpp
+  src/Game/SaveLoad/SaveTranslation.cpp
+  src/Game/SaveLoad/SaveTranslationCore.cpp)
 file(GLOB_RECURSE RW_SOURCES RELATIVE ${ROOT} CONFIGURE_DEPENDS ${ROOT}/src/RenderWare/*.c)
 foreach(list GAME_SOURCES RW_SOURCES)
   set(kept)
@@ -153,7 +163,7 @@ target_compile_options(gtasa_3ds_flags INTERFACE
   -fsigned-char -ffunction-sections -fdata-sections -Wno-format-security
   "SHELL:-isystem ${PORT_INCLUDE}" "SHELL:-isystem ${LINUX_INCLUDE}"
   "SHELL:-include ${PORT_INCLUDE}/gtasa_3ds_compat.h"
-  $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17 -fno-exceptions -fno-rtti -Wno-narrowing>
+  $<$<COMPILE_LANGUAGE:CXX>:-std=gnu++17 -fno-exceptions -fno-rtti -Wno-narrowing -Wno-template-body>
   $<$<COMPILE_LANGUAGE:C>:-std=gnu99>)
 target_include_directories(gtasa_3ds_flags INTERFACE ${ROOT}/src)
 target_include_directories(gtasa_3ds_flags SYSTEM INTERFACE ${GTASA_RW_INCLUDE}

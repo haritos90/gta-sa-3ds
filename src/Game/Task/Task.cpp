@@ -6,7 +6,7 @@
 #include "../Core/Camera.h"
 #include "../Vehicles/handlingMgr.h"
 
-CTask::CTask() { m_pParent = NULL; }
+CTask::CTask() { m_pParent = nullptr; }
 
 CTask::~CTask() {}
 
@@ -44,12 +44,12 @@ CTaskSimple::CTaskSimple() {}
 
 CTaskSimple::~CTaskSimple() {}
 
-CTaskComplex::CTaskComplex() : m_pSubTask(NULL) {}
+CTaskComplex::CTaskComplex() : m_pSubTask(nullptr) {}
 
 CTaskComplex::~CTaskComplex() {
   if (m_pSubTask)
     delete m_pSubTask;
-  m_pSubTask = NULL;
+  m_pSubTask = nullptr;
 }
 
 void CTaskComplex::SetSubTask(CTask *pSubTask) {

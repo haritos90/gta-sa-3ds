@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_TorenoRanch: letter traced from the Android texture (64x64) at 8x, with an outline that follows it: the same path stroked black 11 wide behind the letter; the letter's openings filled black.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_TorenoRanch">
+  <defs>
+    <g id="glyphs">
+      <path id="letter-shape" d="M20.69,12.3 C19.7,12.74 19.5,13.35 19.5,16.04 L19.5,18.2 L19.79,18.75 C19.99,19.16 20.21,19.39 20.62,19.59 L21.18,19.88 L23.66,19.88 C27.59,19.88 27.12,17.91 27.12,34.79 C27.14,52.39 26.69,50.75 31.46,50.75 C36.3,50.75 35.79,52.61 35.88,34.85 L35.94,20.62 L36.29,20.29 L36.62,19.94 L39.48,19.88 C43.5,19.79 43.44,19.85 43.44,15.94 L43.44,13.44 L43.19,13 C43.04,12.76 42.74,12.46 42.5,12.35 L42.06,12.12 L31.56,12.12 C23.12,12.14 20.99,12.16 20.69,12.3 Z"/>
+    </g>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the letters stroked 11, round joins)" style="fill:#000000;stroke:#000000;stroke-width:11;stroke-linejoin:round">
+    <path id="openings" d="M20.69,12.3 C19.7,12.74 19.5,13.35 19.5,16.02 C19.51,19 19.75,19.5 21.43,19.88 C23.74,20.41 25.89,22.29 26.64,24.42 C27.08,25.7 27.12,26.92 27.12,37.94 C27.14,51.95 26.71,50.8 31.81,50.73 C36.25,50.66 35.88,51.89 35.88,37.38 C35.88,31.77 35.93,26.74 35.99,26.17 C36.36,22.99 38.44,20.67 41.62,19.91 C43.31,19.5 43.55,18.96 43.48,15.56 C43.44,13.16 43.31,12.75 42.5,12.35 C41.91,12.05 21.34,12.01 20.69,12.3 Z" style="stroke:none"/>
+    <use xlink:href="#glyphs"/>
+  </g>
+  <g id="letter" inkscape:groupmode="layer" inkscape:label="letter #998770" style="fill:#998770">
+    <use xlink:href="#glyphs"/>
+  </g>
+</svg>

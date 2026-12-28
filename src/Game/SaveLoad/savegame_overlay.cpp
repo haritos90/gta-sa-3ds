@@ -68,6 +68,9 @@
 #include "../Vehicles/WaterLevel.h"
 #include "../Vehicles/cargen.h"
 #include "../Vehicles/train.h"
+#ifndef PLATFORM_3DS
+#include "SaveTranslation.h"
+#endif
 #include <string.h>
 
 // The numbers left bare in this file (#4452) are Android's literals too, each
@@ -99,36 +102,18 @@ void CSimpleVariablesSaveStructure::Construct() {
   // (m_SavedRadioPosition, alignment, a weapon's m_pWeaponFxSys...) are 0 in
   // the file instead of stack contents (#5752); loading ignores them
   memset((void *)this, 0, sizeof(*this));
-  // unlike Android's, the name is the text the key gives, and a mission pack
-  // game has its own
-  char *pMissionName;
+  // the name: unlike Android's, a mission pack game has its own. Not PC's
+  // (#5865, docs/saves.md): its GXT key, where PC wrote the key's text (cut to
+  // 22 characters), so that the save list shows it in the language in use and
+  // in any script: CGenericGameStorage::MakeSaveMissionName
+  const char *pKey;
   if (CStats::LastMissionPassedName[0])
-    pMissionName = TheText.Get(CStats::LastMissionPassedName);
+    pKey = CStats::LastMissionPassedName;
   else if (CGame::bMissionPackGame)
-    pMissionName = TheText.Get("MPACKID");
+    pKey = "MPACKID";
   else
-    pMissionName = TheText.Get("ITBEG");
-
-  // "..." (the apostrophe is cut off again), to end a name that's too long for
-  // the save slot's line
-  char Dots[5] = "...'";
-  char GxtCharDots[6];
-  int MissionNameLength;
-  AsciiToGxtChar(Dots, GxtCharDots);
-  GxtCharDots[3] = 0;
-
-  TextCopy(m_MissionName, pMissionName);
-
-  MissionNameLength = GxtCharStrlen(m_MissionName);
-  m_MissionName[MissionNameLength] = 0;
-
-  // more than 22 characters: keep 18 and the dots, ending at 21 (23 is always a
-  // terminator)
-  if (MissionNameLength > 22) {
-    TextCopy(&m_MissionName[18], GxtCharDots);
-  }
-
-  m_MissionName[SAVE_MISSION_NAME_LENGTH - 1] = 0;
+    pKey = "ITBEG";
+  CGenericGameStorage::MakeSaveMissionName(m_MissionName, pKey);
 
   m_VersionNumber = CGenericGameStorage::GetCurrentVersionNumber();
   m_MissionPackGame = CGame::bMissionPackGame;
@@ -427,7 +412,7 @@ void CPedSaveStructure::Construct(CPed *pPed) {
 
   // PC's 32-bit CWeapon, without the effect system (nothing reads it back)
   for (int32 i = 0; i < NUM_WEAPON_SLOTS; i++) {
-    memcpy(&m_WeaponSlots[i], &pPed->m_WeaponSlots[i],
+    memcpy((void *)&m_WeaponSlots[i], (const void *)&pPed->m_WeaponSlots[i],
            offsetof(CWeaponSaveStructure, m_pWeaponFxSys));
     m_WeaponSlots[i].m_pWeaponFxSys = 0;
   }
@@ -483,7 +468,7 @@ void CPedSaveStructure::Extract(CPed *pPed) {
     pPed->m_pLastEntryExit =
         CEntryExitManager::GetEntryExitPool().GetSlot(m_lastEntryExit);
   else
-    pPed->m_pLastEntryExit = NULL;
+    pPed->m_pLastEntryExit = nullptr;
 }
 
 void CVehicleSaveStructure::Construct(CVehicle *pVehicle) {
@@ -674,13 +659,13 @@ void CGangWarsSaveStructure::Extract() {
   CGangWars::TimeStarted = m_TimeStarted;
 
   if (m_ZoneInfoToFightOver == -1)
-    CGangWars::pZoneInfoToFightOver = NULL;
+    CGangWars::pZoneInfoToFightOver = nullptr;
   else
     CGangWars::pZoneInfoToFightOver =
         &CTheZones::ZoneInfoArray[m_ZoneInfoToFightOver];
 
   if (m_ZoneToFightOver == -1)
-    CGangWars::pZoneToFightOver = NULL;
+    CGangWars::pZoneToFightOver = nullptr;
   else
     CGangWars::pZoneToFightOver =
         &CTheZones::NavigationZoneArray[m_ZoneToFightOver];
@@ -856,10 +841,30 @@ bool CStreaming::Save() {
   for (int32 i = 0; i < NUM_RESOURCE_IDS; i++) {
     flags = SAVED_STREAMING_NOT_LOADED;
 
-    if (ms_aInfoForModel[i].GetStatus() == STRINFO_LOADED)
-      flags = ms_aInfoForModel[i].GetFlags();
+    // #5949: with the PS2 asset set, PC's resource i is the running game's
+    // ResourceFromPc(i); what PC's numbering hasn't is kept in the record
+#ifdef PLATFORM_3DS
+    int32 resource = i;
+#else
+    int32 resource = SaveTranslation::ResourceFromPc(i);
+#endif
+    if (resource >= 0 &&
+        ms_aInfoForModel[resource].GetStatus() == STRINFO_LOADED)
+      flags = ms_aInfoForModel[resource].GetFlags();
     CGenericGameStorage::SaveDataToWorkBuffer(&flags, sizeof(flags));
   }
+#ifndef PLATFORM_3DS
+  if (SaveTranslation::Active()) {
+    for (int32 i = 0; i < NUM_RESOURCE_IDS; i++) {
+      if (ms_aInfoForModel[i].GetStatus() != STRINFO_LOADED ||
+          SaveTranslation::ResourceToPc(i) >= 0)
+        continue;
+      uint8 kept = ms_aInfoForModel[i].GetFlags();
+      SaveTranslation::Keep(CGenericGameStorage::BLOCK_STREAMING,
+                            SaveExtension::STREAMING, i, &kept, sizeof(kept));
+    }
+  }
+#endif
 
   // the sizes PC's saves have (#5854)
   SAVED_SIZE(flags, 1);
@@ -873,10 +878,26 @@ bool CStreaming::Load() {
   for (int32 i = 0; i < NUM_RESOURCE_IDS; i++) {
     CGenericGameStorage::LoadDataFromWorkBuffer(&flags, sizeof(flags));
 
-    if (ms_aInfoForModel[i].GetStatus() == STRINFO_LOADED &&
+    // #5949: PC's resource i as the running game's (SaveTranslation.h)
+#ifdef PLATFORM_3DS
+    int32 resource = i;
+#else
+    int32 resource = SaveTranslation::ResourceFromPc(i);
+#endif
+    if (resource >= 0 &&
+        ms_aInfoForModel[resource].GetStatus() == STRINFO_LOADED &&
         flags != SAVED_STREAMING_NOT_LOADED)
-      ms_aInfoForModel[i].SetFlag(flags);
+      ms_aInfoForModel[resource].SetFlag(flags);
   }
+#ifndef PLATFORM_3DS
+  for (const SaveExtensionEntry &entry : SaveTranslation::AllKept()) {
+    if (entry.block == CGenericGameStorage::BLOCK_STREAMING &&
+        entry.kind == SaveExtension::STREAMING && entry.data.size() == 1 &&
+        entry.slot >= 0 && entry.slot < NUM_RESOURCE_IDS &&
+        ms_aInfoForModel[entry.slot].GetStatus() == STRINFO_LOADED)
+      ms_aInfoForModel[entry.slot].SetFlag(entry.data[0]);
+  }
+#endif
 
   // the sizes PC's saves have (#5854)
   SAVED_SIZE(flags, 1);
@@ -896,7 +917,7 @@ bool CPools::SaveVehiclePool() {
 
   // unlike Android's, only empty mission vehicles are saved: not the player's,
   // and not everything in a mission save
-  for (SlotNo = 0; SlotNo < NoOfSlots; SlotNo++) {
+  for (SlotNo = 0; (UInt32)SlotNo < NoOfSlots; SlotNo++) {
     pVehicle = GetVehiclePool().GetSlot(SlotNo);
     if (pVehicle && pVehicle->GetVehicleCreatedBy() == MISSION_VEHICLE) {
       PassengerFound = false;
@@ -906,7 +927,7 @@ bool CPools::SaveVehiclePool() {
           PassengerFound = true;
         PassengerNumber++;
       }
-      if (pVehicle->pDriver == NULL && !PassengerFound)
+      if (pVehicle->pDriver == nullptr && !PassengerFound)
         NumVehiclesToSave++;
     }
   }
@@ -914,7 +935,7 @@ bool CPools::SaveVehiclePool() {
   CGenericGameStorage::SaveDataToWorkBuffer(&NumVehiclesToSave,
                                             sizeof(NumVehiclesToSave));
 
-  for (SlotNo = 0; SlotNo < NoOfSlots; SlotNo++) {
+  for (SlotNo = 0; (UInt32)SlotNo < NoOfSlots; SlotNo++) {
     pVehicle = ms_pVehiclePool->GetSlot(SlotNo);
     if (pVehicle && pVehicle->GetVehicleCreatedBy() == MISSION_VEHICLE) {
       PassengerFound = false;
@@ -924,7 +945,7 @@ bool CPools::SaveVehiclePool() {
           PassengerFound = true;
         PassengerNumber++;
       }
-      if (pVehicle->pDriver == NULL && !PassengerFound) {
+      if (pVehicle->pDriver == nullptr && !PassengerFound) {
         PoolIndex = GetVehicleRef(pVehicle);
         ModelIndex = pVehicle->GetModelIndex();
         CGenericGameStorage::SaveDataToWorkBuffer(&PoolIndex,
@@ -1030,20 +1051,44 @@ bool CPools::SaveObjectPool() {
 
   UInt32 NoOfSlots = ms_pObjectPool->GetSize();
 
-  for (SlotNo = 0; SlotNo < NoOfSlots; SlotNo++) {
+  // #5949: with the PS2 asset set, an object of a model PC's map hasn't is
+  // left out of PC's form and kept in the save's record (SaveTranslation.h)
+  for (SlotNo = 0; (UInt32)SlotNo < NoOfSlots; SlotNo++) {
     pObject = GetObjectPool().GetSlot(SlotNo);
-    if (pObject && pObject->ObjectCreatedBy == MISSION_OBJECT)
+    if (pObject && pObject->ObjectCreatedBy == MISSION_OBJECT
+#ifndef PLATFORM_3DS
+        && SaveTranslation::ModelToPc(pObject->GetModelIndex()) >= 0
+#endif
+    )
       NumObjects++;
   }
 
   // unlike Android's, there's no data fence and no failing on no objects
   CGenericGameStorage::SaveDataToWorkBuffer(&NumObjects, sizeof(NumObjects));
 
-  for (SlotNo = 0; SlotNo < NoOfSlots; SlotNo++) {
+  for (SlotNo = 0; (UInt32)SlotNo < NoOfSlots; SlotNo++) {
     pObject = ms_pObjectPool->GetSlot(SlotNo);
     if (pObject && pObject->ObjectCreatedBy == MISSION_OBJECT) {
       PoolIndex = GetObjectRef(pObject);
+#ifdef PLATFORM_3DS
       ModelIndex = pObject->GetModelIndex();
+#else
+      ModelIndex = SaveTranslation::ModelToPc(pObject->GetModelIndex());
+      if (ModelIndex < 0) {
+        uint8 kept[8 + sizeof(CObjectSaveStructure)];
+        CObjectSaveStructure structure;
+        int32 model = pObject->GetModelIndex();
+        structure.Construct(pObject);
+        memcpy(kept, &PoolIndex, 4);
+        memcpy(kept + 4, &model, 4);
+        memcpy(kept + 8, &structure, sizeof(structure));
+        SaveTranslation::Keep(CGenericGameStorage::BLOCK_POOLS,
+                              SaveExtension::OBJECT, SlotNo, kept,
+                              sizeof(kept));
+        SaveTranslation::Skipped("object model", model);
+        continue;
+      }
+#endif
       CGenericGameStorage::SaveDataToWorkBuffer(&PoolIndex, sizeof(PoolIndex));
       CGenericGameStorage::SaveDataToWorkBuffer(&ModelIndex,
                                                 sizeof(ModelIndex));
@@ -1084,16 +1129,33 @@ bool CPools::LoadObjectPool() {
     CGenericGameStorage::LoadDataFromWorkBuffer(&PoolIndex, sizeof(PoolIndex));
     CGenericGameStorage::LoadDataFromWorkBuffer(&ModelIndex,
                                                 sizeof(ModelIndex));
+#ifndef PLATFORM_3DS
+    // #5949: with the PS2 asset set, PC's model as the PS2's; an object of a
+    // model the PS2's map hasn't is skipped (its structure read past)
+    if (SaveTranslation::Active() && ModelIndex >= 0) {
+      int32 model = SaveTranslation::ModelFromPc(ModelIndex);
+      if (model < 0) {
+        int32 size;
+        CObjectSaveStructure structure;
+        CGenericGameStorage::LoadDataFromWorkBuffer(&size, sizeof(size));
+        CGenericGameStorage::LoadDataFromWorkBuffer(&structure,
+                                                    sizeof(structure));
+        SaveTranslation::Skipped("object model", ModelIndex);
+        continue;
+      }
+      ModelIndex = model;
+    }
+#endif
     if (PoolIndex < 0 ||
         (PoolIndex >> POOL_INDEX_SHIFT) >= ms_pObjectPool->GetSize() ||
         (UInt32)ModelIndex >= NUM_MODEL_INFOS ||
-        CModelInfo::GetModelInfo(ModelIndex) == NULL) {
+        CModelInfo::GetModelInfo(ModelIndex) == nullptr) {
       CGenericGameStorage::SetStorageFailed(true);
       return false;
     }
 
     if ((pNewObject = ms_pObjectPool->GetSlot(PoolIndex >> POOL_INDEX_SHIFT)) !=
-        NULL)
+        nullptr)
       CPopulation::ConvertToDummyObject(
           ms_pObjectPool->GetSlot(PoolIndex >> POOL_INDEX_SHIFT));
 
@@ -1101,6 +1163,31 @@ bool CPools::LoadObjectPool() {
     pNewObject->Load();
     CWorld::Add(pNewObject);
   }
+
+#ifndef PLATFORM_3DS
+  // #5949: the objects the save's record kept (PS2 models PC's map hasn't)
+  for (const SaveExtensionEntry &entry : SaveTranslation::AllKept()) {
+    if (entry.block != CGenericGameStorage::BLOCK_POOLS ||
+        entry.kind != SaveExtension::OBJECT ||
+        entry.data.size() != 8 + sizeof(CObjectSaveStructure))
+      continue;
+    CObjectSaveStructure structure;
+    memcpy(&PoolIndex, entry.data.data(), 4);
+    memcpy(&ModelIndex, entry.data.data() + 4, 4);
+    memcpy(&structure, entry.data.data() + 8, sizeof(structure));
+    if (PoolIndex < 0 ||
+        (PoolIndex >> POOL_INDEX_SHIFT) >= ms_pObjectPool->GetSize() ||
+        (UInt32)ModelIndex >= NUM_MODEL_INFOS ||
+        CModelInfo::GetModelInfo(ModelIndex) == nullptr)
+      continue;
+    if (ms_pObjectPool->GetSlot(PoolIndex >> POOL_INDEX_SHIFT) != nullptr)
+      CPopulation::ConvertToDummyObject(
+          ms_pObjectPool->GetSlot(PoolIndex >> POOL_INDEX_SHIFT));
+    pNewObject = new (PoolIndex) CObject(ModelIndex, false);
+    structure.Extract(pNewObject);
+    CWorld::Add(pNewObject);
+  }
+#endif
 
   // the sizes PC's saves have (#5854)
   SAVED_SIZE(NumOfObjectsToLoad, 4);
@@ -1121,7 +1208,7 @@ bool CPools::SavePedPool() {
 
   // unlike Android's, only the player on foot is saved, and with no special
   // character names
-  for (SlotNo = 0; SlotNo < NoOfSlots; SlotNo++) {
+  for (SlotNo = 0; (UInt32)SlotNo < NoOfSlots; SlotNo++) {
     pPed = ms_pPedPool->GetSlot(SlotNo);
     if (pPed && !pPed->m_nPedFlags.bInVehicle &&
         pPed->m_nPedType == PEDTYPE_PLAYER1)
@@ -1130,7 +1217,7 @@ bool CPools::SavePedPool() {
 
   CGenericGameStorage::SaveDataToWorkBuffer(&NumOfPeds, sizeof(NumOfPeds));
 
-  for (SlotNo = 0; SlotNo < NoOfSlots; SlotNo++) {
+  for (SlotNo = 0; (UInt32)SlotNo < NoOfSlots; SlotNo++) {
     pPed = ms_pPedPool->GetSlot(SlotNo);
     if (pPed && !pPed->m_nPedFlags.bInVehicle &&
         pPed->m_nPedType == PEDTYPE_PLAYER1) {
@@ -1160,7 +1247,7 @@ bool CPools::LoadPedPool() {
   int32 PedType;
   int NumOfPedToLoad;
   int NumOfPedsLoaded = 0;
-  CPed *pNewPed = NULL;
+  CPed *pNewPed = nullptr;
 
   CGenericGameStorage::LoadDataFromWorkBuffer(&NumOfPedToLoad,
                                               sizeof(NumOfPedToLoad));
@@ -1380,7 +1467,7 @@ void CSaveGarage::CopyGarageOutOfSaveGarage(CGarage *pGarage) {
   pGarage->MaxY = MaxY;
   pGarage->Openness = Openness;
   pGarage->TimeOfNextEvent = TimeOfNextEvent;
-  pGarage->pCarToCollect = NULL;
+  pGarage->pCarToCollect = nullptr;
   strcpy(pGarage->Name, Name);
   pGarage->OriginalType = OriginalType;
 }
@@ -1416,7 +1503,7 @@ bool CGarages::Save() {
     }
   }
 
-  for (Garage = 0; Garage < NumGarages; Garage++) {
+  for (Garage = 0; (UInt32)Garage < NumGarages; Garage++) {
     memset(
         (void *)&SaveGarage, 0,
         sizeof(SaveGarage)); // not PC's: no stack contents in the file (#5752)
@@ -1484,7 +1571,7 @@ bool CGarages::Load() {
     }
   }
 
-  for (Garage = 0; Garage < NumGarages; Garage++) {
+  for (Garage = 0; (UInt32)Garage < NumGarages; Garage++) {
     CGenericGameStorage::LoadDataFromWorkBuffer(&SaveGarage,
                                                 sizeof(SaveGarage));
     SaveGarage.CopyGarageOutOfSaveGarage(&aGarages[Garage]);
@@ -1514,13 +1601,10 @@ void CTheScripts::Save() {
   Int32 NumberOfBytesForGlobalVariables, NumberOfActiveScripts;
   UInt32 loop, EntType, BuildingIndex, EntityIndex;
   UInt8 *pTempProgramCounter;
-  Int8 TempInt8;
-  Int16 TempInt16;
   CRunningScript *pCurrActiveScript;
   UInt32 StackPointer;
   UInt16 ScriptIndex;
-  UInt16 number_of_scripts_written =
-      0; // unused: libGTASA's DWARF (2510, const 0)
+
   Int32 ScriptSpaceIndex, BytesToSave;
 
   // main.scm opens with a jump over the global variables: its target, after the
@@ -1542,9 +1626,29 @@ void CTheScripts::Save() {
   CGenericGameStorage::SaveDataToWorkBuffer(&ScriptSpace[ScriptSpaceIndex],
                                             BytesToSave);
 
-  for (loop = 0; loop < NUM_SCRIPT_BRAINS; loop++)
-    CGenericGameStorage::SaveDataToWorkBuffer(
-        &ScriptsForBrains.ScriptBrainArray[loop], sizeof(script_brain_struct));
+  for (loop = 0; loop < NUM_SCRIPT_BRAINS; loop++) {
+    // #5949: with the PS2 asset set, an object brain's model as PC's; one PC's
+    // map hasn't keeps the PS2's in the save's record
+    script_brain_struct brain = ScriptsForBrains.ScriptBrainArray[loop];
+#ifndef PLATFORM_3DS
+    if (SaveTranslation::Active() &&
+        brain.TypeOfBrain == CScriptsForBrains::OBJECT_STREAMED &&
+        brain.StreamedScriptIndex >= 0) {
+      int16 model = brain.RandomPedData.PedModelOrPedGeneratorIndex;
+      int32 pcModel = SaveTranslation::ModelToPc(model);
+      if (pcModel < 0) {
+        SaveTranslation::Keep(CGenericGameStorage::BLOCK_SCRIPTS,
+                              SaveExtension::BRAIN, (int32)loop, &model,
+                              sizeof(model));
+        SaveTranslation::Skipped("object brain model", model);
+      } else {
+        brain.RandomPedData.PedModelOrPedGeneratorIndex = (int16)pcModel;
+      }
+    }
+#endif
+    CGenericGameStorage::SaveDataToWorkBuffer(&brain,
+                                              sizeof(script_brain_struct));
+  }
 
   CGenericGameStorage::SaveDataToWorkBuffer(&OnAMissionFlag,
                                             sizeof(OnAMissionFlag));
@@ -1563,13 +1667,37 @@ void CTheScripts::Save() {
       EntType = SAVED_ENTITY_NONE;
       BuildingIndex = 0;
     }
+    Int32 NewModelIndex = BuildingSwapArray[loop].NewModelIndex;
+    Int32 OldModelIndex = BuildingSwapArray[loop].OldModelIndex;
+#ifndef PLATFORM_3DS
+    // #5949: with the PS2 asset set, the building as PC's (by its model and
+    // place) and the models as PC's; a swap PC's map has no equal for is none
+    // in PC's form and kept in the save's record
+    if (SaveTranslation::Active() && EntType == SAVED_ENTITY_BUILDING) {
+      Int32 building = SaveTranslation::BuildingToPc((Int32)BuildingIndex - 1);
+      Int32 newModel = SaveTranslation::ModelToPc(NewModelIndex);
+      Int32 oldModel = SaveTranslation::ModelToPc(OldModelIndex);
+      if (building < 0 || newModel < 0 || oldModel < 0) {
+        Int32 kept[4] = {(Int32)EntType, (Int32)BuildingIndex, NewModelIndex,
+                         OldModelIndex};
+        SaveTranslation::Keep(CGenericGameStorage::BLOCK_SCRIPTS,
+                              SaveExtension::SWAP, (int32)loop, kept,
+                              sizeof(kept));
+        SaveTranslation::Skipped("building swap", (int32)BuildingIndex - 1);
+        EntType = SAVED_ENTITY_NONE;
+        BuildingIndex = 0;
+      } else {
+        BuildingIndex = (UInt32)building + 1;
+        NewModelIndex = newModel;
+        OldModelIndex = oldModel;
+      }
+    }
+#endif
     CGenericGameStorage::SaveDataToWorkBuffer(&EntType, sizeof(EntType));
     CGenericGameStorage::SaveDataToWorkBuffer(&BuildingIndex,
                                               sizeof(BuildingIndex));
-    CGenericGameStorage::SaveDataToWorkBuffer(
-        &BuildingSwapArray[loop].NewModelIndex, sizeof(Int32));
-    CGenericGameStorage::SaveDataToWorkBuffer(
-        &BuildingSwapArray[loop].OldModelIndex, sizeof(Int32));
+    CGenericGameStorage::SaveDataToWorkBuffer(&NewModelIndex, sizeof(Int32));
+    CGenericGameStorage::SaveDataToWorkBuffer(&OldModelIndex, sizeof(Int32));
   }
 
   for (loop = 0; loop < NUM_INVISIBILITY_SETTINGS; loop++) {
@@ -1594,6 +1722,28 @@ void CTheScripts::Save() {
       EntType = SAVED_ENTITY_NONE;
       EntityIndex = 0;
     }
+#ifndef PLATFORM_3DS
+    // #5949: with the PS2 asset set, a building or a dummy as PC's (by its
+    // model and place); one PC's map has no equal for is none in PC's form and
+    // kept in the save's record
+    if (SaveTranslation::Active() &&
+        (EntType == SAVED_ENTITY_BUILDING || EntType == SAVED_ENTITY_DUMMY)) {
+      Int32 index = EntType == SAVED_ENTITY_BUILDING
+                        ? SaveTranslation::BuildingToPc((Int32)EntityIndex - 1)
+                        : SaveTranslation::DummyToPc((Int32)EntityIndex - 1);
+      if (index < 0) {
+        Int32 kept[2] = {(Int32)EntType, (Int32)EntityIndex};
+        SaveTranslation::Keep(CGenericGameStorage::BLOCK_SCRIPTS,
+                              SaveExtension::INVISIBLE, (int32)loop, kept,
+                              sizeof(kept));
+        SaveTranslation::Skipped("invisible entity", (int32)EntityIndex - 1);
+        EntType = SAVED_ENTITY_NONE;
+        EntityIndex = 0;
+      } else {
+        EntityIndex = (UInt32)index + 1;
+      }
+    }
+#endif
     CGenericGameStorage::SaveDataToWorkBuffer(&EntType, sizeof(EntType));
     CGenericGameStorage::SaveDataToWorkBuffer(&EntityIndex,
                                               sizeof(EntityIndex));
@@ -1661,15 +1811,24 @@ void CTheScripts::Save() {
         Serialized.BaseAddressOfThisScript =
             ScriptPointerToPC(pCurrActiveScript->BaseAddressOfThisScript,
                               ScriptSpace, sizeof(ScriptSpace));
+        // the main section's addresses as 1.0's main.scm has them (#5954,
+        // script.h's MainScriptCodeDelta): the PC, the GOSUB returns, and the
+        // cutscene skip below; the base address is the script space's start
+        // (or the mission area's), which doesn't move
         Serialized.PCPointer = ScriptPointerToPC(
-            pCurrActiveScript->PCPointer, ScriptSpace, sizeof(ScriptSpace));
+            LoadedScriptPointerToSaved(pCurrActiveScript->PCPointer),
+            ScriptSpace, sizeof(ScriptSpace));
         for (loop = 0; loop < MAX_STACK_DEPTH; loop++)
-          Serialized.PCStack[loop] =
-              ScriptPointerToPC(pCurrActiveScript->PCStack[loop], ScriptSpace,
-                                sizeof(ScriptSpace));
+          Serialized.PCStack[loop] = ScriptPointerToPC(
+              LoadedScriptPointerToSaved(pCurrActiveScript->PCStack[loop]),
+              ScriptSpace, sizeof(ScriptSpace));
         memcpy(&Serialized.StackDepth, &pCurrActiveScript->StackDepth,
                sizeof(CRunningScriptSerialize) -
                    offsetof(CRunningScriptSerialize, StackDepth));
+        // UpdatePC's offset: from the script space's start when positive
+        if (Serialized.EndOfScriptedCutscenePC > 0)
+          Serialized.EndOfScriptedCutscenePC = (Int32)LoadedScriptOffsetToSaved(
+              (UInt32)Serialized.EndOfScriptedCutscenePC);
         CGenericGameStorage::SaveDataToWorkBuffer(&Serialized,
                                                   sizeof(Serialized));
       }
@@ -1677,15 +1836,16 @@ void CTheScripts::Save() {
       // offsets into ScriptSpace, which PC saves as 32 bits: the casts are to
       // the difference's own type on PC (ptrdiff_t is int there), so a 64-bit
       // port narrows it on purpose (#4468)
-      StackPointer = (Int32)(pCurrActiveScript->PCPointer - ScriptSpace);
+      StackPointer = (Int32)LoadedScriptOffsetToSaved(
+          (UInt32)(pCurrActiveScript->PCPointer - ScriptSpace));
       CGenericGameStorage::SaveDataToWorkBuffer(&StackPointer,
                                                 sizeof(StackPointer));
       for (loop = 0; loop < MAX_STACK_DEPTH; loop++) {
-        if (pCurrActiveScript->PCStack[loop] == NULL)
+        if (pCurrActiveScript->PCStack[loop] == nullptr)
           StackPointer = 0;
         else
-          StackPointer =
-              (Int32)(pCurrActiveScript->PCStack[loop] - ScriptSpace);
+          StackPointer = (Int32)LoadedScriptOffsetToSaved(
+              (UInt32)(pCurrActiveScript->PCStack[loop] - ScriptSpace));
         CGenericGameStorage::SaveDataToWorkBuffer(&StackPointer,
                                                   sizeof(StackPointer));
       }
@@ -1723,7 +1883,6 @@ void CTheScripts::Load() {
   Int32 TempInt32;
   CRunningScript *pNewScript;
   CRunningScript *pTempNext, *pTempPrevious;
-  uint8 TempBuffer[8];
   UInt32 StackPointer;
   UInt16 ScriptIndex;
   Int32 ScriptSpaceIndex, BytesToLoad;
@@ -1757,9 +1916,31 @@ void CTheScripts::Load() {
   CGenericGameStorage::LoadDataFromWorkBuffer(&ScriptSpace[ScriptSpaceIndex],
                                               BytesToLoad);
 
-  for (loop = 0; loop < NUM_SCRIPT_BRAINS; loop++)
+  for (loop = 0; loop < NUM_SCRIPT_BRAINS; loop++) {
     CGenericGameStorage::LoadDataFromWorkBuffer(
         &ScriptsForBrains.ScriptBrainArray[loop], sizeof(script_brain_struct));
+#ifndef PLATFORM_3DS
+    // #5949: with the PS2 asset set, an object brain's model as the running
+    // game's, or the one the save's record kept
+    script_brain_struct &brain = ScriptsForBrains.ScriptBrainArray[loop];
+    if (SaveTranslation::Active() &&
+        brain.TypeOfBrain == CScriptsForBrains::OBJECT_STREAMED &&
+        brain.StreamedScriptIndex >= 0) {
+      const SaveExtensionEntry *pKept =
+          SaveTranslation::Kept(CGenericGameStorage::BLOCK_SCRIPTS,
+                                SaveExtension::BRAIN, (int32)loop);
+      int32 model = pKept && pKept->data.size() == sizeof(int16)
+                        ? (int32) * (const int16 *)pKept->data.data()
+                        : SaveTranslation::ModelFromPc(
+                              brain.RandomPedData.PedModelOrPedGeneratorIndex);
+      if (model < 0)
+        SaveTranslation::Skipped(
+            "object brain model",
+            brain.RandomPedData.PedModelOrPedGeneratorIndex);
+      brain.RandomPedData.PedModelOrPedGeneratorIndex = (int16)model;
+    }
+#endif
+  }
 
   CGenericGameStorage::LoadDataFromWorkBuffer(&OnAMissionFlag,
                                               sizeof(OnAMissionFlag));
@@ -1782,10 +1963,41 @@ void CTheScripts::Load() {
     CGenericGameStorage::LoadDataFromWorkBuffer(
         &BuildingSwapArray[loop].OldModelIndex, sizeof(Int32));
 
+#ifndef PLATFORM_3DS
+    // #5949: with the PS2 asset set, PC's building and models as the running
+    // game's, or the swap the save's record kept
+    if (SaveTranslation::Active()) {
+      const SaveExtensionEntry *pKept = SaveTranslation::Kept(
+          CGenericGameStorage::BLOCK_SCRIPTS, SaveExtension::SWAP, (int32)loop);
+      if (pKept && pKept->data.size() == 4 * sizeof(Int32)) {
+        const Int32 *pValues = (const Int32 *)pKept->data.data();
+        EntType = (UInt32)pValues[0];
+        BuildingIndex = (UInt32)pValues[1];
+        BuildingSwapArray[loop].NewModelIndex = pValues[2];
+        BuildingSwapArray[loop].OldModelIndex = pValues[3];
+      } else if (EntType == SAVED_ENTITY_BUILDING) {
+        Int32 building =
+            SaveTranslation::BuildingFromPc((Int32)BuildingIndex - 1);
+        Int32 newModel =
+            SaveTranslation::ModelFromPc(BuildingSwapArray[loop].NewModelIndex);
+        Int32 oldModel =
+            SaveTranslation::ModelFromPc(BuildingSwapArray[loop].OldModelIndex);
+        if (building < 0 || newModel < 0 || oldModel < 0) {
+          SaveTranslation::Skipped("building swap", (Int32)BuildingIndex - 1);
+          EntType = SAVED_ENTITY_NONE;
+        } else {
+          BuildingIndex = (UInt32)building + 1;
+          BuildingSwapArray[loop].NewModelIndex = newModel;
+          BuildingSwapArray[loop].OldModelIndex = oldModel;
+        }
+      }
+    }
+#endif
+
     // the codes CTheScripts::Save writes (SAVED_ENTITY_*)
     switch (EntType) {
     case SAVED_ENTITY_NONE:
-      BuildingSwapArray[loop].pBuilding = NULL;
+      BuildingSwapArray[loop].pBuilding = nullptr;
       break;
     case SAVED_ENTITY_UNUSED:
       BuildingIndex--;
@@ -1797,10 +2009,10 @@ void CTheScripts::Load() {
           (UInt32)BuildingSwapArray[loop].NewModelIndex >= NUM_MODEL_INFOS ||
           (UInt32)BuildingSwapArray[loop].OldModelIndex >= NUM_MODEL_INFOS ||
           CModelInfo::GetModelInfo(BuildingSwapArray[loop].NewModelIndex) ==
-              NULL ||
+              nullptr ||
           CModelInfo::GetModelInfo(BuildingSwapArray[loop].OldModelIndex) ==
-              NULL) {
-        BuildingSwapArray[loop].pBuilding = NULL;
+              nullptr) {
+        BuildingSwapArray[loop].pBuilding = nullptr;
         break;
       }
       BuildingSwapArray[loop].pBuilding =
@@ -1821,10 +2033,36 @@ void CTheScripts::Load() {
     CGenericGameStorage::LoadDataFromWorkBuffer(&EntityIndex,
                                                 sizeof(EntityIndex));
 
+#ifndef PLATFORM_3DS
+    // #5949: with the PS2 asset set, PC's building or dummy as the running
+    // game's, or the one the save's record kept
+    if (SaveTranslation::Active()) {
+      const SaveExtensionEntry *pKept =
+          SaveTranslation::Kept(CGenericGameStorage::BLOCK_SCRIPTS,
+                                SaveExtension::INVISIBLE, (int32)loop);
+      if (pKept && pKept->data.size() == 2 * sizeof(Int32)) {
+        EntType = (UInt32)((const Int32 *)pKept->data.data())[0];
+        EntityIndex = (UInt32)((const Int32 *)pKept->data.data())[1];
+      } else if (EntType == SAVED_ENTITY_BUILDING ||
+                 EntType == SAVED_ENTITY_DUMMY) {
+        Int32 index =
+            EntType == SAVED_ENTITY_BUILDING
+                ? SaveTranslation::BuildingFromPc((Int32)EntityIndex - 1)
+                : SaveTranslation::DummyFromPc((Int32)EntityIndex - 1);
+        if (index < 0) {
+          SaveTranslation::Skipped("invisible entity", (Int32)EntityIndex - 1);
+          EntType = SAVED_ENTITY_NONE;
+        } else {
+          EntityIndex = (UInt32)index + 1;
+        }
+      }
+    }
+#endif
+
     // the codes CTheScripts::Save writes (SAVED_ENTITY_*)
     switch (EntType) {
     case SAVED_ENTITY_NONE:
-      InvisibilitySettingArray[loop].pEntity = NULL;
+      InvisibilitySettingArray[loop].pEntity = nullptr;
       break;
     case SAVED_ENTITY_UNUSED:
       EntityIndex--;
@@ -1833,7 +2071,7 @@ void CTheScripts::Load() {
       EntityIndex--;
       // an entity past its pool is none
       if (EntityIndex >= (UInt32)CPools::GetBuildingPool().GetSize()) {
-        InvisibilitySettingArray[loop].pEntity = NULL;
+        InvisibilitySettingArray[loop].pEntity = nullptr;
         break;
       }
       InvisibilitySettingArray[loop].pEntity =
@@ -1842,7 +2080,7 @@ void CTheScripts::Load() {
     case SAVED_ENTITY_OBJECT:
       EntityIndex--;
       if (EntityIndex >= (UInt32)CPools::GetObjectPool().GetSize()) {
-        InvisibilitySettingArray[loop].pEntity = NULL;
+        InvisibilitySettingArray[loop].pEntity = nullptr;
         break;
       }
       InvisibilitySettingArray[loop].pEntity =
@@ -1851,7 +2089,7 @@ void CTheScripts::Load() {
     case SAVED_ENTITY_DUMMY:
       EntityIndex--;
       if (EntityIndex >= (UInt32)CPools::GetDummyPool().GetSize()) {
-        InvisibilitySettingArray[loop].pEntity = NULL;
+        InvisibilitySettingArray[loop].pEntity = nullptr;
         break;
       }
       InvisibilitySettingArray[loop].pEntity =
@@ -1886,9 +2124,10 @@ void CTheScripts::Load() {
         ((UInt32)ScriptAttachedAnimGroups[loop].CharModelIndex >=
              NUM_MODEL_INFOS ||
          CModelInfo::GetModelInfo(
-             ScriptAttachedAnimGroups[loop].CharModelIndex) == NULL ||
+             ScriptAttachedAnimGroups[loop].CharModelIndex) == nullptr ||
          memchr(ScriptAttachedAnimGroups[loop].AnimGroupName, '\0',
-                sizeof(ScriptAttachedAnimGroups[loop].AnimGroupName)) == NULL))
+                sizeof(ScriptAttachedAnimGroups[loop].AnimGroupName)) ==
+             nullptr))
       ScriptAttachedAnimGroups[loop].CharModelIndex = -1;
     if (ScriptAttachedAnimGroups[loop].CharModelIndex != -1)
       ScriptAttachAnimGroupToCharModel(
@@ -1921,14 +2160,15 @@ void CTheScripts::Load() {
     return;
   }
 
-  for (loop = 0; loop < NumberOfActiveScripts; loop++) {
+  for (loop = 0; loop < (UInt32)NumberOfActiveScripts; loop++) {
     CGenericGameStorage::LoadDataFromWorkBuffer(&ScriptIndex,
                                                 sizeof(ScriptIndex));
     // a script past ScriptsArray, or one already started (StartNewScript then
     // finds no idle one: NULL)
-    pNewScript =
-        ScriptIndex < NUM_SCRIPTS ? StartNewScript(NULL, ScriptIndex) : NULL;
-    if (pNewScript == NULL) {
+    pNewScript = ScriptIndex < NUM_SCRIPTS
+                     ? StartNewScript(nullptr, ScriptIndex)
+                     : nullptr;
+    if (pNewScript == nullptr) {
       CGenericGameStorage::SetStorageFailed(true);
       return;
     }
@@ -1949,7 +2189,6 @@ void CTheScripts::Load() {
              sizeof(CRunningScriptSerialize) -
                  offsetof(CRunningScriptSerialize, StackDepth));
     }
-    bool SkipStackPointer = false; // unused: libGTASA's DWARF (3080, const 0)
     pNewScript->pNext = pTempNext;
     pNewScript->pPrevious = pTempPrevious;
 
@@ -1963,19 +2202,33 @@ void CTheScripts::Load() {
         pNewScript->StackDepth > MAX_STACK_DEPTH ||
         pNewScript->EndOfScriptedCutscenePC <= -(Int32)SIZE_SCRIPT_SPACE ||
         pNewScript->EndOfScriptedCutscenePC >= (Int32)SIZE_SCRIPT_SPACE ||
-        (pNewScript->BaseAddressOfThisScript != NULL &&
+        (pNewScript->BaseAddressOfThisScript != nullptr &&
          (pNewScript->BaseAddressOfThisScript < ScriptSpace ||
           pNewScript->BaseAddressOfThisScript >=
               ScriptSpace + SIZE_SCRIPT_SPACE))) {
       pNewScript->PCPointer = ScriptSpace;
       pNewScript->StackDepth = 0;
-      pNewScript->BaseAddressOfThisScript = NULL;
+      pNewScript->BaseAddressOfThisScript = nullptr;
+      pNewScript->EndOfScriptedCutscenePC = 0;
+      CGenericGameStorage::SetStorageFailed(true);
+      return;
+    }
+    // the main section's addresses, saved as 1.0's main.scm has them, as the
+    // loaded one has them (#5954, script.h's MainScriptCodeDelta); positive
+    // cutscene skips are from the script space's start
+    StackPointer = SavedScriptOffsetToLoaded(StackPointer);
+    if (pNewScript->EndOfScriptedCutscenePC > 0)
+      pNewScript->EndOfScriptedCutscenePC = (Int32)SavedScriptOffsetToLoaded(
+          (UInt32)pNewScript->EndOfScriptedCutscenePC);
+    if (StackPointer >= SIZE_SCRIPT_SPACE ||
+        pNewScript->EndOfScriptedCutscenePC >= (Int32)SIZE_SCRIPT_SPACE) {
+      pNewScript->PCPointer = ScriptSpace;
+      pNewScript->StackDepth = 0;
       pNewScript->EndOfScriptedCutscenePC = 0;
       CGenericGameStorage::SetStorageFailed(true);
       return;
     }
     pNewScript->PCPointer = ScriptSpace + StackPointer;
-    bool SetToBaseAddress = false; // unused: libGTASA's DWARF (3106, const 0)
     for (loop2 = 0; loop2 < MAX_STACK_DEPTH; loop2++) {
       CGenericGameStorage::LoadDataFromWorkBuffer(&StackPointer,
                                                   sizeof(StackPointer));
@@ -1985,9 +2238,16 @@ void CTheScripts::Load() {
         return;
       }
       if (StackPointer == 0)
-        pNewScript->PCStack[loop2] = NULL;
-      else
+        pNewScript->PCStack[loop2] = nullptr;
+      else {
+        StackPointer = SavedScriptOffsetToLoaded(StackPointer);
+        if (StackPointer >= SIZE_SCRIPT_SPACE) {
+          pNewScript->StackDepth = 0;
+          CGenericGameStorage::SetStorageFailed(true);
+          return;
+        }
         pNewScript->PCStack[loop2] = ScriptSpace + StackPointer;
+      }
     }
   }
 
@@ -2147,7 +2407,6 @@ bool CPathFind::Load() {
 bool CPickups::Save() {
   Int32 Pickup;
   UInt16 loop;
-  CObject *pObject, *pObject2;
 
   for (Pickup = 0; Pickup < NUMPICKUPS; Pickup++) {
     // PC's 32-bit CPickup (Arch64Serialize.h, #4421): the object pointer as
@@ -2157,10 +2416,27 @@ bool CPickups::Save() {
         &Serialized, 0,
         sizeof(Serialized)); // not PC's: no stack contents in the file (#5752)
     Serialized.CurrentValue = aPickUps[Pickup].CurrentValue;
-    Serialized.pObject = aPickUps[Pickup].pObject != NULL;
+    Serialized.pObject = aPickUps[Pickup].pObject != nullptr;
     memcpy(&Serialized.MonetaryValue, &aPickUps[Pickup].MonetaryValue,
            sizeof(CPickupSerialize) -
                offsetof(CPickupSerialize, MonetaryValue));
+#ifndef PLATFORM_3DS
+    // #5949: with the PS2 asset set, the model as PC's; a pickup of a model
+    // PC's map hasn't is none in PC's form and kept in the save's record
+    if (SaveTranslation::Active() && Serialized.Type != PICKUP_NONE) {
+      int32 model = SaveTranslation::ModelToPc(Serialized.MI);
+      if (model < 0) {
+        SaveTranslation::Keep(CGenericGameStorage::BLOCK_PICKUPS,
+                              SaveExtension::PICKUP, Pickup, &Serialized,
+                              sizeof(Serialized));
+        SaveTranslation::Skipped("pickup model", Serialized.MI);
+        memset(&Serialized, 0, sizeof(Serialized));
+        Serialized.Type = PICKUP_NONE;
+      } else {
+        Serialized.MI = (UInt16)model;
+      }
+    }
+#endif
     CGenericGameStorage::SaveDataToWorkBuffer(&Serialized, sizeof(Serialized));
   }
   CGenericGameStorage::SaveDataToWorkBuffer(&CollectedPickUpIndex,
@@ -2188,6 +2464,26 @@ bool CPickups::Load() {
       CPickupSerialize Serialized;
       CGenericGameStorage::LoadDataFromWorkBuffer(&Serialized,
                                                   sizeof(Serialized));
+#ifndef PLATFORM_3DS
+      // #5949: PC's model as the running game's; the record's pickup in its
+      // place, if the save kept one there
+      if (SaveTranslation::Active()) {
+        const SaveExtensionEntry *pKept = SaveTranslation::Kept(
+            CGenericGameStorage::BLOCK_PICKUPS, SaveExtension::PICKUP, Pickup);
+        if (pKept && pKept->data.size() == sizeof(Serialized)) {
+          memcpy(&Serialized, pKept->data.data(), sizeof(Serialized));
+        } else if (Serialized.Type != PICKUP_NONE) {
+          int32 model = SaveTranslation::ModelFromPc(Serialized.MI);
+          if (model < 0) {
+            SaveTranslation::Skipped("pickup model", Serialized.MI);
+            memset(&Serialized, 0, sizeof(Serialized));
+            Serialized.Type = PICKUP_NONE;
+          } else {
+            Serialized.MI = (UInt16)model;
+          }
+        }
+      }
+#endif
       aPickUps[Pickup].CurrentValue = Serialized.CurrentValue;
       aPickUps[Pickup].pObject =
           (CObject *)(u_native)Serialized.pObject; // only tested below
@@ -2198,7 +2494,7 @@ bool CPickups::Load() {
     // the saved object pointer is stale: the pickup makes its object again
     if (aPickUps[Pickup].Type != PICKUP_NONE) {
       if (aPickUps[Pickup].pObject) {
-        aPickUps[Pickup].pObject = NULL;
+        aPickUps[Pickup].pObject = nullptr;
         aPickUps[Pickup].bIsPickupNearby = false;
       }
     }
@@ -2371,7 +2667,7 @@ bool CRadar::Save() {
 
   for (loop = 0; loop < NUM_RADAR_TRACES; loop++) {
     // an entry-exit pointer is saved as its pool index + 1
-    pEntryExit = NULL;
+    pEntryExit = nullptr;
     if (ms_RadarTrace[loop].pEntryExit) {
       if (CEntryExitManager::GetEntryExitPool().IsValidPtr(
               ms_RadarTrace[loop].pEntryExit)) {
@@ -2438,14 +2734,14 @@ bool CRadar::Load() {
       if (Serialized.pEntryExit &&
           (UInt32)(Serialized.pEntryExit - 1) >=
               (UInt32)CEntryExitManager::GetEntryExitPool().GetSize()) {
-        ms_RadarTrace[loop].pEntryExit = NULL;
+        ms_RadarTrace[loop].pEntryExit = nullptr;
         CGenericGameStorage::SetStorageFailed(true);
         return false;
       }
       ms_RadarTrace[loop].pEntryExit =
           Serialized.pEntryExit ? CEntryExitManager::GetEntryExitPool().GetSlot(
                                       Serialized.pEntryExit - 1)
-                                : NULL;
+                                : nullptr;
     }
   }
   return true;
@@ -2491,7 +2787,8 @@ bool CTheCarGenerators::Save() {
 }
 
 bool CTheCarGenerators::Load() {
-  UInt16 loop, slot_to_write_to;
+  Int32 loop;
+  UInt16 slot_to_write_to;
 
   Init();
   CGenericGameStorage::LoadDataFromWorkBuffer(&NumOfCarGenerators,
@@ -2784,17 +3081,36 @@ bool CIplStore::Save() {
   // MAX_IPLDEFS, which this file doesn't include) and loops up to it
   poolSize = 256;
   CGenericGameStorage::SaveDataToWorkBuffer(&poolSize, sizeof(poolSize));
+  // #5949: with the PS2 asset set, PC's slot loop is the running game's
+  // IplFromPc(loop); a slot PC's hasn't is kept in the save's record
   for (loop = 1; loop < 256; loop++) {
-    pIplDef = ms_pPool->GetSlot(loop);
 #ifdef PLATFORM_3DS
+    pIplDef = ms_pPool->GetSlot(loop);
     // A script's section that still waits for room is part of the game too.
     bSave = pIplDef && (pIplDef->loaded || IsWaitingForRoom(loop)) &&
             pIplDef->ignore;
 #else
+    int32 slot = SaveTranslation::IplFromPc((int32)loop);
+    pIplDef = slot >= 0 && slot < ms_pPool->GetSize() ? ms_pPool->GetSlot(slot)
+                                                      : nullptr;
     bSave = pIplDef && pIplDef->loaded && pIplDef->ignore;
 #endif
     CGenericGameStorage::SaveDataToWorkBuffer(&bSave, sizeof(bSave));
   }
+#ifndef PLATFORM_3DS
+  if (SaveTranslation::Active()) {
+    for (int32 slot = 1; slot < ms_pPool->GetSize(); slot++) {
+      pIplDef = ms_pPool->GetSlot(slot);
+      if (pIplDef && pIplDef->loaded && pIplDef->ignore &&
+          SaveTranslation::IplToPc(slot) < 0) {
+        uint8 kept = 1;
+        SaveTranslation::Keep(CGenericGameStorage::BLOCK_IPLS,
+                              SaveExtension::IPL, slot, &kept, sizeof(kept));
+        SaveTranslation::Skipped("IPL slot", slot);
+      }
+    }
+  }
+#endif
 
   // the sizes PC's saves have (#5854)
   SAVED_SIZE(poolSize, 4);
@@ -2810,15 +3126,35 @@ bool CIplStore::Load() {
 
   CGenericGameStorage::LoadDataFromWorkBuffer(&poolSize, sizeof(poolSize));
   for (loop = 1; loop < 256; loop++) {
+#ifdef PLATFORM_3DS
+    int32 slot = (int32)loop;
     pIplDef = ms_pPool->GetSlot(loop);
+#else
+    // #5949: PC's slot as the running game's (SaveTranslation.h)
+    int32 slot = SaveTranslation::IplFromPc((int32)loop);
+    pIplDef = slot >= 0 && slot < ms_pPool->GetSize() ? ms_pPool->GetSlot(slot)
+                                                      : nullptr;
+#endif
     CGenericGameStorage::LoadDataFromWorkBuffer(&bLoad, sizeof(bLoad));
     if (pIplDef) {
       if (bLoad)
-        RequestIplAndIgnore(loop);
+        RequestIplAndIgnore(slot);
       else if (pIplDef->loaded && pIplDef->ignore)
-        RemoveIplAndIgnore(loop);
+        RemoveIplAndIgnore(slot);
     }
+#ifndef PLATFORM_3DS
+    else if (bLoad && SaveTranslation::Active()) {
+      SaveTranslation::Skipped("IPL slot", (int32)loop);
+    }
+#endif
   }
+#ifndef PLATFORM_3DS
+  for (const SaveExtensionEntry &entry : SaveTranslation::AllKept())
+    if (entry.block == CGenericGameStorage::BLOCK_IPLS &&
+        entry.kind == SaveExtension::IPL && entry.slot > 0 &&
+        entry.slot < ms_pPool->GetSize() && ms_pPool->GetSlot(entry.slot))
+      RequestIplAndIgnore(entry.slot);
+#endif
 
   // the sizes PC's saves have (#5854)
   SAVED_SIZE(poolSize, 4);
@@ -2832,7 +3168,7 @@ bool CShopping::Save() {
 
   CGenericGameStorage::SaveDataToWorkBuffer(&ms_numPriceModifiers,
                                             sizeof(ms_numPriceModifiers));
-  for (loop = 0; loop < ms_numPriceModifiers; loop++)
+  for (loop = 0; loop < (UInt32)ms_numPriceModifiers; loop++)
     CGenericGameStorage::SaveDataToWorkBuffer(&ms_priceModifiers[loop],
                                               sizeof(ms_priceModifiers[loop]));
   CGenericGameStorage::SaveDataToWorkBuffer(&ms_numBuyableItems,
@@ -2867,7 +3203,7 @@ bool CShopping::Load() {
       return false;
     }
     ms_numPriceModifiers = SavedNumPriceModifiers;
-    for (loop = 0; loop < ms_numPriceModifiers; loop++)
+    for (loop = 0; loop < (UInt32)ms_numPriceModifiers; loop++)
       CGenericGameStorage::LoadDataFromWorkBuffer(
           &ms_priceModifiers[loop], sizeof(ms_priceModifiers[loop]));
     CGenericGameStorage::LoadDataFromWorkBuffer(&SavedNumBuyableItems,
@@ -2920,7 +3256,6 @@ bool CGangWars::Load() {
 }
 
 bool CStuntJumpManager::Save() {
-  int32 numJumps = 0; // unused: libGTASA's DWARF (4162, const 0)
   CGenericGameStorage::SaveDataToWorkBuffer(&m_iNumJumps, sizeof(m_iNumJumps));
 
   for (int32 i = 0; i < NUM_STUNT_JUMPS; i++) {
@@ -2951,7 +3286,7 @@ bool CStuntJumpManager::Load() {
   }
   for (int32 i = 0; i < numJumps; i++) {
     CStuntJump *pStuntJump = mp_poolStuntJumps->New();
-    if (pStuntJump == NULL) {
+    if (pStuntJump == nullptr) {
       m_iNumJumps = i;
       CGenericGameStorage::SetStorageFailed(true);
       return false;
@@ -3033,8 +3368,8 @@ bool CEntryExitManager::Load() {
       CGenericGameStorage::LoadDataFromWorkBuffer(&index, sizeof(index));
       ms_entryExitStack[i] = index >= 0 && index < mp_poolEntryExits->GetSize()
                                  ? mp_poolEntryExits->GetSlot(index)
-                                 : NULL;
-      if (ms_entryExitStack[i] == NULL) {
+                                 : nullptr;
+      if (ms_entryExitStack[i] == nullptr) {
         ms_entryExitStackPosn = 0;
         CGenericGameStorage::SetStorageFailed(true);
         return false;
@@ -3046,17 +3381,30 @@ bool CEntryExitManager::Load() {
          index != -1) {
     CEntryExit *pEE = index >= 0 && index < mp_poolEntryExits->GetSize()
                           ? mp_poolEntryExits->GetSlot(index)
-                          : NULL;
+                          : nullptr;
     uint16 flags;
     SAVED_SIZE(flags, 2); // the size PC's saves have (#5854)
     CGenericGameStorage::LoadDataFromWorkBuffer(&flags, sizeof(flags));
     CGenericGameStorage::LoadDataFromWorkBuffer(&linkIndex, sizeof(linkIndex));
     if (pEE) {
-      pEE->flags = flags;
+      // the burglary-house bit is the data's (the .ipl just loaded), not the
+      // save's, and so is the switch-off that comes with it: a save holds the
+      // flags of the data it was made with, and VGHSM2's inside lost its 4096
+      // in sa_data_files (#5900). An entry the save had as a burglary house
+      // and the data no longer has was off only for that, so it's on, as
+      // AddOne makes it; one the data now has as a burglary house is off, as
+      // AddOne makes it with no burglary on
+      const uint16 dataBurglary = pEE->flags & EEFLAG_BURGLARY_HOUSE;
+      if ((flags & EEFLAG_BURGLARY_HOUSE) && !dataBurglary)
+        flags |= EEFLAG_ENABLED;
+      else if (!(flags & EEFLAG_BURGLARY_HOUSE) && dataBurglary &&
+               !ms_bBurglaryHousesEnabled)
+        flags &= ~EEFLAG_ENABLED;
+      pEE->flags = (flags & ~EEFLAG_BURGLARY_HOUSE) | dataBurglary;
       if (linkIndex >= 0 && linkIndex < mp_poolEntryExits->GetSize())
         pEE->pLink = mp_poolEntryExits->GetSlot(linkIndex);
       else
-        pEE->pLink = NULL;
+        pEE->pLink = nullptr;
     }
   }
 

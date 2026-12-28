@@ -50,7 +50,7 @@ extern "C" __attribute__((noinline)) void CrashTestOnMainThread() {
 
 extern "C" __attribute__((noinline)) void *CrashTestOnWorker(void *) {
   *nullPointer = 2;
-  return NULL;
+  return nullptr;
 }
 
 extern "C" __attribute__((noinline)) void CrashTestAbort() {
@@ -59,7 +59,7 @@ extern "C" __attribute__((noinline)) void CrashTestAbort() {
 }
 
 extern "C" __attribute__((noinline)) void CrashTestMainWaits(pthread_t worker) {
-  pthread_join(worker, NULL);
+  pthread_join(worker, nullptr);
   sink = 2;
 }
 
@@ -70,12 +70,12 @@ static void RunChild(const char *mode) {
     PortHangWatchdogStart(DescribeTest);
   // the watchdog's thread names itself as it starts
   struct timespec wait = {0, 50000000};
-  nanosleep(&wait, NULL);
+  nanosleep(&wait, nullptr);
   if (strcmp(mode, "main") == 0 || strcmp(mode, "short") == 0)
     CrashTestOnMainThread();
   else if (strcmp(mode, "worker") == 0) {
     pthread_t worker;
-    pthread_create(&worker, NULL, CrashTestOnWorker, NULL);
+    pthread_create(&worker, nullptr, CrashTestOnWorker, nullptr);
     CrashTestMainWaits(worker);
   } else if (strcmp(mode, "abort") == 0)
     CrashTestAbort();
@@ -99,8 +99,11 @@ static std::string ReadFile(const std::string &path) {
     return text;
   char buffer[4096];
   size_t length;
-  while ((length = fread(buffer, 1, sizeof(buffer), file)) > 0)
+  while ((length = fread(buffer, 1, sizeof(buffer), file)) > 0) {
     text.append(buffer, length);
+    if (length < sizeof(buffer)) // the end, or an error
+      break;
+  }
   fclose(file);
   return text;
 }
@@ -132,7 +135,7 @@ static void RunCase(const char *mode, int expectedSignal,
 
   std::vector<std::string> reports, others;
   DIR *dir = opendir(folder);
-  while (struct dirent *entry = dir ? readdir(dir) : NULL) {
+  while (struct dirent *entry = dir ? readdir(dir) : nullptr) {
     std::string name = entry->d_name;
     if (name == "." || name == ".." || name == "stderr.log")
       continue;
@@ -182,14 +185,14 @@ int main() {
                                        "the test's game state",
                                        "diagnostics: crash_report_test",
                                        "HangWatchdog",
-                                       NULL};
+                                       nullptr};
   static const char *const onWorker[] = {
       "crashed: SIGSEGV (signal 11", "CrashTestOnWorker+0x",
       "the other threads:",          "(main): state",
-      "CrashTestMainWaits",          NULL};
+      "CrashTestMainWaits",          nullptr};
   static const char *const aborted[] = {
       "crashed: SIGABRT (signal 6, sent by kill or abort)", "CrashTestAbort",
-      "RunChild", NULL};
+      "RunChild", nullptr};
   static const char *const shortReport[] = {
       "crashed: SIGSEGV (signal 11, no memory at the address) at address 0x0",
       "crash: build ",
@@ -197,8 +200,8 @@ int main() {
       "  #0  0x",
       "the test's game state",
       "crash: the short report",
-      NULL};
-  static const char *const none[] = {NULL};
+      nullptr};
+  static const char *const none[] = {nullptr};
   RunCase("main", SIGSEGV, onMain);
   RunCase("worker", SIGSEGV, onWorker);
   RunCase("abort", SIGABRT, aborted);

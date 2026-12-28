@@ -62,7 +62,7 @@ public:
   CSimpleTransform m_transform; // 0x04
   CMatrix *m_pMat;              // 0x14
   CPlaceable();
-  bool HasFullTransform() const { return m_pMat != NULL; }
+  bool HasFullTransform() const { return m_pMat != nullptr; }
   const CVector &GetPosition() const;
   CVector &GetPosition();
   Bool8 IsWithinArea(float x1, float y1, float x2, float y2) const;
@@ -81,7 +81,7 @@ public:
     return m_transform.GetHeading();
   }
   void AllocateMatrix();
-  bool HasFullTransform() { return m_pMat != NULL; }
+  bool HasFullTransform() { return m_pMat != nullptr; }
   CVector GetRight() const {
     if (m_pMat)
       return m_pMat->GetRight();
@@ -218,7 +218,7 @@ public:
   CMatrixLink m_firstFreeLink; // 0x150
   CMatrixLink m_lastFreeLink;  // 0x1a4
   CMatrixLink *m_pStore;       // 0x1f8
-  CMatrixLinkList() { m_pStore = NULL; }
+  CMatrixLinkList() { m_pStore = nullptr; }
   void Init(int32 size);
   void Shutdown();
   CMatrixLink *AddToList1();

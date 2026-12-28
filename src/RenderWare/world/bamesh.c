@@ -4,10 +4,6 @@
  * folder's rpplugin.h */
 #include <rpdbgerr.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/bamesh.c#1 $";
-
 /* Android's (bamesh.h): not in the SDK's headers */
 typedef struct binMeshHeader binMeshHeader;
 

@@ -3,6 +3,7 @@
 #include "d3d9rendst.h"
 
 #include "../../../../port/linux/platform/portlog.h" // PortLog: the ports' log, written by its own thread (#5733)
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,10 +12,6 @@
    free list's 15 entries a block and 16-byte alignment, the depth buffer's 16
    or 32 bits a pixel, a D3DMATRIX's row 3 (the position), the vertex
    declaration cache's growth by 16 and a frustum's 6 planes (#4452) */
-
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/d3d9/d3d9device.c#3 $";
 
 /* The D3D9 driver's device (the SDK's driver/d3d9/d3d9device.obj in rwcore.lib,
    stamped 48 build 9044, which has the game's bytes from 7f5ef0 to 7fae3f).
@@ -152,10 +149,10 @@ static RwUInt32 SelectedMultisamplingLevelsNonMask = 1;
 static RwUInt32 FullScreenRefreshRateInHz = 0xffffffff;
 
 RwUInt32 _rwD3D9LastFVFUsed = 0xffffffff;
-void *_rwD3D9LastVertexDeclarationUsed = (void *)0xffffffff;
-void *_rwD3D9LastVertexShaderUsed = (void *)0xffffffff;
-void *_rwD3D9LastPixelShaderUsed = (void *)0xffffffff;
-void *_rwD3D9LastIndexBufferUsed = (void *)0xffffffff;
+void *_rwD3D9LastVertexDeclarationUsed = (void *)(uintptr_t)0xffffffff;
+void *_rwD3D9LastVertexShaderUsed = (void *)(uintptr_t)0xffffffff;
+void *_rwD3D9LastPixelShaderUsed = (void *)(uintptr_t)0xffffffff;
+void *_rwD3D9LastIndexBufferUsed = (void *)(uintptr_t)0xffffffff;
 
 D3DMATRIX _RwD3D9D3D9ProjTransform = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
                                       0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f,
@@ -612,13 +609,13 @@ static void D3D9ClearCacheShaders(void) {
   RwUInt32 n;
 
   _rwD3D9LastFVFUsed = 0xffffffff;
-  _rwD3D9LastVertexDeclarationUsed = (void *)0xffffffff;
-  _rwD3D9LastVertexShaderUsed = (void *)0xffffffff;
-  _rwD3D9LastPixelShaderUsed = (void *)0xffffffff;
-  _rwD3D9LastIndexBufferUsed = (void *)0xffffffff;
+  _rwD3D9LastVertexDeclarationUsed = (void *)(uintptr_t)0xffffffff;
+  _rwD3D9LastVertexShaderUsed = (void *)(uintptr_t)0xffffffff;
+  _rwD3D9LastPixelShaderUsed = (void *)(uintptr_t)0xffffffff;
+  _rwD3D9LastIndexBufferUsed = (void *)(uintptr_t)0xffffffff;
 
   for (n = 0; n < MAX_VERTEX_STREAMS; n++) {
-    LastVertexStreamUsed[n].vertexBuffer = (void *)0xffffffff;
+    LastVertexStreamUsed[n].vertexBuffer = (void *)(uintptr_t)0xffffffff;
     LastVertexStreamUsed[n].offset = 0;
     LastVertexStreamUsed[n].stride = 0;
   }
@@ -685,7 +682,7 @@ static void D3D9CalculateMaxMultisamplingLevels(void) {
   if (SUCCEEDED(IDirect3D9_CheckDeviceMultiSampleType(
           _RwDirect3DObject, _RwD3DAdapterIndex, _RwD3DAdapterType,
           _RwD3D9AdapterInformation.mode.Format, windowed,
-          D3DMULTISAMPLE_NONMASKABLE, &levels))) {
+          D3DMULTISAMPLE_NONMASKABLE, (DWORD *)&levels))) {
     MaxMultisamplingLevelsNonMask = levels + 1;
 
     if (MaxMultisamplingLevelsNonMask > MaxMultisamplingLevels) {
@@ -1454,10 +1451,10 @@ void _rwD3D9SmoothFillAlpha(LPDIRECT3DSURFACE9 surface) {
   }
 
   /* RW's next draw sets its own shaders and vertex format again */
-  _rwD3D9LastVertexShaderUsed = (void *)0xffffffff;
-  _rwD3D9LastPixelShaderUsed = (void *)0xffffffff;
+  _rwD3D9LastVertexShaderUsed = (void *)(uintptr_t)0xffffffff;
+  _rwD3D9LastPixelShaderUsed = (void *)(uintptr_t)0xffffffff;
   _rwD3D9LastFVFUsed = 0xffffffff;
-  _rwD3D9LastVertexDeclarationUsed = (void *)0xffffffff;
+  _rwD3D9LastVertexDeclarationUsed = (void *)(uintptr_t)0xffffffff;
 
   if (savedTarget != NULL) {
     _rwD3D9SetRenderTarget(0, savedTarget);
@@ -2178,10 +2175,10 @@ void PortRenderScaleEndScene(void) {
   }
 
   /* RW's next draw sets its own shaders and vertex format again */
-  _rwD3D9LastVertexShaderUsed = (void *)0xffffffff;
-  _rwD3D9LastPixelShaderUsed = (void *)0xffffffff;
+  _rwD3D9LastVertexShaderUsed = (void *)(uintptr_t)0xffffffff;
+  _rwD3D9LastPixelShaderUsed = (void *)(uintptr_t)0xffffffff;
   _rwD3D9LastFVFUsed = 0xffffffff;
-  _rwD3D9LastVertexDeclarationUsed = (void *)0xffffffff;
+  _rwD3D9LastVertexDeclarationUsed = (void *)(uintptr_t)0xffffffff;
 
   /* the back buffer's depth and stencil for the HUD (the frame's clear was the
    * scene's) */
@@ -3634,7 +3631,7 @@ void _rwD3D9SetFVF(RwUInt32 fvf) {
       _rwD3D9LastFVFUsed = fvf;
     }
 
-    _rwD3D9LastVertexDeclarationUsed = (void *)0xffffffff;
+    _rwD3D9LastVertexDeclarationUsed = (void *)(uintptr_t)0xffffffff;
   }
 }
 
@@ -3642,7 +3639,7 @@ void _rwD3D9SetVertexDeclaration(void *vertexDeclaration) {
   if (_rwD3D9LastVertexDeclarationUsed != vertexDeclaration) {
     if (FAILED(IDirect3DDevice9_SetVertexDeclaration(_RwD3DDevice,
                                                      vertexDeclaration))) {
-      _rwD3D9LastVertexDeclarationUsed = (void *)0xffffffff;
+      _rwD3D9LastVertexDeclarationUsed = (void *)(uintptr_t)0xffffffff;
     } else {
       _rwD3D9LastVertexDeclarationUsed = vertexDeclaration;
     }
@@ -3654,7 +3651,7 @@ void _rwD3D9SetVertexDeclaration(void *vertexDeclaration) {
 void _rwD3D9SetVertexShader(void *shader) {
   if (_rwD3D9LastVertexShaderUsed != shader) {
     if (FAILED(IDirect3DDevice9_SetVertexShader(_RwD3DDevice, shader))) {
-      _rwD3D9LastVertexShaderUsed = (void *)0xffffffff;
+      _rwD3D9LastVertexShaderUsed = (void *)(uintptr_t)0xffffffff;
     } else {
       _rwD3D9LastVertexShaderUsed = shader;
     }
@@ -3664,7 +3661,7 @@ void _rwD3D9SetVertexShader(void *shader) {
 void _rwD3D9SetPixelShader(void *shader) {
   if (_rwD3D9LastPixelShaderUsed != shader) {
     if (FAILED(IDirect3DDevice9_SetPixelShader(_RwD3DDevice, shader))) {
-      _rwD3D9LastPixelShaderUsed = (void *)0xffffffff;
+      _rwD3D9LastPixelShaderUsed = (void *)(uintptr_t)0xffffffff;
     } else {
       _rwD3D9LastPixelShaderUsed = shader;
     }
@@ -4168,7 +4165,7 @@ RwBool RwD3D9CreateVertexShader(const RwUInt32 *function, void **shader) {
       _RwD3DDevice, (const DWORD *)function, (LPDIRECT3DVERTEXSHADER9 *)shader);
 
   if (SUCCEEDED(hr)) {
-    _rwD3D9LastVertexShaderUsed = (void *)0xffffffff;
+    _rwD3D9LastVertexShaderUsed = (void *)(uintptr_t)0xffffffff;
   }
 
   return SUCCEEDED(hr);

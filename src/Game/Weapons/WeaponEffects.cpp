@@ -62,11 +62,11 @@ void CWeaponEffects::Init() {
 
 void CWeaponEffects::Shutdown() {
   RwTextureDestroy(gpCrossHairTexFlight[1]);
-  gpCrossHairTexFlight[1] = NULL;
+  gpCrossHairTexFlight[1] = nullptr;
   RwTextureDestroy(gpCrossHairTexFlight[0]);
-  gpCrossHairTexFlight[0] = NULL;
+  gpCrossHairTexFlight[0] = nullptr;
   RwTextureDestroy(gpCrossHairTex);
-  gpCrossHairTex = NULL;
+  gpCrossHairTex = nullptr;
 }
 
 bool8 CWeaponEffects::IsLockedOn(Int32 Index) {
@@ -237,17 +237,10 @@ void CWeaponEffects::Render() {
         RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)true);
         RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)true);
       } else {
-        // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-        // libGTASA's DWARF declares an unused float m_fSpread here (385, the
-        // block's start, before the render-state rows from 387; its location
-        // list holds 1.0f), as Android's text has it. Declared here or after
-        // any of the next five statements, it makes 10 bytes differ from +a10;
-        // after the inner if/else or at the block's end it gives the same
-        // bytes, but the declaration line rules those places out
         RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)false);
         RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)false);
         RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)true);
-        RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+        RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
         CSprite::CalcScreenCoors(gCrossHair[C].m_vecTargetPos, &ScreenCoords,
                                  &ScaleX, &ScaleY, false, false);
         if (ScreenCoords.x > RsGlobal.screenWidth || ScreenCoords.x < 0.0f ||
@@ -459,15 +452,15 @@ void CWeaponEffects::Render() {
         CWorld::Players[0].pPed->m_pMyVehicle->pDriver !=
             CWorld::Players[0].pPed)
       p2ndPed = CWorld::Players[0].pPed;
-    CEntity *pLockOnTarget = NULL;
+    CEntity *pLockOnTarget = nullptr;
     if (p2ndPed) {
       CWeaponInfo *pWeaponInfo = CWeaponInfo::GetWeaponInfo(
           p2ndPed->GetWeapon()->GetWeaponType(), p2ndPed->GetWeaponSkill());
       pLockOnTarget = CWeapon::FindNearestTargetEntityWithScreenCoors(
           TheCamera.Cams[TheCamera.ActiveCam].X_Targetting,
           TheCamera.Cams[TheCamera.ActiveCam].Y_Targetting,
-          2.0f * pWeaponInfo->GetWeaponRange(), p2ndPed->GetPosition(), NULL,
-          NULL);
+          2.0f * pWeaponInfo->GetWeaponRange(), p2ndPed->GetPosition(), nullptr,
+          nullptr);
     }
     if (pLockOnTarget != pEntityTargetted) {
       pEntityTargetted = pLockOnTarget;

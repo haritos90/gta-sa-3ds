@@ -151,7 +151,7 @@ CPostEffects::imf CPostEffects::ms_imf;
 bool CPostEffects::m_bSeamRemoverSeamSearchMode = false;
 bool CPostEffects::m_bSeamRemoverDebugMode = false;
 Int32 CPostEffects::m_SeamRemoverShiftTopLeft = 0;
-RwRaster *CPostEffects::m_pGrainRaster = NULL;
+RwRaster *CPostEffects::m_pGrainRaster = nullptr;
 bool CPostEffects::m_bGrainEnable = false;
 bool CPostEffects::m_bHilightEnable = false;
 bool CPostEffects::m_hilightMblur = false;
@@ -175,10 +175,10 @@ bool CPostEffects::m_bSavePhotoFromScript = false;
 bool CPostEffects::m_bRainEnable = false;
 bool CPostEffects::m_smokeyEnable = false;
 bool CPostEffects::m_waterEnable = false;
-RwUInt128 *CPostEffects::m_pDmaPkt = NULL;
+RwUInt128 *CPostEffects::m_pDmaPkt = nullptr;
 int32 CPostEffects::m_defScreenXPosn;
 int32 CPostEffects::m_defScreenYPosn;
-RwRaster *CPostEffects::pRasterFrontBuffer = NULL;
+RwRaster *CPostEffects::pRasterFrontBuffer = nullptr;
 #ifdef PLATFORM_3DS
 static bool s_frontBufferCopiedThisFrame;
 static bool s_stencilDirtyThisFrame;
@@ -257,8 +257,8 @@ static void PS2DestroyRasters() {
     RwRasterDestroy(ps2GrainRaster);
   if (ps2ScratchRaster)
     RwRasterDestroy(ps2ScratchRaster);
-  ps2GrainRaster = NULL;
-  ps2ScratchRaster = NULL;
+  ps2GrainRaster = nullptr;
+  ps2ScratchRaster = nullptr;
 #endif
 }
 
@@ -342,7 +342,7 @@ void CPostEffects::SetupBackBufferVertex() {
   if (pRasterFrontBuffer && (rect.w != RwRasterGetWidth(pRasterFrontBuffer) ||
                              rect.h != RwRasterGetHeight(pRasterFrontBuffer))) {
     RwRasterDestroy(pRasterFrontBuffer);
-    pRasterFrontBuffer = NULL;
+    pRasterFrontBuffer = nullptr;
   }
 
   if (!pRasterFrontBuffer) {
@@ -352,7 +352,7 @@ void CPostEffects::SetupBackBufferVertex() {
     if (!pRasterFrontBuffer) {
       printf("Error subrastering\n");
       RwRasterDestroy(pRasterFrontBuffer);
-      pRasterFrontBuffer = NULL;
+      pRasterFrontBuffer = nullptr;
     }
   }
 
@@ -572,12 +572,13 @@ void CPostEffects::ImmediateModeRenderStatesSet() {
 void CPostEffects::ImmediateModeRenderStatesReStore() {
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)ms_imf.blendSrc);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)ms_imf.blendDst);
-  RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)ms_imf.bFog);
+  RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)(intptr_t)ms_imf.bFog);
   RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)ms_imf.cullMode);
-  RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)ms_imf.bZTest);
-  RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)ms_imf.bZWrite);
+  RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)(intptr_t)ms_imf.bZTest);
+  RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)(intptr_t)ms_imf.bZWrite);
   RwRenderStateSet(rwRENDERSTATESHADEMODE, (void *)ms_imf.shadeMode);
-  RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)ms_imf.bVertexAlpha);
+  RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE,
+                   (void *)(intptr_t)ms_imf.bVertexAlpha);
   RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)ms_imf.textureAddress);
   RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)ms_imf.textureFilter);
 }
@@ -641,7 +642,7 @@ void CPostEffects::Close() {
   RwRasterDestroy(m_pGrainRaster);
   if (pRasterFrontBuffer) {
     RwRasterDestroy(pRasterFrontBuffer);
-    pRasterFrontBuffer = NULL;
+    pRasterFrontBuffer = nullptr;
   }
 }
 
@@ -1335,7 +1336,7 @@ void CPostEffects::NightVision(RwRGBA colour) {
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDZERO);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDSRCCOLOR);
   DrawQuad(0.0f, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight, 32, 255, 32,
-           255, NULL);
+           255, nullptr);
   ImmediateModeRenderStatesReStore();
 }
 
@@ -1390,7 +1391,7 @@ void CPostEffects::InfraredVision(RwRGBA colour, RwRGBA colourMain) {
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDZERO);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDSRCCOLOR);
   DrawQuad(0.0f, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight, r, g, b, a,
-           NULL);
+           nullptr);
   ImmediateModeRenderStatesReStore();
 
   SetFilterMainColour(pDrawBuffer, colourMain);
@@ -1568,11 +1569,6 @@ void CPostEffects::HeatHazeFX(float fIntensity, bool bAlphaMaskMode) {
     bStencil = false;
 
   if (bAlphaMaskMode) {
-    // Accepted as the original's: RV, PC's own code excludes mobile's form
-    // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
-    // libGTASA's DWARF declares colDummy as a CRGBA (4252); an RwRGBA: its
-    // bytes are set in place, where CRGBA's constructor is a call on PC (with
-    // `CRGBA colDummy(...)` cl differs, 460 bytes)
 #ifndef PLATFORM_3DS
     RwRGBA colDummy = {0, 0, 0, 0};
     RwCameraClear(Scene.camera, &colDummy, rwCAMERACLEARZ);
@@ -1589,6 +1585,9 @@ void CPostEffects::HeatHazeFX(float fIntensity, bool bAlphaMaskMode) {
                        (void *)rwSTENCILOPERATIONKEEP);
       RwRenderStateSet(rwRENDERSTATESTENCILPASS,
                        (void *)rwSTENCILOPERATIONREPLACE);
+#ifndef PLATFORM_3DS
+      RwRenderStateSet(rwRENDERSTATESTENCILFUNCTIONREF, (void *)0);
+#endif
       RwRenderStateSet(rwRENDERSTATESTENCILFUNCTION,
                        (void *)rwSTENCILFUNCTIONALWAYS);
     }
@@ -1628,7 +1627,7 @@ void CPostEffects::HeatHazeFX(float fIntensity, bool bAlphaMaskMode) {
     if (bStencil)
       RwRenderStateSet(rwRENDERSTATESTENCILFUNCTIONREF, (void *)0);
     DrawQuad(0.0f, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight, 0, 0, 0,
-             255, NULL);
+             255, nullptr);
     if (bStencil)
       RwRenderStateSet(rwRENDERSTATESTENCILFUNCTIONREF, (void *)1);
     g_fx.Render(TheCamera.m_pRwCamera, true);
@@ -1986,7 +1985,7 @@ void CPostEffects::HeatHazeFX(float fIntensity, bool bAlphaMaskMode) {
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
@@ -2289,7 +2288,7 @@ void CPostEffects::Radiosity(Int32 intensityLimit, Int32 filterPasses,
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
@@ -2299,7 +2298,7 @@ void CPostEffects::DarknessFilter(Int32 alpha) {
   ImmediateModeRenderStatesStore();
   ImmediateModeRenderStatesSet();
   DrawQuad(0.0f, 0.0f, RsGlobal.screenWidth, RsGlobal.screenHeight, 0, 0, 0,
-           alpha, NULL);
+           alpha, nullptr);
   ImmediateModeRenderStatesReStore();
 }
 
@@ -2343,7 +2342,6 @@ void CPostEffects::CCTV() {
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
 
-  Int32 intensity;
   ImmediateModeRenderStatesStore();
   ImmediateModeRenderStatesSet();
 #ifdef PLATFORM_3DS
@@ -2448,11 +2446,7 @@ void CPostEffects::Fog() {
   float cy = RsGlobal.screenHeight * 0.5f;
   float sx = RsGlobal.screenWidth / 1.5f;
   float sy = RsGlobal.screenHeight / 1.5f;
-  float fAlpha = 11.0f; // unused (libGTASA's DWARF declares it, its location
-                        // list 11.0f from here on)
   float fSpeed = FindPlayerSpeed().Magnitude();
-  float fFadeSpeed; // unused: the DWARF has it with no location (libGTASA
-                    // inlines GetTimeStep at the += line)
   float fMaxMoveRadius = 160.0f;
 
   if (fSpeed > 0.06f) {
@@ -2517,7 +2511,6 @@ void CPostEffects::SpeedFX(float speed) {
     return;
   }
 #endif
-  bool bDrawFXAsStrips = true; // unused: libGTASA's DWARF (5923, const 1)
   bool bLeftView = false;
   bool bRightView = false;
   if (TheCamera.Cams[TheCamera.ActiveCam].DirectionWasLooking == LOOKING_LEFT)
@@ -2696,7 +2689,7 @@ void CPostEffects::SetFilterMainColour(RwRaster *pRaster, RwRGBA colour) {
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
@@ -2814,7 +2807,7 @@ void CPostEffects::ColourFilter(RwRGBA col1, RwRGBA col2) {
   RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
   RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
-  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, NULL);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
 #endif
@@ -3112,7 +3105,7 @@ void CPostEffects::PS2ScaleFrame(float red, float green, float blue) {
     DrawQuad(0.0f, 0.0f, SCREEN_WIDTH, SCREEN_HEIGHT,
              (RwUInt8)MIN(r * scale + 0.5f, 255.0f),
              (RwUInt8)MIN(g * scale + 0.5f, 255.0f),
-             (RwUInt8)MIN(b * scale + 0.5f, 255.0f), 255, NULL);
+             (RwUInt8)MIN(b * scale + 0.5f, 255.0f), 255, nullptr);
     red = red > 2.0f ? red / 2.0f : 1.0f;
     green = green > 2.0f ? green / 2.0f : 1.0f;
     blue = blue > 2.0f ? blue / 2.0f : 1.0f;
@@ -3449,7 +3442,7 @@ void CPostEffects::PS2Radiosity(Int32 intensityLimit, Int32 filterPasses,
                            RwRasterGetHeight(ps2ScratchRaster) !=
                                RwRasterGetHeight(pRasterFrontBuffer))) {
     RwRasterDestroy(ps2ScratchRaster);
-    ps2ScratchRaster = NULL;
+    ps2ScratchRaster = nullptr;
   }
   if (!ps2ScratchRaster) {
     RwRect rect = {0, 0, RwRasterGetWidth(pRasterFrontBuffer),
@@ -3461,14 +3454,19 @@ void CPostEffects::PS2Radiosity(Int32 intensityLimit, Int32 filterPasses,
 
   PS2CopyFrame(pRasterFrontBuffer); // the frame, drawn back below
   float sizeX = SCREEN_WIDTH, sizeY = SCREEN_HEIGHT;
-  float onePixelX = SCREEN_WIDTH / PS2_SCREEN_WIDTH,
-        onePixelY = SCREEN_HEIGHT / PS2_SCREEN_HEIGHT;
   RwRaster *pFrom = pRasterFrontBuffer;
 
   ImmediateModeRenderStatesStore();
   if (filterPasses > 0) {
-    float u = m_RadiosityFilterUCorrection * onePixelX + 0.5f;
-    float v = m_RadiosityFilterVCorrection * onePixelY + 0.5f;
+    // The PS2 starts each halving m_RadiosityFilterUCorrection and
+    // VCorrection's 2 pixels in (its UV (2 x 16 + 8)): that makes up for its
+    // GS's own halving in place, which reads the buffer it writes. Here each
+    // halving reads a copy, and the 2 pixels moved the glow away from what made
+    // it, compounded over the passes: a pale square of a bright lamp beside it,
+    // up and right, that the PS2 doesn't show (PCSX2, the same camera). The
+    // halvings start at the pixel centres, as the PS2's picture has them
+    float u = 0.5f;
+    float v = 0.5f;
     for (Int32 i = 0; i < filterPasses; i++) {
       float lastX = sizeX, lastY = sizeY;
       sizeX /= 2.0f;
@@ -3477,10 +3475,17 @@ void CPostEffects::PS2Radiosity(Int32 intensityLimit, Int32 filterPasses,
       RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
       RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
       RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
-      DrawQuadSetPixelUVs(u, v, lastX + 0.5f, v, lastX + 0.5f, lastY + 0.5f, u,
-                          lastY + 0.5f);
-      DrawQuad(0.0f, 0.0f, sizeX + onePixelX, sizeY + onePixelY, 255, 255, 255,
-               255, pFrom);
+      DrawQuadSetPixelUVs(u, v, lastX + 2.5f, v, lastX + 2.5f, lastY + 2.5f, u,
+                          lastY + 2.5f);
+      // exactly half, with a pixel more each way for the next halving's and
+      // the glow's bilinear reads at the edge. The PS2 draws its pixel more,
+      // (size + 1) x 16, from the size alone, and reads its last halving back
+      // at the size alone; here that pixel, scaled to the screen, stretched the
+      // glow away from the top left corner by 1% after two halvings: at
+      // 2560x1440 a bright building's glow stood up to 20 pixels right of it
+      // and below, a doubled image
+      DrawQuad(0.0f, 0.0f, sizeX + 1.0f, sizeY + 1.0f, 255, 255, 255, 255,
+               pFrom);
       PS2CopyFrame(ps2ScratchRaster);
       pFrom = ps2ScratchRaster;
     }
@@ -3490,21 +3495,21 @@ void CPostEffects::PS2Radiosity(Int32 intensityLimit, Int32 filterPasses,
   // the bright part, in the back buffer's corner the halvings left (the whole
   // frame with none)
   ImmediateModeRenderStatesSet();
-  float brightX = sizeX + onePixelX, brightY = sizeY + onePixelY;
+  float brightX = sizeX + 1.0f, brightY = sizeY + 1.0f;
   RwUInt8 halfLimit = (RwUInt8)((MIN(MAX(intensityLimit, 0), 255) + 1) / 2);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDINVDESTCOLOR);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
-  DrawQuad(0.0f, 0.0f, brightX, brightY, 255, 255, 255, 255, NULL);
+  DrawQuad(0.0f, 0.0f, brightX, brightY, 255, 255, 255, 255, nullptr);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
   DrawQuad(0.0f, 0.0f, brightX, brightY, halfLimit, halfLimit, halfLimit, 255,
-           NULL);
+           nullptr);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDINVDESTCOLOR);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDZERO);
-  DrawQuad(0.0f, 0.0f, brightX, brightY, 255, 255, 255, 255, NULL);
+  DrawQuad(0.0f, 0.0f, brightX, brightY, 255, 255, 255, 255, nullptr);
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDDESTCOLOR);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
-  DrawQuad(0.0f, 0.0f, brightX, brightY, 255, 255, 255, 255, NULL);
+  DrawQuad(0.0f, 0.0f, brightX, brightY, 255, 255, 255, 255, nullptr);
   PS2CopyFrame(ps2ScratchRaster);
 
   // the frame back, then the glow over it
@@ -3552,7 +3557,7 @@ void CPostEffects::PS2CCTV() {
   for (Int32 i = 0; i < numLines; i++)
     DrawQuad(0.0f, i * lineHeight * 2.0f, SCREEN_WIDTH, lineHeight,
              m_CCTVcol.red, m_CCTVcol.green, m_CCTVcol.blue, m_CCTVcol.alpha,
-             NULL);
+             nullptr);
   ImmediateModeRenderStatesReStore();
 #endif
 }

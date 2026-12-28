@@ -389,13 +389,6 @@ static float AE_DUMMY_IDLE_MIN_VOL = -3.0f;
 static float AE_DUMMY_IDLE_MAX_VOL = 0.0f;
 static float AE_DUMMY_IDLE_VOL_RANGE =
     AE_DUMMY_IDLE_MAX_VOL - AE_DUMMY_IDLE_MIN_VOL;
-// unused: nothing reads these, and Android has nothing there
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbc04)
-static float AE_DUMMY_IDLE_UNUSED_1 = 1.5f;
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbc08)
-static float AE_DUMMY_IDLE_UNUSED_2 = 0.05f;
 static float AE_DUMMY_REV_MIN_FREQ = 0.9f;
 static float AE_DUMMY_REV_MAX_FREQ = 1.5f;
 static float AE_DUMMY_REV_FREQ_RANGE =
@@ -404,16 +397,6 @@ static float AE_DUMMY_REV_MIN_VOL = -4.5f;
 static float AE_DUMMY_REV_MAX_VOL = 0.0f;
 static float AE_DUMMY_REV_VOL_RANGE =
     AE_DUMMY_REV_MAX_VOL - AE_DUMMY_REV_MIN_VOL;
-// unused: nothing reads these, and Android has nothing there
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbc18)
-static float AE_DUMMY_REV_UNUSED_1 = 1.5f;
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbc1c)
-static float AE_DUMMY_REV_UNUSED_2 = 0.05f;
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbc20)
-static float AE_DUMMY_REV_UNUSED_3 = 0.08f;
 // UpdateGasPedalAudio's steps, which Android has as literals. They sit where
 // Android's unused AE_CAR_ENGINE_IN_AIR_STEP_UP and
 // AE_CAR_ENGINE_IN_AIR_STEP_DOWN would be, which is unconfirmed real name
@@ -434,21 +417,7 @@ static float AE_DROWNING_FREQ_FACTOR = 0.7f;
 static float AE_NITRO_VOLUME_BOOST = 3.0f;
 static float AE_NITRO_FREQ_BOOST = 0.12f;
 static Int16 AE_FULL_ACCEL_MIN_THRESHOLD = 150;
-// unused: nothing reads these (Android's unused AE_FULL_ACCEL is around here,
-// which is unconfirmed) real name unknown: nothing reads it; named after its
-// neighbours in the DWARF's declaration order (was unk_8cbc58)
-static Int32 AE_FULL_ACCEL_UNUSED_1 = 255;
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbc5c)
-static Int32 AE_FULL_ACCEL_UNUSED_2 = 220;
 static float AE_PLAYER_AC_BASE_FREQ = 1.0f;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_8cbc64)
-static float AE_PLAYER_AC_MAX_FREQ = 1.25f;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_b6ba30)
-static float AE_PLAYER_AC_FREQ_RANGE =
-    AE_PLAYER_AC_MAX_FREQ - AE_PLAYER_AC_BASE_FREQ;
 static float AE_PLAYER_AC_BASE_VOL = -2.0f;
 static float AE_PLAYER_AC_MAX_VOL = 0.0f;
 static float AE_PLAYER_AC_VOL_RANGE =
@@ -486,16 +455,6 @@ static float AE_PLAYER_OFF_BASE_FREQ = 0.75f;
 static float AE_PLAYER_OFF_MAX_FREQ = 1.25f;
 static float AE_PLAYER_OFF_FREQ_RANGE =
     AE_PLAYER_OFF_MAX_FREQ - AE_PLAYER_OFF_BASE_FREQ;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_8cbc9c)
-static float AE_PLAYER_OFF_BASE_VOL = -2.0f;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_8cbca0)
-static float AE_PLAYER_OFF_MAX_VOL = -1.0f;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_b6ba60)
-static float AE_PLAYER_OFF_VOL_RANGE =
-    AE_PLAYER_OFF_MAX_VOL - AE_PLAYER_OFF_BASE_VOL;
 static float AE_PLAYER_REV_BASE_FREQ = 1.0f;
 static float AE_PLAYER_REV_BASE_VOL = -4.0f;
 static float AE_PLAYER_REV_MAX_VOL = 0.0f;
@@ -509,13 +468,9 @@ static float AE_WHEELSPIN_FREQ_RANGE =
 static float AE_MAX_ACC_SLIDE_FREQ = 0.25f;
 static Int16 AE_TIME_BEFORE_END_TO_STOP_ACC = 120;
 static Int16 AE_MIN_FRAMES_BETWEEN_AC_LOOPS = 10;
-#define AC_LOOP_FRAME_MS                                                       \
-  40 // PC's frame at its 25 fps, in ms: the frames above, in time
-     // (JustFinishedAccelerationLoop)
-// unused: nothing reads it, and Android has nothing there
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbcc4)
-static Int32 AE_AC_LOOP_UNUSED = 1000;
+// PC's frame at its 25 fps, in ms: the frames above, in time
+// (JustFinishedAccelerationLoop)
+#define AC_LOOP_FRAME_MS 40
 static Int16 AE_ACC_MAX_LOOP_RESTART_PERCENT = 80;
 static UInt32 AE_AC_REMEMBER_TIME = 1000;
 static float AE_MIN_ACC_SPEED = 0.1f;
@@ -564,16 +519,8 @@ static float AE_STEEP_HILL = 0.2f;
 static float AE_Z_OVER_SPEED_FREQ_RANGE = 0.15f;
 static float AE_MAX_Z_OVER_SPEED = 0.2f;
 static float AE_MIN_Z_OVER_SPEED = -0.2f;
-// unused: nothing reads it, and Android has nothing there
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbd48)
-static float AE_Z_OVER_SPEED_UNUSED = 0.2f;
 static Int16 TailRotorID = 14;
 static float AE_DUMMY_VEHICLE_VOLUME_REDUCTION = 1.5f;
-// unused: nothing reads it, and Android has nothing there
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbd54)
-static float AE_DUMMY_VEHICLE_UNUSED = 0.1f;
 static float AE_BICYCLE_TYRE_MIN_FREQ = 0.95f;
 static float AE_BICYCLE_TYRE_MAX_FREQ = 1.05f;
 static float AE_BICYCLE_TYRE_FREQ_RANGE =
@@ -595,15 +542,8 @@ static bool bNonDriveSkidOn = true;
 static float fSkiddingFactor = 1.0f;
 static float fSpinningFactor = 1.0f;
 static float fLockedFactor = 1.2f;
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbd90)
-static float fUnusedSkidFactor = 1.0f;
 static Int16 AE_VEHICLE_RAIN_MAX_COUNT = 3;
 static float AE_AIRCRAFT_FRONT_TO_REAR_LEAKAGE = 0.67f;
-// unused: nothing reads it, and Android has nothing there
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbd9c)
-static float AE_AIRCRAFT_UNUSED = -10.0f;
 static float AE_DUMMY_APACHE_VOLUME = 6.0f;
 static Int32 AE_MIN_STALL_SHORT_PLAYING_TIME = 25;
 static Int32 AE_MAX_STALL_SHORT_PLAYING_TIME = 75;
@@ -633,40 +573,22 @@ static float fHeliFreq[5][2] = {
     {0.0f, 0.0f}, {0.15f, 0.0f}, {0.38f, 0.6f}, {0.63f, 1.0f}, {1.0001f, 1.0f}};
 static float fHeliVol[5][2] = {
     {0.0f, 0.0f}, {0.15f, 0.0f}, {0.38f, 0.4f}, {0.63f, 0.7f}, {1.0001f, 1.0f}};
-// The original's .bss (b6b9e4-b6b9f4) has AE_RAIN_ON_CAR_OFFSET between
-// AE_CAR_ROAD_NOISE_GRASS_VOL_OFFSET and AE_LEARJET_THRUST_MAX_VOL, the DWARF's
-// order (5689), with a zero dword on each side that nothing reads. The `= 0.0f`
-// puts them among the file's zero-initialised statics, which come out in
-// definition order (K) real name unknown: nothing reads it; named from its
-// place ahead of AE_RAIN_ON_CAR_OFFSET (was unk_b6b9e8)
-static float AE_RAIN_ON_CAR_UNUSED_1 = 0.0f;
 static float AE_RAIN_ON_CAR_OFFSET = 0.0f;
-// real name unknown: nothing reads it; named from its place after
-// AE_RAIN_ON_CAR_OFFSET (was unk_b6b9f0)
-static float AE_RAIN_ON_CAR_UNUSED_2 = 0.0f;
 static float AE_LEARJET_FRONT_MAX_VOL = 8.0f;
 static float AE_LEARJET_REAR_MAX_VOL = 8.0f;
 static float AE_LEARJET_THRUST_MAX_VOL = 0.0f;
-static float AM_LEARJET_FAR_START_FADE_OUT_RADIUS = 128.0f;
-static float AM_LEARJET_FAR_FADED_OUT_RADIUS = 48.0f;
 static float AE_LEARJET_DISTANT_MAX_VOL = AE_VOLUME_SILENT;
 static float AE_HARRIER_FRONT_MAX_VOL = 8.0f;
 static float AE_HARRIER_REAR_MAX_VOL = 8.0f;
 static float AE_HARRIER_THRUST_MAX_VOL = 0.0f;
-static float AM_HARRIER_FAR_START_FADE_OUT_RADIUS = 128.0f;
-static float AM_HARRIER_FAR_FADED_OUT_RADIUS = 48.0f;
 static float AE_HARRIER_DISTANT_MAX_VOL = AE_VOLUME_SILENT;
 static float AE_JUMBO_FRONT_MAX_VOL = 20.0f;
 static float AE_JUMBO_REAR_MAX_VOL = 20.0f;
 static float AE_JUMBO_THRUST_MAX_VOL = 6.0f;
-static float AM_JUMBO_FAR_START_FADE_OUT_RADIUS = 250.0f;
-static float AM_JUMBO_FAR_FADED_OUT_RADIUS = 100.0f;
 static float AE_JUMBO_DISTANT_MAX_VOL = -8.0f;
 static float AE_ANDROM_FRONT_MAX_VOL = 8.0f;
 static float AE_ANDROM_REAR_MAX_VOL = 8.0f;
 static float AE_ANDROM_THRUST_MAX_VOL = 0.0f;
-static float AM_ANDROM_FAR_START_FADE_OUT_RADIUS = 128.0f;
-static float AM_ANDROM_FAR_FADED_OUT_RADIUS = 48.0f;
 static float AE_ANDROM_DISTANT_MAX_VOL = -12.0f;
 static float AE_RELATIVE_BIKE_TYRE_VOL = -8.0f;
 static float AE_RELATIVE_BIKE_SPROCKET_VOL = -15.0f;
@@ -695,9 +617,6 @@ static float AE_TRAIN_ENGINE_MIN_VOLUME = 0.0f;
 // the DWARF's order (9190, 9651): the original's .bss has it after
 // AE_TRAIN_ENGINE_MIN_VOLUME (b6ba04)
 static float AE_RC_AIRCRAFT_MAX_VOL = 0.0f;
-static float AE_TRAIN_ENGINE_MAX_VOLUME = 9.0f;
-static float AE_TRAIN_ENGINE_VOLUME_RANGE =
-    AE_TRAIN_ENGINE_MAX_VOLUME - AE_TRAIN_ENGINE_MIN_VOLUME;
 static float AE_TRAIN_ENGINE_PLAYER_VOLUME_BOOST = 3.0f;
 static float AE_TRAIN_TRACK_VOLUME = 6.0f;
 static float AE_TRAM_ENGINE_ROLL_OFF = 4.0f;
@@ -710,16 +629,8 @@ static float AE_TRAM_TRACK_MIN_FREQ = 0.8f;
 static float AE_TRAM_TRACK_FREQ_RANGE =
     AE_TRAM_TRACK_MAX_FREQ - AE_TRAM_TRACK_MIN_FREQ;
 static float AE_TRAM_ENGINE_VOLUME = 11.0f;
-// unused: nothing reads it, and Android has nothing there
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_8cbf34)
-static float AE_TRAM_ENGINE_PLAYER_VOLUME_BOOST = 3.0f;
 static float AE_TRAM_TRACK_VOLUME = 10.0f;
 static float AE_TRAIN_BRAKE_MAX_VOLUME = 9.0f;
-// unused: nothing reads it, and Android has nothing there
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbf40)
-static float AE_TRAIN_BRAKE_UNUSED = 0.6f;
 static float AE_TRAIN_BRAKE_MIN_FREQUENCY = 0.68f;
 static float AE_TRAIN_BRAKE_MAX_FREQUENCY = 1.0f;
 static float AE_TRAIN_BRAKE_FREQUENCY_RANGE =
@@ -729,22 +640,8 @@ static float AE_TRAM_PITCH_ON_HILL = -0.35f;
 float gfCarriageFrequencyVariations[5] = {1.08f, 0.96f, 1.04f, 0.92f, 1.0f};
 static float AE_RC_HELI_MAX_VOL = -6.0f;
 static float AE_MAX_RC_ANGLE = 0.07f;
-// unused: nothing reads it, and Android has nothing there
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbf70)
-static float AE_RC_UNUSED = -0.02f;
 static float AE_RC_CAR_MIN_VOL = -8.0f;
 static float AE_RC_CAR_MAX_VOL = -5.0f;
-// unused: nothing reads these, and Android has nothing there
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbf7c)
-static float AE_RC_CAR_UNUSED_1 = 0.9f;
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbf80)
-static float AE_RC_CAR_UNUSED_2 = 0.25f;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_b6ba8c)
-static float AE_RC_CAR_VOL_RANGE = AE_RC_CAR_MAX_VOL - AE_RC_CAR_MIN_VOL;
 static float AE_COMBINE_LOOP_VOL = -12.0f;
 static float AE_COMBINE_MAX_ROTATE_SPEED = 0.2f;
 // set at startup by sub_84d190, so this build keeps it after the file's other
@@ -764,20 +661,7 @@ static float AE_HOVERCRAFT_MAX_FREQ = 1.15f;
 static float AE_HOVERCRAFT_FREQ_RANGE =
     AE_HOVERCRAFT_MAX_FREQ - AE_HOVERCRAFT_MIN_FREQ;
 static float AE_HOVERCRAFT_ANGLE_FREQ_ADJUST = 0.15f;
-// unused: nothing reads these, and Android has nothing there
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbfc0)
-static float AE_HOVERCRAFT_UNUSED_1 = 0.05f;
-// real name unknown: nothing reads it; named after its neighbours in the
-// DWARF's declaration order (was unk_8cbfc4)
-static float AE_HOVERCRAFT_UNUSED_2 = -9.0f;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_8cbfc8)
-static float AE_GOLFCART_MIN_VOL = -9.0f;
 static float AE_GOLFCART_MAX_VOL = -3.0f;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_b6ba98)
-static float AE_GOLFCART_VOL_RANGE = AE_GOLFCART_MAX_VOL - AE_GOLFCART_MIN_VOL;
 static float AE_GOLFCART_MIN_FREQ = 0.85f;
 static float AE_GOLFCART_MAX_FREQ = 1.2f;
 static float AE_GOLFCART_FREQ_RANGE =
@@ -857,7 +741,7 @@ CVehicle *CAEVehicleAudioEntity::s_pPlayerAttachedForRadio;
 
 CAEVehicleAudioEntity::CAEVehicleAudioEntity() {
   m_bInitialised = FALSE;
-  m_pGameEntity = NULL;
+  m_pGameEntity = nullptr;
 }
 
 // Android's, but for the train clack's and the wave splash's tests, which
@@ -867,7 +751,7 @@ void CAEVehicleAudioEntity::AddAudioEvent(tAudioEvent AudioEvent,
   CAESound LocalSound;
   Int16 SoundID;
   float fEventVolume;
-  float fVolume, fLinearVolume;
+  float fVolume;
   float fRatio;
   Int16 nStartPercent = 0;
   float fFrequency;
@@ -1397,23 +1281,23 @@ void CAEVehicleAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime) {
 
     // The sound has finished: forget it
     if (pSound == m_SurfaceSoundPtr) {
-      m_SurfaceSoundPtr = NULL;
+      m_SurfaceSoundPtr = nullptr;
     } else if (pSound == m_RoadNoiseSoundPtr) {
-      m_RoadNoiseSoundPtr = NULL;
+      m_RoadNoiseSoundPtr = nullptr;
     } else if (pSound == m_FlatTyreSoundPtr) {
-      m_FlatTyreSoundPtr = NULL;
+      m_FlatTyreSoundPtr = nullptr;
     } else if (pSound == m_ReverseSoundPtr) {
-      m_ReverseSoundPtr = NULL;
+      m_ReverseSoundPtr = nullptr;
     } else if (pSound == m_HornSoundPtr) {
-      m_HornSoundPtr = NULL;
+      m_HornSoundPtr = nullptr;
     } else if (pSound == m_SirenSoundPtr) {
-      m_SirenSoundPtr = NULL;
+      m_SirenSoundPtr = nullptr;
     } else if (pSound == m_FastSirenSoundPtr) {
-      m_FastSirenSoundPtr = NULL;
+      m_FastSirenSoundPtr = nullptr;
     } else {
       for (i = 0; i < AE_SOUND_ENGINE_MAX; i++) {
         if (pSound == m_EngineSounds[i].SoundPtr) {
-          m_EngineSounds[i].SoundPtr = NULL;
+          m_EngineSounds[i].SoundPtr = nullptr;
           break;
         }
       }
@@ -1576,21 +1460,21 @@ void CAEVehicleAudioEntity::Initialise(CEntity *pVehicle) {
 
   for (i = 0; i < AE_SOUND_ENGINE_MAX; i++) {
     m_EngineSounds[i].EngineSoundType = i;
-    m_EngineSounds[i].SoundPtr = NULL;
+    m_EngineSounds[i].SoundPtr = nullptr;
   }
 
   m_SurfaceSoundID = -1;
-  m_SurfaceSoundPtr = NULL;
+  m_SurfaceSoundPtr = nullptr;
   m_RoadNoiseSoundID = -1;
-  m_RoadNoiseSoundPtr = NULL;
+  m_RoadNoiseSoundPtr = nullptr;
   m_FlatTyreSoundID = -1;
-  m_FlatTyreSoundPtr = NULL;
+  m_FlatTyreSoundPtr = nullptr;
   m_ReverseSoundID = -1;
-  m_ReverseSoundPtr = NULL;
-  m_HornSoundPtr = NULL;
+  m_ReverseSoundPtr = nullptr;
+  m_HornSoundPtr = nullptr;
   m_HornVolume = AE_VOLUME_SILENT;
-  m_SirenSoundPtr = NULL;
-  m_FastSirenSoundPtr = NULL;
+  m_SirenSoundPtr = nullptr;
+  m_FastSirenSoundPtr = nullptr;
   // A fix of PC's own (#4427, msanA): PC left the horn's and sirens' last-frame
   // states as the vehicle pool slot held them: off in a slot never used, the
   // previous vehicle's in a reused one. PlayHornOrSiren starts a sound only
@@ -1725,7 +1609,7 @@ void CAEVehicleAudioEntity::Terminate() {
       m_EngineSounds[i].SoundPtr->SetIndividualEnvironment(
           SOUND_REQUEST_UPDATES, FALSE);
       m_EngineSounds[i].SoundPtr->StopSound();
-      m_EngineSounds[i].SoundPtr = NULL;
+      m_EngineSounds[i].SoundPtr = nullptr;
     }
   }
 
@@ -1735,44 +1619,44 @@ void CAEVehicleAudioEntity::Terminate() {
   if (m_SurfaceSoundPtr) {
     m_SurfaceSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_SurfaceSoundPtr->StopSound();
-    m_SurfaceSoundPtr = NULL;
+    m_SurfaceSoundPtr = nullptr;
     m_SurfaceSoundID = -1;
   }
 
   if (m_RoadNoiseSoundPtr) {
     m_RoadNoiseSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_RoadNoiseSoundPtr->StopSound();
-    m_RoadNoiseSoundPtr = NULL;
+    m_RoadNoiseSoundPtr = nullptr;
     m_RoadNoiseSoundID = -1;
   }
 
   if (m_FlatTyreSoundPtr) {
     m_FlatTyreSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_FlatTyreSoundPtr->StopSound();
-    m_FlatTyreSoundPtr = NULL;
+    m_FlatTyreSoundPtr = nullptr;
     m_FlatTyreSoundID = -1;
   }
 
   if (m_ReverseSoundPtr) {
     m_ReverseSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_ReverseSoundPtr->StopSound();
-    m_ReverseSoundPtr = NULL;
+    m_ReverseSoundPtr = nullptr;
     m_ReverseSoundID = -1;
   }
 
   if (m_HornSoundPtr) {
     m_HornSoundPtr->StopSoundAndForget();
-    m_HornSoundPtr = NULL;
+    m_HornSoundPtr = nullptr;
   }
 
   if (m_SirenSoundPtr) {
     m_SirenSoundPtr->StopSoundAndForget();
-    m_SirenSoundPtr = NULL;
+    m_SirenSoundPtr = nullptr;
   }
 
   if (m_FastSirenSoundPtr) {
     m_FastSirenSoundPtr->StopSoundAndForget();
-    m_FastSirenSoundPtr = NULL;
+    m_FastSirenSoundPtr = nullptr;
   }
 
   if (m_bPlayerDriven) {
@@ -1796,20 +1680,20 @@ void CAEVehicleAudioEntity::Terminate() {
     m_DummySlot = -1;
   }
 
-  m_pGameEntity = NULL;
+  m_pGameEntity = nullptr;
   m_DummyEngineBank = -1;
   m_PlayerEngineBank = -1;
   m_State = AE_STATE_CAR_OFF;
 
   if (m_bPlayerDriven) {
     m_bPlayerDriven = FALSE;
-    s_pPlayerDriver = NULL;
-    s_pPlayerAttachedForRadio = NULL;
-    s_pVehicleAudioSettingsForRadio = NULL;
+    s_pPlayerDriver = nullptr;
+    s_pPlayerAttachedForRadio = nullptr;
+    s_pVehicleAudioSettingsForRadio = nullptr;
   } else if (m_bPlayerOnlyAttached) {
     m_bPlayerOnlyAttached = FALSE;
-    s_pPlayerAttachedForRadio = NULL;
-    s_pVehicleAudioSettingsForRadio = NULL;
+    s_pPlayerAttachedForRadio = nullptr;
+    s_pVehicleAudioSettingsForRadio = nullptr;
   }
 
   m_bPlayerDriverAboutToExit = FALSE;
@@ -1945,10 +1829,10 @@ void CAEVehicleAudioEntity::ProcessVehicle(CPhysical *pObject) {
 
   VehicleParams.pVehicle = (CVehicle *)pObject;
   pHandlingData = VehicleParams.pVehicle->pHandling;
-  if (pHandlingData)
-    VehicleParams.pTransmission = &pHandlingData->Transmission;
-  else
-    VehicleParams.pTransmission = NULL;
+  // every vehicle has its handling (its constructor sets it): PC's test for
+  // none, which left the transmission NULL for code that reads it anyway, is
+  // gone
+  VehicleParams.pTransmission = &pHandlingData->Transmission;
   VehicleParams.nModelIndexMinusOffset = pObject->GetModelIndex() - 400;
 
   if (VehicleParams.pVehicle->GetStatus() == STATUS_SIMPLE) {
@@ -1984,7 +1868,7 @@ void CAEVehicleAudioEntity::ProcessVehicle(CPhysical *pObject) {
     break;
 
   case AE_BIKE:
-    if (m_bWreckedVehicle == TRUE) {
+    if (m_bWreckedVehicle) {
       break;
     }
     UpdateGasPedalAudio(VehicleParams.pVehicle, VehicleParams.nBaseVehicleType);
@@ -2009,7 +1893,7 @@ void CAEVehicleAudioEntity::ProcessVehicle(CPhysical *pObject) {
     break;
 
   case AE_BMX:
-    if (m_bWreckedVehicle == TRUE) {
+    if (m_bWreckedVehicle) {
       break;
     }
     UpdateGasPedalAudio(VehicleParams.pVehicle, VehicleParams.nBaseVehicleType);
@@ -2044,7 +1928,7 @@ void CAEVehicleAudioEntity::ProcessVehicle(CPhysical *pObject) {
 
   case AE_CAR:
     UpdateGasPedalAudio(VehicleParams.pVehicle, VehicleParams.nBaseVehicleType);
-    if (m_bWreckedVehicle == TRUE) {
+    if (m_bWreckedVehicle) {
       break;
     }
     ProcessVehicleRoadNoise(VehicleParams);
@@ -2082,8 +1966,6 @@ void CAEVehicleAudioEntity::ProcessVehicle(CPhysical *pObject) {
 void CAEVehicleAudioEntity::ProcessDummyVehicleEngine(
     cVehicleParams &VehicleParams) {
   float fRatio;
-  float fDriveSpin =
-      0.0f; // unused (libGTASA's location list: 0 from the start)
   Int16 NewState;
 
   if (m_DummySlot == -1) {
@@ -2781,7 +2663,6 @@ Int16 CAEVehicleAudioEntity::RequestNewPlayerCarEngineSound(
   CAESound LocalSound;
   float ACStartPercent;
   float Volume;
-  float ACStopPercent;
   float ACRestartRatio;
 
   if (m_DummySlot == -1) {
@@ -3121,12 +3002,6 @@ float CAEVehicleAudioEntity::GetFrequencyForDummyRev(float fRatio,
     fFrequency *= AE_DROWNING_FREQ_FACTOR;
   }
 
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-  // libGTASA's fFrequency has no location after the drowning multiply, and an
-  // exact r15c splice of `return fFrequency * fFadeFreq;` (no store back)
-  // reproduces its list and the return row; under cl 13 that form folds the
-  // drowning product into the return (fmulp) where PC stores fFrequency first,
-  // so the separate assignment stays for PC's bytes
   fFrequency *= fFadeFreq;
 
   return fFrequency;
@@ -3190,7 +3065,7 @@ void CAEVehicleAudioEntity::CancelVehicleEngineSound(Int16 SoundType) {
     m_EngineSounds[SoundType].SoundPtr->SetIndividualEnvironment(
         SOUND_REQUEST_UPDATES, false);
     m_EngineSounds[SoundType].SoundPtr->StopSound();
-    m_EngineSounds[SoundType].SoundPtr = NULL;
+    m_EngineSounds[SoundType].SoundPtr = nullptr;
   }
 
   if (SoundType == AE_SOUND_PLAYER_AC) {
@@ -3409,7 +3284,7 @@ void CAEVehicleAudioEntity::JustGotOutOfVehicleAsDriver() {
                      AE_DUMMY_VEHICLE_VOLUME_REDUCTION;
   }
 
-  s_pPlayerDriver = NULL;
+  s_pPlayerDriver = nullptr;
 }
 
 void CAEVehicleAudioEntity::TurnOnRadioForVehicle() {
@@ -3461,8 +3336,8 @@ void CAEVehicleAudioEntity::TurnOffRadioForVehicle() {
     break;
   }
 
-  s_pPlayerAttachedForRadio = NULL;
-  s_pVehicleAudioSettingsForRadio = NULL;
+  s_pPlayerAttachedForRadio = nullptr;
+  s_pVehicleAudioSettingsForRadio = nullptr;
 }
 
 void CAEVehicleAudioEntity::PlayerAboutToExitVehicleAsDriver() {
@@ -3513,7 +3388,7 @@ void CAEVehicleAudioEntity::JustWreckedVehicle() {
   if (m_SurfaceSoundPtr) {
     m_SurfaceSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_SurfaceSoundPtr->StopSound();
-    m_SurfaceSoundPtr = NULL;
+    m_SurfaceSoundPtr = nullptr;
 
     m_SurfaceSoundID = -1;
   }
@@ -3521,7 +3396,7 @@ void CAEVehicleAudioEntity::JustWreckedVehicle() {
   if (m_RoadNoiseSoundPtr) {
     m_RoadNoiseSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_RoadNoiseSoundPtr->StopSound();
-    m_RoadNoiseSoundPtr = NULL;
+    m_RoadNoiseSoundPtr = nullptr;
 
     m_RoadNoiseSoundID = -1;
   }
@@ -3529,7 +3404,7 @@ void CAEVehicleAudioEntity::JustWreckedVehicle() {
   if (m_FlatTyreSoundPtr) {
     m_FlatTyreSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_FlatTyreSoundPtr->StopSound();
-    m_FlatTyreSoundPtr = NULL;
+    m_FlatTyreSoundPtr = nullptr;
 
     m_FlatTyreSoundID = -1;
   }
@@ -3537,7 +3412,7 @@ void CAEVehicleAudioEntity::JustWreckedVehicle() {
   if (m_ReverseSoundPtr) {
     m_ReverseSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_ReverseSoundPtr->StopSound();
-    m_ReverseSoundPtr = NULL;
+    m_ReverseSoundPtr = nullptr;
 
     m_ReverseSoundID = -1;
   }
@@ -3545,19 +3420,19 @@ void CAEVehicleAudioEntity::JustWreckedVehicle() {
   if (m_HornSoundPtr) {
     m_HornSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_HornSoundPtr->StopSound();
-    m_HornSoundPtr = NULL;
+    m_HornSoundPtr = nullptr;
   }
 
   if (m_SirenSoundPtr) {
     m_SirenSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_SirenSoundPtr->StopSound();
-    m_SirenSoundPtr = NULL;
+    m_SirenSoundPtr = nullptr;
   }
 
   if (m_FastSirenSoundPtr) {
     m_FastSirenSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_FastSirenSoundPtr->StopSound();
-    m_FastSirenSoundPtr = NULL;
+    m_FastSirenSoundPtr = nullptr;
   }
 }
 
@@ -3735,6 +3610,8 @@ float CAEVehicleAudioEntity::GetVolForPlayerEngineSound(cVehicleParams &vp,
     Vol = GetVolForPlayerEngineSound(vp, AE_SOUND_CAR_ID);
     return Vol;
   default:
+    // every caller passes one of the sounds above
+    Vol = AE_VOLUME_SILENT;
     break;
   }
 
@@ -3840,7 +3717,7 @@ void CAEVehicleAudioEntity::PlayRoadNoiseSound(Int16 RoadNoiseSoundID,
   if (m_RoadNoiseSoundPtr) {
     m_RoadNoiseSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_RoadNoiseSoundPtr->StopSound();
-    m_RoadNoiseSoundPtr = NULL;
+    m_RoadNoiseSoundPtr = nullptr;
   }
   m_RoadNoiseSoundID = RoadNoiseSoundID;
   if (RoadNoiseSoundID == -1)
@@ -3877,7 +3754,7 @@ void CAEVehicleAudioEntity::PlayFlatTyreSound(Int16 FlatTyreSoundID,
   if (m_FlatTyreSoundPtr) {
     m_FlatTyreSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_FlatTyreSoundPtr->StopSound();
-    m_FlatTyreSoundPtr = NULL;
+    m_FlatTyreSoundPtr = nullptr;
   }
   m_FlatTyreSoundID = FlatTyreSoundID;
   if (FlatTyreSoundID == -1)
@@ -3914,7 +3791,7 @@ void CAEVehicleAudioEntity::PlayReverseSound(Int16 ReverseSoundID,
   if (m_ReverseSoundPtr) {
     m_ReverseSoundPtr->SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
     m_ReverseSoundPtr->StopSound();
-    m_ReverseSoundPtr = NULL;
+    m_ReverseSoundPtr = nullptr;
   }
   m_ReverseSoundID = ReverseSoundID;
   if (ReverseSoundID == -1)
@@ -4037,7 +3914,6 @@ void CAEVehicleAudioEntity::ProcessVehicleRoadNoise(
   float fLinearVolume = 0.0f;
   float fMaxVolume = AE_VOLUME_SILENT;
   float fAbsVel;
-  float fRatio;
   UInt8 NumContactWheels;
   float Volume = AE_VOLUME_SILENT;
   float Frequency = 1.0f;
@@ -4324,8 +4200,6 @@ float CAEVehicleAudioEntity::GetVehicleDriveWheelSkidValue(
     cTransmission *pTransmission, float fSpeed) {
   float fRatio = 0.0f;
   CVector vecTurnSpeed;
-  float fSpin =
-      0.0f; // unused: libGTASA's DWARF (5588, its location list holds 0.0f)
   float fAbsVel;
 
   if (!bDriveSkidOn) {
@@ -4360,10 +4234,7 @@ float CAEVehicleAudioEntity::GetVehicleNonDriveWheelSkidValue(
     CVehicle *pVehicle, int32 WheelState, cTransmission *pTransmission,
     float fSpeed) {
   float fRatio = 0.0f;
-  float fSpin = 0.0f; // fSpin, fGas unused: libGTASA's DWARF (5648, 5651,
-                      // location lists 0.0f)
   CVector vecTurnSpeed;
-  float fGas = 0.0f;
   float fAbsVel;
 
   if (!bNonDriveSkidOn) {
@@ -4510,17 +4381,10 @@ void CAEVehicleAudioEntity::ProcessAircraft(cVehicleParams &vp) {
   }
 }
 
-// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2329).
-// the ratios' casts are bracketed: each pair is a scheduler node between the
-// fild and the fmul, which then issue a cycle apart, so the bool's `xor eax,
-// eax` goes out ahead of the brake ratio's fmul and its `and` ahead of the
-// accel ratio's fstp, as in the original (14 bytes off without them; bracketing
-// the quotients instead is worse).
 void CAEVehicleAudioEntity::ProcessPlayerJet(cVehicleParams &vp) {
   CPlane *pPlane;
   float fSpinNorm;
   float fSpinNorm2;
-  float FreqAdd = 0.0f; // unused (libGTASA's location list: 0 from the start)
   // FALSE, set in each health arm as ProcessPlayerProp's is: libGTASA's DWARF
   // has it const 0 (Android's `= TRUE` with an else gives const 1 under r15c)
   // and its health tests six lines apart (6046, 6052, 6058, 6064), one store
@@ -4626,17 +4490,14 @@ void CAEVehicleAudioEntity::ProcessPlayerJet(cVehicleParams &vp) {
     fStalledVolume = 0.0f;
 
   ProcessGenericJet(vp.pVehicle->m_nVehicleFlags.bEngineOn, vp, fSpinNorm2,
-                    ((float)vp.ThisAccel) / 255.0f,
-                    ((float)vp.ThisBrake) / 255.0f, fStalledVolume,
-                    fStalledFreqFactor);
+                    (float)vp.ThisAccel / 255.0f, (float)vp.ThisBrake / 255.0f,
+                    fStalledVolume, fStalledFreqFactor);
 }
 void CAEVehicleAudioEntity::ProcessPlayerProp(cVehicleParams &vp) {
   CAutomobile *pAutomobile;
   float xy_normalised;
   float fSpinNorm;
-  float fSpinNorm2;
   float fSpinNormVol;
-  float fSpinNormFreq;
 
   float xy;
   float fRoll, fClimb;
@@ -4824,14 +4685,9 @@ void CAEVehicleAudioEntity::ProcessPlayerProp(cVehicleParams &vp) {
                     DistantVolume + fStalledVolume, 1.0f);
 }
 
-// Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2329).
-// the ratios' casts are bracketed as in ProcessPlayerJet: the scheduler node
-// between the fild and the fmul lets the accel value's store (movsx edx, di;
-// mov [esp+24h], edx) go out ahead of the brake ratio's fmul (6 bytes without).
 void CAEVehicleAudioEntity::ProcessDummyJet(cVehicleParams &vp) {
   CPlane *pPlane;
   float fSpinNorm;
-  float fSpinNorm2;
   Int16 Accel;
   Int16 Brake;
   Bool8 bRecording;
@@ -4860,7 +4716,7 @@ void CAEVehicleAudioEntity::ProcessDummyJet(cVehicleParams &vp) {
     fSpinNorm = (fRatio - 0.2f) / 0.8f;
 
   ProcessGenericJet(pPlane->m_nVehicleFlags.bEngineOn || bRecording, vp,
-                    fSpinNorm, ((float)Accel) / 255.0f, ((float)Brake) / 255.0f,
+                    fSpinNorm, (float)Accel / 255.0f, (float)Brake / 255.0f,
                     0.0f, 1.0f);
 }
 
@@ -4868,9 +4724,7 @@ void CAEVehicleAudioEntity::ProcessDummyProp(cVehicleParams &vp) {
   CPlane *pPlane;
   float xy_normalised;
   float fSpinNorm;
-  float fSpinNorm2;
   float fSpinNormVol;
-  float fSpinNormFreq;
 
   float xy;
   float fRoll, fClimb;
@@ -5070,9 +4924,7 @@ void CAEVehicleAudioEntity::ProcessAIProp(cVehicleParams &vp) {
   CPlane *pPlane;
 
   float fSpinNorm;
-  float fSpinNorm2;
   float fSpinNormVol;
-  float fSpinNormFreq;
   Int16 Accel;
   Int16 Brake;
 
@@ -5083,7 +4935,7 @@ void CAEVehicleAudioEntity::ProcessAIProp(cVehicleParams &vp) {
   Int16 i;
   float Frequency;
 
-  float FrontVolume, FrontLinearVolume;
+  float FrontVolume;
   float DistantVolume, DistantLinearVolume;
 
   CVector PositionRelativeToCamera;
@@ -5188,7 +5040,6 @@ void CAEVehicleAudioEntity::ProcessPlayerHeli(cVehicleParams &vp) {
   CAutomobile *pAutomobile;
   float xy_normalised;
   float fSpinNorm;
-  float fSpinNorm2;
   float fSpinNormVol;
   float fSpinNormFreq;
 
@@ -5317,7 +5168,6 @@ void CAEVehicleAudioEntity::ProcessDummyHeli(cVehicleParams &vp) {
   CAutomobile *pAutomobile;
   float xy_normalised;
   float fSpinNorm;
-  float fSpinNorm2;
   float fSpinNormVol;
   float fSpinNormFreq;
 
@@ -5447,7 +5297,6 @@ void CAEVehicleAudioEntity::ProcessAIHeli(cVehicleParams &vp) {
   CAutomobile *pAutomobile;
   float xy_normalised;
   float fSpinNorm;
-  float fSpinNorm2;
   float fSpinNormVol;
   float fSpinNormFreq;
 
@@ -5550,10 +5399,7 @@ void CAEVehicleAudioEntity::ProcessAIHeli(cVehicleParams &vp) {
                       SND_GENRL_VEHICLE_GEN_DISTANT, DistantVolume, 1.0f);
   } else {
     if (m_PlayerEngineBank == SND_BANK_GENRL_APACHE) {
-      // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2302).
-      // the bracket's node puts the frequency's push after
-      // AE_DUMMY_APACHE_VOLUME's load
-      FrontVolume = (20.0f * CAEAudioUtility::AudioLog10(fSpinNormVol)) + 8.0f;
+      FrontVolume = 20.0f * CAEAudioUtility::AudioLog10(fSpinNormVol) + 8.0f;
       PlayAircraftSound(AE_SOUND_AIRCRAFT_FRONT, SND_BANK_SLOT_COP_HELI,
                         SND_GENRL_APACHE_D_APACHEDUMMY,
                         FrontVolume + AE_DUMMY_APACHE_VOLUME, Frequency);
@@ -5745,8 +5591,6 @@ void CAEVehicleAudioEntity::ProcessGenericJet(
   float fFrontMaxVol;
   float fRearMaxVol;
   float fThrustMaxVol;
-  float fFadeOutRadius;
-  float fFadedOutRadius;
   float fDistantMaxVol;
 
   float xy_normalised;
@@ -5774,32 +5618,24 @@ void CAEVehicleAudioEntity::ProcessGenericJet(
     fFrontMaxVol = AE_LEARJET_FRONT_MAX_VOL;
     fRearMaxVol = AE_LEARJET_REAR_MAX_VOL;
     fThrustMaxVol = AE_LEARJET_THRUST_MAX_VOL;
-    fFadeOutRadius = AM_LEARJET_FAR_START_FADE_OUT_RADIUS;
-    fFadedOutRadius = AM_LEARJET_FAR_FADED_OUT_RADIUS;
     fDistantMaxVol = AE_LEARJET_DISTANT_MAX_VOL;
     break;
   case MODEL_HYDRA:
     fFrontMaxVol = AE_HARRIER_FRONT_MAX_VOL;
     fRearMaxVol = AE_HARRIER_REAR_MAX_VOL;
     fThrustMaxVol = AE_HARRIER_THRUST_MAX_VOL;
-    fFadeOutRadius = AM_HARRIER_FAR_START_FADE_OUT_RADIUS;
-    fFadedOutRadius = AM_HARRIER_FAR_FADED_OUT_RADIUS;
     fDistantMaxVol = AE_HARRIER_DISTANT_MAX_VOL;
     break;
   case MODEL_AT400:
     fFrontMaxVol = AE_JUMBO_FRONT_MAX_VOL;
     fRearMaxVol = AE_JUMBO_REAR_MAX_VOL;
     fThrustMaxVol = AE_JUMBO_THRUST_MAX_VOL;
-    fFadeOutRadius = AM_JUMBO_FAR_START_FADE_OUT_RADIUS;
-    fFadedOutRadius = AM_JUMBO_FAR_FADED_OUT_RADIUS;
     fDistantMaxVol = AE_JUMBO_DISTANT_MAX_VOL;
     break;
   case MODEL_ANDROM:
     fFrontMaxVol = AE_ANDROM_FRONT_MAX_VOL;
     fRearMaxVol = AE_ANDROM_REAR_MAX_VOL;
     fThrustMaxVol = AE_ANDROM_THRUST_MAX_VOL;
-    fFadeOutRadius = AM_ANDROM_FAR_START_FADE_OUT_RADIUS;
-    fFadedOutRadius = AM_ANDROM_FAR_FADED_OUT_RADIUS;
     fDistantMaxVol = AE_ANDROM_DISTANT_MAX_VOL;
     break;
   default:
@@ -5887,7 +5723,7 @@ void CAEVehicleAudioEntity::PlayAircraftSound(Int16 SoundType, Int16 SlotID,
   CAESound LocalSound;
   CVector vFront = CVector(0.0f, 1.0f, 0.0f);
 
-  if (m_EngineSounds[SoundType].SoundPtr == NULL) {
+  if (m_EngineSounds[SoundType].SoundPtr == nullptr) {
     switch (SoundType) {
     case AE_SOUND_AIRCRAFT_FRONT:
       LocalSound.Initialise(SlotID, SoundID, this, m_pGameEntity->GetPosition(),
@@ -6152,7 +5988,7 @@ void CAEVehicleAudioEntity::PlayBicycleSound(Int16 SoundType, Int16 SlotID,
   }
 
   if (SoundType == AE_SOUND_BICYCLE_CHAIN_CLANG) {
-    if (m_EngineSounds[SoundType].SoundPtr == NULL) {
+    if (m_EngineSounds[SoundType].SoundPtr == nullptr) {
       RandomClang = CAEAudioUtility::GetRandomNumberInRange(0, 3);
       ClangSoundId = RandomClangValues[RandomClang][0];
       ClangSoundStartPercent = RandomClangValues[RandomClang][1];
@@ -6168,7 +6004,7 @@ void CAEVehicleAudioEntity::PlayBicycleSound(Int16 SoundType, Int16 SlotID,
           AESoundManager.RequestNewSound(&LocalSound);
     }
   } else {
-    if (m_EngineSounds[SoundType].SoundPtr == NULL) {
+    if (m_EngineSounds[SoundType].SoundPtr == nullptr) {
       switch (SoundType) {
       case AE_SOUND_BICYCLE_TYRE:
         LocalSound.Initialise(SlotID, SoundID, this,
@@ -6217,7 +6053,6 @@ float CAEVehicleAudioEntity::GetFlyingMetalVolume(CPhysical *pPhysical) {
 void CAEVehicleAudioEntity::ProcessVehicleSirenAlarmHorn(
     cVehicleParams &VehicleParams) {
   Bool8 bHornOn = FALSE;
-  Bool8 bAlarmOn = FALSE; // unused: libGTASA's DWARF (8508, const 0)
   Bool8 bSirenOn = FALSE;
   Bool8 bFastSirenOn = FALSE;
 
@@ -6329,7 +6164,7 @@ void CAEVehicleAudioEntity::PlayHornOrSiren(Bool8 bHornOn, Bool8 bSirenOn,
     if (bHornOn && !m_bHornOn) {
       if (m_HornSoundPtr) {
         m_HornSoundPtr->StopSoundAndForget();
-        m_HornSoundPtr = NULL;
+        m_HornSoundPtr = nullptr;
       }
 
       m_HornVolume = fEventVolumeBell;
@@ -6363,7 +6198,7 @@ void CAEVehicleAudioEntity::PlayHornOrSiren(Bool8 bHornOn, Bool8 bSirenOn,
           m_HornSoundPtr->SetEmittedVolume(m_HornVolume);
         } else {
           m_HornSoundPtr->StopSoundAndForget();
-          m_HornSoundPtr = NULL;
+          m_HornSoundPtr = nullptr;
         }
       }
     }
@@ -6398,7 +6233,7 @@ void CAEVehicleAudioEntity::PlayHornOrSiren(Bool8 bHornOn, Bool8 bSirenOn,
     }
   } else if (m_bHornOn && m_HornSoundPtr) {
     m_HornSoundPtr->StopSoundAndForget();
-    m_HornSoundPtr = NULL;
+    m_HornSoundPtr = nullptr;
   }
 
   bSlowSirenOn = (bSirenOn && (!bFastSirenOn));
@@ -6436,7 +6271,7 @@ void CAEVehicleAudioEntity::PlayHornOrSiren(Bool8 bHornOn, Bool8 bSirenOn,
   } else if (!bSlowSirenOn && bSlowSirenOnLastFrame) {
     if (m_SirenSoundPtr) {
       m_SirenSoundPtr->StopSoundAndForget();
-      m_SirenSoundPtr = NULL;
+      m_SirenSoundPtr = nullptr;
     }
   }
 
@@ -6459,14 +6294,13 @@ void CAEVehicleAudioEntity::PlayHornOrSiren(Bool8 bHornOn, Bool8 bSirenOn,
   } else if (!bFastSirenOn && m_bFastSirenOn) {
     if (m_FastSirenSoundPtr) {
       m_FastSirenSoundPtr->StopSoundAndForget();
-      m_FastSirenSoundPtr = NULL;
+      m_FastSirenSoundPtr = nullptr;
     }
   }
 }
 
 void CAEVehicleAudioEntity::ProcessBoatEngine(cVehicleParams &VehicleParams) {
   CBoat *pBoat;
-  float fAbsGas;
   Bool8 bPlayer;
   float TargetFreq, TargetVol;
   float fScaledEngineSpeed;
@@ -6496,10 +6330,6 @@ void CAEVehicleAudioEntity::ProcessBoatEngine(cVehicleParams &VehicleParams) {
   if (bPlayer)
     GetAccelAndBrake(VehicleParams);
 
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3473).
-  // libGTASA's DWARF has no CMaths::Min here (the vmin's rows, 8984-8985, have
-  // no inlined call); Android's `fAngle = 1.0f - DotProduct(...);` then `fAngle
-  // = MIN(fAngle, 1.0f);` is 474 bytes off, one MIN() 498
   fAngle =
       CMaths::Min(1.0f - DotProduct(VehicleParams.pVehicle->GetMatrix().GetUp(),
                                     CVector(0.0f, 0.0f, 1.0f)),
@@ -6560,7 +6390,7 @@ void CAEVehicleAudioEntity::UpdateBoatSound(Int16 SoundType, Int16 SlotID,
 
   Volume += m_fEventVolume;
 
-  if (m_EngineSounds[SoundType].SoundPtr == NULL) {
+  if (m_EngineSounds[SoundType].SoundPtr == nullptr) {
     switch (SoundType) {
     case AE_SOUND_BOAT_ENGINE:
       if (!AEAudioHardware.IsSoundBankLoaded(m_DummyEngineBank, m_DummySlot))
@@ -6608,7 +6438,7 @@ void CAEVehicleAudioEntity::StopGenericEngineSound(Int16 SoundType) {
     m_EngineSounds[SoundType].SoundPtr->SetIndividualEnvironment(
         SOUND_REQUEST_UPDATES, FALSE);
     m_EngineSounds[SoundType].SoundPtr->StopSound();
-    m_EngineSounds[SoundType].SoundPtr = NULL;
+    m_EngineSounds[SoundType].SoundPtr = nullptr;
   }
 }
 
@@ -6665,7 +6495,6 @@ void CAEVehicleAudioEntity::ProcessDummyTrainEngine(
   float fCosAngle;
 
   float fMinEngineVolume;
-  float fEngineVolumeRange;
   float fMinEngineFrequency;
   float fEngineFrequencyRange;
   float fPitchOnHill;
@@ -6751,7 +6580,7 @@ void CAEVehicleAudioEntity::UpdateTrainSound(Int16 SoundType, Int16 SlotID,
 
   Volume += m_fEventVolume;
 
-  if (m_EngineSounds[SoundType].SoundPtr == NULL) {
+  if (m_EngineSounds[SoundType].SoundPtr == nullptr) {
     switch (SoundType) {
     case AE_SOUND_TRAIN_ENGINE:
       if (!AEAudioHardware.IsSoundBankLoaded(m_DummyEngineBank, m_DummySlot))
@@ -6873,11 +6702,6 @@ void CAEVehicleAudioEntity::ProcessPlayerTrainBrakes(
 
   CTrain *pTrain = (CTrain *)VehicleParams.pVehicle;
 
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3818).
-  // libGTASA's location list starts fLinearSpeed at a constant 0 from +0x20,
-  // which Android's `float fLinearSpeed = 0.0f;` with no else reproduces under
-  // r15c; this if/else gives no constant range there. Android's form is 29
-  // bytes off from +0xf under cl 13
   float fLinearSpeed;
 
   if (!pTrain->m_nTrainFlags.bDerailed)
@@ -6896,20 +6720,14 @@ void CAEVehicleAudioEntity::ProcessPlayerTrainBrakes(
   // out (CTaskComplexLeaveCar), read it uninitialised for the brake squeal's
   // volume. It starts at 0, as Android's does
   float Brake = 0.0f;
-  float Gas = 0.0f;
 
   if (pTrain->GetStatus() == STATUS_PLAYER) {
-    if (ABS(fLinearSpeed) < 0.001f) {
+    if (ABS(fLinearSpeed) < 0.001f)
       Brake = 0.0f;
-      Gas = pPad->GetAccelerate();
-      Gas = pPad->GetBrake();
-    } else if (fLinearSpeed > 0.0f) {
+    else if (fLinearSpeed > 0.0f)
       Brake = pPad->GetBrake();
-      Gas = pPad->GetAccelerate();
-    } else {
-      Gas = pPad->GetBrake();
+    else
       Brake = pPad->GetAccelerate();
-    }
   }
 
   if (pTrain->m_nTrainFlags.bDerailed) {
@@ -7208,7 +7026,6 @@ void CAEVehicleAudioEntity::ProcessDummyRCCar(cVehicleParams &vp) {
 
   float fVolume;
   Int16 i;
-  CAutomobile *pAutomobile;
 
   float fRatio;
 
@@ -7335,7 +7152,6 @@ void CAEVehicleAudioEntity::ProcessDummyHovercraft(cVehicleParams &vp) {
 void CAEVehicleAudioEntity::ProcessDummyGolfCart(cVehicleParams &vp) {
   float fFrequency;
   float fVolume, fVolumeLinear;
-  CAutomobile *pAutomobile;
   Int16 i;
   float fRatio;
 
@@ -7388,7 +7204,7 @@ void CAEVehicleAudioEntity::UpdateGenericVehicleSound(
     float fFrequency, float fVolume, float fRollOff) {
   fVolume += m_fEventVolume;
 
-  if (m_EngineSounds[SoundType].SoundPtr == NULL) {
+  if (m_EngineSounds[SoundType].SoundPtr == nullptr) {
     if (AEAudioHardware.IsSoundBankLoaded(BankID, SlotID)) {
       ScratchSound.Initialise(SlotID, SoundID, this,
                               m_pGameEntity->GetPosition(), fVolume, 1.0f, 1.0f,

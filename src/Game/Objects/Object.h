@@ -198,7 +198,7 @@ public:
   CObject(CDummyObject *pDummy);
   static void *operator new(size_t nSize);
   static void *operator new(size_t nSize, int32 index);
-  virtual ~CObject(); // vtable 0
+  ~CObject() override; // vtable 0
   static CObject *Create(int32 nModelIndex, bool CreateRWObject);
   static CObject *Create(CDummyObject *pDummy);
   void ProcessGarageDoorBehaviour();
@@ -240,23 +240,26 @@ public:
   void DoBurnEffect();
   void SetDamageEffect(int nEffect) { m_nCollisionDamageEffect = nEffect; }
   static void operator delete(void *pVoid);
-  virtual bool SetupLighting();            // vtable 19
-  virtual void RemoveLighting(bool reset); // vtable 20
-  virtual void CreateRwObject();           // vtable 7
-  virtual void ProcessControl();           // vtable 10
-  virtual void PreRender();                // vtable 17
-  virtual void Render();                   // vtable 18
-  virtual void SpecialEntityPreCollisionStuff(CPhysical *pPhysical,
-                                              bool bDoingShift,
-                                              bool &bSkipTestEntirely,
-                                              bool &bSkipCol,
-                                              bool &bForceBuildingCol,
-                                              bool &bForceSoftCol); // vtable 15
-  virtual uint8
-  SpecialEntityCalcCollisionSteps(bool &bDoPreCheckAtFullSpeed,
-                                  bool &bDoPreCheckAtHalfSpeed);    // vtable 16
-  virtual void SetIsStatic(bool bIsStatic);                         // vtable 4
-  virtual void Teleport(CVector NewCoors, Bool8 bClearOrientation); // vtable 14
+  // operator new(size_t, int32)'s own (a constructor that throws; this one
+  // never does) (#5854: MSVC's C4291)
+  static void operator delete(void *pVoid, int32 index);
+  bool SetupLighting() override;            // vtable 19
+  void RemoveLighting(bool reset) override; // vtable 20
+  void CreateRwObject() override;           // vtable 7
+  void ProcessControl() override;           // vtable 10
+  void PreRender() override;                // vtable 17
+  void Render() override;                   // vtable 18
+  void
+  SpecialEntityPreCollisionStuff(CPhysical *pPhysical, bool bDoingShift,
+                                 bool &bSkipTestEntirely, bool &bSkipCol,
+                                 bool &bForceBuildingCol,
+                                 bool &bForceSoftCol) override; // vtable 15
+  uint8 SpecialEntityCalcCollisionSteps(
+      bool &bDoPreCheckAtFullSpeed,
+      bool &bDoPreCheckAtHalfSpeed) override; // vtable 16
+  void SetIsStatic(bool bIsStatic) override;  // vtable 4
+  void Teleport(CVector NewCoors,
+                Bool8 bClearOrientation) override; // vtable 14
 };
 
 bool IsObjectPointerValid(CObject *pObject);

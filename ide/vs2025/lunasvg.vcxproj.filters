@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="thirdparty">
+      <UniqueIdentifier>{47BA8A28-06F3-5A07-856E-8436BAB0F760}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="thirdparty\lunasvg-3.5.0">
+      <UniqueIdentifier>{72EF1DD0-D36C-5B56-B6FF-6094238D6703}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="thirdparty\lunasvg-3.5.0\include">
+      <UniqueIdentifier>{4332CA52-CBC0-58FE-AFAB-8474913B1465}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="thirdparty\lunasvg-3.5.0\source">
+      <UniqueIdentifier>{A9472ACA-D2B8-5F05-9114-60911F36A7D0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="thirdparty\lunasvg-3.5.0\plutovg">
+      <UniqueIdentifier>{ECFC2AF8-D040-5A1E-962B-F594BC28E6FC}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="thirdparty\lunasvg-3.5.0\plutovg\include">
+      <UniqueIdentifier>{29EC0C7C-37DF-52C9-BB03-6563CCC95779}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="thirdparty\lunasvg-3.5.0\plutovg\source">
+      <UniqueIdentifier>{C0AD0126-2F27-5DAF-A322-9FDA3729AA1E}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\graphics.cpp">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\lunasvg.cpp">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svgelement.cpp">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svggeometryelement.cpp">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svglayoutstate.cpp">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svgpaintelement.cpp">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svgparser.cpp">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svgproperty.cpp">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svgrenderstate.cpp">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\source\svgtextelement.cpp">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-blend.c">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-canvas.c">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-font.c">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-math.c">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-raster.c">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-stroker.c">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-matrix.c">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-paint.c">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-path.c">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-rasterize.c">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-surface.c">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\include\lunasvg.h">
+      <Filter>thirdparty\lunasvg-3.5.0\include</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\graphics.h">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svgelement.h">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svggeometryelement.h">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svglayoutstate.h">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svgpaintelement.h">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svgparserutils.h">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svgproperty.h">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svgrenderstate.h">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\source\svgtextelement.h">
+      <Filter>thirdparty\lunasvg-3.5.0\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\include\plutovg.h">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\include</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-math.h">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-raster.h">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-stroker.h">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-ft-types.h">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-private.h">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-stb-image-write.h">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-stb-image.h">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-stb-truetype.h">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\thirdparty\lunasvg-3.5.0\plutovg\source\plutovg-utils.h">
+      <Filter>thirdparty\lunasvg-3.5.0\plutovg\source</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

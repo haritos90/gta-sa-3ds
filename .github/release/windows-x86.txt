@@ -85,5 +85,17 @@ Debug information: gta_sa.pdb, with types, statics and line numbers. Keep it nex
 Visual Studio, x64dbg (32-bit) or WinDbg find it on their own; IDA asks for it when the exe is loaded.
 gta_sa.symbols.txt lists every function's and variable's address, for a modding framework.
 
+Text: every glyph is drawn at the size it's shown, sharp at any resolution. The characters of PC's own
+font are traced from your models/fonts.txd when the game starts, so they look as they always did,
+but for the zone names' blackletter, drawn from Beckett (Aaron Beck's freeware font, the one PC's
+was made from: licences/Beckett-COPYRIGHT.txt), its Cyrillic from SA Gothic Cyrillic (traced
+by iamkovshevoy from MSKL, Danil "Masakovske" Masufranov's Russian localisation; CC BY-NC-SA 4.0, not
+for commercial use: licences/SAGothicCyrillic-CC-BY-NC-SA-4.0.txt), and the mission titles' Cyrillic
+from SA Title Cyrillic (traced by iamkovshevoy from MSKL too; the same licence:
+licences/SATitleCyrillic-CC-BY-NC-SA-4.0.txt); any other character (the rest of
+Cyrillic, Greek, Polish...) is drawn from the fonts in fonts/ (Cloister Black, Dieter Steffmann's freeware, licences/CloisterBlack-
+NOTICE.txt; Jost and JostCyrillic (Jost with more Cyrillic, by iamkovshevoy), Science Gothic, Rubik, Pirata One and Yeseva One: SIL Open Font License, licences/)
+with FreeType (FreeType License, licences/FreeType-FTL.txt). Keep fonts/ beside data/.
+
 This build is the project's own work under the GNU GPL, version 3 or later (LICENSE.txt). The game,
 its data and RenderWare belong to their owners; this is an unofficial fan project.

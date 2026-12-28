@@ -33,6 +33,7 @@
 
 #include "../Control/trafficlights.h"
 #include "../Core/Renderer.h"
+#include "../FrontEnd/Frontend.h"
 #include "../skeleton/skeleton.h"
 #ifdef PLATFORM_3DS
 #include "../Vehicles/WaterLevel.h"
@@ -53,6 +54,20 @@
 // a time step's milliseconds of the game clock, for the coronas' fade (#4956):
 // 20, a 50th of a second
 #define CORONA_FADE_MS_PER_TIME_STEP (1000.0 / TIMER_STEPS_PER_SECOND)
+
+// PS2 Visuals (#5791, GetPS2Visuals): the PS2's corona drawing
+// (gtasa-ps2-matching's CCoronas::Render). Its white core, a smaller sprite
+// inside the corona of a light registered with one (2dfx lights), is its
+// tuning values read at 0x00297834 (names inferred there): a tenth of the
+// corona's size, grey 100, turned 30 / z where the corona turns 20 / z
+#define CORONA_PS2_WHITECORE_SIZE 0.1f
+#define CORONA_PS2_WHITECORE_COLOUR 100.0f
+// The PS2's sprites turn the other way round from CSprite's: its sprite
+// program (vu_005CB3C0, AtomicMaterialPipelines.dsm) lays the width along
+// (cos, sin) on the screen, y down, where RenderOneXLUSprite_Rotate_Aspect lays
+// it along (cos, -sin). The PS2's angle a is CSprite's -a
+#define CORONA_PS2_SPIN 20.0f
+#define CORONA_PS2_WHITECORE_SPIN 30.0f
 
 // in the reverse of the original's .bss order (c3e000-c3e03b), as the
 // precompiled header lays out the last defined first; Android's text has them
@@ -140,8 +155,8 @@ void CCoronas::RenderOutGeometryBufferForReflections() {
   if (TempBufferIndicesStored) {
     LittleTest();
 
-    if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored, NULL,
-                        rwIM3D_VERTEXUV)) {
+    if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored,
+                        nullptr, rwIM3D_VERTEXUV)) {
       RwIm3DRenderIndexedPrimitive(rwPRIMTYPETRILIST, TempBufferRenderIndexList,
                                    TempBufferIndicesStored);
       RwIm3DEnd();
@@ -184,7 +199,7 @@ void CCoronas::Shutdown() {
   for (int32 i = 0; i < NUM_CORONA_TEXTURES; i++) {
     if (gpCoronaTexture[i]) {
       RwTextureDestroy(gpCoronaTexture[i]);
-      gpCoronaTexture[i] = NULL;
+      gpCoronaTexture[i] = nullptr;
     }
   }
 }
@@ -627,6 +642,7 @@ void CCoronas::Render() {
   Int32 HalfScreenWidth, HalfScreenHeight;
 #ifndef PLATFORM_3DS
   bool bCurrentZTest;
+  const bool8 bPS2Visuals = GetPS2Visuals();
 #endif
 
   frameBuffer = RwCameraGetRaster(Scene.camera);
@@ -729,7 +745,8 @@ void CCoronas::Render() {
                                 1.0f;
 
 #ifndef PLATFORM_3DS
-              RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+              if (!bPS2Visuals)
+                RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
               RwRenderStateSet(rwRENDERSTATETEXTURERASTER,
                                RwTextureGetRaster(aCoronas[Index].pTex));
 #endif
@@ -793,13 +810,43 @@ void CCoronas::Render() {
                   count3D++;
                 }
 #else
-                CSprite::RenderOneXLUSprite_Rotate_Aspect(
-                    ShinyDudeScreen.x, ShinyDudeScreen.y, drawnZ,
-                    aCoronas[Index].Size * drawnScaleX, SizeY,
-                    aCoronas[Index].Red * invFogEffect,
-                    aCoronas[Index].Green * invFogEffect,
-                    aCoronas[Index].Blue * invFogEffect, Intensity16,
-                    RecipZ * 20.0f, 0.0f, 255);
+                if (bPS2Visuals) {
+                  // PS2 Visuals (#5791), the PS2's corona: its half size is
+                  // the size times 640 * 70 / FOV in its screen's pixels, as
+                  // high as it is wide (SPRITE_PS2_SCREEN_WIDTH), and the fog
+                  // grows its width as well as its height; it turns by 20 / z
+                  // (PC passes that as the sprite's 1 / z, unturned, and keeps
+                  // it so here); and a light registered with a white core gets
+                  // one, a smaller grey sprite inside it
+                  const float SizeX =
+                      aCoronas[Index].Size * drawnScaleX * FogEffect;
+                  const float PS2SizeY = SizeY * SPRITE_PS2_SCREEN_WIDTH /
+                                         SPRITE_PS2_SCREEN_HEIGHT;
+                  CSprite::RenderOneXLUSprite_Rotate_Aspect(
+                      ShinyDudeScreen.x, ShinyDudeScreen.y, drawnZ, SizeX,
+                      PS2SizeY, aCoronas[Index].Red * invFogEffect,
+                      aCoronas[Index].Green * invFogEffect,
+                      aCoronas[Index].Blue * invFogEffect, Intensity16,
+                      RecipZ * 20.0f, -CORONA_PS2_SPIN * RecipZ, 255);
+                  if (aCoronas[Index].WhiteCore)
+                    CSprite::RenderOneXLUSprite_Rotate_Aspect(
+                        ShinyDudeScreen.x, ShinyDudeScreen.y, drawnZ,
+                        CORONA_PS2_WHITECORE_SIZE * SizeX,
+                        CORONA_PS2_WHITECORE_SIZE * PS2SizeY,
+                        CORONA_PS2_WHITECORE_COLOUR * invFogEffect,
+                        CORONA_PS2_WHITECORE_COLOUR * invFogEffect,
+                        CORONA_PS2_WHITECORE_COLOUR * invFogEffect, Intensity16,
+                        RecipZ * 20.0f, -CORONA_PS2_WHITECORE_SPIN * RecipZ,
+                        255);
+                } else {
+                  CSprite::RenderOneXLUSprite_Rotate_Aspect(
+                      ShinyDudeScreen.x, ShinyDudeScreen.y, drawnZ,
+                      aCoronas[Index].Size * drawnScaleX, SizeY,
+                      aCoronas[Index].Red * invFogEffect,
+                      aCoronas[Index].Green * invFogEffect,
+                      aCoronas[Index].Blue * invFogEffect, Intensity16,
+                      RecipZ * 20.0f, 0.0f, 255);
+                }
 #endif
               }
             }
@@ -888,6 +935,8 @@ void CCoronas::Render() {
                   rwRENDERSTATETEXTURERASTER,
                   RwTextureGetRaster(gpCoronaTexture[CORONATYPE_SHINYSTAR]));
 
+              // a corona with a flare has one of the switch's types
+              // NOLINTNEXTLINE(clang-analyzer-core.NullDereference)
               while (pFlareDef->Sprite) {
                 RwRGBA TempCol;
                 TempCol.red = aCoronas[Index].Red * pFlareDef->RedMult * Mult;
@@ -900,9 +949,10 @@ void CCoronas::Render() {
                 CColPoint colPoint;
                 CEntity *pHitEntity;
 
-                if (!CWorld::ProcessLineOfSight(
-                        coronaCoords, camPos, colPoint, pHitEntity, false, true,
-                        true, false, false, false, false, true)) {
+                if (bPS2Visuals || !CWorld::ProcessLineOfSight(
+                                       coronaCoords, camPos, colPoint,
+                                       pHitEntity, false, true, true, false,
+                                       false, false, false, true)) {
                   // Fix from SilentPatch (MIT, by Silent): the lens flares
                   // scale to the resolution. Their sizes are pixels on the 640
                   // x 448 screen, so at a higher resolution PC's flares were
@@ -929,6 +979,10 @@ void CCoronas::Render() {
                   CGame::currArea == AREA_MAIN_MAP) {
                 pFlareDef = HeadLightsFlareDef;
                 while (pFlareDef->Sprite) {
+                  // PS2 Visuals (#5791): the PS2's red and blue spectrum
+                  // flares are 4 times PC's size, the size of the flares above
+                  const float SpectrumSize =
+                      bPS2Visuals ? pFlareDef->Size * 4.0f : pFlareDef->Size;
                   RwRGBA TempCol;
                   TempCol.red = CWeather::HeadLightsSpectrum *
                                 (aCoronas[Index].Red * pFlareDef->RedMult) *
@@ -944,9 +998,9 @@ void CCoronas::Render() {
                       (pFlareDef->Position + 0.05f) *
                               (ShinyDudeScreen.y - HalfScreenHeight) +
                           HalfScreenHeight,
-                      SCALE_HUD_X(pFlareDef->Size),
-                      SCALE_HUD_Y(pFlareDef->Size), TempCol,
-                      (pFlareDef->IntensityMult * Intensity16) >> 8, 255);
+                      SCALE_HUD_X(SpectrumSize), SCALE_HUD_Y(SpectrumSize),
+                      TempCol, (pFlareDef->IntensityMult * Intensity16) >> 8,
+                      255);
 
                   TempCol.red = 0;
                   TempCol.green = 0;
@@ -962,9 +1016,9 @@ void CCoronas::Render() {
                       (pFlareDef->Position - 0.05f) *
                               (ShinyDudeScreen.y - HalfScreenHeight) +
                           HalfScreenHeight,
-                      SCALE_HUD_X(pFlareDef->Size),
-                      SCALE_HUD_Y(pFlareDef->Size), TempCol,
-                      (pFlareDef->IntensityMult * Intensity16) >> 8, 255);
+                      SCALE_HUD_X(SpectrumSize), SCALE_HUD_Y(SpectrumSize),
+                      TempCol, (pFlareDef->IntensityMult * Intensity16) >> 8,
+                      255);
 
                   pFlareDef++;
                 }
@@ -1287,7 +1341,8 @@ void CCoronas::RenderReflections() {
           if (((CTimer::m_FrameCounter + Index) & 15) == 0) {
             if (CWorld::ProcessVerticalLine(
                     Coordinates, CORONA_GROUND_TEST_DEPTH, TestColPoint,
-                    TestEntity, true, false, false, false, true, false, NULL)) {
+                    TestEntity, true, false, false, false, true, false,
+                    nullptr)) {
               aCoronas[Index].HeightAboveGround =
                   Coordinates.z - TestColPoint.GetPosition().z;
             }
@@ -1295,7 +1350,7 @@ void CCoronas::RenderReflections() {
         } else {
           if (CWorld::ProcessVerticalLine(Coordinates, CORONA_GROUND_TEST_DEPTH,
                                           TestColPoint, TestEntity, true, false,
-                                          false, false, true, false, NULL)) {
+                                          false, false, true, false, nullptr)) {
             aCoronas[Index].HeightAboveGround =
                 Coordinates.z - TestColPoint.GetPosition().z;
             aCoronas[Index].bHasValidHeightAboveGround = true;
@@ -1576,8 +1631,8 @@ void CCoronas::RenderSunReflection() {
           rwRENDERSTATETEXTURERASTER,
           RwTextureGetRaster(gpCoronaTexture[CORONATYPE_HEADLIGHTLINE]));
 
-      if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored, NULL,
-                          rwIM3D_VERTEXUV)) {
+      if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStored,
+                          nullptr, rwIM3D_VERTEXUV)) {
         RwIm3DRenderIndexedPrimitive(rwPRIMTYPETRILIST,
                                      TempBufferRenderIndexList,
                                      TempBufferIndicesStored);
@@ -1736,7 +1791,7 @@ void CCoronas::RegisterCorona(u_native ID, CEntity *pAttachedToEntity, UInt8 R,
     REGREF(pAttachedToEntity, &aCoronas[Index].pEntityAttachedTo);
   } else {
     aCoronas[Index].bIsAttachedToEntity = false;
-    aCoronas[Index].pEntityAttachedTo = NULL;
+    aCoronas[Index].pEntityAttachedTo = nullptr;
   }
 }
 
@@ -1774,12 +1829,28 @@ void CCoronas::DoSunAndMoon() {
   SunOffset *= CDraw::GetFarClipZ() * SUN_DIST_FARCLIP_MULT;
   SunOffset += TheCamera.GetPosition();
 
+  // PS2 Visuals (#5791): the sun stays at the far clip, but is as big on screen
+  // as the PS2's at its own far clip. The PS2's is shorter, 450 m over Los
+  // Santos from its extra time cycle boxes (CTimeCycle::m_fPS2FarClipRatio),
+  // and with the Draw Distance this far clip can be longer still, so its sun
+  // and halo were larger than PC's (1.8 times at 18:00 in Grove Street)
+  float sunSizeScale = 1.0f;
+#ifndef PLATFORM_3DS
+  if (GetPS2Visuals()) {
+    const float ps2FarClip =
+        CTimeCycle::GetFarClip() * CTimeCycle::m_fPS2FarClipRatio;
+    if (ps2FarClip > 0.0f)
+      sunSizeScale = CDraw::GetFarClipZ() / ps2FarClip;
+  }
+#endif
+
   if (CGame::CanSeeOutSideFromCurrArea()) {
     if (CTimeCycle::m_VectorToSun[CTimeCycle::m_CurrentStoredValue].z > -0.1f) {
       RegisterCorona(
-          SPECIALCORONA_SUNCORE, NULL, CTimeCycle::GetSunCoreRed(),
+          SPECIALCORONA_SUNCORE, nullptr, CTimeCycle::GetSunCoreRed(),
           CTimeCycle::GetSunCoreGreen(), CTimeCycle::GetSunCoreBlue(), 255,
-          SunOffset, CTimeCycle::GetSunSize() * SUN_CORE_SIZE_MULT,
+          SunOffset,
+          CTimeCycle::GetSunSize() * SUN_CORE_SIZE_MULT * sunSizeScale,
           SUN_CORONA_RANGE, CORONATYPE_SHINYSTAR, FLARETYPE_NONE, CORREFL_NONE,
           LOSCHECK_OFF, TRAIL_OFF, 0.0f, false, CORONA_DEFAULT_PULL_TOWARDS_CAM,
           false, CORONA_DEFAULT_FADE_SPEED, false, false);
@@ -1788,9 +1859,10 @@ void CCoronas::DoSunAndMoon() {
               0.0f &&
           !CGame::currArea) {
         RegisterCorona(
-            SPECIALCORONA_SUNCORONA, NULL, CTimeCycle::GetSunCoronaRed(),
+            SPECIALCORONA_SUNCORONA, nullptr, CTimeCycle::GetSunCoronaRed(),
             CTimeCycle::GetSunCoronaGreen(), CTimeCycle::GetSunCoronaBlue(),
-            255, SunOffset, CTimeCycle::GetSunSize() * SUN_CORONA_SIZE_MULT,
+            255, SunOffset,
+            CTimeCycle::GetSunSize() * SUN_CORONA_SIZE_MULT * sunSizeScale,
             SUN_CORONA_RANGE, CORONATYPE_SHINYSTAR, FLARETYPE_SUN, CORREFL_NONE,
             LOSCHECK_ON, TRAIL_OFF, 0.0f, false,
             CORONA_DEFAULT_PULL_TOWARDS_CAM, false, CORONA_DEFAULT_FADE_SPEED,
@@ -2096,7 +2168,7 @@ void CEntity::ProcessLightsForEntity() {
         CCoronas::RegisterCorona(
             // the ports (#4427, ubG): PC's low bits of __ftol2's 64-bit integer
             // (dma.h's ClFtol); a negative ColourMult wraps the colours
-            (u_native)this + C, NULL,
+            (u_native)this + C, nullptr,
             (UInt8)ClFtol(ColourMult * pEffect->attr.l.m_colour.red),
             (UInt8)ClFtol(ColourMult * pEffect->attr.l.m_colour.green),
             (UInt8)ClFtol(ColourMult * pEffect->attr.l.m_colour.blue),
@@ -2112,7 +2184,7 @@ void CEntity::ProcessLightsForEntity() {
             bFogDims);
       } else if (ApplyOffVersion) {
         CCoronas::RegisterCorona(
-            (u_native)this + C, NULL, 0, 0, 0, 255, Pos,
+            (u_native)this + C, nullptr, 0, 0, 0, 255, Pos,
             pEffect->attr.l.m_coronaSize, CoronaRange,
             pEffect->attr.l.m_pCoronaTex, pEffect->attr.l.m_lensFlareType,
             pEffect->attr.l.m_reflectionType,
@@ -2140,13 +2212,13 @@ void CEntity::ProcessLightsForEntity() {
                 ColourMultL * pEffect->attr.l.m_colour.blue,
                 (pEffect->attr.l.m_flags >> LIGHT_FLAG_FOG_SHIFT) &
                     LIGHT_FLAG_FOG_MASK,
-                true, NULL);
+                true, nullptr);
             bFogEffectDone = true;
           } else {
             CPointLights::AddLight(CPointLights::PLTYPE_ANTILIGHT, Pos,
                                    CVector(0.0f, 0.0f, 0.0f),
                                    pEffect->attr.l.m_size, 0.0f, 0.0f, 0.0f,
-                                   CPointLights::FOGEFF_OFF, true, NULL);
+                                   CPointLights::FOGEFF_OFF, true, nullptr);
           }
         }
 
@@ -2157,7 +2229,7 @@ void CEntity::ProcessLightsForEntity() {
                                    pEffect->attr.l.m_colour.red / 256.0f,
                                    pEffect->attr.l.m_colour.green / 256.0f,
                                    pEffect->attr.l.m_colour.blue / 256.0f,
-                                   CPointLights::FOGEFF_ALWAYS, true, NULL);
+                                   CPointLights::FOGEFF_ALWAYS, true, nullptr);
           } else if ((pEffect->attr.l.m_flags & LIGHT_FLAG_FOG_ON) &&
                      ApplyOnVersion && pEffect->attr.l.m_size == 0.0f) {
             CPointLights::AddLight(CPointLights::PLTYPE_ONLYFOGEFFECT, Pos,
@@ -2165,7 +2237,7 @@ void CEntity::ProcessLightsForEntity() {
                                    pEffect->attr.l.m_colour.red / 256.0f,
                                    pEffect->attr.l.m_colour.green / 256.0f,
                                    pEffect->attr.l.m_colour.blue / 256.0f,
-                                   CPointLights::FOGEFF_ON, true, NULL);
+                                   CPointLights::FOGEFF_ON, true, nullptr);
           }
         }
       }
@@ -2250,7 +2322,7 @@ void CEntity::ProcessLightsForEntity() {
 
           CCoronas::RegisterCorona(
               (u_native)this + C + ENTITY_LIGHT_SUN_GLARE_CORONA_ID_OFFSET,
-              NULL, ColourR, ColourG, ColourB, 255, Pos,
+              nullptr, ColourR, ColourG, ColourB, 255, Pos,
               CWeather::SunGlare * 0.5f * CMaths::Sqrt(DistToPoint),
               120.0f * RangeScale, CCoronas::CORONATYPE_SHINYSTAR,
               CCoronas::FLARETYPE_NONE, CCoronas::CORREFL_NONE,

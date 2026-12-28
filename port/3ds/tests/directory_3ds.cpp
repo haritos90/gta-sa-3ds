@@ -70,7 +70,7 @@ s_native CFileMgr::OpenFileForWriting(const char *)
     return 0;
 }
 
-int32 CFileMgr::Write(s_native, char *, int32)
+int32 CFileMgr::Write(s_native, const char *, int32)
 {
     return 0;
 }

@@ -13,22 +13,22 @@
 
 class CAEDataStream;
 
-typedef struct {
+struct tStreamPackFile {
   char BaseFilename[STREAM_PACK_BASENAME_SIZE];
   unsigned int FileLSN;
-} tStreamPackFile;
+};
 
-typedef struct {
+struct tTrackLookup {
   unsigned char PackFile;
   unsigned int FileOffset;
   unsigned int NumBytes;
-} tTrackLookup;
+};
 
-typedef struct {
+struct tStream {
   unsigned int NumBytes;
   unsigned short Frequency;
   short Headroom;
-} tStream;
+};
 
 struct tTrackHeader {
   tBeatInfoBeat BeatInfoList[MAX_TRACK_BEATS];

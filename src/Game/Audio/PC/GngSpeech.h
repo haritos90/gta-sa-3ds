@@ -58,7 +58,7 @@ enum GngSpeechVoices {
   VOICE_GNG_END,
 };
 
-char gGngSpeechVoiceLookup[52][20] = {
+inline char gGngSpeechVoiceLookup[52][20] = {
     // clang-format off
     "VOICE_GNG_BALLAS1",
     "VOICE_GNG_BALLAS2",
@@ -115,7 +115,7 @@ char gGngSpeechVoiceLookup[52][20] = {
     // clang-format on
 };
 
-short gGngSpeechVoiceToBankLookup[52] = {
+inline short gGngSpeechVoiceToBankLookup[52] = {
     // clang-format off
     638, 639, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653,
     654, 655, 656, 657, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668, 669,
@@ -124,7 +124,7 @@ short gGngSpeechVoiceToBankLookup[52] = {
     // clang-format on
 };
 
-short gGngSpeechLookup[112][52][2] = {
+inline short gGngSpeechLookup[112][52][2] = {
     // clang-format off
     0, 6, 0, 5, 0, 4, 0, 3, 25, 29, -1, -1, 9, 12, 20, 23,
     17, 20, 17, 19, 13, 15, -1, -1, 22, 25, 18, 21, 18, 21, 15, 18,

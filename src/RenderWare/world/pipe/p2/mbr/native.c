@@ -7,10 +7,6 @@
  * folder's rpplugin.h */
 #include <rpdbgerr.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/pipe/p2/d3d9/native.c#2 $";
-
 /* PC's native geometry and world sector streaming, the D3D9 driver's (the SDK's
    world/pipe/p2/d3d9/native.obj in rpworld.lib, which has the game's bytes).
    Android's native.cpp is its OpenGL driver's, so only the names and signatures
@@ -68,8 +64,9 @@ RwStream *_rpGeometryNativeWrite(RwStream *stream, const RpGeometry *geometry) {
     instancedData = (RxD3D9InstanceData *)(resEntryHeader + 1);
     numMeshes = resEntryHeader->numMeshes;
     while (numMeshes--) {
-      instancedData->material = (RpMaterial *)_rpMaterialListFindMaterialIndex(
-          &geometry->matList, instancedData->material);
+      instancedData->material =
+          (RpMaterial *)(intptr_t)_rpMaterialListFindMaterialIndex(
+              &geometry->matList, instancedData->material);
       instancedData++;
     }
 
@@ -478,8 +475,9 @@ RwStream *_rpWorldSectorNativeWrite(RwStream *stream,
     instancedData = (RxD3D9InstanceData *)(resEntryHeader + 1);
     numMeshes = resEntryHeader->numMeshes;
     while (numMeshes--) {
-      instancedData->material = (RpMaterial *)_rpMaterialListFindMaterialIndex(
-          &world->matList, instancedData->material);
+      instancedData->material =
+          (RpMaterial *)(intptr_t)_rpMaterialListFindMaterialIndex(
+              &world->matList, instancedData->material);
       instancedData++;
     }
 

@@ -33,18 +33,7 @@ static const D3DPRIMITIVETYPE _RwD3D9PrimConvTable[] = {
     D3DPT_TRIANGLESTRIP, D3DPT_TRIANGLEFAN, D3DPT_POINTLIST,
 };
 
-/* The header is worked out from resEntry again after the vertex stream loop and
-   before the triangle list test, as the original reloads it there (its slot
-   holds the index copy's count in between). numMeshes is a RwUInt16, as the
-   mesh header's count: the original tests it as a word. The original unlocks
-   the index buffer through the address of the header's indexBuffer it worked
-   out when clearing it, kept in a slot of its own through the mesh loop;
-   reading it through a copy of the header from before the reassignments is one
-   form that gives that, and reading it through resEntry + 1 is 4 bytes of frame
-   and 2 instructions off, and through resEntryHeader 50. (fmb, 2026-11-20) Was
-   FAKEMATCH #1973, accepted by the maintainer as one of equal forms (class T on
-   #3296): `void **ib = &resEntryHeader->indexBuffer` gives the same bytes and
-   the same $L lists (rwl), and no witness can choose */
+/* numMeshes is a RwUInt16, as the mesh header's count */
 RwResEntry *_rxD3D9SkinInstance(RpAtomic *atomic, void *owner,
                                 RwResEntry **resEntryPoint,
                                 RpMeshHeader *meshHeader) {
@@ -522,11 +511,6 @@ void _rpD3D9SkinGeometryReinstance(RpAtomic *atomic,
 
     D3D9FINDELEMENT(declarationIndex, D3DDECLUSAGE_COLOR, 0);
 
-    /* Accepted as the original's (class O, #3296, maintainer 2026-11-20; was
-     * FAKEMATCH #2854). */
-    /* This order of the five assignments, and the colour pointer as a local,
-       are only what VC6 needs (the SDK object works the colour argument out
-       ahead of the vertex count) */
     offset = declaration[declarationIndex].Offset;
     stride = resEntryHeader->vertexStream[declaration[declarationIndex].Stream]
                  .stride;

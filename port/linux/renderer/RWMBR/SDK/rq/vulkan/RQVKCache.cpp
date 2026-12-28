@@ -87,7 +87,8 @@ bool ListEntry(const char *line, std::string &entry) {
     if (!isxdigit((unsigned char)line[i]))
       return false;
   entry.assign(line, length - 9);
-  return (uint32_t)strtoul(line + length - 8, NULL, 16) == ListCheck(entry) &&
+  return (uint32_t)strtoul(line + length - 8, nullptr, 16) ==
+             ListCheck(entry) &&
          PipelineEntryValid(entry.c_str());
 }
 
@@ -152,7 +153,7 @@ void CacheInit() {
     snprintf(name, sizeof(name), "/pipelines-%04x-%04x-", properties.vendorID,
              properties.deviceID);
     pipelinePath = folder + name;
-    for (int i = 0; i < VK_UUID_SIZE; i++) {
+    for (unsigned int i = 0; i < VK_UUID_SIZE; i++) {
       snprintf(name, sizeof(name), "%02x", properties.pipelineCacheUUID[i]);
       pipelinePath += name;
     }
@@ -179,12 +180,12 @@ void CacheInit() {
   VkPipelineCacheCreateInfo info = {
       VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
   info.initialDataSize = data.size();
-  info.pInitialData = data.empty() ? NULL : Data(data);
-  if (vkCreatePipelineCache(device, &info, NULL, &pipelineCache) !=
+  info.pInitialData = data.empty() ? nullptr : Data(data);
+  if (vkCreatePipelineCache(device, &info, nullptr, &pipelineCache) !=
       VK_SUCCESS) {
     info.initialDataSize = 0;
-    info.pInitialData = NULL;
-    if (vkCreatePipelineCache(device, &info, NULL, &pipelineCache) !=
+    info.pInitialData = nullptr;
+    if (vkCreatePipelineCache(device, &info, nullptr, &pipelineCache) !=
         VK_SUCCESS)
       pipelineCache = VK_NULL_HANDLE;
   }
@@ -264,7 +265,7 @@ void CacheSave(int frame, bool force) {
       (!force && frame - lastSaveFrame < 300))
     return;
   size_t size = 0;
-  if (vkGetPipelineCacheData(device, pipelineCache, &size, NULL) !=
+  if (vkGetPipelineCacheData(device, pipelineCache, &size, nullptr) !=
           VK_SUCCESS ||
       !size)
     return;

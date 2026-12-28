@@ -45,7 +45,7 @@ void _rwOpenGLIm2DSetVertexFuncs(RwBool zTestOn, RwBool zWriteOn,
 int GetMobileEffectSetting();
 bool AllowDistanceFog();
 
-typedef struct {
+using rwOGlRenderState = struct {
   RwShadeMode shadeMode;
   RwUInt8 activeTexUnit;
   RwRaster **texRaster;
@@ -82,7 +82,7 @@ typedef struct {
   // (rwRENDERSTATEALPHATESTFUNCTION/REF), which Android's ignored
   RwAlphaTestFunction alphaTestFunction;
   RwUInt32 alphaTestRef;
-} rwOGlRenderState;
+};
 
 static rwOGlRenderState RenderState;
 
@@ -173,7 +173,7 @@ inline void HandleDetailTexture(RwRaster *raster) {
   // RenderWare doesn't have: no RwRaster::dbEntry, and rwRASTERDETAILTEXTURE is
   // 0)
   if (textureDetail) {
-    emu_TextureSetDetailTexture(NULL, 0);
+    emu_TextureSetDetailTexture(nullptr, 0);
     textureDetail = 0;
   }
 }
@@ -216,27 +216,27 @@ inline void HandleTextureEnhancements(RwRaster *texRaster) {
 void _rwOpenGLRenderStateClose() {
   if (RenderState.texRaster) {
     RwDriverFree(RenderState.texRaster);
-    RenderState.texRaster = NULL;
+    RenderState.texRaster = nullptr;
   }
 
   if (RenderState.texFilterMode) {
     RwDriverFree(RenderState.texFilterMode);
-    RenderState.texFilterMode = NULL;
+    RenderState.texFilterMode = nullptr;
   }
 
   if (RenderState.texAddressModeU) {
     RwDriverFree(RenderState.texAddressModeU);
-    RenderState.texAddressModeU = NULL;
+    RenderState.texAddressModeU = nullptr;
   }
 
   if (RenderState.texAddressModeV) {
     RwDriverFree(RenderState.texAddressModeV);
-    RenderState.texAddressModeV = NULL;
+    RenderState.texAddressModeV = nullptr;
   }
 }
 
 void _rwOpenGLInvalidateRStateCachedTexture() {
-  RenderState.texRaster[RenderState.activeTexUnit] = NULL;
+  RenderState.texRaster[RenderState.activeTexUnit] = nullptr;
 }
 
 RwUInt8 _rwOpenGLSetActiveTextureUnit(const RwUInt8 textureUnit) {
@@ -316,10 +316,10 @@ RwBool _rwOpenGLSetRenderStateNoExtras(RwRenderState state, void *param) {
   if (state == rwRENDERSTATETEXTURERASTER) {
     RwRaster *texRaster = (RwRaster *)param;
 
-    if (texRaster != NULL) {
+    if (texRaster != nullptr) {
       _rwGlRasterExt *rasExt;
 
-      if (RenderState.texRaster[RenderState.activeTexUnit] == NULL) {
+      if (RenderState.texRaster[RenderState.activeTexUnit] == nullptr) {
         emu_glEnable(GL_TEXTURE_2D);
       }
 
@@ -346,7 +346,7 @@ RwBool _rwOpenGLSetRenderStateNoExtras(RwRenderState state, void *param) {
 
         HandleTextureEnhancements(texRaster);
       }
-    } else if (RenderState.texRaster[RenderState.activeTexUnit] != NULL) {
+    } else if (RenderState.texRaster[RenderState.activeTexUnit] != nullptr) {
       emu_glDisable(GL_TEXTURE_2D);
 
       if (RenderState.lastTextureHadAlpha) {
@@ -360,7 +360,7 @@ RwBool _rwOpenGLSetRenderStateNoExtras(RwRenderState state, void *param) {
       HandleAlphaTest(); // PC: on with vertex alpha (Android's was off without
                          // a texture)
 
-      RenderState.texRaster[RenderState.activeTexUnit] = NULL;
+      RenderState.texRaster[RenderState.activeTexUnit] = nullptr;
 
       // the slot just cleared, not NULL: a constant argument makes
       // HandleTextureEnhancements cheap enough to inline here, which keeps it
@@ -425,10 +425,10 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param) {
   case rwRENDERSTATETEXTURERASTER: {
     RwRaster *texRaster = (RwRaster *)param;
 
-    if (texRaster != NULL) {
+    if (texRaster != nullptr) {
       _rwGlRasterExt *rasExt;
 
-      if (RenderState.texRaster[RenderState.activeTexUnit] == NULL) {
+      if (RenderState.texRaster[RenderState.activeTexUnit] == nullptr) {
         emu_glEnable(GL_TEXTURE_2D);
       }
 
@@ -455,7 +455,7 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param) {
 
         HandleTextureEnhancements(texRaster);
       }
-    } else if (RenderState.texRaster[RenderState.activeTexUnit] != NULL) {
+    } else if (RenderState.texRaster[RenderState.activeTexUnit] != nullptr) {
       emu_glDisable(GL_TEXTURE_2D);
 
       if (RenderState.lastTextureHadAlpha) {
@@ -469,7 +469,7 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param) {
       HandleAlphaTest(); // PC: on with vertex alpha (Android's was off without
                          // a texture)
 
-      RenderState.texRaster[RenderState.activeTexUnit] = NULL;
+      RenderState.texRaster[RenderState.activeTexUnit] = nullptr;
 
       // the slot just cleared, not NULL: a constant argument makes
       // HandleTextureEnhancements cheap enough to inline here, which keeps it
@@ -605,7 +605,7 @@ RwBool _rwOpenGLSetRenderState(RwRenderState state, void *param) {
   }
 
   case rwRENDERSTATETEXTUREPERSPECTIVE:
-    return (param != NULL);
+    return (param != nullptr);
 
   case rwRENDERSTATECULLMODE: {
     const RwCullMode cParam = (RwCullMode)(RwInt32)(u_native)param;
@@ -845,7 +845,7 @@ void _rwOpenGLSetInitialRenderState() {
 
   // one texture unit (_rwOpenGLSetActiveTextureUnit always selects unit 0)
   for (idx = 0; idx < 1; idx++) {
-    RenderState.texRaster[idx] = NULL;
+    RenderState.texRaster[idx] = nullptr;
     RenderState.texAddressModeU[idx] = rwTEXTUREADDRESSWRAP;
     RenderState.texAddressModeV[idx] = rwTEXTUREADDRESSWRAP;
     RenderState.texFilterMode[idx] = rwFILTERLINEAR;

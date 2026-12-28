@@ -7,10 +7,6 @@
  * folder's rpplugin.h */
 #include <rpdbgerr.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/tool/bmp/rtbmp.c#1 $";
-
 /* The BMP toolkit (the SDK's tool/bmp/rtbmp.obj in rtbmp.lib, which has the
    game's bytes). PC's toolkit isn't Android's: it writes 4- and 8-bit images
    with their palette, and reads 32-bit images and compressed 24-bit ones
@@ -582,24 +578,15 @@ static RwInt32 BMPWriteInfoHeader(RwStream *stream, RwImage *image,
 
 /* Android's call tree, RtBMPImageWrite -> BMPEncode -> header writers and
  * BMPWriteBits -> BMPWriteRow, all static as in Android and the SDK's rtbmp.obj
- * (whose only copies are RtBMPImageWrite and BMPWriteRow). VC6 expands
- * BMPEncode, the header writers and BMPWriteBits into RtBMPImageWrite, and
- * BMPWriteRow (342 nodes) is left to a budget of (1000 - BMPEncode - the header
- * writers - BMPWriteBits) / 1, so it stays a call as in the original only with
- * all of Android's statements in those four (their `return 0;`s and the nbyte
- * locals: 337 left, where BMPWriteRow needs 342) */
+ */
 static RwInt32 BMPWriteBits(RwStream *stream, RwImage *image, RwUInt32 depth) {
   RwInt32 y;
-  RwInt32 nbyte;
   RwUInt8 *buffer;
 
-  nbyte = 0;
   /* the rows, bottom-up */
   buffer = (RwUInt8 *)RwMalloc(image->width * 3, rwMEMHINTDUR_FUNCTION);
 
   for (y = image->height - 1; y >= 0; y--) {
-    RwInt32 rc; /* unused, as in Android (the DWARF gives it no value) */
-
     BMPWriteRow(stream, image, y, depth, buffer);
   }
 
@@ -609,14 +596,8 @@ static RwInt32 BMPWriteBits(RwStream *stream, RwImage *image, RwUInt32 depth) {
 }
 
 static void BMPEncode(RwStream *stream, RwImage *image, RwUInt32 depth) {
-  RwUInt32 nbyte = 0;
-
   BMPWriteFileHeader(stream, image, depth);
   BMPWriteInfoHeader(stream, image, depth);
-  /* the bytes written so far, which nothing reads (Android's, after libGTASA's
-   * DWARF: nbyte 0, then 54) */
-  nbyte += BMPFILEHEADERSIZE + BMPINFOHEADERSIZE;
-
   BMPWriteBits(stream, image, depth);
 }
 

@@ -101,7 +101,7 @@ public:
 
 protected:
   static CColAccel::CacheState m_iCacheState;
-  static char *mp_cCacheName;
+  static const char *mp_cCacheName;
   static CColAccelItem *mp_caccColItems;
   static int32 m_iNumColItems;
   static int32 m_iCachingColSize;

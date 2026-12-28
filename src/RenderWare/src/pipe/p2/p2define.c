@@ -3,6 +3,7 @@
 
 #include <stdarg.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "../../plcore/baerr.h"
@@ -63,7 +64,11 @@ void *StalacMiteAlloc(RwUInt32 size) {
  * pass copies the NULL newAddress starts with, from the register that also
  * clears the count. Android sets lastAddress to NULL before the loop and copies
  * at the bottom, after the count, which VC6 compiles as a copy at the bottom
- * and a separate xor ebp, ebp (72 bytes off, #1838) */
+ * and a separate xor ebp, ebp (72 bytes off, #1838).
+ * The search starts each pass from the highest address there is: PC's
+ * 0xFFFFFFFF, which on 64-bit builds is below every cluster definition in the
+ * image (x64's are above 4 GB), so no cluster was counted and the pipeline's
+ * blocks were sized for none (#5854) */
 RwUInt32 PipelineCalcNumUniqueClusters(RxPipeline *pipeline) {
   RxClusterDefinition *newAddress, *lastAddress;
   RwUInt32 numUniqueClusters;
@@ -74,7 +79,7 @@ RwUInt32 PipelineCalcNumUniqueClusters(RxPipeline *pipeline) {
 
   for (;;) {
     lastAddress = newAddress;
-    newAddress = (RxClusterDefinition *)0xFFFFFFFF;
+    newAddress = (RxClusterDefinition *)UINTPTR_MAX;
 
     for (i = 0; i < pipeline->numNodes; i++) {
       RxNodeDefinition *nodeDef = pipeline->nodes[i].nodeDef;
@@ -89,7 +94,7 @@ RwUInt32 PipelineCalcNumUniqueClusters(RxPipeline *pipeline) {
       }
     }
 
-    if (newAddress == (RxClusterDefinition *)0xFFFFFFFF) {
+    if (newAddress == (RxClusterDefinition *)UINTPTR_MAX) {
       break;
     }
 

@@ -173,34 +173,10 @@ void operator delete(void *memory) noexcept { __wrap_free(memory); }
 
 namespace {
 
-class MemoryDataStream : public CAEDataStream
+CAEDataStream *NewMemoryStream(const Bytes &data)
 {
-public:
-    explicit MemoryDataStream(const Bytes &data) : CAEDataStream(0, NULL, 0, 0, false), data_(data), pos_(0) {}
-
-    size_t FillBuffer(void *dest, size_t destSize)
-    {
-        size_t left = data_.size() - pos_;
-        size_t bytes = destSize < left ? destSize : left;
-        memcpy(dest, &data_[0] + pos_, bytes);
-        pos_ += bytes;
-        return bytes;
-    }
-
-    long GetCurrentPosition() { return (long)pos_; }
-
-    int Seek(long pos, int whence)
-    {
-        long size = (long)data_.size();
-        long target = whence == FILE_BEGIN ? pos : whence == FILE_CURRENT ? (long)pos_ + pos : size - pos;
-        pos_ = (size_t)(target < 0 ? 0 : target > size ? size : target);
-        return (int)pos_;
-    }
-
-private:
-    const Bytes &data_;
-    size_t pos_;
-};
+    return new CAEDataStream(0, const_cast<char *>(reinterpret_cast<const char *>(&data)), 0, (int)data.size(), false);
+}
 
 }  // namespace
 
@@ -212,10 +188,22 @@ CAEDataStream::CAEDataStream(int ID, char *file, int start, int size, bool encry
 CAEDataStream::~CAEDataStream() {}
 size_t CAEDataStream::FillBuffer(void *dest, size_t destSize)
 {
-    return static_cast<MemoryDataStream *>(this)->FillBuffer(dest, destSize);
+    const Bytes &data = *reinterpret_cast<const Bytes *>(m_pFileName);
+    size_t left = data.size() - (size_t)m_cur;
+    size_t bytes = destSize < left ? destSize : left;
+    memcpy(dest, &data[0] + m_cur, bytes);
+    m_cur += (unsigned int)bytes;
+    return bytes;
 }
-long CAEDataStream::GetCurrentPosition() { return static_cast<MemoryDataStream *>(this)->GetCurrentPosition(); }
-int CAEDataStream::Seek(long pos, int whence) { return static_cast<MemoryDataStream *>(this)->Seek(pos, whence); }
+long CAEDataStream::GetCurrentPosition() { return (long)m_cur; }
+int CAEDataStream::Seek(long pos, int whence)
+{
+    const Bytes &data = *reinterpret_cast<const Bytes *>(m_pFileName);
+    long size = (long)data.size();
+    long target = whence == FILE_BEGIN ? pos : whence == FILE_CURRENT ? (long)m_cur + pos : size - pos;
+    m_cur = (unsigned int)(target < 0 ? 0 : target > size ? size : target);
+    return (int)m_cur;
+}
 void CAEDataStream::Close() {}
 bool CAEDataStream::Initialise() { return true; }
 HRESULT CAEDataStream::Read(void *, ULONG, ULONG *) { return E_NOTIMPL; }
@@ -347,7 +335,7 @@ size_t DecoderBytes()
     return value ? strtoul(value + 8, NULL, 10) : 0;
 }
 
-CAEVorbisDecoder *NewDecoder(const Bytes &file) { return new CAEVorbisDecoder(new MemoryDataStream(file), true); }
+CAEVorbisDecoder *NewDecoder(const Bytes &file) { return new CAEVorbisDecoder(NewMemoryStream(file), true); }
 
 Bytes ReadSamples(CAEVorbisDecoder *decoder, size_t bytes)
 {
@@ -415,7 +403,7 @@ void TestRefusals(const Bytes &file, bool all)
     int reached = 0;
     do {
         long live = liveAllocations;
-        MemoryDataStream *stream = new MemoryDataStream(file);
+        CAEDataStream *stream = NewMemoryStream(file);
         CAEVorbisDecoder *decoder = new CAEVorbisDecoder(stream, true);
         std::vector<char> samples(READ_BYTES);
 
@@ -493,7 +481,7 @@ void TestDamagedComments()
 void TestChainedLinkMismatch()
 {
     Bytes part1 = BuildOggWithRate(CommentPacket(0), 1, 2, 44100);
-    CAEVorbisDecoder *single = new CAEVorbisDecoder(new MemoryDataStream(part1), false);
+    CAEVorbisDecoder *single = new CAEVorbisDecoder(NewMemoryStream(part1), false);
     CHECK(single->Initialise());
     Bytes part1Pcm(1024 * 1024);
     long part1Bytes = single->FillBuffer(&part1Pcm[0], (unsigned long)part1Pcm.size());
@@ -504,7 +492,7 @@ void TestChainedLinkMismatch()
     Bytes same = part1;
     Bytes part2Same = BuildOggWithRate(CommentPacket(0), 2, 2, 44100);
     same.insert(same.end(), part2Same.begin(), part2Same.end());
-    CAEVorbisDecoder *sameDec = new CAEVorbisDecoder(new MemoryDataStream(same), false);
+    CAEVorbisDecoder *sameDec = new CAEVorbisDecoder(NewMemoryStream(same), false);
     CHECK(sameDec->Initialise());
     Bytes samePcm(1024 * 1024);
     long sameBytes = sameDec->FillBuffer(&samePcm[0], (unsigned long)samePcm.size());
@@ -515,7 +503,7 @@ void TestChainedLinkMismatch()
     Bytes diff = part1;
     Bytes part2Diff = BuildOggWithRate(CommentPacket(0), 2, 2, 22050);
     diff.insert(diff.end(), part2Diff.begin(), part2Diff.end());
-    CAEVorbisDecoder *diffDec = new CAEVorbisDecoder(new MemoryDataStream(diff), false);
+    CAEVorbisDecoder *diffDec = new CAEVorbisDecoder(NewMemoryStream(diff), false);
     CHECK(diffDec->Initialise());
     Bytes diffPcm(1024 * 1024);
     long firstRead = diffDec->FillBuffer(&diffPcm[0], (unsigned long)diffPcm.size());

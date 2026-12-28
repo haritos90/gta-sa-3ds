@@ -96,13 +96,13 @@ Block *NewBlock(uint32_t type, VkDeviceSize size, bool dedicated) {
   allocate.allocationSize = size;
   allocate.memoryTypeIndex = type;
   VkDeviceMemory memory;
-  if (vkAllocateMemory(device, &allocate, NULL, &memory) != VK_SUCCESS)
-    return NULL;
+  if (vkAllocateMemory(device, &allocate, nullptr, &memory) != VK_SUCCESS)
+    return nullptr;
   stats.memoryLive++;
   stats.memoryMade++;
   Block *block = new Block();
   block->memory = memory;
-  block->mapped = NULL;
+  block->mapped = nullptr;
   block->size = size;
   block->used = 0;
   block->dedicated = dedicated;
@@ -112,10 +112,10 @@ Block *NewBlock(uint32_t type, VkDeviceSize size, bool dedicated) {
       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) {
     if (vkMapMemory(device, memory, 0, VK_WHOLE_SIZE, 0, &block->mapped) !=
         VK_SUCCESS) {
-      vkFreeMemory(device, memory, NULL);
+      vkFreeMemory(device, memory, nullptr);
       stats.memoryLive--;
       delete block;
-      return NULL;
+      return nullptr;
     }
   }
   if (statsEnabled)
@@ -128,7 +128,7 @@ Block *NewBlock(uint32_t type, VkDeviceSize size, bool dedicated) {
 void DeleteBlock(Block *block) {
   if (block->mapped)
     vkUnmapMemory(device, block->memory);
-  vkFreeMemory(device, block->memory, NULL);
+  vkFreeMemory(device, block->memory, nullptr);
   stats.memoryLive--;
   delete block;
 }
@@ -242,13 +242,13 @@ bool AllocateMemory(const VkMemoryRequirements &requirements, MemoryUse use,
   }
   Pool &pool = PoolFor(type, linear);
   VkDeviceSize alignment = requirements.alignment ? requirements.alignment : 1;
-  Block *block = NULL;
+  Block *block = nullptr;
   VkDeviceSize offset = 0;
   if (requirements.size >= pool.blockSize / 2) {
     block = NewBlock(type, requirements.size, true);
     if (block && !Take(block, requirements.size, alignment, offset)) {
       DeleteBlock(block);
-      block = NULL;
+      block = nullptr;
     }
     if (block)
       pool.blocks.push_back(block);
@@ -276,7 +276,7 @@ bool AllocateMemory(const VkMemoryRequirements &requirements, MemoryUse use,
   allocation.memory = block->memory;
   allocation.offset = offset;
   allocation.size = requirements.size;
-  allocation.mapped = block->mapped ? (char *)block->mapped + offset : NULL;
+  allocation.mapped = block->mapped ? (char *)block->mapped + offset : nullptr;
   allocation.block = block;
   allocation.type = type;
   allocation.linear = linear;

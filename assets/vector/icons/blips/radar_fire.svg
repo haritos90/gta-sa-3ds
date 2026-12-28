@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_fire: traced from the Android texture (highlight removed): a bevelled dome, rim and panel each with a gradient sampled on the texture; no highlight.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_fire">
+  <defs>
+    <linearGradient id="rim-shade" x1="11.88" y1="0" x2="52.00" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0.00" stop-color="#f93131"/>
+      <stop offset="0.50" stop-color="#bb1d1e"/>
+      <stop offset="1.00" stop-color="#b5191d"/>
+    </linearGradient>
+    <linearGradient id="panel-shade" x1="15.88" y1="0" x2="48.00" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0.00" stop-color="#ff3431"/>
+      <stop offset="0.25" stop-color="#f73031"/>
+      <stop offset="0.50" stop-color="#e3292b"/>
+      <stop offset="0.75" stop-color="#d62429"/>
+      <stop offset="1.00" stop-color="#b51821"/>
+    </linearGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000" style="fill:#000000;fill-rule:evenodd">
+    <path d="M27.31,2.19 C26.84,2.27 26.21,2.44 25.94,2.54 C25.66,2.65 25.08,2.82 24.62,2.94 C24.18,3.05 23.45,3.27 23,3.45 C22.55,3.62 21.95,3.86 21.65,3.96 C21.1,4.15 19.49,5 18.21,5.79 C15.21,7.62 11.62,11.21 9.76,14.24 C9,15.49 8.14,17.1 7.96,17.65 C7.86,17.95 7.62,18.55 7.45,19 C7.28,19.45 7.05,20.17 6.94,20.62 C6.83,21.07 6.64,21.71 6.51,22.06 C6.01,23.41 6,23.9 6,42.88 L6,61.27 L6.36,61.64 L6.73,62 L32,62 L57.28,62 L57.64,61.64 L58,61.27 L58,42.88 C58,23.9 57.99,23.41 57.49,22.06 C57.36,21.71 57.18,21.07 57.06,20.62 C55.84,15.69 52.12,10.47 47.23,6.76 C45.95,5.8 43.31,4.29 42.35,3.96 C42.05,3.86 41.45,3.62 41,3.45 C40.55,3.27 39.83,3.05 39.38,2.94 C38.93,2.82 38.29,2.64 37.94,2.51 C36.52,1.99 29.53,1.77 27.31,2.19 Z"/>
+  </g>
+  <g id="rim" inkscape:groupmode="layer" inkscape:label="rim (gradient #rim-shade: the bevel, sampled on the texture)" style="fill:url(#rim-shade);fill-rule:evenodd">
+    <path d="M27.95,8.01 C27.55,8.07 26.93,8.26 26.56,8.42 C26.19,8.59 25.56,8.8 25.16,8.88 C21.75,9.57 16.14,14.21 14.25,17.91 C13.89,18.61 13.46,19.41 13.31,19.69 C13.15,19.96 12.93,20.56 12.83,21.01 C12.73,21.47 12.48,22.17 12.29,22.57 L11.94,23.31 L11.9,39.42 L11.88,55.54 L12.15,55.84 L12.41,56.12 L31.78,56.12 C52.83,56.12 51.65,56.16 51.98,55.44 C52.16,55.04 52.19,26.01 52.01,24.42 C51.94,23.84 51.75,23.11 51.56,22.69 C51.39,22.29 51.16,21.61 51.08,21.2 C49.99,16.52 43.48,10.01 38.8,8.92 C38.39,8.84 37.71,8.61 37.31,8.44 C36.14,7.91 30.41,7.65 27.95,8.01 Z"/>
+  </g>
+  <g id="panel" inkscape:groupmode="layer" inkscape:label="panel (gradient #panel-shade: 5 stops sampled along the texture's row 40)" style="fill:url(#panel-shade);fill-rule:evenodd">
+    <path d="M27.95,12.01 C27.55,12.07 26.93,12.26 26.56,12.42 C26.19,12.59 25.56,12.8 25.16,12.88 C22.48,13.42 19.39,15.66 18.26,17.88 C17.9,18.6 17.46,19.41 17.31,19.69 C17.15,19.96 16.93,20.56 16.82,21.01 C16.73,21.47 16.48,22.17 16.29,22.57 L15.94,23.31 L15.9,37.71 L15.88,52.12 L32,52.12 L48.12,52.12 L48.12,38.77 C48.12,24.57 48.1,23.92 47.53,22.56 C47.33,22.07 47.11,21.46 47.08,21.19 C46.49,17.74 42.26,13.51 38.81,12.92 C38.54,12.89 37.93,12.67 37.44,12.47 C36.09,11.91 30.53,11.64 27.95,12.01 Z"/>
+  </g>
+</svg>

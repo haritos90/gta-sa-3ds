@@ -2,11 +2,6 @@
 
 #include <rpworld.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/pipe/p2/d3d9/wrldpipe.c#1 "
-    "$";
-
 /* The D3D9 world pipelines (the SDK's world/pipe/p2/d3d9/wrldpipe.c,
    rpworld.lib's wrldpipe.obj, which has the game's bytes except for
    _rpCreatePlatformMaterialPipelines and _rpDestroyPlatformMaterialPipelines).

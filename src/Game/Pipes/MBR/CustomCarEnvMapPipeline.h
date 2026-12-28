@@ -98,15 +98,14 @@ struct CustomSpecMapPipeMaterialData {
   16384 // real name unknown; #5778: PC 4096
 #endif
 
-typedef class CPool<CustomEnvMapPipeMaterialData, CustomEnvMapPipeMaterialData>
-    CustomEnvMapPipeMaterialDataPool;
+using CustomEnvMapPipeMaterialDataPool =
+    CPool<CustomEnvMapPipeMaterialData, CustomEnvMapPipeMaterialData>;
 
-typedef class CPool<CustomEnvMapPipeAtomicData, CustomEnvMapPipeAtomicData>
-    CustomEnvMapPipeAtomicDataPool;
+using CustomEnvMapPipeAtomicDataPool =
+    CPool<CustomEnvMapPipeAtomicData, CustomEnvMapPipeAtomicData>;
 
-typedef class CPool<CustomSpecMapPipeMaterialData,
-                    CustomSpecMapPipeMaterialData>
-    CustomSpecMapPipeMaterialDataPool;
+using CustomSpecMapPipeMaterialDataPool =
+    CPool<CustomSpecMapPipeMaterialData, CustomSpecMapPipeMaterialData>;
 
 class CCustomCarEnvMapPipeline {
   static RxPipeline *ObjPipeline;

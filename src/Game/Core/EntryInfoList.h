@@ -10,7 +10,7 @@ protected:
   CEntryInfoNode *m_pHead;
 
 public:
-  CEntryInfoList() { m_pHead = NULL; }
+  CEntryInfoList() { m_pHead = nullptr; }
   ~CEntryInfoList() { Flush(); }
   void Flush();
   CEntryInfoNode *GetHeadPtr() { return m_pHead; }

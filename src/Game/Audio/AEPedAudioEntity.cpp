@@ -27,51 +27,21 @@
 // (with `_ZL` linkage names), and here they're loads from .data. PC's values
 // aren't all Android's: the decrements are positive and subtracted, and the
 // thrust's frequencies are the other way round (1.0 at its minimum, 0.93 at its
-// maximum), with the same range. PC also works out a range for each pair at
-// startup (the file's static initializers, 84c780 to 84c820), where Android has
-// only the thrust's; those Android doesn't name are named after their
-// neighbours in the DWARF's order.
+// maximum), with the same range.
 static float AE_JETPACK_MASTER_VOLUME = 0.0f;
-// real name unknown: nothing in the original refers to b61388-b6138b, between
-// AE_JETPACK_MASTER_VOLUME and the header constants: a static set to 0, as
-// those come after the plain globals, in definition order (was unk_b61388)
-static int32 pedAudioUnreferencedWord = 0;
 static float AE_JETPACK_GAS_MIN_VOLUME = AE_VOLUME_SILENT;
 static float AE_JETPACK_GAS_MAX_VOLUME = -17.0f;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_b613a4)
-static float AE_JETPACK_GAS_VOLUME_RANGE =
-    AE_JETPACK_GAS_MAX_VOLUME - AE_JETPACK_GAS_MIN_VOLUME;
 static float AE_JETPACK_GAS_MIN_FREQ = 0.56f;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_8ae5fc)
-static float AE_JETPACK_GAS_MAX_FREQ = 0.56f;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_b613a8)
-static float AE_JETPACK_GAS_FREQ_RANGE =
-    AE_JETPACK_GAS_MAX_FREQ - AE_JETPACK_GAS_MIN_FREQ;
 static float AE_JETPACK_THRUST_MIN_VOLUME = AE_VOLUME_SILENT;
 static float AE_JETPACK_THRUST_MAX_VOLUME = -15.0f;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_b613ac)
-static float AE_JETPACK_THRUST_VOLUME_RANGE =
-    AE_JETPACK_THRUST_MAX_VOLUME - AE_JETPACK_THRUST_MIN_VOLUME;
 static float AE_JETPACK_THRUST_MIN_FREQ = 1.0f;
 static float AE_JETPACK_THRUST_MAX_FREQ = 0.93f;
 static float AE_JETPACK_THRUST_FREQ_RANGE =
     AE_JETPACK_THRUST_MAX_FREQ - AE_JETPACK_THRUST_MIN_FREQ;
 static float AE_JETPACK_ROAR_MIN_VOLUME = 2.0f;
 static float AE_JETPACK_ROAR_MAX_VOLUME = 11.0f;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_b613b4)
-static float AE_JETPACK_ROAR_VOLUME_RANGE =
-    AE_JETPACK_ROAR_MAX_VOLUME - AE_JETPACK_ROAR_MIN_VOLUME;
 static float AE_JETPACK_ROAR_MIN_FREQ = 0.4f;
 static float AE_JETPACK_ROAR_MAX_FREQ = 0.71f;
-// real name unknown: a gap in libGTASA's DWARF declaration order at this place,
-// named by the pattern of its neighbours (was unk_b613b8)
-static float AE_JETPACK_ROAR_FREQ_RANGE =
-    AE_JETPACK_ROAR_MAX_FREQ - AE_JETPACK_ROAR_MIN_FREQ;
 static float AE_JETPACK_ROAR_FREQ_RANGE_ANGLE = 0.2f;
 static float AE_ROAR_DEC = 0.3f;
 static float AE_ROAR_INC = 0.3f;
@@ -82,11 +52,8 @@ static float AE_GAS_INC = 6.0f;
 static float AE_THRUST_DEC = 5.0f;
 static float AE_THRUST_INC = 15.0f;
 
-// Service's other tuning values (8ae644 to 8ae6a4), also loads from .data where
-// Android has literals, and more ranges worked out at startup (84c840 to
-// 84c8c0) from those only Service (4e2ee0) reads. They're defined in the
-// original's .data order; 8ae678, 8ae684, 8ae688, 8ae694 and 8ae698 are values
-// nothing reads.
+// Service's other tuning values, also loads from .data where Android has
+// literals, and the ranges worked out from them at startup.
 static float AE_SHIRT_FLAP_SKYDIVE_FREQ = 0.5f;
 static float AE_SHIRT_FLAP_SKYDIVE_VOLUME = 4.0f;
 static float AE_SHIRT_FLAP_PARA_DECEL_VOLUME = -6.0f;
@@ -104,41 +71,6 @@ static float AE_SHIRT_FLAP_PARACHUTE_FREQ_RANGE =
     AE_SHIRT_FLAP_PARACHUTE_MAX_FREQ - AE_SHIRT_FLAP_PARACHUTE_MIN_FREQ;
 static float AE_SHIRT_FLAP_INC = 5.0f;
 static float AE_SHIRT_FLAP_DEC = 2.0f;
-// real name unknown: unread, in a second set of shirt flap values the DWARF's
-// declaration order has a gap for; named after the first set (was unk_8ae678)
-static float AE_SHIRT_FLAP2_SKYDIVE_VOLUME = 4.0f;
-// real name unknown: unread, in a second set of shirt flap values the DWARF's
-// declaration order has a gap for; named after the first set (was unk_8ae67c)
-static float AE_SHIRT_FLAP2_BIKE_MIN_FREQ = 0.8f;
-// real name unknown: unread, in a second set of shirt flap values the DWARF's
-// declaration order has a gap for; named after the first set (was unk_8ae680)
-static float AE_SHIRT_FLAP2_BIKE_MAX_FREQ = 1.2f;
-// real name unknown: unread, in a second set of shirt flap values the DWARF's
-// declaration order has a gap for; named after the first set (was unk_b613c4)
-static float AE_SHIRT_FLAP2_BIKE_FREQ_RANGE =
-    AE_SHIRT_FLAP2_BIKE_MAX_FREQ - AE_SHIRT_FLAP2_BIKE_MIN_FREQ;
-// real name unknown: unread, in a second set of shirt flap values the DWARF's
-// declaration order has a gap for; named after the first set (was unk_8ae684)
-static float AE_SHIRT_FLAP2_ON_FOOT_MAX_VOL = -4.0f;
-// real name unknown: unread, in a second set of shirt flap values the DWARF's
-// declaration order has a gap for; named after the first set (was unk_8ae688)
-static float AE_SHIRT_FLAP2_PARACHUTE_MAX_VOL = -6.0f;
-// real name unknown: unread, in a second set of shirt flap values the DWARF's
-// declaration order has a gap for; named after the first set (was unk_8ae68c)
-static float AE_SHIRT_FLAP2_PARACHUTE_MIN_FREQ = 1.0f;
-// real name unknown: unread, in a second set of shirt flap values the DWARF's
-// declaration order has a gap for; named after the first set (was unk_8ae690)
-static float AE_SHIRT_FLAP2_PARACHUTE_MAX_FREQ = 1.6f;
-// real name unknown: unread, in a second set of shirt flap values the DWARF's
-// declaration order has a gap for; named after the first set (was unk_b613c8)
-static float AE_SHIRT_FLAP2_PARACHUTE_FREQ_RANGE =
-    AE_SHIRT_FLAP2_PARACHUTE_MAX_FREQ - AE_SHIRT_FLAP2_PARACHUTE_MIN_FREQ;
-// real name unknown: unread, in a second set of shirt flap values the DWARF's
-// declaration order has a gap for; named after the first set (was unk_8ae694)
-static float AE_SHIRT_FLAP2_INC = 5.0f;
-// real name unknown: unread, in a second set of shirt flap values the DWARF's
-// declaration order has a gap for; named after the first set (was unk_8ae698)
-static float AE_SHIRT_FLAP2_DEC = 2.0f;
 static float MIN_AUDIO_FLAP_SPEED_ON_FOOT = 0.5f;
 static float AUDIO_FLAP_SPEED_RANGE_ON_FOOT =
     1.0f - MIN_AUDIO_FLAP_SPEED_ON_FOOT;
@@ -165,11 +97,11 @@ void CAEPedAudioEntity::Initialise(CEntity *pPed) {
   m_nLastSwimSplashSoundID = 0;
   m_nLastSwimWakeTriggerTimeMs = 0;
   m_bJetPackOn = false;
-  m_pJetPackThrustSound = NULL;
+  m_pJetPackThrustSound = nullptr;
   m_fCurrentJetPackThrustVolume = AE_VOLUME_SILENT;
-  m_pJetPackGasSound = NULL;
+  m_pJetPackGasSound = nullptr;
   m_fCurrentJetPackGasVolume = AE_VOLUME_SILENT;
-  m_pWindRushSound = NULL;
+  m_pWindRushSound = nullptr;
   m_fCurrentWindRushVolume = AE_VOLUME_SILENT;
   m_fCurrentShirtFlapVolume = AE_VOLUME_SILENT;
   m_bInitialised = true;
@@ -236,22 +168,22 @@ void CAEPedAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime) {
 
   if (pSound == m_pJetPackGasSound) {
     if (PlayTime == -1)
-      m_pJetPackGasSound = NULL;
+      m_pJetPackGasSound = nullptr;
     else if (m_pParentPed)
       pSound->SetPosition(m_pParentPed->GetPosition());
   } else if (pSound == m_pJetPackThrustSound) {
     if (PlayTime == -1)
-      m_pJetPackThrustSound = NULL;
+      m_pJetPackThrustSound = nullptr;
     else if (m_pParentPed)
       pSound->SetPosition(m_pParentPed->GetPosition());
   } else if (pSound == m_pJetPackRoarSound) {
     if (PlayTime == -1)
-      m_pJetPackRoarSound = NULL;
+      m_pJetPackRoarSound = nullptr;
     else if (m_pParentPed)
       pSound->SetPosition(m_pParentPed->GetPosition());
   } else if (pSound == m_pWindRushSound) {
     if (PlayTime == -1)
-      m_pWindRushSound = NULL;
+      m_pWindRushSound = nullptr;
   } else if (PlayTime >= 0) {
     // Delayed hits start at frequency 0 (silent) with their start time in the
     // client variable; they play from then on. The swim wake fades out once no
@@ -314,7 +246,7 @@ void CAEPedAudioEntity::UpdateParameters(CAESound *pSound, Int16 PlayTime) {
 
 void CAEPedAudioEntity::Terminate() {
   m_bInitialised = false;
-  m_pParentPed = NULL;
+  m_pParentPed = nullptr;
   StopJetPackSound();
   AESoundManager.CancelSoundsOwnedByAudioEntity(this, true);
   if (m_ShirtFlapTwinLoopSound.GetCurrentlyInUse())
@@ -331,12 +263,6 @@ void CAEPedAudioEntity::HandleFootstepEvent(tAudioEvent AudioEvent,
                                             float fVolumeOffsetdB,
                                             float fRelativeFrequency,
                                             UInt8 ForcedSurfaceType) {
-  // unused: libGTASA's DWARF (574). Its location list has no entry at the
-  // function's start: it carries FALSE into each of six bank-loading branches
-  // of mobile's body, where TRUE replaces it at once, so the FALSE is the
-  // DWARF's but not where it's set. Android's text, which never assigns it, has
-  // no initialiser
-  Bool8 bLoadNewBank = FALSE;
   short BankSlotID, SoundID;
   Int16 PlayPercentage = 0;
   float fEventVolume;
@@ -394,7 +320,7 @@ void CAEPedAudioEntity::HandleFootstepEvent(tAudioEvent AudioEvent,
                                              SND_BANK_SLOT_FOOTSTEPS_PLAYER)) {
         switch (AESoundManager.AreSoundsPlayingInBankSlot(
             SND_BANK_SLOT_FOOTSTEPS_PLAYER)) {
-        case AE_SOUND_VIRTUALLY_PLAYING:;
+        case AE_SOUND_VIRTUALLY_PLAYING:
         case AE_SOUND_PHYSICALLY_PLAYING:
           AESoundManager.CancelSoundsInBankSlot(SND_BANK_SLOT_FOOTSTEPS_PLAYER,
                                                 false);
@@ -422,7 +348,7 @@ void CAEPedAudioEntity::HandleFootstepEvent(tAudioEvent AudioEvent,
                                              SND_BANK_SLOT_FOOTSTEPS_PLAYER)) {
         switch (AESoundManager.AreSoundsPlayingInBankSlot(
             SND_BANK_SLOT_FOOTSTEPS_PLAYER)) {
-        case AE_SOUND_VIRTUALLY_PLAYING:;
+        case AE_SOUND_VIRTUALLY_PLAYING:
         case AE_SOUND_PHYSICALLY_PLAYING:
           AESoundManager.CancelSoundsInBankSlot(SND_BANK_SLOT_FOOTSTEPS_PLAYER,
                                                 false);
@@ -450,7 +376,7 @@ void CAEPedAudioEntity::HandleFootstepEvent(tAudioEvent AudioEvent,
                                              SND_BANK_SLOT_FOOTSTEPS_PLAYER)) {
         switch (AESoundManager.AreSoundsPlayingInBankSlot(
             SND_BANK_SLOT_FOOTSTEPS_PLAYER)) {
-        case AE_SOUND_VIRTUALLY_PLAYING:;
+        case AE_SOUND_VIRTUALLY_PLAYING:
         case AE_SOUND_PHYSICALLY_PLAYING:
           AESoundManager.CancelSoundsInBankSlot(SND_BANK_SLOT_FOOTSTEPS_PLAYER,
                                                 false);
@@ -478,7 +404,7 @@ void CAEPedAudioEntity::HandleFootstepEvent(tAudioEvent AudioEvent,
                                              SND_BANK_SLOT_FOOTSTEPS_PLAYER)) {
         switch (AESoundManager.AreSoundsPlayingInBankSlot(
             SND_BANK_SLOT_FOOTSTEPS_PLAYER)) {
-        case AE_SOUND_VIRTUALLY_PLAYING:;
+        case AE_SOUND_VIRTUALLY_PLAYING:
         case AE_SOUND_PHYSICALLY_PLAYING:
           AESoundManager.CancelSoundsInBankSlot(SND_BANK_SLOT_FOOTSTEPS_PLAYER,
                                                 false);
@@ -506,7 +432,7 @@ void CAEPedAudioEntity::HandleFootstepEvent(tAudioEvent AudioEvent,
                                              SND_BANK_SLOT_FOOTSTEPS_PLAYER)) {
         switch (AESoundManager.AreSoundsPlayingInBankSlot(
             SND_BANK_SLOT_FOOTSTEPS_PLAYER)) {
-        case AE_SOUND_VIRTUALLY_PLAYING:;
+        case AE_SOUND_VIRTUALLY_PLAYING:
         case AE_SOUND_PHYSICALLY_PLAYING:
           AESoundManager.CancelSoundsInBankSlot(SND_BANK_SLOT_FOOTSTEPS_PLAYER,
                                                 false);
@@ -534,7 +460,7 @@ void CAEPedAudioEntity::HandleFootstepEvent(tAudioEvent AudioEvent,
                                              SND_BANK_SLOT_FOOTSTEPS_PLAYER)) {
         switch (AESoundManager.AreSoundsPlayingInBankSlot(
             SND_BANK_SLOT_FOOTSTEPS_PLAYER)) {
-        case AE_SOUND_VIRTUALLY_PLAYING:;
+        case AE_SOUND_VIRTUALLY_PLAYING:
         case AE_SOUND_PHYSICALLY_PLAYING:
           AESoundManager.CancelSoundsInBankSlot(SND_BANK_SLOT_FOOTSTEPS_PLAYER,
                                                 false);
@@ -748,6 +674,8 @@ void CAEPedAudioEntity::HandlePedSwing(tAudioEvent AudioEvent,
     fSwingVolumeOffset = -6.0f;
     SwingSoundID = SND_GENRL_WEAPONS_WEAPON_SWIPE_FIST;
     fSwingFrequencyScaling = 0.84f;
+    break;
+  default:
     break;
   }
 
@@ -1039,13 +967,13 @@ void CAEPedAudioEntity::HandlePedHit(tAudioEvent AudioEvent,
               TargetSurfaceType);
       AudioEngine.ReportCollision(
           m_pParentPed, pTargetPhysical, SURFACE_TYPE_PED, TargetSurfaceType,
-          m_pParentPed->GetPosition(), NULL, 1.0f, 1.0f, true, false);
+          m_pParentPed->GetPosition(), nullptr, 1.0f, 1.0f, true, false);
       break;
     case AUDIO_EVENT_PED_HIT_GROUND_KICK:
     case AUDIO_EVENT_PED_HIT_MARTIAL_KICK:
       AudioEngine.ReportCollision(
           m_pParentPed, pTargetPhysical, SURFACE_TYPE_PED, TargetSurfaceType,
-          m_pParentPed->GetPosition(), NULL, 1.0f, 1.0f, true, false);
+          m_pParentPed->GetPosition(), nullptr, 1.0f, 1.0f, true, false);
       return;
     case AUDIO_EVENT_PED_HIT_HIGH_UNARMED:
     case AUDIO_EVENT_PED_HIT_LOW_UNARMED:
@@ -1056,7 +984,7 @@ void CAEPedAudioEntity::HandlePedHit(tAudioEvent AudioEvent,
               TargetSurfaceType);
       AudioEngine.ReportCollision(
           m_pParentPed, pTargetPhysical, SURFACE_TYPE_PED, TargetSurfaceType,
-          m_pParentPed->GetPosition(), NULL, 1.0f, 1.0f, true, false);
+          m_pParentPed->GetPosition(), nullptr, 1.0f, 1.0f, true, false);
       break;
     }
   }
@@ -1312,17 +1240,17 @@ void CAEPedAudioEntity::TurnOffJetPack() {
 void CAEPedAudioEntity::StopJetPackSound() {
   if (m_pJetPackThrustSound) {
     m_pJetPackThrustSound->StopSoundAndForget();
-    m_pJetPackThrustSound = NULL;
+    m_pJetPackThrustSound = nullptr;
   }
 
   if (m_pJetPackGasSound) {
     m_pJetPackGasSound->StopSoundAndForget();
-    m_pJetPackGasSound = NULL;
+    m_pJetPackGasSound = nullptr;
   }
 
   if (m_pJetPackRoarSound) {
     m_pJetPackRoarSound->StopSoundAndForget();
-    m_pJetPackRoarSound = NULL;
+    m_pJetPackRoarSound = nullptr;
   }
 }
 
@@ -1433,41 +1361,22 @@ void CAEPedAudioEntity::AddAudioEvent(
   }
 }
 
-// The four clamps after the bike's go through CLAMP_TO_UNIT, a one-column macro
-// (maintainer, ruling 9 on #3296 covers its body too, 2026-11-20; was FAKEMATCH
-// #2678). libGTASA's rows put each clamp at one column, so the original used a
-// macro; its name isn't known, and its body is spelled so that cl 13 threads it
-// as the original does. The original tests 1.0 < x, jumps straight to the store
-// of 1.0 when that's true, and otherwise tests 0.0 > x and then 1.0 < x again.
-// C2 threads a jump from one float test into a later one only when both jumps
-// have the same IL condition (107043ad; an inverse condition is refused for
-// floats). A bare `!` in a `?:` condition swaps the arms, which turns the
-// retest's condition round, so `!(1.0f < x) ? x : 1.0f` in the retest leaves
-// the first jnp at the retest. `!(1.0f < x) == 0` (or `!= 0`, `== false`) keeps
-// the condition. MIN/MAX also thread the path through 0.0 <= x past the retest
-// (symptom 2026-11-15-2040). Tried 2026-11-18: MAX(MIN(x, 1.0f), 0.0f),
-// Maths.h's CLAMP, MAX(lo, MIN(hi, x)), CMaths::Min/Max/Clamp, MIN/MAX with <=,
-// >= or swapped operands, and a MIN written `!((a) < (b)) ? (b) : (a)` (3
-// bytes, the same jnp at the retest) all miss. The bike's ratio is the same
-// normalise as the air noise's `(fRatio - MIN_AUDIO_FLAP_SPEED_ON_FOOT) /
-// AUDIO_FLAP_SPEED_RANGE_ON_FOOT` (AUDIO_FLAP_SPEED_RANGE_ON_FOOT = 1.0f -
-// MIN_AUDIO_FLAP_SPEED_ON_FOOT), with literal bounds 0.0 and 1.0: cl folds the
-// divide by (1.0 - 0.0) but keeps Steam's `fldz; fsub` (4edce0). As `fRatio =
-// fForwardSpeed;` (or `+ 0.0f`, `* 1.0f`) cl keeps the speed in st(0) and
-// compares against it (32 bytes). Android has `MIN(fForwardSpeed, 1.0f)`, and
-// its clamps are MAX(MIN(x, 1.0f), 0.0f). PC loads its tuning values from
-// .data, its bike clamp has a lower bound, and the skydive and parachute clamps
-// are inside their `if`s. real name unknown: named from what it does, clamping
-// a ratio to [0, 1]. Its argument isn't bracketed, so each use expands to the
-// tokens the bytes need (a bracket is a scheduler node of its own)
-#define CLAMP_TO_UNIT(x)                                                       \
-  0.0f > (!(1.0f < x) ? x : 1.0f) ? 0.0f : (!(1.0f < x) == 0 ? 1.0f : x)
+// The four clamps after the bike's: PC loads its tuning values from .data, its
+// bike clamp has a lower bound, and the skydive and parachute clamps are inside
+// their `if`s. Clamps a ratio to [0, 1] (a NaN stays a NaN)
+static float ClampToUnit(float x) {
+  if (x > 1.0f)
+    return 1.0f;
+  if (x < 0.0f)
+    return 0.0f;
+  return x;
+}
+
 void CAEPedAudioEntity::Service() {
   float fRatio = 0.0f;
   float fLogRatio = 0.0f;
   float fShirtFlapVolume = AE_VOLUME_SILENT;
   float fShirtFlapFrequency = 1.0f;
-  Bool8 bOnBike = false;
   Bool8 bAllowAirNoise = true;
   Bool8 bIsParachuting = false;
   float fShirtFlapMaxVol;
@@ -1487,8 +1396,6 @@ void CAEPedAudioEntity::Service() {
       (m_pParentPed->m_pMyVehicle->GetBaseVehicleType() == VEHICLE_TYPE_BIKE ||
        (m_pParentPed->m_pMyVehicle->GetBaseVehicleType() == VEHICLE_TYPE_CAR &&
         m_pParentPed->m_pMyVehicle->IsOpenTopCar()))) {
-    bOnBike = true;
-
     float fForwardSpeed = 0.0f;
 
     fForwardSpeed = m_pParentPed->m_pMyVehicle->m_vecMoveSpeed.Magnitude();
@@ -1523,7 +1430,7 @@ void CAEPedAudioEntity::Service() {
       else {
         fRatio = (fRatio - MIN_AUDIO_FLAP_SPEED_ON_FOOT) /
                  AUDIO_FLAP_SPEED_RANGE_ON_FOOT;
-        fRatio = CLAMP_TO_UNIT(fRatio);
+        fRatio = ClampToUnit(fRatio);
       }
     } else {
       fShirtFlapMaxVol = AE_SHIRT_FLAP_PARACHUTE_MAX_VOL;
@@ -1532,17 +1439,17 @@ void CAEPedAudioEntity::Service() {
           (RpClump *)m_pParentPed->m_pRwObject, "FALL_SkyDive_accel");
       if (pAnim) {
         fSkydiveRatio = pAnim->GetBlendAmount();
-        fSkydiveRatio = CLAMP_TO_UNIT(fSkydiveRatio);
+        fSkydiveRatio = ClampToUnit(fSkydiveRatio);
       }
 
       pAnim = RpAnimBlendClumpGetAssociation(
           (RpClump *)m_pParentPed->m_pRwObject, "Para_decel");
       if (pAnim) {
         fParaDecelRatio = pAnim->GetBlendAmount();
-        fParaDecelRatio = CLAMP_TO_UNIT(fParaDecelRatio);
+        fParaDecelRatio = ClampToUnit(fParaDecelRatio);
       }
 
-      fRatio = CLAMP_TO_UNIT(fRatio);
+      fRatio = ClampToUnit(fRatio);
     }
 
     fLogRatio = CAEAudioUtility::AudioLog10(fRatio);

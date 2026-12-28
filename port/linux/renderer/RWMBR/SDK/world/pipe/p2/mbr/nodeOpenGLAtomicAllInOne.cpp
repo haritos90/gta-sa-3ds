@@ -26,19 +26,19 @@ RxNodeDefinition *RxNodeDefinitionGetOpenGLAtomicAllInOne() {
       openglAtomicAllInOne_csl,
       {
           _rxOpenGLDefaultAtomicAllInOneNode,
-          NULL,
-          NULL,
+          nullptr,
+          nullptr,
           openglAtomicAllInOnePipelineInit,
           _rxOpenGLAllInOnePipelineTerm,
-          NULL,
-          NULL,
+          nullptr,
+          nullptr,
       },
       {
           0,
-          NULL,
-          NULL,
+          nullptr,
+          nullptr,
           0,
-          NULL,
+          nullptr,
       },
       sizeof(_rxOpenGLAllInOnePrivateData),
       rxNODEDEFCONST,
@@ -214,14 +214,14 @@ void _rxOpenGLAllInOneAtomicInstanceVertexArray(
               instanceData->minVertexIdx;
       color2 = secondVertexColor
                    ? secondVertexColor + instanceData->minVertexIdx
-                   : NULL;
+                   : nullptr;
 
       vertexData = baseVertexMem + offset;
       numVertices = instanceData->numVertices;
 
       alpha = 0xFF;
 
-      if (NULL == color2) {
+      if (nullptr == color2) {
         while (numVertices--) {
           *((RwUInt32 *)vertexData) = *((const RwUInt32 *)color);
           alpha &= color->alpha;
@@ -319,7 +319,7 @@ void _rxOpenGLDefaultAllInOneAtomicLightingCB(void *object) {
 
   geomFlags = (RpGeometryFlag)RpGeometryGetFlags(geometry);
 
-  if ((geomFlags & rpGEOMETRYLIGHT) && (NULL != RWSRCGLOBAL(curWorld))) {
+  if ((geomFlags & rpGEOMETRYLIGHT) && (nullptr != RWSRCGLOBAL(curWorld))) {
     RwBool lightingEnabled = FALSE;
 
     RwLLLink *curSector;
@@ -354,7 +354,7 @@ void _rxOpenGLDefaultAllInOneAtomicLightingCB(void *object) {
 
         lightTie = rwLLLinkGetData(curLight, RpLightTie, lightInWorldSector);
 
-        if ((NULL != lightTie->light) &&
+        if ((nullptr != lightTie->light) &&
             (lightTie->light->lightFrame != RWSRCGLOBAL(lightFrame)) &&
             rwObjectTestFlags(lightTie->light, rpLIGHTLIGHTATOMICS)) {
           const RwFrame *lightFrame;
@@ -448,7 +448,7 @@ RwBool _rxOpenGLDefaultAtomicAllInOneNode(RxPipelineNode *self,
     resEntry = atomic->repEntry;
   }
 
-  if (NULL != resEntry) {
+  if (nullptr != resEntry) {
     RxOpenGLResEntryHeader *resEntryHeader;
 
     resEntryHeader = (RxOpenGLResEntryHeader *)(resEntry + 1);
@@ -456,14 +456,14 @@ RwBool _rxOpenGLDefaultAtomicAllInOneNode(RxPipelineNode *self,
     if (resEntryHeader->serialNumber != meshHeader->serialNum) {
       RwResourcesFreeResEntry(resEntry);
 
-      resEntry = NULL;
+      resEntry = nullptr;
     }
   }
 
   privateData = (_rxOpenGLAllInOnePrivateData *)self->privateData;
 
-  if (NULL != resEntry) {
-    if (NULL != privateData->reinstanceCB) {
+  if (nullptr != resEntry) {
+    if (nullptr != privateData->reinstanceCB) {
       if (FALSE == privateData->reinstanceCB(
                        (void *)atomic, resEntry, meshHeader,
                        privateData->instanceDLandVA, privateData->instanceCB)) {
@@ -490,15 +490,15 @@ RwBool _rxOpenGLDefaultAtomicAllInOneNode(RxPipelineNode *self,
     resEntry = _rxOpenGLInstance((void *)atomic, owner, resEntryPtr, meshHeader,
                                  privateData->instanceDLandVA,
                                  privateData->instanceCB);
-    if (NULL == resEntry) {
+    if (nullptr == resEntry) {
       return FALSE;
     }
 
     geometry->lockedSinceLastInst = 0;
   }
 
-  if (NULL != privateData->renderCB) {
-    if (NULL != privateData->lightingCB) {
+  if (nullptr != privateData->renderCB) {
+    if (nullptr != privateData->lightingCB) {
       privateData->lightingCB((void *)atomic);
     }
 
@@ -564,8 +564,6 @@ static RwBool openglDefaultAtomicInstanceCB(
 
   RpGeometryFlag geomFlags;
 
-  RwInt32 numMorphTargets;
-
   atomic = (const RpAtomic *)object;
 
   geometry = RpAtomicGetGeometry(atomic);
@@ -575,8 +573,6 @@ static RwBool openglDefaultAtomicInstanceCB(
   geomFlags = (RpGeometryFlag)RpGeometryGetFlags(geometry);
 
   instanceData->vertexDesc = (RwUInt32)geomFlags;
-
-  numMorphTargets = RpGeometryGetNumMorphTargets(geometry);
 
   if ((geometry->lockedSinceLastInst & rpGEOMETRYLOCKALL) || !reinstance) {
     if (!(RpGeometryGetFlags(geometry) & rpGEOMETRYNATIVE)) {
@@ -613,11 +609,11 @@ static RwBool openglDefaultAtomicInstanceCB(
 
       _rxOpenGLAllInOneAtomicInstanceVertexArray(
           instanceData, atomic, geometry, geomFlags, numTexCoords, reinstance,
-          baseVertexMem, NULL, NULL);
+          baseVertexMem, nullptr, nullptr);
 
       emu_ArraysReset();
 
-      if (NULL != instanceData->indexData) {
+      if (nullptr != instanceData->indexData) {
         emu_ArraysIndices(instanceData->indexData, GL_UNSIGNED_SHORT,
                           instanceData->numIndices);
       }

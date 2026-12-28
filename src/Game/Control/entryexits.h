@@ -131,7 +131,7 @@ public:
   CEntryExit *GetEntryExitToDisplayNameOf();
 };
 
-typedef class CPool<CEntryExit, CEntryExit> CEntryExitPool;
+using CEntryExitPool = CPool<CEntryExit, CEntryExit>;
 
 // CEntryExitManager::ms_exitEnterState
 enum {
@@ -188,8 +188,8 @@ public:
                       int32 extracol, int32 openTime, int32 shutTime,
                       Int32 ArgNumRandomPedsToCreate, const char *p_cTitle);
   static void DeleteOne(int32 index);
-  static int32 GetEntryExitIndex(const char *pName, uint8 flagsSet,
-                                 uint8 flagsClear);
+  static int32 GetEntryExitIndex(const char *pName, uint16 flagsSet,
+                                 uint16 flagsClear);
   static int32 GetEnterState() { return ms_exitEnterState; }
   static CEntryExit *GetEntryExit(int32 index) {
     return mp_poolEntryExits->GetSlot(index);

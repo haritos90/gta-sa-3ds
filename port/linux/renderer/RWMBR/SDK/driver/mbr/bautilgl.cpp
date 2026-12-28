@@ -91,7 +91,7 @@ RwBool _rwOpenGLDescribeMipLevel(RwInt32 mipLevel, RwInt32 width,
     return FALSE;
   }
 
-  if ((mipWidth != NULL) && (mipHeight != NULL) && (stride != NULL)) {
+  if ((mipWidth != nullptr) && (mipHeight != nullptr) && (stride != nullptr)) {
     *mipWidth = (tempWidth != 0) ? tempWidth : 1;
     *mipHeight = (tempHeight != 0) ? tempHeight : 1;
     *stride = *mipWidth * bytesPerPixel;

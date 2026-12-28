@@ -23,7 +23,7 @@ struct EmuTypeBuffer {
     Reset();
     if (data) {
       free(data);
-      data = NULL;
+      data = nullptr;
     }
   }
   int GetNum() const { return typeSize ? num / typeSize : 0; }

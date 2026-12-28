@@ -11,7 +11,7 @@ CModelInfoAccelerator::~CModelInfoAccelerator() {}
 void CModelInfoAccelerator::Init() {
   m_nModelInfosAdded = 0;
   m_bFileFound = false;
-  m_pArrayModelInfoIds = NULL;
+  m_pArrayModelInfoIds = nullptr;
   m_bHasRun = false;
   strcpy(m_FileName, "");
 }
@@ -67,7 +67,7 @@ void CModelInfoAccelerator::AllocModelInfoIds() {
 
 void CModelInfoAccelerator::FreeModelInfoIds() {
   delete[] m_pArrayModelInfoIds;
-  m_pArrayModelInfoIds = NULL;
+  m_pArrayModelInfoIds = nullptr;
 }
 
 void CModelInfoAccelerator::Begin(char *pFileName) {

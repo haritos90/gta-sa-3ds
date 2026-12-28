@@ -44,14 +44,14 @@ public:
     target = forTarget;
     isTarget = true;
   }
-  virtual ~VKTexture();
+  ~VKTexture() override;
   VkImageLayout ReadLayout() const {
     return isTarget ? VK_IMAGE_LAYOUT_GENERAL
                     : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   }
   // the main thread's: RQES2Texture.cpp's ES2Texture::UploadMip and Select
-  virtual void UploadMip(unsigned int mipLevel, const void *data);
-  virtual void Select(unsigned int slot);
+  void UploadMip(unsigned int mipLevel, const void *data) override;
+  void Select(unsigned int slot) override;
 };
 
 class VKRenderTarget : public RQRenderTarget {
@@ -127,7 +127,7 @@ VkSampler Sampler(const VKTexture *tex) {
     if (info.maxAnisotropy > vk::properties.limits.maxSamplerAnisotropy)
       info.maxAnisotropy = vk::properties.limits.maxSamplerAnisotropy;
   }
-  if (vkCreateSampler(vk::device, &info, NULL, &sampler) != VK_SUCCESS)
+  if (vkCreateSampler(vk::device, &info, nullptr, &sampler) != VK_SUCCESS)
     sampler = VK_NULL_HANDLE;
   return sampler;
 }
@@ -279,7 +279,7 @@ unsigned MipCount(unsigned width, unsigned height) {
 VKTexture::~VKTexture() {
   for (unsigned i = 0; i < 3; i++) {
     if (slotTextures[i] == this)
-      slotTextures[i] = NULL;
+      slotTextures[i] = nullptr;
   }
   vk::DestroyImage(image);
 }
@@ -295,7 +295,7 @@ VKImage *TargetDepth(VKRenderTarget *target) {
     return BackDepth();
   if (target->GetSharedDepth())
     target = (VKRenderTarget *)target->GetSharedDepth();
-  return target->depth.image ? &target->depth : NULL;
+  return target->depth.image ? &target->depth : nullptr;
 }
 
 void TargetSize(VKRenderTarget *target, unsigned &width, unsigned &height) {
@@ -427,7 +427,7 @@ RQTexture *RQTexture::RQ_BACKEND_MEMBER(Create)(RQTextureFormat f,
 void RQTexture::RQ_BACKEND_MEMBER(Delete)(RQTexture *toDelete) {
   for (unsigned int i = 0; i < 4; i++) {
     if (selected[i] == toDelete)
-      selected[i] = NULL;
+      selected[i] = nullptr;
   }
   renderQueue->QueueCommand(rqDeleteTexture);
   {
@@ -501,11 +501,11 @@ void RQRenderTarget::RQ_BACKEND_MEMBER(Delete)(RQRenderTarget *toDelete) {
   if (selected == toDelete) {
     renderQueue->QueueCommand(rqTargetSelect);
     {
-      const VKRenderTarget *send = NULL;
+      const VKRenderTarget *send = nullptr;
       renderQueue->QueueData(&send, sizeof(send));
     }
     renderQueue->ApplyQueued();
-    selected = NULL;
+    selected = nullptr;
   }
   renderQueue->QueueCommand(rqTargetDelete);
   {
@@ -774,7 +774,7 @@ void RQ_Command_rqTargetDelete(char *&qData) {
     }
   if (target == vk::currentTarget) {
     vk::EndRendering();
-    vk::currentTarget = NULL;
+    vk::currentTarget = nullptr;
   }
   if (target->GetTexture())
     delete target->GetTexture();
@@ -845,7 +845,7 @@ void RQ_Command_rqTextureFromBackBuffer(char *&qData) {
   VKImage *back = vk::BackColor();
   float srcX, srcY, dstX = (float)texture->image.width / texture->GetWidth(),
                     dstY = (float)texture->image.height / texture->GetHeight();
-  vk::TargetScale(NULL, srcX, srcY);
+  vk::TargetScale(nullptr, srcX, srcY);
   VkImageBlit blit = {};
   blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
   blit.srcSubresource.layerCount = 1;

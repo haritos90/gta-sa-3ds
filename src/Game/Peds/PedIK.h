@@ -14,19 +14,19 @@ enum MoveLimbResult {
 };
 
 // the members are in PedIK.cpp's unit only (the other units have a declaration)
-typedef struct {
+struct LimbMovementInfo {
   float maxYaw;
   float minYaw;
   float yawD;
   float maxPitch;
   float minPitch;
   float pitchD;
-} LimbMovementInfo;
+};
 
-typedef struct {
+struct LimbOrientation {
   float yaw;
   float pitch;
-} LimbOrientation;
+};
 
 // CPedIK::m_flags (the DWARF's anonymous enum, PedIK.h:22)
 enum {

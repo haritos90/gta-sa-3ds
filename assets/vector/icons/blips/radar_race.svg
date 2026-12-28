@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_race: hand-built from shapes (Android 64x64 reference). Race: silver trophy (cup, handles, stem, base); metal gradient.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_race">
+  <defs>
+    <g id="trophy">
+      <path id="cup" d="M14,8 H50 V18 Q50,34 36,37 V47 H44 Q48,47 48,51 V55 H16 V51 Q16,47 20,47 H28 V37 Q14,34 14,18 Z"/>
+      <path id="handles" d="M14,12 H9 Q5,12 5,17 Q5,27 15,29 L16,25 Q10,24 10,18 V17 H14 Z M50,12 H55 Q59,12 59,17 Q59,27 49,29 L48,25 Q54,24 54,18 V17 H50 Z"/>
+    </g>
+    <linearGradient id="trophy-metal" x1="14" y1="0" x2="50" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e8ecf0"/>
+      <stop offset="0.55" stop-color="#b4bac2"/>
+      <stop offset="1" stop-color="#6e757e"/>
+    </linearGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the silhouette stroked 10)" style="fill:#000000;stroke:#000000;stroke-width:10;stroke-linejoin:round">
+    <use xlink:href="#trophy"/>
+  </g>
+  <g id="trophy" inkscape:groupmode="layer" inkscape:label="trophy (gradient #trophy-metal)" style="fill:url(#trophy-metal)">
+    <use xlink:href="#trophy"/>
+  </g>
+</svg>

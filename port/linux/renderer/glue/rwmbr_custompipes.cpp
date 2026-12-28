@@ -68,11 +68,11 @@ RwBool Instance(void *object, RxOpenGLMeshInstanceData *instanceData,
 
   _rxOpenGLAllInOneAtomicInstanceVertexArray(instanceData, atomic, geometry,
                                              geomFlags, numTexCoords, FALSE,
-                                             baseVertexMem, NULL, NULL);
+                                             baseVertexMem, nullptr, nullptr);
 
   emu_ArraysReset();
 
-  if (NULL != instanceData->indexData)
+  if (nullptr != instanceData->indexData)
     emu_ArraysIndices(instanceData->indexData, GL_UNSIGNED_SHORT,
                       instanceData->numIndices);
 
@@ -139,10 +139,10 @@ RxPipeline *PortPipeCreateAtomicPipe(RwUInt32 pluginId,
 
   if (pipe) {
     RxLockedPipe *lpipe = RxPipelineLock(pipe);
-    if (lpipe && RxLockedPipeAddFragment(lpipe, NULL, nodedef, NULL) &&
+    if (lpipe && RxLockedPipeAddFragment(lpipe, nullptr, nodedef, NULL) &&
         RxLockedPipeUnlock(lpipe)) {
       RxPipelineNode *allinone =
-          RxPipelineFindNodeByName(pipe, nodedef->name, NULL, NULL);
+          RxPipelineFindNodeByName(pipe, nodedef->name, nullptr, nullptr);
 
       RxOpenGLAllInOneSetInstanceCallBack(
           allinone, texCoords1 ? InstanceWithTexCoords1CB : InstanceCB);
@@ -158,7 +158,7 @@ RxPipeline *PortPipeCreateAtomicPipe(RwUInt32 pluginId,
     RxPipelineDestroy(pipe);
   }
 
-  return NULL;
+  return nullptr;
 }
 
 RwInt32 PortPipeGetNumMeshes(RwResEntry *repEntry) {
@@ -185,10 +185,10 @@ void PortPipeDrawMesh(RwResEntry *repEntry, RwInt32 mesh, RwUInt32 flags) {
 void PortPipeSetEnvMap(RwTexture *texture, RwBool fromTexCoords1,
                        const RwReal *u, const RwReal *v, const RwReal *w,
                        RwReal coefficient, RwReal diffuseWeight, RwReal blend) {
-  RwRaster *raster = texture ? RwTextureGetRaster(texture) : NULL;
-  RQTexture *tex = raster ? RASTEREXTFROMRASTER(raster)->tex : NULL;
+  RwRaster *raster = texture ? RwTextureGetRaster(texture) : nullptr;
+  RQTexture *tex = raster ? RASTEREXTFROMRASTER(raster)->tex : nullptr;
 
-  if (tex == NULL) {
+  if (tex == nullptr) {
     emu_PCResetEnvMap();
     return;
   }
@@ -212,3 +212,109 @@ void PortPipeSetSpecular(const RwV3d *direction,
 }
 
 void PortPipeResetSpecular() { emu_PCResetSpecular(); }
+
+void PortPipeDrawMeshShinePS2(RwResEntry *repEntry, RwInt32 mesh,
+                              RwTexture *texture, RwBool specular,
+                              const RwReal *u, const RwReal *v, const RwReal *w,
+                              RwReal colour) {
+  RwRaster *raster = texture ? RwTextureGetRaster(texture) : nullptr;
+  RQTexture *tex = raster ? RASTEREXTFROMRASTER(raster)->tex : nullptr;
+  RxOpenGLMeshInstanceData *instanceData = GetMesh(repEntry, mesh);
+
+  if (tex == nullptr || instanceData->material == nullptr)
+    return;
+
+  void *vertexAlpha, *srcBlend, *destBlend, *zWrite, *fogColour, *baseRaster;
+  RwRenderStateGet(rwRENDERSTATEVERTEXALPHAENABLE, &vertexAlpha);
+  RwRenderStateGet(rwRENDERSTATESRCBLEND, &srcBlend);
+  RwRenderStateGet(rwRENDERSTATEDESTBLEND, &destBlend);
+  RwRenderStateGet(rwRENDERSTATEZWRITEENABLE, &zWrite);
+  RwRenderStateGet(rwRENDERSTATEFOGCOLOR, &fogColour);
+  RwRenderStateGet(rwRENDERSTATETEXTURERASTER, &baseRaster);
+
+  // unlit and untextured: the pass's shader takes only its own texture and
+  // colour (RQES2ShaderBuilder.cpp's PS2SHINE lines)
+  const RwBool lit = _rwOpenGLLightingEnabled;
+  if (lit) {
+    emu_glDisable(GL_LIGHTING);
+    _rwOpenGLLightingEnabled = FALSE;
+  }
+  emu_PCSetMaterialColor(nullptr);
+  emu_glColor4fv(_rwOpenGLOpaqueBlack);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, nullptr);
+  RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);
+  RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
+  RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
+  RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
+  RwRenderStateSet(rwRENDERSTATEFOGCOLOR, nullptr);
+
+  emu_PS2SetShinePass(tex, specular ? GL_TRUE : GL_FALSE, u, v, w, colour);
+  instanceData->DrawStored();
+  emu_PS2ResetShinePass();
+
+  RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, vertexAlpha);
+  RwRenderStateSet(rwRENDERSTATESRCBLEND, srcBlend);
+  RwRenderStateSet(rwRENDERSTATEDESTBLEND, destBlend);
+  RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, zWrite);
+  RwRenderStateSet(rwRENDERSTATEFOGCOLOR, fogColour);
+  RwRenderStateSet(rwRENDERSTATETEXTURERASTER, baseRaster);
+  if (lit) {
+    emu_glEnable(GL_LIGHTING);
+    _rwOpenGLLightingEnabled = TRUE;
+  }
+}
+
+void PortPipeDrawMeshPS2Building(RwResEntry *repEntry, RwInt32 mesh,
+                                 RwUInt32 flags, const RwReal *ambient,
+                                 const RwReal *matColour, RwReal limit,
+                                 RwBool vertexAlpha,
+                                 const RwMatrix *uvTransform) {
+  RxOpenGLMeshInstanceData *instanceData = GetMesh(repEntry, mesh);
+  if (instanceData->material == nullptr)
+    return;
+
+  // the texture as _rxOpenGLRenderMeshPC sets it
+  RwRaster *raster = nullptr;
+  RwTexture *texture = instanceData->material->texture;
+  if ((flags & (rxGEOMETRY_TEXTURED | rpGEOMETRYTEXTURED2)) && texture) {
+    raster = RwTextureGetRaster(texture);
+    if (raster->privateFlags & rwRASTERSKIPRENDER)
+      return;
+  }
+
+  // unlit: the colour is the shader's (RQES2ShaderBuilder.cpp's PS2BUILDING
+  // lines), from the vertex colour
+  const RwBool lit = _rwOpenGLLightingEnabled;
+  if (lit) {
+    emu_glDisable(GL_LIGHTING);
+    _rwOpenGLLightingEnabled = FALSE;
+  }
+  if (_rwOpenGLColorMaterialEnabled) {
+    emu_glDisable(GL_COLOR_MATERIAL);
+    _rwOpenGLColorMaterialEnabled = FALSE;
+  }
+  emu_PCSetMaterialColor(nullptr);
+
+  _rwOpenGLSetRenderState(rwRENDERSTATEVERTEXALPHAENABLE,
+                          (void *)(intptr_t)vertexAlpha);
+  if (raster) {
+    _rwOpenGLSetRenderStateNoExtras(rwRENDERSTATETEXTURERASTER, (void *)raster);
+    _rwOpenGLSetRenderState(rwRENDERSTATETEXTUREFILTER,
+                            (void *)RwTextureGetFilterMode(texture));
+  } else {
+    _rwOpenGLSetRenderState(rwRENDERSTATETEXTURERASTER, (void *)nullptr);
+  }
+
+  if (uvTransform)
+    emu_SetTextureMatrixEnabled((float *)uvTransform, TRUE);
+  emu_PS2SetBuilding(ambient, matColour, limit);
+  instanceData->DrawStored();
+  emu_PS2ResetBuilding();
+  if (uvTransform)
+    emu_SetTextureMatrixEnabled(nullptr, FALSE);
+
+  if (lit) {
+    emu_glEnable(GL_LIGHTING);
+    _rwOpenGLLightingEnabled = TRUE;
+  }
+}

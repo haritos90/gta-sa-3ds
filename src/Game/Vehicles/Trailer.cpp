@@ -88,7 +88,7 @@ void CTrailer::SetupSuspensionLines() {
     return;
   }
 
-  if (pColData->m_pLineArray == NULL) {
+  if (pColData->m_pLineArray == nullptr) {
     pColData->m_nNoOfLines = NUM_TRAILER_LINES;
     pColData->m_pLineArray =
         (CColLine *)CMemoryMgr::Malloc(NUM_TRAILER_LINES * sizeof(CColLine), 0);
@@ -142,7 +142,7 @@ void CTrailer::SetupSuspensionLines() {
 
       pFrame = RwFrameGetParent(pFrame);
       if (pFrame == pParentFrame) {
-        pFrame = NULL;
+        pFrame = nullptr;
       }
     }
 
@@ -548,11 +548,11 @@ bool CTrailer::BreakTowLink() {
     if (m_pTowingVehicle->m_pVehicleBeingTowed) {
       m_pTowingVehicle->m_pVehicleBeingTowed->CleanUpOldReference(
           (CEntity **)&m_pTowingVehicle->m_pVehicleBeingTowed);
-      m_pTowingVehicle->m_pVehicleBeingTowed = NULL;
+      m_pTowingVehicle->m_pVehicleBeingTowed = nullptr;
     }
 
     m_pTowingVehicle->CleanUpOldReference((CEntity **)&m_pTowingVehicle);
-    m_pTowingVehicle = NULL;
+    m_pTowingVehicle = nullptr;
   }
 
   if (GetStatus() == STATUS_TRAILER || GetStatus() == STATUS_SIMPLE_TRAILER) {
@@ -585,7 +585,6 @@ void CTrailer::ScanForTowLink() {
   // pFoundEntity and the outer vecDiff are unused: libGTASA's DWARF declares
   // both at function scope (648, 653)
   CEntity *ppResults[TRAILER_TOW_SCAN_MAX_ENTITIES];
-  CEntity *pFoundEntity;
   int16 nNum, i;
   CWorld::FindObjectsInRange(vecTowHitchPos, TRAILER_TOW_SCAN_RANGE, true,
                              &nNum, TRAILER_TOW_SCAN_MAX_ENTITIES, ppResults,

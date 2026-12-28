@@ -68,7 +68,7 @@ CAESound::CAESound(Int16 BankSlotID, Int16 SoundID,
   m_BankSlotID = BankSlotID;
   m_SoundID = SoundID;
   m_pAudioEntity = pAudioEntity;
-  m_pPhysicalEntity = NULL;
+  m_pPhysicalEntity = nullptr;
 
   m_ClientVariable = -1.0f;
   m_AudioEvent = -1;
@@ -132,7 +132,7 @@ CAESound::CAESound(CAESound &CS) {
   m_CachedRelPosFrame = CS.m_CachedRelPosFrame;
 #endif
 
-  m_pPhysicalEntity = NULL;
+  m_pPhysicalEntity = nullptr;
 
   if (CS.GetpPhysicalEntity()) {
     m_pPhysicalEntity = CS.GetpPhysicalEntity();
@@ -143,6 +143,8 @@ CAESound::CAESound(CAESound &CS) {
 
 CAESound::~CAESound() { UnregisterWithPhysicalEntity(); }
 
+// PC's signature
+// NOLINTNEXTLINE(misc-unconventional-assign-operator)
 CAESound &CAESound::operator=(CAESound &CS) {
   if (this == &CS)
     return *this;
@@ -182,7 +184,7 @@ CAESound &CAESound::operator=(CAESound &CS) {
   m_CachedRelPosFrame = CS.m_CachedRelPosFrame;
 #endif
 
-  m_pPhysicalEntity = NULL;
+  m_pPhysicalEntity = nullptr;
 
   if (CS.GetpPhysicalEntity()) {
     m_pPhysicalEntity = CS.GetpPhysicalEntity();
@@ -287,7 +289,7 @@ void CAESound::RegisterWithPhysicalEntity(CEntity *pPhysicalEntity) {
 void CAESound::UnregisterWithPhysicalEntity() {
   if (m_pPhysicalEntity) {
     m_pPhysicalEntity->CleanUpOldReference(&m_pPhysicalEntity);
-    m_pPhysicalEntity = NULL;
+    m_pPhysicalEntity = nullptr;
   }
 }
 
@@ -299,7 +301,7 @@ void CAESound::StopSound() {
 void CAESound::StopSoundAndForget() {
   SetRequestedStopped(TRUE);
   SetIndividualEnvironment(SOUND_REQUEST_UPDATES, FALSE);
-  m_pAudioEntity = NULL;
+  m_pAudioEntity = nullptr;
   UnregisterWithPhysicalEntity();
 }
 
@@ -645,9 +647,9 @@ void CAESoundManager::Terminate() {
   delete[] m_ChannelPosition;
   delete[] m_PrioritisedSoundList;
 
-  m_PhysicallyPlayingSoundList = NULL;
-  m_ChannelPosition = NULL;
-  m_PrioritisedSoundList = NULL;
+  m_PhysicallyPlayingSoundList = nullptr;
+  m_ChannelPosition = nullptr;
+  m_PrioritisedSoundList = nullptr;
 
   for (int w = 0; w < ACTIVE_SOUND_WORDS; w++)
     sActiveSoundBits[w] = 0;
@@ -671,26 +673,12 @@ void CAESoundManager::PauseManually(Bool8 On) { m_bManualPause = On; }
 
 // The paused arm stores m_TimeLastCalled in each inner arm, as Android does,
 // and the unpaused arm stores CTimer::GetTimeInMilliseconds() once after the
-// test: that gives TimeNow's registers. The bracketed product in
-// GetRelativePlaybackFrequencyWithDoppler holds the inlined fstp back a cycle,
-// so GetUnpausable's load and test fold into `test byte ptr [m], 10h`. The
-// start-percentage loop's `GetPlayTime() * m_VirtualChannelSoundLengths[i]`
-// multiplies two walking pointers whose commute ranks are (tv number mod 4) *
-// 4000h; unused locals move tv numbers only by 32, so it takes two float paren
-// nodes anywhere in the function (was FAKEMATCH #2340) to put the lengths
-// pointer first, as the original does. (solo33, 2026-11-14) Android's and the
-// DWARF's m_ListenerVolume in place of GetListenerVolume() at the PlaySound
-// block and both arms of the last loop gives the original's order with no
-// brackets (three paren nodes fewer), but the getter's bracketed return is what
-// copies the volume through the x87 into SetChannelVolume's argument: read
-// directly, the PlaySound block's becomes a `mov` (442 bytes off). So the
-// original called the getter there, though its DWARF lists no inline for it on
-// those lines.
+// test.
 void CAESoundManager::Service() {
-  Int16 i, j, k, l;
+  Int32 i, j, k, l; // wider than the channel count (a UInt16)
 
   tSoundReference FirstFreeSlot;
-  tSoundReference NextPotentialPhysicalSlot;
+  Int32 NextPotentialPhysicalSlot;
   float AlreadyPrioritisedSoundVolume;
   Bool8 AlreadyPrioritisedPlayPhysically;
   float ContenderSoundVolume = 0.0f;
@@ -1010,9 +998,6 @@ void CAESoundManager::Service() {
            NextPotentialPhysicalSlot++) {
         if (m_PhysicallyPlayingSoundList[NextPotentialPhysicalSlot]
                 .m_SoundReference == -1) {
-          // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #3473).
-          // libGTASA's DWARF has SetSoundReference inlined only at 1083 and
-          // 1315, not here; Android's member store is 5 bytes off at +143
           m_PhysicallyPlayingSoundList[NextPotentialPhysicalSlot]
               .SetSoundReference(m_PrioritisedSoundList[i]);
           m_VirtuallyPlayingSoundList[m_PrioritisedSoundList[i]]
@@ -1082,34 +1067,10 @@ void CAESoundManager::Service() {
             AEAudioHardware.SetChannelVolume(m_AudioHardwareHandle, i,
                                              pTempSound->GetListenerVolume(),
                                              FALSE);
-            // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH
-            // #2340). brackets round this product and the unpaused arm's, for
-            // C2's numbering. (tvapply, 2026-11-15) #2579's late-temp log: the
-            // lengths pointer (tv2701 bare) is an unroller induction expression
-            // of the start-percentage loop and the sound's (tv2782) a strength
-            // reduction temp of the same loop, always 81 apart, so the
-            // original's order needs only the first to be 3 mod 4: any net +2
-            // (mod 4) late temps anywhere in the function walk. Android's
-            // direct m_SoundReference reads at its three sites are byte-neutral
-            // but -1; its pTempSound-first test,
-            // `<< n` flags, mask test for bit 9, stop-loop arm order and timer
-            // stores all change the code (brsweep, 2026-11-16) #2736's counts
-            // hold here: any float bracket in the function walk is +1, and
-            // brackets inside the start-percentage loop, or round a bare local
-            // or constant (-100.0f, 0.0f, freq as an argument, the volume
-            // compare's sides) add none. Exact pairs: either of these two
-            // products with a whole-right-hand-side bracket on `float freq` (or
-            // round the lone GetListenerVolume() call, #1692's kind). None is
-            // backed: line-diff marks freq's bracket as a shift of ours alone
-            // (1344:73 is 3 columns short of Android's text, 4 of the bracketed
-            // one); this arm has no rows at all (clang tail-merged it into the
-            // unpaused arm, orig 1422-1425), and the unpaused arm's
-            // continuation row (1425:63) fits 8 tabs bare as well as 7 and a
-            // bracket.
             AEAudioHardware.SetChannelFrequencyScalingFactor(
                 m_AudioHardwareHandle, i,
-                (pTempSound->GetRelativePlaybackFrequencyWithDoppler() *
-                 pTempSound->GetSlowMoFrequencyScalingFactor()));
+                pTempSound->GetRelativePlaybackFrequencyWithDoppler() *
+                    pTempSound->GetSlowMoFrequencyScalingFactor());
           } else {
             AEAudioHardware.SetChannelVolume(m_AudioHardwareHandle, i,
                                              AE_VOLUME_SILENT, FALSE);
@@ -1119,11 +1080,10 @@ void CAESoundManager::Service() {
         } else {
           AEAudioHardware.SetChannelVolume(
               m_AudioHardwareHandle, i, pTempSound->GetListenerVolume(), FALSE);
-          // see the unpausable arm (was FAKEMATCH #2340)
           AEAudioHardware.SetChannelFrequencyScalingFactor(
               m_AudioHardwareHandle, i,
-              (pTempSound->GetRelativePlaybackFrequencyWithDoppler() *
-               pTempSound->GetSlowMoFrequencyScalingFactor()));
+              pTempSound->GetRelativePlaybackFrequencyWithDoppler() *
+                  pTempSound->GetSlowMoFrequencyScalingFactor());
         }
 
         pTempSound->GetRelativePosition(&RelativePosition);
@@ -1185,7 +1145,7 @@ CAESound *CAESoundManager::RequestNewSound(CAESound *pRequestedSound) {
     return &m_VirtuallyPlayingSoundList[i];
   }
 
-  return NULL;
+  return nullptr;
 }
 
 Int16 CAESoundManager::AreSoundsPlayingInBankSlot(Int16 BankSlotID) {
@@ -1308,9 +1268,6 @@ void CAESoundManager::CancelSoundsOfThisEventPlayingForThisEntityAndPhysical(
 }
 
 void CAESoundManager::CancelSoundsInBankSlot(Int16 BankSlotID, Bool8 Forget) {
-  Bool8 VirtuallyPlaying = FALSE; // unused: libGTASA's DWARF (1827, const 0)
-  (void)VirtuallyPlaying;
-
   for (int w = 0; w < ACTIVE_SOUND_WORDS; w++) {
     UInt32 bits = sActiveSoundBits[w];
     while (bits) {

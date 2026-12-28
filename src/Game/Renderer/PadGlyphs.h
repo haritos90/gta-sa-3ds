@@ -97,6 +97,11 @@ public:
   // and the glyphs are loaded), and a glyph's token: the PlayStation 2 menu
   // style's helper text (#5680) puts the pad's glyphs in place of the PS2's
   static bool PadPromptsActive();
+  // Whether the first player's last input was one of his pads' (#5954), with
+  // glyphs or not; false after a key, a mouse button or the mouse moved, and
+  // while he has no pad (the second player took the only one). The prompts
+  // name what he used, whatever Configuration's control method says
+  static bool PadUsedLast();
   // The PlayStation 2 menu style's Controller page's picture (#5680): a pad of
   // the family last used (else the first pad's, else a generic one) drawn in
   // RECT, with callouts to its texts. False when padbtns.txd has no diagrams

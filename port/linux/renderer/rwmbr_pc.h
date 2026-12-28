@@ -54,4 +54,4 @@
 // RWMBR's 2D vertex is PC's (RwD3D9Vertex): x, y, z, rhw, a D3DCOLOR (B, G, R,
 // A in memory), u, v. The driver's Im2D draws from a copy with red and blue
 // swapped (baim2dgl.cpp)
-typedef RwIm2DVertex RwOpenGLVertex;
+using RwOpenGLVertex = RwIm2DVertex;

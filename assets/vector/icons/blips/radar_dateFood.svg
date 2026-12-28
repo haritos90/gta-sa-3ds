@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_dateFood: hand-built from shapes (Android 64x64 reference). Date (food): fork (4 tines) and knife; metal gradient.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_dateFood">
+  <defs>
+    <g id="cutlery">
+      <path id="fork" d="M11,8 H15 V24 H17 V8 H21 V24 H23 V8 H27 V24 H29 V8 H31 V30 Q31,34 26,35 V56 H18 V35 Q11,34 11,30 Z"/>
+      <path id="knife" d="M37,8 Q48,9 48,22 V37 H52 V41 H46 V56 H38 V41 H33 V37 H37 Z"/>
+    </g>
+    <linearGradient id="cutlery-metal" x1="10" y1="0" x2="52" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f4f6f8"/>
+      <stop offset="0.55" stop-color="#c8ccd2"/>
+      <stop offset="1" stop-color="#8f959e"/>
+    </linearGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the cutlery stroked 11)" style="fill:#000000;stroke:#000000;stroke-width:11;stroke-linejoin:round">
+    <use xlink:href="#cutlery"/>
+  </g>
+  <g id="cutlery" inkscape:groupmode="layer" inkscape:label="cutlery (gradient #cutlery-metal)" style="fill:url(#cutlery-metal)">
+    <use xlink:href="#cutlery"/>
+  </g>
+</svg>

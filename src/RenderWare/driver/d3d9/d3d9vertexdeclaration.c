@@ -3,11 +3,6 @@
 
 #include <string.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] = "@@@@(#)$Id: "
-                            "//RenderWare/RW36Active/rwsdk/world/pipe/p2/d3d9/"
-                            "d3d9vertexdeclaration.c#1 $";
-
 /* Instancing into the vertex formats of D3D9 vertex declarations (the SDK's
    world/pipe/p2/d3d9/d3d9vertexdeclaration.c, rpworld.lib's
    d3d9vertexdeclaration.obj, which has the game's bytes). Android's driver is
@@ -852,28 +847,6 @@ RwUInt32 _rpD3D9VertexDeclarationInstV3dComp(RwUInt32 type, RwUInt8 *mem,
   return D3D9VertexTypeSize[type];
 }
 
-/* (rwop) VC6's commute log: in the normalized formats' blends VC6 sums the two
-   products by rank, and with a scaleK local (numbered $11, first used after
-   invScaleK's $10) the y and z blends' scaleK product ranked 104.0398 against
-   invScaleK's 104.0378, so VC6 loaded scaleK first where the original loads
-   invScaleK. Scaling the scale argument in place (`scale *= 255.0f`, as the
-   original keeps that weight in scale's own slot) makes it $3, which ranks
-   below invScaleK in every blend (60 -> 12 bytes). What was left is the x blend
-   of USHORT2N, USHORT4N and DEC3N only, where the original loads the scale
-   product first and VC6 the invScaleK one in every case ([_src1+0] a007 against
-   [_src2+0] 8007, the same numbers in every case, so no uniform source form can
-   tell the cases apart): bracketing the scale product in those three lines
-   makes it a deeper tree (104.810c against 103.a2b0), which matches. Bracketing
-   it in every blend, every x blend or all three lines of those cases doesn't
-   (64, 16 and 20 bytes). Accepted as readable (maintainer, 2026-11-24; was
-   FAKEMATCH #2265) */
-/* (rw4) 373 -> 90 instructions under VC6 with each loop walking a copy of mem
-   (the original's form, as in _rpD3D9VertexDeclarationInstIndices). */
-/* The 9044 compiler: cl unrolls the plain copy loops, and keeps the temporaries
-   of the inlined RwFastRealToUInt32 in locals of its own, where the 9044
-   compiler reuses dead argument slots; the registers differ throughout. The
-   original works the normalized formats' two weights out ahead of each loop,
-   keeping one in the scale argument's slot */
 RwUInt32 _rpD3D9VertexDeclarationInstV3dMorph(RwUInt32 type, RwUInt8 *mem,
                                               const RwV3d *src1,
                                               const RwV3d *src2, RwReal scale,
@@ -1070,7 +1043,7 @@ RwUInt32 _rpD3D9VertexDeclarationInstV3dMorph(RwUInt32 type, RwUInt8 *mem,
       /* the bracket loads the scale product first (see the note above the
        * function) */
       ((RwUInt16 *)dst)[0] =
-          (RwUInt16)RwFastRealToUInt32(invScaleK * src1->x + (scale * src2->x));
+          (RwUInt16)RwFastRealToUInt32(invScaleK * src1->x + scale * src2->x);
       ((RwUInt16 *)dst)[1] =
           (RwUInt16)RwFastRealToUInt32(invScaleK * src1->y + scale * src2->y);
 
@@ -1089,7 +1062,7 @@ RwUInt32 _rpD3D9VertexDeclarationInstV3dMorph(RwUInt32 type, RwUInt8 *mem,
       /* the bracket loads the scale product first (see the note above the
        * function) */
       ((RwUInt16 *)dst)[0] =
-          (RwUInt16)RwFastRealToUInt32(invScaleK * src1->x + (scale * src2->x));
+          (RwUInt16)RwFastRealToUInt32(invScaleK * src1->x + scale * src2->x);
       ((RwUInt16 *)dst)[1] =
           (RwUInt16)RwFastRealToUInt32(invScaleK * src1->y + scale * src2->y);
       ((RwUInt16 *)dst)[2] =
@@ -1132,7 +1105,7 @@ RwUInt32 _rpD3D9VertexDeclarationInstV3dMorph(RwUInt32 type, RwUInt8 *mem,
         /* the bracket loads the scale product first (see the note above the
          * function) */
         const RwUInt32 x =
-            RwFastRealToUInt32(invScaleK * src1->x + (scale * src2->x));
+            RwFastRealToUInt32(invScaleK * src1->x + scale * src2->x);
         const RwUInt32 y =
             RwFastRealToUInt32(invScaleK * src1->y + scale * src2->y);
         const RwUInt32 z =
@@ -1556,12 +1529,6 @@ RwUInt32 _rpD3D9VertexDeclarationInstTangent(RwUInt32 type, RwUInt8 *mem,
     for (n = 0; n < numIndex;) {
       RwUInt32 a, b, c;
       RwV3d edge1, edge2, cp;
-      /* Accepted as the original's: class O, maintainer 2026-11-20 on #3296
-         (was FAKEMATCH #3024): pointers to the three tangents, a plain part of
-         the D3D9 driver read off the SDK object, which no text shows. Every
-         other form measured is off (crH, 2026-11-20: no pointers 283 lines, set
-         c, b, a 245, re-pointed per update 279, set after the x block's cross
-         product 279); `tangents + a` gives the same bytes (T) */
       RwV3d *ta, *tb, *tc;
 
       if (meshHeader->primType == D3DPT_TRIANGLELIST) {
@@ -1600,18 +1567,7 @@ RwUInt32 _rpD3D9VertexDeclarationInstTangent(RwUInt32 type, RwUInt8 *mem,
       edge2.z = texCoord[c].v - texCoord[a].v;
       RwV3dCrossProduct(&cp, &edge1, &edge2);
       if ((RwReal)fabs(cp.x) > D3D9TANGENTEPSILON) {
-        /* FAKEMATCH (#3024): the SDK stores this block's cp.y and reads it
-           back: the object gives cp.y a frame slot ([esp+40h], stored after the
-           cross product, then fmul's memory operand) and keeps cp.x on the x87
-           stack, where plain reads keep both on the stack (29 lines off). The
-           x87 code generator takes the home from the last-use flags of VC6's
-           final liveness pass: plain reads cp.y only here and redefines it in
-           the y block's cross product, so it's dead after this arm and stays on
-           the stack (x87, #3024 issuecomment-7209540666). Numbers, ranks, the
-           scheduler and colouring don't decide it (v6n, pfv, v6s). Closest
-           readable form: `const RwReal det = cp.x;` in this arm with `cp.y *
-           (1.0f / det)`, 25 lines off (v6n, #3024 issuecomment-7186966523) */
-        const RwReal tangent = *(volatile RwReal *)&cp.y * (1.0f / cp.x);
+        const RwReal tangent = cp.y * (1.0f / cp.x);
 
         ta->x -= tangent;
         tb->x -= tangent;

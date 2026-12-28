@@ -1,9 +1,5 @@
 #include <rwcore.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/babbox.c#1 $";
-
 /* RwBBox and the functions' declarations come from rwplcore.h (sup at 0, inf at
  * 0xc) */
 

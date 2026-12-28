@@ -2,6 +2,9 @@
 #include "D3D9pipe.h"
 #include "d3d9device.h"
 
+/* <windows.h> for LoadLibraryA, GetProcAddress, HMODULE and SIZE_T */
+#include <windows.h>
+
 #include <string.h>
 
 /* D3DX's matrix types (D3DX's NuGet package), as d3d9device.h reaches d3d9.h */
@@ -14,14 +17,6 @@
    only two fog range tests and register colouring off). Android's driver is
    OpenGL, so only RenderWare's names carry over: function and global names are
    the SDK object's symbols, and the bodies come from the asm */
-
-/* The file's RCS id, as every SDK source has one ahead of its code
-   (rpdbgerr.c's form); the exe holds this one at 8751d8, right ahead of
-   _rpD3D9GenerateVertexShader's constant statics, which line up with the exe's
-   only after it */
-static const char rcsid[] =
-    "@@@@(#)$Id: "
-    "//RenderWare/RW36Active/rwsdk/world/pipe/p2/d3d9/d3d9vertexshader.c#1 $";
 
 /* How many vertex shaders the cache keeps */
 #define VERTEXSHADERCACHESIZE 256
@@ -297,8 +292,45 @@ void *_rpD3D9GetVertexShader(const _rpD3D9VertexShaderDescriptor *desc,
    PC was built with: its D3DXSHADER_SKIPVALIDATION is (1 << 1), and 9.0b's (1
    << 2) is D3DXSHADER_SKIPOPTIMIZATION there, which D3DXAssembleShader refuses
    (x64c: with 9.0b's value no vertex shader assembled, and the skinned atomics,
-   the peds and CJ, weren't drawn) */
+   the peds and CJ, weren't drawn). D3DX9_43's D3DXAssembleShader forwards to
+   D3DAssemble in d3dcompiler_43.dll, which a clean Windows 10/11 doesn't have
+   (its system d3dcompiler_47.dll has it): use d3dcompiler_47's D3DAssemble
+   first, and D3DX's only if that can't be loaded. With no d3dcompiler_43.dll
+   D3DXAssembleShader failed with ERROR_MOD_NOT_FOUND (0x8007007e) and the
+   skinned peds and CJ were invisible or stuck together on Direct3D 9. */
 #include <d3dx9shader.h>
+
+typedef HRESULT(WINAPI *rpD3D9AssembleShaderFn)(
+    const void *data, SIZE_T dataSize, const RwChar *fileName,
+    const void *defines, void *include, UINT flags, void **shader,
+    void **errorMessages);
+
+static HRESULT rpD3D9AssembleShader(const RwChar *text, UINT length,
+                                    LPD3DXBUFFER *code) {
+  static RwBool searched = FALSE;
+  static rpD3D9AssembleShaderFn assemble = NULL;
+  HRESULT result;
+
+  if (!searched) {
+    HMODULE compiler = LoadLibraryA("d3dcompiler_47.dll");
+
+    searched = TRUE;
+    if (compiler != NULL) {
+      assemble = (rpD3D9AssembleShaderFn)(void *)GetProcAddress(compiler,
+                                                                "D3DAssemble");
+    }
+  }
+
+  if (assemble != NULL) {
+    result = assemble(text, (SIZE_T)length, NULL, NULL, NULL,
+                      D3DXSHADER_SKIPVALIDATION, (void **)code, NULL);
+  } else {
+    result = D3DXAssembleShader(text, length, NULL, NULL,
+                                D3DXSHADER_SKIPVALIDATION, code, NULL);
+  }
+
+  return result;
+}
 
 /* Writes a vertex shader for the descriptor in assembly, works out where its
    constants go (dispatch) and assembles it. rpworld.lib's d3d9vertexshader.obj
@@ -404,10 +436,6 @@ _rpD3D9GenerateVertexShader(const _rpD3D9VertexShaderDescriptor *desc,
   }
 
   if (effect != rwD3D9VERTEXSHADEREFFECT_NONE) {
-    /* Accepted as the original's (class O, #3296, maintainer 2026-11-20; was
-     * FAKEMATCH #3010). */
-    /* A local the object's register shows across the byte store, name invented
-     */
     const RwUInt32 numConstantsEffect = D3D9NumConstantsEffect[effect];
 
     if (numConstantsEffect != 0) {
@@ -463,28 +491,14 @@ _rpD3D9GenerateVertexShader(const _rpD3D9VertexShaderDescriptor *desc,
   }
 
   switch (effect) {
-  /* Accepted as the original's (class O, #3296, maintainer 2026-11-20; was
-   * FAKEMATCH #3010). */
-  /* The first case group as three arms whose tests VC6 merges back into one
-     (the exe's), so desc has two more references in call-free blocks and stays
-     in eax from the prelit test to here */
   case rwD3D9VERTEXSHADEREFFECT_BUMPMAP:
-    if (desc->numTexCoords <= 0) {
-      break;
-    }
-    goto texcoord0;
   case rwD3D9VERTEXSHADEREFFECT_ENVMAP:
-    if (desc->numTexCoords <= 0) {
-      break;
-    }
-    goto texcoord0;
   case rwD3D9VERTEXSHADEREFFECT_BUMPENVMAP:
   case rwD3D9VERTEXSHADEREFFECT_DUALREPLICATE:
   case rwD3D9VERTEXSHADEREFFECT_UVANIM:
   case rwD3D9VERTEXSHADEREFFECT_CUBEMAP:
   case rwD3D9VERTEXSHADEREFFECT_BUMPCUBEMAP:
     if (desc->numTexCoords > 0) {
-    texcoord0:
       pText += rwsprintf(pText, "dcl_texcoord0 v5\n");
     }
     break;
@@ -703,20 +717,11 @@ _rpD3D9GenerateVertexShader(const _rpD3D9VertexShaderDescriptor *desc,
 
       /* Directional lights, four at a time */
       if (desc->numDirectionalLights) {
-        /* Accepted as the original's (class O, #3296, maintainer 2026-11-20;
-         * was FAKEMATCH #3010). */
-        /* The count, base and group declared in each light type's block (here
-           and in the point and spot blocks), as the exe's slot sharing shows:
-           base is three variables, not one */
         RwUInt32 numLightsType, base, numLightsGroup;
 
         numLightsType = desc->numDirectionalLights;
 
         for (base = 0; base < numLightsType; base += D3D9VSLIGHTSPERGROUP) {
-          /* Accepted as the original's (class O, #3296, maintainer 2026-11-20;
-           * was FAKEMATCH #3010). */
-          /* The object sets the constant up after the loop's guard and steps it
-             by 8 with base, as a strength-reduced base * 2 does */
           constant = RWD3D9VSCONST_LIGHTS_OFFSET + 1 +
                      base * D3D9VSDIRECTIONALLIGHTCONSTANTS;
           numLightsGroup = D3D9VSLIGHTSPERGROUP;
@@ -823,13 +828,6 @@ _rpD3D9GenerateVertexShader(const _rpD3D9VertexShaderDescriptor *desc,
           }
 
           for (i = 0; i < numLightsGroup; i++) {
-            /* Accepted as the original's (class O, #3296, maintainer
-             * 2026-11-20; was FAKEMATCH #3010). */
-            /* The light's first constant in offset, with the other two as
-               offset + 1 and + 2, so VC6 has no "+ 2" temp to give ebx and
-               keeps numLightsGroup there as the exe does; the direct
-               "offsetSpotLights + K + i * 4" spellings all leave it on the
-               stack */
             offset = offsetSpotLights + 1 + i * D3D9VSSPOTLIGHTCONSTANTS;
             pText += rwsprintf(pText, "add r7.xyz, -c[%d].xyz, %s.xyz\n",
                                offset, posReg);
@@ -1130,13 +1128,8 @@ _rpD3D9GenerateVertexShader(const _rpD3D9VertexShaderDescriptor *desc,
   }
 
   /* Assemble it */
-  if (SUCCEEDED(D3DXAssembleShader(TextArray, (UINT)(pText - TextArray), NULL,
-                                   NULL, D3DXSHADER_SKIPVALIDATION, &code,
-                                   NULL))) {
-    /* Accepted as the original's (class O, #3296, maintainer 2026-11-20; was
-     * FAKEMATCH #3010). */
-    /* A local for the call the object makes ahead of pushing &shader, name
-     * invented */
+  if (SUCCEEDED(
+          rpD3D9AssembleShader(TextArray, (UINT)(pText - TextArray), &code))) {
     const RwUInt32 *function =
         (const RwUInt32 *)code->lpVtbl->GetBufferPointer(code);
 
@@ -1397,28 +1390,10 @@ typedef struct D3D9VSLightList {
    nodeD3D9AtomicAllInOne.c's _rwD3D9AtomicDefaultLightingCallback for the light
    walks. rpworld.lib's d3d9vertexshader.obj has this function's bytes as the
    exe has them, so it was matched against that object; there's no SDK text for
-   it. Where the text is ours rather than the object's (was FAKEMATCH #2975; the
-   plain parts were accepted as class O on #3296, maintainer 2026-11-20, and
-   only the brackets round -cosAngle stay tagged):
-   - the three light lists are one array, lists[3] (directional, point, spot).
-   As three named structs VC6 makes each count a register candidate and the
-   sector arm keeps counts in registers; an array element's count isn't one, as
-     in the object, which reloads every count (symptom 2026-11-16-2330);
-   - each arm keeps its own flag (lit), copied into lighting at its end (the
-   object's `mov eax, ebx` / `mov eax, edi`);
-   - pos and at hold each output call's vector, so RwFrameGetLTM is called
-   before shaderConstantPtr is pushed, and the point count's bitfield store gets
-   desc in eax and the count in cl (symptom 2026-11-17-0013);
-   - the spot cone's products are written `(-cosAngle) * k` (the brackets stop
-   VC6 folding the sign into 1/0.001f and give the fxch/fchs order), with z and
-   w stored in each arm (VC6 then merges the arms' tails as the object has
-     them);
-   - `distance = light->radius; distance += sphere->radius;` (the object loads
-   light->radius first; `a + b` in either order loads the sphere's first). */
+   it. */
 RwV4d *_rxD3D9VertexShaderDefaultLightingCallBack(
     void *object, RwUInt32 type, RwV4d *shaderConstantPtr,
     _rpD3D9VertexShaderDescriptor *desc) {
-  const RpGeometry *geometry;
   RwUInt32 flags;
   RwBool lighting;
 
@@ -1714,19 +1689,17 @@ RwV4d *_rxD3D9VertexShaderDefaultLightingCallBack(
 
           cosAngle = (RwReal)RwCos(RpLightGetConeAngle(light));
 
-          /* The brackets round -cosAngle order the loads (was FAKEMATCH #2975,
-             accepted as readable, maintainer 2026-11-24) */
           if (RpLightGetType(light) == rpLIGHTSPOT ||
               cosAngle >= D3D9VSSPOTCONEMAXCOS) {
             shaderConstantPtr->x = 1.0f / D3D9VSSPOTCONEMARGIN;
-            shaderConstantPtr->y = (-cosAngle) * (1.0f / D3D9VSSPOTCONEMARGIN);
+            shaderConstantPtr->y = -cosAngle * (1.0f / D3D9VSSPOTCONEMARGIN);
             shaderConstantPtr->z = 0.5f;
             shaderConstantPtr->w = 0.0f;
           } else {
             const RwReal invRange = 1.0f / (1.0f - cosAngle);
 
             shaderConstantPtr->x = invRange;
-            shaderConstantPtr->y = (-cosAngle) * invRange;
+            shaderConstantPtr->y = -cosAngle * invRange;
             shaderConstantPtr->z = 0.5f;
             shaderConstantPtr->w = 0.0f;
           }

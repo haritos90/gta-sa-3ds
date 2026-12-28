@@ -13,7 +13,7 @@
 #define EulNext "\001\002\000\001"
 // unpack an order: inner axis i, parity n, repetition s, frame f, and the other
 // axes j, k (and h)
-#define EulGetOrd(ord, i, j, k, h, n, s, f)                                    \
+#define EulGetOrd(ord, i, j, k, n, s, f)                                       \
   {                                                                            \
     unsigned o = ord;                                                          \
     f = o & 1;                                                                 \
@@ -25,7 +25,6 @@
     i = EulSafe[o & 3];                                                        \
     j = EulNext[i + n];                                                        \
     k = EulNext[i + 1 - n];                                                    \
-    h = s ? k : i;                                                             \
   }
 
 // The numbers left bare in this file (#4452), as in Shoemake's code: the 3x3
@@ -44,8 +43,8 @@ void CMatrix::ConvertToEulerAngles(float &x, float &y, float &z, int32 order) {
   m[2][1] = yz;
   m[2][2] = zz;
 
-  int i, j, k, h, n, s, f;
-  EulGetOrd(order, i, j, k, h, n, s, f);
+  int i, j, k, n, s, f;
+  EulGetOrd(order, i, j, k, n, s, f);
   if (s == EulRepYes) {
     float sy = CMaths::Sqrt(m[i][j] * m[i][j] + m[i][k] * m[i][k]);
     if (sy > 16 * FLT_EPSILON) {
@@ -84,8 +83,8 @@ void CMatrix::ConvertToEulerAngles(float &x, float &y, float &z, int32 order) {
 void CMatrix::ConvertFromEulerAngles(float x, float y, float z, int32 order) {
   float M[3][3];
   float ti, tj, th, ci, cj, ch, si, sj, sh, cc, cs, sc, ss;
-  int i, j, k, h, n, s, f;
-  EulGetOrd(order, i, j, k, h, n, s, f);
+  int i, j, k, n, s, f;
+  EulGetOrd(order, i, j, k, n, s, f);
   if (f == EulFrmR) {
     float t = x;
     x = z;

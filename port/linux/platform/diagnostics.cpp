@@ -91,7 +91,7 @@ std::string LoaderVersion() {
     const char *error = dlerror();
     return std::string("no loader (") + (error ? error : VULKAN_LIBRARY) + ")";
   }
-  typedef int (*EnumerateVersion)(uint32_t *);
+  using EnumerateVersion = int (*)(uint32_t *);
   EnumerateVersion enumerate =
       (EnumerateVersion)dlsym(library, "vkEnumerateInstanceVersion");
   uint32_t version = 1u << 22; // 1.0, the loaders without the call
@@ -120,8 +120,11 @@ std::string ReadFile(const std::string &path) {
   char buffer[4096];
   size_t length;
   while ((length = fread(buffer, 1, sizeof(buffer), file)) > 0 &&
-         text.size() < (1 << 20))
+         text.size() < (1 << 20)) {
     text.append(buffer, length);
+    if (length < sizeof(buffer)) // the end, or an error
+      break;
+  }
   fclose(file);
   return text;
 }
@@ -311,13 +314,13 @@ std::vector<std::string> DirList(const char *variable, const char *fallback) {
 
 // ---- EGL, through dlopen ----
 
-typedef void *EGLDisplay;
-typedef void *EGLConfig;
-typedef void *EGLContext;
-typedef void *EGLSurface;
-typedef int EGLint;
-typedef unsigned EGLBoolean;
-typedef unsigned EGLenum;
+using EGLDisplay = void *;
+using EGLConfig = void *;
+using EGLContext = void *;
+using EGLSurface = void *;
+using EGLint = int;
+using EGLBoolean = unsigned;
+using EGLenum = unsigned;
 
 struct Egl {
   void *library;
@@ -389,7 +392,7 @@ bool LoadEgl(Egl &egl, std::string &why) {
 }
 
 // GL ES's glGetString in the current context: EGL's, or libGLESv2's
-typedef const unsigned char *(*GetStringFunction)(unsigned);
+using GetStringFunction = unsigned char *(*)(unsigned);
 
 GetStringFunction GlGetString(Egl &egl) {
   GetStringFunction getString =
@@ -431,10 +434,10 @@ std::string ProbeEglDisplay(Egl &egl, const char *label, EGLDisplay display) {
   const EGLint wanted[] = {0x3040, 4,      0x3025, 24,       0x3026,
                            8,      0x3033, 0,      EGL_NONE_};
   EGLint numConfigs = 0;
-  EGLConfig config = NULL;
+  EGLConfig config = nullptr;
   egl.chooseConfig(display, wanted, &config, 1, &numConfigs);
   EGLint total = 0;
-  egl.chooseConfig(display, wanted, NULL, 0, &total);
+  egl.chooseConfig(display, wanted, nullptr, 0, &total);
   printf("    GL ES 2.0 configs with depth 24 and stencil 8: %d\n", total);
   if (!numConfigs) {
     egl.terminate(display);
@@ -442,7 +445,7 @@ std::string ProbeEglDisplay(Egl &egl, const char *label, EGLDisplay display) {
   }
   bool surfaceless =
       extensions && strstr(extensions, "EGL_KHR_surfaceless_context");
-  EGLSurface surface = NULL;
+  EGLSurface surface = nullptr;
   if (!surfaceless) {
     const EGLint pbufferConfig[] = {0x3040, 4,      0x3025, 24,       0x3026,
                                     8,      0x3033, 1,      EGL_NONE_};
@@ -457,7 +460,7 @@ std::string ProbeEglDisplay(Egl &egl, const char *label, EGLDisplay display) {
   const EGLint contextAttributes[] = {
       0x3098, 2, EGL_NONE_}; // EGL_CONTEXT_CLIENT_VERSION 2
   EGLContext context =
-      egl.createContext(display, config, NULL, contextAttributes);
+      egl.createContext(display, config, nullptr, contextAttributes);
   if (!context) {
     EGLint error = egl.getError();
     printf("    GL ES 2.0 context: not made (%s)\n", EglError(error));
@@ -473,9 +476,12 @@ std::string ProbeEglDisplay(Egl &egl, const char *label, EGLDisplay display) {
               EglError(error) + ")";
   } else {
     GetStringFunction getString = GlGetString(egl);
-    const char *glVersion = getString ? (const char *)getString(0x1f02) : NULL;
-    const char *glVendor = getString ? (const char *)getString(0x1f00) : NULL;
-    const char *glRenderer = getString ? (const char *)getString(0x1f01) : NULL;
+    const char *glVersion =
+        getString ? (const char *)getString(0x1f02) : nullptr;
+    const char *glVendor =
+        getString ? (const char *)getString(0x1f00) : nullptr;
+    const char *glRenderer =
+        getString ? (const char *)getString(0x1f01) : nullptr;
     printf("    GL ES 2.0 context: %s, %s, %s\n",
            glVersion ? glVersion : "(no GL_VERSION)", glVendor ? glVendor : "?",
            glRenderer ? glRenderer : "?");
@@ -489,7 +495,7 @@ std::string ProbeEglDisplay(Egl &egl, const char *label, EGLDisplay display) {
            software ? "; software rendering (no GPU driver here)" : "");
     summary = std::string(glRenderer ? glRenderer : "?") +
               (software ? " (software)" : "");
-    egl.makeCurrent(display, NULL, NULL, NULL);
+    egl.makeCurrent(display, nullptr, nullptr, nullptr);
   }
   if (context)
     egl.destroyContext(display, context);
@@ -509,14 +515,14 @@ void ReportEgl(std::vector<std::string> &verdicts) {
     return;
   }
   const char *client = egl.queryString(
-      NULL, 0x3055); // EGL_EXTENSIONS of EGL_NO_DISPLAY: the client's
+      nullptr, 0x3055); // EGL_EXTENSIONS of EGL_NO_DISPLAY: the client's
   printf("  client extensions: %s\n",
          client ? client : "(none: libglvnd found no vendor, or EGL 1.4)");
   std::string summary =
-      ProbeEglDisplay(egl, "default display", egl.getDisplay(NULL));
+      ProbeEglDisplay(egl, "default display", egl.getDisplay(nullptr));
   verdicts.push_back("EGL default display: " + summary);
   // the platforms by name, as SDL's X11 and Wayland drivers ask for them
-  typedef EGLDisplay (*GetPlatformDisplayExt)(EGLenum, void *, const EGLint *);
+  using GetPlatformDisplayExt = EGLDisplay (*)(EGLenum, void *, const EGLint *);
   GetPlatformDisplayExt platformExt =
       (GetPlatformDisplayExt)egl.getProcAddress("eglGetPlatformDisplayEXT");
   if (!egl.getPlatformDisplay && !platformExt) {
@@ -534,7 +540,7 @@ void ReportEgl(std::vector<std::string> &verdicts) {
       {"Wayland display", "EGL_KHR_platform_wayland", "libwayland-client.so.0",
        "wl_display_connect", "wl_display_disconnect", 0x31d8},
       {"surfaceless (Mesa, no window system)", "EGL_MESA_platform_surfaceless",
-       NULL, NULL, NULL, 0x31dd},
+       nullptr, nullptr, nullptr, 0x31dd},
   };
   for (size_t i = 0; i < sizeof(platforms) / sizeof(platforms[0]); i++) {
     const Platform &p = platforms[i];
@@ -544,10 +550,10 @@ void ReportEgl(std::vector<std::string> &verdicts) {
         verdicts.push_back(std::string("EGL on X11: no ") + p.extension);
       continue;
     }
-    void *native = NULL, *library = NULL;
-    typedef void *(*Connect)(const char *);
-    typedef int (*Disconnect)(void *);
-    Disconnect disconnect = NULL;
+    void *native = nullptr, *library = nullptr;
+    using Connect = void *(*)(const char *);
+    using Disconnect = int (*)(void *);
+    Disconnect disconnect = nullptr;
     if (p.library) {
       const char *variable =
           p.platform == 0x31d5 ? "DISPLAY" : "WAYLAND_DISPLAY";
@@ -556,9 +562,9 @@ void ReportEgl(std::vector<std::string> &verdicts) {
         continue;
       }
       library = dlopen(p.library, RTLD_LAZY | RTLD_LOCAL);
-      Connect connect = library ? (Connect)dlsym(library, p.connect) : NULL;
-      disconnect = library ? (Disconnect)dlsym(library, p.disconnect) : NULL;
-      native = connect ? connect(NULL) : NULL;
+      Connect connect = library ? (Connect)dlsym(library, p.connect) : nullptr;
+      disconnect = library ? (Disconnect)dlsym(library, p.disconnect) : nullptr;
+      native = connect ? connect(nullptr) : nullptr;
       if (!native) {
         printf("  %s: can't connect (%s)\n", p.label,
                library ? p.connect : dlerror());
@@ -567,9 +573,9 @@ void ReportEgl(std::vector<std::string> &verdicts) {
     }
     EGLDisplay display;
     if (egl.getPlatformDisplay)
-      display = egl.getPlatformDisplay(p.platform, native, NULL);
+      display = egl.getPlatformDisplay(p.platform, native, nullptr);
     else
-      display = platformExt(p.platform, native, NULL);
+      display = platformExt(p.platform, native, nullptr);
     summary = ProbeEglDisplay(egl, p.label, display);
     verdicts.push_back(std::string("EGL ") + p.label + ": " + summary);
     if (native && disconnect)
@@ -649,7 +655,7 @@ void ReportDri() {
            names.c_str());
   }
   DIR *dir = opendir("/sys/class/drm");
-  while (struct dirent *entry = dir ? readdir(dir) : NULL) {
+  while (struct dirent *entry = dir ? readdir(dir) : nullptr) {
     if (strncmp(entry->d_name, "card", 4) != 0 || strchr(entry->d_name, '-'))
       continue;
     char link[512], target[512];
@@ -662,8 +668,8 @@ void ReportDri() {
                                   entry->d_name + "/device/vendor");
     std::string device = ReadFile(std::string("/sys/class/drm/") +
                                   entry->d_name + "/device/device");
-    vendor.erase(vendor.find_last_not_of("\n") + 1);
-    device.erase(device.find_last_not_of("\n") + 1);
+    vendor.erase(vendor.find_last_not_of('\n') + 1);
+    device.erase(device.find_last_not_of('\n') + 1);
     printf("  %s: kernel driver %s, PCI %s:%s\n", entry->d_name,
            slash ? slash + 1 : "?", vendor.c_str(), device.c_str());
   }
@@ -671,7 +677,7 @@ void ReportDri() {
     closedir(dir);
   std::vector<std::string> nodes;
   DIR *dri = opendir("/dev/dri");
-  while (struct dirent *entry = dri ? readdir(dri) : NULL) {
+  while (struct dirent *entry = dri ? readdir(dri) : nullptr) {
     if (entry->d_name[0] == '.')
       continue;
     std::string node = std::string("/dev/dri/") + entry->d_name;
@@ -696,7 +702,7 @@ void ReportIcds() {
   std::vector<std::string> places;
   const char *only = getenv("VK_DRIVER_FILES")    ? "VK_DRIVER_FILES"
                      : getenv("VK_ICD_FILENAMES") ? "VK_ICD_FILENAMES"
-                                                  : NULL;
+                                                  : nullptr;
   if (only) {
     printf("  $%s: only these\n", only);
     places = Split(getenv(only), ':');
@@ -755,7 +761,7 @@ void ReportVulkanDevices(std::vector<std::string> &verdicts) {
     return;
   }
   PFN_vkEnumerateInstanceVersion enumerateVersion =
-      (PFN_vkEnumerateInstanceVersion)getProc(NULL,
+      (PFN_vkEnumerateInstanceVersion)getProc(nullptr,
                                               "vkEnumerateInstanceVersion");
   uint32_t loader = VK_API_VERSION_1_0;
   if (enumerateVersion)
@@ -763,13 +769,13 @@ void ReportVulkanDevices(std::vector<std::string> &verdicts) {
   printf("  loader: Vulkan %s\n", VersionText(loader).c_str());
   PFN_vkEnumerateInstanceExtensionProperties enumerateExtensions =
       (PFN_vkEnumerateInstanceExtensionProperties)getProc(
-          NULL, "vkEnumerateInstanceExtensionProperties");
+          nullptr, "vkEnumerateInstanceExtensionProperties");
   if (enumerateExtensions) {
     uint32_t count = 0;
-    enumerateExtensions(NULL, &count, NULL);
+    enumerateExtensions(nullptr, &count, nullptr);
     std::vector<VkExtensionProperties> extensions(count);
     if (count)
-      enumerateExtensions(NULL, &count, &extensions[0]);
+      enumerateExtensions(nullptr, &count, &extensions[0]);
     std::string names;
     for (uint32_t i = 0; i < count; i++)
       if (strstr(extensions[i].extensionName, "surface"))
@@ -780,14 +786,14 @@ void ReportVulkanDevices(std::vector<std::string> &verdicts) {
                          : names.c_str());
   }
   PFN_vkCreateInstance createInstance =
-      (PFN_vkCreateInstance)getProc(NULL, "vkCreateInstance");
+      (PFN_vkCreateInstance)getProc(nullptr, "vkCreateInstance");
   VkApplicationInfo application = {VK_STRUCTURE_TYPE_APPLICATION_INFO};
   application.pApplicationName = "gta_sa --diagnose";
   application.apiVersion = VK_API_VERSION_1_3;
   VkInstanceCreateInfo info = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
   info.pApplicationInfo = &application;
-  VkInstance instance = NULL;
-  VkResult result = createInstance ? createInstance(&info, NULL, &instance)
+  VkInstance instance = nullptr;
+  VkResult result = createInstance ? createInstance(&info, nullptr, &instance)
                                    : VK_ERROR_INITIALIZATION_FAILED;
   if (result != VK_SUCCESS) {
     printf("  vkCreateInstance: %d%s\n", (int)result,
@@ -816,7 +822,7 @@ void ReportVulkanDevices(std::vector<std::string> &verdicts) {
                     vkGetPhysicalDeviceQueueFamilyProperties);
 #undef INSTANCE_FUNCTION
   uint32_t count = 0;
-  vkEnumeratePhysicalDevices(instance, &count, NULL);
+  vkEnumeratePhysicalDevices(instance, &count, nullptr);
   std::vector<VkPhysicalDevice> devices(count);
   if (count)
     vkEnumeratePhysicalDevices(instance, &count, &devices[0]);
@@ -846,11 +852,11 @@ void ReportVulkanDevices(std::vector<std::string> &verdicts) {
            VersionText(properties.apiVersion).c_str(),
            driver.driverName[0] ? driver.driverName : "?", driver.driverInfo);
     uint32_t numExtensions = 0;
-    vkEnumerateDeviceExtensionProperties(devices[i], NULL, &numExtensions,
-                                         NULL);
+    vkEnumerateDeviceExtensionProperties(devices[i], nullptr, &numExtensions,
+                                         nullptr);
     std::vector<VkExtensionProperties> extensions(numExtensions);
     if (numExtensions)
-      vkEnumerateDeviceExtensionProperties(devices[i], NULL, &numExtensions,
+      vkEnumerateDeviceExtensionProperties(devices[i], nullptr, &numExtensions,
                                            &extensions[0]);
     bool swapchain = false, push = false;
     for (uint32_t e = 0; e < numExtensions; e++) {
@@ -871,7 +877,7 @@ void ReportVulkanDevices(std::vector<std::string> &verdicts) {
       dynamicRendering = features13.dynamicRendering != VK_FALSE;
     }
     uint32_t numFamilies = 0;
-    vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &numFamilies, NULL);
+    vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &numFamilies, nullptr);
     std::vector<VkQueueFamilyProperties> families(numFamilies);
     if (numFamilies)
       vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &numFamilies,
@@ -901,7 +907,7 @@ void ReportVulkanDevices(std::vector<std::string> &verdicts) {
     verdicts.push_back(usable.empty()
                            ? "Vulkan: no device has what the renderer needs"
                            : "Vulkan: " + usable);
-  vkDestroyInstance(instance, NULL);
+  vkDestroyInstance(instance, nullptr);
 }
 #endif
 
@@ -929,8 +935,9 @@ std::string ProbeSdlGl(bool depthStencil) {
   else {
     GetStringFunction getString =
         (GetStringFunction)SDL_GL_GetProcAddress("glGetString");
-    const char *version = getString ? (const char *)getString(0x1f02) : NULL;
-    const char *renderer = getString ? (const char *)getString(0x1f01) : NULL;
+    const char *version = getString ? (const char *)getString(0x1f02) : nullptr;
+    const char *renderer =
+        getString ? (const char *)getString(0x1f01) : nullptr;
     result = std::string(version ? version : "(no GL_VERSION)") + ", " +
              (renderer ? renderer : "?");
     SDL_GL_DeleteContext(context);
@@ -1005,17 +1012,17 @@ void ReportSdl(std::vector<std::string> &verdicts) {
     SDL_SetHintWithPriority(SDL_HINT_VIDEO_X11_FORCE_EGL,
                             eglHint.empty() ? "0" : eglHint.c_str(),
                             SDL_HINT_OVERRIDE);
-    if (SDL_Vulkan_LoadLibrary(NULL) != 0)
+    if (SDL_Vulkan_LoadLibrary(nullptr) != 0)
       printf("    Vulkan: SDL can't use Vulkan (%s)\n", SDL_GetError());
     else {
       SDL_Window *window =
           SDL_CreateWindow("gta_sa --diagnose", 0, 0, 64, 64,
                            SDL_WINDOW_HIDDEN | SDL_WINDOW_VULKAN);
       unsigned count = 0;
-      if (window && SDL_Vulkan_GetInstanceExtensions(window, &count, NULL)) {
+      if (window && SDL_Vulkan_GetInstanceExtensions(window, &count, nullptr)) {
         std::vector<const char *> names(count);
         SDL_Vulkan_GetInstanceExtensions(window, &count,
-                                         count ? &names[0] : NULL);
+                                         count ? &names[0] : nullptr);
         std::string list;
         for (unsigned e = 0; e < count; e++)
           list += std::string(e ? ", " : "") + names[e];
@@ -1042,7 +1049,7 @@ void PortDiagnosticsSetGL(bool software, const char *format, ...) {
   if (software) {
     // the renderer's name: the third of "version, vendor, renderer"
     const char *renderer = strstr(glText, ", ");
-    renderer = renderer ? strstr(renderer + 2, ", ") : NULL;
+    renderer = renderer ? strstr(renderer + 2, ", ") : nullptr;
     snprintf(softwareRenderer, sizeof(softwareRenderer), "%s",
              renderer ? renderer + 2 : glText);
     char *end = strstr(softwareRenderer, ", ");
@@ -1052,7 +1059,7 @@ void PortDiagnosticsSetGL(bool software, const char *format, ...) {
 }
 
 const char *PortDiagnosticsSoftwareGL() {
-  return softwareRenderer[0] ? softwareRenderer : NULL;
+  return softwareRenderer[0] ? softwareRenderer : nullptr;
 }
 
 // the last line printed (PortDiagnosticsLine)

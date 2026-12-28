@@ -47,14 +47,14 @@ namespace {
 // enumeration
 const DWORD PAD_GUID_SIGNATURE = 0x50414453;
 
-bool trace() { return getenv("GTASA_PORT_TRACE") != NULL; }
+bool trace() { return getenv("GTASA_PORT_TRACE") != nullptr; }
 
 class PadDevice : public IDirectInputDevice8A {
 public:
   PadDevice(int pad, const PortPadInfo &info)
       : references(1), acquired(false),
-        cooperativeFlags(DISCL_NONEXCLUSIVE | DISCL_FOREGROUND), window(NULL),
-        pad(pad), info(info) {
+        cooperativeFlags(DISCL_NONEXCLUSIVE | DISCL_FOREGROUND),
+        window(nullptr), pad(pad), info(info) {
     for (int i = 0; i < PORT_PAD_AXES; i++) {
       rangeMin[i] = 0;
       rangeMax[i] = 65535;
@@ -62,12 +62,12 @@ public:
   }
   virtual ~PadDevice() {}
 
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) {
-    *object = NULL;
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) override {
+    *object = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() { return ++references; }
-  ULONG STDMETHODCALLTYPE Release() {
+  ULONG STDMETHODCALLTYPE AddRef() override { return ++references; }
+  ULONG STDMETHODCALLTYPE Release() override {
     ULONG left = --references;
     if (!left) {
       Unacquire();
@@ -75,22 +75,23 @@ public:
     }
     return left;
   }
-  HRESULT STDMETHODCALLTYPE SetDataFormat(LPCDIDATAFORMAT format) {
+  HRESULT STDMETHODCALLTYPE SetDataFormat(LPCDIDATAFORMAT format) override {
     return format ? DI_OK : DIERR_INVALIDPARAM;
   }
-  HRESULT STDMETHODCALLTYPE SetCooperativeLevel(HWND hwnd, DWORD flags) {
+  HRESULT STDMETHODCALLTYPE SetCooperativeLevel(HWND hwnd,
+                                                DWORD flags) override {
     window = hwnd;
     cooperativeFlags = flags;
     return DI_OK;
   }
-  HRESULT STDMETHODCALLTYPE Unacquire() {
+  HRESULT STDMETHODCALLTYPE Unacquire() override {
     if (!acquired)
       return DI_NOEFFECT;
     acquired = false;
     return DI_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE GetCapabilities(LPDIDEVCAPS caps) {
+  HRESULT STDMETHODCALLTYPE GetCapabilities(LPDIDEVCAPS caps) override {
     int axes = 0;
     for (int i = 0; i < PORT_PAD_AXES; i++)
       if (info.axes & (1u << i))
@@ -106,7 +107,7 @@ public:
     return DI_OK;
   }
   HRESULT STDMETHODCALLTYPE GetProperty(REFGUID property,
-                                        LPDIPROPHEADER header) {
+                                        LPDIPROPHEADER header) override {
     if (&property == &DIPROP_VIDPID && header->dwSize >= sizeof(DIPROPDWORD)) {
       ((DIPROPDWORD *)header)->dwData = (DWORD)info.vendor | (DWORD)info.product
                                                                  << 16;
@@ -123,7 +124,7 @@ public:
     return DIERR_UNSUPPORTED;
   }
   HRESULT STDMETHODCALLTYPE SetProperty(REFGUID property,
-                                        LPCDIPROPHEADER header) {
+                                        LPCDIPROPHEADER header) override {
     if (&property != &DIPROP_RANGE || header->dwSize < sizeof(DIPROPRANGE))
       return DIERR_UNSUPPORTED;
     const DIPROPRANGE *range = (const DIPROPRANGE *)header;
@@ -138,7 +139,7 @@ public:
     return DI_OK;
   }
   HRESULT STDMETHODCALLTYPE GetObjectInfo(LPDIDEVICEOBJECTINSTANCEA instance,
-                                          DWORD object, DWORD how) {
+                                          DWORD object, DWORD how) override {
     if (how != DIPH_BYOFFSET)
       return DIERR_UNSUPPORTED;
     bool found = false;
@@ -156,7 +157,7 @@ public:
     instance->dwOfs = object;
     return DI_OK;
   }
-  HRESULT STDMETHODCALLTYPE Acquire() {
+  HRESULT STDMETHODCALLTYPE Acquire() override {
     PortPadState state;
     if (!PortPadGetState(pad, &state))
       return DIERR_GENERIC; // unplugged
@@ -167,7 +168,7 @@ public:
     acquired = true;
     return DI_OK;
   }
-  HRESULT STDMETHODCALLTYPE Poll() {
+  HRESULT STDMETHODCALLTYPE Poll() override {
     if (!acquired)
       return DIERR_NOTACQUIRED;
     PortPadState state;
@@ -177,7 +178,7 @@ public:
     }
     return DI_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetDeviceState(DWORD size, LPVOID data) {
+  HRESULT STDMETHODCALLTYPE GetDeviceState(DWORD size, LPVOID data) override {
     if (!acquired)
       return DIERR_NOTACQUIRED;
     PortPadState pad;
@@ -187,13 +188,15 @@ public:
     }
     DIJOYSTATE2 state;
     memset(&state, 0, sizeof(state));
-    LONG *axes = &state.lX; // lX to lRz, then the two sliders: DIJOYSTATE2's
-                            // first eight LONGs
+    // lX to lRz, then the two sliders: DIJOYSTATE2's first eight LONGs
+    LONG *axes[PORT_PAD_AXES] = {
+        &state.lX,  &state.lY,  &state.lZ,           &state.lRx,
+        &state.lRy, &state.lRz, &state.rglSlider[0], &state.rglSlider[1]};
     for (int i = 0; i < PORT_PAD_AXES; i++) {
       if (info.axes & (1u << i)) {
         long long span = (long long)rangeMax[i] - rangeMin[i];
-        axes[i] = (LONG)(rangeMin[i] +
-                         ((long long)pad.axes[i] + 32768) * span / 65535);
+        *axes[i] = (LONG)(rangeMin[i] +
+                          ((long long)pad.axes[i] + 32768) * span / 65535);
       }
     }
     for (int i = 0; i < 4; i++)
@@ -308,18 +311,18 @@ private:
 // the pads' half of a DirectInput 8 object: their devices and their enumeration
 class PadDirectInput : public IDirectInput8A {
 public:
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) {
-    *object = NULL;
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void **object) override {
+    *object = nullptr;
     return E_NOINTERFACE;
   }
   // one for the process
-  ULONG STDMETHODCALLTYPE AddRef() { return 1; }
-  ULONG STDMETHODCALLTYPE Release() { return 1; }
+  ULONG STDMETHODCALLTYPE AddRef() override { return 1; }
+  ULONG STDMETHODCALLTYPE Release() override { return 1; }
 
   HRESULT STDMETHODCALLTYPE CreateDevice(REFGUID instance,
                                          LPDIRECTINPUTDEVICE8A *device,
-                                         IUnknown *) {
-    *device = NULL;
+                                         IUnknown *) override {
+    *device = nullptr;
     PortPadInfo info;
     if (instance.Data1 == PAD_GUID_SIGNATURE &&
         PortPadGetInfo(instance.Data2, &info)) {
@@ -331,7 +334,7 @@ public:
 
   HRESULT STDMETHODCALLTYPE EnumDevices(DWORD devType,
                                         LPDIENUMDEVICESCALLBACKA callback,
-                                        LPVOID context, DWORD) {
+                                        LPVOID context, DWORD) override {
     // the pads (all attached); the mouse and keyboard aren't here
     if (devType != DI8DEVCLASS_GAMECTRL && devType != DI8DEVCLASS_ALL)
       return DI_OK;

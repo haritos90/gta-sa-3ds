@@ -97,14 +97,14 @@ protected:
   bool8 m_animsReferenced;                     // 0x6e
   int16 m_timeout;                             // 0x70
 public:
-  CTaskComplexPartner(char *idString, CPed *pPartner, bool8 isLeader,
+  CTaskComplexPartner(const char *idString, CPed *pPartner, bool8 isLeader,
                       float meetDist, bool8 fineTune, int32 numLoops,
                       CVector targetPos);
-  virtual ~CTaskComplexPartner();
-  virtual int GetTaskType() const { return CTaskTypes::TASK_COMPLEX_PARTNER; }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  ~CTaskComplexPartner() override;
+  int GetTaskType() const override { return CTaskTypes::TASK_COMPLEX_PARTNER; }
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   virtual void StreamRequiredAnims();
   virtual void RemoveStreamedAnims();
 
@@ -119,42 +119,41 @@ private:
 
 class CTaskComplexPartnerDeal : public CTaskComplexPartner {
 public:
-  CTaskComplexPartnerDeal(char *idString, CPed *pPartner, bool8 isLeader,
+  CTaskComplexPartnerDeal(const char *idString, CPed *pPartner, bool8 isLeader,
                           float meetDist, CVector targetPos);
-  virtual ~CTaskComplexPartnerDeal();
-  virtual CTask *Clone() const {
-    return new CTaskComplexPartnerDeal((char *)m_idString, m_pPartner,
-                                       m_isLeader, m_meetDist, m_targetPos);
+  ~CTaskComplexPartnerDeal() override;
+  CTask *Clone() const override {
+    return new CTaskComplexPartnerDeal(m_idString, m_pPartner, m_isLeader,
+                                       m_meetDist, m_targetPos);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_PARTNER_DEAL;
   }
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual void StreamRequiredAnims();
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  void StreamRequiredAnims() override;
 
 private:
-  virtual CTask *GetPartnerSequence();
+  CTask *GetPartnerSequence() override;
 };
 
 class CTaskComplexPartnerGreet : public CTaskComplexPartner {
   int32 m_subType; // 0x74
 public:
-  CTaskComplexPartnerGreet(char *idString, CPed *pPartner, bool8 isLeader,
+  CTaskComplexPartnerGreet(const char *idString, CPed *pPartner, bool8 isLeader,
                            float meetDist, int32 subType, CVector targetPos);
-  virtual ~CTaskComplexPartnerGreet();
-  virtual CTask *Clone() const {
-    return new CTaskComplexPartnerGreet((char *)m_idString, m_pPartner,
-                                        m_isLeader, m_meetDist, m_subType,
-                                        m_targetPos);
+  ~CTaskComplexPartnerGreet() override;
+  CTask *Clone() const override {
+    return new CTaskComplexPartnerGreet(m_idString, m_pPartner, m_isLeader,
+                                        m_meetDist, m_subType, m_targetPos);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_PARTNER_GREET;
   }
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual void StreamRequiredAnims();
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  void StreamRequiredAnims() override;
 
 private:
-  virtual CTask *GetPartnerSequence();
+  CTask *GetPartnerSequence() override;
 };
 
 class CTaskComplexPartnerChat : public CTaskComplexPartner {
@@ -165,23 +164,23 @@ protected:
   bool8 m_defaultToNonAudio; // 0x75
   bool8 m_chatStarted;       // 0x76
 public:
-  CTaskComplexPartnerChat(char *idString, CPed *pPartner, bool8 isLeader,
+  CTaskComplexPartnerChat(const char *idString, CPed *pPartner, bool8 isLeader,
                           float meetDist, int32 numLoops, bool8 useAudio,
                           bool8 defaultToNonAudio, CVector targetPos);
-  virtual ~CTaskComplexPartnerChat();
-  virtual CTask *Clone() const {
-    return new CTaskComplexPartnerChat(
-        (char *)m_idString, m_pPartner, m_isLeader, m_meetDist, m_numLoops,
-        m_useAudio, m_defaultToNonAudio, m_targetPos);
+  ~CTaskComplexPartnerChat() override;
+  CTask *Clone() const override {
+    return new CTaskComplexPartnerChat(m_idString, m_pPartner, m_isLeader,
+                                       m_meetDist, m_numLoops, m_useAudio,
+                                       m_defaultToNonAudio, m_targetPos);
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual int GetTaskType() const {
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_PARTNER_CHAT;
   }
 
 private:
-  virtual CTask *GetPartnerSequence();
+  CTask *GetPartnerSequence() override;
 };
 
 // CTaskComplexChat: the speaker ends a dismissal with one of 3 end chat anims,
@@ -203,30 +202,29 @@ class CTaskComplexChat : public CTaskComplex {
 public:
   CTaskComplexChat(bool8 isChatter, CPed *pPartner, int32 stage,
                    Int16 globalSpeechContext);
-  virtual ~CTaskComplexChat();
-  virtual CTask *Clone() const;
-  virtual int GetTaskType() const { return CTaskTypes::TASK_COMPLEX_CHAT; }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  ~CTaskComplexChat() override;
+  CTask *Clone() const override;
+  int GetTaskType() const override { return CTaskTypes::TASK_COMPLEX_CHAT; }
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 };
 
 class CTaskComplexPartnerShove : public CTaskComplexPartner {
 public:
-  CTaskComplexPartnerShove(char *idString, CPed *pPartner, bool8 isLeader,
+  CTaskComplexPartnerShove(const char *idString, CPed *pPartner, bool8 isLeader,
                            float meetDist, int32 numLoops, CVector targetPos);
-  virtual ~CTaskComplexPartnerShove();
-  virtual CTask *Clone() const {
-    return new CTaskComplexPartnerShove((char *)m_idString, m_pPartner,
-                                        m_isLeader, m_meetDist, m_numLoops,
-                                        m_targetPos);
+  ~CTaskComplexPartnerShove() override;
+  CTask *Clone() const override {
+    return new CTaskComplexPartnerShove(m_idString, m_pPartner, m_isLeader,
+                                        m_meetDist, m_numLoops, m_targetPos);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_PARTNER_SHOVE;
   }
 
 private:
-  virtual CTask *GetPartnerSequence();
+  CTask *GetPartnerSequence() override;
 };
 
 // CTaskComplexWalkAlongsidePed seeks its spot for up to 50 seconds, re-checking
@@ -251,18 +249,18 @@ private:
   CVector m_Offset;   // 0x14
 public:
   CTaskComplexWalkAlongsidePed(CPed *pTargetPed, float giveUpDist);
-  virtual ~CTaskComplexWalkAlongsidePed();
-  virtual CTask *Clone() const {
+  ~CTaskComplexWalkAlongsidePed() override;
+  CTask *Clone() const override {
     return new CTaskComplexWalkAlongsidePed(m_pTargetPed, m_giveUpDist);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_WALK_ALONGSIDE_PED;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   CVector GetTargetOffset() { return m_Offset; }
   void SetTargetOffset(CVector offset) { m_Offset = offset; }
 
@@ -286,19 +284,19 @@ class CTaskComplexWaitForPed : public CTaskComplex {
 public:
   CTaskComplexWaitForPed(CPed *pPed, float targetDist, int32 timeout,
                          bool8 lookAtPed);
-  virtual ~CTaskComplexWaitForPed();
-  virtual CTask *Clone() const {
+  ~CTaskComplexWaitForPed() override;
+  CTask *Clone() const override {
     return new CTaskComplexWaitForPed(m_pPed, m_targetDist, m_timeout,
                                       m_lookAtPed);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_WAIT_FOR_PED;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 };
 
 // CTaskComplexBeInCouple: a leader more than 2 units ahead waits up to 20
@@ -333,19 +331,19 @@ private:
 public:
   CTaskComplexBeInCouple(CPed *pPed, bool8 isLeader, bool8 holdHands,
                          bool8 lookAtEachOther, float giveUpDist);
-  virtual ~CTaskComplexBeInCouple();
-  virtual CTask *Clone() const {
+  ~CTaskComplexBeInCouple() override;
+  CTask *Clone() const override {
     return new CTaskComplexBeInCouple(m_pPed, m_isLeader, m_holdHands,
                                       m_lookAtEachOther, m_giveUpDist);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_BE_IN_COUPLE;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   int32 GetPartnerSide(CPed *pPed);
 
 private:

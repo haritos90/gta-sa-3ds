@@ -424,12 +424,6 @@ static const char *aRiflePoorAnimations[] = {
     "RIFLE_crouchload",
 };
 
-// real name unknown: named from its one animation, after aRiflePoorAnimations,
-// which no definition uses (Android has no such array) (was unk_8a8138)
-static const char *aSniperAnimations[] = {
-    "WEAPON_sniper",
-};
-
 static const char *aGrenadeAnimations[] = {
     "WEAPON_start_throw",
     "WEAPON_throwu",
@@ -450,30 +444,6 @@ static const char *aSprayAnimations[] = {
 
 static const char *aGoggleAnimations[] = {
     "goggles_put_on",
-};
-
-// real name unknown: named from its ids (ANIM_ATTACK_1 to ANIM_ATTACK_3); no
-// definition uses it, and Android has no such array (was unk_8a8158)
-static CAnimManager::AnimDescriptor aAttackAnimDescs[] = {
-    {ANIM_ATTACK_1, 0x18},       {ANIM_ATTACK_2, 0x18},
-    {ANIM_ATTACK_EXTRA1, 0x418}, {ANIM_ATTACK_EXTRA2, 0x2},
-    {ANIM_ATTACK_3, 0x58},
-};
-
-// real name unknown: named as aAttackAnimDescs, which it follows with other
-// flags; no definition uses it (was unk_8a8180)
-static CAnimManager::AnimDescriptor aAttackAnimDescsAlt[] = {
-    {ANIM_ATTACK_1, 0x18},      {ANIM_ATTACK_2, 0x18},
-    {ANIM_ATTACK_EXTRA1, 0x18}, {ANIM_ATTACK_EXTRA2, 0x18},
-    {ANIM_ATTACK_3, 0x18},
-};
-
-// real name unknown: named as aAttackAnimDescs, which it follows with other
-// flags; no definition uses it (was unk_8a81a8)
-static CAnimManager::AnimDescriptor aAttackAnimDescsAlt2[] = {
-    {ANIM_ATTACK_1, 0x18},      {ANIM_ATTACK_2, 0x18},
-    {ANIM_ATTACK_EXTRA1, 0x18}, {ANIM_ATTACK_EXTRA2, 0x2},
-    {ANIM_ATTACK_3, 0x18},
 };
 
 static CAnimManager::AnimDescriptor aMovingGunAnimDescs[] = {
@@ -944,182 +914,6 @@ static CAnimManager::AnimDescriptor aFatTiredAnimDescs[] = {
     {ANIM_STD_IDLE_TIRED, 0x16},
 };
 
-// real name unknown: named from its animations; no definition uses it, and
-// Android has no such array (was unk_8a8ccc)
-static const char *aPlayerBackAnimations[] = {
-    "walk_back",   "run_back",  "run_back",
-    "IDLE_STANCE", "roadcross", "walk_start_back",
-};
-
-// real name unknown: named from its animations; no definition uses it, and
-// Android has no such array (was unk_8a8ce4)
-static const char *aPlayerLeftAnimations[] = {
-    "walk_left",   "run_left",  "run_left",
-    "IDLE_STANCE", "roadcross", "walk_start_left",
-};
-
-// real name unknown: named from its animations; no definition uses it, and
-// Android has no such array (was unk_8a8cfc)
-static const char *aPlayerRightAnimations[] = {
-    "walk_right",  "run_right", "run_right",
-    "IDLE_STANCE", "roadcross", "walk_start_right",
-};
-
-// real name unknown: named from its animations; no definition uses it, and
-// Android has no such array (was unk_8a8d14)
-static const char *aPlayerRocketBackAnimations[] = {
-    "walk_rocket_back", "run_rocket_back", "run_rocket_back",
-    "idle_rocket",      "roadcross",       "walkst_rocket_back",
-};
-
-// real name unknown: named from its animations; no definition uses it, and
-// Android has no such array (was unk_8a8d2c)
-static const char *aPlayerRocketLeftAnimations[] = {
-    "walk_rocket_left", "run_rocket_left", "run_rocket_left",
-    "idle_rocket",      "roadcross",       "walkst_rocket_left",
-};
-
-// real name unknown: named from its animations; no definition uses it, and
-// Android has no such array (was unk_8a8d44)
-static const char *aPlayerRocketRightAnimations[] = {
-    "walk_rocket_right", "run_rocket_right", "run_rocket_right",
-    "idle_rocket",       "roadcross",        "walkst_rocket_right",
-};
-
-// real name unknown: named from its animations; no definition uses it, and
-// Android has no such array (was unk_8a8d5c)
-static const char *aPlayerCSawBackAnimations[] = {
-    "walk_csaw_back", "run_csaw_back", "run_csaw_back",
-    "idle_csaw",      "roadcross",     "walkst_csaw_back",
-};
-
-// real name unknown: named from its animations; no definition uses it, and
-// Android has no such array (was unk_8a8d74)
-static const char *aPlayerCSawLeftAnimations[] = {
-    "walk_csaw_left", "run_csaw_left", "run_csaw_left",
-    "idle_csaw",      "roadcross",     "walkst_csaw_left",
-};
-
-// real name unknown: named from its animations; no definition uses it, and
-// Android has no such array (was unk_8a8d8c)
-static const char *aPlayerCSawRightAnimations[] = {
-    "walk_csaw_right", "run_csaw_right", "run_csaw_right",
-    "idle_csaw",       "roadcross",      "walkst_csaw_right",
-};
-// real name unknown: named from its animations, the six of a set as
-// aPlayerBackAnimations has them; no definition uses it (was unk_8a8da4)
-static CAnimManager::AnimDescriptor aPlayerStrafeAnimDescs[] = {
-    {ANIM_STD_WALK, 0x1e2},     {ANIM_STD_RUN, 0x1e2},
-    {ANIM_STD_RUNFAST, 0x1e2},  {ANIM_STD_IDLE, 0x2},
-    {ANIM_STD_ROADCROSS, 0x1c}, {ANIM_STD_STARTWALK, 0xc0},
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8dd4)
-static const char *aMoveShuffleAnimations[] = {
-    "WALK_shuffle", "RUN_civi", "SPRINT_civi", "IDLE_STANCE", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8de8)
-static const char *aMoveOldAnimations[] = {
-    "walk_old", "run_civi", "sprint_civi", "idle_stance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8dfc)
-static const char *aMoveGang1Animations[] = {
-    "walk_gang1", "run_gang1", "sprint_civi", "idle_stance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8e10)
-static const char *aMoveGang2Animations[] = {
-    "walk_gang2", "run_gang1", "sprint_civi", "idle_stance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8e24)
-static const char *aMoveFatAnimations[] = {
-    "walk_fat", "run_civi", "woman_runpanic", "idle_stance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8e38)
-static const char *aMoveFatOldAnimations[] = {
-    "walk_fatold", "run_fatold", "woman_runpanic", "idle_stance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8e4c)
-static const char *aMoveJogAnimations[] = {
-    "JOG_maleA", "run_civi", "sprint_civi", "idle_stance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8e60)
-static const char *aMoveWomanAnimations[] = {
-    "woman_walknorm",   "woman_run", "woman_runpanic",
-    "woman_idlestance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8e74)
-static const char *aMoveWomanShopAnimations[] = {
-    "woman_walkshop", "woman_run", "woman_run", "woman_idlestance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8e88)
-static const char *aMoveWomanBusyAnimations[] = {
-    "woman_walkbusy",   "woman_run", "woman_runpanic",
-    "woman_idlestance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8e9c)
-static const char *aMoveWomanSexyAnimations[] = {
-    "woman_walksexy",   "woman_run", "woman_runpanic",
-    "woman_idlestance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8eb0)
-static const char *aMoveWomanOldAnimations[] = {
-    "woman_walkold",    "woman_run", "woman_runpanic",
-    "woman_idlestance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8ec4)
-static const char *aMoveWomanFatAnimations[] = {
-    "walk_fat", "woman_run", "woman_runpanic", "woman_idlestance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8ed8)
-static const char *aMoveWomanJogAnimations[] = {
-    "JOG_maleB", "woman_run", "woman_runpanic", "woman_idlestance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8eec)
-static const char *aMoveWomanFatOldAnimations[] = {
-    "run_fatold",  "woman_runpanic", "woman_runpanic",
-    "idle_stance", "roadcross",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8f00)
-static const char *aMoveSkateAnimations[] = {
-    "skate_run", "skate_sprint", "skate_sprint", "skate_idle", "skate_idle",
-};
-
-// real name unknown: named from its walk animation; no definition uses it, and
-// Android has no such array (was unk_8a8f14)
-static const char *aMoveLimpAnimations[] = {
-    "LIMP", "LIMP", "LIMP", "idle_tired", "roadcross",
-};
 static const char *aPedStdCarAnimations[] = {
     "CAR_align_LHS",
     "CAR_align_RHS",
@@ -2674,7 +2468,7 @@ const char *ConvertBoneTag2BoneName(int32 boneTag) {
     return "Belly";
   }
 
-  return NULL;
+  return nullptr;
 }
 
 int32 ConvertPedNode2BoneTag(int32 nPedNode) {

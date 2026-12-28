@@ -51,14 +51,13 @@ void CGridRef::GetGridRefPositions(CVector Coors, uint8 *pGridX,
 }
 
 void CGridRef::GetGridRefPositions(uint8 *pGridX, uint8 *pGridY) {
-  CVector posn = FindPlayerCoors();
 
   GetGridRefPositions(FindPlayerCoors(), pGridX, pGridY);
 }
 
-char *CGridRef::GetAreaName(uint8 grid_pos_x, uint8 grid_pos_y) {
+const char *CGridRef::GetAreaName(uint8 grid_pos_x, uint8 grid_pos_y) {
   if (grid_pos_x >= GRIDREF_NUM_SQUARES || grid_pos_y >= GRIDREF_NUM_SQUARES) {
-    return NULL;
+    return nullptr;
   }
 
   return "";

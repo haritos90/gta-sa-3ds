@@ -37,7 +37,10 @@ class CVehicle;
 #define GANG_LEADER_LOST_WANDER_TIME_MIN                                       \
   20000 // real name unknown: with no ped node near
 #define GANG_LEADER_LOST_WANDER_TIME_MAX 60000 // real name unknown
-#define GANG_LEADER_AT_NODE_DIST_SQR 2.0f      // real name unknown
+// how often a standing leader looks for a ped node near: 16 frames at PC's 25
+// fps (its every 16th frame, #5891)
+#define GANG_LEADER_LOST_TEST_MS (16 * 40) // real name unknown
+#define GANG_LEADER_AT_NODE_DIST_SQR 2.0f  // real name unknown
 #define GANG_SHORT_STAND_TIME                                                  \
   500 // real name unknown: the leader's, the followers' and the leaners' short
       // stand
@@ -100,18 +103,18 @@ class CTaskComplexGangLeader : public CTaskComplex {
   bool8 m_animsReferenced;  // 0x34
 public:
   CTaskComplexGangLeader(CPedGroup *);
-  virtual ~CTaskComplexGangLeader();
-  virtual CTask *Clone() const {
+  ~CTaskComplexGangLeader() override;
+  CTask *Clone() const override {
     return new CTaskComplexGangLeader(m_pPedGroup);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_GANG_LEADER;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   virtual void ScanForStuff(CPed *pPed);
   static AnimationId GetRandomGangAmbientAnim(CPed *pPed,
                                               CEntity *objectBeingHeld);
@@ -184,16 +187,16 @@ private:
 
 public:
   CTaskComplexGangFollower(CPedGroup *, CPed *, uint8, CVector, float);
-  virtual ~CTaskComplexGangFollower();
-  virtual CTask *Clone() const;
-  virtual int GetTaskType() const {
+  ~CTaskComplexGangFollower() override;
+  CTask *Clone() const override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_GANG_FOLLOWER;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   CPed *GetLeader() { return m_pLeader; }
   void SetFollowLeader(bool8 val);
   CVector GetOffset();
@@ -206,18 +209,18 @@ class CTaskSimpleGoToPointFine : public CTaskSimpleGoTo {
 
 public:
   CTaskSimpleGoToPointFine(float, CVector, float, CEntity *);
-  virtual ~CTaskSimpleGoToPointFine();
-  virtual CTask *Clone() const {
+  ~CTaskSimpleGoToPointFine() override;
+  CTask *Clone() const override {
     return new CTaskSimpleGoToPointFine(m_moveBlendRatio, m_vTarget,
-                                        m_fTargetRadius, NULL);
+                                        m_fTargetRadius, nullptr);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_GO_TO_POINT_FINE;
   }
   void Finish(CPed *pPed);
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual bool ProcessPed(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  bool ProcessPed(CPed *pPed) override;
   void SetTargetPos(CVector targetPos);
   void SetMoveRatio(float moveRatio);
   static float BaseRatio(eMoveState movestate);
@@ -236,32 +239,32 @@ private:
 
 // 0x58 bytes
 class CTaskComplexTrackEntity : public CTaskComplex {
-  CEntity *m_pEntity;       // 0xc
-  CVector m_offsetPos;      // 0x10
-  bool8 m_useSprint;        // 0x1c
-  int32 m_giveUpTime;       // 0x20
-  float m_nodeRouteDist;    // 0x24
-  float m_giveUpDist;       // 0x28
-  bool8 m_localOffset;      // 0x2c
-  CTaskTimer m_timer;       // 0x30
-  float m_moveBlendRatio;   // 0x3c
-  float m_targetBlendRatio; // 0x40
-  CVector m_targetPos;      // 0x44
-  float m_distToTargetSq;   // 0x50
-  bool8 m_entityStopped;    // 0x54
+  CEntity *m_pEntity;                     // 0xc
+  CVector m_offsetPos;                    // 0x10
+  bool8 m_useSprint;                      // 0x1c
+  int32 m_giveUpTime;                     // 0x20
+  float m_nodeRouteDist;                  // 0x24
+  float m_giveUpDist;                     // 0x28
+  bool8 m_localOffset;                    // 0x2c
+  CTaskTimer m_timer;                     // 0x30
+  float m_moveBlendRatio;                 // 0x3c
+  float m_targetBlendRatio;               // 0x40
+  CVector m_targetPos;                    // 0x44
+  float m_distToTargetSq;                 // 0x50
+  [[maybe_unused]] bool8 m_entityStopped; // 0x54
 public:
   CTaskComplexTrackEntity(CEntity *, CVector, bool8, int32, float, float,
                           bool8);
-  virtual ~CTaskComplexTrackEntity();
-  virtual CTask *Clone() const;
-  virtual int GetTaskType() const {
+  ~CTaskComplexTrackEntity() override;
+  CTask *Clone() const override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_TRACK_ENTITY;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   float GetDistToTargetSq();
   void SetOffsetPos(CVector offsetPos);
 
@@ -349,14 +352,14 @@ private:
   CTaskTimer m_timer;      // 0x38
 public:
   CTaskGangHassleVehicle(CVehicle *, int32, bool8, float, float);
-  virtual ~CTaskGangHassleVehicle();
-  virtual CTask *Clone() const;
-  virtual int GetTaskType() const {
+  ~CTaskGangHassleVehicle() override;
+  CTask *Clone() const override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_GANG_HASSLE_VEHICLE;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   void CalcTargetOffset();
   float GetTargetHeading(CPed *pPed);
 };
@@ -384,17 +387,17 @@ class CTaskGangHasslePed : public CTaskComplex {
   CTaskTimer m_timer;      // 0x20
 public:
   CTaskGangHasslePed(CPed *, int32, int32, int32);
-  virtual ~CTaskGangHasslePed();
-  virtual CTask *Clone() const {
+  ~CTaskGangHasslePed() override;
+  CTask *Clone() const override {
     return new CTaskGangHasslePed(m_pPed, m_hassleType, m_hassleTimeMin,
                                   m_hassleTimeMax);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_GANG_HASSLE_PED;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 };
 
 // CTaskComplexStareAtPed: stands 0.5 to 1.5 seconds between turns, looks at the
@@ -416,14 +419,14 @@ class CTaskComplexStareAtPed : public CTaskComplex {
   bool8 m_animsReferenced; // 0x25
 public:
   CTaskComplexStareAtPed(CPedGroup *, CPed *, int32);
-  virtual ~CTaskComplexStareAtPed();
-  virtual CTask *Clone() const;
-  virtual int GetTaskType() const {
+  ~CTaskComplexStareAtPed() override;
+  CTask *Clone() const override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_STARE_AT_PED;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 };
 
 class CTaskSimpleDoHandSignal : public CTaskSimple {
@@ -431,14 +434,14 @@ class CTaskSimpleDoHandSignal : public CTaskSimple {
 
 public:
   CTaskSimpleDoHandSignal();
-  virtual ~CTaskSimpleDoHandSignal();
-  virtual CTask *Clone() const;
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual int GetTaskType() const {
+  ~CTaskSimpleDoHandSignal() override;
+  CTask *Clone() const override;
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_SIMPLE_DO_HAND_SIGNAL;
   }
-  virtual bool ProcessPed(CPed *pPed);
+  bool ProcessPed(CPed *pPed) override;
 };
 
 // CTaskComplexSignalAtPed's random pause (an initial pause of -1) of up to 2
@@ -454,16 +457,16 @@ class CTaskComplexSignalAtPed : public CTaskComplex {
 
 public:
   CTaskComplexSignalAtPed(CPed *, int32, bool8);
-  virtual ~CTaskComplexSignalAtPed();
-  virtual CTask *Clone() const {
+  ~CTaskComplexSignalAtPed() override;
+  CTask *Clone() const override {
     return new CTaskComplexSignalAtPed(m_pPed, m_initialPause, m_playAnimAtEnd);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_SIGNAL_AT_PED;
   }
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
 };
 
 // CTaskGoToVehicleAndLean: the lean spot 0.5 out from the car's side, gone to
@@ -488,18 +491,18 @@ class CTaskGoToVehicleAndLean : public CTaskComplex {
   CVector m_targetPos;     // 0x18
 public:
   CTaskGoToVehicleAndLean(CVehicle *, int32);
-  virtual ~CTaskGoToVehicleAndLean();
-  virtual CTask *Clone() const {
+  ~CTaskGoToVehicleAndLean() override;
+  CTask *Clone() const override {
     return new CTaskGoToVehicleAndLean(m_pVehicle, m_time);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_GOTO_VEHICLE_AND_LEAN;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   CVector CalcTargetPos(CPed *pPed);
   void DoTidyUp(CPed *pPed);
 };
@@ -516,14 +519,14 @@ class CTaskLeanOnVehicle : public CTaskSimple {
   bool8 m_taskAborted;            // 0x2a
 public:
   CTaskLeanOnVehicle(CEntity *, int32, bool8);
-  virtual ~CTaskLeanOnVehicle();
-  virtual CTask *Clone() const;
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual int GetTaskType() const {
+  ~CTaskLeanOnVehicle() override;
+  CTask *Clone() const override;
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_LEAN_ON_VEHICLE;
   }
-  virtual bool ProcessPed(CPed *pPed);
+  bool ProcessPed(CPed *pPed) override;
 
 private:
   static void FinishAnimCB(CAnimBlendAssociation *pAnim, void *pData);
@@ -546,18 +549,18 @@ class CTaskComplexPassObject : public CTaskComplex {
   CEntity *m_pEntity;  // 0x2c
 public:
   CTaskComplexPassObject(CPed *, bool8);
-  virtual ~CTaskComplexPassObject();
-  virtual CTask *Clone() const {
+  ~CTaskComplexPassObject() override;
+  CTask *Clone() const override {
     return new CTaskComplexPassObject(m_pPed, m_isPasser);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_PASS_OBJECT;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   void AbortIK(CPed *pPed);
 };
 
@@ -573,18 +576,18 @@ class CTaskComplexGangJoinRespond : public CTaskComplex {
   int32 m_attempts;        // 0x10
 public:
   CTaskComplexGangJoinRespond(bool8);
-  virtual ~CTaskComplexGangJoinRespond();
-  virtual CTask *Clone() const {
+  ~CTaskComplexGangJoinRespond() override;
+  CTask *Clone() const override {
     return new CTaskComplexGangJoinRespond(m_response);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_GANG_JOIN_RESPOND;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   // libGTASA's DWARF declares this (TaskGangs.h:763); no libGTASA unit defines
   // it
   static CTask *CreateTask();
@@ -669,18 +672,18 @@ private:
 
 public:
   CTaskComplexProstituteSolicit(CPed *);
-  virtual ~CTaskComplexProstituteSolicit();
-  virtual CTask *Clone() const {
+  ~CTaskComplexProstituteSolicit() override;
+  CTask *Clone() const override {
     return new CTaskComplexProstituteSolicit(m_pPunterPed);
   }
-  virtual int GetTaskType() const {
+  int GetTaskType() const override {
     return CTaskTypes::TASK_COMPLEX_PROSTITUTE_SOLICIT;
   }
-  virtual bool MakeAbortable(CPed *pPed, const int iPriority,
-                             const CEvent *pEvent);
-  virtual CTask *CreateNextSubTask(CPed *pPed);
-  virtual CTask *CreateFirstSubTask(CPed *pPed);
-  virtual CTask *ControlSubTask(CPed *pPed);
+  bool MakeAbortable(CPed *pPed, const int iPriority,
+                     const CEvent *pEvent) override;
+  CTask *CreateNextSubTask(CPed *pPed) override;
+  CTask *CreateFirstSubTask(CPed *pPed) override;
+  CTask *ControlSubTask(CPed *pPed) override;
   static bool IsTaskValid(CPed *pProzzyPed, CPed *pPunterPed);
   static void GetRidOfPlayerProstitute();
   bool IsInSexCamMode() { return m_bSexCamModeEnabled; }

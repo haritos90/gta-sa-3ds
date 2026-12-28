@@ -1,10 +1,6 @@
 #include <rwcore.h>
 #include <time.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/os/win/osintf.c#1 $";
-
 /* The OS interface (the SDK's os/win/osintf.c, rwcore.lib's osintf.obj, which
    has the game's bytes). Android's os/mbr/osintf.cpp has both functions */
 

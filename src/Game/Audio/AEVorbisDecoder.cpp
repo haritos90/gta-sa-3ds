@@ -24,8 +24,8 @@ long vorbisTellCB(void *datasource);
 
 CAEVorbisDecoder::CAEVorbisDecoder(CAEDataStream *dataStream, bool bStream)
     : CAEStreamingDecoder(dataStream), m_bInitialised(false),
-      m_bCheckLength(bStream), m_pDataStream(dataStream), m_pInfo(NULL) {
-  m_pOggFile = NULL;
+      m_bCheckLength(bStream), m_pDataStream(dataStream), m_pInfo(nullptr) {
+  m_pOggFile = nullptr;
   m_Callbacks.read_func = vorbisReadCB;
   m_Callbacks.close_func = vorbisCloseCB;
   m_Callbacks.seek_func = vorbisSeekCB;
@@ -121,7 +121,8 @@ bool CAEVorbisDecoder::Initialise() {
 #else
   m_pOggFile = new OggVorbis_File;
 #endif
-  if (ov_open_callbacks(m_pDataStream, m_pOggFile, NULL, 0, m_Callbacks) == 0) {
+  if (ov_open_callbacks(m_pDataStream, m_pOggFile, nullptr, 0, m_Callbacks) ==
+      0) {
     m_pInfo = ov_info(m_pOggFile, -1);
     m_bInitialised = true;
 #ifdef PLATFORM_3DS
@@ -161,6 +162,8 @@ int vorbisSeekCB(void *datasource, ogg_int64_t offset, int whence) {
   return ((CAEDataStream *)datasource)->Seek((long)offset, whence);
 }
 
+// PC returned nothing after the close (what Close left in eax), which C++
+// leaves undefined; libvorbisfile ignores the result, so 0
 int vorbisCloseCB(void *datasource) {
   if (!datasource)
     return -1;

@@ -1,9 +1,5 @@
 #include <rwcore.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/driver/common/palquant.c#1 $";
-
 /* The octree palette quantiser (the SDK's driver/common/palquant.obj in
    rwcore.lib, stamped 48 build 9044, which has the same bytes as the game).
    Android's palquant.cpp is another version of it (a fixed depth of 5, its own

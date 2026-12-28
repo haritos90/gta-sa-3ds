@@ -54,8 +54,8 @@ CAEAudioChannel::CAEAudioChannel(IDirectSound *pDirectSound, UInt16 channelID,
   m_WaveFormat.nAvgBytesPerSec = (bitsPerSample >> 3) * frequency;
   m_fVol = AE_VOLUME_SILENT;
 
-  m_pDirectSoundBuffer = NULL;
-  m_pDirectSound3DBuffer = NULL;
+  m_pDirectSoundBuffer = nullptr;
+  m_pDirectSound3DBuffer = nullptr;
 
   m_bPaused = false;
   m_bLooping = false;
@@ -81,11 +81,11 @@ CAEAudioChannel::~CAEAudioChannel() {
 
   if (m_pDirectSoundBuffer)
     m_pDirectSoundBuffer->Release();
-  m_pDirectSoundBuffer = NULL;
+  m_pDirectSoundBuffer = nullptr;
 
   if (m_pDirectSound3DBuffer)
     m_pDirectSound3DBuffer->Release();
-  m_pDirectSound3DBuffer = NULL;
+  m_pDirectSound3DBuffer = nullptr;
 }
 
 // Android's place (AEAudioChannel.cpp:36), ahead of IsBufferPlaying: the
@@ -165,7 +165,7 @@ UInt32 CAEAudioChannel::GetCurrentPlaybackPosition() {
   DWORD dwPosition = 0;
 
   if (m_pDirectSoundBuffer)
-    m_pDirectSoundBuffer->GetCurrentPosition(&dwPosition, NULL);
+    m_pDirectSoundBuffer->GetCurrentPosition(&dwPosition, nullptr);
 
   return dwPosition;
 }
@@ -211,7 +211,7 @@ void CAEAudioChannel::SetFrequencyScalingFactor(float fScalingFactor) {
         DWORD dwPosition = 0;
         bool bFadeIn;
 
-        m_pDirectSoundBuffer->GetCurrentPosition(&dwPosition, NULL);
+        m_pDirectSoundBuffer->GetCurrentPosition(&dwPosition, nullptr);
 
         bFadeIn = dwPosition > 0;
         if (bFadeIn)
@@ -264,15 +264,15 @@ Bool8 CAEAudioChannel::SetReverbAndDepth(Int8 Reverb, Int32 Depth) {
 
   if (m_pDirectSoundBuffer && m_pDirectSound3DBuffer &&
       AEAudioHardware.GetEAXState() == 1) {
-    pPropertySet = NULL;
+    pPropertySet = nullptr;
 
     if (m_pDirectSound3DBuffer->QueryInterface(IID_IKsPropertySet,
                                                (void **)&pPropertySet) >= 0) {
       if (pPropertySet->Set(EAXPROPERTYID_EAX40_FXSlot0, EAXREVERB_ENVIRONMENT,
-                            NULL, 0, &aReverbEnvironments[Reverb],
+                            nullptr, 0, &aReverbEnvironments[Reverb],
                             sizeof(aReverbEnvironments[Reverb])) >= 0 &&
-          pPropertySet->Set(EAXPROPERTYID_EAX40_FXSlot0, EAXREVERB_ROOM, NULL,
-                            0, &ScaledDepth, sizeof(ScaledDepth)) >= 0)
+          pPropertySet->Set(EAXPROPERTYID_EAX40_FXSlot0, EAXREVERB_ROOM,
+                            nullptr, 0, &ScaledDepth, sizeof(ScaledDepth)) >= 0)
         bResult = true;
 
       if (pPropertySet)
@@ -289,7 +289,7 @@ void CAEAudioChannel::UpdateEnvironmentWithSoundType(Bool8 bApplyEnvironment) {
 
   if (m_pDirectSoundBuffer && m_pDirectSound3DBuffer &&
       AEAudioHardware.GetEAXState() == 1) {
-    pPropertySet = NULL;
+    pPropertySet = nullptr;
 
     if (m_pDirectSound3DBuffer->QueryInterface(IID_IKsPropertySet,
                                                (void **)&pPropertySet) == 0) {
@@ -297,7 +297,7 @@ void CAEAudioChannel::UpdateEnvironmentWithSoundType(Bool8 bApplyEnvironment) {
       if (bApplyEnvironment)
         Value = EAXSOURCE_DEFAULTROOM;
 
-      pPropertySet->Set(EAXPROPERTYID_EAX40_Source, EAXSOURCE_ROOM, NULL, 0,
+      pPropertySet->Set(EAXPROPERTYID_EAX40_Source, EAXSOURCE_ROOM, nullptr, 0,
                         &Value, sizeof(Value));
 
       if (pPropertySet)

@@ -32,8 +32,8 @@ CCutsceneObject::CCutsceneObject()
   // object, nor PreRender and ProcessControl move it, and cutscene actors and
   // props were missing at random (#5198). PC's 32-bit store clears the whole
   // pointer
-  m_pFrame = NULL;
-  m_pObj = NULL;
+  m_pFrame = nullptr;
+  m_pObj = nullptr;
   SetStatus(STATUS_SIMPLE);
   SetUsesCollision(false);
   m_nFlags.bStreamingDontDelete = true;
@@ -56,7 +56,7 @@ static void FixCutsceneVehiclePipe(int32 index, RpClump *pClump) {
   // libGTASA's DWARF has the names as this function's third static
   // (CutsceneObject.cpp:101, char *[6]; was aWantedCsVehicles at file scope).
   // As a static here its strings come out after the vtable, as at 868abc
-  static char *WantedCsVehiclesHashNames[NUM_WANTED_CS_VEHICLES] = {
+  static const char *WantedCsVehiclesHashNames[NUM_WANTED_CS_VEHICLES] = {
       "cscopcarla92", "cscopcarsf",   "csbravura",
       "CsFireLa",     "csmothership", "CsVoodoo"};
 
@@ -71,7 +71,7 @@ static void FixCutsceneVehiclePipe(int32 index, RpClump *pClump) {
       (CClumpModelInfo *)CModelInfo::GetModelInfo(index);
   for (int32 i = 0; i < NUM_WANTED_CS_VEHICLES; i++) {
     if (pClumpMI->GetHashKey() == WantedCsVehiclesHashTab[i]) {
-      RpClumpForAllAtomics(pClump, ForceVehiclePipeOnAtomicCB, NULL);
+      RpClumpForAllAtomics(pClump, ForceVehiclePipeOnAtomicCB, nullptr);
       return;
     }
   }
@@ -106,7 +106,8 @@ void CCutsceneObject::ProcessControl() {
     return;
   }
 
-  CPhysical::ProcessControl();
+  // a cutscene object skips CObject's own processing, as PC's does
+  CPhysical::ProcessControl(); // NOLINT(bugprone-parent-virtual-call)
 
   if (m_boneIndex) {
     if (m_pObj) {
@@ -166,7 +167,7 @@ void CCutsceneObject::PreRender() {
 
   g_realTimeShadowMan.DoShadowThisFrame(this);
 
-  if (m_pRealTimeShadow == NULL) {
+  if (m_pRealTimeShadow == nullptr) {
     CShadows::StoreShadowForPedObject(
         this,
         CTimeCycle::m_fShadowDisplacementX[CTimeCycle::m_CurrentStoredValue],
@@ -190,7 +191,7 @@ void CCutsceneObject::PreRender() {
   TestCoors.z += 0.5f;
   ReturnValue = CWorld::ProcessVerticalLine(
       TestCoors, TestCoors.z - 5.0f, TestColPoint, TestEntity, true, false,
-      false, false, false, false, NULL);
+      false, false, false, false, nullptr);
   if (ReturnValue) {
     uint8 lighting = TestColPoint.GetLightingB();
     float fLighting = CColTriangle::CalculateLighting(lighting, 0.5f);

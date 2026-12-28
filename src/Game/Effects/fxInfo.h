@@ -60,7 +60,7 @@ class FxInfo_c;
 #define FX_INFO_COLOURBRIGHT_DATA 0x4400
 #define FX_INFO_SMOKE_DATA 0x8001
 
-typedef struct {
+struct EmissionInfo_t {
   float count;
   float radius;
   RwV3d sizeMin;
@@ -72,16 +72,16 @@ typedef struct {
   RwV3d pos;
   float rot[2];
   float weather[4]; // #4452: the wind's and the rain's ranges (min, max)
-} EmissionInfo_t;
+};
 
-typedef struct {
+struct MovementInfo_t {
   RwV3d pos;
   RwV3d vel;
   float rot[4]; // #4452: two rotation speed ranges (min, max), as fxEmitter.cpp
                 // reads them
   bool8 hasFloatInfo;
   bool8 hasUnderwaterInfo;
-} MovementInfo_t;
+};
 
 // RenderInfo_t::colId, how colour2 varies a particle's colour.
 // real names unknown: named as Android's fxInfo.h:80-83, which marks them its
@@ -101,7 +101,7 @@ typedef struct {
 #define FX_TRAIL_CAMERA_RELATIVE                                               \
   2 // the trail's previous point follows the camera's movement
 
-typedef struct {
+struct RenderInfo_t {
   RwRGBA colour;
   RwRGBA colour2;
   int32 colId;
@@ -127,7 +127,7 @@ typedef struct {
   float smokeBright;
   float smokeSize;
   float smokeTime;
-} RenderInfo_t;
+};
 
 class FxInfo_c {
   // FxInfoManager_c's Process*Info and FxEmitterBP_c::IsFxInfoPresent pick the
@@ -174,9 +174,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoEmSize_c : public FxInfo_c {
@@ -189,9 +189,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoEmSpeed_c : public FxInfo_c {
@@ -204,9 +204,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoEmDir_c : public FxInfo_c {
@@ -219,9 +219,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoEmAngle_c : public FxInfo_c {
@@ -234,9 +234,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoEmLife_c : public FxInfo_c {
@@ -249,9 +249,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoEmPos_c : public FxInfo_c {
@@ -264,9 +264,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoEmWeather_c : public FxInfo_c {
@@ -279,9 +279,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoEmRotation_c : public FxInfo_c {
@@ -294,9 +294,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoNoise_c : public FxInfo_c {
@@ -309,9 +309,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoForce_c : public FxInfo_c {
@@ -324,9 +324,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoFriction_c : public FxInfo_c {
@@ -339,9 +339,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoAttractPt_c : public FxInfo_c {
@@ -354,9 +354,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoAttractLine_c : public FxInfo_c {
@@ -369,9 +369,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoGroundCollide_c : public FxInfo_c {
@@ -384,9 +384,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoWind_c : public FxInfo_c {
@@ -399,9 +399,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoJitter_c : public FxInfo_c {
@@ -414,9 +414,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoRotSpeed_c : public FxInfo_c {
@@ -429,9 +429,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoFloat_c : public FxInfo_c {
@@ -444,9 +444,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoUnderwater_c : public FxInfo_c {
@@ -459,9 +459,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoColour_c : public FxInfo_c {
@@ -474,9 +474,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoSize_c : public FxInfo_c {
@@ -489,9 +489,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoSpriteRect_c : public FxInfo_c {
@@ -504,9 +504,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoHeatHaze_c : public FxInfo_c {
@@ -519,9 +519,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoTrail_c : public FxInfo_c {
@@ -534,9 +534,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoFlat_c : public FxInfo_c {
@@ -549,9 +549,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoDir_c : public FxInfo_c {
@@ -564,9 +564,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoAnimTexture_c : public FxInfo_c {
@@ -579,9 +579,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoColourRange_c : public FxInfo_c {
@@ -594,9 +594,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoSelfLit_c : public FxInfo_c {
@@ -609,9 +609,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoColourBright_c : public FxInfo_c {
@@ -624,9 +624,9 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };
 
 class FxInfoSmoke_c : public FxInfo_c {
@@ -639,7 +639,7 @@ public:
   }
 
 private:
-  virtual void Load(s_native fileId, int32 version);
-  virtual void GetValue(float st, float pt, float dt, float len, bool8 useConst,
-                        void *settings);
+  void Load(s_native fileId, int32 version) override;
+  void GetValue(float st, float pt, float dt, float len, bool8 useConst,
+                void *settings) override;
 };

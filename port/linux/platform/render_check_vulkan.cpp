@@ -39,37 +39,39 @@ struct Check {
   uint32_t family;
 
   Check()
-      : instance(0), surface(0), physical(0), device(0), swapchain(0), pool(0),
-        acquired(0), drawn(0), fence(0), family(0) {}
+      : instance(nullptr), surface(VK_NULL_HANDLE), physical(nullptr),
+        device(nullptr), swapchain(VK_NULL_HANDLE), pool(VK_NULL_HANDLE),
+        acquired(VK_NULL_HANDLE), drawn(VK_NULL_HANDLE), fence(VK_NULL_HANDLE),
+        family(0) {}
 
   ~Check() {
     if (device) {
       vkDeviceWaitIdle(device);
       for (size_t i = 0; i < views.size(); i++)
-        vkDestroyImageView(device, views[i], NULL);
+        vkDestroyImageView(device, views[i], nullptr);
       if (fence)
-        vkDestroyFence(device, fence, NULL);
+        vkDestroyFence(device, fence, nullptr);
       if (acquired)
-        vkDestroySemaphore(device, acquired, NULL);
+        vkDestroySemaphore(device, acquired, nullptr);
       if (drawn)
-        vkDestroySemaphore(device, drawn, NULL);
+        vkDestroySemaphore(device, drawn, nullptr);
       if (pool)
-        vkDestroyCommandPool(device, pool, NULL);
+        vkDestroyCommandPool(device, pool, nullptr);
       if (swapchain)
-        vkDestroySwapchainKHR(device, swapchain, NULL);
-      vkDestroyDevice(device, NULL);
+        vkDestroySwapchainKHR(device, swapchain, nullptr);
+      vkDestroyDevice(device, nullptr);
     }
     if (surface)
-      vkDestroySurfaceKHR(instance, surface, NULL);
+      vkDestroySurfaceKHR(instance, surface, nullptr);
     if (instance)
-      vkDestroyInstance(instance, NULL);
+      vkDestroyInstance(instance, nullptr);
   }
 
   bool HasExtension(VkPhysicalDevice candidate, const char *name) {
     uint32_t count = 0;
-    vkEnumerateDeviceExtensionProperties(candidate, NULL, &count, NULL);
+    vkEnumerateDeviceExtensionProperties(candidate, nullptr, &count, nullptr);
     std::vector<VkExtensionProperties> extensions(count);
-    vkEnumerateDeviceExtensionProperties(candidate, NULL, &count,
+    vkEnumerateDeviceExtensionProperties(candidate, nullptr, &count,
                                          extensions.data());
     for (uint32_t i = 0; i < count; i++) {
       if (!strcmp(extensions[i].extensionName, name))
@@ -80,7 +82,7 @@ struct Check {
 
   bool Run() {
     unsigned numExtensions = 0;
-    if (!PortWindowVulkanInstanceExtensions(&numExtensions, NULL)) {
+    if (!PortWindowVulkanInstanceExtensions(&numExtensions, nullptr)) {
       PortLogInfo(
           "render check: the window has no Vulkan instance extensions\n");
       return false;
@@ -95,7 +97,7 @@ struct Check {
     instanceInfo.pApplicationInfo = &application;
     instanceInfo.enabledExtensionCount = numExtensions;
     instanceInfo.ppEnabledExtensionNames = extensions.data();
-    if (!Ok(vkCreateInstance(&instanceInfo, NULL, &instance),
+    if (!Ok(vkCreateInstance(&instanceInfo, nullptr, &instance),
             "vkCreateInstance"))
       return false;
     if (!PortWindowCreateVulkanSurface(instance, &surface))
@@ -105,7 +107,7 @@ struct Check {
     // draws and presents, and VK_KHR_push_descriptor ($GTASA_PORT_VULKAN_DEVICE
     // picks one by its number); each listed
     uint32_t numDevices = 0;
-    vkEnumeratePhysicalDevices(instance, &numDevices, NULL);
+    vkEnumeratePhysicalDevices(instance, &numDevices, nullptr);
     std::vector<VkPhysicalDevice> devices(numDevices);
     vkEnumeratePhysicalDevices(instance, &numDevices, devices.data());
     const char *wanted = getenv("GTASA_PORT_VULKAN_DEVICE");
@@ -124,7 +126,8 @@ struct Check {
           !HasExtension(devices[i], VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME))
         continue;
       uint32_t numFamilies = 0;
-      vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &numFamilies, NULL);
+      vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &numFamilies,
+                                               nullptr);
       std::vector<VkQueueFamilyProperties> families(numFamilies);
       vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &numFamilies,
                                                families.data());
@@ -173,7 +176,7 @@ struct Check {
     deviceInfo.pQueueCreateInfos = &queueInfo;
     deviceInfo.enabledExtensionCount = 2;
     deviceInfo.ppEnabledExtensionNames = deviceExtensions;
-    if (!Ok(vkCreateDevice(physical, &deviceInfo, NULL, &device),
+    if (!Ok(vkCreateDevice(physical, &deviceInfo, nullptr, &device),
             "vkCreateDevice"))
       return false;
     VkQueue queue;
@@ -184,7 +187,8 @@ struct Check {
             "surface capabilities"))
       return false;
     uint32_t numFormats = 0;
-    vkGetPhysicalDeviceSurfaceFormatsKHR(physical, surface, &numFormats, NULL);
+    vkGetPhysicalDeviceSurfaceFormatsKHR(physical, surface, &numFormats,
+                                         nullptr);
     if (!numFormats) {
       PortLogInfo("render check: the surface has no formats\n");
       return false;
@@ -218,11 +222,11 @@ struct Check {
             : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
     swapInfo.presentMode = VK_PRESENT_MODE_FIFO_KHR;
     swapInfo.clipped = VK_TRUE;
-    if (!Ok(vkCreateSwapchainKHR(device, &swapInfo, NULL, &swapchain),
+    if (!Ok(vkCreateSwapchainKHR(device, &swapInfo, nullptr, &swapchain),
             "vkCreateSwapchainKHR"))
       return false;
     uint32_t numImages = 0;
-    vkGetSwapchainImagesKHR(device, swapchain, &numImages, NULL);
+    vkGetSwapchainImagesKHR(device, swapchain, &numImages, nullptr);
     std::vector<VkImage> images(numImages);
     vkGetSwapchainImagesKHR(device, swapchain, &numImages, images.data());
     for (uint32_t i = 0; i < numImages; i++) {
@@ -234,7 +238,7 @@ struct Check {
       view.subresourceRange.levelCount = 1;
       view.subresourceRange.layerCount = 1;
       VkImageView imageView;
-      if (!Ok(vkCreateImageView(device, &view, NULL, &imageView),
+      if (!Ok(vkCreateImageView(device, &view, nullptr, &imageView),
               "vkCreateImageView"))
         return false;
       views.push_back(imageView);
@@ -248,13 +252,14 @@ struct Check {
     VkSemaphoreCreateInfo semaphoreInfo = {
         VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     VkFenceCreateInfo fenceInfo = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-    if (!Ok(vkCreateCommandPool(device, &poolInfo, NULL, &pool),
+    if (!Ok(vkCreateCommandPool(device, &poolInfo, nullptr, &pool),
             "vkCreateCommandPool") ||
-        !Ok(vkCreateSemaphore(device, &semaphoreInfo, NULL, &acquired),
+        !Ok(vkCreateSemaphore(device, &semaphoreInfo, nullptr, &acquired),
             "vkCreateSemaphore") ||
-        !Ok(vkCreateSemaphore(device, &semaphoreInfo, NULL, &drawn),
+        !Ok(vkCreateSemaphore(device, &semaphoreInfo, nullptr, &drawn),
             "vkCreateSemaphore") ||
-        !Ok(vkCreateFence(device, &fenceInfo, NULL, &fence), "vkCreateFence"))
+        !Ok(vkCreateFence(device, &fenceInfo, nullptr, &fence),
+            "vkCreateFence"))
       return false;
     VkCommandBufferAllocateInfo allocate = {
         VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
@@ -266,8 +271,8 @@ struct Check {
             "vkAllocateCommandBuffers"))
       return false;
     uint32_t index;
-    if (!Ok(vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, acquired, 0,
-                                  &index),
+    if (!Ok(vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, acquired,
+                                  VK_NULL_HANDLE, &index),
             "vkAcquireNextImageKHR"))
       return false;
     VkCommandBufferBeginInfo begin = {
@@ -286,7 +291,7 @@ struct Check {
     barrier.subresourceRange.layerCount = 1;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                          VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0,
-                         NULL, 0, NULL, 1, &barrier);
+                         nullptr, 0, nullptr, 1, &barrier);
     VkRenderingAttachmentInfo color = {
         VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     color.imageView = views[index];
@@ -306,8 +311,8 @@ struct Check {
     barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0,
-                         NULL, 1, &barrier);
+                         VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0,
+                         nullptr, 1, &barrier);
     if (!Ok(vkEndCommandBuffer(cmd), "vkEndCommandBuffer"))
       return false;
     VkPipelineStageFlags waitStage =

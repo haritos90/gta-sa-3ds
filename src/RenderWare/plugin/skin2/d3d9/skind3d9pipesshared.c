@@ -8,11 +8,6 @@
 #include "skind3d9.h"
 #include "skind3d9pipesshared.h"
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@@@(#)$Id: "
-    "//RenderWare/dev/rwsdk/plugin/skin2/d3d9/skind3d9pipesshared.c#5 $";
-
 /* The skin plugin's D3D9 pipeline and its node (the SDK's
    plugin/skin2/d3d9/skind3d9pipesshared.obj in rpskin.lib, stamped 48 build
    9044, which has the game's bytes). Android's OpenGL driver has its own, so

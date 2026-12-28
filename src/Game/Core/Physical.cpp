@@ -8,6 +8,7 @@
 #include "../Control/cheat.h"
 #include "../Control/pickups.h"
 #include "../Effects/fx.h"
+#include "../FrontEnd/Frontend.h"
 #include "../Maths/Maths.h"
 #include "../Maths/Rect.h"
 #include "../Maths/matrix.h" // first, by the original's layout: CMatrix::Rotate 541e90 ahead of ColModel.h's 541eb0
@@ -369,7 +370,7 @@ CPhysical::CPhysical() {
   m_vecAverageMoveSpeed = CVector(0.0f, 0.0f, 0.0f);
   m_vecAverageTurnSpeed = CVector(0.0f, 0.0f, 0.0f);
 
-  m_pMovingListNode = NULL;
+  m_pMovingListNode = nullptr;
   m_nNoOfStaticFrames = 0;
   m_nNoOfCollisionRecords = 0;
   // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). PC leaves
@@ -382,14 +383,14 @@ CPhysical::CPhysical() {
   m_LastMaterialToHaveBeenStandingOn = 0;
 
   for (loop = 0; loop < PHYSICAL_MAX_COLLISION_RECORDS; loop++) {
-    m_aCollisionRecordPtrs[loop] = NULL;
+    m_aCollisionRecordPtrs[loop] = nullptr;
   }
 
   // before the impulse here, where Android has it after the vectors: the
   // original stores it right after the loop
   m_nDamagedPieceType = 0;
   m_fDamageImpulseMagnitude = 0.0f;
-  m_pDamageEntity = NULL;
+  m_pDamageEntity = nullptr;
   m_vecDamageNormal = CVector(0.0f, 0.0f, 0.0f);
   m_vecDamagePos = CVector(0.0f, 0.0f, 0.0f);
 
@@ -439,15 +440,15 @@ CPhysical::CPhysical() {
   m_nPhysicalFlags.bRenderScorched = false;
   m_nPhysicalFlags.bDoorHitEndStop = false;
   m_nPhysicalFlags.bCarriedByRope = false;
-  m_pAttachToEntity = NULL;
-  m_pNOCollisionVehicle = NULL;
+  m_pAttachToEntity = nullptr;
+  m_pNOCollisionVehicle = nullptr;
   m_nPhysicalFlags.bDontProcessCollisionOurSelves = false;
 
   RtQuatInit(&m_AttachQuat, 0.0f, 0.0f, 0.0f, 0.0f);
 
   m_lightingFromCollision = 1.0f;
   m_lightingFromPointLights = 0.0f;
-  m_pRealTimeShadow = NULL;
+  m_pRealTimeShadow = nullptr;
 }
 
 CPhysical::~CPhysical() {
@@ -549,6 +550,7 @@ void CPhysical::RemoveAndAdd() {
         pList = &rsector.GetOverlapPedPtrList();
         break;
       case ENTITY_TYPE_OBJECT:
+      default: // a physical is a vehicle, a ped or an object
         pList = &rsector.GetOverlapObjectPtrList();
         break;
       }
@@ -611,7 +613,7 @@ void CPhysical::RemoveFromMovingList() {
   if (m_pMovingListNode) {
     m_pMovingListNode->Remove(CWorld::ms_listMovingEntityPtrs);
     delete m_pMovingListNode;
-    m_pMovingListNode = NULL;
+    m_pMovingListNode = nullptr;
 #ifdef PLATFORM_3DS
     gPortCollisionUnsafeEpoch++;
 #endif
@@ -669,7 +671,6 @@ void CPhysical::ApplyTurnForce(CVector vecForce, CVector vecOffset) {
     return;
 
   CVector vecCOM(0.0f, 0.0f, 0.0f);
-  float fTurnMass; // unused: libGTASA's DWARF declares it
   if (!m_nPhysicalFlags.bHangingPhysics)
     vecCOM = Multiply3x3(GetMatrix(), m_vecCOM);
 
@@ -912,12 +913,8 @@ bool CPhysical::ApplyCollision(CEntity *pEntity, CColPoint &colPoint,
                                float &fImpulseMagnitude) {
   PORT_COLL_SCOPE(PORT_UPDATE_COLL_RESPONSE);
   PORT_COLL_SPLIT_RESPONSE();
-  // The three named constants come first, as the original numbers three more
-  // locals ahead of the ped branch (fmb, 2026-11-24; was FAKEMATCH #1153's
-  // three unused locals): with fewer, its dot product loads m_vecMoveSpeed.x
-  // and multiplies by the normal's x, where the original loads the normal
-  // first. A vehicle hit on a steep slope (a normal below fSteepNormalZ) keeps
-  // only part of the force's z
+  // A vehicle hit on a steep slope (a normal below fSteepNormalZ) keeps only
+  // part of the force's z
   const float fSteepNormalZ = 0.7f;
   const float fSteepForceMult = 0.3f;
   const float fRelVelSqr = 1.0f;
@@ -1001,7 +998,6 @@ bool CPhysical::ApplySoftCollision(CEntity *pEntity, CColPoint &colPoint,
 
   float fSpeedAlongNormal = DotProduct(vecSpeed, vecCollisionNormal);
 
-  float fTurnMass; // unused: libGTASA's DWARF declares it
   CVector vecCOM = Multiply3x3(GetMatrix(), m_vecCOM);
   if (m_nPhysicalFlags.bHangingPhysics)
     vecCOM = CVector(0.0f, 0.0f, 0.0f);
@@ -1061,10 +1057,6 @@ bool CPhysical::ApplySpringCollision(float fSpringStrength,
     return true;
 
   float timeStep = MIN(CTimer::GetTimeStep(), PHYSICAL_SPRING_MAX_TIMESTEP);
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2504).
-  // the original's product is Android's,
-  // timeStep * (fCompression * (m_fMass * 0.008f * 2.0f * fSpringStrength)) *
-  // fSuspensionBias
   fImpulseMagnitude = timeStep *
                       (fCompression * m_fMass * fSpringStrength * 0.016f) *
                       fSuspensionBias;
@@ -1091,10 +1083,6 @@ bool CPhysical::ApplySpringCollisionAlt(
     vecColNormal *= -1.0f;
 
   float timeStep = MIN(CTimer::GetTimeStep(), PHYSICAL_SPRING_MAX_TIMESTEP);
-  // Accepted as readable (maintainer, 2026-11-24; was FAKEMATCH #2504).
-  // the original's product is Android's,
-  // timeStep * (fCompression * (m_fMass * 0.008f * 2.0f * fSpringStrength)) *
-  // fSuspensionBias
   fImpulseMagnitude = timeStep * m_fMass * fCompression * fSpringStrength *
                       fSuspensionBias * 0.016f;
   if (m_nPhysicalFlags.bExtraHeavy)
@@ -1212,14 +1200,14 @@ void CPhysical::DettachEntityFromEntity(float height, float direction,
       pColData->m_nNoOfLines = 0;
       if (CCollision::ProcessColModels(
               GetMatrix(), thisCol, pTempEnt->GetMatrix(),
-              pTempEnt->GetColModel(), CWorld::m_aTempColPts, NULL, NULL,
+              pTempEnt->GetColModel(), CWorld::m_aTempColPts, nullptr, nullptr,
               false))
         m_pNOCollisionVehicle = pTempEnt;
       else if (m_pNOCollisionVehicle == pTempEnt)
-        m_pNOCollisionVehicle = NULL;
+        m_pNOCollisionVehicle = nullptr;
       pColData->m_nNoOfLines = nNumLines;
     } else if (m_pNOCollisionVehicle == pTempEnt)
-      m_pNOCollisionVehicle = NULL;
+      m_pNOCollisionVehicle = nullptr;
   } else
     m_pNOCollisionVehicle = pTempEnt;
 
@@ -1262,7 +1250,7 @@ void CPhysical::DettachEntityFromEntity(float height, float direction,
       CWorld::ms_nAttachedEntities > 0)
     CWorld::ms_nAttachedEntities--;
 #endif
-  m_pAttachToEntity = NULL;
+  m_pAttachToEntity = nullptr;
   RtQuatInit(&m_AttachQuat, 0.0f, 0.0f, 0.0f, 0.0f);
   m_vecAttachPosnOffset = CVector(0.0f, 0.0f, 0.0f);
 }
@@ -1281,13 +1269,13 @@ void CPhysical::DettachAutoAttachedEntity() {
     m_vecTurnSpeed = ((CPhysical *)m_pAttachToEntity)->m_vecTurnSpeed;
   }
 
-  m_pNOCollisionVehicle = NULL;
+  m_pNOCollisionVehicle = nullptr;
 #ifdef PLATFORM_3DS
   if (m_pAttachToEntity && (GetIsTypeVehicle() || GetIsTypeObject()) &&
       CWorld::ms_nAttachedEntities > 0)
     CWorld::ms_nAttachedEntities--;
 #endif
-  m_pAttachToEntity = NULL;
+  m_pAttachToEntity = nullptr;
   RtQuatInit(&m_AttachQuat, 0.0f, 0.0f, 0.0f, 0.0f);
   m_vecAttachPosnOffset = CVector(0.0f, 0.0f, 0.0f);
 
@@ -1297,10 +1285,21 @@ void CPhysical::DettachAutoAttachedEntity() {
 
 float CPhysical::GetLightingFromCol(bool bLightForRender) const {
   float fLight = m_lightingFromCollision;
-  float fAmbientLight = (CTimeCycle::GetAmbientRed_BeforeBrightness() +
-                         CTimeCycle::GetAmbientGreen_BeforeBrightness() +
-                         CTimeCycle::GetAmbientBlue_BeforeBrightness()) *
-                        0.333333f;
+  // PS2 Visuals (#5791): the PS2 has no before-brightness ambient. Its
+  // GetLightingFromCol takes the ambient after the brightness setting, so the
+  // menu's brightness also lights peds and vehicles from the collision's
+  // lighting; PC's leaves them out of it
+  float fAmbientLight;
+  if (GetPS2Visuals())
+    fAmbientLight =
+        (CTimeCycle::GetAmbientRed() + CTimeCycle::GetAmbientGreen() +
+         CTimeCycle::GetAmbientBlue()) *
+        0.333333f;
+  else
+    fAmbientLight = (CTimeCycle::GetAmbientRed_BeforeBrightness() +
+                     CTimeCycle::GetAmbientGreen_BeforeBrightness() +
+                     CTimeCycle::GetAmbientBlue_BeforeBrightness()) *
+                    0.333333f;
   fLight += fAmbientLight;
 
   if (!bLightForRender) {
@@ -1454,6 +1453,7 @@ void CPhysical::Add() {
         pList = &rsector.GetOverlapPedPtrList();
         break;
       case ENTITY_TYPE_OBJECT:
+      default: // a physical is a vehicle, a ped or an object
         pList = &rsector.GetOverlapObjectPtrList();
         break;
       }
@@ -1604,7 +1604,6 @@ bool CPhysical::ApplyCollisionAlt(CEntity *pEntity, CColPoint &colPoint,
     float fSpeedAlongNormal = DotProduct(vecSpeed, vecCollisionNormal);
 
     if (fSpeedAlongNormal < 0.0f) {
-      float fTurnMass = m_fTurnMass; // unused: libGTASA's DWARF declares it
       CVector vecCOM = Multiply3x3(GetMatrix(), m_vecCOM);
       if (m_nPhysicalFlags.bHangingPhysics)
         vecCOM = CVector(0.0f, 0.0f, 0.0f);
@@ -2087,8 +2086,6 @@ bool CPhysical::ApplyFriction(CPhysical *pPhysical, float fAdhesiveLimit,
     }
     return false;
   }
-
-  return false;
 }
 
 bool CPhysical::ProcessShiftSectorList(Int32 x, Int32 y) {
@@ -2099,7 +2096,6 @@ bool CPhysical::ProcessShiftSectorList(Int32 x, Int32 y) {
   CVector vecShiftIncrement;
   CPtrList *pList; // not set to NULL here, unlike Android: the original stores
                    // nothing to it before the switch
-  bool bApplyShift = false;
   bool bSkipTest = false;
   bool bSwitchOffCol = false;
   bool bTreatAsBuilding = false;
@@ -2110,8 +2106,6 @@ bool CPhysical::ProcessShiftSectorList(Int32 x, Int32 y) {
   CVector vecAveNormal(0.0f, 0.0f, 0.0f);
   uint32 nNumNormals = 0;
   float fDeepestCol = 0.0f;
-
-  CEntity *pBoatToRedoProcessEntityCol = NULL;
 
   CVector centre;
 
@@ -2360,7 +2354,7 @@ int32 CPhysical::ProcessEntityCollision(CEntity *pEntity,
   PORT_COLL_SCOPE(PORT_UPDATE_COLL_ENTITY);
   int32 nNoOfCollisions = CCollision::ProcessColModels(
       GetMatrix(), CModelInfo::GetColModel(m_nModelIndex), pEntity->GetMatrix(),
-      pEntity->GetColModel(), aColPoints, NULL, NULL, false);
+      pEntity->GetColModel(), aColPoints, nullptr, nullptr, false);
   if (nNoOfCollisions > 0) {
     AddCollisionRecord(pEntity);
     if (!pEntity->GetIsTypeBuilding())
@@ -2420,7 +2414,7 @@ float CPhysical::ApplyScriptCollision(CVector vecColNormal, float fElasticity,
 }
 
 void CPhysical::PositionAttachedEntity() {
-  if (m_pAttachToEntity == NULL)
+  if (m_pAttachToEntity == nullptr)
     return;
 
   CMatrix newMatrix;
@@ -2546,7 +2540,6 @@ void CPhysical::PositionAttachedEntity() {
   }
 
   if (m_nPhysicalFlags.bHangingPhysics) {
-    CVector vecOrigVel = m_vecMoveSpeed;
     CVector vecDelta = GetPosition() - m_vecAttachTiltOffset;
 
     m_vecAttachTiltOffset = GetPosition();
@@ -2926,7 +2919,6 @@ bool CPhysical::ApplyCollision(CPhysical *pPhysical, CColPoint &colPoint,
   float Vcog;
   float E;
   float Mb, Ma;
-  float TurnMassA, TurnMassB;
   float MassMultA = 1.0f; // libGTASA's location list starts at 1.0f, as the
                           // r15c splice of this initialiser gives (crF)
   float MassMultB = 1.0f;
@@ -2981,11 +2973,6 @@ bool CPhysical::ApplyCollision(CPhysical *pPhysical, CColPoint &colPoint,
 
   CVector vecCOMa = Multiply3x3(GetMatrix(), m_vecCOM);
   CVector vecCOMb = Multiply3x3(pPhysical->GetMatrix(), pPhysical->m_vecCOM);
-  // bPhysicalStatic and fSmashImpulse below name values the text uses: without
-  // them the x term of three DotProduct(m_vecMoveSpeed, normal) and one
-  // MagnitudeSqr's sum come out in another order (cl orders them on its count
-  // of the function's valued locals and temporaries, as in #1153). They replace
-  // FAKEMATCH #2116's dead CVector temporary (pad2, 2026-11-24)
 
   if (m_nPhysicalFlags.bHangingPhysics)
     vecCOMa = CVector(0.0f, 0.0f, 0.0f);
@@ -4321,7 +4308,7 @@ bool CPhysical::ProcessCollisionSectorList(Int32 x, Int32 y)
               return true;
             else if (nNoOfCollisions == 0 && m_pNOCollisionVehicle == pEntity &&
                      this == FindPlayerPed())
-              m_pNOCollisionVehicle = NULL;
+              m_pNOCollisionVehicle = nullptr;
           }
         } else if (pEntity->GetIsTypeBuilding() ||
                    ((CPhysical *)pEntity)
@@ -4577,7 +4564,6 @@ bool CPhysical::ProcessCollisionSectorList(Int32 x, Int32 y)
           nNoOfSoftCollisions = 0;
 
           if (nNoOfCollisions > 0) {
-            bool bDone = false;
             float fMaxImpulseA = 0.0f;
             float fMaxImpulseB = 0.0f;
 
@@ -4604,7 +4590,6 @@ bool CPhysical::ProcessCollisionSectorList(Int32 x, Int32 y)
                 } else if (ApplyCollision(pPhysical, aColPoints[i],
                                           fImpulseMagnitudeA,
                                           fImpulseMagnitudeB)) {
-                  bDone = true;
                   if (fImpulseMagnitudeA > fMaxImpulseA)
                     fMaxImpulseA = fImpulseMagnitudeA;
                   if (fImpulseMagnitudeB > fMaxImpulseB)
@@ -4646,7 +4631,6 @@ bool CPhysical::ProcessCollisionSectorList(Int32 x, Int32 y)
                 } else if (ApplyCollision(pPhysical, aColPoints[i],
                                           fImpulseMagnitudeA,
                                           fImpulseMagnitudeB)) {
-                  bDone = true;
                   if (fImpulseMagnitudeA > fMaxImpulseA)
                     fMaxImpulseA = fImpulseMagnitudeA;
                   if (fImpulseMagnitudeB > fMaxImpulseB)
@@ -4715,7 +4699,6 @@ bool CPhysical::ProcessCollisionSectorList(Int32 x, Int32 y)
                 } else if (ApplyCollision(pPhysical, aColPoints[i],
                                           fImpulseMagnitudeA,
                                           fImpulseMagnitudeB)) {
-                  bDone = true;
                   if (fImpulseMagnitudeA > fMaxImpulseA)
                     fMaxImpulseA = fImpulseMagnitudeA;
                   if (fImpulseMagnitudeB > fMaxImpulseB)
@@ -4778,7 +4761,6 @@ bool CPhysical::ProcessCollisionSectorList(Int32 x, Int32 y)
                 } else if (ApplyCollision(pPhysical, aColPoints[i],
                                           fImpulseMagnitudeA,
                                           fImpulseMagnitudeB)) {
-                  bDone = true;
                   if (fImpulseMagnitudeA > fMaxImpulseA)
                     fMaxImpulseA = fImpulseMagnitudeA;
                   if (fImpulseMagnitudeB > fMaxImpulseB)
@@ -4928,11 +4910,11 @@ bool CPhysical::ProcessCollisionSectorList(Int32 x, Int32 y)
 #endif
       } else if (!bIsTouching) {
         if (m_pNOCollisionVehicle == pEntity && m_pAttachToEntity != pEntity)
-          m_pNOCollisionVehicle = NULL;
+          m_pNOCollisionVehicle = nullptr;
         if (pEntity->GetIsPhysical() &&
             ((CPhysical *)pEntity)->m_pNOCollisionVehicle == this &&
             ((CPhysical *)pEntity)->m_pAttachToEntity != this)
-          ((CPhysical *)pEntity)->m_pNOCollisionVehicle = NULL;
+          ((CPhysical *)pEntity)->m_pNOCollisionVehicle = nullptr;
       }
     }
 
@@ -4949,8 +4931,6 @@ bool CPhysical::ProcessCollisionSectorList_SimpleCar(
   int32 count = 2;
   float fImpulseMagnitudeA = -1.0f, fImpulseMagnitudeB = -1.0f;
   Int32 nNoOfCollisions, i = 0;
-  uint8 nAllHalfSpeedCollisions;
-  bool bSwitchOffCol = false;
 
   if (!GetUsesCollision())
     return false;
@@ -5030,13 +5010,11 @@ bool CPhysical::ProcessCollisionSectorList_SimpleCar(
         CPhysical *pPhysical = (CPhysical *)pEntity;
 
         if (nNoOfCollisions > 0) {
-          bool bDone = false;
 
           if (GetHasContacted() && pEntity->GetHasContacted()) {
             for (i = 0; i < nNoOfCollisions; i++) {
               if (ApplyCollision(pPhysical, aColPoints[i], fImpulseMagnitudeA,
                                  fImpulseMagnitudeB)) {
-                bDone = true;
                 SetDamagedPieceRecord(fImpulseMagnitudeA, pEntity,
                                       aColPoints[i], 1.0f);
                 pPhysical->SetDamagedPieceRecord(fImpulseMagnitudeB, this,
@@ -5054,7 +5032,6 @@ bool CPhysical::ProcessCollisionSectorList_SimpleCar(
             for (i = 0; i < nNoOfCollisions; i++) {
               if (ApplyCollision(pPhysical, aColPoints[i], fImpulseMagnitudeA,
                                  fImpulseMagnitudeB)) {
-                bDone = true;
                 SetDamagedPieceRecord(fImpulseMagnitudeA, pEntity,
                                       aColPoints[i], 1.0f);
                 pPhysical->SetDamagedPieceRecord(fImpulseMagnitudeB, this,
@@ -5087,7 +5064,6 @@ bool CPhysical::ProcessCollisionSectorList_SimpleCar(
             for (i = 0; i < nNoOfCollisions; i++) {
               if (ApplyCollision(pPhysical, aColPoints[i], fImpulseMagnitudeA,
                                  fImpulseMagnitudeB)) {
-                bDone = true;
                 SetDamagedPieceRecord(fImpulseMagnitudeA, pEntity,
                                       aColPoints[i], 1.0f);
                 pPhysical->SetDamagedPieceRecord(fImpulseMagnitudeB, this,
@@ -5113,7 +5089,6 @@ bool CPhysical::ProcessCollisionSectorList_SimpleCar(
             for (i = 0; i < nNoOfCollisions; i++) {
               if (ApplyCollision(pPhysical, aColPoints[i], fImpulseMagnitudeA,
                                  fImpulseMagnitudeB)) {
-                bDone = true;
                 SetDamagedPieceRecord(fImpulseMagnitudeA, pEntity,
                                       aColPoints[i], 1.0f);
                 pPhysical->SetDamagedPieceRecord(fImpulseMagnitudeB, this,
@@ -5149,7 +5124,7 @@ bool CPhysical::ProcessCollisionSectorList_SimpleCar(
 CEntity *CPhysical::AttachEntityToEntity(CEntity *pEnt, CVector vecPos,
                                          CVector vecTilt) {
   if (!pEnt)
-    return NULL;
+    return nullptr;
 
 #ifdef PLATFORM_3DS
   if (m_pAttachToEntity == NULL && (GetIsTypeVehicle() || GetIsTypeObject()))
@@ -5182,7 +5157,7 @@ CEntity *CPhysical::AttachEntityToEntity(CEntity *pEnt, CVector vecPos,
 CEntity *CPhysical::AttachEntityToEntity(CEntity *pEnt, CVector *pVecPos,
                                          RtQuat *pQuat) {
   if (!pEnt)
-    return NULL;
+    return nullptr;
 
 #ifdef PLATFORM_3DS
   if (m_pAttachToEntity == NULL && (GetIsTypeVehicle() || GetIsTypeObject()))
@@ -5249,7 +5224,7 @@ bool CPhysical::CheckCollision() {
   if (GetIsTypePed() && !m_pAttachToEntity && !m_nPhysicalFlags.bSkipLineCol &&
       !m_nPhysicalFlags.bHalfSpeedCollision &&
       !m_nPhysicalFlags.bForceHitReturnFalse) {
-    ((CPed *)this)->m_pGroundPhysical = NULL;
+    ((CPed *)this)->m_pGroundPhysical = nullptr;
     if (((CPed *)this)->GetIsStanding()) {
       ((CPed *)this)->m_nPedFlags.bIsStanding = false;
       ((CPed *)this)->SetWasStanding(true);
@@ -5790,13 +5765,13 @@ void CPhysical::ProcessCollision() {
       pWheelRatios = ((CAutomobile *)pVeh)->m_aWheelRatios;
       pGroundOffsets = ((CAutomobile *)pVeh)->m_aGroundOffsets;
       for (Int32 C = 0; C < MAX_WHEELS; C++)
-        ((CAutomobile *)pVeh)->m_aGroundPhysicalPtrs[C] = NULL;
+        ((CAutomobile *)pVeh)->m_aGroundPhysicalPtrs[C] = nullptr;
     } else {
       pWheelColPoints = ((CBike *)pVeh)->m_aWheelColPoints;
       pWheelRatios = ((CBike *)pVeh)->m_aWheelRatios;
       pGroundOffsets = ((CBike *)pVeh)->m_aGroundOffsets;
       for (Int32 C = 0; C < NUM_BIKE_WHEEL_LINES; C++)
-        ((CBike *)pVeh)->m_aGroundPhysicalPtrs[C] = NULL;
+        ((CBike *)pVeh)->m_aGroundPhysicalPtrs[C] = nullptr;
     }
 
     CColModel &Col = GetColModel();

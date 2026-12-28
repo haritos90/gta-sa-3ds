@@ -46,7 +46,7 @@ public:
   // PC clears m_pPrevious here, not in the constructor: CPhysical::RemoveAndAdd
   // and Add store it after the new's null check
   void Add(CEntryInfoList &list) {
-    m_pPrevious = NULL;
+    m_pPrevious = nullptr;
     m_pNext = list.m_pHead;
     if (list.m_pHead)
       list.m_pHead->m_pPrevious = this;

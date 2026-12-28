@@ -399,7 +399,7 @@ int32 CFileMgr::Read(s_native file, char *data, int32 size)
 {
     return Fails(OPERATION_READ, openName) ? 0 : (int32)fread(data, 1, size, Stream(file));
 }
-int32 CFileMgr::Write(s_native file, char *data, int32 size)
+int32 CFileMgr::Write(s_native file, const char *data, int32 size)
 {
     // A full card takes a part of the block.
     return (int32)fwrite(data, 1, Fails(OPERATION_WRITE, openName) ? size / 2 : size, Stream(file));
@@ -428,6 +428,8 @@ char *InitUserDirectories() { return userDirectory; }
 const char *PortGameUserDirectory() { return userDirectory; }
 void PortDiagEvent(const char *, const char *) {}
 void PortDiagFailure(const char *, const char *, int) {}
+extern "C" char GxtErrorString[GXT_ERROR_STRING_LENGTH] = "";
+extern "C" UInt16 foreign_table[128] = {0};
 
 extern "C" BOOL WINAPI DeleteFileA(LPCSTR name) { return unlink(HostPath(name).c_str()) == 0; }
 extern "C" BOOL WINAPI MoveFileExA(LPCSTR from, LPCSTR to, DWORD flags)

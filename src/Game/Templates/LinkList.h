@@ -21,7 +21,7 @@ private:
 
 template <typename T> class CLinkList {
 public:
-  CLinkList() { m_pStore = NULL; }
+  CLinkList() { m_pStore = nullptr; }
   void Init(int32 size);
   void Shutdown();
   void Clear();
@@ -75,7 +75,7 @@ template <typename T> inline void CLinkList<T>::Init(int32 size) {
 
 template <typename T> inline void CLinkList<T>::Shutdown() {
   delete[] m_pStore;
-  m_pStore = NULL;
+  m_pStore = nullptr;
 }
 
 // its copies record the local pLink (LinkList.h:128) and no GetNext
@@ -98,7 +98,7 @@ template <typename T> inline CLink<T> *CLinkList<T>::Insert(const T &item) {
     m_firstLink.Insert(pNewLink);
     return pNewLink;
   }
-  return NULL;
+  return nullptr;
 }
 
 template <typename T>
@@ -116,7 +116,7 @@ inline CLink<T> *CLinkList<T>::InsertSorted(const T &item) {
     pLink->m_pPrev->Insert(pNewLink);
     return pNewLink;
   }
-  return NULL;
+  return nullptr;
 }
 
 // New (#5827): InsertSorted's insertion with the place already found, before
@@ -131,7 +131,7 @@ inline CLink<T> *CLinkList<T>::InsertBefore(CLink<T> *pNext, const T &item) {
     pNext->m_pPrev->Insert(pNewLink);
     return pNewLink;
   }
-  return NULL;
+  return nullptr;
 }
 
 template <typename T> inline void CLinkList<T>::Remove(CLink<T> *pLink) {

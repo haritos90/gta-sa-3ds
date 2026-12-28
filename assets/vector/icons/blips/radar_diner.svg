@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- radar_diner: hand-built from shapes (Android 64x64 reference). Diner: soft-drink cup (pink, horizontal gradient), white lid and straw.
+     viewBox units are source texels. Layers bottom to top. The hidden, locked "reference" layers hold the
+     source bitmaps (PC and Android): show them to edit against; tools/export.py strips them. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="64" height="64" viewBox="0 0 64 64" version="1.1" id="radar_diner">
+  <defs>
+    <g id="cup">
+      <rect id="straw" x="28" y="6" width="6" height="16"/>
+      <path id="lid" d="M10,20 H54 Q56,20 56,22 V27 Q56,29 54,29 H10 Q8,29 8,27 V22 Q8,20 10,20 Z"/>
+      <path id="cup-body" d="M12,29 H52 L48,55 H16 Z"/>
+    </g>
+    <linearGradient id="cup-shade" x1="12" y1="0" x2="52" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff3f68"/>
+      <stop offset="0.5" stop-color="#ff88aa"/>
+      <stop offset="1" stop-color="#ff4c74"/>
+    </linearGradient>
+    <linearGradient id="lid-metal" x1="0" y1="6" x2="0" y2="29" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#dfe2e6"/>
+      <stop offset="1" stop-color="#a9aeb5"/>
+    </linearGradient>
+  </defs>
+  <g id="outline" inkscape:groupmode="layer" inkscape:label="outline #000000 (the cup stroked 11)" style="fill:#000000;stroke:#000000;stroke-width:11;stroke-linejoin:round">
+    <use xlink:href="#cup"/>
+  </g>
+  <g id="cup" inkscape:groupmode="layer" inkscape:label="cup (gradient #cup-shade)" style="fill:url(#cup-shade)">
+    <path d="M12,29 H52 L48,55 H16 Z"/>
+  </g>
+  <g id="lid" inkscape:groupmode="layer" inkscape:label="lid and straw (gradient #lid-metal)" style="fill:url(#lid-metal)">
+    <rect x="28" y="6" width="6" height="16"/>
+    <path d="M10,20 H54 Q56,20 56,22 V27 Q56,29 54,29 H10 Q8,29 8,27 V22 Q8,20 10,20 Z"/>
+  </g>
+</svg>

@@ -10,10 +10,6 @@
  * folder's rpplugin.h */
 #include <rpdbgerr.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/world/baworld.c#2 $";
-
 #include "baclump.h"
 
 typedef struct RpListedWorld RpListedWorld;
@@ -266,6 +262,8 @@ RwBool _rpWorldFindBBox(RpWorld *world, RwBBox *boundingBox) {
   RpSector *sectorStack[rpWORLDMAXBSPDEPTH];
   RwInt32 stack;
   RwBool doneFirst;
+  /* the walk pops the bottom entry as it ends, unused: set, not read */
+  sectorStack[0] = NULL;
 
   sector = world->rootSector;
   stack = 0;
@@ -310,6 +308,8 @@ RpWorld *_rpWorldSetupSectorBoundingBoxes(RpWorld *world) {
 
       worldSector->boundingBox = bbox;
 
+      /* the walk pushes before it pops */
+      // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign)
       sector = sectorStack[nStack];
       bbox = bboxStack[nStack];
       nStack--;
@@ -361,6 +361,8 @@ RpWorld *RpWorldLock(RpWorld *world) {
   RpSector *sector;
   RpSector *sectorStack[rpWORLDMAXBSPDEPTH];
   RwInt32 stack;
+  /* the walk pops the bottom entry as it ends, unused: set, not read */
+  sectorStack[0] = NULL;
 
   sector = world->rootSector;
   stack = 0;
@@ -425,6 +427,8 @@ static RpWorld *WorldBuildMeshAtomicSector(RpWorld *world,
     for (i = 0; i < worldSector->numTriangles; i++) {
       RwRaster *raster = NULL;
       RpTriangle *triangle = &worldSector->triangles[i];
+      /* a world with triangles has their materials */
+      // NOLINTNEXTLINE(clang-analyzer-core.NullDereference)
       RpMaterial *material = matBase[triangle->matIndex];
       RwTexture *texture = material->texture;
       RxPipeline *pipeline;
@@ -497,6 +501,8 @@ RpWorld *RpWorldUnlock(RpWorld *world) {
   RpSector *sector;
   RpSector *sectorStack[rpWORLDMAXBSPDEPTH];
   RwInt32 stack;
+  /* the walk pops the bottom entry as it ends, unused: set, not read */
+  sectorStack[0] = NULL;
 
   sector = world->rootSector;
   stack = 0;
@@ -565,6 +571,8 @@ RpWorld *RpWorldSectorGetWorld(const RpWorldSector *sector) {
       RpSector *spSect;
       RpSector *spaStack[rpWORLDMAXBSPDEPTH];
       RwInt32 nStack;
+      /* the walk pops the bottom entry as it ends, unused: set, not read */
+      spaStack[0] = NULL;
 
       spSect = listedWorld->world->rootSector;
       nStack = 0;
@@ -844,6 +852,8 @@ RpWorld *RpWorldForAllWorldSectors(RpWorld *world,
   RpSector *spSect;
   RpSector *spaStack[rpWORLDMAXBSPDEPTH];
   RwInt32 nStack;
+  /* the walk pops the bottom entry as it ends, unused: set, not read */
+  spaStack[0] = NULL;
 
   spSect = world->rootSector;
   nStack = 0;

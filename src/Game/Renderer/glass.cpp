@@ -150,12 +150,6 @@ void CFallingGlassPane::Update() {
                                             vecTemp);
 
       if (!bWindScreen) {
-        // Accepted as the original's: RV, PC's own code excludes mobile's form
-        // (maintainer, 2026-11-20, #3296; was FAKEMATCH #3489).
-        // libGTASA's DWARF declares colGlass as a CRGBA (232; Android's
-        // CRGBA(255, 255, 255, 32)): this binary stores the four bytes here,
-        // and its CRGBA constructor is out of line (color.cpp, 7170c0); with
-        // `CRGBA colGlass(...)` cl differs (157 bytes)
         RwRGBA colGlass = {255, 255, 255, 32};
         float size;
 
@@ -182,7 +176,7 @@ CFallingGlassPane *CGlass::FindFreePane() {
     }
   }
 
-  return NULL;
+  return nullptr;
 }
 
 void CGlass::AskForObjectToBeRenderedInGlass(CEntity *pEntity) {
@@ -218,7 +212,7 @@ void CGlass::RenderHiLightPolys() {
                      (void *)RwTextureGetRaster(gpShadowExplosionTex));
 
     if (RwIm3DTransform(TempVertexBuffer.m_3d, TempBufferVerticesStoredHiLight,
-                        NULL, rwIM3D_VERTEXUV)) {
+                        nullptr, rwIM3D_VERTEXUV)) {
       RwIm3DRenderIndexedPrimitive(rwPRIMTYPETRILIST, TempBufferRenderIndexList,
                                    TempBufferIndicesStoredHiLight);
       RwIm3DEnd();
@@ -239,7 +233,7 @@ void CGlass::RenderShatteredPolys() {
     if (RwIm3DTransform(&TempVertexBuffer.m_3d[GLASS_SHATTERED_FIRST_VERTEX],
                         TempBufferVerticesStoredShattered -
                             GLASS_SHATTERED_FIRST_VERTEX,
-                        NULL, rwIM3D_VERTEXUV)) {
+                        nullptr, rwIM3D_VERTEXUV)) {
       RwIm3DRenderIndexedPrimitive(
           rwPRIMTYPETRILIST,
           &TempBufferRenderIndexList[GLASS_SHATTERED_FIRST_INDEX],
@@ -262,7 +256,7 @@ void CGlass::RenderReflectionPolys() {
     if (RwIm3DTransform(&TempVertexBuffer.m_3d[GLASS_REFLECTION_FIRST_VERTEX],
                         TempBufferVerticesStoredReflection -
                             GLASS_REFLECTION_FIRST_VERTEX,
-                        NULL, rwIM3D_VERTEXUV)) {
+                        nullptr, rwIM3D_VERTEXUV)) {
       RwIm3DRenderIndexedPrimitive(
           rwPRIMTYPETRILIST,
           &TempBufferRenderIndexList[GLASS_REFLECTION_FIRST_INDEX],
@@ -328,23 +322,6 @@ void CGlass::Update() {
   for (C = 0; C < NUM_GLASS_PANES; C++) {
     if (aGlassPanes[C].Active) {
       aGlassPanes[C].Update();
-    }
-  }
-
-  // FAKEMATCH (#4216): a guessed dead block that only holds the function in
-  // cl's emission order, as CheckGrid's does (the bytes are the same without
-  // it). libGTASA has no rows between the update's call (148) and the closing
-  // brace (164), and its DWARF keeps no local but C. The original's copy
-  // (71b0d0) comes out in cl's second pass, after FindWindowSectorList, so this
-  // used a header inline the unit's late batch holds: CPlaceable::GetPosition
-  // does (with nothing here it comes out in the first pass, ahead of
-  // WindowRespondsToSoftCollision). The pane drawing and the `if (0)` are
-  // guesses (DebugLine3D can't be an empty inline: Debug.h)
-  if (0) {
-    for (C = 0; C < NUM_GLASS_PANES; C++) {
-      if (aGlassPanes[C].Active)
-        CDebug::DebugLine3D(aGlassPanes[C].Matrix.GetTranslate(),
-                            TheCamera.GetPosition(), 0, 0);
     }
   }
 }
@@ -550,7 +527,7 @@ void CGlass::GeneratePanesForWindow(UInt32 TypeOfAccident, CVector BaseCoors,
   SideScale = SideLength / SideRepetitions;
 
   OurGroundZ = CWorld::FindGroundZFor3DCoord(BaseCoors.x, BaseCoors.y,
-                                             BaseCoors.z, &bGround, NULL);
+                                             BaseCoors.z, &bGround, nullptr);
 
   if (!bGround) {
     OurGroundZ = BaseCoors.z - 2.0f;
@@ -775,16 +752,16 @@ void CGlass::CarWindscreenShatters(CVehicle *pVehicle, bool bExplosion) {
   CColModel &colModel = pVehicle->GetColModel();
   CCollisionData *pColData = colModel.GetCollisionData();
 
-  if (pColData == NULL || pColData->m_nNoOfTriangles < 2) {
+  if (pColData == nullptr || pColData->m_nNoOfTriangles < 2) {
     return;
   }
 
-  CColTriangle *pTri1 = NULL, *pTri2 = NULL;
+  CColTriangle *pTri1 = nullptr, *pTri2 = nullptr;
   int16 nTriIndex1 = -1;
 
   for (int i = 0; i < pColData->m_nNoOfTriangles; i++) {
     if (g_surfaceInfos.IsGlass(pColData->m_pTriangleArray[i].m_nSurfaceType)) {
-      if (pTri1 == NULL) {
+      if (pTri1 == nullptr) {
         pTri1 = &pColData->m_pTriangleArray[i];
         nTriIndex1 = i;
       } else {
@@ -794,13 +771,13 @@ void CGlass::CarWindscreenShatters(CVehicle *pVehicle, bool bExplosion) {
     }
   }
 
-  if (pTri2 == NULL) {
+  if (pTri2 == nullptr) {
     return;
   }
 
   CCollision::CalculateTrianglePlanes(&colModel);
 
-  if (pColData->m_pTrianglePlaneArray == NULL) {
+  if (pColData->m_pTrianglePlaneArray == nullptr) {
     return;
   }
 
@@ -876,7 +853,7 @@ void CGlass::CarWindscreenShatters(CVehicle *pVehicle, bool bExplosion) {
 
 bool CGlass::HasGlassBeenShatteredAtCoors(float CoorsX, float CoorsY,
                                           float CoorsZ) {
-  CEntity *pNearestGlassEnt = NULL;
+  CEntity *pNearestGlassEnt = nullptr;
   float ClosestDist = GLASS_SHATTERED_SEARCH_DIST;
   float MinX, MinY, MaxX, MaxY;
   Int32 nLeft, nTop, nRight, nBottom, LoopX, LoopY;
@@ -940,11 +917,11 @@ void CGlass::Render() {
   RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
   RwRenderStateSet(rwRENDERSTATETEXTUREFILTER, (void *)rwFILTERLINEAR);
   RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)TRUE);
-  RwRenderStateSet(
-      rwRENDERSTATEFOGCOLOR,
-      (void *)RWRGBALONG(CTimeCycle::m_CurrentColours.m_nSkyBottomRed,
-                         CTimeCycle::m_CurrentColours.m_nSkyBottomGreen,
-                         CTimeCycle::m_CurrentColours.m_nSkyBottomBlue, 255));
+  RwRenderStateSet(rwRENDERSTATEFOGCOLOR,
+                   (void *)(uintptr_t)RWRGBALONG(
+                       CTimeCycle::m_CurrentColours.m_nSkyBottomRed,
+                       CTimeCycle::m_CurrentColours.m_nSkyBottomGreen,
+                       CTimeCycle::m_CurrentColours.m_nSkyBottomBlue, 255));
   RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDONE);
   RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDONE);
   RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)TRUE);

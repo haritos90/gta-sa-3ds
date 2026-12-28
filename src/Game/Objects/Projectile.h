@@ -8,5 +8,5 @@
 class CProjectile : public CObject {
 public:
   CProjectile(int32 nModelIndex);
-  virtual ~CProjectile(); // vtable 0
+  ~CProjectile() override; // vtable 0
 };

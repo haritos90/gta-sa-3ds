@@ -1,7 +1,7 @@
 // Partial: declarations are added as decompiled units need them.
 #pragma once
 
-typedef void *OSMutex;
+using OSMutex = void *;
 
 // defined in OS_AND/ANDThread.cpp; this header declaring them is unconfirmed
 OSMutex OS_MutexCreate(const char *name);

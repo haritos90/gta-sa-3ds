@@ -7,13 +7,13 @@
 
 static bool Shader(GLenum type, const char *source) {
   GLuint shader = glCreateShader(type);
-  PortGLShaderSource(shader, 1, &source, NULL);
+  PortGLShaderSource(shader, 1, &source, nullptr);
   glCompileShader(shader);
   GLint compiled = 0;
   glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
   if (!compiled) {
     char log[2048];
-    glGetShaderInfoLog(shader, sizeof(log), NULL, log);
+    glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
     fprintf(stderr, "shader: %s\n", log);
   }
   glDeleteShader(shader);
@@ -37,7 +37,7 @@ int main(int argc, char **argv) {
   for (int attempt = 0; attempt < 2; ++attempt) {
     SDL_Window *window = SDL_CreateWindow(
         "GLAD test", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
-    SDL_GLContext context = window ? SDL_GL_CreateContext(window) : NULL;
+    SDL_GLContext context = window ? SDL_GL_CreateContext(window) : nullptr;
     if (!context || !PortLoadGL(SDL_GL_GetProcAddress, desktop)) {
       fprintf(stderr, "context/GLAD load failed: %s\n", SDL_GetError());
       if (context)

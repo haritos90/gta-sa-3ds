@@ -24,8 +24,8 @@
 
 CAETrackLoader::CAETrackLoader()
     : m_bInitialised(false), m_numTracks(0), m_numPacks(0),
-      m_pTrackLookupTable(NULL), m_pStreamPackTable(NULL),
-      m_bStreamsOnDvd(false), m_pDvdGamePath(NULL) {}
+      m_pTrackLookupTable(nullptr), m_pStreamPackTable(nullptr),
+      m_bStreamsOnDvd(false), m_pDvdGamePath(nullptr) {}
 
 CAETrackLoader::~CAETrackLoader() {
   if (m_pTrackLookupTable)
@@ -100,13 +100,14 @@ bool CAETrackLoader::Initialise() {
 
 bool CAETrackLoader::LoadStreamPackTable() {
   DWORD dwSize, dwRead = 0;
-  HANDLE file = CreateFileA("AUDIO\\CONFIG\\STRMPAKS.DAT", GENERIC_READ,
-                            FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+  HANDLE file =
+      CreateFileA("AUDIO\\CONFIG\\STRMPAKS.DAT", GENERIC_READ, FILE_SHARE_READ,
+                  nullptr, OPEN_EXISTING, 0, nullptr);
 
   if (file == INVALID_HANDLE_VALUE)
     return false;
 
-  dwSize = GetFileSize(file, NULL);
+  dwSize = GetFileSize(file, nullptr);
   if (dwSize == 0 || dwSize == INVALID_FILE_SIZE) {
     CloseHandle(file);
     return false;
@@ -119,10 +120,10 @@ bool CAETrackLoader::LoadStreamPackTable() {
     return false;
   }
 
-  if (!ReadFile(file, m_pStreamPackTable, dwSize, &dwRead, NULL) ||
+  if (!ReadFile(file, m_pStreamPackTable, dwSize, &dwRead, nullptr) ||
       dwRead != dwSize) {
     CMemoryMgr::Free(m_pStreamPackTable);
-    m_pStreamPackTable = NULL;
+    m_pStreamPackTable = nullptr;
     CloseHandle(file);
     return false;
   }
@@ -136,13 +137,14 @@ bool CAETrackLoader::LoadStreamPackTable() {
 
 bool CAETrackLoader::LoadTrackLookupTable() {
   DWORD dwRead = 0;
-  HANDLE file = CreateFileA("AUDIO\\CONFIG\\TRAKLKUP.DAT", GENERIC_READ,
-                            FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+  HANDLE file =
+      CreateFileA("AUDIO\\CONFIG\\TRAKLKUP.DAT", GENERIC_READ, FILE_SHARE_READ,
+                  nullptr, OPEN_EXISTING, 0, nullptr);
 
   if (file == INVALID_HANDLE_VALUE)
     return false;
 
-  DWORD dwSize = GetFileSize(file, NULL);
+  DWORD dwSize = GetFileSize(file, nullptr);
   if (dwSize == 0 || dwSize == INVALID_FILE_SIZE) {
     CloseHandle(file);
     return false;
@@ -155,10 +157,10 @@ bool CAETrackLoader::LoadTrackLookupTable() {
     return false;
   }
 
-  if (!ReadFile(file, m_pTrackLookupTable, dwSize, &dwRead, NULL) ||
+  if (!ReadFile(file, m_pTrackLookupTable, dwSize, &dwRead, nullptr) ||
       dwRead != dwSize) {
     CMemoryMgr::Free(m_pTrackLookupTable);
-    m_pTrackLookupTable = NULL;
+    m_pTrackLookupTable = nullptr;
     CloseHandle(file);
     return false;
   }
@@ -174,10 +176,10 @@ CAEDataStream *CAETrackLoader::GetDataStream(unsigned int TrackID) {
   char *fileName;
 
   if (TrackID >= m_numTracks)
-    return NULL;
+    return nullptr;
 
   if (m_pTrackLookupTable[TrackID].PackFile >= m_numPacks)
-    return NULL;
+    return nullptr;
 
   unsigned int size;
 
@@ -227,7 +229,7 @@ CAEDataStream *CAETrackLoader::GetDataStream(unsigned int TrackID) {
     if (stream)
       delete stream;
 
-    stream = NULL;
+    stream = nullptr;
   }
 
   return stream;
@@ -237,10 +239,10 @@ tTrackHeader *CAETrackLoader::ReadTrackHeader(unsigned int TrackID) {
   char *fileName;
 
   if (TrackID >= m_numTracks)
-    return NULL;
+    return nullptr;
 
   if (m_pTrackLookupTable[TrackID].PackFile >= m_numPacks)
-    return NULL;
+    return nullptr;
 
   int size;
 

@@ -534,6 +534,18 @@
     <ClCompile Include="..\..\src\Game\Core\UserSettings.cpp">
       <Filter>src\Game\Core</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\Game\Core\PS2Assets.cpp">
+      <Filter>src\Game\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\Game\SaveLoad\SaveTranslation.cpp">
+      <Filter>src\Game\SaveLoad</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\Game\SaveLoad\SaveTranslationCore.cpp">
+      <Filter>src\Game\SaveLoad</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\Game\Core\PS2Disc.cpp">
+      <Filter>src\Game\Core</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\Game\Core\Crime.cpp">
       <Filter>src\Game\Core</Filter>
     </ClCompile>
@@ -594,6 +606,9 @@
     <ClCompile Include="..\..\src\Game\Core\Main.cpp">
       <Filter>src\Game\Core</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\Game\Core\GtasamfGame.cpp">
+      <Filter>src\Game\Core</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\Game\Core\GtasamfUi.cpp">
       <Filter>src\Game\Core</Filter>
     </ClCompile>
@@ -607,6 +622,9 @@
       <Filter>src\Game\Core</Filter>
     </ClCompile>
     <ClCompile Include="..\..\src\Game\Core\Pad.cpp">
+      <Filter>src\Game\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\Game\Core\PlayerPads.cpp">
       <Filter>src\Game\Core</Filter>
     </ClCompile>
     <ClCompile Include="..\..\src\Game\Core\Physical.cpp">
@@ -945,6 +963,12 @@
     <ClCompile Include="..\..\src\Game\Pipes\PC_PlantsMgr_overlay.cpp">
       <Filter>src\Game\Pipes</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\src\Game\Pipes\BuildingLightingPS2.cpp">
+      <Filter>src\Game\Pipes</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\Game\Pipes\VehicleShinePS2.cpp">
+      <Filter>src\Game\Pipes</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\src\Game\Ragdoll\BoneNode.cpp">
       <Filter>src\Game\Ragdoll</Filter>
     </ClCompile>
@@ -988,6 +1012,12 @@
       <Filter>src\Game\Renderer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\src\Game\Renderer\PadGlyphs.cpp">
+      <Filter>src\Game\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\Game\Renderer\FontGlyphs.cpp">
+      <Filter>src\Game\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\Game\Renderer\VectorArt.cpp">
       <Filter>src\Game\Renderer</Filter>
     </ClCompile>
     <ClCompile Include="..\..\src\Game\Renderer\glass.cpp">
@@ -1210,6 +1240,9 @@
       <Filter>src\Game\Text</Filter>
     </ClCompile>
     <ClCompile Include="..\..\src\Game\Text\text.cpp">
+      <Filter>src\Game\Text</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\Game\Text\Utf8.cpp">
       <Filter>src\Game\Text</Filter>
     </ClCompile>
     <ClCompile Include="..\..\src\Game\Vehicles\Automobile.cpp">
@@ -1726,6 +1759,21 @@
     <ClInclude Include="..\..\src\Game\Core\UserSettings.h">
       <Filter>src\Game\Core</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\src\Game\Core\PS2Assets.h">
+      <Filter>src\Game\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\Core\PS2DiscFiles.h">
+      <Filter>src\Game\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\SaveLoad\SaveTranslation.h">
+      <Filter>src\Game\SaveLoad</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\SaveLoad\SaveTranslationCore.h">
+      <Filter>src\Game\SaveLoad</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\Core\PS2Disc.h">
+      <Filter>src\Game\Core</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\src\Game\Core\Crime.h">
       <Filter>src\Game\Core</Filter>
     </ClInclude>
@@ -1786,6 +1834,9 @@
     <ClInclude Include="..\..\src\Game\Core\Main.h">
       <Filter>src\Game\Core</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\src\Game\Core\GtasamfGame.h">
+      <Filter>src\Game\Core</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\src\Game\Core\GtasamfUi.h">
       <Filter>src\Game\Core</Filter>
     </ClInclude>
@@ -1802,6 +1853,9 @@
       <Filter>src\Game\Core</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Core\Pad.h">
+      <Filter>src\Game\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\Core\PlayerPads.h">
       <Filter>src\Game\Core</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Core\Physical.h">
@@ -2113,10 +2167,13 @@
     <ClInclude Include="..\..\src\Game\Pipes\PC_PlantsMgr.h">
       <Filter>src\Game\Pipes</Filter>
     </ClInclude>
-    <ClInclude Include="..\..\src\Game\precompiled.h">
-      <Filter>src\Game</Filter>
+    <ClInclude Include="..\..\src\Game\Pipes\BuildingLightingPS2.h">
+      <Filter>src\Game\Pipes</Filter>
     </ClInclude>
-    <ClInclude Include="..\..\src\Game\precompiled_anim.h">
+    <ClInclude Include="..\..\src\Game\Pipes\VehicleShinePS2.h">
+      <Filter>src\Game\Pipes</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\precompiled.h">
       <Filter>src\Game</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\precompiled_empty.h">
@@ -2192,6 +2249,12 @@
       <Filter>src\Game\Renderer</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Renderer\PadGlyphs.h">
+      <Filter>src\Game\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\Renderer\FontGlyphs.h">
+      <Filter>src\Game\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\Renderer\VectorArt.h">
       <Filter>src\Game\Renderer</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Renderer\glass.h">
@@ -2414,6 +2477,9 @@
       <Filter>src\Game\Text</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Text\text.h">
+      <Filter>src\Game\Text</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\src\Game\Text\Utf8.h">
       <Filter>src\Game\Text</Filter>
     </ClInclude>
     <ClInclude Include="..\..\src\Game\Vehicles\Automobile.h">

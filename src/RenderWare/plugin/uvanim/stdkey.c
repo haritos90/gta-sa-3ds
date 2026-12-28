@@ -3,11 +3,6 @@
 #include <rtanim.h>
 #include <rwcore.h>
 
-/* The file's RCS id, which the exe holds with these bytes: hanim's stdkey.c's,
- * which the uvanim files were made from */
-static const char rcsid[] =
-    "@@@@(#)$Id: //RenderWare/dev/rwsdk/plugin/hanim/stdkey.c#27 $";
-
 RpUVAnimKeyFrame *RpUVAnimKeyFrameInit(const RtAnimAnimation *animation,
                                        RpUVAnimKeyFrame *keyFrame,
                                        RpUVAnimKeyFrame *prevFrame, RwReal time,

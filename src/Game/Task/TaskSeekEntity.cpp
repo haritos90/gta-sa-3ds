@@ -150,8 +150,8 @@ CTaskComplexFollowLeaderInFormation::CTaskComplexFollowLeaderInFormation(
 CTaskComplexFollowLeaderInFormation::CTaskComplexFollowLeaderInFormation(
     CPedGroup *pPedGroup, CPed *pLeader, const CVector &vOffset,
     const float fMaxDistanceToLeader)
-    : m_pPedGroup(pPedGroup), m_pLeader(pLeader), m_iMoveState(PEDMOVE_WALK),
-      m_vOffset(vOffset), m_fMaxDistanceToLeader(fMaxDistanceToLeader) {
+    : m_pPedGroup(pPedGroup), m_pLeader(pLeader), m_vOffset(vOffset),
+      m_iMoveState(PEDMOVE_WALK), m_fMaxDistanceToLeader(fMaxDistanceToLeader) {
   if (m_pLeader) {
     REGREF(m_pLeader, (CEntity **)&m_pLeader);
   }
@@ -167,7 +167,7 @@ CTaskComplexFollowLeaderInFormation::~CTaskComplexFollowLeaderInFormation() {
 
 CTask *CTaskComplexFollowLeaderInFormation::CreateNextSubTask(CPed *pPed) {
   const eMoveState eLeaderMoveState = m_pLeader->GetMoveState();
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_COMPLEX_SEEK_ENTITY:
     if (eLeaderMoveState == PEDMOVE_STILL || eLeaderMoveState == PEDMOVE_NONE)
@@ -209,7 +209,7 @@ CTask *CTaskComplexFollowLeaderInFormation::CreateFirstSubTask(CPed *pPed) {
 
 CTask *CTaskComplexFollowLeaderInFormation::ControlSubTask(CPed *pPed) {
   CTask *pReturnTask = m_pSubTask;
-  if (m_pLeader == NULL) {
+  if (m_pLeader == nullptr) {
     pReturnTask = CreateSubTask(CTaskTypes::TASK_FINISHED, pPed);
   } else if (m_pSubTask->GetTaskType() == CTaskTypes::TASK_SIMPLE_CAR_DRIVE) {
   } else if (m_pLeader->m_nPedFlags.bInVehicle && m_pLeader->m_pMyVehicle) {
@@ -222,7 +222,8 @@ CTask *CTaskComplexFollowLeaderInFormation::ControlSubTask(CPed *pPed) {
         vDiff.FromSubtract(pPed->GetPosition(), m_pLeader->GetPosition());
         if (vDiff.MagnitudeSqr() >
             m_fMaxDistanceToLeader * m_fMaxDistanceToLeader) {
-          if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL)) {
+          if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE,
+                                        nullptr)) {
             CTaskSimpleStandStill taskStandStill(0, false, false, 8.0f);
             taskStandStill.ProcessPed(pPed);
             pReturnTask = CreateSubTask(CTaskTypes::TASK_SIMPLE_PAUSE, pPed);
@@ -231,7 +232,7 @@ CTask *CTaskComplexFollowLeaderInFormation::ControlSubTask(CPed *pPed) {
       }
     } else if (m_pSubTask->GetTaskType() ==
                CTaskTypes::TASK_SIMPLE_STAND_STILL) {
-      if (CPedGroups::GetPedsGroup(pPed) == NULL) {
+      if (CPedGroups::GetPedsGroup(pPed) == nullptr) {
         CVector vDiff;
         float d2 = m_pLeader->m_pMyVehicle->GetBoundRadius() *
                    m_pLeader->m_pMyVehicle->GetBoundRadius();
@@ -240,12 +241,13 @@ CTask *CTaskComplexFollowLeaderInFormation::ControlSubTask(CPed *pPed) {
         if (diff2 < d2) {
           if (m_pLeader->m_pMyVehicle->m_nNumPassengers <
               m_pLeader->m_pMyVehicle->m_nMaxPassengers) {
-            if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL))
+            if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE,
+                                          nullptr))
               pReturnTask = CreateSubTask(
                   CTaskTypes::TASK_COMPLEX_ENTER_CAR_AS_PASSENGER, pPed);
           }
         } else if (diff2 < m_fMaxDistanceToLeader * m_fMaxDistanceToLeader) {
-          if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL))
+          if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr))
             pReturnTask =
                 CreateSubTask(CTaskTypes::TASK_COMPLEX_SEEK_ENTITY, pPed);
         }
@@ -254,7 +256,7 @@ CTask *CTaskComplexFollowLeaderInFormation::ControlSubTask(CPed *pPed) {
   } else {
     if (m_pSubTask->GetTaskType() ==
         CTaskTypes::TASK_COMPLEX_ENTER_CAR_AS_PASSENGER) {
-      if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL))
+      if (m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr))
         pReturnTask = CreateFirstSubTask(pPed);
     } else if (m_pSubTask->GetTaskType() == CTaskTypes::TASK_SIMPLE_PAUSE ||
                m_pSubTask->GetTaskType() ==
@@ -272,7 +274,7 @@ CTask *CTaskComplexFollowLeaderInFormation::ControlSubTask(CPed *pPed) {
 CTask *
 CTaskComplexFollowLeaderInFormation::CreateSubTask(const int iSubTaskType,
                                                    const CPed *pPed) {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   switch (iSubTaskType) {
   case CTaskTypes::TASK_COMPLEX_SEEK_ENTITY: {
     pSubTask = new TTaskComplexSeekEntityXYOffset(
@@ -326,10 +328,10 @@ CTaskComplexFollowLeaderInFormation::CreateSubTask(const int iSubTaskType,
     pSubTask = new CTaskSimplePause(FOLLOW_LEADER_PAUSE_TIME);
     break;
   case CTaskTypes::TASK_SIMPLE_CAR_DRIVE:
-    pSubTask = new CTaskSimpleCarDrive(pPed->m_pMyVehicle, NULL, false);
+    pSubTask = new CTaskSimpleCarDrive(pPed->m_pMyVehicle, nullptr, false);
     break;
   case CTaskTypes::TASK_FINISHED:
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   default:
     break;
@@ -351,7 +353,7 @@ CTaskComplexFollowLeaderAnyMeans::~CTaskComplexFollowLeaderAnyMeans() {
 }
 
 CTask *CTaskComplexFollowLeaderAnyMeans::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_COMPLEX_SEEK_ENTITY_ANY_MEANS:
     if (pPed->m_nPedFlags.bInVehicle)
@@ -384,8 +386,8 @@ CTask *CTaskComplexFollowLeaderAnyMeans::CreateFirstSubTask(CPed *pPed) {
 }
 
 CTask *CTaskComplexFollowLeaderAnyMeans::ControlSubTask(CPed *pPed) {
-  if (m_pLeader == NULL)
-    return NULL;
+  if (m_pLeader == nullptr)
+    return nullptr;
 
   CTask *pReturnTask = m_pSubTask;
   if (pReturnTask->GetTaskType() ==
@@ -398,7 +400,7 @@ CTask *CTaskComplexFollowLeaderAnyMeans::ControlSubTask(CPed *pPed) {
 
 CTask *CTaskComplexFollowLeaderAnyMeans::CreateSubTask(const int iSubTaskType,
                                                        const CPed *pPed) const {
-  CTask *pSubTask = NULL;
+  CTask *pSubTask = nullptr;
   switch (iSubTaskType) {
   case CTaskTypes::TASK_COMPLEX_SEEK_ENTITY_ANY_MEANS: {
     pSubTask = new TTaskComplexSeekEntityAnyMeansXYOffset(m_pLeader);
@@ -423,7 +425,7 @@ CTask *CTaskComplexFollowLeaderAnyMeans::CreateSubTask(const int iSubTaskType,
         CTaskComplexFollowLeaderInFormation::ms_fMaxDistanceToLeader);
     break;
   case CTaskTypes::TASK_FINISHED:
-    pSubTask = NULL;
+    pSubTask = nullptr;
     break;
   default:
     break;
@@ -456,19 +458,19 @@ CTaskComplexSeekEntityAiming::~CTaskComplexSeekEntityAiming() {
 // (docs/decompiling.md, "Statements the asm shows"); clang drops a redundant
 // store, rows and all (#3423).
 CTask *CTaskComplexSeekEntityAiming::CreateNextSubTask(CPed *pPed) {
-  CTask *pNextSubTask = NULL;
+  CTask *pNextSubTask = nullptr;
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_COMPLEX_SEEK_ENTITY:
-    if (m_pTargetEntity == NULL) {
-      pNextSubTask = NULL;
+    if (m_pTargetEntity == nullptr) {
+      pNextSubTask = nullptr;
       break;
     }
     pNextSubTask = new CTaskSimpleStandStill(
         SEEK_ENTITY_AIMING_STAND_STILL_TIME, false, false, 8.0f);
     break;
   case CTaskTypes::TASK_SIMPLE_STAND_STILL:
-    if (m_pTargetEntity == NULL) {
-      pNextSubTask = NULL;
+    if (m_pTargetEntity == nullptr) {
+      pNextSubTask = nullptr;
       break;
     }
     pNextSubTask = new TTaskComplexSeekEntityStandard(
@@ -491,7 +493,7 @@ CTask *CTaskComplexSeekEntityAiming::CreateFirstSubTask(CPed *pPed) {
         TTaskComplexSeekEntityStandard::ms_fFollowNodeThresholdHeightChange,
         true, true);
   }
-  return NULL;
+  return nullptr;
 }
 
 CTask *CTaskComplexSeekEntityAiming::ControlSubTask(CPed *pPed) {
@@ -504,7 +506,7 @@ CTask *CTaskComplexSeekEntityAiming::ControlSubTask(CPed *pPed) {
   switch (m_pSubTask->GetTaskType()) {
   case CTaskTypes::TASK_COMPLEX_SEEK_ENTITY:
     if (f2 < m_fAimRadius * m_fAimRadius) {
-      if (pTask == NULL) {
+      if (pTask == nullptr) {
         pPed->GetPedIntelligence()->AddTaskSecondaryAttack(
             new CTaskSimpleUseGun(m_pTargetEntity, CVector(0.0f, 0.0f, 0.0f),
                                   GCOMMAND_AIM, 1, false));
@@ -525,7 +527,7 @@ CTask *CTaskComplexSeekEntityAiming::ControlSubTask(CPed *pPed) {
       pTaskUseGun->ControlGun(pPed, m_pTargetEntity, GCOMMAND_AIM);
     }
     if (f2 >= m_fSeekRadius * m_fSeekRadius) {
-      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, NULL);
+      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_LEISURE, nullptr);
     }
     break;
   default:
@@ -535,9 +537,9 @@ CTask *CTaskComplexSeekEntityAiming::ControlSubTask(CPed *pPed) {
 }
 
 CTaskComplexFollowPedFootsteps::CTaskComplexFollowPedFootsteps(CPed *pTargetPed)
-    : CTaskComplex(), m_pTargetPed(pTargetPed), m_MoveState(PEDMOVE_WALK),
+    : CTaskComplex(), m_pTargetPed(pTargetPed),
       m_LastTime(CTimer::GetTimeInMilliseconds()), m_LastLosTime(0),
-      m_bLastLosClear(false), m_PointRoute(NULL) {
+      m_PointRoute(nullptr), m_MoveState(PEDMOVE_WALK), m_bLastLosClear(false) {
   if (m_pTargetPed) {
     REGREF(m_pTargetPed, (CEntity **)&m_pTargetPed);
   }
@@ -551,7 +553,7 @@ CTaskComplexFollowPedFootsteps::~CTaskComplexFollowPedFootsteps() {
   TIDYREF(m_pTargetPed, (CEntity **)&m_pTargetPed);
   if (m_PointRoute) {
     delete m_PointRoute;
-    m_PointRoute = NULL;
+    m_PointRoute = nullptr;
   }
 }
 
@@ -571,10 +573,10 @@ const float CTaskComplexFollowPedFootsteps::ms_fSeekEntityRadius = 8.0f;
 
 CTask *CTaskComplexFollowPedFootsteps::CreateSubTask(const int iTaskType,
                                                      const CPed *pPed) {
-  if (m_pTargetPed == NULL || m_PointRoute == NULL)
-    return NULL;
+  if (m_pTargetPed == nullptr || m_PointRoute == nullptr)
+    return nullptr;
 
-  CTask *p = NULL;
+  CTask *p = nullptr;
   switch (iTaskType) {
   case CTaskTypes::TASK_SIMPLE_STAND_STILL:
     p = new CTaskSimpleStandStill(FOLLOW_FOOTSTEPS_STAND_STILL_TIME, false,
@@ -603,7 +605,7 @@ CTask *CTaskComplexFollowPedFootsteps::CreateSubTask(const int iTaskType,
     p = new CTaskSimpleHitHead();
     break;
   case CTaskTypes::TASK_FINISHED:
-    p = NULL;
+    p = nullptr;
     break;
   default:
     break;
@@ -612,7 +614,7 @@ CTask *CTaskComplexFollowPedFootsteps::CreateSubTask(const int iTaskType,
 }
 
 CTask *CTaskComplexFollowPedFootsteps::CreateNextSubTask(CPed *pPed) {
-  if (m_pTargetPed == NULL)
+  if (m_pTargetPed == nullptr)
     return CreateSubTask(CTaskTypes::TASK_FINISHED, pPed);
 
   switch (m_pSubTask->GetTaskType()) {
@@ -663,7 +665,7 @@ CTask *CTaskComplexFollowPedFootsteps::ControlSubTask(CPed *pPed) {
   int32 newTaskType = CTaskTypes::TASK_NONE;
   CTask *pNewSubTask = m_pSubTask;
 
-  if (m_pTargetPed == NULL || m_PointRoute == NULL ||
+  if (m_pTargetPed == nullptr || m_PointRoute == nullptr ||
       !m_pTargetPed->IsAlive()) {
     newTaskType = CTaskTypes::TASK_FINISHED;
   } else if (m_pSubTask->GetTaskType() ==
@@ -764,7 +766,7 @@ CTask *CTaskComplexFollowPedFootsteps::ControlSubTask(CPed *pPed) {
   }
 
   if (newTaskType != CTaskTypes::TASK_NONE &&
-      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, NULL))
+      m_pSubTask->MakeAbortable(pPed, ABORT_PRIORITY_URGENT, nullptr))
     pNewSubTask = CreateSubTask(newTaskType, pPed);
   return pNewSubTask;
 }

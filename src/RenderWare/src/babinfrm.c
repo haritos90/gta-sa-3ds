@@ -3,10 +3,6 @@
 #include "baframe.h"
 #include "plcore/baerr.h"
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/babinfrm.c#1 $";
-
 /* how near orthonormal a streamed frame's matrix has to be to lose its identity
  * flag */
 #define rwFRAMESTREAMORTHONORMALTOLERANCE                                      \

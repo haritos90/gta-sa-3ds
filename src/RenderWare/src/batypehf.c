@@ -1,9 +1,5 @@
 #include <rwcore.h>
 
-/* The file's RCS id, which the exe holds with these bytes */
-static const char rcsid[] =
-    "@@(#)$Id: //RenderWare/RW36Active/rwsdk/src/batypehf.c#1 $";
-
 void _rwObjectHasFrameSetFrame(void *object, RwFrame *frame) {
   RwObjectHasFrame *ohf = (RwObjectHasFrame *)object;
 

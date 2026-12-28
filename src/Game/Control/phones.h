@@ -39,7 +39,7 @@
 
 class CEntity;
 
-typedef enum {
+enum ePhoneState {
   VACANT,
   OCCUPIED,
   DESTROYED,
@@ -50,7 +50,7 @@ typedef enum {
   SCRIPT_QUIET_MESSAGEONCE,
   SCRIPT_QUIET_MESSAGEREPEATEDLY,
   SCRIPT_RINGING_NOMESSAGE,
-} ePhoneState;
+};
 
 class CPhone {
 public:

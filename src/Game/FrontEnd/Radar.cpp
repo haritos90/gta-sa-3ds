@@ -1380,7 +1380,7 @@ void CRadar::CalculateCachedSinCos() {
 
 int32 CRadar::SetCoordBlip(eBlipType BlpType, CVector vecPosition,
                            UInt32 nColour, eBlipDisplay DispFlag,
-                           Char *pScriptName) {
+                           const Char *pScriptName) {
   UInt32 Index = 0;
 
   // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page). The trace
@@ -1421,7 +1421,7 @@ int32 CRadar::SetCoordBlip(eBlipType BlpType, CVector vecPosition,
 
 int32 CRadar::SetShortRangeCoordBlip(eBlipType BlpType, CVector vecPosition,
                                      UInt32 nColour, eBlipDisplay DispFlag,
-                                     Char *pScriptName) {
+                                     const Char *pScriptName) {
   Int32 UniqueIndex, ActualIndex;
 
   UniqueIndex =
@@ -1435,7 +1435,7 @@ int32 CRadar::SetShortRangeCoordBlip(eBlipType BlpType, CVector vecPosition,
 
 int32 CRadar::SetEntityBlip(eBlipType BlpType, Int32 IndexInPool,
                             UInt32 nColour, eBlipDisplay DispFlag,
-                            Char *pScriptName) {
+                            const Char *pScriptName) {
   UInt32 Index = 0;
 
   // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as
@@ -1839,7 +1839,7 @@ UInt32 CRadar::GetRadarTraceColour(UInt32 nColourIndex, bool8 bBrightness,
 
 void CRadar::DrawRotatingRadarSprite(CSprite2d *pSprite, float fXPos,
                                      float fYPos, float angle, UInt32 Width,
-                                     UInt32 Height, CRGBA colour) {
+                                     UInt32 Height, const CRGBA &colour) {
   if (FrontEndMenuManager.DisplayingMap) {
     fXPos = MAP_SCREEN_X(fXPos);
     fYPos = HUD_MULT_Y * fYPos;

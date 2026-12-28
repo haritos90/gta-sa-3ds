@@ -46,8 +46,8 @@ void CMenuSystem::Initialise() {
   CurrentMenuInUse = 0;
 }
 
-uint8 CMenuSystem::CreateNewMenu(uint8 type, char *Header, float x, float y,
-                                 float column_size, uint8 num_columns,
+uint8 CMenuSystem::CreateNewMenu(uint8 type, const char *Header, float x,
+                                 float y, float column_size, uint8 num_columns,
                                  bool8 input, bool8 border, uint8 orientation) {
   uint8 this_menu_id;
   // A fix of PC's own bug (#5338, GTA_FIXES: the wiki's Fixes page). PC gives a
@@ -184,6 +184,8 @@ void CMenuSystem::Process(int8 menu_num) {
       }
     }
 
+    // CurrentMenuInUse is a menu index, checked by the callers
+    // NOLINTNEXTLINE(clang-analyzer-security.ArrayBound)
     if (MenuInUse[CurrentMenuInUse]) {
 #ifdef PLATFORM_3DS
       DisplayLower(CurrentMenuInUse, true, help_shift);
@@ -655,13 +657,11 @@ void CMenuSystem::DisplayStandardMenu(uint8 id, bool8 selected) {
 
 void CMenuSystem::DisplayGridMenu(uint8 id, bool8 selected) {
   uint8 colour_fade = 0;
-  uint16 y;
 
   if (!selected)
     colour_fade = MENU_UNSELECTED_FADE;
 
   if (MenuNumber[id]->border) {
-    uint8 adjust_value = MENU_BORDER_EXTRA_HEIGHT; // DWARF: const 50, unused
 
     FrontEndMenuManager.DrawWindow(
         CRect(
@@ -670,7 +670,7 @@ void CMenuSystem::DisplayGridMenu(uint8 id, bool8 selected) {
                                         MenuNumber[id]->TotalColumnsInThisMenu,
             MenuNumber[id]->y_pos + MenuNumber[id]->ColumnSize[0] *
                                         MenuNumber[id]->TotalColumnsInThisMenu),
-        NULL, colour_fade, CRGBA(0, 0, 0, 190), SWIRLS_NONE, true);
+        nullptr, colour_fade, CRGBA(0, 0, 0, 190), SWIRLS_NONE, true);
   }
 
   uint8 colour_count = 0;
@@ -876,10 +876,13 @@ void CMenuSystem::InsertOneMenuItemWithNumber(UInt8 MenuIndex,
   }
 }
 
-void CMenuSystem::InsertMenu(uint8 id, uint8 column, char *Header, char *Item1,
-                             char *Item2, char *Item3, char *Item4, char *Item5,
-                             char *Item6, char *Item7, char *Item8, char *Item9,
-                             char *Item10, char *Item11, char *Item12) {
+void CMenuSystem::InsertMenu(uint8 id, uint8 column, const char *Header,
+                             const char *Item1, const char *Item2,
+                             const char *Item3, const char *Item4,
+                             const char *Item5, const char *Item6,
+                             const char *Item7, const char *Item8,
+                             const char *Item9, const char *Item10,
+                             const char *Item11, const char *Item12) {
   if (id >=
       MAX_NUM_MENUS) // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
     return;

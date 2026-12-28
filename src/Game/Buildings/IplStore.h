@@ -13,7 +13,7 @@ class CVector;
 #define IPLDEF_NAME_LENGTH 18 // real name unknown
 
 // 0x34 bytes: ignore at 0x2f (CDummyObject::UpdateFromObject)
-typedef struct {
+struct IplDef {
   CRect bb;
   char name[IPLDEF_NAME_LENGTH];
   int16 firstBuilding;
@@ -27,7 +27,7 @@ typedef struct {
   bool ignore;
   bool ignoreWhenDeleted;
   bool largeIpl;
-} IplDef;
+};
 
 class CIplStore {
 public:
@@ -49,7 +49,7 @@ public:
   static int32 AddIplSlot(const char *pName);
   static void RemoveIplSlot(int32 index);
   static bool IsValidSlot(int32 index) {
-    return ms_pPool->GetSlot(index) != NULL;
+    return ms_pPool->GetSlot(index) != nullptr;
   }
   // IsLoaded and GetFirstBuilding to GetLastDummy are declared as libGTASA's
   // DWARF has them (IplStore.h:60, 70-73), without bodies: no unit of libGTASA

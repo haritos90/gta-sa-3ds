@@ -156,21 +156,21 @@ public:
 
   CHeli(int, UInt8);
   // the virtuals are in the order of _ZTV5CHeli
-  virtual ~CHeli();                                              // vtable 0
-  virtual void ProcessControl();                                 // vtable 10
-  virtual void PreRender();                                      // vtable 17
-  virtual void Render();                                         // vtable 18
-  virtual void ProcessControlInputs(uint8 CtrlNum);              // vtable 24
-  virtual void BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene); // vtable 41
-  virtual bool SetUpWheelColModel(CColModel *pColModel) {
+  ~CHeli() override;                                              // vtable 0
+  void ProcessControl() override;                                 // vtable 10
+  void PreRender() override;                                      // vtable 17
+  void Render() override;                                         // vtable 18
+  void ProcessControlInputs(uint8 CtrlNum) override;              // vtable 24
+  void BlowUpCar(CEntity *pCulprit, Bool8 bInACutscene) override; // vtable 41
+  bool SetUpWheelColModel(CColModel *pColModel) override {
     return false;
   } // vtable 43
-  virtual bool BurstTyre(uint8 nWheelPieceType, bool bApplyForce) {
+  bool BurstTyre(uint8 nWheelPieceType, bool bApplyForce) override {
     return false;
   } // vtable 44
-  virtual void Fix();                   // vtable 50
-  virtual void SetupDamageAfterLoad();  // vtable 51
-  virtual void ProcessFlyingCarStuff(); // vtable 68
+  void Fix() override;                   // vtable 50
+  void SetupDamageAfterLoad() override;  // vtable 51
+  void ProcessFlyingCarStuff() override; // vtable 68
   bool SendDownSwat();
   CVector FindSwatPositionRelativeToHeli(Int32 SwatNumber);
   static void InitHelis();
