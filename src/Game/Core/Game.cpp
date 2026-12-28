@@ -144,6 +144,7 @@
 #include "../win/osw.h"
 #include "MovieTool.h"
 #ifdef PLATFORM_3DS
+#include "settings_presets_3ds.h"
 #include "startup_3ds.h"
 #endif
 #if defined(PLATFORM_3DS) && defined(GTASA_3DS_TEST_HARNESS)
@@ -618,13 +619,15 @@ void CGame::Process()
     PORT_POPULATION_MARK(PORT_POPULATION_LOAD);
     PORT_UPDATE(PORT_UPDATE_OTHER_RADAR, CRadar::PortUpdateRadarTileStreaming());
     PORT_POPULATION_MARK(PORT_POPULATION_STREAM);
+    const uint32 streamingStart = CTimer::GetCurrentTimeInMilleseconds();
     PORT_UPDATE(PORT_UPDATE_STREAM, CStreaming::Update());
+    const uint32 streamingTime = CTimer::GetCurrentTimeInMilleseconds() - streamingStart;
     CClothes::LoadWaitingTextures();
     PORT_POPULATION_MARK(PORT_POPULATION_LOADED);
     // A PC frame adds no pedestrians or cars after a slow disc read.
     // Model conversion and the slower processor would reach that limit without any slow read.
     // Every frame therefore counts as one of a PC that is not busy.
-    millisecondTimer = 0;
+    millisecondTimer = PortSettingsActiveWorldLimits().busyRule ? streamingTime : 0;
 #else
     millisecondTimer = CTimer::GetCurrentTimeInMilleseconds();
     CStreaming::Update();
@@ -703,7 +706,10 @@ void CGame::Process()
         {
             PORT_POPULATION_MARK(PORT_POPULATION_PEDS);
 #ifdef PLATFORM_3DS
+            const uint32 populationStart = CTimer::GetCurrentTimeInMilleseconds();
             PORT_UPDATE(PORT_UPDATE_POPULATION, CPopulation::Update(true));
+            if (PortSettingsActiveWorldLimits().busyRule)
+                millisecondTimer = CTimer::GetCurrentTimeInMilleseconds() - populationStart;
 #else
             millisecondTimer = CTimer::GetCurrentTimeInMilleseconds();
             CPopulation::Update(true);

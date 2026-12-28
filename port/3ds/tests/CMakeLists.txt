@@ -1448,3 +1448,34 @@ set_property(TARGET loc_3ds_test PROPERTY CXX_STANDARD 98)
 target_compile_definitions(loc_3ds_test PRIVATE GTASA_3DS_HOST_TEST=1)
 target_include_directories(loc_3ds_test PRIVATE ../include ../source)
 add_test(NAME loc_3ds COMMAND loc_3ds_test)
+
+# Verify Graphics/Gameplay preset table, console-model first-boot defaults, and sa.ini carry-over
+add_executable(settings_presets_3ds_test
+  settings_presets_3ds.cpp
+  ../source/settings_presets_3ds.cpp
+  ../source/settings_ini_3ds.cpp
+  ../source/vfx_settings_3ds.cpp
+  ../source/persistence_3ds.cpp
+  ../../linux/platform/settings.cpp
+  ../../../src/Game/Core/UserSettings.cpp)
+target_compile_definitions(settings_presets_3ds_test PRIVATE PLATFORM_3DS)
+target_compile_features(settings_presets_3ds_test PRIVATE cxx_std_98)
+target_include_directories(settings_presets_3ds_test PRIVATE ../include ../../linux ../../linux/include ../../../src/Game ../../../src/Game/Core)
+if(NOT APPLE)
+  target_link_libraries(settings_presets_3ds_test PRIVATE m)
+endif()
+add_test(NAME settings_presets_3ds COMMAND settings_presets_3ds_test)
+
+# Verify PS2 seabed far-clip boxes, visibility scaling, and sector-scan clamping
+add_executable(ps2_dist_3ds_test
+  ps2_dist_3ds.cpp
+  ../source/ps2_dist_3ds.cpp
+  ../source/settings_presets_3ds.cpp
+  ../source/draw_distance_3ds.cpp
+  ../source/vfx_settings_3ds.cpp)
+set_property(TARGET ps2_dist_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(ps2_dist_3ds_test PRIVATE ../include)
+if(NOT APPLE)
+  target_link_libraries(ps2_dist_3ds_test PRIVATE m)
+endif()
+add_test(NAME ps2_dist_3ds COMMAND ps2_dist_3ds_test)

@@ -67,6 +67,9 @@
 #include <string.h>
 #include "../Core/ModelIds.h"
 #include "../Control/replay.h"
+#ifdef PLATFORM_3DS
+#include "settings_presets_3ds.h"
+#endif
 
 // Android's strcasecmp calls, by the CRT's own name: General.h's strcasecmp is the old name, which only the
 // original's files before AnimManager.cpp, its first direct reference, call (#3752)
@@ -256,6 +259,9 @@ void CPopulation::GeneratePedsAtStartOfGame()
     }
 
     // PC doesn't clear m_bIsHospital here, where Android does
+#ifdef PLATFORM_3DS
+    if (PortSettingsScalePeds(1.0f) > 0.0f)
+#endif
     GeneratePedsAtAttractors(FindPlayerCentreOfWorld(CWorld::PlayerInFocus), 10.0f,
                              POP_PED_CREATION_MAX_DIST * PedCreationDistMultiplier(), 10.0f,
                              POP_PED_CREATION_MAX_DIST * PedCreationDistMultiplier(), -1, 1);
@@ -859,18 +865,30 @@ bool CPopulation::AddToPopulation(float fMinRad, float fMaxRad, float fMinRadClo
         ms_nNumCop < pPlayer->pPed->GetPlayerWanted()->m_nMaxCopsInPursuit && !CGangWars::GangWarFightingGoingOn() &&
         !pPlayer->pPed->m_nPedFlags.bInVehicle &&
         (CCarCtrl::NumLawEnforcerCars >= pPlayer->pPed->GetPlayerWanted()->m_nMaxCopCarsInPursuit ||
+#ifdef PLATFORM_3DS
+         CCarCtrl::NumRandomCars >=
+             PortSettingsScaleCars(pPlayer->CarDensityForCurrentZone * CCarCtrl::CarDensityMultiplier) ||
+         CCarCtrl::NumLawEnforcerCars + CCarCtrl::NumRandomCars + CCarCtrl::NumMissionCars + CCarCtrl::NumParkedCars +
+                 CCarCtrl::NumAmbulancesOnDuty + CCarCtrl::NumFireTrucksOnDuty >=
+             PortSettingsScaleCars(CCarCtrl::MaxNumberOfCarsInUse)))
+#else
          CCarCtrl::NumRandomCars >=
              pPlayer->CarDensityForCurrentZone * CCarCtrl::CarDensityMultiplier ||
          CCarCtrl::NumLawEnforcerCars + CCarCtrl::NumRandomCars + CCarCtrl::NumMissionCars + CCarCtrl::NumParkedCars +
                  CCarCtrl::NumAmbulancesOnDuty + CCarCtrl::NumFireTrucksOnDuty >=
              CCarCtrl::MaxNumberOfCarsInUse))
+#endif
     {
         bMoreCopsNeeded = true;
         fMinRad = POP_PED_CREATION_MIN_DIST * PedCreationDistMultiplier();
         fMaxRad = POP_PED_CREATION_MAX_DIST * PedCreationDistMultiplier();
     }
 
+#ifdef PLATFORM_3DS
+    if (CGameLogic::LaRiotsActiveHere() && PortSettingsScalePeds(PedDensityMultiplier) > 0.1f && ms_nNumCop < 1)
+#else
     if (CGameLogic::LaRiotsActiveHere() && PedDensityMultiplier > 0.1f && ms_nNumCop < 1)
+#endif
         bMoreCopsNeeded = true;
 
     MaxNumPeds = MaxNumberOfPedsInUse;
@@ -889,6 +907,9 @@ bool CPopulation::AddToPopulation(float fMinRad, float fMaxRad, float fMinRadClo
         MaxNumPeds = NumberOfPedsInUseInterior;
 
     MaxNumPeds *= PedDensityMultiplier * FindPedDensityMultiplierCullZone();
+#ifdef PLATFORM_3DS
+    MaxNumPeds = PortSettingsScalePeds(MaxNumPeds);
+#endif
 
     if (ms_nTotalPeds < MaxNumPeds)
         bMorePedsNeeded = true;
@@ -2473,6 +2494,9 @@ void CPopulation::PopulateInterior(Int32 NumPeds, CVector Coors)
     CColStore::LoadCollision(Coors, true);
     CStreaming::LoadAllRequestedModels(false);
 
+#ifdef PLATFORM_3DS
+    NumPeds = (Int32)PortSettingsScalePeds((float)NumPeds);
+#endif
     if (NumPeds > 0)
     {
         NumPeds -= GeneratePedsAtAttractors(Coors, 0.0f, 150.0f, 0.0f, 150.0f,

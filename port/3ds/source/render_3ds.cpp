@@ -4886,10 +4886,11 @@ void PortRenderSetDirectDraws(bool enabled)
 
 void PortRenderSetMipFilter(bool bilinear)
 {
-    if (PortVfxGetBilinearMip() == bilinear)
+    const u32 want = bilinear ? 1u : 0u;
+    if (PortVfxGetBilinearMip() == bilinear && texParamBilinearMip == want)
         return;
     PortVfxSetBilinearMip(bilinear);
-    texParamBilinearMip = bilinear ? 1u : 0u;
+    texParamBilinearMip = want;
     mainContext.native.textureValid = false;
     mainContext.passTextureValid = false;
 }

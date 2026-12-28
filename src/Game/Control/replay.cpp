@@ -2124,7 +2124,11 @@ void CReplay::InitialisePedPoolConversionTable()
 
     CPedPool &PedPool = CPools::GetPedPool();
     int32 Recorded = 0;
+#ifdef PLATFORM_3DS
+    for (i = 0; i < PedPool.GetSize(); i++)
+#else
     for (i = 0; i < NUM_PEDS; i++)
+#endif
     {
         CPed *pPed = PedPool.GetSlot(i);
         if (pPed == NULL)
@@ -2149,7 +2153,11 @@ void CReplay::InitialiseVehiclePoolConversionTable()
 
     CVehiclePool &VehiclePool = CPools::GetVehiclePool();
     int32 Recorded = 0;
+#ifdef PLATFORM_3DS
+    for (i = 0; i < VehiclePool.GetSize(); i++)
+#else
     for (i = 0; i < NUM_VEHICLES; i++)
+#endif
     {
         CVehicle *pVehicle = VehiclePool.GetSlot(i);
         if (pVehicle == NULL)

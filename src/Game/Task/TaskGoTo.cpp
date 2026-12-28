@@ -61,7 +61,7 @@
 #include "../Weapons/WeaponInfo.h"
 #ifdef PLATFORM_3DS
 #include "../Core/Camera.h"
-#include "stream_counters_3ds.h"
+#include "settings_presets_3ds.h"
 #endif
 
 // the cosine of 22.5 degrees, which cl works out at startup (the file's static initializer at 852840). Defined ahead of
@@ -128,7 +128,7 @@ void CTaskSimpleGoTo::SetUpIK(CPed *pPed)
     if (m_pParent && (m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_OTHER_PED_WHILE_WANDERING ||
                       m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_ENTITY))
         return;
-    if (PortStreamOldLimitsActive() && !pPed->IsPlayer())
+    if (PortSettingsFarStaggerActive() && !pPed->IsPlayer())
     {
         const CVector &camPos = TheCamera.GetPosition();
         const CVector &pos = pPed->GetPosition();
@@ -419,7 +419,7 @@ void CTaskSimpleAchieveHeading::SetUpIK(CPed *pPed)
     if (m_pParent && (m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_OTHER_PED_WHILE_WANDERING ||
                       m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_ENTITY))
         return;
-    if (PortStreamOldLimitsActive() && !pPed->IsPlayer())
+    if (PortSettingsFarStaggerActive() && !pPed->IsPlayer())
     {
         const CVector &camPos = TheCamera.GetPosition();
         const CVector &pos = pPed->GetPosition();
@@ -2641,7 +2641,7 @@ void CTaskComplexAvoidOtherPedWhileWandering::SetUpIK(CPed *pPed)
     if (m_pParent && (m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_OTHER_PED_WHILE_WANDERING ||
                       m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_ENTITY))
         return;
-    if (PortStreamOldLimitsActive() && !pPed->IsPlayer())
+    if (PortSettingsFarStaggerActive() && !pPed->IsPlayer())
     {
         const CVector &camPos = TheCamera.GetPosition();
         const CVector &pos = pPed->GetPosition();
@@ -2830,7 +2830,7 @@ void CTaskComplexAvoidEntity::SetUpIK(CPed *pPed)
     if (m_pParent && (m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_OTHER_PED_WHILE_WANDERING ||
                       m_pParent->GetTaskType() == CTaskTypes::TASK_COMPLEX_AVOID_ENTITY))
         return;
-    if (PortStreamOldLimitsActive() && !pPed->IsPlayer())
+    if (PortSettingsFarStaggerActive() && !pPed->IsPlayer())
     {
         const CVector &camPos = TheCamera.GetPosition();
         const CVector &pos = pPed->GetPosition();
@@ -3010,7 +3010,7 @@ CTask *CTaskComplexAvoidEntity::ControlSubTask(CPed *pPed)
 void CTaskComplexWanderStandard::ScanForStuff(CPed *pPed)
 {
 #ifdef PLATFORM_3DS
-    const int scanPeriod = PortStreamOldLimitsActive() ? 250 : ms_iScanPeriod;
+    const int scanPeriod = PortSettingsFarStaggerActive() ? 250 : ms_iScanPeriod;
     if (!m_timer.IsSet())
         m_timer.Set(CTimer::GetTimeInMilliseconds(), scanPeriod);
     if (CTimer::HasReachedOrUnset((uint32)m_iMinNextScanTime) && m_timer.IsOutOfTime())
@@ -3284,7 +3284,7 @@ CTask *CTaskComplexWanderCop::CreateNextSubTask(CPed *pPed)
 void CTaskComplexWanderCop::ScanForStuff(CPed *pPed)
 {
 #ifdef PLATFORM_3DS
-    const int scanPeriod = PortStreamOldLimitsActive() ? 250 : ms_iScanPeriod;
+    const int scanPeriod = PortSettingsFarStaggerActive() ? 250 : ms_iScanPeriod;
 #else
     const int scanPeriod = ms_iScanPeriod;
 #endif
@@ -3368,7 +3368,7 @@ const int CTaskComplexWanderCriminal::ms_iStealCarScanFreeTime = 30000;
 void CTaskComplexWanderCriminal::ScanForStuff(CPed *pPed)
 {
 #ifdef PLATFORM_3DS
-    const int scanPeriod = PortStreamOldLimitsActive() ? 250 : ms_iScanPeriod;
+    const int scanPeriod = PortSettingsFarStaggerActive() ? 250 : ms_iScanPeriod;
 #else
     const int scanPeriod = ms_iScanPeriod;
 #endif

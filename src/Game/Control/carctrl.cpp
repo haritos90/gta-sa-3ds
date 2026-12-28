@@ -102,6 +102,7 @@
 #ifdef PLATFORM_3DS
 #include "plane_terrain_3ds.h"
 #include "population_tally_3ds.h"
+#include "settings_presets_3ds.h"
 #else
 #define PORT_CAR_OUTCOME(outcome, police)
 #endif
@@ -661,6 +662,9 @@ void CCarCtrl::GenerateOneRandomCar()
         Int32 TotalCarsOnMap =
             NumRandomCars + NumLawEnforcerCars + NumMissionCars + NumAmbulancesOnDuty + NumFireTrucksOnDuty;
         float LocalCarDensityMultiplier = CarDensityMultiplier;
+#ifdef PLATFORM_3DS
+        LocalCarDensityMultiplier = PortSettingsScaleCars(LocalCarDensityMultiplier);
+#endif
         if (CCullZones::FewerCars())
             LocalCarDensityMultiplier *= CAR_GEN_FEWER_CARS_MULT;
         if (TotalCarsOnMap >=
@@ -2503,7 +2507,7 @@ void CCarCtrl::SlowCarOnRailsDownForTrafficAndLights(CVehicle *pVehicle)
     float MaxSpeed;
 #ifdef PLATFORM_3DS
     const bool bFarSimple =
-        PortStreamOldLimitsActive() && pVehicle->GetStatus() == STATUS_SIMPLE &&
+        PortSettingsFarStaggerActive() && pVehicle->GetStatus() == STATUS_SIMPLE &&
         (TheCamera.GetPosition() - pVehicle->GetPosition()).MagnitudeSqr() > 45.0f * 45.0f;
     const uint32 cadenceMask = bFarSimple ? 7u : 3u;
     if (!((CTimer::m_FrameCounter + pVehicle->RandomSeed) & cadenceMask))
@@ -9527,7 +9531,11 @@ void CCarCtrl::GenerateEmergencyServicesCar()
     // Don't create emergency vehicles if there are already too many cars around
     if (NumRandomCars + NumLawEnforcerCars + NumMissionCars + NumParkedCars + NumAmbulancesOnDuty +
             NumFireTrucksOnDuty >
+#ifdef PLATFORM_3DS
+        PortSettingsScaleCars(MaxNumberOfCarsInUse))
+#else
         MaxNumberOfCarsInUse)
+#endif
         return;
 
     if (NumAmbulancesOnDuty == 0)

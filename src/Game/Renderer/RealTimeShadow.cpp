@@ -1927,16 +1927,23 @@ void CRealTimeShadowManager::Update()
         if (m_pRealTimeShadows[0] && m_pRealTimeShadows[0]->m_pPhysical)
         {
             CRealTimeShadow *pSlot0 = m_pRealTimeShadows[0];
-            if (pSlot0->m_usedThisFrame)
-                pSlot0->m_fadeVal = pSlot0->m_fadeVal + REALTIME_SHADOW_FADE_STEP < REALTIME_SHADOW_FADE_MAX
-                                        ? pSlot0->m_fadeVal + REALTIME_SHADOW_FADE_STEP
-                                        : REALTIME_SHADOW_FADE_MAX;
-            else
-                pSlot0->m_fadeVal = pSlot0->m_fadeVal - REALTIME_SHADOW_FADE_STEP > 0
-                                        ? pSlot0->m_fadeVal - REALTIME_SHADOW_FADE_STEP
-                                        : 0;
-            if (pSlot0->m_fadeVal == 0)
+            if (!PortVfxGetRealTimeShadow())
+            {
                 ReturnRealTimeShadow(pSlot0);
+            }
+            else
+            {
+                if (pSlot0->m_usedThisFrame)
+                    pSlot0->m_fadeVal = pSlot0->m_fadeVal + REALTIME_SHADOW_FADE_STEP < REALTIME_SHADOW_FADE_MAX
+                                            ? pSlot0->m_fadeVal + REALTIME_SHADOW_FADE_STEP
+                                            : REALTIME_SHADOW_FADE_MAX;
+                else
+                    pSlot0->m_fadeVal = pSlot0->m_fadeVal - REALTIME_SHADOW_FADE_STEP > 0
+                                            ? pSlot0->m_fadeVal - REALTIME_SHADOW_FADE_STEP
+                                            : 0;
+                if (pSlot0->m_fadeVal == 0)
+                    ReturnRealTimeShadow(pSlot0);
+            }
         }
 
         for (int32 s = 1; s < maxSlots; s++)
@@ -2218,7 +2225,7 @@ void CRealTimeShadowManager::DoShadowThisFrame(CPhysical *pPhysical)
 {
 #ifdef PLATFORM_3DS
     // Keep slot 0 reserved for the focused player in mono and stereo whenever enabled.
-    if ((!PortVfxGetRealTimeShadow() && !PortVfxUseShadowAtlas()) || !pPhysical->GetIsTypePed() ||
+    if (!PortVfxGetRealTimeShadow() || !pPhysical->GetIsTypePed() ||
         pPhysical != (CPhysical *)CWorld::Players[CWorld::PlayerInFocus].pPed)
         return;
     if (pPhysical->m_pRealTimeShadow)

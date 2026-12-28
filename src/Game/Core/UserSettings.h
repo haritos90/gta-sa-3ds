@@ -104,10 +104,11 @@ struct CMenuSettings
 #define USER_SETTINGS_NUM_RADIO_STATIONS 14  // eRadioStations: RS_POLICE_BAND to RS_OFF
 #define USER_SETTINGS_NUM_FX_QUALITIES 4
 #define USER_SETTINGS_NUM_LANGUAGES 5
-#define USER_SETTINGS_LOD_MIN 0.925f
 #ifdef PLATFORM_3DS
+#define USER_SETTINGS_LOD_MIN 0.50f
 #define USER_SETTINGS_LOD_MAX 1.8f
 #else
+#define USER_SETTINGS_LOD_MIN 0.925f
 #define USER_SETTINGS_LOD_MAX 4.0f  // #5729: PC's menu went to 1.8 (Frontend.h's LOD_PC_MAX)
 #endif
 #define USER_SETTINGS_MOUSE_ACCEL_MAX 0.005f  // Camera.h's MAX_HORIZ_MOUSE_ACCEL
@@ -195,6 +196,8 @@ std::string UserSettingsPath();
 void UserSettingsSetFolder(const char *folder);
 // the document, read (or imported) at the first use
 CIniDocument &UserSettings();
+// true when startup loaded an existing sa.ini or imported legacy settings rather than creating fresh defaults
+bool UserSettingsLoadedExisting();
 // a value of the document, and its change (written by UserSettingsSave)
 bool UserSettingsGet(const char *section, const char *key, std::string *value);
 void UserSettingsSet(const char *section, const char *key, const std::string &value);

@@ -8,11 +8,11 @@
 namespace {
 
 bool vfxEnabled[PORT_VFX_COUNT] = {
-    true, true, true, false, true, false, true, true, false,
+    true, true, true, false, true, false, true, true, false, true,
 };
 
 const char *const vfxNames[PORT_VFX_COUNT] = {
-    "bloom", "shadow", "fraglight", "stencil", "matfx", "hqtex", "gpuskin", "shadows", "ps2light",
+    "bloom", "shadow", "fraglight", "stencil", "matfx", "hqtex", "gpuskin", "shadows", "ps2light", "heathaze",
 };
 
 int top2dMode = PORT_TOP_2D_NORMAL;
@@ -59,6 +59,9 @@ void PortVfxSetShadows(bool enabled) { vfxEnabled[PORT_VFX_SHADOWS] = enabled; }
 bool PortVfxGetPs2Lighting() { return vfxEnabled[PORT_VFX_PS2_LIGHTING]; }
 void PortVfxSetPs2Lighting(bool enabled) { vfxEnabled[PORT_VFX_PS2_LIGHTING] = enabled; }
 
+bool PortVfxGetHeatHaze() { return vfxEnabled[PORT_VFX_HEAT_HAZE]; }
+void PortVfxSetHeatHaze(bool enabled) { vfxEnabled[PORT_VFX_HEAT_HAZE] = enabled; }
+
 int PortVfxGetTop2DMode() { return top2dMode; }
 void PortVfxSetTop2DMode(int mode) { top2dMode = PortTop2DSanitizeMode(mode); }
 
@@ -77,6 +80,31 @@ void PortVfxSetBilinearMip(bool bilinear) { bilinearMip = bilinear; }
 
 void PortVfxSetShadowAtlasOverride(int mode) { shadowAtlasOverride = mode < 0 ? -1 : (mode != 0 ? 1 : 0); }
 int PortVfxGetShadowAtlasOverride() { return shadowAtlasOverride; }
+
+void PortVfxSetWorldShadowMode(int mode)
+{
+    if (mode == 2) {
+        vfxEnabled[PORT_VFX_STENCIL_SHADOWS] = true;
+        shadowAtlasOverride = 0;
+    } else if (mode == 1) {
+        vfxEnabled[PORT_VFX_STENCIL_SHADOWS] = true;
+        shadowAtlasOverride = -1;
+    } else {
+        vfxEnabled[PORT_VFX_STENCIL_SHADOWS] = false;
+        shadowAtlasOverride = -1;
+    }
+}
+
+int PortVfxGetWorldShadowMode()
+{
+    if (shadowAtlasOverride == 1)
+        return 1;
+    if (!vfxEnabled[PORT_VFX_STENCIL_SHADOWS])
+        return 0;
+    if (shadowAtlasOverride == 0)
+        return 2;
+    return 1;
+}
 
 bool PortVfxUseShadowAtlas()
 {

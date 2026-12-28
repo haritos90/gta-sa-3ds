@@ -34,7 +34,7 @@
 #include "../Core/ModelIds.h"
 #include "../Control/replay.h"
 #ifdef PLATFORM_3DS
-#include "stream_counters_3ds.h"
+#include "settings_presets_3ds.h"
 #endif
 
 enum
@@ -1854,8 +1854,8 @@ void CAEVehicleAudioEntity::Service()
     m_bPlayerOnlyAttached = bNowPlayerOnlyAttached;
 
 #ifdef PLATFORM_3DS
-    // Silence distant AI cars beyond 60 m and stagger mid-range updates under Old 3DS limits.
-    if (PortStreamOldLimitsActive() && !m_bPlayerDriven && !m_bPlayerOnlyAttached &&
+    // Silence distant AI cars beyond 60 m and stagger mid-range updates when stagger is enabled.
+    if (PortSettingsFarStaggerActive() && !m_bPlayerDriven && !m_bPlayerOnlyAttached &&
         !pVehicle->m_nVehicleFlags.bSirenOrAlarm && !m_bHornOn && !m_SirenSoundPtr && !m_FastSirenSoundPtr &&
         !m_HornSoundPtr)
     {

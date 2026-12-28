@@ -460,6 +460,18 @@ static void PrepareFontState3ds(FontStateCache3ds &cache, const CFontRenderState
     }
 }
 
+static int s_portFontEdgeWays = 8;
+
+void CFont::PortSetEdgeWays(int ways)
+{
+    s_portFontEdgeWays = (ways == 4) ? 4 : 8;
+}
+
+int CFont::PortGetEdgeWays()
+{
+    return s_portFontEdgeWays;
+}
+
 static void PrintCharCached3ds(float x, float y, uint8 Character, const FontStateCache3ds &cache, int charPixelTier,
                                uint8 ps2Symbol, CSprite2d *ps2Sprites, const CFontRenderState &state,
                                float (*getWidth)(uint8))
@@ -999,10 +1011,20 @@ void CFont::RenderString(float x, float y, char *pCharacterStart, char *pCharact
             Details.SlopeRefY += edgeY;
         }
 
+#ifdef PLATFORM_3DS
+        if (s_portFontEdgeWays != 4)
+        {
+            RenderString(x + edgeX, y - edgeY, pCharacterStart, pCharacterEnd, PixelsToAdd);
+            RenderString(x - edgeX, y - edgeY, pCharacterStart, pCharacterEnd, PixelsToAdd);
+            RenderString(x + edgeX, y + edgeY, pCharacterStart, pCharacterEnd, PixelsToAdd);
+            RenderString(x - edgeX, y + edgeY, pCharacterStart, pCharacterEnd, PixelsToAdd);
+        }
+#else
         RenderString(x + edgeX, y - edgeY, pCharacterStart, pCharacterEnd, PixelsToAdd);
         RenderString(x - edgeX, y - edgeY, pCharacterStart, pCharacterEnd, PixelsToAdd);
         RenderString(x + edgeX, y + edgeY, pCharacterStart, pCharacterEnd, PixelsToAdd);
         RenderString(x - edgeX, y + edgeY, pCharacterStart, pCharacterEnd, PixelsToAdd);
+#endif
 
         RenderString(x + edgeX, y, pCharacterStart, pCharacterEnd, PixelsToAdd);
         RenderString(x - edgeX, y, pCharacterStart, pCharacterEnd, PixelsToAdd);

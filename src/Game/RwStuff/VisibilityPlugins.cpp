@@ -29,6 +29,7 @@
 #include "visibility_3ds.h"
 #include "vehicle_batch_3ds.h"
 #include "vehicle_lod_3ds.h"
+#include "ps2_dist_3ds.h"
 #endif
 
 #ifdef PLATFORM_3DS
@@ -1187,6 +1188,14 @@ void CVisibilityPlugins::SetRenderWareCamera(RwCamera *pCamera)
 
     ms_pedLodDist = 2.0f * SQR(TheCamera.LODDistMultiplier * 60.0f);
     ms_pedFadeDist = 2.0f * SQR(TheCamera.LODDistMultiplier * 70.0f);
+#ifdef PLATFORM_3DS
+    if (PortPs2VisibilityActive())
+    {
+        PortPs2ApplyVisibilityScale(&ms_vehicleLod0RenderMultiPassDist, &ms_vehicleLod0Dist, &ms_vehicleLod1Dist,
+                                    &ms_bigVehicleLod0Dist, &ms_pedLodDist, &ms_pedFadeDist);
+        gPortVehicleLod0Dist = ms_vehicleLod0Dist;
+    }
+#endif
 }
 
 RwBool CVisibilityPlugins::IsAtomicVisible(RpAtomic *pAtomic)

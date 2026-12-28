@@ -337,6 +337,7 @@ set(PLATFORM_GAME_SOURCES
   source/bottom_ui_3ds.cpp
   source/crosshair_3ds.cpp
   source/frontend_3ds.cpp
+  source/settings_ini_3ds.cpp
   source/pool_ui_3ds.cpp
   source/vehicle_pipe_3ds.cpp
   source/matfx_3ds.cpp
@@ -403,6 +404,8 @@ add_library(gtasa_platform OBJECT
   source/grass_job_3ds.cpp
   source/shadow_job_3ds.cpp
   source/draw_distance_3ds.cpp
+  source/ps2_dist_3ds.cpp
+  source/settings_presets_3ds.cpp
   source/vehicle_lod_3ds.cpp
   source/grass_reach_3ds.cpp
   source/pixel_font_3ds.cpp

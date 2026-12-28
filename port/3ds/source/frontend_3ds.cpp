@@ -21,6 +21,9 @@
 #include "paths_public_3ds.h"
 #include "registry_3ds.h"
 #include "render_3ds.h"
+#include "settings_ini_3ds.h"
+#include "settings_presets_3ds.h"
+#include "stream_counters_3ds.h"
 #include "ui_typography_3ds.h"
 #include "updater_3ds.h"
 #include "vfx_settings_3ds.h"
@@ -66,11 +69,21 @@ int8 gChosenVfxBloom = -1;
 int8 gChosenVfxShadows = -1;
 int8 gChosenVfxRealTimeShadow = -1;
 int8 gChosenVfxFragLighting = -1;
-int8 gChosenVfxStencilShadows = -1;
+int8 gChosenWorldShadows = -1;
 int8 gChosenVfxMatFxEnv = -1;
+int8 gChosenVfxHeatHaze = -1;
+int8 gChosenSkyCut = -1;
+int8 gChosenMipFilter = -1;
+int8 gChosenBottomMapRate = -1;
+int8 gChosenFontOutline = -1;
 int8 gChosenVfxHqTextures = -1;
 int8 gChosenVfxGpuSkinning = -1;
 int8 gChosenLighting = -1;
+int8 gChosenWorldLimits = -1;
+int8 gChosenPedDensity = -1;
+int8 gChosenVehicleDensity = -1;
+int8 gChosenFarStagger = -1;
+int8 gBootHqTextures = -1;
 
 int8 gChosenBottomScreenMode = -1;
 int8 gChosenTopHudMode = -1;
@@ -440,6 +453,53 @@ void WriteVfxSetting(int8 *cached, const char *key, bool8 on, void (*sync)(bool)
     sync(on != 0);
 }
 
+void SyncLiveGameplayFromCache(bool latchBoot)
+{
+    PortGameplaySettings gameplay;
+    gameplay.worldLimits = GetWorldLimits();
+    gameplay.pedDensity = GetPedDensity();
+    gameplay.vehicleDensity = GetVehicleDensity();
+    gameplay.farStagger = GetFarStagger() != 0;
+    PortSettingsSetLiveGameplay(gameplay, latchBoot);
+}
+
+void ApplyProfileToRuntimeAndCaches(CMenuManager *menu, const PortSettingsProfile &profile, bool latchBoot)
+{
+    PortSettingsProfile clean = profile;
+    PortSettingsSanitizeGraphics(&clean.graphics);
+    PortSettingsSanitizeGameplay(&clean.gameplay);
+
+    gChosenLighting = (int8)clean.graphics.lighting;
+    gChosenVfxShadows = clean.graphics.shadows ? 1 : 0;
+    gChosenVfxRealTimeShadow = clean.graphics.realTimeShadow ? 1 : 0;
+    gChosenWorldShadows = (int8)clean.graphics.worldShadows;
+    gChosenVfxBloom = clean.graphics.bloom ? 1 : 0;
+    gChosenVfxFragLighting = clean.graphics.fragLighting ? 1 : 0;
+    gChosenVfxMatFxEnv = clean.graphics.matFxEnv ? 1 : 0;
+    gChosenVfxHeatHaze = clean.graphics.heatHaze ? 1 : 0;
+    gChosenSkyCut = (int8)clean.graphics.skyCut;
+    gChosenMipFilter = (int8)clean.graphics.mipFilter;
+    gChosenBottomMapRate = (int8)clean.graphics.bottomMapRate;
+    gChosenFontOutline = (int8)clean.graphics.fontEdgeWays;
+
+    gChosenWorldLimits = (int8)clean.gameplay.worldLimits;
+    gChosenPedDensity = (int8)clean.gameplay.pedDensity;
+    gChosenVehicleDensity = (int8)clean.gameplay.vehicleDensity;
+    gChosenFarStagger = clean.gameplay.farStagger ? 1 : 0;
+
+    if (menu)
+    {
+        menu->m_PrefsLOD = clean.graphics.drawDistance;
+        CRenderer::SetLodDistanceScale(menu->m_PrefsLOD);
+    }
+    g_fx.SetFxQuality((FxQuality_e)clean.graphics.fxQuality);
+
+    PortSettingsSyncVfxAndGameplay(clean, latchBoot);
+    PortRenderSetMipFilter(clean.graphics.mipFilter == PORT_MIP_FILTER_BILINEAR);
+    PortBottomUiSetMovingMapRateHz(clean.graphics.bottomMapRate);
+    CFont::PortSetEdgeWays(clean.graphics.fontEdgeWays);
+}
+
 // Keep right-aligned footer hints on one line without colliding with the back label.
 void PrintHelperFooter(char *text, float baseSx, float baseSy, float maxWidth, float x, float bottomY)
 {
@@ -643,17 +703,137 @@ void SetVfxFragLighting(bool8 on)
     WriteVfxSetting(&gChosenVfxFragLighting, "FragLighting", on, PortVfxSetFragLighting);
 }
 
-bool8 GetVfxStencilShadows()
+int32 GetWorldShadows()
 {
-    return ReadVfxSetting(&gChosenVfxStencilShadows, "StencilShadows", PortVfxSetStencilShadows, false);
+    if (gChosenWorldShadows < 0)
+    {
+        int32 value = PORT_WORLD_SHADOW_OFF;
+        if (ReadRegistryNumber("WorldShadows", &value))
+            gChosenWorldShadows = (int8)PortSettingsSanitizeWorldShadows(value);
+        else if (ReadRegistryNumber("StencilShadows", &value))
+            gChosenWorldShadows = value != 0 ? (int8)PORT_WORLD_SHADOW_ATLAS : (int8)PORT_WORLD_SHADOW_OFF;
+        else
+            gChosenWorldShadows = (int8)PORT_WORLD_SHADOW_OFF;
+        PortVfxSetWorldShadowMode(gChosenWorldShadows);
+    }
+    return gChosenWorldShadows;
 }
-void SetVfxStencilShadows(bool8 on)
+
+void SetWorldShadows(int32 mode)
 {
-    WriteVfxSetting(&gChosenVfxStencilShadows, "StencilShadows", on, PortVfxSetStencilShadows);
+    int32 clean = PortSettingsSanitizeWorldShadows(mode);
+    gChosenWorldShadows = (int8)clean;
+    PortVfxSetWorldShadowMode(clean);
+    UserSettingsSet("Port", "StencilShadows", clean != PORT_WORLD_SHADOW_OFF ? "1" : "0");
+    char value[16];
+    sprintf(value, "%d", (int)clean);
+    WriteRegistryString("WorldShadows", value);
 }
+
+bool8 GetVfxStencilShadows() { return GetWorldShadows() != PORT_WORLD_SHADOW_OFF; }
+void SetVfxStencilShadows(bool8 on) { SetWorldShadows(on ? PORT_WORLD_SHADOW_ATLAS : PORT_WORLD_SHADOW_OFF); }
 
 bool8 GetVfxMatFxEnv() { return ReadVfxSetting(&gChosenVfxMatFxEnv, "MatFxEnv", PortVfxSetMatFxEnv, true); }
 void SetVfxMatFxEnv(bool8 on) { WriteVfxSetting(&gChosenVfxMatFxEnv, "MatFxEnv", on, PortVfxSetMatFxEnv); }
+
+bool8 GetVfxHeatHaze() { return ReadVfxSetting(&gChosenVfxHeatHaze, "HeatHaze", PortVfxSetHeatHaze, true); }
+void SetVfxHeatHaze(bool8 on) { WriteVfxSetting(&gChosenVfxHeatHaze, "HeatHaze", on, PortVfxSetHeatHaze); }
+
+int32 GetSkyCut()
+{
+    if (gChosenSkyCut < 0)
+    {
+        int32 value = PORT_SKY_CUT_FULL;
+        if (ReadRegistryNumber("SkyCut", &value))
+            gChosenSkyCut = (int8)PortSettingsSanitizeSkyCut(value);
+        else
+            gChosenSkyCut = (int8)PORT_SKY_CUT_FULL;
+        PortVfxSetSkyCutOverride(gChosenSkyCut == PORT_SKY_CUT_REDUCED ? 1 : 0);
+    }
+    return gChosenSkyCut;
+}
+
+void SetSkyCut(int32 mode)
+{
+    int32 clean = PortSettingsSanitizeSkyCut(mode);
+    gChosenSkyCut = (int8)clean;
+    PortVfxSetSkyCutOverride(clean == PORT_SKY_CUT_REDUCED ? 1 : 0);
+    char value[16];
+    sprintf(value, "%d", (int)clean);
+    WriteRegistryString("SkyCut", value);
+}
+
+int32 GetMipFilter()
+{
+    if (gChosenMipFilter < 0)
+    {
+        int32 value = PORT_MIP_FILTER_TRILINEAR;
+        if (ReadRegistryNumber("MipFilter", &value))
+            gChosenMipFilter = (int8)PortSettingsSanitizeMipFilter(value);
+        else
+            gChosenMipFilter = (int8)PORT_MIP_FILTER_TRILINEAR;
+        PortRenderSetMipFilter(gChosenMipFilter == PORT_MIP_FILTER_BILINEAR);
+    }
+    return gChosenMipFilter;
+}
+
+void SetMipFilter(int32 mode)
+{
+    int32 clean = PortSettingsSanitizeMipFilter(mode);
+    gChosenMipFilter = (int8)clean;
+    PortRenderSetMipFilter(clean == PORT_MIP_FILTER_BILINEAR);
+    char value[16];
+    sprintf(value, "%d", (int)clean);
+    WriteRegistryString("MipFilter", value);
+}
+
+int32 GetBottomMapRate()
+{
+    if (gChosenBottomMapRate < 0)
+    {
+        int32 value = PORT_BOTTOM_MAP_RATE_FULL;
+        if (ReadRegistryNumber("BottomMapRate", &value))
+            gChosenBottomMapRate = (int8)PortSettingsSanitizeBottomMapRate(value);
+        else
+            gChosenBottomMapRate = (int8)PORT_BOTTOM_MAP_RATE_FULL;
+        PortBottomUiSetMovingMapRateHz(gChosenBottomMapRate);
+    }
+    return gChosenBottomMapRate;
+}
+
+void SetBottomMapRate(int32 rateHz)
+{
+    int32 clean = PortSettingsSanitizeBottomMapRate(rateHz);
+    gChosenBottomMapRate = (int8)clean;
+    PortBottomUiSetMovingMapRateHz(clean);
+    char value[16];
+    sprintf(value, "%d", (int)clean);
+    WriteRegistryString("BottomMapRate", value);
+}
+
+int32 GetFontOutline()
+{
+    if (gChosenFontOutline < 0)
+    {
+        int32 value = PORT_FONT_EDGE_8WAY;
+        if (ReadRegistryNumber("FontOutline", &value))
+            gChosenFontOutline = (int8)PortSettingsSanitizeFontEdgeWays(value);
+        else
+            gChosenFontOutline = (int8)PORT_FONT_EDGE_8WAY;
+        CFont::PortSetEdgeWays(gChosenFontOutline);
+    }
+    return gChosenFontOutline;
+}
+
+void SetFontOutline(int32 ways)
+{
+    int32 clean = PortSettingsSanitizeFontEdgeWays(ways);
+    gChosenFontOutline = (int8)clean;
+    CFont::PortSetEdgeWays(clean);
+    char value[16];
+    sprintf(value, "%d", (int)clean);
+    WriteRegistryString("FontOutline", value);
+}
 
 bool8 GetVfxHqTextures() { return ReadVfxSetting(&gChosenVfxHqTextures, "HqTextures", PortVfxSetHqTextures, false); }
 void SetVfxHqTextures(bool8 on) { WriteVfxSetting(&gChosenVfxHqTextures, "HqTextures", on, PortVfxSetHqTextures); }
@@ -685,6 +865,180 @@ void SetLighting(int32 value)
     gChosenLighting = (int8)PortLightingSanitize(value);
     WriteRegistryString("Lighting", gChosenLighting == PORT_LIGHTING_PS2 ? "1" : "0");
     PortVfxSetPs2Lighting(gChosenLighting == PORT_LIGHTING_PS2);
+}
+
+int32 GetWorldLimits()
+{
+    if (gChosenWorldLimits < 0)
+    {
+        int32 value = PORT_WORLD_LIMITS_PC;
+        if (ReadRegistryNumber("WorldLimits", &value))
+            gChosenWorldLimits = (int8)PortSettingsSanitizeWorldLimits(value);
+        else
+            gChosenWorldLimits = (int8)PORT_WORLD_LIMITS_PC;
+    }
+    return gChosenWorldLimits;
+}
+
+void SetWorldLimits(int32 mode)
+{
+    int32 clean = PortSettingsSanitizeWorldLimits(mode);
+    gChosenWorldLimits = (int8)clean;
+    SyncLiveGameplayFromCache(false);
+    char value[16];
+    sprintf(value, "%d", (int)clean);
+    WriteRegistryString("WorldLimits", value);
+}
+
+int32 GetPedDensity()
+{
+    if (gChosenPedDensity < 0)
+    {
+        int32 value = 100;
+        if (ReadRegistryNumber("PedDensity", &value))
+            gChosenPedDensity = (int8)PortSettingsSanitizeDensity(value);
+        else
+            gChosenPedDensity = 100;
+    }
+    return gChosenPedDensity;
+}
+
+void SetPedDensity(int32 percent)
+{
+    int32 clean = PortSettingsSanitizeDensity(percent);
+    gChosenPedDensity = (int8)clean;
+    SyncLiveGameplayFromCache(false);
+    char value[16];
+    sprintf(value, "%d", (int)clean);
+    WriteRegistryString("PedDensity", value);
+}
+
+int32 GetVehicleDensity()
+{
+    if (gChosenVehicleDensity < 0)
+    {
+        int32 value = 100;
+        if (ReadRegistryNumber("VehicleDensity", &value))
+            gChosenVehicleDensity = (int8)PortSettingsSanitizeDensity(value);
+        else
+            gChosenVehicleDensity = 100;
+    }
+    return gChosenVehicleDensity;
+}
+
+void SetVehicleDensity(int32 percent)
+{
+    int32 clean = PortSettingsSanitizeDensity(percent);
+    gChosenVehicleDensity = (int8)clean;
+    SyncLiveGameplayFromCache(false);
+    char value[16];
+    sprintf(value, "%d", (int)clean);
+    WriteRegistryString("VehicleDensity", value);
+}
+
+bool8 GetFarStagger()
+{
+    if (gChosenFarStagger < 0)
+    {
+        int32 value = 0;
+        gChosenFarStagger = 0;
+        if (ReadRegistryNumber("FarStagger", &value) && value != 0)
+            gChosenFarStagger = 1;
+    }
+    return gChosenFarStagger != 0;
+}
+
+void SetFarStagger(bool8 on)
+{
+    gChosenFarStagger = on ? 1 : 0;
+    SyncLiveGameplayFromCache(false);
+    WriteRegistryString("FarStagger", on ? "1" : "0");
+}
+
+PortConsoleModel PortFrontendConsoleModel()
+{
+    return PortStreamOldLimitsActive() ? PORT_CONSOLE_OLD_3DS : PORT_CONSOLE_NEW_3DS;
+}
+
+PortSettingsProfile PortFrontendCurrentSettingsProfile(const CMenuManager *menu)
+{
+    PortSettingsProfile profile;
+    profile.graphics.lighting = GetLighting();
+    profile.graphics.shadows = GetVfxShadows() != 0;
+    profile.graphics.realTimeShadow = GetVfxRealTimeShadow() != 0;
+    profile.graphics.worldShadows = GetWorldShadows();
+    profile.graphics.bloom = GetVfxBloom() != 0;
+    profile.graphics.fragLighting = GetVfxFragLighting() != 0;
+    profile.graphics.matFxEnv = GetVfxMatFxEnv() != 0;
+    profile.graphics.heatHaze = GetVfxHeatHaze() != 0;
+    profile.graphics.skyCut = GetSkyCut();
+    profile.graphics.fxQuality = (int)g_fx.GetFxQuality();
+    profile.graphics.drawDistance = menu ? menu->m_PrefsLOD : FrontEndMenuManager.m_PrefsLOD;
+    profile.graphics.mipFilter = GetMipFilter();
+    profile.graphics.bottomMapRate = GetBottomMapRate();
+    profile.graphics.fontEdgeWays = GetFontOutline();
+
+    profile.gameplay.worldLimits = GetWorldLimits();
+    profile.gameplay.pedDensity = GetPedDensity();
+    profile.gameplay.vehicleDensity = GetVehicleDensity();
+    profile.gameplay.farStagger = GetFarStagger() != 0;
+
+    PortSettingsSanitizeGraphics(&profile.graphics);
+    PortSettingsSanitizeGameplay(&profile.gameplay);
+    return profile;
+}
+
+PortSettingsPreset PortFrontendDetectGraphicsPreset(const CMenuManager *menu)
+{
+    PortSettingsProfile profile = PortFrontendCurrentSettingsProfile(menu);
+    return PortSettingsDetectGraphicsPreset(profile.graphics);
+}
+
+PortSettingsPreset PortFrontendDetectGameplayPreset()
+{
+    PortSettingsProfile profile = PortFrontendCurrentSettingsProfile(&FrontEndMenuManager);
+    return PortSettingsDetectGameplayPreset(profile.gameplay);
+}
+
+void PortFrontendApplyGraphicsPreset(CMenuManager *menu, PortSettingsPreset preset)
+{
+    if (preset == PORT_PRESET_CUSTOM)
+        return;
+    CMenuManager *target = menu ? menu : &FrontEndMenuManager;
+    PortSettingsProfile profile = PortFrontendCurrentSettingsProfile(target);
+    PortSettingsApplyGraphicsPreset(preset, &profile.graphics);
+    ApplyProfileToRuntimeAndCaches(target, profile, false);
+    PortSettingsWriteToIni(profile, &UserSettings(), NULL);
+    UserSettingsMarkChanged();
+    target->SaveSettings();
+}
+
+void PortFrontendApplyGameplayPreset(PortSettingsPreset preset)
+{
+    if (preset == PORT_PRESET_CUSTOM)
+        return;
+    PortSettingsProfile profile = PortFrontendCurrentSettingsProfile(&FrontEndMenuManager);
+    PortSettingsApplyGameplayPreset(preset, &profile.gameplay);
+    ApplyProfileToRuntimeAndCaches(NULL, profile, false);
+    PortSettingsWriteToIni(profile, &UserSettings(), NULL);
+    UserSettingsMarkChanged();
+    if (!UserSettingsHeld())
+        UserSettingsSave();
+}
+
+void PortFrontendRestoreModelDefaults(CMenuManager *menu)
+{
+    CMenuManager *target = menu ? menu : &FrontEndMenuManager;
+    PortSettingsProfile profile;
+    PortSettingsInitForModel(PortFrontendConsoleModel(), &profile);
+    ApplyProfileToRuntimeAndCaches(target, profile, false);
+    PortSettingsWriteToIni(profile, &UserSettings(), NULL);
+    UserSettingsMarkChanged();
+}
+
+bool PortFrontendSettingsNeedRestart()
+{
+    return PortSettingsGameplayNeedsRestart() || (gBootHqTextures >= 0 && GetVfxHqTextures() != (gBootHqTextures != 0));
 }
 
 int32 GetBottomScreenMode()
@@ -1487,19 +1841,13 @@ void PortFrontendResetDisplayHudDefaults()
 
 void PortFrontendResetGraphicsDefaults()
 {
+    PortFrontendRestoreModelDefaults(&FrontEndMenuManager);
     SetFrameLimit(30);
     SetFpsCounter(false);
     SetStereo3D(false);
     SetTop2DMode(0);
-    SetVfxBloom(true);
-    SetVfxShadows(true);
-    SetVfxRealTimeShadow(true);
-    SetVfxFragLighting(true);
-    SetVfxStencilShadows(false);
-    SetVfxMatFxEnv(true);
     SetVfxHqTextures(false);
     SetVfxGpuSkinning(true);
-    SetLighting(PORT_LIGHTING_PC);
 }
 
 void PortFrontendInitScreens()
@@ -1580,16 +1928,25 @@ void PortFrontendOnLoadSettings(CMenuManager *menu)
     menu->m_PrefsFrameLimiter = frameLimit == 30;
     RsGlobal.maxFPS = frameLimit;
     PortRenderSetFrameLimit(frameLimit);
-    // Sync persisted visual effects toggles before particle and vehicle TXDs load.
-    GetVfxBloom();
-    GetVfxShadows();
-    GetVfxRealTimeShadow();
-    GetVfxFragLighting();
-    GetVfxStencilShadows();
-    GetVfxMatFxEnv();
-    GetVfxHqTextures();
+
+    // Load Graphics and Gameplay presets using console-model first-boot defaults or existing sa.ini values.
+    CMenuSettings menuSnap;
+    memset(&menuSnap, 0, sizeof(menuSnap));
+    menuSnap.lod = menu->m_PrefsLOD;
+    menuSnap.fxQuality = (int)g_fx.GetFxQuality();
+    const bool hasExisting = UserSettingsLoadedExisting();
+    PortSettingsProfile profile;
+    PortSettingsLoadFromIni(UserSettings(), hasExisting, PortFrontendConsoleModel(), &menuSnap, &profile);
+    ApplyProfileToRuntimeAndCaches(menu, profile, true);
+    if (!hasExisting)
+    {
+        PortSettingsWriteToIni(profile, &UserSettings(), NULL);
+        UserSettingsMarkChanged();
+    }
+
+    // Sync remaining persisted visual, HUD, and control settings before particle and vehicle TXDs load.
+    gBootHqTextures = GetVfxHqTextures() ? 1 : 0;
     GetVfxGpuSkinning();
-    GetLighting();
     GetBottomScreenMode();
     GetTopHudMode();
     GetTop2DMode();
@@ -2543,7 +2900,7 @@ void PortFrontendDrawSlider(CMenuManager *menu, const sMenuEntry &entry)
         value = menu->m_PrefsSfxVolume / (float)VOLUME_MAX;
         break;
     case MENUOPT_SLIDER_LOD:
-        value = (menu->m_PrefsLOD - LOD_MIN) / LOD_RANGE;
+        value = (menu->m_PrefsLOD - PORT_DRAW_DISTANCE_MIN) / (PORT_DRAW_DISTANCE_MAX - PORT_DRAW_DISTANCE_MIN);
         break;
     case MENUOPT_SLIDER_MS_SPD_HORIZONTAL:
     {
@@ -2634,6 +2991,7 @@ void PortFrontendSetDefaultPreferences(CMenuManager *menu, int8 screenToDefault)
         g_fx.SetFxQuality(FX_QUALITY_HIGH);
         menu->m_PrefsLOD = LOD_DEFAULT;
         CRenderer::SetLodDistanceScale(menu->m_PrefsLOD);
+        PortSettingsSetLiveDrawDistance(menu->m_PrefsLOD);
         menu->m_PrefsFrameLimiter = true;
         RsGlobal.maxFPS = 30;
         PortRenderSetFrameLimit(30);

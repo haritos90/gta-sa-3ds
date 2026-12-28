@@ -9,6 +9,7 @@
 #ifdef PLATFORM_3DS
 #include "draw_distance_3ds.h"
 #include "command_parts_3ds.h"
+#include "settings_presets_3ds.h"
 #endif
 
 class CTimeCycleBox
@@ -251,16 +252,17 @@ public:
     static Int16 GetLightShadowStrength() { return m_CurrentColours.m_nLightShadowStrength; }
     static Int16 GetPoleShadowStrength() { return m_CurrentColours.m_nPoleShadowStrength; }
 #ifdef PLATFORM_3DS
-    // Scale far clip and fog start by runtime draw distance and active stereo mode.
+    // Scale far clip and fog start by runtime draw distance, slider world scale, and stereo mode.
     static float GetFarClip()
     {
-        return m_CurrentColours.m_fFarClip * PortDrawDistanceScale() *
+        return m_CurrentColours.m_fFarClip * PortDrawDistanceScale() * PortSettingsGetLiveDrawDistanceWorldScale() *
                (PortRenderStereoActive() ? 0.78f : 1.0f);
     }
     static float GetFogStart()
     {
         bool stereo = PortRenderStereoActive();
-        float fogStart = m_CurrentColours.m_fFogStart * PortDrawDistanceScale() * (stereo ? 0.78f : 1.0f);
+        float fogStart = m_CurrentColours.m_fFogStart * PortDrawDistanceScale() *
+                         PortSettingsGetLiveDrawDistanceWorldScale() * (stereo ? 0.78f : 1.0f);
         if (stereo)
         {
             float farClip = GetFarClip();

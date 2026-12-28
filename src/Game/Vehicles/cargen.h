@@ -58,6 +58,13 @@ public:
 #define CARGEN_BOAT_RANGE 240.0f  // real name unknown
 #define CARGEN_RANGE 160.0f  // real name unknown
 #define CARGEN_LOW_PRIORITY_MARGIN 20.0f  // real name unknown
+#ifdef PLATFORM_3DS
+#include "settings_presets_3ds.h"
+#undef CARGEN_BOAT_RANGE
+#undef CARGEN_RANGE
+#define CARGEN_BOAT_RANGE (PortSettingsActiveWorldLimits().parkedBoat)
+#define CARGEN_RANGE (PortSettingsActiveWorldLimits().parkedCar)
+#endif
 // DoInternalProcessing: a tractor or combine by day drives off along the nearest road node within this distance, at
 // this cruise speed; CheckForBlockage looks at this many objects; CreateCarGenerator takes the vehicle models from
 // MODEL_LANDSTAL to this one, past the last (the 630 of VehicleModelInfo.h's VEHICLE_REMAP_SEARCH_LAST_MODEL). Real

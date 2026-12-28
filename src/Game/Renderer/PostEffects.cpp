@@ -644,7 +644,8 @@ void CPostEffects::Render()
         !CCutsceneMgr::IsCutsceneRunning() && !CCutsceneMgr::IsCutsceneProcessing())
         needPerEyeFrontBuffer = true;
     // Skip heat haze underwater because opaque ripple strips overwrite the whole screen.
-    bool heatHazeActive = !waterActive && (m_bHeatHazeFX || CWeather::HeatHaze > 0.0f || g_fxMan.m_foundHeatHazeInfo);
+    bool heatHazeActive =
+        !waterActive && PortVfxGetHeatHaze() && (m_bHeatHazeFX || CWeather::HeatHaze > 0.0f || g_fxMan.m_foundHeatHazeInfo);
     bool speedFxActive = false;
     if (stereoActive && m_bSpeedFX && m_bSpeedFXUserFlag && m_bSpeedFXUserFlagCurrentFrame)
     {

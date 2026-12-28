@@ -43,6 +43,7 @@ const int32 SETTINGS_FILE_VERSION = 6;
 #include "../Core/UserSettings.h"
 #ifdef PLATFORM_3DS
 #include "loc_3ds.h"
+#include "settings_presets_3ds.h"
 #endif
 #include <stdio.h>
 #include <stdlib.h>
@@ -537,6 +538,9 @@ void CMenuManager::LoadSettings()
         // what PC's LoadSettings did with gta_sa.set's settings
         CCamera::m_bUseMouse3rdPerson = m_ControlMethod == CONTROL_METHOD_MOUSE_KEYBOARD;
         CRenderer::SetLodDistanceScale(m_PrefsLOD);
+#ifdef PLATFORM_3DS
+        PortSettingsSetLiveDrawDistance(m_PrefsLOD);
+#endif
         g_fx.SetFxQuality((FxQuality_e)Settings.fxQuality);
         gamma.setGamma(m_field3c / BRIGHTNESS_GAMMA_SCALE, true);
         m_PrefsAntiAliasing = m_PrefsAntiAliasingDisp;

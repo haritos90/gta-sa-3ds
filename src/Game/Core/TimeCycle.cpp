@@ -26,6 +26,9 @@ float ReturnFloat(float f) // real name unknown: named from what it does; nothin
 #include "../Vehicles/handlingMgr.h"
 
 #include "Globals.h"
+#ifdef PLATFORM_3DS
+#include "ps2_dist_3ds.h"
+#endif
 
 // these two first: the precompiled header lays out the last defined first, and the original has them after the
 // arrays (b7c480, b7c484)
@@ -492,6 +495,36 @@ float CTimeCycle::GetAmbientBlue_BeforeBrightness()
 // CalcColoursForPoint steps m_FogReduction once a 25 fps frame (#4956): this many times a time step
 #define FOG_REDUCTION_FRAMES_PER_TIME_STEP 0.5f
 
+#ifdef PLATFORM_3DS
+// Identify which PS2 seabed far-clip boxes were already loaded from map IPL data.
+static unsigned PortPs2LoadedBoxMask()
+{
+    static Int32 checkedBoxes = -1;
+    static unsigned mask = 0;
+    if (checkedBoxes == CTimeCycle::m_NumBoxes)
+        return mask;
+    checkedBoxes = CTimeCycle::m_NumBoxes;
+    mask = 0;
+    int count = 0;
+    const PortPs2TimeCycleBox *boxes = PortPs2FarClipBoxes(&count);
+    for (int k = 0; k < count; k++)
+    {
+        for (Int32 i = 0; i < CTimeCycle::m_NumBoxes; i++)
+        {
+            const CTimeCycleBox &box = CTimeCycle::m_aBoxes[i];
+            if (box.m_farClip == boxes[k].farClip &&
+                PortPs2BoxMatches(boxes[k], box.m_bBox.m_vecMin.x, box.m_bBox.m_vecMin.y, box.m_bBox.m_vecMin.z,
+                                  box.m_bBox.m_vecMax.x, box.m_bBox.m_vecMax.y, box.m_bBox.m_vecMax.z, box.m_range))
+            {
+                mask |= (1u << k);
+                break;
+            }
+        }
+    }
+    return mask;
+}
+#endif
+
 // cl only emits the inline copy of CClock::GetGameClockSeconds (55f460) for this function (2026-11-11-1551).
 // The underwater colours' sky and ambient members are multiplied by DarknessMult, a constant 1.0f that Android's text
 // declares and never uses: cl folds each product away and keeps the assignment, a member copied onto itself in memory,
@@ -833,6 +866,13 @@ void CTimeCycle::CalcColoursForPoint(CVector Coors, CColourSet *pResult)
                                                      : pResult->m_fFarClip,
                                                  BoxStrengthFarClip[Box]);
     }
+#ifdef PLATFORM_3DS
+    if (PortPs2FarClipActive())
+    {
+        PortPs2ApplyFarClipBoxes(Coors.x, Coors.y, Coors.z, PortPs2LoadedBoxMask(), &pResult->m_fFarClip,
+                                 &pResult->m_fLODMultiplier);
+    }
+#endif
 
     if (m_bExtraColourOn)
     {

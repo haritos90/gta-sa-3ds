@@ -277,7 +277,8 @@ static bool bLoadVehiclesWhenLoadingScene = true;
 #ifdef PLATFORM_3DS
 #include "draw_distance_3ds.h"
 #include "flight_vis_3ds.h"
-#define STREAMING_RADIUS (80.0f * PortDrawDistanceScale())  // real name unknown
+#include "settings_presets_3ds.h"
+#define STREAMING_RADIUS (80.0f * PortDrawDistanceScale() * PortSettingsGetLiveDrawDistanceWorldScale())  // real name unknown
 static bool gPortHighCamera;
 #else
 #define STREAMING_RADIUS 80.0f  // real name unknown

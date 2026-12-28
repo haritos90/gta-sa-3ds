@@ -65,6 +65,7 @@
 #include <rphanim.h>
 #ifdef PLATFORM_3DS
 #include "ped_split_3ds.h"
+#include "settings_presets_3ds.h"
 #include "stream_counters_3ds.h"
 #include "update_stage_3ds.h"
 #include <string.h>
@@ -652,14 +653,14 @@ void CPedScanner::ScanForPedsInRange(const CPed &ped)
     if (ped.IsAlive())
     {
 #ifdef PLATFORM_3DS
-        if (PortStreamOldLimitsActive() && ped.m_nPedFlags.bInVehicle && ped.m_pMyVehicle && !ped.IsPlayer() &&
+        if (PortSettingsFarStaggerActive() && ped.m_nPedFlags.bInVehicle && ped.m_pMyVehicle && !ped.IsPlayer() &&
             ped.GetCharCreatedBy() != MISSION_CHAR)
         {
             if (m_pClosestEntity || m_nPedScanFlags)
                 Clear();
             return;
         }
-        if (PortStreamOldLimitsActive() && !ped.IsPlayer() && ped.GetCharCreatedBy() != MISSION_CHAR)
+        if (PortSettingsFarStaggerActive() && !ped.IsPlayer() && ped.GetCharCreatedBy() != MISSION_CHAR)
         {
             const CVector &camPos = TheCamera.GetPosition();
             const CVector &pos = ped.GetPosition();

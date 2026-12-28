@@ -177,6 +177,9 @@ static const float CAM_UNUSED_DIST_2_FROM_GROUND = 5.85f - MIN_REAL_GROUND_DIST;
 #include "../RwStuff/handy.h"
 #include "../RwStuff/TexturePool.h"
 #include "../Renderer/PadGlyphs.h"
+#ifdef PLATFORM_3DS
+#include "settings_presets_3ds.h"
+#endif
 RwCamera *CameraCreate(RwInt32 width, RwInt32 height, RwBool zBuffer);
 RpWorld *LightsCreate(RpWorld *world);
 void InitModelIndices();
@@ -1769,7 +1772,15 @@ void CPopCycle::Initialise()
     char *pLine;
 
     CFileMgr::SetDir("DATA");
+#ifdef PLATFORM_3DS
+    s_native fid = 0;
+    if (PortSettingsBootWorldLimits().discTable)
+        fid = CFileMgr::OpenFile("POPCYCLE_PS2.DAT", "rb");
+    if (!fid)
+        fid = CFileMgr::OpenFile("POPCYCLE.DAT", "rb");
+#else
     s_native fid = CFileMgr::OpenFile("POPCYCLE.DAT", "rb");
+#endif
     CFileMgr::SetDir("");
 
     for (Zone = 0; Zone < POPCYCLE_ZONETYPES; Zone++)

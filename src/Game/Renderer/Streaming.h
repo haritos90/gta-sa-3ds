@@ -61,6 +61,11 @@ enum
 #define STREAMING_DEFAULT_MEMORY (50 * 1024 * 1024)  // real name unknown
 #endif
 #define STREAMING_DEFAULT_VEHICLES_LOADED 22  // real name unknown
+#ifdef PLATFORM_3DS
+#include "settings_presets_3ds.h"
+#undef STREAMING_DEFAULT_VEHICLES_LOADED
+#define STREAMING_DEFAULT_VEHICLES_LOADED (PortSettingsBootWorldLimits().carKinds)
+#endif
 // Fix from SilentPatch (MIT, by Silent): 1000 is too few. Looking down from high up with a high draw distance, more
 // than 1000 buildings and objects can be in view, and when the list is full CStreaming::AddEntity deletes the RW object
 // of one not being rendered at that moment to make room, so the world flickered as objects in view lost theirs and got

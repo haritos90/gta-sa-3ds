@@ -334,6 +334,22 @@
 #define EMERGENCY_CAR_CREATION_DIST 160.0f  // real name unknown: on and off screen
 #define EMERGENCY_CAR_CLEAR_RADIUS 10.0f  // real name unknown
 
+#ifdef PLATFORM_3DS
+#include "settings_presets_3ds.h"
+#undef CAR_GEN_MAX_RANDOM_CARS
+#undef CAR_GEN_ONSCREEN_DIST
+#undef CAR_GEN_MIN_ONSCREEN_DIST
+#undef CAR_GEN_MIN_CAMERA_DIST
+#undef CAR_REMOVAL_DIST
+#undef EMERGENCY_CAR_CREATION_DIST
+#define CAR_GEN_MAX_RANDOM_CARS (PortSettingsActiveWorldLimits().randomCars)
+#define CAR_GEN_ONSCREEN_DIST (PortSettingsActiveWorldLimits().carAhead)
+#define CAR_GEN_MIN_ONSCREEN_DIST (PortSettingsActiveWorldLimits().carInView)
+#define CAR_GEN_MIN_CAMERA_DIST (PortSettingsActiveWorldLimits().carFromCamera)
+#define CAR_REMOVAL_DIST (PortSettingsActiveWorldLimits().carRemoved)
+#define EMERGENCY_CAR_CREATION_DIST (PortSettingsActiveWorldLimits().emergencyCar)
+#endif
+
 // ReconsiderRoute (ms period, tries, the furthest path taken) and FindNodesThisCarIsNearestTo (the neighbouring
 // regions' margins, the search distance, the weight of height and of direction)
 #define RECONSIDER_ROUTE_INTERVAL 2000  // real name unknown

@@ -52,7 +52,9 @@
 #include "draw_passes_3ds.h"
 #include "flight_vis_3ds.h"
 #include "frame_split_3ds.h"
+#include "ps2_dist_3ds.h"
 #include "render_hooks_3ds.h"
+#include "settings_presets_3ds.h"
 #include "skin_jobs_3ds.h"
 #include "vfx_settings_3ds.h"
 #include "vis_sector_cache_3ds.h"
@@ -1033,6 +1035,14 @@ void CRenderer::SetupDrawDistances()
         scan *= ms_lodDistScale / PC_LOD_DIST_SCALE_MAX;
     scan = CMaths::Max(scan, ms_fFogDrawDist);
     ms_fSectorScanDist = CMaths::Min(scan, CMaths::Max(SECTOR_SCAN_DIST, ms_fFarClipPlane));
+#ifdef PLATFORM_3DS
+    if (PortPs2SectorScanClampActive())
+    {
+        ms_fSectorScanDist = PortPs2ClampSectorScanDist(
+            ms_fSectorScanDist, ms_fFarClipPlane,
+            PortDrawDistanceScale() * PortSettingsGetLiveDrawDistanceWorldScale());
+    }
+#endif
 
     // - ms_fIplLoadMargin: how much further out than PC the map's streamed IPLs load (CIplStore::SetIplsRequired), as
     //   far as the scans now reach past PC's 300 m, at most IPL_LOAD_MARGIN_MAX; on the main map only (an interior's

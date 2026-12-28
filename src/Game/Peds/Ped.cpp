@@ -96,6 +96,7 @@
 #ifdef PLATFORM_3DS
 #include "ped_split_3ds.h"
 #include "render_hooks_3ds.h"
+#include "settings_presets_3ds.h"
 #include "stream_counters_3ds.h"
 #include "update_stage_3ds.h"
 #include "vfx_settings_3ds.h"
@@ -205,7 +206,7 @@ void CPed::PortUpdateAnim(bool bAllowStagger)
             }
         }
 
-        if (PortStreamOldLimitsActive() && m_nFlags.bOffscreen)
+        if (PortSettingsFarStaggerActive() && m_nFlags.bOffscreen)
         {
             m_nFlags.bDontUpdateHierarchy = false;
             if (RpAnimBlendClumpGetFirstAssociation((RpClump *)m_pRwObject))
@@ -217,7 +218,7 @@ void CPed::PortUpdateAnim(bool bAllowStagger)
         }
     }
 
-    if (bAllowStagger && PortStreamOldLimitsActive() && !IsPlayer() && m_pRwObject &&
+    if (bAllowStagger && PortSettingsFarStaggerActive() && !IsPlayer() && m_pRwObject &&
         !m_nPedFlags.bUpdateMatricesRequired && m_wobble <= 0.0f && RwObjectGetType(m_pRwObject) == rpCLUMP)
     {
         int32 slot = PortGetPedCacheSlot(this);
@@ -4361,7 +4362,7 @@ void CPed::PreRenderAfterTest()
 
 #ifdef PLATFORM_3DS
         const bool isPlayerPed = GetPedType() == PEDTYPE_PLAYER1;
-        bool8 shouldUseRealTimeShadow = (PortVfxGetRealTimeShadow() || PortVfxUseShadowAtlas()) && isPlayerPed;
+        bool8 shouldUseRealTimeShadow = PortVfxGetRealTimeShadow() && isPlayerPed;
         bool8 skipPedBlobForAtlas = false;
         if (!isPlayerPed && PortVfxUseShadowAtlas() && !m_nPhysicalFlags.bIsInWater && !m_nPedFlags.bInVehicle &&
             !enteringCar && IsAlive() && GetRwObject() != NULL)

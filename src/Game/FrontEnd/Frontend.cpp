@@ -47,6 +47,7 @@ int32 AntiAliasingInUse();  // Frontend_PC.cpp's: the Antialiasing row's value i
 #include "bottom_ui_3ds.h"
 #include "cutscene_pause_3ds.h"
 #include "loc_3ds.h"
+#include "settings_presets_3ds.h"
 #endif
 // Was FAKEMATCH #2915; accepted as class ST under the naming rule and ruling 1, maintainer 2026-11-20 on #3296. It sits
 // in Frontend.cpp's run of header inline copies (fm7), after Pad.h's GetRightMouseButtonJustDown, so it's most likely a
@@ -3066,6 +3067,19 @@ void CMenuManager::CheckSliderMovement(int8 LeftRight)
         SaveSettings();
         break;
     case MENUOPT_SLIDER_LOD:
+#ifdef PLATFORM_3DS
+    {
+        // Step draw distance on a 0.05 grid across 0.50 to 1.80 without capping at 100%.
+        const float step = 0.05f;
+        const float pos = (m_PrefsLOD - PORT_DRAW_DISTANCE_MIN) / step;
+        const float nextStep = LeftRight > 0 ? CMaths::Floor(pos + 0.01f) + 1.0f : CMaths::Ceil(pos - 0.01f) - 1.0f;
+        m_PrefsLOD = PortSettingsSanitizeDrawDistance(PORT_DRAW_DISTANCE_MIN + nextStep * step);
+        CRenderer::SetLodDistanceScale(m_PrefsLOD);
+        PortSettingsSetLiveDrawDistance(m_PrefsLOD);
+        SaveSettings();
+        break;
+    }
+#else
         // #5729: PC's steps up to its most, 1.8 (LOD_PC_MAX), as PC took them; past it LOD_EXTRA_STEP steps to 4.0
         if (LeftRight > 0)
         {
@@ -3099,6 +3113,7 @@ void CMenuManager::CheckSliderMovement(int8 LeftRight)
         CRenderer::SetLodDistanceScale(m_PrefsLOD);
         SaveSettings();
         break;
+#endif
     case MENUOPT_SLIDER_MS_SPD_HORIZONTAL:
     {
         // the next place up or down from the speed, which a gta_sa.set from PC can have between two of them

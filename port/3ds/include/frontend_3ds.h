@@ -2,6 +2,7 @@
 #define GTASA_3DS_FRONTEND_H
 
 #include "Game/Core/dma.h"
+#include "settings_presets_3ds.h"
 #include "ui_typography_3ds.h"
 
 class CMenuManager;
@@ -37,14 +38,46 @@ bool8 GetVfxFragLighting();
 void SetVfxFragLighting(bool8 on);
 bool8 GetVfxStencilShadows();
 void SetVfxStencilShadows(bool8 on);
+int32 GetWorldShadows();
+void SetWorldShadows(int32 mode);
 bool8 GetVfxMatFxEnv();
 void SetVfxMatFxEnv(bool8 on);
+bool8 GetVfxHeatHaze();
+void SetVfxHeatHaze(bool8 on);
+int32 GetSkyCut();
+void SetSkyCut(int32 mode);
+int32 GetMipFilter();
+void SetMipFilter(int32 mode);
+int32 GetBottomMapRate();
+void SetBottomMapRate(int32 rateHz);
+int32 GetFontOutline();
+void SetFontOutline(int32 ways);
 bool8 GetVfxHqTextures();
 void SetVfxHqTextures(bool8 on);
 bool8 GetVfxGpuSkinning();
 void SetVfxGpuSkinning(bool8 on);
 int32 GetLighting();
 void SetLighting(int32 value);
+
+// Persisted 3DS gameplay world-limit and population density settings.
+int32 GetWorldLimits();
+void SetWorldLimits(int32 mode);
+int32 GetPedDensity();
+void SetPedDensity(int32 percent);
+int32 GetVehicleDensity();
+void SetVehicleDensity(int32 percent);
+bool8 GetFarStagger();
+void SetFarStagger(bool8 on);
+
+// Hardware-model detection and Graphics/Gameplay preset helpers.
+PortConsoleModel PortFrontendConsoleModel();
+PortSettingsProfile PortFrontendCurrentSettingsProfile(const CMenuManager *menu);
+PortSettingsPreset PortFrontendDetectGraphicsPreset(const CMenuManager *menu);
+PortSettingsPreset PortFrontendDetectGameplayPreset();
+void PortFrontendApplyGraphicsPreset(CMenuManager *menu, PortSettingsPreset preset);
+void PortFrontendApplyGameplayPreset(PortSettingsPreset preset);
+void PortFrontendRestoreModelDefaults(CMenuManager *menu);
+bool PortFrontendSettingsNeedRestart();
 
 int32 GetBottomScreenMode();
 void SetBottomScreenMode(int32 mode);

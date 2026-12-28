@@ -15,6 +15,8 @@ enum PortVfxEffect {
     PORT_VFX_SHADOWS,
     // Filter the frame with the PlayStation 2 colour formula instead of the PC one.
     PORT_VFX_PS2_LIGHTING,
+    // Enable heat-haze distortion quads behind fires, exhausts, and hot weather.
+    PORT_VFX_HEAT_HAZE,
     PORT_VFX_COUNT,
 };
 
@@ -49,6 +51,8 @@ bool PortVfxGetShadows();
 void PortVfxSetShadows(bool enabled);
 bool PortVfxGetPs2Lighting();
 void PortVfxSetPs2Lighting(bool enabled);
+bool PortVfxGetHeatHaze();
+void PortVfxSetHeatHaze(bool enabled);
 
 // Top-screen 2D output super-resolution mode (0 = 400x240, 1 = 2x AA, 2 = 800x240 wide).
 int PortVfxGetTop2DMode();
@@ -89,6 +93,9 @@ void PortVfxSetBilinearMip(bool bilinear);
 // Override multi-caster shadow atlas mode (-1 = follow stencil toggle, 0 = off, 1 = on).
 void PortVfxSetShadowAtlasOverride(int mode);
 int PortVfxGetShadowAtlasOverride();
+// Select multi-caster world shadows mode (0 = off, 1 = atlas, 2 = legacy stencil).
+void PortVfxSetWorldShadowMode(int mode);
+int PortVfxGetWorldShadowMode();
 bool PortVfxUseShadowAtlas();
 bool PortVfxUseLegacyStencilShadows();
 

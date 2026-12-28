@@ -502,6 +502,25 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Port", "RendererStarting", NULL},
     {"Port", "CrashReportShown", NULL},
     {"Port", "ImportedVideoMode", NULL},
+#ifdef PLATFORM_3DS
+    {"Port", "Lighting", NULL},
+    {"Port", "Shadows", NULL},
+    {"Port", "RealTimeShadow", NULL},
+    {"Port", "WorldShadows", NULL},
+    {"Port", "StencilShadows", NULL},
+    {"Port", "Bloom", NULL},
+    {"Port", "FragLighting", NULL},
+    {"Port", "MatFxEnv", NULL},
+    {"Port", "HeatHaze", NULL},
+    {"Port", "SkyCut", NULL},
+    {"Port", "MipFilter", NULL},
+    {"Port", "BottomMapRate", NULL},
+    {"Port", "FontOutline", NULL},
+    {"Port", "WorldLimits", NULL},
+    {"Port", "PedDensity", NULL},
+    {"Port", "VehicleDensity", NULL},
+    {"Port", "FarStagger", NULL},
+#endif
 };
 const int NUM_USER_SETTINGS_KEYS = sizeof(UserSettingsKeys) / sizeof(UserSettingsKeys[0]);
 
@@ -1378,6 +1397,7 @@ void UserSettingsImport(const std::vector<CLegacySetting> &legacy, const CSetFil
 namespace {
 
 bool loaded;
+bool loadedExisting;
 bool changed;
 bool saidUnwritable;
 #ifdef PLATFORM_3DS
@@ -1535,6 +1555,7 @@ void Load()
             return;
         }
         TheDocument().Parse(text);
+        loadedExisting = true;
 #ifdef PLATFORM_3DS
         SavedText() = TheDocument().Write();
         ConvertGyroSensitivity();
@@ -1565,6 +1586,7 @@ void Load()
     if (ReadWholeFile(FolderPath("gta_sa.set"), &setText, &missing))
         ReadSetFile((const unsigned char *)setText.data(), setText.size(), &setFile);
     UserSettingsImport(legacy, setFile, &TheDocument());
+    loadedExisting = !legacy.empty() || setFile.menuValid || setFile.controlsValid;
     changed = true;
     fprintf(stderr, "sa.ini: none in the user folder; made from %s and %u values of the %s\n",
             !setFile.exists        ? "no gta_sa.set"
@@ -1588,6 +1610,7 @@ void UserSettingsSetFolder(const char *folder)
 {
     FolderForTests() = folder ? folder : "";
     loaded = false;
+    loadedExisting = false;
     changed = false;
     TheDocument() = CIniDocument();
 #ifdef PLATFORM_3DS
@@ -1601,6 +1624,12 @@ CIniDocument &UserSettings()
 {
     Load();
     return TheDocument();
+}
+
+bool UserSettingsLoadedExisting()
+{
+    Load();
+    return loadedExisting;
 }
 
 bool UserSettingsGet(const char *section, const char *key, std::string *value)
