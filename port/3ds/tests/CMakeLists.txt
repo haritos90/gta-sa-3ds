@@ -1195,7 +1195,8 @@ target_compile_definitions(vorbis_memory_3ds_test PRIVATE PLATFORM_3DS PLATFORM_
 target_compile_options(vorbis_memory_3ds_test PRIVATE -Wno-ignored-attributes)
 target_include_directories(vorbis_memory_3ds_test PRIVATE stubs ../include ../source ../../linux/include
                            ../../../src/Game ../../../src/RenderWare/include ${OGG_TEST_DIR}/include
-                           ${VORBIS_TEST_DIR}/include)
+                           ${VORBIS_TEST_DIR}/include ${VORBIS_TEST_DIR}/lib)
+target_link_libraries(vorbis_memory_3ds_test PRIVATE Threads::Threads)
 if(NOT APPLE)
   target_link_libraries(vorbis_memory_3ds_test PRIVATE m)
 endif()

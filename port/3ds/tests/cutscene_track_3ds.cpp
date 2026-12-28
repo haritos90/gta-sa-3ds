@@ -136,6 +136,27 @@ void CloseWhileWaiting(int turns)
     CHECK(WaitForStatus(CUTSCENE_TRACK_STOPPED, 20));
 }
 
+// A missing beat track must wait its full timeout even across the 32-bit clock wrap.
+void PlayMissingBeatTrackAcrossClockWrap()
+{
+    CTimer::m_snTimeInMilliseconds = 0xFFFFFE00u;
+    packPresent = false;
+    starts = 0;
+    AECutsceneTrackManager.PreloadBeatTrack(1, false);
+    AECutsceneTrackManager.PlayPreloadedCutsceneTrack();
+    CHECK(WaitForStatus(CUTSCENE_TRACK_PLAYING, 20));
+    uint32 startMs = CTimer::m_snTimeInMilliseconds;
+    int elapsedFrames = 0;
+    while (AECutsceneTrackManager.GetCutsceneTrackStatus() == CUTSCENE_TRACK_PLAYING && elapsedFrames < 60) {
+        Frame();
+        elapsedFrames++;
+    }
+    uint32 elapsedMs = CTimer::m_snTimeInMilliseconds - startMs;
+    CHECK(AECutsceneTrackManager.GetCutsceneTrackStatus() == CUTSCENE_TRACK_STOPPED);
+    CHECK(elapsedMs >= 1000u && elapsedMs < 1100u);
+    CHECK(starts == 0);
+}
+
 }  // namespace
 
 CAEAudioHardware AEAudioHardware;
@@ -214,6 +235,7 @@ int main()
     CloseWhileWaiting(1);
     CloseWhileWaiting(7);
     PlayCutscene();
+    PlayMissingBeatTrackAcrossClockWrap();
     if (failures) {
         printf("%d failure(s)\n", failures);
         return 1;

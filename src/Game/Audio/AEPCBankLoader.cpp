@@ -237,6 +237,7 @@ void CAEBankLoader::MarkSoundGivenUp(Int16 BankID, Int16 SoundID, Int16 BankSlot
         return;
     m_GivenUpBank[BankSlotID] = BankID;
     m_GivenUpSound[BankSlotID] = SoundID;
+    m_GivenUpSeen[BankSlotID] = false;
 }
 
 bool CAEBankLoader::IsSoundGivenUp(Int16 BankID, Int16 SoundID, Int16 BankSlotID) const
@@ -775,7 +776,10 @@ bool CAEMP3BankLoader::GetSoundBankLoadingStatus(UInt16 BankID, Int16 BankSlotID
 
 #ifdef PLATFORM_3DS
     if (IsSoundGivenUp(BankID, -1, BankSlotID))
+    {
+        m_GivenUpSeen[BankSlotID] = true;
         return true;
+    }
 #endif
     return IsSoundBankLoaded(BankID, BankSlotID);
 }
@@ -828,7 +832,10 @@ UInt8 CAEMP3BankLoader::GetSoundLoadingStatus(UInt16 BankID, UInt16 SoundID, Int
 #ifdef PLATFORM_3DS
     // A waiting script goes on without a sound that cannot be read.
     if (IsSoundGivenUp(BankID, SoundID, BankSlotID))
+    {
+        m_GivenUpSeen[BankSlotID] = true;
         return 1;
+    }
 #endif
 
     return 0;
@@ -843,6 +850,8 @@ Bool8 CAEMP3BankLoader::IsSoundRequested(UInt16 BankID, UInt16 SoundID, Int16 Ba
         if (field_24[i].Sound == SoundID && field_24[i].Bank == BankID && field_24[i].BankSlot == BankSlotID)
             return true;
     }
+    if (IsSoundGivenUp(BankID, SoundID, BankSlotID))
+        m_GivenUpSeen[BankSlotID] = true;
     return false;
 }
 #endif
@@ -1188,6 +1197,7 @@ void CAEMP3BankLoader::LoadSoundBank(UInt16 BankID, Int16 BankSlotID)
     if (Slot < 0)
     {
 #ifdef PLATFORM_3DS
+        s_FailedRequestCount++;
         MarkSoundGivenUp(BankID, -1, BankSlotID);
 #endif
         return;
@@ -1207,6 +1217,10 @@ void CAEMP3BankLoader::LoadSoundBank(UInt16 BankID, Int16 BankSlotID)
     m_RequestCooldown[Slot] = 0;
     field_666++;
     field_668 = (Slot + 1) % BANK_MAX_REQUESTS;
+#ifdef PLATFORM_3DS
+    if (IsSoundGivenUp(BankID, -1, BankSlotID))
+        MarkSoundGivenUp(-1, -1, BankSlotID);
+#endif
 }
 
 void CAEMP3BankLoader::LoadSound(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID)
@@ -1229,6 +1243,12 @@ void CAEMP3BankLoader::LoadSound(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID
         i++;
     }
 
+#ifdef PLATFORM_3DS
+    // Hold an unseen give-up mark so polling callers exit instead of retrying forever.
+    if (IsSoundGivenUp(BankID, SoundID, BankSlotID) && !m_GivenUpSeen[BankSlotID])
+        return;
+#endif
+
     tBankLookup *pLookup = GetBankLookup(BankID);
     if (!pLookup)
         return;
@@ -1237,6 +1257,7 @@ void CAEMP3BankLoader::LoadSound(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID
     if (Slot < 0)
     {
 #ifdef PLATFORM_3DS
+        s_FailedRequestCount++;
         MarkSoundGivenUp(BankID, SoundID, BankSlotID);
 #endif
         return;
@@ -1256,6 +1277,10 @@ void CAEMP3BankLoader::LoadSound(UInt16 BankID, UInt16 SoundID, Int16 BankSlotID
     m_RequestCooldown[Slot] = 0;
     field_666++;
     field_668 = (Slot + 1) % BANK_MAX_REQUESTS;
+#ifdef PLATFORM_3DS
+    if (IsSoundGivenUp(BankID, SoundID, BankSlotID))
+        MarkSoundGivenUp(-1, -1, BankSlotID);
+#endif
 }
 
 Bool8 CAEBankLoader::Initialise()

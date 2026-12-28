@@ -200,7 +200,7 @@ void CAECutsceneTrackManager::Service(int TrackPlayTime)
         if (m_ActiveSettings.PlayTime == STREAM_STATUS_STOPPED)
             m_nCutsceneStatus = CUTSCENE_STOPPED;
 #ifdef PLATFORM_3DS
-        if (m_bMissingBeatTrack && CTimer::GetTimeInMilliseconds() >= m_MissingTrackEndTime)
+        if (m_bMissingBeatTrack && CTimer::HasReached(m_MissingTrackEndTime))
             m_nCutsceneStatus = CUTSCENE_STOPPED;
 #endif
         break;

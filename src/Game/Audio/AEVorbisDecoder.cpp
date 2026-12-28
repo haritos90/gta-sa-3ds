@@ -55,6 +55,7 @@ long CAEVorbisDecoder::FillBuffer(void *pBuffer, unsigned long size)
     {
         unsigned long monoBytes = (size & ~3ul) / 2;
         int bitstream = -1;
+        int lastBitstream = -1;
         unsigned long total = 0;
 
         while (total < monoBytes)
@@ -63,6 +64,14 @@ long CAEVorbisDecoder::FillBuffer(void *pBuffer, unsigned long size)
 
             if (read <= 0)
                 break;
+            // End the stream cleanly if a chained link changes channel count or sample rate.
+            if (bitstream != lastBitstream)
+            {
+                vorbis_info *info = ov_info(m_pOggFile, bitstream);
+                if (!info || info->channels != m_pInfo->channels || info->rate != m_pInfo->rate)
+                    break;
+                lastBitstream = bitstream;
+            }
             total += read;
         }
         unsigned long samples = total / 2;
@@ -78,6 +87,9 @@ long CAEVorbisDecoder::FillBuffer(void *pBuffer, unsigned long size)
     }
 #endif
     int bitstream = -1;
+#ifdef PLATFORM_3DS
+    int lastBitstream = -1;
+#endif
     unsigned long total = 0;
 
     while (total < size)
@@ -86,6 +98,15 @@ long CAEVorbisDecoder::FillBuffer(void *pBuffer, unsigned long size)
 
         if (read <= 0)
             break;
+#ifdef PLATFORM_3DS
+        if (bitstream != lastBitstream)
+        {
+            vorbis_info *info = ov_info(m_pOggFile, bitstream);
+            if (!info || !m_pInfo || info->channels != m_pInfo->channels || info->rate != m_pInfo->rate)
+                break;
+            lastBitstream = bitstream;
+        }
+#endif
         total += read;
     }
     return total;

@@ -15,6 +15,7 @@
 #include "memory_3ds.h"
 #include "threads_3ds.h"
 
+#include <math.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1537,6 +1538,119 @@ static void TestStreamReadScopeNesting()
     CHECK(!PortAudioStreamReading());
 }
 
+static double MeasureEqOutputRms(IDirectSoundBuffer8 *buf, DWORD sourceRate, double toneHz)
+{
+    const DWORD frames = sourceRate / 2;
+    const DWORD bytes = frames * 4;
+    void *ptr = NULL;
+    DWORD got = 0;
+    CHECK(buf->Lock(0, 0, &ptr, &got, NULL, NULL, DSBLOCK_ENTIREBUFFER) == DS_OK);
+    CHECK(got >= bytes);
+    short *pcm = (short *)ptr;
+    const double twoPi = 6.28318530717958647692;
+    for (DWORD i = 0; i < got / 4; i++) {
+        short s = (short)(4000.0 * sin(twoPi * toneHz * (double)i / (double)sourceRate));
+        pcm[i * 2] = s;
+        pcm[i * 2 + 1] = s;
+    }
+    CHECK(buf->Unlock(ptr, got, NULL, 0) == DS_OK);
+    CHECK(buf->SetCurrentPosition(0) == DS_OK);
+    CHECK(buf->Play(0, 0, DSBPLAY_LOOPING) == DS_OK);
+
+    // Step past the biquad transient and measure steady-state RMS over the last 16 blocks.
+    const unsigned int warmupBlocks = 12;
+    const unsigned int measureBlocks = 16;
+    double sumSq = 0.0;
+    unsigned int sampleCount = 0;
+    for (unsigned int b = 0; b < warmupBlocks + measureBlocks; b++) {
+        StepMixerBlocks(1);
+        if (b >= warmupBlocks) {
+            pthread_mutex_lock(&ndspMutex);
+            const short *out = queuedBufs[0]->data_pcm16;
+            for (unsigned int i = 0; i < GTASA_3DS_AUDIO_OUTPUT_FRAMES * 2; i++) {
+                double v = (double)out[i];
+                sumSq += v * v;
+            }
+            sampleCount += GTASA_3DS_AUDIO_OUTPUT_FRAMES * 2;
+            pthread_mutex_unlock(&ndspMutex);
+        }
+    }
+    CHECK(buf->Stop() == DS_OK);
+    return sqrt(sumSq / (double)sampleCount);
+}
+
+static void TestBassEqSampleRate()
+{
+    ResetHostStubs(0);
+    LPDIRECTSOUND8 device = NULL;
+    CHECK(DirectSoundCreate8(NULL, &device, NULL) == DS_OK);
+
+    WAVEFORMATEX fmt;
+    memset(&fmt, 0, sizeof(fmt));
+    fmt.wFormatTag = WAVE_FORMAT_PCM;
+    fmt.nChannels = 2;
+    fmt.wBitsPerSample = 16;
+    fmt.nSamplesPerSec = 48000;
+    fmt.nBlockAlign = 4;
+    fmt.nAvgBytesPerSec = 192000;
+
+    DSBUFFERDESC desc;
+    memset(&desc, 0, sizeof(desc));
+    desc.dwSize = sizeof(desc);
+    desc.dwFlags = DSBCAPS_LOCSOFTWARE | DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRLVOLUME | DSBCAPS_CTRLFX;
+    desc.dwBufferBytes = 48000 * 4;
+    desc.lpwfxFormat = &fmt;
+
+    IDirectSoundBuffer *raw = NULL;
+    CHECK(device->CreateSoundBuffer(&desc, &raw, NULL) == DS_OK);
+    IDirectSoundBuffer8 *buf = static_cast<IDirectSoundBuffer8 *>(raw);
+    CHECK(buf->SetVolume(DSBVOLUME_MAX) == DS_OK);
+
+    DSEFFECTDESC effect;
+    memset(&effect, 0, sizeof(effect));
+    effect.dwSize = sizeof(effect);
+    effect.guidDSFXClass = GUID_DSFX_STANDARD_PARAMEQ;
+    DWORD result = 0;
+    CHECK(buf->SetFX(1, &effect, &result) == DS_OK);
+
+    IDirectSoundFXParamEq *eq = NULL;
+    CHECK(buf->GetObjectInPath(GUID_All_Objects, 0, IID_IDirectSoundFXParamEq, (void **)&eq) == DS_OK);
+    DSFXParamEq params;
+    params.fCenter = 80.0f;
+    params.fBandwidth = 6.0f;
+    params.fGain = 15.0f;
+    CHECK(eq->SetAllParameters(&params) == DS_OK);
+
+    // At 48 kHz playback, a 48 kHz buffer's 80 Hz band must peak near 80 Hz, not 55 Hz.
+    double rms55 = MeasureEqOutputRms(buf, 48000, 55.0);
+    double rms80 = MeasureEqOutputRms(buf, 48000, 80.0);
+    double rms120 = MeasureEqOutputRms(buf, 48000, 120.0);
+    CHECK(rms80 > rms55 * 1.2);
+    CHECK(rms80 > rms120 * 1.2);
+    printf("eq 48kHz: 55Hz=%.1f 80Hz=%.1f 120Hz=%.1f\n", rms55, rms80, rms120);
+
+    // Halving playback rate shifts the buffer's 80 Hz band to 40 Hz output (still 80 Hz in buffer).
+    CHECK(buf->SetFrequency(24000) == DS_OK);
+    double rmsScaledCenter = MeasureEqOutputRms(buf, 48000, 80.0);
+    double rmsUnscaled = MeasureEqOutputRms(buf, 48000, 160.0);
+    printf("eq 24kHz: 80Hz=%.1f 160Hz=%.1f\n", rmsScaledCenter, rmsUnscaled);
+    CHECK(rmsScaledCenter > rmsUnscaled * 1.2);
+
+    // High valid DirectSound center frequencies must remain finite at the lower output rate.
+    CHECK(buf->SetFrequency(48000) == DS_OK);
+    params.fCenter = 16000.0f;
+    params.fBandwidth = 36.0f;
+    params.fGain = 15.0f;
+    CHECK(eq->SetAllParameters(&params) == DS_OK);
+    double rmsHigh = MeasureEqOutputRms(buf, 48000, 1000.0);
+    printf("eq 16kHz high: 1kHz=%.1f\n", rmsHigh);
+    CHECK(isfinite(rmsHigh) && rmsHigh > 0.0);
+
+    eq->Release();
+    buf->Release();
+    device->Release();
+}
+
 int main()
 {
     TestStreamReadScopeNesting();
@@ -1554,6 +1668,7 @@ int main()
     TestReplaceAllChannelsInOnePass();
     TestFrameCallbackWakeFiltering();
     TestStaticBufferTagReuseAndFadeFastPath();
+    TestBassEqSampleRate();
     if (failures) {
         printf("%d checks failed\n", failures);
         return 1;

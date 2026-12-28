@@ -202,7 +202,7 @@ void CAudioEngine::InitialisePostLoading()
         if (AudioWaitShouldAbort())
             break;
         UInt32 failedNow = AEBankLoaderGetFailedRequestCount();
-        if (failedNow != failedBefore || (failedNow > 0 && !AEBankLoaderHasPendingRequests()))
+        if (failedNow != failedBefore || !AEBankLoaderHasPendingRequests())
             break;
 #endif
         AEAudioHardware.Service();

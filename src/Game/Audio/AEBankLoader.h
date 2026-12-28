@@ -109,6 +109,7 @@ protected:
     // Per bank slot, the last sound given up; scripts stop waiting for it.
     Int16 m_GivenUpBank[60];
     Int16 m_GivenUpSound[60];
+    mutable Bool8 m_GivenUpSeen[60];
 #endif
 
 public:

@@ -168,21 +168,39 @@ void PanGains(const ListenerState &state, const float position[3], float &left, 
 struct EqBand : PortMixBand {
     DSFXParamEq params;
 
-    void Reset(DWORD sampleRate)
+    void Reset(DWORD sampleRate, DWORD playbackRate)
     {
         params.fCenter = 8000.0f;
         params.fBandwidth = 12.0f;
         params.fGain = 0.0f;
         z1[0] = z1[1] = z2[0] = z2[1] = 0.0f;
-        Design(sampleRate);
+        Design(sampleRate, playbackRate);
     }
 
-    void Design(DWORD sampleRate)
+    // Design the biquad at OUTPUT_RATE because Mix filters resampled output frames.
+    void Design(DWORD sampleRate, DWORD playbackRate)
     {
+        if (!sampleRate || !playbackRate) {
+            b0 = 1.0f;
+            b1 = b2 = a1 = a2 = 0.0f;
+            return;
+        }
+        float center = params.fCenter * (float)playbackRate / (float)sampleRate;
+        const float maxCenter = (float)OUTPUT_RATE / 3.0f;
+        if (center < 1.0f)
+            center = 1.0f;
+        else if (center > maxCenter)
+            center = maxCenter;
         float amplitude = powf(10.0f, params.fGain / 40.0f);
-        float omega = 2.0f * (float)M_PI * params.fCenter / (float)sampleRate;
+        float omega = 2.0f * (float)M_PI * center / (float)OUTPUT_RATE;
+        float sine = sinf(omega);
+        if (sine < 1e-6f) {
+            b0 = 1.0f;
+            b1 = b2 = a1 = a2 = 0.0f;
+            return;
+        }
         float octaves = params.fBandwidth / 12.0f;
-        float alpha = sinf(omega) * sinhf(logf(2.0f) / 2.0f * octaves * omega / sinf(omega));
+        float alpha = sine * sinhf(logf(2.0f) / 2.0f * octaves * omega / sine);
         float a0 = 1.0f + alpha / amplitude;
         b0 = (1.0f + alpha * amplitude) / a0;
         b1 = -2.0f * cosf(omega) / a0;
@@ -1143,7 +1161,12 @@ public:
     HRESULT STDMETHODCALLTYPE SetFrequency(DWORD frequency)
     {
         LightLock_Lock(&lock);
-        playbackRate = frequency ? frequency : sampleRate;
+        DWORD newRate = frequency ? frequency : sampleRate;
+        if (newRate != playbackRate) {
+            playbackRate = newRate;
+            for (DWORD i = 0; i < fxCount; i++)
+                fx[i].Design(sampleRate, playbackRate);
+        }
 #ifdef __3DS__
         if (hwCh > 0) {
             if (playbackRate > 0u && playbackRate <= NDSP_HW_MAX_RATE) {
@@ -1195,7 +1218,7 @@ public:
         }
         fxCount = count;
         for (DWORD i = 0; i < count; i++) {
-            fx[i].Reset(sampleRate);
+            fx[i].Reset(sampleRate, playbackRate);
             if (results)
                 results[i] = 2;
         }
@@ -1214,7 +1237,7 @@ public:
         LightLock_Lock(&lock);
         if (index < fxCount) {
             fx[index].params = *params;
-            fx[index].Design(sampleRate);
+            fx[index].Design(sampleRate, playbackRate);
         }
         LightLock_Unlock(&lock);
         return DS_OK;

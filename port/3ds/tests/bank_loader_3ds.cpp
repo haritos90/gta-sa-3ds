@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+UInt32 AEBankLoaderGetFailedRequestCount();
+
 namespace {
 
 int gFailures = 0;
@@ -744,6 +746,67 @@ void TestScriptGoesOnWithoutUnreadableSpeech()
     CHECK(loader.IsSoundLoaded(0, 0, 0));
 }
 
+void TestGivenUpRetryAndFullQueueFailureCount()
+{
+    ResetStubs();
+    std::vector<unsigned char> s0(512, 0x1C);
+    std::vector<unsigned char> s1(512, 0x2D);
+    PopulateBank(gPackImage, 256, &s0[0], (UInt32)s0.size(), &s1[0], (UInt32)s1.size());
+    PopulateBank(gPackImage, 16384, &s1[0], (UInt32)s1.size(), &s0[0], (UInt32)s0.size());
+    SetupStandardConfig(256, 1024, 16384, 1024);
+
+    TestBankLoader loader;
+    CHECK(loader.Initialise() == true);
+
+    // Give up a sound line, then re-request the exact same line after recovery.
+    gCdEveryReadFails = true;
+    loader.LoadSound(0, 1, 0);
+    CHECK(FramesUntilScriptGoesOn(loader, 0, 1, 0, false) > 0);
+    CHECK(!loader.IsSoundLoaded(0, 1, 0));
+    gCdEveryReadFails = false;
+    loader.LoadSound(0, 1, 0);
+    CHECK(loader.GetSoundLoadingStatus(0, 1, 0) == 0);
+    int frames = FramesUntilScriptGoesOn(loader, 0, 1, 0, false);
+    CHECK(frames > 0 && frames <= 6);
+    CHECK(loader.IsSoundLoaded(0, 1, 0));
+
+    // Give up a bank, then re-request the exact same bank after recovery.
+    gCdEveryReadFails = true;
+    loader.LoadSoundBank(1, 2);
+    CHECK(FramesUntilScriptGoesOn(loader, 1, -1, 2, false) > 0);
+    CHECK(!loader.IsSoundBankLoaded(1, 2));
+    gCdEveryReadFails = false;
+    loader.LoadSoundBank(1, 2);
+    CHECK(!loader.GetSoundBankLoadingStatus(1, 2));
+    frames = FramesUntilScriptGoesOn(loader, 1, -1, 2, false);
+    CHECK(frames > 0 && frames <= 6);
+    CHECK(loader.IsSoundBankLoaded(1, 2));
+
+    // Speech callers observe give-up via IsSoundRequested, not GetSoundLoadingStatus.
+    gCdEveryReadFails = true;
+    loader.LoadSound(0, 0, 1);
+    for (int i = 0; i < 3000 && loader.IsSoundRequested(0, 0, 1); i++)
+        StepLoader(loader);
+    CHECK(!loader.IsSoundRequested(0, 0, 1));
+    CHECK(!loader.IsSoundLoaded(0, 0, 1));
+    gCdEveryReadFails = false;
+    loader.LoadSound(0, 0, 1);
+    CHECK(loader.GetSoundLoadingStatus(0, 0, 1) == 0);
+    CHECK(FramesUntilScriptGoesOn(loader, 0, 0, 1, false) > 0);
+    CHECK(loader.IsSoundLoaded(0, 0, 1));
+
+    // Full-queue refusals must raise the failed-request count so post-load waits exit.
+    gCdFailCountdown = 1000000;
+    for (int i = 0; loader.PendingCount() < BANK_MAX_REQUESTS && i < BANK_MAX_REQUESTS; i++)
+        loader.LoadSound(0, (UInt16)(2 + i), 3);
+    CHECK(loader.PendingCount() == BANK_MAX_REQUESTS);
+    UInt32 failedBefore = AEBankLoaderGetFailedRequestCount();
+    loader.LoadSound(1, 1, 0);
+    CHECK(AEBankLoaderGetFailedRequestCount() == failedBefore + 1);
+    loader.LoadSoundBank(1, 0);
+    CHECK(AEBankLoaderGetFailedRequestCount() == failedBefore + 2);
+}
+
 void TestDefensiveCompletionGuards()
 {
     ResetStubs();
@@ -1215,6 +1278,7 @@ int main()
     TestSingleSoundPhase1AndPhase2OomRecovery();
     TestCdStreamReadFailureAndReadErrorRecovery();
     TestScriptGoesOnWithoutUnreadableSpeech();
+    TestGivenUpRetryAndFullQueueFailureCount();
     TestDefensiveCompletionGuards();
     TestRingWraparoundAndInitOom();
     TestScratchBufferReuseAndDestructor();

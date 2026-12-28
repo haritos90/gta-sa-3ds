@@ -3,11 +3,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <new>
+#include <pthread.h>
 #include <string>
 #include <vector>
 
 #include <3ds.h>
 #include <malloc.h>
+
+extern "C" {
+#include "codebook.h"
+}
 
 #include "Audio/AEDataStream.h"
 #include "Audio/AEVorbisDecoder.h"
@@ -284,9 +289,13 @@ void SubmitPacket(ogg_stream_state *stream, Bytes &data, int number, ogg_int64_t
 }
 
 // Write the tone as a file with the given comment header; libogg lays out the pages
-Bytes BuildOgg(const Bytes &comments, int serial, int repeats)
+Bytes BuildOggWithRate(const Bytes &comments, int serial, int repeats, unsigned long sampleRate)
 {
     std::vector<Bytes> packets = TonePackets();
+    if (sampleRate > 0 && packets[0].size() >= 16) {
+        for (int i = 0; i < 4; i++)
+            packets[0][12 + i] = (unsigned char)(sampleRate >> (i * 8));
+    }
     Bytes file;
     ogg_stream_state stream;
     CHECK(ogg_stream_init(&stream, serial) == 0);
@@ -309,6 +318,11 @@ Bytes BuildOgg(const Bytes &comments, int serial, int repeats)
     }
     ogg_stream_clear(&stream);
     return file;
+}
+
+Bytes BuildOgg(const Bytes &comments, int serial, int repeats)
+{
+    return BuildOggWithRate(comments, serial, repeats, 0);
 }
 
 size_t DecoderBytes()
@@ -460,6 +474,79 @@ void TestDamagedComments()
     }
 }
 
+// Chained Ogg streams must stop at a link whose sample rate differs, and continue when identical.
+void TestChainedLinkMismatch()
+{
+    Bytes part1 = BuildOggWithRate(CommentPacket(0), 1, 2, 44100);
+    CAEVorbisDecoder *single = new CAEVorbisDecoder(new MemoryDataStream(part1), false);
+    CHECK(single->Initialise());
+    Bytes part1Pcm(1024 * 1024);
+    long part1Bytes = single->FillBuffer(&part1Pcm[0], (unsigned long)part1Pcm.size());
+    delete single;
+    CHECK(part1Bytes > 0 && part1Bytes < (long)part1Pcm.size());
+
+    // Identical rate across links plays continuously.
+    Bytes same = part1;
+    Bytes part2Same = BuildOggWithRate(CommentPacket(0), 2, 2, 44100);
+    same.insert(same.end(), part2Same.begin(), part2Same.end());
+    CAEVorbisDecoder *sameDec = new CAEVorbisDecoder(new MemoryDataStream(same), false);
+    CHECK(sameDec->Initialise());
+    Bytes samePcm(1024 * 1024);
+    long sameBytes = sameDec->FillBuffer(&samePcm[0], (unsigned long)samePcm.size());
+    delete sameDec;
+    CHECK(sameBytes > part1Bytes);
+
+    // Different rate across links stops at the boundary and returns 0 on the next read.
+    Bytes diff = part1;
+    Bytes part2Diff = BuildOggWithRate(CommentPacket(0), 2, 2, 22050);
+    diff.insert(diff.end(), part2Diff.begin(), part2Diff.end());
+    CAEVorbisDecoder *diffDec = new CAEVorbisDecoder(new MemoryDataStream(diff), false);
+    CHECK(diffDec->Initialise());
+    Bytes diffPcm(1024 * 1024);
+    long firstRead = diffDec->FillBuffer(&diffPcm[0], (unsigned long)diffPcm.size());
+    long secondRead = diffDec->FillBuffer(&diffPcm[0], 4096);
+    delete diffDec;
+    CHECK(firstRead == part1Bytes);
+    CHECK(secondRead == 0);
+}
+
+struct LargeBookResult {
+    int rc;
+    long used;
+};
+
+static void *InitLargeCodebookOnDecoderStack(void *arg)
+{
+    LargeBookResult *res = (LargeBookResult *)arg;
+    const long entries = 32768;
+    std::vector<char> lengths(entries, 15);
+    static_codebook sb;
+    memset(&sb, 0, sizeof(sb));
+    sb.dim = 1;
+    sb.entries = entries;
+    sb.lengthlist = &lengths[0];
+    codebook cb;
+    res->rc = vorbis_book_init_decode(&cb, &sb);
+    res->used = cb.used_entries;
+    vorbis_book_clear(&cb);
+    return NULL;
+}
+
+// A large codebook header must not overflow the 128 KiB decoder worker stack.
+void TestLargeCodebookOnDecoderStack()
+{
+    LargeBookResult res = {-1, 0};
+    pthread_t thread;
+    pthread_attr_t attr;
+    CHECK(pthread_attr_init(&attr) == 0);
+    CHECK(pthread_attr_setstacksize(&attr, GTASA_3DS_DECODER_STACK_SIZE) == 0);
+    CHECK(pthread_create(&thread, &attr, InitLargeCodebookOnDecoderStack, &res) == 0);
+    pthread_attr_destroy(&attr);
+    CHECK(pthread_join(thread, NULL) == 0);
+    CHECK(res.rc == 0);
+    CHECK(res.used == 32768);
+}
+
 }  // namespace
 
 int main()
@@ -491,6 +578,8 @@ int main()
         TestRefusals(chained, all != 0);
     }
     TestBudgetLeft(plain, expected, plainBytes);
+    TestChainedLinkMismatch();
+    TestLargeCodebookOnDecoderStack();
 
     if (failures)
         printf("%d checks failed\n", failures);
