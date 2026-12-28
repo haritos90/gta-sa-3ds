@@ -1,9 +1,8 @@
 #ifndef GTASA_3DS_VERTEX_PATH_H
 #define GTASA_3DS_VERTEX_PATH_H
 
-// Configurable world vertex path stages for runtime profiling:
-// - for the per-triangle session; values at start in brackets
-// - the vpath step names them, in this order
+// Configurable world vertex path stages for runtime profiling in test builds:
+// - starting values appear in brackets; the vpath step names them in order
 // Attributes follow position, normal, texture coordinate, and colour order.
 enum PortVertexPath {
     // World attributes fetched in memory order, 1 to 5 [5]

@@ -17,7 +17,9 @@
 #include "gpu_release_3ds.h"
 #include "gyro_3ds.h"
 #include "im2d_prim_3ds.h"
+#ifdef GTASA_3DS_TEST_HARNESS
 #include "radar_tiles_3ds.h"
+#endif
 #include "render_stage_3ds.h"
 #include "skin_3ds.h"
 #include "skin_jobs_3ds.h"
@@ -56,15 +58,17 @@ const unsigned GX_REPORT_INTERVAL = 512;
 // Shader binary entries, in assembly order
 const int DVLE_IM2D = 0;
 const int DVLE_WORLD = 1;
-// Grass shader keeps world outputs and adds vertex wind bend
-const int DVLE_GRASS = 2;
 // Vertex shader entry driving PICA200 per-fragment ped lighting
-const int DVLE_PED = 3;
+const int DVLE_PED = 2;
+#ifdef GTASA_3DS_TEST_HARNESS
 // Entries from here on exist only in builds with the test harness.
+// Grass shader keeps world outputs and adds vertex wind bend
+const int DVLE_GRASS = 3;
 // Earlier world shader using separate per-draw matrices without wheel sets
 const int DVLE_WORLD_APART = 4;
 // Minimal world shader variant used when isolating GPU vertex cost
 const int DVLE_WORLD_SHORT = 5;
+#endif
 // Dedicated skin_shaders.shbin shader entries
 const int DVLE_SKIN_WORLD = 0;
 const int DVLE_SKIN_PED = 1;
@@ -441,8 +445,12 @@ bool InitializeGraphics()
         PortFlushDataCache(im2dStripIndices, (u32)im2dIndexBytes, false);
     }
     const char *failed = NULL;
+#ifdef GTASA_3DS_TEST_HARNESS
     bool worldApart = worldApartRequested && im2dDvlb && im2dDvlb->numDVLE > DVLE_WORLD_APART;
     int worldEntry = worldApart ? DVLE_WORLD_APART : DVLE_WORLD;
+#else
+    int worldEntry = DVLE_WORLD;
+#endif
     if (!im2dDvlb || im2dDvlb->numDVLE <= DVLE_WORLD)
         failed = "shader binary";
     else if (shaderProgramInit(&im2dProgram) != 0 ||
@@ -481,6 +489,7 @@ bool InitializeGraphics()
     }
     im2dDirectDescReady = PortCtruGetDirectShaderDesc(&im2dProgram, &im2dDirectDesc);
     worldDirectDescReady = PortCtruGetDirectShaderDesc(&worldProgram, &worldDirectDesc);
+#ifdef GTASA_3DS_TEST_HARNESS
     // Grass shader is optional; grass falls back to world shader if missing
     grassProgramReady = im2dDvlb->numDVLE > DVLE_GRASS && shaderProgramInit(&grassProgram) == 0 &&
                         shaderProgramSetVsh(&grassProgram, PortShaderEntry(im2dDvlb, DVLE_GRASS)) == 0;
@@ -489,7 +498,6 @@ bool InitializeGraphics()
     grassProgramReady = grassProgramReady && grassBendUniform >= 0;
     if (!grassProgramReady)
         PortDiagFailure("renderer init", "grass shader", 0);
-#ifdef GTASA_3DS_TEST_HARNESS
     worldVariantReady[WORLD_START] = true;
     worldVariantReady[WORLD_APART] =
         im2dDvlb->numDVLE > DVLE_WORLD_APART && shaderProgramInit(&worldApartProgram) == 0 &&
@@ -698,11 +706,16 @@ bool InitializeGraphics()
              (unsigned long)(vramSpaceFree() / 1024u), worldUniforms.stereoParams,
              stereoState.enabled ? 1 : 0, (double)stereoState.slider, stereoState.active ? 1 : 0);
     PortDiagEvent("stereo", stereoDetail);
+#ifdef GTASA_3DS_TEST_HARNESS
     // Log whether world uses per-draw matrices or per-vertex wheel-set indexing
     if (worldApartRequested && !worldApart)
         PortDiagFailure("renderer init", "world apart shader", 0);
     PortDiagEvent("world program", worldApart ? "apart, rows per draw" : "sets, rows per vertex");
     PortDiagScreenText(PORT_TEXT_WORLD, worldApart ? "apart shader" : "sets shader");
+#else
+    PortDiagEvent("world program", "sets, rows per vertex");
+    PortDiagScreenText(PORT_TEXT_WORLD, "sets shader");
+#endif
     PortGammaStart();
     // Register central suspend coordinator after C3D_Init so LIFO order quiesces workers first.
     PortSuspendInit();
@@ -791,9 +804,9 @@ void ShutdownGraphics()
     shaderProgramFree(&worldProgram);
     im2dDirectDescReady = false;
     worldDirectDescReady = false;
-    shaderProgramFree(&grassProgram);
     // shaderProgramFree safely ignores zero-initialized optional shader programs that failed to load
 #ifdef GTASA_3DS_TEST_HARNESS
+    shaderProgramFree(&grassProgram);
     shaderProgramFree(&worldApartProgram);
     shaderProgramFree(&worldShortProgram);
     worldApartDirectDescReady = false;
@@ -814,8 +827,8 @@ void ShutdownGraphics()
 #ifdef GTASA_3DS_TEST_HARNESS
     worldVariantReady[WORLD_APART] = worldVariantReady[WORLD_SHORT] = false;
     gpuCost.world = gpuCost.worldWanted = WORLD_START;
-#endif
     grassProgramReady = false;
+#endif
     DVLB_Free(im2dDvlb);
     mainContext.activeProgram = PROGRAM_NONE;
     mainContext.projectionProgram = PROGRAM_NONE;
@@ -824,7 +837,9 @@ void ShutdownGraphics()
     PortGyroShutdown();
     PortSuspendShutdown();
     PortSkinShutdown();
+#ifdef GTASA_3DS_TEST_HARNESS
     PortRadarTilesShutdown();
+#endif
     // Detach and free bottom render target before closing citro3d
     if (bottomOutputActive) {
         C3D_RenderTargetSetOutput(NULL, GFX_BOTTOM, GFX_LEFT, 0);
@@ -1588,7 +1603,6 @@ RwBool RasterShow(void *, void *, RwInt32)
         }
         CollectFarList();
         PortSkinJobsEnd();
-        FlushColourFilter(mainContext);
 #ifdef GTASA_3DS_TEST_HARNESS
         DrawFillScreens(mainContext);
 #endif
@@ -1671,6 +1685,7 @@ RwBool RasterShow(void *, void *, RwInt32)
         hasPrevFrameEndMs = true;
         EnsureGxQueueRoom(6);
         C3D_FrameEnd(GX_CMDLIST_FLUSH);
+#ifdef GTASA_3DS_TEST_HARNESS
         if (commandChecksum.enabled) {
             char listParts[96] = {0};
             size_t used = 0;
@@ -1689,6 +1704,7 @@ RwBool RasterShow(void *, void *, RwInt32)
             commandChecksum.sum = 2166136261u;
             memset(commandChecksum.parts, 0, sizeof(commandChecksum.parts));
         }
+#endif
         PortCountersFramePresent(ending, PortCountersNow(), commandBytes, latched - latch);
         frameActive = false;
         topBound = false;
@@ -1891,8 +1907,6 @@ bool EnsureFrameBegun(bool forTopTarget)
     memset(&mainContext.frameStats, 0, sizeof(mainContext.frameStats));
     memset(&mainContext.components, 0, sizeof(mainContext.components));
     debugDrawCount = 0;
-    mainContext.colourFilter.pending = false;
-    memset(&debugFilter, 0, sizeof(debugFilter));
     PORT_RENDER_END(frameBegin);
     return true;
 }
@@ -2072,7 +2086,6 @@ RwBool CameraClear(void *cameraOut, void *colorIn, RwInt32 mode)
     if (!frameActive)
         return FALSE;
     topNeedsBeginClear = false;
-    FlushColourFilter(mainContext);
     bool hasPending = parts.count > 0 || mainContext.frameStats.draws > 0 || mainContext.direct.drawn ||
                       farVerify.recording || farVerify.listPending || mainContext.writer.open ||
                       PortGpuWords(mainContext.writer) > 0 || transientUsed != parts.flushed ||
@@ -2512,7 +2525,6 @@ void InvalidateStereoDrawState()
 
 void FlushAndSplitFrame(int queueMargin)
 {
-    FlushColourFilter(mainContext);
     CollectFarList();
     FarBreak(FAR_BREAK_PART);
     ExitDirect(mainContext);
@@ -2700,7 +2712,6 @@ void PortRenderEnd3D()
     unsigned long long replayStart = PortCountersNow();
     CollectFarList();
     FarBreak(FAR_BREAK_PART);
-    FlushColourFilter(mainContext);
     ExitDirect(mainContext);
     UnbindPedLightEnv(mainContext);
     PortSkinJobsJoinDrawn();
@@ -2774,7 +2785,6 @@ bool PortRenderBeginBottom()
         // Flush queued top-screen 2D draws into their active stereo recorder first
         FlushAndSplitFrame(4);
     } else {
-        FlushColourFilter(mainContext);
         CollectFarList();
         ExitDirect(mainContext);
         UnbindPedLightEnv(mainContext);
@@ -2819,7 +2829,6 @@ bool PortRenderBeginBottom()
     mainContext.projectionProgram = PROGRAM_NONE;
     mainContext.activeProgram = PROGRAM_NONE;
     RecordHardwareScissorReset(mainContext);
-    mainContext.colourFilter.pending = false;
 
     mainContext.state.depthTest = false;
     mainContext.state.depthWrite = false;
@@ -2852,7 +2861,6 @@ void PortRenderEndBottom()
     if (stereoOutputActive) {
         FlushAndSplitFrame(4);
     } else {
-        FlushColourFilter(mainContext);
         ExitDirect(mainContext);
         UnbindPedLightEnv(mainContext);
     }
@@ -2993,7 +3001,6 @@ void PortRenderSuspend(bool isHomeSuspend)
         if (farVerify.listActive)
             FlushFarList();
         PortSkinJobsEnd();
-        mainContext.colourFilter.pending = false;
         ExitDirect(mainContext);
         UnbindPedLightEnv(mainContext);
         if (transientUsed > parts.flushed) {
@@ -3126,6 +3133,7 @@ extern "C" Result __wrap_GX_ProcessCommandList(u32 *buffer, u32 size, u8 flags)
             stereoFrameOverflows++;
         }
     }
+#ifdef GTASA_3DS_TEST_HARNESS
     if (commandChecksum.enabled && !stereoReplaying) {
         u32 words = size / sizeof(u32);
         for (u32 i = 0; i < words; i++)
@@ -3135,5 +3143,6 @@ extern "C" Result __wrap_GX_ProcessCommandList(u32 *buffer, u32 size, u8 flags)
             commandChecksum.parts[commandChecksum.lists] = words;
         commandChecksum.lists++;
     }
+#endif
     return __real_GX_ProcessCommandList(buffer, size, flags);
 }

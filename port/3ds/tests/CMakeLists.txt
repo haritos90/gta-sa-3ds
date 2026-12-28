@@ -61,6 +61,7 @@ add_test(NAME dxt_3ds COMMAND dxt_3ds_test)
 
 add_executable(fx_fill_3ds_test fx_fill_3ds.cpp ../source/fx_fill_3ds.cpp)
 set_property(TARGET fx_fill_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_definitions(fx_fill_3ds_test PRIVATE GTASA_3DS_COUNTERS=1)
 target_include_directories(fx_fill_3ds_test PRIVATE ../include)
 add_test(NAME fx_fill_3ds COMMAND fx_fill_3ds_test)
 
@@ -857,8 +858,14 @@ add_test(NAME ipl_room_3ds COMMAND ipl_room_3ds_test)
 # Test grass batching modes, odd strip joins, and default grouped selection
 add_executable(grass_3ds_test grass_3ds.cpp)
 set_property(TARGET grass_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_definitions(grass_3ds_test PRIVATE GTASA_3DS_TEST_HARNESS=1)
 target_include_directories(grass_3ds_test PRIVATE stubs ../include ../source ../../../src/RenderWare/include)
 add_test(NAME grass_3ds COMMAND grass_3ds_test)
+
+add_executable(grass_3ds_release_test grass_3ds.cpp)
+set_property(TARGET grass_3ds_release_test PROPERTY CXX_STANDARD 98)
+target_include_directories(grass_3ds_release_test PRIVATE stubs ../include ../source ../../../src/RenderWare/include)
+add_test(NAME grass_3ds_release COMMAND grass_3ds_release_test)
 
 # Test aspect-preserving UI typography scales and non-overlapping layout math
 add_executable(ui_typography_3ds_test ui_typography_3ds.cpp)

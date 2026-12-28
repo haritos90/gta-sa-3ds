@@ -25,23 +25,21 @@ inline size_t PortFarRecordSize(uint32_t bytes)
     return (size + alignment - 1) & ~(alignment - 1);
 }
 
-// Append a tagged record unless remaining capacity is insufficient.
-inline bool PortFarRecordsAppend(PortFarRecords &records, uint32_t tag, const void *data, uint32_t bytes)
+// Reserve payload bytes for a tagged record unless remaining capacity is insufficient.
+inline void *PortFarRecordsReserve(PortFarRecords &records, uint32_t tag, uint32_t bytes)
 {
     if (!records.storage || records.used > records.capacity || bytes > records.capacity - records.used)
-        return false;
+        return NULL;
     size_t size = PortFarRecordSize(bytes);
     if (size < bytes || size > records.capacity - records.used)
-        return false;
+        return NULL;
     uint8_t *out = records.storage + records.used;
     memcpy(out, &tag, sizeof(tag));
     memcpy(out + sizeof(tag), &bytes, sizeof(bytes));
-    if (bytes)
-        memcpy(out + 2 * sizeof(uint32_t), data, bytes);
     if (size > 2 * sizeof(uint32_t) + bytes)
         memset(out + 2 * sizeof(uint32_t) + bytes, 0, size - 2 * sizeof(uint32_t) - bytes);
     records.used += size;
-    return true;
+    return out + 2 * sizeof(uint32_t);
 }
 
 // Read the next tagged record sequentially and advance cursor.

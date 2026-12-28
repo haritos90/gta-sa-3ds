@@ -57,7 +57,7 @@ struct PPTriPlant
     float scale_var_z;
     float wind_bend_scale;
     float wind_bend_var;
-#ifdef PLATFORM_3DS
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_TEST_HARNESS)
     // Encodes location triangle index multiplied by plant sets plus active set.
     int16 kept_slot;
 #endif

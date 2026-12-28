@@ -392,7 +392,6 @@ bool PortBottomViewHasMap(PortBottomUiView view);
 bool PortBottomViewHasHud(PortBottomUiView view);
 bool PortBottomWantsGpuOutput(const PortBottomUiState &state);
 bool PortBottomWantsDiagConsole(const PortBottomUiState &state);
-bool PortBottomIsMapHudSplitActive(const PortBottomUiState &state);
 bool PortBottomShouldHideTopRadar(const PortBottomUiState &state);
 bool PortBottomShouldHideTopStats(const PortBottomUiState &state);
 

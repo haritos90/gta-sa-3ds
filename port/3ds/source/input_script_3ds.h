@@ -76,7 +76,7 @@ enum Port3dsScriptCommand
     PORT3DS_SCRIPT_FAR_VERIFY,
     // farlist 0|1|2: select recorded far-list drawing mode.
     PORT3DS_SCRIPT_FAR_LIST,
-    // GPU cost session switches:
+    // Draw pass toggle switches:
     // - draw PASS 0|1: far, alpha, grass, fx, fog, fogtex, blend
     PORT3DS_SCRIPT_DRAW_PASS,
     // dist N: draw distance scale, thousandths

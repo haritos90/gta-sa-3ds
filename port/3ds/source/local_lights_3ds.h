@@ -42,29 +42,6 @@ inline void PortLocalCone(bool hard, float angle, float *scale, float *offset)
     }
 }
 
-// PC all-in-one arithmetic, with a finite zero-distance clamp
-inline float PortLocalLightFactor(const PortLocalLight &light, const float vertex[3], const float normal[3])
-{
-    float delta[3];
-    for (int i = 0; i < 3; i++)
-        delta[i] = vertex[i] - light.position[i];
-    float distanceSquared = PortLocalDot(delta, delta);
-    if (distanceSquared < 0.000001f)
-        distanceSquared = 0.000001f;
-    float inverseDistance = 1.0f / sqrtf(distanceSquared);
-    float range = inverseDistance - light.position[3];
-    if (range < 0.0f)
-        range = 0.0f;
-    float diffuse = -PortLocalDot(normal, delta);
-    if (diffuse < 0.0f)
-        diffuse = 0.0f;
-    float unit[3] = {delta[0] * inverseDistance, delta[1] * inverseDistance, delta[2] * inverseDistance};
-    float cone = light.direction[3] * PortLocalDot(light.direction, unit) + light.color[3];
-    if (cone < 0.0f)
-        cone = 0.0f;
-    return diffuse * range * cone;
-}
-
 inline void PortCameraVector(const float view[3][3], const float input[3], float output[3])
 {
     float source[3] = {input[0], input[1], input[2]};

@@ -685,7 +685,8 @@ target_link_libraries(win32_handles_test PRIVATE gtasa_port_flags pthread)
 add_test(NAME win32_handles COMMAND win32_handles_test)
 
 # Windowed mode's setting and environment override, without a window
-add_executable(window_mode_test tests/window_mode.cpp platform/window_mode.cpp platform/settings.cpp)
+add_executable(window_mode_test tests/window_mode.cpp platform/window_mode.cpp platform/settings.cpp
+               ${ROOT}/src/Game/Core/UserSettings.cpp)
 target_link_libraries(window_mode_test PRIVATE gtasa_port_flags)
 add_test(NAME window_mode COMMAND window_mode_test)
 

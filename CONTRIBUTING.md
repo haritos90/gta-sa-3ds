@@ -14,7 +14,7 @@ Contributions belong:
 - **PC's behaviour and visuals.** Prefer PC's own code over a thin platform layer, and keep New Nintendo 3DS platform code under `port/3ds/`.
 - **Fixes are plain code.** There is no `GTA_FIXES` or `GTA_PORT` switch: a fix replaces PC's code, with a comment stating what PC did and why it changed. Platform-specific code goes behind its platform define (`PLATFORM_3DS`, `PLATFORM_LINUX`, `_WIN64`, `__APPLE__`).
 - **Times go through `CTimer`'s helpers.** A comparison of a time with a clock (`HasPassed`, `HasReached`, `IsAhead`, `GetTimeSince`) or a step of the clock (`IsNewStep`, `GetStepsElapsed`) uses the helpers in `Timer.h`, which remain valid across the clock's 32-bit wrap.
-- **Every platform builds.** Changes must keep the New Nintendo 3DS build (`port/3ds/`) and the upstream desktop builds (Windows x86 and x64, Linux, and macOS) building; the upstream `gates` check (`verify.yml`) builds all desktop targets.
+- **Every platform builds.** Changes must keep the New Nintendo 3DS build (`port/3ds/`) and the upstream desktop builds (Windows x86 and x64, Linux, and macOS) building. Check desktop builds locally with `cmake -S port/linux -B build/linux` (or `build/macos`) followed by `ctest --test-dir build/linux --output-on-failure` (and `python tools/windows.py` on Windows).
 - **Use original names.** Use the original name wherever Android's source, `libGTASA`'s DWARF, or the RenderWare SDK provides one. Where none is known, give it a name matching the surrounding conventions with a comment such as `// real name unknown: named from its use in CFoo::Bar (was unk_8a1234)`.
 - **Saves stay PC compatible.** Ports read and write PC's 32-bit save format so saves move freely between builds and PC.
 
@@ -30,7 +30,7 @@ Work on a branch from `main` (or a fork), with one pull request per change. Stat
 git fetch upstream && git checkout main && git merge upstream/main
 ```
 
-Because `src/` contains port and fix changes without global switches, keep this fork's fix or port logic while integrating upstream changes on conflict, and leave matching-only directories (`asm/`, `link/`, matching tools, and matching IDE projects) excluded.
+Because `src/` contains port and fix changes without global switches, keep this fork's fix or port logic while integrating upstream changes on conflict, and leave matching-only directories (`asm/`, `link/`, matching tools, and matching IDE projects) excluded. Untouched upstream comments that cite `docs/` paths (such as `docs/settings.md`, `docs/linux-port.md`, `docs/decompiling.md`, or `docs/timers.md`) refer to documentation in upstream `Almamu/sa_modern`.
 
 ## AI-assisted contributions
 

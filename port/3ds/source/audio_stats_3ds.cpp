@@ -1,13 +1,22 @@
 #include <3ds.h>
 
 #include "audio_stats_3ds.h"
+#ifdef GTASA_3DS_RUN_REPORTS
 #include "diagnostics_3ds.h"
 
 #include <stdio.h>
 #include <string.h>
+#endif
 
 namespace {
 
+struct AudioStreamReadState {
+    volatile int depth;
+} __attribute__((aligned(32)));
+
+AudioStreamReadState streamReadState;
+
+#ifdef GTASA_3DS_RUN_REPORTS
 // Separate cache lines prevent false sharing between mixer, stream, and reader threads.
 struct AudioConfigStats {
     volatile int active;
@@ -31,16 +40,10 @@ struct AudioStreamStats {
     volatile uint32_t streamOverruns;
 } __attribute__((aligned(32)));
 
-struct AudioStreamReadState {
-    volatile int depth;
-} __attribute__((aligned(32)));
-
 AudioConfigStats configStats;
 AudioMixerStats mixerStats;
 AudioStreamStats streamStats;
-AudioStreamReadState streamReadState;
 
-#ifdef GTASA_3DS_RUN_REPORTS
 const uint32_t WAIT_MIN_US = 100;
 
 // Names ordered identically to PortAudioWaitPlace.
@@ -53,7 +56,6 @@ const char *const waitNames[PORT_AUDIO_WAIT_PLACES] = {
 PortAudioWaitSnapshot waits[PORT_AUDIO_WAIT_PLACES];
 unsigned long long suspendedTicks;
 bool waitsChanged;
-#endif
 
 uint32_t ClampUs(unsigned long long us)
 {
@@ -68,6 +70,7 @@ void RaiseMax(volatile uint32_t *target, uint32_t value)
             return;
     }
 }
+#endif
 
 }  // namespace
 
@@ -86,6 +89,7 @@ extern "C" bool PortAudioStreamReading(void)
     return __atomic_load_n(&streamReadState.depth, __ATOMIC_ACQUIRE) > 0;
 }
 
+#ifdef GTASA_3DS_RUN_REPORTS
 extern "C" void PortAudioStatsInit(bool silentFallback, bool openDspFallback)
 {
     __atomic_store_n(&configStats.silent, silentFallback ? 1 : 0, __ATOMIC_RELAXED);
@@ -188,7 +192,6 @@ extern "C" void PortAudioStatsFormat(char *buffer, size_t bufferSize)
              s.streamRefills, s.streamShortRefills, s.streamRefillMaxUs, s.streamStarved, s.streamOverruns);
 }
 
-#ifdef GTASA_3DS_RUN_REPORTS
 extern "C" unsigned long long PortAudioWaitBegin(void)
 {
     return svcGetSystemTick() - suspendedTicks;
@@ -245,16 +248,14 @@ extern "C" void PortAudioWaitsReport(const char *label)
     PortAudioWaitsFormat(detail + used, sizeof(detail) - used);
     PortDiagReport(label ? "audio waits snap" : "audio waits", detail);
 }
-#endif
 
 extern "C" void PortAudioStatsReport()
 {
-#ifdef GTASA_3DS_RUN_REPORTS
     if (!__atomic_load_n(&configStats.active, __ATOMIC_ACQUIRE))
         return;
     char detail[256];
     PortAudioStatsFormat(detail, sizeof(detail));
     PortDiagReport("audio stats", detail);
     PortAudioWaitsReport(NULL);
-#endif
 }
+#endif

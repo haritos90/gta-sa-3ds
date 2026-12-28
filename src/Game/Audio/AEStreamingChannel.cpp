@@ -826,7 +826,7 @@ unsigned long CAEStreamingChannel::FillBuffer(void *pBuf, unsigned long dwSize)
             LockState();
             if (m_trackStatus != STREAM_STATUS_STOPPING && m_trackStatus != STREAM_STATUS_STOPPED)
             {
-#ifdef PLATFORM_3DS
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_RUN_REPORTS)
                 if (m_trackStatus != STREAM_STATUS_STARVED)
                     PortAudioStatsStreamStarved();
 #endif
@@ -1007,7 +1007,7 @@ void CAEStreamingChannel::Service()
         return;
     }
 
-#ifdef PLATFORM_3DS
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_RUN_REPORTS)
     bool didRefill = false;
     unsigned long long refillStart = 0;
 #endif
@@ -1059,7 +1059,7 @@ void CAEStreamingChannel::Service()
         }
         else if (!m_bNeedToFinish)
         {
-#ifdef PLATFORM_3DS
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_RUN_REPORTS)
             didRefill = true;
             refillStart = PortAudioStatsNow();
 #endif
@@ -1075,7 +1075,7 @@ void CAEStreamingChannel::Service()
         }
         else
         {
-#ifdef PLATFORM_3DS
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_RUN_REPORTS)
             if (m_trackStatus != STREAM_STATUS_STARVED)
                 PortAudioStatsStreamStarved();
 #endif
@@ -1094,7 +1094,7 @@ void CAEStreamingChannel::Service()
         m_pDirectSoundBuffer->Unlock(pAudio, dwBytes, NULL, 0);
     }
 
-#ifdef PLATFORM_3DS
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_RUN_REPORTS)
     if (didRefill)
     {
         unsigned long long refillUs = PortAudioStatsElapsedUs(refillStart);

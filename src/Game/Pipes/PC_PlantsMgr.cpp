@@ -486,9 +486,11 @@ void CPlantMgr::Render()
     PortGrassBegin();
     if (PortGrassFrameBuffers *job = PortGrassJobTakeAndJoin())
     {
+#ifdef GTASA_3DS_TEST_HARNESS
         const CVector &camPos = CGrassRenderer::PortGetCameraPos();
         RwV3d camera = {camPos.x, camPos.y, camPos.z};
         PortGrassKeptView(&camera, CGrassRenderer::PortGetCloseDist() - 2.0f, CGrassRenderer::PortGetWindBending());
+#endif
         for (int32 i = 0; i < job->output.numTris; i++)
             CGrassRenderer::PortRenderTriFromJob(job->tris[i], job->output.tris[i], job->output.plants);
         PortGrassFlush();
@@ -566,7 +568,9 @@ void CPlantMgr::Render()
                         plant.scale_var_z = pPlantData->m_fScaleVarZ;
                         plant.wind_bend_scale = pPlantData->m_fWindBendScale;
                         plant.wind_bend_var = pPlantData->m_fWindBendVar;
+#ifdef GTASA_3DS_TEST_HARNESS
                         plant.kept_slot = (int16)((pLocTri - m_LocTrisTab) * NUM_PLANTS_PER_LOCTRI + n);
+#endif
 
                         CGrassRenderer::AddTriPlant(&plant, ePlantModelSet);
                     }
@@ -1434,7 +1438,7 @@ CPlantLocTri *CPlantLocTri::Add(const RwV3d &v1, const RwV3d &v2, const RwV3d &v
 
 void CPlantLocTri::Release()
 {
-#ifdef PLATFORM_3DS
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_TEST_HARNESS)
     // Release retained grass vertex buffer slots owned by this location triangle.
     PortGrassForget((int32)(this - CPlantMgr::m_LocTrisTab) * NUM_PLANTS_PER_LOCTRI, NUM_PLANTS_PER_LOCTRI);
 #endif

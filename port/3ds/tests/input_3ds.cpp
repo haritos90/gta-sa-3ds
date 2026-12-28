@@ -366,6 +366,17 @@ static int32_t Abs32(int32_t value)
     return value < 0 ? -value : value;
 }
 
+static void MapCStick(int16_t rawX, int16_t rawY, const Port3dsCStickConfig &cfg, int32_t *outX, int32_t *outY)
+{
+    Port3dsInputState input = {0, 0, 0, rawX, rawY};
+    Port3dsMappedState mapped;
+    Port3dsMapInput(input, &mapped, &cfg);
+    if (outX)
+        *outX = mapped.rightX;
+    if (outY)
+        *outY = mapped.rightY;
+}
+
 static void CheckCStickConfigClamp()
 {
     CHECK(PORT_3DS_CSTICK_SENS_MIN == 25);
@@ -414,12 +425,12 @@ static void CheckCStickConfigClamp()
     const int16_t samples[][2] = {{7, 0}, {10, 0}, {62, 0}, {80, 40}, {156, 0}};
     for (int i = 0; i < 5; i++) {
         int32_t xA = 0, yA = 0, xB = 0, yB = 0;
-        Port3dsMapCStick(samples[i][0], samples[i][1], lowRaw, &xA, &yA);
-        Port3dsMapCStick(samples[i][0], samples[i][1], lowClamped, &xB, &yB);
+        MapCStick(samples[i][0], samples[i][1], lowRaw, &xA, &yA);
+        MapCStick(samples[i][0], samples[i][1], lowClamped, &xB, &yB);
         CHECK(xA == xB && yA == yB);
 
-        Port3dsMapCStick(samples[i][0], samples[i][1], highRaw, &xA, &yA);
-        Port3dsMapCStick(samples[i][0], samples[i][1], highClamped, &xB, &yB);
+        MapCStick(samples[i][0], samples[i][1], highRaw, &xA, &yA);
+        MapCStick(samples[i][0], samples[i][1], highClamped, &xB, &yB);
         CHECK(xA == xB && yA == yB);
     }
 }
@@ -430,14 +441,16 @@ static void CheckCStickDeadzoneAndRamp()
     int32_t outX = 999, outY = 999;
 
     // Neutral input and null output pointers stay safe and produce zero.
-    Port3dsMapCStick(0, 0, def, &outX, &outY);
+    const Port3dsStickConfig defStick = {PORT_3DS_CSTICK_SENS_DEFAULT, PORT_3DS_CSTICK_DEADZONE_DEFAULT,
+                                         PORT_3DS_STICK_CURVE_LINEAR};
+    MapCStick(0, 0, def, &outX, &outY);
     CHECK(outX == 0 && outY == 0);
-    Port3dsMapCStick(100, 50, def, NULL, NULL);
+    Port3dsMapStick(100, 50, defStick, NULL, NULL);
     outX = 999;
-    Port3dsMapCStick(156, 0, def, &outX, NULL);
+    Port3dsMapStick(156, 0, defStick, &outX, NULL);
     CHECK(outX == 2000);
     outY = 999;
-    Port3dsMapCStick(0, 156, def, NULL, &outY);
+    Port3dsMapStick(0, 156, defStick, NULL, &outY);
     CHECK(outY == -2000);
 
     // Reject cardinal and diagonal drift inside the 15 percent radial deadzone.
@@ -448,20 +461,20 @@ static void CheckCStickDeadzoneAndRamp()
     for (int i = 0; i < 8; i++) {
         outX = 999;
         outY = 999;
-        Port3dsMapCStick(inside[i][0], inside[i][1], def, &outX, &outY);
+        MapCStick(inside[i][0], inside[i][1], def, &outX, &outY);
         CHECK(outX == 0 && outY == 0);
     }
 
     // Start smoothly near zero right past the cardinal and diagonal deadzone boundary.
-    Port3dsMapCStick(24, 0, def, &outX, &outY);
+    MapCStick(24, 0, def, &outX, &outY);
     CHECK(outX > 0 && outX < 25 && outY == 0);
-    Port3dsMapCStick(17, 17, def, &outX, &outY);
+    MapCStick(17, 17, def, &outX, &outY);
     CHECK(outX > 0 && outX < 25 && outY == -outX);
 
     // Confirm monotonic ramp without a sudden jump across the full travel range.
     int32_t prevX = 0;
     for (int16_t raw = 24; raw <= 156; raw++) {
-        Port3dsMapCStick(raw, 0, def, &outX, &outY);
+        MapCStick(raw, 0, def, &outX, &outY);
         CHECK(outX >= prevX);
         CHECK(outX - prevX <= 25);
         CHECK(outY == 0);
@@ -471,17 +484,17 @@ static void CheckCStickDeadzoneAndRamp()
 
     // Verify minimum and maximum deadzone thresholds reject inputs inside each radius.
     const Port3dsCStickConfig minDz = {100, PORT_3DS_CSTICK_DEADZONE_MIN};
-    Port3dsMapCStick(7, 0, minDz, &outX, &outY);
+    MapCStick(7, 0, minDz, &outX, &outY);
     CHECK(outX == 0 && outY == 0);
-    Port3dsMapCStick(8, 0, minDz, &outX, &outY);
+    MapCStick(8, 0, minDz, &outX, &outY);
     CHECK(outX > 0 && outX < 25 && outY == 0);
 
     const Port3dsCStickConfig maxDz = {100, PORT_3DS_CSTICK_DEADZONE_MAX};
-    Port3dsMapCStick(62, 0, maxDz, &outX, &outY);
+    MapCStick(62, 0, maxDz, &outX, &outY);
     CHECK(outX == 0 && outY == 0);
-    Port3dsMapCStick(44, 44, maxDz, &outX, &outY);
+    MapCStick(44, 44, maxDz, &outX, &outY);
     CHECK(outX == 0 && outY == 0);
-    Port3dsMapCStick(63, 0, maxDz, &outX, &outY);
+    MapCStick(63, 0, maxDz, &outX, &outY);
     CHECK(outX > 0 && outX < 25 && outY == 0);
 }
 
@@ -491,17 +504,17 @@ static void CheckCStickAngleAndSign()
     int32_t outX = 0, outY = 0;
 
     // Preserve legacy Y-axis sign inversion where positive hardware Y maps negative.
-    Port3dsMapCStick(0, 156, def, &outX, &outY);
+    MapCStick(0, 156, def, &outX, &outY);
     CHECK(outX == 0 && outY == -2000);
     CHECK(outY == Map(0, 0, 0, 0, 156).rightY);
 
-    Port3dsMapCStick(0, -156, def, &outX, &outY);
+    MapCStick(0, -156, def, &outX, &outY);
     CHECK(outX == 0 && outY == 2000);
     CHECK(outY == Map(0, 0, 0, 0, -156).rightY);
 
-    Port3dsMapCStick(156, 0, def, &outX, &outY);
+    MapCStick(156, 0, def, &outX, &outY);
     CHECK(outX == 2000 && outY == 0);
-    Port3dsMapCStick(-156, 0, def, &outX, &outY);
+    MapCStick(-156, 0, def, &outX, &outY);
     CHECK(outX == -2000 && outY == 0);
 
     // Preserve exact 45-degree radial symmetry across quadrants, magnitudes, and sensitivities.
@@ -515,7 +528,7 @@ static void CheckCStickAngleAndSign()
                 for (int sy = 0; sy < 2; sy++) {
                     int16_t rx = (int16_t)(mags[m] * signs[sx]);
                     int16_t ry = (int16_t)(mags[m] * signs[sy]);
-                    Port3dsMapCStick(rx, ry, cfg, &outX, &outY);
+                    MapCStick(rx, ry, cfg, &outX, &outY);
                     CHECK(Abs32(outX) == Abs32(outY));
                     CHECK(outX != 0);
                     CHECK((rx > 0) == (outX > 0));
@@ -528,11 +541,11 @@ static void CheckCStickAngleAndSign()
     }
 
     // Saturate full diagonal throw onto the circular radius rather than square corners.
-    Port3dsMapCStick(156, 156, def, &outX, &outY);
+    MapCStick(156, 156, def, &outX, &outY);
     CHECK(outX == 1414 && outY == -1414);
 
     // Preserve non-45-degree ratios between horizontal and vertical deflection components.
-    Port3dsMapCStick(120, 40, def, &outX, &outY);
+    MapCStick(120, 40, def, &outX, &outY);
     CHECK(outX > 0 && outY < 0);
     CHECK(Abs32(Abs32(outX) - 3 * Abs32(outY)) <= 3);
 }
@@ -546,10 +559,10 @@ static void CheckCStickSensitivity()
     int32_t x50 = 0, x100 = 0, x150 = 0, x200 = 0, outY = 0;
 
     // Scale mid-throw linearly by sensitivity percentage and clamp cleanly at maximum.
-    Port3dsMapCStick(90, 0, sens50, &x50, &outY);
-    Port3dsMapCStick(90, 0, sens100, &x100, &outY);
-    Port3dsMapCStick(90, 0, sens150, &x150, &outY);
-    Port3dsMapCStick(90, 0, sens200, &x200, &outY);
+    MapCStick(90, 0, sens50, &x50, &outY);
+    MapCStick(90, 0, sens100, &x100, &outY);
+    MapCStick(90, 0, sens150, &x150, &outY);
+    MapCStick(90, 0, sens200, &x200, &outY);
     CHECK(x50 > 495 && x50 < 510);
     CHECK(x100 > 995 && x100 < 1015);
     CHECK(x150 > 1495 && x150 < 1520);
@@ -557,33 +570,33 @@ static void CheckCStickSensitivity()
     CHECK(Abs32(x100 - 2 * x50) <= 2);
 
     // Check full-throw output across sensitivity settings without exceeding pad bounds.
-    Port3dsMapCStick(156, 0, sens50, &x50, &outY);
-    Port3dsMapCStick(156, 0, sens100, &x100, &outY);
-    Port3dsMapCStick(156, 0, sens150, &x150, &outY);
-    Port3dsMapCStick(156, 0, sens200, &x200, &outY);
+    MapCStick(156, 0, sens50, &x50, &outY);
+    MapCStick(156, 0, sens100, &x100, &outY);
+    MapCStick(156, 0, sens150, &x150, &outY);
+    MapCStick(156, 0, sens200, &x200, &outY);
     CHECK(x50 == 1000 && x100 == 2000 && x150 == 2000 && x200 == 2000);
 
     // Allow worn nubs with reduced physical throw to saturate at 150 percent sensitivity.
     int32_t worn100 = 0, worn150 = 0, sat150 = 0;
-    Port3dsMapCStick(102, 0, sens100, &worn100, &outY);
-    Port3dsMapCStick(102, 0, sens150, &worn150, &outY);
+    MapCStick(102, 0, sens100, &worn100, &outY);
+    MapCStick(102, 0, sens150, &worn150, &outY);
     CHECK(worn100 < 1200 && worn150 > 1750 && worn150 <= 2000);
-    Port3dsMapCStick(112, 0, sens150, &sat150, &outY);
+    MapCStick(112, 0, sens150, &sat150, &outY);
     CHECK(sat150 == 2000);
 
     const Port3dsCStickConfig sens150LowDz = {150, 5};
-    Port3dsMapCStick(107, 0, sens150LowDz, &sat150, &outY);
+    MapCStick(107, 0, sens150LowDz, &sat150, &outY);
     CHECK(sat150 == 2000);
 
     // Clamp extreme out-of-range raw inputs cleanly within [-2000, 2000] at 200 percent.
     int32_t outX = 0;
-    Port3dsMapCStick(32767, 0, sens200, &outX, &outY);
+    MapCStick(32767, 0, sens200, &outX, &outY);
     CHECK(outX == 2000 && outY == 0);
-    Port3dsMapCStick(-32768, 0, sens200, &outX, &outY);
+    MapCStick(-32768, 0, sens200, &outX, &outY);
     CHECK(outX == -2000 && outY == 0);
-    Port3dsMapCStick(0, 32767, sens200, &outX, &outY);
+    MapCStick(0, 32767, sens200, &outX, &outY);
     CHECK(outX == 0 && outY == -2000);
-    Port3dsMapCStick(0, -32768, sens200, &outX, &outY);
+    MapCStick(0, -32768, sens200, &outX, &outY);
     CHECK(outX == 0 && outY == 2000);
 }
 
@@ -620,15 +633,15 @@ static void CheckCStickMapInputAndSpecialStick()
     // Confirm radial C-Stick output composes cleanly with the special-vehicle axis filter.
     int32_t cx = 0, cy = 0;
     int camX = 999, specialY = 999, yawX = 999;
-    Port3dsMapCStick(16, 16, def, &cx, &cy);
+    MapCStick(16, 16, def, &cx, &cy);
     Port3dsFilterSpecialVehicleStick((int)cx, (int)cy, &camX, &specialY, &yawX);
     CHECK(camX == 0 && specialY == 0 && yawX == 0);
 
-    Port3dsMapCStick(120, 40, def, &cx, &cy);
+    MapCStick(120, 40, def, &cx, &cy);
     Port3dsFilterSpecialVehicleStick((int)cx, (int)cy, &camX, &specialY, &yawX);
     CHECK(camX == (int)cx && specialY == 0 && yawX == (int)cx && camX > 0);
 
-    Port3dsMapCStick(80, 80, def, &cx, &cy);
+    MapCStick(80, 80, def, &cx, &cy);
     Port3dsFilterSpecialVehicleStick((int)cx, (int)cy, &camX, &specialY, &yawX);
     CHECK(camX == 0 && specialY == (int)cy && yawX == 0 && specialY < 0);
 

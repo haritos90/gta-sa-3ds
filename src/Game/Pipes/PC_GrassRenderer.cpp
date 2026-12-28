@@ -121,7 +121,7 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
     // line; only two steps, merged into one, take the keyword's column (a step-less `for` gives the same rows). On PC
     // the two steps keep the three induction pointers apart, as the original's; Android's `for` merges them
     TriIdx = 0;
-#ifdef PLATFORM_3DS
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_TEST_HARNESS)
     // Supply current camera origin, close distance, and wind bend for retained grass.
     {
         RwV3d camera = {m_vecCameraPos.x, m_vecCameraPos.y, m_vecCameraPos.z};
@@ -200,7 +200,7 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
         SetMaterialColourAndTexture(pAtomic, PCcolour, pCurrTriPlant->texture_ptr);
 
         const int32 count = pCurrTriPlant->num_plants;
-#ifdef PLATFORM_3DS
+#if defined(PLATFORM_3DS) && defined(GTASA_3DS_TEST_HARNESS)
         // Draw cached grass triangle vertices when available, or build and retain them once:
         // - Building replays the exact RNG sequence; nearby plants are clipped at draw time.
         PortGrassTri tri;
@@ -333,7 +333,9 @@ void CGrassRenderer::PortRenderTriFromJob(const PortGrassTriIn &in, const PortGr
         fallback.scale_var_z = in.scaleVarZ;
         fallback.wind_bend_scale = in.windBendScale;
         fallback.wind_bend_var = in.windBendVar;
+#ifdef GTASA_3DS_TEST_HARNESS
         fallback.kept_slot = in.keptSlot;
+#endif
         RpAtomic *singleTab[1] = {pAtomic};
         const uint32 nextSeed = CGeneral::GetRandomNumber();
         DrawTriPlants(&fallback, 1, singleTab, NULL);
@@ -344,6 +346,7 @@ void CGrassRenderer::PortRenderTriFromJob(const PortGrassTriIn &in, const PortGr
     const int32 count = (int32)in.numPlants;
     const PortGrassPlantOut *list = plants + out.firstPlant;
 
+#ifdef GTASA_3DS_TEST_HARNESS
     PortGrassTri tri;
     tri.slot = in.keptSlot;
     tri.atomic = pAtomic;
@@ -365,6 +368,7 @@ void CGrassRenderer::PortRenderTriFromJob(const PortGrassTriIn &in, const PortGr
     }
     if (kept != PORT_GRASS_KEPT_NONE)
         return;
+#endif
 
     for (int32 i = 0; i < count; i++)
     {

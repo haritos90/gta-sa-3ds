@@ -50,19 +50,6 @@ PortLocalLight Light(float distance, float radius)
     return light;
 }
 
-void CheckIndependentFactors()
-{
-    float vertex[3] = {0.0f, 0.0f, 0.0f};
-    float normal[3] = {0.0f, 0.0f, -1.0f};
-    CHECK(Near(PortLocalLightFactor(Light(2.5f, 10.0f), vertex, normal), 0.75f));
-    CHECK(Near(PortLocalLightFactor(Light(5.0f, 10.0f), vertex, normal), 0.5f));
-    CHECK(Near(PortLocalLightFactor(Light(10.0f, 10.0f), vertex, normal), 0.0f));
-    CHECK(Near(PortLocalLightFactor(Light(12.0f, 10.0f), vertex, normal), 0.0f));
-    normal[2] = 1.0f;
-    CHECK(Near(PortLocalLightFactor(Light(5.0f, 10.0f), vertex, normal), 0.0f));
-    CHECK(Near(PortLocalLightFactor(Light(0.0f, 10.0f), vertex, normal), 0.0f));
-}
-
 void CheckCones()
 {
     float scale, offset;
@@ -114,7 +101,10 @@ void CheckBoundsAndRecords()
     CHECK(lights[0].color[0] == 0.0f && lights[2].color[0] == 2.0f);
     unsigned char storage[512];
     PortFarRecords records = {storage, sizeof(storage), 0};
-    CHECK(PortFarRecordsAppend(records, 42, lights, sizeof(lights)));
+    void *dst = PortFarRecordsReserve(records, 42, sizeof(lights));
+    CHECK(dst != NULL);
+    if (dst)
+        memcpy(dst, lights, sizeof(lights));
     size_t cursor = 0;
     uint32_t tag, bytes;
     const void *data;
@@ -222,7 +212,6 @@ void CheckCameraTransformAndCache()
 
 int main()
 {
-    CheckIndependentFactors();
     CheckCones();
     CheckNormals();
     CheckBoundsAndRecords();

@@ -157,15 +157,6 @@ void Port3dsMapStick(int16_t rawX, int16_t rawY, const Port3dsStickConfig &cfg, 
     MapStickAxes(rawX, rawY, cfg, true, true, outX, outY);
 }
 
-void Port3dsMapCStick(int16_t rawX, int16_t rawY, const Port3dsCStickConfig &cfg, int32_t *outX, int32_t *outY)
-{
-    Port3dsStickConfig fullCfg;
-    fullCfg.sensitivityPct = cfg.sensitivityPct;
-    fullCfg.deadzonePct = cfg.deadzonePct;
-    fullCfg.curveMode = PORT_3DS_STICK_CURVE_LINEAR;
-    MapStickAxes(rawX, rawY, fullCfg, false, false, outX, outY);
-}
-
 void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output, const Port3dsCStickConfig *cstick,
                      const Port3dsStickConfig *circlePad, int cstickCurveMode)
 {

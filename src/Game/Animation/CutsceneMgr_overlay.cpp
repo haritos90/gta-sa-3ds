@@ -757,7 +757,7 @@ void CCutsceneMgr::LoadCutsceneData_postload()
     pStream = RwStreamOpen(rwSTREAMFILENAME, rwSTREAMREAD, "ANIM\\CUTS.IMG");
 
 #ifdef PLATFORM_3DS
-    // Buffer small cutscene animation reads in 32 KiB chunks to reduce SD overhead.
+    // Buffer small cutscene animation reads in larger chunks to reduce SD overhead.
     void *file = pStream ? pStream->Type.file.fpFile : NULL;
     PortReadBuffered(file);
 #endif

@@ -362,11 +362,6 @@ bool PortBottomWantsDiagConsole(const PortBottomUiState &state)
     return !state.gameplayStarted || state.diagActive;
 }
 
-bool PortBottomIsMapHudSplitActive(const PortBottomUiState &state)
-{
-    return PortBottomViewHasHud(PortBottomResolveView(state));
-}
-
 bool PortBottomShouldHideTopRadar(const PortBottomUiState &state)
 {
     if (state.screenMode == PORT_BOTTOM_MODE_OFF)

@@ -62,7 +62,7 @@ The User Track Player radio station supports custom audio files placed in `sdmc:
 
 - **Supported formats:** `.ogg` (Ogg Vorbis), `.mp3` (MPEG Audio Layer III), and `.wav` (uncompressed 16-bit PCM WAV), both mono and stereo.
 - **Minimum duration:** Tracks must be at least 7 seconds long (matching the original PC game).
-- **Scanning:** Open `Options` → `Audio` → `User Track Options` → `Scan User Tracks` (or enable `Automatic Media Scan` to scan on startup).
+- **Scanning:** `Automatic Media Scan` (`Options` → `Audio Setup` → `User Track Options`) is enabled by default on New 3DS and rescans on startup only when files in `User Tracks/` are added, removed, or modified. A manual scan is also available via `Scan User Tracks`.
 - **Controls:** Select `User Track Player` via the vehicle radio controls or the bottom-screen touch radio picker; press `SELECT + D-Pad Down` in-vehicle to skip to the next custom track.
 
 ## Configuration (`user/sa.ini`)

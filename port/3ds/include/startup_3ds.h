@@ -13,7 +13,7 @@ enum PortStartupWait {
     PORT_STARTUP_WAITS
 };
 
-// A stdio file read in 32 KiB card reads
+// Buffer stdio file reads in large aligned card reads:
 // - before its first read; four files at a time
 // - main thread; others read as before
 // - the port owns the buffer: stdio's own frees

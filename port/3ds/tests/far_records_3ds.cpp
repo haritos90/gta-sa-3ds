@@ -33,14 +33,24 @@ static PortFarBeginState MakeEligibleState()
     return state;
 }
 
+static bool AppendRecord(PortFarRecords &records, uint32_t tag, const void *data, uint32_t bytes)
+{
+    void *dst = PortFarRecordsReserve(records, tag, bytes);
+    if (!dst)
+        return false;
+    if (bytes)
+        memcpy(dst, data, bytes);
+    return true;
+}
+
 static void CheckRecordsBuffer()
 {
     uint8_t storage[64];
     PortFarRecords records = {storage, sizeof(storage), 0};
     const uint8_t first[] = {1, 2, 3};
     const uint32_t second = 0xa1b2c3d4u;
-    CHECK(PortFarRecordsAppend(records, 7, first, sizeof(first)));
-    CHECK(PortFarRecordsAppend(records, 9, &second, sizeof(second)));
+    CHECK(AppendRecord(records, 7, first, sizeof(first)));
+    CHECK(AppendRecord(records, 9, &second, sizeof(second)));
 
     size_t cursor = 0;
     uint32_t tag = 0, bytes = 0;
@@ -55,9 +65,9 @@ static void CheckRecordsBuffer()
 
     PortFarRecords full = {storage, 24, 0};
     const uint8_t payload[16] = {0};
-    CHECK(PortFarRecordsAppend(full, 3, payload, sizeof(payload)));
+    CHECK(AppendRecord(full, 3, payload, sizeof(payload)));
     size_t used = full.used;
-    CHECK(!PortFarRecordsAppend(full, 4, first, sizeof(first)));
+    CHECK(!AppendRecord(full, 4, first, sizeof(first)));
     CHECK(full.used == used);
     cursor = 0;
     CHECK(PortFarRecordsRead(full, &cursor, &tag, &data, &bytes));
@@ -212,9 +222,9 @@ static void CheckCompactAtomicRecords()
     b.dayNightBalance = -1.0f;
     b.cullMode = 1;
 
-    CHECK(PortFarRecordsAppend(records, 1, &lightsMarker, sizeof(lightsMarker)));
-    CHECK(PortFarRecordsAppend(records, 5, &a, sizeof(a)));
-    CHECK(PortFarRecordsAppend(records, 5, &b, sizeof(b)));
+    CHECK(AppendRecord(records, 1, &lightsMarker, sizeof(lightsMarker)));
+    CHECK(AppendRecord(records, 5, &a, sizeof(a)));
+    CHECK(AppendRecord(records, 5, &b, sizeof(b)));
     CHECK(records.used == PortFarRecordSize(sizeof(lightsMarker)) + 2 * PortFarRecordSize(sizeof(a)));
 
     size_t cursor = 0;
@@ -259,9 +269,9 @@ static void CheckProjectionRecord()
     b.position[2] = 42.5f;
 
     // Tag 6 matches FAR_RECORD_PROJECTION with 72-byte projection and fog payload.
-    CHECK(PortFarRecordsAppend(records, 5, &a, sizeof(a)));
-    CHECK(PortFarRecordsAppend(records, 6, &proj, sizeof(proj)));
-    CHECK(PortFarRecordsAppend(records, 5, &b, sizeof(b)));
+    CHECK(AppendRecord(records, 5, &a, sizeof(a)));
+    CHECK(AppendRecord(records, 6, &proj, sizeof(proj)));
+    CHECK(AppendRecord(records, 5, &b, sizeof(b)));
     CHECK(records.used == 2 * PortFarRecordSize(sizeof(a)) + PortFarRecordSize(sizeof(proj)));
 
     size_t cursor = 0;

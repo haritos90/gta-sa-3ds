@@ -14,6 +14,7 @@ static int failures;
 static const char *userDirectory;
 
 const char *PortUserDirectory() { return userDirectory; }
+char *InitUserDirectories() { return (char *)userDirectory; }
 
 #define CHECK(condition)                                                                                               \
     do {                                                                                                               \
@@ -73,7 +74,7 @@ int main(int argc, char **argv)
     CheckReload(argv[0], directory, false);
 #endif
 
-    std::string path = std::string(directory) + "/settings.ini";
+    std::string path = std::string(directory) + "/sa.ini";
     CHECK(unlink(path.c_str()) == 0);
     CHECK(rmdir(directory) == 0);
     return failures ? 1 : 0;

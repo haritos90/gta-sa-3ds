@@ -99,27 +99,15 @@ void *FarReserveWithBudget(FarRecordTag tag, uint32_t bytes, u32 reserve, u32 dr
         FarBreak(FAR_BREAK_FULL);
         return NULL;
     }
-    PortFarRecords &records = farVerify.records;
-    if (!records.storage || records.used > records.capacity || bytes > records.capacity - records.used) {
+    void *payload = PortFarRecordsReserve(farVerify.records, (uint32_t)tag, bytes);
+    if (!payload) {
         FarBreak(FAR_BREAK_FULL);
         return NULL;
     }
-    size_t size = PortFarRecordSize(bytes);
-    if (size < bytes || size > records.capacity - records.used) {
-        FarBreak(FAR_BREAK_FULL);
-        return NULL;
-    }
-    uint8_t *out = records.storage + records.used;
-    uint32_t rawTag = (uint32_t)tag;
-    memcpy(out, &rawTag, sizeof(rawTag));
-    memcpy(out + sizeof(rawTag), &bytes, sizeof(bytes));
-    if (size > 2 * sizeof(uint32_t) + bytes)
-        memset(out + 2 * sizeof(uint32_t) + bytes, 0, size - 2 * sizeof(uint32_t) - bytes);
-    records.used += size;
     farVerify.wordReserve += reserve;
     farVerify.recordCount++;
     farVerify.drawCount += draws;
-    return out + 2 * sizeof(uint32_t);
+    return payload;
 }
 
 bool EnsureFarVerifyBuffers()
@@ -276,8 +264,10 @@ void ReplayFarAtomic(RenderContext &c, const FarAtomicSnapshotHeader &header, co
     mesh.lit = lit;
     mesh.directionals = header.normals != 0;
     mesh.rows = false;
+#ifdef GTASA_3DS_TEST_HARNESS
     mesh.grassBend = false;
     mesh.bend = 0.0f;
+#endif
     mesh.lastingIndices = true;
     mesh.lastingVertices = true;
     mesh.skinned = false;
@@ -808,7 +798,6 @@ void PortRenderFarBegin()
     if (!PortFarShouldRecord(beginState))
         return;
     // Restore world direct mode after batched GPU-skinned peds before snapshotting context state
-    FlushColourFilter(mainContext);
     UseProgram(mainContext, PROGRAM_WORLD);
     UnbindPedLightEnv(mainContext);
     EnterDirect(mainContext);
@@ -933,7 +922,7 @@ bool PortRenderFarRecording()
 bool PortRenderFarCanSubmitAtomic()
 {
     return farVerify.recording && !farVerify.broken && !RENDER_DEBUG && PortRenderWorldReady() &&
-           mainContext.direct.active && !mainContext.renderPassSet && !mainContext.colourFilter.pending &&
+           mainContext.direct.active && !mainContext.renderPassSet &&
            mainContext.activeProgram == PROGRAM_WORLD && !mainContext.pedLightBound &&
            mainContext.native.scissorValid && mainContext.native.scissorMode == SCISSOR_OFF &&
            mainContext.direct.frame && mainContext.view.eyes == 1 && !mainContext.view.offscreenTarget &&

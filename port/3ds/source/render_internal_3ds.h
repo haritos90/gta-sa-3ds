@@ -65,24 +65,23 @@ const int VERTEX_LAYOUT_IM2D = -2;
 const RwUInt8 RASTER_HAS_DATA_FLAG = 0x80;
 const u32 TEX_PARAM_SAMPLER_MASK = GPU_TEXTURE_MAG_FILTER(GPU_LINEAR) | GPU_TEXTURE_MIN_FILTER(GPU_LINEAR) |
                                    GPU_TEXTURE_MIP_FILTER(GPU_LINEAR) | GPU_TEXTURE_WRAP_S(3) | GPU_TEXTURE_WRAP_T(3);
-// A step multiplies by at most 2
-const int MAX_FILTER_QUADS = 3;
 
 // Colour debug modes, build-time only (0 off)
 // - 1 logs time cycle, uniforms and states
 // - 2 texture, 3 vertex colour, 4 lighting only
 // - 5 fog amount as grey
 // - 6 Im3D, 7 buildings, 8 default atomics only
-// - 9 colour filter left of a 16-column strip
 const int RENDER_DEBUG = GTASA_3DS_RENDER_DEBUG;
 
 // Exact lookup table for byte-to-unit-float color conversions without division.
 extern const float BYTE_TO_FLOAT[256];
+#ifdef GTASA_3DS_TEST_HARNESS
 // Bytes of the first n PortWorldVertex fields
 extern const u32 FIELD_BYTES[6];
 
 // Upscaling progress of world radar map tiles; other rasters stay at NONE.
 enum RadarTileState { RADAR_TILE_NONE, RADAR_TILE_DECODED, RADAR_TILE_UPSCALED };
+#endif
 
 struct RasterData {
     C3D_Tex texture;
@@ -124,7 +123,9 @@ struct RasterData {
     bool vramGameTex;
     bool vramQueued;
     bool vramNoPromote;
+#ifdef GTASA_3DS_TEST_HARNESS
     RwUInt8 radarTile;
+#endif
     RasterData *vramPrev;
     RasterData *vramNext;
     // Owner raster pointer and intrusive list links for shutdown cleanup.
@@ -227,8 +228,10 @@ enum ShaderProgram {
     PROGRAM_NONE,
     PROGRAM_IM2D,
     PROGRAM_WORLD,
+#ifdef GTASA_3DS_TEST_HARNESS
     // World inputs and outputs with vertex wind bend
     PROGRAM_GRASS,
+#endif
     // Per-fragment ped lighting shader paired with hardware light environment
     PROGRAM_PED,
     // Dedicated four-weight GPU vertex skinning shaders for world and peds
@@ -350,8 +353,6 @@ struct SceneStats {
     unsigned offscreen;
     // Draws sampling a camera texture, skipped
     unsigned cameraTextureDraws;
-    // Colour filter multiply quads drawn
-    unsigned filterQuads;
     // Per-frame camera-raster GPU copy count and elapsed CPU microseconds
     unsigned cameraCopies;
     unsigned cameraCopyUs;
@@ -497,6 +498,7 @@ struct CommandParts {
     unsigned tailSent;
 };
 
+#ifdef GTASA_3DS_TEST_HARNESS
 struct CommandChecksum {
     bool enabled;
     unsigned frame;
@@ -514,17 +516,13 @@ struct CommandChecksum {
 // - unitOff: disables texture unit 1 fog sampling in direct draws
 struct GpuCostSwitches {
     unsigned passesOff;
-#ifdef GTASA_3DS_TEST_HARNESS
     unsigned viewSide;
     int fillScreens;
     int worldWanted;
     int world;
-#endif
     bool unitOff;
 };
-#ifdef GTASA_3DS_TEST_HARNESS
 enum WorldVariant { WORLD_START, WORLD_APART, WORLD_SHORT };
-#endif
 
 // Diagnostic overrides controlling world vertex and index submission:
 // - attributes: number of world attributes fetched (1 to 5)
@@ -562,6 +560,7 @@ struct PathFigures {
     unsigned long long indices;
     unsigned long long arenaDraws;
 };
+#endif
 
 // Effective primitive, index count, and repeat count submitted by DrawDirect
 struct DrawSubmitted {
@@ -578,36 +577,21 @@ struct DirectGeometry {
     u32 indexAddress;
     u32 permutation;
     u32 config;
+#ifdef GTASA_3DS_TEST_HARNESS
     u32 fetchedBytes;
+#endif
     RwUInt32 count;
     RwUInt32 drawn;
     u32 stride;
     GPU_Primitive_t primitive;
+#ifdef GTASA_3DS_TEST_HARNESS
     int repeats;
     bool narrow;
     bool unitOff;
+#endif
     // Uses four attributes with a fixed normal instead of loading normals
     bool four;
     int layout;
-};
-
-// Coalesced post-effect colour filter accumulating consecutive additive quads into k:
-// - PC adds scaled copies onto frame, equivalent to frame * (1 + k)
-// - consecutive filter quads sum their colour*alpha weights into k before flushing
-struct PendingFilter {
-    bool pending;
-    float k[3];
-    RwIm2DVertex vertices[4];
-    RwImVertexIndex indices[6];
-};
-
-// Last frame's filter, for the debug log
-struct DebugFilter {
-    unsigned sources;
-    RwUInt32 source[2];
-    float k[3];
-    unsigned quads;
-    RwUInt32 quad[MAX_FILTER_QUADS];
 };
 
 // Cached camera-space specular vectors, recomputed after SetupView or light changes
@@ -676,7 +660,6 @@ struct RenderContext {
     u32 passTextureParam;
     RwUInt32 passTextureFilterAddr;
     bool passTextureValid;
-    PendingFilter colourFilter;
     const PortRenderPass *renderPass;
     bool renderPassSet;
     bool passUniforms;
@@ -702,8 +685,8 @@ struct RenderContext {
 #ifdef GTASA_3DS_TEST_HARNESS
     u32 frameDrawOrder;
     unsigned frameDrawCount;
-#endif
     PathFigures pathFigures;
+#endif
     DrawSubmitted submitted;
     ComponentStats components;
     // Retained camera-space lights used by ped fragment lighting and diffuse env
@@ -761,7 +744,9 @@ struct ResolvedDraw {
     bool lit;
     bool directionals;
     bool locals;
+#ifdef GTASA_3DS_TEST_HARNESS
     bool grass;
+#endif
     bool plain;
 };
 
@@ -885,12 +870,12 @@ extern PortDirectShaderDesc im2dDirectDesc;
 extern bool im2dDirectDescReady;
 extern PortDirectShaderDesc worldDirectDesc;
 extern bool worldDirectDescReady;
+extern int im2dDepthParamsUniform;
+#ifdef GTASA_3DS_TEST_HARNESS
 extern shaderProgram_s grassProgram;
 extern bool grassProgramReady;
 extern int grassBendUniform;
-extern int im2dDepthParamsUniform;
 extern bool worldApartRequested;
-#ifdef GTASA_3DS_TEST_HARNESS
 extern shaderProgram_s worldApartProgram;
 extern shaderProgram_s worldShortProgram;
 extern PortDirectShaderDesc worldApartDirectDesc;
@@ -927,12 +912,11 @@ extern unsigned long rejectedTotal;
 extern unsigned long im2dRingRefused;
 #ifdef GTASA_3DS_TEST_HARNESS
 extern CompareState compare;
-#endif
-extern CommandParts parts;
 extern CommandChecksum commandChecksum;
 extern GpuCostSwitches gpuCost;
 extern VertexPathSwitches vpath;
-extern DebugFilter debugFilter;
+#endif
+extern CommandParts parts;
 extern int debugDrawCount;
 extern RwRGBA debugClearColor;
 extern RwInt32 debugClearMode;
@@ -963,7 +947,9 @@ extern unsigned textureLinearFails;
 extern uint32_t substitutedNow;
 extern size_t mipFallbackBytes;
 extern size_t largestTexture;
+#ifdef GTASA_3DS_TEST_HARNESS
 extern unsigned radarTilesUpscaled;
+#endif
 extern RwUInt32 pendingDecodedLevels;
 extern bool suppressTextureDegrade;
 extern unsigned decodedMipSkipped;
@@ -1180,6 +1166,7 @@ static inline void NoteVramCameraCopyChange(const RasterData *data)
         vramCameraCopyBytes.Forget();
 }
 
+#ifdef GTASA_3DS_TEST_HARNESS
 // Position attribute (field 0) is always loaded from the vertex buffer
 static inline bool WorldFieldLoaded(int field)
 {
@@ -1196,6 +1183,7 @@ static inline u32 WorldFetchedBytes()
             bytes += FIELD_BYTES[field + 1] - FIELD_BYTES[field];
     return bytes;
 }
+#endif
 
 static inline void NoteVramTextureUse(RasterData *data)
 {
@@ -1296,8 +1284,10 @@ bool ReleaseDeferred();
 bool CreateGpuTexture(RwRaster *raster, RasterData *data, RwUInt32 levels, bool alpha, bool degrade);
 // Replace linear texture storage with an already accounted texture between draws.
 void ReplaceTextureStorage(RwRaster *raster, RasterData *data, const C3D_Tex &texture, size_t bytes);
+#ifdef GTASA_3DS_TEST_HARNESS
 // Drop upscaling bookkeeping for a radar tile whose storage is being released.
 void ForgetRadarTile(RasterData *data);
+#endif
 bool CreateWhiteTexture();
 void DeleteWhiteTexture();
 bool CreateFogRamp();
@@ -1327,7 +1317,11 @@ void SetMatrixUniform(RenderContext &c, int id, const C3D_Mtx *matrix, int rows)
 void EmitTexture(RenderContext &c, int unit, const C3D_Tex *texture);
 void EnterDirect(RenderContext &c);
 void ExitDirect(RenderContext &c);
+#ifdef GTASA_3DS_TEST_HARNESS
 void CloseCopies();
+#else
+static inline void CloseCopies() {}
+#endif
 void BeginDirectFrame(RenderContext &c);
 void InitPedLightEnv();
 void UnbindPedLightEnv(RenderContext &c);
@@ -1351,7 +1345,6 @@ void DrawFillScreens(RenderContext &c);
 #else
 static inline void ApplyViewSide() {}
 #endif
-void FlushColourFilter(RenderContext &c);
 RwBool SubmitIndexed(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *vertices, RwInt32 numVertices,
                      const RwImVertexIndex *indices, RwInt32 numIndices);
 RwBool SubmitPrimitive(RenderContext &c, RwPrimitiveType type, RwIm2DVertex *vertices, RwInt32 numVertices);
@@ -1369,7 +1362,11 @@ void SetDayNight(RenderContext &c, RwReal balance);
 void ResolveDrawWithTexture(RenderContext &c, const PortWorldMesh &mesh, const ResolvedTexture &resolvedTex,
                             bool grass, ResolvedDraw &draw);
 bool WriteDraw(RenderContext &c, const PortWorldMesh &mesh, const ResolvedDraw &draw);
+#ifdef GTASA_3DS_TEST_HARNESS
 bool DefaultVertexPath();
+#else
+static inline bool DefaultVertexPath() { return true; }
+#endif
 
 }  // namespace Render3ds
 

@@ -175,7 +175,7 @@ cmake -S port/3ds -B build/3ds -DCMAKE_TOOLCHAIN_FILE="$PWD/port/3ds/arm11-toolc
 cmake --build build/3ds --target gtasa-3ds-cia -j2
 ```
 
-Outputs are written to `build/3ds/gtasa-3ds-link.cia` and `build/3ds/gtasa-3ds-link.elf`. Pass `-DGTASA_3DS_LTO=ON -DGTASA_3DS_DIAGNOSTICS_SCREEN=OFF -DGTASA_3DS_COUNTERS=OFF -DGTASA_3DS_TEST_HARNESS=OFF -DGTASA_3DS_RUN_REPORTS=OFF` for an optimized production `.cia` build matching GitHub Releases. Use CMake above (`port/3ds/Makefile` builds only the minimal standalone entry stub).
+Outputs are written to `build/3ds/gtasa-3ds-link.cia` and `build/3ds/gtasa-3ds-link.elf`. Pass `-DGTASA_3DS_LTO=ON -DGTASA_3DS_DIAGNOSTICS_SCREEN=OFF -DGTASA_3DS_COUNTERS=OFF -DGTASA_3DS_TEST_HARNESS=OFF -DGTASA_3DS_RUN_REPORTS=OFF` for an optimized production `.cia` build matching GitHub Releases.
 
 ### Building from source with icon, banner and tune from game files
 
@@ -228,7 +228,7 @@ Upstream desktop builds remain supported in the same source tree alongside `port
   - `GTASA_USER_DIR=<dir>`: override the user directory (defaults to `$XDG_DATA_HOME/gtasa-pc` or `~/.local/share/gtasa-pc`) holding saves, `sa.ini` (imported once from legacy `gta_sa.set` and `settings.ini`), `User Tracks/`, and crash or hang reports.
   - `GTASA_RENDERER=gles2|vulkan`: preselect OpenGL ES 2 or Vulkan in the startup dialog.
   - `GTASA_PORT_WINDOWED=1`: force windowed mode at the active resolution for that run (desktop builds default to fullscreen).
-  - `SkipIntro=1` under `[Game]` in `sa.ini`: skip intro movies and startup titles straight into loading.
+  - `SkipIntro=1` under `[Game]` in `sa.ini`: skip intro movies and startup titles straight into loading on desktop builds (on New 3DS, where intro movies are unsupported, this skips only the startup title screens).
   - `gamecontrollerdb.txt` in the user directory: add or override SDL2 controller mappings (omit any `platform:` field).
 
 </details>

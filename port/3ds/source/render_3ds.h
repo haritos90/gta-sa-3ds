@@ -104,10 +104,12 @@ struct PortWorldMesh {
     // When true, nonzero normal w selects per-vertex matrix rows.
     bool rows;
     bool vertexAlpha;
+#ifdef GTASA_3DS_TEST_HARNESS
     // Select grass vertex shader interpreting normal w as bend weight.
     // - bend: world x and y offset per weight unit
     bool grassBend;
     RwReal bend;
+#endif
     // Buffers remain allocated until PortRenderGeometryGone is called:
     // - vpath steps copy only such data
     bool lastingIndices;
@@ -127,7 +129,9 @@ void PortRenderUpdateCameraZShift(RwCamera *camera);
 // - grass program loaded
 // - frames begun; a frame's buffers free at the next
 void PortRenderSetTransientBytes(size_t bytes);
+#ifdef GTASA_3DS_TEST_HARNESS
 bool PortRenderGrassProgramReady();
+#endif
 RwUInt32 PortRenderFrameSerial();
 // Batch up to six wheels of a vehicle into one draw:
 // - at most this many wheels, 6 rows each
@@ -218,14 +222,26 @@ void *PortRenderTransientAlloc(size_t bytes, size_t keep = 0);
 // Record Im3D primitive type counts for the renderer report.
 void PortRenderCountIm3DType(RwPrimitiveType type);
 // Account Im3D draw cost; return false if class toggle drops it.
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_TEST_HARNESS)
 bool PortRenderIm3DMeter(RwPrimitiveType type, const void *vertices, RwInt32 stride, const RwImVertexIndex *indices,
                          RwUInt32 count, const RwMatrix *ltm, bool vertexAlpha);
+#else
+static inline bool PortRenderIm3DMeter(RwPrimitiveType, const void *, RwInt32, const RwImVertexIndex *, RwUInt32,
+                                       const RwMatrix *, bool)
+{
+    return true;
+}
+#endif
 
 // Geometry storage accounting, in bytes
 void PortRenderGeometryAlloc(size_t bytes);
 void PortRenderGeometryFree(size_t bytes);
 // Notify renderer that geometry storage was freed to drop cached copies.
+#ifdef GTASA_3DS_TEST_HARNESS
 void PortRenderGeometryGone(const void *storage, size_t bytes);
+#else
+static inline void PortRenderGeometryGone(const void *, size_t) {}
+#endif
 
 // Record tagged linear memory usage snapshot for diagnostics.
 void PortRenderLinearSnap(const char *label);
@@ -239,16 +255,14 @@ void PortRenderSetMipFilter(bool bilinear);
 void Port3dsPushHqAlphaTextures(bool enabled);
 // Configure renderer draw paths, command-list partitioning, and diagnostic comparison switches.
 void PortRenderSetDirectDraws(bool enabled);
-void PortRenderSetWorldApart(bool apart);
 void PortRenderSetIm2DBuffer(bool enabled);
 void PortRenderSetCommandParts(bool enabled);
-#ifdef GTASA_3DS_TEST_HARNESS
-// Override mid-frame command splits explicitly (-1 = auto, 0 = off, 1 = on).
-void PortRenderOverrideCommandParts(int mode);
-#endif
-void PortRenderSetCommandChecksum(bool enabled);
 void PortRenderSetPartTail(bool enabled);
 #ifdef GTASA_3DS_TEST_HARNESS
+void PortRenderSetWorldApart(bool apart);
+// Override mid-frame command splits explicitly (-1 = auto, 0 = off, 1 = on).
+void PortRenderOverrideCommandParts(int mode);
+void PortRenderSetCommandChecksum(bool enabled);
 void PortRenderCompareIm2D(bool im2d);
 void PortRenderCompareFrame(int label, bool directPath);
 void PortRenderSetFarVerify(bool enabled);

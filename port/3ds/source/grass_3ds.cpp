@@ -14,12 +14,16 @@
 #include <rwcore.h>
 #include <rpworld.h>
 
+#ifdef GTASA_3DS_TEST_HARNESS
 #include <math.h>
 #include <stdio.h>
+#endif
 #include <string.h>
 
 #include "counters_3ds.h"
+#ifdef GTASA_3DS_TEST_HARNESS
 #include "diagnostics_3ds.h"
+#endif
 #include "grass_3ds.h"
 #include "render_3ds.h"
 
@@ -30,13 +34,16 @@ const RwRGBA WHITE = {255, 255, 255, 255};
 const RwUInt32 MAX_SPAN_VERTICES = 65536;
 const int MAX_PLANTS = 2048;
 const int MAX_GROUPS = 16;
-// Ring room left for later Im3D draws
-const size_t IM3D_RESERVE_BYTES = 768 * 1024;
 // Reserve ring space for later Im3D and 2D draws:
 // - the queued batches' indices are counted apart
 const size_t LATER_RESERVE_BYTES = 256 * 1024;
+#ifdef GTASA_3DS_COUNTERS
 // One plant in this many is timed
 const unsigned TIMING_SAMPLE = 8;
+#endif
+#ifdef GTASA_3DS_TEST_HARNESS
+// Ring room left for later Im3D draws
+const size_t IM3D_RESERVE_BYTES = 768 * 1024;
 // Persistent linear pool holding retained grass plant vertices:
 // - pages of 8 plants: set sizes are multiples of 8
 // - 1 MiB: 128 pages, 1024 plants, 32768 vertices
@@ -61,6 +68,7 @@ const float KEPT_ORIGIN_RANGE = 100.0f;
 const size_t KEPT_INDEX_RESERVE_BYTES = 128 * 1024;
 // Ring size with kept grass: Im3D's
 const size_t KEPT_TRANSIENT_BYTES = 1024 * 1024;
+#endif
 
 // One queued plant
 struct Plant {
@@ -81,6 +89,7 @@ struct Group {
     RwUInt32 numIndices;
 };
 
+#ifdef GTASA_3DS_TEST_HARNESS
 // Metadata for one retained location-triangle grass plant set.
 struct KeptBlock {
     bool used;
@@ -111,6 +120,7 @@ struct KeptDraw {
 };
 
 PortGrassMode mode = PORT_GRASS_GROUPS;
+#endif
 // Between Begin and Flush in a drawable frame
 bool active;
 // Vertices of the queued plants, one block
@@ -120,6 +130,7 @@ Plant plants[MAX_PLANTS];
 int plantCount;
 Group groups[MAX_GROUPS];
 int groupCount;
+#ifdef GTASA_3DS_COUNTERS
 // This frame's counts, given to the counters at Flush
 unsigned batched;
 unsigned alone;
@@ -128,6 +139,8 @@ unsigned draws;
 unsigned transforms;
 unsigned timedTransforms;
 unsigned long long transformTicks;
+#endif
+#ifdef GTASA_3DS_TEST_HARNESS
 // Persistent pool and queue state for retained grass draws.
 PortWorldVertex *pool;
 RwV3d poolOrigin;
@@ -163,6 +176,7 @@ unsigned keptPlants;
 unsigned keptBuilt;
 unsigned keptNear;
 unsigned long long buildTicks;
+#endif
 
 // Rounded product, as the shader's colour multiply
 RwUInt8 Modulate(RwUInt8 a, RwUInt8 b)
@@ -223,8 +237,13 @@ void DrawGroup(int group, bool countVertices)
     mesh.surfaceAmbient = 1.0f;
     mesh.surfaceDiffuse = 1.0f;
     mesh.vertexAlpha = source.vertexAlpha;
-    if (PortRenderDrawMesh(mesh))
+    bool drawn = PortRenderDrawMesh(mesh);
+#ifdef GTASA_3DS_COUNTERS
+    if (drawn)
         draws++;
+#else
+    (void)drawn;
+#endif
 }
 
 // Draws every group, then starts a new span
@@ -364,15 +383,24 @@ bool AddWithMatrix(RpAtomic *atomic, const RwMatrix *explicitLtm)
     RpMaterial *material = mesh->material;
     bool textured = (geometry->flags & (rpGEOMETRYTEXTURED | rpGEOMETRYTEXTURED2)) != 0;
     RwTexture *texture = textured ? material->texture : NULL;
+#ifdef GTASA_3DS_TEST_HARNESS
     // Runs: a new texture draws the queue
     if (groupCount && (mode != PORT_GRASS_GROUPS ? groups[0].texture != texture : FindGroup(texture) < 0))
         DrawQueued();
+#else
+    if (groupCount && FindGroup(texture) < 0)
+        DrawQueued();
+#endif
     RwUInt32 numVertices = (RwUInt32)geometry->numVertices;
     if (plantCount == MAX_PLANTS || spanVertices + numVertices > MAX_SPAN_VERTICES)
         DrawQueued();
     size_t bytes = numVertices * sizeof(PortWorldVertex);
+#ifdef GTASA_3DS_TEST_HARNESS
     size_t keep = mode == PORT_GRASS_KEPT ? IM3D_RESERVE_BYTES + KEPT_INDEX_RESERVE_BYTES
                                           : LATER_RESERVE_BYTES + QueuedIndexBytes(texture, mesh->numIndices);
+#else
+    size_t keep = LATER_RESERVE_BYTES + QueuedIndexBytes(texture, mesh->numIndices);
+#endif
     PortWorldVertex *vertices = (PortWorldVertex *)PortRenderTransientAlloc(bytes, keep);
     if (!vertices) {
         DrawQueued();
@@ -388,14 +416,18 @@ bool AddWithMatrix(RpAtomic *atomic, const RwMatrix *explicitLtm)
         span = vertices;
     int group = FindGroup(texture);
     Group &target = groups[group];
+#ifdef GTASA_3DS_COUNTERS
     bool timing = ++transforms % TIMING_SAMPLE == 0;
     unsigned long long start = timing ? PortCountersNow() : 0;
+#endif
     const RwMatrix *ltm = explicitLtm ? explicitLtm : RwFrameGetLTM(RpAtomicGetFrame(atomic));
     bool alpha = TransformPlantMatrix(vertices, ltm, geometry, material);
+#ifdef GTASA_3DS_COUNTERS
     if (timing) {
         transformTicks += PortCountersNow() - start;
         timedTransforms++;
     }
+#endif
     target.vertexAlpha = target.vertexAlpha || alpha;
     target.numIndices += JoinIndices(target.numIndices) + mesh->numIndices;
     target.plants++;
@@ -409,6 +441,7 @@ bool AddWithMatrix(RpAtomic *atomic, const RwMatrix *explicitLtm)
 }
 
 
+#ifdef GTASA_3DS_TEST_HARNESS
 // Retained grass plant pool management and draw submission.
 
 // One plant's vertices in the pool
@@ -613,8 +646,13 @@ void DrawKept()
         mesh.rows = true;
         mesh.grassBend = true;
         mesh.bend = wind * (KEPT_WEIGHT_RANGE / 127.0f);
-        if (PortRenderDrawMesh(mesh))
+        bool drawnMesh = PortRenderDrawMesh(mesh);
+#ifdef GTASA_3DS_COUNTERS
+        if (drawnMesh)
             draws++;
+#else
+        (void)drawnMesh;
+#endif
     }
     keptPlants += drawn;
     keptCount = 0;
@@ -802,9 +840,11 @@ void KeptEnd()
     keptBuilt += (unsigned)block.plants;
     QueueKept(index);
 }
+#endif
 
 }  // namespace
 
+#ifdef GTASA_3DS_TEST_HARNESS
 void PortGrassSetMode(PortGrassMode grassMode)
 {
     mode = grassMode;
@@ -815,14 +855,20 @@ void PortGrassSetMode(PortGrassMode grassMode)
     if (mode == PORT_GRASS_KEPT)
         PortRenderSetTransientBytes(KEPT_TRANSIENT_BYTES);
 }
+#endif
 
 void PortGrassBegin()
 {
+#ifdef GTASA_3DS_TEST_HARNESS
     active = mode != PORT_GRASS_PER_PLANT && PortRenderWorldReady();
+#else
+    active = PortRenderWorldReady();
+#endif
     plantCount = 0;
     groupCount = 0;
     span = NULL;
     spanVertices = 0;
+#ifdef GTASA_3DS_TEST_HARNESS
     if (mode != PORT_GRASS_KEPT || !active)
         return;
     frame = PortRenderFrameSerial();
@@ -840,31 +886,42 @@ void PortGrassBegin()
         if (blocks[i].used)
             FreeBlock(i);
     originSet = false;
+#endif
 }
 
 bool PortGrassAdd(RpAtomic *atomic)
 {
+#ifdef GTASA_3DS_TEST_HARNESS
     // Flush any queued retained grass before drawing batched plants.
     DrawKept();
+#endif
     bool queued = active && AddWithMatrix(atomic, NULL);
+#ifdef GTASA_3DS_COUNTERS
     if (queued)
         batched++;
     else
         alone++;
+#endif
     return queued;
 }
 
 bool PortGrassAddPlaced(RpAtomic *atomic, const RwV3d *position, float scaleXY, float scaleZ, float bending)
 {
+#ifdef GTASA_3DS_TEST_HARNESS
     DrawKept();
+#endif
     if (!active || !atomic || !position) {
+#ifdef GTASA_3DS_COUNTERS
         alone++;
+#endif
         return false;
     }
     RwFrame *framePtr = RpAtomicGetFrame(atomic);
     if (!framePtr || RwFrameGetParent(framePtr)) {
         DrawQueued();
+#ifdef GTASA_3DS_COUNTERS
         alone++;
+#endif
         return false;
     }
     RwMatrix placed;
@@ -876,10 +933,12 @@ bool PortGrassAddPlaced(RpAtomic *atomic, const RwV3d *position, float scaleXY, 
     placed.at.z = scaleZ;
     placed.pos = *position;
     bool queued = AddWithMatrix(atomic, &placed);
+#ifdef GTASA_3DS_COUNTERS
     if (queued)
         batched++;
     else
         alone++;
+#endif
     return queued;
 }
 
@@ -887,19 +946,26 @@ void PortGrassFlush()
 {
     if (groupCount)
         DrawQueued();
+#ifdef GTASA_3DS_TEST_HARNESS
     // Flush remaining queued retained grass sets at end of frame.
     DrawKept();
+#endif
     active = false;
+#ifdef GTASA_3DS_COUNTERS
     PortCountersGrass(batched, alone, draws, transformTicks, timedTransforms, transforms);
     batched = alone = draws = transforms = timedTransforms = 0;
     transformTicks = 0;
+#endif
+#ifdef GTASA_3DS_TEST_HARNESS
     if (mode == PORT_GRASS_KEPT)
         PortCountersGrassKept(keptPlants, keptBuilt, keptNear, pool ? (unsigned)(KEPT_PAGES - freeCount) : 0,
                               buildTicks);
     keptPlants = keptBuilt = keptNear = 0;
     buildTicks = 0;
+#endif
 }
 
+#ifdef GTASA_3DS_TEST_HARNESS
 void PortGrassKeptView(const RwV3d *cameraPosition, float nearDistance, float windBending)
 {
     camera = *cameraPosition;
@@ -938,3 +1004,4 @@ void PortGrassForget(int firstSlot, int count)
             FreeBlock(index);
     }
 }
+#endif

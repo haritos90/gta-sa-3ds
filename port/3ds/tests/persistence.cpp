@@ -810,6 +810,141 @@ void CheckLightingSetting(const char *program)
     unlink(target.c_str());
 }
 
+// Extract the default integer stated in a key comment clause ending at "the default".
+bool CommentNamedDefault(const std::string &comment, std::string *outNumber)
+{
+    size_t pos = comment.find("the default");
+    if (pos == std::string::npos)
+        return false;
+    size_t scan = pos;
+    if (scan > 0 && comment[scan - 1] == '(')
+        scan--;
+    size_t clauseStart = 0;
+    for (size_t i = scan; i > 0; i--) {
+        char c = comment[i - 1];
+        if (c == ',' || c == ';' || c == '(' || (c == ':' && i < comment.size() && comment[i] == ' ')) {
+            clauseStart = i;
+            break;
+        }
+    }
+    for (size_t i = clauseStart; i < pos; i++) {
+        if (comment[i] >= '0' && comment[i] <= '9') {
+            size_t end = i;
+            while (end < pos && comment[end] >= '0' && comment[end] <= '9')
+                end++;
+            *outNumber = comment.substr(i, end - i);
+            return true;
+        }
+    }
+    return false;
+}
+
+void CheckPortSettingsAndComments(const char *program)
+{
+    const std::string target = Path("sa.ini");
+    unlink(target.c_str());
+
+    // First start writes every 3DS default, omits dead desktop keys, and matches its comments.
+    CHECK(RunChild(program, "--settings-start"));
+    std::vector<unsigned char> raw;
+    CHECK(ReadWholeFile(target, &raw));
+    std::string text((const char *)&raw[0], raw.size());
+    CHECK(text.find("docs/settings.md") == std::string::npos);
+    CHECK(text.find("(not settings)") == std::string::npos);
+    CHECK(text.find("intro movie") == std::string::npos);
+
+    CIniDocument doc;
+    doc.Parse(text);
+    CHECK(!doc.Has("Display", "MenuStyle"));
+    CHECK(!doc.Has("Game", "StreamingMemoryMB"));
+    CHECK(!doc.Has("Game", "DiscordPresence"));
+
+    static const char *const portDefaults[][2] = {
+        {"Lighting", "0"},       {"Bloom", "1"},           {"Shadows", "1"},       {"RealTimeShadow", "1"},
+        {"StencilShadows", "0"}, {"FragLighting", "1"},    {"MatFxEnv", "1"},      {"HqTextures", "0"},
+        {"GpuSkinning", "1"},    {"Stereo3D", "0"},        {"Top2DMode", "0"},     {"TopHud", "0"},
+        {"BottomScreen", "0"},   {"BottomBrightness", "16"}, {"FpsCounter", "0"},
+    };
+    for (size_t i = 0; i < sizeof(portDefaults) / sizeof(portDefaults[0]); i++) {
+        const char *section = NULL;
+        const char *key = NULL;
+        bool inverted = true;
+        UserSettingsNamedKey(portDefaults[i][0], &section, &key, &inverted);
+        CHECK(section != NULL && strcmp(section, "Port") == 0);
+        CHECK(key != NULL && strcmp(key, portDefaults[i][0]) == 0 && !inverted);
+        std::string val;
+        CHECK(doc.Get("Port", portDefaults[i][0], &val) && val == portDefaults[i][1]);
+    }
+
+    // Verify every written key whose comment names a default states the exact same value.
+    std::string prevComment;
+    int checkedDefaults = 0;
+    size_t lineStart = 0;
+    while (lineStart < text.size()) {
+        size_t lineEnd = text.find('\n', lineStart);
+        if (lineEnd == std::string::npos)
+            lineEnd = text.size();
+        std::string line = text.substr(lineStart, lineEnd - lineStart);
+        lineStart = lineEnd + 1;
+        if (line.empty()) {
+            prevComment.clear();
+            continue;
+        }
+        if (line[0] == ';') {
+            prevComment = line;
+            continue;
+        }
+        if (line[0] == '[') {
+            prevComment.clear();
+            continue;
+        }
+        size_t eq = line.find('=');
+        if (eq != std::string::npos && !prevComment.empty()) {
+            std::string val = line.substr(eq + 1);
+            std::string commentDefault;
+            if (CommentNamedDefault(prevComment, &commentDefault)) {
+                CHECK(commentDefault == val);
+                checkedDefaults++;
+            }
+        }
+        prevComment.clear();
+    }
+    CHECK(checkedDefaults >= 30);
+
+    // Existing 1.0.1 [Port] values survive load and rewrite intact alongside new comments.
+    static const char *const existingPort[][2] = {
+        {"Lighting", "1"},       {"Bloom", "0"},           {"Shadows", "0"},       {"RealTimeShadow", "0"},
+        {"StencilShadows", "1"}, {"FragLighting", "0"},    {"MatFxEnv", "0"},      {"HqTextures", "1"},
+        {"GpuSkinning", "0"},    {"Stereo3D", "1"},        {"Top2DMode", "2"},     {"TopHud", "2"},
+        {"BottomScreen", "4"},   {"BottomBrightness", "9"}, {"FpsCounter", "1"},
+    };
+    std::string oldIni = "[Port]\n";
+    for (size_t i = 0; i < sizeof(existingPort) / sizeof(existingPort[0]); i++)
+        oldIni += std::string(existingPort[i][0]) + "=" + existingPort[i][1] + "\n";
+    CHECK(WriteWholeFile(target, oldIni.data(), oldIni.size()));
+    CHECK(RunChild(program, "--settings-start"));
+    for (size_t i = 0; i < sizeof(existingPort) / sizeof(existingPort[0]); i++) {
+        std::string arg = std::string("--settings-choice=") + existingPort[i][0] + "=" + existingPort[i][1];
+        CHECK(RunChild(program, arg.c_str()));
+    }
+
+    // Clamping and range checks match frontend_3ds.cpp validation rules.
+    const char rangeIni[] =
+        "[Port]\nBottomBrightness=99\nBottomScreen=9\nTopHud=5\nTop2DMode=7\nLighting=3\n";
+    CHECK(WriteWholeFile(target, rangeIni, sizeof(rangeIni) - 1));
+    CHECK(RunChild(program, "--settings-choice=BottomBrightness=16"));
+    CHECK(RunChild(program, "--settings-choice=BottomScreen=none"));
+    CHECK(RunChild(program, "--settings-choice=TopHud=none"));
+    CHECK(RunChild(program, "--settings-choice=Top2DMode=none"));
+    CHECK(RunChild(program, "--settings-choice=Lighting=none"));
+
+    const char lowBrightIni[] = "[Port]\nBottomBrightness=-5\n";
+    CHECK(WriteWholeFile(target, lowBrightIni, sizeof(lowBrightIni) - 1));
+    CHECK(RunChild(program, "--settings-choice=BottomBrightness=0"));
+
+    unlink(target.c_str());
+}
+
 void CheckSaves()
 {
     std::string target = Path("GTASAsf1.b");
@@ -955,6 +1090,7 @@ int main(int argc, char **argv)
     CheckSettings(argv[0]);
     CheckHeldSettings();
     CheckLightingSetting(argv[0]);
+    CheckPortSettingsAndComments(argv[0]);
     CheckUnreadSettings();
     CheckGalleryAndControlsSettings(argv[0]);
     CheckSaves();

@@ -7,10 +7,10 @@ from pathlib import Path
 
 PORT = Path(__file__).resolve().parents[1]
 # Renderer constant of each program of the main and of the skinning binary
-MAIN = {"im2d": "DVLE_IM2D", "world": "DVLE_WORLD", "grass": "DVLE_GRASS", "ped": "DVLE_PED",
-        "world_apart": "DVLE_WORLD_APART", "world_short": "DVLE_WORLD_SHORT"}
+MAIN = {"im2d": "DVLE_IM2D", "world": "DVLE_WORLD", "ped": "DVLE_PED",
+        "grass": "DVLE_GRASS", "world_apart": "DVLE_WORLD_APART", "world_short": "DVLE_WORLD_SHORT"}
 SKIN = {"skin_world": "DVLE_SKIN_WORLD", "skin_ped": "DVLE_SKIN_PED"}
-TEST_ONLY = ["world_apart", "world_short"]
+TEST_ONLY = ["grass", "world_apart", "world_short"]
 
 
 def programs(text):
@@ -27,7 +27,7 @@ class ShaderEntryTest(unittest.TestCase):
         return programs(re.search(r"set\(%s\n(.*?)\)\n" % variable, self.cmake, re.S).group(1))
 
     def test_a_release_holds_no_test_program(self):
-        self.assertEqual(self.listed("SHADER_SOURCES"), ["im2d", "world", "grass", "ped"])
+        self.assertEqual(self.listed("SHADER_SOURCES"), ["im2d", "world", "ped"])
 
     def test_test_programs_come_last_and_only_with_the_harness(self):
         block = re.search(r"if\(GTASA_3DS_TEST_HARNESS\)\n  list\(APPEND SHADER_SOURCES\n(.*?)\)\nendif\(\)",

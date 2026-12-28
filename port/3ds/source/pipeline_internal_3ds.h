@@ -241,8 +241,10 @@ static inline void InitMeshCommon(PortWorldMesh &mesh, const GeometryInstance *i
     mesh.directionals = instance->normals;
     // Wheel-set copies carry per-vertex uniform row indices.
     mesh.rows = instance->wheelCount != 0;
+#ifdef GTASA_3DS_TEST_HARNESS
     mesh.grassBend = false;
     mesh.bend = 0.0f;
+#endif
     // Instance indices outlive the frame; CPU-skinned vertices do not.
     mesh.lastingIndices = true;
     mesh.lastingVertices = !vertices;

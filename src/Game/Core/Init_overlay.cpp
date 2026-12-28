@@ -521,7 +521,9 @@ bool CGame::Init2(const char *pDatFile)
     {
         CWorld::Players[C].Clear();
     }
+#ifndef PLATFORM_3DS
     CWorld::Players[0].LoadPlayerSkin();
+#endif
 
     TestModelIndices();
 

@@ -631,7 +631,7 @@ static void CheckHudLayout()
     CHECK(Port3dsParseInputScript("0 layout\n", &script) == 1);
 }
 
-// Verify GPU cost session draw pass and limit commands
+// Verify draw pass and limit command parsing
 static void CheckGpuCost()
 {
     CHECK(Port3dsParseInputScript("0 draw far 0\n10 DRAW Blend 1\n20 draw fogtex 0\n", &script) == 0);

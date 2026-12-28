@@ -239,16 +239,16 @@ target_link_libraries(gtasa_mp3 PRIVATE gtasa_3ds_flags)
 target_include_directories(gtasa_mp3 PRIVATE ${ROOT}/thirdparty/dr_mp3)
 
 # Unified shader binary entries:
-# - 0: Im2D, 1: world, 2: kept grass, 3: per-fragment ped lighting
-# - 4: world_apart, 5: world_short, which only the test harness draws with
+# - 0: Im2D, 1: world, 2: per-fragment ped lighting
+# - 3: kept grass, 4: world_apart, 5: world_short, which only the test harness draws with
 # The whole binary is uploaded when a draw follows one of the skinning binary.
 set(SHADER_SOURCES
   ${CMAKE_CURRENT_SOURCE_DIR}/shaders/im2d.v.pica
   ${CMAKE_CURRENT_SOURCE_DIR}/shaders/world.v.pica
-  ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grass.v.pica
   ${CMAKE_CURRENT_SOURCE_DIR}/shaders/ped.v.pica)
 if(GTASA_3DS_TEST_HARNESS)
   list(APPEND SHADER_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grass.v.pica
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/world_apart.v.pica
     ${CMAKE_CURRENT_SOURCE_DIR}/shaders/world_short.v.pica)
 endif()
@@ -323,7 +323,6 @@ set(PLATFORM_GAME_SOURCES
   source/render_3ds.cpp
   source/render_far_3ds.cpp
   source/render_textures_3ds.cpp
-  source/radar_tiles_3ds.cpp
   source/render_post_3ds.cpp
   source/render_rw_device_3ds.cpp
   source/pipeline_3ds.cpp
@@ -349,6 +348,7 @@ set(PLATFORM_GAME_SOURCES
   source/usertracks_mp3_3ds.cpp)
 if(GTASA_3DS_TEST_HARNESS)
   list(APPEND PLATFORM_GAME_SOURCES
+    source/radar_tiles_3ds.cpp
     source/test_harness_3ds.cpp
     source/input_script_3ds.cpp)
 endif()
@@ -373,7 +373,8 @@ elseif(GTASA_3DS_TEST_HARNESS)
 endif()
 if(GTASA_3DS_TEST_HARNESS)
   list(APPEND PLATFORM_OPTIONAL_SOURCES source/etc1_bench_3ds.cpp source/shot_writer_3ds.cpp
-    source/sound_dump_3ds.cpp source/diag_hud_3ds.cpp)
+    source/sound_dump_3ds.cpp source/diag_hud_3ds.cpp
+    source/radar_upscale_3ds.cpp source/radar_roads_3ds.cpp)
 endif()
 
 add_library(gtasa_platform OBJECT
@@ -407,8 +408,6 @@ add_library(gtasa_platform OBJECT
   source/vehicle_lod_3ds.cpp
   source/grass_reach_3ds.cpp
   source/pixel_font_3ds.cpp
-  source/radar_upscale_3ds.cpp
-  source/radar_roads_3ds.cpp
   source/view_aspect_3ds.cpp
   source/vfx_settings_3ds.cpp
   source/fx_fill_3ds.cpp

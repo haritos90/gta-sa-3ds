@@ -22,7 +22,9 @@
 #include "diagnostics_3ds.h"
 #include "memory_3ds.h"
 #include "paths_3ds.h"
+#ifdef GTASA_3DS_TEST_HARNESS
 #include "radar_upscale_3ds.h"
+#endif
 #include "startup_3ds.h"
 #include "stream_counters_3ds.h"
 #include "texcache_3ds.h"
@@ -614,9 +616,11 @@ bool PortTexCacheRemap(const char *imagePath, const char *stem, unsigned int pos
 {
     if (cacheImage < 0 || !tableFile)
         return false;
+#ifdef GTASA_3DS_TEST_HARNESS
     // Upscaled radar map tiles decode from their source archive for sharper street edges.
     if (PORT_RADAR_UPSCALE_DEFAULT && PortIsRadarTileName(stem))
         return false;
+#endif
     char path[64];
     NormalizeSource(imagePath, path, sizeof(path));
     if (TexCache::IsExcludedSource(path))
@@ -1001,9 +1005,11 @@ bool PortTexCacheMissed(RwStream *stream, const char *texture)
 {
     if (!CacheActive())
         return true;
+#ifdef GTASA_3DS_TEST_HARNESS
     // Radar tiles and excluded sources decode on purpose, at full size
     if (PORT_RADAR_UPSCALE_DEFAULT && PortIsRadarTileName(texture))
         return false;
+#endif
     if (stream->type != rwSTREAMMEMORY)
         return stream == missedStream;
     if (!activeTxdBuffer || stream->Type.memory.memBlock != (const RwUInt8 *)activeTxdBuffer)

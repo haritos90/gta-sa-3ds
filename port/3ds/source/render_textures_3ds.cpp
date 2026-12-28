@@ -12,8 +12,10 @@
 #include "gpu_release_3ds.h"
 #include "particle_crop_3ds.h"
 #include "pixel_font_3ds.h"
+#ifdef GTASA_3DS_TEST_HARNESS
 #include "radar_tiles_3ds.h"
 #include "radar_upscale_3ds.h"
+#endif
 #include "raster_texels_3ds.h"
 #include "render_hooks_3ds.h"
 #include "stencil_shadow_3ds.h"
@@ -1335,8 +1337,10 @@ void ReleaseRaster(RasterData &data)
     data.vramUseHits = 0;
     data.vramLastUsedFrame = 0;
     data.vramNoPromote = false;
+#ifdef GTASA_3DS_TEST_HARNESS
     if (data.radarTile != RADAR_TILE_NONE)
         ForgetRadarTile(&data);
+#endif
     if (data.offscreenTarget) {
         QueueRenderTargetDelete(data.offscreenTarget, data.allocated ? data.texture.data : NULL, data.offscreenBytes);
         data.offscreenTarget = NULL;
@@ -1813,9 +1817,11 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
         PortTexCacheNoteUnrefillable();
     RwUInt32 width = header.width;
     RwUInt32 height = header.height;
+#ifdef GTASA_3DS_TEST_HARNESS
     const bool radarTile = PortRadarUpscaleEnabled() && data && data->allocated && data->levels == 1 && data->texture.fmt == GPU_RGB565 &&
                            header.d3dFormat == D3DFMT_DXT1 && width == PORT_RADAR_TILE_DIM &&
                            height == PORT_RADAR_TILE_DIM && PortIsRadarTileName(header.name);
+#endif
 
     for (RwUInt32 level = 0; level < levels; level++) {
         RwUInt32 size = 0;
@@ -1848,6 +1854,7 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
                     return FALSE;
                 }
             }
+#ifdef GTASA_3DS_TEST_HARNESS
             if (radarTile && size >= PORT_RADAR_TILE_DXT1_BYTES) {
                 unsigned long long start = PortCountersNow();
                 PortRadarDecodeDxt1(pixels, (uint16_t *)data->texture.data);
@@ -1857,8 +1864,10 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
                 // Keep the source in linear memory, where the upscaler copies it.
                 data->vramNoPromote = true;
                 data->radarTile = RADAR_TILE_DECODED;
-            } else if (header.d3dFormat == D3DFMT_DXT1 || header.d3dFormat == D3DFMT_DXT3 ||
-                       header.d3dFormat == D3DFMT_DXT5) {
+            } else
+#endif
+            if (header.d3dFormat == D3DFMT_DXT1 || header.d3dFormat == D3DFMT_DXT3 ||
+                header.d3dFormat == D3DFMT_DXT5) {
                 const bool wantCrop = PortParticleCropScopeActive() && dstLevel == 0 &&
                                       width == data->texture.width && height == data->texture.height;
                 PortParticleCrop crop;

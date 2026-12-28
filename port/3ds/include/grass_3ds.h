@@ -4,6 +4,7 @@
 #include <rwcore.h>
 #include <rpworld.h>
 
+#ifdef GTASA_3DS_TEST_HARNESS
 // Batch grass plant meshes into fewer draws within CPlantMgr::Render:
 // - CPlantMgr::Render brackets the plants with Begin and Flush
 // - each plant atomic is transformed on the CPU, camera-relative
@@ -43,6 +44,7 @@ enum PortGrassKept {
 
 // Startup: the test switch files choose
 void PortGrassSetMode(PortGrassMode mode);
+#endif
 void PortGrassBegin();
 // Queues one plant at its frame and material
 // - false: draw it alone; pending plants were drawn
@@ -52,6 +54,7 @@ bool PortGrassAddPlaced(RpAtomic *atomic, const RwV3d *position, float scaleXY, 
 // Draws the queued plants
 void PortGrassFlush();
 
+#ifdef GTASA_3DS_TEST_HARNESS
 // Manage retained grass geometry lifecycle from DrawTriPlants:
 // - view: camera, near cut distance, wind bending
 // - Plant: base point, scales, bend factor
@@ -61,6 +64,7 @@ PortGrassKept PortGrassKeptBegin(const PortGrassTri &tri);
 void PortGrassKeptPlant(const RwV3d *position, float scaleXY, float scaleZ, float bend);
 void PortGrassKeptEnd();
 void PortGrassForget(int firstSlot, int count);
+#endif
 
 // Override grass fade start and end distances in metres:
 // - both zero: use the game's built-in reach

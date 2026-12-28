@@ -20,6 +20,18 @@ static bool Near(float value, float expected)
     return diff < 0.0005f;
 }
 
+static void GlyphPixelSize(float physScaleX, float physScaleY, bool tallGlyph, float *outW, float *outH)
+{
+    const float halfH = tallGlyph ? 20.0f : 16.0f;
+    *outW = physScaleX * 32.0f;
+    *outH = physScaleY * halfH;
+}
+
+static float VirtualLineAdvance(float vy)
+{
+    return vy * 18.0f;
+}
+
 static void CheckDirectFontScale()
 {
     float sx = 0.0f;
@@ -29,17 +41,17 @@ static void CheckDirectFontScale()
 
     PortUiDirectFontScale(true, 12.0f, 1.0f, &sx, &sy);
     CHECK(Near(sx, 0.375f) && Near(sy, 0.60f));
-    PortUiGlyphPixelSize(sx, sy, true, &w, &h);
+    GlyphPixelSize(sx, sy, true, &w, &h);
     CHECK(Near(w, 12.0f) && Near(h, 12.0f));
 
     PortUiDirectFontScale(true, 20.0f, 0.95f, &sx, &sy);
     CHECK(Near(sx, 0.59375f) && Near(sy, 1.0f));
-    PortUiGlyphPixelSize(sx, sy, true, &w, &h);
+    GlyphPixelSize(sx, sy, true, &w, &h);
     CHECK(Near(w, 19.0f) && Near(h, 20.0f));
 
     PortUiDirectFontScale(false, 16.0f, 1.0f, &sx, &sy);
     CHECK(Near(sx, 0.50f) && Near(sy, 1.0f));
-    PortUiGlyphPixelSize(sx, sy, false, &w, &h);
+    GlyphPixelSize(sx, sy, false, &w, &h);
     CHECK(Near(w, 16.0f) && Near(h, 16.0f));
 
     // Monotonicity across increasing target heights.
@@ -91,7 +103,7 @@ static void CheckFrontendTiers()
 
         float cellW = 0.0f;
         float cellH = 0.0f;
-        PortUiGlyphPixelSize(physScaleX, physScaleY, tall[t], &cellW, &cellH);
+        GlyphPixelSize(physScaleX, physScaleY, tall[t], &cellW, &cellH);
         float physRatio = cellW / cellH;
         CHECK(physRatio >= 0.80f && physRatio <= 1.15f);
     }
@@ -115,16 +127,16 @@ static void CheckNonOverlappingPitches()
 
     // Save/Load/Delete slot pitch (26 virtual) vs MENU_COMPACT line advance and Back at 382.
     PortUiFrontendVirtualScale(PORT_UI_TIER_MENU_COMPACT, &vx, &vy);
-    const float compactLine = PortUiVirtualLineAdvance(vy);
+    const float compactLine = VirtualLineAdvance(vy);
     CHECK(compactLine < 26.0f);
     CHECK(140.0f + 7.0f * 26.0f + compactLine < 382.0f);
 
     // Yes/No confirmation options at 235 / 275 vs 4-line wrapped subtitle starting at 97.
     PortUiFrontendVirtualScale(PORT_UI_TIER_SUBTITLE_BODY, &vx, &vy);
-    const float bodyLine = PortUiVirtualLineAdvance(vy);
+    const float bodyLine = VirtualLineAdvance(vy);
     CHECK(97.0f + 4.0f * bodyLine < 235.0f);
     PortUiFrontendVirtualScale(PORT_UI_TIER_MENU_PRIMARY, &vx, &vy);
-    CHECK(PortUiVirtualLineAdvance(vy) < (275.0f - 235.0f));
+    CHECK(VirtualLineAdvance(vy) < (275.0f - 235.0f));
 
     // SCR_STATS criminal rating (38 / 66) above STATS_TOP (98), and stat pitch (58) / offset (24).
     PortUiFrontendVirtualScale(PORT_UI_TIER_HEADING, &vx, &vy);
@@ -136,7 +148,7 @@ static void CheckNonOverlappingPitches()
     // SCR_AUDIO rows (90, 120, 150, 180), FEA_RSS (216), radio list (250..298), FET_DEF (338), FEDS_TB (374).
     PortUiFrontendVirtualScale(PORT_UI_TIER_MENU_PRIMARY, &vx, &vy);
     const float primaryCap = vy * 16.0f;
-    const float primaryLine = PortUiVirtualLineAdvance(vy);
+    const float primaryLine = VirtualLineAdvance(vy);
     CHECK(primaryCap < 28.0f);
     CHECK(primaryLine < 30.0f);
     CHECK(180.0f + 30.0f <= 216.0f);

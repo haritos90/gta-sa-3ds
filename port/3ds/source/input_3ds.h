@@ -101,8 +101,6 @@ float Port3dsCameraScaleY();
 float Port3dsScaleCameraSpeedCap(float baseCap, float scale);
 // Map raw stick axes with radial deadzone, response curve, and sensitivity into pad range.
 void Port3dsMapStick(int16_t rawX, int16_t rawY, const Port3dsStickConfig &cfg, int32_t *outX, int32_t *outY);
-// Map raw C-Stick axes with radial deadzone and sensitivity scaling into pad range.
-void Port3dsMapCStick(int16_t rawX, int16_t rawY, const Port3dsCStickConfig &cfg, int32_t *outX, int32_t *outY);
 // Map the sticks and Start; the other buttons depend on the control map.
 void Port3dsMapInput(const Port3dsInputState &input, Port3dsMappedState *output,
                      const Port3dsCStickConfig *cstick = NULL, const Port3dsStickConfig *circlePad = NULL,

@@ -93,22 +93,6 @@ inline void PortUiFrontendFontScale(PortUiFrontendTier tier, float screenWidth, 
         *outY = vy * scaleY;
 }
 
-// Compute rendered physical cell width and height in pixels for a given scale.
-inline void PortUiGlyphPixelSize(float physScaleX, float physScaleY, bool tallGlyph, float *outW, float *outH)
-{
-    const float halfH = tallGlyph ? 20.0f : 16.0f;
-    if (outW)
-        *outW = physScaleX * 32.0f;
-    if (outH)
-        *outH = physScaleY * halfH;
-}
-
-// Compute virtual CFont::GetHeight() line advance in 640x448 units for scale vy.
-inline float PortUiVirtualLineAdvance(float vy)
-{
-    return vy * 18.0f;
-}
-
 // Shrink both horizontal and vertical scales uniformly when text exceeds maxWidth.
 inline void PortUiFitScaleUniform(float maxWidth, float measuredWidth, float *ioScaleX, float *ioScaleY)
 {

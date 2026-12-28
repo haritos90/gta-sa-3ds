@@ -317,6 +317,74 @@ void TestSha256AndReplace()
                                "gtasa-3ds-link.cia", found));
     CHECK(strcmp(found, hex) == 0);
 
+    // Exercise 55-byte, 56-byte, 64-byte, and 112-byte padding and block boundaries.
+    const char *nist56 = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    PortUpdateSha256Init(&sha);
+    PortUpdateSha256Update(&sha, (const uint8_t *)nist56, 56);
+    PortUpdateSha256Final(&sha, digest);
+    PortUpdateSha256Hex(digest, hex);
+    CHECK(strcmp(hex, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1") == 0);
+
+    const char *nist112 =
+        "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmno"
+        "ijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu";
+    PortUpdateSha256Init(&sha);
+    PortUpdateSha256Update(&sha, (const uint8_t *)nist112, 112);
+    PortUpdateSha256Final(&sha, digest);
+    PortUpdateSha256Hex(digest, hex);
+    CHECK(strcmp(hex, "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1") == 0);
+
+    // Feed 56-byte and 112-byte vectors in uneven chunks across block boundaries.
+    const size_t smallChunks[] = {1, 7, 13, 3, 19, 11, 2};
+    PortUpdateSha256Init(&sha);
+    for (size_t off = 0, step = 0; off < 56; step++) {
+        size_t take = smallChunks[step % (sizeof(smallChunks) / sizeof(smallChunks[0]))];
+        if (take > 56 - off)
+            take = 56 - off;
+        PortUpdateSha256Update(&sha, (const uint8_t *)(nist56 + off), take);
+        off += take;
+    }
+    PortUpdateSha256Final(&sha, digest);
+    PortUpdateSha256Hex(digest, hex);
+    CHECK(strcmp(hex, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1") == 0);
+
+    PortUpdateSha256Init(&sha);
+    for (size_t off = 0; off < 112; off++)
+        PortUpdateSha256Update(&sha, (const uint8_t *)(nist112 + off), 1);
+    PortUpdateSha256Final(&sha, digest);
+    PortUpdateSha256Hex(digest, hex);
+    CHECK(strcmp(hex, "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1") == 0);
+
+    // Verify 55-byte single-block and 64-byte full-block padding transitions.
+    uint8_t aBuf[257];
+    memset(aBuf, 'a', sizeof(aBuf));
+    PortUpdateSha256Init(&sha);
+    PortUpdateSha256Update(&sha, aBuf, 55);
+    PortUpdateSha256Final(&sha, digest);
+    PortUpdateSha256Hex(digest, hex);
+    CHECK(strcmp(hex, "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318") == 0);
+
+    PortUpdateSha256Init(&sha);
+    PortUpdateSha256Update(&sha, aBuf, 64);
+    PortUpdateSha256Final(&sha, digest);
+    PortUpdateSha256Hex(digest, hex);
+    CHECK(strcmp(hex, "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb") == 0);
+
+    // NIST one million 'a' vector fed in uneven multi-block chunks.
+    const size_t streamChunks[] = {1, 17, 63, 64, 65, 127, 128, 257};
+    PortUpdateSha256Init(&sha);
+    size_t remaining = 1000000;
+    for (size_t step = 0; remaining > 0; step++) {
+        size_t take = streamChunks[step % (sizeof(streamChunks) / sizeof(streamChunks[0]))];
+        if (take > remaining)
+            take = remaining;
+        PortUpdateSha256Update(&sha, aBuf, take);
+        remaining -= take;
+    }
+    PortUpdateSha256Final(&sha, digest);
+    PortUpdateSha256Hex(digest, hex);
+    CHECK(strcmp(hex, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0") == 0);
+
     // Verify atomic staged CIA file replacement via PortPersistReplace.
     char tmpl[] = "/tmp/updater_3ds_test_XXXXXX";
     char *dir = mkdtemp(tmpl);

@@ -942,7 +942,7 @@ void CAnimManager::LoadAnimFile(const char *pShortName)
     pStream = RwStreamOpen(rwSTREAMFILENAME, rwSTREAMREAD, pFilename);
 
 #ifdef PLATFORM_3DS
-    // Buffer small animation file reads in 32 KiB chunks to reduce SD overhead.
+    // Buffer small animation file reads in larger chunks to reduce SD overhead.
     void *file = pStream ? pStream->Type.file.fpFile : NULL;
     PortReadBuffered(file);
 #endif

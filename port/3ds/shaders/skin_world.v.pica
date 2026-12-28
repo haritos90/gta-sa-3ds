@@ -141,7 +141,7 @@
 		max r3, szero, r3
 		min r3, sone, r3
 	.else
-		; Unlit and B.2 shadow silhouette path
+		; Unlit and shadow silhouette path
 		mov r3, materialColor
 	.end
 

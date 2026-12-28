@@ -198,7 +198,6 @@ RwBool RasterRenderFast(void *srcIn, void *rectIn, RwInt32)
     if (!EnsureCameraCopyStorage(data, layout))
         return FALSE;
     // Finish and order all queued draws before copying topTarget
-    FlushColourFilter(mainContext);
     CollectFarList();
     FarBreak(FAR_BREAK_PART);
     ExitDirect(mainContext);
@@ -293,7 +292,6 @@ bool PortRenderGrabTopScreen(RwUInt8 *rgbxOut, int width, int height)
         u8 *linear = (u8 *)linearAlloc(transferBytes);
         if (linear) {
             PortFlushDataCache(linear, transferBytes, false);
-            FlushColourFilter(mainContext);
             CollectFarList();
             FarBreak(FAR_BREAK_PART);
             ExitDirect(mainContext);
@@ -361,7 +359,6 @@ bool PortRenderPostBeginEye(int eye)
     if (eye == 0)
         postStereoWas2dRecording = stereo2dSlices.active;
     stereo2dSlices.active = false;
-    FlushColourFilter(mainContext);
     CollectFarList();
     ExitDirect(mainContext);
     UnbindPedLightEnv(mainContext);
@@ -384,7 +381,6 @@ void PortRenderPostEnd()
 {
     if (postActiveEye < 0)
         return;
-    FlushColourFilter(mainContext);
     CollectFarList();
     ExitDirect(mainContext);
     UnbindPedLightEnv(mainContext);
@@ -426,8 +422,8 @@ bool PortRenderBloomPass(RwRaster *frontBuffer, int intensityLimit, int intensit
     // Skip entry split when no GPU commands were queued since the last split
     bool hasPending = mainContext.direct.active || mainContext.direct.drawn || farVerify.recording ||
                       farVerify.listPending || mainContext.writer.open || PortGpuWords(mainContext.writer) > 0 ||
-                      mainContext.colourFilter.pending || mainContext.pedLightBound ||
-                      transientUsed != parts.flushed || (__C3D_Context.flags & BIT(1)) != 0;
+                      mainContext.pedLightBound || transientUsed != parts.flushed ||
+                      (__C3D_Context.flags & BIT(1)) != 0;
     if (hasPending)
         FlushAndSplitFrame(7);
     else

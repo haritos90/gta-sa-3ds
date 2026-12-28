@@ -161,7 +161,9 @@ void CheckGroupedMode()
     InitTestPlant(&plants[4], &texA, 3, 3, 255);
     InitTestPlant(&plants[5], &texC, 4, 4, 255);
 
+#ifdef GTASA_3DS_TEST_HARNESS
     PortGrassSetMode(PORT_GRASS_GROUPS);
+#endif
     ResetFrameState();
     PortGrassBegin();
     for (int i = 0; i < 6; i++)
@@ -185,6 +187,7 @@ void CheckGroupedMode()
     CHECK(!recordedDraws[2].vertexAlpha);
 }
 
+#ifdef GTASA_3DS_TEST_HARNESS
 // Verify explicit runs mode flushes whenever consecutive textures change.
 void CheckExplicitRunsMode()
 {
@@ -246,6 +249,7 @@ void CheckPerPlantMode()
     PortGrassFlush();
     CHECK(recordedDrawCount == 0);
 }
+#endif
 
 // Verify grouped mode flushes cleanly when distinct textures exceed MAX_GROUPS.
 void CheckGroupCapacityFlush()
@@ -257,7 +261,9 @@ void CheckGroupCapacityFlush()
         InitTestPlant(&plants[i], &textures[i], 4, 4, 255);
     }
 
+#ifdef GTASA_3DS_TEST_HARNESS
     PortGrassSetMode(PORT_GRASS_GROUPS);
+#endif
     ResetFrameState();
     PortGrassBegin();
     for (int i = 0; i <= MAX_GROUPS; i++)
@@ -289,7 +295,9 @@ void CheckPlacedMatchesFrameAdd()
     PortWorldVertex vertsFrame[4];
     PortWorldVertex vertsPlaced[4];
 
+#ifdef GTASA_3DS_TEST_HARNESS
     PortGrassSetMode(PORT_GRASS_GROUPS);
+#endif
     ResetFrameState();
     PortGrassBegin();
     CHECK(PortGrassAdd(&plantFrame.atomic));
@@ -370,8 +378,10 @@ int main()
 {
     CheckDefaultModeIsGrouped();
     CheckGroupedMode();
+#ifdef GTASA_3DS_TEST_HARNESS
     CheckExplicitRunsMode();
     CheckPerPlantMode();
+#endif
     CheckGroupCapacityFlush();
     CheckPlacedMatchesFrameAdd();
 

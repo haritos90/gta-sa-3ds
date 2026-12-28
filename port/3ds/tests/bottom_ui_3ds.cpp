@@ -272,7 +272,7 @@ void CheckModesAndTopHudCoupling()
     CHECK(!PortBottomWantsDiagConsole(devState));
     CHECK(PortBottomWantsGpuOutput(devState));
     CHECK(PortBottomResolveView(devState) == PORT_BOTTOM_VIEW_FULL_MAP);
-    CHECK(!PortBottomIsMapHudSplitActive(devState));
+    CHECK(!PortBottomViewHasHud(PortBottomResolveView(devState)));
     CHECK(PortBottomShouldHideTopRadar(devState));
     CHECK(!PortBottomShouldHideTopStats(devState));
 
@@ -305,7 +305,7 @@ void CheckModesAndTopHudCoupling()
     // Mode 1: Grove Split hides both in split view, keeps top stats in expanded full-map view.
     PortBottomStateSetScreenMode(devState, PORT_BOTTOM_MODE_GROVE_SPLIT);
     CHECK(PortBottomResolveView(devState) == PORT_BOTTOM_VIEW_GROVE_SPLIT);
-    CHECK(PortBottomIsMapHudSplitActive(devState));
+    CHECK(PortBottomViewHasHud(PortBottomResolveView(devState)));
     CHECK(PortBottomShouldHideTopRadar(devState));
     CHECK(PortBottomShouldHideTopStats(devState));
 
@@ -317,7 +317,7 @@ void CheckModesAndTopHudCoupling()
     // Mode 2: Panorama behaves identically with AUTO and resets expanded view on mode change.
     PortBottomStateSetScreenMode(devState, PORT_BOTTOM_MODE_PANORAMA);
     CHECK(PortBottomResolveView(devState) == PORT_BOTTOM_VIEW_PANORAMA);
-    CHECK(PortBottomIsMapHudSplitActive(devState));
+    CHECK(PortBottomViewHasHud(PortBottomResolveView(devState)));
     CHECK(PortBottomShouldHideTopRadar(devState));
     CHECK(PortBottomShouldHideTopStats(devState));
 
@@ -594,7 +594,7 @@ void CheckTouchSticks()
     state.inGameplayScene = true;
     PortBottomStateSetScreenMode(state, PORT_BOTTOM_MODE_TOUCH_STICKS);
     CHECK(PortBottomResolveView(state) == PORT_BOTTOM_VIEW_TOUCH_STICKS);
-    CHECK(PortBottomIsMapHudSplitActive(state));
+    CHECK(PortBottomViewHasHud(PortBottomResolveView(state)));
     CHECK(PortBottomShouldHideTopRadar(state));
     CHECK(PortBottomShouldHideTopStats(state));
     CHECK(PortBottomActiveTouchStick(state) == PORT_TOUCH_STICK_NONE);

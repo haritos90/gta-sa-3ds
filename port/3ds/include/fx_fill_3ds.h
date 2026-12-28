@@ -12,6 +12,7 @@ enum PortFxFlameGroup {
     PORT_FX_FLAME_GROUPS
 };
 
+#ifdef GTASA_3DS_COUNTERS
 struct PortFxFillTotals
 {
     unsigned frames;
@@ -34,6 +35,7 @@ struct PortFxFillTotals
     unsigned sprayDrawnParticles;
     float sprayDrawnScreens;
 };
+#endif
 
 // Reasons a flame particle is not created or not drawn.
 enum PortFxFlameLoss {
@@ -75,6 +77,9 @@ enum PortFxClass {
     PORT_FX_CLASSES
 };
 
+float PortFxTriangleScreens(const float a[4], const float b[4], const float c[4]);
+
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_TEST_HARNESS)
 struct PortFxClassTotal {
     unsigned draws;
     unsigned triangles;
@@ -89,7 +94,6 @@ struct PortFxClassTotals {
 
 extern const char *const PORT_FX_CLASS_NAMES[PORT_FX_CLASSES];
 
-float PortFxTriangleScreens(const float a[4], const float b[4], const float c[4]);
 PortFxClass PortFxClassForStage(int stage);
 PortFxClass PortFxClassCurrent(int stage);
 bool PortFxClassPush(PortFxClass cls);
@@ -122,6 +126,21 @@ private:
         PortFxClassScope portFxClassScope(cls);                                                                         \
         statement;                                                                                                     \
     } while (0)
+#else
+class PortFxClassScope {
+public:
+    explicit PortFxClassScope(PortFxClass) {}
+
+private:
+    PortFxClassScope(const PortFxClassScope &);
+    PortFxClassScope &operator=(const PortFxClassScope &);
+};
+
+#define PORT_FX_CLASS(cls, statement)                                                                                   \
+    do {                                                                                                               \
+        statement;                                                                                                     \
+    } while (0)
+#endif
 
 // Particle screen-fill totals
 float PortFxQuadScreens(float halfWidth, float halfHeight, float depth, float viewWindowX, float viewWindowY);
@@ -160,16 +179,23 @@ bool PortFxFillExhausted(int priority = PORT_FX_FILL_NORMAL);
 // Take a particle's fill from the budget; flames weigh their demand by nearness.
 bool PortFxFillTake(float screens, bool applyCap = true, int priority = PORT_FX_FILL_NORMAL, bool flameClamped = false,
                     float flameNearness = 1.0f);
+#ifdef GTASA_3DS_COUNTERS
 // Count flame particles emitted, and flame particles lost for one reason.
 void PortFxFlameEmitted();
 void PortFxFlameLost(PortFxFlameLoss reason, unsigned count = 1);
+#else
+static inline void PortFxFlameEmitted() {}
+static inline void PortFxFlameLost(PortFxFlameLoss, unsigned = 1) {}
+#endif
 // Track drawn heat-haze particle bounds in normalized screen coordinates for post-processing.
 void PortFxHeatHazeBegin();
 void PortFxHeatHazeRecordQuad(float minX, float minY, float maxX, float maxY);
 bool PortFxHeatHazeGetBounds(float *minX, float *minY, float *maxX, float *maxY);
+#ifdef GTASA_3DS_COUNTERS
 // Reads and clears one window
 // - snap: the snap's, else the report's
 // - totals may be null: clear only
 void PortFxFillWindow(PortFxFillTotals *totals, bool snap = false);
+#endif
 
 #endif

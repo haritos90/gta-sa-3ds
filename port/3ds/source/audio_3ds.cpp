@@ -1531,22 +1531,30 @@ HRESULT STDMETHODCALLTYPE PropertySet::Set(REFGUID set, ULONG id, LPVOID, ULONG,
     }
     if (set == EAXPROPERTYID_EAX40_FXSlot0 && id == EAXREVERB_ROOM_ID && length >= 4) {
         int32_t room = *(const int32_t *)data;
+#ifdef GTASA_3DS_RUN_REPORTS
         uint32_t committedEnv = 0u;
         bool changed = false;
+#endif
         LightLock_Lock(&reverbLock);
+#ifdef GTASA_3DS_RUN_REPORTS
         uint32_t prevEnv = pendingReverb.environment;
         int32_t prevRoom = pendingReverb.roomMb;
+#endif
         bool ok = PortAudioReverbPendingSetRoom(&pendingReverb, room);
+#ifdef GTASA_3DS_RUN_REPORTS
         if (ok) {
             committedEnv = pendingReverb.environment;
             changed = (committedEnv != prevEnv || room != prevRoom);
         }
+#endif
         LightLock_Unlock(&reverbLock);
+#ifdef GTASA_3DS_RUN_REPORTS
         if (ok && changed) {
             char detail[48];
             snprintf(detail, sizeof(detail), "env=%u room=%d", (unsigned)committedEnv, (int)room);
             PortDiagEvent("audio reverb", detail);
         }
+#endif
         return ok ? DS_OK : E_INVALIDARG;
     }
     if (set == EAXPROPERTYID_EAX40_Source && id == EAXSOURCE_ROOM_ID && length >= 4) {

@@ -667,6 +667,9 @@ void CPlayerInfo::SetPlayerSkin(const char *pSkinName)
 
 void CPlayerInfo::LoadPlayerSkin()
 {
+#ifdef PLATFORM_3DS
+    return;
+#endif
     DeletePlayerSkin();
     m_pSkinTexture = CPlayerSkin::GetSkinTexture(m_skinName);
 }

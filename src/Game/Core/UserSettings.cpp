@@ -265,17 +265,29 @@ static const char *const SectionDescriptions[] = {
     // Game
     NULL,
     // Port
+#ifdef PLATFORM_3DS
+    "; New Nintendo 3DS display, visual effect, and bottom-screen settings.",
+#else
     "; What the game keeps for itself between starts (not settings).",
+#endif
 };
 
 void CIniDocument::AddSkeleton()
 {
+#ifdef PLATFORM_3DS
+    static const char *const top =
+        "; GTA: San Andreas settings for New Nintendo 3DS: menu options, controls, and port settings.\n"
+        "; The game reads this file on startup and rewrites it when a setting changes; edit it while the\n"
+        "; game is closed. Any unreadable value falls back to its default. Legacy gta_sa.set and\n"
+        "; settings.ini are imported once when no sa.ini exists and ignored afterwards.";
+#else
     static const char *const top =
         "; GTA: San Andreas's settings (sa_modern): the menu's settings, the controls and the builds' own settings.\n"
         "; The game reads this file when it starts and writes it again when a setting changes, so edit it while the\n"
         "; game isn't running. A value the game can't read is replaced by its default, with a line on its output.\n"
         "; docs/settings.md lists every key. Made from gta_sa.set and the registry (settings.ini on Linux and macOS)\n"
         "; when there was no sa.ini; those are no longer read.";
+#endif
     std::string text = top;
     for (int i = 0; i < NUM_USER_SETTINGS_SECTIONS; i++)
     {
@@ -297,19 +309,31 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Display", "Resolution", "The screen's size and colour depth: <width>x<height>x<depth>, one the display has"},
     {"Display", "SkipDeviceWindow",
      "1 starts without the device selection window (its \"Don't ask again\"), 0 shows it at every start"},
+#ifdef PLATFORM_3DS
+    {"Display", "FrameLimit", "Frames a second at most: 30 (the default) or 20"},
+#else
     {"Display", "FrameLimit", "Frames a second at most: 25, 30, 60, 90, 120, 140, 300, or 0 for no limit"},
+#endif
     {"Display", "VerticalSync", "1 waits for the display's refresh (no tearing), 0 doesn't (the least latency)"},
     {"Display", "FramePacing", "1 starts a frame once the last one is shown (Vulkan), 0 doesn't"},
     {"Display", "Brightness", "0 to 384"},
+#ifdef PLATFORM_3DS
+    {"Display", "DrawDistance", "0.925 to 1.8"},
+    {"Display", "DrawDistanceToFog",
+     "0 (the default) uses each model's own range times DrawDistance; 1 draws the map out into the fog"},
+#else
     {"Display", "DrawDistance", "0.925 to 4.0 (PC's most was 1.8)"},
     {"Display", "DrawDistanceToFog",
      "1 (the default) draws the map out into the fog, each thing as far as it can still be seen through it, so"
      " nothing pops in in clear air; 0 is PC's: each model's own range times DrawDistance"},
+#endif
     {"Display", "VisualFXQuality", "0 low, 1 medium, 2 high, 3 very high"},
     {"Display", "Antialiasing", "1 none, 2 to 4 (PC's levels), 8 or 16 samples, as far as the graphics card has them"},
     {"Display", "FXAA", "1 for FXAA (with any Antialiasing), 0 for none"},
     {"Display", "SmoothGradients", "1 smooths the colour bands in gradients, 0 is PC's 8-bit frame"},
+#ifndef PLATFORM_3DS
     {"Display", "MenuStyle", "1 the PlayStation 2's menu (tabs, the default), 0 PC's menu"},
+#endif
     {"Display", "MipMapping", "0 or 1"},
     {"Display", "Subtitles", "0 or 1"},
     {"Display", "HUD", "0 or 1"},
@@ -420,12 +444,24 @@ const UserSettingsKey UserSettingsKeys[] = {
     BINDING(SWITCH_CAM_DEBUG_MENU),
 #undef BINDING
     {"Game", "Language", "English, French, German, Italian or Spanish"},
+#ifdef PLATFORM_3DS
+    {"Game", "SkipIntro", "0 (the default) shows the startup title screens, 1 skips straight into loading"},
+#else
     {"Game", "SkipIntro", "1 skips the logos and the intro movie at the start, 0 shows them"},
+#endif
     {"Game", "SavePhotosToGallery", "0 or 1: the camera's photos saved in the Gallery folder"},
+#ifndef PLATFORM_3DS
     {"Game", "DiscordPresence", "1 shows what you're doing in Discord, 0 doesn't"},
+#endif
     {"Game", "StreamingBudgetMs",
      "Milliseconds a frame may spend loading the world's models as they stream in, 0 to 50 (3 the default); 0 is PC's"
      " one batch a frame"},
+#ifdef PLATFORM_3DS
+    {"Game", "SkyStreaming", "0 (the default) uses PC's 50 m ceiling; 1 streams what is ahead when flying high"},
+    {"Game", "StreamingLookAheadMs", "Milliseconds ahead of a moving camera to stream in, 0 (the default) to 5000"},
+    {"Game", "StreamingBigBuildingsInView",
+     "0 (the default) streams only nearby or ahead big buildings; 1 streams all on screen"},
+#else
     {"Game", "SkyStreaming",
      "1 (the default) streams in what's ahead when flying high, 0 is PC's: nothing on screen is asked for above 50 m"},
     {"Game", "StreamingMemoryMB",
@@ -436,12 +472,31 @@ const UserSettingsKey UserSettingsKeys[] = {
      " PC's"},
     {"Game", "StreamingBigBuildingsInView",
      "1 (the default) streams in every big building and LOD on screen, 0 is PC's: only those ahead or close by"},
+#endif
     {"Game", "ShowMissingAssets",
      "1 (the default) shows a checker for a texture and a MISSING box for a model the game couldn't load, 0 is PC's:"
      " nothing is drawn"},
     {"Game", "StreamingBufferKB",
      "Kilobytes of the buffer the world's models are read into, 0 (the default: PC's, as big as the largest file) to"
      " 65536; never less than the largest file"},
+#ifdef PLATFORM_3DS
+    {"Port", "Lighting", "0 the colours of the PC version (the default), 1 of the PlayStation 2 version"},
+    {"Port", "Bloom", "1 enables bloom / radiosity (the default), 0 disables it"},
+    {"Port", "Shadows", "1 enables cast shadows (the default), 0 disables all cast shadows"},
+    {"Port", "RealTimeShadow", "1 enables real-time player shadow in 2D (the default), 0 uses blob shadow"},
+    {"Port", "StencilShadows", "0 off (the default), 1 enables stencil shadows at 20 FPS in 2D"},
+    {"Port", "FragLighting", "1 enables per-fragment ped lighting in 2D (the default), 0 uses vertex lighting"},
+    {"Port", "MatFxEnv", "1 enables vehicle reflections in 2D (the default), 0 disables them"},
+    {"Port", "HqTextures", "0 uses 16-bit alpha textures (the default), 1 uses 32-bit textures after restart"},
+    {"Port", "GpuSkinning", "1 enables hardware GPU skinning (the default), 0 uses CPU skinning"},
+    {"Port", "Stereo3D", "0 off (the default), 1 enables Stereoscopic 3D"},
+    {"Port", "Top2DMode", "Top screen 2D mode: 0 400x240 (the default), 1 2x AA, 2 800x240 wide"},
+    {"Port", "TopHud", "Top screen HUD: 0 auto (the default), 1 full, 2 minimal"},
+    {"Port", "BottomScreen",
+     "Bottom screen: 0 full map (the default), 1 Grove split, 2 panorama, 3 off, 4 touch sticks"},
+    {"Port", "BottomBrightness", "Bottom screen brightness, 0 to 16 (16 the default)"},
+    {"Port", "FpsCounter", "0 hides the frame counter (the default), 1 shows it"},
+#endif
     {"Port", "RendererNote", NULL},
     {"Port", "RendererStarting", NULL},
     {"Port", "CrashReportShown", NULL},
@@ -1172,7 +1227,6 @@ const NamedKey NamedKeys[] = {
     {"SmoothGradients", "Display", "SmoothGradients", false, NamedKey::BOOL, 0, 1, "1"},
 #ifdef PLATFORM_3DS
     {"DrawDistanceToFog", "Display", "DrawDistanceToFog", false, NamedKey::BOOL, 0, 1, "0"},
-    {"MenuStyle", "Display", "MenuStyle", false, NamedKey::BOOL, 0, 1, "0"},
 #else
     {"DrawDistanceToFog", "Display", "DrawDistanceToFog", false, NamedKey::BOOL, 0, 1, "1"},  // #5729
     {"MenuStyle", "Display", "MenuStyle", false, NamedKey::BOOL, 0, 1, "1"},  // #5680
@@ -1202,12 +1256,11 @@ const NamedKey NamedKeys[] = {
     {"SkipIntro", "Game", "SkipIntro", false, NamedKey::BOOL, 0, 1, "0"},
 #else
     {"SkipIntro", "Game", "SkipIntro", false, NamedKey::BOOL, 0, 1, "1"},  // on by default since #5683
-#endif
     {"DiscordPresence", "Game", "DiscordPresence", false, NamedKey::BOOL, 0, 1, "1"},
+#endif
     {"StreamingBudgetMs", "Game", "StreamingBudgetMs", false, NamedKey::NUMBER, 0, 50, "3"},  // #5706
 #ifdef PLATFORM_3DS
     {"SkyStreaming", "Game", "SkyStreaming", false, NamedKey::BOOL, 0, 1, "0"},
-    {"StreamingMemoryMB", "Game", "StreamingMemoryMB", false, NamedKey::NUMBER, 50, 512, "50"},
     {"StreamingLookAheadMs", "Game", "StreamingLookAheadMs", false, NamedKey::NUMBER, 0, 5000, "0"},
     {"StreamingBigBuildingsInView", "Game", "StreamingBigBuildingsInView", false, NamedKey::BOOL, 0, 1, "0"},
 #else
@@ -1222,6 +1275,23 @@ const NamedKey NamedKeys[] = {
     // #5712: streaming.cpp's STREAMING_BUFFER_MOST_KB; 0 is PC's size, from the largest file
     {"ShowMissingAssets", "Game", "ShowMissingAssets", false, NamedKey::BOOL, 0, 1, "1"},  // #5711, #5712
     {"StreamingBufferKB", "Game", "StreamingBufferKB", false, NamedKey::NUMBER, 0, 65536, "0"},
+#ifdef PLATFORM_3DS
+    {"Lighting", "Port", "Lighting", false, NamedKey::BOOL, 0, 1, "0"},
+    {"Bloom", "Port", "Bloom", false, NamedKey::BOOL, 0, 1, "1"},
+    {"Shadows", "Port", "Shadows", false, NamedKey::BOOL, 0, 1, "1"},
+    {"RealTimeShadow", "Port", "RealTimeShadow", false, NamedKey::BOOL, 0, 1, "1"},
+    {"StencilShadows", "Port", "StencilShadows", false, NamedKey::BOOL, 0, 1, "0"},
+    {"FragLighting", "Port", "FragLighting", false, NamedKey::BOOL, 0, 1, "1"},
+    {"MatFxEnv", "Port", "MatFxEnv", false, NamedKey::BOOL, 0, 1, "1"},
+    {"HqTextures", "Port", "HqTextures", false, NamedKey::BOOL, 0, 1, "0"},
+    {"GpuSkinning", "Port", "GpuSkinning", false, NamedKey::BOOL, 0, 1, "1"},
+    {"Stereo3D", "Port", "Stereo3D", false, NamedKey::BOOL, 0, 1, "0"},
+    {"Top2DMode", "Port", "Top2DMode", false, NamedKey::NUMBER, 0, 2, "0"},
+    {"TopHud", "Port", "TopHud", false, NamedKey::NUMBER, 0, 2, "0"},
+    {"BottomScreen", "Port", "BottomScreen", false, NamedKey::NUMBER, 0, 4, "0"},
+    {"BottomBrightness", "Port", "BottomBrightness", false, NamedKey::CLAMPED, 0, 16, "16"},
+    {"FpsCounter", "Port", "FpsCounter", false, NamedKey::BOOL, 0, 1, "0"},
+#endif
     {"RendererNote", "Port", "RendererNote", false, NamedKey::TEXT, 0, 0, NULL},
     {"RendererStarting", "Port", "RendererStarting", false, NamedKey::TEXT, 0, 0, NULL},
     {"CrashReportShown", "Port", "CrashReportShown", false, NamedKey::TEXT, 0, 0, NULL},

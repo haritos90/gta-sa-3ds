@@ -1,15 +1,19 @@
 // Particle screen-fill totals
 #include "fx_fill_3ds.h"
 
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_TEST_HARNESS)
 #include "render_stage_3ds.h"
+#endif
 
 #include <math.h>
 #include <string.h>
 
 namespace {
 
+#ifdef GTASA_3DS_COUNTERS
 // Windows: 0 periodic report, 1 snap
 PortFxFillTotals fxTotals[2];
+#endif
 float fxFrameDrawn;
 float fxHeatHazeDrawn;
 // Skip individual particles covering more than 25 percent of screen.
@@ -367,12 +371,14 @@ bool NormalRefuses(float screens)
     return (cap > 0.0f && screens > cap) || NormalSpent(screens >= FX_NORMAL_SMALL_THRESHOLD);
 }
 
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_TEST_HARNESS)
 // Immediate-mode draw class accounting windows, stack, and toggle mask.
 PortFxClassTotals fxClassTotals[2];
 PortFxClass fxClassStack[4];
 int fxClassDepth;
 unsigned fxClassEnabled = (1u << PORT_FX_CLASSES) - 1;
 bool fxMeter;
+#endif
 
 struct FxClipVertex {
     float p[4];
@@ -430,6 +436,7 @@ int ClipScreen(const FxScreenVertex *input, int count, int axis, float edge, boo
     return written;
 }
 
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_TEST_HARNESS)
 // Map each render stage enum value to its effect class.
 const PortFxClass fxStageClasses[PORT_RENDER_STAGES] = {
     PORT_FX_UNCLASSED, // other
@@ -482,11 +489,14 @@ const PortFxClass fxStageClasses[PORT_RENDER_STAGES] = {
     PORT_FX_UNCLASSED, // bottom text
     PORT_FX_UNCLASSED, // bottom end
 };
+#endif
 
 }  // namespace
 
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_TEST_HARNESS)
 const char *const PORT_FX_CLASS_NAMES[PORT_FX_CLASSES] = {"particle", "light", "cloud", "weather", "water", "ground",
                                                            "beam", "post", "other", "hud", "world", "unclassed"};
+#endif
 
 // Compute clipped triangle coverage as a fraction of the screen.
 float PortFxTriangleScreens(const float a[4], const float b[4], const float c[4])
@@ -528,6 +538,7 @@ float PortFxTriangleScreens(const float a[4], const float b[4], const float c[4]
     return screens < 1.0f ? screens : 1.0f;
 }
 
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_TEST_HARNESS)
 PortFxClass PortFxClassForStage(int stage)
 {
     return stage >= 0 && stage < PORT_RENDER_STAGES ? fxStageClasses[stage] : PORT_FX_UNCLASSED;
@@ -608,6 +619,7 @@ void PortFxClassWindow(PortFxClassTotals *totals, bool snap)
         *totals = window;
     memset(&window, 0, sizeof(window));
 }
+#endif
 
 float PortFxQuadScreens(float halfWidth, float halfHeight, float depth, float viewWindowX, float viewWindowY)
 {
@@ -763,11 +775,15 @@ void PortFxFillSetStereoActive(bool active)
 
 void PortFxFillBeginFrame()
 {
+#ifdef GTASA_3DS_COUNTERS
     for (int i = 0; i < 2; i++)
         fxTotals[i].frames++;
+#endif
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_TEST_HARNESS)
     // Advance frame counters across both effect-class reporting windows.
     for (int i = 0; i < 2; i++)
         fxClassTotals[i].frames++;
+#endif
     PredictFlameDemand();
     ShareFlameRoom();
     // The smoke leaves the whole share free while the spray draws from it.
@@ -834,7 +850,6 @@ bool PortFxFillExhausted(int priority)
 
 bool PortFxFillTake(float screens, bool applyCap, int priority, bool flameClamped, float flameNearness)
 {
-    int sizeClass = screens < 1.0f / 16.0f ? 0 : screens < 1.0f / 4.0f ? 1 : screens < 1.0f / 2.0f ? 2 : 3;
     float capFraction = EffectiveCapFraction();
     bool exhausted = priority == PORT_FX_FILL_NORMAL ? NormalSpent(screens >= FX_NORMAL_SMALL_THRESHOLD)
                                                      : TierSpent(priority, flameNearness);
@@ -844,6 +859,8 @@ bool PortFxFillTake(float screens, bool applyCap, int priority, bool flameClampe
         exhausted = true;
     bool drawn = !(applyCap && capFraction > 0.0f && screens > capFraction) && !exhausted;
     const bool isFlameTier = IsFlame(priority);
+#ifdef GTASA_3DS_COUNTERS
+    int sizeClass = screens < 1.0f / 16.0f ? 0 : screens < 1.0f / 4.0f ? 1 : screens < 1.0f / 2.0f ? 2 : 3;
     for (int i = 0; i < 2; i++) {
         PortFxFillTotals &totals = fxTotals[i];
         totals.particles++;
@@ -874,6 +891,9 @@ bool PortFxFillTake(float screens, bool applyCap, int priority, bool flameClampe
             }
         }
     }
+#else
+    (void)flameClamped;
+#endif
     if (isFlameTier) {
         float fit = PortFxFlameFit(flameNearness, priority);
         AddFlame(&FxFlames::screens, priority, flameNearness, screens / (fit * fit));
@@ -896,12 +916,15 @@ bool PortFxFillTake(float screens, bool applyCap, int priority, bool flameClampe
         if (isFlameTier)
             AddFlame(&FxFlames::drawn, priority, flameNearness, screens);
     }
+#ifdef GTASA_3DS_COUNTERS
     if (isFlameTier && !drawn)
         for (int i = 0; i < 2; i++)
             fxTotals[i].flameLost[PORT_FX_FLAME_BUDGET]++;
+#endif
     return drawn;
 }
 
+#ifdef GTASA_3DS_COUNTERS
 void PortFxFlameEmitted()
 {
     for (int i = 0; i < 2; i++)
@@ -913,6 +936,7 @@ void PortFxFlameLost(PortFxFlameLoss reason, unsigned count)
     for (int i = 0; i < 2; i++)
         fxTotals[i].flameLost[reason] += count;
 }
+#endif
 
 void PortFxHeatHazeBegin()
 {
@@ -979,6 +1003,7 @@ bool PortFxHeatHazeGetBounds(float *minX, float *minY, float *maxX, float *maxY)
     return true;
 }
 
+#ifdef GTASA_3DS_COUNTERS
 void PortFxFillWindow(PortFxFillTotals *totals, bool snap)
 {
     PortFxFillTotals &window = fxTotals[snap ? 1 : 0];
@@ -986,3 +1011,4 @@ void PortFxFillWindow(PortFxFillTotals *totals, bool snap)
         *totals = window;
     memset(&window, 0, sizeof(window));
 }
+#endif

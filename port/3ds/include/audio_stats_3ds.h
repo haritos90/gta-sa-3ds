@@ -87,6 +87,7 @@ static inline void PortAudioWaitsReport(const char *) {}
 void PortAudioStreamReadEnter(void);
 void PortAudioStreamReadLeave(void);
 bool PortAudioStreamReading(void);
+#ifdef GTASA_3DS_RUN_REPORTS
 void PortAudioStatsInit(bool silentFallback, bool openDspFallback);
 void PortAudioStatsOutputPrimed();
 unsigned long long PortAudioStatsNow();
@@ -99,6 +100,17 @@ void PortAudioStatsStreamOverrun();
 void PortAudioStatsGet(PortAudioStatsSnapshot *out);
 void PortAudioStatsFormat(char *buffer, size_t bufferSize);
 void PortAudioStatsReport();
+#else
+static inline void PortAudioStatsInit(bool, bool) {}
+static inline void PortAudioStatsOutputPrimed(void) {}
+static inline unsigned long long PortAudioStatsNow(void) { return 0; }
+static inline unsigned long long PortAudioStatsElapsedUs(unsigned long long) { return 0; }
+static inline void PortAudioStatsOutputService(unsigned int, unsigned int, unsigned int, unsigned long long) {}
+static inline void PortAudioStatsStreamRefill(unsigned long long, unsigned long, unsigned long) {}
+static inline void PortAudioStatsStreamStarved(void) {}
+static inline void PortAudioStatsStreamOverrun(void) {}
+static inline void PortAudioStatsReport(void) {}
+#endif
 
 #ifdef __cplusplus
 }

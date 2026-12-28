@@ -50,9 +50,11 @@
 #include "../Control/pathfind.h"
 #include "bottom_ui_3ds.h"
 #include "memory_3ds.h"
+#ifdef GTASA_3DS_TEST_HARNESS
 #include "radar_roads_3ds.h"
 #include "radar_tiles_3ds.h"
 #include "radar_upscale_3ds.h"
+#endif
 #include "render_hooks_3ds.h"
 #include "render_stage_3ds.h"
 #endif
@@ -319,6 +321,7 @@ static void DrawBottomMapBezelCached(const CRect &frameRect, float cornerRadiusP
                                             s_bottomBezelCache.indices, s_bottomBezelCache.numIndices);
 }
 
+#ifdef GTASA_3DS_TEST_HARNESS
 static const int32 kRoadBatchQuads = 64;
 struct PortRoadBatch
 {
@@ -455,6 +458,7 @@ static void DrawMapRoads(const PortRadarRoadTransform &xf, float range)
     FlushRoadBatch(&s_roads->batch);
     RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
 }
+#endif
 
 static void ComputeBottomTileWindow(float originX, float originY, float range, bool rotated, float aspectRatio,
                                     int32 *outMinTx, int32 *outMaxTx, int32 *outMinTy, int32 *outMaxTy)
@@ -572,6 +576,7 @@ static void ReleaseRadarTiles()
     }
 }
 
+#ifdef GTASA_3DS_TEST_HARNESS
 static RwTexture *FirstRadarTextureCB(RwTexture *texture, void *data)
 {
     *(RwTexture **)data = texture;
@@ -600,6 +605,7 @@ static void UpscaleResidentRadarTiles(bool bottomActive, float range)
             return;
     }
 }
+#endif
 
 static int32 s_pinnedRadarTxds[RADAR_NUM_TILES * RADAR_NUM_TILES];
 static int32 s_pinnedRadarCount = 0;
@@ -3739,7 +3745,9 @@ void CRadar::PortUpdateRadarTileStreaming()
         if (allLoaded && !s_radarStreamCache.allWantedLoaded)
             PortBottomUiMarkDirty();
         s_radarStreamCache.allWantedLoaded = allLoaded;
+#ifdef GTASA_3DS_TEST_HARNESS
         UpscaleResidentRadarTiles(bottomActive, bRange);
+#endif
         return;
     }
 
@@ -3790,7 +3798,9 @@ void CRadar::PortUpdateRadarTileStreaming()
     s_radarStreamCache.bMaxTy = bMaxTy;
     s_radarStreamCache.wantCount = wantCount;
     s_radarStreamCache.allWantedLoaded = allLoaded;
+#ifdef GTASA_3DS_TEST_HARNESS
     UpscaleResidentRadarTiles(bottomActive, bRange);
+#endif
 }
 
 #ifdef GTASA_3DS_TEST_HARNESS
@@ -4022,11 +4032,13 @@ void CRadar::PortRenderBottomMap(const CRect &rect, CVector2D origin, float rang
             for (int32 tx = minTx; tx <= maxTx; tx++)
                 DrawRadarSection(tx, ty);
 
+#ifdef GTASA_3DS_TEST_HARNESS
         PortRadarRoadTransform roads;
         PortRadarRoadInitTransform(origin.x, origin.y, clampedRange, gTransformSin, gTransformCos,
                                    s_bottomViewport.centerX, s_bottomViewport.centerY, scalePx, frameRect.left,
                                    frameRect.bottom, frameRect.right, frameRect.top, &roads);
         DrawMapRoads(roads, clampedRange);
+#endif
         DrawRadarGangOverlay(false);
         CSprite2d::RenderVertexBuffer();
         PORT_RENDER_END(bottomMap);

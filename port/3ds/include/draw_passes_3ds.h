@@ -1,9 +1,8 @@
 #ifndef GTASA_3DS_DRAW_PASSES_H
 #define GTASA_3DS_DRAW_PASSES_H
 
-// Individual frame draw passes toggleable at runtime:
-// - for the GPU cost session; all on at start
-// - the draw step names them, in this order
+// Individual frame draw passes toggleable at runtime in test builds:
+// - all passes start enabled; the draw script step names them in this order
 enum PortDrawPass {
     // The LOD entity loop of RenderEverythingBarRoads
     PORT_PASS_FAR,
@@ -22,7 +21,12 @@ enum PortDrawPass {
     PORT_PASSES
 };
 
+#ifdef GTASA_3DS_TEST_HARNESS
 bool PortDrawPassOn(int pass);
 void PortDrawPassSet(int pass, bool on);
+#else
+static inline bool PortDrawPassOn(int) { return true; }
+static inline void PortDrawPassSet(int, bool) {}
+#endif
 
 #endif

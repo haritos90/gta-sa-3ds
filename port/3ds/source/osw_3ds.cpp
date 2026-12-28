@@ -1208,13 +1208,17 @@ int main(int argc, char **argv)
     PortUpdateInit(argc, argv, installedCia);
     // Apply production rendering defaults before optional test-harness overrides run.
     PortGpuSetExplicitFlush(true);
+#ifdef GTASA_3DS_TEST_HARNESS
     PortGrassSetMode(PORT_GRASS_GROUPS);
+#endif
     PortRenderSetDirectDraws(true);
     PortRenderSetIm2DBuffer(true);
     PortRenderSetCommandParts(true);
     PortVehicleLodSetFarWheels(false);
     PortVehicleLodSetWheelSets(true);
+#ifdef GTASA_3DS_TEST_HARNESS
     PortRenderSetWorldApart(false);
+#endif
     PortTestHarnessInit();
     PortStartupMark("rsINITIALIZE");
     if (RsEventHandler(rsINITIALIZE, NULL) == rsEVENTERROR) {

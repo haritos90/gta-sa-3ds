@@ -81,12 +81,14 @@ extern const float BYTE_TO_FLOAT[256] = {
     252.0f / 255.0f, 253.0f / 255.0f, 254.0f / 255.0f, 255.0f / 255.0f,
 };
 
+#ifdef GTASA_3DS_TEST_HARNESS
 // Bytes of the first n PortWorldVertex fields
 extern const u32 FIELD_BYTES[6] = {0, 12, 16, 24, 28, 32};
+const VertexPathSwitches VERTEX_PATH_START = {5, 0, false, false, 16, false, 0, false, 100, true};
+#endif
 
 // Per-frame Im3D and grass vertices and indices sized with headroom above dense-scene peaks.
 const size_t TRANSIENT_BYTES = 11 * 256 * 1024;
-const VertexPathSwitches VERTEX_PATH_START = {5, 0, false, false, 16, false, 0, false, 100, true};
 
 DVLB_s *im2dDvlb;
 shaderProgram_s im2dProgram;
@@ -95,14 +97,14 @@ PortDirectShaderDesc im2dDirectDesc;
 bool im2dDirectDescReady;
 PortDirectShaderDesc worldDirectDesc;
 bool worldDirectDescReady;
+int im2dDepthParamsUniform = -1;
+#ifdef GTASA_3DS_TEST_HARNESS
 // Optional grass vertex shader, ready only when its entry and uniform load
 shaderProgram_s grassProgram;
 bool grassProgramReady;
 int grassBendUniform = -1;
-int im2dDepthParamsUniform = -1;
 // Selects the per-draw row world shader variant at graphics startup
 bool worldApartRequested;
-#ifdef GTASA_3DS_TEST_HARNESS
 // Optional diagnostic world shader variants indexed by WorldVariant
 shaderProgram_s worldApartProgram;
 shaderProgram_s worldShortProgram;
@@ -143,16 +145,11 @@ unsigned long rejectedTotal;
 unsigned long im2dRingRefused;
 #ifdef GTASA_3DS_TEST_HARNESS
 CompareState compare;
+CommandChecksum commandChecksum;
+GpuCostSwitches gpuCost = {0, 1000, 0, 0, 0, false};
+VertexPathSwitches vpath = VERTEX_PATH_START;
 #endif
 CommandParts parts = {false, false, false, 0, 0, 0, 0, false, true, false, 0};
-CommandChecksum commandChecksum;
-#ifdef GTASA_3DS_TEST_HARNESS
-GpuCostSwitches gpuCost = {0, 1000, 0, 0, 0, false};
-#else
-GpuCostSwitches gpuCost = {0, false};
-#endif
-VertexPathSwitches vpath = VERTEX_PATH_START;
-DebugFilter debugFilter;
 int debugDrawCount;
 RwRGBA debugClearColor;
 RwInt32 debugClearMode;
@@ -208,10 +205,6 @@ const u32 SKIN_BUFFER_PERMUTATION = 0x43210u;
 const u32 SKIN_BUFFER_CONFIG = ((u32)sizeof(PortSkinGpuVertex) << 16) | (5u << 28);
 const unsigned TEX_PARAM_CACHE_MASK = 255u;
 const int DEBUG_DRAWS = 96;
-// Mode 9: unfiltered columns from here
-const int DEBUG_FILTER_EDGE = DISPLAY_WIDTH - 16;
-// Mode 9: colour log interval, keeps game speed
-const unsigned DEBUG_REPORT_FRAMES = 64;
 
 // Constant register base for wheel-set matrices following normalMatrix:
 // - omitted from MarkWorldUniforms because each set draw writes it fresh
@@ -313,6 +306,7 @@ size_t transientPeak;
 // Buffered Im2D toggle and the per-frame latched state used during rendering
 bool im2dEnabled = true;
 bool im2dBuffer = true;
+#ifdef GTASA_3DS_TEST_HARNESS
 VertexPathSwitches vpathWanted = VERTEX_PATH_START;
 
 // Cached world geometry copies used when vertex-path overrides transform meshes:
@@ -359,6 +353,7 @@ struct GeometryCopies {
     unsigned gone;
 };
 GeometryCopies copies;
+#endif
 
 // Cold debug telemetry kept outside RenderContext so hot state fits L1D cache.
 DebugClass debugClasses[PORT_DRAW_CLASSES];
@@ -665,6 +660,7 @@ void SetStencil(RenderContext &c, bool enable, GPU_TESTFUNC function, int refere
     }
 }
 
+#ifdef GTASA_3DS_TEST_HARNESS
 // Pack unloaded attribute gaps into padding words inside the PICA buffer descriptor
 void WorldBufferPad(u32 rest, u32 *order, u32 *components)
 {
@@ -852,13 +848,19 @@ const VertexCopy *CopyVertices(const PortWorldVertex *source, RwUInt16 maxIndex,
     copies.copied++;
     return entry;
 }
+#endif
 
 // Emit direct PICA200 draw registers for resolved indexed world geometry:
 // - buffer base stays fixed at BUFFER_BASE so buffer switches update offset 0 only
 bool WriteDirect(RenderContext &c, const PortWorldMesh &mesh, const DirectGeometry &geometry)
 {
+#ifdef GTASA_3DS_TEST_HARNESS
     if (c.direct.lost || !DirectRoom(c, 94 + 32 * (geometry.repeats - 1)))
         return false;
+#else
+    if (c.direct.lost || !DirectRoom(c, 94))
+        return false;
+#endif
     // As C3D_DrawElements: nothing below the base
     if (geometry.indexAddress < BUFFER_BASE)
         return false;
@@ -890,7 +892,11 @@ bool WriteDirect(RenderContext &c, const PortWorldMesh &mesh, const DirectGeomet
         }
     }
     // Update enabled texture units (excluding unit 1 when fog is off) and clear cache
+#ifdef GTASA_3DS_TEST_HARNESS
     u8 units = geometry.unitOff ? (u8)(c.boundUnits & ~BIT(1)) : c.boundUnits;
+#else
+    u8 units = c.boundUnits;
+#endif
     if (c.direct.cachePending || c.direct.units != units) {
         if (c.direct.units != units) {
             Emit(c, GPUREG_TEXUNIT_CONFIG, 0x1, units);
@@ -902,8 +908,14 @@ bool WriteDirect(RenderContext &c, const PortWorldMesh &mesh, const DirectGeomet
     WriteDirectBools(c);
     // Diagnostic tris override may repeat the draw to measure triangle throughput
     bool triangles = geometry.primitive == GPU_TRIANGLES;
+#ifdef GTASA_3DS_TEST_HARNESS
     u32 indexType = geometry.narrow ? C3D_UNSIGNED_BYTE : C3D_UNSIGNED_SHORT;
-    for (int repeat = 0; repeat < geometry.repeats; repeat++) {
+    const int repeats = geometry.repeats;
+#else
+    u32 indexType = C3D_UNSIGNED_SHORT;
+    const int repeats = 1;
+#endif
+    for (int repeat = 0; repeat < repeats; repeat++) {
         Emit(c, GPUREG_PRIMITIVE_CONFIG, 0x2, triangles ? GPU_GEOMETRY_PRIM : geometry.primitive);
         Emit(c, GPUREG_RESTART_PRIMITIVE, 0xF, 1);
         Emit(c, GPUREG_INDEXBUFFER_CONFIG, 0xF, (geometry.indexAddress - BUFFER_BASE) | (indexType << 31));
@@ -927,13 +939,15 @@ bool WriteDirect(RenderContext &c, const PortWorldMesh &mesh, const DirectGeomet
     }
     c.submitted.primitive = geometry.primitive;
     c.submitted.indices = geometry.drawn;
-    c.submitted.repeats = geometry.repeats;
+    c.submitted.repeats = repeats;
+#ifdef GTASA_3DS_TEST_HARNESS
     c.pathFigures.draws += geometry.repeats;
     c.pathFigures.vertices += mesh.numVertices;
     c.pathFigures.fetched += (unsigned long long)mesh.numVertices * geometry.fetchedBytes;
     c.pathFigures.footprint += (unsigned long long)mesh.numVertices * geometry.stride;
     c.pathFigures.indices += (unsigned long long)geometry.drawn * geometry.repeats * (geometry.narrow ? 1 : 2);
     c.pathFigures.arenaDraws += geometry.indices != mesh.indices;
+#endif
     c.direct.drawn = true;
     if (c.main) {
         if (geometry.four) {
@@ -952,8 +966,12 @@ bool WriteDirect(RenderContext &c, const PortWorldMesh &mesh, const DirectGeomet
 bool DrawDirect(RenderContext &c, const PortWorldMesh &mesh)
 {
     // Fast path for standard 32-byte float meshes such as vehicle bodies and panels.
+#ifdef GTASA_3DS_TEST_HARNESS
     if (!copies.arena && !PortWorldLayoutPacked(mesh.vertexLayout) && vpath.attributes == 5 && vpath.fields == 0 &&
         vpath.percent == 100) {
+#else
+    if (!PortWorldLayoutPacked(mesh.vertexLayout)) {
+#endif
         DirectGeometry geometry;
         geometry.vertices = mesh.vertices;
         geometry.indices = mesh.indices;
@@ -961,14 +979,16 @@ bool DrawDirect(RenderContext &c, const PortWorldMesh &mesh)
         geometry.indexAddress = mesh.indexPhysAddr ? mesh.indexPhysAddr : osConvertVirtToPhys(mesh.indices);
         geometry.permutation = WORLD_BUFFER_PERMUTATION;
         geometry.config = WORLD_BUFFER_CONFIG;
-        geometry.fetchedBytes = sizeof(PortWorldVertex);
         geometry.count = mesh.numIndices;
         geometry.drawn = mesh.numIndices;
         geometry.stride = sizeof(PortWorldVertex);
         geometry.primitive = mesh.primitive;
+#ifdef GTASA_3DS_TEST_HARNESS
+        geometry.fetchedBytes = sizeof(PortWorldVertex);
         geometry.repeats = 1;
         geometry.narrow = false;
         geometry.unitOff = gpuCost.unitOff;
+#endif
         geometry.four = false;
         geometry.layout = PORT_WORLD_LAYOUT_FLOAT_5;
         return WriteDirect(c, mesh, geometry);
@@ -981,6 +1001,7 @@ bool DrawDirect(RenderContext &c, const PortWorldMesh &mesh)
     geometry.layout = PortWorldLayoutPacked(mesh.vertexLayout) ? mesh.vertexLayout : PORT_WORLD_LAYOUT_FLOAT_5;
     geometry.four = PortWorldLayoutFour(geometry.layout);
     geometry.stride = sizeof(PortWorldVertex);
+#ifdef GTASA_3DS_TEST_HARNESS
     if (copies.arena && mesh.lastingIndices) {
         bool wantVertices =
             (vpath.pack || vpath.vram) && mesh.lastingVertices && !PortWorldLayoutPacked(geometry.layout);
@@ -1003,19 +1024,23 @@ bool DrawDirect(RenderContext &c, const PortWorldMesh &mesh)
         if (!indexCopy || (wantVertices && !vertexCopy))
             copies.fallbacks++;
     }
+#endif
     geometry.drawn = geometry.count;
+#ifdef GTASA_3DS_TEST_HARNESS
     if (vpath.percent == 50) {
         RwUInt32 half = geometry.primitive == GPU_TRIANGLES ? geometry.count / 6 * 3 : geometry.count / 2;
         if (half >= 3)
             geometry.drawn = half;
     }
     geometry.repeats = vpath.percent == 200 ? 2 : 1;
+#endif
     geometry.vertexAddress =
         (geometry.vertices == mesh.vertices && mesh.vertexPhysAddr) ? mesh.vertexPhysAddr
                                                                     : osConvertVirtToPhys(geometry.vertices);
     geometry.indexAddress =
         (geometry.indices == mesh.indices && mesh.indexPhysAddr) ? mesh.indexPhysAddr
                                                                  : osConvertVirtToPhys(geometry.indices);
+#ifdef GTASA_3DS_TEST_HARNESS
     if (PortWorldLayoutPacked(geometry.layout)) {
         PortWorldLayoutBuffer(geometry.layout, &geometry.permutation, &geometry.config, &geometry.stride,
                               &geometry.fetchedBytes);
@@ -1024,6 +1049,9 @@ bool DrawDirect(RenderContext &c, const PortWorldMesh &mesh)
         geometry.fetchedBytes = WorldFetchedBytes();
     }
     geometry.unitOff = gpuCost.unitOff;
+#else
+    PortWorldLayoutBuffer(geometry.layout, &geometry.permutation, &geometry.config, &geometry.stride, NULL);
+#endif
     return WriteDirect(c, mesh, geometry);
 }
 
@@ -1056,17 +1084,16 @@ void LogCompareHash(RenderContext &c)
 }
 #endif
 
+#ifdef GTASA_3DS_TEST_HARNESS
 // Apply per-frame GPU cost toggles while the GPU is idle:
 // - clearing activeProgram forces rebind on use; rebinding unit 1 refreshes citro3d
 void BeginCostFrame(RenderContext &c)
 {
-#ifdef GTASA_3DS_TEST_HARNESS
     if (gpuCost.worldWanted != gpuCost.world) {
         gpuCost.world = gpuCost.worldWanted;
         if (c.activeProgram == PROGRAM_WORLD)
             c.activeProgram = PROGRAM_NONE;
     }
-#endif
     bool unitOff = !PortDrawPassOn(PORT_PASS_FOG) && !PortDrawPassOn(PORT_PASS_FOG_UNIT);
     if (unitOff != gpuCost.unitOff) {
         gpuCost.unitOff = unitOff;
@@ -1094,6 +1121,7 @@ void BeginCostFrame(RenderContext &c)
         copies.frames++;
     c.pathFigures.frames++;
 }
+#endif
 
 void InvalidateSkinCache()
 {
@@ -1279,6 +1307,7 @@ void BuildWorldAttributes(C3D_AttrInfo *attributes, int layout, bool diagnostic)
     static const int REGISTERS[5] = {0, 3, 2, 1, 4};
     static const GPU_FORMATS FORMATS[5] = {GPU_FLOAT, GPU_BYTE, GPU_FLOAT, GPU_UNSIGNED_BYTE, GPU_UNSIGNED_BYTE};
     static const int SIZES[5] = {3, 4, 2, 4, 4};
+#ifdef GTASA_3DS_TEST_HARNESS
     static const float FIXED[5][4] = {
         {0.0f, 0.0f, 0.0f, 1.0f},
         {0.0f, 0.0f, 127.0f, 0.0f},
@@ -1286,10 +1315,15 @@ void BuildWorldAttributes(C3D_AttrInfo *attributes, int layout, bool diagnostic)
         {255.0f, 255.0f, 255.0f, 255.0f},
         {255.0f, 255.0f, 255.0f, 255.0f},
     };
+#endif
     bool packed = !diagnostic && PortWorldLayoutPacked(layout);
     bool four = !diagnostic && PortWorldLayoutFour(layout);
     for (int i = 0; i < 5; i++) {
+#ifdef GTASA_3DS_TEST_HARNESS
         bool loaded = diagnostic ? WorldFieldLoaded(i) : !four || i != 1;
+#else
+        bool loaded = diagnostic ? true : !four || i != 1;
+#endif
         if (loaded) {
             GPU_FORMATS format = FORMATS[i];
             int size = SIZES[i];
@@ -1306,8 +1340,12 @@ void BuildWorldAttributes(C3D_AttrInfo *attributes, int layout, bool diagnostic)
             continue;
         }
         int id = AttrInfo_AddFixed(attributes, REGISTERS[i]);
+#ifdef GTASA_3DS_TEST_HARNESS
         if (diagnostic)
             C3D_FixedAttribSet(id, FIXED[i][0], FIXED[i][1], FIXED[i][2], FIXED[i][3]);
+#else
+        (void)id;
+#endif
     }
 }
 
@@ -1739,8 +1777,10 @@ void ApplyRenderState(RenderContext &c, const DrawTexture &texture, bool world, 
     if (c.main && frameActive)
         NoteVramTextureUse(texture.data);
     GPU_CULLMODE cull = world ? CullMode(c.state.cullMode) : GPU_CULL_NONE;
+#ifdef GTASA_3DS_TEST_HARNESS
     if (world && vpath.cull)
         cull = vpath.cull == 1 ? CullMode(rwCULLMODECULLBACK) : GPU_CULL_NONE;
+#endif
     ResolvedTexture resolved;
     ResolveTexture(texture, resolved);
     ApplyResolvedRenderState(c, resolved, world, world && FogStage(c), cull,
@@ -2024,68 +2064,7 @@ bool SkipCameraTextureWithData(RenderContext &c, RwRaster *raster, const RasterD
     return true;
 }
 
-// The PC colour filter quad (PostEffects.cpp:1826)
-// - camera texture, SRCALPHA/ONE, vertex alpha
-// - depth test off, one colour, six indices
-bool ColourFilterQuad(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *vertices, RwInt32 numVertices,
-                      RwInt32 numIndices)
-{
-    if (type != rwPRIMTYPETRILIST || numVertices != 4 || numIndices != 6)
-        return false;
-    if (!CameraTexture(c.state.texture) || !c.state.vertexAlpha || c.state.depthTest)
-        return false;
-    if (c.state.sourceBlend != rwBLENDSRCALPHA || c.state.destBlend != rwBLENDONE)
-        return false;
-    for (int i = 1; i < 4; i++)
-        if (vertices[i].emissiveColor != vertices[0].emissiveColor)
-            return false;
-    return true;
-}
-
-// Accumulate a fallback colour-filter quad when no camera copy or offscreen RT exists:
-// - each quad adds colour * alpha onto the 1:1 opaque copy multiply factor
-bool DeferColourFilter(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *vertices, RwInt32 numVertices,
-                       const RwImVertexIndex *indices, RwInt32 numIndices, const RasterData *stateData)
-{
-    if (CameraCopyLayoutData(stateData) || HasOffscreenTargetData(stateData))
-        return false;
-    if (!ColourFilterQuad(c, type, vertices, numVertices, numIndices))
-        return false;
-    if (!c.colourFilter.pending) {
-        memcpy(c.colourFilter.vertices, vertices, sizeof(c.colourFilter.vertices));
-        memcpy(c.colourFilter.indices, indices, sizeof(c.colourFilter.indices));
-        c.colourFilter.k[0] = c.colourFilter.k[1] = c.colourFilter.k[2] = 0.0f;
-        c.colourFilter.pending = true;
-    }
-    RwUInt32 color = vertices[0].emissiveColor;
-    float alpha = ((color >> 24) & 0xff) / 255.0f;
-    for (int channel = 0; channel < 3; channel++)
-        c.colourFilter.k[channel] += ((color >> (16 - 8 * channel)) & 0xff) / 255.0f * alpha;
-    if (RENDER_DEBUG) {
-        if (debugFilter.sources < 2)
-            debugFilter.source[debugFilter.sources] = color;
-        debugFilter.sources++;
-    }
-    return true;
-}
-
-#if defined(GTASA_3DS_TEST_HARNESS) || GTASA_3DS_RENDER_DEBUG > 0
-// Mode 9: one opaque 6x6 patch at x
-void DrawDebugPatch(RenderContext &c, float x, RwUInt32 color)
-{
-    static const float corners[6][2] = {{0, 0}, {6, 0}, {0, 6}, {6, 0}, {6, 6}, {0, 6}};
-    C3D_ImmDrawBegin(GPU_TRIANGLES);
-    for (int i = 0; i < 6; i++) {
-        RwIm2DVertex vertex = c.colourFilter.vertices[0];
-        vertex.x = x + corners[i][0];
-        vertex.y = corners[i][1];
-        vertex.emissiveColor = color;
-        SendVertex(&vertex);
-    }
-    C3D_ImmDrawEnd();
-}
-#endif
-
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_TEST_HARNESS)
 bool FxBlended(const RenderState &state, bool vertexAlpha)
 {
     return vertexAlpha || state.sourceBlend != rwBLENDONE || state.destBlend != rwBLENDZERO;
@@ -2118,7 +2097,7 @@ void Im2DClip(const RwIm2DVertex &vertex, float clip[4])
 }
 
 bool MeterIm2D(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *vertices, const RwImVertexIndex *indices,
-               RwUInt32 count, float *measured = NULL)
+               RwUInt32 count)
 {
     if (c.view.offscreenTarget)
         return true;
@@ -2157,8 +2136,6 @@ bool MeterIm2D(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex *verti
         }
     }
     PortFxClassFill(cls, screens);
-    if (measured)
-        *measured = screens;
     return true;
 }
 
@@ -2183,6 +2160,7 @@ void Im3DClip(const RxObjSpace3DVertex &vertex, const RwMatrix *ltm, float clip[
         clip[i] = projection.r[i].x * view[0] + projection.r[i].y * view[1] + projection.r[i].z * view[2] +
                   projection.r[i].w;
 }
+#endif
 
 inline bool IsIdentity3x3(const float m[3][3])
 {
@@ -2536,12 +2514,6 @@ void ReportDebug(RenderContext &c)
              debugClearColor.red, debugClearColor.green, debugClearColor.blue, debugClearColor.alpha,
              (long)debugClearMode, Milli(c.view.fogScale * 1000.0f), Milli(c.view.fogOffset), RENDER_DEBUG);
     fprintf(file, "colour view: %s\n", detail);
-    // Filter sources and quads as ARGB
-    const DebugFilter &f = debugFilter;
-    fprintf(file, "colour filter: sources=%u src=%08lx,%08lx k=%d,%d,%d quads=%u quad=%08lx,%08lx,%08lx\n",
-            f.sources, (unsigned long)f.source[0], (unsigned long)f.source[1], Milli(f.k[0]), Milli(f.k[1]),
-            Milli(f.k[2]), f.quads, (unsigned long)f.quad[0],
-            (unsigned long)f.quad[1], (unsigned long)f.quad[2]);
     for (int i = 0; i < debugDrawCount; i++) {
         const DebugDraw &d = debugDraws[i];
         fprintf(file,
@@ -2580,6 +2552,7 @@ void ReportDebug(RenderContext &c)
     memset(debugClasses, 0, sizeof(debugClasses));
 }
 
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_TEST_HARNESS)
 void Im3DClipCameraRelative(const float rel[3], float clip[4])
 {
     float view[3];
@@ -2612,6 +2585,7 @@ void Im3DMeterEndpoint(const void *vertices, RwInt32 stride, RwUInt32 index, con
     out->v = 0.0f;
     memset(&out->color, 0, sizeof(out->color));
 }
+#endif
 
 void LogPass(RenderContext &c, PassLog kind, RwTexture *texture, const RasterData *data)
 {
@@ -3008,9 +2982,13 @@ void ResolveDraw(RenderContext &c, const PortWorldMesh &mesh, const DrawTexture 
                  ResolvedDraw &draw)
 {
     c.state.vertexAlpha = mesh.vertexAlpha;
+#ifdef GTASA_3DS_TEST_HARNESS
     draw.plain = c.direct.active && !c.renderPassSet && vpath.pack == VERTEX_PATH_START.pack &&
                  vpath.vram == VERTEX_PATH_START.vram && vpath.indexBits == VERTEX_PATH_START.indexBits &&
                  vpath.lists == VERTEX_PATH_START.lists;
+#else
+    draw.plain = c.direct.active && !c.renderPassSet;
+#endif
     if (!draw.plain)
         return;
     if (c.main && frameActive)
@@ -3098,6 +3076,7 @@ bool AccountListedDraw(RenderContext &c, const PortWorldMesh &mesh, const Resolv
     c.native.cullMode = draw.cull;
     c.submitted.primitive = draw.geometry.primitive;
     c.submitted.indices = draw.geometry.drawn;
+#ifdef GTASA_3DS_TEST_HARNESS
     c.submitted.repeats = draw.geometry.repeats;
     c.pathFigures.draws += draw.geometry.repeats;
     c.pathFigures.vertices += mesh.numVertices;
@@ -3106,6 +3085,9 @@ bool AccountListedDraw(RenderContext &c, const PortWorldMesh &mesh, const Resolv
     c.pathFigures.indices +=
         (unsigned long long)draw.geometry.drawn * draw.geometry.repeats * (draw.geometry.narrow ? 1 : 2);
     c.pathFigures.arenaDraws += draw.geometry.indices != mesh.indices;
+#else
+    c.submitted.repeats = 1;
+#endif
     if (draw.geometry.four) {
         c.components.fourDraws++;
         c.components.fourVertices += mesh.numVertices;
@@ -3179,7 +3161,12 @@ void ExitDirect(RenderContext &c)
     if (c.main)
         FarBreak(FAR_BREAK_DIRECT);
     // Restore FLOAT_5 vertex attributes only when exiting a world or grass direct pass.
-    if ((!c.main || directGpuProgram == PROGRAM_WORLD || directGpuProgram == PROGRAM_GRASS) &&
+#ifdef GTASA_3DS_TEST_HARNESS
+    bool worldOrGrass = directGpuProgram == PROGRAM_WORLD || directGpuProgram == PROGRAM_GRASS;
+#else
+    bool worldOrGrass = directGpuProgram == PROGRAM_WORLD;
+#endif
+    if ((!c.main || worldOrGrass) &&
         (!c.direct.componentsValid || c.direct.layout != PORT_WORLD_LAYOUT_FLOAT_5) && DirectRoom(c, 14))
         WriteDirectComponents(c, PORT_WORLD_LAYOUT_FLOAT_5);
     // Publish direct commands to citro3d's offset before citro3d emits further commands
@@ -3285,6 +3272,7 @@ void ExitDirect(RenderContext &c)
     c.direct.fixedNormalValid = false;
 }
 
+#ifdef GTASA_3DS_TEST_HARNESS
 void CloseCopies()
 {
     if (!copies.arena)
@@ -3305,6 +3293,7 @@ void CloseCopies()
     free(copies.vertices);
     memset(&copies, 0, sizeof(copies));
 }
+#endif
 
 bool CommandPartsForFrame()
 {
@@ -3355,9 +3344,7 @@ void BeginDirectFrame(RenderContext &c)
 #ifdef GTASA_3DS_TEST_HARNESS
     c.frameDrawOrder = 2166136261u;
     c.frameDrawCount = 0;
-#endif
     BeginCostFrame(c);
-#ifdef GTASA_3DS_TEST_HARNESS
     compare.set = false;
 #endif
     c.direct.stageValid = 0;
@@ -3545,7 +3532,9 @@ void MarkWorldUniforms()
         {worldUniforms.mvp, 4},
         // Omit stereoParams so stereo slice recording never re-emits left-eye parallax into right-eye replay.
         {im2dDepthParamsUniform, 1},
+#ifdef GTASA_3DS_TEST_HARNESS
         {grassBendUniform, 1},
+#endif
     };
     for (unsigned i = 0; i < sizeof(floats) / sizeof(floats[0]); i++)
         if (floats[i][0] >= 0 && floats[i][0] + floats[i][1] <= C3D_FVUNIF_COUNT)
@@ -3816,11 +3805,13 @@ void UseProgram(RenderContext &c, ShaderProgram program)
         C3D_BindProgram(WorldVariantProgram());
         SetWorldAttributes();
         c.native.vertexLayout = PORT_WORLD_LAYOUT_FLOAT_5;
+#ifdef GTASA_3DS_TEST_HARNESS
     } else if (program == PROGRAM_GRASS) {
         // Grass shader shares world attributes and DVLP while adding vertex wind bend
         C3D_BindProgram(&grassProgram);
         SetWorldAttributes();
         c.native.vertexLayout = PORT_WORLD_LAYOUT_FLOAT_5;
+#endif
     } else if (program == PROGRAM_PED) {
         // Ped lighting shader shares world attributes while routing lighting to C3D_LightEnv
         C3D_BindProgram(&pedProgram);
@@ -4027,81 +4018,11 @@ void DrawFillScreens(RenderContext &c)
 }
 #endif
 
-// Draw the pending filter: frame * (1 + k)
-// - blend: dst * colour + dst, alpha kept
-// - a quad at most doubles a channel
-// - each step divides the remainder: exact product
-// - error: half of 1/255 of dst per quad
-void FlushColourFilter(RenderContext &c)
-{
-    if (!c.colourFilter.pending)
-        return;
-    c.colourFilter.pending = false;
-    if (!frameActive)
-        return;
-    ExitDirect(c);
-    float factor[3];
-    for (int channel = 0; channel < 3; channel++)
-        factor[channel] = 1.0f + c.colourFilter.k[channel];
-    RenderState saved = c.state;
-    c.state.texture = NULL;
-    c.state.colorWriteMask = GPU_WRITE_COLOR;
-    c.state.vertexAlpha = false;
-    c.state.fog = false;
-    c.state.depthTest = false;
-    c.state.depthWrite = false;
-    c.state.stencil = false;
-    c.state.alphaFunction = rwALPHATESTFUNCTIONALWAYS;
-    c.stateDirty = STATE_DIRTY_ALL;
-    DrawTexture texture = {NULL, rwFILTERNEAREST, rwTEXTUREADDRESSCLAMP, rwTEXTUREADDRESSCLAMP};
-    UseProgram(c, PROGRAM_IM2D);
-    ApplyRenderState(c, texture, false);
-    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_DST_COLOR, GPU_ONE, GPU_ZERO, GPU_ONE);
-    c.native.blendValid = false;
-    for (int quad = 0; quad < MAX_FILTER_QUADS; quad++) {
-        RwUInt32 color = 0xff000000;
-        for (int channel = 0; channel < 3; channel++) {
-            float step = factor[channel] > 2.0f ? 1.0f : factor[channel] - 1.0f;
-            int level = (int)(step * 255.0f + 0.5f);
-            if (level < 0)
-                level = 0;
-            color |= (RwUInt32)level << (16 - 8 * channel);
-            factor[channel] /= 1.0f + level / 255.0f;
-        }
-        if (!(color & 0xffffff) || !ReserveCommands(c, 6))
-            break;
-        C3D_ImmDrawBegin(GPU_TRIANGLES);
-        for (int i = 0; i < 6; i++) {
-            RwIm2DVertex vertex = c.colourFilter.vertices[c.colourFilter.indices[i]];
-            vertex.emissiveColor = color;
-            if (RENDER_DEBUG == 9 && vertex.x > DEBUG_FILTER_EDGE)
-                vertex.x = DEBUG_FILTER_EDGE;
-            SendVertex(&vertex);
-        }
-        C3D_ImmDrawEnd();
-        c.frameStats.filterQuads++;
-        if (RENDER_DEBUG && debugFilter.quads < MAX_FILTER_QUADS)
-            debugFilter.quad[debugFilter.quads++] = color;
-    }
-    if (RENDER_DEBUG)
-        memcpy(debugFilter.k, c.colourFilter.k, sizeof(debugFilter.k));
-#if defined(GTASA_3DS_TEST_HARNESS) || GTASA_3DS_RENDER_DEBUG > 0
-    // Mode 9: quad colours as corner patches
-    if (RENDER_DEBUG == 9) {
-        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-        for (unsigned quad = 0; quad < debugFilter.quads && ReserveCommands(c, 6); quad++)
-            DrawDebugPatch(c, 8.0f * quad, debugFilter.quad[quad]);
-    }
-#endif
-    c.state = saved;
-    c.stateDirty = STATE_DIRTY_ALL;
-}
-
 // Enter or stay in direct mono Im2D mode sharing the loaded DVLP; false falls back to citro3d.
 bool PrepareDirectIm2D(RenderContext &c)
 {
     if (!c.direct.frame || !im2dBuffer || stereoOutputActive || c.view.eyes != 1 || c.view.offscreenTarget ||
-        bottomPassActive || bottomLeftBound || c.colourFilter.pending || RENDER_DEBUG || c.pedLightBound)
+        bottomPassActive || bottomLeftBound || RENDER_DEBUG || c.pedLightBound)
         return false;
     const bool frontend = PortHudFrontendActive();
     const int hudLayout = PortHudLayoutMode();
@@ -4187,24 +4108,17 @@ RwBool SubmitIndexed(RenderContext &c, RwPrimitiveType type, const RwIm2DVertex 
         c.frameStats.offscreen++;
         return TRUE;
     }
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_TEST_HARNESS)
     // Drop the entire Im2D draw when its FX budget class is disabled
-    float filterScreens = 0.0f;
-    if (!MeterIm2D(c, type, vertices, indices, (RwUInt32)numIndices, &filterScreens))
+    if (!MeterIm2D(c, type, vertices, indices, (RwUInt32)numIndices))
         return TRUE;
+#endif
     bool expanded = PortIm2DIsExpandedPrimitive(type);
     RwInt32 submitted = expanded ? PortIm2DTriangleCount(type, numIndices) * 3 : numIndices;
     if (expanded && submitted <= 0)
         return TRUE;
     GPU_Primitive_t gpuType = expanded ? GPU_TRIANGLES : PrimitiveType(type);
     RasterData *stateData = GetRasterData(c.state.texture);
-    // Coalesced filter quads share one composite pass, so subsequent merged quads subtract duplicate fill
-    bool filterPending = c.colourFilter.pending;
-    if (DeferColourFilter(c, type, vertices, numVertices, indices, numIndices, stateData)) {
-        if (filterPending)
-            PortFxClassFill(FxClass(), -filterScreens);
-        return TRUE;
-    }
-    FlushColourFilter(c);
     if (SkipCameraTextureWithData(c, c.state.texture, stateData))
         return TRUE;
     bool directIm2D = PrepareDirectIm2D(c);
@@ -4249,16 +4163,17 @@ RwBool SubmitPrimitive(RenderContext &c, RwPrimitiveType type, RwIm2DVertex *ver
         c.frameStats.offscreen++;
         return TRUE;
     }
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_TEST_HARNESS)
     // Drop the entire Im2D draw when its FX budget class is disabled
     if (!MeterIm2D(c, type, vertices, NULL, (RwUInt32)numVertices))
         return TRUE;
+#endif
     bool expanded = PortIm2DIsExpandedPrimitive(type);
     RwInt32 submitted = expanded ? PortIm2DTriangleCount(type, numVertices) * 3 : numVertices;
     if (expanded && submitted <= 0)
         return TRUE;
     GPU_Primitive_t gpuType = expanded ? GPU_TRIANGLES : PrimitiveType(type);
     RasterData *stateData = GetRasterData(c.state.texture);
-    FlushColourFilter(c);
     if (SkipCameraTextureWithData(c, c.state.texture, stateData))
         return TRUE;
     bool directIm2D = PrepareDirectIm2D(c);
@@ -4392,6 +4307,7 @@ void SetupView(RenderContext &c, RwCamera *camera)
     projection.r[3].w = d3dW[3];
     // Apply camera zShift as a reversed-depth projection bias for overlapping LOD passes
     ApplyProjectionZShift(camera, nearPlane, farPlane, d3dW[2], d3dW[3], projection.r[2].z, projection.r[2].w);
+#ifdef GTASA_3DS_TEST_HARNESS
     // Diagnostic clip override maps every vertex to (2, 2, 2, 1) to skip rasterization
     if (vpath.clip) {
         for (int row = 0; row < 4; row++) {
@@ -4401,6 +4317,7 @@ void SetupView(RenderContext &c, RwCamera *camera)
             projection.r[row].w = row == 3 ? 1.0f : 2.0f;
         }
     }
+#endif
     c.view.projection[1] = projection;
     c.view.perspective = projection.r[3].x == 0.0f && projection.r[3].y == 0.0f &&
                          projection.r[3].z == 1.0f && projection.r[3].w == 0.0f;
@@ -4435,8 +4352,14 @@ void SetupView(RenderContext &c, RwCamera *camera)
         if (!viewUnchanged)
             FarBreak(FAR_BREAK_PART);
     }
-    if (c.activeProgram == PROGRAM_WORLD || c.activeProgram == PROGRAM_GRASS || c.activeProgram == PROGRAM_PED ||
-        IsSkinProgram(c.activeProgram)) {
+#ifdef GTASA_3DS_TEST_HARNESS
+    bool isWorldProgram = c.activeProgram == PROGRAM_WORLD || c.activeProgram == PROGRAM_GRASS ||
+                          c.activeProgram == PROGRAM_PED || IsSkinProgram(c.activeProgram);
+#else
+    bool isWorldProgram = c.activeProgram == PROGRAM_WORLD || c.activeProgram == PROGRAM_PED ||
+                          IsSkinProgram(c.activeProgram);
+#endif
+    if (isWorldProgram) {
         if (c.main && farVerify.recording) {
             FarProjectionRecord projRec;
             projRec.projection = c.view.projection[0];
@@ -4656,7 +4579,6 @@ void ReportScene(RenderContext &c)
     rejectedTotal += c.frameStats.rejected;
     c.sceneTotals.offscreen += c.frameStats.offscreen;
     c.sceneTotals.cameraTextureDraws += c.frameStats.cameraTextureDraws;
-    c.sceneTotals.filterQuads += c.frameStats.filterQuads;
     c.sceneTotals.cameraCopies += c.frameStats.cameraCopies;
     c.sceneTotals.cameraCopyUs += c.frameStats.cameraCopyUs;
     c.sceneTotals.locals += c.frameStats.locals;
@@ -4665,9 +4587,7 @@ void ReportScene(RenderContext &c)
 #endif
     if (!c.frameStats.draws && !c.frameStats.rejected)
         return;
-    // Every frame: the capture shows the last
-    // - mode 9 keeps game speed: patches carry k
-    if (RENDER_DEBUG && (RENDER_DEBUG != 9 || !(presentedFrames % DEBUG_REPORT_FRAMES)))
+    if (RENDER_DEBUG)
         ReportDebug(c);
 #ifdef GTASA_3DS_RUN_REPORTS
     if (!sceneFrames)
@@ -4681,14 +4601,14 @@ void ReportScene(RenderContext &c)
     char detail[352];
     snprintf(detail, sizeof(detail),
              "scene draws=%u vertices=%u indices=%u white=%u rejected=%u offscreen=%u gx=%lu geometry=%lu/%lu "
-             "transient=%lu frameUs=%lu degraded=%u texLinear=%u fog=%d/%d/%08lx camtex=%u filter=%u "
+             "transient=%lu frameUs=%lu degraded=%u texLinear=%u fog=%d/%d/%08lx camtex=%u "
              "four=%u/%u five=%u/%u locals=%u dropped=%u/%u camcopy=%u/%u",
              c.sceneTotals.draws / sceneFrames, c.sceneTotals.vertices / sceneFrames, c.sceneTotals.indices / sceneFrames,
              c.sceneTotals.whiteDraws / sceneFrames, c.sceneTotals.rejected, c.sceneTotals.offscreen / sceneFrames,
              (unsigned long)(C3D_GetCmdBufUsage() * GX_COMMAND_BUFFER_BYTES), (unsigned long)geometryBytes,
              (unsigned long)geometryPeak, (unsigned long)transientPeak, frameUs, usage.degradedTextures,
              textureLinearFails, (int)c.view.fogStart, (int)c.view.farPlane, (unsigned long)c.state.fogColor,
-             c.sceneTotals.cameraTextureDraws / sceneFrames, c.sceneTotals.filterQuads / sceneFrames,
+             c.sceneTotals.cameraTextureDraws / sceneFrames,
              c.components.fourDraws, c.components.fourVertices, c.components.fiveDraws, c.components.fiveVertices,
              c.sceneTotals.locals / sceneFrames, c.sceneTotals.localsDropped, c.sceneTotals.directionalsDropped,
              c.sceneTotals.cameraCopies / sceneFrames, c.sceneTotals.cameraCopyUs / sceneFrames);
@@ -4836,9 +4756,14 @@ void ResolveDrawWithTexture(RenderContext &c, const PortWorldMesh &mesh, const R
                             bool grass, ResolvedDraw &draw)
 {
     c.state.vertexAlpha = mesh.vertexAlpha;
+#ifdef GTASA_3DS_TEST_HARNESS
     draw.plain = c.direct.active && !c.renderPassSet && vpath.pack == VERTEX_PATH_START.pack &&
                  vpath.vram == VERTEX_PATH_START.vram && vpath.indexBits == VERTEX_PATH_START.indexBits &&
                  vpath.lists == VERTEX_PATH_START.lists;
+#else
+    (void)grass;
+    draw.plain = c.direct.active && !c.renderPassSet;
+#endif
     if (!draw.plain)
         return;
     draw.texture = resolvedTex;
@@ -4847,18 +4772,23 @@ void ResolveDrawWithTexture(RenderContext &c, const PortWorldMesh &mesh, const R
     draw.lit = mesh.lit && c.lightsLit;
     draw.directionals = draw.lit && mesh.directionals && c.lightsDirectional;
     draw.locals = draw.lit && mesh.directionals && c.lightsLocal;
+#ifdef GTASA_3DS_TEST_HARNESS
     draw.grass = grass;
+#endif
     draw.fogStage = c.state.fog && PortDrawPassOn(PORT_PASS_FOG);
     draw.blendPass = PortDrawPassOn(PORT_PASS_BLEND);
     draw.cull = CullMode(c.state.cullMode);
+#ifdef GTASA_3DS_TEST_HARNESS
     if (vpath.cull)
         draw.cull = vpath.cull == 1 ? CullMode(rwCULLMODECULLBACK) : GPU_CULL_NONE;
+#endif
     draw.geometry.vertices = mesh.vertices;
     draw.geometry.indices = mesh.indices;
     draw.geometry.count = mesh.numIndices;
     draw.geometry.drawn = mesh.numIndices;
     draw.geometry.primitive = mesh.primitive;
     draw.geometry.stride = sizeof(PortWorldVertex);
+#ifdef GTASA_3DS_TEST_HARNESS
     if (vpath.percent == 50) {
         RwUInt32 half = mesh.primitive == GPU_TRIANGLES ? mesh.numIndices / 6 * 3 : mesh.numIndices / 2;
         if (half >= 3)
@@ -4866,6 +4796,7 @@ void ResolveDrawWithTexture(RenderContext &c, const PortWorldMesh &mesh, const R
     }
     draw.geometry.repeats = vpath.percent == 200 ? 2 : 1;
     draw.geometry.narrow = false;
+#endif
     draw.geometry.vertexAddress = mesh.vertexPhysAddr ? mesh.vertexPhysAddr : osConvertVirtToPhys(mesh.vertices);
     draw.geometry.indexAddress = mesh.indexPhysAddr ? mesh.indexPhysAddr : osConvertVirtToPhys(mesh.indices);
     // Packed vertex layouts fix stride and component count; float meshes select 4 or 5
@@ -4875,8 +4806,11 @@ void ResolveDrawWithTexture(RenderContext &c, const PortWorldMesh &mesh, const R
         draw.geometry.permutation = kLayoutPerm[draw.geometry.layout];
         draw.geometry.config = kLayoutCfg[draw.geometry.layout];
         draw.geometry.stride = kLayoutStride[draw.geometry.layout];
+#ifdef GTASA_3DS_TEST_HARNESS
         draw.geometry.fetchedBytes = kLayoutStride[draw.geometry.layout];
+#endif
     } else {
+#ifdef GTASA_3DS_TEST_HARNESS
         draw.geometry.four = vpath.four && draw.plain && !grass && !draw.directionals && !draw.locals && !mesh.rows &&
                              DefaultVertexPath();
         draw.geometry.layout = draw.geometry.four ? PORT_WORLD_LAYOUT_FLOAT_4 : PORT_WORLD_LAYOUT_FLOAT_5;
@@ -4884,15 +4818,28 @@ void ResolveDrawWithTexture(RenderContext &c, const PortWorldMesh &mesh, const R
         if (draw.geometry.four)
             PortWorldComponentLayout(true, &draw.geometry.permutation, &draw.geometry.config);
         draw.geometry.fetchedBytes = WorldFetchedBytes();
+#else
+        draw.geometry.four = draw.plain && !draw.directionals && !draw.locals && !mesh.rows;
+        draw.geometry.layout = draw.geometry.four ? PORT_WORLD_LAYOUT_FLOAT_4 : PORT_WORLD_LAYOUT_FLOAT_5;
+        draw.geometry.permutation = kLayoutPerm[draw.geometry.layout];
+        draw.geometry.config = kLayoutCfg[draw.geometry.layout];
+#endif
     }
+#ifdef GTASA_3DS_TEST_HARNESS
     draw.geometry.unitOff = gpuCost.unitOff;
+#endif
 }
 
 bool WriteDraw(RenderContext &c, const PortWorldMesh &mesh, const ResolvedDraw &draw)
 {
     c.state.vertexAlpha = mesh.vertexAlpha;
     ApplyResolvedRenderState(c, draw.texture, true, draw.fogStage, draw.cull, draw.blendPass);
-    const bool useMvp = CanUseWorldMvp(c, draw.grass, false, draw.locals, false, mesh.rows);
+#ifdef GTASA_3DS_TEST_HARNESS
+    const bool drawGrass = draw.grass;
+#else
+    const bool drawGrass = false;
+#endif
+    const bool useMvp = CanUseWorldMvp(c, drawGrass, false, draw.locals, false, mesh.rows);
     SetBoolUniforms(c, draw.lit, draw.directionals, c.dayNightBalance >= 0.0f, c.state.fog, draw.locals,
                     mesh.infinityDepth, useMvp);
     SetMaterialColor(c, mesh.color);
@@ -4901,16 +4848,19 @@ bool WriteDraw(RenderContext &c, const PortWorldMesh &mesh, const ResolvedDraw &
     SetUniform(c, worldUniforms.shading, c.uniformCache.shading, c.uniformCache.shadingValid, c.dayNightBalance,
                c.view.fogScale, c.view.fogOffset, 0.0f);
     // Grass vertices carry raw float UVs and skip packed 16-bit UV scaling
-    if (!draw.grass)
+    if (!drawGrass)
         SetUvTransform(c, mesh);
     ApplyPlainPass(c, draw.fogStage);
+#ifdef GTASA_3DS_TEST_HARNESS
     if (draw.grass)
         SetFloatUniform(c, grassBendUniform, mesh.bend, mesh.bend, 0.0f, 0.0f);
+#endif
     EnsureObjectTransform(c, useMvp, draw.directionals, draw.locals);
     RecordDebugDraw(c, mesh, draw.lit, draw.textureAlpha, draw.textured);
     return WriteDirect(c, mesh, draw.geometry);
 }
 
+#ifdef GTASA_3DS_TEST_HARNESS
 bool DefaultVertexPath()
 {
     return vpath.attributes == VERTEX_PATH_START.attributes && vpath.fields == VERTEX_PATH_START.fields &&
@@ -4919,6 +4869,7 @@ bool DefaultVertexPath()
            vpath.cull == VERTEX_PATH_START.cull && vpath.clip == VERTEX_PATH_START.clip &&
            vpath.percent == VERTEX_PATH_START.percent;
 }
+#endif
 
 }  // namespace Render3ds
 
@@ -4937,6 +4888,7 @@ void PortRenderSetMipFilter(bool bilinear)
     mainContext.passTextureValid = false;
 }
 
+#ifdef GTASA_3DS_TEST_HARNESS
 // Must be called before InitializeGraphics because shader selection occurs once at startup
 void PortRenderSetWorldApart(bool apart)
 {
@@ -4958,7 +4910,6 @@ void PortDrawPassSet(int pass, bool on)
         gpuCost.passesOff |= 1u << pass;
 }
 
-#ifdef GTASA_3DS_TEST_HARNESS
 void PortRenderSetViewSide(unsigned thousandths)
 {
     gpuCost.viewSide = thousandths < 1000 ? thousandths : 1000;
@@ -4968,7 +4919,6 @@ void PortRenderSetFillScreens(int screens)
 {
     gpuCost.fillScreens = screens > 0 ? screens : 0;
 }
-#endif
 
 // Stage vertex-path override for the next frame; returns false on invalid inputs
 bool PortRenderSetVertexPath(int part, int value)
@@ -5041,7 +4991,6 @@ void PortRenderGeometryGone(const void *storage, size_t bytes)
     }
 }
 
-#ifdef GTASA_3DS_TEST_HARNESS
 bool PortRenderSetWorldVariant(int variant)
 {
     if (variant < WORLD_START || variant > WORLD_SHORT || !worldVariantReady[variant])
@@ -5069,6 +5018,7 @@ void PortRenderCountIm3DType(RwPrimitiveType type)
     CountType(im3dTypes, type);
 }
 
+#if defined(GTASA_3DS_COUNTERS) || defined(GTASA_3DS_TEST_HARNESS)
 bool PortRenderIm3DMeter(RwPrimitiveType type, const void *vertices, RwInt32 stride, const RwImVertexIndex *indices,
                          RwUInt32 count, const RwMatrix *ltm, bool vertexAlpha)
 {
@@ -5127,6 +5077,7 @@ bool PortRenderIm3DMeter(RwPrimitiveType type, const void *vertices, RwInt32 str
     PortFxClassFill(cls, screens);
     return true;
 }
+#endif
 
 void PortRenderSetTransientBytes(size_t bytes)
 {
@@ -5135,10 +5086,12 @@ void PortRenderSetTransientBytes(size_t bytes)
         transientBytes = bytes;
 }
 
+#ifdef GTASA_3DS_TEST_HARNESS
 bool PortRenderGrassProgramReady()
 {
     return grassProgramReady;
 }
+#endif
 
 RwUInt32 PortRenderFrameSerial()
 {
@@ -5172,7 +5125,6 @@ void PortRenderOverrideCommandParts(int mode)
         parts.enabled = mode != 0;
     }
 }
-#endif
 
 void PortRenderSetCommandChecksum(bool enabled)
 {
@@ -5184,7 +5136,6 @@ void PortRenderSetCommandChecksum(bool enabled)
     memset(commandChecksum.parts, 0, sizeof(commandChecksum.parts));
 }
 
-#ifdef GTASA_3DS_TEST_HARNESS
 void PortRenderCompareParts(bool enabled)
 {
     compareParts = enabled;
@@ -5197,14 +5148,14 @@ void PortRenderSetPartTail(bool enabled)
 }
 
 // Split command list between whole entities once the per-part draw threshold is reached:
-// - skipped while recording far lists or holding a pending colour-filter quad
+// - skipped while recording far lists
 void PortRenderPartPoint()
 {
     if (farVerify.recording)
         return;
     int maxParts = stereoOutputActive ? STEREO_PARTS_MAX : PARTS_MAX;
     if (!parts.frame || !frameActive || mainContext.view.offscreenTarget ||
-        mainContext.frameStats.draws < parts.nextDraws || parts.count >= maxParts || mainContext.colourFilter.pending)
+        mainContext.frameStats.draws < parts.nextDraws || parts.count >= maxParts)
         return;
     gxCmdQueue_s *queue = &__C3D_Context.gxQueue;
     if (queue->numEntries + PartsQueueReserve() > queue->maxEntries)
@@ -5217,7 +5168,7 @@ void PortRenderPartPoint()
 }
 
 // Split command list between render passes when buffered commands exceed PARTS_TAIL_MIN_WORDS:
-// - waits for skin jobs only at PORT_PART_BEFORE_2D and flushes pending colour filters first
+// - waits for skin jobs only at PORT_PART_BEFORE_2D
 void PortRenderPartTail(int point)
 {
     if (point == PORT_PART_BEFORE_2D)
@@ -5227,9 +5178,8 @@ void PortRenderPartTail(int point)
     gxCmdQueue_s *queue = &__C3D_Context.gxQueue;
     if (queue->numEntries + PartsQueueReserve() > queue->maxEntries)
         return;
-    if (point != PORT_PART_BEFORE_2D && (mainContext.colourFilter.pending || !PortSkinJobsDrawnDone()))
+    if (point != PORT_PART_BEFORE_2D && !PortSkinJobsDrawnDone())
         return;
-    FlushColourFilter(mainContext);
     if (PortGpuWords(mainContext.writer) < PARTS_TAIL_MIN_WORDS)
         return;
     SendPart(mainContext, queue);
@@ -5245,8 +5195,13 @@ bool PortRenderWorldReady()
 
 void PortRenderUpdateCameraZShift(RwCamera *camera)
 {
+#ifdef GTASA_3DS_TEST_HARNESS
     if (!camera || !frameActive || !mainContext.view.valid || vpath.clip)
         return;
+#else
+    if (!camera || !frameActive || !mainContext.view.valid)
+        return;
+#endif
     RenderContext &c = mainContext;
     const float nearPlane = camera->nearPlane;
     const float farPlane = camera->farPlane;
@@ -5274,8 +5229,14 @@ void PortRenderUpdateCameraZShift(RwCamera *camera)
     c.view.projection[1].r[2].w = r2w;
     UpdateViewProj(c.view);
     c.objectMvpUploaded = false;
-    if (c.activeProgram == PROGRAM_WORLD || c.activeProgram == PROGRAM_GRASS || c.activeProgram == PROGRAM_PED ||
-        IsSkinProgram(c.activeProgram)) {
+#ifdef GTASA_3DS_TEST_HARNESS
+    bool isWorldProgram = c.activeProgram == PROGRAM_WORLD || c.activeProgram == PROGRAM_GRASS ||
+                          c.activeProgram == PROGRAM_PED || IsSkinProgram(c.activeProgram);
+#else
+    bool isWorldProgram = c.activeProgram == PROGRAM_WORLD || c.activeProgram == PROGRAM_PED ||
+                          IsSkinProgram(c.activeProgram);
+#endif
+    if (isWorldProgram) {
         if (c.main && farVerify.recording) {
             FarProjectionRecord projRec;
             projRec.projection = c.view.projection[0];
@@ -5430,10 +5391,9 @@ void PortRenderGetViewBasis(PortIm3DViewBasis *out)
     out->nearPlane = mainContext.view.nearPlane;
 }
 
-// Flush pending filter quads and update GPU colour-channel write mask for moon phases
+// Update GPU colour-channel write mask for moon phases
 void PortRenderSetColorWriteMask(RwUInt32 mask)
 {
-    FlushColourFilter(mainContext);
     mainContext.state.colorWriteMask = (RwUInt8)(mask & GPU_WRITE_COLOR);
     mainContext.stateDirty |= STATE_DIRTY_DEPTH;
 }
@@ -5640,9 +5600,8 @@ void PortRenderEndWaterDualLayer()
 // - one indexed buffered draw per eye
 bool PortRenderDrawMesh(const PortWorldMesh &mesh)
 {
-    // Capture parts.count before FlushColourFilter and UseProgram in case a break splits
+    // Capture parts.count before UseProgram in case a break splits
     unsigned partsBefore = parts.count;
-    FlushColourFilter(mainContext);
     if (bottomLeftBound) {
         ExitDirect(mainContext);
         EnsureTopTargetBound();
@@ -5670,7 +5629,11 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
         (RENDER_DEBUG == 7 && mesh.drawClass != PORT_DRAW_BUILDING && mesh.drawClass != PORT_DRAW_BUILDING_DN) ||
         (RENDER_DEBUG == 8 && mesh.drawClass != PORT_DRAW_ATOMIC))
         return true;
+#ifdef GTASA_3DS_TEST_HARNESS
     bool grass = mesh.grassBend && grassProgramReady;
+#else
+    bool grass = false;
+#endif
     bool pedFrag = mesh.skinned && !grass && !mainContext.view.offscreenTarget && PortVfxGetFragLighting() &&
                    !PortRenderStereoActive() && pedProgramReady && pedLightReady && mesh.lit && mesh.directionals &&
                    mainContext.lightsLit && mainContext.currentLightsValid && !mainContext.renderPassSet &&
@@ -5679,7 +5642,11 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
         mainContext.pedLightBound || mainContext.view.offscreenTarget || bottomPassActive ||
         !mainContext.native.scissorValid || mainContext.native.scissorMode != SCISSOR_OFF ||
         !mainContext.direct.frame || mainContext.view.eyes != 1) {
+#ifdef GTASA_3DS_TEST_HARNESS
         UseProgram(mainContext, grass ? PROGRAM_GRASS : (pedFrag ? PROGRAM_PED : PROGRAM_WORLD));
+#else
+        UseProgram(mainContext, pedFrag ? PROGRAM_PED : PROGRAM_WORLD);
+#endif
         if (!pedFrag)
             UnbindPedLightEnv(mainContext);
         // Direct command writes support mono world draws on topTarget without ped fragment lighting
@@ -5819,8 +5786,10 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
         ApplyPlainPass(mainContext, false);
     else if (!pedFrag)
         ApplyPass(mainContext, lit && mesh.directionals, drawLocals && !mesh.rows);
+#ifdef GTASA_3DS_TEST_HARNESS
     if (grass)
         SetFloatUniform(mainContext, grassBendUniform, mesh.bend, mesh.bend, 0.0f, 0.0f);
+#endif
     if (RENDER_DEBUG) {
         SetBoolUniform(mainContext, worldUniforms.lightOnly, RENDER_DEBUG == 4);
         DebugClass &record = debugClasses[mesh.drawClass];
@@ -5896,8 +5865,14 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
             u32 stride = sizeof(PortWorldVertex);
             if (PortWorldLayoutPacked(drawLayout))
                 PortWorldLayoutBuffer(drawLayout, &layout[0], &layout[1], &stride, NULL);
-            else
+            else {
+#ifdef GTASA_3DS_TEST_HARNESS
                 WorldBufferLayout(sizeof(PortWorldVertex), &layout[0], &layout[1]);
+#else
+                layout[0] = WORLD_BUFFER_PERMUTATION;
+                layout[1] = WORLD_BUFFER_CONFIG;
+#endif
+            }
             BufInfo_Add(buffers, mesh.vertices, stride, layout[1] >> 28, layout[0]);
             mainContext.native.vertexBuffer = mesh.vertices;
             mainContext.native.bufferValid = true;
@@ -5968,14 +5943,18 @@ bool PortRenderDrawWorldBatch(const PortWorldMesh &proto, const PortWorldBatchDr
         return DrawWorldBatchFallback(proto, draws, 1);
 
     unsigned partsBefore = parts.count;
-    FlushColourFilter(mainContext);
     if (bottomLeftBound) {
         ExitDirect(mainContext);
         EnsureTopTargetBound();
     }
     RenderContext &c = mainContext;
+#ifdef GTASA_3DS_TEST_HARNESS
+    const bool protoGrass = proto.grassBend;
+#else
+    const bool protoGrass = false;
+#endif
     if (RENDER_DEBUG || farVerify.recording || !DefaultVertexPath() || !c.direct.frame || c.view.eyes != 1 ||
-        c.view.offscreenTarget || bottomPassActive || c.renderPassSet || proto.stateTexture || proto.grassBend ||
+        c.view.offscreenTarget || bottomPassActive || c.renderPassSet || proto.stateTexture || protoGrass ||
         proto.skinned || proto.infinityDepth || !PortRenderWorldReady() || !proto.vertices) {
         return DrawWorldBatchFallback(proto, draws, count);
     }
@@ -6021,7 +6000,11 @@ bool PortRenderDrawWorldBatch(const PortWorldMesh &proto, const PortWorldBatchDr
         layout = proto.vertexLayout;
         four = PortWorldLayoutFour(layout);
     } else {
+#ifdef GTASA_3DS_TEST_HARNESS
         four = vpath.four && !drawDirectionals && !drawLocals && !proto.rows;
+#else
+        four = !drawDirectionals && !drawLocals && !proto.rows;
+#endif
         layout = four ? PORT_WORLD_LAYOUT_FLOAT_4 : PORT_WORLD_LAYOUT_FLOAT_5;
     }
     const u32 perm = kLayoutPerm[layout];
@@ -6171,7 +6154,11 @@ bool PortRenderDrawWorldBatch(const PortWorldMesh &proto, const PortWorldBatchDr
                 PortCountersChange(PORT_CHANGE_TEXTURE);
         }
 
+#ifdef GTASA_3DS_TEST_HARNESS
         u8 units = gpuCost.unitOff ? (u8)(c.boundUnits & ~BIT(1)) : c.boundUnits;
+#else
+        u8 units = c.boundUnits;
+#endif
         if (c.direct.cachePending || c.direct.units != units) {
             if (c.direct.units != units) {
                 PortGpuEmit(c.writer, GPUREG_TEXUNIT_CONFIG, 0x1, units);
@@ -6242,11 +6229,13 @@ bool PortRenderDrawWorldBatch(const PortWorldMesh &proto, const PortWorldBatchDr
         c.submitted.primitive = item.primitive;
         c.submitted.indices = item.numIndices;
         c.submitted.repeats = 1;
+#ifdef GTASA_3DS_TEST_HARNESS
         c.pathFigures.draws++;
         c.pathFigures.vertices += item.numVertices;
         c.pathFigures.fetched += (unsigned long long)item.numVertices * stride;
         c.pathFigures.footprint += (unsigned long long)item.numVertices * stride;
         c.pathFigures.indices += (unsigned long long)item.numIndices * 2u;
+#endif
         c.direct.drawn = true;
         if (c.main) {
             if (four) {
@@ -6458,7 +6447,6 @@ static unsigned UploadSkinUniforms(const PortSkinMesh &mesh, bool pedFrag)
 
 bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
 {
-    FlushColourFilter(mainContext);
     if (bottomLeftBound) {
         ExitDirect(mainContext);
         EnsureTopTargetBound();
@@ -6576,7 +6564,11 @@ bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
                     PortCountersChange(PORT_CHANGE_BUFFER);
             }
             mainContext.native.bufferValid = false;
+#ifdef GTASA_3DS_TEST_HARNESS
             u8 units = gpuCost.unitOff ? (u8)(mainContext.boundUnits & ~BIT(1)) : mainContext.boundUnits;
+#else
+            u8 units = mainContext.boundUnits;
+#endif
             if (mainContext.direct.cachePending || mainContext.direct.units != units) {
                 if (mainContext.direct.units != units) {
                     Emit(mainContext, GPUREG_TEXUNIT_CONFIG, 0x1, units);
