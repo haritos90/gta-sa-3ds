@@ -1,7 +1,7 @@
 - Faster 30 FPS: Core 3 offload & DSP audio
 - On-console 3D HOME banner, icon & jingle
+- PS2 button cheats & 90-cheat in-game menu
 - Pre-mission Retry Mission & 50 save slots
-- 10 built-in UI languages & crisp new font
-- Redesigned Settings, presets & 800x240
-- Better shadows, visuals & splash loading
+- 10 UI languages, crisp font & 800x240 mode
+- Redesigned Settings, shadows & matte CJ
 - Upstream sync & audio/save/stream fixes
