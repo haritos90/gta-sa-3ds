@@ -26,11 +26,14 @@
 #include "../skeleton/skeleton.h"
 #include "Boat.h"
 #ifdef PLATFORM_3DS
+#include "../Renderer/Draw.h"
 #include "command_parts_3ds.h"
+#include "core2_jobs_3ds.h"
 #include "fx_fill_3ds.h"
 #include "ped_split_3ds.h"
 #include "render_hooks_3ds.h"
 #include "vfx_settings_3ds.h"
+#include "water_job_3ds.h"
 #include "water_tuning_3ds.h"
 #include <math.h>
 #endif
@@ -1471,11 +1474,238 @@ void CWaterLevel::RenderDetailedSeaBedSegment(Int32 BlockX, Int32 BlockY, float 
 // PC's texture shifts and water colour
 
 
+#ifdef PLATFORM_3DS
+static void PortFillWaterFrustum(PortCore2Frustum &f)
+{
+    const RwMatrix *inv = (const RwMatrix *)&TheCamera.GetInverseMatrix();
+    f.invRight[0] = inv->right.x;
+    f.invRight[1] = inv->right.y;
+    f.invRight[2] = inv->right.z;
+    f.invUp[0] = inv->up.x;
+    f.invUp[1] = inv->up.y;
+    f.invUp[2] = inv->up.z;
+    f.invAt[0] = inv->at.x;
+    f.invAt[1] = inv->at.y;
+    f.invAt[2] = inv->at.z;
+    f.invPos[0] = inv->pos.x;
+    f.invPos[1] = inv->pos.y;
+    f.invPos[2] = inv->pos.z;
+    f.mirrorActive = TheCamera.m_bMirrorActive ? 1 : 0;
+    if (f.mirrorActive)
+    {
+        const RwMatrix *mir = (const RwMatrix *)&TheCamera.GetMirrorInverseMatrix();
+        f.mirrorRight[0] = mir->right.x;
+        f.mirrorRight[1] = mir->right.y;
+        f.mirrorRight[2] = mir->right.z;
+        f.mirrorUp[0] = mir->up.x;
+        f.mirrorUp[1] = mir->up.y;
+        f.mirrorUp[2] = mir->up.z;
+        f.mirrorAt[0] = mir->at.x;
+        f.mirrorAt[1] = mir->at.y;
+        f.mirrorAt[2] = mir->at.z;
+        f.mirrorPos[0] = mir->pos.x;
+        f.mirrorPos[1] = mir->pos.y;
+        f.mirrorPos[2] = mir->pos.z;
+    }
+    f.nearClip = CDraw::GetNearClipZ();
+    f.farClip = CDraw::GetFarClipZ();
+    f.leftNormalX = TheCamera.GetLeftFrustumNormal().x;
+    f.leftNormalY = TheCamera.GetLeftFrustumNormal().y;
+    f.topNormalY = TheCamera.GetTopFrustumNormal().y;
+    f.topNormalZ = TheCamera.GetTopFrustumNormal().z;
+}
+
+static inline PortWaterRenPar PortPackRenPar(const CRenPar &p)
+{
+    PortWaterRenPar r;
+    r.z = p.m_Z;
+    r.bigWaves = p.m_BigWaves;
+    r.smallWaves = p.m_SmallWaves;
+    r.flowX = p.m_FlowX;
+    r.flowY = p.m_FlowY;
+    return r;
+}
+
+void CWaterLevel::PortKickWaterJob()
+{
+    if (!PortCore2JobsAvailable() || !CGame::CanSeeWaterFromCurrArea())
+        return;
+
+    const bool drawExteriorOcean = Port3dsWaterDrawsExteriorOcean(CGame::currArea, AREA_MAIN_MAP);
+    const bool hasOutsideBlocks = drawExteriorOcean && m_NumBlocksOutsideWorldToBeRendered > 0;
+    if (!hasOutsideBlocks && s_numVisibleWaterQuads == 0 && s_numVisibleWaterTris == 0)
+        return;
+
+    PortWaterFrameBuffers *buf = PortWaterJobAcquireBuffers();
+    if (!buf)
+        return;
+
+    int32 triCount = 0;
+    for (Int32 i = 0; i < s_numVisibleWaterTris; i++)
+    {
+        const Int32 poly = s_visibleWaterTris[i];
+        if (!m_aTriangles[poly].bToBeRendered)
+            continue;
+        if (triCount >= buf->maxTris)
+            return;
+        const CWaterVertex &v1 = m_aVertices[m_aTriangles[poly].Index1];
+        const CWaterVertex &v2 = m_aVertices[m_aTriangles[poly].Index2];
+        const CWaterVertex &v3 = m_aVertices[m_aTriangles[poly].Index3];
+        PortWaterTriIn &dst = buf->tris[triCount++];
+        dst.x1 = v1.m_X;
+        dst.y1 = v1.m_Y;
+        dst.p1 = PortPackRenPar(v1.m_P);
+        dst.x2 = v2.m_X;
+        dst.y2 = v2.m_Y;
+        dst.p2 = PortPackRenPar(v2.m_P);
+        dst.x3 = v3.m_X;
+        dst.y3 = v3.m_Y;
+        dst.p3 = PortPackRenPar(v3.m_P);
+    }
+
+    int32 quadCount = 0;
+    for (Int32 i = 0; i < s_numVisibleWaterQuads; i++)
+    {
+        const Int32 quad = s_visibleWaterQuads[i];
+        if (!m_aQuads[quad].bToBeRendered)
+            continue;
+        if (quadCount >= buf->maxQuads)
+            return;
+        const CWaterVertex &v1 = m_aVertices[m_aQuads[quad].Index1];
+        const CWaterVertex &v2 = m_aVertices[m_aQuads[quad].Index2];
+        const CWaterVertex &v3 = m_aVertices[m_aQuads[quad].Index3];
+        const CWaterVertex &v4 = m_aVertices[m_aQuads[quad].Index4];
+        PortWaterQuadIn &dst = buf->quads[quadCount++];
+        dst.minX = v1.m_X;
+        dst.maxX = v2.m_X;
+        dst.y1 = v1.m_Y;
+        dst.y2 = v3.m_Y;
+        dst.p1 = PortPackRenPar(v1.m_P);
+        dst.p2 = PortPackRenPar(v2.m_P);
+        dst.p3 = PortPackRenPar(v3.m_P);
+        dst.p4 = PortPackRenPar(v4.m_P);
+        dst.quadIndex = quad;
+    }
+
+    int32 blockCount = 0;
+    if (hasOutsideBlocks)
+    {
+        for (Int32 blk = 0; blk < m_NumBlocksOutsideWorldToBeRendered; blk++)
+        {
+            const Int32 bx = m_BlocksToBeRenderedOutsideWorldX[blk];
+            const Int32 by = m_BlocksToBeRenderedOutsideWorldY[blk];
+            if (bx < 0 || bx >= NUM_WATER_BLOCKS_X || by < 0 || by >= NUM_WATER_BLOCKS_Y)
+            {
+                if (blockCount >= buf->maxBlocks)
+                    return;
+                PortWaterBlockIn &dst = buf->blocks[blockCount++];
+                dst.minX = bx * WATER_BLOCK_SIZE - WORLD_HALF_SIZE;
+                dst.maxX = (bx + 1) * WATER_BLOCK_SIZE - WORLD_HALF_SIZE;
+                dst.y1 = by * WATER_BLOCK_SIZE - WORLD_HALF_SIZE;
+                dst.y2 = (by + 1) * WATER_BLOCK_SIZE - WORLD_HALF_SIZE;
+            }
+        }
+    }
+
+    if (triCount == 0 && quadCount == 0 && blockCount == 0)
+        return;
+
+    // Precompute shifts and tints without mutating globals until RenderWater commits them.
+    float curShiftU = CurrentTextureShiftU + CTimer::GetTimeStep() * fTextureScrollSpeed * m_CurrentFlowX * WATER_TEXTURE_SCALE;
+    float curShiftV = CurrentTextureShiftV + CTimer::GetTimeStep() * fTextureScrollSpeed * m_CurrentFlowY * WATER_TEXTURE_SCALE;
+    if (curShiftU > 1.0f)
+        curShiftU -= 1.0f;
+    if (curShiftV > 1.0f)
+        curShiftV -= 1.0f;
+    float curShift2U = CurrentTextureShiftSecondU +
+                       CTimer::GetTimeStep() * fTextureScrollSpeed * m_CurrentFlowX * WATER_SECOND_TEXTURE_SCALE;
+    float curShift2V = CurrentTextureShiftSecondV +
+                       CTimer::GetTimeStep() * fTextureScrollSpeed * m_CurrentFlowY * WATER_SECOND_TEXTURE_SCALE;
+    if (curShift2U > 1.0f)
+        curShift2U -= 1.0f;
+    if (curShift2V > 1.0f)
+        curShift2V -= 1.0f;
+
+    float arg = (CTimer::GetTimeInMilliseconds() & (WATER_TEXTURE_WOBBLE_PERIOD - 1)) *
+                (TWOPI / WATER_TEXTURE_WOBBLE_PERIOD_F);
+    const float shiftU = curShiftU + CMaths::Sin(arg) * CWeather::Wavyness * WATER_TEXTURE_SCALE;
+    const float shiftV = curShiftV + CMaths::Cos(arg) * CWeather::Wavyness * WATER_TEXTURE_SCALE;
+    arg = (CTimer::GetTimeInMilliseconds() & (WATER_SECOND_WOBBLE_PERIOD - 1)) * (TWOPI / WATER_SECOND_WOBBLE_PERIOD_F);
+    const float shift2U = curShift2U;
+    const float shift2V = curShift2V + CMaths::Cos(arg) * WATER_SECOND_TEXTURE_SCALE * 0.6f;
+
+    const float sunDirZ = CTimeCycle::m_VectorToSun[CTimeCycle::m_CurrentStoredValue].z;
+    const bool newModelWater = !PortVfxGetOldModelLimits();
+    uint8 wr, wg, wb;
+    Port3dsWaterModulateVertexColor(CTimeCycle::GetWaterRed(), CTimeCycle::GetWaterGreen(), CTimeCycle::GetWaterBlue(),
+                                    (float)CTimeCycle::GetSkyTopRed(), (float)CTimeCycle::GetSkyTopGreen(),
+                                    (float)CTimeCycle::GetSkyTopBlue(), sunDirZ, newModelWater, &wr, &wg, &wb);
+    const uint8 alphaMain = (uint8)Port3dsWaterSingleLayerAlpha(CTimeCycle::GetWaterAlpha());
+    const uint32_t sparkle =
+        newModelWater
+            ? Port3dsWaterSparkleColor((float)CTimeCycle::GetSunCoreRed(), (float)CTimeCycle::GetSunCoreGreen(),
+                                       (float)CTimeCycle::GetSunCoreBlue(), (float)CTimeCycle::GetSkyTopRed(),
+                                       (float)CTimeCycle::GetSkyTopGreen(), (float)CTimeCycle::GetSkyTopBlue(),
+                                       sunDirZ)
+            : 0u;
+
+    buf->currentShiftU = curShiftU;
+    buf->currentShiftV = curShiftV;
+    buf->currentShiftSecondU = curShift2U;
+    buf->currentShiftSecondV = curShift2V;
+    buf->textureShiftU = shiftU;
+    buf->textureShiftV = shiftV;
+    buf->textureShiftSecondU = shift2U;
+    buf->textureShiftSecondV = shift2V;
+    buf->waterColor.r = wr;
+    buf->waterColor.g = wg;
+    buf->waterColor.b = wb;
+    buf->waterColor.a = 0;
+    buf->waterColorDebug = buf->waterColor;
+    buf->alphaMain = alphaMain;
+    buf->sparkleColor = sparkle;
+
+    PortWaterJobInput &in = buf->input;
+    PortFillWaterFrustum(in.frustum);
+    const CVector &camPos = TheCamera.GetPosition();
+    in.camPosX = camPos.x;
+    in.camPosY = camPos.y;
+    in.camRangeMinX = 2 * (Int32)CMaths::Floor((camPos.x - DETAILEDWATERDIST) * 0.5f);
+    in.camRangeMaxX = 2 * (Int32)CMaths::Ceil((camPos.x + DETAILEDWATERDIST) * 0.5f);
+    in.camRangeMinY = 2 * (Int32)CMaths::Floor((camPos.y - DETAILEDWATERDIST) * 0.5f);
+    in.camRangeMaxY = 2 * (Int32)CMaths::Ceil((camPos.y + DETAILEDWATERDIST) * 0.5f);
+    in.detailedWaterDist = DETAILEDWATERDIST;
+    in.timeMs = CTimer::GetTimeInMilliseconds();
+    in.waterTimeOffset = m_nWaterTimeOffset;
+    in.wavyness = CWeather::Wavyness;
+    in.sunGlare = CWeather::SunGlare;
+    in.shadingOffset = fShadingOffset;
+    in.shadingScale = fShadingScale;
+    memcpy(in.multX, MultX, sizeof(MultX));
+    memcpy(in.multY, MultY, sizeof(MultY));
+    memcpy(in.sinTable, CMaths::ms_SinTable, sizeof(in.sinTable));
+    in.textureShiftU = shiftU;
+    in.textureShiftV = shiftV;
+    in.waterColor = buf->waterColor;
+    in.waterColorDebug = buf->waterColorDebug;
+    in.alphaMain = alphaMain;
+    in.waterAlphaRaw = (uint8)CTimeCycle::GetWaterAlpha();
+    in.splitBigPolys = bSplitBigPolys ? 1 : 0;
+    in.viewPolys = bViewPolys ? 1 : 0;
+    in.numTris = triCount;
+    in.numQuads = quadCount;
+    in.numBlocks = blockCount;
+
+    PortWaterJobSubmit(buf);
+}
+#endif
+
 void CWaterLevel::RenderWater()
 {
     if (!CGame::CanSeeWaterFromCurrArea())
     {
 #ifdef PLATFORM_3DS
+        PortWaterJobCancelPending();
         s_hasVisibleWaterThisFrame = false;
 #endif
         return;
@@ -1492,6 +1722,7 @@ void CWaterLevel::RenderWater()
     if (!hasOutsideBlocks && s_numVisibleWaterQuads == 0 && s_numVisibleWaterTris == 0)
     {
 #ifdef PLATFORM_3DS
+        PortWaterJobCancelPending();
         s_hasVisibleWaterThisFrame = false;
 #endif
         return;
@@ -1585,6 +1816,84 @@ void CWaterLevel::RenderWater()
     static Int32 Mode;
 
     RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)nWaterTextureAddress);
+
+#ifdef PLATFORM_3DS
+    if (PortWaterFrameBuffers *waterJob = PortWaterJobTakeAndJoin())
+    {
+        if (!waterJob->output.overflow)
+        {
+            CurrentTextureShiftU = waterJob->currentShiftU;
+            CurrentTextureShiftV = waterJob->currentShiftV;
+            CurrentTextureShiftSecondU = waterJob->currentShiftSecondU;
+            CurrentTextureShiftSecondV = waterJob->currentShiftSecondV;
+            TextureShiftU = waterJob->textureShiftU;
+            TextureShiftV = waterJob->textureShiftV;
+            TextureShiftSecondU = waterJob->textureShiftSecondU;
+            TextureShiftSecondV = waterJob->textureShiftSecondV;
+            float arg = (CTimer::GetTimeInMilliseconds() & (WATER_SECOND_WOBBLE_PERIOD - 1)) *
+                        (TWOPI / WATER_SECOND_WOBBLE_PERIOD_F);
+            // Preserve the two RNG draws on the main thread for identical simulation state.
+            TextureShiftHighLightU = CGeneral::GetRandomNumberInRange(0.0f, fHighLightRandomRange);
+            TextureShiftHighLightV = CGeneral::GetRandomNumberInRange(0.0f, fHighLightRandomRange);
+            TextureShiftHighLightU += CMaths::Sin(arg) * TEXTURE_SCALE_HIGHLIGHT;
+            TextureShiftHighLightV += CMaths::Cos(arg) * TEXTURE_SCALE_HIGHLIGHT;
+            WaterColor.red = waterJob->waterColor.r;
+            WaterColor.green = waterJob->waterColor.g;
+            WaterColor.blue = waterJob->waterColor.b;
+            WaterColorDebug = WaterColor;
+            AlphaMain = waterJob->alphaMain;
+
+            TempBufferIndicesStored = 0;
+            TempBufferVerticesStored = 0;
+            RwRenderStateSet(rwRENDERSTATETEXTURERASTER, gpWaterRaster);
+            RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void *)TRUE);
+            RwRenderStateSet(rwRENDERSTATESRCBLEND, (void *)rwBLENDSRCALPHA);
+            RwRenderStateSet(rwRENDERSTATEDESTBLEND, (void *)rwBLENDINVSRCALPHA);
+            s_renderedWaterSurfaceThisFrame = false;
+            s_countingWaterSurface = true;
+            PortRenderBeginWaterDualLayer(gpWaterTex, WATER_SECOND_TEXTURE_SCALE, TextureShiftSecondU,
+                                          TextureShiftSecondV, waterJob->sparkleColor);
+
+            for (Int32 i = 0; i < s_numVisibleWaterTris; i++)
+                m_aTriangles[s_visibleWaterTris[i]].bToBeRendered = false;
+            s_numVisibleWaterTris = 0;
+            for (Int32 i = 0; i < s_numVisibleWaterQuads; i++)
+                m_aQuads[s_visibleWaterQuads[i]].bToBeRendered = false;
+            s_numVisibleWaterQuads = 0;
+
+            for (int32 f = 0; f < waterJob->output.numFogRects; f++)
+            {
+                const PortWaterFogRect &r = waterJob->output.fogRects[f];
+                SetUpWaterFog(r.minX, r.minY, r.maxX, r.maxY);
+            }
+            for (int32 b = 0; b < waterJob->output.numBatches; b++)
+            {
+                const PortWaterBatch &batch = waterJob->output.batches[b];
+                const PortWaterVertex *srcV = waterJob->output.verts + batch.firstVert;
+                for (uint16_t v = 0; v < batch.numVerts; v++)
+                {
+                    RwIm3DVertexSetU(&TempVertexBuffer.m_3d[v], srcV[v].u);
+                    RwIm3DVertexSetV(&TempVertexBuffer.m_3d[v], srcV[v].v);
+                    RwIm3DVertexSetPos(&TempVertexBuffer.m_3d[v], srcV[v].x, srcV[v].y, srcV[v].z);
+                    RwIm3DVertexSetRGBA(&TempVertexBuffer.m_3d[v], srcV[v].r, srcV[v].g, srcV[v].b, srcV[v].a);
+                }
+                memcpy(TempBufferRenderIndexList, waterJob->output.indices + batch.firstIndex,
+                       (size_t)batch.numIndices * sizeof(uint16_t));
+                TempBufferVerticesStored = batch.numVerts;
+                TempBufferIndicesStored = batch.numIndices;
+                RenderAndEmptyRenderBuffer();
+            }
+
+            PortRenderEndWaterDualLayer();
+            s_countingWaterSurface = false;
+            s_hasVisibleWaterThisFrame = s_renderedWaterSurfaceThisFrame;
+            if (drawExteriorOcean)
+                RenderBoatWakes();
+            DefinedState();
+            return;
+        }
+    }
+#endif
 
     static float Sh1;
 

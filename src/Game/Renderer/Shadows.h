@@ -207,6 +207,9 @@ public:
                                    float Width, UInt32 Number);
     static void SetRenderModeForShadowType(UInt8 ShadowType);
     static void RenderStoredShadows();
+#ifdef PLATFORM_3DS
+    static void PortKickShadowJob();
+#endif
     static void RenderStaticShadows();
     static void GeneratePolysForStaticShadow(Int16 ShadowNum);
     static void CastShadowSectorList(CPtrList &list, float XMin, float YMin, float XMax, float YMax,

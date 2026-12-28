@@ -47,6 +47,8 @@ void PortGrassBegin();
 // Queues one plant at its frame and material
 // - false: draw it alone; pending plants were drawn
 bool PortGrassAdd(RpAtomic *atomic);
+// Queues one unparented plant from explicit transform parameters without updating its RwFrame.
+bool PortGrassAddPlaced(RpAtomic *atomic, const RwV3d *position, float scaleXY, float scaleZ, float bending);
 // Draws the queued plants
 void PortGrassFlush();
 

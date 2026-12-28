@@ -7,6 +7,12 @@
 #include "../Maths/Vector.h"
 #include "PC_PlantsMgr.h"
 
+#ifdef PLATFORM_3DS
+struct PortGrassTriIn;
+struct PortGrassTriOut;
+struct PortGrassPlantOut;
+#endif
+
 class CGrassRenderer
 {
     static CVector m_vecCameraPos;
@@ -35,6 +41,14 @@ public:
     static void SetCloseFarAlphaDist(float closeDist, float farDist);
     static void SetGlobalWindBending(float bending);
     static void SetCurrentScanCode(uint16 currScanCode);
+#ifdef PLATFORM_3DS
+    static const CVector &PortGetCameraPos() { return m_vecCameraPos; }
+    static float PortGetCloseDist() { return m_closeDist; }
+    static float PortGetFarDist() { return m_farDist; }
+    static float PortGetWindBending() { return m_windBending; }
+    static void PortRenderTriFromJob(const PortGrassTriIn &in, const PortGrassTriOut &out,
+                                     const PortGrassPlantOut *plants);
+#endif
 };
 
 // The plant model sets (CPPTriPlantBuffer's m_pPlantModelsTab), from the DWARF (an anonymous enum)

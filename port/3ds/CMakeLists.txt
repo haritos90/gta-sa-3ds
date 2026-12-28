@@ -399,6 +399,10 @@ add_library(gtasa_platform OBJECT
   source/coll_lines_3ds.cpp
   source/cpu_clock_3ds.cpp
   source/threads_3ds.cpp
+  source/core2_jobs_3ds.cpp
+  source/water_job_3ds.cpp
+  source/grass_job_3ds.cpp
+  source/shadow_job_3ds.cpp
   source/draw_distance_3ds.cpp
   source/vehicle_lod_3ds.cpp
   source/grass_reach_3ds.cpp

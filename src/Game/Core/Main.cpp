@@ -32,6 +32,7 @@
 #include "startup_3ds.h"
 #include "draw_passes_3ds.h"
 #include "command_parts_3ds.h"
+#include "core2_jobs_3ds.h"
 #include "progress_screen_3ds.h"
 #include "render_hooks_3ds.h"
 #include "vfx_settings_3ds.h"
@@ -1194,11 +1195,18 @@ void Idle(void *param)
         PORT_RENDER_BASE(PORT_RENDER_OTHER);
 
 #ifdef PLATFORM_3DS
-        // Dispatch Core 2 skinning jobs before RenderScene draws animated character meshes.
+        // Dispatch Core 2 skinning and compute jobs before RenderScene draws meshes.
         PORT_RENDER(PORT_RENDER_SKIN_QUEUE, CRenderer::PortQueueSkinJobs());
+        PORT_RENDER(PORT_RENDER_WATER, CWaterLevel::PortKickWaterJob());
+        PORT_RENDER(PORT_RENDER_SHADOWS, CShadows::PortKickShadowJob());
+        PORT_RENDER(PORT_RENDER_GRASS, CPlantMgr::PortKickGrassJob());
 #endif
 
         RenderScene();
+
+#ifdef PLATFORM_3DS
+        PortCore2JobsEndFrame();
+#endif
 
         PORT_RENDER(PORT_RENDER_ALPHA, CVisibilityPlugins::RenderWeaponPedsForPC());
         CVisibilityPlugins::ResetWeaponPedsForPC();

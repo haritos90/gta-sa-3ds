@@ -8,6 +8,7 @@
 #include "../Vehicles/handlingMgr.h"
 #ifdef PLATFORM_3DS
 #include "grass_3ds.h"
+#include "grass_job_3ds.h"
 #endif
 
 // The file's .bss, from c02db8: the plain globals defined last to first, then the header constants, then
@@ -288,6 +289,104 @@ RwBool CGrassRenderer::DrawTriPlants(PPTriPlant *triPlants, RwInt32 numTriPlants
 
     return TRUE;
 }
+
+#ifdef PLATFORM_3DS
+void CGrassRenderer::PortRenderTriFromJob(const PortGrassTriIn &in, const PortGrassTriOut &out,
+                                          const PortGrassPlantOut *plants)
+{
+    if (!out.visible)
+        return;
+    RpAtomic *pAtomic = (RpAtomic *)in.atomicPtr;
+    RwFrame *pFrame = RpAtomicGetFrame(pAtomic);
+    RwMatrix *pRwMatrix = RwFrameGetMatrix(pFrame);
+    RwRGBA pcColour = {out.r, out.g, out.b, out.a};
+    SetMaterialColourAndTexture(pAtomic, pcColour, (RwTexture *)in.texturePtr);
+
+    if (out.firstPlant < 0 || !plants)
+    {
+        PPTriPlant fallback;
+        fallback.V1.x = in.v1[0];
+        fallback.V1.y = in.v1[1];
+        fallback.V1.z = in.v1[2];
+        fallback.V2.x = in.v2[0];
+        fallback.V2.y = in.v2[1];
+        fallback.V2.z = in.v2[2];
+        fallback.V3.x = in.v3[0];
+        fallback.V3.y = in.v3[1];
+        fallback.V3.z = in.v3[2];
+        fallback.center.x = in.center[0];
+        fallback.center.y = in.center[1];
+        fallback.center.z = in.center[2];
+        fallback.model_id = 0;
+        fallback.num_plants = in.numPlants;
+        fallback.scale.x = in.scaleX;
+        fallback.scale.y = in.scaleY;
+        fallback.texture_ptr = (RwTexture *)in.texturePtr;
+        fallback.color.red = in.baseR;
+        fallback.color.green = in.baseG;
+        fallback.color.blue = in.baseB;
+        fallback.color.alpha = in.baseA;
+        fallback.intensity = in.intensity;
+        fallback.intensity_var = in.intensityVar;
+        fallback.seed = in.seed;
+        fallback.scale_var_xy = in.scaleVarXY;
+        fallback.scale_var_z = in.scaleVarZ;
+        fallback.wind_bend_scale = in.windBendScale;
+        fallback.wind_bend_var = in.windBendVar;
+        fallback.kept_slot = in.keptSlot;
+        RpAtomic *singleTab[1] = {pAtomic};
+        const uint32 nextSeed = CGeneral::GetRandomNumber();
+        DrawTriPlants(&fallback, 1, singleTab, NULL);
+        CGeneral::SetRandomSeed(nextSeed);
+        return;
+    }
+
+    const int32 count = (int32)in.numPlants;
+    const PortGrassPlantOut *list = plants + out.firstPlant;
+
+    PortGrassTri tri;
+    tri.slot = in.keptSlot;
+    tri.atomic = pAtomic;
+    tri.plants = count;
+    tri.seed = in.seed;
+    tri.center.x = in.center[0];
+    tri.center.y = in.center[1];
+    tri.center.z = in.center[2];
+    tri.bendLimit = CMaths::Abs(in.windBendScale) * (1.0f + CMaths::Abs(in.windBendVar));
+    const PortGrassKept kept = PortGrassKeptBegin(tri);
+    if (kept == PORT_GRASS_KEPT_BUILD)
+    {
+        for (int32 i = 0; i < count; i++)
+        {
+            RwV3d position = {list[i].x, list[i].y, list[i].z};
+            PortGrassKeptPlant(&position, list[i].scaleXY, list[i].scaleZ, list[i].bend);
+        }
+        PortGrassKeptEnd();
+    }
+    if (kept != PORT_GRASS_KEPT_NONE)
+        return;
+
+    for (int32 i = 0; i < count; i++)
+    {
+        const PortGrassPlantOut &p = list[i];
+        if (p.nearCulled)
+            continue;
+        RwV3d position = {p.x, p.y, p.z};
+        if (!PortGrassAddPlaced(pAtomic, &position, p.scaleXY, p.scaleZ, p.bending))
+        {
+            CVector posPlant(p.x, p.y, p.z);
+            RwFrameTranslate(pFrame, &posPlant, rwCOMBINEREPLACE);
+            pRwMatrix->right.x *= p.scaleXY;
+            pRwMatrix->up.y *= p.scaleXY;
+            pRwMatrix->at.z *= p.scaleZ;
+            pRwMatrix->at.x = p.bending;
+            pRwMatrix->at.y = p.bending;
+            RwMatrixUpdate(pRwMatrix);
+            RpAtomicRender(pAtomic);
+        }
+    }
+}
+#endif
 
 CPPTriPlantBuffer::CPPTriPlantBuffer()
 {

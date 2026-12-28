@@ -36,7 +36,10 @@
 #include "../VU/CustomGrassPipe/PlantSurfPropMgr.h"
 #include <stdio.h>
 #ifdef PLATFORM_3DS
+#include "../Renderer/Draw.h"
+#include "core2_jobs_3ds.h"
 #include "grass_3ds.h"
+#include "grass_job_3ds.h"
 #endif
 
 // The numbers left bare in this file (#4452) are Android's literals too: the wind's bending (its amounts, the 4096 ms
@@ -322,12 +325,154 @@ static bool _IsLocTriVisible(CPlantLocTri *pLocTri)
     return false;
 }
 
+#ifdef PLATFORM_3DS
+static void PortFillGrassFrustum(PortCore2Frustum &f)
+{
+    const RwMatrix *inv = (const RwMatrix *)&TheCamera.GetInverseMatrix();
+    f.invRight[0] = inv->right.x;
+    f.invRight[1] = inv->right.y;
+    f.invRight[2] = inv->right.z;
+    f.invUp[0] = inv->up.x;
+    f.invUp[1] = inv->up.y;
+    f.invUp[2] = inv->up.z;
+    f.invAt[0] = inv->at.x;
+    f.invAt[1] = inv->at.y;
+    f.invAt[2] = inv->at.z;
+    f.invPos[0] = inv->pos.x;
+    f.invPos[1] = inv->pos.y;
+    f.invPos[2] = inv->pos.z;
+    f.mirrorActive = TheCamera.m_bMirrorActive ? 1 : 0;
+    if (f.mirrorActive)
+    {
+        const RwMatrix *mir = (const RwMatrix *)&TheCamera.GetMirrorInverseMatrix();
+        f.mirrorRight[0] = mir->right.x;
+        f.mirrorRight[1] = mir->right.y;
+        f.mirrorRight[2] = mir->right.z;
+        f.mirrorUp[0] = mir->up.x;
+        f.mirrorUp[1] = mir->up.y;
+        f.mirrorUp[2] = mir->up.z;
+        f.mirrorAt[0] = mir->at.x;
+        f.mirrorAt[1] = mir->at.y;
+        f.mirrorAt[2] = mir->at.z;
+        f.mirrorPos[0] = mir->pos.x;
+        f.mirrorPos[1] = mir->pos.y;
+        f.mirrorPos[2] = mir->pos.z;
+    }
+    f.nearClip = CDraw::GetNearClipZ();
+    f.farClip = CDraw::GetFarClipZ();
+    f.leftNormalX = TheCamera.GetLeftFrustumNormal().x;
+    f.leftNormalY = TheCamera.GetLeftFrustumNormal().y;
+    f.topNormalY = TheCamera.GetTopFrustumNormal().y;
+    f.topNormalZ = TheCamera.GetTopFrustumNormal().z;
+}
+
+void CPlantMgr::PortKickGrassJob()
+{
+    if (!PortCore2JobsAvailable() || g_fx.GetFxQuality() == FX_QUALITY_LOW)
+        return;
+
+    PortGrassFrameBuffers *buf = PortGrassJobAcquireBuffers();
+    if (!buf)
+        return;
+
+    const CVector &camPos = CGrassRenderer::PortGetCameraPos();
+    PortFillGrassFrustum(buf->input.frustum);
+    buf->input.camPos[0] = camPos.x;
+    buf->input.camPos[1] = camPos.y;
+    buf->input.camPos[2] = camPos.z;
+    buf->input.closeDist = CGrassRenderer::PortGetCloseDist();
+    float farDist = g_fx.GetFxQuality() >= FX_QUALITY_HIGH ? CGrassRenderer::PortGetFarDist()
+                                                           : CGrassRenderer::PortGetFarDist() * 0.5f;
+    float fadeLength = GRASS_FAR_FADE_DIST;
+    PortGrassReach(&farDist, &fadeLength);
+    buf->input.farDist = farDist;
+    buf->input.fadeLength = fadeLength;
+    buf->input.windBending = CGrassRenderer::PortGetWindBending();
+
+    const float balance = CCustomBuildingDNPipeline::m_fDNBalanceParam;
+    const float invBalance = 1.0f - balance;
+    int32 count = 0;
+
+    for (int32 slot = 0; slot < NUM_PLANT_SLOTS; slot++)
+    {
+        RwTexture **ppTextures = PC_PlantSlotTextureTab[slot];
+        RpAtomic **ppModels = PC_PlantModelSlotTab[slot];
+        CPlantLocTri *pLocTri = m_CloseLocTriListHead[slot];
+        while (pLocTri)
+        {
+            if (pLocTri->m_createsPlants)
+            {
+                CPlantSurfProp *pSurfProp = CPlantSurfPropMgr::GetSurfProperties(pLocTri->m_nSurfaceType);
+                const float lightDay = (pLocTri->m_nLighting & 0xF) * (1.0f / 30.0f);
+                const float lightNight = (pLocTri->m_nLighting >> 4) * (1.0f / 30.0f);
+                const uint8 light = (uint8)(lightDay * invBalance * 255.0f + lightNight * balance * 255.0f);
+                for (int32 n = 0; n < PLANTSURFPROP_NUM_PLANTS; n++)
+                {
+                    CPlantSurfPropPlantData *pPlantData = &pSurfProp->m_PlantData[n];
+                    if (pPlantData->m_nModelID == 0xFFFF)
+                        continue;
+                    if (count >= buf->maxTris)
+                    {
+                        buf->valid = false;
+                        return;
+                    }
+                    PortGrassTriIn &dst = buf->tris[count++];
+                    dst.v1[0] = pLocTri->m_V1.x;
+                    dst.v1[1] = pLocTri->m_V1.y;
+                    dst.v1[2] = pLocTri->m_V1.z;
+                    dst.v2[0] = pLocTri->m_V2.x;
+                    dst.v2[1] = pLocTri->m_V2.y;
+                    dst.v2[2] = pLocTri->m_V2.z;
+                    dst.v3[0] = pLocTri->m_V3.x;
+                    dst.v3[1] = pLocTri->m_V3.y;
+                    dst.v3[2] = pLocTri->m_V3.z;
+                    dst.center[0] = pLocTri->m_Center.x;
+                    dst.center[1] = pLocTri->m_Center.y;
+                    dst.center[2] = pLocTri->m_Center.z;
+                    dst.sphereRadius = pLocTri->m_SphereRadius;
+                    dst.modelId = pPlantData->m_nModelID;
+                    dst.numPlants = (pLocTri->m_nMaxNumPlants[n] + 8) & 0xFFF8;
+                    dst.keptSlot = (int16)((pLocTri - m_LocTrisTab) * NUM_PLANTS_PER_LOCTRI + n);
+                    dst.slot = (uint8)slot;
+                    dst.intensity = pPlantData->m_nIntensity;
+                    dst.intensityVar = pPlantData->m_nIntensityVar;
+                    dst.baseR = (uint8)((uint32)pPlantData->m_rgbaColor.red * light >> 8);
+                    dst.baseG = (uint8)((uint32)pPlantData->m_rgbaColor.green * light >> 8);
+                    dst.baseB = (uint8)((uint32)pPlantData->m_rgbaColor.blue * light >> 8);
+                    dst.baseA = pPlantData->m_rgbaColor.alpha;
+                    dst.scaleX = pPlantData->m_fScaleXY;
+                    dst.scaleY = pPlantData->m_fScaleZ;
+                    dst.seed = pLocTri->m_Seed[n];
+                    dst.scaleVarXY = pPlantData->m_fScaleVarXY;
+                    dst.scaleVarZ = pPlantData->m_fScaleVarZ;
+                    dst.windBendScale = pPlantData->m_fWindBendScale;
+                    dst.windBendVar = pPlantData->m_fWindBendVar;
+                    dst.texturePtr = ppTextures[pPlantData->m_nTextureID];
+                    dst.atomicPtr = ppModels[pPlantData->m_nModelID];
+                }
+            }
+            pLocTri = pLocTri->m_pNextTri;
+        }
+    }
+
+    if (count == 0)
+        return;
+    buf->input.numTris = count;
+    PortGrassJobSubmit(buf);
+}
+#endif
+
 // The light is scaled by 255 in each term, which cl factors out: written as one product of the sum, it schedules the third
 // colour's shr after the store of the second
 void CPlantMgr::Render()
 {
     if (g_fx.GetFxQuality() == FX_QUALITY_LOW)
+    {
+#ifdef PLATFORM_3DS
+        PortGrassJobCancelPending();
+#endif
         return;
+    }
 
     RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)FALSE);
     RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
@@ -339,6 +484,20 @@ void CPlantMgr::Render()
     RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION, (void *)rwALPHATESTFUNCTIONALWAYS);
 #ifdef PLATFORM_3DS
     PortGrassBegin();
+    if (PortGrassFrameBuffers *job = PortGrassJobTakeAndJoin())
+    {
+        const CVector &camPos = CGrassRenderer::PortGetCameraPos();
+        RwV3d camera = {camPos.x, camPos.y, camPos.z};
+        PortGrassKeptView(&camera, CGrassRenderer::PortGetCloseDist() - 2.0f, CGrassRenderer::PortGetWindBending());
+        for (int32 i = 0; i < job->output.numTris; i++)
+            CGrassRenderer::PortRenderTriFromJob(job->tris[i], job->output.tris[i], job->output.plants);
+        PortGrassFlush();
+        RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
+        RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+        RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTION, (void *)rwALPHATESTFUNCTIONGREATEREQUAL);
+        RwRenderStateSet(rwRENDERSTATEALPHATESTFUNCTIONREF, (void *)0);
+        return;
+    }
 #endif
 
 #ifdef PLATFORM_3DS

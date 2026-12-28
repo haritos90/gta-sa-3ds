@@ -1359,3 +1359,18 @@ set_property(TARGET sim_parity_3ds_test PROPERTY CXX_STANDARD 98)
 target_compile_options(sim_parity_3ds_test PRIVATE -ffp-contract=off -Wall -Wextra)
 target_include_directories(sim_parity_3ds_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/sim_parity)
 add_test(NAME sim_parity_3ds COMMAND sim_parity_3ds_test)
+
+# Verify Core 2 water, grass, and shadow jobs match main-thread output and handle concurrency/fallback
+add_executable(core2_jobs_3ds_test
+  core2_jobs_3ds.cpp
+  ../source/core2_jobs_3ds.cpp
+  ../source/water_job_3ds.cpp
+  ../source/grass_job_3ds.cpp
+  ../source/shadow_job_3ds.cpp)
+set_property(TARGET core2_jobs_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(core2_jobs_3ds_test PRIVATE stubs ../include)
+target_link_libraries(core2_jobs_3ds_test PRIVATE Threads::Threads)
+if(NOT APPLE)
+  target_link_libraries(core2_jobs_3ds_test PRIVATE m)
+endif()
+add_test(NAME core2_jobs_3ds COMMAND core2_jobs_3ds_test)

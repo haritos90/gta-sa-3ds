@@ -300,12 +300,12 @@ const RpMesh *BatchMesh(RpAtomic *atomic, RpGeometry *geometry)
     return mesh;
 }
 
-// Model vertices at the plant's frame, camera-relative
+// Model vertices at the given matrix, camera-relative
 // - returns whether any colour has alpha
 // - prelit white, the usual case, takes the tint as is
-bool TransformPlant(PortWorldVertex *__restrict out, RpAtomic *atomic, RpGeometry *geometry, RpMaterial *material)
+bool TransformPlantMatrix(PortWorldVertex *__restrict out, const RwMatrix *ltm, RpGeometry *geometry,
+                          RpMaterial *material)
 {
-    const RwMatrix *ltm = RwFrameGetLTM(RpAtomicGetFrame(atomic));
     const RwV3d &origin = *PortRenderViewOrigin();
     const float rx = ltm->right.x, ry = ltm->right.y, rz = ltm->right.z;
     const float ux = ltm->up.x, uy = ltm->up.y, uz = ltm->up.z;
@@ -352,7 +352,7 @@ bool TransformPlant(PortWorldVertex *__restrict out, RpAtomic *atomic, RpGeometr
     return all.alpha != 255;
 }
 
-bool Add(RpAtomic *atomic)
+bool AddWithMatrix(RpAtomic *atomic, const RwMatrix *explicitLtm)
 {
     RpGeometry *geometry = RpAtomicGetGeometry(atomic);
     const RpMesh *mesh = BatchMesh(atomic, geometry);
@@ -390,7 +390,8 @@ bool Add(RpAtomic *atomic)
     Group &target = groups[group];
     bool timing = ++transforms % TIMING_SAMPLE == 0;
     unsigned long long start = timing ? PortCountersNow() : 0;
-    bool alpha = TransformPlant(vertices, atomic, geometry, material);
+    const RwMatrix *ltm = explicitLtm ? explicitLtm : RwFrameGetLTM(RpAtomicGetFrame(atomic));
+    bool alpha = TransformPlantMatrix(vertices, ltm, geometry, material);
     if (timing) {
         transformTicks += PortCountersNow() - start;
         timedTransforms++;
@@ -845,7 +846,36 @@ bool PortGrassAdd(RpAtomic *atomic)
 {
     // Flush any queued retained grass before drawing batched plants.
     DrawKept();
-    bool queued = active && Add(atomic);
+    bool queued = active && AddWithMatrix(atomic, NULL);
+    if (queued)
+        batched++;
+    else
+        alone++;
+    return queued;
+}
+
+bool PortGrassAddPlaced(RpAtomic *atomic, const RwV3d *position, float scaleXY, float scaleZ, float bending)
+{
+    DrawKept();
+    if (!active || !atomic || !position) {
+        alone++;
+        return false;
+    }
+    RwFrame *framePtr = RpAtomicGetFrame(atomic);
+    if (!framePtr || RwFrameGetParent(framePtr)) {
+        DrawQueued();
+        alone++;
+        return false;
+    }
+    RwMatrix placed;
+    memset(&placed, 0, sizeof(placed));
+    placed.right.x = scaleXY;
+    placed.up.y = scaleXY;
+    placed.at.x = bending;
+    placed.at.y = bending;
+    placed.at.z = scaleZ;
+    placed.pos = *position;
+    bool queued = AddWithMatrix(atomic, &placed);
     if (queued)
         batched++;
     else

@@ -267,6 +267,46 @@ void CheckGroupCapacityFlush()
     CHECK(recordedDrawCount == MAX_GROUPS + 1);
 }
 
+// Verify PortGrassAddPlaced matches PortGrassAdd identically without touching the frame matrix.
+void CheckPlacedMatchesFrameAdd()
+{
+    RwTexture texA;
+    memset(&texA, 0, sizeof(texA));
+    TestPlant plantFrame;
+    TestPlant plantPlaced;
+    InitTestPlant(&plantFrame, &texA, 4, 4, 180);
+    InitTestPlant(&plantPlaced, &texA, 4, 4, 180);
+
+    plantFrame.frame.ltm.right.x = 1.25f;
+    plantFrame.frame.ltm.up.y = 1.25f;
+    plantFrame.frame.ltm.at.x = 0.03f;
+    plantFrame.frame.ltm.at.y = 0.03f;
+    plantFrame.frame.ltm.at.z = 1.75f;
+    plantFrame.frame.ltm.pos.x = 12.0f;
+    plantFrame.frame.ltm.pos.y = -4.5f;
+    plantFrame.frame.ltm.pos.z = 3.25f;
+
+    PortWorldVertex vertsFrame[4];
+    PortWorldVertex vertsPlaced[4];
+
+    PortGrassSetMode(PORT_GRASS_GROUPS);
+    ResetFrameState();
+    PortGrassBegin();
+    CHECK(PortGrassAdd(&plantFrame.atomic));
+    memcpy(vertsFrame, transientBuffer, sizeof(vertsFrame));
+    PortGrassFlush();
+
+    ResetFrameState();
+    PortGrassBegin();
+    RwV3d pos = {12.0f, -4.5f, 3.25f};
+    CHECK(PortGrassAddPlaced(&plantPlaced.atomic, &pos, 1.25f, 1.75f, 0.03f));
+    memcpy(vertsPlaced, transientBuffer, sizeof(vertsPlaced));
+    PortGrassFlush();
+
+    CHECK(memcmp(vertsFrame, vertsPlaced, sizeof(vertsFrame)) == 0);
+    CHECK(plantPlaced.frame.ltm.pos.x == 0.0f && plantPlaced.frame.ltm.pos.y == 0.0f);
+}
+
 }  // namespace
 
 extern "C" void *linearAlloc(size_t)
@@ -333,6 +373,7 @@ int main()
     CheckExplicitRunsMode();
     CheckPerPlantMode();
     CheckGroupCapacityFlush();
+    CheckPlacedMatchesFrameAdd();
 
     if (failures) {
         printf("%d checks failed\n", failures);

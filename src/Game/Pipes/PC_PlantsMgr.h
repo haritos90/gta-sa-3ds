@@ -143,6 +143,9 @@ public:
     static bool8 Update(const CVector &cameraPos);
     static bool8 PreUpdateOnceForNewCameraPos(const CVector &newCameraPos);
     static void Render();
+#ifdef PLATFORM_3DS
+    static void PortKickGrassJob();
+#endif
     static void UpdateAmbientColor();
 private:
     static float CalculateWindBending();

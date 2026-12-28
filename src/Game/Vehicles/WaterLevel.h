@@ -292,6 +292,9 @@ public:
                                             float *pBigWaves, float *pSmallWaves);
     static bool TestLineAgainstWater(CVector StartCoors, CVector EndCoors, CVector *pPenetrationPoint);
     static void PreRenderWater();
+#ifdef PLATFORM_3DS
+    static void PortKickWaterJob();
+#endif
     static void RenderSeaBedSegment(Int32 BlockX, Int32 BlockY, float MinX, float MaxX, float MinY, float MaxY);
     static void RenderDetailedSeaBedSegment(Int32 BlockX, Int32 BlockY, float MinX, float MaxX, float MinY, float MaxY);
     static void RenderWater();

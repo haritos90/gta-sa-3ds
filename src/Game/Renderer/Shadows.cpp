@@ -37,8 +37,10 @@
 #include "../RwStuff/TxdStore.h"
 #include "../Core/ModelIds.h"
 #ifdef PLATFORM_3DS
+#include "core2_jobs_3ds.h"
 #include "render_hooks_3ds.h"
 #include "shadow_atlas_3ds.h"
+#include "shadow_job_3ds.h"
 #include "sharp_shadow_3ds.h"
 #include "vfx_settings_3ds.h"
 #endif
@@ -1156,6 +1158,346 @@ void CShadows::SetRenderModeForShadowType(UInt8 ShadowType)
 // PC has no skipDraw or useFullAlpha and takes no argument (Android's renderAdditive; Main.cpp's calls push nothing):
 // every shadow is drawn and the list is always emptied.
 // It adds a pass that draws each shadow stored OnWater onto the water's waves, in 2 by 2 quads
+#ifdef PLATFORM_3DS
+typedef char PortShadowColVertSizeCheck[sizeof(CollisionVector) == sizeof(PortShadowColVert) ? 1 : -1];
+typedef char PortShadowColTriSizeCheck[sizeof(CColTriangle) == sizeof(PortShadowColTri) ? 1 : -1];
+typedef char PortShadowColPlaneSizeCheck[sizeof(CColTrianglePlane) == sizeof(PortShadowColPlane) ? 1 : -1];
+
+static bool PortShadowCollectEntity(CEntity *pEntity, float XMin, float YMin, float XMax, float YMax,
+                                    float shadowZ, float shadowZMin, bool checkDontCast, bool checkUp,
+                                    PortShadowFrameBuffers *buf, int32 &candCount, int32 &secCount)
+{
+    if (pEntity->GetScanCode() == CWorld::GetCurrentScanCode())
+        return true;
+    pEntity->SetScanCode(CWorld::GetCurrentScanCode());
+    if (!pEntity->GetUsesCollision() || !pEntity->IsInCurrentArea())
+        return true;
+    if (checkDontCast && pEntity->m_nFlags.bDontCastShadowsOn)
+        return true;
+    if (checkUp && pEntity->GetUp().z <= 0.97f)
+        return true;
+    if (PortShadowSphereRejectXY(pEntity, XMin, YMin, XMax, YMax))
+        return true;
+
+    CColModel *pColModel = &CModelInfo::GetColModel(pEntity->GetModelIndex());
+    const float entityZ = pEntity->GetPosition().z;
+    if (!(shadowZMin < entityZ + pColModel->GetBoundBoxMax().z && entityZ + pColModel->GetBoundBoxMin().z < shadowZ))
+        return true;
+    CRect boundRect = pEntity->GetBoundRect();
+    if (!(XMin < boundRect.right && XMax > boundRect.left && YMin < boundRect.top && YMax > boundRect.bottom))
+        return true;
+    CCollisionData *pColData = pColModel->GetCollisionData();
+    if (!pColData || pColData->m_nNoOfTriangles == 0)
+        return true;
+
+    CCollision::CalculateTrianglePlanes(pColModel);
+    const int32 numSections = pColData->m_useColModelSections ? pColData->GetNoOfColModelSections() : 0;
+    if (candCount >= buf->maxCandidates || secCount + numSections > buf->maxSections)
+        return false;
+
+    PortShadowCandidate &cand = buf->candidates[candCount++];
+    if (pEntity->HasFullTransform())
+    {
+        const CMatrix &mat = *pEntity->m_pMat;
+        cand.entRight[0] = mat.GetRight().x;
+        cand.entRight[1] = mat.GetRight().y;
+        cand.entRight[2] = mat.GetRight().z;
+        cand.entForward[0] = mat.GetForward().x;
+        cand.entForward[1] = mat.GetForward().y;
+        cand.entForward[2] = mat.GetForward().z;
+        cand.entUp[0] = mat.GetUp().x;
+        cand.entUp[1] = mat.GetUp().y;
+        cand.entUp[2] = mat.GetUp().z;
+        cand.entPos[0] = mat.GetTranslate().x;
+        cand.entPos[1] = mat.GetTranslate().y;
+        cand.entPos[2] = mat.GetTranslate().z;
+        cand.hasFullMat = 1;
+    }
+    else
+    {
+        const float heading = pEntity->m_transform.GetHeading();
+        float c = 1.0f;
+        float s = 0.0f;
+        if (heading != 0.0f)
+        {
+            c = CMaths::Cos(heading);
+            s = CMaths::Sin(heading);
+        }
+        cand.entRight[0] = c;
+        cand.entRight[1] = s;
+        cand.entRight[2] = 0.0f;
+        cand.entForward[0] = -s;
+        cand.entForward[1] = c;
+        cand.entForward[2] = 0.0f;
+        cand.entUp[0] = 0.0f;
+        cand.entUp[1] = 0.0f;
+        cand.entUp[2] = 1.0f;
+        const CVector pos = pEntity->m_transform.GetTranslate();
+        cand.entPos[0] = pos.x;
+        cand.entPos[1] = pos.y;
+        cand.entPos[2] = pos.z;
+        cand.hasFullMat = 0;
+    }
+    cand.useSections = pColData->m_useColModelSections ? 1 : 0;
+    cand.numSections = (uint16_t)numSections;
+    cand.firstSection = secCount;
+    for (int32 i = 0; i < numSections; i++)
+    {
+        const CColModelSection &sec = pColData->GetColModelSection(i);
+        PortShadowSection &dst = buf->sections[secCount++];
+        dst.minX = sec.bb.m_vecMin.x;
+        dst.minY = sec.bb.m_vecMin.y;
+        dst.minZ = sec.bb.m_vecMin.z;
+        dst.maxX = sec.bb.m_vecMax.x;
+        dst.maxY = sec.bb.m_vecMax.y;
+        dst.maxZ = sec.bb.m_vecMax.z;
+        dst.startIndex = sec.startIndex;
+        dst.endIndex = sec.endIndex;
+    }
+    cand.verts = (const PortShadowColVert *)pColData->m_pTriCompressedVectorArray;
+    cand.tris = (const PortShadowColTri *)pColData->m_pTriangleArray;
+    cand.planes = (const PortShadowColPlane *)pColData->m_pTrianglePlaneArray;
+    cand.numTris = pColData->m_nNoOfTriangles;
+    return true;
+}
+
+void CShadows::PortKickShadowJob()
+{
+    if (!PortCore2JobsAvailable() || ShadowsStoredToBeRendered == 0 || CMirrors::bRenderingReflection)
+        return;
+
+    PortShadowFrameBuffers *buf = PortShadowJobAcquireBuffers();
+    if (!buf)
+        return;
+
+    UpdateShadowLightingCache();
+    buf->input.dayNightMult = s_shadowDayNightMult;
+    buf->input.dayScale = s_shadowDayScale;
+    buf->input.nightScale = s_shadowNightScale;
+    buf->input.maskColorDaylight =
+        !CTimeCycle::m_bExtraColourOn
+            ? PortSharpShadowDaylightFactor(CTimeCycle::m_VectorToSun[CTimeCycle::m_CurrentStoredValue].z,
+                                            CTimeCycle::GetShadowStrength())
+            : 0.0f;
+    buf->input.maskColorMaxIndices = PORT_SHADOW_MASKCOLOR_MAX_INDICES;
+
+    const bool stereoActive = PortRenderStereoActive();
+    const CVector stereoCamPos = TheCamera.GetPosition();
+    const float stereoMaxDist = STATIC_SHADOW_DEFAULT_DRAW_DIST * 0.75f;
+    const float stereoMaxDistSqr = stereoMaxDist * stereoMaxDist;
+    const float stereoFadeStart = stereoMaxDist * 0.75f;
+    const float stereoFadeStartSqr = stereoFadeStart * stereoFadeStart;
+    const float stereoInvFadeSpan = 1.0f / (stereoMaxDist - stereoFadeStart);
+
+    bool visited[MAX_STORED_SHADOWS];
+    memset(visited, 0, sizeof(visited));
+    int32 shadowCount = 0;
+    int32 candCount = 0;
+    int32 secCount = 0;
+
+    for (int32 ShadowNum = 0; ShadowNum < ShadowsStoredToBeRendered; ShadowNum++)
+    {
+        if (visited[ShadowNum])
+            continue;
+        if (!asShadowsStored[ShadowNum].OnWater)
+        {
+            if (stereoActive && !asShadowsStored[ShadowNum].bIsPlayer &&
+                asShadowsStored[ShadowNum].pTex != gpShadowHeliTex &&
+                asShadowsStored[ShadowNum].pTex != gpShadowBaronTex)
+            {
+                const float dx = asShadowsStored[ShadowNum].Coors.x - stereoCamPos.x;
+                const float dy = asShadowsStored[ShadowNum].Coors.y - stereoCamPos.y;
+                if (dx * dx + dy * dy > stereoMaxDistSqr)
+                {
+                    visited[ShadowNum] = true;
+                    buf->culled[ShadowNum] = 1;
+                    continue;
+                }
+            }
+            if (!PortIsShadowVisible(asShadowsStored[ShadowNum].Coors, asShadowsStored[ShadowNum].ForwardX,
+                                     asShadowsStored[ShadowNum].ForwardY, asShadowsStored[ShadowNum].SideX,
+                                     asShadowsStored[ShadowNum].SideY, asShadowsStored[ShadowNum].ShadowDepth))
+            {
+                visited[ShadowNum] = true;
+                buf->culled[ShadowNum] = 1;
+                continue;
+            }
+        }
+        if (buf->numGroups >= PORT_SHADOW_MAX_GROUPS)
+            break;
+        PortShadowGroup &group = buf->groups[buf->numGroups++];
+        group.shadowType = asShadowsStored[ShadowNum].Type;
+        group.texturePtr = asShadowsStored[ShadowNum].pTex;
+        group.firstShadow = shadowCount;
+        group.numShadows = 0;
+        group.lastStoredIndex = (uint8_t)ShadowNum;
+
+        for (int32 RenderShadowNum = ShadowNum; RenderShadowNum < ShadowsStoredToBeRendered; RenderShadowNum++)
+        {
+            if (asShadowsStored[ShadowNum].Type != asShadowsStored[RenderShadowNum].Type ||
+                asShadowsStored[ShadowNum].pTex != asShadowsStored[RenderShadowNum].pTex ||
+                visited[RenderShadowNum])
+                continue;
+            if (RenderShadowNum != ShadowNum && !asShadowsStored[RenderShadowNum].OnWater)
+            {
+                if (stereoActive && !asShadowsStored[RenderShadowNum].bIsPlayer &&
+                    asShadowsStored[RenderShadowNum].pTex != gpShadowHeliTex &&
+                    asShadowsStored[RenderShadowNum].pTex != gpShadowBaronTex)
+                {
+                    const float dx = asShadowsStored[RenderShadowNum].Coors.x - stereoCamPos.x;
+                    const float dy = asShadowsStored[RenderShadowNum].Coors.y - stereoCamPos.y;
+                    if (dx * dx + dy * dy > stereoMaxDistSqr)
+                    {
+                        visited[RenderShadowNum] = true;
+                        buf->culled[RenderShadowNum] = 1;
+                        continue;
+                    }
+                }
+                if (!PortIsShadowVisible(asShadowsStored[RenderShadowNum].Coors,
+                                         asShadowsStored[RenderShadowNum].ForwardX,
+                                         asShadowsStored[RenderShadowNum].ForwardY,
+                                         asShadowsStored[RenderShadowNum].SideX,
+                                         asShadowsStored[RenderShadowNum].SideY,
+                                         asShadowsStored[RenderShadowNum].ShadowDepth))
+                {
+                    visited[RenderShadowNum] = true;
+                    buf->culled[RenderShadowNum] = 1;
+                    continue;
+                }
+            }
+
+            visited[RenderShadowNum] = true;
+            group.lastStoredIndex = (uint8_t)RenderShadowNum;
+            CStoredShadow *pShadow = &asShadowsStored[RenderShadowNum];
+            if (shadowCount >= buf->maxShadows)
+            {
+                buf->overflowedShadow[RenderShadowNum] = 1;
+                continue;
+            }
+
+            Int16 shadBrightness = pShadow->Brightness;
+            UInt8 shadRed = pShadow->Red;
+            UInt8 shadGreen = pShadow->Green;
+            UInt8 shadBlue = pShadow->Blue;
+            if (stereoActive && !pShadow->OnWater && !pShadow->bIsPlayer && pShadow->pTex != gpShadowHeliTex &&
+                pShadow->pTex != gpShadowBaronTex)
+            {
+                const float sdx = pShadow->Coors.x - stereoCamPos.x;
+                const float sdy = pShadow->Coors.y - stereoCamPos.y;
+                const float sDistSqr = sdx * sdx + sdy * sdy;
+                if (sDistSqr > stereoFadeStartSqr)
+                {
+                    float sFade = 1.0f - (CMaths::Sqrt(sDistSqr) - stereoFadeStart) * stereoInvFadeSpan;
+                    if (sFade < 0.0f)
+                        sFade = 0.0f;
+                    shadBrightness = (Int16)(shadBrightness * sFade);
+                    if (pShadow->Type == SHAD_TYPE_ADDITIVE || pShadow->Type == SHAD_TYPE_MASKCOLOR)
+                    {
+                        shadRed = (UInt8)(shadRed * sFade);
+                        shadGreen = (UInt8)(shadGreen * sFade);
+                        shadBlue = (UInt8)(shadBlue * sFade);
+                    }
+                }
+            }
+
+            const float maxDeltaX = CMaths::Abs(pShadow->ForwardX) + CMaths::Abs(pShadow->SideX);
+            const float maxDeltaY = CMaths::Abs(pShadow->ForwardY) + CMaths::Abs(pShadow->SideY);
+            const float xMin = pShadow->Coors.x - maxDeltaX;
+            const float xMax = pShadow->Coors.x + maxDeltaX;
+            const float yMin = pShadow->Coors.y - maxDeltaY;
+            const float yMax = pShadow->Coors.y + maxDeltaY;
+            const int32 nLeft = MAX((Int32)SECTOR_FROM_COORD(xMin), 0);
+            const int32 nBottom = MAX((Int32)SECTOR_FROM_COORD(yMin), 0);
+            const int32 nRight = MIN((Int32)SECTOR_FROM_COORD(xMax), NUM_SECTORS_X - 1);
+            const int32 nTop = MIN((Int32)SECTOR_FROM_COORD(yMax), NUM_SECTORS_Y - 1);
+
+            const int32 firstCand = candCount;
+            const int32 savedSec = secCount;
+            const bool isRealTime = pShadow->pRealTimeShadow != NULL;
+            const bool isPlayer = pShadow->bIsPlayer != 0;
+            const bool checkDontCast = isRealTime || !isPlayer;
+            const bool checkUp = !isRealTime;
+            bool overflow = false;
+
+            CWorld::AdvanceCurrentScanCode();
+            for (int32 ly = nBottom; ly <= nTop && !overflow; ly++)
+            {
+                for (int32 lx = nLeft; lx <= nRight && !overflow; lx++)
+                {
+                    CSector &sector = CWorld::GetSector(lx, ly);
+                    CPtrNode *pNode = sector.GetOverlapBuildingPtrList().GetHeadPtr();
+                    while (pNode)
+                    {
+                        CEntity *pEntity = (CEntity *)pNode->GetPtr();
+                        pNode = pNode->GetNextPtr();
+                        if (!PortShadowCollectEntity(pEntity, xMin, yMin, xMax, yMax, pShadow->Coors.z,
+                                                     pShadow->Coors.z - pShadow->ShadowDepth, checkDontCast, checkUp,
+                                                     buf, candCount, secCount))
+                        {
+                            overflow = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            PortShadowSpec &spec = buf->shadows[shadowCount++];
+            group.numShadows++;
+            memset(&spec, 0, sizeof(spec));
+            spec.posX = pShadow->Coors.x;
+            spec.posY = pShadow->Coors.y;
+            spec.posZ = pShadow->Coors.z;
+            spec.forwardX = pShadow->ForwardX;
+            spec.forwardY = pShadow->ForwardY;
+            spec.sideX = pShadow->SideX;
+            spec.sideY = pShadow->SideY;
+            spec.shadowDepth = pShadow->ShadowDepth;
+            spec.textureScale = pShadow->TextureScale;
+            spec.brightness = shadBrightness;
+            spec.shadowType = isRealTime ? SHAD_TYPE_MASKCOLOR : asShadowsStored[ShadowNum].Type;
+            spec.red = shadRed;
+            spec.green = shadGreen;
+            spec.blue = shadBlue;
+            spec.isMaskColor = (spec.shadowType == SHAD_TYPE_MASKCOLOR) ? 1 : 0;
+            spec.storedIndex = (uint8_t)RenderShadowNum;
+            if (isRealTime)
+            {
+                spec.uniformShade = pShadow->pRealTimeShadow->m_bUniformShade ? 1 : 0;
+                spec.atlasSlotIndex = (int8_t)pShadow->pRealTimeShadow->m_atlasSlotIndex;
+                spec.uvMinU = pShadow->pRealTimeShadow->m_fUvMinU;
+                spec.uvMinV = pShadow->pRealTimeShadow->m_fUvMinV;
+                spec.uvMaxU = pShadow->pRealTimeShadow->m_fUvMaxU;
+                spec.uvMaxV = pShadow->pRealTimeShadow->m_fUvMaxV;
+            }
+            else
+            {
+                spec.atlasSlotIndex = -1;
+            }
+            if (overflow)
+            {
+                candCount = firstCand;
+                secCount = savedSec;
+                spec.firstCandidate = firstCand;
+                spec.numCandidates = 0;
+                buf->overflowedShadow[RenderShadowNum] = 1;
+            }
+            else
+            {
+                spec.firstCandidate = firstCand;
+                spec.numCandidates = candCount - firstCand;
+            }
+        }
+    }
+
+    if (shadowCount == 0)
+        return;
+    buf->input.numShadows = shadowCount;
+    buf->input.numCandidates = candCount;
+    buf->input.numSections = secCount;
+    PortShadowJobSubmit(buf);
+}
+#endif
+
 void CShadows::RenderStoredShadows()
 {
     CVector ShadowPos;
@@ -1182,6 +1524,167 @@ void CShadows::RenderStoredShadows()
 
     for (int32 ShadowNum = 0; ShadowNum < ShadowsStoredToBeRendered; ShadowNum++)
         asShadowsStored[ShadowNum].bRendered = false;
+
+#ifdef PLATFORM_3DS
+    PortShadowFrameBuffers *shadowJob = CMirrors::bRenderingReflection ? NULL : PortShadowJobTakeAndJoin();
+    if (shadowJob)
+    {
+        for (int32 i = 0; i < ShadowsStoredToBeRendered; i++)
+        {
+            if (shadowJob->culled[i])
+                asShadowsStored[i].bRendered = true;
+        }
+        int32 groupIdx = 0;
+        for (int32 ShadowNum = 0; ShadowNum < ShadowsStoredToBeRendered; ShadowNum++)
+        {
+            if (!asShadowsStored[ShadowNum].bRendered && groupIdx < shadowJob->numGroups)
+            {
+                const PortShadowGroup &group = shadowJob->groups[groupIdx++];
+                SetRenderModeForShadowType(group.shadowType);
+                RwRenderStateSet(rwRENDERSTATETEXTURERASTER, RwTextureGetRaster((RwTexture *)group.texturePtr));
+                for (int32 s = 0; s < group.numShadows; s++)
+                {
+                    const int32 slot = group.firstShadow + s;
+                    const PortShadowSpec &spec = shadowJob->shadows[slot];
+                    const PortShadowResult &res = shadowJob->output.results[slot];
+                    CStoredShadow *pShadow = &asShadowsStored[spec.storedIndex];
+                    ShadowPos = pShadow->Coors;
+                    if (shadowJob->overflowedShadow[spec.storedIndex] || res.overflow)
+                    {
+                        MaxDeltaX = CMaths::Abs(pShadow->ForwardX) + CMaths::Abs(pShadow->SideX);
+                        MaxDeltaY = CMaths::Abs(pShadow->ForwardY) + CMaths::Abs(pShadow->SideY);
+                        const float xMin = ShadowPos.x - MaxDeltaX;
+                        const float xMax = ShadowPos.x + MaxDeltaX;
+                        const float yMin = ShadowPos.y - MaxDeltaY;
+                        const float yMax = ShadowPos.y + MaxDeltaY;
+                        const int32 nLeft = MAX((Int32)SECTOR_FROM_COORD(xMin), 0);
+                        const int32 nBottom = MAX((Int32)SECTOR_FROM_COORD(yMin), 0);
+                        const int32 nRight = MIN((Int32)SECTOR_FROM_COORD(xMax), NUM_SECTORS_X - 1);
+                        const int32 nTop = MIN((Int32)SECTOR_FROM_COORD(yMax), NUM_SECTORS_Y - 1);
+                        CWorld::AdvanceCurrentScanCode();
+                        s_maskColorIndicesEmitted = 0;
+                        s_activeRealTimeShadow = pShadow->pRealTimeShadow;
+                        for (int32 ly = nBottom; ly <= nTop; ly++)
+                        {
+                            for (int32 lx = nLeft; lx <= nRight; lx++)
+                            {
+                                CSector &sector = CWorld::GetSector(lx, ly);
+                                if (pShadow->pRealTimeShadow)
+                                {
+                                    CastRealTimeShadowSectorList(
+                                        sector.GetOverlapBuildingPtrList(), xMin, yMin, xMax, yMax, &ShadowPos,
+                                        pShadow->ForwardX, pShadow->ForwardY, pShadow->SideX, pShadow->SideY,
+                                        spec.brightness, spec.red, spec.green, spec.blue, pShadow->ShadowDepth,
+                                        pShadow->TextureScale, NULL, pShadow->pRealTimeShadow, &lightingMult);
+                                }
+                                else if (pShadow->bIsPlayer)
+                                {
+                                    CastPlayerShadowSectorList(
+                                        sector.GetOverlapBuildingPtrList(), xMin, yMin, xMax, yMax, &ShadowPos,
+                                        pShadow->ForwardX, pShadow->ForwardY, pShadow->SideX, pShadow->SideY,
+                                        spec.brightness, spec.red, spec.green, spec.blue, pShadow->ShadowDepth,
+                                        pShadow->TextureScale, NULL, &lightingMult, group.shadowType);
+                                }
+                                else
+                                {
+                                    CastShadowSectorList(sector.GetOverlapBuildingPtrList(), xMin, yMin, xMax, yMax,
+                                                         &ShadowPos, pShadow->ForwardX, pShadow->ForwardY,
+                                                         pShadow->SideX, pShadow->SideY, spec.brightness, spec.red,
+                                                         spec.green, spec.blue, pShadow->ShadowDepth,
+                                                         pShadow->TextureScale, NULL, &lightingMult, group.shadowType);
+                                }
+                            }
+                        }
+                        s_activeRealTimeShadow = NULL;
+                    }
+                    else
+                    {
+                        for (int32 p = 0; p < res.numPolys; p++)
+                        {
+                            const PortShadowPoly &poly = shadowJob->output.polys[res.firstPoly + p];
+                            const PortShadowVertex *src = shadowJob->output.verts + poly.firstVert;
+                            const int32 numIndices = (poly.numVerts - 2) * 3;
+                            RwIm3DVertex *pVertices;
+                            RwImVertexIndex *pIndices;
+                            RenderBuffer::StartStoring(numIndices, poly.numVerts, &pIndices, &pVertices);
+                            for (int32 c = 0; c < poly.numVerts; c++)
+                            {
+                                RwIm3DVertexSetRGBA(&pVertices[c], src[c].r, src[c].g, src[c].b, src[c].a);
+                                RwIm3DVertexSetU(&pVertices[c], src[c].u);
+                                RwIm3DVertexSetV(&pVertices[c], src[c].v);
+                                RwIm3DVertexSetPos(&pVertices[c], src[c].x, src[c].y, src[c].z);
+                            }
+                            for (int32 c = 0; c < numIndices; c++)
+                                pIndices[c] = ShadowIndexList[c];
+                            RenderBuffer::StopStoring();
+                        }
+                    }
+                    pShadow->bRendered = true;
+                }
+                RenderBuffer::RenderStuffInBuffer();
+            }
+
+            if (asShadowsStored[ShadowNum].OnWater)
+            {
+                float WaterZ, BigWaves, SmallWaves;
+                if (CWaterLevel::GetWaterLevelNoWaves(ShadowPos.x, ShadowPos.y, ShadowPos.z, &WaterZ, &BigWaves,
+                                                      &SmallWaves) &&
+                    WaterZ < asShadowsStored[ShadowNum].Coors.z)
+                {
+                    MaxDeltaX = CMaths::Abs(asShadowsStored[ShadowNum].ForwardX) +
+                                CMaths::Abs(asShadowsStored[ShadowNum].SideX);
+                    MaxDeltaY = CMaths::Abs(asShadowsStored[ShadowNum].ForwardY) +
+                                CMaths::Abs(asShadowsStored[ShadowNum].SideY);
+                    Int32 MinX = (Int32)CMaths::Floor((asShadowsStored[ShadowNum].Coors.x - MaxDeltaX) * 0.5f) * 2;
+                    Int32 MinY = (Int32)CMaths::Floor((asShadowsStored[ShadowNum].Coors.y - MaxDeltaY) * 0.5f) * 2;
+                    Int32 MaxX = (Int32)CMaths::Ceil((asShadowsStored[ShadowNum].Coors.x + MaxDeltaX) * 0.5f) * 2;
+                    Int32 MaxY = (Int32)CMaths::Ceil((asShadowsStored[ShadowNum].Coors.y + MaxDeltaY) * 0.5f) * 2;
+                    float ForwardSqr = asShadowsStored[ShadowNum].ForwardX * asShadowsStored[ShadowNum].ForwardX +
+                                       asShadowsStored[ShadowNum].ForwardY * asShadowsStored[ShadowNum].ForwardY;
+                    float SideSqr = asShadowsStored[ShadowNum].SideX * asShadowsStored[ShadowNum].SideX +
+                                    asShadowsStored[ShadowNum].SideY * asShadowsStored[ShadowNum].SideY;
+                    RenderBuffer::ClearRenderBuffer();
+                    for (Int32 X = MinX; X <= MaxX; X += 2)
+                    {
+                        for (Int32 Y = MinY; Y <= MaxY; Y += 2)
+                        {
+                            RwImVertexIndex *pIndex;
+                            RwIm3DVertex *pVertex;
+                            RenderBuffer::StartStoring(6, 4, &pIndex, &pVertex);
+                            float Z = WaterZ;
+                            CWaterLevel::AddWaveToResult(X, Y, &Z, BigWaves, SmallWaves);
+                            WATER_SHADOW_VERTEX(0, X, Y);
+                            Z = WaterZ;
+                            CWaterLevel::AddWaveToResult(X + 2, Y, &Z, BigWaves, SmallWaves);
+                            WATER_SHADOW_VERTEX(1, X + 2, Y);
+                            Z = WaterZ;
+                            CWaterLevel::AddWaveToResult(X, Y + 2, &Z, BigWaves, SmallWaves);
+                            WATER_SHADOW_VERTEX(2, X, Y + 2);
+                            Z = WaterZ;
+                            CWaterLevel::AddWaveToResult(X + 2, Y + 2, &Z, BigWaves, SmallWaves);
+                            WATER_SHADOW_VERTEX(3, X + 2, Y + 2);
+                            pIndex[0] = 0;
+                            pIndex[1] = 1;
+                            pIndex[2] = 2;
+                            pIndex[3] = 1;
+                            pIndex[4] = 3;
+                            pIndex[5] = 2;
+                            RenderBuffer::StopStoring();
+                        }
+                    }
+                    RenderBuffer::RenderStuffInBuffer();
+                }
+            }
+        }
+        RwRenderStateSet(rwRENDERSTATEVERTEXALPHAENABLE, (void *)FALSE);
+        RwRenderStateSet(rwRENDERSTATEZWRITEENABLE, (void *)TRUE);
+        RwRenderStateSet(rwRENDERSTATEZTESTENABLE, (void *)TRUE);
+        RwRenderStateSet(rwRENDERSTATETEXTUREADDRESS, (void *)rwTEXTUREADDRESSWRAP);
+        RwRenderStateSet(rwRENDERSTATECULLMODE, (void *)rwCULLMODECULLBACK);
+        ShadowsStoredToBeRendered = 0;
+        return;
+    }
+#endif
 
 #ifdef PLATFORM_3DS
     // Tighten stored shadow range in stereo with a smooth fade to avoid hard pop-out.

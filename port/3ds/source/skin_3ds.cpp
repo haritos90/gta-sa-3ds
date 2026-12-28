@@ -21,13 +21,16 @@ extern "C" {
 }
 
 #include "counters_3ds.h"
+#include "core2_jobs_3ds.h"
 #include "diagnostics_3ds.h"
 #include "diagnostics_screen_3ds.h"
 #include "gpu_release_3ds.h"
+#include "grass_job_3ds.h"
 #include "memory_3ds.h"
 #include "paths_3ds.h"
 #include "pipeline_3ds.h"
 #include "render_3ds.h"
+#include "shadow_job_3ds.h"
 #include "skin_3ds.h"
 #include "skin_jobs_3ds.h"
 #include "skin_palette_3ds.h"
@@ -35,6 +38,7 @@ extern "C" {
 #include "suspend_3ds.h"
 #include "threads_3ds.h"
 #include "vfx_settings_3ds.h"
+#include "water_job_3ds.h"
 
 namespace {
 
@@ -495,6 +499,7 @@ void Report()
     // Emit batched periodic skinning diagnostics and job statistics.
     PortDiagReport("skin", detail);
     ReportJobs();
+    PortCore2JobsReport();
     memset(&intervalSum, 0, sizeof(intervalSum));
     memset(&intervalPeak, 0, sizeof(intervalPeak));
     intervalFrames = 0;
@@ -821,6 +826,13 @@ void Worker(void *arg)
                 continue;
             }
         }
+        if (workerIndex == 0) {
+            u64 start = svcGetSystemTick();
+            if (PortCore2JobsRunOne()) {
+                PortThreadsBusy(threadId, start);
+                continue;
+            }
+        }
         if (__atomic_load_n(&workerCtrl.quit, __ATOMIC_ACQUIRE) ||
             PortSkinPauseActive(PortSkinPauseLoadEpoch(workerCtrl.pause[workerIndex])))
             continue;
@@ -853,6 +865,16 @@ bool StartWorker2()
     }
     PortSkinQueueSetActiveWorkers(&queue, __atomic_load_n(&workerCtrl.core3Enabled, __ATOMIC_ACQUIRE) ? 2 : 1);
     return true;
+}
+
+void WakeCore2Worker()
+{
+    PortSkinQueueWakeWorker(&queue, 0);
+}
+
+bool Core2WorkerAvail()
+{
+    return workerState == WORKER_RUNNING && !__atomic_load_n(&workerCtrl.quit, __ATOMIC_ACQUIRE);
 }
 
 // Starts the worker once; false: inline skinning
@@ -902,6 +924,7 @@ bool StartWorker()
 #endif
     core0Jobs.joinAtDraw = PortTestSkinJoinDrawRequested();
     workerState = WORKER_RUNNING;
+    PortCore2JobsSetWorkerHooks(WakeCore2Worker, Core2WorkerAvail);
     PortSkinQueueSetActiveWorkers(&queue, 1);
     if (core3Wanted)
         StartWorker2();
@@ -1764,6 +1787,7 @@ void PortSkinShutdown(void)
         unsigned long long waited = 0;
         PortSkinJobsFarJoin(&waited);
     }
+    PortCore2JobsCancelAll();
     if (workerThread || worker2Thread) {
         __atomic_store_n(&workerCtrl.quit, true, __ATOMIC_SEQ_CST);
         for (int w = 0; w < PORT_SKIN_WORKERS; w++) {
@@ -1787,6 +1811,10 @@ void PortSkinShutdown(void)
     }
     workerState = WORKER_UNTRIED;
     worker2Tried = false;
+    PortCore2JobsSetWorkerHooks(NULL, NULL);
+    PortWaterJobReleaseBuffers();
+    PortGrassJobReleaseBuffers();
+    PortShadowJobReleaseBuffers();
     __atomic_store_n(&workerCtrl.quit, false, __ATOMIC_RELEASE);
     for (int w = 0; w < PORT_SKIN_WORKERS; w++)
         PortSkinPauseInit(workerCtrl.pause[w]);
