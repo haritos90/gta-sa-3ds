@@ -134,18 +134,18 @@ extern "C" void PortAudioStatsOutputService(unsigned int readyBefore, unsigned i
     // Post-start NDSP queue empty: every wave buffer already drained
     if (!silent && primed && totalBuffers > 0 && readyBefore >= totalBuffers)
         __atomic_add_fetch(&mixerStats.outputUnderruns, 1u, __ATOMIC_RELAXED);
-    __atomic_add_fetch(&mixerStats.mixerPasses, 1u, __ATOMIC_RELAXED);
-    __atomic_add_fetch(&mixerStats.mixerBlocks, (uint32_t)mixedBlocks, __ATOMIC_RELAXED);
     RaiseMax(&mixerStats.mixerMaxUs, ClampUs(mixUs));
+    __atomic_add_fetch(&mixerStats.mixerBlocks, (uint32_t)mixedBlocks, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&mixerStats.mixerPasses, 1u, __ATOMIC_RELEASE);
 }
 
 extern "C" void PortAudioStatsStreamRefill(unsigned long long refillUs, unsigned long bytesRead,
                                            unsigned long bytesWanted)
 {
-    __atomic_add_fetch(&streamStats.streamRefills, 1u, __ATOMIC_RELAXED);
     if (bytesRead < bytesWanted)
         __atomic_add_fetch(&streamStats.streamShortRefills, 1u, __ATOMIC_RELAXED);
     RaiseMax(&streamStats.streamRefillMaxUs, ClampUs(refillUs));
+    __atomic_add_fetch(&streamStats.streamRefills, 1u, __ATOMIC_RELEASE);
 }
 
 extern "C" void PortAudioStatsStreamStarved()
@@ -167,11 +167,12 @@ extern "C" void PortAudioStatsGet(PortAudioStatsSnapshot *out)
     out->active = __atomic_load_n(&configStats.active, __ATOMIC_ACQUIRE) != 0;
     out->silentFallback = __atomic_load_n(&configStats.silent, __ATOMIC_RELAXED) != 0;
     out->openDspFallback = __atomic_load_n(&configStats.openDsp, __ATOMIC_RELAXED) != 0;
+    // Acquire pass and refill counts first so earlier counters in each pass stay ordered.
+    out->mixerPasses = __atomic_load_n(&mixerStats.mixerPasses, __ATOMIC_ACQUIRE);
+    out->mixerBlocks = __atomic_load_n(&mixerStats.mixerBlocks, __ATOMIC_ACQUIRE);
     out->outputUnderruns = __atomic_load_n(&mixerStats.outputUnderruns, __ATOMIC_RELAXED);
-    out->mixerPasses = __atomic_load_n(&mixerStats.mixerPasses, __ATOMIC_RELAXED);
-    out->mixerBlocks = __atomic_load_n(&mixerStats.mixerBlocks, __ATOMIC_RELAXED);
     out->mixerMaxUs = __atomic_load_n(&mixerStats.mixerMaxUs, __ATOMIC_RELAXED);
-    out->streamRefills = __atomic_load_n(&streamStats.streamRefills, __ATOMIC_RELAXED);
+    out->streamRefills = __atomic_load_n(&streamStats.streamRefills, __ATOMIC_ACQUIRE);
     out->streamShortRefills = __atomic_load_n(&streamStats.streamShortRefills, __ATOMIC_RELAXED);
     out->streamRefillMaxUs = __atomic_load_n(&streamStats.streamRefillMaxUs, __ATOMIC_RELAXED);
     out->streamStarved = __atomic_load_n(&streamStats.streamStarved, __ATOMIC_RELAXED);

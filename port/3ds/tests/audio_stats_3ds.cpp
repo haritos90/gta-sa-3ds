@@ -73,7 +73,9 @@ unsigned int wakeSignals;
 pthread_mutex_t ndspMutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t eventMutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t eventCond = PTHREAD_COND_INITIALIZER;
+pthread_cond_t mixerIdleCond = PTHREAD_COND_INITIALIZER;
 pthread_cond_t wakeCountCond = PTHREAD_COND_INITIALIZER;
+LightEvent *mixerWaitingEvent;
 int lastMixerPriority;
 unsigned int ndspAdds;
 unsigned int silentMixTicks;
@@ -113,19 +115,45 @@ void ResetHostStubs(Result ndspResult, Result fallbackResult)
     lastMixerPriority = -1;
     ndspAdds = 0;
     silentMixTicks = 0;
-    flushTickCost = 0;
-    dspFlushCalls = 0;
-    lastDspFlushBytes = 0;
-    wakeSignals = 0;
+    __atomic_store_n(&flushTickCost, 0ULL, __ATOMIC_RELAXED);
+    __atomic_store_n(&dspFlushCalls, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&lastDspFlushBytes, 0u, __ATOMIC_RELAXED);
     reportCount = 0;
     lastReportEvent[0] = 0;
     lastReportDetail[0] = 0;
     fakeTick = 100000ULL * TICKS_PER_US;
     fakeTimeMs = 1000;
     pthread_mutex_unlock(&ndspMutex);
+    pthread_mutex_lock(&eventMutex);
+    wakeSignals = 0;
+    mixerWaitingEvent = NULL;
+    pthread_mutex_unlock(&eventMutex);
 }
 
 void ResetHostStubs(Result ndspResult) { ResetHostStubs(ndspResult, ndspResult); }
+
+void WaitForMixerIdle()
+{
+    pthread_mutex_lock(&eventMutex);
+    while (mixerWaitingEvent == NULL)
+        pthread_cond_wait(&mixerIdleCond, &eventMutex);
+    pthread_mutex_unlock(&eventMutex);
+}
+
+void WaitForMixerStats(unsigned int targetPasses, unsigned int targetBlocks, PortAudioStatsSnapshot *out)
+{
+    // Wait until the mixer completes the pass, publishes its counters, and parks.
+    WaitForMixerIdle();
+    PortAudioStatsSnapshot snap;
+    PortAudioStatsGet(&snap);
+    for (unsigned int spin = 0; spin < 1000 && (snap.mixerPasses < targetPasses || snap.mixerBlocks < targetBlocks);
+         spin++) {
+        WaitForMixerIdle();
+        PortAudioStatsGet(&snap);
+    }
+    if (out)
+        *out = snap;
+}
 
 void WaitForNdspAdds(unsigned int target)
 {
@@ -146,14 +174,16 @@ void WaitForSilentMixes(unsigned int target)
 void StepMixerBlocks(unsigned int count)
 {
     for (unsigned int i = 0; i < count; i++) {
+        WaitForMixerIdle();
         pthread_mutex_lock(&ndspMutex);
         unsigned int before = ndspAdds;
-        queuedBufs[0]->status = NDSP_WBUF_DONE;
+        __atomic_store_n(&queuedBufs[0]->status, NDSP_WBUF_DONE, __ATOMIC_RELEASE);
         ndspAuxCallback cb = activeCallback;
         void *cbData = activeCallbackData;
         pthread_mutex_unlock(&ndspMutex);
         cb(cbData);
         WaitForNdspAdds(before + 1);
+        WaitForMixerIdle();
     }
 }
 
@@ -291,7 +321,7 @@ void TestNormalAndOutputStarved()
 {
     ResetHostStubs(0);
     // Prime fills all buffers without underrun
-    flushTickCost = 100ULL * TICKS_PER_US;
+    __atomic_store_n(&flushTickCost, 100ULL * TICKS_PER_US, __ATOMIC_RELAXED);
     LPDIRECTSOUND8 device = NULL;
     CHECK(DirectSoundCreate8(NULL, &device, NULL) == DS_OK);
     CHECK(device != NULL);
@@ -312,49 +342,60 @@ void TestNormalAndOutputStarved()
     CHECK(snap.outputUnderruns == 0);
     CHECK(snap.mixerPasses == 1);
     CHECK(snap.mixerBlocks == GTASA_3DS_AUDIO_OUTPUT_BUFFERS);
-    CHECK(dspFlushCalls == 1);
-    CHECK(lastDspFlushBytes == GTASA_3DS_AUDIO_OUTPUT_BUFFERS * GTASA_3DS_AUDIO_OUTPUT_FRAMES * 4u);
+    CHECK(__atomic_load_n(&dspFlushCalls, __ATOMIC_RELAXED) == 1);
+    CHECK(__atomic_load_n(&lastDspFlushBytes, __ATOMIC_RELAXED) ==
+          GTASA_3DS_AUDIO_OUTPUT_BUFFERS * GTASA_3DS_AUDIO_OUTPUT_FRAMES * 4u);
     CHECK(snap.mixerMaxUs >= 90);
     CHECK(snap.streamStarved == 0);
     CHECK(snap.streamOverruns == 0);
     CHECK(reportCount == 0);
 
     // One drained buffer is not starved
+    WaitForMixerIdle();
+    unsigned int passesBefore = snap.mixerPasses;
+    unsigned int blocksBefore = snap.mixerBlocks;
     pthread_mutex_lock(&ndspMutex);
     unsigned int before = ndspAdds;
-    unsigned int flushesBefore = dspFlushCalls;
-    flushTickCost = 250ULL * TICKS_PER_US;
-    queuedBufs[0]->status = NDSP_WBUF_DONE;
+    unsigned int flushesBefore = __atomic_load_n(&dspFlushCalls, __ATOMIC_RELAXED);
+    __atomic_store_n(&flushTickCost, 250ULL * TICKS_PER_US, __ATOMIC_RELAXED);
+    __atomic_store_n(&queuedBufs[0]->status, NDSP_WBUF_DONE, __ATOMIC_RELEASE);
     ndspAuxCallback cb = activeCallback;
     void *cbData = activeCallbackData;
     pthread_mutex_unlock(&ndspMutex);
     CHECK(cb != NULL);
     cb(cbData);
     WaitForNdspAdds(before + 1);
+    WaitForMixerStats(passesBefore + 1, blocksBefore + 1, &snap);
 
-    PortAudioStatsGet(&snap);
     CHECK(snap.outputUnderruns == 0);
+    CHECK(snap.mixerPasses == passesBefore + 1);
     CHECK(snap.mixerBlocks >= GTASA_3DS_AUDIO_OUTPUT_BUFFERS + 1);
-    CHECK(dspFlushCalls == flushesBefore + 1);
-    CHECK(lastDspFlushBytes == GTASA_3DS_AUDIO_OUTPUT_FRAMES * 4u);
+    CHECK(__atomic_load_n(&dspFlushCalls, __ATOMIC_RELAXED) == flushesBefore + 1);
+    CHECK(__atomic_load_n(&lastDspFlushBytes, __ATOMIC_RELAXED) == GTASA_3DS_AUDIO_OUTPUT_FRAMES * 4u);
     CHECK(snap.streamStarved == 0);
     CHECK(snap.streamOverruns == 0);
 
     // All drained buffers count one underrun and flush as one contiguous span
+    WaitForMixerIdle();
+    passesBefore = snap.mixerPasses;
+    blocksBefore = snap.mixerBlocks;
     pthread_mutex_lock(&ndspMutex);
     before = ndspAdds;
-    flushesBefore = dspFlushCalls;
-    flushTickCost = 500ULL * TICKS_PER_US;
+    flushesBefore = __atomic_load_n(&dspFlushCalls, __ATOMIC_RELAXED);
+    __atomic_store_n(&flushTickCost, 500ULL * TICKS_PER_US, __ATOMIC_RELAXED);
     for (unsigned int i = 0; i < GTASA_3DS_AUDIO_OUTPUT_BUFFERS; i++)
-        queuedBufs[i]->status = NDSP_WBUF_DONE;
+        __atomic_store_n(&queuedBufs[i]->status, NDSP_WBUF_DONE, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&ndspMutex);
     cb(cbData);
     WaitForNdspAdds(before + GTASA_3DS_AUDIO_OUTPUT_BUFFERS);
+    WaitForMixerStats(passesBefore + 1, blocksBefore + GTASA_3DS_AUDIO_OUTPUT_BUFFERS, &snap);
 
-    PortAudioStatsGet(&snap);
     CHECK(snap.outputUnderruns == 1);
-    CHECK(dspFlushCalls == flushesBefore + 1);
-    CHECK(lastDspFlushBytes == GTASA_3DS_AUDIO_OUTPUT_BUFFERS * GTASA_3DS_AUDIO_OUTPUT_FRAMES * 4u);
+    CHECK(snap.mixerPasses == passesBefore + 1);
+    CHECK(snap.mixerBlocks == blocksBefore + GTASA_3DS_AUDIO_OUTPUT_BUFFERS);
+    CHECK(__atomic_load_n(&dspFlushCalls, __ATOMIC_RELAXED) == flushesBefore + 1);
+    CHECK(__atomic_load_n(&lastDspFlushBytes, __ATOMIC_RELAXED) ==
+          GTASA_3DS_AUDIO_OUTPUT_BUFFERS * GTASA_3DS_AUDIO_OUTPUT_FRAMES * 4u);
     CHECK(snap.mixerMaxUs >= 450);
     CHECK(snap.streamStarved == 0);
     CHECK(snap.streamOverruns == 0);
@@ -557,9 +598,12 @@ void TestOpenDspFallback()
     CHECK(snap.mixerPasses == 1);
     CHECK(snap.mixerBlocks == GTASA_3DS_AUDIO_OUTPUT_BUFFERS);
 
+    unsigned int passesBefore = snap.mixerPasses;
+    unsigned int blocksBefore = snap.mixerBlocks;
     StepMixerBlocks(1);
-    PortAudioStatsGet(&snap);
+    WaitForMixerStats(passesBefore + 1, blocksBefore + 1, &snap);
     CHECK(snap.outputUnderruns == 0);
+    CHECK(snap.mixerPasses == passesBefore + 1);
     CHECK(snap.mixerBlocks >= GTASA_3DS_AUDIO_OUTPUT_BUFFERS + 1);
 
     device->Release();
@@ -1018,13 +1062,14 @@ public:
     // Play one frame of the sound chip, 4.9 ms long.
     void Step()
     {
+        WaitForMixerIdle();
         frames += DSP_FRAME;
         fakeTimeMs = 5000 + stalledMs + frames * 1000 / 32728;
         pthread_mutex_lock(&ndspMutex);
         playedSamples += DSP_FRAME;
         if (playQueueCount > 0 && playedSamples >= GTASA_3DS_AUDIO_OUTPUT_FRAMES) {
             playedSamples -= GTASA_3DS_AUDIO_OUTPUT_FRAMES;
-            playQueue[0]->status = NDSP_WBUF_DONE;
+            __atomic_store_n(&playQueue[0]->status, NDSP_WBUF_DONE, __ATOMIC_RELEASE);
             for (unsigned int i = 1; i < playQueueCount; i++)
                 playQueue[i - 1] = playQueue[i];
             playQueueCount--;
@@ -1034,7 +1079,7 @@ public:
                 lateFor = 1 + blocks * 7 % 4;
         }
         if (playQueueCount > 0)
-            playQueue[0]->status = NDSP_WBUF_PLAYING;
+            __atomic_store_n(&playQueue[0]->status, NDSP_WBUF_PLAYING, __ATOMIC_RELEASE);
         const unsigned int refilled = ndspAdds + GTASA_3DS_AUDIO_OUTPUT_BUFFERS - playQueueCount;
         const bool wake = lateFor > 0 && --lateFor == 0;
         ndspAuxCallback cb = activeCallback;
@@ -1043,6 +1088,7 @@ public:
         if (wake) {
             cb(cbData);
             WaitForNdspAdds(refilled);
+            WaitForMixerIdle();
         }
     }
 
@@ -1237,16 +1283,18 @@ void TestFrameCallbackWakeFiltering()
     pthread_mutex_unlock(&eventMutex);
 
     // Draining two adjacent buffers mixes both and flushes their 2-block span once.
+    WaitForMixerIdle();
     pthread_mutex_lock(&ndspMutex);
     unsigned int addsBefore = ndspAdds;
-    unsigned int flushesBefore = dspFlushCalls;
-    queuedBufs[1]->status = NDSP_WBUF_DONE;
-    queuedBufs[2]->status = NDSP_WBUF_DONE;
+    unsigned int flushesBefore = __atomic_load_n(&dspFlushCalls, __ATOMIC_RELAXED);
+    __atomic_store_n(&queuedBufs[1]->status, NDSP_WBUF_DONE, __ATOMIC_RELEASE);
+    __atomic_store_n(&queuedBufs[2]->status, NDSP_WBUF_DONE, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&ndspMutex);
     cb(cbData);
     WaitForNdspAdds(addsBefore + 2);
-    CHECK(dspFlushCalls == flushesBefore + 1);
-    CHECK(lastDspFlushBytes == 2u * GTASA_3DS_AUDIO_OUTPUT_FRAMES * 4u);
+    WaitForMixerIdle();
+    CHECK(__atomic_load_n(&dspFlushCalls, __ATOMIC_RELAXED) == flushesBefore + 1);
+    CHECK(__atomic_load_n(&lastDspFlushBytes, __ATOMIC_RELAXED) == 2u * GTASA_3DS_AUDIO_OUTPUT_FRAMES * 4u);
 
     AESmoothFadeThread.CancelFade(buf);
     buf->Stop();
@@ -1277,6 +1325,8 @@ void LightEvent_Signal(LightEvent *event)
     pthread_mutex_lock(&eventMutex);
     wakeSignals++;
     event->signaled = 1;
+    if (mixerWaitingEvent == event)
+        mixerWaitingEvent = NULL;
     pthread_cond_broadcast(&eventCond);
     pthread_mutex_unlock(&eventMutex);
 }
@@ -1293,8 +1343,12 @@ int LightEvent_WaitTimeout(LightEvent *event, s64)
         pthread_mutex_unlock(&ndspMutex);
         return wasSignaled ? 0 : 1;
     }
-    while (!event->signaled)
+    while (!event->signaled) {
+        mixerWaitingEvent = event;
+        pthread_cond_broadcast(&mixerIdleCond);
         pthread_cond_wait(&eventCond, &eventMutex);
+    }
+    mixerWaitingEvent = NULL;
     event->signaled = 0;
     pthread_mutex_unlock(&eventMutex);
     return 0;
@@ -1342,7 +1396,7 @@ void ndspChnSetMix(int, float[12]) {}
 void ndspChnWaveBufAdd(int, ndspWaveBuf *buf)
 {
     pthread_mutex_lock(&ndspMutex);
-    buf->status = NDSP_WBUF_QUEUED;
+    __atomic_store_n(&buf->status, NDSP_WBUF_QUEUED, __ATOMIC_RELEASE);
     bool found = false;
     for (unsigned int i = 0; i < queuedCount; i++) {
         if (queuedBufs[i] == buf)
@@ -1367,8 +1421,9 @@ Result DSP_FlushDataCache(const void *, u32 size)
 {
     __atomic_add_fetch(&dspFlushCalls, 1u, __ATOMIC_RELAXED);
     __atomic_store_n(&lastDspFlushBytes, size, __ATOMIC_RELAXED);
-    if (flushTickCost)
-        __atomic_add_fetch(&fakeTick, flushTickCost, __ATOMIC_RELAXED);
+    const u64 cost = __atomic_load_n(&flushTickCost, __ATOMIC_RELAXED);
+    if (cost)
+        __atomic_add_fetch(&fakeTick, cost, __ATOMIC_RELAXED);
     return 0;
 }
 Result GSPGPU_FlushDataCache(const void *, u32) { return 0; }
