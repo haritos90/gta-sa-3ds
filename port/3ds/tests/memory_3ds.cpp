@@ -19,6 +19,10 @@ void *__wrap_calloc(size_t count, size_t size);
 void *__wrap_realloc(void *memory, size_t size);
 void __wrap_free(void *memory);
 void *__wrap_memalign(size_t alignment, size_t size);
+void *__wrap__malloc_r(struct _reent *reent, size_t size);
+void *__wrap__calloc_r(struct _reent *reent, size_t count, size_t size);
+void *__wrap__realloc_r(struct _reent *reent, void *memory, size_t size);
+void *__wrap__memalign_r(struct _reent *reent, size_t alignment, size_t size);
 void __wrap__free_r(struct _reent *reent, void *memory);
 char __start__[1];
 char __end__[1];
@@ -370,6 +374,34 @@ extern "C" void hostFreeR(struct _reent *, void *memory)
     free(memory);
 }
 
+extern "C" void *hostMallocR(struct _reent *, size_t size)
+{
+    return hostMalloc(size);
+}
+
+extern "C" void *hostCallocR(struct _reent *, size_t count, size_t size)
+{
+    if (count && size > SIZE_MAX / count)
+        return NULL;
+    size_t total = count * size;
+    void *memory = calloc(count, size);
+    if (memory) {
+        TrackLiveBase(memory);
+        RecordHostUsable(memory, AlignUsableSize(total));
+    }
+    return memory;
+}
+
+extern "C" void *hostReallocR(struct _reent *, void *memory, size_t size)
+{
+    return hostRealloc(memory, size);
+}
+
+extern "C" void *hostMemalignR(struct _reent *, size_t alignment, size_t size)
+{
+    return hostMemalign(alignment, size);
+}
+
 extern "C" struct mallinfo mallinfo()
 {
     struct mallinfo info = {};
@@ -459,8 +491,11 @@ void TestLinearRoom()
     fakeLinearFree = GTASA_3DS_LINEAR_SPARE + 300;
     CHECK(PortMemoryLinearRoom() == 300);
     CHECK(PortMemoryTexturePoolFree() == 300);
-    // Pending releases count as free
+    // Pending linear releases count as free linear room; pending VRAM releases do not.
     CHECK(PortGpuReleaseDefer(KeepStorage, NULL, 400));
+    CHECK(PortMemoryLinearRoom() == 700);
+    CHECK(PortMemoryTexturePoolFree() == 700);
+    CHECK(PortGpuReleaseDeferVram(KeepStorage, NULL, 1024));
     CHECK(PortMemoryLinearRoom() == 700);
     CHECK(PortMemoryTexturePoolFree() == 700);
     PortGpuReleaseFrameBegin();
@@ -1255,6 +1290,38 @@ void TestHeaderlessAllocator()
     PortMemorySnapshot("hdrless-underflow-guard");
     CHECK(strstr(heapEvent, "heap=0 ") != NULL);
 
+    // Reentrant newlib allocation wrappers stay balanced with _free_r in headerless mode.
+    void *rMalloc = PortMemoryHostHeaderlessMallocR(NULL, 96);
+    CHECK(rMalloc != NULL);
+    void *rCalloc = PortMemoryHostHeaderlessCallocR(NULL, 8, 16);
+    CHECK(rCalloc != NULL);
+    void *rAligned = PortMemoryHostHeaderlessMemalignR(NULL, 32, 64);
+    CHECK(rAligned != NULL && ((uintptr_t)rAligned & 31u) == 0);
+    PortMemorySnapshot("hdrless-reent-live");
+    CHECK(strstr(heapEvent, "heap=288 ") != NULL);
+    rMalloc = PortMemoryHostHeaderlessReallocR(NULL, rMalloc, 160);
+    CHECK(rMalloc != NULL);
+    PortMemorySnapshot("hdrless-reent-grown");
+    CHECK(strstr(heapEvent, "heap=352 ") != NULL);
+    PortMemoryHostHeaderlessFreeR(NULL, rMalloc);
+    PortMemoryHostHeaderlessFreeR(NULL, rCalloc);
+    PortMemoryHostHeaderlessFreeR(NULL, rAligned);
+    PortMemorySnapshot("hdrless-reent-free");
+    CHECK(strstr(heapEvent, "heap=0 ") != NULL);
+
+    // Header-mode reentrant wrappers pass straight through to newlib without header prefixes.
+    void *hdrReent = __wrap__malloc_r(NULL, 48);
+    CHECK(hdrReent != NULL);
+    hdrReent = __wrap__realloc_r(NULL, hdrReent, 96);
+    CHECK(hdrReent != NULL);
+    __wrap__free_r(NULL, hdrReent);
+    void *hdrReentCalloc = __wrap__calloc_r(NULL, 4, 16);
+    CHECK(hdrReentCalloc != NULL);
+    __wrap__free_r(NULL, hdrReentCalloc);
+    void *hdrReentAlign = __wrap__memalign_r(NULL, 32, 64);
+    CHECK(hdrReentAlign != NULL);
+    __wrap__free_r(NULL, hdrReentAlign);
+
     // Decoder scope enforces 4 MiB budget on malloc and realloc growth and releases cleanly.
     PortMemoryDecoderEnter();
     void *dec = PortMemoryHostHeaderlessMalloc(3u * 1024u * 1024u);
@@ -1406,6 +1473,29 @@ void TestTexturePoolHold()
 }
 #endif
 
+void TestMallocLockStats()
+{
+    PortMemoryHostResetMallocLockStats();
+    PortMallocLockStats stats;
+    PortMemoryMallocLockStatsGet(&stats);
+    CHECK(stats.slowWaits == 0 && stats.maxWaitUs == 0 && stats.totalSlowUs == 0);
+
+    // Non-main threads and short main-thread waits under 2 ms are not counted.
+    const uint64_t ticksPerMs = SYSCLOCK_ARM11 / 1000ULL;
+    PortMemoryHostRecordMallocLockWait(ticksPerMs * 5ULL, false);
+    PortMemoryHostRecordMallocLockWait((1999ULL * SYSCLOCK_ARM11) / 1000000ULL, true);
+    PortMemoryMallocLockStatsGet(&stats);
+    CHECK(stats.slowWaits == 0 && stats.maxWaitUs == 0 && stats.totalSlowUs == 0);
+
+    // Main-thread waits at or above 2 ms increment the counter and update the peak.
+    PortMemoryHostRecordMallocLockWait((2000ULL * SYSCLOCK_ARM11 + 999999ULL) / 1000000ULL, true);
+    PortMemoryHostRecordMallocLockWait((4500ULL * SYSCLOCK_ARM11 + 999999ULL) / 1000000ULL, true);
+    PortMemoryHostRecordMallocLockWait((3100ULL * SYSCLOCK_ARM11 + 999999ULL) / 1000000ULL, true);
+    PortMemoryMallocLockStatsGet(&stats);
+    CHECK(stats.slowWaits == 3 && stats.maxWaitUs == 4500 && stats.totalSlowUs == 9600);
+    PortMemoryHostResetMallocLockStats();
+}
+
 int main()
 {
     TestLargestBlock();
@@ -1424,6 +1514,7 @@ int main()
     TestReallocMagicAndMemalignPadding();
     TestNewlibFreeR();
     TestHeaderlessAllocator();
+    TestMallocLockStats();
     TestMainWatermark();
     TestWorkerWatermarks();
     CHECK(badFreeCount == 0);

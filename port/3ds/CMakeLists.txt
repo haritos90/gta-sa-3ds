@@ -238,20 +238,15 @@ add_library(gtasa_mp3 OBJECT source/dr_mp3_impl.c)
 target_link_libraries(gtasa_mp3 PRIVATE gtasa_3ds_flags)
 target_include_directories(gtasa_mp3 PRIVATE ${ROOT}/thirdparty/dr_mp3)
 
-# Unified shader binary entries:
+# Unified release shader binary entries sharing one DVLP (367/512 instructions):
 # - 0: Im2D, 1: world, 2: per-fragment ped lighting
-# - 3: kept grass, 4: world_apart, 5: world_short, which only the test harness draws with
-# The whole binary is uploaded when a draw follows one of the skinning binary.
+# - 3: GPU-skinned world, 4: GPU-skinned per-fragment ped lighting
 set(SHADER_SOURCES
   ${CMAKE_CURRENT_SOURCE_DIR}/shaders/im2d.v.pica
   ${CMAKE_CURRENT_SOURCE_DIR}/shaders/world.v.pica
-  ${CMAKE_CURRENT_SOURCE_DIR}/shaders/ped.v.pica)
-if(GTASA_3DS_TEST_HARNESS)
-  list(APPEND SHADER_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grass.v.pica
-    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/world_apart.v.pica
-    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/world_short.v.pica)
-endif()
+  ${CMAKE_CURRENT_SOURCE_DIR}/shaders/ped.v.pica
+  ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skin_world.v.pica
+  ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skin_ped.v.pica)
 # This file follows the list, so a new order or option rebuilds the binary.
 set(SHADER_LIST ${CMAKE_CURRENT_BINARY_DIR}/shaders.list)
 file(GENERATE OUTPUT ${SHADER_LIST} CONTENT "${SHADER_SOURCES}\n")
@@ -267,22 +262,25 @@ add_custom_command(
 add_library(gtasa_3ds_shaders OBJECT ${SHADER_ASM})
 set_target_properties(gtasa_3ds_shaders PROPERTIES LINKER_LANGUAGE C)
 
-# Dedicated GPU skinning shader binary:
-# - entry 0: vertex-lit and unlit/shadow skinning; entry 1: per-fragment ped lighting
-set(SKIN_SHADER_SOURCES
-  ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skin_world.v.pica
-  ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skin_ped.v.pica)
-set(SKIN_SHADER_SHBIN ${CMAKE_CURRENT_BINARY_DIR}/skin_shaders.shbin)
-set(SKIN_SHADER_ASM ${CMAKE_CURRENT_BINARY_DIR}/skin_shaders_shbin.s)
-set(SKIN_SHADER_HEADER ${CMAKE_CURRENT_BINARY_DIR}/skin_shaders_shbin.h)
-add_custom_command(
-  OUTPUT ${SKIN_SHADER_SHBIN} ${SKIN_SHADER_ASM} ${SKIN_SHADER_HEADER}
-  COMMAND $ENV{DEVKITPRO}/tools/bin/picasso -o ${SKIN_SHADER_SHBIN} ${SKIN_SHADER_SOURCES}
-  COMMAND /bin/sh -c "\"$ENV{DEVKITPRO}/tools/bin/bin2s\" -a 4 -H \"${SKIN_SHADER_HEADER}\" \"${SKIN_SHADER_SHBIN}\" > \"${SKIN_SHADER_ASM}\""
-  DEPENDS ${SKIN_SHADER_SOURCES}
-  VERBATIM)
-add_library(gtasa_3ds_skin_shaders OBJECT ${SKIN_SHADER_ASM})
-set_target_properties(gtasa_3ds_skin_shaders PROPERTIES LINKER_LANGUAGE C)
+# Test-harness-only shader variants assembled separately so release ships one DVLP:
+# - entry 0: grass, entry 1: world_apart, entry 2: world_short
+if(GTASA_3DS_TEST_HARNESS)
+  set(TEST_SHADER_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grass.v.pica
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/world_apart.v.pica
+    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/world_short.v.pica)
+  set(TEST_SHADER_SHBIN ${CMAKE_CURRENT_BINARY_DIR}/test_shaders.shbin)
+  set(TEST_SHADER_ASM ${CMAKE_CURRENT_BINARY_DIR}/test_shaders_shbin.s)
+  set(TEST_SHADER_HEADER ${CMAKE_CURRENT_BINARY_DIR}/test_shaders_shbin.h)
+  add_custom_command(
+    OUTPUT ${TEST_SHADER_SHBIN} ${TEST_SHADER_ASM} ${TEST_SHADER_HEADER}
+    COMMAND $ENV{DEVKITPRO}/tools/bin/picasso -o ${TEST_SHADER_SHBIN} ${TEST_SHADER_SOURCES}
+    COMMAND /bin/sh -c "\"$ENV{DEVKITPRO}/tools/bin/bin2s\" -a 4 -H \"${TEST_SHADER_HEADER}\" \"${TEST_SHADER_SHBIN}\" > \"${TEST_SHADER_ASM}\""
+    DEPENDS ${TEST_SHADER_SOURCES}
+    VERBATIM)
+  add_library(gtasa_3ds_test_shaders OBJECT ${TEST_SHADER_ASM})
+  set_target_properties(gtasa_3ds_test_shaders PROPERTIES LINKER_LANGUAGE C)
+endif()
 
 # Embed bundled OpenDSP firmware via bin2s for consoles without dspfirm.cdc.
 set(OPENDSP_CDC ${ROOT}/thirdparty/opendsp/opendsp.cdc)
@@ -427,7 +425,10 @@ target_link_libraries(gtasa_platform PRIVATE gtasa_3ds_flags)
 target_include_directories(gtasa_platform PRIVATE ${ROOT}/src/Game ${ROOT}/src/RenderWare ${LINUX_PORT}
                            ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/texcache
                            ${ROOT}/thirdparty/rg_etc1 ${ROOT}/thirdparty/dr_mp3)
-add_dependencies(gtasa_platform gtasa_3ds_shaders gtasa_3ds_skin_shaders gtasa_3ds_opendsp)
+add_dependencies(gtasa_platform gtasa_3ds_shaders gtasa_3ds_opendsp)
+if(GTASA_3DS_TEST_HARNESS)
+  add_dependencies(gtasa_platform gtasa_3ds_test_shaders)
+endif()
 # Custom title artwork options stamp custom branding into the build metadata header.
 set(GTASA_GAME_DATA_DIR "" CACHE PATH "PC 1.0 game data folder for custom CIA icon, banner, and audio extraction")
 set(GTASA_TITLE_ART_DIR "" CACHE PATH "Folder with the builder's own icon.png, banner.png and banner.wav")
@@ -510,20 +511,21 @@ add_executable(gtasa-3ds-link
   $<TARGET_OBJECTS:gtasa_platform>
   $<TARGET_OBJECTS:gtasa_texcache>
   $<TARGET_OBJECTS:gtasa_3ds_shaders>
-  $<TARGET_OBJECTS:gtasa_3ds_skin_shaders>
+  $<$<BOOL:${GTASA_3DS_TEST_HARNESS}>:$<TARGET_OBJECTS:gtasa_3ds_test_shaders>>
   $<TARGET_OBJECTS:gtasa_3ds_opendsp>
   $<TARGET_OBJECTS:gtasa_3ds_startup>)
 set_target_properties(gtasa-3ds-link PROPERTIES LINKER_LANGUAGE CXX SUFFIX ".elf")
 add_dependencies(gtasa-3ds-link gtasa_3ds_abi_check)
-# Wrap allocator functions and newlib _free_r to track wrapped heap allocations safely.
+# Wrap allocator functions and newlib reentrant hooks to track wrapped heap allocations safely.
 target_link_options(gtasa-3ds-link PRIVATE -Wl,--no-undefined -Wl,--gc-sections -Wl,--no-enum-size-warning
   -Wl,-Map,gtasa-3ds-link.map
   -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=free -Wl,--wrap=memalign
-  -Wl,--wrap=_free_r
+  -Wl,--wrap=_malloc_r -Wl,--wrap=_calloc_r -Wl,--wrap=_realloc_r -Wl,--wrap=_memalign_r -Wl,--wrap=_free_r
   -Wl,--wrap=GX_ProcessCommandList)
-# Wrap libctru SDMC filesystem calls to measure card I/O during startup.
+# Wrap libctru SDMC filesystem calls and allocator lock to measure card I/O and contention.
 if(GTASA_3DS_COUNTERS)
   target_link_options(gtasa-3ds-link PRIVATE
+    -Wl,--wrap=__malloc_lock
     -Wl,--wrap=FSFILE_Read -Wl,--wrap=FSFILE_Write -Wl,--wrap=FSUSER_OpenFile -Wl,--wrap=FSFILE_Close
     -Wl,--wrap=FSFILE_GetSize -Wl,--wrap=FSUSER_OpenDirectory -Wl,--wrap=FSDIR_Read -Wl,--wrap=FSDIR_Close)
 endif()

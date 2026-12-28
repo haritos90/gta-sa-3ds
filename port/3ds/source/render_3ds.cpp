@@ -19,6 +19,7 @@
 #include "paths_3ds.h"
 #include "ped_shading_3ds.h"
 #include "pipeline_3ds.h"
+#include "render_hardening_3ds.h"
 #include "render_stage_3ds.h"
 #include "skin_3ds.h"
 #include "skin_jobs_3ds.h"
@@ -105,19 +106,15 @@ bool grassProgramReady;
 int grassBendUniform = -1;
 // Selects the per-draw row world shader variant at graphics startup
 bool worldApartRequested;
-// Optional diagnostic world shader variants indexed by WorldVariant
+// Optional diagnostic shader variants assembled in test_shaders.shbin.
+DVLB_s *testDvlb;
 shaderProgram_s worldApartProgram;
 shaderProgram_s worldShortProgram;
-PortDirectShaderDesc worldApartDirectDesc;
-bool worldApartDirectDescReady;
-PortDirectShaderDesc worldShortDirectDesc;
-bool worldShortDirectDescReady;
 bool worldVariantReady[3];
 #endif
 shaderProgram_s pedProgram;
 bool pedProgramReady;
 bool pedLightReady;
-DVLB_s *skinDvlb;
 shaderProgram_s skinWorldProgram;
 shaderProgram_s skinPedProgram;
 bool skinWorldProgramReady;
@@ -1404,14 +1401,9 @@ shaderProgram_s *WorldVariantProgram()
 bool WorldVariantDirectDesc(const PortDirectShaderDesc **outDesc)
 {
 #ifdef GTASA_3DS_TEST_HARNESS
-    if (gpuCost.world == WORLD_APART) {
-        *outDesc = &worldApartDirectDesc;
-        return worldApartDirectDescReady;
-    }
-    if (gpuCost.world == WORLD_SHORT) {
-        *outDesc = &worldShortDirectDesc;
-        return worldShortDirectDescReady;
-    }
+    // Diagnostic world variants live in test_shaders.shbin and cannot direct-switch within shaders.shbin.
+    if (gpuCost.world == WORLD_APART || gpuCost.world == WORLD_SHORT)
+        return false;
 #endif
     *outDesc = &worldDirectDesc;
     return worldDirectDescReady;
@@ -2463,26 +2455,30 @@ void SetBoolUniforms(RenderContext &c, bool lit, bool directionals, bool dayNigh
         PortCountersUniforms(1);
 }
 
-// World draw: direct writes or citro3d
+// World draw: split the command part before dropping when room is low.
 bool ReserveWorldCommands(RenderContext &c)
 {
-    u32 size = *c.writer.size, offset = PortGpuWords(c.writer);
-    u32 needed = GX_WORDS_PER_WORLD_DRAW + GX_RESERVED_WORDS;
-    if (offset <= size && needed <= size - offset)
+    if (!PortCmdBufferHasRoom(PortGpuWords(c.writer), *c.writer.size, GX_WORDS_PER_WORLD_DRAW, GX_RESERVED_WORDS) &&
+        c.main && frameActive)
+        EnsurePartRoom(GX_WORDS_PER_WORLD_DRAW);
+    if (PortCmdBufferHasRoom(PortGpuWords(c.writer), *c.writer.size, GX_WORDS_PER_WORLD_DRAW, GX_RESERVED_WORDS))
         return true;
+    u32 needed = GX_WORDS_PER_WORLD_DRAW + GX_RESERVED_WORDS;
     if (!c.droppedDraws)
         PortDiagFailure("gx command buffer", NULL, (int)(needed * 4));
     c.droppedDraws++;
     return false;
 }
 
-// Skin draw: reserve enough command words for worst-case 24-bone palette uploads.
+// Skin draw: reserve command words for worst-case 24-bone palette uploads.
 bool ReserveSkinCommands(RenderContext &c)
 {
-    u32 size = *c.writer.size, offset = PortGpuWords(c.writer);
-    u32 needed = GX_WORDS_PER_SKIN_DRAW + GX_RESERVED_WORDS;
-    if (offset <= size && needed <= size - offset)
+    if (!PortCmdBufferHasRoom(PortGpuWords(c.writer), *c.writer.size, GX_WORDS_PER_SKIN_DRAW, GX_RESERVED_WORDS) &&
+        c.main && frameActive)
+        EnsurePartRoom(GX_WORDS_PER_SKIN_DRAW);
+    if (PortCmdBufferHasRoom(PortGpuWords(c.writer), *c.writer.size, GX_WORDS_PER_SKIN_DRAW, GX_RESERVED_WORDS))
         return true;
+    u32 needed = GX_WORDS_PER_SKIN_DRAW + GX_RESERVED_WORDS;
     if (!c.droppedDraws)
         PortDiagFailure("gx command buffer", NULL, (int)(needed * 4));
     c.droppedDraws++;
@@ -3207,6 +3203,10 @@ void ExitDirect(RenderContext &c)
         c.native.fixedValid = false;
         c.native.pedCombinerValid = false;
         c.native.bufferValid = false;
+        c.native.scissorValid = false;
+        c.direct.stageValid = 0;
+        c.direct.bufferValid = false;
+        c.direct.componentsValid = false;
         c.passTextureValid = false;
         c.stateDirty = STATE_DIRTY_ALL;
         C3D_BoolUnifsDirty[GPU_VERTEX_SHADER] = true;
@@ -3795,8 +3795,10 @@ void UseProgram(RenderContext &c, ShaderProgram program)
         PortCountersUniforms(4);
         return;
     }
-    // Return GPU control to citro3d before switching shader programs
+    // Return GPU control to citro3d and ensure command-part room before switching programs.
     ExitDirect(c);
+    if (c.main && frameActive)
+        EnsurePartRoom(PORT_CMD_PART_MIN_ROOM_WORDS);
     bool wasPed = c.activeProgram == PROGRAM_PED || c.activeProgram == PROGRAM_SKIN_PED;
     bool isPed = program == PROGRAM_PED || program == PROGRAM_SKIN_PED;
     if (wasPed && !isPed)
@@ -3947,15 +3949,17 @@ void ResolveTexture(const DrawTexture &source, ResolvedTexture &resolved)
     }
 }
 
-// Room in the command buffer, keeping the frame-end reserve
+// Reserve command-buffer room for 2D vertices, state, and a possible program change.
 bool ReserveCommands(RenderContext &c, RwInt32 vertices)
 {
-    u32 size = *c.writer.size, offset = PortGpuWords(c.writer);
-    u32 needed = (u32)vertices * GX_WORDS_PER_VERTEX + GX_RESERVED_WORDS;
-    if (offset <= size && needed <= size - offset)
+    u32 needed = (u32)vertices * GX_WORDS_PER_VERTEX + PORT_CMD_IM2D_OVERHEAD_WORDS;
+    if (!PortCmdBufferHasRoom(PortGpuWords(c.writer), *c.writer.size, needed, GX_RESERVED_WORDS) && c.main &&
+        frameActive && !c.direct.active)
+        EnsurePartRoom(needed);
+    if (PortCmdBufferHasRoom(PortGpuWords(c.writer), *c.writer.size, needed, GX_RESERVED_WORDS))
         return true;
     if (!c.droppedDraws)
-        PortDiagFailure("gx command buffer", NULL, (int)(needed * 4));
+        PortDiagFailure("gx command buffer", NULL, (int)((needed + GX_RESERVED_WORDS) * 4));
     c.droppedDraws++;
     return false;
 }
@@ -4046,8 +4050,10 @@ bool PrepareDirectIm2D(RenderContext &c)
         c.uniformCache.im2dFastValid = true;
         return true;
     }
+    const PortDirectShaderDesc *worldDesc = NULL;
     if (c.activeProgram == PROGRAM_WORLD && c.direct.active && !c.direct.lost && directGpuProgram == PROGRAM_WORLD &&
-        im2dDirectDescReady && c.native.scissorValid && c.native.scissorMode == SCISSOR_OFF) {
+        im2dDirectDescReady && WorldVariantDirectDesc(&worldDesc) && c.native.scissorValid &&
+        c.native.scissorMode == SCISSOR_OFF) {
         UpdateIm2DProjection(c);
         if (im2dProjectionLeft < 0.0f || im2dProjectionRight > DISPLAY_WIDTH || !DirectRoom(c, 128))
             return false;
@@ -5723,9 +5729,11 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
         if (timing) {
             PortCountersStage(PORT_STAGE_SUBMIT, stage);
             // Deferred far-list draws write into farBuffer rather than the main command buffer
-            if (!listed)
-                PortCountersDrawCommands(*mainContext.writer.buffer + commandStart,
-                                         PortGpuWords(mainContext.writer) - commandStart);
+            if (!listed) {
+                u32 commandEnd = PortGpuWords(mainContext.writer);
+                if (commandEnd >= commandStart)
+                    PortCountersDrawCommands(*mainContext.writer.buffer + commandStart, commandEnd - commandStart);
+            }
         }
         if (mesh.drawClass == PORT_DRAW_IM3D || mesh.drawClass == PORT_DRAW_SECTOR)
             PortVisibilityModelTriangles(mesh.primitive == GPU_TRIANGLES ? (int)mesh.numIndices / 3
@@ -5895,7 +5903,9 @@ bool PortRenderDrawMesh(const PortWorldMesh &mesh)
     }
     if (timing) {
         PortCountersStage(PORT_STAGE_SUBMIT, stage);
-        PortCountersDrawCommands(*mainContext.writer.buffer + commandStart, PortGpuWords(mainContext.writer) - commandStart);
+        u32 commandEnd = PortGpuWords(mainContext.writer);
+        if (commandEnd >= commandStart)
+            PortCountersDrawCommands(*mainContext.writer.buffer + commandStart, commandEnd - commandStart);
     }
     // Count primitive triangles for Im3D and sectors; atomics report via geometry visibility
     if (mesh.drawClass == PORT_DRAW_IM3D || mesh.drawClass == PORT_DRAW_SECTOR)
@@ -6639,6 +6649,7 @@ bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
     // Invalidate cached world uniforms without resetting the active skin shader cache
     if (mainContext.worldUniformsCached)
         InvalidateWorldUniformCache(mainContext);
+    mainContext.globalLightsOnlyValid = false;
     mainContext.objectValid = false;
     mainContext.objectLtmPtr = NULL;
     mainContext.objectModelViewValid = false;
@@ -6646,8 +6657,9 @@ bool PortRenderDrawSkinMesh(const PortSkinMesh &mesh)
 
     if (timing) {
         PortCountersStage(PORT_STAGE_SUBMIT, stage);
-        PortCountersDrawCommands(*mainContext.writer.buffer + commandStart,
-                                 PortGpuWords(mainContext.writer) - commandStart);
+        u32 commandEnd = PortGpuWords(mainContext.writer);
+        if (commandEnd >= commandStart)
+            PortCountersDrawCommands(*mainContext.writer.buffer + commandStart, commandEnd - commandStart);
     }
     mainContext.frameStats.draws++;
     mainContext.frameStats.vertices += mesh.numVertices;

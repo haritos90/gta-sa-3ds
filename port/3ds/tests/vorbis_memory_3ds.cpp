@@ -110,7 +110,17 @@ extern "C" void hostFree(void *memory)
 }
 
 extern "C" void hostFreeR(struct _reent *, void *memory) { hostFree(memory); }
+extern "C" void *hostMallocR(struct _reent *, size_t size) { return hostMalloc(size); }
+extern "C" void *hostCallocR(struct _reent *, size_t count, size_t size)
+{
+    void *memory = RefuseAllocation() ? NULL : calloc(count, size);
+    if (memory)
+        liveAllocations++;
+    return memory;
+}
+extern "C" void *hostReallocR(struct _reent *, void *memory, size_t size) { return hostRealloc(memory, size); }
 extern "C" void *hostMemalign(size_t, size_t) { return NULL; }
+extern "C" void *hostMemalignR(struct _reent *, size_t alignment, size_t size) { return hostMemalign(alignment, size); }
 
 extern "C" struct mallinfo mallinfo()
 {

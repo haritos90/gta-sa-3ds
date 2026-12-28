@@ -689,23 +689,30 @@ void Reaping()
     CHECK(ending[1].freed == 0);
     CHECK(lockDepth == 0);
 
-    // A full list leaves the thread unfreed
+    // When full with an ended slot, retiring reaps finished entries to make room.
     ResetEnding();
     for (int i = 0; i < 16; i++)
         CHECK(PortThreadRetire(&ending[i]));
-    CHECK(!PortThreadRetire(&ending[16]));
+    End(&ending[3]);
+    lastEvent[0] = '\0';
+    CHECK(PortThreadRetire(&ending[16]));
+    CHECK(ending[3].freed == 1);
+    CHECK(lastEvent[0] == '\0');
+    // When all 16 slots are still running, a 17th retire fails and logs an event.
+    CHECK(!PortThreadRetire(&ending[17]));
+    CHECK(strcmp(lastEvent, "thread: retire list full") == 0);
     for (int i = 0; i < ENDING_THREADS; i++)
         End(&ending[i]);
     PortThreadReap(NULL);
-    for (int i = 0; i < 16; i++)
+    for (int i = 0; i < 17; i++)
         CHECK(ending[i].freed == 1);
-    CHECK(ending[16].freed == 0);
+    CHECK(ending[17].freed == 0);
     // Slots come back once freed
-    ending[16].finished = false;
-    CHECK(PortThreadRetire(&ending[16]));
-    End(&ending[16]);
+    ending[17].finished = false;
+    CHECK(PortThreadRetire(&ending[17]));
+    End(&ending[17]);
     PortThreadReap(NULL);
-    CHECK(ending[16].freed == 1);
+    CHECK(ending[17].freed == 1);
     CHECK(lockDepth == 0);
 }
 

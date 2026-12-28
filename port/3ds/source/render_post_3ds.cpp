@@ -1,4 +1,5 @@
 #include "render_internal_3ds.h"
+#include "render_hardening_3ds.h"
 
 #include <stdio.h>
 
@@ -428,6 +429,7 @@ bool PortRenderBloomPass(RwRaster *frontBuffer, int intensityLimit, int intensit
         FlushAndSplitFrame(7);
     else
         EnsureGxQueueRoom(6);
+    EnsurePartRoom(PORT_CMD_PART_MIN_ROOM_WORDS);
     bool was2dRecording = stereo2dSlices.active;
     stereo2dSlices.active = false;
     // Replay pre-bloom 2D draws onto right eye before compositing shared bloom.

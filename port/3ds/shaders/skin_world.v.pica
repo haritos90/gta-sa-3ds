@@ -1,30 +1,32 @@
 ; Four-weight GPU vertex-shader skinning for lit and unlit passes:
 ; - camera-space 3x4 bone matrices eliminate modelview and normalMatrix
-; - shares projection (c0..c3) and stereoParams (c4) with shaders.shbin
+; - assembled into shaders.shbin sharing projection (c0..c3), stereoParams (c4), and bool/int uniforms
+; - non-shared float uniforms alias c5..c93 so world and skin share one DVLP without code re-uploads
 ;
 ; Output rule for every shader in this port:
 ; - write each output once, as a whole vector
 ; - build partial results in temporaries first
 ; Per-component output writes stalled the GPU on a console.
 
-; Uniform layout (94 float4s, c0..c93; constf in c94)
+; Shared float uniforms (c0..c4) plus aliased skin slots (c5..c93; constf in c95)
 .fvec projection[4]
 .fvec stereoParams
-.fvec materialColor
+.alias skinMaterialColor c5
 ; y fog scale, z fog offset
-.fvec shading
-.fvec ambient
+.alias skinShading c6
+.alias skinAmbient c7
 ; x surface ambient, y surface diffuse
-.fvec surface
-; Camera-space direction toward each directional light
-.fvec lightDirection[5]
-.fvec lightColor[5]
-; Camera-space local lights: pos/invRadius, dir/cone, color/cone
-.fvec localPosition[3]
-.fvec localDirection[3]
-.fvec localColor[3]
-; 22 bones x 3 rows (camera-space 3x4 affine matrices)
-.fvec boneMatrices[66]
+.alias skinSurface c8
+; Camera-space direction toward each directional light (5 rows, c9..c13)
+.alias skinLightDirection c9
+; Directional light colours (5 rows, c14..c18)
+.alias skinLightColor c14
+; Camera-space local lights: pos/invRadius (c19..c21), dir/cone (c22..c24), color/cone (c25..c27)
+.alias skinLocalPosition c19
+.alias skinLocalDirection c22
+.alias skinLocalColor c25
+; 22 bones x 3 rows (camera-space 3x4 affine matrices, c28..c93)
+.alias boneMatrices c28
 
 .ivec lightLoop
 .ivec localLoop
@@ -102,15 +104,15 @@
 		mov r5, szero
 		ifu directionals
 			for lightLoop
-				dp3 r8.x, lightDirection[aL], r4
+				dp3 r8.x, skinLightDirection[aL], r4
 				max r8.x, szero, r8.x
-				mov r9, lightColor[aL]
+				mov r9, skinLightColor[aL]
 				mad r5.xyz, r9.xyz, r8.xxx, r5.xyz
 			.end
 		.end
 		ifu locals
 			for localLoop
-				mov r10, localPosition[aL]
+				mov r10, skinLocalPosition[aL]
 				add r7.xyz, r1.xyz, -r10.xyz
 				dp3 r8.x, r7.xyz, r7.xyz
 				max r8.x, sfloor, r8.x
@@ -122,9 +124,9 @@
 				max r8.x, szero, r8.x
 				mul r9.x, r9.x, r8.x
 				mul r7.xyz, r7.xyz, r11.xxx
-				mov r12, localDirection[aL]
+				mov r12, skinLocalDirection[aL]
 				dp3 r7.w, r7.xyz, r12.xyz
-				mov r13, localColor[aL]
+				mov r13, skinLocalColor[aL]
 				mad r7.w, r7.w, r12.wwww, r13.wwww
 				max r7.w, szero, r7.w
 				mul r9.x, r9.x, r7.w
@@ -132,23 +134,23 @@
 			.end
 		.end
 		; D3D9 lighting: clamp(material * (diffuse * sum + ambient * light))
-		mov r11, surface
+		mov r11, skinSurface
 		mul r5.xyz, r11.yyy, r5.xyz
-		mov r12, ambient
+		mov r12, skinAmbient
 		mad r5.xyz, r12.xyz, r11.xxx, r5.xyz
 		mov r5.w, sone
-		mul r3, materialColor, r5
+		mul r3, skinMaterialColor, r5
 		max r3, szero, r3
 		min r3, sone, r3
 	.else
 		; Unlit and shadow silhouette path
-		mov r3, materialColor
+		mov r3, skinMaterialColor
 	.end
 
 	; Linear fog amount in r10.x
 	mov r10, szero
 	ifu fog
-		mov r11, shading
+		mov r11, skinShading
 		mad r10.x, r1.z, r11.y, r11.z
 	.end
 

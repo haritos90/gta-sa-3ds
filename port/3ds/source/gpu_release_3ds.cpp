@@ -63,12 +63,16 @@ void PortGpuReleaseShutdown()
     draining = false;
     stats.pending = 0;
     stats.pendingBytes = 0;
+    stats.pendingLinearBytes = 0;
+    stats.pendingVramBytes = 0;
     stats.peak = 0;
     stats.peakBytes = 0;
     stats.released = 0;
 }
 
-bool PortGpuReleaseDefer(PortGpuReleaseFunction release, void *storage, size_t bytes)
+namespace {
+
+bool DeferStorage(PortGpuReleaseFunction release, void *storage, size_t bytes, bool isVram)
 {
     if (!release)
         return true;
@@ -81,11 +85,27 @@ bool PortGpuReleaseDefer(PortGpuReleaseFunction release, void *storage, size_t b
     entry.storage = storage;
     entry.bytes = bytes;
     stats.pendingBytes += bytes;
+    if (isVram)
+        stats.pendingVramBytes += bytes;
+    else
+        stats.pendingLinearBytes += bytes;
     if (stats.pending > stats.peak)
         stats.peak = stats.pending;
     if (stats.pendingBytes > stats.peakBytes)
         stats.peakBytes = stats.pendingBytes;
     return true;
+}
+
+}  // namespace
+
+bool PortGpuReleaseDefer(PortGpuReleaseFunction release, void *storage, size_t bytes)
+{
+    return DeferStorage(release, storage, bytes, false);
+}
+
+bool PortGpuReleaseDeferVram(PortGpuReleaseFunction release, void *storage, size_t bytes)
+{
+    return DeferStorage(release, storage, bytes, true);
 }
 
 void PortGpuReleaseFrameBegin()
@@ -99,6 +119,8 @@ void PortGpuReleaseFrameBegin()
     activeHalf ^= 1u;
     stats.pending = 0;
     stats.pendingBytes = 0;
+    stats.pendingLinearBytes = 0;
+    stats.pendingVramBytes = 0;
 
     draining = true;
     for (size_t i = 0; i < count; i++) {

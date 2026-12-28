@@ -379,6 +379,43 @@ void TestReentrantDeferDuringFrameBegin()
     CHECK(PortGpuReleaseCapacity() == 0);
 }
 
+struct VramReleaseProbe {
+    size_t freedBytes;
+    int calls;
+};
+
+void FreeVramProbe(void *storage, size_t bytes)
+{
+    VramReleaseProbe *probe = (VramReleaseProbe *)storage;
+    probe->freedBytes += bytes;
+    probe->calls++;
+}
+
+void TestVramDeferredRelease()
+{
+    PortGpuReleaseShutdown();
+    CHECK(PortGpuReleaseReserve(16));
+    VramReleaseProbe linearProbe = {0, 0};
+    VramReleaseProbe vramProbe = {0, 0};
+
+    CHECK(PortGpuReleaseDefer(FreeVramProbe, &linearProbe, 4096));
+    CHECK(PortGpuReleaseDeferVram(FreeVramProbe, &vramProbe, 16384));
+
+    PortGpuReleaseStats stats;
+    PortGpuReleaseStatsGet(&stats);
+    CHECK(stats.pending == 2);
+    CHECK(stats.pendingLinearBytes == 4096);
+    CHECK(stats.pendingVramBytes == 16384);
+    CHECK(stats.pendingBytes == 20480);
+
+    PortGpuReleaseFrameBegin();
+    CHECK(linearProbe.calls == 1 && linearProbe.freedBytes == 4096);
+    CHECK(vramProbe.calls == 1 && vramProbe.freedBytes == 16384);
+    PortGpuReleaseStatsGet(&stats);
+    CHECK(stats.pending == 0 && stats.pendingLinearBytes == 0 && stats.pendingVramBytes == 0 && stats.pendingBytes == 0);
+    PortGpuReleaseShutdown();
+}
+
 }  // namespace
 
 int main()
@@ -388,6 +425,7 @@ int main()
     TestShouldReclaim();
     TestReserveOverflowAndShutdown();
     TestReentrantDeferDuringFrameBegin();
+    TestVramDeferredRelease();
     if (failures)
         return 1;
     printf("gpu_release_3ds: ok\n");

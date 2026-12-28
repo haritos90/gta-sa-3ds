@@ -73,17 +73,6 @@ bool degradedLogged;
 
 void TextureContentsChanged(RenderContext &c, RasterData *data);
 
-RwUInt16 Read16(const RwUInt8 *data)
-{
-    return (RwUInt16)data[0] | ((RwUInt16)data[1] << 8);
-}
-
-RwUInt32 Read32(const RwUInt8 *data)
-{
-    return (RwUInt32)data[0] | ((RwUInt32)data[1] << 8) | ((RwUInt32)data[2] << 16) |
-           ((RwUInt32)data[3] << 24);
-}
-
 RwUInt32 PowerOfTwo(RwUInt32 value)
 {
     RwUInt32 result = 8;
@@ -102,7 +91,7 @@ void ReclaimBetweenFrames()
     PortGpuReleaseStats stats;
     PortGpuReleaseStatsGet(&stats);
     if (frameActive ||
-        !PortGpuReleaseShouldReclaim(stats.pendingBytes, linearSpaceFree(), PortMemoryLinearSpare(),
+        !PortGpuReleaseShouldReclaim(stats.pendingLinearBytes, linearSpaceFree(), PortMemoryLinearSpare(),
                                      MAX_DEFERRED_RELEASE_BYTES))
         return;
     DrainGxQueueNow();
@@ -135,7 +124,7 @@ void ReleaseTextureStorage(void *storage, size_t bytes)
 
 void ReleaseVramTextureStorage(void *storage, size_t bytes)
 {
-    if (graphicsOpen && PortGpuReleaseDefer(FreeVramTextureStorage, storage, bytes)) {
+    if (graphicsOpen && PortGpuReleaseDeferVram(FreeVramTextureStorage, storage, bytes)) {
         ReclaimBetweenFrames();
         return;
     }
@@ -543,107 +532,54 @@ void UploadLevelNoFlush(RasterData *data, RwUInt32 level, const RwUInt8 *source,
 
 void Expand565(RwUInt16 pixel, RwUInt8 *rgba)
 {
-    RwUInt32 red = (pixel >> 11) & 31;
-    RwUInt32 green = (pixel >> 5) & 63;
-    RwUInt32 blue = pixel & 31;
-    rgba[0] = (RwUInt8)((red << 3) | (red >> 2));
-    rgba[1] = (RwUInt8)((green << 2) | (green >> 4));
-    rgba[2] = (RwUInt8)((blue << 3) | (blue >> 2));
-    rgba[3] = 255;
+    PortDxtExpand565(pixel, rgba);
 }
 
 void DecodeColorBlock(const RwUInt8 *block, RwUInt8 rgba[16][4], bool fourColor, bool punchThrough)
 {
-    RwUInt8 colors[4][4];
-    RwUInt16 first = Read16(block);
-    RwUInt16 second = Read16(block + 2);
-    Expand565(first, colors[0]);
-    Expand565(second, colors[1]);
-    PortDxtInterpolate(first, second, fourColor, punchThrough, colors);
-    RwUInt32 indices = Read32(block + 4);
-    for (int pixel = 0; pixel < 16; pixel++) {
-        int index = (indices >> (pixel * 2)) & 3;
-        memcpy(rgba[pixel], colors[index], 4);
-    }
+    PortDxtDecodeColorBlock(block, rgba, fourColor, punchThrough);
 }
 
 void DecodeAlphaBlock(const RwUInt8 *block, RwUInt32 format, RwUInt8 rgba[16][4])
 {
-    if (format == D3DFMT_DXT3) {
-        for (int pixel = 0; pixel < 16; pixel++) {
-            RwUInt8 alpha = (block[pixel / 2] >> ((pixel & 1) * 4)) & 15;
-            rgba[pixel][3] = alpha | (alpha << 4);
-        }
-        return;
-    }
-
-    RwUInt8 alpha[8];
-    alpha[0] = block[0];
-    alpha[1] = block[1];
-    if (alpha[0] > alpha[1]) {
-        for (int i = 1; i < 7; i++)
-            alpha[i + 1] = (RwUInt8)(((7 - i) * alpha[0] + i * alpha[1] + 3) / 7);
-    } else {
-        for (int i = 1; i < 5; i++)
-            alpha[i + 1] = (RwUInt8)(((5 - i) * alpha[0] + i * alpha[1] + 2) / 5);
-        alpha[6] = 0;
-        alpha[7] = 255;
-    }
-    for (int pixel = 0; pixel < 16; pixel++) {
-        RwUInt32 bit = pixel * 3;
-        RwUInt32 packed = (RwUInt32)block[2 + bit / 8] | ((RwUInt32)block[3 + bit / 8] << 8) |
-                          ((RwUInt32)block[4 + bit / 8] << 16);
-        rgba[pixel][3] = alpha[(packed >> (bit & 7)) & 7];
-    }
+    PortDxtDecodeAlphaBlock(block, format, rgba);
 }
 
-void UploadDXT(RenderContext &c, RasterData *data, RwUInt32 level, const RwUInt8 *source, RwUInt32 width,
-               RwUInt32 height, RwUInt32 format, PortParticleCrop *cropOut)
+bool UploadDXTNoFlush(RasterData *data, RwUInt32 level, const RwUInt8 *source, size_t sourceBytes, RwUInt32 width,
+                      RwUInt32 height, RwUInt32 format, PortParticleCrop *cropOut)
 {
     if (!data->allocated)
-        return;
+        return true;
     if (data->vram && data->vramGameTex && !DemoteVramGameTexture(data, false, false))
-        return;
+        return true;
+    u32 levelBytes = 0;
+    void *storage = C3D_Tex2DGetImagePtr(&data->texture, (int)level, &levelBytes);
+    const RwUInt32 dstWidth = (RwUInt32)data->texture.width >> level;
+    const RwUInt32 dstHeight = (RwUInt32)data->texture.height >> level;
+    PortDxtGpuFormat gpuFmt = data->texture.fmt == GPU_RGBA8
+                                  ? PORT_DXT_GPU_RGBA8
+                                  : (data->texture.fmt == GPU_RGB565 ? PORT_DXT_GPU_RGB565 : PORT_DXT_GPU_RGBA4);
+    unsigned int cropBounds[5] = {0u, 0u, 0u, 0u, 0u};
     unsigned long long start = PortCountersNow();
-    PortParticleCropAccum cropAccum;
-    PortParticleCropAccumInit(&cropAccum);
-    RwUInt32 blockSize = format == D3DFMT_DXT1 ? 8 : 16;
-    const RwUInt32 dstWidth = data->texture.width >> level;
-    const RwUInt32 dstHeight = data->texture.height >> level;
-    for (RwUInt32 by = 0; by < (height + 3) / 4; by++) {
-        for (RwUInt32 bx = 0; bx < (width + 3) / 4; bx++) {
-            const RwUInt8 *block = source + (by * ((width + 3) / 4) + bx) * blockSize;
-            RwUInt8 rgba[16][4];
-            if (format == D3DFMT_DXT1) {
-                DecodeColorBlock(block, rgba, false, data->alpha);
-            } else {
-                DecodeColorBlock(block + 8, rgba, true, false);
-                DecodeAlphaBlock(block, format, rgba);
+    bool decoded = PortDxtDecodeTiled(storage, dstWidth, dstHeight, gpuFmt, data->alpha, source, sourceBytes, width,
+                                      height, format, (cropOut && data->alpha) ? cropBounds : NULL);
+    PortCountersAdd(PORT_COST_TEXTURE, start);
+    if (!decoded)
+        return false;
+    if (cropOut) {
+        if (data->alpha) {
+            PortParticleCropAccum cropAccum;
+            PortParticleCropAccumInit(&cropAccum);
+            if (cropBounds[4]) {
+                PortParticleCropAccumAdd(&cropAccum, cropBounds[0], cropBounds[1]);
+                PortParticleCropAccumAdd(&cropAccum, cropBounds[2], cropBounds[3]);
             }
-            for (RwUInt32 py = 0; py < 4; py++) {
-                for (RwUInt32 px = 0; px < 4; px++) {
-                    RwUInt32 x = bx * 4 + px;
-                    RwUInt32 y = by * 4 + py;
-                    if (x < dstWidth && y < dstHeight) {
-                        RwUInt8 *color = rgba[py * 4 + px];
-                        RwUInt8 alpha = data->alpha ? color[3] : 255;
-                        if (cropOut && alpha != 0)
-                            PortParticleCropAccumAdd(&cropAccum, x, y);
-                        WriteTexel(data, level, x, y, width, color[0], color[1], color[2], alpha);
-                    }
-                }
-            }
+            PortParticleCropAccumFinish(cropAccum, dstWidth, dstHeight, cropOut);
+        } else {
+            *cropOut = PortParticleCropFull();
         }
     }
-    if (cropOut) {
-        if (data->alpha)
-            PortParticleCropAccumFinish(cropAccum, dstWidth, dstHeight, cropOut);
-        else
-            *cropOut = PortParticleCropFull();
-    }
-    PortCountersAdd(PORT_COST_TEXTURE, start);
-    FlushForGpu(data->texture.data, C3D_TexCalcTotalSize(data->texture.size, data->texture.maxLevel));
-    TextureContentsChanged(c, data);
+    return true;
 }
 
 // Leave an over-budget texture unallocated so it consumes zero GPU memory:
@@ -1066,7 +1002,7 @@ void FreeVramTextureStorage(void *storage, size_t bytes)
     PortMemoryTextureFree(bytes, 1);
 }
 
-// Run and wait until every queued GX command and completion callback finishes
+// Run and wait until every queued GX command and completion callback finishes.
 void DrainGxQueueNow()
 {
     if (!gspHasGpuRight() || PortSuspendExiting())
@@ -1074,11 +1010,13 @@ void DrainGxQueueNow()
     unsigned long long waitStart = PortCountersNow();
     gxCmdQueue_s *queue = &__C3D_Context.gxQueue;
     while (queue->lastEntry < queue->numEntries) {
-        gxCmdQueueWait(queue, -1);
+        if (!WaitGxQueueWithStallGuard(queue, "gx drain"))
+            return;
         if (queue->lastEntry < queue->numEntries)
             gxCmdQueueRun(queue);
     }
-    gxCmdQueueWait(queue, -1);
+    if (!WaitGxQueueWithStallGuard(queue, "gx drain"))
+        return;
     gxCmdQueueStop(queue);
     gxCmdQueueClear(queue);
     PortCountersRenderWait(waitStart);
@@ -1823,6 +1761,7 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
                            height == PORT_RADAR_TILE_DIM && PortIsRadarTileName(header.name);
 #endif
 
+    bool uploaded = false;
     for (RwUInt32 level = 0; level < levels; level++) {
         RwUInt32 size = 0;
         RwUInt8 *pixels = NULL;
@@ -1859,8 +1798,7 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
                 unsigned long long start = PortCountersNow();
                 PortRadarDecodeDxt1(pixels, (uint16_t *)data->texture.data);
                 PortCountersAdd(PORT_COST_TEXTURE, start);
-                FlushForGpu(data->texture.data, data->gpuBytes);
-                TextureContentsChanged(mainContext, data);
+                uploaded = true;
                 // Keep the source in linear memory, where the upscaler copies it.
                 data->vramNoPromote = true;
                 data->radarTile = RADAR_TILE_DECODED;
@@ -1871,8 +1809,14 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
                 const bool wantCrop = PortParticleCropScopeActive() && dstLevel == 0 &&
                                       width == data->texture.width && height == data->texture.height;
                 PortParticleCrop crop;
-                UploadDXT(mainContext, data, dstLevel, pixels, width, height, header.d3dFormat,
-                          wantCrop ? &crop : NULL);
+                if (!UploadDXTNoFlush(data, dstLevel, pixels, size, width, height, header.d3dFormat,
+                                      wantCrop ? &crop : NULL)) {
+                    PortMemoryRasterFree(size);
+                    free(pixels);
+                    RwRasterDestroy(raster);
+                    return FALSE;
+                }
+                uploaded = true;
                 if (wantCrop)
                     PortParticleCropSet(raster, crop);
             } else if (header.d3dFormat == D3DFMT_A8R8G8B8 || header.d3dFormat == D3DFMT_X8R8G8B8) {
@@ -1882,7 +1826,10 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
                     RwRasterDestroy(raster);
                     return FALSE;
                 }
-                UploadRGBA(mainContext, data, dstLevel, pixels, width, height);
+                unsigned long long start = PortCountersNow();
+                UploadLevelNoFlush(data, dstLevel, pixels, width, height);
+                PortCountersAdd(PORT_COST_TEXTURE, start);
+                uploaded = true;
                 if (PortParticleCropScopeActive() && dstLevel == 0 && width == data->texture.width &&
                     height == data->texture.height) {
                     PortParticleCrop crop;
@@ -1909,6 +1856,11 @@ RwBool NativeTextureRead(void *streamIn, void *textureOut, RwInt32)
             width >>= 1;
         if (height > 1)
             height >>= 1;
+    }
+    // Flush the full mip chain once after all decoded levels finish writing.
+    if (uploaded && data && data->allocated) {
+        FlushForGpu(data->texture.data, C3D_TexCalcTotalSize(data->texture.size, data->texture.maxLevel));
+        TextureContentsChanged(mainContext, data);
     }
 
     RwTexture *texture = RwTextureCreate(raster);

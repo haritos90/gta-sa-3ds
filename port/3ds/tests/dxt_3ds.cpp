@@ -1,6 +1,9 @@
 #include "../source/dxt_3ds.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <vector>
 
 static int failures;
 
@@ -115,6 +118,145 @@ static void CheckTexelPacking()
     CheckPixel("rgba8 unpack bgra opaque", bgra, 0x33, 0x22, 0x11, 255);
 }
 
+static void ReferenceDecodeTiled(void *dst, unsigned int dstWidth, unsigned int dstHeight, PortDxtGpuFormat dstFmt,
+                                 bool alpha, const unsigned char *source, unsigned int srcWidth, unsigned int srcHeight,
+                                 unsigned int dxtFormat)
+{
+    const unsigned int blockSize = dxtFormat == PORT_DXT_FMT_DXT1 ? 8u : 16u;
+    const unsigned int blocksX = (srcWidth + 3u) >> 2;
+    const unsigned int blocksY = (srcHeight + 3u) >> 2;
+    const unsigned int usedW = srcWidth < dstWidth ? srcWidth : dstWidth;
+    const unsigned int usedH = srcHeight < dstHeight ? srcHeight : dstHeight;
+    std::vector<unsigned char> linear((size_t)usedW * usedH * 4u, 0);
+
+    for (unsigned int by = 0; by < blocksY; by++) {
+        for (unsigned int bx = 0; bx < blocksX; bx++) {
+            const unsigned char *block = source + ((size_t)by * blocksX + bx) * blockSize;
+            unsigned char rgba[16][4];
+            if (dxtFormat == PORT_DXT_FMT_DXT1) {
+                PortDxtDecodeColorBlock(block, rgba, false, alpha);
+            } else {
+                PortDxtDecodeColorBlock(block + 8, rgba, true, false);
+                PortDxtDecodeAlphaBlock(block, dxtFormat, rgba);
+            }
+            for (unsigned int py = 0; py < 4u; py++) {
+                unsigned int y = by * 4u + py;
+                if (y >= usedH)
+                    continue;
+                for (unsigned int px = 0; px < 4u; px++) {
+                    unsigned int x = bx * 4u + px;
+                    if (x >= usedW)
+                        continue;
+                    unsigned char *out = &linear[((size_t)y * usedW + x) * 4u];
+                    out[0] = rgba[py * 4u + px][0];
+                    out[1] = rgba[py * 4u + px][1];
+                    out[2] = rgba[py * 4u + px][2];
+                    out[3] = alpha ? rgba[py * 4u + px][3] : 255u;
+                }
+            }
+        }
+    }
+
+    // Write every tiled texel including clamped sub-8 padding using reference per-texel Morton math.
+    for (unsigned int y = 0; y < dstHeight; y++) {
+        unsigned int sy = y < usedH ? y : usedH - 1u;
+        for (unsigned int x = 0; x < dstWidth; x++) {
+            unsigned int sx = x < usedW ? x : usedW - 1u;
+            const unsigned char *c = &linear[((size_t)sy * usedW + sx) * 4u];
+            unsigned int tiledY = dstHeight - 1u - y;
+            unsigned int offset = (tiledY >> 3) * (dstWidth >> 3) * 64u + (x >> 3) * 64u + PortDxtTiledXBits(x) +
+                                  PortDxtTiledYBits(tiledY);
+            if (dstFmt == PORT_DXT_GPU_RGBA8)
+                ((uint32_t *)dst)[offset] = PortPackRgba8(c[0], c[1], c[2], c[3]);
+            else if (dstFmt == PORT_DXT_GPU_RGB565)
+                ((uint16_t *)dst)[offset] = PortPackRgb565Dither(c[0], c[1], c[2], x, y);
+            else
+                ((uint16_t *)dst)[offset] = PortPackRgba4Dither(c[0], c[1], c[2], c[3], x, y);
+        }
+    }
+}
+
+static void CheckDxtLevelBytesAndDecode()
+{
+    // Verify compressed byte sizing for DXT1/DXT3/DXT5 and rejection of invalid dimensions/formats.
+    if (PortDxtLevelBytes(0, 8, PORT_DXT_FMT_DXT1) != 0 || PortDxtLevelBytes(8, 0, PORT_DXT_FMT_DXT5) != 0 ||
+        PortDxtLevelBytes(8, 8, 0x12345678u) != 0 || PortDxtLevelBytes(1, 1, PORT_DXT_FMT_DXT1) != 8 ||
+        PortDxtLevelBytes(4, 4, PORT_DXT_FMT_DXT1) != 8 || PortDxtLevelBytes(5, 5, PORT_DXT_FMT_DXT1) != 32 ||
+        PortDxtLevelBytes(1, 1, PORT_DXT_FMT_DXT3) != 16 || PortDxtLevelBytes(8, 8, PORT_DXT_FMT_DXT5) != 64) {
+        fprintf(stderr, "PortDxtLevelBytes mismatch\n");
+        failures++;
+    }
+
+    const unsigned int dxtFormats[3] = {PORT_DXT_FMT_DXT1, PORT_DXT_FMT_DXT3, PORT_DXT_FMT_DXT5};
+    const PortDxtGpuFormat gpuFormats[3] = {PORT_DXT_GPU_RGBA8, PORT_DXT_GPU_RGB565, PORT_DXT_GPU_RGBA4};
+    struct DimCase {
+        unsigned int srcW;
+        unsigned int srcH;
+        unsigned int dstW;
+        unsigned int dstH;
+    };
+    const DimCase cases[] = {
+        {1, 1, 8, 8},
+        {2, 2, 8, 8},
+        {4, 4, 8, 8},
+        {6, 6, 8, 8},
+        {4, 16, 8, 16},
+        {16, 4, 16, 8},
+        {8, 8, 8, 8},
+        {16, 8, 16, 8},
+        {16, 16, 16, 16},
+    };
+
+    for (unsigned int c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        const DimCase &dc = cases[c];
+        for (int df = 0; df < 3; df++) {
+            const size_t req = PortDxtLevelBytes(dc.srcW, dc.srcH, dxtFormats[df]);
+            std::vector<unsigned char> src(req);
+            unsigned int seed = 0x13579bdfu + c * 97u + (unsigned int)df * 13u;
+            for (size_t i = 0; i < req; i++) {
+                seed = seed * 1664525u + 1013904223u;
+                src[i] = (unsigned char)(seed >> 24);
+            }
+            for (int gf = 0; gf < 3; gf++) {
+                const size_t texelBytes = gpuFormats[gf] == PORT_DXT_GPU_RGBA8 ? 4u : 2u;
+                const size_t outBytes = (size_t)dc.dstW * dc.dstH * texelBytes;
+                std::vector<unsigned char> actual(outBytes, 0xcdu);
+                std::vector<unsigned char> expected(outBytes, 0xeeu);
+                // Truncated compressed data must be rejected without touching the destination.
+                if (PortDxtDecodeTiled(&actual[0], dc.dstW, dc.dstH, gpuFormats[gf], true, &src[0], req - 1u, dc.srcW,
+                                       dc.srcH, dxtFormats[df], NULL)) {
+                    fprintf(stderr, "accepted truncated DXT %ux%u fmt=%d\n", dc.srcW, dc.srcH, df);
+                    failures++;
+                }
+                for (int alpha = 0; alpha < 2; alpha++) {
+                    memset(&actual[0], 0xcdu, outBytes);
+                    memset(&expected[0], 0xeeu, outBytes);
+                    unsigned int crop[5] = {0, 0, 0, 0, 0};
+                    if (!PortDxtDecodeTiled(&actual[0], dc.dstW, dc.dstH, gpuFormats[gf], alpha != 0, &src[0], req,
+                                            dc.srcW, dc.srcH, dxtFormats[df], crop)) {
+                        fprintf(stderr, "PortDxtDecodeTiled failed %ux%u->%ux%u fmt=%d gf=%d\n", dc.srcW, dc.srcH,
+                                dc.dstW, dc.dstH, df, gf);
+                        failures++;
+                        continue;
+                    }
+                    ReferenceDecodeTiled(&expected[0], dc.dstW, dc.dstH, gpuFormats[gf], alpha != 0, &src[0], dc.srcW,
+                                         dc.srcH, dxtFormats[df]);
+                    if (memcmp(&actual[0], &expected[0], outBytes) != 0) {
+                        fprintf(stderr, "tiled decode mismatch %ux%u->%ux%u fmt=%d gf=%d alpha=%d\n", dc.srcW, dc.srcH,
+                                dc.dstW, dc.dstH, df, gf, alpha);
+                        failures++;
+                    }
+                    if (!alpha && (!crop[4] || crop[0] != 0 || crop[1] != 0 || crop[2] != dc.srcW - 1u ||
+                                   crop[3] != dc.srcH - 1u)) {
+                        fprintf(stderr, "opaque crop bounds mismatch %ux%u\n", dc.srcW, dc.srcH);
+                        failures++;
+                    }
+                }
+            }
+        }
+    }
+}
+
 int main()
 {
     CheckThreeColor(false);
@@ -123,6 +265,7 @@ int main()
     CheckSharedFourColor();
     CheckEqualEndpoints();
     CheckTexelPacking();
+    CheckDxtLevelBytesAndDecode();
     if (failures)
         return 1;
     printf("dxt color ok\n");

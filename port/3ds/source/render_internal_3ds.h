@@ -27,8 +27,6 @@
 #endif
 
 extern "C" {
-// citro3d internal: waits for submitted GPU work
-void C3Di_RenderQueueWaitDone(void);
 // citro3d internal: pending state to commands
 void C3Di_UpdateContext(void);
 }
@@ -321,7 +319,7 @@ struct WorldUniforms {
     int useMvp;
 };
 
-// Uniform register locations shared across programs in skin_shaders.shbin
+// Uniform register locations shared across GPU skinning programs in shaders.shbin.
 struct SkinUniforms {
     int projection;
     int stereoParams;
@@ -876,18 +874,14 @@ extern shaderProgram_s grassProgram;
 extern bool grassProgramReady;
 extern int grassBendUniform;
 extern bool worldApartRequested;
+extern DVLB_s *testDvlb;
 extern shaderProgram_s worldApartProgram;
 extern shaderProgram_s worldShortProgram;
-extern PortDirectShaderDesc worldApartDirectDesc;
-extern bool worldApartDirectDescReady;
-extern PortDirectShaderDesc worldShortDirectDesc;
-extern bool worldShortDirectDescReady;
 extern bool worldVariantReady[3];
 #endif
 extern shaderProgram_s pedProgram;
 extern bool pedProgramReady;
 extern bool pedLightReady;
-extern DVLB_s *skinDvlb;
 extern shaderProgram_s skinWorldProgram;
 extern shaderProgram_s skinPedProgram;
 extern bool skinWorldProgramReady;
@@ -1306,6 +1300,8 @@ bool ReleaseCameraCopyRastersNow();
 void WaitGxQueueIdle();
 void ForgetBoundRaster(RenderContext &c, RwRaster *raster, RasterData *data);
 void EnsureGxQueueRoom(int margin);
+void EnsurePartRoom(u32 words);
+bool WaitGxQueueWithStallGuard(gxCmdQueue_s *queue, const char *where);
 void BindStereoTargetPrefix(C3D_RenderTarget *target, float stereoX, float stereoY, bool splitPrefix);
 void ReplayStereo2dSlicesToRightEye();
 void InvalidateStereoDrawState();

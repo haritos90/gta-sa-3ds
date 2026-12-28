@@ -165,10 +165,6 @@ RwTexture *CClothesBuilder::PutOnClothes(RwTexture *pDest, int32 txd, uint32 nex
 void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd, uint32 *pTextureKeys, float normal, float fatness,
                                         float strength)
 {
-#ifdef PLATFORM_3DS
-    // Force RGBA8 decoding so composite player textures avoid compressed-format artifacts.
-    Port3dsPushRgba8Textures(true);
-#endif
     RwTexture *pTattoos = NULL;
     RwTexture *pTexture;
     RwTexDictionary *pTxd;
@@ -316,7 +312,6 @@ void CClothesBuilder::ConstructTextures(RwTexDictionary *pTargetTxd, uint32 *pTe
         }
     }
 #ifdef PLATFORM_3DS
-    Port3dsPushRgba8Textures(false);
     RwTexDictionaryForAllTextures(pTargetTxd, FinalizePlayerTextureCB, NULL);
 #endif
 }
@@ -1922,6 +1917,9 @@ void CClothesBuilder::BuildBoneIndexConversionTable(uint8 *pTable, RpHAnimHierar
 
 RwTexture *CClothesBuilder::CopyTexture(RwTexture *pSrc)
 {
+#ifdef PLATFORM_3DS
+    ScopedRgba8Textures rgba8Scope;
+#endif
     RwRaster *pSrcRaster = RwTextureGetRaster(pSrc);
     uint32 format = pSrcRaster->cFormat & ~((rwRASTERFORMATAUTOMIPMAP | rwRASTERFORMATMIPMAP) >> 8);
 

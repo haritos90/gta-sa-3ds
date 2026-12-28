@@ -111,8 +111,23 @@ static bool ChargesStreamingCounter(int32) { return false; }
 static bool HasLoadingDependency(int32) { return false; }
 static bool LeaveTexCacheEntry(int32, unsigned int *) { return false; }
 static bool IsPendingStatus(int32 status) { return status != STRINFO_NOTLOADED && status != STRINFO_LOADED; }
+static int gRgba8Depth;
+static int gRgba8SeenAtTxd[TXDSTORE_SIZE];
 struct PortTxdBufferScope {
     PortTxdBufferScope(const char *, uint32) {}
+};
+struct PortScopedRgba8Txd {
+    bool active;
+    PortScopedRgba8Txd(bool enable) : active(enable)
+    {
+        if (active)
+            gRgba8Depth++;
+    }
+    ~PortScopedRgba8Txd()
+    {
+        if (active)
+            gRgba8Depth--;
+    }
 };
 
 #include "stream_memory_source.inc"
@@ -181,7 +196,12 @@ bool CStreaming::AddToLoadedVehiclesList(int32) { return true; }
 
 bool CFileLoader::LoadAtomicFile(RwStream *, uint32 index) { return Convert(index); }
 bool CFileLoader::LoadClumpFile(RwStream *, uint32 index) { return Convert(index); }
-bool CTxdStore::LoadTxd(int32 txd, RwStream *) { return Convert(txd + RESOURCE_ID_TXD); }
+bool CTxdStore::LoadTxd(int32 txd, RwStream *)
+{
+    if (txd >= 0 && txd < TXDSTORE_SIZE)
+        gRgba8SeenAtTxd[txd] = gRgba8Depth;
+    return Convert(txd + RESOURCE_ID_TXD);
+}
 
 // What the cut out functions call for other kinds of files, or for reports
 CPool<TxdDef, TxdDef> *CTxdStore::ms_pTxdPool;
@@ -426,12 +446,26 @@ void TestClothes()
     for (int i = 0; i < 2; i++) {
         // Unused files make room first
         Reset(0, 3, 64 * KIB);
+        gRgba8SeenAtTxd[CLOTHES_TXD] = -1;
+        gRgba8SeenAtTxd[401] = -1;
         needs[files[i]] = 100 * KIB;
         CStreaming::ms_aInfoForModel[files[i]].SetCdImage(CLOTHES_IMAGE);
         CStreaming::RequestModel(files[i], STRFLAG_DONTDELETE | STRFLAG_PRIORITY_LOAD);
         CStreaming::LoadAllRequestedModels(true);
         CHECK(reads[files[i]] == 1 && Status(files[i]) == STRINFO_LOADED);
         CHECK(heapModel.evictions == 2 && heapModel.reserveBytes != 0);
+        if (i == 1)
+            CHECK(gRgba8SeenAtTxd[CLOTHES_TXD] == 1 && gRgba8Depth == 0);
+
+        // Non-clothes TXDs never enter the clothes RGBA8 scope.
+        if (i == 1) {
+            Reset(512 * KIB, 0, 0);
+            gRgba8SeenAtTxd[401] = -1;
+            needs[others[1]] = 64 * KIB;
+            CStreaming::RequestModel(others[1], STRFLAG_PRIORITY_LOAD);
+            CStreaming::LoadAllRequestedModels(true);
+            CHECK(Status(others[1]) == STRINFO_LOADED && gRgba8SeenAtTxd[401] == 0 && gRgba8Depth == 0);
+        }
 
         // Then the reserve, which a file of the map may not take
         Reset(0, 0, 0);

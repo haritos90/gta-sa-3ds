@@ -34,7 +34,14 @@ void *__real_calloc(size_t count, size_t size);
 void *__real_realloc(void *memory, size_t size);
 void __real_free(void *memory);
 void *__real_memalign(size_t alignment, size_t size);
+void *__real__malloc_r(struct _reent *reent, size_t size);
+void *__real__calloc_r(struct _reent *reent, size_t count, size_t size);
+void *__real__realloc_r(struct _reent *reent, void *memory, size_t size);
+void *__real__memalign_r(struct _reent *reent, size_t alignment, size_t size);
 void __real__free_r(struct _reent *reent, void *memory);
+#if defined(__3DS__) && defined(GTASA_3DS_COUNTERS)
+void __real___malloc_lock(struct _reent *reent);
+#endif
 }
 
 namespace {
@@ -83,9 +90,14 @@ WrappedBounds wrappedBounds = {~(uintptr_t)0, 0};
 __thread unsigned int decoderDepth;
 // Guard depth preventing wrapped free hooks from recursing on real allocator calls.
 __thread unsigned int realAllocatorDepth;
+__thread bool memoryMainThread;
 __thread PortWorkerStackWatermark *workerStackPending;
 __thread size_t workerStackPendingBytes;
 void *rescueReserve;
+const uint64_t MALLOC_LOCK_SLOW_US = 2000u;
+volatile uint32_t mallocLockSlowWaits;
+volatile uint32_t mallocLockMaxWaitUs;
+volatile uint64_t mallocLockTotalSlowUs;
 #ifndef __3DS__
 size_t (*hostUsableSizeHook)(void *memory);
 #endif
@@ -219,9 +231,63 @@ bool HeaderPrefixSize(size_t alignment, size_t *outPrefix)
     return true;
 }
 
+#ifndef __3DS__
+// Track live wrapped pointers on host builds where malloc zones have unmapped guard pages.
+const size_t HOST_WRAPPED_CAP = 4096;
+void *hostWrappedAddrs[HOST_WRAPPED_CAP];
+size_t hostWrappedCount;
+volatile int hostWrappedLock;
+
+void HostWrappedTrack(void *memory)
+{
+    while (__sync_lock_test_and_set(&hostWrappedLock, 1))
+        ;
+    for (size_t i = 0; i < hostWrappedCount; i++) {
+        if (hostWrappedAddrs[i] == memory) {
+            __sync_lock_release(&hostWrappedLock);
+            return;
+        }
+    }
+    if (hostWrappedCount < HOST_WRAPPED_CAP)
+        hostWrappedAddrs[hostWrappedCount++] = memory;
+    __sync_lock_release(&hostWrappedLock);
+}
+
+void HostWrappedUntrack(void *memory)
+{
+    while (__sync_lock_test_and_set(&hostWrappedLock, 1))
+        ;
+    for (size_t i = 0; i < hostWrappedCount; i++) {
+        if (hostWrappedAddrs[i] == memory) {
+            hostWrappedAddrs[i] = hostWrappedAddrs[--hostWrappedCount];
+            break;
+        }
+    }
+    __sync_lock_release(&hostWrappedLock);
+}
+
+bool HostWrappedContains(void *memory)
+{
+    while (__sync_lock_test_and_set(&hostWrappedLock, 1))
+        ;
+    bool found = false;
+    for (size_t i = 0; i < hostWrappedCount; i++) {
+        if (hostWrappedAddrs[i] == memory) {
+            found = true;
+            break;
+        }
+    }
+    __sync_lock_release(&hostWrappedLock);
+    return found;
+}
+#endif
+
 // Track address bounds of wrapped allocations to speed up header validation.
 void TrackWrappedAddress(void *memory)
 {
+#ifndef __3DS__
+    HostWrappedTrack(memory);
+#endif
     uintptr_t addr = (uintptr_t)memory;
     uintptr_t previous = __atomic_load_n(&wrappedBounds.min, __ATOMIC_ACQUIRE);
     while (previous > addr &&
@@ -233,6 +299,15 @@ void TrackWrappedAddress(void *memory)
         ;
 }
 
+void UntrackWrappedAddress(void *memory)
+{
+#ifndef __3DS__
+    HostWrappedUntrack(memory);
+#else
+    (void)memory;
+#endif
+}
+
 // Verify allocation header integrity before stripping wrapper and freeing base pointer.
 bool IsWrappedHeader(void *memory)
 {
@@ -241,6 +316,10 @@ bool IsWrappedHeader(void *memory)
     uintptr_t maxAddr = __atomic_load_n(&wrappedBounds.max, __ATOMIC_ACQUIRE);
     if (addr < sizeof(AllocationHeader) || addr < minAddr || addr > maxAddr)
         return false;
+#ifndef __3DS__
+    if (!HostWrappedContains(memory))
+        return false;
+#endif
     const AllocationHeader *header = HeaderFrom(memory);
     if (header->magic != ALLOCATION_MAGIC)
         return false;
@@ -541,7 +620,122 @@ void *HeaderlessRealloc(void *memory, size_t size)
     }
     return replacement;
 }
+
+void *HeaderlessMallocR(struct _reent *reent, size_t size)
+{
+    if (realAllocatorDepth)
+        return __real__malloc_r(reent, size);
+    bool decoder = false;
+    if (!HeaderlessReserveDecoder(size, &decoder))
+        return NULL;
+    realAllocatorDepth++;
+    void *memory = __real__malloc_r(reent, size);
+    realAllocatorDepth--;
+    return HeaderlessFinishAlloc(memory, size, decoder);
+}
+
+void *HeaderlessCallocR(struct _reent *reent, size_t count, size_t size)
+{
+    if (realAllocatorDepth)
+        return __real__calloc_r(reent, count, size);
+    if (count && size > (size_t)-1 / count) {
+        errno = ENOMEM;
+        return NULL;
+    }
+    size_t bytes = count * size;
+    bool decoder = false;
+    if (!HeaderlessReserveDecoder(bytes, &decoder))
+        return NULL;
+    realAllocatorDepth++;
+    void *memory = __real__calloc_r(reent, count, size);
+    realAllocatorDepth--;
+    return HeaderlessFinishAlloc(memory, bytes, decoder);
+}
+
+void *HeaderlessMemalignR(struct _reent *reent, size_t alignment, size_t size)
+{
+    if (realAllocatorDepth)
+        return __real__memalign_r(reent, alignment, size);
+    if (!alignment || (alignment & (alignment - 1))) {
+        errno = EINVAL;
+        return NULL;
+    }
+    bool decoder = false;
+    if (!HeaderlessReserveDecoder(size, &decoder))
+        return NULL;
+    realAllocatorDepth++;
+    void *memory = __real__memalign_r(reent, alignment, size);
+    realAllocatorDepth--;
+    memory = HeaderlessFinishAlloc(memory, size, decoder);
+    PaintWorkerStack(memory, size);
+    return memory;
+}
+
+void *HeaderlessReallocR(struct _reent *reent, void *memory, size_t size)
+{
+    if (realAllocatorDepth)
+        return __real__realloc_r(reent, memory, size);
+    if (!memory)
+        return HeaderlessMallocR(reent, size);
+    if (!size) {
+        HeaderlessFreeR(reent, memory);
+        return NULL;
+    }
+    if (size > 0xffffffffu) {
+        errno = ENOMEM;
+        return NULL;
+    }
+    size_t oldUsable = QueryUsableSize(memory);
+    bool decoder = decoderDepth != 0;
+    size_t reservedDecoder = 0;
+    if (decoder && size > oldUsable) {
+        reservedDecoder = size - oldUsable;
+        if (!AddCurrent(&allocCounters.decoderCurrent, (uint32_t)reservedDecoder, GTASA_3DS_DECODER_BUDGET)) {
+            __sync_add_and_fetch(&allocCounters.decoderRejected, 1);
+            errno = ENOMEM;
+            return NULL;
+        }
+    }
+    realAllocatorDepth++;
+    void *replacement = __real__realloc_r(reent, memory, size);
+    realAllocatorDepth--;
+    if (!replacement) {
+        CountFailure(size);
+        if (reservedDecoder)
+            SubCurrentSaturating(&allocCounters.decoderCurrent, reservedDecoder);
+        errno = ENOMEM;
+        return NULL;
+    }
+    size_t newUsable = QueryUsableSize(replacement);
+    if (newUsable > oldUsable)
+        AddCurrentSaturating(&allocCounters.heapCurrent, &allocCounters.heapHighWater, newUsable - oldUsable);
+    else if (oldUsable > newUsable)
+        SubCurrentSaturating(&allocCounters.heapCurrent, oldUsable - newUsable);
+    if (decoder) {
+        size_t accounted = reservedDecoder ? size : oldUsable;
+        if (newUsable > accounted)
+            AddCurrentSaturating(&allocCounters.decoderCurrent, &allocCounters.decoderHighWater,
+                                 newUsable - accounted);
+        else if (accounted > newUsable)
+            SubCurrentSaturating(&allocCounters.decoderCurrent, accounted - newUsable);
+        RaiseHighWater(&allocCounters.decoderHighWater, allocCounters.decoderCurrent);
+    }
+    return replacement;
+}
 #endif
+
+void RecordMallocLockWait(uint64_t elapsedTicks, bool isMain)
+{
+    if (!isMain)
+        return;
+    uint64_t elapsedUs = (elapsedTicks * 1000000ULL) / SYSCLOCK_ARM11;
+    if (elapsedUs < MALLOC_LOCK_SLOW_US)
+        return;
+    uint32_t us32 = elapsedUs > 0xffffffffu ? 0xffffffffu : (uint32_t)elapsedUs;
+    __sync_add_and_fetch(&mallocLockSlowWaits, 1u);
+    __sync_add_and_fetch(&mallocLockTotalSlowUs, elapsedUs);
+    RaiseHighWater(&mallocLockMaxWaitUs, us32);
+}
 
 void TrackAlloc(volatile uint32_t *current, volatile uint32_t *highWater, size_t bytes)
 {
@@ -595,9 +789,47 @@ extern "C" void __wrap_free(void *memory)
     void *base = header->base;
     ReleaseAllocation(header);
     header->magic = 0;
+    UntrackWrappedAddress(memory);
     realAllocatorDepth++;
     __real_free(base);
     realAllocatorDepth--;
+}
+
+// Forward newlib internal allocations unwrapped in header mode because IsWrappedHeader skips them.
+extern "C" void *__wrap__malloc_r(struct _reent *reent, size_t size)
+{
+    realAllocatorDepth++;
+    void *memory = __real__malloc_r(reent, size);
+    realAllocatorDepth--;
+    return memory;
+}
+
+extern "C" void *__wrap__calloc_r(struct _reent *reent, size_t count, size_t size)
+{
+    realAllocatorDepth++;
+    void *memory = __real__calloc_r(reent, count, size);
+    realAllocatorDepth--;
+    return memory;
+}
+
+extern "C" void *__wrap__memalign_r(struct _reent *reent, size_t alignment, size_t size)
+{
+    realAllocatorDepth++;
+    void *memory = __real__memalign_r(reent, alignment, size);
+    realAllocatorDepth--;
+    return memory;
+}
+
+extern "C" void *__wrap_realloc(void *memory, size_t size);
+
+extern "C" void *__wrap__realloc_r(struct _reent *reent, void *memory, size_t size)
+{
+    if (!realAllocatorDepth && memory && IsWrappedHeader(memory))
+        return __wrap_realloc(memory, size);
+    realAllocatorDepth++;
+    void *replacement = __real__realloc_r(reent, memory, size);
+    realAllocatorDepth--;
+    return replacement;
 }
 
 // Intercept newlib _free_r to release wrapped headers unless inside real allocator.
@@ -615,6 +847,7 @@ extern "C" void __wrap__free_r(struct _reent *reent, void *memory)
     void *base = header->base;
     ReleaseAllocation(header);
     header->magic = 0;
+    UntrackWrappedAddress(memory);
     realAllocatorDepth++;
     __real__free_r(reent, base);
     realAllocatorDepth--;
@@ -688,6 +921,7 @@ extern "C" void *__wrap_realloc(void *memory, size_t size)
     replacement->payload = size;
     replacement->kind = kind;
     replacement->alignment = 0;
+    UntrackWrappedAddress(memory);
     TrackWrappedAddress(replacement + 1);
     RecordAllocation(kind);
     return replacement + 1;
@@ -713,6 +947,29 @@ extern "C" void __wrap_free(void *memory)
     HeaderlessFree(memory);
 }
 
+// Intercept newlib reentrant allocators so internal buffers balance against _free_r.
+extern "C" void *__wrap__malloc_r(struct _reent *reent, size_t size)
+{
+    return HeaderlessMallocR(reent, size);
+}
+
+extern "C" void *__wrap__calloc_r(struct _reent *reent, size_t count, size_t size)
+{
+    return HeaderlessCallocR(reent, count, size);
+}
+
+extern "C" void *__wrap__memalign_r(struct _reent *reent, size_t alignment, size_t size)
+{
+    return HeaderlessMemalignR(reent, alignment, size);
+}
+
+extern "C" void *__wrap_realloc(void *memory, size_t size);
+
+extern "C" void *__wrap__realloc_r(struct _reent *reent, void *memory, size_t size)
+{
+    return HeaderlessReallocR(reent, memory, size);
+}
+
 // Intercept newlib _free_r to update usable-size counters unless inside real allocator.
 extern "C" void __wrap__free_r(struct _reent *reent, void *memory)
 {
@@ -722,6 +979,19 @@ extern "C" void __wrap__free_r(struct _reent *reent, void *memory)
 extern "C" void *__wrap_realloc(void *memory, size_t size)
 {
     return HeaderlessRealloc(memory, size);
+}
+#endif
+
+#if defined(__3DS__) && defined(GTASA_3DS_COUNTERS)
+extern "C" void __wrap___malloc_lock(struct _reent *reent)
+{
+    if (!memoryMainThread) {
+        __real___malloc_lock(reent);
+        return;
+    }
+    u64 start = svcGetSystemTick();
+    __real___malloc_lock(reent);
+    RecordMallocLockWait(svcGetSystemTick() - start, true);
 }
 #endif
 
@@ -936,14 +1206,56 @@ void PortMemoryHostHeaderlessFree(void *memory)
     HeaderlessFree(memory);
 }
 
+void *PortMemoryHostHeaderlessMallocR(void *reent, size_t size)
+{
+    return HeaderlessMallocR(static_cast<struct _reent *>(reent), size);
+}
+
+void *PortMemoryHostHeaderlessCallocR(void *reent, size_t count, size_t size)
+{
+    return HeaderlessCallocR(static_cast<struct _reent *>(reent), count, size);
+}
+
+void *PortMemoryHostHeaderlessMemalignR(void *reent, size_t alignment, size_t size)
+{
+    return HeaderlessMemalignR(static_cast<struct _reent *>(reent), alignment, size);
+}
+
+void *PortMemoryHostHeaderlessReallocR(void *reent, void *memory, size_t size)
+{
+    return HeaderlessReallocR(static_cast<struct _reent *>(reent), memory, size);
+}
+
 void PortMemoryHostHeaderlessFreeR(void *reent, void *memory)
 {
     HeaderlessFreeR(static_cast<struct _reent *>(reent), memory);
 }
+
+void PortMemoryHostRecordMallocLockWait(uint64_t elapsedTicks, bool mainThread)
+{
+    RecordMallocLockWait(elapsedTicks, mainThread);
+}
+
+void PortMemoryHostResetMallocLockStats()
+{
+    __atomic_store_n(&mallocLockSlowWaits, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&mallocLockMaxWaitUs, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&mallocLockTotalSlowUs, 0ull, __ATOMIC_RELEASE);
+}
 #endif
+
+void PortMemoryMallocLockStatsGet(PortMallocLockStats *out)
+{
+    if (!out)
+        return;
+    out->slowWaits = __atomic_load_n(&mallocLockSlowWaits, __ATOMIC_ACQUIRE);
+    out->maxWaitUs = __atomic_load_n(&mallocLockMaxWaitUs, __ATOMIC_ACQUIRE);
+    out->totalSlowUs = __atomic_load_n(&mallocLockTotalSlowUs, __ATOMIC_ACQUIRE);
+}
 
 void PortMemoryInit()
 {
+    memoryMainThread = true;
     PortMemoryReserveRefill();
     PortMemorySnapshot("startup");
 }
@@ -1092,6 +1404,13 @@ void Snapshot(const char *stage, bool periodic)
              (unsigned long)mainStackUsed, (unsigned long)mainStackHighWater, (unsigned long)mainStackSize,
              (unsigned long)linearSpaceFree(), (unsigned long)vramSpaceFree());
     Emit("memory workers", detail, periodic);
+#ifdef GTASA_3DS_COUNTERS
+    PortMallocLockStats lockStats;
+    PortMemoryMallocLockStatsGet(&lockStats);
+    snprintf(detail, sizeof(detail), "%s slowWaits=%u maxUs=%u totalUs=%llu", stage, lockStats.slowWaits,
+             lockStats.maxWaitUs, (unsigned long long)lockStats.totalSlowUs);
+    Emit("memory lock", detail, periodic);
+#endif
 }
 
 }  // namespace
@@ -1337,7 +1656,7 @@ size_t PortMemoryLinearRoom()
     PortGpuReleaseStats release;
     PortGpuReleaseStatsGet(&release);
     const size_t spare = PortMemoryLinearSpare();
-    size_t free = linearSpaceFree() + release.pendingBytes;
+    size_t free = linearSpaceFree() + release.pendingLinearBytes;
     return free > spare ? free - spare : 0;
 }
 

@@ -96,7 +96,8 @@ target_compile_features(memory_3ds_test PRIVATE cxx_std_98)
 # Wrap allocator symbols to track bases and nested frees
 target_compile_definitions(memory_3ds_test PRIVATE
   __real_malloc=hostMalloc __real_calloc=calloc __real_realloc=hostRealloc __real_free=hostFree
-  __real_memalign=hostMemalign __real__free_r=hostFreeR)
+  __real_memalign=hostMemalign __real__malloc_r=hostMallocR __real__calloc_r=hostCallocR
+  __real__realloc_r=hostReallocR __real__memalign_r=hostMemalignR __real__free_r=hostFreeR)
 target_include_directories(memory_3ds_test PRIVATE stubs ../include ../source)
 add_test(NAME memory_3ds COMMAND memory_3ds_test)
 
@@ -105,7 +106,8 @@ target_compile_features(memory_3ds_harness_test PRIVATE cxx_std_98)
 target_compile_definitions(memory_3ds_harness_test PRIVATE
   GTASA_3DS_TEST_HARNESS=1
   __real_malloc=hostMalloc __real_calloc=calloc __real_realloc=hostRealloc __real_free=hostFree
-  __real_memalign=hostMemalign __real__free_r=hostFreeR)
+  __real_memalign=hostMemalign __real__malloc_r=hostMallocR __real__calloc_r=hostCallocR
+  __real__realloc_r=hostReallocR __real__memalign_r=hostMemalignR __real__free_r=hostFreeR)
 target_include_directories(memory_3ds_harness_test PRIVATE stubs ../include ../source)
 add_test(NAME memory_3ds_harness COMMAND memory_3ds_harness_test)
 
@@ -386,6 +388,12 @@ add_executable(gpu_writer_3ds_test gpu_writer_3ds.cpp)
 target_compile_features(gpu_writer_3ds_test PRIVATE cxx_std_98)
 target_include_directories(gpu_writer_3ds_test PRIVATE ../source)
 add_test(NAME gpu_writer_3ds COMMAND gpu_writer_3ds_test)
+
+# Verify drawing device command-room, clear, stereo, queue, lock, and pixel helpers
+add_executable(render_hardening_3ds_test render_hardening_3ds.cpp)
+target_compile_features(render_hardening_3ds_test PRIVATE cxx_std_98)
+target_include_directories(render_hardening_3ds_test PRIVATE ../source)
+add_test(NAME render_hardening_3ds COMMAND render_hardening_3ds_test)
 
 # Test world component layout and fixed-attribute vertex words
 add_executable(world_layout_3ds_test world_layout_3ds.cpp)
@@ -1211,7 +1219,8 @@ add_executable(vorbis_memory_3ds_test
 target_compile_features(vorbis_memory_3ds_test PRIVATE cxx_std_98)
 target_compile_definitions(vorbis_memory_3ds_test PRIVATE PLATFORM_3DS PLATFORM_LINUX NOASM __int64=long\ long
   __real_malloc=hostMalloc __real_calloc=calloc __real_realloc=hostRealloc __real_free=hostFree
-  __real_memalign=hostMemalign __real__free_r=hostFreeR)
+  __real_memalign=hostMemalign __real__malloc_r=hostMallocR __real__calloc_r=hostCallocR
+  __real__realloc_r=hostReallocR __real__memalign_r=hostMemalignR __real__free_r=hostFreeR)
 target_compile_options(vorbis_memory_3ds_test PRIVATE -Wno-ignored-attributes)
 target_include_directories(vorbis_memory_3ds_test PRIVATE stubs ../include ../source ../../linux/include
                            ../../../src/Game ../../../src/RenderWare/include ${OGG_TEST_DIR}/include

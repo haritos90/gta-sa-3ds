@@ -349,7 +349,7 @@ bool SeekFile(FileHandle *handle, unsigned long long position)
 DWORD NativeFileSize(FILE *file)
 {
     struct stat info;
-    if (fstat(fileno(file), &info) != 0)
+    if (fstat(fileno(file), &info) != 0 || info.st_size < 0)
         return INVALID_FILE_SIZE;
     return (DWORD)info.st_size;
 }
@@ -490,6 +490,10 @@ void WINAPI SetLastError(DWORD error) { lastError = error; }
 
 HANDLE WINAPI CreateFileA(LPCSTR name, DWORD access, DWORD, LPSECURITY_ATTRIBUTES, DWORD disposition, DWORD, HANDLE)
 {
+    if (disposition != OPEN_EXISTING && disposition != CREATE_ALWAYS) {
+        lastError = FromErrno(EINVAL);
+        return INVALID_HANDLE_VALUE;
+    }
     bool write = (access & GENERIC_WRITE) != 0;
     bool read = (access & GENERIC_READ) != 0 || !write;
     const char *mode = disposition == CREATE_ALWAYS ? (read ? "w+b" : "wb") : (write ? "r+b" : "rb");
@@ -574,10 +578,27 @@ DWORD WINAPI SetFilePointer(HANDLE object, LONG distance, LONG *distanceHigh, DW
         ReleaseHandle(handle);
         return result;
     }
-    long long base = method == FILE_CURRENT ? (long long)handle->position : method == FILE_END ? (long long)NativeFileSize(handle->file) : 0;
+    long long base = 0;
+    if (method == FILE_CURRENT) {
+        base = (long long)handle->position;
+    } else if (method == FILE_END) {
+        if (!handle->readOnly)
+            fflush(handle->file);
+        DWORD fileSize = NativeFileSize(handle->file);
+        if (fileSize == INVALID_FILE_SIZE) {
+            lastError = FromErrno(errno);
+            ReleaseHandle(handle);
+            return INVALID_FILE_SIZE;
+        }
+        base = (long long)fileSize;
+    } else if (method != FILE_BEGIN) {
+        lastError = FromErrno(EINVAL);
+        ReleaseHandle(handle);
+        return INVALID_FILE_SIZE;
+    }
     long long position = base + offset;
-    if (base < 0 || position < 0) {
-        lastError = FromErrno(errno);
+    if (position < 0) {
+        lastError = FromErrno(EINVAL);
         ReleaseHandle(handle);
         return INVALID_FILE_SIZE;
     }
@@ -599,6 +620,8 @@ DWORD WINAPI GetFileSize(HANDLE object, LPDWORD sizeHigh)
     FileHandle *handle = AsFile(object);
     if (!handle)
         return INVALID_FILE_SIZE;
+    if (!handle->readOnly)
+        fflush(handle->file);
     DWORD size = NativeFileSize(handle->file);
     ReleaseHandle(handle);
     if (size == INVALID_FILE_SIZE)

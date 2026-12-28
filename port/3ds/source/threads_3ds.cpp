@@ -369,7 +369,20 @@ bool PortThreadRetire(Thread thread)
             listed = true;
         }
     }
+    if (!listed) {
+        for (int i = 0; i < RETIRED_SLOTS; i++) {
+            if (retired[i].thread && FreeEnded(retired[i], 0)) {
+                retired[i].thread = NULL;
+                if (!listed) {
+                    retired[i] = entry;
+                    listed = true;
+                }
+            }
+        }
+    }
     LightLock_Unlock(&retiredLock);
+    if (!listed)
+        PortDiagEvent("thread", "retire list full");
     return listed;
 }
 

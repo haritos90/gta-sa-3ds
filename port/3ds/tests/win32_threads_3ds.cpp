@@ -696,6 +696,51 @@ void FindFilesAndAttributes()
     rmdir(dirPath);
 }
 
+void UnsupportedCreateDispositionsAndBadSeek()
+{
+    char path[128];
+    snprintf(path, sizeof(path), "/tmp/gtasa-3ds-disp-%ld.bin", (long)getpid());
+    unlink(path);
+
+    // Unsupported write dispositions must fail with ERROR_INVALID_PARAMETER without creating files.
+    const DWORD unsupported[] = {1, 4, 5, 99};
+    for (size_t i = 0; i < sizeof(unsupported) / sizeof(unsupported[0]); i++) {
+        SetLastError(0);
+        HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, NULL, unsupported[i], 0, NULL);
+        CHECK(h == INVALID_HANDLE_VALUE);
+        CHECK(GetLastError() == 87);
+        struct stat info;
+        CHECK(stat(path, &info) != 0);
+    }
+
+    // Supported CREATE_ALWAYS writes normally and SetFilePointer rejects bad origins and negative targets.
+    const DWORD badSeek = (DWORD)-1;
+    HANDLE w = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    CHECK(w != INVALID_HANDLE_VALUE);
+    if (w != INVALID_HANDLE_VALUE) {
+        DWORD written = 0;
+        CHECK(WriteFile(w, "0123456789", 10, &written, NULL) && written == 10);
+        CHECK(SetFilePointer(w, 0, NULL, 99) == badSeek);
+        CHECK(SetFilePointer(w, -1, NULL, FILE_BEGIN) == badSeek);
+        CHECK(SetFilePointer(w, -20, NULL, FILE_END) == badSeek);
+        CHECK(SetFilePointer(w, -2, NULL, FILE_END) == 8);
+        CHECK(CloseHandle(w));
+    }
+
+    // Read-only buffered handle also rejects unknown seek methods and negative FILE_END offsets.
+    HANDLE r = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(r != INVALID_HANDLE_VALUE);
+    if (r != INVALID_HANDLE_VALUE) {
+        CHECK(SetFilePointer(r, 0, NULL, 99) == badSeek);
+        CHECK(SetFilePointer(r, -1, NULL, FILE_BEGIN) == badSeek);
+        CHECK(SetFilePointer(r, -11, NULL, FILE_END) == badSeek);
+        CHECK(SetFilePointer(r, -3, NULL, FILE_END) == 7);
+        CHECK(CloseHandle(r));
+    }
+    CHECK(SetFilePointer(INVALID_HANDLE_VALUE, 0, NULL, FILE_END) == badSeek);
+    unlink(path);
+}
+
 }  // namespace
 
 int main()
@@ -708,6 +753,7 @@ int main()
     PlacedFallback();
     BufferedFileSeekAndTell();
     FindFilesAndAttributes();
+    UnsupportedCreateDispositionsAndBadSeek();
     if (failures) {
         printf("%d failure(s)\n", failures);
         return 1;

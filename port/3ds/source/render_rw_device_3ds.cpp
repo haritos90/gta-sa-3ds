@@ -20,6 +20,7 @@
 #ifdef GTASA_3DS_TEST_HARNESS
 #include "radar_tiles_3ds.h"
 #endif
+#include "render_hardening_3ds.h"
 #include "render_stage_3ds.h"
 #include "skin_3ds.h"
 #include "skin_jobs_3ds.h"
@@ -30,6 +31,7 @@
 #include "texcache_reader_3ds.h"
 #include "vehicle_lod_3ds.h"
 #include "vfx_settings_3ds.h"
+#include "skeleton/platform.h"
 #include "skeleton/skeleton.h"
 
 void PortGrassReachSetStereo(bool active);
@@ -37,7 +39,9 @@ void PortVfxSetStereoActive(bool active);
 
 extern "C" {
 #include "shaders_shbin.h"
-#include "skin_shaders_shbin.h"
+#ifdef GTASA_3DS_TEST_HARNESS
+#include "test_shaders_shbin.h"
+#endif
 RwDevice *_rwDeviceGetHandle(void);
 Result __real_GX_ProcessCommandList(u32 *buffer, u32 size, u8 flags);
 bool PortC3dGrowGxQueue(unsigned int newMaxEntries);
@@ -55,23 +59,31 @@ const RwUInt32 TOP_TARGET_RIGHT_BYTES = 240 * 400 * 4;
 // Bottom LCD RGB565 render target without depth buffer (150 KiB VRAM)
 const RwUInt32 BOTTOM_TARGET_BYTES = 240 * 320 * 2;
 const unsigned GX_REPORT_INTERVAL = 512;
-// Shader binary entries, in assembly order
+// Shader binary entries in shaders.shbin, in assembly order.
 const int DVLE_IM2D = 0;
 const int DVLE_WORLD = 1;
 // Vertex shader entry driving PICA200 per-fragment ped lighting
 const int DVLE_PED = 2;
+// GPU skinning entries assembled in shaders.shbin to share instruction memory.
+const int DVLE_SKIN_WORLD = 3;
+const int DVLE_SKIN_PED = 4;
 #ifdef GTASA_3DS_TEST_HARNESS
-// Entries from here on exist only in builds with the test harness.
-// Grass shader keeps world outputs and adds vertex wind bend
-const int DVLE_GRASS = 3;
-// Earlier world shader using separate per-draw matrices without wheel sets
-const int DVLE_WORLD_APART = 4;
-// Minimal world shader variant used when isolating GPU vertex cost
-const int DVLE_WORLD_SHORT = 5;
+// Diagnostic and test-only shader variants assembled in test_shaders.shbin.
+const int DVLE_GRASS = 0;
+const int DVLE_WORLD_APART = 1;
+const int DVLE_WORLD_SHORT = 2;
 #endif
-// Dedicated skin_shaders.shbin shader entries
-const int DVLE_SKIN_WORLD = 0;
-const int DVLE_SKIN_PED = 1;
+// Aliased float uniform slots shared between skin_world.v.pica and skin_ped.v.pica.
+const int SKIN_UNIF_MATERIAL_COLOR = 5;
+const int SKIN_UNIF_SHADING = 6;
+const int SKIN_UNIF_AMBIENT = 7;
+const int SKIN_UNIF_SURFACE = 8;
+const int SKIN_UNIF_LIGHT_DIRECTION = 9;
+const int SKIN_UNIF_LIGHT_COLOR = 14;
+const int SKIN_UNIF_LOCAL_POSITION = 19;
+const int SKIN_UNIF_LOCAL_DIRECTION = 22;
+const int SKIN_UNIF_LOCAL_COLOR = 25;
+const int SKIN_UNIF_BONE_MATRICES = 28;
 const size_t MAX_LOCKED_TEXTURE_BYTES = GTASA_3DS_LOCKED_TEXTURE_BUDGET;
 // Blank waits for a latched present, at most
 const int MAX_PRESENT_WAITS = 3;
@@ -135,14 +147,9 @@ unsigned stereoLastSliceCount;
 unsigned stereo2dFlushedSlices;
 
 bool topNeedsBeginClear;
-struct PendingRenderTargetDelete {
-    C3D_RenderTarget *target;
-    void *colorVram;
-    size_t rtBytes;
-};
-const int MAX_PENDING_RT_DELETES = 32;
-PendingRenderTargetDelete pendingRtDeletes[MAX_PENDING_RT_DELETES];
-int pendingRtDeleteCount;
+bool rightTargetFailLogged;
+bool frameDeferredWithoutGpu;
+PortRtDeleteQueue pendingRtDeletes;
 
 // Rolling frame-rate state sampled across 250 ms elapsed windows
 u64 fpsWindowStart;
@@ -200,13 +207,75 @@ void InvalidateStereo2DState()
     C3D_BoolUnifsDirty[GPU_VERTEX_SHADER] = true;
 }
 
+void FreeRenderTargetCallback(void *target, void *colorVram, size_t rtBytes, void *)
+{
+    FreeRenderTargetNow((C3D_RenderTarget *)target, colorVram, rtBytes);
+}
+
 void DrainPendingRenderTargetDeletes()
 {
     if (frameActive)
         return;
-    for (int i = 0; i < pendingRtDeleteCount; i++)
-        FreeRenderTargetNow(pendingRtDeletes[i].target, pendingRtDeletes[i].colorVram, pendingRtDeletes[i].rtBytes);
-    pendingRtDeleteCount = 0;
+    pendingRtDeletes.Drain(FreeRenderTargetCallback, NULL);
+}
+
+struct GxWaitContext {
+    gxCmdQueue_s *queue;
+};
+
+bool GxWaitStepCallback(int64_t timeoutNs, void *user)
+{
+    GxWaitContext *ctx = (GxWaitContext *)user;
+    return gxCmdQueueWait(ctx->queue, timeoutNs);
+}
+
+bool GxWaitCanContinueCallback(void *)
+{
+    return gspHasGpuRight() && !PortSuspendExiting();
+}
+
+void ResetFrameEndState()
+{
+    frameActive = false;
+    frameDeferredWithoutGpu = false;
+    topBound = false;
+    bottomLeftBound = false;
+    topNeedsBeginClear = false;
+    bottomWasBoundThisFrame = false;
+    bottomPassActive = false;
+    bottomScissorActive = false;
+    stereoPhase = STEREO_PHASE_NONE;
+    stereo3dReplayedThisFrame = false;
+    stereoFarBufferUsedThisFrame = false;
+    stereoReplaying = false;
+    stereoFrameOverflows = 0;
+    stereo2dFlushedSlices = 0;
+    postActiveEye = -1;
+    postActiveTarget = topTarget;
+    postStereoWas2dRecording = false;
+    mainContext.infinityDepth = false;
+    PortStereoRecorderReset(stereo3dSlices);
+    PortStereoRecorderReset(stereo2dSlices);
+    mainContext.view.offscreenTarget = NULL;
+    mainContext.view.offscreenWidth = 0;
+    mainContext.view.offscreenHeight = 0;
+    mainContext.view.offscreenTileActive = false;
+}
+
+void FinishDeferredNoGpuFrame()
+{
+    if (!frameActive || !frameDeferredWithoutGpu || !gspHasGpuRight())
+        return;
+    gxCmdQueueStop(&__C3D_Context.gxQueue);
+    gxCmdQueueClear(&__C3D_Context.gxQueue);
+    gpuCmdBufOffset = 0;
+    C3D_FrameEnd(0);
+    ResetFrameEndState();
+}
+
+bool DemoteRasterForLock(void *user)
+{
+    return DemoteVramGameTexture((RasterData *)user, false, false);
 }
 
 bool DetectWideOutputSupport()
@@ -294,8 +363,10 @@ bool AllocateTopTargetsForMode(int targetMode)
 
 bool EnsureTopTargetRight()
 {
-    if (topTargetRight)
+    if (topTargetRight) {
+        rightTargetFailLogged = false;
         return true;
+    }
     if (!topTarget || activeTop2DMode != PORT_TOP_2D_NORMAL)
         return false;
     // Lazily allocate right-eye colour buffer sharing depth and stencil with topTarget.
@@ -303,9 +374,13 @@ bool EnsureTopTargetRight()
     while (!topTargetRight && DemoteOneVramForTargetAlloc())
         topTargetRight = PortRenderTargetCreateSharedDepth(topTarget);
     if (!topTargetRight) {
-        PortDiagFailure("stereo target", NULL, (int)TOP_TARGET_RIGHT_BYTES);
+        if (!rightTargetFailLogged) {
+            PortDiagFailure("stereo target", NULL, (int)TOP_TARGET_RIGHT_BYTES);
+            rightTargetFailLogged = true;
+        }
         return false;
     }
+    rightTargetFailLogged = false;
     PortMemoryRenderTargetAlloc(TOP_TARGET_RIGHT_BYTES);
     mainContext.view.target[1] = topTargetRight;
     char detail[96];
@@ -372,6 +447,10 @@ bool InitializeGraphics()
     vramPromotedCount = 0;
     vramDemotedCount = 0;
     vramEvictedCount = 0;
+    pendingRtDeletes.Init();
+    rightTargetFailLogged = false;
+    frameDeferredWithoutGpu = false;
+    savedBottomRenderState.texture = NULL;
     // Skip gfxInitDefault if diagnostics already initialized screens, preserving lower-screen format
     if (!gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL))
         gfxInitDefault();
@@ -427,6 +506,9 @@ bool InitializeGraphics()
 #endif
 
     im2dDvlb = DVLB_ParseFile((u32 *)shaders_shbin, shaders_shbin_size);
+#ifdef GTASA_3DS_TEST_HARNESS
+    testDvlb = DVLB_ParseFile((u32 *)test_shaders_shbin, test_shaders_shbin_size);
+#endif
     // Compact linear grants trim the transient vertex ring to 1.5 MiB unless already smaller.
     const size_t compactTransientBytes = 6 * 256 * 1024;
     if (__ctru_linear_heap_size > 0 && __ctru_linear_heap_size < 36u * 1024u * 1024u &&
@@ -446,18 +528,19 @@ bool InitializeGraphics()
     }
     const char *failed = NULL;
 #ifdef GTASA_3DS_TEST_HARNESS
-    bool worldApart = worldApartRequested && im2dDvlb && im2dDvlb->numDVLE > DVLE_WORLD_APART;
-    int worldEntry = worldApart ? DVLE_WORLD_APART : DVLE_WORLD;
+    bool worldApart = worldApartRequested && testDvlb && testDvlb->numDVLE > DVLE_WORLD_APART;
+    DVLE_s *worldDvle =
+        worldApart ? PortShaderEntry(testDvlb, DVLE_WORLD_APART) : PortShaderEntry(im2dDvlb, DVLE_WORLD);
 #else
-    int worldEntry = DVLE_WORLD;
+    bool worldApart = false;
+    DVLE_s *worldDvle = PortShaderEntry(im2dDvlb, DVLE_WORLD);
 #endif
     if (!im2dDvlb || im2dDvlb->numDVLE <= DVLE_WORLD)
         failed = "shader binary";
     else if (shaderProgramInit(&im2dProgram) != 0 ||
              shaderProgramSetVsh(&im2dProgram, PortShaderEntry(im2dDvlb, DVLE_IM2D)) != 0)
         failed = "im2d shader";
-    else if (shaderProgramInit(&worldProgram) != 0 ||
-             shaderProgramSetVsh(&worldProgram, PortShaderEntry(im2dDvlb, worldEntry)) != 0)
+    else if (shaderProgramInit(&worldProgram) != 0 || shaderProgramSetVsh(&worldProgram, worldDvle) != 0)
         failed = "world shader";
     else if (!transientBuffer)
         failed = "transient buffer";
@@ -465,6 +548,16 @@ bool InitializeGraphics()
         failed = "fog ramp";
     if (failed) {
         PortDiagFailure("renderer init", failed, 0);
+#ifdef GTASA_3DS_TEST_HARNESS
+        if (testDvlb) {
+            DVLB_Free(testDvlb);
+            testDvlb = NULL;
+        }
+#endif
+        if (im2dDvlb) {
+            DVLB_Free(im2dDvlb);
+            im2dDvlb = NULL;
+        }
         if (transientBuffer)
             linearFree(transientBuffer);
         transientBuffer = NULL;
@@ -488,11 +581,11 @@ bool InitializeGraphics()
         return false;
     }
     im2dDirectDescReady = PortCtruGetDirectShaderDesc(&im2dProgram, &im2dDirectDesc);
-    worldDirectDescReady = PortCtruGetDirectShaderDesc(&worldProgram, &worldDirectDesc);
+    worldDirectDescReady = !worldApart && PortCtruGetDirectShaderDesc(&worldProgram, &worldDirectDesc);
 #ifdef GTASA_3DS_TEST_HARNESS
     // Grass shader is optional; grass falls back to world shader if missing
-    grassProgramReady = im2dDvlb->numDVLE > DVLE_GRASS && shaderProgramInit(&grassProgram) == 0 &&
-                        shaderProgramSetVsh(&grassProgram, PortShaderEntry(im2dDvlb, DVLE_GRASS)) == 0;
+    grassProgramReady = testDvlb && testDvlb->numDVLE > DVLE_GRASS && shaderProgramInit(&grassProgram) == 0 &&
+                        shaderProgramSetVsh(&grassProgram, PortShaderEntry(testDvlb, DVLE_GRASS)) == 0;
     if (grassProgramReady)
         grassBendUniform = shaderInstanceGetUniformLocation(grassProgram.vertexShader, "bend");
     grassProgramReady = grassProgramReady && grassBendUniform >= 0;
@@ -500,11 +593,11 @@ bool InitializeGraphics()
         PortDiagFailure("renderer init", "grass shader", 0);
     worldVariantReady[WORLD_START] = true;
     worldVariantReady[WORLD_APART] =
-        im2dDvlb->numDVLE > DVLE_WORLD_APART && shaderProgramInit(&worldApartProgram) == 0 &&
-        shaderProgramSetVsh(&worldApartProgram, PortShaderEntry(im2dDvlb, DVLE_WORLD_APART)) == 0;
+        testDvlb && testDvlb->numDVLE > DVLE_WORLD_APART && shaderProgramInit(&worldApartProgram) == 0 &&
+        shaderProgramSetVsh(&worldApartProgram, PortShaderEntry(testDvlb, DVLE_WORLD_APART)) == 0;
     worldVariantReady[WORLD_SHORT] =
-        im2dDvlb->numDVLE > DVLE_WORLD_SHORT && shaderProgramInit(&worldShortProgram) == 0 &&
-        shaderProgramSetVsh(&worldShortProgram, PortShaderEntry(im2dDvlb, DVLE_WORLD_SHORT)) == 0;
+        testDvlb && testDvlb->numDVLE > DVLE_WORLD_SHORT && shaderProgramInit(&worldShortProgram) == 0 &&
+        shaderProgramSetVsh(&worldShortProgram, PortShaderEntry(testDvlb, DVLE_WORLD_SHORT)) == 0;
 #endif
     pedProgramReady = im2dDvlb->numDVLE > DVLE_PED && shaderProgramInit(&pedProgram) == 0 &&
                       shaderProgramSetVsh(&pedProgram, PortShaderEntry(im2dDvlb, DVLE_PED)) == 0;
@@ -547,10 +640,6 @@ bool InitializeGraphics()
             PortDiagFailure("renderer init", "world short uniform mismatch", 0);
         }
     }
-    worldApartDirectDescReady =
-        worldVariantReady[WORLD_APART] && PortCtruGetDirectShaderDesc(&worldApartProgram, &worldApartDirectDesc);
-    worldShortDirectDescReady =
-        worldVariantReady[WORLD_SHORT] && PortCtruGetDirectShaderDesc(&worldShortProgram, &worldShortDirectDesc);
 #endif
     if (pedProgramReady) {
         bool match =
@@ -577,28 +666,27 @@ bool InitializeGraphics()
     mainContext.native.texture = NULL;
     InvalidateNativeState(mainContext);
     projectionUniform = shaderInstanceGetUniformLocation(im2dProgram.vertexShader, "projection");
-    // Load optional GPU skinning shaders; falls back to CPU skinning when unavailable
-    skinDvlb = DVLB_ParseFile((u32 *)skin_shaders_shbin, skin_shaders_shbin_size);
-    skinWorldProgramReady = skinDvlb && skinDvlb->numDVLE > DVLE_SKIN_WORLD &&
+    // Load GPU skinning shaders from the shared shaders.shbin binary.
+    skinWorldProgramReady = im2dDvlb->numDVLE > DVLE_SKIN_WORLD &&
                             shaderProgramInit(&skinWorldProgram) == 0 &&
-                            shaderProgramSetVsh(&skinWorldProgram, PortShaderEntry(skinDvlb, DVLE_SKIN_WORLD)) == 0;
-    skinPedProgramReady = skinDvlb && skinDvlb->numDVLE > DVLE_SKIN_PED &&
+                            shaderProgramSetVsh(&skinWorldProgram, PortShaderEntry(im2dDvlb, DVLE_SKIN_WORLD)) == 0;
+    skinPedProgramReady = im2dDvlb->numDVLE > DVLE_SKIN_PED &&
                           shaderProgramInit(&skinPedProgram) == 0 &&
-                          shaderProgramSetVsh(&skinPedProgram, PortShaderEntry(skinDvlb, DVLE_SKIN_PED)) == 0;
+                          shaderProgramSetVsh(&skinPedProgram, PortShaderEntry(im2dDvlb, DVLE_SKIN_PED)) == 0;
     if (skinWorldProgramReady) {
         shaderInstance_s *vsh = skinWorldProgram.vertexShader;
         skinUniforms.projection = shaderInstanceGetUniformLocation(vsh, "projection");
         skinUniforms.stereoParams = shaderInstanceGetUniformLocation(vsh, "stereoParams");
-        skinUniforms.materialColor = shaderInstanceGetUniformLocation(vsh, "materialColor");
-        skinUniforms.shading = shaderInstanceGetUniformLocation(vsh, "shading");
-        skinUniforms.ambient = shaderInstanceGetUniformLocation(vsh, "ambient");
-        skinUniforms.surface = shaderInstanceGetUniformLocation(vsh, "surface");
-        skinUniforms.lightDirection = shaderInstanceGetUniformLocation(vsh, "lightDirection");
-        skinUniforms.lightColor = shaderInstanceGetUniformLocation(vsh, "lightColor");
-        skinUniforms.localPosition = shaderInstanceGetUniformLocation(vsh, "localPosition");
-        skinUniforms.localDirection = shaderInstanceGetUniformLocation(vsh, "localDirection");
-        skinUniforms.localColor = shaderInstanceGetUniformLocation(vsh, "localColor");
-        skinUniforms.boneMatrices = shaderInstanceGetUniformLocation(vsh, "boneMatrices");
+        skinUniforms.materialColor = SKIN_UNIF_MATERIAL_COLOR;
+        skinUniforms.shading = SKIN_UNIF_SHADING;
+        skinUniforms.ambient = SKIN_UNIF_AMBIENT;
+        skinUniforms.surface = SKIN_UNIF_SURFACE;
+        skinUniforms.lightDirection = SKIN_UNIF_LIGHT_DIRECTION;
+        skinUniforms.lightColor = SKIN_UNIF_LIGHT_COLOR;
+        skinUniforms.localPosition = SKIN_UNIF_LOCAL_POSITION;
+        skinUniforms.localDirection = SKIN_UNIF_LOCAL_DIRECTION;
+        skinUniforms.localColor = SKIN_UNIF_LOCAL_COLOR;
+        skinUniforms.boneMatrices = SKIN_UNIF_BONE_MATRICES;
         skinUniforms.lightLoop = shaderInstanceGetUniformLocation(vsh, "lightLoop");
         skinUniforms.localLoop = shaderInstanceGetUniformLocation(vsh, "localLoop");
         skinUniforms.lit = shaderInstanceGetUniformLocation(vsh, "lit");
@@ -606,14 +694,14 @@ bool InitializeGraphics()
         skinUniforms.locals = shaderInstanceGetUniformLocation(vsh, "locals");
         skinUniforms.fog = shaderInstanceGetUniformLocation(vsh, "fog");
         bool ok = skinUniforms.projection == projectionUniform &&
-                  skinUniforms.stereoParams == worldUniforms.stereoParams && skinUniforms.materialColor >= 0 &&
-                  skinUniforms.shading >= 0 && skinUniforms.ambient >= 0 && skinUniforms.surface >= 0 &&
-                  skinUniforms.lightDirection >= 0 && skinUniforms.lightColor >= 0 &&
-                  skinUniforms.localPosition >= 0 && skinUniforms.localDirection >= 0 &&
-                  skinUniforms.localColor >= 0 && skinUniforms.boneMatrices >= 0 &&
-                  skinUniforms.boneMatrices + PORT_SKIN_MAX_PALETTE_BONES * 3 <= C3D_FVUNIF_COUNT &&
-                  skinUniforms.lightLoop >= 0x60 && skinUniforms.localLoop >= 0x60 && skinUniforms.lit >= 0x68 &&
-                  skinUniforms.directionals >= 0x68 && skinUniforms.locals >= 0x68 && skinUniforms.fog >= 0x68;
+                  skinUniforms.stereoParams == worldUniforms.stereoParams &&
+                  skinUniforms.boneMatrices + PORT_SKIN_MAX_PALETTE_BONES * 3 <= C3D_FVUNIF_COUNT - 2 &&
+                  skinUniforms.lightLoop == worldUniforms.lightLoop && skinUniforms.lightLoop >= 0x60 &&
+                  skinUniforms.localLoop == worldUniforms.localLoop && skinUniforms.localLoop >= 0x60 &&
+                  skinUniforms.lit == worldUniforms.lit && skinUniforms.lit >= 0x68 &&
+                  skinUniforms.directionals == worldUniforms.directionals && skinUniforms.directionals >= 0x68 &&
+                  skinUniforms.locals == worldUniforms.locals && skinUniforms.locals >= 0x68 &&
+                  skinUniforms.fog == worldUniforms.fog && skinUniforms.fog >= 0x68;
         if (!ok) {
             skinWorldProgramReady = false;
             skinPedProgramReady = false;
@@ -626,9 +714,6 @@ bool InitializeGraphics()
         shaderInstance_s *pvsh = skinPedProgram.vertexShader;
         bool match = shaderInstanceGetUniformLocation(pvsh, "projection") == skinUniforms.projection &&
                      shaderInstanceGetUniformLocation(pvsh, "stereoParams") == skinUniforms.stereoParams &&
-                     shaderInstanceGetUniformLocation(pvsh, "materialColor") == skinUniforms.materialColor &&
-                     shaderInstanceGetUniformLocation(pvsh, "shading") == skinUniforms.shading &&
-                     shaderInstanceGetUniformLocation(pvsh, "boneMatrices") == skinUniforms.boneMatrices &&
                      shaderInstanceGetUniformLocation(pvsh, "fog") == skinUniforms.fog;
         if (!match) {
             skinPedProgramReady = false;
@@ -759,6 +844,7 @@ void ShutdownGraphics()
         if (hasGpu)
             C3D_FrameEnd(0);
         frameActive = false;
+        frameDeferredWithoutGpu = false;
     }
     frameStereoActive = false;
     framePaced = false;
@@ -799,6 +885,7 @@ void ShutdownGraphics()
     mainContext.passRasterData = NULL;
     mainContext.state.texture = NULL;
     mainContext.native.texture = NULL;
+    savedBottomRenderState.texture = NULL;
     InvalidateNativeState(mainContext);
     shaderProgramFree(&im2dProgram);
     shaderProgramFree(&worldProgram);
@@ -809,8 +896,10 @@ void ShutdownGraphics()
     shaderProgramFree(&grassProgram);
     shaderProgramFree(&worldApartProgram);
     shaderProgramFree(&worldShortProgram);
-    worldApartDirectDescReady = false;
-    worldShortDirectDescReady = false;
+    if (testDvlb) {
+        DVLB_Free(testDvlb);
+        testDvlb = NULL;
+    }
 #endif
     UnbindPedLightEnv(mainContext);
     shaderProgramFree(&pedProgram);
@@ -820,16 +909,13 @@ void ShutdownGraphics()
     shaderProgramFree(&skinPedProgram);
     skinWorldProgramReady = false;
     skinPedProgramReady = false;
-    if (skinDvlb) {
-        DVLB_Free(skinDvlb);
-        skinDvlb = NULL;
-    }
 #ifdef GTASA_3DS_TEST_HARNESS
     worldVariantReady[WORLD_APART] = worldVariantReady[WORLD_SHORT] = false;
     gpuCost.world = gpuCost.worldWanted = WORLD_START;
     grassProgramReady = false;
 #endif
     DVLB_Free(im2dDvlb);
+    im2dDvlb = NULL;
     mainContext.activeProgram = PROGRAM_NONE;
     mainContext.projectionProgram = PROGRAM_NONE;
     // Restore hardware display gamma ramp and power off gyroscope before releasing render targets.
@@ -1209,18 +1295,28 @@ RwBool RasterLock(void *pixelsOut, void *rasterIn, RwInt32 access)
     RwUInt32 level = (RwUInt32)(access >> 8);
     if (level >= data->levels)
         return FALSE;
-    // Reject locks on ETC1/ETC1A4 textures because compressed GPU storage has no CPU view
-    if (data->allocated && (data->texture.fmt == GPU_ETC1 || data->texture.fmt == GPU_ETC1A4)) {
-        static bool reported;
-        if (!reported)
-            PortDiagFailure("texture lock etc", NULL, 0);
-        reported = true;
+    // Refuse formats lacking CPU readback/writeback or VRAM textures that cannot demote.
+    PortLockFormatKind formatKind = PORT_LOCK_FMT_UNSUPPORTED;
+    if (data->allocated) {
+        if (data->texture.fmt == GPU_RGBA8 || data->texture.fmt == GPU_RGB565 || data->texture.fmt == GPU_RGBA4)
+            formatKind = PORT_LOCK_FMT_RGBA_OR_RGB16;
+        else if (data->texture.fmt == GPU_ETC1 || data->texture.fmt == GPU_ETC1A4)
+            formatKind = PORT_LOCK_FMT_ETC;
+    }
+    bool demoted = false;
+    bool etcRejected = false;
+    if (!PortRasterLockPrepare(data->allocated, formatKind, data->vram, data->vramGameTex, data->cameraCopy,
+                               DemoteRasterForLock, data, &demoted, &etcRejected)) {
+        if (etcRejected) {
+            static bool reported;
+            if (!reported)
+                PortDiagFailure("texture lock etc", NULL, 0);
+            reported = true;
+        }
         return FALSE;
     }
-    if (data->allocated && data->vram && data->vramGameTex) {
-        if (DemoteVramGameTexture(data, false, false) && (access & rwRASTERLOCKWRITE) && data->vramUseHits > 0)
-            data->vramNoPromote = true;
-    }
+    if (demoted && (access & rwRASTERLOCKWRITE) && data->vramUseHits > 0)
+        data->vramNoPromote = true;
     RwUInt32 width = (RwUInt32)raster->width >> level;
     RwUInt32 height = (RwUInt32)raster->height >> level;
     if (!width)
@@ -1239,8 +1335,8 @@ RwBool RasterLock(void *pixelsOut, void *rasterIn, RwInt32 access)
         data->pixelBytes = bytes;
         lockedTextureBytes += bytes;
         PortMemoryRasterAlloc(bytes);
-        // Zero-fill lock buffer for degraded, VRAM, or camera-copy textures without linear readback
-        if ((access & rwRASTERLOCKNOFETCH) || !data->allocated || data->vram || data->cameraCopy)
+        // Zero-fill lock buffer only for write-only or degraded textures without GPU storage.
+        if ((access & rwRASTERLOCKNOFETCH) || !data->allocated)
             memset(data->pixels, 0, bytes);
         else
             ReadbackRGBA(data, level, data->pixels, width, height);
@@ -1462,12 +1558,16 @@ void ApplyStereoModeBeforeFrame()
 {
     UpdateStereoDesiredState();
     ApplyTop2DModeBeforeFrame();
+    if (!stereoState.active)
+        rightTargetFailLogged = false;
     bool wantStereo = stereoState.active && activeTop2DMode == PORT_TOP_2D_NORMAL && topTarget != NULL;
     if (wantStereo && !topTargetRight) {
         WaitGxQueueIdle();
         if (!EnsureTopTargetRight())
             wantStereo = false;
     }
+    wantStereo = PortStereoOutputReady(wantStereo, activeTop2DMode == PORT_TOP_2D_NORMAL, topTarget != NULL,
+                                       topTargetRight != NULL);
     if (wantStereo != stereoOutputActive) {
         WaitGxQueueIdle();
         if (wantStereo) {
@@ -1596,10 +1696,22 @@ RwBool RasterShow(void *, void *, RwInt32)
             UnbindPedLightEnv(mainContext);
             gxCmdQueueStop(&__C3D_Context.gxQueue);
             gxCmdQueueClear(&__C3D_Context.gxQueue);
-            frameActive = false;
+            gpuCmdBufOffset = 0;
+            if (!frameDeferredWithoutGpu) {
+                PortDiagEvent("renderer", "frame deferred without gpu access");
+                frameDeferredWithoutGpu = true;
+            }
+            // Keep frameActive set so citro3d closes its open frame once GPU access returns.
             topBound = false;
+            bottomLeftBound = false;
             topNeedsBeginClear = false;
+            bottomPassActive = false;
+            bottomScissorActive = false;
             return FALSE;
+        }
+        if (frameDeferredWithoutGpu) {
+            FinishDeferredNoGpuFrame();
+            return TRUE;
         }
         CollectFarList();
         PortSkinJobsEnd();
@@ -1706,29 +1818,7 @@ RwBool RasterShow(void *, void *, RwInt32)
         }
 #endif
         PortCountersFramePresent(ending, PortCountersNow(), commandBytes, latched - latch);
-        frameActive = false;
-        topBound = false;
-        bottomLeftBound = false;
-        topNeedsBeginClear = false;
-        bottomWasBoundThisFrame = false;
-        bottomPassActive = false;
-        bottomScissorActive = false;
-        stereoPhase = STEREO_PHASE_NONE;
-        stereo3dReplayedThisFrame = false;
-        stereoFarBufferUsedThisFrame = false;
-        stereoReplaying = false;
-        stereoFrameOverflows = 0;
-        stereo2dFlushedSlices = 0;
-        postActiveEye = -1;
-        postActiveTarget = topTarget;
-        postStereoWas2dRecording = false;
-        mainContext.infinityDepth = false;
-        PortStereoRecorderReset(stereo3dSlices);
-        PortStereoRecorderReset(stereo2dSlices);
-        mainContext.view.offscreenTarget = NULL;
-        mainContext.view.offscreenWidth = 0;
-        mainContext.view.offscreenHeight = 0;
-        mainContext.view.offscreenTileActive = false;
+        ResetFrameEndState();
         presentedFrames++;
         // Update rolling FPS estimate over each 250 ms elapsed window
         u64 fpsNow = svcGetSystemTick();
@@ -1810,6 +1900,8 @@ bool EnsureFrameBegun(bool forTopTarget)
 {
     if (!gspHasGpuRight() || PortSuspendExiting())
         return false;
+    if (frameActive && frameDeferredWithoutGpu)
+        FinishDeferredNoGpuFrame();
     if (frameActive)
         return true;
     unsigned long long start = PortCountersNow();
@@ -1835,12 +1927,16 @@ bool EnsureFrameBegun(bool forTopTarget)
     DrainPendingRenderTargetDeletes();
     // Switch hardware 3D mode, top 2D output mode, and bottom-screen target ownership between frames
     ApplyStereoModeBeforeFrame();
-    frameStereoActive = stereoState.active;
+    frameStereoActive = stereoOutputActive;
     ApplyBottomModeBeforeFrame();
     if (!topTarget)
         return false;
     u64 frameBeginStart = svcGetSystemTick();
-    C3Di_RenderQueueWaitDone();
+    gxCmdQueue_s *renderQueue = &__C3D_Context.gxQueue;
+    if (!WaitGxQueueWithStallGuard(renderQueue, "frame begin"))
+        return false;
+    gxCmdQueueStop(renderQueue);
+    gxCmdQueueClear(renderQueue);
     u64 frameBeginDone = svcGetSystemTick();
     float lastGpuDrawMs = C3D_GetDrawingTime();
     if (hasPrevFrameEndMs) {
@@ -1935,6 +2031,7 @@ RwBool CameraBegin(void *, void *cameraIn, RwInt32)
             stereo3dSlices.active = false;
             stereo2dSlices.active = false;
         }
+        EnsurePartRoom(PORT_CMD_PART_MIN_ROOM_WORDS);
         if (worldUniforms.stereoParams >= 0) {
             C3D_FVUnifSet(GPU_VERTEX_SHADER, worldUniforms.stereoParams, 0.0f, 0.0f, 0.0f, 0.0f);
             C3D_UpdateUniforms(GPU_VERTEX_SHADER);
@@ -1964,6 +2061,7 @@ RwBool CameraBegin(void *, void *cameraIn, RwInt32)
     ExitDirect(mainContext);
     if (!EnsureFrameBegun(true))
         return FALSE;
+    EnsurePartRoom(PORT_CMD_PART_MIN_ROOM_WORDS);
     mainContext.view.offscreenTarget = NULL;
     mainContext.view.offscreenWidth = 0;
     mainContext.view.offscreenHeight = 0;
@@ -2083,8 +2181,11 @@ RwBool CameraClear(void *cameraOut, void *colorIn, RwInt32 mode)
         topBound = false;
         return TRUE;
     }
+    if (frameActive && frameDeferredWithoutGpu)
+        FinishDeferredNoGpuFrame();
     if (!frameActive)
         return FALSE;
+    bool needsBeginClear = topNeedsBeginClear;
     topNeedsBeginClear = false;
     bool hasPending = parts.count > 0 || mainContext.frameStats.draws > 0 || mainContext.direct.drawn ||
                       farVerify.recording || farVerify.listPending || mainContext.writer.open ||
@@ -2099,14 +2200,16 @@ RwBool CameraClear(void *cameraOut, void *colorIn, RwInt32 mode)
     // Require next CameraBegin to rebind topTarget after the frame split
     topBound = false;
     RwRGBA *color = (RwRGBA *)colorIn;
-    RwUInt32 clearColor = color ? (((RwUInt32)color->red << 24) | ((RwUInt32)color->green << 16) |
-                                   ((RwUInt32)color->blue << 8) | color->alpha)
-                                : 0;
-    C3D_ClearBits bits = C3D_CLEAR_ALL;
-    if (!(mode & rwCAMERACLEARIMAGE))
-        bits = C3D_CLEAR_DEPTH;
-    else if (!(mode & (rwCAMERACLEARZ | rwCAMERACLEARSTENCIL)))
-        bits = C3D_CLEAR_COLOR;
+    RwUInt32 rawClearColor = color ? (((RwUInt32)color->red << 24) | ((RwUInt32)color->green << 16) |
+                                      ((RwUInt32)color->blue << 8) | color->alpha)
+                                   : 0;
+    PortTopClearPlan clearPlan =
+        PortResolveTopClear(needsBeginClear, (mode & rwCAMERACLEARIMAGE) != 0,
+                            (mode & (rwCAMERACLEARZ | rwCAMERACLEARSTENCIL)) != 0, rawClearColor, BEGIN_CLEAR_COLOUR);
+    RwUInt32 clearColor = clearPlan.color;
+    C3D_ClearBits bits =
+        (clearPlan.clearColor && clearPlan.clearDepth) ? C3D_CLEAR_ALL
+                                                       : (clearPlan.clearColor ? C3D_CLEAR_COLOR : C3D_CLEAR_DEPTH);
     if (hasPending) {
         PortSkinJobsJoinDrawn();
         FlushForGpu(transientBuffer + parts.flushed, transientUsed - parts.flushed);
@@ -2166,32 +2269,10 @@ RwBool RasterSetImage(void *rasterIn, void *imageIn, RwInt32)
     RwUInt8 *locked = RwRasterLock(raster, 0, rwRASTERLOCKWRITE | rwRASTERLOCKNOFETCH);
     if (!locked)
         return FALSE;
-    for (RwInt32 y = 0; y < image->height; y++) {
-        for (RwInt32 x = 0; x < image->width; x++) {
-            const RwUInt8 *source = image->cpPixels + y * image->stride;
-            RwUInt8 *dest = locked + (y * image->width + x) * 4;
-            if (image->depth == 32) {
-                memcpy(dest, source + x * 4, 4);
-            } else if (image->depth == 24) {
-                dest[0] = source[x * 3];
-                dest[1] = source[x * 3 + 1];
-                dest[2] = source[x * 3 + 2];
-                dest[3] = 255;
-            } else if ((image->depth == 8 || image->depth == 4) && image->palette) {
-                RwUInt8 index = image->depth == 8 ? source[x] : (source[x / 2] >> ((x & 1) * 4)) & 15;
-                const RwRGBA *color = &image->palette[index];
-                dest[0] = color->blue;
-                dest[1] = color->green;
-                dest[2] = color->red;
-                dest[3] = color->alpha;
-            } else {
-                RwRasterUnlock(raster);
-                return FALSE;
-            }
-        }
-    }
+    bool ok = PortConvertRwImageToBgra(image->cpPixels, image->width, image->height, image->stride, image->depth,
+                                       (const uint8_t *)image->palette, locked);
     RwRasterUnlock(raster);
-    return TRUE;
+    return ok ? TRUE : FALSE;
 }
 
 RwBool TextureSetRaster(void *textureIn, void *rasterIn, RwInt32)
@@ -2394,14 +2475,8 @@ void QueueRenderTargetDelete(C3D_RenderTarget *target, void *colorVram, size_t r
         FreeRenderTargetNow(target, colorVram, rtBytes);
         return;
     }
-    if (pendingRtDeleteCount < MAX_PENDING_RT_DELETES) {
-        PendingRenderTargetDelete &entry = pendingRtDeletes[pendingRtDeleteCount++];
-        entry.target = target;
-        entry.colorVram = colorVram;
-        entry.rtBytes = rtBytes;
-        return;
-    }
-    PortDiagFailure("rt release queue", NULL, 0);
+    if (!pendingRtDeletes.Push(target, colorVram, rtBytes))
+        PortDiagFailure("rt release queue", NULL, 0);
 }
 
 // Immediately free allocated camera-copy raster storage after GX drain.
@@ -2444,16 +2519,9 @@ void WaitGxQueueIdle()
 // - clears RW state texture references and rebinds texture units 0 and 2 to white
 void ForgetBoundRaster(RenderContext &c, RwRaster *raster, RasterData *data)
 {
-    RwRaster *bound = c.state.texture;
-    while (bound) {
-        if (bound == raster) {
-            c.state.texture = NULL;
-            break;
-        }
-        if (!bound->parent || bound->parent == bound)
-            break;
-        bound = bound->parent;
-    }
+    PortForgetRasterSlot(&c.state.texture, raster);
+    if (c.main)
+        PortForgetRasterSlot(&savedBottomRenderState.texture, raster);
     if (data && (c.native.texture == &data->texture || c.direct.unitTexture[0] == &data->texture)) {
         C3D_TexBind(0, &whiteTexture);
         if (c.direct.active)
@@ -2479,8 +2547,57 @@ void EnsureGxQueueRoom(int margin)
         DrainGxQueueNow();
 }
 
+// Wait for GX queue completion in bounded steps, logging and exiting cleanly on a GPU stall.
+bool WaitGxQueueWithStallGuard(gxCmdQueue_s *queue, const char *where)
+{
+    if (!queue || !gspHasGpuRight() || PortSuspendExiting())
+        return false;
+    GxWaitContext ctx = {queue};
+    PortGpuWaitOutcome outcome = PortWaitGpuQueueBounded(GxWaitStepCallback, GxWaitCanContinueCallback, &ctx);
+    if (outcome == PORT_GPU_WAIT_DONE)
+        return true;
+    if (outcome == PORT_GPU_WAIT_ABORTED)
+        return false;
+    char detail[160];
+    snprintf(detail, sizeof(detail), "where=%s entry=%u/%u words=%lu program=%d", where ? where : "gpu",
+             (unsigned)queue->lastEntry, (unsigned)queue->numEntries,
+             (unsigned long)PortGpuWords(mainContext.writer), (int)mainContext.activeProgram);
+    PortDiagFailure("gpu stall", detail, 0);
+    gxCmdQueueStop(queue);
+    gxCmdQueueClear(queue);
+    gpuCmdBufOffset = 0;
+    frameActive = false;
+    frameDeferredWithoutGpu = false;
+    psFatalErrorMessage(
+        "The 3DS GPU stopped responding and could not recover.\nCheck the diagnostics log for details.");
+    return false;
+}
+
+// Split the active command list when remaining command buffer space drops below words.
+void EnsurePartRoom(u32 words)
+{
+    if (!frameActive || !gspHasGpuRight() || PortSuspendExiting())
+        return;
+    if (PortCmdBufferHasRoom(PortGpuWords(mainContext.writer), *mainContext.writer.size, words, GX_RESERVED_WORDS))
+        return;
+    if (stereoReplaying) {
+        EnsureGxQueueRoom(4);
+        C3D_FrameSplit(GX_CMDLIST_FLUSH);
+        return;
+    }
+    unsigned long long start = PortCountersNow();
+    FlushAndSplitFrame(4);
+    if (!parts.count) {
+        if (!firstGpuSubmitTick)
+            firstGpuSubmitTick = svcGetSystemTick();
+        parts.firstTick = start;
+    }
+    parts.count++;
+}
+
 void BindStereoTargetPrefix(C3D_RenderTarget *target, float stereoX, float stereoY, bool splitPrefix)
 {
+    EnsurePartRoom(PORT_CMD_PART_MIN_ROOM_WORDS);
     C3D_FrameDrawOn(target);
     RecordHardwareScissorReset(mainContext);
     ApplyViewSide();
@@ -2536,6 +2653,7 @@ void FlushAndSplitFrame(int queueMargin)
     PortGpuFrameFlush();
     EnsureGxQueueRoom(queueMargin);
     C3D_FrameSplit(GX_CMDLIST_FLUSH);
+    mainContext.direct.lost = false;
 }
 
 }  // namespace Render3ds
@@ -2658,7 +2776,7 @@ void PortRenderSetStereoEnabled(bool enabled)
 
 bool PortRenderStereoActive()
 {
-    return frameActive ? frameStereoActive : stereoState.active;
+    return frameActive ? frameStereoActive : stereoOutputActive;
 }
 
 float PortRenderStereoSlider()
@@ -2759,7 +2877,7 @@ bool PortRenderBottomActive()
 
 bool PortRenderBottomReady()
 {
-    return graphicsOpen && frameActive && bottomTarget && bottomOutputActive;
+    return graphicsOpen && frameActive && !frameDeferredWithoutGpu && bottomTarget && bottomOutputActive;
 }
 
 void Render3ds::EnsureTopTargetBound()
@@ -2788,6 +2906,7 @@ bool PortRenderBeginBottom()
         CollectFarList();
         ExitDirect(mainContext);
         UnbindPedLightEnv(mainContext);
+        EnsurePartRoom(PORT_CMD_PART_MIN_ROOM_WORDS);
         EnsureGxQueueRoom(4);
     }
 
@@ -2877,6 +2996,7 @@ void PortRenderEndBottom()
     mainContext.projectionProgram = PROGRAM_NONE;
     mainContext.activeProgram = PROGRAM_NONE;
     mainContext.state = savedBottomRenderState;
+    savedBottomRenderState.texture = NULL;
     mainContext.stateDirty = STATE_DIRTY_ALL;
     InvalidateNativeState(mainContext);
 
@@ -2991,7 +3111,9 @@ void PortRenderSuspend(bool isHomeSuspend)
 {
     if (!graphicsOpen || !gspHasGpuRight() || PortSuspendExiting())
         return;
-    if (frameActive) {
+    if (frameActive && frameDeferredWithoutGpu) {
+        FinishDeferredNoGpuFrame();
+    } else if (frameActive) {
         if (bottomPassActive)
             PortRenderEndBottom();
         if (farVerify.listPending)
@@ -3014,29 +3136,7 @@ void PortRenderSuspend(bool isHomeSuspend)
             gxCmdQueueStop(&__C3D_Context.gxQueue);
         EnsureGxQueueRoom(6);
         C3D_FrameEnd(GX_CMDLIST_FLUSH);
-        frameActive = false;
-        topBound = false;
-        bottomLeftBound = false;
-        topNeedsBeginClear = false;
-        bottomWasBoundThisFrame = false;
-        bottomPassActive = false;
-        bottomScissorActive = false;
-        stereoPhase = STEREO_PHASE_NONE;
-        stereo3dReplayedThisFrame = false;
-        stereoFarBufferUsedThisFrame = false;
-        stereoReplaying = false;
-        stereoFrameOverflows = 0;
-        stereo2dFlushedSlices = 0;
-        postActiveEye = -1;
-        postActiveTarget = topTarget;
-        postStereoWas2dRecording = false;
-        mainContext.infinityDepth = false;
-        PortStereoRecorderReset(stereo3dSlices);
-        PortStereoRecorderReset(stereo2dSlices);
-        mainContext.view.offscreenTarget = NULL;
-        mainContext.view.offscreenWidth = 0;
-        mainContext.view.offscreenHeight = 0;
-        mainContext.view.offscreenTileActive = false;
+        ResetFrameEndState();
     } else {
         if (farVerify.listPending) {
             unsigned long long waited = 0;
@@ -3083,6 +3183,7 @@ void PortRenderOnResumeFrame()
 {
     if (!graphicsOpen || !gspHasGpuRight())
         return;
+    FinishDeferredNoGpuFrame();
     if (wideSuspended) {
         wideSuspended = false;
         if (!frameActive && activeTop2DMode == PORT_TOP_2D_WIDE_800 && !gfxIsWide()) {

@@ -12,6 +12,8 @@ typedef void (*PortGpuReleaseFunction)(void *storage, size_t bytes);
 struct PortGpuReleaseStats {
     size_t pending;
     size_t pendingBytes;
+    size_t pendingLinearBytes;
+    size_t pendingVramBytes;
     size_t peak;
     size_t peakBytes;
     unsigned long released;
@@ -27,6 +29,8 @@ size_t PortGpuReleaseCapacity();
 void PortGpuReleaseShutdown();
 // False when the fixed-capacity deferred-release queue cannot accept another entry.
 bool PortGpuReleaseDefer(PortGpuReleaseFunction release, void *storage, size_t bytes);
+// Queue a deferred VRAM release without inflating pending linear memory headroom.
+bool PortGpuReleaseDeferVram(PortGpuReleaseFunction release, void *storage, size_t bytes);
 // Call once no submitted frame can read the queue
 void PortGpuReleaseFrameBegin();
 void PortGpuReleaseStatsGet(PortGpuReleaseStats *stats);

@@ -191,6 +191,13 @@ bool PortMemoryRecoverHeapHeadroom(bool *capturePausedInOut, bool (*evictOne)(vo
                                    bool (*releaseDeferred)(void *), void *user);
 // Reclaim pending deferred GPU releases between frames; returns false if none pending.
 bool PortRenderReleaseDeferred();
+struct PortMallocLockStats {
+    uint32_t slowWaits;
+    uint32_t maxWaitUs;
+    uint64_t totalSlowUs;
+};
+// Return main-thread allocator lock wait statistics exceeding two milliseconds.
+void PortMemoryMallocLockStatsGet(PortMallocLockStats *out);
 #ifndef __3DS__
 // Install a host-test callback overriding contiguous linear allocation probes.
 void PortMemorySetHostLinearCanAlloc(bool (*hook)(size_t bytes));
@@ -206,7 +213,13 @@ void *PortMemoryHostHeaderlessCalloc(size_t count, size_t size);
 void *PortMemoryHostHeaderlessMemalign(size_t alignment, size_t size);
 void *PortMemoryHostHeaderlessRealloc(void *memory, size_t size);
 void PortMemoryHostHeaderlessFree(void *memory);
+void *PortMemoryHostHeaderlessMallocR(void *reent, size_t size);
+void *PortMemoryHostHeaderlessCallocR(void *reent, size_t count, size_t size);
+void *PortMemoryHostHeaderlessMemalignR(void *reent, size_t alignment, size_t size);
+void *PortMemoryHostHeaderlessReallocR(void *reent, void *memory, size_t size);
 void PortMemoryHostHeaderlessFreeR(void *reent, void *memory);
+void PortMemoryHostRecordMallocLockWait(uint64_t elapsedTicks, bool mainThread);
+void PortMemoryHostResetMallocLockStats();
 #endif
 
 class PortMemoryDecoderScope

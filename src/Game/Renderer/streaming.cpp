@@ -143,6 +143,7 @@ void EmptyStreamingFunction3() // real name unknown: an empty function nothing c
 #include "memory_3ds.h"
 #include "heap_rescue_3ds.h"
 #include "population_tally_3ds.h"
+#include "raster_texels_3ds.h"
 #include "stream_counters_3ds.h"
 #include "stream_purge_3ds.h"
 #include "stream_shortage_3ds.h"
@@ -175,6 +176,21 @@ static bool gEvictCursorActive;
 static int32 gEvictCursorIndex = -1;
 
 static bool ChargesStreamingCounter(int32 index);
+
+struct PortScopedRgba8Txd
+{
+    bool active;
+    explicit PortScopedRgba8Txd(bool enable) : active(enable)
+    {
+        if (active)
+            Port3dsPushRgba8Textures(true);
+    }
+    ~PortScopedRgba8Txd()
+    {
+        if (active)
+            Port3dsPushRgba8Textures(false);
+    }
+};
 
 // Identify optional non-IMG 3DS cache archives that bypass VER2 scans and fatal open errors.
 static bool IsOptional3dsCacheImage(const char *pImageName)
@@ -2327,6 +2343,7 @@ bool CStreaming::ConvertBufferToObject(char *pBuffer, int32 index, int32 ch)
     {
 #ifdef PLATFORM_3DS
         PortTxdBufferScope txdScope(pBuffer, index);
+        PortScopedRgba8Txd clothesRgba8Scope(CClothes::IsClothesImage(ms_aInfoForModel[index].GetCdImage()));
 #endif
         int32 txd = index - RESOURCE_ID_TXD;
         int32 parent = CTxdStore::GetParentTxdSlot(txd);
@@ -2570,6 +2587,7 @@ bool CStreaming::FinishLoadingLargeFile(char *pBuffer, int32 index)
     {
 #ifdef PLATFORM_3DS
         PortTxdBufferScope txdScope(pBuffer, index);
+        PortScopedRgba8Txd clothesRgba8Scope(CClothes::IsClothesImage(ms_aInfoForModel[index].GetCdImage()));
 #endif
         CTxdStore::AddRef(index - RESOURCE_ID_TXD);
         rt = CTxdStore::FinishLoadTxd(index - RESOURCE_ID_TXD, pStream);
@@ -3199,6 +3217,7 @@ bool CStreaming::ContinueTxdParts(int32 ch, int32 slot)
     int32 done = 0;
     {
         PortTxdBufferScope txdScope(pBuffer, index);
+        PortScopedRgba8Txd clothesRgba8Scope(CClothes::IsClothesImage(ms_aInfoForModel[index].GetCdImage()));
         RwStream *pStream = _rwStreamInitialize(&gStreamingStream, FALSE, rwSTREAMMEMORY, rwSTREAMREAD, &memInfo);
         done = CTxdStore::ContinueLoadTxdParts(txd, pStream, gConvertDeadlineUs);
         RwStreamClose(pStream, &memInfo);

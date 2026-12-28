@@ -1,4 +1,5 @@
 #include "render_internal_3ds.h"
+#include "render_hardening_3ds.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -798,6 +799,7 @@ void PortRenderFarBegin()
     if (!PortFarShouldRecord(beginState))
         return;
     // Restore world direct mode after batched GPU-skinned peds before snapshotting context state
+    EnsurePartRoom(PORT_CMD_PART_MIN_ROOM_WORDS);
     UseProgram(mainContext, PROGRAM_WORLD);
     UnbindPedLightEnv(mainContext);
     EnterDirect(mainContext);

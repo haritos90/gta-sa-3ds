@@ -1,6 +1,6 @@
 ; Four-weight GPU vertex-shader skinning for per-fragment pedestrian lighting:
-; - assembled with skin_world.v.pica into skin_shaders.shbin
-; - shares projection, stereoParams, materialColor, shading, boneMatrices
+; - assembled into shaders.shbin sharing projection (c0..c3), stereoParams (c4), and fog bool
+; - aliases skinMaterialColor (c5), skinShading (c6), and boneMatrices (c28..c93) matching skin_world
 ; - outputs view vector and normal quaternion for C3D_LightEnv
 ; - negates Z so front normals face +Z
 ;
@@ -11,9 +11,9 @@
 
 .fvec projection[4]
 .fvec stereoParams
-.fvec materialColor
-.fvec shading
-.fvec boneMatrices[66]
+.alias skinMaterialColor c5
+.alias skinShading c6
+.alias boneMatrices c28
 
 .bool fog
 
@@ -108,12 +108,12 @@ skinPedDegenerate:
 	; Linear fog amount in r10.x
 	mov r10, pzero
 	ifu fog
-		mov r11, shading
+		mov r11, skinShading
 		mad r10.x, r1.z, r11.y, r11.z
 	.end
 
 	; Black, to which the combiner adds the light of the fragment, and the material alpha
-	mov r9, materialColor
+	mov r9, skinMaterialColor
 	mov r3.xyz, pzero
 	mov r3.w, r9.w
 
