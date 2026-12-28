@@ -1,7 +1,7 @@
-- Single approved 3D HOME banner on first run
+- Grove Street 3D HOME banner & fixed lighting
 - Faster 30 FPS: Core 3 offload & DSP audio
-- PS2 button cheats & 90-cheat in-game menu
 - Pre-mission Retry Mission & 50 save slots
-- 10 UI languages, crisp font & 800x240 mode
-- Redesigned Settings, shadows & matte CJ
-- Upstream sync & audio/save/stream fixes
+- Full-screen pause map & bottom legend card
+- Reorganized Graphics menu & 3D/800px lock
+- 10 UI languages, touch cheats & PS2 combos
+- Fixed doors, 3DS prompts, LOD & stability
