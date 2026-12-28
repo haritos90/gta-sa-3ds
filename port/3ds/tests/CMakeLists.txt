@@ -1551,3 +1551,26 @@ set_property(TARGET menu_reachability_3ds_test PROPERTY CXX_STANDARD 98)
 target_compile_definitions(menu_reachability_3ds_test PRIVATE PLATFORM_3DS "__int64=long long")
 target_include_directories(menu_reachability_3ds_test PRIVATE ../include ../../../src/Game ${CMAKE_CURRENT_BINARY_DIR}/menu_reachability)
 add_test(NAME menu_reachability_3ds COMMAND menu_reachability_3ds_test)
+
+# Verify surviving skinned models exit cleanly when RenderWare closes after skin teardown
+add_library(rw_skin_teardown_3ds OBJECT
+  ../../../src/RenderWare/plugin/skin2/rpskin.c
+  ../../../src/RenderWare/plugin/skin2/bsplit.c
+  ../../../src/RenderWare/plugin/hanim/rphanim.c
+  ../../../src/RenderWare/plugin/hanim/stdkey.c
+  ../../../src/RenderWare/plugin/matfx/rpmatfx.c
+  ../../../src/RenderWare/tool/anim/rtanim.c)
+target_compile_definitions(rw_skin_teardown_3ds PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
+target_compile_options(rw_skin_teardown_3ds PRIVATE -w -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h")
+target_include_directories(rw_skin_teardown_3ds PRIVATE ../../linux/include ../include ../../../src
+                           ../../../src/RenderWare/include ../../../src/RenderWare/world)
+add_executable(skin_destroy_3ds_test skin_destroy_3ds.cpp
+  $<TARGET_OBJECTS:rw_objects_3ds> $<TARGET_OBJECTS:rw_skin_teardown_3ds>)
+target_compile_features(skin_destroy_3ds_test PRIVATE cxx_std_17)
+target_compile_definitions(skin_destroy_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
+target_compile_options(skin_destroy_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h")
+target_include_directories(skin_destroy_3ds_test PRIVATE ../../linux/include ../include ../../../src
+                           ../../../src/RenderWare ../../../src/RenderWare/include)
+add_test(NAME skin_destroy_3ds COMMAND skin_destroy_3ds_test)

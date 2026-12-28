@@ -251,14 +251,39 @@ static void *SkinOpen(void *instance, RwInt32 offset, RwInt32 size) {
   return instance;
 }
 
+#ifdef PLATFORM_3DS
+/* Release heap buffers of surviving skins before their slab blocks disappear.
+ */
+static void SkinTidyDestroySkin(void *object, void *data) {
+  RpSkin *skin = (RpSkin *)object;
+
+  (void)data;
+
+  if (skin->unaligned) {
+    RwFree(skin->unaligned);
+    skin->unaligned = NULL;
+  }
+
+  _rpSkinSplitDataDestroy(skin);
+}
+#endif
+
 static void *SkinClose(void *instance, RwInt32 offset, RwInt32 size) {
   _rpSkinGlobals.module.numInstances--;
 
   if (_rpSkinGlobals.module.numInstances == 0) {
     _rpSkinPipelinesDestroy();
 
+#ifdef PLATFORM_3DS
+    if (_rpSkinGlobals.freeList) {
+      RwFreeListForAllUsed(_rpSkinGlobals.freeList, SkinTidyDestroySkin, NULL);
+      RwFreeListDestroy(_rpSkinGlobals.freeList);
+      _rpSkinGlobals.freeList = NULL;
+    }
+#else
     RwFreeListDestroy(_rpSkinGlobals.freeList);
     _rpSkinGlobals.freeList = NULL;
+#endif
 
     RwFree(_rpSkinGlobals.matrixCache.unaligned);
     _rpSkinGlobals.matrixCache.unaligned = NULL;
@@ -788,6 +813,11 @@ RpSkin *RpSkinCreate(RwUInt32 numVertices, RwUInt32 numBones,
 }
 
 RpSkin *RpSkinDestroy(RpSkin *skin) {
+#ifdef PLATFORM_3DS
+  /* SkinClose already freed the skin slab blocks and cleared the free list. */
+  if (!skin || !_rpSkinGlobals.freeList)
+    return NULL;
+#endif
   if (skin->unaligned)
     RwFree(skin->unaligned);
 

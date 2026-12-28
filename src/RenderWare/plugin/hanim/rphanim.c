@@ -177,8 +177,40 @@ static void *HAnimOpen(void *instance, RwInt32 offset, RwInt32 size) {
   return instance;
 }
 
+#ifdef PLATFORM_3DS
+/* Release hierarchy buffers before destroying their slab blocks on shutdown. */
+static void HAnimTidyDestroyHierarchy(void *object, void *data) {
+  RpHAnimHierarchy *hierarchy = (RpHAnimHierarchy *)object;
+
+  (void)data;
+
+  if (!(hierarchy->flags & rpHANIMHIERARCHYSUBHIERARCHY)) {
+    if (!(hierarchy->flags & rpHANIMHIERARCHYNOMATRICES) &&
+        hierarchy->pMatrixArrayUnaligned) {
+      RwFree(hierarchy->pMatrixArrayUnaligned);
+    }
+
+    if (hierarchy->pNodeInfo)
+      RwFree(hierarchy->pNodeInfo);
+  }
+
+  hierarchy->pMatrixArrayUnaligned = NULL;
+  hierarchy->pMatrixArray = NULL;
+  hierarchy->pNodeInfo = NULL;
+
+  if (hierarchy->currentAnim) {
+    RtAnimInterpolatorDestroy(hierarchy->currentAnim);
+    hierarchy->currentAnim = NULL;
+  }
+}
+#endif
+
 static void *HAnimClose(void *instance, RwInt32 offset, RwInt32 size) {
   if (RpHAnimAtomicGlobals.HAnimFreeList) {
+#ifdef PLATFORM_3DS
+    RwFreeListForAllUsed(RpHAnimAtomicGlobals.HAnimFreeList,
+                         HAnimTidyDestroyHierarchy, NULL);
+#endif
     RwFreeListDestroy(RpHAnimAtomicGlobals.HAnimFreeList);
     RpHAnimAtomicGlobals.HAnimFreeList = NULL;
   }
@@ -197,6 +229,15 @@ static void *HAnimConstructor(void *object, RwInt32 offset, RwInt32 size) {
 
 static void *HAnimDestructor(void *object, RwInt32 offset, RwInt32 size) {
   RpHAnimFrameExtension *frameExt = FRAMEEXT(object);
+
+#ifdef PLATFORM_3DS
+  /* HAnimClose already freed the hierarchy slabs and cleared the free list. */
+  if (!RpHAnimAtomicGlobals.HAnimFreeList) {
+    frameExt->hierarchy = NULL;
+    frameExt->id = -1;
+    return object;
+  }
+#endif
 
   if (frameExt->hierarchy) {
     RpHAnimHierarchy *pHierarchy = frameExt->hierarchy;
@@ -469,6 +510,11 @@ RpHAnimHierarchy *RpHAnimHierarchyCreate(RwInt32 numNodes, RwUInt32 *nodeFlags,
 }
 
 RpHAnimHierarchy *RpHAnimHierarchyDestroy(RpHAnimHierarchy *hierarchy) {
+#ifdef PLATFORM_3DS
+  /* HAnimClose already freed the hierarchy slabs and cleared the free list. */
+  if (!hierarchy || !RpHAnimAtomicGlobals.HAnimFreeList)
+    return NULL;
+#endif
   RwFrame *parentFrame = hierarchy->parentFrame;
 
   if (!(hierarchy->flags & rpHANIMHIERARCHYSUBHIERARCHY)) {

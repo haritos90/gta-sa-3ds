@@ -366,11 +366,27 @@ RwBool RpMatFXPluginAttach(void) {
   return TRUE;
 }
 
+#ifdef PLATFORM_3DS
+static rpMatFXMaterialData *
+MatFXMaterialDataClean(rpMatFXMaterialData *materialData);
+
+/* Release material effect textures before destroying their slab blocks on
+ * shutdown. */
+static void MatFXTidyDestroyMaterialData(void *object, void *data) {
+  (void)data;
+  MatFXMaterialDataClean((rpMatFXMaterialData *)object);
+}
+#endif
+
 static void *MatFXClose(void *instance, RwInt32 offset, RwInt32 size) {
   if (--MatFXInfo.Module.numInstances == 0)
     _rpMatFXPipelinesDestroy();
 
   if (MatFXInfo.MaterialData) {
+#ifdef PLATFORM_3DS
+    RwFreeListForAllUsed(MatFXInfo.MaterialData, MatFXTidyDestroyMaterialData,
+                         NULL);
+#endif
     RwFreeListDestroy(MatFXInfo.MaterialData);
     MatFXInfo.MaterialData = NULL;
   }
@@ -414,6 +430,13 @@ static void *MatFXMaterialDestructor(void *object, RwInt32 offset,
   materialData = *MATFXMATERIALGETDATA(object);
 
   if (materialData) {
+#ifdef PLATFORM_3DS
+    /* MatFXClose already freed the material slabs and cleared the free list. */
+    if (!MatFXInfo.MaterialData) {
+      *MATFXMATERIALGETDATA(object) = NULL;
+      return object;
+    }
+#endif
     MatFXMaterialDataClean(materialData);
     RwFreeListFree(MatFXInfo.MaterialData, materialData);
     *MATFXMATERIALGETDATA(object) = NULL;

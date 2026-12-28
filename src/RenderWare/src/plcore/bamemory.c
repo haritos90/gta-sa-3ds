@@ -311,11 +311,22 @@ RwFreeList *_rwFreeListFreeReal(RwFreeList *freeList, void *entry) {
   RwUInt8 *dataBlock;
   RwLLLink *link, *lastLink;
 
+#ifdef PLATFORM_3DS
+  /* Guard against closed or zeroed free lists encountered during shutdown. */
+  if (!freeList) {
+    return NULL;
+  }
+#endif
+
   link = rwLinkListGetFirstLLLink(&freeList->blockList);
   heapEntries = freeList->heapSize;
   lastLink = rwLinkListGetTerminator(&freeList->blockList);
 
+#ifdef PLATFORM_3DS
+  while (link && link != lastLink) {
+#else
   while (link != lastLink) {
+#endif
 #ifdef PLATFORM_3DS
     dataBlock = FreeListBlockData(link, heapEntries, freeList->alignment);
 
@@ -432,10 +443,20 @@ RwFreeList *RwFreeListForAllUsed(RwFreeList *freeList,
   RwUInt32 heapEntries;
   RwLLLink *link, *nextLink;
 
+#ifdef PLATFORM_3DS
+  if (!freeList) {
+    return NULL;
+  }
+#endif
+
   heapEntries = freeList->heapSize;
   link = rwLinkListGetFirstLLLink(&freeList->blockList);
 
+#ifdef PLATFORM_3DS
+  while (link && link != rwLinkListGetTerminator(&freeList->blockList)) {
+#else
   while (link != rwLinkListGetTerminator(&freeList->blockList)) {
+#endif
     RwUInt8 *heapCopy;
     RwUInt32 heapElement;
     RwUInt8 mask;
