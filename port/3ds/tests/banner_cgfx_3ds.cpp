@@ -645,42 +645,47 @@ void TestMultiMeshCgfxAndLimits()
             CHECK(lastIdx > 1000u);
         }
 
-        // Verify InterleavedVertexStream stride=24, IMAG vertex bytes, and 3 attribute streams.
+        // Verify InterleavedVertexStream compact 14-byte GL_SHORT stride and 3 attribute streams.
         const size_t interOff = shapeOff + 0xECu;
-        CHECK(ReadU32(cgfx.data(), interOff + 0x14u) == meshVerts[i].size() * 24u);
+        CHECK(ReadU32(cgfx.data(), interOff + 0x14u) == meshVerts[i].size() * 14u);
         const size_t vtxBlobOff = FollowRel(cgfx, interOff + 0x18u);
         CHECK(vtxBlobOff >= imagOff + 8u && (vtxBlobOff % 16u) == 0u);
-        const size_t lastVertOff = vtxBlobOff + (meshVerts[i].size() - 1u) * 24u;
-        const PortBannerVertex &lastVert = meshVerts[i].back();
-        CHECK(Near(ReadF32(cgfx.data(), lastVertOff + 0u), lastVert.x));
-        CHECK(Near(ReadF32(cgfx.data(), lastVertOff + 4u), lastVert.y));
-        CHECK(Near(ReadF32(cgfx.data(), lastVertOff + 8u), lastVert.z));
-        CHECK(cgfx[lastVertOff + 12u] == lastVert.r && cgfx[lastVertOff + 13u] == lastVert.g &&
-              cgfx[lastVertOff + 14u] == lastVert.b && cgfx[lastVertOff + 15u] == lastVert.a);
-        CHECK(Near(ReadF32(cgfx.data(), lastVertOff + 16u), lastVert.u));
-        CHECK(Near(ReadF32(cgfx.data(), lastVertOff + 20u), lastVert.v));
-        CHECK(ReadU32(cgfx.data(), interOff + 0x24u) == 24u);
+        CHECK(ReadU32(cgfx.data(), interOff + 0x24u) == 14u);
         CHECK(ReadU32(cgfx.data(), interOff + 0x28u) == 3u);
         const size_t slistOff = FollowRel(cgfx, interOff + 0x2Cu);
         const size_t sposOff = FollowRel(cgfx, slistOff + 0u);
-        const size_t scolOff = FollowRel(cgfx, slistOff + 4u);
-        const size_t suvOff = FollowRel(cgfx, slistOff + 8u);
+        const size_t suvOff = FollowRel(cgfx, slistOff + 4u);
+        const size_t scolOff = FollowRel(cgfx, slistOff + 8u);
 
         CHECK(ReadU32(cgfx.data(), sposOff + 4u) == 0u);
-        CHECK(ReadU32(cgfx.data(), sposOff + 0x24u) == 0x1406u);
+        CHECK(ReadU32(cgfx.data(), sposOff + 0x24u) == 0x1402u);
         CHECK(ReadU32(cgfx.data(), sposOff + 0x28u) == 3u);
+        const float posScale = ReadF32(cgfx.data(), sposOff + 0x2Cu);
+        CHECK(Near(posScale, 1.0f / 1024.0f, 1e-6f));
         CHECK(ReadU32(cgfx.data(), sposOff + 0x30u) == 0u);
+
+        CHECK(ReadU32(cgfx.data(), suvOff + 4u) == 4u);
+        CHECK(ReadU32(cgfx.data(), suvOff + 0x24u) == 0x1402u);
+        CHECK(ReadU32(cgfx.data(), suvOff + 0x28u) == 2u);
+        const float uvScale = ReadF32(cgfx.data(), suvOff + 0x2Cu);
+        CHECK(Near(uvScale, 1.0f / 2048.0f, 1e-6f));
+        CHECK(ReadU32(cgfx.data(), suvOff + 0x30u) == 6u);
 
         CHECK(ReadU32(cgfx.data(), scolOff + 4u) == 3u);
         CHECK(ReadU32(cgfx.data(), scolOff + 0x24u) == 0x1401u);
         CHECK(ReadU32(cgfx.data(), scolOff + 0x28u) == 4u);
         CHECK(Near(ReadF32(cgfx.data(), scolOff + 0x2Cu), 1.0f / 255.0f, 1e-6f));
-        CHECK(ReadU32(cgfx.data(), scolOff + 0x30u) == 12u);
+        CHECK(ReadU32(cgfx.data(), scolOff + 0x30u) == 10u);
 
-        CHECK(ReadU32(cgfx.data(), suvOff + 4u) == 4u);
-        CHECK(ReadU32(cgfx.data(), suvOff + 0x24u) == 0x1406u);
-        CHECK(ReadU32(cgfx.data(), suvOff + 0x28u) == 2u);
-        CHECK(ReadU32(cgfx.data(), suvOff + 0x30u) == 16u);
+        const size_t lastVertOff = vtxBlobOff + (meshVerts[i].size() - 1u) * 14u;
+        const PortBannerVertex &lastVert = meshVerts[i].back();
+        CHECK(Near(static_cast<float>(ReadI16(cgfx.data(), lastVertOff + 0u)) * posScale, lastVert.x, 0.002f));
+        CHECK(Near(static_cast<float>(ReadI16(cgfx.data(), lastVertOff + 2u)) * posScale, lastVert.y, 0.002f));
+        CHECK(Near(static_cast<float>(ReadI16(cgfx.data(), lastVertOff + 4u)) * posScale, lastVert.z, 0.002f));
+        CHECK(Near(static_cast<float>(ReadI16(cgfx.data(), lastVertOff + 6u)) * uvScale, lastVert.u, 0.002f));
+        CHECK(Near(static_cast<float>(ReadI16(cgfx.data(), lastVertOff + 8u)) * uvScale, lastVert.v, 0.002f));
+        CHECK(cgfx[lastVertOff + 10u] == lastVert.r && cgfx[lastVertOff + 11u] == lastVert.g &&
+              cgfx[lastVertOff + 12u] == lastVert.b && cgfx[lastVertOff + 13u] == lastVert.a);
     }
 
     // Verify SOBJSkeleton root bone disables billboarding.

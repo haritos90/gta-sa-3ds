@@ -20,11 +20,12 @@ constexpr uint32_t kGlFormatRgb = 0x6754u;
 constexpr uint32_t kGlFormatEtc1 = 0x675Au;
 constexpr uint32_t kGlTypeNone = 0x0000u;
 constexpr uint32_t kGlTypeUnsignedByte = 0x1401u;
+constexpr uint32_t kGlTypeShort = 0x1402u;
 constexpr uint32_t kGlTypeUnsignedShort = 0x1403u;
-constexpr uint32_t kGlTypeFloat = 0x1406u;
 constexpr uint32_t kGlTypeUnsignedShort4444 = 0x8033u;
 constexpr uint32_t kGlTypeUnsignedShort5551 = 0x8034u;
 constexpr uint32_t kGlTypeUnsignedShort565 = 0x8363u;
+constexpr uint32_t kCompactVertexStride = 14u;
 
 constexpr uint32_t kSmdhRegionFree = 0x7FFFFFFFu;
 constexpr uint32_t kSmdhDefaultFlags = 0x0001u | 0x0004u | 0x0020u | 0x0080u;
@@ -59,6 +60,22 @@ void AppendU16(std::vector<uint8_t> &buf, uint16_t v)
 {
     buf.push_back(static_cast<uint8_t>(v & 0xFFu));
     buf.push_back(static_cast<uint8_t>((v >> 8) & 0xFFu));
+}
+
+void AppendI16(std::vector<uint8_t> &buf, int16_t v)
+{
+    AppendU16(buf, static_cast<uint16_t>(v));
+}
+
+int16_t QuantizeI16(float value, float invScale)
+{
+    float scaled = std::round(value * invScale);
+    if (scaled < -32767.0f) {
+        scaled = -32767.0f;
+    } else if (scaled > 32767.0f) {
+        scaled = 32767.0f;
+    }
+    return static_cast<int16_t>(scaled);
 }
 
 void AppendU32(std::vector<uint8_t> &buf, uint32_t v)
@@ -817,19 +834,32 @@ void EmitShape(CgfxWriter &w, uint32_t label, const char *meshName, const PortBa
         AppendU16(ibuf, mesh.indices[i]);
     }
 
-    std::vector<uint8_t> vbuf;
-    vbuf.reserve(static_cast<size_t>(mesh.vertexCount) * sizeof(PortBannerVertex));
+    float maxAbsPos = 0.0f;
+    float maxAbsUv = 0.0f;
     for (uint32_t i = 0; i < mesh.vertexCount; ++i) {
         const PortBannerVertex &v = mesh.vertices[i];
-        AppendF32(vbuf, v.x);
-        AppendF32(vbuf, v.y);
-        AppendF32(vbuf, v.z);
+        maxAbsPos = std::max(maxAbsPos, std::max(std::fabs(v.x), std::max(std::fabs(v.y), std::fabs(v.z))));
+        maxAbsUv = std::max(maxAbsUv, std::max(std::fabs(v.u), std::fabs(v.v)));
+    }
+    const float posScale = (maxAbsPos <= 31.0f) ? (1.0f / 1024.0f) : (maxAbsPos / 32760.0f);
+    const float uvScale = (maxAbsUv <= 15.0f) ? (1.0f / 2048.0f) : (maxAbsUv / 32760.0f);
+    const float invPosScale = 1.0f / posScale;
+    const float invUvScale = 1.0f / uvScale;
+
+    // Pack 14-byte interleaved vertices (int16[3] pos, int16[2] uv, u8[4] rgba) with zero internal gaps.
+    std::vector<uint8_t> vbuf;
+    vbuf.reserve(static_cast<size_t>(mesh.vertexCount) * kCompactVertexStride);
+    for (uint32_t i = 0; i < mesh.vertexCount; ++i) {
+        const PortBannerVertex &v = mesh.vertices[i];
+        AppendI16(vbuf, QuantizeI16(v.x, invPosScale));
+        AppendI16(vbuf, QuantizeI16(v.y, invPosScale));
+        AppendI16(vbuf, QuantizeI16(v.z, invPosScale));
+        AppendI16(vbuf, QuantizeI16(v.u, invUvScale));
+        AppendI16(vbuf, QuantizeI16(v.v, invUvScale));
         AppendU8(vbuf, v.r);
         AppendU8(vbuf, v.g);
         AppendU8(vbuf, v.b);
         AppendU8(vbuf, v.a);
-        AppendF32(vbuf, v.u);
-        AppendF32(vbuf, v.v);
     }
 
     const uint32_t ibufBytes = static_cast<uint32_t>(ibuf.size());
@@ -930,7 +960,7 @@ void EmitShape(CgfxWriter &w, uint32_t label, const char *meshName, const PortBa
         w.EmitU32(0u);
     }
 
-    // InterleavedVertexStream with 24-byte stride and three streams: Position, Color, TexCoord0.
+    // InterleavedVertexStream with 14-byte stride and three streams: Position, TexCoord0, Color.
     w.Mark(interLbl);
     w.EmitU32(0x40000002u);
     w.EmitU32(0x15u);
@@ -941,13 +971,13 @@ void EmitShape(CgfxWriter &w, uint32_t label, const char *meshName, const PortBa
     w.EmitImag(vBlob);
     w.EmitU32(0u);
     w.EmitU32(0u);
-    w.EmitU32(sizeof(PortBannerVertex));
+    w.EmitU32(kCompactVertexStride);
     w.EmitU32(3u);
     w.EmitRel(slistLbl);
     w.Mark(slistLbl);
     w.EmitRel(sposLbl);
-    w.EmitRel(scolLbl);
     w.EmitRel(suvLbl);
+    w.EmitRel(scolLbl);
 
     auto emitStream = [&](uint32_t streamLbl, uint32_t usage, uint32_t glType, uint32_t elements, float scale,
                           uint32_t offset) {
@@ -963,9 +993,9 @@ void EmitShape(CgfxWriter &w, uint32_t label, const char *meshName, const PortBa
         w.EmitU32(offset);
     };
 
-    emitStream(sposLbl, 0u, kGlTypeFloat, 3u, 1.0f, 0u);
-    emitStream(scolLbl, 3u, kGlTypeUnsignedByte, 4u, 1.0f / 255.0f, 12u);
-    emitStream(suvLbl, 4u, kGlTypeFloat, 2u, 1.0f, 16u);
+    emitStream(sposLbl, 0u, kGlTypeShort, 3u, posScale, 0u);
+    emitStream(suvLbl, 4u, kGlTypeShort, 2u, uvScale, 6u);
+    emitStream(scolLbl, 3u, kGlTypeUnsignedByte, 4u, 1.0f / 255.0f, 10u);
 }
 
 bool EmitSkeleton(CgfxWriter &w, uint32_t label, PortBannerResult *outError)
@@ -1423,7 +1453,7 @@ bool PortBannerBuildCgfx(const PortBannerScene &scene, std::vector<uint8_t> &out
             meshBounds[i].center[k] = 0.5f * (minP[k] + maxP[k]);
             meshBounds[i].size[k] = maxP[k] - minP[k];
         }
-        estimatedImagBytes += static_cast<uint64_t>(mesh.vertexCount) * sizeof(PortBannerVertex) +
+        estimatedImagBytes += static_cast<uint64_t>(mesh.vertexCount) * kCompactVertexStride +
                               static_cast<uint64_t>(mesh.indexCount) * sizeof(uint16_t);
     }
     if (estimatedImagBytes > PORT_BANNER_MAX_CGFX_BYTES) {

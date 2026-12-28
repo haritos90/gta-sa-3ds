@@ -2516,11 +2516,16 @@ static bool ParseGeometry(const uint8_t *data,
   return !geom->positions.empty() && !geom->triangles.empty();
 }
 
-static bool ParseDffClump(const uint8_t *data, size_t size, DffClump *clump) {
+static bool ParseDffClumpAt(const uint8_t *data,
+                            size_t size,
+                            size_t startOffset,
+                            DffClump *clump,
+                            size_t *outNextOffset) {
   RwChunk root;
-  if (!ReadRwChunk(data, size, 0, &root) || root.type != kRwIdClump) {
+  if (!ReadRwChunk(data, size, startOffset, &root) || root.type != kRwIdClump) {
     return false;
   }
+  if (outNextOffset) *outNextOffset = root.payloadEnd;
   size_t pos = root.payloadStart;
   RwChunk c;
   while (pos < root.payloadEnd) {
@@ -2652,6 +2657,45 @@ static bool ParseDffClump(const uint8_t *data, size_t size, DffClump *clump) {
     }
   }
   return !clump->frames.empty() && !clump->geometries.empty();
+}
+
+static bool ParseDffClump(const uint8_t *data, size_t size, DffClump *clump) {
+  return ParseDffClumpAt(data, size, 0, clump, NULL);
+}
+
+static bool ParseDffClumpNamed(const uint8_t *data,
+                               size_t size,
+                               const char *preferFrame,
+                               DffClump *outClump) {
+  DffClump firstClump;
+  bool haveFirst = false;
+  size_t pos = 0;
+  while (pos + 12u <= size) {
+    size_t nextPos = 0;
+    DffClump cand;
+    if (!ParseDffClumpAt(data, size, pos, &cand, &nextPos)) break;
+    if (!haveFirst) {
+      firstClump = cand;
+      haveFirst = true;
+    }
+    if (preferFrame && preferFrame[0] != '\0') {
+      for (size_t ai = 0; ai < cand.atomics.size(); ++ai) {
+        int32_t fi = cand.atomics[ai].frameIndex;
+        if (fi >= 0 && static_cast<size_t>(fi) < cand.frames.size() &&
+            EqualsNoCase(cand.frames[fi].name, preferFrame)) {
+          *outClump = cand;
+          return true;
+        }
+      }
+    }
+    if (nextPos <= pos) break;
+    pos = nextPos;
+  }
+  if (haveFirst) {
+    *outClump = firstClump;
+    return true;
+  }
+  return false;
 }
 
 static void ComputeFrameWorldMats(const std::vector<DffFrame> &frames,
@@ -2830,7 +2874,13 @@ enum PedPoseKind {
   kPoseDrivebyUzi = 0,
   kPoseRifleAim = 1,
   kPoseCoverCrouch = 2,
-  kPoseLspdAim = 3
+  kPoseLspdAim = 3,
+  kPoseCjCrossed = 4,
+  kPoseRelaxedStand = 5,
+  kPoseRelaxedHip = 6,
+  kPoseRelaxedHipL = 7,
+  kPoseRelaxedCalm = 8,
+  kPoseRelaxedTruth = 9
 };
 
 struct BoneEulerPose {
@@ -2895,6 +2945,71 @@ static void GetPedPoseTable(PedPoseKind pose,
       {kBoneRThigh, 0.0f, 8.0f, -12.0f},
       {kBoneRCalf, 0.0f, 0.0f, -12.0f}};
 
+  // Buffed CJ confident stance with arms folded cleanly across his chest.
+  static const BoneEulerPose kCjCrossed[] = {
+      {kBoneSpine, 0.0f, 0.0f, -3.0f},
+      {kBoneSpine1, 0.0f, 0.0f, -2.0f},
+      {kBoneHead, 0.0f, 0.0f, 3.0f},
+      {kBoneRUpperArm, 38.0f, -14.0f, -50.0f},
+      {kBoneRForeArm, 0.0f, -92.0f, -54.0f},
+      {kBoneLUpperArm, -38.0f, 14.0f, -38.0f},
+      {kBoneLForeArm, 0.0f, 92.0f, -44.0f},
+      {kBoneLThigh, 0.0f, -5.0f, 4.0f},
+      {kBoneLCalf, 0.0f, 0.0f, -4.0f},
+      {kBoneRThigh, 0.0f, 5.0f, -3.0f},
+      {kBoneRCalf, 0.0f, 0.0f, -3.0f}};
+
+  // Relaxed casual standing poses with arms naturally adducted downward at the sides.
+  static const BoneEulerPose kRelaxedStand[] = {
+      {kBoneSpine, 2.0f, 0.0f, -2.0f},
+      {kBoneHead, -2.0f, 0.0f, 2.0f},
+      {kBoneRUpperArm, 0.0f, -24.0f, -6.0f},
+      {kBoneRForeArm, 0.0f, -4.0f, -18.0f},
+      {kBoneLUpperArm, 0.0f, 24.0f, -6.0f},
+      {kBoneLForeArm, 0.0f, 4.0f, -18.0f},
+      {kBoneLThigh, 0.0f, -4.0f, 3.0f},
+      {kBoneRThigh, 0.0f, 4.0f, -2.0f}};
+
+  static const BoneEulerPose kRelaxedHip[] = {
+      {kBoneSpine, -3.0f, 2.0f, -2.0f},
+      {kBoneHead, 3.0f, 0.0f, 2.0f},
+      {kBoneRUpperArm, 18.0f, 10.0f, -8.0f},
+      {kBoneRForeArm, 0.0f, -76.0f, -12.0f},
+      {kBoneLUpperArm, 0.0f, 24.0f, -6.0f},
+      {kBoneLForeArm, 0.0f, 4.0f, -18.0f},
+      {kBoneLThigh, 0.0f, -5.0f, 4.0f},
+      {kBoneRThigh, 0.0f, 3.0f, -3.0f}};
+
+  static const BoneEulerPose kRelaxedHipL[] = {
+      {kBoneSpine, 3.0f, -2.0f, -2.0f},
+      {kBoneHead, -3.0f, 0.0f, 2.0f},
+      {kBoneRUpperArm, 0.0f, -24.0f, -6.0f},
+      {kBoneRForeArm, 0.0f, -4.0f, -18.0f},
+      {kBoneLUpperArm, -18.0f, -10.0f, -8.0f},
+      {kBoneLForeArm, 0.0f, 76.0f, -12.0f},
+      {kBoneLThigh, 0.0f, -3.0f, -3.0f},
+      {kBoneRThigh, 0.0f, 5.0f, 4.0f}};
+
+  static const BoneEulerPose kRelaxedCalm[] = {
+      {kBoneSpine, 0.0f, 0.0f, -1.0f},
+      {kBoneHead, 0.0f, 0.0f, 1.0f},
+      {kBoneRUpperArm, 18.0f, -14.0f, -22.0f},
+      {kBoneRForeArm, 0.0f, -48.0f, -26.0f},
+      {kBoneLUpperArm, -18.0f, 14.0f, -22.0f},
+      {kBoneLForeArm, 0.0f, 48.0f, -26.0f},
+      {kBoneLThigh, 0.0f, -3.0f, 2.0f},
+      {kBoneRThigh, 0.0f, 3.0f, -2.0f}};
+
+  static const BoneEulerPose kRelaxedTruth[] = {
+      {kBoneSpine, -3.0f, 0.0f, -2.0f},
+      {kBoneHead, 3.0f, 0.0f, 3.0f},
+      {kBoneRUpperArm, 18.0f, -14.0f, -34.0f},
+      {kBoneRForeArm, 0.0f, -54.0f, -68.0f},
+      {kBoneLUpperArm, 0.0f, 24.0f, -6.0f},
+      {kBoneLForeArm, 0.0f, 4.0f, -18.0f},
+      {kBoneLThigh, 0.0f, -5.0f, 4.0f},
+      {kBoneRThigh, 0.0f, 4.0f, -3.0f}};
+
   switch (pose) {
     case kPoseDrivebyUzi:
       *outTable = kDriveby;
@@ -2910,6 +3025,36 @@ static void GetPedPoseTable(PedPoseKind pose,
       *outTable = kCrouch;
       *outCount = sizeof(kCrouch) / sizeof(kCrouch[0]);
       *outPelvisDropZ = -0.28f;
+      break;
+    case kPoseCjCrossed:
+      *outTable = kCjCrossed;
+      *outCount = sizeof(kCjCrossed) / sizeof(kCjCrossed[0]);
+      *outPelvisDropZ = 0.0f;
+      break;
+    case kPoseRelaxedStand:
+      *outTable = kRelaxedStand;
+      *outCount = sizeof(kRelaxedStand) / sizeof(kRelaxedStand[0]);
+      *outPelvisDropZ = 0.0f;
+      break;
+    case kPoseRelaxedHip:
+      *outTable = kRelaxedHip;
+      *outCount = sizeof(kRelaxedHip) / sizeof(kRelaxedHip[0]);
+      *outPelvisDropZ = 0.0f;
+      break;
+    case kPoseRelaxedHipL:
+      *outTable = kRelaxedHipL;
+      *outCount = sizeof(kRelaxedHipL) / sizeof(kRelaxedHipL[0]);
+      *outPelvisDropZ = 0.0f;
+      break;
+    case kPoseRelaxedCalm:
+      *outTable = kRelaxedCalm;
+      *outCount = sizeof(kRelaxedCalm) / sizeof(kRelaxedCalm[0]);
+      *outPelvisDropZ = 0.0f;
+      break;
+    case kPoseRelaxedTruth:
+      *outTable = kRelaxedTruth;
+      *outCount = sizeof(kRelaxedTruth) / sizeof(kRelaxedTruth[0]);
+      *outPelvisDropZ = 0.0f;
       break;
     case kPoseLspdAim:
     default:
@@ -3063,14 +3208,16 @@ static void BakeLitVertexColor(const Vec3 &n3ds,
                                uint8_t baseB,
                                uint8_t baseA,
                                bool glossyPaint,
+                               float lightZSign,
                                uint8_t *outR,
                                uint8_t *outG,
                                uint8_t *outB,
                                uint8_t *outA) {
-  // Three-point Los Santos golden-hour lighting with front fill keeps faces and paint crisp.
-  Vec3 keyDir = Vec3Normalize(Vec3Make(0.14f, 0.68f, 0.72f));
-  Vec3 warmFillDir = Vec3Normalize(Vec3Make(-0.62f, 0.28f, 0.73f));
-  Vec3 coolFillDir = Vec3Normalize(Vec3Make(0.62f, 0.28f, 0.73f));
+  // Three-point Los Santos golden-hour lighting aligned to either front (+Z) or back (-Z) view.
+  float zs = (lightZSign < 0.0f) ? -1.0f : 1.0f;
+  Vec3 keyDir = Vec3Normalize(Vec3Make(0.14f * zs, 0.68f, 0.72f * zs));
+  Vec3 warmFillDir = Vec3Normalize(Vec3Make(-0.62f * zs, 0.28f, 0.73f * zs));
+  Vec3 coolFillDir = Vec3Normalize(Vec3Make(0.62f * zs, 0.28f, 0.73f * zs));
   float hemi = 0.5f + 0.5f * ClampF(n3ds.y, -1.0f, 1.0f);
   float ndotk = ClampF(Vec3Dot(n3ds, keyDir), 0.0f, 1.0f);
   float wfill = ClampF(Vec3Dot(n3ds, warmFillDir), 0.0f, 1.0f);
@@ -3093,7 +3240,7 @@ static void BakeLitVertexColor(const Vec3 &n3ds,
       bg = 36.0f;
       bb = 42.0f;
     }
-    Vec3 halfVec = Vec3Normalize(Vec3Make(0.14f, 0.52f, 0.84f));
+    Vec3 halfVec = Vec3Normalize(Vec3Make(0.14f * zs, 0.52f, 0.84f * zs));
     float ndoth = ClampF(Vec3Dot(n3ds, halfVec), 0.0f, 1.0f);
     spec = powf(ndoth, 18.0f) * 44.0f;
   }
@@ -3102,6 +3249,59 @@ static void BakeLitVertexColor(const Vec3 &n3ds,
   *outG = FloatToU8(bg * ClampF(lg, minFloor, maxCeil) + spec * 0.96f);
   *outB = FloatToU8(bb * ClampF(lb, minFloor, maxCeil) + spec * 0.90f);
   *outA = baseA;
+}
+
+static void CompositeRgbaOver(std::vector<uint8_t> *dst,
+                              uint16_t dw,
+                              uint16_t dh,
+                              const std::vector<uint8_t> &src,
+                              uint16_t sw,
+                              uint16_t sh) {
+  if (!dst || dst->size() < static_cast<size_t>(dw) * dh * 4u || src.empty()) {
+    return;
+  }
+  std::vector<uint8_t> scaled;
+  const uint8_t *sp = src.data();
+  if (sw != dw || sh != dh) {
+    AreaScaleRgba(src.data(), sw, sh, 0, 0, sw, sh, dw, dh, &scaled);
+    sp = scaled.data();
+  }
+  uint8_t *dp = dst->data();
+  const size_t pxCount = static_cast<size_t>(dw) * dh;
+  for (size_t i = 0; i < pxCount; ++i) {
+    uint8_t a = sp[i * 4u + 3u];
+    if (a > 16u) {
+      uint32_t inv = 255u - a;
+      dp[i * 4u + 0u] = static_cast<uint8_t>((sp[i * 4u + 0u] * a + dp[i * 4u + 0u] * inv) / 255u);
+      dp[i * 4u + 1u] = static_cast<uint8_t>((sp[i * 4u + 1u] * a + dp[i * 4u + 1u] * inv) / 255u);
+      dp[i * 4u + 2u] = static_cast<uint8_t>((sp[i * 4u + 2u] * a + dp[i * 4u + 2u] * inv) / 255u);
+      dp[i * 4u + 3u] = 255u;
+    }
+  }
+}
+
+static void BlitRgbaRect(std::vector<uint8_t> *atlas,
+                         uint16_t atlasW,
+                         uint16_t dstX,
+                         uint16_t dstY,
+                         uint16_t dstW,
+                         uint16_t dstH,
+                         const uint8_t *src,
+                         uint16_t srcW,
+                         uint16_t srcH) {
+  if (!atlas || !src || srcW == 0 || srcH == 0 || dstW == 0 || dstH == 0) return;
+  std::vector<uint8_t> scaled;
+  const uint8_t *sp = src;
+  if (srcW != dstW || srcH != dstH) {
+    AreaScaleRgba(src, srcW, srcH, 0, 0, srcW, srcH, dstW, dstH, &scaled);
+    sp = scaled.data();
+  }
+  for (uint16_t y = 0; y < dstH; ++y) {
+    const uint8_t *srow = sp + static_cast<size_t>(y) * dstW * 4u;
+    uint8_t *drow = atlas->data() +
+                    (static_cast<size_t>(dstY + y) * atlasW + dstX) * 4u;
+    memcpy(drow, srow, static_cast<size_t>(dstW) * 4u);
+  }
 }
 
 // Build a procedural 32x32 RGBA4 radial 8-spike muzzle flash starburst texture.
@@ -3159,6 +3359,27 @@ class DioramaBuilder {
     if (ResolvePathInsensitive(gameRoot_, imgParts, 2, &imgPath)) {
       if (img_.Open(imgPath)) {
         img_.IndexRequested(imgEntries);
+      }
+    }
+
+    const char *pimgParts[2] = {"models", "player.img"};
+    std::string pimgPath;
+    if (ResolvePathInsensitive(gameRoot_, pimgParts, 2, &pimgPath)) {
+      if (playerImg_.Open(pimgPath)) {
+        static const char *const kPlayerEntries[] = {
+            "vest.dff",           "torso.dff",         "jeans.dff",
+            "suit1tr.dff",        "worktr.dff",        "groovecut.dff",
+            "flattop.dff",        "head.dff",          "hands.dff",
+            "sneaker.dff",        "neck.dff",          "neck2.dff",
+            "player_torso.txd",   "vestblack.txd",     "player_legs.txd",
+            "denimsgang.txd",     "suit1trgang.txd",   "worktrcamogrn.txd",
+            "groovecut.txd",      "highfade.txd",      "head.txd",
+            "sneakerbincgang.txd","sneakerbincblk.txd","dogtag.txd"};
+        std::vector<std::string> wantPlayer;
+        for (size_t i = 0; i < sizeof(kPlayerEntries) / sizeof(kPlayerEntries[0]); ++i) {
+          wantPlayer.push_back(kPlayerEntries[i]);
+        }
+        playerImg_.IndexRequested(wantPlayer);
       }
     }
 
@@ -3307,7 +3528,7 @@ class DioramaBuilder {
       // Crop loadsc0 to the upper cover mosaic (omitting legal disclaimer text),
       // and crop full-bleed loadsc artwork to clean widescreen framing at 512x256 ETC1.
       static const uint32_t kLoadsc0MosaicCrop[4] = {46u, 14u, 420u, 254u};
-      static const uint32_t kArtWideCrop[4] = {0u, 22u, 512u, 336u};
+      static const uint32_t kArtWideCrop[4] = {0u, 10u, 512u, 272u};
       const uint32_t *cropBox = (entry->lowerName == "loadsc0")
                                     ? kLoadsc0MosaicCrop
                                     : kArtWideCrop;
@@ -3331,11 +3552,12 @@ class DioramaBuilder {
       }
     }
 
+    // Center the backdrop divider card at Z=0 so front (+Z) and back (-Z) scenes balance cleanly.
     const float hw = 11.4f;
     const float hh = 5.45f;
     const float cy = 1.45f;
-    const float zFront = -3.75f;
-    const float zBack = -4.02f;
+    const float zFront = 0.14f;
+    const float zBack = -0.14f;
 
     MatBucketKey artKey = {texIdx, false, false, true};
     size_t artMesh = GetOrCreateMesh(artKey, "backdrop_art", false);
@@ -3371,14 +3593,15 @@ class DioramaBuilder {
     MatBucketKey key = {whiteTexIdx_, false, false, true};
     size_t meshIdx = GetOrCreateMesh(key, turntable ? "plinth" : "asphalt_road", !turntable);
     if (turntable) {
+      // Two-sided showcase stage: front turntable oval (+Z) and back crew sidewalk (-Z).
       const int segs = 16;
-      const float rTopX = 7.8f;
-      const float rTopZ = 3.55f;
-      const float rBotX = 8.2f;
-      const float rBotZ = 3.85f;
+      const float rTopX = 7.4f;
+      const float rTopZ = 2.25f;
+      const float rBotX = 7.8f;
+      const float rBotZ = 2.50f;
       const float yTop = -3.75f;
       const float yBot = -4.30f;
-      const float cz = 0.55f;
+      const float cz = 2.65f;
       for (int i = 0; i < segs; ++i) {
         float a0 = (2.0f * kPi * i) / segs;
         float a1 = (2.0f * kPi * (i + 1)) / segs;
@@ -3398,15 +3621,18 @@ class DioramaBuilder {
                  MakeV(rTopX * c1, yTop, cz + rTopZ * s1, 224, 186, 104, 255, 0.5f, 0.5f),
                  MakeV(rBotX * c1, yBot, cz + rBotZ * s1, 152, 118, 56, 255, 0.5f, 0.5f));
       }
+      // Back-side crew stage behind the centered divider card.
+      EmitBox(meshIdx, -11.6f, 11.6f, -4.28f, -3.85f, -4.75f, -0.15f, 68, 66, 64);
+      EmitBox(meshIdx, -11.6f, 11.6f, -3.85f, -3.82f, -4.75f, -4.40f, 106, 102, 94);
       return;
     }
 
-    // Subdivided asphalt top surface lets gunfire and headlights cast smooth glow pools.
+    // Subdivided two-sided street and crew sidewalk balanced around the Z=0 divider card.
     const float xMin = -11.6f, xMax = 11.6f;
-    const float zMin = -3.65f, zMax = 4.35f;
+    const float zMin = -4.75f, zMax = 5.05f;
     const float yTop = -3.85f, yBot = -4.28f;
     const int nx = 18;
-    const int nz = 6;
+    const int nz = 8;
     if (runningVerts_ + static_cast<uint32_t>((nx + 1) * (nz + 1)) <=
         PORT_BANNER_MAX_SCENE_VERTICES) {
       PortBannerAssetMesh &m = scene_->meshes[meshIdx];
@@ -3415,10 +3641,14 @@ class DioramaBuilder {
       for (int iz = 0; iz <= nz; ++iz) {
         float tz = static_cast<float>(iz) / static_cast<float>(nz);
         float z = zMin + (zMax - zMin) * tz;
+        bool isBackSide = (z < -0.05f);
+        uint8_t baseR = isBackSide ? 68u : 52u;
+        uint8_t baseG = isBackSide ? 66u : 52u;
+        uint8_t baseB = isBackSide ? 64u : 58u;
         for (int ix = 0; ix <= nx; ++ix) {
           float tx = static_cast<float>(ix) / static_cast<float>(nx);
           float x = xMin + (xMax - xMin) * tx;
-          m.vertices.push_back(MakeV(x, yTop, z, 52, 52, 58, 255, 0.5f, 0.5f));
+          m.vertices.push_back(MakeV(x, yTop, z, baseR, baseG, baseB, 255, 0.5f, 0.5f));
           norms.push_back(Vec3Make(0.0f, 1.0f, 0.0f));
           ++runningVerts_;
         }
@@ -3439,12 +3669,13 @@ class DioramaBuilder {
       }
     }
 
-    // Solid road skirt, curb, and Los Santos dashed center line.
+    // Solid road skirt, front and back sidewalks/curbs, and Los Santos dashed center line.
     EmitBox(meshIdx, xMin, xMax, yBot, yTop - 0.01f, zMin, zMax, 38, 38, 44);
-    EmitBox(meshIdx, xMin, xMax, yTop, yTop + 0.03f, 3.95f, zMax, 96, 94, 90);
+    EmitBox(meshIdx, xMin, xMax, yTop, yTop + 0.03f, 4.70f, zMax, 96, 94, 90);
+    EmitBox(meshIdx, xMin, xMax, yTop, yTop + 0.03f, zMin, -4.40f, 108, 104, 96);
     for (int i = -2; i <= 2; ++i) {
       float x0 = static_cast<float>(i) * 4.2f - 1.1f;
-      EmitBox(meshIdx, x0, x0 + 2.2f, yTop, yTop + 0.02f, -0.18f, 0.18f,
+      EmitBox(meshIdx, x0, x0 + 2.2f, yTop, yTop + 0.02f, 2.45f, 2.80f,
               212, 182, 78);
     }
   }
@@ -3580,31 +3811,51 @@ class DioramaBuilder {
       float midX = 0.5f * (minX + maxX);
       float midY = 0.5f * (minY + maxY);
 
+      // Compute exact rotated Z bounds and nudge forward if any bumper nears the Z=+0.14 card.
+      Placement3D safePl = placement;
+      float minDioramaZ = 1e9f;
+      for (size_t ii = 0; ii < instances.size(); ++ii) {
+        Mat4 grounded = instances[ii].worldMat;
+        grounded.p[0] -= midX;
+        grounded.p[1] -= midY;
+        grounded.p[2] -= minZ;
+        const DffGeometry &g = clump.geometries[instances[ii].geomIdx];
+        for (size_t vi = 0; vi < g.positions.size(); ++vi) {
+          Vec3 wp = Mat4TransformPoint(grounded, g.positions[vi]);
+          Vec3 dp = SaToDioramaPos(wp, safePl);
+          if (dp.z < minDioramaZ) minDioramaZ = dp.z;
+        }
+      }
+      const float kMinCarClearZ = 0.44f;
+      if (minDioramaZ < kMinCarClearZ) {
+        safePl.z += (kMinCarClearZ - minDioramaZ);
+      }
+
       for (size_t ii = 0; ii < instances.size(); ++ii) {
         Mat4 grounded = instances[ii].worldMat;
         grounded.p[0] -= midX;
         grounded.p[1] -= midY;
         grounded.p[2] -= minZ;
         EmitGeometry(clump.geometries[instances[ii].geomIdx], grounded,
-                     placement, &modelTxd, base, true, primaryRgb, secondaryRgb);
+                     safePl, &modelTxd, base, true, primaryRgb, secondaryRgb, 1.0f);
       }
       // Cast warm headlight glows onto the front lamps and asphalt ahead of each car.
-      Vec3 fwd = SaToDioramaDir(Vec3Make(0.0f, 1.0f, 0.0f), placement.yawDeg);
-      Vec3 right = SaToDioramaDir(Vec3Make(1.0f, 0.0f, 0.0f), placement.yawDeg);
-      float frontDist = 0.5f * (maxY - minY) * placement.scale;
-      float halfW = 0.34f * (maxX - minX) * placement.scale;
-      Vec3 lampL = Vec3Make(placement.x + fwd.x * (frontDist + 0.08f) - right.x * halfW,
-                            placement.y + 0.88f,
-                            placement.z + fwd.z * (frontDist + 0.08f) - right.z * halfW);
-      Vec3 lampR = Vec3Make(placement.x + fwd.x * (frontDist + 0.08f) + right.x * halfW,
-                            placement.y + 0.88f,
-                            placement.z + fwd.z * (frontDist + 0.08f) + right.z * halfW);
-      AddGlowOrb(lampL, 0.42f, 255, 240, 188, 195);
-      AddGlowOrb(lampR, 0.42f, 255, 240, 188, 195);
-      Vec3 headPos = Vec3Make(placement.x + fwd.x * (frontDist + 0.45f),
-                              placement.y + 0.90f,
-                              placement.z + fwd.z * (frontDist + 0.45f));
-      AddPointLight(headPos, 1.0f, 0.90f, 0.62f, 4.8f, 0.78f);
+      Vec3 fwd = SaToDioramaDir(Vec3Make(0.0f, 1.0f, 0.0f), safePl.yawDeg);
+      Vec3 right = SaToDioramaDir(Vec3Make(1.0f, 0.0f, 0.0f), safePl.yawDeg);
+      float frontDist = 0.5f * (maxY - minY) * safePl.scale;
+      float halfW = 0.34f * (maxX - minX) * safePl.scale;
+      Vec3 lampL = Vec3Make(safePl.x + fwd.x * (frontDist + 0.08f) - right.x * halfW,
+                            safePl.y + 0.88f,
+                            safePl.z + fwd.z * (frontDist + 0.08f) - right.z * halfW);
+      Vec3 lampR = Vec3Make(safePl.x + fwd.x * (frontDist + 0.08f) + right.x * halfW,
+                            safePl.y + 0.88f,
+                            safePl.z + fwd.z * (frontDist + 0.08f) + right.z * halfW);
+      AddGlowOrb(lampL, 0.40f, 255, 240, 188, 195);
+      AddGlowOrb(lampR, 0.40f, 255, 240, 188, 195);
+      Vec3 headPos = Vec3Make(safePl.x + fwd.x * (frontDist + 0.45f),
+                              safePl.y + 0.90f,
+                              safePl.z + fwd.z * (frontDist + 0.45f));
+      AddPointLight(headPos, 1.0f, 0.90f, 0.62f, 4.5f, 0.72f);
       return true;
     }
     return false;
@@ -3744,11 +3995,12 @@ class DioramaBuilder {
       if (!emittedAny) continue;
       if (minPedZ > 1e8f) minPedZ = 0.0f;
 
+      float lightZSign = (placement.z < 0.0f) ? -1.0f : 1.0f;
       Mat4 groundShift = Mat4Identity();
       groundShift.p[2] = -minPedZ;
       for (size_t bi = 0; bi < bakedGeoms.size(); ++bi) {
         EmitGeometry(bakedGeoms[bi].geom, groundShift, placement, &pedTxd, base,
-                     false, RgbMake(255, 255, 255), RgbMake(255, 255, 255));
+                     false, RgbMake(255, 255, 255), RgbMake(255, 255, 255), lightZSign);
       }
 
       // Attach weapon DFF to bone 24 (R Hand) world transform, dropping gunflash.
@@ -3767,6 +4019,351 @@ class DioramaBuilder {
       return true;
     }
     return false;
+  }
+
+  bool AddBuffedCj(const Placement3D &placement, PedPoseKind pose) {
+    if (!playerImg_.IsOpen()) return false;
+
+    auto decodePlayerTex = [&](const char *txdFile, const char *preferName,
+                               uint16_t maxDim, uint16_t *outW, uint16_t *outH,
+                               std::vector<uint8_t> *outRgba) -> bool {
+      std::vector<uint8_t> raw;
+      bool over = false;
+      if (!playerImg_.ReadEntry(txdFile, &raw, kMaxImgEntryBytes, &over)) {
+        return false;
+      }
+      TxdReader tr;
+      if (!tr.OpenMemory(raw.data(), raw.size())) return false;
+      const TxdEntryRef *entry =
+          (preferName && preferName[0]) ? tr.FindByName(ToLowerAscii(preferName)) : NULL;
+      if (!entry) entry = tr.FirstEntry();
+      if (!entry) return false;
+      bool usedPs2 = false;
+      if (!tr.DecodeEntry(*entry, maxDim, maxDim, false, NULL, outW, outH, outRgba,
+                          &usedPs2)) {
+        return false;
+      }
+      if (usedPs2) scene_->usedPs2Fallback = true;
+      return true;
+    };
+
+    // Assemble muscular ripped CJ outfit textures into one 256x128 ETC1 atlas.
+    uint16_t torsoW = 0, torsoH = 0;
+    std::vector<uint8_t> torsoRgba;
+    if (!decodePlayerTex("player_torso.txd", "torso_ripped", 128u, &torsoW, &torsoH,
+                         &torsoRgba)) {
+      return false;
+    }
+    uint16_t vestW = 0, vestH = 0;
+    std::vector<uint8_t> vestRgba;
+    if (decodePlayerTex("vestblack.txd", NULL, 128u, &vestW, &vestH, &vestRgba)) {
+      CompositeRgbaOver(&torsoRgba, torsoW, torsoH, vestRgba, vestW, vestH);
+    }
+
+    uint16_t legsW = 0, legsH = 0;
+    std::vector<uint8_t> legsRgba;
+    if (!decodePlayerTex("player_legs.txd", "legs_ripped", 128u, &legsW, &legsH,
+                         &legsRgba)) {
+      return false;
+    }
+    uint16_t pantsW = 0, pantsH = 0;
+    std::vector<uint8_t> pantsRgba;
+    if (decodePlayerTex("denimsgang.txd", NULL, 128u, &pantsW, &pantsH, &pantsRgba) ||
+        decodePlayerTex("suit1trgang.txd", NULL, 128u, &pantsW, &pantsH, &pantsRgba) ||
+        decodePlayerTex("worktrcamogrn.txd", NULL, 128u, &pantsW, &pantsH, &pantsRgba)) {
+      CompositeRgbaOver(&legsRgba, legsW, legsH, pantsRgba, pantsW, pantsH);
+    }
+
+    uint16_t headW = 0, headH = 0;
+    std::vector<uint8_t> headRgba;
+    const char *headDffName = "groovecut.dff";
+    if (!decodePlayerTex("groovecut.txd", NULL, 64u, &headW, &headH, &headRgba)) {
+      headDffName = "head.dff";
+      if (!decodePlayerTex("highfade.txd", NULL, 64u, &headW, &headH, &headRgba) &&
+          !decodePlayerTex("head.txd", NULL, 64u, &headW, &headH, &headRgba)) {
+        return false;
+      }
+    }
+
+    uint16_t shoeW = 0, shoeH = 0;
+    std::vector<uint8_t> shoeRgba;
+    if (!decodePlayerTex("sneakerbincgang.txd", NULL, 64u, &shoeW, &shoeH, &shoeRgba) &&
+        !decodePlayerTex("sneakerbincblk.txd", NULL, 64u, &shoeW, &shoeH, &shoeRgba)) {
+      shoeW = 16u;
+      shoeH = 16u;
+      shoeRgba.assign(16u * 16u * 4u, 64u);
+    }
+
+    const uint16_t kAtlasW = 256u;
+    const uint16_t kAtlasH = 128u;
+    std::vector<uint8_t> atlasRgba(static_cast<size_t>(kAtlasW) * kAtlasH * 4u, 255u);
+    BlitRgbaRect(&atlasRgba, kAtlasW, 0u, 0u, 128u, 128u, torsoRgba.data(), torsoW, torsoH);
+    BlitRgbaRect(&atlasRgba, kAtlasW, 128u, 0u, 64u, 128u, legsRgba.data(), legsW, legsH);
+    BlitRgbaRect(&atlasRgba, kAtlasW, 192u, 0u, 64u, 64u, headRgba.data(), headW, headH);
+    BlitRgbaRect(&atlasRgba, kAtlasW, 192u, 64u, 64u, 64u, shoeRgba.data(), shoeW, shoeH);
+    for (size_t i = 3u; i < atlasRgba.size(); i += 4u) atlasRgba[i] = 255u;
+
+    int32_t cjAtlasTexIdx = whiteTexIdx_;
+    if (scene_->textures.size() < PORT_BANNER_MAX_SCENE_TEXTURES) {
+      PortBannerAssetTexture tex;
+      tex.name = "cj_atlas";
+      tex.width = kAtlasW;
+      tex.height = kAtlasH;
+      tex.rgba.swap(atlasRgba);
+      tex.formatHint = PORT_BANNER_ASSET_TEX_ETC1;
+      cjAtlasTexIdx = static_cast<int32_t>(scene_->textures.size());
+      scene_->textures.push_back(tex);
+    }
+
+    int32_t dogtagTexIdx = -1;
+    uint16_t dogW = 0, dogH = 0;
+    std::vector<uint8_t> dogRgba;
+    if (scene_->textures.size() < PORT_BANNER_MAX_SCENE_TEXTURES &&
+        decodePlayerTex("dogtag.txd", NULL, 32u, &dogW, &dogH, &dogRgba)) {
+      PortBannerAssetTexture tex;
+      tex.name = "cj_dogtag";
+      tex.width = dogW;
+      tex.height = dogH;
+      tex.rgba.swap(dogRgba);
+      tex.formatHint = PORT_BANNER_ASSET_TEX_RGBA4;
+      dogtagTexIdx = static_cast<int32_t>(scene_->textures.size());
+      scene_->textures.push_back(tex);
+    }
+
+    // Load torso DFF first to drive the shared 37-bone RpHAnim skeleton pose.
+    std::vector<uint8_t> vestDff;
+    bool over = false;
+    if (!playerImg_.ReadEntry("vest.dff", &vestDff, kMaxImgEntryBytes, &over)) {
+      return false;
+    }
+    DffClump skelClump;
+    if (!ParseDffClumpNamed(vestDff.data(), vestDff.size(), "Ripped", &skelClump)) {
+      return false;
+    }
+    std::vector<Mat4> posedWorld;
+    Mat4 rHandWorld = Mat4Identity();
+    bool foundRHand = false;
+    ComputePosedPedFrames(skelClump, pose, &posedWorld, &rHandWorld, &foundRHand);
+
+    struct CjPartSpec {
+      const char *dffName;
+      const char *fallbackDff;
+      uint16_t rectX, rectY, rectW, rectH;
+      bool isDogtag;
+    };
+    const CjPartSpec parts[6] = {
+        {"vest.dff", "torso.dff", 0u, 0u, 128u, 128u, false},
+        {"hands.dff", NULL, 0u, 0u, 128u, 128u, false},
+        {"jeans.dff", "suit1tr.dff", 128u, 0u, 64u, 128u, false},
+        {headDffName, "head.dff", 192u, 0u, 64u, 64u, false},
+        {"sneaker.dff", NULL, 192u, 64u, 64u, 64u, false},
+        {"neck.dff", "neck2.dff", 0u, 0u, 32u, 32u, true},
+    };
+
+    struct BakedCjPart {
+      DffGeometry geom;
+      uint16_t rectX, rectY, rectW, rectH;
+      bool isDogtag;
+    };
+    std::vector<BakedCjPart> bakedParts;
+    float minPedZ = 1e9f;
+
+    for (int pi = 0; pi < 6; ++pi) {
+      if (parts[pi].isDogtag && dogtagTexIdx < 0) continue;
+      std::vector<uint8_t> raw;
+      bool partOver = false;
+      if (!playerImg_.ReadEntry(parts[pi].dffName, &raw, kMaxImgEntryBytes, &partOver)) {
+        if (!parts[pi].fallbackDff ||
+            !playerImg_.ReadEntry(parts[pi].fallbackDff, &raw, kMaxImgEntryBytes, &partOver)) {
+          continue;
+        }
+      }
+      DffClump partClump;
+      if (!ParseDffClumpNamed(raw.data(), raw.size(), "Ripped", &partClump)) continue;
+      if (partClump.usedPs2Native) scene_->usedPs2Fallback = true;
+
+      // Map this part's RpSkin bone slots onto the shared posed CJ skeleton by RpHAnim node ID.
+      std::vector<int32_t> boneToFrame(partClump.hanimNodes.size(), -1);
+      for (size_t bi = 0; bi < partClump.hanimNodes.size(); ++bi) {
+        int32_t nid = partClump.hanimNodes[bi].nodeId;
+        for (size_t fi = 0; fi < skelClump.frames.size(); ++fi) {
+          if (skelClump.frames[fi].hanimNodeId == nid) {
+            boneToFrame[bi] = static_cast<int32_t>(fi);
+            break;
+          }
+        }
+      }
+
+      for (size_t ai = 0; ai < partClump.atomics.size(); ++ai) {
+        const DffAtomic &at = partClump.atomics[ai];
+        if (at.geomIndex < 0 ||
+            static_cast<size_t>(at.geomIndex) >= partClump.geometries.size()) {
+          continue;
+        }
+        const DffGeometry &src = partClump.geometries[at.geomIndex];
+        if (src.positions.empty() || src.triangles.empty()) continue;
+
+        BakedCjPart baked;
+        baked.geom = src;
+        baked.rectX = parts[pi].rectX;
+        baked.rectY = parts[pi].rectY;
+        baked.rectW = parts[pi].rectW;
+        baked.rectH = parts[pi].rectH;
+        baked.isDogtag = parts[pi].isDogtag;
+        EnsureVertexNormals(baked.geom.positions, baked.geom.triangles, &baked.geom.normals);
+
+        if (src.hasSkin && !src.invBindMats.empty() && !boneToFrame.empty()) {
+          size_t nb = src.invBindMats.size();
+          std::vector<Mat4> skinMats(nb, Mat4Identity());
+          for (size_t b = 0; b < nb; ++b) {
+            if (b < boneToFrame.size() && boneToFrame[b] >= 0) {
+              skinMats[b] = Mat4Mul(src.invBindMats[b], posedWorld[boneToFrame[b]]);
+            }
+          }
+          for (size_t vi = 0; vi < src.positions.size(); ++vi) {
+            uint32_t packed = src.skinBoneIndices[vi];
+            Vec3 pSum = Vec3Make(0.0f, 0.0f, 0.0f);
+            Vec3 nSum = Vec3Make(0.0f, 0.0f, 0.0f);
+            float wSum = 0.0f;
+            for (uint32_t j = 0; j < 4u; ++j) {
+              float w = src.skinBoneWeights[vi * 4u + j];
+              if (w <= 0.0001f) continue;
+              uint32_t b = (packed >> (j * 8u)) & 0xFFu;
+              if (b >= nb) b = 0u;
+              Vec3 tp = Mat4TransformPoint(skinMats[b], src.positions[vi]);
+              Vec3 tn = Mat4TransformDir(skinMats[b], baked.geom.normals[vi]);
+              pSum.x += tp.x * w;
+              pSum.y += tp.y * w;
+              pSum.z += tp.z * w;
+              nSum.x += tn.x * w;
+              nSum.y += tn.y * w;
+              nSum.z += tn.z * w;
+              wSum += w;
+            }
+            if (wSum > 0.001f) {
+              float invW = 1.0f / wSum;
+              baked.geom.positions[vi] = Vec3Make(pSum.x * invW, pSum.y * invW, pSum.z * invW);
+              baked.geom.normals[vi] = Vec3Normalize(nSum);
+            }
+          }
+        }
+        for (size_t vi = 0; vi < baked.geom.positions.size(); ++vi) {
+          if (baked.geom.positions[vi].z < minPedZ) minPedZ = baked.geom.positions[vi].z;
+        }
+        bakedParts.push_back(baked);
+      }
+    }
+
+    if (bakedParts.empty()) return false;
+    if (minPedZ > 1e8f) minPedZ = 0.0f;
+
+    const float lightZSign = (placement.z < 0.0f) ? -1.0f : 1.0f;
+    Mat4 groundShift = Mat4Identity();
+    groundShift.p[2] = -minPedZ;
+
+    for (size_t bi = 0; bi < bakedParts.size(); ++bi) {
+      const BakedCjPart &bp = bakedParts[bi];
+      const DffGeometry &geom = bp.geom;
+      const int32_t texIdx = bp.isDogtag ? dogtagTexIdx : cjAtlasTexIdx;
+      const bool translucent = bp.isDogtag;
+      const bool doubleSided = bp.isDogtag;
+      const bool clampUv = !bp.isDogtag;
+      MatBucketKey key = {texIdx, translucent, doubleSided, clampUv};
+      size_t meshIdx = GetOrCreateMesh(key, bp.isDogtag ? "cj_dogtag" : "cj_body");
+      PortBannerAssetMesh &dstMesh = scene_->meshes[meshIdx];
+
+      std::vector<int32_t> remap(geom.positions.size(), -1);
+      bool hasUv = (geom.uvs.size() == geom.positions.size() * 2u);
+      for (size_t ti = 0; ti < geom.triangles.size(); ++ti) {
+        const DffTri &tri = geom.triangles[ti];
+        if (tri.v0 >= geom.positions.size() || tri.v1 >= geom.positions.size() ||
+            tri.v2 >= geom.positions.size()) {
+          continue;
+        }
+        uint16_t srcIdx[3] = {tri.v0, tri.v1, tri.v2};
+        uint16_t outIdx[3] = {0, 0, 0};
+        bool capHit = false;
+        for (int c = 0; c < 3; ++c) {
+          uint16_t sv = srcIdx[c];
+          if (remap[sv] < 0) {
+            if (runningVerts_ >= PORT_BANNER_MAX_SCENE_VERTICES ||
+                dstMesh.vertices.size() >= 65530u) {
+              capHit = true;
+              break;
+            }
+            Vec3 saPos = Mat4TransformPoint(groundShift, geom.positions[sv]);
+            Vec3 saNrm = Vec3Normalize(geom.normals[sv]);
+            Vec3 p3 = SaToDioramaPos(saPos, placement);
+            Vec3 n3 = SaToDioramaDir(saNrm, placement.yawDeg);
+            PortBannerAssetVertex vtx;
+            vtx.x = p3.x;
+            vtx.y = p3.y;
+            vtx.z = p3.z;
+            BakeLitVertexColor(n3, 255u, 255u, 255u, 255u, false, lightZSign,
+                               &vtx.r, &vtx.g, &vtx.b, &vtx.a);
+            float uRw = hasUv ? geom.uvs[sv * 2u + 0u] : 0.5f;
+            float vRw = hasUv ? geom.uvs[sv * 2u + 1u] : 0.5f;
+            if (bp.isDogtag) {
+              vtx.u = uRw;
+              vtx.v = 1.0f - vRw;
+            } else {
+              float uc = ClampF(uRw, 0.0f, 1.0f);
+              float vc = ClampF(vRw, 0.0f, 1.0f);
+              float au = (static_cast<float>(bp.rectX) + 0.5f +
+                          uc * static_cast<float>(bp.rectW - 1u)) /
+                         static_cast<float>(kAtlasW);
+              float avTop = (static_cast<float>(bp.rectY) + 0.5f +
+                             vc * static_cast<float>(bp.rectH - 1u)) /
+                            static_cast<float>(kAtlasH);
+              vtx.u = au;
+              vtx.v = 1.0f - avTop;
+            }
+            remap[sv] = static_cast<int32_t>(dstMesh.vertices.size());
+            dstMesh.vertices.push_back(vtx);
+            meshNormals_[meshIdx].push_back(n3);
+            ++runningVerts_;
+          }
+          outIdx[c] = static_cast<uint16_t>(remap[sv]);
+        }
+        if (capHit) break;
+        dstMesh.indices.push_back(outIdx[0]);
+        dstMesh.indices.push_back(outIdx[1]);
+        dstMesh.indices.push_back(outIdx[2]);
+      }
+    }
+    return true;
+  }
+
+  bool AddBackCrewPortrait(float groundY) {
+    bool any = false;
+    // Yaw 0 deg maps ped +Y_sa forward to -Z_3ds so the crew faces the back viewer directly.
+    Placement3D cjPl = {-0.55f, groundY, -3.70f, 0.0f, 2.52f};
+    any |= AddBuffedCj(cjPl, kPoseCjCrossed);
+
+    static const char *const kCesar[] = {"cesar"};
+    static const char *const kSweet[] = {"sweet"};
+    static const char *const kKendl[] = {"kendl"};
+    static const char *const kWoozie[] = {"wuzimu"};
+    static const char *const kTruth[] = {"truth"};
+
+    // Flank CJ symmetrically with Cesar and Sweet, plus Kendl, Woozie, and The Truth.
+    Placement3D cesarPl = {1.95f, groundY, -2.90f, -8.0f, 2.38f};
+    any |= AddPosedPedWithWeapon(kCesar, 1, NULL, 0, kPoseRelaxedHip, cesarPl, false, 0.0f);
+    Placement3D sweetPl = {-3.25f, groundY, -2.90f, 8.0f, 2.38f};
+    any |= AddPosedPedWithWeapon(kSweet, 1, NULL, 0, kPoseRelaxedStand, sweetPl, false, 0.0f);
+    Placement3D kendlPl = {4.35f, groundY, -2.25f, -14.0f, 2.32f};
+    any |= AddPosedPedWithWeapon(kKendl, 1, NULL, 0, kPoseRelaxedHipL, kendlPl, false, 0.0f);
+    Placement3D wooziePl = {-5.95f, groundY, -2.25f, 14.0f, 2.38f};
+    any |= AddPosedPedWithWeapon(kWoozie, 1, NULL, 0, kPoseRelaxedCalm, wooziePl, false, 0.0f);
+    Placement3D truthPl = {6.75f, groundY, -1.75f, -18.0f, 2.34f};
+    any |= AddPosedPedWithWeapon(kTruth, 1, NULL, 0, kPoseRelaxedTruth, truthPl, false, 0.0f);
+
+    if (any) {
+      // Soft golden-hour portrait key bounce illuminates the back-side cast evenly.
+      AddPointLight(Vec3Make(3.5f, groundY + 3.4f, -6.0f), 1.0f, 0.88f, 0.68f, 10.5f, 0.42f);
+      AddPointLight(Vec3Make(-3.5f, groundY + 3.4f, -6.0f), 0.82f, 0.90f, 1.0f, 10.5f, 0.34f);
+    }
+    return any;
   }
 
   void Finalize() {
@@ -3833,6 +4430,63 @@ class DioramaBuilder {
     scene_->meshes.insert(scene_->meshes.end(), alphaMeshes.begin(),
                           alphaMeshes.end());
 
+    // Weld quantized vertices per mesh to collapse PS2 strip duplicates and hard-edge seams.
+    for (size_t i = 0; i < scene_->meshes.size(); ++i) {
+      PortBannerAssetMesh &m = scene_->meshes[i];
+      if (m.vertices.size() < 4u || m.indices.empty()) continue;
+      struct WeldKey {
+        int32_t px, py, pz, pu, pv;
+        uint32_t rgba;
+        bool operator<(const WeldKey &o) const {
+          if (px != o.px) return px < o.px;
+          if (py != o.py) return py < o.py;
+          if (pz != o.pz) return pz < o.pz;
+          if (pu != o.pu) return pu < o.pu;
+          if (pv != o.pv) return pv < o.pv;
+          return rgba < o.rgba;
+        }
+      };
+      std::map<WeldKey, uint16_t> lut;
+      std::vector<PortBannerAssetVertex> newVerts;
+      newVerts.reserve(m.vertices.size());
+      std::vector<uint16_t> remap(m.vertices.size(), 0u);
+      for (size_t vi = 0; vi < m.vertices.size(); ++vi) {
+        const PortBannerAssetVertex &v = m.vertices[vi];
+        WeldKey k;
+        k.px = static_cast<int32_t>(floorf(v.x * 128.0f + 0.5f));
+        k.py = static_cast<int32_t>(floorf(v.y * 128.0f + 0.5f));
+        k.pz = static_cast<int32_t>(floorf(v.z * 128.0f + 0.5f));
+        k.pu = static_cast<int32_t>(floorf(v.u * 256.0f + 0.5f));
+        k.pv = static_cast<int32_t>(floorf(v.v * 256.0f + 0.5f));
+        k.rgba = static_cast<uint32_t>(v.r >> 3) | (static_cast<uint32_t>(v.g >> 3) << 8) |
+                 (static_cast<uint32_t>(v.b >> 3) << 16) | (static_cast<uint32_t>(v.a >> 3) << 24);
+        std::map<WeldKey, uint16_t>::const_iterator it = lut.find(k);
+        if (it != lut.end()) {
+          remap[vi] = it->second;
+        } else {
+          uint16_t ni = static_cast<uint16_t>(newVerts.size());
+          lut[k] = ni;
+          newVerts.push_back(v);
+          remap[vi] = ni;
+        }
+      }
+      if (newVerts.size() < m.vertices.size()) {
+        std::vector<uint16_t> newIndices;
+        newIndices.reserve(m.indices.size());
+        for (size_t ii = 0; ii + 2u < m.indices.size(); ii += 3u) {
+          uint16_t a = remap[m.indices[ii + 0u]];
+          uint16_t b = remap[m.indices[ii + 1u]];
+          uint16_t c = remap[m.indices[ii + 2u]];
+          if (a == b || b == c || a == c) continue;
+          newIndices.push_back(a);
+          newIndices.push_back(b);
+          newIndices.push_back(c);
+        }
+        m.indices.swap(newIndices);
+        m.vertices.swap(newVerts);
+      }
+    }
+
     scene_->totalVertices = 0;
     scene_->totalTriangles = 0;
     for (size_t i = 0; i < scene_->meshes.size(); ++i) {
@@ -3842,28 +4496,48 @@ class DioramaBuilder {
       ComputeMeshBbox(&m);
     }
 
-    // Step down the largest textures until estimated CGFX stays within target.
+    // Step down vehicle and weapon textures first so backdrop, CJ, and crew faces stay sharp.
     scene_->estimatedCgfxBytes = PortBannerEstimateCgfxBytes(*scene_);
     while (scene_->estimatedCgfxBytes > PORT_BANNER_CGFX_TARGET_BYTES) {
       int bestIdx = -1;
-      uint32_t bestBytes = 0;
+      uint32_t bestScore = 0;
       for (size_t i = 0; i < scene_->textures.size(); ++i) {
         const PortBannerAssetTexture &t = scene_->textures[i];
         if (t.width <= 16u && t.height <= 16u) continue;
-        if (StartsWithNoCase(t.name, "fx_")) continue;
+        if (StartsWithNoCase(t.name, "fx_") || t.name == "cj_dogtag") continue;
         bool isBackdrop = StartsWithNoCase(t.name, "backdrop_");
         if (isBackdrop && t.width <= 256u && t.height <= 128u) continue;
-        bool isPed = (t.name.find(':') != std::string::npos &&
+        bool isCj = (t.name == "cj_atlas");
+        if (isCj && t.width <= 128u && t.height <= 64u) continue;
+        size_t colon = t.name.find(':');
+        bool isPed = (colon != std::string::npos &&
                       !StartsWithNoCase(t.name, "vehicle:") &&
-                      t.width == 128u && t.height == 128u);
+                      !StartsWithNoCase(t.name, "greenwoo:") &&
+                      !StartsWithNoCase(t.name, "voodoo:") &&
+                      !StartsWithNoCase(t.name, "copcar") &&
+                      !StartsWithNoCase(t.name, "savanna:") &&
+                      !StartsWithNoCase(t.name, "ak47:") &&
+                      !StartsWithNoCase(t.name, "micro_uzi:") &&
+                      !StartsWithNoCase(t.name, "tec9:") &&
+                      !StartsWithNoCase(t.name, "colt45:") &&
+                      !StartsWithNoCase(t.name, "chromegun:"));
         uint32_t bytes = (t.formatHint == PORT_BANNER_ASSET_TEX_ETC1)
                              ? (static_cast<uint32_t>(t.width) * t.height / 2u)
                              : (static_cast<uint32_t>(t.width) * t.height *
                                 ((t.formatHint == PORT_BANNER_ASSET_TEX_RGB8) ? 3u : 2u));
-        // Protect the HD backdrop and 128x128 ped sheets by shrinking secondary textures first.
-        uint32_t score = isBackdrop ? (bytes / 64u) : (isPed ? (bytes / 4u) : bytes);
-        if (score > bestBytes) {
-          bestBytes = score;
+        uint32_t score = bytes;
+        if (isCj) {
+          score = bytes / 64u;
+        } else if (isBackdrop) {
+          score = (t.width > 256u) ? (bytes / 24u) : (bytes / 128u);
+        } else if (isPed) {
+          // Keep crew and shooter faces at 64x64 before dropping backdrop or shrinking further.
+          score = (t.width > 64u || t.height > 64u) ? (bytes / 4u) : (bytes / 48u);
+        } else if (t.width <= 32u && t.height <= 32u) {
+          score = bytes / 16u;
+        }
+        if (score > bestScore) {
+          bestScore = score;
           bestIdx = static_cast<int>(i);
         }
       }
@@ -3964,7 +4638,7 @@ class DioramaBuilder {
         }
         EmitGeometry(wg, wMat, placement, &weapTxd,
                      base, false, RgbMake(255, 255, 255),
-                     RgbMake(255, 255, 255));
+                     RgbMake(255, 255, 255), (placement.z < 0.0f) ? -1.0f : 1.0f);
         emitted = true;
       }
       if (emitted) {
@@ -4103,6 +4777,14 @@ class DioramaBuilder {
     return meshIdx;
   }
 
+  static bool IsDroppedVehicleInteriorTex(const std::string &lower) {
+    // Drop hidden closed-cabin interior geometry behind smoked glass to save CGFX budget.
+    return lower == "greenwoo92interior128" || lower == "voodoo92interior128" ||
+           lower == "copcarla92interior128" || lower == "vehiclesteering128" ||
+           lower == "vehicledash32" || lower == "carpback" ||
+           lower == "carplate";
+  }
+
   void EmitGeometry(const DffGeometry &geom,
                     const Mat4 &modelWorld,
                     const Placement3D &placement,
@@ -4110,7 +4792,8 @@ class DioramaBuilder {
                     const std::string &modelTag,
                     bool isVehicle,
                     RgbColor primaryRgb,
-                    RgbColor secondaryRgb) {
+                    RgbColor secondaryRgb,
+                    float lightZSign) {
     if (geom.positions.empty() || geom.triangles.empty()) return;
     std::vector<Vec3> normals = geom.normals;
     EnsureVertexNormals(geom.positions, geom.triangles, &normals);
@@ -4127,6 +4810,10 @@ class DioramaBuilder {
       if (trisByMat[mi].empty()) continue;
       DffMaterial mat;
       if (mi < geom.materials.size()) mat = geom.materials[mi];
+      if (isVehicle && !mat.texName.empty() &&
+          IsDroppedVehicleInteriorTex(ToLowerAscii(mat.texName))) {
+        continue;
+      }
 
       uint8_t mr = mat.r, mg = mat.g, mb = mat.b, ma = mat.a;
       bool glossy = false;
@@ -4224,7 +4911,7 @@ class DioramaBuilder {
             vtx.x = p3.x;
             vtx.y = p3.y;
             vtx.z = p3.z;
-            BakeLitVertexColor(n3, br, bg, bb, ba, glossy, &vtx.r, &vtx.g,
+            BakeLitVertexColor(n3, br, bg, bb, ba, glossy, lightZSign, &vtx.r, &vtx.g,
                                &vtx.b, &vtx.a);
             vtx.u = hasUv ? geom.uvs[sv * 2u + 0u] : 0.5f;
             // Convert RenderWare top-down V to PICA200 bottom-up V.
@@ -4384,6 +5071,7 @@ class DioramaBuilder {
   PortBannerExtractedScene *scene_;
   CarcolsPalette carcols_;
   ImgArchive img_;
+  ImgArchive playerImg_;
   TxdReader vehicleTxd_;
   TxdReader loadscsTxd_;
   int32_t whiteTexIdx_;
@@ -4430,7 +5118,7 @@ const char *PortBannerPresetName(PortBannerPreset preset) {
 }
 
 uint32_t PortBannerEstimateCgfxBytes(const PortBannerExtractedScene &scene) {
-  uint32_t total = 8192u;
+  uint32_t total = 7680u;
   for (size_t i = 0; i < scene.textures.size(); ++i) {
     const PortBannerAssetTexture &t = scene.textures[i];
     uint32_t texBytes = (t.formatHint == PORT_BANNER_ASSET_TEX_ETC1)
@@ -4439,12 +5127,12 @@ uint32_t PortBannerEstimateCgfxBytes(const PortBannerExtractedScene &scene) {
                                ((t.formatHint == PORT_BANNER_ASSET_TEX_RGB8) ? 3u : 2u));
     total += AlignUp(texBytes, 128u) + 192u;
   }
-  total += static_cast<uint32_t>(scene.materials.size()) * 1248u;
+  total += static_cast<uint32_t>(scene.materials.size()) * 940u;
   for (size_t i = 0; i < scene.meshes.size(); ++i) {
     const PortBannerAssetMesh &m = scene.meshes[i];
-    uint32_t vBytes = static_cast<uint32_t>(m.vertices.size()) * 24u;
+    uint32_t vBytes = static_cast<uint32_t>(m.vertices.size()) * 14u;
     uint32_t iBytes = static_cast<uint32_t>(m.indices.size()) * 2u;
-    total += AlignUp(vBytes, 16u) + AlignUp(iBytes, 16u) + 592u;
+    total += AlignUp(vBytes, 16u) + AlignUp(iBytes, 16u) + 580u;
   }
   return total;
 }
@@ -4533,6 +5221,9 @@ PortBannerExtractStatus PortBannerExtractScene(
   static const char *const kChaseWeapon[] = {"chromegun", "colt45"};
 
   static const char *const kIconicCars[] = {"savanna", "infernus", "greenwoo"};
+  static const char *const kBackCrewPeds[] = {"cesar", "sweet", "kendl", "wuzimu", "truth"};
+
+  AppendModelNames(&wantedImg, kBackCrewPeds, 5);
 
   switch (preset) {
     case PORT_BANNER_PRESET_GROVE_DRIVEBY:
@@ -4580,7 +5271,7 @@ PortBannerExtractStatus PortBannerExtractScene(
 
   switch (preset) {
     case PORT_BANNER_PRESET_GROVE_DRIVEBY: {
-      // HD 512x256 CJ + Los Santos skyline backdrop with zero-clipping 2-car Grove vs Ballas shootout.
+      // Two-sided diorama: front 2-car Grove vs Ballas shootout (+Z) and back CJ + crew portrait (-Z).
       static const char *const kCards[] = {"loadsc2", "loadsc7", "loadsc1", "loadsc13"};
       hasBackdrop = builder.AddBackdropCard(kCards, 4);
       builder.AddGroundPlinth(false);
@@ -4588,22 +5279,23 @@ PortBannerExtractStatus PortBannerExtractScene(
       RgbColor cream = RgbMake(224, 216, 196);
       RgbColor ballasPurple = RgbMake(88, 26, 134);
       RgbColor silver = RgbMake(196, 192, 206);
-      Placement3D groveCar = {-6.35f, groundY, -1.05f, -128.0f, 1.48f};
+      Placement3D groveCar = {-6.20f, groundY, 2.25f, -102.0f, 1.36f};
       anyActor |= builder.AddVehicle(kDrivebyCars, 3, groveGreen, cream, groveCar);
-      Placement3D ballasCar = {6.35f, groundY, -1.05f, 128.0f, 1.48f};
+      Placement3D ballasCar = {6.20f, groundY, 2.25f, 102.0f, 1.36f};
       anyActor |= builder.AddVehicle(kShootoutCar, 2, ballasPurple, silver, ballasCar);
-      Placement3D g1 = {-2.75f, groundY, 2.05f, -94.0f, 2.05f};
+      Placement3D g1 = {-2.65f, groundY, 3.85f, -92.0f, 2.02f};
       anyActor |= builder.AddPosedPedWithWeapon(kDrivebyPed1, 3, kShootoutRifle,
-                                                3, kPoseRifleAim, g1, true, 3.8f);
-      Placement3D g2 = {-7.85f, groundY, 2.40f, -76.0f, 2.05f};
+                                                3, kPoseRifleAim, g1, true, 3.6f);
+      Placement3D g2 = {-7.65f, groundY, 4.25f, -78.0f, 2.02f};
       anyActor |= builder.AddPosedPedWithWeapon(kDrivebyPed2, 4, kDrivebyWep1,
-                                                3, kPoseDrivebyUzi, g2, true, 4.2f);
-      Placement3D b1 = {2.75f, groundY, 2.05f, 94.0f, 2.05f};
+                                                3, kPoseDrivebyUzi, g2, true, 4.0f);
+      Placement3D b1 = {2.65f, groundY, 3.85f, 92.0f, 2.02f};
       anyActor |= builder.AddPosedPedWithWeapon(kShootoutBallas1, 3, kDrivebyWep2,
-                                                3, kPoseCoverCrouch, b1, true, 3.8f);
-      Placement3D b2 = {7.85f, groundY, 2.40f, 76.0f, 2.05f};
+                                                3, kPoseCoverCrouch, b1, true, 3.6f);
+      Placement3D b2 = {7.65f, groundY, 4.25f, 78.0f, 2.02f};
       anyActor |= builder.AddPosedPedWithWeapon(kShootoutBallas2, 3, kShootoutPistol,
-                                                2, kPoseLspdAim, b2, true, 4.2f);
+                                                2, kPoseLspdAim, b2, true, 4.0f);
+      anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
     }
     case PORT_BANNER_PRESET_GROVE_SHOOTOUT: {
@@ -4612,21 +5304,22 @@ PortBannerExtractStatus PortBannerExtractScene(
       builder.AddGroundPlinth(false);
       RgbColor ballasPurple = RgbMake(88, 26, 134);
       RgbColor silver = RgbMake(196, 192, 206);
-      Placement3D carPl = {0.0f, groundY, -0.95f, -106.0f, 1.78f};
+      Placement3D carPl = {0.0f, groundY, 2.20f, -98.0f, 1.56f};
       anyActor |=
           builder.AddVehicle(kShootoutCar, 2, ballasPurple, silver, carPl);
-      Placement3D g1 = {-8.2f, groundY, 1.85f, -92.0f, 2.15f};
+      Placement3D g1 = {-8.0f, groundY, 3.65f, -92.0f, 2.10f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutGrove1, 3, kShootoutRifle, 3, kPoseRifleAim, g1, true, 3.8f);
-      Placement3D g2 = {-4.3f, groundY, 2.35f, -90.0f, 2.15f};
+          kShootoutGrove1, 3, kShootoutRifle, 3, kPoseRifleAim, g1, true, 3.6f);
+      Placement3D g2 = {-4.1f, groundY, 4.15f, -90.0f, 2.10f};
       anyActor |= builder.AddPosedPedWithWeapon(
           kShootoutGrove2, 3, kShootoutShotgun, 3, kPoseCoverCrouch, g2, true, 3.4f);
-      Placement3D b1 = {4.3f, groundY, 2.35f, 90.0f, 2.15f};
+      Placement3D b1 = {4.1f, groundY, 4.15f, 90.0f, 2.10f};
       anyActor |= builder.AddPosedPedWithWeapon(
           kShootoutBallas1, 3, kShootoutUzi, 3, kPoseDrivebyUzi, b1, true, 3.4f);
-      Placement3D b2 = {8.2f, groundY, 1.85f, 92.0f, 2.15f};
+      Placement3D b2 = {8.0f, groundY, 3.65f, 92.0f, 2.10f};
       anyActor |= builder.AddPosedPedWithWeapon(
-          kShootoutBallas2, 3, kShootoutPistol, 2, kPoseCoverCrouch, b2, true, 3.8f);
+          kShootoutBallas2, 3, kShootoutPistol, 2, kPoseCoverCrouch, b2, true, 3.6f);
+      anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
     }
     case PORT_BANNER_PRESET_LSPD_CHASE: {
@@ -4635,20 +5328,21 @@ PortBannerExtractStatus PortBannerExtractScene(
       builder.AddGroundPlinth(false);
       RgbColor black = RgbMake(22, 24, 30);
       RgbColor white = RgbMake(236, 236, 238);
-      Placement3D copPl = {-5.4f, groundY, -0.55f, -112.0f, 1.65f};
+      Placement3D copPl = {-5.4f, groundY, 2.25f, -100.0f, 1.48f};
       anyActor |= builder.AddVehicle(kChaseCopCar, 3, black, white, copPl);
       // Red and blue LSPD cruiser lightbar beacons and roof point lights.
-      builder.AddPointLight(Vec3Make(-5.7f, groundY + 2.8f, -0.75f), 1.0f, 0.14f, 0.10f, 6.2f, 1.55f);
-      builder.AddPointLight(Vec3Make(-4.8f, groundY + 2.8f, -0.25f), 0.12f, 0.42f, 1.0f, 6.2f, 1.55f);
-      builder.AddGlowOrb(Vec3Make(-5.7f, groundY + 2.65f, -0.75f), 0.68f, 255, 64, 52, 235);
-      builder.AddGlowOrb(Vec3Make(-4.8f, groundY + 2.65f, -0.25f), 0.68f, 64, 148, 255, 235);
+      builder.AddPointLight(Vec3Make(-5.7f, groundY + 2.6f, 2.05f), 1.0f, 0.14f, 0.10f, 6.0f, 1.50f);
+      builder.AddPointLight(Vec3Make(-4.8f, groundY + 2.6f, 2.45f), 0.12f, 0.42f, 1.0f, 6.0f, 1.50f);
+      builder.AddGlowOrb(Vec3Make(-5.7f, groundY + 2.45f, 2.05f), 0.64f, 255, 64, 52, 235);
+      builder.AddGlowOrb(Vec3Make(-4.8f, groundY + 2.45f, 2.45f), 0.64f, 64, 148, 255, 235);
       RgbColor suspectCol = RgbMake(88, 26, 134);
-      Placement3D suspPl = {5.4f, groundY, -0.45f, -112.0f, 1.65f};
+      Placement3D suspPl = {5.4f, groundY, 2.25f, -100.0f, 1.48f};
       anyActor |=
           builder.AddVehicle(kChaseSuspectCar, 2, suspectCol, white, suspPl);
-      Placement3D copPed = {-1.0f, groundY, 2.35f, -92.0f, 2.15f};
+      Placement3D copPed = {-0.8f, groundY, 4.15f, -92.0f, 2.10f};
       anyActor |= builder.AddPosedPedWithWeapon(kChaseOfficer, 3, kChaseWeapon,
                                                 2, kPoseLspdAim, copPed, true, 3.6f);
+      anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
     }
     case PORT_BANNER_PRESET_ICONIC_RIDE: {
@@ -4657,8 +5351,9 @@ PortBannerExtractStatus PortBannerExtractScene(
       builder.AddGroundPlinth(true);
       RgbColor teal = RgbMake(26, 158, 178);
       RgbColor warmCream = RgbMake(244, 230, 190);
-      Placement3D heroPl = {0.0f, -3.75f, 0.55f, -110.0f, 2.22f};
+      Placement3D heroPl = {0.0f, -3.75f, 2.65f, -98.0f, 1.88f};
       anyActor |= builder.AddVehicle(kIconicCars, 3, teal, warmCream, heroPl);
+      anyActor |= builder.AddBackCrewPortrait(groundY);
       break;
     }
     default:

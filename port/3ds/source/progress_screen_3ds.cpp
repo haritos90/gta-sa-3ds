@@ -767,7 +767,6 @@ struct BannerApplyProgressCtx {
     u64 lastDrawMs;
     int lastPhase;
     float maxFraction;
-    const char *presetName;
 };
 
 void OnBannerApplyProgress(uint64_t done, uint64_t total, void *rawCtx)
@@ -791,17 +790,10 @@ void OnBannerApplyProgress(uint64_t done, uint64_t total, void *rawCtx)
     ctx->lastDrawMs = now;
     ctx->lastPhase = phase;
 
-    char subtitleBuf[192];
-    const char *baseSub = PortLocGet(phase == 0 ? "prog.banner.building_sub" : "prog.banner.installing_sub");
-    if (ctx->presetName && ctx->presetName[0])
-        snprintf(subtitleBuf, sizeof(subtitleBuf), "%s (%s)", baseSub, ctx->presetName);
-    else
-        snprintf(subtitleBuf, sizeof(subtitleBuf), "%s", baseSub);
-
     PortProgressState state;
     memset(&state, 0, sizeof(state));
     state.title = PortLocGet("prog.banner.applying_title");
-    state.subtitle = subtitleBuf;
+    state.subtitle = PortLocGet(phase == 0 ? "prog.banner.building_sub" : "prog.banner.installing_sub");
     state.fraction = frac;
     state.rows = NULL;
     state.rowCount = 0;
@@ -1174,7 +1166,6 @@ int32_t PortProgressScreenApplyBanner(uint64_t titleId, const char *gameRootDir,
     ctx.lastDrawMs = 0u;
     ctx.lastPhase = -1;
     ctx.maxFraction = 0.0f;
-    ctx.presetName = PortLocGet(PortBannerPresetLocKey(preset));
 
     PortBannerStatus status = PortBannerApplySelfRepack(
         titleId, gameRootDir, userDir, preset, appVersion,
