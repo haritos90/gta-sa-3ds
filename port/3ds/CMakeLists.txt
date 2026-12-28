@@ -401,7 +401,8 @@ endif()
 if(GTASA_3DS_TEST_HARNESS)
   list(APPEND PLATFORM_OPTIONAL_SOURCES source/etc1_bench_3ds.cpp source/shot_writer_3ds.cpp
     source/sound_dump_3ds.cpp source/diag_hud_3ds.cpp
-    source/radar_upscale_3ds.cpp source/radar_roads_3ds.cpp)
+    source/radar_upscale_3ds.cpp source/radar_roads_3ds.cpp
+    source/test_queue_3ds.cpp source/test_queue_system_3ds.c)
 endif()
 
 add_library(gtasa_platform OBJECT
@@ -511,6 +512,12 @@ set_property(SOURCE source/ctru_abi_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fshor
 # Match Mbed TLS portlib short-enum ABI and keep outside LTO across the enum boundary.
 set_property(SOURCE source/updater_net_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fshort-enums -fno-lto
              -isystem $ENV{DEVKITPRO}/portlibs/3ds/include)
+if(GTASA_3DS_TEST_HARNESS)
+  # Match libctru short-enum ABI for APT and AM service calls outside LTO.
+  set_property(SOURCE source/test_queue_system_3ds.c APPEND PROPERTY COMPILE_OPTIONS -fshort-enums -fno-lto)
+  set_property(SOURCE source/test_queue_system_3ds.c APPEND PROPERTY COMPILE_DEFINITIONS
+               GTASA_3DS_CIA_UNIQUE_ID=${GTASA_CIA_UNIQUE_ID})
+endif()
 if(GTASA_3DS_RENDER_DEBUG GREATER 0)
   set_property(SOURCE source/render_3ds.cpp source/render_far_3ds.cpp source/render_textures_3ds.cpp
                source/render_post_3ds.cpp source/render_rw_device_3ds.cpp

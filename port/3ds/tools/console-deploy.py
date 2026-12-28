@@ -24,6 +24,8 @@ usage: console-deploy.py [options] COMMAND ...
   session --out DIR            one test session: place switches and script, start the title,
             --keep-open        leave the script unchanged instead of appending quit;
                                wait for the server, fetch logs, clean up, summarise
+  queue --out DIR              run a manifest of queued starts from one launch, self-restarting
+            --manifest FILE    between entries and returning to the file server at the end
 
 --root /3ds/NAME serves a build made with GTASA_3DS_ROOT=/3ds/NAME. Every
 /3ds/gtasa above is then /3ds/NAME, and install, launch and session take that
@@ -103,6 +105,7 @@ from pathlib import Path
 import posixpath
 import re
 import select
+import shlex
 import shutil
 import signal
 import subprocess
@@ -118,6 +121,7 @@ ENV_PROXY = "CONSOLE_DEPLOY_PROXY"
 ENV_PIN = "CONSOLE_DEPLOY_PIN"
 # Environment variable overriding the required game-file list path.
 ENV_GAME_FILES = "CONSOLE_DEPLOY_GAME_FILES"
+ENV_RETURN_TITLE = "CONSOLE_DEPLOY_RETURN_TITLE"
 # The card folder of a build without GTASA_3DS_ROOT, and the names that value takes
 STANDARD_ROOT = "/3ds/gtasa"
 ROOT_NAME = re.compile(r"/3ds/[a-z0-9][a-z0-9-]*")
@@ -2949,7 +2953,12 @@ def command_server_log(options, environ):
     return 0
 
 
-SESSION_LOGS = ("headless.log", "headless.prev.log", "measure.log", "colour.log")
+SESSION_LOGS = ("headless.log", "headless.prev.log", "measure.log", "colour.log", "watchdog.log")
+SETTINGS_FILE = "sa.ini"
+LIMITS_SWITCH = "old-3ds-test"
+# The player's files that a queued start with --settings backs up and puts back
+OWNED_FILES = (SETTINGS_FILE, LIMITS_SWITCH)
+OWNED_COPY = ".player"
 SESSION_SUBDIR = "session"
 # One probe of the file server
 PROBE_SECONDS = 10.0
@@ -3049,6 +3058,29 @@ def session_files(options):
     if marker is not None:
         files.append((SCRIPT_MARKER, marker))
     return files, steps
+
+
+def read_settings(path):
+    # The settings of a start: [Section] and Name=Value lines, a semicolon starts a note
+    try:
+        data = Path(path).read_bytes()
+        lines = data.decode("ascii").splitlines()
+    except (OSError, UnicodeDecodeError) as error:
+        raise ConfigError(f"--settings {path}: {error}") from None
+    section, count = None, 0
+    for number, line in enumerate(lines, 1):
+        text = line.strip()
+        if not text or text.startswith(";"):
+            continue
+        if re.fullmatch(r"\[[A-Za-z]+\]", text):
+            section = text
+        elif section and re.fullmatch(r"[A-Za-z0-9]+=\S+", text):
+            count += 1
+        else:
+            raise ConfigError(f"--settings {path}: line {number} is neither [Section] nor Name=Value")
+    if not count:
+        raise ConfigError(f"--settings {path}: it sets nothing")
+    return data
 
 
 def local_build(options, launch):
@@ -3293,7 +3325,7 @@ def check_build(console, options, plan):
         return
     if plan.launch:
         remote, local = options.cia_path, build.cia
-    elif options.dsx_path:
+    elif getattr(options, "dsx_path", None):
         remote, local = options.dsx_path, build.dsx
     else:
         say("build on the card: the 3dsx is not compared (no --3dsx-path)")
@@ -3650,12 +3682,944 @@ def guarded(state, state_path, action):
     return code
 
 
+QUEUE_DIR_NAME = "test-queue"
+QUEUE_MAX_ENTRIES = 32
+QUEUE_MAX_PLAN_BYTES = 16384
+QUEUE_MAX_TOTAL_FILES = 384
+QUEUE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,46}$")
+QUEUE_STATE_VERSION = 1
+
+
+def queue_root():
+    return f"{USER_ROOT}/{QUEUE_DIR_NAME}"
+
+
+@dataclass
+class QueueEntrySpec:
+    name: str
+    files: list
+    blob_refs: list
+    steps: int
+
+
+@dataclass
+class QueuePlan:
+    entries: list
+    blobs: dict
+    managed: list
+    launch: bool
+    title: int
+    build: object
+    has_settings: bool
+
+
+def valid_queue_name(name):
+    return isinstance(name, str) and bool(QUEUE_NAME_RE.fullmatch(name)) and ".." not in name
+
+
+def resolve_manifest_path(raw, manifest_dir):
+    path = Path(raw)
+    if path.is_absolute():
+        return path
+    candidate = manifest_dir / path
+    return candidate if candidate.exists() else path
+
+
+def parse_queue_entry_line(line, manifest_path, lineno):
+    try:
+        tokens = shlex.split(line, comments=True)
+    except ValueError as error:
+        raise ConfigError(f"{manifest_path}:{lineno}: {error}") from None
+    if not tokens:
+        return None
+    name = tokens[0]
+    sets = []
+    script = None
+    keep_open = False
+    settings = None
+    idx = 1
+    while idx < len(tokens):
+        flag = tokens[idx]
+        idx += 1
+        if flag == "--script":
+            if idx >= len(tokens):
+                raise ConfigError(f"{manifest_path}:{lineno}: --script needs a file path")
+            script = tokens[idx]
+            idx += 1
+        elif flag == "--keep-open":
+            keep_open = True
+        elif flag == "--settings":
+            if idx >= len(tokens):
+                raise ConfigError(f"{manifest_path}:{lineno}: --settings needs a file path")
+            settings = tokens[idx]
+            idx += 1
+        elif flag == "--set":
+            if idx >= len(tokens) or tokens[idx].startswith("--"):
+                raise ConfigError(f"{manifest_path}:{lineno}: --set needs a switch name")
+            item = []
+            while idx < len(tokens) and not tokens[idx].startswith("--"):
+                item.append(tokens[idx])
+                idx += 1
+            sets.append(item)
+        else:
+            raise ConfigError(f"{manifest_path}:{lineno}: unknown option {flag!r}")
+    return {"name": name, "set": sets, "script": script, "keep_open": keep_open, "settings": settings}
+
+
+def parse_manifest_json(text, manifest_path):
+    try:
+        raw = json.loads(text)
+    except ValueError as error:
+        raise ConfigError(f"--manifest {manifest_path}: invalid JSON: {error}") from None
+    manifest_settings = None
+    if isinstance(raw, dict):
+        unknown_top = set(raw) - {"entries", "settings"}
+        if unknown_top:
+            raise ConfigError(f"--manifest {manifest_path}: unknown top-level fields: {', '.join(sorted(unknown_top))}")
+        manifest_settings = raw.get("settings")
+        raw_entries = raw.get("entries")
+    elif isinstance(raw, list):
+        raw_entries = raw
+    else:
+        raise ConfigError(f"--manifest {manifest_path}: expected a JSON object or array of entries")
+    if not isinstance(raw_entries, list):
+        raise ConfigError(f"--manifest {manifest_path}: 'entries' must be a list")
+    parsed = []
+    for idx, item in enumerate(raw_entries, 1):
+        if not isinstance(item, dict):
+            raise ConfigError(f"--manifest {manifest_path}: entry {idx} must be an object")
+        allowed = {"name", "script", "keep_open", "keep-open", "settings", "set"}
+        unknown = set(item) - allowed
+        if unknown:
+            raise ConfigError(f"--manifest {manifest_path}: entry {idx} has unknown fields: {', '.join(sorted(unknown))}")
+        raw_sets = item.get("set", [])
+        sets = []
+        if isinstance(raw_sets, dict):
+            for switch_name, val in raw_sets.items():
+                if val is None or val is True:
+                    sets.append([switch_name])
+                elif isinstance(val, list):
+                    sets.append([switch_name] + [str(v) for v in val])
+                else:
+                    sets.append([switch_name, str(val)])
+        elif isinstance(raw_sets, list):
+            for entry_set in raw_sets:
+                if isinstance(entry_set, str):
+                    sets.append(entry_set.split())
+                elif isinstance(entry_set, list) and entry_set:
+                    sets.append([str(v) for v in entry_set])
+                else:
+                    raise ConfigError(f"--manifest {manifest_path}: entry {idx} has an invalid 'set' item")
+        else:
+            raise ConfigError(f"--manifest {manifest_path}: entry {idx} 'set' must be a list or object")
+        keep_open = bool(item.get("keep_open", item.get("keep-open", False)))
+        parsed.append({"name": item.get("name"), "set": sets, "script": item.get("script"),
+                       "keep_open": keep_open, "settings": item.get("settings")})
+    return parsed, manifest_settings
+
+
+def read_queue_manifest(manifest_path, cli_settings_path):
+    manifest_path = Path(manifest_path)
+    try:
+        text = manifest_path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise ConfigError(f"--manifest {manifest_path}: {error.strerror or error}") from None
+    manifest_dir = manifest_path.parent
+    stripped = text.lstrip()
+    manifest_settings = None
+    if stripped.startswith(("{", "[")):
+        raw_entries, manifest_settings = parse_manifest_json(text, manifest_path)
+    else:
+        raw_entries = []
+        for lineno, line in enumerate(text.splitlines(), 1):
+            parsed = parse_queue_entry_line(line, manifest_path, lineno)
+            if parsed is not None:
+                raw_entries.append(parsed)
+    if not raw_entries:
+        raise ConfigError(f"--manifest {manifest_path}: no entries defined")
+    if len(raw_entries) > QUEUE_MAX_ENTRIES:
+        raise ConfigError(f"--manifest {manifest_path}: {len(raw_entries)} entries exceed maximum {QUEUE_MAX_ENTRIES}")
+
+    default_settings_bytes = None
+    if cli_settings_path is not None:
+        default_settings_bytes = read_settings(cli_settings_path)
+    elif manifest_settings is not None:
+        default_settings_bytes = read_settings(resolve_manifest_path(manifest_settings, manifest_dir))
+
+    seen_names = set()
+    blobs = {}
+    managed_set = set()
+    entries = []
+    total_file_refs = 0
+    has_settings = default_settings_bytes is not None
+
+    for idx, item in enumerate(raw_entries, 1):
+        name = item.get("name")
+        if not valid_queue_name(name):
+            raise ConfigError(f"--manifest {manifest_path}: entry {idx} name {name!r} is invalid")
+        if name in seen_names:
+            raise ConfigError(f"--manifest {manifest_path}: duplicate entry name {name!r}")
+        seen_names.add(name)
+
+        script_path = resolve_manifest_path(item["script"], manifest_dir) if item.get("script") else None
+        entry_ns = argparse.Namespace(set=item.get("set") or [], script=script_path, keep_open=bool(item.get("keep_open")))
+        files, steps = session_files(entry_ns)
+
+        entry_settings = default_settings_bytes
+        if item.get("settings"):
+            entry_settings = read_settings(resolve_manifest_path(item["settings"], manifest_dir))
+            has_settings = True
+        if entry_settings is not None:
+            files = [(SETTINGS_FILE, entry_settings)] + list(files)
+
+        blob_refs = []
+        for dest, data in files:
+            digest = hashlib.sha256(data).hexdigest()
+            blob_name = f"b-{digest[:16]}"
+            blobs.setdefault(blob_name, data)
+            blob_refs.append((dest, blob_name))
+            managed_set.add(dest)
+            total_file_refs += 1
+        entries.append(QueueEntrySpec(name, files, blob_refs, steps))
+
+    if has_settings:
+        managed_set.add(LIMITS_SWITCH)
+    managed = sorted(managed_set)
+    if total_file_refs > QUEUE_MAX_TOTAL_FILES:
+        raise ConfigError(f"--manifest {manifest_path}: {total_file_refs} staged files exceed maximum {QUEUE_MAX_TOTAL_FILES}")
+
+    # Validate worst-case rendered plan size fits the 3DS parser's 16 KiB cap.
+    worst_backups = {name: f"bak-{name}" for name in OWNED_FILES}
+    sample_plan = format_queue_plan(entries, managed, "sd:0004000000000000", worst_backups)
+    if len(sample_plan) > QUEUE_MAX_PLAN_BYTES:
+        raise ConfigError(f"--manifest {manifest_path}: generated plan is {len(sample_plan):,} bytes; "
+                          f"at most {QUEUE_MAX_PLAN_BYTES:,} fit")
+    return entries, blobs, managed, has_settings
+
+
+def parse_explicit_return_title(raw, game_title, source_label):
+    text = raw.strip()
+    low = text.lower()
+    if low == "none":
+        return "none", f"set to none by {source_label}"
+    if low == "auto":
+        return "auto", f"set to auto by {source_label}"
+    media_override = None
+    if low.startswith("sd:"):
+        media_override, text = "sd", text[3:]
+    elif low.startswith("nand:"):
+        media_override, text = "nand", text[5:]
+    tid = parse_title(text)
+    if (tid >> 32) != 0x00040000:
+        raise ConfigError(f"{source_label}: {tid:016X} is not a launchable application title")
+    if game_title is not None and tid == game_title:
+        raise ConfigError(f"{source_label}: return title {tid:016X} matches the launched title")
+    media = media_override or title_media(tid)
+    return f"{media}:{tid:016X}", f"given by {source_label}"
+
+
+def _extract_app_title(value, media_hint, game_title):
+    if value is None:
+        return None
+    if isinstance(value, dict):
+        media_hint = value.get("media") or media_hint
+        value = value.get("id") or value.get("title_id") or value.get("titleId")
+    if isinstance(value, int) and not isinstance(value, bool):
+        tid = value
+    elif isinstance(value, str):
+        digits = value[2:] if value.lower().startswith("0x") else value
+        if not re.fullmatch(r"[0-9a-fA-F]{16}", digits):
+            return None
+        tid = int(digits, 16)
+    else:
+        return None
+    if (tid >> 32) != 0x00040000 or (game_title is not None and tid == game_title):
+        return None
+    media = media_hint if media_hint in ("sd", "nand") else title_media(tid)
+    return f"{media}:{tid:016X}"
+
+
+def discover_return_title(console, options, environ, game_title, info=None):
+    if options.return_title is not None:
+        return parse_explicit_return_title(options.return_title, game_title, "--return-title")
+    env_val = environ.get(ENV_RETURN_TITLE)
+    if env_val is not None and env_val.strip():
+        return parse_explicit_return_title(env_val, game_title, ENV_RETURN_TITLE)
+    if console is None:
+        return "auto", "discovered from console at run time (fallback auto)"
+
+    if info is None:
+        info = console.info()
+    for key in ("title", "title_id", "titleId"):
+        found = _extract_app_title(info.get(key), info.get("media"), game_title)
+        if found is not None:
+            return found, f"discovered from /:api/info ({key})"
+
+    try:
+        _, titles = console.titles()
+    except DeployError:
+        titles = []
+
+    for row in titles:
+        if row.get("running") or row.get("self"):
+            found = _extract_app_title(row.get("id"), row.get("media"), game_title)
+            if found is not None:
+                return found, "discovered from /:api/titles (running/self)"
+
+    server_name = str(info.get("name") or "").strip().lower()
+    if server_name:
+        matches = []
+        for row in titles:
+            if row.get("launchable") is False:
+                continue
+            row_name = str(row.get("name") or "").strip().lower()
+            row_product = str(row.get("product") or "").strip().lower()
+            if server_name in (row_name, row_product):
+                found = _extract_app_title(row.get("id"), row.get("media"), game_title)
+                if found is not None:
+                    matches.append(found)
+        if len(matches) == 1:
+            return matches[0], f"discovered from /:api/titles matching {info.get('name')!r}"
+
+    return "auto", "fallback auto (capture caller via APT at entry 0)"
+
+
+def format_queue_plan(entries, managed, return_spec, backups):
+    lines = ["version 1", f"return {return_spec}"]
+    if managed:
+        lines.append("managed " + " ".join(managed))
+    for name in OWNED_FILES:
+        if name in backups:
+            lines.append(f"backup {name} {backups[name]}")
+    for entry in entries:
+        lines.append(f"entry {entry.name}")
+        for dest, blob in entry.blob_refs:
+            lines.append(f"  file {dest} {blob}")
+    return ("\n".join(lines) + "\n").encode("ascii")
+
+
+def format_queue_state(index, phase, return_tid="0000000000000000", return_media=0):
+    return (f"version=1\nindex={index}\nphase={phase}\n"
+            f"return_tid={return_tid}\nreturn_media={return_media}\n").encode("ascii")
+
+
+def parse_kv_file(data):
+    fields = {}
+    for line in data.decode("ascii", "replace").splitlines():
+        text = line.strip()
+        if not text or text.startswith("#") or "=" not in text:
+            continue
+        key, value = text.split("=", 1)
+        fields[key.strip()] = value.strip()
+    return fields
+
+
+def queue_state_path(options, started):
+    options.out.mkdir(parents=True, exist_ok=True)
+    path, number = options.out / f"queue-{started}.json", 1
+    while path.exists():
+        number += 1
+        path = options.out / f"queue-{started}-{number}.json"
+    return path
+
+
+def load_queue_state(path):
+    try:
+        state = json.loads(Path(path).read_text())
+    except (OSError, ValueError) as error:
+        raise ConfigError(f"--resume {path}: {error}") from None
+    if (not isinstance(state, dict) or state.get("kind") != "queue"
+            or state.get("version") != QUEUE_STATE_VERSION
+            or not isinstance(state.get("entries"), list)):
+        raise ConfigError(f"--resume {path}: not a queue state of this tool")
+    root = state.get("root", STANDARD_ROOT)
+    if root != GAME_ROOT:
+        raise ConfigError(f"--resume {path}: that queue used {root}: give --root {root}")
+    if state.get("cleaned"):
+        raise ConfigError(f"--resume {path}: that queue is finished; its files are off the card")
+    return state
+
+
+def queue_leftovers(state, state_path):
+    if state.get("cleaned"):
+        return
+    say(f"queue: state and test files are still on the card under {queue_root()}")
+    root = "" if GAME_ROOT == STANDARD_ROOT else f" --root {GAME_ROOT}"
+    say(f"queue: when the file server is back, run: console-deploy.py{root} queue --out {state['out']} "
+        f"--resume {state_path}   (with the same --url and --proxy)")
+
+
+def guarded_queue(state, state_path, action):
+    try:
+        return action()
+    except BaseException:
+        queue_leftovers(state, state_path)
+        raise
+
+
+def prepare_queue(options, environ):
+    title = title_of(options)
+    if options.return_title is not None or (environ.get(ENV_RETURN_TITLE) or "").strip():
+        # Validate explicit return title before touching the console.
+        discover_return_title(None, options, environ, title)
+    entries, blobs, managed, has_settings = read_queue_manifest(options.manifest, options.settings)
+    build = local_build(options, options.launch) if options.build is not None else None
+    return QueuePlan(entries, blobs, managed, options.launch, title, build, has_settings)
+
+
+def put_verified_bytes(console, options, remote, data):
+    console.put_bytes(remote, data)
+    if options.verify == "hash" and console.hash(remote, len(data), options.algo) != bytes_digest(data, options.algo):
+        raise DeployError(f"{remote} differs on the console after upload")
+
+
+def backup_player_files_for_queue(console, options, state, state_path):
+    sizes = console.tree(USER_ROOT, 1) or {}
+    state["owned"] = {}
+    backups = {}
+    qfiles = f"{queue_root()}/files"
+    for name in OWNED_FILES:
+        remote = f"{USER_ROOT}/{name}"
+        copy = f"{USER_ROOT}/{name}{OWNED_COPY}"
+        if sizes.get(copy) is not None:
+            say(f"{name}: an earlier session did not put it back; its copy is the player's file")
+            data = console.fetch(copy) if sizes[copy] else b""
+        else:
+            data = console.fetch(remote) if sizes.get(remote) else b""
+        state["owned"][name] = base64.b64encode(data).decode("ascii")
+        save_state(state_path, state)
+        state_path.with_name(f"{state_path.stem}-{name}").write_bytes(data)
+        if data:
+            bak_name = f"bak-{name}"
+            put_verified_bytes(console, options, f"{qfiles}/{bak_name}", data)
+            backups[name] = bak_name
+            say(f"{name}: backed up ({len(data)} bytes) locally and as {QUEUE_DIR_NAME}/files/{bak_name}")
+        else:
+            backups[name] = "absent"
+            say(f"{name}: absent on card (recorded for restore)")
+    return backups
+
+
+def stage_entry_on_card(console, options, state, entry_index):
+    entry = state["entries"][entry_index]
+    keep = {dest for dest, _ in entry["files"]}
+    sizes = console.tree(USER_ROOT, 1) or {}
+    for name in state["managed"]:
+        if name not in keep and sizes.get(f"{USER_ROOT}/{name}") is not None:
+            console.delete(f"{USER_ROOT}/{name}")
+    # Stage script marker last so test-input is complete before arming.
+    ordered = sorted(entry["files"], key=lambda pair: pair[0] == SCRIPT_MARKER)
+    for dest, blob_name in ordered:
+        data = base64.b64decode(state["blobs"][blob_name])
+        place_switch(console, options, dest, data)
+
+
+def restore_player_files_from_queue(console, state):
+    algo = state["algo"]
+    sizes = console.tree(USER_ROOT, 1) or {}
+    for name in state.get("managed", []):
+        if name in OWNED_FILES:
+            continue
+        remote = f"{USER_ROOT}/{name}"
+        if sizes.get(remote) is not None:
+            console.delete(remote)
+            say(f"{name}: removed")
+    for name, text in state.get("owned", {}).items():
+        remote = f"{USER_ROOT}/{name}"
+        data = base64.b64decode(text)
+        held_size = sizes.get(remote)
+        if data:
+            already_same = (held_size == len(data)
+                            and console.hash(remote, len(data), algo) == bytes_digest(data, algo))
+            if already_same:
+                say(f"{name}: already restored ({len(data)} bytes)")
+            else:
+                console.put_bytes(remote, data)
+                if console.hash(remote, len(data), algo) != bytes_digest(data, algo):
+                    raise DeployError(f"{name} differs on the console after restore")
+                say(f"{name}: restored ({len(data)} bytes)")
+        else:
+            if held_size is not None:
+                console.delete(remote)
+                say(f"{name}: removed (player had none)")
+            else:
+                say(f"{name}: absent (as player had it)")
+        copy = f"{USER_ROOT}/{name}{OWNED_COPY}"
+        if sizes.get(copy) is not None:
+            console.delete(copy)
+    if console.tree(queue_root(), 0) is not None:
+        console.delete(queue_root())
+        say(f"{QUEUE_DIR_NAME}: removed from card")
+    report_present(console)
+    state["cleaned"] = True
+
+
+def make_entry_output_dir(base_dir, started):
+    target, number = base_dir / started, 1
+    while target.exists():
+        number += 1
+        target = base_dir / f"{started}-{number}"
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def build_entry_session_dir(entry_dir):
+    session_dir = entry_dir / SESSION_SUBDIR
+    session_dir.mkdir(parents=True, exist_ok=True)
+    parts = []
+    for name in ("headless.prev.log", "headless.log"):
+        log_path = entry_dir / name
+        if log_path.is_file():
+            parts.append(log_path.read_bytes())
+    combined = b"".join(parts)
+    if combined:
+        (session_dir / "headless.log").write_bytes(combined)
+    measure_path = entry_dir / "measure.log"
+    if measure_path.is_file():
+        (session_dir / "measure.log").write_bytes(measure_path.read_bytes())
+    pages = sorted((entry_dir / "dumps").glob("*.txt")) if (entry_dir / "dumps").is_dir() else []
+    if pages:
+        dumps_out = session_dir / "dumps"
+        dumps_out.mkdir(exist_ok=True)
+        for page in pages:
+            shutil.copyfile(page, dumps_out / page.name)
+    return session_dir, combined
+
+
+def fetch_new_dumps_into(console, target_dir, state, options):
+    if "dumps" not in state:
+        return []
+    try:
+        found = list_dumps(console)
+    except DeployError as error:
+        say(f"dumps: {error}")
+        return []
+    before = state["dumps"]
+    new = [(name, size) for name, size in found.items() if before.get(name) != size]
+    state["dumps"] = found
+    if not new:
+        return []
+    tool = load_crash_dump_tool()
+    elf = session_elf(options)
+    title = state.get("title", title_of(options))
+    dumps_dir = target_dir / "dumps"
+    dumps_dir.mkdir(parents=True, exist_ok=True)
+    summaries = []
+    for name, size in new:
+        remote = f"{DUMP_FOLDER}/{name}"
+        dest = dumps_dir / name
+        got = console.download(remote, dest)
+        if got != size:
+            raise DeployError(f"{remote}: received {got:,} bytes, the console lists {size:,}")
+        text, _ = tool.page(dest, elf=elf, title=title)
+        dest.with_name(name + ".txt").write_text(text)
+        summary = dump_summary(text)
+        summaries.append(f"{name}: {summary}")
+        say(f"fault dump: {name}: {summary}")
+    return summaries
+
+
+def summarize_entry_dir(entry_dir, entry_info, status, reason, dumps=()):
+    session_dir, combined = build_entry_session_dir(entry_dir)
+    ran = build_ran(combined) if combined else None
+    measure_bytes = (entry_dir / "measure.log").stat().st_size if (entry_dir / "measure.log").is_file() else None
+    watchdog_tail = ""
+    wd_path = entry_dir / "watchdog.log"
+    if wd_path.is_file():
+        lines = [line for line in wd_path.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+        if lines:
+            watchdog_tail = lines[-1]
+    return {
+        "name": entry_info["name"],
+        "status": status,
+        "reason": reason,
+        "dir": str(entry_dir),
+        "session_dir": str(session_dir),
+        "build": f"{ran[0]} {ran[1]}" if ran else "-",
+        "build_commit": ran[0] if ran else "",
+        "build_form": ran[1] if ran else "",
+        "measure_bytes": measure_bytes,
+        "scripted": bool(entry_info.get("scripted")),
+        "watchdog": watchdog_tail,
+        "dumps": list(dumps),
+    }
+
+
+def collect_frozen_entry(console, options, state, entry_idx, phase):
+    entry_info = state["entries"][entry_idx]
+    entry_dir = make_entry_output_dir(Path(state["out"]) / entry_info["name"], state["started"])
+    listing = console.tree(USER_ROOT, 1) or {}
+    for name in SESSION_LOGS:
+        remote = f"{USER_ROOT}/{name}"
+        size = listing.get(remote)
+        if size is None:
+            continue
+        dest = entry_dir / name
+        got = console.download(remote, dest)
+        if got != size:
+            raise DeployError(f"{remote}: received {got:,} bytes, the console lists {size:,}")
+        say(f"  fetched  {name}  {got:,} bytes (frozen entry {entry_idx:02d}-{entry_info['name']})")
+        console.delete(remote)
+    reason = "put_back" if phase == "staged" else "freeze"
+    (entry_dir / "result.txt").write_text(
+        f"entry={entry_info['name']}\nindex={entry_idx}\nstatus=frozen\nreason={reason}\n", encoding="ascii")
+    dumps = fetch_new_dumps_into(console, entry_dir, state, options)
+    record = summarize_entry_dir(entry_dir, entry_info, "frozen", reason, dumps)
+    state.setdefault("fetched", {})[str(entry_idx)] = record
+    return record
+
+
+def fetch_archived_entries(console, options, state):
+    out_root = Path(state["out"])
+    out_root.mkdir(parents=True, exist_ok=True)
+    # Download queue.log for full audit trail when present.
+    qlog_remote = f"{queue_root()}/queue.log"
+    if console.tree(qlog_remote, 0) is not None:
+        qlog_dest = out_root / f"queue-{state['started']}.log"
+        console.download(qlog_remote, qlog_dest)
+        say(f"  fetched  queue.log -> {qlog_dest}")
+
+    logs_base = f"{queue_root()}/logs"
+    logs_tree = console.tree(logs_base) or {}
+    fetched = state.setdefault("fetched", {})
+    frozen_3ds_dirs = []
+
+    for idx, entry_info in enumerate(state["entries"]):
+        key = str(idx)
+        if key in fetched:
+            continue
+        folder_prefix = f"{logs_base}/{idx:02d}-{entry_info['name']}/"
+        remote_files = [(path, size) for path, size in sorted(logs_tree.items())
+                        if size is not None and path.startswith(folder_prefix)]
+        if not remote_files:
+            fetched[key] = {
+                "name": entry_info["name"],
+                "status": "skipped",
+                "reason": "not run",
+                "dir": "-",
+                "session_dir": "-",
+                "build": "-",
+                "build_commit": "",
+                "build_form": "",
+                "measure_bytes": None,
+                "scripted": bool(entry_info.get("scripted")),
+                "watchdog": "",
+                "dumps": [],
+            }
+            continue
+        entry_dir = make_entry_output_dir(out_root / entry_info["name"], state["started"])
+        for remote, size in remote_files:
+            rel = remote[len(folder_prefix):]
+            dest = entry_dir.joinpath(*rel.split("/"))
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            got = console.download(remote, dest)
+            if got != size:
+                raise DeployError(f"{remote}: received {got:,} bytes, the console lists {size:,}")
+            if options.verify == "hash" and console.hash(remote, size, state["algo"]) != file_digest(dest, state["algo"]):
+                raise DeployError(f"{remote}: {state['algo']} mismatch after download")
+        result_path = entry_dir / "result.txt"
+        result_kv = parse_kv_file(result_path.read_bytes()) if result_path.is_file() else {}
+        status = result_kv.get("status", "ok")
+        reason = result_kv.get("reason", "unknown")
+        say(f"  fetched  {idx:02d}-{entry_info['name']}: {len(remote_files)} files -> {entry_dir} ({status})")
+        record = summarize_entry_dir(entry_dir, entry_info, status, reason)
+        fetched[key] = record
+        if status == "frozen":
+            frozen_3ds_dirs.append((key, entry_dir, entry_info))
+
+    # Attach any crash dumps left from 3DS-side freeze recoveries.
+    target_for_dumps = frozen_3ds_dirs[-1][1] if frozen_3ds_dirs else (out_root / f"queue-{state['started']}-extra")
+    extra_dumps = fetch_new_dumps_into(console, target_for_dumps, state, options)
+    if extra_dumps and frozen_3ds_dirs:
+        key, entry_dir, entry_info = frozen_3ds_dirs[-1]
+        fetched[key] = summarize_entry_dir(entry_dir, entry_info, "frozen", fetched[key]["reason"], extra_dumps)
+
+
+def print_queue_summary(state):
+    rows = []
+    problems = []
+    commit = state.get("commit", "")
+    expected_form = "cia" if state.get("launch") else "3dsx"
+    fetched = state.get("fetched", {})
+
+    for idx, entry_info in enumerate(state["entries"]):
+        rec = fetched.get(str(idx), {})
+        status = rec.get("status", "missing")
+        reason = rec.get("reason", "-")
+        build_text = rec.get("build", "-")
+        measure_bytes = rec.get("measure_bytes")
+        measure_text = f"{measure_bytes:,} B" if measure_bytes is not None else "-"
+        out_text = rec.get("dir", "-")
+        rows.append((f"{idx:02d}", entry_info["name"], status, reason, build_text, measure_text, out_text))
+
+        if status != "ok":
+            problems.append(f"entry {idx:02d}-{entry_info['name']}: {status} ({reason})")
+        if status == "ok" and rec.get("scripted") and measure_bytes is None:
+            problems.append(f"entry {idx:02d}-{entry_info['name']}: scripted run wrote no measure.log")
+        ran_commit = rec.get("build_commit", "")
+        ran_form = rec.get("build_form", "")
+        if ran_commit and commit and not same_commit(ran_commit, commit):
+            problems.append(f"entry {idx:02d}-{entry_info['name']}: ran build {ran_commit}, expected {commit}")
+        if ran_form and ran_form != expected_form:
+            problems.append(f"entry {idx:02d}-{entry_info['name']}: ran as {ran_form}, expected {expected_form}")
+
+    headers = ("#", "entry", "status", "reason", "build", "measure", "out")
+    widths = [max(len(headers[col]), *(len(row[col]) for row in rows)) for col in range(len(headers))]
+    say()
+    say("queue summary:")
+    say("  " + "  ".join(headers[col].ljust(widths[col]) for col in range(len(headers))).rstrip())
+    for row in rows:
+        say("  " + "  ".join(row[col].ljust(widths[col]) for col in range(len(headers))).rstrip())
+
+    for idx, entry_info in enumerate(state["entries"]):
+        rec = fetched.get(str(idx), {})
+        if rec.get("watchdog") and rec.get("status") != "ok":
+            say(f"  {idx:02d}-{entry_info['name']} watchdog: {rec['watchdog']}")
+        for dump_line in rec.get("dumps") or []:
+            say(f"  {idx:02d}-{entry_info['name']} dump: {dump_line}")
+
+    for line in problems:
+        say(f"WARNING: {line}")
+    return 1 if problems else 0
+
+
+def entry_started_before_main(console, state):
+    # Check whether an entry staged on the card crashed before main() ran.
+    old_remote = f"{USER_ROOT}/{LIMITS_SWITCH}"
+    if console.tree(old_remote, 0) is not None and b"start=begun" in console.fetch(old_remote):
+        return True
+    if console.tree(f"{USER_ROOT}/watchdog.log", 0) is not None:
+        return True
+    if "dumps" in state:
+        try:
+            current_dumps = list_dumps(console)
+            if any(state["dumps"].get(name) != size for name, size in current_dumps.items()):
+                return True
+        except DeployError:
+            pass
+    return False
+
+
+def run_queue(console, options, state, state_path, mode, reading=(None, 0.0)):
+    while True:
+        watched = await_server(console, options, mode, reading)
+        if watched.kind == "timeout":
+            say(f"queue: the file server did not return within {format_duration(options.return_wait)}")
+            queue_leftovers(state, state_path)
+            return 1
+        if watched.kind == "never-left":
+            say(f"queue: the file server did not leave within {format_duration(watched.away)}: the title did not start")
+            restore_player_files_from_queue(console, state)
+            save_state(state_path, state)
+            return 1
+        if watched.kind == "returned":
+            how = "it restarted" if watched.restarted else "its uptime could not be compared"
+            say(f"queue: the file server left and came back ({format_duration(watched.away)} away; {how}; "
+                f"uptime now {watched.uptime if watched.uptime is not None else '?'} s)")
+        else:
+            say(f"queue: file server back ({watched.kind})")
+
+        console.wait_idle()
+        state_remote = f"{queue_root()}/state.txt"
+        if console.tree(state_remote, 0) is None:
+            say("queue: state.txt absent on card; finishing")
+            break
+        card_state = parse_kv_file(console.fetch(state_remote))
+        phase = card_state.get("phase", "")
+        try:
+            idx = int(card_state.get("index", "0"))
+        except ValueError:
+            idx = 0
+        say(f"queue: card state index={idx} phase={phase}")
+
+        if phase in ("finished", "aborted") or idx >= len(state["entries"]):
+            break
+
+        # Detect whether Entry 0 never ran at all so we avoid an endless relaunch loop.
+        if phase == "staged" and idx == 0 and not entry_started_before_main(console, state):
+            say("queue: entry 00 did not start before the file server returned")
+            break
+
+        # Entry idx froze or crashed before finishing.
+        say(f"queue: entry {idx:02d}-{state['entries'][idx]['name']} did not finish (phase={phase}); "
+            "collecting partial logs and crash dumps")
+        collect_frozen_entry(console, options, state, idx, phase)
+        save_state(state_path, state)
+
+        next_idx = idx + 1
+        if next_idx < len(state["entries"]) and state.get("launch") and not options.no_continue:
+            next_name = state["entries"][next_idx]["name"]
+            say(f"queue: staging entry {next_idx:02d}-{next_name} and relaunching")
+            stage_entry_on_card(console, options, state, next_idx)
+            ret_tid = card_state.get("return_tid", "0000000000000000")
+            ret_media = card_state.get("return_media", "0")
+            put_verified_bytes(console, options, state_remote,
+                               format_queue_state(next_idx, "staged", ret_tid, ret_media))
+            info = console.info()
+            reading = (uptime_of(info), clock())
+            try:
+                launch_title(console, state["title"])
+            except LaunchUnanswered as error:
+                say(f"queue: {error}")
+            mode = "launch"
+            continue
+        break
+
+    fetch_archived_entries(console, options, state)
+    restore_player_files_from_queue(console, state)
+    save_state(state_path, state)
+    return print_queue_summary(state)
+
+
+def print_queue_plan(options, plan, return_spec, return_how, console, environ):
+    say("plan: queue")
+    say(f"  entries  {len(plan.entries)}, unique blobs {len(plan.blobs)} "
+        f"({sum(len(data) for data in plan.blobs.values()):,} bytes)")
+    say(f"  return   {return_spec} ({return_how})")
+    say(f"  backup   {', '.join(OWNED_FILES)}: backed up locally and under {queue_root()}/files/")
+    for idx, entry in enumerate(plan.entries):
+        names = ", ".join(dest for dest, _ in entry.files) or "none"
+        say(f"  entry {idx:02d} {entry.name:<20} files: {names}")
+    if plan.launch:
+        say(f"  launch   title {plan.title:016X} once; entries self-restart on console")
+    else:
+        say("  start    by hand: start the title on the console; this command waits for return")
+    leave = options.leave_wait if options.leave_wait is not None else (
+        LEAVE_WAIT_LAUNCH if plan.launch else LEAVE_WAIT_HAND)
+    say(f"  wait     leave up to {format_duration(leave)}, return up to {format_duration(options.return_wait)}")
+    say(f"  fetch    {queue_root()}/logs/<ii>-<NAME>/* into {options.out}/<NAME>/<date>/")
+    if console is not None:
+        game, missing, why = card_missing(console, environ)
+        if why is not None:
+            say(f"game files: the card could not be listed ({why})")
+        elif missing:
+            say_missing(game, missing)
+            say("the queue would " + ("go on with --allow-missing" if options.allow_missing else "be refused"))
+        elif game.required:
+            say(f"game files: all {len(game.required)} required files are on the card")
+    say("the console was " + ("read, nothing was sent" if console is not None else "not contacted; nothing was sent"))
+
+
+def command_queue(options, environ):
+    if options.resume is not None:
+        state = load_queue_state(options.resume)
+        console = connect(options, environ)
+        state_path = Path(options.resume)
+        say(f"queue: resuming {state_path} ({len(state['entries'])} entries)")
+        return guarded_queue(state, state_path, lambda: run_queue(console, options, state, state_path, "resume"))
+
+    plan = prepare_queue(options, environ)
+    if options.dry_run:
+        console = connect(options, environ) if options.compare else None
+        info = console.info() if console is not None else None
+        return_spec, return_how = discover_return_title(console, options, environ, plan.title, info)
+        print_queue_plan(options, plan, return_spec, return_how, console, environ)
+        return 0
+
+    console = connect(options, environ)
+    say("queue: the console (read only)")
+    info = console.info()
+    say(f"console: {info.get('name')} {info.get('version')}, {info.get('model')}, firmware {info.get('firmware')}")
+    uptime = uptime_of(info)
+    console.wait_idle()
+    say(title_line(console, plan.title))
+    if plan.launch and installed_row(console.titles()[1], plan.title) is None:
+        raise DeployError(f"title {plan.title:016X} is not installed: run install first; nothing was changed")
+    check_build(console, options, plan)
+    check_game_files(console, options, environ)
+
+    # Refuse to overwrite an active unfinished queue on the card.
+    existing_state_remote = f"{queue_root()}/state.txt"
+    if console.tree(existing_state_remote, 0) is not None:
+        existing_kv = parse_kv_file(console.fetch(existing_state_remote))
+        if existing_kv.get("phase") in ("staged", "running"):
+            raise DeployError(f"an unfinished queue is already on the card ({queue_root()}/state.txt "
+                              f"phase={existing_kv.get('phase')}): resume or remove it first; nothing was changed")
+
+    # Refuse if non-owned managed switches already sit on the card.
+    sizes, _ = read_switches(console)
+    conflicts = [name for name in plan.managed if name not in OWNED_FILES and sizes.get(name) is not None]
+    if conflicts:
+        raise DeployError(f"switches already on the card conflict with the queue: {', '.join(conflicts)}; "
+                          "clear them first; nothing was changed")
+
+    return_spec, return_how = discover_return_title(console, options, environ, plan.title, info)
+    say(f"return title: {return_spec} ({return_how})")
+
+    try:
+        dumps = list_dumps(console)
+        say(f"dumps on the card: {len(dumps)}")
+    except DeployError as error:
+        dumps = None
+        say(f"dumps: {error}")
+
+    reading_at = clock()
+    started = stamp()
+    state = {
+        "kind": "queue",
+        "version": QUEUE_STATE_VERSION,
+        "started": started,
+        "root": GAME_ROOT,
+        "out": str(options.out),
+        "algo": options.algo,
+        "launch": plan.launch,
+        "title": plan.title,
+        "commit": plan.build.commit if plan.build else "",
+        "return_spec": return_spec,
+        "managed": plan.managed,
+        "blobs": {name: base64.b64encode(data).decode("ascii") for name, data in sorted(plan.blobs.items())},
+        "entries": [{"name": entry.name, "files": entry.blob_refs, "scripted": entry.steps > 0}
+                    for entry in plan.entries],
+        "owned": {},
+        "fetched": {},
+        "cleaned": False,
+    }
+    if dumps is not None:
+        state["dumps"] = dumps
+    state_path = queue_state_path(options, started)
+    save_state(state_path, state)
+
+    def go():
+        ensure_folder(console, USER_ROOT)
+        ensure_folder(console, queue_root())
+        ensure_folder(console, f"{queue_root()}/files")
+        ensure_folder(console, f"{queue_root()}/logs")
+
+        backups = backup_player_files_for_queue(console, options, state, state_path)
+
+        for blob_name, data in sorted(plan.blobs.items()):
+            put_verified_bytes(console, options, f"{queue_root()}/files/{blob_name}", data)
+        say(f"queue: uploaded {len(plan.blobs)} deduplicated payload blobs "
+            f"({sum(len(d) for d in plan.blobs.values()):,} bytes)")
+
+        plan_bytes = format_queue_plan(plan.entries, plan.managed, return_spec, backups)
+        put_verified_bytes(console, options, f"{queue_root()}/plan.txt", plan_bytes)
+
+        # Pre-stage Entry 0 so startup reads its settings and switches immediately on boot.
+        stage_entry_on_card(console, options, state, 0)
+        put_verified_bytes(console, options, f"{queue_root()}/state.txt", format_queue_state(0, "staged"))
+        say(f"queue: staged entry 00-{plan.entries[0].name} of {len(plan.entries)}")
+
+        mode = "launch"
+        if plan.launch:
+            try:
+                launch_title(console, plan.title)
+            except LaunchUnanswered as error:
+                say(f"queue: {error}")
+        else:
+            mode = "hand"
+            say("start: launch the title on the console; this command waits for the queue to finish")
+        return run_queue(console, options, state, state_path, mode, (uptime, reading_at))
+
+    return guarded_queue(state, state_path, go)
+
+
 COMMANDS = {"status": command_status, "push-build": command_push_build, "sync-data": command_sync_data,
             "send-file": command_send_file,
             "switch": command_switch, "script": command_script, "fetch-logs": command_fetch_logs,
             "crash-dumps": command_crash_dumps,
             "server-log": command_server_log, "install": command_install, "launch": command_launch,
-            "session": command_session}
+            "session": command_session, "queue": command_queue}
 
 
 def switch_help():
@@ -3767,6 +4731,56 @@ def check_session_options(parser, options):
         parser.error("--windows must not be negative")
 
 
+def add_queue_options(queue):
+    queue.add_argument("--out", type=Path, required=True,
+                       help="directory receiving per-entry log folders and the queue state file")
+    queue.add_argument("--manifest", type=Path, metavar="FILE",
+                       help="queue manifest file (JSON or line-per-entry text)")
+    queue.add_argument("--settings", type=Path, metavar="FILE",
+                       help=f"default {SETTINGS_FILE} applied to entries that do not set their own")
+    queue.add_argument("--return-title", metavar="ID|auto|none",
+                       help=f"title id to return to after the last entry, 'auto', or 'none' (or {ENV_RETURN_TITLE})")
+    queue.add_argument("--launch", action="store_true",
+                       help="launch the installed title once through the file server")
+    queue.add_argument("--title", metavar="ID",
+                       help="title id to start, 16 hex digits (default: the folder's)")
+    queue.add_argument("--build", type=Path, metavar="DIR",
+                       help="play build folder with the .cia, .elf and commit.txt")
+    queue.add_argument("--elf", type=Path, metavar="FILE",
+                       help="ELF used to decode any fault dump produced during the queue")
+    queue.add_argument("--cia-path", metavar="SDPATH",
+                       help=f"the CIA on the card compared with --build (default {CIA_PATH})")
+    queue.add_argument("--any-build", action="store_true",
+                       help="go on when the build on the card differs from --build")
+    queue.add_argument("--allow-missing", action="store_true",
+                       help="go on when required game files are missing on the card")
+    queue.add_argument("--leave-wait", type=float, metavar="SECONDS",
+                       help=f"seconds to wait for the file server to leave (default {LEAVE_WAIT_LAUNCH:g} with --launch)")
+    queue.add_argument("--return-wait", type=float, default=RETURN_WAIT, metavar="SECONDS",
+                       help=f"seconds to wait for the file server to return (default {RETURN_WAIT:g})")
+    queue.add_argument("--poll", type=float, default=POLL_SECONDS, metavar="SECONDS",
+                       help=f"seconds between probes of the file server (default {POLL_SECONDS:g})")
+    queue.add_argument("--windows", type=int, default=SUMMARY_WINDOWS, metavar="N",
+                       help=f"summary window count limit (default {SUMMARY_WINDOWS})")
+    queue.add_argument("--resume", type=Path, metavar="STATE_FILE",
+                       help="resume waiting, freeze recovery, log fetch and restore from a queue state file")
+    queue.add_argument("--no-continue", action="store_true",
+                       help="on freeze return, collect logs and restore without relaunching remaining entries")
+
+
+def check_queue_options(parser, options):
+    if options.resume is None and options.manifest is None:
+        parser.error("queue requires --manifest or --resume")
+    if options.resume is not None and (options.manifest or options.settings or options.return_title is not None or
+                                       options.launch or options.build):
+        parser.error("--resume continues a started queue: it takes no --manifest, --settings, --return-title, "
+                     "--launch or --build")
+    if options.poll <= 0 or options.return_wait <= 0 or (options.leave_wait is not None and options.leave_wait <= 0):
+        parser.error("--poll, --return-wait and --leave-wait must be positive")
+    if options.windows < 0:
+        parser.error("--windows must not be negative")
+
+
 def parse_args(argv):
     use_root(STANDARD_ROOT)
     common = argparse.ArgumentParser(add_help=False)
@@ -3851,11 +4865,16 @@ def parse_args(argv):
         description="Check the console, place the session's switches and script, start the title, wait for the "
                     "file server to return, fetch the logs, remove what was placed and print the session summary. "
                     "A script without quit gets one appended unless --keep-open is given."))
+    add_queue_options(commands.add_parser(
+        "queue", parents=[common], help="run a self-restarting queue of console starts",
+        description="Stage a queue manifest under user/test-queue/, pre-stage entry 0, launch once, wait for "
+                    "completion (auto-continuing past frozen entries when relaunched), fetch all logs into "
+                    "per-entry session folders, restore player files and print a summary table."))
     options = parser.parse_args(argv)
     use_root(options.root)
     if options.command == "install" and options.path is None:
         options.path = CIA_PATH
-    if options.command == "session" and options.cia_path is None:
+    if options.command in ("session", "queue") and options.cia_path is None:
         options.cia_path = CIA_PATH
     if options.command == "sync-data" and options.copy_from == options.root:
         parser.error("--copy-from names the folder the files go to: give the other one")
@@ -3867,6 +4886,8 @@ def parse_args(argv):
         parser.error("--range-size must not be negative")
     if options.command == "session":
         check_session_options(parser, options)
+    if options.command == "queue":
+        check_queue_options(parser, options)
     return options
 
 

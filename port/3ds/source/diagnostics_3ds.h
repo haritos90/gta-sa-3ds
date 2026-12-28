@@ -30,5 +30,11 @@ void PortDiagMeasureBegin(const char *families);
 void PortDiagScriptLines(bool on);
 // Once a frame: hands waiting lines to a free worker
 void PortDiagPoll();
+#ifdef GTASA_3DS_TEST_HARNESS
+// Flush buffered lines, stop the log worker, and close open log descriptors.
+void PortDiagCloseLogs();
+#else
+static inline void PortDiagCloseLogs() {}
+#endif
 
 #endif

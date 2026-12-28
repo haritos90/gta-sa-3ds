@@ -954,6 +954,13 @@ int PortReadMemoryCapsFile(char *text, unsigned size)
     text[length] = '\0';
     return (int)length;
 }
+
+void PortResetUserFileCache()
+{
+    PathCacheLock lock;
+    userListing = 0;
+    userFileCount = 0;
+}
 #else
 bool PortTestNewGameRequested() { return false; }
 int PortReadTestInputScript(char *, unsigned) { return -1; }

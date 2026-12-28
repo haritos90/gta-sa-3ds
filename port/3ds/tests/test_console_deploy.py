@@ -111,6 +111,7 @@ class FakeHandler(http.server.BaseHTTPRequestHandler):
                     "installs": {"ok": state.installs_ok, "failed": state.installs_failed, "queued": 0}}
             if body["uptime"] is None:
                 del body["uptime"]
+            body.update(state.info_extra)
             return self.reply(200, body)
         state.settle()
         if name == "transfers":
@@ -557,6 +558,7 @@ class FakeConsole:
         self.leave_after = None
         self.on_return = None
         self.cuts = 0
+        self.info_extra = {}
         self.install_fault_deletes = False
         self.server = FakeServer(("127.0.0.1", 0), FakeHandler)
         self.server.state = self
@@ -840,11 +842,13 @@ class DeployCase(unittest.TestCase):
         lines = [f"required {name}" for name in required] + [f"optional {name}" for name in optional]
         self.game_files.write_text("\n".join(lines) + "\n")
 
-    def deploy(self, *arguments, pin=None, console=None):
-        environ = {"CONSOLE_DEPLOY_URL": (console or self.console).url}
+    def deploy(self, *arguments, pin=None, console=None, environ=None):
+        env = {"CONSOLE_DEPLOY_URL": (console or self.console).url}
         if pin:
-            environ["CONSOLE_DEPLOY_PIN"] = pin
-        return run(*arguments, environ=environ)
+            env["CONSOLE_DEPLOY_PIN"] = pin
+        if environ:
+            env.update(environ)
+        return run(*arguments, environ=env)
 
     def make_game(self, files=None):
         game = self.root / "game"
@@ -4027,7 +4031,7 @@ class SwitchTableTests(unittest.TestCase):
     # Check switch table against source readers, test texture cache, and CA bundle.
     OUTPUTS = {"Gallery", "Shots", "Sound", "User Tracks", "headless.log", "headless.prev.log", "measure.log",
                "colour.log", "colour.tmp", "textures.cache", "textures.cache.tmp", "textures.cache.retries",
-               "texcache.log", "cacert.pem"}
+               "texcache.log", "cacert.pem", "test-queue"}
     # Switches whose reader is on a branch not yet merged here
     NOT_YET_IN_SOURCES = {}
 
@@ -6121,6 +6125,346 @@ class SessionOptionTests(SessionCase):
         self.assertIn("the console was read, nothing was sent", out)
         self.assertEqual({method for method, _, _ in self.console.requests}, {"GET"})
         self.assertEqual(self.console.launched, [])
+
+
+class QueueTests(SessionCase):
+    MEASURE_LOG = (
+        b"[1000] build: 5ccd6f5e4 cia\n"
+        b"[1001] memory grant: limit=126976 KiB used=1000 KiB granted=125976 KiB mode=full\n"
+        b"[2000] test input: snap: p.street t=2000\n"
+        b"[3000] exit requested: Script\n"
+    )
+
+    def setUp(self):
+        super().setUp()
+        self.queue_state = self.out / "queue-20261210-120000.json"
+        self.settings_file = self.root / "session.ini"
+        self.settings_file.write_text("[Display]\nDrawDistance=100\n", encoding="ascii")
+        self.script_a = self.root / "a.input"
+        self.script_b = self.root / "b.input"
+        self.script_a.write_bytes(b"0 -\n10 A\n")
+        self.script_b.write_bytes(b"0 -\n20 B\n")
+        self.manifest = self.root / "queue.txt"
+        self.manifest.write_text(
+            f"# test queue\n"
+            f"alpha --script {self.script_a.name} --set draw-cost-whole\n"
+            f"beta  --script {self.script_b.name} --set draw-cost-whole --set core0-only\n",
+            encoding="utf-8",
+        )
+
+    def queue(self, *arguments, environ=None):
+        return self.deploy("queue", "--out", str(self.out), "--poll", "5", *arguments, environ=environ)
+
+    def put_card_file(self, path, data):
+        self.console.files[path] = bytearray(data)
+        self.console.dirs.update(console_deploy.ancestors(path))
+
+    def simulate_queue_finish(self, entries_logs, phase="finished", index=None, return_tid="0004000001234500",
+                              restore_on_3ds=False, away=2):
+        def effect(state):
+            qroot = f"{self.user}/test-queue"
+            for idx, (name, files_map) in enumerate(entries_logs):
+                folder = f"{qroot}/logs/{idx:02d}-{name}"
+                state.dirs.add(folder)
+                for fname, content in files_map.items():
+                    state.files[f"{folder}/{fname}"] = bytearray(content)
+            state.files[f"{qroot}/queue.log"] = bytearray(b"[100] queue finished\n")
+            final_idx = len(entries_logs) if index is None else index
+            state.files[f"{qroot}/state.txt"] = bytearray(
+                f"version=1\nindex={final_idx}\nphase={phase}\nreturn_tid={return_tid}\nreturn_media=1\n".encode()
+            )
+            if restore_on_3ds:
+                for fname in ("draw-cost-whole", "core0-only", "test-input", "test-new-game"):
+                    state.files.pop(f"{self.user}/{fname}", None)
+                bak_sa = state.files.get(f"{qroot}/files/bak-sa.ini")
+                if bak_sa is not None:
+                    state.files[f"{self.user}/sa.ini"] = bytearray(bak_sa)
+                bak_old = state.files.get(f"{qroot}/files/bak-old-3ds-test")
+                if bak_old is not None:
+                    state.files[f"{self.user}/old-3ds-test"] = bytearray(bak_old)
+                else:
+                    state.files.pop(f"{self.user}/old-3ds-test", None)
+            state.uptime = 2
+            state.closing = False
+
+        self.console.away_for = away
+        self.console.on_return = effect
+        self.console.uptime, self.console.uptime_step = 100, 5
+
+    def test_queue_end_to_end_deduplicates_backs_up_fetches_and_restores(self):
+        player_ini = b"[Display]\nDrawDistance=60\n"
+        player_old = b"processor=new cores=new memory=124 peds=050 cars=050 textures=full preset=pc  layout=new start=clean\n"
+        self.put_card_file(f"{self.user}/sa.ini", player_ini)
+        self.put_card_file(f"{self.user}/old-3ds-test", player_old)
+        self.console.info_extra = {"title": "0004000001234500"}
+
+        self.simulate_queue_finish([
+            ("alpha", {
+                "headless.log": self.NEW,
+                "measure.log": self.MEASURE_LOG,
+                "watchdog.log": b"[100] watchdog: clean end\n",
+                "result.txt": b"entry=alpha\nindex=0\nstatus=ok\nreason=Script\n",
+            }),
+            ("beta", {
+                "headless.log": self.NEW,
+                "measure.log": self.MEASURE_LOG,
+                "watchdog.log": b"[100] watchdog: clean end\n",
+                "result.txt": b"entry=beta\nindex=1\nstatus=ok\nreason=Script\n",
+            }),
+        ], restore_on_3ds=True)
+
+        code, out, err = self.queue("--manifest", str(self.manifest), "--settings", str(self.settings_file), "--launch")
+        self.assertEqual((code, err), (0, ""), out + err)
+        self.assertIn("return title: sd:0004000001234500", out)
+        # Only one launch for the entire queue.
+        self.assertEqual(self.console.launched, [("000400000F8A5A00", "sd")])
+        # Deduplicated blobs: empty marker + settings + script_a + script_b = 4 blobs (not 8).
+        blob_puts = [p for p in self.puts() if "/test-queue/files/b-" in p]
+        self.assertEqual(len(blob_puts), 4, blob_puts)
+        # Backups uploaded to test-queue/files/bak-* and kept locally.
+        self.assertIn(f"{self.user}/test-queue/files/bak-sa.ini", self.puts())
+        self.assertIn(f"{self.user}/test-queue/files/bak-old-3ds-test", self.puts())
+        self.assertEqual(self.queue_state.with_name(f"{self.queue_state.stem}-sa.ini").read_bytes(), player_ini)
+        self.assertEqual(self.queue_state.with_name(f"{self.queue_state.stem}-old-3ds-test").read_bytes(), player_old)
+        # Entry 0 pre-staged into user/ before launch.
+        self.assertIn(f"{self.user}/draw-cost-whole", self.puts())
+        self.assertIn(f"{self.user}/test-input", self.puts())
+        self.assertIn(f"{self.user}/test-new-game", self.puts())
+        self.assertLess(self.puts().index(f"{self.user}/test-input"), self.puts().index(f"{self.user}/test-new-game"))
+        # Fetched into DIR/<NAME>/<STAMP>/ and DIR/<NAME>/<STAMP>/session/ compatible with session-summary.py.
+        summary_mod = console_deploy.load_summary_tool()
+        for name in ("alpha", "beta"):
+            entry_dir = self.out / name / "20261210-120000"
+            self.assertEqual((entry_dir / "session" / "headless.log").read_bytes(), self.NEW)
+            self.assertEqual((entry_dir / "session" / "measure.log").read_bytes(), self.MEASURE_LOG)
+            found_dir, found_names, _ = summary_mod.find_logs(entry_dir / "session")
+            self.assertEqual(found_dir, entry_dir / "session")
+            self.assertIn("headless.log", found_names)
+        # Player files restored and test-queue removed from card.
+        self.assertEqual(bytes(self.console.files[f"{self.user}/sa.ini"]), player_ini)
+        self.assertEqual(bytes(self.console.files[f"{self.user}/old-3ds-test"]), player_old)
+        self.assertFalse(any("test-queue" in path for path in self.console.files))
+        self.assertNotIn(f"{self.user}/test-queue", self.console.dirs)
+        self.assertIn("queue summary:", out)
+        self.assertTrue((self.out / "queue-20261210-120000.log").is_file())
+
+    def test_return_title_discovery_precedence(self):
+        # 1. Explicit --return-title overrides env and API.
+        self.console.info_extra = {"title": "0004000002222200", "name": "FileServer"}
+        self.console.titles.append({"id": "0004000003333300", "media": "sd", "version": 0, "launchable": True,
+                                    "size": 1, "name": "FileServer", "product": "", "running": True})
+        code, out, _ = self.deploy("--dry-run", "--compare", "queue", "--out", str(self.out),
+                                   "--manifest", str(self.manifest), "--return-title", "0004000001111100",
+                                   environ={console_deploy.ENV_RETURN_TITLE: "0004000004444400"})
+        self.assertEqual(code, 0, out)
+        self.assertIn("return   sd:0004000001111100 (given by --return-title)", out)
+
+        # 2. CONSOLE_DEPLOY_RETURN_TITLE overrides API.
+        code, out, _ = self.deploy("--dry-run", "--compare", "queue", "--out", str(self.out),
+                                   "--manifest", str(self.manifest),
+                                   environ={console_deploy.ENV_RETURN_TITLE: "0004000004444400"})
+        self.assertEqual(code, 0, out)
+        self.assertIn("return   sd:0004000004444400 (given by CONSOLE_DEPLOY_RETURN_TITLE)", out)
+
+        # 3. /:api/info title field overrides /:api/titles.
+        code, out, _ = self.deploy("--dry-run", "--compare", "queue", "--out", str(self.out),
+                                   "--manifest", str(self.manifest))
+        self.assertEqual(code, 0, out)
+        self.assertIn("return   sd:0004000002222200 (discovered from /:api/info (title))", out)
+
+        # 4. /:api/titles running/self wins when /:api/info has no title field.
+        self.console.info_extra = {"name": "FileServer"}
+        code, out, _ = self.deploy("--dry-run", "--compare", "queue", "--out", str(self.out),
+                                   "--manifest", str(self.manifest))
+        self.assertEqual(code, 0, out)
+        self.assertIn("return   sd:0004000003333300 (discovered from /:api/titles (running/self))", out)
+
+        # 5. Unique name match against info["name"] when running/self absent.
+        self.console.titles[-1]["running"] = False
+        code, out, _ = self.deploy("--dry-run", "--compare", "queue", "--out", str(self.out),
+                                   "--manifest", str(self.manifest))
+        self.assertEqual(code, 0, out)
+        self.assertIn("return   sd:0004000003333300 (discovered from /:api/titles matching 'FileServer')", out)
+
+        # 6. Duplicate name match is ambiguous -> falls back to auto.
+        self.console.titles.append({"id": "0004000005555500", "media": "sd", "version": 0, "launchable": True,
+                                    "size": 1, "name": "FileServer", "product": ""})
+        code, out, _ = self.deploy("--dry-run", "--compare", "queue", "--out", str(self.out),
+                                   "--manifest", str(self.manifest))
+        self.assertEqual(code, 0, out)
+        self.assertIn("return   auto (fallback auto", out)
+
+        # 7. Refuses returning to the launched game title itself or non-application TID.
+        code, _, err = self.deploy("--dry-run", "queue", "--out", str(self.out),
+                                   "--manifest", str(self.manifest), "--return-title", "000400000F8A5A00")
+        self.assertEqual(code, 2)
+        self.assertIn("matches the launched title", err)
+        code, _, err = self.deploy("--dry-run", "queue", "--out", str(self.out),
+                                   "--manifest", str(self.manifest), "--return-title", "0004001000021000")
+        self.assertEqual(code, 2)
+        self.assertIn("not a launchable application title", err)
+
+    def test_freeze_recovery_auto_continues_and_decodes_crash_dump(self):
+        player_ini = b"[Display]\nDrawDistance=80\n"
+        self.put_card_file(f"{self.user}/sa.ini", player_ini)
+        self.console.dirs.update({"/luma", "/luma/dumps", "/luma/dumps/arm11"})
+
+        turn = {"count": 0}
+
+        def effect(state):
+            turn["count"] += 1
+            qroot = f"{self.user}/test-queue"
+            if turn["count"] == 1:
+                # Entry 0 froze: state.txt still shows index=0 phase=running; live logs + crash dump present.
+                state.files[f"{qroot}/state.txt"] = bytearray(
+                    b"version=1\nindex=0\nphase=running\nreturn_tid=0004000001234500\nreturn_media=1\n"
+                )
+                state.files[f"{self.user}/headless.log"] = bytearray(b"[500] startup: native\n[501] build: 5ccd6f5e4 cia\n")
+                state.files[f"{self.user}/watchdog.log"] = bytearray(
+                    b"[90000] watchdog: no sign for 90 s, ends the program\n"
+                )
+                state.files["/luma/dumps/arm11/crash_dump_00000001.dmp"] = bytearray(b"FAKE-DUMP")
+            else:
+                # Entry 1 succeeded and finished queue.
+                folder = f"{qroot}/logs/01-beta"
+                state.dirs.add(folder)
+                state.files[f"{folder}/headless.log"] = bytearray(self.NEW)
+                state.files[f"{folder}/measure.log"] = bytearray(self.MEASURE_LOG)
+                state.files[f"{folder}/result.txt"] = bytearray(b"entry=beta\nindex=1\nstatus=ok\nreason=Script\n")
+                state.files[f"{qroot}/state.txt"] = bytearray(
+                    b"version=1\nindex=2\nphase=finished\nreturn_tid=0004000001234500\nreturn_media=1\n"
+                )
+            state.uptime = 2
+            state.closing = False
+
+        self.console.away_for = 2
+        self.console.on_return = effect
+        self.console.uptime, self.console.uptime_step = 100, 5
+
+        fake_dump_tool = mock.Mock()
+        fake_dump_tool.page.return_value = (
+            "process name GTASA3DS\ntitle id 000400000F8A5A00\nexception data abort\nfault address 0x00000010\npc 0x00100100\n",
+            {},
+        )
+        with mock.patch.object(console_deploy, "load_crash_dump_tool", return_value=fake_dump_tool):
+            code, out, err = self.queue("--manifest", str(self.manifest), "--settings", str(self.settings_file),
+                                        "--return-title", "0004000001234500", "--launch")
+        # Exit code is 1 because entry 0 froze, even though entry 1 auto-continued and finished!
+        self.assertEqual((code, err), (1, ""), out + err)
+        self.assertEqual(len(self.console.launched), 2)
+        self.assertIn("staging entry 01-beta and relaunching", out)
+        self.assertIn("fault dump: crash_dump_00000001.dmp: data abort, fault address 0x00000010, pc 0x00100100", out)
+        alpha_dir = self.out / "alpha" / "20261210-120000"
+        self.assertTrue((alpha_dir / "dumps" / "crash_dump_00000001.dmp.txt").is_file())
+        self.assertTrue((alpha_dir / "session" / "dumps" / "crash_dump_00000001.dmp.txt").is_file())
+        self.assertIn("status=frozen", (alpha_dir / "result.txt").read_text())
+        beta_dir = self.out / "beta" / "20261210-120000"
+        self.assertEqual((beta_dir / "session" / "measure.log").read_bytes(), self.MEASURE_LOG)
+        # Player sa.ini restored and old-3ds-test kept absent.
+        self.assertEqual(bytes(self.console.files[f"{self.user}/sa.ini"]), player_ini)
+        self.assertNotIn(f"{self.user}/old-3ds-test", self.console.files)
+        self.assertFalse(any("test-queue" in path for path in self.console.files))
+
+    def test_no_continue_stops_after_freeze_and_restores(self):
+        def effect(state):
+            qroot = f"{self.user}/test-queue"
+            state.files[f"{qroot}/state.txt"] = bytearray(b"version=1\nindex=0\nphase=running\nreturn_tid=0000000000000000\nreturn_media=0\n")
+            state.files[f"{self.user}/headless.log"] = bytearray(b"[500] startup\n")
+            state.uptime = 2
+            state.closing = False
+
+        self.console.away_for = 2
+        self.console.on_return = effect
+        self.console.uptime, self.console.uptime_step = 100, 5
+
+        code, out, err = self.queue("--manifest", str(self.manifest), "--return-title", "none",
+                                    "--launch", "--no-continue")
+        self.assertEqual((code, err), (1, ""), out + err)
+        self.assertEqual(len(self.console.launched), 1)
+        self.assertIn("frozen", out)
+        self.assertIn("skipped", out)
+        self.assertFalse(any("test-queue" in path for path in self.console.files))
+
+    def test_resume_finishes_after_timeout_and_json_manifest(self):
+        json_manifest = self.root / "queue.json"
+        json_manifest.write_text(json.dumps({
+            "settings": str(self.settings_file),
+            "entries": [
+                {"name": "one", "script": str(self.script_a), "set": {"draw-cost-whole": True}},
+                {"name": "two", "script": str(self.script_b), "set": [["core0-only"]]},
+            ],
+        }), encoding="utf-8")
+        player_ini = b"[Display]\nDrawDistance=55\n"
+        self.put_card_file(f"{self.user}/sa.ini", player_ini)
+
+        # First invocation times out waiting for server return.
+        self.console.away_for = 100000
+        self.console.uptime, self.console.uptime_step = 100, 5
+        code, out, err = self.queue("--manifest", str(json_manifest), "--return-title", "none",
+                                    "--launch", "--return-wait", "60")
+        self.assertEqual((code, err), (1, ""), out + err)
+        self.assertIn("--resume", out)
+        self.assertTrue(self.queue_state.is_file())
+
+        # Console finishes queue while disconnected, then KGB returns.
+        self.console.away = 0
+        self.simulate_queue_finish([
+            ("one", {"headless.log": self.NEW, "measure.log": self.MEASURE_LOG,
+                     "result.txt": b"entry=one\nindex=0\nstatus=ok\nreason=Script\n"}),
+            ("two", {"headless.log": self.NEW, "measure.log": self.MEASURE_LOG,
+                     "result.txt": b"entry=two\nindex=1\nstatus=ok\nreason=Script\n"}),
+        ], away=0)
+        self.console.on_return(self.console)
+
+        code, out, err = self.queue("--resume", str(self.queue_state))
+        self.assertEqual((code, err), (0, ""), out + err)
+        self.assertEqual(bytes(self.console.files[f"{self.user}/sa.ini"]), player_ini)
+        self.assertFalse(any("test-queue" in path for path in self.console.files))
+        self.assertTrue((self.out / "one" / "20261210-120000" / "session" / "measure.log").is_file())
+        self.assertTrue((self.out / "two" / "20261210-120000" / "session" / "measure.log").is_file())
+        # Re-resuming a finished state file is refused.
+        code, _, err = self.queue("--resume", str(self.queue_state))
+        self.assertEqual(code, 2)
+        self.assertIn("finished", err)
+
+    def test_queue_dry_run_and_validation_errors(self):
+        code, out, err = self.deploy("--dry-run", "queue", "--out", str(self.out),
+                                     "--manifest", str(self.manifest), "--launch")
+        self.assertEqual((code, err), (0, ""), out + err)
+        self.assertEqual(self.console.requests, [])
+        self.assertIn("plan: queue", out)
+        self.assertIn("entry 00 alpha", out)
+        self.assertIn("entry 01 beta", out)
+
+        # Invalid option combinations and bad manifests are refused before touching the console.
+        bad_manifest = self.root / "bad.txt"
+        bad_manifest.write_text("../evil --set core0-only\n", encoding="utf-8")
+        dup_manifest = self.root / "dup.txt"
+        dup_manifest.write_text("same --set core0-only\nsame --set core0-only\n", encoding="utf-8")
+        for args in ((), ("--manifest", str(bad_manifest)), ("--manifest", str(dup_manifest)),
+                     ("--resume", "x.json", "--manifest", str(self.manifest)),
+                     ("--resume", "x.json", "--launch")):
+            code, _, _ = self.queue(*args)
+            self.assertEqual(code, 2, args)
+        self.assertEqual(self.console.requests, [])
+
+    def test_home_abort_fetches_completed_and_restores_without_relaunch(self):
+        player_ini = b"[Display]\nDrawDistance=40\n"
+        self.put_card_file(f"{self.user}/sa.ini", player_ini)
+        self.simulate_queue_finish([
+            ("alpha", {
+                "headless.log": self.NEW,
+                "result.txt": b"entry=alpha\nindex=0\nstatus=aborted\nreason=Home\n",
+            }),
+        ], phase="aborted", index=0)
+        code, out, err = self.queue("--manifest", str(self.manifest), "--settings", str(self.settings_file),
+                                    "--return-title", "none", "--launch")
+        self.assertEqual((code, err), (1, ""), out + err)
+        self.assertEqual(len(self.console.launched), 1)
+        self.assertIn("aborted", out)
+        self.assertIn("skipped", out)
+        self.assertEqual(bytes(self.console.files[f"{self.user}/sa.ini"]), player_ini)
+        self.assertFalse(any("test-queue" in path for path in self.console.files))
 
 
 if __name__ == "__main__":

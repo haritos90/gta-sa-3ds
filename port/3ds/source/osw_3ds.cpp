@@ -50,6 +50,7 @@
 #include "suspend_3ds.h"
 #include "repeatable_3ds.h"
 #include "test_harness_3ds.h"
+#include "test_queue_3ds.h"
 #include "texcache_3ds.h"
 #include "texcache_generate_3ds.h"
 #include "update_stage_3ds.h"
@@ -422,6 +423,7 @@ static void EndDuringLoad()
     PortDiagEvent("clean exit", exitReason);
     PortDiagFlush();
     PortDiagScreenShutdown();
+    PortTestQueueFinish(exitReason);
     gfxExit();
     _exit(0);
 }
@@ -1164,6 +1166,8 @@ extern "C" BOOL WINAPI SetCursorPos(int, int)
 
 int main(int argc, char **argv)
 {
+    if (PortTestQueueInit() == PORT_TEST_QUEUE_EXIT_NOW)
+        return 0;
     PortCpuClockApply(false);
     PortStartupMark("system and data directory");
     bool firstRun = true;
@@ -1174,10 +1178,12 @@ int main(int argc, char **argv)
     PortDiagEvent("startup", "native citro3d");
     bool installedCia = DescribeSystem();
     PortCpuClockReport();
+    PortTestQueueReport();
     PortVfxSetOldModelLimits(PortStreamOldLimitsActive());
     if (!PortHeapGrantReport()) {
         PortHeapGrantHalt();
         PortDiagScreenShutdown();
+        PortTestQueueFinish("memory grant halt");
         return 1;
     }
     PortMemoryInit();
@@ -1227,6 +1233,7 @@ int main(int argc, char **argv)
         PortDiagFlush();
         PortGpuReleaseShutdown();
         PortDiagScreenShutdown();
+        PortTestQueueFinish("rsINITIALIZE");
         return 1;
     }
 
@@ -1241,6 +1248,7 @@ int main(int argc, char **argv)
         PortGpuReleaseShutdown();
         PortDiagFlush();
         PortDiagScreenShutdown();
+        PortTestQueueFinish("rsRWINITIALIZE");
         return 1;
     }
 
@@ -1491,6 +1499,8 @@ int main(int argc, char **argv)
     if (PortUpdateRestartPending()) {
         const u64 titleId = 0x0004000000000000ULL | ((u64)GTASA_3DS_CIA_UNIQUE_ID << 8);
         PortUpdateFinishRestart(titleId);
+    } else {
+        PortTestQueueFinish(exitReason ? exitReason : "game");
     }
     return 0;
 }

@@ -402,6 +402,13 @@ target_compile_options(mix_loops_3ds_test PRIVATE -ffp-contract=off)
 target_include_directories(mix_loops_3ds_test PRIVATE ../source)
 add_test(NAME mix_loops_3ds COMMAND mix_loops_3ds_test)
 
+# Test the self-restarting on-card test queue state machine, parser, and recovery
+add_executable(test_queue_3ds_test test_queue_3ds.cpp ../source/test_queue_3ds.cpp)
+target_compile_features(test_queue_3ds_test PRIVATE cxx_std_98)
+target_compile_definitions(test_queue_3ds_test PRIVATE GTASA_3DS_TEST_HARNESS=1 GTASA_3DS_HOST_TEST=1)
+target_include_directories(test_queue_3ds_test PRIVATE ../include ../source)
+add_test(NAME test_queue_3ds COMMAND test_queue_3ds_test)
+
 add_executable(skin_queue_3ds_test skin_queue_3ds.cpp ../source/skin_queue_3ds.cpp)
 target_compile_features(skin_queue_3ds_test PRIVATE cxx_std_98)
 target_include_directories(skin_queue_3ds_test PRIVATE stubs ../source)

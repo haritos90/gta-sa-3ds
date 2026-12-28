@@ -43,5 +43,9 @@ bool PortPcLogosRequested();
 int PortReadDrawDistanceFile(char *text, unsigned size);
 int PortReadVehicleLodFile(char *text, unsigned size);
 int PortReadMemoryCapsFile(char *text, unsigned size);
+#ifdef GTASA_3DS_TEST_HARNESS
+// Clear the cached user directory listing after staging queue files.
+void PortResetUserFileCache();
+#endif
 
 #endif

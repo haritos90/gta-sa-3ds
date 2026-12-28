@@ -714,6 +714,33 @@ void PortDiagScriptLines(bool on)
     scriptLines = on;
     UnlockDiagnostics();
 }
+
+// Flushes pending lines, joins the worker, and closes open log descriptors.
+void PortDiagCloseLogs()
+{
+    int savedError = errno;
+    LockDiagnostics();
+    FlushLines(WORKER_WAIT_MS);
+    StopWorker();
+    if (!workerBusy) {
+        if (measureFile >= 0) {
+            fsync(measureFile);
+            close(measureFile);
+            measureFile = -1;
+            measureSize = 0;
+            measureUsed = 0;
+            measureFull = false;
+        }
+        if (logFile >= 0) {
+            fsync(logFile);
+            close(logFile);
+            logFile = -1;
+            logSize = 0;
+        }
+    }
+    UnlockDiagnostics();
+    errno = savedError;
+}
 #else
 void PortDiagMeasureBegin(const char *) {}
 void PortDiagScriptLines(bool) {}
