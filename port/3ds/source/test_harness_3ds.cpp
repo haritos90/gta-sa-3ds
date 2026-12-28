@@ -75,6 +75,7 @@
 #include "Control/pathfind.h"
 #include "Control/roadblocks.h"
 #include "Control/script.h"
+#include "Control/shopping.h"
 #include "Core/Camera.h"
 #include "Core/Clock.h"
 #include "Core/Directory.h"
@@ -2296,6 +2297,10 @@ void TestInputWarp(CPlayerPed *ped, const Port3dsScriptStep &step)
         PortDiagEvent("test input: warp", "skipped in a vehicle");
         return;
     }
+    if (CMenuSystem::NumMenusInUse() && !testShopMenus) {
+        PortDiagEvent("test input: warp failed", "a script's menu is open");
+        return;
+    }
     // The locked cities would raise four stars
     if (testWantedLevel <= 0)
         CWanted::SetMaximumWantedLevel(WANTED_CLEAN);
@@ -2312,6 +2317,7 @@ void TestInputWarp(CPlayerPed *ped, const Port3dsScriptStep &step)
         CTimeCycle::StopExtraColour(false);
         CEntryExitManager::ms_entryExitStackPosn = 0;
         CPopulation::NumberOfPedsInUseInterior = 0;
+        CShopping::RemoveLoadedShop();
     }
     CStreaming::LoadSceneCollision(CVector(x, y, 0.0f));
     bool ground = false;
@@ -4156,6 +4162,10 @@ void TestInputEnex(CPlayerPed *ped, const Port3dsScriptStep &step)
         TestInputEjectPed(ped);
     if (FindPlayerVehicle()) {
         PortDiagEvent("test input: enex failed", "in vehicle");
+        return;
+    }
+    if (CMenuSystem::NumMenusInUse() && !testShopMenus) {
+        PortDiagEvent("test input: enex failed", "a script's menu is open");
         return;
     }
     if (CEntryExitManager::GetEnterState() != EE_DOING_NOTHING) {

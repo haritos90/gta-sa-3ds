@@ -580,6 +580,10 @@ Int8 CRunningScript::ProcessCommands400To499(Int32 CurrCommand) {
     pPed = CPools::GetPedPool().GetAt(ScriptParams[0]);
     WeaponSlot =
         pPed->GiveWeapon((eWeaponType)ScriptParams[1], ScriptParams[2], true);
+#ifdef PLATFORM_3DS
+    if (WeaponSlot < 0)
+      return 0;
+#endif
     if (pPed->IsPlayer()) {
       pPed->GetPlayerData()->m_nChosenWeapon = WeaponSlot;
     } else {

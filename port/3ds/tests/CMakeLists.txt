@@ -1638,3 +1638,37 @@ if(NOT APPLE)
   target_link_libraries(fx_render_rand_3ds_test PRIVATE m)
 endif()
 add_test(NAME fx_render_rand_3ds COMMAND fx_render_rand_3ds_test)
+
+# Verify out-of-range weapon types, shop lookups, and closed script menus stay bounded
+extract_parts(Peds/Ped.cpp shop_weapon_guard/ped_weapons_source.inc
+  "int32 CPed::GiveWeapon(eWeaponType weaponType, UInt32 ammoQuantity,"
+  "// nVehicleType: 1 from the jet pack (CTaskSimpleJetPack), 0 from cars and the")
+extract_functions(Control/shopping.cpp shop_weapon_guard/shopping_guard_source.inc
+  "int32 CShopping::GetItemIndex(uint32 key)"
+  "int32 GetStatFromChangingStatIndex(int32 index)"
+  "void CShopping::RemoveLoadedPrices()"
+  "int32 CShopping::FindItem(uint32 key)"
+  "int32 CShopping::GetPrice(uint32 key)"
+  "const char *CShopping::GetNameTag(uint32 key)"
+  "int32 CShopping::GetExtraInfo(uint32 key, int32 index)"
+  "void CShopping::RemoveLoadedShop()"
+  "void CShopping::IncrementStat(int32 statIndex, int32 change)"
+  "void CShopping::IncrementStat2(int32 stat, int32 change)"
+  "void CShopping::UpdateStats(int32 index, bool bIncrement)"
+  "bool CShopping::HasPlayerBought(uint32 key)"
+  "void CShopping::SetPlayerHasBought(uint32 key)")
+add_executable(shop_weapon_guard_3ds_test
+  shop_weapon_guard_3ds.cpp
+  ../source/portlog_3ds.cpp
+  ../source/view_aspect_3ds.cpp
+  ../../../src/Game/FrontEnd/MenuSystem.cpp
+  ../../../src/Game/Weapons/WeaponInfo.cpp)
+target_compile_features(shop_weapon_guard_3ds_test PRIVATE cxx_std_17)
+target_compile_definitions(shop_weapon_guard_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
+target_compile_options(shop_weapon_guard_3ds_test PRIVATE -Wno-ignored-attributes -funsigned-char
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h"
+  "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h")
+target_include_directories(shop_weapon_guard_3ds_test PRIVATE
+  ${CMAKE_CURRENT_BINARY_DIR}/shop_weapon_guard
+  ../../linux/include ../include ../../../src/Game ../../../src ../../../src/RenderWare/include)
+add_test(NAME shop_weapon_guard_3ds COMMAND shop_weapon_guard_3ds_test)

@@ -51,6 +51,9 @@
 #include "restart.h"
 #include "script.h"
 #include "shopping.h"
+#ifdef PLATFORM_3DS
+#include "../FrontEnd/menusystem.h"
+#endif
 // Weapon.h and clothes.h here, ahead of Ped.h, are placed by the original's
 // layout: gamelogic.obj's copies run Weapon.h's ~CWeapon and
 // SetFirstPersonWeaponMode (4411a0, 4411b0), then CPedClothesDesc::GetModel
@@ -857,6 +860,10 @@ void CGameLogic::RestorePlayerStuffDuringResurrection(CPlayerPed *pPlayerPed,
   CStats::SetStatValue(KILLS_SINCE_LAST_CHECKPOINT, 0.0f);
 
   CShopping::RemoveLoadedShop();
+#ifdef PLATFORM_3DS
+  // Close menus that scripts left open when the player died or was arrested.
+  CMenuSystem::Initialise();
+#endif
 
   CWorld::Remove(pPlayerPed);
   CWorld::Add(pPlayerPed);

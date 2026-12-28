@@ -108,7 +108,13 @@ public:
   static const char *GetNameTag(uint32 key);
   // inline: script10.cpp's copies are at shopping.h:95 and :96
   static int32 GetNumItemsInShop() { return ms_numItemsInShop; }
-  static int32 GetItemInShop(int32 index) { return ms_shopContents[index]; }
+  static int32 GetItemInShop(int32 index) {
+#ifdef PLATFORM_3DS
+    if (index < 0 || index >= ms_numItemsInShop)
+      return 0;
+#endif
+    return ms_shopContents[index];
+  }
   static const char *GetShopLoaded() { return ms_shopLoaded; }
   static void RemoveLoadedShop();
   static void RemoveLoadedPrices();

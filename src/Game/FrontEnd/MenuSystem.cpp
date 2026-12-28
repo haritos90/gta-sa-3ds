@@ -147,6 +147,9 @@ void CMenuSystem::SwitchOffMenu(uint8 id) {
       MenuInUse[id]) // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
   {
     delete MenuNumber[id];
+#ifdef PLATFORM_3DS
+    MenuNumber[id] = nullptr;
+#endif
     num_menus_in_use--;
     MenuInUse[id] = false;
 
@@ -770,9 +773,14 @@ void CMenuSystem::ActivateItems(uint8 id, bool8 active1, bool8 active2,
 }
 
 void CMenuSystem::ActivateOneItem(uint8 id, uint8 item, bool8 active) {
+#ifdef PLATFORM_3DS
+  if (id >= MAX_NUM_MENUS || !MenuInUse[id] || item >= MAX_MENU_ITEMS)
+    return;
+#else
   if (id >=
       MAX_NUM_MENUS) // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
     return;
+#endif
   MenuNumber[id]->ItemActive[item] = active;
 
   // A fix of PC's own bug (#4427, GTA_FIXES: the wiki's Fixes page), as
@@ -802,9 +810,14 @@ void CMenuSystem::ActivateOneItem(uint8 id, uint8 item, bool8 active) {
 }
 
 void CMenuSystem::HighlightOneItem(uint8 id, uint8 item, bool8 highlight) {
+#ifdef PLATFORM_3DS
+  if (id >= MAX_NUM_MENUS || !MenuInUse[id] || item >= MAX_MENU_ITEMS)
+    return;
+#else
   if (id >=
       MAX_NUM_MENUS) // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
     return;
+#endif
   MenuNumber[id]->ItemHighlight[item] = highlight;
   MenuNumber[id]->ItemActive[item] = true;
 }
@@ -851,9 +864,15 @@ void CMenuSystem::InsertOneMenuItemWithNumber(UInt8 MenuIndex,
                                               UInt8 ColumnIndex, UInt8 RowIndex,
                                               char *String, Int32 FirstNumber,
                                               Int32 SecondNumber) {
+#ifdef PLATFORM_3DS
+  if (MenuIndex >= MAX_NUM_MENUS || !MenuInUse[MenuIndex] ||
+      ColumnIndex >= MAX_MENU_COLUMNS || RowIndex >= MAX_MENU_ITEMS)
+    return;
+#else
   if (MenuIndex >=
       MAX_NUM_MENUS) // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
     return;
+#endif
   if (String)
     strcpy(MenuNumber[MenuIndex]->Item[ColumnIndex][RowIndex], String);
   else
@@ -883,9 +902,14 @@ void CMenuSystem::InsertMenu(uint8 id, uint8 column, const char *Header,
                              const char *Item7, const char *Item8,
                              const char *Item9, const char *Item10,
                              const char *Item11, const char *Item12) {
+#ifdef PLATFORM_3DS
+  if (id >= MAX_NUM_MENUS || !MenuInUse[id] || column >= MAX_MENU_COLUMNS)
+    return;
+#else
   if (id >=
       MAX_NUM_MENUS) // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
     return;
+#endif
   UInt8 row_loop;
 
   if (Header)
@@ -962,17 +986,27 @@ void CMenuSystem::InsertMenu(uint8 id, uint8 column, const char *Header,
 }
 
 void CMenuSystem::SetColumnWidth(uint8 id, uint8 column, uint16 size) {
+#ifdef PLATFORM_3DS
+  if (id >= MAX_NUM_MENUS || !MenuInUse[id] || column >= MAX_MENU_COLUMNS)
+    return;
+#else
   if (id >=
       MAX_NUM_MENUS) // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
     return;
+#endif
   MenuNumber[id]->ColumnSize[column] = size;
 }
 
 void CMenuSystem::SetColumnOrientation(uint8 id, uint8 column,
                                        uint8 orientation) {
+#ifdef PLATFORM_3DS
+  if (id >= MAX_NUM_MENUS || !MenuInUse[id] || column >= MAX_MENU_COLUMNS)
+    return;
+#else
   if (id >=
       MAX_NUM_MENUS) // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
     return;
+#endif
   MenuNumber[id]->ItemOrientation[column] = orientation;
 }
 
@@ -982,9 +1016,14 @@ void CMenuSystem::SetHeaderOrientation(uint8 id, uint8 column,
 }
 
 void CMenuSystem::SetActiveMenuItem(uint8 id, int8 item) {
+#ifdef PLATFORM_3DS
+  if (id >= MAX_NUM_MENUS || !MenuInUse[id])
+    return;
+#else
   if (id >=
       MAX_NUM_MENUS) // #5338: MENU_NONE from CreateNewMenu (157 as a uint8)
     return;
+#endif
   MenuNumber[id]->CurrentSelectedItem = item;
 }
 
@@ -1036,8 +1075,13 @@ void CMenuSystem::FillGridWithCarColours(uint8 id) {
 }
 
 uint8 CMenuSystem::GetCarColourFromGrid(uint8 id, uint8 col_id) {
+#ifdef PLATFORM_3DS
+  if (id >= MAX_NUM_MENUS || !MenuInUse[id] || col_id >= NUM_GRID_CAR_COLOURS)
+    return 0;
+#else
   if (id >= MAX_NUM_MENUS) // #5338: MENU_NONE from CreateNewMenu (157 as a
                            // uint8), whose items are never accepted
     return 0;
+#endif
   return MenuNumber[id]->CarColsNum[col_id];
 }

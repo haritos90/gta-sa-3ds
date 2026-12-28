@@ -3655,6 +3655,10 @@ int32 CPed::GiveWeapon(eWeaponType weaponType, UInt32 ammoQuantity,
                        bool GenerateOldWeaponPickup) {
   // no test of the slot for -1, which Android's has
   int32 nSlot = GetWeaponSlot(weaponType);
+#ifdef PLATFORM_3DS
+  if (nSlot < 0 || nSlot >= NUM_WEAPON_SLOTS)
+    return -1;
+#endif
 
   if (m_WeaponSlots[nSlot].m_eWeaponType == weaponType) {
     // a gift (flowers, a cane...) the ped already holds isn't topped up
@@ -3699,13 +3703,22 @@ int32 CPed::GiveWeapon(eWeaponType weaponType, UInt32 ammoQuantity,
 }
 
 int32 CPed::GetWeaponSlot(eWeaponType weaponType) {
+#ifdef PLATFORM_3DS
+  if ((uint32)weaponType >= WEAPONTYPE_LAST_WEAPONTYPE)
+    return -1;
+#endif
   return CWeaponInfo::GetWeaponInfo(weaponType, WEAPONSKILL_STD)->m_nWeaponSlot;
 }
 
 // PC has no removal of the unarmed model first, which Android's has
 void CPed::SetCurrentWeapon(int weaponSlot) {
+#ifdef PLATFORM_3DS
+  if (weaponSlot < 0 || weaponSlot >= NUM_WEAPON_SLOTS)
+    return;
+#else
   if (weaponSlot == -1)
     return;
+#endif
 
   if (m_WeaponSlots[m_nCurrentWeapon].m_eWeaponType != WEAPONTYPE_UNARMED)
     RemoveWeaponModel(

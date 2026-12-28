@@ -321,7 +321,11 @@ void CShopping::LoadShop(const char *pShopName) {
     for (int32 i = 0; i < ms_numPrices; i++) {
       int32 index = GetItemIndex(ms_prices[i].key);
 
-      if (ms_bHasBought[index])
+      if (
+#ifdef PLATFORM_3DS
+          index >= 0 &&
+#endif
+          ms_bHasBought[index])
         ms_shopContents[ms_numItemsInShop++] = ms_prices[i].key;
     }
     return;
@@ -431,6 +435,13 @@ void CShopping::LoadShop(const char *pShopName) {
 }
 
 void CShopping::RemoveLoadedPrices() {
+#ifdef PLATFORM_3DS
+  if (ms_priceSectionLoaded <= NoPrices ||
+      ms_priceSectionLoaded >= NumberOfPrices) {
+    ms_priceSectionLoaded = NoPrices;
+    return;
+  }
+#endif
   int32 animBlockId = CAnimManager::GetAnimationBlockIndex(
       GetPriceSectionName(ms_priceSectionLoaded));
   if (animBlockId != -1)
@@ -519,12 +530,20 @@ int32 CShopping::GetPrice(uint32 key) {
 
 const char *CShopping::GetNameTag(uint32 key) {
   int32 item = FindItem(key);
+#ifdef PLATFORM_3DS
+  if (item < 0)
+    return "";
+#endif
 
   return ms_prices[item].nameTag;
 }
 
 int32 CShopping::GetExtraInfo(uint32 key, int32 index) {
   int32 item = FindItem(key);
+#ifdef PLATFORM_3DS
+  if (item < 0)
+    return 0;
+#endif
 
   int32 info = 0;
   switch (index) {
@@ -631,6 +650,10 @@ void CShopping::IncrementStat2(int32 stat, int32 change) {
 }
 
 void CShopping::UpdateStats(int32 index, bool bIncrement) {
+#ifdef PLATFORM_3DS
+  if (index < 0 || index >= SHOPPING_MAX_BUYABLE_ITEMS)
+    return;
+#endif
   if (bIncrement) {
     IncrementStat(ms_statModifiers[index].stat1,
                   ms_statModifiers[index].stat1Change);
@@ -744,7 +767,12 @@ void CShopping::Buy(uint32 key, int32 extraInfo) {
   UpdateStats(keyIndex, true);
   CStats::ModifyStat(TOTAL_SHOPPING_BUDGET, price);
 
+#ifdef PLATFORM_3DS
+  if (keyIndex >= 0 && keyIndex < SHOPPING_MAX_BUYABLE_ITEMS)
+    ms_bHasBought[keyIndex] = true;
+#else
   ms_bHasBought[keyIndex] = true;
+#endif
 
   switch (ms_priceSectionLoaded) {
   case CarModsPrices:
@@ -951,12 +979,20 @@ void CShopping::RestoreVehicleMods() {
 
 bool CShopping::HasPlayerBought(uint32 key) {
   int32 index = GetItemIndex(key);
+#ifdef PLATFORM_3DS
+  if (index < 0)
+    return false;
+#endif
 
   return ms_bHasBought[index];
 }
 
 void CShopping::SetPlayerHasBought(uint32 key) {
   int32 index = GetItemIndex(key);
+#ifdef PLATFORM_3DS
+  if (index < 0)
+    return;
+#endif
 
   ms_bHasBought[index] = true;
 }

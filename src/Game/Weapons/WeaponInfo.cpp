@@ -39,6 +39,11 @@ void CWeaponInfo::Shutdown() {}
 // 2026-11-21-0448)
 CWeaponInfo *CWeaponInfo::GetWeaponInfo(eWeaponType WeaponType,
                                         int8 nSkillLevel) {
+#ifdef PLATFORM_3DS
+  // Reject out-of-range weapon types before int16 truncation can index past the table.
+  if ((uint32)WeaponType >= NUM_WEAPON_INFOS)
+    return &aWeaponInfo[WEAPONTYPE_UNARMED];
+#endif
   // the skill levels' entries follow the standard ones: poor, pro and special
   // for the 11 weapons from the pistol
   int16 WeaponTypeSlot = WEAPONTYPE_LAST_WEAPONTYPE;
@@ -54,6 +59,11 @@ CWeaponInfo *CWeaponInfo::GetWeaponInfo(eWeaponType WeaponType,
   else if (nSkillLevel == WEAPONSKILL_SPECIAL)
     WeaponTypeSlot = WeaponType + WEAPONTYPE_LAST_WEAPONTYPE -
                      WEAPONTYPE_PISTOL + 2 * NUM_WEAPON_TYPES_WITH_SKILL;
+
+#ifdef PLATFORM_3DS
+  if (WeaponTypeSlot < 0 || WeaponTypeSlot >= NUM_WEAPON_INFOS)
+    WeaponTypeSlot = WEAPONTYPE_UNARMED;
+#endif
 
   return &aWeaponInfo[WeaponTypeSlot];
 }
