@@ -1403,3 +1403,12 @@ target_compile_definitions(particle_crop_3ds_test PRIVATE GTASA_3DS_COUNTERS=1)
 target_include_directories(particle_crop_3ds_test PRIVATE ../include)
 target_link_libraries(particle_crop_3ds_test PRIVATE gtasa_texcache)
 add_test(NAME particle_crop_3ds COMMAND particle_crop_3ds_test)
+
+# Verify progress screen flush bar bounds, pillarboxed 4:3 art band, and panel containment
+add_executable(progress_screen_3ds_test progress_screen_3ds.cpp)
+set_property(TARGET progress_screen_3ds_test PROPERTY CXX_STANDARD 98)
+target_include_directories(progress_screen_3ds_test PRIVATE ../include)
+if(NOT APPLE)
+  target_link_libraries(progress_screen_3ds_test PRIVATE m)
+endif()
+add_test(NAME progress_screen_3ds COMMAND progress_screen_3ds_test)
