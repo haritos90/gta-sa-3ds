@@ -1495,3 +1495,12 @@ if(NOT APPLE)
   target_link_libraries(ps2_dist_3ds_test PRIVATE m)
 endif()
 add_test(NAME ps2_dist_3ds COMMAND ps2_dist_3ds_test)
+
+# Verify every setting page and option row is reachable from Options in kScreenOverrides
+extract_lines(menu_reachability/screen_overrides ../source/frontend_3ds.cpp
+              "struct PortScreenOverride {" "bool gScreensInitialized = false;")
+add_executable(menu_reachability_3ds_test menu_reachability_3ds.cpp)
+set_property(TARGET menu_reachability_3ds_test PROPERTY CXX_STANDARD 98)
+target_compile_definitions(menu_reachability_3ds_test PRIVATE PLATFORM_3DS "__int64=long long")
+target_include_directories(menu_reachability_3ds_test PRIVATE ../include ../../../src/Game ${CMAKE_CURRENT_BINARY_DIR}/menu_reachability)
+add_test(NAME menu_reachability_3ds COMMAND menu_reachability_3ds_test)

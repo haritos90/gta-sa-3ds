@@ -188,22 +188,40 @@ static void CheckNonOverlappingPitches()
     CHECK(75.0f - 5.0f + 28.0f <= 102.0f - 2.0f);
     CHECK(102.0f + 11.0f * 28.0f < 417.2f);
 
-    // SCR_DISPLAY_ADVANCED rows (100..280 step 30), Restore Defaults (336), and Back (374) fit cleanly.
-    const float gfxLastRowY = 100.0f + 6.0f * 30.0f;
-    CHECK(100.0f - 5.0f > titleBottom);
-    CHECK((100.0f - 1.0f) + 26.0f < 130.0f);
-    CHECK(gfxLastRowY + 30.0f <= 336.0f);
-    CHECK(336.0f + 30.0f <= 374.0f);
-    CHECK(374.0f + 30.0f < 417.2f);
+    // SCR_DISPLAY_ADVANCED rows (82..278 step 28), Restore Model Defaults (340), and Back (378) fit cleanly.
+    const float gfxLastRowY = 82.0f + 7.0f * 28.0f;
+    CHECK(82.0f - 5.0f > titleBottom);
+    CHECK((138.0f - 1.0f) + 26.0f < 166.0f);
+    CHECK(gfxLastRowY + 28.0f <= 340.0f);
+    CHECK(340.0f + 28.0f <= 378.0f);
+    CHECK(378.0f + 28.0f < 417.2f);
+    CHECK(378.0f + 47.0f < 448.0f);
+
+    // SCR_3DS_EFFECTS rows (82..306 step 28) and Back (374) clear title and hint footer.
+    const float vfxLastRowY = 82.0f + 8.0f * 28.0f;
+    CHECK(82.0f - 5.0f > titleBottom);
+    CHECK(primaryCap < 28.0f);
+    CHECK(vfxLastRowY + 28.0f < 374.0f);
+    CHECK(374.0f + 28.0f < 417.2f);
     CHECK(374.0f + 47.0f < 448.0f);
 
-    // SCR_3DS_EFFECTS rows (90..330 step 30) and Back (372) clear title and hint footer.
-    const float vfxLastRowY = 90.0f + 8.0f * 30.0f;
-    CHECK(90.0f - 5.0f > titleBottom);
+    // SCR_3DS_WORLD rows (96..198 step 34), Reset PC (260), Reset PS2 (296), and Back (374) fit cleanly.
+    const float worldLastRowY = 96.0f + 3.0f * 34.0f;
+    CHECK(96.0f - 5.0f > titleBottom);
+    CHECK((130.0f - 1.0f) + 26.0f < 164.0f);
+    CHECK((164.0f - 1.0f) + 26.0f < 198.0f);
+    CHECK(worldLastRowY + 34.0f <= 260.0f);
+    CHECK(260.0f + 30.0f <= 296.0f);
+    CHECK(296.0f + 30.0f <= 374.0f);
+    CHECK(374.0f + 30.0f < 417.2f);
+
+    // SCR_3DS_PERF rows (86..296 step 30) and Back (374) clear title and hint footer.
+    const float perfLastRowY = 86.0f + 7.0f * 30.0f;
+    CHECK(86.0f - 5.0f > titleBottom);
     CHECK(primaryLine < 30.0f);
-    CHECK(vfxLastRowY + 31.0f < 372.0f);
-    CHECK(372.0f + 31.0f < 417.2f);
-    CHECK(372.0f + 47.0f < 448.0f);
+    CHECK(perfLastRowY + 30.0f < 374.0f);
+    CHECK(374.0f + 30.0f < 417.2f);
+    CHECK(374.0f + 47.0f < 448.0f);
 
     // SCR_MAP and SCR_BRIEF Back at 390 keeps arrow (385..437) inside 448 and text clear of hints.
     CHECK(390.0f - 5.0f >= 0.0f);

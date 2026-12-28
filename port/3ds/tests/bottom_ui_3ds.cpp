@@ -1204,6 +1204,11 @@ void CheckRenderThrottle()
     CHECK(PortBottomShouldRender(throttle, false, fp));
     CHECK(!PortBottomShouldRender(throttle, false, fp));
 
+    fp.menuStateFlags = 1u;
+    CHECK(PortBottomShouldRender(throttle, false, fp));
+    CHECK(PortBottomShouldRender(throttle, false, fp));
+    CHECK(!PortBottomShouldRender(throttle, false, fp));
+
     fp.menuScreen = 44;
     fp.updateState = 4;
     CHECK(PortBottomShouldRender(throttle, false, fp));
@@ -1314,7 +1319,7 @@ void CheckMenuDescriptionsAndWrap()
     CHECK(desc.hasContent && desc.badges == PORT_MENU_BADGE_NONE);
     CHECK(strcmp(desc.screenTitle, "OPTIONS") == 0);
     CHECK(strcmp(desc.optionTitle, "GRAPHICS") == 0);
-    CHECK(strstr(desc.body, "Top 2D Mode") != NULL && strstr(desc.body, "Advanced Effects") != NULL);
+    CHECK(strstr(desc.body, "PC or PS2 presets") != NULL && strstr(desc.body, "world limits") != NULL);
 
     // All Display & HUD rows share the DISPLAY & HUD header without spurious badges.
     const PortBottomMenuItemId displayHudItems[] = {
@@ -1347,14 +1352,16 @@ void CheckMenuDescriptionsAndWrap()
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_DISPLAY_HUD_MODE, true, false, &desc);
     CHECK(strstr(desc.body, "top screen") != NULL && strstr(desc.body, "BOTTOM SCREEN") != NULL);
 
-    // Graphics rows share the GRAPHICS header, including Top 2D Mode and Graphics Restore Defaults.
+    // Graphics hub rows share the GRAPHICS header without spurious badges.
     const PortBottomMenuItemId graphicsItems[] = {
+        PORT_MENU_ITEM_GFX_PRESET,
+        PORT_MENU_ITEM_GAME_PRESET,
         PORT_MENU_ITEM_ADV_DRAW_DISTANCE,
-        PORT_MENU_ITEM_ADV_FRAME_LIMITER,
         PORT_MENU_ITEM_ADV_STEREO_3D,
-        PORT_MENU_ITEM_ADV_FX_QUALITY,
-        PORT_MENU_ITEM_ADV_FPS_COUNTER,
+        PORT_MENU_ITEM_ADV_FRAME_LIMITER,
         PORT_MENU_ITEM_ADV_VISUAL_EFFECTS,
+        PORT_MENU_ITEM_ADV_WORLD_LIMITS,
+        PORT_MENU_ITEM_ADV_3D_PERF,
         PORT_MENU_ITEM_GRAPHICS_DEFAULTS,
     };
     for (int i = 0; i < (int)(sizeof(graphicsItems) / sizeof(graphicsItems[0])); i++) {
@@ -1363,49 +1370,75 @@ void CheckMenuDescriptionsAndWrap()
         CHECK(strcmp(desc.screenTitle, "GRAPHICS") == 0);
         CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
     }
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_ADV_DRAW_DISTANCE, false, false, &desc);
+    CHECK(strstr(desc.body, "50%") != NULL && strstr(desc.body, "180%") != NULL);
+
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_ADV_VISUAL_EFFECTS, false, false, &desc);
-    CHECK(strcmp(desc.optionTitle, "ADVANCED EFFECTS") == 0);
-    CHECK(strstr(desc.body, "bloom") != NULL && strstr(desc.body, "GPU skinning") != NULL);
-    CHECK(strstr(desc.body, "PC or PS2 lighting") != NULL);
+    CHECK(strcmp(desc.optionTitle, "EFFECTS & SHADOWS") == 0);
+    CHECK(strstr(desc.body, "PC or PS2 lighting") != NULL && strstr(desc.body, "heat haze") != NULL);
+
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_ADV_WORLD_LIMITS, false, false, &desc);
+    CHECK(strcmp(desc.optionTitle, "WORLD LIMITS") == 0);
+    CHECK(strstr(desc.body, "traffic") != NULL && strstr(desc.body, "density") != NULL);
+
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_ADV_3D_PERF, false, false, &desc);
+    CHECK(strcmp(desc.optionTitle, "3D & PERFORMANCE") == 0);
+    CHECK(strstr(desc.body, "Top 2D Mode") != NULL && strstr(desc.body, "GPU skinning") != NULL);
 
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_GRAPHICS_DEFAULTS, false, false, &desc);
-    CHECK(strcmp(desc.optionTitle, "RESTORE DEFAULTS") == 0);
-    CHECK(strstr(desc.body, "Advanced Effects") != NULL && strstr(desc.body, "Display & HUD") != NULL);
+    CHECK(strcmp(desc.optionTitle, "RESTORE MODEL DEFAULTS") == 0);
+    CHECK(strstr(desc.body, "New 3DS") != NULL && strstr(desc.body, "Old 3DS") != NULL);
+    CHECK(strstr(desc.body, "Display & HUD") != NULL);
 
-    // Top 2D Mode lives under Graphics with 2D ONLY badge and accurate 2x pixel-cost note.
+    // Top 2D Mode lives under 3D & Performance with 2D ONLY badge, no 2x AA option, and wide load warning.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_TOP_2D_MODE, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "GRAPHICS") == 0);
+    CHECK(strcmp(desc.screenTitle, "3D & PERFORMANCE") == 0);
     CHECK(strcmp(desc.optionTitle, "TOP 2D MODE") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_2D_ONLY);
-    CHECK(strstr(desc.body, "2x AA") != NULL);
-    CHECK(strstr(desc.body, "equal GPU cost") != NULL && strstr(desc.body, "800x240 is sharpest") != NULL);
-    CHECK(strstr(desc.body, "crisp 800px text") != NULL);
+    CHECK(strstr(desc.body, "2x AA") == NULL);
     CHECK(strstr(desc.body, "400x240") != NULL && strstr(desc.body, "800x240") != NULL);
+    CHECK(desc.warning != NULL && strstr(desc.warning, "800x240") != NULL && strstr(desc.warning, "400x240") != NULL);
     char top2dLines[8][64];
     int top2dWrapped = PortBottomWrapText(desc.body, 40, 8, &top2dLines[0][0], 64);
-    CHECK(top2dWrapped >= 3 && top2dWrapped <= 6);
+    CHECK(top2dWrapped >= 2 && top2dWrapped <= 5);
 
-    // Restart-required advanced effects option carries the RESTART REQUIRED badge.
+    // 3D & Performance rows share the 3D & PERFORMANCE header.
+    const PortBottomMenuItemId perfNoBadgeItems[] = {
+        PORT_MENU_ITEM_ADV_FX_QUALITY,
+        PORT_MENU_ITEM_PERF_MIP_FILTER,
+        PORT_MENU_ITEM_PERF_BOTTOM_RATE,
+        PORT_MENU_ITEM_PERF_FONT_OUTLINE,
+        PORT_MENU_ITEM_ADV_FPS_COUNTER,
+        PORT_MENU_ITEM_VFX_GPU_SKINNING,
+    };
+    for (int i = 0; i < (int)(sizeof(perfNoBadgeItems) / sizeof(perfNoBadgeItems[0])); i++) {
+        PortBottomDescribeMenuOption(perfNoBadgeItems[i], false, false, &desc);
+        CHECK(desc.hasContent && desc.badges == PORT_MENU_BADGE_NONE);
+        CHECK(strcmp(desc.screenTitle, "3D & PERFORMANCE") == 0);
+        CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
+    }
+
+    // Restart-required 3D & Performance option carries the RESTART REQUIRED badge.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_HQ_TEXTURES, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.screenTitle, "3D & PERFORMANCE") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_RESTART);
     CHECK(strstr(desc.body, "32-bit") != NULL);
     CHECK(strstr(desc.body, "transparent") != NULL);
 
-    // Stencil shadows carries both the 20 FPS ONLY and 2D ONLY badges.
-    PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_STENCIL_SHADOWS, false, false, &desc);
+    // World Shadows describes Off, Atlas, and Stencil and warns about heavy Stencil GPU load.
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_WORLD_SHADOWS, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
-    CHECK(desc.badges == (uint32_t)(PORT_MENU_BADGE_20FPS | PORT_MENU_BADGE_2D_ONLY));
-    CHECK(strstr(desc.body, "20 FPS") != NULL);
-    CHECK(strstr(desc.body, "Skipped automatically in Stereoscopic 3D.") != NULL);
+    CHECK(strcmp(desc.screenTitle, "EFFECTS & SHADOWS") == 0);
+    CHECK(strcmp(desc.optionTitle, "WORLD SHADOWS") == 0);
+    CHECK(strstr(desc.body, "Atlas") != NULL && strstr(desc.body, "Stencil") != NULL);
+    CHECK(desc.warning != NULL && strstr(desc.warning, "Stencil") != NULL && strstr(desc.warning, "20 FPS") != NULL);
 
     // Master Shadows toggle works in both 2D and Stereoscopic 3D and carries no 2D ONLY badge.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_SHADOWS, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.screenTitle, "EFFECTS & SHADOWS") == 0);
     CHECK(strcmp(desc.optionTitle, "SHADOWS") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_NONE);
     CHECK(strstr(desc.body, "headlights") != NULL && strstr(desc.body, "Default: On.") != NULL);
@@ -1416,7 +1449,7 @@ void CheckMenuDescriptionsAndWrap()
     // GPU skinning works in both 2D and Stereoscopic 3D and carries no 2D ONLY badge.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_GPU_SKINNING, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.screenTitle, "3D & PERFORMANCE") == 0);
     CHECK(strcmp(desc.optionTitle, "GPU SKINNING") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_NONE);
     CHECK(strstr(desc.body, "both 2D and Stereoscopic 3D") != NULL);
@@ -1424,7 +1457,7 @@ void CheckMenuDescriptionsAndWrap()
     // The lighting choice works in both 2D and Stereoscopic 3D and names both of its values.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_LIGHTING, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.screenTitle, "EFFECTS & SHADOWS") == 0);
     CHECK(strcmp(desc.optionTitle, "LIGHTING") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_NONE);
     CHECK(strstr(desc.body, "PC: ") != NULL && strstr(desc.body, "PS2: ") != NULL);
@@ -1436,12 +1469,24 @@ void CheckMenuDescriptionsAndWrap()
     // The glow is drawn in Stereoscopic 3D as well, so its card carries no badge.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_BLOOM, false, false, &desc);
     CHECK(desc.hasContent);
-    CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+    CHECK(strcmp(desc.screenTitle, "EFFECTS & SHADOWS") == 0);
     CHECK(strcmp(desc.optionTitle, "BLOOM / RADIOSITY") == 0);
     CHECK(desc.badges == PORT_MENU_BADGE_NONE);
     CHECK(strstr(desc.body, "Works in 2D and Stereoscopic 3D.") != NULL);
 
-    // Remaining 2D-only advanced effects options carry the 2D ONLY badge under ADVANCED EFFECTS.
+    // Heat Haze and Sky & Point Fog live under EFFECTS & SHADOWS without 2D ONLY badges.
+    const PortBottomMenuItemId stereoEffects[] = {
+        PORT_MENU_ITEM_VFX_HEAT_HAZE,
+        PORT_MENU_ITEM_VFX_SKY_CUT,
+    };
+    for (int i = 0; i < (int)(sizeof(stereoEffects) / sizeof(stereoEffects[0])); i++) {
+        PortBottomDescribeMenuOption(stereoEffects[i], false, false, &desc);
+        CHECK(desc.hasContent && desc.badges == PORT_MENU_BADGE_NONE);
+        CHECK(strcmp(desc.screenTitle, "EFFECTS & SHADOWS") == 0);
+        CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
+    }
+
+    // Remaining 2D-only effects options carry the 2D ONLY badge under EFFECTS & SHADOWS.
     const PortBottomMenuItemId twoDAdvEffects[] = {
         PORT_MENU_ITEM_VFX_PLAYER_SHADOW,
         PORT_MENU_ITEM_VFX_PED_FRAG_LIGHT,
@@ -1450,12 +1495,33 @@ void CheckMenuDescriptionsAndWrap()
     for (int i = 0; i < (int)(sizeof(twoDAdvEffects) / sizeof(twoDAdvEffects[0])); i++) {
         PortBottomDescribeMenuOption(twoDAdvEffects[i], false, false, &desc);
         CHECK(desc.hasContent);
-        CHECK(strcmp(desc.screenTitle, "ADVANCED EFFECTS") == 0);
+        CHECK(strcmp(desc.screenTitle, "EFFECTS & SHADOWS") == 0);
         CHECK(desc.badges == PORT_MENU_BADGE_2D_ONLY);
         CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
     }
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_VFX_WORLD_REFLECTIONS, false, false, &desc);
+    CHECK(strcmp(desc.optionTitle, "CAR REFLECTIONS") == 0);
     CHECK(strstr(desc.body, "vehicles") != NULL);
+
+    // World Limits page carries RESTART REQUIRED + restart warning on Traffic & Pools and crisp cards on all rows.
+    PortBottomDescribeMenuOption(PORT_MENU_ITEM_WORLD_LIMITS, false, false, &desc);
+    CHECK(desc.hasContent && desc.badges == PORT_MENU_BADGE_RESTART);
+    CHECK(strcmp(desc.screenTitle, "WORLD LIMITS") == 0);
+    CHECK(strcmp(desc.optionTitle, "TRAFFIC & POOLS") == 0);
+    CHECK(desc.warning != NULL && strstr(desc.warning, "next launch") != NULL);
+    const PortBottomMenuItemId worldItems[] = {
+        PORT_MENU_ITEM_WORLD_PED_DENSITY,
+        PORT_MENU_ITEM_WORLD_VEH_DENSITY,
+        PORT_MENU_ITEM_WORLD_FAR_STAGGER,
+        PORT_MENU_ITEM_WORLD_RESET_PC,
+        PORT_MENU_ITEM_WORLD_RESET_PS2,
+    };
+    for (int i = 0; i < (int)(sizeof(worldItems) / sizeof(worldItems[0])); i++) {
+        PortBottomDescribeMenuOption(worldItems[i], false, false, &desc);
+        CHECK(desc.hasContent && desc.badges == PORT_MENU_BADGE_NONE);
+        CHECK(strcmp(desc.screenTitle, "WORLD LIMITS") == 0);
+        CHECK(desc.optionTitle[0] != '\0' && desc.body[0] != '\0');
+    }
 
     // Gallery photo option and control settings and mapping items have crisp cards.
     PortBottomDescribeMenuOption(PORT_MENU_ITEM_DISPLAY_GALLERY, true, false, &desc);

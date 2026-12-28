@@ -881,7 +881,7 @@ static void CheckTop2D()
 {
     CHECK(PortVfxGetTop2DMode() == PORT_TOP_2D_NORMAL);
     PortVfxSetTop2DMode(PORT_TOP_2D_SSAA_2X);
-    CHECK(PortVfxGetTop2DMode() == PORT_TOP_2D_SSAA_2X);
+    CHECK(PortVfxGetTop2DMode() == PORT_TOP_2D_WIDE_800);
     PortVfxSetTop2DMode(PORT_TOP_2D_WIDE_800);
     CHECK(PortVfxGetTop2DMode() == PORT_TOP_2D_WIDE_800);
     PortVfxSetTop2DMode(5);

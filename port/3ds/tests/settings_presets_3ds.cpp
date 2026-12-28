@@ -393,10 +393,10 @@ void CheckLegacyReleaseCarryOver()
     CHECK(PortSettingsDetectGraphicsPreset(carried.graphics) == PORT_PRESET_CUSTOM);
     CHECK(PortSettingsDetectGameplayPreset(carried.gameplay) == PORT_PRESET_PC);
 
-    // Verify unrelated audio/HUD/port keys stay intact.
+    // Verify unrelated audio/HUD/port keys stay intact and legacy Top2DMode=1 migrates to 2 (800x240).
     std::string val;
     CHECK(UserSettingsGet("Port", "BottomScreen", &val) && val == "2");
-    CHECK(UserSettingsGet("Port", "Top2DMode", &val) && val == "1");
+    CHECK(UserSettingsGet("Port", "Top2DMode", &val) && val == "2");
     CHECK(UserSettingsGet("Port", "FpsCounter", &val) && val == "1");
     CHECK(UserSettingsGet("Controls", "CirclePadSensitivity", &val) && val == "115");
 

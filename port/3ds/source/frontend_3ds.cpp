@@ -27,6 +27,7 @@
 #include "ui_typography_3ds.h"
 #include "updater_3ds.h"
 #include "vfx_settings_3ds.h"
+#include "wide_aa_3ds.h"
 
 #include "Animation/CutsceneMgr.h"
 #include "Audio/AudioEngine.h"
@@ -230,15 +231,16 @@ static const PortScreenOverride kScreenOverrides[] = {
       SCR_OPTIONS,
       3,
       {
-          {MENUOPT_SLIDER_LOD, "FEM_LOD", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 100, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_FRAME, "FEM_FRM", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_STEREO_3D, "3DS_S3D", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_3DS_TOP_2D, "3DS_T2D", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_FX_QUALITY, "FED_FXQ", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_FPS_COUNTER, "3DS_FPS", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_JUMP, "3DS_VFX", TI_ENTER, SCR_3DS_EFFECTS, 0, 0, 0, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_JUMP, "FET_DEF", TI_ENTER, SCR_DEFAULT_GRAPHICS, 0, 320, 336, {MENU_ALIGN_CENTRE, 0}},
-          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_OPTIONS, 0, 320, 374, {MENU_ALIGN_CENTRE, 0}},
+          {MENUOPT_3DS_GFX_PRESET, "3DS_GPR", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 82, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_3DS_GAME_PRESET, "3DS_WPR", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 110, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_SLIDER_LOD, "FEM_LOD", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 138, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_STEREO_3D, "3DS_S3D", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 166, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_FRAME, "FEM_FRM", TI_OPTION, SCR_DISPLAY_ADVANCED, 0, 57, 194, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_JUMP, "3DS_VFX", TI_ENTER, SCR_3DS_EFFECTS, 0, 57, 222, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_JUMP, "3DS_WLD", TI_ENTER, SCR_3DS_WORLD, 0, 57, 250, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_JUMP, "3DS_PRF", TI_ENTER, SCR_3DS_PERF, 0, 57, 278, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_JUMP, "3DS_RMD", TI_ENTER, SCR_DEFAULT_GRAPHICS, 0, 320, 340, {MENU_ALIGN_CENTRE, 0}},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_OPTIONS, 0, 320, 378, {MENU_ALIGN_CENTRE, 0}},
       }}},
     {SCR_OPTIONS,
      {"FET_OPT",
@@ -277,7 +279,7 @@ static const PortScreenOverride kScreenOverrides[] = {
     {SCR_DEFAULT_GRAPHICS,
      {"3DS_GFX",
       SCR_DISPLAY_ADVANCED,
-      7,
+      8,
       {
           {MENU_SUBTITLE, "FED_RDP", TI_STRING, 0, 0, 0, 0, {0, 0}},
           {MENUOPT_JUMP, "FEM_NO", TI_ENTER, SCR_DISPLAY_ADVANCED, 0, 320, 235, {MENU_ALIGN_CENTRE, 0}},
@@ -293,18 +295,46 @@ static const PortScreenOverride kScreenOverrides[] = {
     {SCR_3DS_EFFECTS,
      {"3DS_VFX",
       SCR_DISPLAY_ADVANCED,
+      5,
+      {
+          {MENUOPT_3DS_LIGHTING, "3DS_LGT", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 82, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_SHADOWS, "3DS_SHD", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 110, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_RT_SHADOW, "3DS_RTS", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 138, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_3DS_WORLD_SHADOWS, "3DS_WSH", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 166, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_BLOOM, "3DS_BLM", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 194, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_FRAG_LIGHT, "3DS_FGL", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 222, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_MATFX_ENV, "3DS_MFX", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 250, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_HEAT_HAZE, "3DS_HTH", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 278, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_3DS_SKY_CUT, "3DS_SKY", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 306, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY_ADVANCED, 0, 320, 374, {MENU_ALIGN_CENTRE, 0}},
+      }}},
+    {SCR_3DS_WORLD,
+     {"3DS_WLD",
+      SCR_DISPLAY_ADVANCED,
       6,
       {
-          {MENUOPT_3DS_LIGHTING, "3DS_LGT", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 90, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_SHADOWS, "3DS_SHD", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 120, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_RT_SHADOW, "3DS_RTS", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 150, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_STENCIL_SHADOW, "3DS_STS", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 180, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_BLOOM, "3DS_BLM", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 210, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_FRAG_LIGHT, "3DS_FGL", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 240, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_MATFX_ENV, "3DS_MFX", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 270, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_HQ_TEXTURES, "3DS_HQT", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 300, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_ONOFF_GPU_SKIN, "3DS_GSK", TI_OPTION, SCR_3DS_EFFECTS, 0, 57, 330, {MENU_ALIGN_LEFT, 0}},
-          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY_ADVANCED, 0, 320, 372, {MENU_ALIGN_CENTRE, 0}},
+          {MENUOPT_3DS_WORLD_LIMITS, "3DS_WLM", TI_OPTION, SCR_3DS_WORLD, 0, 57, 96, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_SLIDER_PED_DENSITY, "3DS_PDD", TI_OPTION, SCR_3DS_WORLD, 0, 57, 130, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_SLIDER_VEH_DENSITY, "3DS_VHD", TI_OPTION, SCR_3DS_WORLD, 0, 57, 164, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_FAR_STAGGER, "3DS_FST", TI_OPTION, SCR_3DS_WORLD, 0, 57, 198, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_3DS_GAME_RESET_PC, "3DS_WPC", TI_ENTER, SCR_3DS_WORLD, 0, 320, 260, {MENU_ALIGN_CENTRE, 0}},
+          {MENUOPT_3DS_GAME_RESET_PS2, "3DS_WP2", TI_ENTER, SCR_3DS_WORLD, 0, 320, 296, {MENU_ALIGN_CENTRE, 0}},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY_ADVANCED, 0, 320, 374, {MENU_ALIGN_CENTRE, 0}},
+      }}},
+    {SCR_3DS_PERF,
+     {"3DS_PRF",
+      SCR_DISPLAY_ADVANCED,
+      7,
+      {
+          {MENUOPT_FX_QUALITY, "FED_FXQ", TI_OPTION, SCR_3DS_PERF, 0, 57, 86, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_3DS_MIP_FILTER, "3DS_MIP", TI_OPTION, SCR_3DS_PERF, 0, 57, 116, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_3DS_TOP_2D, "3DS_T2D", TI_OPTION, SCR_3DS_PERF, 0, 57, 146, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_3DS_BOTTOM_RATE, "3DS_BMR", TI_OPTION, SCR_3DS_PERF, 0, 57, 176, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_3DS_FONT_OUTLINE, "3DS_FNT", TI_OPTION, SCR_3DS_PERF, 0, 57, 206, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_HQ_TEXTURES, "3DS_HQT", TI_OPTION, SCR_3DS_PERF, 0, 57, 236, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_FPS_COUNTER, "3DS_FPS", TI_OPTION, SCR_3DS_PERF, 0, 57, 266, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_ONOFF_GPU_SKIN, "3DS_GSK", TI_OPTION, SCR_3DS_PERF, 0, 57, 296, {MENU_ALIGN_LEFT, 0}},
+          {MENUOPT_BACK, "FEDS_TB", TI_ENTER, SCR_DISPLAY_ADVANCED, 0, 320, 374, {MENU_ALIGN_CENTRE, 0}},
       }}},
     {SCR_CONTROLLER_JOYPADSETTINGS,
      {"FEJ_TIT",
@@ -1034,6 +1064,7 @@ void PortFrontendRestoreModelDefaults(CMenuManager *menu)
     ApplyProfileToRuntimeAndCaches(target, profile, false);
     PortSettingsWriteToIni(profile, &UserSettings(), NULL);
     UserSettingsMarkChanged();
+    PortBottomUiMarkDirty();
 }
 
 bool PortFrontendSettingsNeedRestart()
@@ -1091,10 +1122,11 @@ int32 GetTop2DMode()
 {
     if (gChosenTop2DMode < 0)
     {
-        int32 value = 0;
-        gChosenTop2DMode = 0;
-        if (ReadRegistryNumber("Top2DMode", &value) && value >= 0 && value <= 2)
-            gChosenTop2DMode = (int8)value;
+        int32 value = PORT_TOP_2D_NORMAL;
+        if (ReadRegistryNumber("Top2DMode", &value))
+            gChosenTop2DMode = (int8)PortTop2DSanitizeMode(value);
+        else
+            gChosenTop2DMode = (int8)PORT_TOP_2D_NORMAL;
         PortVfxSetTop2DMode(gChosenTop2DMode);
     }
     return gChosenTop2DMode;
@@ -1102,7 +1134,7 @@ int32 GetTop2DMode()
 
 void SetTop2DMode(int32 mode)
 {
-    int32 cleanMode = (mode >= 0 && mode <= 2) ? mode : 0;
+    int32 cleanMode = PortTop2DSanitizeMode(mode);
     gChosenTop2DMode = (int8)cleanMode;
     char value[16];
     sprintf(value, "%d", (int)cleanMode);
@@ -1974,6 +2006,12 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         SetFpsCounter(!GetFpsCounter());
         return true;
     case MENUOPT_ONOFF_STEREO_3D:
+        if (PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS)
+        {
+            if (GetStereo3D())
+                SetStereo3D(false);
+            return true;
+        }
         SetStereo3D(!GetStereo3D());
         return true;
     case MENUOPT_ONOFF_BLOOM:
@@ -1988,20 +2026,100 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
     case MENUOPT_ONOFF_FRAG_LIGHT:
         SetVfxFragLighting(!GetVfxFragLighting());
         return true;
-    case MENUOPT_ONOFF_STENCIL_SHADOW:
-        SetVfxStencilShadows(!GetVfxStencilShadows());
+    case MENUOPT_3DS_WORLD_SHADOWS:
+        SetWorldShadows((GetWorldShadows() + (leftRight < 0 ? PORT_WORLD_SHADOW_COUNT - 1 : 1)) %
+                        PORT_WORLD_SHADOW_COUNT);
+        PortBottomUiMarkDirty();
         return true;
     case MENUOPT_ONOFF_MATFX_ENV:
         SetVfxMatFxEnv(!GetVfxMatFxEnv());
         return true;
+    case MENUOPT_ONOFF_HEAT_HAZE:
+        SetVfxHeatHaze(!GetVfxHeatHaze());
+        return true;
+    case MENUOPT_3DS_SKY_CUT:
+        SetSkyCut(GetSkyCut() == PORT_SKY_CUT_REDUCED ? PORT_SKY_CUT_FULL : PORT_SKY_CUT_REDUCED);
+        return true;
     case MENUOPT_ONOFF_HQ_TEXTURES:
         SetVfxHqTextures(!GetVfxHqTextures());
+        PortBottomUiMarkDirty();
         return true;
     case MENUOPT_ONOFF_GPU_SKIN:
         SetVfxGpuSkinning(!GetVfxGpuSkinning());
         return true;
     case MENUOPT_3DS_LIGHTING:
         SetLighting(GetLighting() == PORT_LIGHTING_PS2 ? PORT_LIGHTING_PC : PORT_LIGHTING_PS2);
+        return true;
+    case MENUOPT_3DS_GFX_PRESET:
+    {
+        const PortSettingsPreset cur = PortFrontendDetectGraphicsPreset(menu);
+        PortSettingsPreset next = PORT_PRESET_PC;
+        if (cur == PORT_PRESET_PC)
+            next = PORT_PRESET_PS2;
+        else if (cur == PORT_PRESET_PS2)
+            next = PORT_PRESET_PC;
+        else
+            next = leftRight < 0 ? PORT_PRESET_PS2 : PORT_PRESET_PC;
+        PortFrontendApplyGraphicsPreset(menu, next);
+        PortBottomUiMarkDirty();
+        return true;
+    }
+    case MENUOPT_3DS_GAME_PRESET:
+    {
+        const PortSettingsPreset cur = PortFrontendDetectGameplayPreset();
+        PortSettingsPreset next = PORT_PRESET_PC;
+        if (cur == PORT_PRESET_PC)
+            next = PORT_PRESET_PS2;
+        else if (cur == PORT_PRESET_PS2)
+            next = PORT_PRESET_PC;
+        else
+            next = leftRight < 0 ? PORT_PRESET_PS2 : PORT_PRESET_PC;
+        PortFrontendApplyGameplayPreset(next);
+        PortBottomUiMarkDirty();
+        return true;
+    }
+    case MENUOPT_3DS_WORLD_LIMITS:
+        SetWorldLimits(GetWorldLimits() == PORT_WORLD_LIMITS_PS2 ? PORT_WORLD_LIMITS_PC : PORT_WORLD_LIMITS_PS2);
+        PortBottomUiMarkDirty();
+        return true;
+    case MENUOPT_SLIDER_PED_DENSITY:
+        if (leftRight == 0)
+            return false;
+        SetPedDensity(GetPedDensity() + leftRight * PORT_DENSITY_STEP);
+        return true;
+    case MENUOPT_SLIDER_VEH_DENSITY:
+        if (leftRight == 0)
+            return false;
+        SetVehicleDensity(GetVehicleDensity() + leftRight * PORT_DENSITY_STEP);
+        return true;
+    case MENUOPT_ONOFF_FAR_STAGGER:
+        SetFarStagger(!GetFarStagger());
+        return true;
+    case MENUOPT_3DS_GAME_RESET_PC:
+        if (leftRight == 0)
+        {
+            PortFrontendApplyGameplayPreset(PORT_PRESET_PC);
+            menu->SetHelperText(HELPER_DEFAULTS);
+            PortBottomUiMarkDirty();
+        }
+        return true;
+    case MENUOPT_3DS_GAME_RESET_PS2:
+        if (leftRight == 0)
+        {
+            PortFrontendApplyGameplayPreset(PORT_PRESET_PS2);
+            menu->SetHelperText(HELPER_DEFAULTS);
+            PortBottomUiMarkDirty();
+        }
+        return true;
+    case MENUOPT_3DS_MIP_FILTER:
+        SetMipFilter(GetMipFilter() == PORT_MIP_FILTER_BILINEAR ? PORT_MIP_FILTER_TRILINEAR : PORT_MIP_FILTER_BILINEAR);
+        return true;
+    case MENUOPT_3DS_BOTTOM_RATE:
+        SetBottomMapRate(GetBottomMapRate() == PORT_BOTTOM_MAP_RATE_6HZ ? PORT_BOTTOM_MAP_RATE_FULL
+                                                                        : PORT_BOTTOM_MAP_RATE_6HZ);
+        return true;
+    case MENUOPT_3DS_FONT_OUTLINE:
+        SetFontOutline(GetFontOutline() == PORT_FONT_EDGE_4WAY ? PORT_FONT_EDGE_8WAY : PORT_FONT_EDGE_4WAY);
         return true;
     case MENUOPT_3DS_BOTTOM_SCREEN:
         SetBottomScreenMode((GetBottomScreenMode() + (leftRight < 0 ? PORT_BOTTOM_MODE_COUNT - 1 : 1)) %
@@ -2011,7 +2129,7 @@ bool PortFrontendHandleOption(CMenuManager *menu, uint8 action, int8 leftRight)
         SetTopHudMode((GetTopHudMode() + (leftRight < 0 ? 2 : 1)) % 3);
         return true;
     case MENUOPT_3DS_TOP_2D:
-        SetTop2DMode((GetTop2DMode() + (leftRight < 0 ? 2 : 1)) % 3);
+        SetTop2DMode(GetTop2DMode() == PORT_TOP_2D_WIDE_800 ? PORT_TOP_2D_NORMAL : PORT_TOP_2D_WIDE_800);
         return true;
     case MENUOPT_SLIDER_CPAD_SENS:
         if (leftRight == 0)
@@ -2259,10 +2377,11 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
         {
             if (action == MENUOPT_BACK)
                 hint = PortLocGet("hint.select_back");
-            else if (action == MENUOPT_3DS_LIGHTING)
+            else if (action == MENUOPT_3DS_LIGHTING || action == MENUOPT_3DS_WORLD_SHADOWS ||
+                     action == MENUOPT_3DS_SKY_CUT)
                 hint = PortLocGet("hint.change_back");
             else
-                hint = PortLocGet("hint.toggle_back");
+                hint = PortLocGet("hint.toggle_lr_back");
         }
         else if (currentScreen == SCR_STATS)
         {
@@ -2302,6 +2421,8 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_SLIDER_CSTICK_SENS:
             case MENUOPT_SLIDER_CSTICK_DEADZONE:
             case MENUOPT_SLIDER_GYRO_SENS:
+            case MENUOPT_SLIDER_PED_DENSITY:
+            case MENUOPT_SLIDER_VEH_DENSITY:
             case MENUOPT_CHANNEL:
                 hint = PortLocGet("hint.adjust_back");
                 break;
@@ -2314,6 +2435,12 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_TOP_2D:
                 hint = PortLocGet("hint.cycle_2d_mode_back");
                 break;
+            case MENUOPT_3DS_GFX_PRESET:
+            case MENUOPT_3DS_GAME_PRESET:
+            case MENUOPT_3DS_WORLD_LIMITS:
+            case MENUOPT_3DS_MIP_FILTER:
+            case MENUOPT_3DS_BOTTOM_RATE:
+            case MENUOPT_3DS_FONT_OUTLINE:
             case MENUOPT_3DS_VEHICLE_CAMERA:
             case MENUOPT_3DS_FOOT_CAMERA:
             case MENUOPT_GYRO_AIM:
@@ -2329,6 +2456,8 @@ bool PortFrontendDrawHelperText(CMenuManager *menu, char *passedHelper)
             case MENUOPT_3DS_BUTTON_MAP:
             case MENUOPT_3DS_STICK_DEFAULTS:
             case MENUOPT_3DS_BUTTON_DEFAULTS:
+            case MENUOPT_3DS_GAME_RESET_PC:
+            case MENUOPT_3DS_GAME_RESET_PS2:
             case MENUOPT_JUMP:
             case MENUOPT_JUMP_MOUSEJOYPAD:
             case MENUOPT_BACK:
@@ -2504,7 +2633,9 @@ char *PortFrontendGetScreenTitle(const char *titleKey)
     static const PortTextOverride kScreenTitles[] = {
         {"3DS_DSH", "menu.screen.display_hud"},
         {"3DS_GFX", "menu.screen.graphics"},
-        {"3DS_VFX", "menu.screen.advanced_effects"},
+        {"3DS_VFX", "menu.screen.effects_shadows"},
+        {"3DS_WLD", "menu.screen.world_limits"},
+        {"3DS_PRF", "menu.screen.3d_performance"},
         {"3DS_STM", "menu.screen.stick_mapping"},
         {"3DS_CHT", "menu.screen.cheats"},
     };
@@ -2588,14 +2719,30 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
         {"3DS_S3D", "menu.opt.stereo_3d"},
         {"3DS_DSH", "menu.title.display_hud"},
         {"3DS_GFX", "menu.title.graphics"},
-        {"3DS_VFX", "menu.title.advanced_effects"},
+        {"3DS_VFX", "menu.title.effects_shadows"},
+        {"3DS_WLD", "menu.title.world_limits"},
+        {"3DS_PRF", "menu.title.3d_performance"},
+        {"3DS_GPR", "menu.opt.gfx_preset"},
+        {"3DS_WPR", "menu.opt.game_preset"},
+        {"3DS_RMD", "menu.opt.restore_model_defaults"},
         {"3DS_LGT", "menu.opt.lighting"},
         {"3DS_SHD", "menu.opt.shadows"},
         {"3DS_BLM", "menu.opt.bloom"},
         {"3DS_RTS", "menu.opt.player_shadow"},
         {"3DS_FGL", "menu.opt.ped_frag_light"},
-        {"3DS_STS", "menu.opt.stencil_shadows"},
-        {"3DS_MFX", "menu.opt.world_reflections"},
+        {"3DS_WSH", "menu.opt.world_shadows"},
+        {"3DS_MFX", "menu.opt.car_reflections"},
+        {"3DS_HTH", "menu.opt.heat_haze"},
+        {"3DS_SKY", "menu.opt.sky_cut"},
+        {"3DS_WLM", "menu.opt.world_limits"},
+        {"3DS_PDD", "menu.opt.ped_density"},
+        {"3DS_VHD", "menu.opt.veh_density"},
+        {"3DS_FST", "menu.opt.far_stagger"},
+        {"3DS_WPC", "menu.opt.reset_pc"},
+        {"3DS_WP2", "menu.opt.reset_ps2"},
+        {"3DS_MIP", "menu.opt.mip_filter"},
+        {"3DS_BMR", "menu.opt.bottom_map_rate"},
+        {"3DS_FNT", "menu.opt.font_outline"},
         {"3DS_HQT", "menu.opt.hq_textures"},
         {"3DS_GSK", "menu.opt.gpu_skinning"},
         {"3DS_BOT", "menu.opt.bottom_screen"},
@@ -2634,7 +2781,10 @@ bool PortFrontendGetEntryLabel(const CMenuManager *menu, Int32 optionIndex, char
         {
             AsciiToGxtChar(PortLocGet(kEntryLabels[i].label), gGxtString);
             *outLabel = gGxtString;
-            if (!GetVfxShadows() && (strcmp(name, "3DS_RTS") == 0 || strcmp(name, "3DS_STS") == 0))
+            const bool dimShadowRow = !GetVfxShadows() && (strcmp(name, "3DS_RTS") == 0 || strcmp(name, "3DS_WSH") == 0);
+            const bool dimStereoRow =
+                PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS && strcmp(name, "3DS_S3D") == 0;
+            if (dimShadowRow || dimStereoRow)
             {
                 const bool isSelected = optionIndex == menu->CurrentOption && menu->InOptionsMenu;
                 CFont::SetColor(isSelected ? CRGBA(108, 128, 148, 255) : CRGBA(54, 66, 80, 255));
@@ -2652,7 +2802,33 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
     case MENUOPT_ONOFF_FPS_COUNTER:
         return TheText.Get(GetFpsCounter() ? "FEM_ON" : "FEM_OFF");
     case MENUOPT_ONOFF_STEREO_3D:
+        if (PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS)
+        {
+            AsciiToGxtChar(PortLocGet("val.new_3ds_only"), printBuf);
+            return printBuf;
+        }
         return TheText.Get(GetStereo3D() ? "FEM_ON" : "FEM_OFF");
+    case MENUOPT_SLIDER_LOD:
+    {
+        char text[16];
+        sprintf(text, "%d%%", (int)(FrontEndMenuManager.m_PrefsLOD * 100.0f + 0.5f));
+        AsciiToGxtChar(text, printBuf);
+        return printBuf;
+    }
+    case MENUOPT_3DS_GFX_PRESET:
+    {
+        static const char *const kPresetKeys[3] = {"val.pc", "val.ps2", "val.custom"};
+        const PortSettingsPreset preset = PortFrontendDetectGraphicsPreset(&FrontEndMenuManager);
+        AsciiToGxtChar(PortLocGet(kPresetKeys[(int)preset]), printBuf);
+        return printBuf;
+    }
+    case MENUOPT_3DS_GAME_PRESET:
+    {
+        static const char *const kPresetKeys[3] = {"val.pc", "val.ps2", "val.custom"};
+        const PortSettingsPreset preset = PortFrontendDetectGameplayPreset();
+        AsciiToGxtChar(PortLocGet(kPresetKeys[(int)preset]), printBuf);
+        return printBuf;
+    }
     case MENUOPT_ONOFF_BLOOM:
         return TheText.Get(GetVfxBloom() ? "FEM_ON" : "FEM_OFF");
     case MENUOPT_ONOFF_SHADOWS:
@@ -2661,10 +2837,52 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
         return TheText.Get(GetVfxRealTimeShadow() ? "FEM_ON" : "FEM_OFF");
     case MENUOPT_ONOFF_FRAG_LIGHT:
         return TheText.Get(GetVfxFragLighting() ? "FEM_ON" : "FEM_OFF");
-    case MENUOPT_ONOFF_STENCIL_SHADOW:
-        return TheText.Get(GetVfxStencilShadows() ? "FEM_ON" : "FEM_OFF");
+    case MENUOPT_3DS_WORLD_SHADOWS:
+    {
+        static const char *const kWorldShadowKeys[PORT_WORLD_SHADOW_COUNT] = {"common.off", "val.shadow_atlas",
+                                                                              "val.shadow_stencil"};
+        const int32 mode = PortSettingsSanitizeWorldShadows(GetWorldShadows());
+        AsciiToGxtChar(PortLocGet(kWorldShadowKeys[mode]), printBuf);
+        return printBuf;
+    }
     case MENUOPT_ONOFF_MATFX_ENV:
         return TheText.Get(GetVfxMatFxEnv() ? "FEM_ON" : "FEM_OFF");
+    case MENUOPT_ONOFF_HEAT_HAZE:
+        return TheText.Get(GetVfxHeatHaze() ? "FEM_ON" : "FEM_OFF");
+    case MENUOPT_3DS_SKY_CUT:
+        AsciiToGxtChar(PortLocGet(GetSkyCut() == PORT_SKY_CUT_REDUCED ? "val.sky_reduced" : "val.full"), printBuf);
+        return printBuf;
+    case MENUOPT_3DS_WORLD_LIMITS:
+        AsciiToGxtChar(PortLocGet(GetWorldLimits() == PORT_WORLD_LIMITS_PS2 ? "val.ps2" : "val.pc"), printBuf);
+        return printBuf;
+    case MENUOPT_SLIDER_PED_DENSITY:
+    {
+        char text[16];
+        sprintf(text, "%d%%", (int)GetPedDensity());
+        AsciiToGxtChar(text, printBuf);
+        return printBuf;
+    }
+    case MENUOPT_SLIDER_VEH_DENSITY:
+    {
+        char text[16];
+        sprintf(text, "%d%%", (int)GetVehicleDensity());
+        AsciiToGxtChar(text, printBuf);
+        return printBuf;
+    }
+    case MENUOPT_ONOFF_FAR_STAGGER:
+        return TheText.Get(GetFarStagger() ? "FEM_ON" : "FEM_OFF");
+    case MENUOPT_3DS_MIP_FILTER:
+        AsciiToGxtChar(PortLocGet(GetMipFilter() == PORT_MIP_FILTER_BILINEAR ? "val.mip_bilinear" : "val.mip_trilinear"),
+                       printBuf);
+        return printBuf;
+    case MENUOPT_3DS_BOTTOM_RATE:
+        AsciiToGxtChar(PortLocGet(GetBottomMapRate() == PORT_BOTTOM_MAP_RATE_6HZ ? "val.rate_6hz" : "val.full"),
+                       printBuf);
+        return printBuf;
+    case MENUOPT_3DS_FONT_OUTLINE:
+        AsciiToGxtChar(PortLocGet(GetFontOutline() == PORT_FONT_EDGE_4WAY ? "val.font_4way" : "val.font_8way"),
+                       printBuf);
+        return printBuf;
     case MENUOPT_ONOFF_HQ_TEXTURES:
         return TheText.Get(GetVfxHqTextures() ? "FEM_ON" : "FEM_OFF");
     case MENUOPT_ONOFF_GPU_SKIN:
@@ -2693,14 +2911,9 @@ char *PortFrontendGetOptionValue(uint8 action, char *printBuf)
         return printBuf;
     }
     case MENUOPT_3DS_TOP_2D:
-    {
-        static const char *const kTop2dKeys[3] = {"val.top2d_400", "val.top2d_2xaa", "val.top2d_800"};
-        int32 mode = GetTop2DMode();
-        if (mode < 0 || mode > 2)
-            mode = 0;
-        AsciiToGxtChar(PortLocGet(kTop2dKeys[mode]), printBuf);
+        AsciiToGxtChar(PortLocGet(GetTop2DMode() == PORT_TOP_2D_WIDE_800 ? "val.top2d_800" : "val.top2d_400"),
+                       printBuf);
         return printBuf;
-    }
     case MENUOPT_SLIDER_CPAD_SENS:
     {
         char text[16];
@@ -2792,8 +3005,10 @@ void PortFrontendDrawEntryStrings(CMenuManager *menu, const sMenuEntry &entry, c
     float mainPrintedWidth = 0.0f;
     const uint8 entryAction = entry.m_nAction;
     const bool isLabeledSlider =
-        entryAction == MENUOPT_SLIDER_CPAD_SENS || entryAction == MENUOPT_SLIDER_CSTICK_SENS ||
-        entryAction == MENUOPT_SLIDER_CSTICK_DEADZONE || entryAction == MENUOPT_SLIDER_GYRO_SENS;
+        entryAction == MENUOPT_SLIDER_LOD || entryAction == MENUOPT_SLIDER_PED_DENSITY ||
+        entryAction == MENUOPT_SLIDER_VEH_DENSITY || entryAction == MENUOPT_SLIDER_CPAD_SENS ||
+        entryAction == MENUOPT_SLIDER_CSTICK_SENS || entryAction == MENUOPT_SLIDER_CSTICK_DEADZONE ||
+        entryAction == MENUOPT_SLIDER_GYRO_SENS;
     const bool isSliderEntry =
         isLabeledSlider || entryAction == MENUOPT_SLIDER_BRIGHTNESS ||
         entryAction == MENUOPT_3DS_BOTTOM_BRIGHTNESS || entryAction == MENUOPT_SLIDER_MUSICVOLUME ||
@@ -2900,7 +3115,20 @@ void PortFrontendDrawSlider(CMenuManager *menu, const sMenuEntry &entry)
         value = menu->m_PrefsSfxVolume / (float)VOLUME_MAX;
         break;
     case MENUOPT_SLIDER_LOD:
+        sliderX = kLabeledSliderX;
         value = (menu->m_PrefsLOD - PORT_DRAW_DISTANCE_MIN) / (PORT_DRAW_DISTANCE_MAX - PORT_DRAW_DISTANCE_MIN);
+        if (value < 0.0f)
+            value = 0.0f;
+        if (value > 1.0f)
+            value = 1.0f;
+        break;
+    case MENUOPT_SLIDER_PED_DENSITY:
+        sliderX = kLabeledSliderX;
+        value = (GetPedDensity() - PORT_DENSITY_MIN) / (float)(PORT_DENSITY_MAX - PORT_DENSITY_MIN);
+        break;
+    case MENUOPT_SLIDER_VEH_DENSITY:
+        sliderX = kLabeledSliderX;
+        value = (GetVehicleDensity() - PORT_DENSITY_MIN) / (float)(PORT_DENSITY_MAX - PORT_DENSITY_MIN);
         break;
     case MENUOPT_SLIDER_MS_SPD_HORIZONTAL:
     {

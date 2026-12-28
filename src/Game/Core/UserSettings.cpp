@@ -318,7 +318,7 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Display", "FramePacing", "1 starts a frame once the last one is shown (Vulkan), 0 doesn't"},
     {"Display", "Brightness", "0 to 384"},
 #ifdef PLATFORM_3DS
-    {"Display", "DrawDistance", "0.925 to 1.8"},
+    {"Display", "DrawDistance", "0.5 to 1.8"},
     {"Display", "DrawDistanceToFog",
      "0 (the default) uses each model's own range times DrawDistance; 1 draws the map out into the fog"},
 #else
@@ -491,7 +491,7 @@ const UserSettingsKey UserSettingsKeys[] = {
     {"Port", "HqTextures", "0 uses 16-bit alpha textures (the default), 1 uses 32-bit textures after restart"},
     {"Port", "GpuSkinning", "1 enables hardware GPU skinning (the default), 0 uses CPU skinning"},
     {"Port", "Stereo3D", "0 off (the default), 1 enables Stereoscopic 3D"},
-    {"Port", "Top2DMode", "Top screen 2D mode: 0 400x240 (the default), 1 2x AA, 2 800x240 wide"},
+    {"Port", "Top2DMode", "Top screen 2D mode: 0 400x240 (the default), 2 800x240 wide (legacy 1 migrates to 2)"},
     {"Port", "TopHud", "Top screen HUD: 0 auto (the default), 1 full, 2 minimal"},
     {"Port", "BottomScreen",
      "Bottom screen: 0 full map (the default), 1 Grove split, 2 panorama, 3 off, 4 touch sticks"},
@@ -1520,6 +1520,17 @@ void ConvertGyroSensitivity()
     TheDocument().Set("Controls", "GyroSensitivityPercent", IntText(PortGyroSensitivityFromOlder(stored)));
     changed = true;
 }
+
+// Migrate retired 2x AA (1) to 800x240 wide (2) so existing configs keep sharp 2D output.
+void MigrateLegacyTop2DMode()
+{
+    std::string stored;
+    long mode;
+    if (!TheDocument().Get("Port", "Top2DMode", &stored) || !ParseInt(stored, &mode) || mode != 1)
+        return;
+    TheDocument().Set("Port", "Top2DMode", "2");
+    changed = true;
+}
 #endif
 
 void Load()
@@ -1559,6 +1570,7 @@ void Load()
 #ifdef PLATFORM_3DS
         SavedText() = TheDocument().Write();
         ConvertGyroSensitivity();
+        MigrateLegacyTop2DMode();
 #endif
         const std::vector<int> &unread = TheDocument().UnreadLines();
         for (size_t i = 0; i < unread.size(); i++)
@@ -1586,6 +1598,9 @@ void Load()
     if (ReadWholeFile(FolderPath("gta_sa.set"), &setText, &missing))
         ReadSetFile((const unsigned char *)setText.data(), setText.size(), &setFile);
     UserSettingsImport(legacy, setFile, &TheDocument());
+#ifdef PLATFORM_3DS
+    MigrateLegacyTop2DMode();
+#endif
     loadedExisting = !legacy.empty() || setFile.menuValid || setFile.controlsValid;
     changed = true;
     fprintf(stderr, "sa.ini: none in the user folder; made from %s and %u values of the %s\n",

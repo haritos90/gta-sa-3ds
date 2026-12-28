@@ -3309,6 +3309,8 @@ void CMenuManager::UserInput()
             case MENUOPT_SLIDER_CSTICK_SENS:
             case MENUOPT_SLIDER_CSTICK_DEADZONE:
             case MENUOPT_SLIDER_GYRO_SENS:
+            case MENUOPT_SLIDER_PED_DENSITY:
+            case MENUOPT_SLIDER_VEH_DENSITY:
 #endif
             case MENUOPT_SLIDER_MUSICVOLUME:
             case MENUOPT_SLIDER_LOD:
@@ -3364,6 +3366,8 @@ void CMenuManager::UserInput()
             case MENUOPT_SLIDER_CSTICK_SENS:
             case MENUOPT_SLIDER_CSTICK_DEADZONE:
             case MENUOPT_SLIDER_GYRO_SENS:
+            case MENUOPT_SLIDER_PED_DENSITY:
+            case MENUOPT_SLIDER_VEH_DENSITY:
 #endif
             case MENUOPT_SLIDER_MUSICVOLUME:
             case MENUOPT_SLIDER_SFXVOLUME:
@@ -3395,6 +3399,8 @@ void CMenuManager::UserInput()
             case MENUOPT_SLIDER_CSTICK_SENS:
             case MENUOPT_SLIDER_CSTICK_DEADZONE:
             case MENUOPT_SLIDER_GYRO_SENS:
+            case MENUOPT_SLIDER_PED_DENSITY:
+            case MENUOPT_SLIDER_VEH_DENSITY:
 #endif
             case MENUOPT_SLIDER_MUSICVOLUME:
             case MENUOPT_SLIDER_SFXVOLUME:
@@ -3437,8 +3443,8 @@ void CMenuManager::UserInput()
         if (CurrentScreen == SCR_AUDIO || CurrentScreen == SCR_AUDIO_MP3 || CurrentScreen == SCR_DISPLAY ||
             CurrentScreen == SCR_DISPLAY_ADVANCED ||
 #ifdef PLATFORM_3DS
-            CurrentScreen == SCR_3DS_EFFECTS || CurrentScreen == SCR_CONTROLLER_JOYPADSETTINGS ||
-            CurrentScreen == SCR_3DS_STICK_MAP ||
+            CurrentScreen == SCR_3DS_EFFECTS || CurrentScreen == SCR_3DS_WORLD || CurrentScreen == SCR_3DS_PERF ||
+            CurrentScreen == SCR_CONTROLLER_JOYPADSETTINGS || CurrentScreen == SCR_3DS_STICK_MAP ||
 #endif
             CurrentScreen == SCR_CONTROLLER_CONFIG_PC || CurrentScreen == SCR_CONTROLLER_MOUSESETTINGS ||
             CurrentScreen == SCR_PS2_CONTROLS || CurrentScreen == SCR_DISPLAY_SCREEN ||
@@ -3459,10 +3465,14 @@ void CMenuManager::UserInput()
             case MENUOPT_SLIDER_CSTICK_SENS:
             case MENUOPT_SLIDER_CSTICK_DEADZONE:
             case MENUOPT_SLIDER_GYRO_SENS:
+            case MENUOPT_SLIDER_PED_DENSITY:
+            case MENUOPT_SLIDER_VEH_DENSITY:
             case MENUOPT_GYRO_CALIBRATE:
             case MENUOPT_3DS_BUTTON_MAP:
             case MENUOPT_3DS_STICK_DEFAULTS:
             case MENUOPT_3DS_BUTTON_DEFAULTS:
+            case MENUOPT_3DS_GAME_RESET_PC:
+            case MENUOPT_3DS_GAME_RESET_PS2:
 #endif
             case MENUOPT_SLIDER_MUSICVOLUME:
             case MENUOPT_SLIDER_SFXVOLUME:

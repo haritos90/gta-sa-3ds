@@ -928,6 +928,19 @@ void CheckPortSettingsAndComments(const char *program)
         CHECK(RunChild(program, arg.c_str()));
     }
 
+    // Legacy Top2DMode=1 (2x AA) automatically migrates to 2 (800x240 wide) on load and rewrite.
+    const char legacyTop2dIni[] = "[Port]\nTop2DMode=1\n";
+    CHECK(WriteWholeFile(target, legacyTop2dIni, sizeof(legacyTop2dIni) - 1));
+    CHECK(RunChild(program, "--settings-choice=Top2DMode=2"));
+    CHECK(RunChild(program, "--settings-start"));
+    CHECK(RunChild(program, "--settings-choice=Top2DMode=2"));
+    std::vector<unsigned char> migratedRaw;
+    CHECK(ReadWholeFile(target, &migratedRaw));
+    CIniDocument migratedDoc;
+    migratedDoc.Parse(std::string((const char *)&migratedRaw[0], migratedRaw.size()));
+    std::string migratedTop2d;
+    CHECK(migratedDoc.Get("Port", "Top2DMode", &migratedTop2d) && migratedTop2d == "2");
+
     // Clamping and range checks match frontend_3ds.cpp validation rules.
     const char rangeIni[] =
         "[Port]\nBottomBrightness=99\nBottomScreen=9\nTopHud=5\nTop2DMode=7\nLighting=3\n";

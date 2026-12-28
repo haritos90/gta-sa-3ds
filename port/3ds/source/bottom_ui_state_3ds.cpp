@@ -1064,6 +1064,7 @@ bool PortBottomFingerprintUrgentEqual(const PortBottomRenderFingerprint &a, cons
            a.wantedLevelPacked == b.wantedLevelPacked && a.radioStatePacked == b.radioStatePacked &&
            a.lowHealthFlash == b.lowHealthFlash && a.wantedFlash == b.wantedFlash && a.menuScreen == b.menuScreen &&
            a.menuOption == b.menuOption && a.menuItemId == b.menuItemId && a.menuMain == b.menuMain &&
+           a.menuStateFlags == b.menuStateFlags &&
            a.updateState == b.updateState && a.updateCustom == b.updateCustom && a.updateIsCia == b.updateIsCia &&
            a.updateProgress == b.updateProgress && a.updateTextHash == b.updateTextHash &&
            a.aircraftTelemetryMode == b.aircraftTelemetryMode && a.landingGearState == b.landingGearState &&
@@ -1544,6 +1545,16 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->optionTitle = PortLocGet("menu.opt.restore_defaults");
         outDesc->body = PortLocGet("desc.display.defaults");
         break;
+    case PORT_MENU_ITEM_GFX_PRESET:
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.opt.gfx_preset");
+        outDesc->body = PortLocGet("desc.gfx.preset");
+        break;
+    case PORT_MENU_ITEM_GAME_PRESET:
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.opt.game_preset");
+        outDesc->body = PortLocGet("desc.gfx.gameplay_preset");
+        break;
     case PORT_MENU_ITEM_ADV_DRAW_DISTANCE:
         outDesc->screenTitle = PortLocGet("menu.title.graphics");
         outDesc->optionTitle = PortLocGet("menu.opt.draw_distance");
@@ -1555,7 +1566,7 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->body = PortLocGet("desc.gfx.frame_limiter");
         break;
     case PORT_MENU_ITEM_ADV_FX_QUALITY:
-        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->screenTitle = PortLocGet("menu.title.3d_performance");
         outDesc->optionTitle = PortLocGet("menu.opt.fx_quality");
         outDesc->body = PortLocGet("desc.gfx.fx_quality");
         break;
@@ -1565,67 +1576,87 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->body = PortLocGet("desc.gfx.stereo_3d");
         break;
     case PORT_MENU_ITEM_ADV_FPS_COUNTER:
-        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->screenTitle = PortLocGet("menu.title.3d_performance");
         outDesc->optionTitle = PortLocGet("menu.opt.fps_counter");
         outDesc->body = PortLocGet("desc.gfx.fps_counter");
         break;
     case PORT_MENU_ITEM_ADV_VISUAL_EFFECTS:
         outDesc->screenTitle = PortLocGet("menu.title.graphics");
-        outDesc->optionTitle = PortLocGet("menu.title.advanced_effects");
+        outDesc->optionTitle = PortLocGet("menu.title.effects_shadows");
         outDesc->body = PortLocGet("desc.gfx.visual_effects");
+        break;
+    case PORT_MENU_ITEM_ADV_WORLD_LIMITS:
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.title.world_limits");
+        outDesc->body = PortLocGet("desc.gfx.world_limits");
+        break;
+    case PORT_MENU_ITEM_ADV_3D_PERF:
+        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->optionTitle = PortLocGet("menu.title.3d_performance");
+        outDesc->body = PortLocGet("desc.gfx.3d_performance");
         break;
     case PORT_MENU_ITEM_GRAPHICS_DEFAULTS:
         outDesc->screenTitle = PortLocGet("menu.title.graphics");
-        outDesc->optionTitle = PortLocGet("menu.opt.restore_defaults");
+        outDesc->optionTitle = PortLocGet("menu.opt.restore_model_defaults");
         outDesc->body = PortLocGet("desc.gfx.defaults");
         break;
     case PORT_MENU_ITEM_VFX_BLOOM:
-        outDesc->screenTitle = PortLocGet("menu.title.advanced_effects");
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
         outDesc->optionTitle = PortLocGet("menu.opt.bloom");
         outDesc->body = PortLocGet("desc.vfx.bloom");
         break;
     case PORT_MENU_ITEM_VFX_SHADOWS:
-        outDesc->screenTitle = PortLocGet("menu.title.advanced_effects");
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
         outDesc->optionTitle = PortLocGet("menu.opt.shadows");
         outDesc->body = PortLocGet("desc.vfx.shadows");
         break;
     case PORT_MENU_ITEM_VFX_PLAYER_SHADOW:
-        outDesc->screenTitle = PortLocGet("menu.title.advanced_effects");
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
         outDesc->optionTitle = PortLocGet("menu.opt.player_shadow");
         outDesc->body = PortLocGet("desc.vfx.player_shadow");
         outDesc->badges = PORT_MENU_BADGE_2D_ONLY;
         break;
     case PORT_MENU_ITEM_VFX_PED_FRAG_LIGHT:
-        outDesc->screenTitle = PortLocGet("menu.title.advanced_effects");
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
         outDesc->optionTitle = PortLocGet("menu.opt.ped_frag_light");
         outDesc->body = PortLocGet("desc.vfx.ped_frag_light");
         outDesc->badges = PORT_MENU_BADGE_2D_ONLY;
         break;
-    case PORT_MENU_ITEM_VFX_STENCIL_SHADOWS:
-        outDesc->screenTitle = PortLocGet("menu.title.advanced_effects");
-        outDesc->optionTitle = PortLocGet("menu.opt.stencil_shadows");
-        outDesc->body = PortLocGet("desc.vfx.stencil_shadows");
-        outDesc->badges = PORT_MENU_BADGE_20FPS | PORT_MENU_BADGE_2D_ONLY;
+    case PORT_MENU_ITEM_VFX_WORLD_SHADOWS:
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
+        outDesc->optionTitle = PortLocGet("menu.opt.world_shadows");
+        outDesc->body = PortLocGet("desc.vfx.world_shadows");
+        outDesc->warning = PortLocGet("desc.warn.world_shadows_stencil");
         break;
     case PORT_MENU_ITEM_VFX_WORLD_REFLECTIONS:
-        outDesc->screenTitle = PortLocGet("menu.title.advanced_effects");
-        outDesc->optionTitle = PortLocGet("menu.opt.world_reflections");
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
+        outDesc->optionTitle = PortLocGet("menu.opt.car_reflections");
         outDesc->body = PortLocGet("desc.vfx.world_reflections");
         outDesc->badges = PORT_MENU_BADGE_2D_ONLY;
         break;
+    case PORT_MENU_ITEM_VFX_HEAT_HAZE:
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
+        outDesc->optionTitle = PortLocGet("menu.opt.heat_haze");
+        outDesc->body = PortLocGet("desc.vfx.heat_haze");
+        break;
+    case PORT_MENU_ITEM_VFX_SKY_CUT:
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
+        outDesc->optionTitle = PortLocGet("menu.opt.sky_cut");
+        outDesc->body = PortLocGet("desc.vfx.sky_cut");
+        break;
     case PORT_MENU_ITEM_VFX_HQ_TEXTURES:
-        outDesc->screenTitle = PortLocGet("menu.title.advanced_effects");
+        outDesc->screenTitle = PortLocGet("menu.title.3d_performance");
         outDesc->optionTitle = PortLocGet("menu.opt.hq_textures");
         outDesc->body = PortLocGet("desc.vfx.hq_textures");
         outDesc->badges = PORT_MENU_BADGE_RESTART;
         break;
     case PORT_MENU_ITEM_VFX_GPU_SKINNING:
-        outDesc->screenTitle = PortLocGet("menu.title.advanced_effects");
+        outDesc->screenTitle = PortLocGet("menu.title.3d_performance");
         outDesc->optionTitle = PortLocGet("menu.opt.gpu_skinning");
         outDesc->body = PortLocGet("desc.vfx.gpu_skinning");
         break;
     case PORT_MENU_ITEM_VFX_LIGHTING:
-        outDesc->screenTitle = PortLocGet("menu.title.advanced_effects");
+        outDesc->screenTitle = PortLocGet("menu.title.effects_shadows");
         outDesc->optionTitle = PortLocGet("menu.opt.lighting");
         outDesc->body = PortLocGet("desc.vfx.lighting");
         break;
@@ -1640,10 +1671,58 @@ void PortBottomDescribeMenuOption(PortBottomMenuItemId itemId, bool inMainMenu, 
         outDesc->body = PortLocGet("desc.vfx.top_hud");
         break;
     case PORT_MENU_ITEM_VFX_TOP_2D_MODE:
-        outDesc->screenTitle = PortLocGet("menu.title.graphics");
+        outDesc->screenTitle = PortLocGet("menu.title.3d_performance");
         outDesc->optionTitle = PortLocGet("menu.opt.top_2d_mode");
         outDesc->body = PortLocGet("desc.vfx.top_2d_mode");
         outDesc->badges = PORT_MENU_BADGE_2D_ONLY;
+        outDesc->warning = PortLocGet("desc.warn.top2d_wide");
+        break;
+    case PORT_MENU_ITEM_WORLD_LIMITS:
+        outDesc->screenTitle = PortLocGet("menu.title.world_limits");
+        outDesc->optionTitle = PortLocGet("menu.opt.world_limits");
+        outDesc->body = PortLocGet("desc.world.limits");
+        outDesc->badges = PORT_MENU_BADGE_RESTART;
+        outDesc->warning = PortLocGet("desc.warn.world_limits_restart");
+        break;
+    case PORT_MENU_ITEM_WORLD_PED_DENSITY:
+        outDesc->screenTitle = PortLocGet("menu.title.world_limits");
+        outDesc->optionTitle = PortLocGet("menu.opt.ped_density");
+        outDesc->body = PortLocGet("desc.world.ped_density");
+        break;
+    case PORT_MENU_ITEM_WORLD_VEH_DENSITY:
+        outDesc->screenTitle = PortLocGet("menu.title.world_limits");
+        outDesc->optionTitle = PortLocGet("menu.opt.veh_density");
+        outDesc->body = PortLocGet("desc.world.veh_density");
+        break;
+    case PORT_MENU_ITEM_WORLD_FAR_STAGGER:
+        outDesc->screenTitle = PortLocGet("menu.title.world_limits");
+        outDesc->optionTitle = PortLocGet("menu.opt.far_stagger");
+        outDesc->body = PortLocGet("desc.world.far_stagger");
+        break;
+    case PORT_MENU_ITEM_WORLD_RESET_PC:
+        outDesc->screenTitle = PortLocGet("menu.title.world_limits");
+        outDesc->optionTitle = PortLocGet("menu.opt.reset_pc");
+        outDesc->body = PortLocGet("desc.world.reset_pc");
+        break;
+    case PORT_MENU_ITEM_WORLD_RESET_PS2:
+        outDesc->screenTitle = PortLocGet("menu.title.world_limits");
+        outDesc->optionTitle = PortLocGet("menu.opt.reset_ps2");
+        outDesc->body = PortLocGet("desc.world.reset_ps2");
+        break;
+    case PORT_MENU_ITEM_PERF_MIP_FILTER:
+        outDesc->screenTitle = PortLocGet("menu.title.3d_performance");
+        outDesc->optionTitle = PortLocGet("menu.opt.mip_filter");
+        outDesc->body = PortLocGet("desc.perf.mip_filter");
+        break;
+    case PORT_MENU_ITEM_PERF_BOTTOM_RATE:
+        outDesc->screenTitle = PortLocGet("menu.title.3d_performance");
+        outDesc->optionTitle = PortLocGet("menu.opt.bottom_map_rate");
+        outDesc->body = PortLocGet("desc.perf.bottom_map_rate");
+        break;
+    case PORT_MENU_ITEM_PERF_FONT_OUTLINE:
+        outDesc->screenTitle = PortLocGet("menu.title.3d_performance");
+        outDesc->optionTitle = PortLocGet("menu.opt.font_outline");
+        outDesc->body = PortLocGet("desc.perf.font_outline");
         break;
     case PORT_MENU_ITEM_AUDIO_MUSIC_VOL:
         outDesc->screenTitle = PortLocGet("menu.title.audio");

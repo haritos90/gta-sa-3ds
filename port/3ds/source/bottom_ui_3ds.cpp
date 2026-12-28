@@ -459,6 +459,9 @@ PortBottomRenderFingerprint BuildRenderFingerprint(PortBottomUiView view, CPlaye
         fp.menuOption = (int)FrontEndMenuManager.CurrentOption;
         fp.menuMain = FrontEndMenuManager.m_MainMenu != 0;
         fp.menuItemId = (int)ResolveActiveMenuItem(NULL);
+        fp.menuStateFlags = (PortFrontendSettingsNeedRestart() ? 1u : 0u) |
+                            ((uint32_t)(GetWorldShadows() & 3) << 1) |
+                            (PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS ? (1u << 3) : 0u);
 
         if (fp.menuScreen == SCR_3DS_CHEATS) {
             const PortCheatKbState &kb = PortCheatsKeyboardState();
@@ -2290,7 +2293,11 @@ const char *ScreenHeaderFallback(int screen)
     case SCR_DISPLAY_ADVANCED:
         return PortLocGet("menu.title.graphics");
     case SCR_3DS_EFFECTS:
-        return PortLocGet("menu.title.advanced_effects");
+        return PortLocGet("menu.title.effects_shadows");
+    case SCR_3DS_WORLD:
+        return PortLocGet("menu.title.world_limits");
+    case SCR_3DS_PERF:
+        return PortLocGet("menu.title.3d_performance");
     case SCR_AUDIO:
         return PortLocGet("menu.title.audio");
     case SCR_CONTROLLER_CONFIG_PC:
@@ -2399,6 +2406,10 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return PORT_MENU_ITEM_DISPLAY_SUBTITLES;
     case MENUOPT_ONOFF_GALLERY:
         return PORT_MENU_ITEM_DISPLAY_GALLERY;
+    case MENUOPT_3DS_GFX_PRESET:
+        return PORT_MENU_ITEM_GFX_PRESET;
+    case MENUOPT_3DS_GAME_PRESET:
+        return PORT_MENU_ITEM_GAME_PRESET;
     case MENUOPT_SLIDER_LOD:
         return PORT_MENU_ITEM_ADV_DRAW_DISTANCE;
     case MENUOPT_ONOFF_FRAME:
@@ -2417,10 +2428,14 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return PORT_MENU_ITEM_VFX_PLAYER_SHADOW;
     case MENUOPT_ONOFF_FRAG_LIGHT:
         return PORT_MENU_ITEM_VFX_PED_FRAG_LIGHT;
-    case MENUOPT_ONOFF_STENCIL_SHADOW:
-        return PORT_MENU_ITEM_VFX_STENCIL_SHADOWS;
+    case MENUOPT_3DS_WORLD_SHADOWS:
+        return PORT_MENU_ITEM_VFX_WORLD_SHADOWS;
     case MENUOPT_ONOFF_MATFX_ENV:
         return PORT_MENU_ITEM_VFX_WORLD_REFLECTIONS;
+    case MENUOPT_ONOFF_HEAT_HAZE:
+        return PORT_MENU_ITEM_VFX_HEAT_HAZE;
+    case MENUOPT_3DS_SKY_CUT:
+        return PORT_MENU_ITEM_VFX_SKY_CUT;
     case MENUOPT_ONOFF_HQ_TEXTURES:
         return PORT_MENU_ITEM_VFX_HQ_TEXTURES;
     case MENUOPT_ONOFF_GPU_SKIN:
@@ -2433,6 +2448,24 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         return PORT_MENU_ITEM_VFX_TOP_HUD;
     case MENUOPT_3DS_TOP_2D:
         return PORT_MENU_ITEM_VFX_TOP_2D_MODE;
+    case MENUOPT_3DS_WORLD_LIMITS:
+        return PORT_MENU_ITEM_WORLD_LIMITS;
+    case MENUOPT_SLIDER_PED_DENSITY:
+        return PORT_MENU_ITEM_WORLD_PED_DENSITY;
+    case MENUOPT_SLIDER_VEH_DENSITY:
+        return PORT_MENU_ITEM_WORLD_VEH_DENSITY;
+    case MENUOPT_ONOFF_FAR_STAGGER:
+        return PORT_MENU_ITEM_WORLD_FAR_STAGGER;
+    case MENUOPT_3DS_GAME_RESET_PC:
+        return PORT_MENU_ITEM_WORLD_RESET_PC;
+    case MENUOPT_3DS_GAME_RESET_PS2:
+        return PORT_MENU_ITEM_WORLD_RESET_PS2;
+    case MENUOPT_3DS_MIP_FILTER:
+        return PORT_MENU_ITEM_PERF_MIP_FILTER;
+    case MENUOPT_3DS_BOTTOM_RATE:
+        return PORT_MENU_ITEM_PERF_BOTTOM_RATE;
+    case MENUOPT_3DS_FONT_OUTLINE:
+        return PORT_MENU_ITEM_PERF_FONT_OUTLINE;
     case MENUOPT_SLIDER_MUSICVOLUME:
         return PORT_MENU_ITEM_AUDIO_MUSIC_VOL;
     case MENUOPT_SLIDER_SFXVOLUME:
@@ -2525,6 +2558,10 @@ PortBottomMenuItemId ResolveActiveMenuItem(const char **outFallbackScreen)
         } else if (screen == SCR_DISPLAY_ADVANCED) {
             if (target == SCR_3DS_EFFECTS)
                 return PORT_MENU_ITEM_ADV_VISUAL_EFFECTS;
+            if (target == SCR_3DS_WORLD)
+                return PORT_MENU_ITEM_ADV_WORLD_LIMITS;
+            if (target == SCR_3DS_PERF)
+                return PORT_MENU_ITEM_ADV_3D_PERF;
             if (target == SCR_DEFAULT_GRAPHICS)
                 return PORT_MENU_ITEM_GRAPHICS_DEFAULTS;
         } else if (screen == SCR_AUDIO) {
@@ -2593,6 +2630,13 @@ void FormatGothicHeader(const char *src, char *dst, size_t dstSize)
             startOfWord = false;
             continue;
         }
+        if (startOfWord && strncmp(&src[i], "3D", 2) == 0 && (src[i + 2] == '\0' || src[i + 2] == ' ')) {
+            for (size_t k = 0; k < 2 && out + 1 < dstSize; k++)
+                dst[out++] = src[i + k];
+            i += 1;
+            startOfWord = false;
+            continue;
+        }
         if (ch == ' ' || ch == '/' || ch == '-') {
             dst[out++] = (char)ch;
             startOfWord = true;
@@ -2620,6 +2664,16 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
 
     if (itemId == PORT_MENU_ITEM_VFX_BOTTOM_SCREEN)
         desc.warning = PortBottomModeNote(GetBottomScreenMode());
+    if (itemId == PORT_MENU_ITEM_VFX_WORLD_SHADOWS && GetWorldShadows() == PORT_WORLD_SHADOW_STENCIL)
+        desc.badges |= PORT_MENU_BADGE_20FPS | PORT_MENU_BADGE_2D_ONLY;
+    if (itemId == PORT_MENU_ITEM_ADV_STEREO_3D && PortFrontendConsoleModel() == PORT_CONSOLE_OLD_3DS)
+        desc.warning = PortLocGet("desc.warn.stereo_old_3ds");
+    const int activeScreen = (int)FrontEndMenuManager.PortCurrentScreen();
+    if ((!desc.warning || desc.warning[0] == '\0') && PortFrontendSettingsNeedRestart() &&
+        (activeScreen == SCR_DISPLAY_ADVANCED || activeScreen == SCR_3DS_EFFECTS || activeScreen == SCR_3DS_WORLD ||
+         activeScreen == SCR_3DS_PERF)) {
+        desc.warning = PortLocGet("desc.warn.restart_pending");
+    }
 
     PortControlMapCard mapCard;
     const bool stickCard = itemId == PORT_MENU_ITEM_CTRL_STICK_PRESET || itemId == PORT_MENU_ITEM_CTRL_STICK_AXIS ||
@@ -2698,7 +2752,7 @@ void DrawMenuDescriptionView(const PortBottomLayout &layout)
     const float bodySx = hasWarning ? 0.30f : 0.32f;
     const float bodySy = hasWarning ? 0.58f : 0.62f;
     const float bodyStep = hasWarning ? 13.0f : 15.0f;
-    const float bodyMaxY = hasWarning ? 136.0f : (isUpdaterItem ? 182.0f : 222.0f);
+    const float bodyMaxY = hasWarning ? (isUpdaterItem ? 136.0f : 152.0f) : (isUpdaterItem ? 182.0f : 222.0f);
     if (!hasReleaseNotes)
         curY = DrawWrappedAscii(22.0f, curY, 276.0f, bodyMaxY, bodySx, bodySy, bodyStep, COL_TEXT_PRIMARY, desc.body);
     if (stickCard)

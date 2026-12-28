@@ -549,6 +549,8 @@ void CMenuManager::DrawBackground()
     case SCR_DISPLAY_ADVANCED:
 #ifdef PLATFORM_3DS
     case SCR_3DS_EFFECTS:
+    case SCR_3DS_WORLD:
+    case SCR_3DS_PERF:
 #endif
     case SCR_DISPLAY_SCREEN:  // Display's pages (#5683), with Display Setup's and Advanced's
     case SCR_DISPLAY_INTERFACE:
@@ -1727,6 +1729,8 @@ void CMenuManager::DrawStandardMenus(bool8 DrawingCurrentScreen)
     case SCR_DISPLAY_ADVANCED:
 #ifdef PLATFORM_3DS
     case SCR_3DS_EFFECTS:
+    case SCR_3DS_WORLD:
+    case SCR_3DS_PERF:
     case SCR_3DS_STICK_MAP:
 #endif
     case SCR_CONTROLLER_CONFIG_PC:
