@@ -28,6 +28,7 @@ everything those import or run in turn. Besides these the Windows builds need Py
 | Tool | What it does |
 |---|---|
 | `check-build-tools.py` | Checks this file's groups (above) |
+| `format.py` | Formats `src/` and `port/` with clang-format 21.1.8 and the repository's `.clang-format` (LLVM's style, #5854); `--check` is the `format` job of gates ([CONTRIBUTING.md](../CONTRIBUTING.md#code-style)) |
 | `playtest.py` | Plays a Windows build under wine with scripted keys (`tools/playtest/`: the default script and the ALSA settings) |
 | `cheat-keys.py` | Writes `src/Game/Control/CheatKeys.h` |
 | `model-ids.py` | Writes `src/Game/Core/ModelIds.h` from the game's data files |

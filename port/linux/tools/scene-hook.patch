@@ -1,8 +1,8 @@
 diff --git a/port/linux/platform/cdstream_linux.cpp b/port/linux/platform/cdstream_linux.cpp
-index c10cf9a16..64f2243e4 100644
+index a91506a..ae38b6b 100644
 --- a/port/linux/platform/cdstream_linux.cpp
 +++ b/port/linux/platform/cdstream_linux.cpp
-@@ -14,6 +14,7 @@
+@@ -18,6 +18,7 @@
  #include <fcntl.h>
  #include <pthread.h>
  #include <stdio.h>
@@ -10,23 +10,25 @@ index c10cf9a16..64f2243e4 100644
  #include <string.h>
  #include <sys/stat.h>
  #include <time.h>
-@@ -260,6 +261,11 @@ int CdStreamRead(int cid, void *pBuffer, unsigned int posn, unsigned int size)
-     queue[queueLast] = cid;
-     queueLast = (queueLast + 1) % (numChannels + 1);
-     pthread_cond_signal(&queued);
-+    // side-by-side scene hook: $GTASA_SCENE_REPEATABLE ends every read before CdStreamRead returns, so the streamer
-+    // never finds one still in flight (CStreaming::IsVeryBusy, ProcessLoadingChannel) and loads on the same frames
-+    static int repeatable = getenv("GTASA_SCENE_REPEATABLE") ? 1 : 0;
-+    while (repeatable && channel.size)
-+        pthread_cond_wait(&done, &lock);
-     pthread_mutex_unlock(&lock);
-     return 1;
+@@ -269,6 +270,13 @@ int CdStreamRead(int cid, void *pBuffer, unsigned int posn, unsigned int size) {
+   queue[queueLast] = cid;
+   queueLast = (queueLast + 1) % (numChannels + 1);
+   pthread_cond_signal(&queued);
++  // side-by-side scene hook: $GTASA_SCENE_REPEATABLE ends every read before
++  // CdStreamRead returns, so the streamer never finds one still in flight
++  // (CStreaming::IsVeryBusy, ProcessLoadingChannel) and loads on the same
++  // frames
++  static int repeatable = getenv("GTASA_SCENE_REPEATABLE") ? 1 : 0;
++  while (repeatable && channel.size)
++    pthread_cond_wait(&done, &lock);
+   pthread_mutex_unlock(&lock);
+   return 1;
  }
 diff --git a/port/linux/stubs/audio_null.cpp b/port/linux/stubs/audio_null.cpp
-index 769e404fc..bf07eea4f 100644
+index 865cf31..cacb031 100644
 --- a/port/linux/stubs/audio_null.cpp
 +++ b/port/linux/stubs/audio_null.cpp
-@@ -10,6 +10,9 @@
+@@ -13,6 +13,9 @@
  #include "Audio/AEAudioHardware.h"
  #include "Audio/AEStreamingChannel.h"
  
@@ -36,880 +38,967 @@ index 769e404fc..bf07eea4f 100644
  #include <string.h>
  #include <time.h>
  
-@@ -77,6 +80,11 @@ long int trackStartMs;
+@@ -89,6 +92,12 @@ bool trackPlaying;
+ long int trackStartMs;
  
- long int NowMs()
- {
-+    // side-by-side scene hook: $GTASA_SCENE_REPEATABLE plays the tracks on the game's pause-mode clock, not the wall
-+    // clock, so a track's time (and what waits on it) is the same however fast the frames go
-+    static int repeatable = getenv("GTASA_SCENE_REPEATABLE") ? 1 : 0;
-+    if (repeatable)
-+        return (long int)CTimer::GetCurrentTimeInPauseMode();
-     timespec now;
-     clock_gettime(CLOCK_MONOTONIC, &now);
-     return (long int)(now.tv_sec * 1000 + now.tv_nsec / 1000000);
+ long int NowMs() {
++  // side-by-side scene hook: $GTASA_SCENE_REPEATABLE plays the tracks on the
++  // game's pause-mode clock, not the wall clock, so a track's time (and what
++  // waits on it) is the same however fast the frames go
++  static int repeatable = getenv("GTASA_SCENE_REPEATABLE") ? 1 : 0;
++  if (repeatable)
++    return (long int)CTimer::GetCurrentTimeInPauseMode();
+   timespec now;
+   clock_gettime(CLOCK_MONOTONIC, &now);
+   return (long int)(now.tv_sec * 1000 + now.tv_nsec / 1000000);
 diff --git a/src/Game/Animation/CutsceneMgr.cpp b/src/Game/Animation/CutsceneMgr.cpp
-index 41c6f4445..d912b4557 100644
+index 0837587..be82d24 100644
 --- a/src/Game/Animation/CutsceneMgr.cpp
 +++ b/src/Game/Animation/CutsceneMgr.cpp
-@@ -1,4 +1,5 @@
- #include "CutsceneMgr.h"
+@@ -12,6 +12,7 @@
+ #include "../Renderer/Streaming.h"
+ #include "../Weapons/WeaponInfo.h"
+ #include "../win/osw.h"
 +#include <stdlib.h>
- #include "../Clothes/clothes.h"
- #include "../Collision/ColStore.h"
- #include "../Core/Directory.h"
-@@ -171,6 +172,10 @@ void CCutsceneMgr::Update()
+ #include <string.h>
+ // the original's file works out Camera.h and handlingMgr.h's constants at
+ // startup (84c020-84c0c0, #383)
+@@ -166,6 +167,11 @@ void CCutsceneMgr::Update() {
+ }
  
- bool CCutsceneMgr::IsCutsceneSkipButtonBeingPressed()
- {
-+    // side-by-side scene hook: every cutscene is skipped with $GTASA_SCENE, or with $GTASA_SKIP_CUTSCENES (a mission's
-+    // own, from $GTASA_START_MISSION or a save), as the skip button does
-+    if (getenv("GTASA_SCENE") || getenv("GTASA_SKIP_CUTSCENES"))
-+        return true;
-     if (CPad::GetPad(0)->ButtonCrossJustDown() || CPad::GetPad(0)->GetLeftMouseButtonJustDown() ||
-         CPad::GetPad(0)->GetReturnJustDown() || CPad::GetPad(0)->GetKeyJustDown(' ') || !isForegroundWindow())
-         return true;
+ bool CCutsceneMgr::IsCutsceneSkipButtonBeingPressed() {
++  // side-by-side scene hook: every cutscene is skipped with $GTASA_SCENE, or
++  // with $GTASA_SKIP_CUTSCENES (a mission's own, from $GTASA_START_MISSION or a
++  // save), as the skip button does
++  if (getenv("GTASA_SCENE") || getenv("GTASA_SKIP_CUTSCENES"))
++    return true;
+   if (CPad::GetPad(0)->ButtonCrossJustDown() ||
+       CPad::GetPad(0)->GetLeftMouseButtonJustDown() ||
+       CPad::GetPad(0)->GetReturnJustDown() ||
 diff --git a/src/Game/Core/Game.cpp b/src/Game/Core/Game.cpp
-index e170cde31..e59e3b7fc 100644
+index 9a705b9..be99652 100644
 --- a/src/Game/Core/Game.cpp
 +++ b/src/Game/Core/Game.cpp
-@@ -1,4 +1,6 @@
+@@ -115,6 +115,8 @@
+ #include "ropes.h"
+ #include "user.h"
+ #include "zones.h"
++#include <stdio.h> // the scene hook's
++#include <stdlib.h>
  #include <string.h>
-+#include <stdio.h>  // the scene hook's
-+#include <stdlib.h>
  #include <vector>
- #include "Game.h"
- #include "Camera.h"
-@@ -493,6 +495,22 @@ void CGame::InitialiseWhenRestarting()
-         if (CGenericGameStorage::GenericLoad(bWrongVersion))
-         {
-             CTrain::InitTrains();
-+            // side-by-side scene hook: $GTASA_SAVE_AFTER_LOAD, the save loaded and written again at once, as GenericSave
-+            // writes it, into slot 8 (GTASAsf8.b), before a frame has run (tools/save-roundtrip.py full, #5854)
-+            if (getenv("GTASA_SAVE_AFTER_LOAD"))
-+            {
-+                CGenericGameStorage::MakeValidSaveName(7);
-+                bool saved = CGenericGameStorage::GenericSave(7);
-+                const char *ready = getenv("GTASA_SCENE_READY");
-+                FILE *file = ready ? fopen(ready, "w") : NULL;
-+                if (file)
-+                {
-+                    fprintf(file, "saved after load %d\n", (int)saved);
-+                    fclose(file);
-+                }
-+                fprintf(stderr, "scene: saved after load: %d\n", (int)saved);
-+                exit(saved ? 0 : 1);
-+            }
-         }
-         else
-         {
-@@ -535,6 +553,33 @@ void CGame::InitialiseWhenRestarting()
-     D3DPoolsSetEnabled(1);
- }
  
-+// ---- side-by-side scene hook (port/linux/tools/scene-hook.patch, never committed to src/) ----
-+#include <stdio.h>
-+#include <stdlib.h>
-+#include "../SaveLoad/pcsave.h"
-+#include "../Control/commands.h"
-+#include "Stats.h"
-+#include <windows.h>  // GetTickCount, for the frame rate
-+RwBool RwGrabScreen(RwCamera *camera, RwChar *filename);  // Main.cpp: the front buffer to a BMP ($GTASA_SCENE_SHOT)
-+// $GTASA_SCENE: "camX camY camZ lookX lookY lookZ hour minute weather pedX pedY pedZ pedHeading carModel carX carY
-+// carZ carHeading colour1 colour2 [area [hud]]" (area: an interior's, 0 when left out; hud 1: the HUD stays). Once the intro's cutscenes are skipped and none has run for 30 frames: the scene is
-+// loaded around the camera, the player put at ped*, the car (carModel 0: none) made there with its colours, and from
-+// then on every frame the clock, the weather, the camera, no peds or cars, no HUD. $GTASA_SCENE_READY names a file
-+// written with "applied <frame>" then, and "ready <frame> <fps>" once $GTASA_SCENE_FRAMES (default 200) frames and
-+// $GTASA_SCENE_SETTLE_MS (default 15000) ms of game time have gone since: fps is the real frame rate (GetTickCount) over
-+// the second half of those frames, the frame limiter off from applied. The game time lets CPostEffects::Render's
-+// extraMultiplierLocal settle (#4792): it follows the player's lighting at 0.0005 a time step, so its whole range
-+// (0-0.35, the colour filter's extra brightness 2x-1x) takes 14 s of game time, and 200 frames at a GPU's 110 fps are 2 s.
-+// The player's money is 4464 from then on. $GTASA_SAVE_SLOT (0-7): after ready, the mission scripts are ended, and 20
-+// frames later the game is saved there (as the save menu's C_PcSave::SaveSlot); the file says "saved <error code>". $GTASA_LOAD_SLOT (CMenuManager::Process):
-+// the main menu loads that slot at once, as its load screen does; 4 s of game time into the game the file says "loaded" with
-+// the player's position, area, the clock and the money. $GTASA_START_MISSION (a mission's index in main.scm or its
-+// SCRIPT_NAME, with $GTASA_LOAD_SLOT): once the save is in play and no mission runs, the mission is started as its
-+// trigger in main.scm starts it ($ONMISSION set, then LOAD_AND_LAUNCH_MISSION_INTERNAL through the command's handler);
-+// $GTASA_START_MISSION_AT "x y z heading [car model]" puts the player on the trigger's marker in the main map first
-+// (in a new car of that model). The file says "mission ... started" and "mission ... ended". $GTASA_SKIP_CUTSCENES
-+// skips every cutscene as the skip button does.
-+
- void CGame::Process()
- {
-     uint32 millisecondTimer;
-@@ -546,6 +591,12 @@ void CGame::Process()
-     millisecondTimer = CTimer::GetCurrentTimeInMilleseconds();
-     CStreaming::Update();
-     millisecondTimer = CTimer::GetCurrentTimeInMilleseconds() - millisecondTimer;
-+    // side-by-side scene hook: $GTASA_SCENE_REPEATABLE takes the streamer's and the population's wall-clock time as 0,
-+    // so PC's budgets below (peds added only after a streaming update under 4 ms, cars only after a population update
-+    // under 4 ms) never follow the machine's speed or load
-+    static int repeatable = getenv("GTASA_SCENE_REPEATABLE") ? 1 : 0;
-+    if (repeatable)
-+        millisecondTimer = 0;
+@@ -500,6 +502,22 @@ void CGame::InitialiseWhenRestarting() {
  
-     CCutsceneMgr::Update();
- 
-@@ -596,6 +647,8 @@ void CGame::Process()
-             millisecondTimer = CTimer::GetCurrentTimeInMilleseconds();
-             CPopulation::Update(true);
-             millisecondTimer = CTimer::GetCurrentTimeInMilleseconds() - millisecondTimer;
-+            if (repeatable)
-+                millisecondTimer = 0;
-         }
-         else
-         {
-@@ -705,6 +758,524 @@ void CGame::Process()
-     }
- 
-     CWaterLevel::PreRenderWater();
-+
-+    static int loadedAt = -1;  // the scene hook's load report: the game time it waits from, -2 once made
-+    do  // the load report of the scene hook
-+    {
-+        if (!getenv("GTASA_LOAD_SLOT") || FindPlayerPed() == NULL || loadedAt == -2)
-+            break;
-+        if (loadedAt < 0)
-+            loadedAt = (int)CTimer::m_snTimeInMilliseconds;
-+        if ((int)CTimer::m_snTimeInMilliseconds - loadedAt < 4000)
-+            break;
-+        loadedAt = -2;
-+        char line[256];
-+        sprintf(line, "loaded player %.2f %.2f %.2f area %d clock %d:%02d day %d money %d", FindPlayerCoors().x,
-+                FindPlayerCoors().y, FindPlayerCoors().z, (int)FindPlayerPed()->GetAreaCode(),
-+                (int)CClock::ms_nGameClockHours, (int)CClock::ms_nGameClockMinutes, (int)CClock::ms_nGameClockDays,
-+                (int)CWorld::Players[0].Score);
-+        fprintf(stderr, "scene: %s\n", line);
+     if (CGenericGameStorage::GenericLoad(bWrongVersion)) {
+       CTrain::InitTrains();
++      // side-by-side scene hook: $GTASA_SAVE_AFTER_LOAD, the save loaded and
++      // written again at once, as GenericSave writes it, into slot 8
++      // (GTASAsf8.b), before a frame has run (tools/save-roundtrip.py full,
++      // #5854)
++      if (getenv("GTASA_SAVE_AFTER_LOAD")) {
++        CGenericGameStorage::MakeValidSaveName(7);
++        bool saved = CGenericGameStorage::GenericSave(7);
 +        const char *ready = getenv("GTASA_SCENE_READY");
 +        FILE *file = ready ? fopen(ready, "w") : NULL;
-+        if (file)
-+        {
++        if (file) {
++          fprintf(file, "saved after load %d\n", (int)saved);
++          fclose(file);
++        }
++        fprintf(stderr, "scene: saved after load: %d\n", (int)saved);
++        exit(saved ? 0 : 1);
++      }
+     } else {
+       int i;
+       const int WaitLoopNumIterations = 50;
+@@ -539,6 +557,47 @@ void CGame::InitialiseWhenRestarting() {
+   D3DPoolsSetEnabled(1);
+ }
+ 
++// ---- side-by-side scene hook (port/linux/tools/scene-hook.patch, never
++// committed to src/) ----
++#include "../Control/commands.h"
++#include "../SaveLoad/pcsave.h"
++#include "Stats.h"
++#include <stdio.h>
++#include <stdlib.h>
++#include <windows.h> // GetTickCount, for the frame rate
++RwBool RwGrabScreen(RwCamera *camera,
++                    RwChar *filename); // Main.cpp: the front buffer to a BMP
++                                       // ($GTASA_SCENE_SHOT)
++// $GTASA_SCENE: "camX camY camZ lookX lookY lookZ hour minute weather pedX pedY
++// pedZ pedHeading carModel carX carY carZ carHeading colour1 colour2 [area
++// [hud]]" (area: an interior's, 0 when left out; hud 1: the HUD stays). Once
++// the intro's cutscenes are skipped and none has run for 30 frames: the scene
++// is loaded around the camera, the player put at ped*, the car (carModel 0:
++// none) made there with its colours, and from then on every frame the clock,
++// the weather, the camera, no peds or cars, no HUD. $GTASA_SCENE_READY names a
++// file written with "applied <frame>" then, and "ready <frame> <fps>" once
++// $GTASA_SCENE_FRAMES (default 200) frames and $GTASA_SCENE_SETTLE_MS (default
++// 15000) ms of game time have gone since: fps is the real frame rate
++// (GetTickCount) over the second half of those frames, the frame limiter off
++// from applied. The game time lets CPostEffects::Render's extraMultiplierLocal
++// settle (#4792): it follows the player's lighting at 0.0005 a time step, so
++// its whole range (0-0.35, the colour filter's extra brightness 2x-1x) takes 14
++// s of game time, and 200 frames at a GPU's 110 fps are 2 s. The player's money
++// is 4464 from then on. $GTASA_SAVE_SLOT (0-7): after ready, the mission
++// scripts are ended, and 20 frames later the game is saved there (as the save
++// menu's C_PcSave::SaveSlot); the file says "saved <error code>".
++// $GTASA_LOAD_SLOT (CMenuManager::Process): the main menu loads that slot at
++// once, as its load screen does; 4 s of game time into the game the file says
++// "loaded" with the player's position, area, the clock and the money.
++// $GTASA_START_MISSION (a mission's index in main.scm or its SCRIPT_NAME, with
++// $GTASA_LOAD_SLOT): once the save is in play and no mission runs, the mission
++// is started as its trigger in main.scm starts it ($ONMISSION set, then
++// LOAD_AND_LAUNCH_MISSION_INTERNAL through the command's handler);
++// $GTASA_START_MISSION_AT "x y z heading [car model]" puts the player on the
++// trigger's marker in the main map first (in a new car of that model). The file
++// says "mission ... started" and "mission ... ended". $GTASA_SKIP_CUTSCENES
++// skips every cutscene as the skip button does.
++
+ void CGame::Process() {
+   uint32 millisecondTimer;
+ 
+@@ -549,6 +608,13 @@ void CGame::Process() {
+   millisecondTimer = CTimer::GetCurrentTimeInMilleseconds();
+   CStreaming::Update();
+   millisecondTimer = CTimer::GetCurrentTimeInMilleseconds() - millisecondTimer;
++  // side-by-side scene hook: $GTASA_SCENE_REPEATABLE takes the streamer's and
++  // the population's wall-clock time as 0, so PC's budgets below (peds added
++  // only after a streaming update under 4 ms, cars only after a population
++  // update under 4 ms) never follow the machine's speed or load
++  static int repeatable = getenv("GTASA_SCENE_REPEATABLE") ? 1 : 0;
++  if (repeatable)
++    millisecondTimer = 0;
+ 
+   CCutsceneMgr::Update();
+ 
+@@ -598,6 +664,8 @@ void CGame::Process() {
+       CPopulation::Update(true);
+       millisecondTimer =
+           CTimer::GetCurrentTimeInMilleseconds() - millisecondTimer;
++      if (repeatable)
++        millisecondTimer = 0;
+     } else {
+       CPopulation::Update(false);
+     }
+@@ -705,6 +773,561 @@ void CGame::Process() {
+   }
+ 
+   CWaterLevel::PreRenderWater();
++
++  static int loadedAt = -1; // the scene hook's load report: the game time it
++                            // waits from, -2 once made
++  do                        // the load report of the scene hook
++  {
++    if (!getenv("GTASA_LOAD_SLOT") || FindPlayerPed() == NULL || loadedAt == -2)
++      break;
++    if (loadedAt < 0)
++      loadedAt = (int)CTimer::m_snTimeInMilliseconds;
++    if ((int)CTimer::m_snTimeInMilliseconds - loadedAt < 4000)
++      break;
++    loadedAt = -2;
++    char line[256];
++    sprintf(
++        line,
++        "loaded player %.2f %.2f %.2f area %d clock %d:%02d day %d money %d",
++        FindPlayerCoors().x, FindPlayerCoors().y, FindPlayerCoors().z,
++        (int)FindPlayerPed()->GetAreaCode(), (int)CClock::ms_nGameClockHours,
++        (int)CClock::ms_nGameClockMinutes, (int)CClock::ms_nGameClockDays,
++        (int)CWorld::Players[0].Score);
++    fprintf(stderr, "scene: %s\n", line);
++    const char *ready = getenv("GTASA_SCENE_READY");
++    FILE *file = ready ? fopen(ready, "w") : NULL;
++    if (file) {
++      fprintf(file, "%s\n", line);
++      fclose(file);
++    }
++  } while (0);
++  do // the mission start of the scene hook ($GTASA_START_MISSION), as a
++     // mission's trigger in main.scm starts it
++  {
++    static int step = 0, index = -1, claimedAt, startedAt, placed;
++    static char name[SCRIPT_TEXT_LABEL_LENGTH + 1];
++    static const char *waitingFor = "";
++    const char *want = getenv("GTASA_START_MISSION");
++    if (!want || step < 0 || FindPlayerPed() == NULL)
++      break;
++    if (step == 0 && !getenv("GTASA_LOAD_SLOT")) {
++      // a new game's start-up launches its own missions (INITIAL, INITIL2,
++      // INTRO) whatever runs, and one in the mission script space then has its
++      // code read over (#4956: fpsDiff's crash in ProcessCommands0To99)
++      fprintf(stderr,
++              "scene: mission %s not started: a new game launches its own; "
++              "load a save "
++              "($GTASA_LOAD_SLOT)\n",
++              want);
++      step = -1;
++      break;
++    }
++    if (step == 0) {
++      // a number is the mission's index in main.scm's table
++      // (LOAD_AND_LAUNCH_MISSION_INTERNAL's); a name is looked for in each
++      // mission's SCRIPT_NAME, within its first 1 KB (any case)
++      if (want[0] >= '0' && want[0] <= '9')
++        index = atoi(want);
++      CFileMgr::ChangeDir("\\");
++      CFileMgr::SetDir("");
++      s_native id = CFileMgr::OpenFile("data\\script\\main.scm", "rb");
++      for (int i = 0; id > 0 && i < CTheScripts::NumberOfMissionScripts &&
++                      (index < 0 || name[0] == '\0');
++           i++) {
++        if (index >= 0 && i != index)
++          continue;
++        static UInt8 head[1024];
++        CFileMgr::Seek(id, CTheScripts::MultiScriptArray[i].StartOfScriptIndex,
++                       0);
++        int got = CFileMgr::Read(id, (char *)head, sizeof(head));
++        for (int k = 0; k + 3 + SCRIPT_TEXT_LABEL_LENGTH <= got; k++) {
++          if (head[k] != (COMMAND_SCRIPT_NAME & 0xff) ||
++              head[k + 1] != (COMMAND_SCRIPT_NAME >> 8) ||
++              head[k + 2] != ARGLIST_TEXT_LABEL)
++            continue;
++          char found[SCRIPT_TEXT_LABEL_LENGTH + 1];
++          memcpy(found, &head[k + 3], SCRIPT_TEXT_LABEL_LENGTH);
++          found[SCRIPT_TEXT_LABEL_LENGTH] = '\0';
++          if (index < 0 && _stricmp(found, want) != 0)
++            break;
++          index = i;
++          strcpy(name, found);
++          break;
++        }
++      }
++      if (id > 0)
++        CFileMgr::CloseFile(id);
++      if (index < 0 || index >= CTheScripts::NumberOfMissionScripts) {
++        fprintf(stderr, "scene: no mission %s in main.scm's %d\n", want,
++                (int)CTheScripts::NumberOfMissionScripts);
++        step = -1;
++        break;
++      }
++      step = 1;
++    }
++    // the trigger's commands are run through their own handlers, as a script's
++    // lines, by a script of the hook's
++    static CRunningScript trigger;
++    static UInt8 code[16];
++    if (step == 1) {
++      // when a trigger would: the game in play (the save loaded and its report
++      // made, with $GTASA_LOAD_SLOT), no mission running ($ONMISSION 0, as
++      // every trigger tests it, and none in the mission script space), the
++      // player playing and able to start one (IS_PLAYER_PLAYING,
++      // CAN_PLAYER_START_MISSION), no cutscene
++      const char *why = NULL;
++      if (getenv("GTASA_SCENE"))
++        why = "no $GTASA_SCENE (its fixed camera and empty streets every "
++              "frame): start a mission from a save";
++      else if (getenv("GTASA_LOAD_SLOT") && loadedAt != -2)
++        why = "the save's load";
++      else if (CTheScripts::IsPlayerOnAMission() ||
++               CTheScripts::bAlreadyRunningAMissionScript)
++        why = "the mission running to end";
++      else if (CWorld::Players[0].PlayerState !=
++                   CPlayerInfo::PLAYERSTATE_PLAYING ||
++               !FindPlayerPed()->CanPlayerStartMission())
++        why = "the player to be able to start a mission";
++      else if (CCutsceneMgr::IsCutsceneRunning() ||
++               CCutsceneMgr::IsCutsceneProcessing())
++        why = "the cutscene";
++      if (why) {
++        if (strcmp(why, waitingFor) != 0)
++          fprintf(stderr, "scene: mission %d (%s) waits for %s\n", index, name,
++                  why);
++        waitingFor = why;
++        break;
++      }
++      // $GTASA_START_MISSION_AT "x y z heading [car]": the trigger's marker in
++      // the main map. A save is made in a safehouse, an interior, and a mission
++      // started from one keeps its area (SWEET1: the player in area 3 on Grove
++      // Street), so without it the player has to be in the main map
++      float at[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
++      const char *atText = getenv("GTASA_START_MISSION_AT");
++      int atCount = atText ? sscanf(atText, "%f %f %f %f %f", &at[0], &at[1],
++                                    &at[2], &at[3], &at[4])
++                           : 0;
++      if (atCount < 3 &&
++          (CGame::currArea != 0 || FindPlayerPed()->GetAreaCode() != 0)) {
++        fprintf(
++            stderr,
++            "scene: mission %d (%s) not started: the player is in an interior "
++            "(area %d); give "
++            "$GTASA_START_MISSION_AT, the trigger's place in the main map\n",
++            index, name, (int)FindPlayerPed()->GetAreaCode());
++        step = -1;
++        break;
++      }
++      // the trigger's SET_VAR_INT $ONMISSION 1 first: from here no trigger of
++      // main.scm's starts its own mission (the player put on SWEET's marker
++      // would start the save's next Sweet mission)
++      if (CTheScripts::OnAMissionFlag)
++        *(Int32 *)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = 1;
++      trigger.Init();
++      strcpy(trigger.ScriptName, "scenehk");
++      if (atCount >= 3) {
++        // the player put there in the main map, as the scene puts him (the
++        // area's buildings, the scene loaded around him), and 3 s of game time
++        // given before the start (he lands, the streets fill in). [car]: a car
++        // of that model made there (as the scene's) and the player warped into
++        // it (WARP_CHAR_INTO_CAR), for a trigger that wants him in one
++        // (CESAR1's IS_CHAR_IN_ANY_CAR and IS_CAR_LOW_RIDER)
++        CVector pos(at[0], at[1], at[2]);
++        CGame::currArea = 0;
++        CStreaming::RemoveBuildingsNotInArea(0);
++        FindPlayerPed()->SetAreaCode(0);
++        CTimeCycle::StopExtraColour(false);
++        CStreaming::LoadScene(pos);
++        FindPlayerPed()->Teleport(pos, false);
++        FindPlayerPed()->m_fCurrentHeading =
++            FindPlayerPed()->m_fDesiredHeading = at[3] * 3.14159265f / 180.0f;
++        FindPlayerPed()->SetHeading(at[3] * 3.14159265f / 180.0f);
++        CVehicle *car = atCount >= 5 && (int)at[4] != 0
++                            ? CCheat::VehicleCheat((int)at[4])
++                            : NULL;
++        if (car) {
++          car->Teleport(pos, true);
++          car->SetHeading(at[3] * 3.14159265f / 180.0f);
++          UInt16 op = COMMAND_WARP_CHAR_INTO_CAR;
++          Int32 args[2] = {CPools::GetPedRef(FindPlayerPed()),
++                           CPools::GetVehicleRef(car)};
++          memcpy(&code[0], &op, 2);
++          code[2] = ARGLIST_VALUE;
++          memcpy(&code[3], &args[0], 4);
++          code[7] = ARGLIST_VALUE;
++          memcpy(&code[8], &args[1], 4);
++          trigger.BaseAddressOfThisScript = trigger.PCPointer = code;
++          trigger.ProcessOneCommand();
++        }
++        CStreaming::LoadScene(pos);
++        placed = 1;
++        fprintf(stderr,
++                "scene: mission %d (%s): the player put at %.2f %.2f %.2f%s\n",
++                index, name, at[0], at[1], at[2], car ? " in a car" : "");
++      }
++      claimedAt = (int)CTimer::m_snTimeInMilliseconds;
++      step = 2;
++      break;
++    }
++    if (step == 2) {
++      if (placed && (int)CTimer::m_snTimeInMilliseconds - claimedAt < 3000)
++        break;
++      // the trigger's LOAD_AND_LAUNCH_MISSION_INTERNAL through the command's
++      // own handler (script6.cpp: the mission read from main.scm, or a mission
++      // pack's SCR.SCM, after the main script, its locals wiped, the script
++      // started as the one mission)
++      UInt16 op = COMMAND_LOAD_AND_LAUNCH_MISSION_INTERNAL;
++      Int32 arg = index;
++      memcpy(&code[0], &op, 2);
++      code[2] = ARGLIST_VALUE;
++      memcpy(&code[3], &arg, 4);
++      trigger.BaseAddressOfThisScript = trigger.PCPointer = code;
++      trigger.ProcessOneCommand();
++      startedAt = (int)CTimer::m_FrameCounter;
++      step = 3;
++      char line[128];
++      sprintf(line, "mission %d %s started at frame %d, game time %u", index,
++              name, startedAt, CTimer::m_snTimeInMilliseconds);
++      fprintf(stderr, "scene: %s\n", line);
++      const char *ready = getenv("GTASA_SCENE_READY");
++      FILE *file = ready ? fopen(ready, "w") : NULL;
++      if (file) {
++        fprintf(file, "%s\n", line);
++        fclose(file);
++      }
++      break;
++    }
++    if (step == 3 && !CTheScripts::bAlreadyRunningAMissionScript) {
++      // its MISSION_HAS_FINISHED: passed, failed (the player wasted or busted
++      // too) or ended as the mission does
++      step = -1;
++      char line[128];
++      sprintf(line,
++              "mission %d %s ended at frame %d, game time %u, %d frames after "
++              "its start",
++              index, name, (int)CTimer::m_FrameCounter,
++              CTimer::m_snTimeInMilliseconds,
++              (int)CTimer::m_FrameCounter - startedAt);
++      fprintf(stderr, "scene: %s\n", line);
++      const char *ready = getenv("GTASA_SCENE_READY");
++      FILE *file = ready ? fopen(ready, "w") : NULL;
++      if (file) {
++        fprintf(file, "%s\n", line);
++        fclose(file);
++      }
++    }
++  } while (0);
++  do // the scene hook (in place: the non-matching link places no new function)
++  {
++    static int parsed = 0;
++    static float v[22]; // v[20]: the area (0, the main map, when not given);
++                        // v[21]: 1 keeps the HUD
++    static int quiet = 0, applied = -1, readyAt = -1;
++    static uint32 appliedTime;
++    static CVehicle *car = NULL;
++    if (parsed == 0) {
++      const char *spec = getenv("GTASA_SCENE");
++      parsed = spec && sscanf(spec,
++                              "%f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f "
++                              "%f %f %f %f %f %f",
++                              &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6],
++                              &v[7], &v[8], &v[9], &v[10], &v[11], &v[12],
++                              &v[13], &v[14], &v[15], &v[16], &v[17], &v[18],
++                              &v[19], &v[20], &v[21]) >= 20
++                   ? 1
++                   : -1;
++    }
++    if (parsed < 0 || FindPlayerPed() == NULL)
++      break;
++    if (applied < 0) {
++      // the new game's intro cutscene starts 3.1 s of game time in: the scene
++      // waits for it to be skipped and cleaned up (a cutscene started under the
++      // hook's fixed camera can't be skipped: SkipCutscene wants the flyby
++      // camera, so it ran on behind every scene, CPostEffects' m_bInCutscene
++      // set: no night or infrared vision, #4735), or for 1000 quiet frames and
++      // 10 s of game time if none comes. The frames alone came before the
++      // cutscene from about 325 fps: it then started under the scene, held the
++      // player's controls (DISABLE_CONTROLS_CUTSCENES: a plane braked and held
++      // to 14 m/s) and took CJ out of a vehicle (#4956)
++      static int cutsceneSeen = 0;
++      static uint32 quietSince;
++      if (CCutsceneMgr::IsCutsceneRunning() ||
++          CCutsceneMgr::IsCutsceneProcessing())
++        cutsceneSeen = 1, quiet = 0;
++      else if (quiet++ == 0)
++        quietSince = CTimer::m_snTimeInMilliseconds;
++      if (quiet < (cutsceneSeen ? 100 : 1000) ||
++          (!cutsceneSeen &&
++           CTimer::m_snTimeInMilliseconds - quietSince < 10000))
++        break;
++      CVector cam(v[0], v[1], v[2]);
++      CStreaming::LoadScene(cam);
++      FindPlayerPed()->Teleport(CVector(v[9], v[10], v[11]), false);
++      FindPlayerPed()->m_fCurrentHeading = FindPlayerPed()->m_fDesiredHeading =
++          v[12] * 3.14159265f / 180.0f;
++      FindPlayerPed()->SetHeading(v[12] * 3.14159265f / 180.0f);
++      if ((int)v[13] != 0) {
++        car = CCheat::VehicleCheat((int)v[13]);
++        if (car) {
++          car->Teleport(CVector(v[14], v[15], v[16]), true);
++          car->SetHeading(v[17] * 3.14159265f / 180.0f);
++          car->m_colour1 = (uint8)v[18];
++          car->m_colour2 = (uint8)v[19];
++        }
++      }
++      CStreaming::LoadScene(cam);
++      applied = (int)CTimer::m_FrameCounter;
++      appliedTime = CTimer::m_snTimeInMilliseconds;
++      fprintf(stderr, "scene: applied at frame %d\n", applied);
++      const char *ready = getenv("GTASA_SCENE_READY");
++      FILE *file = ready ? fopen(ready, "w") : NULL;
++      if (file) {
++        fprintf(file, "applied %d\n", applied);
++        fclose(file);
++      }
++    }
++    CClock::SetGameClock((uint8)v[6], (uint8)v[7], 0);
++    CWeather::ForceWeatherNow((Int16)v[8]);
++    CPopulation::PedDensityMultiplier = 0.0f;
++    CWorld::Players[0].Score = CWorld::Players[0].DisplayScore = 4464;
++    CCarCtrl::CarDensityMultiplier = 0.0f;
++    FrontEndMenuManager.m_PrefsFrameLimiter = false; // for the frame rate
++    // $GTASA_SCENE_FPS: the real frame rate held at most this from applied, by
++    // waiting here (another machine's rate on a fast one: the rain's haze and
++    // splashes are added once a frame, so grove-rain goes with it, #4799)
++    if (const char *capText = getenv("GTASA_SCENE_FPS")) {
++      static double
++          next; // GetTickCount's milliseconds, with the period's fraction kept
++      const double period = 1000.0 / atof(capText);
++      if (applied >= 0 && period > 0.0) {
++        double now = (double)GetTickCount();
++        if (next < now - period)
++          next = now;
++        while ((double)GetTickCount() < next)
++          Sleep(0);
++        next += period;
++      }
++    }
++    if (v[21] == 0.0f) {
++      CHud::m_Wants_To_Draw_Hud = false;
++      CHud::bScriptDontDisplayRadar = true;
++      CTheScripts::bDisplayHud = false;
++    }
++    // the scene's area (the intro is in an interior's area): the main map's, 0,
++    // or an interior's
++    if (CGame::currArea != (int)v[20] ||
++        FindPlayerPed()->GetAreaCode() != (int)v[20]) {
++      CGame::currArea = (int)v[20];
++      CStreaming::RemoveBuildingsNotInArea((int)v[20]);
++      FindPlayerPed()->SetAreaCode((int)v[20]);
++      CTimeCycle::StopExtraColour(false);
++      CStreaming::LoadScene(CVector(v[0], v[1], v[2]));
++    }
++    // $GTASA_SCENE_FX: here for the world's pass (night and infrared vision's
++    // lights and colours); every effect is forced again at the start of
++    // CPostEffects::Render
++    if (const char *fx = getenv("GTASA_SCENE_FX")) {
++      CPostEffects::m_bNightVision = strcmp(fx, "night") == 0;
++      CPostEffects::m_bInfraredVision = strcmp(fx, "infrared") == 0;
++      CPostEffects::m_bHeatHazeFX = strcmp(fx, "heathaze") == 0;
++      CPostEffects::m_bSpeedFXTestMode = strcmp(fx, "speed") == 0;
++      CPostEffects::m_bDarknessFilter = strcmp(fx, "darkness") == 0;
++    }
++    TheCamera.SetWideScreenOff();
++    TheCamera.Fade(0.0f, CCamera::FADE_IN);
++    CMessages::ClearMessages(false);
++    CHud::GetRidOfAllHudMessages(false); // the intro mission's help text and
++                                         // the zone's name, now it plays on
++    CHud::bScriptDontDisplayAreaName = true;
++    // the intro mission flashes the radar (FLASH_HUD_OBJECT 8): CHud::DrawRadar
++    // draws it on 8 frames of 16 only, so whether a grabbed frame had it was
++    // down to the frame it was grabbed at (#4791: grove-hud's radar was missing
++    // in the slower builds and drawn in the faster ones)
++    CHud::m_ItemToFlash = -1;
++    TheCamera.SetCamPositionForFixedMode(CVector(v[0], v[1], v[2]),
++                                         CVector(0.0f, 0.0f, 0.0f));
++    TheCamera.TakeControlNoEntity(CVector(v[3], v[4], v[5]),
++                                  CCamera::TRANS_JUMP_CUT, 1);
++    static int frames = -1;
++    if (frames < 0) {
++      const char *f = getenv("GTASA_SCENE_FRAMES");
++      frames = f ? atoi(f) : 200;
++    }
++    static int settle = -1;
++    if (settle < 0) {
++      const char *f = getenv("GTASA_SCENE_SETTLE_MS");
++      settle = f ? atoi(f) : 15000;
++    }
++    static int saveWait = 0;
++    if (readyAt >= 0 && (int)CTimer::m_FrameCounter > readyAt &&
++        saveWait >= 0 && getenv("GTASA_SAVE_SLOT")) {
++      // a save can only be made off a mission (the savehouses' rule: one made
++      // in one crashes the game that loads it): the new game's mission scripts
++      // are ended as their TERMINATE_THIS_SCRIPT does, their mission cleaned up
++      // and the on-a-mission flag cleared, and the game saved 20 frames later
++      bool ended = false;
++      for (CRunningScript *script = CTheScripts::pActiveScripts, *next; script;
++           script = next) {
++        next = script->pNext;
++        if (script->ThisMustBeTheOnlyMissionRunning) {
++          script->RemoveScriptFromList(&CTheScripts::pActiveScripts);
++          script->AddScriptToList(&CTheScripts::pIdleScripts);
++          script->ShutdownThisScript();
++          ended = true;
++        }
++      }
++      if (ended || CTheScripts::IsPlayerOnAMission()) {
++        CTheScripts::MissionCleanUp.Process();
++        CTheScripts::bAlreadyRunningAMissionScript = FALSE;
++        if (CTheScripts::OnAMissionFlag)
++          *(Int32 *)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = 0;
++        fprintf(stderr, "scene: the mission ended for the save\n");
++        saveWait = 0;
++      } else
++        saveWait++;
++    }
++    if (saveWait == 20) {
++      saveWait = -1;
++      // $GTASA_SAVE_STATE (#5854): more in the save than a new game has, for
++      // tools/save-roundtrip.py's reference saves: "garage" the scene's car
++      // stored in the first safehouse's garage, "gangs" gang strengths in every
++      // zone info, "tags" Grove Street's tags sprayed, "stats" some stats, the
++      // score and a weapon
++      if (const char *state = getenv("GTASA_SAVE_STATE")) {
++        if (strstr(state, "garage"))
++          for (int i = 0; i < CPools::GetVehiclePool().GetSize(); i++)
++            if (CVehicle *car = CPools::GetVehiclePool().GetSlot(i)) {
++              CGarages::aCarsInSafeHouse[0][0].StoreCar(car);
++              break;
++            }
++        if (strstr(state, "gangs"))
++          for (int i = 0; i < CTheZones::TotalNumberOfZoneInfos; i++)
++            CTheZones::ZoneInfoArray[i].aGangStrengths[i % 10] =
++                (UInt8)(10 + i % 50);
++        if (strstr(state, "tags")) {
++          CRect grove(2300.0f, -1800.0f, 2600.0f, -1600.0f);
++          CTagManager::SetAlphaInArea(grove, 255);
++        }
++        if (strstr(state, "stats")) {
++          CStats::SetStatValue(PEOPLE_KILLED_BY_PLAYER, 42.0f);
++          CStats::IncrementStat(TOTAL_PROGRESS, 3.0f);
++          CStats::RegisterMissionAttempted(3);
++          CWorld::Players[0].Score = 123456;
++          FindPlayerPed()->GiveWeapon(WEAPONTYPE_AK47, 300, false);
++        }
++        fprintf(stderr, "scene: save state %s\n", state);
++      }
++      int code = PcSaveHelper.SaveSlot((int8)atoi(getenv("GTASA_SAVE_SLOT")));
++      const char *ready = getenv("GTASA_SCENE_READY");
++      FILE *file = ready ? fopen(ready, "w") : NULL;
++      if (file) {
++        fprintf(file, "saved %d\n", code);
++        fclose(file);
++      }
++      fprintf(stderr, "scene: saved in slot %s: %d\n",
++              getenv("GTASA_SAVE_SLOT"), code);
++    }
++    static DWORD rateStart;
++    static float fps;
++    if (applied >= 0 &&
++        (int)CTimer::m_FrameCounter - applied == frames - frames / 2)
++      rateStart = GetTickCount();
++    if (applied >= 0 && (int)CTimer::m_FrameCounter - applied == frames) {
++      float ms = (float)(GetTickCount() - rateStart);
++      fps = ms > 0.0f ? (float)(frames / 2) * 1000.0f / ms : 0.0f;
++    }
++    if (applied >= 0 && readyAt < 0 &&
++        (int)CTimer::m_FrameCounter - applied >= frames &&
++        CTimer::m_snTimeInMilliseconds - appliedTime >= (uint32)settle) {
++      readyAt = (int)CTimer::m_FrameCounter;
++      const char *ready = getenv("GTASA_SCENE_READY");
++      FILE *file = ready ? fopen(ready, "w") : NULL;
++      if (file) {
++        fprintf(file, "ready %d %.2f\n", (int)CTimer::m_FrameCounter, fps);
++        fclose(file);
++      }
++      fprintf(stderr, "scene: %.2f fps over frames %d-%d after applied\n", fps,
++              frames - frames / 2, frames);
++      if (getenv("GTASA_SCENE_SHOT")) // Windows runs: the frame as D3D9
++                                      // presented it (GetFrontBufferData)
++        fprintf(stderr, "scene: shot %d\n",
++                (int)RwGrabScreen(Scene.camera,
++                                  (RwChar *)getenv("GTASA_SCENE_SHOT")));
++      fprintf(stderr,
++              "scene: ready at frame %d, area %d, player %.1f %.1f %.1f, "
++              "camera %.1f %.1f %.1f\n",
++              (int)CTimer::m_FrameCounter, (int)CGame::currArea,
++              FindPlayerCoors().x, FindPlayerCoors().y, FindPlayerCoors().z,
++              TheCamera.GetPosition().x, TheCamera.GetPosition().y,
++              TheCamera.GetPosition().z);
++    }
++    // $GTASA_SCENE_MODES "WxH,WxH,...": resolution changes in play after ready,
++    // each as the menu's resolution entry makes it (Frontend_PC.cpp:
++    // m_PrefsResolution, CSettings__SetCurrentVideoMode,
++    // CPostEffects::DoScreenModeDependentInitializations; the first full-screen
++    // 32-bit mode of that size), $GTASA_SCENE_MODE_FRAMES (default 300) frames
++    // apart. 120 frames after each, "mode <n> WxH camera WxH" in
++    // $GTASA_SCENE_READY and the frame (RwGrabScreen) in $GTASA_SCENE_SHOT with
++    // "-WxH" before its extension
++    static int modeStep = 0, modeAt = -1;
++    const char *modes = getenv("GTASA_SCENE_MODES");
++    if (modes && readyAt >= 0) {
++      int gap = getenv("GTASA_SCENE_MODE_FRAMES")
++                    ? atoi(getenv("GTASA_SCENE_MODE_FRAMES"))
++                    : 300;
++      if (modeAt < 0)
++        modeAt = readyAt;
++      const char *entry = modes;
++      for (int i = 0; i < modeStep && entry; i++)
++        entry = strchr(entry, ',') ? strchr(entry, ',') + 1 : NULL;
++      int w = 0, h = 0;
++      if (entry && sscanf(entry, "%dx%d", &w, &h) == 2) {
++        int since = (int)CTimer::m_FrameCounter - modeAt;
++        if (since == gap) {
++          RwVideoMode vm;
++          int found = -1;
++          for (int i = 0; i < RwEngineGetNumVideoModes() && found < 0; i++) {
++            RwEngineGetVideoModeInfo(&vm, i);
++            if (vm.width == w && vm.height == h && vm.depth == 32 &&
++                (vm.flags & rwVIDEOMODEEXCLUSIVE))
++              found = i;
++          }
++          fprintf(stderr, "scene: mode %dx%d is %d\n", w, h, found);
++          if (found >= 0) {
++            FrontEndMenuManager.m_PrefsResolution =
++                FrontEndMenuManager.m_PrefsResolutionDisp = found;
++            CSettings__SetCurrentVideoMode(found);
++            CPostEffects::DoScreenModeDependentInitializations();
++          }
++        } else if (since == gap + 120) {
++          RwRaster *raster = RwCameraGetRaster(Scene.camera);
++          char line[128];
++          sprintf(line, "mode %d %dx%d camera %dx%d", modeStep, w, h,
++                  (int)RwRasterGetWidth(raster),
++                  (int)RwRasterGetHeight(raster));
++          fprintf(stderr, "scene: %s\n", line);
++          const char *ready = getenv("GTASA_SCENE_READY");
++          FILE *file = ready ? fopen(ready, "w") : NULL;
++          if (file) {
 +            fprintf(file, "%s\n", line);
 +            fclose(file);
++          }
++          if (const char *shot = getenv("GTASA_SCENE_SHOT")) {
++            char path[260];
++            strncpy(path, shot, sizeof(path) - 16);
++            path[sizeof(path) - 16] = '\0';
++            char *dot = strrchr(path, '.');
++            char ext[16];
++            strcpy(ext, dot ? dot : "");
++            sprintf(dot ? dot : path + strlen(path), "-%dx%d%s", w, h, ext);
++            RwGrabScreen(Scene.camera, path);
++          }
++          modeStep++;
++          modeAt = (int)CTimer::m_FrameCounter;
 +        }
-+    } while (0);
-+    do  // the mission start of the scene hook ($GTASA_START_MISSION), as a mission's trigger in main.scm starts it
-+    {
-+        static int step = 0, index = -1, claimedAt, startedAt, placed;
-+        static char name[SCRIPT_TEXT_LABEL_LENGTH + 1];
-+        static const char *waitingFor = "";
-+        const char *want = getenv("GTASA_START_MISSION");
-+        if (!want || step < 0 || FindPlayerPed() == NULL)
-+            break;
-+        if (step == 0 && !getenv("GTASA_LOAD_SLOT"))
-+        {
-+            // a new game's start-up launches its own missions (INITIAL, INITIL2, INTRO) whatever runs, and one in the
-+            // mission script space then has its code read over (#4956: fpsDiff's crash in ProcessCommands0To99)
-+            fprintf(stderr, "scene: mission %s not started: a new game launches its own; load a save "
-+                            "($GTASA_LOAD_SLOT)\n",
-+                    want);
-+            step = -1;
-+            break;
-+        }
-+        if (step == 0)
-+        {
-+            // a number is the mission's index in main.scm's table (LOAD_AND_LAUNCH_MISSION_INTERNAL's); a name is
-+            // looked for in each mission's SCRIPT_NAME, within its first 1 KB (any case)
-+            if (want[0] >= '0' && want[0] <= '9')
-+                index = atoi(want);
-+            CFileMgr::ChangeDir("\\");
-+            CFileMgr::SetDir("");
-+            s_native id = CFileMgr::OpenFile("data\\script\\main.scm", "rb");
-+            for (int i = 0; id > 0 && i < CTheScripts::NumberOfMissionScripts && (index < 0 || name[0] == '\0'); i++)
-+            {
-+                if (index >= 0 && i != index)
-+                    continue;
-+                static UInt8 head[1024];
-+                CFileMgr::Seek(id, CTheScripts::MultiScriptArray[i].StartOfScriptIndex, 0);
-+                int got = CFileMgr::Read(id, (char *)head, sizeof(head));
-+                for (int k = 0; k + 3 + SCRIPT_TEXT_LABEL_LENGTH <= got; k++)
-+                {
-+                    if (head[k] != (COMMAND_SCRIPT_NAME & 0xff) || head[k + 1] != (COMMAND_SCRIPT_NAME >> 8) ||
-+                        head[k + 2] != ARGLIST_TEXT_LABEL)
-+                        continue;
-+                    char found[SCRIPT_TEXT_LABEL_LENGTH + 1];
-+                    memcpy(found, &head[k + 3], SCRIPT_TEXT_LABEL_LENGTH);
-+                    found[SCRIPT_TEXT_LABEL_LENGTH] = '\0';
-+                    if (index < 0 && _stricmp(found, want) != 0)
-+                        break;
-+                    index = i;
-+                    strcpy(name, found);
-+                    break;
-+                }
-+            }
-+            if (id > 0)
-+                CFileMgr::CloseFile(id);
-+            if (index < 0 || index >= CTheScripts::NumberOfMissionScripts)
-+            {
-+                fprintf(stderr, "scene: no mission %s in main.scm's %d\n", want,
-+                        (int)CTheScripts::NumberOfMissionScripts);
-+                step = -1;
-+                break;
-+            }
-+            step = 1;
-+        }
-+        // the trigger's commands are run through their own handlers, as a script's lines, by a script of the hook's
-+        static CRunningScript trigger;
-+        static UInt8 code[16];
-+        if (step == 1)
-+        {
-+            // when a trigger would: the game in play (the save loaded and its report made, with $GTASA_LOAD_SLOT), no
-+            // mission running ($ONMISSION 0, as every trigger tests it, and none in the mission script space), the
-+            // player playing and able to start one (IS_PLAYER_PLAYING, CAN_PLAYER_START_MISSION), no cutscene
-+            const char *why = NULL;
-+            if (getenv("GTASA_SCENE"))
-+                why = "no $GTASA_SCENE (its fixed camera and empty streets every frame): start a mission from a save";
-+            else if (getenv("GTASA_LOAD_SLOT") && loadedAt != -2)
-+                why = "the save's load";
-+            else if (CTheScripts::IsPlayerOnAMission() || CTheScripts::bAlreadyRunningAMissionScript)
-+                why = "the mission running to end";
-+            else if (CWorld::Players[0].PlayerState != CPlayerInfo::PLAYERSTATE_PLAYING ||
-+                     !FindPlayerPed()->CanPlayerStartMission())
-+                why = "the player to be able to start a mission";
-+            else if (CCutsceneMgr::IsCutsceneRunning() || CCutsceneMgr::IsCutsceneProcessing())
-+                why = "the cutscene";
-+            if (why)
-+            {
-+                if (strcmp(why, waitingFor) != 0)
-+                    fprintf(stderr, "scene: mission %d (%s) waits for %s\n", index, name, why);
-+                waitingFor = why;
-+                break;
-+            }
-+            // $GTASA_START_MISSION_AT "x y z heading [car]": the trigger's marker in the main map. A save is made in a
-+            // safehouse, an interior, and a mission started from one keeps its area (SWEET1: the player in area 3 on
-+            // Grove Street), so without it the player has to be in the main map
-+            float at[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-+            const char *atText = getenv("GTASA_START_MISSION_AT");
-+            int atCount = atText ? sscanf(atText, "%f %f %f %f %f", &at[0], &at[1], &at[2], &at[3], &at[4]) : 0;
-+            if (atCount < 3 && (CGame::currArea != 0 || FindPlayerPed()->GetAreaCode() != 0))
-+            {
-+                fprintf(stderr, "scene: mission %d (%s) not started: the player is in an interior (area %d); give "
-+                                "$GTASA_START_MISSION_AT, the trigger's place in the main map\n",
-+                        index, name, (int)FindPlayerPed()->GetAreaCode());
-+                step = -1;
-+                break;
-+            }
-+            // the trigger's SET_VAR_INT $ONMISSION 1 first: from here no trigger of main.scm's starts its own mission
-+            // (the player put on SWEET's marker would start the save's next Sweet mission)
-+            if (CTheScripts::OnAMissionFlag)
-+                *(Int32 *)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = 1;
-+            trigger.Init();
-+            strcpy(trigger.ScriptName, "scenehk");
-+            if (atCount >= 3)
-+            {
-+                // the player put there in the main map, as the scene puts him (the area's buildings, the scene loaded
-+                // around him), and 3 s of game time given before the start (he lands, the streets fill in). [car]: a car of
-+                // that model made there (as the scene's) and the player warped into it (WARP_CHAR_INTO_CAR), for a
-+                // trigger that wants him in one (CESAR1's IS_CHAR_IN_ANY_CAR and IS_CAR_LOW_RIDER)
-+                CVector pos(at[0], at[1], at[2]);
-+                CGame::currArea = 0;
-+                CStreaming::RemoveBuildingsNotInArea(0);
-+                FindPlayerPed()->SetAreaCode(0);
-+                CTimeCycle::StopExtraColour(false);
-+                CStreaming::LoadScene(pos);
-+                FindPlayerPed()->Teleport(pos, false);
-+                FindPlayerPed()->m_fCurrentHeading = FindPlayerPed()->m_fDesiredHeading = at[3] * 3.14159265f / 180.0f;
-+                FindPlayerPed()->SetHeading(at[3] * 3.14159265f / 180.0f);
-+                CVehicle *car = atCount >= 5 && (int)at[4] != 0 ? CCheat::VehicleCheat((int)at[4]) : NULL;
-+                if (car)
-+                {
-+                    car->Teleport(pos, true);
-+                    car->SetHeading(at[3] * 3.14159265f / 180.0f);
-+                    UInt16 op = COMMAND_WARP_CHAR_INTO_CAR;
-+                    Int32 args[2] = {CPools::GetPedRef(FindPlayerPed()),
-+                                     CPools::GetVehicleRef(car)};
-+                    memcpy(&code[0], &op, 2);
-+                    code[2] = ARGLIST_VALUE;
-+                    memcpy(&code[3], &args[0], 4);
-+                    code[7] = ARGLIST_VALUE;
-+                    memcpy(&code[8], &args[1], 4);
-+                    trigger.BaseAddressOfThisScript = trigger.PCPointer = code;
-+                    trigger.ProcessOneCommand();
-+                }
-+                CStreaming::LoadScene(pos);
-+                placed = 1;
-+                fprintf(stderr, "scene: mission %d (%s): the player put at %.2f %.2f %.2f%s\n", index, name, at[0],
-+                        at[1], at[2], car ? " in a car" : "");
-+            }
-+            claimedAt = (int)CTimer::m_snTimeInMilliseconds;
-+            step = 2;
-+            break;
-+        }
-+        if (step == 2)
-+        {
-+            if (placed && (int)CTimer::m_snTimeInMilliseconds - claimedAt < 3000)
-+                break;
-+            // the trigger's LOAD_AND_LAUNCH_MISSION_INTERNAL through the command's own handler (script6.cpp: the
-+            // mission read from main.scm, or a mission pack's SCR.SCM, after the main script, its locals wiped, the
-+            // script started as the one mission)
-+            UInt16 op = COMMAND_LOAD_AND_LAUNCH_MISSION_INTERNAL;
-+            Int32 arg = index;
-+            memcpy(&code[0], &op, 2);
-+            code[2] = ARGLIST_VALUE;
-+            memcpy(&code[3], &arg, 4);
-+            trigger.BaseAddressOfThisScript = trigger.PCPointer = code;
-+            trigger.ProcessOneCommand();
-+            startedAt = (int)CTimer::m_FrameCounter;
-+            step = 3;
-+            char line[128];
-+            sprintf(line, "mission %d %s started at frame %d, game time %u", index, name, startedAt,
-+                    CTimer::m_snTimeInMilliseconds);
-+            fprintf(stderr, "scene: %s\n", line);
-+            const char *ready = getenv("GTASA_SCENE_READY");
-+            FILE *file = ready ? fopen(ready, "w") : NULL;
-+            if (file)
-+            {
-+                fprintf(file, "%s\n", line);
-+                fclose(file);
-+            }
-+            break;
-+        }
-+        if (step == 3 && !CTheScripts::bAlreadyRunningAMissionScript)
-+        {
-+            // its MISSION_HAS_FINISHED: passed, failed (the player wasted or busted too) or ended as the mission does
-+            step = -1;
-+            char line[128];
-+            sprintf(line, "mission %d %s ended at frame %d, game time %u, %d frames after its start", index, name,
-+                    (int)CTimer::m_FrameCounter, CTimer::m_snTimeInMilliseconds,
-+                    (int)CTimer::m_FrameCounter - startedAt);
-+            fprintf(stderr, "scene: %s\n", line);
-+            const char *ready = getenv("GTASA_SCENE_READY");
-+            FILE *file = ready ? fopen(ready, "w") : NULL;
-+            if (file)
-+            {
-+                fprintf(file, "%s\n", line);
-+                fclose(file);
-+            }
-+        }
-+    } while (0);
-+    do  // the scene hook (in place: the non-matching link places no new function)
-+    {
-+        static int parsed = 0;
-+        static float v[22];  // v[20]: the area (0, the main map, when not given); v[21]: 1 keeps the HUD
-+        static int quiet = 0, applied = -1, readyAt = -1;
-+        static uint32 appliedTime;
-+        static CVehicle *car = NULL;
-+        if (parsed == 0)
-+        {
-+            const char *spec = getenv("GTASA_SCENE");
-+            parsed = spec && sscanf(spec, "%f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f %f", &v[0],
-+                                    &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11], &v[12],
-+                                    &v[13], &v[14], &v[15], &v[16], &v[17], &v[18], &v[19], &v[20], &v[21]) >= 20 ? 1 : -1;
-+        }
-+        if (parsed < 0 || FindPlayerPed() == NULL)
-+            break;
-+        if (applied < 0)
-+        {
-+            // the new game's intro cutscene starts 3.1 s of game time in: the scene waits for it to be skipped and
-+            // cleaned up (a cutscene started under the hook's fixed camera can't be skipped: SkipCutscene wants the
-+            // flyby camera, so it ran on behind every scene, CPostEffects' m_bInCutscene set: no night or infrared
-+            // vision, #4735), or for 1000 quiet frames and 10 s of game time if none comes. The frames alone came
-+            // before the cutscene from about 325 fps: it then started under the scene, held the player's controls
-+            // (DISABLE_CONTROLS_CUTSCENES: a plane braked and held to 14 m/s) and took CJ out of a vehicle (#4956)
-+            static int cutsceneSeen = 0;
-+            static uint32 quietSince;
-+            if (CCutsceneMgr::IsCutsceneRunning() || CCutsceneMgr::IsCutsceneProcessing())
-+                cutsceneSeen = 1, quiet = 0;
-+            else if (quiet++ == 0)
-+                quietSince = CTimer::m_snTimeInMilliseconds;
-+            if (quiet < (cutsceneSeen ? 100 : 1000) ||
-+                (!cutsceneSeen && CTimer::m_snTimeInMilliseconds - quietSince < 10000))
-+                break;
-+            CVector cam(v[0], v[1], v[2]);
-+            CStreaming::LoadScene(cam);
-+            FindPlayerPed()->Teleport(CVector(v[9], v[10], v[11]), false);
-+            FindPlayerPed()->m_fCurrentHeading = FindPlayerPed()->m_fDesiredHeading = v[12] * 3.14159265f / 180.0f;
-+            FindPlayerPed()->SetHeading(v[12] * 3.14159265f / 180.0f);
-+            if ((int)v[13] != 0)
-+            {
-+                car = CCheat::VehicleCheat((int)v[13]);
-+                if (car)
-+                {
-+                    car->Teleport(CVector(v[14], v[15], v[16]), true);
-+                    car->SetHeading(v[17] * 3.14159265f / 180.0f);
-+                    car->m_colour1 = (uint8)v[18];
-+                    car->m_colour2 = (uint8)v[19];
-+                }
-+            }
-+            CStreaming::LoadScene(cam);
-+            applied = (int)CTimer::m_FrameCounter;
-+            appliedTime = CTimer::m_snTimeInMilliseconds;
-+            fprintf(stderr, "scene: applied at frame %d\n", applied);
-+            const char *ready = getenv("GTASA_SCENE_READY");
-+            FILE *file = ready ? fopen(ready, "w") : NULL;
-+            if (file)
-+            {
-+                fprintf(file, "applied %d\n", applied);
-+                fclose(file);
-+            }
-+        }
-+        CClock::SetGameClock((uint8)v[6], (uint8)v[7], 0);
-+        CWeather::ForceWeatherNow((Int16)v[8]);
-+        CPopulation::PedDensityMultiplier = 0.0f;
-+        CWorld::Players[0].Score = CWorld::Players[0].DisplayScore = 4464;
-+        CCarCtrl::CarDensityMultiplier = 0.0f;
-+        FrontEndMenuManager.m_PrefsFrameLimiter = false;  // for the frame rate
-+        // $GTASA_SCENE_FPS: the real frame rate held at most this from applied, by waiting here (another machine's
-+        // rate on a fast one: the rain's haze and splashes are added once a frame, so grove-rain goes with it, #4799)
-+        if (const char *capText = getenv("GTASA_SCENE_FPS"))
-+        {
-+            static double next;  // GetTickCount's milliseconds, with the period's fraction kept
-+            const double period = 1000.0 / atof(capText);
-+            if (applied >= 0 && period > 0.0)
-+            {
-+                double now = (double)GetTickCount();
-+                if (next < now - period)
-+                    next = now;
-+                while ((double)GetTickCount() < next)
-+                    Sleep(0);
-+                next += period;
-+            }
-+        }
-+        if (v[21] == 0.0f)
-+        {
-+            CHud::m_Wants_To_Draw_Hud = false;
-+            CHud::bScriptDontDisplayRadar = true;
-+            CTheScripts::bDisplayHud = false;
-+        }
-+        // the scene's area (the intro is in an interior's area): the main map's, 0, or an interior's
-+        if (CGame::currArea != (int)v[20] || FindPlayerPed()->GetAreaCode() != (int)v[20])
-+        {
-+            CGame::currArea = (int)v[20];
-+            CStreaming::RemoveBuildingsNotInArea((int)v[20]);
-+            FindPlayerPed()->SetAreaCode((int)v[20]);
-+            CTimeCycle::StopExtraColour(false);
-+            CStreaming::LoadScene(CVector(v[0], v[1], v[2]));
-+        }
-+        // $GTASA_SCENE_FX: here for the world's pass (night and infrared vision's lights and colours); every effect is
-+        // forced again at the start of CPostEffects::Render
-+        if (const char *fx = getenv("GTASA_SCENE_FX"))
-+        {
-+            CPostEffects::m_bNightVision = strcmp(fx, "night") == 0;
-+            CPostEffects::m_bInfraredVision = strcmp(fx, "infrared") == 0;
-+            CPostEffects::m_bHeatHazeFX = strcmp(fx, "heathaze") == 0;
-+            CPostEffects::m_bSpeedFXTestMode = strcmp(fx, "speed") == 0;
-+            CPostEffects::m_bDarknessFilter = strcmp(fx, "darkness") == 0;
-+        }
-+        TheCamera.SetWideScreenOff();
-+        TheCamera.Fade(0.0f, CCamera::FADE_IN);
-+        CMessages::ClearMessages(false);
-+        CHud::GetRidOfAllHudMessages(false);  // the intro mission's help text and the zone's name, now it plays on
-+        CHud::bScriptDontDisplayAreaName = true;
-+        // the intro mission flashes the radar (FLASH_HUD_OBJECT 8): CHud::DrawRadar draws it on 8 frames of 16 only, so
-+        // whether a grabbed frame had it was down to the frame it was grabbed at (#4791: grove-hud's radar was missing
-+        // in the slower builds and drawn in the faster ones)
-+        CHud::m_ItemToFlash = -1;
-+        TheCamera.SetCamPositionForFixedMode(CVector(v[0], v[1], v[2]), CVector(0.0f, 0.0f, 0.0f));
-+        TheCamera.TakeControlNoEntity(CVector(v[3], v[4], v[5]), CCamera::TRANS_JUMP_CUT, 1);
-+        static int frames = -1;
-+        if (frames < 0)
-+        {
-+            const char *f = getenv("GTASA_SCENE_FRAMES");
-+            frames = f ? atoi(f) : 200;
-+        }
-+        static int settle = -1;
-+        if (settle < 0)
-+        {
-+            const char *f = getenv("GTASA_SCENE_SETTLE_MS");
-+            settle = f ? atoi(f) : 15000;
-+        }
-+        static int saveWait = 0;
-+        if (readyAt >= 0 && (int)CTimer::m_FrameCounter > readyAt && saveWait >= 0 && getenv("GTASA_SAVE_SLOT"))
-+        {
-+            // a save can only be made off a mission (the savehouses' rule: one made in one crashes the game that loads
-+            // it): the new game's mission scripts are ended as their TERMINATE_THIS_SCRIPT does, their mission cleaned
-+            // up and the on-a-mission flag cleared, and the game saved 20 frames later
-+            bool ended = false;
-+            for (CRunningScript *script = CTheScripts::pActiveScripts, *next; script; script = next)
-+            {
-+                next = script->pNext;
-+                if (script->ThisMustBeTheOnlyMissionRunning)
-+                {
-+                    script->RemoveScriptFromList(&CTheScripts::pActiveScripts);
-+                    script->AddScriptToList(&CTheScripts::pIdleScripts);
-+                    script->ShutdownThisScript();
-+                    ended = true;
-+                }
-+            }
-+            if (ended || CTheScripts::IsPlayerOnAMission())
-+            {
-+                CTheScripts::MissionCleanUp.Process();
-+                CTheScripts::bAlreadyRunningAMissionScript = FALSE;
-+                if (CTheScripts::OnAMissionFlag)
-+                    *(Int32 *)&CTheScripts::ScriptSpace[CTheScripts::OnAMissionFlag] = 0;
-+                fprintf(stderr, "scene: the mission ended for the save\n");
-+                saveWait = 0;
-+            }
-+            else
-+                saveWait++;
-+        }
-+        if (saveWait == 20)
-+        {
-+            saveWait = -1;
-+            // $GTASA_SAVE_STATE (#5854): more in the save than a new game has, for tools/save-roundtrip.py's reference
-+            // saves: "garage" the scene's car stored in the first safehouse's garage, "gangs" gang strengths in every
-+            // zone info, "tags" Grove Street's tags sprayed, "stats" some stats, the score and a weapon
-+            if (const char *state = getenv("GTASA_SAVE_STATE"))
-+            {
-+                if (strstr(state, "garage"))
-+                    for (int i = 0; i < CPools::GetVehiclePool().GetSize(); i++)
-+                        if (CVehicle *car = CPools::GetVehiclePool().GetSlot(i))
-+                        {
-+                            CGarages::aCarsInSafeHouse[0][0].StoreCar(car);
-+                            break;
-+                        }
-+                if (strstr(state, "gangs"))
-+                    for (int i = 0; i < CTheZones::TotalNumberOfZoneInfos; i++)
-+                        CTheZones::ZoneInfoArray[i].aGangStrengths[i % 10] = (UInt8)(10 + i % 50);
-+                if (strstr(state, "tags"))
-+                {
-+                    CRect grove(2300.0f, -1800.0f, 2600.0f, -1600.0f);
-+                    CTagManager::SetAlphaInArea(grove, 255);
-+                }
-+                if (strstr(state, "stats"))
-+                {
-+                    CStats::SetStatValue(PEOPLE_KILLED_BY_PLAYER, 42.0f);
-+                    CStats::IncrementStat(TOTAL_PROGRESS, 3.0f);
-+                    CStats::RegisterMissionAttempted(3);
-+                    CWorld::Players[0].Score = 123456;
-+                    FindPlayerPed()->GiveWeapon(WEAPONTYPE_AK47, 300, false);
-+                }
-+                fprintf(stderr, "scene: save state %s\n", state);
-+            }
-+            int code = PcSaveHelper.SaveSlot((int8)atoi(getenv("GTASA_SAVE_SLOT")));
-+            const char *ready = getenv("GTASA_SCENE_READY");
-+            FILE *file = ready ? fopen(ready, "w") : NULL;
-+            if (file)
-+            {
-+                fprintf(file, "saved %d\n", code);
-+                fclose(file);
-+            }
-+            fprintf(stderr, "scene: saved in slot %s: %d\n", getenv("GTASA_SAVE_SLOT"), code);
-+        }
-+        static DWORD rateStart;
-+        static float fps;
-+        if (applied >= 0 && (int)CTimer::m_FrameCounter - applied == frames - frames / 2)
-+            rateStart = GetTickCount();
-+        if (applied >= 0 && (int)CTimer::m_FrameCounter - applied == frames)
-+        {
-+            float ms = (float)(GetTickCount() - rateStart);
-+            fps = ms > 0.0f ? (float)(frames / 2) * 1000.0f / ms : 0.0f;
-+        }
-+        if (applied >= 0 && readyAt < 0 && (int)CTimer::m_FrameCounter - applied >= frames &&
-+            CTimer::m_snTimeInMilliseconds - appliedTime >= (uint32)settle)
-+        {
-+            readyAt = (int)CTimer::m_FrameCounter;
-+            const char *ready = getenv("GTASA_SCENE_READY");
-+            FILE *file = ready ? fopen(ready, "w") : NULL;
-+            if (file)
-+            {
-+                fprintf(file, "ready %d %.2f\n", (int)CTimer::m_FrameCounter, fps);
-+                fclose(file);
-+            }
-+            fprintf(stderr, "scene: %.2f fps over frames %d-%d after applied\n", fps, frames - frames / 2, frames);
-+            if (getenv("GTASA_SCENE_SHOT"))  // Windows runs: the frame as D3D9 presented it (GetFrontBufferData)
-+                fprintf(stderr, "scene: shot %d\n", (int)RwGrabScreen(Scene.camera, (RwChar *)getenv("GTASA_SCENE_SHOT")));
-+            fprintf(stderr, "scene: ready at frame %d, area %d, player %.1f %.1f %.1f, camera %.1f %.1f %.1f\n",
-+                (int)CTimer::m_FrameCounter, (int)CGame::currArea, FindPlayerCoors().x, FindPlayerCoors().y,
-+                FindPlayerCoors().z, TheCamera.GetPosition().x, TheCamera.GetPosition().y, TheCamera.GetPosition().z);
-+        }
-+        // $GTASA_SCENE_MODES "WxH,WxH,...": resolution changes in play after ready, each as the menu's resolution entry
-+        // makes it (Frontend_PC.cpp: m_PrefsResolution, CSettings__SetCurrentVideoMode,
-+        // CPostEffects::DoScreenModeDependentInitializations; the first full-screen 32-bit mode of that size),
-+        // $GTASA_SCENE_MODE_FRAMES (default 300) frames apart. 120 frames after each, "mode <n> WxH camera WxH" in
-+        // $GTASA_SCENE_READY and the frame (RwGrabScreen) in $GTASA_SCENE_SHOT with "-WxH" before its extension
-+        static int modeStep = 0, modeAt = -1;
-+        const char *modes = getenv("GTASA_SCENE_MODES");
-+        if (modes && readyAt >= 0)
-+        {
-+            int gap = getenv("GTASA_SCENE_MODE_FRAMES") ? atoi(getenv("GTASA_SCENE_MODE_FRAMES")) : 300;
-+            if (modeAt < 0)
-+                modeAt = readyAt;
-+            const char *entry = modes;
-+            for (int i = 0; i < modeStep && entry; i++)
-+                entry = strchr(entry, ',') ? strchr(entry, ',') + 1 : NULL;
-+            int w = 0, h = 0;
-+            if (entry && sscanf(entry, "%dx%d", &w, &h) == 2)
-+            {
-+                int since = (int)CTimer::m_FrameCounter - modeAt;
-+                if (since == gap)
-+                {
-+                    RwVideoMode vm;
-+                    int found = -1;
-+                    for (int i = 0; i < RwEngineGetNumVideoModes() && found < 0; i++)
-+                    {
-+                        RwEngineGetVideoModeInfo(&vm, i);
-+                        if (vm.width == w && vm.height == h && vm.depth == 32 && (vm.flags & rwVIDEOMODEEXCLUSIVE))
-+                            found = i;
-+                    }
-+                    fprintf(stderr, "scene: mode %dx%d is %d\n", w, h, found);
-+                    if (found >= 0)
-+                    {
-+                        FrontEndMenuManager.m_PrefsResolution = FrontEndMenuManager.m_PrefsResolutionDisp = found;
-+                        CSettings__SetCurrentVideoMode(found);
-+                        CPostEffects::DoScreenModeDependentInitializations();
-+                    }
-+                }
-+                else if (since == gap + 120)
-+                {
-+                    RwRaster *raster = RwCameraGetRaster(Scene.camera);
-+                    char line[128];
-+                    sprintf(line, "mode %d %dx%d camera %dx%d", modeStep, w, h, (int)RwRasterGetWidth(raster),
-+                            (int)RwRasterGetHeight(raster));
-+                    fprintf(stderr, "scene: %s\n", line);
-+                    const char *ready = getenv("GTASA_SCENE_READY");
-+                    FILE *file = ready ? fopen(ready, "w") : NULL;
-+                    if (file)
-+                    {
-+                        fprintf(file, "%s\n", line);
-+                        fclose(file);
-+                    }
-+                    if (const char *shot = getenv("GTASA_SCENE_SHOT"))
-+                    {
-+                        char path[260];
-+                        strncpy(path, shot, sizeof(path) - 16);
-+                        path[sizeof(path) - 16] = '\0';
-+                        char *dot = strrchr(path, '.');
-+                        char ext[16];
-+                        strcpy(ext, dot ? dot : "");
-+                        sprintf(dot ? dot : path + strlen(path), "-%dx%d%s", w, h, ext);
-+                        RwGrabScreen(Scene.camera, path);
-+                    }
-+                    modeStep++;
-+                    modeAt = (int)CTimer::m_FrameCounter;
-+                }
-+            }
-+        }
-+    } while (0);
++      }
++    }
++  } while (0);
  }
  
- void CGame::GenerateTempPedAtStartOfNetworkGame()
+ void CGame::GenerateTempPedAtStartOfNetworkGame() {}
 diff --git a/src/Game/Core/LoadMonitor.cpp b/src/Game/Core/LoadMonitor.cpp
-index 1e1e1c1b0..226c556e1 100644
+index fccae18..cb85c48 100644
 --- a/src/Game/Core/LoadMonitor.cpp
 +++ b/src/Game/Core/LoadMonitor.cpp
-@@ -1,4 +1,5 @@
- #include "LoadMonitor.h"
-+#include <stdlib.h>  // the scene hook
+@@ -5,6 +5,7 @@
+ #include "MovieTool.h"
  #include "Timer.h"
  #include "player.h"
- #include "../Maths/Maths.h"
-@@ -174,6 +175,12 @@ void CLoadMonitor::EndFrame()
-         }
-     }
++#include <stdlib.h> // the scene hook
+ #include <string.h>
  
-+    // side-by-side scene hook: $GTASA_SCENE_REPEATABLE holds the level at Ok, so the frames' wall-clock cost (the CPU's
-+    // load, the build's speed) doesn't choose it (CWeapon::DoBulletImpact and
-+    // CTaskComplexKillPedOnFootArmed::LineOfSightClearForAttack read it)
-+    static int repeatable = getenv("GTASA_SCENE_REPEATABLE") ? 1 : 0;
-+    if (repeatable)
-+        m_bForceProcLevel = true, m_eProcLevelToForce = eProcLevelOk;
-     if (m_bForceProcLevel)
-         m_eProcLevel = m_eProcLevelToForce;
+ CLoadMonitor g_LoadMonitor;
+@@ -150,6 +151,13 @@ void CLoadMonitor::EndFrame() {
+     }
+   }
+ 
++  // side-by-side scene hook: $GTASA_SCENE_REPEATABLE holds the level at Ok, so
++  // the frames' wall-clock cost (the CPU's load, the build's speed) doesn't
++  // choose it (CWeapon::DoBulletImpact and
++  // CTaskComplexKillPedOnFootArmed::LineOfSightClearForAttack read it)
++  static int repeatable = getenv("GTASA_SCENE_REPEATABLE") ? 1 : 0;
++  if (repeatable)
++    m_bForceProcLevel = true, m_eProcLevelToForce = eProcLevelOk;
+   if (m_bForceProcLevel)
+     m_eProcLevel = m_eProcLevelToForce;
  }
 diff --git a/src/Game/FrontEnd/Frontend.cpp b/src/Game/FrontEnd/Frontend.cpp
-index 5161209f2..2a06ba664 100644
+index f192d9b..f5a9a7e 100644
 --- a/src/Game/FrontEnd/Frontend.cpp
 +++ b/src/Game/FrontEnd/Frontend.cpp
-@@ -5,6 +5,9 @@
- #include "../Text/text.h"
- #include "../Core/Pad.h"
+@@ -7,7 +7,10 @@
+ // parsed them, so Pad.h is read first (#4475)
  #include "Frontend.h"
-+#include <stdlib.h>
+ #include "../Core/Pad.h"
 +#include "../RwStuff/setup.h"
+ #include "../Text/text.h"
++#include <stdlib.h>
 +RwBool RwGrabScreen(RwCamera *camera, RwChar *filename);
- // ahead of what brings in handlingMgr.h, as the original's .bss has Camera.h's MIN_HORIZONTAL_ACCEL first
+ // ahead of what brings in handlingMgr.h, as the original's .bss has Camera.h's
+ // MIN_HORIZONTAL_ACCEL first
  #include "../Core/Camera.h"
- #include "Menus.h"
-@@ -2332,6 +2335,48 @@ void CMenuManager::JumpToGenericMessageScreen(int8 NewScreen, const char *Headin
+@@ -2502,6 +2505,53 @@ void CMenuManager::JumpToGenericMessageScreen(int8 NewScreen,
+ }
  
- void CMenuManager::Process()
- {
-+    // side-by-side scene hook (port/linux/tools/scene-hook.patch): $GTASA_LOAD_SLOT loads that slot from the main menu
-+    // $GTASA_SCENE_MENU: the main menu as it is: "applied" in $GTASA_SCENE_READY 100 frames after it first shows,
-+    // "ready" 200 frames later
-+    if (m_bMenuActive && m_MainMenu && getenv("GTASA_SCENE_MENU"))
-+    {
-+        static int menuFrames;
-+        menuFrames++;
-+        if (menuFrames == 100 || menuFrames == 300)
-+        {
-+            const char *ready = getenv("GTASA_SCENE_READY");
-+            FILE *file = ready ? fopen(ready, "w") : NULL;
-+            if (file)
-+            {
-+                fprintf(file, "%s %d\n", menuFrames == 100 ? "applied" : "ready", menuFrames);
-+                fclose(file);
-+            }
-+            fprintf(stderr, "scene: menu %s\n", menuFrames == 100 ? "applied" : "ready");
-+            if (menuFrames == 300 && getenv("GTASA_SCENE_SHOT"))
-+                RwGrabScreen(Scene.camera, (RwChar *)getenv("GTASA_SCENE_SHOT"));
-+        }
+ void CMenuManager::Process() {
++  // side-by-side scene hook (port/linux/tools/scene-hook.patch):
++  // $GTASA_LOAD_SLOT loads that slot from the main menu $GTASA_SCENE_MENU: the
++  // main menu as it is: "applied" in $GTASA_SCENE_READY 100 frames after it
++  // first shows, "ready" 200 frames later
++  if (m_bMenuActive && m_MainMenu && getenv("GTASA_SCENE_MENU")) {
++    static int menuFrames;
++    menuFrames++;
++    if (menuFrames == 100 || menuFrames == 300) {
++      const char *ready = getenv("GTASA_SCENE_READY");
++      FILE *file = ready ? fopen(ready, "w") : NULL;
++      if (file) {
++        fprintf(file, "%s %d\n", menuFrames == 100 ? "applied" : "ready",
++                menuFrames);
++        fclose(file);
++      }
++      fprintf(stderr, "scene: menu %s\n",
++              menuFrames == 100 ? "applied" : "ready");
++      if (menuFrames == 300 && getenv("GTASA_SCENE_SHOT"))
++        RwGrabScreen(Scene.camera, (RwChar *)getenv("GTASA_SCENE_SHOT"));
 +    }
-+    // Not on the menu's first frame, while m_bWantsToOpenMenu (the start-up's request to open it) is still set: there
-+    // SwitchMenuOnAndOff takes m_bWantsToOpenMenu over m_bWantsToCloseMenu and the menu stays on in play (m_bMenuActive), so the save thread's
-+    // HAS_SAVE_GAME_FINISHED never passes and $ONMISSION stays 1. A frame later m_bWantsToCloseMenu closes it, as a real load
-+    // does. But $GTASA_PORT_PLAY (and $GTASA_SCENE) leave the menu at the end of its first frame, m_bMenuActive cleared: a
-+    // load asked a frame later never came and a new game started instead (#4956: fpsDiff's runs "loaded" day 1 with
-+    // money 0). There it is asked on the first frame; the menu is off in play all the same
-+    static bool sceneLoadAsked;
-+    if (m_bMenuActive && m_MainMenu && (!m_bWantsToOpenMenu || getenv("GTASA_PORT_PLAY") || getenv("GTASA_SCENE")) &&
-+        !sceneLoadAsked && getenv("GTASA_LOAD_SLOT"))
-+    {
-+        sceneLoadAsked = true;
-+        SelectedSlot = (int8)atoi(getenv("GTASA_LOAD_SLOT"));
-+        bool valid = CGenericGameStorage::CheckSlotDataValid(SelectedSlot);
-+        fprintf(stderr, "scene: load slot %d: %s\n", (int)SelectedSlot, valid ? "valid" : "not valid");
-+        if (valid)
-+        {
-+            m_bWantsToCloseMenu = true;
-+            CGame::bMissionPackGame = 0;
-+            WantsToLoad = true;
-+        }
++  }
++  // Not on the menu's first frame, while m_bWantsToOpenMenu (the start-up's
++  // request to open it) is still set: there SwitchMenuOnAndOff takes
++  // m_bWantsToOpenMenu over m_bWantsToCloseMenu and the menu stays on in play
++  // (m_bMenuActive), so the save thread's HAS_SAVE_GAME_FINISHED never passes
++  // and $ONMISSION stays 1. A frame later m_bWantsToCloseMenu closes it, as a
++  // real load does. But $GTASA_PORT_PLAY (and $GTASA_SCENE) leave the menu at
++  // the end of its first frame, m_bMenuActive cleared: a load asked a frame
++  // later never came and a new game started instead (#4956: fpsDiff's runs
++  // "loaded" day 1 with money 0). There it is asked on the first frame; the
++  // menu is off in play all the same
++  static bool sceneLoadAsked;
++  if (m_bMenuActive && m_MainMenu &&
++      (!m_bWantsToOpenMenu || getenv("GTASA_PORT_PLAY") ||
++       getenv("GTASA_SCENE")) &&
++      !sceneLoadAsked && getenv("GTASA_LOAD_SLOT")) {
++    sceneLoadAsked = true;
++    SelectedSlot = (int8)atoi(getenv("GTASA_LOAD_SLOT"));
++    bool valid = CGenericGameStorage::CheckSlotDataValid(SelectedSlot);
++    fprintf(stderr, "scene: load slot %d: %s\n", (int)SelectedSlot,
++            valid ? "valid" : "not valid");
++    if (valid) {
++      m_bWantsToCloseMenu = true;
++      CGame::bMissionPackGame = 0;
++      WantsToLoad = true;
 +    }
-     if (m_bMenuActive)
-     {
-         ProcessStreaming(m_bLoadingMap);
++  }
+   if (m_bMenuActive) {
+     ProcessStreaming(m_bLoadingMap);
+     UserInput();
 diff --git a/src/Game/FrontEnd/loadingscreen.cpp b/src/Game/FrontEnd/loadingscreen.cpp
-index 181d8c9b4..b3a857deb 100644
+index 423b050..63adef1 100644
 --- a/src/Game/FrontEnd/loadingscreen.cpp
 +++ b/src/Game/FrontEnd/loadingscreen.cpp
-@@ -191,6 +191,12 @@ void CLoadingScreen::LoadSplashes()
-         choices[i] = i;
+@@ -191,6 +191,14 @@ void CLoadingScreen::LoadSplashes() {
+     choices[i] = i;
  
-     QueryPerformanceCounter(&seed);
-+    // side-by-side scene hook: $GTASA_SCENE_REPEATABLE seeds with 0, not the clock. rand() is drawn from this seed
-+    // until a level loads, and CAERadioTrackManager::Initialise picks the radio's first station from it.
-+    // CMenuManager::Initialise keeps that station as m_PrefsRadioStation, InitialiseWhenRestarting tunes the loaded
-+    // game to it, and a script can read it (GET_RADIO_CHANNEL: DES3's mission variable)
-+    if (getenv("GTASA_SCENE_REPEATABLE"))
-+        seed.LowPart = 0;
-     srand(seed.LowPart);
+   QueryPerformanceCounter(&seed);
++  // side-by-side scene hook: $GTASA_SCENE_REPEATABLE seeds with 0, not the
++  // clock. rand() is drawn from this seed until a level loads, and
++  // CAERadioTrackManager::Initialise picks the radio's first station from it.
++  // CMenuManager::Initialise keeps that station as m_PrefsRadioStation,
++  // InitialiseWhenRestarting tunes the loaded game to it, and a script can read
++  // it (GET_RADIO_CHANNEL: DES3's mission variable)
++  if (getenv("GTASA_SCENE_REPEATABLE"))
++    seed.LowPart = 0;
+   srand(seed.LowPart);
  
-     for (i = 0, lastChoice = NUM_LOADSCS_SPLASHES - 1; i < NUM_LOADSCS_SPLASHES; lastChoice--, i++)
-@@ -452,6 +458,11 @@ static int SkipIntro = -1;
+   for (i = 0, lastChoice = NUM_LOADSCS_SPLASHES - 1; i < NUM_LOADSCS_SPLASHES;
+@@ -435,6 +443,12 @@ LONG WriteRegistryString(const char *name, const char *value);
+ static int SkipIntro = -1;
  
- bool CLoadingScreen::SkipIntroSetting()
- {
-+    // scene hook: $GTASA_SCENE_NOINTRO, no movies and no title, as SkipIntro=1 (osw.cpp's and osw_linux.cpp's start-up
-+    // and TitleSkipped all ask here); the registry or settings.ini isn't read or written
-+    if (getenv("GTASA_SCENE_NOINTRO"))
-+        return true;
+ bool CLoadingScreen::SkipIntroSetting() {
++  // scene hook: $GTASA_SCENE_NOINTRO, no movies and no title, as SkipIntro=1
++  // (osw.cpp's and osw_linux.cpp's start-up and TitleSkipped all ask here); the
++  // registry or settings.ini isn't read or written
++  if (getenv("GTASA_SCENE_NOINTRO"))
++    return true;
 +
-     if (SkipIntro < 0)
-     {
-         int32 value;
+   if (SkipIntro < 0) {
+     int32 value;
+ 
 diff --git a/src/Game/Renderer/PostEffects.cpp b/src/Game/Renderer/PostEffects.cpp
-index 84e349bae..66423e360 100644
+index 09bedf2..11677b6 100644
 --- a/src/Game/Renderer/PostEffects.cpp
 +++ b/src/Game/Renderer/PostEffects.cpp
-@@ -21,6 +21,7 @@
- #include "../Effects/fx.h"
- #include "../Maths/Maths.h"
+@@ -26,6 +26,7 @@
+ #include <math.h>
+ #include <stdio.h>
  #include <stdlib.h>
 +#include <string.h>
  #include <time.h>
- #include <math.h>
- #include <stdio.h>
-@@ -587,6 +588,21 @@ void CPostEffects::ScriptCCTVSwitch(bool n)
+ // the original's file works out Camera.h and handlingMgr.h's constants at
+ // startup (854750-8547f0, #383)
+@@ -647,6 +648,30 @@ void CPostEffects::ScriptDarknessFilterSwitch(bool n, Int32 alpha) {
+ void CPostEffects::ScriptCCTVSwitch(bool n) { m_bCCTV = n; }
  
- void CPostEffects::Render()
- {
-+    // side-by-side scene hook (port/linux/tools/scene-hook.patch): $GTASA_SCENE_FX, every effect forced again at the
-+    // start of the effects' own pass (CGame::Process's hook sets the visions for the world's pass): night, infrared,
-+    // heathaze, speed, darkness, grain, water (the ripple above water), radiosity, cctv, fog. rand is seeded alike
-+    // every frame, so the heat haze's random shifts are the same sequence in both builds (the grain reseeds itself
-+    // from the clock). Written as expressions, with no block and no static: a block or a static here renumbers
-+    // Render's own statics' names (?HK@...), and the matching link keys .data on them
-+    const char *sceneFx = getenv("GTASA_SCENE_FX");
-+    sceneFx && (m_bNightVision = strcmp(sceneFx, "night") == 0, m_bInfraredVision = strcmp(sceneFx, "infrared") == 0,
-+                m_bHeatHazeFX = strcmp(sceneFx, "heathaze") == 0, m_bSpeedFXTestMode = strcmp(sceneFx, "speed") == 0,
-+                m_bSpeedFXUserFlag = m_bSpeedFXUserFlag || m_bSpeedFXTestMode,
-+                m_bSpeedFXUserFlagCurrentFrame = m_bSpeedFXUserFlagCurrentFrame || m_bSpeedFXTestMode,
-+                m_bDarknessFilter = strcmp(sceneFx, "darkness") == 0, m_DarknessFilterAlpha = m_DarknessFilterAlphaDefault,
-+                m_bGrainEnable = strcmp(sceneFx, "grain") == 0, m_waterEnable = strcmp(sceneFx, "water") == 0,
-+                m_bRadiosity = strcmp(sceneFx, "radiosity") == 0, m_bCCTV = strcmp(sceneFx, "cctv") == 0,
-+                m_bFog = strcmp(sceneFx, "fog") == 0, srand(4464), 0);
-     if (m_bDisableAllPostEffect)
-         return;
+ void CPostEffects::Render() {
++  // side-by-side scene hook (port/linux/tools/scene-hook.patch):
++  // $GTASA_SCENE_FX, every effect forced again at the start of the effects' own
++  // pass (CGame::Process's hook sets the visions for the world's pass): night,
++  // infrared, heathaze, speed, darkness, grain, water (the ripple above water),
++  // radiosity, cctv, fog. rand is seeded alike every frame, so the heat haze's
++  // random shifts are the same sequence in both builds (the grain reseeds
++  // itself from the clock). Written as expressions, with no block and no
++  // static: a block or a static here renumbers Render's own statics' names
++  // (?HK@...), and the matching link keys .data on them
++  const char *sceneFx = getenv("GTASA_SCENE_FX");
++  sceneFx && (m_bNightVision = strcmp(sceneFx, "night") == 0,
++              m_bInfraredVision = strcmp(sceneFx, "infrared") == 0,
++              m_bHeatHazeFX = strcmp(sceneFx, "heathaze") == 0,
++              m_bSpeedFXTestMode = strcmp(sceneFx, "speed") == 0,
++              m_bSpeedFXUserFlag = m_bSpeedFXUserFlag || m_bSpeedFXTestMode,
++              m_bSpeedFXUserFlagCurrentFrame =
++                  m_bSpeedFXUserFlagCurrentFrame || m_bSpeedFXTestMode,
++              m_bDarknessFilter = strcmp(sceneFx, "darkness") == 0,
++              m_DarknessFilterAlpha = m_DarknessFilterAlphaDefault,
++              m_bGrainEnable = strcmp(sceneFx, "grain") == 0,
++              m_waterEnable = strcmp(sceneFx, "water") == 0,
++              m_bRadiosity = strcmp(sceneFx, "radiosity") == 0,
++              m_bCCTV = strcmp(sceneFx, "cctv") == 0,
++              m_bFog = strcmp(sceneFx, "fog") == 0, srand(4464), 0);
+   if (m_bDisableAllPostEffect)
+     return;
  
 diff --git a/src/Game/Renderer/clouds.cpp b/src/Game/Renderer/clouds.cpp
-index a361f80e8..9f7303b3e 100644
+index 8bcb5b8..e29c223 100644
 --- a/src/Game/Renderer/clouds.cpp
 +++ b/src/Game/Renderer/clouds.cpp
-@@ -1,6 +1,7 @@
- #include "clouds.h"
+@@ -21,6 +21,7 @@
+ #include "weather.h"
+ #include "zonecull.h"
  #include <rpworld.h>
- #include <string.h>
 +#include <stdlib.h>
- #include "Coronas.h"
- #include "specialfx.h"
- #include "Draw.h"
-@@ -1574,6 +1575,8 @@ void CClouds::MovingFog_Update()
+ #include <string.h>
  
- void CClouds::MovingFogRender()
- {
-+    if (getenv("GTASA_NO_MOVINGFOG"))  // scene hook (lx33's toggle, #4711): the moving fog's random sprites off
-+        return;
-     if (MovingFog_GetFXIntensity() == 0.0f)
-         return;
+ // Direct3D 9's d3d9.h (the Windows SDK's) for the moon's alpha-only colour
+@@ -1716,6 +1717,9 @@ void CClouds::MovingFog_Update() {
+ }
+ 
+ void CClouds::MovingFogRender() {
++  if (getenv("GTASA_NO_MOVINGFOG")) // scene hook (lx33's toggle, #4711): the
++                                    // moving fog's random sprites off
++    return;
+   if (MovingFog_GetFXIntensity() == 0.0f)
+     return;
  
 diff --git a/src/Game/win/osw.cpp b/src/Game/win/osw.cpp
-index 08e283773..c41e83786 100644
+index c2ecbc5..7c2b712 100644
 --- a/src/Game/win/osw.cpp
 +++ b/src/Game/win/osw.cpp
-@@ -435,6 +435,15 @@ char *InitUserDirectories()
-     static char gUserFilesDir[MAX_PATH]; // real name unknown: named from its use here (was unk_c92368)
-     static int32 gUserFolderState; // the fix's own: 0 not chosen yet, 1 one that can be written, 2 none can
+@@ -475,6 +475,16 @@ char *InitUserDirectories() {
+   static int32 gUserFolderState; // the fix's own: 0 not chosen yet, 1 one that
+                                  // can be written, 2 none can
  
-+    // scene hook: $GTASA_SCENE_USERDIR, a user folder of the run's own (gta_sa.set, the saves), so a run on a machine
-+    // someone plays on neither reads their settings nor writes their folder (made, with its Gallery and User Tracks,
-+    // below as any other)
-+    if (gUserFolderState == 0 && getenv("GTASA_SCENE_USERDIR"))
-+    {
-+        strncpy(gUserFilesDir, getenv("GTASA_SCENE_USERDIR"), sizeof(gUserFilesDir) - 1);
-+        gUserFolderState = 1;
-+    }
++  // scene hook: $GTASA_SCENE_USERDIR, a user folder of the run's own
++  // (gta_sa.set, the saves), so a run on a machine someone plays on neither
++  // reads their settings nor writes their folder (made, with its Gallery and
++  // User Tracks, below as any other)
++  if (gUserFolderState == 0 && getenv("GTASA_SCENE_USERDIR")) {
++    strncpy(gUserFilesDir, getenv("GTASA_SCENE_USERDIR"),
++            sizeof(gUserFilesDir) - 1);
++    gUserFolderState = 1;
++  }
 +
-     if (gUserFolderState == 0)
-     {
-         // the candidates, in order; [0] is the documents', the one given when none can be written
-@@ -1425,7 +1434,11 @@ static RwInt32 RendererIndex(const char *name)
- // which the dialog's OK saves as usual. Any other value is no choice
- static RwBool RendererFromEnvironment(char *name, DWORD size)
- {
--    DWORD length = GetEnvironmentVariableA("GTASA_RENDERER", name, size);
-+    // scene hook: $GTASA_SCENE_RENDERER, the renderer for this run (d3d9, opengl, vulkan), in the place of the saved
-+    // one and of a crash's Direct3D 9
-+    const char *variable =
-+        GetEnvironmentVariableA("GTASA_SCENE_RENDERER", NULL, 0) ? "GTASA_SCENE_RENDERER" : "GTASA_RENDERER";
-+    DWORD length = GetEnvironmentVariableA(variable, name, size);
+   if (gUserFolderState == 0) {
+     // the candidates, in order; [0] is the documents', the one given when none
+     // can be written
+@@ -1457,7 +1467,13 @@ static RwInt32 RendererIndex(const char *name) {
+ // renderer in the place of the saved one, which the dialog's OK saves as usual.
+ // Any other value is no choice
+ static RwBool RendererFromEnvironment(char *name, DWORD size) {
+-  DWORD length = GetEnvironmentVariableA("GTASA_RENDERER", name, size);
++  // scene hook: $GTASA_SCENE_RENDERER, the renderer for this run (d3d9, opengl,
++  // vulkan), in the place of the saved one and of a crash's Direct3D 9
++  const char *variable =
++      GetEnvironmentVariableA("GTASA_SCENE_RENDERER", NULL, 0)
++          ? "GTASA_SCENE_RENDERER"
++          : "GTASA_RENDERER";
++  DWORD length = GetEnvironmentVariableA(variable, name, size);
  
-     if (length == 0 || length >= size || RendererIndex(name) < 0)
-     {
-@@ -2057,6 +2070,8 @@ INT_PTR CALLBACK DialogFunc(HWND hDlg, UINT message, WPARAM wParam, LPARAM lPara
-     {
-     case WM_INITDIALOG:
-         DialogInitDialog(hDlg, message, wParam, lParam);
-+        if (getenv("GTASA_SCENE_NODIALOG"))  // scene hook: the dialog's choices as they are, OK at once
-+            PostMessageA(hDlg, WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
-         return FALSE;
+   if (length == 0 || length >= size || RendererIndex(name) < 0) {
+     name[0] = '\0';
+@@ -2107,6 +2123,9 @@ INT_PTR CALLBACK DialogFunc(HWND hDlg, UINT message, WPARAM wParam,
+   switch (message) {
+   case WM_INITDIALOG:
+     DialogInitDialog(hDlg, message, wParam, lParam);
++    if (getenv("GTASA_SCENE_NODIALOG")) // scene hook: the dialog's choices as
++                                        // they are, OK at once
++      PostMessageA(hDlg, WM_COMMAND, MAKEWPARAM(IDOK, BN_CLICKED), 0);
+     return FALSE;
  
-     case WM_COMMAND:
-@@ -4852,6 +4867,16 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine, in
-                         RsEventHandler(rsFRONTENDIDLE, NULL);
-                     }
+   case WM_COMMAND:
+@@ -4745,6 +4764,19 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR cmdLine,
+             RsEventHandler(rsFRONTENDIDLE, NULL);
+           }
  
-+                    // scene hook: $GTASA_SCENE leaves the menu at once as the port's $GTASA_PORT_PLAY does (the user
-+                    // pause ended, the brightness's ramp set: $GTASA_SCENE_BRIGHTNESS, the menu's 0-384, or the saved)
-+                    if (getenv("GTASA_SCENE") && FrontEndMenuManager.m_bMenuActive)
-+                    {
-+                        FrontEndMenuManager.m_bMenuActive = false;
-+                        CTimer::EndUserPause();
-+                        if (getenv("GTASA_SCENE_BRIGHTNESS"))
-+                            FrontEndMenuManager.m_PrefsBrightness = atoi(getenv("GTASA_SCENE_BRIGHTNESS"));
-+                        gamma.setGamma(FrontEndMenuManager.m_PrefsBrightness / BRIGHTNESS_GAMMA_SCALE, true);
-+                    }
-                     if (FrontEndMenuManager.m_bMenuActive && !FrontEndMenuManager.WantsToLoad)
-                     {
-                         break;
++          // scene hook: $GTASA_SCENE leaves the menu at once as the port's
++          // $GTASA_PORT_PLAY does (the user pause ended, the brightness's ramp
++          // set: $GTASA_SCENE_BRIGHTNESS, the menu's 0-384, or the saved)
++          if (getenv("GTASA_SCENE") && FrontEndMenuManager.m_bMenuActive) {
++            FrontEndMenuManager.m_bMenuActive = false;
++            CTimer::EndUserPause();
++            if (getenv("GTASA_SCENE_BRIGHTNESS"))
++              FrontEndMenuManager.m_PrefsBrightness =
++                  atoi(getenv("GTASA_SCENE_BRIGHTNESS"));
++            gamma.setGamma(FrontEndMenuManager.m_PrefsBrightness /
++                               BRIGHTNESS_GAMMA_SCALE,
++                           true);
++          }
+           if (FrontEndMenuManager.m_bMenuActive &&
+               !FrontEndMenuManager.WantsToLoad) {
+             break;
