@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "data_root_3ds.h"
 #include "loc_3ds.h"
 #include "pixel_font_3ds.h"
 #include "progress_screen_3ds.h"
@@ -32,7 +33,7 @@ RwTexture *RwTextureGtaStreamRead(RwStream *stream);
 
 namespace {
 
-const char LOADSCS_PATH[] = "sdmc:/3ds/gtasa/models/txd/loadscs.txd";
+const char LOADSCS_PATH[] = GTASA_3DS_ROOT_PATH "/models/txd/loadscs.txd";
 
 const float SCREEN_W = 400.0f;
 const float SCREEN_H = 240.0f;

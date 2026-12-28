@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
 
 #ifdef GTASA_3DS_COUNTERS
@@ -24,7 +25,7 @@ const size_t PATH_BYTES = 256;
 const size_t NAMES_LINE = 280;
 const int PROBE_MAX = 128;
 // The file refused first on the console
-const char PROBE_PATH[] = "/3ds/gtasa/data/script/main.scm";
+const char PROBE_PATH[] = GTASA_3DS_ROOT "/data/script/main.scm";
 const char *const KIND_NAMES[PORT_FS_KINDS] = {"file", "directory"};
 // A missing folder on the path; libctru: ENOENT
 const u32 PATH_NOT_FOUND = 0xC92044FA;

@@ -21,6 +21,7 @@
 #include "controls_3ds.h"
 #include "counters_3ds.h"
 #include "cpu_clock_3ds.h"
+#include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
 #include "draw_distance_3ds.h"
 #include "frontend_3ds.h"
@@ -122,7 +123,7 @@ void *RwMalloc3ds(size_t size, RwUInt32)
 }
 
 RwMemoryFunctions memoryFunctions = {RwMalloc3ds, CMemoryMgr::Free, CMemoryMgr::Realloc, CMemoryMgr::Calloc};
-char dataPath[] = "sdmc:/3ds/gtasa";
+char dataPath[] = GTASA_3DS_ROOT_PATH;
 char userPath[64];
 char modeName[] = "400 X 240 X 32";
 char *videoModes[] = {modeName};
@@ -1187,7 +1188,7 @@ int main(int argc, char **argv)
             "Game files were not found on the SD card.",
             "",
             "Expected folder:",
-            "  /3ds/gtasa",
+            "  " GTASA_3DS_ROOT,
             "",
             "Copy the PC game data (data/gta.dat and",
             "models/gta3.img) there and relaunch.",

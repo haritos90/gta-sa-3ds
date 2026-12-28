@@ -4,6 +4,7 @@
 
 #include "geocache_3ds.h"
 
+#include "data_root_3ds.h"
 #include "geocache.h"
 #include "suspend_3ds.h"
 #include "texcache.h"
@@ -52,9 +53,9 @@ const uint32_t MAX_REMAP_SECTORS = GTASA_3DS_STREAMING_BUFFER_SECTORS / 2;
 const uint32_t MAX_REMAP_SECTORS = 768;
 #endif
 
-const char DATA_DIR[] = "sdmc:/3ds/gtasa";
-const char CACHE_DIR[] = "sdmc:/3ds/gtasa/cache";
-const char CACHE_PATH[] = "sdmc:/3ds/gtasa/cache/geometry.cache";
+const char DATA_DIR[] = GTASA_3DS_ROOT_PATH;
+const char CACHE_DIR[] = GTASA_3DS_ROOT_PATH "/cache";
+const char CACHE_PATH[] = GTASA_3DS_ROOT_PATH "/cache/geometry.cache";
 
 enum ModelState {
     MODEL_NONE = 0,

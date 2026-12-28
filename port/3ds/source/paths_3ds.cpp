@@ -1,4 +1,5 @@
 #include "platform/platform.h"
+#include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
 #include "paths_3ds.h"
 
@@ -25,62 +26,62 @@
 
 namespace {
 
-const char DATA_DIRECTORY[] = "sdmc:/3ds/gtasa";
-const char USER_DIRECTORY[] = "sdmc:/3ds/gtasa/user";
+const char DATA_DIRECTORY[] = GTASA_3DS_ROOT_PATH;
+const char USER_DIRECTORY[] = GTASA_3DS_USER_PATH;
 #ifdef GTASA_3DS_TEST_HARNESS
-const char NEW_GAME_MARKER[] = "sdmc:/3ds/gtasa/user/test-new-game";
-const char TEST_INPUT_SCRIPT[] = "sdmc:/3ds/gtasa/user/test-input";
-const char FLUSH_EXPLICIT_MARKER[] = "sdmc:/3ds/gtasa/user/flush-explicit";
-const char FLUSH_BLANKET_MARKER[] = "sdmc:/3ds/gtasa/user/flush-blanket";
-const char DRAW_CITRO3D_MARKER[] = "sdmc:/3ds/gtasa/user/draw-citro3d";
-const char DRAW_COMPARE_MARKER[] = "sdmc:/3ds/gtasa/user/draw-compare";
+const char NEW_GAME_MARKER[] = GTASA_3DS_USER_PATH "/test-new-game";
+const char TEST_INPUT_SCRIPT[] = GTASA_3DS_USER_PATH "/test-input";
+const char FLUSH_EXPLICIT_MARKER[] = GTASA_3DS_USER_PATH "/flush-explicit";
+const char FLUSH_BLANKET_MARKER[] = GTASA_3DS_USER_PATH "/flush-blanket";
+const char DRAW_CITRO3D_MARKER[] = GTASA_3DS_USER_PATH "/draw-citro3d";
+const char DRAW_COMPARE_MARKER[] = GTASA_3DS_USER_PATH "/draw-compare";
 // Marker files enabling immediate-mode Im2D drawing and path comparison frames.
-const char IM2D_IMMEDIATE_MARKER[] = "sdmc:/3ds/gtasa/user/im2d-immediate";
-const char IM2D_COMPARE_MARKER[] = "sdmc:/3ds/gtasa/user/im2d-compare";
+const char IM2D_IMMEDIATE_MARKER[] = GTASA_3DS_USER_PATH "/im2d-immediate";
+const char IM2D_COMPARE_MARKER[] = GTASA_3DS_USER_PATH "/im2d-compare";
 // Submit GPU command list as a single block instead of split parts.
-const char COMMAND_WHOLE_MARKER[] = "sdmc:/3ds/gtasa/user/command-whole";
-const char PARTS_COMPARE_MARKER[] = "sdmc:/3ds/gtasa/user/parts-compare";
+const char COMMAND_WHOLE_MARKER[] = GTASA_3DS_USER_PATH "/command-whole";
+const char PARTS_COMPARE_MARKER[] = GTASA_3DS_USER_PATH "/parts-compare";
 // Pin all port worker threads to core 0 instead of core 2.
-const char CORE0_ONLY_MARKER[] = "sdmc:/3ds/gtasa/user/core0-only";
+const char CORE0_ONLY_MARKER[] = GTASA_3DS_USER_PATH "/core0-only";
 // Run skinning inline on the main thread or verify async job results.
-const char SKIN_INLINE_MARKER[] = "sdmc:/3ds/gtasa/user/skin-inline";
-const char SKIN_VERIFY_MARKER[] = "sdmc:/3ds/gtasa/user/skin-verify";
+const char SKIN_INLINE_MARKER[] = GTASA_3DS_USER_PATH "/skin-inline";
+const char SKIN_VERIFY_MARKER[] = GTASA_3DS_USER_PATH "/skin-verify";
 // Join pending skinning jobs immediately before each draw call.
-const char SKIN_JOIN_DRAW_MARKER[] = "sdmc:/3ds/gtasa/user/skin-join-draw";
+const char SKIN_JOIN_DRAW_MARKER[] = GTASA_3DS_USER_PATH "/skin-join-draw";
 // Draw grass blades individually per plant or flush runs on texture changes.
-const char GRASS_PER_PLANT_MARKER[] = "sdmc:/3ds/gtasa/user/grass-per-plant";
-const char GRASS_RUNS_MARKER[] = "sdmc:/3ds/gtasa/user/grass-runs";
+const char GRASS_PER_PLANT_MARKER[] = GTASA_3DS_USER_PATH "/grass-per-plant";
+const char GRASS_RUNS_MARKER[] = GTASA_3DS_USER_PATH "/grass-runs";
 // Keep converted grass vertex buffers cached across frames.
-const char GRASS_KEPT_MARKER[] = "sdmc:/3ds/gtasa/user/grass-kept";
-const char DRAW_DISTANCE_FILE[] = "sdmc:/3ds/gtasa/user/draw-distance";
+const char GRASS_KEPT_MARKER[] = GTASA_3DS_USER_PATH "/grass-kept";
+const char DRAW_DISTANCE_FILE[] = GTASA_3DS_USER_PATH "/draw-distance";
 // Override the vehicle low-detail LOD switch distance scale.
-const char VEHICLE_LOD_FILE[] = "sdmc:/3ds/gtasa/user/vehicle-lod";
+const char VEHICLE_LOD_FILE[] = GTASA_3DS_USER_PATH "/vehicle-lod";
 // Draw wheels on low-detail vehicles instead of omitting them.
-const char VEHICLE_FAR_WHEELS_MARKER[] = "sdmc:/3ds/gtasa/user/vehicle-far-wheels";
+const char VEHICLE_FAR_WHEELS_MARKER[] = GTASA_3DS_USER_PATH "/vehicle-far-wheels";
 // Emit individual draw calls for each vehicle wheel rather than batching.
-const char VEHICLE_WHEELS_APART_MARKER[] = "sdmc:/3ds/gtasa/user/vehicle-wheels-apart";
+const char VEHICLE_WHEELS_APART_MARKER[] = GTASA_3DS_USER_PATH "/vehicle-wheels-apart";
 // Override texture and streaming memory caps in MiB.
-const char MEMORY_CAPS_FILE[] = "sdmc:/3ds/gtasa/user/memory-caps";
+const char MEMORY_CAPS_FILE[] = GTASA_3DS_USER_PATH "/memory-caps";
 // Run the ETC1 texture encoder benchmark before launching the game.
-const char ETC1_BENCH_MARKER[] = "sdmc:/3ds/gtasa/user/etc1-bench";
+const char ETC1_BENCH_MARKER[] = GTASA_3DS_USER_PATH "/etc1-bench";
 // Enable deterministic seeds, frame stepping, and synchronous streaming.
-const char REPEATABLE_MARKER[] = "sdmc:/3ds/gtasa/user/repeatable";
+const char REPEATABLE_MARKER[] = GTASA_3DS_USER_PATH "/repeatable";
 // Show PC vendor logo fades before the title screen.
-const char PC_LOGOS_MARKER[] = "sdmc:/3ds/gtasa/user/pc-logos";
+const char PC_LOGOS_MARKER[] = GTASA_3DS_USER_PATH "/pc-logos";
 // Use unbounded CD-order streaming instead of memory-capped streaming.
-const char STREAM_LEGACY_MARKER[] = "sdmc:/3ds/gtasa/user/stream-legacy";
+const char STREAM_LEGACY_MARKER[] = GTASA_3DS_USER_PATH "/stream-legacy";
 // Store and generate the texture cache inside the user directory.
-const char TEXCACHE_TEST_MARKER[] = "sdmc:/3ds/gtasa/user/texcache-test";
+const char TEXCACHE_TEST_MARKER[] = GTASA_3DS_USER_PATH "/texcache-test";
 // Spawn a third texture-cache generation worker on core 1.
-const char TEXCACHE_CORE1_MARKER[] = "sdmc:/3ds/gtasa/user/texcache-core1";
+const char TEXCACHE_CORE1_MARKER[] = GTASA_3DS_USER_PATH "/texcache-core1";
 // Time every scene-graph node for draw-cost profiling.
-const char DRAW_COST_WHOLE_MARKER[] = "sdmc:/3ds/gtasa/user/draw-cost-whole";
+const char DRAW_COST_WHOLE_MARKER[] = GTASA_3DS_USER_PATH "/draw-cost-whole";
 // Bypass the prebuilt texture cache and decode every texture at runtime.
-const char TEXCACHE_OFF_MARKER[] = "sdmc:/3ds/gtasa/user/texcache-off";
+const char TEXCACHE_OFF_MARKER[] = GTASA_3DS_USER_PATH "/texcache-off";
 // Update corona and city-noise 2D lines at half frame rate.
-const char LINES_HALF_RATE_MARKER[] = "sdmc:/3ds/gtasa/user/lines-half-rate";
+const char LINES_HALF_RATE_MARKER[] = GTASA_3DS_USER_PATH "/lines-half-rate";
 // Provide mock updater states for testing the in-game update menu.
-const char TEST_UPDATE_MOCK[] = "sdmc:/3ds/gtasa/user/test-update-mock";
+const char TEST_UPDATE_MOCK[] = GTASA_3DS_USER_PATH "/test-update-mock";
 #endif
 const size_t MAX_CACHED_DIRECTORIES = 64;
 const size_t MAX_CACHED_DIRECTORY_ENTRIES = 2048;
@@ -991,6 +992,6 @@ int PortReadMemoryCapsFile(char *, unsigned) { return -1; }
 void PortMakeUserDirectories()
 {
     MakeDirectory(USER_DIRECTORY);
-    MakeDirectory("sdmc:/3ds/gtasa/user/Gallery");
-    MakeDirectory("sdmc:/3ds/gtasa/user/User Tracks");
+    MakeDirectory(GTASA_3DS_USER_PATH "/Gallery");
+    MakeDirectory(GTASA_3DS_USER_PATH "/User Tracks");
 }

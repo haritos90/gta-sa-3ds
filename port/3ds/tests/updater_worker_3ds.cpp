@@ -1,4 +1,5 @@
 // Host tests for stopping the updater worker and for failed installs, with real threads and a simulated clock
+#include "data_root_3ds.h"
 #include "memory_3ds.h"
 #include "persistence_3ds.h"
 #include "suspend_3ds.h"
@@ -46,7 +47,9 @@ int writesFinished;
 int writesStarted;
 int homeLocks;
 int homeUnlocks;
+int threadsStarted;
 int threadsFreed;
+int requests;
 int packageRequests;
 // The next installs end with this reason and code; no reason means success.
 const char *installReason;
@@ -299,6 +302,28 @@ void TestDownloadNeedsRoomForTwoCopies()
     freeBytes = 0;
 }
 
+#ifdef GTASA_3DS_SEPARATE_ROOT
+// A build with its own card folder asks for no release and installs none.
+void TestNoRequestLeavesTheConsole()
+{
+    PortUpdateStatus status;
+    for (int step = 0; step < 3; step++) {
+        if (step == 0)
+            PortUpdateStartBackgroundCheck();
+        else if (step == 1)
+            PortUpdateCheckNow();
+        else
+            PortUpdateStartInstall();
+        PortUpdateGetStatus(&status);
+        CHECK(status.state == PORT_UPDATE_IDLE);
+        CHECK(strcmp(status.detail, "Updates are off in this build") == 0);
+        CHECK(!PortUpdateHasAvailable());
+    }
+    CHECK(requests == 0);
+    CHECK(threadsStarted == 0);
+}
+#endif
+
 void TestShutdownWithoutAWorker()
 {
     const u64 start = Now();
@@ -374,6 +399,7 @@ void LightLock_Unlock(LightLock *lock) { __sync_lock_release(lock); }
 
 Thread threadCreate(ThreadFunc entrypoint, void *, size_t, int, int, bool)
 {
+    threadsStarted++;
     Thread thread = new Thread_tag;
     thread->entry = entrypoint;
     if (pthread_create(&thread->id, NULL, ThreadMain, thread) != 0) {
@@ -404,6 +430,7 @@ int PortUpdateNetHttpsRequest(const char *, uint16_t, const char *path, const ch
                               PortUpdateHeaderFn onHeader, PortUpdateBodyFn onBody, PortUpdateCancelFn shouldCancel,
                               void *user, char *errorOut, size_t errorSize)
 {
+    __atomic_add_fetch(&requests, 1, __ATOMIC_ACQ_REL);
     WaitUntil(&lookupEndMs);
     if (shouldCancel(user)) {
         snprintf(errorOut, errorSize, "Cancelled");
@@ -469,6 +496,9 @@ int main()
         return 1;
     }
     PortUpdateInit(0, NULL, true);
+#ifdef GTASA_3DS_SEPARATE_ROOT
+    TestNoRequestLeavesTheConsole();
+#else
     TestShutdownWithoutAWorker();
     TestBackgroundCheckRetriesAfterSuspendOnly();
     TestShutdownLeavesABlockedLookup();
@@ -478,6 +508,7 @@ int main()
     TestSavedPackageIsInstalledAfterARestart();
     TestDamagedSavedPackageIsDownloadedAgain();
     TestDownloadNeedsRoomForTwoCopies();
+#endif
     if (chdir("/") == 0) {
         rmdir((std::string(folder) + "/sdmc:/cias").c_str());
         rmdir((std::string(folder) + "/sdmc:").c_str());

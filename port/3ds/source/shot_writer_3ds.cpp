@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <sys/stat.h>
 
+#include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
 #include "memory_3ds.h"
 #include "render_3ds.h"
@@ -13,7 +14,7 @@
 
 namespace {
 
-const char DIRECTORY[] = "sdmc:/3ds/gtasa/user/Shots";
+const char DIRECTORY[] = GTASA_3DS_USER_PATH "/Shots";
 // Below the disc reader, stream and log threads that share the core.
 const int WRITER_PRIORITY = 0x34;
 const size_t WRITER_STACK_BYTES = 16 * 1024;

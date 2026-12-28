@@ -45,6 +45,10 @@ host file places an empty marker such as flush-explicit. NAME stays inside the
 user directory. A file of that name already there is set aside for the run and
 put back unchanged afterwards, whatever the game wrote to its replacement.
 
+--root /3ds/NAME serves a build made with GTASA_3DS_ROOT=/3ds/NAME, which keeps
+its data, caches and user files in that folder of the card: every path under
+sdmc/3ds/gtasa above is then under sdmc/3ds/NAME. The profile holds the data.
+
 Every run plays with its own copy of the game's sa.ini, placed like an
 --sd-file: the profile's stored file, or the one --sd-file gives, with
 Top2DMode set to the mode --top2d names: 0 is 400x240, the default and the
@@ -223,8 +227,6 @@ SAVED_SUFFIX = ".before-run"
 COPIED_DIRECTORIES = ("config", "sysdata", "nand", "shaders")
 COPY_LIMIT = 64 * 1024 * 1024
 SEED_FILES = ("sa.ini", "gta_sa.set", "GTASAsf*.b")
-# Inside the main profile: its settings and saves as the other slots get them
-SEED_SNAPSHOT = "slot-seed"
 # A run waiting for the first snapshot holds its slot, so it looks often
 SEED_POLL_SECONDS = 0.2
 RPC_VERSION = 2
@@ -263,20 +265,35 @@ STAMPED_LINE = re.compile(r"^\[(\d+)\] (.*)$")
 STEP_LINE = re.compile(r"^test input: step: (\d+) t=(\d+) ")
 SNAP_LINE = re.compile(r"^test input: snap: (\S+) ")
 STEP_FAILED_LINE = re.compile(r"^\[\d+\] test input: (\S+) failed(?:: (.*))?$", re.MULTILINE)
-USER_DIRECTORY = Path("3ds/gtasa/user")
-NATIVE_LOG = Path("3ds/gtasa/user/headless.log")
-PREVIOUS_NATIVE_LOG = Path("3ds/gtasa/user/headless.prev.log")
-# Unrotated measurement log written by scripted runs
-MEASURE_LOG = Path("3ds/gtasa/user/measure.log")
-# WAV files written by the soundfile script command
-SOUND_DIRECTORY = Path("3ds/gtasa/user/Sound")
-# Camera photos written as gallery1.jpg, gallery2.jpg, and so on
-GALLERY_DIRECTORY = Path("3ds/gtasa/user/Gallery")
 LOG_GAP_LINE = b"[runner] native log gap: rotated more than once between reads\n"
 CONTROL_MARKER = "test switch: player control"
-NEW_GAME_MARKER = Path("3ds/gtasa/user/test-new-game")
-INPUT_SCRIPT = Path("3ds/gtasa/user/test-input")
-DRAW_DISTANCE_FILE = Path("3ds/gtasa/user/draw-distance")
+# The card folder of a build without GTASA_3DS_ROOT, and the names that value takes
+STANDARD_ROOT = "/3ds/gtasa"
+ROOT_NAME = re.compile(r"/3ds/[a-z0-9][a-z0-9-]*")
+
+
+def use_root(root):
+    # Point every path at the card folder that the build keeps its files in
+    global GAME_DIRECTORY, USER_DIRECTORY, NATIVE_LOG, PREVIOUS_NATIVE_LOG, MEASURE_LOG, SOUND_DIRECTORY
+    global GALLERY_DIRECTORY, NEW_GAME_MARKER, INPUT_SCRIPT, DRAW_DISTANCE_FILE, SEED_SNAPSHOT
+    GAME_DIRECTORY = Path(root.lstrip("/"))
+    USER_DIRECTORY = GAME_DIRECTORY / "user"
+    NATIVE_LOG = USER_DIRECTORY / "headless.log"
+    PREVIOUS_NATIVE_LOG = USER_DIRECTORY / "headless.prev.log"
+    # Unrotated measurement log written by scripted runs
+    MEASURE_LOG = USER_DIRECTORY / "measure.log"
+    # WAV files written by the soundfile script command
+    SOUND_DIRECTORY = USER_DIRECTORY / "Sound"
+    # Camera photos written as gallery1.jpg, gallery2.jpg, and so on
+    GALLERY_DIRECTORY = USER_DIRECTORY / "Gallery"
+    NEW_GAME_MARKER = USER_DIRECTORY / "test-new-game"
+    INPUT_SCRIPT = USER_DIRECTORY / "test-input"
+    DRAW_DISTANCE_FILE = USER_DIRECTORY / "draw-distance"
+    # Inside the main profile: its settings and saves as the other slots get them
+    SEED_SNAPSHOT = "slot-seed" if root == STANDARD_ROOT else f"slot-seed-{GAME_DIRECTORY.name}"
+
+
+use_root(STANDARD_ROOT)
 
 
 def is_linux():
@@ -764,8 +781,8 @@ def parse_sd_file(text):
     return name, source
 
 
-def sd_file_target(profile, name):
-    user = (profile / AZAHAR_DATA / "sdmc" / USER_DIRECTORY).resolve()
+def sd_file_target(profile, name, user=None):
+    user = (profile / AZAHAR_DATA / "sdmc" / (user or USER_DIRECTORY)).resolve()
     target = user / check_sd_name(name)
     parent = target.parent.resolve()
     if parent != user and user not in parent.parents:
@@ -797,10 +814,13 @@ def remove_run_files(profile):
     # the files and the Azahar process a run recorded; returns the file names removed
     # a file the run replaced is put back from its saved original
     removed = []
-    files = read_run_record(profile).get("files")
+    record = read_run_record(profile)
+    files, root = record.get("files"), record.get("root")
+    # The killed run may have used another card folder than this one
+    user = Path(root.lstrip("/")) / "user" if isinstance(root, str) and ROOT_NAME.fullmatch(root) else None
     for name in files if isinstance(files, list) else []:
         try:
-            target = sd_file_target(profile, name)
+            target = sd_file_target(profile, name, user)
         except (RunnerError, ValueError, OSError):
             continue
         if target.is_file() or target.is_symlink():
@@ -828,7 +848,8 @@ class NewGameSwitch:
         set_new_game_marker(self.profile, self.enabled)
         set_input_script(self.profile, self.input_script)
         set_draw_distance(self.profile, self.draw_distance)
-        write_run_record(self.profile, pid=None, files=[name for name, _ in self.sd_files])
+        write_run_record(self.profile, pid=None, root=f"/{GAME_DIRECTORY.as_posix()}",
+                         files=[name for name, _ in self.sd_files])
         for name, source in self.sd_files:
             target = sd_file_target(self.profile, name)
             directory = target.parent
@@ -2003,8 +2024,8 @@ def prepare_slot_profile(main, slot, seed=True):
         (slot_data / "config" / "qt-config.ini").write_text(text, encoding="utf-8")
     sdmc = Path("sdmc")
     link_entries(main_data / sdmc, slot_data / sdmc, {"3ds"})
-    link_entries(main_data / sdmc / "3ds", slot_data / sdmc / "3ds", {"gtasa"})
-    link_entries(main_data / sdmc / "3ds" / "gtasa", slot_data / sdmc / "3ds" / "gtasa", {USER_DIRECTORY.name})
+    link_entries(main_data / sdmc / "3ds", slot_data / sdmc / "3ds", {GAME_DIRECTORY.name})
+    link_entries(main_data / sdmc / GAME_DIRECTORY, slot_data / sdmc / GAME_DIRECTORY, {USER_DIRECTORY.name})
     clear_gallery_photos(slot)
     if not seed:
         seed_user_directory(None, slot_data / sdmc / USER_DIRECTORY)
@@ -2043,11 +2064,19 @@ def parse_multiple(text):
     return int(text)
 
 
+def parse_root(text):
+    if not ROOT_NAME.fullmatch(text):
+        raise argparse.ArgumentTypeError(f"--root needs a folder like /3ds/name: {text!r}")
+    return text
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rom", nargs="?", type=Path, default=DEFAULT_ROM)
     parser.add_argument("--profile", type=Path, default=os.environ.get("AZAHAR_HOME") or None,
                         required=not os.environ.get("AZAHAR_HOME"))
+    parser.add_argument("--root", type=parse_root, default=STANDARD_ROOT, metavar="/3ds/NAME",
+                        help="the card folder of a build made with GTASA_3DS_ROOT (default %(default)s)")
     parser.add_argument("--elf", type=Path)
     parser.add_argument("--app", type=Path, default=default_app())
     parser.add_argument("--output", type=Path)
@@ -2203,6 +2232,7 @@ def parse_args():
 
 def main():
     options = parse_args()
+    use_root(options.root)
     slot, lock = acquire_slot(options.wait_lock, options.slot, options.front)
     if lock is None:
         busy = f"all {SLOT_COUNT} slots are busy" if options.slot is None else f"slot {options.slot} is busy"

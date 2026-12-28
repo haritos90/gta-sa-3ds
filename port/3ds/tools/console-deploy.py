@@ -9,6 +9,8 @@ usage: console-deploy.py [options] COMMAND ...
   sync-data --game-dir DIR     mirror the game folders to /3ds/gtasa
             --cache FILE       and the texture cache to /3ds/gtasa/texcache
             --pack-cache FILE  or the cache packed as a 7z (unpacked on the console)
+            --copy-from ROOT   copy files the card holds under ROOT on the card itself
+            --copy-cache       and the texture cache the console holds there, never sent
             --allow-missing    go on when a required game file is nowhere
   send-file LOCAL SDPATH       send one file to a path below /3ds/gtasa
             --exclude GLOB     leave out names the game never opens (backup copies)
@@ -22,6 +24,16 @@ usage: console-deploy.py [options] COMMAND ...
   session --out DIR            one test session: place switches and script, start the title,
             --keep-open        leave the script unchanged instead of appending quit;
                                wait for the server, fetch logs, clean up, summarise
+
+--root /3ds/NAME serves a build made with GTASA_3DS_ROOT=/3ds/NAME. Every
+/3ds/gtasa above is then /3ds/NAME, and install, launch and session take that
+build's own title and its own package on the card. The titles of /3ds/saps2 and
+/3ds/salab are known here; another folder needs --title. The standard folder and
+the standard title are then left alone; sync-data --copy-from /3ds/gtasa reads the
+standard folder: a file it holds with the size of the local file is copied by the
+console, and the copy counts only when its hash equals the local file's.
+--copy-cache does the same for the texture cache the console built, compared with
+its source on the card; it needs no local file and never sends one.
 
 The console address is never stored. --url (or CONSOLE_DEPLOY_URL) names the
 server, --proxy (or CONSOLE_DEPLOY_PROXY) an optional HTTP proxy that is used
@@ -106,15 +118,14 @@ ENV_PROXY = "CONSOLE_DEPLOY_PROXY"
 ENV_PIN = "CONSOLE_DEPLOY_PIN"
 # Environment variable overriding the required game-file list path.
 ENV_GAME_FILES = "CONSOLE_DEPLOY_GAME_FILES"
-GAME_ROOT = "/3ds/gtasa"
+# The card folder of a build without GTASA_3DS_ROOT, and the names that value takes
+STANDARD_ROOT = "/3ds/gtasa"
+ROOT_NAME = re.compile(r"/3ds/[a-z0-9][a-z0-9-]*")
 GAME_FOLDERS = ("anim", "audio", "data", "models", "text")
 # Smallest folders first.
 SYNC_ORDER = ("text", "data", "anim", "models", "audio")
-CACHE_REMOTE = GAME_ROOT + "/texcache/textures.cache"
-CACHE_FOLDER = GAME_ROOT + "/texcache"
 # Archive settings for packing and transferring the texture cache.
 CACHE_NAME = "textures.cache"
-PACK_REMOTE = CACHE_FOLDER + "/textures.7z"
 PACK_NAME = "textures.7z"
 PACK_DICTIONARY_MIB = 8
 # The file server's memory budget for a 7z
@@ -124,7 +135,6 @@ PACK_DECODER_BYTES = 128 * 1024
 PACK_THREADS = 2
 SEVENZIP_NAMES = ("7zz", "7z", "7za", "7zr")
 ARCHIVE_SUFFIXES = (".7z", ".zip", ".rar")
-USER_ROOT = GAME_ROOT + "/user"
 DUMP_FOLDER = "/luma/dumps/arm11"
 # Every file the game reads under user/, in listing order.
 # - source of truth: the user/ constants in port/3ds/source/paths_3ds.cpp
@@ -235,6 +245,8 @@ COPY_ROOM = 64 * 2**20
 COPY_TRIES = 5
 # Five copies, 3,360 MB in 965 s: 3.5 MB/s
 COPY_RATE = 3.5
+# Files below this are compared with the local file before the card copies them
+COPY_CHECK_BYTES = 16 * 2**20
 # A lost link is waited for this long
 RECOVERY_SECONDS = 900.0
 RECOVERY_POLL = 5.0
@@ -245,9 +257,9 @@ RETRYABLE_CODES = {"request_timeout", "upload_in_progress", "upload_running", "u
 NOT_RETRIED = (503, 507)
 USER_AGENT = "console-deploy"
 # Installed title metadata and CIA container constants.
-CIA_PATH = "/cias/gtasa-3ds.cia"
 UNIQUE_ID = 0xF8A5A
-TITLE_ID = 0x0004000000000000 | UNIQUE_ID << 8
+# Test builds with a card folder of their own install beside the standard one, each as its own title
+SEPARATE_UNIQUE_IDS = {"/3ds/saps2": 0xF8A5B, "/3ds/salab": 0xF8A5C}
 CIA_HEADER_BYTES = 0x2020
 CIA_HEAD_BYTES = 64 * 1024
 CIA_SIGNATURE_SIZES = (0x240, 0x140, 0x80, 0x240, 0x140, 0x80)
@@ -259,6 +271,23 @@ INSTALL_POLL_FIRST = 1.0
 INSTALL_POLL_MAX = 10.0
 LIST_WAIT = 30.0
 LIST_POLL = 2.0
+
+
+def use_root(root):
+    # Point every path, the package and the title at the build that uses this card folder
+    global GAME_ROOT, CACHE_FOLDER, CACHE_REMOTE, PACK_REMOTE, USER_ROOT, CIA_PATH, TITLE_ID
+    separate = root != STANDARD_ROOT
+    GAME_ROOT = root
+    CACHE_FOLDER = GAME_ROOT + "/texcache"
+    CACHE_REMOTE = f"{CACHE_FOLDER}/{CACHE_NAME}"
+    PACK_REMOTE = f"{CACHE_FOLDER}/{PACK_NAME}"
+    USER_ROOT = GAME_ROOT + "/user"
+    CIA_PATH = f"/cias/gtasa-3ds-{posixpath.basename(root)}.cia" if separate else "/cias/gtasa-3ds.cia"
+    unique = SEPARATE_UNIQUE_IDS.get(root) if separate else UNIQUE_ID
+    TITLE_ID = None if unique is None else 0x0004000000000000 | unique << 8
+
+
+use_root(STANDARD_ROOT)
 
 
 class DeployError(Exception):
@@ -316,6 +345,8 @@ class Step:
     note: str = ""
     # Size in bytes of the largest checkpoint copy stored.
     copied: int = 0
+    # The card's own file of the same name and size, to copy
+    source: str = ""
 
 
 @dataclass
@@ -826,7 +857,16 @@ def managed_roots(folders, with_cache):
     return roots + ([CACHE_FOLDER] if with_cache else [])
 
 
-def build_plan(files, remote, roots, verify, left_out=()):
+def card_sources(listing, root, files):
+    # Files of another folder of the card that match by name and size
+    held = {name[len(root):].lower(): (name, size) for name, size in listing.items()
+            if size and name.startswith(root + "/")}
+    found = {item.remote: held.get(item.remote[len(GAME_ROOT):].lower()) for item in files}
+    return {item.remote: found[item.remote][0] for item in files
+            if found[item.remote] and found[item.remote][1] == item.size}
+
+
+def build_plan(files, remote, roots, verify, left_out=(), sources=None):
     steps = []
     wanted_dirs = {parent for item in files for parent in ancestors(item.remote)}
     for path in sorted(wanted_dirs, key=lambda text: (text.count("/"), text)):
@@ -847,10 +887,15 @@ def build_plan(files, remote, roots, verify, left_out=()):
             action = "replace"
         else:
             action = "skip" if verify == "size" else "check"
+        source = (sources or {}).get(item.remote, "")
+        if action == "skip" and item.path is None:
+            action = "check"
+        if source and action in ("send", "replace"):
+            action = "copy"
         # Record the largest checkpoint copy present on the console.
         sending.append(Step(action, item.remote, item.size, item.path, remote.get(part_name(item.remote)) or 0,
                             copied=max((remote.get(part_name(name)) or 0 for name in copy_names(item.remote)),
-                                       default=0)))
+                                       default=0), source=source))
     # Upload smallest files first to minimize loss on dropped transfers.
     steps += sorted(sending, key=lambda step: (step.size, step.remote))
     # Track excluded files and their interrupted uploads and checkpoints.
@@ -880,9 +925,10 @@ def totals(steps):
     def size(*actions):
         return sum(step.size for step in steps if step.action in actions)
 
-    names = ("mkdir", "send", "replace", "check", "skip", "extra", "delete", "fetch", "leave")
+    names = ("mkdir", "copy", "send", "replace", "check", "skip", "extra", "delete", "fetch", "leave")
     figure = {name: count(name) for name in names}
-    figure.update(send_bytes=size("send", "replace", "fetch"), check_bytes=size("check"), leave_bytes=size("leave"))
+    figure.update(send_bytes=size("send", "replace", "fetch"), check_bytes=size("check"), leave_bytes=size("leave"),
+                  copy_bytes=size("copy"))
     return figure
 
 
@@ -892,8 +938,10 @@ def print_plan(title, steps, rate, offline=False, delete_extra=False, range_byte
         say("  the console was not contacted: every file is listed as new and every folder as missing")
     for step in steps:
         detail = ""
-        if step.action in ("send", "replace", "check", "skip", "fetch"):
+        if step.action in ("copy", "send", "replace", "check", "skip", "fetch"):
             detail = f"  {step.size:,} bytes"
+            if step.action == "copy":
+                detail += f"  (on the card, from {step.source})"
             if step.held:
                 detail += f"  (a part of {step.held:,} bytes is on the console)"
             if step.copied:
@@ -909,6 +957,9 @@ def print_plan(title, steps, rate, offline=False, delete_extra=False, range_byte
     say("summary:")
     say(f"  to transfer: {figure['send'] + figure['replace'] + figure['fetch']} files, "
         f"{format_size(figure['send_bytes'])} (replacing {figure['replace']})")
+    if figure["copy"]:
+        say(f"  to copy on the card: {figure['copy']} files, {format_size(figure['copy_bytes'])}, about "
+            f"{format_duration(figure['copy_bytes'] / (COPY_RATE * 1e6))} at {COPY_RATE:g} MB/s; each copy is hashed after it")
     say(f"  same size, hashes compared in a real run: {figure['check']} files, {format_size(figure['check_bytes'])}")
     say(f"  skipped by size: {figure['skip']}; folders to make: {figure['mkdir']}; "
         f"extra console entries: {figure['extra']}; deletions: {figure['delete']}")
@@ -1287,23 +1338,33 @@ class Console:
                 pause(RECOVERY_POLL)
                 waited += RECOVERY_POLL
 
+    def file_length(self, path):
+        return (self.tree(path, 0) or {}).get(path)
+
     def copy_part(self, source, target, size, skip=()):
+        return self.copy_on_card(part_name(source), part_name(target), size, "F", lambda: self.part_length(target), skip)
+
+    def copy_file(self, source, target, size):
+        # A half copy of an earlier try may hold the name
+        return self.copy_on_card(source, target, size, "T", lambda: self.file_length(target))
+
+    def copy_on_card(self, source, target, size, overwrite, length, skip=()):
         # One COPY; the length read back counts
         self.copy_error = ""
         self.copy_retryable = True
         limit = COPY_REPLY_SECONDS + size / COPY_FLOOR_RATE
-        headers = {"Destination": self.target(part_name(target)), "Overwrite": "F"}
+        headers = {"Destination": self.target(target), "Overwrite": overwrite}
 
         def copying(row):
             return f"the console is copying: {row.get('done', 0):,} of {row.get('total') or size:,} bytes"
 
         def watching():
             return self.watcher(lambda row: (row.get("job") or row.get("kind")) == "copy",
-                                f"the copy to {posixpath.basename(part_name(target))}", copying)
+                                f"the copy to {posixpath.basename(target)}", copying)
 
         self.patiently(lambda: self.wait_idle(limit, skip))
         try:
-            self.quiet(lambda: self.call("COPY", part_name(source), headers=headers, reply_timeout=limit,
+            self.quiet(lambda: self.call("COPY", source, headers=headers, reply_timeout=limit,
                                          watching=watching))
         except Dropped as error:
             self.copy_error = str(error)
@@ -1312,7 +1373,7 @@ class Console:
             self.copy_retryable = error.retryable
         # The console copies in its own time
         self.patiently(lambda: self.wait_idle(limit, skip))
-        return self.patiently(lambda: self.part_length(target)) == size
+        return self.patiently(length) == size
 
     def quiet(self, action):
         # One try, no backoff
@@ -1589,6 +1650,8 @@ class Sender:
         self.verify = options.verify
         self.sent_bytes = 0
         self.sent_files = 0
+        self.copied_files = 0
+        self.copied_bytes = 0
         self.skipped = 0
         # Disable resuming after a slow partial file was lost.
         self.resume_off = False
@@ -1824,12 +1887,18 @@ class Sender:
             say(f"  same     {step.remote} (size only)")
             return
         if step.action == "check":
-            if self.console.hash(step.remote, step.size, self.algo) == file_digest(step.local, self.algo):
+            if self.console.hash(step.remote, step.size, self.algo) == self.wanted(step):
                 self.skipped += 1
                 say(f"  same     {step.remote}")
                 return
             replace = True
             say(f"  differs  {step.remote}")
+        if step.source:
+            if self.copied_on_card(step):
+                return
+            if step.local is None:
+                raise DeployError(f"{step.remote} was not copied from {step.source}; it is never sent, so run again")
+            replace = self.console.file_length(step.remote) is not None
         say(f"  {'replace' if replace else 'send':<8} {step.remote}  {step.size:,} bytes")
         began, before = clock(), self.sent_bytes
         if not self.put(step.remote, step.local, step.size, replace, step.held):
@@ -1844,6 +1913,39 @@ class Sender:
         self.sent_files += 1
         seconds = max(clock() - began, 1e-6)
         say(f"    done in {format_duration(seconds)} ({(self.sent_bytes - before) / seconds / 1e6:.2f} MB/s)")
+
+    def wanted(self, step):
+        # The digest a file must have on the card; one without a local file equals its source there
+        if step.local is None:
+            return self.console.hash(step.source, step.size, self.algo)
+        return file_digest(step.local, self.algo)
+
+    def copied_on_card(self, step):
+        # True when the console's own copy equals the local file
+        console, mine = self.console, self.wanted(step)
+        # A wrong copy, once replaced, takes room among the undo entries of the card's owner
+        if step.local and step.size < COPY_CHECK_BYTES and console.hash(step.source, step.size, self.algo) != mine:
+            say(f"  {step.source} differs from the local file: sending the file")
+            return False
+        say(f"  copy     {step.remote}  {step.size:,} bytes  (on the card, from {step.source})")
+        began = clock()
+        for attempt in range(1, COPY_TRIES + 1):
+            if console.copy_file(step.source, step.remote, step.size):
+                break
+            say(f"    copy {attempt} of {COPY_TRIES} did not arrive: "
+                f"{console.copy_error or 'the file on the card is shorter'}")
+        else:
+            say("    the card made no copy" + (": sending the file" if step.local else ""))
+            return False
+        seconds = max(clock() - began, 1e-6)
+        if console.hash(step.remote, step.size, self.algo) != mine:
+            say(f"    the copy differs from {step.source}" if step.local is None else
+                f"    {step.source} differs from the local file: sending the file")
+            return False
+        self.copied_files += 1
+        self.copied_bytes += step.size
+        say(f"    copied in {format_duration(seconds)} ({step.size / seconds / 1e6:.2f} MB/s)")
+        return True
 
     def confirm(self, step):
         console = self.console
@@ -1863,7 +1965,7 @@ def check_free_space(console, steps):
     free = (console.info().get("sd") or {}).get("free")
     figure = totals(steps)
     largest = max([step.size for step in steps if step.action == "replace"] or [0])
-    needed = figure["send_bytes"] + largest
+    needed = figure["send_bytes"] + figure["copy_bytes"] + largest
     if free is not None and needed > free:
         raise DeployError(f"the card has {free:,} bytes free and this run needs about {needed:,}")
 
@@ -1906,7 +2008,7 @@ def remove_extras(console, extras, requested, confirmed, roots):
 def run_steps(console, options, steps, roots=(), delete_extra=False, confirmed=False):
     sender = Sender(console, options)
     extras = [step for step in steps if step.action == "extra"]
-    files = [step for step in steps if step.action in ("send", "replace", "check", "skip")]
+    files = [step for step in steps if step.action in ("copy", "send", "replace", "check", "skip")]
     left = [step for step in steps if step.action == "leave"]
     began = clock()
     console.wait_idle(skip={step.remote for step in files})
@@ -1927,6 +2029,8 @@ def run_steps(console, options, steps, roots=(), delete_extra=False, confirmed=F
     sender.finish_copies()
     deleted = remove_extras(console, extras, delete_extra, confirmed, roots)
     seconds = max(clock() - began, 1e-6)
+    if sender.copied_files:
+        say(f"copied on the card: {sender.copied_files} files, {sender.copied_bytes:,} bytes")
     say(f"done: sent {sender.sent_files} files, {sender.sent_bytes:,} bytes in {format_duration(seconds)} "
         f"({sender.sent_bytes / seconds / 1e6:.2f} MB/s); skipped {sender.skipped}; deleted {deleted}")
 
@@ -2099,7 +2203,11 @@ def title_line(console, title):
 
 
 def title_of(options):
-    return TITLE_ID if options.title is None else parse_title(options.title)
+    if options.title is not None:
+        return parse_title(options.title)
+    if TITLE_ID is None:
+        raise ConfigError(f"no title is known for {GAME_ROOT}: give --title with the build's GTASA_3DS_TITLE_ID")
+    return TITLE_ID
 
 
 def command_push_build(options, environ):
@@ -2156,10 +2264,12 @@ def prepare_pack(options):
 
 
 def command_sync_data(options, environ):
-    if options.game_dir is None and options.cache is None and options.pack_cache is None:
-        raise ConfigError("give --game-dir, --cache, --pack-cache or a combination")
-    if options.cache is not None and options.pack_cache is not None:
-        raise ConfigError("--cache and --pack-cache are two ways to send the texture cache: give one")
+    if options.game_dir is None and options.cache is None and options.pack_cache is None and not options.copy_cache:
+        raise ConfigError("give --game-dir, --cache, --pack-cache, --copy-cache or a combination")
+    if (options.cache is not None) + (options.pack_cache is not None) + options.copy_cache > 1:
+        raise ConfigError("--cache, --pack-cache and --copy-cache are three ways to fill the texture cache: give one")
+    if options.copy_cache and not options.copy_from:
+        raise ConfigError("--copy-cache needs --copy-from: the folder of the card that holds the cache")
     folders = (options.folder or list(GAME_FOLDERS)) if options.game_dir else []
     excludes = exclude_patterns(options)
     left_out = []
@@ -2167,14 +2277,22 @@ def command_sync_data(options, environ):
     # Include root-level game files when syncing the whole game directory.
     game = load_game_files(environ)
     whole = options.game_dir is not None and not options.folder
-    files = collect_local(options.game_dir, options.cache, folders, excludes, left_out, packed,
-                          game.root_names() if whole else ())
+    files = [] if options.game_dir is None and options.copy_cache else collect_local(
+        options.game_dir, options.cache, folders, excludes, left_out, packed, game.root_names() if whole else ())
     # The packed cache leaves texcache unmanaged: the console holds what it unpacks
     roots = managed_roots(folders, options.cache is not None)
     offline = options.dry_run and not options.compare
     console = None if offline else connect(options, environ)
     remote = {} if offline else read_game_tree(console)
-    steps = build_plan(files, remote, roots, options.verify, left_out)
+    sources = {}
+    if options.copy_from and offline:
+        say("note: what --copy-from finds on the card is not known without --compare or a run")
+    elif options.copy_from:
+        listing = console.tree(options.copy_from) or {}
+        if options.copy_cache:
+            files.append(cache_on_card(listing, options.copy_from))
+        sources = card_sources(listing, options.copy_from, files)
+    steps = build_plan(files, remote, roots, options.verify, left_out, sources)
     if options.dry_run:
         print_plan("sync-data", steps, options.rate, offline, options.delete_extra, range_bytes_of(options))
     problem = sync_gaps(options, game, files, remote, offline, whole)
@@ -2186,6 +2304,14 @@ def command_sync_data(options, environ):
         for line in cache_unpack_steps(PACK_REMOTE, options.pack_dictionary):
             say(line)
     return 0
+
+
+def cache_on_card(listing, root):
+    # The texture cache another folder of the card holds, which has no local file
+    source = f"{root}/texcache/{CACHE_NAME}"
+    if not listing.get(source):
+        raise ConfigError(f"{source} is not on the card: --copy-cache has nothing to copy")
+    return LocalFile(CACHE_REMOTE, None, listing[source])
 
 
 def sync_gaps(options, game, files, remote, offline, whole):
@@ -2541,6 +2667,9 @@ def wait_listed(console, title):
 
 def command_install(options, environ):
     given = None if options.title is None else parse_title(options.title)
+    if given is None and GAME_ROOT != STANDARD_ROOT:
+        # Never let the standard package in where the separate one is meant
+        given = title_of(options)
     path, local = options.path, options.put
     if not path.startswith("/") or posixpath.normpath(path) != path or not path.lower().endswith(".cia"):
         raise ConfigError(f"{path}: the SD path must be absolute, tidy and end in .cia")
@@ -3242,6 +3371,9 @@ def load_state(path):
         raise ConfigError(f"--resume {path}: {error}") from None
     if not isinstance(state, dict) or state.get("version") != STATE_VERSION or not isinstance(state.get("placed"), list):
         raise ConfigError(f"--resume {path}: not a session state of this tool")
+    root = state.get("root", STANDARD_ROOT)
+    if root != GAME_ROOT:
+        raise ConfigError(f"--resume {path}: that session used {root}: give --root {root}")
     if state.get("cleaned"):
         raise ConfigError(f"--resume {path}: that session is finished; its files are off the card")
     return state
@@ -3253,7 +3385,8 @@ def leftovers(state, state_path):
         return
     names = ", ".join(state["placed"])
     say(f"session: files placed for it are still on the card: {names}")
-    say(f"session: when the file server is back, run: console-deploy.py session --out {state['out']} --resume "
+    root = "" if GAME_ROOT == STANDARD_ROOT else f" --root {GAME_ROOT}"
+    say(f"session: when the file server is back, run: console-deploy.py{root} session --out {state['out']} --resume "
         f"{state_path}   (with the same --url and --proxy); a new session before that takes them for files that "
         "were on the card before and leaves them there")
 
@@ -3474,7 +3607,7 @@ def command_session(options, environ):
     state = {"version": STATE_VERSION, "started": started, "placed": [], "kept": kept, "logs": before,
              "algo": options.algo, "launch": plan.launch, "scripted": plan.steps > 0,
              "commit": plan.build.commit if plan.build else "", "out": str(options.out), "cleaned": False,
-             "title": plan.title}
+             "title": plan.title, "root": GAME_ROOT}
     if dumps is not None:
         state["dumps"] = dumps
     state_path = session_state_path(options, started)
@@ -3533,10 +3666,19 @@ def switch_help():
     return "\n".join(lines)
 
 
+def parse_root(text):
+    if not ROOT_NAME.fullmatch(text):
+        raise argparse.ArgumentTypeError(f"{text!r} is no folder like /3ds/name")
+    return text
+
+
 def add_global_options(parser, defaults):
     def default(value):
         return value if defaults else argparse.SUPPRESS
 
+    parser.add_argument("--root", type=parse_root, default=default(STANDARD_ROOT), metavar="/3ds/NAME",
+                        help="the card folder of a build made with GTASA_3DS_ROOT, whose own title is then meant "
+                             f"(default {STANDARD_ROOT})")
     parser.add_argument("--url", default=default(None), help=f"console address, http://HOST[:PORT] (or {ENV_URL})")
     parser.add_argument("--proxy", default=default(None), help=f"HTTP proxy used as a CONNECT tunnel (or {ENV_PROXY})")
     parser.add_argument("--dry-run", action="store_true", default=default(False),
@@ -3587,14 +3729,15 @@ def add_session_options(session):
     session.add_argument("--launch", action="store_true",
                          help="start the installed title through the file server; without it the 3dsx is started by "
                               "hand from the Homebrew Launcher")
-    session.add_argument("--title", metavar="ID", help="title id to start, 16 hex digits (default: this port's)")
+    session.add_argument("--title", metavar="ID", help="title id to start, 16 hex digits (default: the folder's)")
     session.add_argument("--build", type=Path, metavar="DIR",
                          help="the play build: a folder with the .cia, the .3dsx and commit.txt; the build on the "
                               "card is compared with it and the build the session ran is checked against its commit")
     session.add_argument("--elf", type=Path, metavar="FILE",
                          help="ELF used to decode a fault dump produced by the session")
-    session.add_argument("--cia-path", default=CIA_PATH, metavar="SDPATH",
-                         help=f"the CIA on the card, compared with --build for --launch (default {CIA_PATH})")
+    session.add_argument("--cia-path", metavar="SDPATH",
+                         help=f"the CIA on the card, compared with --build for --launch (default {CIA_PATH}, or "
+                              "/cias/gtasa-3ds-NAME.cia with --root /3ds/NAME)")
     session.add_argument("--3dsx-path", dest="dsx_path", metavar="SDPATH",
                          help="the 3dsx on the card, compared with --build when it is started by hand")
     session.add_argument("--any-build", action="store_true", help="go on when the build on the card is not the play build")
@@ -3625,13 +3768,14 @@ def check_session_options(parser, options):
 
 
 def parse_args(argv):
+    use_root(STANDARD_ROOT)
     common = argparse.ArgumentParser(add_help=False)
     add_global_options(common, False)
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     add_global_options(parser, True)
     commands = parser.add_subparsers(dest="command", required=True)
     status = commands.add_parser("status", parents=[common], help="is the server answering and idle")
-    status.add_argument("--title", metavar="ID", help="title id to look up, 16 hex digits (default: this port's)")
+    status.add_argument("--title", metavar="ID", help="title id to look up, 16 hex digits (default: the folder's)")
     build = commands.add_parser("push-build", parents=[common], help="upload a .3dsx or .cia")
     build.add_argument("--put", nargs=2, action="append", required=True, metavar=("LOCAL", "SDPATH"),
                        help="a build file and its absolute SD path (repeatable)")
@@ -3648,6 +3792,11 @@ def parse_args(argv):
                            "system's temporary directory)")
     data.add_argument("--sevenzip", metavar="PROGRAM",
                       help=f"the 7z program (default: the first of {', '.join(SEVENZIP_NAMES)} on the path)")
+    data.add_argument("--copy-from", type=parse_root, metavar="/3ds/NAME",
+                      help="copy a file on the card itself when this other folder holds it with the local file's size; "
+                           "each copy is compared with the local file by hash")
+    data.add_argument("--copy-cache", action="store_true",
+                      help=f"with --copy-from, copy that folder's {CACHE_NAME} on the card; it is never sent")
     data.add_argument("--folder", action="append", choices=GAME_FOLDERS, help="only this folder (repeatable)")
     data.add_argument("--exclude", action="append", default=[], metavar="GLOB",
                       help="leave out files whose name or path below the game folder matches, any case "
@@ -3688,19 +3837,28 @@ def parse_args(argv):
                             help=f"directory that receives {SERVER_LOG_NAME} (the dated directory of fetch-logs, "
                                  "to keep the two together)")
     install = commands.add_parser("install", parents=[common], help="install the CIA on the card")
-    install.add_argument("--path", default=CIA_PATH, metavar="SDPATH", help=f"the CIA on the card (default {CIA_PATH})")
+    install.add_argument("--path", metavar="SDPATH",
+                         help=f"the CIA on the card (default {CIA_PATH}, or /cias/gtasa-3ds-NAME.cia with --root "
+                              "/3ds/NAME)")
     install.add_argument("--put", type=Path, metavar="LOCAL", help="upload this CIA to --path first")
     install.add_argument("--title", metavar="ID", help="expected title id, 16 hex digits; the CIA header must match")
     install.add_argument("--install-wait", type=float, default=INSTALL_WAIT, metavar="SECONDS",
                          help=f"how long to wait for the install result (default {INSTALL_WAIT:g})")
     launch = commands.add_parser("launch", parents=[common], help="start the installed title")
-    launch.add_argument("--title", metavar="ID", help="title id to start, 16 hex digits (default: this port's)")
+    launch.add_argument("--title", metavar="ID", help="title id to start, 16 hex digits (default: the folder's)")
     add_session_options(commands.add_parser(
         "session", parents=[common], help="run one console test session",
         description="Check the console, place the session's switches and script, start the title, wait for the "
                     "file server to return, fetch the logs, remove what was placed and print the session summary. "
                     "A script without quit gets one appended unless --keep-open is given."))
     options = parser.parse_args(argv)
+    use_root(options.root)
+    if options.command == "install" and options.path is None:
+        options.path = CIA_PATH
+    if options.command == "session" and options.cia_path is None:
+        options.cia_path = CIA_PATH
+    if options.command == "sync-data" and options.copy_from == options.root:
+        parser.error("--copy-from names the folder the files go to: give the other one")
     if options.compare and not options.dry_run:
         parser.error("--compare needs --dry-run")
     if options.rate <= 0:

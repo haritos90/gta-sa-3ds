@@ -41,6 +41,17 @@ option(GTASA_3DS_RENDER_STAGES "Time the render part of the frame per stage in t
 # Requires GTASA_3DS_RENDER_STAGES to be enabled.
 option(GTASA_3DS_ENTITY_PARTS "Time map model entities in parts in test builds" OFF)
 set(GTASA_3DS_TEST_GRANT_MIB 0 CACHE STRING "Test builds: pretend the memory grant is this many MiB; 0 is off")
+# A build with its own card folder is a title of its own beside the standard one.
+set(GTASA_3DS_ROOT "" CACHE STRING "Card folder for the data, caches and user files, such as /3ds/satwo; empty keeps the standard folder")
+set(GTASA_3DS_TITLE_ID "" CACHE STRING "Title id of a build that sets GTASA_3DS_ROOT, such as 000400000F8A5B00")
+set(GTASA_3DS_TITLE_NAME "" CACHE STRING "HOME Menu name of a build that sets GTASA_3DS_ROOT")
+# Title ids avoid the reference ports (0x2F60-0x2F62, 0xF5A35, 0xF5A37).
+set(GTASA_CIA_UNIQUE_ID 0xF8A5A)
+set(GTASA_CIA_PRODUCT_CODE CTR-P-SA3D)
+set(GTASA_CIA_PROCESS_NAME GTASA3DS)
+set(GTASA_CIA_NAME "GTA San Andreas")
+set(GTASA_CIA_LONG_NAME "GTA San Andreas for New Nintendo 3DS")
+include(${CMAKE_CURRENT_SOURCE_DIR}/tools/separate-title.cmake)
 set(GTASA_3DS_RENDER_DEBUG 0 CACHE STRING "Test builds: world colour debug mode (render_3ds.cpp); 0 is off")
 
 # Optional code generation overrides, both disabled by default:
@@ -103,6 +114,9 @@ set(PORT_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set(LINUX_INCLUDE ${ROOT}/port/linux/include)
 add_library(gtasa_3ds_flags INTERFACE)
 target_compile_definitions(gtasa_3ds_flags INTERFACE PLATFORM_LINUX PLATFORM_3DS NOASM __3DS__)
+if(NOT "${GTASA_3DS_ROOT}" STREQUAL "")
+  target_compile_definitions(gtasa_3ds_flags INTERFACE GTASA_3DS_ROOT="${GTASA_3DS_ROOT}")
+endif()
 if(GTASA_3DS_DIAGNOSTICS_SCREEN)
   target_compile_definitions(gtasa_3ds_flags INTERFACE GTASA_3DS_DIAGNOSTICS_SCREEN=1)
 endif()
@@ -675,7 +689,7 @@ endif()
 find_program(GTASA_SMDHTOOL_EXECUTABLE NAMES smdhtool HINTS $ENV{DEVKITPRO}/tools/bin)
 if(GTASA_SMDHTOOL_EXECUTABLE)
   add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh
-    COMMAND ${GTASA_SMDHTOOL_EXECUTABLE} --create "GTA San Andreas" "GTA San Andreas for New Nintendo 3DS"
+    COMMAND ${GTASA_SMDHTOOL_EXECUTABLE} --create ${GTASA_CIA_NAME} ${GTASA_CIA_LONG_NAME}
       "Community port" ${GTASA_CIA_ICON} ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh
     DEPENDS ${GTASA_CIA_ICON}
     VERBATIM)
@@ -719,11 +733,8 @@ if(GTASA_BANNER_CUSTOM)
     add_dependencies(gtasa_3ds_banner gtasa_3ds_game_art)
   endif()
 endif()
-# Title ids avoid the reference ports (0x2F60-0x2F62, 0xF5A35, 0xF5A37).
-set(GTASA_CIA_UNIQUE_ID 0xF8A5A)
 set_property(SOURCE source/osw_3ds.cpp APPEND PROPERTY COMPILE_DEFINITIONS
              GTASA_3DS_CIA_UNIQUE_ID=${GTASA_CIA_UNIQUE_ID})
-set(GTASA_CIA_PRODUCT_CODE CTR-P-SA3D)
 # The CIA title version is MAJOR.MINOR.PATCH of port/3ds/VERSION.
 set(GTASA_VERSION_FILE ${CMAKE_CURRENT_SOURCE_DIR}/VERSION)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${GTASA_VERSION_FILE})
@@ -765,7 +776,7 @@ if(GTASA_MAKEROM_EXECUTABLE AND GTASA_SMDHTOOL_EXECUTABLE)
       -icon ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.smdh
       -banner ${GTASA_CIA_BANNER}
       -ver ${GTASA_CIA_VERSION_U16}
-      -DAPP_TITLE=GTASA3DS -DAPP_PRODUCT_CODE=${GTASA_CIA_PRODUCT_CODE} -DAPP_UNIQUE_ID=${GTASA_CIA_UNIQUE_ID}
+      -DAPP_TITLE=${GTASA_CIA_PROCESS_NAME} -DAPP_PRODUCT_CODE=${GTASA_CIA_PRODUCT_CODE} -DAPP_UNIQUE_ID=${GTASA_CIA_UNIQUE_ID}
     # makerom 0.19.0 drops the minor part, so the finished package receives it here.
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/cia-version.py
       ${CMAKE_CURRENT_BINARY_DIR}/gtasa-3ds-link.cia ${GTASA_CIA_MAJOR}.${GTASA_CIA_MINOR}.${GTASA_CIA_MICRO}

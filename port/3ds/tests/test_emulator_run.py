@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import argparse
 import fcntl
 import importlib.util
 import io
@@ -2134,6 +2135,54 @@ sdmc_directory=/private/assets/
         self.assertEqual((game / "user" / "headless.log").read_text(encoding="utf-8"), "slot log")
         self.assertFalse((game / "models").is_symlink())
         self.assertTrue((game / "text").is_symlink())
+
+    def second_root(self):
+        self.addCleanup(emulator_run.use_root, emulator_run.STANDARD_ROOT)
+        emulator_run.use_root("/3ds/satwo")
+
+    def test_another_root_moves_every_path_of_the_card_folder(self):
+        names = ("USER_DIRECTORY", "NATIVE_LOG", "PREVIOUS_NATIVE_LOG", "MEASURE_LOG", "SOUND_DIRECTORY",
+                 "GALLERY_DIRECTORY", "NEW_GAME_MARKER", "INPUT_SCRIPT", "DRAW_DISTANCE_FILE")
+        standard = [getattr(emulator_run, name).as_posix() for name in names]
+        self.assertTrue(all(name.startswith("3ds/gtasa/user") for name in standard))
+        self.second_root()
+        self.assertEqual([getattr(emulator_run, name).as_posix() for name in names],
+                         [name.replace("3ds/gtasa/", "3ds/satwo/") for name in standard])
+        self.assertEqual(emulator_run.SEED_SNAPSHOT, "slot-seed-satwo")
+        self.assertEqual(emulator_run.parse_root("/3ds/satwo"), "/3ds/satwo")
+        for text in ("3ds/satwo", "/3ds/", "/3ds/sa two", "/3ds/satwo/user", "/3ds/../user", "/saves"):
+            with self.assertRaises(argparse.ArgumentTypeError):
+                emulator_run.parse_root(text)
+
+    def test_slot_profile_of_another_root_keeps_its_own_user_directory(self):
+        main, readonly = self.make_main_profile()
+        card = main / emulator_run.AZAHAR_DATA / "sdmc" / "3ds"
+        (card / "satwo" / "user").mkdir(parents=True)
+        (card / "satwo" / "models").symlink_to(readonly / "models")
+        (card / "satwo" / "user" / "sa.ini").write_text("second sa.ini", encoding="utf-8")
+        self.lock_directory()
+        self.second_root()
+        slot = main.with_name("main.slot1")
+        self.assertTrue(emulator_run.renew_seed_snapshot(main, 1))
+        emulator_run.prepare_slot_profile(main, slot)
+        second = slot / emulator_run.AZAHAR_DATA / "sdmc" / "3ds" / "satwo"
+        self.assertTrue((second / "models").is_symlink())
+        self.assertFalse(second.is_symlink() or (second / "user").is_symlink())
+        self.assertEqual({entry.name: entry.read_text(encoding="utf-8") for entry in (second / "user").iterdir()},
+                         {"sa.ini": "second sa.ini"})
+        # The snapshot of the standard folder is another one
+        self.assertFalse((main / "slot-seed").exists())
+
+    def test_recovery_looks_in_the_folder_the_killed_run_used(self):
+        main, _ = self.make_main_profile()
+        card = main / emulator_run.AZAHAR_DATA / "sdmc" / "3ds"
+        for name in ("gtasa", "satwo"):
+            (card / name / "user").mkdir(parents=True, exist_ok=True)
+            (card / name / "user" / "notes").write_text(name, encoding="utf-8")
+        emulator_run.write_run_record(main, pid=None, root="/3ds/satwo", files=["notes"])
+        self.assertEqual(emulator_run.remove_run_files(main), ["notes"])
+        self.assertFalse((card / "satwo" / "user" / "notes").exists())
+        self.assertTrue((card / "gtasa" / "user" / "notes").exists())
 
     def test_slot_profile_refuses_to_copy_a_large_state_directory(self):
         main, _ = self.make_main_profile()

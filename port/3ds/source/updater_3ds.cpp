@@ -3,6 +3,7 @@
 #include <3ds.h>
 
 #include "build_id_3ds.h"
+#include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
 #include "loc_3ds.h"
 #include "memory_3ds.h"
@@ -36,7 +37,7 @@ extern "C" void PortUpdateNetDiag(const char *event, const char *detail)
 namespace {
 
 const char RELEASES_LATEST_URL[] = "https://api.github.com/repos/haritos90/gta-sa-3ds/releases/latest";
-const char EXTRA_CA_PATH[] = "sdmc:/3ds/gtasa/user/cacert.pem";
+const char EXTRA_CA_PATH[] = GTASA_3DS_USER_PATH "/cacert.pem";
 const char STAGED_CIA_DIR[] = "sdmc:/cias";
 const size_t UPDATER_STACK_SIZE = 96 * 1024;
 const size_t DOWNLOAD_FILE_BUFFER_BYTES = 64 * 1024;
@@ -691,6 +692,13 @@ void WorkerEntry(void *)
 
 bool StartWorker(WorkerAction action)
 {
+#ifdef GTASA_3DS_SEPARATE_ROOT
+    // Releases carry the standard title, so installing one would replace that title.
+    if (action != ACTION_NONE) {
+        SetState(PORT_UPDATE_IDLE, "Updates are off in this build");
+        return false;
+    }
+#endif
     ReapWorkerIfDone();
     if (__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE))
         return false;

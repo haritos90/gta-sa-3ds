@@ -1,3 +1,4 @@
+#include "data_root_3ds.h"
 #include "loc_3ds.h"
 #include "loc_table_3ds.h"
 
@@ -41,7 +42,7 @@ PortLocLanguage g_activeLanguage = PORT_LOC_EN;
 uint32_t g_revision = 1;
 
 #if defined(PLATFORM_3DS) && !defined(GTASA_3DS_HOST_TEST)
-std::string g_overrideDir = "sdmc:/3ds/gtasa/lang";
+std::string g_overrideDir = GTASA_3DS_ROOT_PATH "/lang";
 #else
 std::string g_overrideDir;
 #endif

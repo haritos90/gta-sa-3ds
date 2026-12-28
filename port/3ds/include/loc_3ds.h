@@ -57,7 +57,7 @@ const char *PortLocLanguageCode(PortLocLanguage lang);
 // Monotonic counter incremented whenever active language or external overrides change.
 uint32_t PortLocRevision();
 
-// External override files (<dir>/<code>.ini, default sdmc:/3ds/gtasa/lang on 3DS).
+// External override files (<dir>/<code>.ini, default lang/ inside the card folder on 3DS).
 void PortLocSetOverrideDir(const char *dir);
 const char *PortLocGetOverrideDir();
 bool PortLocLoadOverrideFile(const char *path);

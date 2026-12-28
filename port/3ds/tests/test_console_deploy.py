@@ -1219,6 +1219,216 @@ class SyncTests(DeployCase):
         self.assertIn("still differs after a second send", err)
 
 
+class SeparateRootTests(DeployCase):
+    # A build with a card folder of its own, beside the standard one
+    ROOT = "/3ds/saps2"
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(console_deploy.use_root, console_deploy.STANDARD_ROOT)
+
+    def card_with(self, files):
+        # The standard folder as an earlier sync and the owner's play left it
+        for name, data in files.items():
+            remote = f"/3ds/gtasa/{name}"
+            self.console.dirs |= {parent for parent in console_deploy.ancestors(remote)}
+            self.console.files[remote] = bytearray(data)
+        return self.standard()
+
+    def standard(self):
+        return {name: bytes(data) for name, data in self.console.files.items() if name.startswith("/3ds/gtasa/")}
+
+    def separate(self):
+        return {name[len(self.ROOT) + 1:]: bytes(data) for name, data in self.console.files.items()
+                if name.startswith(self.ROOT + "/")}
+
+    def test_the_root_moves_the_folder_the_package_and_the_title(self):
+        with self.subTest("separate"):
+            options = console_deploy.parse_args(["--root", self.ROOT, "install"])
+            self.assertEqual(options.path, "/cias/gtasa-3ds-saps2.cia")
+            self.assertEqual((console_deploy.GAME_ROOT, console_deploy.USER_ROOT, console_deploy.CACHE_REMOTE),
+                             (self.ROOT, self.ROOT + "/user", self.ROOT + "/texcache/textures.cache"))
+            self.assertEqual(console_deploy.PACK_REMOTE, self.ROOT + "/texcache/textures.7z")
+            self.assertEqual(f"{console_deploy.TITLE_ID:016X}", "000400000F8A5B00")
+        with self.subTest("a third title"):
+            options = console_deploy.parse_args(["--root", "/3ds/salab", "install"])
+            self.assertEqual((options.path, console_deploy.GAME_ROOT), ("/cias/gtasa-3ds-salab.cia", "/3ds/salab"))
+            self.assertEqual(f"{console_deploy.TITLE_ID:016X}", "000400000F8A5C00")
+        with self.subTest("standard again"):
+            options = console_deploy.parse_args(["session", "--out", "x"])
+            self.assertEqual((options.cia_path, console_deploy.GAME_ROOT), ("/cias/gtasa-3ds.cia", "/3ds/gtasa"))
+            self.assertEqual(f"{console_deploy.TITLE_ID:016X}", "000400000F8A5A00")
+        for text in ("saps2", "/3ds", "/3ds/", "/3ds/Sa", "/3ds/saps2/user", "/3ds/../luma"):
+            code, _, err = self.deploy("--root", text, "status")
+            self.assertEqual(code, 2, text)
+            self.assertIn("is no folder like /3ds/name", err)
+        self.assertEqual(self.console.requests, [])
+
+    def test_files_the_card_holds_are_copied_there_and_the_rest_is_sent(self):
+        game = self.make_game()
+        whole = self.remote_of(game)
+        # - one file is missing there, one has another size, one other bytes of the same size
+        before = self.card_with({**{name[len("/3ds/gtasa/"):]: data for name, data in whole.items()
+                                    if not name.endswith("la.ide")},
+                                 "models/gta3.img": b"other length", "text/american.gxt": b"T" * 99,
+                                 "user/GTASAsf1.b": b"save", "texcache/textures.cache": b"cache"})
+        code, out, err = self.deploy("--root", self.ROOT, "sync-data", "--game-dir", str(game),
+                                     "--copy-from", "/3ds/gtasa")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(self.separate(), {name[len("/3ds/gtasa/"):]: data for name, data in whole.items()})
+        self.assertEqual(self.standard(), before)
+        self.assertEqual(sorted(name for name, _, _ in self.console.puts),
+                         [self.ROOT + "/data/maps/LA/la.ide", self.ROOT + "/models/gta3.img",
+                          self.ROOT + "/text/american.gxt"])
+        self.assertIn("/3ds/gtasa/text/american.gxt differs from the local file: sending the file", out)
+        # The file of the same size was compared first, so no wrong copy was made
+        self.assertNotIn("/3ds/gtasa/text/american.gxt", [source for source, _, _, _ in self.console.copies])
+        self.assertTrue(all(source.replace("/3ds/gtasa/", self.ROOT + "/") == target
+                            for source, target, _, _ in self.console.copies))
+        copied = [name for name in whole if not name.endswith(("la.ide", "gta3.img", "american.gxt"))]
+        self.assertIn(f"copied on the card: {len(copied)} files, {sum(len(whole[name]) for name in copied):,} bytes", out)
+        self.assertEqual(self.console.count("DELETE"), 0)
+        # A second run copies and sends nothing
+        copies, puts = len(self.console.copies), len(self.console.puts)
+        self.deploy("--root", self.ROOT, "sync-data", "--game-dir", str(game), "--copy-from", "/3ds/gtasa")
+        self.assertEqual((len(self.console.copies), len(self.console.puts)), (copies, puts))
+
+    def test_a_large_file_is_compared_after_the_copy_and_sent_when_it_differs(self):
+        game = self.make_game({"anim/anim.img": os.urandom(5000)})
+        self.card_with({"anim/anim.img": os.urandom(5000)})
+        with mock.patch.object(console_deploy, "COPY_CHECK_BYTES", 5000):
+            code, out, _ = self.deploy("--root", self.ROOT, "sync-data", "--game-dir", str(game), "--folder", "anim",
+                                       "--copy-from", "/3ds/gtasa")
+        self.assertEqual((code, len(self.console.copies), len(self.console.puts)), (0, 1, 1), out)
+        self.assertEqual(self.separate()["anim/anim.img"], (game / "anim/anim.img").read_bytes())
+
+    def test_a_half_copy_of_an_earlier_run_is_copied_again(self):
+        game = self.make_game({"anim/anim.img": os.urandom(5000), "audio/s.bin": os.urandom(6000)})
+        whole = {name[len("/3ds/gtasa/"):]: data for name, data in self.remote_of(game).items()}
+        self.card_with(whole)
+        self.console.dirs |= {self.ROOT, self.ROOT + "/anim", self.ROOT + "/audio"}
+        # One stopped short, one holds its full length without the bytes
+        self.console.files[self.ROOT + "/anim/anim.img"] = bytearray(whole["anim/anim.img"][:1000])
+        self.console.files[self.ROOT + "/audio/s.bin"] = bytearray(6000)
+        code, out, err = self.deploy("--root", self.ROOT, "sync-data", "--game-dir", str(game), "--folder", "anim",
+                                     "--folder", "audio", "--copy-from", "/3ds/gtasa")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(self.separate(), whole)
+        self.assertEqual((len(self.console.copies), self.console.puts), (2, []))
+
+    def test_a_file_the_console_cannot_copy_is_sent(self):
+        game = self.make_game({"anim/anim.img": os.urandom(5000)})
+        self.card_with({"anim/anim.img": (game / "anim/anim.img").read_bytes()})
+        self.console.copy_modes = [{"lose_reply": True}]
+        arguments = ["--root", self.ROOT, "sync-data", "--game-dir", str(game), "--folder", "anim", "--copy-from",
+                     "/3ds/gtasa"]
+        code, out, _ = self.deploy(*arguments)
+        self.assertEqual((code, len(self.console.copies), self.console.puts), (0, 1, []), out)
+        del self.console.files[self.ROOT + "/anim/anim.img"]
+        self.console.copy_modes = [{"short": 700}] + [{"fail": True}] * console_deploy.COPY_TRIES
+        code, out, _ = self.deploy(*arguments)
+        self.assertEqual(code, 0, out)
+        self.assertIn("the card made no copy: sending the file", out)
+        self.assertEqual(self.separate()["anim/anim.img"], (game / "anim/anim.img").read_bytes())
+
+    def test_the_plan_names_the_copies_their_time_and_the_room(self):
+        game = self.make_game({"anim/anim.img": bytes(7_000_000), "audio/s.bin": b"s" * 6000})
+        self.card_with({"anim/anim.img": bytes(7_000_000)})
+        arguments = ["--root", self.ROOT, "sync-data", "--game-dir", str(game), "--folder", "anim", "--folder", "audio",
+                     "--copy-from", "/3ds/gtasa"]
+        code, out, _ = self.deploy(*arguments, "--dry-run", "--compare")
+        self.assertEqual(code, 0)
+        self.assertIn(f"copy    {self.ROOT}/anim/anim.img  7,000,000 bytes  (on the card, from /3ds/gtasa/anim/anim.img)",
+                      out)
+        self.assertIn("to copy on the card: 1 files", out)
+        self.assertIn("about 2 s at 3.5 MB/s", out)
+        self.assertEqual({method for method, _, _ in self.console.requests}, {"GET"})
+        code, out, _ = self.deploy(*arguments, "--dry-run")
+        self.assertIn("what --copy-from finds on the card is not known", out)
+        # Room is needed for the copies too
+        self.console.free = 7_005_999
+        code, _, err = self.deploy(*arguments)
+        self.assertEqual((code, self.console.copies, self.console.puts), (1, [], []))
+        self.assertIn("this run needs about 7,006,000", err)
+
+    def test_copy_from_needs_another_folder(self):
+        code, _, err = self.deploy("sync-data", "--game-dir", str(self.make_game()), "--copy-from", "/3ds/gtasa")
+        self.assertEqual(code, 2)
+        self.assertIn("give the other one", err)
+
+    def test_switches_logs_and_single_files_stay_in_the_root(self):
+        before = self.card_with({"user/headless.log": b"[1] standard\n", "user/test-new-game": b""})
+        self.console.dirs |= {self.ROOT, self.ROOT + "/user"}
+        self.console.files[self.ROOT + "/user/headless.log"] = bytearray(b"[1] separate\n")
+        self.assertEqual(self.deploy("--root", self.ROOT, "switch", "set", "draw-distance", "0.6")[0], 0)
+        self.assertEqual(self.console.files[self.ROOT + "/user/draw-distance"], bytearray(b"0.6\n"))
+        _, out, _ = self.deploy("--root", self.ROOT, "switch", "list")
+        self.assertIn("test-new-game: absent", out)
+        code, out, _ = self.deploy("--root", self.ROOT, "fetch-logs", "--out", str(self.root / "logs"))
+        self.assertEqual(code, 0, out)
+        self.assertEqual([path.read_bytes() for path in (self.root / "logs").rglob("headless.log")], [b"[1] separate\n"])
+        local = self.root / "one.dat"
+        local.write_bytes(b"one")
+        code, _, err = self.deploy("--root", self.ROOT, "send-file", str(local), "/3ds/gtasa/data/one.dat")
+        self.assertEqual(code, 2)
+        self.assertIn(f"only paths below {self.ROOT}/ are accepted", err)
+        self.assertEqual(self.standard(), before)
+
+    def test_the_standard_package_is_refused_for_a_separate_root(self):
+        package = self.root / "game.cia"
+        package.write_bytes(make_cia(title=0x000400000F8A5A00))
+        code, _, err = self.deploy("--root", self.ROOT, "install", "--put", str(package))
+        self.assertEqual((code, self.console.requests), (2, []))
+        self.assertIn("holds title 000400000F8A5A00, not 000400000F8A5B00", err)
+
+    def test_a_folder_without_a_known_title_needs_one(self):
+        for command in (["install"], ["launch"], ["status"], ["session", "--launch", "--out", str(self.root)]):
+            code, _, err = self.deploy("--root", "/3ds/satwo", *command)
+            self.assertEqual(code, 2, command)
+            self.assertIn("no title is known for /3ds/satwo: give --title", err)
+        self.assertEqual(self.console.requests, [])
+        self.assertEqual(self.deploy("--root", "/3ds/satwo", "status", "--title", "000400000F8A5D00")[0], 0)
+
+    def test_the_texture_cache_is_copied_on_the_card_and_never_sent(self):
+        cache = os.urandom(9000)
+        arguments = ["--root", "/3ds/salab", "sync-data", "--copy-from", "/3ds/gtasa", "--copy-cache"]
+        code, _, err = self.deploy(*arguments)
+        self.assertEqual((code, self.console.copies), (2, []))
+        self.assertIn("/3ds/gtasa/texcache/textures.cache is not on the card", err)
+        before = self.card_with({"texcache/textures.cache": cache, "models/gta3.img": b"img"})
+        code, out, _ = self.deploy(*arguments, "--dry-run", "--compare")
+        self.assertEqual((code, self.console.copies), (0, []), out)
+        self.assertIn("to transfer: 0 files", out)
+        self.assertIn("to copy on the card: 1 files, 9,000 bytes", out)
+        code, out, err = self.deploy(*arguments)
+        self.assertEqual((code, err, self.console.puts), (0, "", []), out)
+        self.assertEqual(bytes(self.console.files["/3ds/salab/texcache/textures.cache"]), cache)
+        self.assertEqual(self.standard(), before)
+        # - a second run finds it equal, also by size only, and a damaged one is copied again
+        for more in ([], ["--verify", "size"]):
+            self.assertEqual(self.deploy(*arguments, *more)[0], 0)
+            self.assertEqual(len(self.console.copies), 1)
+        self.console.files["/3ds/salab/texcache/textures.cache"] = bytearray(9000)
+        self.assertEqual(self.deploy(*arguments)[0], 0)
+        self.assertEqual(bytes(self.console.files["/3ds/salab/texcache/textures.cache"]), cache)
+        # - a card that makes no copy ends the run instead of sending
+        del self.console.files["/3ds/salab/texcache/textures.cache"]
+        self.console.copy_modes = [{"fail": True}] * console_deploy.COPY_TRIES
+        code, _, err = self.deploy(*arguments)
+        self.assertEqual((code, self.console.puts), (1, []))
+        self.assertIn("it is never sent", err)
+        for bad in (["--copy-cache"], ["--copy-cache", "--copy-from", "/3ds/gtasa", "--cache", "x"]):
+            self.assertEqual(self.deploy("--root", "/3ds/salab", "sync-data", *bad)[0], 2, bad)
+
+    def test_a_session_is_resumed_only_in_its_own_root(self):
+        state = {"version": console_deploy.STATE_VERSION, "placed": [], "root": self.ROOT}
+        saved = self.root / "session.json"
+        console_deploy.save_state(saved, state)
+        code, _, err = self.deploy("session", "--out", str(self.root), "--resume", str(saved))
+        self.assertEqual((code, self.console.requests), (2, []))
+        self.assertIn(f"give --root {self.ROOT}", err)
+
+
 class ExcludeTests(DeployCase):
     # Backup suffixes that the game never reads stay local.
     BACKUPS = {"models/gta3.img.jpb": 4000, "audio/streams/BEATS.jpb": 900, "data/script/main.scm.jpb": 30,
@@ -3829,7 +4039,7 @@ class SwitchTableTests(unittest.TestCase):
                 if path.suffix not in (".cpp", ".h", ".c", ".hpp", ".cc", ".mm") or not path.is_file():
                     continue
                 text = path.read_text(encoding="utf-8", errors="replace")
-                names |= set(re.findall(r'gtasa/user/([A-Za-z0-9._ -]+)"', text))
+                names |= set(re.findall(r'GTASA_3DS_USER_PATH "/([A-Za-z0-9._ -]+)"', text))
                 if re.search(r"Port(Game)?UserDirectory", text):
                     names |= set(re.findall(r'"%s/([A-Za-z0-9._ -]+)"', text))
         return names
@@ -3845,7 +4055,7 @@ class SwitchTableTests(unittest.TestCase):
     def test_markers_are_the_files_the_game_only_tests_for(self):
         text = (ROOT / "port/3ds/source/paths_3ds.cpp").read_text(encoding="utf-8")
         constants = dict((constant, name) for constant, name in
-                         re.findall(r'const char (\w+)\[\] = "sdmc:/3ds/gtasa/user/([A-Za-z0-9._-]+)";', text))
+                         re.findall(r'const char (\w+)\[\] = GTASA_3DS_USER_PATH "/([A-Za-z0-9._-]+)";', text))
         # Include marker files tested through user folder listing.
         calls = re.findall(r"\b(access|fopen|UserFileExists)\((\w+)[,)]", text)
         reads = {constants[constant]: call for call, constant in calls if constant in constants}
@@ -3855,12 +4065,21 @@ class SwitchTableTests(unittest.TestCase):
 
     def test_the_measurement_file_is_one_name_in_the_game_the_runner_and_the_document(self):
         game = (ROOT / "port/3ds/source/diagnostics_3ds.cpp").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r'MEASURE_PATH\[\] = "sdmc:/3ds/gtasa/user/([^"]+)"', game), ["measure.log"])
+        self.assertEqual(re.findall(r'MEASURE_PATH\[\] = GTASA_3DS_USER_PATH "/([^"]+)"', game), ["measure.log"])
         runner = (ROOT / "port/3ds/tools/emulator-run.py").read_text(encoding="utf-8")
-        self.assertIn('MEASURE_LOG = Path("3ds/gtasa/user/measure.log")', runner)
+        self.assertIn('MEASURE_LOG = USER_DIRECTORY / "measure.log"', runner)
         self.assertTrue(any(fnmatch.fnmatchcase("measure.log", pattern) for pattern in console_deploy.log_patterns(
             argparse.Namespace(include=[]))))
         self.assertIn("measure.log", self.OUTPUTS)
+
+    def test_one_header_names_the_card_folder(self):
+        header = ROOT / "port/3ds/include/data_root_3ds.h"
+        self.assertEqual(re.findall(r'#define GTASA_3DS_ROOT "([^"]+)"', header.read_text(encoding="utf-8")),
+                         [console_deploy.GAME_ROOT])
+        named = [path.relative_to(ROOT).as_posix() for top in ("port/3ds/source", "port/3ds/include")
+                 for path in (ROOT / top).rglob("*")
+                 if path.suffix in (".cpp", ".h", ".c") and "3ds/gtasa" in path.read_text(encoding="utf-8")]
+        self.assertEqual(named, ["port/3ds/include/data_root_3ds.h"])
 
     def test_every_entry_has_a_known_kind_and_a_note(self):
         for name, (kind, note) in console_deploy.SWITCHES.items():
@@ -4335,12 +4554,19 @@ class CiaHeaderTests(unittest.TestCase):
         text = (ROOT / "port" / "3ds" / "CMakeLists.txt").read_text(encoding="utf-8")
         found = [int(value, 16) for value in __import__("re").findall(r"set\(GTASA_CIA_UNIQUE_ID (0x[0-9A-Fa-f]+)\)", text)]
         self.assertEqual(found, [console_deploy.UNIQUE_ID])
+        self.assertNotIn(console_deploy.UNIQUE_ID, console_deploy.SEPARATE_UNIQUE_IDS.values())
+        self.assertEqual(len(set(console_deploy.SEPARATE_UNIQUE_IDS.values())), len(console_deploy.SEPARATE_UNIQUE_IDS))
         self.assertEqual(console_deploy.TITLE_ID, 0x0004000000000000 | found[0] << 8)
 
     def test_a_real_package_agrees_with_the_derived_title_when_one_is_built(self):
         built = sorted((ROOT / "build" / "3ds").glob("*.cia")) if (ROOT / "build" / "3ds").is_dir() else []
         if not built:
             self.skipTest("no CIA is built here")
+        # A build with a card folder of its own has the title of that folder
+        cache = (ROOT / "build" / "3ds" / "CMakeCache.txt").read_text(encoding="utf-8")
+        folder = re.search(r"^GTASA_3DS_ROOT:STRING=(/3ds/\w+)$", cache, re.M)
+        self.addCleanup(console_deploy.use_root, console_deploy.STANDARD_ROOT)
+        console_deploy.use_root(folder[1] if folder else console_deploy.STANDARD_ROOT)
         for path in built:
             self.assertEqual(console_deploy.read_local_cia(path)[0], console_deploy.TITLE_ID, path.name)
 

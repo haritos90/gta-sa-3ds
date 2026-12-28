@@ -14,6 +14,7 @@
 #include "bottom_ui_3ds.h"
 #include "control_map_3ds.h"
 #include "counters_3ds.h"
+#include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
 #include "diagnostics_screen_3ds.h"
 #include "draw_distance_3ds.h"
@@ -3198,7 +3199,7 @@ void TestInputSoundStart()
 // Open a sound file named after the script and the label, or only end the running one for "-".
 void TestInputSoundFile(const char *label)
 {
-    static const char dir[] = "sdmc:/3ds/gtasa/user/Sound";
+    static const char dir[] = GTASA_3DS_USER_PATH "/Sound";
     TestInputSoundStop();
     if (strcmp(label, "-") == 0)
         return;

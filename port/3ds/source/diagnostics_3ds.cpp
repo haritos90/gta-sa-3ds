@@ -3,6 +3,7 @@
 #include "platform/platform.h"
 #include "audio_stats_3ds.h"
 #include "counters_3ds.h"
+#include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
 #include "diagnostics_screen_3ds.h"
 #include "memory_3ds.h"
@@ -27,11 +28,11 @@ namespace {
 const unsigned int LOG_SIZE_LIMIT = GTASA_3DS_LOG_SIZE_LIMIT;
 const unsigned int MAX_FAILURE_DETAILS = 48;
 const unsigned int RECENT_FAILURE_COUNT = 16;
-const char LOG_PATH[] = "sdmc:/3ds/gtasa/user/headless.log";
-const char PREVIOUS_LOG_PATH[] = "sdmc:/3ds/gtasa/user/headless.prev.log";
+const char LOG_PATH[] = GTASA_3DS_USER_PATH "/headless.log";
+const char PREVIOUS_LOG_PATH[] = GTASA_3DS_USER_PATH "/headless.prev.log";
 #ifdef GTASA_3DS_TEST_HARNESS
 // Measurement log path for scripted runs that never rotates across intervals.
-const char MEASURE_PATH[] = "sdmc:/3ds/gtasa/user/measure.log";
+const char MEASURE_PATH[] = GTASA_3DS_USER_PATH "/measure.log";
 const size_t MEASURE_LIMIT = 2 * 1024 * 1024;
 // Reserve trailing bytes for the line noting that the limit was reached.
 const size_t MEASURE_RESERVE = 128;
@@ -110,7 +111,7 @@ __thread int diagnosticDepth;
 void EnsureUserDirectory()
 {
     mkdir("sdmc:/3ds", 0755);
-    mkdir("sdmc:/3ds/gtasa", 0755);
+    mkdir(GTASA_3DS_ROOT_PATH, 0755);
     mkdir(PortGameUserDirectory(), 0755);
 }
 

@@ -1,5 +1,6 @@
 #include <3ds.h>
 
+#include "data_root_3ds.h"
 #include "diagnostics_3ds.h"
 #include "loc_3ds.h"
 #include "malloc.h"
@@ -296,7 +297,7 @@ void PortSuspendOnExit()
 
 namespace {
 
-const std::string GAME = "sdmc:/3ds/gtasa";
+const std::string GAME = GTASA_3DS_ROOT_PATH;
 const std::string CACHE = GAME + "/texcache/textures.cache";
 const uint32_t DICTIONARIES = 9;
 // Two workers and two entries read ahead
@@ -370,7 +371,7 @@ bool Exists(const std::string &path)
 void MakeGame()
 {
     CHECK(system("rm -rf sdmc:") == 0);
-    const char *const folders[] = {"", "/3ds", "/3ds/gtasa", "/3ds/gtasa/models", "/3ds/gtasa/user"};
+    const char *const folders[] = {"", "/3ds", GTASA_3DS_ROOT, GTASA_3DS_ROOT "/models", GTASA_3DS_ROOT "/user"};
     for (size_t i = 0; i < sizeof(folders) / sizeof(folders[0]); i++)
         mkdir((std::string("sdmc:") + folders[i]).c_str(), 0755);
     for (uint32_t i = 0; i < DICTIONARIES; i++)
@@ -850,6 +851,9 @@ int main(int argc, char **argv)
     TestBoundedLaunchRetries();
     TestCorruptCacheReplaced();
     TestFailureNotices();
+#ifdef GTASA_3DS_SEPARATE_ROOT
+    CHECK(!Exists("sdmc:/3ds/gtasa"));
+#endif
     if (failures)
         printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

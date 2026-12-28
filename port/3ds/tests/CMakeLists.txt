@@ -311,6 +311,19 @@ target_include_directories(radio_tuned_3ds_test PRIVATE ../../linux/include ../i
                            ../../../src/RenderWare/include)
 add_test(NAME radio_tuned_3ds COMMAND radio_tuned_3ds_test)
 
+# Test the card folder of the standard build and of a build that names its own
+find_package(Threads REQUIRED)
+foreach(build standard separate)
+  add_executable(data_root_3ds_${build}_test data_root_3ds.cpp ../source/paths_3ds.cpp ../source/bottom_ui_state_3ds.cpp
+    ../source/bottom_pickers_3ds.cpp ../source/touch_sticks_3ds.cpp ../source/loc_3ds.cpp)
+  target_compile_features(data_root_3ds_${build}_test PRIVATE cxx_std_98)
+  target_compile_definitions(data_root_3ds_${build}_test PRIVATE GTASA_3DS_HOST_TEST=1)
+  target_include_directories(data_root_3ds_${build}_test PRIVATE ../include ../source ../../linux)
+  target_link_libraries(data_root_3ds_${build}_test PRIVATE Threads::Threads)
+  add_test(NAME data_root_3ds_${build} COMMAND data_root_3ds_${build}_test)
+endforeach()
+target_compile_definitions(data_root_3ds_separate_test PRIVATE GTASA_3DS_ROOT="/3ds/satwo")
+
 # Test relative directory cache behavior across chdir calls and concurrent workers
 add_executable(paths_3ds_test paths_3ds.cpp ../source/paths_3ds.cpp)
 target_compile_features(paths_3ds_test PRIVATE cxx_std_98)
@@ -328,13 +341,18 @@ add_test(NAME updater_3ds COMMAND updater_3ds_test)
 
 # Test stopping the updater worker, failed installs and reuse of a saved package
 find_package(Threads REQUIRED)
-add_executable(updater_worker_3ds_test updater_worker_3ds.cpp ../source/updater_3ds.cpp ../source/updater_core_3ds.cpp
-  ../source/persistence_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
-target_compile_features(updater_worker_3ds_test PRIVATE cxx_std_98)
-target_compile_definitions(updater_worker_3ds_test PRIVATE PLATFORM_3DS)
-target_include_directories(updater_worker_3ds_test PRIVATE stubs ../include ../source ../../linux)
-target_link_libraries(updater_worker_3ds_test PRIVATE Threads::Threads)
-add_test(NAME updater_worker_3ds COMMAND updater_worker_3ds_test)
+foreach(test updater_worker_3ds updater_off_3ds)
+  add_executable(${test}_test updater_worker_3ds.cpp ../source/updater_3ds.cpp ../source/updater_core_3ds.cpp
+    ../source/persistence_3ds.cpp $<TARGET_OBJECTS:loc_3ds_obj>)
+  target_compile_features(${test}_test PRIVATE cxx_std_98)
+  target_compile_definitions(${test}_test PRIVATE PLATFORM_3DS)
+  target_include_directories(${test}_test PRIVATE stubs ../include ../source ../../linux)
+  target_link_libraries(${test}_test PRIVATE Threads::Threads)
+  add_test(NAME ${test} COMMAND ${test}_test)
+endforeach()
+# A build with its own card folder never asks for a release, which leaves the other tests unused
+target_compile_definitions(updater_off_3ds_test PRIVATE GTASA_3DS_ROOT="/3ds/satwo")
+target_compile_options(updater_off_3ds_test PRIVATE -Wno-unused-function)
 
 add_executable(diagnostics_3ds_test diagnostics_3ds.cpp ../source/diagnostics_3ds.cpp)
 target_compile_features(diagnostics_3ds_test PRIVATE cxx_std_98)
@@ -514,14 +532,16 @@ target_link_libraries(texcache_test PRIVATE gtasa_texcache_faults)
 add_test(NAME texcache COMMAND texcache_test ${CMAKE_CURRENT_BINARY_DIR}/texcache-work)
 
 # Test the console's conversion threads on a libctru model
-add_executable(texcache_generate_3ds_test texcache_generate_3ds.cpp ../source/texcache_generate_3ds.cpp
-  $<TARGET_OBJECTS:loc_3ds_obj>)
-target_compile_features(texcache_generate_3ds_test PRIVATE cxx_std_98)
-target_compile_definitions(texcache_generate_3ds_test PRIVATE __3DS__)
-target_include_directories(texcache_generate_3ds_test PRIVATE stubs ../include ../source ../../linux)
-target_link_libraries(texcache_generate_3ds_test PRIVATE gtasa_texcache_faults Threads::Threads)
-add_test(NAME texcache_generate_3ds
-  COMMAND texcache_generate_3ds_test ${CMAKE_CURRENT_BINARY_DIR}/texcache-generate-work)
+foreach(test texcache_generate_3ds texcache_generate_separate_3ds)
+  add_executable(${test}_test texcache_generate_3ds.cpp ../source/texcache_generate_3ds.cpp
+    $<TARGET_OBJECTS:loc_3ds_obj>)
+  target_compile_features(${test}_test PRIVATE cxx_std_98)
+  target_compile_definitions(${test}_test PRIVATE __3DS__)
+  target_include_directories(${test}_test PRIVATE stubs ../include ../source ../../linux)
+  target_link_libraries(${test}_test PRIVATE gtasa_texcache_faults Threads::Threads)
+  add_test(NAME ${test} COMMAND ${test}_test ${CMAKE_CURRENT_BINARY_DIR}/${test}-work)
+endforeach()
+target_compile_definitions(texcache_generate_separate_3ds_test PRIVATE GTASA_3DS_ROOT="/3ds/satwo")
 
 # Test geometry cache container packing and lookup operations
 add_executable(geocache_test geocache.cpp)
