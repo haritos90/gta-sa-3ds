@@ -212,6 +212,9 @@ void ResumeHeldInputs(unsigned functions)
     pad->PCTempJoyState.Clear();
 }
 
+// Keep the build configuration marker in the binary for release checks.
+extern "C" const char gPortBuildConfig[] __attribute__((used)) = GTASA_3DS_BUILD_CONFIG;
+
 bool DescribeSystem()
 {
     char text[48];
@@ -222,6 +225,7 @@ bool DescribeSystem()
     snprintf(text, sizeof(text), "%s %s", GTASA_3DS_BUILD_ID, installed ? "cia" : "3dsx");
     PortDiagScreenText(PORT_TEXT_BUILD, text);
     PortDiagEvent("build", text);
+    PortDiagEvent("build config", gPortBuildConfig);
     u32 limit = 0;
     if (R_SUCCEEDED(APT_GetAppCpuTimeLimit(&limit)))
         snprintf(text, sizeof(text), "main on %d, core 1 limit %lu%%", svcGetProcessorID(), (unsigned long)limit);
@@ -1347,6 +1351,8 @@ int main(int argc, char **argv)
                     PortUpdateStartBackgroundCheck();
                 break;
             case GS_FRONTEND:
+                if (!PortTestHarnessNewGameActive())
+                    PortUpdateStartBackgroundCheck();
                 RsEventHandler(rsFRONTENDIDLE, NULL);
                 if (!menuMemoryLogged) {
                     PortMemorySnapshot("menu");

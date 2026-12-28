@@ -378,6 +378,26 @@ void TestStatusAndRoots()
     CHECK(beginCount == 12 && endCount == 12);
     CHECK(GTASA_3DS_UPDATER_ROOT_CAS[sizeof(GTASA_3DS_UPDATER_ROOT_CAS) - 1] == '\0');
 
+    // Check which updater states expose the main-menu update entry.
+    const PortUpdateState shown[] = {
+        PORT_UPDATE_AVAILABLE,
+        PORT_UPDATE_STAGED_CIA,
+        PORT_UPDATE_READY_RESTART
+    };
+    const PortUpdateState hidden[] = {
+        PORT_UPDATE_IDLE,
+        PORT_UPDATE_CHECKING,
+        PORT_UPDATE_UP_TO_DATE,
+        PORT_UPDATE_DOWNLOADING,
+        PORT_UPDATE_VERIFYING,
+        PORT_UPDATE_INSTALLING,
+        PORT_UPDATE_ERROR
+    };
+    for (size_t i = 0; i < sizeof(shown) / sizeof(shown[0]); i++)
+        CHECK(PortUpdateShowsMainMenuEntry(shown[i]));
+    for (size_t i = 0; i < sizeof(hidden) / sizeof(hidden[0]); i++)
+        CHECK(!PortUpdateShowsMainMenuEntry(hidden[i]));
+
     CHECK(!PortUpdateAutoRestartElapsed(0, 5000, 1000));
     CHECK(!PortUpdateAutoRestartElapsed(1000, 1999, 1000));
     CHECK(PortUpdateAutoRestartElapsed(1000, 2000, 1000));

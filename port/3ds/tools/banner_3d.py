@@ -24,6 +24,7 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 BANNER_WIDTH = 256
 BANNER_HEIGHT = 128
 MAX_CGFX_BYTES = 512 * 1024
+MAX_AUDIO_SECONDS = 3.0
 
 # 3DS HOME Menu world geometry dimensions for the 2:1 banner plaque.
 PLAQUE_WIDTH = 26.0
@@ -1396,6 +1397,13 @@ def build_cwav_from_wav(wav_path):
         raise ValueError(f"{wav_path}: only 16-bit PCM WAV files are supported")
     if channels not in (1, 2):
         raise ValueError(f"{wav_path}: only mono or stereo WAV files are supported")
+    if sample_rate <= 0 or nframes <= 0:
+        raise ValueError(f"{wav_path}: WAV audio must be non-empty with a positive sample rate")
+    max_frames = int(math.floor(sample_rate * MAX_AUDIO_SECONDS + 1e-6))
+    if nframes > max_frames:
+        raise ValueError(
+            f"{wav_path}: banner audio exceeds {MAX_AUDIO_SECONDS:g} s ({nframes / sample_rate:.2f} s)"
+        )
 
     samples = struct.unpack(f"<{nframes * channels}h", raw_frames)
     ch_payloads = []

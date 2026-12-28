@@ -1,7 +1,7 @@
 # Build and publish optimized New Nintendo 3DS production packages:
 # - a manual run on a branch builds its head commit as a draft release, the candidate
 # - pushing the version tag on that commit publishes the tested draft without a rebuild
-# - a tag without a draft falls back to building and publishing an untested package
+# - a tag without a draft fails unless dispatched with publish_untested_tag=true
 name: release
 
 on:
@@ -9,6 +9,12 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      publish_untested_tag:
+        description: 'Allow building and publishing a tagged release without a candidate draft'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -42,7 +48,7 @@ jobs:
       - name: Validate release version
         id: version
         env:
-          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+          TAG: ${{ (github.event_name == 'push' || github.ref_type == 'tag') && github.ref_name || '' }}
         run: |
           python3 port/3ds/tools/release-package.py version --tag "$TAG" > "$RUNNER_TEMP/version.txt"
           cat "$RUNNER_TEMP/version.txt" >> "$GITHUB_OUTPUT"
@@ -78,6 +84,8 @@ jobs:
 
       - name: Look for a draft of this version and commit
         id: candidate
+        env:
+          ALLOW_UNTESTED: ${{ inputs.publish_untested_tag || false }}
         run: |
           gh api --paginate "repos/${REPO}/releases?per_page=100" --jq '.[] | tojson' > "$RUNNER_TEMP/releases.jsonl"
           flags=()
@@ -88,7 +96,11 @@ jobs:
             --version "$VERSION" --commit "$COMMIT" "${flags[@]}" > "$RUNNER_TEMP/candidate.txt"
           cat "$RUNNER_TEMP/candidate.txt" >> "$GITHUB_OUTPUT"
           if [ "$DRAFT" = "false" ] && grep -qx 'found=false' "$RUNNER_TEMP/candidate.txt"; then
-            echo "::warning::No candidate draft of $VERSION exists; this run builds and publishes an untested package"
+            if [ "$ALLOW_UNTESTED" != "true" ]; then
+              echo "::error::No candidate draft of $VERSION exists for $COMMIT; build and verify a draft first"
+              exit 1
+            fi
+            echo "::warning::No candidate draft of $VERSION exists; publishing untested package by explicit dispatch"
           fi
 
   tests:
@@ -129,6 +141,7 @@ jobs:
       - name: Install host and devkitPro 3DS dependencies
         env:
           DEBIAN_FRONTEND: noninteractive
+          DEVKITARM_IMAGE: devkitpro/devkitarm:20260610@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5
         run: |
           retry() {
             local max="$1" delay="$2" attempt=1
@@ -148,8 +161,8 @@ jobs:
           retry 4 5 sudo apt-get install -y --no-install-recommends ninja-build
           sudo mkdir -p /opt/devkitpro
           sudo chown "$(id -u):$(id -g)" /opt/devkitpro
-          retry 4 10 docker pull devkitpro/devkitarm:latest
-          docker run --rm -v /opt/devkitpro:/out devkitpro/devkitarm:latest bash -c '
+          retry 4 10 docker pull "$DEVKITARM_IMAGE"
+          docker run --rm -v /opt/devkitpro:/out "$DEVKITARM_IMAGE" bash -c '
             set -euo pipefail
             mkdir -p /out/portlibs/3ds
             cp -a /opt/devkitpro/devkitARM /opt/devkitpro/libctru /opt/devkitpro/tools /out/
@@ -167,16 +180,16 @@ jobs:
           test -x "$DEVKITPRO/tools/bin/picasso"
           test -x "$DEVKITPRO/tools/bin/smdhtool"
           if [ ! -f "$DEVKITPRO/portlibs/3ds/lib/libmbedtls.a" ] || [ ! -f "$DEVKITPRO/portlibs/3ds/include/mbedtls/ssl.h" ]; then
-            echo "::notice::Building pinned Mbed TLS 2.28.8 from source for 3DS"
+            echo "::notice::Building pinned Mbed TLS 3.6.8 LTS from source for 3DS"
             tmpdir=$(mktemp -d)
             trap 'rm -rf "$tmpdir"' EXIT
             curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$tmpdir/mbedtls.tar.bz2" \
-              "https://github.com/Mbed-TLS/mbedtls/releases/download/v2.28.8/mbedtls-2.28.8.tar.bz2"
-            echo "241c68402cef653e586be3ce28d57da24598eb0df13fcdea9d99bfce58717132  $tmpdir/mbedtls.tar.bz2" | sha256sum -c -
+              "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2"
+            echo "bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b  $tmpdir/mbedtls.tar.bz2" | sha256sum -c -
             tar -xjf "$tmpdir/mbedtls.tar.bz2" -C "$tmpdir"
-            src="$tmpdir/mbedtls-2.28.8"
+            src="$tmpdir/mbedtls-3.6.8"
             python3 - "$src" <<'PATCH_PY'
-          import pathlib, re, sys
+          import pathlib, sys
           src = pathlib.Path(sys.argv[1])
 
           entropy_path = src / "library" / "entropy.c"
@@ -204,30 +217,17 @@ jobs:
               "#endif\n\n"
           )
           entropy_path.write_text(entropy.replace(anchor, poll_code + anchor, 1), encoding="utf-8")
-
-          net_path = src / "library" / "net_sockets.c"
-          net = net_path.read_text(encoding="utf-8")
-          old_guard = "!defined(__HAIKU__) && !defined(__midipix__)"
-          new_guard = "!defined(__HAIKU__) && !defined(__midipix__) && !defined(__3DS__)"
-          assert old_guard in net, "net guard not found"
-          net = net.replace(old_guard, new_guard, 1)
-          v6_re = re.compile(
-              r"([ \t]*\}\s*else\s*\{\s*\n"
-              r"[ \t]*struct sockaddr_in6 \*addr6 = .*?\n"
-              r".*?"
-              r"[ \t]*memcpy\(client_ip, &addr6->sin6_addr\.s6_addr, \*cip_len\);\s*\n)"
-              r"([ \t]*\})",
-              re.DOTALL,
-          )
-          net_patched, count = v6_re.subn(r"#ifndef __3DS__\n\1#endif\n\2", net, count=1)
-          assert count == 1, f"expected 1 sockaddr_in6 block, patched {count}"
-          net_path.write_text(net_patched, encoding="utf-8")
           PATCH_PY
-            python3 "$src/scripts/config.py" -f "$src/include/mbedtls/config.h" set MBEDTLS_ENTROPY_HARDWARE_ALT
-            python3 "$src/scripts/config.py" -f "$src/include/mbedtls/config.h" set MBEDTLS_NO_PLATFORM_ENTROPY
-            python3 "$src/scripts/config.py" -f "$src/include/mbedtls/config.h" set MBEDTLS_CMAC_C
-            python3 "$src/scripts/config.py" -f "$src/include/mbedtls/config.h" unset MBEDTLS_SELF_TEST
-            python3 "$src/scripts/config.py" -f "$src/include/mbedtls/config.h" unset MBEDTLS_TIMING_C
+            cfg="$src/include/mbedtls/mbedtls_config.h"
+            python3 "$src/scripts/config.py" -f "$cfg" set MBEDTLS_ENTROPY_HARDWARE_ALT
+            python3 "$src/scripts/config.py" -f "$cfg" set MBEDTLS_NO_PLATFORM_ENTROPY
+            python3 "$src/scripts/config.py" -f "$cfg" set MBEDTLS_CMAC_C
+            python3 "$src/scripts/config.py" -f "$cfg" unset MBEDTLS_SELF_TEST
+            python3 "$src/scripts/config.py" -f "$cfg" unset MBEDTLS_TIMING_C
+            python3 "$src/scripts/config.py" -f "$cfg" unset MBEDTLS_NET_C
+            python3 "$src/scripts/config.py" -f "$cfg" unset MBEDTLS_SSL_PROTO_TLS1_3
+            python3 "$src/scripts/config.py" -f "$cfg" unset MBEDTLS_PSA_CRYPTO_STORAGE_C
+            python3 "$src/scripts/config.py" -f "$cfg" unset MBEDTLS_PSA_ITS_FILE_C
             cmake -S "$src" -B "$tmpdir/build" -G Ninja \
               -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
               -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/port/3ds/arm11-toolchain.cmake" \
@@ -240,11 +240,14 @@ jobs:
               -DUSE_STATIC_MBEDTLS_LIBRARY=ON
             cmake --build "$tmpdir/build" -j "$(nproc)"
             cmake --install "$tmpdir/build"
+            mkdir -p "$DEVKITPRO/portlibs/3ds/licenses/3ds-mbedtls"
+            cp "$src/LICENSE" "$DEVKITPRO/portlibs/3ds/licenses/3ds-mbedtls/LICENSE"
           fi
           test -s "$DEVKITPRO/portlibs/3ds/lib/libmbedtls.a"
           test -s "$DEVKITPRO/portlibs/3ds/lib/libmbedx509.a"
           test -s "$DEVKITPRO/portlibs/3ds/lib/libmbedcrypto.a"
           test -s "$DEVKITPRO/portlibs/3ds/include/mbedtls/ssl.h"
+          test -s "$DEVKITPRO/portlibs/3ds/licenses/3ds-mbedtls/LICENSE"
           echo "DEVKITPRO=/opt/devkitpro" >> "$GITHUB_ENV"
           echo "DEVKITARM=/opt/devkitpro/devkitARM" >> "$GITHUB_ENV"
           echo "/opt/devkitpro/tools/bin" >> "$GITHUB_PATH"
@@ -289,6 +292,10 @@ jobs:
             cp "build/3ds-release/gtasa-3ds-link.${kind}" "dist/gtasa-3ds-${VERSION}.${kind}"
             test -s "dist/gtasa-3ds-${VERSION}.${kind}"
           done
+          python3 port/3ds/tools/release-package.py notices \
+            --out dist/THIRD-PARTY-NOTICES.txt \
+            --mbedtls-license "$DEVKITPRO/portlibs/3ds/licenses/3ds-mbedtls/LICENSE"
+          test -s dist/THIRD-PARTY-NOTICES.txt
           ls -lh dist
 
       - uses: actions/upload-artifact@v7
@@ -367,7 +374,8 @@ jobs:
         run: |
           cd dist
           sha256sum "gtasa-3ds-${VERSION}.cia" "gtasa-3ds-${VERSION}-cia-qr.png" \
-            "gtasa-3ds-${VERSION}.elf" "gtasa-3ds-${VERSION}.map" > SHA256SUMS
+            "gtasa-3ds-${VERSION}.elf" "gtasa-3ds-${VERSION}.map" \
+            "THIRD-PARTY-NOTICES.txt" > SHA256SUMS
 
       - name: Verify package checksums, version and commit
         run: |
@@ -440,6 +448,7 @@ jobs:
               f"| `{cia_name}` | New Nintendo 3DS CIA package (Title ID `000400000F8A5A00`, product code `CTR-P-SA3D`; grants `124 MiB` `SystemModeExt`, `804 MHz` L2 cache, and Core 2 access). |",
               f"| `{qr_name}` | FBI Remote Install QR code pointing to `{cia_name}`. |",
               f"| `gtasa-3ds-{version}.elf`, `gtasa-3ds-{version}.map` | Debug symbols and link map for resolving crash dumps; not needed to play. |",
+              "| `THIRD-PARTY-NOTICES.txt` | Verbatim copyright and licence notices for bundled third-party libraries. |",
               "| `SHA256SUMS` | SHA-256 checksums for manual verification and the in-menu updater. |",
               "",
           ]

@@ -10,6 +10,7 @@ and 16-bit PCM WAV (audio).
 
 import argparse
 import importlib.util
+import math
 import os
 from pathlib import Path
 import shutil
@@ -53,6 +54,7 @@ RASTER_PAL4 = 0x4000
 SOURCE_HEADER_BYTES = 88
 CHUNK_HEADER_BYTES = 12
 ALL_ASSETS = ("icon", "banner", "audio")
+MAX_AUDIO_SECONDS = 3.0
 
 # Default crops match PC 1.0 4:3-stretched loading and title textures.
 ICON_TEXTURE_NAME = "loadsc8"
@@ -671,9 +673,37 @@ def _validate_pcm_wav(path):
     return channels, rate, frames
 
 
+def _trim_pcm_wav(source_path, output_path, max_frames):
+    temporary = os.fspath(output_path) + ".tmp"
+    try:
+        with wave.open(os.fspath(source_path), "rb") as src:
+            channels = src.getnchannels()
+            width = src.getsampwidth()
+            rate = src.getframerate()
+            raw = src.readframes(max_frames)
+        with wave.open(temporary, "wb") as dst:
+            dst.setnchannels(channels)
+            dst.setsampwidth(width)
+            dst.setframerate(rate)
+            dst.writeframes(raw)
+        os.replace(temporary, output_path)
+        return channels, rate, max_frames
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+
+
 def _process_audio_override(source_path, output_path, max_seconds):
     try:
         channels, rate, frames = _validate_pcm_wav(source_path)
+        max_frames = int(math.floor(rate * max_seconds + 1e-6))
+        if max_frames <= 0:
+            raise ValueError("--seconds must allow at least one audio frame")
+        if frames > max_frames:
+            return _trim_pcm_wav(source_path, output_path, max_frames)
         _atomic_copy(source_path, output_path)
         return channels, rate, frames
     except (wave.Error, ValueError, EOFError) as wav_error:
@@ -755,6 +785,8 @@ def extract_assets(
     """Extract and format requested 3DS title assets into out_dir."""
     if seconds <= 0.0:
         raise ValueError("--seconds must be positive")
+    if seconds > MAX_AUDIO_SECONDS:
+        raise ValueError(f"--seconds must be at most {MAX_AUDIO_SECONDS:g}")
     out_path = Path(out_dir)
     if only is not None:
         selected = only

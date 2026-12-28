@@ -291,6 +291,17 @@ class Banner3DTests(unittest.TestCase):
         self.assertLess(len(compressed), len(payload))
         self.assertEqual(banner_3d.decompress_lz11(compressed), payload)
 
+    def test_wav_duration_limit_enforced(self):
+        exact_wav = self.tmp / "exact.wav"
+        _write_test_wav(exact_wav, channels=1, rate=8000, frames=24000)
+        cwav = banner_3d.build_cwav_from_wav(exact_wav)
+        self.assertTrue(cwav.startswith(b"CWAV"))
+
+        long_wav = self.tmp / "long.wav"
+        _write_test_wav(long_wav, channels=1, rate=8000, frames=80000)
+        with self.assertRaisesRegex(ValueError, "exceeds 3 s"):
+            banner_3d.build_cwav_from_wav(long_wav)
+
 
 if __name__ == "__main__":
     unittest.main()

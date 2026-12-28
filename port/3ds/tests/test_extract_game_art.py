@@ -502,13 +502,27 @@ class ExtractionWorkflowTests(unittest.TestCase):
         self.assertEqual(tuple(bpx[0:4]), (30, 180, 210, 255))
         self.assertFalse((out_banner / "icon.png").exists())
 
-        # Mono 16-bit PCM WAV override copies verbatim.
+        # Mono 16-bit PCM WAV override copies verbatim when within 3 seconds.
         custom_wav = write_pcm_wav(self.root / "my-tune.wav", channels=1, rate=22050, frames=500)
         out_audio = self.root / "out-audio"
         code, _, err = run_tool("--out-dir", out_audio, "--audio-override", custom_wav)
         self.assertEqual((code, err), (0, ""))
         self.assertEqual((out_audio / "banner.wav").read_bytes(), custom_wav.read_bytes())
         self.assertFalse((out_audio / "icon.png").exists())
+
+        # A 10-second 16-bit PCM WAV override is trimmed to 3 seconds.
+        long_wav = write_pcm_wav(self.root / "long-tune.wav", channels=2, rate=8000, frames=80000)
+        out_long = self.root / "out-long-audio"
+        code, _, err = run_tool("--out-dir", out_long, "--audio-override", long_wav)
+        self.assertEqual((code, err), (0, ""))
+        with wave.open(str(out_long / "banner.wav"), "rb") as handle:
+            self.assertEqual((handle.getnchannels(), handle.getsampwidth(), handle.getframerate()), (2, 2, 8000))
+            self.assertEqual(handle.getnframes(), 24000)
+        self.assertFalse((out_long / "banner.wav.tmp").exists())
+
+        code, _, err = run_tool("--out-dir", out_long, "--audio-override", custom_wav, "--seconds", "4")
+        self.assertEqual(code, 1)
+        self.assertIn("at most 3", err)
 
     def test_game_dir_combined_with_single_override_and_only_filter(self):
         game = self._make_synthetic_game()
@@ -577,6 +591,7 @@ class PackagingMetadataTests(unittest.TestCase):
                     content = header.read_text(encoding="utf-8")
                     self.assertRegex(content, r'#define GTASA_3DS_BUILD_ID "[^"]+"')
                     self.assertRegex(content, r'#define GTASA_3DS_VERSION "[^"]+"')
+                    self.assertRegex(content, r'#define GTASA_3DS_BUILD_CONFIG "[^"]+"')
                     self.assertIn(f"#define GTASA_3DS_CUSTOM_BRANDING {expected_flag}", content)
 
     def test_container_rsf_and_cmake_cia_versioning(self):

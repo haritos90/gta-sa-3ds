@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -36,10 +37,40 @@ def make_cia(version, ticket_version=None):
     return bytes(data)
 
 
+def make_elf32(payload, symbol_names=()):
+    strtab = b"\0" + b"".join(name.encode("utf-8") + b"\0" for name in symbol_names)
+    symtab = bytearray(16)
+    offset = 1
+    for name in symbol_names:
+        symtab.extend(struct.pack("<IIIBBH", offset, 0, 0, 0x12, 0, 1))
+        offset += len(name.encode("utf-8")) + 1
+    header = bytearray(52)
+    header[0:6] = b"\x7fELF\x01\x01"
+    payload_off = 52
+    str_off = payload_off + len(payload)
+    sym_off = str_off + len(strtab)
+    sh_off = sym_off + len(symtab)
+    struct.pack_into("<I", header, 32, sh_off)
+    struct.pack_into("<HH", header, 46, 40, 3)
+    sh_null = struct.pack("<10I", *([0] * 10))
+    sh_str = struct.pack("<10I", 0, 3, 0, 0, str_off, len(strtab), 0, 0, 1, 0)
+    sh_sym = struct.pack("<10I", 0, 2, 0, 0, sym_off, len(symtab), 1, 1, 4, 16)
+    return bytes(header) + payload + strtab + bytes(symtab) + sh_null + sh_str + sh_sym
+
+
 def make_release(version="v1.2.3", commit=COMMIT, draft=True, names=None, number=7):
-    names = release_package.package_names(version) + ["SHA256SUMS"] if names is None else names
+    names = release_package.release_asset_names(version) + ["SHA256SUMS"] if names is None else names
     return {"id": number, "tag_name": version, "draft": draft, "target_commitish": commit,
             "assets": [{"id": 100 + index, "name": name} for index, name in enumerate(names)]}
+
+
+def sample_notices():
+    mbedtls = Path(tempfile.gettempdir()) / "gtasa-test-mbedtls-license.txt"
+    mbedtls.write_text("Mbed TLS test license text\n", encoding="utf-8")
+    try:
+        return release_package.build_notices(ROOT, mbedtls).encode("utf-8")
+    finally:
+        mbedtls.unlink(missing_ok=True)
 
 
 class ReleasePackageTests(unittest.TestCase):
@@ -87,11 +118,31 @@ class ReleasePackageTests(unittest.TestCase):
         self.releases.write_text("".join(json.dumps(release) + "\n" for release in releases), encoding="utf-8")
         return ("candidate", "--releases", self.releases, "--version", version, "--commit", COMMIT, *extra)
 
-    def build(self, version="1.2.3", title=1 << 10 | 2 << 4 | 3, commit=COMMIT[:9], name="v1.2.3"):
+    def build(
+        self,
+        version="1.2.3",
+        title=1 << 10 | 2 << 4 | 3,
+        commit=COMMIT[:9],
+        name="v1.2.3",
+        config=release_package.PRODUCTION_CONFIG,
+        extra_elf=b"",
+        extra_map=b"",
+        notices=None,
+    ):
         self.package.mkdir(exist_ok=True)
         cia, qr, elf, link_map = release_package.package_names(name)
-        contents = {cia: make_cia(title), qr: b"png", link_map: b"map",
-                    elf: b"\x7fELF\0" + version.encode() + b"\0" + commit.encode() + b"\0"}
+        notices_bytes = sample_notices() if notices is None else notices
+        elf_bytes = b"\x7fELF\0" + version.encode() + b"\0" + commit.encode() + b"\0"
+        if config is not None:
+            elf_bytes += config.encode() + b"\0"
+        elf_bytes += extra_elf
+        contents = {
+            cia: make_cia(title),
+            qr: b"png",
+            link_map: b"map\n" + extra_map,
+            elf: elf_bytes,
+            release_package.NOTICES_NAME: notices_bytes,
+        }
         for file_name, data in contents.items():
             (self.package / file_name).write_bytes(data)
         self.write_sums(contents)
@@ -139,7 +190,7 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertEqual(self.run_tool(*self.candidate(releases, *extra)), (0, "found=false\nrelease_id=\n", ""))
 
     def test_an_unfit_draft_is_refused_instead_of_rebuilt(self):
-        names = release_package.package_names("v1.2.3") + ["SHA256SUMS"]
+        names = release_package.release_asset_names("v1.2.3") + ["SHA256SUMS"]
         for releases, reason in (
             ([make_release(commit=OTHER_COMMIT)], "was built from"),
             ([make_release(commit="main")], "was built from"),
@@ -189,8 +240,86 @@ class ReleasePackageTests(unittest.TestCase):
         self.assertIn("SHA256SUMS lists", self.refused(*arguments))
         self.build()
         cia.write_bytes(b"")
-        self.write_sums({name: (self.package / name).read_bytes() for name in release_package.package_names("v1.2.3")})
+        self.write_sums({name: (self.package / name).read_bytes() for name in release_package.release_asset_names("v1.2.3")})
         self.assertIn("is empty", self.refused(*arguments))
+
+    def test_a_non_production_or_test_tainted_package_is_refused(self):
+        self.assertIn("production build configuration", self.refused(*self.build(config=None)))
+        self.assertIn(
+            "production build configuration",
+            self.refused(*self.build(config="gtasa-cfg:lto=0,harness=1,counters=1,diag=1,reports=1,grant=0,rdebug=0")),
+        )
+        self.assertIn("forbidden test symbol", self.refused(*self.build(extra_elf=b"PortTestHarnessInit")))
+        self.assertIn("forbidden test symbol", self.refused(*self.build(extra_map=b"test_harness_3ds.cpp.o")))
+        self.assertIn("is empty", self.refused(*self.build(notices=b"")))
+        self.assertIn("missing section", self.refused(*self.build(notices=b"incomplete notices\n")))
+
+        # Real ELF32 symbol tables catch linked test symbols while ignoring debug strings.
+        payload = (
+            b"1.2.3\0" + COMMIT[:9].encode() + b"\0" + release_package.PRODUCTION_CONFIG.encode() + b"\0"
+            + b"PortTestHarnessInit\0"
+        )
+        arguments = self.build()
+        elf_path = self.package / "gtasa-3ds-v1.2.3.elf"
+        elf_path.write_bytes(make_elf32(payload, symbol_names=()))
+        self.write_sums({name: (self.package / name).read_bytes() for name in release_package.release_asset_names("v1.2.3")})
+        self.assertEqual(self.run_tool(*arguments)[0], 0)
+        elf_path.write_bytes(make_elf32(payload, symbol_names=("_Z19PortTestHarnessInitv",)))
+        self.write_sums({name: (self.package / name).read_bytes() for name in release_package.release_asset_names("v1.2.3")})
+        self.assertIn("forbidden test symbol", self.refused(*arguments))
+
+    def test_notices_command_builds_deterministic_complete_file(self):
+        mbedtls = Path(self.releases).with_name("mbedtls-LICENSE")
+        mbedtls.write_text("Apache License 2.0 sample\n", encoding="utf-8")
+        out_a = Path(self.releases).with_name("notices-a.txt")
+        out_b = Path(self.releases).with_name("notices-b.txt")
+        for target in (out_a, out_b):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = release_package.main(
+                    ["--root", str(ROOT), "notices", "--out", str(target), "--mbedtls-license", str(mbedtls)]
+                )
+            self.assertEqual((code, err.getvalue()), (0, ""))
+            self.assertIn("OK:", out.getvalue())
+        text_a = out_a.read_bytes()
+        self.assertEqual(text_a, out_b.read_bytes())
+        decoded = text_a.decode("utf-8")
+        for needle in (
+            "Cellenseres",
+            "Xiph.org Foundation",
+            "Jean-loup Gailly",
+            "Glenn Randers-Pehrson",
+            "Independent JPEG Group",
+            "David Reid",
+            "Rich Geldreich",
+            "Adrian Zdanowicz (Silent)",
+            "Apache License 2.0 sample",
+            "libctru",
+            "citro3d",
+            "newlib",
+        ):
+            self.assertIn(needle, decoded)
+        missing = Path(self.releases).with_name("missing-LICENSE")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = release_package.main(
+                ["--root", str(ROOT), "notices", "--out", str(out_a), "--mbedtls-license", str(missing)]
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("licence file is missing", err.getvalue())
+
+    def test_workflow_pins_toolchain_upgrades_mbedtls_and_guards_untested_tags(self):
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertNotIn("devkitpro/devkitarm:latest", workflow)
+        self.assertRegex(workflow, r"DEVKITARM_IMAGE:\s+devkitpro/devkitarm:\d{8}@sha256:[0-9a-f]{64}")
+        self.assertNotIn("mbedtls-2.28.8", workflow)
+        self.assertIn("mbedtls-3.6.8.tar.bz2", workflow)
+        self.assertIn("mbedtls_config.h", workflow)
+        self.assertIn("unset MBEDTLS_NET_C", workflow)
+        self.assertIn("unset MBEDTLS_SSL_PROTO_TLS1_3", workflow)
+        self.assertIn("publish_untested_tag", workflow)
+        self.assertIn('if [ "$ALLOW_UNTESTED" != "true" ]; then', workflow)
+        self.assertIn("THIRD-PARTY-NOTICES.txt", workflow)
+        self.assertIn("release-package.py notices", workflow)
 
     def test_the_previous_release_is_the_highest_lower_version(self):
         for tag in ("v1.2.0", "v1.2.10", "v1.3.0", "v0.9.9", "v1.2.3-rc.2", "v1.2.3-rc.10", "v1.2.3-beta", "vtest"):
@@ -263,7 +392,7 @@ class ReleasePackageTests(unittest.TestCase):
         arguments = self.build()
         path = self.package / "gtasa-3ds-v1.2.3.cia"
         path.write_bytes(make_cia(0x423, ticket_version=0x403))
-        self.write_sums({name: (self.package / name).read_bytes() for name in release_package.package_names("v1.2.3")})
+        self.write_sums({name: (self.package / name).read_bytes() for name in release_package.release_asset_names("v1.2.3")})
         self.assertIn("in its ticket", self.refused(*arguments))
 
     def test_the_version_tool_changes_both_numbers_and_nothing_else(self):

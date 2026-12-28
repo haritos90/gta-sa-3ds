@@ -13,7 +13,7 @@
   ],
   "github": "haritos90/gta-sa-3ds",
   "download_filter": "\\.cia$",
-  "prerelease": true,
+  "prerelease": false,
   "license": "gpl-3.0",
   "icon": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/port/3ds/packaging/icon.png",
   "image": "https://raw.githubusercontent.com/haritos90/gta-sa-3ds/main/port/3ds/packaging/banner.png",

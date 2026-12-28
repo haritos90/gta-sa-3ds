@@ -120,6 +120,8 @@ def validate_manifest(
     prerelease = manifest_data.get("prerelease")
     if not isinstance(prerelease, bool):
         errors.append("Field 'prerelease' must be a boolean")
+    elif prerelease is not False:
+        errors.append("Field 'prerelease' must be false to match the in-game updater")
 
     license_id = manifest_data.get("license")
     if _is_nonempty_str(license_id) and license_id != "gpl-3.0":
@@ -142,6 +144,9 @@ def validate_manifest(
                 f"gtasa-3ds-v{port_version}.3dsx",
                 "gtasa-3ds-v0.1.0.3dsx",
                 f"gtasa-3ds-v{port_version}-cia-qr.png",
+                f"gtasa-3ds-v{port_version}.elf",
+                f"gtasa-3ds-v{port_version}.map",
+                "THIRD-PARTY-NOTICES.txt",
                 f"texcache-convert-v{port_version}-windows-x64.zip",
                 f"texcache-convert-v{port_version}-macos-arm64.tar.gz",
                 f"texcache-convert-v{port_version}-linux-x64.tar.gz",

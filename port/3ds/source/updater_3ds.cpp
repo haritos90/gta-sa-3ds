@@ -78,6 +78,7 @@ WorkerAction activeAction;
 volatile int workerRunning;
 volatile int workerDone;
 volatile int cancelFlag;
+volatile int cancelFromSuspend;
 
 void LockState()
 {
@@ -391,6 +392,11 @@ void RunCheck(bool silentOffline)
     if (!ok) {
         free(sink.buffer);
         if (CheckCancelled(NULL)) {
+            if (silentOffline && __atomic_load_n(&cancelFromSuspend, __ATOMIC_ACQUIRE) != 0) {
+                LockState();
+                backgroundCheckStarted = false;
+                UnlockState();
+            }
             SetState(PORT_UPDATE_IDLE, "Cancelled");
             return;
         }
@@ -697,6 +703,7 @@ bool StartWorker(WorkerAction action)
     readyRestartAtMs = 0;
     UnlockState();
     __atomic_store_n(&cancelFlag, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&cancelFromSuspend, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&workerDone, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&workerRunning, 1, __ATOMIC_RELEASE);
 
@@ -822,7 +829,9 @@ extern "C" void PortUpdateInit(int argc, char **argv, bool installedCia)
     snprintf(currentStatus.currentVersion, sizeof(currentStatus.currentVersion), "%s", GTASA_3DS_VERSION);
     UnlockState();
 
+    LockState();
     backgroundCheckStarted = false;
+    UnlockState();
     restartPending = false;
     readyRestartAtMs = 0;
     skipInitialBanner = PortUpdateConsumeRestartSkipMarker(PortGameUserDirectory());
@@ -837,13 +846,22 @@ extern "C" void PortUpdateInit(int argc, char **argv, bool installedCia)
 
 extern "C" void PortUpdateStartBackgroundCheck()
 {
-    if (!stateInitialized || backgroundCheckStarted)
+    if (!stateInitialized)
         return;
 #ifdef GTASA_3DS_TEST_HARNESS
     if (mockActive)
         return;
 #endif
-    backgroundCheckStarted = true;
+    ReapWorkerIfDone();
+    if (__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE))
+        return;
+    LockState();
+    const bool alreadyStarted = backgroundCheckStarted;
+    if (!alreadyStarted)
+        backgroundCheckStarted = true;
+    UnlockState();
+    if (alreadyStarted)
+        return;
     StartWorker(ACTION_CHECK_BG);
 }
 
@@ -855,7 +873,9 @@ extern "C" void PortUpdateCheckNow()
     if (mockActive)
         return;
 #endif
+    LockState();
     backgroundCheckStarted = true;
+    UnlockState();
     StartWorker(ACTION_CHECK_MANUAL);
 }
 
@@ -906,6 +926,7 @@ void PortUpdateSuspend()
         return;
     if (!workerThread && !__atomic_load_n(&workerRunning, __ATOMIC_ACQUIRE))
         return;
+    __atomic_store_n(&cancelFromSuspend, 1, __ATOMIC_RELEASE);
     CancelWorker(false);
 }
 
@@ -936,7 +957,7 @@ extern "C" bool PortUpdateHasAvailable()
         return false;
     ReapWorkerIfDone();
     LockState();
-    bool avail = currentStatus.state == PORT_UPDATE_AVAILABLE;
+    bool avail = PortUpdateShowsMainMenuEntry(currentStatus.state);
     UnlockState();
     return avail;
 }

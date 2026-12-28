@@ -30,6 +30,7 @@ def load(name, path):
 
 
 validator = load("validate_universal_db", ROOT / "port" / "3ds" / "tools" / "validate-universal-db.py")
+release_package = load("release_package", ROOT / "port" / "3ds" / "tools" / "release-package.py")
 
 
 def run_validator(*arguments):
@@ -68,7 +69,7 @@ class UniversalDbManifestTests(unittest.TestCase):
         self.assertEqual(self.manifest["github"], "haritos90/gta-sa-3ds")
         self.assertEqual(self.manifest["systems"], ["3DS"])
         self.assertEqual(self.manifest["categories"], ["game"])
-        self.assertIs(self.manifest["prerelease"], True)
+        self.assertIs(self.manifest["prerelease"], False)
         self.assertEqual(self.manifest["license"], "gpl-3.0")
         self.assertEqual(
             self.manifest["icon"],
@@ -91,8 +92,9 @@ class UniversalDbManifestTests(unittest.TestCase):
     def test_download_filter_matches_cia_and_rejects_non_cia_assets(self):
         version = validator.read_port_version(VERSION_PATH)
         pattern = re.compile(self.manifest["download_filter"])
+        release_assets = release_package.release_asset_names(f"v{version}")
         for cia_name in (
-            f"gtasa-3ds-v{version}.cia",
+            release_assets[0],
             "gtasa-3ds-v0.1.0.cia",
             "gtasa-3ds-v0.2.0-alpha.1.cia",
             "gtasa-3ds-v1.0.0.cia",
@@ -100,9 +102,9 @@ class UniversalDbManifestTests(unittest.TestCase):
             self.assertIsNotNone(pattern.search(cia_name), f"filter should match {cia_name}")
 
         for rejected in (
+            *release_assets[1:],
             f"gtasa-3ds-v{version}.3dsx",
             "gtasa-3ds-v0.1.0.3dsx",
-            f"gtasa-3ds-v{version}-cia-qr.png",
             f"texcache-convert-v{version}-windows-x64.zip",
             f"texcache-convert-v{version}-macos-arm64.tar.gz",
             f"texcache-convert-v{version}-linux-x64.tar.gz",
@@ -110,6 +112,14 @@ class UniversalDbManifestTests(unittest.TestCase):
             f"gtasa-3ds-v{version}.cia.sha256",
         ):
             self.assertIsNone(pattern.search(rejected), f"filter must reject {rejected}")
+
+    def test_validator_rejects_prerelease_enabled(self):
+        mutated = copy.deepcopy(self.manifest)
+        mutated["prerelease"] = True
+        path = self._write_temp_manifest(mutated)
+        code, _, err = run_validator("--manifest", path)
+        self.assertEqual(code, 1)
+        self.assertIn("prerelease", err)
 
     def test_screenshots_match_curated_docs_paths(self):
         expected = [

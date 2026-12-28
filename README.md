@@ -190,7 +190,7 @@ cmake --build build/3ds-custom --target gtasa-3ds-cia -j2
 - **Individual overrides (combinable with `-DGTASA_GAME_DATA_DIR` or used standalone):**
   - `-DGTASA_CIA_ICON_FILE=/path/to/icon.png` — custom icon PNG (automatically cropped and scaled to `48×48`).
   - `-DGTASA_CIA_BANNER_FILE=/path/to/banner.png` — custom banner PNG (automatically cropped and scaled to `256×128`).
-  - `-DGTASA_CIA_AUDIO_FILE=/path/to/banner.wav` — custom banner audio (uncompressed 16-bit mono or stereo PCM WAV; other formats convert via `ffmpeg` when installed).
+  - `-DGTASA_CIA_AUDIO_FILE=/path/to/banner.wav` — custom banner audio (uncompressed 16-bit mono or stereo PCM WAV, at most 3 seconds; longer WAV files are trimmed automatically and other formats convert via `ffmpeg` when installed; `banner_3d.py` rejects WAV files longer than 3 seconds).
   - `-DGTASA_TITLE_ART_DIR=/path/to/art-dir` — folder supplying `icon.png`, `banner.png`, and/or `banner.wav` (for example prepared with [`port/3ds/tools/title-art.py`](port/3ds/tools/title-art.py)).
 - **Override precedence and HOME Menu icon refresh:** Individual `-DGTASA_CIA_*_FILE` options override `-DGTASA_TITLE_ART_DIR`, which overrides `-DGTASA_GAME_DATA_DIR`, falling back to stock packaging artwork for any unset asset. When rebuilding at the same `port/3ds/VERSION` (such as iterating on artwork or updating between releases), pass `-DGTASA_CIA_VERSION_MICRO=<1..15>` to increment the CIA TMD version so the HOME Menu refreshes its cached icon and banner.
 - **Local-only artifacts and updates:** Extracted artwork stays inside the local build directory and is not committed or distributed. Custom-branded builds set `GTASA_3DS_CUSTOM_BRANDING=1` so the in-menu updater warns before applying a GitHub Release update: installing an official release replaces the custom banner, icon, and tune with stock release art, whereas running `git pull` and rebuilding from source with the flags above preserves custom art.
@@ -297,6 +297,10 @@ Third-party libraries and headers in `thirdparty/` and Windows build-time depend
 | `dr_mp3` `0.7.5` | `thirdparty/dr_mp3` | Public Domain / MIT-0 |
 | `rg_etc1` `1.04` | `thirdparty/rg_etc1` | zlib License |
 | `OpenDSP` `v1.3.1` | `thirdparty/opendsp` | BSD-2-Clause |
+| `Mbed TLS` | `devkitPro` `3ds-mbedtls` / pinned 3.6 LTS fallback | Apache-2.0 OR GPL-2.0-or-later |
+| `libctru` | `devkitPro` (`devkitpro/devkitarm`) | zlib License |
+| `citro3d` | `devkitPro` (`devkitpro/devkitarm`) | zlib License |
+| `newlib` | `devkitPro` (`devkitpro/devkitarm`) | BSD / MIT / Red Hat notices |
 | Khronos GLES2 / EGL headers | `thirdparty/khronos` | MIT (`gl2.h`, `gl2ext.h`, `khrplatform.h`), Apache-2.0 (`gl2platform.h`, `egl.h`, `eglplatform.h`) |
 | Vulkan Headers `1.4.357` | `thirdparty/vulkan-headers-1.4.357` | Apache-2.0 OR MIT |
 | SilentPatch fixes | `thirdparty/silentpatch/LICENSE` (plain-source PC bug fixes) | MIT License |

@@ -34,6 +34,13 @@ struct PortUpdateStatus {
     uint32_t bytesTotal;
 };
 
+static inline bool PortUpdateShowsMainMenuEntry(enum PortUpdateState state)
+{
+    return state == PORT_UPDATE_AVAILABLE ||
+           state == PORT_UPDATE_STAGED_CIA ||
+           state == PORT_UPDATE_READY_RESTART;
+}
+
 #ifdef __cplusplus
 extern "C" {
 #endif

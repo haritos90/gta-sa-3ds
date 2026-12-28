@@ -222,6 +222,7 @@ void TestFailedInstallNamesTheReasonAndTheNextStep()
     installResult = 0xD8A08004u;
     PortUpdateStatus status = RunInstallToItsEnd();
     CHECK(status.state == PORT_UPDATE_STAGED_CIA);
+    CHECK(PortUpdateHasAvailable());
     CHECK(strcmp(status.detail, "Install failed: package not written") == 0);
     CHECK(status.installResult == 0xD8A08004u);
     CHECK(strcmp(status.nextStep,
@@ -258,6 +259,7 @@ void TestSavedPackageIsInstalledAfterARestart()
     const int started = writesStarted;
     installReason = NULL;
     CHECK(RunInstallToItsEnd().state == PORT_UPDATE_READY_RESTART);
+    CHECK(PortUpdateHasAvailable());
     CHECK(packageRequests == requests);
     CHECK(writesStarted == started + 1);
     CHECK(access(STAGED_PATH, F_OK) != 0);
@@ -286,6 +288,7 @@ void TestDownloadNeedsRoomForTwoCopies()
     freeBytes = MEGABYTE + 2 * (u32)strlen(PAYLOAD) - 1;
     PortUpdateStatus status = RunInstallToItsEnd();
     CHECK(status.state == PORT_UPDATE_ERROR);
+    CHECK(!PortUpdateHasAvailable());
     CHECK(strcmp(status.detail, "SD card full: free 1 MB more") == 0);
     CHECK(packageRequests == requests);
 
@@ -301,6 +304,50 @@ void TestShutdownWithoutAWorker()
     const u64 start = Now();
     PortUpdateShutdown();
     CHECK(Now() == start);
+}
+
+void TestBackgroundCheckRetriesAfterSuspendOnly()
+{
+    PortUpdateInit(0, NULL, true);
+    CHECK(!PortUpdateHasAvailable());
+
+    int freed = threadsFreed;
+    u64 start = Now();
+    __atomic_store_n(&lookupEndMs, start + 10000, __ATOMIC_RELEASE);
+    PortUpdateStartBackgroundCheck();
+    CHECK(ReachState(PORT_UPDATE_CHECKING));
+    PortUpdateSuspend();
+    __atomic_store_n(&clockMs, start + 10000, __ATOMIC_RELEASE);
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateStatus status;
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_IDLE);
+
+    // A suspended background check restarts automatically on the next menu call.
+    freed = threadsFreed;
+    __atomic_store_n(&lookupEndMs, (u64)0, __ATOMIC_RELEASE);
+    PortUpdateStartBackgroundCheck();
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_AVAILABLE);
+    CHECK(PortUpdateHasAvailable());
+
+    // A manual cancel of the background check must not trigger an automatic retry.
+    PortUpdateInit(0, NULL, true);
+    freed = threadsFreed;
+    start = Now();
+    __atomic_store_n(&lookupEndMs, start + 10000, __ATOMIC_RELEASE);
+    PortUpdateStartBackgroundCheck();
+    CHECK(ReachState(PORT_UPDATE_CHECKING));
+    PortUpdateCancel();
+    __atomic_store_n(&clockMs, start + 10000, __ATOMIC_RELEASE);
+    CHECK(WaitForFreedThread(freed));
+    PortUpdateStartBackgroundCheck();
+    PortUpdatePoll();
+    CHECK(threadsFreed == freed + 1);
+    PortUpdateGetStatus(&status);
+    CHECK(status.state == PORT_UPDATE_IDLE);
+    __atomic_store_n(&lookupEndMs, (u64)0, __ATOMIC_RELEASE);
 }
 
 }  // namespace
@@ -423,6 +470,7 @@ int main()
     }
     PortUpdateInit(0, NULL, true);
     TestShutdownWithoutAWorker();
+    TestBackgroundCheckRetriesAfterSuspendOnly();
     TestShutdownLeavesABlockedLookup();
     TestShutdownFinishesAPackageWrite();
     TestSuspendStaysBounded();
