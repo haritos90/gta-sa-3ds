@@ -1574,3 +1574,27 @@ target_compile_options(skin_destroy_3ds_test PRIVATE -Wno-ignored-attributes -fu
 target_include_directories(skin_destroy_3ds_test PRIVATE ../../linux/include ../include ../../../src
                            ../../../src/RenderWare ../../../src/RenderWare/include)
 add_test(NAME skin_destroy_3ds COMMAND skin_destroy_3ds_test)
+
+# Verify smoke-trail particle drawing leaves the game's RNG sequence untouched
+extract_functions(Effects/fxSystem.cpp fx_render_rand/fx_system_add.inc
+  "void FxSystem_c::AddParticle(RwV3d *pos,")
+add_executable(fx_render_rand_3ds_test
+  fx_render_rand_3ds.cpp
+  ../../../src/Game/Effects/fxEmitter.cpp
+  ../../../src/Game/Effects/fxList.cpp
+  ../../../src/Game/Effects/fxPrim.cpp
+  ../source/fx_fill_3ds.cpp
+  ../../linux/platform/crt.c)
+target_compile_features(fx_render_rand_3ds_test PRIVATE cxx_std_17)
+target_compile_definitions(fx_render_rand_3ds_test PRIVATE PLATFORM_LINUX PLATFORM_3DS NOASM)
+target_compile_options(fx_render_rand_3ds_test PRIVATE
+  $<$<COMPILE_LANGUAGE:CXX>:-Wno-ignored-attributes>
+  $<$<COMPILE_LANGUAGE:CXX>:-funsigned-char>
+  "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../linux/include/gtasa_linux_compat.h>"
+  "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/Game/precompiled.h>")
+target_include_directories(fx_render_rand_3ds_test PRIVATE ../../linux/include ../include ../../../src/Game ../../../src
+                           ../../../src/RenderWare/include ${CMAKE_CURRENT_BINARY_DIR}/fx_render_rand)
+if(NOT APPLE)
+  target_link_libraries(fx_render_rand_3ds_test PRIVATE m)
+endif()
+add_test(NAME fx_render_rand_3ds COMMAND fx_render_rand_3ds_test)

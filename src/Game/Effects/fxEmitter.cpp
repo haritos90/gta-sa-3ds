@@ -279,6 +279,23 @@ static inline float CameraScreenPixels(RwCamera *camPtr) {
 #endif
 
 #ifdef PLATFORM_3DS
+// Separate RNG state for smoke trails spawned during particle drawing.
+// Draw culling and fill limits then leave the game's sequence untouched.
+static unsigned int g_fxRenderRandSeed = 1u;
+
+struct FxRenderRandScope {
+  unsigned int savedSeed;
+  FxRenderRandScope() : savedSeed(gtasa_rand_seed()) {
+    gtasa_srand(g_fxRenderRandSeed);
+  }
+  ~FxRenderRandScope() {
+    g_fxRenderRandSeed = gtasa_rand_seed();
+    gtasa_srand(savedSeed);
+  }
+};
+
+void FxResetRenderRandSeed() { g_fxRenderRandSeed = 1u; }
+
 // Compute viewport-clipped screen fraction using an isotropic bound for rotated
 // or oriented particles.
 static inline float ComputeParticleClippedScreens(
@@ -731,6 +748,7 @@ void FxEmitterBP_c::Render(RwCamera *camPtr, uint32 txdHashKey,
                              (uint32)(prtPtr - g_fxMan.m_emitterParticles)) >
             0) {
 #ifdef PLATFORM_3DS
+      FxRenderRandScope renderRandScope;
       const float inv255 = 1.0f / 255.0f;
       float bright = CGeneral::GetRandomNumberInRange(-renderInfo.smokeBright,
                                                       renderInfo.smokeBright) *

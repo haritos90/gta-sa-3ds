@@ -97,6 +97,9 @@ void FxManager_c::ClearActiveEmitters() {
 
 bool8 FxManager_c::Init() {
   ClearActiveEmitters();
+#ifdef PLATFORM_3DS
+  FxResetRenderRandSeed();
+#endif
   m_fxMemPool.Init();
 
   m_currTempMatrix = 0;
@@ -399,6 +402,9 @@ void FxManager_c::DestroyFxSystem(FxSystem_c *fxSysPtr) {
 }
 
 void FxManager_c::DestroyAllFxSystems() {
+#ifdef PLATFORM_3DS
+  FxResetRenderRandSeed();
+#endif
   FxSystem_c *fxSysPtr = (FxSystem_c *)m_fxSystemList.GetHead();
   while (fxSysPtr) {
     FxSystem_c *nextPtr = (FxSystem_c *)m_fxSystemList.GetNext(fxSysPtr);
