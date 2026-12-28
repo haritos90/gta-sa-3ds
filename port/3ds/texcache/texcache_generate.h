@@ -20,6 +20,8 @@ namespace TexCache {
 const int STATUS_RETRY = -1;
 // Sources Only can keep
 const unsigned MAX_ONLY = 16;
+// Launches a failing dictionary is retried before it is skipped until its source or app version changes
+const uint32_t MAX_LAUNCH_RETRIES = 3;
 
 // Optional directory listing callback supplying file sizes directly:
 // - add(context, name, directory, bytes) per entry
@@ -83,6 +85,10 @@ struct GenerateItem {
     uint8_t action;
     // GenerateState
     uint8_t done;
+    // Failed launches loaded from or recorded in the retry file
+    uint8_t failures;
+    // Non-zero when skipped after reaching the launch retry limit
+    uint8_t givenUp;
     // COPY: the old cache's record
     PackSlot copy;
 };
@@ -121,6 +127,9 @@ public:
     // - this maker's file keeps their sections, and so does a rebuilt one
     // - without this a rebuilt file holds only the sources of the plan
     void SetKeepAbsent(bool keep) { keepAbsent_ = keep; }
+    // Persist per-dictionary failure counts beside the cache across launches:
+    // - entries that reach maxRetries are skipped until source or appVersion changes
+    void SetRetryFile(const char *retryPath, const char *appVersion, uint32_t maxRetries = MAX_LAUNCH_RETRIES);
     // The host converter's sources under a game directory
     // - IMG archives, then models/ dictionaries by path
     // - excluded sources are left out
@@ -137,10 +146,12 @@ public:
     // Picks the target and each entry's action
     // - cachePath must not lie in a source directory
     // - readOnly: decides only, opens nothing for writing
-    // - files whose header names another maker are never written
+    // - files whose readable header names another maker are never written
     // - not OK: a file could not be read or written, and none lost an entry
     // - ERR_INCOMPLETE: BadSource has to be copied again, and no file was touched
     int Open(const char *cachePath, const char *temporaryPath, bool readOnly = false);
+    // Open the target chosen by a read-only Open for writing
+    int BeginWrite();
     int Target() const { return target_; }
     const char *TargetReason() const { return reason_; }
     // The source that ends the plan, by its path in the game directory, or NULL
@@ -165,6 +176,9 @@ public:
     const GenerateItem &Item(uint32_t index) const { return items_[index]; }
     uint32_t PendingCount() const { return pendingCount_; }
     uint64_t PendingSourceBytes() const { return pendingBytes_; }
+    uint32_t GivenUpCount() const { return givenUpCount_; }
+    // True when continuing an existing cache, copying entries, or retrying a prior failure
+    bool IsResuming() const;
 
     // Texture count of an item from its source head
     // - kept and copied items: their slot's count
@@ -176,6 +190,8 @@ public:
     void Postpone(uint32_t index);
     // Open the items set aside again; false when there are none
     bool RetryPostponed();
+    // Record a per-launch failure for an item; returns the updated launch failure count
+    uint32_t RecordFailure(uint32_t index);
 
     // I/O: source bytes, or the old native bytes
     // - not OK: only this item failed
@@ -210,11 +226,27 @@ private:
     int CountCopies(const char *path, uint32_t *count);
     int CreateNew();
     int PrepareWrites();
-    bool WriteSections();
+    int WriteSections();
     bool Replace();
     int Publish();
     bool WriteAt(uint64_t offset, const void *data, size_t bytes);
     bool Sync();
+
+    struct RetryRecord {
+        char path[sizeof(((GenerateSource *)0)->path)];
+        char name[sizeof(((PackSlot *)0)->name)];
+        uint32_t kind;
+        uint32_t sourceSector;
+        uint32_t sourceSectors;
+        uint64_t sourceTag;
+        uint8_t failures;
+    };
+
+    bool LoadRetries();
+    uint8_t FindRetries(const GenerateItem &item) const;
+    void ApplyRetries();
+    bool SaveRetries();
+    void FreeRetries();
 
     int encoder_;
     uint16_t generator_;
@@ -272,7 +304,24 @@ private:
     PackSection *copySections_;
     PackSlot *copySlots_;
     uint8_t *copySlotValid_;
+
+    // Persistent per-dictionary launch retry tracking
+    char *retryPath_;
+    char *appVersion_;
+    uint32_t maxRetries_;
+    RetryRecord *retries_;
+    uint32_t retryCount_;
+    uint32_t retryCapacity_;
+    bool retriesDirty_;
+    uint32_t givenUpCount_;
+    bool writable_;
+    bool resumedTemporary_;
+    bool promoteTemporary_;
 };
+
+// Inspect a cache file read-only for an incomplete copy made by another generator.
+// Returns the usable byte prefix when the copy stopped early, or 0 otherwise.
+uint64_t ProbeForeignCopyBytes(const char *cachePath, uint16_t ownGenerator);
 
 }  // namespace TexCache
 

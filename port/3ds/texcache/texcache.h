@@ -54,6 +54,7 @@ enum Status {
     ERR_RANGE,
     ERR_CANCELLED,
     ERR_INCOMPLETE,
+    ERR_NO_SPACE,
 };
 
 const char *StatusText(int status);

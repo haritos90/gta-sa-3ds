@@ -146,13 +146,37 @@ bool FileBytes(FILE *file, uint64_t *bytes)
 #endif
 }
 
+int WriteError(int savedErrno)
+{
+#ifdef _WIN32
+    return savedErrno == ENOSPC ? ERR_NO_SPACE : ERR_TRUNCATED;
+#else
+    return (savedErrno == ENOSPC || savedErrno == EFBIG) ? ERR_NO_SPACE : ERR_TRUNCATED;
+#endif
+}
+
+bool SyncFile(FILE *file)
+{
+#ifdef _WIN32
+    return fflush(file) == 0 && _commit(_fileno(file)) == 0;
+#else
+    return fflush(file) == 0 && fsync(fileno(file)) == 0;
+#endif
+}
+
+uint64_t RetrySourceTag(const GenerateSource &source)
+{
+    return source.kind == SECTION_LOOSE ? source.bytes : (source.directoryHash ^ source.bytes);
+}
+
 // Header and tables of a cache this build can use
 // - same format major and conversion version
 // - OK without tables: no such file, or one that holds nothing usable
+// - a checksummed header with another format major keeps formatMajor and generator
 // - not OK: a read or an allocation failed, so its content is unknown
 int ReadCache(const char *path, PackHeader *header, uint64_t *fileBytes, uint8_t **tables, const char **reason)
 {
-    // Unreadable or invalid cache headers leave generator as zero.
+    // Unreadable or invalid cache headers leave formatMajor and generator as zero.
     memset(header, 0, sizeof(*header));
     *tables = NULL;
     FILE *file = fopen(path, "rb");
@@ -166,17 +190,24 @@ int ReadCache(const char *path, PackHeader *header, uint64_t *fileBytes, uint8_t
     *reason = "header";
     if (!FileBytes(file, fileBytes) || (*fileBytes >= sizeof(head) && !ReadAt(file, 0, head, sizeof(head)))) {
         status = ERR_TRUNCATED;
-    } else if (*fileBytes < sizeof(head) || ReadHeader(head, sizeof(head), header) != OK) {
+    } else if (*fileBytes < sizeof(head)) {
         memset(header, 0, sizeof(*header));
     } else {
-        *reason = "conversion version";
-        if (header->conversionMajor == CONVERSION_MAJOR && header->conversionMinor == CONVERSION_MINOR &&
-            header->conversionPatch == CONVERSION_PATCH) {
-            *reason = "truncated tables";
-            size_t bytes = (size_t)header->dataSector * SECTOR_BYTES;
-            if ((uint64_t)bytes <= *fileBytes) {
-                *tables = (uint8_t *)malloc(bytes);
-                status = !*tables ? ERR_MEMORY : ReadAt(file, 0, *tables, bytes) ? OK : ERR_TRUNCATED;
+        int headStatus = ReadHeader(head, sizeof(head), header);
+        if (headStatus == ERR_VERSION) {
+            *reason = "format version";
+        } else if (headStatus != OK) {
+            memset(header, 0, sizeof(*header));
+        } else {
+            *reason = "conversion version";
+            if (header->conversionMajor == CONVERSION_MAJOR && header->conversionMinor == CONVERSION_MINOR &&
+                header->conversionPatch == CONVERSION_PATCH) {
+                *reason = "truncated tables";
+                size_t bytes = (size_t)header->dataSector * SECTOR_BYTES;
+                if ((uint64_t)bytes <= *fileBytes) {
+                    *tables = (uint8_t *)malloc(bytes);
+                    status = !*tables ? ERR_MEMORY : ReadAt(file, 0, *tables, bytes) ? OK : ERR_TRUNCATED;
+                }
             }
         }
     }
@@ -569,7 +600,10 @@ CacheGenerator::CacheGenerator(int encoder, uint16_t generator)
       rewriteSections_(false), staleSlots_(false), publish_(false), keepAbsent_(false), pendingCopies_(0),
       prepared_(false), removeTemporary_(false), cacheUsable_(false), replaceCache_(false), copyStopped_(false),
       copiedBytes_(0), removedTemporary_(false), foreignPath_(NULL), pendingCount_(0), pendingBytes_(0), cursor_(0),
-      pass_(GENERATE_COPY), copyFile_(NULL), copySections_(NULL), copySlots_(NULL), copySlotValid_(NULL)
+      pass_(GENERATE_COPY), copyFile_(NULL), copySections_(NULL), copySlots_(NULL), copySlotValid_(NULL),
+      retryPath_(NULL), appVersion_(NULL), maxRetries_(MAX_LAUNCH_RETRIES), retries_(NULL), retryCount_(0),
+      retryCapacity_(0), retriesDirty_(false), givenUpCount_(0), writable_(false), resumedTemporary_(false),
+      promoteTemporary_(false)
 {
     badSource_[0] = '\0';
     memset(&header_, 0, sizeof(header_));
@@ -579,6 +613,9 @@ CacheGenerator::CacheGenerator(int encoder, uint16_t generator)
 CacheGenerator::~CacheGenerator()
 {
     Finish();
+    FreeRetries();
+    free(retryPath_);
+    free(appVersion_);
     for (uint32_t i = 0; i < sourceCount_; i++)
         free(sources_[i].fullPath);
     free(sources_);
@@ -588,6 +625,214 @@ CacheGenerator::~CacheGenerator()
     free(temporaryPath_);
     for (uint32_t i = 0; i < onlyCount_; i++)
         free(only_[i]);
+}
+
+void CacheGenerator::SetRetryFile(const char *retryPath, const char *appVersion, uint32_t maxRetries)
+{
+    free(retryPath_);
+    free(appVersion_);
+    retryPath_ = retryPath && retryPath[0] ? Duplicate(retryPath) : NULL;
+    appVersion_ = appVersion && appVersion[0] ? Duplicate(appVersion) : NULL;
+    maxRetries_ = maxRetries ? maxRetries : MAX_LAUNCH_RETRIES;
+}
+
+void CacheGenerator::FreeRetries()
+{
+    free(retries_);
+    retries_ = NULL;
+    retryCount_ = 0;
+    retryCapacity_ = 0;
+}
+
+bool CacheGenerator::LoadRetries()
+{
+    FreeRetries();
+    if (!retryPath_ || !retryPath_[0])
+        return false;
+    FILE *file = fopen(retryPath_, "rb");
+    if (!file)
+        return false;
+    char line[256];
+    const char *expectedVersion = (appVersion_ && appVersion_[0]) ? appVersion_ : "0";
+    if (!fgets(line, sizeof(line), file)) {
+        fclose(file);
+        retriesDirty_ = true;
+        return false;
+    }
+    size_t len = strlen(line);
+    while (len && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+        line[--len] = '\0';
+    static const char PREFIX[] = "SA3DSTXR 1 ";
+    if (strncmp(line, PREFIX, sizeof(PREFIX) - 1) != 0 || strcmp(line + sizeof(PREFIX) - 1, expectedVersion) != 0) {
+        fclose(file);
+        // Drop stale retry entries when the app version changes or header is invalid.
+        retriesDirty_ = true;
+        return false;
+    }
+    while (fgets(line, sizeof(line), file)) {
+        len = strlen(line);
+        while (len && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+            line[--len] = '\0';
+        char *tab1 = strchr(line, '\t');
+        if (!tab1)
+            continue;
+        *tab1 = '\0';
+        char *path = tab1 + 1;
+        char *tab2 = strchr(path, '\t');
+        if (!tab2)
+            continue;
+        *tab2 = '\0';
+        char *name = tab2 + 1;
+        unsigned failures = 0, kind = 0, sector = 0, sectors = 0;
+        unsigned long long tag = 0;
+        if (sscanf(line, "%u %u %u %u %llx", &failures, &kind, &sector, &sectors, &tag) != 5)
+            continue;
+        if (!failures || !path[0] || !name[0] || strlen(path) >= sizeof(((GenerateSource *)0)->path))
+            continue;
+        if (retryCount_ == retryCapacity_) {
+            uint32_t capacity = retryCapacity_ ? retryCapacity_ * 2 : 16;
+            RetryRecord *grown = (RetryRecord *)realloc(retries_, capacity * sizeof(RetryRecord));
+            if (!grown)
+                break;
+            retries_ = grown;
+            retryCapacity_ = capacity;
+        }
+        RetryRecord &rec = retries_[retryCount_++];
+        memset(&rec, 0, sizeof(rec));
+        strcpy(rec.path, path);
+        strncpy(rec.name, name, sizeof(rec.name));
+        rec.kind = kind;
+        rec.sourceSector = sector;
+        rec.sourceSectors = sectors;
+        rec.sourceTag = (uint64_t)tag;
+        rec.failures = failures > 255 ? 255 : (uint8_t)failures;
+    }
+    fclose(file);
+    return true;
+}
+
+uint8_t CacheGenerator::FindRetries(const GenerateItem &item) const
+{
+    if (!retryCount_)
+        return 0;
+    const GenerateSource &source = sources_[item.source];
+    const uint64_t tag = RetrySourceTag(source);
+    for (uint32_t i = 0; i < retryCount_; i++) {
+        const RetryRecord &rec = retries_[i];
+        if (rec.kind == source.kind && rec.sourceSector == item.slot.sourceSector &&
+            rec.sourceSectors == item.slot.sourceSectors && rec.sourceTag == tag &&
+            strcmp(rec.path, source.path) == 0 && SameName(rec.name, item.slot.name))
+            return rec.failures;
+    }
+    return 0;
+}
+
+void CacheGenerator::ApplyRetries()
+{
+    if (!retryPath_)
+        return;
+    uint32_t matched = 0;
+    for (uint32_t i = 0; i < itemCount_; i++) {
+        GenerateItem &item = items_[i];
+        if (item.action != GENERATE_CONVERT)
+            continue;
+        uint8_t count = FindRetries(item);
+        item.failures = count;
+        if (count)
+            matched++;
+        if (count >= maxRetries_) {
+            item.action = GENERATE_KEEP;
+            item.done = ITEM_DONE;
+            item.givenUp = 1;
+            givenUpCount_++;
+        }
+    }
+    if (matched < retryCount_)
+        retriesDirty_ = true;
+}
+
+bool CacheGenerator::SaveRetries()
+{
+    if (!retryPath_ || !retriesDirty_)
+        return true;
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < itemCount_; i++)
+        if (items_[i].failures > 0 && items_[i].slot.state == SLOT_EMPTY)
+            count++;
+    if (!count) {
+        remove(retryPath_);
+        retriesDirty_ = false;
+        return true;
+    }
+    size_t len = strlen(retryPath_);
+    char *tmpPath = (char *)malloc(len + 5);
+    if (!tmpPath)
+        return false;
+    memcpy(tmpPath, retryPath_, len);
+    memcpy(tmpPath + len, ".tmp", 5);
+    FILE *file = fopen(tmpPath, "wb");
+    bool ok = file != NULL;
+    const char *version = (appVersion_ && appVersion_[0]) ? appVersion_ : "0";
+    if (ok && fprintf(file, "SA3DSTXR 1 %s\n", version) < 0)
+        ok = false;
+    for (uint32_t i = 0; ok && i < itemCount_; i++) {
+        const GenerateItem &item = items_[i];
+        if (!item.failures || item.slot.state != SLOT_EMPTY)
+            continue;
+        const GenerateSource &source = sources_[item.source];
+        if (fprintf(file, "%u %u %u %u %016llx\t%s\t%.24s\n", (unsigned)item.failures, (unsigned)source.kind,
+                    (unsigned)item.slot.sourceSector, (unsigned)item.slot.sourceSectors,
+                    (unsigned long long)RetrySourceTag(source), source.path, item.slot.name) < 0)
+            ok = false;
+    }
+    if (file) {
+        ok = ok && !ferror(file) && SyncFile(file);
+        if (fclose(file) != 0)
+            ok = false;
+    }
+    if (!ok) {
+        remove(tmpPath);
+        free(tmpPath);
+        return false;
+    }
+#ifdef _WIN32
+    ok = MoveFileExA(tmpPath, retryPath_, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+    remove(retryPath_);
+    ok = rename(tmpPath, retryPath_) == 0;
+#endif
+    if (!ok)
+        remove(tmpPath);
+    else
+        retriesDirty_ = false;
+    free(tmpPath);
+    return ok;
+}
+
+uint32_t CacheGenerator::RecordFailure(uint32_t index)
+{
+    if (index >= itemCount_)
+        return 0;
+    GenerateItem &item = items_[index];
+    if (item.failures < 255)
+        item.failures++;
+    if (retryPath_)
+        retriesDirty_ = true;
+    return item.failures;
+}
+
+bool CacheGenerator::IsResuming() const
+{
+    for (uint32_t i = 0; i < itemCount_; i++) {
+        const GenerateItem &item = items_[i];
+        if (item.action == GENERATE_COPY)
+            return true;
+        if (item.action == GENERATE_KEEP && item.slot.state != SLOT_EMPTY)
+            return true;
+        if (item.action == GENERATE_CONVERT && item.failures > 0)
+            return true;
+    }
+    return false;
 }
 
 bool CacheGenerator::Only(const char *path)
@@ -840,7 +1085,7 @@ int CacheGenerator::FindLeftOut(const char *path)
     const char *reason = NULL;
     uint8_t *tables = NULL;
     int status = ReadCache(path, &header, &bytes, &tables, &reason);
-    if (header.generator && header.generator != generator_)
+    if (header.formatMajor && header.generator != generator_)
         status = OK;
     else if (tables)
         FindCopyEnd(path, header, tables, &bytes);
@@ -1186,41 +1431,106 @@ int CacheGenerator::CreateNew()
     }
     for (uint32_t i = 0; i < itemCount_; i++)
         WriteSlot(items_[i].slot, tables + (size_t)header.slotTableSector * SECTOR_BYTES + i * SLOT_BYTES);
+    errno = 0;
     file_ = fopen(temporaryPath_, "w+b");
     bool ok = file_ && fwrite(tables, 1, bytes, file_) == bytes && Sync();
+    int savedErrno = errno;
     free(tables);
-    if (!ok)
-        return ERR_TRUNCATED;
+    if (!ok) {
+        if (file_) {
+            fclose(file_);
+            file_ = NULL;
+            remove(temporaryPath_);
+        }
+        return WriteError(savedErrno);
+    }
     header_ = header;
     appendSector_ = header.dataSector;
     return OK;
 }
 
+int CacheGenerator::BeginWrite()
+{
+    if (writable_)
+        return OK;
+    if (target_ == TARGET_FOREIGN)
+        return OK;
+    if (target_ == TARGET_COMPLETE) {
+        writable_ = true;
+        if (cacheUsable_)
+            removeTemporary_ = true;
+        return OK;
+    }
+    if (target_ == TARGET_IN_PLACE) {
+        errno = 0;
+        file_ = fopen(cachePath_, "r+b");
+        if (!file_)
+            return WriteError(errno);
+        writable_ = true;
+        return OK;
+    }
+    if (promoteTemporary_) {
+        FreeCopySource();
+        errno = 0;
+        if (!Replace())
+            return WriteError(errno);
+        replaceCache_ = cacheUsable_ = true;
+        promoteTemporary_ = false;
+        int status = LoadCopySource(cachePath_);
+        if (status != OK)
+            return status;
+    }
+    if (resumedTemporary_) {
+        errno = 0;
+        file_ = fopen(temporaryPath_, "r+b");
+        if (!file_)
+            return WriteError(errno);
+    } else {
+        int status = CreateNew();
+        if (status != OK)
+            return status;
+    }
+    writable_ = true;
+    return OK;
+}
+
 int CacheGenerator::Open(const char *cachePath, const char *temporaryPath, bool readOnly)
 {
+    free(cachePath_);
+    free(temporaryPath_);
     cachePath_ = Duplicate(cachePath);
     temporaryPath_ = Duplicate(temporaryPath);
     if (!cachePath_ || !temporaryPath_)
         return ERR_MEMORY;
+    pendingCount_ = 0;
+    pendingBytes_ = 0;
+    pendingCopies_ = 0;
+    givenUpCount_ = 0;
+    writable_ = false;
+    resumedTemporary_ = false;
+    promoteTemporary_ = false;
+    retriesDirty_ = false;
     PackHeader header;
     uint64_t bytes = 0;
     const char *reason = NULL;
     uint8_t *tables = NULL;
     int status = ReadCache(cachePath, &header, &bytes, &tables, &reason);
-    // Another maker's file needs no more than its header here
-    if (status != OK && (!header.generator || header.generator == generator_)) {
+    // Another maker's readable file needs no more than its header here
+    if (status != OK && (!header.formatMajor || header.generator == generator_)) {
         reason_ = reason;
         return status;
     }
     bool cacheUsable = tables != NULL;
     cacheUsable_ = cacheUsable;
-    // Only modify or replace cache files created by this generator.
+    // Preserve readable headers from another maker; replace unreadable or corrupt headers cleanly.
     bool cachePresent = cacheUsable || strcmp(reason, "missing") != 0;
-    bool cacheOwn = header.generator == generator_;
+    bool cacheReadableHeader = header.formatMajor != 0;
+    bool cacheOwn = cacheReadableHeader && header.generator == generator_;
+    bool cacheForeign = cacheReadableHeader && !cacheOwn;
     // A cache that came here as a copy
     if (tables)
         copyStopped_ = FindCopyEnd(cachePath, header, tables, &bytes);
-    else if (!cacheOwn)
+    else if (cacheForeign)
         copyStopped_ = bytes < (uint64_t)header.dataSector * SECTOR_BYTES && !strcmp(reason, "truncated tables");
     copiedBytes_ = bytes;
     // Another layout would drop the entries of a source that is only left out today
@@ -1242,7 +1552,12 @@ int CacheGenerator::Open(const char *cachePath, const char *temporaryPath, bool 
     if (tables && LayoutMatches(header, tables, &rewrite)) {
         ClassifyAgainst(bytes, header, tables);
         free(tables);
+        if (cacheOwn) {
+            LoadRetries();
+            ApplyRetries();
+        }
         pendingCount_ = 0;
+        pendingBytes_ = 0;
         for (uint32_t i = 0; i < itemCount_; i++)
             if (items_[i].action != GENERATE_KEEP) {
                 pendingCount_++;
@@ -1250,10 +1565,8 @@ int CacheGenerator::Open(const char *cachePath, const char *temporaryPath, bool 
             }
         if (!pendingCount_) {
             target_ = TARGET_COMPLETE;
-            reason_ = "every entry current";
-            // Our leftover temporary file goes at Finish
-            removeTemporary_ = !readOnly;
-            return OK;
+            reason_ = givenUpCount_ ? "remaining entries skipped after repeated failures" : "every entry current";
+            return readOnly ? OK : BeginWrite();
         }
         if (!cacheOwn) {
             // Its current entries still serve the reader
@@ -1269,14 +1582,11 @@ int CacheGenerator::Open(const char *cachePath, const char *temporaryPath, bool 
         header_ = header;
         clearCanonical_ = (header.flags & HEADER_CANONICAL) != 0;
         rewriteSections_ = rewrite;
-        if (readOnly)
-            return OK;
-        file_ = fopen(cachePath, "r+b");
-        return file_ ? OK : ERR_TRUNCATED;
+        return readOnly ? OK : BeginWrite();
     }
     free(tables);
     reason_ = cacheUsable ? "different sources" : reason;
-    if (cachePresent && !cacheOwn) {
+    if (cacheForeign) {
         target_ = TARGET_FOREIGN;
         foreignPath_ = cachePath_;
         reason_ = cacheUsable ? "different sources in a file made elsewhere" : reason;
@@ -1298,17 +1608,19 @@ int CacheGenerator::Open(const char *cachePath, const char *temporaryPath, bool 
         reason_ = "temporary file unreadable";
         return status;
     }
+    bool tempReadableHeader = header.formatMajor != 0;
     if (keepAbsent_ && tables && !AdoptAbsent(header, tables)) {
         free(tables);
         return ERR_MEMORY;
     }
     bool resumed = tables && LayoutMatches(header, tables, &rewrite);
     // Interrupted before the sources changed
-    bool otherSources = publish_ && !readOnly && tables && !resumed;
+    bool otherSources = publish_ && tables && !resumed;
     if (resumed) {
         FindCopyEnd(temporaryPath, header, tables, &bytes);
         ClassifyAgainst(bytes, header, tables);
         header_ = header;
+        resumedTemporary_ = true;
     }
     free(tables);
     if (otherSources) {
@@ -1318,43 +1630,76 @@ int CacheGenerator::Open(const char *cachePath, const char *temporaryPath, bool 
                             (status = CountCopies(temporaryPath, &found)) != OK))
             return status;
         if (found > kept) {
-            if (!Replace())
-                return ERR_TRUNCATED;
-            replaceCache_ = cacheUsable_ = true;
+            if (!readOnly) {
+                errno = 0;
+                if (!Replace())
+                    return WriteError(errno);
+                replaceCache_ = cacheUsable_ = true;
+            } else {
+                promoteTemporary_ = true;
+            }
         }
     }
     // Before the new file: without the old one its entries would be converted again
-    if (cacheUsable_ && (status = LoadCopySource(cachePath)) != OK)
+    if (promoteTemporary_) {
+        if ((status = LoadCopySource(temporaryPath)) != OK)
+            return status;
+    } else if (cacheUsable_ && (status = LoadCopySource(cachePath)) != OK) {
         return status;
+    }
     for (uint32_t i = 0; !resumed && i < itemCount_; i++)
         Reopen(&items_[i]);
-    if (!readOnly && !resumed && (status = CreateNew()) != OK)
-        return status;
-    if (!readOnly && resumed && !(file_ = fopen(temporaryPath, "r+b")))
-        return ERR_TRUNCATED;
+    if (cacheReadableHeader || tempReadableHeader)
+        LoadRetries();
+    else if (retryPath_ && PathExists(retryPath_))
+        retriesDirty_ = true;
     pendingCount_ = 0;
+    pendingBytes_ = 0;
+    uint32_t matchedRetries = 0;
+    bool hasStored = false;
     for (uint32_t i = 0; i < itemCount_; i++) {
         GenerateItem &item = items_[i];
         const bool absent = sources_[item.source].absent;
-        if (item.action == GENERATE_KEEP && (!absent || item.slot.state != SLOT_EMPTY))
+        if (item.action == GENERATE_KEEP && (!absent || item.slot.state != SLOT_EMPTY)) {
+            hasStored = hasStored || item.slot.state != SLOT_EMPTY;
             continue;
+        }
         const PackSlot *copy = FindCopy(item);
         if (!copy && absent)
             continue;
-        pendingCount_++;
         if (copy) {
             item.copy = *copy;
             item.action = GENERATE_COPY;
             item.done = ITEM_OPEN;
+            pendingCount_++;
             pendingCopies_++;
         } else {
-            pendingBytes_ += (uint64_t)item.slot.sourceSectors * SECTOR_BYTES;
+            uint8_t count = retryPath_ ? FindRetries(item) : 0;
+            item.failures = count;
+            if (count)
+                matchedRetries++;
+            if (retryPath_ && count >= maxRetries_) {
+                item.action = GENERATE_KEEP;
+                item.done = ITEM_DONE;
+                item.givenUp = 1;
+                givenUpCount_++;
+            } else {
+                pendingCount_++;
+                pendingBytes_ += (uint64_t)item.slot.sourceSectors * SECTOR_BYTES;
+            }
         }
+    }
+    if (matchedRetries < retryCount_)
+        retriesDirty_ = true;
+    if (!pendingCount_ && !(resumed && hasStored)) {
+        target_ = TARGET_COMPLETE;
+        reason_ = givenUpCount_ ? "remaining entries skipped after repeated failures" : "every entry current";
+        return readOnly ? OK : BeginWrite();
     }
     rewriteSections_ = true;
     // Last, since Finish renames only a file that was opened to the end
     target_ = TARGET_NEW;
-    return OK;
+    return readOnly ? OK : BeginWrite();
 }
 
 unsigned CacheGenerator::CountTextures(uint32_t index)
@@ -1383,7 +1728,7 @@ unsigned CacheGenerator::CountTextures(uint32_t index)
 bool CacheGenerator::Next(uint32_t *index)
 {
     // Only iterate entries when modifying in place or writing new.
-    if (target_ != TARGET_IN_PLACE && target_ != TARGET_NEW)
+    if (!writable_ || (target_ != TARGET_IN_PLACE && target_ != TARGET_NEW))
         return false;
     for (;;) {
         while (cursor_ < itemCount_ &&
@@ -1500,11 +1845,7 @@ bool CacheGenerator::WriteAt(uint64_t offset, const void *data, size_t bytes)
 
 bool CacheGenerator::Sync()
 {
-#ifdef _WIN32
-    return fflush(file_) == 0 && _commit(_fileno(file_)) == 0;
-#else
-    return fflush(file_) == 0 && fsync(fileno(file_)) == 0;
-#endif
+    return SyncFile(file_);
 }
 
 // Before the first change: the canonical flag goes
@@ -1521,10 +1862,12 @@ int CacheGenerator::PrepareWrites()
             return ERR_MEMORY;
         for (uint32_t i = 0; i < itemCount_; i++)
             WriteSlot(items_[i].slot, records + i * SLOT_BYTES);
+        errno = 0;
         bool written = WriteAt((uint64_t)header_.slotTableSector * SECTOR_BYTES, records, bytes) && Sync();
+        int savedErrno = errno;
         free(records);
         if (!written)
-            return ERR_TRUNCATED;
+            return WriteError(savedErrno);
         staleSlots_ = false;
         if (target_ == TARGET_IN_PLACE)
             copyStopped_ = false;
@@ -1545,7 +1888,8 @@ int CacheGenerator::PrepareWrites()
     header_.formatPatch = FORMAT_PATCH;
     uint8_t head[HEADER_BYTES];
     WriteHeader(header_, head);
-    return WriteAt(0, head, sizeof(head)) && Sync() ? OK : ERR_TRUNCATED;
+    errno = 0;
+    return WriteAt(0, head, sizeof(head)) && Sync() ? OK : WriteError(errno);
 }
 
 int CacheGenerator::Commit(GenerateWork *work)
@@ -1584,9 +1928,10 @@ int CacheGenerator::Commit(GenerateWork *work)
             return ERR_RANGE;
         static const uint8_t padding[SECTOR_BYTES] = {0};
         size_t pad = (size_t)slot.nativeSectors * SECTOR_BYTES - data.Size();
+        errno = 0;
         if (!WriteAt((uint64_t)appendSector_ * SECTOR_BYTES, data.Data(), data.Size()) ||
             fwrite(padding, 1, pad, file_) != pad || !Sync())
-            return ERR_TRUNCATED;
+            return WriteError(errno);
         appendSector_ += slot.nativeSectors;
     } else {
         slot.state = SLOT_UNSUPPORTED;
@@ -1595,12 +1940,17 @@ int CacheGenerator::Commit(GenerateWork *work)
     // The slot commits the entry
     uint8_t record[SLOT_BYTES];
     WriteSlot(slot, record);
+    errno = 0;
     if (!WriteAt((uint64_t)header_.slotTableSector * SECTOR_BYTES + (uint64_t)work->index * SLOT_BYTES, record,
                  sizeof(record)) ||
         !Sync())
-        return ERR_TRUNCATED;
+        return WriteError(errno);
     item.slot = slot;
     item.done = ITEM_DONE;
+    if (item.failures) {
+        item.failures = 0;
+        retriesDirty_ = true;
+    }
     if (item.action == GENERATE_COPY)
         pendingCopies_--;
     return publish_ && target_ == TARGET_NEW && !pendingCopies_ ? Publish() : OK;
@@ -1608,11 +1958,13 @@ int CacheGenerator::Commit(GenerateWork *work)
 
 // Section sizes and hashes of the sources
 // - a loose dictionary without its entry gets no size, so that nothing matches it
-bool CacheGenerator::WriteSections()
+int CacheGenerator::WriteSections()
 {
     size_t bytes = (size_t)sourceCount_ * SECTION_BYTES;
     uint8_t *records = (uint8_t *)calloc(bytes ? bytes : 1, 1);
-    for (uint32_t i = 0; records && i < sourceCount_; i++) {
+    if (!records)
+        return ERR_MEMORY;
+    for (uint32_t i = 0; i < sourceCount_; i++) {
         const GenerateSource &source = sources_[i];
         const GenerateItem &first = items_[source.firstItem];
         bool loose = source.kind == SECTION_LOOSE, stored = first.done == ITEM_DONE;
@@ -1627,9 +1979,11 @@ bool CacheGenerator::WriteSections()
         section.sourceDirectoryHash = !loose ? source.directoryHash : stored ? first.slot.sourceHash : 0;
         WriteSection(section, records + i * SECTION_BYTES);
     }
-    bool ok = records && WriteAt((uint64_t)header_.sectionTableSector * SECTOR_BYTES, records, bytes) && Sync();
+    errno = 0;
+    bool ok = WriteAt((uint64_t)header_.sectionTableSector * SECTOR_BYTES, records, bytes) && Sync();
+    int savedErrno = errno;
     free(records);
-    return ok;
+    return ok ? OK : WriteError(savedErrno);
 }
 
 // The temporary file becomes the cache; both are closed
@@ -1638,7 +1992,7 @@ bool CacheGenerator::Replace()
 #ifdef _WIN32
     return MoveFileExA(temporaryPath_, cachePath_, MOVEFILE_REPLACE_EXISTING) != 0;
 #else
-    // Only a file of this maker, checked at Open
+    // Only a file of this maker or one without a readable header, checked at Open
     if (replaceCache_)
         remove(cachePath_);
     return rename(temporaryPath_, cachePath_) == 0;
@@ -1649,46 +2003,68 @@ bool CacheGenerator::Replace()
 int CacheGenerator::Publish()
 {
     FreeCopySource();
+    errno = 0;
     bool closed = fclose(file_) == 0;
+    int closeErrno = errno;
     file_ = NULL;
-    if (!closed || !Replace())
-        return ERR_TRUNCATED;
+    if (!closed)
+        return WriteError(closeErrno);
+    errno = 0;
+    if (!Replace())
+        return WriteError(errno);
     target_ = TARGET_IN_PLACE;
     copyStopped_ = false;
+    errno = 0;
     file_ = fopen(cachePath_, "r+b");
-    return file_ ? OK : ERR_TRUNCATED;
+    return file_ ? OK : WriteError(errno);
 }
 
 int CacheGenerator::Finish()
 {
     int status = OK;
-    // Remove our temporary file when an already complete cache exists.
-    if (removeTemporary_ && temporaryPath_) {
-        removeTemporary_ = false;
-        removedTemporary_ = RemoveIfMadeBy(temporaryPath_, generator_);
-    }
-    bool finished = true, started = false;
-    for (uint32_t i = 0; i < itemCount_; i++) {
-        finished = finished && items_[i].done == ITEM_DONE;
-        started = started || (items_[i].done == ITEM_DONE && items_[i].slot.state != SLOT_EMPTY);
-    }
-    if (file_) {
-        if (rewriteSections_ && (finished || (publish_ && prepared_)) && target_ != TARGET_COMPLETE &&
-            !WriteSections())
-            status = ERR_TRUNCATED;
-        if (fclose(file_) != 0)
-            status = ERR_TRUNCATED;
-        file_ = NULL;
-    }
-    FreeCopySource();
-    // A new file replaces the cache when finished, or when it lacks nothing that the old one has
-    if (target_ == TARGET_NEW && (finished || (publish_ && started && !pendingCopies_)) && status == OK &&
-        temporaryPath_) {
-        if (Replace())
-            copyStopped_ = false;
-        else
-            status = ERR_TRUNCATED;
-        target_ = finished ? TARGET_COMPLETE : TARGET_IN_PLACE;
+    if (writable_) {
+        // Remove our temporary file when an already complete cache exists.
+        if (removeTemporary_ && temporaryPath_) {
+            removeTemporary_ = false;
+            removedTemporary_ = RemoveIfMadeBy(temporaryPath_, generator_);
+        }
+        bool finished = true, started = false, anyGivenUp = false;
+        for (uint32_t i = 0; i < itemCount_; i++) {
+            finished = finished && items_[i].done == ITEM_DONE;
+            started = started || (items_[i].done == ITEM_DONE && items_[i].slot.state != SLOT_EMPTY);
+            anyGivenUp = anyGivenUp || items_[i].givenUp != 0;
+        }
+        if (file_) {
+            if (rewriteSections_ && (finished || (publish_ && prepared_)) && target_ != TARGET_COMPLETE) {
+                int writeStatus = WriteSections();
+                if (writeStatus != OK)
+                    status = writeStatus;
+            }
+            errno = 0;
+            if (fclose(file_) != 0 && status == OK)
+                status = WriteError(errno);
+            file_ = NULL;
+        }
+        FreeCopySource();
+        // A new file replaces the cache when finished, or when it lacks nothing that the old one has
+        bool canPublish =
+            started ? (finished || (publish_ && !pendingCopies_)) : (finished && !anyGivenUp && !itemCount_);
+        if (target_ == TARGET_NEW && canPublish && status == OK && temporaryPath_) {
+            errno = 0;
+            if (Replace())
+                copyStopped_ = false;
+            else
+                status = WriteError(errno);
+            target_ = finished ? TARGET_COMPLETE : TARGET_IN_PLACE;
+        }
+        if (retriesDirty_)
+            SaveRetries();
+    } else {
+        if (file_) {
+            fclose(file_);
+            file_ = NULL;
+        }
+        FreeCopySource();
     }
     for (uint32_t i = 0; i < sourceCount_; i++)
         if (sources_[i].file) {
@@ -1696,6 +2072,30 @@ int CacheGenerator::Finish()
             sources_[i].file = NULL;
         }
     return status;
+}
+
+uint64_t ProbeForeignCopyBytes(const char *cachePath, uint16_t ownGenerator)
+{
+    if (!cachePath || !cachePath[0])
+        return 0;
+    PackHeader header;
+    uint64_t bytes = 0;
+    const char *reason = NULL;
+    uint8_t *tables = NULL;
+    int status = ReadCache(cachePath, &header, &bytes, &tables, &reason);
+    bool foreign = header.formatMajor != 0 && header.generator != ownGenerator;
+    if (!foreign) {
+        free(tables);
+        return 0;
+    }
+    bool stopped = false;
+    if (tables) {
+        stopped = FindCopyEnd(cachePath, header, tables, &bytes);
+        free(tables);
+    } else if (status == OK) {
+        stopped = bytes < (uint64_t)header.dataSector * SECTOR_BYTES && !strcmp(reason, "truncated tables");
+    }
+    return stopped ? bytes : 0;
 }
 
 }  // namespace TexCache

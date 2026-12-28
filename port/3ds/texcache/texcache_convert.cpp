@@ -418,6 +418,8 @@ const char *StatusText(int status)
         return "cancelled";
     case ERR_INCOMPLETE:
         return "incomplete source";
+    case ERR_NO_SPACE:
+        return "no space left on device";
     default:
         return "unknown error";
     }

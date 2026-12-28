@@ -1870,6 +1870,296 @@ void TestCancel()
     CHECK(Launch(game, cache, NO_LIMIT).conversions == ALL_ENTRIES - 2);
 }
 
+// An unreadable or corrupt cache header is replaced cleanly; valid foreign versions stay untouched
+void TestUnreadableCacheHeader()
+{
+    std::string game = MakeGame("badhead");
+    std::string cache = workDir + "/badhead.cache";
+    std::string hostMade = workDir + "/badhead-host.cache";
+    std::string consoleMade = workDir + "/badhead-console.cache";
+    Generate(game, hostMade, TexCache::GENERATOR_HOST);
+    Generate(game, consoleMade, TexCache::GENERATOR_CONSOLE);
+    const Bytes hostWhole = ReadFile(hostMade);
+    const Bytes consoleWhole = ReadFile(consoleMade);
+
+    // 0-byte, truncated, flipped magic, flipped CRC/payload byte, and raw junk all rebuild cleanly
+    Bytes flippedMagic = hostWhole;
+    flippedMagic[0] = 'X';
+    Bytes flippedBody = hostWhole;
+    flippedBody[40] ^= 0xff;
+    const Bytes broken[] = {
+        Bytes(),
+        Bytes(16, 0),
+        Bytes(hostWhole.begin(), hostWhole.begin() + 100),
+        flippedMagic,
+        flippedBody,
+        Bytes(4096, 0x5a),
+    };
+    for (size_t i = 0; i < sizeof(broken) / sizeof(broken[0]); i++) {
+        RemoveCache(cache);
+        WriteFile(cache, broken[i]);
+        RunResult next = Launch(game, cache, NO_LIMIT);
+        CHECK(next.target == TexCache::TARGET_NEW);
+        CHECK(next.conversions == ALL_ENTRIES && !next.copies);
+        CHECK(FileEntries(cache) == ALL_ENTRIES && !Exists(cache + ".tmp"));
+        CHECK(Launch(game, cache, NO_LIMIT).target == TexCache::TARGET_COMPLETE);
+    }
+
+    // Valid foreign cache of another format major is preserved untouched
+    {
+        RemoveCache(cache);
+        Bytes foreignFuture = hostWhole;
+        TexCache::PackHeader h;
+        CHECK(TexCache::ReadHeader(&foreignFuture[0], foreignFuture.size(), &h) == TexCache::OK);
+        h.formatMajor = TexCache::FORMAT_MAJOR + 1;
+        TexCache::WriteHeader(h, &foreignFuture[0]);
+        WriteFile(cache, foreignFuture);
+        TexCache::CacheGenerator gen(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+        gen.SetPublishUnfinished(true);
+        CHECK(gen.Plan(game.c_str()));
+        CHECK(gen.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+        CHECK(gen.Target() == TexCache::TARGET_FOREIGN);
+        CHECK(!strcmp(gen.TargetReason(), "format version"));
+        CHECK(gen.Finish() == TexCache::OK);
+        CHECK(ReadFile(cache) == foreignFuture);
+    }
+
+    // Valid foreign cache of another conversion major is preserved untouched
+    {
+        RemoveCache(cache);
+        Bytes foreignConv = hostWhole;
+        TexCache::PackHeader h;
+        CHECK(TexCache::ReadHeader(&foreignConv[0], foreignConv.size(), &h) == TexCache::OK);
+        h.conversionMajor = TexCache::CONVERSION_MAJOR + 1;
+        TexCache::WriteHeader(h, &foreignConv[0]);
+        WriteFile(cache, foreignConv);
+        TexCache::CacheGenerator gen(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+        gen.SetPublishUnfinished(true);
+        CHECK(gen.Plan(game.c_str()));
+        CHECK(gen.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+        CHECK(gen.Target() == TexCache::TARGET_FOREIGN);
+        CHECK(!strcmp(gen.TargetReason(), "conversion version"));
+        CHECK(gen.Finish() == TexCache::OK);
+        CHECK(ReadFile(cache) == foreignConv);
+    }
+
+    // Own console cache of another format major is recognized as own and replaced cleanly
+    {
+        RemoveCache(cache);
+        Bytes ownFuture = consoleWhole;
+        TexCache::PackHeader h;
+        CHECK(TexCache::ReadHeader(&ownFuture[0], ownFuture.size(), &h) == TexCache::OK);
+        h.formatMajor = TexCache::FORMAT_MAJOR + 1;
+        TexCache::WriteHeader(h, &ownFuture[0]);
+        WriteFile(cache, ownFuture);
+        RunResult next = Launch(game, cache, NO_LIMIT);
+        CHECK(next.target == TexCache::TARGET_NEW && next.conversions == ALL_ENTRIES);
+        CHECK(FileEntries(cache) == ALL_ENTRIES);
+    }
+
+    // Corrupt cache beside a valid resumable temporary file resumes and replaces cleanly
+    {
+        RemoveCache(cache);
+        CHECK(Launch(game, cache, 3, true).conversions == 3);
+        CHECK(!Exists(cache) && Exists(cache + ".tmp"));
+        WriteFile(cache, Bytes(40, 0));
+        RunResult next = Launch(game, cache, NO_LIMIT);
+        CHECK(next.target == TexCache::TARGET_NEW && next.conversions == ALL_ENTRIES - 3);
+        CHECK(FileEntries(cache) == ALL_ENTRIES && !Exists(cache + ".tmp"));
+    }
+}
+
+// Per-dictionary launch failures are counted persistently and given up after MAX_LAUNCH_RETRIES
+void TestRetryLimit()
+{
+    std::string game = MakeGame("retries");
+    std::string cache = workDir + "/retries.cache";
+    std::string retryFile = cache + ".retries";
+    RemoveCache(cache);
+    remove(retryFile.c_str());
+
+    // Fail the last entry across 3 launches while converting all others on launch 1
+    for (uint32_t launch = 1; launch <= TexCache::MAX_LAUNCH_RETRIES; launch++) {
+        TexCache::CacheGenerator gen(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+        gen.SetPublishUnfinished(true);
+        gen.SetRetryFile(retryFile.c_str(), "1.1.0");
+        CHECK(gen.Plan(game.c_str()));
+        CHECK(gen.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+        CHECK(gen.IsResuming() == (launch > 1));
+        CHECK(gen.PendingCount() == (launch == 1 ? ALL_ENTRIES : 1u));
+        TexCache::GenerateWork work;
+        while (gen.Next(&work.index)) {
+            if (work.index + 1 == ALL_ENTRIES) {
+                CHECK(gen.RecordFailure(work.index) == launch);
+                continue;
+            }
+            CHECK(gen.Read(&work) == TexCache::OK);
+            gen.Convert(&work);
+            CHECK(gen.Commit(&work) == TexCache::OK);
+        }
+        CHECK(gen.Finish() == TexCache::OK);
+    }
+    CHECK(FileEntries(cache) == ALL_ENTRIES - 1);
+    CHECK(Exists(retryFile));
+
+    // Launch 4: given up, nothing pending, cache complete
+    {
+        TexCache::CacheGenerator gen(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+        gen.SetPublishUnfinished(true);
+        gen.SetRetryFile(retryFile.c_str(), "1.1.0");
+        CHECK(gen.Plan(game.c_str()));
+        CHECK(gen.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+        CHECK(gen.Target() == TexCache::TARGET_COMPLETE);
+        CHECK(gen.PendingCount() == 0 && gen.GivenUpCount() == 1);
+        CHECK(gen.Finish() == TexCache::OK);
+    }
+
+    // App version change resets the retry budget and allows conversion to finish
+    {
+        TexCache::CacheGenerator gen(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+        gen.SetPublishUnfinished(true);
+        gen.SetRetryFile(retryFile.c_str(), "1.1.1");
+        CHECK(gen.Plan(game.c_str()));
+        CHECK(gen.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+        CHECK(gen.Target() == TexCache::TARGET_IN_PLACE);
+        CHECK(gen.PendingCount() == 1 && gen.GivenUpCount() == 0);
+        TexCache::GenerateWork work;
+        CHECK(gen.Next(&work.index) && work.index == ALL_ENTRIES - 1);
+        CHECK(gen.Read(&work) == TexCache::OK);
+        gen.Convert(&work);
+        CHECK(gen.Commit(&work) == TexCache::OK);
+        CHECK(!gen.Next(&work.index));
+        CHECK(gen.Finish() == TexCache::OK);
+        CHECK(FileEntries(cache) == ALL_ENTRIES);
+        CHECK(!Exists(retryFile));
+    }
+
+    // Source size change resets a given-up loose dictionary
+    RemoveCache(cache);
+    remove(retryFile.c_str());
+    for (uint32_t launch = 1; launch <= TexCache::MAX_LAUNCH_RETRIES; launch++) {
+        TexCache::CacheGenerator gen(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+        gen.SetPublishUnfinished(true);
+        gen.SetRetryFile(retryFile.c_str(), "1.1.0");
+        CHECK(gen.Plan(game.c_str()));
+        CHECK(gen.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+        TexCache::GenerateWork work;
+        while (gen.Next(&work.index)) {
+            if (work.index + 1 == ALL_ENTRIES) {
+                CHECK(gen.RecordFailure(work.index) == launch);
+                continue;
+            }
+            CHECK(gen.Read(&work) == TexCache::OK);
+            gen.Convert(&work);
+            CHECK(gen.Commit(&work) == TexCache::OK);
+        }
+        CHECK(gen.Finish() == TexCache::OK);
+    }
+    Bytes resized = BuildTxd(SampleStructs());
+    resized.resize(resized.size() + 8);
+    WriteFile(game + "/models/hud.txd", resized);
+    {
+        TexCache::CacheGenerator gen(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+        gen.SetPublishUnfinished(true);
+        gen.SetRetryFile(retryFile.c_str(), "1.1.0");
+        CHECK(gen.Plan(game.c_str()));
+        CHECK(gen.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+        CHECK(gen.PendingCount() == 1 && gen.GivenUpCount() == 0);
+        TexCache::GenerateWork work;
+        CHECK(gen.Next(&work.index));
+        CHECK(gen.Read(&work) == TexCache::OK);
+        gen.Convert(&work);
+        CHECK(gen.Commit(&work) == TexCache::OK);
+        CHECK(gen.Finish() == TexCache::OK);
+        CHECK(FileEntries(cache) == ALL_ENTRIES && !Exists(retryFile));
+    }
+
+    // All entries failing 3 launches never publishes an empty cache file
+    RemoveCache(cache);
+    remove(retryFile.c_str());
+    for (uint32_t launch = 1; launch <= TexCache::MAX_LAUNCH_RETRIES; launch++) {
+        TexCache::CacheGenerator gen(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+        gen.SetPublishUnfinished(true);
+        gen.SetRetryFile(retryFile.c_str(), "1.1.0");
+        CHECK(gen.Plan(game.c_str()));
+        CHECK(gen.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+        CHECK(gen.IsResuming() == (launch > 1));
+        TexCache::GenerateWork work;
+        while (gen.Next(&work.index))
+            CHECK(gen.RecordFailure(work.index) == launch);
+        CHECK(gen.Finish() == TexCache::OK);
+        CHECK(!Exists(cache));
+    }
+    {
+        TexCache::CacheGenerator gen(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+        gen.SetPublishUnfinished(true);
+        gen.SetRetryFile(retryFile.c_str(), "1.1.0");
+        CHECK(gen.Plan(game.c_str()));
+        CHECK(gen.Open(cache.c_str(), (cache + ".tmp").c_str()) == TexCache::OK);
+        CHECK(gen.Target() == TexCache::TARGET_COMPLETE);
+        CHECK(gen.PendingCount() == 0 && gen.GivenUpCount() == ALL_ENTRIES);
+        CHECK(gen.Finish() == TexCache::OK);
+        CHECK(!Exists(cache));
+    }
+    remove(retryFile.c_str());
+}
+
+// Read-only Open touches nothing on disk until BeginWrite; ProbeForeignCopyBytes limits stopped foreign copies
+void TestReadOnlyOpenAndProbe()
+{
+    std::string game = MakeGame("readonly");
+    std::string cache = workDir + "/readonly.cache";
+    RemoveCache(cache);
+
+    // Read-only Open on missing cache creates no temporary file
+    {
+        TexCache::CacheGenerator gen(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+        gen.SetPublishUnfinished(true);
+        CHECK(gen.Plan(game.c_str()));
+        CHECK(gen.Open(cache.c_str(), (cache + ".tmp").c_str(), true) == TexCache::OK);
+        CHECK(gen.Target() == TexCache::TARGET_NEW && gen.PendingCount() == ALL_ENTRIES);
+        CHECK(!Exists(cache) && !Exists(cache + ".tmp"));
+        uint32_t index = 0;
+        CHECK(!gen.Next(&index));
+        CHECK(gen.Finish() == TexCache::OK);
+        CHECK(!Exists(cache) && !Exists(cache + ".tmp"));
+    }
+
+    // Read-only Open followed by BeginWrite completes normally
+    {
+        TexCache::CacheGenerator gen(TexCache::ENCODER_MEDIUM, TexCache::GENERATOR_CONSOLE);
+        gen.SetPublishUnfinished(true);
+        CHECK(gen.Plan(game.c_str()));
+        CHECK(gen.Open(cache.c_str(), (cache + ".tmp").c_str(), true) == TexCache::OK);
+        CHECK(!Exists(cache + ".tmp"));
+        CHECK(gen.BeginWrite() == TexCache::OK);
+        CHECK(Exists(cache + ".tmp"));
+        TexCache::GenerateWork work;
+        while (gen.Next(&work.index)) {
+            CHECK(gen.Read(&work) == TexCache::OK);
+            gen.Convert(&work);
+            CHECK(gen.Commit(&work) == TexCache::OK);
+        }
+        CHECK(gen.Finish() == TexCache::OK);
+        CHECK(FileEntries(cache) == ALL_ENTRIES && !Exists(cache + ".tmp"));
+    }
+
+    // ProbeForeignCopyBytes returns 0 for own/complete cache and exact prefix for stopped foreign copy
+    CHECK(TexCache::ProbeForeignCopyBytes(cache.c_str(), TexCache::GENERATOR_CONSOLE) == 0);
+    std::string foreign = workDir + "/readonly-foreign.cache";
+    Generate(game, foreign, TexCache::GENERATOR_HOST);
+    CHECK(TexCache::ProbeForeignCopyBytes(foreign.c_str(), TexCache::GENERATOR_CONSOLE) == 0);
+    Bytes whole = ReadFile(foreign);
+    TexCache::PackHeader h;
+    CHECK(TexCache::ReadHeader(&whole[0], whole.size(), &h) == TexCache::OK);
+    Bytes cut(whole.begin(), whole.begin() + h.dataSector * TexCache::SECTOR_BYTES + 700);
+    WriteFile(foreign, cut);
+    CHECK(TexCache::ProbeForeignCopyBytes(foreign.c_str(), TexCache::GENERATOR_CONSOLE) ==
+          (uint64_t)h.dataSector * TexCache::SECTOR_BYTES);
+    WriteFile(foreign, Bytes(64, 0));
+    CHECK(TexCache::ProbeForeignCopyBytes(foreign.c_str(), TexCache::GENERATOR_CONSOLE) == 0);
+}
+
 }  // namespace
 
 int main(int argc, char **argv)
@@ -1908,6 +2198,9 @@ int main(int argc, char **argv)
     TestLostFolder();
     TestStoppedOwnCopy();
     TestCancel();
+    TestUnreadableCacheHeader();
+    TestRetryLimit();
+    TestReadOnlyOpenAndProbe();
     if (failures) {
         fprintf(stderr, "%d texcache check(s) failed\n", failures);
         return 1;

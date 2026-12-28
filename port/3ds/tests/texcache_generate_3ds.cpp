@@ -1,6 +1,7 @@
 #include <3ds.h>
 
 #include "diagnostics_3ds.h"
+#include "loc_3ds.h"
 #include "malloc.h"
 #include "memory_3ds.h"
 #include "paths_3ds.h"
@@ -8,6 +9,7 @@
 #include "suspend_3ds.h"
 #include "texcache.h"
 #include "texcache_faults.h"
+#include "texcache_generate.h"
 #include "texcache_generate_3ds.h"
 #include "threads_3ds.h"
 
@@ -71,6 +73,10 @@ Flag writerHeld;
 
 bool sleepAllowed = true;
 bool drawnWhileSleepAllowed;
+int drawCount;
+std::string lastSubtitle;
+bool sdmcSpaceKnown;
+uint64_t sdmcFreeBytes;
 bool suspended, exiting;
 std::vector<std::string> events;
 bool (*pump)();
@@ -210,7 +216,16 @@ FS_Path fsMakePath(FS_PathType type, const void *path)
 // Without the archive the plan lists folders with readdir
 Result FSUSER_OpenArchive(FS_Archive *, FS_ArchiveID, FS_Path) { return -1; }
 Result FSUSER_CloseArchive(FS_Archive) { return 0; }
-Result FSUSER_GetSdmcArchiveResource(FS_ArchiveResource *) { return -1; }
+Result FSUSER_GetSdmcArchiveResource(FS_ArchiveResource *resource)
+{
+    if (!sdmcSpaceKnown || !resource)
+        return -1;
+    resource->sectorSize = 512;
+    resource->clusterSize = 4096;
+    resource->totalClusters = 1024 * 1024;
+    resource->freeClusters = (u32)(sdmcFreeBytes / resource->clusterSize);
+    return 0;
+}
 Result FSUSER_OpenDirectory(u32 *, FS_Archive, FS_Path) { return -1; }
 Result FSDIR_Read(u32, u32 *, u32, FS_DirectoryEntry *) { return -1; }
 Result FSDIR_Close(u32) { return 0; }
@@ -252,7 +267,13 @@ bool PortTestCore0Requested() { return false; }
 
 void PortProgressScreenBegin(bool) {}
 void PortProgressScreenEnd() {}
-void PortProgressScreenRender(const PortProgressState &) { drawnWhileSleepAllowed |= sleepAllowed; }
+void PortProgressScreenRender(const PortProgressState &state)
+{
+    drawnWhileSleepAllowed |= sleepAllowed;
+    drawCount++;
+    if (state.subtitle)
+        lastSubtitle = state.subtitle;
+}
 bool PortProgressScreenShowNotice(const char *title, const char *const *lines, int lineCount, const char *, uint64_t)
 {
     std::string text = std::string("notice: ") + title;
@@ -383,19 +404,22 @@ uint32_t CachedEntries()
 }
 
 // One launch: true when the game goes on to its menu
-bool Launch(bool (*pumpHook)())
+bool Launch(bool (*pumpHook)(), bool expectNoNotice = true)
 {
     events.clear();
     threadCount = 0;
     suspended = exiting = false;
     writerHeld = false;
     drawnWhileSleepAllowed = false;
+    drawCount = 0;
+    lastSubtitle.clear();
     pump = pumpHook;
     bool play = PortTexCachePlan() == PORT_TEXCACHE_DONE || PortTexCacheRun();
     pump = NULL;
     // Every way out allows sleep again
     CHECK(sleepAllowed && !drawnWhileSleepAllowed);
-    CHECK(!HasEvent("notice", "") && !PortTexCacheCopiedBytes());
+    if (expectNoNotice)
+        CHECK(!HasEvent("notice", "") && !PortTexCacheCopiedBytes());
     return play;
 }
 
@@ -625,11 +649,186 @@ void TestFailedWrite()
     limit = before;
     limit.rlim_cur = (rlim_t)whole.st_size - LARGE * LARGE / 2;
     CHECK(setrlimit(RLIMIT_FSIZE, &limit) == 0);
-    CHECK(Launch(NULL));
+    CHECK(Launch(NULL, false));
     CHECK(setrlimit(RLIMIT_FSIZE, &before) == 0);
     CHECK(HasEvent("texcache generate", "stopped: "));
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.no_space_title")));
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.card_full_l1")));
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.card_full_l2")));
     CHECK(CachedEntries() > 0 && CachedEntries() < DICTIONARIES);
     CheckNextLaunchCompletes();
+}
+
+unsigned readFaultCountdown;
+
+bool FailReadOnce(size_t)
+{
+    return readFaultCountdown && --readFaultCountdown == 0;
+}
+
+bool FailLargeRead(size_t bytes)
+{
+    return self && self->writes && bytes >= LARGE * LARGE / 2;
+}
+
+// Failing dictionaries stop bringing back the conversion screen after MAX_LAUNCH_RETRIES launches
+void TestBoundedLaunchRetries()
+{
+    // Short memory on one dictionary across 3 launches -> given up on launch 4
+    MakeGame();
+    workerMemoryFault = FailLarge;
+    for (uint32_t launch = 1; launch <= TexCache::MAX_LAUNCH_RETRIES; launch++) {
+        CHECK(Launch(NULL));
+        CHECK(drawCount > 0);
+        CHECK(lastSubtitle == PortLocGet(launch == 1 ? "prog.tex.sub" : "prog.tex.sub_resume"));
+        CHECK(launch == 1 || lastSubtitle.find("first launch only") == std::string::npos);
+        CHECK(HasEvent("texcache dictionary skipped", "models/d8.txd"));
+        if (launch == TexCache::MAX_LAUNCH_RETRIES)
+            CHECK(HasEvent("texcache dictionary skipped", "given up"));
+        CHECK(CachedEntries() == DICTIONARIES - 1);
+    }
+    // Launch 4 and 5: nothing pending, no conversion screen, no threads
+    for (int extra = 0; extra < 2; extra++) {
+        CHECK(Launch(NULL));
+        CHECK(drawCount == 0 && threadCount == 0);
+        CHECK(CachedEntries() == DICTIONARIES - 1);
+    }
+    workerMemoryFault = NULL;
+
+    // Unreadable dictionary across 3 launches -> given up on launch 4
+    MakeGame();
+    texCacheReadFault = FailLargeRead;
+    for (uint32_t launch = 1; launch <= TexCache::MAX_LAUNCH_RETRIES; launch++) {
+        CHECK(Launch(NULL));
+        CHECK(drawCount > 0);
+        CHECK(lastSubtitle == PortLocGet(launch == 1 ? "prog.tex.sub" : "prog.tex.sub_resume"));
+        CHECK(HasEvent("texcache dictionary skipped", "models/d8.txd"));
+        CHECK(CachedEntries() == DICTIONARIES - 1);
+    }
+    CHECK(Launch(NULL));
+    CHECK(drawCount == 0 && threadCount == 0);
+    texCacheReadFault = NULL;
+
+    // Clean resume after interruption also uses the resume subtitle
+    MakeGame();
+    holdWorkers = true;
+    CHECK(!Launch(LeaveWithFinishedWork));
+    CHECK(lastSubtitle == PortLocGet("prog.tex.sub"));
+    CHECK(Launch(NULL));
+    CHECK(drawCount > 0 && lastSubtitle == PortLocGet("prog.tex.sub_resume"));
+    CHECK(CachedEntries() == DICTIONARIES);
+}
+
+// A 0-byte, truncated, or corrupted cache header is replaced cleanly without a foreign notice
+void TestCorruptCacheReplaced()
+{
+    MakeGame();
+    mkdir((GAME + "/texcache").c_str(), 0755);
+
+    // 0-byte file
+    WriteFile(CACHE, Bytes());
+    CHECK(Launch(NULL));
+    CHECK(CachedEntries() == DICTIONARIES);
+
+    // Truncated header (64 bytes)
+    Bytes partial(64, 0);
+    WriteFile(CACHE, partial);
+    CHECK(Launch(NULL));
+    CHECK(CachedEntries() == DICTIONARIES);
+
+    // Corrupted header byte in an existing valid cache
+    FILE *file = fopen(CACHE.c_str(), "rb");
+    CHECK(file != NULL);
+    Bytes bytes;
+    for (int c; file && (c = fgetc(file)) != EOF;)
+        bytes.push_back((uint8_t)c);
+    if (file)
+        fclose(file);
+    CHECK(bytes.size() >= TexCache::HEADER_BYTES);
+    bytes[20] ^= 0x55;
+    WriteFile(CACHE, bytes);
+    CHECK(Launch(NULL));
+    CHECK(CachedEntries() == DICTIONARIES);
+}
+
+// Failed plan, failed open/create, and full SD card each show an explicit PortLoc-localized notice
+void TestFailureNotices()
+{
+    // Verify all notice and subtitle keys resolve cleanly across all 10 built-in languages
+    static const char *const keys[] = {
+        "prog.tex.sub",
+        "prog.tex.sub_resume",
+        "prog.tex.plan_fail_title",
+        "prog.tex.plan_fail_l1",
+        "prog.tex.plan_fail_l2",
+        "prog.tex.open_fail_title",
+        "prog.tex.open_fail_l1",
+        "prog.tex.open_fail_l2",
+        "prog.tex.no_space_title",
+        "prog.tex.no_space_l1",
+        "prog.tex.no_space_l2",
+        "prog.tex.card_full_l1",
+        "prog.tex.card_full_l2",
+    };
+    for (int lang = 0; lang < PORT_LOC_LANGUAGE_COUNT; lang++) {
+        for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
+            const char *val = PortLocGetForLanguage((PortLocLanguage)lang, keys[k]);
+            CHECK(val != NULL && val[0] != '\0' && strcmp(val, keys[k]) != 0);
+        }
+    }
+
+    // (a) Failed conversion plan (read fault during archive directory scan)
+    MakeGame();
+    WriteFile(ARCHIVE, BuildArchive());
+    CHECK(Launch(NULL));
+    CHECK(CachedEntries() == DICTIONARIES + ARCHIVED);
+    // Read 1 is IMG 8-byte header; read 2 is IMG directory (causes Plan() to return false)
+    readFaultCountdown = 2;
+    texCacheReadFault = FailReadOnce;
+    CHECK(Launch(NULL, false));
+    texCacheReadFault = NULL;
+    CHECK(threadCount == 0 && drawCount == 0);
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.plan_fail_title")));
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.plan_fail_l1")));
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.plan_fail_l2")));
+    CHECK(CachedEntries() == DICTIONARIES + ARCHIVED);
+
+    // (b1) Failed read-only cache open on existing cache (read fault on cache header)
+    // Reads 1 & 2 scan gta3.img; read 3 reads textures.cache header
+    readFaultCountdown = 3;
+    texCacheReadFault = FailReadOnce;
+    CHECK(Launch(NULL, false));
+    texCacheReadFault = NULL;
+    CHECK(threadCount == 0 && drawCount == 0);
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.open_fail_title")));
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.open_fail_l1")));
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.open_fail_l2")));
+    CHECK(CachedEntries() == DICTIONARIES + ARCHIVED);
+
+    // (b2) Failed cache create (unwritable texcache directory)
+    MakeGame();
+    const std::string cacheDir = GAME + "/texcache";
+    mkdir(cacheDir.c_str(), 0755);
+    CHECK(chmod(cacheDir.c_str(), 0555) == 0);
+    CHECK(Launch(NULL, false));
+    CHECK(chmod(cacheDir.c_str(), 0755) == 0);
+    CHECK(threadCount == 0 && drawCount == 0);
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.open_fail_title")));
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.open_fail_l1")));
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.open_fail_l2")));
+    CHECK(!Exists(CACHE) && !Exists(CACHE + ".tmp"));
+
+    // (c) Full SD card detected before CreateNew (0 free bytes)
+    MakeGame();
+    sdmcSpaceKnown = true;
+    sdmcFreeBytes = 0;
+    CHECK(Launch(NULL, false));
+    sdmcSpaceKnown = false;
+    CHECK(threadCount == 0 && drawCount == 0);
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.no_space_title")));
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.no_space_l1")));
+    CHECK(HasEvent("notice", PortLocGet("prog.tex.no_space_l2")));
+    CHECK(!Exists(CACHE) && !Exists(CACHE + ".tmp"));
 }
 
 }  // namespace
@@ -648,6 +847,9 @@ int main(int argc, char **argv)
     TestLostArchive();
     TestShortMemory();
     TestFailedWrite();
+    TestBoundedLaunchRetries();
+    TestCorruptCacheReplaced();
+    TestFailureNotices();
     if (failures)
         printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

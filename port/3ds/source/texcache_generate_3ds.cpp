@@ -20,6 +20,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "build_id_3ds.h"
 #include "diagnostics_3ds.h"
 #include "loc_3ds.h"
 #include "memory_3ds.h"
@@ -35,12 +36,15 @@ const char DATA_DIRECTORY[] = "sdmc:/3ds/gtasa";
 const char CACHE_DIRECTORY[] = "sdmc:/3ds/gtasa/texcache";
 const char CACHE_PATH[] = "sdmc:/3ds/gtasa/texcache/textures.cache";
 const char TEMPORARY_PATH[] = "sdmc:/3ds/gtasa/texcache/textures.cache.tmp";
+const char RETRY_PATH[] = "sdmc:/3ds/gtasa/texcache/textures.cache.retries";
 // Test switch: cache in user/, sources listed inside
 const char TEST_MARKER[] = "sdmc:/3ds/gtasa/user/texcache-test";
 const char TEST_CACHE_PATH[] = "sdmc:/3ds/gtasa/user/textures.cache";
 const char TEST_TEMPORARY_PATH[] = "sdmc:/3ds/gtasa/user/textures.cache.tmp";
-// Appended, never rotated: the rate after a session
+const char TEST_RETRY_PATH[] = "sdmc:/3ds/gtasa/user/textures.cache.retries";
+// Appended up to the size cap, then restarted: the rate after a session
 const char CARD_LOG[] = "sdmc:/3ds/gtasa/user/texcache.log";
+const long CARD_LOG_MAX_BYTES = 256 * 1024;
 // ETC1 encoder preset used during console cache generation.
 const int ENCODER = TexCache::ENCODER_MEDIUM;
 // Core 2, core 0, and core 1 behind a switch
@@ -78,6 +82,14 @@ enum WorkState {
 struct SkippedWork {
     uint32_t index;
     int status;
+    uint32_t attempts;
+};
+
+enum PendingNotice {
+    NOTICE_NONE = 0,
+    NOTICE_PLAN_FAILED,
+    NOTICE_OPEN_FAILED,
+    NOTICE_CARD_FULL,
 };
 
 struct WorkSlot {
@@ -137,6 +149,8 @@ int testMode = -1;
 unsigned skippedSources;
 // Usable bytes of a cache whose copy stopped, else 0
 uint64_t copiedBytes;
+PendingNotice pendingNotice;
+int pendingNoticeStatus;
 #ifdef GTASA_3DS_TEST_HARNESS
 // Entries after which a test run stops as the player would, 0: none
 unsigned testStopAfter;
@@ -184,7 +198,9 @@ u64 TicksToMs(u64 ticks)
 void Report(const char *event, const char *detail)
 {
     PortDiagEvent(event, detail);
-    FILE *file = fopen(CARD_LOG, "a");
+    struct stat info;
+    bool reset = stat(CARD_LOG, &info) == 0 && info.st_size >= CARD_LOG_MAX_BYTES;
+    FILE *file = fopen(CARD_LOG, reset ? "w" : "a");
     if (!file)
         return;
     time_t now = time(NULL);
@@ -234,9 +250,11 @@ void LeaveOut(WorkSlot *slot, int status)
     if (status == TexCache::ERR_MEMORY && !readAlone) {
         generator->Postpone(slot->work.index);
     } else if (status != TexCache::ERR_CANCELLED) {
+        uint32_t attempts = generator->RecordFailure(slot->work.index);
         if (skippedCount < MAX_SKIP_REPORTS) {
             skippedWork[skippedCount].index = slot->work.index;
             skippedWork[skippedCount].status = status;
+            skippedWork[skippedCount].attempts = attempts;
         }
         skippedCount++;
     }
@@ -472,7 +490,7 @@ Stages ComputeStages(const Progress &now, double seconds)
     return stages;
 }
 
-void Draw(const Progress &now, const Totals &totals, const Rates &rates, bool counting)
+void Draw(const Progress &now, const Totals &totals, const Rates &rates, bool counting, bool resuming)
 {
     char textures[48], dictionaries[48], elapsed[48], eta[48], duration[24];
     if (counting)
@@ -502,7 +520,7 @@ void Draw(const Progress &now, const Totals &totals, const Rates &rates, bool co
     PortProgressState state;
     memset(&state, 0, sizeof(state));
     state.title = PortLocGet("prog.tex.title");
-    state.subtitle = PortLocGet("prog.tex.sub");
+    state.subtitle = PortLocGet(resuming ? "prog.tex.sub_resume" : "prog.tex.sub");
     state.fraction = counting ? -1.0f : (float)rates.fraction;
     state.rows = rows;
     state.rowCount = (int)(sizeof(rows) / sizeof(rows[0]));
@@ -780,6 +798,35 @@ bool ShowBadSource(const char *path, const char *reason)
                                         FOREIGN_MESSAGE_MS);
 }
 
+// Game texture archives could not be scanned during planning
+bool ShowPlanFailed()
+{
+    const char *lines[] = {PortLocGet("prog.tex.plan_fail_l1"), "", PortLocGet("prog.tex.plan_fail_l2")};
+    return PortProgressScreenShowNotice(PortLocGet("prog.tex.plan_fail_title"), lines,
+                                        (int)(sizeof(lines) / sizeof(lines[0])), PortLocGet("prog.press_start_now"),
+                                        FOREIGN_MESSAGE_MS);
+}
+
+// Texture cache could not be opened, created, or updated
+bool ShowOpenFailed(int status)
+{
+    char detail[96];
+    snprintf(detail, sizeof(detail), "(%s)", TexCache::StatusText(status));
+    const char *lines[] = {PortLocGet("prog.tex.open_fail_l1"), "", detail, "", PortLocGet("prog.tex.open_fail_l2")};
+    return PortProgressScreenShowNotice(PortLocGet("prog.tex.open_fail_title"), lines,
+                                        (int)(sizeof(lines) / sizeof(lines[0])), PortLocGet("prog.press_start_now"),
+                                        FOREIGN_MESSAGE_MS);
+}
+
+// SD card ran out of free space while creating or writing the cache
+bool ShowCardFull(bool savedProgress)
+{
+    const char *lines[] = {PortLocGet("prog.tex.card_full_l1"), "",
+                           PortLocGet(savedProgress ? "prog.tex.card_full_l2" : "prog.tex.no_space_l2")};
+    return PortProgressScreenShowNotice(PortLocGet("prog.tex.no_space_title"), lines,
+                                        (int)(sizeof(lines) / sizeof(lines[0])), PortLocGet("prog.press_continue"), 0);
+}
+
 // Log a file that stays uncached, with a limit for folders full of them.
 void ReportSkippedSource(const char *path, const char *reason)
 {
@@ -813,8 +860,16 @@ unsigned ReportSkippedWork(const TexCache::CacheGenerator &plan, unsigned report
         const SkippedWork &work = skippedWork[reported];
         const TexCache::GenerateItem &item = plan.Item(work.index);
         char detail[360];
-        snprintf(detail, sizeof(detail), "%s %.*s: %s; tried again at the next launch", plan.Source(item.source).path,
-                 (int)sizeof(item.slot.name), item.slot.name, TexCache::StatusText(work.status));
+        if (work.attempts >= TexCache::MAX_LAUNCH_RETRIES) {
+            snprintf(detail, sizeof(detail), "%s %.*s: %s; given up after %u failed launches",
+                     plan.Source(item.source).path, (int)sizeof(item.slot.name), item.slot.name,
+                     TexCache::StatusText(work.status), (unsigned)work.attempts);
+        } else {
+            snprintf(detail, sizeof(detail), "%s %.*s: %s; tried again at the next launch (attempt %u of %u)",
+                     plan.Source(item.source).path, (int)sizeof(item.slot.name), item.slot.name,
+                     TexCache::StatusText(work.status), (unsigned)work.attempts,
+                     (unsigned)TexCache::MAX_LAUNCH_RETRIES);
+        }
         Report("texcache dictionary skipped", detail);
     }
     return count;
@@ -835,6 +890,13 @@ uint64_t PortTexCacheCopiedBytes()
 PortTexCachePlanResult PortTexCachePlan()
 {
     u64 planStart = osGetTime();
+    copiedBytes = 0;
+    pendingNotice = NOTICE_NONE;
+    pendingNoticeStatus = TexCache::OK;
+    if (generator) {
+        delete generator;
+        generator = NULL;
+    }
     // Skip cache planning and generation when texcache-off switch is set.
     if (PortTestTexCacheOffRequested()) {
         PortDiagEvent("texcache generate", "texcache-off switch; not run");
@@ -851,6 +913,9 @@ PortTexCachePlanResult PortTexCachePlan()
         else
             mkdir(CACHE_DIRECTORY, 0777);
     }
+    const char *cachePath = test ? TEST_CACHE_PATH : CACHE_PATH;
+    const char *temporaryPath = test ? TEST_TEMPORARY_PATH : TEMPORARY_PATH;
+    const char *retryPath = test ? TEST_RETRY_PATH : RETRY_PATH;
     // Kept on exit: workers may still hold it
     generator = new TexCache::CacheGenerator(ENCODER, TexCache::GENERATOR_CONSOLE);
     TexCache::CacheGenerator &plan = *generator;
@@ -861,6 +926,7 @@ PortTexCachePlanResult PortTexCachePlan()
     plan.SetProceed(ProceedConverting);
     plan.SetPublishUnfinished(true);
     plan.SetKeepAbsent(true);
+    plan.SetRetryFile(retryPath, GTASA_3DS_VERSION);
     char detail[360];
     listArchiveOpen = R_SUCCEEDED(FSUSER_OpenArchive(&listArchive, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, "")));
     bool planned = plan.Plan(DATA_DIRECTORY);
@@ -869,12 +935,14 @@ PortTexCachePlanResult PortTexCachePlan()
     listArchiveOpen = false;
     u64 openStart = osGetTime();
     if (!planned) {
+        copiedBytes = TexCache::ProbeForeignCopyBytes(cachePath, TexCache::GENERATOR_CONSOLE);
         Report("texcache generate", "sources unreadable; the cache stays as it is");
         delete generator;
         generator = NULL;
-        return PORT_TEXCACHE_DONE;
+        pendingNotice = NOTICE_PLAN_FAILED;
+        return PORT_TEXCACHE_NEEDS_UI;
     }
-    int status = plan.Open(test ? TEST_CACHE_PATH : CACHE_PATH, test ? TEST_TEMPORARY_PATH : TEMPORARY_PATH);
+    int status = plan.Open(cachePath, temporaryPath, true);
     u64 planMs = openStart - planStart, openMs = osGetTime() - openStart;
     if (status == TexCache::ERR_INCOMPLETE) {
         snprintf(detail, sizeof(detail), "%s is %s; the cache stays as it is", plan.BadSource(),
@@ -883,15 +951,19 @@ PortTexCachePlanResult PortTexCachePlan()
         return PORT_TEXCACHE_NEEDS_UI;
     }
     if (status != TexCache::OK) {
+        copiedBytes = TexCache::ProbeForeignCopyBytes(cachePath, TexCache::GENERATOR_CONSOLE);
         snprintf(detail, sizeof(detail), "cache not opened: %s; it stays as it is", TexCache::StatusText(status));
         Report("texcache generate", detail);
         delete generator;
         generator = NULL;
-        return PORT_TEXCACHE_DONE;
+        pendingNotice = NOTICE_OPEN_FAILED;
+        pendingNoticeStatus = status;
+        return PORT_TEXCACHE_NEEDS_UI;
     }
     for (uint32_t i = 0; i < plan.SourceCount(); i++)
         if (plan.Source(i).absent) {
-            snprintf(detail, sizeof(detail), "%s is not usable at this launch; its entries stay in the cache", plan.Source(i).path);
+            snprintf(detail, sizeof(detail), "%s is not usable at this launch; its entries stay in the cache",
+                     plan.Source(i).path);
             PortDiagEvent("texcache source absent", detail);
         }
     // This console completes its own file, so only another maker's needs a new copy
@@ -915,11 +987,25 @@ PortTexCachePlanResult PortTexCachePlan()
         Report("texcache plan", detail);
         return PORT_TEXCACHE_NEEDS_UI;
     }
-    // A complete cache: one headless line, nothing written
+    // Complete or all remaining entries given up: one headless line, cleanup only
     if (!plan.PendingCount()) {
         PortDiagEvent("texcache plan", detail);
-        if (plan.Finish() != TexCache::OK)
-            Report("texcache generate", "rename failed");
+        int target = plan.Target();
+        int writeStatus = plan.BeginWrite();
+        int finishStatus = writeStatus == TexCache::OK ? plan.Finish() : writeStatus;
+        if (finishStatus != TexCache::OK) {
+            snprintf(detail, sizeof(detail), "cache not opened: %s; it stays as it is",
+                     TexCache::StatusText(finishStatus));
+            Report("texcache generate", detail);
+            delete generator;
+            generator = NULL;
+            if (target == TexCache::TARGET_NEW) {
+                pendingNotice = finishStatus == TexCache::ERR_NO_SPACE ? NOTICE_CARD_FULL : NOTICE_OPEN_FAILED;
+                pendingNoticeStatus = finishStatus;
+                return PORT_TEXCACHE_NEEDS_UI;
+            }
+            return PORT_TEXCACHE_DONE;
+        }
         // Our leftover temporary file: the complete one wins
         if (plan.RemovedTemporary())
             Report("texcache generate", "removed textures.cache.tmp; the complete cache wins");
@@ -933,6 +1019,20 @@ PortTexCachePlanResult PortTexCachePlan()
 
 bool PortTexCacheRun()
 {
+    if (pendingNotice != NOTICE_NONE) {
+        PendingNotice notice = pendingNotice;
+        int noticeStatus = pendingNoticeStatus;
+        pendingNotice = NOTICE_NONE;
+        pendingNoticeStatus = TexCache::OK;
+        PortProgressScreenBegin(true);
+        bool play = notice == NOTICE_PLAN_FAILED ? ShowPlanFailed()
+                    : notice == NOTICE_CARD_FULL ? ShowCardFull(false)
+                                                 : ShowOpenFailed(noticeStatus);
+        PortProgressScreenEnd();
+        if (!play)
+            PortDiagEvent("exit requested", "Home");
+        return play;
+    }
     if (!generator)
         return true;
     TexCache::CacheGenerator &plan = *generator;
@@ -951,10 +1051,7 @@ bool PortTexCacheRun()
         return play;
     }
 
-    // Initialize ETC1 encoder lookup tables once pending entries exist.
-    TexCache::Initialise();
-
-    // Before any append: room for the output
+    // Before creating or modifying any file: room for the output
     uint64_t needed = NeededBytes(plan), available = 0;
     FS_ArchiveResource resource;
     if (R_SUCCEEDED(FSUSER_GetSdmcArchiveResource(&resource)))
@@ -974,7 +1071,23 @@ bool PortTexCacheRun()
         return play;
     }
 
-    SleepHold sleepHold;
+    int openStatus = plan.BeginWrite();
+    if (openStatus != TexCache::OK) {
+        snprintf(detail, sizeof(detail), "cache not opened: %s; it stays as it is", TexCache::StatusText(openStatus));
+        Report("texcache generate", detail);
+        PortProgressScreenBegin(true);
+        bool play = openStatus == TexCache::ERR_NO_SPACE ? ShowCardFull(false) : ShowOpenFailed(openStatus);
+        PortProgressScreenEnd();
+        FinishPlan();
+        if (!play)
+            PortDiagEvent("exit requested", "Home");
+        return play;
+    }
+
+    // Initialize ETC1 encoder lookup tables once writing is open.
+    TexCache::Initialise();
+
+    bool resuming = plan.IsResuming();
     PortProgressScreenBegin(true);
 
     LightLock_Init(&lock);
@@ -994,7 +1107,6 @@ bool PortTexCacheRun()
     size_t baseHeap = HeapInUse(), peakHeap = 0;
     u64 startMs = osGetTime();
 
-    // Totals from each pending dictionary's head
     Totals totals;
     memset(&totals, 0, sizeof(totals));
     totals.dictionaries = plan.PendingCount();
@@ -1003,129 +1115,133 @@ bool PortTexCacheRun()
     Rates rates;
     memset(&rates, 0, sizeof(rates));
     rates.remainingSeconds = -1;
-    // Draw initial counting frame immediately
-    Draw(progress, totals, rates, true);
-    u64 drawnMs = osGetTime();
     bool exitRequested = false;
-    for (uint32_t i = 0; i < plan.ItemCount() && !exitRequested; i++) {
-        if (plan.Item(i).action != TexCache::GENERATE_KEEP)
-            totals.textures += plan.CountTextures(i);
-        if (osGetTime() - drawnMs >= DRAW_MS) {
+    bool started = false;
+    bool stoppedEarly = false;
+    unsigned skipsReported = 0;
+    Progress now = progress;
+
+    {
+        SleepHold sleepHold;
+        // Draw initial counting frame immediately
+        Draw(progress, totals, rates, true, resuming);
+        u64 drawnMs = osGetTime();
+        for (uint32_t i = 0; i < plan.ItemCount() && !exitRequested; i++) {
+            if (plan.Item(i).action != TexCache::GENERATE_KEEP)
+                totals.textures += plan.CountTextures(i);
+            if (osGetTime() - drawnMs >= DRAW_MS) {
+                if (!PortSuspendPumpApt()) {
+                    PortSuspendOnExit();
+                    exitRequested = true;
+                    break;
+                }
+                PortSuspendOnResumeFrame();
+                Draw(progress, totals, rates, true, resuming);
+                drawnMs = osGetTime();
+            }
+        }
+        snprintf(detail, sizeof(detail), "%u dictionaries, %u textures to convert or copy; counted in %llu ms",
+                 totals.dictionaries, totals.textures, (unsigned long long)(osGetTime() - startMs));
+        Report("texcache generate", detail);
+
+        startMs = osGetTime();
+        u32 core1Limit = 0;
+        bool core1LimitSet = false;
+        if (!exitRequested) {
+            LightLock_Lock(&lock);
+            __atomic_store_n(&suspendRequested, PortSuspendActive() && !PortSuspendExiting(), __ATOMIC_RELEASE);
+            started = StartThreads(cores, sizeof(cores), &core1Limit, &core1LimitSet);
+            if (!started) {
+                __atomic_store_n(&stopRequested, true, __ATOMIC_RELEASE);
+                __atomic_store_n(&suspendRequested, false, __ATOMIC_RELEASE);
+                CondVar_Broadcast(&changed);
+            } else {
+                __atomic_store_n(&generationActive, true, __ATOMIC_RELEASE);
+            }
+            LightLock_Unlock(&lock);
+            // I/O thread without a worker: stopped
+            if (!started) {
+                FreeRunner(&ioThread);
+                if (core1LimitSet && core1Limit >= 5) {
+                    APT_SetAppCpuTimeLimit(core1Limit);
+                    core1LimitSet = false;
+                }
+            }
+            snprintf(detail, sizeof(detail),
+                     "I/O thread core 0 priority 0x%lx; workers on cores %s (core 2 0x%lx, core 0 0x%lx, core 1 0x%lx "
+                     "limit %u%% %s); stacks %u; encoder %s",
+                     (unsigned long)ioThread.priority, cores, (unsigned long)workers[0].priority,
+                     (unsigned long)workers[1].priority, (unsigned long)workers[2].priority, (unsigned)CORE1_LIMIT,
+                     workers[2].core >= 0 ? "used" : "unused", (unsigned)STACK_BYTES, TexCache::EncoderName(ENCODER));
+            Report("texcache generate", started ? detail : "threads not started; the game decodes textures");
+        }
+        u64 loggedMs = startMs;
+        unsigned minute = 0;
+        if (started && !exitRequested) {
+            rates = ComputeRates(now, totals, startMs);
+            Draw(now, totals, rates, false, resuming);
+            drawnMs = osGetTime();
+        }
+        while (started && !ThreadsFinished()) {
             if (!PortSuspendPumpApt()) {
                 PortSuspendOnExit();
                 exitRequested = true;
                 break;
             }
             PortSuspendOnResumeFrame();
-            Draw(progress, totals, rates, true);
-            drawnMs = osGetTime();
+            LightLock_Lock(&lock);
+            now = progress;
+            LightLock_Unlock(&lock);
+#ifdef GTASA_3DS_TEST_HARNESS
+            if (testStopAfter && now.dictionaries >= testStopAfter) {
+                stoppedEarly = true;
+                break;
+            }
+#endif
+            skipsReported = ReportSkippedWork(plan, skipsReported);
+            rates = ComputeRates(now, totals, startMs);
+            size_t heap = HeapInUse();
+            if (heap > baseHeap && heap - baseHeap > peakHeap)
+                peakHeap = heap - baseHeap;
+            if (osGetTime() - drawnMs >= DRAW_MS) {
+                Draw(now, totals, rates, false, resuming);
+                drawnMs = osGetTime();
+            }
+            if (osGetTime() - loggedMs >= LOG_MS) {
+                char state[24];
+                snprintf(state, sizeof(state), "progress minute=%u", ++minute);
+                RateLine(detail, sizeof(detail), state, now, rates, cores, peakHeap);
+                Report("texcache generate", detail);
+                StageLine(detail, sizeof(detail), now, rates.seconds);
+                Report("texcache generate", detail);
+                loggedMs = osGetTime();
+            }
+            svcSleepThread(POLL_NS);
         }
-    }
-    snprintf(detail, sizeof(detail), "%u dictionaries, %u textures to convert or copy; counted in %llu ms",
-             totals.dictionaries, totals.textures, (unsigned long long)(osGetTime() - startMs));
-    Report("texcache generate", detail);
-
-    startMs = osGetTime();
-    bool started = false;
-    u32 core1Limit = 0;
-    bool core1LimitSet = false;
-    if (!exitRequested) {
-        LightLock_Lock(&lock);
-        __atomic_store_n(&suspendRequested, PortSuspendActive() && !PortSuspendExiting(), __ATOMIC_RELEASE);
-        started = StartThreads(cores, sizeof(cores), &core1Limit, &core1LimitSet);
-        if (!started) {
+        if (started) {
+            // No effect on threads that have ended by themselves
+            LightLock_Lock(&lock);
             __atomic_store_n(&stopRequested, true, __ATOMIC_RELEASE);
             __atomic_store_n(&suspendRequested, false, __ATOMIC_RELEASE);
             CondVar_Broadcast(&changed);
-        } else {
-            __atomic_store_n(&generationActive, true, __ATOMIC_RELEASE);
-        }
-        LightLock_Unlock(&lock);
-        // I/O thread without a worker: stopped
-        if (!started) {
+            LightLock_Unlock(&lock);
             FreeRunner(&ioThread);
-            if (core1LimitSet && core1Limit >= 5) {
+            for (int i = 0; i < WORKERS; i++)
+                FreeRunner(&workers[i]);
+            __atomic_store_n(&generationActive, false, __ATOMIC_RELEASE);
+            // Restore core 1 application share on both completion and exit.
+            if (core1LimitSet && core1Limit >= 5)
                 APT_SetAppCpuTimeLimit(core1Limit);
-                core1LimitSet = false;
-            }
         }
-        snprintf(detail, sizeof(detail),
-                 "I/O thread core 0 priority 0x%lx; workers on cores %s (core 2 0x%lx, core 0 0x%lx, core 1 0x%lx "
-                 "limit %u%% %s); stacks %u; encoder %s",
-                 (unsigned long)ioThread.priority, cores, (unsigned long)workers[0].priority,
-                 (unsigned long)workers[1].priority, (unsigned long)workers[2].priority,
-                 (unsigned)CORE1_LIMIT, workers[2].core >= 0 ? "used" : "unused", (unsigned)STACK_BYTES,
-                 TexCache::EncoderName(ENCODER));
-        Report("texcache generate", started ? detail : "threads not started; the game decodes textures");
-    }
-    u64 loggedMs = startMs;
-    unsigned minute = 0, skipsReported = 0;
-    bool stoppedEarly = false;
-    Progress now = progress;
-    if (started && !exitRequested) {
-        rates = ComputeRates(now, totals, startMs);
-        Draw(now, totals, rates, false);
-        drawnMs = osGetTime();
-    }
-    while (started && !ThreadsFinished()) {
-        if (!PortSuspendPumpApt()) {
-            PortSuspendOnExit();
-            exitRequested = true;
-            break;
-        }
-        PortSuspendOnResumeFrame();
+        ResetSlots();
         LightLock_Lock(&lock);
         now = progress;
         LightLock_Unlock(&lock);
-#ifdef GTASA_3DS_TEST_HARNESS
-        if (testStopAfter && now.dictionaries >= testStopAfter) {
-            stoppedEarly = true;
-            break;
-        }
-#endif
-        skipsReported = ReportSkippedWork(plan, skipsReported);
         rates = ComputeRates(now, totals, startMs);
-        size_t heap = HeapInUse();
-        if (heap > baseHeap && heap - baseHeap > peakHeap)
-            peakHeap = heap - baseHeap;
-        if (osGetTime() - drawnMs >= DRAW_MS) {
-            Draw(now, totals, rates, false);
-            drawnMs = osGetTime();
+        if (!exitRequested && !stoppedEarly && started && !failure) {
+            rates.fraction = 1.0;
+            Draw(now, totals, rates, false, resuming);
         }
-        if (osGetTime() - loggedMs >= LOG_MS) {
-            char state[24];
-            snprintf(state, sizeof(state), "progress minute=%u", ++minute);
-            RateLine(detail, sizeof(detail), state, now, rates, cores, peakHeap);
-            Report("texcache generate", detail);
-            StageLine(detail, sizeof(detail), now, rates.seconds);
-            Report("texcache generate", detail);
-            loggedMs = osGetTime();
-        }
-        svcSleepThread(POLL_NS);
-    }
-    if (started) {
-        // No effect on threads that have ended by themselves
-        LightLock_Lock(&lock);
-        __atomic_store_n(&stopRequested, true, __ATOMIC_RELEASE);
-        __atomic_store_n(&suspendRequested, false, __ATOMIC_RELEASE);
-        CondVar_Broadcast(&changed);
-        LightLock_Unlock(&lock);
-        FreeRunner(&ioThread);
-        for (int i = 0; i < WORKERS; i++)
-            FreeRunner(&workers[i]);
-        __atomic_store_n(&generationActive, false, __ATOMIC_RELEASE);
-        // Restore core 1 application share on both completion and exit.
-        if (core1LimitSet && core1Limit >= 5)
-            APT_SetAppCpuTimeLimit(core1Limit);
-    }
-    ResetSlots();
-    LightLock_Lock(&lock);
-    now = progress;
-    LightLock_Unlock(&lock);
-    rates = ComputeRates(now, totals, startMs);
-    if (!exitRequested && !stoppedEarly && started && !failure) {
-        rates.fraction = 1.0;
-        Draw(now, totals, rates, false);
     }
     ReportSkippedWork(plan, skipsReported);
     int status = FinishPlan();
@@ -1145,11 +1261,28 @@ bool PortTexCacheRun()
         Report("texcache generate", detail);
     }
     if (skippedCount) {
-        snprintf(detail, sizeof(detail), "%u dictionaries left out until the next launch", skippedCount);
+        snprintf(detail, sizeof(detail), "%u dictionaries skipped in this launch", skippedCount);
         Report("texcache generate", detail);
     }
+    bool play = true;
+    if (!exitRequested) {
+        int writeFailure = failure ? failure : (status != TexCache::OK ? status : TexCache::OK);
+        if (writeFailure != TexCache::OK) {
+            bool outOfSpace = writeFailure == TexCache::ERR_NO_SPACE;
+            if (!outOfSpace) {
+                FS_ArchiveResource postResource;
+                if (R_SUCCEEDED(FSUSER_GetSdmcArchiveResource(&postResource))) {
+                    uint64_t freeBytes = (uint64_t)postResource.freeClusters * postResource.clusterSize;
+                    outOfSpace = freeBytes < SPACE_MARGIN;
+                }
+            }
+            play = outOfSpace ? ShowCardFull(now.dictionaries > 0) : ShowOpenFailed(writeFailure);
+        } else if (!started) {
+            play = ShowOpenFailed(TexCache::ERR_MEMORY);
+        }
+    }
     PortProgressScreenEnd();
-    if (exitRequested) {
+    if (exitRequested || !play) {
         PortDiagEvent("exit requested", "Home");
         return false;
     }
