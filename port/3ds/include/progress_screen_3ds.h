@@ -69,8 +69,8 @@ struct PortProgressLayout {
     float promptY;
 };
 
-// Compute flush top/bottom UI bars and a centered 4:3 splash band between them.
-inline PortProgressLayout PortProgressComputeLayout(bool compactMode)
+// Compute flush top/bottom UI bars sized to actual content so splash art stays large.
+inline PortProgressLayout PortProgressComputeLayoutForState(int rowCount, bool hasFooterOrPrompt)
 {
     PortProgressLayout layout;
     layout.screenW = 400.0f;
@@ -79,17 +79,27 @@ inline PortProgressLayout PortProgressComputeLayout(bool compactMode)
     layout.headerLeft = 0.0f;
     layout.headerTop = 0.0f;
     layout.headerRight = layout.screenW;
-    layout.headerBottom = 26.0f;
+    layout.headerBottom = 22.0f;
     layout.headerAccentTop = layout.headerBottom;
     layout.headerAccentBottom = layout.headerBottom + 1.0f;
     layout.headerPadX = 16.0f;
-    layout.badgeY = layout.headerTop + 5.0f;
-    layout.titleY = layout.headerTop + 3.0f;
+    layout.badgeY = layout.headerTop + 4.0f;
+    layout.titleY = layout.headerTop + 2.0f;
+
+    const int clampedRows = rowCount <= 0 ? 0 : (rowCount > 4 ? 4 : rowCount);
+    const int gridRows = (clampedRows + 1) / 2;
+
+    float cardHeight = 23.0f;
+    if (gridRows == 1)
+        cardHeight = 38.0f;
+    else if (gridRows >= 2)
+        cardHeight = 51.0f;
+    cardHeight += hasFooterOrPrompt ? 19.0f : 5.0f;
 
     layout.cardLeft = 0.0f;
     layout.cardRight = layout.screenW;
-    layout.cardTop = compactMode ? 194.0f : 144.0f;
     layout.cardBottom = layout.screenH;
+    layout.cardTop = layout.cardBottom - cardHeight;
     layout.cardAccentTop = layout.cardTop - 1.0f;
     layout.cardAccentBottom = layout.cardTop;
 
@@ -115,12 +125,22 @@ inline PortProgressLayout PortProgressComputeLayout(bool compactMode)
     if (layout.artRight > layout.screenW)
         layout.artRight = layout.screenW;
 
-    if (compactMode) {
-        layout.subtitleY = 200.0f;
-        layout.barTop = 219.0f;
-        layout.barBottom = 229.0f;
-        layout.rowY[0] = 0.0f;
-        layout.rowY[1] = 0.0f;
+    layout.subtitleY = layout.cardTop + 3.0f;
+    layout.barTop = layout.cardTop + 16.0f;
+    layout.barBottom = layout.barTop + 7.0f;
+    layout.rowY[0] = gridRows >= 1 ? (layout.barBottom + 3.0f) : 0.0f;
+    layout.rowY[1] = gridRows >= 2 ? (layout.rowY[0] + 13.0f) : 0.0f;
+
+    if (hasFooterOrPrompt) {
+        const float rowsBottom = gridRows == 0 ? layout.barBottom : (layout.rowY[gridRows - 1] + 12.0f);
+        layout.dividerTop = rowsBottom + 2.0f;
+        layout.dividerBottom = layout.dividerTop + 1.0f;
+        layout.footerTop = layout.dividerBottom + 1.0f;
+        layout.footerBottom = layout.cardBottom - 1.0f;
+        layout.footerSingleY = layout.footerTop + 2.0f;
+        layout.footerWrapY = layout.footerTop + 1.0f;
+        layout.promptY = layout.footerTop + 1.5f;
+    } else {
         layout.dividerTop = 0.0f;
         layout.dividerBottom = 0.0f;
         layout.footerTop = 0.0f;
@@ -128,22 +148,14 @@ inline PortProgressLayout PortProgressComputeLayout(bool compactMode)
         layout.footerSingleY = 0.0f;
         layout.footerWrapY = 0.0f;
         layout.promptY = 0.0f;
-    } else {
-        layout.subtitleY = 149.0f;
-        layout.barTop = 166.0f;
-        layout.barBottom = 176.0f;
-        layout.rowY[0] = 181.0f;
-        layout.rowY[1] = 197.0f;
-        layout.dividerTop = 215.0f;
-        layout.dividerBottom = 216.0f;
-        layout.footerTop = 217.0f;
-        layout.footerBottom = 238.0f;
-        layout.footerSingleY = 222.0f;
-        layout.footerWrapY = 217.0f;
-        layout.promptY = 221.0f;
     }
 
     return layout;
+}
+
+inline PortProgressLayout PortProgressComputeLayout(bool compactMode)
+{
+    return PortProgressComputeLayoutForState(compactMode ? 0 : 4, !compactMode);
 }
 
 void PortProgressScreenBegin(bool tryLoadSingleSplash);

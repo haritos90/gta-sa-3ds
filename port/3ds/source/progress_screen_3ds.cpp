@@ -390,7 +390,7 @@ void DrawProgressHeader(const PortProgressLayout &layout, const char *title, flo
     }
 
     float badgeSx = 0.0f, badgeSy = 0.0f;
-    PortUiDirectFontScale(true, 16.0f, 1.0f, &badgeSx, &badgeSy);
+    PortUiDirectFontScale(true, 14.0f, 1.0f, &badgeSx, &badgeSy);
     ResetCommonFont(0.0f, layout.screenW, layout.screenW, 1);
     CFont::SetFontStyle(FO_FONT_STYLE_HEADING);
     CFont::SetScale(badgeSx, badgeSy);
@@ -408,7 +408,7 @@ void DrawProgressHeader(const PortProgressLayout &layout, const char *title, flo
         return;
 
     float titleSx = 0.0f, titleSy = 0.0f;
-    PortUiDirectFontScale(true, 20.0f, 0.95f, &titleSx, &titleSy);
+    PortUiDirectFontScale(true, 17.0f, 0.95f, &titleSx, &titleSy);
     const float baseTitleSy = titleSy;
     ResetCommonFont(layout.headerPadX, layout.screenW, layout.screenW, 1);
     CFont::SetOrientation(FO_LEFT);
@@ -418,7 +418,7 @@ void DrawProgressHeader(const PortProgressLayout &layout, const char *title, flo
     PortUiFitScaleUniform(maxTitleW, CFont::GetStringWidth(titleGxt, true, false), &titleSx, &titleSy);
     CFont::SetScale(titleSx, titleSy);
     const float heightShrink = baseTitleSy > 0.0f ? (titleSy / baseTitleSy) : 1.0f;
-    const float titleY = layout.titleY + (1.0f - heightShrink) * 10.0f;
+    const float titleY = layout.titleY + (1.0f - heightShrink) * 8.5f;
     CFont::SetColor(COL_TEXT_VALUE);
     CFont::PrintString(layout.headerPadX, titleY, titleGxt);
 }
@@ -780,16 +780,20 @@ void OnBannerApplyProgress(uint64_t done, uint64_t total, void *rawCtx)
     ctx->lastDrawMs = now;
     ctx->lastPhase = phase;
 
+    char subtitleBuf[192];
+    const char *baseSub = PortLocGet(phase == 0 ? "prog.banner.building_sub" : "prog.banner.installing_sub");
+    if (ctx->presetName && ctx->presetName[0])
+        snprintf(subtitleBuf, sizeof(subtitleBuf), "%s (%s)", baseSub, ctx->presetName);
+    else
+        snprintf(subtitleBuf, sizeof(subtitleBuf), "%s", baseSub);
+
     PortProgressState state;
     memset(&state, 0, sizeof(state));
     state.title = PortLocGet("prog.banner.applying_title");
-    state.subtitle = PortLocGet(phase == 0 ? "prog.banner.building_sub" : "prog.banner.installing_sub");
+    state.subtitle = subtitleBuf;
     state.fraction = (phase == 0) ? -1.0f : (total > 0u ? (float)done / (float)total : 0.0f);
-    PortProgressRow row;
-    row.label = PortLocGet("prog.row.stage");
-    row.value = ctx->presetName;
-    state.rows = &row;
-    state.rowCount = 1;
+    state.rows = NULL;
+    state.rowCount = 0;
     state.footer = PortLocGet("prog.banner.applying_footer");
     PortProgressScreenRender(state);
 }
@@ -895,17 +899,16 @@ void PortProgressScreenRender(const PortProgressState &state)
     if (!BeginFrame())
         return;
 
-    const bool compactMode = (!state.rows || state.rowCount <= 0) &&
-                             (!state.footer || !state.footer[0]) &&
-                             (!state.prompt || !state.prompt[0]);
-    const PortProgressLayout layout = PortProgressComputeLayout(compactMode);
+    const int activeRows = (state.rows && state.rowCount > 0) ? state.rowCount : 0;
+    const bool hasFooterOrPrompt = (state.footer && state.footer[0]) || (state.prompt && state.prompt[0]);
+    const PortProgressLayout layout = PortProgressComputeLayoutForState(activeRows, hasFooterOrPrompt);
 
     DrawSplashBand(layout);
     DrawProgressHeader(layout, state.title, state.fraction);
 
     CRGBA lightBlue = HudColour.GetRGBA(HUD_COLOUR_LIGHTBLUE);
     const CRGBA accentLine = MakeOpaqueAccent(lightBlue, 215);
-    // Edge-to-edge bottom panel: compact strip for normal loads, full panel for setup telemetry.
+    // Edge-to-edge bottom panel sized tightly to active rows and footer.
     CSprite2d::DrawRect(CRect(layout.cardLeft, layout.cardAccentTop, layout.cardRight, layout.cardAccentBottom),
                         accentLine);
     CSprite2d::DrawRect(CRect(layout.cardLeft, layout.cardTop, layout.cardRight, layout.cardBottom), COL_BAR_BG);
@@ -915,7 +918,7 @@ void PortProgressScreenRender(const PortProgressState &state)
         FormatFontString(state.subtitle, subGxt, sizeof(subGxt));
         if (subGxt[0]) {
             float ssx = 0.0f, ssy = 0.0f;
-            PortUiDirectFontScale(true, 12.5f, 1.0f, &ssx, &ssy);
+            PortUiDirectFontScale(true, 11.5f, 1.0f, &ssx, &ssy);
             ResetCommonFont(layout.innerLeft, layout.screenW, layout.screenW, 0);
             CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
             CFont::SetOrientation(FO_LEFT);
@@ -930,7 +933,7 @@ void PortProgressScreenRender(const PortProgressState &state)
 
     if (state.rows && state.rowCount > 0) {
         float msx = 0.0f, msy = 0.0f;
-        PortUiDirectFontScale(true, 12.0f, 1.0f, &msx, &msy);
+        PortUiDirectFontScale(true, 11.0f, 1.0f, &msx, &msy);
         const int maxRows = state.rowCount < 4 ? state.rowCount : 4;
         for (int i = 0; i < maxRows; i++) {
             const int gridRow = i / 2;
@@ -975,15 +978,29 @@ void PortProgressScreenRender(const PortProgressState &state)
         FormatFontString(state.footer, gxt, sizeof(gxt));
         if (gxt[0]) {
             float fsx = 0.0f, fsy = 0.0f;
-            PortUiDirectFontScale(true, 11.0f, 1.0f, &fsx, &fsy);
-            ResetCommonFont(layout.innerLeft, layout.innerRight, layout.contentWidth, 0);
+            PortUiDirectFontScale(true, 10.5f, 1.0f, &fsx, &fsy);
+            const float baseFsy = fsy;
+            ResetCommonFont(layout.innerLeft, layout.screenW, layout.screenW, 0);
             CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
             CFont::SetOrientation(FO_LEFT);
             CFont::SetScale(fsx, fsy);
-            CFont::SetWrapx(layout.innerRight);
+            const float rawW = CFont::GetStringWidth(gxt, true, false);
+            if (rawW > layout.contentWidth) {
+                PortUiFitScaleUniform(layout.contentWidth, rawW, &fsx, &fsy);
+                const float minSy = baseFsy * 0.78f;
+                if (fsy < minSy) {
+                    const float ratio = minSy / fsy;
+                    fsx *= ratio;
+                    fsy = minSy;
+                    CFont::SetScale(fsx, fsy);
+                    EllipsizeToWidth(gxt, sizeof(gxt), layout.contentWidth);
+                } else {
+                    CFont::SetScale(fsx, fsy);
+                }
+            }
+            const float footerY =
+                layout.footerSingleY + (1.0f - (baseFsy > 0.0f ? fsy / baseFsy : 1.0f)) * 5.0f;
             CFont::SetColor(COL_TEXT_FOOTER);
-            Int16 lines = CFont::GetNumberLines(layout.innerLeft, layout.footerWrapY, gxt);
-            const float footerY = lines <= 1 ? layout.footerSingleY : layout.footerWrapY;
             CFont::PrintString(layout.innerLeft, footerY, gxt);
         }
     } else if (state.prompt && state.prompt[0]) {
@@ -993,7 +1010,7 @@ void PortProgressScreenRender(const PortProgressState &state)
         FormatFontString(state.prompt, gxt, sizeof(gxt));
         if (gxt[0]) {
             float psx = 0.0f, psy = 0.0f;
-            PortUiDirectFontScale(true, 12.0f, 1.0f, &psx, &psy);
+            PortUiDirectFontScale(true, 11.0f, 1.0f, &psx, &psy);
             const float basePsy = psy;
             ResetCommonFont(0.0f, layout.screenW, layout.screenW, 0);
             CFont::SetFontStyle(FO_FONT_STYLE_STANDARD);
@@ -1002,7 +1019,7 @@ void PortProgressScreenRender(const PortProgressState &state)
             PortUiFitScaleUniform(layout.contentWidth, CFont::GetStringWidth(gxt, true, false), &psx, &psy);
             CFont::SetScale(psx, psy);
             CFont::SetCentreSize(layout.screenW);
-            const float promptY = layout.promptY + (1.0f - (basePsy > 0.0f ? psy / basePsy : 1.0f)) * 6.0f;
+            const float promptY = layout.promptY + (1.0f - (basePsy > 0.0f ? psy / basePsy : 1.0f)) * 5.0f;
             CFont::SetColor(COL_GOLD);
             CFont::PrintString(layout.screenW * 0.5f, promptY, gxt);
         }
