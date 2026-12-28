@@ -6,6 +6,7 @@
 #include "vfx_settings_3ds.h"
 #include "wide_aa_3ds.h"
 
+#include <dirent.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -2632,6 +2633,104 @@ static void CheckRhythmPlay()
     }
 }
 
+// Verify every shipped input script parses within buffer and step limits.
+static void CheckShippedScripts()
+{
+#ifdef GTASA_3DS_TOOLS_DIR
+    DIR *dir = opendir(GTASA_3DS_TOOLS_DIR);
+    CHECK(dir != NULL);
+    if (!dir)
+        return;
+    int found = 0;
+    bool sawWeatherCycle = false, sawCityBurn = false, sawRoutesWeather = false;
+    static char text[PORT3DS_SCRIPT_MAX_TEXT + 4];
+    for (struct dirent *entry = readdir(dir); entry; entry = readdir(dir)) {
+        const char *name = entry->d_name;
+        size_t len = strlen(name);
+        if (len <= 6 || strcmp(name + len - 6, ".input") != 0)
+            continue;
+        char path[1024];
+        int written = snprintf(path, sizeof(path), "%s/%s", GTASA_3DS_TOOLS_DIR, name);
+        CHECK(written > 0 && (size_t)written < sizeof(path));
+        FILE *file = fopen(path, "rb");
+        CHECK(file != NULL);
+        if (!file)
+            continue;
+        size_t bytes = fread(text, 1, sizeof(text) - 1, file);
+        fclose(file);
+        text[bytes] = '\0';
+        CHECK(bytes > 0 && bytes <= PORT3DS_SCRIPT_MAX_TEXT - 2);
+        CHECK(memchr(text, '\0', bytes) == NULL);
+        int badLine = Port3dsParseInputScript(text, &script);
+        if (badLine != 0)
+            fprintf(stderr, "shipped script %s failed at line %d\n", name, badLine);
+        CHECK(badLine == 0 && script.count > 0);
+        found++;
+
+        if (strcmp(name, "weather-cycle.input") == 0) {
+            sawWeatherCycle = true;
+            int firstTime = -1, clockStart = -1, clockEnd = -1;
+            unsigned weatherMask = 0;
+            for (int i = 0; i < script.count; i++) {
+                const Port3dsScriptStep &s = script.steps[i];
+                if (s.command == PORT3DS_SCRIPT_TIME && firstTime < 0)
+                    firstTime = i;
+                if (s.command == PORT3DS_SCRIPT_SNAP && strcmp(s.label, "clock.start") == 0)
+                    clockStart = i;
+                if (s.command == PORT3DS_SCRIPT_SNAP && strcmp(s.label, "clock.end") == 0)
+                    clockEnd = i;
+                if (s.command == PORT3DS_SCRIPT_WEATHER && s.args[0] >= 0 && s.args[0] < 32)
+                    weatherMask |= (1u << s.args[0]);
+            }
+            CHECK(clockStart >= 0 && clockEnd > clockStart && firstTime > clockEnd);
+            CHECK((weatherMask & (1u << 0)) != 0);
+            CHECK((weatherMask & (1u << 2)) != 0);
+            CHECK((weatherMask & (1u << 8)) != 0);
+            CHECK((weatherMask & (1u << 9)) != 0);
+            CHECK((weatherMask & (1u << 11)) != 0);
+            CHECK((weatherMask & (1u << 19)) != 0);
+            CHECK(script.steps[script.count - 1].command == PORT3DS_SCRIPT_QUIT);
+        } else if (strcmp(name, "city-burn-flight.input") == 0) {
+            sawCityBurn = true;
+            int burnCount = 0;
+            unsigned weatherMask = 0;
+            for (int i = 0; i < script.count; i++) {
+                const Port3dsScriptStep &s = script.steps[i];
+                if (s.command == PORT3DS_SCRIPT_BURN) {
+                    burnCount++;
+                    CHECK(s.args[2] > 0 && s.args[2] < 100);
+                }
+                if (s.command == PORT3DS_SCRIPT_WEATHER && s.args[0] >= 0 && s.args[0] < 32)
+                    weatherMask |= (1u << s.args[0]);
+            }
+            CHECK(burnCount >= 2);
+            CHECK((weatherMask & (1u << 2)) != 0 && (weatherMask & (1u << 8)) != 0);
+            CHECK(script.steps[script.count - 1].command == PORT3DS_SCRIPT_QUIT);
+        } else if (strcmp(name, "routes-weather.input") == 0) {
+            sawRoutesWeather = true;
+            int lastVehicle = -1, firstTank = -1;
+            unsigned weatherMask = 0;
+            for (int i = 0; i < script.count; i++) {
+                const Port3dsScriptStep &s = script.steps[i];
+                if (s.command == PORT3DS_SCRIPT_VEHICLE)
+                    lastVehicle = i;
+                if (s.command == PORT3DS_SCRIPT_TANK && firstTank < 0)
+                    firstTank = i;
+                if (s.command == PORT3DS_SCRIPT_WEATHER && s.args[0] >= 0 && s.args[0] < 32)
+                    weatherMask |= (1u << s.args[0]);
+            }
+            CHECK(lastVehicle >= 0 && firstTank > lastVehicle);
+            CHECK((weatherMask & (1u << 0)) != 0 && (weatherMask & (1u << 9)) != 0);
+            CHECK((weatherMask & (1u << 2)) != 0 && (weatherMask & (1u << 16)) != 0);
+            CHECK(script.steps[script.count - 1].command == PORT3DS_SCRIPT_QUIT);
+        }
+    }
+    closedir(dir);
+    CHECK(found > 0);
+    CHECK(sawWeatherCycle && sawCityBurn && sawRoutesWeather);
+#endif
+}
+
 int main()
 {
     CheckCommands();
@@ -2720,6 +2819,7 @@ int main()
     CheckRhythm();
     CheckRhythmScore();
     CheckRhythmPlay();
+    CheckShippedScripts();
     if (failures)
         fprintf(stderr, "%d failure(s)\n", failures);
     return failures ? 1 : 0;

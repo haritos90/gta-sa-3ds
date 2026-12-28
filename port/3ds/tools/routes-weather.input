@@ -1,0 +1,62 @@
+# Test input script: varied-weather heavy gameplay routes across San Andreas.
+# Use: emulator-run.py --until-control --hold 240 --hold-until 'clean exit'
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
+# Expected duration: about 90 to 110 seconds from control to the exit.
+# Combines four gameplay modes across distinct times of day and weather:
+# - Leg 1: sunrise BMX ride on Grove Street (06:30, weather 0)
+# - Leg 2: foggy highway run on Garver Bridge in an Infernus (07:30, weather 9)
+# - Leg 3: dusk low-altitude Hydra pass over Los Santos at Z=65 m (19:30, weather 2)
+# - Leg 4: night thunderstorm 4-star Rhino chase up the Strip (23:00, weather 16)
+0      name wroutes
+1      -
+5      endmission
+10     fpslimit 30
+20     traffic 1
+30     density 100 100
+40     wanted clean
+50     health 100
+# Leg 1: golden sunrise BMX ride east along Grove Street
+100    time 06:30
+110    weather 0
+120    vehicle bmx 2400,-1661 270
+3120   snap -
+3130   drive 2465 -1661 8 bmx.sunrise
+23130  halt
+# Leg 2: dense fog highway drive across Garver Bridge into Tierra Robada
+24630  time 07:30
+24640  weather 9
+24650  vehicle infernus -1699,502 317
+24700  doors 1
+27700  snap -
+27710  sweep -1527 684 46
+33410  sweep -1355 865 46
+39110  sweep -1183 1047 46 hwy.fog
+44810  -
+# Leg 3: orange dusk low-altitude Hydra flyover across Los Santos
+46310  time 19:30
+46320  weather 2
+46330  vehicle hydra 2150,-1700,65 90 54
+46530  snap -
+46540  sweepz 1350 -1700 65 54 hydra.dusk
+61740  sweepz 1270 -1700 65 54
+63490  foot
+# Leg 4: night thunderstorm 4-star Rhino pursuit up the Las Venturas Strip
+63510  time 23:00
+63520  weather 16
+63530  tank 2066 1220 0 0
+63900  wanted 4 4
+64400  aimheli 1
+69400  snap -
+72400  snap rhino.rain.0
+72500  drive 2066 1290 12
+97500  halt
+101500 snap rhino.rain.1
+101600 halt
+102600 drive 2066 1460 12 rhino.rain.2 leg
+137600 halt
+139600 aimheli 0
+139700 tally
+139900 wanted clean
+140000 health 0
+140500 snap finish
+142000 quit

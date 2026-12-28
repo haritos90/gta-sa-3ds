@@ -1,0 +1,67 @@
+# Test input script: time-of-day, weather cycle, and unpinned clock check.
+# Use: emulator-run.py --until-control --hold 180 --hold-until 'clean exit'
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
+# Expected duration: about 75 to 85 seconds from control to the exit.
+# Phase 1 drives a security van for ~15 s without setting time or weather so
+# clock.start and clock.end verify normal game clock advance in native.log.
+# Phase 2 warps through six weather and time archetypes across Los Santos,
+# Las Venturas, San Fierro, and Bone County:
+# - ls.sunrise: 06:30 weather 0 (Extra Sunny LA), Grove Street facing east
+# - ls.dusk: 20:00 weather 2 (Extra Sunny Smog LA), Downtown LS facing north
+# - lv.night: 23:30 weather 11 (Extra Sunny Vegas), the Strip facing north
+# - sf.rain: 15:00 weather 8 (Rainy SF), San Fierro downtown facing north
+# - sf.fog: 07:30 weather 9 (Foggy SF), Gant Bridge deck facing north
+# - bc.sandstorm: 14:00 weather 19 (Sandstorm Desert), Bone County desert
+0      name weather
+1      -
+5      endmission
+10     wanted clean
+20     fpslimit 30
+30     traffic 1
+40     density 100 100
+# Unpinned driving leg before any time step so the clock ticks naturally
+100    vehicle securica 1342,-1142 90
+200    doors 1
+1500   snap -
+2000   snap clock.start
+2100   drive 1200 -1142 10
+27100  halt
+28500  snap clock.end
+29500  foot
+# Golden sunrise over Grove Street facing east
+29600  weather 0
+29610  time 06:30
+29620  warp 2400 -1661 270
+32620  snap -
+36620  snap ls.sunrise
+# Orange dusk smog haze over Downtown Los Santos
+38120  weather 2
+38130  time 20:00
+38140  warp 1480 -1640 0
+41140  snap -
+45140  snap ls.dusk
+# Night neon, headlights, coronas, and bloom on the Las Venturas Strip
+46640  weather 11
+46650  time 23:30
+46660  warp 2030 1340 0
+50660  snap -
+54660  snap lv.night
+# Heavy rain and wet streets in San Fierro downtown (5 s rain ramp-up)
+56160  weather 8
+56170  time 15:00
+56180  warp -1753 905 0 24
+61180  snap -
+65180  snap sf.rain
+# Dense fog over Gant Bridge and San Fierro Bay
+66680  weather 9
+66690  time 07:30
+66700  warp -2674 1760 0 67
+71700  snap -
+75700  snap sf.fog
+# Desert sandstorm in Bone County (5 s sandstorm ramp-up)
+77200  weather 19
+77210  time 14:00
+77220  warp -300 1500 0
+82220  snap -
+86220  snap bc.sandstorm
+87720  quit

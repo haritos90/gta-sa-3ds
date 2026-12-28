@@ -1,0 +1,32 @@
+# Test input script: low-altitude burning aircraft passes over dense cities.
+# Use: emulator-run.py --until-control --hold 120 --hold-until 'clean exit'
+#      --capture-on 'test input: snap: \S+ ' --input-script FILE
+# Expected duration: about 45 to 55 seconds from control to the exit.
+# Exercises burning-aircraft smoke and flame fillrate together with live
+# city geometry streaming, traffic, lighting, and coronas across two passes:
+# - Pass 1: East Los Santos to Commerce/Downtown LS at Z=65 m, 36 m/s west,
+#   19:30 dusk smog haze (weather 2), clearing rooftops near the skyline.
+# - Pass 2: Las Venturas Strip northbound at Z=52 m, 32 m/s, 23:00 rainy
+#   night (weather 8), combining neon, headlights, rain, and burning smoke.
+0      name citybrn
+1      -
+5      endmission
+10     wanted clean
+20     fpslimit 30
+30     traffic 1
+40     density 100 100
+# Pass 1: warm dusk over East Los Santos, Idlewood, and Downtown LS skyline
+50     weather 2
+60     time 19:30
+70     burn 2250 -1700 65 90 36
+5070   snap -
+12070  snap ls.dusk.mid
+19070  snap ls.dusk.down
+# Pass 2: rainy neon night straight up the Las Venturas Strip canyon
+21070  weather 8
+21080  time 23:00
+21090  burn 2056 1020 52 0 32
+27090  snap -
+34090  snap lv.night.mid
+41090  snap lv.night.end
+43090  quit
